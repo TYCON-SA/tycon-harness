@@ -40,6 +40,9 @@
  *   "topics"?: [ { "id", "name", "says" } ] y "topicSignals"?: [ { "id", "topic", "pattern" | "path", "files"?, "exclude"?,
  *   "says" } ]   ← los temas que suma el paquete y sus detectores (lib/topics.js); una entrada rota es un aviso. Una señal
  *   de `shortPathSignals` con `"topic"` también es un detector de ese tema
+ *   "extraActions"?: [ { "id", "name", "run", "timeoutSeconds"? } ]   ← las acciones extra que un modo de trabajo puede
+ *   correr antes o después de un paso (lib/extra-actions.js); una mal escrita queda «no disponible», no rompe el paquete.
+ *   Un paquete con acciones (una lista no vacía) puede no traer revisores; cualquier otro sin revisores está roto
  *   `skills` y `agents`: carpetas DEL PAQUETE (rutas relativas a su carpeta, sin salir de ella) con sus skills
  *   y sus agentes. Un revisor se busca primero en `agents` del paquete y después en la carpeta de agentes de la raíz; el
  *   mismo nombre en los dos lugares es un paquete roto (no se sabe cuál corre).
@@ -69,7 +72,7 @@ const path = require('path');
 const RAIZ_AGENT_SKILLS = path.resolve(__dirname, '..', '..', '..', '..');
 
 const VOCABULARIO = Object.freeze({
-  manifiesto: Object.freeze(['name', 'description', 'guides', 'skills', 'agents', 'reviewers', 'siblings', 'shortPathSignals', 'ciLocalChecks', 'topics', 'topicSignals']),
+  manifiesto: Object.freeze(['name', 'description', 'guides', 'skills', 'agents', 'reviewers', 'siblings', 'shortPathSignals', 'ciLocalChecks', 'topics', 'topicSignals', 'extraActions']),
   hermano: Object.freeze(['path', 'name']),
   revisor: Object.freeze(['agent', 'group', 'when', 'surface', 'depth', 'prefixes', 'needsStory', 'prompt', 'model', 'note']),
   condicion: Object.freeze(['all', 'any', 'no', 'detection', 'files', 'added']),
@@ -260,8 +263,16 @@ function validarManifiesto(json, { archivo, agentsDir, nucleo = [], banderas = [
   for (const clave of ['topics', 'topicSignals']) {
     if (json[clave] != null && !Array.isArray(json[clave])) err(null, `«${clave}» tiene que ser una lista`);
   }
+  // las acciones extra: aquí sólo la forma de lista; cada una la valida extra-actions.js, y una mal escrita queda «no
+  // disponible», no rompe el paquete
+  if (json.extraActions != null && !Array.isArray(json.extraActions)) err(null, '«extraActions» tiene que ser una lista');
+  const soloAcciones = Array.isArray(json.extraActions) && json.extraActions.length > 0;
+  if (soloAcciones && (json.reviewers == null || (Array.isArray(json.reviewers) && !json.reviewers.length))) {
+    errores.push(...require('./reviewer-notes.js').validarNotas(path.dirname(archivo), { nucleo, propios: [] }));
+    return errores;
+  }
   if (!Array.isArray(json.reviewers) || !json.reviewers.length) {
-    err(null, '«reviewers» tiene que ser una lista no vacía');
+    err(null, '«reviewers» tiene que ser una lista no vacía (o el paquete trae acciones extra en «extraActions»)');
     return errores;
   }
   const vistos = new Set();
@@ -380,7 +391,8 @@ function cargarPaquetes({ packsDir, agentsDir, nucleo = [], banderas = [] } = {}
     const propios = validarManifiesto(json, { archivo: p.archivo, agentsDir: dirA, nucleo, banderas, yaDeclarados });
     errores.push(...propios);
     if (propios.length) continue;
-    for (const r of json.reviewers) {
+    const reviewers = json.reviewers || [];
+    for (const r of reviewers) {
       if (!yaDeclarados.has(r.agent)) yaDeclarados.set(r.agent, { paquete: json.name, archivo: p.archivo });
     }
     // lo que devuelve, con los nombres en castellano (ver «LAS CLAVES EN CASTELLANO» arriba)
@@ -389,7 +401,7 @@ function cargarPaquetes({ packsDir, agentsDir, nucleo = [], banderas = [] } = {}
       descripcion: json.description, guias: json.guides || [],
       skills: json.skills ? path.join(p.dir, json.skills) : null,
       agentes: path.join(p.dir, json.agents || 'agents'),
-      revisores: json.reviewers.map(normalizarRevisor),
+      revisores: reviewers.map(normalizarRevisor),
       hermanos: (json.siblings || []).map((h) => ({ ruta: h.path, nombre: h.name })),
       // las señales del camino corto: las valida source-signals.js, y una rota es un aviso, no un paquete roto
       senales: json.shortPathSignals == null ? [] : json.shortPathSignals,
@@ -398,6 +410,8 @@ function cargarPaquetes({ packsDir, agentsDir, nucleo = [], banderas = [] } = {}
       // los temas que suma el paquete y sus detectores: los valida topics.js, y una entrada rota es un aviso
       temas: json.topics == null ? [] : json.topics,
       detectoresDeTema: json.topicSignals == null ? [] : json.topicSignals,
+      // las acciones extra, crudas: las valida extra-actions.js, y una mal escrita queda «no disponible»
+      acciones: json.extraActions == null ? [] : json.extraActions,
       // las notas para los revisores del núcleo: [{ revisor, ruta }] (lib/reviewer-notes.js)
       notas: require('./reviewer-notes.js').listarNotas(p.dir),
     });

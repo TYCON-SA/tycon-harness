@@ -7,9 +7,9 @@
  * se leen de `estadoPipeline`, en el módulo compartido, en el momento de usarlos.
  */
 const { estadoPipeline, MODELOS, PROPIA, STORY_GOLD, deriveStoryId, esCodex, fs, os, ownerWindow, packsLib, path, readSessionMarker, readText, sessionLogPath, stateDirOf } = require('./pipeline-shared.js');
-const { PRECHEQUEO, aplicarModelosDeRevisores, buildAdvisorContext, conLanzadorCodex, congelarVuelta, contextoConLaCopia, emptyWorkGate, logStep5Start, reglasRevisores, reloopHintsFor, resumenReglas, rethinkGate, salidaDelFreno, tierDe, validateFilesExist, fotoAlLanzar } = require('./pipeline-advisor-context.js');
+const { PRECHEQUEO, aplicarModelosDeRevisores, filasDeRevisores, lanzamientosDelSet, buildAdvisorContext, conLanzadorCodex, congelarVuelta, contextoConLaCopia, emptyWorkGate, logStep5Start, reglasRevisores, reloopHintsFor, resumenReglas, rethinkGate, salidaDelFreno, tierDe, validateFilesExist, fotoAlLanzar } = require('./pipeline-advisor-context.js');
 const { MECH_NUNCA_SACA, aplicarDecisionValidador, computeAdvisorSet, computeBase, computeCompletitud, computeConditional, computeMechDiscount, detectStack, lanzadorCodex, paquetesActivos, paquetesInstalados, resumenPaquetes, revisoresDelNucleo, revisoresPorConfirmar, salidaGrande, sumarPorConfirmar, unique } = require('./pipeline-advisor-set.js');
-const { conModelosDeLaCorrida, decirModelos, orgModels, pedidosDeModelos } = require('./pipeline-models.js');
+const { anotarLanzamientos, conModelosDeLaCorrida, decirModelos, modoDeLaCorrida, orgModels, pedidosDeModelos } = require('./pipeline-models.js');
 const { computeRiskClass, computeRunSize, parseFrontmatterList, runSizeDelMarcador } = require('./pipeline-risk.js');
 // Estado del log DESDE el último step5-start. Devuelve:
 //   { sawStart: bool, expected: string[]|null, ran: string[] }
@@ -276,6 +276,8 @@ function aplicarTamanoALosRevisores(set, args) {
   const runSize = computeRunSize(args);
   set.run_size = runSize.size;
   if (runSize.size !== 'liviana') return;
+  // con modo de trabajo, el nivel lo da el modo: el tamaño de la corrida no lo pisa (no es un pedido del dev)
+  if (args.modo && args.modo.copia) return;
   const barato = TIER_TO_MODEL.lean;
   if (set.reviewer_models) {
     for (const r of set.all) set.reviewer_models[r] = { ...(set.reviewer_models[r] || {}), model: barato, origin: 'run-size' };
@@ -362,11 +364,60 @@ function computeStoryReviewGate({ story, env = process.env, home = os.homedir(),
   }
   if (rc.risk === 'LOW') return { run: false, record: estado, riesgo: 'LOW', motivo: 'riesgo-bajo', criterios: rc.criteria };
   const warnings = [];
-  const m = MODELOS.resolveStoryReview({ org: orgModels().data, requests: pedidosDeModelos(readSessionMarker()), warnings });
-  return {
-    run: true, record: estado, riesgo: rc.risk, model: m.model, model_origin: m.origin, model_reason: m.reason,
-    ...(warnings.length ? { avisos: warnings.map((w) => w.message) } : {}),
-  };
+  const org = orgModels().data;
+  const requests = pedidosDeModelos(readSessionMarker());
+  // con modo de trabajo: el nivel y el esfuerzo del paso «Revisar la historia». Lo que resuelve sin modo no se lanza:
+  // sus avisos (el techo de `adversarial.story`) van aparte y no se dicen, como en el pase (criterioDelPase)
+  const modo = modoDeHistoria(story);
+  const m = MODELOS.resolveStoryReview({ org, requests, warnings: modo ? [] : warnings });
+  const out = { run: true, record: estado, riesgo: rc.risk, model: m.model, model_origin: m.origin, model_reason: m.reason };
+  if (modo) {
+    const l = require('./step-runners.js').resolveStep({ copia: modo.copia, step: 'validate-story', type: 'story-review', agent: MODELOS.STORY_REVIEWER,
+      tool: modo.tool, org, requests, effortRequest: modo.effortRequest, warnings });
+    if (l.disponible !== true) out.disponible = l.disponible;
+    else Object.assign(out, { model: l.model, model_origin: l.origin, model_reason: `${l.model} (el nivel del paso en el modo de trabajo)`, effort: l.effort, disponible: true });
+  }
+  if (warnings.length) out.avisos = warnings.map((w) => w.message);
+  return out;
+}
+
+/** El modo de la corrida de esta sesión, si la corrida es la de `story`; si no, null (todo como hoy). */
+function modoDeHistoria(story) {
+  const modo = modoDeLaCorrida();
+  if (!modo || !story) return null;
+  const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
+  const m = modo.marker;
+  const sp = m.storyPath && (path.isAbsolute(m.storyPath) ? m.storyPath : path.join(m.repoPath || '', m.storyPath));
+  return sp && real(sp) === real(story) ? modo : null;
+}
+
+/**
+ * Con modo de trabajo, el validador y el revisor de la historia de `validators` llevan el nivel y el esfuerzo del paso
+ * «Revisar la historia»: `validador` (nuevo) y el lanzamiento del revisor. Lo anotado va a la carpeta de la ejecución.
+ */
+function validadoresConModo(salida, story) {
+  const modo = modoDeHistoria(story);
+  if (!modo) return;
+  const SR = require('./step-runners.js');
+  const org = orgModels().data;
+  const requests = pedidosDeModelos(modo.marker);
+  const warnings = [];
+  const filas = [];
+  const de = (type, agent) => SR.resolveStep({ copia: modo.copia, step: 'validate-story', type, agent, tool: modo.tool, org, requests, effortRequest: modo.effortRequest, warnings });
+  if ((salida.validadores || []).includes('tycon-story-validator')) {
+    const v = de('validator', 'tycon-story-validator');
+    salida.validador = v.disponible === true ? { agente: v.agente, modelo: v.model, effort: v.effort, disponible: true } : { agente: v.agente, disponible: v.disponible };
+    filas.push(v);
+  }
+  for (const l of salida.lanzamientos || []) {
+    if (l.agente !== MODELOS.STORY_REVIEWER) continue;
+    const r = de('story-review', l.agente);
+    if (r.disponible === true) Object.assign(l, { modelo: r.model, effort: r.effort, disponible: true });
+    else l.disponible = r.disponible;
+    filas.push(r);
+  }
+  decirModelos(salida, null, warnings);
+  anotarLanzamientos(modo, filas);
 }
 
 /** El pedido al revisor de historias en «Validar la historia», donde corre en el mismo mensaje que el validador (el de `tycon-create-story` lo trae su guía). */
@@ -472,10 +523,13 @@ function cmdAdvisors(cmd, args) {
   }
   // en una corrida liviana todos los revisores van en el modelo barato (los de completitud siguen en el
   // set: el descuento mecánico de arriba no mira el tamaño).
-  aplicarTamanoALosRevisores(set, { ...args, runSize: runSizeDelMarcador(args.story) });
+  aplicarTamanoALosRevisores(set, { ...args, runSize: runSizeDelMarcador(args.story), modo: conModelos.modo });
   decirModelos(set, conModelos.orgModels, avisosModelos);
+  // con modo de trabajo, lo que se le da a cada revisor queda en la carpeta de la ejecución (el renglón del pedido)
+  anotarLanzamientos(conModelos.modo, filasDeRevisores(set, conModelos.modo));
   // expected persistido (post-descuento); el contexto también, para que `reviewers-run` lance lo mismo
-  logStep5Start(set.all, { mode: 'advisors', iter: args.iter, story: args.story ? deriveStoryId(path.resolve(args.repo || '.', args.story)) : ((readSessionMarker() || {}).storyId || null), repo: path.resolve(args.repo || '.'), context_file: set.context_file, context_file_overrides: set.context_file_overrides });
+  logStep5Start(set.all, { mode: 'advisors', iter: args.iter, story: args.story ? deriveStoryId(path.resolve(args.repo || '.', args.story)) : ((readSessionMarker() || {}).storyId || null), repo: path.resolve(args.repo || '.'), context_file: set.context_file, context_file_overrides: set.context_file_overrides,
+    ...lanzamientosDelSet(set, conModelos.modo) });
   salidaGrande(JSON.stringify(set, null, 2) + '\n', 0);
   return;
 }
@@ -520,6 +574,7 @@ function cmdValidators(cmd, args) {
     process.stderr.write(`🛑 ${e.message}\n`);
     process.exit(2);
   }
+  validadoresConModo(salida, args.story);
   salidaGrande(JSON.stringify(salida, null, 2) + '\n', 0);
   return;
 }

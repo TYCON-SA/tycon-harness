@@ -37,6 +37,18 @@
       ]
     },
     {
+      "why": "quién hace cada paso del modo y con qué nivel y esfuerzo se lanza cada agente (step-runners.js): lo carga el pipeline al dar los lanzamientos y el renglón del pedido; editarlo dejaría al agente subir o bajar el modelo de sus revisores o decir en el pedido que corrió con algo que no corrió",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/step-runners.js"
+      ]
+    },
+    {
+      "why": "las acciones extra de un modo (extra-actions.js): deciden si una acción «frena si falla» salió bien, y con eso si el freno de edición deja programar y si el cierre de un paso sigue; editarlo dejaría al agente dar por buena una acción que falló",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/extra-actions.js"
+      ]
+    },
+    {
       "why": "los que deciden qué cambiado después de la última vuelta de revisores no pide otra (el portón de «Preparar» y la vuelta sin código que pasa el tope sola)",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/reviewed-diff.js",
@@ -248,6 +260,12 @@
       "why": "el puntaje de riesgo del cambio (T-566): el cierre de «Preparar el pull request» lo carga y la ventana del pedido lo muestra",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/risk-score.js"
+      ]
+    },
+    {
+      "why": "las expresiones del riesgo alto de hoy (rutas sensibles, portón, producción, concurrencia, controles del arnés): las cargan pipeline-risk.js y risk-paths.js, y editarlas cambia qué cambio pide revisores y plan con persona (9.9)",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/topics.js"
       ]
     },
     {

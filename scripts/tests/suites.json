@@ -4106,6 +4106,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-669: el observador local de instintos llama a Ollama por la llamada común (scripts/lib/nightly-call.js, forma local) con su POST propio sin el corte de 300 s del fetch de Node y con tope de 50 MB; el pedido, el contexto dimensionado, el tope de respuesta y las fallas con su código. Con servidores http de juguete, sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/instinct-observer-call.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 2.75: el registro de estimaciones (scripts/lib/estimates.js) — sólo agrega, nunca reescribe; la vigente es la última; las quince claves fijas de la línea; una línea ilegible se cuenta y no tira el resto; entrada inválida sale 2 sin escribir; la unidad de la organización por el lector del árbol; unidades mezcladas a horas y, con puntos sin tasa, sin marca de rango. Laboratorios con acme, sin red.",
       "raiz": "arnes",
       "ruta": "tests/estimates.test.js",
@@ -4603,6 +4609,12 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.9, tanda a: las reglas que suman controles como dato (scripts/lib/work-rules.js): las diez de fábrica, la forma de una regla (una rota cae sola), las sugeridas y las borradas, la conversión de las carpetas de hoy y la línea de comandos; los cinco temas nuevos de topics.js; y el bloque «T8 lo de hoy», que fija el veredicto de riesgoDeArchivos, computeDelicate y computeRiskClass. Apagado hasta la salida de los modos (9.24). Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/work-rules.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "«Corrió con» (scripts/lib/ran-with.js, T-565): la versión del arnés, el perfil, la huella de la configuración local y los modos con que arranca cada ejecución; marker.js set la anota al nacer; la vista de Ejecuciones la muestra por lista blanca con la marca «cambió desde». HOME temporal. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/ran-with.test.js",
@@ -4642,6 +4654,18 @@
       "__nota": "Historia 9.8: los controles de adentro de cada paso, con una casilla sí/no por modo (tycon-pipeline/scripts/lib/run-mode.js checkOn, checkOnStamp, checksOf, flagCheck, qaGuideModeFor): pruebas primero, mutantes, cobertura mínima, revisión de la historia, matriz por criterio, guía para el tester y prueba a mano; las banderas no apagan una casilla prendida; el renglón del pedido. Sin registro, todo como hoy. Con los guiones reales en una casa de prueba, alrededor de un minuto.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-mode-checks.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.13, tanda a: el nivel y el esfuerzo de cada paso del modo (tycon-pipeline/scripts/lib/step-runners.js). Quién hace cada paso por herramienta, el nivel y el esfuerzo de cada lanzamiento con la excepción del revisor y el pedido de la corrida, el techo de esfuerzo, el máximo que pide el dev, lo anotado en la carpeta de la ejecución y en el gancho, y sin modo todo como hoy. Con los guiones reales en una casa de prueba.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/step-runners.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.14, tanda a: las acciones extra antes y después de un paso (tycon-pipeline/scripts/lib/extra-actions.js). La acción en su paquete, sólo los paquetes activos, cuándo corre (antes del Arranque, al cerrar un paso, antes del que sigue), «frena si falla», el freno de edición antes de Programar, qué es fallar, el contexto y la salida, el cambio de modo a mitad, el renglón del pedido, la guía, el ejemplo y `try`. Con los guiones reales en una casa de prueba.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/extra-actions.test.js",
       "requiere": []
     },
     {

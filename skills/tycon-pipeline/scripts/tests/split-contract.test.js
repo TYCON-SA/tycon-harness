@@ -116,6 +116,7 @@ const CASOS = [
   { id: 'set-batch', marcador: true, argv: ['set-batch', 'A-una'] },
   // sin registro del modo en la rama no cambia nada (sale callado, sin escribir; run-mode.test.js)
   { id: 'sync-mode', marcador: true, argv: ['sync-mode'] },
+  { id: 'extra-actions-sin-sub', marcador: true, argv: ['extra-actions'] },
   { id: 'set-check-sin-manual', marcador: true, argv: ['set-check', 'build', 'green'] },
   { id: 'set-check-manual', marcador: true, argv: ['set-check', 'build', 'green', '--manual'] },
   { id: 'run-check-ok', marcador: true, argv: ['run-check', 'build', '--', 'node', '-e', 'process.exit(0)'] },
@@ -132,6 +133,7 @@ const CASOS = [
   { id: 'note-red-test-sin-args', marcador: true, argv: ['note-red-test'] },
   { id: 'set-size', marcador: true, argv: ['set-size', 'completa', '--reason', 'superficie compartida'] },
   { id: 'set-models-sin-args', marcador: true, argv: ['set-models'] },
+  { id: 'set-effort-sin-args', marcador: true, argv: ['set-effort'] },
   { id: 'mark-models-warned', marcador: true, argv: ['mark-models-warned'] },
   { id: 'snapshot-iter-sin-n', marcador: true, argv: ['snapshot-iter'] },
   { id: 'snapshot-iter', marcador: true, argv: ['snapshot-iter', '1'] },

@@ -251,7 +251,9 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   const tests = [path.join(ROOT, 'scripts', 'tests'), path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests')];
   // los que sólo ANOTAN los modos, sin que cambie nada de lo que se hace: «Corrió con» guarda cuáles estaban activos al
   // arrancar una ejecución
-  const soloAnotan = new Set([path.join(ROOT, 'scripts', 'lib', 'ran-with.js')]);
+  // y los que sólo VALIDAN contra los modos: las reglas que suman controles (9.9) leen los ids de los modos para decir
+  // si una regla nombra uno que existe, y la versión que pide la capa; no deciden nada por el modo de una corrida
+  const soloAnotan = new Set([path.join(ROOT, 'scripts', 'lib', 'ran-with.js'), path.join(ROOT, 'scripts', 'lib', 'work-rules.js')]);
   const found = { 'work-modes': [], 'work-mode-choice': [] };
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -270,8 +272,14 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // registro en la CI: detrás de su propia fecha, MODE_GATE_FROM, que nace en null)
   const RUN_MODE = 'skills/tycon-pipeline/scripts/lib/run-mode.js';
   const PORTON = 'scripts/lib/work-mode-gate.js';
-  assert.deepEqual(found['work-modes'].sort(), ['scripts/lib/work-mode-choice.js', PORTON, RUN_MODE].sort(), 'leen los modos el registro de la elección, la corrida y el portón del modo (salvo los que sólo los anotan)');
+  // step-runners.js lee de work-modes.js sólo la tabla de pasos (MODE_STEPS); el modo de la corrida lo toma de
+  // run-mode.js (`modeOf`), es decir del registro aceptado
+  const STEP_RUNNERS = 'skills/tycon-pipeline/scripts/lib/step-runners.js';
+  assert.deepEqual(found['work-modes'].sort(), ['scripts/lib/work-mode-choice.js', PORTON, RUN_MODE, STEP_RUNNERS].sort(), 'leen los modos el registro de la elección, la corrida, el portón del modo y quién hace cada paso (salvo los que sólo los anotan)');
   assert.equal(require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js')).MODE_GATE_FROM, null, 'el portón del modo está apagado de fábrica');
+  const sr = fs.readFileSync(path.join(ROOT, STEP_RUNNERS), 'utf8');
+  assert.match(sr, /require\('\.\/run-mode\.js'\)\.modeOf\(/, 'step-runners.js toma el modo de la corrida del registro, por run-mode.js');
+  assert.ok(!/readModes\(/.test(sr), 'step-runners.js no lee los modos de la organización');
   // las tres entradas del encargo, la constancia de Codex que la persona da en su terminal, la corrida y el portón del
   // modo (que usa el renglón y la tabla de claves del registro, detrás de su fecha)
   const entradas = ['scripts/lib/harness-sign.js', 'scripts/tools/coordination.js', 'skills/tycon-pipeline/scripts/lib/marker-adhoc.js', 'skills/tycon-pipeline/scripts/lib/pipeline-start.js'];
@@ -407,4 +415,85 @@ test('T21 WorkModesCli_List_SaleComoCheck @story-9.1 @ac-14', () => {
   assert.equal(list.status, 1, 'sale como check');
   assert.match(list.stderr, /work_modes lo conoce desde/, 'y dice por qué');
   assert.deepEqual(JSON.parse(list.stdout), JSON.parse(JSON.stringify(WM.readModes({ tree: pideViejo }))), 'imprime lo mismo que readModes');
+});
+
+// --- las acciones extra de un paso (9.14) ------------------------------------------------------------------------------
+
+const conAccion = (base, paso, momento, renglones) => {
+  const m = factory(base);
+  m.steps[paso].actions = { ...m.steps[paso].actions, [momento]: renglones };
+  return m;
+};
+
+test('T2 WorkModes_Actions_Forma @story-9.14 @ac-2', () => {
+  for (const m of WM.FACTORY_MODES) {
+    for (const s of WM.STEP_IDS) assert.deepEqual(m.steps[s].actions, { before: [], after: [] }, `${m.id}.${s}: listas vacías`);
+    assert.deepEqual(WM.validateMode(m, { key: m.id }), [], `${m.id} de fábrica vale`);
+  }
+  const sinClave = factory('improvement'); delete sinClave.steps.plan.actions;
+  assert.ok(WM.validateMode(sinClave, { key: 'improvement' }).some((p) => /steps\.plan\.actions: falta/.test(p)));
+  const repetida = conAccion('improvement', 'plan', 'after', [{ action: 'p/a' }, { action: 'p/a', stop_on_fail: true }]);
+  assert.ok(WM.validateMode(repetida, { key: 'improvement' }).some((p) => /steps\.plan\.actions\.after: .*«p\/a».*repetida/.test(p)));
+  const seis = conAccion('improvement', 'plan', 'before', [1, 2, 3, 4, 5, 6].map((n) => ({ action: `p/a${n}` })));
+  assert.ok(WM.validateMode(seis, { key: 'improvement' }).some((p) => /steps\.plan\.actions\.before: hasta 5 acciones por momento \(son 6\)/.test(p)));
+  const siTexto = conAccion('improvement', 'plan', 'after', [{ action: 'p/a', stop_on_fail: 'si' }]);
+  assert.ok(WM.validateMode(siTexto, { key: 'improvement' }).some((p) => /steps\.plan\.actions\.after\[0\]\.stop_on_fail: .*true o false/.test(p)));
+  const otraForma = factory('improvement'); otraForma.steps.plan.actions = { before: [], after: [], during: [] };
+  assert.ok(WM.validateMode(otraForma, { key: 'improvement' }).some((p) => /steps\.plan\.actions\.during: clave desconocida/.test(p)));
+  const claveDeMas = conAccion('improvement', 'plan', 'after', [{ action: 'p/a', cuando: 'siempre' }]);
+  assert.ok(WM.validateMode(claveDeMas, { key: 'improvement' }).some((p) => /steps\.plan\.actions\.after\[0\]\.cuando: clave desconocida/.test(p)));
+  // un modo con una acción mal escrita queda afuera, como cualquier modo roto
+  const r = WM.readModes({ tree: withModes({ improvement: repetida }) });
+  assert.ok(r.problems.length > 0);
+  assert.equal(r.active.find((m) => m.id === 'improvement').source, 'factory', 'vuelve el de fábrica');
+});
+
+test('T3 WorkModes_Actions_PasosDeControl @story-9.14 @ac-3', () => {
+  assert.deepEqual([...WM.CONTROL_STEPS], ['validate-story', 'plan-review', 'run-tests', 'reviewers', 'adversarial-pass', 'live-check']);
+  for (const paso of WM.CONTROL_STEPS) {
+    const ps = WM.validateMode(conAccion('new-feature', paso, 'after', [{ action: 'p/a' }]), { key: 'new-feature' });
+    assert.ok(ps.some((p) => p.includes(`${paso}: es un paso de control: no lleva acciones extra`)), `${paso}: ${JSON.stringify(ps)}`);
+  }
+  const permitidos = WM.STEP_IDS.filter((s) => !WM.CONTROL_STEPS.includes(s));
+  assert.deepEqual(permitidos, ['start', 'plan', 'approve-plan', 'implement', 'prepare-commit']);
+  for (const paso of permitidos) {
+    for (const momento of ['before', 'after']) {
+      assert.deepEqual(WM.validateMode(conAccion('new-feature', paso, momento, [{ action: 'p/a', stop_on_fail: true }]), { key: 'new-feature' }), [], `${paso}.${momento}`);
+    }
+  }
+});
+
+test('T4 WorkModes_Actions_SoloNombre @story-9.14 @ac-4', () => {
+  for (const malo of ['node x.js', '../x', 'pack sin barra', 'p/', '/a', 'P/a', 'p/a/b']) {
+    const ps = WM.validateMode(conAccion('improvement', 'plan', 'after', [{ action: malo }]), { key: 'improvement' });
+    assert.ok(ps.some((p) => /steps\.plan\.actions\.after\[0\]\.action: .*<paquete>\/<id>/.test(p)), `${malo}: ${JSON.stringify(ps)}`);
+  }
+  assert.deepEqual(WM.validateMode(conAccion('improvement', 'plan', 'after', [{ action: 'extra-action-example/write-note' }]), { key: 'improvement' }), [],
+    'válido aunque el paquete no esté instalado');
+});
+
+test('T28 WorkModes_LectoresDeLasAcciones @story-9.14 @ac-28', () => {
+  // fuera de pruebas, sólo extra-actions.js lee `actions` de un modo, y lo lee de la copia que da run-mode.js
+  const SKIP = new Set(['.git', 'node_modules', '.claude', 'tests', 'examples', 'controls-bench']);
+  const EA = 'skills/tycon-pipeline/scripts/lib/extra-actions.js';
+  const lectores = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { if (!SKIP.has(e.name)) walk(p); continue; }
+      if (!/\.(c|m)?js$/.test(e.name)) continue;
+      const rel = path.relative(ROOT, p).split(path.sep).join('/');
+      if (rel === 'scripts/lib/work-modes.js') continue;   // la que define y valida la forma
+      // `actions` de otra cosa que un modo: lo que devuelve el despliegue de las skills compartidas
+      if (rel === 'build/deploy-shared-skills.js') continue;
+      const src = fs.readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+      if (/\.actions\b|\[['"]actions['"]\]/.test(src)) lectores.push(rel);
+    }
+  };
+  walk(ROOT);
+  assert.deepEqual(lectores, [EA], 'sólo extra-actions.js lee las acciones de un modo');
+  const src = fs.readFileSync(path.join(ROOT, EA), 'utf8');
+  assert.doesNotMatch(src, /require\([^)]*work-modes(\.js)?['"]/, 'no lee los modos del perfil');
+  assert.doesNotMatch(src, /require\([^)]*work-mode-choice(\.js)?['"]/, 'no lee el registro por su cuenta');
+  assert.match(src, /require\([^)]*run-mode(\.js)?['"]/, 'la copia sale de run-mode.js');
 });

@@ -75,6 +75,23 @@ const CODEX_NOTE = 'en Codex los revisores usan el modelo con que se desplegaron
 function aplicarModelosDeRevisores(out, list, args, fullSet = list) {
   const org = args.orgModels && args.orgModels.declared ? args.orgModels.data : null;
   const requests = args.modelRequests || null;
+  // con modo de trabajo, el nivel y el esfuerzo del paso «Revisores» (lib/step-runners.js); en una herramienta que
+  // no los deja fijar, todo como hoy y `disponible` lo dice
+  if (args.modo && args.modo.copia) {
+    const SR = require('./step-runners.js');
+    const warnings = [];
+    const lanz = SR.reviewerLaunches({ copia: args.modo.copia, tool: args.modo.tool, org, requests, costTier: args.costTier, tierOf: tierDe,
+      set: list, fullSet, iter: args.iter, agentsDir: args.agentsDir, effortRequest: args.modo.effortRequest, warnings });
+    const nd = list.map((r) => lanz[r]).find((l) => l && l.disponible !== true);
+    if (nd) { out.disponible = nd.disponible; return warnings; }
+    out.reviewer_models = lanz;
+    delete out.model_hints;
+    delete out.reloop_model_hints;
+    delete out.reloop_model_hints_note;
+    delete out.cost_tier;
+    if (args.modo.tool === 'codex') out.codex_note = 'en Codex, reviewers-run lanza cada revisor con el modelo y el esfuerzo del modo';
+    return warnings;
+  }
   if (!org && !requests) return [];
   const warnings = [];
   out.reviewer_models = MODELOS.resolveReviewers({
@@ -86,6 +103,31 @@ function aplicarModelosDeRevisores(out, list, args, fullSet = list) {
   delete out.cost_tier;
   if (requests || (args.iter && args.iter > 1)) out.codex_note = CODEX_NOTE;
   return warnings;
+}
+
+/**
+ * Los renglones de `models-launched.jsonl` de los revisores de un set ya resuelto (`advisors`, `smart-reloop`) en una
+ * corrida con modo: uno por revisor del set, con lo que se le da a la herramienta, o `disponible` si no lo deja fijar.
+ */
+function filasDeRevisores(set, modo, lista = set && set.all) {
+  if (!modo || !set || !Array.isArray(lista)) return [];
+  const rm = set.reviewer_models || {};
+  return lista.map((r) => ({ paso: 'reviewers', agente: r, herramienta: modo.tool, ...(rm[r] && rm[r].disponible === true ? rm[r] : { disponible: set.disponible || true }) }));
+}
+
+/**
+ * Con modo de trabajo, lo que se le dio a cada revisor del set, para el set de la vuelta (`step5-start`): el lanzador de
+ * Codex lanza exactamente eso, sin recalcularlo (el pedido de la corrida, como `--cost-tier`, ya está aplicado). Sin modo,
+ * `{}`: la línea del set queda como hoy.
+ */
+function lanzamientosDelSet(set, modo, lista = set && set.all) {
+  if (!modo || !set || !set.reviewer_models || !Array.isArray(lista)) return {};
+  const out = {};
+  for (const r of lista) {
+    const l = set.reviewer_models[r];
+    if (l && l.disponible === true) out[r] = { model: l.model, effort: l.effort || null, esfuerzo_pedido: l.esfuerzo_pedido || null, esfuerzo_lanzado: l.esfuerzo_lanzado || null };
+  }
+  return { lanzamientos_del_modo: out };
 }
 
 // ── Advisor context compartido ────────────────────────
@@ -1064,4 +1106,4 @@ function rethinkGate(args, { vueltaChica = false, sinCodigo = false, baseIter = 
   return null;
 }
 
-module.exports = { bloqueDeudas, lineaDeCobertura, pasosDeLaVueltaExtra, horaDe, movidaDesde, fotoAlLanzar, topeDeVueltas, cambiosDesdeLoRevisado, revisoresDelCatalogo, aplicarModelosDeRevisores, tierDe, buildStoryDigest, buildAdvisorContext, validateFilesExist, reloopHintsFor, emptyWorkGate, salidaDelFreno, rethinkGate, PRECHEQUEO, congelarVuelta, contextoConLaCopia, resumenReglas, reglasRevisores, conLanzadorCodex, logStep5Start };
+module.exports = { filasDeRevisores, lanzamientosDelSet, bloqueDeudas, pasosDeLaVueltaExtra, horaDe, movidaDesde, fotoAlLanzar, topeDeVueltas, cambiosDesdeLoRevisado, revisoresDelCatalogo, aplicarModelosDeRevisores, tierDe, buildStoryDigest, buildAdvisorContext, validateFilesExist, reloopHintsFor, emptyWorkGate, salidaDelFreno, rethinkGate, PRECHEQUEO, congelarVuelta, contextoConLaCopia, resumenReglas, reglasRevisores, conLanzadorCodex, logStep5Start, lineaDeCobertura };

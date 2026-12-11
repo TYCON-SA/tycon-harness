@@ -43,7 +43,7 @@ const { LEVELS } = require(path.join(PIPELINE_LIB, 'models.js'));
 
 const VERSION = 1;
 const MODE_KEYS = Object.freeze(['version', 'id', 'name', 'default', 'archived', 'delegate', 'priority', 'story', 'steps']);
-const STEP_KEYS = Object.freeze(['on', 'checks', 'max_rounds', 'level', 'effort']);
+const STEP_KEYS = Object.freeze(['on', 'checks', 'max_rounds', 'level', 'effort', 'actions']);
 const STORY_VALUES = Object.freeze(['full', 'short', 'none']);
 const EFFORTS = Object.freeze(['low', 'medium', 'high', 'max']);
 const ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -72,6 +72,16 @@ const MODE_STEPS = Object.freeze([
   { id: 'prepare-commit', name: 'Guardar el cambio', runs: ['prepare-commit'], core: true },
 ].map(Object.freeze));
 const STEP_IDS = Object.freeze(MODE_STEPS.map((s) => s.id));
+/**
+ * Los pasos de control: los que revisan o prueban lo hecho. No llevan acciones extra antes ni después: una acción ahí
+ * podría tocar lo que el control mide.
+ */
+const CONTROL_STEPS = Object.freeze(['validate-story', 'plan-review', 'run-tests', 'reviewers', 'adversarial-pass', 'live-check']);
+/** Las acciones extra de un paso: los dos momentos, el tope por momento, las claves de un renglón y la forma del nombre. */
+const ACTION_MOMENTS = Object.freeze(['before', 'after']);
+const ACTIONS_MAX = 5;
+const ACTION_ROW_KEYS = Object.freeze(['action', 'stop_on_fail']);
+const ACTION_REF_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /**
  * Los controles de adentro de un paso: la casilla, su paso, si necesita historia y, si necesita otra casilla prendida,
@@ -104,6 +114,7 @@ function factoryMode({ id, name, isDefault = false, story, delegate, priority = 
       max_rounds: rounds,
       level: t.level || 'balanced',
       effort: t.effort || 'medium',
+      actions: { before: [], after: [] },
     };
   }
   return { version: VERSION, id, name, default: isDefault, archived: false, delegate, priority, story, steps };
@@ -181,10 +192,46 @@ function validateMode(mode, { key } = {}) {
     }
     for (const c of own) if (step.checks[c] === undefined) add(`${at}.checks.${c}`, 'falta');
   }
+  for (const s of MODE_STEPS) {
+    const step = mode.steps[s.id];
+    if (isObject(step) && step.actions !== undefined) actionProblems(s.id, step.actions, add);
+  }
   // las dependencias se miran sólo sobre una forma sana: con un paso mal escrito, el problema ya está dicho
   if (out.length > before) return out;
   out.push(...dependencyProblems(mode, label));
   return out;
+}
+
+/**
+ * Los problemas de las acciones extra de un paso: `{ before: [...], after: [...] }`, cada renglón
+ * `{ action: "<paquete>/<id>", stop_on_fail?: true|false }`, sin repetidas ni más de ACTIONS_MAX por momento, y ninguna
+ * en un paso de control. No mira si el paquete está instalado: eso depende de la máquina y se mide al correr.
+ */
+function actionProblems(stepId, actions, add) {
+  const at = `steps.${stepId}.actions`;
+  if (!isObject(actions)) { add(at, `tiene que ser un objeto con ${ACTION_MOMENTS.join(' y ')} (es ${show(actions)})`); return; }
+  for (const k of Object.keys(actions)) if (!ACTION_MOMENTS.includes(k)) add(`${at}.${k}`, `clave desconocida (vale ${show(actions[k])})`);
+  let alguna = false;
+  for (const momento of ACTION_MOMENTS) {
+    const lista = actions[momento];
+    const where = `${at}.${momento}`;
+    if (lista === undefined) { add(where, 'falta'); continue; }
+    if (!Array.isArray(lista)) { add(where, `tiene que ser una lista de acciones (es ${show(lista)})`); continue; }
+    if (lista.length > ACTIONS_MAX) add(where, `hasta ${ACTIONS_MAX} acciones por momento (son ${lista.length})`);
+    const vistas = new Set();
+    lista.forEach((row, i) => {
+      const w = `${where}[${i}]`;
+      if (!isObject(row)) { add(w, `tiene que ser un objeto con action y, si hace falta, stop_on_fail (es ${show(row)})`); return; }
+      alguna = true;
+      for (const k of Object.keys(row)) if (!ACTION_ROW_KEYS.includes(k)) add(`${w}.${k}`, `clave desconocida (vale ${show(row[k])})`);
+      if (typeof row.action !== 'string' || !ACTION_REF_RE.test(row.action)) {
+        add(`${w}.action`, `tiene que ser el nombre <paquete>/<id> de una acción, en minúsculas con guiones (es ${show(row.action)})`);
+      } else if (vistas.has(row.action)) add(where, `la acción «${row.action}» está repetida en el mismo momento`);
+      else vistas.add(row.action);
+      if (row.stop_on_fail !== undefined && typeof row.stop_on_fail !== 'boolean') add(`${w}.stop_on_fail`, `tiene que ser true o false (es ${show(row.stop_on_fail)})`);
+    });
+  }
+  if (alguna && CONTROL_STEPS.includes(stepId)) add(at, `${stepId}: es un paso de control: no lleva acciones extra`);
 }
 
 /** Los pasos y las casillas prendidos que necesitan algo apagado, y los pasos del núcleo apagados. */
@@ -385,6 +432,7 @@ function main(argv) {
 
 module.exports = {
   VERSION, MODE_KEYS, STEP_KEYS, STORY_VALUES, EFFORTS, MODE_STEPS, MODE_CHECKS, STEP_IDS, FACTORY_MODES, DEFAULT_ID,
+  CONTROL_STEPS, ACTION_MOMENTS, ACTIONS_MAX,
   validateMode, readModes, stepsOf, layerRequires,
 };
 

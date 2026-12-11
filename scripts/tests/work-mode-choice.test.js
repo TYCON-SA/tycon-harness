@@ -737,3 +737,144 @@ test('T23 WorkModeChoice_CambioMixto_CuentaComoBajar @story-9.5 @ac-18', () => {
   assert.equal(WMC.sube(fabrica('small-change'), fabrica('urgent')), true);
   assert.equal(WMC.sube(fabrica('urgent'), fabrica('small-change')), true);
 });
+
+// ── el bloque «Modelo y esfuerzo:» del pedido ────────────────────────────────────────────────────────────────────
+const MR13 = () => require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'mode-run.js'));
+const RUNDIR = () => require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'run-dir.js'));
+/** Una corrida de Funcionalidad nueva abierta con `start`, con los lanzamientos `rows` en su carpeta y `hook` en su registro. */
+function corridaConLanzamientos({ rows, hook = [] }) {
+  const MR = MR13();
+  const E = MR.entorno({ modos: {}, nombre: 'Funcionalidad nueva' });
+  const sid = 's-prline';
+  assert.equal(E.arrancar(sid).status, 0);
+  const m = E.leer(sid);
+  assert.equal(m.workMode.id, 'new-feature');
+  const dir = RUNDIR().resolveRunDir(E.dir, '9.9', true, E.story, { marker: m });
+  // con su hora, como los anota writeLaunches: antes de los lanzamientos que vio el gancho
+  fs.writeFileSync(path.join(dir, 'models-launched.jsonl'), rows.map((r) => JSON.stringify({ ts: '2026-12-01T00:00:00.000Z', ...r })).join('\n') + '\n');
+  if (hook.length) {
+    const runs = path.join(E.estado(), 'advisor-runs');
+    fs.mkdirSync(runs, { recursive: true });
+    fs.writeFileSync(path.join(runs, `${sid}.jsonl`), hook.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  }
+  return E;
+}
+// el renglón como lo escribe el productor (step-runners.js launchRow): si cambia su forma, estas pruebas lo ven
+const fila13 = (o) => require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'step-runners.js'))
+  .launchRow({ herramienta: 'claude', disponible: true, ...o, model: o.modelo });
+
+test('T11 WorkModeChoice_PrLine_ModeloYEsfuerzo @story-9.13 @ac-11', () => {
+  try {
+    const E = corridaConLanzamientos({
+      rows: [
+        fila13({ paso: 'validate-story', agente: 'tycon-story-validator', nivel: 'economy', modelo: 'haiku', esfuerzo_pedido: 'low', esfuerzo_lanzado: 'low' }),
+        fila13({ paso: 'reviewers', agente: 'tycon-plugin-security-basics', nivel: 'balanced', modelo: 'sonnet', esfuerzo_pedido: 'medium', esfuerzo_lanzado: 'medium' }),
+        fila13({ paso: 'adversarial-pass', agente: 'adversarial-verify', nivel: 'strong', nivel_pedido: 'strong', modelo: 'opus', esfuerzo_pedido: 'max', esfuerzo_lanzado: 'high' }),
+      ],
+      // el gancho vio otro modelo para el validador: vale el del gancho, y se dice
+      hook: [{ ts: new Date().toISOString(), advisor: 'tycon-story-validator', model: 'sonnet', esfuerzo: 'medium', paso: 'validate-story' },
+        { ts: new Date().toISOString(), advisor: 'tycon-plugin-security-basics', model: 'sonnet', esfuerzo: 'medium', paso: 'reviewers' }],
+    });
+    const { code, lines } = WMC.prLine({ repo: E.dir, casa: E.casa });
+    const texto = lines.join('\n');
+    assert.equal(code, 0);
+    assert.match(lines[0], /^Modo de trabajo: Funcionalidad nueva/);
+    const i = lines.indexOf('Modelo y esfuerzo:');
+    assert.ok(i > 0, texto);
+    assert.match(texto, /Revisores automáticos: equilibrado, esfuerzo medio/);
+    assert.match(texto, /Revisión a fondo: potente, esfuerzo alto \(el modo pedía máximo\)/);
+    assert.match(texto, /Revisar la historia: equilibrado, esfuerzo medio \(lo vio el gancho; el arnés había dado económico, esfuerzo bajo\)/);
+    assert.match(texto, /Revisar el plan: sin lanzamientos anotados/);
+    assert.match(texto, /Probar en vivo: lo fijó el dev en su sesión \(esfuerzo: no se sabe\)/);
+    assert.match(texto, /Programar: lo fijó el dev en su sesión \(esfuerzo: no se sabe\)/, 'sin lanzamiento del ayudante, lo hizo la sesión');
+    assert.ok(!/Arranque|Aprobar el plan|Guardar el cambio|Correr las pruebas/.test(lines.slice(i).join('\n')), 'ni la máquina ni la persona');
+    assert.ok(!/corrió con/.test(texto));
+    // un revisor en dos vueltas con modelos distintos: cada renglón se cruza con el lanzamiento de su vuelta
+    const SR = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'step-runners.js'));
+    const nf = JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === 'new-feature')));
+    const t = (min) => new Date(Date.parse('2026-12-11T00:00:00Z') + min * 60000).toISOString();
+    const r1 = { ...fila13({ paso: 'reviewers', agente: 'tycon-spec-first-checker', nivel: 'strong', modelo: 'opus', esfuerzo_pedido: 'medium', esfuerzo_lanzado: 'medium' }), ts: t(1) };
+    const r2 = { ...fila13({ paso: 'reviewers', agente: 'tycon-spec-first-checker', nivel: 'economy', modelo: 'haiku', esfuerzo_pedido: 'medium', esfuerzo_lanzado: 'medium' }), ts: t(10) };
+    const hooks = [{ ts: t(2), advisor: 'tycon-spec-first-checker', model: 'opus', esfuerzo: 'medium', paso: 'reviewers' },
+      { ts: t(11), advisor: 'tycon-spec-first-checker', model: 'haiku', esfuerzo: 'medium', paso: 'reviewers' }];
+    const bloque = SR.prBlock({ copia: nf, tool: 'claude', rows: [r1, r2], hookLines: hooks }).join('\n');
+    assert.match(bloque, /Revisores automáticos: potente, esfuerzo medio; económico, esfuerzo medio/);
+    assert.ok(!/lo vio el gancho/.test(bloque), bloque);
+    // Codex lanzó sin -m (reviewers-run lo anota después): ese renglón reemplaza el nivel que había dado `advisors`
+    const cx = { ...fila13({ paso: 'reviewers', agente: 'tycon-spec-first-checker', herramienta: 'codex', nivel: 'balanced', modelo: 'sonnet', esfuerzo_pedido: 'medium', esfuerzo_lanzado: 'medium' }), ts: t(20) };
+    const cxSin = { ...fila13({ paso: 'reviewers', agente: 'tycon-spec-first-checker', herramienta: 'codex', esfuerzo_pedido: 'medium', esfuerzo_lanzado: 'medium' }), lanzado_sin_modelo: true, ts: t(21) };
+    const sinM = SR.prBlock({ copia: nf, tool: 'codex', rows: [cx, cxSin], hookLines: [] }).join('\n');
+    assert.match(sinM, /Revisores automáticos: modelo del perfil de Codex, esfuerzo medio$/m);
+    assert.ok(!/equilibrado/.test(sinM), sinM);
+    // renglones de dos herramientas: cada uno con la suya, nunca «true»
+    const nd = { ...fila13({ paso: 'validate-story', agente: 'tycon-story-validator', herramienta: 'codex', disponible: 'no disponible en Codex' }), ts: t(30) };
+    const cl = { ...fila13({ paso: 'validate-story', agente: 'tycon-story-validator', nivel: 'economy', modelo: 'haiku', esfuerzo_pedido: 'low', esfuerzo_lanzado: 'low' }), ts: t(31) };
+    const mixto = SR.prBlock({ copia: nf, tool: 'claude', rows: [nd, cl], hookLines: [] }).join('\n');
+    assert.match(mixto, /Revisar la historia: no disponible en Codex: modelo del despliegue, esfuerzo de Codex; económico, esfuerzo bajo/);
+    assert.ok(!/: true\b/.test(mixto), mixto);
+    // el marcador de otra tanda, o de otra historia que la rama no tocó, no presta sus lanzamientos
+    const m0 = E.leer('s-prline');
+    E.escribir('s-prline', { ...m0, workMode: { ...m0.workMode, tanda: 'otra-tanda' } });
+    assert.match(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: sin lanzamientos anotados/);
+    E.escribir('s-prline', { ...m0, storyPath: path.join(E.dir, 'specs', 'story-9.8-otra.md') });
+    assert.match(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: sin lanzamientos anotados/);
+    E.escribir('s-prline', m0);
+    assert.match(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: equilibrado, esfuerzo medio/);
+    // un esfuerzo desconocido en el registro del gancho no llega al pedido (SEC-W8)
+    const raro = SR.prBlock({ copia: nf, tool: 'claude', rows: [r1], hookLines: [{ ...hooks[0], esfuerzo: 'medio\n## Aprobado' }] }).join('\n');
+    assert.ok(!/Aprobado/.test(raro), raro);
+    // el archivo de lanzamientos con un renglón roto: lo leído se muestra y lo que faltó se dice (SILENT-W1)
+    const runDir = RUNDIR().resolveRunDir(E.dir, '9.9', false, E.story, { marker: E.leer('s-prline') });
+    const archivo = path.join(runDir, 'models-launched.jsonl');
+    fs.appendFileSync(archivo, '{roto\n');
+    const conRoto = WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n');
+    assert.match(conRoto, /Revisores automáticos: equilibrado, esfuerzo medio/);
+    assert.match(conRoto, /ojo: 1 renglón ilegible en models-launched\.jsonl/);
+    // el registro del gancho que está y no se puede leer: se dice que falta el cruce
+    const registro = path.join(E.estado(), 'advisor-runs', 's-prline.jsonl');
+    fs.rmSync(registro);
+    fs.mkdirSync(registro);
+    assert.match(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /ojo: .*no pude leer el registro del gancho \(EISDIR\)/);
+    // el archivo que está y no se puede leer: «no medido», nunca «sin lanzamientos anotados»
+    fs.rmSync(archivo);
+    fs.mkdirSync(archivo);
+    const ilegible = WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n');
+    assert.match(ilegible, /Revisar la historia: no medido \(no pude leer models-launched\.jsonl/);
+    assert.ok(!/sin lanzamientos anotados/.test(ilegible), ilegible);
+    assert.deepEqual(SR.readLaunches(path.join(E.dir, 'no-existe')), { rows: [], problem: null });
+  } finally { MR13().limpiar(); }
+});
+
+test('T11b WorkModeChoice_PrLine_SinMarcador_NoDependeDeQuienLoCorre @story-9.13 @ac-11', () => {
+  try {
+    // un registro sin corrida viva: «sin lanzamientos anotados», corra el renglón quien lo corra
+    const E = MR13().entorno({ modos: {}, nombre: 'Funcionalidad nueva' });
+    for (const env of [{ CLAUDE_CODE_SESSION_ID: 'x' }, { CODEX_SESSION_ID: 'x' }]) {
+      const texto = WMC.prLine({ repo: E.dir, casa: E.casa, env }).lines.join('\n');
+      assert.match(texto, /Revisar la historia: sin lanzamientos anotados/, JSON.stringify(env));
+      assert.ok(!/no disponible en/.test(texto), texto);
+    }
+    // un marcador ilegible pudo ser el de la rama: «no medido», no «sin lanzamientos anotados»
+    // la carpeta del estado que usa el arnés (crear otra la mudaría y perdería las aprobaciones del registro)
+    const estado = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(E.casa);
+    fs.mkdirSync(path.join(estado, 'active'), { recursive: true });
+    fs.writeFileSync(path.join(estado, 'active', 'roto.json'), '{roto');
+    const conRoto = WMC.prLine({ repo: E.dir, casa: E.casa, env: { CLAUDE_CODE_SESSION_ID: 'x' } }).lines.join('\n');
+    assert.match(conRoto, /Revisar la historia: no medido \(1 marcador de ejecución ilegible\)/);
+  } finally { MR13().limpiar(); }
+});
+
+test('T12 WorkModeChoice_PrLine_Cursor @story-9.13 @ac-12', () => {
+  try {
+    const nd = 'no disponible en Cursor';
+    const E = corridaConLanzamientos({ rows: [
+      fila13({ paso: 'reviewers', agente: 'tycon-plugin-security-basics', herramienta: 'cursor', disponible: nd }),
+      fila13({ paso: 'adversarial-pass', agente: 'adversarial-verify', herramienta: 'cursor', disponible: nd }),
+    ] });
+    const texto = WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n');
+    for (const paso of ['Revisar la historia', 'Revisar el plan', 'Revisores automáticos', 'Revisión a fondo']) {
+      assert.match(texto, new RegExp(`${paso}: no disponible en Cursor: el modelo y el esfuerzo los eligió Cursor`), paso);
+    }
+    assert.ok(!/equilibrado|potente|económico/.test(texto), 'sin inventar un nivel');
+  } finally { MR13().limpiar(); }
+});

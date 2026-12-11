@@ -513,3 +513,20 @@ test('T-557b Compare_LasCorridasLlevanElNavegadorApagado @T-557 — los dos lado
     { cwd: L.repo, encoding: 'utf8', env: L.env({ TYCON_CHROME: '1' }) });
   assert.strictEqual(r.status, 0, `la corrida única también: ${r.stderr}`);
 });
+
+test('T780 Compare_LaCasaVaAlTemporalDelSistema @t-780 — la casa de cada lado vive fuera de la casa real y se borra al terminar', () => {
+  // 🔴 mutación: la casa vuelve a la carpeta de estado (dentro de la casa real, donde los guiones de laboratorio se
+  // niegan a correr), o queda en el temporal del sistema después de comparar
+  const check = 'const os = require("os"); process.exitCode = /compare-casa-(main|cambio)-/.test(os.homedir()) ? 0 : 3; console.log("ok");\n';
+  const L = laboratorio({ herramienta: check, cambio: `${check}// el cambio\n` });
+  // una carpeta temporal propia: en la del sistema, otra comparación en paralelo dejaría casas que no son de ésta
+  const systemTmp = tmp('cp-sistema-');
+  const leftovers = () => fs.readdirSync(systemTmp).filter((n) => /^compare-casa-/.test(n)).sort();
+  const before = leftovers();
+  const { e } = L.comparar(node('tool.js'), { TMPDIR: systemTmp, TMP: systemTmp, TEMP: systemTmp });
+  assert.strictEqual(e.resultado, 'igual', JSON.stringify(e));
+  assert.deepStrictEqual([e.main.exit, e.cambio.exit], [0, 0], 'cada lado corre con su casa en el temporal del sistema');
+  const session = path.join(L.state, 'compare-previous', L.sid);
+  assert.deepStrictEqual(fs.existsSync(session) ? fs.readdirSync(session).filter((n) => /^casa-/.test(n)) : [], [], 'en la carpeta de estado no hay casas');
+  assert.deepStrictEqual(leftovers().filter((n) => !before.includes(n)), [], 'las casas se borraron al terminar');
+});

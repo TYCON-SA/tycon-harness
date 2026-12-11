@@ -137,6 +137,7 @@ In [pieces/pipeline.en.md](pieces/pipeline.en.md):
 - [skills/tycon-pipeline/scripts/lib/runtime-waiver.js — the matrix signature record](pieces/pipeline.en.md#skillstycon-pipelinescriptslibruntime-waiverjs--the-matrix-signature-record)
 - [scripts/lib/work-modes.js — the work modes](pieces/pipeline.en.md#scriptslibwork-modesjs--the-work-modes)
 - [skills/tycon-pipeline/scripts/lib/topics.js — the topics the harness recognizes](pieces/pipeline.en.md#skillstycon-pipelinescriptslibtopicsjs--the-topics-the-harness-recognizes)
+- [scripts/lib/work-rules.js — the rules that add controls](pieces/pipeline.en.md#scriptslibwork-rulesjs--the-rules-that-add-controls)
 
 ## Nightly processes and the site
 

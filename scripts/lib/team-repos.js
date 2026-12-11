@@ -32,6 +32,7 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
 //                                       repo sin entrada, o con otro valor, es «manual» (como siempre).
 //     "models": {                       opcional — el modelo de cada trabajo del pipeline
 //       "mandatory_ceiling"?: <bool>, "ceiling"?: <modelo>,   techo obligatorio (paga la organización): van juntos
+//       "effort_ceiling"?: «low» | «medium» | «high»,   techo del esfuerzo de los pasos del modo; sólo con el techo obligatorio
 //       "reviewers"?: <modelo>, "reviewer"?: { "<revisor>": <modelo> }, "reviewers_reloop"?: <modelo>,
 //       "adversarial"?: { "model"?, "heavy"?, "story"?: <modelo> }, "helpers"?: <modelo>,   ("fable_question": retirada, se acepta)
 //       "session"?: { "low"?, "normal"?, "heavy"?: <modelo> },
@@ -63,6 +64,12 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
 //                                       un modo con el id de uno de fábrica lo reemplaza; uno nuevo se suma. Acá se mira
 //                                       sólo la forma: un objeto de objetos. Con otra forma la sección no se usa (quedan los
 //                                       cuatro de fábrica); cada modo lo valida work-modes.js, y uno roto cae solo
+//     "work_rules": {                   opcional — las reglas que suman controles (lib/work-rules.js)
+//       "<id>": { "version": 1, "id", "name", "topic", "params", "modes", "adds", "skippable", "state", "source" } }
+//                                       sin la sección valen las diez de fábrica. Acá se mira sólo la forma: un objeto
+//                                       de objetos; con otra forma no se usa. Cada regla la valida work-rules.js
+//     "work_rules_factory_baseline": [ <id>, … ]   opcional — los ids de fábrica que la organización ya vio: una de
+//                                       fábrica nueva que no está en la lista llega sugerida. Con otra forma no se usa
 //     "weekly_review": {                opcional — la revisión de la semana (scripts/nightly/weekly-review/)
 //       "enabled"?: <bool>, "budget_usd"?: <número, más de 0 y hasta 100>, "max_chars"?: <entero, 10.000 a 2.000.000> }
 //                                       por defecto prendida, US$5 y 600.000; uno mal escrito cae al de por defecto
@@ -136,7 +143,7 @@ function repoShape(platform) {
   return FORMAS.get(platform);
 }
 const REQUIRED = ['public', 'profile', 'operations'];
-const OPTIONAL = ['maintainers', 'harness_copies', 'merge_suites', 'story_index', 'models', 'wait_notice', 'coverage', 'review', 'stack', 'weekly_review', 'estimates', 'context_notice', 'deep_review', 'plan_review', 'review_runner', 'control_profiles', 'shadow', 'work_modes'];
+const OPTIONAL = ['maintainers', 'harness_copies', 'merge_suites', 'story_index', 'models', 'wait_notice', 'coverage', 'review', 'stack', 'weekly_review', 'estimates', 'context_notice', 'deep_review', 'plan_review', 'review_runner', 'control_profiles', 'shadow', 'work_modes', 'work_rules', 'work_rules_factory_baseline'];
 // El umbral del aviso de contexto: tokens enteros de 100.000 a 900.000. Lo lee scripts/hooks/context-size-notice.js,
 // después de TYCON_CONTEXT_NOTICE_TOKENS de la máquina y antes de los 300.000 de fábrica.
 const CONTEXT_NOTICE_KEYS = ['tokens'];
@@ -326,7 +333,9 @@ const MODEL_LEVELS = ['economy', 'balanced', 'strong', 'max'];
 /** La posición de un nivel o de un nombre (los dos en el mismo orden); -1 si no es ninguno. */
 const modelRank = (v) => (MODEL_LEVELS.includes(v) ? MODEL_LEVELS.indexOf(v) : MODEL_NAMES.indexOf(v));
 const levelName = (v) => MODEL_LEVELS[modelRank(v)];
-const MODELS_KEYS = ['mandatory_ceiling', 'ceiling', 'reviewers', 'reviewer', 'reviewers_reloop', 'adversarial', 'helpers', 'session', 'codex_reviewers', 'providers', 'allowed', 'nightly'];
+/** Los techos de esfuerzo que se aceptan, en orden (`models.effort_ceiling`); models.js tiene su copia (EFFORT_CEILINGS). */
+const EFFORT_CEILINGS = ['low', 'medium', 'high'];
+const MODELS_KEYS = ['mandatory_ceiling', 'ceiling', 'effort_ceiling', 'reviewers', 'reviewer', 'reviewers_reloop', 'adversarial', 'helpers', 'session', 'codex_reviewers', 'providers', 'allowed', 'nightly'];
 // Copia de `PROVIDERS` de models.js, en su orden (T6 las compara): de quién es el modelo de cada nivel. La tabla de
 // Anthropic es fija (el alias de cada nivel): no se declara
 const PROVIDERS = ['anthropic', 'openai', 'ollama', 'cursor'];
@@ -693,6 +702,10 @@ function modelsProblems(value) {
     const at = `models.${k}`;
     if (k === 'mandatory_ceiling') {
       if (typeof v !== 'boolean') out.push({ path: at, message: `tiene que ser true o false (es ${JSON.stringify(v)})` });
+    } else if (k === 'effort_ceiling') {
+      // el techo del esfuerzo de los pasos del modo (models.js tiene la misma lista: EFFORT_CEILINGS)
+      if (!EFFORT_CEILINGS.includes(v)) out.push({ path: at, message: `tiene que ser ${EFFORT_CEILINGS.join(', ')} (es ${JSON.stringify(v)})` });
+      else if (value.mandatory_ceiling !== true) out.push({ path: at, message: 'un techo de esfuerzo sin «mandatory_ceiling: true» no limita nada' });
     } else if (k === 'codex_reviewers') {
       if (!CODEX_REVIEWERS.includes(v)) out.push({ path: at, message: `el único valor es «inherit» (los revisores de Codex usan el modelo de cada máquina); sin la clave, el equivalente de cada nivel (es ${JSON.stringify(v)})` });
     } else if (k === 'providers') {
@@ -840,6 +853,21 @@ function fechaQueExiste(t) {
 function workModesProblems(value) {
   if (!isObject(value)) return [{ path: 'work_modes', message: 'tiene que ser un objeto de modos ({ <id>: <modo> })' }];
   return Object.keys(value).filter((k) => !comment(k) && !isObject(value[k])).map((k) => ({ path: `work_modes.${k}`, message: `tiene que ser un objeto (un modo de trabajo; es ${JSON.stringify(value[k])})` }));
+}
+/**
+ * Los problemas de la forma de `work_rules`; `[]` si está bien. Sólo la forma: un objeto cuyos valores son objetos
+ * (cada regla la valida lib/work-rules.js, y una regla rota cae sola).
+ */
+function workRulesProblems(value) {
+  if (!isObject(value)) return [{ path: 'work_rules', message: 'tiene que ser un objeto de reglas ({ <id>: <regla> })' }];
+  return Object.keys(value).filter((k) => !comment(k) && !isObject(value[k])).map((k) => ({ path: `work_rules.${k}`, message: `tiene que ser un objeto (una regla; es ${JSON.stringify(value[k])})` }));
+}
+/** Los problemas de la forma de `work_rules_factory_baseline` (los ids de fábrica que la organización ya vio); `[]` si está bien. */
+function workRulesBaselineProblems(value) {
+  if (!Array.isArray(value) || !value.every((x) => typeof x === 'string' && x)) {
+    return [{ path: 'work_rules_factory_baseline', message: `tiene que ser una lista de ids de reglas (es ${JSON.stringify(value)})` }];
+  }
+  return [];
 }
 
 /** Los problemas de `control_profiles`; `[]` si está bien. */
@@ -1144,13 +1172,19 @@ function parse(text) {
   const sectionShadow = isObject(doc) && doc.shadow !== undefined ? shadowProblems(doc.shadow) : [];
   // y con `work_modes`: una sección con otra forma no se usa (quedan los modos de fábrica), no deja sin el archivo
   const sectionWorkModes = isObject(doc) && doc.work_modes !== undefined ? workModesProblems(doc.work_modes) : [];
+  // y con `work_rules` y su lista de fábrica: con otra forma no se usan (valen las de fábrica, o todas sugeridas), no
+  // dejan sin el archivo
+  const sectionWorkRules = isObject(doc) && doc.work_rules !== undefined ? workRulesProblems(doc.work_rules) : [];
+  const sectionWorkRulesBaseline = isObject(doc) && doc.work_rules_factory_baseline !== undefined ? workRulesBaselineProblems(doc.work_rules_factory_baseline) : [];
   let data = problems.length ? null : doc;
-  if (data && (sectionWorkModes.length || sectionShadow.length || sectionControlProfiles.length || sectionModels.length || sectionWait.length || sectionCoverage.length || sectionReview.length || sectionStack.length || sectionWeekly.length || sectionEstimates.length || sectionContext.length || sectionDeep.length || sectionPlan.length || sectionRunner.length || sectionStoryIndex.length)) {
+  if (data && (sectionWorkRules.length || sectionWorkRulesBaseline.length || sectionWorkModes.length ||sectionShadow.length || sectionControlProfiles.length || sectionModels.length || sectionWait.length || sectionCoverage.length || sectionReview.length || sectionStack.length || sectionWeekly.length || sectionEstimates.length || sectionContext.length || sectionDeep.length || sectionPlan.length || sectionRunner.length || sectionStoryIndex.length)) {
     data = { ...doc };
     if (sectionStoryIndex.length) delete data.story_index;
     if (sectionControlProfiles.length) delete data.control_profiles;
     if (sectionShadow.length) delete data.shadow;
     if (sectionWorkModes.length) delete data.work_modes;
+    if (sectionWorkRules.length) delete data.work_rules;
+    if (sectionWorkRulesBaseline.length) delete data.work_rules_factory_baseline;
     if (sectionContext.length) delete data.context_notice;
     // las secciones de las revisiones pierden sólo la clave mala: una política bien escrita no cae por un corte mal escrito
     for (const [k, probs] of [['deep_review', sectionDeep], ['review', sectionReview], ['plan_review', sectionPlan], ['review_runner', sectionRunner]]) {
@@ -1184,6 +1218,8 @@ function parse(text) {
     ...(sectionControlProfiles.length ? { control_profiles: sectionControlProfiles } : {}),
     ...(sectionShadow.length ? { shadow: sectionShadow } : {}),
     ...(sectionWorkModes.length ? { work_modes: sectionWorkModes } : {}),
+    ...(sectionWorkRules.length ? { work_rules: sectionWorkRules } : {}),
+    ...(sectionWorkRulesBaseline.length ? { work_rules_factory_baseline: sectionWorkRulesBaseline } : {}),
   };
   return { ok: problems.length === 0, data, problems, ...(Object.keys(sections).length ? { sectionProblems: sections } : {}) };
 }
@@ -1237,7 +1273,7 @@ function privateRepoRef(data) {
   return `${m.project}/_git/${m.repo}`;
 }
 
-module.exports = { CONTROL_PROFILES, controlProfilesProblems, workModesProblems, shadowProblems, SHADOW_MAX_DAYS, VERSION, PLATFORMS, HARNESS_PLATFORMS, CONNECTORS, connectorOf, repoShape, KEYS, MERGE_RULES, MODEL_NAMES, MODEL_LEVELS, PROVIDERS, NIGHTLY_PROVIDERS, NIGHTLY_ACCESS, NIGHTLY_CHOICE_PROVIDERS, NIGHTLY_OK_COMBOS, STACK_KEYS, STACK_EXT_RE, RULE_VALUES, UI_LANGUAGE_RE, WEEKLY_REVIEW_DEFAULTS, STORY_INDEX_MODES, storyIndexProblems, storyIndexFor, modelsProblems, reviewProblems, contextNoticeProblems, deepReviewProblems, DEEP_REVIEW_VALUES, modelsAboveCeiling, modelsOutsideAllowed, nightlyLevel, suitesWithoutPipeline, suitesWithRule, stackProblems, environmentsProblems, weeklyReviewProblems, estimatesProblems, ESTIMATES_UNITS, ESTIMATES_HOURS_PER_DAY, WAIT_NOTICE_PEER_MAX, parse, load, url, privateRepoRef, repoProblems, identityKey, harnessCopies, mergeSuitesFor };
+module.exports = { CONTROL_PROFILES, controlProfilesProblems, workModesProblems, workRulesProblems, workRulesBaselineProblems,shadowProblems, SHADOW_MAX_DAYS, VERSION, PLATFORMS, HARNESS_PLATFORMS, CONNECTORS, connectorOf, repoShape, KEYS, MERGE_RULES, MODEL_NAMES, MODEL_LEVELS, PROVIDERS, NIGHTLY_PROVIDERS, NIGHTLY_ACCESS, NIGHTLY_CHOICE_PROVIDERS, NIGHTLY_OK_COMBOS, STACK_KEYS, STACK_EXT_RE, RULE_VALUES, UI_LANGUAGE_RE, WEEKLY_REVIEW_DEFAULTS, STORY_INDEX_MODES, storyIndexProblems, storyIndexFor, modelsProblems, reviewProblems, contextNoticeProblems, deepReviewProblems, DEEP_REVIEW_VALUES, modelsAboveCeiling, modelsOutsideAllowed, nightlyLevel, suitesWithoutPipeline, suitesWithRule, stackProblems, environmentsProblems, weeklyReviewProblems, estimatesProblems, ESTIMATES_UNITS, ESTIMATES_HOURS_PER_DAY, WAIT_NOTICE_PEER_MAX, parse, load, url, privateRepoRef, repoProblems, identityKey, harnessCopies, mergeSuitesFor };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
