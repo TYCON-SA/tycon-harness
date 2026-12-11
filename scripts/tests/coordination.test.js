@@ -2414,8 +2414,10 @@ test('8.187 T4 Open_NotTrusted_NombraLaCopia @story-8.187 @ac-4: una línea que 
   assert.strictEqual(r.message.trim().split('\n').length, 1, r.message);
   assert.ok(r.message.includes(`cd '${copyOf(repo, 'n1')}'`), `nombra la copia: ${r.message}`);
   assert.doesNotMatch(r.message, /falta aprobar la carpeta principal/, r.message);
-  // la ruta del propio guion no cuenta: corrida desde un puesto (tycon-harness--slot-N) la nombra, y no es la copia
-  assert.doesNotMatch(r.message.split(COORD).join('<coordination.js>'), /--slot-\d/, 'no habla de un puesto');
+  // las rutas de los guiones del arnés no cuentan (el propio y el que aprueba la carpeta): corrida desde un puesto
+  // (tycon-harness--slot-N) las nombra, y no son la copia
+  const sinGuiones = r.message.split(COORD).join('<coordination.js>').split(path.join(ROOT, 'scripts', 'tools', 'trust-folder.js')).join('<trust-folder.js>');
+  assert.doesNotMatch(sinGuiones, /--slot-\d/, 'no habla de un puesto');
   assert.match(r.message, /--reuse\b/, 'dice cómo reintentar reusándola');
   assert.strictEqual(calls(t).length, 1, 'no reintenta');
   assert.strictEqual(calls(t)[0].cwd, copyOf(repo, 'n1'), 'lo intentó en la copia hermana');
