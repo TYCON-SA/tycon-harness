@@ -56,6 +56,47 @@ trap 'exit 0' ERR
 # Off completo (simétrico al safety-guard).
 if [[ "${TYCON_TEST_SCOPE_GUARD:-1}" == "0" ]]; then exit 0; fi
 
+# ── El reloj propio del freno: si no alcanza a decidir en su tope (50 s, TYCON_TEST_SCOPE_TIMEOUT_S, de 1 a 50), se
+# corta solo, frena (sale 2) y lo anota en hook-errors.log. Sin él, la herramienta lo cortaría a los 600 s y la suite
+# correría sin mirar. El mismo reloj que safety-guard-pre.sh: un proceso de fondo duerme el tope y, si el freno sigue
+# siendo él, le manda TERM y corta lo que lanzó (lo trabado); la trampa de TERM sale 2. Sin `ps` (Git Bash) o sin
+# `sleep`, no hay reloj.
+TS_CLOCK_S="${TYCON_TEST_SCOPE_TIMEOUT_S:-50}"
+if ! [[ "$TS_CLOCK_S" =~ ^[1-9][0-9]?$ ]] || (( TS_CLOCK_S > 50 )); then TS_CLOCK_S=50; fi
+ts_clock_fired() {
+  trap - ERR
+  local dir="" sd
+  sd="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/state-dir.sh"
+  if [ -f "$sd" ] && . "$sd" 2>/dev/null; then dir="$(tycon_state_dir 2>/dev/null)" || dir=""; fi
+  if [ -n "$dir" ]; then
+    { mkdir -p "$dir" && printf '[%s] test-scope-guard FRENÓ POR FALLA: no contestó en %s s\n\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$TS_CLOCK_S" >> "$dir/hook-errors.log"; } 2>/dev/null || true
+  fi
+  echo "⛔ TYCON test-scope-guard no alcanzó a decidir (no contestó en ${TS_CLOCK_S} s): el comando no corrió. Reintentalo; si se repite, decíselo a la persona." >&2
+  exit 2
+}
+trap 'ts_clock_fired' TERM
+# cómo se ve el freno en la lista de procesos; sin `ps` (algunos contenedores), su línea de /proc
+ts_identity() {
+  local s
+  s="$(ps -p "$1" -o lstart=,command= 2>/dev/null)"
+  if [[ -z "$s" && -r "/proc/$1/cmdline" ]]; then s="$(tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null)"; fi
+  printf '%s' "$s"
+}
+_ts_pid=$$
+( (
+  _ts_id="$(ts_identity "$_ts_pid")"
+  [[ "$_ts_id" == *test-scope-guard-pre.sh* ]] || exit 0
+  sleep "$TS_CLOCK_S" || exit 0
+  # el número del proceso pudo pasar a otro: sólo se corta si sigue siendo este freno
+  _ts_now="$(ts_identity "$_ts_pid")"
+  [[ -n "$_ts_now" && "$_ts_now" == "$_ts_id" ]] || exit 0
+  # lo trabado son los hijos de antes del TERM: los que lance la trampa (la fecha, la carpeta del registro) no se tocan
+  _ts_kids="$(pgrep -P "$_ts_pid" 2>/dev/null)"
+  kill -TERM "$_ts_pid" 2>/dev/null
+  _ts_tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do _ts_tree "$c"; kill -KILL "$c" 2>/dev/null; done; }
+  for _ts_c in $_ts_kids; do _ts_tree "$_ts_c"; kill -KILL "$_ts_c" 2>/dev/null; done
+) </dev/null >/dev/null 2>&1 & ) </dev/null >/dev/null 2>&1
+
 # 🔴 Una entrada VACÍA o que no se pudo leer NO es «nada que frenar»: es «no pude leer», y va por
 # `cannot_read` como el resto (más abajo, cuando ya está definida). Salir 0 acá, mudo, sería la misma
 # familia que el `exit 0` sin `jq`: un fallo silencioso. Lo que sí es «nada que frenar» es una entrada que se lee y no trae comando: ésa sigue saliendo 0 callada.
