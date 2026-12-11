@@ -308,8 +308,9 @@ function lineasDeAlertas(repos, dir, ahora) {
     if (!x || x.reason === 'no_soportado' || x.reason === 'sin_plataforma') continue;
     const nombre = limpio(repo.repo, 60);
     if (!x.ok) { lineas.push(`hallazgos de calidad de main: no medido en ${nombre} (${motivoBreve(x)})`); continue; }
+    if (!Array.isArray(x.value)) { lineas.push(`hallazgos de calidad de main: no medido en ${nombre} (la lectura no trajo una lista)`); continue; }
     // el más nuevo primero: es el que metió el último pedido que entró
-    const abiertos = (Array.isArray(x.value) ? x.value : []).slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.number - a.number);
+    const abiertos = x.value.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.number - a.number);
     if (!abiertos.length) continue;
     const [h] = abiertos;
     const n = abiertos.length;

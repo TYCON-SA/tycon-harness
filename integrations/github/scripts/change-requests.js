@@ -427,7 +427,8 @@ function analisisDelPedido(ctx, repo, p, rollup, llamar = gh, { conAlertas = tru
 // no son alertas: el control del análisis sale en verde con ellos. El paso de calidad nueva del flujo de análisis
 // (`code-scanning`) los deja como anotaciones «CodeQL calidad (<regla>)» en su trabajo de JavaScript, que también termina
 // en verde. Un aviso que nadie lee antes de encolar dejó entrar seis a main (T-818): con una abierta, el pedido no está
-// listo. Si el paso dice «NO MEDIDA», o el trabajo no terminó bien, la calidad no se midió: tampoco es verde.
+// listo. Si el paso dice «NO MEDIDA», o el trabajo no terminó bien, la calidad no se midió: tampoco es verde. Un repo
+// cuyo análisis no tiene ese trabajo no corre el paso: ahí no hay nada que leer, y vale lo de las alertas.
 const FLUJO_DEL_ANALISIS = 'code-scanning';
 const TITULO_DE_CALIDAD = 'CodeQL calidad (';
 const TITULO_NO_MEDIDA = 'Calidad de CodeQL NO MEDIDA';
@@ -446,6 +447,8 @@ function calidadDelPedido(ctx, repo, rollup, llamar) {
     if (!Number.isInteger(n.databaseId)) return { estado: 'no-se-pudo', motivo: `GitHub no dio el número del trabajo «${n.name}» para leer sus avisos de calidad` };
     const a = llamar(ctx, 'GET', `repos/${repo}/check-runs/${n.databaseId}/annotations?per_page=100`);
     if (a.problem || !Array.isArray(a.value)) return { estado: 'no-se-pudo', motivo: 'no pude leer los avisos de calidad del análisis del pedido' };
+    // una página llena puede dejar afuera el aviso que importa: no se da por leída
+    if (a.value.length >= 100) return { estado: 'no-se-pudo', motivo: `«${n.name}» tiene 100 o más anotaciones y se leyó una página` };
     for (const x of a.value) if (x && String(x.title || '').startsWith(TITULO_DE_CALIDAD)) nuevos.push(x);
     if (a.value.some((x) => x && String(x.title || '') === TITULO_NO_MEDIDA)) return { estado: 'no-se-pudo', motivo: 'el paso de calidad del análisis dice que no la pudo medir' };
   }

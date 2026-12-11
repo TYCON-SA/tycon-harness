@@ -266,6 +266,9 @@ test('T-818 Calidad_AvisoDelAnalisis_EsRojo @T-818 — una anotación «CodeQL c
   assert.strictEqual(pedidos[0].codeScanning.estado, 'rojo');
   assert.match(pedidos[0].codeScanning.motivo, /1 hallazgo\(s\) de calidad nuevo\(s\) del análisis, el primero js\/unneeded-defensive-code en scripts\/tools\/coordination\.js:816/);
   assert.ok(llamadas.includes('repos/acme/widgets/check-runs/77/annotations?per_page=100'), llamadas.join('\n'));
+  // varios: cuántos y el primero
+  const dos = [AVISO_DE_CALIDAD, { ...AVISO_DE_CALIDAD, title: 'CodeQL calidad (js/unused-local-variable)', start_line: 20 }];
+  assert.match(leer([nodo(6, [corrida(), trabajo()])], [CONFIGURADO, SIN_ALERTAS, [/check-runs\/77\/annotations/, { value: dos }]]).pedidos[0].codeScanning.motivo, /^2 hallazgo\(s\) de calidad nuevo\(s\) del análisis, el primero js\/unneeded-defensive-code en scripts\/tools\/coordination\.js:816$/);
 });
 
 test('T-818 Calidad_SinAvisoOConOtrasAnotaciones_EsVerde @T-818 — otras anotaciones no frenan; sólo se lee el trabajo de JavaScript del flujo del análisis', () => {
@@ -286,6 +289,9 @@ test('T-818 Calidad_PasoCorriendoOIlegible_NuncaEsVerde @T-818 — el trabajo si
   // no medida: el paso lo dice, o el trabajo no terminó bien (cancelado o fallado después de subir el análisis)
   const noMedida = [/check-runs\/77\/annotations/, { value: [{ title: 'Calidad de CodeQL NO MEDIDA', path: '.github', start_line: 1 }] }];
   assert.strictEqual(leer([nodo(8, [corrida(), trabajo()])], [CONFIGURADO, SIN_ALERTAS, noMedida]).pedidos[0].codeScanning.estado, 'no-se-pudo', '«NO MEDIDA» no es verde');
+  // una página llena de anotaciones ajenas: el aviso que importa puede estar en la siguiente
+  const llena = [/check-runs\/77\/annotations/, { value: Array.from({ length: 100 }, (_, i) => ({ title: 'otra cosa', path: 'a.js', start_line: i + 1 })) }];
+  assert.strictEqual(leer([nodo(8, [corrida(), trabajo()])], [CONFIGURADO, SIN_ALERTAS, llena]).pedidos[0].codeScanning.estado, 'no-se-pudo', '100 anotaciones no es verde');
   for (const conclusion of ['CANCELLED', 'FAILURE']) {
     const r = leer([nodo(8, [corrida(), trabajo({ conclusion })])], [CONFIGURADO, SIN_ALERTAS, avisos]).pedidos[0].codeScanning;
     assert.strictEqual(r.estado, 'no-se-pudo', conclusion);
