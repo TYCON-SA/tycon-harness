@@ -17,7 +17,18 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { stateDir } = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'));
+// La carpeta del estado, la misma que usa el freno de firmas. Se busca al usarla, nunca al cargar: el freno carga esta
+// pieza también en copias mínimas del arnés (las de sus pruebas), y sin ninguna de las dos lecturas el cuidador frena como
+// siempre en vez de romper al freno.
+const LECTURAS_DEL_ESTADO = [
+  path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'),
+  path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'),
+];
+function stateDir(home) {
+  const lectura = LECTURAS_DEL_ESTADO.find((c) => fs.existsSync(c));
+  if (!lectura) throw new Error('no encuentro dónde vive el estado del arnés');
+  return require(lectura).stateDir(home);
+}
 
 // lo que dura una pausa: el click del dueño vale 10 minutos (owner-window.js VENCE_CLICK_MS), y dos más para correr el
 // comando firmado; vencida, el cuidador sigue solo
@@ -59,7 +70,8 @@ const LATIDO_VIEJO_MS = (2 * 540 + 300) * 1000;
  * proceso del latido. Sin ver el árbol hasta él (en Windows se leen sólo los procesos cercanos), no: la firma frena.
  */
 function cuidadorLaRespeta({ home, consola, arbol, vivo = procesoVivo, now = Date.now() } = {}) {
-  const k = leer(path.join(carpeta(home), 'keeper.json'));
+  let k;
+  try { k = leer(path.join(carpeta(home), 'keeper.json')); } catch { return false; }
   if (!(k && Number.isInteger(k.pid) && k.pid > 0 && k.respetaPausa === k.pid && vivo(k.pid))) return false;
   const latido = Date.parse(k.beatAt);
   if (!(Number.isFinite(latido) && now - latido >= 0 && now - latido <= LATIDO_VIEJO_MS)) return false;
@@ -101,7 +113,7 @@ function salir({ home, pid = process.pid } = {}) {
 /** ¿El cuidador está en una vuelta? Con la anotación de un proceso vivo. Ilegible, en duda: sí. */
 function enVuelta({ home, vivo = procesoVivo } = {}) {
   let texto;
-  try { texto = fs.readFileSync(vueltaDe(home), 'utf8'); } catch (e) { return e.code !== 'ENOENT'; }
+  try { texto = fs.readFileSync(vueltaDe(home), 'utf8'); } catch (e) { return !e || e.code !== 'ENOENT'; }
   let v;
   try { v = JSON.parse(texto); } catch { return true; }
   return !(v && Number.isInteger(v.pid) && v.pid > 0) || vivo(v.pid);
