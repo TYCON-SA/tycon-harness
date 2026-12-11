@@ -2,12 +2,18 @@
 'use strict';
 /**
  * pre-push-ci-queue.js — el freno de empujes: no se empuja una rama al repo del arnés si ya hay 3 pedidos con su CI
- * corriendo o esperando máquina.
+ * corriendo o esperando máquina (el tope; la organización lo cambia en su perfil, ver «EL TOPE»).
  *
  * EL CASO. Las sesiones de una máquina empujan cada una cuando termina. La plataforma tiene una cantidad fija de máquinas
  * para la CI: con muchos empujes a la vez, las ejecuciones se apilan, la cola se queda quieta una hora y ningún pedido
  * termina (21/11, 23/11 y 7/12, con 24 esperando). Este freno es el turno: con menos de 3 el empuje sale; con 3 o más,
  * no, y el aviso dice cuántos y cuáles. El primero que vuelve a empujar cuando baja, entra.
+ *
+ * EL TOPE. De fábrica, 3: lo que aguanta la CI de una organización en el plan gratis de la plataforma (unos 20 trabajos
+ * a la vez, y cada empuje lanza unos 14). Una organización con más máquinas lo sube con `coordination.max_running_prs` en
+ * el perfil del equipo, un entero de 1 a 50. Vale SÓLO desde el perfil del equipo: si la máquina o
+ * una variable pudieran decirlo, el agente que espera turno se subiría el tope. Sin la clave, con un valor que el lector
+ * rechaza o si la configuración no se puede leer, 3. Se lee recién cuando el freno va a contar, no en cada empuje.
  *
  * QUÉ CUENTA. Los pedidos abiertos del repo, distintos, que tienen alguna ejecución de la CI en cola o en curso (también
  * las que nombran el pedido y no la rama). El pedido de la rama que se empuja no suma una ejecución si su CI ya está en
@@ -71,7 +77,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
-// el tope de pedidos con la CI en marcha; con éste o más, el empuje espera
+// el tope de fábrica de pedidos con la CI en marcha; con éste o más, el empuje espera (ver «EL TOPE»)
 const MAX_RUNNING = 3;
 // el código de «espera»: propio, para que un error del guion (que sale 1) no se lea como un «no», y uno que node no usa
 // para sus propias fallas
@@ -88,6 +94,27 @@ const CACHE = 'ci-queue-cache.json';
 const LOG = 'ci-queue.log';
 const LOG_MAX = 32 * 1024;
 const ZERO = /^0+$/;
+
+// el rango de `coordination.max_running_prs`, el mismo que declara el vocabulario de la configuración
+const MAX_RUNNING_RANGE = [1, 50];
+/**
+ * El tope de esta organización: `coordination.max_running_prs` del perfil del equipo del árbol del arnés, o MAX_RUNNING
+ * sin la clave, con un valor fuera del rango o si la configuración no se lee. Volver a MAX_RUNNING frena más, no menos:
+ * no se avisa en cada empuje, pero el motivo queda en `ci-queue.log` (quien ve que el tope no sube encuentra por qué).
+ */
+function maxRunning({ arnes = ROOT, home, env, stateDir = null, now = Date.now() } = {}) {
+  const back = (why) => { logLine(stateDir, now, `tope de fábrica ${MAX_RUNNING}: ${why}`); return MAX_RUNNING; };
+  try {
+    const T = require(path.join(ROOT, 'scripts', 'lib', 'tycon-config.js'));
+    const c = T.cargar({ arnes, ...(home ? { home } : {}), ...(env ? { env } : {}) });
+    const err = (c.errores || []).find((e) => ['coordination', 'coordination.max_running_prs'].includes(String(e.clave || '')) || (e.clave === null && /team-profile|perfil-equipo/.test(String(e.archivo || ''))));
+    const v = c.valores && c.valores.coordination ? c.valores.coordination.max_running_prs : null;
+    if (Number.isInteger(v) && v >= MAX_RUNNING_RANGE[0] && v <= MAX_RUNNING_RANGE[1]) return v;
+    if (err) return back(`${err.clave ? 'coordination.max_running_prs rechazada' : 'el perfil del equipo no se pudo leer'} (${String(err.motivo || '').split('\n')[0]})`);
+    if (v !== null && v !== undefined) return back(`coordination.max_running_prs vale ${JSON.stringify(v)}, fuera de ${MAX_RUNNING_RANGE.join(' a ')}`);
+    return MAX_RUNNING;
+  } catch (e) { return back(`no se pudo leer la configuración (${String((e && e.message) || e).split('\n')[0]})`); }
+}
 
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return null; } };
 function stateDirOf() {
@@ -298,7 +325,7 @@ async function askWithLimit(repo, { stateDir, now, fresh = false, run = runWithL
  * también los de las ramas que se empujan (`mine`, con su número): esos siguen ocupando su lugar. `own` son las ramas
  * del empuje que van a quedar con la CI en marcha; `tooMany`: son más que el tope, y esperar no lo arregla.
  */
-function verdict(g, pushed, now = Date.now()) {
+function verdict(g, pushed, now = Date.now(), max = MAX_RUNNING) {
   const draftOf = new Map(g.open.map((p) => [String(p.sourceBranch), p.draft === true]));
   // el pedido de una rama: si hay más de uno abierto con ese nombre (uno desde una copia ajena del repo), el que alguna
   // ejecución nombra; si ninguna lo dice, el último de la lista
@@ -309,26 +336,28 @@ function verdict(g, pushed, now = Date.now()) {
   const nuevas = pushed.filter((b) => draftOf.get(b) !== true && !counted.mine.includes(b));
   const total = counted.running.length + mine.length;
   // sin ninguna rama que arranque una ejecución, sale; con alguna, sale si entra en el tope
-  const wait = nuevas.length > 0 && total + nuevas.length > MAX_RUNNING;
+  const wait = nuevas.length > 0 && total + nuevas.length > max;
   // las ramas del empuje que van a tener la CI en marcha cuando las demás terminen: las nuevas y las propias que ya
   // corren, salvo las de un pedido en borrador (su ejecución termina y no vuelve a arrancar)
   const own = nuevas.length + mine.filter((m) => draftOf.get(m.branch) !== true).length;
-  const tooMany = nuevas.length > 0 && own > MAX_RUNNING;
+  const tooMany = nuevas.length > 0 && own > max;
   // `stuck`: los pedidos que no ocupan lugar porque su única ejecución está colgada (ver «LAS COLGADAS», arriba)
   return { wait, tooMany, own, total, nuevas, running: counted.running, mine, unknown: nuevas.length ? counted.unknown : 0, stuck: counted.stuck || [] };
 }
 
 /**
  * La decisión, con lo que toca la máquina inyectable: `{ code, lines }`. `code` 0 = sale, 1 = no sale. `ask(repo,
- * { fresh })` devuelve la respuesta de la plataforma, con `cached: true` si salió de lo guardado.
+ * { fresh })` devuelve la respuesta de la plataforma, con `cached: true` si salió de lo guardado. `maxOf()` devuelve el
+ * tope; se llama sólo si el freno va a contar.
  */
-async function decide({ remoteUrl, input, top, now = Date.now(), stateDir = null, repoOf = harnessRepo, isOwner = ownerMachine, ask }) {
+async function decide({ remoteUrl, input, top, now = Date.now(), stateDir = null, repoOf = harnessRepo, isOwner = ownerMachine, ask, maxOf = () => MAX_RUNNING }) {
   const pushed = pushedBranches(input).filter((b) => b !== 'main');
   if (!pushed.length) return { code: 0, lines: [] };
   const repo = repoOf(remoteUrl);
   if (!repo || !isOwner(top)) return { code: 0, lines: [] };
   const warn = (why) => { logLine(stateDir, now, `no pude contar (${why}); salió ${pushed.join(', ')}`); return { code: 0, lines: [`⚠ no pude contar los pedidos con la CI en marcha (${why}): el empuje sale igual.`] }; };
   if (repo.undeclared) return warn(repo.why ? `la capa de plataforma falló: ${repo.why}` : `el repo ${repo.undeclared} no está declarado en team-repos.json`);
+  const max = maxOf();
   const asker = ask || ((r, o) => askWithLimit(r, { stateDir, now, ...o }));
   const get = async (fresh) => {
     let g;
@@ -338,13 +367,13 @@ async function decide({ remoteUrl, input, top, now = Date.now(), stateDir = null
   };
   let g = await get(false);
   if (!g || !g.ok) return warn((g && g.why) || 'sin respuesta');
-  let v = verdict(g, pushed, now);
+  let v = verdict(g, pushed, now, max);
   // lo guardado sólo sirve para decir que no: si con eso el empuje saldría, se pregunta de nuevo, porque el empuje
   // anterior (de ésta o de otra sesión) ya puede estar en la cola
   if (g.cached && !v.wait) {
     g = await get(true);
     if (!g || !g.ok) return warn((g && g.why) || 'sin respuesta');
-    v = verdict(g, pushed, now);
+    v = verdict(g, pushed, now, max);
   }
   const horas = (since) => Math.floor((now - Date.parse(since)) / 3600000);
   const QUE_ES = 'más de 2 horas en cola, con otras más nuevas ya en curso';
@@ -354,7 +383,7 @@ async function decide({ remoteUrl, input, top, now = Date.now(), stateDir = null
   if (!v.wait) {
     if (v.unknown) return warn(`${v.unknown} ejecución(es) no dicen de qué pedido son, y con ${v.total} no llega al tope`);
     // sale porque las colgadas de otros no cuentan: se dice y queda anotado, para que nadie crea que el tope se pasó
-    if (v.nuevas.length && ajenas.length && v.total + ajenas.length + v.nuevas.length > MAX_RUNNING) {
+    if (v.nuevas.length && ajenas.length && v.total + ajenas.length + v.nuevas.length > max) {
       logLine(stateDir, now, `salió ${pushed.join(', ')} sin contar colgadas: ${ajenas.map(colgada).join(', ')}`);
       return { code: 0, lines: [`ℹ el freno de empujes no contó ${ajenas.length} pedido(s) con una ejecución que doy por colgada (${QUE_ES}): ${ajenas.map(colgada).join(', ')}. El empuje sale.`] };
     }
@@ -365,7 +394,7 @@ async function decide({ remoteUrl, input, top, now = Date.now(), stateDir = null
     return {
       code: 1,
       lines: [
-        `⛔ EMPUJE EN ESPERA — este empuje lleva ${v.own} ramas que arrancan su CI o ya la tienen en marcha, y el tope de pedidos con la CI en marcha es ${MAX_RUNNING}: así no sale nunca.`,
+        `⛔ EMPUJE EN ESPERA — este empuje lleva ${v.own} ramas que arrancan su CI o ya la tienen en marcha, y el tope de pedidos con la CI en marcha es ${max}: así no sale nunca.`,
         `   Empujá de a menos ramas (ahora hay ${v.total} en marcha).`,
         '   Nada salió.',
       ],
@@ -376,7 +405,7 @@ async function decide({ remoteUrl, input, top, now = Date.now(), stateDir = null
   return {
     code: 1,
     lines: [
-      `⛔ EMPUJE EN ESPERA — hay ${v.total} pedidos del arnés con su CI corriendo o esperando máquina, y el tope es ${MAX_RUNNING}${v.nuevas.length > 1 ? ` (este empuje suma ${v.nuevas.length})` : ''}: ${lista}.`,
+      `⛔ EMPUJE EN ESPERA — hay ${v.total} pedidos del arnés con su CI corriendo o esperando máquina, y el tope es ${max}${v.nuevas.length > 1 ? ` (este empuje suma ${v.nuevas.length})` : ''}: ${lista}.`,
       '   Con más, las ejecuciones se apilan y ninguna termina. Esperá el turno de la coordinadora y volvé a empujar en unos minutos, cuando baje: el primero que reintenta, entra.',
       ...(v.stuck.length ? [`   No cuento ${v.stuck.length} con una ejecución que doy por colgada (${QUE_ES}): ${v.stuck.map(colgada).join(', ')}.`] : []),
       '   Nada salió.',
@@ -399,7 +428,8 @@ async function main(argv) {
   let input = '';
   try { input = fs.readFileSync(0, 'utf8'); } catch (_) { return 0; }
   const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', windowsHide: true }).stdout;
-  const d = await decide({ remoteUrl, input, top: String(top || '').trim() || null, stateDir: stateDirOf() });
+  const stateDir = stateDirOf();
+  const d = await decide({ remoteUrl, input, top: String(top || '').trim() || null, stateDir, maxOf: () => maxRunning({ stateDir }) });
   for (const l of d.lines) process.stderr.write(`${l}\n`);
   return d.code ? WAIT_EXIT : 0;
 }
@@ -419,6 +449,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-  pushedBranches, countRunning, harnessRepo, ownerMachine, askPlatform, askWithLimit, runWithLimit, verdict, decide, crashed,
+  pushedBranches, countRunning, harnessRepo, ownerMachine, askPlatform, askWithLimit, runWithLimit, verdict, decide, crashed, maxRunning,
   MAX_RUNNING, WAIT_EXIT, ASK_TIMEOUT_MS, CACHE_MS, STUCK_MS, CACHE, LOG,
 };
