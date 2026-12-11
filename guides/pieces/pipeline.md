@@ -144,9 +144,19 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Por qué existe:** Para que quede escrito, sin que el agente lo pueda cambiar, con qué modo se hizo cada cambio.
 
-**Quién la usa:** `pipeline.js start`, `marker.js adhoc set`, `coordination.js open` y `harness.js sign work-mode`, detrás de `LIVE`.
+**Quién la usa:** las entradas, detrás de `LIVE`; `choose`, `record-process` y `copy-to`, detrás de la fase de `work-mode-gate.js`.
 
-**Dónde se prueba:** `scripts/tests/work-mode-choice.test.js`, `coordination-mode-choice.test.js`, `owner-approvals.test.js`, `work-modes.test.js` y `story-gate.test.js`
+**Dónde se prueba:** `scripts/tests/work-mode-choice.test.js`, `ci-gate-work-mode.test.js`, `coordination-mode-choice.test.js`, `owner-approvals.test.js`, `work-modes.test.js` y `story-gate.test.js`
+
+## scripts/lib/work-mode-gate.js — el modo de cada pedido en el portón de CI
+
+**Qué es:** El modo de trabajo de cada pedido en el portón de CI: verifica sin la máquina los registros que el pedido agrega, muestra el modo, compara la línea del pedido y dice qué deja de pedir el modo. **Apagado:** `MODE_GATE_FROM` es `null`.
+
+**Por qué existe:** Para que ningún pedido entre con un modo que nadie eligió.
+
+**Quién la usa:** `tycon-ci-gate.js`, `signed-record-approval.js` y `work-mode-choice.js`.
+
+**Dónde se prueba:** `ci-gate-work-mode.test.js`, `signed-record-approval-ci.test.js` y el banco (`porton-modo-registro-falso.json`)
 
 ## scripts/lib/work-priority.js — la prioridad de un modo
 
