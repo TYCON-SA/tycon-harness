@@ -523,6 +523,48 @@ test('PrKeeper_Fixes_OnlyThePrsOfThisMachinesPerson', async () => {
   assert.ok(!o2.llamadas.some((l) => l.startsWith('update')), 'sin la lista de esta vuelta no lo trae');
 });
 
+test('T887 PrKeeper_BranchOfAnotherMachine_SilentHere @T-887 — un pedido de la misma persona con la rama en otra máquina lo avisa la otra', async () => {
+  // 🔴 mutación: sacar `ajeno` de pass (las dos máquinas avisan el mismo pedido, y en una la rama no está)
+  const why = { ok: true, value: { kind: 'constancia', text: 'falta la constancia', jobs: [] } };
+  const prs = [pr(70, { ciState: 'FAILURE' }), pr(71, { ciState: 'FAILURE' }), pr(72, { mergeStatus: 'BEHIND' }), pr(73, { mergeState: 'conflict' })];
+  const enEstaMaquina = (repo, p) => Number(p.number) === 71;
+  const w = mundo();
+  const { llamadas, ops } = opsDePrueba({ why });
+  const base = { home: w.home, tree: w.tree, ops, readOne: sinLeer };
+  const r = await pasar({ ...base, refresh: conFoto(w, prs), enEstaMaquina, designada: false });
+  assert.strictEqual(r.ok, true, r.problems.join('\n'));
+  let avisos = K.takeNotices({ home: w.home });
+  assert.strictEqual(avisos.length, 1, avisos.join('\n'));
+  assert.match(avisos[0], /pedido 71 \(harness\) tiene la CI en rojo porque falta la constancia/);
+  assert.ok(!llamadas.some((l) => /^(update|rerun)/.test(l)), 'lo de la otra máquina lo arregla la otra');
+  assert.strictEqual(r.open, 4, 'el estado de cada pedido se guarda igual');
+  // la rama llega a esta máquina: ahí sí se avisa
+  await pasar({ ...base, refresh: conFoto(w, prs), enEstaMaquina: () => true, designada: false });
+  avisos = K.takeNotices({ home: w.home });
+  assert.ok(avisos.some((a) => /pedido 70 /.test(a)) && avisos.some((a) => /pedido 73 /.test(a)), avisos.join('\n'));
+  assert.ok(!avisos.some((a) => /pedido 71 /.test(a)), 'el ya avisado no se repite');
+});
+
+test('T887b PrKeeper_BranchUnknownOrOfAnotherPerson_StillNotices @T-887 — sin saber dónde está la rama, o si es de otra persona, se avisa', async () => {
+  // 🔴 mutación: callar con `!enEstaMaquina(...)` en vez de `=== false`, o callar también lo de otra persona
+  const w = mundo();
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(74, { ciState: 'FAILURE' })]), readOne: sinLeer, enEstaMaquina: () => null, designada: false });
+  assert.match(K.takeNotices({ home: w.home }).join('\n'), /pedido 74 /);
+  const w2 = mundo();
+  await pasar({ home: w2.home, tree: w2.tree, refresh: conFoto(w2, [pr(75, { ciState: 'FAILURE', author: 'otra' })], true, []), readOne: sinLeer, enEstaMaquina: () => false, designada: false });
+  assert.match(K.takeNotices({ home: w2.home }).join('\n'), /pedido 75 /);
+});
+
+test('T887c PrKeeper_DesignatedKeeper_SaysTheBranchIsElsewhere @T-887 — el único cuidador de la organización no calla: dice que la rama está en otra máquina', async () => {
+  // 🔴 mutación: callar también con un cuidador designado (nadie más lo avisa)
+  const w = mundo();
+  const { ops } = opsDePrueba({ why: { ok: true, value: { kind: 'constancia', text: 'falta la constancia', jobs: [] } } });
+  await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(76, { ciState: 'FAILURE' }), pr(77, { mergeState: 'conflict' })]), readOne: sinLeer, enEstaMaquina: () => false, designada: true });
+  const avisos = K.takeNotices({ home: w.home });
+  assert.strictEqual(avisos.length, 2, avisos.join('\n'));
+  for (const a of avisos) assert.match(a, /su rama no está en esta máquina: es de otra/);
+});
+
 test('PrKeeper_Cancelled_IsNeverRerun', async () => {
   const w = mundo();
   const { llamadas, ops } = opsDePrueba({ why: { ok: true, value: { kind: 'cancelado', text: 'la ejecución se canceló', jobs: [] } } });

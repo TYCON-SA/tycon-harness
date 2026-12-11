@@ -311,9 +311,16 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
 /**
  * Una vuelta: la lectura única, el estado de cada pedido y los avisos nuevos. `refresh` y `readOne` se pasan en las
  * pruebas. `{ ok, problems, open, closed, notices }`.
+ *
+ * LA RAMA DE OTRA MÁQUINA: un pedido de la misma persona cuya rama no está en el clon de esta máquina lo avisa y
+ * lo arregla el cuidador de la máquina que la tiene: acá no se puede hacer lo que el aviso pide. `enEstaMaquina(repo, p)`
+ * lo contesta (true, false, o null si no se sabe: entonces se avisa). Con un cuidador designado para la organización
+ * (`designada`) no hay otro que lo avise: se avisa acá y se dice que la rama es de otra máquina.
  */
-async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON_TREE || ROOT), now = Date.now(), refresh, readOne = leerUno, ops } = {}) {
+async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON_TREE || ROOT), now = Date.now(), refresh, readOne = leerUno, ops, enEstaMaquina, designada } = {}) {
   const SPN = require(path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js'));
+  const tieneLaRama = enEstaMaquina || SPN.ramaDeEstaMaquina({ reposRoot: SPN.raizDeLosRepos() });
+  const hayDesignada = designada === undefined ? Boolean(maquinaDelCuidador({ home }).designada) : designada;
   const problems = [];
   const declarados = SPN.reposDelArnes(tree);
   if (declarados.problema) return { ok: false, problems: [declarados.problema], open: 0, closed: 0, notices: 0 };
@@ -393,20 +400,28 @@ async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON
       const e = estadoAbierto(clave, p, now);
       escribirJson(archivoDe(home, clave, p.number), e);
       abiertos += 1;
+      const esMio = esMioDe(clave, e.number);
+      const ajeno = e.causes.length > 0 && esMio === true && tieneLaRama(repo, p) === false;
+      if (ajeno && !hayDesignada) {
+        // lo ya avisado sigue vigente: si la rama vuelve a esta máquina no se repite
+        for (const causa of e.causes) vigentes.add(`${clave}#${e.number}:${causa}@${e.head}`);
+        continue;
+      }
+      const deOtra = ajeno ? ' · su rama no está en esta máquina: es de otra' : '';
       let hecho = { lineas: {}, extras: [] };
       // también sin causas, si tiene un arreglo anotado: así ve que lo relanzado volvió a correr
       if (!e.draft && !esBot(p.author) && (e.causes.length || arreglos[`${clave}#${e.number}`])) {
         const antes = JSON.stringify(arreglos);
-        try { hecho = await arreglar({ repo, clave, p, e, now, ops: conQue, arreglos, cupo, esMio: esMioDe(clave, e.number), constancias }); } catch (err) { problems.push(`pedido ${e.number}: el arreglo se cayó (${limpio(err.message, 120)})`); }
+        try { hecho = await arreglar({ repo, clave, p, e, now, ops: conQue, arreglos, cupo, esMio, constancias }); } catch (err) { problems.push(`pedido ${e.number}: el arreglo se cayó (${limpio(err.message, 120)})`); }
         if (JSON.stringify(arreglos) !== antes) guardarArreglos();
       }
       for (const causa of e.causes) {
         const linea = Object.prototype.hasOwnProperty.call(hecho.lineas, causa) ? hecho.lineas[causa] : lineaDe(repo, p, causa);
         if (linea === null) { vigentes.add(`${clave}#${e.number}:${causa}@${e.head}`); continue; }
-        try { avisar(`${clave}#${e.number}:${causa}@${e.head}`, linea); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
+        try { avisar(`${clave}#${e.number}:${causa}@${e.head}`, `${linea}${deOtra}`); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
       }
       for (const [k, linea] of hecho.extras) {
-        try { avisar(k, linea); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
+        try { avisar(k, `${linea}${deOtra}`); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
       }
     }
     // los arreglos anotados de los que ya no están abiertos se olvidan
