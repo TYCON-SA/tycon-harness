@@ -214,9 +214,9 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## skills/tycon-pipeline/scripts/lib/extra-actions.js — acciones extra antes y después de un paso
 
-**Qué es:** Corre las acciones de un paquete que el modo pide antes o después de un paso: sin consola, con su tope, y falla si sale distinto de 0, no termina, no está disponible o cambia archivos del repo. Con «frena si falla», la corrida espera. También decide las tres acciones del arnés (`harness/*`: abrir el registro de horas, pasar la tarjeta a activa y avisar el cierre) y la casilla del comentario vivo: no lanzan un programa, dicen si la parte de hoy corre. Sin modo, nada.
+**Qué es:** Corre las acciones de un paquete que el modo pide antes o después de un paso: sin consola, con su tope, y falla si sale distinto de 0, no termina, no está disponible o cambia archivos del repo. Con «frena si falla», la ejecución espera. También decide las tres acciones del arnés (`harness/*`: abrir el registro de horas, pasar la tarjeta a activa y avisar el cierre) y la casilla del comentario vivo: no lanzan un programa, dicen si la parte de hoy corre. Sin modo, nada.
 
-**Por qué existe:** Para que una organización sume sus pasos propios a la corrida sin tocar el arnés, desde un paquete revisado, y para que el modo elija qué integraciones de hoy corren. Apagada hasta la salida de los modos (9.24): sin un modo elegido, no corre nada y las integraciones van como hoy.
+**Por qué existe:** Para que una organización sume sus pasos propios a la ejecución sin tocar el arnés, desde un paquete revisado, y para que el modo elija qué integraciones de hoy corren. Apagada hasta la salida de los modos (9.24): sin un modo elegido, no corre nada y las integraciones van como hoy.
 
 **Quién la usa:** `pipeline.js start`, `pipeline.js next`, `marker.js complete-step`, `start-warning`, `clear` y `extra-actions retry`, el aviso de trabajo y su cierre, el comentario vivo, el freno de edición y el renglón del pedido.
 

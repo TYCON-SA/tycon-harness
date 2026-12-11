@@ -156,7 +156,7 @@ apaga siempre.
 
 **Con «frena si falla».** Una parte del Arranque deja el Arranque abierto hasta que salga bien; `start-warning` no la
 da por fallada. Se hace la parte y se vuelve a correr `pipeline.js start`. El aviso del cierre sale antes de cerrar
-nada: si no sale, `marker.js clear` termina con error, no escribe nada y la corrida sigue abierta.
+nada: si no sale, `marker.js clear` termina con error, no escribe nada y la ejecución sigue abierta.
 
 **Al cerrar la historia.** Si ninguna tanda abrió el registro de horas, no se cierran horas y se dice. Si falta la
 constancia del modo de alguna tanda, se cierran como siempre. La tarjeta se cierra como hoy en cualquier modo con
@@ -170,12 +170,12 @@ Estas integraciones quedan donde están, y por qué:
 
 | Integración | Por qué no es una acción |
 |---|---|
-| Crear la tarjeta | Pasa al escribir la historia, antes de que exista una corrida |
+| Crear la tarjeta | Pasa al escribir la historia, antes de que exista una ejecución |
 | Cerrar la tarjeta y las horas | Pasa después del merge, en «Cerrar la historia», sin marcador ni modo vigente |
 | Compilar SQL | Es un control del commit: lo que mide no puede depender del modo |
 | Formularios sin pruebas | Es un control del cierre, por la deuda de pruebas del repo |
-| La memoria del proyecto | Corre en cada sesión, haya o no corrida |
-| Los ganchos de sesión | Son de la herramienta, no de un paso de la corrida |
+| La memoria del proyecto | Corre en cada sesión, haya o no ejecución |
+| Los ganchos de sesión | Son de la herramienta, no de un paso de la ejecución |
 | Los avisos de firmas, de la CI y de la coordinadora | Esperan a una persona o a otra sesión: no tienen un momento fijo |
 
 ## Cómo se prueba
