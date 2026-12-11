@@ -377,8 +377,12 @@ function archivosDeLaRama(repo, base) {
   return nombresDisco.filter((f) => !enBase.has(f)).map((f) => path.join(carpeta, f));
 }
 
-/** Por qué no se acepta un registro, o null si se acepta. */
-function rechazo(reg, casa) {
+/**
+ * Por qué no se acepta un registro, o null si se acepta. Con `sinMaquina`, todo menos el click en el registro de
+ * aprobaciones de esta máquina: la forma, las claves, la copia con su huella y el cuadro completo con la suya (lo que
+ * mira la constancia del modo después del merge, que puede leerse en otra máquina: run-mode.js `stampedSteps`).
+ */
+function rechazo(reg, casa, { sinMaquina = false } = {}) {
   if (!reg || typeof reg !== 'object' || Array.isArray(reg)) return 'no es un objeto JSON';
   const sinPersona = reg.como === 'sin-persona';
   if (!sinPersona && reg.cuadro === undefined) return 'sin cuadro';
@@ -398,6 +402,7 @@ function rechazo(reg, casa) {
   if (!c || typeof c !== 'object' || ['aprobacion', 'firma', 'via', 'aprobada_en', 'huella'].some((k) => typeof c[k] !== 'string' || !c[k])) return 'el cuadro está incompleto';
   if (c.firma !== FIRMA) return `el cuadro no es de «${FIRMA}»`;
   if (c.huella !== sra().huella(reg)) return 'la huella no es la del archivo';
+  if (sinMaquina) return null;
   const r = aprobacionEnLaMaquina(casa, c.aprobacion);
   if (!r || r.ts !== c.aprobada_en) return 'el cuadro no está en esta máquina';
   if (c.via === 'click' && r.tipo === 'modo' && oa().selloDeModo(r.pregunta) && igual(r.respuesta, reg.nombre)) return null;
@@ -442,11 +447,46 @@ function prLine(o = {}) {
   const porTanda = new Map();
   for (const r of aceptados) porTanda.set(r.tanda, r);
   const tandas = [...porTanda.keys()].sort((a, b) => String(a).localeCompare(String(b)));
-  const lines = tandas.map((t) => {
+  const lines = [];
+  for (const t of tandas) {
     const r = porTanda.get(t);
-    return `Modo de trabajo${t == null ? '' : `, tanda ${t}`}: ${r.nombre}${r.copia && r.copia.priority === true ? ' (con prioridad)' : ''} · ${quien(r)} · ${fecha(r.en)}`;
-  });
+    lines.push(`Modo de trabajo${t == null ? '' : `, tanda ${t}`}: ${r.nombre}${r.copia && r.copia.priority === true ? ' (con prioridad)' : ''} · ${quien(r)} · ${fecha(r.en)}`);
+    const sin = pasosQueNoTiene(r.copia);
+    if (sin.length) lines.push(`Pasos que este modo no tiene: ${sin.join(', ')}`);
+  }
+  lines.push(...lineasDelNucleo({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o) }));
   return { code: 0, lines };
+}
+
+/** Los pasos apagados de la copia, sin el núcleo, con el nombre de la corrida (steps.js) o, si no corre uno propio, el del modo. */
+function pasosQueNoTiene(copia) {
+  const WM = require('./work-modes.js');
+  const S = require(path.join(LIB, 'steps.js'));
+  return WM.MODE_STEPS.filter((s) => !s.core && !(copia && copia.steps && copia.steps[s.id] && copia.steps[s.id].on === true))
+    .map((s) => (S.byId(s.id) ? S.byId(s.id).name : s.name));
+}
+
+/**
+ * Un renglón por cada paso que sumó el núcleo en esta rama (`mode-core-added`) y por cada «pruebas de lo tocado» sin
+ * medir que aceptó una persona (`untested-accepted`), de `gates.log` de esta máquina. Sin `gates.log` legible lo dice:
+ * no poder mirar no es «no sumó nada».
+ */
+function lineasDelNucleo({ repo, tandas, casa }) {
+  let texto;
+  try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (_) { return ['Lo que sumó el núcleo: no medido en esta máquina']; }
+  const rama = ramaDe(repo);
+  const out = [];
+  for (const t of texto.split('\n')) {
+    let l;
+    try { l = JSON.parse(t); } catch (_) { continue; }
+    if (!l || !['mode-core-added', 'untested-accepted'].includes(l.name) || !l.repo || real(l.repo) !== repo || l.rama !== rama) continue;
+    if (l.tanda != null && !tandas.includes(l.tanda)) continue;
+    const linea = l.name === 'mode-core-added'
+      ? `Se sumaron por el núcleo: Revisores (${l.motivo}: ${l.archivo})`
+      : `Pruebas de lo tocado: sin medir en ${l.archivo}, lo aceptó ${l.persona}: ${l.porque}`;
+    if (!out.includes(linea)) out.push(linea);
+  }
+  return out;
 }
 
 // --- la coordinadora -------------------------------------------------------------------------------------------------
@@ -576,6 +616,9 @@ function main(argv) {
   return r.code;
 }
 
-module.exports = { LIVE, VERSION, CARPETA, FIRMA, CLAVES, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo };
+/** La forma de un registro sin el click de esta máquina (`rechazo` con `sinMaquina`): null si está bien formado. */
+const formaDelRegistro = (reg) => rechazo(reg, null, { sinMaquina: true });
+
+module.exports = { LIVE, VERSION, CARPETA, FIRMA, CLAVES, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

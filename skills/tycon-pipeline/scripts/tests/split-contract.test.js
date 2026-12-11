@@ -114,6 +114,8 @@ const CASOS = [
   { id: 'mark-dod-runtime-checked-sin-json', marcador: true, argv: ['mark-dod-runtime-checked', '{no'] },
   { id: 'set-autonomous', marcador: true, argv: ['set-autonomous', 'false'] },
   { id: 'set-batch', marcador: true, argv: ['set-batch', 'A-una'] },
+  // sin registro del modo en la rama no cambia nada (sale callado, sin escribir; run-mode.test.js)
+  { id: 'sync-mode', marcador: true, argv: ['sync-mode'] },
   { id: 'set-check-sin-manual', marcador: true, argv: ['set-check', 'build', 'green'] },
   { id: 'set-check-manual', marcador: true, argv: ['set-check', 'build', 'green', '--manual'] },
   { id: 'run-check-ok', marcador: true, argv: ['run-check', 'build', '--', 'node', '-e', 'process.exit(0)'] },

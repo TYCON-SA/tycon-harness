@@ -243,9 +243,10 @@ test('T16 WorkModesCli_Check_CodigosDeSalida @story-9.1 @ac-13 @ac-14', () => {
   assert.deepEqual(JSON.parse(list.stdout), JSON.parse(JSON.stringify(WM.readModes({ tree: casos[0][1] }))));
 });
 
-test('T19 WorkModes_NadieLosLeeTodavia @story-9.1 @ac-15 @story-9.5 @ac-21', () => {
-  // los modos los lee sólo el registro de la elección (work-mode-choice.js), y a éste sólo las entradas del encargo, todas
-  // detrás de su LIVE (apagado hasta que salgan los modos). Se ajusta cuando la ejecución corra según un modo
+test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-21 @story-9.7 @ac-21', () => {
+  // los modos los leen el registro de la elección (work-mode-choice.js) y la corrida (run-mode.js); el registro lo
+  // llaman las entradas del encargo, todas detrás de su LIVE (apagado hasta que salgan los modos), y run-mode.js. Los
+  // frenos de la corrida leen el modo sólo a través de run-mode.js, que responde sólo con un registro aceptado
   const SKIP = new Set(['.git', 'node_modules', '.claude']);
   const tests = [path.join(ROOT, 'scripts', 'tests'), path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests')];
   // los que sólo ANOTAN los modos, sin que cambie nada de lo que se hace: «Corrió con» guarda cuáles estaban activos al
@@ -265,14 +266,17 @@ test('T19 WorkModes_NadieLosLeeTodavia @story-9.1 @ac-15 @story-9.5 @ac-21', () 
     }
   };
   walk(ROOT);
-  assert.deepEqual(found['work-modes'], ['scripts/lib/work-mode-choice.js'], 'sólo el registro de la elección lee los modos (salvo los que sólo los anotan)');
-  // las tres entradas del encargo, y la constancia de Codex que la persona da en su terminal
+  const RUN_MODE = 'skills/tycon-pipeline/scripts/lib/run-mode.js';
+  assert.deepEqual(found['work-modes'].sort(), ['scripts/lib/work-mode-choice.js', RUN_MODE], 'leen los modos el registro de la elección y la corrida (salvo los que sólo los anotan)');
+  // las tres entradas del encargo, la constancia de Codex que la persona da en su terminal, y la corrida
   const entradas = ['scripts/lib/harness-sign.js', 'scripts/tools/coordination.js', 'skills/tycon-pipeline/scripts/lib/marker-adhoc.js', 'skills/tycon-pipeline/scripts/lib/pipeline-start.js'];
   // y el gancho del cuadro, que deja la ficha de la tarea con prioridad, también detrás de LIVE
   const gancho = 'scripts/hooks/owner-approval-record.js';
-  assert.deepEqual(found['work-mode-choice'].sort(), [gancho, ...entradas].sort(), 'el registro lo llaman sólo las entradas del encargo, la constancia de Codex y el gancho del cuadro');
+  assert.deepEqual(found['work-mode-choice'].sort(), [gancho, ...entradas, RUN_MODE].sort(), 'el registro lo llaman las entradas del encargo, la constancia de Codex, run-mode.js y el gancho del cuadro');
   for (const rel of entradas) assert.match(fs.readFileSync(path.join(ROOT, rel), 'utf8'), /live:\s*WMC\.LIVE\b/, `${rel} llama detrás de LIVE`);
   assert.match(fs.readFileSync(path.join(ROOT, gancho), 'utf8'), /typeof live === 'boolean' \? live : WMC\.LIVE\b/, `${gancho} escribe detrás de LIVE`);
+  // run-mode.js lee el registro con `read`, que sólo devuelve registros aceptados (vigente sale de los aceptados)
+  assert.match(fs.readFileSync(path.join(ROOT, RUN_MODE), 'utf8'), /\.read\(\{/, 'run-mode.js lee el modo por `read` del registro');
 });
 
 // T18 WorkModes_ReemplazoConNombreRepetido_VuelveElDeFabrica

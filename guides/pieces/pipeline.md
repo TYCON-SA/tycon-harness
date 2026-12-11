@@ -120,9 +120,9 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Qué es:** Los modos de trabajo como dato: qué pasos de la ejecución se hacen y qué controles corren en cada uno. Sin la sección `work_modes` en `team-repos.json` valen los cuatro de fábrica; uno de la organización con el mismo id reemplaza al de fábrica, y uno roto cae solo. `work-modes.js check` los lista con sus fallas.
 
-**Por qué existe:** Para que todo el arnés lea de un solo lugar qué pasos y qué controles tiene cada modo, y que la organización nunca quede sin modos ni sin predeterminado.
+**Por qué existe:** Para que todo el arnés lea de un solo lugar los pasos y los controles de cada modo, y la organización nunca quede sin modos ni sin predeterminado.
 
-**Quién la usa:** El registro del modo que elige el dev (`work-mode-choice.js`, abajo), apagado, y «Corrió con», que anota los modos activos. La ejecución todavía no corre según un modo.
+**Quién la usa:** El registro del modo que elige el dev (`work-mode-choice.js`), apagado; la ejecución (`run-mode.js`), sólo con un registro aceptado; y «Corrió con», que anota los modos activos.
 
 **Dónde se prueba:** `scripts/tests/work-modes.test.js`, `team-repos.test.js`, `org-config-repo-key.test.js`
 
@@ -157,3 +157,15 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 **Quién la usa:** `coordination.js`, `heavy-turn.js`, `stuck-pr-notice.js` y `pr-one-per-repo-guard.js`.
 
 **Dónde se prueba:** `work-priority.test.js`, `coordination-notice.test.js`, `heavy-turn.test.js`, `stuck-pr-notice.test.js`, `pr-one-per-repo-guard.test.sh` y el caso del banco `pr-uno-por-repo-prioridad-espera.json`
+
+## skills/tycon-pipeline/scripts/lib/run-mode.js — la corrida hace los pasos de su modo
+
+**Qué es:** Los pasos, el orden y los topes de una ejecución con historia según el modo que eligió el dev. Lee el registro aceptado de la rama y deja `workMode` en el marcador para los frenos. Un cambio que toca quién ve qué dato, borra datos o no se puede medir trae de vuelta a los revisores. **Apagada hasta la salida de los modos (9.24):** sin registro aceptado todo es como hoy.
+
+**Por qué existe:** Para que a un Cambio chico no lo frene un paso que su modo no tiene, sin que el agente cambie el modo ni saque un paso del núcleo.
+
+**Quién la usa:** `pipeline.js`, `marker.js`, los frenos de edición, de la historia y del commit, y los topes de revisores y de turno.
+
+**Dónde se prueba:** `run-mode.test.js` del pipeline, `scripts/tests/work-modes.test.js` y un caso del banco
+
+**Detalle:** [ver](../maintaining/pieces-in-detail.md#skillstycon-pipelinescriptslibrun-modejs--la-corrida-hace-los-pasos-de-su-modo)

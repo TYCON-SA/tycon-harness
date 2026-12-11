@@ -2030,6 +2030,18 @@ function main() {
 
     // Hay evidencia en .advisors/dod-runtime/<clave>-*.md? (la clave: ver `lib/evidence-key.js`)
     const specAbs = rutaDeSpec(specRel);
+    // un modo de trabajo sin «Probar en vivo» no la pide (lib/run-mode.js): la corrida viva de esta historia o la
+    // constancia del modo
+    {
+      let vivo = null;
+      try { vivo = require('./lib/marker-shared.js').readMarker(); } catch (_) { vivo = null; }
+      let sinPrueba = false;
+      try { sinPrueba = require('./lib/run-mode.js').liveCheckOff({ storyPath: specAbs, marker: vivo }); } catch (_) { sinPrueba = false; }
+      if (sinPrueba) {
+        pasos.set(specRel, { regla: 'modo-sin-prueba-en-vivo', storyId });
+        continue;
+      }
+    }
     const evidence = findDodEvidence(cwd, storyId, { storyPath: specAbs });
     if (!evidence) {
       const k = require('./lib/evidence-key.js').keyOr(specAbs, storyId);

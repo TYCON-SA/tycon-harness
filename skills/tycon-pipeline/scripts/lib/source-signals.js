@@ -274,70 +274,131 @@ function primerErrorDePaquete(e) {
  */
 function buscar(adhoc, senales, { repos = [], sinSeguir = false, git = gitPorDefecto, medida } = {}) {
   const base = require('./adhoc-base.js');
-  const { isCodeFile } = require('./story-gate.js');
   const m = medida || base.medirLoPropio(adhoc, { repos });
   const porRepo = base.rutasDe(m, adhoc, { como: 'propio', repos: [...new Set([...base.reposDelCarril(adhoc), ...repos])], sinSeguir });
-  const hallazgos = [];
-  const avisos = [...m.avisos.filter((x) => !m.fallas.includes(x))];
-  const fallas = [...m.fallas];
+  const out = { hallazgos: [], avisos: [...m.avisos.filter((x) => !m.fallas.includes(x))], fallas: [...m.fallas] };
   for (const repo of Object.keys(porRepo)) {
     const rels = porRepo[repo];
     if (!rels.length) continue;
-    try {
-      const lista = typeof senales === 'function' ? senales(repo) : senales;
-      const deLinea = lista.filter((s) => s.pattern).map((s) => ({ ...s, re: new RegExp(s.pattern) }));
-      const deRuta = lista.filter((s) => s.path).map((s) => ({ ...s, re: new RegExp(s.path, 'i') }));
-      const { sha } = m.porRepo[repo].base;
-      const sinSeguirDeGit = new Set(git(repo, ['ls-files', '-z', '--others', '--exclude-standard', '--', ...rels]).split('\0').filter(Boolean));
-      const seguidos = rels.filter((r) => !sinSeguirDeGit.has(r));
-      const lineas = [];
-      if (sha && seguidos.length) {
-        // con su nombre viejo, un archivo renombrado muestra sólo lo que cambió (y lo que se borró al moverlo); los
-        // sin prefijos, para que la configuración del dev no cambie las cabeceras
-        const rutas = [...seguidos, ...nombresViejos(git, repo, sha, seguidos)];
-        const diff = (donde) => lineasDelDiff(git(repo, ['diff', ...donde, '-U0', '--no-color', '-M', '--no-ext-diff', '--no-prefix', sha, '--', ...rutas]));
-        const deLaCopia = diff([]);
-        // lo preparado para guardar es lo que guarda el commit: lo que no está en la copia de trabajo también cuenta
-        const cuenta = new Map();
-        const clave = (l) => `${l.file}\0${l.borrada}\0${l.texto}`;
-        for (const l of deLaCopia) cuenta.set(clave(l), (cuenta.get(clave(l)) || 0) + 1);
-        const preparado = diff(['--cached']);
-        lineas.push(...deLaCopia);
-        for (const l of preparado) {
-          const n = cuenta.get(clave(l)) || 0;
-          if (n) cuenta.set(clave(l), n - 1); else lineas.push(l);
-        }
-        for (const b of new Set([...deLaCopia.binarios, ...preparado.binarios])) avisos.push(`camino corto: ${b} es binario; no se buscaron señales en él`);
+    buscarEnRepo(repo, rels, { sha: m.porRepo[repo].base.sha, cambios: m.porRepo[repo].cambios, senales, git }, out);
+  }
+  return out;
+}
+
+/**
+ * El cuerpo de `buscar` para un repo: el diff `-U0` de lo seguido (en la copia de trabajo y lo preparado) contra `sha`,
+ * lo sin seguimiento leído entero, las señales de línea y de ruta, y los archivos sin detector. Suma en `out`.
+ * `cambios`: los cambios medidos del repo (para decir que un archivo borrado sin base no se miró).
+ */
+function buscarEnRepo(repo, rels, { sha, cambios = [], senales, git = gitPorDefecto, quien = 'camino corto', renombres = true }, out) {
+  const { isCodeFile } = require('./story-gate.js');
+  const { hallazgos, avisos, fallas } = out;
+  try {
+    const lista = typeof senales === 'function' ? senales(repo) : senales;
+    const deLinea = lista.filter((s) => s.pattern).map((s) => ({ ...s, re: new RegExp(s.pattern) }));
+    const deRuta = lista.filter((s) => s.path).map((s) => ({ ...s, re: new RegExp(s.path, 'i') }));
+    const sinSeguirDeGit = new Set(git(repo, ['ls-files', '-z', '--others', '--exclude-standard', '--', ...rels]).split('\0').filter(Boolean));
+    const seguidos = rels.filter((r) => !sinSeguirDeGit.has(r));
+    const lineas = [];
+    if (sha && seguidos.length) {
+      // con su nombre viejo, un archivo renombrado muestra sólo lo que cambió (y lo que se borró al moverlo); los
+      // sin prefijos, para que la configuración del dev no cambie las cabeceras
+      // sin renombres (la corrida), un archivo movido muestra todas sus líneas: el que sale de una carpeta de pruebas
+      // excluida se mira entero al llegar al código
+      const rutas = renombres ? [...seguidos, ...nombresViejos(git, repo, sha, seguidos)] : seguidos;
+      const diff = (donde) => lineasDelDiff(git(repo, ['diff', ...donde, '-U0', '--no-color', renombres ? '-M' : '--no-renames', '--no-ext-diff', '--no-prefix', sha, '--', ...rutas]));
+      const deLaCopia = diff([]);
+      // lo preparado para guardar es lo que guarda el commit: lo que no está en la copia de trabajo también cuenta
+      const cuenta = new Map();
+      const clave = (l) => `${l.file}\0${l.borrada}\0${l.texto}`;
+      for (const l of deLaCopia) cuenta.set(clave(l), (cuenta.get(clave(l)) || 0) + 1);
+      const preparado = diff(['--cached']);
+      lineas.push(...deLaCopia);
+      for (const l of preparado) {
+        const n = cuenta.get(clave(l)) || 0;
+        if (n) cuenta.set(clave(l), n - 1); else lineas.push(l);
       }
-      for (const rel of rels.filter((r) => sinSeguirDeGit.has(r) || !sha)) {
-        let txt;
-        try { txt = fs.readFileSync(path.join(repo, rel), 'utf8'); } catch (e) {
-          // borrado: no hay líneas que buscar, y sin base las que tenía un archivo seguido no se pueden ver. Cualquier otra
-          // cosa deja la medición incompleta
-          if (e && e.code === 'ENOENT') {
-            if (!sha && m.porRepo[repo].cambios.some((c) => c.ruta === rel)) avisos.push(`camino corto: ${rel} ya no está en ${repo} y ese repo no tiene base: sus líneas borradas no se miraron`);
-            continue;
-          }
-          fallas.push(`camino corto: no pude leer ${rel} en ${repo} (${e && e.code ? e.code : String(e)})`);
+      for (const b of new Set([...deLaCopia.binarios, ...preparado.binarios])) {
+        avisos.push(`${quien}: ${b} es binario; no se buscaron señales en él`);
+        // la corrida (que trae `binariosCubiertos`): un binario que una señal fuerte de línea cubre no se midió
+        if (out.binariosCubiertos && deLinea.some((s) => s.strength === 'strong' && aplica(s, b))) out.binariosCubiertos.push(b);
+      }
+    }
+    for (const rel of rels.filter((r) => sinSeguirDeGit.has(r) || !sha)) {
+      let txt;
+      try { txt = fs.readFileSync(path.join(repo, rel), 'utf8'); } catch (e) {
+        // borrado: no hay líneas que buscar, y sin base las que tenía un archivo seguido no se pueden ver. Cualquier otra
+        // cosa deja la medición incompleta
+        if (e && e.code === 'ENOENT') {
+          if (!sha && cambios.some((c) => c.ruta === rel)) avisos.push(`${quien}: ${rel} ya no está en ${repo} y ese repo no tiene base: sus líneas borradas no se miraron`);
           continue;
         }
-        txt.split('\n').forEach((t, i) => lineas.push({ file: rel, line: i + 1, borrada: false, texto: t }));
+        fallas.push(`${quien}: no pude leer ${rel} en ${repo} (${e && e.code ? e.code : String(e)})`);
+        continue;
       }
-      for (const l of lineas) {
-        for (const s of deLinea) {
-          if (aplica(s, l.file) && s.re.test(l.texto)) hallazgos.push({ id: s.id, strength: s.strength, says: s.says, repo, file: l.file, line: l.line, borrada: l.borrada, texto: corto(l.texto) });
-        }
+      txt.split('\n').forEach((t, i) => lineas.push({ file: rel, line: i + 1, borrada: false, texto: t }));
+    }
+    for (const l of lineas) {
+      for (const s of deLinea) {
+        if (aplica(s, l.file) && s.re.test(l.texto)) hallazgos.push({ id: s.id, strength: s.strength, says: s.says, repo, file: l.file, line: l.line, borrada: l.borrada, texto: corto(l.texto) });
       }
-      for (const rel of rels) {
-        if (!isCodeFile(rel)) continue;
-        for (const s of deRuta) if (s.re.test(rel)) hallazgos.push({ id: s.id, strength: s.strength, says: s.says, repo, file: rel, line: null, borrada: false, texto: '' });
+    }
+    for (const rel of rels) {
+      if (!isCodeFile(rel)) continue;
+      for (const s of deRuta) if (s.re.test(rel)) hallazgos.push({ id: s.id, strength: s.strength, says: s.says, repo, file: rel, line: null, borrada: false, texto: '' });
+    }
+    hallazgos.push(...sinDetector(repo, rels, lista));
+  } catch (e) {
+    fallas.push(`${quien}: no pude leer las líneas cambiadas en ${repo} (${primerRenglon(e)}${primerErrorDePaquete(e)})`);
+  }
+}
+
+/**
+ * Las señales en el cambio de una corrida con historia (el núcleo, lib/run-mode.js): el repo de la corrida contra `base` (el
+ * commit de arranque) y cada repo hermano contra su base con `main` (el merge-base con `origin/main`, o con `main`), con
+ * lo preparado y lo sin seguimiento. Un repo sin base es una falla: la medición queda incompleta («no medido»).
+ * `{ hallazgos, avisos, fallas }`, como `buscar`.
+ */
+function buscarEnCorrida({ repo, base = null, hermanos = [] } = {}, senales, { git = gitPorDefecto } = {}) {
+  const out = { hallazgos: [], avisos: [], fallas: [] };
+  const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
+  const vistos = new Set();
+  for (const dado of [repo, ...hermanos]) {
+    if (!dado) continue;
+    // los nombres de `git diff --name-only` son desde la raíz del repo: una carpeta de adentro se mide desde su raíz
+    let r = dado;
+    try { r = git(dado, ['rev-parse', '--show-toplevel']).trim() || dado; } catch (_) { r = dado; }
+    if (vistos.has(real(r))) continue;
+    vistos.add(real(r));
+    try {
+      let sha = dado === repo ? base : null;
+      for (const ref of sha ? [] : ['origin/main', 'main']) {
+        try { sha = git(r, ['merge-base', 'HEAD', ref]).trim(); } catch (_) { sha = null; }
+        if (sha) break;
       }
-      hallazgos.push(...sinDetector(repo, rels, lista));
+      if (!sha) { out.fallas.push(`la corrida: ${r} no tiene base con main: no se midió`); continue; }
+      const nombres = (args) => git(r, args).split('\0').filter(Boolean);
+      // git lista como `carpeta/` un repo anidado o una copia de trabajo sin seguimiento, y un enlace a una carpeta como
+      // un archivo más: no son líneas de este repo, y leerlas daría EISDIR, una falla que volvería «no medido» al cambio
+      const esCarpeta = (rel) => {
+        if (rel.endsWith('/')) return true;
+        try { return fs.statSync(path.join(r, rel)).isDirectory(); } catch (_) { return false; }
+      };
+      const sinSeguir = nombres(['ls-files', '-z', '--others', '--exclude-standard']);
+      for (const rel of sinSeguir.filter(esCarpeta)) out.avisos.push(`la corrida: ${rel} en ${r} es una carpeta (otro repo o un enlace): no se buscaron señales en ella`);
+      const rels = [...new Set([
+        ...nombres(['diff', '--name-only', '-z', '--no-renames', sha]),
+        ...nombres(['diff', '--name-only', '-z', '--no-renames', '--cached', sha]),
+        ...sinSeguir.filter((rel) => !esCarpeta(rel)),
+      ])];
+      const binariosCubiertos = [];
+      if (rels.length) buscarEnRepo(r, rels, { sha, senales, git, quien: 'la corrida', renombres: false }, { ...out, binariosCubiertos });
+      for (const b of binariosCubiertos) out.fallas.push(`la corrida: ${b} en ${r} es binario y lo cubre una señal fuerte: no se midió`);
     } catch (e) {
-      fallas.push(`camino corto: no pude leer las líneas cambiadas en ${repo} (${primerRenglon(e)}${primerErrorDePaquete(e)})`);
+      out.fallas.push(`la corrida: no pude leer el cambio de ${r} (${primerRenglon(e)})`);
     }
   }
-  return { hallazgos, avisos, fallas };
+  return out;
 }
 
 /** La huella de las señales fuertes: id, archivo, texto de la línea y si es borrada; contadas, sin el número de línea. */
@@ -348,4 +409,4 @@ function huella(hallazgos) {
 
 const descripcion = (h) => `${h.says}, ${h.file}${h.line ? `:${h.line}` : ''}${h.borrada ? ' (borrada)' : ''}`;
 
-module.exports = { DEBILES, DEL_ARNES, LENGUAJES_CON_DATOS, SIN_DETECTOR, MIGRACION, esDePrueba, validarSenales, cargar, buscar, huella, descripcion, lineasDelDiff };
+module.exports = { DEBILES, DEL_ARNES, LENGUAJES_CON_DATOS, SIN_DETECTOR, MIGRACION, esDePrueba, validarSenales, cargar, buscar, buscarEnCorrida, huella, descripcion, lineasDelDiff };

@@ -97,9 +97,13 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * `llave_con_escritura` sin un solo pedido al buzón. Con la SAS, la firma va en la consulta y sin cabecera Authorization.
  *
  * Contrato de salida:
- *   0 → bajó, estaba al día, o esta máquina no puede leer el buzón (sin az / sin sesión / sin rol)
+ *   0 → bajó entero, estaba al día, o esta máquina no puede leer el buzón (sin az / sin sesión / sin rol)
  *   1 → pudo pedir permiso pero no pudo bajar (sin red, el servicio falló, contenedor inexistente, algo
  *       ilegible, llave del buzón ausente o ilegible)
+ *   2 → opciones o configuración rotas (`config_rota`)
+ *   3 → a medias: la pasada cortó a propósito en su tope (de tiempo, o de conversaciones) con archivos pendientes. Lo
+ *       bajado queda y la pasada siguiente sigue desde ahí; `motivo` dice cuántos faltan. Sólo la línea de comandos:
+ *       `bajar()` devuelve 0 en ese caso (ver `codigoDeSalida`)
  *
  * Variables (para el banco de pruebas): TYCON_MAILBOX_JSON, TYCON_MAILBOX_URL_BASE, TYCON_MAILBOX_DIR,
  * TYCON_AZ_BIN, TYCON_DOWNLOADS_LOG. Apagado desde el instalador: TYCON_NO_DOWNLOAD_RUNS=1.
@@ -1422,13 +1426,30 @@ async function bajar(opts = {}) {
     return fin(1, 'parcial', `${[...noLeidos, ...malos].length} archivo(s) no se pudieron bajar o comparar: ${[...noLeidos, ...malos].slice(0, 3).join(', ')}${res.bajados ? ` — ${res.bajados} sí bajaron` : ''}`);
   }
   const omitidos = res.omitidos ? ` · ${res.omitidos} conversación(es) omitida(s) (--no-threads)` : '';
+  // El corte es a propósito (el tope de tiempo de la pasada, el de conversaciones del sitio): lo bajado queda en el espejo
+  // y la pasada siguiente sigue desde ahí. Se dice con su motivo, y la línea de comandos no sale 0 (codigoDeSalida)
+  if (res.sin_tiempo > 0) {
+    const porTiempo = res.sin_tiempo - res.por_tope;
+    const causas = [porTiempo > 0 ? `cortó en su tope de tiempo (${tope >= 1000 ? `${Math.round(tope / 1000)} s` : `${tope} ms`})` : null, res.por_tope ? `dejó ${res.por_tope} por el tope de conversaciones` : null].filter(Boolean).join(' y ');
+    res.motivo = `la pasada ${causas}: quedan ${res.sin_tiempo} archivo(s) pendiente(s); lo bajado queda y la pasada siguiente sigue desde ahí. Corréla de nuevo (o con --budget-ms más grande) hasta que diga completo: true`;
+  }
   log(res.bajados
     ? `bajado: ${res.bajados} archivo(s), ${res.bytes} bytes, a ${dirBuzon}${res.sin_tiempo ? ` · ${res.sin_tiempo} quedaron sin tiempo` : ''}${omitidos}`
     : `el buzón está al día en esta máquina (${res.al_dia} archivo(s))${res.sin_tiempo ? ` · ${res.sin_tiempo} quedaron sin tiempo` : ''}${omitidos}`);
   return fin(0, res.bajados ? 'bajado' : (res.sin_tiempo ? 'sin_tiempo' : 'al_dia'));
 }
 
-module.exports = { filaBmad7, informeBmad7, bajar, bajarUnaCorrida, informeDeReescrituras, informeNodePropio, leerListado, formaDelNombre, tipoDelBlob, TIPOS_DE_BLOB, nombreMostrable, compararVersiones, VERSION_SOLO_CREAR, negativaDeLectura, carpetasDeMaquina, leerResumenDe, pedir, topeDeBajada, TOPE_EN_VUELO };
+/**
+ * El código de salida de la línea de comandos: el de la pasada, salvo la que cortó por su tope con archivos pendientes,
+ * que sale SALIDA_A_MEDIAS (3) aunque `bajar()` devuelva 0. `bajar()` devuelve 0 en ese caso porque el sitio
+ * (scripts/site/sources.js → buzon.seguir) lo lee así para encadenar la pasada siguiente.
+ */
+const SALIDA_A_MEDIAS = 3;
+function codigoDeSalida(codigo, res) {
+  return codigo === 0 && res && res.completo !== true && Number(res.sin_tiempo) > 0 ? SALIDA_A_MEDIAS : codigo;
+}
+
+module.exports = { codigoDeSalida, SALIDA_A_MEDIAS, filaBmad7, informeBmad7, bajar, bajarUnaCorrida, informeDeReescrituras, informeNodePropio, leerListado, formaDelNombre, tipoDelBlob, TIPOS_DE_BLOB, nombreMostrable, compararVersiones, VERSION_SOLO_CREAR, negativaDeLectura, carpetasDeMaquina, leerResumenDe, pedir, topeDeBajada, TOPE_EN_VUELO };
 
 if (require.main === module) {
   require('../lib/legacy-names.js').aliasArgv('scripts/metrics/download-runs.js');
@@ -1451,8 +1472,11 @@ if (require.main === module) {
     // merges irían a `ignorados` con la bajada completa, sin que nadie se entere)
     mergesA: args.includes('--merges-to') ? (valor('--merges-to') && !valor('--merges-to').startsWith('--') ? path.resolve(valor('--merges-to')) : '') : undefined,
     log: (m) => (json ? console.error : console.log)(`[${stamp()}] ${m}`),
-  }).then(({ codigo, res }) => {
-    if (res.motivo && codigo !== 0) console.error(`[${stamp()}] ${res.estado}: ${res.motivo}`);
+  }).then(({ codigo: deLaPasada, res }) => {
+    // `codigo` del resultado es el de salida: una pasada a medias sale 3, no 0
+    const codigo = accion === bajar ? codigoDeSalida(deLaPasada, res) : deLaPasada;
+    if (accion === bajar && res) res.codigo = codigo;
+    if (res.motivo && codigo !== 0) console.error(`[${stamp()}] ${codigo === SALIDA_A_MEDIAS ? 'a medias' : res.estado}: ${res.motivo}`);
     if (json) console.log(JSON.stringify(res, null, 2));
     process.exitCode = codigo;
   }, (e) => {

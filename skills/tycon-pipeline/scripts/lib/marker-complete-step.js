@@ -187,8 +187,23 @@ function cmdCompleteStep(nRaw, flags) {
   // Frena el patrón "empieza el pipeline, toma confianza y se saltea etapas".
   // Sólo se exige contra los pasos que tienen control real: exigir «todo lo anterior» volvería rutina el --out-of-order.
   // Se mira stepsPending (no stepsCompleted): un marker manual/adoptado con pending parcial no traba.
+  // con modo de trabajo (lib/run-mode.js): el registro de la rama manda y se relee antes de cerrar; el orden es el del
+  // modo, que nunca pide un paso que el modo no tiene
+  const RMODE = require('./run-mode.js');
+  if (nuevo) {
+    let s = RMODE.sync(marker, { log: (l) => appendLog('gates.log', l) }).marker;
+    // el núcleo: al cerrar las pruebas, un cambio que toca quién ve qué dato, borra datos o no se puede medir trae de
+    // vuelta a los revisores aunque el modo no los tenga. Se vuelve a medir al cerrar «Preparar»: lo cambiado después
+    // de las pruebas no se escapa (y el orden frena hasta que corran)
+    for (const paso of ['run-tests', 'prepare-commit']) {
+      if (ids.includes(paso)) s = RMODE.nucleo(s, { log: (l) => appendLog('gates.log', l), step: paso });
+    }
+    if (s.workMode) marker.workMode = s.workMode; else delete marker.workMode;
+    marker.stepsPending = s.stepsPending;
+  }
   const pendingNow = (marker.stepsPending || []).map(String);
-  const requeridos = nuevo ? (STEPS_LIB.ORDER_REQUIRES[paso] || []) : ids.flatMap((id) => ORDER_REQUIRES_OLD[id] || []);
+  const requeridos = !nuevo ? ids.flatMap((id) => ORDER_REQUIRES_OLD[id] || [])
+    : marker.workMode ? RMODE.requiresIn(marker.workMode.pasos, paso) : (STEPS_LIB.ORDER_REQUIRES[paso] || []);
   const missing = requeridos.filter((k) => pendingNow.includes(k));
   if (missing.length) {
     if (opts.includes('--out-of-order')) {
@@ -240,7 +255,17 @@ function cmdCompleteStep(nRaw, flags) {
     const cierre = require('./batch-scope.js').frenoDelCierre({ markerPath: markerFilePath(estado.SID), estado: STATE_DIR, sid: estado.SID });
     if (cierre) { console.error(`marker.js complete-step ${n} BLOQUEADO — ${cierre.texto.replace(/^🔒 cierre: /, '')}`); process.exit(2); }
   }
+  // la constancia del modo (lib/run-mode.js): la deja `sync`; el cierre sólo la comprueba, así lo que se guarda es lo
+  // revisado y una constancia vieja no llega a main junto a un cambio con «Probar en vivo»
   if (nuevo && ids.includes('prepare-commit')) {
+    const motivoConstancia = RMODE.checkStamp(marker);
+    if (motivoConstancia) {
+      appendLog('gates.log', { name: 'mode-stamp', status: 'blocked', story: marker.storyId, step: n, motivo: motivoConstancia });
+      console.error(`marker.js complete-step ${n} BLOQUEADO — ${motivoConstancia}.`);
+      process.exit(2);
+    }
+  }
+  if (nuevo && ids.includes('prepare-commit') && RMODE.has(marker, 'reviewers')) {
     const vuelta = STEPS_LIB.reviewersRound(marker, { aunConHallazgos: true });
     if (vuelta) {
       const nombres = vuelta.archivos.slice(0, 5).join(', ') + (vuelta.archivos.length > 5 ? ` y ${vuelta.archivos.length - 5} más` : '');
@@ -823,6 +848,9 @@ function cmdCompleteStep(nRaw, flags) {
       if (cruce.unreadable) console.error(`⚠️  complete-step ${n}: el registro de críticos reportados tiene ${cruce.unreadable} renglón(es) ilegible(s): no cuentan.`);
       if (cruce.unreadableSpawns) console.error(`⚠️  complete-step ${n}: el registro de lanzamientos de revisores tiene ${cruce.unreadableSpawns} renglón(es) ilegible(s): esas salidas no se cruzaron.`);
       appendLog('gates.log', { name: 'reported-criticals', status: cruce.sinRegistro ? 'no-registry' : 'ok', story: marker.storyId, step: n });
+    } else if (!RMODE.has(marker, 'reviewers')) {
+      // un modo de trabajo sin revisores (y sin que el núcleo los sumara) no tiene reportes que cruzar
+      appendLog('gates.log', { name: 'reported-criticals', status: 'ok', story: marker.storyId, step: n, motivo: 'el modo de trabajo no tiene revisores' });
     } else {
       // sin carpeta de la corrida o sin findings.json no hay con qué cruzar: se dice, no se calla
       const porque = !rd ? 'no encontré la carpeta de la corrida' : (v.error ? `no pude leer findings.json (${v.error})` : 'no hay findings.json');
@@ -964,7 +992,11 @@ function cmdCompleteStep(nRaw, flags) {
     // `computeFindingsStatus` de pipeline.js, que es el mismo que usa `findings-status`.
     // 🔴 Sin run dir NO se bloquea: no hay dónde buscar, y frenar ahí rompería una corrida cuyo run
     // dir se borró. Se dice por stderr y queda en gates.log — «no pude mirar» visible, no silencio.
-    {
+    // Un modo de trabajo sin «Hallazgos» no lo escribe y no lo pide (lib/run-mode.js); si el núcleo sumó los revisores,
+    // el modo tiene «Hallazgos» y lo pide como siempre.
+    if (!RMODE.has(marker, 'findings')) {
+      appendLog('gates.log', { name: 'findings-json', action: 'ok', story: marker.storyId || null, step: 8, motivo: 'el modo de trabajo no tiene «Hallazgos»' });
+    } else {
       const storyPathF = resolveStoryPath(marker.storyPath, marker);
       let st = null;
       try {
@@ -997,7 +1029,10 @@ function cmdCompleteStep(nRaw, flags) {
     // los frenos de arriba pasaron: los dos mensajes salen en la misma corrida), deja su línea en toda llamada, y
     // NO se abre con DOD_BYPASS: el arreglo siempre está a mano y esa variable la puede poner el propio agente.
     let bloqueoAdversarial = null;
-    {
+    // un modo de trabajo sin el pase no pide su veredicto (lib/run-mode.js)
+    if (!RMODE.has(marker, 'adversarial-pass')) {
+      appendLog('gates.log', { name: 'adversarial-result-gate', status: 'ok', motivo: 'el modo de trabajo no tiene el pase', story: marker.storyId || null, step: 8 });
+    } else {
       const v = veredictoPaseAdversarial(marker);
       appendLog('gates.log', {
         name: 'adversarial-result-gate', status: v.veredicto === 'paso' ? 'ok' : 'blocked',
@@ -1056,7 +1091,10 @@ function cmdCompleteStep(nRaw, flags) {
         appendLog('gates.log', { name: 'approvals-story-repo', status: 'ok', story: marker.storyId || null, step: 8, proyecciones: r.proyecciones.length });
       }
     }
-    if (isUi) {
+    // un modo de trabajo sin «Probar en vivo» no la pide (lib/run-mode.js)
+    if (!RMODE.has(marker, 'live-check')) {
+      appendLog('gates.log', { name: 'dod-runtime-gate', status: 'ok', motivo: 'el modo de trabajo no tiene «Probar en vivo»', story: marker.storyId || null, step: 8 });
+    } else if (isUi) {
       const dodCheck = marker.checks && marker.checks.dod;
       const dodProv = marker.checksProvenance && marker.checksProvenance.dod;
       const okUi = dodCheck === 'green' && (dodProv === 'run-check' || dodProv === 'manual-forced');
@@ -1102,7 +1140,11 @@ function cmdCompleteStep(nRaw, flags) {
     // green: cada AC con evidencia de EJECUCIÓN real (gate E2E / smoke con exit code real) o
     // waiveado por el USUARIO desde su terminal (marker.js runtime-waiver, TTY-only). El agente
     // no puede forjar evidencia creíble ni producir un waiver (no tiene /dev/tty).
-    if (!blocked) {
+    // La matriz es de «Probar en vivo»: un modo de trabajo sin ese paso no la pide, como el freno del commit y el paso a
+    // `done` (lib/run-mode.js, `liveCheckOff`).
+    if (!blocked && !RMODE.has(marker, 'live-check')) {
+      appendLog('gates.log', { name: 'acmatrix-gate', status: 'ok', motivo: 'el modo de trabajo no tiene «Probar en vivo»', story: marker.storyId || null, step: 8 });
+    } else if (!blocked) {
       const storyPath = resolveStoryPath(marker.storyPath, marker);
       if (!storyPath) {
         blocked = 'acmatrix-nostory';

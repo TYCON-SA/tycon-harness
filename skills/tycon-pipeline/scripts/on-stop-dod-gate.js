@@ -547,8 +547,11 @@ function main() {
       return allowStop();
     }
     marker.sameMeasureStreak = (marker.sameMeasureStreak || 0) + 1;
-    if (marker.sameMeasureStreak >= MAX_SAME_MEASURE) {
-      return escalate(sessionId, marker, `${MAX_SAME_MEASURE} cierres seguidos sin volver a correr nada`, gate.failures);
+    // con modo de trabajo, el tope es el de «Correr las pruebas de lo tocado» del modo (lib/run-mode.js)
+    const delModo = require('./lib/run-mode.js').capOf(marker, 'run-tests');
+    const maxSame = delModo ? delModo.value : MAX_SAME_MEASURE;
+    if (marker.sameMeasureStreak >= maxSame) {
+      return escalate(sessionId, marker, `${maxSame} cierres seguidos sin volver a correr nada`, gate.failures);
     }
     writeMarker(sessionId, marker);
     return blockStop(
