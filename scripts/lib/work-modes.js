@@ -83,15 +83,18 @@ const ACTIONS_MAX = 5;
 const ACTION_ROW_KEYS = Object.freeze(['action', 'stop_on_fail']);
 const ACTION_REF_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-/** Los controles de adentro de un paso: la casilla, su paso y si necesita historia. */
+/**
+ * Los controles de adentro de un paso: la casilla, su paso, si necesita historia y, si necesita otra casilla prendida,
+ * cuál (`needsCheck`). Sin historia sólo queda la cobertura mínima, que mide lo tocado también en el camino corto.
+ */
 const MODE_CHECKS = Object.freeze([
   { id: 'story_review', name: 'revisión adversarial de la historia', step: 'validate-story', needsStory: true },
-  { id: 'tests_first', name: 'pruebas antes del código', step: 'implement' },
-  { id: 'mutation', name: 'chequeo de mutantes', step: 'run-tests' },
+  { id: 'tests_first', name: 'pruebas antes del código', step: 'implement', needsStory: true },
+  { id: 'mutation', name: 'chequeo de mutantes', step: 'run-tests', needsStory: true },
   { id: 'coverage_min', name: 'cobertura mínima que frena', step: 'run-tests' },
   { id: 'criteria_matrix', name: 'matriz por criterio', step: 'live-check', needsStory: true },
-  { id: 'tester_guide', name: 'guía para el tester', step: 'live-check' },
-  { id: 'manual_check', name: 'prueba a mano por una persona', step: 'live-check' },
+  { id: 'tester_guide', name: 'guía para el tester', step: 'live-check', needsStory: true },
+  { id: 'manual_check', name: 'prueba a mano por una persona', step: 'live-check', needsStory: true, needsCheck: 'tester_guide' },
 ].map(Object.freeze));
 const checksOfStep = (stepId) => MODE_CHECKS.filter((c) => c.step === stepId).map((c) => c.id);
 
@@ -246,6 +249,12 @@ function dependencyProblems(mode, label) {
     if (mode.steps[c.step].checks[c.id] !== true) continue;
     if (c.needsStory && noStory) out.push(`${label}: steps.${c.step}.checks.${c.id}: la casilla «${c.id}» está prendida en un modo sin historia (story: "none"): necesita una historia`);
     if (!on(c.step)) out.push(`${label}: steps.${c.step}.checks.${c.id}: la casilla «${c.id}» está prendida y su paso «${c.step}» está apagado: no correría`);
+    if (c.needsCheck) {
+      const otra = MODE_CHECKS.find((x) => x.id === c.needsCheck);
+      if (mode.steps[otra.step].checks[otra.id] !== true) {
+        out.push(`${label}: steps.${c.step}.checks.${c.id}: la casilla «${c.id}» está prendida y necesita «${otra.id}» (${otra.name}), que está apagada`);
+      }
+    }
   }
   return out;
 }

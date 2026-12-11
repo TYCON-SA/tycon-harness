@@ -133,9 +133,25 @@ function modoDeArchivo(repoRoot, relativo) {
  * extensión no están en CODE_EXTS) — o sea que nada lo miraría. Apagar es aflojar: va commiteado.
  */
 function resolveMode(repoRoot, env = process.env) {
+  return modoDeEntorno(env) || modoDeArchivo(repoRoot, '.tycon/atdd-gate') || 'warn';
+}
+
+/** El modo que fija la variable de máquina `TYCON_ATDD_COMMIT_GATE`, o `null` si no fija ninguno válido. */
+function modoDeEntorno(env) {
   const fromEnv = String(env.TYCON_ATDD_COMMIT_GATE || '').toLowerCase();
-  if (fromEnv === 'off' || fromEnv === 'warn' || fromEnv === 'block') return fromEnv;
-  return modoDeArchivo(repoRoot, '.tycon/atdd-gate') || 'warn';
+  return fromEnv === 'off' || fromEnv === 'warn' || fromEnv === 'block' ? fromEnv : null;
+}
+
+/**
+ * El modo del portón con la casilla «pruebas antes del código» del modo de trabajo de la corrida (lib/run-mode.js
+ * `checkOn`): apagada, `off`; prendida, `.tycon/atdd-gate: off` del repo no la apaga y queda en el modo de hoy sin
+ * archivo (la casilla es la única fuente que apaga un control), aunque la variable de máquina sigue mandando; sin modo
+ * (`null`), como `resolveMode`.
+ */
+function resolveModeForCheck(repoRoot, env = process.env, casilla = null) {
+  if (casilla === false) return 'off';
+  const modo = resolveMode(repoRoot, env);
+  return casilla === true && modo === 'off' && modoDeEntorno(env) === null ? 'warn' : modo;
 }
 
 /**
@@ -283,6 +299,7 @@ function qaGuideMessage(status, { storyPath, guidePath }) {
 }
 
 module.exports = {
+  resolveModeForCheck,
   qaGuidePathFor,
   computeQaGuideStatus,
   qaGuideMessage,

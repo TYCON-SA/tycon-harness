@@ -829,6 +829,19 @@ function esRojoDeUnControl(palabra) {
 }
 
 /**
+ * ¿La corrida de la sesión del evento tiene un modo de trabajo? Con modo, la casilla de los mutantes decide la bandera
+ * (lib/run-mode.js `flagCheck`: prendida se rechaza, apagada sobra) y nunca se firma; acá alcanza con saber si hay modo,
+ * sin leer la casilla, así esta biblioteca no carga run-mode.js. Sin `donde`, sin marcador o ilegible: la firma de siempre.
+ */
+function mutantesDelModo(donde) {
+  if (!donde || !donde.sesion || !/^[\w-]+$/.test(String(donde.sesion))) return false;
+  try {
+    const m = marcadorEn(path.join(stateDir(donde.casa || os.homedir()), 'active', `${donde.sesion}.json`));
+    return Boolean(m && m.workMode && typeof m.workMode === 'object');
+  } catch (_) { return false; }
+}
+
+/**
  * La firma que pide un llamado a un guion. `donde` (`{ cwd, casa, sesion }`, la carpeta y la sesión del evento): con él,
  * la lista de un `adhoc set` se clasifica contra la carpeta del pedido, donde `<Nombre>/<ruta>` nombra un repo hermano,
  * como la clasifica el guion; sin él, cada ruta tal como viene.
@@ -851,7 +864,9 @@ function firmaDeLlamado(guion, sub, args, llamada = null, topes = null, donde = 
     if (sub === 'complete-step') {
       const pideDespues = llamada ? markerCommand().lectorDeBanderas({ ...llamada, args: (llamada.args || []).slice(1) })
         : (b) => pal.slice(1).some((w) => !w.literal || w.texto === b || w.texto.startsWith(`${b}=`));
-      if (pideDespues('--no-mutation')) return 'escape:no-mutation';
+      // con un modo de trabajo en la corrida de la sesión, la bandera no se firma: con la casilla prendida el guion la
+      // rechaza (sólo cambiando de modo), y apagada sobra. Así la ventana no se abre para una firma sin efecto
+      if (pideDespues('--no-mutation') && !mutantesDelModo(donde)) return 'escape:no-mutation';
     }
     if (sub === 'approve-mockup') return 'plan-approval';
     // cerrar como deuda y el rojo esperado de un control van con la misma firma; el de la matriz, con la suya, que

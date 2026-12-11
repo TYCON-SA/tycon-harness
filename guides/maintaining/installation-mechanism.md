@@ -70,9 +70,20 @@ en `ask` («una máquina del equipo sin el perfil»).
 `auto` y la actualización está prendida aunque la máquina diga `ask`, aunque `TYCON_UPDATE_APPLY` diga otra cosa y aunque
 esté `TYCON_UPDATE=0` (`channel.read` devuelve `locked` y, en `overridden`, lo que no se usó; `doctor` lo dice en una
 línea). Ni `TYCON_PROFILE=<ruta>` ni `TYCON_PROFILE=0` lo cambian: el perfil que manda es el del árbol, y una variable la
-pone cualquiera. Quedan dos salidas: el modo desarrollador (el clon de quien mantiene no se actualiza solo) y la vuelta
-atrás de emergencia, cuya retención vale hasta que sale una versión posterior a la deshecha (`holdStands`); al vencer, la
-actualización lo dice en su primera línea.
+pone cualquiera. Quedan tres salidas: el modo desarrollador (el clon de quien mantiene no se actualiza solo), la vuelta
+atrás de emergencia, cuya retención vale hasta que sale una versión posterior a la deshecha (`holdStands`; al vencer, la
+actualización lo dice en su primera línea), y la pausa para pruebas.
+
+**La pausa para pruebas.** Una visita a una máquina de prueba que pisa archivos del árbol instalado no puede actualizarse
+en el medio y mezclar versiones. `TYCON_UPDATE_PAUSE_UNTIL=<AAAA-MM-DDTHH:MM>` apaga la actualización automática de esa
+máquina hasta esa hora, también con la actualización fijada por el equipo. Vale sólo en esa máquina y vence sola. Tiene un
+tope que no se puede pasar: vale sólo si la hora llega dentro de las 6 horas desde que la máquina vio la pausa por primera
+vez. Esa marca no la reinicia un proceso sin la variable ni una variable que se recalcula sola; una pausa nueva dentro de
+esas 6 horas cuenta desde la primera, y pasadas, renovarla pide sacar la variable y volver a ponerla. Una
+hora más lejana, una que ya pasó o un valor que no es una fecha y hora no pausan nada; la lejana empieza a pausar sola
+cuando entra en las 6 horas, así que la variable se saca al terminar la prueba. Sin zona, la hora es la de la
+máquina; con `Z` o `±HH:MM`, la de esa zona. El arranque dice en su aviso que la pausa está puesta y cuándo vence, o por
+qué no la usó; `doctor` y `update` también lo dicen.
 
 «Preguntar» desde un hook de arranque —que no tiene terminal— es un **aviso** que `startup` deja en el estado (`notice`) y que
 imprime el hook síncrono `branch-guard-notice.js`, dirigido a la persona: «decile a la persona; no lo apliques sin que te lo
