@@ -85,6 +85,8 @@ function corrida(sid, { tope = 3 } = {}) {
   };
   for (const k of ['NODE_TEST_CONTEXT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'TYCON_STATE_DIR', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[k];
   const correr = (script, args) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env, input: '', cwd: codigo.repo, windowsHide: true });
+  // lo mismo desde otra sesión (la que adopta la ejecución, o la relanzada con otro id)
+  const correrComo = (otra, script, args) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env: { ...env, CLAUDE_CODE_SESSION_ID: otra }, input: '', cwd: codigo.repo, windowsHide: true });
   const estado = () => [path.join(home, '.tycon', 'state'), path.join(home, '.claude', '.tycon-pipeline')].find((d) => fs.existsSync(path.join(d, 'active')));
   const marcador = () => JSON.parse(fs.readFileSync(path.join(estado(), 'active', `${sid}.json`), 'utf8'));
   const r = correr('pipeline.js', ['start', '--story', story, '--repo', codigo.repo, '--brief']);
@@ -98,7 +100,7 @@ function corrida(sid, { tope = 3 } = {}) {
     try { txt = fs.readFileSync(path.join(estado(), 'gates.log'), 'utf8'); } catch { return []; }
     return txt.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {}; } });
   };
-  return { home, historias, codigo, story, sid, correr, estado, marcador, vuelta, gates };
+  return { home, historias, codigo, story, sid, correr, correrComo, estado, marcador, vuelta, gates };
 }
 const salida = (r) => `${r.stdout}\n${r.stderr}`;
 
@@ -301,6 +303,78 @@ test('T4 SoloUnaPrueba_PasadoElTope_SeCierraSola (T-790) — con la foto automá
 // (T-790, el mismo hueco que T-784)
 test('T4b SoloUnaPrueba_SinLaFotoAutomatica_SeCierraSola (T-790) — la vuelta extra cuenta como vista con la foto de su sello', () => {
   soloUnaPruebaDespuesDeLaExtra('s-rrh-790b', { sinFoto2: true });
+});
+
+// 🔴 Falla con: pedir el set de una vuelta otra vez antes de lanzar sus revisores, con un archivo cambiado en el medio,
+// la anotaba como una vuelta nueva: con una sola vuelta lanzada, la cuenta llegaba al tope (T-775)
+test('T5 PedirElSetDosVecesSinLanzar_NoSumaVuelta (T-775) — la vuelta cuenta cuando lanza revisores, no cuando se pide', () => {
+  const C = corrida('s-rrh-775');
+  const a = path.join(C.codigo.repo, 'src', 'a.js');
+  assert.strictEqual(C.correr('marker.js', ['append-file', a]).status, 0);
+  const pedida = C.vuelta(1);
+  assert.strictEqual(pedida.r.status, 0, salida(pedida.r));
+  // antes de lanzar, un retoque, y el set otra vez
+  editar(C, 'src/a.js', CINCO.replace('const uno = 1;', 'const uno = 10;'));
+  const otraVez = C.vuelta(1);
+  assert.strictEqual(otraVez.r.status, 0, salida(otraVez.r));
+  assert.deepStrictEqual(C.gates().filter((g) => g.name === 'review-served').map((g) => g.iter), [1], 'pedir el set sin lanzarlo no suma');
+});
+
+// La vuelta 1 lanzada entera en la sesión de la corrida; después otra sesión la toma (`adopt-session`)
+function vueltaLanzadaYAdoptada(sid, nueva) {
+  const C = corrida(sid);
+  const a = path.join(C.codigo.repo, 'src', 'a.js');
+  assert.strictEqual(C.correr('marker.js', ['append-file', a]).status, 0);
+  const v1 = C.vuelta(1);
+  assert.strictEqual(v1.r.status, 0, salida(v1.r));
+  lanzarLaVuelta(C, v1.json, horaDelSello(C, 1) + 1);
+  return { C, v1 };
+}
+
+// 🔴 Falla con: después de `adopt-session`, check-count leía sólo el registro de revisores de la sesión nueva y fallaba
+// cerrado; la única salida era --trust-ran con firma de la persona, aunque la ronda estaba registrada entera (T-781)
+test('T6 AdoptSession_CheckCountVeLaRonda (T-781) — la sesión que adopta la ejecución cuenta los revisores ya lanzados', () => {
+  const { C, v1 } = vueltaLanzadaYAdoptada('s-rrh-781');
+  const nueva = 's-rrh-781-nueva';
+  const ad = C.correrComo(nueva, 'marker.js', ['adopt-session', C.sid]);
+  assert.strictEqual(ad.status, 0, salida(ad));
+  const cc = C.correrComo(nueva, 'pipeline.js', ['check-count', '--story', C.story, '--repo', C.codigo.repo, '--ran', ...(v1.json.all || v1.json.rerun)]);
+  assert.strictEqual(cc.status, 0, salida(cc));
+});
+
+// 🔴 Falla con: la sesión relanzada vuelve con otro id; check-count miraba sólo el registro del id nuevo y la vuelta
+// corrida con el viejo pedía la firma de --trust-ran (T-783). El marcador lleva las sesiones que pasaron por la ejecución
+test('T7 SesionRelanzada_CheckCountSigueLaCadena (T-783) — la vuelta lanzada con el id anterior de la ejecución cuenta', () => {
+  const { C, v1 } = vueltaLanzadaYAdoptada('s-rrh-783');
+  const nueva = 's-rrh-783-relanzada';
+  // la relanzada retoma el mismo marcador con su id nuevo, y la lista de sesiones de la ejecución trae el anterior
+  const m = C.marcador();
+  const dir = path.join(C.estado(), 'active');
+  fs.writeFileSync(path.join(dir, `${nueva}.json`), JSON.stringify({ ...m, sessionId: nueva, sesiones: [...(m.sesiones || []), { id: C.sid }, { id: nueva }] }));
+  fs.rmSync(path.join(dir, `${C.sid}.json`));
+  const cc = C.correrComo(nueva, 'pipeline.js', ['check-count', '--story', C.story, '--repo', C.codigo.repo, '--ran', ...(v1.json.all || v1.json.rerun)]);
+  assert.strictEqual(cc.status, 0, salida(cc));
+});
+
+// 🔴 Falla con: en un clon compartido, la foto de lo revisado tomaba un archivo sin seguir de otra sesión; cuando esa
+// sesión se lo llevó, «Preparar» lo contaba como cambio posterior a la revisión y no dejaba cerrar (T-782)
+test('T8 FotoDeLoRevisado_SinLosSueltosDeOtraSesion (T-782) — un archivo sin seguir que no es de la ejecución no frena «Preparar»', () => {
+  const C = corrida('s-rrh-782');
+  const a = path.join(C.codigo.repo, 'src', 'a.js');
+  assert.strictEqual(C.correr('marker.js', ['append-file', a]).status, 0);
+  fs.writeFileSync(a, CINCO.replace('const uno = 1;', 'const uno = 10;'));
+  C.codigo.git('commit', '-qam', 'la corrida');
+  // la salida de humo de otra sesión, sin seguir, en el mismo clon
+  fs.mkdirSync(path.join(C.codigo.repo, 'qa'), { recursive: true });
+  fs.writeFileSync(path.join(C.codigo.repo, 'qa', 'humo-de-otra.log'), 'salida de la prueba de humo de otra historia\n');
+  const v1 = C.vuelta(1);
+  assert.strictEqual(v1.r.status, 0, salida(v1.r));
+  lanzarLaVuelta(C, v1.json, horaDelSello(C, 1) + 1);
+  assert.strictEqual(C.correr('marker.js', ['snapshot-iter', '1']).status, 0);
+  // la otra sesión se lleva su salida a su rama
+  fs.rmSync(path.join(C.codigo.repo, 'qa', 'humo-de-otra.log'));
+  const r = C.correr('marker.js', ['complete-step', 'prepare-commit', '--out-of-order']);
+  assert.doesNotMatch(salida(r), /lo que se guarda no es lo revisado/, salida(r));
 });
 
 // 🔴 Falla con: la foto de la vuelta se fechaba al lanzar el último revisor, sobre el disco de ese momento; lo mezclado
