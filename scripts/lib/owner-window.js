@@ -2748,7 +2748,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
       escribirRegistro(casa, { firma: firmaGuion, sesion, destino, tool_use_id: evento.tool_use_id == null ? null : String(evento.tool_use_id),
         sha256: sha256(comando), comando, herramienta: { pid: tool.pid, inicio: tool.inicio }, ts: new Date(ahora).toISOString(), corrida: corridaDe(casa, destino),
         ...(evento.cwd ? { cwd: String(evento.cwd) } : {}),
-        ...(delegada ? { via: 'delegacion', maquina: delegada.maquina, ...(routed ? { routed: true } : {}) } : aprobada ? { via: aprobada.via, aprobacion: aprobada.aprobacion.id, aprobada_en: aprobada.aprobacion.sesion, aprobada_remoto: aprobada.aprobacion.control_remoto }
+        ...(delegada ? { via: 'delegacion', maquina: delegada.maquina, ...(routed ? { routed: true } : {}) } : aprobada ? { via: aprobada.via, aprobacion: aprobada.aprobacion.id, aprobada_en: aprobada.aprobacion.sesion, aprobada_remoto: aprobada.aprobacion.control_remoto, aprobada_ts: aprobada.aprobacion.ts }
           : avisado ? { via: 'avisado' } : {}), ...(sinAprobacion ? { sin_aprobacion: una(sinAprobacion, 300) } : {}), ...(refirmaDe ? { refirma_de: refirmaDe } : {}) });
     } catch (e) {
       if (aprobada) oa.devolver(casa, aprobada.aprobacion);
@@ -3002,11 +3002,14 @@ const VIA_COMUN = { ventana: 'window', terminal: 'terminal', delegacion: 'delega
  * El renglón común dice si el proceso donde contestó la persona tenía el control remoto encendido
  * (`controlRemotoDeLaFirma`: `remotoConocido`, lo anotado al contestar, y `herramienta`, el proceso de la ventana). Si lo
  * tenía, o no se pudo saber, se le avisa por los canales de la sesión (`notificar(texto)`, o notify.js).
+ * `aprobadaTs`: la hora del click o del mensaje que aprobó la firma, que puede ser anterior al uso; el renglón la lleva
+ * (`aprobada_ts`) porque la presencia del dueño se mide con ella (owner-away.js), no con la hora en que la sesión firmó.
  * `persona`, `huella`, `appendSignature`, `avisar`, `notificar` y `casaDeCuenta` se pasan en las pruebas.
  */
-function firmar({ firma, via, sesion = null, destino = null, resumen = '', key = null, routed = false, remotoConocido, herramienta = null, casa, ahora = Date.now(), anotar, extra, persona, huella, appendSignature, avisar, notificar, casaDeCuenta, aviso = null } = {}) {
+function firmar({ firma, via, sesion = null, destino = null, resumen = '', key = null, routed = false, remotoConocido, herramienta = null, casa, ahora = Date.now(), anotar, extra, persona, huella, appendSignature, avisar, notificar, casaDeCuenta, aviso = null, aprobadaTs = null } = {}) {
   // lo que el guion suma al renglón (el ok de guardar, sus huellas) va primero: no pisa quién ni cómo se firmó
-  const renglon = { ...(typeof extra === 'function' ? extra({ via, sesion, destino }) : extra || {}), name: `${firma}-signed`, status: 'ok', via, sesion, destino, resumen: una(resumen, 200) };
+  const renglon = { ...(typeof extra === 'function' ? extra({ via, sesion, destino }) : extra || {}), name: `${firma}-signed`, status: 'ok', via, sesion, destino, resumen: una(resumen, 200),
+    ...(typeof aprobadaTs === 'string' ? { aprobada_ts: aprobadaTs } : {}) };
   if (anotar) anotar(renglon);
   else {
     const dir = stateDir(casa === undefined ? casaDeLaCuenta() : casa);
@@ -3439,7 +3442,8 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
   // retirar a otra sesión: el aviso de la firma a distancia dice cuál se retira, no la frase de siempre
   const aviso = firma === 'designation-withdraw' && retiraA(argv, propia) ? resumen : null;
   firmar({ firma, via, sesion: v.registro.sesion, destino: v.registro.destino, resumen: (porRevision || avisado || automatica) ? que : (resumen || v.registro.comando), key, routed: v.registro.routed === true,
-    remotoConocido: v.registro.via === 'terminal' ? false : v.registro.aprobada_remoto, herramienta: v.registro.herramienta, casa, ahora, anotar, extra, notificar, aviso });
+    remotoConocido: v.registro.via === 'terminal' ? false : v.registro.aprobada_remoto, herramienta: v.registro.herramienta, casa, ahora, anotar, extra, notificar, aviso,
+    aprobadaTs: explicita ? v.registro.aprobada_ts : null });
   // el ok de guardar y el arreglo rápido ya avisaron desde los controles de la delegación de su guion
   if (avisado && !AVISA_SU_GUION.has(firma)) avisarHecho({ firma, sesion: v.registro.sesion, destino: v.registro.destino, que, notificar });
   // la firma de trámite avisa en una línea, y el guion la trata como la delegación: lo que sale sin persona pasa por sus

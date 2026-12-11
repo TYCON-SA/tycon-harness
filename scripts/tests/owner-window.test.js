@@ -3117,6 +3117,30 @@ test('Aprobacion_MensajeAnotado_FirmaUnaVezYElGuionLaUsa', (t) => {
   assert.strictEqual(otra.decision, 'deny', otra.texto);
 });
 
+// 🔴 Falla con: el renglón `-signed` llevaba sólo la hora en que el guion usó la aprobación. Un click dado antes de que
+// el dueño se fuera, usado tarde por la sesión, borraba la marca de ausente puesta en el medio (T-766).
+test('Aprobacion_ElRenglonDeLaFirmaLlevaLaHoraDelClick_YUnUsoTardioNoBorraLaMarca @T-766', (t) => {
+  const casa = casaNueva(t);
+  const OA = require('../lib/owner-away.js');
+  const estado = path.join(casa, '.claude', '.tycon-pipeline');
+  const clickAt = AHORA - 60000;
+  anotarAprobacion(casa, 'ses-coord', { tipo: 'click', tool_use_id: 'toolu_1' });
+  // el dueño se va después del click y antes de que la sesión repita el comando
+  assert.strictEqual(OA.set({ estado, quien: 'coordinadora', frase: 'hasta mañana', ahora: AHORA - 30000 }).codigo, 0);
+  const r = pedirSinVentana(casa, PERDIDA);
+  assert.strictEqual(r.decision, 'allow', r.texto);
+  assert.strictEqual(r.via, 'click');
+  const e = ow.exigir({ firma: 'lost-run', argv: PERDIDA_ARGV, pid: 301, arbol: arbolDelGuion(casa, PERDIDA), casa, ahora: AHORA + 60000, propia: 'ses-coord',
+    antes: () => null, notificar: () => {} });
+  assert.strictEqual(e.codigo, 0, e.motivo);
+  const firmado = gates(casa).find((g) => g.name === 'lost-run-signed');
+  assert.strictEqual(firmado.via, 'click');
+  assert.strictEqual(firmado.ts, new Date(AHORA + 60000).toISOString(), 'el renglón sigue con la hora del uso');
+  assert.strictEqual(firmado.aprobada_ts, new Date(clickAt).toISOString(), 'y lleva la hora del click');
+  assert.ok(OA.get({ estado, ahora: AHORA + 90000 }).mark, 'el click de antes de irse no borra la marca');
+  assert.strictEqual(OA.ultimaFirmaDelDueno(estado), clickAt, 'la presencia se mide con la hora del click');
+});
+
 test('Aprobacion_ViejaODeOtraSesionNoCoordinadora_SeNiega', (t) => {
   const vieja = casaNueva(t);
   anotarAprobacion(vieja, 'ses-coord', { ts: new Date(AHORA - 31 * 60000).toISOString() });
