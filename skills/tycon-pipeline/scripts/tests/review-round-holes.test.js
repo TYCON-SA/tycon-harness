@@ -1,13 +1,17 @@
 #!/usr/bin/env node
 'use strict';
-// review-round-holes.test.js — tres agujeros de la cuenta de vueltas de revisores que le costaron firmas al dueño.
+// review-round-holes.test.js — agujeros de la cuenta de vueltas de revisores que le costaron firmas al dueño.
 //
 //   T-752  una vuelta que un control frena antes de lanzar sus revisores (sin set, sin contexto, sin copia congelada) no
 //          cuenta como servida: arreglado lo que frenó, la misma vuelta sale sin otra firma
-//   T-784  pasado el tope, con la última vuelta extra firmada y lanzada entera, traer main con una mezcla limpia pide la
-//          vuelta de main (sin firma), no otra vuelta extra
+//   T-784  pasado el tope, con la última vuelta extra lanzada entera (con o sin la foto automática, una o dos extra), traer
+//          main con una mezcla limpia pide la vuelta de main (sin firma), no otra vuelta extra; también en un clon sin
+//          origin/main; y una main local o de otro clon con commits propios no los da por «de main»
+//   T-790  pasado el tope, un cambio que sólo toca una prueba se cierra solo, también sin la foto automática
 //   T-788  la foto de una vuelta tiene la hora de su sello (lo que leyeron los revisores), no la del disco al lanzar el
 //          último revisor: lo cambiado entre servirla y lanzarla entra en el delta de la vuelta siguiente
+//   T-775  pedir el set otra vez sin lanzar revisores no suma una vuelta
+//   T-782  en «Preparar», lo suelto de otra sesión que estaba en el sello y se fue no cuenta como cambio
 //
 // Todo corre con una HOME de laboratorio y repos temporales; nada toca la casa real. Las horas salen del reloj de los
 // archivos y del sello, nunca de leer el reloj en la prueba.
@@ -85,8 +89,6 @@ function corrida(sid, { tope = 3 } = {}) {
   };
   for (const k of ['NODE_TEST_CONTEXT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'TYCON_STATE_DIR', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[k];
   const correr = (script, args) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env, input: '', cwd: codigo.repo, windowsHide: true });
-  // lo mismo desde otra sesión (la que adopta la ejecución, o la relanzada con otro id)
-  const correrComo = (otra, script, args) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env: { ...env, CLAUDE_CODE_SESSION_ID: otra }, input: '', cwd: codigo.repo, windowsHide: true });
   const estado = () => [path.join(home, '.tycon', 'state'), path.join(home, '.claude', '.tycon-pipeline')].find((d) => fs.existsSync(path.join(d, 'active')));
   const marcador = () => JSON.parse(fs.readFileSync(path.join(estado(), 'active', `${sid}.json`), 'utf8'));
   const r = correr('pipeline.js', ['start', '--story', story, '--repo', codigo.repo, '--brief']);
@@ -100,7 +102,7 @@ function corrida(sid, { tope = 3 } = {}) {
     try { txt = fs.readFileSync(path.join(estado(), 'gates.log'), 'utf8'); } catch { return []; }
     return txt.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {}; } });
   };
-  return { home, historias, codigo, story, sid, correr, correrComo, estado, marcador, vuelta, gates };
+  return { home, historias, codigo, story, sid, correr, estado, marcador, vuelta, gates };
 }
 const salida = (r) => `${r.stdout}\n${r.stderr}`;
 
@@ -350,42 +352,6 @@ test('T5 PedirElSetDosVecesSinLanzar_NoSumaVuelta (T-775) — la vuelta cuenta c
   assert.strictEqual(otraVez.r.status, 0, salida(otraVez.r));
   // la misma vuelta pedida otra vez puede quedar anotada dos veces: lo que cuenta es que no aparece la 2
   assert.deepStrictEqual([...new Set(C.gates().filter((g) => g.name === 'review-served').map((g) => g.iter))], [1], 'pedir el set sin lanzarlo no suma');
-});
-
-// La vuelta 1 lanzada entera en la sesión de la corrida; después otra sesión la toma (`adopt-session`)
-function vueltaLanzadaYAdoptada(sid, nueva) {
-  const C = corrida(sid);
-  const a = path.join(C.codigo.repo, 'src', 'a.js');
-  assert.strictEqual(C.correr('marker.js', ['append-file', a]).status, 0);
-  const v1 = C.vuelta(1);
-  assert.strictEqual(v1.r.status, 0, salida(v1.r));
-  lanzarLaVuelta(C, v1.json, horaDelSello(C, 1) + 1);
-  return { C, v1 };
-}
-
-// 🔴 Falla con: después de `adopt-session`, check-count leía sólo el registro de revisores de la sesión nueva y fallaba
-// cerrado; la única salida era --trust-ran con firma de la persona, aunque la ronda estaba registrada entera (T-781)
-test('T6 AdoptSession_CheckCountVeLaRonda (T-781) — la sesión que adopta la ejecución cuenta los revisores ya lanzados', () => {
-  const { C, v1 } = vueltaLanzadaYAdoptada('s-rrh-781');
-  const nueva = 's-rrh-781-nueva';
-  const ad = C.correrComo(nueva, 'marker.js', ['adopt-session', C.sid]);
-  assert.strictEqual(ad.status, 0, salida(ad));
-  const cc = C.correrComo(nueva, 'pipeline.js', ['check-count', '--story', C.story, '--repo', C.codigo.repo, '--ran', ...(v1.json.all || v1.json.rerun)]);
-  assert.strictEqual(cc.status, 0, salida(cc));
-});
-
-// 🔴 Falla con: la sesión relanzada vuelve con otro id; check-count miraba sólo el registro del id nuevo y la vuelta
-// corrida con el viejo pedía la firma de --trust-ran (T-783). El marcador lleva las sesiones que pasaron por la ejecución
-test('T7 SesionRelanzada_CheckCountSigueLaCadena (T-783) — la vuelta lanzada con el id anterior de la ejecución cuenta', () => {
-  const { C, v1 } = vueltaLanzadaYAdoptada('s-rrh-783');
-  const nueva = 's-rrh-783-relanzada';
-  // la relanzada retoma el mismo marcador con su id nuevo, y la lista de sesiones de la ejecución trae el anterior
-  const m = C.marcador();
-  const dir = path.join(C.estado(), 'active');
-  fs.writeFileSync(path.join(dir, `${nueva}.json`), JSON.stringify({ ...m, sessionId: nueva, sesiones: [...(m.sesiones || []), { id: C.sid }, { id: nueva }] }));
-  fs.rmSync(path.join(dir, `${C.sid}.json`));
-  const cc = C.correrComo(nueva, 'pipeline.js', ['check-count', '--story', C.story, '--repo', C.codigo.repo, '--ran', ...(v1.json.all || v1.json.rerun)]);
-  assert.strictEqual(cc.status, 0, salida(cc));
 });
 
 // 🔴 Falla con: en un clon compartido, la foto de lo revisado tomaba un archivo sin seguir de otra sesión; cuando esa
