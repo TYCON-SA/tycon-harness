@@ -2430,7 +2430,21 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     if (arribaNiega) return negarCon(arribaNiega, pendientes, paraTerminal, { terminal: true });
     // dice cuál cerrar por su número de proceso (la herramienta no expone el id de la tarea), nunca su línea de comando
     const hijas = arbol.filter((p) => p.ppid === tool.pid);
-    const frenan = hijas.filter(viva);
+    let frenan = hijas.filter(viva);
+    // el cuidador de pedidos se pausa solo (T-831, decisión del dueño): si es lo único que frena, se le pide la pausa y no
+    // frena, salvo que esté en medio de una vuelta. Cualquier otra consola de fondo frena como siempre
+    const esElCuidador = (p) => deFondoDe(p).comando && esCuidador(deFondoDe(p).comando);
+    let cuidadorEnVuelta = false;
+    let sinPausa = null;
+    // sólo uno, y que mire la pausa: uno de una versión anterior no la conoce y la firma pasaría con él corriendo
+    const PAUSA = require('./pr-keeper-pause.js');
+    if (frenan.length === 1 && esElCuidador(frenan[0]) && PAUSA.cuidadorLaRespeta({ home: casa, consola: Number(frenan[0].pid), arbol, now: ahora })) {
+      try {
+        PAUSA.pedir({ home: casa, now: ahora });
+        cuidadorEnVuelta = PAUSA.enVuelta({ home: casa });
+        if (!cuidadorEnVuelta) frenan = [];
+      } catch (e) { sinPausa = (e && (e.code || e.message)) || 'sin motivo'; }
+    }
     const vivas = frenan.map((p) => Number(p.pid)).filter(Number.isInteger);
     if (vivas.length) {
       const cual = vivas.length === 1 ? `la consola de fondo es el proceso ${vivas[0]}` : `las consolas de fondo son los procesos ${vivas.join(', ')}`;
@@ -2438,7 +2452,11 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
       const despertador = hijas.some((p) => !deFondoDe(p).frena && deFondoDe(p).comando && esOwnerWait(deFondoDe(p).comando, { casa, plataforma }));
       // la negativa agrega su propio punto: las notas van sin el último
       const notas = [
-        cuidador.length ? `El proceso ${cuidador.join(', ')} es el cuidador de pedidos (pr-keeper): encola y trae main, así que frena` : null,
+        cuidador.length ? (sinPausa
+          ? `El proceso ${cuidador.join(', ')} es el cuidador de pedidos (pr-keeper): no pude pedirle la pausa (${una(String(sinPausa), 80)}), así que frena`
+          : cuidadorEnVuelta && cuidador.length === vivas.length
+          ? `El proceso ${cuidador.join(', ')} es el cuidador de pedidos (pr-keeper): ya le pedí la pausa, pero está en medio de una vuelta. No lo pares: repetí el comando en un minuto`
+          : `El proceso ${cuidador.join(', ')} es el cuidador de pedidos (pr-keeper): encola y trae main, así que frena mientras haya otra consola de fondo viva`) : null,
         despertador ? 'El despertador de la coordinadora (owner-wait) no frena: no lo pares' : null,
       ].filter(Boolean).map((x) => `. ${x}`).join('');
       return negar(`cerrá los procesos de fondo: hay una consola de fondo viva que no es un vigilante de sólo lectura (${cual}: pará esa tarea de fondo (o kill ${vivas.join(' ')}) y repetí el comando)${notas}`, pendientes);
