@@ -30,6 +30,12 @@
       ]
     },
     {
+      "why": "las acciones extra de un modo (extra-actions.js): deciden si una acción «frena si falla» salió bien, y con eso si el freno de edición deja programar y si el cierre de un paso sigue; editarlo dejaría al agente dar por buena una acción que falló",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/extra-actions.js"
+      ]
+    },
+    {
       "why": "los que deciden qué cambiado después de la última vuelta de revisores no pide otra (el portón de «Preparar» y la vuelta sin código que pasa el tope sola)",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/reviewed-diff.js",

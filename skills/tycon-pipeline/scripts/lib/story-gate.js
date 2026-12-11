@@ -289,12 +289,16 @@ function isRuntimeWaiversRecord(p) { return RUNTIME_WAIVERS_FILE.test(norm(Strin
 // la firma de una persona. En la carpeta de corridas del repo o de una subcarpeta (`carpetasDeCorrida` de approvals.js)
 const RUN_APPROVALS_FILE = /(^|\/)\.advisors\/pipeline-runs\/[^/]+\/approvals\.jsonl$/i;
 function isRunApprovalsRecord(p) { return RUN_APPROVALS_FILE.test(norm(String(p || ''))); }
+// Los resultados de las acciones extra de una ejecución (lib/extra-actions.js): los escriben sólo las acciones al correr,
+// y una «frena si falla» que figura «ok» destraba el freno de edición antes de Programar y el cierre del paso
+const RUN_EXTRA_ACTIONS_FILE = /(^|\/)\.advisors\/pipeline-runs\/[^/]+\/extra-actions\.json$/i;
+function isExtraActionResultsRecord(p) { return RUN_EXTRA_ACTIONS_FILE.test(norm(String(p || ''))); }
 // Las carpetas de constancias del repo: donde todo archivo es una constancia, o donde vive el archivo de una. Un comodín o
 // una copia con un origen que no se lee frena si cae en una de éstas, y en ninguna otra
 const RECORDS_DIR = /(^|\/)(?:\.tycon|\.tycon\/control-changes|\.tycon\/work-mode-choices|\.tycon\/exemptions|\.tycon\/runtime-waivers|\.github\/control-changes|\.advisors\/pipeline-runs\/[^/]+)\/?$/i;
 function isRecordsDir(p) { return RECORDS_DIR.test(norm(String(p || ''))); }
 // Los nombres de los archivos de constancias, en la carpeta que sea (el comodín o la ruta armada que los nombra)
-const RECORD_FILE_NAMES = ['exemptions.jsonl', 'control-changes.jsonl', 'adversarial-skips.jsonl', 'runtime-waivers.jsonl', 'approvals.jsonl'];
+const RECORD_FILE_NAMES = ['exemptions.jsonl', 'control-changes.jsonl', 'adversarial-skips.jsonl', 'runtime-waivers.jsonl', 'approvals.jsonl', 'extra-actions.json'];
 /** ¿El nombre (sin carpeta) es el de un archivo de constancias? */
 function isRecordFileName(nombre) { return RECORD_FILE_NAMES.includes(String(nombre || '').toLowerCase()); }
 /** ¿Es una constancia firmada que no se escribe a mano? `control-approvals`, `adversarial-skip-record`, `owner-approvals`, `terminal-acknowledgments`, `launched-sessions`, `office-mailbox`, `reported-criticals`, `plan-review`, `work-mode-choices`, `exemptions`, `runtime-waivers`, `run-approvals` o null. */
@@ -304,6 +308,7 @@ function signedRecordKind(p) {
   if (isExemptionsRecord(p)) return 'exemptions';
   if (isRuntimeWaiversRecord(p)) return 'runtime-waivers';
   if (isRunApprovalsRecord(p)) return 'run-approvals';
+  if (isExtraActionResultsRecord(p)) return 'extra-action-results';
   if (isControlApproval(p)) return 'control-approvals';
   if (isOwnerApprovalsRecord(p)) return 'owner-approvals';
   if (isTerminalAcknowledgmentsRecord(p)) return 'terminal-acknowledgments';
@@ -323,7 +328,7 @@ const modoFueraDelGrupo = () => (module.exports.MODO_FUERA_DEL_GRUPO === 'freno'
 function computeStoryGate({
   filePath, stateDir, homeDir, repoRoot, repoHasTycon, repoHasStories, gateEnabled = true, marker, adhoc,
   isHarness, realFilePath = null, installedRoots = [], realStateDir = null, sensitiveCheck = null,
-  adhocRepoRoot = null, riesgoAlto = null, listGateEnabled = true, batchList = null, grupo = null,
+  adhocRepoRoot = null, riesgoAlto = null, listGateEnabled = true, batchList = null, grupo = null, extraActionStop = null,
 }) {
   if (!filePath) return { action: 'pass', reason: 'sin file_path' };
   // la ruta real (por los enlaces) la resuelve el borde; sin ella, la escrita
@@ -389,6 +394,9 @@ function computeStoryGate({
   }
   if (isRunApprovalsRecord(filePath) || isRunApprovalsRecord(real)) {
     return { action: 'block', kind: 'run-approvals', reason: 'escritura a mano del registro de aprobaciones de una ejecución' };
+  }
+  if (isExtraActionResultsRecord(filePath) || isExtraActionResultsRecord(real)) {
+    return { action: 'block', kind: 'extra-action-results', reason: 'escritura a mano de los resultados de las acciones extra' };
   }
   // El arreglo rápido que abrió la coordinadora por delegación no toca lo sensible: eso lo firma el dueño. Antes del
   // portón apagado y del pase de los repos del arnés, que es donde están esos archivos. La lista de lo sensible vive en el
@@ -505,6 +513,14 @@ function computeStoryGate({
         action: 'block',
         kind: 'plan',
         reason: `«Aprobar el plan» sigue pendiente en el marker de la story ${marker.storyId}`,
+      };
+    }
+    // una acción extra «frena si falla» de antes de Programar que no salió bien (lib/extra-actions.js; la mide el borde,
+    // sin git): el código espera a que salga bien
+    if (extraActionStop && inStoryRepo) {
+      return {
+        action: 'block', kind: 'extra-action', accion: extraActionStop.ref || null,
+        reason: `falta la acción extra ${extraActionStop.nombre} antes de Programar: ${extraActionStop.motivo}; volvé a correrla con \`marker.js extra-actions retry\` o pedí a quien mantiene que la saque del modo`,
       };
     }
     return { action: 'pass', reason: 'pipeline activo (marker) — carril story' };
@@ -860,6 +876,15 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  del pase), y las manuales llevan la firma de una persona: escribirlo es fingir una. Corré el comando del paso.',
     ].filter((l) => l !== '').join('\n');
   }
+  if (r.kind === 'extra-action-results') {
+    return [
+      '⛔ los resultados de las acciones extra no se escriben a mano',
+      viaLine.replace(/\n$/, ''),
+      `  ${f}`,
+      '  Los escriben las acciones al correr: anotar «ok» a mano destrabaría una «frena si falla» que no salió bien.',
+      '  Arreglá la acción y volvé a correrla con `marker.js extra-actions retry`.',
+    ].filter((l) => l !== '').join('\n');
+  }
   if (r.kind === 'advisor-runs') {
     return [
       '⛔ el registro de corridas de los revisores no se toca a mano',
@@ -938,6 +963,17 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '      `marker.js get` y cerrá los pasos que efectivamente ya pasaron, con su evidencia.',
       '',
       '  No hay escape por comando para este portón: la aprobación del plan es del user, no del agente.',
+    ].join('\n');
+  }
+  if (r.kind === 'extra-action') {
+    return [
+      `⛔ tycon-pipeline — FALTA UNA ACCIÓN EXTRA ANTES DE PROGRAMAR (story ${marker?.storyId || '?'})`,
+      viaLine + '',
+      `  Ibas a editar código (${f}), pero el modo de trabajo de esta corrida pide una acción «frena si falla» antes`,
+      '  de Programar, y no salió bien:',
+      `  ${r.reason}.`,
+      '',
+      '  La acción vive en un paquete revisado y la nombra el modo; el código espera a que salga bien.',
     ].join('\n');
   }
   if (r.kind === 'adhoc-cap') {
@@ -1071,7 +1107,7 @@ function storyByConsoleMessage(rutas, via) {
 module.exports = {
   MODO_FUERA_DEL_GRUPO,
   markerDeleteMessage, storyByConsoleMessage,
-  computeStoryGate, blockMessage, textoDelTope, TOPE_DE_NOMBRES, cupoDelCarril, isControlApproval, isGitConfig,isAdversarialSkipRecord, isOwnerApprovalsRecord, isTerminalAcknowledgmentsRecord, isLaunchedSessionsRecord, isOfficeMailboxRecord, isReportedCriticalsRecord, isAdvisorRunsRecord, isWritePhotosRecord, isPlanReviewRecord, isWorkModeChoicesRecord, isExemptionsRecord, isRuntimeWaiversRecord, isRunApprovalsRecord, isRecordsDir, isRecordFileName, RECORD_FILE_NAMES, signedRecordKind, isCodeFile, isManifestFile, MANIFEST_FILES, isHarnessPath, sameFile,
+  computeStoryGate, blockMessage, textoDelTope, TOPE_DE_NOMBRES, cupoDelCarril, isControlApproval, isGitConfig,isAdversarialSkipRecord, isOwnerApprovalsRecord, isTerminalAcknowledgmentsRecord, isLaunchedSessionsRecord, isOfficeMailboxRecord, isReportedCriticalsRecord, isAdvisorRunsRecord, isWritePhotosRecord, isPlanReviewRecord, isWorkModeChoicesRecord, isExemptionsRecord, isRuntimeWaiversRecord, isRunApprovalsRecord, isExtraActionResultsRecord, isRecordsDir, isRecordFileName, RECORD_FILE_NAMES, signedRecordKind, isCodeFile, isManifestFile, MANIFEST_FILES, isHarnessPath, sameFile,
   STORY_INTENT_PATTERNS,
   DEFAULT_ADHOC_MAX_FILES, DELEGATED_ADHOC_MAX_FILES, cupoDelegado, cupoAlDeclarar, EXTRA_CODE_EXTS, NEVER_CODE_SEGMENTS, HARNESS_REPO_SEGMENTS, MARKER_JS, MARKER_REL,
 };

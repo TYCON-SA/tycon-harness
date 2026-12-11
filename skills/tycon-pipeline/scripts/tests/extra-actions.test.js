@@ -1,0 +1,815 @@
+#!/usr/bin/env node
+'use strict';
+// extra-actions.test.js — las acciones extra antes y después de un paso (lib/extra-actions.js): la acción en su paquete,
+// los momentos de una corrida con historia, cómo corre, qué es fallar, el freno de edición, el renglón del pedido, la
+// guía y el ejemplo.
+//
+// El registro del modo se escribe con `record` de scripts/lib/work-mode-choice.js (`live: true`) y un click anotado de
+// verdad en la casa de prueba, como en run-mode.test.js. Los paquetes viven en una carpeta temporal (`TYCON_PACKS_DIR`),
+// activos con `TYCON_PACKS_DEFAULT=all`. Ninguna acción corre fuera de la casa y los repos de prueba.
+//
+// stable-data: sin red; cada prueba arma su casa, su repo de git, sus paquetes y su perfil en temporales.
+// Correr: node --test skills/tycon-pipeline/scripts/tests/extra-actions.test.js < /dev/null
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { spawnSync } = require('child_process');
+
+const SCRIPTS = path.join(__dirname, '..');
+const RAIZ = path.resolve(SCRIPTS, '..', '..', '..');
+const EA_PATH = path.join(SCRIPTS, 'lib', 'extra-actions.js');
+const S = require(path.join(SCRIPTS, 'lib', 'steps.js'));
+const packs = require(path.join(SCRIPTS, 'lib', 'packs.js'));
+const gate = require(path.join(SCRIPTS, 'lib', 'story-gate.js'));
+const WM = require(path.join(RAIZ, 'scripts', 'lib', 'work-modes.js'));
+const WMC = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
+const oa = require(path.join(RAIZ, 'scripts', 'lib', 'owner-approvals.js'));
+const { registrosDe } = require(path.join(RAIZ, 'scripts', 'hooks', 'owner-approval-record.js'));
+const { sinGitDelPadre } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
+const STUB = path.join(__dirname, 'lib', 'account-home-stub.js');
+const EA = () => require(EA_PATH);
+
+const AHORA = Date.now();
+const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+const temps = [];
+test.after(() => { for (const d of temps) fs.rmSync(d, { recursive: true, force: true }); });
+const tmp = (pre) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), pre))); temps.push(d); return d; };
+const ENV_GIT = sinGitDelPadre();
+const git = (cwd, ...args) => {
+  const r = spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...args], { cwd, encoding: 'utf8', windowsHide: true, env: ENV_GIT });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout.trim();
+};
+
+// --- el paquete de prueba (Given/Fixture) -----------------------------------------------------------------------------
+
+// una sola acción de prueba con su modo en la última palabra; `EA_COUNT` (si está) junta una línea por corrida
+const ACCION_JS = `'use strict';
+const fs = require('fs');
+const path = require('path');
+const modo = process.argv[2];
+if (process.env.EA_COUNT) fs.appendFileSync(process.env.EA_COUNT, modo + '\\n');
+if (modo === 'exit-zero') process.exit(0);
+if (modo === 'exit-one') process.exit(1);
+if (modo === 'exit-two') process.exit(2);
+if (modo === 'exit-three') process.exit(3);
+if (modo === 'sleep') { const fin = Date.now() + 5000; while (Date.now() < fin) { /* espera */ } process.exit(0); }
+if (modo === 'create-file') { fs.writeFileSync(path.join(process.env.TYCON_REPO_DIR, 'CREADO.txt'), 'x'); process.exit(0); }
+if (modo === 'kill-self') process.kill(process.pid, 'SIGKILL');
+if (modo === 'commit-file') {
+  const repo = process.env.TYCON_REPO_DIR;
+  fs.writeFileSync(path.join(repo, 'COMMIT.txt'), 'x');
+  const git = (...a) => require('child_process').execFileSync('git', ['-C', repo, '-c', 'user.name=Accion', '-c', 'user.email=a@example.com', '-c', 'commit.gpgsign=false', ...a]);
+  git('add', 'COMMIT.txt');
+  git('commit', '-q', '--no-verify', '-m', 'la acción');
+  process.exit(0);
+}
+if (modo === 'flag-file') process.exit(fs.existsSync(process.env.EA_FLAG || '/no/existe') ? 0 : 1);
+if (modo === 'dump-env') {
+  const out = process.env.TYCON_ACTION_OUT;
+  fs.writeFileSync(path.join(out, 'dump.json'), JSON.stringify({
+    argv: process.argv.slice(2), cwd: process.cwd(), env: {
+      TYCON_HARNESS_DIR: process.env.TYCON_HARNESS_DIR, TYCON_REPO_DIR: process.env.TYCON_REPO_DIR,
+      TYCON_PACK_DIR: process.env.TYCON_PACK_DIR, TYCON_ACTION_OUT: out, TYCON_ACTION_CONTEXT: process.env.TYCON_ACTION_CONTEXT },
+    contexto: JSON.parse(fs.readFileSync(process.env.TYCON_ACTION_CONTEXT, 'utf8')) }));
+  process.stdout.write('hola desde la acción\\n');
+  process.exit(0);
+}
+process.exit(9);
+`;
+const accion = (id, modo, extra = {}) => ({ id, name: extra.name || id.replace(/-/g, ' '), run: ['node', 'TYCON_PACK_DIR/actions/accion.js', modo, ...(extra.palabras || [])], ...(extra.tope ? { timeoutSeconds: extra.tope } : {}) });
+const ACCIONES_DE_PRUEBA = [
+  accion('exit-zero', 'exit-zero'), accion('exit-one', 'exit-one'), accion('exit-two', 'exit-two'), accion('exit-three', 'exit-three'),
+  accion('sleep', 'sleep', { tope: 1 }), accion('create-file', 'create-file'), accion('flag-file', 'flag-file'),
+  accion('other-flag-file', 'flag-file'), accion('kill-self', 'kill-self'), accion('commit-file', 'commit-file'),
+  // lee las carpetas del ambiente adentro de su código: esas palabras no se reemplazan
+  { id: 'env-code', name: 'env code', run: ['node', '-e', "if (!process.env.TYCON_REPO_DIR || process.argv[1] !== 'TYCON_REPO_DIR_SUFFIX') process.exit(7)", 'TYCON_REPO_DIR_SUFFIX'] },
+  accion('dump-env', 'dump-env', { palabras: ['a;touch PWNED', 'TYCON_REPO_DIR', 'TYCON_HARNESS_DIR'] }),
+];
+
+/** Una carpeta de paquetes con `acciones-de-prueba` (sin revisores: D5) y, si se pide, otros. */
+function carpetaDePaquetes({ acciones = ACCIONES_DE_PRUEBA, otros = {} } = {}) {
+  const dir = tmp('ea-packs-');
+  const escribir = (nombre, json, conAccion = true) => {
+    fs.mkdirSync(path.join(dir, nombre, 'actions'), { recursive: true });
+    fs.writeFileSync(path.join(dir, nombre, 'pack.json'), JSON.stringify({ name: nombre, description: `paquete ${nombre} de prueba`, ...json }, null, 2));
+    if (conAccion) fs.writeFileSync(path.join(dir, nombre, 'actions', 'accion.js'), ACCION_JS);
+  };
+  escribir('acciones-de-prueba', { extraActions: acciones });
+  for (const [nombre, json] of Object.entries(otros)) escribir(nombre, json);
+  return dir;
+}
+
+// --- el modo, el registro y el repo (como run-mode.test.js) ----------------------------------------------------------
+
+const fabrica = (id) => JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === id)));
+/** Una copia de un modo de fábrica con las acciones `{ '<paso>.<momento>': [renglones] }`. */
+function conAcciones(base, id, name, acciones, cambios = {}) {
+  const m = { ...fabrica(base), id, name, default: false };
+  for (const [paso, v] of Object.entries(cambios)) m.steps[paso] = { ...m.steps[paso], ...v };
+  for (const [clave, renglones] of Object.entries(acciones)) {
+    const [paso, momento] = clave.split('.');
+    m.steps[paso].actions = { ...m.steps[paso].actions, [momento]: renglones };
+  }
+  return m;
+}
+const a = (id, frena) => ({ action: `acciones-de-prueba/${id}`, ...(frena === undefined ? {} : { stop_on_fail: frena }) });
+
+function perfil(work_modes) {
+  const dir = tmp('ea-tree-');
+  fs.writeFileSync(path.join(dir, 'team-repos.json'), JSON.stringify({
+    version: 1, public: { platform: 'github', org: 'acme', repo: 'harness' },
+    profile: { platform: 'azure', org: 'acme', project: 'P', repo: 'team-profile' },
+    operations: { platform: 'azure', org: 'acme', project: 'P', repo: 'team-operations' }, work_modes,
+  }, null, 2));
+  return dir;
+}
+
+function repoDePrueba({ rama = 'wt/a', historia = 'specs/story-9.9-prueba.md', advisors = null, pipelines = null } = {}) {
+  const origin = tmp('ea-origin-');
+  git(origin, 'init', '-q', '--bare', '-b', 'main');
+  const dir = tmp('ea-repo-');
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'config', 'user.name', 'Dev Uno');
+  git(dir, 'config', 'user.email', 'dev@example.com');
+  git(dir, 'config', 'commit.gpgsign', 'false');
+  fs.mkdirSync(path.join(dir, 'specs'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+  if (advisors) { fs.mkdirSync(path.join(dir, '.tycon'), { recursive: true }); fs.writeFileSync(path.join(dir, '.tycon', 'advisors.yaml'), advisors); }
+  fs.writeFileSync(path.join(dir, historia), [
+    '---', 'story: "9.9"', 'title: "prueba"', 'status: ready-for-dev', 'files_to_modify:', '  - src/a.js',
+    ...(pipelines ? ['pipelines:', ...pipelines.flatMap((t) => [`  - name: ${t}`, '    status: pending'])] : []),
+    '---', '# Story 9.9', '', '## Acceptance Criteria', '', '1. hace algo', '',
+    '### Tests', '', '| # | Test |', '|---|---|', '| T1 | a |', '', '## Dev Agent Record', '',
+  ].join('\n'));
+  fs.writeFileSync(path.join(dir, 'src', 'a.js'), 'module.exports = 1;\n');
+  // la carpeta de las ejecuciones no cuenta como cambio del repo
+  fs.writeFileSync(path.join(dir, '.gitignore'), '.advisors/\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'base');
+  git(dir, 'remote', 'add', 'origin', origin);
+  git(dir, 'push', '-q', 'origin', 'main');
+  git(dir, 'checkout', '-q', '-b', rama);
+  return { dir, story: path.join(dir, historia), rama };
+}
+
+function clickear(casa, sesion, pregunta, respuesta, ahora) {
+  const evento = { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: sesion, tool_use_id: `toolu_${sha(pregunta + respuesta + ahora).slice(0, 6)}`, tool_response: { answers: { [pregunta]: respuesta } } };
+  for (const r of registrosDe(evento, { ahora })) oa.anotar(casa, { ...r, herramienta: { pid: 4242, inicio: 'x' } });
+}
+let reloj = AHORA - 50 * 60000;
+function elegir({ casa, dir, tree, nombre, tanda = null, sesion = 'ses-ea' }) {
+  reloj += 60000;
+  const ahora = reloj;
+  const cambio = git(dir, 'rev-parse', '--abbrev-ref', 'HEAD');
+  const o = { live: true, ahora, presencia: null, casa, tree, sesion, cambio, tanda, historia: '9.9', repo: dir };
+  const c = WMC.askFor(o);
+  clickear(casa, sesion, c.pregunta, nombre, ahora - 30000);
+  const r = WMC.record(o);
+  assert.ok(r.ok, `registró ${nombre}: ${r.motivo}`);
+  return r.registro;
+}
+
+/** La casa, el repo, los paquetes y cómo correr los guiones del pipeline en ese mundo. */
+function entorno(opts = {}) {
+  const casa = tmp('ea-casa-');
+  fs.mkdirSync(path.join(casa, '.claude'), { recursive: true });
+  fs.symlinkSync(RAIZ, path.join(casa, '.claude', 'agent-skills'));
+  fs.symlinkSync(RAIZ, path.join(casa, '.claude', 'tycon-harness'));
+  const R = repoDePrueba(opts);
+  const packsDir = opts.packsDir || carpetaDePaquetes();
+  const cuenta = path.join(casa, 'cuenta.txt');
+  const env = (sid, extra = {}) => ({
+    ...process.env, HOME: casa, USERPROFILE: casa, CLAUDE_CODE_SESSION_ID: sid, TYCON_LANE_LLM: '0', TYCON_HOME: '',
+    TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '', TYCON_PROFILE: '0',
+    TYCON_PACKS_DIR: packsDir, TYCON_PACKS_DEFAULT: 'all', EA_COUNT: cuenta, EA_FLAG: path.join(casa, 'bandera'),
+    TYCON_TEST_ACCOUNT_HOME: casa, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${STUB}`.trim(), ...extra,
+  });
+  const correr = (script, args, sid, extra = {}) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env: env(sid, extra), input: '', cwd: R.dir });
+  const estado = () => require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(casa);
+  const activo = (sid) => path.join(estado(), 'active', `${sid}.json`);
+  const leer = (sid) => JSON.parse(fs.readFileSync(activo(sid), 'utf8'));
+  const escribir = (sid, m) => fs.writeFileSync(activo(sid), JSON.stringify(m));
+  const log = (f) => { try { return fs.readFileSync(path.join(estado(), f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { return []; } };
+  const arrancar = (sid, extra = []) => correr('pipeline.js', ['start', '--story', R.story, '--repo', R.dir, '--brief', '--no-autonomous', ...extra], sid);
+  const corridas = () => { try { return fs.readFileSync(cuenta, 'utf8').split('\n').filter(Boolean); } catch (_) { return []; } };
+  const resultados = (sid) => { try { return JSON.parse(fs.readFileSync(path.join(leer(sid).runDir, 'extra-actions.json'), 'utf8')); } catch (_) { return null; } };
+  /** El marcador como si los pasos `hechos` ya estuvieran cerrados (los demás del modo, pendientes). */
+  const avanzar = (sid, hechos) => {
+    const m = leer(sid);
+    const pasos = m.workMode ? m.workMode.pasos : S.STEPS.map((s) => s.id);
+    escribir(sid, { ...m, stepsCompleted: hechos, stepsPending: pasos.filter((id) => !hechos.includes(id) && !S.byId(id).flag) });
+  };
+  return { casa, packsDir, cuenta, ...R, correr, leer, escribir, log, arrancar, corridas, resultados, avanzar, estado, env };
+}
+
+/** En este proceso, los paquetes de `dir` activos (las pruebas de unidad). */
+function conPaquetes(dir, fn) {
+  const antes = { d: process.env.TYCON_PACKS_DIR, p: process.env.TYCON_PACKS_DEFAULT };
+  process.env.TYCON_PACKS_DIR = dir;
+  process.env.TYCON_PACKS_DEFAULT = 'all';
+  packs.resetCache();
+  try { return fn(); } finally {
+    if (antes.d === undefined) delete process.env.TYCON_PACKS_DIR; else process.env.TYCON_PACKS_DIR = antes.d;
+    if (antes.p === undefined) delete process.env.TYCON_PACKS_DEFAULT; else process.env.TYCON_PACKS_DEFAULT = antes.p;
+    packs.resetCache();
+  }
+}
+
+/** Un momento corrido en este proceso, con su carpeta y sus renglones de gates.log en memoria. */
+function correrMomento({ repo, paso = 'implement', momento = 'after', lista, packsDir = carpetaDePaquetes(), soloPendientes = false, base = null, filtro = 'todas' }) {
+  const renglones = [];
+  const carpeta = base || tmp('ea-run-');
+  const r = conPaquetes(packsDir, () => EA().runMoment({
+    repo, paso, momento, lista, dir: path.join(carpeta, 'extra-actions'), resultsFile: path.join(carpeta, 'extra-actions.json'),
+    contexto: { modo: { id: 'improvement', nombre: 'Mejora' }, rama: 'wt/a', tanda: null, historia: '9.9', sesion: 's-u' },
+    log: (l) => renglones.push(l), soloPendientes, filtro,
+  }));
+  return { ...r, renglones, carpeta };
+}
+
+// --- la acción, en su paquete ------------------------------------------------------------------------------------------
+
+test('T1 Packs_ExtraActions_Vocabulario @story-9.14 @ac-1', () => {
+  assert.ok(packs.VOCABULARIO.manifiesto.includes('extraActions'), 'la clave está en el vocabulario');
+  const dir = carpetaDePaquetes({ acciones: [
+    accion('bien', 'exit-zero'),
+    { id: 'sin-run', name: 'Sin run' },
+    { ...accion('tope-largo', 'exit-zero'), timeoutSeconds: 900 },
+    accion('con-tope', 'exit-zero', { tope: 30 }),
+  ] });
+  const R = repoDePrueba();
+  const r = conPaquetes(dir, () => {
+    const cargados = packs.cargarPaquetes({ banderas: packs.BANDERAS });
+    assert.equal(cargados.length, 1, 'carga sin PackError');
+    assert.equal(cargados[0].acciones.length, 4, 'las acciones crudas, también las rotas');
+    return EA().available(R.dir);
+  });
+  assert.equal(r.error, undefined);
+  const por = Object.fromEntries(r.acciones.map((x) => [x.id, x]));
+  assert.equal(por.bien.disponible, true);
+  assert.equal(por.bien.topeS, 120, 'sin tope, 120');
+  assert.equal(por['con-tope'].topeS, 30);
+  assert.equal(por['sin-run'].disponible, false);
+  assert.match(por['sin-run'].motivo, /run/);
+  assert.equal(por['tope-largo'].disponible, false);
+  assert.match(por['tope-largo'].motivo, /timeoutSeconds/);
+  for (const x of [por['sin-run'], por['tope-largo']]) assert.equal(EA().actionProblem(x.crudo) !== null, true);
+  // el largo del nombre se cuenta en NFC, como el de los modos: un pack.json guardado en NFD vale igual
+  const nombre = 'Anotación rápida del paso en el pedido 1';
+  assert.equal(EA().actionProblem({ id: 'x', name: nombre.normalize('NFC'), run: ['node'] }), null);
+  assert.equal(EA().actionProblem({ id: 'x', name: nombre.normalize('NFD'), run: ['node'] }), null);
+  // un id repetido en un paquete: ninguna de las dos está disponible (ni en la corrida ni en `try`)
+  const dup = carpetaDePaquetes({ acciones: [accion('dup', 'exit-zero', { name: 'dup primera' }), accion('dup', 'exit-one', { name: 'dup segunda' })] });
+  const d = conPaquetes(dup, () => EA().available(R.dir));
+  assert.deepEqual(d.acciones.map((x) => [x.ref, x.disponible]), [['acciones-de-prueba/dup', false], ['acciones-de-prueba/dup', false]]);
+  assert.match(d.acciones[0].motivo, /id «dup» está repetido/);
+  const t = spawnSync(process.execPath, [EA_PATH, 'try', '--pack-dir', path.join(dup, 'acciones-de-prueba'), '--action', 'dup', '--step', 'plan', '--moment', 'after', '--repo', R.dir], { encoding: 'utf8' });
+  assert.equal(t.status, 1, t.stdout + t.stderr);
+  assert.match(t.stdout, /repetido/);
+});
+
+test('T5 ExtraActions_SoloPaquetesActivos @story-9.14 @ac-5', () => {
+  const dir = carpetaDePaquetes({ otros: { otro: { extraActions: [accion('suya', 'exit-zero')] } } });
+  const restringido = repoDePrueba({ advisors: 'packs: [otro]\n' });
+  const libre = repoDePrueba();
+  const r1 = conPaquetes(dir, () => EA().available(restringido.dir));
+  const nuestra = r1.acciones.find((x) => x.ref === 'acciones-de-prueba/exit-zero');
+  assert.equal(nuestra.disponible, false);
+  assert.match(nuestra.motivo, /no está activo en este repo/);
+  assert.equal(r1.acciones.find((x) => x.ref === 'otro/suya').disponible, true);
+  const r2 = conPaquetes(dir, () => EA().available(libre.dir));
+  assert.equal(r2.acciones.find((x) => x.ref === 'acciones-de-prueba/exit-zero').disponible, true, 'sin packs:, sí');
+});
+
+test('T6 ExtraActions_List @story-9.14 @ac-6', () => {
+  const E = entorno({ packsDir: carpetaDePaquetes({ acciones: [accion('bien', 'exit-zero', { name: 'Anotar algo' }), { id: 'rota', name: 'Rota' }] }) });
+  let r = E.correr('lib/extra-actions.js', ['list', '--repo', E.dir], 's-t6');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /acciones-de-prueba\/bien/);
+  assert.match(r.stdout, /Anotar algo/);
+  assert.match(r.stdout, /120 s/);
+  assert.match(r.stdout, /acciones-de-prueba\/rota[^\n]*run/, 'la rota con su motivo');
+  r = E.correr('lib/extra-actions.js', ['list', '--repo', E.dir, '--json'], 's-t6');
+  assert.equal(r.status, 0, r.stderr);
+  const j = JSON.parse(r.stdout);
+  assert.deepEqual(j.disponibles.map((x) => [x.paquete, x.id, x.nombre, x.topeS]), [['acciones-de-prueba', 'bien', 'Anotar algo', 120]]);
+  assert.equal(j.noDisponibles.length, 1);
+  assert.equal(j.noDisponibles[0].id, 'rota');
+  assert.ok(j.noDisponibles[0].motivo);
+});
+
+// --- sin registro, como hoy --------------------------------------------------------------------------------------------
+
+test('T7 SinRegistro_NingunaAccion @story-9.14 @ac-7 @ac-28', () => {
+  const E = entorno();
+  // un perfil cuyo modo trae acciones, sin registro de la rama: no cuenta
+  perfil({ improvement: conAcciones('improvement', 'improvement', 'Mejora', { 'start.before': [a('exit-one', true)], 'plan.after': [a('exit-zero')] }) });
+  let r = E.arrancar('s-t7');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.doesNotMatch(r.stdout + r.stderr, /acci[oó]n(es)? extra|accion-extra/, 'el arranque dice lo mismo que en main');
+  const m = E.leer('s-t7');
+  assert.equal(m.workMode, undefined);
+  E.avanzar('s-t7', ['start', 'validate-story']);
+  r = E.correr('marker.js', ['complete-step', 'plan'], 's-t7');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(E.corridas().length, 0, 'no corrió ninguna acción');
+  assert.equal(fs.existsSync(path.join(m.runDir, 'extra-actions.json')), false, 'sin extra-actions.json');
+  assert.ok(!E.log('gates.log').some((l) => /^extra-action/.test(l.name || '')), 'sin renglones de acciones');
+  assert.equal(EA().pendingStop({ marker: E.leer('s-t7'), paso: 'implement', momento: 'before' }), null);
+  // una edición de código de verdad, con el plan aprobado: el freno de edición no la frena por acciones
+  E.avanzar('s-t7', ['start', 'validate-story', 'plan', 'approve-plan']);
+  const ev = { session_id: 's-t7', hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: path.join(E.dir, 'src', 'a.js'), content: 'module.exports = 2;\n' } };
+  const h = spawnSync(process.execPath, [path.join(SCRIPTS, 'hook-pre-edit.js')], { encoding: 'utf8', env: E.env('s-t7'), input: JSON.stringify(ev), cwd: E.dir });
+  assert.doesNotMatch(h.stdout + h.stderr, /acci[oó]n(es)? extra|accion-extra/, 'sin freno por acciones');
+});
+
+// --- cuándo corre ------------------------------------------------------------------------------------------------------
+
+test('T8 AntesDelArranque_FrenaSiFalla @story-9.14 @ac-8', () => {
+  // con «frena si falla»: no arranca, sin marcador, la salida en la carpeta del estado; otro start la vuelve a correr
+  const E = entorno();
+  const tree = perfil({ 'mejora-frena': conAcciones('improvement', 'mejora-frena', 'Mejora frena', { 'start.before': [a('exit-one', true)] }) });
+  elegir({ casa: E.casa, dir: E.dir, tree, nombre: 'Mejora frena' });
+  let r = E.arrancar('s-t8');
+  let out = JSON.parse(r.stdout);
+  const p = (out.pauses || []).find((x) => x.id === 'accion-extra-freno');
+  assert.ok(p, r.stdout);
+  assert.match(p.detail, /exit one/);
+  assert.match(p.detail, /salió 1/);
+  assert.equal(fs.existsSync(path.join(E.estado(), 'active', 's-t8.json')), false, 'sin marcador');
+  const base = path.join(E.estado(), 'extra-actions', 'start');
+  const claves = fs.readdirSync(base);
+  assert.equal(claves.length, 1, 'una carpeta por runDirKey');
+  assert.ok(fs.existsSync(path.join(base, claves[0], 'extra-actions.json')));
+  r = E.arrancar('s-t8');
+  assert.ok((JSON.parse(r.stdout).pauses || []).some((x) => x.id === 'accion-extra-freno'));
+  assert.equal(E.corridas().length, 2, 'el segundo start la vuelve a correr');
+
+  // sin «frena si falla»: arranca y la falla queda en la carpeta de la ejecución
+  const F = entorno();
+  const tree2 = perfil({ 'mejora-anota': conAcciones('improvement', 'mejora-anota', 'Mejora anota', { 'start.before': [a('exit-one')] }) });
+  elegir({ casa: F.casa, dir: F.dir, tree: tree2, nombre: 'Mejora anota' });
+  r = F.arrancar('s-t8b');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const res = F.resultados('s-t8b');
+  assert.equal(res.momentos['start.before']['acciones-de-prueba/exit-one'].resultado, 'falla');
+
+  // una «frena si falla» de después del Arranque: pausa propia, con el marcador y la apertura, y `start` abierto
+  const G = entorno();
+  const tree3 = perfil({ 'mejora-despues': conAcciones('improvement', 'mejora-despues', 'Mejora despues', { 'start.after': [a('flag-file', true)] }) });
+  elegir({ casa: G.casa, dir: G.dir, tree: tree3, nombre: 'Mejora despues' });
+  r = G.arrancar('s-t8c');
+  out = JSON.parse(r.stdout);
+  const q = (out.pauses || []).find((x) => x.id === 'accion-extra-freno-arranque');
+  assert.ok(q, r.stdout);
+  assert.match(q.detail, /flag file/);
+  const mc = G.leer('s-t8c');
+  assert.ok(!mc.stepsCompleted.includes('start'), '`start` sigue abierto');
+  assert.ok(mc.runDir && fs.existsSync(mc.runDir), 'la carpeta de la ejecución está');
+  assert.ok(G.log('gates.log').some((l) => l.name === 'extra-action-failed' && l.paso === 'start' && l.momento === 'after'));
+  // la apertura quedó anotada y la historia pasó a in-progress: lo de antes del cierre del Arranque no se deshace
+  const apertura = require(path.join(SCRIPTS, 'lib', 'open-runs.js')).vigente('s-t8c', { home: G.casa });
+  assert.ok(apertura && apertura.tipo !== 'cierre', JSON.stringify(apertura));
+  assert.match(fs.readFileSync(G.story, 'utf8'), /^status: in-progress$/m);
+  // arreglada la acción, el Arranque cierra
+  fs.writeFileSync(path.join(G.casa, 'bandera'), 'x');
+  r = G.correr('marker.js', ['complete-step', 'start'], 's-t8c');
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(G.leer('s-t8c').stepsCompleted.includes('start'));
+
+  // con tanda: las acciones de antes y de después del Arranque reciben la tanda y la sesión, y la tanda queda anotada
+  const H = entorno({ pipelines: ['a', 'b'] });
+  const tree4 = perfil({ 'mejora-tanda': conAcciones('improvement', 'mejora-tanda', 'Mejora tanda', { 'start.before': [a('dump-env')], 'start.after': [a('dump-env')] }) });
+  elegir({ casa: H.casa, dir: H.dir, tree: tree4, nombre: 'Mejora tanda', tanda: 'a' });
+  r = H.arrancar('s-t8d', ['--batch', 'a']);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const mh = H.leer('s-t8d');
+  assert.equal(String(mh.batch), 'a');
+  for (const momento of ['before', 'after']) {
+    const d = JSON.parse(fs.readFileSync(path.join(mh.runDir, 'extra-actions', `start-${momento}-acciones-de-prueba.dump-env`, 'dump.json'), 'utf8'));
+    assert.equal(d.contexto.tanda, 'a', momento);
+    assert.equal(d.contexto.sesion, 's-t8d', momento);
+    assert.equal(d.contexto.historia, '9.9', momento);
+  }
+  assert.ok(H.log('gates.log').filter((l) => l.name === 'extra-action-ok' && l.tanda === 'a').length >= 2);
+
+  // con tanda, una «frena si falla» de después del Arranque: arreglada, el mismo `start --batch` cierra el Arranque
+  const J = entorno({ pipelines: ['a', 'b'] });
+  const tree5 = perfil({ 'tanda-frena': conAcciones('improvement', 'tanda-frena', 'Tanda frena', { 'start.after': [a('flag-file', true)] }) });
+  elegir({ casa: J.casa, dir: J.dir, tree: tree5, nombre: 'Tanda frena', tanda: 'a' });
+  r = J.arrancar('s-t8e', ['--batch', 'a']);
+  assert.ok((JSON.parse(r.stdout).pauses || []).some((x) => x.id === 'accion-extra-freno-arranque'), r.stdout);
+  assert.equal(String(J.leer('s-t8e').batch), 'a');
+  fs.writeFileSync(path.join(J.casa, 'bandera'), 'x');
+  r = J.arrancar('s-t8e', ['--batch', 'a']);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.ok(J.leer('s-t8e').stepsCompleted.includes('start'), `el Arranque cerró (${r.stdout})`);
+  assert.equal(J.corridas().filter((x) => x === 'flag-file').length, 2, 'la acción volvió a correr');
+});
+
+test('T9 Despues_FrenaElCierre_YReintenta @story-9.14 @ac-9', () => {
+  const E = entorno();
+  const tree = perfil({ 'mejora-plan': conAcciones('improvement', 'mejora-plan', 'Mejora plan', { 'plan.after': [a('exit-zero'), a('flag-file', true)] }) });
+  elegir({ casa: E.casa, dir: E.dir, tree, nombre: 'Mejora plan' });
+  assert.equal(E.arrancar('s-t9').status, 0);
+  E.avanzar('s-t9', ['start', 'validate-story']);
+  let r = E.correr('marker.js', ['complete-step', 'plan'], 's-t9');
+  assert.equal(r.status, 5, r.stderr);
+  assert.match(r.stderr, /la acción extra flag file \(después de Armar el plan\) falló: salió 1; el paso sigue abierto/);
+  assert.ok(!E.leer('s-t9').stepsCompleted.includes('plan'), 'el paso no se cierra');
+  fs.writeFileSync(path.join(E.casa, 'bandera'), 'x');
+  r = E.correr('marker.js', ['complete-step', 'plan'], 's-t9');
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(E.leer('s-t9').stepsCompleted.includes('plan'));
+  assert.deepEqual(E.corridas(), ['exit-zero', 'flag-file', 'flag-file'], 'la primera, ya bien, no vuelve a correr');
+
+  // no poder correrlas no es que salieran bien: con una «frena si falla» en el momento, el paso no se cierra
+  const F = entorno();
+  const tree2 = perfil({ 'mejora-rota': conAcciones('improvement', 'mejora-rota', 'Mejora rota', { 'plan.after': [a('exit-zero', true)] }) });
+  elegir({ casa: F.casa, dir: F.dir, tree: tree2, nombre: 'Mejora rota' });
+  assert.equal(F.arrancar('s-t9b').status, 0);
+  F.avanzar('s-t9b', ['start', 'validate-story']);
+  // una falla interna al correrlas, simulada sólo en este proceso
+  const roto = path.join(tmp('ea-roto-'), 'roto.js');
+  fs.writeFileSync(roto, `require(${JSON.stringify(EA_PATH)}).forMarker = () => { throw new Error('forMarker roto'); };\n`);
+  r = F.correr('marker.js', ['complete-step', 'plan'], 's-t9b', { NODE_OPTIONS: `${F.env('s-t9b').NODE_OPTIONS} --require ${roto}` });
+  assert.equal(F.corridas().length, 0, 'no corrió ninguna');
+  assert.equal(r.status, 5, r.stderr);
+  assert.match(r.stderr, /no pude correrlas/);
+  assert.ok(!F.leer('s-t9b').stepsCompleted.includes('plan'), 'el paso no se cierra');
+  const renglon = F.log('gates.log').find((l) => l.name === 'extra-action-failed' && l.status === 'blocked' && /no pude correrlas/.test(l.motivo));
+  assert.ok(renglon, JSON.stringify(F.log('gates.log')));
+  // con su rama, como los demás: el renglón del pedido la muestra
+  assert.equal(renglon.rama, F.rama);
+  assert.ok(WMC.prLine({ repo: F.dir, casa: F.casa }).lines.some((l) => /Acciones extra que no se pudieron hacer: .*no pude correrlas/.test(l)));
+});
+
+test('T10 Antes_DelPasoQueSigue_UnaVez @story-9.14 @ac-10', () => {
+  const E = entorno();
+  const tree = perfil({ 'mejora-antes': conAcciones('improvement', 'mejora-antes', 'Mejora antes', { 'approve-plan.before': [a('flag-file', true)] }) });
+  elegir({ casa: E.casa, dir: E.dir, tree, nombre: 'Mejora antes' });
+  assert.equal(E.arrancar('s-t10').status, 0);
+  E.avanzar('s-t10', ['start', 'validate-story']);
+  let r = E.correr('marker.js', ['complete-step', 'plan'], 's-t10');
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(E.leer('s-t10').stepsCompleted.includes('plan'), '`plan` queda cerrado aunque la de antes del que sigue falle');
+  assert.match(r.stderr, /flag file \(antes de Aprobar el plan\)/);
+  assert.deepEqual(E.corridas(), ['flag-file'], 'corrió una vez al cerrar `plan`');
+  // otro cierre con `approve-plan` todavía primero no la repite
+  r = E.correr('marker.js', ['complete-step', 'plan'], 's-t10');
+  assert.deepEqual(E.corridas(), ['flag-file'], `otro cierre no la repite (${r.status}: ${r.stderr})`);
+  // `approve-plan` no se cierra mientras la acción de antes no salga bien, y la intenta de nuevo
+  r = E.correr('marker.js', ['complete-step', 'approve-plan'], 's-t10');
+  assert.equal(r.status, 5, r.stderr);
+  assert.match(r.stderr, /la acción extra flag file \(antes de Aprobar el plan\) falló: salió 1; el paso sigue abierto/);
+  // `retry` la corre sin cerrar ni abrir pasos
+  fs.writeFileSync(path.join(E.casa, 'bandera'), 'x');
+  const antes = E.leer('s-t10');
+  r = E.correr('marker.js', ['extra-actions', 'retry'], 's-t10');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /flag file[^\n]*bien/);
+  const despues = E.leer('s-t10');
+  assert.deepEqual(despues.stepsCompleted, antes.stepsCompleted);
+  assert.deepEqual(despues.stepsPending, antes.stepsPending);
+  assert.equal(E.resultados('s-t10').momentos['approve-plan.before']['acciones-de-prueba/flag-file'].resultado, 'ok');
+  // ya no la frena la acción (lo que falta ahora es la aprobación de la persona)
+  r = E.correr('marker.js', ['complete-step', 'approve-plan'], 's-t10');
+  assert.doesNotMatch(r.stderr, /acción extra/);
+  assert.equal(E.corridas().filter((x) => x === 'flag-file').length, 3, 'no se repitió después de salir bien');
+
+  // el ciclo entero con un paso que cierra solo: antes de Programar, en un modo sin «Aprobar el plan»
+  const F = entorno();
+  const tree2 = perfil({ 'sin-aprobar': conAcciones('improvement', 'sin-aprobar', 'Sin aprobar', { 'implement.before': [a('flag-file', true)] }, { 'approve-plan': { on: false } }) });
+  elegir({ casa: F.casa, dir: F.dir, tree: tree2, nombre: 'Sin aprobar' });
+  assert.equal(F.arrancar('s-t10b').status, 0);
+  F.avanzar('s-t10b', ['start', 'validate-story']);
+  assert.equal(F.correr('marker.js', ['complete-step', 'plan'], 's-t10b').status, 0);
+  assert.equal(F.correr('marker.js', ['complete-step', 'implement'], 's-t10b').status, 5);
+  fs.writeFileSync(path.join(F.casa, 'bandera'), 'x');
+  assert.equal(F.correr('marker.js', ['extra-actions', 'retry'], 's-t10b').status, 0);
+  r = F.correr('marker.js', ['complete-step', 'implement'], 's-t10b');
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(F.leer('s-t10b').stepsCompleted.includes('implement'));
+
+  // sin «frena si falla»: corre una vez al cerrar el paso anterior y ni otro cierre ni el cierre del suyo la repiten
+  const G = entorno();
+  const tree3 = perfil({ 'antes-sin-freno': conAcciones('improvement', 'antes-sin-freno', 'Antes sin freno', { 'approve-plan.before': [a('exit-one')] }) });
+  elegir({ casa: G.casa, dir: G.dir, tree: tree3, nombre: 'Antes sin freno' });
+  assert.equal(G.arrancar('s-t10c').status, 0);
+  G.avanzar('s-t10c', ['start', 'validate-story']);
+  assert.equal(G.correr('marker.js', ['complete-step', 'plan'], 's-t10c').status, 0);
+  G.correr('marker.js', ['complete-step', 'plan'], 's-t10c');
+  G.correr('marker.js', ['complete-step', 'approve-plan'], 's-t10c');
+  assert.deepEqual(G.corridas(), ['exit-one'], 'una sola vez');
+
+  // `retry` también corre la «frena si falla» de antes del paso actual que nunca corrió, y sale 5 mientras falle
+  const H = entorno();
+  const tree4 = perfil({ 'retry-sin-resultados': conAcciones('improvement', 'retry-sin-resultados', 'Retry sin resultados', { 'implement.before': [a('flag-file', true)] }) });
+  elegir({ casa: H.casa, dir: H.dir, tree: tree4, nombre: 'Retry sin resultados' });
+  assert.equal(H.arrancar('s-t10d').status, 0);
+  H.avanzar('s-t10d', ['start', 'validate-story', 'plan', 'approve-plan']);
+  r = H.correr('marker.js', ['extra-actions', 'retry'], 's-t10d');
+  assert.equal(r.status, 5, r.stdout + r.stderr);
+  assert.match(r.stdout, /✗ flag file \(antes de Programar\): salió 1/);
+  assert.doesNotMatch(r.stdout, /salieron bien/);
+  r = H.correr('marker.js', ['extra-actions', 'retry'], 's-t10d');
+  assert.equal(r.status, 5, 'sigue fallando: sigue saliendo 5');
+  fs.writeFileSync(path.join(H.casa, 'bandera'), 'x');
+  r = H.correr('marker.js', ['extra-actions', 'retry'], 's-t10d');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /✓ flag file/);
+  r = H.correr('marker.js', ['extra-actions', 'retry'], 's-t10d');
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /no hay acciones extra para volver a correr/);
+  assert.deepEqual(H.corridas(), ['flag-file', 'flag-file', 'flag-file'], 'la que ya salió bien no se repite');
+});
+
+test('T11 FrenoDeEdicion_AntesDeProgramar @story-9.14 @ac-11', () => {
+  const marker = { storyId: '9.9', stepScheme: S.SCHEME, repoPath: '/r', stepsCompleted: ['start', 'validate-story', 'plan', 'approve-plan'], stepsPending: ['implement'] };
+  const base = { filePath: '/r/src/a.js', stateDir: '/estado', homeDir: '/casa', repoRoot: '/r', repoHasTycon: true, repoHasStories: true, marker, isHarness: false };
+  const frena = gate.computeStoryGate({ ...base, extraActionStop: { nombre: 'Avisar al equipo', motivo: 'salió 1' } });
+  assert.equal(frena.action, 'block');
+  assert.equal(frena.kind, 'extra-action');
+  assert.match(frena.reason, /falta la acción extra Avisar al equipo antes de Programar: salió 1; volvé a correrla con `marker\.js extra-actions retry` o pedí a quien mantiene que la saque del modo/);
+  assert.equal(gate.computeStoryGate({ ...base, extraActionStop: null }).action, 'pass', 'bien: pasa');
+  const hoy = gate.computeStoryGate(base);
+  assert.equal(hoy.action, 'pass', 'sin acción, como hoy');
+  // el borde le pasa al freno lo que falta: la «frena si falla» de antes de Programar sin salir bien
+  const runDir = tmp('ea-gate-');
+  const conModo = { ...marker, runDir, workMode: { id: 'x', nombre: 'X', pasos: [], acciones: { 'implement.before': [a('exit-one', true)] } } };
+  const falta = EA().pendingStop({ marker: conModo, paso: 'implement', momento: 'before' });
+  assert.equal(falta.nombre, 'acciones-de-prueba/exit-one', 'sin correr todavía: el nombre de la acción');
+  assert.match(falta.motivo, /no corrió/);
+  fs.writeFileSync(path.join(runDir, 'extra-actions.json'), JSON.stringify({ version: 1, momentos: { 'implement.before': { 'acciones-de-prueba/exit-one': { resultado: 'ok', nombre: 'exit one' } } } }));
+  assert.equal(EA().pendingStop({ marker: conModo, paso: 'implement', momento: 'before' }), null, 'ya salió bien');
+  // el borde la calcula y se la pasa al freno
+  assert.match(fs.readFileSync(path.join(SCRIPTS, 'lib', 'story-gate-io.js'), 'utf8'), /pendingStop\(/);
+  // los resultados no se escriben a mano: anotar «ok» destrabaría el freno
+  const resultados = '/r/.advisors/pipeline-runs/9.9-20261210/extra-actions.json';
+  const aMano = gate.computeStoryGate({ ...base, filePath: resultados });
+  assert.equal(aMano.action, 'block');
+  assert.equal(aMano.kind, 'extra-action-results');
+  assert.match(gate.blockMessage(aMano, { filePath: resultados, via: 'Write' }), /no se escriben a mano[\s\S]*extra-actions retry/);
+  assert.equal(gate.signedRecordKind(resultados), 'extra-action-results', 'también por consola');
+  assert.ok(gate.isRecordFileName('extra-actions.json'), 'y por comodín');
+  assert.equal(gate.signedRecordKind('/r/.advisors/pipeline-runs/9.9-20261210/extra-actions/implement-before-x.log'), null, 'la salida de las acciones, no');
+});
+
+test('T12 FallaSinFrenar_QuedaAnotada @story-9.14 @ac-12', () => {
+  const E = entorno();
+  const tree = perfil({ 'mejora-impl': conAcciones('improvement', 'mejora-impl', 'Mejora impl', { 'implement.after': [a('exit-three')] }) });
+  elegir({ casa: E.casa, dir: E.dir, tree, nombre: 'Mejora impl' });
+  assert.equal(E.arrancar('s-t12').status, 0);
+  E.avanzar('s-t12', ['start', 'validate-story', 'plan', 'approve-plan']);
+  const r = E.correr('marker.js', ['complete-step', 'implement'], 's-t12');
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(E.leer('s-t12').stepsCompleted.includes('implement'), 'el paso cierra');
+  const res = E.resultados('s-t12').momentos['implement.after']['acciones-de-prueba/exit-three'];
+  assert.equal(res.resultado, 'falla');
+  assert.equal(res.motivo, 'salió 3');
+  const l = E.log('gates.log').find((x) => x.name === 'extra-action-failed');
+  assert.ok(l, JSON.stringify(E.log('gates.log')));
+  assert.equal(fs.realpathSync(l.repo), fs.realpathSync(E.dir));
+  assert.equal(l.rama, E.rama);
+  assert.equal(l.tanda, null);
+  assert.equal(l.paso, 'implement');
+  assert.equal(l.momento, 'after');
+  assert.equal(l.accion, 'acciones-de-prueba/exit-three');
+  assert.equal(l.motivo, 'salió 3');
+});
+
+// --- cómo corre --------------------------------------------------------------------------------------------------------
+
+test('T13 QueEsFallar @story-9.14 @ac-13', () => {
+  const R = repoDePrueba();
+  let r = correrMomento({ repo: R.dir, lista: [a('exit-two'), a('sleep'), a('create-file')] });
+  const res = (ref) => r.resultados.find((x) => x.ref === `acciones-de-prueba/${ref}`);
+  assert.equal(res('exit-two').motivo, 'salió 2');
+  assert.equal(res('sleep').motivo, 'no terminó en 1 s');
+  assert.match(res('create-file').motivo, /^cambió archivos del repo: .*CREADO\.txt/);
+  assert.ok(fs.existsSync(path.join(R.dir, 'CREADO.txt')), 'el archivo creado sigue ahí');
+  // una de un paquete inactivo para el repo
+  const inactivo = repoDePrueba({ advisors: 'packs: []\n' });
+  r = correrMomento({ repo: inactivo.dir, lista: [a('exit-zero')] });
+  assert.match(r.resultados[0].motivo, /^no está disponible en este repo: /);
+  // la carpeta de salida de la acción, adentro del repo y sin ignorar, no cuenta como cambio (D3)
+  const sinIgnorar = repoDePrueba();
+  fs.rmSync(path.join(sinIgnorar.dir, '.gitignore'));
+  git(sinIgnorar.dir, 'commit', '-qam', 'sin gitignore');
+  r = correrMomento({ repo: sinIgnorar.dir, lista: [a('dump-env')], base: path.join(sinIgnorar.dir, '.advisors', 'pipeline-runs', 'x') });
+  assert.equal(r.resultados[0].resultado, 'ok', JSON.stringify(r.resultados));
+  // un renombre en la copia de trabajo (` R nuevo\0README.md\0`) no se come el renglón siguiente
+  const ren = repoDePrueba();
+  fs.writeFileSync(path.join(ren.dir, 'README.md'), 'x\n');
+  git(ren.dir, 'add', 'README.md');
+  git(ren.dir, 'commit', '-qm', 'readme');
+  fs.renameSync(path.join(ren.dir, 'README.md'), path.join(ren.dir, 'RZ.md'));
+  git(ren.dir, 'add', '-N', 'RZ.md');
+  const st = spawnSync('git', ['-C', ren.dir, 'status', '--porcelain=v1'], { encoding: 'utf8', env: ENV_GIT }).stdout;
+  assert.match(st, /^ R README\.md -> RZ\.md/m,`el renombre está en la columna de la copia de trabajo (${st})`);
+  r = correrMomento({ repo: ren.dir, lista: [a('create-file')] });
+  assert.match(r.resultados[0].motivo || '', /^cambió archivos del repo: .*CREADO\.txt/, JSON.stringify(r.resultados));
+  // una acción que guarda un commit deja el `git status` igual, pero mueve la rama: también es cambiar el repo
+  const com = repoDePrueba();
+  r = correrMomento({ repo: com.dir, lista: [a('commit-file')] });
+  assert.match(r.resultados[0].motivo || '', /^cambió archivos del repo: movió la rama/, JSON.stringify(r.resultados));
+  // las carpetas se reemplazan como palabra o principio de ruta, no adentro de un código
+  r = correrMomento({ repo: R.dir, lista: [a('env-code')] });
+  assert.equal(r.resultados[0].resultado, 'ok', JSON.stringify(r.resultados));
+  // una que mataron no «se pasó del tope»
+  r = correrMomento({ repo: R.dir, lista: [a('kill-self')] });
+  assert.equal(r.resultados[0].motivo, 'la cortaron (SIGKILL)');
+  // un archivo de resultados ilegible: se guarda una copia, se anota y se vuelve a escribir bien
+  const base = tmp('ea-ilegible-');
+  fs.writeFileSync(path.join(base, 'extra-actions.json'), '{ esto no es json');
+  r = correrMomento({ repo: R.dir, lista: [a('exit-zero')], base });
+  const aviso = r.renglones.find((l) => l.name === 'extra-action-results-unreadable');
+  assert.ok(aviso && aviso.copia && fs.readFileSync(aviso.copia, 'utf8') === '{ esto no es json', JSON.stringify(r.renglones));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(base, 'extra-actions.json'), 'utf8')).momentos['implement.after']['acciones-de-prueba/exit-zero'].resultado, 'ok');
+  // sin archivo no es ilegible
+  r = correrMomento({ repo: R.dir, lista: [a('exit-zero')] });
+  assert.ok(!r.renglones.some((l) => l.name === 'extra-action-results-unreadable'));
+});
+
+test('T14 Orden_YFrenoCortaLasSiguientes @story-9.14 @ac-14', () => {
+  const R = repoDePrueba();
+  const r = correrMomento({ repo: R.dir, lista: [a('exit-zero'), a('exit-one', true), a('exit-three')] });
+  assert.deepEqual(r.resultados.map((x) => x.resultado), ['ok', 'falla', 'no-corrio']);
+  assert.equal(r.resultados[2].motivo, 'no corrió: frenó exit one');
+  assert.equal(r.frenada.nombre, 'exit one');
+  assert.ok(r.renglones.some((l) => l.name === 'extra-action-not-run' && l.accion === 'acciones-de-prueba/exit-three'), 'la cortada deja su renglón');
+
+  // la que quedó cortada cuenta como no corrida: arreglada la que frenó, al volver a cerrar corren las dos
+  const bandera = path.join(tmp('ea-bandera-'), 'bandera');
+  const antes = process.env.EA_FLAG;
+  process.env.EA_FLAG = bandera;
+  try {
+    for (const filtro of ['pendientes', 'sin-correr']) {
+      const base = tmp('ea-cortada-');
+      if (fs.existsSync(bandera)) fs.rmSync(bandera);
+      let s = correrMomento({ repo: R.dir, momento: 'before', lista: [a('flag-file', true), a('exit-zero')], base, filtro: 'pendientes' });
+      assert.deepEqual(s.resultados.map((x) => x.resultado), ['falla', 'no-corrio'], filtro);
+      fs.writeFileSync(bandera, 'x');
+      // con 'sin-correr' la que frenó no se reintenta: primero sale bien por su lado (como con `retry`)
+      if (filtro === 'sin-correr') correrMomento({ repo: R.dir, momento: 'before', lista: [a('flag-file', true)], base, filtro: 'no-ok' });
+      s = correrMomento({ repo: R.dir, momento: 'before', lista: [a('flag-file', true), a('exit-zero')], base, filtro });
+      const cero = s.resultados.find((x) => x.ref === 'acciones-de-prueba/exit-zero');
+      assert.ok(cero && cero.resultado === 'ok', `${filtro}: la cortada corrió (${JSON.stringify(s.resultados)})`);
+    }
+  } finally { if (antes === undefined) delete process.env.EA_FLAG; else process.env.EA_FLAG = antes; }
+});
+
+test('T15 CopiaConAccionEnControl_NoCorre @story-9.14 @ac-15', () => {
+  const R = repoDePrueba();
+  const r = correrMomento({ repo: R.dir, paso: 'reviewers', momento: 'after', lista: [a('exit-zero')] });
+  assert.equal(r.resultados.length, 0, 'no corre');
+  const l = r.renglones.find((x) => x.name === 'extra-action-ignored');
+  assert.ok(l && l.paso === 'reviewers', JSON.stringify(r.renglones));
+  // una copia sin `actions` (anterior a la historia): listas vacías, sin falla
+  const vieja = fabrica('improvement');
+  for (const s of Object.values(vieja.steps)) delete s.actions;
+  assert.deepEqual(EA().momentsOf(vieja), {});
+  // y una copia con acciones en un paso de control las resume, para anotarlas al llegar el momento
+  const aMano = conAcciones('improvement', 'a-mano', 'A mano', { 'reviewers.after': [a('exit-zero')] });
+  assert.deepEqual(EA().momentsOf(aMano), { 'reviewers.after': [{ action: 'acciones-de-prueba/exit-zero', stop_on_fail: false }] });
+});
+
+test('T16 ComoCorre_ContextoYSalida @story-9.14 @ac-16', () => {
+  const R = repoDePrueba();
+  const packsDir = carpetaDePaquetes();
+  const r = correrMomento({ repo: R.dir, lista: [a('dump-env')], packsDir });
+  assert.equal(r.resultados[0].resultado, 'ok', JSON.stringify(r.resultados));
+  const out = path.join(r.carpeta, 'extra-actions', 'implement-after-acciones-de-prueba.dump-env');
+  const d = JSON.parse(fs.readFileSync(path.join(out, 'dump.json'), 'utf8'));
+  assert.deepEqual(d.argv, ['dump-env', 'a;touch PWNED', R.dir, RAIZ], 'sin shell: la palabra con `;` llega literal; las carpetas reemplazadas');
+  assert.equal(fs.existsSync(path.join(R.dir, 'PWNED')), false);
+  assert.equal(fs.realpathSync(d.cwd), fs.realpathSync(R.dir), 'en la raíz del repo');
+  assert.equal(d.env.TYCON_REPO_DIR, R.dir);
+  assert.equal(d.env.TYCON_HARNESS_DIR, RAIZ);
+  assert.equal(d.env.TYCON_PACK_DIR, path.join(packsDir, 'acciones-de-prueba'));
+  assert.equal(d.env.TYCON_ACTION_OUT, out);
+  assert.deepEqual(Object.keys(d.contexto).sort(), ['historia', 'modo', 'momento', 'paso', 'rama', 'repo', 'sesion', 'tanda', 'version']);
+  assert.equal(d.contexto.paso, 'implement');
+  assert.equal(d.contexto.momento, 'after');
+  assert.deepEqual(d.contexto.modo, { id: 'improvement', nombre: 'Mejora' });
+  const logf = path.join(r.carpeta, 'extra-actions', 'implement-after-acciones-de-prueba.dump-env.log');
+  assert.match(fs.readFileSync(logf, 'utf8'), /hola desde la acción/, 'su salida en el .log de la corrida');
+  // corre dentro de los comandos de la corrida: ningún gancho la lanza
+  const ganchos = path.join(RAIZ, 'scripts', 'hooks');
+  for (const f of fs.readdirSync(ganchos).filter((x) => x.endsWith('.js'))) {
+    assert.doesNotMatch(fs.readFileSync(path.join(ganchos, f), 'utf8'), /extra-actions\.js['"]\)\.(runMoment|forMarker|retry)/, `${f} no corre acciones`);
+  }
+});
+
+test('T17 CambioDeModo_AccionesDeLaCopiaVigente @story-9.14 @ac-17', () => {
+  const E = entorno();
+  const tree = perfil({
+    'mejora-a': conAcciones('improvement', 'mejora-a', 'Mejora A', { 'plan.after': [a('exit-zero')] }),
+    'mejora-b': conAcciones('improvement', 'mejora-b', 'Mejora B', { 'plan.after': [a('exit-zero')], 'implement.after': [a('flag-file')] }),
+  });
+  elegir({ casa: E.casa, dir: E.dir, tree, nombre: 'Mejora A' });
+  assert.equal(E.arrancar('s-t17').status, 0);
+  E.avanzar('s-t17', ['start', 'validate-story']);
+  assert.equal(E.correr('marker.js', ['complete-step', 'plan'], 's-t17').status, 0);
+  elegir({ casa: E.casa, dir: E.dir, tree, nombre: 'Mejora B' });
+  E.avanzar('s-t17', ['start', 'validate-story', 'plan', 'approve-plan']);
+  const r = E.correr('marker.js', ['complete-step', 'implement'], 's-t17');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(E.corridas(), ['exit-zero', 'flag-file'], 'corre la nueva; la de `plan` no se repite');
+});
+
+// --- el renglón del pedido ---------------------------------------------------------------------------------------------
+
+test('T18 PrLine_AccionesQueNoSePudieron @story-9.14 @ac-18', () => {
+  const E = entorno();
+  const tree = perfil({ 'mejora-pr': conAcciones('improvement', 'mejora-pr', 'Mejora pr', { 'prepare-commit.after': [a('exit-one')], 'plan.after': [a('exit-zero')] }) });
+  elegir({ casa: E.casa, dir: E.dir, tree, nombre: 'Mejora pr' });
+  const prLine = () => WMC.prLine({ repo: E.dir, casa: E.casa }).lines;
+  // sin gates.log legible, con acciones en el modo
+  assert.ok(prLine().includes('Acciones extra: no medido en esta máquina'), prLine().join('\n'));
+  const estado = E.estado();
+  fs.mkdirSync(estado, { recursive: true });
+  const repo = fs.realpathSync(E.dir);
+  const base = { repo, rama: E.rama, tanda: null };
+  fs.writeFileSync(path.join(estado, 'gates.log'), [
+    { name: 'extra-action-failed', ...base, paso: 'prepare-commit', momento: 'after', accion: 'acciones-de-prueba/exit-one', nombre: 'Anotar el paso', motivo: 'no terminó en 10 s' },
+    { name: 'extra-action-failed', ...base, rama: 'wt/otra', paso: 'plan', momento: 'after', accion: 'acciones-de-prueba/x', nombre: 'De otra rama', motivo: 'salió 1' },
+    { name: 'extra-action-failed', ...base, paso: 'plan', momento: 'after', accion: 'acciones-de-prueba/exit-zero', nombre: 'Se arregló', motivo: 'salió 1' },
+    { name: 'extra-action-ok', ...base, paso: 'plan', momento: 'after', accion: 'acciones-de-prueba/exit-zero', nombre: 'Se arregló' },
+    { name: 'extra-action-not-run', ...base, paso: 'implement', momento: 'after', accion: 'acciones-de-prueba/y', nombre: 'Sin correr' },
+    { name: 'extra-action-failed', ...base, paso: 'run-tests', momento: 'after', accion: 'acciones-de-prueba/z', nombre: 'Con ruta',
+      motivo: `no corrió (EACCES: permission denied, mkdir '${E.casa}/carpeta-x') sesión ${['0a1b2c3d', '1111', '4222', '8333', '444455556666'].join('-')}` },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n');
+  const lines = prLine();
+  // el pedido sale afuera: sin rutas de la máquina ni ids de sesión
+  const conRuta = lines.find((l) => /Con ruta/.test(l));
+  assert.ok(conRuta, lines.join('\n'));
+  assert.ok(!conRuta.includes(E.casa) && !conRuta.includes('carpeta-x') && !conRuta.includes('0a1b2c3d'), conRuta);
+  assert.ok(lines.includes('Acciones extra que no se pudieron hacer: Anotar el paso (después de Guardar el cambio): no terminó en 10 s'), lines.join('\n'));
+  assert.ok(lines.includes('Acciones extra sin correr: Sin correr (después de Programar)'), lines.join('\n'));
+  assert.ok(!lines.some((l) => /De otra rama|Se arregló/.test(l)), 'ni la de otra rama ni la arreglada');
+  assert.ok(!lines.includes('Acciones extra: no medido en esta máquina'));
+  // un modo sin acciones no suma nada
+  const F = entorno();
+  elegir({ casa: F.casa, dir: F.dir, tree: perfil({}), nombre: 'Mejora' });
+  assert.ok(!WMC.prLine({ repo: F.dir, casa: F.casa }).lines.some((l) => l.startsWith('Acciones extra')));
+});
+
+// --- la guía y el ejemplo ----------------------------------------------------------------------------------------------
+
+test('T19 Guia_DiceLoQueTieneQueDecir @story-9.14 @ac-19', () => {
+  const leer = (f) => fs.readFileSync(path.join(RAIZ, 'guides', f), 'utf8');
+  const es = leer('extra-actions.md');
+  for (const t of ['## Qué es una acción extra', '## Dónde vive', '## Cómo se declara', '## En qué pasos va', '## Qué recibe',
+    '## Qué cuenta como falla', '## «Frena si falla»', '## Qué queda en el pedido', '## Lo que una acción no hace', '## Cómo se prueba']) {
+    assert.ok(es.includes(t), `la guía dice ${t}`);
+  }
+  assert.match(es, /extra-actions\.js try/);
+  assert.match(es, /secreto/);
+  assert.match(es, /paso de control/);
+  const en = leer('extra-actions.en.md');
+  for (const t of ['## What an extra action is', '## Where it lives', '## How to declare it', '## Which steps take one', '## What it receives',
+    '## What counts as a failure', '## «Stop on fail»', '## What the pull request says', '## What an action does not do', '## How to try it']) {
+    assert.ok(en.includes(t), `the guide says ${t}`);
+  }
+  assert.match(leer('reviewer-packs.md'), /extra-actions\.md/);
+  assert.match(leer('reviewer-packs.en.md'), /extra-actions\.en\.md/);
+});
+
+test('T20 Ejemplo_EsUnPaqueteValido @story-9.14 @ac-20 @ac-1', () => {
+  const ejemplos = path.join(RAIZ, 'examples', 'packs');
+  const cargados = conPaquetes(ejemplos, () => packs.cargarPaquetes({ packsDir: ejemplos, banderas: packs.BANDERAS }));
+  const ej = cargados.find((p) => p.nombre === 'extra-action-example');
+  assert.ok(ej, 'carga sin errores, junto al ejemplo de revisores');
+  assert.ok(cargados.some((p) => p.nombre === 'svelte-fastapi'), 'el de revisores sigue cargando');
+  assert.equal(ej.acciones.length, 1);
+  assert.equal(ej.acciones[0].id, 'write-note');
+  assert.equal(EA().actionProblem(ej.acciones[0]), null);
+  assert.equal(fs.existsSync(path.join(RAIZ, 'packs', 'extra-action-example')), false, 'no viene en los paquetes del arnés');
+  assert.match(fs.readFileSync(path.join(ejemplos, 'extra-action-example', 'README.md'), 'utf8'), /activ/);
+  // un paquete sin revisores ni acciones sigue roto
+  const roto = carpetaDePaquetes({ otros: { vacio: {} } });
+  assert.throws(() => conPaquetes(roto, () => packs.cargarPaquetes({ packsDir: roto, banderas: packs.BANDERAS })), (e) => e instanceof packs.PackError && /reviewers/.test(e.message));
+});
+
+test('T21 Try_CorreElEjemplo @story-9.14 @ac-21', () => {
+  const E = entorno();
+  const ej = path.join(RAIZ, 'examples', 'packs', 'extra-action-example');
+  const r = E.correr('lib/extra-actions.js', ['try', '--pack-dir', ej, '--action', 'write-note', '--step', 'start', '--moment', 'after', '--repo', E.dir], 's-t21');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const donde = /salida: (\S+)/.exec(r.stdout);
+  assert.ok(donde, r.stdout);
+  const nota = fs.readFileSync(path.join(donde[1], 'note.txt'), 'utf8');
+  assert.match(nota, /start/);
+  assert.match(nota, /after/);
+  assert.equal(git(E.dir, 'status', '--porcelain'), '', 'el repo sin cambios');
+  // una que falla dice el motivo
+  const f = E.correr('lib/extra-actions.js', ['try', '--pack-dir', path.join(E.packsDir, 'acciones-de-prueba'), '--action', 'exit-one', '--step', 'implement', '--moment', 'before', '--repo', E.dir], 's-t21');
+  assert.notEqual(f.status, 0);
+  assert.match(f.stdout + f.stderr, /salió 1/);
+});

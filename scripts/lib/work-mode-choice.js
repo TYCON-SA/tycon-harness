@@ -444,7 +444,45 @@ function prLine(o = {}) {
     if (sin.length) lines.push(`Pasos que este modo no tiene: ${sin.join(', ')}`);
   }
   lines.push(...lineasDelNucleo({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o) }));
+  // las acciones extra (lib/extra-actions.js): sólo si el modo de alguna tanda las tiene
+  const EA = require(path.join(LIB, 'extra-actions.js'));
+  if (tandas.some((t) => Object.keys(EA.momentsOf(porTanda.get(t).copia)).length)) {
+    lines.push(...lineasDeAcciones({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), cuando: EA.cuando }));
+  }
   return { code: 0, lines };
+}
+
+/**
+ * Las acciones extra que no se pudieron hacer en esta rama (el último resultado de cada acción en su paso y momento es
+ * `extra-action-failed`) y las que no corrieron (`extra-action-not-run`), de `gates.log` de esta máquina. Una falla
+ * seguida de un `extra-action-ok` de la misma acción en el mismo momento no suma renglón. Sin `gates.log` legible lo dice.
+ */
+function lineasDeAcciones({ repo, tandas, casa, cuando }) {
+  let texto;
+  try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (_) { return ['Acciones extra: no medido en esta máquina']; }
+  const rama = ramaDe(repo);
+  const ultimo = new Map();
+  for (const t of texto.split('\n')) {
+    let l;
+    try { l = JSON.parse(t); } catch (_) { continue; }
+    if (!l || !['extra-action-failed', 'extra-action-ok', 'extra-action-not-run'].includes(l.name) || !l.repo || real(l.repo) !== repo || l.rama !== rama) continue;
+    if (l.tanda != null && !tandas.includes(l.tanda)) continue;
+    const clave = `${l.tanda}\0${l.paso}\0${l.momento}\0${l.accion}`;
+    ultimo.delete(clave);
+    ultimo.set(clave, l);
+  }
+  // el pedido sale afuera: el nombre y el motivo pasan por el saneador de motivos (rutas, secretos, sesiones); sin
+  // saneador, el motivo no se publica
+  let limpiar = () => 'sin detalle';
+  try { limpiar = require(path.join(LIB, 'run-lines.js')).recortar; } catch (_) { /* sin saneador, sin detalle */ }
+  const out = [];
+  for (const l of ultimo.values()) {
+    const donde = `${limpiar(String(l.nombre || l.accion || ''))} (${limpiar(cuando(l.paso, l.momento))})`;
+    const linea = l.name === 'extra-action-failed' ? `Acciones extra que no se pudieron hacer: ${donde}: ${limpiar(String(l.motivo || ''))}`
+      : l.name === 'extra-action-not-run' ? `Acciones extra sin correr: ${donde}` : null;
+    if (linea && !out.includes(linea)) out.push(linea);
+  }
+  return out;
 }
 
 /** Los pasos apagados de la copia, sin el núcleo, con el nombre de la corrida (steps.js) o, si no corre uno propio, el del modo. */

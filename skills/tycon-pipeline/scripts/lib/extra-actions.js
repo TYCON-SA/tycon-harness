@@ -1,0 +1,561 @@
+#!/usr/bin/env node
+'use strict';
+/**
+ * extra-actions.js — las acciones extra que un modo de trabajo corre antes o después de un paso.
+ *
+ * Una acción vive en un paquete revisado (`extraActions` de su `pack.json`): `{ id, name, run, timeoutSeconds? }`. El modo
+ * la nombra en un paso, `steps.<paso>.actions: { before: [...], after: [...] }`, con renglones
+ * `{ action: "<paquete>/<id>", stop_on_fail?: true|false }`. La forma la valida work-modes.js; las acciones salen de la
+ * copia del modo que da run-mode.js (el registro aceptado de la rama), nunca de un archivo del repo ni de un argumento.
+ * Este archivo es el único que lee `actions` de un modo.
+ *
+ * Cuándo corre (lo llaman los comandos de la corrida, ningún gancho):
+ *   · antes del Arranque: pipeline-start.js, antes de escribir el marcador;
+ *   · al cerrar un paso (marker-complete-step.js): las de antes de ese paso que no salieron bien, las de después, y,
+ *     con el paso cerrado, las de antes del paso que sigue, una sola vez por corrida;
+ *   · `marker.js extra-actions retry`: las de momentos ya pasados que no salieron bien, sin cerrar ni abrir pasos.
+ *
+ * Cómo corre: sin consola (la lista de palabras, sin shell), en la raíz del repo, `node` con el node de este proceso. En
+ * las palabras se reemplazan TYCON_HARNESS_DIR, TYCON_REPO_DIR y TYCON_PACK_DIR; el entorno suma esas tres,
+ * TYCON_ACTION_OUT (su carpeta) y TYCON_ACTION_CONTEXT (un JSON con el paso, el momento, el modo, el repo, la rama, la
+ * tanda, la historia y la sesión). Falla si sale distinto de 0, si no termina en su tope, si no está disponible para el
+ * repo, o si cambió archivos del repo (`git status` entero antes y después, sin la carpeta de salida de la acción).
+ *
+ * Lo que queda: `extra-actions.json` en la carpeta de la ejecución (el último resultado de cada acción por paso y
+ * momento), la salida de cada una en `extra-actions/<paso>-<momento>-<paquete>.<id>.log`, y en `gates.log` un renglón
+ * `extra-action-ok`, `extra-action-failed` o `extra-action-ignored`.
+ *
+ *   node extra-actions.js list --repo <repo> [--json]
+ *   node extra-actions.js try --pack-dir <carpeta> --action <id> --step <paso> --moment before|after --repo <repo>
+ */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const RM = require('./run-mode.js');
+
+const VERSION = 1;
+const TOPE_S = 120;
+const MOMENTS = Object.freeze(['before', 'after']);
+const CAMPOS = Object.freeze(['id', 'name', 'run', 'timeoutSeconds']);
+const ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const ID_MAX = 40;
+const NAME_MAX = 40;
+const RAIZ_DEL_ARNES = path.resolve(__dirname, '..', '..', '..', '..');
+const RESULTS = 'extra-actions.json';
+const MOMENTO_TEXTO = { before: 'antes de', after: 'después de' };
+
+const sinGit = () => require(path.join(RAIZ_DEL_ARNES, 'scripts', 'lib', 'clean-git-env.js')).sinGitDelPadre();
+const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
+const primerRenglon = (e) => String((e && e.message) || e).split('\n')[0];
+
+/** El nombre de un paso para la persona («Programar», «Armar el plan»). */
+function stepName(paso) { return RM.stepName(paso); }
+/** «antes de Programar», «después de Armar el plan». */
+const cuando = (paso, momento) => `${MOMENTO_TEXTO[momento] || momento} ${stepName(paso)}`;
+
+// --- la acción, en su paquete ------------------------------------------------------------------------------------------
+
+/** El motivo por el que `a` no es una acción, o null. */
+function actionProblem(a) {
+  if (!a || typeof a !== 'object' || Array.isArray(a)) return 'no es un objeto';
+  const fuera = Object.keys(a).filter((k) => !CAMPOS.includes(k));
+  if (fuera.length) return `trae ${fuera.map((k) => `«${k}»`).join(', ')}, fuera de ${CAMPOS.join(', ')}`;
+  if (typeof a.id !== 'string' || !ID_RE.test(a.id) || a.id.length > ID_MAX) return `«id» tiene que ser minúsculas, números y guiones, hasta ${ID_MAX} letras`;
+  if (typeof a.name !== 'string' || !a.name.trim() || [...a.name.normalize('NFC')].length > NAME_MAX) return `«name» tiene que ser un texto no vacío de hasta ${NAME_MAX} letras`;
+  if (!Array.isArray(a.run) || !a.run.length || !a.run.every((x) => typeof x === 'string' && x)) return '«run» tiene que ser una lista de palabras no vacías';
+  if (a.timeoutSeconds != null && !(Number.isInteger(a.timeoutSeconds) && a.timeoutSeconds >= 1 && a.timeoutSeconds <= 600)) return '«timeoutSeconds» tiene que ser un entero de 1 a 600';
+  return null;
+}
+
+/** Una acción del paquete `paquete` (con su carpeta), como la usa este archivo. */
+function describir(paquete, dir, crudo, motivoDelPaquete = null) {
+  const problema = actionProblem(crudo);
+  const id = crudo && typeof crudo.id === 'string' ? crudo.id : '?';
+  const motivo = motivoDelPaquete || problema;
+  return {
+    paquete, id, ref: `${paquete}/${id}`, dir,
+    nombre: crudo && typeof crudo.name === 'string' && crudo.name.trim() ? crudo.name : `${paquete}/${id}`,
+    topeS: crudo && Number.isInteger(crudo.timeoutSeconds) ? crudo.timeoutSeconds : TOPE_S,
+    argv: !problema ? crudo.run.slice() : null,
+    disponible: !motivo, motivo: motivo || null, crudo,
+  };
+}
+
+/**
+ * Las acciones de los paquetes instalados, cada una con si está disponible en `repo`: lo está si su paquete es de los
+ * activos del repo (`packs.default` y la lista `packs:` commiteada de `.tycon/advisors.yaml`, como los revisores) y está
+ * bien escrita. `{ acciones }`, o `{ acciones: [], error }` si no se pueden leer los paquetes.
+ */
+function available(repo) {
+  try {
+    const packs = require('./packs.js');
+    const instalados = packs.cargarPaquetes({ banderas: packs.BANDERAS });
+    const conAcciones = instalados.filter((p) => Array.isArray(p.acciones) && p.acciones.length);
+    if (!conAcciones.length) return { acciones: [] };
+    const org = packs.activosDeLaOrganizacion({ instalados, dir: packs.dirPaquetes() }).map((p) => p.nombre);
+    // la lista `packs:` del repo, de lo commiteado: un archivo sin commitear no cambia qué acciones corren
+    const txt = repo ? require('./config-source.js').textoParaFreno(repo) : null;
+    const declarados = txt ? packs.paquetesDeclarados(txt) : null;
+    const activos = declarados === null ? org : org.filter((n) => declarados.map((d) => packs.nombreActual(d)).includes(n));
+    const acciones = [];
+    for (const p of conAcciones) {
+      const fuera = activos.includes(p.nombre) ? null : `el paquete ${p.nombre} no está activo en este repo`;
+      // un id repetido en el paquete: ninguna de las dos corre (cuál es cuál no se decide en silencio)
+      const ids = p.acciones.map((a) => (a && typeof a.id === 'string' ? a.id : null));
+      for (const [i, a] of p.acciones.entries()) {
+        const repetido = ids[i] !== null && ids.indexOf(ids[i]) !== ids.lastIndexOf(ids[i]) ? `el id «${ids[i]}» está repetido en el paquete ${p.nombre}` : null;
+        acciones.push(describir(p.nombre, p.dir, a, fuera || repetido));
+      }
+    }
+    return { acciones };
+  } catch (e) {
+    const detalle = Array.isArray(e && e.errores) && e.errores.length ? e.errores.map((x) => x.motivo).join('; ') : primerRenglon(e);
+    return { acciones: [], error: `no pude leer los paquetes (${detalle})` };
+  }
+}
+
+// --- las acciones de un modo -------------------------------------------------------------------------------------------
+
+/**
+ * Las acciones de la copia de un modo, por paso y momento: `{ '<paso>.<momento>': [{ action, stop_on_fail }] }`, sólo
+ * los momentos con alguna. Una copia sin `actions` en un paso (escrita antes de las acciones) vale como listas vacías.
+ */
+function momentsOf(copia) {
+  const out = {};
+  const pasos = copia && copia.steps && typeof copia.steps === 'object' ? copia.steps : {};
+  for (const [paso, st] of Object.entries(pasos)) {
+    const acciones = st && st.actions && typeof st.actions === 'object' ? st.actions : null;
+    if (!acciones) continue;
+    for (const momento of MOMENTS) {
+      const lista = Array.isArray(acciones[momento]) ? acciones[momento] : [];
+      const filas = lista.filter((r) => r && typeof r.action === 'string').map((r) => ({ action: r.action, stop_on_fail: r.stop_on_fail === true }));
+      if (filas.length) out[`${paso}.${momento}`] = filas;
+    }
+  }
+  return out;
+}
+
+/** Las acciones del marcador para un paso y un momento (el resumen que guarda `workMode.acciones`). */
+function listaDe(marker, paso, momento) {
+  const ac = marker && marker.workMode && marker.workMode.acciones;
+  const l = ac && Array.isArray(ac[`${paso}.${momento}`]) ? ac[`${paso}.${momento}`] : [];
+  return l;
+}
+
+// --- los resultados ----------------------------------------------------------------------------------------------------
+
+/**
+ * Los resultados de la corrida. Sin archivo, vacíos. Ilegible (o con una forma que no es la suya), vacíos y con
+ * `ilegible: true`: quien lo vaya a escribir guarda antes una copia y lo anota.
+ */
+function leerResultados(file) {
+  let texto;
+  try { texto = fs.readFileSync(file, 'utf8'); } catch (e) {
+    return { version: VERSION, momentos: {}, ...(e.code === 'ENOENT' ? {} : { ilegible: true }) };
+  }
+  try {
+    const j = JSON.parse(texto);
+    const bien = j && typeof j === 'object' && j.momentos && typeof j.momentos === 'object' && !Array.isArray(j.momentos)
+      && Object.values(j.momentos).every((m) => m && typeof m === 'object' && !Array.isArray(m));
+    if (bien) return j;
+  } catch (_) { /* ilegible */ }
+  return { version: VERSION, momentos: {}, ilegible: true };
+}
+function escribirResultados(file, j) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(j, null, 2)}\n`);
+  fs.renameSync(tmp, file);
+}
+
+// --- cómo corre --------------------------------------------------------------------------------------------------------
+
+/** El `git status --porcelain` entero del repo, renglón por renglón, sin lo que está debajo de `fuera`; null si git falla. */
+function estadoDelRepo(repo, fuera) {
+  const r = spawnSync('git', ['-C', repo, 'status', '--porcelain=v1', '-z', '-uall'], { encoding: 'utf8', windowsHide: true, env: sinGit(), maxBuffer: 64 * 1024 * 1024 });
+  if (r.status !== 0) return null;
+  const raiz = (() => {
+    const t = spawnSync('git', ['-C', repo, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', windowsHide: true, env: sinGit() });
+    return t.status === 0 ? real(t.stdout.trim()) : real(repo);
+  })();
+  const excluidos = fuera.filter(Boolean).map((f) => real(f));
+  const partes = r.stdout.split('\0');
+  const out = [];
+  for (let i = 0; i < partes.length; i++) {
+    const l = partes[i];
+    if (!l) continue;
+    const codigo = l.slice(0, 2);
+    const ruta = l.slice(3);
+    // un renombre, en el índice o en la copia de trabajo (` R` con `git add -N`), trae su ruta de origen en la parte siguiente
+    if (/[RC]/.test(codigo)) i += 1;
+    const abs = path.join(raiz, ruta);
+    if (excluidos.some((x) => abs === x || abs.startsWith(x + path.sep))) continue;
+    out.push(l);
+  }
+  return out.sort();
+}
+
+const rutaDe = (l) => l.slice(3);
+
+/** El commit de `HEAD` del repo, o null: una acción que guarda un commit deja el `git status` igual y mueve la rama. */
+function cabezaDe(repo) {
+  const r = spawnSync('git', ['-C', repo, 'rev-parse', '--verify', '-q', 'HEAD'], { encoding: 'utf8', windowsHide: true, env: sinGit() });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+// `TYCON_HARNESS_DIR`, `TYCON_REPO_DIR` y `TYCON_PACK_DIR` (con `$` o sin él) se reemplazan sólo como palabra entera o al
+// principio de una ruta (`TYCON_PACK_DIR/actions/x.js`): dentro de un código (`process.env.TYCON_REPO_DIR`) quedan como
+// están, y la acción las lee del ambiente
+const CARPETA_RE = /^\$?TYCON_(HARNESS|REPO|PACK)_DIR(?=$|[\\/])/;
+
+/** Corre una acción ya disponible. `{ resultado: 'ok'|'falla', motivo? }`. */
+function correrUna({ accion, repo, out, logFile, contexto }) {
+  fs.mkdirSync(out, { recursive: true });
+  const ctxFile = path.join(out, 'context.json');
+  fs.writeFileSync(ctxFile, `${JSON.stringify(contexto, null, 2)}\n`);
+  const fuera = [out, logFile];
+  const antes = estadoDelRepo(repo, fuera);
+  if (antes === null) return { resultado: 'falla', motivo: 'no pude ver los archivos del repo (git status)' };
+  const cabezaAntes = cabezaDe(repo);
+  const reemplazar = (w) => w.replace(CARPETA_RE, (_m, k) => ({ HARNESS: RAIZ_DEL_ARNES, REPO: repo, PACK: accion.dir }[k]));
+  const [cmd, ...args] = accion.argv.map(reemplazar);
+  const r = spawnSync(cmd === 'node' ? process.execPath : cmd, args, {
+    cwd: repo, encoding: 'utf8', windowsHide: true, timeout: accion.topeS * 1000, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, TYCON_HARNESS_DIR: RAIZ_DEL_ARNES, TYCON_REPO_DIR: repo, TYCON_PACK_DIR: accion.dir, TYCON_ACTION_OUT: out, TYCON_ACTION_CONTEXT: ctxFile },
+  });
+  try {
+    fs.writeFileSync(logFile, [`# ${accion.ref} — ${cuando(contexto.paso, contexto.momento)}`, `$ ${[cmd, ...args].join(' ')}`,
+      String(r.stdout || ''), String(r.stderr || ''), `# salió ${r.status === null ? ([r.error && r.error.code, r.signal].filter(Boolean).join(' ') || 'sin código') : r.status}`].join('\n'));
+  } catch (_) { /* sin la salida en disco, el resultado igual queda */ }
+  const codigo = r.error && r.error.code;
+  if (codigo === 'ETIMEDOUT') return { resultado: 'falla', motivo: `no terminó en ${accion.topeS} s` };
+  if (codigo === 'ENOBUFS') return { resultado: 'falla', motivo: 'imprimió más de 16 MB: la salida se cortó' };
+  if (r.status === null) {
+    if (r.signal) return { resultado: 'falla', motivo: `la cortaron (${r.signal})` };
+    return { resultado: 'falla', motivo: `no corrió (${codigo || primerRenglon(r.error)})` };
+  }
+  const despues = estadoDelRepo(repo, fuera);
+  const cambiados = despues === null ? null : [
+    ...despues.filter((l) => !antes.includes(l)), ...antes.filter((l) => !despues.includes(l)),
+  ].map(rutaDe).filter((x, i, a) => a.indexOf(x) === i);
+  if (r.status !== 0) return { resultado: 'falla', motivo: `salió ${r.status}` };
+  if (cambiados === null) return { resultado: 'falla', motivo: 'no pude ver los archivos del repo después de correrla (git status)' };
+  if (cambiados.length) return { resultado: 'falla', motivo: `cambió archivos del repo: ${cambiados.slice(0, 3).join(', ')}${cambiados.length > 3 ? ` y ${cambiados.length - 3} más` : ''}` };
+  const cabezaDespues = cabezaDe(repo);
+  if (cabezaDespues !== cabezaAntes) return { resultado: 'falla', motivo: `cambió archivos del repo: movió la rama (${String(cabezaAntes).slice(0, 7)} → ${String(cabezaDespues).slice(0, 7)})` };
+  return { resultado: 'ok' };
+}
+
+/**
+ * Corre las acciones `lista` de un paso y un momento, en su orden. Una «frena si falla» que falla corta las siguientes
+ * («no corrió: frenó <nombre>», que cuenta como no corrida). `filtro`: 'todas' · 'no-ok' (las que no salieron bien) ·
+ * 'pendientes' (las que no corrieron, o una «frena si falla» que no salió bien) · 'sin-correr' (las que nunca corrieron). Escribe `resultsFile`,
+ * la salida de cada una en `dir` y su renglón en `log`. Devuelve `{ resultados, frenada }`: `frenada`, la primera «frena
+ * si falla» que no salió bien en este momento (también una de antes que no se volvió a correr), o null.
+ */
+function runMoment({ repo, paso, momento, lista, dir, resultsFile, contexto = {}, log = RM.gatesLog, filtro = 'todas', soloPendientes = false }) {
+  const filas = Array.isArray(lista) ? lista : [];
+  const clave = `${paso}.${momento}`;
+  const base = { repo: repo ? real(repo) : null, rama: contexto.rama == null ? null : contexto.rama, tanda: contexto.tanda == null ? null : String(contexto.tanda), paso, momento };
+  if (!filas.length) return { resultados: [], frenada: null };
+  if (RM.controlSteps().includes(paso)) {
+    for (const f of filas) log({ name: 'extra-action-ignored', status: 'warning', ...base, accion: f.action, motivo: 'es un paso de control: no lleva acciones extra' });
+    return { resultados: [], frenada: null };
+  }
+  const efectivo = soloPendientes ? 'no-ok' : filtro;
+  const todos = leerResultados(resultsFile);
+  const previos = todos.momentos[clave] || {};
+  const disp = available(repo);
+  const porRef = new Map(disp.acciones.map((a) => [a.ref, a]));
+  const resultados = [];
+  let frenada = null;
+  for (const f of filas) {
+    const stop = f.stop_on_fail === true;
+    const previo = previos[f.action] || null;
+    const accion = porRef.get(f.action) || null;
+    const nombre = accion ? accion.nombre : (previo && previo.nombre) || f.action;
+    // una que quedó cortada porque frenó otra no corrió: vuelve a tocarle
+    const nuncaCorrio = !previo || previo.resultado === 'no-corrio';
+    const toca = efectivo === 'todas' ? true
+      : efectivo === 'no-ok' ? !(previo && previo.resultado === 'ok')
+        : efectivo === 'pendientes' ? nuncaCorrio || (stop && previo.resultado !== 'ok')
+          : nuncaCorrio;
+    if (!toca) {
+      if (stop && previo && previo.resultado !== 'ok' && !frenada) frenada = { ref: f.action, nombre, motivo: previo.motivo || 'no salió bien' };
+      continue;
+    }
+    let res;
+    const slug = `${paso}-${momento}-${f.action.replace('/', '.')}`;
+    const out = path.join(dir, slug);
+    const logFile = path.join(dir, `${slug}.log`);
+    if (frenada) res = { resultado: 'no-corrio', motivo: `no corrió: frenó ${frenada.nombre}` };
+    else if (disp.error) res = { resultado: 'falla', motivo: `no está disponible en este repo: ${disp.error}` };
+    else if (!accion) res = { resultado: 'falla', motivo: `no está disponible en este repo: ${f.action} no está en los paquetes instalados` };
+    else if (!accion.disponible) res = { resultado: 'falla', motivo: `no está disponible en este repo: ${accion.motivo}` };
+    else {
+      const ctx = { version: VERSION, paso, momento, modo: contexto.modo || null, repo: base.repo, rama: base.rama, tanda: base.tanda,
+        historia: contexto.historia == null ? null : String(contexto.historia), sesion: contexto.sesion || null };
+      try { res = correrUna({ accion, repo, out, logFile, contexto: ctx }); } catch (e) { res = { resultado: 'falla', motivo: `no corrió (${primerRenglon(e)})` }; }
+    }
+    const entrada = { resultado: res.resultado, nombre, stop_on_fail: stop, ...(res.motivo ? { motivo: res.motivo } : {}),
+      ...(res.resultado !== 'no-corrio' && accion && accion.disponible && !disp.error ? { log: logFile } : {}), en: new Date().toISOString() };
+    previos[f.action] = entrada;
+    resultados.push({ ref: f.action, ...entrada });
+    if (res.resultado === 'ok') log({ name: 'extra-action-ok', status: 'ok', ...base, accion: f.action, nombre });
+    else if (res.resultado === 'falla') log({ name: 'extra-action-failed', status: stop ? 'blocked' : 'warning', ...base, accion: f.action, nombre, motivo: res.motivo, stop_on_fail: stop });
+    else log({ name: 'extra-action-not-run', status: 'warning', ...base, accion: f.action, nombre, motivo: res.motivo, stop_on_fail: stop });
+    if (stop && res.resultado === 'falla' && !frenada) frenada = { ref: f.action, nombre, motivo: res.motivo };
+  }
+  todos.momentos[clave] = previos;
+  if (todos.ilegible) {
+    // lo que no se pudo leer no se pisa sin dejar una copia
+    let copia = null;
+    try { copia = `${resultsFile}.ilegible-${Date.now()}`; fs.copyFileSync(resultsFile, copia); } catch (_) { copia = null; }
+    log({ name: 'extra-action-results-unreadable', status: 'warning', ...base, copia });
+    delete todos.ilegible;
+  }
+  try { escribirResultados(resultsFile, todos); } catch (e) {
+    log({ name: 'extra-action-results-not-written', status: 'warning', ...base, error: primerRenglon(e) });
+  }
+  return { resultados, frenada };
+}
+
+// --- en la corrida -----------------------------------------------------------------------------------------------------
+
+/** La carpeta de las acciones y el archivo de resultados de una corrida. */
+function lugarDe(marker) {
+  const runDir = marker && marker.runDir ? marker.runDir
+    : path.join(require('./state-dir.js').stateDir(), 'extra-actions', 'sin-carpeta', String((marker && marker.storyId) || 'sin-historia'));
+  return { dir: path.join(runDir, 'extra-actions'), resultsFile: path.join(runDir, RESULTS) };
+}
+
+function ramaDe(repo) {
+  if (!repo) return null;
+  const r = spawnSync('git', ['-C', repo, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8', windowsHide: true, env: sinGit() });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+/** La sesión de la corrida, como la resuelve el pipeline (Claude Code o Codex); la del marcador, si no se sabe. */
+function sesionDe(marker) {
+  try {
+    const s = require('./session-id.js').resolveSessionId();
+    if (s && s !== '_nosession') return s;
+  } catch (_) { /* sin la sesión del proceso, la del marcador */ }
+  return marker.sessionId || null;
+}
+
+function contextoDe(marker) {
+  const wm = marker.workMode || {};
+  return { modo: { id: wm.id || null, nombre: wm.nombre || null }, rama: ramaDe(marker.repoPath), tanda: marker.batch == null ? null : String(marker.batch),
+    historia: marker.storyId == null ? null : String(marker.storyId), sesion: sesionDe(marker) };
+}
+
+/** Las acciones de un paso y un momento de la corrida. Sin `workMode` (o sin acciones), nada: como hoy. */
+function forMarker({ marker, paso, momento, filtro = 'todas', log = RM.gatesLog }) {
+  if (!marker || !marker.workMode || !marker.repoPath) return { resultados: [], frenada: null };
+  const lista = listaDe(marker, paso, momento);
+  if (!lista.length) return { resultados: [], frenada: null };
+  return runMoment({ repo: marker.repoPath, paso, momento, lista, ...lugarDe(marker), contexto: contextoDe(marker), log, filtro });
+}
+
+/**
+ * La «frena si falla» de un paso y un momento que todavía no salió bien, o null: `{ ref, nombre, motivo }`. Lee el
+ * resumen del marcador y `extra-actions.json` de la carpeta de la ejecución; no corre nada ni lee git (la usa el freno
+ * de edición).
+ */
+function pendingStop({ marker, paso, momento }) {
+  if (!marker || !marker.workMode) return null;
+  if (RM.controlSteps().includes(paso)) return null;
+  const lista = listaDe(marker, paso, momento).filter((f) => f.stop_on_fail === true);
+  if (!lista.length) return null;
+  const previos = leerResultados(lugarDe(marker).resultsFile).momentos[`${paso}.${momento}`] || {};
+  for (const f of lista) {
+    const p = previos[f.action];
+    if (p && p.resultado === 'ok') continue;
+    return { ref: f.action, nombre: (p && p.nombre) || f.action, motivo: p ? (p.motivo || 'no salió bien') : 'no corrió todavía' };
+  }
+  return null;
+}
+
+/** El texto de una «frena si falla» que no salió bien al cerrar un paso. */
+const textoDelFreno = (fr, paso, momento) => `la acción extra ${fr.nombre} (${cuando(paso, momento)}) falló: ${fr.motivo}; el paso sigue abierto`;
+
+/** Las fallas de un momento en un renglón cada una, para avisar sin frenar. */
+const avisos = (r, paso, momento) => r.resultados.filter((x) => x.resultado !== 'ok')
+  .map((x) => `⚠️  acción extra ${x.nombre} (${cuando(paso, momento)}): ${x.motivo}`);
+
+/**
+ * `marker.js extra-actions retry`: vuelve a correr las acciones que no salieron bien, o que nunca corrieron, de los
+ * momentos que ya pasaron: los que tienen resultados, los de un paso cerrado y los de antes del primer paso pendiente
+ * (el que el freno de edición espera). No cierra ni abre pasos. `{ lineas, frenadas }`.
+ */
+function retry({ marker, log = RM.gatesLog }) {
+  const lineas = [];
+  if (!marker || !marker.workMode) return { lineas: ['sin modo de trabajo en esta corrida: no hay acciones extra'], frenadas: 0 };
+  const todos = leerResultados(lugarDe(marker).resultsFile).momentos;
+  const ac = marker.workMode.acciones || {};
+  const cerrados = new Set(marker.stepsCompleted || []);
+  const actual = (marker.stepsPending || [])[0] || null;
+  const yaPaso = (paso, momento) => cerrados.has(paso) || (momento === 'before' && paso === actual);
+  let frenadas = 0;
+  let corridas = 0;
+  for (const clave of Object.keys(ac)) {
+    const [paso, momento] = clave.split('.');
+    if (!todos[clave] && !yaPaso(paso, momento)) continue;
+    const r = forMarker({ marker, paso, momento, filtro: 'no-ok', log });
+    for (const x of r.resultados) {
+      corridas += 1;
+      lineas.push(`${x.resultado === 'ok' ? '✓' : '✗'} ${x.nombre} (${cuando(paso, momento)}): ${x.resultado === 'ok' ? 'salió bien' : x.motivo}`);
+    }
+    if (r.frenada) frenadas += 1;
+  }
+  if (!corridas) lineas.push('no hay acciones extra para volver a correr: las de los momentos que ya pasaron salieron bien');
+  return { lineas, frenadas };
+}
+
+// --- antes del Arranque ------------------------------------------------------------------------------------------------
+
+/** Dónde quedan las acciones de antes del Arranque, que corren sin marcador: `<estado>/extra-actions/start/<clave>/`. */
+function carpetaDelArranque(clave) {
+  return path.join(require('./state-dir.js').stateDir(), 'extra-actions', 'start', String(clave).replace(/[^\w.-]/g, '-'));
+}
+
+/** Las acciones de antes del Arranque (todas, cada vez). `{ resultados, frenada, carpeta }`. */
+function beforeStart({ copia, repo, clave, contexto, log = RM.gatesLog }) {
+  const lista = momentsOf(copia)['start.before'] || [];
+  const carpeta = carpetaDelArranque(clave);
+  if (!lista.length) return { resultados: [], frenada: null, carpeta: null };
+  const r = runMoment({ repo, paso: 'start', momento: 'before', lista, dir: path.join(carpeta, 'extra-actions'), resultsFile: path.join(carpeta, RESULTS), contexto, log });
+  return { ...r, carpeta };
+}
+
+/**
+ * Lo que `pipeline.js start` hace con las acciones de antes del Arranque, con el modo vigente (`modeOf` de run-mode.js)
+ * y antes de escribir el marcador. `{ carpeta, avisos, freno }`: `freno` es la pausa si una «frena si falla» falló.
+ * Sin modo o sin acciones, `{ carpeta: null, avisos: [], freno: null }`.
+ */
+function startBefore({ vigente, repo, clave, rama, tanda, historia, sesion }) {
+  if (!vigente || !vigente.copia) return { carpeta: null, avisos: [], freno: null };
+  const antes = beforeStart({ copia: vigente.copia, repo, clave,
+    contexto: { modo: { id: vigente.modo || null, nombre: vigente.nombre || null }, rama: rama || null, tanda: tanda || null, historia, sesion } });
+  return { carpeta: antes.carpeta, avisos: avisos(antes, 'start', 'before'), freno: startStopPause(antes) };
+}
+
+/** La pausa de `pipeline.js start` cuando una «frena si falla» de antes del Arranque falló; null si no frenó. */
+function startStopPause(antes) {
+  if (!antes || !antes.frenada) return null;
+  const fr = antes.frenada;
+  return { id: 'accion-extra-freno',
+    detail: `la acción extra ${fr.nombre} (antes del Arranque) falló: ${fr.motivo}; la corrida no arrancó y no hay marcador. Su salida está en ${antes.carpeta}. Arreglá la acción y volvé a correr pipeline.js start, o pedí a quien mantiene los modos que la saque.` };
+}
+
+/**
+ * La pausa de `pipeline.js start` cuando el cierre del Arranque falló: `accion-extra-freno-arranque` si salió con 5 por
+ * una «frena si falla» de después del Arranque (la línea `accion-extra-freno:` de `complete-step`), y si no
+ * `marker-set-failed` con el error.
+ */
+function closeStartPause(err) {
+  const linea = String((err && err.stderr) || '').split('\n').find((l) => l.startsWith('accion-extra-freno: '));
+  if (!err || err.status !== 5 || !linea) return { id: 'marker-set-failed', detail: String((err && err.message) || err) };
+  return { id: 'accion-extra-freno-arranque',
+    detail: `${linea.slice('accion-extra-freno: '.length)}. El marcador y la apertura quedaron puestos; arreglá la acción y volvé a correr pipeline.js start, o pedí a quien mantiene los modos que la saque.` };
+}
+
+/** Con el marcador escrito, lo de antes del Arranque pasa a la carpeta de la ejecución. Nunca tira. */
+function moveStart(carpeta, runDir) {
+  if (!carpeta || !runDir || !fs.existsSync(carpeta)) return;
+  try {
+    const desde = leerResultados(path.join(carpeta, RESULTS));
+    const destino = path.join(runDir, RESULTS);
+    const hacia = leerResultados(destino);
+    hacia.momentos = { ...hacia.momentos, ...desde.momentos };
+    const dirDesde = path.join(carpeta, 'extra-actions');
+    const dirHacia = path.join(runDir, 'extra-actions');
+    if (fs.existsSync(dirDesde)) {
+      fs.mkdirSync(dirHacia, { recursive: true });
+      for (const n of fs.readdirSync(dirDesde)) {
+        const a = path.join(dirDesde, n);
+        const b = path.join(dirHacia, n);
+        fs.rmSync(b, { recursive: true, force: true });
+        try { fs.renameSync(a, b); } catch (_) { fs.cpSync(a, b, { recursive: true }); }
+      }
+    }
+    for (const m of Object.values(hacia.momentos)) {
+      for (const e of Object.values(m)) if (e && typeof e.log === 'string' && e.log.startsWith(dirDesde)) e.log = path.join(dirHacia, path.relative(dirDesde, e.log));
+    }
+    escribirResultados(destino, hacia);
+    fs.rmSync(carpeta, { recursive: true, force: true });
+  } catch (_) { /* lo de antes del Arranque queda en la carpeta del estado */ }
+}
+
+// --- la línea de comandos ----------------------------------------------------------------------------------------------
+
+function opcion(argv, nombre) { const i = argv.indexOf(nombre); return i >= 0 ? argv[i + 1] : null; }
+
+function cmdList(argv) {
+  const repo = path.resolve(opcion(argv, '--repo') || process.cwd());
+  const r = available(repo);
+  if (r.error) { process.stderr.write(`extra-actions list: ${r.error}\n`); return 2; }
+  const disponibles = r.acciones.filter((a) => a.disponible).map((a) => ({ paquete: a.paquete, id: a.id, nombre: a.nombre, topeS: a.topeS }));
+  const noDisponibles = r.acciones.filter((a) => !a.disponible).map((a) => ({ paquete: a.paquete, id: a.id, motivo: a.motivo }));
+  if (argv.includes('--json')) { process.stdout.write(`${JSON.stringify({ disponibles, noDisponibles }, null, 2)}\n`); return 0; }
+  const l = [`Acciones extra para ${repo}:`];
+  if (!disponibles.length) l.push('  (ninguna disponible)');
+  for (const a of disponibles) l.push(`  ${a.paquete}/${a.id} — ${a.nombre} (tope ${a.topeS} s)`);
+  if (noDisponibles.length) {
+    l.push('No disponibles:');
+    for (const a of noDisponibles) l.push(`  ${a.paquete}/${a.id}: ${a.motivo}`);
+  }
+  process.stdout.write(`${l.join('\n')}\n`);
+  return 0;
+}
+
+function cmdTry(argv) {
+  const packDir = opcion(argv, '--pack-dir');
+  const id = opcion(argv, '--action');
+  const paso = opcion(argv, '--step');
+  const momento = opcion(argv, '--moment');
+  const repo = path.resolve(opcion(argv, '--repo') || process.cwd());
+  if (!packDir || !id || !paso || !MOMENTS.includes(momento)) {
+    process.stderr.write('uso: extra-actions.js try --pack-dir <carpeta> --action <id> --step <paso> --moment before|after --repo <repo>\n');
+    return 2;
+  }
+  let json;
+  try { json = JSON.parse(fs.readFileSync(path.join(packDir, 'pack.json'), 'utf8')); } catch (e) {
+    process.stderr.write(`extra-actions try: no pude leer ${path.join(packDir, 'pack.json')} (${primerRenglon(e)})\n`);
+    return 2;
+  }
+  const conId = (Array.isArray(json.extraActions) ? json.extraActions : []).filter((a) => a && a.id === id);
+  const crudo = conId[0];
+  if (!crudo) { process.stderr.write(`extra-actions try: el paquete no tiene la acción ${id}\n`); return 2; }
+  const nombreDelPaquete = String(json.name || path.basename(packDir));
+  const accion = describir(nombreDelPaquete, path.resolve(packDir), crudo,
+    conId.length > 1 ? `el id «${id}» está repetido en el paquete ${nombreDelPaquete}` : null);
+  if (!accion.disponible) { process.stdout.write(`resultado: falla\nmotivo: ${accion.motivo}\n`); return 1; }
+  const carpeta = fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-extra-action-try-'));
+  const slug = `${paso}-${momento}-${accion.paquete}.${accion.id}`;
+  const out = path.join(carpeta, slug);
+  const logFile = path.join(carpeta, `${slug}.log`);
+  const ctx = { version: VERSION, paso, momento, modo: { id: 'prueba', nombre: 'Prueba' }, repo, rama: ramaDe(repo), tanda: null, historia: null, sesion: null };
+  const r = correrUna({ accion, repo, out, logFile, contexto: ctx });
+  process.stdout.write([`resultado: ${r.resultado}`, ...(r.motivo ? [`motivo: ${r.motivo}`] : []), `salida: ${out}`, `registro: ${logFile}`].join('\n') + '\n');
+  return r.resultado === 'ok' ? 0 : 1;
+}
+
+function main(argv) {
+  const [cmd, ...resto] = argv;
+  if (cmd === 'list') return cmdList(resto);
+  if (cmd === 'try') return cmdTry(resto);
+  process.stderr.write('uso: extra-actions.js list --repo <repo> [--json] | try --pack-dir <carpeta> --action <id> --step <paso> --moment before|after --repo <repo>\n');
+  return 2;
+}
+
+module.exports = {
+  VERSION, TOPE_S, MOMENTS, RESULTS, actionProblem, available, momentsOf, runMoment, forMarker, pendingStop, retry,
+  beforeStart, startBefore, moveStart, startStopPause, closeStartPause, carpetaDelArranque, textoDelFreno, avisos, stepName, cuando, lugarDe,
+  ramaDe,
+};
+
+if (require.main === module) process.exitCode = main(process.argv.slice(2));

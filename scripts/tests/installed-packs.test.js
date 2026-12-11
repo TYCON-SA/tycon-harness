@@ -105,6 +105,20 @@ test('un manifiesto ilegible sale como error con archivo y motivo, no como «sin
   assert.match(r.errores[0].motivo, /JSON/i);
 });
 
+test('un paquete de sólo acciones extra se lee sin revisores; sin acciones ni revisores, roto @story-9.14 @ac-1', () => {
+  const { leerPaquetes } = require(LIB);
+  const accion = { id: 'avisar', name: 'Avisar', run: ['node', '-e', '0'] };
+  const packsDir = paquetes({
+    acciones: { name: 'acciones', description: 'sólo acciones', extraActions: [accion] },
+    vacio: { name: 'vacio', description: 'nada', extraActions: [] },
+  });
+  const r = leerPaquetes({ packsDir });
+  assert.deepEqual(r.paquetes.map((p) => [p.nombre, p.revisores.length]), [['acciones', 0]]);
+  assert.equal(r.errores.length, 1, 'el que no trae ni revisores ni acciones sigue siendo un error');
+  assert.equal(r.errores[0].archivo, path.join(packsDir, 'vacio', 'pack.json'));
+  assert.match(r.errores[0].motivo, /reviewers/);
+});
+
 // T36: los hermanos del corral del banco viven en el paquete que los usa, no en el núcleo.
 test('PackReader_DeliversSiblings', () => {
   const { leerPaquetes, siblingsFromPacks } = require(LIB);

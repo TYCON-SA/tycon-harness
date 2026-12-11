@@ -190,6 +190,8 @@ function tandaDelArranque(content, storyId, storyPath, nombre) {
     ? (path.isAbsolute(propio.storyPath) ? propio.storyPath : path.join(propio.repoPath || process.cwd(), propio.storyPath)) : null;
   if (!propio || String(propio.storyId) !== String(storyId) || !suya || real(suya) !== real(storyPath)) return { nombre };
   if (propio.batch) {
+    // Arranque abierto (lo frenó una acción): se retoma
+    if (String(propio.batch) === nombre && !(propio.stepsCompleted || []).includes('start')) return { nombre };
     if (String(propio.batch) === nombre) {
       return { salida: { ready: true, story_id: storyId, actions_done: [`TANDA: esta ejecución ya tenía anotada la tanda ${nombre}; no cambié nada.`], next: 'pipeline.js next te dice el próximo paso' } };
     }
@@ -714,12 +716,14 @@ function computeStart(args) {
   // contestar, o con un modo sin historia, la corrida no arranca (lib/run-mode.js `modoAlArrancar`). La elección está
   // apagada hasta la salida de los modos (el LIVE de work-mode-choice.js); sin registro, nada cambia.
   let modo = null;
+  let modoVigente = null;
   if (!pauses.length) {
     const nombreTanda = tanda && tanda.nombre ? tanda.nombre : null;
     const elegida = eleccionDelModo({ repo, sesion: resolveSessionId(), tanda: nombreTanda, historia: storyId });
     modo = elegida ? elegida.linea : null;
     const RMODE = require('./run-mode.js');
-    const pausa = RMODE.modoAlArrancar({ eleccion: elegida ? elegida.r : null, vigente: RMODE.modeOf({ repo, tanda: nombreTanda }) });
+    modoVigente = RMODE.modeOf({ repo, tanda: nombreTanda });
+    const pausa = RMODE.modoAlArrancar({ eleccion: elegida ? elegida.r : null, vigente: modoVigente });
     if (pausa) pauses.push({ id: pausa.id, detail: pausa.detail, ...(pausa.cuadro ? { cuadro: pausa.cuadro } : {}) });
   }
 
@@ -744,6 +748,13 @@ function computeStart(args) {
   const est = runSizeLib.estimate({ size: sizeCls.size, historyDir: path.join(stateDirOf(os.homedir()), 'timing-history') });
   const runSize = { size: sizeCls.size, reason: sizeCls.reason, estimate_min: est.minutes, estimate_source: est.source };
   actions.push(`TAMAÑO: corrida ${runSize.size} (${runSize.reason}) · estimado ${runSize.estimate_min} min (${runSize.estimate_source})`);
+
+  // las acciones de antes del Arranque (lib/extra-actions.js): si una frena, no se escribe nada
+  const EA = require('./extra-actions.js');
+  const antes = EA.startBefore({ vigente: modoVigente, repo, clave: runDirKey(storyId, storyPath).key || storyId, rama: branch,
+    tanda: tanda && tanda.nombre, historia: storyId, sesion: resolveSessionId() });
+  actions.push(...antes.avisos);
+  if (antes.freno) return { ready: false, story_id: storyId, branch, pauses: [antes.freno], ...faltasOut, actions_done: actions };
 
   // PIPE-C4: marker set (vía marker.js — único owner de writes del marker).
   const markerJs = markerInstalado();
@@ -808,25 +819,23 @@ function computeStart(args) {
       ...(args.codexSession ? { codexSession: args.codexSession } : {}),
       ...(parallelWith ? { parallelWith } : {}),
     })], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    execFileSync(process.execPath, [markerJs, 'complete-step', esquema.arranque], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    logRunStart(storyId);
-    // La apertura en el registro y su copia en la carpeta, después del marcador: con las tres piezas, si falta una, la
-    // ejecución frena como perdida (lib/open-runs.js). Retomar la misma historia sobrescribe la copia.
-    try {
-      require('./open-runs.js').abrir({ sid: resolveSessionId(), story: storyId, storyPath: path.resolve(storyPath), repo, runDir });
-    } catch (e) {
-      return { ready: false, story_id: storyId, pauses: [{ id: 'apertura-failed', detail: `no pude anotar la apertura de la ejecución (${e.message}); el marcador quedó puesto, pero sin apertura no se vería al faltar` }], actions_done: actions };
-    }
-    actions.push(`PIPE-C4: marker seteado (Arranque cerrado${sigueVieja ? '; sigue el marcador viejo de esta ejecución' : ''})`);
-    // la tanda, después del marcador: si no se puede anotar, el marcador queda sin tanda y la salida lo pausa
-    if (tanda) {
-      const r = anotarTanda(tanda.nombre);
-      if (r.ok) actions.push(`TANDA: anotada ${tanda.nombre} (marker.js set-batch)`);
-      else tandaFallida = pausaSinTanda(tanda.nombre, r.motivo);
-    }
   } catch (e) {
     return { ready: false, story_id: storyId, pauses: [{ id: 'marker-set-failed', detail: String(e.message || e) }], actions_done: actions };
   }
+  EA.moveStart(antes.carpeta, runDir);
+  // la tanda, antes de cerrar el Arranque (sus acciones usan su modo); sin anotar, pausa
+  if (tanda) {
+    const r = anotarTanda(tanda.nombre);
+    if (r.ok) actions.push(`TANDA: anotada ${tanda.nombre} (marker.js set-batch)`);
+    else tandaFallida = pausaSinTanda(tanda.nombre, r.motivo);
+  }
+  // la apertura, después del marcador: si falta una de las tres piezas, la ejecución frena como perdida (lib/open-runs.js)
+  try {
+    require('./open-runs.js').abrir({ sid: resolveSessionId(), story: storyId, storyPath: path.resolve(storyPath), repo, runDir });
+  } catch (e) {
+    return { ready: false, story_id: storyId, pauses: [{ id: 'apertura-failed', detail: `no pude anotar la apertura de la ejecución (${e.message}); el marcador quedó puesto, pero sin apertura no se vería al faltar` }], actions_done: actions };
+  }
+  logRunStart(storyId);
 
   // PIPE-C5 (escritura): status → in-progress.
   try {
@@ -835,6 +844,14 @@ function computeStart(args) {
   } catch (e) {
     actions.push(`PIPE-C5 FALLÓ (no bloqueante): ${String(e.message || e)}`);
   }
+
+  // el cierre del Arranque, último: con una «frena si falla» de después que falla, queda abierto
+  try {
+    execFileSync(process.execPath, [markerJs, 'complete-step', esquema.arranque], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (e) {
+    return { ready: false, story_id: storyId, branch, pauses: [EA.closeStartPause(e)], ...faltasOut, actions_done: actions };
+  }
+  actions.push(`PIPE-C4: marker seteado (Arranque cerrado${sigueVieja ? '; sigue el marcador viejo de esta ejecución' : ''})`);
 
   if (args.autonomous) {
     try {

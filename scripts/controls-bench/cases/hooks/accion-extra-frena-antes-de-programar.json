@@ -1,0 +1,41 @@
+{
+  "hooks": [
+    {
+      "hook": "hook-pre-edit.js (las acciones extra antes de Programar)",
+      "script": "${SKILLS}/skills/tycon-pipeline/scripts/hook-pre-edit.js",
+      "event": "PreToolUse",
+      "matcher": "Edit|Write",
+      "_por_que": "Historia 9.14: un modo de trabajo puede pedir una acción extra «frena si falla» antes de Programar. Mientras no salió bien, el freno de edición no deja tocar código; cuando salió bien (extra-actions.json de la carpeta de la ejecución), pasa.",
+      "cases": [
+        {
+          "id": "accion-frena-si-falla-sin-salir-bien-frena",
+          "type": "must-block",
+          "tools": ["claude"],
+          "asymmetry": "Bajo Codex el freno de edición corre por otro camino.",
+          "setup": [
+            "git init -q -b main .",
+            "mkdir -p src specs/stories run",
+            "printf -- '---\\nstory: \"3.1\"\\nepic: \"3\"\\nstatus: in-progress\\n---\\n# Story 3.1\\n' > specs/stories/3-1.md",
+            "node -e \"const fs=require('fs');const d=process.env.SANDBOX_HOME+'/.claude/.tycon-pipeline/active';fs.mkdirSync(d,{recursive:true});fs.writeFileSync(d+'/bench-accion.json',JSON.stringify({sessionId:'bench-accion',storyId:'3.1',repoPath:process.env.FIXTURE,storyPath:process.env.FIXTURE+'/specs/stories/3-1.md',runDir:process.env.FIXTURE+'/run',stepScheme:2,stepsCompleted:['start','validate-story','plan','approve-plan'],stepsPending:['implement'],workMode:{id:'mejora-avisa',nombre:'Mejora avisa',huella_modo:'x',tanda:null,pasos:['start','validate-story','plan','approve-plan','implement','run-tests','reviewers','findings','prepare-commit'],topes:{reviewers:3,'plan-review':null,'run-tests':3},acciones:{'implement.before':[{action:'equipo/avisar',stop_on_fail:true}]}},fileEvents:[],lastTouch:new Date().toISOString()}));fs.writeFileSync(process.env.FIXTURE+'/run/extra-actions.json',JSON.stringify({version:1,momentos:{'implement.before':{'equipo/avisar':{resultado:'falla',nombre:'Avisar al equipo',motivo:'salió 1'}}}}))\""
+          ],
+          "stdin": {"session_id": "bench-accion", "tool_name": "Write", "tool_input": {"file_path": "${FIXTURE}/src/Foo.js", "content": "module.exports = 1;\n"}},
+          "expect": {"exit": 2, "stderr_re": ["acción extra Avisar al equipo antes de Programar"]}
+        },
+        {
+          "id": "accion-frena-si-falla-que-salio-bien-pasa",
+          "type": "must-not-block",
+          "tools": ["claude"],
+          "asymmetry": "Par del caso must-block (tools:['claude']).",
+          "setup": [
+            "git init -q -b main .",
+            "mkdir -p src specs/stories run",
+            "printf -- '---\\nstory: \"3.1\"\\nepic: \"3\"\\nstatus: in-progress\\n---\\n# Story 3.1\\n' > specs/stories/3-1.md",
+            "node -e \"const fs=require('fs');const d=process.env.SANDBOX_HOME+'/.claude/.tycon-pipeline/active';fs.mkdirSync(d,{recursive:true});fs.writeFileSync(d+'/bench-accion.json',JSON.stringify({sessionId:'bench-accion',storyId:'3.1',repoPath:process.env.FIXTURE,storyPath:process.env.FIXTURE+'/specs/stories/3-1.md',runDir:process.env.FIXTURE+'/run',stepScheme:2,stepsCompleted:['start','validate-story','plan','approve-plan'],stepsPending:['implement'],workMode:{id:'mejora-avisa',nombre:'Mejora avisa',huella_modo:'x',tanda:null,pasos:['start','validate-story','plan','approve-plan','implement','run-tests','reviewers','findings','prepare-commit'],topes:{reviewers:3,'plan-review':null,'run-tests':3},acciones:{'implement.before':[{action:'equipo/avisar',stop_on_fail:true}]}},fileEvents:[],lastTouch:new Date().toISOString()}));fs.writeFileSync(process.env.FIXTURE+'/run/extra-actions.json',JSON.stringify({version:1,momentos:{'implement.before':{'equipo/avisar':{resultado:'ok',nombre:'Avisar al equipo'}}}}))\""
+          ],
+          "stdin": {"session_id": "bench-accion", "tool_name": "Write", "tool_input": {"file_path": "${FIXTURE}/src/Foo.js", "content": "module.exports = 1;\n"}},
+          "expect": {"exit": 0}
+        }
+      ]
+    }
+  ]
+}
