@@ -132,11 +132,21 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Por qué existe:** Para que una regla diga «toca pagos» sin texto libre que interprete un modelo, y nunca prometa mirar lo que el arnés no sabe mirar.
 
-**Quién la usa:** Todavía nadie en la ejecución; la van a leer las reglas que suman controles.
+**Quién la usa:** Las reglas (`work-rules.js`); `risk-paths.js` y `pipeline-risk.js` toman de acá sus expresiones: una sola copia.
 
-**Dónde se prueba:** `skills/tycon-pipeline/scripts/tests/topics.test.js`, y las claves del manifiesto en `packs.test.js`
+**Dónde se prueba:** `skills/tycon-pipeline/scripts/tests/topics.test.js`, `scripts/tests/work-rules.test.js`, y las claves del manifiesto en `packs.test.js`
 
 **Guía:** [reviewer-packs](../reviewer-packs.md#qué-lleva-un-paquete)
+
+## scripts/lib/work-rules.js — las reglas que suman controles
+
+**Qué es:** Las reglas «si el cambio toca este tema, en estos modos, suma estos controles», como dato de `team-repos.json` (`work_rules`). Sin la sección valen las diez de fábrica; una de fábrica nueva llega sugerida y una borrada no vuelve. `convert` pasa las carpetas de hoy a reglas.
+
+**Por qué existe:** Para que haya una sola forma de marcar riesgo, que la organización ve y cambia, en lugar de «delicada» y el riesgo alto del camino corto por separado.
+
+**Quién la usa:** Nadie en la corrida: queda apagada hasta la salida de los modos (9.24).
+
+**Dónde se prueba:** `scripts/tests/work-rules.test.js` (también la forma de la sección en `team-repos.json`)
 
 ## scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar
 
@@ -144,9 +154,19 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Por qué existe:** Para que quede escrito, sin que el agente lo pueda cambiar, con qué modo se hizo cada cambio.
 
-**Quién la usa:** `pipeline.js start`, `marker.js adhoc set`, `coordination.js open` y `harness.js sign work-mode`, detrás de `LIVE`.
+**Quién la usa:** las entradas, detrás de `LIVE`; `choose`, `record-process` y `copy-to`, detrás de la fase de `work-mode-gate.js`.
 
-**Dónde se prueba:** `scripts/tests/work-mode-choice.test.js`, `coordination-mode-choice.test.js`, `owner-approvals.test.js`, `work-modes.test.js` y `story-gate.test.js`
+**Dónde se prueba:** `scripts/tests/work-mode-choice.test.js`, `ci-gate-work-mode.test.js`, `coordination-mode-choice.test.js`, `owner-approvals.test.js`, `work-modes.test.js` y `story-gate.test.js`
+
+## scripts/lib/work-mode-gate.js — el modo de cada pedido en el portón de CI
+
+**Qué es:** El modo de trabajo de cada pedido en el portón de CI: verifica sin la máquina los registros que el pedido agrega, muestra el modo, compara la línea del pedido y dice qué deja de pedir el modo. **Apagado:** `MODE_GATE_FROM` es `null`.
+
+**Por qué existe:** Para que ningún pedido entre con un modo que nadie eligió.
+
+**Quién la usa:** `tycon-ci-gate.js`, `signed-record-approval.js` y `work-mode-choice.js`.
+
+**Dónde se prueba:** `ci-gate-work-mode.test.js`, `signed-record-approval-ci.test.js` y el banco (`porton-modo-registro-falso.json`)
 
 ## scripts/lib/work-priority.js — la prioridad de un modo
 

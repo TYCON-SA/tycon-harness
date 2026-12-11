@@ -251,7 +251,9 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   const tests = [path.join(ROOT, 'scripts', 'tests'), path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests')];
   // los que sólo ANOTAN los modos, sin que cambie nada de lo que se hace: «Corrió con» guarda cuáles estaban activos al
   // arrancar una ejecución
-  const soloAnotan = new Set([path.join(ROOT, 'scripts', 'lib', 'ran-with.js')]);
+  // y los que sólo VALIDAN contra los modos: las reglas que suman controles (9.9) leen los ids de los modos para decir
+  // si una regla nombra uno que existe, y la versión que pide la capa; no deciden nada por el modo de una corrida
+  const soloAnotan = new Set([path.join(ROOT, 'scripts', 'lib', 'ran-with.js'), path.join(ROOT, 'scripts', 'lib', 'work-rules.js')]);
   const found = { 'work-modes': [], 'work-mode-choice': [] };
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -266,13 +268,18 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
     }
   };
   walk(ROOT);
+  // leen los modos el registro de la elección, la corrida y el portón del modo (work-mode-gate.js, para verificar el
+  // registro en la CI: detrás de su propia fecha, MODE_GATE_FROM, que nace en null)
   const RUN_MODE = 'skills/tycon-pipeline/scripts/lib/run-mode.js';
-  assert.deepEqual(found['work-modes'].sort(), ['scripts/lib/work-mode-choice.js', RUN_MODE], 'leen los modos el registro de la elección y la corrida (salvo los que sólo los anotan)');
-  // las tres entradas del encargo, la constancia de Codex que la persona da en su terminal, y la corrida
+  const PORTON = 'scripts/lib/work-mode-gate.js';
+  assert.deepEqual(found['work-modes'].sort(), ['scripts/lib/work-mode-choice.js', PORTON, RUN_MODE].sort(), 'leen los modos el registro de la elección, la corrida y el portón del modo (salvo los que sólo los anotan)');
+  assert.equal(require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js')).MODE_GATE_FROM, null, 'el portón del modo está apagado de fábrica');
+  // las tres entradas del encargo, la constancia de Codex que la persona da en su terminal, la corrida y el portón del
+  // modo (que usa el renglón y la tabla de claves del registro, detrás de su fecha)
   const entradas = ['scripts/lib/harness-sign.js', 'scripts/tools/coordination.js', 'skills/tycon-pipeline/scripts/lib/marker-adhoc.js', 'skills/tycon-pipeline/scripts/lib/pipeline-start.js'];
   // y el gancho del cuadro, que deja la ficha de la tarea con prioridad, también detrás de LIVE
   const gancho = 'scripts/hooks/owner-approval-record.js';
-  assert.deepEqual(found['work-mode-choice'].sort(), [gancho, ...entradas, RUN_MODE].sort(), 'el registro lo llaman las entradas del encargo, la constancia de Codex, run-mode.js y el gancho del cuadro');
+  assert.deepEqual(found['work-mode-choice'].sort(), [gancho, ...entradas, RUN_MODE, PORTON].sort(), 'el registro lo llaman las entradas del encargo, la constancia de Codex, run-mode.js, el gancho del cuadro y el portón del modo');
   for (const rel of entradas) assert.match(fs.readFileSync(path.join(ROOT, rel), 'utf8'), /live:\s*WMC\.LIVE\b/, `${rel} llama detrás de LIVE`);
   assert.match(fs.readFileSync(path.join(ROOT, gancho), 'utf8'), /typeof live === 'boolean' \? live : WMC\.LIVE\b/, `${gancho} escribe detrás de LIVE`);
   // run-mode.js lee el registro con `read`, que sólo devuelve registros aceptados (vigente sale de los aceptados)

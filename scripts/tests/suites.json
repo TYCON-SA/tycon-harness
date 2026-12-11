@@ -4609,6 +4609,12 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.9, tanda a: las reglas que suman controles como dato (scripts/lib/work-rules.js): las diez de fábrica, la forma de una regla (una rota cae sola), las sugeridas y las borradas, la conversión de las carpetas de hoy y la línea de comandos; los cinco temas nuevos de topics.js; y el bloque «T8 lo de hoy», que fija el veredicto de riesgoDeArchivos, computeDelicate y computeRiskClass. Apagado hasta la salida de los modos (9.24). Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/work-rules.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "«Corrió con» (scripts/lib/ran-with.js, T-565): la versión del arnés, el perfil, la huella de la configuración local y los modos con que arranca cada ejecución; marker.js set la anota al nacer; la vista de Ejecuciones la muestra por lista blanca con la marca «cambió desde». HOME temporal. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/ran-with.test.js",
@@ -4618,6 +4624,12 @@
       "__nota": "Historia 9.5: el modo de trabajo que elige el dev al encargar (scripts/lib/work-mode-choice.js). El cuadro con el predeterminado primero, el click que lo registra, sin persona el predeterminado, subir siempre y bajar sólo antes de programar, la copia del modo con su huella, la línea del pedido, la propuesta de la coordinadora y la constancia de Codex. Apagado (LIVE) hasta la salida de los modos: las entradas no cambian nada. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/work-mode-choice.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.6: el portón de CI controla el modo de trabajo de cada pedido (scripts/lib/work-mode-gate.js y tycon-ci-gate.js). Las tres fases por fecha (apagado da lo mismo que antes), el registro verificado sin la máquina, el renglón del modo y lo que no tuvo, la línea del pedido, lo que el modo perdona sólo en freno y lo malo que frena siempre, choose con el núcleo medido, record-process y copy-to. Repos de juguete en temporales; alrededor de un minuto.",
+      "raiz": "arnes",
+      "ruta": "tests/ci-gate-work-mode.test.js",
       "requiere": []
     },
     {
