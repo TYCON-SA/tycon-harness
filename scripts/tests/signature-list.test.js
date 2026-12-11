@@ -1466,4 +1466,11 @@ test('OwnerNext_CaminoCortoDeRiesgoAlto_NoSeLeDelegaALaCoordinadora — @fix-T-8
   assert.match(String(de(muchos)), /archivos/);
   const vago = `node ${MARKER} adhoc set '${JSON.stringify({ reason: 'arreglos varios', datos: 'sin-cambio', allowedFiles: ['src/combo/clientes.js'] })}'`;
   assert.notStrictEqual(de(vago), null);
+  // si medir falla con un error, lo abre una persona y el motivo lleva la causa: nunca «se delega»
+  const OW = require('../lib/owner-window.js');
+  const medir = OW.adhocDeUnaPersona;
+  OW.adhocDeUnaPersona = () => { throw new Error('medición rota de prueba'); };
+  try {
+    assert.match(String(de(carril('src/combo/clientes.js'))), /no pude medir el camino corto.*medición rota de prueba.*lo abre una persona/);
+  } finally { OW.adhocDeUnaPersona = medir; }
 });
