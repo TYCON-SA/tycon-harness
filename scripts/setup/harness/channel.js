@@ -221,7 +221,7 @@ function pauseLineOf(p, now) {
  * armar en cada arranque (si no, se repetiría, o seguiría diciendo una pausa que ya no está). Null si no queda nada.
  */
 function withoutPauseLine(notice) {
-  if (!notice) return notice || null;
+  if (!notice) return null;
   const rest = String(notice).split(' · ').filter((part) => !part.includes(PAUSE_VAR));
   return rest.length ? rest.join(' · ') : null;
 }
