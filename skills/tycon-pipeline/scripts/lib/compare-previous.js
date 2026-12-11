@@ -25,7 +25,8 @@
  * Topes por variable: TYCON_COMPARE_MAX (humos comparados con el código de ahora por corrida, 10; ver
  * `humosQueCuentan`), TYCON_COMPARE_TIMEOUT_MS (cada corrida, 60 s; después SIGTERM y a los 5 s SIGKILL) y TYCON_COMPARE_TOTAL_MS (todo, por corrida del pipeline, 5 min). Pasado
  * cualquiera: «no comparado: tope». Los clones viven en `<estado>/compare-previous/<sesión>/`; se borran al cerrar la
- * corrida, y al empezar se barren los de las corridas que ya no están abiertas.
+ * corrida, y al empezar se barren los de las corridas que ya no están abiertas. Las casas viven en la carpeta temporal
+ * del sistema, fuera de la casa real, y se borran al terminar cada comparación.
  */
 const fs = require('fs');
 const os = require('os');
@@ -524,51 +525,59 @@ async function compararHumo({ argv, cmd, cwd = process.cwd(), runDir, sid, state
   const rel = path.relative(repo, real(cwd));
   const cwdRel = rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : '';
   const gitReal = gitDeVerdad();
-  const lados = {};
-  for (const lado of ['main', 'cambio']) {
-    const raizClon = c[lado];
-    const casa = path.join(c.base, `casa-${lado}`);
-    borrar(casa);
-    fs.mkdirSync(casa, { recursive: true });
-    const marcas = path.join(c.base, `marcas-${lado}.txt`);
-    fs.rmSync(marcas, { force: true });
-    const restante = tp.totalMs - gastado - (Date.now() - t0);
-    if (restante <= 0) return noComparado(`tope: la corrida pasó TYCON_COMPARE_TOTAL_MS=${tp.totalMs} antes de la corrida de ${lado}`);
-    // la carpeta temporal de la corrida vive en su casa: el encierro deja escribir sólo en los clones y las casas
-    const temporal = path.join(casa, 'tmp');
-    fs.mkdirSync(temporal, { recursive: true });
-    const perfil = perfilSandbox([c.base]);
-    const dirTrabajo = path.join(raizClon, cwdRel);
-    const corrida = await correr({
-      argv: argv.map((a) => String(a).split('{raiz}').join(raizClon)),
-      cwd: fs.existsSync(dirTrabajo) ? dirTrabajo : raizClon,
-      env: { ...entornoDeCorrida({ casa, marcas, gitReal }), TMPDIR: temporal, TMP: temporal, TEMP: temporal },
-      enc, perfil, tiempoMs: Math.min(tp.corridaMs, restante), salidaF: path.join(casa, 'salida.txt'), entradaF,
-    });
-    let marcasTxt = '';
-    try { marcasTxt = fs.readFileSync(marcas, 'utf8').trim(); } catch (_) { marcasTxt = ''; }
-    lados[lado] = { ...corrida, casa, raiz: raizClon, marcas: marcasTxt ? marcasTxt.split('\n') : [] };
-    if (corrida.tope) {
-      return noComparado(`tope: la corrida de ${lado} pasó ${Math.min(tp.corridaMs, restante)} ms (TYCON_COMPARE_TIMEOUT_MS o TYCON_COMPARE_TOTAL_MS)`, {
-        main: lados.main ? { exit: lados.main.exit, ms: lados.main.ms } : undefined,
+  // las casas se borran al terminar, salga como salga la comparación
+  const casas = [];
+  try {
+    const lados = {};
+    for (const lado of ['main', 'cambio']) {
+      const raizClon = c[lado];
+      // la casa de cada lado, en la carpeta temporal del sistema y no en la carpeta de estado: ésa vive dentro de la casa
+      // real, y los guiones que se niegan a correr en la casa real se negaban también acá (T-780)
+      const casa = fs.mkdtempSync(path.join(os.tmpdir(), `compare-casa-${lado}-`));
+      casas.push(casa);
+      const marcas = path.join(c.base, `marcas-${lado}.txt`);
+      fs.rmSync(marcas, { force: true });
+      const restante = tp.totalMs - gastado - (Date.now() - t0);
+      if (restante <= 0) return noComparado(`tope: la corrida pasó TYCON_COMPARE_TOTAL_MS=${tp.totalMs} antes de la corrida de ${lado}`);
+      // la carpeta temporal de la corrida vive en su casa: el encierro deja escribir sólo en los clones y las casas
+      const temporal = path.join(casa, 'tmp');
+      fs.mkdirSync(temporal, { recursive: true });
+      const perfil = perfilSandbox([c.base, casa]);
+      const dirTrabajo = path.join(raizClon, cwdRel);
+      const corrida = await correr({
+        argv: argv.map((a) => String(a).split('{raiz}').join(raizClon)),
+        cwd: fs.existsSync(dirTrabajo) ? dirTrabajo : raizClon,
+        env: { ...entornoDeCorrida({ casa, marcas, gitReal }), TMPDIR: temporal, TMP: temporal, TEMP: temporal },
+        enc, perfil, tiempoMs: Math.min(tp.corridaMs, restante), salidaF: path.join(casa, 'salida.txt'), entradaF,
       });
+      let marcasTxt = '';
+      try { marcasTxt = fs.readFileSync(marcas, 'utf8').trim(); } catch (_) { marcasTxt = ''; }
+      lados[lado] = { ...corrida, casa, raiz: raizClon, marcas: marcasTxt ? marcasTxt.split('\n') : [] };
+      if (corrida.tope) {
+        return noComparado(`tope: la corrida de ${lado} pasó ${Math.min(tp.corridaMs, restante)} ms (TYCON_COMPARE_TIMEOUT_MS o TYCON_COMPARE_TOTAL_MS)`, {
+          main: lados.main ? { exit: lados.main.exit, ms: lados.main.ms } : undefined,
+        });
+      }
     }
+    const resumen = (l) => ({ exit: l.exit, ms: l.ms, ...(l.marcas.length ? { marcas: l.marcas } : {}) });
+    if (lados.main.marcas.length || lados.cambio.marcas.length) {
+      return noComparado(`usa la red: ${[...new Set([...lados.main.marcas, ...lados.cambio.marcas])].join(', ')}`, { main: resumen(lados.main), cambio: resumen(lados.cambio) });
+    }
+    // las rutas tal cual y por su camino real: con un enlace en la carpeta de estado, Node y git imprimen la real
+    const conReal = (xs) => [...new Set(xs.flatMap((x) => [x, real(x)]))];
+    const norm = { raices: conReal([c.main, c.cambio]), casas: conReal([lados.main.casa, lados.cambio.casa]), heads: c.heads, ramas: ['compare-main', c.rama] };
+    const a = { exit: lados.main.exit, salida: normalizar(lados.main.salida, norm) };
+    const b = { exit: lados.cambio.exit, salida: normalizar(lados.cambio.salida, norm) };
+    const cmp = comparar(a, b);
+    // con la salida cortada, «igual» no se sabe: la diferencia puede estar después del corte. «Distinto» sí vale
+    if (cmp.igual && (lados.main.cortada || lados.cambio.cortada)) {
+      return noComparado('salida de más de 1 MB: lo que pasa el tope no se compara', { main: resumen(lados.main), cambio: resumen(lados.cambio) });
+    }
+    return fin({ resultado: cmp.igual ? 'igual' : 'distinto', main: resumen(lados.main), cambio: resumen(lados.cambio), ...(cmp.igual ? {} : { diff: cmp.diff }) });
+  } finally {
+    // una casa que no se pudo borrar queda en la temporal del sistema, que la limpia el sistema: se dice en una línea
+    for (const x of casas) { try { borrar(x); } catch (e) { try { process.stderr.write(`compare-previous: no pude borrar la casa ${x} (${(e && e.code) || 'error'})\n`); } catch (_) { /* sin salida de errores */ } } }
   }
-  const resumen = (l) => ({ exit: l.exit, ms: l.ms, ...(l.marcas.length ? { marcas: l.marcas } : {}) });
-  if (lados.main.marcas.length || lados.cambio.marcas.length) {
-    return noComparado(`usa la red: ${[...new Set([...lados.main.marcas, ...lados.cambio.marcas])].join(', ')}`, { main: resumen(lados.main), cambio: resumen(lados.cambio) });
-  }
-  // las rutas tal cual y por su camino real: con un enlace en la carpeta de estado, Node y git imprimen la real
-  const conReal = (xs) => [...new Set(xs.flatMap((x) => [x, real(x)]))];
-  const norm = { raices: conReal([c.main, c.cambio]), casas: conReal([lados.main.casa, lados.cambio.casa]), heads: c.heads, ramas: ['compare-main', c.rama] };
-  const a = { exit: lados.main.exit, salida: normalizar(lados.main.salida, norm) };
-  const b = { exit: lados.cambio.exit, salida: normalizar(lados.cambio.salida, norm) };
-  const cmp = comparar(a, b);
-  // con la salida cortada, «igual» no se sabe: la diferencia puede estar después del corte. «Distinto» sí vale
-  if (cmp.igual && (lados.main.cortada || lados.cambio.cortada)) {
-    return noComparado('salida de más de 1 MB: lo que pasa el tope no se compara', { main: resumen(lados.main), cambio: resumen(lados.cambio) });
-  }
-  return fin({ resultado: cmp.igual ? 'igual' : 'distinto', main: resumen(lados.main), cambio: resumen(lados.cambio), ...(cmp.igual ? {} : { diff: cmp.diff }) });
 }
 
 // ── Los candidatos (decisiones 1 y 11) ──────────────────────────────────────────────────────────────────────────────

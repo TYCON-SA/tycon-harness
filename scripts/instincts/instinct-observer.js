@@ -186,9 +186,51 @@ function executorLabel(executor) {
   return `${executor}/${model}`;
 }
 
+// El tope de la respuesta de Ollama: la llamada común (nightly-call.js) lo exige en toda llamada por HTTP. Es el mismo
+// lugar que contextoOllama le reserva a la respuesta; una respuesta cortada falla con «cortada», no se usa a medias
+const OLLAMA_MAX_TOKENS = 2048;
+const OLLAMA_TIMEOUT_MS = 600000;
+const POST_MAX_BYTES = 50 * 1024 * 1024;
+
+/**
+ * Un POST para la llamada común, con la forma de `fetch` que lee nightly-call.js (`{ ok, status, text() }`) y sin el corte
+ * de 300 s del `fetch` de Node: con `stream: false`, Ollama no manda nada hasta terminar, y una máquina sin GPU tarda más.
+ * El corte de la llamada lo pone nightly-call.js con su señal.
+ */
+function postSinCorte(url, op = {}) {
+  return new Promise((resolve, reject) => {
+    let u;
+    try { u = new URL(url); } catch (e) { reject(e); return; }
+    const lib = u.protocol === 'https:' ? require('https') : require('http');
+    const req = lib.request(u, { method: op.method || 'POST', headers: op.headers || {} }, (res) => {
+      const chunks = [];
+      let bytes = 0;
+      // el mismo tope que tenía el curl de antes (maxBuffer de 50 MB): un servidor que no corta no llena la memoria
+      res.on('data', (c) => {
+        bytes += c.length;
+        if (bytes > POST_MAX_BYTES) { req.destroy(new Error(`la respuesta pasó ${POST_MAX_BYTES} bytes`)); return; }
+        chunks.push(c);
+      });
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, text: async () => text });
+      });
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+    if (op.signal) {
+      if (op.signal.aborted) { req.destroy(Object.assign(new Error('abortado'), { name: 'AbortError' })); return; }
+      op.signal.addEventListener('abort', () => req.destroy(Object.assign(new Error('abortado'), { name: 'AbortError' })), { once: true });
+    }
+    req.end(op.body || '');
+  });
+}
+
 // Llama al modelo del ejecutor resuelto. Devuelve el texto de la respuesta (mismo contrato para
-// los tres; el parser de YAML de abajo no cambia). Un fallo tira — el caller lo captura.
-function callModel(prompt, executor) {
+// los tres; el parser de YAML de abajo no cambia). Un fallo tira — el caller lo captura. Ollama va por la llamada
+// común de la organización (scripts/lib/nightly-call.js, forma local): el mismo tope, los mismos reintentos y la misma
+// lectura de la respuesta que la noche. `fetchImpl` es para las pruebas.
+async function callModel(prompt, executor, { fetchImpl } = {}) {
   if (executor === 'claude') {
     const r = spawnSync('claude', ['--model', CLAUDE_MODEL, '--print', '--output-format', 'text',
       // Effort explícito, para no depender del que tenga la sesión interactiva del dev.
@@ -225,18 +267,14 @@ function callModel(prompt, executor) {
     return text;
   }
   if (executor === 'ollama') {
-    const bodyFile = path.join(os.tmpdir(), `instinct-ollama-${process.pid}.json`);
-    fs.writeFileSync(bodyFile, JSON.stringify({
-      model: OLLAMA_MODEL, stream: false,
-      options: { temperature: 0.2, num_ctx: contextoOllama(prompt) },
-      messages: [{ role: 'user', content: prompt }],
-    }));
-    const r = spawnSync('curl', ['-s', '-m', '600', `${OLLAMA_URL}/api/chat`, '-d', `@${bodyFile}`],
-      { windowsHide: true, encoding: 'utf-8', maxBuffer: 50 * 1024 * 1024 });
-    try { fs.unlinkSync(bodyFile); } catch (_) {}
-    if (r.status !== 0) throw new Error(`ollama call failed (status ${r.status})`);
-    const parsed = JSON.parse(r.stdout);
-    return (parsed.message && parsed.message.content || '').trim();
+    const NC = require(path.join(__dirname, '..', 'lib', 'nightly-call.js'));
+    const r = await NC.call({
+      choice: { access: 'local', provider: 'ollama', model: OLLAMA_MODEL, url: OLLAMA_URL }, secretEnv: null, prompt,
+      maxTokens: OLLAMA_MAX_TOKENS, temperature: 0.2, contexto: contextoOllama(prompt), timeoutMs: OLLAMA_TIMEOUT_MS,
+      fetchImpl: fetchImpl || postSinCorte,
+    });
+    if (!r.ok) throw new Error(`ollama call failed (${r.fallo})`);
+    return r.texto;
   }
   throw new Error(`ejecutor desconocido: ${executor}`);
 }
@@ -1061,7 +1099,7 @@ function maybeNotify(count, descartados = 0, { notify: pedido = notify, env = pr
 // ============================================================
 // Main
 // ============================================================
-function main() {
+async function main() {
   // Antes de gastar una llamada al modelo: ¿hay dónde escribir? Sin poder resolver la casa de la persona en un árbol
   // que no trae su buzón no se escribe en ningún lado —nunca en el árbol—: se dice y se sale bien (corre desprendido).
   // Ninguna carpeta se crea acá: nacen al escribir el primer archivo (una corrida sin nada que proponer, o un
@@ -1116,7 +1154,7 @@ function main() {
 
   let response;
   try {
-    response = callModel(prompt, executor);
+    response = await callModel(prompt, executor);
   } catch (e) {
     log(`ERROR calling ${proposedBy}: ${e.message}`);
     process.exit(2);
@@ -1165,7 +1203,7 @@ function main() {
       if (revision.sinCatalogo) log('Sin catálogo legible: la revisión compara sólo contra los instintos decididos.');
       log(`Calling ${proposedBy} para revisar ${aceptados.length} propuesta(s) (prompt ~${Math.round(revision.prompt.length / 4)} tokens estimated)...`);
       try {
-        const respuesta = callModel(revision.prompt, executor);
+        const respuesta = await callModel(revision.prompt, executor);
         veredictos = leerRevision(respuesta, aceptados.length);
         log(veredictos.size
           ? `Revisión: ${veredictos.size} veredicto(s) para ${aceptados.length} propuesta(s)`
@@ -1204,12 +1242,13 @@ function main() {
 }
 
 // Se exporta lo que arma y lee la revisión para probarlo sin modelo
-// (scripts/tests/instinct-observer-catalog.test.sh), y lo que reutiliza la noche de la organización
+// (scripts/tests/instinct-observer-catalog.test.sh), la llamada al modelo para probarla con un `fetch` de prueba
+// (scripts/tests/instinct-observer-call.test.js), y lo que reutiliza la noche de la organización
 // (scripts/instincts/instinct-nightly.js); requerir el archivo no corre el observador.
 module.exports = {
   buildPrompt, catalogoDetallado, instintosYaDecididos, topeDecididos, promptDeRevision, leerRevision,
-  citaVerificada, decidirDescarte, contextoOllama, migrarDescartadosViejos, maybeNotify,
+  citaVerificada, decidirDescarte, contextoOllama, callModel, postSinCorte, OLLAMA_MAX_TOKENS, migrarDescartadosViejos, maybeNotify,
   extractYamlArray, instinctHash, existingHashes, loadObservations, MIN_CONFIDENCE,
 };
 
-if (require.main === module) main();
+if (require.main === module) main().catch((e) => { log(`ERROR: ${e && e.message ? e.message : e}`); process.exit(2); });
