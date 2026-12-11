@@ -581,7 +581,13 @@ function leerEsperas(dir, ahora = Date.now()) {
   const g = leerJson(esperasDe(dir));
   if (!g || typeof g !== 'object' || Array.isArray(g)) return {};
   const out = {};
-  for (const [k, v] of Object.entries(g)) if (v && typeof v.motivo === 'string' && v.motivo.trim() && Date.parse(v.hasta) > ahora) out[k] = v;
+  // el tope de un día se mira también al leer: una espera escrita a mano con un plazo más largo no calla
+  for (const [k, v] of Object.entries(g)) {
+    if (!v || typeof v.motivo !== 'string' || !v.motivo.trim()) continue;
+    const hasta = Date.parse(v.hasta);
+    const desde = Date.parse(v.at);
+    if (hasta > ahora && Number.isFinite(desde) && desde <= ahora && hasta - desde <= ESPERA_MAX_HORAS * HORA_MS) out[k] = v;
+  }
   return out;
 }
 /** Anota (o con `horas: null`, saca) la espera a propósito de `clave`. `{ ok, motivo? }`. */
@@ -593,7 +599,8 @@ function esperarAProposito({ dir, clave, motivo, horas, ahora = Date.now(), saca
     if (!String(motivo || '').trim()) return { ok: false, motivo: 'la espera va con su motivo (--reason)' };
     const h = Number(horas);
     if (!(h > 0 && h <= ESPERA_MAX_HORAS)) return { ok: false, motivo: `el plazo va en horas, de más de 0 a ${ESPERA_MAX_HORAS} (--hours)` };
-    todas[clave] = { motivo: limpio(motivo, 200), hasta: new Date(ahora + h * HORA_MS).toISOString(), at: new Date(ahora).toISOString() };
+    todas[clave] = { motivo: limpio(motivo, 200), hasta: new Date(ahora + h * HORA_MS).toISOString(), at: new Date(ahora).toISOString(),
+      por: process.env.CLAUDE_CODE_SESSION_ID || process.env.CODEX_SESSION_ID || null };
   }
   try { escribirJson(esperasDe(dir), todas); } catch (e) { return { ok: false, motivo: `no pude guardar la espera (${e.code || e.message})` }; }
   return { ok: true };
@@ -625,8 +632,10 @@ function verdesSinEntrar(repos, leidas, previo, ahora, minutos = verdeMin(), { l
       const prio = azure ? null : prioridades[k] || null;
       if (ms < minutos * 60000 && !prio) continue;
       // el de otra máquina lo avisa su máquina, y uno que espera a propósito calla hasta que vence su espera (el reloj sigue)
+      // el de prioridad avisa igual: retiene a los demás de su repo, y esperarlo a propósito los dejaría trabados. Una rama
+      // que ya no está en el clon (borrada después de empujar) da «de otra máquina»: el límite de esta señal
       const espera = esperas[k];
-      if ((espera && Date.parse(espera.hasta) > ahora) || (typeof esPropio === 'function' && esPropio(repo, p) === false)) continue;
+      if (!prio && ((espera && Date.parse(espera.hasta) > ahora) || (typeof esPropio === 'function' && esPropio(repo, p) === false))) continue;
       const creado = Date.parse(p.createdAt);
       const vieja = lecturaDeHace[base];
       // en Azure la lista no trae sus controles: «limpio» sólo dice que no choca, así que no se afirma que está listo.

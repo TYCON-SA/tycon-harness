@@ -1720,6 +1720,9 @@ test('GreenIdle_SoloDeEstaMaquina_YEsperaAProposito (T-805)', () => {
   assert.deepStrictEqual(lineas({ esPropio: () => false }), [], 'de otra máquina, no avisa');
   assert.deepStrictEqual(lineas({ esperas: { [k]: { motivo: 'espera a la 9.6', hasta: '2026-11-01T23:00:00Z' } } }), [], 'esperando a propósito, no avisa');
   assert.strictEqual(lineas({ esperas: { [k]: { motivo: 'espera a la 9.6', hasta: '2026-11-01T21:30:00Z' } } }).length, 1, 'con la espera vencida, avisa');
+  // el de prioridad avisa aunque espere o sea de otra máquina: retiene a los demás de su repo
+  const conPrio = SPN().verdesSinEntrar([ghRepo], leidas, previo, ahora, 10, { prioridades: { [k]: { nombre: 'urgente' } }, esperas: { [k]: { motivo: 'x', hasta: '2026-11-01T23:00:00Z' } }, esPropio: () => false });
+  assert.strictEqual(conPrio.trabados.length, 1, 'el de prioridad no calla');
 
   // la rama en el clon de esta máquina (también la de un puesto, que comparte las ramas con el clon)
   const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'spn-805-')));
@@ -1744,4 +1747,7 @@ test('GreenIdle_SoloDeEstaMaquina_YEsperaAProposito (T-805)', () => {
   assert.strictEqual(SPN().esperarAProposito({ dir: casa, clave: k, motivo: '', horas: 2, ahora }).ok, false);
   assert.strictEqual(SPN().esperarAProposito({ dir: casa, clave: k, motivo: 'x', horas: 0, ahora }).ok, false);
   assert.strictEqual(SPN().esperarAProposito({ dir: casa, clave: k, motivo: 'x', horas: 200, ahora }).ok, false, 'más de un día, no');
+  // una espera escrita a mano con un plazo de más de un día no calla
+  fs.writeFileSync(path.join(casa, 'ready-pr-holds.json'), JSON.stringify({ [k]: { motivo: 'a mano', at: new Date(ahora).toISOString(), hasta: '2099-01-01T00:00:00Z' } }));
+  assert.deepStrictEqual(SPN().leerEsperas(casa, ahora), {}, 'plazo de más de un día escrito a mano');
 });
