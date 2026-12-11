@@ -1479,3 +1479,27 @@ test('T14 HeavyTurn_Reserve_PrioridadPrimero @story-9.12 @ac-14: con una sesión
   assert.strictEqual(g.code, 2, g.message);
   assert.match(g.message, /el turno va primero para su pase \(heavy-turn\.js reserve --for "pase adversarial" --to s-pri\)/);
 });
+
+// 🔴 Falla con: con un pase adversarial en vuelo, `grant` daba el «arrancá» («el turno libre es suyo»), y la sesión no lo
+// podía tomar porque el pase frena toda tarea pesada: la coordinadora y la sesión daban vueltas (T-789)
+test('HT-T789 Grant_PassInFlight_NoArranca (T-789) — con un pase en vuelo no se da el «arrancá»: dice de quién es el pase', () => {
+  const m = toy();
+  addSession(m, 's-ana', 'Ana');
+  passMarker(m, 's-ana', '9.8', 5);
+  const g = grantAs(m, COORD, 's-uma');
+  assert.strictEqual(g.ok, false, g.message);
+  assert.strictEqual(g.code, 2, g.message);
+  assert.match(g.message, /pase adversarial de la 9\.8/);
+  assert.ok(!fs.existsSync(coordFile(m, 'suite-grant.json')), 'no escribió un «arrancá» que no se puede tomar');
+  // con el resultado del pase anotado, el «arrancá» se da como siempre
+  passMarker(m, 's-ana', '9.8', 30, { adversarialPasses: [result(2, 'listo')], deepReviewDone: true });
+  assert.strictEqual(grantAs(m, COORD, 's-uma').ok, true);
+  // un pase de más de una hora, o de una sesión cerrada, no frena take: tampoco el «arrancá»
+  const viejo = toy();
+  addSession(viejo, 's-ana', 'Ana');
+  passMarker(viejo, 's-ana', '9.8', 61);
+  assert.strictEqual(grantAs(viejo, COORD, 's-uma').ok, true, 'un pase de más de una hora');
+  const cerrada = toy();
+  passMarker(cerrada, 's-cerrada', '9.8', 5);
+  assert.strictEqual(grantAs(cerrada, COORD, 's-uma').ok, true, 'el pase de una sesión cerrada');
+});

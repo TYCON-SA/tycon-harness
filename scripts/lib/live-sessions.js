@@ -11,7 +11,8 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  * 1. La transcripción: cada sesión de Claude Code deja `~/.claude/projects/<carpeta-del-cwd>/<sesión>.jsonl`, y su fecha
  *    dice si se movió hace poco. Cuenta también cualquier archivo bajo `<carpeta>/<sesión>/subagents/` (los de un
  *    Workflow van más adentro, en `subagents/workflows/<wf>/`): una sesión con un pase o un revisor largo en vuelo no
- *    toca su transcripción principal y parecería muerta. «De este checkout» lo dice el cwd que anotó la transcripción
+ *    toca su transcripción principal y parecería muerta. Los subagentes se miran sólo si la principal se movió en las
+ *    últimas 24 h (`SUBAGENTS_HORIZON_MS`): lanzarlos escribe en ella. «De este checkout» lo dice el cwd que anotó la transcripción
  *    (la raíz o debajo), no el nombre de la carpeta: la de una copia `…/repo--wt-X` empieza igual que la de `…/repo`.
  * 2. El marcador del pipeline (`<estado>/active/<sesión>.json`) con `repoPath` en este checkout, aunque su transcripción
  *    esté quieta: una sesión que espera a la persona tampoco escribe.
@@ -43,6 +44,9 @@ const VENTANA_MIN_DEFAULT = 3;
 const MARKER_STALE_MS = 24 * 3600 * 1000;      // STALE_HOURS de marker.js
 const WAIT_TURN_MAX_MS = 24 * 3600 * 1000;      // WAIT_TURN_MAX_MS de story-gate-io.js
 const SUBAGENTS_MAX_DEPTH = 4;
+// los subagentes se miran sólo si la principal se movió en este plazo: lanzar un subagente escribe en la principal, y
+// recorrer los de miles de transcripciones viejas demoraba el arranque varios segundos. El mismo corte que el marcador.
+const SUBAGENTS_HORIZON_MS = 24 * 3600 * 1000;
 const ABSENT = ['ENOENT', 'ENOTDIR'];
 
 const ventanaMs = (env = process.env) => (Number(env.TYCON_SESSION_GUARD_MIN) || VENTANA_MIN_DEFAULT) * 60 * 1000;
@@ -204,7 +208,7 @@ function porTranscripcion({ raiz, extras, home, now, windowMs, selfSessionId, se
       let st; try { st = fs.statSync(p); } catch { continue; }
       let ultima = st.mtimeMs;
       let porSub = false;
-      if (subagents) {
+      if (subagents && now - ultima <= Math.max(windowMs, SUBAGENTS_HORIZON_MS)) {
         const sub = masNuevoBajo(path.join(dir, id, 'subagents'), SUBAGENTS_MAX_DEPTH);
         if (sub > ultima) { ultima = sub; porSub = true; }
       }

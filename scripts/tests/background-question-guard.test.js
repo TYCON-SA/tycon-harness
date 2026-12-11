@@ -198,10 +198,11 @@ test('T21 PreguntaNegada_LaCoordinadoraSeEnteraEnSuAviso', (t) => {
   assert.match(lineas[0], /SendMessage|mensajes/);
   assert.match(lineas[0], /hace 3 min/, 'cuánto hace que espera');
   assert.deepStrictEqual(C.questionRelayLines({ home: toy.casa }, 'ses-otra', AT + 3 * MIN), [], 'a otra sesión no se le avisa');
-  // T-463: sigue en su aviso mientras no la resuelve, y nunca dice que se le pasó a la persona
-  const tarde = C.questionRelayLines({ home: toy.casa }, COORD, AT + 20 * MIN);
-  assert.strictEqual(tarde.length, 1, JSON.stringify(tarde));
-  assert.doesNotMatch(tarde[0], /directo a la persona|le llega a la persona/);
+  // nunca dice que se le pasó a la persona
+  assert.doesNotMatch(lineas[0], /directo a la persona|le llega a la persona/);
+  // T-824: sale una sola vez; en los turnos siguientes ya no, aunque siga dentro de la hora
+  // 🔴 mutación: no anotar las dichas (vuelve a salir a los 20 min, como antes)
+  assert.deepStrictEqual(C.questionRelayLines({ home: toy.casa }, COORD, AT + 20 * MIN), [], 'una pregunta ya dicha no se repite');
   assert.deepStrictEqual(C.questionRelayLines({ home: toy.casa }, COORD, AT + 80 * MIN), [], 'después de una hora ya no sale');
 });
 

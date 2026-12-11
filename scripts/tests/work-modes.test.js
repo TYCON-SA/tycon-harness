@@ -272,8 +272,14 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // registro en la CI: detrás de su propia fecha, MODE_GATE_FROM, que nace en null)
   const RUN_MODE = 'skills/tycon-pipeline/scripts/lib/run-mode.js';
   const PORTON = 'scripts/lib/work-mode-gate.js';
-  assert.deepEqual(found['work-modes'].sort(), ['scripts/lib/work-mode-choice.js', PORTON, RUN_MODE].sort(), 'leen los modos el registro de la elección, la corrida y el portón del modo (salvo los que sólo los anotan)');
+  // step-runners.js lee de work-modes.js sólo la tabla de pasos (MODE_STEPS); el modo de la corrida lo toma de
+  // run-mode.js (`modeOf`), es decir del registro aceptado
+  const STEP_RUNNERS = 'skills/tycon-pipeline/scripts/lib/step-runners.js';
+  assert.deepEqual(found['work-modes'].sort(), ['scripts/lib/work-mode-choice.js', PORTON, RUN_MODE, STEP_RUNNERS].sort(), 'leen los modos el registro de la elección, la corrida, el portón del modo y quién hace cada paso (salvo los que sólo los anotan)');
   assert.equal(require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js')).MODE_GATE_FROM, null, 'el portón del modo está apagado de fábrica');
+  const sr = fs.readFileSync(path.join(ROOT, STEP_RUNNERS), 'utf8');
+  assert.match(sr, /require\('\.\/run-mode\.js'\)\.modeOf\(/, 'step-runners.js toma el modo de la corrida del registro, por run-mode.js');
+  assert.ok(!/readModes\(/.test(sr), 'step-runners.js no lee los modos de la organización');
   // las tres entradas del encargo, la constancia de Codex que la persona da en su terminal, la corrida y el portón del
   // modo (que usa el renglón y la tabla de claves del registro, detrás de su fecha)
   const entradas = ['scripts/lib/harness-sign.js', 'scripts/tools/coordination.js', 'skills/tycon-pipeline/scripts/lib/marker-adhoc.js', 'skills/tycon-pipeline/scripts/lib/pipeline-start.js'];
@@ -284,6 +290,66 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   assert.match(fs.readFileSync(path.join(ROOT, gancho), 'utf8'), /typeof live === 'boolean' \? live : WMC\.LIVE\b/, `${gancho} escribe detrás de LIVE`);
   // run-mode.js lee el registro con `read`, que sólo devuelve registros aceptados (vigente sale de los aceptados)
   assert.match(fs.readFileSync(path.join(ROOT, RUN_MODE), 'utf8'), /\.read\(\{/, 'run-mode.js lee el modo por `read` del registro');
+});
+
+test('T19 ValidateMode_CasillasQueNecesitan @story-9.8 @ac-17', () => {
+  // un modo sin historia no prende las casillas que necesitan una historia
+  for (const c of ['tests_first', 'mutation', 'tester_guide', 'manual_check']) {
+    const m = factory('small-change');
+    const def = WM.MODE_CHECKS.find((x) => x.id === c);
+    m.steps[def.step].on = true;
+    m.steps[def.step].checks[c] = true;
+    if (c === 'manual_check') m.steps[def.step].checks.tester_guide = true;
+    const ps = WM.validateMode(m, { key: 'chico' });
+    assert.ok(ps.some((p) => p.includes(`checks.${c}`) && /necesita una historia/.test(p)), `${c}: ${ps.join(' | ')}`);
+  }
+  // la prueba a mano necesita la guía para el tester
+  const sinGuia = factory('new-feature');
+  sinGuia.steps['live-check'].checks.manual_check = true;
+  sinGuia.steps['live-check'].checks.tester_guide = false;
+  const ps = WM.validateMode(sinGuia, { key: 'nueva' });
+  assert.ok(ps.some((p) => p.includes('checks.manual_check') && /tester_guide/.test(p) && /guía para el tester/.test(p)), ps.join(' | '));
+  for (const m of WM.FACTORY_MODES) assert.deepEqual(WM.validateMode(m, { key: m.id }), [], `${m.id} de fábrica sigue sin problemas`);
+});
+
+test('T20 WorkModes_CasillasDetrasDeRunMode @story-9.8 @ac-18', () => {
+  // las casillas de un modo las leen sólo los modos, el registro de la elección y la corrida; los frenos preguntan a
+  // run-mode.js (`checkOn`, `checkOnStamp`, `qaGuideModeFor`, `flagCheck`)
+  const SKIP = new Set(['.git', 'node_modules', '.claude']);
+  const tests = [path.join(ROOT, 'scripts', 'tests'), path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests')];
+  const LEE = /workMode\s*\.\s*checks\b|workMode\s*\[\s*['"]checks['"]|\.steps\b[^;\n]{0,80}?\.checks\b|\bsteps\s*\[[^\]\n]+\]\s*\.\s*checks\b/;
+  const quienes = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { if (!SKIP.has(e.name) && !tests.includes(p)) walk(p); continue; }
+      if (!/\.(c|m)?js$/.test(e.name)) continue;
+      if (LEE.test(fs.readFileSync(p, 'utf8'))) quienes.push(path.relative(ROOT, p).split(path.sep).join('/'));
+    }
+  };
+  walk(ROOT);
+  // work-mode-gate.js (el portón de CI del modo, 9.6) lee la copia del registro para escribir «No tuvo: …» en el
+  // pedido, como work-mode-choice.js: no es un freno que decida con el marcador
+  const PERMITIDOS = ['scripts/lib/work-mode-choice.js', 'scripts/lib/work-modes.js', 'scripts/lib/work-mode-gate.js', 'skills/tycon-pipeline/scripts/lib/run-mode.js'];
+  assert.deepEqual(quienes.filter((f) => !PERMITIDOS.includes(f)), [], 'nadie más lee las casillas de un modo');
+  const P = (f) => fs.readFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', f), 'utf8');
+  const frenos = {
+    'lib/mutation-gate.js': /checkOn\(marker, 'mutation'/,
+    'on-atdd-preedit.js': /checkOn\(marker, 'tests_first'/,
+    'lib/marker-complete-step.js': /checkOn\(marker, 'coverage_min'/,
+    'lib/marker-steps.js': /checkOnStamp\(/,
+    'lib/manual-checks.js': /checkOn\(marker, 'manual_check'/,
+    'lib/pipeline-reviewers.js': /checkOn\([^)]*'story_review'/,
+    'lib/pipeline-advisor-context.js': /checkOn\([^)]*'coverage_min'/,
+    'on-pre-commit.js': /checkOn\([^)]*'tests_first'/,
+  };
+  for (const [f, re] of Object.entries(frenos)) assert.match(P(f), re, `${f} pregunta a run-mode.js`);
+  // la ventana de permiso sólo mira si la corrida tiene modo (no lee casillas) y no carga run-mode.js: así no suma una
+  // carga a las bibliotecas del click (base-controls T115c)
+  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'), 'utf8'), /run-mode\.js['"]/, 'owner-window.js no carga run-mode.js');
+  // MODE_CHECKS no cambia de ids ni de pasos
+  assert.deepEqual(WM.MODE_CHECKS.map((c) => [c.id, c.step]), [['story_review', 'validate-story'], ['tests_first', 'implement'], ['mutation', 'run-tests'],
+    ['coverage_min', 'run-tests'], ['criteria_matrix', 'live-check'], ['tester_guide', 'live-check'], ['manual_check', 'live-check']]);
 });
 
 // T18 WorkModes_ReemplazoConNombreRepetido_VuelveElDeFabrica

@@ -222,15 +222,23 @@ function vueltasDeMain({ stateDir, story, desde = null }) {
 }
 
 /**
- * ¿La vuelta `n` la vieron entera sus revisores? Sí sólo si el marcador tiene su foto de lanzamiento con los mismos
- * sellos que la última vuelta sellada con su etiqueta (`rev-iter<n>`), y el registro de lanzamientos de la sesión
- * (`advisor-runs/<sid>.jsonl`) muestra cada revisor esperado de esa vuelta lanzado después de ese sello (lo mismo que
- * pide la vuelta sin código). Una foto tomada a mano sobre una vuelta pedida y no lanzada, o lanzada a medias, no
- * cuenta. Cualquier duda es no.
+ * ¿La vuelta `n` la vieron entera sus revisores? Sí sólo si el marcador tiene su foto con los mismos sellos que la última
+ * vuelta sellada con su etiqueta (`rev-iter<n>`), y el registro de lanzamientos de la sesión (`advisor-runs/<sid>.jsonl`)
+ * muestra cada revisor esperado de esa vuelta lanzado después de ese sello (lo mismo que pide la vuelta sin código). La
+ * foto es la de la vuelta (`iterations`, la que toma el gancho al lanzar el último revisor) o, si ésa no quedó, la que
+ * pipeline.js toma al sellarla (`fotosAlLanzar`, de esta historia): lleva los mismos sellos, y lo que prueba que la
+ * vieron entera es el registro de lanzamientos. Una foto tomada a mano sobre una vuelta pedida y no lanzada, o lanzada a
+ * medias, no cuenta. Cualquier duda es no.
  */
+function fotoDeLaVuelta(marker, n) {
+  const it = marker && marker.iterations && marker.iterations[String(n)];
+  if (it && it.sellos) return it;
+  const al = marker && marker.fotosAlLanzar && marker.fotosAlLanzar[String(n)];
+  return al && al.sellos && String(al.story) === String(marker.storyId || null) ? al : null;
+}
 function rondaVistaEntera({ stateDir, sid, marker, n }) {
   try {
-    const foto = marker && marker.iterations && marker.iterations[String(n)];
+    const foto = fotoDeLaVuelta(marker, n);
     const sellos = foto && foto.sellos;
     if (!sellos || typeof sellos !== 'object') return false;
     const ft = require('./frozen-tree.js');
@@ -297,4 +305,4 @@ function linea({ n, max, abiertos: ab, noMirado }) {
   return `${n} ${n === 1 ? 'vuelta' : 'vueltas'} de revisores (tope ${max}); quedó abierto: ${partes.length ? partes.join('; ') : 'nada'}.`;
 }
 
-module.exports = { FABRICA, MINIMO, MAXIMO, PREFIJOS_FABRICA, delYaml, tope, topeSinMaquina, prefijos, clase, abiertos, hallazgosDe, vueltas, lanzada, extras, vueltasDeMain, rondaVistaEntera, avisoDelTope, juezDeLaVuelta, resumen, linea };
+module.exports = { FABRICA, MINIMO, MAXIMO, PREFIJOS_FABRICA, delYaml, tope, topeSinMaquina, prefijos, clase, abiertos, hallazgosDe, vueltas, lanzada, extras, vueltasDeMain, fotoDeLaVuelta, rondaVistaEntera, avisoDelTope, juezDeLaVuelta, resumen, linea };

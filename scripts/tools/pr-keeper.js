@@ -23,7 +23,7 @@
  *   conflict   choca con su destino
  *   behind     le falta lo último de su destino (la regla de la rama pide estar al día)
  *   ci-red     sus comprobaciones de la punta están en rojo
- *   codeql     su análisis de seguridad está en rojo
+ *   codeql     su análisis de CodeQL está en rojo: una alerta de seguridad o un hallazgo de calidad nuevo
  * LO QUE ARREGLA SOLO (fase 2), con la capa de plataforma y sin correr nada en la máquina:
  *   · le falta lo último de su destino y no choca: lo trae en la plataforma (`change-request.update`, sólo con la punta
  *     que vio). Si el pedido lleva una constancia de cambio de control (las rutas de la lista `approvals` del inventario
@@ -47,6 +47,9 @@
  * terminó) no procesa la foto vieja como de ahora; un repo que la lectura no trae, o cuya plataforma no lista pedidos, se
  * nombra. Callar se leería como «no hay nada».
  *
+ * LA PAUSA DE LAS FIRMAS: mientras el dueño firma, el freno de firmas le pide una pausa y el cuidador saltea sus vueltas
+ * hasta que vence (scripts/lib/pr-keeper-pause.js). Así no hay que pararlo para firmar.
+ *
  * UNO POR MÁQUINA: `run` toma el puesto de la máquina de una vez (`keeper.lock`, creado con un enlace que falla si ya
  * existe) y, con el puesto de otro proceso vivo, sale sin hacer nada; el de un proceso muerto lo toma. Su latido va en
  * `keeper.json`. Lo lanza la coordinadora confirmada, de fondo (su turno le dice el comando cuando no corre), y termina
@@ -64,6 +67,7 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
+const PAUSA = require(path.join(ROOT, 'scripts', 'lib', 'pr-keeper-pause.js'));
 const { stateDir } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
 
 // cada 9 minutos: la foto queda siempre por debajo de los 10 que el aviso da por vigentes
@@ -160,14 +164,14 @@ const SEGUIR = {
   conflict: (p) => `traé ${limpio(p.baseBranch || 'main', 60)} a su rama y resolvé el choque`,
   behind: (p) => `traé ${limpio(p.baseBranch || 'main', 60)} a su rama`,
   'ci-red': () => 'mirá qué comprobación falló en su punta',
-  codeql: () => 'mirá la alerta en su punta',
+  codeql: () => 'mirá la alerta o el aviso de calidad en su punta',
 };
 
 const QUE = {
   conflict: 'choca con su destino',
   behind: 'le falta lo último de su destino',
   'ci-red': 'tiene sus comprobaciones en rojo',
-  codeql: 'tiene su análisis de seguridad en rojo',
+  codeql: 'tiene su análisis de CodeQL en rojo',
 };
 
 /** Las causas de un pedido abierto, en el orden en que se avisan. Un borrador o uno de un bot no avisa nada. */
@@ -509,7 +513,9 @@ async function run({ home = os.homedir(), intervalo = INTERVALO_S, coordinadora,
   if (m && m.otra) return { code: 0, text: `el cuidador de pedidos de la organización corre en la máquina ${m.designada} (coordination.pr_keeper_machine): en ésta no lanzo otro` };
   if (!reserve({ home })) return { code: 0, text: `ya hay un cuidador en esta máquina (proceso ${duenoDelPuesto(home) || 'sin leer'}): no lanzo otro` };
   const hayCoordinadora = coordinadora || (() => Boolean(require(path.join(__dirname, 'coordination.js')).confirmedCoordinator(home)));
-  latir(home, intervalo, { startedAt: new Date().toISOString() });
+  // `respetaPausa` con el propio número de proceso: el freno de firmas deja firmar sólo con un cuidador que mira la pausa
+  // (uno de una versión anterior hereda el campo del archivo, pero no su número)
+  latir(home, intervalo, { startedAt: new Date().toISOString(), respetaPausa: process.pid });
   const soltar = () => {
     try { const k = leerJson(latidoDe(home)); if (k && k.pid === process.pid) fs.rmSync(latidoDe(home), { force: true }); } catch { /* vence solo */ }
     try { if (duenoDelPuesto(home) === process.pid) fs.rmSync(puestoDe(home), { force: true }); } catch { /* lo toma el próximo */ }
@@ -519,8 +525,19 @@ async function run({ home = os.homedir(), intervalo = INTERVALO_S, coordinadora,
   try {
     for (let i = 0; i < vueltas; i++) {
       if (duenoDelPuesto(home) !== process.pid) return { code: 0, text: 'otro proceso tomó el puesto del cuidador: termino' };
-      const r = await vuelta(home);
-      latir(home, intervalo, { lastPass: { at: new Date().toISOString(), ok: r.ok, problems: r.problems.slice(0, 5), open: r.open, notices: r.notices } });
+      // con el dueño firmando, la vuelta espera a la siguiente (T-831, scripts/lib/pr-keeper-pause.js): una vuelta trae main
+      // o encola, y eso cambiaría lo firmado
+      const entra = PAUSA.entrar({ home });
+      if (!entra.ok) {
+        latir(home, intervalo, { paused: { at: new Date().toISOString(), why: entra.motivo } });
+        // pausado, espera a que venza la pausa y no una vuelta entera más
+        const falta = PAUSA.hasta({ home }) - Date.now();
+        if (Number.isFinite(falta) && falta > 0 && falta < intervalo * 1000 && i + 1 < vueltas) { await sleep(falta + 1000); continue; }
+      } else {
+        let r;
+        try { r = await vuelta(home); } finally { PAUSA.salir({ home }); }
+        latir(home, intervalo, { paused: null, lastPass: { at: new Date().toISOString(), ok: r.ok, problems: r.problems.slice(0, 5), open: r.open, notices: r.notices } });
+      }
       let hay = false;
       try { hay = hayCoordinadora(); } catch { hay = false; }
       sinCoordinadora = hay ? 0 : sinCoordinadora + 1;
@@ -537,12 +554,14 @@ function status({ home = os.homedir(), now = Date.now() } = {}) {
   const latido = leerJson(latidoDe(home));
   let prs = [];
   try { prs = fs.readdirSync(prsDe(home)).filter((f) => f.endsWith('.json')).map((f) => leerJson(path.join(prsDe(home), f))).filter(Boolean); } catch { /* sin pedidos */ }
-  return { alive: k, lastPass: latido && latido.lastPass ? latido.lastPass : null, prs };
+  return { alive: k, lastPass: latido && latido.lastPass ? latido.lastPass : null, paused: latido && latido.paused && typeof latido.paused === 'object' ? latido.paused : null, prs };
 }
 
 function statusText(s) {
   const out = [s.alive ? `cuidador de pedidos: corre (proceso ${s.alive.pid}, último latido ${s.alive.beatAt})` : 'cuidador de pedidos: no corre'];
   if (s.lastPass) out.push(`última vuelta: ${s.lastPass.at}${s.lastPass.ok ? '' : ` con problemas: ${(s.lastPass.problems || []).join(' · ')}`}`);
+  // la vuelta salteada: por la firma del dueño, o porque no pudo anotarla (scripts/lib/pr-keeper-pause.js)
+  if (s.paused) out.push(`vuelta salteada a las ${s.paused.at}: ${s.paused.why}`);
   for (const e of s.prs.filter((x) => x.state === 'open').sort((a, b) => String(a.repo).localeCompare(String(b.repo)) || a.number - b.number)) {
     out.push(`  ${e.repo}#${e.number}${e.draft ? ' (borrador)' : ''}: ${e.causes && e.causes.length ? e.causes.join(', ') : 'sin novedad'} · ${e.branch}`);
   }

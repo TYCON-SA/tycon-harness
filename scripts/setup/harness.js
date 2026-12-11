@@ -3545,7 +3545,7 @@ function cmdStartup(ctx) {
     // 2. update según la política (y sin salir a la red si se miró hace poco: 10 min en auto, 6 horas en ask)
     const treeBefore = mod('sources').head(tree, { env: ctx.env });
     if (state.mode === 'developer') log(`startup: modo desarrollador (${tree}): no se actualiza`);
-    else if (!policy.enabled) log('startup: TYCON_UPDATE=0: sin actualización');
+    else if (!policy.enabled) log(`startup: ${mod('channel').offText(policy)}: sin actualización`);
     else if (policy.errors.length) { /* ya anotado */ }
     else if (repointHeld) log('startup: el clon de skills no pudo pasar (la llave update.skills_source): no se actualiza ninguna fuente en este arranque');
     else {
@@ -3631,6 +3631,8 @@ function cmdStartup(ctx) {
     // una herramienta instalada y sin enchufar: se dice en cada arranque, sin pisar otro
     // aviso; se enchufa en la próxima instalación, no sola
     { const tn = toolNotice(ctx, tree, state); if (tn) notice = notice ? `${notice} · ${tn}` : tn; }
+    // la pausa para pruebas (TYCON_UPDATE_PAUSE_UNTIL): puesta y cuándo vence, o por qué no se usa, en cada arranque
+    { const C = mod('channel'); notice = C.withoutPauseLine(notice); const pl = C.pauseLine(policy); if (pl) notice = notice ? `${notice} · ${pl}` : pl; }
     // el aviso de finales de línea de este arranque (árbol sucio, o el paso falló), al final y sin pisar otro
     if (ctx.eolNotice) notice = notice ? `${notice} · finales de línea: ${ctx.eolNotice}` : `finales de línea: ${ctx.eolNotice}`;
     // el Node del arnés: mientras no lo pudo bajar, se dice en cada arranque, sin pisar otro aviso
@@ -3738,6 +3740,7 @@ function cmdUpdate(ctx) {
     const policy = policyOf(ctx, state.tree);
     if (policy.errors.length) return { code: 2, lines: [`harness.js update: la política de actualización está mal escrita: ${policy.errors.join(' · ')}`] };
     // TYCON_UPDATE=0 apaga del todo: tampoco --yes actualiza
+    if (!policy.enabled && mod('channel').pausedOnly(policy)) return { code: 0, lines: [`la actualización está ${mod('channel').offText(policy)}: sacá la variable para actualizar ya`] };
     if (!policy.enabled) return { code: 0, lines: ['TYCON_UPDATE=0: la actualización está apagada del todo (sacá la variable para actualizar)'] };
     const mode = ctx.opts['dry-run'] ? 'dry-run' : (policy.apply === 'ask' && !ctx.opts.yes && asked !== true ? 'check' : 'apply');
     // con la política en `ask`, `--yes` es la decisión de una PERSONA: pide una terminal. Sin ella —la herramienta
@@ -4323,8 +4326,9 @@ function cmdDoctor(ctx) {
     else add('ok', `el lugar ${linkPath(ctx.home)} → ${tree}`);
     const policy = policyOf(ctx, tree);
     if (policy.errors.length) add('fail', `política de actualización mal escrita: ${policy.errors.join(' · ')}`);
-    else add('ok', `política: canal ${policy.channel} (${policy.origins.channel}) · aplicación ${policy.apply} (${policy.origins.apply})${policy.enabled ? '' : ' · TYCON_UPDATE=0'}`);
+    else add('ok', `política: canal ${policy.channel} (${policy.origins.channel}) · aplicación ${policy.apply} (${policy.origins.apply})${policy.enabled ? '' : ` · ${mod('channel').offText(policy)}`}`);
     if (fixedLine(policy)) add('ok', fixedLine(policy));
+    if (mod('channel').pauseLine(policy)) add('ok', mod('channel').pauseLine(policy));
     for (const it of mod('release').doctorItems(ctx, state, { fetch: Boolean(ctx.opts.fetch), channel: policy.errors.length ? null : policy.channel })) add(it.level, it.text);
     // el clon que esta máquina MANTIENE. Los avisos de los nocturnos no leen de ahí: leen
     // del clon de MANTENIMIENTO (`paths.maintainers`, scripts/lib/night-data.js), que esta misma orden nombra más abajo
@@ -4413,7 +4417,7 @@ function cmdDoctor(ctx) {
   if (separate && !(state.repoint && state.repoint.applied) && skillsKey !== 'unified') add('ok', `dos clones: en transición — el árbol ya trae skills/ y agents/, y esta máquina sigue leyéndolas de ${separate} (su clon de agent-skills); nada se mueve hasta que la llave update.skills_source pase a «unified»`);
   // quién hace una mudanza pendiente: el próximo arranque, salvo que la política diga otra cosa
   const repointWhen = state.mode === 'developer' ? 'en modo desarrollador el mecanismo no lo mueve (harness.js link --managed)'
-    : !policy.enabled ? 'con TYCON_UPDATE=0 la actualización está apagada: no lo mueve nadie'
+    : !policy.enabled ? `con ${mod('channel').offText(policy)} la actualización está apagada: no lo mueve nadie`
       : policy.apply !== 'auto' ? `la política es «ask»: aplicalo con ${applyHint}` : null;
   for (const it of RP ? RP.doctorItems(state, skillsKey, { health: env.TYCON_HARNESS_HEALTH === '1', when: repointWhen, env }) : []) add(it.level, it.text);
   // el aplicador
@@ -4554,8 +4558,9 @@ function cmdDoctor(ctx) {
     // un solo criterio de «público»: el origen fijado del arnés está en la lista que trae el árbol. Con otro remoto
     // —un clon interno, o una copia servida desde otro lado— los dos canales son `main` sin reescritura, y se dice
     const publicCopy = isPublicCopy(ctx, state);
-    add('ok', `política: canal ${policy.channel} (${policy.origins.channel}) · aplicación ${policy.apply} (${policy.origins.apply})${policy.enabled ? '' : ' · TYCON_UPDATE=0'}${publicCopy ? '' : ` · ${NOT_PUBLIC_NOTE}`}`);
+    add('ok', `política: canal ${policy.channel} (${policy.origins.channel}) · aplicación ${policy.apply} (${policy.origins.apply})${policy.enabled ? '' : ` · ${mod('channel').offText(policy)}`}${publicCopy ? '' : ` · ${NOT_PUBLIC_NOTE}`}`);
     if (fixedLine(policy)) add('ok', fixedLine(policy));
+    if (mod('channel').pauseLine(policy)) add('ok', mod('channel').pauseLine(policy));
     // «una máquina del equipo sin el perfil» sólo en un clon INTERNO de verdad: un árbol que no trae la lista de remotos
     // públicos (la deja el exportador en la copia). Un fork de la copia, o la copia servida desde una carpeta local, trae
     // la lista y su remoto no está en ella: no es una máquina del equipo, y arriba ya se dijo que su remoto no es el

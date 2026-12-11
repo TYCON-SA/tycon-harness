@@ -67,6 +67,10 @@
 // repo sin análisis o una plataforma sin la operación se callan; una lectura que falló es «no medido», y sin foto de las
 // últimas 24 h también.
 //
+// LOS HALLAZGOS DE CALIDAD ABIERTOS EN MAIN, en la misma foto (`quality-findings.list`): la plataforma puede darlos sólo de
+// la rama principal, y el chequeo de antes de encolar sólo ve los que el análisis del pedido anota en sus renglones. Con
+// main en cero, cualquiera es nuevo: el renglón nombra el más nuevo, que apunta al último pedido que entró.
+//
 // EL CUIDADOR DE PEDIDOS (scripts/tools/pr-keeper.js): con uno vivo en la máquina, la lectura de fondo la hace él en cada
 // vuelta. El arranque y el turno de la coordinadora leen su foto de hoy sin salir a la red ni lanzar otra lectura, y el
 // arranque dice de hace cuánto es si pasó de 10 minutos. Sin cuidador vivo, todo sigue como arriba.
@@ -257,12 +261,19 @@ const propiosDe = (dir) => path.join(dir, 'own-prs.json');
 const afueraDe = (dir) => path.join(dir, 'outside-contributions.json');
 const alertasDe = (dir) => path.join(dir, 'main-security-alerts.json');
 
-/** Las alertas abiertas en la rama principal de cada repo, por la capa: `{ at, lecturas: { <repo>: respuesta } }`. */
+/**
+ * Las alertas abiertas y los hallazgos de calidad abiertos en la rama principal de cada repo, por la capa:
+ * `{ at, lecturas: { <repo>: respuesta }, calidad: { <repo>: respuesta } }`.
+ */
 async function leerAlertas(repos, tree, ahora) {
   const platform = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'));
   const lecturas = {};
-  for (const repo of repos) lecturas[claveDe(repo)] = await platform.run('security-alerts.list', {}, { env: process.env, repo, tree });
-  return { at: new Date(ahora).toISOString(), lecturas };
+  const calidad = {};
+  for (const repo of repos) {
+    lecturas[claveDe(repo)] = await platform.run('security-alerts.list', {}, { env: process.env, repo, tree });
+    calidad[claveDe(repo)] = await platform.run('quality-findings.list', {}, { env: process.env, repo, tree });
+  }
+  return { at: new Date(ahora).toISOString(), lecturas, calidad };
 }
 
 /**
@@ -290,6 +301,24 @@ function lineasDeAlertas(repos, dir, ahora) {
     const lugar = `${limpio(a.path, 160)}${Number.isInteger(a.line) ? `:${a.line}` : ''}`;
     lineas.push(`⚠️ main de ${nombre}: ${n} ${n > 1 ? 'alertas de seguridad abiertas' : 'alerta de seguridad abierta'} — #${Number(a.number)} ${limpio(a.rule, 80)} en ${lugar}`
       + `${Number.isFinite(desde) ? ` (hace ${haceDe(ahora - desde)})` : ''}${n > 1 ? ` y ${n - 1} más` : ''}. El chequeo de antes de encolar no ${n > 1 ? 'las' : 'la'} ve: se arregla con un pedido`);
+  }
+  // los hallazgos de calidad: una foto de antes de que se leyeran no los trae, y entonces no se dice nada
+  for (const repo of foto.calidad ? repos : []) {
+    const x = foto.calidad[claveDe(repo)];
+    if (!x || x.reason === 'no_soportado' || x.reason === 'sin_plataforma') continue;
+    const nombre = limpio(repo.repo, 60);
+    if (!x.ok) { lineas.push(`hallazgos de calidad de main: no medido en ${nombre} (${motivoBreve(x)})`); continue; }
+    if (!Array.isArray(x.value)) { lineas.push(`hallazgos de calidad de main: no medido en ${nombre} (la lectura no trajo una lista)`); continue; }
+    // el más nuevo primero: es el que metió el último pedido que entró
+    const abiertos = x.value.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.number - a.number);
+    if (!abiertos.length) continue;
+    const [h] = abiertos;
+    const n = abiertos.length;
+    const desde = Date.parse(h.createdAt);
+    const lugar = `${limpio(h.path, 160)}${Number.isInteger(h.line) ? `:${h.line}` : ''}`;
+    // la lectura trae una página de 100: llena, puede haber más
+    lineas.push(`⚠️ main de ${nombre}: ${n >= 100 ? '100 o más' : n} ${n > 1 ? 'hallazgos de calidad abiertos' : 'hallazgo de calidad abierto'} — el más nuevo, #${Number(h.number)} ${limpio(h.rule, 80)} en ${lugar}`
+      + `${Number.isFinite(desde) ? ` (hace ${haceDe(ahora - desde)})` : ''}${n > 1 ? ` y ${n - 1} más` : ''}. El chequeo de antes de encolar no ${n > 1 ? 'los' : 'lo'} vio: se arregla con un pedido`);
   }
   return { vieja: false, lineas };
 }
@@ -550,7 +579,63 @@ function reglaSinAnalisis(repos, leidas) {
  * `lecturaDeHace` (`{ <repo>: ms }`): los repos leídos de una foto de más de FOTO_MS. De ésos no se afirma que el pedido
  * sigue fuera de la cola: pudo entrar después de la foto, y en un repo con cola GitHub no trae el auto-merge.
  */
-function verdesSinEntrar(repos, leidas, previo, ahora, minutos = verdeMin(), { lecturaDeHace = {}, prioridades = {}, retenidos = {} } = {}) {
+/**
+ * `(repo, pedido) => true | false | null`: ¿la rama del pedido está en el clon de este repo en esta máquina
+ * (`<raíz de los repos>/<repo>`; un puesto comparte las ramas con su clon)? null si no se sabe (sin el clon, sin git):
+ * entonces se avisa igual.
+ */
+function ramaDeEstaMaquina({ reposRoot = null, run = spawnSync } = {}) {
+  return (repo, p) => {
+    const rama = p && typeof p.sourceBranch === 'string' ? p.sourceBranch : '';
+    if (!reposRoot || !rama || !repo || !repo.repo || /^-|\.\.|[\s~^:?*[\\]/.test(rama)) return null;
+    const clon = path.join(reposRoot, String(repo.repo));
+    if (!fs.existsSync(path.join(clon, '.git'))) return null;
+    const r = run('git', ['-C', clon, 'rev-parse', '--verify', '-q', `refs/heads/${rama}`], { windowsHide: true, stdio: 'ignore', timeout: 5000 });
+    if (r.error || (r.status !== 0 && r.status !== 1)) return null;
+    return r.status === 0;
+  };
+}
+/** La raíz de los repos de esta máquina (scripts/lib/repos-root.js), o null si no se sabe. */
+function raizDeLosRepos() {
+  try { const r = require(path.join(ROOT, 'scripts', 'lib', 'repos-root.js')).resolveReposRoot(); return (r && r.root) || null; } catch { return null; }
+}
+
+// LA ESPERA A PROPÓSITO: un pedido listo que no se encola a propósito (espera a otro, o una firma) se marca con su motivo
+// y un plazo de hasta un día, y el aviso de «listo sin encolar» calla hasta que vence: `--hold <org/repo> <número>
+// --reason "<motivo>" --hours <h>`, y `--unhold <org/repo> <número>` la saca. Va en `ready-pr-holds.json`.
+const esperasDe = (dir) => path.join(dir, 'ready-pr-holds.json');
+const ESPERA_MAX_HORAS = 24;
+/** Las esperas vigentes: `{ '<repo>#<n>': { motivo, hasta, at } }`. Un archivo que no se lee no calla ninguna. */
+function leerEsperas(dir, ahora = Date.now()) {
+  const g = leerJson(esperasDe(dir));
+  if (!g || typeof g !== 'object' || Array.isArray(g)) return {};
+  const out = {};
+  // el tope de un día se mira también al leer: una espera escrita a mano con un plazo más largo no calla
+  for (const [k, v] of Object.entries(g)) {
+    if (!v || typeof v.motivo !== 'string' || !v.motivo.trim()) continue;
+    const hasta = Date.parse(v.hasta);
+    const desde = Date.parse(v.at);
+    if (hasta > ahora && Number.isFinite(desde) && desde <= ahora && hasta - desde <= ESPERA_MAX_HORAS * HORA_MS) out[k] = v;
+  }
+  return out;
+}
+/** Anota (o con `horas: null`, saca) la espera a propósito de `clave`. `{ ok, motivo? }`. */
+function esperarAProposito({ dir, clave, motivo, horas, ahora = Date.now(), sacar = false }) {
+  if (!/^[^#\s]+#\d+$/.test(String(clave || ''))) return { ok: false, motivo: 'va con <org/repo> <número>' };
+  const todas = leerEsperas(dir, ahora);
+  if (sacar) delete todas[clave];
+  else {
+    if (!String(motivo || '').trim()) return { ok: false, motivo: 'la espera va con su motivo (--reason)' };
+    const h = Number(horas);
+    if (!(h > 0 && h <= ESPERA_MAX_HORAS)) return { ok: false, motivo: `el plazo va en horas, de más de 0 a ${ESPERA_MAX_HORAS} (--hours)` };
+    todas[clave] = { motivo: limpio(motivo, 200), hasta: new Date(ahora + h * HORA_MS).toISOString(), at: new Date(ahora).toISOString(),
+      por: process.env.CLAUDE_CODE_SESSION_ID || process.env.CODEX_SESSION_ID || null };
+  }
+  try { escribirJson(esperasDe(dir), todas); } catch (e) { return { ok: false, motivo: `no pude guardar la espera (${e.code || e.message})` }; }
+  return { ok: true };
+}
+
+function verdesSinEntrar(repos, leidas, previo, ahora, minutos = verdeMin(), { lecturaDeHace = {}, prioridades = {}, retenidos = {}, esperas = {}, esPropio = null } = {}) {
   const trabados = [];
   const estado = {};
   for (const repo of repos) {
@@ -575,6 +660,11 @@ function verdesSinEntrar(repos, leidas, previo, ahora, minutos = verdeMin(), { l
       // el de prioridad no espera los minutos
       const prio = azure ? null : prioridades[k] || null;
       if (ms < minutos * 60000 && !prio) continue;
+      // el de otra máquina lo avisa su máquina, y uno que espera a propósito calla hasta que vence su espera (el reloj sigue)
+      // el de prioridad avisa igual: retiene a los demás de su repo, y esperarlo a propósito los dejaría trabados. Una rama
+      // que ya no está en el clon (borrada después de empujar) da «de otra máquina»: el límite de esta señal
+      const espera = esperas[k];
+      if (!prio && ((espera && Date.parse(espera.hasta) > ahora) || (typeof esPropio === 'function' && esPropio(repo, p) === false))) continue;
       const creado = Date.parse(p.createdAt);
       const vieja = lecturaDeHace[base];
       // en Azure la lista no trae sus controles: «limpio» sólo dice que no choca, así que no se afirma que está listo.
@@ -930,7 +1020,7 @@ function coordinatorLines({ home = os.homedir(), tree = path.resolve(process.env
   // los pedidos con prioridad y lo que retienen; si no se puede leer, se dice y no cuenta
   let ret = { prioridades: {}, porRepo: {}, lineas: [], problemas: [] };
   try { ret = retencion({ dir, casa: home, repos: declarados.repos, leidas: foto.lecturas, ahora: now }); } catch (e) { ret.problemas = [`no pude leer la prioridad de los pedidos (${limpio(e.message, 120)})`]; }
-  let { trabados: segunLaFoto, estado } = verdesSinEntrar(declarados.repos, foto.lecturas, previo, now, verdeMin(), { lecturaDeHace, prioridades: ret.prioridades, retenidos: ret.porRepo });
+  let { trabados: segunLaFoto, estado } = verdesSinEntrar(declarados.repos, foto.lecturas, previo, now, verdeMin(), { lecturaDeHace, prioridades: ret.prioridades, retenidos: ret.porRepo, esperas: leerEsperas(dir, now), esPropio: ramaDeEstaMaquina({ reposRoot: raizDeLosRepos() }) });
   // la foto vale FOTO_MS: uno que entró a la cola después de ella saldría como afuera en cada turno. Antes de decirlo se
   // pregunta por la cola de esos (una consulta); si no contesta, se avisa como antes
   // también los pedidos con prioridad que retienen: uno con auto-merge no está entre los trabados y puede haber entrado
@@ -947,7 +1037,7 @@ function coordinatorLines({ home = os.homedir(), tree = path.resolve(process.env
       const sigue = (ret.porRepo[b].siguientes || []).find((h) => !adentro(h));
       if (sigue) ret.porRepo[b] = sigue; else delete ret.porRepo[b];
     }
-    ({ trabados: segunLaFoto, estado } = verdesSinEntrar(declarados.repos, foto.lecturas, previo, now, verdeMin(), { lecturaDeHace, prioridades: ret.prioridades, retenidos: ret.porRepo }));
+    ({ trabados: segunLaFoto, estado } = verdesSinEntrar(declarados.repos, foto.lecturas, previo, now, verdeMin(), { lecturaDeHace, prioridades: ret.prioridades, retenidos: ret.porRepo, esperas: leerEsperas(dir, now), esPropio: ramaDeEstaMaquina({ reposRoot: raizDeLosRepos() }) }));
   }
   const trabados = cola ? segunLaFoto.filter((t) => !(t.nodeId && cola.get(t.nodeId) === true)) : segunLaFoto;
   let problem = sinLeer.length ? avisoSinLeer(dir, sinLeer, tree, now) : null;
@@ -1044,7 +1134,7 @@ async function main() {
   let ret = { prioridades: {}, porRepo: {}, lineas: [], problemas: [] };
   try { ret = retencion({ dir, casa: os.homedir(), repos: declarados.repos, leidas, ahora }); } catch (e) { ret.problemas = [`no pude leer la prioridad de los pedidos (${limpio(e.message, 120)})`]; }
   for (const p of ret.problemas) console.log(`pedidos con prioridad: ${limpio(p, 200)}`);
-  const verdes = verdesSinEntrar(declarados.repos, leidas, previo, ahora, verdeMin(), { lecturaDeHace, prioridades: ret.prioridades, retenidos: ret.porRepo });
+  const verdes = verdesSinEntrar(declarados.repos, leidas, previo, ahora, verdeMin(), { lecturaDeHace, prioridades: ret.prioridades, retenidos: ret.porRepo, esperas: leerEsperas(dir, ahora), esPropio: ramaDeEstaMaquina({ reposRoot: raizDeLosRepos() }) });
   Object.assign(estado, verdes.estado);
   // los de prioridad, delante de todos
   trabados.push(...verdes.trabados.map((t) => (t.prioridad ? { ...t, ms: Number.MAX_SAFE_INTEGER, creado: -Infinity } : t)));
@@ -1079,8 +1169,17 @@ async function main() {
 
 // Si algo falla después de saber que el repo aplica, se dice; antes, se calla. El arranque nunca se rompe.
 let aplica = false;
-module.exports = { retencion, colaEnVivo, reposDelArnes, refrescar, lecturaIncompleta, lecturas, conLaFotoAnterior, verdesSinEntrar, analisisNoVerde, reglaSinAnalisis, coordinatorLines, comandoParaEncolar, leerPropios, llamadaDe, salidaDe, paraReencolar, reencolar, reencolarLosListos };
-if (require.main !== module) { /* lo usa la coordinadora: no corre el arranque */ } else if (process.argv[2] === '--refresh') {
+module.exports = { ramaDeEstaMaquina, leerEsperas, esperarAProposito, retencion, colaEnVivo, reposDelArnes, refrescar, lecturaIncompleta, lecturas, conLaFotoAnterior, verdesSinEntrar, analisisNoVerde, reglaSinAnalisis, coordinatorLines, comandoParaEncolar, leerPropios, llamadaDe, salidaDe, paraReencolar, reencolar, reencolarLosListos };
+if (require.main !== module) { /* lo usa la coordinadora: no corre el arranque */ } else if (process.argv[2] === '--hold' || process.argv[2] === '--unhold') {
+  // la espera a propósito: `--hold <org/repo> <número> --reason "<motivo>" --hours <h>` · `--unhold <org/repo> <número>`
+  const a = process.argv.slice(3);
+  const opcion = (n) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : undefined; };
+  const sacar = process.argv[2] === '--unhold';
+  const r = esperarAProposito({ dir: stateDirOf(os.homedir()), clave: `${a[0] || ''}#${a[1] || ''}`, motivo: opcion('--reason'), horas: opcion('--hours'), sacar });
+  if (!r.ok) { process.stderr.write(`stuck-pr-notice: ${r.motivo}: no anoté nada.\n`); process.exit(2); }
+  process.stdout.write(sacar ? `pedido ${a[1]} (${a[0]}): ya no espera a propósito.\n` : `pedido ${a[1]} (${a[0]}): espera a propósito por ${opcion('--hours')} h («${opcion('--reason')}»); el aviso de listo sin encolar calla hasta entonces.\n`);
+  process.exit(0);
+} else if (process.argv[2] === '--refresh') {
   refrescar(path.resolve(process.argv[3] || ROOT)).catch(() => { /* la próxima lo intenta otra vez */ }).finally(() => process.exit(0));
 } else main().catch((e) => {
   if (aplica) { try { console.log(`pedidos trabados: no medido (${limpio((e && e.message) || e, 160)})`); } catch { /* nada más que hacer */ } }

@@ -108,22 +108,47 @@ test('T669e Observer_Ollama_DefaultsToItsOwnPost @t-669', async () => {
   } finally { server.closeAllConnections(); await new Promise((r) => server.close(r)); }
 });
 
-test('T669f Observer_Ollama_OwnPostCutsAt50MB @t-669', async () => {
-  // 🔴 mutación: el POST propio junta la respuesta sin tope (el curl de antes cortaba a los 50 MB): un servidor que no corta
-  // llenaría la memoria hasta el corte de 600 s
+test('T669f Observer_Ollama_OwnPostCutsAt50MB_WithoutRetry @t-669 @t-727', async () => {
+  // 🔴 mutación: el POST propio junta la respuesta sin tope (el curl de antes cortaba a los 50 MB), o el corte vuelve como
+  // falla de red y la llamada común lo reintenta tres veces, o el error no dice la causa
   const http = require('http');
+  const { spawn } = require('child_process');
   const chunk = Buffer.alloc(1024 * 1024, 0x20);
+  let requests = 0;
   const server = http.createServer((req, res) => {
+    requests += 1;
     req.resume();
     req.on('end', () => {
       res.writeHead(200, { 'content-type': 'application/json' });
       let sent = 0;
       const pump = () => { while (sent < 52) { sent += 1; if (!res.write(chunk)) { res.once('drain', pump); return; } } res.end(); };
+      res.on('error', () => {});
       pump();
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}`;
   try {
-    await assert.rejects(OBSERVER.postSinCorte(`http://127.0.0.1:${server.address().port}`, { method: 'POST', body: '{}' }), /pasó 52428800 bytes/);
+    const cut = await OBSERVER.postSinCorte(url, { method: 'POST', body: '{}' });
+    assert.deepStrictEqual([cut.ok, cut.status, cut.cortado], [false, 413, true], 'el corte vuelve como un rechazo, no como falla de red');
+    requests = 0;
+    const script = `require(${JSON.stringify(path.join(ROOT, 'scripts', 'instincts', 'instinct-observer.js'))}).callModel('p', 'ollama').then((t) => process.stdout.write('OK ' + t), (e) => { process.stdout.write('ERR ' + e.message); })`;
+    const child = spawn(process.execPath, ['-e', script], { env: { ...process.env, TYCON_OLLAMA_URL: url, TYCON_NIGHTLY_RETRY_WAIT_MS: '0' }, windowsHide: true });
+    let out = '';
+    child.stdout.on('data', (c) => { out += c; });
+    await new Promise((r) => child.on('close', r));
+    assert.strictEqual(out, 'ERR ollama call failed (la respuesta pasó 52428800 bytes)');
+    assert.strictEqual(requests, 1, 'no se reintenta');
   } finally { server.closeAllConnections(); await new Promise((r) => server.close(r)); }
+});
+
+test('T669g Observer_Ollama_EmptyReplyIsNoProposals @t-669 @t-727', async () => {
+  // 🔴 mutación: una respuesta vacía del modelo («nada para proponer») hace salir al observador con error, o una
+  // respuesta ilegible pasa como vacía
+  const empty = recorder({ message: { content: '  ' }, done_reason: 'stop' });
+  assert.strictEqual(await OBSERVER.callModel('p', 'ollama', { fetchImpl: empty.fn }), '');
+  const reply = (status, text) => ({ ok: status >= 200 && status < 300, status, text: async () => text });
+  await assert.rejects(OBSERVER.callModel('p', 'ollama', { fetchImpl: async () => reply(200, '{ roto') }), /ollama call failed \(respuesta_ilegible\)/);
+  const cut = recorder({ message: { content: '' }, done_reason: 'length' });
+  await assert.rejects(OBSERVER.callModel('p', 'ollama', { fetchImpl: cut.fn }), /ollama call failed/, 'vacía por largo no es «sin propuestas»');
 });

@@ -3,7 +3,9 @@
  * manual-checks — una persona marca cada criterio de la guía del tester como probado a mano, si la organización lo pide.
  *
  * La opción es `qa.manual_check` del perfil del equipo (`required` = se pide; `off` o sin valor = no). Vale sólo desde el
- * perfil: una variable o el archivo de la máquina los puede escribir el agente, que así se apagaría el freno.
+ * perfil: una variable o el archivo de la máquina los puede escribir el agente, que así se apagaría el freno. Con una
+ * corrida en un modo de trabajo, manda la casilla `manual_check` del modo (lib/run-mode.js) y la opción no se mira:
+ * `pedida({ marker })` es la única que decide, y la usan el freno, la muestra, la marca y el informe de la guía.
  *
  * La marca es de quien probó: la aprueba en la ventana de permiso al correr `marker.js mark-tested`, o la firma en su
  * terminal (`--terminal`). La muestra le dice qué va a marcar:
@@ -48,6 +50,16 @@ function prendida({ env = process.env, home = os.homedir(), arnes = raizDelArnes
   }
   const v = r.valores && r.valores.qa ? r.valores.qa.manual_check : undefined;
   return { prendida: v === 'required' };
+}
+
+/**
+ * ¿Se pide la marca a mano en esta corrida? Con un modo de trabajo en el marcador, la casilla `manual_check` (sin mirar
+ * la opción de la organización); sin modo, `prendida()` como siempre. `{ prendida, motivo? }`.
+ */
+function pedida({ marker = null, env = process.env, home = os.homedir(), arnes } = {}) {
+  const casilla = require('./run-mode.js').checkOn(marker, 'manual_check');
+  if (casilla !== null) return { prendida: casilla, quien: `El modo de trabajo ${(marker.workMode && (marker.workMode.nombre || marker.workMode.id)) || ''}`.trim() };
+  return prendida({ env, home, ...(arnes ? { arnes } : {}) });
 }
 
 const limpio = (t) => String(t || '').replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim();
@@ -130,7 +142,7 @@ function preparar({ sessionId, stateDir, home = os.homedir(), acs, arnes }) {
   if (!pedidos.length || !sessionId) return null;
   const marker = leerMarcador(stateDir, sessionId);
   if (!marker || !marker.storyId) return null;
-  if (!prendida({ home, ...(arnes ? { arnes } : {}) }).prendida) return null;
+  if (!pedida({ marker, home, ...(arnes ? { arnes } : {}) }).prendida) return null;
   const storyId = String(marker.storyId);
   const ya = mostrado({ stateDir, sessionId, storyId, acs: pedidos });
   if (ya && !ya.error) return null;
@@ -226,19 +238,19 @@ function validas({ runDir, stateDir, storyId }) {
  * Lo que mira el cierre. `{ status: 'no-ui' | 'off' | 'ok' | 'blocked', faltan, mensaje: [renglones] }`.
  * Corre con la misma condición de pantalla que la guía del tester (`esPantalla`).
  */
-function freno({ storyPath, storyId, runDir, stateDir, esPantalla, arnes, home }) {
+function freno({ storyPath, storyId, runDir, stateDir, esPantalla, arnes, home, marker = null }) {
   if (!esPantalla) return { status: 'no-ui', faltan: [], mensaje: [] };
-  const p = prendida({ ...(home ? { home } : {}), ...(arnes ? { arnes } : {}) });
+  const p = pedida({ marker, ...(home ? { home } : {}), ...(arnes ? { arnes } : {}) });
   if (!p.prendida) return { status: 'off', faltan: [], mensaje: [] };
   const todos = criterios(storyPath);
   // sin criterios legibles no hay qué marcar, pero tampoco se puede decir que estén marcados: frena y lo dice
-  if (!todos.length) return { status: 'blocked', faltan: [], mensaje: ['Tu organización pide que una persona marque cada criterio como probado a mano, y no encontré criterios en la historia para marcar: revisá la sección «Acceptance Criteria» (numerada, 1. 2. 3.).'] };
+  if (!todos.length) return { status: 'blocked', faltan: [], mensaje: [`${p.quien || 'Tu organización'} pide que una persona marque cada criterio como probado a mano, y no encontré criterios en la historia para marcar: revisá la sección «Acceptance Criteria» (numerada, 1. 2. 3.).`] };
   const v = validas({ runDir, stateDir, storyId });
   const faltan = todos.filter((c) => !v.marcas[c.n]);
   if (!faltan.length && !v.error) return { status: 'ok', faltan: [], mensaje: [] };
   const ns = faltan.map((c) => c.n);
   const mensaje = [
-    `Tu organización pide que una persona marque cada criterio como probado a mano. Falta: ${faltan.map((c) => `criterio ${c.n} — ${c.text.replace(/\.$/, '')}`).join('; ')}.`,
+    `${p.quien || 'Tu organización'} pide que una persona marque cada criterio como probado a mano. Falta: ${faltan.map((c) => `criterio ${c.n} — ${c.text.replace(/\.$/, '')}`).join('; ')}.`,
     ...(p.motivo ? [`  (${p.motivo})`] : []),
     ...(v.error ? [`  No pude leer las marcas (${v.error}): sin poder leerlas, ninguna cuenta.`] : []),
     ...(v.sinPar.length ? [`  Criterio${v.sinPar.length > 1 ? 's' : ''} ${v.sinPar.join(', ')}: marca sin muestra previa, no cuenta (el renglón no lo dejó el arnés).`] : []),
@@ -249,4 +261,4 @@ function freno({ storyPath, storyId, runDir, stateDir, esPantalla, arnes, home }
   return { status: 'blocked', faltan: ns, mensaje };
 }
 
-module.exports = { PEDIDO, FILE, prendida, criterios, huella, huellaMarca, mostrado, bloque, pedidosDelComando, paraMostrar, handle, leer, anotar, validas, freno };
+module.exports = { PEDIDO, FILE, prendida, pedida, criterios, huella, huellaMarca, mostrado, bloque, pedidosDelComando, paraMostrar, handle, leer, anotar, validas, freno };

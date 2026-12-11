@@ -196,6 +196,46 @@ la pestaña Configuración del sitio, `org-config.js`). Un archivo editado a man
 (no deja a las máquinas sin la capa del equipo). Antes de declararla, la organización sube `requires.harness` del
 perfil a la versión que trae este lector: una máquina con el lector anterior rechaza el archivo entero.
 
+## El nivel y el esfuerzo de cada paso del modo de trabajo
+
+> Apagada hasta la salida de los modos (9.24): sin un modo registrado para la rama, todo lo de arriba sigue igual y
+> ningún lanzamiento lleva esfuerzo.
+
+Cada paso de un modo de trabajo trae un nivel (`economy` a `max`) y un esfuerzo (`low` a `max`). En una ejecución
+con modo, cada agente que lanza el arnés pide los de su paso (`skills/tycon-pipeline/scripts/lib/step-runners.js`):
+
+| Paso | Quién lo hace | Nivel y esfuerzo |
+|---|---|---|
+| Arranque, correr las pruebas, guardar | la máquina | no usa modelo |
+| Aprobar el plan | una persona, o la revisión automática | sin selector |
+| Revisar la historia, revisar el plan, revisores, revisión a fondo | agentes del arnés | los del paso |
+| Armar el plan, programar, probar en vivo | la sesión del dev | lo fija el dev en su sesión |
+
+- **El orden**: el pedido de la ejecución (`marker.js set-models`, las banderas de siempre) gana; después la excepción
+  del revisor (`models.reviewer[<revisor>]` de la organización, y el revisor de alcance en potente); después el nivel
+  del paso. El nivel del modo reemplaza a `reviewers`, `reviewers_reloop`, `adversarial.model`/`heavy` y
+  `adversarial.story` de la organización, y al tamaño de la ejecución.
+- **El máximo lo pide el dev**: un paso en esfuerzo `max` corre en `high` hasta `marker.js set-effort max` (vale para
+  toda la ejecución; `--clear` lo borra). Un paso en nivel `max` (Fable) corre en potente hasta `marker.js set-models
+  <trabajo>=max` o `--deep-review-fable`. Los dos se avisan una vez por ejecución.
+- **El techo de esfuerzo**: `models.effort_ceiling` (`low`, `medium` o `high`), sólo con `mandatory_ceiling: true`. Baja
+  el esfuerzo y avisa, como el techo de nivel.
+- **Por herramienta**: en Claude Code van `model` y `effort` en cada `Agent` y en cada `agent()` del pase. En Codex,
+  sólo los revisores (los lanza `reviewers-run`): `-m <equivalencia>` y `-c model_reasoning_effort=<x>`, con `max` como
+  `xhigh`; el validador, el revisor de la historia y el pase quedan «no disponible en Codex». En Cursor, ninguno.
+- **Lo que queda escrito**: cada lanzamiento con modo deja un renglón en `models-launched.jsonl` de la carpeta de la
+  ejecución, y el gancho de los `Agent` anota el `effort` que se lanzó de verdad. El renglón del pedido
+  (`work-mode-choice.js pr-line`) dice «Modelo y esfuerzo:» por paso, con lo lanzado; nunca «corrió con» en un paso que
+  no lanzó el arnés.
+
+**Lo que no protege:**
+- `marker.js set-effort max` lo escribe la sesión cuando el dev lo pide, con la misma confianza que `set-models`: el
+  arnés no comprueba que el pedido fue del dev.
+- En Codex, lo que lanza el modelo (validador, revisor de la historia, pase) corre con el modelo del despliegue.
+- Cursor se reconoce sólo si la máquina lo declara como proveedor de modelos (`models.provider: cursor` en su
+  configuración); sin eso, la ejecución se trata como de Claude Code.
+- La revisión del plan que se lanza con `workflow-lite.js` (sin la herramienta Workflow) no pasa el esfuerzo a su corredor.
+
 ---
 
 ## El tamaño de la corrida: liviana o completa

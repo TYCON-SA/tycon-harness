@@ -960,6 +960,9 @@ test('T4 Fila_EsperaViejaConTrabajoDespues_PideConfirmar @story-8.274 @ac-6: qui
   assert.match(n, /^Coordinación: no corre ninguna suite completa y hay 1 esperando turno: dale el «arrancá» a Beto: heavy-turn\.js grant --to [\w-]+\.$/m, n);
   assert.match(n, /^Coordinación: Moreno anotó a las \d\d:\d\d que espera turno y trabajó después: preguntale si sigue esperando\.$/m, n);
   assert.match(n, /^Coordinación: Pía anotó a las \d\d:\d\d que espera turno y trabajó después: preguntale si sigue esperando\.$/m, n);
+  // T-824: una vez por espera; el turno siguiente ya no lo repite
+  // 🔴 mutación: no anotar las dichas (sale en cada turno, durante horas)
+  assert.doesNotMatch(C.capNotice(t.opts) || '', /trabajó después: preguntale/, 'la misma espera no se pregunta dos veces');
   const text = C.statusText(C.status({ ...t.opts, noTranscripts: true }));
   assert.match(text, /Esperando turno de suite o portón: .*Moreno desde las \d\d:\d\d \(trabajó después: ¿sigue esperando\?\)/);
   assert.doesNotMatch(text, /Beto desde las \d\d:\d\d \(trabajó/);
@@ -2813,4 +2816,68 @@ test('R3 Open_DropModeTask_SoloLaDesignada @story-9.12 @ac-8 @ac-10: otra sesió
   assert.strictEqual(r3.ok, true, r3.message);
   assert.match(r3.message, /«la de la cerrada» con prioridad ya no se puede abrir \(la coordinadora designada se cerró\): la descarta la coordinadora designada, o vence sola a las 12 horas\./);
   assert.match(C.dropModeTask({ ...t3.openOpts, id: '0123456789ab', why: 'x' }).message, /La coordinadora designada se cerró/);
+});
+
+// 🔴 Falla con: con un pase adversarial en vuelo y la primera de la fila esperando un portón (no un pase), el aviso decía
+// «no corre ninguna suite completa … dale el «arrancá»», que la sesión no puede tomar mientras corre el pase (T-789)
+test('Fila_PaseEnVuelo_NoPideArranca (T-789): con un pase en vuelo, la fila dice que sigue cuando termine y no pide el «arrancá»', () => {
+  const t = toy();
+  session(t, 's-ana', 'Ana', { status: 'busy', statusUpdatedAt: mins(5) });
+  inFlight(t, 's-ana', '9.8', 5);
+  waitNote(t, 's-moreno', 'Moreno', 30);
+  const n = C.capNotice(t.opts);
+  assert.doesNotMatch(n, /grant --to|no corre ninguna suite completa/, n);
+  assert.match(n, /corre el pase adversarial de Ana y hay 1 esperando turno: cuando termine, sigue Moreno\./, n);
+  // con una ejecución grande corriendo además del pase, tampoco pide el «arrancá» de una segunda
+  fs.mkdirSync(path.join(t.state, 'coordination'), { recursive: true });
+  fs.writeFileSync(path.join(t.state, 'coordination', 'suite-turn.json'), JSON.stringify({ pid: process.pid, sid: 'otra-2', session: 'Vecina', what: '279 suites de repo', at: mins(10) }));
+  const conGrande = C.capNotice(t.opts);
+  assert.doesNotMatch(conGrande, /grant --to/, conGrande);
+  assert.match(conGrande, /cuando termine, sigue Moreno\./, conGrande);
+  // el pase de una sesión cerrada no frena el turno (heavy-turn.js take y grant no lo cuentan): la fila no se traba
+  const t2 = toy();
+  inFlight(t2, 's-cerrada', '9.8', 5);
+  waitNote(t2, 's-moreno', 'Moreno', 30);
+  const n2 = C.capNotice(t2.opts);
+  assert.match(n2, /dale el «arrancá» a Moreno: heavy-turn\.js grant --to s-moreno\./, n2);
+  // con el pase en vuelo y una reserva vigente de una sesión que se cerró: el «soltala» sale ahora, no cuando termine el pase
+  const t3 = toy();
+  session(t3, 's-ana', 'Ana', { status: 'busy', statusUpdatedAt: mins(5) });
+  inFlight(t3, 's-ana', '9.8', 5);
+  waitNote(t3, 's-moreno', 'Moreno', 30);
+  fs.mkdirSync(path.join(t3.state, 'coordination'), { recursive: true });
+  fs.writeFileSync(path.join(t3.state, 'coordination', 'suite-reserve.json'), JSON.stringify({ sid: 's-ida', session: 'Ida', what: 'revisores de la 9.9', at: mins(2) }));
+  const n3 = C.capNotice(t3.opts);
+  assert.match(n3, /cuando termine, sigue Moreno\. Antes, la reserva del turno para «revisores de la 9\.9» es de Ida, cuya sesión se cerró: soltala \(heavy-turn\.js release --reserve\)\./, n3);
+});
+
+// 🔴 Falla con: una sesión que espera que entre su propio pedido (en CI o en la cola) recibía «dale algo liviano», y la
+// coordinadora tenía que anotar keep-idle cada 30 min para dejarla libre; esa sesión tiene que quedar libre para cerrar
+// su historia apenas entre (T-806). La espera de su propio pedido se declara con `marker.js doing --waiting-for … --kind
+// pedido`; sin esa marca, una espera de afuera sigue recibiendo lo liviano, y pasadas dos horas también la propia.
+test('Aviso_EsperaDeSuPropioPedido_NoLeDaLoLiviano (T-806)', () => {
+  const t = toy();
+  outsideNote(t, 's-pecari', 'Pecari', 'que entre su pedido 2563 (CI y cola)', 40, {}, 'pedido');
+  outsideNote(t, 's-ana', 'Ana', 'que entre el pedido 6578', 40);
+  board(t, [row('T-12', 'papeleo de la 8.1', { orden: 1 })]);
+  const n = C.capNotice({ ...t.opts, readMemory: mem(55) });
+  const lines = outsideLines(n);
+  assert.ok(lines.some((l) => /Ana .*dale algo liviano/.test(l)), n);
+  const suya = lines.find((l) => /Pecari/.test(l));
+  assert.ok(!suya || !/dale algo liviano/.test(suya), n);
+  if (suya) assert.match(suya, /su propio pedido|libre para cerrar/, suya);
+  // y el freno de nadie quieto no la cuenta: no hace falta keep-idle por ella
+  const s = C.status({ ...t.opts, noTranscripts: true });
+  const pecari = s.outsideWaiting.find((w) => w.session === 'Pecari');
+  assert.ok(pecari && pecari.propio === true, JSON.stringify(s.outsideWaiting));
+  // `--kind main` es esperar a main (main roto, el arreglo de otro): no es su propio pedido
+  const t2 = toy();
+  outsideNote(t2, 's-main', 'Main', 'que entre el arreglo de main', 40, {}, 'main');
+  assert.ok(!C.status({ ...t2.opts, noTranscripts: true }).outsideWaiting.some((w) => w.propio), 'main no es su propio pedido');
+  // pasadas dos horas esperando, vuelve a ser una espera de afuera: no se esconde para siempre
+  const t3 = toy();
+  outsideNote(t3, 's-vieja', 'Vieja', 'que entre su pedido 2563', 130, {}, 'pedido');
+  board(t3, [row('T-12', 'papeleo de la 8.1', { orden: 1 })]);
+  assert.ok(!C.status({ ...t3.opts, noTranscripts: true }).outsideWaiting.some((w) => w.propio), 'vieja, ya no es propia');
+  assert.ok(outsideLines(C.capNotice({ ...t3.opts, readMemory: mem(55) })).some((l) => /Vieja .*dale algo liviano/.test(l)));
 });

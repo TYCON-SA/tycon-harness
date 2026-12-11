@@ -303,7 +303,11 @@ const VOCABULARIO = Object.freeze({
   // (scripts/tools/pr-keeper.js), con el nombre que lleva en la pestaña Oficinas del sitio (`mac-mini-b274e100`). Las
   // demás máquinas no lanzan el suyo: todas miraban los mismos pedidos de la misma cuenta, cada una por su lado (T-600).
   // Sin variable a propósito: una máquina no se designa sola. Sin valor, un cuidador por máquina, como antes.
-  coordination: Object.freeze({ max_working: 'entero:1-20', owner_folder: 'ruta', session_names: 'nombres-de-sesion', second_heavy_min_free_pct: 'entero:1-100', max_stories_in_cycle: 'entero:1-20', permission_wait_minutes: 'entero:1-30', max_awaiting_review: 'entero:1-50', light_list: 'ruta', away_notify: 'opcion:signatures|broken-only|never', pr_keeper_machine: 'texto' }),
+  // `max_running_prs`: cuántos pedidos del arnés pueden tener su CI en marcha a la vez antes de que el freno de empujes
+  // (scripts/hooks/pre-push-ci-queue.js) deje esperando el siguiente. Depende de cuántas máquinas de CI tiene la
+  // organización en la plataforma. Vale SÓLO desde el perfil del equipo (PROFILE_ONLY): si la máquina o una variable
+  // pudieran decirlo, el agente que espera turno se subiría el tope. Sin valor, 3.
+  coordination: Object.freeze({ max_working: 'entero:1-20', owner_folder: 'ruta', session_names: 'nombres-de-sesion', second_heavy_min_free_pct: 'entero:1-100', max_stories_in_cycle: 'entero:1-20', permission_wait_minutes: 'entero:1-30', max_awaiting_review: 'entero:1-50', light_list: 'ruta', away_notify: 'opcion:signatures|broken-only|never', pr_keeper_machine: 'texto', max_running_prs: 'entero:1-50' }),
   // La oficina de /office. `quiet_minutes`: cuántos minutos sin novedades tiene que pasar una sesión que trabaja para que
   // la página diga «sin novedades desde las HH:MM». Sin valor, 15.
   office: Object.freeze({ quiet_minutes: 'entero:1-1440' }),

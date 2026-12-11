@@ -641,8 +641,9 @@ The owner signs from the phone, with a click in the coordinator's box. For that 
   the queue, if there is something it can take; if not, the question goes to the owner right away.
 - **The background `owner-wait` does not take the click away from the owner**: the brake lets it through if it runs
   exactly as its notice asks (with the full path or with `~/`, also on Windows from the Git Bash console). There is no
-  need to stop it to sign: if the brake denies because of a background console, it says which one, and it names the pull
-  request keeper, which does stop it. Neither does the read-only watcher of a pull request
+  need to stop it to sign: if the brake denies because of a background console, it says which one. The pull request keeper does not need
+  stopping either: if it is the only console in the way, the brake asks it for a 10-minute pause and lets the signature through;
+  if it is in the middle of a pass, it asks to repeat in a minute. With any other console alive, it stops as always and names it. Neither does the read-only watcher of a pull request
   (`coordination.js pr-wait --repo <org/repo> --number <n>`, also with `--ci`), nor the wait for a story to open its pull request
   (`pr-wait --repo <org/repo> --story <story>`). Both also keep delegated signing possible
   (`guides/owner-signatures.md`, «Aprobar en nombre del dueño»). Any other live background console does stop it: close
@@ -737,7 +738,7 @@ and what it sees on each request.
   for it. Without the key, one per machine, as before. Both machines watched the same requests of the same account, and
   the platform's query quota is one per account (T-600).
 - **What it reports.** A request that conflicts with its target, that is behind its target, whose checks are red, or
-  whose security analysis is red. Each notice says what to do and is reported once per request, cause
+  whose CodeQL analysis is red (a security alert or a new code quality finding). Each notice says what to do and is reported once per request, cause
   and head. It reaches the coordinator's turn, 20 at a time; the rest come in the next turn. Queue drops and ready
   requests nobody queued are reported as before.
 - **What it could not read is reported too.** A pass without a new reading does not mark any request as seen, and a
@@ -1513,7 +1514,8 @@ product's. Each one, with its why.
 - **One push per pull request, with everything together.** After that, only the fix of a red or of what a review asked
   for. Each push launches about 14 CI jobs, and GitHub runs about 20 at a time. If `main` does not move, the waiting
   jobs are counted before blaming a pull request. Why: extra pushes fill everyone's queue, and a pull request that waits
-  is not a broken one.
+  is not a broken one. The push brake allows up to 3 pull requests with their CI running; an organization with more CI
+  machines raises it with `coordination.max_running_prs` in the team profile (only from the profile).
 - **A turn is never closed with «shall we go on?».** A session that waits gets work. Why: with the owner away, nobody
   answers that question and the session stays stopped.
 - **With the owner away, no box is opened.** The owner is told through the team's notice channel, if the profile asks

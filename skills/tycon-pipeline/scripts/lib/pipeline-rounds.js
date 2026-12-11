@@ -7,9 +7,9 @@
  * se leen de `estadoPipeline`, en el módulo compartido, en el momento de usarlos.
  */
 const { STEPS_TABLE, at, companionLib, deriveStoryId, estadoPipeline, fs, logGate, os, path, readSessionMarker, resolveRunDir, sessionIdFileKey, stateDirOf } = require('./pipeline-shared.js');
-const { PRECHEQUEO, aplicarModelosDeRevisores, buildAdvisorContext, cambiosDesdeLoRevisado, conLanzadorCodex, congelarVuelta, contextoConLaCopia, emptyWorkGate, logStep5Start, reglasRevisores, reloopHintsFor, resumenReglas, rethinkGate, salidaDelFreno, validateFilesExist, fotoAlLanzar } = require('./pipeline-advisor-context.js');
+const { PRECHEQUEO, anotarVueltaServida, aplicarModelosDeRevisores, filasDeRevisores, lanzamientosDelSet, buildAdvisorContext, cambiosDesdeLoRevisado, conLanzadorCodex, congelarVuelta, contextoConLaCopia, emptyWorkGate, logStep5Start, reglasRevisores, reloopHintsFor, resumenReglas, rethinkGate, salidaDelFreno, validateFilesExist, fotoAlLanzar } = require('./pipeline-advisor-context.js');
 const { MECH_NUNCA_SACA, advisorAffectedByDelta, aplicarDecisionValidador, computeAdvisorSet, computeMechDiscount, readSessionMarkerStrict, revisoresPorConfirmar, salidaGrande, sumarPorConfirmar } = require('./pipeline-advisor-set.js');
-const { conModelosDeLaCorrida, decirModelos } = require('./pipeline-models.js');
+const { anotarLanzamientos, conModelosDeLaCorrida, decirModelos } = require('./pipeline-models.js');
 const honesty = require('./ledger-honesty.js');
 
 /**
@@ -426,12 +426,14 @@ function computeSmartReloopBase({ repo, story, files, iter, forceFullReloop, cos
   const pideVueltaAdentro = (f) => pideVuelta(f) && politica.pideVuelta(tipoDe(f));
   // lo que cuenta siempre (una instrucción para un agente, una imagen de una prueba visual) no deja cerrar sola la vuelta
   const cuentaSiempre = require('./reloop-code.js').cuentaSiempre;
-  // ni con la foto al lanzar de base: esa vuelta no completó su ronda, y lo sellado puede no haberlo visto nadie
   // ni con una ronda de la base que el registro muestra sin terminar: un revisor que esperaba no consta lanzado (una foto
   // tomada a mano sobre una ronda que nadie lanzó, o lanzada a medias, no cuenta como vista). Sin registro, la foto de
   // siempre la toma el arnés al lanzar el último revisor, y vale como antes
   const rondaVista = !vista.medible || deLaVuelta.every((a) => Number.isFinite(vista.lanzamientos.get(a)));
-  if (delta.length && rondaVista && !fotoPrevia.alLanzar && !delta.some(pideVueltaAdentro) && !delta.some((f) => cuentaSiempre(f)) && !(vista.medible && fullSet.all.some(tieneCodigoSinVer))) {
+  // con la foto al lanzar de base (la del gancho no quedó), sólo si el registro muestra la ronda lanzada entera: sin
+  // registro no se sabe si alguien vio lo sellado
+  const baseVista = !fotoPrevia.alLanzar || (vista.medible && deLaVuelta.length > 0 && rondaVista);
+  if (delta.length && rondaVista && baseVista && !delta.some(pideVueltaAdentro) && !delta.some((f) => cuentaSiempre(f)) && !(vista.medible && fullSet.all.some(tieneCodigoSinVer))) {
     logGate({ repoPath: repo, name: 'smart-reloop', check: 'smart-reloop-sin-codigo', status: 'closed', iter, delta });
     return {
       ...fullSet,
@@ -705,11 +707,15 @@ function cmdSmartReloop(cmd, args) {
     const repoAbs = path.resolve(args.repo || '.');
     const marcador = readSessionMarker() || {};
     const storyId = args.story ? deriveStoryId(path.resolve(repoAbs, args.story)) : (marcador.storyId || null);
-    const vistas = Object.keys(marcador.iterations || {}).map(Number).filter((n) => Number.isInteger(n) && n >= 1);
+    // las vueltas con foto: la del gancho (`iterations`) o, si no quedó, la del sello (`fotosAlLanzar`); vista entera la
+    // decide rondaVistaEntera con el registro de lanzamientos
+    const rrLib = require('./review-rounds.js');
+    const vistas = [...new Set([...Object.keys(marcador.iterations || {}), ...Object.keys(marcador.fotosAlLanzar || {})])]
+      .map(Number).filter((n) => Number.isInteger(n) && n >= 1 && rrLib.fotoDeLaVuelta(marcador, n));
     const ultimaVista = vistas.length ? Math.max(...vistas) : null;
-    const vistaEntera = !!ultimaVista && require('./review-rounds.js').rondaVistaEntera({ stateDir: stateDirOf(os.homedir()), sid: sessionIdFileKey(), marker: marcador, n: ultimaVista });
+    const vistaEntera = !!ultimaVista && rrLib.rondaVistaEntera({ stateDir: stateDirOf(os.homedir()), sid: sessionIdFileKey(), marker: marcador, n: ultimaVista });
     const cm = storyId && vistaEntera && String(marcador.storyId) === String(storyId)
-      ? cambiosDesdeLoRevisado({ storyId, repoAbs, args, etiqueta: `rev-iter${ultimaVista}`, sellosVistos: (marcador.iterations[String(ultimaVista)] || {}).sellos || {} }) : null;
+      ? cambiosDesdeLoRevisado({ storyId, repoAbs, args, etiqueta: `rev-iter${ultimaVista}`, sellosVistos: (rrLib.fotoDeLaVuelta(marcador, ultimaVista) || {}).sellos || {} }) : null;
     if (cm && cm.soloMezcla) {
       mezclaDeMain = { rel: cm.archivos.map((a) => path.relative(repoAbs, path.join(a.repo, a.f)).split(path.sep).join('/')) };
       args.files = cm.archivos.map((a) => path.join(a.repo, a.f));
@@ -800,7 +806,7 @@ function cmdSmartReloop(cmd, args) {
   // El tope de vueltas, con el set ya decidido: una vuelta chica (sólo textos) lo pasa sin firma, y una vuelta sin código
   // (sin revisores que lanzar, ni uno que vuelva a confirmar un crítico) se cierra sola, sin tope, sin firma ni nota
   const sinCodigo = !!result.no_code_delta && !(result.rerun || []).length && result.ronda_base_vista === true;
-  salidaDelFreno(rethinkGate(args, { vueltaChica: result.mode === 'small-round', sinCodigo, baseIter: result.base_iter, vueltaDeMain }));
+  salidaDelFreno(rethinkGate(args, { vueltaChica: result.mode === 'small-round', sinCodigo, baseIter: result.base_iter, vueltaDeMain, anotarDespues: true }));
   // el chequeo antes de la ventana termina en la firma (owner-window.js): si llegó acá sin pasar por ella, no dice que sí
   if (process.env[PRECHEQUEO] === '1') process.exit(0);
   // una vuelta extra que firmó el dueño no sale sin revisores: si el set quedó vacío (lo cambiado no es código por su
@@ -823,6 +829,9 @@ function cmdSmartReloop(cmd, args) {
     return;
   }
   if (congelada.aviso) process.stderr.write(`⚠️  pipeline.js smart-reloop: ${congelada.aviso}.\n`);
+  // la vuelta cuenta como servida recién congelada: un control que frenó antes no gasta la vuelta ni su firma
+  const sinAnotar = anotarVueltaServida();
+  if (sinAnotar) { process.stderr.write(sinAnotar); process.exitCode = 2; return; }
   result.frozen = congelada.repos;
   // una vuelta sin revisores no deja foto: no hay ronda que mirar
   if ((result.rerun || []).length) fotoAlLanzar(args.iter, horaDelSello);
@@ -850,7 +859,10 @@ function cmdSmartReloop(cmd, args) {
     for (const r of Object.keys(result.reviewer_models)) if (!(result.rerun || []).includes(r)) delete result.reviewer_models[r];
   }
   decirModelos(result, conModelos.orgModels, avisosModelos);
-  logStep5Start(result.rerun, { mode: result.mode, iter: args.iter, story: args.story ? deriveStoryId(path.resolve(args.repo || '.', args.story)) : ((readSessionMarker() || {}).storyId || null), repo: path.resolve(args.repo || '.'), context_file: result.context_file, context_file_overrides: result.context_file_overrides });
+  // con modo de trabajo, lo que se le da a cada revisor que vuelve queda en la carpeta de la ejecución
+  anotarLanzamientos(conModelos.modo, filasDeRevisores(result, conModelos.modo, result.rerun || []));
+  logStep5Start(result.rerun, { mode: result.mode, iter: args.iter, story: args.story ? deriveStoryId(path.resolve(args.repo || '.', args.story)) : ((readSessionMarker() || {}).storyId || null), repo: path.resolve(args.repo || '.'), context_file: result.context_file, context_file_overrides: result.context_file_overrides,
+    ...lanzamientosDelSet(result, conModelos.modo, result.rerun || []) });
   salidaGrande(JSON.stringify(result, null, 2) + '\n', 0);
   return;
 }

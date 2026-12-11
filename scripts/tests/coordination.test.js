@@ -600,6 +600,26 @@ test('T9 Open_CapCheck_MismoMensaje @story-8.178 @ac-6: open usa capCheck y su m
   assert.strictEqual(C.capCheck({ ...u.opts, ...caller(u) }).atCap, true);
 });
 
+// 🔴 Falla con (T-809): el aviso decía «hay lugar» y open respondía «ya hay N trabajando, no la abrí». El aviso dejaba
+// afuera a la coordinadora y open la contaba (siempre está ocupada cuando abre). La cuenta es una sola, la de la guía: la
+// coordinadora confirmada no ocupa lugar en el tope, esté ocupada o quieta.
+test('T-809 Tope_UnaSolaCuenta_SinLaCoordinadora @T-809: con la coordinadora ocupada y dos trabajando, tope 3, open y el aviso ven lugar', () => {
+  const OA = require(path.join(ROOT, 'scripts', 'lib', 'owner-approvals.js'));
+  const t = toy();
+  const COORD_SID = 's-coord';
+  session(t, COORD_SID, 'Coordinadora', { status: 'busy' });
+  for (const x of ['a', 'b']) session(t, `busy-${x}`, x, { status: 'busy' });
+  const confirmada = OA.coordinadoraConfirmada;
+  OA.coordinadoraConfirmada = () => COORD_SID;
+  try {
+    const c = C.capCheck({ ...t.opts, sessionId: COORD_SID });
+    assert.deepStrictEqual({ atCap: c.atCap, used: c.used, working: c.working.length }, { atCap: false, used: 2, working: 3 }, 'ocupada, la coordinadora no cuenta');
+    // la tercera que trabaja llena el tope
+    session(t, 'busy-c', 'c', { status: 'busy' });
+    assert.strictEqual(C.capCheck({ ...t.opts, sessionId: COORD_SID }).atCap, true);
+  } finally { OA.coordinadoraConfirmada = confirmada; }
+});
+
 // ── What the adversarial pass reproduced (regressions) ───────────────────────────────────────────────────────────
 
 test('T8c Status_SkipsInternalAgents @story-8.122 @ac-8: un agente interno (nombre armado, carpeta temporal) no cuenta ni se pide nombrar', () => {
@@ -2059,6 +2079,36 @@ test('T7 OwnerWait_UnaVezCadaDosMinutosYEntreProcesos @story-8.219 @ac-7: owner-
     const final = C.readAnnounced(t.home);
     assert.ok(final.waits['s-perm'], 'las trabadas siguen en waits');
     assert.deepStrictEqual(final.retired, {});
+  } finally { OA.coordinadoraConfirmada = confirmada; }
+});
+
+// 🔴 Falla con (T-823): una espera ya anunciada que pasaba un rato a la lista de firmas o a un permiso (el que la persona
+// contesta en la pestaña de la sesión) se olvidaba; al volver con la misma espera era «nueva», despertaba a la coordinadora
+// y owner-wait terminaba. Con esperas así, la coordinadora lo relanzaba unas diez veces por hora.
+test('T-823 OwnerWait_EsperaQueVuelveDeLaListaOUnPermiso_NoSeAnunciaDeNuevo @T-823', () => {
+  const OA = require(path.join(ROOT, 'scripts', 'lib', 'owner-approvals.js'));
+  const DS = require(path.join(ROOT, 'scripts', 'lib', 'delegated-signing.js'));
+  const t = toy();
+  fs.writeFileSync(path.join(t.arnes, 'team-profile.json'), JSON.stringify({ approvals: { relay_session: 'coordinadora' } }));
+  const COORD_SID = 's-coord';
+  const d = { name: 'relay-designation', status: 'ok', ts: new Date(NOW).toISOString(), sesion: COORD_SID, rol: 'coordinadora', quien: 'el dueño', cita: 'Esta sesión es la coordinadora' };
+  fs.writeFileSync(path.join(t.state, 'gates.log'), `${JSON.stringify(d)}\n${JSON.stringify(DS.confirmationRecord(d, new Date(NOW).toISOString()))}\n`);
+  session(t, COORD_SID, 'Coordinadora', { status: 'busy' });
+  const confirmada = OA.coordinadoraConfirmada;
+  OA.coordinadoraConfirmada = (casa, o = {}) => confirmada(casa, { arnes: t.arnes, ...o });
+  try {
+    let destinos = [];
+    const lectura = { esperas: [espera('s-a', 'Ana', PLAN)], problemas: [] };
+    const vuelta = (seg) => C.ownerWaitOnce({ ...t.opts, sessionId: COORD_SID, now: NOW + seg * 1000, ownerWaits: () => lectura, signatureDestinos: () => destinos });
+    assert.deepStrictEqual(vuelta(0).lines, ['«Ana» («Tres») espera de la persona: «que apruebes el plan»']);
+    destinos = ['s-a'];
+    const enLaLista = vuelta(120);
+    assert.deepStrictEqual(enLaLista.lines, [], 'en la lista tiene su aviso por otro lado');
+    destinos = [];
+    const vuelve = vuelta(240);
+    assert.deepStrictEqual(vuelve.lines, [], 'vuelve con la misma espera: no es una novedad');
+    assert.strictEqual(vuelve.wake, false, 'no despierta a la coordinadora: owner-wait sigue corriendo');
+    assert.ok(C.readAnnounced(t.home).owner.esperas['s-a'], 'sigue anotada');
   } finally {
     OA.coordinadoraConfirmada = confirmada;
   }
@@ -2414,8 +2464,10 @@ test('8.187 T4 Open_NotTrusted_NombraLaCopia @story-8.187 @ac-4: una línea que 
   assert.strictEqual(r.message.trim().split('\n').length, 1, r.message);
   assert.ok(r.message.includes(`cd '${copyOf(repo, 'n1')}'`), `nombra la copia: ${r.message}`);
   assert.doesNotMatch(r.message, /falta aprobar la carpeta principal/, r.message);
-  // la ruta del propio guion no cuenta: corrida desde un puesto (tycon-harness--slot-N) la nombra, y no es la copia
-  assert.doesNotMatch(r.message.split(COORD).join('<coordination.js>'), /--slot-\d/, 'no habla de un puesto');
+  // las rutas de los guiones del arnés no cuentan (el propio y el que aprueba la carpeta): corrida desde un puesto
+  // (tycon-harness--slot-N) las nombra, y no son la copia
+  const sinGuiones = r.message.split(COORD).join('<coordination.js>').split(path.join(ROOT, 'scripts', 'tools', 'trust-folder.js')).join('<trust-folder.js>');
+  assert.doesNotMatch(sinGuiones, /--slot-\d/, 'no habla de un puesto');
   assert.match(r.message, /--reuse\b/, 'dice cómo reintentar reusándola');
   assert.strictEqual(calls(t).length, 1, 'no reintenta');
   assert.strictEqual(calls(t)[0].cwd, copyOf(repo, 'n1'), 'lo intentó en la copia hermana');
@@ -4681,4 +4733,35 @@ test('T-731B2 BoardRows_LaQuePerdioSuSesion_VaPrimero @t-731 — el aviso de la 
   const b = C.boardRows(home, { env: {} });
   assert.strictEqual(b.problem, null);
   assert.deepStrictEqual(b.light.map((r) => r.id), ['T-2', 'T-1']);
+});
+
+// 🔴 Falla con: una sesión abierta y parada enseguida seguía en la lista de recién abiertas: sin su archivo de sesión (una
+// parada no lo deja), status la contaba para el tope como «recién abierta» hasta que vencía, y stop ya no la encontraba
+// (T-791)
+test('Stop_RecienAbierta_DejaDeContarParaElTope (T-791): parar una sesión la saca de las recién abiertas', () => {
+  const t = closeLab();
+  bg(t, 'pratto', t.repo, { status: 'busy' });
+  C.noteOpened({ home: t.home, now: mins(1), name: 'pratto', cwd: t.repo, bg: true });
+  const r = stopIt(t, 'pratto');
+  assert.strictEqual(r.ok, true, r.message);
+  // parada, Claude Code ya no deja su archivo de sesión
+  fs.rmSync(path.join(t.home, '.claude', 'sessions', 'sid-pratto.json'));
+  const s = C.status({ ...t.opts, noTranscripts: true });
+  assert.ok(!s.working.some((w) => w.session === 'pratto'), `sigue contando para el tope: ${JSON.stringify(s.working)}`);
+  // parada por su id: la lista la guarda por el nombre con que se abrió, y sale igual
+  const u = closeLab();
+  bg(u, 'moreno', u.repo, { status: 'busy' });
+  C.noteOpened({ home: u.home, now: mins(1), name: 'moreno', cwd: u.repo, bg: true });
+  assert.strictEqual(stopIt(u, 'sid-moreno').ok, true);
+  const abiertas = JSON.parse(fs.readFileSync(path.join(stateDir(u.home), 'coordination', 'opened.json'), 'utf8'));
+  assert.ok(!abiertas.some((o) => o.name === 'moreno'), JSON.stringify(abiertas));
+  // sin poder leer la lista, para igual y lo dice, sin el texto de una apertura
+  const v = closeLab();
+  bg(v, 'rota', v.repo, { status: 'busy' });
+  fs.mkdirSync(path.join(stateDir(v.home), 'coordination'), { recursive: true });
+  fs.writeFileSync(path.join(stateDir(v.home), 'coordination', 'opened.json'), '{ roto');
+  const rv = stopIt(v, 'rota');
+  assert.strictEqual(rv.ok, true, rv.message);
+  assert.match(rv.message, /paré rota .*Pero no pude leer las abiertas/, rv.message);
+  assert.doesNotMatch(rv.message, /no la abrí/, rv.message);
 });

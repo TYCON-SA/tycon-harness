@@ -229,7 +229,7 @@ const MAX_CONSULTAS = 60;
 const CONSULTA_ABIERTOS = 'query($owner:String!,$name:String!,$after:String,$first:Int!){repository(owner:$owner,name:$name){'
   + 'pullRequests(states:OPEN,first:$first,after:$after){pageInfo{hasNextPage endCursor} nodes{number isDraft mergeable '
   + 'id reviewDecision baseRefName baseRef{branchProtectionRule{requiredStatusCheckContexts} rules(first:100){totalCount nodes{type parameters{__typename ... on RequiredStatusChecksParameters{requiredStatusChecks{context}}}}}} commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){totalCount '
-  + 'nodes{__typename ... on CheckRun{name status conclusion startedAt checkSuite{app{slug} workflowRun{databaseId createdAt workflow{name}}}}}}}}}} '
+  + 'nodes{__typename ... on CheckRun{databaseId name status conclusion startedAt checkSuite{app{slug} workflowRun{databaseId createdAt workflow{name}}}}}}}}}} '
   + 'mergeStateStatus headRefName headRefOid isCrossRepository createdAt title author{login} autoMergeRequest{enabledAt} mergeQueueEntry{state} '
   + 'timelineItems(last:1,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT,AUTO_MERGE_DISABLED_EVENT]){nodes{__typename '
   + '... on RemovedFromMergeQueueEvent{reason createdAt beforeCommit{oid parents(first:3){nodes{oid}}}} ... on AutoMergeDisabledEvent{reason reasonCode createdAt}}} '
@@ -352,8 +352,9 @@ function deGraphql(p) {
 // `github-advanced-security`, y ese control no es requerido salvo que la regla de la rama lo pida: sin él, el estado
 // del pedido (`mergeStateStatus`) sale CLEAN o UNSTABLE con el análisis en rojo o sin correr, y la cola lo deja entrar.
 // Por eso el pedido lleva su propio `codeScanning`: `{ estado, motivo }`, con estado
-//   verde        el control está en la punta, terminó en success y el pedido no tiene alertas abiertas
-//   rojo         el control falló, o el pedido tiene alertas abiertas
+//   verde        el control está en la punta, terminó en success, el pedido no tiene alertas abiertas y su análisis no
+//                avisó hallazgos de calidad nuevos
+//   rojo         el control falló, el pedido tiene alertas abiertas, o su análisis avisó hallazgos de calidad nuevos
 //   corriendo    el control está en la punta y todavía no terminó, o terminó en neutral: GitHub lo deja así
 //                («1 configuration not found») mientras falta el resultado de un lenguaje, y lo pasa a success
 //                cuando llega. No es rojo, y tampoco verde
@@ -419,7 +420,42 @@ function analisisDelPedido(ctx, repo, p, rollup, llamar = gh, { conAlertas = tru
     for (const a of alertas.value) abiertas.set(a && a.number != null ? a.number : `${ref}-${abiertas.size}`, a);
   }
   if (abiertas.size) return { estado: 'rojo', motivo: `${cien ? '100 o más' : abiertas.size} alerta(s) del análisis de seguridad abierta(s)` };
-  return { estado: 'verde', motivo: null };
+  return calidadDelPedido(ctx, repo, rollup, llamar);
+}
+
+// LOS HALLAZGOS DE CALIDAD QUE EL PEDIDO AGREGA. GitHub no los da por pedido (su lista es sólo de la rama principal) y
+// no son alertas: el control del análisis sale en verde con ellos. El paso de calidad nueva del flujo de análisis
+// (`code-scanning`) los deja como anotaciones «CodeQL calidad (<regla>)» en su trabajo de JavaScript, que también termina
+// en verde. Un aviso que nadie lee antes de encolar dejó entrar seis a main (T-818): con una abierta, el pedido no está
+// listo. Si el paso dice «NO MEDIDA», o el trabajo no terminó bien, la calidad no se midió: tampoco es verde. Un repo
+// cuyo análisis no tiene ese trabajo no corre el paso: ahí no hay nada que leer, y vale lo de las alertas.
+const FLUJO_DEL_ANALISIS = 'code-scanning';
+const TITULO_DE_CALIDAD = 'CodeQL calidad (';
+const TITULO_NO_MEDIDA = 'Calidad de CodeQL NO MEDIDA';
+const flujoDe = (n) => (n && n.checkSuite && n.checkSuite.workflowRun && n.checkSuite.workflowRun.workflow ? n.checkSuite.workflowRun.workflow.name : null);
+const esTrabajoDeCalidad = (n) => n && n.__typename === 'CheckRun' && /^Analyze \(javascript/.test(String(n.name || '')) && flujoDe(n) === FLUJO_DEL_ANALISIS;
+
+/** Verde, o lo que dicen las anotaciones de calidad del trabajo de JavaScript del análisis de la punta. */
+function calidadDelPedido(ctx, repo, rollup, llamar) {
+  const trabajos = rollup.nodes.filter(esTrabajoDeCalidad);
+  // el paso de calidad corre después de subir el análisis: su control puede estar en verde con el paso todavía corriendo
+  if (trabajos.some((n) => String(n.status || '').toUpperCase() !== 'COMPLETED')) return { estado: 'corriendo', motivo: 'el análisis todavía corre su paso de calidad' };
+  const malo = trabajos.find((n) => String(n.conclusion || '').toUpperCase() !== 'SUCCESS');
+  if (malo) return { estado: 'no-se-pudo', motivo: `la calidad del pedido no se midió: «${malo.name}» terminó en ${String(malo.conclusion || 'sin resultado').toLowerCase()}` };
+  const nuevos = [];
+  for (const n of trabajos) {
+    if (!Number.isInteger(n.databaseId)) return { estado: 'no-se-pudo', motivo: `GitHub no dio el número del trabajo «${n.name}» para leer sus avisos de calidad` };
+    const a = llamar(ctx, 'GET', `repos/${repo}/check-runs/${n.databaseId}/annotations?per_page=100`);
+    if (a.problem || !Array.isArray(a.value)) return { estado: 'no-se-pudo', motivo: 'no pude leer los avisos de calidad del análisis del pedido' };
+    // una página llena puede dejar afuera el aviso que importa: no se da por leída
+    if (a.value.length >= 100) return { estado: 'no-se-pudo', motivo: `«${n.name}» tiene 100 o más anotaciones y se leyó una página` };
+    for (const x of a.value) if (x && String(x.title || '').startsWith(TITULO_DE_CALIDAD)) nuevos.push(x);
+    if (a.value.some((x) => x && String(x.title || '') === TITULO_NO_MEDIDA)) return { estado: 'no-se-pudo', motivo: 'el paso de calidad del análisis dice que no la pudo medir' };
+  }
+  if (!nuevos.length) return { estado: 'verde', motivo: null };
+  const [h] = nuevos;
+  const regla = String(h.title).slice(TITULO_DE_CALIDAD.length).replace(/\)$/, '');
+  return { estado: 'rojo', motivo: `${nuevos.length} hallazgo(s) de calidad nuevo(s) del análisis, el primero ${regla} en ${h.path}:${h.start_line}` };
 }
 
 /** Le pone a cada pedido su `codeScanning` y su `codeScanningRequired`, y le saca lo que se leyó para eso. */

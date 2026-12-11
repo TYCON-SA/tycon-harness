@@ -4,8 +4,10 @@
  *
  * El modo sale del registro aceptado de la rama (scripts/lib/work-mode-choice.js `read`, contra `origin/main`): nunca de
  * un argumento, de `marker.js set` ni de un archivo que el agente pueda escribir. Sin registro aceptado no responde nada
- * y todo es como hoy. Con registro, el marcador guarda `workMode: { id, nombre, huella_modo, tanda, pasos, topes }`;
+ * y todo es como hoy. Con registro, el marcador guarda `workMode: { id, nombre, huella_modo, tanda, pasos, topes, checks }`;
  * los frenos de cada edición o cierre de turno leen sólo eso, y los que corren al cerrar un paso sincronizan antes.
+ * `checks` son las casillas de los controles de adentro de cada paso: los frenos las leen sólo por `checkOn` (o, al pasar
+ * a `done` sin corrida viva, por `checkOnStamp`), nunca del registro ni de la copia.
  *
  * El núcleo no se apaga: el arranque, programar, las pruebas y guardar están aunque la copia del modo diga `on: false`, y
  * si el cambio toca quién ve qué dato, borra datos o no se puede medir, vuelven los revisores aunque el modo no los tenga.
@@ -20,6 +22,11 @@
  *   workModeOf(registro)              lo que guarda el marcador
  *   capOf(marker, paso)               { value, source: 'modo' } o null
  *   has(marker, paso)                 ¿la corrida hace ese paso? (sin modo: sí)
+ *   checkOn(marker, casilla)          ¿corre la casilla? true/false con modo, null sin modo (el freno hace lo de hoy)
+ *   checkOnStamp({ storyPath, marker, casilla })  lo mismo al pasar a `done`: la corrida viva o la constancia de cada tanda
+ *   checksOf(copia)                   las siete casillas con su estado (si, no, no-aplica), para mostrarlas
+ *   flagCheck(marker, casilla, bandera)  { accion: 'refuse' | 'redundant' | null, texto }: una bandera de salteo frente a la casilla
+ *   qaGuideModeFor(marker, modoDelRepo)  el modo de la guía para el tester (auto, off, always) con la casilla
  *   modeOf({ repo, tanda, casa })     el registro vigente aceptado, o null
  *   sync(marker, o)                   { marker, entraron, salieron }: el marcador con el modo del registro, y la constancia
  *   modoAlArrancar({ eleccion, vigente })  la pausa del arranque (`modo-sin-historia`, `modo-sin-elegir`) o null
@@ -103,7 +110,7 @@ function topesOf(copia) {
 
 function workModeOf(reg, { log } = {}) {
   const wm = { id: reg.modo, nombre: reg.nombre, huella_modo: reg.huella_modo, tanda: reg.tanda == null ? null : String(reg.tanda),
-    pasos: stepsFor(reg.copia, { log }), topes: topesOf(reg.copia) };
+    pasos: stepsFor(reg.copia, { log }), topes: topesOf(reg.copia), checks: checksOfCopia(reg.copia) };
   // las acciones extra de la copia, por paso y momento (lib/extra-actions.js, la única que lee `actions`): sólo si hay
   const EA = require('./extra-actions.js');
   const acciones = EA.momentsOf(reg.copia);
@@ -135,6 +142,107 @@ function has(marker, paso) {
   const wm = marker && marker.workMode;
   if (!wm || !Array.isArray(wm.pasos)) return true;
   return wm.pasos.includes(paso);
+}
+
+// --- las casillas de adentro de cada paso ------------------------------------------------------------------------------
+
+const checkDef = (id) => WM().MODE_CHECKS.find((c) => c.id === id);
+function exigirCasilla(casilla) {
+  if (!checkDef(casilla)) throw new Error(`run-mode: «${casilla}» no es una casilla de MODE_CHECKS (${WM().MODE_CHECKS.map((c) => c.id).join(', ')})`);
+}
+
+/** `{ <casilla>: booleano }` con las siete: el valor de la copia, y `false` si el modo no tiene el paso de la casilla. */
+function checksOfCopia(copia) {
+  const pasos = new Set(stepsFor(copia));
+  const st = (copia && copia.steps) || {};
+  return Object.fromEntries(WM().MODE_CHECKS.map((c) => [c.id,
+    pasos.has(c.step) && Boolean(st[c.step] && st[c.step].checks && st[c.step].checks[c.id] === true)]));
+}
+
+/**
+ * ¿Corre la casilla en esta corrida? `true` o `false` con `workMode`; `null` sin él (el freno hace lo de hoy). Un
+ * `workMode` sin `checks` (un marcador de antes), o con `checks` sin esa casilla o con un valor que no es booleano (un
+ * marcador a medio escribir), cuenta como prendida y lo anota: ante la duda, cerrado. Una casilla que no es de
+ * `MODE_CHECKS` es un error de quien llama, nunca un `false` callado.
+ */
+function checkOn(marker, casilla, { log = gatesLog } = {}) {
+  exigirCasilla(casilla);
+  const wm = marker && marker.workMode;
+  if (!wm) return null;
+  const faltante = () => {
+    log({ name: 'mode-checks-missing', status: 'warning', casilla, repo: marker.repoPath || null, modo: wm.id || null });
+    return true;
+  };
+  if (!wm.checks || typeof wm.checks !== 'object' || Array.isArray(wm.checks)) return faltante();
+  if (Array.isArray(wm.pasos) && !wm.pasos.includes(checkDef(casilla).step)) return false;
+  if (typeof wm.checks[casilla] !== 'boolean') return faltante();
+  return wm.checks[casilla];
+}
+
+/**
+ * La casilla al pasar una historia a `done`: la corrida viva de esa historia manda; si no, la constancia del modo de
+ * cada tanda. `false` sólo si está apagada en todas; `true` si alguna la tiene prendida; `null` si falta o no vale una
+ * constancia, o la historia no se puede leer (el freno hace lo de hoy).
+ */
+function checkOnStamp({ storyPath, marker = null, casilla, log = gatesLog } = {}) {
+  exigirCasilla(casilla);
+  if (!storyPath) return null;
+  const vivo = Boolean(marker && marker.workMode && marker.storyPath && real(marker.storyPath) === real(storyPath));
+  const leidas = leerTandasDe(storyPath);
+  if (!leidas.ok) return null;
+  const tandaViva = vivo ? (marker.batch == null ? null : String(marker.batch)) : undefined;
+  let prendida = false;
+  for (const t of leidas.tandas.length ? leidas.tandas : [null]) {
+    if (vivo && t === tandaViva) {
+      if (checkOn(marker, casilla, { log }) !== false) prendida = true;
+      continue;
+    }
+    const s = stampedSteps({ storyPath, tanda: t });
+    if (!s.ok) return null;
+    if (s.checks[casilla] !== false) prendida = true;
+  }
+  return prendida;
+}
+
+/** Las siete casillas de una copia, en el orden de `MODE_CHECKS`, con su estado (`si`, `no`, `no-aplica`). */
+function checksOf(copia) {
+  const valores = checksOfCopia(copia);
+  const sinHistoria = noHistoria(copia);
+  return WM().MODE_CHECKS.map((c) => ({ id: c.id, nombre: c.name, paso: c.step,
+    estado: sinHistoria && c.needsStory ? 'no-aplica' : (valores[c.id] ? 'si' : 'no') }));
+}
+
+/**
+ * Una bandera de la corrida que pide saltear una casilla: `{ accion: 'refuse' }` con la casilla prendida (sólo se
+ * saltea cambiando de modo, y queda su renglón), `{ accion: 'redundant' }` con la casilla apagada (el control no corre), o
+ * `{ accion: null }` sin modo (lo de hoy). Se pregunta antes de pedir o mostrar una firma.
+ */
+function flagCheck(marker, casilla, bandera, { log = gatesLog } = {}) {
+  const on = checkOn(marker, casilla, { log });
+  if (on === null) return { accion: null, texto: null };
+  const wm = marker.workMode;
+  const modo = wm.nombre || wm.id;
+  const nombre = checkDef(casilla).name;
+  if (on === false) return { accion: 'redundant', texto: `con el modo ${modo}, ${nombre} no corre: la bandera sobra (${bandera})` };
+  log({ name: 'mode-check-flag-refused', status: 'blocked', casilla, bandera, modo: wm.id || null, repo: marker.repoPath || null,
+    rama: branchOf(marker.repoPath), story: marker.storyId || null });
+  return { accion: 'refuse', texto: `con el modo ${modo}, ${nombre} no se saltea: sólo cambiando de modo (${bandera}). No se escribió nada.` };
+}
+
+/** El modo de la guía para el tester: con modo de trabajo, la casilla (el repo sólo suma con `always`); sin modo, el del repo. */
+function qaGuideModeFor(marker, modoDelRepo) {
+  const on = checkOn(marker, 'tester_guide');
+  if (on === null) return modoDelRepo;
+  if (modoDelRepo === 'always') return 'always';
+  return on ? 'auto' : 'off';
+}
+
+/** Un renglón `mode-check` por cada casilla apagada del modo nuevo (al entrar o cambiar de huella; nunca en cada pasada). */
+function anotarCasillasApagadas(wm, donde, log) {
+  for (const c of WM().MODE_CHECKS) {
+    if (wm.checks[c.id] === true) continue;
+    log({ name: 'mode-check', status: 'ok', casilla: c.id, estado: 'apagada', paso: c.step, modo: wm.id, ...donde });
+  }
 }
 
 // --- el registro -------------------------------------------------------------------------------------------------------
@@ -200,6 +308,7 @@ function sync(marker, o = {}) {
     log({ name: 'mode-changed', status: 'ok', ...donde, de: antes.id, a: wm.id,
       entraron: wm.pasos.filter((id) => !(antes.pasos || []).includes(id)), salieron: (antes.pasos || []).filter((id) => !wm.pasos.includes(id)) });
   }
+  if (!antes || antes.huella_modo !== wm.huella_modo) anotarCasillasApagadas(wm, donde, log);
   writeStamp(out, reg, { log });
   return { marker: out, entraron, salieron };
 }
@@ -344,7 +453,7 @@ function stampedSteps({ storyPath, tanda = null } = {}) {
   if (reg.huella_modo !== c.huella_modo || reg.modo !== c.modo || reg.nombre !== c.nombre) return no('el modo de la constancia no es el del registro');
   if (!sameJson(stepsFor(reg.copia), c.pasos)) return no('los pasos de la constancia no son los del modo');
   // la copia del modo ya validada: «Cerrar la historia» lee de ella qué abrió el modo (lib/extra-actions.js)
-  return { ok: true, pasos: c.pasos, modo: c.modo, nombre: c.nombre, copia: reg.copia };
+  return { ok: true, pasos: c.pasos, modo: c.modo, nombre: c.nombre, checks: checksOfCopia(reg.copia), copia: reg.copia };
 }
 
 /** Lo que el cierre de `prepare-commit` pide de la constancia: null si está bien, o el motivo. */
@@ -423,6 +532,7 @@ function liveCheckOff({ storyPath, marker = null, log = gatesLog } = {}) {
 
 module.exports = {
   CORE, STAMP_DIR, STAMP_KEYS, stepsFor, requiresFor, requiresIn, topesOf, workModeOf, capOf, has, modeOf, sync, modoAlArrancar,
+  checkOn, checkOnStamp, checksOf, flagCheck, qaGuideModeFor, branchOf,
   buscarEnCorrida, addCore, nucleo, stampPath, stampedSteps, checkStamp, leerTandasDe, tandasDe, liveCheckOff, gatesLog, bypassLog,
   controlSteps, stepName, harnessActions,
 };

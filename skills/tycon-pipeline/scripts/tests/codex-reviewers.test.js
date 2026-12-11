@@ -518,3 +518,76 @@ test('Codex_VueltaAnteriorConCriticos_ElPedidoTraeSuReporte @story-8.296 — y s
   const p2 = vuelta2(limpio, '## antes\nVeredicto: limpio\n');
   assert.ok(!p2.includes('vuelta anterior'), p2);
 });
+
+// ── con modo, cada revisor de Codex lleva el modelo y el esfuerzo de su paso ────────────────────────────────────
+test('T6 CodexReviewers_ModoConNivelYEsfuerzo @story-9.13 @ac-6', () => {
+  const MR = require('./lib/mode-run.js');
+  const CR = require(path.join(SCRIPTS, 'lib', 'codex-reviewers.js'));
+  try {
+    const copia = MR.modo('new-feature', 'prueba-codex', 'Prueba Codex', { reviewers: { level: 'strong', effort: 'max' } });
+    const E = MR.entorno({ modos: { 'prueba-codex': copia }, nombre: 'Prueba Codex' });
+    const sid = 's-t6-codex';
+    assert.strictEqual(E.arrancar(sid).status, 0);
+    assert.strictEqual(E.correr('marker.js', ['set-effort', 'max'], sid).status, 0);
+    // el set de la vuelta lo arma `advisors` (con los lanzamientos del modo); después, el codex de mentira y los perfiles
+    const adv = E.correr('pipeline.js', ['advisors', '--repo', E.dir, '--story', E.story, '--files', 'src/a.js'], sid, { codex: true });
+    assert.strictEqual(adv.status, 0, adv.stderr);
+    const primero = JSON.parse(adv.stdout).all[0];
+    const bin = MR.tmp('cxrev-bin-');
+    fs.writeFileSync(path.join(bin, 'codex'), FAKE_CODEX, { mode: 0o755 });
+    const codexHome = path.join(E.casa, '.codex');
+    fs.mkdirSync(codexHome, { recursive: true });
+    for (const a of JSON.parse(adv.stdout).all) fs.writeFileSync(path.join(codexHome, `${a}.config.toml`), 'model = "x"\n');
+    const logPath = path.join(E.estado(), 'advisor-runs', `${sid}.jsonl`);
+    const fakeLog = path.join(E.casa, 'fake-codex.jsonl');
+    const env = { CODEX_HOME: codexHome, FAKE_CODEX_LOG: fakeLog, FAKE_CODEX_BEHAVIOR: '{}', PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+    const r = E.correr('pipeline.js', ['reviewers-run', '--repo', E.dir, '--story', E.story], sid, { codex: true, env });
+    assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+    const argv = fs.readFileSync(fakeLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((c) => c.event === 'start' && c.adv === primero).argv;
+    const i = argv.indexOf('-m');
+    assert.strictEqual(argv[i + 1], 'gpt-5.6-terra', argv.join(' '));
+    assert.strictEqual(argv.filter((a) => a === '-m').length, 1, 'un solo -m');
+    assert.ok(argv.includes('model_reasoning_effort=xhigh'), argv.join(' '));
+    const linea = fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((l) => l.advisor === primero && l.launcher === 'pipeline');
+    assert.strictEqual(linea.esfuerzo_pedido, 'max');
+    assert.strictEqual(linea.esfuerzo_lanzado, 'xhigh');
+    assert.strictEqual(linea.paso, 'reviewers');
+    // un nivel sin equivalencia lanza sin -m y lo dice; con proveedor local, tampoco va el -m del modo
+    const sinEq = CR.modeArgs({ model: 'opus', effort: 'high' }, { equivalences: {} });
+    assert.deepStrictEqual(sinEq.args, ['-c', 'model_reasoning_effort=high']);
+    assert.match(sinEq.say, /sin equivalencia/);
+    const local = CR.modeArgs({ model: 'opus', effort: 'high' }, { equivalences: { opus: 'gpt-5.6-terra' }, session: { oss: true } });
+    assert.deepStrictEqual(local.args, ['-c', 'model_reasoning_effort=high']);
+    assert.match(local.say, /proveedor local/);
+    // la organización que pide el modelo de cada máquina (codex_reviewers: inherit) tampoco recibe el -m del modo
+    const cadaMaquina = CR.modeArgs({ model: 'opus', effort: 'high' }, { equivalences: { opus: 'gpt-5.6-terra' }, org: { codex_reviewers: 'inherit' } });
+    assert.deepStrictEqual(cadaMaquina.args, ['-c', 'model_reasoning_effort=high']);
+    assert.match(cadaMaquina.say, /modelo de cada máquina/);
+    // lanzado sin -m de verdad (proveedor local): reviewers-run lo anota en la carpeta de la ejecución, para el pedido
+    const L = MR.entorno({ modos: { 'prueba-codex': copia }, nombre: 'Prueba Codex' });
+    assert.strictEqual(L.arrancar('s-t6l').status, 0);
+    L.escribir('s-t6l', { ...L.leer('s-t6l'), codexSession: { oss: true } });
+    const al = L.correr('pipeline.js', ['advisors', '--repo', L.dir, '--story', L.story, '--files', 'src/a.js'], 's-t6l', { codex: true });
+    assert.strictEqual(al.status, 0, al.stderr);
+    const cl = MR.codexDeMentira(L, 's-t6l', JSON.parse(al.stdout).all, { conSet: false });
+    assert.strictEqual(cl.r.status, 0, cl.r.stderr);
+    const filas = [];
+    const runs = path.join(L.dir, '.advisors', 'pipeline-runs');
+    for (const d of fs.readdirSync(runs)) {
+      const f = path.join(runs, d, 'models-launched.jsonl');
+      if (fs.existsSync(f)) filas.push(...fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)));
+    }
+    assert.ok(filas.some((x) => x.lanzado_sin_modelo === true && x.herramienta === 'codex' && x.modelo === null && x.paso === 'reviewers'), JSON.stringify(filas));
+    // el pedido de la corrida (--cost-tier) también gana en Codex: el lanzador lanza lo que dio `advisors`, no lo recalcula
+    const economico = MR.modo('new-feature', 'prueba-codex-b', 'Prueba Codex B', { reviewers: { level: 'economy', effort: 'medium' } });
+    const D = MR.entorno({ modos: { 'prueba-codex-b': economico }, nombre: 'Prueba Codex B' });
+    assert.strictEqual(D.arrancar('s-t6b').status, 0);
+    const a = D.correr('pipeline.js', ['advisors', '--repo', D.dir, '--story', D.story, '--files', 'src/a.js', '--cost-tier', 'deep'], 's-t6b', { codex: true });
+    assert.strictEqual(a.status, 0, a.stderr);
+    const set = JSON.parse(a.stdout);
+    for (const r of set.all) assert.strictEqual(set.reviewer_models[r].model, 'opus', `${r}: --cost-tier deep gana sobre el modo`);
+    const cx = MR.codexDeMentira(D, 's-t6b', set.all, { conSet: false });
+    assert.strictEqual(cx.r.status, 0, cx.r.stderr);
+    assert.strictEqual(cx.argv[cx.argv.indexOf('-m') + 1], 'gpt-5.6-terra', cx.argv.join(' '));
+  } finally { MR.limpiar(); }
+});

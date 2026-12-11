@@ -1363,6 +1363,67 @@ test('MainAlerts_WithoutPhoto_SaysNotMeasured — sin una lectura de las última
   assert.doesNotMatch(r.out, /#190/, 'una foto vieja no dice si sigue abierta');
 });
 
+// ── Los hallazgos de calidad abiertos en main (T-818) ───────────────────────────────────────────────────────────────
+// 🔴 Falla con: GitHub da los hallazgos de calidad sólo de la rama principal y ningún control del pedido los frenaba (ni
+// sus alertas ni las anotaciones del análisis). Entraron seis a main con todo en verde y nadie los vio.
+
+function hallazgo(n, o = {}) {
+  return {
+    number: n, state: 'open', created_at: HACE(125),
+    rule: { id: 'js/useless-assignment-to-local', severity: 'warning' },
+    location: { path: 'scripts/lib/signature-list.js', start_line: 400 }, ...o,
+  };
+}
+function ponerHallazgos(w, hallazgos, fail) {
+  const st = JSON.parse(fs.readFileSync(w.ghState, 'utf8'));
+  st.code_quality = { 'acme/harness': { findings: hallazgos } };
+  if (fail) st.fail = fail;
+  fs.writeFileSync(w.ghState, JSON.stringify(st));
+}
+
+test('MainQuality_OpenOnMain_StartAndCoordinatorSayTheNewest @T-818 — un hallazgo de calidad abierto en main sale al arrancar y en cada turno, el más nuevo primero', () => {
+  const w = mundo([]);
+  ponerHallazgos(w, [hallazgo(1030), hallazgo(1029, { state: 'dismissed' })]);
+  refrescar(w);
+  const foto = JSON.parse(fs.readFileSync(alertasArchivo(w), 'utf8'));
+  assert.deepStrictEqual(foto.calidad['acme/harness'].value.map((h) => h.number), [1030], 'sólo los abiertos');
+  const r = correr(w);
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.match(r.out, /⚠️ main de harness: 1 hallazgo de calidad abierto — el más nuevo, #1030 js\/useless-assignment-to-local en scripts\/lib\/signature-list\.js:400 \(hace 2 h\)/, r.out);
+  assert.match(r.out, /El chequeo de antes de encolar no lo vio: se arregla con un pedido/, r.out);
+  // los privados no tienen la operación: no son una lectura fallida
+  assert.doesNotMatch(r.out, /hallazgos de calidad de main: no medido/, r.out);
+  const c = SPN().coordinatorLines({ home: w.home, tree: w.tree });
+  assert.ok(c.lines.some((l) => /main de harness: 1 hallazgo de calidad abierto — el más nuevo, #1030/.test(l)), c.lines.join('\n'));
+  // dos o más: el más nuevo (el del último pedido que entró) y cuántos más
+  ponerHallazgos(w, [hallazgo(1030), hallazgo(1036, { created_at: HACE(10), location: { path: 'scripts/tools/coordination.js', start_line: 821 } })]);
+  refrescar(w);
+  assert.match(correr(w).out, /main de harness: 2 hallazgos de calidad abiertos — el más nuevo, #1036 js\/useless-assignment-to-local en scripts\/tools\/coordination\.js:821 \(hace 10 min\) y 1 más/);
+  // la lectura trae una página de 100: llena, puede haber más
+  ponerHallazgos(w, Array.from({ length: 100 }, (_, i) => hallazgo(2000 + i)));
+  refrescar(w);
+  assert.match(correr(w).out, /main de harness: 100 o más hallazgos de calidad abiertos/);
+});
+
+test('MainQuality_OffOrNone_Silent; una lectura que falla es «no medido» @T-818', () => {
+  // con la calidad apagada (lo de fábrica del gh de mentira) y prendida sin hallazgos: nada
+  const w = mundo([]);
+  refrescar(w);
+  assert.doesNotMatch(correr(w).out, /hallazgo/, 'calidad apagada');
+  ponerHallazgos(w, []);
+  refrescar(w);
+  assert.doesNotMatch(correr(w).out, /hallazgo/, 'prendida y nada abierto');
+  // la lectura falla: se dice, no se calla
+  ponerHallazgos(w, [hallazgo(1030)], { 'GET repos/acme/harness/code-quality/findings': { status: 500, message: 'se cayó' } });
+  refrescar(w);
+  const r = correr(w);
+  assert.match(r.out, /hallazgos de calidad de main: no medido en harness/, r.out);
+  assert.doesNotMatch(r.out, /#1030/, r.out);
+  // una foto de antes de que se leyeran (sin `calidad`) no dice nada de la calidad
+  fs.writeFileSync(alertasArchivo(w), JSON.stringify({ at: new Date().toISOString(), lecturas: {} }));
+  assert.doesNotMatch(correr(w).out, /hallazgo/, 'foto sin calidad');
+});
+
 // Fila 172b (24/11): con el análisis cortado de verdad a la hora límite, un pedido listo que no llegó a leer su análisis
 // sale «sin tiempo». Para el aviso eso es una lectura incompleta, como el tope de la lista: no se guarda como foto (si no,
 // por 10 minutos diría «no está listo» y no lo re-encolaría), y mientras tanto vale la foto anterior de ese repo.
@@ -1703,4 +1764,51 @@ test('T20 StuckPr_ConPrioridad_NoSacaDeLaCola @story-9.12 @ac-20', () => {
   const r = SPN().coordinatorLines({ home: w.home, tree: w.tree, now: ahora, enLaCola: () => null });
   assert.ok(r.lines.some((l) => /pedido 900 .*\(prioridad, modo Urgencia\)/.test(l)), r.lines.join('\n'));
   assert.ok(!r.lines.some((l) => /1039|sac(á|ar)lo de la cola|dequeue/i.test(l)), r.lines.join('\n'));
+});
+
+// 🔴 Falla con: el aviso «listo y sin auto-merge: encolalo» se repetía cada turno, en las dos máquinas, por un pedido de la
+// otra máquina o que esperaba a propósito (T-805). Ahora avisa sólo por los pedidos cuya rama está en un clon de esta
+// máquina (sin poder saberlo, avisa), y una espera a propósito, con motivo y vencimiento, lo calla hasta que vence.
+test('GreenIdle_SoloDeEstaMaquina_YEsperaAProposito (T-805)', () => {
+  const ahora = Date.parse('2026-11-01T22:00:00Z');
+  const k = 'acme/harness#882';
+  const previo = { [k]: { estado: 'verde-sin-auto', punta: 'c882', vistoDesde: '2026-11-01T21:00:00Z' } };
+  const leidas = { 'acme/harness': { ok: true, value: [verde(882)] } };
+  const lineas = (o) => SPN().verdesSinEntrar([ghRepo], leidas, previo, ahora, 10, o).trabados.map((t) => t.linea);
+  assert.strictEqual(lineas({}).length, 1, 'sin filtro, avisa como siempre');
+  assert.strictEqual(lineas({ esPropio: () => true }).length, 1, 'de esta máquina, avisa');
+  assert.strictEqual(lineas({ esPropio: () => null }).length, 1, 'sin saber de qué máquina es, avisa');
+  assert.deepStrictEqual(lineas({ esPropio: () => false }), [], 'de otra máquina, no avisa');
+  assert.deepStrictEqual(lineas({ esperas: { [k]: { motivo: 'espera a la 9.6', hasta: '2026-11-01T23:00:00Z' } } }), [], 'esperando a propósito, no avisa');
+  assert.strictEqual(lineas({ esperas: { [k]: { motivo: 'espera a la 9.6', hasta: '2026-11-01T21:30:00Z' } } }).length, 1, 'con la espera vencida, avisa');
+  // el de prioridad avisa aunque espere o sea de otra máquina: retiene a los demás de su repo
+  const conPrio = SPN().verdesSinEntrar([ghRepo], leidas, previo, ahora, 10, { prioridades: { [k]: { nombre: 'urgente' } }, esperas: { [k]: { motivo: 'x', hasta: '2026-11-01T23:00:00Z' } }, esPropio: () => false });
+  assert.strictEqual(conPrio.trabados.length, 1, 'el de prioridad no calla');
+
+  // la rama en el clon de esta máquina (también la de un puesto, que comparte las ramas con el clon)
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'spn-805-')));
+  const clon = path.join(raiz, 'harness');
+  const git = (...a) => execFileSync('git', ['-c', 'maintenance.auto=false', '-C', clon, ...a], { windowsHide: true, encoding: 'utf8',
+    env: { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', GIT_AUTHOR_DATE: '2026-01-01T10:00:00', GIT_COMMITTER_DATE: '2026-01-01T10:00:00' } });
+  fs.mkdirSync(clon);
+  git('init', '-q', '-b', 'main');
+  git('commit', '-q', '--allow-empty', '-m', 'x');
+  git('branch', 'fix/882');
+  const propio = SPN().ramaDeEstaMaquina({ reposRoot: raiz });
+  assert.strictEqual(propio(ghRepo, verde(882)), true);
+  assert.strictEqual(propio(ghRepo, verde(883)), false);
+  assert.strictEqual(propio({ ...ghRepo, repo: 'sin-clon' }, verde(882)), null, 'sin el clon no se sabe');
+
+  // la espera se anota con motivo y vence; sin motivo o sin plazo no se anota
+  const casa = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'spn-805-casa-')));
+  const r = SPN().esperarAProposito({ dir: casa, clave: k, motivo: 'espera a la 9.6', horas: 2, ahora });
+  assert.strictEqual(r.ok, true, r.motivo);
+  assert.deepStrictEqual(Object.keys(SPN().leerEsperas(casa, ahora)), [k]);
+  assert.deepStrictEqual(Object.keys(SPN().leerEsperas(casa, ahora + 3 * 3600000)), [], 'vencida, no cuenta');
+  assert.strictEqual(SPN().esperarAProposito({ dir: casa, clave: k, motivo: '', horas: 2, ahora }).ok, false);
+  assert.strictEqual(SPN().esperarAProposito({ dir: casa, clave: k, motivo: 'x', horas: 0, ahora }).ok, false);
+  assert.strictEqual(SPN().esperarAProposito({ dir: casa, clave: k, motivo: 'x', horas: 200, ahora }).ok, false, 'más de un día, no');
+  // una espera escrita a mano con un plazo de más de un día no calla
+  fs.writeFileSync(path.join(casa, 'ready-pr-holds.json'), JSON.stringify({ [k]: { motivo: 'a mano', at: new Date(ahora).toISOString(), hasta: '2099-01-01T00:00:00Z' } }));
+  assert.deepStrictEqual(SPN().leerEsperas(casa, ahora), {}, 'plazo de más de un día escrito a mano');
 });

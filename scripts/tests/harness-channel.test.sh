@@ -38,7 +38,10 @@
 #          archivo queda byte a byte como lo dejaría un escritor propio de `channel`:
 #          las otras secciones, su orden y sus nombres, intactos.
 #
-# Uso: bash scripts/tests/harness-channel.test.sh [--only T31|OTRO|D3|A5|ROTO|PULL|NEST|CASE|REF|T48]
+#   PAUSA · `TYCON_UPDATE_PAUSE_UNTIL` (T-727), de punta a punta: con la pausa vigente el arranque no mueve el clon y lo
+#          dice con la hora en que vence; una de más de 6 h no se usa y se dice. La política, en harness-channel-pause.test.js.
+#
+# Uso: bash scripts/tests/harness-channel.test.sh [--only T31|OTRO|D3|A5|ROTO|PULL|NEST|CASE|REF|T48|PAUSA]
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
@@ -567,6 +570,31 @@ PY2
   SALIDA="$(harness channel stable 2>&1)"; RC=$?
   [ "$RC" = 2 ] && [ "$(cat "$LAB_HOME/.claude/tycon.json")" = '{ roto' ] && ok "T48 un tycon.json roto: 2 y no se escribe" || mal "T48 tycon.json roto: rc $RC · $(cat "$LAB_HOME/.claude/tycon.json") · $SALIDA"
   unset TYCON_GUARD_LIB_FOR_TEST
+fi
+
+# ═══ PAUSA · la pausa para pruebas (T-727) ══════════════════════════════════════════════════════════════════════════
+# 🔴 Rojo con un programa sin la pausa: con TYCON_UPDATE_PAUSE_UNTIL vigente el arranque mueve el clon, o el aviso no
+#    dice cuándo vence, o una pausa de más de 6 h frena igual.
+if corre PAUSA; then
+  # la política (vigente, vencida, lejana, mal escrita, el tope desde la primera vez, la marca) la mide
+  # scripts/tests/harness-channel-pause.test.js, en node: acá, el arranque de punta a punta
+  # (b) el arranque de punta a punta: con la pausa vigente no mueve el clon y lo dice; pasado el tope, actualiza y dice por qué
+  harness_lab_create "$BASE/pausa" >/dev/null
+  harness_lab_publish_stable 2026.10.01.1
+  harness_lab_git "$LAB_TREE" pull -q --ff-only origin main >/dev/null 2>&1
+  harness install --yes >/dev/null 2>&1 || mal "PAUSA install previo falló"
+  P0="$(head_de "$LAB_TREE")"
+  harness_lab_publish_stable 2026.10.02.1
+  EN_UNA_HORA="$(node -e 'const d=new Date(Date.now()+3600e3);const t=(n)=>String(n).padStart(2,"0");console.log(`${d.getFullYear()}-${t(d.getMonth()+1)}-${t(d.getDate())}T${t(d.getHours())}:${t(d.getMinutes())}`)')"
+  EN_SIETE_HORAS="$(node -e 'const d=new Date(Date.now()+7*3600e3);const t=(n)=>String(n).padStart(2,"0");console.log(`${d.getFullYear()}-${t(d.getMonth()+1)}-${t(d.getDate())}T${t(d.getHours())}:${t(d.getMinutes())}`)')"
+  python3 -c "import json,sys; p=sys.argv[1]; d=json.load(open(p, encoding='utf-8')); d['last_fetch']=None; d['last_fetch_failed']=None; json.dump(d, open(p,'w', encoding='utf-8'), indent=2)" "$(ESTADO)"
+  SALIDA="$(TYCON_UPDATE_PAUSE_UNTIL="$EN_UNA_HORA" harness startup 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && [ "$(head_de "$LAB_TREE")" = "$P0" ] && ok "PAUSA startup con la pausa vigente: sale 0 y no mueve el clon" || mal "PAUSA startup con pausa: rc $RC HEAD $(head_de "$LAB_TREE") (antes $P0): $SALIDA"
+  case "$(estado "d.get('notice') or ''")" in *"actualización automática en pausa hasta las "*"vence sola"*) ok "PAUSA …y el aviso dice que está puesta y cuándo vence" ;; *) mal "PAUSA aviso: $(estado "d.get('notice')")" ;; esac
+  python3 -c "import json,sys; p=sys.argv[1]; d=json.load(open(p, encoding='utf-8')); d['last_fetch']=None; d['last_fetch_failed']=None; json.dump(d, open(p,'w', encoding='utf-8'), indent=2)" "$(ESTADO)"
+  SALIDA="$(TYCON_UPDATE_PAUSE_UNTIL="$EN_SIETE_HORAS" harness startup 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && [ "$(head_de "$LAB_TREE")" = "$(harness_lab_remote_head main)" ] && ok "PAUSA una pausa de más de 6 h no se usa: el arranque actualiza" || mal "PAUSA pausa larga: rc $RC HEAD $(head_de "$LAB_TREE"): $SALIDA"
+  case "$(estado "d.get('notice') or ''")" in *"más de 6 h desde que se puso"*"no se usa"*) ok "PAUSA …y el aviso dice por qué no la usó" ;; *) mal "PAUSA aviso de la pausa larga: $(estado "d.get('notice')")" ;; esac
 fi
 
 if [ "$FALLOS" = 0 ]; then echo "✅ harness-channel: todo verde"; exit 0; fi

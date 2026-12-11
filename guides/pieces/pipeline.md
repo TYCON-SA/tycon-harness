@@ -12,7 +12,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Por qué existe:** La instalación por defecto es la mínima: quien no lee la portada nunca veía un freno. La oferta llega cuando ya vio funcionar el arnés.
 
-**Quién la usa:** `marker.js clear` (la oferta, después de archivar el volcado), el paso «preparar el pull request» (la respuesta) y la corrida de primera vez (`isFirstStory`).
+**Quién la usa:** `marker.js clear` (la oferta, después de archivar el volcado), el paso «preparar el pull request» (la respuesta) y la ejecución de primera vez (`isFirstStory`).
 
 **Dónde se prueba:** `scripts/tests/first-story.test.js`, T7 de `harness-state.test.js` y el grupo `UPGRADE` de `harness-questions.test.sh`
 
@@ -128,11 +128,11 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## skills/tycon-pipeline/scripts/lib/topics.js — los temas que el arnés reconoce
 
-**Qué es:** La lista cerrada de temas que una regla puede elegir, con un detector por tecnología; los paquetes suman los suyos. `catalog` dice qué temas puede elegir un repo y qué no mira; `detect`, qué temas toca un cambio (`node topics.js list` y `detect`).
+**Qué es:** La lista cerrada de temas que una regla puede elegir, con un detector por tecnología; los paquetes suman los suyos. `catalog` dice qué puede elegir un repo; `detect`, qué temas toca un cambio. Como hoy, pagos y permisos marcan por la ruta, y manifiestos y .sql también en pruebas.
 
 **Por qué existe:** Para que una regla diga «toca pagos» sin texto libre que interprete un modelo, y nunca prometa mirar lo que el arnés no sabe mirar.
 
-**Quién la usa:** Las reglas (`work-rules.js`); `risk-paths.js` y `pipeline-risk.js` toman de acá sus expresiones: una sola copia.
+**Quién la usa:** Las reglas (`work-rules.js`); `risk-paths.js` y `pipeline-risk.js` toman de acá sus expresiones.
 
 **Dónde se prueba:** `skills/tycon-pipeline/scripts/tests/topics.test.js`, `scripts/tests/work-rules.test.js`, y las claves del manifiesto en `packs.test.js`
 
@@ -146,7 +146,17 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Quién la usa:** Nadie en la corrida: queda apagada hasta la salida de los modos (9.24).
 
-**Dónde se prueba:** `scripts/tests/work-rules.test.js` (también la forma de la sección en `team-repos.json`)
+**Dónde se prueba:** `scripts/tests/work-rules.test.js` (también la forma de la sección en `team-repos.json`) y `work-rules-checks.test.js` (`convert` y el lector de `concurrency_paths:`)
+
+## scripts/tools/risk-vs-topics.js — lo que la regla de hoy marca y los temas no
+
+**Qué es:** Una medición de sólo lectura: en los commits de los últimos días de cada clon, los archivos que hoy piden controles y que ningún tema con regla de fábrica marca, por caso (permisos o pagos por la ruta, un manifiesto o un .sql en pruebas, otros). Mira el clon de hoy, no el árbol de cada commit; en una docena de repos tarda minutos.
+
+**Por qué existe:** Para decidir con números, y no a ojo, qué deja de pedir controles el día que deciden los modos.
+
+**Quién la usa:** Quien mantiene, a mano (`--repo <clon>… [--days <n>] [--json]`).
+
+**Dónde se prueba:** `scripts/tests/risk-vs-topics.test.js`
 
 ## scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar
 
@@ -180,15 +190,27 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## skills/tycon-pipeline/scripts/lib/run-mode.js — la corrida hace los pasos de su modo
 
-**Qué es:** Los pasos, el orden y los topes de una ejecución con historia según el modo que eligió el dev. Lee el registro aceptado de la rama y deja `workMode` en el marcador para los frenos. Un cambio que toca quién ve qué dato, borra datos o no se puede medir trae de vuelta a los revisores. **Apagada hasta la salida de los modos (9.24):** sin registro aceptado todo es como hoy.
+**Qué es:** Los pasos, los topes y las casillas de adentro de cada paso (`checkOn`) de una ejecución con historia, según el modo que eligió el dev. Lee el registro aceptado de la rama y deja `workMode` en el marcador para los frenos. Un cambio que toca datos o no se puede medir trae de vuelta a los revisores. **Apagada hasta la salida de los modos (9.24).**
 
-**Por qué existe:** Para que a un Cambio chico no lo frene un paso que su modo no tiene, sin que el agente cambie el modo ni saque un paso del núcleo.
+**Por qué existe:** Para que a un Cambio chico no lo frene un paso que su modo no tiene, sin que el agente cambie el modo ni apague una casilla con una bandera.
 
-**Quién la usa:** `pipeline.js`, `marker.js`, los frenos de edición, de la historia y del commit, y los topes de revisores y de turno.
+**Quién la usa:** `pipeline.js`, `marker.js`, los frenos de edición, de la historia y del commit, y la ventana de permiso.
 
-**Dónde se prueba:** `run-mode.test.js` del pipeline, `scripts/tests/work-modes.test.js` y un caso del banco
+**Dónde se prueba:** `run-mode.test.js` y `run-mode-checks.test.js` del pipeline, `work-modes.test.js` y el banco
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#skillstycon-pipelinescriptslibrun-modejs--la-corrida-hace-los-pasos-de-su-modo)
+
+## skills/tycon-pipeline/scripts/lib/step-runners.js — quién hace cada paso y con qué
+
+**Qué es:** Quién hace cada paso del modo (la máquina, una persona, un agente o la sesión) y con qué nivel y esfuerzo se lanza cada agente del arnés, con el techo y sin máximos automáticos. **Apagada hasta la salida de los modos (9.24).**
+
+**Por qué existe:** Para que cada modo cueste lo que vale y el pedido diga con qué se lanzó cada paso, sin inventar el esfuerzo de la sesión.
+
+**Quién la usa:** `pipeline.js` (`validators`, `advisors`, `smart-reloop`, `deep-review-gate`), la revisión del plan, `reviewers-run` de Codex y `work-mode-choice.js pr-line`.
+
+**Dónde se prueba:** `step-runners.test.js` del pipeline, y T6, T11 y T12 en las de Codex y del modo
+
+**Detalle:** [ver](../maintaining/pieces-in-detail.md#skillstycon-pipelinescriptslibstep-runnersjs--quién-hace-cada-paso-y-con-qué)
 
 ## skills/tycon-pipeline/scripts/lib/extra-actions.js — acciones extra antes y después de un paso
 

@@ -72,16 +72,44 @@ function seal(repo) {
 }
 
 /**
- * El punto en común de `HEAD` con main (`origin/main`, o `main` sin él): `{ sha }` o `{ error }` en una línea. Lo anota
- * el sello de cada vuelta y se vuelve a calcular al guardar: lo que cambió entre los dos es lo que la rama trajo de main,
- * por merge o por rebase. Si main avanza sin que la rama lo traiga, el punto en común no se mueve. Con una mezcla sin
- * cerrar (`MERGE_HEAD`, un choque resuelto antes del commit) es el de la mezcla, si es más nuevo: lo que trae ya está en
- * la carpeta aunque `HEAD` no se haya movido.
+ * El punto en común de `HEAD` con main: `{ sha }` o `{ error }` en una línea. Lo anota el sello de cada vuelta y se
+ * vuelve a calcular al guardar: lo que cambió entre los dos es lo que la rama trajo de main, por merge o por rebase. Si
+ * main avanza sin que la rama lo traiga, el punto en común no se mueve. Main es `origin/main` (o la `main` local sin
+ * él) y la main de origin que trajo el último `git pull origin main` (`FETCH_HEAD`: en un clon que sólo sigue su propia
+ * rama no hay `origin/main`); de las dos, vale el punto en común más nuevo: una `main` local atrasada no tapa lo que la
+ * rama trajo del remoto. Con una mezcla sin cerrar (`MERGE_HEAD`, un choque resuelto antes del commit) es el de la mezcla, si
+ * es más nuevo: lo que trae ya está en la carpeta aunque `HEAD` no se haya movido.
  */
+function mainDelUltimoPull(repo) {
+  const gd = git(['-C', repo, 'rev-parse', '--git-dir']);
+  const url = git(['-C', repo, 'remote', 'get-url', 'origin']);
+  if (!gd.ok || !url.ok || !url.out) return null;
+  let txt = '';
+  try { txt = fs.readFileSync(path.resolve(repo, gd.out, 'FETCH_HEAD'), 'utf8'); } catch (_) { return null; }
+  // sólo la main de origin: la de otro clon puede traer commits propios, que no son de main. git anota la dirección sin
+  // la barra ni el `.git` del final
+  const sinFinal = (u) => String(u).trim().replace(/\/+$/, '').replace(/\.git$/, '').replace(/\/+$/, '');
+  const l = txt.split('\n').find((x) => /^[0-9a-f]{40}\t\tbranch 'main' of /.test(x) && sinFinal(x.slice(x.indexOf(' of ') + 4)) === sinFinal(url.out));
+  return l ? l.slice(0, 40) : null;
+}
 function puntoComunConMain(repo) {
-  const ref = ['origin/main', 'main'].find((r) => git(['-C', repo, 'rev-parse', '--verify', '-q', `${r}^{commit}`]).ok);
-  if (!ref) return { error: `${path.basename(repo)}: sin origin/main ni main` };
-  const mb = git(['-C', repo, 'merge-base', 'HEAD', ref]);
+  // la main local cuenta sólo sin origin/main (como siempre): con origin/main, una main local con commits propios
+  // mezclados movería el punto en común y los daría por de main
+  const refs = ['origin/main', 'main'].filter((r) => git(['-C', repo, 'rev-parse', '--verify', '-q', `${r}^{commit}`]).ok).slice(0, 1);
+  const delPull = mainDelUltimoPull(repo);
+  if (delPull && git(['-C', repo, 'rev-parse', '--verify', '-q', `${delPull}^{commit}`]).ok) refs.push(delPull);
+  if (!refs.length) return { error: `${path.basename(repo)}: sin origin/main ni main` };
+  let ref = null;
+  let mb = null;
+  for (const r of refs) {
+    const m = git(['-C', repo, 'merge-base', 'HEAD', r]);
+    if (!m.ok || !/^[0-9a-f]{40}$/.test(m.out)) {
+      if (!mb) { ref = r; mb = m; }
+      continue;
+    }
+    // el más nuevo: el que tiene al anterior por ancestro
+    if (!mb || !mb.ok || !/^[0-9a-f]{40}$/.test(mb.out) || (m.out !== mb.out && git(['-C', repo, 'merge-base', '--is-ancestor', mb.out, m.out]).ok)) { ref = r; mb = m; }
+  }
   if (!mb.ok || !/^[0-9a-f]{40}$/.test(mb.out)) return { error: `${path.basename(repo)}: no encontré el punto en común con ${ref} (${unaLinea(mb.err || mb.out)})` };
   if (git(['-C', repo, 'rev-parse', '--verify', '-q', 'MERGE_HEAD^{commit}']).ok) {
     const enMezcla = git(['-C', repo, 'merge-base', 'MERGE_HEAD', ref]);

@@ -14,6 +14,17 @@
 // quien mantiene no se actualiza solo) y la retención de una vuelta atrás, que con la actualización fijada vale sólo
 // hasta que sale una versión posterior a la deshecha (`holdStands`).
 //
+// LA PAUSA PARA PRUEBAS (T-727): `TYCON_UPDATE_PAUSE_UNTIL=<AAAA-MM-DDTHH:MM>` apaga la actualización automática de esa
+// máquina hasta esa hora, también con la actualización fijada por el equipo: una visita a una máquina de prueba que pisa
+// archivos del árbol instalado no puede actualizarse en el medio. Vence sola y tiene un tope que no se puede pasar: vale
+// sólo si la hora llega dentro de las `PAUSE_MAX_HOURS` horas desde que la máquina vio la pausa por primera vez (la marca
+// queda en la carpeta del mecanismo, `update-pause.json`). La marca se borra sólo cuando la variable ya no está y pasaron
+// las `PAUSE_MAX_HOURS` horas: un proceso sin la variable (otra terminal, una tarea de fondo) no reinicia el tope, y una
+// variable que se recalcula en cada arranque («dentro de 5 horas») no la estira. Una pausa nueva dentro de esas horas
+// cuenta desde la primera; pasadas, renovarla pide sacar la variable y volver a ponerla. Una
+// hora más lejana, una que ya pasó o un valor que no es una fecha y hora no pausan nada: se dicen (`pauseLine`) y la
+// actualización sigue. Sin zona, la hora es la de la máquina; con `Z` o `±HH:MM`, la de esa zona.
+//
 // Mientras `tycon-config.js` no conozca la sección `update` (otra pieza la suma), su ausencia se
 // trata como «sin valor» y se leen las variables y `~/.tycon/config.json` directamente, con las mismas reglas; cuando la
 // sección exista, manda `tycon-config`. `set` escribe SÓLO `update.channel` en `~/.tycon/config.json` (atómico, preserva
@@ -33,6 +44,11 @@ const DEFAULTS = Object.freeze({ channel: 'stable', apply: 'ask' });
 const VARS = Object.freeze({ channel: 'TYCON_UPDATE_CHANNEL', apply: 'TYCON_UPDATE_APPLY' });
 const ALLOWED = Object.freeze({ channel: CHANNELS, apply: APPLIES });
 const OFF_VAR = 'TYCON_UPDATE';
+const PAUSE_VAR = 'TYCON_UPDATE_PAUSE_UNTIL';
+const PAUSE_MAX_HOURS = 6;
+const PAUSE_FORM = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?(?:Z|[+-]\d{2}:\d{2})?$/;
+// el día tiene que existir en su mes: Date.parse lee «31 de febrero» como el 3 de marzo
+const realDay = (m) => Number(m[3]) >= 1 && Number(m[3]) <= new Date(Date.UTC(Number(m[1]), Number(m[2]), 0)).getUTCDate();
 const SKILLS_SEPARATE = 'separate';
 const SKILLS_UNIFIED = 'unified';
 
@@ -112,22 +128,133 @@ function readFromConfig(home, env, tree) {
 }
 
 /**
+ * La pausa que pide `TYCON_UPDATE_PAUSE_UNTIL`, o null sin la variable: `{ state, raw, until }`, con `state` en
+ * `active` (pausa), `expired` (ya pasó), `too-far` (más lejos que el tope) o `invalid` (no es una fecha y hora).
+ */
+function pauseOf(env, now = Date.now(), since = now) {
+  const raw = env[PAUSE_VAR] === undefined ? '' : String(env[PAUSE_VAR]).trim();
+  if (!raw) return null;
+  const form = PAUSE_FORM.exec(raw);
+  const until = form && realDay(form) ? Date.parse(raw) : NaN;
+  // lo que se muestra del valor, sólo con caracteres simples: el aviso lo imprime un gancho para el agente
+  const shown = raw.slice(0, 40).replace(/[^\x20-\x7E]/g, '?');
+  if (!Number.isFinite(until)) return { state: 'invalid', raw: shown, until: null };
+  if (until <= now) return { state: 'expired', raw: shown, until };
+  if (until - Math.min(since, now) > PAUSE_MAX_HOURS * 3600 * 1000) return { state: 'too-far', raw: shown, until };
+  return { state: 'active', raw: shown, until };
+}
+
+/**
+ * Desde cuándo está la pausa en esta máquina: la primera vez que la vio una lectura, anotada en `update-pause.json` de la
+ * carpeta del mecanismo. Sin la variable, la marca se borra. Si no se puede leer ni escribir, cuenta desde ahora y lo
+ * dice `writeProblem` (el aviso lo suma): el tope sigue, medido en cada lectura.
+ */
+function pauseSince(home, present, now = Date.now()) {
+  let file;
+  try { file = path.join(require('./state.js').paths(home).harnessDir, 'update-pause.json'); } catch (_) { return { since: now, writeProblem: 'sin carpeta del mecanismo' }; }
+  if (!present) {
+    // sin la variable, la marca sigue mientras dure el tope: otro proceso sin ella no lo reinicia
+    let old = null;
+    try { const d = JSON.parse(fs.readFileSync(file, 'utf8')); old = isObject(d) && Number.isFinite(d.since) ? d.since : null; } catch (_) { old = null; }
+    if (old === null || old <= 0 || old > now || now - old > PAUSE_MAX_HOURS * 3600 * 1000) {
+      try { fs.rmSync(file, { force: true }); } catch (_) { /* la próxima lectura lo vuelve a intentar */ }
+    }
+    return { since: now };
+  }
+  // una marca rota o con fecha futura se rehace, y se dice: rehacerla reinicia el tope
+  let rebuilt = null;
+  try {
+    const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+    // una hora antes de 1970 no es una marca (y una fuera del rango de Date tumbaría la lectura al mostrarla)
+    if (isObject(d) && Number.isFinite(d.since) && d.since > 0 && d.since <= now) return { since: d.since };
+    rebuilt = isObject(d) && Number.isFinite(d.since) && d.since > now ? 'la marca de desde cuándo está la pausa tenía una fecha futura y la rehice' : 'la marca de desde cuándo está la pausa estaba ilegible y la rehice';
+  } catch (e) {
+    if (e instanceof SyntaxError) rebuilt = 'la marca de desde cuándo está la pausa estaba ilegible y la rehice';
+    else if (!e || e.code !== 'ENOENT') rebuilt = `la marca de desde cuándo está la pausa no se leía (${(e && e.code) || 'error'}) y la rehice`;
+  }
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    writeAtomic(file, `${JSON.stringify({ since: now, at: new Date(now).toISOString() })}\n`);
+    return rebuilt ? { since: now, writeProblem: rebuilt } : { since: now };
+  } catch (e) { return { since: now, writeProblem: `no pude anotar desde cuándo está la pausa (${(e && e.code) || 'error'})` }; }
+}
+
+/** La hora local de `ms` para decirla: «HH:MM», con el día cuando no es hoy. */
+function whenText(ms, now = Date.now()) {
+  const d = new Date(ms);
+  const two = (n) => String(n).padStart(2, '0');
+  const hour = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  return new Date(now).toDateString() === d.toDateString() ? `las ${hour}` : `las ${hour} del ${two(d.getDate())}/${two(d.getMonth() + 1)}`;
+}
+
+/** Lo que pone una política en lugar de «TYCON_UPDATE=0» cuando la apagó la pausa. */
+function offText(policy, now = Date.now()) {
+  return pausedOnly(policy) ? `en pausa hasta ${whenText(Date.parse(policy.pause.until), now)} (${PAUSE_VAR})` : `${OFF_VAR}=0`;
+}
+
+/** Si lo único que apaga la actualización es la pausa: con `TYCON_UPDATE=0` también puesto, sacar la pausa no alcanza. */
+function pausedOnly(policy) {
+  return Boolean(policy && policy.pause && policy.pause.state === 'active' && !policy.offByVar);
+}
+
+/**
+ * El renglón del arranque sobre la pausa, o null sin `TYCON_UPDATE_PAUSE_UNTIL`: puesta y cuándo vence, o por qué no se
+ * usa. El arranque lo dice en cada vuelta mientras la variable esté.
+ */
+function pauseLine(policy, now = Date.now()) {
+  const p = policy && policy.pause;
+  if (!p) return null;
+  const line = pauseLineOf(p, now);
+  // la nota de la marca va en el mismo renglón (con «;», no con « · »): así withoutPauseLine la saca entera
+  return p.markProblem ? `${line}; ${p.markProblem}: el tope se mide desde ahora` : line;
+}
+function pauseLineOf(p, now) {
+  if (p.state === 'active') return `actualización automática en pausa hasta ${whenText(Date.parse(p.until), now)} (${PAUSE_VAR}, sólo en esta máquina; vence sola)`;
+  if (p.state === 'expired') return `la pausa de ${PAUSE_VAR} venció a ${whenText(Date.parse(p.until), now)}: la actualización sigue (sacá la variable)`;
+  // la hora en que se puso va dicha: una marca vieja que no se pudo borrar se ve
+  if (p.state === 'too-far') return `${PAUSE_VAR} pide una pausa hasta ${whenText(Date.parse(p.until), now)}, más de ${PAUSE_MAX_HOURS} h desde que se puso (a ${whenText(Date.parse(p.since || p.until), now)}): no se usa y la actualización sigue (para renovarla, sacá la variable y volvé a ponerla)`;
+  return `${PAUSE_VAR}=«${p.raw}» no es una fecha y hora (AAAA-MM-DDTHH:MM): no se usa y la actualización sigue`;
+}
+
+/**
+ * El aviso sin los renglones de la pausa: el arranque arrastra el aviso de la mirada anterior, y el de la pausa se vuelve a
+ * armar en cada arranque (si no, se repetiría, o seguiría diciendo una pausa que ya no está). Null si no queda nada.
+ */
+function withoutPauseLine(notice) {
+  if (!notice) return null;
+  const rest = String(notice).split(' · ').filter((part) => !part.includes(PAUSE_VAR));
+  return rest.length ? rest.join(' · ') : null;
+}
+
+/**
  * La política vigente. `skillsSource`: de dónde lee las skills una máquina con dos clones — `separate`, de
  * su clon viejo de agent-skills (lo que vale si nadie dice nada o si el lector de configuración es
  * anterior a la llave); `unified`, del repo unificado: `harness.js` re-apunta ese clon (scripts/setup/harness/repoint.js).
  * @returns {{ channel: 'latest'|'stable', apply: 'auto'|'ask', enabled: boolean, origins: {channel, apply}, errors: string[],
  *             skillsSource: 'separate'|'unified', skillsSourceOrigin: string }}
  */
-function read(home = os.homedir(), env = process.env, { tree } = {}) {
+function read(home = os.homedir(), env = process.env, { tree, now = Date.now() } = {}) {
   const r = vocabularyHasUpdate() ? readFromConfig(home, env, tree) : readFallback(home, env);
   const off = env[OFF_VAR] === undefined ? '' : String(env[OFF_VAR]).trim();
   const out = {
     channel: r.channel, apply: r.apply, enabled: off !== '0', origins: r.origins, errors: r.errors,
     skillsSource: r.skillsSource || SKILLS_SEPARATE, skillsSourceOrigin: r.skillsSourceOrigin || 'default',
     locked: false, overridden: [],
+    // TYCON_UPDATE=0 apaga por su cuenta, salvo con la actualización fijada (ahí no se usa)
+    offByVar: off === '0',
+  };
+  // la pausa se aplica al final, con la actualización fijada o sin ella: el perfil no la pisa
+  const withPause = (o) => {
+    const present = env[PAUSE_VAR] !== undefined && String(env[PAUSE_VAR]).trim() !== '';
+    const mark = pauseSince(home, present, now);
+    const p = pauseOf(env, now, mark.since);
+    if (!p) return o;
+    o.pause = { state: p.state, raw: p.raw, until: p.until === null ? null : new Date(p.until).toISOString(), since: new Date(mark.since).toISOString(), ...(mark.writeProblem ? { markProblem: mark.writeProblem } : {}) };
+    if (p.state === 'active') o.enabled = false;
+    return o;
   };
   const team = teamUpdate(tree || config.RAIZ_ARNES);
-  if (!team || team.apply !== 'auto') return out;
+  if (!team || team.apply !== 'auto') return withPause(out);
   out.locked = true;
   // Con la actualización fijada, un valor ilegible no la frena: se dice y no se usa. Sin esto, escribir un valor que no
   // existe (o un tycon.json roto, o un TYCON_PROFILE a ningún lado) bastaba para saltearla.
@@ -146,7 +273,8 @@ function read(home = os.homedir(), env = process.env, { tree } = {}) {
   out.apply = 'auto';
   out.origins = { ...out.origins, apply: 'perfil' };
   out.enabled = true;
-  return out;
+  out.offByVar = false;
+  return withPause(out);
 }
 
 /** La sección `update` del perfil del equipo en la raíz del árbol, o null. Un perfil ausente o ilegible no fija nada. */
@@ -209,4 +337,4 @@ function set(home = os.homedir(), value, { guardLib = GUARD_LIB } = {}) {
   return out;
 }
 
-module.exports = { CHANNELS, APPLIES, DEFAULTS, VARS, OFF_VAR, read, set, machineFile, holdStands };
+module.exports = { CHANNELS, APPLIES, DEFAULTS, VARS, OFF_VAR, PAUSE_VAR, PAUSE_MAX_HOURS, read, set, machineFile, holdStands, pauseOf, pauseLine, offText, pausedOnly, withoutPauseLine };
