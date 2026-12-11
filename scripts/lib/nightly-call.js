@@ -133,10 +133,11 @@ async function openaiApi({ model, llave, prompt, json, maxTokens, fetchImpl, tim
   return { ok: true, texto, tokens: tokensDe(u.prompt_tokens, u.completion_tokens) };
 }
 
-async function ollama({ url, model, llave, prompt, json, maxTokens, temperature, fetchImpl, timeoutMs }) {
+async function ollama({ url, model, llave, prompt, json, maxTokens, temperature, contexto, fetchImpl, timeoutMs }) {
   const body = { model, stream: false, messages: [{ role: 'user', content: prompt }] };
-  // el tope de respuesta de Ollama es options.num_predict, como max_tokens en Anthropic y OpenAI
-  body.options = { ...(temperature !== undefined ? { temperature } : {}), num_predict: maxTokens };
+  // el tope de respuesta de Ollama es options.num_predict, como max_tokens en Anthropic y OpenAI; el contexto
+  // (options.num_ctx) va sólo si quien llama lo pide: Ollama descarta en silencio el principio de un prompt que no entra
+  body.options = { ...(temperature !== undefined ? { temperature } : {}), num_predict: maxTokens, ...(Number.isInteger(contexto) && contexto > 0 ? { num_ctx: contexto } : {}) };
   if (json) body.format = 'json';
   const r = await postear(fetchImpl, url, llave ? { Authorization: `Bearer ${llave}` } : {}, body, timeoutMs);
   if (r.fallo) return fallo(r.fallo);
@@ -181,14 +182,15 @@ function anthropicSuscripcion({ model, llave, prompt, env, timeoutMs, spawn, pla
 /**
  * Llama al modelo de la elección. opts: choice (`{ access, provider, model, url? }`) · secretEnv (el nombre de la
  * variable de la llave; null con local) · env (de donde se lee la llave, y el ambiente que filtra la CLI) · prompt ·
- * json · maxTokens · temperature · timeoutMs · fetchImpl · spawnSync y platform (para las pruebas: cómo se lanza la CLI
+ * json · maxTokens · temperature · contexto (sólo Ollama: el tamaño del contexto, `num_ctx`) · timeoutMs · fetchImpl ·
+ * spawnSync y platform (para las pruebas: cómo se lanza la CLI
  * y en qué sistema) · esperar (para las pruebas: cómo se espera entre intentos).
  *
  * Por HTTP, un 429, un 5xx o un error de red se reintentan hasta `INTENTOS` veces, con espera creciente y sin pasarse
  * del corte (`timeoutMs` es el de la llamada entera, con sus esperas): una noche no se pierde por un tropiezo del
  * proveedor. La CLI no se reintenta. Una falla del propio programa es `interno`, no `red`.
  */
-async function call({ choice, secretEnv = null, env = process.env, prompt, json = false, maxTokens, temperature, timeoutMs = TIEMPO_MS, fetchImpl = globalThis.fetch, spawnSync: spawn = spawnSyncDeFabrica, platform = process.platform, esperar = esperarDeFabrica } = {}) {
+async function call({ choice, secretEnv = null, env = process.env, prompt, json = false, maxTokens, temperature, contexto, timeoutMs = TIEMPO_MS, fetchImpl = globalThis.fetch, spawnSync: spawn = spawnSyncDeFabrica, platform = process.platform, esperar = esperarDeFabrica } = {}) {
   try {
     const via = viaDe(choice);
     if (!via) return fallo('combinacion_no_soportada');
@@ -197,7 +199,7 @@ async function call({ choice, secretEnv = null, env = process.env, prompt, json 
     if (!local && !llave) return fallo('sin_llave');
     // toda llamada por HTTP lleva tope de respuesta; sólo la CLI de la suscripción no lo recibe (D4)
     if (via !== 'cli' && !(Number.isInteger(maxTokens) && maxTokens > 0)) return fallo('sin_tope');
-    const comun = { model: choice.model, llave, prompt: String(prompt == null ? '' : prompt), json, maxTokens, temperature, fetchImpl, timeoutMs };
+    const comun = { model: choice.model, llave, prompt: String(prompt == null ? '' : prompt), json, maxTokens, temperature, contexto, fetchImpl, timeoutMs };
     if (via === 'cli') return anthropicSuscripcion({ ...comun, env, spawn, platform });
     let pedir;
     if (choice.provider === 'anthropic') pedir = anthropicApi;

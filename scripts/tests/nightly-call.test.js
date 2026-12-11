@@ -379,3 +379,17 @@ test('R10 NightlyCall_RetriesWithGrowingWait @story-4.15 @ac-5 — 429, 5xx y re
   await NC.call({ choice: anthropicSub, secretEnv: VAR, env: ENV, prompt: 'p', platform: 'linux', spawnSync: () => { lanzados += 1; return { status: 1, stdout: '' }; } });
   assert.strictEqual(lanzados, 1);
 });
+
+test('T669a NightlyCall_OllamaLocal_ContextOnlyWhenAsked @t-669 — el contexto de Ollama va sólo si quien llama lo pide', async () => {
+  // 🔴 mutación: num_ctx siempre (cambia el contexto de la noche, que no lo pide) o nunca (el observador de instintos
+  // pierde en silencio el principio de su prompt)
+  const withContext = anota({ message: { content: 'hola' } });
+  await NC.call({ choice: ollamaLocal, secretEnv: null, env: {}, prompt: 'p', maxTokens: 10, temperature: 0.2, contexto: 16384, fetchImpl: withContext.fn });
+  assert.deepStrictEqual(withContext.pedidos[0].body.options, { temperature: 0.2, num_predict: 10, num_ctx: 16384 });
+  const without = anota({ message: { content: 'hola' } });
+  await NC.call({ choice: ollamaLocal, secretEnv: null, env: {}, prompt: 'p', maxTokens: 10, fetchImpl: without.fn });
+  assert.deepStrictEqual(without.pedidos[0].body.options, { num_predict: 10 });
+  const badValue = anota({ message: { content: 'hola' } });
+  await NC.call({ choice: ollamaLocal, secretEnv: null, env: {}, prompt: 'p', maxTokens: 10, contexto: 'mucho', fetchImpl: badValue.fn });
+  assert.ok(!('num_ctx' in badValue.pedidos[0].body.options), 'un contexto que no es un entero no viaja');
+});

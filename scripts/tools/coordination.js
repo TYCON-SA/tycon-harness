@@ -397,6 +397,8 @@ function suiteWaitSince(home, sid, running) {
 // «suite» o «turno» sin declararla no está en la fila, así que no se calla acá. La ventana es la fecha del archivo, como en
 // hasFreshDoing.
 const PASS_WAIT = /pase|adversarial/i;
+// cuánto se deja libre a la que espera su propio pedido: una CI y una cola llevan menos; más, y se la mira como a las demás
+const PROPIO_MAX_MS = 2 * 3600000;
 const OUTSIDE_WAIT = /(?<![\p{L}\p{N}])(ci|colas?|pedidos?|merges?|entr(?:e|en|a|ar|ó|o)|firmas?|dueñ[oa]s?|validaci[oó]n(?:es)?)(?![\p{L}\p{N}])/iu;
 function outsideWaitOf(home, sid, now) {
   if (!hasFreshDoing(home, sid, now)) return null;
@@ -406,7 +408,10 @@ function outsideWaitOf(home, sid, now) {
   // la que espera el turno (declarada, o frenada por un `take` con 77) ya sale en la fila: no va dos veces
   if (!OUTSIDE_WAIT.test(what) || PASS_WAIT.test(what) || HT.isTurnWait(note) || HT.readWait(home, sid, now, { keep: true })) return null;
   const since = Date.parse(note.waitingSince || note.at);
-  return { waitingFor: label(what, 160), since: Number.isFinite(since) ? since : null };
+  // `--kind pedido`: espera que entre su propio pedido; queda libre para cerrar su historia apenas entre. Con tope: pasado
+  // PROPIO_MAX_MS desde que empezó a esperar (renovar la nota no lo renueva), vuelve a ser una espera de afuera como las demás
+  const propio = note.waitingKind === 'pedido' && Number.isFinite(since) && now - since < PROPIO_MAX_MS;
+  return { waitingFor: label(what, 160), since: Number.isFinite(since) ? since : null, ...(propio ? { propio: true } : {}) };
 }
 
 // Las corridas detenidas con su plan firmado, de la firma más vieja a la más nueva: los marcadores de `active/` cuya sesión
@@ -2824,6 +2829,8 @@ function outsideWaitLines(opts, sid, s, working, cap, getBoard, problems) {
   const light = b.light.slice(0, 3);
   const lines = waiting.map((w) => {
     const head = `Coordinación: ${w.session} ${require('../lib/owner-wait-card.js').waitPhrase(w.waitingFor)}${w.since == null ? '' : ` desde las ${hhmm(w.since)}`}`;
+    // la que espera su propio pedido no recibe otra cosa: cierra su historia apenas entre
+    if (w.propio) return `${head}: espera su propio pedido; la dejo libre para cerrar su historia apenas entre.`;
     // con algo liviano (del tablero o de la lista) se ofrece aunque el tablero no se lea: esperar no es estar ocupada
     if (light.length) return `${head}: dale algo liviano de la fila — ${lightText(b.light)}.`;
     if (b.problem || b.listProblem) return `${head}.`;
@@ -3330,7 +3337,8 @@ function idleCheck(opts = {}) {
   const s = status({ ...opts, home, now, noTranscripts: true, readMemory: MUTE_MEMORY });
   if (who.problem || s.problems.length) return { ...out, why: 'estado-ilegible', problems: who.problem ? [who.problem, ...s.problems] : [...s.problems] };
   const quietas = s.quiet.filter((q) => q.sid !== sid && q.minutes >= IDLE_GATE_MIN).map((q) => ({ sid: q.sid, session: q.session, what: `quieta hace ${q.minutes} min` }));
-  const esperan = (s.outsideWaiting || []).filter((w) => w.sid !== sid && w.since != null && now - w.since >= IDLE_GATE_MIN * 60000)
+  // la que espera su propio pedido (`--kind pedido`, hasta PROPIO_MAX_MS) no cuenta: queda libre para cerrar su historia
+  const esperan = (s.outsideWaiting || []).filter((w) => w.sid !== sid && !w.propio && w.since != null && now - w.since >= IDLE_GATE_MIN * 60000)
     .map((w) => ({ sid: w.sid, session: w.session, what: `${require('../lib/owner-wait-card.js').waitPhrase(w.waitingFor)} desde las ${hhmm(w.since)}` }));
   const seen = new Set();
   out.idle = [...quietas, ...esperan].filter((x) => (seen.has(x.sid) ? false : seen.add(x.sid)));

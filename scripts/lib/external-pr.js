@@ -190,6 +190,9 @@ function deApi(ps, c, cmd) {
 }
 
 /** Los pedidos que el comando encola o mergea: `{ repo, numero }`, `{ repo, id }` o `{ ilegible }`. */
+// las opciones de `gh` que sólo muestran algo, sin subcomando
+const SOLO_AYUDA = new Set(['--version', '--help', '-h']);
+
 function leer(comando) {
   const cmd = String(comando || '');
   if (!EN_TEXTO.test(cmd)) return [];
@@ -233,7 +236,14 @@ function leer(comando) {
       if (correLaSalida || c.grupo !== 'pr' || loLanzaUnPrograma(c) || ps.some((p) => /\{\}/.test(p.texto))) return false;
       return !!(ps[1] && ps[1].literal) && VERBOS_QUE_LEEN.has(c.verbo || c.verboTrasOpciones);
     };
-    const nombra = gh.comandosGh(cmd, 0, {}).some((c) => !yaLeido(c) && (c.grupo === null || c.enSustitucion || (c.porOtroPrograma && !SOLO_NOMBRA.has(nombreDe(c.lanzadoPor)))));
+    // un `gh` suelto, o con sólo --version o --help, muestra su ayuda o su versión: no corre ningún pedido. Escrito tal
+    // cual, no armado por la terminal ni lanzado por otro programa
+    const soloAyuda = (c) => {
+      const ps = c.palabras || [];
+      return c.grupo === null && !(c.ilegible || []).length && !c.enSustitucion && !c.porOtroPrograma && !c.loLanzaOtro
+        && ps.every((p) => p.literal && SOLO_AYUDA.has(p.texto));
+    };
+    const nombra = gh.comandosGh(cmd, 0, {}).some((c) => !yaLeido(c) && !soloAyuda(c) && (c.grupo === null || c.enSustitucion || (c.porOtroPrograma && !SOLO_NOMBRA.has(nombreDe(c.lanzadoPor)))));
     if (nombra) out.push({ ilegible: 'el comando nombra un merge que este freno no lee entero: escribilo en su forma exacta, solo' });
   }
   return out;

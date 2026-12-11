@@ -19,7 +19,7 @@ rutas que la componen, y —si cambia cuándo hay que leer algo— una fila en l
 guía» del índice (`INDEX.md`). Un enlace del índice a una sección que no existe sigue frenando el commit.
 
 **Por qué el índice salió del README**: medido en laboratorio,
-el hilo principal de cada corrida relee el piso en cada respuesta, y el índice de 110 líneas era la
+el hilo principal de cada ejecución relee el piso en cada respuesta, y el índice de 110 líneas era la
 mitad del README. `scripts/tests/readme-index.test.js` verifica que cada ruta que el índice nombraba
 siga nombrada acá.
 
@@ -325,6 +325,14 @@ La única puerta para perdonar un criterio que no se puede verificar corriendo (
 ## skills/tycon-pipeline/scripts/lib/run-mode.js — la corrida hace los pasos de su modo
 
 Deja `workMode` en el marcador, y lo leen los frenos del orden, del plan pendiente, del cierre, del estado de la historia y los topes de vueltas. El núcleo que no se apaga: el arranque, programar, las pruebas y guardar están siempre. Deja una constancia del modo junto a la historia para el paso a `done` después del merge. Sin registro aceptado no responde nada. La usan `pipeline.js start` y `next`; `marker.js` en `set`, `set-batch`, `sync-mode`, `complete-step`, `update-story-status` y la restauración; los frenos de edición, del estado de la historia y del commit; los topes de revisores, de la revisión del plan y del cierre de turno; y `work-mode-choice.js pr-line`. Red: `skills/tycon-pipeline/scripts/tests/run-mode.test.js`, `scripts/tests/work-modes.test.js` (quién lee los modos) y el caso del banco `marcador-sin-los-pasos-del-modo.json`.
+
+## skills/tycon-pipeline/scripts/lib/step-runners.js — quién hace cada paso y con qué
+
+`runnersFor(copia, { tool })` da un renglón por paso prendido del modo, en el orden de `MODE_STEPS`: la máquina, una persona, un agente del arnés, la sesión del dev o, con «delega: sí», un ayudante. `TOOL_SUPPORT` dice qué lanzamiento deja fijar el modelo y el esfuerzo en Claude Code, Codex y Cursor; lo que no, se lanza como hoy y dice «no disponible en <herramienta>». El nivel lo resuelve `models.js` con `modeModel` (pedido de la ejecución, excepción del revisor, nivel del paso); el esfuerzo, `effortFor` (máximo sólo con `marker.js set-effort max`, techo `models.effort_ceiling`, `xhigh` en Codex). El modo sale de la copia del registro de la rama, sólo con la huella del marcador (`copiaDeLaCorrida`). Cada lanzamiento con modo queda en `models-launched.jsonl` de la carpeta de la ejecución, y `prBlock` arma el bloque «Modelo y esfuerzo:» del pedido, cruzado con el renglón del gancho (`on-advisor-run.js` anota `esfuerzo` y `paso`). Red: `skills/tycon-pipeline/scripts/tests/step-runners.test.js`, T6 de `codex-reviewers.test.js` y T11-T12 de `scripts/tests/work-mode-choice.test.js`, con el modo registrado por `record` y la ejecución abierta por `start` (`tests/lib/mode-run.js`).
+
+## skills/tycon-pipeline/scripts/lib/extra-actions.js — acciones extra antes y después de un paso
+
+Es el único archivo que lee `actions` de un modo, y las lee de la copia del registro aceptado que da `run-mode.js`: `workModeOf` guarda en el marcador un resumen por paso y momento (`workMode.acciones`). Antes del Arranque corre antes de escribir el marcador y deja su salida en la carpeta del estado hasta que el marcador existe; las de después del Arranque corren al cerrar `start`, que va último en `pipeline.js start` (una «frena si falla» sale con 5 y pausa `accion-extra-freno-arranque`). Al cerrar un paso corren las de antes que no salieron bien, las de después, y con el paso cerrado las de antes del que sigue. El resultado queda en `extra-actions.json` de la carpeta de la ejecución, la salida en `extra-actions/`, y `extra-action-ok`/`-failed`/`-ignored` en `gates.log`, que lee `work-mode-choice.js pr-line`. El freno de edición (`story-gate.js`) lee el resumen y `extra-actions.json`, sin git. Un paquete de sólo acciones no necesita revisores (`packs.js`). Red: `skills/tycon-pipeline/scripts/tests/extra-actions.test.js`, `scripts/tests/work-modes.test.js` (la forma y quién lee las acciones) y el caso del banco `accion-extra-frena-antes-de-programar.json`.
 
 ## scripts/tests/notice-commands.test.js — los carteles de firma
 

@@ -4118,6 +4118,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-669: el observador local de instintos llama a Ollama por la llamada común (scripts/lib/nightly-call.js, forma local) con su POST propio sin el corte de 300 s del fetch de Node y con tope de 50 MB; el pedido, el contexto dimensionado, el tope de respuesta y las fallas con su código. Con servidores http de juguete, sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/instinct-observer-call.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 2.75: el registro de estimaciones (scripts/lib/estimates.js) — sólo agrega, nunca reescribe; la vigente es la última; las quince claves fijas de la línea; una línea ilegible se cuenta y no tira el resto; entrada inválida sale 2 sin escribir; la unidad de la organización por el lector del árbol; unidades mezcladas a horas y, con puntos sin tasa, sin marca de rango. Laboratorios con acme, sin red.",
       "raiz": "arnes",
       "ruta": "tests/estimates.test.js",
@@ -4654,6 +4660,18 @@
       "__nota": "Historia 9.7, tanda a: la corrida con historia hace los pasos de su modo y nada más (tycon-pipeline/scripts/lib/run-mode.js). Los pasos y el orden del modo, el marcador que el agente no cambia, el núcleo que no se apaga y suma revisores, los topes del modo, el cambio de modo a mitad, las tandas, el renglón del pedido, la constancia para el cierre después del merge, y sin registro todo como hoy. Con los guiones reales en una casa de prueba.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-mode.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.13, tanda a: el nivel y el esfuerzo de cada paso del modo (tycon-pipeline/scripts/lib/step-runners.js). Quién hace cada paso por herramienta, el nivel y el esfuerzo de cada lanzamiento con la excepción del revisor y el pedido de la corrida, el techo de esfuerzo, el máximo que pide el dev, lo anotado en la carpeta de la ejecución y en el gancho, y sin modo todo como hoy. Con los guiones reales en una casa de prueba.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/step-runners.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.14, tanda a: las acciones extra antes y después de un paso (tycon-pipeline/scripts/lib/extra-actions.js). La acción en su paquete, sólo los paquetes activos, cuándo corre (antes del Arranque, al cerrar un paso, antes del que sigue), «frena si falla», el freno de edición antes de Programar, qué es fallar, el contexto y la salida, el cambio de modo a mitad, el renglón del pedido, la guía, el ejemplo y `try`. Con los guiones reales en una casa de prueba.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/extra-actions.test.js",
       "requiere": []
     },
     {

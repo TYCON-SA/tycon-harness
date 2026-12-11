@@ -127,6 +127,10 @@ FastAPI (el revisor contesta `✅ OK`). Si tu repo tiene mucho Python que no es 
 `surface` dice qué archivos lo vuelven a correr en cada vuelta de revisión; `depth` (`lean`, `standard`, `deep`) dice
 qué tan caro es el modelo que lo corre.
 
+**Las acciones extra.** Un paquete puede traer, en `extraActions`, comandos que un modo de trabajo corre antes o después
+de un paso (avisar a otro sistema, anotar el paso). Un paquete de sólo acciones no necesita revisores. Cómo se escriben,
+cuándo corren y qué es fallar: [extra-actions.md](extra-actions.md).
+
 **Un revisor que compara con otros repos** (por ejemplo, con proyectos hermanos del tuyo) los declara en `siblings` del
 manifiesto (`[{ "path": "Producto/Repo", "name": "Repo" }]`, rutas relativas a la raíz de repos). El arnés no los busca:
 mira si cada uno está en su ruta esperada. En el grupo `validacion`, el `prompt` los recibe con `{siblings}`, una línea

@@ -388,6 +388,28 @@ function cmdSyncMode() {
   writeMarker(marker);
 }
 
+/**
+ * `marker.js extra-actions retry`: vuelve a correr las acciones extra de los momentos ya pasados que no salieron bien
+ * (lib/extra-actions.js), sin cerrar ni abrir pasos, e imprime el resultado de cada una. Sale 5 si una «frena si falla»
+ * sigue sin salir bien. El modo se sincroniza antes: corren las de la copia vigente.
+ */
+function cmdExtraActions(sub) {
+  if (sub !== 'retry') { console.error('marker.js extra-actions: uso: marker.js extra-actions retry'); process.exit(2); }
+  const marker = readMarker();
+  if (!marker) { console.error('marker.js extra-actions retry: no hay marker activo para esta sesión'); process.exit(1); }
+  if (marker.storyId && marker.stepScheme === 2) {
+    const s = require('./run-mode.js').sync(marker, { log: (l) => appendLog('gates.log', l) }).marker;
+    if (JSON.stringify(s.workMode || null) !== JSON.stringify(marker.workMode || null)) {
+      if (s.workMode) marker.workMode = s.workMode; else delete marker.workMode;
+      marker.stepsPending = s.stepsPending;
+      writeMarker(marker);
+    }
+  }
+  const r = require('./extra-actions.js').retry({ marker, log: (l) => appendLog('gates.log', l) });
+  process.stdout.write(`${r.lineas.join('\n')}\n`);
+  if (r.frenadas) process.exit(5);
+}
+
 // DODRT-C5.1 — ¿la story del marker toca UI? Si sí, el check `dod` NO se puede marcar
 // manual: exige un run-check con Playwright (evidencia por-AC, no falseable). Sin esto, una UI
 // podría declararse «probada en runtime» sin correr el E2E.
@@ -601,6 +623,29 @@ function cmdSetModels(args) {
   writeMarker(marker);
   appendLog('gates.log', { name: 'set-models', storyId: marker.storyId || null, ...(clear ? { clear: true } : { values }) });
   process.stdout.write(clear ? 'modelRequests: borrado\n' : `modelRequests: ${JSON.stringify(marker.modelRequests.values)}\n`);
+}
+
+// El pedido de esfuerzo máximo para esta corrida: `set-effort max | --clear`. Vale para cada paso que el modo de trabajo
+// tiene en `max` (lib/step-runners.js): sin él esos pasos corren en `high`. Toca sólo el esfuerzo, nunca el nivel. Lo
+// escribe la sesión cuando el dev lo pide, con la misma confianza que `set-models`. Valida antes de escribir.
+function cmdSetEffort(args) {
+  const clear = args.includes('--clear');
+  const resto = args.filter((a) => a !== '--clear');
+  if (clear ? resto.length : !(resto.length === 1 && resto[0] === 'max')) {
+    console.error('uso: marker.js set-effort max | --clear   (el esfuerzo máximo de los pasos que el modo tiene en máximo; sin él corren en alto) — no escribí nada');
+    process.exit(2);
+  }
+  const marker = readMarker();
+  if (!marker) {
+    console.error('marker.js set-effort: no hay marker activo para esta sesión');
+    process.exit(1);
+  }
+  if (clear) delete marker.effortRequest;
+  else marker.effortRequest = { value: 'max', at: nowIso(), sessionId: marker.sessionId || null };
+  marker.lastTouch = nowIso();
+  writeMarker(marker);
+  appendLog('gates.log', { name: 'set-effort', storyId: marker.storyId || null, ...(clear ? { clear: true } : { value: 'max' }) });
+  process.stdout.write(clear ? 'effortRequest: borrado\n' : 'effortRequest: max\n');
 }
 
 // `mark-models-warned <clave> …`: lo ya avisado del techo en esta corrida (pipeline.js lo anota solo al
@@ -1003,7 +1048,7 @@ function cmdRethink(argv) {
 }
 
 module.exports = {
-  cmdSnapshotIter, planSigueAprobado, cmdStartStep, cmdSetBatch, cmdApproveMockup, cmdSetSize, cmdSetModels,
+  cmdSnapshotIter, planSigueAprobado, cmdStartStep, cmdSetBatch, cmdApproveMockup, cmdSetSize, cmdSetModels, cmdSetEffort,
   cmdMarkModelsWarned, withBodyStatus, cmdUpdateStoryStatus, frenarDoneSinMatriz, cmdUpdatePipelineStatus, cmdSyncMode,
-  cmdResumeAutonomy, cmdStorySkillBypass, cmdRethink, cmdReanchorBase,
+  cmdResumeAutonomy, cmdStorySkillBypass, cmdRethink, cmdReanchorBase, cmdExtraActions,
 };

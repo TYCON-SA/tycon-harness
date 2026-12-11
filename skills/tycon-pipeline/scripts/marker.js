@@ -234,7 +234,9 @@ const cmdResumeAutonomy = (...a) => parte(() => require('./lib/marker-steps.js')
 const cmdRethink = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdRethink(...a);
 const cmdSetBatch = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSetBatch(...a);
 const cmdSyncMode = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSyncMode(...a);
+const cmdExtraActions = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdExtraActions(...a);
 const cmdSetModels = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSetModels(...a);
+const cmdSetEffort = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSetEffort(...a);
 const cmdSetSize = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSetSize(...a);
 const cmdReanchorBase = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdReanchorBase(...a);
 const cmdSnapshotIter = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSnapshotIter(...a);
@@ -308,6 +310,9 @@ switch (cmd) {
   case 'sync-mode':
     cmdSyncMode();
     break;
+  case 'extra-actions':
+    cmdExtraActions(arg1);
+    break;
   case 'set-check':
     // la bandera puede ir en cualquier lugar después del estado (`--for-session <D> --force-manual`)
     cmdSetCheck(arg1, arg2, ['--force-manual', '--manual'].find((f) => process.argv.slice(5).includes(f)) || process.argv[5]);
@@ -350,6 +355,9 @@ switch (cmd) {
     break;
   case 'set-models':
     cmdSetModels(process.argv.slice(3));
+    break;
+  case 'set-effort':
+    cmdSetEffort(process.argv.slice(3));
     break;
   case 'mark-models-warned':
     cmdMarkModelsWarned(process.argv.slice(3));

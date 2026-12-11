@@ -65,6 +65,11 @@ const ADHOC = new Set(['general-purpose', 'Explore', 'Plan', 'claude']);
 
 // Sin corrida abierta ni ronda de revisores en el registro, la fase es la última hora.
 const NO_RUN_WINDOW_MS = 60 * 60 * 1000;
+
+// Los esfuerzos que acepta `effort` de un `Agent` (los de models.js EFFORTS más `xhigh`, el máximo en Codex). Lo demás se
+// anota como null, con `esfuerzo_desconocido`: no se sabe qué esfuerzo corrió.
+const ESFUERZOS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+
 // Una ruta dentro del pedido de un agente: absoluta, con `/` o con `\` (Windows).
 const RE_PATH = /(?:[A-Za-z]:)?[\\/][^\s'"`«»()<>]+/g;
 
@@ -257,6 +262,23 @@ function runDeLaSesion(sessionId, story) {
     process.stderr.write(`[on-advisor-run] no pude resolver la carpeta de la corrida de ${sessionId}: ${(e && e.message) || e}\n`);
     return null;
   }
+}
+
+/**
+ * `{ paso }` del lanzamiento si la corrida de la sesión tiene modo de trabajo: «Revisar la historia» antes de cerrar ese
+ * paso, «Revisores» después. Sin modo o sin marcador, `{}`. Un marcador que está y no se puede leer deja
+ * `paso_no_medido` con el motivo: no saber el paso no es «sin modo». Nunca tira.
+ */
+function pasoDelModo(fileKey, advisor) {
+  let m;
+  try { m = JSON.parse(fs.readFileSync(path.join(stateDirOf(os.homedir()), 'active', `${fileKey}.json`), 'utf8')); } catch (e) {
+    return e && e.code === 'ENOENT' ? {} : { paso_no_medido: `no pude leer el marcador (${(e && (e.code || e.message)) || e})` };
+  }
+  try {
+    if (!m || !m.workMode) return {};
+    const enValidacion = !(m.stepsCompleted || []).map(String).includes('validate-story');
+    return { paso: enValidacion ? require('./lib/step-runners.js').stepOfAgent(advisor) : 'reviewers' };
+  } catch (e) { return { paso_no_medido: String((e && e.message) || e).split('\n')[0] }; }
 }
 
 function recordLaunch(o) {
@@ -619,7 +641,11 @@ function main() {
   const curated = ADHOC.has(advisor) ? curatedReading(ti.prompt, prevLines) : null;
   const dice = primerRenglon(ti.prompt);
   const base = curated ? { curated: true } : (logUnreadable && ADHOC.has(advisor) ? { curated_check: 'log-unreadable' } : {});
-  const extra = Object.keys(base).length || Object.keys(dice).length ? { ...base, ...dice } : undefined;
+  // el esfuerzo que pidió el lanzamiento (`effort`, o null) y, en una corrida con modo de trabajo, su paso: el
+  // renglón del pedido cruza lo que dio el pipeline con lo que se lanzó de verdad. Sólo un esfuerzo conocido se anota:
+  // el renglón del pedido lo copia, y un texto cualquiera (saltos de línea, markdown) no puede llegar ahí
+  const esfuerzo = typeof ti.effort === 'string' && ESFUERZOS.has(ti.effort) ? ti.effort : null;
+  const extra = { ...base, ...dice, esfuerzo, ...(esfuerzo == null && typeof ti.effort === 'string' && ti.effort ? { esfuerzo_desconocido: true } : {}), ...pasoDelModo(fileKey, advisor) };
 
   const launched = recordLaunch({ sessionId: event.session_id, cwd: event.cwd, advisor, model, transcriptPath: event.transcript_path, prompt: ti.prompt, extra,
     toolUseId: typeof event.tool_use_id === 'string' ? event.tool_use_id : null,
