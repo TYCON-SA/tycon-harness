@@ -190,15 +190,15 @@ _scripts/ci/label-prs.sh + scripts/ci/run-base.sh_
 
 ## scripts/ci/public-ci.sh
 
-_scripts/ci/public-ci.sh + scripts/ci/check-public-workflow.js + the connector's shortcut (`ci-fast-path.js`) + the `ci.yml`_
+_scripts/ci/public-ci.sh + scripts/ci/check-public-workflow.js + the connector's shortcut (`ci-fast-path.js`) + its quality gate (`pr-quality-gate.js`) + the `ci.yml`_
 
 **What it is:** The public repo's CI in a script anyone can run on their machine, plus `scripts/ci/check-public-workflow.js`, which checks the exact shape of `ci.yml`. The run ends in a stable job called `public-ci`.
 
-**Why it exists:** The public repo accepts changes from strangers, and the CI cannot be an untested list of commands. It does not stop at the first red, and a step that could not run is red.
+**Why it exists:** The public repo accepts changes from strangers, and the CI cannot be an untested list of commands. It does not stop at the first red, and a step that could not run is red. A quality finding the code analysis annotates on the pull request is red too: on its own, that analysis ends green with it.
 
 **Who uses it:** The copy's `ci.yml` workflow, the nightly test and whoever contributes.
 
-**Where it is tested:** `scripts/tests/public-ci.test.sh`, `scripts/tests/ci-fast-path.test.js`
+**Where it is tested:** `scripts/tests/public-ci.test.sh`, `scripts/tests/ci-fast-path.test.js`, `scripts/tests/pr-quality-gate.test.js`
 
 **Guide:** [mirror-publishing.md](../maintaining/mirror-publishing.md)
 

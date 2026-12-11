@@ -190,15 +190,15 @@ _scripts/ci/label-prs.sh + scripts/ci/run-base.sh_
 
 ## scripts/ci/public-ci.sh
 
-_scripts/ci/public-ci.sh + scripts/ci/check-public-workflow.js + el atajo del conector (`ci-fast-path.js`) + el `ci.yml`_
+_scripts/ci/public-ci.sh + scripts/ci/check-public-workflow.js + el atajo del conector (`ci-fast-path.js`) + su freno de calidad (`pr-quality-gate.js`) + el `ci.yml`_
 
 **Qué es:** La CI del repo público en un guion que cualquiera corre en su máquina, más `scripts/ci/check-public-workflow.js`, que verifica la forma exacta del `ci.yml`. La ejecución termina en un job estable llamado `public-ci`.
 
-**Por qué existe:** El repo público acepta cambios de desconocidos y la CI no puede ser una lista de comandos sin prueba. No corta en el primer rojo, y un paso que no pudo correr es rojo.
+**Por qué existe:** El repo público acepta cambios de desconocidos y la CI no puede ser una lista de comandos sin prueba. No corta en el primer rojo, y un paso que no pudo correr es rojo. Un hallazgo de calidad que el análisis de código anota en el pedido también es rojo: solo, ese análisis sale en verde con él.
 
 **Quién la usa:** El workflow `ci.yml` de la copia, la prueba nocturna y quien contribuye.
 
-**Dónde se prueba:** `scripts/tests/public-ci.test.sh`, `scripts/tests/ci-fast-path.test.js`
+**Dónde se prueba:** `scripts/tests/public-ci.test.sh`, `scripts/tests/ci-fast-path.test.js`, `scripts/tests/pr-quality-gate.test.js`
 
 **Guía:** [mirror-publishing.md](../maintaining/mirror-publishing.md)
 

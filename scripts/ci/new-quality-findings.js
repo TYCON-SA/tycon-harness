@@ -12,6 +12,10 @@
  * cambia (`git diff -U0 <base> HEAD`). Cada uno sale como anotación de aviso y en el resumen del trabajo. Un hallazgo en
  * un renglón que el pedido no tocó es de antes y no se avisa.
  *
+ * QUIÉN LO LEE: el trabajo `quality` de la CI del pedido (integrations/github/scripts/pr-quality-gate.js), que sale en
+ * rojo con un hallazgo, y el aviso de pedidos. Cuando pudo medir lo dice con una anotación propia (TITULO_MEDIDA): sin
+ * ella, el silencio de un paso que no corrió se leería como «sin hallazgos».
+ *
  * NUNCA ES ROJO: sale 0 siempre. Si no puede medir (no está el resultado, no se lee, o no hay base contra la cual
  * comparar) lo dice como aviso, «NO MEDIDA», en vez de callarse: no medido no es limpio.
  *
@@ -22,6 +26,10 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const TOPE_DE_ANOTACIONES = 50;
+// los títulos de las anotaciones: los buscan pr-quality-gate.js y change-requests.js, en el conector de la plataforma
+const TITULO_DE_CALIDAD = 'CodeQL calidad (';
+const TITULO_MEDIDA = 'Calidad de CodeQL medida';
+const TITULO_NO_MEDIDA = 'Calidad de CodeQL NO MEDIDA';
 
 /** La ruta de un `+++ b/...` sin el prefijo ni las comillas de git; `null` para `/dev/null`. */
 function rutaDelDiff(raw) {
@@ -91,7 +99,7 @@ function resumen(texto) {
 }
 
 function noMedida(motivo) {
-  console.log(`::warning title=Calidad de CodeQL NO MEDIDA::${dato(`no se pudo ver si el pedido agrega hallazgos de calidad: ${motivo}`)}`);
+  console.log(`::warning title=${TITULO_NO_MEDIDA}::${dato(`no se pudo ver si el pedido agrega hallazgos de calidad: ${motivo}`)}`);
   resumen(`### Calidad de CodeQL\n\nNo medida: ${motivo}. No medido no es limpio.`);
 }
 
@@ -110,12 +118,13 @@ function main(argv) {
     diff = execFileSync('git', ['-C', root, '-c', 'core.quotepath=false', 'diff', '-U0', '--no-color', '--no-ext-diff', base, 'HEAD'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (e) { noMedida(`no puedo comparar con la base ${String(base).slice(0, 12)}: ${String(e.stderr || e.message).trim().split('\n')[0]}`); return; }
   const nuevos = newFindings(sarif, changedLines(diff), { root });
+  console.log(`::notice title=${TITULO_MEDIDA}::${nuevos.length} hallazgo(s) de calidad nuevo(s) en los renglones del pedido`);
   if (!nuevos.length) { resumen('### Calidad de CodeQL\n\nSin hallazgos de calidad nuevos en los renglones del pedido.'); return; }
   for (const f of nuevos.slice(0, TOPE_DE_ANOTACIONES)) {
-    console.log(`::warning file=${propiedad(f.file)},line=${f.line},title=${propiedad(`CodeQL calidad (${f.rule})`)}::${dato(f.message)}`);
+    console.log(`::warning file=${propiedad(f.file)},line=${f.line},title=${propiedad(`${TITULO_DE_CALIDAD}${f.rule})`)}::${dato(f.message)}`);
   }
   const filas = nuevos.map((f) => `- \`${f.file}:${f.line}\` · ${f.rule} · ${f.message.replace(/\s+/g, ' ')}`);
-  resumen(`### Calidad de CodeQL\n\n${nuevos.length} hallazgo(s) de calidad nuevo(s) en los renglones del pedido (aviso, no frena):\n\n${filas.join('\n')}`);
+  resumen(`### Calidad de CodeQL\n\n${nuevos.length} hallazgo(s) de calidad nuevo(s) en los renglones del pedido (con uno, el pedido no entra):\n\n${filas.join('\n')}`);
 }
 
 if (require.main === module) {
@@ -123,4 +132,4 @@ if (require.main === module) {
   process.exit(0);
 }
 
-module.exports = { changedLines, newFindings, rutaDelResultado };
+module.exports = { changedLines, newFindings, rutaDelResultado, TITULO_DE_CALIDAD, TITULO_MEDIDA, TITULO_NO_MEDIDA };

@@ -54,6 +54,7 @@ jobs:
       # de datos que ya armó el análisis. Nunca rojo (scripts/ci/new-quality-findings.js sale 0 y dice «NO MEDIDA» si no
       # pudo medir). Corre el guion del pedido, así que cambiarlo pide la firma del dueño (scripts/ci/controls-from-base.json,
       # `workflow-shape`), como cambiar este archivo. El análisis tiene su propio tope: colgado, el aviso dice «NO MEDIDA».
+      # Quien frena con ese aviso es el trabajo `quality` de ci.yml (T-862), que lee las anotaciones de este paso.
       - name: Calidad nueva del pedido (aviso, no frena)
         if: github.event_name == 'pull_request' && matrix.language == 'javascript-typescript'
         continue-on-error: true

@@ -94,6 +94,8 @@ test('T3 QualityNew_WarnsNeverRed — avisa lo nuevo y sale 0', (t) => {
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /^::warning file=a\.js,line=2,title=CodeQL calidad \(js\/unused-local-variable\)::Unused variable b, with: a comma$/m);
   assert.doesNotMatch(r.out, /line=1,/, 'el renglón 1 no es del pedido');
+  // que midió lo dice aparte, también sin hallazgos: el freno de la CI no lee el silencio como limpio (T-862)
+  assert.match(r.out, /^::notice title=Calidad de CodeQL medida::1 hallazgo/m);
   assert.match(r.resumen, /1 hallazgo/);
   assert.match(r.resumen, /a\.js:2/);
   // sin hallazgos nuevos: lo dice, sin anotaciones
@@ -101,6 +103,7 @@ test('T3 QualityNew_WarnsNeverRed — avisa lo nuevo y sale 0', (t) => {
   const limpio = correr(d, ['--sarif', f, '--base', base]);
   assert.equal(limpio.code, 0, limpio.out);
   assert.doesNotMatch(limpio.out, /::warning/);
+  assert.match(limpio.out, /^::notice title=Calidad de CodeQL medida::0 hallazgo/m);
   assert.match(limpio.resumen, /sin hallazgos de calidad nuevos/i);
 });
 
@@ -109,6 +112,7 @@ test('T4 QualityNew_NotMeasured_Says — sin análisis o sin base, «no medido»
   const falta = correr(d, ['--sarif', path.join(d, 'no-esta.sarif'), '--base', base]);
   assert.equal(falta.code, 0, falta.out);
   assert.match(falta.out, /^::warning title=Calidad de CodeQL NO MEDIDA::/m);
+  assert.doesNotMatch(falta.out, /CodeQL medida/, 'sin medir no dice que midió');
   assert.match(falta.resumen, /no medid/i);
   const f = path.join(d, 'q.sarif');
   fs.writeFileSync(f, JSON.stringify(sarif([resultado('a.js', 2)])));
