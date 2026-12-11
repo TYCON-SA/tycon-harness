@@ -875,6 +875,35 @@ else no "T-625 (b) con todas salteadas esperaba exit 1 «salteadas todas», y di
 PS_SKIP="${PS_SKIP625}" PS_EMPTY_OK=1 PS_COV="${T}/cov-pedido.lcov" run_ps "1/2"
 has "T-625 (b) en un pedido con salteo no mide la cobertura (una parcial se leería como una caída)" "${PS}.out" "suites-portables: no mido la cobertura: en este pedido corren sólo las suites de lo que toca"
 is "T-625 (b) …y no deja archivo de cobertura" "no" "$([ -e "${T}/cov-pedido.lcov" ] && echo si || echo no)"
+# en un pedido con salteo deja la marca de «no medida a propósito», que distingue este caso de una parte que debía medir y no dejó nada
+is "T-625 (b) …y deja la marca de cobertura no medida a propósito" "si" "$([ -s "${T}/cov-pedido.lcov.no-medida" ] && echo si || echo no)"
+# el paso del ci.yml que junta la cobertura de las partes, corrido tal cual: con alguna marca no sube nada (ni lo medido
+# por otra parte), sin marca ni medición lo advierte, con medición arma el XML, y si el conversor falla no sube nada
+COV_STEP="${T}/cov-step.sh"
+awk '/set -- "\$\{RUNNER_TEMP\}"\/coverage/{f=1} f{sub(/^          /, ""); print} /echo "xml=no"/{exit}' "${ROOT}/.github/workflows/ci.yml" > "${COV_STEP}"
+cov_case() {
+  local d="${T}/cov-$1"
+  mkdir -p "${d}/coverage" "${d}/wd/scripts/ci"
+  : > "${d}/out"
+  cp "${ROOT}/scripts/ci/lcov-to-xml.js" "${d}/wd/scripts/ci/"
+  case "$1" in
+    lcov) printf 'SF:%s/scripts/lib/x.js\nDA:1,1\nend_of_record\n' "${d}/wd" > "${d}/coverage/suites-1-of-5.lcov" ;;
+    marker) echo x > "${d}/coverage/suites-1-of-5.lcov.no-medida" ;;
+    mixed) printf 'SF:%s/scripts/lib/x.js\nDA:1,1\nend_of_record\n' "${d}/wd" > "${d}/coverage/suites-1-of-5.lcov"; echo x > "${d}/coverage/suites-2-of-5.lcov.no-medida" ;;
+    broken) echo x > "${d}/coverage/suites-1-of-5.lcov"; printf '#!/bin/sh\nexit 1\n' > "${d}/wd/scripts/ci/lcov-to-xml.js" ;;
+  esac
+  ( cd "${d}/wd" && RUNNER_TEMP="${d}" GITHUB_OUTPUT="${d}/out" bash -e "${COV_STEP}" > "${d}/log" 2>&1 )
+  echo "rc=$? $(cat "${d}/out") xml=$([ -f "${d}/wd/coverage.xml" ] && echo si || echo no) $(grep -o '^::[a-z]*::' "${d}/log" | head -n 1)"
+}
+if [ -s "${COV_STEP}" ]; then
+  is "cobertura del pedido: el paso con la medición de las partes arma el XML" "rc=0 xml=si xml=si " "$(cov_case lcov)"
+  is "cobertura del pedido: …con la marca de no medida avisa y no sube nada" "rc=0 xml=no xml=no ::notice::" "$(cov_case marker)"
+  is "cobertura del pedido: …con una marca y otra parte medida tampoco sube la parcial" "rc=0 xml=no xml=no ::notice::" "$(cov_case mixed)"
+  is "cobertura del pedido: …sin marca ni medición lo advierte" "rc=0 xml=no xml=no ::warning::" "$(cov_case none)"
+  is "cobertura del pedido: …si el conversor falla lo advierte y no sube nada" "rc=0 xml=no xml=no ::warning::" "$(cov_case broken)"
+else
+  no "cobertura del pedido: no encontré el paso de cobertura en .github/workflows/ci.yml (set -- \"\${RUNNER_TEMP}\"/coverage/*.lcov … echo \"xml=no\")"
+fi
 
 # el entorno de git de quien llama: toda la suite corre con GIT_DIR, GIT_INDEX_FILE, GIT_WORK_TREE y GIT_COMMON_DIR
 # apuntando al repo de afuera (ver la cabecera). El guion mira siempre el repo de --root, y el de afuera queda como estaba.

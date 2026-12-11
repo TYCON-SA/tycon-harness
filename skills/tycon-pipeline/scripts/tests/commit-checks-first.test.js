@@ -128,3 +128,45 @@ test('T5 RepoSinCommits_SeDiceYSigue — no corre los controles ni frena; sus co
   assert.deepEqual(r.salteados, [repo]);
   assert.equal(corridas, 0);
 });
+
+// T6 NombresDePlataforma_AntesDeRevisar
+// 🔴 Falla con: la prueba de la CI que frena nombres de plataforma nuevos en el núcleo corre recién en el pedido; los
+//    revisores aprueban el cambio y la CI lo frena después, con otra vuelta y otra firma.
+test('T6 NombresDePlataforma_AntesDeRevisar @T-755 — en el repo del arnés corre la prueba de la CI; si frena, no se lanza', () => {
+  const conPrueba = (cuerpo) => {
+    const repo = tmp('ccf-nombres-');
+    fs.mkdirSync(path.join(repo, 'scripts', 'tests'), { recursive: true });
+    fs.writeFileSync(path.join(repo, 'scripts', 'tests', 'nightly-sources.test.js'),
+      `const { test } = require('node:test');\nconst assert = require('node:assert');\ntest('T16 otra', () => { throw new Error('no corre'); });\ntest('T17 Nucleo_SinNombresNuevos', (t) => {\n${cuerpo}\n});\n`);
+    return repo;
+  };
+  // como la de verdad: un renglón por línea que suma un nombre
+  const frena = conPrueba("  assert.deepStrictEqual([1], [], ['scripts/lib/x.js: nombra la plataforma', 'guides/y.md: también'].join('\\n'));");
+  const r = ccf.nombresDePlataforma(frena, { ...process.env, NODE_TEST_CONTEXT: 'child-v8' });
+  assert.match(r.error || '', /suma nombres de plataforma al núcleo/);
+  assert.match(r.error, /: scripts\/lib\/x\.js: nombra la plataforma · guides\/y\.md: también$/, 'el motivo trae las líneas, sin la comparación');
+  const enUnaLinea = ccf.nombresDePlataforma(conPrueba("  assert.ok(false, 'scripts/lib/z.js: una sola');"), process.env);
+  assert.match(enUnaLinea.error || '', /: scripts\/lib\/z\.js: una sola$/, 'el mensaje de una línea también');
+  assert.deepEqual(ccf.nombresDePlataforma(conPrueba('  assert.ok(true);'), process.env), { ok: true }, 'sólo corre el caso de los nombres');
+  assert.deepEqual(ccf.nombresDePlataforma(conPrueba("  t.skip('no medido: sin base');"), process.env), { ok: true }, 'salteada (sin base): no frena, lo dice');
+  assert.deepEqual(ccf.nombresDePlataforma(tmp('ccf-producto-'), process.env), { ok: true, sinPrueba: true }, 'un repo sin la prueba no es el arnés');
+  // la prueba no carga: frena igual, pero no dice que el cambio suma nombres
+  const rota = tmp('ccf-rota-');
+  fs.mkdirSync(path.join(rota, 'scripts', 'tests'), { recursive: true });
+  fs.writeFileSync(path.join(rota, 'scripts', 'tests', 'nightly-sources.test.js'), "const { test } = require('node:test');\ntest('T17 x', () => { ;\n");
+  const noCarga = ccf.nombresDePlataforma(rota, process.env);
+  assert.match(noCarga.error || '', /^la prueba de los nombres de plataforma no pudo correr .*SyntaxError/, 'el motivo es el real');
+  // el caso cambió de nombre: la prueba sale 0 sin correr nada, y eso no es haber medido
+  const renombrada = tmp('ccf-renombrada-');
+  fs.mkdirSync(path.join(renombrada, 'scripts', 'tests'), { recursive: true });
+  fs.writeFileSync(path.join(renombrada, 'scripts', 'tests', 'nightly-sources.test.js'),
+    "const { test } = require('node:test');\ntest('T99 Nucleo_OtroNombre', () => {});\n");
+  assert.deepEqual(ccf.nombresDePlataforma(renombrada, process.env), { ok: true, sinMedir: true }, 'sin caso elegido: no midió');
+  // dentro de la vuelta: frena aunque los controles del commit pasen, y no anota el árbol
+  const state = tmp('ccf-state-');
+  const op = { repos: ['/r'], stateDir: state, sid: 's', quien: 'los revisores', env: {}, huella: () => ({ arbol: 'x' }), controles: () => ({ codigo: 0 }) };
+  const vuelta = ccf.antesDeRevisar({ ...op, neutralidad: () => ({ error: 'el cambio suma nombres de plataforma al núcleo' }) });
+  assert.match(vuelta.error || '', /^los revisores no se lanza: el cambio suma nombres de plataforma/);
+  assert.equal(ccf.antesDeRevisar({ ...op, neutralidad: () => ({ ok: true }) }).ok, true, 'arreglado, pasa');
+  assert.deepEqual(ccf.antesDeRevisar({ ...op, neutralidad: () => { throw new Error('no debería correr'); } }).salteados, ['/r'], 'el mismo árbol ya pasó: no la vuelve a correr');
+});
