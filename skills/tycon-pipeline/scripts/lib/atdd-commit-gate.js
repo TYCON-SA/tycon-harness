@@ -133,9 +133,13 @@ function modoDeArchivo(repoRoot, relativo) {
  * extensión no están en CODE_EXTS) — o sea que nada lo miraría. Apagar es aflojar: va commiteado.
  */
 function resolveMode(repoRoot, env = process.env) {
+  return modoDeEntorno(env) || modoDeArchivo(repoRoot, '.tycon/atdd-gate') || 'warn';
+}
+
+/** El modo que fija la variable de máquina `TYCON_ATDD_COMMIT_GATE`, o `null` si no fija ninguno válido. */
+function modoDeEntorno(env) {
   const fromEnv = String(env.TYCON_ATDD_COMMIT_GATE || '').toLowerCase();
-  if (fromEnv === 'off' || fromEnv === 'warn' || fromEnv === 'block') return fromEnv;
-  return modoDeArchivo(repoRoot, '.tycon/atdd-gate') || 'warn';
+  return fromEnv === 'off' || fromEnv === 'warn' || fromEnv === 'block' ? fromEnv : null;
 }
 
 /**
@@ -146,10 +150,8 @@ function resolveMode(repoRoot, env = process.env) {
  */
 function resolveModeForCheck(repoRoot, env = process.env, casilla = null) {
   if (casilla === false) return 'off';
-  const fromEnv = String(env.TYCON_ATDD_COMMIT_GATE || '').toLowerCase();
-  if (fromEnv === 'off' || fromEnv === 'warn' || fromEnv === 'block') return fromEnv;
-  const delRepo = modoDeArchivo(repoRoot, '.tycon/atdd-gate') || 'warn';
-  return casilla === true && delRepo === 'off' ? 'warn' : delRepo;
+  const modo = resolveMode(repoRoot, env);
+  return casilla === true && modo === 'off' && modoDeEntorno(env) === null ? 'warn' : modo;
 }
 
 /**
