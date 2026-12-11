@@ -1363,6 +1363,67 @@ test('MainAlerts_WithoutPhoto_SaysNotMeasured — sin una lectura de las última
   assert.doesNotMatch(r.out, /#190/, 'una foto vieja no dice si sigue abierta');
 });
 
+// ── Los hallazgos de calidad abiertos en main (T-818) ───────────────────────────────────────────────────────────────
+// 🔴 Falla con: GitHub da los hallazgos de calidad sólo de la rama principal y ningún control del pedido los frenaba (ni
+// sus alertas ni las anotaciones del análisis). Entraron seis a main con todo en verde y nadie los vio.
+
+function hallazgo(n, o = {}) {
+  return {
+    number: n, state: 'open', created_at: HACE(125),
+    rule: { id: 'js/useless-assignment-to-local', severity: 'warning' },
+    location: { path: 'scripts/lib/signature-list.js', start_line: 400 }, ...o,
+  };
+}
+function ponerHallazgos(w, hallazgos, fail) {
+  const st = JSON.parse(fs.readFileSync(w.ghState, 'utf8'));
+  st.code_quality = { 'acme/harness': { findings: hallazgos } };
+  if (fail) st.fail = fail;
+  fs.writeFileSync(w.ghState, JSON.stringify(st));
+}
+
+test('MainQuality_OpenOnMain_StartAndCoordinatorSayTheNewest @T-818 — un hallazgo de calidad abierto en main sale al arrancar y en cada turno, el más nuevo primero', () => {
+  const w = mundo([]);
+  ponerHallazgos(w, [hallazgo(1030), hallazgo(1029, { state: 'dismissed' })]);
+  refrescar(w);
+  const foto = JSON.parse(fs.readFileSync(alertasArchivo(w), 'utf8'));
+  assert.deepStrictEqual(foto.calidad['acme/harness'].value.map((h) => h.number), [1030], 'sólo los abiertos');
+  const r = correr(w);
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.match(r.out, /⚠️ main de harness: 1 hallazgo de calidad abierto — el más nuevo, #1030 js\/useless-assignment-to-local en scripts\/lib\/signature-list\.js:400 \(hace 2 h\)/, r.out);
+  assert.match(r.out, /El chequeo de antes de encolar no lo vio: se arregla con un pedido/, r.out);
+  // los privados no tienen la operación: no son una lectura fallida
+  assert.doesNotMatch(r.out, /hallazgos de calidad de main: no medido/, r.out);
+  const c = SPN().coordinatorLines({ home: w.home, tree: w.tree });
+  assert.ok(c.lines.some((l) => /main de harness: 1 hallazgo de calidad abierto — el más nuevo, #1030/.test(l)), c.lines.join('\n'));
+  // dos o más: el más nuevo (el del último pedido que entró) y cuántos más
+  ponerHallazgos(w, [hallazgo(1030), hallazgo(1036, { created_at: HACE(10), location: { path: 'scripts/tools/coordination.js', start_line: 821 } })]);
+  refrescar(w);
+  assert.match(correr(w).out, /main de harness: 2 hallazgos de calidad abiertos — el más nuevo, #1036 js\/useless-assignment-to-local en scripts\/tools\/coordination\.js:821 \(hace 10 min\) y 1 más/);
+  // la lectura trae una página de 100: llena, puede haber más
+  ponerHallazgos(w, Array.from({ length: 100 }, (_, i) => hallazgo(2000 + i)));
+  refrescar(w);
+  assert.match(correr(w).out, /main de harness: 100 o más hallazgos de calidad abiertos/);
+});
+
+test('MainQuality_OffOrNone_Silent; una lectura que falla es «no medido» @T-818', () => {
+  // con la calidad apagada (lo de fábrica del gh de mentira) y prendida sin hallazgos: nada
+  const w = mundo([]);
+  refrescar(w);
+  assert.doesNotMatch(correr(w).out, /hallazgo/, 'calidad apagada');
+  ponerHallazgos(w, []);
+  refrescar(w);
+  assert.doesNotMatch(correr(w).out, /hallazgo/, 'prendida y nada abierto');
+  // la lectura falla: se dice, no se calla
+  ponerHallazgos(w, [hallazgo(1030)], { 'GET repos/acme/harness/code-quality/findings': { status: 500, message: 'se cayó' } });
+  refrescar(w);
+  const r = correr(w);
+  assert.match(r.out, /hallazgos de calidad de main: no medido en harness/, r.out);
+  assert.doesNotMatch(r.out, /#1030/, r.out);
+  // una foto de antes de que se leyeran (sin `calidad`) no dice nada de la calidad
+  fs.writeFileSync(alertasArchivo(w), JSON.stringify({ at: new Date().toISOString(), lecturas: {} }));
+  assert.doesNotMatch(correr(w).out, /hallazgo/, 'foto sin calidad');
+});
+
 // Fila 172b (24/11): con el análisis cortado de verdad a la hora límite, un pedido listo que no llegó a leer su análisis
 // sale «sin tiempo». Para el aviso eso es una lectura incompleta, como el tope de la lista: no se guarda como foto (si no,
 // por 10 minutos diría «no está listo» y no lo re-encolaría), y mientras tanto vale la foto anterior de ese repo.

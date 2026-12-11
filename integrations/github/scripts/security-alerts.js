@@ -3,8 +3,12 @@
 // (`security-alerts.list`). El chequeo de antes de encolar mira las dos referencias del pedido (/merge y /head): una alerta
 // que el análisis abre recién en main, después de que el pedido entró (una línea que se movió y que ya no reconoce como la
 // que estaba cerrada), sólo se ve acá. Lo lee la lectura de fondo del aviso de pedidos (scripts/hooks/stuck-pr-notice.js).
+//
+// También los hallazgos de calidad abiertos en la rama principal (`quality-findings.list`): GitHub los da sólo de main (la
+// API ignora `ref`). El chequeo de antes de encolar ve los que el análisis del pedido anota en los renglones que toca; uno
+// que el pedido no ve (un renglón que se movió) aparece recién acá, después de que entró.
 
-const { no } = require('./gh-api.js');
+const { gh, no } = require('./gh-api.js');
 const CR = require('./change-requests.js');
 
 /**
@@ -35,4 +39,34 @@ function alertasDeMain(_args, ctx) {
   return { ok: true, value };
 }
 
-module.exports = { 'security-alerts.list': alertasDeMain };
+/**
+ * `[{ number, rule, severity, path, line, createdAt }]`, los hallazgos de calidad abiertos de la rama principal, hasta 100: esta
+ * lista pagina con un cursor (`after`) e ignora `page`, y con main en cero alcanza una página; 100 quiere decir «100 o más».
+ * Un repo con la calidad apagada es no_soportado; una lectura que no se pudo hacer es un «no», nunca una lista vacía.
+ */
+function hallazgosDeCalidad(_args, ctx) {
+  const repo = CR.repoDe(ctx);
+  if (!repo) return no('rechazado', 'el repo no trae dueño/nombre de GitHub (team-repos.json)');
+  const l = gh(ctx, 'GET', `repos/${repo}/code-quality/findings?state=open&per_page=100`);
+  if (!l.problem && !Array.isArray(l.value)) return no('no_medido', 'GitHub contestó una lista sin forma');
+  if (l.problem) {
+    // GitHub contesta 403 con este texto cuando el repo no tiene la calidad prendida: no hay nada que mirar
+    if (/code quality is not enabled/i.test(String(l.problem.detail || ''))) return no('no_soportado', 'el repo no tiene la calidad de código prendida');
+    return l.problem;
+  }
+  const value = l.value.filter((h) => h && h.state === 'open').map((h) => {
+    const lugar = h.location || {};
+    const regla = h.rule || {};
+    return {
+      number: Number(h.number),
+      rule: String(regla.id || ''),
+      severity: String(regla.severity || ''),
+      path: String(lugar.path || ''),
+      line: Number.isInteger(lugar.start_line) ? lugar.start_line : null,
+      createdAt: String(h.created_at || ''),
+    };
+  });
+  return { ok: true, value };
+}
+
+module.exports = { 'security-alerts.list': alertasDeMain, 'quality-findings.list': hallazgosDeCalidad };
