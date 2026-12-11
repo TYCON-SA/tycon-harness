@@ -3631,11 +3631,13 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir) {
     // `acme-sql…`. La barra doble (`host\\inst` sin comillas, que el shell deja en una) cuenta como una. Siguen siendo
     // archivo una ruta de Windows (`C:\app.db`) y un archivo de base cuya carpeta no es un nombre de servidor con puntos
     // (`data\app.db`, `|DataDirectory|\app.mdf`): una instancia que se llama `inst.db` detrás de un servidor no lo es. Lo
-    // de delante de la barra, si es local (`.`, `(local)`, `localhost`), no se juzga, como siempre
+    // de delante de la barra, si es local (`.`, `(local)`, `localhost`), no se juzga, como siempre. Sólo donde la barra
+    // separa una instancia: en `az` es un escape del shell, y el freno ya lee esos comandos también sin barras
     const oneSlash = texto.replace(/\\\\/g, '\\');
     const beforeSlash = oneSlash.split('\\')[0];
     const baseFile = /\.(db|db3|sqlite|sqlite3|mdf|sdf|accdb|mdb|csv|json|xml|udl)$/i.test(oneSlash) && !/\.[a-z]/i.test(beforeSlash);
-    const withInstance = /^[^\\/]+\\[^\\/]*$/.test(oneSlash) && !/^[a-z]:\\/i.test(oneSlash) && !baseFile;
+    const withInstance = (via === 'cliente' || via === 'cadena' || via === 'variable-de-entorno')
+      && /^[^\\/]+\\[^\\/]*$/.test(oneSlash) && !/^[a-z]:\\/i.test(oneSlash) && !baseFile;
     if (withInstance) {
       const server = oneSlash.split('\\')[0].trim().replace(/^(?:tcp|np|lpc|admin):/i, '').toLowerCase();
       if (server === '.' || esLocal(server)) { out.push({ host: server, crudo: texto, via, benigno: true }); return; }
