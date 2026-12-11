@@ -31,6 +31,24 @@
       ]
     },
     {
+      "why": "el portón de pruebas primero del commit y la lectura de qa_guide del repo, que el cierre de «Guardar» usa para decidir si pide la guía para el tester: editarlo dejaría al agente apagar la guía o el portón",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/atdd-commit-gate.js"
+      ]
+    },
+    {
+      "why": "la lectura de la configuración del repo que usan los frenos (config-source.js): decide si leen lo commiteado o la carpeta; editarlo dejaría al agente apagar un freno con un cambio sin commitear (qa_guide, .tycon/atdd-gate)",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/config-source.js"
+      ]
+    },
+    {
+      "why": "quién hace cada paso del modo y con qué nivel y esfuerzo se lanza cada agente (step-runners.js): lo carga el pipeline al dar los lanzamientos y el renglón del pedido; editarlo dejaría al agente subir o bajar el modelo de sus revisores o decir en el pedido que corrió con algo que no corrió",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/step-runners.js"
+      ]
+    },
+    {
       "why": "las acciones extra de un modo (extra-actions.js): deciden si una acción «frena si falla» salió bien, y con eso si el freno de edición deja programar y si el cierre de un paso sigue; editarlo dejaría al agente dar por buena una acción que falló",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/extra-actions.js"

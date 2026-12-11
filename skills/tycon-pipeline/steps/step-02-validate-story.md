@@ -58,6 +58,9 @@ fan-out no ocurrió (partes del Arranque salteadas, orden secuencial), lanzar lo
      prompt: "Validar la story en {story_path} contra el repo {repo_path}. La guía de historias está en {story_format}. Reglas de la organización: test_names={test_names}, screen_test={screen_test}. La historia tiene pantalla según el arnés: {sí|no} ({screen.why}). Retornar reporte estructurado con severity CRITICAL/WARNING/OK por cada item del checklist Mary+GOLD.\n\n{notas_paquete['tycon-story-validator'], si viene}"
    )
    ```
+   **Con modo de trabajo**, la salida de `validators` (punto 2) trae `validador`: con `disponible: true`, pasar
+   `model: "{validador.modelo}"` y `effort: "{validador.effort}"` a ese `Agent`. Con `disponible` en otro texto («no
+   disponible en Codex»), se lanza como siempre. Sin `validador` en la salida, como siempre.
 
 2. **Los revisores de validación de los paquetes** (lo decide el comando; el núcleo no nombra a
    ningún revisor de paquete):
@@ -73,6 +76,7 @@ fan-out no ocurrió (partes del Arranque salteadas, orden secuencial), lanzar lo
    Agent(
      subagent_type: "{lanzamiento.agente}",
      model: "{lanzamiento.modelo}",
+     effort: "{lanzamiento.effort}",   ← sólo si el lanzamiento lo trae (corrida con modo de trabajo)
      prompt: "{lanzamiento.prompt}"
    )
    ```

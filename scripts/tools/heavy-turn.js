@@ -534,6 +534,11 @@ function grant({ home = require('os').homedir(), env = process.env, arnes, to, n
   if (c.why) return { ok: false, code: 2, message: c.why };
   const r = resolveSession(home, to);
   if (r.error) return { ok: false, code: 2, message: r.error };
+  // con un pase en vuelo, `take` frena toda tarea pesada: un «arrancá» dado ahora no se puede tomar (T-789)
+  const { pass } = passHolder({ home, env, now, sid: r.sid });
+  if (pass) {
+    return { ok: false, code: 2, message: `Hay un pase adversarial en vuelo en esta máquina: pase adversarial de la ${oneLine(pass.storyId) || 'sin story'} (${oneLine(pass.session)}, desde las ${hhmmIso(pass.since)}). Con el pase en vuelo no se puede tomar el turno: el «arrancá» para ${sessionName(home, r.sid)} se da cuando la sesión del pase anote su resultado.` };
+  }
   // una sesión con prioridad en la fila: el «arrancá» va primero para ella
   const p = priorityGate({ home, env, arnes, now, priorityHead });
   // a la que espera su pase no le sirve el «arrancá»: le sirve una reserva

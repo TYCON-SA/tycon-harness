@@ -138,6 +138,7 @@ In [pieces/pipeline.en.md](pieces/pipeline.en.md):
 - [scripts/lib/work-modes.js — the work modes](pieces/pipeline.en.md#scriptslibwork-modesjs--the-work-modes)
 - [skills/tycon-pipeline/scripts/lib/topics.js — the topics the harness recognizes](pieces/pipeline.en.md#skillstycon-pipelinescriptslibtopicsjs--the-topics-the-harness-recognizes)
 - [scripts/lib/work-rules.js — the rules that add controls](pieces/pipeline.en.md#scriptslibwork-rulesjs--the-rules-that-add-controls)
+- [scripts/tools/risk-vs-topics.js — what today's rule marks and the topics do not](pieces/pipeline.en.md#scriptstoolsrisk-vs-topicsjs--what-todays-rule-marks-and-the-topics-do-not)
 
 ## Nightly processes and the site
 

@@ -74,7 +74,11 @@ function cmdSnapshotIter(nRaw, flags) {
   const ft = (() => { try { return require('./late-snapshot.js'); } catch (_e) { return null; } })();
   const nom = g && ft ? ft.nombrados(g.posteriores) : { lista: [], resto: 0, corto: '' };
   const hhmmss = (iso) => (typeof iso === 'string' && iso.length >= 19 ? `${iso.slice(11, 19)} UTC` : String(iso));
-  const escribir = (ts) => {
+  // la hora de la foto no pasa de la del sello de su vuelta: los revisores leyeron la copia sellada, así que lo cambiado
+  // entre sellar y lanzar (una mezcla de main, un arreglo) no lo vio nadie y entra en el delta de la vuelta siguiente
+  const selloDeLaVuelta = congelada && congelada.etiqueta === `rev-iter${n}` ? Date.parse(congelada.ts) : NaN;
+  const escribir = (ts0) => {
+    const ts = Number.isFinite(selloDeLaVuelta) && Date.parse(ts0) > selloDeLaVuelta ? new Date(selloDeLaVuelta).toISOString() : ts0;
     marker.iterations[String(n)] = {
       ts,
       filesSnapshot: foto,
@@ -621,6 +625,29 @@ function cmdSetModels(args) {
   process.stdout.write(clear ? 'modelRequests: borrado\n' : `modelRequests: ${JSON.stringify(marker.modelRequests.values)}\n`);
 }
 
+// El pedido de esfuerzo máximo para esta corrida: `set-effort max | --clear`. Vale para cada paso que el modo de trabajo
+// tiene en `max` (lib/step-runners.js): sin él esos pasos corren en `high`. Toca sólo el esfuerzo, nunca el nivel. Lo
+// escribe la sesión cuando el dev lo pide, con la misma confianza que `set-models`. Valida antes de escribir.
+function cmdSetEffort(args) {
+  const clear = args.includes('--clear');
+  const resto = args.filter((a) => a !== '--clear');
+  if (clear ? resto.length : !(resto.length === 1 && resto[0] === 'max')) {
+    console.error('uso: marker.js set-effort max | --clear   (el esfuerzo máximo de los pasos que el modo tiene en máximo; sin él corren en alto) — no escribí nada');
+    process.exit(2);
+  }
+  const marker = readMarker();
+  if (!marker) {
+    console.error('marker.js set-effort: no hay marker activo para esta sesión');
+    process.exit(1);
+  }
+  if (clear) delete marker.effortRequest;
+  else marker.effortRequest = { value: 'max', at: nowIso(), sessionId: marker.sessionId || null };
+  marker.lastTouch = nowIso();
+  writeMarker(marker);
+  appendLog('gates.log', { name: 'set-effort', storyId: marker.storyId || null, ...(clear ? { clear: true } : { value: 'max' }) });
+  process.stdout.write(clear ? 'effortRequest: borrado\n' : 'effortRequest: max\n');
+}
+
 // `mark-models-warned <clave> …`: lo ya avisado del techo en esta corrida (pipeline.js lo anota solo al
 // emitir `models_warnings`; el subcomando queda para el orquestador y las pruebas).
 function cmdMarkModelsWarned(keys) {
@@ -733,6 +760,11 @@ function frenarDoneSinMatriz(storyPath) {
   try { vivo = readMarker(); } catch (_e) { vivo = null; }
   if (require('./run-mode.js').liveCheckOff({ storyPath, marker: vivo, log: (l) => appendLog('gates.log', l) })) {
     appendLog('gates.log', { name: 'story-done', status: 'ok', storyPath: path.resolve(storyPath), ...donde, motivo: 'el modo de trabajo no tiene «Probar en vivo»' });
+    return;
+  }
+  // la matriz por criterio apagada en el modo de cada tanda (la corrida viva o su constancia): no se pide
+  if (require('./run-mode.js').checkOnStamp({ storyPath, marker: vivo, casilla: 'criteria_matrix', log: (l) => appendLog('gates.log', l) }) === false) {
+    appendLog('gates.log', { name: 'story-done', status: 'ok', storyPath: path.resolve(storyPath), ...donde, motivo: 'el modo de trabajo tiene apagada la matriz por criterio' });
     return;
   }
   const real = (p) => { try { return fs.realpathSync(p); } catch (_e) { return path.resolve(String(p)); } };
@@ -1021,7 +1053,7 @@ function cmdRethink(argv) {
 }
 
 module.exports = {
-  cmdSnapshotIter, planSigueAprobado, cmdStartStep, cmdSetBatch, cmdApproveMockup, cmdSetSize, cmdSetModels,
+  cmdSnapshotIter, planSigueAprobado, cmdStartStep, cmdSetBatch, cmdApproveMockup, cmdSetSize, cmdSetModels, cmdSetEffort,
   cmdMarkModelsWarned, withBodyStatus, cmdUpdateStoryStatus, frenarDoneSinMatriz, cmdUpdatePipelineStatus, cmdSyncMode,
   cmdResumeAutonomy, cmdStorySkillBypass, cmdRethink, cmdReanchorBase, cmdExtraActions,
 };

@@ -720,7 +720,7 @@ tres vueltas seguidas sin coordinadora confirmada y viva. `pr-keeper.js status` 
   lo pide. Sin la clave, uno por máquina, como antes. Las dos máquinas miraban los mismos pedidos de la misma cuenta, y
   el cupo de consultas a la plataforma es uno por cuenta (T-600).
 - **Qué avisa.** Un pedido que choca con su destino, al que le falta lo último de su destino, con sus comprobaciones en
-  rojo o con su análisis de seguridad en rojo. Cada aviso dice qué hacer y sale una vez por pedido, causa
+  rojo o con su análisis de CodeQL en rojo (una alerta de seguridad o un hallazgo de calidad nuevo). Cada aviso dice qué hacer y sale una vez por pedido, causa
   y punta. Llega en el turno de la coordinadora, de a 20; lo que no entró sale en el turno siguiente. Las caídas de la
   cola y los listos sin encolar siguen saliendo como antes.
 - **Lo que no pudo leer también se avisa.** Una vuelta sin lectura nueva no da por visto ningún pedido, y un repo que
@@ -1491,7 +1491,8 @@ la de un producto. Cada una, con su porqué.
 - **Un solo empuje por pedido, con todo junto.** Después, sólo el arreglo de un rojo o de lo que pidió una revisión.
   Cada empuje lanza unos 14 trabajos de CI, y GitHub corre unos 20 a la vez. Si `main` no se mueve, se cuentan los
   trabajos en espera antes de culpar a un pedido. Por qué: los empujes de más llenan la cola de todos, y un pedido que
-  espera no es un pedido roto.
+  espera no es un pedido roto. El freno de empujes deja hasta 3 pedidos con la CI en marcha; una organización con más
+  máquinas de CI lo sube con `coordination.max_running_prs` en el perfil del equipo (sólo desde el perfil).
 - **Nunca se cierra un turno con «¿seguimos?».** Una sesión que espera recibe trabajo. Por qué: con el dueño ausente,
   esa pregunta no la contesta nadie y la sesión queda parada.
 - **Con el dueño ausente no se abre un cuadro.** Se le avisa por el canal de avisos del equipo, si el perfil lo pide

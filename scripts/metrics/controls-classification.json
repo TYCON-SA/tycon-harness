@@ -508,6 +508,22 @@
     "ganchos": [],
     "del_pipeline": true
   },
+  "coverage-min": {
+    "tipo": "exigencia",
+    "motivo": "Protege la cobertura de lo tocado (historia 9.8, 11/12): con la casilla «cobertura mínima» prendida en el modo de trabajo, «Correr las pruebas» no cierra con la cobertura de las líneas tocadas por debajo del umbral. Sin modo, o con la casilla apagada, no corre.",
+    "review_before": "2027-12-11",
+    "estado": "propuesta",
+    "ganchos": [],
+    "del_pipeline": true
+  },
+  "mode-check-flag-refused": {
+    "tipo": "exigencia",
+    "motivo": "Protege las casillas del modo de trabajo (historia 9.8, 11/12): una bandera de salteo (--no-mutation, --no-atdd, set-flag atddBypass) no apaga una casilla prendida; sólo cambiando de modo.",
+    "review_before": "2027-12-11",
+    "estado": "propuesta",
+    "ganchos": [],
+    "del_pipeline": true
+  },
   "mode-stamp": {
     "tipo": "exigencia",
     "motivo": "Protege las constancias (historia 9.7, 10/12): «Preparar» no cierra con la constancia del modo de trabajo faltante, vieja o de otro modo, porque el paso a done después del merge decide con ella si la historia pide «Probar en vivo».",

@@ -524,6 +524,11 @@ function comprobarLoRevisado(marker, quien) {
     process.exit(2);
   }
   const { distintos, adentro, papeleo, deMain, sinSepararMain, huellas, movidos, sinCodigo } = cmp;
+  // lo suelto de otra sesión en un clon compartido (sin seguir y sin edición de esta ejecución) no es un cambio de lo
+  // revisado: se dice y sigue
+  if ((cmp.ajenos || []).length) {
+    console.error(`ℹ️  ${quien}: no cuento ${cmp.ajenos.length} archivo(s) sin seguir que esta ejecución no tocó (de otra sesión del mismo clon): ${cmp.ajenos.slice(0, 5).map((d) => d.f).join(', ')}${cmp.ajenos.length > 5 ? '…' : ''}.`);
+  }
   // todo lo distinto es lo revisado más una fusión limpia de main (la regla de la constancia de controles): se revisa,
   // con la vuelta de main sólo sobre esos archivos, que no cuenta para el tope ni pide firma (pipeline.js smart-reloop
   // la reconoce sola). Lo escrito a mano al resolver un choque, o un cambio propio, sigue abajo, como siempre
@@ -1309,7 +1314,7 @@ function sessionLiveness(sid) {
 // `promisedAt` la primera hora que prometió, contra la que la oficina compara. La primera corrección, en los 10 minutos de
 // la primera hora anotada, es un error de tipeo y la reemplaza; una sola, para que corregir seguido no renueve la ventana.
 // `--waiting-for "<qué espera>"`: no tiene hora porque depende de otro; queda desde cuándo (`waitingSince`), que no cambia mientras espere lo mismo.
-// `--kind main|session|turno`, sólo con `--waiting-for`: a qué espera (`waitingKind`), para que la oficina la ponga en su grupo; sin él, a otra sesión.
+// `--kind main|session|turno|pedido`, sólo con `--waiting-for`: a qué espera (`waitingKind`), para que la oficina la ponga en su grupo; sin él, a otra sesión. `pedido`: que entre su propio pedido (la coordinadora la deja libre para cerrar su historia).
 // `turno` es el turno pesado de la coordinadora (una suite completa, un portón): sólo así la espera entra a su fila.
 // La hora de fin que declara una sesión, «HH:MM», como fecha completa: la de hoy; la de mañana si quedaría más de 12 h
 // antes de ahora (a las 23:00, «01:30» es de mañana); la de ayer si quedaría más de 18 h después (a las 00:10, «23:30» es

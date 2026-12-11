@@ -33,6 +33,9 @@
 // GET repos/o/r/code-scanning/…: 404 «no analysis found», como un repo sin análisis de seguridad (para eso, `fail`); con
 //   "code_scanning": { "<o>/<r>": { "alerts": [ { number, state, rule, most_recent_instance, created_at } ] } }, el repo
 //   tiene análisis y GET code-scanning/alerts da sus alertas de la rama principal.
+// GET repos/o/r/code-quality/findings: 403 «Code quality is not enabled», como un repo con la calidad apagada; con
+//   "code_quality": { "<o>/<r>": { "findings": [ { number, state, rule, location, created_at } ] } }, da sus hallazgos de la
+//   rama principal (GitHub ignora `ref`).
 // POST graphql (Projects v2): la consulta del proyecto de un dueño (organización o usuario) con sus campos, agregar un
 // issue (idempotente, como GitHub) y cargar el número de un campo. Un proyecto que no existe contesta NOT_FOUND.
 // Los issues traen `node_id` (`I_<o>/<r>#<n>`), el nodo con que GraphQL los nombra.
@@ -477,6 +480,15 @@ if (method === 'GET' && cs && st.code_scanning && st.code_scanning[cs[1]]) {
     const todas = st.code_scanning[cs[1]].alerts || [];
     out(Number(q.get('page') || 1) > 1 ? [] : todas.filter((a) => !q.get('state') || a.state === q.get('state')));
   }
+}
+// la calidad de código, con "code_quality": { "<o>/<r>": { "findings": [ … ] } }: los hallazgos de la rama principal, en una
+// página, filtrados por `state`; sin eso, la calidad está apagada, como contesta GitHub
+const cq = /^repos\/([^/]+\/[^/]+)\/code-quality\/findings(?:\?(.*))?$/.exec(ruta || '');
+if (method === 'GET' && cq) {
+  if (!st.code_quality || !st.code_quality[cq[1]]) err(403, 'Code quality is not enabled for this repository. Please enable code quality in the repository settings.');
+  const q = new URLSearchParams(cq[2] || '');
+  const todos = st.code_quality[cq[1]].findings || [];
+  out(Number(q.get('page') || 1) > 1 ? [] : todos.filter((h) => !q.get('state') || h.state === q.get('state')));
 }
 // sin eso, el repo de prueba no tiene análisis, como contesta GitHub («no analysis found»)
 if (method === 'GET' && /^repos\/[^/]+\/[^/]+\/code-scanning\//.test(ruta)) err(404, 'no analysis found');

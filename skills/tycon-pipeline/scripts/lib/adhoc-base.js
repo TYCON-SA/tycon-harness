@@ -52,17 +52,38 @@ function git(repo, args, timeout = 5000) {
 }
 const primeraLinea = (e) => String((e && (e.stderr || e.message)) || e).split('\n').find((l) => l.trim()) || 'git no contestó';
 
+// La respuesta de cada carpeta, para todo el proceso: el freno del commit pregunta por las mismas carpetas cientos de
+// veces, desde llamadas que no comparten `ubicados` (684 llamadas a git en un camino corto grande, 17 s de sus 20). Se
+// reusa mientras la carpeta `.git` más cercana siga siendo la misma, que se mira en el disco sin llamar a git: un
+// `git init`, un repo anidado nuevo o uno borrado en la misma corrida vuelven a preguntar. Se busca desde la ruta real,
+// como git: una carpeta que es un enlace y pasa a apuntar a otro repo también vuelve a preguntar
+const RECORDADAS = new Map();
+function gitMasCercano(d) {
+  let real = d;
+  try { real = fs.realpathSync(d); } catch (_) { /* se mira la ruta escrita */ }
+  for (let x = real; ; x = path.dirname(x)) {
+    if (fs.existsSync(path.join(x, '.git'))) return x;
+    if (path.dirname(x) === x) return null;
+  }
+}
+
 /**
  * `{ raiz }` con la raíz real del repo de una ruta; `{ fuera: true }` si la ruta no está en un repo (la carpeta temporal
- * de la sesión, por ejemplo); `{ falla }` si git no contestó. Con `ubicados` (un `Map` carpeta → resultado), la
- * respuesta de cada carpeta que existe se guarda y se reusa: las rutas de una misma carpeta preguntan una sola vez (un
- * git que no contestó no se guarda).
+ * de la sesión, por ejemplo); `{ falla }` si git no contestó. La respuesta de cada carpeta que existe se guarda y se
+ * reusa: las rutas de una misma carpeta preguntan una sola vez (un git que no contestó no se guarda). Con `ubicados` (un
+ * `Map` carpeta → resultado), además, lo ya ubicado se comparte entre llamadas sin volver a mirar el disco.
  */
 function ubicar(p, ubicados) {
   let d = String(p);
   try { if (!fs.statSync(d).isDirectory()) d = path.dirname(d); } catch (_) { d = path.dirname(d); }
   while (!fs.existsSync(d) && path.dirname(d) !== d) d = path.dirname(d);
   if (ubicados && ubicados.has(d)) return ubicados.get(d);
+  const marca = gitMasCercano(d);
+  const recordada = RECORDADAS.get(d);
+  if (recordada && recordada.marca === marca) {
+    if (ubicados) ubicados.set(d, recordada.u);
+    return recordada.u;
+  }
   let u;
   try { u = { raiz: fs.realpathSync(git(d, ['rev-parse', '--show-toplevel'])) }; } catch (e) {
     const err = String((e && (e.stderr || e.message)) || e);
@@ -70,7 +91,10 @@ function ubicar(p, ubicados) {
     u = /not a git repository|must be run in a work tree/i.test(err) ? { fuera: true } : { falla: primeraLinea(e) };
   }
   // un git que no contestó puede contestar en la próxima ruta: sólo se guarda lo que no cambia en la corrida
-  if (ubicados && !u.falla) ubicados.set(d, u);
+  if (!u.falla) {
+    RECORDADAS.set(d, { u, marca });
+    if (ubicados) ubicados.set(d, u);
+  }
   return u;
 }
 /** La raíz del repo de una ruta, o null (fuera de un repo, o git que no contesta). */

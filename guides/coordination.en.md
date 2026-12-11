@@ -737,7 +737,7 @@ and what it sees on each request.
   for it. Without the key, one per machine, as before. Both machines watched the same requests of the same account, and
   the platform's query quota is one per account (T-600).
 - **What it reports.** A request that conflicts with its target, that is behind its target, whose checks are red, or
-  whose security analysis is red. Each notice says what to do and is reported once per request, cause
+  whose CodeQL analysis is red (a security alert or a new code quality finding). Each notice says what to do and is reported once per request, cause
   and head. It reaches the coordinator's turn, 20 at a time; the rest come in the next turn. Queue drops and ready
   requests nobody queued are reported as before.
 - **What it could not read is reported too.** A pass without a new reading does not mark any request as seen, and a
@@ -1513,7 +1513,8 @@ product's. Each one, with its why.
 - **One push per pull request, with everything together.** After that, only the fix of a red or of what a review asked
   for. Each push launches about 14 CI jobs, and GitHub runs about 20 at a time. If `main` does not move, the waiting
   jobs are counted before blaming a pull request. Why: extra pushes fill everyone's queue, and a pull request that waits
-  is not a broken one.
+  is not a broken one. The push brake allows up to 3 pull requests with their CI running; an organization with more CI
+  machines raises it with `coordination.max_running_prs` in the team profile (only from the profile).
 - **A turn is never closed with «shall we go on?».** A session that waits gets work. Why: with the owner away, nobody
   answers that question and the session stays stopped.
 - **With the owner away, no box is opened.** The owner is told through the team's notice channel, if the profile asks

@@ -7,7 +7,7 @@
  * se leen de `estadoPipeline`, en el módulo compartido, en el momento de usarlos.
  */
 const { estadoPipeline, MODELOS, STEPS_TABLE, codeFiles, companionLib, deepReviewConfig, ejecucionDeLaCorrida, esLaStoryDelMarcador, exists, fs, logGate, nn, path, pedidoDeSalteo, readSessionMarker, readText, sessionIdFileKey, stackConfig } = require('./pipeline-shared.js');
-const { computeModelHint, conModelosDeLaCorrida, decirModelos } = require('./pipeline-models.js');
+const { anotarLanzamientos, computeModelHint, conModelosDeLaCorrida, decirModelos } = require('./pipeline-models.js');
 const { computeDelicate, computeRiskClass, computeRunSize, deepReviewAlwaysPaths, parseFrontmatterList, repoDeLaStory, runSizeDelMarcador, runSizeLib, tocaSuperficieCompartida } = require('./pipeline-risk.js');
 
 /** Las dos señales de lib/batch-scope.js, con el repo de la story y sus compañeros; lo que no se puede leer, nada. */
@@ -109,18 +109,33 @@ function criterioDelPase(args) {
   // Precedencia: fable(flag) > opus(flag) > opus(ultracode) > pedido > organización > opus(pesada) > sonnet.
   const org = args.orgModels && args.orgModels.declared ? args.orgModels.data : null;
   const avisos = [];
-  const adv = MODELOS.resolveAdversarial({
-    org, requests: args.modelRequests || null, heavy: hint.heavy, warnings: avisos,
-    flags: { fable: !!args.deepReviewFable, opus: !!args.deepReviewOpus, ultracode: !!args.ultracode },
-  });
-  const model = adv.model;
+  const flags = { fable: !!args.deepReviewFable, opus: !!args.deepReviewOpus, ultracode: !!args.ultracode };
+  // con modo, el modelo de la organización sin modo no se lanza: sus avisos del techo no se dicen
+  const adv = MODELOS.resolveAdversarial({ org, requests: args.modelRequests || null, heavy: hint.heavy, warnings: args.modo && args.modo.copia ? [] : avisos, flags });
+  let model = adv.model;
   let modelReason;
-  if (adv.capped || (adv.origin !== 'default' && !adv.fromFlag)) modelReason = adv.reason;
-  else if (args.deepReviewFable) modelReason = '--deep-review-fable (autorización explícita del user)';
-  else if (args.deepReviewOpus) modelReason = '--deep-review-opus';
-  else if (args.ultracode) modelReason = 'ultracode ON → hunters en Opus';
-  else if (hint.heavy) modelReason = `story pesada (${hint.heavy_signal_count} señales model-hint) → hunters escalan a Opus (anunciar)`;
-  else modelReason = 'default (recorta $ ~5x vs Opus)';
+  // con modo de trabajo: el nivel y el esfuerzo del paso «Revisión a fondo» (lib/step-runners.js); en una
+  // herramienta que no los deja fijar, el modelo de hoy y `disponible` lo dice
+  const delModo = {};
+  estadoPipeline.lanzamientoDelPase = null;
+  if (args.modo && args.modo.copia) {
+    const l = require('./step-runners.js').resolveStep({ copia: args.modo.copia, step: 'adversarial-pass', type: 'workflow', agent: 'adversarial-verify',
+      tool: args.modo.tool, org, requests: args.modelRequests || null, flags, heavy: hint.heavy, effortRequest: args.modo.effortRequest, warnings: avisos });
+    estadoPipeline.lanzamientoDelPase = l;
+    if (l.disponible === true) {
+      model = l.model;
+      modelReason = l.origin === 'mode' ? `${l.model} (el nivel del paso en el modo de trabajo)` : null;
+      Object.assign(delModo, { effort: l.effort, disponible: true });
+    } else delModo.disponible = l.disponible;
+  }
+  if (!modelReason) {
+    if (adv.capped || (adv.origin !== 'default' && !adv.fromFlag)) modelReason = adv.reason;
+    else if (args.deepReviewFable) modelReason = '--deep-review-fable (autorización explícita del user)';
+    else if (args.deepReviewOpus) modelReason = '--deep-review-opus';
+    else if (args.ultracode) modelReason = 'ultracode ON → hunters en Opus';
+    else if (hint.heavy) modelReason = `story pesada (${hint.heavy_signal_count} señales model-hint) → hunters escalan a Opus (anunciar)`;
+    else modelReason = 'default (recorta $ ~5x vs Opus)';
+  }
   // Lanzamiento temprano del pase adversarial al cierre de «Correr las pruebas» — DEFAULT ON con
   // kill-switch (las mitigaciones
   // están cableadas — cap 2 de ventana, verificadores en ventana de 3, candado
@@ -130,6 +145,7 @@ function criterioDelPase(args) {
   const extras = {
     model_reason: modelReason,
     early_launch: process.env.TYCON_5B_EARLY !== '0',
+    ...delModo,
   };
   // los avisos del techo los dice la línea de comandos (una vez por corrida): se dejan a mano, sin tocar la salida
   estadoPipeline.avisosDelPorton = avisos;
@@ -509,6 +525,8 @@ function cmdDeepReviewGate(cmd, args) {
   for (const p of conModelos.reviewConfigProblems || []) process.stderr.write(`deep-review-gate: ${p.path}: ${p.message}\n`);
   if (result && result.decision === 'ask' && result.question) process.stderr.write(`deep-review-gate: ${result.question}\n`);
   if (result) decirModelos(result, conModelos.orgModels, estadoPipeline.avisosDelPorton);
+  // con modo de trabajo y el pase decidido, lo que se le da al flujo queda en la carpeta de la ejecución
+  if (result && result.run === true && estadoPipeline.lanzamientoDelPase) anotarLanzamientos(conModelos.modo, [estadoPipeline.lanzamientoDelPase]);
   if (result && result.run === null) {
     // 🔴 No se pudo medir: se dice y se CORTA. «Correr por las dudas» tampoco es gratis — una
     // corrida del pase adversarial midió 6,5 M de tokens y 30 minutos, así que el lado barato no

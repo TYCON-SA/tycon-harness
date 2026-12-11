@@ -1223,7 +1223,9 @@ function salidaAjenaALaRevision(cmd, cwd, stateDir, installedRoots) {
   // invertida, comillas dobles, `$`, `~`, comodines, un `#` pegado, otro renglón con algo, también después del
   // comentario, que el shell termina en el salto de renglón) no es esa forma, y el freno no la lee distinto que el shell: null
   const palabrasDelCorredor = (comando) => {
-    const t = String(comando);
+    // la entrada desde /dev/null al final (para que no espere la entrada) no escribe nada: se saca antes de leer. Sólo ésa,
+    // y sólo al final: otra entrada, o una salida, siguen fuera de la forma
+    const t = String(comando).replace(/[ \t]+0?<[ \t]*\/dev\/null[ \t]*(\n[ \t]*)?$/, '');
     const w = [];
     let actual = null;
     // lo que queda desde `i` es un salto de renglón (o nada) y después sólo los blancos del shell: un `\r`, un espacio

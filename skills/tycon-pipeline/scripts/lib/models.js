@@ -23,6 +23,11 @@
  *   final(x) = con techo y x por encima → el techo (y un aviso, una vez por corrida)
  * `pedido` = lo que el dev pidió para la corrida (`marker.js set-models`) y las banderas de hoy (--cost-tier, …).
  *
+ * CON UN MODO DE TRABAJO (lib/step-runners.js), el nivel del paso del modo (`modeModel`) entra después del
+ * pedido y de la excepción del revisor (`org.reviewer[r]`, `DEFAULTS.reviewer[r]`) y reemplaza a `org.reviewers`,
+ * `reviewers_reloop`, el `.md` del revisor, `adversarial.model`/`heavy` y `adversarial.story`. Sin `modeModel`, nada
+ * cambia. El esfuerzo tiene su propio techo (`effort_ceiling`, sólo con `mandatory_ceiling: true`): `effortCeilingOf`.
+ *
  * Nada de esto lee la máquina salvo `readOrgModels` y `defaultFor` (el `.md` instalado de un revisor): las funciones
  * que deciden reciben la configuración por argumento, así las pruebas nunca ven la de la máquina.
  */
@@ -87,6 +92,9 @@ const DEFAULTS = {
 const TIERS = { lean: HAIKU, standard: SONNET, deep: OPUS };
 
 const REVIEWER_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** El esfuerzo de un paso del modo, en orden, y los techos de esfuerzo que acepta la organización (`team-repos.js` tiene su copia de los techos). */
+const EFFORTS = ['low', 'medium', 'high', 'max'];
+const EFFORT_CEILINGS = ['low', 'medium', 'high'];
 const JOBS = ['reviewers', 'reviewers_reloop', 'adversarial', 'helpers'];
 
 const rank = (m) => MODELS.indexOf(m);
@@ -102,6 +110,17 @@ function capAt(m, ceiling) {
 /** El techo de una configuración ya validada: sólo con `mandatory_ceiling: true`. */
 function ceilingOf(org) {
   return isObject(org) && org.mandatory_ceiling === true && isModel(org.ceiling) ? org.ceiling : null;
+}
+
+/** El techo de esfuerzo de una configuración ya validada: sólo con `mandatory_ceiling: true`. */
+function effortCeilingOf(org) {
+  return isObject(org) && org.mandatory_ceiling === true && EFFORT_CEILINGS.includes(org.effort_ceiling) ? org.effort_ceiling : null;
+}
+
+/** `e` recortado al techo de esfuerzo: si `ceiling` existe y `e` lo pasa, el techo. */
+function capEffort(e, ceiling) {
+  if (!ceiling || !EFFORTS.includes(e)) return e;
+  return EFFORTS.indexOf(e) > EFFORTS.indexOf(ceiling) ? ceiling : e;
 }
 
 /** La carpeta `agents/` de donde se leen los `.md` instalados: la misma que traduce generate.js. */
@@ -192,7 +211,7 @@ function aplicarTecho(model, ceiling, { key, que, pedido }, warnings) {
  * opts: org (models validado o null) · requests (`marker.modelRequests.values`) · costTier (`lean`|`deep`|…) ·
  * tierOf(revisor) (el tier de costo de hoy) · iter · agentsDir · warnings (se le suman los avisos).
  */
-function resolveReviewers({ org, requests, costTier, tierOf, set, fullSet, iter, agentsDir, warnings = [] }) {
+function resolveReviewers({ org, requests, costTier, tierOf, set, fullSet, iter, agentsDir, modeModel, warnings = [] }) {
   const corrida = fullSet || set || [];
   const o = isObject(org) ? org : {};
   const req = isObject(requests) ? requests : {};
@@ -208,18 +227,24 @@ function resolveReviewers({ org, requests, costTier, tierOf, set, fullSet, iter,
     else if (isModel(req.reviewers)) { model = req.reviewers; origin = 'run'; pedido = true; }
     else if (costTier === 'lean' && tierOf && tierOf(r) === 'lean') { model = TIERS.lean; origin = 'run'; pedido = true; }
     else if (isModel(orgRev[r])) { model = orgRev[r]; origin = 'organization-reviewer'; }
+    // con modo, la excepción de hoy (`DEFAULTS.reviewer`) y después el nivel del paso del modo
+    else if (isModel(modeModel) && DEFAULTS.reviewer[r]) { model = DEFAULTS.reviewer[r]; origin = 'default-reviewer'; }
+    else if (isModel(modeModel)) { model = modeModel; origin = 'mode'; }
     else if (isModel(o.reviewers)) { model = o.reviewers; origin = 'organization'; }
     else { model = defaultFor(r, { agentsDir }); origin = 'default'; }
-    // un solo valor (el pedido o `models.reviewers`) es un solo aviso, no uno por revisor (avisa una vez)
+    // un solo valor (el pedido, `models.reviewers` o el nivel del modo) es un solo aviso, no uno por revisor (avisa una vez)
     const general = !pedido && origin === 'organization';
+    const delModo = !pedido && origin === 'mode';
     const first = aplicarTecho(model, ceiling, {
-      key: pedido ? 'request:reviewers' : (general ? 'organization:reviewers' : `reviewer:${r}`),
-      que: general ? 'models.reviewers' : r, pedido,
+      key: pedido ? 'request:reviewers' : (general ? 'organization:reviewers' : delModo ? 'mode:reviewers' : `reviewer:${r}`),
+      que: general ? 'models.reviewers' : delModo ? 'el nivel del modo para los revisores' : r, pedido,
     }, warnings);
     const entry = { model: first, origin };
     if (iter && iter > 1) {
       // las vueltas siguientes: un tope; con --cost-tier deep no bajan
-      const reloop = isModel(req.reviewers_reloop) ? req.reviewers_reloop : (isModel(o.reviewers_reloop) ? o.reviewers_reloop : DEFAULTS.reviewers_reloop);
+      // con modo, el nivel del modo reemplaza al tope de las vueltas siguientes (el pedido sigue ganando)
+      const reloop = isModel(req.reviewers_reloop) ? req.reviewers_reloop : isModel(modeModel) ? modeModel
+        : (isModel(o.reviewers_reloop) ? o.reviewers_reloop : DEFAULTS.reviewers_reloop);
       const tope = capAt(reloop, ceiling);
       entry.model = costTier === 'deep' || rank(first) <= rank(tope) ? first : tope;
       entry.first_round = first;
@@ -228,8 +253,9 @@ function resolveReviewers({ org, requests, costTier, tierOf, set, fullSet, iter,
   }
   // un pedido o una entrada de la organización para un revisor que no está en la corrida / no existe
   for (const r of Object.keys(req)) {
-    // el revisor de historias se pide por su nombre y corre en «Validar la historia», fuera del set de revisores: no es un pedido perdido
-    if (!JOBS.includes(r) && r !== STORY_REVIEWER && REVIEWER_NAME.test(r) && !corrida.includes(r)) {
+    // los agentes de otros pasos se piden por su nombre y corren fuera del set de revisores (el validador y el revisor de
+    // historias en «Validar la historia», adversarial-verify en «Revisar el plan»): no son un pedido perdido
+    if (!JOBS.includes(r) && !STEP_AGENTS.includes(r) && REVIEWER_NAME.test(r) && !corrida.includes(r)) {
       warnings.push({ key: `request-unused:${r}`, message: `pediste un modelo para \`${r}\`, que no está en el set de esta corrida: no se aplica` });
     }
   }
@@ -246,7 +272,7 @@ function resolveReviewers({ org, requests, costTier, tierOf, set, fullSet, iter,
  * opts: org · requests · flags { fable, opus, ultracode } · heavy · warnings.
  * → `{ model, origin, reason, capped, fromFlag }`
  */
-function resolveAdversarial({ org, requests, flags = {}, heavy, warnings = [] }) {
+function resolveAdversarial({ org, requests, flags = {}, heavy, modeModel, warnings = [] }) {
   const o = isObject(org) ? org : {};
   const req = isObject(requests) ? requests : {};
   const adv = isObject(o.adversarial) ? o.adversarial : {};
@@ -259,11 +285,12 @@ function resolveAdversarial({ org, requests, flags = {}, heavy, warnings = [] })
   else if (flags.opus) { model = OPUS; origin = 'run'; reason = '--deep-review-opus'; pedido = true; }
   else if (flags.ultracode) { model = OPUS; origin = 'run'; reason = 'ultracode ON → hunters en Opus'; pedido = true; }
   else if (isModel(req.adversarial)) { model = req.adversarial; origin = 'run'; reason = `pedido de esta corrida (marker.js set-models) → ${req.adversarial}`; pedido = true; }
+  else if (isModel(modeModel)) { model = modeModel; origin = 'mode'; reason = `${modeModel} (el nivel del paso en el modo de trabajo)`; }
   else if (heavy && isModel(adv.heavy)) { model = adv.heavy; origin = 'organization'; reason = `story pesada → ${adv.heavy} (configuración de la organización)`; }
   else if (!heavy && isModel(adv.model)) { model = adv.model; origin = 'organization'; reason = `${adv.model} (configuración de la organización)`; }
   else if (heavy) { model = DEFAULTS.adversarial.heavy; origin = 'default'; reason = `story pesada → ${DEFAULTS.adversarial.heavy} (valor de hoy)`; }
   else { model = DEFAULTS.adversarial.model; origin = 'default'; reason = `${DEFAULTS.adversarial.model} (valor de hoy)`; }
-  const final = aplicarTecho(model, ceiling, { key: pedido ? 'request:adversarial' : (heavy ? 'adversarial.heavy' : 'adversarial.model'), que: heavy ? 'el pase en una story pesada' : 'el pase adversarial', pedido }, warnings);
+  const final = aplicarTecho(model, ceiling, { key: pedido ? 'request:adversarial' : origin === 'mode' ? 'mode:adversarial' : (heavy ? 'adversarial.heavy' : 'adversarial.model'), que: heavy && origin !== 'mode' ? 'el pase en una story pesada' : 'el pase adversarial', pedido }, warnings);
   if (final !== model) reason = pedido ? `pediste ${model}; el techo de la organización es ${ceiling} → ${final}` : `${reason}; el techo de la organización es ${ceiling} → ${final}`;
   // la pregunta de Fable ya no existe: la clave vieja de la organización se acepta y se avisa (una vez por sesión)
   if (Object.prototype.hasOwnProperty.call(adv, 'fable_question')) {
@@ -274,12 +301,14 @@ function resolveAdversarial({ org, requests, flags = {}, heavy, warnings = [] })
 
 /** El nombre del revisor de historias: un pedido de la corrida para él se escribe con su nombre, como el de cualquier revisor. */
 const STORY_REVIEWER = 'tycon-story-adversarial-reviewer';
+/** Los agentes que se piden por su nombre y corren en un paso que no es el de los revisores (step-runners.js `resolveStep`). */
+const STEP_AGENTS = Object.freeze(['tycon-story-validator', STORY_REVIEWER, 'adversarial-verify']);
 
 /**
  * El modelo del revisor de historias: pedido por su nombre → `adversarial.story` de la organización → valor de hoy,
  * recortado al techo. → `{ model, origin, reason }`. No mira `adversarial.model` ni `heavy`: es otro trabajo.
  */
-function resolveStoryReview({ org, requests, warnings = [] } = {}) {
+function resolveStoryReview({ org, requests, modeModel, warnings = [] } = {}) {
   const o = isObject(org) ? org : {};
   const req = isObject(requests) ? requests : {};
   const adv = isObject(o.adversarial) ? o.adversarial : {};
@@ -288,6 +317,7 @@ function resolveStoryReview({ org, requests, warnings = [] } = {}) {
   let reason;
   let pedido = false;
   if (isModel(req[STORY_REVIEWER])) { model = req[STORY_REVIEWER]; origin = 'run'; reason = `pedido de esta corrida → ${model}`; pedido = true; }
+  else if (isModel(modeModel)) { model = modeModel; origin = 'mode'; reason = `${model} (el nivel del paso en el modo de trabajo)`; }
   else if (isModel(adv.story)) { model = adv.story; origin = 'organization'; reason = `${model} (models.adversarial.story de la organización)`; }
   else { model = DEFAULTS.adversarial.story; origin = 'default'; reason = `${model} (valor de hoy)`; }
   const ceiling = ceilingOf(o);
@@ -445,7 +475,8 @@ function readOrgModels({ dir, teamRepos } = {}) {
 }
 
 module.exports = {
-  MODELS, LEVELS, isLevel, modelOf, levelOf, ANTHROPIC_API_IDS, anthropicApiId, toClaudeModels, PROVIDERS, isProvider, INHERIT, DEFAULTS, TIERS, JOBS, rank, isModel, capAt, ceilingOf, frontmatterModel, defaultFor, reviewerExists,
+  STEP_AGENTS,
+  MODELS, LEVELS, EFFORTS, EFFORT_CEILINGS, effortCeilingOf, capEffort, isLevel, modelOf, levelOf, ANTHROPIC_API_IDS, anthropicApiId, toClaudeModels, PROVIDERS, isProvider, INHERIT, DEFAULTS, TIERS, JOBS, rank, isModel, capAt, ceilingOf, frontmatterModel, defaultFor, reviewerExists,
   resolveReviewers, resolveAdversarial, resolveStoryReview, STORY_REVIEWER, resolveHelpers, resolveSession, resolveModels, normalizeSessionModel, isJobName,
   resolveProviderModel, CURSOR_NOT_APPLIED,
   readOrgModels, agentsDirDefault,

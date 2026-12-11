@@ -236,6 +236,7 @@ const cmdSetBatch = (...a) => parte(() => require('./lib/marker-steps.js'), 'mar
 const cmdSyncMode = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSyncMode(...a);
 const cmdExtraActions = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdExtraActions(...a);
 const cmdSetModels = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSetModels(...a);
+const cmdSetEffort = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSetEffort(...a);
 const cmdSetSize = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSetSize(...a);
 const cmdReanchorBase = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdReanchorBase(...a);
 const cmdSnapshotIter = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSnapshotIter(...a);
@@ -354,6 +355,9 @@ switch (cmd) {
     break;
   case 'set-models':
     cmdSetModels(process.argv.slice(3));
+    break;
+  case 'set-effort':
+    cmdSetEffort(process.argv.slice(3));
     break;
   case 'mark-models-warned':
     cmdMarkModelsWarned(process.argv.slice(3));

@@ -476,15 +476,196 @@ function prLine(o = {}) {
     lines.push(renglonDe(r));
     const sin = pasosQueNoTiene(r.copia);
     if (sin.length) lines.push(`Pasos que este modo no tiene: ${sin.join(', ')}`);
+    lines.push(...casillasQueNoTiene(r.copia));
+    lines.push(...modeloYEsfuerzo({ repo: real(o.repo || process.cwd()), reg: r, casa: casaDe(o), base: o.base }));
   }
   const tandas = vig.map((r) => r.tanda);
   lines.push(...lineasDelNucleo({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o) }));
+  lines.push(...lineasDeControles({ repo: real(o.repo || process.cwd()), casa: casaDe(o) }));
   // las acciones extra (lib/extra-actions.js): sólo si el modo de alguna tanda las tiene
   const EA = require(path.join(LIB, 'extra-actions.js'));
   if (vig.some((r) => Object.keys(EA.momentsOf(r.copia)).length)) {
     lines.push(...lineasDeAcciones({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), cuando: EA.cuando }));
   }
   return { code: 0, lines };
+}
+
+/**
+ * Las casillas apagadas de los pasos que el modo tiene («Controles que este modo no tiene») y, en un modo sin historia,
+ * las que necesitan una («No aplican sin historia»), con su nombre (lib/run-mode.js `checksOf`).
+ */
+function casillasQueNoTiene(copia) {
+  const RM = require(path.join(LIB, 'run-mode.js'));
+  const pasos = new Set(RM.stepsFor(copia));
+  const casillas = RM.checksOf(copia);
+  const out = [];
+  const apagadas = casillas.filter((c) => c.estado === 'no' && pasos.has(c.paso)).map((c) => c.nombre);
+  if (apagadas.length) out.push(`Controles que este modo no tiene: ${apagadas.join(', ')}`);
+  const noAplican = casillas.filter((c) => c.estado === 'no-aplica').map((c) => c.nombre);
+  if (noAplican.length) out.push(`No aplican sin historia: ${noAplican.join(', ')}`);
+  return out;
+}
+
+// los estados del chequeo de mutantes que no midieron (lib/mutation-gate.js)
+const MUTANTES_SIN_MEDIR = new Set(['warn-no-mutants', 'warn-unmeasured', 'warn-unparsed', 'warn-deadline', 'structural', 'error', 'timeout-posible-mutacion']);
+
+/**
+ * De `gates.log` de esta máquina, por repo y rama de la corrida, lo que dice el ÚLTIMO de cada control: la última
+ * cobertura mínima, si no pudo medir; y del último chequeo de mutantes de cada repo medido (el de la historia y cada
+ * hermano dejan su renglón), los que no midieron y los sobrevivientes sumados. Un chequeo posterior limpio borra los
+ * sobrevivientes y el «no medido» de uno anterior. Los dos frenos escriben el repo de la corrida explícito (`repo` en la
+ * cobertura; `repo_corrida` en los mutantes, cuyo `repo` es el medido). Sin `gates.log` legible lo dice.
+ */
+function lineasDeControles({ repo, casa }) {
+  let texto;
+  try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (_) { return ['Controles medidos: no medido en esta máquina']; }
+  const rama = ramaDe(repo);
+  const WM = require('./work-modes.js');
+  const nombre = (id) => (WM.MODE_CHECKS.find((c) => c.id === id) || { name: id }).name;
+  let cobertura = null;
+  const mutantes = new Map();
+  for (const t of texto.split('\n')) {
+    let l;
+    try { l = JSON.parse(t); } catch (_) { continue; }
+    if (!l || l.rama !== rama) continue;
+    if (l.name === 'coverage-min' && l.repo && real(l.repo) === repo) cobertura = l;
+    if (l.name === 'mutation' && l.repo_corrida && real(l.repo_corrida) === repo) mutantes.set(l.repo ? real(l.repo) : repo, l);
+  }
+  const out = [];
+  if (cobertura && cobertura.status === 'no-medido') out.push(`${nombre('coverage_min')}: no medido (${cobertura.motivo || 'sin motivo'})`);
+  const varios = mutantes.size > 1;
+  let vivos = 0;
+  let total = 0;
+  for (const [medido, l] of mutantes) {
+    if (MUTANTES_SIN_MEDIR.has(l.status)) {
+      out.push(`${nombre('mutation')}${varios ? ` en ${path.basename(medido)}` : ''}: no medido (${l.reason || l.status})`);
+      continue;
+    }
+    if (Number(l.survived) > 0) { vivos += Number(l.survived); total += Number(l.total) || 0; }
+  }
+  if (vivos) out.push(`Mutantes que sobrevivieron: ${vivos} de ${total || '?'}`);
+  return out;
+}
+
+const tandaDe = (x) => (x == null ? null : String(x));
+
+/**
+ * ¿La historia del marcador `m` es de esta rama? Con la historia dentro de `repo`, la rama la cambió contra su base (o
+ * la creó sin commitear). Con la historia en otro repo, o sin base, no se puede mirar desde acá: cuenta.
+ */
+function historiaDeLaRama(repo, m, base) {
+  const sp = typeof m.storyPath === 'string' && m.storyPath ? (path.isAbsolute(m.storyPath) ? m.storyPath : path.join(repo, m.storyPath)) : null;
+  if (!sp) return true;
+  const rel = path.relative(repo, real(sp));
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return true;
+  const b = baseDe(repo, base);
+  if (!b) return true;
+  const cambio = git(repo, ['diff', '--name-only', b, '--', rel]);
+  const nueva = git(repo, ['ls-files', '--others', '--exclude-standard', '--', rel]);
+  // git que no contesta: no se sabe, y cuenta (ante la duda, el renglón muestra lo de la corrida más reciente)
+  if (cambio == null || nueva == null) return true;
+  return Boolean(String(cambio).trim() || String(nueva).trim());
+}
+
+/**
+ * El bloque «Modelo y esfuerzo:» de un registro: lo que se lanzó en la última ejecución de la rama, de
+ * `models-launched.jsonl` de la carpeta que nombra el marcador vivo de esa rama, cruzado con el registro del gancho de
+ * esa sesión (skills/tycon-pipeline/scripts/lib/step-runners.js `prBlock`). Los marcadores son por sesión: se busca el
+ * más reciente con el repo y la huella del modo del registro. Sin marcador o sin lanzamientos, cada paso de agente dice
+ * «sin lanzamientos anotados»; si el archivo no se pudo leer, «no medido» con el motivo. Nunca tira.
+ */
+function modeloYEsfuerzo({ repo, reg, casa, base }) {
+  try {
+    const SR = require(path.join(LIB, 'step-runners.js'));
+    const dir = stateDir(casa);
+    let marker = null;
+    let sid = null;
+    let nombres = [];
+    // lo que no se pudo leer (que no sea «no está»): sin el marcador de la rama, «sin lanzamientos» sería mentira
+    const ilegibles = [];
+    const noEsta = (e) => e && e.code === 'ENOENT';
+    try { nombres = fs.readdirSync(path.join(dir, 'active')).filter((f) => f.endsWith('.json')); } catch (e) {
+      nombres = [];
+      if (!noEsta(e)) ilegibles.push(`no pude leer la carpeta de marcadores (${e.code || e.message})`);
+    }
+    let marcadoresRotos = 0;
+    // un marcador de otro repo cuenta sólo si su corrida tocó archivos de éste: «Preparar el pull request» pide el
+    // renglón en cada repo de la corrida, y en un hermano el marcador vive en el repo de la historia
+    // `p` dentro de `dir` (sin salir por «..»; path.relative no distingue mayúsculas en Windows)
+    const dentro = (dir, p) => { const rel = path.relative(dir, p); return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel); };
+    // un archivo dentro de una copia anidada (un worktree bajo el repo, un submódulo) es de esa copia, no de éste
+    const dentroDeOtraCopia = (p) => {
+      for (let d = path.dirname(p); dentro(repo, d); d = path.dirname(d)) {
+        if (fs.existsSync(path.join(d, '.git'))) return true;
+      }
+      return false;
+    };
+    // lo que esta rama cambió contra su base (y lo nuevo sin commitear); sin base no se puede mirar, y cuenta
+    let cambiosDeLaRama = null;
+    const bRama = baseDe(repo, base);
+    if (bRama) {
+      const dif = git(repo, ['diff', '--name-only', bRama]);
+      const nuevos = git(repo, ['ls-files', '--others', '--exclude-standard']);
+      if (dif != null && nuevos != null) cambiosDeLaRama = new Set(`${dif}\n${nuevos}`.split('\n').map((l) => l.trim()).filter(Boolean));
+    }
+    const tocoEsteRepo = (m) => Array.isArray(m.filesTouched) && m.filesTouched.some((p) => {
+      if (typeof p !== 'string' || !path.isAbsolute(p)) return false;
+      // un archivo borrado no se resuelve con realpath: se resuelve su carpeta (en macOS /tmp es un enlace)
+      const abs = fs.existsSync(p) ? real(p) : path.join(real(path.dirname(p)), path.basename(p));
+      if (!dentro(repo, abs) || dentroDeOtraCopia(abs)) return false;
+      // un archivo bajo el repo del propio marcador es de esa copia aunque esté adentro de éste (un worktree anidado,
+      // aun borrado)
+      if (dentro(real(m.repoPath), abs)) return false;
+      // y lo cambió esta rama: otra corrida que tocó el mismo repo en otra rama no presta sus lanzamientos
+      return !cambiosDeLaRama || cambiosDeLaRama.has(path.relative(repo, abs).split(path.sep).join('/'));
+    });
+    let otro = null;
+    let otroSid = null;
+    const masNuevo = (m, actual) => !actual || (Date.parse(m.lastTouch || m.startedAt || '') || 0) >= (Date.parse(actual.lastTouch || actual.startedAt || '') || 0);
+    for (const f of nombres) {
+      let m;
+      try { m = JSON.parse(fs.readFileSync(path.join(dir, 'active', f), 'utf8')); } catch (e) { if (!noEsta(e)) marcadoresRotos += 1; continue; }
+      if (!m || !m.workMode || m.workMode.huella_modo !== reg.huella_modo || !m.repoPath) continue;
+      // la misma tanda que el registro: dos tandas con el mismo modo no prestan sus lanzamientos
+      if (tandaDe(m.workMode.tanda) !== tandaDe(reg.tanda)) continue;
+      if (real(m.repoPath) !== repo) {
+        // y su historia es de la rama de su repo: el marcador viejo de otra historia no presta sus lanzamientos
+        if (tocoEsteRepo(m) && historiaDeLaRama(real(m.repoPath), m) && masNuevo(m, otro)) { otro = m; otroSid = f.replace(/\.json$/, ''); }
+        continue;
+      }
+      // en el repo de la corrida, una historia que esta rama tocó: el marcador viejo de otra historia en el mismo
+      // checkout no presta sus lanzamientos
+      if (!historiaDeLaRama(repo, m, base)) continue;
+      if (masNuevo(m, marker)) { marker = m; sid = f.replace(/\.json$/, ''); }
+    }
+    if (!marker && otro) { marker = otro; sid = otroSid; }
+    if (!marker && marcadoresRotos) ilegibles.push(marcadoresRotos === 1 ? '1 marcador de ejecución ilegible' : `${marcadoresRotos} marcadores de ejecución ilegibles`);
+    let rows = [];
+    let problem = null;
+    let hookLines = [];
+    if (marker) {
+      // la carpeta de la corrida vive en el repo del marcador (en un hermano, el de la historia)
+      const repoDeLaCorrida = real(marker.repoPath);
+      const storyAbs = typeof marker.storyPath === 'string' && marker.storyPath ? (path.isAbsolute(marker.storyPath) ? marker.storyPath : path.join(repoDeLaCorrida, marker.storyPath)) : undefined;
+      const runDir = require(path.join(LIB, 'run-dir.js')).resolveRunDir(repoDeLaCorrida, String(marker.storyId), false, storyAbs, { marker });
+      if (runDir) ({ rows, problem } = SR.readLaunches(runDir));   // problem: el archivo está y no se leyó entero
+      try {
+        hookLines = fs.readFileSync(path.join(dir, 'advisor-runs', `${sid}.jsonl`), 'utf8').split('\n').filter(Boolean)
+          .map((l) => { try { return JSON.parse(l); } catch (_) { return null; } }).filter(Boolean);
+      } catch (e) {
+        hookLines = [];
+        // sin el registro del gancho, lo lanzado sale de lo que dio el arnés, sin el cruce
+        if (!noEsta(e)) ilegibles.push(`no pude leer el registro del gancho (${e.code || e.message}): sin el cruce con lo que vio`);
+      }
+    }
+    problem = [problem, ...ilegibles].filter(Boolean).join('; ') || null;
+    const conHerramienta = rows.filter((x) => x && x.herramienta);
+    // la herramienta sale de lo lanzado; sin lanzamientos no se sabe, y no se toma la de quien arma el renglón
+    const tool = conHerramienta.length ? conHerramienta[conHerramienta.length - 1].herramienta : null;
+    return SR.prBlock({ copia: reg.copia, tool, rows, hookLines, problem });
+  } catch (e) {
+    return [`Modelo y esfuerzo: no medido (${String((e && e.message) || e).split('\n')[0]})`];
+  }
 }
 
 /**

@@ -29,6 +29,33 @@ const crypto = require('crypto');
 const CARPETA = 'plan-review';
 const PLAN_FILE = 'step-02-bmad-plan.md';
 const MODELO = 'opus';
+
+/**
+ * El modelo (y, con modo de trabajo, el esfuerzo) de la revisión del plan de la corrida de `marker`: `{ model }` como
+ * siempre; con modo, el nivel y el esfuerzo del paso «Revisar el plan» (lib/step-runners.js), y `{ model }` de siempre si
+ * la herramienta no los deja fijar. Con `runDir`, el lanzamiento queda en su `models-launched.jsonl`. Nunca tira.
+ * opts: casa (la de la cuenta, para leer el registro del modo) · runDir · env.
+ */
+function modeloDeLaRevision(marker, { casa, runDir, env = process.env } = {}) {
+  try {
+    if (!marker || !marker.workMode) return { model: MODELO };
+    const pm = require('./pipeline-models.js');
+    const modo = pm.modoDeLaCorrida(marker, { casa, env });
+    if (!modo) return { model: MODELO };
+    const SR = require('./step-runners.js');
+    const warnings = [];
+    const l = SR.resolveStep({ copia: modo.copia, step: 'plan-review', type: 'workflow', agent: 'adversarial-verify', tool: modo.tool,
+      org: pm.orgModels({ env }).data, requests: pm.pedidosDeModelos(marker), effortRequest: modo.effortRequest, warnings });
+    // los avisos (el techo, el máximo sin pedido) se dicen: la revisión del plan no pasa por la salida de otro comando
+    for (const w of warnings) process.stderr.write(`⚠️  revisión del plan: ${w.message}\n`);
+    const err = runDir ? SR.writeLaunches(runDir, [SR.launchRow(l)]) : null;
+    if (err) process.stderr.write(`⚠️  no pude anotar el lanzamiento de la revisión del plan (${err}): el pedido va a decir «sin lanzamientos anotados»\n`);
+    return l.disponible === true ? { model: l.model, ...(l.effort ? { effort: l.effort } : {}) } : { model: MODELO };
+  } catch (e) {
+    process.stderr.write(`⚠️  el modo de la ejecución está en el marcador, pero no pude resolver el modelo de la revisión del plan (${String((e && e.message) || e).split('\n')[0]}): va como hoy (${MODELO})\n`);
+    return { model: MODELO };
+  }
+}
 const VEREDICTOS = Object.freeze(['aprobado', 'aprobado-con-notas', 'rechazado', 'sin-veredicto']);
 const APROBADOS = Object.freeze(['aprobado', 'aprobado-con-notas']);
 const LA_COORDINADORA = 'la revisión automática para otra sesión la lanza la coordinadora';
@@ -485,7 +512,9 @@ function preparar({ lanza, destino, estado, designada, config, home = require('o
     const pr = require('./story-revalidation.js').porRevalidar({ home, storyPath: storyFile, estado });
     if (pr.aplica) revalida = pr;
   } catch (_) { revalida = null; }
-  const args = { modo: 'plan', repo: marker.repoPath || path.dirname(storyFile), storyTexto, planTexto: plan.texto, model: MODELO, runDir: plan.runDir, pedido: numero,
+  // con modo de trabajo, el nivel y el esfuerzo del paso «Revisar el plan»; sin modo, el modelo de siempre
+  const delModo = modeloDeLaRevision(marker, { runDir: plan.runDir });
+  const args = { modo: 'plan', repo: marker.repoPath || path.dirname(storyFile), storyTexto, planTexto: plan.texto, ...delModo, runDir: plan.runDir, pedido: numero,
     // el cambio de la historia va aparte: lo juzga su propia lente (`cambio-de-historia`), no se lee como parte de la historia
     ...(revalida ? { cambioDeHistoria: require('./story-revalidation.js').textoDelCambio(revalida.cambios) } : {}),
     lenses: cfg.plan_review.lenses.slice(), verifiers: cfg.review_runner.verifiers, blocking_severity: corte, ...(parte ? { parte } : {}),
@@ -1485,6 +1514,7 @@ function guardarUso(estado, lanza, destino) {
 }
 
 module.exports = {
+  modeloDeLaRevision,
   rutaResultado, resultadosGuardados, guardarResultado, rutaUso, guardarUso, configUsada, CARPETA, VEREDICTOS, APROBADOS, KINDS, CHOICES, configDeLaOrganizacion, veredictoDe, comandoLite, preparar, anotar, leerConstancia,
   ultimaDelDestino, antesDeAprobar, planParaDelegar, rutinaParaDelegar, rutinaDelDestino, antesDelPlan, planDe, rutaConstancia, anotarPregunta, anotarRespuesta, skipPorElPerfil, preguntasAbiertas,
   eligioSeguir, respuestaDe, rechazosSeguidos, hallazgosCorregidos, lineaDelCuadro, accionDelPlan, coordinadoraQueAtiende, anotarPedido, pedidosA, estadoDelPedido, revisionEnCurso, PEDIDO, huellaDe, designadaDeVerdad, sha,
