@@ -4621,6 +4621,12 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.6: el portón de CI controla el modo de trabajo de cada pedido (scripts/lib/work-mode-gate.js y tycon-ci-gate.js). Las tres fases por fecha (apagado da lo mismo que antes), el registro verificado sin la máquina, el renglón del modo y lo que no tuvo, la línea del pedido, lo que el modo perdona sólo en freno y lo malo que frena siempre, choose con el núcleo medido, record-process y copy-to. Repos de juguete en temporales; alrededor de un minuto.",
+      "raiz": "arnes",
+      "ruta": "tests/ci-gate-work-mode.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Historia 9.12: la prioridad de un modo (scripts/lib/work-priority.js). La ficha que deja `record` por cada cambio y tanda, la de la tarea que todavía no tiene sesión, la clave del repo, las tres preguntas (`ofSession`, `ofChange`, `waitingTasks`), su orden y el turno del pase adversarial que se deja primero a la sesión con prioridad. Fichas escritas siempre por `record` y el gancho, con los modos prendidos en la prueba; casas y repos de git temporales. Apagado (LIVE) hasta la salida de los modos. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/work-priority.test.js",

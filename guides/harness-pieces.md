@@ -138,6 +138,7 @@ En [pieces/pipeline.md](pieces/pipeline.md):
 - [skills/tycon-pipeline/scripts/lib/topics.js — los temas que el arnés reconoce](pieces/pipeline.md#skillstycon-pipelinescriptslibtopicsjs--los-temas-que-el-arnés-reconoce)
 - [scripts/lib/work-rules.js — las reglas que suman controles](pieces/pipeline.md#scriptslibwork-rulesjs--las-reglas-que-suman-controles)
 - [scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar](pieces/pipeline.md#scriptslibwork-mode-choicejs--el-modo-que-elige-el-dev-al-encargar)
+- [scripts/lib/work-mode-gate.js — el modo de cada pedido en el portón de CI](pieces/pipeline.md#scriptslibwork-mode-gatejs--el-modo-de-cada-pedido-en-el-portón-de-ci)
 - [scripts/lib/work-priority.js — la prioridad de un modo](pieces/pipeline.md#scriptslibwork-priorityjs--la-prioridad-de-un-modo)
 - [skills/tycon-pipeline/scripts/lib/run-mode.js — la corrida hace los pasos de su modo](pieces/pipeline.md#skillstycon-pipelinescriptslibrun-modejs--la-corrida-hace-los-pasos-de-su-modo)
 
