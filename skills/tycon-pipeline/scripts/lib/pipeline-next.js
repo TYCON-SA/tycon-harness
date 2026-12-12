@@ -12,6 +12,7 @@ const { archivosFantasma, detectarWordSplit, senalesDe } = require('./pipeline-d
 const { computeModelHint, conModelosDeLaCorrida, decirModelos } = require('./pipeline-models.js');
 const { computeRiskClass, runSizeDelMarcador } = require('./pipeline-risk.js');
 const STEPS_DIR = path.join(require('./state-dir.js').installedSkillsDir(), 'skills', 'tycon-pipeline', 'steps');
+const { salidaGrande } = require('./pipeline-shared.js');
 // El pase adversarial NO se cierra con `set-flag`: `deepReviewDone` la escriben sólo los dos comandos que dejan
 // constancia, y el texto de `next` le dice al orquestador cuáles — sin esto, mandaría a correr un comando que sale 2.
 // ¿La story lleva maqueta? Con la detección de la revisión de la pantalla (mockup.screenStory, perezoso).
@@ -527,9 +528,9 @@ function cmdNext(cmd, args) {
         { windowsHide: true, stdio: 'ignore', timeout: 10000 });
     } catch { /* sin arranque: la cuenta lo rotula «estimada», no lo inventa */ }
   }
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+  // el aviso antes del JSON, y una sola salida al final: el JSON llega entero aunque sea largo
   if (result.harness_stale) process.stderr.write(`next: ${result.error}\n`);
-  process.exit(result.harness_stale ? 2 : result.error ? 1 : 0);
+  return salidaGrande(JSON.stringify(result, null, 2) + '\n', result.harness_stale ? 2 : result.error ? 1 : 0);
 }
 
 function cmdEstimateReal(cmd, args) {
@@ -539,9 +540,7 @@ function cmdEstimateReal(cmd, args) {
     repo: process.argv.includes('--repo') ? args.repo : null, home: os.homedir(),
   });
   if (code !== 0) process.stderr.write(`estimate-real: ${result.reason}\n`);
-  process.stdout.write(JSON.stringify(result) + '\n');
-  process.exitCode = code;
-  return;
+  return salidaGrande(JSON.stringify(result) + '\n', code);
 }
 
 function cmdRiskClass(cmd, args) {
@@ -573,8 +572,7 @@ function cmdRiskClass(cmd, args) {
     result.mockup_required = true;
     result.note = `${result.note} Story con pantalla: la maqueta la aprueba quien aprueba el plan (--mockup-approved, steps/${STEPS_TABLE.byId('approve-plan').file} §La maqueta).`;
   }
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  process.exit(0);
+  return salidaGrande(JSON.stringify(result, null, 2) + '\n', 0);
 }
 
 function cmdModelHint(cmd, args) {
@@ -584,16 +582,14 @@ function cmdModelHint(cmd, args) {
   const result = computeModelHint(conModelos);
   if (result.session_warning) process.stderr.write(`model-hint: ${result.session_warning}\n`);
   decirModelos(result, conModelos.orgModels, result._avisos || []);
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  process.exit(0);
+  return salidaGrande(JSON.stringify(result, null, 2) + '\n', 0);
 }
 
 
 // ── next-story — auto-discovery de la próxima story ready-for-dev ─
 function cmdNextStory(cmd, args) {
   const result = computeNextStory(args);
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  process.exit(result.error ? 1 : 0);
+  return salidaGrande(JSON.stringify(result, null, 2) + '\n', result.error ? 1 : 0);
 }
 
 module.exports = { cmdNext, cmdNextStory, cmdEstimateReal, cmdModelHint, cmdRiskClass, harnessTimeTool, notaDelTamano, computeNextStory, cmpStoryId };

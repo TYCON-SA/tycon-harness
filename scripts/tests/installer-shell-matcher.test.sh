@@ -32,7 +32,7 @@ command -v node >/dev/null 2>&1 || { echo "⏭ installer-shell-matcher: NO MEDID
 command -v python3 >/dev/null 2>&1 || { echo "⏭ installer-shell-matcher: NO MEDIDO — no hay python3"; exit 0; }
 
 T="$(mktemp -d)" && T="$(cd "$T" && pwd -P)"; trap 'rm -rf "$T"' EXIT
-export TYCON_NO_CANONICAL_PATH=1 TYCON_NO_AZ_PROJECTS_REFRESH=1 TYCON_NO_BOOTSTRAP_HEAL=1 \
+export TYCON_NO_CANONICAL_PATH=1 TYCON_NO_AZ_PROJECTS_REFRESH=1 \
   TYCON_NO_CLAUDEMD_SYNC=1 TYCON_NO_COMMANDS_SYNC=1 TYCON_NO_ENGRAM_PROJECT_CHECK=1 \
   TYCON_NO_ENGRAM_VERSION_CHECK=1 TYCON_NO_NIGHTLY_EXAM=1 TYCON_NO_GIT_HOOKS=1 \
   TYCON_NO_GUI_ENV=1 TYCON_NO_SQLITE_CHECK=1 TYCON_NO_AGENTSMD_POINTER=1 \

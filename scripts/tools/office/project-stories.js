@@ -31,7 +31,8 @@ if (require.main === module) { try { require('../../lib/node-floor.js').guard();
  * Cada proyecto trae `repos` (el remoto del lugar y los de los repos trabajados que leen de ahí), y cada historia que
  * declara `depends_on:` trae `pendientes` con lo que todavía no está en `done` ni en revisión en ese mismo lugar (sin
  * rama principal traída, todo lo declarado queda pendiente: lo leído es de la copia), y `pausa` con la fecha de
- * `paused_until:` si la tiene. Una lista para programar cuyo trabajo ya entró a la rama principal trae `enMain` con el
+ * `paused_until:` si la tiene, y `congelada` (`{ motivo, hasta? }`) si su épica tiene un renglón «Congelada:» en
+ * `epics-intro.md` (`frozenEpics`). Una lista para programar cuyo trabajo ya entró a la rama principal trae `enMain` con el
  * commit y el repo (`workInMain`: un commit que la nombra en el alcance de su asunto y toca algo más que las historias).
  * Lo lee el freno del cierre del turno de la coordinadora (scripts/tools/coordination.js `fillCheck`); la oficina no
  * muestra esos campos.
@@ -299,7 +300,36 @@ function parseStory(text, archivo) {
   // el pedido de trabajo con el lector del arnés: `TBD`, `null` y `~` son «sin pedido», y vale el nombre viejo del campo
   const story = { id: numero, archivo, titulo: scalar(fm, 'title'), estado, prioridad: scalar(fm, 'priority'), trabajo: workItemId(fm) };
   if (pausa) story.pausa = pausa;
-  return { story, dependsOn: dependsList(fm), abierta };
+  return { story, dependsOn: dependsList(fm), abierta, epic: scalar(fm, 'epic') };
+}
+
+// la descripción de las épicas: en la carpeta de las historias o, si no está ahí (un repo con BMAD guarda las historias
+// en una subcarpeta), en `specs/`, donde la escribe scripts/tools/story-index.js
+const EPICS_INTRO = 'epics-intro.md';
+const SPECS_INTRO = `specs/${EPICS_INTRO}`;
+
+/**
+ * Las épicas congeladas de `epics-intro.md`: Map épica → `{ motivo, hasta? }`. Una épica está congelada si su sección
+ * (`## Épica <n>` o `## Épica <n> — <título>`) tiene un renglón que empieza con «Congelada:» o «Congelada hasta
+ * AAAA-MM-DD:» (también en negrita); lo que sigue es el motivo, y un «hasta AAAA-MM-DD» (o «hasta el AAAA-MM-DD») pone la
+ * fecha en que deja de valer. Congelar una épica es una decisión
+ * del dueño y queda escrita donde el equipo la lee: el arnés deja de ofrecer sus historias listas a la coordinadora.
+ */
+function frozenEpics(text) {
+  const out = new Map();
+  let cur = null;
+  for (const line of String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    const h = /^## Épica (\S+?)(?: — .*?)?\s*$/.exec(line);
+    if (h) { cur = h[1]; continue; }
+    if (/^#{1,2} /.test(line)) { cur = null; continue; }
+    if (cur == null || out.has(cur)) continue;
+    const m = /^\s*(?:\*\*)?Congelada((?:\s+hasta(?:\s+el)?\s+\d{4}-\d\d-\d\d)?)(?:\*\*)?\s*:(?:\*\*)?\s*(.*)$/i.exec(line);
+    if (!m) continue;
+    const motivo = m[2].trim();
+    const hasta = /\bhasta(?:\s+el)?\s+(\d{4}-\d\d-\d\d)\b/i.exec(`${m[1]} ${motivo}`);
+    out.set(cur, { motivo: motivo || 'sin motivo escrito', ...(hasta ? { hasta: hasta[1] } : {}) });
+  }
+  return out;
 }
 
 /** La rama principal traída y su commit: la primera que existe de origin/HEAD, origin/main y origin/master; null si ninguna. */
@@ -404,10 +434,17 @@ function readPlace(place, run, now = Date.now()) {
   const declared = [];
   const estados = new Map();
   let sinLeer = 0;
-  const add = (text, archivo) => {
+  // las historias con su épica y el texto de la descripción de las épicas: se cruzan al final, en cualquier orden
+  const porEpica = [];
+  let intro = null;
+  // la de la carpeta misma, no la de una subcarpeta
+  const introRel = rel ? `${rel}/${EPICS_INTRO}` : EPICS_INTRO;
+  const add = (text, archivo, ruta) => {
+    if (ruta === introRel) { intro = text; return; }
     const s = parseStory(text, archivo);
     if (!s) return;
     if (s.unread) { sinLeer += 1; return; }
+    if (s.story && s.epic) porEpica.push([s.story, s.epic]);
     const deps = Array.isArray(s.dependsOn) && s.dependsOn.length ? s.dependsOn : null;
     if (s.abierta) {
       abiertas.push(s.abierta);
@@ -424,7 +461,7 @@ function readPlace(place, run, now = Date.now()) {
     // con -z git no pone comillas ni escapes a los nombres con tildes o ñ; la raíz del repo se pide como «.»
     const ls = run(place.repo, ['ls-tree', '-r', '-z', ref, '--', rel ? `${rel}/` : '.']);
     if (!ls.ok) return { problem: ls.timedOut ? 'git no contestó a tiempo' : `git ls-tree: ${ls.err}` };
-    const blobs = ls.out.split('\0').map((l) => /^\d+ blob ([0-9a-f]+)\t(.+)$/s.exec(l)).filter((m) => m && m[2].endsWith('.md')).map((m) => ({ sha: m[1], archivo: path.posix.basename(m[2]) }));
+    const blobs = ls.out.split('\0').map((l) => /^\d+ blob ([0-9a-f]+)\t(.+)$/s.exec(l)).filter((m) => m && m[2].endsWith('.md')).map((m) => ({ sha: m[1], archivo: path.posix.basename(m[2]), ruta: m[2] }));
     if (blobs.length) {
       const cat = run(place.repo, ['cat-file', '--batch'], { input: `${blobs.map((b) => b.sha).join('\n')}\n`, buffer: true });
       if (!cat.ok) return { problem: cat.timedOut ? 'git no contestó a tiempo' : `git cat-file: ${cat.err}` };
@@ -434,18 +471,25 @@ function readPlace(place, run, now = Date.now()) {
         const nl = buf.indexOf(10, i);
         if (nl < 0) break;
         const size = Number(buf.slice(i, nl).toString('utf8').split(' ')[2]);
-        add(buf.slice(nl + 1, nl + 1 + size).toString('utf8'), b.archivo);
+        add(buf.slice(nl + 1, nl + 1 + size).toString('utf8'), b.archivo, b.ruta);
         i = nl + 1 + size + 1;
       }
     }
   } else {
-    for (const f of workingMarkdown(place.dir)) { try { add(fs.readFileSync(f, 'utf8'), path.basename(f)); } catch { sinLeer += 1; } }
+    for (const f of workingMarkdown(place.dir)) { try { add(fs.readFileSync(f, 'utf8'), path.basename(f), path.relative(place.repo, f).split(path.sep).join('/')); } catch { sinLeer += 1; } }
   }
   // sin rama principal traída, lo leído es de la copia y no confirma nada en main: toda dependencia declarada queda pendiente
   for (const [story, deps] of declared) {
     const pendientes = ref ? deps.filter((d) => !RESOLVED.has(estados.get(String(d)))) : deps.slice();
     if (pendientes.length) story.pendientes = pendientes;
   }
+  // sin descripción en la carpeta, la de `specs/` (sólo si hay historias con épica que cruzar)
+  if (intro == null && introRel !== SPECS_INTRO && porEpica.length) {
+    if (ref) { const c = run(place.repo, ['cat-file', '-p', `${ref}:${SPECS_INTRO}`]); if (c.ok) intro = String(c.out); } else { try { intro = fs.readFileSync(path.join(place.repo, SPECS_INTRO), 'utf8'); } catch { /* sin descripción */ } }
+  }
+  // una historia de una épica congelada lo trae en `congelada`: el freno del cierre de la coordinadora no la ofrece
+  const congeladas = frozenEpics(intro);
+  for (const [story, epic] of porEpica) if (congeladas.has(String(epic))) story.congelada = congeladas.get(String(epic));
   const cerradasHoy = ref ? closedToday(place.repo, ref, rel, run, now) : [];
   return { historias, abiertas, cerradasHoy, sinLeer, traidoAt: fetchedAt(r.common), deTuCopia: !ref, commit: main ? main.commit : null, ref, problem: null, common: r.common, root: r.root };
 }
@@ -907,4 +951,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { WORK_DAYS, READY, OPEN, IN_MAIN_COMMITS, idsOfSubject, workInMain, gitRunner, sessionFolders, projectsOf, placesFor, remoteKey, parseStory, readPlace, collect, refresh, refreshIfMoved, runsOfThisMachine, runsOfTheMailbox, runOf, whoOf, assignedMatcher, loadProducts, readSnapshot, inOrder, view, fetchedAt, ago };
+module.exports = { WORK_DAYS, READY, OPEN, IN_MAIN_COMMITS, EPICS_INTRO, frozenEpics, idsOfSubject, workInMain, gitRunner, sessionFolders, projectsOf, placesFor, remoteKey, parseStory, readPlace, collect, refresh, refreshIfMoved, runsOfThisMachine, runsOfTheMailbox, runOf, whoOf, assignedMatcher, loadProducts, readSnapshot, inOrder, view, fetchedAt, ago };

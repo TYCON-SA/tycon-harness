@@ -2754,6 +2754,47 @@ bash "${SCRIPT}" pending --root '~otra/repo' --base main --range main...HEAD > "
 is "~cuenta en --root: no pude correr" "9" "$?"
 lacks "~cuenta en --root: no adivina la carpeta de otra cuenta" "${T}/tilde-user.out" "ruta absoluta ("
 
+# T-948 · el pedido toca un gancho con casos en el banco de la base: `pending` avisa que el banco puede pedir una firma
+# sobre todos los archivos del pedido y arma ya ese comando, además del de los archivos de control.
+# 🔴 Falla con: `pending` que sólo da la firma de los archivos de control; la del banco aparecía recién con la CI en rojo.
+banco_base() {
+  local r="$1"; make_base "${r}"
+  mkdir -p "${r}/scripts/controls-bench/cases/hooks" "${r}/scripts/hooks"
+  printf '%s\n' 'process.exit(0);' > "${r}/scripts/hooks/toy-hook.js"
+  printf '%s\n' '{ "hooks": [ { "hook": "toy", "script": "${TCG}/scripts/hooks/toy-hook.js", "cases": [ { "id": "frena", "type": "must-block" } ] } ] }' > "${r}/scripts/controls-bench/cases/hooks/01-toy.json"
+  commit "${r}" "el banco en la base"
+}
+R="${T}/t948"; banco_base "${R}"; pr "${R}"
+printf '%s\n' '// otro' 'process.exit(0);' > "${R}/scripts/hooks/toy-hook.js"
+printf '%s\n' '{ "mode": "block", "allow": [] }' > "${R}/scripts/ci/toy-rules.json"
+printf 'limpio\n' > "${R}/docs/otro.txt"; commit "${R}"
+bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t948.out" 2>&1
+has "T-948 pending avisa que el banco puede pedir la firma de todos los archivos" "${T}/t948.out" "el banco puede pedir una firma sobre todos los archivos del pedido (3)"
+has "T-948 …nombra el gancho tocado" "${T}/t948.out" "(scripts/hooks/toy-hook.js)"
+has "T-948 …arma el comando del banco con todos los archivos" "${T}/t948.out" '{"path":"docs/otro.txt"'
+has "T-948 …y sigue dando el de los archivos de control" "${T}/t948.out" "o, sin nombrar los archivos"
+# sólo el gancho, sin archivos de control: igual avisa
+R="${T}/t948b"; banco_base "${R}"; pr "${R}"
+printf '%s\n' '// otro' 'process.exit(0);' > "${R}/scripts/hooks/toy-hook.js"; commit "${R}"
+bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t948b.out" 2>&1
+has "T-948 sin archivos de control: no hay nada que firmar de control" "${T}/t948b.out" "no hay nada que firmar"
+has "T-948 …pero el banco puede pedir la suya" "${T}/t948b.out" "la firma del banco (todos los archivos del pedido"
+# la constancia de ese comando firmada por la coordinadora no cuenta (el banco pide la del dueño); la del dueño, sí
+ENTRADAS948="$(node -e 'const m=/--entries (.+)$/.exec(require("fs").readFileSync(process.argv[1],"utf8").split("\n").find((l)=>l.startsWith("la firma del banco"))||"");console.log(m?m[1].replace(/^'"'"'|'"'"'$/g,""):"[]")' "${T}/t948b.out")"
+mkdir -p "${R}/.tycon"
+node -e 'const [e,h]=process.argv.slice(1);console.log(JSON.stringify({hash:h,rules:JSON.parse(e),at:"2026-10-17",by:"coordinadora"}))' "${ENTRADAS948}" "$(hash_de "${ENTRADAS948}")" > "${R}/.tycon/control-changes.jsonl"
+commit "${R}" "constancia de la coordinadora"
+bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t948d.out" 2>&1
+has "T-948 la constancia de la coordinadora no cubre al banco" "${T}/t948d.out" "la firma del banco (todos los archivos del pedido"
+firma "${ENTRADAS948}" > "${R}/.tycon/control-changes.jsonl"; commit "${R}" "constancia del dueño"
+bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t948e.out" 2>&1
+has "T-948 con la del dueño, el banco no pide otra" "${T}/t948e.out" "el dueño ya firmó todo lo que cambia el pedido"
+# un pedido que no toca ningún gancho del banco: sin aviso
+R="${T}/t948c"; banco_base "${R}"; pr "${R}"
+printf '%s\n' '{ "mode": "block", "allow": [] }' > "${R}/scripts/ci/toy-rules.json"; commit "${R}"
+bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t948c.out" 2>&1
+lacks "T-948 sin gancho del banco tocado: no avisa" "${T}/t948c.out" "la firma del banco"
+
 echo
 if [ "${FAILS}" -eq 0 ]; then echo "✅ base-controls: ${TOTAL} verificaciones verdes"; exit 0; fi
 echo "❌ base-controls: ${FAILS} de ${TOTAL} en rojo"

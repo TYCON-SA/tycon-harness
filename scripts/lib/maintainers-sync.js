@@ -16,7 +16,7 @@
 //     arranque) o con el candado de otra corrida viva → no corre git ni escribe nada;
 //   · en `main`, sin cambios rastreados, sin operación a medias y atrás de `origin/main` → `merge --ff-only`;
 //   · cualquier otra cosa → NO TOCA NADA y deja dicho por qué. Un cambio sin commitear en ese checkout es trabajo de
-//     alguien: no se aparta con un stash (a diferencia de guides-heal, que repara el clon del arnés);
+//     alguien: no se aparta con un stash;
 //   · lo que no pudo mirar (git que falla, una salida que no se entiende) es `fallo`, nunca «al día» ni «sin operación».
 // Deja el resultado en `<estado>/maintainers-sync.json` (escritura atómica). El aviso de la sesión siguiente lo dice en
 // UNA línea si pide algo a la persona (`takeNotice`) y lo marca como mostrado; «avanzó», «al día» y «sin red» callan:

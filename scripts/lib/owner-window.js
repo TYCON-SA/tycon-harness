@@ -45,7 +45,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 
-const { SIGNATURES, FIRMAS_DE_ARCHIVO, ONLY_IN_TERMINAL, SOBRE_CUPO, LOST_RUN_PARTICION, DELEGABLE_EXCEPTIONS, PARA_OTRA_SESION_SIN_DELEGAR, firmaDelPedidoAdhoc } = require('./signatures.js');
+const { SIGNATURES, FIRMAS_DE_ARCHIVO, ONLY_IN_TERMINAL, SOBRE_CUPO, LOST_RUN_PARTICION, DELEGABLE_EXCEPTIONS, DELEGADAS_POR_DEFECTO, PARA_OTRA_SESION_SIN_DELEGAR, firmaDelPedidoAdhoc } = require('./signatures.js');
 const { approverOf } = require('./approver.js');
 const { casaDeLaCuenta } = require('./real-home.js');
 
@@ -2651,7 +2651,9 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     const rs = pendientes.map((id) => delegacion({ firma: id, sesion, destino, home: casa, estado }));
     if (rs.every((r) => r && r.ok)) delegada = rs[0];
     // una firma que el perfil delega y no se delegó lleva su motivo a la ventana; la que no se delega, no (es lo normal)
-    else sinDelegar = rs.map((r) => r && !r.ok && r.motivo).find((m) => m && !/no delega|sólo del dueño|la sesión que implementa/.test(m)) || null;
+    // las que la coordinadora firma de fábrica, en un equipo sin coordinadora acá, tampoco (T-949)
+    else sinDelegar = rs.map((r) => r && !r.ok && r.motivo && !require('./delegated-signing.js').callarSinCoordinadora(r) && r.motivo)
+      .find((m) => m && !/no delega|sólo del dueño|la sesión que implementa/.test(m)) || null;
   } catch (e) { return negar(`no se pudo consultar la delegación del perfil (${e.message})`, pendientes); }
   // la lista pedida para otra sesión se mira con la carpeta de esa sesión, no con la de quien pide
   const fueraDelCupo = delegada && firmaGuion === 'adhoc-lane' ? adhocDeUnaPersona({ palabras: can && can.palabras, cwd: donde.cwd, casa, sesion, topes }) : null;
@@ -2760,7 +2762,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
       }
       if (enWindows || deFondo || !rutina.ok || haciaLaCoordinadora) {
         const donde = soloClick ? (firmaGuion === SOBRE_CUPO ? 'pasar el tope del camino corto no se aprueba en la ventana' : 'esto lo firma el dueño con un click en esta pestaña, no la ventana')
-          : clickDelDueno ? 'esto lo firma sólo el click del dueño, no la ventana ni la delegación' : enWindows ? 'en Windows la ventana de permiso no firma' : deFondo ? 'esta sesión corre de fondo: la ventana de permiso no le llega a nadie seguro'
+          : clickDelDueno ? (DELEGADAS_POR_DEFECTO.includes(pendientes[0]) ? 'esto lo firma el click del dueño, o la coordinadora pedida para esta sesión; no la ventana' : 'esto lo firma sólo el click del dueño, no la ventana ni la delegación') : enWindows ? 'en Windows la ventana de permiso no firma' : deFondo ? 'esta sesión corre de fondo: la ventana de permiso no le llega a nadie seguro'
           : haciaLaCoordinadora ? 'con la coordinadora viva, la firma no se pide en la ventana de esta pestaña: se la pasa ella al dueño'
           : `${laPestana}: la ventana se aprobaría sola, sin el Sí del dueño`;
         // lo que el guion iba a negar no se le manda a la coordinadora: el click del dueño se perdería
@@ -3607,6 +3609,29 @@ function fijarDestino({ r, propia, necesitaMarcador = false, leerMarcador, casa,
  * Quién firmó, para la constancia del guion, a partir de lo que devolvió `exigir`: por la delegación del perfil firmó
  * la coordinadora (la sesión del evento) en nombre de `persona`; por la ventana o por la terminal, la persona.
  */
+/**
+ * La coordinadora designada y confirmada por el dueño en la máquina, y si vive, para quien no puede tomar «sin dato»
+ * como «no hay»: `{ sid }` con la viva, `{ sid: null }` si no hay una confirmada o la confirmada terminó, `{ error }` si
+ * el registro de la designación no se lee o no se sabe si vive. Lee la designación misma (critical-waivers.js) y no
+ * `coordinadoraConfirmada`, que da null también cuando no puede leer. No mira el perfil: una designada cuenta aunque el
+ * perfil no la deje firmar, del lado de pedir más. Puede tirar.
+ */
+function coordinadoraVivaDe(casa) {
+  const L = require('./signature-list.js');
+  const dir = require('./delegated-signing.js').accountPaths(casa).state;
+  const W = require(path.join(LIB, 'critical-waivers.js'));
+  const d = W.designacionVigente({ dir });
+  if (d && d.error) return { error: `no pude leer la designación de la coordinadora (${d.error})` };
+  const conf = W.designacionConfirmada({ dir });
+  if (conf && conf.error) return { error: `no pude leer la confirmación de la coordinadora (${conf.error})` };
+  const c = d && conf && d.sesion && conf.sesion === d.sesion && conf.ts === d.ts ? String(d.sesion) : null;
+  if (!c) return { sid: null };
+  const v = L.vive(L.sesiones(casa), c);
+  if (v === true) return { sid: c };
+  if (v === false) return { sid: null };
+  return { error: `no se sabe si la coordinadora ${c} sigue viva` };
+}
+
 function quienFirmo({ via, sesion, automatica } = {}, persona) {
   if (automatica) return { tipo: 'automatica', quien: require('./automatic-signing.js').FIRMANTE, via: 'firma de trámite · arnés' };
   if (via === 'delegacion') return { tipo: 'automatica', quien: `coordinadora (sesión ${sesion})`, delegacion: persona, via: 'delegada · coordinadora' };
@@ -3617,7 +3642,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
+module.exports = { mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 

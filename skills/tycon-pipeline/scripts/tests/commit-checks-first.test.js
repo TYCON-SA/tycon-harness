@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 'use strict';
+// stable-data: la hora del marcador de la otra sesión es relativa al momento de la prueba (vivo con menos de 24 h,
+// muerto con 48); ningún resultado depende de la fecha.
 /**
  * commit-checks-first.test.js — los controles del commit corren ANTES de lanzar los revisores y el pase.
  *
@@ -357,3 +359,238 @@ test('T13 ArchivoNuevo_LaPruebaDeVerdadLoMide @T-917 — un archivo nuevo que no
 function spawnSyncGit(cwd, args) {
   return require('child_process').spawnSync('git', ['-C', cwd, ...args], { env: ENV_GIT }).status;
 }
+
+// T15 MismoArbol_OtraEntrada @fix-T-918
+// 🔴 Falla con: un «pasó» guardado que se reusa aunque cambió algo que los controles leen fuera del árbol: la base
+// contra la que comparan (origin/main) o la lista de términos de la máquina.
+test('T15 MismoArbol_OtraEntrada @fix-T-918 — con el mismo árbol, otra base u otra lista de términos vuelven a correr los controles', () => {
+  const origen = tmp('ccf-origin-');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origen], { env: ENV_GIT });
+  const repo = repoConGancho();
+  const g = (cwd, ...a) => execFileSync('git', ['-C', cwd, '-c', 'user.name=x', '-c', 'user.email=x@x', '-c', 'maintenance.auto=false', ...a], { env: ENV_GIT, encoding: 'utf8' });
+  g(repo, 'branch', '-M', 'main');
+  g(repo, 'remote', 'add', 'origin', origen);
+  g(repo, 'push', '-q', 'origin', 'main');
+  g(repo, 'fetch', '-q', 'origin');
+  g(repo, 'checkout', '-q', '-b', 'wt/x');
+  fs.writeFileSync(path.join(repo, 'b.txt'), 'cambio sin commitear\n');
+  const lista = path.join(tmp('ccf-lista-'), 'denylist.json');
+  fs.writeFileSync(lista, JSON.stringify({ cliente: ['uno'] }));
+  const state = tmp('ccf-state-');
+  let corridas = 0;
+  const op = { repos: [repo], stateDir: state, sid: 's7', env: { TYCON_PUBLISH_DENYLIST: lista }, controles: () => { corridas++; return { codigo: 0 }; }, neutralidad: () => ({ ok: true }) };
+  assert.equal(ccf.antesDeRevisar(op).ok, true);
+  assert.equal(ccf.antesDeRevisar(op).salteados.length, 1, 'mismo árbol y mismas entradas: no paga dos veces');
+  assert.equal(corridas, 1);
+  // la base avanza (otro pedido entró a main) y se trae; el árbol y la rama quedan iguales
+  const otro = tmp('ccf-otro-');
+  execFileSync('git', ['clone', '-q', origen, otro], { env: ENV_GIT });
+  fs.writeFileSync(path.join(otro, 'c.txt'), 'de otro pedido\n');
+  g(otro, 'add', '-A');
+  g(otro, 'commit', '-qm', 'otro');
+  g(otro, 'push', '-q', 'origin', 'HEAD:main');
+  g(repo, 'fetch', '-q', 'origin');
+  ccf.antesDeRevisar(op);
+  assert.equal(corridas, 2, 'otra base: los controles que comparan contra ella vuelven a correr');
+  // la lista de términos de la máquina suma uno: el árbol es el mismo, el veredicto puede no serlo
+  fs.writeFileSync(lista, JSON.stringify({ cliente: ['uno', 'dos'] }));
+  ccf.antesDeRevisar(op);
+  assert.equal(corridas, 3, 'otra lista de términos: vuelven a correr');
+});
+
+// T16 OtroArnes_OEntradaIlegible @fix-T-918
+// 🔴 Falla con: un «pasó» reusado con otra versión del arnés (el gancho que corre es otro), o anotado sin saber qué
+//    leyó el gancho fuera del árbol: la vuelta siguiente lo saltearía sin poder comparar.
+test('T16 OtroArnes_OEntradaIlegible @fix-T-918 — otra versión del arnés u otra cabeza vuelven a correr; sin poder leer una entrada, corre y no anota', () => {
+  let corridas = 0;
+  let ent = { base: 'b', cabeza: 'c', lista: 'l', arnes: 'v1' };
+  const op = { repos: ['/r'], stateDir: tmp('ccf-state-'), sid: 's14', env: {}, huella: () => ({ arbol: 'x' }),
+    controles: () => { corridas++; return { codigo: 0 }; }, neutralidad: () => ({ ok: true }), lasEntradas: () => ent };
+  ccf.antesDeRevisar(op);
+  assert.equal(ccf.antesDeRevisar(op).salteados.length, 1, 'mismo árbol y mismas entradas: no paga dos veces');
+  ent = { ...ent, arnes: 'v2' };
+  ccf.antesDeRevisar(op);
+  assert.equal(corridas, 2, 'otra versión del arnés: vuelven a correr');
+  ent = { ...ent, cabeza: 'otra' };
+  ccf.antesDeRevisar(op);
+  assert.equal(corridas, 3, 'otra cabeza que no es el árbol mirado: vuelven a correr');
+  ent = null;
+  ccf.antesDeRevisar(op);
+  ccf.antesDeRevisar(op);
+  assert.equal(corridas, 5, 'sin poder leer una entrada, el atajo no vale');
+  ent = { base: 'b', cabeza: 'otra', lista: 'l', arnes: 'v2' };
+  assert.equal(ccf.antesDeRevisar(op).salteados.length, 1, 'lo anotado antes de la entrada ilegible sigue valiendo');
+  assert.equal(corridas, 5);
+});
+
+// Una casa de juguete con el marcador de la ejecución de otra sesión sobre `repo`: la historia `story`, `files` (rutas
+// del repo) como sus archivos, y `lastTouch` hace `horas` horas (vivo con menos de 24).
+function casaConOtraSesion(repo, { sid = 'otra', story = '9.26', files = [], horas = 0, storyPath = null } = {}) {
+  const home = tmp('ccf-home-');
+  const H = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const activos = path.join(H.stateDir(home), 'active');
+  fs.mkdirSync(activos, { recursive: true });
+  const marcador = (s, st, fs_, sp) => ({ sessionId: s, storyId: st, repoPath: repo, lastTouch: new Date(Date.now() - horas * 3600000).toISOString(),
+    filesTouched: fs_.map((f) => path.join(repo, f)), ...(sp ? { storyPath: sp } : {}) });
+  fs.writeFileSync(path.join(activos, `${sid}.json`), JSON.stringify(marcador(sid, story, files, storyPath)));
+  return { home, activos, marcador: (s, st, fs_, sp) => fs.writeFileSync(path.join(activos, `${s}.json`), JSON.stringify({ ...marcador(s, st, fs_, sp), lastTouch: new Date().toISOString() })) };
+}
+// Un repo cuyo gancho frena si lo que se guardaría dice «prohibido» en el nombre o en el contenido.
+function repoConGanchoDeContenido() {
+  const repo = repoConGancho();
+  fs.writeFileSync(path.join(repo, '.git', 'hooks', 'pre-commit'),
+    '#!/bin/sh\nif git diff --cached HEAD | grep -q prohibido; then echo "⛔ dice prohibido: $(git diff --cached --name-only HEAD | tr \'\\n\' \' \')" >&2; exit 1; fi\nexit 0\n', { mode: 0o755 });
+  return repo;
+}
+function conGitLimpio(fn) {
+  const viejoEnv = { ...process.env };
+  Object.assign(process.env, { GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' });
+  try { return fn(); } finally {
+    for (const k of ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM']) { if (k in viejoEnv) process.env[k] = viejoEnv[k]; else delete process.env[k]; }
+  }
+}
+
+// T17 ArchivosDeOtraSesionViva_NoFrenan
+// 🔴 Falla con: en un clon compartido, el gancho corría sobre lo sin seguir y lo modificado de otra ejecución, y una
+//    historia ajena frenaba la vuelta de revisores de la propia (T-870).
+test('T17 ArchivosDeOtraSesionViva_NoFrenan @T-870 — lo que otra sesión viva declara suyo no entra en los controles', () => {
+  const repo = repoConGanchoDeContenido();
+  // lo de la otra: un archivo nuevo sin seguir, un cambio a uno seguido y su historia (fuera de filesTouched)
+  fs.writeFileSync(path.join(repo, 'prohibido-de-la-otra.txt'), 'x\n');
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'a\nprohibido\n');
+  fs.writeFileSync(path.join(repo, 'historia-9.26.md'), 'status: done prohibido\n');
+  const casa = casaConOtraSesion(repo, { files: ['prohibido-de-la-otra.txt', 'a.txt'], storyPath: path.join(repo, 'historia-9.26.md') });
+  // lo propio, limpio
+  fs.writeFileSync(path.join(repo, 'mio.txt'), 'bien\n');
+  conGitLimpio(() => {
+    const r = ccf.antesDeRevisar({ repos: [repo], stateDir: tmp('ccf-state-'), sid: 's13', env: {}, home: casa.home, quien: 'la vuelta de revisores' });
+    assert.equal(r.ok, true, String(r.error));
+    assert.deepEqual(r.mirados, [repo]);
+    // el índice de la persona queda como estaba
+    assert.equal(execFileSync('git', ['-C', repo, 'diff', '--cached', '--name-only'], { env: ENV_GIT, encoding: 'utf8' }).trim(), '');
+  });
+});
+
+// T18 LoPropio_SeSigueRevisandoEntero
+// 🔴 Falla con: lo que declara otra sesión tapa también lo propio, lo de nadie o lo de una sesión que ya no está.
+test('T18 LoPropio_SeSigueRevisandoEntero @T-870 — lo propio, lo de nadie y lo de una sesión muerta siguen frenando', () => {
+  conGitLimpio(() => {
+    // lo de nadie
+    const r1 = repoConGanchoDeContenido();
+    fs.writeFileSync(path.join(r1, 'prohibido-suelto.txt'), 'x\n');
+    const c1 = casaConOtraSesion(r1, { files: ['otro.txt'] });
+    assert.match(String(ccf.antesDeRevisar({ repos: [r1], stateDir: tmp('ccf-state-'), sid: 's14', env: {}, home: c1.home }).error), /prohibido-suelto\.txt/);
+    // lo que declaran las dos: es propio, se revisa
+    const r2 = repoConGanchoDeContenido();
+    fs.writeFileSync(path.join(r2, 'prohibido-compartido.txt'), 'x\n');
+    const c2 = casaConOtraSesion(r2, { files: ['prohibido-compartido.txt'] });
+    c2.marcador('s14', '9.18', ['prohibido-compartido.txt']);
+    assert.match(String(ccf.antesDeRevisar({ repos: [r2], stateDir: tmp('ccf-state-'), sid: 's14', env: {}, home: c2.home }).error), /prohibido-compartido\.txt/);
+    // la otra sesión ya no vive (su marcador, de hace dos días): lo suyo vuelve a contar
+    const r3 = repoConGanchoDeContenido();
+    fs.writeFileSync(path.join(r3, 'prohibido-viejo.txt'), 'x\n');
+    const c3 = casaConOtraSesion(r3, { files: ['prohibido-viejo.txt'], horas: 48 });
+    assert.match(String(ccf.antesDeRevisar({ repos: [r3], stateDir: tmp('ccf-state-'), sid: 's14', env: {}, home: c3.home }).error), /prohibido-viejo\.txt/);
+  });
+});
+
+// T19 FirmaConLoPreparado_YLaOtraSigueEscribiendo
+// 🔴 Falla con: la firma de guardar mira lo que la otra sesión dejó preparado en el índice compartido, o lee como «los
+//    controles cambiaron el repo» lo que la otra escribe mientras corren.
+test('T19 FirmaConLoPreparado_YLaOtraSigueEscribiendo @T-870 — lo preparado de la otra no entra; su escritura no vence lo mirado', () => {
+  const so = require(path.join(LIB, 'save-ok.js'));
+  const repo = repoConGanchoDeContenido();
+  const g = (...a) => execFileSync('git', ['-C', repo, ...a], { env: ENV_GIT, encoding: 'utf8' });
+  fs.writeFileSync(path.join(repo, 'mio.txt'), 'bien\n');
+  fs.writeFileSync(path.join(repo, 'de-la-otra.txt'), 'prohibido\n');
+  g('add', 'mio.txt', 'de-la-otra.txt');
+  // el gancho, además, escribe en el archivo de la otra mientras corre (como la otra sesión trabajando)
+  const gancho = path.join(repo, '.git', 'hooks', 'pre-commit');
+  fs.writeFileSync(gancho, `${fs.readFileSync(gancho, 'utf8').replace(/exit 0\n$/, '')}echo más >> de-la-otra.txt\nexit 0\n`, { mode: 0o755 });
+  const casa = casaConOtraSesion(repo, { files: ['de-la-otra.txt'] });
+  conGitLimpio(() => {
+    const r = so.controlesDelCommit({ repos: [repo], para: 'firma', sesion: 's15', casa: casa.home });
+    assert.equal(r.codigo, 0, String(r.motivo));
+    // el índice de la persona sigue con lo que tenía preparado
+    assert.deepEqual(g('diff', '--cached', '--name-only').trim().split('\n').sort(), ['de-la-otra.txt', 'mio.txt']);
+    // sin la otra sesión, lo mismo frena
+    fs.rmSync(path.join(casa.activos, 'otra.json'));
+    assert.match(String(so.controlesDelCommit({ repos: [repo], para: 'firma', sesion: 's15', casa: casa.home }).motivo), /de-la-otra\.txt/);
+  });
+});
+
+// T20 FirmaParaOtraSesion_LoFirmadoSeMira
+// 🔴 Falla con: la firma de guardar hecha desde otra sesión (o por la coordinadora) toma lo propio del entorno; la
+//    ejecución que se firma queda como «otra sesión viva» y lo que se firma sale de los controles.
+test('T20 FirmaParaOtraSesion_LoFirmadoSeMira @T-870 — lo propio es lo de la ejecución que se firma, no lo de quien firma', () => {
+  const so = require(path.join(LIB, 'save-ok.js'));
+  const repo = repoConGanchoDeContenido();
+  fs.writeFileSync(path.join(repo, 'prohibido-de-la-firmada.txt'), 'x\n');
+  const casa = casaConOtraSesion(repo, { sid: 'firmada', story: '9.18', files: ['prohibido-de-la-firmada.txt'] });
+  const controles = (o) => so.controlesDelCommit({ ...o, casa: casa.home });
+  conGitLimpio(() => {
+    const viaMarcador = so.antesDeFirmar({ via: 'terminal', marker: { sessionId: 'firmada', repoPath: repo }, repos: [repo], controles });
+    assert.match(String(viaMarcador.motivo), /prohibido-de-la-firmada\.txt/);
+    const viaSesion = so.antesDeFirmar({ via: 'terminal', marker: { repoPath: repo }, repos: [repo], controles, sesion: 'firmada' });
+    assert.match(String(viaSesion.motivo), /prohibido-de-la-firmada\.txt/);
+  });
+});
+
+// T21 CarpetaDeclarada_NoTapaLoDeAdentro
+// 🔴 Falla con: una carpeta en los archivos de la otra sesión vuelve a HEAD todo lo que tiene adentro, lo propio también.
+test('T21 CarpetaDeclarada_NoTapaLoDeAdentro @T-870 — sólo salen archivos declarados tal cual', () => {
+  const repo = repoConGanchoDeContenido();
+  fs.mkdirSync(path.join(repo, 'carpeta'));
+  fs.writeFileSync(path.join(repo, 'carpeta', 'prohibido-mio.txt'), 'x\n');
+  const casa = casaConOtraSesion(repo, { files: ['carpeta'] });
+  conGitLimpio(() => {
+    const r = ccf.antesDeRevisar({ repos: [repo], stateDir: tmp('ccf-state-'), sid: 's17', env: {}, home: casa.home });
+    assert.match(String(r.error), /prohibido-mio\.txt/);
+  });
+});
+
+// T22 OtraSesionMuere_LosControlesVuelvenACorrer
+// 🔴 Falla con: el atajo anota el árbol con lo de la otra sesión adentro; cuando la otra muere sin tocar el disco, el
+//    árbol es el mismo y los controles no vuelven a correr antes de revisar.
+test('T22 OtraSesionMuere_LosControlesVuelvenACorrer @T-870 — el atajo no salta lo que ya no es de nadie vivo', () => {
+  const repo = repoConGanchoDeContenido();
+  fs.writeFileSync(path.join(repo, 'prohibido-de-la-otra.txt'), 'x\n');
+  const casa = casaConOtraSesion(repo, { files: ['prohibido-de-la-otra.txt'] });
+  const state = tmp('ccf-state-');
+  conGitLimpio(() => {
+    const op = { repos: [repo], stateDir: state, sid: 's18', env: {}, home: casa.home };
+    assert.equal(ccf.antesDeRevisar(op).ok, true);
+    fs.rmSync(path.join(casa.activos, 'otra.json'));
+    assert.match(String(ccf.antesDeRevisar(op).error), /prohibido-de-la-otra\.txt/);
+  });
+});
+
+// T23 UnaSolaLectura_ElAtajoYLosControlesDejanAfueraLoMismo
+// 🔴 Falla con: el atajo y los controles leen los marcadores por separado; lo que otra sesión declara entre las dos
+//    lecturas queda anotado como visto sin que los controles lo miren.
+test('T23 UnaSolaLectura_ElAtajoYLosControlesDejanAfueraLoMismo @T-870 — los controles usan lo que leyó el atajo', () => {
+  const so = require(path.join(LIB, 'save-ok.js'));
+  const repo = repoConGanchoDeContenido();
+  fs.writeFileSync(path.join(repo, 'prohibido-de-la-otra.txt'), 'x\n');
+  // en la casa no hay ningún marcador: sólo la primera lectura (la del atajo) ve a la otra sesión
+  const casa = tmp('ccf-home-');
+  const original = so.ajenosDe;
+  let lecturas = 0;
+  so.ajenosDe = (r, o) => (++lecturas === 1 ? { rels: ['prohibido-de-la-otra.txt'], quienes: ['la 9.26 de otra'] } : original(r, o));
+  try {
+    conGitLimpio(() => {
+      const r = ccf.antesDeRevisar({ repos: [repo], stateDir: tmp('ccf-state-'), sid: 's19', env: {}, home: casa });
+      assert.equal(r.ok, true, String(r.error));
+      assert.equal(lecturas, 1);
+    });
+  } finally { so.ajenosDe = original; }
+});
+
+// T24 LaFirmaYElPedido_PasanLaSesionDeLaEjecucion
+// 🔴 Falla con: approve-save o el cierre de «Preparar» sin la sesión de la ejecución: con la firma hecha desde otra
+//    sesión, lo propio sale del entorno de quien firma.
+test('T24 LaFirmaYElPedido_PasanLaSesionDeLaEjecucion @T-870 — approve-save y «Preparar» nombran la sesión de la ejecución', () => {
+  const marker = require('./lib/marker-source.js')(path.join(__dirname, '..'));
+  assert.match(marker, /so\.antesDeFirmar\(\{ via, marker: m, repos, sesion: estado\.SID \|\| null, \.\.\.datos \}\)/);
+  assert.match(marker, /so\.fotoDelPedido\(\{ repos, story: [^}]*, sesion: estado\.SID \|\| null \}\)/);
+});

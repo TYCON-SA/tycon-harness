@@ -10,7 +10,7 @@
 const {
   ADHOC_CUPO_MAX, ADHOC_MOTIVO_MAX, DATOS_TEXTO, DATOS_VALORES, MARKER_JS,
   PROPIA, SCRIPTS_DIR, STALE_HOURS, STATE_DIR, anotarFirma, appendLog,
-  avisarOficina, citar, cupoAlDeclarar, estado, fs, nowIso, os, path,
+  avisarOficina, citar, cupoAlDeclarar, estado, fs, nowIso, os, ownerWindow, path,
   sessionLiveness, syncSessionState, untilIso, warnPastUntil,
 } = require('./marker-shared.js');
 
@@ -327,10 +327,17 @@ function adoptarCamino(sid) {
   if (vive.sinRegistro && !conversacionDeClaude(viejo)) {
     return { codigo: 1, motivo: `la sesión ${viejo} no tiene registro ni conversación de Claude en esta máquina (puede ser de Codex, y seguir viva): no le saco su camino corto` };
   }
+  // con una coordinadora viva, la sucesora es la que ella nombró (`adhoc successor`); sin coordinadora viva, la sesión
+  // adopta sola, como antes
+  const coord = coordinadoraViva();
+  const decision = sucesoraQueAdopta({ coord, designacion: coord.sid ? leerSucesora(viejo) : null, propio, viejo, carril });
+  if (decision.motivo) return { codigo: 1, motivo: decision.motivo };
+  const designacion = decision.designacion;
   const anteriores = [...new Set([...(Array.isArray(carril.sesionesAnteriores) ? carril.sesionesAnteriores : []), ...(carril.adoptedFrom ? [carril.adoptedFrom] : [])]
     .map(String).filter((s) => s && s !== viejo && s !== propio))];
   const ahora = nowIso();
-  const nuevo = { ...carril, adoptedFrom: viejo, adoptedAt: ahora, lastTouch: ahora, ...(anteriores.length ? { sesionesAnteriores: anteriores } : {}) };
+  const nuevo = { ...carril, adoptedFrom: viejo, adoptedAt: ahora, lastTouch: ahora, sucesora: propio, ...(designacion ? { nombradaPor: designacion.nombradaPor } : {}), ...(anteriores.length ? { sesionesAnteriores: anteriores } : {}) };
+  if (!designacion) delete nuevo.nombradaPor;
   if (!anteriores.length) delete nuevo.sesionesAnteriores;
   io.writeAdhoc(STATE_DIR, propio, nuevo);
   try { fs.unlinkSync(archivo); } catch (e) {
@@ -339,13 +346,93 @@ function adoptarCamino(sid) {
   }
   // el permiso de un guardado ajeno era de la sesión vieja y de su carril: no pasa
   try { require('./adhoc-foreign-save.js').borrarPermiso(STATE_DIR, viejo); } catch (_) { /* sin permiso que borrar */ }
-  appendLog('adhoc.log', { kind: 'ADHOC_ADOPT', reason: carril.reason || null, desde: viejo, a: propio, files: (carril.files || []).length });
-  appendLog('gates.log', { name: 'adopt-session', status: 'ok', via: 'adhoc', desde: viejo, a: propio });
+  // la designación se usó, o quedó vieja (adoptó sin coordinadora): no queda para otra adopción
+  try { fs.unlinkSync(rutaDeSucesora(viejo)); } catch (_) { /* no había */ }
+  const quien = designacion ? { sucesora: propio, nombradaPor: designacion.nombradaPor } : { sucesora: propio, nombradaPor: null };
+  appendLog('adhoc.log', { kind: 'ADHOC_ADOPT', reason: carril.reason || null, desde: viejo, a: propio, files: (carril.files || []).length, ...quien });
+  appendLog('gates.log', { name: 'adopt-session', status: 'ok', via: 'adhoc', desde: viejo, a: propio, ...quien });
   syncSessionState(viejo);
   syncSessionState(propio);
   avisarOficina(viejo);
   avisarOficina(propio);
   return { codigo: 0, carril: nuevo };
+}
+
+// La sucesora que nombró la coordinadora para el camino corto de una sesión (`adhoc successor`): un archivo por sesión
+// vieja, en la carpeta del estado de la máquina, atado a la firma del carril que tenía al nombrarla.
+const firmaDelCarril = (c) => String((c && (c.firmadaEn || c.declaredAt)) || '');
+const rutaDeSucesora = (viejo) => path.join(STATE_DIR, 'adhoc-successors', `${String(viejo).replace(/[^\w.-]/g, '_')}.json`);
+function leerSucesora(viejo) {
+  try {
+    const d = JSON.parse(fs.readFileSync(rutaDeSucesora(viejo), 'utf8'));
+    return d && typeof d.a === 'string' && d.de === viejo ? d : null;
+  } catch (_) { return null; }
+}
+
+/**
+ * ¿Puede esta sesión adoptar el camino corto de `viejo`? Con una coordinadora viva, sólo si ella la nombró sucesora;
+ * sin coordinadora viva, sí, como antes; sin saber si hay coordinadora, no. `{ designacion }` (null sin coordinadora) o
+ * `{ motivo }`.
+ */
+function sucesoraQueAdopta({ coord, designacion, propio, viejo, carril = null }) {
+  if (!coord || coord.error) return { motivo: `no pude saber si hay una coordinadora viva (${(coord && coord.error) || 'sin dato'}): no adopto` };
+  if (!coord.sid) return { designacion: null };
+  // la designación es para ESE carril (la firma que tenía cuando la coordinadora la nombró): otro carril de la misma
+  // sesión, con otra firma, pide otra designación
+  const mismoCarril = !carril || designacion && designacion.firma === firmaDelCarril(carril);
+  if (designacion && designacion.de === viejo && designacion.a === propio && designacion.nombradaPor === coord.sid && mismoCarril) return { designacion };
+  return { motivo: `hay una coordinadora viva (${coord.sid}) y no nombró a esta sesión sucesora de ${viejo}: que corra marker.js adhoc successor '{"de":"${viejo}","a":"${propio}"}'` };
+}
+
+/** La coordinadora confirmada y viva: `{ sid }` (null si no hay) o `{ error }` si no se sabe si vive o no se pudo leer. */
+function coordinadoraViva() {
+  try {
+    const c = ownerWindow().coordinadoraVivaDe(os.homedir());
+    if (c.error) return { error: c.error };
+    return { sid: c.sid ? String(c.sid).replace(/[/\\]/g, '_') : null };
+  } catch (e) { return { error: (e && e.message) || String(e) }; }
+}
+
+/**
+ * `adhoc successor '{"de":"<sesión vieja>","a":"<sesión nueva>"}'`: la coordinadora nombra la sesión que adopta el camino
+ * corto de una que se quedó sin contexto. Sólo la corre la coordinadora confirmada y viva, desde su sesión. La sucesora
+ * lo adopta después con `adhoc adopt <sesión vieja>`, con la firma que ya dio el dueño, y su nombre queda en el carril y
+ * en el registro de la adopción. La designación es para ese carril: si la sesión vieja abre otro, con otra firma, hace
+ * falta otra.
+ *
+ * LÍMITE HONESTO. La sesión que corre el comando se reconoce por su variable de sesión, como en el resto de marker.js:
+ * una sesión que se pone a propósito el id de la coordinadora puede nombrarse sucesora. Lo que queda es el registro
+ * (adhoc.log y gates.log), con quién nombró a quién.
+ */
+function cmdAdhocSuccessor(payloadJson) {
+  let p = null;
+  try { p = JSON.parse(String(payloadJson || '')); } catch (_) { p = null; }
+  const limpio = (x) => (typeof x === 'string' ? x.trim().replace(/[/\\]/g, '_') : '');
+  const de = p ? limpio(p.de) : '';
+  const a = p ? limpio(p.a) : '';
+  if (!de || !a || de === a) {
+    console.error(`marker.js adhoc successor: uso — adhoc successor '{"de":"<sesión vieja>","a":"<sesión sucesora>"}'`);
+    process.exit(2);
+  }
+  const coord = coordinadoraViva();
+  const propio = String(PROPIA).replace(/[/\\]/g, '_');
+  if (coord.error || !coord.sid || coord.sid !== propio) {
+    console.error(`🔒 marker.js adhoc successor: la sucesora la nombra la coordinadora confirmada y viva, desde su sesión${coord.error ? ` (no pude saber cuál es: ${coord.error})` : ''}. No se anotó nada.`);
+    process.exit(1);
+  }
+  // sólo para un camino corto que existe y no venció: la designación queda atada a su firma
+  const carril = require('./story-gate-io.js').readAdhoc(STATE_DIR, de);
+  if (!carril) {
+    console.error(`marker.js adhoc successor: la sesión ${de} no tiene un camino corto abierto (o venció). No se anotó nada.`);
+    process.exit(1);
+  }
+  const f = rutaDeSucesora(de);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  const d = { de, a, nombradaPor: propio, firma: firmaDelCarril(carril), at: nowIso() };
+  fs.writeFileSync(f, `${JSON.stringify(d, null, 2)}\n`);
+  appendLog('adhoc.log', { kind: 'ADHOC_SUCCESSOR', desde: de, a, nombradaPor: propio });
+  process.stdout.write(`adhoc: la sesión ${a} queda nombrada sucesora del camino corto de ${de}. La adopta ella con: node ${MARKER_JS} adhoc adopt ${de}\n`);
+  process.exit(0);
 }
 
 /**
@@ -373,6 +460,7 @@ function cmdAdhocAdopt(sid) {
 function cmdAdhoc(sub, payloadJson) {
   if (sub === 'clear-orphan') return cmdAdhocClearOrphan(payloadJson);
   if (sub === 'adopt') return cmdAdhocAdopt(payloadJson);
+  if (sub === 'successor') return cmdAdhocSuccessor(payloadJson);
   const io = require('./story-gate-io.js');
   if (sub === 'get') {
     const existing = io.readAdhoc(STATE_DIR, estado.SID);
@@ -815,6 +903,10 @@ function cmdAdhoc(sub, payloadJson) {
       console.error(`marker.js adhoc set: esta sesión tiene abierto el arreglo del rojo de CI del pedido #${actual.ciRojo.pedido}, sin revisores; un arreglo común no se le suma. Cerralo (marker.js adhoc clear) y abrí el que necesites.`);
       process.exit(2);
     }
+    // una sesión, una copia a la vez (T-836): abrir el camino corto en otra copia reemplaza el de la anterior y pierde lo
+    // hecho allá. Se avisa antes de la firma; no frena, porque uno detrás del otro es el uso normal
+    const copiasViejas = require('./adhoc-base.js').copiasQueSeReemplazan(actual, allowedFiles);
+    if (copiasViejas) console.error(`⚠ ${avisoDeOtraCopia({ destino, copias: copiasViejas, carril: actual, tocados })}`);
     const enLaLista = `${allowedFiles.length} archivo${allowedFiles.length === 1 ? '' : 's'} (${relLista.slice(0, 2).join(', ')}${relLista.length > 2 ? ', …' : ''})`;
     const delRojo = ciRojo ? `arreglo del rojo de CI del pedido #${ciRojo.pedido} (${ciRojo.nombre}${ciRojo.etapa ? `, falló «${ciRojo.etapa}»` : ''}), control «${ciRojo.control}», sin plan ni revisores, de la sesión ${destino}` : null;
     // ampliar la lista firmada sin otra firma: con las condiciones de `ampliacionSinFirma` y el aviso a la persona
@@ -869,15 +961,8 @@ function cmdAdhoc(sub, payloadJson) {
     const existing = io.readAdhoc(STATE_DIR, destino);
     // el carril anterior de la sesión en otra copia (ninguno de sus repos está en la lista nueva): lo que mide una copia
     // (los archivos tocados, las rutas, las bases, la marca de riesgo, las constancias y la maqueta) no pasa a la otra
-    const delMismoRepo = (() => {
-      if (!existing) return null;
-      const baseLib = require('./adhoc-base.js');
-      const nuevos = [...new Set(allowedFiles.map(baseLib.raizDe).filter(Boolean))];
-      const viejos = [...new Set([...(existing.allowedFiles || []), ...(existing.files || []), ...(existing.rutas || [])]
-        .map(baseLib.raizDe).filter(Boolean).concat(Object.keys(existing.bases || {})))];
-      if (!nuevos.length || !viejos.length) return existing;
-      return viejos.some((v) => nuevos.some((n) => baseLib.mismoRepo(v, n))) ? existing : null;
-    })();
+    const copiasReemplazadas = require('./adhoc-base.js').copiasQueSeReemplazan(existing, allowedFiles);
+    const delMismoRepo = existing && !copiasReemplazadas ? existing : null;
     const pedido = payload.maxFiles !== undefined ? payload.maxFiles : (existing ? existing.maxFiles : topes.maximo);
     const maxFiles = ciRojo ? firmas.TOPE_CI_ROJO : cupoAlDeclarar({ pedido: payload.maxFiles, existing, via, topes, sobreCupo: firmaDelPedido === firmas.SOBRE_CUPO });
     // la marca del sobre cupo: la pone la firma nueva y se conserva mientras el cupo siga por encima del tope. Un carril
@@ -944,7 +1029,8 @@ function cmdAdhoc(sub, payloadJson) {
     appendLog('adhoc.log', { kind: existing ? 'ADHOC_UPDATE' : 'ADHOC_SET', reason, maxFiles, prevMaxFiles: existing ? existing.maxFiles : null,
       files: obj.files.length, cwd: process.cwd(), via, by, destino, ...sobreCupo, ...(r.sinFirma ? { sinFirma: true, agregados: r.agregados } : {}), ...(maquina ? { maquina } : {}), ...(gateOn ? {} : { gate: 'off' }),
       ...(maqueta ? { mockup: maqueta.file, mockupApproved: maqueta.approval } : {}), ...(obj.datos ? { datos: obj.datos } : {}), allowedFiles,
-      ...(ciRojo ? { ciRojo: { pedido: ciRojo.pedido, control: ciRojo.control, repo: ciRojo.nombre } } : {}) });
+      ...(ciRojo ? { ciRojo: { pedido: ciRojo.pedido, control: ciRojo.control, repo: ciRojo.nombre } } : {}),
+      ...(copiasReemplazadas ? { otraCopia: copiasReemplazadas } : {}) });
     // el arreglo de un rojo de CI queda también entre las firmas, con su pedido, su control y sus archivos
     if (ciRojo) appendLog('gates.log', { name: 'ci-red-lane', status: 'open', pedido: ciRojo.pedido, control: ciRojo.control, repo: ciRojo.nombre, via, files: relLista });
     if (!gateOn) appendLog('bypass.log', { kind: 'STORY_GATE_OFF_ADHOC', reason, cwd: process.cwd() });
@@ -972,6 +1058,24 @@ function cmdAdhoc(sub, payloadJson) {
 }
 
 /**
+ * El aviso de abrir el camino corto en otra copia: qué copia deja y qué se pierde de allá (los archivos tocados, las
+ * constancias, la maqueta). La salida que propone es la de la regla: una sesión, una copia a la vez.
+ */
+function avisoDeOtraCopia({ destino, copias, carril, tocados }) {
+  const pierde = [];
+  if (tocados > 0) pierde.push(`${tocados} archivo${tocados === 1 ? '' : 's'} tocado${tocados === 1 ? '' : 's'}`);
+  const constancias = [['revisores', 'los revisores'], ['pase', 'el pase'], ['pruebas', 'las pruebas']]
+    .filter(([k]) => carril[k] !== undefined || (k === 'pruebas' && carril.pruebasPorRepo !== undefined)).map(([, t]) => t);
+  if (constancias.length) pierde.push(`la constancia de ${constancias.join(', ')}`);
+  if (carril.mockup) pierde.push('la maqueta aprobada');
+  const loQue = pierde.length ? ` y se pierde lo hecho allá (${pierde.join(', ')})` : '';
+  // las rutas, en un renglón: un nombre de carpeta con saltos o escapes no arma renglones falsos en lo que lee quien firma
+  const { enUnRenglon } = require('./adhoc-screen.js');
+  return `marker.js adhoc set: cambiás de copia. El camino corto de la sesión ${destino} en ${copias.map(enUnRenglon).join(', ')} se reemplaza por éste${loQue}. `
+    + 'Una sesión lleva una copia a la vez: guardá y cerrá aquel antes (adhoc clear), o pasale este arreglo a otra sesión.';
+}
+
+/**
  * El modo de trabajo del camino corto que se abre. El cuadro lo ve y lo contesta la sesión que corre el comando, también
  * con `--for-session`: el gancho anota el click con esa sesión, así que el registro se busca con ella y no con la destino.
  * `destino` queda en la firma por claridad: el registro va por la carpeta y la rama, no por la sesión.
@@ -984,5 +1088,5 @@ function modoAlAbrir({ WMC, repo, quienLlama, destino }) {
 }
 
 module.exports = {
-  cmdAdhocClearOrphan, cmdAdhocAllowDataChange, cmdAdhocAllowForeignSave, cmdAdhoc, cmdAdhocAdopt, adoptarCamino, modoAlAbrir,
+  cmdAdhocClearOrphan, cmdAdhocAllowDataChange, cmdAdhocAllowForeignSave, cmdAdhoc, cmdAdhocAdopt, cmdAdhocSuccessor, sucesoraQueAdopta, adoptarCamino, modoAlAbrir,
 };

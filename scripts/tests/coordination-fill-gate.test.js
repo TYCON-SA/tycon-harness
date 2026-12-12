@@ -753,12 +753,33 @@ test('NadieQuieto_EsperaConLaPalabra_NoLaRepite: una espera anotada «espera que
   session(t, 's-w', 'Wanda');
   const since = new Date(t.nowMs - 15 * 60000).toISOString();
   fs.mkdirSync(path.join(t.state, 'doing'), { recursive: true });
-  fs.writeFileSync(path.join(t.state, 'doing', 's-w.json'), JSON.stringify({ text: 'vigilar el pedido', at: since, waitingFor: 'espera que entre el pedido 12', waitingSince: since }));
+  fs.writeFileSync(path.join(t.state, 'doing', 's-w.json'), JSON.stringify({ text: 'vigilar la firma', at: since, waitingFor: 'espera la firma del dueño para la 8.1', waitingSince: since }));
   const r = idleRun(t, { transcript: transcript(t) });
   const d = r.stdout ? JSON.parse(r.stdout) : null;
   assert.strictEqual(d && d.decision, 'block', r.stderr);
-  assert.match(d.reason, /Wanda \(espera que entre el pedido 12 desde las \d\d:\d\d\)/);
+  assert.match(d.reason, /Wanda \(espera la firma del dueño para la 8\.1 desde las \d\d:\d\d\)/);
   assert.doesNotMatch(d.reason, /espera espera/);
+});
+
+// 🔴 Falla con: el freno de nadie quieto le exige a la coordinadora darle trabajo liviano (otra ficha) a la sesión que dejó
+//    su ficha en un pedido, quieta o esperando la CI (T-970). Esa sesión se cierra cuando el pedido entra.
+test('NadieQuieto_FichaEnUnPedido_NoLaCuenta (T-970)', () => {
+  const t = toy();
+  session(t, 's-w', 'Wanda');
+  session(t, 's-q', 'Quique');
+  const since = new Date(t.nowMs - 15 * 60000).toISOString();
+  fs.mkdirSync(path.join(t.state, 'doing'), { recursive: true });
+  fs.writeFileSync(path.join(t.state, 'doing', 's-w.json'), JSON.stringify({ text: 'vigilar el pedido', at: since, waitingFor: 'espera que entre el pedido 12', waitingSince: since }));
+  fs.appendFileSync(path.join(t.state, 'doing.log'), `${JSON.stringify({ ts: since, sessionId: 's-q', kind: 'DOING_SET', text: 'T-41: pedido abierto', waitingFor: 'CI del pedido #2601' })}\n`);
+  const r = idleRun(t, { transcript: transcript(t) });
+  assert.strictEqual(r.stdout ? JSON.parse(r.stdout).decision : null, null, r.stdout);
+  // sin el pedido, Quique sí cuenta: el freno sigue andando
+  fs.writeFileSync(path.join(t.state, 'doing.log'), '');
+  const blocked = idleRun(t, { transcript: transcript(t) });
+  const d = blocked.stdout ? JSON.parse(blocked.stdout) : null;
+  assert.strictEqual(d && d.decision, 'block', blocked.stderr);
+  assert.match(d.reason, /Quique/);
+  assert.doesNotMatch(d.reason, /Wanda/);
 });
 
 // 🔴 Falla con: el freno de la coordinadora empuja a abrir lo que nadie va a revisar, o una foto escrita a mano lo afloja.
@@ -788,15 +809,55 @@ test('T12 FillCheck_RevisionLlena_NoFrena @story-8.326 @ac-12', () => {
   assert.strictEqual(pidio, 0, 'con la memoria baja no se cuenta');
 });
 
-// 🔴 Falla con: `keep-free` anota un motivo de lugares libres con la revisión llena, cuando el freno no frenaría.
-test('T12b KeepFree_RevisionLlena_NadaQueJustificar @story-8.326 @ac-12', () => {
+// 🔴 Falla con: `keep-free` se niega con trabajo listo porque en ese momento el freno no frenaría (la revisión llena, la
+//    memoria baja o las recién abiertas). El freno cuenta de nuevo al cerrar el turno, puede ver otra cosa, y la
+//    coordinadora queda sin salida: el freno le pide un motivo y el comando no lo anota (T-826).
+test('T12b KeepFree_ConTrabajoListo_AnotaAunqueElFrenoNoFrenaria @story-8.326 @ac-12 @T-826', () => {
+  const SD = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
   const llena = () => ({ total: 8, partes: { firmas: 8, terminados: 0, carpetas: 0, pedidos: 0 }, noMedido: { terminados: 0, carpetas: 0 }, tope: { value: 8, origin: 'sin-valor' }, problems: [] });
+  const casos = [
+    ['revisión llena', (t) => opts(t, { readMemory: mem(80), reviewLoad: llena }), /revisión de la persona está en su tope \(8 de 8\)/],
+    ['memoria baja', (t) => opts(t, { readMemory: mem(10) }), /memoria libre no llega al piso \(10 %\)/],
+    ['recién abiertas', (t) => { opened(t, 'Nueva', 3); return opts(t); }, /recién abiertas cubren el trabajo listo/],
+  ];
+  for (const [nombre, armar, dice] of casos) {
+    const t = toy();
+    snapshot(t, [proyecto([story('8.232')])]);
+    const r = C.keepFree({ ...armar(t), reason: 'espero que la persona revise lo pendiente antes de abrir' });
+    assert.strictEqual(r.code, 0, `${nombre}: ${JSON.stringify(r)}`);
+    assert.match(r.message, /Ahora el freno no frenaría/, nombre);
+    assert.match(r.message, dice, nombre);
+    assert.deepStrictEqual(FS.current(SD.stateDir(t.home), t.nowMs).record.work, ['story:8.232'], `${nombre}: anotó el trabajo listo`);
+  }
+  // con el freno frenando, el mensaje no dice que no frenaría
   const t = toy();
   snapshot(t, [proyecto([story('8.232')])]);
-  const r = C.keepFree(opts(t, { readMemory: mem(80), reviewLoad: llena, reason: 'espero que la persona revise lo pendiente antes de abrir' }));
-  assert.strictEqual(r.code, 1, JSON.stringify(r));
-  assert.match(r.message, /revisión/);
-  assert.strictEqual(FS.current(require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(t.home), t.nowMs).record, null, 'no anotó nada');
+  const ok = C.keepFree(opts(t, { readMemory: mem(80), reason: 'espero que la persona revise lo pendiente antes de abrir' }));
+  assert.strictEqual(ok.code, 0, ok.message);
+  assert.doesNotMatch(ok.message, /no frenaría/);
+});
+
+// 🔴 Falla con: ofrecer las historias listas de una épica congelada. La coordinadora escribía el mismo motivo en cada
+//    cierre de turno porque nada decía que la épica estaba congelada (T-826).
+test('T12c FillCheck_EpicaCongelada_NoOfreceSusHistorias @T-826', () => {
+  const t = toy();
+  busy(t, 's-a', 'Uno');
+  snapshot(t, [proyecto([
+    story('10.5', { congelada: { motivo: 'por decisión del dueño' } }),
+    story('10.6', { congelada: { motivo: 'hasta 2026-11-17', hasta: '2026-11-17' } }),
+    story('10.7', { congelada: { motivo: 'hasta 2026-11-18', hasta: '2026-11-18' } }),
+    story('8.232'),
+  ])]);
+  const f = C.fillCheck(opts(t));
+  assert.strictEqual(f.block, true, JSON.stringify(f));
+  assert.deepStrictEqual(keysOf(f), ['story:10.6', 'story:8.232'], 'la congelada sin fecha y la que vale hasta hoy no se ofrecen; la vencida sí');
+  assert.doesNotMatch(f.reason, /10\.5|10\.7/);
+  // con todas congeladas no hay trabajo listo: el freno no frena y keep-free no tiene nada que anotar
+  const sola = toy();
+  busy(sola, 's-a', 'Uno');
+  snapshot(sola, [proyecto([story('10.5', { congelada: { motivo: 'por decisión del dueño' } })])]);
+  assert.strictEqual(C.fillCheck(opts(sola)).why, 'sin-trabajo');
+  assert.strictEqual(C.keepFree(opts(sola, { reason: 'la 10.5 es de la épica 10, congelada' })).code, 1);
 });
 
 // 🔴 Falla con: comparar carpetas con fs.realpathSync común, que no corrige mayúsculas. En Windows (y en un disco de Mac,

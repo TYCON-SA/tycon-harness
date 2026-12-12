@@ -157,20 +157,20 @@ test('T95d HooksLists_NewRowWithoutPiece_IsRed — un registro nuevo sin su piez
 
 test('T95e HooksLists_ExcludedButRegisteredOnWindows_IsRed — un excluido que la lista registra en Windows por otro evento da rojo', () => {
   const problems = parityProblems(copy((c) => {
-    c.list.hooks.push({ event: 'Stop', matcher: '', spec: '@tcg:harness-bootstrap-heal.sh', when: 'always', platforms: { windows: true }, label: 'x' });
+    c.list.hooks.push({ event: 'Stop', matcher: '', spec: '@tcg:telegram-zombie-sweep.sh', when: 'always', platforms: { windows: true }, label: 'x' });
   }));
-  assert.ok(problems.some((p) => p.startsWith('excluded-registered: harness-bootstrap-heal.sh (Stop)')), problems.join('\n'));
+  assert.ok(problems.some((p) => p.startsWith('excluded-registered: telegram-zombie-sweep.sh (Stop)')), problems.join('\n'));
 });
 
 test('T95f HooksLists_ExcludedReasonErased_IsRed — un excluido sin motivo, o sacado de la lista, da rojo y nombra el guion', () => {
-  const erased = parityProblems(copy((c) => { c.support.excluded.find((e) => e.id === 'harness-bootstrap-heal.sh').reason = '  '; }));
+  const erased = parityProblems(copy((c) => { c.support.excluded.find((e) => e.id === 'telegram-zombie-sweep.sh').reason = '  '; }));
   assert.deepStrictEqual(erased.map((p) => p.split(':')[0]), ['excluded-reason'], erased.join('\n'));
-  assert.ok(erased[0].includes('harness-bootstrap-heal.sh'));
-  const gone = parityProblems(copy((c) => { c.support.excluded = c.support.excluded.filter((e) => e.id !== 'harness-bootstrap-heal.sh'); }));
+  assert.ok(erased[0].includes('telegram-zombie-sweep.sh'));
+  const gone = parityProblems(copy((c) => { c.support.excluded = c.support.excluded.filter((e) => e.id !== 'telegram-zombie-sweep.sh'); }));
   assert.deepStrictEqual(gone.map((p) => p.split(':')[0]), ['not-excluded'], gone.join('\n'));
   // una entrada que no es de un hook no alcanza para dejar un hook afuera
-  const otherKind = parityProblems(copy((c) => { c.support.excluded.find((e) => e.id === 'harness-bootstrap-heal.sh').kind = 'scheduled-task'; }));
-  assert.ok(otherKind.some((p) => p.startsWith('not-excluded: harness-bootstrap-heal.sh')), otherKind.join('\n'));
+  const otherKind = parityProblems(copy((c) => { c.support.excluded.find((e) => e.id === 'telegram-zombie-sweep.sh').kind = 'scheduled-task'; }));
+  assert.ok(otherKind.some((p) => p.startsWith('not-excluded: telegram-zombie-sweep.sh')), otherKind.join('\n'));
   // lo excluido no puede estar registrado, ni nombrar un guion que nadie registra
   const both = parityProblems(copy((c) => { c.support.excluded.push({ id: 'safety-guard-pre.sh', kind: 'hook', reason: 'un motivo cualquiera' }); }));
   assert.deepStrictEqual(both, ['excluded-registered: safety-guard-pre.sh (PreToolUse) está en «excluded» y la lista lo registra en Windows']);
@@ -184,8 +184,8 @@ test('T95g HooksLists_PiecesWindowsFlipped_IsRed — un `windows` al revés en l
   const flip = (id) => copy((c) => { const d = c.pieces.pieces.find((p) => p.id === id); assert.ok(d, `no hay pieza ${id}`); d.windows = !d.windows; });
   assert.deepStrictEqual(parityProblems(flip('PreToolUse:@tcg:safety-guard-pre.sh')),
     ['pieces-windows: safety-guard-pre.sh (PreToolUse) — la lista de piezas dice windows: false y la lista de hooks lo registra en Windows']);
-  assert.deepStrictEqual(parityProblems(flip('SessionStart:@tcg:harness-bootstrap-heal.sh')),
-    ['pieces-windows: harness-bootstrap-heal.sh (SessionStart) — la lista de piezas dice windows: true y la lista de hooks no lo registra en Windows']);
+  assert.deepStrictEqual(parityProblems(flip('SessionStart:@tcg:telegram-zombie-sweep.sh')),
+    ['pieces-windows: telegram-zombie-sweep.sh (SessionStart) — la lista de piezas dice windows: true y la lista de hooks no lo registra en Windows']);
   const less = parityProblems(copy((c) => { c.pieces.pieces = c.pieces.pieces.filter((p) => p.id !== 'Stop:@tcg:large-read-meter.js'); }));
   assert.deepStrictEqual(less, ['pieces-missing: large-read-meter.js (Stop) no está en la lista de piezas']);
   const more = parityProblems(copy((c) => {

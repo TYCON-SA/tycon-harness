@@ -405,9 +405,21 @@ function siguiente() {
         const motivo = agotado ? `se agotó el tope de ${seg(TOPE_MS)}${retenida ? `; seguían vivos: ${retenida}` : ''}`
           : retenida !== null ? `terminó (exit ${salioCon}) pero ${seg(GRACIA_MS)} después su salida seguía abierta; la retenían: ${retenida}`
             : `exit ${code}`;
-        rojas.push(`${e.ruta} (${motivo})`);
-        const cola8 = salida.trim().split('\n').slice(-8).map((l) => `     ${l}`).join('\n');
-        console.log(`❌ ${b} — ${motivo} (${seg(Date.now() - t0)})\n${cola8}`);
+        // Los renglones de falla de la suite (los de sus casos rojos), además de la cola: en una suite de mil casos, las
+        // últimas ocho líneas son casos verdes y el conteo, y el registro de la CI decía sólo «exit 1» (T-954). Las
+        // marcas: ❌ y «MAL  —» de las suites de bash, ✖ y ✗ de las de node, «not ok» de TAP (sin los # TODO ni # SKIP).
+        // El conteo final de las de bash («❌ suite: 1 fallo(s)») queda último: el primer renglón es un caso.
+        const renglones = salida.trim().split('\n');
+        const corte = (l, n) => Array.from(l.slice(0, 2 * n)).slice(0, n).join('');
+        const fallas = [...new Set(renglones.map((l) => l.trim()).filter((l) => /^(❌|✖|✗|MAL\s+—|not ok\b)/.test(l)
+          && !/^✖ failing tests:?$/.test(l) && !/^not ok\b.*#\s*(TODO|SKIP)\b/i.test(l)))];
+        const primera = fallas.length ? ` — ${corte(fallas[0], 200)}` : '';
+        rojas.push(`${e.ruta} (${motivo})${primera}`);
+        const cola8 = renglones.slice(-8).map((l) => `     ${l}`).join('\n');
+        const bloqueFallas = fallas.length
+          ? `     lo que falló (${fallas.length > 10 ? `los primeros 10 de ${fallas.length}` : fallas.length}):\n${fallas.slice(0, 10).map((l) => `       ${corte(l, 300)}`).join('\n')}\n     el final de su salida:\n`
+          : '';
+        console.log(`❌ ${b} — ${motivo} (${seg(Date.now() - t0)})\n${bloqueFallas}${cola8}`);
         // En la CI pública, la salida ENTERA de la suite roja queda como un .log más en la carpeta que el último paso del
         // workflow imprime cuando algo sale rojo: con las últimas ocho líneas, el caso que falló quedaba afuera (las dos
         // suites del instalador que fallan de a ratos, 2026-10-13, no se pudieron diagnosticar por eso).
@@ -457,6 +469,13 @@ function fin() {
 siguiente();
 JS
 RC=$?
+# un corte ya borró la carpeta de la corrida: sin la foto de antes no hay nada que comparar, y sale con el código del
+# corte. Sin un corte (la corrida dio verde), que falte la carpeta es un rojo: no se pudo comparar
+if [ ! -d "$T" ]; then
+  [ "$RC" -ne 0 ] && exit "$RC"
+  echo "❌ suites-portables: la carpeta de la corrida ($T) desapareció antes del final: no pude comparar la foto de skills/."
+  exit 1
+fi
 skills_foto > "$T/skills-despues.txt"
 if ! cmp -s "$T/skills-antes.txt" "$T/skills-despues.txt"; then
   echo "❌ suites-portables: una suite cambió skills/ o scripts/controls-bench/.bench/ del árbol (lo que corre a la vez lo ve cambiar a mitad de camino). Tiene que trabajar en su propia carpeta, o correr el instalador con TYCON_THIRD_PARTY=0 y TYCON_PARITY_BENCH_DIR=<su carpeta>. Para saber cuál: TYCON_PORTABLE_ONLY=<ruta>, de a una."

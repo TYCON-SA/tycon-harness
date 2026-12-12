@@ -15,8 +15,7 @@
 #         lista: `cleanupPeriodDays`, la variable de `env`, los comandos) las reporta el `.sh` suelto, o las hace y las
 #         anota `harness.js` (y entonces el reporte del `.sh` no las trae): el verificador acepta los dos lados sin
 #         confundirlos, y el `.ps1` no las anota (en Windows son de `harness.js`).
-#   T21 · Applier_NoLegacyBakUnderHarness_YesStandalone (la parte del aplicador `.sh` y del reparador de la
-#         línea de arranque — la de sync-claude-md-blocks y los `.ps1` está en sync-codex-detection.test.sh) — con
+#   T21 · Applier_NoLegacyBakUnderHarness_YesStandalone (la parte del aplicador `.sh` — la de sync-claude-md-blocks y los `.ps1` está en sync-codex-detection.test.sh) — con
 #         `TYCON_HARNESS_SNAPSHOT_DIR` puesta no quedan `.bak` propios (settings.json, CLAUDE.md, pre-commit, post-commit);
 #         suelto, sí.
 #   T26 · Uninstall_OnlyManaged_NeverVersionedInOtherRepo_WorksWithoutTree — en tres partes: (a)
@@ -64,7 +63,6 @@ source "$RAIZ/scripts/tests/lib/tree-sums.sh"   # la huella del HOME, antes de a
 INST="$RAIZ/scripts/install-tycon-hooks.sh"
 PS1="$RAIZ/scripts/install-tycon-hooks.ps1"
 SYNC_PS1="$RAIZ/scripts/setup/sync-claude-md-blocks.ps1"
-HEAL="$RAIZ/scripts/hooks/harness-bootstrap-heal.sh"
 FIX="$RAIZ/scripts/tests/fixtures/harness-managed-pieces.json"
 ONLY=""; [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
@@ -483,7 +481,7 @@ PY
 fi
 
 if suite_part 2 && corre T21; then
-  echo "T21 · Applier_NoLegacyBakUnderHarness_YesStandalone (aplicador .sh y reparador de la línea de arranque)"
+  echo "T21 · Applier_NoLegacyBakUnderHarness_YesStandalone (aplicador .sh)"
   H="$T/casa21"
   # la máquina con un settings.json, un CLAUDE.md del dev y un pre-commit/post-commit ajenos que ya tienen su .local
   # (el caso en que, suelto, el ajeno sólo sobrevive en el .bak)
@@ -588,26 +586,6 @@ PY
   else
     mal "T21 suelto faltan .bak: quedaron «${B}»"
   fi
-
-  # el reparador de la línea de arranque: su python copia settings.json a .bak antes de agregar la llamada
-  for mode in con sin; do
-    new_home "$H"
-    printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"cd ~/x/tycon-claude-guides && git pull"}]}]}}\n' > "$H/.claude/settings.json"
-    if [ "$mode" = con ]; then
-      env "${ENV_UNSET[@]}" HOME="$H" TYCON_NO_AUTOINSTALL=1 TYCON_HARNESS_SNAPSHOT_DIR="$T/copia" bash "$HEAL" > /dev/null 2>&1
-    else
-      env "${ENV_UNSET[@]}" HOME="$H" TYCON_NO_AUTOINSTALL=1 bash "$HEAL" > /dev/null 2>&1
-    fi
-    repaired=0; grep -q 'install-tycon-hooks.sh' "$H/.claude/settings.json" && repaired=1
-    n=$(find "$H/.claude" -maxdepth 1 -name 'settings.json.bak*' | wc -l | tr -d ' ')
-    if [ "$mode" = con ]; then
-      [ "$repaired" = 1 ] && [ "$n" = 0 ] && ok "T21 el reparador bajo harness.js repara la línea sin dejar .bak" \
-        || mal "T21 el reparador bajo harness.js: repaired=$repaired, .bak=$n (esperado 1 y 0)"
-    else
-      [ "$repaired" = 1 ] && [ "$n" = 1 ] && ok "T21 el reparador suelto repara la línea con su .bak, como hoy" \
-        || mal "T21 el reparador suelto: repaired=$repaired, .bak=$n (esperado 1 y 1)"
-    fi
-  done
 fi
 
 # ── la desinstalación (T26 y T27) ─────────────────────────────────────────────────────────────────────────────

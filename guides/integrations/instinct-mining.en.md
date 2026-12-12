@@ -214,8 +214,8 @@ To see whether a machine has the integration turned on and where the value comes
 
 Until the organization's nightly processes, each machine ran its own observer that left proposals in a local mailbox.
 `/tycon-instincts` stays for those old proposals (the ones in `pending/` and `promoted/`): `review`, `show`, `approve`,
-`reject` and `status`. It no longer has `run`, and the startup trigger (`scripts/hooks/instinct-trigger.sh`) no longer
-launches the observer: it only keeps the repair of the startup line. `scripts/instincts/instinct-observer.js` stays as a
+`reject` and `status`. It no longer has `run`, and the startup trigger that launched the observer
+was retired. `scripts/instincts/instinct-observer.js` stays as a
 library for the nightly processes.
 
 Where those proposals live is decided by a single piece, `scripts/instincts/instinct-dirs.js`:

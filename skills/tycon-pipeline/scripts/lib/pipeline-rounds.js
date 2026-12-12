@@ -663,12 +663,9 @@ function cmdReviewRounds(cmd, args) {
   const noMirado = h.error || (!runDir ? 'no encontré la carpeta de la corrida' : null);
   const out = { vueltas: rr.vueltas(marcador), tope: tope.value, tope_de: tope.source, problemas: [...tope.problems, ...pre.problems, ...(noMirado ? [noMirado] : [])], abiertos: ab };
   out.linea = rr.linea({ n: out.vueltas, max: out.tope, abiertos: ab, noMirado, de: tope.source });
-  if (args.json) process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
-  else {
-    process.stdout.write(`${out.linea}\n`);
-    for (const p of out.problemas) process.stderr.write(`⚠️  ${p}\n`);
-  }
-  process.exit(0);
+  if (args.json) return salidaGrande(`${JSON.stringify(out, null, 2)}\n`, 0);
+  for (const p of out.problemas) process.stderr.write(`⚠️  ${p}\n`);
+  return salidaGrande(`${out.linea}\n`, 0);
 }
 
 
@@ -811,7 +808,7 @@ function cmdSmartReloop(cmd, args) {
   // El tope de vueltas, con el set ya decidido: una vuelta chica (sólo textos) lo pasa sin firma, y una vuelta sin código
   // (sin revisores que lanzar, ni uno que vuelva a confirmar un crítico) se cierra sola, sin tope, sin firma ni nota
   const sinCodigo = !!result.no_code_delta && !(result.rerun || []).length && result.ronda_base_vista === true;
-  salidaDelFreno(rethinkGate(args, { vueltaChica: result.mode === 'small-round', sinCodigo, baseIter: result.base_iter, vueltaDeMain, anotarDespues: true }));
+  if (salidaDelFreno(rethinkGate(args, { vueltaChica: result.mode === 'small-round', sinCodigo, baseIter: result.base_iter, vueltaDeMain, anotarDespues: true }))) return;
   // el chequeo antes de la ventana termina en la firma (owner-window.js): si llegó acá sin pasar por ella, no dice que sí
   if (process.env[PRECHEQUEO] === '1') process.exit(0);
   // una vuelta extra que firmó el dueño no sale sin revisores: si el set quedó vacío (lo cambiado no es código por su
@@ -933,11 +930,11 @@ function cmdReviewerAgents(cmd, args) {
   try { r = agentesDeLaCorrida(); } catch (e) { r = { error: `no pude leer la corrida (${(e && (e.code || e.message)) || 'error'})` }; }
   if (r.error) { process.stderr.write(`⛔ reviewer-agents: ${r.error}\n`); process.exit(2); }
   if (r.sinCorrida) {
-    if (args.json) process.stdout.write(`${JSON.stringify({ story: null, run: null, revisores: {} })}\n`);
-    else process.stderr.write('reviewer-agents: no hay una corrida abierta en esta sesión (sin marcador o sin historia).\n');
+    if (args.json) return salidaGrande(`${JSON.stringify({ story: null, run: null, revisores: {} })}\n`, 1);
+    process.stderr.write('reviewer-agents: no hay una corrida abierta en esta sesión (sin marcador o sin historia).\n');
     process.exit(1);
   }
-  if (args.json) { process.stdout.write(`${JSON.stringify(r, null, 2)}\n`); process.exit(0); }
+  if (args.json) return salidaGrande(`${JSON.stringify(r, null, 2)}\n`, 0);
   const nombres = Object.keys(r.revisores).sort();
   const out = [`Revisores de la corrida de la historia ${r.story}${r.run ? ` (${r.run})` : ''}:`];
   if (!nombres.length) out.push('  (ninguna salida anotada todavía)');
@@ -945,8 +942,7 @@ function cmdReviewerAgents(cmd, args) {
   for (const n of nombres) {
     for (const x of r.revisores[n]) out.push(`  ${n} · vuelta ${x.iter ?? '?'} · agente ${x.agent_id || '(sin dato)'} · ${x.reporte}`);
   }
-  process.stdout.write(`${out.join('\n')}\n`);
-  process.exit(0);
+  return salidaGrande(`${out.join('\n')}\n`, 0);
 }
 
 module.exports = { cmdReviewRounds, cmdSmartReloop, computeSmartReloop, gitArchivosDelWorkingTree, cmdReviewerAgents, agentesDeLaCorrida };

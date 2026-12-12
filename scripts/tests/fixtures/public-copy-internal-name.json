@@ -39,19 +39,9 @@
    "why": "caso del banco: arma una carpeta, un remoto o una línea con el nombre interno para probar un reconocimiento"
   },
   {
-   "path": "scripts/controls-bench/cases/hooks/25-bootstrap-heal.json",
-   "kind": "test",
-   "why": "caso del banco: arma una carpeta, un remoto o una línea con el nombre interno para probar un reconocimiento"
-  },
-  {
    "path": "scripts/hooks/git-pre-commit-global.sh",
    "kind": "literal-copy",
    "why": "ídem: el pre-commit global se instala copiado y busca los dos nombres del lugar"
-  },
-  {
-   "path": "scripts/hooks/harness-bootstrap-heal.sh",
-   "kind": "functional",
-   "why": "repara la línea de arranque vieja escrita en las máquinas"
   },
   {
    "path": "scripts/hooks/session-collision-guard.js",
@@ -182,11 +172,6 @@
    "path": "scripts/tests/apply-hooks.test.js",
    "kind": "test",
    "why": "prueba: modela una máquina del equipo con los hooks registrados por el nombre viejo del lugar"
-  },
-  {
-   "path": "scripts/tests/branch-guard-notice.test.sh",
-   "kind": "test",
-   "why": "prueba: arma una máquina, una carpeta o un remoto con el nombre interno para probar un reconocimiento o una migración"
   },
   {
    "path": "scripts/tests/canonical-path.test.sh",
@@ -435,11 +420,6 @@
   },
   {
    "path": "skills/tycon-pipeline/scripts/tests/fixtures/findings-7-10.json",
-   "kind": "test",
-   "why": "prueba: arma una máquina, una carpeta o un remoto con el nombre interno para probar un reconocimiento o una migración"
-  },
-  {
-   "path": "skills/tycon-pipeline/scripts/tests/guides-heal.test.js",
    "kind": "test",
    "why": "prueba: arma una máquina, una carpeta o un remoto con el nombre interno para probar un reconocimiento o una migración"
   },

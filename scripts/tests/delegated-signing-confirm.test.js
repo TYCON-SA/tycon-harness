@@ -304,6 +304,42 @@ test('DesignationFirmas_InDelegatedSigning_NeverDelegated (T25)', (t) => {
   }
 });
 
+// 🔴 Falla con: una firma que dejó de ser del dueño y que la coordinadora no puede firmar porque el perfil no la nombra;
+// un perfil sin forma de devolvérsela al dueño; o una de ésas que sale sola como trámite, sin nadie (T-949).
+test('DelegadasPorDefecto_SinNombrarlas_LaCoordinadoraLasFirma (T-949)', (t) => {
+  const casa = casaNueva(t);
+  porClick(casa);
+  const cat = require(path.join(LIB, 'signatures.js'));
+  const tramite = require(path.join(LIB, 'automatic-signing.js'));
+  // en un equipo sin coordinadora acá, la ventana no dice por qué no se delegó: es lo normal para estas cinco
+  const DSL = require(path.join(LIB, 'delegated-signing.js'));
+  const otraMaquina = (perfil) => DSL.delegaSinVentana({ firma: 'lost-run', sesion: 'coord', destino: 'ses-a', home: casa, estado: paths(casa).state, perfil: () => perfil, huella: () => ({ huella: 'otra' }) });
+  const deFabrica = otraMaquina({ relay_session: 'coordinadora', delegated_machines: [{ id: 'm' }] });
+  assert.match(deFabrica.motivo, /approvals\.delegated_machines/);
+  assert.ok(DSL.callarSinCoordinadora(deFabrica), 'sin nombrarla: la ventana calla');
+  const nombrada = otraMaquina({ relay_session: 'coordinadora', delegated_machines: [{ id: 'm' }], delegated_signing: ['lost-run'] });
+  assert.ok(!DSL.callarSinCoordinadora(nombrada), 'nombrada en el perfil: la ventana lo dice');
+  const base = { relay_session: 'coordinadora', delegated_machines: [{ id: 'm1' }] };
+  const pide = (firma, perfil) => ds.delegaSinVentana({ firma, sesion: COORDINADORA, destino: 'ses-otra', home: casa, estado: paths(casa).state, perfil: () => perfil, huella: () => ({ huella: 'm1' }) });
+  assert.deepStrictEqual([...cat.DELEGADAS_POR_DEFECTO].sort(), ['autonomy-resume', 'compare-waiver', 'lost-run', 'lost-run:particion', 'write-after-release']);
+  for (const firma of cat.DELEGADAS_POR_DEFECTO) {
+    assert.deepStrictEqual(pide(firma, base), { ok: true, maquina: 'm1' }, firma);
+    assert.deepStrictEqual(pide(firma, { ...base, delegated_signing: 'off' }), { ok: true, maquina: 'm1' }, `${firma}: «off» no la devuelve al dueño`);
+    const reservada = pide(firma, { ...base, owner_only: [firma] });
+    assert.strictEqual(reservada.ok, false, firma);
+    assert.match(reservada.motivo, /approvals\.owner_only/, firma);
+    // las llaves de siempre siguen: otra máquina no firma
+    assert.strictEqual(pide(firma, { ...base, delegated_machines: [{ id: 'otra' }] }).ok, false, firma);
+    assert.strictEqual(tramite.esDeTramite({ firma, perfil: () => ({}) }).ok, false, `${firma}: no sale sola como trámite`);
+  }
+  // reservar `lost-run` reserva también su forma de la partición
+  assert.strictEqual(pide('lost-run:particion', { ...base, owner_only: ['lost-run'] }).ok, false);
+  // las demás siguen pidiendo su nombre en el perfil
+  const otra = pide('manual-test', base);
+  assert.strictEqual(otra.ok, false);
+  assert.match(otra.motivo, /no delega «manual-test»/);
+});
+
 // 🔴 Falla con: una designación por frase de antes de esta historia que ya no confirma.
 test('ConfirmDesignation_QuoteDesignationFromBefore_StillConfirms (T31)', (t) => {
   const casa = casaNueva(t);

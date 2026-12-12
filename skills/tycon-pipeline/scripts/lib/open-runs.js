@@ -21,7 +21,8 @@
  * La salida es del dueño: `marker.js clear-session <sesión> --lost` o `marker.js restore <sesión>`, la firma `lost-run`
  * en la ventana de permiso o en su terminal. El cartel da las dos formas con la ruta estable (`formasDeSalida`), y
  * `abiertasDentro` dice qué ejecución abierta se perdería al borrar o mover una carpeta (@story-8.318). Desde la sesión designada, para otra sesión (`--for-session <sesión>`),
- * corre sin ventana si el perfil la delega: lo decide la ventana con `approvals.delegated_signing`.
+ * corre sin ventana si el perfil la delega: lo decide la ventana con `approvals.delegated_signing`. Si nadie la toca en 7
+ * días, se cierra sola con una nota en su carpeta (marker-shared.js `cerrarPerdidasViejas`, T-950).
  */
 const fs = require('fs');
 const os = require('os');

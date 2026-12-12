@@ -268,6 +268,10 @@ request, and closing too early loses the run.
   `marker.js clear-session <session>`, or `adhoc clear-orphan <session>` for a shortcut lane. If its run is lost, it gives
   `clear-session <session> --lost`, which the owner signs. If it cannot tell whether the session is alive (Codex leaves
   no session record), it says so and gives no command.
+- **A shortcut lane of a session that ran out of context** is not closed: another one carries it on, with the signature
+  the owner already gave. The coordinator names the successor (`marker.js adhoc successor '{"de":"<old>","a":"<new>"}'`)
+  and the successor adopts it (`marker.js adhoc adopt <old>`). With a live coordinator, only the named one adopts;
+  without one, the session adopts on its own. The successor's name stays in the lane and in the adoption record.
 - **At startup, also the work folders with uncommitted changes**: each worktree of the harness repos and of the repos
   root with uncommitted changes and no live session inside, with its branch, how many files and how long nobody has
   touched them. It changes nothing. `TYCON_UNSAVED_FOLDERS=0` turns it off.
@@ -312,7 +316,7 @@ notice, with its age; deciding counts again, never from the snapshot.
 
 ### How many stories at once, who launches the heavy work and when the owner is written to
 
-Four rules for the coordinator, for any organization:
+Six rules for the coordinator, for any organization:
 
 - **A cap on stories in the full cycle.** A story is in the cycle from the moment it starts until it lands on `main`.
   With the cap full, the coordinator neither starts nor resumes another one until one lands: the rest wait in line with
@@ -330,6 +334,24 @@ Four rules for the coordinator, for any organization:
   same use, the coordinator assigns them all in the same session, not the main one now and the minor ones later. Only
   what affects other people or teams stays out, such as another product's pipeline: that goes to the owner as a separate
   decision.
+- **One task per session.** The session that leaves its task in a pull request that is green or queued gets no other: it
+  is closed when the pull request lands, and the next task goes to a new session. The machine's session cap does not
+  go down: what changes is that no session carries the context of another task. Why: each turn of a session rereads
+  everything it already read. On one measured night 67 % of the subscription was spent, almost all of it rereading
+  context, and the most expensive were the sessions that chained several tasks: between 3 and 5 % each. Coordination
+  reports it, not the coordinator's memory: when a session notes that it waits for its pull request (the CI, the queue,
+  that it lands or that it gets queued), the notice of each turn says once «dejó su ficha en un pedido: no le des otra;
+  cuando entre, cerrala». If that session later notes another task (another T-n number in `marker.js doing`), it says so
+  too. That session is not offered light work, and the nobody-idle brake does not count it. Waiting for a turn, a pass,
+  the reviewers, the draft or the push line does not count, because the task is not ready yet; neither does waiting for
+  a signature, the owner or a decision, even if it names the pull request. If the session later waits for a signature
+  or goes back to work (the CI came out red), it counts again like the others. It warns, it does not brake. It reads the `marker.js
+  doing` log of the last day and the current note: a session that does not note what it does is not seen, and one that
+  waits for another session's pull request is taken for its own.
+- **Sessions write to the coordinator in four cases and no more**: a pull request ready to queue, a signature, a block or
+  a decision (asking for a turn is one), and a new harness failure. Never to give their status ("received", "still waiting for the CI"). Why: each
+  message wakes the coordinator and makes her reread all her context. `coordination.js open` puts it in the task of
+  every session it opens, together with the one-task-per-session rule. It is a rule, not a brake.
 
 The cap brakes on every path the agent takes, not only through `open`. Before each command, a brake checks whether the
 command opens a background Claude session: `claude --bg`, or `claude` running in the background (`&`, `nohup`, `setsid`,
@@ -372,13 +394,21 @@ The same notice carries two more things:
 (`coordination-fill-gate.js`), only for the designated coordinator: if there is a free slot (the others working plus the
 coordinator, below the cap: the same count as `open`), free memory is at 40 % or more and there is at least one ready
 story without a session from her project (`ready-for-dev` in the office's project reading, with no open dependencies, no
-pause and no run on this machine), the turn does not close: the brake says what there is and asks to open a session or
+pause, no frozen epic and no run on this machine), the turn does not close: the brake says what there is and asks to open a session or
 to write down why not, with `coordination.js keep-free --reason "<why>"`. The reason lasts 30 min and covers only the
 ready work it saw: a new story voids it; three blocks in a row and on the fourth close the brake lets the turn end and
 notes it as «cerró sin abrir ni motivo», which counts and shows like a reason (in `/wip`, «Lugares libres a propósito»,
 and in the office). With the project reading stale the brake does not block for stories and sends it to refresh in the
 background; unable to read the machine's state or to measure memory, it does not block either. Stopped runs are not
 included: the long-queue notice keeps proposing them. It has no switch: the way out is the reason, which stays written.
+With ready work, `keep-free` always writes it down: if at that moment the brake would not block (memory, a full review
+load or the sessions just opened), it says so and writes it anyway.
+
+**A frozen epic does not offer its stories.** Freezing an epic is decided by whoever sets priorities and is written in
+its description, in `epics-intro.md` (the same folder as the stories): a line that starts with `Congelada:` followed by
+the reason, for example `Congelada: se retoma después del cierre de año, hasta 2027-01-05`. Without «hasta» it lasts
+until the line is removed; with a date, it stops counting the day after. While it lasts, neither the brake nor
+`keep-free` names its stories.
 
 ## Heavy work takes turns: the full suite and adversarial passes
 
@@ -436,12 +466,18 @@ The harness controls this, not anyone's memory:
   one. A session that never got a «wait» takes a free turn as always. A noted wait lasts three hours; a session that will not run anymore leaves the queue with `heavy-turn.js drop-wait` (or when it lets go with `release --process`), and only the coordinator removes another one, with `drop-wait --session <session>`. The startup quick
   suite is not a gate: it is not noted and does not spend its session's «arrancá». If the coordinator closes or stops
   being designated, everything goes back to as always: the waiting gate takes the free turn.
-- **The reservation, for what asks for no turn.** Reviewers and the pass are launched by the coordinator and have no
-  process that takes the turn. Before launching them, `heavy-turn.js reserve --for "<what>"` takes the turn in that
+- **The reservation, for what asks for no turn.** What loads the machine takes a turn: the pipeline's round of
+  reviewers, the adversarial pass, the bench and the suites. A lone Fable review does not: it is a single agent with a
+  remote model and does not load the machine, so it is launched directly, with no reservation and without asking the
+  coordinator. The round of reviewers and the pass are launched by the coordinator and have no process that takes the
+  turn. Before launching them, `heavy-turn.js reserve --for "<what>"` takes the turn in that
   name: a gate that asks for it gets the «wait» with the reservation's name. With a large run going it does not reserve
   (it exits 77 and says who holds it). Nor with a reservation of another session, live or expired without release: it
   exits 77 and says whose it is, what for and until when; it is overwritten only with `--replace`, and the message says
-  whom to tell. On 8/12 the coordinator reserved over another session's reservation without noticing. One with the same
+  whom to tell. On 8/12 the coordinator reserved over another session's reservation without noticing. There is a single
+  reservation, because one pass runs at a time. The second place of the turn, given with free memory, is only for large
+  test runs: it does not serve for a second pass nor for reserving twice. On 12/12 the coordinator believed the memory allowed reserving for two sessions
+  (T-975). One with the same
   owner (and the coordinator's own, without `--to`) changes as always, and one of a closed session is replaced saying
   so. `heavy-turn.js release --reserve` frees it; it expires after 90 minutes (a round of
   reviewers or a pass; the three hours are a suite's) and, if both the session that set it and the session it is for
@@ -753,7 +789,8 @@ and what it sees on each request.
   `node <harness>/scripts/tools/coordination.js pr-wait --repo <org/repo> --number <n> --ci`, not a loop of your own
   with the platform's command line and a `sleep`: it ends with «ci verde» (0) or «ci rojo: <checks>» (1). The reading is one for the
   whole machine: another session waiting for the same request reads the saved one and does not go to the network. The
-  interval is 60 s or more.
+  interval is 60 s or more. Run from a working copy of the harness (a slot, a worktree), which does not bring the team
+  profile or `team-repos.json`, it reads the installed harness's ones from the same home.
 - **The office does not read while the keeper runs.** With the keeper alive, the office uses its reading instead of
   renewing it every 3 minutes. The request of each board row and those of «Tu firma» are read once per machine every
   5 minutes (`<state>/office/pr-reads.json`); one that was merged, only once.
@@ -885,8 +922,15 @@ one has. Tests go per repo, each in its folder:
 `marker.js adhoc test --repo <Name> -- <command>`. When saving, every repo that changed code needs its green run.
 
 **Declaring it again keeps everything.** With another quota or another reason, the lane keeps its list, its high-risk mark
-and its records, which hold while what they measured does not change. A new task in the same session goes on a new branch
-from `main`: on the previous task's branch, its commits count toward the quota.
+and its records, which hold while what they measured does not change. A new task goes to a new session (above, «One task per
+session»); if it still goes in the same one, on a new branch from `main`: on the previous task's branch, its commits
+count toward the quota.
+
+**One session, one copy at a time.** Each session has a single quick fix. Opening it in another copy (another worktree of
+the same repo, or another repo) replaces the previous one, and what was done there is lost: the files touched, the
+tests, the reviewers and the pass. So a second fix goes to another session, or waits until the first one is saved and
+closed. One after the other works fine; interleaving them means redoing everything. `adhoc set` warns before the
+signature when it changes copy, with what is lost.
 
 - **On the same machine.** The designated session declares it for the tab it gave the work to, with
   `marker.js adhoc set '<json>' --for-session <session>`. It runs with no window only if the profile delegates
@@ -1122,9 +1166,11 @@ top would show the story paused. Leaving the story for other work is another ses
 **A stopped autonomous mode arrives as a row.** When the closing control stops an autonomous session (the round cap, or
 a round with no progress), it writes the time into its marker and leaves a request in the owner's list with the
 `autonomy-resume` signature: "does this session go back to autonomous mode?", with the reason, the time and the failures
-as they stood. The coordinator passes it with `owner-next` like any other; only the owner answers it, with their click
-(in the coordinator's tab or in the session's) or from their terminal (`marker.js resume-autonomy --terminal
---for-session <session>`, which leaves a permit). The decision is taken by the stopped session itself with
+as they stood. The coordinator decides it herself with `marker.js resume-autonomy --for-session <session>`: the signature is
+delegated to her by default, and the profile makes it the owner's only with `approvals.owner_only`. Otherwise she passes
+it with `owner-next` like any other, and a person answers it with their click (in the coordinator's tab or in the
+session's) or from their terminal (`marker.js resume-autonomy --terminal --for-session <session>`, which leaves a
+permit). The decision is taken by the stopped session itself with
 `marker.js resume-autonomy`: the message the coordinator sends it only wakes it up, and if the command exits 1 the
 session stays stopped. A "No" (`owner-reject`) is recorded and the session does not ask again on its own for that stop;
 only `resume-autonomy --ask-again` asks again. While it is stopped, neither `set-autonomous true`, nor `set` with another
@@ -1487,11 +1533,13 @@ They come from a whole day of coordinating several sessions. Each says what to d
   not report.
 - **Before assigning, size the work.** One line that says whether the work is light or full and how long it takes, and first
   check whether it already exists. Why: taking the long road without analyzing it is the most repeated mistake.
-- **A session that finishes gets the next approved thing in that turn, or is closed.** Always within the cap. Why: a free
-  session is wasted machine time, and the owner should not have to watch the board to assign.
-- **A session that waits (the CI, the queue or a signature) does not sit idle.** The coordinator gives it the light work
-  from the board: paperwork, conflicts, drafts. A new story with a pipeline goes in a new session, not in the one that
-  waits, which only watches its pull request and is closed when it gets in. With two or more waiting for the gate, the
+- **A session that finishes is closed, and the next approved thing goes to a new session in that turn.** Always within
+  the cap. Why: a free session is wasted machine time, the owner should not have to watch the board to assign, and a
+  chained task rereads all the context of the previous one (above, «One task per session»).
+- **A session that waits for a signature does not sit idle.** The coordinator gives it the light work from the board:
+  paperwork, conflicts, drafts. The one that left its task in a pull request (it waits for the CI, the queue or the
+  landing) gets nothing: it watches its pull request and is closed when it gets in. A new story with a pipeline always
+  goes in a new session. With two or more waiting for the gate, the
   coordinator stops the last ones in the queue and reopens a stopped run with a signed plan. Why: a waiting session
   holds a slot doing nothing, and a story that lands on it gets tied to someone else's pull request.
 - **With a free slot, free memory and ready work, the coordinator does not close her turn.** She opens or resumes
@@ -1612,8 +1660,10 @@ product's. Each one, with its why.
 | Ask the session when the owner asks how it is going | nadie | It is the coordinator's judgment call. |
 | Check the session that went past double what it said | nadie | The duration was said in a message, not in a piece of data. |
 | Size before assigning | nadie | It is the coordinator's judgment call. |
-| A session that finishes gets work or is closed | aviso | The notice about idle background sessions, after 15 minutes. |
-| A waiting session gets the light work | aviso | The coordinator's notice on each turn: it names the background session that noted it waits for the CI, the queue or a signature, with up to three light rows from the board, and proposes a new session for a story when there is a slot and memory. With two or more in the gate queue, it says which to stop and which stopped run with a signed plan to reopen. A session that did not note its wait is not seen. |
+| A session that finishes is closed | aviso | The notice about idle background sessions, after 15 minutes; to the one that left its task in a pull request it says to close it when it lands, without offering it work. |
+| One task per session | aviso | The coordinator's notice on each turn, once per session: the one whose last note says it waits for its pull request (the CI, the queue, the landing or the queuing; not a turn, a pass, the reviewers, a signature or a decision) «dejó su ficha en un pedido», and the one that later noted another T-n number, «anotó T-n». Those are not offered light work, and the nobody-idle brake does not count them. It reads the `marker.js doing` log of the last day and the current note; it does not brake. |
+| Sessions write to the coordinator only in four cases | nadie | `coordination.js open` puts it in the task of every session it opens; no control looks at the messages. |
+| A session that waits for a signature gets the light work | aviso | The coordinator's notice on each turn: it names the background session that noted it waits for something outside, with up to three light rows from the board; not the one that left its task in a pull request, and proposes a new session for a story when there is a slot and memory. With two or more in the gate queue, it says which to stop and which stopped run with a signed plan to reopen. A session that did not note its wait is not seen. |
 | Ordering the work that touches the same file | aviso | `/wip`, `coordination.js status` and the coordinator's notice on each turn (once per change) say «Mismo archivo: A y B declaran X» (one line per set of jobs) when two live jobs on the machine declare the same file: their story's (`files_to_modify`, `files_to_create`) or their quick fix's list. It compares by the main repo, so two copies of the same repo match. The suites list, the sprint status and `todo.md` do not count. It neither stops nor orders: the coordinator decides the order. Another machine's work is not seen (`scripts/lib/shared-files.js`). |
 | With a free slot, free memory and ready work, the coordinator does not close her turn | freno | The turn-closing hook, only in the designated session: with a free slot (the others working plus her, below the cap), free memory at 40 % or more and a ready story without a session from her project (no open dependencies, no pause), it won't let the turn end until she opens a session or writes the reason with `coordination.js keep-free`, which lasts 30 min and covers only the work it saw; three blocks in a row and on the fourth it lets the turn close, noted as «cerró sin abrir ni motivo». Stopped runs are not included: with two or more waiting for the gate, the long-queue notice keeps proposing to reopen the oldest. Unable to read the state or measure memory, it does not block. |
 | A red is not left behind | nadie | The controls stop your own; someone else's red is seen by whoever finds it. |
