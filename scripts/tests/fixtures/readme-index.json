@@ -83,7 +83,6 @@
   "scripts/hooks/engram-pre-commit.sh",
   "scripts/hooks/git-post-commit-global.sh",
   "scripts/hooks/git-pre-commit-global.sh",
-  "scripts/hooks/harness-bootstrap-heal.sh",
   "scripts/hooks/lane-llm-notice.js",
   "scripts/hooks/missing-path-notice.js",
   "scripts/hooks/deprecated-read-notice.js",
@@ -137,5 +136,5 @@
   "test-gate.sh",
   "inbox/watcher/"
  ],
- "_retiradas": "T-410 (7.3 y 7.7): las seis guías del paquete bizuit y .claude/settings.json (que sólo nombraba la ficha de dotnet-hooks) salen del índice y del mapa del núcleo: son piezas del paquete de una organización, y su mapa viaja con el paquete. T-666: la reparadora vieja del clon del arnés (tycon-pipeline/scripts/lib/guides-heal.js) se borró: con todas las máquinas en el mecanismo de instalación ya no hacía nada."
+ "_retiradas": "T-410 (7.3 y 7.7): las seis guías del paquete bizuit y .claude/settings.json (que sólo nombraba la ficha de dotnet-hooks) salen del índice y del mapa del núcleo: son piezas del paquete de una organización, y su mapa viaja con el paquete. T-666: la reparadora vieja del clon del arnés (tycon-pipeline/scripts/lib/guides-heal.js) y el reparador viejo de la línea de arranque (scripts/hooks/harness-bootstrap-heal.sh) se borraron: con todas las máquinas en el mecanismo de instalación ya no hacían nada."
 }

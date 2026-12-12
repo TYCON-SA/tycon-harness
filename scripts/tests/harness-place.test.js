@@ -301,7 +301,7 @@ test('T13 Recognizers_BothNamesAsSegments_LegacyOnlyDeclared', () => {
     const code = codeOnly(read(e.path));
     assert.ok(code.includes(PLACE.LEGACY_PLACE_NAME), `${e.path}: ya no nombra el viejo; sacalo de legacy_only`);
   }
-  for (const f of ['scripts/setup/harness/startup-line.js', 'scripts/hooks/harness-bootstrap-heal.sh']) {
+  for (const f of ['scripts/setup/harness/startup-line.js']) {
     assert.ok(!codeOnly(read(f)).includes(PLACE.PLACE_NAME), `${f}: reconoce lo viejo de las máquinas; no lleva el nombre nuevo`);
   }
   fs.rmSync(home, { recursive: true, force: true });
@@ -441,7 +441,7 @@ test('T36 Reviewers_PlacePath_AdaptersRegenerated_NoHandEdits', () => {
 const AC27_FILES = ['scripts/hooks/branch-guard-notice.js', 'scripts/hooks/engram-drift-notice.js', 'scripts/tools/context-budget.js',
   'scripts/tools/rules-distill.js',
   'skills/tycon-pipeline/scripts/on-pre-commit.js', 'skills/tycon-pipeline/scripts/on-frontmatter-write.js', 'skills/tycon-pipeline/scripts/pipeline.js',
-  'build/check.js', 'scripts/ci/nightly-dod-notice.sh', 'scripts/hooks/instinct-trigger.sh', 'scripts/lib/harness-audit.js',
+  'build/check.js', 'scripts/ci/nightly-dod-notice.sh', 'scripts/lib/harness-audit.js',
   'scripts/lib/hook-io.js', 'scripts/lib/lint-story-frontmatter.js', 'integrations/clockify/scripts/install-mcp.sh', 'integrations/clockify/scripts/install-mcp.ps1',
   'scripts/tools/tycon-backfill-followups.js', 'skills/tycon-pipeline/scripts/dispatch.js', 'skills/tycon-pipeline/scripts/lib/story-gate-io.js'];
 test('T37 CodeMessagesAndUsageComments_PlacePath', () => {

@@ -6,7 +6,7 @@
  * Lo que cambia mientras corre (los avisos del portón, la sesión para la que se trabaja) y las rutas del despachador
  * se leen de `estadoPipeline`, en el módulo compartido, en el momento de usarlos.
  */
-const { estadoPipeline, STEPS_TABLE, anotarEnMarker, companionLib, deriveStoryId, evidenceDirForStory, evidenceKeyOr, fs, harnessWorkSignal, homeCommand, isNil, logGate, nn, os, parseFrontmatterPipeline, path, readSessionMarker, readText, resolveRunDir, resolveSessionId, storyIsExemptCheck, storyRequiresRuntimeEvidenceCheck } = require('./pipeline-shared.js');
+const { salidaGrande, estadoPipeline, STEPS_TABLE, anotarEnMarker, companionLib, deriveStoryId, evidenceDirForStory, evidenceKeyOr, fs, harnessWorkSignal, homeCommand, isNil, logGate, nn, os, parseFrontmatterPipeline, path, readSessionMarker, readText, resolveRunDir, resolveSessionId, storyIsExemptCheck, storyRequiresRuntimeEvidenceCheck } = require('./pipeline-shared.js');
 const { pipelineRel } = require('./home-command.js');
 
 /**
@@ -419,8 +419,7 @@ function computeDepGate({ repo, story }) {
 // primero (cada una con how_to_satisfy explícito).
 function cmdPreflightFrontmatter(cmd, args) {
   const result = computePreflightFrontmatter(args);
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  process.exit(result.ready_to_edit === false ? 1 : 0);
+  return salidaGrande(JSON.stringify(result, null, 2) + '\n', result.ready_to_edit === false ? 1 : 0);
 }
 
 function cmdWorkSignal(cmd, args) {
@@ -464,8 +463,7 @@ function cmdWorkSignal(cmd, args) {
     const m = marcarHechoExterno('workSignalStarted', { via: 'action-done', id: String(args.actionDone).trim().slice(0, 120), herramienta: nn(v.herramienta, null), verificado: v.verificado },
       { workSignalVerified: v.verificado });
     if (!m.ok) { process.stderr.write(`work-signal start --action-done: no marco — ${m.motivo}\n`); process.exit(1); }
-    process.stdout.write(JSON.stringify({ marked: true, verificado: v.verificado, herramienta: nn(v.herramienta, null) }) + '\n');
-    process.exit(0);
+    return salidaGrande(JSON.stringify({ marked: true, verificado: v.verificado, herramienta: nn(v.herramienta, null) }) + '\n', 0);
   }
   // la entrada que cerró el agente: sus horas, leídas del resultado de la llamada, son la constancia de lo real
   if (event === 'stop' && !isNil(args.actionDone)) {
@@ -487,8 +485,7 @@ function cmdWorkSignal(cmd, args) {
       process.stderr.write(`work-signal stop --action-done: no pude dejar la constancia (${e.code || e.message})\n`);
       process.exit(1);
     }
-    process.stdout.write(JSON.stringify({ recorded: true, seconds: v.segundos, hours: Math.round(v.segundos / 36) / 100, herramienta: v.herramienta }) + '\n');
-    process.exit(0);
+    return salidaGrande(JSON.stringify({ recorded: true, seconds: v.segundos, hours: Math.round(v.segundos / 36) / 100, herramienta: v.herramienta }) + '\n', 0);
   }
   let r;
   try { r = workSignalForRun(event, args.story ? { storyPath: path.resolve(args.story), repo: args.repo ? path.resolve(args.repo) : null } : {}); } catch (e) { r = { ran: false, warnings: [`aviso de trabajo: falló (${e.code || e.message}); sigo sin registrar`] }; }
@@ -504,8 +501,7 @@ function cmdWorkSignal(cmd, args) {
     }
   }
   if (event === 'stop' && r.ran && r.action) process.stderr.write('work-signal stop: hacé la acción y dejá las horas con pipeline.js work-signal stop --action-done "<id de la entrada que cerraste>" (con --story si lo pasaste acá)\n');
-  process.stdout.write(JSON.stringify(r) + '\n');
-  process.exit(0);
+  return salidaGrande(JSON.stringify(r) + '\n', 0);
 }
 
 
@@ -545,8 +541,8 @@ function cmdAdoMarkActive(cmd, args) {
     const m = marcarHechoExterno('adoMarkedActive', { via: 'ado-mark-active', workItem: wi });
     if (!m.ok) { process.stderr.write(`ado-mark-active: el pedido quedó activo pero no marqué la parte — ${m.motivo}\n`); process.exit(1); }
   }
-  (r.code === 0 ? process.stdout : process.stderr).write(`${r.line}\n`);
-  if (r.code === 3) process.stdout.write(`${r.line}\n`);
+  if (r.code !== 0) process.stderr.write(`${r.line}\n`);
+  if (r.code === 0 || r.code === 3) return salidaGrande(`${r.line}\n`, r.code);
   process.exit(r.code);
 }
 
@@ -566,13 +562,11 @@ function cmdDepGate(cmd, args) {
       else motivo = 'no encontré ni pude crear la carpeta de la corrida';
     } catch (e) { motivo = e.message; }
     if (motivo) {
-      process.stdout.write(JSON.stringify(result, null, 2) + '\n');
       process.stderr.write(`🔴 dep-gate: no pude dejar la constancia en la carpeta de la corrida (${motivo}): el informe de hallazgos no sabría qué quedó sin medir.\n`);
-      process.exit(1);
+      return salidaGrande(JSON.stringify(result, null, 2) + '\n', 1);
     }
   }
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  process.exit(result.gate === 'pause' ? 2 : 0);
+  return salidaGrande(JSON.stringify(result, null, 2) + '\n', result.gate === 'pause' ? 2 : 0);
 }
 
 module.exports = { cmdWorkSignal, cmdAdoMarkActive, cmdDepGate, cmdPreflightFrontmatter, completedWorkHours, computeDepGate, findRepoRootsForStory, computePreflightFrontmatter };

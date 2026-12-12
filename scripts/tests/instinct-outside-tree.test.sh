@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # instinct-outside-tree.test.sh — el grabador de aprendizajes no escribe en un árbol que no trae su buzón.
 #
-# Si el observador, el disparador del arranque y el comando de revisión crearan `inbox/instincts/`
+# Si el observador y el comando de revisión crearan `inbox/instincts/`
 # dentro del árbol del arnés antes de mirar nada (también por ensayar con `--dry-run` o por listar), en un árbol que no la
 # trae —una versión bajada, la copia pública— sería una carpeta que nadie le trajo: la prueba que mide «nadie escribe
 # en el árbol» fallaría siempre a la primera sobre la copia, y en un arnés instalado lo escrito se perdería al actualizar.
@@ -15,7 +15,6 @@
 #        repetido se lee de cualquier lugar sin borrar nada fuera del lugar de escritura
 #   T12  list, bulk-list, show y status ven todos los lugares y no crean nada
 #   T13  approve y reject mueven el archivo dentro del lugar donde estaba
-#   T14  el disparador ya no lanza el observador ni crea nada (las propuestas las arma la noche de la organización)
 #   T15  sin tycon-home.js nadie cae al árbol: el observador lo dice y sale 0, el comando de revisión sale 1
 # Además: una carpeta que existe y no se deja leer se DICE (nunca se muestra como vacía); la mudanza de descartados de la
 # carpeta anterior no corre en un árbol sin buzón; un borrado que falla al aprobar no pierde la decisión.
@@ -51,7 +50,6 @@ arbol() {
   mkdir -p "$A/scripts/instincts" "$A/scripts/hooks" "$A/scripts/setup/harness"
   cp "$TCG/scripts/instincts/"*.js "$A/scripts/instincts/"
   cp -R "$TCG/scripts/lib" "$A/scripts/lib"
-  cp "$TCG/scripts/hooks/instinct-trigger.sh" "$A/scripts/hooks/"
   [ "${3:-}" = sin-estado ] || cp "$TCG/scripts/setup/harness/tycon-home.js" "$A/scripts/setup/harness/"
   case "${2:-limpio}" in
     buzon) mkdir -p "$A/inbox/instincts" && printf '# el buzón\n' > "$A/inbox/instincts/README.md" ;;
@@ -420,26 +418,6 @@ if [ "$ES_ROOT" = 1 ]; then echo "⏭️  T13 borrado que falla: NO MEDIDO — c
     ok "T13 lo mismo al rechazar: el rechazo queda escrito con su motivo, y se dice que la pendiente no se pudo borrar"
   else bad "T13 borrado que falla al rechazar" "rc=$RC $(echo "$SAL" | head -4 | tr '\n' '|' | cut -c1-300)"; fi
 fi
-
-# ═══ T14 · el disparador no lanza el observador ni crea nada ══════════════════════════════════════════════════
-# Las propuestas las arma la noche de la organización: con la variable vieja prendida, en un árbol con buzón o sin él, el
-# disparador no corre node, no deja sello ni registro, y no crea inbox/ ni en el árbol ni en la casa.
-observador_de_mentira() { cat > "$1/scripts/instincts/instinct-observer.js" <<'EOF'
-require('fs').writeFileSync(require('path').join(__dirname, '..', '..', 'corrio.txt'), process.argv.slice(2).join(' '));
-EOF
-}
-disparar() { con_limite env -i HOME="$2" PATH="$LAB/bin:/usr/bin:/bin" TMPDIR="$LAB/tmp" TYCON_INSTINCT_OBSERVER=1 TYCON_NO_BOOTSTRAP_HEAL=1 bash "$1/scripts/hooks/instinct-trigger.sh" < /dev/null > /dev/null 2>&1; RC=$?; }
-for forma in sin-buzon buzon; do
-  if [ "$forma" = buzon ]; then A=$(arbol t14-buzon buzon); else A=$(arbol t14); fi
-  casa "casa-t14-$forma"; observador_de_mentira "$A"; ANTES=$(primer_nivel "$A")
-  disparar "$A" "$H"
-  # el observador corría desprendido: la ausencia se mira varias veces
-  APARECIO=0; for _ in $(seq 1 20); do [ -e "$A/corrio.txt" ] && { APARECIO=1; break; }; sleep 0.1; done
-  if [ "$RC" = 0 ] && [ "$APARECIO" = 0 ] && [ "$(primer_nivel "$A")" = "$ANTES" ] && [ ! -e "$A/inbox/instincts/observer.log" ] && sin_inbox_en_casa "$H" \
-    && [ ! -e "$H/.claude/instinct-observer.last" ] && [ ! -e "$H/.claude/instinct-observer.fallback.log" ]; then
-    ok "T14 Trigger_NeverLaunchesObserver ($forma): no corre el observador, no deja sello ni registro, y no crea nada"
-  else bad "T14 $forma" "rc=$RC corrió=$([ -e "$A/corrio.txt" ] && echo sí || echo no) árbol=[$(primer_nivel "$A")] casa=[$(find "$H" -mindepth 1 | head -3 | tr '\n' ' ')]"; fi
-done
 
 # ═══ T15 · sin tycon-home.js nadie cae al árbol ═════════════════════════════════════════════════════════════════
 A=$(arbol t15 limpio sin-estado); casa casa-t15; B=$(modelo t15 las-dos); ANTES=$(primer_nivel "$A")

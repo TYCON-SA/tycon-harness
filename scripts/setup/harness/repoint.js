@@ -129,7 +129,7 @@ const dashedText = (what, v) => `${what} («${v}») empieza con «-»: git la le
 // (no se pudo mirar; `reason` dice por qué). «No pude mirar» nunca es «no»: quien pregunta no avanza y lo dice (si
 // «no pude leer el árbol de lo instalado» se leyera como «de acá no salen las
 // skills», la guarda se saltearía y una punta sin skills seguiría su camino). `hasSkills` y `providesSkills` son la misma
-// respuesta en `true` / `false` / `null`, como `brings` en `guides-heal.js`.
+// respuesta en `true` / `false` / `null`.
 
 /** ¿El árbol de ese commit trae `skills/tycon-pipeline`? @returns {{ status: 'yes'|'no'|'unknown', reason: string|null }} */
 function skillsAt(dir, rev, { env } = {}) {

@@ -10,7 +10,7 @@
  *         agente por `git clone` de un bundle, nunca por una copia de archivos.
  *   T2  · una herramienta que no está es un HECHO; un buscador que falla por otra cosa es un ERROR del paso; dos `bash`
  *         en el PATH salen los dos, en orden.
- *   T3  · contra la lista leída del instalador de bash, el `settings.json` que deja el de Windows: los 18 que faltan
+ *   T3  · contra la lista leída del instalador de bash, el `settings.json` que deja el de Windows: los 17 que faltan
  *         y los 2 que correrían dos veces, por nombre; y el mal ubicado, el repetido y el que nombra un archivo que no existe.
  *   T4  · el veredicto: rojo con un reporte vacío, con un hallazgo fuera de la lista, con un hueco que ya no se
  *         reproduce y con un paso que vence su tope; verde sólo con todo medido y la lista al día.
@@ -322,7 +322,7 @@ test('Probe_CountHooks_NamesMissingDuplicatedMisplacedAndDangling', () => {
   assert.ok(pub.hooks.length < team.hooks.length && pub.hooks.length > 20, `pública ${pub.hooks.length}, con todo prendido ${team.hooks.length}`);
   for (const h of pub.hooks) assert.ok(team.hooks.some((x) => x.event === h.event && x.relpath === h.relpath), `${h.relpath}: lo de la pública está en la de todo prendido`);
   assert.ok(pub.skipped.some((s) => /integración/.test(s.why)), 'los hooks de una integración apagada se dicen');
-  assert.ok(team.skipped.some((s) => s.relpath === '@tcg:harness-bootstrap-heal.sh' && /fuera en Windows/.test(s.why)), 'lo que Windows excluye no se espera, y se dice');
+  assert.ok(team.skipped.some((s) => s.relpath === '@tcg:pr-one-per-repo-guard.js' && /fuera en Windows/.test(s.why)), 'lo que Windows excluye no se espera, y se dice');
   assert.strictEqual(win(allOff, { TYCON_SAFETY_GUARD: '0' }, () => false).hooks.length, pub.hooks.length - 1, 'un opt-in apagado por su variable sale de la lista');
   // sin la lista (un clon que no la trae) no hay lista que dar: se lee el instalador
   assert.strictEqual(count.expectedFromList(path.join(ROOT, 'scripts', 'tests')), null);
@@ -331,23 +331,23 @@ test('Probe_CountHooks_NamesMissingDuplicatedMisplacedAndDangling', () => {
 
   // el settings.json que deja HOY el instalador de Windows, contra la lista de todo prendido
   const today = count.compare(team.hooks, fixture('settings-ps1-today.json'), { superseded: team.superseded, home: HOME, clone: CLONE, exists: () => true, platform: 'win32' });
-  // Los 18 que faltan en la línea de base, por nombre. La lista del instalador de bash está viva y esta fixture es una foto:
+  // Los 17 que faltan en la línea de base, por nombre. La lista del instalador de bash está viva y esta fixture es una foto:
   // si un hook de éstos se retira del instalador, deja de esperarse (y de faltar); si se suma uno nuevo, falta también.
   const MISSING_AT_BASELINE = [
     'PostToolUse:tycon-pipeline/scripts/on-skill-invoke.js', 'PreToolUse:@tcg:push-phantom-ref-notice.js', 'PreToolUse:@tcg:pr-one-per-repo-guard.js',
     'PreToolUse:@tcg:pr-auto-complete-guard.js', 'PreToolUse:tycon-pipeline/scripts/on-bash-write-gate.js', 'Stop:@tcg:large-read-meter.js',
-    'SessionStart:@tcg:harness-bootstrap-heal.sh', 'SessionStart:@tcg:dependencies-notice.js', 'SessionStart:@tcg:lane-llm-notice.js',
+    'SessionStart:@tcg:dependencies-notice.js', 'SessionStart:@tcg:lane-llm-notice.js',
     'PostToolUse:@tcg:missing-path-notice.js', 'UserPromptSubmit:@tcg:rebuild-before-verify.js', 'PostToolUse:@tcg:artifact-archive.js',
     'PreToolUse:@tcg:safety-guard-pre.sh', 'PreToolUse:@tcg:test-scope-guard-pre.sh', 'PreToolUse:@tcg:engram-pre-commit.sh',
     'SessionStart:@tcg:telegram-zombie-sweep.sh', 'PreToolUse:@tcg:session-collision-guard.js', 'SessionStart:@tcg:session-collision-guard.js',
   ];
-  assert.strictEqual(MISSING_AT_BASELINE.length, 18);
+  assert.strictEqual(MISSING_AT_BASELINE.length, 17);
   const missing = today.missing.map((m) => m.hook);
   const expectedNames = team.hooks.map((h) => `${h.event}:${h.relpath}`);
   for (const name of MISSING_AT_BASELINE) assert.ok(missing.includes(name) || !expectedNames.includes(name), `falta, por nombre: ${name}`);
   const brakesMissing = ['PreToolUse:@tcg:safety-guard-pre.sh', 'PreToolUse:@tcg:test-scope-guard-pre.sh', 'PreToolUse:tycon-pipeline/scripts/on-bash-write-gate.js'];
   for (const name of brakesMissing) assert.ok(missing.includes(name), `los frenos que el de Windows no registra, por nombre: ${name}`);
-  // con la lista actual (45 registros), la cuenta exacta del análisis: faltan 18
+  // con la lista actual (45 registros), la cuenta exacta del análisis: faltan 17
   if (team.hooks.length === 45) assert.deepStrictEqual(missing.slice().sort(), MISSING_AT_BASELINE.slice().sort(), `faltan ${missing.length}: ${missing.join(', ')}`);
   else assert.ok(missing.length >= 12, `la lista del instalador cambió (${team.hooks.length} registros) y faltan ${missing.length}`);
   // más los dos de Clockify con la ruta vieja de la foto (skills/clocki/): el instalador los cambia por los de

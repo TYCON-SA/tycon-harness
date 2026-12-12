@@ -310,9 +310,8 @@ function check(ctx = {}, opts = {}) {
             cwd: box.repo,
             input,
             encoding: 'utf8',
-            // el reparador de la línea de arranque es un SessionStart que reescribe settings.json: en la salud se lanza
-            // apagado (sale 0 sin tocar nada); el candado ya lo tiene harness.js, como con el aplicador
-            env: Object.assign({}, env, { CLAUDE_PROJECT_DIR: box.repo, TYCON_NO_BOOTSTRAP_HEAL: '1', TYCON_HARNESS_LOCK_HELD: '1' }),
+            // el candado ya lo tiene harness.js, como con el aplicador
+            env: Object.assign({}, env, { CLAUDE_PROJECT_DIR: box.repo, TYCON_HARNESS_LOCK_HELD: '1' }),
             timeout: hookTimeout,
             killSignal: 'SIGKILL',
             stdio: ['pipe', 'pipe', 'pipe'],
@@ -384,7 +383,7 @@ function check(ctx = {}, opts = {}) {
         // la instalación (medido con el árbol real en el ensayo `codex-only`: apareció el latido del reloj). Ahí se lanzan
         // con una carpeta de usuario TEMPORAL, que se borra con la caja; la casa del arnés y la de Codex van por su
         // variable, con su ruta de verdad, así el hook lee la configuración y el estado de la máquina.
-        const hookEnv = Object.assign({}, env, { TYCON_NO_BOOTSTRAP_HEAL: '1', TYCON_HARNESS_LOCK_HELD: '1' });
+        const hookEnv = Object.assign({}, env, { TYCON_HARNESS_LOCK_HELD: '1' });
         if (box && opts.isolateHome) {
           const fakeHome = path.join(box.dir, 'home');
           try {

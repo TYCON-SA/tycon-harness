@@ -435,7 +435,7 @@ test('Effects_WindowsFlag_MatchesPs1Lists', () => {
 const MINIMAL_HOOKS = [
   'UserPromptSubmit:tycon-pipeline/scripts/on-prompt.js', 'PostToolUse:tycon-pipeline/scripts/hook-post-edit.js',
   'PostToolUse:tycon-pipeline/scripts/on-skill-invoke.js', 'PreToolUse:tycon-pipeline/scripts/on-advisor-run.js',
-  'SessionStart:@tcg:harness-bootstrap-heal.sh', 'SessionStart:@tcg:branch-guard-notice.js',
+  'SessionStart:@tcg:branch-guard-notice.js',
   // el aviso de llegada de otra sesión en el mismo checkout va siempre; su freno de git, no
   'SessionStart:@tcg:session-collision-guard.js',
   // el freno de comandos destructivos y el portón de edición están en los dos perfiles: sin el

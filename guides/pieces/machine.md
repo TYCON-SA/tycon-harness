@@ -326,18 +326,6 @@ _(claude-md-blocks/budget.json + scripts/ci/check-claude-md-blocks.js)_
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#claude-md-blocksbudgetjson)
 
-## scripts/hooks/harness-bootstrap-heal.sh
-
-**Qué es:** Repara la línea de arranque vieja del `settings.json` que hace los pull pero no llama al instalador.
-
-**Por qué existe:** Esa máquina baja todo el código nuevo y no enchufa nada, sin ningún error. El arreglo no puede viajar por el camino roto, así que entra por los hooks ya registrados que viven en este repo. Repara por append, con backup.
-
-**Quién la usa:** Los hooks ya registrados de las máquinas con la línea vieja. Se apaga con `TYCON_NO_BOOTSTRAP_HEAL=1`.
-
-**Dónde se prueba:** sin suite propia
-
-**Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptshooksharness-bootstrap-healsh)
-
 ## mods/harness-mods/
 
 _(mods/harness-mods/ + scripts/setup/harness/plugin-dirs.js)_

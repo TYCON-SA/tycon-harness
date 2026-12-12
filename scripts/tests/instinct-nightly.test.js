@@ -2,7 +2,7 @@
 
 /**
  * instinct-nightly.test.js — la noche que propone aprendizajes (scripts/instincts/instinct-nightly.js) y lo que se apaga
- * en cada máquina (el disparador, el comando y el aviso de arranque).
+ * en cada máquina (el comando y el aviso de arranque).
  *
  * Lo que no se puede perder:
  *   · Que la noche cuente sin modelo lo que se repite en el equipo, con las máquinas resueltas, y nunca nombre una.
@@ -386,12 +386,12 @@ test('T26 Nightly_ReviewDiscards_RecordedNotReasked', async () => {
   const b = base('t26');
   espejo(b.espejo, patrones(4));
   // 1: baja confianza · 2: la cubre un control del árbol · 3: sin candidate_index válido · 4: buena
-  const m = modelo({ responder: () => [{ i: 1, conf: 0.6 }, { i: 2 }, { i: 3, idx: 99 }, { i: 4 }], cubre: { 1: 'instinct-trigger' } });
+  const m = modelo({ responder: () => [{ i: 1, conf: 0.6 }, { i: 2 }, { i: 3, idx: 99 }, { i: 4 }], cubre: { 1: 'codegraph-session-hook' } });
   await noche(b, { m });
   const ps = propuestasDe(b);
   const por = (i) => ps.find((p) => p.patron === `comando repetido número ${String(i).padStart(3, '0')}`);
   assert.strictEqual(por(0).estado, 'descartada'); assert.strictEqual(por(0).motivo_corto, 'confianza');
-  assert.strictEqual(por(1).estado, 'descartada'); assert.strictEqual(por(1).motivo_corto, 'cubierta'); assert.strictEqual(por(1).cita, 'instinct-trigger');
+  assert.strictEqual(por(1).estado, 'descartada'); assert.strictEqual(por(1).motivo_corto, 'cubierta'); assert.strictEqual(por(1).cita, 'codegraph-session-hook');
   assert.strictEqual(por(2).estado, 'descartada'); assert.strictEqual(por(2).motivo_corto, 'sin_propuesta');
   assert.strictEqual(por(3).estado, 'pendiente'); assert.ok(por(3).redaccion && por(3).redaccion.trigger);
   assert.strictEqual(informeDe(b).descartadas, 3);
@@ -607,13 +607,6 @@ test('T47 Pipeline_Model_Schedule_Secrets_Effects', () => {
   assert.ok(!otros.includes('0 2 * * *'), 'no coincide con la hora de otro nocturno');
   const dep = fs.readFileSync(path.join(dir, 'dependency-audit.yml'), 'utf8');
   assert.match(dep, /--instincts "\$\(Build\.SourcesDirectory\)\/\.dashboard\/instincts\/instintos-\$HOY\.json"/, 'el resumen recibe el informe de hoy');
-});
-
-test('T48b Trigger_NeverLaunchesObserver_SameCommandFile', () => {
-  // la prueba con procesos vive en instinct-executor.test.sh (T48); acá, que el disparador ya no nombre el lanzamiento
-  const sh = fs.readFileSync(path.join(RAIZ, 'scripts', 'hooks', 'instinct-trigger.sh'), 'utf8');
-  assert.ok(!/nohup[^\n]*OBSERVER_SCRIPT/.test(sh));
-  assert.ok(sh.indexOf('_heal=') < sh.indexOf('exit 0'), 'la reparación de arranque va antes de cualquier salida');
 });
 
 test('T49 Command_NoRun_NoticeTextNamesTheNight', () => {

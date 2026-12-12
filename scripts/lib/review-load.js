@@ -261,9 +261,9 @@ if (require.main === module) {
   reviewLoad({ topeMs: ms }).then((r) => {
     // `unsavedFolders` deja consultas a git que no terminaron: la cuenta ya está, no se las espera. Se sale recién cuando
     // terminó de escribirse (salir en el acto corta la respuesta en un caño asíncrono). Si quien lee cerró el caño, ya
-    // tiene lo que quería; cualquier otra falla al escribir sale 1 y lo dice
+    // tiene lo que quería (en Windows ese cierre puede llegar como EOF); cualquier otra falla al escribir sale 1 y lo dice
     process.stdout.write(argv.includes('--json') ? `${JSON.stringify(r)}\n` : `${lineaDeRevision(r)}\n`, (e) => {
-      if (e && e.code !== 'EPIPE') { process.stderr.write(`review-load: no pude escribir la salida (${e.code || e.message})\n`); process.exit(1); }
+      if (e && !(e.code === 'EPIPE' || (process.platform === 'win32' && e.code === 'EOF'))) { process.stderr.write(`review-load: no pude escribir la salida (${e.code || e.message})\n`); process.exit(1); }
       process.exit(0);
     });
   }, (e) => { process.stderr.write(`review-load: ${motivo(e)}\n`); process.exit(1); });

@@ -946,7 +946,7 @@ harness_lab_links() {
 # pueden pasar por nombre. Quien llama suma o cambia interruptores por delante: `TYCON_CODEX=1 harness_lab_isolated …`.
 harness_lab_isolated() {
   if [ "${1:-}" = harness ]; then shift; set -- node "$LAB_TREE/scripts/setup/harness.js" "$@"; fi
-  env TYCON_NO_AZ_PROJECTS_REFRESH=1 TYCON_NO_BOOTSTRAP_HEAL=1 TYCON_NO_ENGRAM_PROJECT_CHECK=1 TYCON_NO_ENGRAM_VERSION_CHECK=1 \
+  env TYCON_NO_AZ_PROJECTS_REFRESH=1 TYCON_NO_ENGRAM_PROJECT_CHECK=1 TYCON_NO_ENGRAM_VERSION_CHECK=1 \
     TYCON_NO_SQLITE_CHECK=1 TYCON_NO_AGENTSMD_POINTER=1 TYCON_NO_THREAD_RESCUE=1 TYCON_NO_UPLOAD_RUNS=1 TYCON_NO_DOWNLOAD_RUNS=1 \
     TYCON_NO_COLLECT_FINDINGS=1 TYCON_MAILBOX_URL_BASE=http://127.0.0.1:9 TYCON_THIRD_PARTY=0 \
     "$@"

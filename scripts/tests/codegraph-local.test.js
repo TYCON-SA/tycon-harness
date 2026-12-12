@@ -43,7 +43,7 @@ function fakeBin() {
   for (const n of ['claude', 'npm']) fs.writeFileSync(path.join(bin, n), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   return bin;
 }
-const envWith = (bin, home) => ({ HOME: home, PATH: [bin, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter), TYCON_NO_BOOTSTRAP_HEAL: '1' });
+const envWith = (bin, home) => ({ HOME: home, PATH: [bin, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter) });
 const runHook = (cwd, bin, home) => spawnSync('bash', [HOOK], { cwd, env: envWith(bin, home), encoding: 'utf8', input: '' });
 const runInstaller = (args, cwd, bin, home) => spawnSync('bash', [INSTALLER, ...args], { cwd, env: envWith(bin, home), encoding: 'utf8', input: '' });
 
@@ -160,7 +160,7 @@ function binWithClaude(claudeExit) {
 }
 const marker = (dir) => fs.existsSync(path.join(dir, '.codegraph', '.tycon-setup-done'));
 // Only the toy bin and the system folders: a real `claude` installed next to node must not leak into these cases.
-const closedEnv = (bin, home) => ({ HOME: home, PATH: [bin, '/usr/bin', '/bin'].join(path.delimiter), TYCON_NO_BOOTSTRAP_HEAL: '1' });
+const closedEnv = (bin, home) => ({ HOME: home, PATH: [bin, '/usr/bin', '/bin'].join(path.delimiter) });
 const runHookClosed = (cwd, bin, home) => spawnSync('bash', [HOOK], { cwd, env: closedEnv(bin, home), encoding: 'utf8', input: '' });
 
 test('T8 Hook_MarcaSoloTrasRegistrar: la marca de listo se escribe sólo si el registro del servidor salió bien, y se reintenta', { skip: onWindows }, () => {

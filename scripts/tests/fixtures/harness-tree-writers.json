@@ -48,7 +48,6 @@
         "scripts/instincts/instinct-observer.js",
         "scripts/instincts/instinct-draft.js",
         "scripts/instincts/instinct-promote.js",
-        "scripts/hooks/instinct-trigger.sh",
         "commands/tycon-instincts.md"
       ]
     },
