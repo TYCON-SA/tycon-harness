@@ -35,7 +35,16 @@ const { parseEvidenceConfig, discoverRepoRoot } = require('./evidence-config.js'
 // de un gancho o de otro repo, con el idioma fijo), la ruta real (la del ancestro que existe más el resto, si todavía no
 // existe), la misma ruta y si una ruta está adentro de una raíz. Estos nombres quedan como reenvío.
 const R = require('./path-resolver.js');
-const entornoDeGit = R.gitEnv;
+// el entorno del resolvedor ya trae el idioma fijo; se repite acá a la vista porque este archivo compara una frase de
+// error de git (`not a git repository`) y el control del idioma lo mira en el texto (git-language-inventory.js)
+const entornoDeGit = () => {
+  try {
+    return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).idiomaFijo(R.gitEnv());
+  } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND') throw e;
+    return R.gitEnv();
+  }
+};
 const real = R.realPath;
 const mismo = (a, b) => R.samePath(real(a), real(b));
 const adentro = (p, raiz) => R.isInside(real(p), real(raiz));
