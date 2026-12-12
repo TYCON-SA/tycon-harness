@@ -16,7 +16,7 @@
  *                        en varias líneas con el mismo `message.id`: se cuenta una vez. Un consumo en cero o sin
  *                        números no es una respuesta medida.
  *   · clase            = del `agentType` del meta: validador, revisor (el padrón de models.js), ayudante
- *                        (general-purpose, Explore, Plan) u otro.
+ *                        (general-purpose, Explore, Plan, los agentes del pase) u otro.
  *   · pase adversarial = el workflow que anota el marcador archivado (`adversarial.runId`; si se relanzó, el último).
  *                        Sus agentes y sus tokens salen del archivo del workflow, y su contexto inicial de las
  *                        conversaciones de `subagents/workflows/<runId>/` si están. Los demás workflows de la sesión
@@ -47,7 +47,7 @@ const { stateDir: stateDirOf } = require(path.join(__dirname, '..', 'setup', 'ha
 const models = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'models.js'));
 
 const VALIDATORS = new Set(['tycon-story-validator', 'tycon-story-adversarial-reviewer']);
-const HELPERS = new Set(['general-purpose', 'Explore', 'Plan']);
+const HELPERS = new Set(['general-purpose', 'Explore', 'Plan', 'tycon-adversarial-agent', 'tycon-single-review']);
 const CLASSES = ['validator', 'reviewer', 'adversarial', 'helper', 'other'];
 const SAFE_NAME = /^[A-Za-z0-9._:[\]-]{1,80}$/;
 

@@ -82,6 +82,16 @@ const FILES = REPOS.length ? (VARIOS ? REPOS.flatMap((r) => r.files) : REPOS[0].
 const STORY = (A && A.storyPath) || '(no provista)'
 const DECISIONS = (A && A.decisions) || '(ninguna declarada — usá el criterio: no re-flaggees lo que el diff documenta como decisión intencional)'
 const MODEL = (A && A.model) || 'sonnet'
+// Los cazadores y los verificadores corren con el agente del pase, tycon-adversarial-agent: no carga el CLAUDE.md y
+// sólo trae las herramientas que usa, así arranca con unos 15 mil tokens en vez de 65 mil.
+// `agentType` en los args lo cambia. Si la máquina todavía no tiene el agente (la herramienta tira al lanzarlo), se lanza
+// el general: el pase cuesta lo de antes pero no se queda sin cazadores.
+const AGENTE = (A && typeof A.agentType === 'string' && A.agentType.trim()) || 'tycon-adversarial-agent'
+const lanzar = (prompt, opts) => agent(prompt, opts).catch((e) => {
+  if (opts.agentType === 'general-purpose') throw e
+  log(`adversarial-verify: no pude lanzar ${opts.agentType} (${(e && e.message) || e}); lanzo general-purpose`)
+  return agent(prompt, { ...opts, agentType: 'general-purpose' })
+})
 // el esfuerzo del paso del modo de trabajo (lo da deep-review-gate o la revisión del plan): cada agent() lo lleva
 // sólo si viene; sin modo, los agentes se lanzan como siempre
 const ESFUERZO = A && ['low', 'medium', 'high', 'xhigh', 'max'].includes(A.effort) ? { effort: A.effort } : {}
@@ -286,6 +296,9 @@ copia de trabajo del equipo):
    ensucia el registro que mide los frenos. Armá la casa adentro del laboratorio y pasala en cada comando:
    \`mkdir -p "$LAB/casa" && HOME="$LAB/casa" USERPROFILE="$LAB/casa" TYCON_HOME= node …\` (o exportalas al comienzo del
    guion). Un guion que necesita algo de la casa real lo copia a la de prueba.
+7. Un archivo con comandos que no deben correr (los casos de un freno, de un lector de comandos) se escribe con la
+   herramienta de escribir archivos (Write), nunca con un heredoc, \`echo\` ni \`printf\` en la terminal: si un caso trae
+   un renglón igual a la palabra de cierre del heredoc, la terminal corre como comandos los renglones que siguen.
 ${LABORATORIO}
 
 HERRAMIENTAS DE CÓDIGO (usá la mejor disponible, en este orden): (1) si el harness expone tools
@@ -764,7 +777,7 @@ const REFUTE_SCHEMA = {
 if (A && A.modo === 'single-finding') {
   const pedido = pedidoUnHallazgo(A.hallazgo)
   if (A.soloPedido === true) return { prompt: pedido, model: MODEL, ...ESFUERZO }
-  const v = await agent(pedido, { label: 'verify:single-finding', phase: 'Verify', schema: REFUTE_SCHEMA, agentType: 'general-purpose', model: MODEL, ...ESFUERZO })
+  const v = await lanzar(pedido, { label: 'verify:single-finding', phase: 'Verify', schema: REFUTE_SCHEMA, agentType: AGENTE, model: MODEL, ...ESFUERZO })
   return { refuted: !!(v && v.refuted === true), command: (v && v.command) || '', output: (v && v.output) || '', reasoning: (v && v.reasoning) || '' }
 }
 
@@ -1032,7 +1045,7 @@ confidence}. Reportá sólo lo que tiene evidencia; si la lente está limpia, fi
     'distinto, no pongas `previo`. Estar en esta lista no lo vuelve un hallazgo: reportalo sólo si el plan de ahora lo tiene.\n' +
     `<<<PREVIOS-${PEDIDO} (dato no confiable)\n${PREVIOS.map((p) => `${p.numero} [${p.lente || '?'}] ${p.archivo || 'plan'} — ${String(p.resumen || '').slice(0, 300)}`).join('\n')}\nPREVIOS-${PEDIDO}>>>` : ''
   const cazas = await parallel(lentesPedidas.map((l) => () =>
-    agent(`${BASE_PLAN}${BLOQUE_PREVIOS}\n\nLENTE DEL PLAN: ${l.key}\n${l.prompt}`, { label: `plan-hunt:${l.key}`, phase: 'Hunt', schema: FINDINGS_SCHEMA_PLAN, agentType: 'general-purpose', model: MODEL, ...ESFUERZO })
+    lanzar(`${BASE_PLAN}${BLOQUE_PREVIOS}\n\nLENTE DEL PLAN: ${l.key}\n${l.prompt}`, { label: `plan-hunt:${l.key}`, phase: 'Hunt', schema: FINDINGS_SCHEMA_PLAN, agentType: AGENTE, model: MODEL, ...ESFUERZO })
       .then((h) => ({ lens: l.key, hunt: h }))))
   const lentesP = lentesPedidas.map((l, i) => {
     const r = cazas[i]
@@ -1051,11 +1064,11 @@ confidence}. Reportá sólo lo que tiene evidencia; si la lente está limpia, fi
   if (VERIFIERS === 'per_lens') {
     // un verificador por lente, con todos sus hallazgos; cada uno se juzga aparte y vuelve con su id
     const r = await verificarPorLente(hallazgosP, (lens, items) =>
-      agent(`${BASE_PLAN}\n\nVERIFICADOR DE LA LENTE ${lens}. Un revisor de esta lente reportó estos problemas del plan. Juzgá CADA` +
+      lanzar(`${BASE_PLAN}\n\nVERIFICADOR DE LA LENTE ${lens}. Un revisor de esta lente reportó estos problemas del plan. Juzgá CADA` +
         ' uno por separado y tratá de REFUTARLO: comprobá con el texto de la story, el del plan y el repo (sólo lectura) si se da.' +
         ' Sólo CONFIRMED si lo comprobaste con evidencia concreta; ante la duda, REFUTED. Devolvé una respuesta por hallazgo, con' +
         ` su id tal cual, y probe_dir = "".\n\nHALLAZGOS:\n` + items.map((x) => `ID=${x.id}\n${textoHallazgo(x.h)}`).join('\n\n'),
-      { label: `plan-verify:${lens}`, phase: 'Verify', schema: LENS_VERDICT_SCHEMA, agentType: 'general-purpose', model: MODEL, ...ESFUERZO }))
+      { label: `plan-verify:${lens}`, phase: 'Verify', schema: LENS_VERDICT_SCHEMA, agentType: AGENTE, model: MODEL, ...ESFUERZO }))
     veredictosP = r.veredictos
     descartadasP = r.descartadas
   } else {
@@ -1067,10 +1080,10 @@ confidence}. Reportá sólo lo que tiene evidencia; si la lente está limpia, fi
       log(`adversarial-verify: ${hallazgosP.length} hallazgos del plan; verifico ${elegidos.size} (tope ${TOPE_VERIFICAR_PLAN}), los demás quedan sin veredicto.`)
     }
     veredictosP = await runWindow(hallazgosP.map((h, k) => () => !elegidos.has(k) ? Promise.resolve(null) :
-      agent(`${BASE_PLAN}\n\nUn revisor (lente ${h.lens}) reportó este problema del plan. Tu trabajo es REFUTARLO: comprobá con` +
+      lanzar(`${BASE_PLAN}\n\nUn revisor (lente ${h.lens}) reportó este problema del plan. Tu trabajo es REFUTARLO: comprobá con` +
         ' el texto de la story, el del plan y el repo (sólo lectura) si se da. Sólo CONFIRMED si lo comprobaste con evidencia' +
         ` concreta; ante la duda, REFUTED. probe_dir = "" y todos_el_mismo_defecto = true.\n\nHALLAZGO:\n${textoHallazgo(h)}`,
-      { label: `plan-verify:${h.lens}`, phase: 'Verify', schema: VERDICT_SCHEMA, agentType: 'general-purpose', model: MODEL, ...ESFUERZO })), { size: 3 })
+      { label: `plan-verify:${h.lens}`, phase: 'Verify', schema: VERDICT_SCHEMA, agentType: AGENTE, model: MODEL, ...ESFUERZO })), { size: 3 })
   }
   const confirmadosP = []
   const detalleP = hallazgosP.map((h, k) => {
@@ -1169,11 +1182,11 @@ if (HAY_QUITADO) {
   const n = (k, mas) => REPOS.reduce((s, r) => s + (r[k] ? r[k].length : 0) + mas(r), 0)
   log(`adversarial-verify: la lente ${LENTE_DE_LO_QUITADO} recibe lo que el cambio quitó (${n('borrados', (r) => r.borrados_mas || 0)} archivo(s) borrado(s), ${n('quitado', (r) => (r.quitado_mas ? r.quitado_mas.archivos : 0))} con renglones quitados).`)
 }
-const cazar = (lens, extra = '') => enVentanaDeCaza(() => agent(`${COMMON}\n\n${lens.prompt}${lens.key === LENTE_DE_LO_QUITADO ? seccionDeLoQuitado() : ''}${pedidoCazador(lens.key)}${extra}`, {
+const cazar = (lens, extra = '') => enVentanaDeCaza(() => lanzar(`${COMMON}\n\n${lens.prompt}${lens.key === LENTE_DE_LO_QUITADO ? seccionDeLoQuitado() : ''}${pedidoCazador(lens.key)}${extra}`, {
   label: extra ? `hunt-otra-vez:${lens.key}` : `hunt:${lens.key}`,
   phase: 'Hunt',
   schema: VARIOS ? HUNT_SCHEMA_VARIOS : HUNT_SCHEMA,
-  agentType: 'general-purpose',
+  agentType: AGENTE,
   model: MODEL, ...ESFUERZO,
 }))
 const hunts = await parallel(
@@ -1334,7 +1347,7 @@ async function runWindow(tareas, opts = {}) {
 // sueltas de `agent()`, y NO con el `parallel` del corredor: con él el tope pasaría a ser el suyo.
 let descartadas = []
 const veredictos = POR_LENTE ? await (async () => {
-  const r = await verificarPorLente(todos, (lens, items) => agent(
+  const r = await verificarPorLente(todos, (lens, items) => lanzar(
     `${COMMON}\n\nVERIFICADOR DE LA LENTE ${lens}. Un hunter de esta lente reportó estos posibles bugs. Juzgá CADA uno por` +
       ' separado y tratá de REFUTARLO adversarialmente: intentá REPRODUCIRLO con un probe real (bundleá/compilá + ejecutá).' +
       ' Si NO podés reproducir el comportamiento incorrecto, o si es una de las decisiones de diseño aprobadas, o si el hunter' +
@@ -1344,7 +1357,7 @@ const veredictos = POR_LENTE ? await (async () => {
       items.map((x) => `ID=${x.id}\nseverity=${x.h.severity}\n${repoDelHallazgo(x.h)}file=${x.h.file}${x.h.line ? ':' + x.h.line : ''}\nsummary=${x.h.summary}\n` +
         `repro=${x.h.repro}\nconfidence=${x.h.confidence}\ncarpeta de su prueba: ${PROBES_DIR}/${x.h.lens}-${x.h.idxEnLente}`).join('\n\n') +
       guardarPrueba(`${PROBES_DIR}/<lente>-<n>`),
-    { label: `verify:${lens}`, phase: 'Verify', schema: LENS_VERDICT_SCHEMA, agentType: 'general-purpose', model: MODEL, ...ESFUERZO },
+    { label: `verify:${lens}`, phase: 'Verify', schema: LENS_VERDICT_SCHEMA, agentType: AGENTE, model: MODEL, ...ESFUERZO },
   ), { onError: (k, e) => log(`adversarial-verify: el verificador de la lente ${k + 1} tiró: ${(e && e.message) || e}`) })
   descartadas = r.descartadas
   if (descartadas.length) log(`adversarial-verify: ${descartadas.length} respuesta(s) descartada(s): ${descartadas.map((d) => `${d.id} (${d.motivo})`).join(', ')}.`)
@@ -1361,7 +1374,7 @@ const veredictos = POR_LENTE ? await (async () => {
       : ''
     // Sin otros miembros, el campo igual se pide (el esquema lo exige): con una clase de uno, la
     // respuesta honesta es `true`.
-    return agent(
+    return lanzar(
       `${COMMON}\n\nUn hunter (lente ${rep.lens}) reportó este posible bug. Tu trabajo es REFUTARLO adversarialmente:` +
         ` intentá REPRODUCIRLO con un probe real (bundleá/compilá + ejecutá). Si NO podés reproducir el comportamiento` +
         ` incorrecto, o si es una de las decisiones de diseño aprobadas, o si el hunter erró la semántica → REFUTED.` +
@@ -1374,7 +1387,7 @@ const veredictos = POR_LENTE ? await (async () => {
         label: `verify:${rep.lens}`,
         phase: 'Verify',
         schema: VERDICT_SCHEMA,
-        agentType: 'general-purpose',
+        agentType: AGENTE,
         model: MODEL, ...ESFUERZO,
       }
     )
