@@ -2986,12 +2986,53 @@ function escrituraProtegida(cmd, payload) {
     try { fs.lstatSync(path.join(duenia, '.git')); return false; } catch (e) { return e && e.code === 'ENOENT'; }
   };
   /**
+   * ¿El nombre cae dentro del laboratorio de un cazador del pase (`hunter-lab.js new`)? Ahí arma su repo de prueba con
+   * un catálogo de juguete en `<carpeta temporal>/tycon-lab.<id>/repo/`. Su `repo/` tiene `.git`, así que la regla de la
+   * casa de prueba no lo cubre. Cuenta sólo una ruta escrita entera (sin comodines ni variables) dentro de una carpeta
+   * `tycon-lab.<id>` hija directa de la carpeta temporal del sistema, que es una carpeta propia (no un enlace) con la
+   * marca del laboratorio, sin enlaces en el camino hasta el nombre y con un `repo/` sin remotos. Fuera de esa carpeta,
+   * el catálogo sigue frenado.
+   */
+  const MARCA_DEL_LABORATORIO = '.tycon-lab.json';
+  const NOMBRE_DEL_LABORATORIO = /^tycon-lab\.[A-Za-z0-9_-]+$/;
+  const raicesDeLaboratorios = [...new Set([os.tmpdir(), (() => { try { return fs.realpathSync(os.tmpdir()); } catch { return null; } })()]
+    .filter(Boolean).map((r) => sp.sinBarrasFinales(r.replace(/\\/g, '/'))))];
+  const enLaboratorioDelPase = (p, cwd) => {
+    const i = partir(conHome(p), cwd);
+    if (!i.ruta.startsWith('/') || !sp.patternIsLiteral(i.dir) || !sp.patternIsLiteral(i.base)) return false;
+    const ruta = sp.patternToLiteral(i.ruta);
+    if (!/^[\w/.@+-]+$/.test(ruta) || !/^[\w/.@+~-]+$/.test(String(p))) return false;
+    const raiz = raicesDeLaboratorios.find((r) => ruta.startsWith(`${r}/`));
+    if (!raiz) return false;
+    const resto = ruta.slice(raiz.length + 1).split('/');
+    if (resto.length < 2 || !NOMBRE_DEL_LABORATORIO.test(resto[0]) || resto.includes('..')) return false;
+    const lab = `${raiz}/${resto[0]}`;
+    try {
+      const st = fs.lstatSync(lab);
+      if (!st.isDirectory() || st.isSymbolicLink()) return false;
+      if (typeof process.getuid === 'function' && st.uid !== process.getuid()) return false;
+      if (!fs.lstatSync(path.join(lab, MARCA_DEL_LABORATORIO)).isFile()) return false;
+      if (JSON.parse(fs.readFileSync(path.join(lab, MARCA_DEL_LABORATORIO), 'utf8')).lab !== resto[0]) return false;
+    } catch { return false; }
+    // ningún enlace en el camino: lo que existe, desde el laboratorio hasta el nombre, es una carpeta o un archivo
+    let camino = lab;
+    for (const c of resto.slice(1)) {
+      camino = `${camino}/${c}`;
+      try { if (fs.lstatSync(camino).isSymbolicLink()) return false; } catch (e) { if (e && e.code === 'ENOENT') break; return false; }
+    }
+    // el repo del laboratorio no tiene remotos (hunter-lab.js rechaza uno con remoto): un repo de verdad no pasa por acá
+    try {
+      if (/^\s*\[remote\b/m.test(fs.readFileSync(path.join(lab, 'repo', '.git', 'config'), 'utf8'))) return false;
+    } catch (e) { if (!(e && e.code === 'ENOENT')) return false; }
+    return true;
+  };
+  /**
    * El veredicto sobre UN nombre expandido: `archivo` (el catálogo, el índice o la memoria), `carpeta` (una de las dos
    * carpetas protegidas: cuenta para quien borra o mueve), `indecidible` (no se pudo leer y está en alcance), o nada;
    * `alcance` dice si está en alcance protegido (AC 2) y `literal` si no tiene comodines.
    */
   const veredicto = (p, cwd, indecidible) => {
-    if (!indecidible && enCasaDePrueba(p, cwd)) return null;
+    if (!indecidible && (enCasaDePrueba(p, cwd) || enLaboratorioDelPase(p, cwd))) return null;
     const i = partir(conHome(p), cwd);
     const baseTxt = sp.patternToLiteral(i.base);
     // ningún nombre protegido tiene blancos: un argumento con blancos es un programa o un mensaje, no un nombre
@@ -3128,7 +3169,7 @@ function escrituraProtegida(cmd, payload) {
       if (v.tipo === 'carpeta-indecidible' && BORRAN_O_MUEVEN.has(prog)) return motivoIndecidible(raw, r.reason);
     }
     for (const p of r.patterns) {
-      if (enCasaDePrueba(p, cwd)) continue;
+      if (enCasaDePrueba(p, cwd) || enLaboratorioDelPase(p, cwd)) continue;
       const texto = sp.patternToLiteral(p);
       const m = MENCION_PROTEGIDA.exec(texto);
       // el programa de python o node que sólo lee lo que nombra (sin abrir para escribir, borrar, mover ni correr otra
