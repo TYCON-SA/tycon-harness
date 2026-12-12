@@ -190,7 +190,7 @@ const TOPE_RETOMAS_DELEGADAS = 2;
 function claveDelRepo(repo) {
   if (!repo) return null;
   try {
-    const r = require('child_process').spawnSync('git', ['-C', repo, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', timeout: 10000 });
+    const r = require('child_process').spawnSync('git', ['-C', repo, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', timeout: 10000, windowsHide: true });
     if (r.status === 0 && r.stdout.trim()) return fs.realpathSync(r.stdout.trim());
   } catch (_) { /* sigue con la ruta */ }
   try { return fs.realpathSync(repo); } catch (_) { return path.resolve(repo); }
