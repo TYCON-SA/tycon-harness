@@ -1773,6 +1773,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-950: la ejecución perdida que nadie tocó en 7 días se cierra sola, con una nota; nunca la de la sesión que corre el comando, y lo que no se puede leer cuenta como actividad.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/lost-run-auto-close.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.318: la ejecución perdida frena el cierre de turno una vez por turno, el cartel da comandos que andan en Windows y la consola frena borrar la carpeta de una ejecución abierta.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/lost-run-loop.test.js",

@@ -77,7 +77,8 @@ function listAllMarkers(currentSessionId) {
       if (stale) {
         // Auto-cleanup: skip nuestra propia sesión (safety) y borrar el resto.
         if (currentSessionId && m.sessionId === currentSessionId) continue;
-        // una ejecución perdida no se poda: sale sólo por la salida del dueño (no poder preguntar tampoco la poda)
+        // una ejecución perdida no se poda: sale por la salida del dueño, o se cierra sola tras días quieta desde la poda de
+        // marker.js (lib/marker-shared.js `cerrarPerdidasViejas`). No poder preguntar tampoco la poda
         // las rutas del marcador, absolutas contra su repo (lib/run-dir.js): sin repo no se puede mirar su copia en el repo,
         // y ante la duda no se poda (nunca la carpeta de esta sesión, que es de otro repo)
         const rutas = require('./lib/run-dir.js').rutasDeLaCorrida(m);

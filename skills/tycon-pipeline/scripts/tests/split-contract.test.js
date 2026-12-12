@@ -382,7 +382,10 @@ function correr(caso, scripts = SCRIPTS) {
   // lo que anota el chequeo de los controles del commit antes de revisar (lib/commit-checks-first.js): el árbol
   // que ya pasó, para no pagarlos dos veces. Lo cubre commit-checks-first.test.js
   const delChequeo = (k) => /[\\/]commit-checks-first[\\/]/.test(k);
-  for (const [k, v] of Object.entries(despues)) if (antes[k] !== v && !delChequeo(k)) cambiados[normalizar(k, m)] = normalizar(v, m);
+  // el sello de la barrida de las ejecuciones perdidas viejas, que corre desde la poda una vez por día
+  // (lib/marker-shared.js `cerrarPerdidasViejas`): no es de ningún subcomando. Lo cubre lost-run-auto-close.test.js
+  const delBarrido = (k) => /[\\/]lost-run-auto-close\.stamp$/.test(k);
+  for (const [k, v] of Object.entries(despues)) if (antes[k] !== v && !delChequeo(k) && !delBarrido(k)) cambiados[normalizar(k, m)] = normalizar(v, m);
   for (const k of Object.keys(antes)) if (!(k in despues)) cambiados[normalizar(k, m)] = '<BORRADO>';
   const out = { status: r.status, signal: r.signal || null, stdout: normalizar(r.stdout || '', m), stderr: normalizar(r.stderr || '', m), archivos: cambiados };
   fs.rmSync(m.raiz, { recursive: true, force: true });
