@@ -929,6 +929,32 @@ test('T19b RefsEnlazadas_SonDelCarril @T-985', () => {
   assert.strictEqual(saveBrake.mismaRamaQueElCarril(wt, e.prod), false);
 });
 
+// 🔴 Falla con (T-1006): en Linux sobre un disco que no distingue mayúsculas (WSL en /mnt/c), `WT/X` contra `wt/x`
+// salía como otra rama. Se compara sin mayúsculas en todas las plataformas: en un disco que sí las distingue, eso sólo
+// frena de más. Y la rama de ahora que llega a la del carril por una referencia simbólica (otra rama enlazada) es el carril.
+test('T19d RamaDelCarril_SinMayusculasEnLinux_YPorUnaReferenciaSimbolica @T-1006', () => {
+  const e = escenario('t19d');
+  const gemelo = path.join(e.raiz, 'gemelo');
+  execFileSync('git', ['init', '-q', '-b', 'main', gemelo]);
+  git(e.prod, 'checkout', '-q', '-b', 'wt/x');
+  fs.rmSync(path.join(gemelo, '.git', 'refs'), { recursive: true, force: true });
+  fs.symlinkSync(path.join(e.prod, '.git', 'refs'), path.join(gemelo, '.git', 'refs'));
+  fs.writeFileSync(path.join(gemelo, '.git', 'HEAD'), 'ref: refs/heads/WT/X\n');
+  const real = Object.getOwnPropertyDescriptor(process, 'platform');
+  try {
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    assert.strictEqual(saveBrake.mismaRamaQueElCarril(gemelo, e.prod), true, 'WT/X contra wt/x en Linux');
+  } finally { Object.defineProperty(process, 'platform', real); }
+  // otra rama del gemelo, propia, que apunta por una referencia simbólica a la del carril enlazada
+  const otro = path.join(e.raiz, 'otro');
+  execFileSync('git', ['init', '-q', '-b', 'main', otro]);
+  fs.mkdirSync(path.join(otro, '.git', 'refs', 'heads'), { recursive: true });
+  fs.symlinkSync(path.join(e.prod, '.git', 'refs', 'heads', 'wt'), path.join(otro, '.git', 'refs', 'heads', 'wt'));
+  fs.writeFileSync(path.join(otro, '.git', 'refs', 'heads', 'puente'), 'ref: refs/heads/wt/x\n');
+  fs.writeFileSync(path.join(otro, '.git', 'HEAD'), 'ref: refs/heads/puente\n');
+  assert.strictEqual(saveBrake.mismaRamaQueElCarril(otro, e.prod), true, 'por la referencia simbólica');
+});
+
 // 🔴 Falla con (T-985): con un carril abierto, el empuje de otro repo pasaba sin preguntar (fuera del carril pregunta), y
 // «esta máquina» no reconocía sus otros nombres (127.1, 0, 0.0.0.0, localhost.localdomain, el nombre del equipo).
 test('T19c EmpujeAjenoComoFuera_YLosNombresDeEstaMaquina @T-985', () => {

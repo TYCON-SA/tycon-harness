@@ -1893,8 +1893,9 @@ function decidirCarril({ command, cwd, sid, home }) {
 /**
  * ¿Un commit en `otro` movería la rama actual de `carril`? Compara dónde vive de verdad la referencia de la rama de cada
  * uno (la ruta real de su carpeta y su nombre): una carpeta con su propio .git y las referencias enlazadas a las del
- * carril, o un árbol de trabajo forzado sobre la misma rama, es el carril (T-985). Uno en otra rama, o sin rama, no. Si
- * git no contesta, se toma por el carril (cerrar en falla).
+ * carril, o un árbol de trabajo forzado sobre la misma rama, es el carril (T-985). La rama de ahora se lee resuelta
+ * (`symbolic-ref` sigue las referencias simbólicas): otra rama que apunta a la del carril también lo es. Uno en otra
+ * rama, o sin rama, no. Si git no contesta, se toma por el carril (cerrar en falla).
  */
 function mismaRamaQueElCarril(otro, carril) {
   const dondeVive = (repo) => {
@@ -1915,8 +1916,9 @@ function mismaRamaQueElCarril(otro, carril) {
       base = arriba;
     }
   };
-  // en un disco que no distingue mayúsculas (Mac, Windows), `refs/heads/WT/X` es la misma rama que `wt/x`
-  const igual = (x, y) => (['darwin', 'win32'].includes(process.platform) ? x.toLowerCase() === y.toLowerCase() : x === y);
+  // en un disco que no distingue mayúsculas, `refs/heads/WT/X` es la misma rama que `wt/x`: también en Linux (WSL sobre
+  // /mnt/c), así que se compara sin mayúsculas en todas (T-1006). En un disco que sí las distingue, sólo frena de más
+  const igual = (x, y) => x.toLowerCase() === y.toLowerCase();
   try {
     const a = dondeVive(otro);
     const b = dondeVive(carril);
