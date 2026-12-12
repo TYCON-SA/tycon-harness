@@ -446,7 +446,7 @@ function esPapeleoDeLaLista(lista, abs, raiz, rel) {
 
 /**
  * ¿`abs` es la prueba de un archivo de la lista? En el mismo repo, en una carpeta de pruebas (o con nombre de prueba) y
- * con el nombre del archivo: `x.test.js`, `x.spec.ts`, `test_x.py` o `x_test.go` de un `x.<ext>` de la lista.
+ * con el nombre del archivo: `x.test.js`, `x.spec.ts`, `test_x.py`, `test-x.js` o `x_test.go` de un `x.<ext>` de la lista.
  */
 function esPruebaDe(lista, abs, raiz) {
   if (!raiz) return false;
@@ -462,8 +462,8 @@ function esPruebaDe(lista, abs, raiz) {
     const stem = path.basename(f).replace(/\.[^.]+$/, '');
     if (!stem) return false;
     const s = escapar(stem);
-    // x.test.js, x.spec.ts, test_x.py, x_test.go, y la de .NET: XTests.cs o XTest.cs
-    const re = new RegExp(`^(?:${s}\\.(?:test|spec)\\.[^.]+|test_${s}\\.[^.]+|${s}_test\\.[^.]+|${s}Tests?\\.[^.]+${enTests ? `|${s}\\.[^.]+` : ''})$`, 'i');
+    // x.test.js, x.spec.ts, test_x.py, test-x.js, x_test.go, y la de .NET: XTests.cs o XTest.cs
+    const re = new RegExp(`^(?:${s}\\.(?:test|spec)\\.[^.]+|test[_-]${s}\\.[^.]+|${s}_test\\.[^.]+|${s}Tests?\\.[^.]+${enTests ? `|${s}\\.[^.]+` : ''})$`, 'i');
     return re.test(base);
   });
 }
