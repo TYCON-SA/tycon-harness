@@ -1327,22 +1327,22 @@ function sinForSession(palabras) {
 function historiaDelPedido(palabras, { cwd, casa, destino } = {}) {
   const story = palabras && palabras[1] === 'runtime-waiver' && palabras[2] && !String(palabras[2]).startsWith('-') ? String(palabras[2]) : null;
   if (!story) return null;
-  return rutaDelPedido(story, { cwd, casa, destino });
-}
-
-/**
- * Una ruta de un pedido resuelta como la lee el guion: absoluta, su ruta real; relativa, contra la carpeta de quien lo
- * pide y contra la del repo de la sesión destino, y sólo si las dos dan la misma ruta real. Si no existe o no coinciden,
- * null: la duda no tiene forma canónica.
- */
-function rutaDelPedido(ruta, { cwd, casa, destino } = {}) {
-  if (!ruta) return null;
-  if (path.isAbsolute(ruta)) return real(ruta);
+  if (path.isAbsolute(story)) return real(story);
   let m = null;
   try { m = casa === undefined || !destino ? null : marcadorEn(path.join(stateDir(casa), 'active', `${destino}.json`)); } catch (_) { m = null; }
   const bases = [...new Set([cwd || process.cwd(), (m && m.repoPath) || cwd || process.cwd()])];
-  const reales = bases.map((b) => real(path.resolve(b, ruta)));
+  const reales = bases.map((b) => real(path.resolve(b, story)));
   return reales.every((r) => r && r === reales[0]) ? reales[0] : null;
+}
+
+/**
+ * La carpeta de `--repo` de un pedido, resuelta como la lee el guion: contra la carpeta del pedido sola
+ * (`carpetaDelPedido`), por su ruta real; si no existe, la ruta resuelta tal cual (como una absoluta que no existe).
+ */
+function repoDelPedido(ruta, { cwd } = {}) {
+  if (!ruta) return null;
+  const abs = path.resolve(cwd || process.cwd(), ruta);
+  return real(abs) || abs;
 }
 
 /**
@@ -1355,7 +1355,7 @@ function rutaDelPedido(ruta, { cwd, casa, destino } = {}) {
  * adelante, un `--acs` con algo que no es un entero, una historia que no se resuelve) no tiene forma canónica: la duda
  * pregunta de nuevo.
  */
-function formaCanonica(palabras, { historia, ruta = null } = {}) {
+function formaCanonica(palabras, { historia, repo = null } = {}) {
   if (!Array.isArray(palabras) || !palabras.length) return null;
   const w = sinForSession(palabras.map(String));
   let k = 1;
@@ -1375,8 +1375,8 @@ function formaCanonica(palabras, { historia, ruta = null } = {}) {
     if (valor.startsWith('-')) return null;
     if (nombre === '--repo') {
       // la misma carpeta escrita relativa o absoluta es el mismo pedido: va su ruta real. Una relativa sin con qué
-      // resolverla (`ruta`, que da quien arma el cuadro con su carpeta), o que no se resuelve, no tiene forma canónica
-      const r = path.isAbsolute(valor) ? (real(valor) || valor) : (ruta ? ruta(valor) : null);
+      // resolverla (`repo`, que da quien arma el cuadro con su carpeta) no tiene forma canónica
+      const r = path.isAbsolute(valor) ? (real(valor) || valor) : (repo ? repo(valor) : null);
       if (!r) return null;
       pares.push([nombre, r]);
       k += 2;
@@ -1497,7 +1497,7 @@ function cuadroPara({ firma, comando, palabras, destino, cwd, casa, sesion, memo
   if (!s) return { error: `«${firma}» no es una firma` };
   const sinDestino = palabras ? sinForSession(palabras) : null;
   const literal = sinDestino ? [base(sinDestino[0]), ...sinDestino.slice(1)].join(' ') : String(comando).trim();
-  const canon = sinDestino ? formaCanonica(sinDestino, { historia: historiaDelPedido(sinDestino, { cwd, casa, destino }), ruta: (v) => rutaDelPedido(v, { cwd, casa, destino }) }) : null;
+  const canon = sinDestino ? formaCanonica(sinDestino, { historia: historiaDelPedido(sinDestino, { cwd, casa, destino }), repo: (v) => repoDelPedido(v, { cwd }) }) : null;
   // lo que entra en la pregunta: el pedido en su forma canónica, o el texto si no la tiene
   const texto = canon ? canon.join(' ') : literal;
   // y en la huella, con su marca: un click dado a un sello de antes (sobre el texto) no se toma, aunque el comando ya
@@ -3617,7 +3617,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, rutaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
+module.exports = { mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 

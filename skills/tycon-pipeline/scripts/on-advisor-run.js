@@ -174,9 +174,7 @@ function escribirRoster({ logPath, repo, story, sessionId, transcriptPath }) {
       try {
         const ft = require('./lib/frozen-tree.js');
         // la vuelta de la ejecución entera: con la vuelta partida, la congeló la sesión vieja
-        const sid = String(sessionId || '').replace(/[/\\]/g, '_');
-        const sesiones = require('./lib/advisor-round.js').sesionesDeLaEjecucion(m, sid);
-        const v = ft.ultimaVueltaDeLaEjecucion(require('./lib/state-dir.js').stateDir(require('os').homedir()), sesiones, 'revisores', { desde: m && m.startedAt, story: m && m.storyId != null ? m.storyId : story });
+        const v = ft.ultimaVueltaDelMarcador(require('./lib/state-dir.js').stateDir(require('os').homedir()), m, String(sessionId || '').replace(/[/\\]/g, '_'), 'revisores');
         const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
         const delRepo = v && (v.repos || []).find((r) => real(r.repo) === real(repo));
         if (delRepo) treeSha = delRepo.tree;

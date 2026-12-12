@@ -318,6 +318,14 @@ test('T40 RepoRelativoYAbsoluto_MismaFormaCanonica (T-933) — la carpeta va por
   assert.ok(!abs.error && !rel.error, abs.error || rel.error);
   assert.strictEqual(rel.sello, abs.sello);
   assert.strictEqual(rel.pregunta, abs.pregunta);
+  // con una ejecución abierta en la sesión destino, la carpeta se resuelve igual: contra la del pedido, no la del repo
+  // de la ejecución (como la lee el guion)
+  const activo = path.join(casa, '.claude', '.tycon-pipeline', 'active');
+  fs.mkdirSync(activo, { recursive: true });
+  fs.writeFileSync(path.join(activo, 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '1.1', repoPath: path.join(padre, 'repo-x') }));
+  const conEjecucion = cuadroDe(casa, 'browser-test', `node ${E2E} prepare --repo repo-x --story s.md`, padre);
+  assert.ok(!conEjecucion.error, conEjecucion.error);
+  assert.strictEqual(conEjecucion.sello, abs.sello, 'con la ejecución abierta, el mismo cuadro que la absoluta');
   // sin con qué resolverla, una carpeta relativa no tiene forma canónica; la absoluta sí, por su ruta real
   assert.strictEqual(ow.formaCanonica(ow.canonica(`node ${E2E} prepare --repo repo-x --story s.md`)), null);
   assert.ok(ow.formaCanonica(ow.canonica(`node ${E2E} prepare --repo ${path.join(padre, 'repo-x')} --story s.md`)).includes(path.join(padre, 'repo-x')));

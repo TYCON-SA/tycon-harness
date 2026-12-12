@@ -479,3 +479,18 @@ test('T15 MarcaDeRondaSinHistoria_DespuesDePasarAOtra_NoEntra (T-933)', () => {
   const r = ronda.lineasDeLaEjecucion({ marker: { startedAt: ARRANQUE, storyId: '1.1', adoptedFrom: 'a' }, sid: 'b', dir });
   assert.deepStrictEqual(r.lineas.map((d) => d.ts), [H(12), H(20)], 'la de antes de pasar a otra historia entra; la de después, no');
 });
+
+// 🔴 Falla con: la vuelta congelada se buscaba sólo en la sesión actual; con la vuelta sellada por la sesión vieja, la
+// foto al lanzar de la nueva decía «la vuelta 1 no tiene su sello» y el registro de autoría llevaba otro sello (T-933)
+test('T16 FotoAlLanzar_VueltaSelladaPorLaSesionVieja_LaEncuentra (T-933)', () => {
+  const L = laboratorio('s-933s-b', { marcador: { adoptedFrom: 's-933s-a' }, registros: vueltaPartida('s-933s-a', 's-933s-b') });
+  const git = (...a) => execFileSync('git', ['-C', L.repo, ...a], { encoding: 'utf8', windowsHide: true, env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'x');
+  const v = FROZEN.sealAndFreeze({ stateDir: L.estado, sid: 's-933s-a', etiqueta: 'rev-iter1', repos: [L.repo], story: '1.1' });
+  assert.ok(!v.error, v.error);
+  const r = spawnSync(process.execPath, [MARKER, 'snapshot-iter', '1', '--at-launch'], { cwd: L.repo, encoding: 'utf8', env: ambiente(L.home, 's-933s-b'), input: '', timeout: 60000, windowsHide: true });
+  assert.strictEqual(r.status, 0, salida(r));
+  assert.match(r.stdout, /al-lanzar/);
+});

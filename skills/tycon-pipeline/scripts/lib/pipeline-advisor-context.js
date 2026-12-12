@@ -839,8 +839,11 @@ function cambiosDesdeLoRevisado({ storyId, repoAbs, args, etiqueta = null, sello
     const ft = require('./frozen-tree.js');
     const sid = sessionIdFileKey();
     // con `etiqueta`, la vuelta sellada de esa ronda; si no, la última sellada
+    // sin `etiqueta`, la de la ejecución: con la vuelta partida entre dos sesiones, la congeló la sesión vieja
+    let delMarcador = null;
+    try { delMarcador = readSessionMarkerStrict().marcador; } catch (_) { delMarcador = null; }
     const v = etiqueta ? ft.vueltas(stateDirOf(os.homedir()), sid).filter((x) => x.tipo === 'revisores' && x.etiqueta === etiqueta).pop() || null
-      : ft.ultimaVuelta(stateDirOf(os.homedir()), sid, 'revisores');
+      : ft.ultimaVueltaDelMarcador(stateDirOf(os.homedir()), delMarcador, sid, 'revisores');
     if (!v || !(v.repos || []).length) return { vacio: false, sinMedir: true, motivo: 'no hay una vuelta sellada con qué comparar' };
     if (v.story !== undefined && v.story !== null && String(v.story) !== String(storyId)) return { vacio: false, sinMedir: true, motivo: 'la última vuelta sellada es de otra historia' };
     // con `sellosVistos` (los de la foto al lanzar), la vuelta sellada tiene que ser la que leyeron los revisores
