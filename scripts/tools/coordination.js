@@ -4637,7 +4637,7 @@ function openNow(opts) {
   const s = capCheck({ ...opts, home, env, now });
   // Sin leer todo no se sabe el tope ni qué nombres están tomados: no se abre a ciegas.
   if (s.problems.length) return no(`No pude leer todo el estado de la máquina (${s.problems[0]}): no la abrí.`);
-  const live = [...sessionsBySid(path.join(claudeDir(home), 'sessions'), [], path.join(claudeDir(home), 'projects')).values()].filter((x) => x.alive);
+  const live = [...sessionsBySid(path.join(claudeDir(home), 'sessions'), [], path.join(claudeDir(home), 'projects')).entries()].map(([sid, x]) => ({ ...x, sid })).filter((x) => x.alive);
   const taken = new Set(live.filter((x) => x.name).map((x) => x.name));
   const openedProblems = [];
   for (const o of recentOpened(home, now, openedProblems)) taken.add(o.name);
@@ -4709,6 +4709,16 @@ function openNow(opts) {
   let slot = null;
   let copy = null;
   let preferred = false;
+  // dos sesiones en la misma carpeta no: un puesto suelto con una sesión viva adentro no se da, con --slot o sin él; la
+  // que lo soltó pudo volver a trabajar ahí sin rama, y cambiarle la rama le saca su commit sin empujar (T-1009). La que
+  // lo soltó y tiene otro puesto tomado no cuenta: su carpeta sigue siendo la de arranque, pero trabaja en el otro, como
+  // lo lee el freno de git (live-sessions.js, soltaronElPuesto)
+  const busy = (p) => {
+    const aca = live.filter((x) => x.cwd && realDir(x.cwd) === realDir(p));
+    if (!aca.length) return false;
+    const soltaron = require(path.join(__dirname, '..', 'lib', 'live-sessions.js')).soltaronElPuesto(realDir(p), home, []);
+    return aca.some((x) => !soltaron.has(x.sid));
+  };
   if (opts.repo) {
     if (!path.isAbsolute(opts.repo)) return no('El repo va con su ruta absoluta: no la abrí.');
     const noLauncher = pickLauncher();
@@ -4719,15 +4729,14 @@ function openNow(opts) {
       if (!u.ok) return no(u.message);
       ({ slot, copy } = u);
     } else if (opts.slot) {
-      const tk = workSlots.take({ home, env, arnes: opts.arnes, repo: opts.repo, branch, owner: { name } });
+      const tk = workSlots.take({ home, env, arnes: opts.arnes, repo: opts.repo, branch, busy, owner: { name } });
       if (!tk.ok) return no(`${tk.message.replace(/\.$/, '')}; no la abrí.`);
       slot = tk;
     } else {
       // sólo un puesto que ya está, que Claude Code ya aceptó y sin una sesión viva adentro (la que lo usó pudo quedar
       // abierta); si no hay o no se pudo tomar, la copia de siempre
       const tc = workSlots.trustCheck({ home, env });
-      const ocupadas = new Set(live.filter((x) => x.cwd).map((x) => realDir(x.cwd)));
-      const trusted = tc.trusted ? (p) => tc.trusted(p) && !ocupadas.has(realDir(p)) : null;
+      const trusted = tc.trusted ? (p) => tc.trusted(p) && !busy(p) : null;
       const tk = trusted ? workSlots.take({ home, env, arnes: opts.arnes, repo: opts.repo, branch, trusted, owner: { name } }) : null;
       if (tk && tk.ok) {
         slot = tk;
