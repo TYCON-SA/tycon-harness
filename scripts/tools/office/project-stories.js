@@ -2,6 +2,7 @@
 'use strict';
 // el piso de Node: con uno viejo, este guion se vuelve a lanzar con el Node del arnés o lo dice en una línea
 if (require.main === module) { try { require('../../lib/node-floor.js').guard(); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
+if (require.main === module) try { require('../../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 /*
  * project-stories.js — los pendientes de cada proyecto donde trabajaste esta semana, para la oficina.
  * Casos: scripts/tests/office-project-stories.test.js y scripts/tests/office-project-stories-live.smoke.js

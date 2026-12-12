@@ -27,6 +27,7 @@
  * El reloj adelantado: Node, con un `--require` en NODE_OPTIONS (lo heredan los procesos de Node que lance la suite), y
  * el `date` del shell, con uno de mentira primero en el PATH. Git y los demás programas siguen con la fecha real.
  */
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');

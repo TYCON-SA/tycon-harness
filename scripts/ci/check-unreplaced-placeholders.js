@@ -32,6 +32,7 @@
 // saltea esa carpeta por nombre, y también cualquier ruta que el llamador excluya con --exclude
 // (el nombre viejo en castellano sigue andando hasta el retiro).
 
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const { esRutaDelArnes } = require('../lib/harness-repo.js');

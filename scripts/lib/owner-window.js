@@ -2620,7 +2620,13 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   if (sesionNombrada(guion, can && can.palabras) !== null && pedida !== null && pedida !== destino) {
     return negar(`el comando nombra la sesión ${una(destino, 80)} y --for-session ${una(pedida, 80)}: van con la misma sesión`, pendientes);
   }
-  if (destino === SIN_SESION && destino !== sesion) return negar(NO_ES_SESION, pendientes);
+  // el nombre de una sesión sin mirar mayúsculas (T-1006): en un disco que no las distingue, `SES` y `ses` son el mismo
+  // marcador. La propia escrita de otra forma entraría por el camino de «otra sesión» (la delegación, el cuadro para
+  // otra), y «_NOSESSION» pasaría como una sesión: se niegan, con el nombre como va
+  if (destino.toLowerCase() === SIN_SESION && destino !== sesion) return negar(NO_ES_SESION, pendientes);
+  if (destino !== sesion && destino.toLowerCase() === String(sesion || '').toLowerCase()) {
+    return negar(`la sesión que nombra el comando (${una(destino, 80)}) es la tuya (${una(sesion, 80)}) escrita con otras mayúsculas: escribila igual que la tuya y repetí el comando`, pendientes);
+  }
   paraTerminal = destino;
   // una firma sobre un archivo que pidió otra sesión, repetida sin --for-session: se niega antes de pedir la ventana o el
   // cuadro, con el comando que sí le sirve a la sesión dueña
@@ -3550,7 +3556,15 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
   if (propia === '_nosession') propia = null;
   const i = argv.indexOf('--for-session');
   const pedida = i >= 0 ? argv[i + 1] : null;
-  if (pedida === SIN_SESION) return { codigo: 1, motivo: NO_ES_SESION };
+  // sin mirar mayúsculas, como el freno (T-1006): en un disco que no las distingue son el mismo marcador. La pedida con
+  // --for-session y la que nombra el comando (clear-session <sesión>)
+  for (const [nombre, como] of [[pedida, `--for-session ${pedida}`], [sesionNombrada(firma, argv), `la sesión ${sesionNombrada(firma, argv)}`]]) {
+    if (nombre === null || nombre === undefined) continue;
+    if (String(nombre).toLowerCase() === SIN_SESION) return { codigo: 1, motivo: NO_ES_SESION };
+    if (propia && nombre !== propia && String(nombre).toLowerCase() === String(propia).toLowerCase()) {
+      return { codigo: 1, motivo: `${como} es esta sesión (${propia}) escrita con otras mayúsculas: escribila igual` };
+    }
+  }
   // otra sesión, sólo para las firmas que el catálogo marca así: la firma la pide la sesión propia para la pedida
   const s = firmaDe(firma);
   if (pedida && propia && pedida !== propia && !(s && s.otherSession === 'yes')) {
@@ -3657,7 +3671,7 @@ function fijarDestino({ r, propia, necesitaMarcador = false, leerMarcador, casa,
   // sin sesión (ni propia ni pedida) el guion sigue como estaba: no hay a qué sesión pasar
   if (!destino) return { codigo: 0, destino: null, constancia: { via: r && r.via } };
   // «sin sesión» como destino pasaría sin comparar la corrida que vio el dueño
-  if (destino === SIN_SESION) return { codigo: 2, motivo: NO_ES_SESION };
+  if (String(destino).toLowerCase() === SIN_SESION) return { codigo: 2, motivo: NO_ES_SESION };
   if (!SESION.test(destino)) return { codigo: 2, motivo: 'la sesión destino de la firma no se puede leer' };
   const leer = leerMarcador || ((sid) => marcadorEn(path.join(stateDir(casa === undefined ? casaDeLaCuenta() : casa), 'active', `${sid}.json`)));
   let hoy;

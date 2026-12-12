@@ -7,6 +7,7 @@
 //   · la ventana nueva de `approve --terminal`: el guion de bash le pasa su programa a node por la entrada estándar, y en
 //     la ventana la entrada tiene que ser la consola, donde se escriben las tres palabras.
 // Deja el ambiente como lo deja el guion de bash antes de lanzar el programa.
+try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const Module = require('module');

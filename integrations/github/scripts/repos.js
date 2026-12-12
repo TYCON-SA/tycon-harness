@@ -19,6 +19,7 @@
 // `installation/repositories`.
 // Cada git lleva la cabecera en su entorno (GIT_CONFIG_*), nunca en los argumentos: ahí la vería cualquier proceso.
 
+if (require.main === module) try { require('../../../scripts/lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');

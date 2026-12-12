@@ -1952,8 +1952,9 @@ function decidirCarril({ command, cwd, sid, home }) {
 /**
  * ¿Un commit en `otro` movería la rama actual de `carril`? Compara dónde vive de verdad la referencia de la rama de cada
  * uno (la ruta real de su carpeta y su nombre): una carpeta con su propio .git y las referencias enlazadas a las del
- * carril, o un árbol de trabajo forzado sobre la misma rama, es el carril (T-985). Uno en otra rama, o sin rama, no. Si
- * git no contesta, se toma por el carril (cerrar en falla).
+ * carril, o un árbol de trabajo forzado sobre la misma rama, es el carril (T-985). La rama de ahora se lee resuelta
+ * (`symbolic-ref` sigue las referencias simbólicas): otra rama que apunta a la del carril también lo es. Uno en otra
+ * rama, o sin rama, no. Si git no contesta, se toma por el carril (cerrar en falla).
  */
 function mismaRamaQueElCarril(otro, carril) {
   const dondeVive = (repo) => {
@@ -1963,24 +1964,81 @@ function mismaRamaQueElCarril(otro, carril) {
     if (h.status !== 0 || !h.stdout.trim()) throw new Error(`git symbolic-ref no contestó en ${repo}`);
     const r = sp('git', ['-C', repo, 'rev-parse', '--path-format=absolute', '--git-path', h.stdout.trim()], { encoding: 'utf8', timeout: 10000, windowsHide: true });
     if (r.status !== 0 || !r.stdout.trim()) throw new Error(`git rev-parse no contestó en ${repo}`);
-    // la ruta real del antepasado más cercano que existe: una rama con barra empaquetada no tiene su carpeta suelta
-    let base = r.stdout.trim();
-    const resto = [];
-    for (;;) {
-      try { return path.join(fs.realpathSync(base), ...resto.reverse()); } catch (_) { /* sube */ }
-      const arriba = path.dirname(base);
-      if (arriba === base) return path.join(base, ...resto.reverse());
-      resto.push(path.basename(base));
-      base = arriba;
-    }
+    return lugarEnElDisco(r.stdout.trim());
   };
-  // en un disco que no distingue mayúsculas (Mac, Windows), `refs/heads/WT/X` es la misma rama que `wt/x`
-  const igual = (x, y) => (['darwin', 'win32'].includes(process.platform) ? x.toLowerCase() === y.toLowerCase() : x === y);
   try {
     const a = dondeVive(otro);
     const b = dondeVive(carril);
-    return a !== null && b !== null && igual(a, b);
+    return a !== null && b !== null && mismoLugarEnElDisco(a, b);
   } catch (_) { return true; }
+}
+
+/**
+ * Dónde vive una ruta en el disco: el antepasado más cercano que existe (su ruta real y su identidad, dispositivo e
+ * inodo) y lo que falta debajo. Una rama con barra empaquetada no tiene su carpeta suelta. `{ base, ino, resto }`.
+ */
+function lugarEnElDisco(ruta) {
+  let base = ruta;
+  const resto = [];
+  for (;;) {
+    try {
+      const real = fs.realpathSync(base);
+      const st = fs.statSync(real);
+      return { base: real, ino: `${st.dev}:${st.ino}`, resto: resto.reverse() };
+    } catch (_) { /* sube */ }
+    const arriba = path.dirname(base);
+    if (arriba === base) return { base, ino: null, resto: resto.reverse() };
+    resto.push(path.basename(base));
+    base = arriba;
+  }
+}
+
+/**
+ * ¿El disco no distingue mayúsculas en la carpeta `dir`? Su nombre con otras mayúsculas lleva a la misma carpeta. Una
+ * carpeta sin letras (`2024/`) lo pregunta a la de más arriba que las tenga; sin ninguna, decide la plataforma.
+ */
+function discoSinMayusculas(dir) {
+  for (let d = dir; ; d = path.dirname(d)) {
+    const nombre = path.basename(d);
+    const otro = nombre === nombre.toUpperCase() ? nombre.toLowerCase() : nombre.toUpperCase();
+    if (otro !== nombre) {
+      try {
+        const a = fs.statSync(d);
+        const b = fs.statSync(path.join(path.dirname(d), otro));
+        return a.dev === b.dev && a.ino === b.ino;
+      } catch (_) { return false; }
+    }
+    if (path.dirname(d) === d) return ['darwin', 'win32'].includes(process.platform);
+  }
+}
+
+/**
+ * ¿Dos lugares de `lugarEnElDisco` son el mismo archivo? Si los dos existen, el mismo dispositivo e inodo: así se ven igual
+ * que el disco otras mayúsculas, la ſ larga o una letra compuesta de otra forma (T-1006). Si falta algo, se suben los dos
+ * al mismo nivel: la misma carpeta, y lo que falta igual; sin mayúsculas sólo donde el disco no las distingue (en uno que
+ * sí, `WT/X` y `wt/x` son dos ramas), y sin la forma de las letras compuestas en Mac.
+ */
+function mismoLugarEnElDisco(a, b, { insensible = discoSinMayusculas } = {}) {
+  if (!a.resto.length && !b.resto.length) return a.ino !== null ? a.ino === b.ino : a.base === b.base;
+  const subir = (x, n) => {
+    let { base } = x;
+    const resto = [...x.resto];
+    for (let k = 0; k < n; k++) { resto.unshift(path.basename(base)); base = path.dirname(base); }
+    let ino = x.ino;
+    if (n) { try { const st = fs.statSync(base); ino = `${st.dev}:${st.ino}`; } catch (_) { ino = null; } }
+    return { base, ino, resto };
+  };
+  const largo = Math.max(a.resto.length, b.resto.length);
+  const x = subir(a, largo - a.resto.length);
+  const y = subir(b, largo - b.resto.length);
+  const mismaCarpeta = x.ino !== null ? x.ino === y.ino : x.base === y.base;
+  if (!mismaCarpeta) return false;
+  const sin = insensible(x.base);
+  const forma = (t) => {
+    const n = sin || process.platform === 'darwin' ? t.normalize('NFC') : t;
+    return sin ? n.toUpperCase().toLowerCase() : n;
+  };
+  return x.resto.every((t, k) => forma(t) === forma(y.resto[k]));
 }
 
 /**
@@ -2682,4 +2740,4 @@ function configGlobal(comando) {
   return { firma: true, cambio: `git config${m[1].replace(/[ \t]+/g, ' ')}` };
 }
 
-module.exports = { mismaRamaQueElCarril, configGlobal, cargarEsSensible, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };
+module.exports = { mismaRamaQueElCarril, mismoLugarEnElDisco, discoSinMayusculas, configGlobal, cargarEsSensible, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };

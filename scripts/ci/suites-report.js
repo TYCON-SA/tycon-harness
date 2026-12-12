@@ -63,6 +63,7 @@
  * Red: scripts/tests/suites-report.test.sh · scripts/tests/legacy-names-c3.test.js (T42)
  */
 'use strict';
+try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const { sanear } = require('../metrics/tokens-digest.js');

@@ -18,6 +18,7 @@
  * Nada lee `process.platform` por su cuenta: la plataforma, el `execFileSync`, el disco y la búsqueda del bash se
  * inyectan (`ctx`). `tests/tooling-portable.test.js` recorre cada rama con Windows de mentira.
  */
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 
