@@ -378,10 +378,10 @@ function leer(comando) {
 const LECTORES_DE_SALIDA = new Set(['jq', 'grep', 'egrep', 'fgrep', 'rg', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'cat', 'column']);
 /**
  * ¿Alguna tubería del comando (`|` o `|&`) manda la salida a algo que no es un lector de la lista, escrito tal cual?
- * Lo lee el lector común (`leerComando` de shell-parse.js, U1c): cada comando que corre dice si recibe por la tubería la
- * salida de la etapa de antes (`porTuberia`), también adentro de una sustitución entre comillas (`x="$(gh … | bash)"`),
- * de un grupo o de una subshell (`| { bash; }`). El patrón de un `case` (`MERGED*|CLOSED*)`) no es una tubería (T-979).
- * El que recibe se mira por su primera palabra como está escrita: sin comillas, `$`, barras ni comodines, y de la lista.
+ * Lo lee el lector común (`leerComando` de shell-parse.js, U1c): entrega cada etapa que recibe por la tubería la salida
+ * de la de antes (`etapasPorTuberia`), también adentro de una sustitución entre comillas (`x="$(gh … | bash)"`). El
+ * patrón de un `case` (`MERGED*|CLOSED*)`) no es una tubería (T-979). La etapa que recibe se mira por su primera palabra
+ * como está escrita: sin comillas, `$`, barras ni comodines, y de la lista; lo mismo que decidía el freno de antes.
  */
 function salidaAOtroPrograma(cmd) {
   // la salida corrida sin tubería a la vista: una sustitución de proceso (`> >(bash)`, `bash <(…)`), `eval`, `source`,
@@ -393,25 +393,29 @@ function salidaAOtroPrograma(cmd) {
   return ['operador', 'comillas'].some((lectura) => SP.conLectura(lectura, () => salidaAOtroProgramaCon(cmd)));
 }
 
-// Una sustitución en una redirección (`2>$(bash)`) o en el subíndice de una asignación (`A[$(bash)]=1`): si va en la
-// etapa que recibe la tubería, corre con la misma entrada, y el lector común no dice a qué etapa pertenece. Se mira en el
-// texto entero cuando hay una tubería: de más, nunca de menos (revisión de Fable de U1c). El subíndice lo tapa este
-// freno porque el lector común no ve esa sustitución: se va con T-998, cuando el lector la lea
-const SUSTITUCION_FUERA_DEL_PROGRAMA = /[<>]&?\s*(?:\$\(|`)|\[[^\]]*(?:\$\(|`)/;
-
-/** `salidaAOtroPrograma` con la lectura de heredocs en curso. */
+/**
+ * `salidaAOtroPrograma` con la lectura de heredocs en curso. Cada etapa que recibe una tubería (`etapasPorTuberia` del
+ * lector común, también la que no es un comando simple) tiene que empezar por su programa: la primera palabra escrita
+ * es un lector de la lista, sin nada delante. Una redirección (`| 2>"$(bash)" cat`, `| <<EOF cat`), una asignación
+ * (`| PATH=/tmp/e jq .`, `| A[$(bash)]=1 cat`), un grupo o una palabra reservada (`| { …; }`, `| for …`, `| case …`)
+ * delante del programa frena (pase adversarial y revisión de Fable de U1c).
+ */
 function salidaAOtroProgramaCon(cmd) {
   let l;
   try { l = SP.leerComando(cmd, { cwd: null }); } catch (_) { return true; }   // lo que no se pudo leer no se dio por leído
   // un comando que no se pudo partir o que va más hondo de lo que el lector sigue: puede tener tuberías que no se vieron
   if (l.dudas.some((d) => /no se pudo partir|niveles de comandos/.test(d))) return true;
-  if (l.comandos.some((c) => c.porTuberia) && SUSTITUCION_FUERA_DEL_PROGRAMA.test(cmd)) return true;
-  return l.comandos.some((c) => {
-    if (!c.porTuberia) return false;
-    // una sustitución en una asignación de adelante (`| A=$(bash) cat`) corre con la misma entrada (revisión de Fable)
-    if ((c.asignaciones || []).some((a) => /\$\(|`|[<>]\(/.test(String(a.valor)))) return true;
-    const prog = (c.crudas || [])[0];
-    return !prog || !/^[A-Za-z0-9_./-]+$/.test(prog) || !LECTORES_DE_SALIDA.has(nombreDe(prog));
+  // un comando que recibe y no tiene su etapa: el lector no la entregó, y no se da por leída
+  if (l.comandos.some((c) => c.porTuberia) && !(l.etapasPorTuberia || []).length) return true;
+  return (l.etapasPorTuberia || []).some((e) => {
+    let items;
+    try { items = SP.lexWords(String(e.texto || '')); } catch (_) { return true; }
+    const primera = items[0];
+    if (!primera || primera.type !== 'word') return true;
+    const prog = String(primera.raw);
+    if (!/^[A-Za-z0-9_./-]+$/.test(prog) || !LECTORES_DE_SALIDA.has(nombreDe(prog))) return true;
+    // una sustitución en una redirección de la misma etapa (`| cat >$(sh)`) corre con la misma entrada
+    return items.some((it, k) => it.type === 'redir' && items[k + 1] && /\$\(|`/.test(String(items[k + 1].raw)));
   });
 }
 

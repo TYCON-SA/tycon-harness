@@ -753,10 +753,29 @@ test('T35 SalidaAUnaTerminal_DesdeLaEtapaQueRecibe_SigueFrenando — segunda rev
     `${G} | 2>$(bash) cat`,
     `${G} | cat >\`sh\``,
     `${G} | A[$(bash)]=1 cat`,
+    // tercera mirada de Fable: lo que va delante del programa, aunque no vaya pegado al operador
+    `${G} | 2>"$(bash)" cat`,
+    `${G} | >|$(bash) cat`,
+    `${G} | >x$(bash) cat`,
+    `${G} | <<EOF cat\n$(bash)\nEOF`,
+    // el pase adversarial: el cuerpo de un for, un select o un case que recibe, y una asignación sin sustitución
+    `${G} | for x in a; do bash; done`,
+    `${G} | case x in x) bash;; esac`,
+    `${G} | select a in 1; do bash; done`,
+    `${G} | for ((i=0;i<1;i++)); do bash; done`,
+    `${G} | PATH=/tmp/e jq .`,
+    `${G} | LD_PRELOAD=/tmp/e.so cat`,
   ]) {
     const l = leer(cmd);
     assert.ok(l.length > 0 && l.every((x) => x.ilegible), `${cmd}: ${JSON.stringify(l)}`);
   }
-  // la consulta de lectura con su tubería a un lector y sin sustituciones sigue pasando
-  assert.ok(leer(`${G} | head -1 2>/dev/null`).every((x) => !x.ilegible));
+  // la consulta de lectura con su tubería a un lector sigue pasando, también adentro de una prueba `[ … ]` y con un
+  // `$((…))` entre comillas de jq (frenaban de más con la regex de antes)
+  const H = 'gh pr view 5 -R acme/arnes --json mergeStateStatus';
+  for (const cmd of [
+    `${G} | head -1 2>/dev/null`,
+    `if [[ $(${H} | jq -r .state) == MERGED ]]; then echo ok; fi`,
+    `[ "$(${H} | tr -d '\\n')" = MERGED ] && echo ok`,
+    `${H} | jq '.[$((1))]'`,
+  ]) assert.ok(leer(cmd).every((x) => !x.ilegible), cmd);
 });

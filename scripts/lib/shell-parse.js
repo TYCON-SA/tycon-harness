@@ -2021,6 +2021,9 @@ function posicionesFueraDeComillas(texto) {
 //   · `copias`: `cp`, `mv`, `install` y `ln`, `{ desde: [...], hasta, como }`, con sus rutas como en `escrituras`.
 //   · `escritoYCorrido`: los archivos que el comando escribe y después corre, siguiendo un `mv` o un `cp` del medio y
 //     la misma carpeta nombrada como `/tmp` o `/private/tmp`: `{ ruta, nombre, escritura, corrido }`.
+//   · `etapasPorTuberia`: cada etapa que recibe por `|` o `|&` la salida de la anterior, `{ texto, via }`, con su texto
+//     como está escrito (con sus redirecciones y asignaciones de adelante). Trae también la que no es un comando simple
+//     (`| { …; }`, `| while …`, `| for …`, `| case …`), que no deja un comando con `porTuberia`.
 //   · `dudas`: lo que no se pudo leer (una variable que el comando no define donde va un programa o un texto que corre).
 //     Un freno trata una duda como «no sé», nunca como «nada».
 // No ejecuta nada ni mira el disco.
@@ -2185,7 +2188,7 @@ function leerComando(cmd, opciones) {
   if (env.HOME === undefined) env.HOME = home;
   const est = {
     home, carpeta: cwd, paso: 0, ctx: { vars: {}, arrays: {}, env, home, budget: new ExpansionBudget() },
-    comandos: [], textos: [], escrituras: [], corridos: [], copias: [], dudas: [],
+    comandos: [], textos: [], escrituras: [], corridos: [], copias: [], dudas: [], etapasPorTuberia: [],
     yaCorrio: new Set(),                                  // textos que algo corrió como comandos: no son texto
   };
   leerTexto(String(cmd || ''), 'directo', 0, est);
@@ -2195,7 +2198,7 @@ function leerComando(cmd, opciones) {
     if (x.corrido.porShell && typeof x.escritura.texto === 'string') leerTexto(x.escritura.texto, 'escrito', 1, est);
   }
   const { comandos, escrituras, corridos, copias } = est;
-  return { comandos, textos: [...new Set(est.textos)].filter((t) => !est.yaCorrio.has(t)), escrituras, corridos, copias, escritoYCorrido, dudas: [...new Set(est.dudas)] };
+  return { comandos, textos: [...new Set(est.textos)].filter((t) => !est.yaCorrio.has(t)), escrituras, corridos, copias, escritoYCorrido, dudas: [...new Set(est.dudas)], etapasPorTuberia: est.etapasPorTuberia };
 }
 
 /**
@@ -2248,6 +2251,7 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos) {
   let anterior = null;
   for (let k = 0; k < segs.length; k++) {
     const porTuberia = k > 0 && segs[k - 1].sep === '|';
+    if (porTuberia) est.etapasPorTuberia.push({ texto: segs[k].texto, via });
     // lo que imprime la etapa de antes, o «no se sabe» (`curl … | bash`): nunca «nada»
     const entrada = porTuberia ? (anterior && anterior.imprime) || { texto: null } : null;
     const trasCd = est.trasCdQuePuedeFallar;
