@@ -630,7 +630,7 @@ function main(argv, env = process.env) {
       else console.error(`[suites.json] ⚠️  ${name}: «gate_only_when_touching» no es una lista de «<carpeta>/**» (${JSON.stringify(g)}) — no la difiero`);
     }
     return { idx, ruta, name, exclusive, gate, fromSkills: s.raiz === 'agent-skills', entrada: { raiz: s.raiz, ruta: s.ruta },
-      portable: Array.isArray(s.requiere) && s.requiere.length === 0 };
+      portable: Array.isArray(s.requiere) && s.requiere.length === 0, requiere: Array.isArray(s.requiere) ? s.requiere : [] };
   });
 
   const resumen = { corridas: 0, verdes: 0, fallas: [], ausentes: [], suites: [], workers, nucleos: maquina.nucleos, carga: maquina.carga, esperas: { veces: 0, ms: 0 }, wall_ms: 0, deferred_suites: [], unmeasured_suites: [], skills_root: skillsRoot, ...(light ? { light: true } : {}),
@@ -1040,6 +1040,37 @@ function main(argv, env = process.env) {
     });
   };
 
+  // Ninguna suite ve la configuración de git ni la carpeta de repos de quien corre (T-964), salvo las que las piden a
+  // propósito. Con la máquina, el resultado dependía de quién corría: un clon «harness» en su carpeta de repos daba 7
+  // rojas en stuck-pr-notice, y sus ganchos de git (los del arnés instalado) frenaban los commits de las suites que
+  // corren con la HOME real. Cada suite recibe una configuración global propia (sin ganchos, con una identidad fija y
+  // sin mantenimiento de fondo) y una carpeta de repos vacía. La configuración del repo de juguete sigue mandando
+  // sobre la global: las suites que prueban ganchos de un repo los siguen viendo. Quedan con la de la máquina las que
+  // declaran `repos-del-equipo` (miden esos repos), `red` o `ado` (sus credenciales viven en esa configuración).
+  const DE_LA_MAQUINA = ['repos-del-equipo', 'red', 'ado'];
+  let machineless = null;
+  const machinelessDirs = () => {
+    if (machineless) return machineless;
+    if (!tmpsDir) tmpsDir = fs.mkdtempSync(path.join(os.tmpdir(), `suite-tmps-${process.pid}-`));
+    const d = path.join(tmpsDir, 'sin-maquina');
+    fs.mkdirSync(path.join(d, 'repos'), { recursive: true });
+    const git = path.join(d, 'gitconfig');
+    fs.writeFileSync(git, '[user]\n\tname = suite\n\temail = suite@example.invalid\n[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n');
+    machineless = { git, repos: path.join(d, 'repos') };
+    return machineless;
+  };
+  const withoutTheMachine = (e, p) => {
+    if (p.requiere.some((r) => DE_LA_MAQUINA.includes(r))) return e;
+    let m;
+    try { m = machinelessDirs(); } catch (err) {
+      console.log(`[suites.json] ${p.ruta}: no pude armarle la configuración de git y la carpeta de repos propias (${err.code || err.message}); corre con las de la máquina`);
+      return e;
+    }
+    const out = { ...e, GIT_CONFIG_GLOBAL: m.git, GIT_CONFIG_NOSYSTEM: '1', TYCON_REPOS_ROOT: m.repos };
+    delete out.GIT_CONFIG_PARAMETERS;
+    return out;
+  };
+
   // el registro de tiempos de la máquina, una vez por corrida: de ahí sale el tope de cada suite (topeDeSuite)
   const historial = historialDeTiempos(env);
 
@@ -1049,7 +1080,7 @@ function main(argv, env = process.env) {
       // Sin su HOME vacía la suite corre igual, con la real, y lo dice: una falla al armarla no tumba la corrida.
       try { home = emptyHome(p); } catch (e) { console.log(`[suites.json] ${p.ruta}: no pude armarle la HOME vacía (${e.code || e.message}); corre con la real`); }
     }
-    const [ej, args, childEnv] = launch(p, covDir, home ? isolatedEnv(home, p) : env);
+    const [ej, args, childEnv] = launch(p, covDir, withoutTheMachine(home ? isolatedEnv(home, p) : env, p));
     const t0 = Date.now();
     // detached = grupo de proceso propio: al cortar se mata el grupo entero (la suite y sus hijos).
     const c = spawn(ej, args, { windowsHide: true, cwd: repo, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: childEnv });
