@@ -495,8 +495,9 @@ node $W/workflow-lite.js $W/adversarial-verify.workflow.js --args-file <RUN_DIR>
 ```
 
 1. Leer `<RUN_DIR>/adversarial-agentes/PEDIDOS.json`: por cada pedido pendiente, lanzar UN `Agent(...)` de Claude
-   (`model` del pedido: `sonnet`; en segundo plano, ventana de 3 vivos) con el texto de `prompt_file`, y la orden de
-   escribir en `answer_file` SÓLO el JSON que pide `schema_file`.
+   (`subagent_type` del pedido, `agent_type`: `tycon-adversarial-agent`, que arranca sin el `CLAUDE.md`; si la sesión no
+   lo tiene, `general-purpose`. `model` del pedido: `sonnet`; en segundo plano, ventana de 3 vivos) con el texto de
+   `prompt_file`, y la orden de escribir en `answer_file` SÓLO el JSON que pide `schema_file`.
 2. Con todas las respuestas escritas, volver a correr el mismo comando. La segunda vuelta deja los pedidos de los
    verificadores (uno por clase de hallazgo, que reproduce o refuta corriendo el código); se lanzan igual.
 3. Repetir hasta que el comando salga 0 y `PEDIDOS.json` quede vacío. El juicio lo hace la sesión (nivel potente): leer

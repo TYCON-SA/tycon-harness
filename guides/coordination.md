@@ -463,7 +463,8 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   de siempre: el portón en espera toma el turno libre.
 - **La reserva, para lo que no pide turno.** Llevan turno las cosas que cargan la máquina: la tanda de revisores del
   pipeline, el pase adversarial, el banco y las suites. Una revisión suelta de Fable no lo lleva: es un solo agente con
-  un modelo remoto y no carga la máquina, así que se lanza directo, sin reserva y sin pedírselo a la coordinadora. La
+  un modelo remoto y no carga la máquina, así que se lanza directo, sin reserva y sin pedírselo a la coordinadora. Se
+  lanza con `subagent_type: tycon-single-review`, que arranca sin el `CLAUDE.md` (unos 15 mil tokens en vez de 65 mil). La
   tanda de revisores y el pase los lanza la coordinadora y no tienen un proceso que tome el turno. Antes de lanzarlos, `heavy-turn.js reserve --for "<qué>"` toma el turno a nombre de eso: un portón
   que lo pide recibe el «esperá» con el nombre de la reserva. Con una ejecución grande corriendo no reserva (sale 77 y dice
   quién la tiene). Con una reserva de otra sesión tampoco, vigente o vencida sin soltar: sale 77 y dice de quién es, para

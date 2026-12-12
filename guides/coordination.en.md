@@ -469,7 +469,8 @@ The harness controls this, not anyone's memory:
 - **The reservation, for what asks for no turn.** What loads the machine takes a turn: the pipeline's round of
   reviewers, the adversarial pass, the bench and the suites. A lone Fable review does not: it is a single agent with a
   remote model and does not load the machine, so it is launched directly, with no reservation and without asking the
-  coordinator. The round of reviewers and the pass are launched by the coordinator and have no process that takes the
+  coordinator. It is launched with `subagent_type: tycon-single-review`, which starts without the `CLAUDE.md` (about
+  15 thousand tokens instead of 65 thousand). The round of reviewers and the pass are launched by the coordinator and have no process that takes the
   turn. Before launching them, `heavy-turn.js reserve --for "<what>"` takes the turn in that
   name: a gate that asks for it gets the «wait» with the reservation's name. With a large run going it does not reserve
   (it exits 77 and says who holds it). Nor with a reservation of another session, live or expired without release: it
