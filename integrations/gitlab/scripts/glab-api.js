@@ -45,6 +45,9 @@ function projectPath(repo) {
 
 /** `{value}` con la respuesta en JSON, o `{problem}` con el «no» de la capa. */
 function glab(ctx, host, method, ruta, body) {
+  // con una hora límite de quien llama (`ctx.deadlineMs`), la consulta se corta ahí, y pasada la hora no sale
+  const queda = Number.isFinite(ctx.deadlineMs) ? Math.floor(ctx.deadlineMs - Date.now()) : Infinity;
+  if (queda <= 0) return { problem: no('no_medido', 'tope: se acabó el tiempo antes de preguntar') };
   const cmd = ctx.env.TYCON_GLAB_CMD || 'glab';
   const [bin, pre] = /\.js$/.test(cmd) ? [process.execPath, [cmd]] : [cmd, []];
   const args = [...pre, 'api', '--hostname', host, '--method', method, ruta];
@@ -55,9 +58,10 @@ function glab(ctx, host, method, ruta, body) {
     args.push('--input', path.join(dir, 'cuerpo.json'), '-H', 'Content-Type: application/json');
   }
   let r;
-  try { r = spawnSync(bin, args, { env: ctx.env, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 120000, windowsHide: true }); } finally {
+  try { r = spawnSync(bin, args, { env: ctx.env, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: Math.min(120000, queda), windowsHide: true }); } finally {
     if (dir) fs.rmSync(dir, { recursive: true, force: true });
   }
+  if (r.error && r.error.code === 'ETIMEDOUT') return { problem: no('no_medido', `tope: ${path.basename(cmd)} tardó más de lo que había`) };
   if (r.error) return { problem: no('no_medido', `${path.basename(cmd)} no se pudo ejecutar (${r.error.code || r.error.message}): ¿está instalado glab?`) };
   if (r.status !== 0) {
     // el texto de glab, recortado: el detalle llega a la salida (la capa lo limpia de credenciales y direcciones)
