@@ -30,6 +30,7 @@ const { CUERPOS_A_JUZGAR, LECTORES_DE_HISTORIA, NO_VA_FUERA_DEL_FOR, comodinDelS
 const { CONTROL, ENVOLTORIOS, MARKER_LEE, VARIABLE_DEL_SHELL, anotarBorradosDeLaStory, anotarEscriturasConsola, destinosArmados, esteGuion, extractWriteTargets, gitQueLee, gitQueNombra, heredocs, opcionesDelInterprete, origenesMovidos, programaDelSistema, sedQueLee, sinContinuaciones, stripNonCommandText, tramos } = require('./bash-gate-targets.js');
 const { carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, deshacenEnBloque, destinosBorrados, guionesDeShellEscritos, sinCuerposDeTexto } = require('./bash-gate-commands.js');
 const { valoresDeLaVariable } = require('./bash-gate-loop-values.js');
+const { carpetasPosibles } = require('./bash-gate-cd-parts.js');
 
 // programas que no corren sus argumentos: un guion que aparece entre ellos se lee o se nombra, no se ejecuta. Son los
 // lectores y vecinos que el freno ya conoce (LEE_ARCHIVOS, VECINOS, sin los intérpretes ni `cd`) más estos
@@ -171,12 +172,16 @@ function carpetasDeSubshells(cmd, cwd) {
 function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura = RECORRIDO_BYTES) {
   // también las carpetas de los `(cd X && …)`: un guion hallado ahí lleva su carpeta, para resolver lo que escribe
   const deSubshells = carpetasDeSubshells(cmd, basesDelComando[0]).filter((c) => !basesDelComando.includes(c));
-  const bases = [...basesDelComando, ...deSubshells];
+  const anidados = comandosAnidados(sinContinuaciones(cmd));
+  // con cambios de carpeta que no se siguen (`cd sub && cd .. && node ./y.js`, `env -C sub sh -c …`), el guion se busca
+  // en cada carpeta posible y se leen todos los que aparecen, no sólo el primero
+  const posibles = carpetasPosibles(anidados, basesDelComando[basesDelComando.length - 1]);
+  const bases = [...new Set([...basesDelComando, ...deSubshells, ...(posibles.dudoso ? posibles.carpetas : [])])];
   let carpetaDelGuion = null;
   const out = [];
   const vistos = new Set();
   const escritos = heredocs(cmd).filter((h) => h.target);
-  const todosLosTramos = comandosAnidados(sinContinuaciones(cmd)).flatMap((sub) => tramos(sub));
+  const todosLosTramos = anidados.flatMap((sub) => tramos(sub));
   const palabrasDe = (tramo) => palabras(tramo.trim().replace(PREFIJO, '')).map(sinGrupo).filter((w) => w !== '');
   // las palabras de todo el comando, armadas una vez: pedirlas en cada tramo crece con el cuadrado de los tramos (una
   // tira de miles de tuberías tardaba segundos)
@@ -292,11 +297,14 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
   // `$PWD` delante del guion es la carpeta desde donde corre: `node --test $PWD/x.test.js` se abre como `./x.test.js`,
   // y la ruta tal cual también (una carpeta que se llame así). Sólo si el comando no tiene ninguna forma de cambiar de
   // carpeta (`cd`, `pushd`, una función, `eval`, `source`, `CDPATH`…) ni nombra `PWD` de otro modo que `$PWD` o
-  // `${PWD}` (`PWD+=`, `read PWD`, `for PWD in`): si no, queda sin resolver, como cualquier variable
+  // `${PWD}` (`PWD+=`, `read PWD`, `for PWD in`): si no, queda sin resolver, como cualquier variable.
+  // Con cambios de carpeta dudosos que se pueden resolver todos (`cd sub && cd - && node $PWD/y.js`), `$PWD` es
+  // cualquiera de las carpetas posibles: se abre como `./y.js` en cada una (`posibles`)
   const pwdLegible = (() => {
     // sin comillas ni barras, como lo junta el shell: `c\d` y `c''d` son `cd`
     const t = String(cmd).replace(/['"\\]/g, '');
-    if (/(?:^|[^\w$-])(?:cd|pushd|popd|chdir|eval|source|trap|exec|function|builtin|command)(?![\w-])|CDPATH|\bHOME\s*\+?=|(?:^|[\s;&|(])\.[ \t]|\w\s*\(\s*\)/.test(t)) return false;
+    const cambia = posibles.dudoso && !posibles.sinResolver ? '' : 'cd|pushd|popd|chdir|';
+    if (new RegExp(String.raw`(?:^|[^\w$-])(?:${cambia}eval|source|trap|exec|function|builtin|command)(?![\w-])|CDPATH|\bHOME\s*\+?=|(?:^|[\s;&|(])\.[ \t]|\w\s*\(\s*\)`).test(t)) return false;
     return !t.replace(/\$PWD(?!\w)|\$\{PWD\}/g, '').includes('PWD');
   })();
   const conPwd = (valor) => (pwdLegible ? String(valor).replace(/^\$(?:PWD\b|\{PWD\})(?=[\\/]|$)/, '.') : String(valor));
@@ -306,25 +314,34 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
     const a = abrirUno(interprete, desdeAca, argv, carpetaDada);
     return abrirUno(interprete, valor, argv, carpetaDada) || a;
   };
+  // el primero que aparece, o todos si la carpeta es dudosa (`posibles`)
   const abrirUno = (interprete, valor, argv, carpetaDada = null) => {
+    let alguno = false;
     for (const base of bases) {
       let real = rutaReal(valor, base);
       if (real && fs.statSync(real).isDirectory()) {
         real = rutaReal(familiaDe(interprete) === 'python' ? '__main__.py' : 'index.js', real);
-        if (!real) return false;
+        if (!real) { if (posibles.dudoso) continue; return false; }
       }
       if (real) {
         const leido = leer(real);
-        if (!leido) { if (instalado(real)) return true; continue; }
-        carpetaDelGuion = carpetaDada || (deSubshells.includes(base) ? base : null);
+        if (!leido) { if (instalado(real)) { if (!posibles.dudoso) return true; alguno = true; } continue; }
+        // con la carpeta dudosa, lo que escribe y sus argumentos se resuelven desde la carpeta donde se lo halló
+        carpetaDelGuion = carpetaDada || (deSubshells.includes(base) || posibles.dudoso ? base : null);
         try { agregar(interprete, real, leido, argv, 0, instalado(real)); } finally { carpetaDelGuion = null; }
-        return true;
+        if (!posibles.dudoso) return true;
+        alguno = true;
+        continue;
       }
       const abs = resolveTarget(valor, base, process.platform, { homeVariable: true });
       const h = escritos.find((x) => resolveTarget(expandirRuta(cmd, x.target).valor, base, process.platform, { homeVariable: true }) === abs);
-      if (h) { agregar(interprete, abs, { texto: h.body.replace(/\u0000/g, ' '), grande: false }, argv); return true; }
+      if (h) {
+        agregar(interprete, abs, { texto: h.body.replace(/\u0000/g, ' '), grande: false }, argv);
+        if (!posibles.dudoso) return true;
+        alguno = true;
+      }
     }
-    return false;
+    return alguno;
   };
   const argumentos = (ws) => ws.filter((w) => !/^(?:\d|&)?[<>]/.test(w)).map((w) => expandirRuta(cmd, w).valor);
   // el `pipeline.js` o el `marker.js` de la instalación, desde cada carpeta donde puede estar parado el comando
@@ -352,7 +369,7 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
         let ejecutable = false;
         try {
           const st = fs.statSync(real);
-          if (!st.isFile() || !(st.mode & 0o111)) break;
+          if (!st.isFile() || !(st.mode & 0o111)) { if (posibles.dudoso) continue; break; }
           ejecutable = true;
           const linea = comienzoDe(real, 200).split('\n')[0];
           // `#!/usr/bin/python3` · `#!/usr/bin/env -S python3 -u`: con `env`, el intérprete es su primera palabra
@@ -362,7 +379,9 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
             : nombreDeComando(partes[0]);
           if (interprete && CORRE_ARCHIVO.test(interprete)) {
             const leido = leer(real);
-            if (leido) agregar(interprete, real, leido, argumentos(words.slice(k + 1)), 0, instalado(real));
+            // con la carpeta dudosa, lo que escribe se resuelve desde la carpeta donde se lo halló
+            carpetaDelGuion = posibles.dudoso ? base : null;
+            try { if (leido) agregar(interprete, real, leido, argumentos(words.slice(k + 1)), 0, instalado(real)); } finally { carpetaDelGuion = null; }
           }
         } catch (e) {   // no se lee: no es un guion, salvo un ejecutable que el disco no deja leer, que cuenta como ilegible
           if (!NO_ES_UN_ARCHIVO.includes(e && e.code)) {
@@ -373,7 +392,8 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
             }
           }
         }
-        break;
+        // con la carpeta dudosa, el de cada carpeta posible
+        if (!posibles.dudoso) break;
       }
     }
     // lo que el freno no puede leer (un programa en una variable sin valor conocido, `$(…)`, `eval`): el peor caso, cada
