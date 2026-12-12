@@ -1286,3 +1286,24 @@ test('Arbol_PrivadoSoloPapeles_SeAcotaDesdeLaBifurcacion — la historia del pri
   const t2 = JSON.parse(fs.readFileSync(salida, 'utf8'));
   assert.ok(!t2.known || t2.files.includes('specs/s.md'), `nunca menos: con origin/HEAD en otra rama la historia sigue contando (${JSON.stringify(t2)})`);
 });
+
+test('T-785 Arbol_HistoriaDelPrivadoConCodigoEnElPublico_NoSaleSinAcotar — la historia commiteada en el privado y el código en el público: el portón corre lo que lee lo tocado, no sale 7', () => {
+  // 🔴 rojo si: con la historia del privado commiteada antes de la base, lo tocado del privado queda en «no se sabe» y el
+  //    árbol entero sale 7 «sin acotar» sin correr ninguna suite, aunque el público dice qué se tocó.
+  const lab = laboratorio({ modificar: ['Pub/scripts/lib/pub-lib.js'] });
+  // como en la máquina: cada repo con su versión del servidor, de la que sale la rama
+  for (const r of [lab.priv, lab.pub]) git(r, 'update-ref', 'refs/remotes/origin/main', 'main');
+  git(lab.priv, 'checkout', '-q', '-b', 'story');
+  fs.appendFileSync(lab.story, '\nnota de la historia\n');
+  git(lab.priv, 'commit', '-q', '-am', 'la historia');
+  const base = git(lab.priv, 'rev-parse', 'HEAD');
+  git(lab.pub, 'checkout', '-q', '-b', 'story');
+  fs.appendFileSync(path.join(lab.pub, 'scripts/lib/pub-lib.js'), '// tocado\n');
+  git(lab.pub, 'commit', '-q', '-am', 'el código');
+  const r = portón(lab, { TYCON_COVERAGE_BASE: base });
+  assert.notStrictEqual(r.code, 7, `no sale «sin acotar»\n${r.salida}`);
+  assert.strictEqual(r.code, 0, r.salida);
+  assert.ok(nombra(r, 'pub-lib.test.js'), `corre la que lee lo tocado del público\n${r.salida}`);
+  assert.ok(!nombra(r, 'otra.test.js'), `la que no lo lee no corre: está acotado, no corre todo\n${r.salida}`);
+  assert.doesNotMatch(r.salida, /sin acotar/, r.salida);
+});
