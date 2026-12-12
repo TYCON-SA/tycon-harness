@@ -102,7 +102,6 @@
 //
 // A mano: node scripts/lib/operations-config.js <archivo> [--json]   → exit 0 válido · 1 con problemas · 2 no pude leer
 
-if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 
 const VERSION = 1;

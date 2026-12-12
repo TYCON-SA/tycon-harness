@@ -110,6 +110,14 @@ test('T2b SalidaAUnArchivo_LlegaEntera @U10 — a un archivo, llega igual y con 
   assert.strictEqual(fs.statSync(destino).size, 200000);
 });
 
+// Los guiones que no pueden cargar otra pieza del arnés, con su motivo. Fuera de la regla, su salida queda como estaba.
+const FUERA_DE_LA_REGLA = {
+  // se copia a la carpeta del freno de producción (/opt) sin scripts/lib: legacy-names.test.js T25
+  'scripts/hooks/prod-firewall-close.js': 'copiado al freno de producción',
+  // la forma de máquina sólo carga módulos de Node, igual que upload-runs: team-repos.test.js T23
+  'scripts/lib/operations-config.js': 'sólo módulos de Node',
+};
+
 // T3 NingunGuionDeScripts_EscribeYSaleSinSalidaEntera
 // 🔴 Falla con: un guion de scripts/ que escribe a stdout y, a menos de tres renglones, sale con process.exit() sin
 // haber llamado antes a salidaEntera(). Fuera de la regla: las pruebas y scripts/production/ (la copia del freno de
@@ -118,6 +126,7 @@ test('T3 NingunGuionDeScripts_EscribeYSaleSinSalidaEntera @U10 — quien escribe
   const archivos = execFileSync('git', ['-C', ROOT, 'ls-files', 'scripts/*.js', 'scripts/**/*.js'], { encoding: 'utf8' })
     .split('\n').filter(Boolean)
     .filter((f) => !/^scripts\/tests\//.test(f) && !/^scripts\/production\//.test(f) && !/\.test\.js$/.test(f))
+    .filter((f) => !Object.prototype.hasOwnProperty.call(FUERA_DE_LA_REGLA, f))
     .filter((f) => fs.existsSync(path.join(ROOT, f)));
   assert.ok(archivos.length > 300, `scripts/ no se leyó: ${archivos.length} archivos`);
   // renglón por renglón, sin comentarios: un `/*` dentro de un texto no abre un bloque que tape el resto
