@@ -94,15 +94,26 @@ test('T-822 CierreDePruebas_ChequeoPrevioYHermanoAusente: no corre los controles
   const previo = E.correr('marker.js', ['complete-step', 'run-tests', '--out-of-order'], 's-822b', { TYCON_SIGN_PRECHECK: '1' });
   assert.strictEqual(previo.status, 0, previo.stderr);
   assert.doesNotMatch(previo.stderr, /no cierra|stable-data/, 'el chequeo previo no corre los controles del commit');
-  // con un hermano declarado que no está en disco, los controles corren sobre los repos de la corrida: lo prohibido frena
+  // con un hermano declarado que no está en disco, los controles corren sobre los repos de la corrida: lo prohibido frena.
+  // Si está o no en la máquina lo dice la raíz de repos: la de la prueba, vacía (sin fijarla, la de la máquina de quien la
+  // corre decide el camino: desde ~/SourceCode la encuentra, desde una carpeta temporal no)
+  const raiz = { TYCON_REPOS_ROOT: fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-raiz-vacia-')) };
   fs.mkdirSync(path.join(E.repo, '.tycon'), { recursive: true });
   fs.writeFileSync(path.join(E.repo, '.tycon', 'advisors.yaml'), 'evidence:\n  companion_repos:\n    - ../NoExiste\n');
-  const frena = E.correr('marker.js', ['complete-step', 'run-tests', '--out-of-order'], 's-822b');
+  // la historia no lo nombra: no está en la máquina, se avisa y el pase sigue sin él (T-837)
+  const frena = E.correr('marker.js', ['complete-step', 'run-tests', '--out-of-order'], 's-822b', raiz);
   assert.strictEqual(frena.status, 1, frena.stderr);
-  assert.match(frena.stderr, /los repos hermanos no se miraron/);
+  assert.match(frena.stderr, /el repo hermano \.\.\/NoExiste .* no está en disco y la historia no lo nombra: el pase sigue sin él/);
   assert.match(frena.stderr, /falta el comentario stable-data en prohibido\.txt/, 'los controles corrieron sobre el repo de la corrida');
+  // la historia lo nombra: no se lo puede dejar afuera, y los controles corren igual sobre el repo de la corrida
+  fs.appendFileSync(E.story, '\nToca también NoExiste.\n');
+  const nombrado = E.correr('marker.js', ['complete-step', 'run-tests', '--out-of-order'], 's-822b', raiz);
+  assert.strictEqual(nombrado.status, 1, nombrado.stderr);
+  assert.match(nombrado.stderr, /los repos hermanos no se miraron/);
+  assert.match(nombrado.stderr, /declara repos hermanos que no están en disco: \.\.\/NoExiste/, 'el motivo: el que la historia nombra');
+  assert.match(nombrado.stderr, /falta el comentario stable-data en prohibido\.txt/);
   fs.rmSync(path.join(E.repo, 'src', 'prohibido.txt'));
-  const r = E.correr('marker.js', ['complete-step', 'run-tests', '--out-of-order'], 's-822b');
+  const r = E.correr('marker.js', ['complete-step', 'run-tests', '--out-of-order'], 's-822b', raiz);
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(r.stderr, /los repos hermanos no se miraron/);
 });
@@ -119,4 +130,19 @@ test('T-822 CierreDePruebas_SinNingunRepo_LoDiceYLoAnota @T-822', () => {
   assert.match(r.stderr, /la corrida no tiene ningún repo de git: los controles del commit no se corrieron/);
   const gates = fs.readFileSync(path.join(E.dir(), 'gates.log'), 'utf8');
   assert.match(gates, /"name":"commit-checks-first","status":"not-measured"/, 'queda anotado');
+});
+
+// 🔴 Falla con: el cierre dado por bueno cuando no se pudo saber qué repos tiene la corrida: los controles del commit no
+// corrieron en ninguno y nadie lo dice.
+test('T-897 CierreDePruebas_NoPuedeUbicarLosRepos_NoCierra @T-897', () => {
+  const E = entorno();
+  E.arrancar('s-897');
+  E.escribir('s-897', { ...E.leer('s-897'), checks: { tests: 'green', build: 'green' }, checksProvenance: { tests: 'test-gate' } });
+  // git no puede leer el repo: no es «no hay repo», es no poder preguntar
+  fs.appendFileSync(path.join(E.repo, '.git', 'config'), '\n[roto\n');
+  const r = E.correr('marker.js', ['complete-step', 'run-tests', '--out-of-order'], 's-897');
+  assert.strictEqual(r.status, 1, r.stderr);
+  assert.match(r.stderr, /«Correr las pruebas» no cierra: no pude ubicar los repos de la corrida/);
+  const gates = fs.readFileSync(path.join(E.dir(), 'gates.log'), 'utf8');
+  assert.match(gates, /"name":"commit-checks-first","status":"blocked"/, 'queda anotado');
 });

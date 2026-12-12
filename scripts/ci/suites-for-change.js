@@ -724,18 +724,22 @@ function main(argv) {
     if (own.some((o) => files.includes(o))) return false;
     const rels = [...new Set([codePath(s), ...own].filter(Boolean))];
     if (!rels.length) return false;
-    if (depsSel.structural) {
-      let whole;
-      try { whole = depsSel.D.suiteDeps(repoRoot, codePath(s), depsSel.cache).wholeRepo; } catch (_) { whole = true; }
-      if (whole) return false;
-    }
-    for (const rel of rels) {
+    const textOf = (rel) => {
       if (!depsSel.texts.has(rel)) {
         let t = null;
         try { t = fs.readFileSync(path.join(repoRoot, rel), 'utf8'); } catch (_) { t = null; }
         depsSel.texts.set(rel, t);
       }
-      const t = depsSel.texts.get(rel);
+      return depsSel.texts.get(rel);
+    };
+    if (depsSel.structural) {
+      // alcanza con el texto de la suite: armar además todo lo que usa tardaba más que correr las pruebas elegidas
+      const code = codePath(s);
+      const t = code ? textOf(code) : null;
+      if (t === null || depsSel.D.wholeRepoLines(t) > 0) return false;
+    }
+    for (const rel of rels) {
+      const t = textOf(rel);
       if (t === null || files.some((f) => names(t, f, { rel, ambiguous: depsSel.ambiguous }))) return false;
       // un YAML de la lista de los que siguen la regla común: corre también la suite que recorre la carpeta `pipelines`
       // sin nombrar cada archivo (la que arma los nombres por partes o lee la carpeta entera, como la que fija que
@@ -761,15 +765,15 @@ function main(argv) {
         for (const cand of [limpia, path.posix.join(path.posix.dirname(rel), limpia)]) {
           const dirRel = path.posix.normalize(cand);
           if (!dirRel || dirRel === '.' || dirRel.startsWith('..') || depsSel.D.TOO_BROAD.test(dirRel)) continue;
-          let dir = false;
-          try { dir = fs.statSync(path.join(repoRoot, dirRel)).isDirectory(); } catch (_) { dir = false; }
-          if (dir) named.add(dirRel);
+          named.add(dirRel);
         }
       }
       depsSel.folders.set(rel, [...named]);
     }
     const named = depsSel.folders.get(rel);
-    return files.some((f) => named.some((d) => f.startsWith(`${d}/`)));
+    // al disco se le pregunta sólo por las que tienen algo del cambio: son pocas, y las nombradas, miles
+    const isDir = (d) => { try { return fs.statSync(path.join(repoRoot, d)).isDirectory(); } catch (_) { return false; } };
+    return files.some((f) => named.some((d) => f.startsWith(`${d}/`) && isDir(d)));
   }
   const pipelineYaml = depsSel && depsSel.direct && depsSel.files.some((f) => DIRECT_PIPELINE_OWN_SUITES.test(f));
   // Las pesadas que miran .md (`reads_md`) se eligen con la lista ENTERA (`--changed-with-docs`); las demás, y todo lo

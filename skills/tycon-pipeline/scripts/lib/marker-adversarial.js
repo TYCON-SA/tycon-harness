@@ -527,7 +527,7 @@ function cmdMarkAdversarialResult(countRaw) {
       const iIn = argv.indexOf('--in');
       const permitidos = rutasDeLasPropias(iIn >= 0 ? String(nn(argv[iIn + 1], '')).split(',').map((s) => s.trim()).filter(Boolean) : [], corrida);
       const cambiados = ft.hermanosCambiados({ sellos: lanzado.sellos, hermanos, permitidos });
-      const vuelta = cambiados.length && confirmados > 0 ? ft.ultimaVuelta(STATE_DIR, estado.SID, 'revisores') : null;
+      const vuelta = cambiados.length && confirmados > 0 ? ft.ultimaVueltaDelMarcador(STATE_DIR, corrida, estado.SID, 'revisores') : null;
       const sellaLaVuelta = (r) => Boolean(vuelta && (vuelta.repos || []).some((x) => x.repo === r && x.tree));
       if (vuelta && cambiados.every((x) => !x.error && sellaLaVuelta(x.repo))) {
         alReloop = cambiados;

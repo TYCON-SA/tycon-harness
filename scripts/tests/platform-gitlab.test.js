@@ -290,7 +290,7 @@ const MR = (iid, extra = {}) => ({ iid, state: 'opened', title: `pedido ${iid}`,
 test('T13 Gitlab_ChangeRequestListReadVote @ac-7', async () => {
   const MERGED = '2030-01-10T10:00:00Z';
   const m = mundo({ estado: { mrs: { [PROYECTO]: [
-    MR(1), MR(2, { draft: true, has_conflicts: true }), MR(3, { state: 'merged', merged_at: MERGED, merge_commit_sha: 'd'.repeat(40) }), MR(4, { state: 'closed' }),
+    MR(1), MR(2, { draft: true, has_conflicts: true }), MR(3, { state: 'merged', merged_at: MERGED, merge_commit_sha: 'd'.repeat(40), description: 'Lo que hace.', commits: [{ message: 'fix: x\n\nCierra: T-5' }] }), MR(4, { state: 'closed' }),
   ] }, statuses: { [`${PROYECTO}@${MR(1).sha}`]: [{ id: 1, name: 'build', status: 'running', created_at: '2030-01-15T12:00:00Z' }] } } });
   const lista = await pedir(m, 'change-request.list', {});
   assert.strictEqual(lista.ok, true, JSON.stringify(lista));
@@ -302,9 +302,10 @@ test('T13 Gitlab_ChangeRequestListReadVote @ac-7', async () => {
   assert.deepStrictEqual(deRama.value.map((p) => [p.number, p.ciRunning]), [[2, null]]);
 
   const entro = await pedir(m, 'change-request.read', { number: 3 });
-  assert.deepStrictEqual(entro.value, { number: 3, state: 'merged', draft: false, autoComplete: false, inQueue: false, mergedAt: MERGED, mergeCommit: 'd'.repeat(40), title: 'pedido 3' });
+  assert.deepStrictEqual(entro.value, { number: 3, state: 'merged', draft: false, autoComplete: false, inQueue: false, mergedAt: MERGED, mergeCommit: 'd'.repeat(40), title: 'pedido 3', commitMessages: ['fix: x\n\nCierra: T-5'] });
   assert.strictEqual((await pedir(m, 'change-request.read', { number: 4 })).value.state, 'closed');
-  assert.strictEqual((await pedir(m, 'change-request.read', { number: 1 })).value.state, 'open');
+  const abierto = (await pedir(m, 'change-request.read', { number: 1 })).value;
+  assert.deepStrictEqual([abierto.state, abierto.commitMessages], ['open', null], 'los commits se leen sólo de uno que entró');
   const noEsta = await pedir(m, 'change-request.read', { number: 99 });
   assert.deepStrictEqual([noEsta.ok, noEsta.reason], [false, 'no_encontrado'], JSON.stringify(noEsta));
 

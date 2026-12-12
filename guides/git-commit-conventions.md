@@ -84,6 +84,15 @@ En los repos cuyo pipeline publica los mensajes de commit como notas de versión
 - Recomendación: que el mensaje arranque con **qué** cambió y **por qué**. El cómo ya está en el diff.
 - Aunque el hook rechace, aunque haya merge conflict, aunque estés apurado — **tomarse 5 segundos** para escribir algo descriptivo. El mensaje queda en la release note para siempre.
 - Si el commit es puramente para re-trigger de un pipeline, decirlo explícito y describir qué se espera: `chore(ci): re-trigger deploy pipeline tras fix de secret en Azure Vault`.
+- Si el pedido resuelve una ficha de los pendientes, un renglón propio `Cierra: T-12` o `Closes: T-12` (o
+  `Cierra: T-12, T-13`), al principio del renglón, en un commit del pedido: cuando entra a main, el latido de la retro la
+  cierra como hecha y anota el número del pedido en `close-from-merge.jsonl` de la carpeta de estado. Nombrar una ficha
+  sin ese renglón no la cierra (un pedido que sólo la mide o la empieza la deja abierta). Una marca mal escrita, o una
+  ficha que no se pudo cerrar, el latido la dice y la anota; el merge no se frena.
+- Es la única forma de cerrar una ficha con un pedido. La oficina no la cierra porque entró el pedido de la sesión que la
+  tiene, ni por un título `fix(T-12): …` o una rama `wt/…-T12`: sin el renglón, la deja «en riesgo» con la nota «entró #N
+  sin declararla: cerrala o seguila». Las dos leen el renglón sólo en los commits: la descripción del pedido no llega al
+  merge de la cola, que lleva sólo el título.
 
 ### Malos vs buenos ejemplos
 

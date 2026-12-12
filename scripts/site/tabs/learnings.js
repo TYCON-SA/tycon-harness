@@ -375,6 +375,9 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       esperando: esperandoDe(m, x.huella), alArnes, ...recomendacionDe(x.huella, recos, idioma),
       // T-567: lo que cuesta el patrón (de la noche) y si la regla afloja un control (se mira acá, sobre lo que se aprueba)
       costo: med ? conteo(med.costo) : null, afloja: aflojaDe(p),
+      // T-658: la de una persona que el modelo vio buena, con su porqué
+      // (sin un porqué legible, la marca sola)
+      paraRevisar: !isObject(p.para_revisar) ? null : unaLinea(p.para_revisar.porque) ? corto(p.para_revisar.porque) : '',
     };
   }
 
@@ -398,7 +401,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
           : estado === 'sin_propuestas' ? T(idioma, 'aprend.sinPropuestas') : null;
     const pq = paquetes(idioma);
     const pendientes = l.lista.filter((x) => x.doc.estado === 'pendiente')
-      .sort((a, b) => (Number(a.doc.alcance === 'persona') - Number(b.doc.alcance === 'persona')) || (b.doc.personas || 0) - (a.doc.personas || 0)
+      .sort((a, b) => (Number(a.doc.alcance === 'persona') - Number(b.doc.alcance === 'persona')) || (Number(isObject(b.doc.para_revisar)) - Number(isObject(a.doc.para_revisar))) || (b.doc.personas || 0) - (a.doc.personas || 0)
         || (b.doc.maquinas || 0) - (a.doc.maquinas || 0) || (b.doc.veces || 0) - (a.doc.veces || 0) || a.huella.localeCompare(b.huella))
       .map((x) => filaPendiente(x, m, idioma, recos, medidas));
     const desde = new Date(ahora() - VIGENCIA_HISTORIA_MS).toISOString().slice(0, 10);
@@ -454,6 +457,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       return `<p class="a-recomienda">${titulo} <span lang="es">${esc(r.porque)}</span>${idioma === 'es' ? '' : ` ${esc(t('aprend.razonEnCastellano'))}`} <span class="a-meta">${esc(t('aprend.propusoModelo'))}</span></p>`;
     };
     const enlace = (texto, url) => (url && ENLACE.test(url) ? `<a href="${esc(url)}" rel="noopener noreferrer" target="_blank">${esc(texto)}</a>` : esc(texto));
+    const paraRevisar = (p) => (p.paraRevisar === null ? '' : `<p class="a-para-revisar"><b>${esc(t('aprend.paraRevisar'))}</b>${p.paraRevisar ? ` ${esc(p.paraRevisar)}` : ''}</p>`);
     const carta = (p) => {
       const numeros = p.personas === null
         ? t('aprend.numeros', { maquinas: p.maquinas === null ? '?' : p.maquinas, veces: p.veces === null ? '?' : p.veces, desde: dia(p.desde, idioma), hasta: dia(p.hasta, idioma) })
@@ -474,7 +478,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       const arnes = p.alArnes ? `<p><a class="btn" href="${esc(p.alArnes)}" rel="noopener noreferrer" target="_blank">${esc(t('aprend.alArnes'))}</a></p>` : '';
       const datos = `${recomendada ? ` data-recomendada="${recomendada}" data-porque="${esc(p.recomendacion.porque)}"` : ''}${recomendada && p.recomendacion.regla ? ` data-regla="${esc(p.recomendacion.regla)}"` : ''}${p.afloja ? ' data-afloja="1"' : ''}`;
       return `<article class="a-carta" data-huella="${esc(p.huella)}"${datos}><header><b class="a-nombre">${esc(p.herramienta || '?')} · ${esc(p.patron || '')}</b> <span class="a-meta">${esc(p.repo || '')}</span></header>`
-        + `<p class="a-meta">${esc(numeros)}</p>${costo}${regla}${afloja}${recomendacion(p)}${arnes}${pie}</article>`;
+        + `<p class="a-meta">${esc(numeros)}</p>${paraRevisar(p)}${costo}${regla}${afloja}${recomendacion(p)}${arnes}${pie}</article>`;
     };
     const delEquipo = m.pendientes.filter((p) => p.alcance !== 'persona');
     const deUna = m.pendientes.filter((p) => p.alcance === 'persona');

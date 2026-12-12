@@ -270,15 +270,22 @@ function lineasDeLaEjecucion({ marker, sid, dir, leer = (f) => require('fs').rea
   // dejar ésta no le suma su vuelta (un verde falso) ni la corta con su `run-start` (un rojo falso)
   // Un sello de otra sesión sin historia (`auto-snapshot` o `manual-iter` de antes de que llevaran la suya) no se sabe de
   // qué historia es: queda afuera, porque el de otra historia daría la vuelta de ésta por fotografiada. Un `step5-start`
-  // sin historia sí entra: su historia puede no haberse podido leer, y sin él la vuelta partida no se cuenta
+  // sin historia entra sólo si es de antes de que esa sesión anotara otra historia: su historia puede no haberse podido
+  // leer, y sin él la vuelta partida no se cuenta; pero después de pasar a otra historia, es la ronda de ésa
   const story = marker && marker.storyId != null ? String(marker.storyId) : null;
   const SELLOS = new Set(['auto-snapshot', 'manual-iter']);
-  const deOtraHistoria = (d) => story !== null && (d.story != null ? String(d.story) !== story : SELLOS.has(d.event));
+  const nombraOtra = (d) => story !== null && d.story != null && String(d.story) !== story;
   const lineas = [];
-  porSesion.forEach((parsed, k) => parsed.forEach((d, i) => {
-    const t = Date.parse(d.ts);
-    if (Number.isFinite(t) && t >= desde && !(k > 0 && deOtraHistoria(d))) lineas.push({ d, t, k, i });
-  }));
+  porSesion.forEach((parsed, k) => {
+    // la hora en que esa sesión pasó a otra historia (desde el arranque): lo suyo sin historia, después, no es de ésta
+    let paso = Infinity;
+    if (k > 0) for (const d of parsed) { const t = Date.parse(d.ts); if (Number.isFinite(t) && t >= desde && nombraOtra(d) && t < paso) paso = t; }
+    const deOtraHistoria = (d, t) => story !== null && (d.story != null ? String(d.story) !== story : (SELLOS.has(d.event) || t >= paso));
+    parsed.forEach((d, i) => {
+      const t = Date.parse(d.ts);
+      if (Number.isFinite(t) && t >= desde && !(k > 0 && deOtraHistoria(d, t))) lineas.push({ d, t, k, i });
+    });
+  });
   lineas.sort((a, b) => a.t - b.t || a.k - b.k || a.i - b.i);
   return { lineas: lineas.map((x) => x.d), problemas, sesiones };
 }

@@ -89,6 +89,12 @@
       ]
     },
     {
+      "why": "el que pone en rojo un pedido con hallazgos de calidad nuevos o sin medir (T-862): vive en el conector porque lee la API de la plataforma; aflojarlo deja entrar a main lo que el análisis anotó",
+      "paths": [
+        "integrations/github/scripts/pr-quality-gate.js"
+      ]
+    },
+    {
       "why": "los frenos",
       "paths": [
         "scripts/hooks/safety-guard*",
@@ -260,6 +266,12 @@
       "why": "lo que el cierre de «Armar el plan» comprueba de las suposiciones del plan: lo carga marker.js",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/plan-assumptions.js"
+      ]
+    },
+    {
+      "why": "el registro de revisores de la ejecución entera, con el que se cuenta la vuelta y se verifica su foto: lo carga marker.js (snapshot-iter)",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/advisor-round.js"
       ]
     },
     {

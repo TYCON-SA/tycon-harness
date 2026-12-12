@@ -274,8 +274,9 @@ controles del commit sobre el cambio entero (`lib/commit-checks-first.js`: el ga
 sólo lectura, el mismo chequeo que antes de la firma de guardar). Si frenan —un nombre real, una referencia de historia
 interna, cualquier control del gancho—, el pase no se lanza y el motivo dice qué dijeron. Corregirlo después de revisar
 cambiaba la huella y vencía las constancias de revisores y pase, que había que volver a correr enteros. Un árbol que ya
-pasó en la sesión no los vuelve a correr. Lo mismo hacen `pipeline.js advisors` y `smart-reloop` antes de la vuelta de
-revisores. Apagado: `TYCON_COMMIT_CHECKS_FIRST=0` (lo dice en cada vuelta).
+pasó en la sesión no vuelve a correr el gancho; en el repo del arnés, los nombres de plataforma se miden cada vez. Lo
+mismo hacen `pipeline.js advisors` y `smart-reloop` antes de la vuelta de revisores. Apagado:
+`TYCON_COMMIT_CHECKS_FIRST=0` (lo dice en cada vuelta).
 
 ### Mientras corre: la sesión no corre pruebas
 
