@@ -352,7 +352,8 @@ test('PrKeeper_RequeueRule_NeverForAPrThatNeverAskedToEnter', () => {
   const repos = [{ platform: 'github', org: 'acme', repo: 'harness' }];
   const listo = { reviewDecision: 'APPROVED', mergeStatus: 'CLEAN', ciState: 'SUCCESS', nodeId: 'PR_x', headCommittedAt: '2026-11-30T10:00:00Z' };
   // el autor de `pr` es `alguien`: para re-encolar tiene que figurar en el equipo (T-529)
-  const equipo = { equipo: { cuentas: ['alguien'] } };
+  // y main sin hallazgos de calidad abiertos (T-1002)
+  const equipo = { equipo: { cuentas: ['alguien'] }, calidad: { [REPO]: { ok: true, value: [] } } };
   const nunca = SPN.paraReencolar(repos, { [REPO]: { ok: true, value: [pr(17, { ...listo, lastQueueDrop: null, autoComplete: false })] } }, {}, Date.now(), equipo);
   assert.deepStrictEqual(nunca.encolar, [], 'nunca pidió entrar: no se encola');
   const pidio = SPN.paraReencolar(repos, { [REPO]: { ok: true, value: [pr(18, { ...listo, autoComplete: true, autoMergeSince: '2026-11-30T09:00:00Z' })] } }, {}, Date.now(), equipo);

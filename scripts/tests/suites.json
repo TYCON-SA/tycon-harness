@@ -562,6 +562,12 @@
       "requiere": []
     },
     {
+      "__nota": "U1c (12/12): el freno del commit lee el comando con el lector común (leerComando): un commit que corre por eval, xargs, bash -lc, timeout o una sustitución cuenta; el texto de un heredoc, un printf o un comentario no; lo que corre por ssh tampoco. Con los casos de la repetición sobre los comandos reales.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/pre-commit-reader.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "censo de reglas sin control, recomendación 1 (6/12): fuera de una ejecución y de un camino rápido, git push pregunta en la ventana de permiso; dentro, el agente empuja su rama de trabajo solo; el commit local, el pedido y el empuje de prueba pasan afuera. Repo de git temporal con origin local, HOME temporal.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/save-brake-push-outside.test.js",
@@ -3630,6 +3636,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/background-dialog.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/session-names.test.js",
       "requiere": []
     },
@@ -6271,6 +6282,12 @@
       "__nota": "arreglo del 2026-10-14 (sin story): la búsqueda en el PATH de harness.js (findInPath, la de los requisitos de install y doctor) y de tools.js (findIn, la que detecta Claude Code y Codex), con el sistema y el sistema de archivos inyectados — en Windows el alias de ejecución de la Microsoft Store (statSync tira EACCES, lstatSync existe) cuenta como encontrado; una carpeta con el nombre del programa no; gana el primero del PATH; en Mac y Linux la regla no cambia. Más un caso con el sistema de archivos de verdad. No lanza procesos.",
       "raiz": "arnes",
       "ruta": "tests/path-lookup.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "U4 del plan de unificación (2026-12-12, sin story): la tabla de casos del resolvedor de ruta, repo y copia de trabajo (skills/tycon-pipeline/scripts/lib/path-resolver.js), una fila por falla que evita (T-843, T-865, T-839, T-837, T-389, T-792, T-793, T-847, T-925, T-919, T-836, T-851, T-932, T-765, T-483, T-943), y que las piezas que le reenvían (repos hermanos, grupo de repos, camino corto, tanda) contestan lo mismo. Las filas sin disco inyectan el sistema; las de git arman repos y un worktree en una carpeta temporal, con una casa temporal.",
+      "raiz": "arnes",
+      "ruta": "tests/path-resolver.test.js",
       "requiere": []
     },
     {

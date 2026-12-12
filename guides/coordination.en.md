@@ -189,6 +189,16 @@ already took it, it does not relaunch it and says who has it. The coordinator do
 ListAgents shows (the six characters in brackets) works, and they answer that they cannot find it (measured on
 2026-11-01 and 2026-11-15).
 
+**A dialog open in a background session.** A background session that opens a dialog (a question with
+options, or one of Claude Code's own such as «dialog open») waits in a tab nobody watches. `status`, the turn notice and
+`owner-wait` count it among the stuck sessions, «con un cuadro abierto en su pestaña», even with the hooks off: Claude
+Code itself says so in its session file. The line says how to get in (`claude attach <name>`) and, if Claude Code's
+background record keeps the dialog pending, what it says. Relaunching does not close it: Claude Code keeps the pending
+dialog in its record, and a relaunched session can come back with it (seen after an account change). That is
+why `relaunch` watches how the session comes back: if it comes back with a dialog open, it exits with 1 and says a new
+session is needed, with the `stop` and the `open` in the same folder, and the path of its conversation so the new task
+can say where it left off.
+
 `open` passes the task to the launcher as is, without reviewing it: nothing it says signs anything (see «The owner's
 signatures»).
 
@@ -858,7 +868,8 @@ and what it sees on each request.
 - **It does not queue or merge.** It keeps the existing requeue: once per head, a request that had already asked to go
   in (it dropped out of the queue or had auto-merge) and was left out after a push goes back into the queue if it is
   approved, clean and green. A request that never asked to go in is never queued: queuing it for the first time is the
-  coordinator's job.
+  coordinator's job. With quality findings open on main, or when they cannot be read, it does not requeue: the
+  coordinator's turn says why.
 - **What it fixes on its own.** A request that is behind its target and does not conflict gets the target brought in on
   the platform. If the request carries a control change record, it does not: it reports instead, because bringing main
   in requires signing again, and signing is the owner's. On a red, it reads why in the CI log. If the owner's record is
