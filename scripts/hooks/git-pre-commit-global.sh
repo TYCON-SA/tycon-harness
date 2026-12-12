@@ -20,11 +20,6 @@
 # engram (nunca lo rechaza). Al revés, un commit rechazado igual dejaría chunks stageados.
 
 set -uo pipefail
-# En Windows, Node busca un programa sin carpeta (`git`) primero en la carpeta de trabajo, que acá es el repo: un git.exe
-# dejado ahí correría dentro de este gancho en lugar del real. Con NoDefaultCurrentDirectoryInExePath en el entorno, no
-# (T-908). Un commit o un empuje hecho fuera de una sesión de Claude Code no la trae de settings.json: la pone el gancho.
-# Con un valor propio queda el propio. En Mac y Linux no hace nada.
-: "${NoDefaultCurrentDirectoryInExePath:=1}"; export NoDefaultCurrentDirectoryInExePath
 # git les exporta GIT_DIR a sus ganchos, y desde una copia enlazada vale `<repo>/.git/worktrees/<copia>`: un hijo que hace
 # `git init <carpeta>` o `git config` en una carpeta temporal con esa variable le escribe el config al repo común y lo deja
 # pelado (core.bare=true). Se sacan GIT_DIR, GIT_WORK_TREE y GIT_COMMON_DIR si git encuentra el mismo repo sin ellas: el
@@ -33,6 +28,12 @@ set -uo pipefail
 # Los ganchos propios de la persona y del repo las reciben como llegaron (`con_variables_de_git`).
 _tycon_gd_set=${GIT_DIR+1}; _tycon_gd=${GIT_DIR-}; _tycon_wt_set=${GIT_WORK_TREE+1}; _tycon_wt=${GIT_WORK_TREE-}
 _tycon_cd_set=${GIT_COMMON_DIR+1}; _tycon_cd=${GIT_COMMON_DIR-}
+# En Windows, Node busca un programa sin carpeta (`git`) primero en la carpeta de trabajo, que acá es el repo: un git.exe
+# dejado ahí correría dentro de este gancho en lugar del real. Con NoDefaultCurrentDirectoryInExePath en el entorno, no
+# (T-908). Va antes del primer git de este gancho, que corre parado en el repo. Un commit o un empuje hecho fuera de
+# una sesión de Claude Code no la trae de settings.json: la pone el gancho. Con un valor propio queda el propio.
+# En Mac y Linux no hace nada.
+: "${NoDefaultCurrentDirectoryInExePath:=1}"; export NoDefaultCurrentDirectoryInExePath
 if [ "$(git rev-parse --absolute-git-dir 2>/dev/null || true)" = "$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git rev-parse --absolute-git-dir 2>/dev/null || true)" ]; then
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
 fi
