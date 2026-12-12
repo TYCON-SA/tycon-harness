@@ -183,7 +183,10 @@ function decidir(cmd, { cwd, home } = {}) {
       if (i < 0) return false;
       const resto = p.slice(i + 1);
       return c.porTuberia === true || resto.includes('-') || resto.every((w) => w !== null && w.startsWith('-'))
-        || resto.some((w) => w !== null && CODIGO_EN_ARGUMENTO.test(w));
+        || resto.some((w) => w !== null && CODIGO_EN_ARGUMENTO.test(w))
+        // la red de abajo de las formas que no se enumeran (`python3 -W ignore <<EOF`, `python3 /dev/stdin <<EOF`): un
+        // intérprete en el comando y un texto que nombra git
+        || (lectura.textos || []).some((t) => /(^|[\s;&|(`'"])git\s/.test(String(t)));
     });
   if (correCodigo) dudas.push('código de un intérprete que corre: el lector común no lo lee (se va con T-998)');
   // Se va con T-998. Un guion que el comando escribe con un texto que no se sabe entero (`echo "… $MSG" > c.sh && bash
@@ -206,7 +209,11 @@ function decidir(cmd, { cwd, home } = {}) {
     if (prog !== 'git' || !Array.isArray(c.palabras)) continue;
     // una palabra del git que no se sabe (una variable, `$(…)`) puede ser la rama, la bandera o la carpeta: «no sé». No
     // el mensaje de un commit (`-m "$(cat <<'EOF' … EOF)"`, la forma de siempre): ninguna regla mira el mensaje
-    if (c.palabras.some((w, k) => w === null && !VALOR_DE_MENSAJE.has(c.palabras[k - 1]))) {
+    // (también tras un grupo corto que termina en m o F, `-am`, o pegado sin una n adentro: `-am"$M"`, `--message=$M`)
+    const crudas = c.crudas && c.crudas.length === c.palabras.length ? c.crudas : [];
+    const esMensaje = (k) => VALOR_DE_MENSAJE.has(c.palabras[k - 1]) || /^-[A-Za-z]*[mF]$/.test(String(c.palabras[k - 1] || ''))
+      || /^--(?:message|file)=/.test(String(crudas[k] || '')) || /^-[A-Za-mo-z]*[mF]/.test(String(crudas[k] || ''));
+    if (c.palabras.some((w, k) => w === null && !esMensaje(k))) {
       dudas.push('una palabra de git que no se sabe (una variable o una sustitución)');
     }
     // `git -C C:\x\ commit …`: bash pega la palabra siguiente a la ruta, PowerShell no. Con las dos lecturas posibles,

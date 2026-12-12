@@ -151,7 +151,15 @@ test('T13 LoQueNoSeSabe_EsDuda', () => {
     "python3 -u <<'EOF'\nimport os\nEOF",
     "uv run python - <<'EOF'\nimport os\nEOF",
     "op run -- sh -c 'git commit --no-verify -m x'",
+    // la tercera: una palabra suelta adelante del intérprete que lee la entrada
+    "python3 -W ignore <<'EOF'\nimport os\nos.system('git commit --no-verify -m x')\nEOF",
+    "python3 /dev/stdin <<'EOF'\nimport os\nos.system('git commit --no-verify -m x')\nEOF",
+    // el mensaje pegado con una n adentro puede esconder -n
+    'git commit -nm"$MSG"',
   ]) assert.ok(dudas(c).length > 0, c);
+  for (const c of ["git commit -am \"$(cat <<'EOF'\nx\nEOF\n)\"", 'git commit -qm "$M"', 'git commit --message="$M"', 'git commit -m"$M"']) {
+    assert.deepStrictEqual(dudas(c), [], c);
+  }
   // el mensaje de un commit que no se sabe (la forma de siempre) no es duda: ninguna regla mira el mensaje
   assert.deepStrictEqual(dudas("git commit -m \"$(cat <<'EOF'\nexplica por qué no usar --no-verify\nEOF\n)\""), []);
   assert.deepStrictEqual(dudas('uv run pytest tests/'), []);
