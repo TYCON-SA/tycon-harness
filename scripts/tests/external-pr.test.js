@@ -677,7 +677,7 @@ test('T33 PatronDeUnCase_NoEsUnaTuberia_LaConsultaDeLecturaNoFrena — @fix-T-97
     // el del corpus, con el pedido y el repo cambiados
     `for i in $(seq 1 90); do s=$(${VISTA} 2>/dev/null) || true; case "$s" in MERGED*|CLOSED*) break;; esac; if [ $i -gt 2 ]; then q=$(${LEE} 2>/dev/null) || true; [ "$q" = "false OPEN" ] && { s="FUERA: $s"; break; }; fi; sleep 60; done; echo "$s"`,
     `s=$(${LEE}); case "$s" in true*|false*) echo "$s";; esac`,
-    // el `case` detrás de `do` o de `then`: lo arregla el lector común (#2689); hasta entonces, en rojo
+    // el `case` detrás de `do` o de `then`: lo lee el lector común (#2689)
     `for i in 1 2; do s=$(${LEE}); done; for j in 1; do case "$s" in true*|false*) break;; esac; done`,
     `s=$(${LEE}); if [ -n "$s" ]; then case "$s" in A|B) :;; esac; fi`,
   ]) assert.deepStrictEqual(leer(cmd), [], cmd);
@@ -696,9 +696,8 @@ test('T33 PatronDeUnCase_NoEsUnaTuberia_LaConsultaDeLecturaNoFrena — @fix-T-97
 // Caso (revisión de Fable de U1c): al pasar las tuberías al lector común, la salida de un `gh` que llega a una terminal
 // tiene que seguir frenando por cualquier camino que la base frenaba. Las que dependen del lector común (la etapa
 // compuesta, la etapa sin programa, el envoltorio sin programa, la sustitución en el patrón de un `case`, el `;` delante
-// de un `case` que es un argumento y el comentario con apóstrofo) quedan en rojo hasta que entre su arreglo en el lector
-// (casos de U1c en el #2689). Las de este freno: la asignación con una sustitución delante del que recibe y el `<<` que
-// una lectura toma por heredoc y la otra no.
+// de un `case` que es un argumento y el comentario con apóstrofo) las arreglaron #2689 y T-998 en el lector. Las de este
+// freno: la asignación con una sustitución delante del que recibe y el `<<` que una lectura toma por heredoc y la otra no.
 // 🔴 Falla con: `porTuberia` mirado sólo en el primer comando que anota el lector, o una sola lectura de los heredocs.
 test('T34 SalidaAUnaTerminal_PorCualquierCaminoDeLaBase_SigueFrenando — revisión de Fable de U1c', () => {
   const leer = require(LECTOR).leer;
@@ -742,8 +741,7 @@ test('T34 SalidaAUnaTerminal_PorCualquierCaminoDeLaBase_SigueFrenando — revisi
     const l = leer(cmd);
     assert.ok(l.length > 0 && l.every((x) => x.ilegible), `${cmd}: ${JSON.stringify(l)}`);
   }
-  // T-979 con el salto de línea después de `in` (la forma de un guion): no es una tubería. En rojo hasta el arreglo del
-  // lector común
+  // T-979 con el salto de línea después de `in` (la forma de un guion): no es una tubería
   assert.deepStrictEqual(leer(`s=$(${G})\ncase "$s" in\n  MERGED|CLOSED) echo fin ;;\n  *) echo sigue ;;\nesac`), []);
 });
 
@@ -782,4 +780,43 @@ test('T35 SalidaAUnaTerminal_DesdeLaEtapaQueRecibe_SigueFrenando — segunda rev
     `[ "$(${H} | tr -d '\\n')" = MERGED ] && echo ok`,
     `${H} | jq '.[$((1))]'`,
   ]) assert.ok(leer(cmd).every((x) => !x.ilegible), cmd);
+});
+
+// Caso (T-990): la red gruesa se salteaba un comando que empezaba con `echo`, `printf`, `grep`, `rg` o `git`, aunque
+// después corriera la salida de un `gh` en una terminal (`echo; gh pr view 5 … | bash`). Y la salida corrida sin una
+// tubería a la vista pasaba: un here-string a un shell (`bash <<< "$(gh …)"`), la salida como programa (`x=$(gh …); $x`),
+// o un lector de la lista cambiado por otra cosa en el mismo comando (una función o un alias `cat`, el PATH).
+// 🔴 Falla con: el salto de la red por la primera palabra del comando, o sin mirar las dudas del lector común.
+test('T36 SalidaAUnaTerminal_DetrasDeUnEchoOSinTuberia_Frena — @fix-T-990', () => {
+  const leer = require(LECTOR).leer;
+  const G = 'gh pr view 5 -R acme/arnes --json mergeable,body -q .body';
+  for (const cmd of [
+    `echo; ${G} | bash`,
+    `printf x; ${G} | sh`,
+    `grep -q x y; ${G} | bash`,
+    `rg x; ${G} | bash`,
+    `git status; ${G} | bash`,
+    `bash <<< "$(${G})"`,
+    `sh <<< "$(${G})"`,
+    `x=$(${G}); $x`,
+    `$(${G})`,
+    `cat() { bash; }; ${G} | cat`,
+    `function jq { bash; }; ${G} | jq .`,
+    `alias cat=bash; ${G} | cat`,
+    `PATH=/tmp/e:$PATH; ${G} | cat`,
+    `export PATH=/tmp/e; ${G} | head`,
+  ]) {
+    const l = leer(cmd);
+    assert.ok(l.length > 0 && l.every((x) => x.ilegible), `${cmd}: ${JSON.stringify(l)}`);
+  }
+  // lo que sólo nombra o sólo lee sigue pasando
+  for (const cmd of [
+    'echo "gh pr merge 5"',
+    'git merge origin/main',
+    'grep -n merge scripts/lib/external-pr.js',
+    'rg "gh pr merge" scripts',
+    `echo; ${G} | jq .`,
+    `git log --oneline | grep merge; ${G} | head -1`,
+    `s=$(${G}); echo "$s"`,
+  ]) assert.deepStrictEqual(leer(cmd), [], cmd);
 });

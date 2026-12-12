@@ -311,8 +311,10 @@ function leer(comando) {
     }
     out.push(f);
   }
-  // la forma está en el texto y el lector no la encontró: no se sabe qué pedido es
-  if (!out.length && !/^\s*(echo|printf|grep|rg|git)\b/.test(cmd)) {
+  // la forma está en el texto y el lector no la encontró: no se sabe qué pedido es. También detrás de un `echo`, un
+  // `grep` o un `git` del principio (`echo; <consulta> | bash`): lo que nombran va en sus palabras, y la red sólo
+  // cuenta los `gh` que el lector encuentra como comandos (T-990)
+  if (!out.length) {
     // un comando de pedidos con un verbo de lectura escrito tal cual (el número puede ir en una variable) ya se leyó: la
     // palabra «merge» en su --json o su --jq es un campo, no un merge. Sólo por lista y sólo esos verbos: una consulta a
     // la API acepta opciones pegadas (`-iX PUT`) que no se leen con certeza, y sigue en la red. Nunca cuenta lo lanzado
@@ -377,6 +379,12 @@ function leer(comando) {
 
 // Los programas que sólo leen lo que les llega por una tubería: no corren nada de ese texto
 const LECTORES_DE_SALIDA = new Set(['jq', 'grep', 'egrep', 'fgrep', 'rg', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'cat', 'column']);
+const NOMBRES_DE_LECTORES = [...LECTORES_DE_SALIDA].join('|');
+const LECTOR_REDEFINIDO = new RegExp(`(?:^|[\\s;&|({])(?:function\\s+)?(?:${NOMBRES_DE_LECTORES})\\s*\\(\\s*\\)|\\bfunction\\s+(?:${NOMBRES_DE_LECTORES})\\b`
+  + `|\\balias\\b[^\\n;&|]*?\\b(?:${NOMBRES_DE_LECTORES})=|(?:^|[\\s;&|({])(?:export\\s+|typeset\\s+|declare\\s+(?:-\\w+\\s+)*)?(?:PATH|path)(?:\\+?=|\\[)|\\bhash\\s+-p\\b`);
+// Lo que el lector común anota cuando algo corre un texto o un programa que no se ve: la salida de un `gh` puede ir ahí
+// (`bash <<< "$(gh …)"`, `x=$(gh …); $x`; T-990)
+const DUDA_QUE_CORRE = /^un programa que no se sabe|^lo que le llega a .+ por la entrada no se sabe|^el texto (?:codificado )?que corre|^un archivo que se corre|^el guion que corre|lee comandos de la entrada|corre su propio guion|puede correr|^la etapa que recibe por la tubería no tiene programa/;
 /**
  * ¿Alguna tubería del comando (`|` o `|&`) manda la salida a algo que no es un lector de la lista, escrito tal cual?
  * Lo lee el lector común (`leerComando` de shell-parse.js, U1c): entrega cada etapa que recibe por la tubería la salida
@@ -388,6 +396,9 @@ function salidaAOtroPrograma(cmd) {
   // la salida corrida sin tubería a la vista: una sustitución de proceso (`> >(bash)`, `bash <(…)`), `eval`, `source`,
   // `sh -c` (revisión de Fable de T-922). Mirado en el texto entero: de más, nunca de menos
   if (/[<>]\(|(?:^|[\s;&|(`])(?:eval|source|\.)\s|\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-\w*c\b/.test(cmd)) return true;
+  // un lector de la lista que el mismo comando cambia por otra cosa: una función o un alias con su nombre (`cat() { bash;
+  // }`, `alias cat=bash`), o el PATH donde se busca (T-990). En el texto entero: de más, nunca de menos
+  if (LECTOR_REDEFINIDO.test(cmd)) return true;
   // un `<<` que una lectura toma por heredoc y la otra no (`: '<<EOF'`, `x=$((1<<EOF))`): los renglones de abajo pueden
   // ser comandos o cuerpo. Se juzgan siempre las dos lecturas: que terminen en el mismo lugar no dice que lean lo mismo
   // (una `\` al final del renglón del `<<`; revisión de Fable de U1c)
@@ -406,6 +417,8 @@ function salidaAOtroProgramaCon(cmd) {
   try { l = SP.leerComando(cmd, { cwd: null }); } catch (_) { return true; }   // lo que no se pudo leer no se dio por leído
   // un comando que no se pudo partir o que va más hondo de lo que el lector sigue: puede tener tuberías que no se vieron
   if (l.dudas.some((d) => /no se pudo partir|niveles de comandos/.test(d))) return true;
+  // algo corre un texto o un programa que no se ve: puede ser la salida del `gh` (T-990)
+  if (l.dudas.some((d) => DUDA_QUE_CORRE.test(d))) return true;
   // un comando que recibe y no tiene su etapa: el lector no la entregó, y no se da por leída
   if (l.comandos.some((c) => c.porTuberia) && !(l.etapasPorTuberia || []).length) return true;
   return (l.etapasPorTuberia || []).some((e) => {
