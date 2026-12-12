@@ -1043,6 +1043,20 @@ test('T9h Seal_ConflictResolvedByHand_IsNamedWithItsLines (T-872) — un choque 
   resolver(R, 'uno resuelto a mano\ndos\ntres cambiado después\ncuatro\ncinco\n');
   d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
   assert.deepStrictEqual([d.files, d.choqueResuelto || []], [['a.js'], []]);
+  // el choque en el último renglón, resuelto sin salto al final (hallazgo del pase): se nombra igual, con su renglón
+  R = conMain();
+  antes = ft().seal(R.repo).tree;
+  mainAntes = ft().puntoComunConMain(R.repo).sha;
+  R.avanzarMain({ 'a.js': 'uno\ndos\ntres\ncuatro\ncinco de main\n' });
+  fs.writeFileSync(path.join(R.repo, 'a.js'), 'uno\ndos\ntres\ncuatro\ncinco de la corrida\n');
+  R.git('commit', '-qam', 'la corrida cambia el último renglón');
+  antes = ft().seal(R.repo).tree;
+  try { R.git('merge', '-q', '--no-edit', 'origin/main'); } catch (_) { /* choca: se resuelve a mano */ }
+  fs.writeFileSync(path.join(R.repo, 'a.js'), 'uno\ndos\ntres\ncuatro\ncinco resuelto');
+  R.git('add', 'a.js');
+  R.git('commit', '-qm', 'resuelto sin salto al final');
+  d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
+  assert.deepStrictEqual(d.choqueResuelto || [], [{ f: 'a.js', renglones: [{ desde: 5, hasta: 5 }] }], JSON.stringify(d));
   // sin traer main no hay choque que nombrar
   R = conMain();
   antes = ft().seal(R.repo).tree;

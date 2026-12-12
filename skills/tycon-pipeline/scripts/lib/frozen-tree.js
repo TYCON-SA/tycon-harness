@@ -1003,10 +1003,12 @@ function choqueResuelto(repo, rel, { revisado, antes, main, ahora }) {
       pos = j + fijos[i].length;
     }
     huecos.push([pos, fin]);
-    const alInicio = (x) => x === 0 || ahoraTxt[x - 1] === '\n';
+    // el final del archivo también cierra un renglón, aunque no termine en un salto
+    const alInicio = (x) => x === 0 || x === ahoraTxt.length || ahoraTxt[x - 1] === '\n';
     if (!huecos.every(([x, y]) => alInicio(x) && alInicio(y))) return null;
     const renglonDe = (x) => ahoraTxt.slice(0, x).split('\n').length;
-    return huecos.map(([x, y]) => ({ desde: renglonDe(x), hasta: renglonDe(y) - 1 }));
+    const ultimoRenglon = (y) => (y === ahoraTxt.length && y > 0 && ahoraTxt[y - 1] !== '\n' ? renglonDe(y) : renglonDe(y) - 1);
+    return huecos.map(([x, y]) => ({ desde: renglonDe(x), hasta: y > x ? ultimoRenglon(y) : renglonDe(y) - 1 }));
   } catch (_) {
     return null;
   } finally {
