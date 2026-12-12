@@ -50,6 +50,7 @@
  * SALIDA: 0 siempre que corre (con avisos o sin ellos); 2 con un argumento que no entiende. Cada aviso es un renglón
  * que empieza con «⚠️ control-size: », que la CI pública levanta como aviso del pedido (scripts/ci/public-ci.sh).
  */
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');

@@ -25,6 +25,7 @@
  * Uso: node test-gate-scope.js <repo> → imprime `full_suite_by` y sale 0 si acota; con `none` imprime `full_suite_by` y
  * el motivo separados por \x1f y sale 11; sale 10 si corre todo (el motivo de una clave mal escrita va a stderr).
  */
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const SCOPES = ['touched', 'full', 'none'];
 const FILE = '.test-gate.yaml';
 

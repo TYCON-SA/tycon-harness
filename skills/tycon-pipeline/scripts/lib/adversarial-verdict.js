@@ -9,6 +9,7 @@
 
 // las instrucciones lo mandan correr (`comprobar`): con un Node viejo, el piso lo dice antes de que el resto no se pueda leer
 if (require.main === module) { try { require('./node-floor.js').guard(); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 
 const { spawnSync } = require('child_process');
 const fs = require('fs');

@@ -132,7 +132,7 @@ const FUERA_DE_LA_REGLA = {
   'skills/tycon-pipeline/scripts/lib/window-args.js': 'argumentos de la ventana de firma',
 };
 // Los frenos (deciden si un comando o una edición pasa): los pasan al lector común otras sesiones (U1c), y tocarlos
-// ahora choca. Entran después, con su suite. T-993.
+// ahora choca. Entran con cada U1c, con su suite: T-1003.
 const FRENOS_PARA_DESPUES = [
   'scripts/hooks/pr-auto-complete-guard.js', 'scripts/hooks/pr-one-per-repo-guard.js', 'scripts/hooks/pre-push-ci-queue.js',
   'scripts/hooks/prod-access-guard.js', 'scripts/hooks/retro-pending.js', 'scripts/hooks/unpushed-work-notice.js',
@@ -146,24 +146,7 @@ const FRENOS_PARA_DESPUES = [
   'skills/tycon-pipeline/scripts/on-story-gate.js', 'skills/tycon-pipeline/scripts/on-story-skill-gate.js',
   'skills/tycon-pipeline/scripts/on-write-collision.js',
 ];
-// Lo que pide la constancia del dueño en cada cambio (`sign_on_change` en controls-from-base.json, o la lista de rutas
-// sensibles, scripts/lib/sensitive-paths.json): va con los frenos, en un pedido que ya pide esa firma. T-993.
-const FIRMADOS_PARA_DESPUES = [
-  'scripts/ci/run-base-controls-window.js', 'scripts/ci/windows-pr.js', 'scripts/lib/machine-id.js',
-  'skills/tycon-pipeline/scripts/lib/controls-off.js', 'skills/tycon-pipeline/scripts/lib/frozen-tree.js',
-  'skills/tycon-pipeline/scripts/lib/smoke-secrets.js', 'skills/tycon-pipeline/scripts/lib/suite-freshness.js',
-  'skills/tycon-pipeline/scripts/lib/test-gate-scope.js',
-  'scripts/ci/check-staged-ci-rules.js', 'scripts/ci/check-unreplaced-placeholders.js', 'scripts/ci/control-size.js',
-  'scripts/ci/queue-validation.js', 'scripts/ci/reviewer-rules.js', 'scripts/ci/suites-report.js',
-  'scripts/ci/test-setup/jest.live-handles.config.js', 'scripts/lib/pass-open-tests.js', 'scripts/lib/test-output-cut.js',
-  'scripts/nightly/dependencies/daily-summary.js', 'integrations/github/scripts/ci-fast-path.js',
-  'skills/tycon-pipeline/scripts/lib/adversarial-verdict.js', 'skills/tycon-pipeline/scripts/lib/pr-build-wait.js',
-  'skills/tycon-pipeline/scripts/lib/test-gate-report.js', 'skills/tycon-pipeline/scripts/lib/test-scope.js',
-  'skills/tycon-pipeline/scripts/marker.js', 'skills/tycon-pipeline/scripts/pipeline.js',
-  'skills/tycon-pipeline/scripts/runtime-matrix.js', 'skills/tycon-pipeline/scripts/on-advisor-done.js',
-  'skills/tycon-pipeline/scripts/on-edit.js', 'skills/tycon-pipeline/scripts/same-test.js',
-];
-const AFUERA = new Set([...Object.keys(FUERA_DE_LA_REGLA), ...FRENOS_PARA_DESPUES, ...FIRMADOS_PARA_DESPUES]);
+const AFUERA = new Set([...Object.keys(FUERA_DE_LA_REGLA), ...FRENOS_PARA_DESPUES]);
 
 // renglón por renglón, sin comentarios: un `/*` dentro de un texto no abre un bloque que tape el resto
 function sinComentarios(texto) {
