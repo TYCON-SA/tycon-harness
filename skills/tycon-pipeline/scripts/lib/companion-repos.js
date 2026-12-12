@@ -490,14 +490,16 @@ function enLaEjecucion(declarados, elegidas, codeRepo, { rama = null, numero = n
  * La copia del repo de la historia donde se trabaja en ella, cuando la historia se lee del clon compartido, en `main`
  * (ahí no se la toca hasta el pedido): la de la ejecución (`codeRepo`), si es de ese mismo repo; si no, el único worktree
  * cuya rama nombra la historia (`numero`) y que la trae en la misma ruta. Las dos, sólo con trabajo propio, y sólo si la
- * historia es la misma que se lee acá (`mismaHistoria`): con un criterio o un archivo de más en la copia, se mediría un
- * texto con la evidencia de otro. `{ copia, atras }`; `{ distinta }`, la ruta de la historia en la copia, si no es la
- * misma; `{ varias }` con más de una candidata: no se adivina; null si no hay.
+ * historia es la misma que se lee acá (`mismaHistoria`, de lib/same-story.js): con un criterio o un archivo de más en la
+ * copia, se mediría un texto con la evidencia de otro. `{ copia, atras }`; `{ distinta }`, la ruta de la historia en la
+ * copia, si no es la misma; `{ varias }` con más de una candidata: no se adivina; null si no hay, o sin con qué comparar.
  * Una sesión viva en ella no la descarta: acá sólo se lee, y la evidencia nombra a la historia.
+ * La comparación la trae quien llama: este archivo lo carga el sitio, y la lectura de historias arrastra media caja de
+ * herramientas que la imagen del sitio no lleva.
  */
-function copiaDeLaHistoria(repo, storyPath, { codeRepo = null, numero = null } = {}) {
+function copiaDeLaHistoria(repo, storyPath, { codeRepo = null, numero = null, mismaHistoria = null } = {}) {
   const propio = real(repo);
-  if (ramaDe(propio) !== 'main') return null;
+  if (typeof mismaHistoria !== 'function' || ramaDe(propio) !== 'main') return null;
   const rel = path.relative(propio, real(storyPath));
   const siEsLaMisma = (c) => (mismaHistoria(storyPath, path.join(c.copia, rel)) ? { ...c, historia: path.join(c.copia, rel) } : { distinta: path.join(c.copia, rel) });
   const deLaCorrida = codeRepo && esDir(codeRepo) ? copiaDeLaEjecucion(propio, path.resolve(codeRepo)) : null;
@@ -513,44 +515,6 @@ function copiaDeLaHistoria(repo, storyPath, { codeRepo = null, numero = null } =
     .map((w) => copiaDeLaEjecucion(propio, w.ruta)).filter((c) => c && c.copia);
   if (candidatas.length > 1) return { varias: candidatas.map((c) => c.copia) };
   return candidatas.length ? siEsLaMisma(candidatas[0]) : null;
-}
-
-/**
- * ¿Dos archivos de historia dicen lo mismo? Sin contar lo que la ejecución escribe mientras avanza: los estados, las
- * tildes, el registro del agente y el de cambios (textoDeHuella). Las tandas bloqueadas sí cuentan: con una bloqueada
- * de un solo lado, lo que a ese lado le falta crear no vence la evidencia.
- */
-function mismaHistoria(a, b) {
-  const { textoDeHuella } = require('./story-review-record.js');
-  const { parsePipelinesBlock } = require('./story-checks.js');
-  // De cada tanda cuenta lo que lee la matriz: sus criterios, pruebas y tareas, sin mirar si están hechos o pendientes
-  // (pasarlos de una lista a la otra es su avance), y si está bloqueada, cómo lo escribe y qué sigue pendiente: sus
-  // criterios pendientes salen de la matriz.
-  const unir = (x, y) => [...new Set([...x, ...y].map(String))].sort();
-  const tandas = (texto) => parsePipelinesBlock(texto).map(({ status, statusRepeated, acs, acsPending, tasks, tasksPending, tests, testsPending, ...resto }) => {
-    const bloqueada = /^blocked$/i.test(String(status || '')) ? status : false;
-    return {
-      ...resto, bloqueada, acs: unir(acs, acsPending), tasks: unir(tasks, tasksPending), tests: unir(tests, testsPending),
-      pendientes: bloqueada ? [acsPending, tasksPending, testsPending] : [],
-    };
-  });
-  const leer = (p) => {
-    const texto = fs.readFileSync(p, 'utf8');
-    return JSON.stringify([textoDeHuella(sinElBloqueDeTandas(texto)), tandas(texto)]);
-  };
-  try { return leer(a) === leer(b); } catch (_) { return false; }
-}
-
-/** El texto de la historia sin el bloque `pipelines:` de su encabezado: las tandas se comparan aparte. */
-function sinElBloqueDeTandas(texto) {
-  const lineas = String(texto).replace(/\r\n/g, '\n').split('\n');
-  if (lineas[0] !== '---') return lineas.join('\n');
-  const fin = lineas.indexOf('---', 1);
-  const desde = lineas.findIndex((l, i) => i > 0 && i < fin && /^pipelines\s*:\s*$/.test(l));
-  if (desde < 0) return lineas.join('\n');
-  let hasta = desde + 1;
-  while (hasta < fin && (lineas[hasta].trim() === '' || /^[ \t]/.test(lineas[hasta]) || /^-\s/.test(lineas[hasta]))) hasta++;
-  return [...lineas.slice(0, desde), ...lineas.slice(hasta)].join('\n');
 }
 
 /** El checkout principal del repo de `dir` (la carpeta que tiene `.git`), o null: sin repo, o con un repo sin carpeta. */

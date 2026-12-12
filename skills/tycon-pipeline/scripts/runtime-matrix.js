@@ -1769,7 +1769,7 @@ function compute(opts) {
   // done y el control del commit miden el repo de la historia tal como está. Con el número repetido en el repo, la rama
   // no dice de cuál es
   const deLaHistoria = repoRoot && !opts.paraDone && !opts.keyStoryPath
-    ? companionLib.copiaDeLaHistoria(repoRoot, storyPath, { codeRepo: opts.codeRepo, numero: keyInfo.repeated ? null : numeroDeLaHistoria }) : null;
+    ? companionLib.copiaDeLaHistoria(repoRoot, storyPath, { mismaHistoria: require(path.join(__dirname, 'lib', 'same-story.js')).mismaHistoria, codeRepo: opts.codeRepo, numero: keyInfo.repeated ? null : numeroDeLaHistoria }) : null;
   const copiaPropia = (deLaHistoria && deLaHistoria.copia) || null;
   // una tanda que la ejecución ya cerró en la historia de su copia está hecha, aunque el clon todavía no lo diga
   let hechasEnLaCopia = new Set();
