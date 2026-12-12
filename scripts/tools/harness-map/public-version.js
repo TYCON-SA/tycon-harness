@@ -37,6 +37,7 @@
  * pública. Casos: scripts/tests/harness-map-public.test.sh
  */
 'use strict';
+try { require('../../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');

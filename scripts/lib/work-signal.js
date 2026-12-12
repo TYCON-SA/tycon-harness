@@ -26,6 +26,7 @@
 // Uso: node scripts/lib/work-signal.js <start|activity|stop|sweep|entry> --story <id> --title <t> --repo <ruta> --session <id>
 // Casos: scripts/tests/work-signal.test.js.
 
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
