@@ -648,3 +648,18 @@ test('T31 ConsultaGraphqlDeLectura_ValorEntreComillas_NoFrena — @fix-T-922', (
     assert.ok(l.length > 0 && l.every((x) => x.ilegible || x.id), `${cmd}: ${JSON.stringify(l)}`);
   }
 });
+
+// Caso (T-965): la coordinadora saca de la cola un pedido en choque en dos pasos, un pedido por comando: lee su id y
+// corre la mutación escrita tal cual, con el id a la vista. No encola ni mergea: ni GIT-C7 ni GIT-C5 la frenan. Con el id
+// armado por la terminal (`-f id="$ID"`, o adentro de la consulta) sí frena: no se lee qué corre.
+test('T32 SacarDeLaCola_MutacionEscritaTalCual_NoFrena — @fix-T-965', () => {
+  const leer = require(LECTOR).leer;
+  const bypass = require(path.join(__dirname, '..', 'lib', 'ci-bypass.js')).leer;
+  for (const cmd of ['gh pr view 2644 -R acme/arnes --json id --jq .id', "gh api graphql -f query='mutation($id:ID!){ dequeuePullRequest(input:{id:$id}){ mergeQueueEntry{ state } } }' -f id=PR_kwDOabc123"]) {
+    assert.deepStrictEqual(leer(cmd), [], cmd);
+    assert.deepStrictEqual(bypass(cmd), [], cmd);
+  }
+  assert.ok(leer("ID=$(gh pr view 2644 -R acme/arnes --json id --jq .id); gh api graphql -f query='mutation($id:ID!){ dequeuePullRequest(input:{id:$id}){ mergeQueueEntry{ state } } }' -f id=\"$ID\"").some((x) => x.ilegible), 'el id armado por la terminal frena');
+  const armada = 'for n in 2644 2649; do id=$(gh pr view $n --json id --jq .id); gh api graphql -f query="mutation{dequeuePullRequest(input:{id:\\"$id\\"}){mergeQueueEntry{state}}}"; done';
+  assert.ok(bypass(armada).some((x) => x.legible === false), JSON.stringify(bypass(armada)));
+});

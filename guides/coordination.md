@@ -308,7 +308,7 @@ cuenta de nuevo, nunca con la foto.
 
 ### Cuántas historias a la vez, quién lanza lo pesado y cuándo se le escribe al dueño
 
-Cuatro reglas de la coordinadora, para cualquier organización:
+Seis reglas de la coordinadora, para cualquier organización:
 
 - **Un tope de historias en el ciclo completo.** Una historia está en el ciclo desde que se arranca hasta que entra a
   `main`. Con el tope lleno, la coordinadora no arranca ni retoma otra hasta que una entre: las demás quedan en fila con
@@ -326,6 +326,23 @@ Cuatro reglas de la coordinadora, para cualquier organización:
   mismo uso, la coordinadora las encarga todas en la misma sesión, no la principal ahora y las menores después. Queda
   afuera sólo lo que toca a otras personas o equipos, como un pipeline de otro producto: eso va al dueño como decisión
   aparte.
+- **Una ficha por sesión.** La sesión que deja su ficha en un pedido en verde o encolado no recibe otra: se cierra
+  cuando el pedido entra, y la ficha siguiente va a una sesión nueva. El tope de sesiones de la máquina no baja: lo que
+  cambia es que ninguna arrastra el contexto de otra ficha. Por qué: cada turno de una sesión relee todo lo que ya leyó.
+  En una noche medida se gastó el 67 % de la suscripción, casi todo en releer contexto, y lo más caro fueron las
+  sesiones que encadenaron varias fichas: entre el 3 y el 5 % cada una. Lo avisa la coordinación, no la memoria de la
+  coordinadora: cuando una sesión anota que espera su pedido (la CI, la cola, que entre o que lo encolen), el aviso de
+  cada turno dice una vez «dejó su ficha en un pedido: no le des otra; cuando entre, cerrala». Si esa sesión anota
+  después otra ficha (otro número T-n en `marker.js doing`), lo dice también. A esa sesión no se le ofrece trabajo
+  liviano, y el freno de nadie quieto no la cuenta. La espera de un turno, un pase, los revisores, el borrador o la fila
+  de empujes no cuenta, porque la ficha todavía no está lista; tampoco la de una firma, del dueño o de una decisión,
+  aunque nombre el pedido. Si después la sesión pasa a esperar una firma o vuelve a trabajar (la CI salió roja), cuenta
+  otra vez como las demás. Avisa, no frena. Lo lee del registro de `marker.js doing` del último día y de la nota de
+  ahora: una sesión que no anota lo que hace no se ve, y una que espera el pedido de otra se confunde con la suya.
+- **Las sesiones le escriben a la coordinadora en cuatro casos y nada más**: un pedido listo para encolar, una firma, una
+  traba o una decisión (pedir un turno es una), y una falla nueva del arnés. Nunca para dar el estado («recibido», «sigo esperando la CI»). Por
+  qué: cada mensaje despierta a la coordinadora y le hace releer todo su contexto. `coordination.js open` lo pone en el
+  encargo de cada sesión que abre, junto con la regla de una ficha por sesión. Es una regla, no un freno.
 
 El tope frena por cualquier camino del agente, no sólo por `open`. Antes de cada comando, un freno mira si el comando
 abre una sesión de Claude de fondo: `claude --bg`, o `claude` corriendo de fondo (`&`, `nohup`, `setsid`, `tmux new -d`,
@@ -444,12 +461,17 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   toma el turno libre como siempre. La espera anotada vale tres horas; una sesión que ya no va a correr sale de la fila con `heavy-turn.js drop-wait` (o al soltar con `release --process`), y a otra la saca sólo la coordinadora, con `drop-wait --session <sesión>`. La suite rápida del arranque no es un portón: no
   se anota ni gasta el «arrancá» de su sesión. Si la coordinadora se cierra o deja de estar designada, todo vuelve a lo
   de siempre: el portón en espera toma el turno libre.
-- **La reserva, para lo que no pide turno.** Los revisores y el pase los lanza la coordinadora y no tienen un proceso
-  que tome el turno. Antes de lanzarlos, `heavy-turn.js reserve --for "<qué>"` toma el turno a nombre de eso: un portón
+- **La reserva, para lo que no pide turno.** Llevan turno las cosas que cargan la máquina: la tanda de revisores del
+  pipeline, el pase adversarial, el banco y las suites. Una revisión suelta de Fable no lo lleva: es un solo agente con
+  un modelo remoto y no carga la máquina, así que se lanza directo, sin reserva y sin pedírselo a la coordinadora. La
+  tanda de revisores y el pase los lanza la coordinadora y no tienen un proceso que tome el turno. Antes de lanzarlos, `heavy-turn.js reserve --for "<qué>"` toma el turno a nombre de eso: un portón
   que lo pide recibe el «esperá» con el nombre de la reserva. Con una ejecución grande corriendo no reserva (sale 77 y dice
   quién la tiene). Con una reserva de otra sesión tampoco, vigente o vencida sin soltar: sale 77 y dice de quién es, para
   qué y hasta cuándo; se pisa sólo con `--replace`, y el mensaje dice a quién avisarle. El 8/12 la coordinadora reservó
-  encima de la reserva de otra sesión sin enterarse. La del mismo dueño (y la propia de la coordinadora, sin `--to`) se
+  encima de la reserva de otra sesión sin enterarse. La reserva es una sola, porque va un pase por vez. El segundo
+  lugar del turno, el que se da con memoria libre, es sólo para ejecuciones grandes de pruebas: no sirve para un segundo
+  pase ni para reservar dos veces.
+  El 12/12 la coordinadora creyó que la memoria daba para reservar a dos sesiones (T-975). La del mismo dueño (y la propia de la coordinadora, sin `--to`) se
   cambia como siempre, y la de una sesión ya cerrada se reemplaza diciéndolo. Se suelta con `heavy-turn.js release --reserve`, vence a los 90 minutos (una tanda de revisores o un
   pase; las tres horas son las de una suite) y, si se cerraron la sesión que la puso y la sesión para la que es, a los 10.
   La reserva con `--to` sobrevive al relevo de la coordinadora: el 11/12 la saliente reservó para el pase de Moreno, se
@@ -878,8 +900,9 @@ carpeta: `marker.js adhoc test --repo <Nombre> -- <comando>`. Al guardar, cada r
 verde.
 
 **Declararlo de nuevo conserva todo.** Con otro cupo o con otro motivo, el carril sigue con su lista, su marca de riesgo
-y sus constancias, que valen mientras no cambie lo que miden. Una tarea nueva en la misma sesión va en una rama nueva desde
-`main`: en la rama de la anterior, sus commits cuentan para el cupo.
+y sus constancias, que valen mientras no cambie lo que miden. Una tarea nueva va en una sesión nueva (arriba, «Una
+ficha por sesión»); si igual va en la misma, en una rama nueva desde `main`: en la rama de la anterior, sus commits
+cuentan para el cupo.
 
 **Una sesión, una copia a la vez.** Cada sesión tiene un solo camino corto. Abrirlo en otra copia (otro worktree del
 mismo repo, u otro repo) reemplaza el de la anterior, y lo hecho allá se pierde: los archivos tocados, las pruebas, los
@@ -1485,11 +1508,12 @@ Salen de un día entero coordinando varias sesiones. Cada una dice qué hacer y 
 - **Una sesión que dijo «tarda N» y pasó el doble se mira sin esperar su aviso.** Por qué: un proceso colgado no avisa.
 - **Antes de asignar, se dimensiona.** Una línea que dice si el trabajo es liviano o completo y cuánto tarda, y antes se mira
   si ya existe. Por qué: ir por el camino largo sin analizarlo es el error que más se repite.
-- **Una sesión que termina recibe lo siguiente de lo aprobado en ese turno, o se cierra.** Siempre dentro del tope. Por qué:
-  una sesión libre es tiempo de máquina perdido, y el dueño no tiene que mirar el tablero para asignar.
-- **Una sesión que espera (la CI, la cola o una firma) no queda quieta.** La coordinadora le da lo liviano de la fila:
-  papeleo, choques, borradores. Una historia nueva con pipeline va en una sesión nueva, no en la que espera, que sólo
-  vigila su pedido y se cierra al entrar. Con dos o más esperando el portón, la coordinadora para las últimas de la fila
+- **Una sesión que termina se cierra, y lo siguiente de lo aprobado va a una sesión nueva en ese turno.** Siempre dentro
+  del tope. Por qué: una sesión libre es tiempo de máquina perdido, el dueño no tiene que mirar el tablero para asignar, y
+  una ficha encadenada relee todo el contexto de la anterior (arriba, «Una ficha por sesión»).
+- **Una sesión que espera una firma no queda quieta.** La coordinadora le da lo liviano de la fila: papeleo, choques,
+  borradores. La que dejó su ficha en un pedido (espera la CI, la cola o que entre) no recibe nada: vigila su pedido y se
+  cierra al entrar. Una historia nueva con pipeline va siempre en una sesión nueva. Con dos o más esperando el portón, la coordinadora para las últimas de la fila
   y reabre una ejecución detenida con plan firmado. Por qué: una sesión que espera ocupa un lugar sin hacer nada, y una
   historia que cae en ella queda atada a un pedido ajeno.
 - **Con lugar, memoria y trabajo listo, la coordinadora no cierra su turno.** Abre o retoma sesiones, o anota por qué no
@@ -1606,8 +1630,10 @@ la de un producto. Cada una, con su porqué.
 | Preguntarle a la sesión cuando el dueño pregunta cómo va | nadie | Es criterio de la coordinadora. |
 | Mirar la sesión que pasó el doble de lo que dijo | nadie | La duración la dijo en un mensaje, no en un dato. |
 | Dimensionar antes de asignar | nadie | Es criterio de la coordinadora. |
-| Una sesión que termina recibe trabajo o se cierra | aviso | El aviso de las sesiones de fondo quietas, pasados 15 minutos. |
-| Una sesión que espera recibe lo liviano | aviso | El aviso de cada turno de la coordinadora: nombra a la sesión de fondo que anotó que espera la CI, la cola o una firma, con hasta tres filas livianas del tablero, y propone una sesión nueva para una historia si hay lugar y memoria. Con dos o más en la fila del portón, dice a cuáles parar y qué ejecución detenida con plan firmado reabrir. Una sesión que no anotó su espera no se ve. |
+| Una sesión que termina se cierra | aviso | El aviso de las sesiones de fondo quietas, pasados 15 minutos; a la que dejó su ficha en un pedido le dice que la cierre cuando entre, sin ofrecerle trabajo. |
+| Una ficha por sesión | aviso | El aviso de cada turno de la coordinadora, una vez por sesión: la que lo último que anotó es que espera su pedido (la CI, la cola, que entre o que lo encolen; no un turno, un pase, los revisores, una firma ni una decisión) «dejó su ficha en un pedido», y la que después anotó otro número T-n, «anotó T-n». A ésas no les ofrece lo liviano, y el freno de nadie quieto no las cuenta. Lee el registro de `marker.js doing` del último día y la nota de ahora; no frena. |
+| Las sesiones le escriben a la coordinadora sólo en cuatro casos | nadie | `coordination.js open` lo pone en el encargo de cada sesión que abre; ningún control mira los mensajes. |
+| Una sesión que espera una firma recibe lo liviano | aviso | El aviso de cada turno de la coordinadora: nombra a la sesión de fondo que anotó que espera algo de afuera, con hasta tres filas livianas del tablero; a la que dejó su ficha en un pedido, no, y propone una sesión nueva para una historia si hay lugar y memoria. Con dos o más en la fila del portón, dice a cuáles parar y qué ejecución detenida con plan firmado reabrir. Una sesión que no anotó su espera no se ve. |
 | Ordenar los trabajos que tocan el mismo archivo | aviso | `/wip`, `coordination.js status` y el aviso de cada turno de la coordinadora (una vez por cada cambio) dicen «Mismo archivo: A y B declaran X» (un renglón por cada juego de trabajos) cuando dos trabajos vivos de la máquina declaran el mismo archivo: los de su historia (`files_to_modify`, `files_to_create`) o la lista de su arreglo rápido. Se compara por el repo principal, así que dos copias del mismo repo coinciden. No cuentan la lista de suites, el estado del sprint ni `todo.md`. No frena ni ordena: el orden lo decide la coordinadora. Lo de otra máquina no se ve (`scripts/lib/shared-files.js`). |
 | Con lugar, memoria y trabajo listo, la coordinadora no cierra su turno | freno | El gancho del cierre del turno, sólo en la sesión designada: con lugar (las otras que trabajan más ella, por debajo del tope), memoria libre de 40 % o más y una historia lista sin sesión de su proyecto (sin dependencias abiertas ni pausa), no deja cerrar hasta que abra una sesión o anote el motivo con `coordination.js keep-free`, que vale 30 min y cubre sólo el trabajo que vio; tres bloqueos seguidos y al cuarto deja cerrar, anotado como «cerró sin abrir ni motivo». Las ejecuciones detenidas no entran: con dos o más esperando el portón, el aviso de la fila larga sigue proponiendo reabrir la más vieja. Sin poder leer el estado o medir la memoria, no frena. |
 | Un rojo no se deja | nadie | Los controles frenan lo propio; un rojo ajeno lo ve quien lo encuentra. |
