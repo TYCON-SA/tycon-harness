@@ -5,7 +5,8 @@
  * El tope de sesiones (`coordination.max_working`) mide lo que aguanta la máquina; éste mide lo que una persona puede
  * revisar. Junta cuatro lecturas que ya existen, sólo mirando:
  *   · firmas: las que esperan a la persona en la lista de firmas (`terminal`, `firma`, `permiso`; las delegadas no);
- *   · terminados: ejecuciones y caminos cortos terminados sin cerrar (finished-open.js `machine`);
+ *   · terminados: ejecuciones y caminos cortos terminados sin cerrar que esperan a la persona (finished-open.js `machine`);
+ *     los que cierra su propia sesión o limpia la coordinadora van aparte (`aparte`), con su nombre, y no suman al tope;
  *   · carpetas: carpetas de trabajo con cambios sin commitear y sin sesión (`unsavedFolderItems`), salvo las copias de
  *     prueba de un trabajo de fondo, en la carpeta `jobs` de Claude Code (state-dir.js `claudeDir`);
  *   · pedidos: los de `stuck-prs.json` trabados hace una hora o más; un borrador no, salvo en choque. No sale a la red.
@@ -61,12 +62,26 @@ function contarPedidos(stateDir, ahora) {
   }).length;
 }
 
-/** Los terminados que cuentan y los que no se pudieron medir, de los items de `machine()`. */
+// el nombre de un terminado, para la línea: el de `machine()`, o lo de antes de los dos puntos en una foto vieja
+const nombreDe = (i) => (i && typeof i.nombre === 'string' ? i.nombre : String((i && i.texto) || (i && i.sid) || '?').split(': ')[0]);
+
+/**
+ * Los terminados que cuentan y los que no se pudieron medir, de los items de `machine()`. Cuenta sólo lo que espera a la
+ * persona (`de`: 'persona', o sin `de`, como una foto de antes); lo que cierra su propia sesión o limpia la coordinadora
+ * va aparte, con su nombre: no frena aperturas ni es algo que la persona tenga que revisar.
+ */
 function contarTerminados(items) {
   let cuentan = 0;
   let sinMedir = 0;
+  const nombres = [];
+  const aparte = { suSesion: 0, coordinadora: 0 };
+  const nombresAparte = { suSesion: [], coordinadora: [] };
   for (const i of items || []) {
-    if (i.tipo === 'ejecucion' || i.tipo === 'camino-corto') cuentan += 1;
+    if ((i.tipo === 'ejecucion' || i.tipo === 'camino-corto') && (i.de === 'su-sesion' || i.de === 'coordinadora')) {
+      const k = i.de === 'su-sesion' ? 'suSesion' : 'coordinadora';
+      aparte[k] += 1;
+      nombresAparte[k].push(nombreDe(i));
+    } else if (i.tipo === 'ejecucion' || i.tipo === 'camino-corto') { cuentan += 1; nombres.push(nombreDe(i)); }
     else if (i.tipo === 'ilegible') sinMedir += 1;
     else if (i.tipo === 'sin-medir') {
       // uno con su sesión es uno; el renglón que junta lo que no se llegó a mirar dice cuántos
@@ -74,7 +89,7 @@ function contarTerminados(items) {
       else for (const m of String(i.texto || '').matchAll(/(\d+) (?:camino|ejecuci)/g)) sinMedir += Number(m[1]);
     }
   }
-  return { cuentan, sinMedir };
+  return { cuentan, sinMedir, nombres, aparte, nombresAparte };
 }
 
 const dentroDe = (hijo, padre) => hijo === padre || hijo.startsWith(padre.endsWith(path.sep) ? padre : padre + path.sep);
@@ -90,6 +105,8 @@ async function reviewLoad({ home = os.homedir(), stateDir, ahora = Date.now(), e
   const sdir = stateDir || stateDirDe(home);
   const partes = { firmas: null, terminados: null, carpetas: null, pedidos: null };
   const noMedido = { terminados: 0, carpetas: 0 };
+  const nombres = { terminados: [], carpetas: [], suSesion: [], coordinadora: [] };
+  let aparte = { suSesion: 0, coordinadora: 0 };
   const problems = [];
   const tope = deps.tope || topeDeRevision({ home, env });
 
@@ -108,6 +125,10 @@ async function reviewLoad({ home = os.homedir(), stateDir, ahora = Date.now(), e
     const t = contarTerminados(m && m.items);
     partes.terminados = t.cuentan;
     noMedido.terminados = t.sinMedir;
+    aparte = t.aparte;
+    nombres.terminados = t.nombres;
+    nombres.suSesion = t.nombresAparte.suSesion;
+    nombres.coordinadora = t.nombresAparte.coordinadora;
   } catch (e) { problems.push(`los terminados sin cerrar (${motivo(e)})`); }
 
   const resta = Math.max(1, topeMs - (Date.now() - desde));
@@ -121,13 +142,15 @@ async function reviewLoad({ home = os.homedir(), stateDir, ahora = Date.now(), e
     else if (r.vivasDesconocidas) problems.push(`las carpetas sin commitear (no sé qué sesiones viven: ${r.vivasDesconocidas})`);
     else {
       const jobs = real(path.join(require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).claudeDir(home), 'jobs'));
-      partes.carpetas = (r.carpetas || []).filter((c) => !dentroDe(real(c.dir), jobs)).length;
+      const propias = (r.carpetas || []).filter((c) => !dentroDe(real(c.dir), jobs));
+      partes.carpetas = propias.length;
+      nombres.carpetas = propias.map((c) => path.basename(String(c.dir)));
       noMedido.carpetas = (r.sinMirar || 0) + (r.problemas || []).length;
     }
   } catch (e) { problems.push(`las carpetas sin commitear (${motivo(e)})`); }
 
   const total = PARTES.reduce((n, k) => n + (partes[k] || 0), 0);
-  return { total, partes, noMedido, tope, problems };
+  return { total, partes, noMedido, tope, problems, aparte, nombres };
 }
 
 /** La cuenta sin tocar nada: todas las partes en null, con el motivo. */
@@ -187,7 +210,16 @@ function lineaDeRevision(r, { origen = null } = {}) {
   const n = (k) => (r.partes[k] === null ? '?' : r.partes[k]);
   const tope = `tope ${r.tope.value}${origen ? `, ${origen}` : ''}`;
   const falta = noMedidoEnPalabras(r);
-  return `${r.total} cosa${r.total === 1 ? '' : 's'} esperan revisión de la persona (${tope}): ${n('firmas')} firmas, ${n('terminados')} terminados, ${n('carpetas')} carpetas, ${n('pedidos')} pedidos${falta ? ` (${falta})` : ''}. Se miran con /wip`;
+  // cada cosa con su nombre (hasta tres por parte): sin nombres, saber cuáles son pedía leer finished-open.js
+  const nombres = r.nombres || {};
+  // los nombres vienen del disco (y de una foto que el agente puede escribir): sólo texto, sin caracteres de control, cortos
+  const limpio = (x) => { const t = String(x).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim(); return t.length > 60 ? `${t.slice(0, 59)}…` : t; };
+  const cuales = (lista) => { const l = Array.isArray(lista) ? lista.filter((x) => typeof x === 'string').map(limpio) : []; return l.length ? ` (${l.slice(0, 3).join(', ')}${l.length > 3 ? ` y ${l.length - 3} más` : ''})` : ''; };
+  const entero = (v) => (Number.isInteger(v) && v > 0 ? v : 0);
+  const ap = { suSesion: entero(r.aparte && r.aparte.suSesion), coordinadora: entero(r.aparte && r.aparte.coordinadora) };
+  const aparte = [ap.coordinadora ? `${ap.coordinadora} que limpia la coordinadora${cuales(nombres.coordinadora)}` : null,
+    ap.suSesion ? `${ap.suSesion} que cierra su sesión${cuales(nombres.suSesion)}` : null].filter(Boolean);
+  return `${r.total} cosa${r.total === 1 ? '' : 's'} esperan revisión de la persona (${tope}): ${n('firmas')} firmas, ${n('terminados')} terminados${cuales(nombres.terminados)}, ${n('carpetas')} carpetas${cuales(nombres.carpetas)}, ${n('pedidos')} pedidos${falta ? ` (${falta})` : ''}${aparte.length ? `; aparte: ${aparte.join(' y ')}` : ''}. Se miran con /wip`;
 }
 
 /** Deja la foto de la cuenta, con su hora. Sólo para avisar: nadie decide con ella. */
