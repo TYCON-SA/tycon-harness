@@ -208,6 +208,14 @@ test('T7 TestChanged_Turno_ComoLasCorridasChicas @story-10.3 @ac-6', () => {
   const corte = turno({ ok: true, pass: null });
   assert.throws(() => tc.runAll(OPTS, deps({ turn: corte, runPortables: () => { throw new Error('cortado'); } })), /cortado/);
   assert.deepStrictEqual(corte.calls.map((c) => c[0]), ['beside', 'gate', 'end']);
+  // al lado de una reserva ajena (sin pase en vuelo) también se relee: si otro portón llegó antes, se baja sin correr (T-853)
+  const alLado = turno({ ok: true, pass: null, reserve: { what: 'pase', to: 's-mor' } });
+  alLado.besideRecheck = () => { alLado.calls.push(['recheck']); return { ok: false, message: 'ya arrancó otro portón' }; };
+  const d4 = deps({ turn: alLado });
+  const r4 = tc.runAll(OPTS, d4);
+  assert.equal(r4.code, 77);
+  assert.equal(d4.llamadas.runner.length, 0);
+  assert.deepStrictEqual(alLado.calls.map((c) => c[0]), ['beside', 'gate', 'recheck', 'end']);
 });
 
 test('T8 TestChanged_Salida_LosCincoCodigos @story-10.3 @ac-7', () => {
