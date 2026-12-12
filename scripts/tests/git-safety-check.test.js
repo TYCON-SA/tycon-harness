@@ -133,6 +133,37 @@ test('T11 CodigoDeUnInterpreteQueCorre_EsDuda_SeVaConT998', () => {
   assert.ok(!duda('node scripts/x.js'), 'un guion que el comando no escribe no es duda');
 });
 
+// La revisión de Fable: lo que hoy frena y la lectura nueva no sabía; con la duda, el freno juzga lo de hoy
+test('T13 LoQueNoSeSabe_EsDuda', () => {
+  const dudas = (c) => decidir(c, { cwd: CWD, home: HOME }).dudas;
+  for (const c of [
+    'git --git-dir="$R/.git" --work-tree="$R" clean -fdx',
+    'git push --force origin "$SHA":main',
+    'git push --force-with-lease=main:"$SHA" origin main',
+    'git commit -nm"$MSG"',
+    "python3 - <<'EOF'\nimport subprocess\nsubprocess.run('git commit --no-verify -m wip', shell=True)\nEOF",
+    'cat x.py | python3',
+    'echo "git commit --no-verify -m \'$MSG\'" > /tmp/c.sh && bash /tmp/c.sh',
+    'xcrun git clean -fdx',
+    'op run -- git commit --no-verify -m x',
+  ]) assert.ok(dudas(c).length > 0, c);
+  assert.deepStrictEqual(dudas('git push --force origin main'), []);
+  assert.deepStrictEqual(dudas('node scripts/x.js'), []);
+});
+
+test('T14 Freno_LaDudaDeUnaPalabraQueNoSeSabe_FrenaComoHoy', { skip: process.platform === 'win32' && 'el freno es un guion de bash' }, () => {
+  for (const [c, id] of [
+    ['git --git-dir="$R/.git" --work-tree="$R" clean -fdx', 'GIT-C3'],
+    ['git push --force origin "$SHA":main', 'GIT-C1'],
+    ['xcrun git clean -fdx', 'GIT-C3'],
+  ]) {
+    const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command: c }, session_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', cwd: CWD });
+    const r = spawnSync('bash', [GUARD], { input, encoding: 'utf8', timeout: 60000, env: casa.env });
+    assert.strictEqual(r.status, 2, `${c}\n${r.stderr}`);
+    assert.match(r.stderr, new RegExp(`\\[${id}\\]`), c);
+  }
+});
+
 test('T12 Freno_GuionDeNodeEscritoYCorrido_JuzgaLoDeHoy', { skip: process.platform === 'win32' && 'el freno es un guion de bash' }, () => {
   const c = "cat > /tmp/p/mk.js <<'EOF'\nrequire('child_process').execSync('git -c core.hooksPath=/dev/null commit -m x');\nEOF\ncd /tmp/p && node mk.js";
   const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command: c }, session_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', cwd: CWD });

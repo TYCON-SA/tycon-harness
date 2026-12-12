@@ -29,6 +29,9 @@
  * ── CUÁNDO NO DECIDE SOLO ───────────────────────────────────────────────────────────────────────────────────────
  * Si el lector común tiene una duda (una comilla o un heredoc sin cerrar, una variable que no se sabe donde va un
  * programa), lo dice con `duda=`: el freno juzga además lo que lee el de hoy. Una duda es «no sé», nunca «nada».
+ * También es duda una palabra de git que no se sabe (`--git-dir="$R/.git"`, `"$SHA":main`), y, hasta que el lector las
+ * lea (se van con T-998): el código de un intérprete que corre, un guion escrito con texto que no se sabe y corrido, y
+ * git como palabra de un lanzador que el lector no conoce (`xcrun git …`).
  *
  * Uso: echo "<comando>" | node git-safety-check.js --cwd <carpeta>
  *   sale 0 con un renglón por regla que frena (`frena=GIT-C1`, `frena=GIT-C2:no-verify`, `frena=GIT-C2:n`,
@@ -164,12 +167,29 @@ function decidir(cmd, { cwd, home } = {}) {
   // corre con node o python, `node -e '…'`, `python3 -c '…'`), y ese código puede lanzar `git` (execSync, os.system).
   // El freno de hoy lo frenaba por el texto; mientras el lector no lo ofrezca, se juzga además lo de hoy (caso del
   // corpus: un guion de node escrito y corrido que hacía un commit con core.hooksPath=/dev/null).
+  // También el que lee su código de la entrada: `python3 - <<EOF`, `python3 <<EOF`, `cat x.py | node`.
   const correCodigo = (lectura.escritoYCorrido || []).some((e) => e && e.corrido && e.corrido.porShell === false)
-    || (lectura.comandos || []).some((c) => INTERPRETE.test(SP.nombreDePrograma(c.programa))
-      && (c.palabras || []).some((w) => w !== null && CODIGO_EN_ARGUMENTO.test(w)));
+    || (lectura.comandos || []).some((c) => {
+      if (!INTERPRETE.test(SP.nombreDePrograma(c.programa))) return false;
+      const p = c.palabras || [];
+      return p.length === 1 || p.includes('-') || c.porTuberia === true || p.some((w) => w !== null && CODIGO_EN_ARGUMENTO.test(w));
+    });
   if (correCodigo) dudas.push('código de un intérprete que corre: el lector común no lo lee (se va con T-998)');
+  // Se va con T-998. Un guion que el comando escribe con un texto que no se sabe entero (`echo "… $MSG" > c.sh && bash
+  // c.sh`) no se lee y el lector no lo da como duda; el freno de hoy lo frenaba por el texto.
+  if ((lectura.escritoYCorrido || []).some((e) => e && e.corrido && e.corrido.porShell !== false && (!e.escritura || e.escritura.texto == null))) {
+    dudas.push('un guion escrito con un texto que no se sabe entero, y corrido (se va con T-998)');
+  }
   for (const c of lectura.comandos || []) {
-    if (SP.nombreDePrograma(c.programa).toLowerCase() !== 'git' || !Array.isArray(c.palabras)) continue;
+    // Se va con T-998. Un lanzador que el lector no conoce (`xcrun git …`, `op run -- git …`) deja a git como palabra:
+    // el freno de hoy lo frenaba por el texto
+    const prog = SP.nombreDePrograma(c.programa).toLowerCase();
+    if (prog !== 'git' && (c.palabras || []).slice(1).some((w) => w !== null && SP.nombreDePrograma(w).toLowerCase() === 'git')) {
+      dudas.push(`git como palabra de ${prog}, un lanzador que el lector común no conoce (se va con T-998)`);
+    }
+    if (prog !== 'git' || !Array.isArray(c.palabras)) continue;
+    // una palabra del git que no se sabe (una variable, `$(…)`) puede ser la rama, la bandera o la carpeta: «no sé»
+    if (c.palabras.some((w) => w === null)) dudas.push('una palabra de git que no se sabe (una variable o una sustitución)');
     // `git -C C:\x\ commit …`: bash pega la palabra siguiente a la ruta, PowerShell no. Con las dos lecturas posibles,
     // juzga además lo que lee el de hoy (caso del banco gitopts-c2-dash-c-ruta-windows-con-barra-final)
     if ((c.crudas || []).some((w) => /\\ /.test(String(w)))) dudas.push('una barra invertida antes de un espacio: bash y PowerShell la leen distinto');
