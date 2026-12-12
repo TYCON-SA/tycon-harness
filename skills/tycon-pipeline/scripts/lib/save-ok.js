@@ -175,7 +175,7 @@ const historiaQueSeSaca = (abs, rel) => /\.md$/i.test(rel) && !esSensible(rel) &
  * El papeleo de la historia de la corrida en `repo`, por su ruta exacta: `{ historia, qa, sprint }`, relativas al repo
  * con `/`. `historia` es el archivo de la historia, o null si no vive en ese repo o no es una historia
  * (`historiaQueSeSaca`); `qa`, los tres informes de su guía del tester (`<carpeta qa>/<clave>-pasos.md`,
- * `-legibilidad.md`, `-legibilidad-ui.md`, con la carpeta y la clave de qa-guide.js `qaPlace`), o vacío si no se pueden
+ * `-legibilidad.md`, `-legibilidad-ui.md`, con la carpeta y la clave de qa-dir.js `qaPlace`), o vacío si no se pueden
  * calcular; `sprint`, el `sprint-status.yaml` de su carpeta si existe. No mira si la carpeta es oculta: en un repo con
  * las historias en `.specs/`, la historia y su guía son papeleo por su ruta, y el resto de la carpeta oculta sigue
  * contando (T-861, T-866).
@@ -189,7 +189,7 @@ function papeleoDeLaHistoria(repo, storyAbs) {
   if (!historia || !historiaQueSeSaca(abs, historia)) return nada;
   let qa = [];
   try {
-    const { qaDir, qk } = require('../qa-guide.js').qaPlace(abs);
+    const { qaDir, qk } = require('./qa-dir.js').qaPlace(abs);
     qa = INFORMES_DE_LA_GUIA.map((n) => relEnElRepo(raiz, path.join(qaDir, `${qk}-${n}.md`))).filter(Boolean);
   } catch (_) { qa = []; }
   // el estado del sprint de su carpeta: el cierre pasa el renglón de la historia a review. En `specs/` ya es papeleo entero
@@ -231,7 +231,7 @@ function comoLaFoto(foto) {
   const abs = path.join(String(foto.repo), historia);
   if (!sinSubir(historia) || !historiaQueSeSaca(abs, historia)) return { sinLaHistoria: [] };
   const raiz = real(String(foto.repo));
-  // las claves con que qa-guide.js `qaPlace` ubica la carpeta qa: la del nombre del informe y el número de la historia.
+  // las claves con que qa-dir.js `qaPlace` ubica la carpeta qa: la del nombre del informe y el número de la historia.
   // Con un número repetido y una carpeta qa de antes, una sola clave elige otra carpeta y los informes volvían a contar
   const sid = numeroDeLaHistoria(abs);
   const valida = (r) => {
