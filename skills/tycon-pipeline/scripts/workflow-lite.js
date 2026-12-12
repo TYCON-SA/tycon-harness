@@ -617,7 +617,8 @@ async function main() {
     ? require('./lib/adversarial-verdict.js').comprobarLentes(crudo, { resultado: destino, repo: cwd })
     : { obj: crudo, cambiadas: [] };
   for (const c of comprobado.cambiadas) process.stderr.write(`wflite: ${c.lens} → sin-medir: ${c.motivo}\n`);
-  const result = comprobado.obj;
+  // el resultado lleva la hora en que lo escribe el arnés: `juntar` se mide contra ella, no contra la fecha del archivo
+  const result = destino ? require('./lib/adversarial-verdict.js').conHoraDeEscrito(comprobado.obj, { nueva: true }) : comprobado.obj;
   const json = JSON.stringify(result, null, 1);
   if (oi >= 0) { fs.writeFileSync(argv[oi + 1], json + '\n'); console.log(`wflite: resultado → ${argv[oi + 1]}`); }
   else console.log(json);

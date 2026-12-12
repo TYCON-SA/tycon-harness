@@ -165,3 +165,60 @@ test('T7 Juntar_LaRepetidaNoValeConLaPruebaDelPrimerIntento — la prueba vieja 
   assert.equal(r.status, 3, r.stderr);
   assert.deepEqual(JSON.parse(fs.readFileSync(previo, 'utf8')).lentes_sin_medir, [k]);
 });
+
+// T8 Cli_Juntar_ElPisoEsElLanzamientoAnotado
+// 🔴 Falla con: `juntar` que toma como piso del pase la fecha del archivo del resultado (12 h antes de ella), sin la hora
+// del lanzamiento: un resultado tocado al día siguiente vence la prueba de todas las lentes (T-868)
+test('T8 Cli_Juntar_ElPisoEsElLanzamientoAnotado (T-868) — tocar el resultado después no vence las pruebas', () => {
+  const k = 'false-positive-edge';
+  const run = corrida(LENTES_DEL_PASE);
+  const previo = path.join(run, 'step-05b-adversarial.json');
+  const rep = path.join(run, 'repeticion-del-pase.json');
+  // stable-data: la hora sólo sirve de punto de partida para fijar a mano las fechas; ninguna prueba compara la hora
+  const ahora = Date.now();
+  const caza = (lente) => path.join(run, 'step-05b-probes', `caza-${lente}`);
+  const juntar = (env, pase) => {
+    fs.writeFileSync(previo, JSON.stringify(pase));
+    fs.writeFileSync(rep, JSON.stringify({ lentes: [medida(run, k)], solo_lentes: [k], sellos: SELLOS, base_del_pase: BASE }));
+    // el resultado del pase se tocó 13 h después de escrito; la repetición escribió su prueba después de eso
+    const tocado = new Date(ahora + 13 * 3600 * 1000);
+    fs.utimesSync(previo, tocado, tocado);
+    const despues = new Date(tocado.getTime() + 1000);
+    for (const f of ['COMO-SE-CORRIO.txt', 'probe.js.txt']) fs.utimesSync(path.join(caza(k), f), despues, despues);
+    return spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run, env });
+  };
+  // en una corrida, el lanzamiento que anotó el pipeline
+  const env = entornoDePrueba();
+  const estado = path.join(env.HOME, '.claude', '.tycon-pipeline', 'active');
+  fs.mkdirSync(estado, { recursive: true });
+  fs.writeFileSync(path.join(estado, `${env.CLAUDE_CODE_SESSION_ID}.json`), JSON.stringify({ storyId: '1.1', adversarial: { launchedAt: new Date(ahora - 60000).toISOString() } }));
+  const conCorrida = juntar(env, pase(run, [k]));
+  assert.equal(conCorrida.status, 0, conCorrida.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(previo, 'utf8')).medido, true);
+  // sin lanzamiento anotado, la hora que el arnés escribió en el resultado
+  const conHora = juntar(entornoDePrueba(), { ...pase(run, [k]), escrito_at: new Date(ahora).toISOString() });
+  assert.equal(conHora.status, 0, conHora.stderr);
+  // y con un lanzamiento posterior a las pruebas, no cuentan: son de un pase anterior
+  fs.writeFileSync(path.join(estado, `${env.CLAUDE_CODE_SESSION_ID}.json`), JSON.stringify({ storyId: '1.1', adversarial: { launchedAt: new Date(ahora + 3600 * 1000).toISOString() } }));
+  const anterior = juntar(env, pase(run, [k]));
+  assert.equal(anterior.status, 3, anterior.stderr);
+  assert.match(JSON.parse(fs.readFileSync(previo, 'utf8')).lentes.find((l) => l.lens === 'determinism-ordering').motivo, /pase anterior/);
+});
+
+// T9 Cli_Comprobar_EscribeLaHoraDelResultado
+// 🔴 Falla con: un resultado escrito por el arnés que no dice cuándo se escribió: `juntar` sólo tendría la fecha del
+// archivo, que cambia con cualquier retoque (T-868)
+test('T9 Cli_Comprobar_EscribeLaHoraDelResultado (T-868) — la escribe una vez; reescribir el mismo archivo la conserva', () => {
+  const run = corrida(LENTES_DEL_PASE);
+  const crudo = path.join(run, 'crudo.json');
+  const out = path.join(run, 'step-05b-adversarial.json');
+  fs.writeFileSync(crudo, JSON.stringify(pase(run, [])));
+  const r = spawnSync(process.execPath, [VERDICT, 'comprobar', crudo, '--out', out], { encoding: 'utf8', cwd: run, env: entornoDePrueba() });
+  assert.ok([0, 3].includes(r.status), r.stderr);
+  const hora = JSON.parse(fs.readFileSync(out, 'utf8')).escrito_at;
+  assert.ok(Number.isFinite(Date.parse(hora)), 'el resultado dice cuándo lo escribió el arnés');
+  // comprobar otra vez el mismo resultado no lo hace nuevo
+  const otra = spawnSync(process.execPath, [VERDICT, 'comprobar', out, '--out', out], { encoding: 'utf8', cwd: run, env: entornoDePrueba() });
+  assert.ok([0, 3].includes(otra.status), otra.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(out, 'utf8')).escrito_at, hora);
+});

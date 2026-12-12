@@ -552,6 +552,18 @@ const mismo = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stri
 const huellaValida = (h) => (typeof h === 'string' && /^[0-9a-f]{16,}$/.test(h) ? h : null);
 
 /**
+ * El resultado con la hora en que lo escribe el arnés (`escrito_at`), en su contenido: la fecha del archivo cambia con
+ * cualquier retoque, y `juntar` vencería con ella pruebas que valen. Un resultado que ya la trae la conserva, salvo con
+ * `nueva` (uno que el arnés arma de nuevo, como el juntado). Lo que no es el resultado de un pase (sin `lentes`) vuelve
+ * igual. Lo usan los que escriben el resultado: workflow-lite.js `--out`, `comprobar` y `juntar`.
+ */
+function conHoraDeEscrito(obj, { ahora = new Date().toISOString(), nueva = false } = {}) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj) || !Array.isArray(obj.lentes)) return obj;
+  if (!nueva && Number.isFinite(Date.parse(obj.escrito_at))) return obj;
+  return { ...obj, escrito_at: ahora };
+}
+
+/**
  * Lo que anotó el arnés al lanzar el pase de esta sesión: `{ desde, huella }`. En una corrida del pipeline, `desde` es
  * la hora de su lanzamiento (`marker.adversarial.launchedAt`) y no hay huella (manda el sello); en un camino corto
  * firmado, la hora y la huella de `paseLanzado`. Sin nada anotado, o si no se pudo leer, `{ desde: NaN, huella: null }`.
@@ -580,8 +592,10 @@ const sumar = (a, b, k) => (Number(a[k]) || 0) + (Number(b[k]) || 0);
  * `previoEscrito` (ms): cuándo se escribió el resultado del pase. La repetición no relanza el pase, así que el piso del
  * lanzamiento (`desde`) no separa las dos vueltas: cada lente repetida lleva `prueba_desde` con esa hora, y su prueba
  * tiene que ser posterior. Si no, valdría el `COMO-SE-CORRIO.txt` que dejó el cazador cortado del primer intento.
- * `lanzamiento`: lo que anotó el arnés al lanzar el pase de un camino corto (`lanzamientoDelPase`), `{ huella }`. Sin
- * sellos, la huella que vale es ésa: la que trae un resultado la puede haber escrito la sesión.
+ * `lanzamiento`: lo que anotó el arnés al lanzar el pase (`lanzamientoDelPase`), `{ desde, huella }`. Sin sellos, la
+ * huella que vale es ésa: la que trae un resultado la puede haber escrito la sesión. Su hora es el piso del pase cuando
+ * no viene `desde`; sin ninguna de las dos, 12 h antes de la hora que el arnés escribió en el resultado (`escrito_at`).
+ * Nunca la fecha del archivo: tocarlo después vencería pruebas que valen.
  */
 function juntarRepeticion(previo, parte, { resultado, repo, desde, previoEscrito, lanzamiento } = {}) {
   const esObj = (o) => o && typeof o === 'object' && !Array.isArray(o);
@@ -637,12 +651,20 @@ function juntarRepeticion(previo, parte, { resultado, repo, desde, previoEscrito
     ...(anotada ? { huella_del_carril: anotada } : {}),
   };
   delete obj.solo_lentes;
-  return { obj: comprobarLentes(obj, { resultado, repo, desde }).obj };
+  return { obj: comprobarLentes(obj, { resultado, repo, desde: pisoDelPaseJuntado(previo, desde, lanzamiento) }).obj };
+}
+
+/** El piso del pase al juntar, en ms: `desde`, el lanzamiento anotado o la hora escrita en el resultado; o undefined. */
+function pisoDelPaseJuntado(previo, desde, lanzamiento) {
+  if (Number.isFinite(desde)) return desde;
+  if (lanzamiento && Number.isFinite(lanzamiento.desde)) return lanzamiento.desde;
+  const escrito = Date.parse(previo && previo.escrito_at);
+  return Number.isFinite(escrito) ? escrito - VENTANA_SIN_LANZAMIENTO_MS : undefined;
 }
 
 module.exports = {
   SALIDA_APROBADA, LENTES_DEL_PASE, RELLENO, medicionDelResultado, comprobarLentes, comandosDeRelanzar, juntarRepeticion,
-  lanzamientoDelPase, veredictoPaseAdversarial, paseAtendido, reglaPaseAjeno, minutosDesdeElHilo, horaCorta,
+  lanzamientoDelPase, conHoraDeEscrito, veredictoPaseAdversarial, paseAtendido, reglaPaseAjeno, minutosDesdeElHilo, horaCorta,
   ESPERA_MAX_MIN, HILO_VIVO_MIN, REGLA_PASE_AJENO,
 };
 
@@ -667,6 +689,8 @@ if (require.main === module && process.argv[2] === 'juntar') {
   const lanzamiento = lanzamientoDelPase();
   const r = juntarRepeticion(leer(argv[1]), leer(argv[2]), { resultado: out, repo: process.cwd(), previoEscrito, lanzamiento });
   if (r.error) { process.stderr.write(`adversarial-verdict: ${r.error} — no escribí nada\n`); process.exit(2); }
+  // el juntado es un resultado nuevo: su hora es la de ahora, y la siguiente repetición se mide contra ella
+  r.obj = conHoraDeEscrito(r.obj, { nueva: true });
   try { fs.writeFileSync(out, `${JSON.stringify(r.obj, null, 1)}\n`); } catch (e) {
     process.stderr.write(`adversarial-verdict: no pude escribir ${out} (${e.code || e.message})\n`);
     process.exit(2);
@@ -689,6 +713,8 @@ if (require.main === module) {
     process.exit(2);
   }
   const r = comprobarLentes(obj, { resultado: out, repo: process.cwd() });
+  // la hora del resultado la pone el arnés al escribirlo; comprobar otra vez el mismo archivo la conserva
+  r.obj = conHoraDeEscrito(r.obj, { nueva: path.resolve(argv[1]) !== out });
   try { fs.writeFileSync(out, `${JSON.stringify(r.obj, null, 1)}\n`); } catch (e) {
     process.stderr.write(`adversarial-verdict: no pude escribir ${out} (${e.code || e.message})\n`);
     process.exit(2);
