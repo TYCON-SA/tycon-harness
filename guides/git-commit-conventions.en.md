@@ -77,12 +77,15 @@ In repos whose pipeline publishes commit messages as release notes, the messages
 - Recommendation: start the message with **what** changed and **why**. The how is already in the diff.
 - Even if the hook rejects, even if there is a merge conflict, even if you are in a hurry — **take 5 seconds** to write something descriptive. The message stays in the release note forever.
 - If the commit only exists to re-trigger a pipeline, say so explicitly and describe what is expected: `chore(ci): re-trigger deploy pipeline tras fix de secret en Azure Vault`.
-- If the pull request resolves a pending item, add a line of its own `Cierra: T-12` (or `Cierra: T-12, T-13`), at the
-  start of the line, to a commit of the pull request (the pull request description does not count): when it enters
-  main, the retro heartbeat closes it as done and records the pull request number in `close-from-merge.jsonl` in the
-  state folder. Naming an item without that line does not close it (a pull request that only measures or starts it
-  leaves it open). A misspelled marker, or an item that could not be closed, the heartbeat reports and records; the
-  merge is not blocked.
+- If the pull request resolves a pending item, add a line of its own `Closes: T-12` or `Cierra: T-12` (or
+  `Closes: T-12, T-13`), at the start of the line, to a commit of the pull request: when it enters main, the retro
+  heartbeat closes it as done and records the pull request number in `close-from-merge.jsonl` in the state folder.
+  Naming an item without that line does not close it (a pull request that only measures or starts it leaves it open). A
+  misspelled marker, or an item that could not be closed, the heartbeat reports and records; the merge is not blocked.
+- That is the only way a pull request closes an item. The office does not close it because the pull request of the
+  session holding it was merged, nor because of a title `fix(T-12): …` or a branch `wt/…-T12`: without the line, it
+  leaves the item «at risk» with the note «entró #N sin declararla: cerrala o seguila». Both read the line only in the
+  commits: the pull request description does not reach the merge of the queue, which carries only the title.
 
 ### Bad vs good examples
 

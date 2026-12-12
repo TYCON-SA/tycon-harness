@@ -269,6 +269,12 @@
       ]
     },
     {
+      "why": "el registro de revisores de la ejecución entera, con el que se cuenta la vuelta y se verifica su foto: lo carga marker.js (snapshot-iter)",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/advisor-round.js"
+      ]
+    },
+    {
       "why": "la decisión «es la misma prueba» cuando cambia el guion de la evidencia en vivo y el comando que la anota: apaga un aviso de la matriz, que la lee (runtime-matrix.js)",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/same-test.js",

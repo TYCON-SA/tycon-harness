@@ -671,7 +671,10 @@ function handleCarrilEHistoria(event, opts = {}) {
   {
     // el guion grande es el del main que trajo su copia: el arnés que frena está atrás (A224)
     const alDia = (archivo) => (igualAlMainDeSuCopia(archivo) ? `  Es el archivo del main que trajo su copia, pero el arnés que frena tiene un main más viejo. Ponelo al día y\n  repetí el comando: node "${path.resolve(__dirname, '..', '..', '..', 'scripts', 'setup', 'harness.js')}" update (en un clon del arnés,\n  git -C "${path.resolve(__dirname, '..', '..', '..')}" fetch origin main).\n` : '');
-    for (const g of guionesEnArchivo(cmd, [...new Set([cwd, baseCwd])], installedRoots)) {
+    // también los que lanza un guion de shell del disco que el comando corre (T-940)
+    const SH = require('./lib/bash-gate-shell-test.js');
+    const deShell = SH.renglonesQueLanzan(SH.guionesDeShellQueCorre(cmd, cwd, baseCwd, installedRoots));
+    for (const g of [cmd, ...deShell].flatMap((t) => guionesEnArchivo(t, [...new Set([cwd, baseCwd])], installedRoots))) {
       const via = `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 100)} (el guion ${path.basename(g.archivo)})`;
       // el de un `(cd X && …)` corre desde X: lo que escribe y sus argumentos se resuelven desde ahí
       const aqui = g.carpeta || cwd;

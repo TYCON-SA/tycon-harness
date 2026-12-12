@@ -209,6 +209,13 @@ function leerPedido(args, ctx) {
   const p = g.value;
   if (!p || typeof p !== 'object' || Number(p.iid) !== n || typeof p.state !== 'string') return no('no_medido', `GitLab contestó el pedido !${n} sin forma`);
   const entro = p.state === 'merged';
+  // los mensajes de los commits, sólo de uno que entró (ya no cambian): ahí se lee qué fichas declara («Cierra: T-n»).
+  // null si GitLab no los dio: quien lee no lo toma por «no declara nada»
+  let commits = null;
+  if (entro) {
+    const c = todas(ctx, t.host, `${t.p}/merge_requests/${n}/commits`);
+    if (!c.problem) commits = c.value.map((x) => String((x && x.message) || ''));
+  }
   return {
     ok: true,
     value: {
@@ -221,6 +228,7 @@ function leerPedido(args, ctx) {
       mergedAt: entro && p.merged_at ? String(p.merged_at) : null,
       mergeCommit: entro && /^[0-9a-f]{40}$/i.test(String(p.merge_commit_sha || '')) ? String(p.merge_commit_sha).toLowerCase() : null,
       title: String(p.title || ''),
+      commitMessages: commits,
     },
   };
 }

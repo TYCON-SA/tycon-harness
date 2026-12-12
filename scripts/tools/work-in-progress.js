@@ -943,7 +943,8 @@ function queryAll(queries, { perMs = PER_QUERY_MS, totalMs = ALL_QUERIES_MS, env
 // aparte, y sin esto cada uno sale a la red, más rápido de lo que da el cupo de consultas de la cuenta. La respuesta
 // de cada pedido queda en `<estado>/office/pr-reads.json`, por su plataforma, organización, proyecto y repo: la de un
 // pedido abierto o cerrado sirve PR_READ_TTL_MS (uno cerrado se puede reabrir), y la de uno que entró, una semana (ya no
-// cambia). Un error no se guarda: el próximo pregunta de nuevo. Lo de más de una semana se borra al escribir.
+// cambia; una sin los commits del pedido sirve como la de uno abierto). Un error no se guarda: el
+// próximo pregunta de nuevo. Lo de más de una semana se borra al escribir.
 // `cacheFile: null` lee sin guardar (las pruebas que no lo piden).
 const PR_READ_TTL_MS = 5 * 60 * 1000;
 const PR_READ_KEEP_MS = 7 * 24 * 3600 * 1000;
@@ -957,7 +958,9 @@ async function readPrs(queries, opts = {}) {
   try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); if (c && typeof c === 'object' && !Array.isArray(c)) cache = c; } catch { /* sin guardar todavía */ }
   // con la identidad entera: dos repos `portal` de plataformas distintas con el mismo número son pedidos distintos
   const keyOf = (q) => { const i = q.identity && typeof q.identity === 'object' ? q.identity : {}; return `${[i.platform, i.org, i.project, i.repo || q.repo].filter(Boolean).join('/')}#${q.numero}`; };
-  const entro = (e) => e.answer.pr.state === 'merged';
+  // uno que entró sirve la semana sólo si trae sus commits enteros: sin ellos (una lectura de antes, o una que no pudo
+  // leerlos) no se sabe qué fichas declara, y vale 5 minutos como la de uno abierto
+  const entro = (e) => e.answer.pr.state === 'merged' && Array.isArray(e.answer.pr.commitMessages);
   const edad = (e) => now - e.at;
   const sirve = (e) => Boolean(e && e.answer && e.answer.pr && Number.isFinite(e.at) && edad(e) >= 0 && edad(e) <= PR_READ_KEEP_MS && (entro(e) || edad(e) < PR_READ_TTL_MS));
   const missing = queries.filter((q) => !sirve(cache[keyOf(q)]));

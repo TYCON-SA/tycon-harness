@@ -1034,6 +1034,14 @@ function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, t
   const out = [];
   const vistos = new Set();
   const resolver = (raw, base) => resolveTarget(expandirRuta(cmd, raw).valor, base, process.platform, { homeVariable: true });
+  // `$PWD` o `${PWD}` delante del guion es la carpeta desde donde corre: `bash $PWD/g.sh` se lee también como
+  // `bash ./g.sh`, y la ruta tal cual también. Acá no hace falta la regla del lector de intérpretes (sin cambios de
+  // carpeta ni `PWD` tocado): el guion se lee en cada una de las carpetas que recibe, como el de `./g.sh`, y uno de más
+  // sólo puede frenar de más
+  const formas = (raw) => {
+    const desdeAca = palabraDelShell(raw).replace(/^\$(?:PWD\b|\{PWD\})(?=[\\/]|$)/, '.');
+    return desdeAca === palabraDelShell(raw) ? [raw] : [raw, desdeAca];
+  };
   // el que corre un shell que no es interactivo lee sus comentarios como comentarios; el de un `source` corre en el
   // shell de la consola, que se lee como siempre
   const leer = (archivo, comentarios = true) => {
@@ -1085,16 +1093,18 @@ function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, t
       guion = words.slice(1).find((w) => w !== '--') || null;
     } else if (/[\\/]/.test(words[0])) {
       // un guion corrido como programa: por su ruta, si es de un shell
-      for (const base of bases) {
-        const a = resolver(words[0], base);
-        let cabeza = '';
-        try { const fd = fs.openSync(a, 'r'); try { const b = Buffer.alloc(128); fs.readSync(fd, b, 0, 128, 0); cabeza = b.toString('utf8'); } finally { fs.closeSync(fd); } } catch (_) { continue; }
-        if (/\.sh$/i.test(a) || SHEBANG_DE_SHELL.test(cabeza)) { leer(a); break; }
+      for (const forma of formas(words[0])) {
+        for (const base of bases) {
+          const a = resolver(forma, base);
+          let cabeza = '';
+          try { const fd = fs.openSync(a, 'r'); try { const b = Buffer.alloc(128); fs.readSync(fd, b, 0, 128, 0); cabeza = b.toString('utf8'); } finally { fs.closeSync(fd); } } catch (_) { continue; }
+          if (/\.sh$/i.test(a) || SHEBANG_DE_SHELL.test(cabeza)) { leer(a); break; }
+        }
       }
       continue;
     }
     if (!guion || /^-/.test(guion)) continue;
-    for (const base of bases) leer(resolver(guion, base), c !== 'source');
+    for (const forma of formas(guion)) for (const base of bases) leer(resolver(forma, base), c !== 'source');
   }
   return out;
 }
@@ -1129,15 +1139,20 @@ function tuberiasDelRenglon(linea) {
  * entrada (`bash <<EOF`, no `bash x.sh <<EOF`), o si su tubería sigue en uno (`cat <<EOF | bash`).
  */
 function heredocVaAUnShell(linea, indice) {
+  return shellDelHeredoc(linea, indice) !== null;
+}
+
+/** El tramo del shell que corre el heredoc `indice` del renglón, o null. */
+function shellDelHeredoc(linea, indice) {
   let visto = 0;
   for (const tuberia of tuberiasDelRenglon(linea)) {
     for (let t = 0; t < tuberia.length; t++) {
       const abiertos = [...delimitadoresQueAbre(tuberia[t])].length;
       if (indice >= visto + abiertos) { visto += abiertos; continue; }
-      return tuberia.slice(t).some((tramo) => shellLeeEntrada(tramo));
+      return tuberia.slice(t).find((tramo) => shellLeeEntrada(tramo)) ?? null;
     }
   }
-  return false;
+  return null;
 }
 /**
  * Las palabras que un `<<<` le da a un `xargs`: la palabra leída como el shell (comillas pegadas, `$'…'`, una variable
@@ -1330,7 +1345,17 @@ function comandosPorOtroPrograma(cmd, cwd) {
       }
     }
     for (const { abre, desde, cierre, indice } of heredocsCerrados(lineas)) {
-      if (heredocVaAUnShell(lineas[abre], indice)) out.push(lineas.slice(desde, cierre).join('\n'));
+      const shell = shellDelHeredoc(lineas[abre], indice);
+      if (shell === null) continue;
+      const cuerpo = lineas.slice(desde, cierre).join('\n');
+      out.push(cuerpo);
+      // también con lo que vale adentro: los argumentos del shell (`sh -s h.md <<EOF` con `echo x > "$1"`) y las
+      // variables del comando (`export F=h.md; perl -e 'exec "sh"' <<EOF` con `echo x > "$F"`)
+      const args = require('./bash-gate-inline-programs.js').argumentosDelShellQueLee(shell);
+      // (`${1:-otro}` también vale el argumento: lo que sigue a `:-` es para cuando falta)
+      const conArgs = !args.length ? cuerpo : cuerpo.replace(/\$\{([1-9])(?::?[-=?+][^}]*)?\}|\$([1-9])/g, (m, a, b) => (args[Number(a || b) - 1] !== undefined ? args[Number(a || b) - 1] : m))
+        .replace(/"?\$\{?[@*]\}?"?/g, () => args.join(' '));
+      for (const b of cuerpoConValores(conArgs, asignacionesDe(texto))) if (b !== cuerpo) out.push(b);
     }
     // con un delimitador que no se lee (`'E F'`), lo que sigue (A245)
     out.push(...require('./bash-gate-heredoc-shell.js').cuerposSinLeer(lineas, { heredocsCerrados, heredocVaAUnShell, tuberiasDelRenglon, shellLeeEntrada }));
