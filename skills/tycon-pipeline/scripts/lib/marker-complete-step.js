@@ -830,6 +830,7 @@ function cmdCompleteStep(nRaw, flags) {
       const storyAbs = resolveStoryPath(marker.storyPath, marker) || marker.storyPath || null;
       const ft = require('./frozen-tree.js');
       const pase = ft.reposDelPase({ story: storyAbs, repo: marker.repoPath });
+      for (const a of pase.avisos || []) console.error(`⚠️  «Correr las pruebas»: ${a}.`);
       const rutas = pase.error ? ft.reposDe([storyAbs, marker.repoPath]) : pase;
       if (pase.error) console.error(`⚠️  «Correr las pruebas»: los repos hermanos no se miraron (${pase.error}); los controles del commit corren sobre los repos de la corrida.`);
       if (!rutas.error && !rutas.repos.length) {

@@ -169,6 +169,17 @@ test('T3 Topics_Carpeta_MarcaSoloSuRepo @story-9.4 @ac-2 @ac-13', () => {
   }
 });
 
+// 🔴 Falla con: la regla que nombra el repo con otras mayúsculas, o con el acento en otra forma, que no marca (T-839).
+// El nombre del repo sale de la carpeta del clon; la regla lo escribe una persona: en macOS «TYCON-Harness» y
+// «tycon-harness» son la misma carpeta, y la regla callada no avisa a nadie.
+test('T3b Topics_Carpeta_NombreDelRepoSinMayusculasNiForma @story-9.24', () => {
+  const files = [arch('src/billing/x.ts', 'tycon-harness'), arch('src/billing/x.ts', 'Año'.normalize('NFD'))];
+  const r = T().detect({ files, lines: [], params: { folder: [{ repo: 'TYCON-Harness', glob: 'src/billing/**' }, { repo: 'año'.normalize('NFC'), glob: 'src/billing/**' }] } });
+  assert.deepStrictEqual(r.hits.filter((x) => x.topic === 'folder').map((x) => x.repo).sort(), ['Año'.normalize('NFD'), 'tycon-harness'].sort());
+  const otro = T().detect({ files, lines: [], params: { folder: [{ repo: 'tycon-harnes', glob: 'src/billing/**' }] } });
+  assert.deepStrictEqual(de(otro, 'folder'), [], 'un nombre distinto sigue sin marcar');
+});
+
 // ── los detectores del núcleo ───────────────────────────────────────────────────────────────────────────────────────
 
 // 🔴 Falla con: un tema del núcleo que promete cubrir lo que no mira, o un detector de pagos en el núcleo.
