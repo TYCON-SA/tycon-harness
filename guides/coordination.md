@@ -327,8 +327,8 @@ Seis reglas de la coordinadora, para cualquier organización:
   mismo uso, la coordinadora las encarga todas en la misma sesión, no la principal ahora y las menores después. Queda
   afuera sólo lo que toca a otras personas o equipos, como un pipeline de otro producto: eso va al dueño como decisión
   aparte.
-- **Una ficha por sesión.** La sesión que deja su ficha en un pedido en verde o encolado no recibe otra: se cierra
-  cuando el pedido entra, y la ficha siguiente va a una sesión nueva. El tope de sesiones de la máquina no baja: lo que
+- **Una ficha por sesión.** La sesión que abre el pedido de su ficha no recibe otra: lo traspasa al cuidador de pedidos
+  y se cierra (abajo, «El pedido se traspasa al abrirlo»), y la ficha siguiente va a una sesión nueva. El tope de sesiones de la máquina no baja: lo que
   cambia es que ninguna arrastra el contexto de otra ficha. Por qué: cada turno de una sesión relee todo lo que ya leyó.
   En una noche medida se gastó el 67 % de la suscripción, casi todo en releer contexto, y lo más caro fueron las
   sesiones que encadenaron varias fichas: entre el 3 y el 5 % cada una. Lo avisa la coordinación, no la memoria de la
@@ -340,10 +340,23 @@ Seis reglas de la coordinadora, para cualquier organización:
   aunque nombre el pedido. Si después la sesión pasa a esperar una firma o vuelve a trabajar (la CI salió roja), cuenta
   otra vez como las demás. Avisa, no frena. Lo lee del registro de `marker.js doing` del último día y de la nota de
   ahora: una sesión que no anota lo que hace no se ve, y una que espera el pedido de otra se confunde con la suya.
-- **Las sesiones le escriben a la coordinadora en cuatro casos y nada más**: un pedido listo para encolar, una firma, una
-  traba o una decisión (pedir un turno es una), y una falla nueva del arnés. Nunca para dar el estado («recibido», «sigo esperando la CI»). Por
+- **El pedido se traspasa al abrirlo.** Con el pedido abierto y su CI lanzada, la sesión corre
+  `node <arnés>/scripts/tools/pr-keeper.js hand-off --session <su nombre> --repo <org/repo> --number <n>`, le avisa el
+  número a la coordinadora y termina. La espera de la CI y de la cola no va en la conversación de la ficha: el
+  cuidador ya mira el pedido. Por qué: medido el 12/12, las sesiones de ficha gastaron 157 dólares en 12 horas después
+  de abrir su último pedido, releyendo en cada paso de espera entre 200.000 y 700.000 tokens de contexto (T-980). Si
+  sale un rojo, un choque o falta la constancia, el aviso del cuidador lo dice con la carpeta de la ficha y el comando
+  para abrir ahí una sesión nueva, que arranca con el contexto chico. El traspaso se anota sólo si alguien va a mirar el
+  pedido: con el cuidador vivo en esta máquina, el repo entre los que mira y el pedido abierto y no borrador, leído en la
+  plataforma en ese momento. Si no, sale 1
+  y la sesión sigue con su pedido hasta que quede en verde o encolado, como antes. Un pedido que espera una firma se
+  traspasa después de commitear la constancia. El turno de la coordinadora dice una vez «traspasó su pedido al
+  cuidador: cerrala ya», y a esa sesión no le ofrece lo liviano.
+- **Las sesiones le escriben a la coordinadora en cuatro casos y nada más**: un pedido traspasado o listo para encolar,
+  una firma, una traba o una decisión (pedir un turno es una), y una falla nueva del arnés. Nunca para dar el estado («recibido», «sigo esperando la CI»). Por
   qué: cada mensaje despierta a la coordinadora y le hace releer todo su contexto. `coordination.js open` lo pone en el
-  encargo de cada sesión que abre, junto con la regla de una ficha por sesión. Es una regla, no un freno.
+  encargo de cada sesión que abre, junto con la regla de una ficha por sesión y el comando del traspaso. Es una regla,
+  no un freno.
 
 El tope frena por cualquier camino del agente, no sólo por `open`. Antes de cada comando, un freno mira si el comando
 abre una sesión de Claude de fondo: `claude --bg`, o `claude` corriendo de fondo (`&`, `nohup`, `setsid`, `tmux new -d`,
@@ -480,7 +493,8 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   de siempre: el portón en espera toma el turno libre.
 - **La reserva, para lo que no pide turno.** Llevan turno las cosas que cargan la máquina: la tanda de revisores del
   pipeline, el pase adversarial, el banco y las suites. Una revisión suelta de Fable no lo lleva: es un solo agente con
-  un modelo remoto y no carga la máquina, así que se lanza directo, sin reserva y sin pedírselo a la coordinadora. La
+  un modelo remoto y no carga la máquina, así que se lanza directo, sin reserva y sin pedírselo a la coordinadora. Se
+  lanza con `subagent_type: tycon-single-review`, que arranca sin el `CLAUDE.md` (unos 15 mil tokens en vez de 65 mil). La
   tanda de revisores y el pase los lanza la coordinadora y no tienen un proceso que tome el turno. Antes de lanzarlos, `heavy-turn.js reserve --for "<qué>"` toma el turno a nombre de eso: un portón
   que lo pide recibe el «esperá» con el nombre de la reserva. Con una ejecución grande corriendo no reserva (sale 77 y dice
   quién la tiene). Con una reserva de otra sesión tampoco, vigente o vencida sin soltar: sale 77 y dice de quién es, para
@@ -809,6 +823,13 @@ tres vueltas seguidas sin coordinadora confirmada y viva. `pr-keeper.js status` 
   organización no hay otro que lo diga: lo avisa él enseguida, con la misma aclaración.
 - **Lo que no pudo leer también se avisa.** Una vuelta sin lectura nueva no da por visto ningún pedido, y un repo que
   no se pudo leer se nombra. Callar se leería como «no hay nada».
+- **El traspaso.** `pr-keeper.js hand-off` anota el pedido que le deja la sesión de una ficha al cerrarse (arriba, «El
+  pedido se traspasa al abrirlo»), en `~/.tycon/state/pr-keeper/handoffs/`. Cada aviso de ese pedido agrega quién lo
+  dejó y el comando para abrir una sesión nueva: en su carpeta (`coordination.js open --cwd <carpeta>`) si sigue en la
+  rama del pedido, o en una copia nueva de esa rama (`open --repo <repo principal> --branch <rama>`) si la carpeta ya
+  tomó otra ficha. Un pedido traspasado que pasa a borrador se avisa, porque el cuidador no mira borradores. Si el
+  cuidador deja de correr, el turno de la coordinadora dice cuántos pedidos traspasados quedaron sin nadie que los
+  mire. Se borra cuando el pedido entra o se cierra.
 - **No encola ni mezcla.** Conserva el re-encolado de siempre: vuelve a la cola, una vez por punta, un pedido que ya
   había pedido entrar (se cayó de la cola o tenía auto-merge) y quedó afuera tras un empuje, si está aprobado, limpio y
   en verde. Un pedido que nunca pidió entrar no se encola nunca: meterlo por primera vez es de la coordinadora.
@@ -961,9 +982,9 @@ propio pedido y no pide revisores; lo de riesgo alto que la rama cambió, sí.
 
 **El rojo de CI de un pedido ya revisado tiene su propio camino corto.** Cuando la espera de la compilación (la lanza
 `marker.js clear`) avisa «en rojo», el arreglo no abre otra ejecución: la sesión del pedido corre `marker.js adhoc set
---ci-red <pedido> --check "<el control que falló>" --reason "<qué se arregla>" --data sin-cambio --file <ruta>`, con la
-firma `adhoc-lane:ci-rojo`. La aprueba el dueño, o vos si el perfil la tiene en `delegated_signing`; por delegación le
-llega al dueño una línea con el pedido, el control y los archivos. Abre sólo sobre el pedido en rojo de esa sesión, con
+--ci-red <pedido> --check "<el control que falló>" --reason "<qué se arregla>" --data sin-cambio --file <ruta>`, sin
+firma: la CI lo vuelve a juzgar. Pedido para otra sesión (`--for-session`), pide la firma `adhoc-lane:ci-rojo`: la
+aprueba una persona, o vos si el perfil la tiene en `delegated_signing`. Abre sólo sobre el pedido en rojo de esa sesión, con
 la punta en el commit que dio rojo, hasta 3 archivos del repo del pedido (pruebas incluidas), sin lo sensible, sin la
 compilación ni la carpeta `.tycon/` del repo, sin ninguna ruta de riesgo alto (la misma lista que frena la delegación:
 migraciones y `.sql`, claves, autorización, pagos, producción, instalador y ganchos; ni con el click de una persona: va
@@ -1179,7 +1200,8 @@ defecto, y el perfil la vuelve sólo del dueño con `approvals.owner_only`. Si n
 otro, y lo contesta una persona con su click (en la pestaña de la coordinadora o en la de la sesión) o desde su
 terminal (`marker.js resume-autonomy --terminal --for-session <sesión>`, que deja un permiso). La decisión la toma la sesión detenida con `marker.js resume-autonomy`: el mensaje que la
 coordinadora le manda sólo la despierta, y si el comando sale 1 la sesión sigue detenida. Un «No» (`owner-reject`) queda
-anotado y la sesión no vuelve a preguntar sola por esa detención; sólo `resume-autonomy --ask-again` la pide de nuevo.
+anotado y la sesión no vuelve a preguntar sola por esa detención; sólo `resume-autonomy --ask-again` la pide de nuevo. Después
+de un «No», la coordinadora ya no la retoma por delegación: la decide una persona, con su click o su terminal.
 Mientras está detenida, ni `set-autonomous true`, ni `set` con otra historia, ni cerrarla sin firma, ni borrarla desde
 otra sesión son salidas. El botón de pánico (`STOP_AUTONOMY`) no deja renglón: lo levanta una persona a mano.
 
@@ -1533,8 +1555,8 @@ Salen de un día entero coordinando varias sesiones. Cada una dice qué hacer y 
   del tope. Por qué: una sesión libre es tiempo de máquina perdido, el dueño no tiene que mirar el tablero para asignar, y
   una ficha encadenada relee todo el contexto de la anterior (arriba, «Una ficha por sesión»).
 - **Una sesión que espera una firma no queda quieta.** La coordinadora le da lo liviano de la fila: papeleo, choques,
-  borradores. La que dejó su ficha en un pedido (espera la CI, la cola o que entre) no recibe nada: vigila su pedido y se
-  cierra al entrar. Una historia nueva con pipeline va siempre en una sesión nueva. Con dos o más esperando el portón, la coordinadora para las últimas de la fila
+  borradores. La que dejó su ficha en un pedido (espera la CI, la cola o que entre) no recibe nada: lo traspasa al cuidador y se
+  cierra; si el traspaso no se anotó, vigila su pedido y se cierra al entrar. Una historia nueva con pipeline va siempre en una sesión nueva. Con dos o más esperando el portón, la coordinadora para las últimas de la fila
   y reabre una ejecución detenida con plan firmado. Por qué: una sesión que espera ocupa un lugar sin hacer nada, y una
   historia que cae en ella queda atada a un pedido ajeno.
 - **Con lugar, memoria y trabajo listo, la coordinadora no cierra su turno.** Abre o retoma sesiones, o anota por qué no
@@ -1651,8 +1673,8 @@ la de un producto. Cada una, con su porqué.
 | Preguntarle a la sesión cuando el dueño pregunta cómo va | nadie | Es criterio de la coordinadora. |
 | Mirar la sesión que pasó el doble de lo que dijo | nadie | La duración la dijo en un mensaje, no en un dato. |
 | Dimensionar antes de asignar | nadie | Es criterio de la coordinadora. |
-| Una sesión que termina se cierra | aviso | El aviso de las sesiones de fondo quietas, pasados 15 minutos; a la que dejó su ficha en un pedido le dice que la cierre cuando entre, sin ofrecerle trabajo. |
-| Una ficha por sesión | aviso | El aviso de cada turno de la coordinadora, una vez por sesión: la que lo último que anotó es que espera su pedido (la CI, la cola, que entre o que lo encolen; no un turno, un pase, los revisores, una firma ni una decisión) «dejó su ficha en un pedido», y la que después anotó otro número T-n, «anotó T-n». A ésas no les ofrece lo liviano, y el freno de nadie quieto no las cuenta. Lee el registro de `marker.js doing` del último día y la nota de ahora; no frena. |
+| Una sesión que termina se cierra | aviso | El aviso de las sesiones de fondo quietas, pasados 15 minutos; a la que dejó su ficha en un pedido le dice que la cierre cuando entre, y a la que lo traspasó al cuidador, que la cierre ya, sin ofrecerle trabajo. |
+| Una ficha por sesión | aviso | El aviso de cada turno de la coordinadora, una vez por sesión: la que lo último que anotó es que espera su pedido (la CI, la cola, que entre o que lo encolen; no un turno, un pase, los revisores, una firma ni una decisión) «dejó su ficha en un pedido», y la que después anotó otro número T-n, «anotó T-n». La que traspasó su pedido (`pr-keeper.js hand-off`, con el cuidador vivo): «cerrala ya». A ésas no les ofrece lo liviano, y el freno de nadie quieto no las cuenta. Lee el registro de `marker.js doing` del último día, la nota de ahora y los traspasos del cuidador; no frena. El traspaso no se anota si nadie miraría el pedido (sin cuidador vivo, otro repo o un borrador). |
 | Las sesiones le escriben a la coordinadora sólo en cuatro casos | nadie | `coordination.js open` lo pone en el encargo de cada sesión que abre; ningún control mira los mensajes. |
 | Una sesión que espera una firma recibe lo liviano | aviso | El aviso de cada turno de la coordinadora: nombra a la sesión de fondo que anotó que espera algo de afuera, con hasta tres filas livianas del tablero; a la que dejó su ficha en un pedido, no, y propone una sesión nueva para una historia si hay lugar y memoria. Con dos o más en la fila del portón, dice a cuáles parar y qué ejecución detenida con plan firmado reabrir. Una sesión que no anotó su espera no se ve. |
 | Ordenar los trabajos que tocan el mismo archivo | aviso | `/wip`, `coordination.js status` y el aviso de cada turno de la coordinadora (una vez por cada cambio) dicen «Mismo archivo: A y B declaran X» (un renglón por cada juego de trabajos) cuando dos trabajos vivos de la máquina declaran el mismo archivo: los de su historia (`files_to_modify`, `files_to_create`) o la lista de su arreglo rápido. Se compara por el repo principal, así que dos copias del mismo repo coinciden. No cuentan la lista de suites, el estado del sprint ni `todo.md`. No frena ni ordena: el orden lo decide la coordinadora. Lo de otra máquina no se ve (`scripts/lib/shared-files.js`). |

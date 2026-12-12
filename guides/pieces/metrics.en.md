@@ -120,6 +120,18 @@ _(scripts/tests/lib/product-lab.js + scripts/tests/product-lab-known-gaps.json +
 
 **Where it is tested:** `scripts/tests/product-lab.test.js`, `compare-matrix.test.js`
 
+## scripts/tools/command-replay.js
+
+_(scripts/tools/command-replay.js + scripts/tools/command-corpus.js)_
+
+**What it is:** The replay of real commands. `command-corpus.js` takes the console commands of the last two weeks from the machine's session logs into a local file. `command-replay.js` passes each through today's brake and the new one, without running it, and says where they differ.
+
+**Why it exists:** A brake moves to the shared command reader only if it decides no worse than today on any real command. Commands can carry secrets: the corpus never goes inside a repo or to the cloud, and differences come out with secrets covered.
+
+**Who uses it:** Whoever moves a brake to the shared reader, on each machine, before it leaves shadow mode.
+
+**Where it is tested:** `scripts/tests/command-corpus.test.js`, `command-replay.test.js`
+
 ## scripts/metrics/sdlc-stage-metrics.js
 
 _(scripts/metrics/sdlc-stage-metrics.js + scripts/nightly/dashboard/dashboard.js + scripts/nightly/projects/snapshot.js + scripts/nightly/projects/state-age.js + scripts/metrics/author-concentration.js)_

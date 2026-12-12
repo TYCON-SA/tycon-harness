@@ -491,8 +491,9 @@ option changes it.
   Otherwise a hand-written record, together with a change to the dialog library, the gate or the pre-commit that lets it
   through, would approve itself.
 
-**Signatures by delegation.** The re-signature after bringing main (`refresh-after-main`) and the classic delegation
-(`via: delegacion`) go without a dialog. With the rule in `freno`, that pull request does not get in until the owner
+**Signatures by delegation.** The classic delegation (`via: delegacion`) and old re-signatures after bringing main
+(`refresh-after-main`) go without a dialog. The re-signature is no longer asked: the review accepts the owner's record
+plus what main brought, with a clean merge. With the rule in `freno`, that pull request does not get in until the owner
 signs again with their dialog.
 
 **Without the base.** If the base cannot be read, every record of the tip counts as new, and the gate says «no se pudo
