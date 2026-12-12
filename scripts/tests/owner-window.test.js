@@ -2679,6 +2679,42 @@ test('Aprobacion_SinClickNiMensaje_SeNiegaYDiceComoAprobarSinTerminal', (t) => {
   assert.match(r.texto, /No se lo pidas por el chat salvo/);
 });
 
+// 🔴 Falla con: un cambio de control por --entries cuyas huellas no son las de la punta que recibe el cuadro igual (el
+//    dueño clickea, el comando se repite y el guion la niega: el click se perdió). Se mira antes de armar el cuadro,
+//    también sin la ventana y sin el chequeo del guion (T-976)
+test('ControlChange_EntriesQueNoSonLaPunta_SinCuadro (T-976)', (t) => {
+  const casa = casaNueva(t);
+  const rd = repoDePrueba(t);
+  const git = (...a) => spawnSync('git', ['-C', rd, '-c', 'user.email=t@example.com', '-c', 'user.name=t', '-c', 'maintenance.auto=false', ...a], { encoding: 'utf8' });
+  fs.mkdirSync(path.join(rd, 'scripts', 'ci'), { recursive: true });
+  fs.writeFileSync(path.join(rd, 'scripts', 'ci', 'ctl.sh'), 'a=1\n');
+  git('add', '.'); git('commit', '-qm', 'base');
+  const vieja = git('rev-parse', 'HEAD:scripts/ci/ctl.sh').stdout.trim();
+  fs.writeFileSync(path.join(rd, 'scripts', 'ci', 'ctl.sh'), 'a=1\nb=2\n');
+  git('commit', '-qam', 'cambio');
+  const punta = git('rev-parse', 'HEAD:scripts/ci/ctl.sh').stdout.trim();
+  const pide = (blob) => pedirSinVentana(casa, `bash ${CONTROLES} approve --root ${rd} --entries '${JSON.stringify([{ path: 'scripts/ci/ctl.sh', blob }])}'`, { evento: { session_id: 'ses-a' } });
+  for (const blob of [vieja, 'borrado']) {
+    const r = pide(blob);
+    assert.strictEqual(r.decision, 'deny', r.texto);
+    assert.ok(!r.cuadro, `sin cuadro: ${r.texto}`);
+    assert.match(r.texto, /no coinciden con la punta/, r.texto);
+    assert.match(r.texto, new RegExp(`scripts/ci/ctl\\.sh \\(firma ${blob.slice(0, 12)}, la punta tiene ${punta.slice(0, 12)}\\)`), r.texto);
+    assert.doesNotMatch(r.texto, /AskUserQuestion/, r.texto);
+    // el texto lleva a los dos comandos que arman la lista de nuevo: la de los controles y la del banco de la base
+    assert.match(r.texto, /pending/, r.texto);
+    assert.match(r.texto, /bench-against-base\.js/, r.texto);
+  }
+  // una ruta con «./» adelante el guion no la busca (no está en la punta): con el blob de verdad se niega, con «borrado» no
+  const conPunto = (blob) => pedirSinVentana(casa, `bash ${CONTROLES} approve --root ${rd} --entries '${JSON.stringify([{ path: './scripts/ci/ctl.sh', blob }])}'`, { evento: { session_id: 'ses-a' } });
+  assert.match(conPunto(punta).texto, /no coinciden con la punta/);
+  assert.ok(conPunto('borrado').cuadro, conPunto('borrado').texto);
+  // con las huellas de la punta, el cuadro sale como siempre
+  const bien = pide(punta);
+  assert.strictEqual(bien.decision, 'deny', bien.texto);
+  assert.ok(bien.cuadro && bien.texto.includes(bien.cuadro.pregunta), bien.texto);
+});
+
 test('Cuadro_ElMismoComandoDaElMismoCuadro_DesdeLaSesionODesdeLaCoordinadora', (t) => {
   const casa = casaNueva(t);
   const JSON1 = '{"reason":"arreglar el aviso","maxFiles":3}';
