@@ -1676,6 +1676,59 @@ pasa  "G1 LuaPlain_Passes" "lua -e 'print(os.time())'"
 pasa  "G1 HelpFlagAlone_Passes" "sqlcmd -S localhost -?"
 pasa  "G1 ProcessSubstitutionDiff_Passes" "diff <(git show HEAD:a.txt) a.txt"
 pasa  "G1 ProcessSubstitutionToStaging_Passes" "bash <(echo 'sqlcmd -S $STAGING')"
+# T-937, la revisión de alto nivel: las variantes cercanas de cada familia. El marcador de xargs suelto (`… {}`), xargs
+# con un envoltorio delante del cliente, con una opción larga abreviada o con la entrada de un archivo; las posiciones
+# de `bash -c`, `$argv` de zsh y `read -a`; la variable del código usada en una expresión; la sustitución de proceso con
+# varios tramos, detrás de sudo o env, por `<` a lo que lee la entrada, la de zsh y la de salida; los blancos escapados
+# de eval, trap, alias y del alias de git; el texto largo de lua, `System.cmd`, `shell` de raku, `Cmd` de julia, R y
+# `deno eval --ext`; las llaves de expect; las claves de git que corren un comando y `git config`; awk con paréntesis,
+# con una suma de textos o con la asignación entre los archivos; el comodín pegado a su valor. Y lo que no tiene que
+# frenar: xargs que corre otro programa que nombra un cliente, `$1` sin nada que llene las posiciones, trap con una
+# variable sola; y un código armado para recorrerse entero muchas veces, que no cuelga el freno.
+# 🔴 Falla con: el marcador tomado por un texto fijo, el cliente que corre xargs buscado sólo en la primera palabra,
+# las posiciones sólo del mismo texto, la variable que exige un paréntesis detrás, sólo el último tramo de adentro de
+# la sustitución, los métodos del texto tomados por cambios, las llaves de Tcl como parte del nombre, cualquier xargs
+# delante de un nombre de cliente tomado por el que lo corre, los recorridos del código sin tope.
+frena "G1 XargsBareMarker_Blocks" "echo '-S$PROD' | xargs -I{} sqlcmd -S localhost -Q x {}"
+frena "G1 XargsEnvBeforeClient_Blocks" "echo -S $PROD | xargs env sqlcmd -S localhost -Q x"
+frena "G1 XargsAbbreviatedLongOption_Blocks" "cat l | xargs --max-a 2 sqlcmd -S localhost -Q q"
+frena "G1 XargsInputFromFile_Blocks" "echo x | xargs sqlcmd -S localhost -Q q < /tmp/a"
+frena "G1 ShellCommandPositionals_Blocks" "bash -c 'sqlcmd -S localhost -Q x \"\$@\"' _ -S $PROD"
+frena "G1 ZshArgvPositionals_Blocks" "set -- -S $PROD; sqlcmd -S localhost -Q x \$argv"
+frena "G1 ReadArrayFromHereString_Blocks" "read -ra a <<< '-S $PROD'; sqlcmd -S localhost \"\${a[@]}\" -Q x"
+frena "G1 PythonVariableSplit_Blocks" "python3 -c \"import subprocess; cmd='sqlcmd -S $PROD -Q x'; subprocess.run(cmd.split())\""
+frena "G1 PerlVariableInQuotes_Blocks" "perl -e 'my \$c=\"sqlcmd -S $PROD -Q x\"; system(\"\$c\")'"
+frena "G1 ProcessSubstitutionTwoParts_Blocks" "bash <(echo 'sqlcmd -S $PROD -Q x'; echo)"
+frena "G1 ProcessSubstitutionBehindSudo_Blocks" "sudo bash <(echo 'sqlcmd -S $PROD -Q x')"
+frena "G1 ProcessSubstitutionToSsh_Blocks" "ssh h < <(echo 'sqlcmd -S $PROD -Q x')"
+frena "G1 ProcessSubstitutionZsh_Blocks" "bash =(echo 'sqlcmd -S $PROD -Q x')"
+frena "G1 OutputProcessSubstitution_Blocks" "echo 'sqlcmd -S $PROD -Q x' > >(bash)"
+frena "G1 EvalEscapedSpaces_Blocks" "eval sqlcmd\\ -S\\ $PROD\\ -Q\\ x"
+frena "G1 GitAliasEscapedSpaces_Blocks" "git -c alias.x=\\!sqlcmd\\ -S\\ $PROD x"
+frena "G1 LuaLongString_Blocks" "lua -e 'os.execute([[sqlcmd -S $PROD -Q x]])'"
+frena "G1 ElixirSystemCmd_Blocks" "elixir -e 'System.cmd(\"sqlcmd\", [\"-S\",\"$PROD\"])'"
+frena "G1 RakuShellWithoutParens_Blocks" "raku -e 'shell \"sqlcmd -S $PROD\"'"
+frena "G1 JuliaCmdList_Blocks" "julia -e 'run(Cmd([\"sqlcmd\",\"-S\",\"$PROD\"]))'"
+frena "G1 DenoEvalWithExtension_Blocks" "deno eval --ext ts 'new Deno.Command(\"sqlcmd\", { args: [\"-S\", \"$PROD\"] }).outputSync()'"
+frena "G1 ExpectTclBraces_Blocks" "expect -c 'spawn {sqlcmd} -S $PROD -Q {select 1}; expect eof'"
+frena "G1 ExpectSendBraces_Blocks" "expect -c 'spawn bash; send {sqlcmd -S $PROD -Q x}; send \"\\r\"; expect eof'"
+frena "G1 GitPagerConfig_Blocks" "git -c core.pager='sqlcmd -S $PROD -Q x #' --paginate status"
+frena "G1 GitConfigAliasThenRun_Blocks" "git config alias.q '!sqlcmd -S $PROD -Q x'; git q"
+frena "G1 AwkParenthesizedGetline_Blocks" "awk 'BEGIN{c=\"sqlcmd -S $PROD -Q x\"; (c) | getline l; print l}'"
+frena "G1 AwkOperandAssignment_Blocks" "echo | awk '{c | getline l; print l}' c='sqlcmd -S $PROD -Q x'"
+frena "G1 GlobGluedServerFlag_Blocks" "sqlcmd -S localhost -Q x -?$PROD"
+pasa  "G1 XargsGrepForClientName_Passes" "git ls-files | xargs grep -l sqlcmd"
+pasa  "G1 PositionalsWithoutSource_Passes" "sqlcmd -S localhost -Q \"\$1\"; sqlcmd -S localhost -i \"\$2\""
+pasa  "G1 TrapWithVariableOnly_Passes" "trap \"\$LIMPIAR\" EXIT; sqlcmd -S localhost -Q x"
+pasa  "G1 PythonVariableSplitToStaging_Passes" "python3 -c \"import subprocess; cmd='sqlcmd -S $STAGING -Q x'; subprocess.run(cmd.split())\""
+pasa  "G1 FunctionArgsWithoutServerFlag_Passes" "f() { sqlcmd -S localhost \"\$@\"; }; f -Q x"
+# El código armado para que cada llamada lo recorra entero otra vez se corta a tiempo, y lo que no se leyó frena.
+# 🔴 Falla con: la lectura de listas y objetos anidados sin tope (el freno se cuelga más de 20 s).
+NESTED_CODE="$(printf 'run({cmd:[(%.0s' $(seq 1 2700))"
+t937_t0=$(date +%s)
+frena "G1 NestedCodeCutInTime_Blocks" "node -e '${NESTED_CODE};require(\"child_process\").execSync(\"sqlcmd -S $PROD -Q x\")'"
+t937_dt=$(( $(date +%s) - t937_t0 ))
+if [ "$t937_dt" -le 5 ]; then ok "G1 NestedCodeCutInTime_Seconds (${t937_dt} s)"; else no "G1 NestedCodeCutInTime_Seconds (${t937_dt} s, esperaba 5 o menos)"; fi
 # El nombre del cliente con una barra de escape (`s\qlcmd`, `\sqlcmd`): el shell se la come y corre el cliente. La ruta
 # de Windows con barras invertidas también lo nombra.
 # 🔴 Falla con: el nombre partido en la barra como si fuera una ruta (`qlcmd`), que no es un cliente.
