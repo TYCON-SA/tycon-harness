@@ -43,8 +43,10 @@ const SUITES = [
   'skills/tycon-pipeline/scripts/tests/test-skill-contract.js',
   'scripts/tests/site-server.test.js',
 ];
-// de una suite que no es entera una regla, sólo su caso: lo que va delante de la ruta al correrla con node
+// de una suite que no es entera una regla, sólo su caso: lo que va delante de la ruta al correrla con node, y cómo se ve
+// en la salida que corrió. Un filtro que no encuentra el caso sale 0 sin correr nada: eso no es verde
 const ONLY_CASE = { 'scripts/tests/site-server.test.js': ['--test', '--test-name-pattern=^T6b '] };
+const CASE_RAN = { 'scripts/tests/site-server.test.js': /^(?:✔ |ok \d+ - )T6b /m };
 // lo que la suite dice del rojo y va primero en el motivo: el archivo que la imagen no copia
 const NAMES_FILE = /no los copia: |no los deja entrar: /;
 const CAP_MS = Number(process.env.TYCON_PRE_PUSH_RULES_CAP_MS) > 0 ? Number(process.env.TYCON_PRE_PUSH_RULES_CAP_MS) : 60000;
@@ -129,6 +131,10 @@ function correrReglas(dir, deadline) {
       const primero = falta.length ? `${falta.map((l) => `   ${l}`).join('\n')}\n   (sumalo al COPY de scripts/site/Dockerfile y a su lista en Dockerfile.dockerignore, o cargalo desde lo que ya copia)\n` : '';
       return `la regla ${suite} salió en rojo (código ${r.status}).\n${primero}Sus últimas líneas:\n${lineas}\n` +
         `   Para correrla sola, en la raíz del repo: node ${[...previos.map((a) => (/\s/.test(a) ? `"${a}"` : a)), suite].join(' ')}`;
+    }
+    if (CASE_RAN[suite] && !CASE_RAN[suite].test(`${r.stdout || ''}${r.stderr || ''}`)) {
+      return `la regla ${suite} salió 0 sin correr su caso (${previos.join(' ')}): ¿se renombró? Para mirarla, en la raíz del repo: ` +
+        `node ${[...previos.map((a) => (/\s/.test(a) ? `"${a}"` : a)), suite].join(' ')}`;
     }
     corridas += 1;
   }
@@ -233,4 +239,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
-module.exports = { SUITES, ONLY_CASE, main, entornoDeLaCopia };
+module.exports = { SUITES, ONLY_CASE, CASE_RAN, main, entornoDeLaCopia };

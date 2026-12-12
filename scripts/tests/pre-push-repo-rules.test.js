@@ -62,7 +62,8 @@ function laboratorio(t, { suites = Object.fromEntries(SUITES.map((s) => [s, VERD
   git(repo, ['init', '-q', '-b', 'main']);
   if (marca) escribir(repo, 'scripts/install-tycon-hooks.sh', '#!/bin/sh\n');
   escribir(repo, 'README.md', 'un repo de juguete\n');
-  for (const [ruta, contenido] of Object.entries(suites)) escribir(repo, ruta, contenido);
+  // la suite de la imagen corre con un filtro y tiene que mostrar su caso: su verde de juguete es un T6b que pasa
+  for (const [ruta, contenido] of Object.entries(suites)) escribir(repo, ruta, ruta === 'scripts/tests/site-server.test.js' && contenido === VERDE ? imagenDelSitio([]) : contenido);
   git(repo, ['add', '-A']);
   git(repo, ['commit', '-q', '-m', 'base']);
   git(repo, ['remote', 'add', 'origin', remoto]);
@@ -371,4 +372,9 @@ test('T21 PrePushRules_SiteImage_OnlyT6b_NamesMissingFile — la imagen del siti
   assert.match(motivo.split('Sus últimas líneas')[0], /el Dockerfile no los copia: scripts\/nightly\/nuevo\/lector\.js/, 'el archivo que falta no va primero en el motivo');
   assert.match(r.err, /node --test "--test-name-pattern=\^T6b " scripts\/tests\/site-server\.test\.js/, 'no trae el comando para correr el caso solo');
   assert.throws(() => git(lab.remoto, ['rev-parse', '--verify', 'main']), 'el commit llegó al remoto igual');
+  // T6b renombrado: el filtro no encuentra el caso y node sale 0 sin correr nada; eso no es verde
+  const renombrado = laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), 'scripts/tests/site-server.test.js': imagenDelSitio([]).replace('T6b Imagen', 'T6c Imagen') } });
+  const n = correr(renombrado);
+  assert.notStrictEqual(n.code, 0, `salió verde sin correr T6b: ${n.err}`);
+  assert.match(n.err, /sin correr su caso/);
 });
