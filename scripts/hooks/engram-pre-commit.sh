@@ -458,14 +458,15 @@ cd "$REPO" || exit 0
 # de antes, o que dejó a propósito fuera del commit. Un falso positivo del matcher
 # stagearía un `.engram/chunks/manual.jsonl.gz` preexistente. Por eso se stagea sólo lo que ESTA
 # invocación creó o tocó; si no se pudo tomar la foto, no se stagea nada (ver `stagear_lo_nuevo`).
-# `foto_engram` lista cada archivo con su tamaño y su mtime. Se usa `cksum` y no `stat`, que tiene
-# banderas distintas en BSD y en GNU — el hook corre en macOS y en Linux, y una bandera que no
+# `foto_engram` lista cada archivo con la suma de su contenido y su tamaño: «<ruta> <suma>-<tamaño>». Se usa `cksum` y
+# no `stat`, que tiene banderas distintas en BSD y en GNU — el hook corre en macOS y en Linux, y una bandera que no
 # existe habría devuelto vacío, que acá significa "no se pudo" y frena el staging.
+# Los archivos van por lote (`-exec … +`), nunca un proceso por archivo: la foto se toma dos veces por commit, y con una
+# memoria de miles de archivos un proceso por cada uno se come el tope del freno antes de exportar.
 foto_engram() {
   [ -d "$REPO/.engram" ] || return 0
-  find "$REPO/.engram" -type f 2>/dev/null | sort | while IFS= read -r f; do
-    printf '%s %s\n' "$f" "$(cksum < "$f" 2>/dev/null | awk '{print $1"-"$2}')"
-  done
+  find "$REPO/.engram" -type f -exec cksum {} + 2>/dev/null \
+    | awk '{ suma = $1 "-" $2; sub(/^[0-9]+ [0-9]+ /, ""); print $0 " " suma }' | sort
 }
 # Se cuentan los ARCHIVOS previos, no si la carpeta existía. Un `.engram/` recién creado —o con
 # `chunks/` vacío— da una foto vacía que es CORRECTA, y confundirla con "no pude sacar la foto"

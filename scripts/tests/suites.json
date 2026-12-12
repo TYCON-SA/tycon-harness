@@ -6457,6 +6457,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-910: la foto de .engram/ que toma engram-pre-commit.sh dos veces por commit va por lote, no con un proceso por archivo (con 1900 archivos se comía el tope del freno), y sigue viendo lo mismo. Engram de mentira, casa y repo temporales. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/engram-pre-commit-photo.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/safety-guard-sign.test.sh",
       "requiere": []
