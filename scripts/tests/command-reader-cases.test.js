@@ -31,6 +31,16 @@ function revisar(caso) {
     assert.ok(c, `no corre ${p}: ${mostrar()}`);
     assert.deepStrictEqual(c.palabras, palabras, `las palabras de ${p}`);
   }
+  for (const [p, crudas] of Object.entries(caso.crudas || {})) {
+    const c = r.comandos.find((x) => x.programa === p);
+    assert.ok(c, `no corre ${p}: ${mostrar()}`);
+    assert.deepStrictEqual(c.crudas, crudas, `las palabras escritas de ${p}`);
+  }
+  for (const [p, asignaciones] of Object.entries(caso.asignaciones || {})) {
+    const c = r.comandos.find((x) => x.programa === p);
+    assert.ok(c, `no corre ${p}: ${mostrar()}`);
+    assert.deepStrictEqual(c.asignaciones, asignaciones, `las asignaciones de adelante de ${p}`);
+  }
   for (const [p, carpeta] of Object.entries(caso.carpeta || {})) {
     const c = r.comandos.find((x) => x.programa === p);
     assert.ok(c, `no corre ${p}: ${mostrar()}`);
