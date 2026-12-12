@@ -406,9 +406,16 @@ function salidaAOtroPrograma(cmd) {
   // bash quita cada `\` de fin de renglón antes de armar los operadores (`|\⏎& bash` es `|& bash`), y el lector común no
   // siempre lo hace: se mira también el comando con esos renglones juntos, como lo leía main. Las dos formas, porque
   // juntarlos adentro de un heredoc con comillas lo cambia: frena si cualquiera frena (revisión de Fable de T-990)
-  if (salidaAOtroProgramaEnElTexto(cmd)) return true;
   // el mismo reemplazo que el de main (`fichas` de shell-parse.js): una `\\` escapada delante del salto no lo une
   const unido = cmd.replace(/(?<!\\)((?:\\\\)*)\\\r?\n/g, '$1');
+  // una tubería al final de un renglón y un renglón que empieza con `((`: entre los dos puede ir el cuerpo de un heredoc
+  // que el lector cierra antes que bash (un renglón con la marca y blancos a los costados). Sin seguir el heredoc, frena.
+  // Cada mitad en las dos formas, por separado: una puede verse sólo en el texto crudo y la otra sólo en el unido
+  // (sexta y séptima mirada de Fable de T-990)
+  const alFinal = /\|&?[ \t]*(?:#[^\n]*)?\n/;
+  const cuenta = /(?:^|\n)[ \t]*\(\(/;
+  if ((alFinal.test(cmd) || alFinal.test(unido)) && (cuenta.test(cmd) || cuenta.test(unido))) return true;
+  if (salidaAOtroProgramaEnElTexto(cmd)) return true;
   return unido !== cmd && salidaAOtroProgramaEnElTexto(unido);
 }
 
@@ -464,10 +471,6 @@ function salidaAOtroProgramaEnElTexto(cmd) {
   // de Fable de T-990). Entre la tubería y el `((` puede haber blancos, una `\` al final del renglón o un comentario
   // (pase adversarial de T-990); un `||` no es una tubería, salvo que su primer `|` vaya escapado (`a\||((…`)
   if (tuberiaACuenta(cmd)) return true;
-  // una tubería al final de un renglón y un renglón que empieza con `((`: entre los dos puede ir el cuerpo de un heredoc
-  // que el lector cierra antes que bash (un renglón con la marca y blancos a los costados). Sin seguir el heredoc, frena
-  // (sexta mirada de Fable de T-990)
-  if (/\|&?[ \t]*(?:#[^\n]*)?\n/.test(cmd) && /(?:^|\n)[ \t]*\(\(/.test(cmd)) return true;
   // un blanco escapado delante de un `#` (`: a\ #; … | bash`): el `#` no abre un comentario, y el lector común lo toma
   // por uno y no ve lo que sigue en el renglón. Hasta que el lector lo lea bien, frena (revisión de Fable de T-990)
   if (/\\[ \t]#/.test(cmd)) return true;

@@ -853,6 +853,8 @@ test('T37 SalidaAUnaTerminal_ComentarioEscapadoYDobleParentesis_Frena — revisi
     `: <<E; ${G} |\nx\nE\n((cat /dev/null); bash)`,
     // sexta mirada de Fable: el lector cierra el heredoc en un renglón con la marca y un blanco delante; bash no
     `: <<E; ${G} |\n E\ncat\nE\n((cat /dev/null); bash)`,
+    // séptima mirada de Fable: el `|` con `\` y un renglón vacío, y un comentario que termina en `\` antes del `((`
+    `: <<'E'; ${G} |\\\n\n E\ncat\nE\n# c \\\n((cat /dev/null); bash)`,
     `export "PATH=/tmp/e:$PATH"; ${G} | cat`,
     `cat x() { sh; }; ${G} | cat`,
     `function x cat { sh; }; ${G} | cat`,
