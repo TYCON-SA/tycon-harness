@@ -3255,6 +3255,8 @@ function doUpdate(ctx, state, { mode = 'apply', log = null, snapshot = null, per
   }
   if (mode === 'dry-run') return { status: 'new', code: 0, lines: [`se actualizaría: ${what}`, ...plans.filter((x) => !x.p.upToDate).map((x) => `  ${x.src.name}: ${x.p.from} → ${x.p.to}${x.p.dirty ? ' (lo local se guarda aparte y se reaplica)' : ''}`), ...layerMoves.map((x) => `  ${x.src.name}: ${x.src.commit} → ${x.p.commit} (la capa, re-apilada)`)] };
 
+  // lo largo empieza acá: el hook de arranque deja de esperar (en un `update` a mano no hace nada)
+  mod('detach').markLong();
   // la salud y la vuelta atrás que corren son las de esta versión (la que se sabe sana), cargadas antes de mover
   const rec = preloadRecovery(log);
   // la copia ANTES de mover nada, SIEMPRE nueva al mover árboles: la de `startup` sirve si
@@ -3388,7 +3390,9 @@ function cmdStartup(ctx) {
   } catch (e) { log(`startup: no pude poner al día places.json / places.sh (${e.message})`); }
   // Lo largo corre APARTE del hook de arranque, que Claude Code corta por su tope —con el
   // candado tomado, y en una máquina con mucho atraso en CADA arranque—. El hook espera hasta 20 s: si termina, sale con
-  // su código (un error temprano sigue cayendo al respaldo en shell); si no, sale 0 y la actualización sigue sola.
+  // su código (un error temprano sigue cayendo al respaldo en shell); si no, sale 0 y la actualización sigue sola. Cuando
+  // llega una versión nueva no espera los 20 s: bajarla, aplicarla y pasar la salud tarda casi un minuto, así que el
+  // hijo avisa al empezar (`markLong` de detach.js) y el hook se va en ese momento.
   // Apagable con TYCON_STARTUP_DETACH=0 (corre en el lugar).
   const D = mod('detach');
   if (!D.isDetachedRun() && String(ctx.env.TYCON_STARTUP_DETACH || '') !== '0') {

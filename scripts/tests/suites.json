@@ -4137,6 +4137,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1004: con una versión nueva del arnés, el gancho de arranque se va cuando la actualización aparte empieza lo largo (bajar y aplicar), en vez de esperar 20 s; un arranque corto y un error temprano siguen saliendo con su código.",
+      "raiz": "arnes",
+      "ruta": "tests/startup-detach-long.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-997: los avisos de arranque lentos se miran de fondo; el arranque dice lo que dejó la mirada anterior, con su edad, una sola vez, y no espera la de ahora. Fuera de un gancho, en la salud o apagado, corren en línea como siempre.",
       "raiz": "arnes",
       "ruta": "tests/deferred-notice.test.js",
