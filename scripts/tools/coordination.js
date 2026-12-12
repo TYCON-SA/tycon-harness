@@ -4092,14 +4092,33 @@ function readLaunched(home) {
 }
 
 /**
- * ¿El renglón es de esta sesión? Mismo nombre y carpeta, y arrancó dentro de la ventana de su apertura. El nombre de la
- * sesión llega recortado como lo lista `sessionsBySid`: el guardado se recorta igual, o uno largo no se reconocería nunca.
+ * ¿El renglón es de esta sesión? Mismo nombre y carpeta, y el mismo trabajo de fondo (`job`, que anota `relaunch`) o
+ * arrancó dentro de la ventana de su apertura: el proceso (`startedAt`) o, si Claude Code relanzó el trabajo con otro
+ * proceso, el trabajo (`jobCreatedAt`, de `withJobStart`). El
+ * nombre de la sesión llega recortado como lo lista `sessionsBySid`: el guardado se recorta igual, o uno largo no se
+ * reconocería nunca.
  */
 function launchedMatches(row, s) {
   if (!row || typeof row !== 'object' || !s || typeof row.name !== 'string' || !s.name || listedName(row.name) !== s.name) return false;
   if (!row.cwd || !s.cwd || !Number.isFinite(row.at)) return false;
   if (realDir(row.cwd) !== realDir(s.cwd)) return false;
-  return Number.isFinite(s.startedAt) && s.startedAt >= row.at - LAUNCHED_EARLY_MS && s.startedAt <= row.at + LAUNCHED_LATE_MS;
+  // `relaunch` anota el id del trabajo: su hora de creación es la del primer `open`, no la del relanzamiento
+  if (typeof row.job === 'string' && row.job && row.job === s.jobId) return true;
+  const enVentana = (t) => Number.isFinite(t) && t >= row.at - LAUNCHED_EARLY_MS && t <= row.at + LAUNCHED_LATE_MS;
+  return enVentana(s.startedAt) || enVentana(s.jobCreatedAt);
+}
+
+/**
+ * La sesión `s` con la hora en que se creó su trabajo de fondo (`jobCreatedAt`), si tiene uno y su archivo se lee. Si el
+ * archivo está y no se lee, `jobUnreadable: true`: quien llama no puede dar por hecho que no lo abrió la coordinadora.
+ */
+function withJobStart(home, s) {
+  if (!s || !s.jobId) return s;
+  let j = null;
+  try { j = require(path.join(__dirname, '..', 'lib', 'claude-retired.js')).jobInfo({ home, short: s.jobId }); } catch { j = null; }
+  if (j && Number.isFinite(j.createdAt)) return { ...s, jobCreatedAt: j.createdAt };
+  const archivo = /^[\w-]+$/.test(String(s.jobId)) ? path.join(claudeDir(home), 'jobs', String(s.jobId), 'state.json') : null;
+  return !j && archivo && fs.existsSync(archivo) ? { ...s, jobUnreadable: true } : s;
 }
 
 /**
@@ -4108,9 +4127,11 @@ function launchedMatches(row, s) {
  */
 function pruneLaunched({ home, now, drop = null, sessions = null }) {
   const list = readLaunched(home);
-  const live = [...(sessions || sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null)).values()].filter((s) => s.alive);
+  const live = [...(sessions || sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null)).values()].filter((s) => s.alive).map((s) => withJobStart(home, s));
   const dropped = (r) => drop !== null && typeof r.name === 'string' && r.name === drop;
-  const keep = list.filter((r) => r && !dropped(r) && (now - r.at < LAUNCHED_KEEP_MS || live.some((s) => launchedMatches(r, s))));
+  // una viva con su nombre y su archivo de trabajo ilegible puede ser la relanzada de ese renglón: se guarda, ante la duda
+  const quizas = (r, s) => s.jobUnreadable && typeof r.name === 'string' && listedName(r.name) === s.name;
+  const keep = list.filter((r) => r && !dropped(r) && (now - r.at < LAUNCHED_KEEP_MS || live.some((s) => launchedMatches(r, s) || quizas(r, s))));
   if (keep.length !== list.length) writeJson(launchedFile(home), keep);
   return keep;
 }
@@ -4231,26 +4252,30 @@ function planRequestLines(opts, sid, now = Date.now()) {
   return out;
 }
 
-/** Anota la sesión que `open` acaba de abrir. Tira si no puede. */
-function noteLaunched({ home, now, name, cwd, por }) {
+/** Anota la sesión que `open` o `relaunch` acaba de abrir; `job`, el id de su trabajo de fondo si se sabe. Tira si no puede. */
+function noteLaunched({ home, now, name, cwd, por, job = null }) {
   const keep = pruneLaunched({ home, now, drop: name });
-  writeJson(launchedFile(home), [...keep, { name, cwd, at: now, por: por || null }]);
+  writeJson(launchedFile(home), [...keep, { name, cwd, at: now, por: por || null, ...(typeof job === 'string' && job ? { job } : {}) }]);
 }
 
 /**
- * ¿La sesión `sid` la abrió `open`? `{ launched }`, o `{ problem, background }` si no se pudo leer su archivo de sesión o
- * el registro. `background` dice si se sabe que es de fondo (el registro no se leyó, su archivo sí): quien llama decide
- * qué hace sin el dato.
+ * ¿La sesión `sid` la abrió `open`? `{ launched }` (con `missing: true` si no hay archivo de sesión que la nombre), o
+ * `{ problem, background }` si no se pudo leer su archivo de sesión o el registro. `background` dice si se sabe que es de
+ * fondo (el registro no se leyó, su archivo sí): quien llama decide qué hace sin el dato.
  */
 function launchedBy({ home, sid }) {
   const unreadable = [];
   const sessions = sessionsBySid(path.join(claudeDir(home), 'sessions'), unreadable, null);
   const s = sessions.get(sid);
-  if (!s) return unreadable.length ? { problem: `no pude leer las sesiones (${unreadable[0]})`, background: false } : { launched: false };
+  if (!s) return unreadable.length ? { problem: `no pude leer las sesiones (${unreadable[0]})`, background: false } : { launched: false, missing: true };
   if (!/^(bg|background)$/.test(String(s.kind))) return { launched: false };
   let list;
   try { list = readLaunched(home); } catch (e) { return { problem: e.message, background: true }; }
-  return { launched: list.some((r) => launchedMatches(r, s)) };
+  const conTrabajo = withJobStart(home, s);
+  if (list.some((r) => launchedMatches(r, conTrabajo))) return { launched: true };
+  // sin la hora del trabajo no se sabe si Claude Code relanzó una sesión de la coordinadora
+  if (conTrabajo.jobUnreadable) return { problem: `no pude leer el archivo del trabajo ${s.jobId}`, background: true };
+  return { launched: false };
 }
 
 // Una apertura por vez en la máquina: dos `open` juntos elegían el mismo nombre de la lista y la segunda anotación de
@@ -5310,7 +5335,7 @@ function relaunch(opts = {}) {
     const { m, unreadable } = read();
     if (unreadable.length) return { ok: false, message: `no pude leer todas las sesiones (${unreadable[0]})` };
     if (!name || [...m.entries()].some(([o, y]) => o !== sid && y.alive && y.name === name)) return { ok: false, message: `otra sesión viva ya se llama «${name}»` };
-    try { noteLaunched({ home, now, name, cwd: x.cwd, por: caller }); return null; } catch (e) { return { ok: false, message: e.code || e.message }; }
+    try { noteLaunched({ home, now, name, cwd: x.cwd, por: caller, job: x.jobId }); return null; } catch (e) { return { ok: false, message: e.code || e.message }; }
   });
   // retomada, su id de fondo es otro: el que vale para pararla de nuevo es el nuevo
   const ids = x.jobId && x.jobId !== id ? `${x.jobId}, antes ${id}` : id;
