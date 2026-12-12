@@ -28,6 +28,19 @@
  * Cada negativa deja una línea en `frenos.jsonl` (scripts/lib/guard-record.js), sin el texto del comando.
  * Salida: exit 2 niega (el comando no corre) · exit 0 deja pasar.
  */
+
+// El reloj (skills/tycon-pipeline/scripts/lib/gate-clock.js): el análisis corre en un hilo y, si no alcanza a decidir en
+// su tope (50 s, TYCON_SESSION_CAP_TIMEOUT_S, de 1 a 50), la sesión no se abre. Sin el reloj, la herramienta lo cortaría
+// a los 600 s y la sesión se abriría por encima del tope. Si la biblioteca del reloj no carga, decide como antes, sin reloj.
+if (require.main === module && require('worker_threads').isMainThread) {
+  let reloj = null;
+  try { reloj = require('../../skills/tycon-pipeline/scripts/lib/gate-clock.js'); } catch { reloj = null; }
+  if (reloj) {
+    reloj.vigilar({ archivo: __filename, segundos: reloj.segundosDelReloj(process.env.TYCON_SESSION_CAP_TIMEOUT_S, 50),
+      nombre: 'session-cap-guard', que: 'el freno del tope de sesiones', siCae: 'pasa' });
+    return;
+  }
+}
 const fs = require('fs');
 const path = require('path');
 

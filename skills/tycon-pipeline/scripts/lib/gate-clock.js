@@ -169,7 +169,7 @@ function entregarEntrada(puerto, datos, entrada) {
  */
 function vigilar({
   archivo, archivoRed = archivo, segundos = segundosDelFrenoDeEscrituras(),
-  nombre = 'on-bash-write-gate', que = 'el freno de escrituras', siCae = 'red',
+  nombre = 'on-bash-write-gate', que = 'el freno de escrituras', siCae = 'red', despuesDelComando = false,
 }) {
   let cerrado = false;
   // los hilos del análisis y de la red: al vencer el reloj se paran antes de cortar lo que lanzaron (salirConDos)
@@ -191,7 +191,11 @@ function vigilar({
     if (cerrado) return;
     cerrado = true;
     try {
-      fs.writeSync(2, `⛔ tycon-pipeline — ${que} no alcanzó a decidir (${motivo}): el comando no corrió. Reintentalo; si se repite, decíselo a la persona.\n`);
+      // un control que corre DESPUÉS del comando (`despuesDelComando`) no puede decir que no corrió: el agente lo repetiría,
+      // y repetir un empuje o un commit no es inocuo
+      fs.writeSync(2, despuesDelComando
+        ? `⛔ tycon-pipeline — ${que} no alcanzó a decidir (${motivo}): el comando ya corrió y lo que hizo no se miró. No lo repitas; si se repite, decíselo a la persona.\n`
+        : `⛔ tycon-pipeline — ${que} no alcanzó a decidir (${motivo}): el comando no corrió. Reintentalo; si se repite, decíselo a la persona.\n`);
     } catch { /* sin dónde decirlo, frena igual */ }
     anotar(`${motivo}${enQuePaso()}; ${cargaDeLaMaquina()}`, 'FRENÓ POR FALLA', nombre);
     salirConDos(hilos);

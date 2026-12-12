@@ -366,6 +366,25 @@ test('T26 RiskByBatch_SharedCodeStillWhole_AndGuidesSayIt — @story-8.267 @ac-2
   assert.match(leer('guides/coordination.en.md'), /without `files:`, with the files the story ties to it/);
 });
 
+// Una tarea de la primera parte escribe la ruta de otro archivo con el mismo nombre (`scripts/lib/x.js`); el único
+// declarado con ese nombre es src/x.js, de la otra parte. Lo escrito nombra esa otra ruta: src/x.js no es de la primera,
+// y esa parte vale en vez de «pisar» la otra.
+test('Parte_RutaDeOtroArchivo_NoPisaLaOtraTanda', () => {
+  const texto = (tarea) => ['---', 'story: "9.7"', 'title: "ruta"', 'status: ready-for-dev', 'pipelines:',
+    '  - name: A-el-dato', '    status: pending', '    acs_pending: [1]', '    tasks_pending: [1]',
+    '  - name: B-la-pantalla', '    status: pending', '    acs_pending: [2]', '    tasks_pending: [2]',
+    'files_to_modify:', '  - scripts/lib/dato.js   # tanda A', '  - src/x.js              # tanda B',
+    '---', '# Story 9.7', '', '## Acceptance Criteria', '', '1. **Given** algo, **Then** pasa.', '2. **Given** otro, **Then** pasa.', '',
+    '## Tasks / Subtasks', '', `- [ ] Task 1 (tanda A): ${tarea}`, '- [ ] Task 2 (tanda B): la pantalla', ''].join('\n');
+  const p = scope.validarParte(texto('confirmar contra main la forma de `scripts/lib/x.js`'), 'A-el-dato');
+  assert.strictEqual(p.valid, true, p.reason);
+  assert.deepStrictEqual(p.files, ['scripts/lib/dato.js']);
+  // con la ruta propia, src/x.js es de las dos partes abiertas: la parte no vale
+  const ambas = scope.validarParte(texto('tocar también `src/x.js`'), 'A-el-dato');
+  assert.strictEqual(ambas.valid, false);
+  assert.match(ambas.reason, /src\/x\.js.*B-la-pantalla/);
+});
+
 // 🔴 Falla con: un plan de cierre sin código (su «## Archivos» sólo trae papeles) medido por los files_to_modify de la
 //    historia, que ya entraron: sale delicado y el plan lo tiene que firmar una persona.
 test('Delicado_PlanDeCierreSinCodigo_SeMidePorSusArchivos', () => {
