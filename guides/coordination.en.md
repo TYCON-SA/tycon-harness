@@ -753,7 +753,8 @@ and what it sees on each request.
   `node <harness>/scripts/tools/coordination.js pr-wait --repo <org/repo> --number <n> --ci`, not a loop of your own
   with the platform's command line and a `sleep`: it ends with «ci verde» (0) or «ci rojo: <checks>» (1). The reading is one for the
   whole machine: another session waiting for the same request reads the saved one and does not go to the network. The
-  interval is 60 s or more.
+  interval is 60 s or more. Run from a working copy of the harness (a slot, a worktree), which does not bring the team
+  profile or `team-repos.json`, it reads the installed harness's ones from the same home.
 - **The office does not read while the keeper runs.** With the keeper alive, the office uses its reading instead of
   renewing it every 3 minutes. The request of each board row and those of «Tu firma» are read once per machine every
   5 minutes (`<state>/office/pr-reads.json`); one that was merged, only once.
@@ -765,6 +766,11 @@ and what it sees on each request.
   whose CodeQL analysis is red (a security alert or a new code quality finding). Each notice says what to do and is reported once per request, cause
   and head. It reaches the coordinator's turn, 20 at a time; the rest come in the next turn. Queue drops and ready
   requests nobody queued are reported as before.
+- **A request whose branch is on another machine is reported by that machine.** If it belongs to the same person and its
+  branch is not in this machine's clone, it is neither reported nor fixed here (T-887). If two hours later its head has not moved, it is reported here, saying
+  that the branch is not on this machine: it may have been deleted, or the other machine may be off. When that cannot be known, it is
+  reported. With a keeper designated for the organization nobody else would say it: it reports it right away, with the
+  same remark.
 - **What it could not read is reported too.** A pass without a new reading does not mark any request as seen, and a
   repo that could not be read is named. Silence would read as «nothing to report».
 - **It does not queue or merge.** It keeps the existing requeue: once per head, a request that had already asked to go
@@ -1117,9 +1123,11 @@ top would show the story paused. Leaving the story for other work is another ses
 **A stopped autonomous mode arrives as a row.** When the closing control stops an autonomous session (the round cap, or
 a round with no progress), it writes the time into its marker and leaves a request in the owner's list with the
 `autonomy-resume` signature: "does this session go back to autonomous mode?", with the reason, the time and the failures
-as they stood. The coordinator passes it with `owner-next` like any other; only the owner answers it, with their click
-(in the coordinator's tab or in the session's) or from their terminal (`marker.js resume-autonomy --terminal
---for-session <session>`, which leaves a permit). The decision is taken by the stopped session itself with
+as they stood. The coordinator decides it herself with `marker.js resume-autonomy --for-session <session>`: the signature is
+delegated to her by default, and the profile makes it the owner's only with `approvals.owner_only`. Otherwise she passes
+it with `owner-next` like any other, and a person answers it with their click (in the coordinator's tab or in the
+session's) or from their terminal (`marker.js resume-autonomy --terminal --for-session <session>`, which leaves a
+permit). The decision is taken by the stopped session itself with
 `marker.js resume-autonomy`: the message the coordinator sends it only wakes it up, and if the command exits 1 the
 session stays stopped. A "No" (`owner-reject`) is recorded and the session does not ask again on its own for that stop;
 only `resume-autonomy --ask-again` asks again. While it is stopped, neither `set-autonomous true`, nor `set` with another

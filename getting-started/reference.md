@@ -364,7 +364,7 @@ pass `--profile`.
 
 - **`minimal`**: the guides, the skills, the reviewers, the story workflow and the new-version notice. It does not
   change how the assistant answers. It registers 18 hooks (eleven that only take notes, the four that show notices —packages' at startup, another live session in the same checkout, and the platform's after its first command, whether it worked or failed—, the one that covers the machine's secrets, the brake against
-  destructive commands and the one against editing code without a story or a one-off fix), plus those of each optional connection you turn on, and brings the links, commands and third-party skills.
+  destructive commands and the one against editing code without a story or a one-off fix), plus those of each optional connection you turn on, and brings the links, commands and third-party skills. On Windows it also writes one safety variable to `settings.json` (`env.NoDefaultCurrentDirectoryInExePath`: a `git.exe` left in a repo does not run instead of the real one); under WSL it does not, it is Linux.
 - **`full`**: everything in `minimal`, plus the other brakes (the same gate for code written from the
   terminal, and the one against committing a story without the evidence it asks for), the three blocks that change how the assistant answers in all your projects (in Spanish,
   conclusion first, with a length cap), the two `settings.json` settings, the git hooks and the background tasks.

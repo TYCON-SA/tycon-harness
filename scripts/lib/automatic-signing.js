@@ -18,7 +18,9 @@
 const SOLO_DEL_DUENO = new Set(['adversarial-skip', 'review-skip']);
 // lo que nunca sale solo aunque se delegue: la constancia tiene que nombrar a la persona que dio el ok, y la del trámite
 // dice «el arnés» (write-findings la rechazaría después). Va por la delegación, que nombra al dueño, o por su click
-const SIEMPRE_CON_PERSONA = new Map([['critical-waiver', 'un crítico lo decide una persona: va por la delegación o por el click del dueño, no como trámite']]);
+const SIEMPRE_CON_PERSONA = new Map([['critical-waiver', 'un crítico lo decide una persona: va por la delegación o por el click del dueño, no como trámite'],
+  // que la sesión detenida se retome sola sería el mismo bucle que la detuvo
+  ['autonomy-resume', 'volver al modo autónomo lo decide una persona o la coordinadora: no sale como trámite']]);
 
 /**
  * ¿`firma` es de trámite? `{ ok, motivo? }`. `perfil()` → `{ delegated_signing, owner_only, levels }`, para las

@@ -828,7 +828,7 @@ async function runMutationCheck({
     return { exitCode: 0, result };
   }
   const aCorrer = todos.slice(0, maxMutants);
-  skipped.push(...todos.slice(maxMutants).map((m) => ({ ...m, reason: `excede --max-mutants (${maxMutants})` })));
+  skipped.push(...todos.slice(maxMutants).map((m) => descartado(m, `excede --max-mutants (${maxMutants})`)));
   ctx.mutants = aCorrer.length;
   // Los topes: los medidos si cada suite declarada tiene su tiempo en esta máquina, si no los de la receta.
   const medidos = topesMedidos({
@@ -962,7 +962,7 @@ async function runMutationCheck({
       // El corte de presupuesto se decide ENTRE mutantes, nunca adentro de uno.
       if (now() - inicio >= totalMs) {
         for (let j = i; j < aCorrer.length; j++) {
-          skipped.push({ ...aCorrer[j], reason: `deadline de ${totalMs}ms alcanzado — no llegó a correr` });
+          skipped.push(descartado(aCorrer[j], `deadline de ${totalMs}ms alcanzado — no llegó a correr`));
         }
         deadlineHit = true;
         break;
@@ -1081,6 +1081,15 @@ function parseArgs(argv) {
   return out;
 }
 
+/**
+ * Un mutante que no se corrió, sin su renglón antes y después: nadie los lee, y un archivo con renglones largos (uno
+ * minificado) con muchos mutantes descartados llevaba la salida a decenas de MB. Lo que pasa del tope de quien la lee
+ * se toma por «no medido», y tapaba un «ningún mutante murió».
+ */
+function descartado(m, reason) {
+  return { file: m.file, line: m.line, operator: m.operator, reason };
+}
+
 if (require.main === module) {
   const args = parseArgs(process.argv.slice(2));
   if (args.unknown) {
@@ -1110,20 +1119,40 @@ if (require.main === module) {
       process.exit(2);
     }
     const { exitCode, result } = outcome;
-    if (args.json) {
-      console.log(JSON.stringify(result, null, 2));
-    } else if (result.motivo && result.verdict === undefined) {
-      // El motivo ya salió por log (stderr).
-    } else {
-      console.log(`mutantes: ${result.total} · muertos: ${result.killed} · sobrevivientes: ${result.survived.length} · veredicto: ${result.verdict}`);
-      for (const m of result.survived) {
-        console.log(`  ⚠️ SOBREVIVIÓ ${m.file}:${m.line} [${m.operator}]`);
-        console.log(`     antes:   ${m.before.trim()}`);
-        console.log(`     mutado:  ${m.after.trim()}  ← ningún test lo detectó`);
+    const salida = [];
+    try {
+      if (args.json) {
+        salida.push(JSON.stringify(result, null, 2));
+      } else if (result.motivo && result.verdict === undefined) {
+        // El motivo ya salió por log (stderr).
+      } else {
+        salida.push(`mutantes: ${result.total} · muertos: ${result.killed} · sobrevivientes: ${result.survived.length} · veredicto: ${result.verdict}`);
+        for (const m of result.survived) {
+          salida.push(`  ⚠️ SOBREVIVIÓ ${m.file}:${m.line} [${m.operator}]`);
+          salida.push(`     antes:   ${m.before.trim()}`);
+          salida.push(`     mutado:  ${m.after.trim()}  ← ningún test lo detectó`);
+        }
+        if (result.skipped.length) salida.push(`  (skipped: ${result.skipped.length} — ver --json para el detalle)`);
       }
-      if (result.skipped.length) console.log(`  (skipped: ${result.skipped.length} — ver --json para el detalle)`);
+    } catch (e) {
+      // armar la salida no puede terminar en el 1 de Node, que acá quiere decir «ningún mutante murió»
+      console.error(`🔴 mutation-check: no pude armar la salida: ${e && e.message ? e.message : e}`);
+      process.exit(2);
     }
-    process.exit(exitCode);
+    // Se sale recién cuando la salida se vació. Con la salida en un caño, Node la escribe de a pedazos y un
+    // `process.exit` inmediato corta lo que falta: quien lee recibía los primeros 64 KB y un JSON que no parsea.
+    if (!salida.length) process.exit(exitCode);
+    // Un error de la salida (quien lee se fue, el disco se llenó) no cambia el código, por el mismo 1.
+    const fallaDeSalida = (e) => {
+      console.error(`⚠️ mutation-check: la salida no se pudo escribir entera (${e && e.code ? e.code : e})`);
+      process.exit(exitCode);
+    };
+    process.stdout.once('error', fallaDeSalida);
+    try {
+      process.stdout.write(`${salida.join('\n')}\n`, (e) => (e ? fallaDeSalida(e) : process.exit(exitCode)));
+    } catch (e) {
+      fallaDeSalida(e);
+    }
   })();
 }
 

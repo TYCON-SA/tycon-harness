@@ -11,7 +11,9 @@
  * test-gate`, que exporta test-gate.sh) y las portables corridas a mano. Así una prueba que lanza el corredor sobre un
  * repo de juguete no ensucia el registro de la máquina; y el corredor les pasa `off` a las suites que lanza.
  *
- * EL RENGLÓN: { v, ts, origen, repo, head, workers, nucleos, carga, wall_ms, cortada?, fingida?, suites: [{ s, ms, exit }] }.
+ * EL RENGLÓN: { v, ts, origen, repo, head, workers, nucleos, carga, wall_ms, cortada?, fingida?, suites: [{ s, ms, exit }],
+ * unfinished?: [{ s, ms }] }. `unfinished`: en una corrida cortada, las que estaban en curso y cuánto llevaban (un mínimo, no
+ * una medida: no entra a medianas ni tendencias).
  * `fingida`: núcleos y carga de TYCON_FAKE_MACHINE, no de la máquina.
  * `s` es la `ruta` de suites.json. La carga es la de 1 min al arrancar.
  *
@@ -188,10 +190,11 @@ function append(entry, file, { max = MAX_RUNS, waitMs = LOCK_WAIT_MS, staleMs = 
 }
 
 /** Arma el renglón de una corrida. */
-function entryOf({ origen, repo, head, workers, nucleos, carga, wallMs, cortada, fingida, suites, ts = new Date().toISOString() }) {
+function entryOf({ origen, repo, head, workers, nucleos, carga, wallMs, cortada, fingida, suites, unfinished, ts = new Date().toISOString() }) {
   const e = { v: 1, ts, origen, repo, head: head || null, workers, nucleos, carga, wall_ms: wallMs,
     suites: suites.map((x) => ({ s: x.s, ms: x.ms, exit: x.exit })) };
   if (cortada) e.cortada = true;
+  if (unfinished && unfinished.length) e.unfinished = unfinished.map((x) => ({ s: x.s, ms: x.ms }));
   // núcleos y carga de TYCON_FAKE_MACHINE: el renglón no pasa por uno de la máquina real
   if (fingida) e.fingida = true;
   return e;

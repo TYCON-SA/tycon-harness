@@ -14,8 +14,8 @@
  * LA REGLA. Una parte hereda SÓLO si se cumple todo; cualquier otra cosa, o algo que no se pudo leer, es «corre entera»:
  *   1. el evento es un pedido (`pull_request`) con la acción `synchronize`, y su rama es de este repo: un pedido de un
  *      fork nunca hereda;
- *   2. la parte es heredable: `Node <n> · suites-<i>-of-<n>`, `Node <n> · controls-bench` o
- *      `Windows en cada pedido · <escenario>` (HEREDABLES);
+ *   2. la parte es heredable: `Node <n> · suites-<i>-of-<n>`, `Node <n> · controls-bench`,
+ *      `Windows en cada pedido · <escenario>` o `Calidad del pedido` (HEREDABLES);
  *   3. la punta anterior (`before` del evento) es ancestro de la nueva (`after`), entre las dos no hay merges, y lo que
  *      cambia entre las dos es EXACTAMENTE un archivo nuevo con el nombre de una constancia
  *      (`.github/control-changes/<64 hex>.json`), modo 100644, sin `\r`, de no más de MAX_BYTES, y un objeto JSON cuyo
@@ -51,6 +51,7 @@ const HEREDABLES = [
   /^Node \d+ · suites-\d+-of-\d+$/,
   /^Node \d+ · controls-bench$/,
   /^Windows en cada pedido · [a-z0-9-]+$/,
+  /^Calidad del pedido$/,
 ];
 const CONSTANCIA = /^\.github\/control-changes\/[0-9a-f]{64}\.json$/;
 const SHA = /^[0-9a-f]{40}$/;

@@ -12,9 +12,13 @@
  * un índice aparte y en sólo lectura (`controlesDelCommit` de save-ok.js con `para: 'revision'`: es el mismo chequeo que
  * corre antes de la firma de guardar). Si frena, o no se puede correr, la vuelta de revisores o el pase no se lanzan y
  * el motivo dice qué dijeron. En el repo del arnés corre además la prueba de la CI que frena nombres de plataforma
- * nuevos en el núcleo (`nombresDePlataforma`): el gancho del commit no los cuenta. Un árbol que ya pasó en esta sesión
- * no se vuelve a mirar: la huella del repo (el árbol que daría el commit de todo, con la historia y la evidencia) se
- * anota al pasar, y una vuelta sobre el mismo árbol no paga los controles dos veces.
+ * nuevos en el núcleo (`nombresDePlataforma`): el gancho del commit no los cuenta. El gancho no corre dos veces sobre un
+ * árbol que ya pasó en esta sesión: la huella del repo (el árbol que daría el commit de todo, con la historia y la
+ * evidencia) se anota al pasar. Los nombres se miden en cada llamada, sin anotar nada: comparan con una base que puede
+ * cambiar con el mismo árbol, y tardan unos segundos. La prueba recibe el pedido de contar los archivos nuevos sin
+ * seguimiento (TYCON_DIFF_UNTRACKED=1, sólo en el entorno de su proceso): sin él, un cambio de sólo archivos nuevos no se
+ * medía hasta su commit (T-917). Con él, cualquier archivo suelto del núcleo cuenta, también una nota que nunca se va a
+ * commitear; lo ignorado por git, no.
  *
  * Lo llaman `pipeline.js advisors` y `smart-reloop` (por `congelarVuelta`) y `marker.js freeze-adversarial` y
  * `mark-adversarial-launched` (por `congelarPase`), antes de sellar y copiar lo que se va a mirar. Y antes que ellos, el
@@ -66,7 +70,8 @@ function nombresDePlataforma(repo, env = process.env) {
   const prueba = path.join(repo, ...PRUEBA_DE_NOMBRES);
   if (!fs.existsSync(prueba)) return { ok: true, sinPrueba: true };
   // sin las variables que git le pasa a un gancho (leería otro repo) ni la marca de un corredor de pruebas de afuera
-  const entorno = Object.fromEntries(Object.entries(env).filter(([k]) => !/^GIT_/.test(k) && k !== 'NODE_TEST_CONTEXT'));
+  // y con el pedido de contar los archivos nuevos: antes del commit, un arreglo que sólo agrega archivos es eso (T-917)
+  const entorno = { ...Object.fromEntries(Object.entries(env).filter(([k]) => !/^GIT_/.test(k) && k !== 'NODE_TEST_CONTEXT')), TYCON_DIFF_UNTRACKED: '1' };
   const r = require('child_process').spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern', CASO_DE_NOMBRES, prueba],
     { cwd: repo, env: entorno, encoding: 'utf8', timeout: 180000, maxBuffer: 32 * 1024 * 1024, windowsHide: true });
   const salida = `${r.stdout || ''}`;
@@ -108,7 +113,8 @@ function nombresDePlataforma(repo, env = process.env) {
 }
 
 /**
- * `{ ok: true, mirados, salteados }` o `{ error }`. `repos`: rutas de los repos de la vuelta. `quien`: «los revisores»
+ * `{ ok: true, mirados, salteados }` o `{ error }`; `salteados`, los repos donde el gancho no corrió.
+ * `repos`: rutas de los repos de la vuelta. `quien`: «los revisores»
  * o «el pase», para el motivo, y `accion` lo que no pasa («no se lanza»; en el cierre de un paso, «no cierra»), y
  * `volver` qué hacer después del arreglo (por defecto «volvé a lanzar»; en el cierre de un paso, «volvé a cerrar el paso»).
  * `controles`, `huella` y `neutralidad` se inyectan en las pruebas.
@@ -137,15 +143,18 @@ function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion =
     // sin huella los controles corren igual y no se anota nada: no saber el árbol sólo quita el atajo, nunca el control
     const h = medir(repo);
     const arbol = h && !h.error && h.arbol ? h.arbol : null;
-    if (arbol && vistos[repo] && vistos[repo].arbol === arbol) { salteados.push(repo); continue; }
-    const r = correr({ repos: [repo], para: 'revision', story, ...(volver ? { volver } : {}) });
-    if (!r || r.codigo !== 0) {
-      return { error: `${quien} ${accion}: ${(r && r.motivo) || 'los controles del commit no contestaron'}. Arreglalo antes de revisar: después, el arreglo cambia la huella y vence lo revisado` };
+    if (arbol && vistos[repo] && vistos[repo].arbol === arbol) salteados.push(repo);
+    else {
+      const r = correr({ repos: [repo], para: 'revision', story, ...(volver ? { volver } : {}) });
+      if (!r || r.codigo !== 0) {
+        return { error: `${quien} ${accion}: ${(r && r.motivo) || 'los controles del commit no contestaron'}. Arreglalo antes de revisar: después, el arreglo cambia la huella y vence lo revisado` };
+      }
+      // lo anotado sólo evita repetir el gancho: los nombres se miden igual, frenen o no
+      if (arbol) anotar(stateDir, sid, repo, arbol);
+      mirados.push(repo);
     }
     const n = (neutralidad || nombresDePlataforma)(repo, env);
-    if (n && n.error) return { error: `${quien} ${accion}: ${n.error}. Arreglalo antes de revisar: después, el arreglo cambia la huella y vence lo revisado` };
-    if (arbol) anotar(stateDir, sid, repo, arbol);
-    mirados.push(repo);
+    if (n && n.error) return { error: `${quien} ${accion}: ${n.error}. Arreglalo y ${volver || 'volvé a lanzar'}: después de revisar, el arreglo cambia la huella y vence lo revisado` };
   }
   return { ok: true, mirados, salteados };
 }

@@ -55,7 +55,7 @@ function identidadDe(texto, plataforma) {
 /** La identidad completa de team-repos.json para el mismo org y repo (trae su plataforma y su proyecto), o la de entrada. */
 function completar(r, env) {
   if (r.platform && r.project) return r;
-  const tree = path.resolve(env.TYCON_TREE || ROOT);
+  const tree = P().teamTree({ env });
   let data = null;
   try { data = TEAM_REPOS.parse(fs.readFileSync(path.join(tree, 'team-repos.json'), 'utf8').replace(/^﻿/, '')).data; } catch (_) { return r; }
   const todos = [data && data.public, data && data.profile, data && data.operations, data && data.maintainers,
@@ -106,7 +106,7 @@ async function check(r, { branch, env, deadlineMs } = {}) {
 
 /** Los repos de merge_suites de team-repos.json, cada uno con su tope; `{ problem }` si no hay lista. */
 async function checkDeclared({ env = process.env, budgetMs = TOTAL_MS } = {}) {
-  const tree = path.resolve(env.TYCON_TREE || ROOT);
+  const tree = P().teamTree({ env });
   let data;
   try {
     const t = fs.readFileSync(path.join(tree, 'team-repos.json'), 'utf8').replace(/^﻿/, '');

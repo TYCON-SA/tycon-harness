@@ -65,6 +65,9 @@ const ENV_CANONICAL = { CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR: '1' };
 const ENV_CANONICAL_WINDOWS = { NoDefaultCurrentDirectoryInExePath: '1' };
 /** Las variables de `env` del arnés en este sistema (`win32` o `windows`, como lo nombre quien llama): las de siempre, y en Windows también ENV_CANONICAL_WINDOWS. */
 const envCanonical = (platform) => (platform === 'win32' || platform === 'windows' ? { ...ENV_CANONICAL, ...ENV_CANONICAL_WINDOWS } : ENV_CANONICAL);
+/** Las variables de `env` que van también en el perfil mínimo: la de Windows, que es de seguridad y los ganchos del
+ *  mínimo también lanzan git. Fuera de Windows, ninguna. */
+const envSafety = (platform) => (platform === 'win32' || platform === 'windows' ? ENV_CANONICAL_WINDOWS : {});
 
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -128,7 +131,7 @@ function writeAtomic(file, text, mode) {
 /**
  * Las dos claves de settings.json. Devuelve `{ ok, pieces, changed, notes, reason }`; con `ok: false` no escribió nada.
  */
-function applySettings(file, { withBackup, home = os.homedir(), platform = process.platform, mods = true, inherited = undefined, canon = true, reads = false, denies = false, tree = null, previous = [] }) {
+function applySettings(file, { withBackup, home = os.homedir(), platform = process.platform, mods = true, inherited = undefined, canon = true, safety = canon, reads = false, denies = false, tree = null, previous = [] }) {
   const out = { ok: true, pieces: [], changed: [], notes: [], reason: null };
   const fail = (reason) => Object.assign(out, { ok: false, pieces: [], changed: [], reason });
   let raw = null;
@@ -151,9 +154,11 @@ function applySettings(file, { withBackup, home = os.homedir(), platform = proce
   if (!isObject(s)) return fail(`${file} no es un objeto JSON: no lo toco`);
   if (has(s, 'env') && !isObject(s.env)) return fail(`«env» de ${file} no es un objeto: no lo toco`);
 
-  // `canon: false` (perfil mínimo): ni las claves de raíz, ni la variable, ni la carpeta de los mods
+  // `canon: false` (perfil mínimo): ni las claves de raíz, ni la variable, ni la carpeta de los mods; con `safety`, sí
+  // la variable de seguridad de Windows (`envSafety`)
   const needTop = canon ? Object.keys(TOP_CANONICAL).filter((k) => !has(s, k)) : [];
-  const needEnv = canon ? Object.keys(envCanonical(platform)).filter((k) => !has(s, 'env') || !has(s.env, k)) : [];
+  const wantEnv = canon ? envCanonical(platform) : (safety ? envSafety(platform) : {});
+  const needEnv = Object.keys(wantEnv).filter((k) => !has(s, 'env') || !has(s.env, k));
   // la carpeta de los mods del arnés se SUMA a la variable: las carpetas del dev quedan
   const sep = PD.separator(platform);
   const modsDir = PD.ourDir(home);
@@ -178,7 +183,7 @@ function applySettings(file, { withBackup, home = os.homedir(), platform = proce
     if (canonChanged && !has(s, 'hooks')) s.hooks = {};
     for (const k of needTop) s[k] = TOP_CANONICAL[k];
     if (canonChanged && !has(s, 'env')) s.env = {};
-    for (const k of needEnv) s.env[k] = envCanonical(platform)[k];
+    for (const k of needEnv) s.env[k] = wantEnv[k];
     if (dirs.changed) s.env[PD.PLUGIN_DIRS_KEY] = dirs.value;
     let bak = null;
     try {
@@ -197,7 +202,14 @@ function applySettings(file, { withBackup, home = os.homedir(), platform = proce
   // las reglas que quedan y son del arnés: una pieza cada una (la que ya tenía el dev no: es suya)
   for (const r of rp.ours) out.pieces.push({ kind: 'setting', where: file, id: RP.pieceId(r), value: r });
   for (const r of dp.ours) out.pieces.push({ kind: 'setting', where: file, id: DP.pieceId(r), value: r });
-  if (!canon) return out;
+  if (!canon) {
+    // perfil mínimo: la variable de seguridad se anota igual que en full (sólo con el valor del arnés)
+    for (const [k, v] of Object.entries(wantEnv)) {
+      if (isObject(s.env) && s.env[k] === v) out.pieces.push({ kind: 'setting', where: file, id: `env.${k}`, value: v });
+      else if (isObject(s.env) && has(s.env, k)) out.notes.push(`env.${k} ya vale ${JSON.stringify(s.env[k])} en ${file}: lo fijaste vos, gana tu valor (el arnés usa ${JSON.stringify(v)})`);
+    }
+    return out;
+  }
   // del arnés sólo con SU valor (si el dev fijó otro, es suya y no se anota); el `value` va al registro para que doctor
   // vea si lo cambia después
   const env = isObject(s.env) ? s.env : {};
@@ -268,23 +280,24 @@ function applyShared({ home = os.homedir(), env = process.env, tree = null, back
     const withBackup = backup === undefined ? !env.TYCON_HARNESS_SNAPSHOT_DIR : Boolean(backup);
     const P = require('./place.js');
     const where = tree || P.resolvePlace({ home }).dir || P.placePath(home);
-    // `settings: false`: fuera del perfil full los dos ajustes no se escriben ni se anotan; los
-    // comandos sí (están en los dos perfiles). Si estaban, los saca el cambio de perfil de harness.js, con su copia.
+    // `settings: false`: fuera del perfil full los dos ajustes no se escriben ni se anotan, salvo la variable de seguridad
+    // de Windows (`envSafety`); los comandos sí (están en los dos perfiles). Si estaban, los saca el cambio de perfil de harness.js, con su copia.
     // Las reglas de lectura del arnés van en los dos perfiles; `TYCON_NO_READ_PERMISSIONS=1` las apaga.
     // `previous`: las piezas del registro, para sacar una regla anotada que ya no es del arnés.
     const canon = settings !== false;
     // `reads: false` (harness.js antes del aplicador): las suma `applyReadRules` después, con los enlaces ya hechos
     const reads = withReads && env[RP.OFF_ENV] !== '1';
-    const s = !canon && !reads ? { ok: true, pieces: [], changed: [], notes: [], reason: null } : applySettings(settingsFile(home, env), { withBackup, home, platform, mods: env.TYCON_NO_MODS !== '1', inherited: env[PD.PLUGIN_DIRS_KEY], canon, reads, denies: canon && env[DP.OFF_ENV] !== '1', tree: where, previous });
+    const safety = Object.keys(envSafety(platform)).length > 0;
+    const s = !canon && !reads && !safety ? { ok: true, pieces: [], changed: [], notes: [], reason: null } : applySettings(settingsFile(home, env), { withBackup, home, platform, mods: env.TYCON_NO_MODS !== '1', inherited: env[PD.PLUGIN_DIRS_KEY], canon, safety, reads, denies: canon && env[DP.OFF_ENV] !== '1', tree: where, previous });
     out.notes.push(...s.notes);
     if (!s.ok && canon) {
       out.ok = false; out.reason = s.reason;
       say(`piezas compartidas: ${s.reason}`);
       return out;
     }
-    // en el perfil mínimo sólo estaban las reglas de lectura: si settings.json no se pudo tocar se dice y se sigue (los
-    // comandos no dependen de él)
-    if (!s.ok) out.notes.push(`${s.reason} (el permiso de lectura del arnés no se sumó)`);
+    // en el perfil mínimo sólo estaban las reglas de lectura y, en Windows, la variable de seguridad: si settings.json no
+    // se pudo tocar se dice y se sigue (los comandos no dependen de él)
+    if (!s.ok) out.notes.push(`${s.reason} (el permiso de lectura del arnés${safety ? ' y la variable de seguridad de Windows' : ''} no se sumó)`);
     const c = applyCommands({ home, env, tree: where });
     out.pieces.push(...s.pieces, ...c.pieces);
     out.changed.push(...s.changed, ...c.changed);
@@ -345,4 +358,4 @@ function union(report, pieces) {
   return out;
 }
 
-module.exports = { ORIGIN, DONE_ENV, NO_COMMANDS_ENV, TOP_CANONICAL, ENV_CANONICAL, ENV_CANONICAL_WINDOWS, envCanonical, applyShared, applyReadRules, isShared, union };
+module.exports = { ORIGIN, DONE_ENV, NO_COMMANDS_ENV, TOP_CANONICAL, ENV_CANONICAL, ENV_CANONICAL_WINDOWS, envCanonical, envSafety, applyShared, applyReadRules, isShared, union };

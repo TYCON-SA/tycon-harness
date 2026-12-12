@@ -429,19 +429,23 @@ function escriturasDeGit(cmd, sesion) {
       piezas.push(x.slice(desde));
       return piezas;
     };
+    // la que respeta comillas lee también el `&` escapado con barra fuera de comillas (`a\&b.md`) como parte de la
+    // palabra: se marca con dos letras que no corta nadie, del mismo largo, y vuelve a ser `&` en cada palabra
     const enTodoAmpersand = tramos(texto).flatMap((x) => x.split(/(?<![&>|])&(?![&>])/));
-    const conComillas = tramos(texto).flatMap(deFondo);
+    const conComillas = tramos(conAmpersandEscapado(texto)).flatMap(deFondo);
+    const leidoConEscapes = conAmpersandEscapado(leido);
     const pasadas = JSON.stringify(conComillas) === JSON.stringify(enTodoAmpersand) ? [enTodoAmpersand] : [enTodoAmpersand, conComillas];
     // cada lectura busca sus tramos en el texto desde el principio
-    for (const [primero, tramo] of pasadas.flatMap((pasada) => pasada.map((t, j) => [j === 0, t]))) {
+    for (const [primero, tramo, pasada] of pasadas.flatMap((pasada, n) => pasada.map((t, j) => [j === 0, t, n]))) {
       if (primero) cursor = 0;
-      const p = leido.indexOf(tramo, cursor);
+      const p = (pasada === 1 ? leidoConEscapes : leido).indexOf(tramo, cursor);
       const fin = p < 0 ? Infinity : p + tramo.length;
       if (p >= 0) cursor = fin;
       const enTramo = posicionesFueraDeComillas(String(tramo));
       let corte = String(tramo).length;
       if (typeof enTramo.esComentario === 'function') for (let k = 0; k < corte; k++) if (enTramo.esComentario(k)) corte = k;
-      const w = palabras(sinPalabrasDelShell(pelarEnv(String(tramo).slice(0, corte)).resto.replace(REDIRECCION, ' '))).map(sinCierreDeGrupo).filter((x, k, a) => x !== '' || a[k - 1] === '-C');
+      const w = palabras(sinPalabrasDelShell(pelarEnv(String(tramo).slice(0, corte)).resto.replace(REDIRECCION, ' '))).map(sinCierreDeGrupo)
+        .map((x) => x.split(AMPERSAND).join('&')).filter((x, k, a) => x !== '' || a[k - 1] === '-C');
       if (nombreDeComando(w[0]) !== 'git' || !w.some((x) => ESCRIBEN.has(x))) continue;
       const lectura = unirCarpetas(carpetasDelGit(texto, sesion, fin), anidado ? carpetasDelGit(String(cmd), sesion, dondeAparece < 0 ? Infinity : dondeAparece) : null);
       let dirs = lectura.carpetas;
@@ -473,18 +477,78 @@ function escriturasDeGit(cmd, sesion) {
       }
       const sub = w[i];
       if (!ESCRIBEN.has(sub)) continue;
-      if (sinVer) { ilegibles.push(`${tramo.trim()} (no pude resolver la carpeta de \`${sinVer}\`)`); continue; }
-      if (!fija && !trabajo && (lectura.demasiadas || lectura.sinResolver.length)) { ilegibles.push(`${tramo.trim()} (no sé en qué carpeta corre)`); continue; }
+      // lo que se muestra y lo que leen los lectores del parche, con el `\&` como se escribió
+      const comoSeEscribio = String(tramo).split(AMPERSAND).join('\\&');
+      if (sinVer) { ilegibles.push(`${comoSeEscribio.trim()} (no pude resolver la carpeta de \`${sinVer}\`)`); continue; }
+      if (!fija && !trabajo && (lectura.demasiadas || lectura.sinResolver.length)) { ilegibles.push(`${comoSeEscribio.trim()} (no sé en qué carpeta corre)`); continue; }
       if (trabajo) dirs = dirs.map((d) => resolveTarget(trabajo, d, process.platform, { homeVariable: true }));
       const args = w.slice(i + 1);
       for (const dir of [...new Set(dirs)]) {
-        const r = sub === 'apply' || sub === 'am' ? archivosDeParche(sub, args, dir, cmd, tramo, lectura.carpetas) : archivosDeReponer(sub, args, dir, tramo);
+        const r = sub === 'apply' || sub === 'am' ? archivosDeParche(sub, args, dir, cmd, comoSeEscribio, lectura.carpetas) : archivosDeReponer(sub, args, dir, comoSeEscribio);
         for (const d of r.destinos) destinos.add(d);
         ilegibles.push(...r.ilegibles);
       }
     }
   }
   return { destinos: [...destinos], ilegibles: [...new Set(ilegibles)] };
+}
+
+// lo que reemplaza un `\&` (dos letras: el texto queda del mismo largo) mientras se parten los tramos y las palabras
+const AMPERSAND = '\u0002\u0001';
+
+/**
+ * El texto con cada `&` escapado con barra fuera de comillas (`a\&b.md`, `a\\\&b`) cambiado por `AMPERSAND`: el shell
+ * lo lee como una letra de la palabra, no como un corte. Entre comillas la barra es literal y no se toca; con la barra
+ * escapada (`a\\&`) el `&` sí corta.
+ */
+function conAmpersandEscapado(texto) {
+  const s = String(texto);
+  if (!s.includes('\\&')) return s;
+  const fuera = partes().posicionesFueraDeComillas(s);
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '\\' && s[i + 1] === '&' && fuera(i)) { out += AMPERSAND; i++; continue; }
+    // una barra fuera de comillas escapa la letra que sigue: se copian las dos (`\\` no deja escapado al `&` de después)
+    if (s[i] === '\\' && fuera(i) && i + 1 < s.length) { out += s[i] + s[i + 1]; i++; continue; }
+    out += s[i];
+  }
+  return out;
+}
+
+// las de siempre, escritas enteras: lo que se reconoce si el git instalado no dice sus opciones
+const CON_VALOR_APARTE = new Set(['--exclude', '--include', '--whitespace', '--build-fake-ancestor', '--patch-format', '--quoted-cr', '--empty']);
+// las opciones largas que dice el git instalado, por subcomando (una vez por proceso); null si no las dice
+const OPCIONES_DEL_GIT = new Map();
+
+/** Las opciones largas de `git <sub>` según el git instalado (`--git-completion-helper-all`), o null. `am` pide un repo. */
+function opcionesDelGit(sub, dir) {
+  if (OPCIONES_DEL_GIT.has(sub)) return OPCIONES_DEL_GIT.get(sub);
+  let lista = null;
+  try {
+    const r = require('child_process').spawnSync('git', [sub, '--git-completion-helper-all'],
+      { cwd: dir || process.cwd(), windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+    const dichas = String(r.stdout || '').split(/\s+/).filter((w) => /^--[A-Za-z0-9][\w-]*=?$/.test(w));
+    if (r.status === 0 && dichas.length) lista = dichas;
+  } catch (_) { /* sin git: queda la lista de siempre */ }
+  // sólo se guarda la que contestó: otra carpeta (un repo) puede contestar la de `am`
+  if (lista) OPCIONES_DEL_GIT.set(sub, lista);
+  return lista;
+}
+
+/**
+ * ¿La palabra `x` es una opción de `git <sub>` con el valor en la palabra siguiente? Escrita entera o abreviada, como la
+ * acepta git: el comienzo de una sola de las opciones que dice el git instalado (que trae las `--no-…`). Una abreviatura
+ * ambigua git la rechaza y no corre: no se toma como opción, y su valor se sigue leyendo como un parche. Si el git no dice
+ * sus opciones, sólo las de siempre escritas enteras. `dir`: la carpeta donde corre el git.
+ */
+function llevaValorAparte(sub, x, dir) {
+  if (!/^--[^=]+$/.test(x)) return false;
+  const todas = opcionesDelGit(sub, dir);
+  if (!todas) return CON_VALOR_APARTE.has(x);
+  const exacta = todas.find((o) => o.replace(/=$/, '') === x);
+  const candidatas = todas.filter((o) => o.startsWith(x));
+  const opcion = exacta || (candidatas.length === 1 ? candidatas[0] : null);
+  return Boolean(opcion && opcion.endsWith('='));
 }
 
 /**
@@ -510,11 +574,11 @@ function archivosDeParche(sub, args, dir, cmd, tramo, carpetasDelShell = []) {
   let strip = 1;
   const parches = [];
   // las opciones con el valor en la palabra siguiente (`--exclude b.txt`): ese valor no es un parche
-  const CON_VALOR_APARTE = new Set(['-C', '--exclude', '--include', '--whitespace', '--build-fake-ancestor', '--patch-format', '--quoted-cr', '--empty']);
+  // (también abreviadas, como las acepta git: `--excl b.txt`)
   for (let k = 0; k < args.length; k++) {
     const x = args[k];
-    if (CON_VALOR_APARTE.has(x)) { k++; continue; }
     if (OPCION.test(x)) { directorio = x.includes('=') ? x.slice(x.indexOf('=') + 1) : (args[++k] || ''); continue; }
+    if (x === '-C' || llevaValorAparte(sub, x, dir)) { k++; continue; }
     const p = /^-p(\d*)$/.exec(x);
     if (p) { strip = Number(p[1] || args[++k]) || 0; continue; }
     if (x === '-') { parches.push('-'); continue; }
@@ -660,4 +724,4 @@ function frenoDeGitIlegible({ deGit, io, cwd, sessionId, stateDir, installedRoot
   return { block: mensajeGitSinVer(deGit.ilegibles, via) };
 }
 
-module.exports = { versionadoEnElArbolPropio, versionadoSinMemo, loteDelArbol, lotePropios, archivosDeMergeFile, carpetasDelGit, unirCarpetas, raizDelRepo, rutasDeParche, escriturasDeGit, escriturasDeGitParaElFreno, frenoDeGitIlegible, mensajeGitSinVer };
+module.exports = { versionadoEnElArbolPropio, versionadoSinMemo, loteDelArbol, lotePropios, archivosDeMergeFile, carpetasDelGit, unirCarpetas, raizDelRepo, rutasDeParche, llevaValorAparte, escriturasDeGit, escriturasDeGitParaElFreno, frenoDeGitIlegible, mensajeGitSinVer };

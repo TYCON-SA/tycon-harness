@@ -39,7 +39,8 @@
  *
  * LEVELS es la tabla de niveles del esquema de firmas, un nivel por id: 1 rutina, 2 excepción (da por bueno
  * algo sin verificarlo y deja deuda), 3 irreversible o afloja un freno. La coordinadora firma por delegación la rutina
- * y, del nivel 2, sólo las excepciones de trámite (DELEGABLE_EXCEPTIONS y DELEGABLE_FORMS, `delegable`). Sus ids todavía no se piden por su nombre: los
+ * y, del nivel 2, sólo las excepciones de trámite (DELEGABLE_EXCEPTIONS y DELEGABLE_FORMS, `delegable`); las de
+ * DELEGADAS_POR_DEFECTO, aunque el perfil no las nombre. Sus ids todavía no se piden por su nombre: los
  * frenos piden las firmas de SIGNATURES, y cada una dice qué ids de la tabla cubre. Los renombres llegan cuando cambie
  * cómo se pide una firma.
  *
@@ -71,15 +72,15 @@ const LEVELS_EN = Object.freeze({
   'save': 'save: commit, push and pull requests, if no commit touches anything sensitive',
   'browser-test:prepare': 'prepare the browser test',
   'adhoc-lane': 'open a quick fix without a story, within the quota',
-  'compare-waiver': 'exempt a command the story modifies from the comparison with main',
-  'write-after-release': 'release the brake that follows a failed look at what a command wrote (never the stopped session: only the person, or the designated coordinator if the profile adds it to approvals.delegated_signing)',
+  'compare-waiver': 'exempt a command the story modifies from the comparison with main (the designated coordinator signs it by default; the profile makes it the owner\'s only with approvals.owner_only)',
+  'write-after-release': 'release the brake that follows a failed look at what a command wrote (never the stopped session: the person, or the designated coordinator by default)',
   'refresh-after-main': 're-sign the controls after pulling main, with no change of your own',
   'save:sensible': 'save when a commit touches something sensitive',
   'adhoc-lane:sobre-cupo': 'open a quick fix that goes past the file limit of the short path, though a story is recommended (only implementation files count, not tests or guides)',
   'adhoc-lane:ci-rojo': 'open the fix of a CI red on an open pull request, with no plan or reviewers (up to 3 implementation files; the failed control and the touched tests run before saving)',
   'adhoc-lane:datos': 'let a quick fix that changes where a piece of data comes from, or who can see it, go through without a story (only the owner\'s click)',
   'adhoc-lane:guardado-ajeno': 'let a save that is not part of a quick fix waiting for its reviewers go through once (a person\'s click or terminal, or the coordinator if the profile delegates it)',
-  'autonomy-resume': 'put a run the closing control stopped back into autonomous mode, with the rounds reset (only the owner\'s click or terminal)',
+  'autonomy-resume': 'put a run the closing control stopped back into autonomous mode, with the rounds reset (the click or terminal of the person, or the designated coordinator by default)',
   'escape:DOD_BYPASS': 'skip every control of the commit',
   'critical-waiver': 'waive a critical finding',
   'runtime-waiver': 'accept a criterion that cannot be tested live, or exempt the whole story',
@@ -88,8 +89,8 @@ const LEVELS_EN = Object.freeze({
   'adversarial-skip': 'skip the adversarial pass',
   'atdd-skip': 'skip "tests first" for a run',
   'review-skip': 'answer «skip» to the question of whether to run the adversarial pass on the code (only the owner: their window, click or typed «approved»)',
-  'lost-run': 'give up on a run as lost and close it',
-  'lost-run:particion': 'close a lost run that the split of its story into batches left without purpose',
+  'lost-run': 'give up on a run as lost and close it (the designated coordinator signs it by default)',
+  'lost-run:particion': 'close a lost run that the split of its story into batches left without purpose (the designated coordinator signs it by default)',
   'escape:force-manual': "mark a control's result by hand",
   'escape:trust-ran': 'count reviewers with no record that they ran',
   'escape:TYCON_TEST_GATE': 'skip only the test gate of the commit',
@@ -121,15 +122,15 @@ const LEVELS = Object.freeze([
   ['browser-test:prepare', 1, AMBOS, 'preparar la prueba con navegador'],
   ['adhoc-lane', 1, AMBOS, 'abrir un arreglo rápido sin historia, dentro del cupo'],
   ['adhoc-lane:ci-rojo', 1, AMBOS, 'abrir el arreglo de un rojo de CI de un pull request abierto, sin plan ni revisores (hasta 3 archivos, pruebas incluidas; antes de guardar corren los controles de CI en local y las pruebas tocadas)'],
-  ['compare-waiver', 1, AMBOS, 'eximir de la comparación con main a un comando que la historia modifica (delegable sólo si el perfil la suma a approvals.delegated_signing)'],
+  ['compare-waiver', 1, AMBOS, 'eximir de la comparación con main a un comando que la historia modifica (la firma la coordinadora designada por defecto; el perfil la vuelve sólo del dueño con approvals.owner_only)'],
   ['refresh-after-main', 1, MANT, 'refirmar los controles tras traer main, sin cambio propio'],
-  ['lost-run:particion', 1, AMBOS, 'cerrar una ejecución perdida que la partición de su historia en tandas dejó sin objeto (delegable sólo si el perfil la suma a approvals.delegated_signing)'],
+  ['lost-run:particion', 1, AMBOS, 'cerrar una ejecución perdida que la partición de su historia en tandas dejó sin objeto (la firma la coordinadora designada por defecto)'],
   ['extra-round', 2, AMBOS, 'una vuelta más de revisores pasado el tope: la firma el dueño, con su click o su terminal; no es trámite ni la firma la coordinadora'],
   ['save:sensible', 2, AMBOS, 'guardar cuando un commit toca algo de lo sensible'],
-  ['write-after-release', 2, AMBOS, 'liberar el freno que sigue a una mirada fallida de lo que escribió un comando (nunca la sesión frenada: sólo la persona, o la coordinadora designada si el perfil la suma a approvals.delegated_signing)'],
+  ['write-after-release', 2, AMBOS, 'liberar el freno que sigue a una mirada fallida de lo que escribió un comando (nunca la sesión frenada: la persona, o la coordinadora designada por defecto)'],
   ['adhoc-lane:datos', 2, AMBOS, 'dejar pasar un arreglo rápido que cambia de dónde sale un dato o quién lo ve, sin historia (sólo el click del dueño)'],
   ['adhoc-lane:guardado-ajeno', 2, AMBOS, 'dejar pasar una vez un guardado ajeno a un camino corto que espera sus revisores (el click o la terminal de una persona, o la coordinadora si el perfil se lo delega)'],
-  ['autonomy-resume', 2, AMBOS, 'volver al modo autónomo una ejecución que el control de cierre detuvo, con las vueltas en cero (sólo el click o la terminal del dueño)'],
+  ['autonomy-resume', 2, AMBOS, 'volver al modo autónomo una ejecución que el control de cierre detuvo, con las vueltas en cero (el click o la terminal de la persona, o la coordinadora designada por defecto)'],
   ['adhoc-lane:sobre-cupo', 2, AMBOS, 'abrir un arreglo rápido que pasa el tope de archivos del camino corto, aunque se recomienda una historia (cuentan sólo los archivos de implementación, sin pruebas ni guías)'],
   ['escape:DOD_BYPASS', 2, AMBOS, 'saltear todos los controles del commit'],
   ['critical-waiver', 2, AMBOS, 'eximir un hallazgo crítico'],
@@ -139,7 +140,7 @@ const LEVELS = Object.freeze([
   ['adversarial-skip', 2, AMBOS, 'saltear el pase adversarial'],
   ['atdd-skip', 2, AMBOS, 'saltear «pruebas primero» en una ejecución'],
   ['review-skip', 2, AMBOS, 'contestar «skip» a la pregunta de si correr el pase adversarial sobre el código (sólo el dueño: su ventana, su click o su «aprobado»)'],
-  ['lost-run', 2, AMBOS, 'dar por perdida una ejecución y cerrarla'],
+  ['lost-run', 2, AMBOS, 'dar por perdida una ejecución y cerrarla (la firma la coordinadora designada por defecto)'],
   ['escape:force-manual', 2, AMBOS, 'marcar a mano el estado de un control'],
   ['escape:trust-ran', 2, AMBOS, 'contar revisores sin constancia de que corrieron'],
   ['escape:TYCON_TEST_GATE', 2, AMBOS, 'saltear sólo el portón de pruebas del commit'],
@@ -187,12 +188,17 @@ const NOT_DELEGATED = Object.freeze(['save:sensible']);
 const DELEGABLE_EXCEPTIONS = Object.freeze(['runtime-waiver', 'manual-test', 'escape:ALLOW_DOD_EVIDENCE_WRITE', 'escape:trust-ran',
   'lost-run', 'escape:cerrar-la-ejecucion', 'escape:cerrar-como-deuda', 'escape:rojo-esperado-de-la-matriz',
   'escape:TYCON_STATUS_GATE', 'escape:cambiar-el-estado', 'escape:set-autonomous',
-  'adhoc-lane:guardado-ajeno', 'critical-waiver', 'escape:force-manual', 'escape:red-control-test-edit', 'write-after-release']);
+  'adhoc-lane:guardado-ajeno', 'critical-waiver', 'escape:force-manual', 'escape:red-control-test-edit', 'write-after-release', 'autonomy-resume']);
 // las firmas sólo del dueño que la coordinadora pide para otra sesión sin delegarlas: le llegan al dueño en la pestaña de
 // ella (la ventana o el cuadro), así no tiene que entrar a la sesión que espera. Siguen siendo sólo suyas: el freno no
 // las pasa por la delegación (owner-window.js)
-const PARA_OTRA_SESION_SIN_DELEGAR = Object.freeze(['escape:dod_runtime_exempt', 'escape:advisors_exempt', 'escape:story-skill-bypass', 'autonomy-resume', 'adhoc-lane:datos']);
+const PARA_OTRA_SESION_SIN_DELEGAR = Object.freeze(['escape:dod_runtime_exempt', 'escape:advisors_exempt', 'escape:story-skill-bypass', 'adhoc-lane:datos']);
 const otraSinDelegar = (id) => (PARA_OTRA_SESION_SIN_DELEGAR.includes(id) ? 'yes' : 'no');
+// las que la coordinadora designada firma por delegación aunque el perfil no las nombre en `approvals.delegated_signing`:
+// lo que deja de firmar el dueño no vuelve a él. Sin coordinadora las firma la persona que trabaja, con su click o su
+// terminal. El perfil las vuelve sólo del dueño con `approvals.owner_only`, o les sube el nivel con `approvals.levels`.
+// No son de trámite: el arnés no las da solo (automatic-signing.js lee sólo la lista del perfil)
+const DELEGADAS_POR_DEFECTO = Object.freeze(['compare-waiver', 'lost-run', LOST_RUN_PARTICION, 'write-after-release', 'autonomy-resume']);
 // las dos formas de nivel 2 de una firma de rutina, que el perfil nombra con su propio nombre (no son firmas de
 // SIGNATURES: se piden con la firma de la derecha, y su guion mira si el perfil nombra la forma): el guardado que toca
 // algo sensible, que la coordinadora firma si el perfil lo delega, y el plan de una historia delicada, que el perfil
@@ -298,8 +304,8 @@ const SI_SALE_MAL = Object.freeze({
   'adhoc-lane:guardado-ajeno': 'se guarda una vez algo que no es del camino corto mientras el carril espera sus revisores; si en verdad era del carril, entra sin ellos y se revierte con otro commit',
   'autonomy-resume': 'la sesión vuelve a iterar sola sobre un rojo que quizá necesitaba otra mirada',
   save: 'se guarda en el repo y se abre el pedido; se revierte con otro commit',
-  'designation-confirm': 'esa sesión firma en tu nombre lo que el perfil delega, hasta que se designe otra',
-  'designation-set': 'una sesión que no querías ordena esta máquina (y, con el perfil, firma en tu nombre lo que el perfil le delega), hasta que la retires o nombres otra',
+  'designation-confirm': 'esa sesión firma en tu nombre lo que el perfil delega y las que firma de fábrica, hasta que se designe otra',
+  'designation-set': 'una sesión que no querías ordena esta máquina (y, con el perfil, firma en tu nombre lo que el perfil le delega y las que firma de fábrica), hasta que la retires o nombres otra',
   'designation-withdraw': 'las firmas que delegabas vuelven a vos hasta que nombres otra coordinadora',
 });
 
@@ -414,10 +420,11 @@ const SIGNATURES = Object.freeze([
   { id: 'adhoc-lane:guardado-ajeno', approves: 'dejar pasar una vez un guardado ajeno a un camino corto que espera sus revisores', command: 'marker.js adhoc allow-foreign-save', otherSession: 'yes',
     terminal: 'marker.js adhoc allow-foreign-save --terminal --for-session <id>',
     clickDelDueno: true, descripciones: Object.freeze(['Pasa una vez este guardado, sin esperar los revisores del carril.', 'No pasa: la sesión espera los revisores y el pase del carril.']) },
-  // volver al modo autónomo una ejecución que el control de cierre detuvo: sólo el click del dueño, en la pestaña que
-  // trabaja o en la de la coordinadora (que la pide para esa sesión con --for-session), o su terminal (que deja un permiso
-  // que la sesión detenida consume); nunca la delegación, «hecho y avisado» ni un «aprobado» escrito
-  { id: 'autonomy-resume', approves: 'volver al modo autónomo una ejecución que el control de cierre detuvo, con las vueltas en cero', command: 'marker.js resume-autonomy', otherSession: otraSinDelegar('autonomy-resume'),
+  // volver al modo autónomo una ejecución que el control de cierre detuvo: el click de una persona, en la pestaña que
+  // trabaja o en la de la coordinadora, o su terminal (que deja un permiso que la sesión detenida consume); o la
+  // coordinadora designada, para esa sesión con --for-session, por defecto (DELEGADAS_POR_DEFECTO). Nunca «hecho y
+  // avisado» ni un «aprobado» escrito
+  { id: 'autonomy-resume', approves: 'volver al modo autónomo una ejecución que el control de cierre detuvo, con las vueltas en cero', command: 'marker.js resume-autonomy', otherSession: 'yes',
     terminal: 'marker.js resume-autonomy --terminal --for-session <id>',
     clickDelDueno: true, descripciones: Object.freeze(['La sesión vuelve a correr los controles y sigue arreglando sola, con vueltas nuevas', 'La sesión queda detenida hasta que entres a ella']) },
   { id: 'save', approves: 'abrir el pull request: los pull requests y el push a una rama compartida; el commit de la ejecución, sólo si el perfil pide que lo firme la coordinadora', command: 'marker.js approve-save [--for-session <D>]', otherSession: 'yes', terminal: 'marker.js approve-save --terminal --for-session <D>' },
@@ -580,4 +587,4 @@ function delegable(id, raised) {
 // Lo que no tiene vuelta atrás: sólo se firma en la terminal de la persona, nunca con un click ni con un «aprobado»
 const ONLY_IN_TERMINAL = Object.freeze(['escape:TYCON_SAFETY_OFF', 'escape:TYCON_PROD_LINT', 'emergency']);
 
-module.exports = { RETIRED, isRetired, TOPE, SOBRE_CUPO, CI_ROJO, TOPE_CI_ROJO, LOST_RUN_PARTICION, firmaDelPedidoAdhoc, SIGNATURES, LEVELS, GROUPS, FIRMAS_DE_ARCHIVO, SENSITIVE, REQUIERE_SENSIBLE, NOT_DELEGATED, DELEGABLE_EXCEPTIONS, PARA_OTRA_SESION_SIN_DELEGAR, DELEGABLE_FORMS, PLAN_DELICADO, SAVE_SENSIBLE, ONLY_IN_TERMINAL, ids, groupNames, formNames, isId, isForm, expand, effectiveLevel, delegatedLevel, delegable };
+module.exports = { DELEGADAS_POR_DEFECTO, RETIRED, isRetired, TOPE, SOBRE_CUPO, CI_ROJO, TOPE_CI_ROJO, LOST_RUN_PARTICION, firmaDelPedidoAdhoc, SIGNATURES, LEVELS, GROUPS, FIRMAS_DE_ARCHIVO, SENSITIVE, REQUIERE_SENSIBLE, NOT_DELEGATED, DELEGABLE_EXCEPTIONS, PARA_OTRA_SESION_SIN_DELEGAR, DELEGABLE_FORMS, PLAN_DELICADO, SAVE_SENSIBLE, ONLY_IN_TERMINAL, ids, groupNames, formNames, isId, isForm, expand, effectiveLevel, delegatedLevel, delegable };

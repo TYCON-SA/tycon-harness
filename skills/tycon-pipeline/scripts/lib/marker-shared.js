@@ -87,7 +87,8 @@ const PARA_OTRA_SESION = {
   'adhoc': { firma: 'adhoc-lane', si: (a) => a[3] === 'set' },
   // el freno que dejó una mirada fallida: se libera desde otra sesión, nunca desde la frenada
   'release-write-after': { firma: 'write-after-release' },
-  // seguir en autónomo: la coordinadora lo pide para la sesión detenida y lo decide el click del dueño en su cuadro
+  // seguir en autónomo: la coordinadora lo pide para la sesión detenida; lo decide el click del dueño en su cuadro o,
+  // de fábrica, la coordinadora misma (T-949)
   'resume-autonomy': { firma: 'autonomy-resume', marcador: true },
 };
 
@@ -482,12 +483,15 @@ function perdidaSinFrenar(sesion, cwd) {
 // revisores, y la tabla de decisión de abajo manda. Kill-switch: TYCON_SNAPSHOT_GUARD=0 (y queda la
 // segunda capa, el corte de `computeSmartReloop`).
 /**
- * La última vuelta congelada de esta sesión (lib/frozen-tree.js), con cada copia comprobada contra su sello: si una no
+ * La última vuelta congelada de la ejecución (lib/frozen-tree.js `ultimaVueltaDelMarcador`), con cada copia comprobada contra su sello: si una no
  * coincide, el comando frena con el repo y el sello. null si no hay vuelta congelada (una corrida de antes de la 8.161).
  */
 function vueltaCongeladaComprobada(tipo, quien) {
   const ft = require('./frozen-tree.js');
-  const v = ft.ultimaVuelta(STATE_DIR, estado.SID, tipo);
+  // la de la ejecución: con la vuelta partida entre dos sesiones, la congeló la sesión vieja
+  let m = null;
+  try { m = readMarker(); } catch (_) { m = null; }
+  const v = ft.ultimaVueltaDelMarcador(STATE_DIR, m, estado.SID, tipo);
   if (!v) return null;
   for (const r of v.repos || []) {
     const c = ft.verify(r.repo, r.copy, r.tree);

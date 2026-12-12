@@ -145,7 +145,8 @@ function listSync(args = {}, opts = {}) {
     else {
       const cli = path.join(__dirname, '..', '..', 'tools', 'pending.js');
       const sal = require('child_process').spawnSync(process.execPath, [cli, 'list', '--json', ...(args.kind ? ['--kind', args.kind] : [])],
-        { env: opts.env || process.env, encoding: 'utf8', windowsHide: true, timeout: 120000 });
+        // el tope de Node para leer es 1 MB: una lista más larga cae en falla; 16 MB, como sus vecinos
+        { env: opts.env || process.env, encoding: 'utf8', windowsHide: true, timeout: 120000, maxBuffer: 16 * 1024 * 1024 });
       if (sal.error) throw sal.error;
       try { r = JSON.parse(sal.stdout); } catch (_) { return no('no_medido', `el comando de los pendientes no contestó JSON (salió ${sal.status})`); }
       // el comando ya pasó por la puerta: su conector es el de su respuesta
