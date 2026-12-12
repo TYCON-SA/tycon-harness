@@ -31,7 +31,8 @@ if (require.main === module) { try { require('../../lib/node-floor.js').guard();
  * Cada proyecto trae `repos` (el remoto del lugar y los de los repos trabajados que leen de ahí), y cada historia que
  * declara `depends_on:` trae `pendientes` con lo que todavía no está en `done` ni en revisión en ese mismo lugar (sin
  * rama principal traída, todo lo declarado queda pendiente: lo leído es de la copia), y `pausa` con la fecha de
- * `paused_until:` si la tiene. Una lista para programar cuyo trabajo ya entró a la rama principal trae `enMain` con el
+ * `paused_until:` si la tiene, y `congelada` (`{ motivo, hasta? }`) si su épica tiene un renglón «Congelada:» en
+ * `epics-intro.md` (`frozenEpics`). Una lista para programar cuyo trabajo ya entró a la rama principal trae `enMain` con el
  * commit y el repo (`workInMain`: un commit que la nombra en el alcance de su asunto y toca algo más que las historias).
  * Lo lee el freno del cierre del turno de la coordinadora (scripts/tools/coordination.js `fillCheck`); la oficina no
  * muestra esos campos.
@@ -299,7 +300,33 @@ function parseStory(text, archivo) {
   // el pedido de trabajo con el lector del arnés: `TBD`, `null` y `~` son «sin pedido», y vale el nombre viejo del campo
   const story = { id: numero, archivo, titulo: scalar(fm, 'title'), estado, prioridad: scalar(fm, 'priority'), trabajo: workItemId(fm) };
   if (pausa) story.pausa = pausa;
-  return { story, dependsOn: dependsList(fm), abierta };
+  return { story, dependsOn: dependsList(fm), abierta, epic: scalar(fm, 'epic') };
+}
+
+// la descripción de las épicas, en la misma carpeta que las historias (la lee también scripts/tools/story-index.js)
+const EPICS_INTRO = 'epics-intro.md';
+
+/**
+ * Las épicas congeladas de `epics-intro.md`: Map épica → `{ motivo, hasta? }`. Una épica está congelada si su sección
+ * (`## Épica <n>` o `## Épica <n> — <título>`) tiene un renglón que empieza con «Congelada:» (también en negrita); lo que
+ * sigue es el motivo, y un «hasta AAAA-MM-DD» en él pone la fecha en que deja de valer. Congelar una épica es una decisión
+ * del dueño y queda escrita donde el equipo la lee: el arnés deja de ofrecer sus historias listas a la coordinadora.
+ */
+function frozenEpics(text) {
+  const out = new Map();
+  let cur = null;
+  for (const line of String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    const h = /^## Épica (\S+?)(?: — .*?)?\s*$/.exec(line);
+    if (h) { cur = h[1]; continue; }
+    if (/^#{1,2} /.test(line)) { cur = null; continue; }
+    if (cur == null || out.has(cur)) continue;
+    const m = /^\s*(?:\*\*)?Congelada(?:\*\*)?\s*:(?:\*\*)?\s*(.*)$/i.exec(line);
+    if (!m) continue;
+    const motivo = m[1].trim();
+    const hasta = /\bhasta\s+(\d{4}-\d\d-\d\d)\b/i.exec(motivo);
+    out.set(cur, { motivo: motivo || 'sin motivo escrito', ...(hasta ? { hasta: hasta[1] } : {}) });
+  }
+  return out;
 }
 
 /** La rama principal traída y su commit: la primera que existe de origin/HEAD, origin/main y origin/master; null si ninguna. */
@@ -404,10 +431,15 @@ function readPlace(place, run, now = Date.now()) {
   const declared = [];
   const estados = new Map();
   let sinLeer = 0;
+  // las historias con su épica y el texto de la descripción de las épicas: se cruzan al final, en cualquier orden
+  const porEpica = [];
+  let intro = null;
   const add = (text, archivo) => {
+    if (archivo === EPICS_INTRO) { intro = text; return; }
     const s = parseStory(text, archivo);
     if (!s) return;
     if (s.unread) { sinLeer += 1; return; }
+    if (s.story && s.epic) porEpica.push([s.story, s.epic]);
     const deps = Array.isArray(s.dependsOn) && s.dependsOn.length ? s.dependsOn : null;
     if (s.abierta) {
       abiertas.push(s.abierta);
@@ -446,6 +478,9 @@ function readPlace(place, run, now = Date.now()) {
     const pendientes = ref ? deps.filter((d) => !RESOLVED.has(estados.get(String(d)))) : deps.slice();
     if (pendientes.length) story.pendientes = pendientes;
   }
+  // una historia de una épica congelada lo trae en `congelada`: el freno del cierre de la coordinadora no la ofrece
+  const congeladas = frozenEpics(intro);
+  for (const [story, epic] of porEpica) if (congeladas.has(String(epic))) story.congelada = congeladas.get(String(epic));
   const cerradasHoy = ref ? closedToday(place.repo, ref, rel, run, now) : [];
   return { historias, abiertas, cerradasHoy, sinLeer, traidoAt: fetchedAt(r.common), deTuCopia: !ref, commit: main ? main.commit : null, ref, problem: null, common: r.common, root: r.root };
 }
@@ -907,4 +942,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { WORK_DAYS, READY, OPEN, IN_MAIN_COMMITS, idsOfSubject, workInMain, gitRunner, sessionFolders, projectsOf, placesFor, remoteKey, parseStory, readPlace, collect, refresh, refreshIfMoved, runsOfThisMachine, runsOfTheMailbox, runOf, whoOf, assignedMatcher, loadProducts, readSnapshot, inOrder, view, fetchedAt, ago };
+module.exports = { WORK_DAYS, READY, OPEN, IN_MAIN_COMMITS, EPICS_INTRO, frozenEpics, idsOfSubject, workInMain, gitRunner, sessionFolders, projectsOf, placesFor, remoteKey, parseStory, readPlace, collect, refresh, refreshIfMoved, runsOfThisMachine, runsOfTheMailbox, runOf, whoOf, assignedMatcher, loadProducts, readSnapshot, inOrder, view, fetchedAt, ago };

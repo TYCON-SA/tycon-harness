@@ -368,14 +368,21 @@ El mismo aviso trae dos cosas más:
 **Con lugar, memoria y trabajo listo, el turno no cierra.** Un freno del cierre del turno (`coordination-fill-gate.js`),
 sólo para la coordinadora designada: si hay lugar (las otras que trabajan más la coordinadora, por debajo del tope: la
 misma cuenta que `open`), la memoria libre está en 40 % o más y hay al menos una historia lista sin sesión de su
-proyecto (`ready-for-dev` en la lectura de proyectos de la oficina, sin dependencias abiertas, sin pausa y sin ejecución
-en esta máquina), el turno no cierra: el freno dice qué hay y pide abrir una sesión o anotar por qué no, con
+proyecto (`ready-for-dev` en la lectura de proyectos de la oficina, sin dependencias abiertas, sin pausa, sin épica
+congelada y sin ejecución en esta máquina), el turno no cierra: el freno dice qué hay y pide abrir una sesión o anotar por qué no, con
 `coordination.js keep-free --reason "<por qué>"`. El motivo vale 30 min y cubre sólo el trabajo listo que vio: una
 historia nueva lo vence; tres bloqueos seguidos y al cuarto cierre el freno deja pasar y lo anota como «cerró sin abrir
 ni motivo», que vale y se ve como un motivo (en `/wip`, «Lugares libres a propósito», y en la oficina). Con la lectura de
 proyectos vencida el freno no frena por historias y la manda a refrescar de fondo; sin poder leer el estado de la máquina
 o medir la memoria, tampoco. Las ejecuciones detenidas no entran: las sigue proponiendo el aviso de la fila larga del
-portón. No tiene interruptor: la salida es el motivo, que queda escrito.
+portón. No tiene interruptor: la salida es el motivo, que queda escrito. Con trabajo listo, `keep-free` anota siempre:
+si en ese momento el freno no frenaría (la memoria, la revisión llena o las recién abiertas), lo dice y anota igual.
+
+**Una épica congelada no ofrece sus historias.** Congelar una épica la decide quien prioriza el trabajo y se escribe en
+su descripción, en `epics-intro.md` (la misma carpeta que las historias): un renglón que empieza con `Congelada:` y
+sigue con el motivo, por ejemplo `Congelada: se retoma después del cierre de año, hasta 2027-01-05`. Sin «hasta» vale
+hasta que se saca el renglón; con fecha, deja de valer el día siguiente. Mientras vale, ni el freno ni `keep-free`
+nombran sus historias.
 
 ## Lo pesado, con turno: la suite completa y los pases adversariales
 

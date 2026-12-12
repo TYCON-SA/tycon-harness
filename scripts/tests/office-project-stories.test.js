@@ -1058,3 +1058,35 @@ test('WorkInMain_FinesDeLineaDeWindows — @T-577', () => {
   const m = PS.workInMain({ repos: [{ root: 'C:\\r\\codigo', common: 'C:\\r\\codigo\\.git' }], ids: ['9.1'], storyCommon: 'C:\\r\\specs\\.git', storyDir: 'specs', run });
   assert.strictEqual(m.get('9.1') && m.get('9.1').commit, SHA.slice(0, 12), JSON.stringify([...m]));
 });
+
+// 🔴 Falla con: no leer la descripción de las épicas. Una épica congelada seguía ofreciendo sus historias listas a la
+//    coordinadora, y ella tenía que anotar el mismo motivo en cada cierre de turno (T-826).
+test('ProjectStories_EpicaCongelada_SeMarcaEnSusHistorias @T-826', () => {
+  const raiz = tmp('congelada');
+  const intro = [
+    '# Las épicas', '',
+    '## Épica 9 — Modos de trabajo', '', 'Una épica viva. La palabra Congelada: en medio de un renglón no cuenta.', '',
+    '## Épica 10 — Los errores de un agente', '', '**Congelada:** por decisión del dueño, hasta 2027-01-05', '', 'Prosa de la épica.', '',
+    '## Épica 11', '', 'Congelada: sin fecha', '',
+  ].join('\n');
+  const archivos = {
+    'specs/epics-intro.md': intro,
+    'specs/a.md': historia('9.1', 'ready-for-dev', { epic: '9' }),
+    'specs/b.md': historia('10.5', 'ready-for-dev', { epic: '10' }),
+    'specs/c.md': historia('11.1', 'ready-for-dev', { epic: '"11"' }),
+    'specs/d.md': historia('11.2', 'in-progress', { epic: '11' }),
+  };
+  for (const traida of [true, false]) {
+    const r = repo(raiz, `r-${traida}`, { remoto: `https://github.com/acme/r-${traida}.git`, archivos, traida });
+    const p = PS.collect(base({ home: casa([{ cwd: r }]) })).proyectos[0];
+    const by = Object.fromEntries(p.historias.map((h) => [h.id, h]));
+    assert.strictEqual(by['9.1'].congelada, undefined, `${traida}: la épica 9 no está congelada`);
+    assert.deepStrictEqual(by['10.5'].congelada, { motivo: 'por decisión del dueño, hasta 2027-01-05', hasta: '2027-01-05' }, `${traida}: la 10 con fecha`);
+    assert.deepStrictEqual(by['11.1'].congelada, { motivo: 'sin fecha' }, `${traida}: la 11 sin fecha`);
+    assert.deepStrictEqual(by['11.2'].congelada, { motivo: 'sin fecha' }, `${traida}: también la que está en curso`);
+    assert.ok(!p.historias.some((h) => h.archivo === 'epics-intro.md'), 'la descripción de las épicas no es una historia');
+  }
+  // sin archivo de épicas, ninguna está congelada
+  assert.strictEqual(PS.frozenEpics(null).size, 0);
+  assert.strictEqual(PS.frozenEpics('## Épica 3\nCongelada\n').size, 0, 'sin los dos puntos no es la marca');
+});
