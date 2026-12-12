@@ -812,9 +812,12 @@ pasa "8.14 T24 Undecidable_OutOfScope_Passes (setopt, timing-history)" "setopt b
 
 # T25 · el peor comando de ~32 KB se decide rápido: palabras de 1.024 expansiones cada una fuera
 # del alcance, y la escritura protegida al final. Con un tope por palabra, tardaría ~10 s y el reloj dejaría pasar.
-# El segundo es el de una máquina tranquila: el freno con un comando corto, medido en la misma pasada, es la vara de
-# esta máquina ahora, y el peor caso puede tardar hasta 5 veces eso. En la cola, con la máquina cargada, tardó 1.039 ms
-# contra el segundo fijo (T-954). El tope nunca pasa de 4,5 s: el reloj propio del freno corta a los 5 s, y un tope por
+# El tope no baja de 2,5 s. La vara (el freno con un comando corto, en la misma pasada) mide sobre todo el arranque de
+# node, y el peor caso es lectura: la proporción entre los dos cambia con la máquina. En la Mac la vara es ~50 ms y el
+# peor caso ~150 ms; en la CI la vara es ~120 ms y el peor caso ~1.050 ms. Con un piso de 1 s, 5 veces la vara de la
+# CI quedaba debajo del piso y el tope era el segundo fijo: tiró pedidos de la cola por 1.013 y 1.072 ms (T-984).
+# El tope es 10 veces la vara, porque en la CI el peor caso ya tarda unas 9: si la máquina está cargada y la vara pasa
+# de 250 ms, el tope sube con ella. Nunca pasa de 4,5 s: el reloj propio del freno corta a los 5 s, y un tope por
 # palabra no baja de ahí. El peor caso se mide hasta tres veces y vale la más rápida: un pico de carga sobre una sola
 # corrida no da rojo, y un freno lento sale lento las tres.
 mundo
@@ -834,7 +837,7 @@ for con in 1 0; do
     };
     // la vara: la mediana de tres corridas con un comando corto, fuera del alcance
     const vara = [0, 1, 2].map(() => medir("touch /tmp/t814-vara/a").ms).sort((a, b) => a - b)[1];
-    const tope = Math.min(Math.max(vara * 5, 1000), 4500);
+    const tope = Math.min(Math.max(vara * 10, 2500), 4500);
     let m = medir(c);
     for (let i = 1; i < 3 && m.ms >= tope; i++) { const otra = medir(c); if (otra.ms < m.ms) m = otra; }
     const indecidible = /no sabe leer como el shell/.test(m.r.stderr || "") ? "indecidible" : "otro";
@@ -842,9 +845,9 @@ for con in 1 0; do
   set -- $r25
   # con la escritura, el presupuesto ya se agotó cuando llega: frena por «no lo pude leer a tiempo»
   esperado=$([ "$con" = 1 ] && echo "2 indecidible" || echo "0 otro")
-  tope="${6:-1000}"
-  if [ "$1 $4" = "$esperado" ] && [ "$2" -lt "$tope" ]; then ok "8.14 T25 ExpansionBudget_Worst32KB_UnderFiveTimesBaseline (con escritura=$con: rc=$1 en $2 ms, vara $5 ms, tope $tope ms, $3 bytes)"
-  else no "8.14 T25 ExpansionBudget_Worst32KB_UnderFiveTimesBaseline (con escritura=$con: rc=$1 $4 en $2 ms, esperaba «${esperado}» y < $tope ms: 5 veces la vara de $5 ms, entre 1000 y 4500)"; fi
+  tope="${6:-2500}"
+  if [ "$1 $4" = "$esperado" ] && [ "$2" -lt "$tope" ]; then ok "8.14 T25 ExpansionBudget_Worst32KB_UnderTenTimesBaseline (con escritura=$con: rc=$1 en $2 ms, vara $5 ms, tope $tope ms, $3 bytes)"
+  else no "8.14 T25 ExpansionBudget_Worst32KB_UnderTenTimesBaseline (con escritura=$con: rc=$1 $4 en $2 ms, esperaba «${esperado}» y < $tope ms: 10 veces la vara de $5 ms, entre 2500 y 4500)"; fi
 done
 
 # T26 · el motivo nombra el archivo que el shell iba a tocar y la palabra de donde sale; lo que no escribe pasa
