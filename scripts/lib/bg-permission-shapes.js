@@ -32,11 +32,23 @@ const FORMAS = {
   'comodin-fuera-de-temporal': 'un `rm` con comodín fuera de una carpeta temporal del sistema',
 };
 
-// por dónde llega a correr un `rm` que este freno mira: escrito en el comando, adentro de una sustitución o detrás de
-// `xargs`, como el freno lo miraba antes de pasar al lector común. Lo que corre un shell por su texto (`bash -c`, `eval`,
-// un heredoc, la entrada, un guion escrito y corrido) no se mira como un `rm`: para eso está la forma `bash-c-armado`
-const VIAS_DEL_RM = new Set(['directo', 'sustitucion', 'xargs']);
+// por dónde llega a correr un `rm` que este freno mira: escrito en el comando, adentro de una sustitución, detrás de
+// `xargs` o de `find -exec`, y en el texto de un `bash -c`, `eval`, `ssh`, `su -c`, `trap` o `watch`. Negar de más le
+// cuesta a la sesión reescribir el comando; dejar pasar la deja trabada. No se miran el cuerpo de un heredoc ni lo que le
+// llega a un shell por la entrada: el freno nunca los miró (los heredocs se sacan antes de leer, abajo)
+const VIAS_DEL_RM = new Set(['directo', 'sustitucion', 'xargs', 'find -exec', 'bash -c', 'eval', 'ssh', 'su -c', 'trap', 'watch']);
+// «un comando que borra», para la forma `bash-c-armado`: un `rm` donde empieza un comando, aunque esté adentro del texto
+// de un `bash -c` que el lector no puede leer (`bash -c "cd $D && rm -rf build"`). Es la regla de antes, sin cambios
+const INICIO = /(?:^|[;&|\n({]|\b(?:do|then|else|sudo|nice|nohup|command|exec|time|builtin|xargs)\s)\s*/;
+const RM = new RegExp(`${INICIO.source}(?:\\\\|/bin/|/usr/bin/)?rm(?=\\s)`);
+// el cuerpo de un heredoc es texto que se le pasa a un programa: se saca antes de leer, como siempre, y también su
+// operador, así el lector no busca un cuerpo que ya no está. Leer cuerpos largos con `$(…)` es lento, y el freno nunca
+// los miró
+const HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g;
+const sinCuerposDeHeredoc = (t) => t.replace(HEREDOC, (m) => m.slice(0, m.indexOf('\n')).replace(/<<-?[ \t]*(['"]?)[A-Za-z_][A-Za-z0-9_]*\1/, ''));
 const SHELLS_C = new Set(['bash', 'sh', 'zsh', 'dash']);
+// los que corren un texto como comandos, además de los shells con `-c`
+const TEXTO_QUE_CORRE = new Set(['ssh', 'trap', 'watch', 'eval', 'su']);
 
 /** El nombre de programa de una palabra escrita: sin comillas, sin barras de escape y sin su carpeta (`\\rm`, `/bin/rm`). */
 const nombreEscrito = (w) => (w === null ? null : String(w).replace(/\\(.)/g, '$1').replace(/['"]/g, '').replace(/^.*\//, ''));
@@ -62,49 +74,77 @@ function temporales(tmpdir) {
 }
 const dentroDe = (p, dirs) => dirs.some((d) => p === d || p.startsWith(`${d.replace(/\/+$/, '')}/`));
 
+/** La forma de los `rm` leídos que hará pedir permiso, o null. `usaDeSustitucion`: si una palabra usa una variable armada con `$(…)`. */
+function formaDeLosRm(rms, usaDeSustitucion, { tmpdir, home }) {
+for (const c of rms) {
+    if (!VIAS_DEL_RM.has(c.via)) continue;
+    const args = crudasDe(c);
+    if (!args) continue;
+    let opciones = true;
+    for (const crudo of args.slice(1)) {
+      if (crudo === null) continue;
+      if (opciones && crudo === '--') { opciones = false; continue; }
+      if (opciones && crudo.startsWith('-')) continue;
+      // lo que va entre comillas simples es literal: ni variables ni sustituciones
+      const vivo = crudo.replace(/'[^']*'/g, '');
+      if (vivo.includes('$(') || vivo.includes('`') || usaDeSustitucion(vivo)) return { forma: 'sustitucion', que: FORMAS.sustitucion };
+      const ruta = sinComillas(crudo);
+      // un comodín sólo vale fuera de comillas
+      const comodin = COMODIN.test(crudo.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, ''));
+      if (vivo.includes('$') && comodin) return { forma: 'variable-con-comodin', que: FORMAS['variable-con-comodin'] };
+      if (!vivo.includes('$') && comodin && path.isAbsolute(ruta.replace(/^~(?=\/|$)/, home))) {
+        if (!dentroDe(path.resolve(ruta.replace(/^~(?=\/|$)/, home)), temporales(tmpdir))) return { forma: 'comodin-fuera-de-temporal', que: FORMAS['comodin-fuera-de-temporal'] };
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * La forma que hará pedir permiso, o null: `{ forma, que }`. Sólo mira los `rm` del comando y los `bash -c`; un comando
- * que no borra nunca da una forma. Nunca lanza: un comando que no se puede leer da null (no se frena lo que no se sabe).
+ * que no borra nunca da una forma. Un comando que no se puede leer da null (no se frena lo que no se sabe); sólo lanza si
+ * el lector común cambió de forma y ya no entrega las palabras escritas.
  */
 function formaQuePidePermiso(cmd, { tmpdir = os.tmpdir(), home = os.homedir() } = {}) {
   try {
-    const texto = String(cmd || '');
+    const texto = sinCuerposDeHeredoc(String(cmd || ''));
     if (!/\brm\b/.test(texto)) return null;
     const lectura = sp.leerComando(texto, { cwd: null, home });
-    const rms = lectura.comandos.filter((c) => c.programa === 'rm');
-    if (!rms.length) return null;
-    // las variables armadas con una sustitución: su valor no se conoce antes de correr (el cuerpo de un heredoc es texto)
-    const deSustitucion = new Set();
-    for (const m of sp.sinHeredocs(texto).matchAll(/(?:^|[\s;&|\n(])(?:export\s+|local\s+|readonly\s+)?([A-Za-z_][A-Za-z0-9_]*)=["']?[^\s;&|]*?(?:\$\(|`)/g)) deSustitucion.add(m[1]);
-    const usaDeSustitucion = (a) => [...a.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].some((x) => deSustitucion.has(x[1]));
-    for (const c of rms) {
-      if (!VIAS_DEL_RM.has(c.via)) continue;
-      const args = crudasDe(c);
-      if (!args) return null;
-      let opciones = true;
-      for (const crudo of args.slice(1)) {
-        if (crudo === null) continue;
-        if (opciones && crudo === '--') { opciones = false; continue; }
-        if (opciones && crudo.startsWith('-')) continue;
-        // lo que va entre comillas simples es literal: ni variables ni sustituciones
-        const vivo = crudo.replace(/'[^']*'/g, '');
-        if (vivo.includes('$(') || vivo.includes('`') || usaDeSustitucion(vivo)) return { forma: 'sustitucion', que: FORMAS.sustitucion };
-        const ruta = sinComillas(crudo);
-        // un comodín sólo vale fuera de comillas
-        const comodin = COMODIN.test(crudo.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, ''));
-        if (vivo.includes('$') && comodin) return { forma: 'variable-con-comodin', que: FORMAS['variable-con-comodin'] };
-        if (!vivo.includes('$') && comodin && path.isAbsolute(ruta.replace(/^~(?=\/|$)/, home))) {
-          if (!dentroDe(path.resolve(ruta.replace(/^~(?=\/|$)/, home)), temporales(tmpdir))) return { forma: 'comodin-fuera-de-temporal', que: FORMAS['comodin-fuera-de-temporal'] };
-        }
-      }
+    // sin las palabras escritas el freno no puede decidir nada: que se sepa, no que pase todo callado
+    if (lectura.comandos.some((c) => c.programa && !Array.isArray(c.crudas))) {
+      throw Object.assign(new Error('el lector común (shell-parse.js) no entrega las palabras escritas de cada comando'), { contrato: true });
     }
-    // los shells escritos en el comando, y el que va pegado a un `xargs` sin opciones (`xargs sh -c …`): detrás de las
-    // opciones de xargs (`xargs -P 4 -I{} sh -c …`) el chequeo no lo lee como un `bash -c`
+    const rms = lectura.comandos.filter((c) => c.programa === 'rm');
+    // «un comando que borra»: un `rm` leído, o uno donde empieza un comando adentro de un texto que el lector no leyó
+    const hayRm = rms.length > 0 || RM.test(texto);
+    if (!hayRm && !lectura.comandos.some((c) => TEXTO_QUE_CORRE.has(c.programa))) return null;
+    // las variables armadas con una sustitución: su valor no se conoce antes de correr
+    const deSustitucion = new Set();
+    for (const m of texto.matchAll(/(?:^|[\s;&|\n(])(?:export\s+|local\s+|readonly\s+)?([A-Za-z_][A-Za-z0-9_]*)=["']?[^\s;&|]*?(?:\$\(|`)/g)) deSustitucion.add(m[1]);
+    const usaDeSustitucion = (a) => [...a.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].some((x) => deSustitucion.has(x[1]));
+    const forma = formaDeLosRm(rms, usaDeSustitucion, { tmpdir, home });
+    if (forma) return forma;
+    // el texto que corre un `ssh`, `trap`, `watch`, `eval` o `su` entre comillas dobles y con una variable no lo puede
+    // leer el lector (no sabe qué vale): se lee como queda escrito, sin las comillas de afuera, como lo leía el freno
+    for (const c of lectura.comandos) {
+      if (!TEXTO_QUE_CORRE.has(c.programa) || (c.via !== 'directo' && c.via !== 'sustitucion')) continue;
+      const w = crudasDe(c);
+      if (!w) continue;
+      const adentro = w.slice(1).filter((x) => x !== null && /^"[\s\S]*"$/.test(x)).map((x) => x.slice(1, -1));
+      if (!adentro.length) continue;
+      const otra = sp.leerComando(adentro.join('\n'), { cwd: null, home });
+      const f = formaDeLosRm(otra.comandos.filter((x) => x.programa === 'rm'), usaDeSustitucion, { tmpdir, home });
+      if (f) return f;
+    }
+    if (!hayRm) return null;
+    // los shells escritos en el comando, y el que va pegado a un `xargs` sin opciones (`xargs sh -c …`): un `sh -c` detrás
+    // de las opciones de xargs (`xargs -P 4 -I{} sh -c …`) no cuenta como `bash -c` armado, como antes. Un `rm` detrás de
+    // ellas sí se mira (arriba)
     const shells = [];
     for (const c of lectura.comandos) {
       if (c.via !== 'directo' && c.via !== 'sustitucion') continue;
       const w = crudasDe(c);
-      if (!w) return null;
+      if (!w) continue;
       if (SHELLS_C.has(c.programa)) shells.push(w);
       else if (c.programa === 'xargs' && SHELLS_C.has(nombreEscrito(w[1] === undefined ? null : w[1]))) shells.push(w.slice(1));
     }
@@ -118,7 +158,9 @@ function formaQuePidePermiso(cmd, { tmpdir = os.tmpdir(), home = os.homedir() } 
       if (!guion.startsWith('\'') && /[$`]/.test(guion)) return { forma: 'bash-c-armado', que: FORMAS['bash-c-armado'] };
     }
     return null;
-  } catch (_) {
+  } catch (e) {
+    // un lector que cambió de forma se avisa (el gancho lo anota en hook-errors.log); lo demás que no se pudo leer, pasa
+    if (e && e.contrato) throw e;
     return null;
   }
 }

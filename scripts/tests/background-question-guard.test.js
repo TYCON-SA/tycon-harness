@@ -464,7 +464,8 @@ test('T39 Formas_ElTextoNoEsUnRm_LectorComun @U1c', () => {
   ]) {
     assert.strictEqual(B.formaQuePidePermiso(c, { tmpdir }), null, c);
   }
-  // lo que corre sigue frenando: un `rm` adentro de una sustitución, detrás de un prefijo o de `xargs`
+  // lo que corre se mira: un `rm` adentro de una sustitución, detrás de un prefijo o de `xargs`. El de hoy no veía el de
+  // `sudo -u x` ni el de `xargs`: ahí el nuevo niega donde el de hoy pasaba (ninguno en la repetición)
   for (const c of ['echo $(rm -rf $(pwd)/x)', 'sudo -u x rm -rf $(pwd)/x', 'ls | xargs rm -rf $(pwd)/x']) {
     assert.strictEqual((B.formaQuePidePermiso(c, { tmpdir }) || {}).forma, 'sustitucion', c);
   }
@@ -913,4 +914,37 @@ test('T37 BgGuard_CuadroPropioSinRenglon_Pasa_ConRenglon_ALaCoordinadora @T-453'
   assert.ok(r && r.decision === 'deny', JSON.stringify(r));
   assert.match(r.reason, /SendMessage/);
   assert.doesNotMatch(r.reason, /terminal/i);
+});
+
+// U1c, la revisión de Fable sobre el lector común (12/12): lo que el freno de hoy negaba y la primera versión dejaba
+// pasar, lo que hace si el lector cambia de forma, y el tiempo con un heredoc largo.
+test('T40 Formas_LoQueEncontroFable_LectorComun @U1c', (t) => {
+  const tmpdir = TMP;
+  const forma = (c) => (B.formaQuePidePermiso(c, { tmpdir }) || {}).forma || null;
+  for (const [c, f] of [
+    ['bash -c "cd $D && rm -rf build"', 'bash-c-armado'],                  // el lector no lee el guion: igual borra
+    ["bash -c 'cd /x && rm -rf $(pwd)/y'", 'sustitucion'],
+    ['ssh h "cd /x; rm -rf $(pwd)/y"', 'sustitucion'],                       // texto entre comillas dobles con variable
+    ['trap "cd /x; rm -rf $T/*" EXIT', 'variable-con-comodin'],
+    ['watch "cd /x; rm -rf $(pwd)/y"', 'sustitucion'],
+    ['eval "rm -rf $(pwd)/y"', 'sustitucion'],
+    ['find . -name x -exec rm -rf $(pwd)/y {} +', 'sustitucion'],
+    ['R=rm; $R a; rm -rf $(pwd)/x', 'sustitucion'],                          // un programa que no se sabe no corta el resto
+    ['$T/run.sh; bash -c "$x"; rm a', 'bash-c-armado'],
+  ]) assert.strictEqual(forma(c), f, c);
+  for (const c of ['git rm a; bash -c "$x"', 'ssh h "ls $D"; rm -f a.txt']) assert.strictEqual(forma(c), null, c);
+  // el heredoc largo con `$(…)` no se lee: el freno nunca miró los cuerpos
+  const largo = `cat <<EOF > /tmp/x\n${'linea con $(algo) y rm adentro\n'.repeat(20000)}EOF\nrm -rf /tmp/x`;
+  const t0 = Date.now();
+  assert.strictEqual(B.formaQuePidePermiso(largo, { tmpdir }), null);
+  assert.ok(Date.now() - t0 < 2000, `tardó ${Date.now() - t0} ms`);
+  // un lector que dejó de entregar las palabras escritas: no pasa callado, queda en hook-errors.log
+  const SP = require('../lib/shell-parse.js');
+  const antes = SP.leerComando;
+  SP.leerComando = (...a) => { const r = antes(...a); for (const c of r.comandos) delete c.crudas; return r; };
+  t.after(() => { SP.leerComando = antes; });
+  assert.throws(() => B.formaQuePidePermiso('rm -rf $(pwd)/x', { tmpdir }), /palabras escritas/);
+  const toy = maquina(t);
+  assert.strictEqual(decidir(toy, evento(LANZADA, 'Bash', { command: CASO_A })), null);
+  assert.match(erroresDe(toy), /no pude mirar el comando .*palabras escritas/);
 });
