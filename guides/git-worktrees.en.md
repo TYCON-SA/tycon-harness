@@ -26,7 +26,8 @@ index, disk) is not justified when one story runs at a time, which is the case 9
 >
 > The **git guard** of the same script stays optional (`TYCON_SESSION_GUARD=1`): it blocks
 > `commit`/`checkout`/`switch`/`rebase`/`stash`/`reset`/`merge`/`pull` when ANOTHER session had activity in the same
-> checkout in the last 3 minutes. Why: with two sessions on the same checkout, a commit can drag someone else's
+> checkout in the last 3 minutes. A stopped session (with no process) does not count, even if it wrote seconds ago.
+> Why: with two sessions on the same checkout, a commit can drag someone else's
 > deletion from the index and another can land on the other session's branch. In the two repos where worktrees are
 > forbidden (this one and `agent-skills`) the advice is to coordinate, not to open a worktree. If the person decides to
 > go on anyway because it is coordinated, the command carries `TYCON_SESSION_GUARD_OK=1` stuck in front: it passes and

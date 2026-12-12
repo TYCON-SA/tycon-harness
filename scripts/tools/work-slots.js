@@ -50,7 +50,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const SKILL_LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
-const { stateDir, claudeDir } = require(path.join(SKILL_LIB, 'state-dir.js'));
+const { stateDir } = require(path.join(SKILL_LIB, 'state-dir.js'));
 const tyconConfig = require(path.join(__dirname, '..', 'lib', 'tycon-config.js'));
 
 const TAG = '--slot-';
@@ -72,44 +72,18 @@ const no = (message) => ({ ok: false, message });
  */
 function vivasEn(dir, { self, home, quietas: conQuietas = false }) {
   const live = require(path.join(__dirname, '..', 'lib', 'live-sessions.js'));
-  const vivas = live.others({ root: dir, selfSessionId: self, home, now: Date.now(), sources: { subagents: false, markers: false } }).sessions;
-  const pr = procesos(home);
-  if (!pr) return vivas;
-  const out = vivas.filter((v) => pr.conProceso.has(v.id));
+  // las sin proceso las deja afuera la misma lectura del freno (`stopped: false`, live-sessions.js §«SIN PROCESO»)
+  const out = live.others({ root: dir, selfSessionId: self, home, now: Date.now(), sources: { subagents: false, markers: false, stopped: false } }).sessions;
+  if (!conQuietas) return out;
+  const pr = live.procesos(home);
+  if (!pr) return out;
   const aca = fs.existsSync(dir) ? fs.realpathSync(dir) : path.resolve(dir);
-  const quietas = conQuietas ? (pr.enCarpeta.get(aca) || []).filter((id) => id !== self && !out.some((v) => v.id === id)) : [];
+  const quietas = (pr.enCarpeta.get(aca) || []).filter((id) => id !== self && !out.some((v) => v.id === id));
   if (quietas.length) {
     const soltaron = live.soltaronElPuesto(aca, home, []);
     for (const id of quietas) if (!soltaron.has(id)) out.push({ id, why: 'tiene su proceso vivo en esta carpeta' });
   }
   return out;
-}
-
-/**
- * Las sesiones de Claude Code con proceso, de sus archivos de sesión (`sessions/<pid>.json`, con su `sessionId` y su
- * carpeta): `{ conProceso: Set<id>, enCarpeta: Map<carpeta real, [id]> }`. Una parada con `claude stop` deja su
- * transcripción movida hace poco y el freno la cuenta viva hasta que pasa su ventana, pero sin proceso ya no trabaja en
- * ningún puesto. Sin la carpeta, o con un archivo que no se lee (puede ser el de la viva), null: no se sabe.
- */
-function procesos(home) {
-  const dir = path.join(claudeDir(home), 'sessions');
-  let files;
-  try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { return null; }
-  const conProceso = new Set();
-  const enCarpeta = new Map();
-  for (const f of files) {
-    let s;
-    try { s = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { return null; }
-    const pid = Number(s && s.pid);
-    if (!s || typeof s.sessionId !== 'string' || !Number.isInteger(pid) || pid <= 0) continue;
-    try { process.kill(pid, 0); } catch (e) { if (e.code !== 'EPERM') continue; }
-    conProceso.add(s.sessionId);
-    if (typeof s.cwd === 'string' && s.cwd) {
-      const cwd = fs.existsSync(s.cwd) ? fs.realpathSync(s.cwd) : path.resolve(s.cwd);
-      enCarpeta.set(cwd, [...(enCarpeta.get(cwd) || []), s.sessionId]);
-    }
-  }
-  return { conProceso, enCarpeta };
 }
 
 function git(cwd, args) {

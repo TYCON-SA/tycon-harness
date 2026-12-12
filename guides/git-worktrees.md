@@ -28,7 +28,8 @@ cuando se corre una story a la vez, que es el caso del 95% del tiempo.
 >
 > El **freno de git** del mismo guion sigue opcional (`TYCON_SESSION_GUARD=1`): frena
 > `commit`/`checkout`/`switch`/`rebase`/`stash`/`reset`/`merge`/`pull` cuando OTRA sesión tuvo
-> actividad en el mismo checkout en los últimos 3 minutos. Por qué: con dos sesiones sobre el mismo checkout, un
+> actividad en el mismo checkout en los últimos 3 minutos. Una sesión parada (sin proceso) no cuenta, aunque haya
+> escrito hace segundos. Por qué: con dos sesiones sobre el mismo checkout, un
 > commit puede arrastrar una deleción ajena del índice y otro caer en la rama de la otra sesión.
 > En los dos repos donde el worktree está prohibido (éste y `agent-skills`) el consejo es coordinar,
 > no abrir un worktree. Si la persona decide seguir igual porque está coordinado, el comando lleva
