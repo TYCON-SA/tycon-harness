@@ -699,3 +699,26 @@ test('E22 cada condición de la copia de la historia, por separado', () => {
   escribir(b.P.prod, { 'stories/otro-tema/story-1.1-otra.md': fs.readFileSync(b.P.storyPath, 'utf8') });
   assert.ok(!b.P.calcular().warnings.some((w) => /copia de la historia/.test(w)));
 });
+
+// 🔴 Falla con: el guion que sólo lanza las pruebas se busca sólo en el clon. Si vive en la copia de la historia no se lee, y el
+// humo cuenta como corrida en vivo.
+test('E26 un guion que sólo lanza las pruebas no cuenta en vivo aunque esté sólo en la copia de la historia', () => {
+  const SOLO_PRUEBAS = "const { spawnSync } = require('child_process');\nconst r = spawnSync(process.execPath, ['--test', 'tests/a.test.js'], { stdio: 'inherit' });\nprocess.exit(r.status);\n";
+  const DE_VERDAD = "fetch('http://localhost:5000/pantalla').then((r) => process.exit(r.ok ? 0 : 1));\n";
+  const armar = (enElClon, enLaCopia) => {
+    const P = conEvidencia({ declarados: ['Back/src/nuevo.js'] });
+    const back = P.copiaConCodigo('src/nuevo.js');
+    if (enElClon) { escribir(P.prod, { 'humos/vivo.js': enElClon }); P.enFecha(P.prod, 'guion', P.ahora - 700); }
+    const historias = path.join(P.raiz, 'Prod--wt-x');
+    git(P.prod, 'worktree', 'add', '-q', '-b', 'wt/x-story-1.1', historias);
+    escribir(historias, { 'humos/vivo.js': enLaCopia });
+    P.humo(null, historias, 'node humos/vivo.js');
+    return P.calcular({ codeRepo: back });
+  };
+  for (const [nombre, m] of Object.entries({ 'sólo en la copia': armar(null, SOLO_PRUEBAS), 'de verdad en el clon': armar(DE_VERDAD, SOLO_PRUEBAS) })) {
+    assert.ok(m.warnings.some((w) => /copia de la historia/.test(w)), `${nombre}: ${JSON.stringify(m.warnings)}`);
+    assert.notStrictEqual(m.perAc[1].verdict, 'RUNTIME', `${nombre}: ${JSON.stringify(m.warnings)}`);
+  }
+  // el guion de verdad, en la copia, sigue contando
+  assert.strictEqual(armar(SOLO_PRUEBAS, DE_VERDAD).perAc[1].verdict, 'RUNTIME');
+});

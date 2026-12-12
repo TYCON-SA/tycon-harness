@@ -2452,10 +2452,11 @@ function compute(opts) {
   for (const e of freshSmokes.filter((x) => x.evidenceKind === 'app-run')) {
     // Un humo cuyos guiones sólo lanzan las pruebas automáticas es el código revisándose a sí mismo, como `node --test`
     // escrito en el comando: cuenta como prueba de código y lo nombra el aviso de los humos que no ejercitan la app.
-    if (comandoSoloLanzaPruebas(e.cmd, repoRoot || path.dirname(storyPath))) { e.evidenceKind = 'unit-test'; continue; }
-    const hallazgos = [];
-    // con la evidencia en la copia de la historia, el guion puede estar sólo ahí: sin leerlo no se ve si simula
+    // con la evidencia en la copia de la historia, el guion puede estar sólo ahí: se lee del lado donde está la evidencia
     const bases = copiaPropia ? raicesDe({ ruta: e.path, linea: e.linea }).slice(0, 2) : [repoRoot || path.dirname(storyPath)];
+    const baseDelGuion = bases.find((b) => guionesDelComando(e.cmd, b).some((g) => isFile(g.ruta))) || bases[0];
+    if (comandoSoloLanzaPruebas(e.cmd, baseDelGuion)) { e.evidenceKind = 'unit-test'; continue; }
+    const hallazgos = [];
     const guiones = guionesDelComando(e.cmd, bases[0]).map((g) => bases.map((b) => ({ token: g.token, ruta: path.resolve(b, g.token) })).find((x) => isFile(x.ruta)) || g);
     if (!guiones.length && !soloRed(e.cmd)) {
       warnings.push(`Smoke ${e.ts}: \`${smokeSecrets.truncate(smokeSecrets.redact(e.cmd).text, 90)}\` corre un guion que no nombra: no sé si simuló el servidor.`);
