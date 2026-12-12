@@ -969,3 +969,19 @@ test('T24 ComandoSinRuta_Posix_PathDeFabricaYNoEjecutables @fix-T-773', () => {
   assert.deepEqual(programaDe('tool', ctx({ PATH: '/opt/a:/opt/b' }, new Set(['/opt/b/tool']))), { programa: '/opt/b/tool' });
   assert.deepEqual(programaDe('node.exe', ctx({ PATH: '/opt/a' })), { motivo: '«node.exe» no está en el PATH (un comando sin ruta no se busca en el repo)' });
 });
+
+// T-774: una acción de después del Arranque sin «frena si falla» que falla quedaba sólo en el registro: el aviso de
+// complete-step salía por la salida de error, y el Arranque la descartaba al cerrar bien.
+// 🔴 Falla con: `start` listo sin el renglón ⚠️ de la acción entre sus acciones.
+test('T-774 DespuesDelArranque_SinFrenar_ElAvisoSeVeAlArrancar', () => {
+  const E = entorno();
+  const tree = perfil({ 'despues-avisa': conAcciones('improvement', 'despues-avisa', 'Despues avisa', { 'start.after': [a('exit-one')] }) });
+  elegir({ casa: E.casa, dir: E.dir, tree, nombre: 'Despues avisa' });
+  const r = E.arrancar('s-t774');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.ready, true, r.stdout);
+  // la salida corta del arranque las trae como `acciones`
+  assert.ok((out.acciones || []).some((l) => /^⚠️\s+acción extra .*exit one/i.test(l)), r.stdout);
+  assert.ok(E.leer('s-t774').stepsCompleted.includes('start'), 'el Arranque cerró');
+});

@@ -234,11 +234,75 @@ pasa  "T4cl · archivo con un punto y otra extensión" "dotnet ef database updat
 # un archivo de base en una carpeta con punto sigue siendo archivo (en main pasaba); un servidor con dominio no
 pasa  "T4cm · archivo de base en una carpeta con punto" "dotnet ef database update --connection \"Data Source=MyApp.Data\\app.db\""
 pasa  "T4cn · archivo de base en una carpeta que empieza con punto" "dotnet ef database update --connection \"Data Source=.config\\app.sqlite\""
-pasa  "T4co · archivo .mdf en una carpeta con punto" "sqlcmd -S 'c.d\\x.mdf' -Q \"select 1\""
+# T-881: en la bandera de servidor no hay archivos (sqlcmd no abre uno por -S); el archivo, en la clave Data Source
+frena "T4co · lo que parece un archivo .mdf en la bandera de servidor es un servidor desconocido" "sqlcmd -S 'c.d\\x.mdf' -Q \"select 1\""
+pasa  "T4co2 · archivo .mdf en una carpeta con punto, por Data Source" "dotnet ef database update --connection \"Data Source=c.d\\x.mdf\""
 frena "T4cp · producción con instancia que termina en .mdf" "sqlcmd -S '$PROD\\inst.mdf' -Q \"select 1\""
 pasa  "T4cq · archivo con otra extensión en una carpeta con punto" "dotnet ef database update --connection \"Data Source=MyApp.Data\\app.parquet\""
 pasa  "T4cr · archivo con espacio en una carpeta con punto, por cadena" "dotnet ef database update --connection \"Data Source=MyApp.Data\\my app.db;Database=a\""
 frena "T4cs · producción con una instancia con espacio, por cadena" "dotnet ef database update --connection \"Server=$PROD\\my inst.db;Database=a\""
+# T-894: una extensión rara no es un final de red (los de país son los reales), ni dos puntos con una extensión de base
+# adentro o un número al final
+pasa  "T4ct · archivo con una extensión de dos letras que no es un país" "dotnet ef database update --connection \"Data Source=data\\app.kv\""
+pasa  "T4cu · archivo con una extensión de base adentro" "dotnet ef database update --connection \"Data Source=data\\app.db.zip\""
+pasa  "T4cv · archivo que termina en un número" "dotnet ef database update --connection \"Data Source=data\\app.1.2\""
+pasa  "T4cw · archivo con una extensión que también es de país" "dotnet ef database update --connection \"Data Source=data\\notes.md\""
+frena "T4cx · servidor sin puntos con un dominio de país detrás de la barra" "sqlcmd -S 'sqlprod01\\db.contoso.in' -Q \"select 1\""
+# T-900: un archivo con espacio en una carpeta intermedia, por cadena
+pasa  "T4cy · archivo con espacio en una carpeta intermedia" "dotnet ef database update --connection \"Data Source=data\\Sub Dir\\app.db;Database=a\""
+frena "T4cz · producción con instancia y espacio, varias barras" "dotnet ef database update --connection \"Server=$PROD\\inst foo\\x.db;Database=a\""
+# T-902: sin comillas, el cliente recibe el servidor como lo deja el shell (la barra se come)
+pasa  "T4da · el de prueba escrito con la barra de escape, sin comillas" "sqlcmd -S acme\\-${STAGING#acme-} -Q \"select 1\""
+frena "T4db · el de prueba con la barra entre comillas es servidor con instancia" "sqlcmd -S 'acme-sql\\-${STAGING#acme-sql-}' -Q \"select 1\""
+frena "T4dc · producción con instancia y tres barras sin comillas" "sqlcmd -S $PROD\\\\\\inst -Q \"select 1\""
+# T-890: el --server de firewall-rule en una variable que el mismo comando define
+pasa  "T4dd · firewall-rule con el servidor de prueba en una variable" "X=acme-sql-staging; az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+pasa  "T4de · firewall-rule con el servidor de prueba en una variable entre comillas" "X=acme-sql-staging; az sql server firewall-rule delete --server \"\${X}\" -g r -n myrule"
+frena "T4df · firewall-rule con producción en una variable" "X=acme-sql; az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4dg · firewall-rule con una variable sin definir" "az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4dh · firewall-rule con una variable que sale de una sustitución" "X=acme-sql-staging; X=\$(cat f); az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+pasa  "T4di · firewall-rule con --server=\$X pegado" "X=acme-sql-staging; az sql server firewall-rule create --server=\$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4dj · firewall-rule con --server=\$X pegado y producción" "X=acme-sql; az sql server firewall-rule create --server=\$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+pasa  "T4dk · firewall-rule con -s \$X y la variable exportada" "export X=acme-sql-staging; az sql server firewall-rule create -s \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+# la variable sólo vale asignada antes del az, en este mismo shell: si no, az usa la del entorno
+frena "T4dl · firewall-rule con la variable asignada después del az" "az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4; X=acme-sql-staging"
+frena "T4dm · firewall-rule con la variable como prefijo del az" "X=acme-sql-staging az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4dn · firewall-rule con la variable asignada en un subshell" "(X=acme-sql-staging); az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4do · firewall-rule con la variable borrada antes" "X=acme-sql-staging; unset X; az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4dp · firewall-rule con la variable cambiada por una función" "X=acme-sql-staging; f() { X=acme-sql; }; f; az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4dq · firewall-rule con la variable leída de un archivo" "X=acme-sql-staging; read X < f; az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4dr · firewall-rule con un source antes" "X=acme-sql-staging; source f; az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4ds · servidor sin puntos con un dominio de país en mayúsculas detrás de la barra" "sqlcmd -S 'sqlprod01\\db.contoso.IN' -Q \"select 1\""
+# el servidor de la variable es el que tenía al correr el az, no la última asignación del comando
+frena "T4dt · firewall-rule con producción en la variable y otra asignación después del az" "X=acme-sql; az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4; X=acme-sql-staging"
+frena "T4du · firewall-rule con producción en la variable y otra como prefijo del az" "X=acme-sql; X=acme-sql-staging az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4dw · firewall-rule con IFS cambiado antes (el shell parte la variable)" "IFS=g; X=acme-sql-staging; az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4dx · firewall-rule con una variable especial del shell (cambia sola)" "RANDOM=acme-sql-staging; az sql server firewall-rule create --server \$RANDOM -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+# lo que el shell de afuera ya expandió (eval, bash -c) o una palabra con comillas no se lee como variable ni se des-escapa
+frena "T4dy · firewall-rule dentro de un eval con comillas dobles" "X=acme-sql; eval \"X=acme-sql-staging; az sql server firewall-rule delete --server \$X -g r -n m\""
+frena "T4dz · la misma palabra suelta en otro lado no des-escapa la del -S con comillas" "sqlcmd -S acme-sql\"\\\\\"-${STAGING#acme-sql-} -Q x acme-sql\\-${STAGING#acme-sql-}"
+frena "T4ea · otra asignación antes del az que puede fallar" "X=acme-sql; UID=5 && X=acme-sql-staging; az sql server firewall-rule delete --server \$X -g r -n m"
+frena "T4eb · una variable en minúsculas (puede ser especial de zsh)" "srv=acme-sql-staging; az sql server firewall-rule delete --server \$srv -g r -n m"
+frena "T4ec · servidor con un final de país que también es extensión, delante de la barra" "sqlcmd -S 'sql.acme.pl\\app.db' -Q \"select 1\""
+frena "T4ed · lo de detrás de la barra con un puerto no es archivo" "sqlcmd -S 'acme-sql\\x.kv,1433' -Q \"select 1\""
+# un blanco que el shell no toma como blanco (retorno de carro, espacio duro) pega dos asignaciones: la segunda no corre
+frena "T4ee · asignaciones separadas por un retorno de carro" $'X=acme-sql;\rX=acme-sql-staging; az sql server firewall-rule delete --server $X -g r -n m'
+frena "T4ef · export con un espacio duro" $'X=acme-sql; export\xc2\xa0X=acme-sql-staging; az sql server firewall-rule delete --server $X -g r -n m'
+frena "T4eg · la bandera escrita con comillas, con otro valor entre comillas" "sqlcmd -S acme-sql\\-${STAGING#acme-sql-} -\"S\" 'acme-sql\\-${STAGING#acme-sql-}' -Q \"select 1\""
+# un segundo -S escondido (con comillas, una barra, llaves o detrás de una redirección) hace que no se des-escape
+frena "T4eh · segundo -S escrito entre comillas y pegado a su valor" "sqlcmd -S acme-sql\\-staging,1433 \"-S\"'acme-sql\\-staging,1433' -Q x"
+frena "T4ei · segundo -S con una barra delante" "sqlcmd -S acme-sql\\-staging,1433 \\-S'acme-sql\\-staging,1433' -Q x"
+frena "T4ej · segundo -S detrás de una redirección" "sqlcmd -S acme-sql\\-staging,1433 -S 2>/dev/null 'acme-sql\\-staging,1433' -Q x"
+frena "T4ek · segundo -S armado con llaves" "sqlcmd -S acme-sql\\-staging,1433 {-S,'acme-sql\\-staging,1433'} -Q x"
+frena "T4el · firewall-rule con una variable entera de zsh" "LINES=acme-sql-staging; az sql server firewall-rule delete --server \$LINES -g r -n m"
+# el des-escape es sólo del shell POSIX: PowerShell, perl y ruby no se comen la barra y el programa recibe servidor\instancia
+frena "T4em · la barra de escape dentro de pwsh -c" "pwsh -c 'sqlcmd -S acme-sql\\-staging -Q x'"
+frena "T4en · la barra de escape dentro de perl -e" "perl -e 'system qw( sqlcmd -S acme-sql\\-staging,1433 -Q x )'"
+frena "T4eo · la barra de escape dentro de ruby -e" "ruby -e 'exec *%w( sqlcmd -S acme-sql\\-staging,1433 -Q x )'"
+# el des-escape es sólo del comando escrito: en un heredoc el que consume puede ser PowerShell por ssh o un guion de pwsh
+frena "T4ep · heredoc a PowerShell por ssh con la barra de escape" $'ssh winbox powershell -Command - <<\'EOF\'\nsqlcmd -S acme-sql\\-'"${STAGING#acme-sql-}"$' -Q x\nEOF'
+frena "T4eq · guion de pwsh escrito con un heredoc y corrido por ruta" $'cat > /tmp/x <<\'EOF\'\n#!/usr/bin/env pwsh\nsqlcmd -S acme-sql\\-'"${STAGING#acme-sql-}"$' -Q x\nEOF\nchmod +x /tmp/x; /tmp/x'
+pasa  "T4dv · firewall-rule con la variable reasignada a la de prueba antes del az" "X=acme-sql; X=acme-sql-staging; az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
 pasa  "T4ay · la IP en una variable entre comillas antes del -s no productivo" "az sql server firewall-rule create -g ACME --start-ip-address \"\$IP\" --end-ip-address \"\$IP\" -s acme-sql-staging -n abrir"
 # 6.3 · T11 y T12: el borrado de un servidor o de una base de producción ya frenaba; se fija. La sentencia de borrado se
 # arma por partes: escrita entera, el freno general corta el comando que corre esta suite.
@@ -1366,6 +1430,134 @@ pasa  "G1 SqlcmdSeparador_Pasa" "sqlcmd -S localhost -s '|' -Q \"select 1\""
 frena "G1 SqlcmdSeparadorContraProduccion_Frena" "sqlcmd -S $PROD -s '|' -Q \"select 1\""
 frena "G1 SqlcmdSeparadorAntesDelServidor_Frena" "sqlcmd -s '|' -S $PROD -Q \"select 1\""
 frena "G1 InvokeSqlcmdSinDistinguir_SigueFrenando" "pwsh -c 'Invoke-Sqlcmd -serverinstance \$h -Query \"select 1\"'"
+# T-855 · la tubería con nombre (`np:\\<servidor>\pipe\sql\query`, o sin el prefijo `\\<servidor>\pipe\…`) llega al
+# servidor que nombra, y se juzga ese servidor. La local (`np:\\.\pipe\…`, la de LocalDB) no se juzga.
+# 🔴 Falla con: las varias barras de la tubería leídas como la ruta de un archivo, que se descarta como inofensiva.
+frena "G1 NamedPipeToProduction_Blocks" "sqlcmd -S 'np:\\\\$PROD\\pipe\\sql\\query' -Q \"select 1\""
+frena "G1 NamedPipeUppercasePrefix_Blocks" "sqlcmd -S 'NP:\\\\$PROD\\pipe\\sql\\query' -Q \"select 1\""
+frena "G1 NamedPipeShortName_Blocks" "sqlcmd -S 'np:\\\\acme-sql\\pipe\\sql\\query' -Q \"select 1\""
+frena "G1 NamedPipeUnquotedDoubledSlashes_Blocks" "sqlcmd -S np:\\\\\\\\$PROD\\\\pipe\\\\sql\\\\query -Q \"select 1\""
+frena "G1 NamedPipeWithoutPrefix_Blocks" "sqlcmd -S '\\\\$PROD\\pipe\\sql\\query' -Q \"select 1\""
+frena "G1 NamedPipeConnectionString_Blocks" "dotnet ef database update --connection \"Server=np:\\\\$PROD\\pipe\\sql\\query;Database=a\""
+frena "G1 NamedPipeServerVariable_Blocks" "SQLCMDSERVER='np:\\\\$PROD\\pipe\\sql\\query' sqlcmd -Q \"select 1\""
+pasa  "G1 NamedPipeLocalDot_Passes" "sqlcmd -S 'np:\\\\.\\pipe\\sql\\query' -Q \"select 1\""
+pasa  "G1 NamedPipeLocalhost_Passes" "sqlcmd -S 'np:\\\\localhost\\pipe\\sql\\query' -Q \"select 1\""
+pasa  "G1 NamedPipeLocalDb_Passes" "sqlcmd -S 'np:\\\\.\\pipe\\LOCALDB#1A2B3C4D\\tsql\\query' -Q \"select 1\""
+pasa  "G1 NamedPipeLocalWithoutPrefix_Passes" "sqlcmd -S '\\\\.\\pipe\\sql\\query' -Q \"select 1\""
+pasa  "G1 NamedPipeToStaging_Passes" "sqlcmd -S 'np:\\\\$STAGING\\pipe\\sql\\query' -Q \"select 1\""
+pasa  "G1 NamedPipeLocalConnectionString_Passes" "dotnet ef database update --connection \"Server=np:\\\\.\\pipe\\sql\\query;Database=a\""
+# T-914 · una redirección entre la bandera y su valor: el shell la saca y le entrega al cliente `-S <servidor>`.
+# 🔴 Falla con: la redirección leída como el valor de `-S` (parece un archivo y pasa) y el servidor de verdad suelto.
+frena "G1 RedirectBetweenFlagAndValue_Blocks" "sqlcmd -S 2>/dev/null $PROD -Q \"select 1\""
+frena "G1 SpacedRedirectBetweenFlagAndValue_Blocks" "sqlcmd -S 2> /dev/null $PROD -Q \"select 1\""
+frena "G1 InputRedirectBetweenFlagAndValue_Blocks" "sqlcmd -S </dev/null $PROD -Q \"select 1\""
+frena "G1 BothStreamsRedirectBetweenFlagAndValue_Blocks" "sqlcmd -S &>/dev/null $PROD -Q \"select 1\""
+frena "G1 GluedValueThenRedirect_Blocks" "sqlcmd -S$PROD>/dev/null -Q \"select 1\""
+pasa  "G1 RedirectBetweenFlagAndStaging_Passes" "sqlcmd -S 2>/dev/null $STAGING -Q \"select 1\""
+pasa  "G1 DuplicatedStreamBetweenFlagAndStaging_Passes" "sqlcmd -S 2>&1 $STAGING -Q \"select 1\""
+# T-916 · una segunda bandera de servidor que el shell arma y el lector no ve: con un señuelo delante (`-S localhost`)
+# el cliente toma el último servidor. También las formas que el cliente acepta: `/S`, una abreviatura, otra caja.
+# 🔴 Falla con: el freno juzga sólo el señuelo, o lee la bandera únicamente como está escrita en su lista.
+frena "G1 HiddenFlagFromEmptyVariable_Blocks" "sqlcmd -S localhost \$E-S '$PROD\\inst' -Q \"select 1\""
+frena "G1 HiddenFlagFromEmptyQuotes_Blocks" "sqlcmd -S localhost -\$\"\"S '$PROD\\inst' -Q \"select 1\""
+frena "G1 HiddenFlagFromPositionalArgs_Blocks" "sqlcmd -S localhost \$@-S '$PROD\\inst' -Q \"select 1\""
+frena "G1 HiddenFlagFromGlob_Blocks" "sqlcmd -S localhost -[S] '$PROD\\inst' -Q \"select 1\""
+frena "G1 HiddenFlagFromBraces_Blocks" "sqlcmd -S localhost -{S,Q} $PROD"
+frena "G1 HiddenFlagFromSubstitution_Blocks" "sqlcmd -S localhost -\$(true)S $PROD -Q \"select 1\""
+frena "G1 HiddenFlagEscaped_Blocks" "sqlcmd -S localhost \\-S $PROD -Q \"select 1\""
+frena "G1 WindowsSlashFlag_Blocks" "sqlcmd -S localhost /S '$PROD\\inst' -Q \"select 1\""
+frena "G1 ArgparseAbbreviation_Blocks" "mssql-cli -S localhost --serve $PROD -Q \"select 1\""
+frena "G1 SqlpackageUppercaseFlag_Blocks" "sqlpackage /Action:Publish /tsn:localhost /TSN:$PROD"
+frena "G1 SqlpackageDashFlag_Blocks" "sqlpackage /a:Publish /tsn:localhost -TargetServerName:$PROD"
+frena "G1 PowerShellParameterPrefix_Blocks" "pwsh -c 'Invoke-Sqlcmd -ServerInstance localhost -ServerI $PROD -Query x'"
+pasa  "G1 PasswordInVariable_Passes" "sqlcmd -S localhost -U sa -P \$PASS -Q \"select 1\""
+pasa  "G1 InputFileUnderVariable_Passes" "sqlcmd -S localhost -i \"\$DIR/q.sql\""
+pasa  "G1 InputFileStartingWithS_Passes" "sqlcmd -S localhost -i /Scripts/x.sql"
+pasa  "G1 QueryFromSubstitution_Passes" "sqlcmd -S localhost -Q \"\$(cat q.sql)\""
+pasa  "G1 SqlpackageDashFlagToStaging_Passes" "sqlpackage -a:Publish -tsn:$STAGING -SourceFile:x.dacpac"
+# T-920 · el comando que va entre comillas a otro programa que lo corre (ssh, cmd /c, script -c, su -c, watch, un shell
+# dentro de un contenedor) se lee como un texto escondido, sin des-escapar la barra: del otro lado puede no comérsela.
+# 🔴 Falla con: el comando entero en una sola palabra que el freno no mira.
+frena "G1 SshQuotedCommand_Blocks" "ssh winhost 'sqlcmd -S $PROD\\inst -Q x'"
+frena "G1 SshQuotedCommandAfterOptions_Blocks" "ssh -p 22 winhost 'sqlcmd -S $PROD -Q x'"
+frena "G1 SshClientWithoutServer_Blocks" "ssh winhost sqlcmd -Q x"
+frena "G1 CmdSlashC_Blocks" "cmd /c \"sqlcmd -S $PROD\\inst -Q x\""
+frena "G1 ScriptDashC_Blocks" "script -q -c \"sqlcmd -S $PROD -Q x\" /dev/null"
+frena "G1 SuDashC_Blocks" "su - deploy -c \"sqlcmd -S $PROD -Q x\""
+frena "G1 WatchQuoted_Blocks" "watch -n 5 'sqlcmd -S $PROD -Q x'"
+frena "G1 ShellInsideContainer_Blocks" "docker exec db sh -c 'sqlcmd -S $PROD -Q x'"
+pasa  "G1 SshQuotedStaging_Passes" "ssh winhost 'sqlcmd -S $STAGING\\inst -Q x'"
+pasa  "G1 SshPlainCommand_Passes" "ssh -i ~/.ssh/k winhost 'df -h'"
+pasa  "G1 CmdToStaging_Passes" "cmd /c \"sqlcmd -S $STAGING -Q x\""
+# Y lo escondido adentro de lo escondido (un `bash -c` dentro de otro, de un ssh o de un eval), el ssh detrás de otro
+# lanzador y el cliente con `.exe`.
+# 🔴 Falla con: se mira un solo nivel de texto escondido, ssh sólo al principio del tramo, el cliente sin `.exe`.
+frena "G1 NestedShellInShell_Blocks" "bash -c \"bash -c 'sqlcmd -S $PROD -Q x'\""
+frena "G1 ShellInsideSsh_Blocks" "ssh winhost \"bash -c 'sqlcmd -S $PROD -Q x'\""
+frena "G1 EvalOfSsh_Blocks" "eval \"ssh winhost 'sqlcmd -S $PROD -Q x'\""
+frena "G1 SshBehindSshpass_Blocks" "sshpass -p x ssh winhost 'sqlcmd -S $PROD -Q x'"
+frena "G1 SshBehindXargs_Blocks" "xargs -I{} ssh {} 'sqlcmd -S $PROD -Q x'"
+frena "G1 ClientWithExeSuffix_Blocks" "sqlcmd.exe -S $PROD -Q x"
+pasa  "G1 NestedShellToStaging_Passes" "bash -c \"bash -c 'sqlcmd -S $STAGING -Q x'\""
+pasa  "G1 ClientWithExeSuffixToStaging_Passes" "sqlcmd.exe -S $STAGING -Q x"
+# La bandera escondida también con el valor pegado, desde el valor por defecto de una variable, una sustitución o una
+# variable que el mismo comando define; `bash -lc`/`sh -ce` y las opciones de ssh después del servidor. Y lo que tiene
+# que seguir pasando: dos variables con una barra o un guion en el medio, `-S$S` con la variable definida, una variable
+# del otro lado de un `docker exec … bash -c`, un archivo en la raíz que empieza con S.
+# 🔴 Falla con: la bandera escondida probada sólo sola, un comodín que pone las letras de la bandera, el `-c` exacto.
+frena "G1 HiddenFlagGluedValue_Blocks" "sqlcmd -S localhost \$E-S$PROD -Q \"select 1\""
+frena "G1 HiddenFlagEscapedGluedValue_Blocks" "sqlcmd -S localhost \\-S$PROD -Q \"select 1\""
+frena "G1 HiddenFlagFromDefaultValue_Blocks" "sqlcmd -S localhost \${x:--S} $PROD -Q \"select 1\""
+frena "G1 HiddenFlagFromEcho_Blocks" "sqlcmd -S localhost \$(echo -S) $PROD -Q \"select 1\""
+frena "G1 HiddenFlagFromDefinedVariable_Blocks" "F=-S; sqlcmd -S localhost \$F $PROD -Q \"select 1\""
+frena "G1 HiddenFlagWordTooBigToMeasure_Blocks" "sqlcmd -S localhost -{a..z}{a..z}{a..z}{a..z}"
+frena "G1 ShellLoginCommand_Blocks" "bash -lc 'sqlcmd -S $PROD -Q x'"
+frena "G1 ShellCommandWithErrexit_Blocks" "docker exec db sh -ce 'sqlcmd -S $PROD -Q x'"
+frena "G1 ShellOptionWithValueBeforeCommand_Blocks" "docker exec db bash -o pipefail -c 'sqlcmd -S $PROD -Q x'"
+frena "G1 SshOptionAfterHost_Blocks" "ssh winhost -t 'sqlcmd -S $PROD -Q x'"
+frena "G1 CmdDoubleSlashFromGitBash_Blocks" "cmd //c \"sqlcmd -S $PROD -Q x\""
+frena "G1 CmdJoinedSwitches_Blocks" "cmd /q/c \"sqlcmd -S $PROD -Q x\""
+pasa  "G1 MigrationLoopWithTwoVariables_Passes" "for f in a.sql b.sql; do sqlcmd -S localhost -i \"\$DIR/\$f\"; done"
+pasa  "G1 DatabaseNameWithTwoVariables_Passes" "sqlcmd -S localhost -d \"\$APP-\$ENV\" -Q \"select 1\""
+pasa  "G1 GluedServerVariableDefinedLocal_Passes" "S=localhost; sqlcmd -S\$S -Q x"
+pasa  "G1 SqlpackageGluedVariableDefinedLocal_Passes" "S=localhost; sqlpackage /a:Publish /sf:x.dacpac /tsn:\$S /tdn:x"
+pasa  "G1 ContainerPasswordVariable_Passes" "docker exec sql1 bash -c '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"\$SA_PASSWORD\" -C -Q \"select 1\"'"
+pasa  "G1 RootFileStartingWithS_Passes" "sqlcmd -S localhost -i /Seed.sql"
+pasa  "G1 RedirectGluedToLocalValue_Passes" "sqlcmd -S localhost>/dev/null -Q \"select 1\""
+pasa  "G1 SshOptionAfterHostPlain_Passes" "ssh winhost -t 'ls -la'"
+# Lo que encontró el pase: el `-c` con opciones detrás (`bash -c -- '…'`), otros lanzadores, la letra de la opción
+# armada por una sustitución, el valor de `-S` en una sustitución sin comillas, `/S` detrás de una opción sin valor.
+# Y lo que sigue pasando: un valor por defecto que empieza con S, un programa que lee texto, un comodín de archivos.
+# 🔴 Falla con: el texto de `-c` tomado de la palabra de al lado, la letra de la bandera exigida a la vista.
+frena "G1 ShellCommandAfterDoubleDash_Blocks" "bash -c -- 'sqlcmd -S $PROD -Q x'"
+frena "G1 ShellCommandAfterOption_Blocks" "bash -c -e 'sqlcmd -S $PROD -Q x'"
+frena "G1 AnsibleAdHocCommand_Blocks" "ansible all -m shell -a 'sqlcmd -S $PROD -Q x'"
+frena "G1 TmuxSessionCommand_Blocks" "tmux new-session -d 'sqlcmd -S $PROD -Q x'"
+frena "G1 GcloudSshCommand_Blocks" "gcloud compute ssh vm --command='sqlcmd -S $PROD -Q x'"
+frena "G1 OptionLetterFromSubstitution_Blocks" "sqlcmd -S localhost -\$(echo S) $PROD -Q x"
+frena "G1 OptionLetterFromDefaultValue_Blocks" "sqlcmd -S localhost -\${E:-S} $PROD -Q x"
+frena "G1 ServerValueFromSubstitution_Blocks" "sqlcmd -S localhost -S \$(cat /tmp/h) -Q x"
+frena "G1 WindowsSlashAfterFlagWithoutValue_Blocks" "sqlcmd -S localhost -E /S$PROD -Q x"
+pasa  "G1 DefaultValueStartingWithS_Passes" "sqlcmd -S localhost -d \"\${DB:-Staging}\""
+pasa  "G1 SubstitutionWithOtherProgramFlag_Passes" "sqlcmd -S localhost -Q \"\$(sort -S 1M q.txt)\""
+pasa  "G1 TextToolNamingClient_Passes" "grep sqlcmd *Setup*.sql"
+pasa  "G1 FileGlobStartingWithS_Passes" "sqlcmd -S localhost -i *Setup*.sql"
+pasa  "G1 BcpDataFileInRoot_Passes" "bcp t in /Sdata.dat -S localhost -f /Schema.fmt -c"
+# T-881 · lo que sale de la bandera de servidor, de SQLCMDSERVER o de la clave Server de una cadena de conexión nunca es
+# un archivo: con una barra es un servidor con su instancia. La clave Data Source sigue pudiendo nombrar un archivo.
+# 🔴 Falla con: `<servidor>\-sql.<final largo>` leído como «carpeta\archivo» y descartado como inofensivo.
+LONG_TLD_HOST="${PROD%%.*}.xyz"
+ESCAPED_LONG_TLD="${LONG_TLD_HOST/-/\\-}"
+frena "G1 ServerFlagNeverFile_Quoted_Blocks" "sqlcmd -S '$ESCAPED_LONG_TLD' -Q \"select 1\""
+frena "G1 ServerFlagNeverFile_DoubleQuoted_Blocks" "sqlcmd -S \"$ESCAPED_LONG_TLD\" -Q \"select 1\""
+frena "G1 ServerFlagNeverFile_Unquoted_Blocks" "sqlcmd -S $ESCAPED_LONG_TLD -Q \"select 1\""
+frena "G1 ServerKeyNeverFile_Blocks" "dotnet ef database update --connection \"Server=$ESCAPED_LONG_TLD;Database=a\""
+frena "G1 SqlcmdServerVariableNeverFile_Blocks" "SQLCMDSERVER='$ESCAPED_LONG_TLD' sqlcmd -Q \"select 1\""
+frena "G1 ServerWithDottedInstance_Blocks" "sqlcmd -S '${PROD%%.*}\\inst.v2' -Q \"select 1\""
+frena "G1 ServerFlagWindowsPath_Blocks" "sqlcmd -S 'C:\\data\\app.db' -Q \"select 1\""
+pasa  "G1 DataSourceStillNamesFile_Passes" "dotnet ef database update --connection \"Data Source=data\\app.xyz\""
+pasa  "G1 LocalhostWithDottedInstance_Passes" "sqlcmd -S 'localhost\\inst.v2' -Q \"select 1\""
+pasa  "G1 LocalDbInstance_Passes" "sqlcmd -S '(localdb)\\MSSQLLocalDB' -Q \"select 1\""
 # La carpeta de estado del arnés: borrarla esconde a la vez el estado de las reglas y el registro de producción.
 # 🔴 Falla con: sólo los archivos de la carpeta protegidos, y no la carpeta entera.
 frena "G1 CarpetaDeEstado_Borrarla_Frena" "rm -rf ~/.tycon/state"

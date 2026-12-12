@@ -12,6 +12,26 @@ const { computeDeepReviewGate } = require('./pipeline-deep-review.js');
 const { conModelosDeLaCorrida } = require('./pipeline-models.js');
 const { deepReviewAlwaysPaths, runSizeLib } = require('./pipeline-risk.js');
 
+/**
+ * Las corridas de pruebas anotadas del camino corto (`marker.js adhoc test`), una por repo, para el revisor de pruebas:
+ * en el camino corto no hay `tests-result.json` del portón, y la evidencia es ésta. Se lee como el freno de guardar
+ * (save-brake.js frenoDeLasPruebas): `conCodigo` con su misma cuenta de código, que es la que pide corrida; con un solo
+ * repo, la corrida general (también la anota `--repo`); con varios, la de cada repo. `vigente` dice si la huella de la
+ * corrida es la de lo que se guarda; sin corrida, `corrida: null`.
+ */
+function pruebasDelCarril(a, base, repos, medida) {
+  const { archivos } = base.cuentaDelCarril(a, { medida });
+  const varios = base.reposDelCarril(a).length > 1;
+  return repos.map((repo) => {
+    const conCodigo = archivos.some((f) => f.startsWith(repo + path.sep));
+    const clave = Object.keys((a && a.pruebasPorRepo) || {}).find((k) => base.mismoRepo(k, repo));
+    const p = varios ? (clave ? a.pruebasPorRepo[clave] : null) : a && a.pruebas;
+    if (!p) return { repo, conCodigo, corrida: null };
+    const huella = varios ? base.huellaDelCarril(a, medida, { repo }) : base.huellaDelCarril(a, medida);
+    return { repo, conCodigo, corrida: { comando: p.comando, codigo: p.codigo, cuantas: p.cuantas == null ? null : p.cuantas, at: p.at, vigente: !!p.huella && p.huella === huella && base.huellaCompleta(huella) } };
+  });
+}
+
 // ── --adhoc: los revisores y el pase del camino rápido ──
 // Sin corrida, con el carril firmado de la sesión. `advisors` arma los archivos con los del carril y el diff de cada
 // repo contra su base, mide contra el primer repo del carril (o `--repo`), y guarda el `expected` y la hora en el
@@ -50,9 +70,10 @@ function cmdRevisoresDelCarril(cmd, args) {
     set.files = files;
     set.repo = repo;
     set.adhoc = true;
+    set.pruebas = pruebasDelCarril(io.readAdhoc(dir, sid), base, repos, medida);
     // la huella de lo que van a ver los revisores: si cambia antes de contarlos, lo que miraron ya no es lo que se guarda
     escribir({ revisoresEsperados: { expected: set.all, desde: new Date().toISOString(), repo, huella: base.huellaDelCarril(io.readAdhoc(dir, sid)) } });
-    set.nota = 'camino rápido: lanzá los revisores de `all` y después `pipeline.js check-count --adhoc`.';
+    set.nota = 'camino rápido: lanzá los revisores de `all` y después `pipeline.js check-count --adhoc`. Al de pruebas pasale `pruebas`: en el camino corto es su evidencia, no .advisors/tests-result.json.';
     salidaGrande(JSON.stringify(set, null, 2) + '\n', 0);
     return;
   }

@@ -2253,3 +2253,42 @@ test('T2 OwnerApprovalRecord_ClickDeModo_SeAnota @story-9.5 @ac-2 @ac-22', () =>
   assert.deepStrictEqual(registrosDe({ ...evento({ [conSello]: 'Mejora' }), tool_response: { answers: { [conSello]: 'Mejora' }, afkTimeoutMs: 1 } }, { ahora: AHORA }), []);
   assert.deepStrictEqual(oa.selloDeModo(conSello), { sello: 'modo de trabajo · sesión ses-a · código 0123456789ab', tarea: null, sesion: 'ses-a', codigo: '0123456789ab' });
 });
+
+// Una sola vía por firma (T-864): con la firma ya en la lista de la coordinadora, un «aprobado» escrito en esta pestaña
+// que no vale dice que va por el cuadro de ella, no «mostrale la pregunta», que contradice al freno. Sin la lista, el
+// motivo de siempre. 🔴 Falla con: buscar sin `enLaLista`, que deja el motivo del lector de la transcripción.
+test('Buscar_FirmaEnLaLista_ElAprobadoEscritoDiceLaCoordinadora — @fix-T-864', (t) => {
+  const casa = casaNueva(t);
+  oa.anotar(casa, mensaje('aprobado', hace(1)));
+  const MOSTRALE = { ok: false, motivo: 'lo último que dijo el agente antes del «aprobado» no trae la pregunta entera, sólo su sello: mostrale la pregunta tal cual la armó el freno' };
+  const enLista = oa.buscar({ casa, sesion: 'ses-a', cuadro: CUADRO, ahora: AHORA, validar: () => MOSTRALE, enLaLista: true });
+  assert.ok(!enLista.ok);
+  assert.ok(enLista.motivo.includes(oa.VA_POR_LA_COORDINADORA), enLista.motivo);
+  assert.doesNotMatch(enLista.motivo, /mostrale/);
+  const fuera = oa.buscar({ casa, sesion: 'ses-a', cuadro: CUADRO, ahora: AHORA, validar: () => MOSTRALE });
+  assert.match(fuera.motivo, /mostrale la pregunta/);
+  // ni uno que validaría: con la firma en la lista, la vía es el cuadro de la coordinadora (una sola vía)
+  const valido = oa.buscar({ casa, sesion: 'ses-a', cuadro: CUADRO, ahora: AHORA, validar: SIEMPRE, enLaLista: true });
+  assert.ok(!valido.ok);
+  assert.strictEqual(valido.motivo, oa.VA_POR_LA_COORDINADORA);
+  // el «aprobado» escrito en la pestaña de la coordinadora sigue valiendo
+  const enLaCoord = casaNueva(t);
+  oa.anotar(enLaCoord, { ...mensaje('aprobado', hace(1), 'ses-b'), herramienta: COORD });
+  procesoDeLaSesion(enLaCoord);
+  assert.ok(oa.buscar({ casa: enLaCoord, sesion: 'ses-a', cuadro: CUADRO, coordinadora: 'ses-b', ahora: AHORA, validar: SIEMPRE, arbol: ARBOL_COORD, enLaLista: true }).ok);
+  // sin nada anotado, el motivo nombra el click de la coordinadora, no un «aprobado» tuyo
+  const vacia = oa.buscar({ casa: casaNueva(t), sesion: 'ses-a', cuadro: CUADRO, ahora: AHORA, validar: SIEMPRE, enLaLista: true });
+  assert.match(vacia.motivo, /click del dueño en el cuadro de la coordinadora/);
+  assert.doesNotMatch(vacia.motivo, /«aprobado» tuyo/);
+  // un click propio de esta firma que no vale dice su motivo: el de la lista no lo tapa (del pase de T-864)
+  const conClick = casaNueva(t);
+  oa.anotar(conClick, mensaje('aprobado', hace(2)));
+  oa.anotar(conClick, { ...click('toolu_9', hace(1)), pregunta: CUADRO.pregunta });
+  const r = oa.buscar({ casa: conClick, sesion: 'ses-a', cuadro: CUADRO, ahora: AHORA, validar: () => ({ ok: false, motivo: 'un gancho contestó el cuadro' }), enLaLista: true });
+  assert.ok(!r.ok);
+  assert.match(r.motivo, /un gancho contestó el cuadro/);
+  // la coordinadora que pide ella la firma de otra sesión firma también con su «aprobado» escrito
+  const coord = casaNueva(t);
+  oa.anotar(coord, mensaje('aprobado', hace(1), 'ses-b'));
+  assert.ok(oa.buscar({ casa: coord, sesion: 'ses-b', destino: 'ses-a', cuadro: CUADRO, coordinadora: 'ses-b', ahora: AHORA, validar: SIEMPRE, enLaLista: true }).ok);
+});

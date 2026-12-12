@@ -617,21 +617,9 @@ function isUiStory(content, fm, repoRoot) {
 // Con número único la clave es el número: el nombre de siempre. Una story exenta se nombra con su número, como en la
 // matriz. Si la clave no se puede calcular, tira. La matriz entera no hace falta para esto, y tarda: lee el registro de los
 // portones, recorre las historias del repo y llama a git; en una máquina con mucha historia pasaba de los dos minutos.
+// Vive en lib/qa-dir.js: la foto del pedido (save-ok.js) también la usa, y no carga este archivo entero.
 function qaPlace(storyPath) {
-  const abs = path.resolve(storyPath);
-  const ek = require(path.join(__dirname, 'lib', 'evidence-key.js'));
-  let content;
-  try { content = fs.readFileSync(abs, 'utf8'); } catch (e) { throw new Error(`no pude leer la story (${e.code || e.message})`); }
-  const fm = (content.match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1] || '';
-  const sid = ek.storyIdFrom(fm, abs);
-  let qk = sid;
-  if (!/^dod_runtime_exempt:\s*true\b/m.test(fm)) {
-    try { qk = ek.evidenceKey(abs, { id: sid }).key || sid; } catch (e) {
-      throw new Error(`no pude calcular la clave de la evidencia de la story: ${e.message}`);
-    }
-  }
-  const qaDir = require(path.join(__dirname, 'lib', 'qa-dir.js')).qaDirFor(abs, [qk, sid]);
-  return { qaDir, qk, sid };
+  return require(path.join(__dirname, 'lib', 'qa-dir.js')).qaPlace(storyPath);
 }
 
 // El lugar de `qaPlace` más la matriz de la story, que la guía del tester necesita. Si la matriz no computa, tira.

@@ -53,6 +53,14 @@ omitClaudeMd: true
   test-execution-discipline). Si el artefacto NO existe → finding CRITICAL
   "[TEST-C1] tests-result.json ausente — test-gate.sh no corrió en «Correr las pruebas»"
   (no intentar correr la suite como fallback).
+- **En un camino corto** (el contexto trae `adhoc: true` y el bloque `pruebas` que devuelve
+  `pipeline.js advisors --adhoc`) no hay `tests-result.json`: la evidencia es la corrida anotada de cada repo
+  (`marker.js adhoc test`). Que falte el artefacto **no es TEST-C1**. Se mira sólo cada repo con `conCodigo: true`
+  (uno con sólo guías o datos no necesita corrida). Es TEST-C1 su `corrida` en `null`, con `codigo` distinto de 0,
+  `cuantas` en 0, o `vigente: false` (el código cambió después de correrla). Con `cuantas: null` la corrida no dijo
+  cuántas pruebas corrió (por ejemplo, un comando que no es de pruebas): no es verde, es TEST-W11 («pruebas no
+  medidas»), citando el `comando`. En verde, vigente y con `cuantas` mayor que 0, la cobertura queda «no medida en el
+  camino corto» (no hay TEST-W2) y se dice en OK.
 
 ## Output
 

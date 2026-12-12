@@ -160,22 +160,36 @@ function reposDeLaLista(lista) { return [...new Set((lista || []).map(raizDe).fi
 /**
  * El repo `nombre` del carril `adhoc`, para `adhoc test --repo`: `{ raiz }` o `{ problema }`. Vale el repo de la sesión
  * (el nombre de su checkout principal) o un hermano declarado en los dos sentidos, y tiene que tener archivos en la lista.
+ * Vale también la ruta o el nombre de carpeta de una copia que está en la lista: con dos copias del mismo repo en la
+ * lista, el nombre del repo no dice cuál, y se pide la ruta.
  */
 function repoDelCarril(adhoc, nombre, { cwd = process.cwd() } = {}) {
   const RG = require('./repo-group.js');
+  const repos = reposDeLaLista(adhoc && adhoc.allowedFiles);
+  const pedido = String(nombre || '');
+  // una ruta: la de una copia de la lista (sus raíces ya pasaron las reglas de la lista al abrir el camino)
+  if (/[\\/]/.test(pedido)) {
+    const real = sinEnlaces(path.resolve(cwd, pedido));
+    return repos.includes(real) ? { raiz: real } : { problema: `${pedido} no es la carpeta de un repo con archivos en la lista de este camino corto (${repos.join(', ')})` };
+  }
+  // el nombre de carpeta de una copia de la lista (`R--wt-x`); el del checkout principal sigue las reglas del nombre del
+  // repo, que frenan si la lista trae más de una copia suya
+  const porCarpeta = repos.filter((r) => path.basename(r) === pedido && path.basename(RG.checkoutPrincipal(r) || r) !== pedido);
+  if (porCarpeta.length === 1) return { raiz: porCarpeta[0] };
   const mal = RG.problemaDelNombre(nombre);
   if (mal) return { problema: mal };
-  const repos = reposDeLaLista(adhoc && adhoc.allowedFiles);
   const propio = RG.checkoutPrincipal(cwd);
   let raiz = null;
   if (propio && RG.clave(path.basename(propio)) === RG.clave(nombre)) {
-    raiz = repos.find((r) => RG.checkoutPrincipal(r) === propio) || null;
+    const suyas = repos.filter((r) => RG.checkoutPrincipal(r) === propio);
+    if (suyas.length > 1) return { problema: `${nombre} tiene más de una copia en la lista de este camino corto (${suyas.join(', ')}): pasá la ruta de la copia en --repo` };
+    raiz = suyas[0] || null;
   } else {
     const h = RG.hermanoDeEdicion(cwd, nombre);
     if (h.problema) return { problema: h.problema };
     // el hermano o una copia suya (`B--wt-x`, la rama de la historia): la que está en la lista, como con el propio
     const suyas = repos.filter((r) => r === h.raiz || RG.checkoutPrincipal(r) === h.raiz);
-    if (suyas.length > 1) return { problema: `${nombre} tiene más de una copia en la lista de este camino corto (${suyas.join(', ')}): no sé en cuál correr` };
+    if (suyas.length > 1) return { problema: `${nombre} tiene más de una copia en la lista de este camino corto (${suyas.join(', ')}): pasá la ruta de la copia en --repo` };
     raiz = suyas[0] || null;
   }
   if (!raiz) return { problema: `${nombre} no tiene archivos en la lista de este camino corto` };

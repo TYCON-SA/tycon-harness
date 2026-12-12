@@ -1570,7 +1570,11 @@ function compute(opts) {
   const rama = repoRoot ? companionLib.ramaDe(repoRoot) : null;
   // sin rama (la cabeza suelta), el worktree se busca igual por el número de la historia
   const numeroDeLaHistoria = /\d/.test(sid) ? sid : null;
-  const enRama = repoRoot && (rama || numeroDeLaHistoria) ? evCfg.roots.map((r) => companionLib.enLaMismaRama(companionLib.real(r), rama, numeroDeLaHistoria)) : [];
+  // el repo del código de la ejecución (el del marcador) manda sobre el nombre de la rama para el hermano del que es copia
+  const codigoDeLaEjecucion = opts.codeRepo ? path.resolve(opts.codeRepo) : null;
+  const enRama = repoRoot && (rama || numeroDeLaHistoria || codigoDeLaEjecucion)
+    ? evCfg.roots.map((r) => companionLib.copiaDeLaEjecucion(companionLib.real(r), codigoDeLaEjecucion) || companionLib.enLaMismaRama(companionLib.real(r), rama, numeroDeLaHistoria))
+    : [];
 
   const tandas = sc.parsePipelinesBlock(content);
   const pedidas = opts.batch != null ? [String(opts.batch)]
