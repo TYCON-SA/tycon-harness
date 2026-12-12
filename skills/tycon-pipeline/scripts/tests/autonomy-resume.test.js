@@ -16,12 +16,13 @@
  *   T10 un click de hace más de 30 minutos no vale, y el renglón sigue
  *   T11 el botón de pánico no deja renglón y no se retoma mientras siga puesto
  *   T12 set-autonomous true y set con otra historia se niegan con una detención abierta
- *   T13 la firma no se delega, ni con el perfil
+ *   T13 la firma la coordinadora por defecto; owner_only la vuelve al dueño; nunca sale sola como trámite (T-949)
  *   T14 ningún otro camino decide: ni un «aprobado», ni la ventana, ni la delegación, ni otra sesión
  *   T15 el recordatorio llega con un mensaje que no es de la persona
  *   T16 una detención de antes, sin hora, se pide y se retoma
  *   T17 cerrar o borrar una detenida le pide al dueño
- *   T18 la coordinadora la pide para la sesión detenida: con el click del dueño en su cuadro vuelve al autónomo
+ *   T18 la coordinadora la pide para la sesión detenida: la firma ella por delegación, o con el click de una persona en
+ *       su cuadro; sin una ni otro, no
  *
  * stable-data: las detenciones de prueba llevan hora fija; el reloj real fecha sólo lo que el código escribe al correr
  * (la hora de una detención nueva, un click reciente) y se compara con márgenes, nunca con un valor del día.
@@ -115,7 +116,7 @@ function escribirMarcador(c, extra = {}, sid = S) {
 const leerMarcador = (c, sid = S) => JSON.parse(fs.readFileSync(marcadorDe(c, sid), 'utf8'));
 
 function ambiente(c, sid, env = {}) {
-  const e = { ...process.env, HOME: c.casa, USERPROFILE: c.casa, CLAUDE_CODE_SESSION_ID: sid, TYCON_GUIDES_HEAL: '0', ...env };
+  const e = { ...process.env, HOME: c.casa, USERPROFILE: c.casa, CLAUDE_CODE_SESSION_ID: sid, ...env };
   for (const k of ['TYCON_HOME', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'STOP_AUTONOMY']) if (!(k in env)) delete e[k];
   return e;
 }
@@ -244,7 +245,7 @@ test('T1 Detencion_AnotaElPedidoEnLaLista @story-8.298 @ac-1 @ac-6', (t) => {
   assert.match(f[0].comando, /resume-autonomy$/);
   assert.strictEqual(f[0].cwd, c.repo);
   assert.ok(out.reason.includes(`Quedó en la lista de firmas de la persona (${f[0].id})`), out.reason);
-  assert.match(out.reason, /Sólo ella decide si seguís, con su click\./);
+  assert.match(out.reason, /Lo decide ella, con su click, o la coordinadora\./);
   assert.match(out.reason, /corré `marker\.js resume-autonomy`; si sale 1, seguís detenida/);
   // la persona ve cómo sigue: su click en el cuadro, no un comando de la terminal (T-453)
   assert.match(out.systemMessage, /tu click en el cuadro/, 'la persona ve cómo sigue');
@@ -457,7 +458,7 @@ test('T7 ListaApagadaORota_DetieneIgual_YLoDice @story-8.298 @ac-7', (t) => {
   escribirMarcador(apagada);
   const h1 = cierre(apagada);
   assert.ok(h1.out && h1.out.decision === 'block', JSON.stringify(h1.out));
-  assert.match(h1.out.reason, /No quedó en la lista de firmas de la persona \([^)]+\)\. Sólo ella decide si seguís, con su click: corré `marker\.js resume-autonomy`/);
+  assert.match(h1.out.reason, /No quedó en la lista de firmas de la persona \([^)]+\)\. Lo decide ella, con su click, o la coordinadora: corré `marker\.js resume-autonomy`/);
   assert.doesNotMatch(h1.out.reason, /terminal/, 'sin el comando de la terminal (T-453)');
   assert.ok(leerMarcador(apagada).escalation.at, 'la detención queda anotada igual');
   assert.ok(gates(apagada).some((g) => g.name === 'autonomy-decision' && g.status === 'error' && g.motivo), 'el motivo queda en gates.log');
@@ -580,12 +581,12 @@ test('T12 SetAutonomousTrue_ConDetencion_SeNiega @story-8.298 @ac-13 @ac-19', (t
   const m = escribirMarcador(c, DETENIDA);
   let r = marker(c, ['set-autonomous', 'true']);
   assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
-  assert.match(r.stderr, /Esta ejecución se detuvo y espera la decisión de una persona\. La decide la persona: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre/);
+  assert.match(r.stderr, /Esta ejecución se detuvo y espera la decisión de una persona\. La decide la persona, o la coordinadora para esta sesión: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre/);
   assert.deepStrictEqual(leerMarcador(c), m, 'no toca el marcador');
   // otra historia, aun con --replace
   r = marker(c, ['set', JSON.stringify({ storyId: '9.98', storyPath: path.join(c.repo, 'otra.md'), repoPath: c.repo, stepsPending: ['implement'] }), '--replace']);
   assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
-  assert.match(r.stderr, /Esta ejecución se detuvo y espera la decisión de una persona\. La decide la persona: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre/);
+  assert.match(r.stderr, /Esta ejecución se detuvo y espera la decisión de una persona\. La decide la persona, o la coordinadora para esta sesión: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre/);
   assert.deepStrictEqual(leerMarcador(c), m);
   assert.ok(!fs.existsSync(path.join(c.estado, 'replaced')), 'no copia ni reemplaza');
   // la detención no se escribe con set, en la misma historia
@@ -614,16 +615,31 @@ test('T12 SetAutonomousTrue_ConDetencion_SeNiega @story-8.298 @ac-13 @ac-19', (t
   assert.strictEqual(mc.escapeDe(prender, S), null);
 });
 
-// 🔴 Falla con: la coordinadora firmando volver al modo autónomo porque el perfil la nombra.
-test('T13 NoSeDelega_NiConElPerfil @story-8.298 @ac-15', (t) => {
+// 🔴 Falla con: la coordinadora que no puede retomar una sesión detenida porque el perfil no la nombra, o un perfil que
+// no tiene cómo devolvérsela al dueño (T-949: lo que deja de firmar el dueño lo firma la coordinadora, por defecto).
+test('T13 SeDelegaPorDefecto_OwnerOnlyLaVuelveAlDueno @T-949', (t) => {
   const c = casaNueva(t);
-  const perfil = { approvals: { relay_session: 'coordinadora', delegated_signing: ['autonomy-resume'] } };
-  const r = DS.delegaSinVentana({ firma: 'autonomy-resume', sesion: COORD, destino: S, home: c.casa, estado: c.estado, env: {}, arnes: ARNES, perfil, cwd: c.repo });
-  assert.strictEqual(r.ok, false, JSON.stringify(r));
-  assert.strictEqual(r.motivo, DS.NUNCA_DELEGABLES.get('autonomy-resume'));
-  assert.match(r.motivo, /volver al modo autónomo lo decide el dueño con su click: no se delega/);
+  const base = { firma: 'autonomy-resume', sesion: COORD, destino: S, home: c.casa, estado: c.estado, env: {}, arnes: ARNES, huella: () => ({ huella: 'm' }) };
+  const maquinas = [{ id: 'm' }];
+  assert.ok(!DS.NUNCA_DELEGABLES.has('autonomy-resume'));
+  assert.ok(firmas.DELEGADAS_POR_DEFECTO.includes('autonomy-resume'));
+  // sin nombrarla en delegated_signing: la firma la coordinadora designada
+  let r = DS.delegaSinVentana({ ...base, perfil: () => ({ relay_session: 'coordinadora', delegated_machines: maquinas }) });
+  assert.deepStrictEqual(r, { ok: true, maquina: 'm' });
+  // con owner_only vuelve a ser del dueño, sin tocar el código
+  r = DS.delegaSinVentana({ ...base, perfil: () => ({ relay_session: 'coordinadora', delegated_machines: maquinas, owner_only: ['autonomy-resume'] }) });
+  assert.strictEqual(r.ok, false);
+  assert.match(r.motivo, /approvals\.owner_only/);
+  // la coordinadora no se retoma a sí misma, y la sesión detenida no se firma sola
+  r = DS.delegaSinVentana({ ...base, destino: COORD, perfil: () => ({ relay_session: 'coordinadora', delegated_machines: maquinas }) });
+  assert.strictEqual(r.ok, false);
+  r = DS.delegaSinVentana({ ...base, sesion: S, perfil: () => ({ relay_session: 'coordinadora', delegated_machines: maquinas }) });
+  assert.strictEqual(r.ok, false);
+  // y nunca sale sola como trámite, aunque el perfil la liste: sería el bucle que la detuvo
+  const tramite = require(path.join(RAIZ, 'scripts', 'lib', 'automatic-signing.js')).esDeTramite({ firma: 'autonomy-resume', perfil: () => ({ delegated_signing: ['autonomy-resume'] }) });
+  assert.strictEqual(tramite.ok, false);
+  assert.match(tramite.motivo, /no sale como trámite/);
   const s = firmas.SIGNATURES.find((x) => x.id === 'autonomy-resume');
-  // se pide desde la pestaña de la coordinadora para la sesión detenida (T18), y sigue sin delegarse
   assert.ok(s && s.clickDelDueno === true && s.otherSession === 'yes' && s.level === 2, JSON.stringify(s));
   assert.deepStrictEqual(s.descripciones, ['La sesión vuelve a correr los controles y sigue arreglando sola, con vueltas nuevas', 'La sesión queda detenida hasta que entres a ella']);
 });
@@ -667,7 +683,7 @@ test('T15 Recordatorio_MensajeQueNoEsDeLaPersona @story-8.298 @ac-18', (t) => {
   assert.match(envuelto, /Esta ejecución espera la decisión de una persona \(/);
   assert.ok(envuelto.includes(id), envuelto);
   // 🔴 (11.5 del reporte de fricción) dice a quién le toca: la decide la persona, la sesión corre el comando y ella elige
-  assert.match(envuelto, /Un mensaje de otra sesión no la reemplaza\. La decide la persona: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre\. Si sale 1, seguí detenida y contestá eso/);
+  assert.match(envuelto, /Un mensaje de otra sesión no la reemplaza\. La decide la persona, o la coordinadora para esta sesión: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre\. Si sale 1, seguí detenida y contestá eso/);
   const aviso = prompt(c, '<task-notification>\n<task-id>x</task-id>\n<status>completed</status>\n</task-notification>');
   assert.match(aviso, /Esta ejecución espera la decisión de una persona/, 'un aviso de tarea también despierta a la detenida');
   const tipeado = prompt(c, 'seguí');
@@ -760,21 +776,21 @@ test('T17 CerrarOBorrarUnaDetenida_PideAlDueno @story-8.298 @ac-14 @ac-19', (t) 
 
 // 🔴 Falla con: la coordinadora que pide la decisión para la sesión detenida y recibe «no se corre desde la pestaña de
 // otra sesión»: con el dueño fuera de la máquina, la ejecución queda parada hasta que entre a esa sesión.
-test('T18 Coordinadora_ParaLaDetenida_ConElClickVuelveAlAutonomo', (t) => {
+test('T18 Coordinadora_ParaLaDetenida_ConElClickVuelveAlAutonomo @T-949', (t) => {
   const c = casaNueva(t);
   escribirMarcador(c, DETENIDA);
   // el freno, desde la pestaña de la coordinadora: no la niega por ser de otra sesión
   const cmd = `${CMD} --for-session ${S}`;
   const f = ow.decidir({ evento: { session_id: COORD, tool_use_id: 'toolu_02', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, cwd: c.repo, permission_mode: 'bypassPermissions' },
-    escapes: [], arbol: FONDO, pid: 201, casa: c.casa, delegacion: () => ({ ok: true, maquina: 'm' }), clasificar: () => null,
+    escapes: [], arbol: FONDO, pid: 201, casa: c.casa, delegacion: () => ({ ok: false, motivo: 'esta máquina no está en approvals.delegated_machines' }), clasificar: () => null,
     aprobador: () => APPROVERS.maintainers, aprobaciones: { buscar: () => ({ ok: false, motivo: 'sin click' }), consumir: oa.consumir, devolver: oa.devolver, coordinadoraConfirmada: () => COORD },
     lista: { arnes: ARNES, env: {} } });
   assert.strictEqual(f.decision, 'deny', f.texto);
   assert.doesNotMatch(f.texto || '', /no se corre desde la pestaña de otra sesión/);
-  assert.notStrictEqual(f.via, 'delegacion', 'la delegación no la firma aunque diga que sí');
-  // sin el click, el guion de la coordinadora no toca el marcador de S
+  assert.notStrictEqual(f.via, 'delegacion', 'sin la delegación no la firma');
+  // sin el click ni la delegación, el guion de la coordinadora no toca el marcador de S
   const antes = leerMarcador(c);
-  let r = marker(c, ['resume-autonomy', '--for-session', S], { sid: COORD, ventana: { delegadaPor: COORD } });
+  let r = marker(c, ['resume-autonomy', '--for-session', S], { sid: COORD });
   assert.notStrictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
   assert.deepStrictEqual(leerMarcador(c), antes);
   // con el click del dueño en el cuadro de la coordinadora: el freno deja el registro para S, y el guion lo verifica con
@@ -790,6 +806,53 @@ test('T18 Coordinadora_ParaLaDetenida_ConElClickVuelveAlAutonomo', (t) => {
   const d = leerMarcador(c);
   assert.deepStrictEqual([d.autonomous, d.iter, d.escalationsResolved.length, d.escalationsResolved[0].decision.via], [true, 0, 1, 'click']);
   assert.ok(!fs.existsSync(marcadorDe(c, COORD)), 'el marcador de la coordinadora no se crea');
+});
+
+// 🔴 Falla con: la coordinadora que tiene la delegación (por defecto) y no puede retomar la sesión detenida sin el
+// dueño; o la sesión detenida que se retoma sola con la misma delegación (T-949).
+test('T18b Coordinadora_ParaLaDetenida_PorDelegacion @T-949', (t) => {
+  const c = casaNueva(t);
+  escribirMarcador(c, DETENIDA);
+  const cmd = `${CMD} --for-session ${S}`;
+  const f = ow.decidir({ evento: { session_id: COORD, tool_use_id: 'toolu_04', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, cwd: c.repo, permission_mode: 'bypassPermissions' },
+    escapes: [], arbol: FONDO, pid: 201, casa: c.casa, delegacion: () => ({ ok: true, maquina: 'm' }), clasificar: () => null,
+    aprobador: () => APPROVERS.maintainers, aprobaciones: { buscar: () => ({ ok: false, motivo: 'sin click' }), consumir: oa.consumir, devolver: oa.devolver, coordinadoraConfirmada: () => COORD },
+    lista: { arnes: ARNES, env: {} } });
+  assert.deepStrictEqual([f.decision, f.via], ['allow', 'delegacion'], f.texto);
+  // la sesión detenida, con la misma delegación para sí, no se retoma
+  const m = leerMarcador(c);
+  let r = marker(c, ['resume-autonomy'], { ventana: { delegadaPor: COORD } });
+  assert.notStrictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.deepStrictEqual(leerMarcador(c), m);
+  // la coordinadora, para S, sí: vuelve al autónomo con las vueltas en cero y la vía anotada
+  r = marker(c, ['resume-autonomy', '--for-session', S], { sid: COORD, ventana: { delegadaPor: COORD } });
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.match(r.stdout, new RegExp(`la sesión ${S} volvió al modo autónomo\\. Avisale que siga`));
+  const d = leerMarcador(c);
+  assert.deepStrictEqual([d.autonomous, d.iter, d.escalationsResolved[0].decision.via], [true, 0, 'delegacion']);
+  assert.ok(gates(c).some((l) => l.name === 'autonomy-resume' && l.status === 'ok' && l.via === 'delegacion'), 'queda en gates.log');
+  assert.ok(!fs.existsSync(marcadorDe(c, COORD)), 'el marcador de la coordinadora no se crea');
+});
+
+// 🔴 Falla con: la coordinadora que retoma una sesión a la que una persona ya le dijo que no, o el guion que toma la
+//    firma de trámite (via delegacion, automatica) como la de la coordinadora (T-949).
+test('T18c Coordinadora_NoLevantaElNoDeUnaPersona_NiFirmaComoTramite @T-949', (t) => {
+  const c = casaNueva(t);
+  escribirMarcador(c, DETENIDA);
+  const m = leerMarcador(c);
+  // la firma de trámite para otra sesión no la retoma, aunque el freno la dejara pasar
+  let r = marker(c, ['resume-autonomy', '--for-session', S], { sid: COORD, ventana: { delegadaPor: COORD, via: 'automatica' } });
+  assert.notStrictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.deepStrictEqual(leerMarcador(c), m, 'el trámite no toca el marcador');
+  // una persona dijo que no: la coordinadora no la retoma, ni con --ask-again, y el pedido no se gasta
+  fs.appendFileSync(path.join(c.estado, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), sessionId: COORD, name: 'signature-rejected', status: 'ok', firma: 'autonomy-resume', destino: S, key: null, id: 'f-1' })}\n`);
+  for (const extra of [[], ['--ask-again']]) {
+    r = marker(c, ['resume-autonomy', '--for-session', S, ...extra], { sid: COORD, ventana: { delegadaPor: COORD } });
+    assert.notStrictEqual(r.status, 0, `${extra}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /una persona dijo que no a esta detención .*la coordinadora no la retoma/, r.stderr);
+    assert.deepStrictEqual(leerMarcador(c), m, `${extra}: el marcador sigue detenido`);
+  }
+  assert.ok(!gates(c).some((l) => l.name === 'autonomy-resume' && l.status === 'ok'), 'no queda decidido');
 });
 
 /**
@@ -920,4 +983,206 @@ test('T449e TareaDeFondoDeMasDeUnaHora_NoCuenta @T-449', (t) => {
   escribirMarcador(c, conMedida({ sameMeasureStreak: 2 }));
   const x = cierreCon(c, conversacion(c, [{ id: 'toolu_colgada', at: haceSeg(3700) }]));
   assert.ok(x.detenida, `una tarea de más de una hora no frena el tope: ${x.r.stdout}`);
+});
+
+// ── T-876: sólo falta la suite completa, que espera turno ──────────────────────────────────────────────────────────
+// 11/12 (9.15): las rojas de la completa salieron verdes repetidas solas y quedaba en pie el rojo de la completa vieja,
+// que sólo se va con otra completa (un turno pesado). El cierre lo contaba como una vuelta sin progreso y, con el tope
+// en una, detenía la autonomía y pedía la firma del dueño.
+// 🔴 Falla con: «AUTONOMÍA DETENIDA — la vuelta no resolvió ninguno de los fallos de la anterior» con sólo la completa
+// vieja en rojo y cada roja de la completa ya verde repetida sola.
+const SUITE_A = 'tests/a.test.js';
+const COMPLETA_VIEJA = (c, extra = {}) => ({
+  iter: 1, noProgressStreak: 0, lastFailures: FALLOS, testsFailed: [],
+  testsFullReds: [{ repo: c.repo, legible: true, completa: true, rutas: [SUITE_A], verdes: [SUITE_A], tests_at: '2026-12-11T10:00:00.000Z', at: '2026-12-11T10:00:05.000Z' }],
+  checks: { tests: 'red:exit=1', 'tests-suite': 'green' },
+  checksAt: { tests: '2026-12-11T10:00:00.000Z', 'tests-suite': '2026-12-11T10:20:00.000Z' },
+  ...extra,
+});
+/** La espera del turno pesado de la sesión S, anotada en la fila; `what` como lo nombra run-suites-json.js. */
+function esperaDeTurno(c, what = '190 suites de la completa de repo') {
+  const fila = path.join(c.estado, 'coordination', 'suite-waits');
+  fs.mkdirSync(fila, { recursive: true });
+  fs.writeFileSync(path.join(fila, `${S}.json`), JSON.stringify({ sid: S, what, at: Date.now() - 60000 }));
+}
+/** El cierre con un marcador; `detenida` y `orden` (lo que el freno le devuelve al agente). */
+function cierreConMarcador(t, extra, { fondo = [], turno = false } = {}) {
+  const c = casaNueva(t);
+  escribirMarcador(c, typeof extra === 'function' ? extra(c) : COMPLETA_VIEJA(c, extra));
+  if (turno) esperaDeTurno(c, typeof turno === 'string' ? turno : undefined);
+  return { c, ...cierreCon(c, conversacion(c, fondo)) };
+}
+
+test('T876a SoloFaltaLaCompleta_NoDetieneNiPideFirma @T-876', (t) => {
+  const { c, ...x } = cierreConMarcador(t, {});
+  assert.ok(!x.detenida, `sólo la completa vieja en rojo no detiene: ${x.r.stdout}`);
+  const m = leerMarcador(c);
+  assert.strictEqual(m.autonomous, true);
+  assert.ok(!m.needs_human, 'no pide la decisión del dueño');
+  assert.strictEqual(m.noProgressStreak || 0, 0, 'no cuenta como vuelta sin progreso');
+  assert.strictEqual(m.iter, 1, 'no gasta una vuelta');
+  assert.ok(!fs.existsSync(sl.archivo(c.casa)) || !JSON.parse(fs.readFileSync(sl.archivo(c.casa), 'utf8')).length, 'no deja renglón en la lista del dueño');
+  // sin espera anotada, le dice al agente que corra la completa (el corredor pide el turno)
+  assert.strictEqual((x.out || {}).decision, 'block', x.r.stdout);
+  assert.match(x.out.reason, /suite completa/);
+});
+
+test('T876b SoloFaltaLaCompleta_ConEsperaDeTurno_DejaCerrar @T-876', (t) => {
+  const { c, ...x } = cierreConMarcador(t, {}, { turno: true });
+  assert.ok(!x.detenida, x.r.stdout);
+  assert.notStrictEqual((x.out || {}).decision, 'block', `esperando el turno, el cierre pasa: ${x.r.stdout}`);
+  assert.strictEqual(leerMarcador(c).autonomous, true);
+});
+
+test('T876c OtroRojo_SigueDeteniendo @T-876', (t) => {
+  const casos = {
+    'una roja propia por repetir': (c) => COMPLETA_VIEJA(c, { testsFailed: [{ repo: c.repo, ruta: SUITE_A }] }),
+    'el build en rojo además': (c) => COMPLETA_VIEJA(c, { checks: { tests: 'red:exit=1', 'tests-suite': 'green', build: 'red:exit=1' }, lastFailures: ['tests → red:exit=1', 'build → red:exit=1'] }),
+    'la completa más nueva que la repetición': (c) => COMPLETA_VIEJA(c, { checksAt: { tests: '2026-12-11T10:30:00.000Z', 'tests-suite': '2026-12-11T10:20:00.000Z' } }),
+    'sin la hora de la completa': (c) => COMPLETA_VIEJA(c, { checksAt: { 'tests-suite': '2026-12-11T10:20:00.000Z' } }),
+    'con la hora de la repetición ilegible': (c) => COMPLETA_VIEJA(c, { checksAt: { tests: '2026-12-11T10:00:00.000Z', 'tests-suite': 'ayer' } }),
+  };
+  for (const [caso, marcador] of Object.entries(casos)) {
+    const x = cierreConMarcador(t, marcador);
+    assert.ok(x.detenida, `${caso}: detiene como siempre: ${x.r.stdout}`);
+    assert.match(x.r.stdout, /la vuelta no resolvió ninguno de los fallos/, caso);
+  }
+});
+
+test('T876d TareaDeFondoAjena_NoEsLaEsperaDeLaCompleta @T-876', (t) => {
+  // un vigilante de la CI de fondo, sin turno pedido: el cierre no pasa, le pide al agente la completa
+  const x = cierreConMarcador(t, {}, { fondo: [{ id: 'toolu_vigilante', at: haceSeg(30) }] });
+  assert.ok(!x.detenida, x.r.stdout);
+  assert.strictEqual((x.out || {}).decision, 'block', `una tarea de fondo ajena no deja cerrar: ${x.r.stdout}`);
+  assert.match(x.out.reason, /Corré la completa/);
+});
+
+test('T876e MismaCompletaVieja_UnaSolaVez @T-876', (t) => {
+  const c = casaNueva(t);
+  escribirMarcador(c, COMPLETA_VIEJA(c));
+  let x = cierreCon(c, conversacion(c, []));
+  assert.ok(!x.detenida, x.r.stdout);
+  // el agente repite otra suite verde (medición nueva) con la misma completa vieja: ya no vale, escala como siempre
+  const m = leerMarcador(c);
+  m.checksAt = { ...m.checksAt, 'tests-suite': '2026-12-11T10:40:00.000Z' };
+  fs.writeFileSync(marcadorDe(c), JSON.stringify(m));
+  x = cierreCon(c, conversacion(c, []));
+  assert.ok(x.detenida, `la segunda vez con la misma completa detiene: ${x.r.stdout}`);
+  assert.match(x.r.stdout, /la vuelta no resolvió ninguno de los fallos/);
+});
+
+test('T876f RojasDeLaCompletaSinLeerOSinRepetir_SigueDeteniendo @T-876', (t) => {
+  const casos = {
+    'el resumen de la completa ilegible': (c) => COMPLETA_VIEJA(c, { testsFullReds: [{ repo: c.repo, legible: false, rutas: [], verdes: [] }] }),
+    'sin las rojas de la completa anotadas': (c) => COMPLETA_VIEJA(c, { testsFullReds: undefined }),
+    'la lista de la completa vacía': (c) => COMPLETA_VIEJA(c, { testsFullReds: [{ repo: c.repo, legible: true, rutas: [], verdes: [] }] }),
+    'una roja de la completa sin repetir verde': (c) => COMPLETA_VIEJA(c, { testsFullReds: [{ repo: c.repo, legible: true, rutas: [SUITE_A, 'tests/b.test.js'], verdes: [SUITE_A] }] }),
+  };
+  for (const [caso, marcador] of Object.entries(casos)) {
+    const x = cierreConMarcador(t, marcador);
+    assert.ok(x.detenida, `${caso}: detiene como siempre: ${x.r.stdout}`);
+  }
+});
+
+// 🔴 Falla con: una suite que falla en la completa y pasa sola da el ciclo completa roja → repetición verde → cierre sin
+// fin: cada completa nueva reiniciaba el tope (T-876, segunda revisión).
+test('T876h CicloDeCompletasRojas_TieneTopePorHistoria @T-876', (t) => {
+  const c = casaNueva(t);
+  escribirMarcador(c, COMPLETA_VIEJA(c));
+  const completa = (hora, repeticion) => {
+    const m = leerMarcador(c);
+    m.checks = { tests: 'red:exit=1', 'tests-suite': 'green' };
+    m.checksAt = { tests: hora, 'tests-suite': repeticion };
+    m.testsFullReds = [{ repo: c.repo, legible: true, completa: true, rutas: [SUITE_A], verdes: [SUITE_A], tests_at: hora }];
+    fs.writeFileSync(marcadorDe(c), JSON.stringify(m));
+  };
+  const espera = () => {
+    const y = cierreCon(c, conversacion(c, []));
+    assert.ok(!y.detenida && (y.out || {}).decision === 'block' && /Corré la completa/.test(y.out.reason), `la espera vale: ${y.r.stdout}`);
+  };
+  completa('2026-12-11T10:00:00.000Z', '2026-12-11T10:10:00.000Z');
+  espera();
+  completa('2026-12-11T11:00:00.000Z', '2026-12-11T11:10:00.000Z');
+  espera();
+  completa('2026-12-11T12:00:00.000Z', '2026-12-11T12:10:00.000Z');
+  const x = cierreCon(c, conversacion(c, []));
+  assert.ok(x.detenida, `pasado el tope, la tercera completa roja escala: ${x.r.stdout}`);
+  assert.match(x.r.stdout, /la vuelta no resolvió ninguno de los fallos/);
+  // una completa verde reinicia el tope
+  const d = casaNueva(t);
+  const VERDE = '2026-12-11T13:00:00.000Z';
+  escribirMarcador(d, COMPLETA_VIEJA(d, { fullSuiteWaits: { story: '9.99', n: 2 }, checks: { tests: 'green' }, checksAt: { tests: VERDE }, lastFailures: [],
+    testsFullReds: [{ repo: d.repo, legible: true, rutas: [], verdes: [], tests_at: VERDE, completa: true }] }));
+  cierreCon(d, conversacion(d, []));
+  assert.ok(!leerMarcador(d).fullSuiteWaits, 'la completa verde reinicia el tope');
+});
+
+// 🔴 Falla con: la espera del turno para un pase dejaba cerrar diciendo que la completa seguía en marcha.
+test('T876i EsperaDeTurnoDeUnPase_NoEsLaDeLaCompleta @T-876', (t) => {
+  for (const what of ['pase adversarial de la 9.99', 'portón']) {
+    const x = cierreConMarcador(t, {}, { turno: what });
+    assert.ok(!x.detenida, x.r.stdout);
+    assert.strictEqual((x.out || {}).decision, 'block', `${what}: no es el turno de la completa, no deja cerrar: ${x.r.stdout}`);
+    assert.match(x.out.reason, /Corré la completa/);
+  }
+});
+
+// 🔴 Falla con: la lista de rojas de una completa anterior, ya verde, valía para la completa nueva que no la anotó.
+test('T876j ListaDeOtraCompleta_SigueDeteniendo @T-876', (t) => {
+  const casos = {
+    'el portón salió rojo antes de anotar': (c) => COMPLETA_VIEJA(c, { checksAt: { tests: '2026-12-11T10:30:00.000Z', 'tests-suite': '2026-12-11T10:40:00.000Z' } }),
+    'la lista sin la hora de su completa': (c) => COMPLETA_VIEJA(c, { testsFullReds: [{ repo: c.repo, legible: true, rutas: [SUITE_A], verdes: [SUITE_A] }] }),
+  };
+  for (const [caso, marcador] of Object.entries(casos)) {
+    const x = cierreConMarcador(t, marcador);
+    assert.ok(x.detenida, `${caso}: detiene como siempre: ${x.r.stdout}`);
+  }
+});
+
+// 🔴 Falla con: cualquier `tests` verde (una acotada, un run-check a mano) reiniciaba el tope y daba dos esperas más.
+test('T876k TopeDeEsperas_SoloLoReiniciaLaCompletaVerde @T-876', (t) => {
+  const VERDE = '2026-12-11T13:00:00.000Z';
+  const casos = {
+    'una acotada verde': (c) => [{ repo: c.repo, legible: true, rutas: [], verdes: [], tests_at: VERDE, completa: false }],
+    'un run-check a mano (sin lista de su corrida)': (c) => [{ repo: c.repo, legible: true, rutas: [], verdes: [], tests_at: '2026-12-11T12:00:00.000Z', completa: true }],
+  };
+  for (const [caso, lista] of Object.entries(casos)) {
+    const c = casaNueva(t);
+    escribirMarcador(c, COMPLETA_VIEJA(c, { fullSuiteWaits: { story: '9.99', n: 2 }, checks: { tests: 'green' }, checksAt: { tests: VERDE }, lastFailures: [], testsFullReds: lista(c) }));
+    cierreCon(c, conversacion(c, []));
+    assert.deepStrictEqual(leerMarcador(c).fullSuiteWaits, { story: '9.99', n: 2 }, `${caso}: no reinicia el tope`);
+  }
+});
+
+// 🔴 Falla con: un portón acotado grande pide el mismo turno («N suites de …») y su espera dejaba cerrar sin una
+// completa pedida.
+test('T876l EsperaDeUnaAcotada_NoEsLaDeLaCompleta @T-876', (t) => {
+  const x = cierreConMarcador(t, {}, { turno: '120 suites de repo' });
+  assert.ok(!x.detenida, x.r.stdout);
+  assert.strictEqual((x.out || {}).decision, 'block', `la espera de una acotada no deja cerrar: ${x.r.stdout}`);
+  assert.match(x.out.reason, /Corré la completa/);
+});
+
+// 🔴 Falla con: una acotada o liviana roja con sus rojas repetidas en verde se tomaba por «sólo falta la completa».
+test('T876m RojasDeUnaAcotada_SigueDeteniendo @T-876', (t) => {
+  const x = cierreConMarcador(t, (c) => COMPLETA_VIEJA(c, { testsFullReds: [{ ...COMPLETA_VIEJA(c).testsFullReds[0], completa: false }] }));
+  assert.ok(x.detenida, `la lista de una acotada no vale: ${x.r.stdout}`);
+});
+
+// 🔴 Falla con: con la marca «(completa)» al final del nombre del turno, heavy-turn.js la cortaba en una carpeta larga, y un
+// repo con «pase» o «workflow» en el nombre nunca reconocía su turno.
+test('T876o TurnoDeLaCompleta_CarpetaLargaOConPase_SeReconoce @T-876', (t) => {
+  const HT = require(path.join(RAIZ, 'scripts', 'tools', 'heavy-turn.js'));
+  const { turnWhat } = require(path.join(SCRIPTS, 'lib', 'run-suites-json.js'));
+  for (const carpeta of [`repo-${'muy-largo-'.repeat(8)}`, 'tycon-pase-workflow-adversarial']) {
+    const what = turnWhat(190, carpeta, true);
+    assert.strictEqual(HT.suitesOf({ what }), 190, 'heavy-turn.js sigue leyendo el número');
+    const c = casaNueva(t);
+    escribirMarcador(c, COMPLETA_VIEJA(c));
+    HT.noteWait(c.casa, S, what, Date.now() - 60000);
+    const x = cierreCon(c, conversacion(c, []));
+    assert.ok(!x.detenida, x.r.stdout);
+    assert.notStrictEqual((x.out || {}).decision, 'block', `${carpeta}: su turno de la completa deja cerrar: ${x.r.stdout}`);
+  }
+  assert.ok(!/la completa/.test(turnWhat(120, 'repo', false)), 'la acotada no lleva la marca');
 });

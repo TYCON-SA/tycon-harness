@@ -25,7 +25,7 @@ function lab(t) {
   const estado = path.join(casa, '.claude', '.tycon-pipeline');
   fs.mkdirSync(estado, { recursive: true });
   const env = (extra = {}) => {
-    const e = { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_GUIDES_HEAL: '0', ...extra };
+    const e = { ...process.env, HOME: casa, USERPROFILE: casa, ...extra };
     for (const k of ['TYCON_HOME', 'CLAUDE_CODE_SESSION_ID', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID']) if (!(k in extra)) delete e[k];
     return e;
   };

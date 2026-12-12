@@ -326,20 +326,6 @@ _(claude-md-blocks/budget.json + scripts/ci/check-claude-md-blocks.js)_
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#claude-md-blocksbudgetjson)
 
-## tycon-pipeline/scripts/lib/guides-heal.js
-
-_(tycon-pipeline/scripts/lib/guides-heal.js (en agent-skills) + scripts/hooks/branch-guard-notice.js)_
-
-**Qué es:** Es la sanadora que pone al día un clon del arnés trabado.
-
-**Por qué existe:** El pull del arranque se niega a avanzar si un archivo modificado localmente también cambió en origin, y el instalador viejo sigue corriendo sin avisar. El arreglo no puede viajar por el camino roto. Limpia solo los archivos en conflicto y nunca hace `reset --hard`.
-
-**Quién la usa:** `on-prompt.js` (en agent-skills), una vez por sesión; `branch-guard-notice.js` avisa. Se apaga con `TYCON_GUIDES_HEAL=0`.
-
-**Dónde se prueba:** `controls-bench/cases/hooks/37-guides-heal.json`
-
-**Detalle:** [ver](../maintaining/pieces-in-detail.md#tycon-pipelinescriptslibguides-healjs)
-
 ## mods/harness-mods/
 
 _(mods/harness-mods/ + scripts/setup/harness/plugin-dirs.js)_

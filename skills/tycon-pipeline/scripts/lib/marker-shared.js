@@ -87,7 +87,8 @@ const PARA_OTRA_SESION = {
   'adhoc': { firma: 'adhoc-lane', si: (a) => a[3] === 'set' },
   // el freno que dejó una mirada fallida: se libera desde otra sesión, nunca desde la frenada
   'release-write-after': { firma: 'write-after-release' },
-  // seguir en autónomo: la coordinadora lo pide para la sesión detenida y lo decide el click del dueño en su cuadro
+  // seguir en autónomo: la coordinadora lo pide para la sesión detenida; lo decide el click del dueño en su cuadro o,
+  // de fábrica, la coordinadora misma (T-949)
   'resume-autonomy': { firma: 'autonomy-resume', marcador: true },
 };
 
@@ -482,12 +483,15 @@ function perdidaSinFrenar(sesion, cwd) {
 // revisores, y la tabla de decisión de abajo manda. Kill-switch: TYCON_SNAPSHOT_GUARD=0 (y queda la
 // segunda capa, el corte de `computeSmartReloop`).
 /**
- * La última vuelta congelada de esta sesión (lib/frozen-tree.js), con cada copia comprobada contra su sello: si una no
+ * La última vuelta congelada de la ejecución (lib/frozen-tree.js `ultimaVueltaDelMarcador`), con cada copia comprobada contra su sello: si una no
  * coincide, el comando frena con el repo y el sello. null si no hay vuelta congelada (una corrida de antes de la 8.161).
  */
 function vueltaCongeladaComprobada(tipo, quien) {
   const ft = require('./frozen-tree.js');
-  const v = ft.ultimaVuelta(STATE_DIR, estado.SID, tipo);
+  // la de la ejecución: con la vuelta partida entre dos sesiones, la congeló la sesión vieja
+  let m = null;
+  try { m = readMarker(); } catch (_) { m = null; }
+  const v = ft.ultimaVueltaDelMarcador(STATE_DIR, m, estado.SID, tipo);
   if (!v) return null;
   for (const r of v.repos || []) {
     const c = ft.verify(r.repo, r.copy, r.tree);
@@ -532,7 +536,10 @@ function comprobarLoRevisado(marker, quien) {
   // todo lo distinto es lo revisado más una fusión limpia de main (la regla de la constancia de controles): se revisa,
   // con la vuelta de main sólo sobre esos archivos, que no cuenta para el tope ni pide firma (pipeline.js smart-reloop
   // la reconoce sola). Lo escrito a mano al resolver un choque, o un cambio propio, sigue abajo, como siempre
-  const mezcla = cmp.mezclaLimpia || [];
+  // también un choque con main resuelto a mano, sin nada propio fuera del choque (T-872): la vuelta de main revisa lo
+  // resuelto, no el pedido entero
+  const choques = cmp.choqueResuelto || [];
+  const mezcla = [...(cmp.mezclaLimpia || []), ...choques];
   // la misma referencia que el pedido de la vuelta (pipeline-rounds.js): la vuelta sellada la vieron entera sus revisores
   const nSellada = parseInt(String(v.etiqueta || '').replace(/\D/g, ''), 10);
   const vistaEntera = () => Number.isInteger(nSellada) && require('./review-rounds.js').rondaVistaEntera({ stateDir: STATE_DIR, sid: estado.SID, marker, n: nSellada });
@@ -542,8 +549,11 @@ function comprobarLoRevisado(marker, quien) {
     let hechas = iter - 1;
     try { hechas = Math.max(hechas, require('./review-rounds.js').vueltas(marker)); } catch (_e) { /* la etiqueta */ }
     console.error(`marker.js ${quien} BLOQUEADO — después de la última vuelta de revisores (${v.etiqueta}) se trajo main, y la mezcla tocó archivos que la rama también cambia:`);
-    for (const d of mezcla) console.error(`   · ${d.f} (${path.basename(d.repo)})`);
-    console.error('  Lo propio es lo revisado y la mezcla fue limpia, pero la combinación no la vio nadie: pedí la vuelta de main, sólo sobre esos archivos.');
+    const resuelto = (d) => (d.renglones ? `: choque resuelto a mano en los renglones ${d.renglones.map((x) => (x.hasta >= x.desde ? `${x.desde}-${x.hasta}` : `${x.desde} (borrado)`)).join(', ')}` : '');
+    for (const d of mezcla) console.error(`   · ${d.f} (${path.basename(d.repo)})${resuelto(d)}`);
+    console.error(choques.length
+      ? '  Lo propio es lo revisado, y fuera de lo que resolviste a mano es la mezcla con main: pedí la vuelta de main, sólo sobre esos archivos.'
+      : '  Lo propio es lo revisado y la mezcla fue limpia, pero la combinación no la vio nadie: pedí la vuelta de main, sólo sobre esos archivos.');
     console.error('  No cuenta para el tope de vueltas ni pide firma, aunque ya lo hayas pasado:');
     console.error(`     pipeline.js smart-reloop --story ${marker.storyPath || '<historia>'} --repo ${marker.repoPath || '<repo>'} --iter ${hechas + 1} --files ${mezcla.map((d) => citar(path.join(d.repo, d.f))).join(' ')}`);
     process.exit(2);
@@ -1091,7 +1101,8 @@ function avisarBajaDePantalla(marker) {
  * no saca ni pide las de éste.
  *   · `record --summary <resumen> --repo <repo>`: reemplaza las de ese repo con las fallas del resumen de
  *     run-suites-json.js (sin resumen legible, ninguna) y borra `checks['tests-suite']`, para que no quede en pie el rojo
- *     de una suite sola anterior;
+ *     de una suite sola anterior; anota además las rojas propias de esa completa en `testsFullReds` (`legible: false` sin
+ *     resumen), y `clear` suma ahí cada repetición verde que no fue perdonada por heredada (on-stop-dod-gate.js);
  *   · `clear --path <ruta> --repo <repo> [--summary <resumen> --tree <árbol> [--coverage-file <lcov>]]`: saca esa ruta (la suite
  *     sola salió verde); con el resumen de la suite sola y la foto de su carpeta, la suma a lo guardado de la completa
  *     roja, con su cobertura; con `--result <tests-result.json> [--story-id <id>] [--sealed <copia>] [--inherited]`,

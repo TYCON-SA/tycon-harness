@@ -736,6 +736,8 @@ tres vueltas seguidas sin coordinadora confirmada y viva. `pr-keeper.js status` 
   `node <arnés>/scripts/tools/coordination.js pr-wait --repo <org/repo> --number <n> --ci`, no un bucle propio con
   la consola de la plataforma y un `sleep`: termina con «ci verde» (0) o «ci rojo: <controles>» (1). La lectura es una para toda la
   máquina: otra sesión que espera el mismo pedido lee la guardada y no sale a la red. El intervalo va de 60 s para arriba.
+  Corrido desde una copia de trabajo del arnés (un puesto, un worktree), que no trae el perfil del equipo ni
+  `team-repos.json`, lee los del arnés instalado de la misma casa.
 - **La oficina no lee si el cuidador corre.** Con el cuidador vivo, la oficina usa su lectura en vez de renovarla cada 3
   minutos. El pedido de cada fila del tablero y los de «Tu firma» se leen una vez por máquina cada 5 minutos
   (`<estado>/office/pr-reads.json`); uno que entró, una sola vez.
@@ -747,6 +749,10 @@ tres vueltas seguidas sin coordinadora confirmada y viva. `pr-keeper.js status` 
   rojo o con su análisis de CodeQL en rojo (una alerta de seguridad o un hallazgo de calidad nuevo). Cada aviso dice qué hacer y sale una vez por pedido, causa
   y punta. Llega en el turno de la coordinadora, de a 20; lo que no entró sale en el turno siguiente. Las caídas de la
   cola y los listos sin encolar siguen saliendo como antes.
+- **Un pedido con la rama en otra máquina lo avisa la otra.** Si es de la misma persona y su rama no está en el clon de
+  esta máquina, acá no se avisa ni se arregla (T-887). Si en dos horas sigue en la misma punta, se avisa acá y se aclara que la rama no
+  está: pudo borrarse, o la otra máquina estar apagada. Sin poder saberlo, se avisa. Con un cuidador designado para la
+  organización no hay otro que lo diga: lo avisa él enseguida, con la misma aclaración.
 - **Lo que no pudo leer también se avisa.** Una vuelta sin lectura nueva no da por visto ningún pedido, y un repo que
   no se pudo leer se nombra. Callar se leería como «no hay nada».
 - **No encola ni mezcla.** Conserva el re-encolado de siempre: vuelve a la cola, una vez por punta, un pedido que ya
@@ -1107,9 +1113,10 @@ encima mostraría la historia en pausa. Dejar la historia por otro trabajo es ot
 **La detención del modo autónomo llega como un renglón.** Cuando el control de cierre detiene una sesión autónoma (el tope
 de vueltas o una vuelta sin progreso), anota la hora en su marcador y deja en la lista del dueño un pedido con la firma
 `autonomy-resume`: «¿esta sesión vuelve al modo autónomo?», con el motivo, la hora y los fallos tal como quedaron. La
-coordinadora lo pasa con `owner-next` como cualquier otro; lo contesta sólo el dueño, con su click (en la pestaña de la
-coordinadora o en la de la sesión) o desde su terminal (`marker.js resume-autonomy --terminal --for-session <sesión>`,
-que deja un permiso). La decisión la toma la sesión detenida con `marker.js resume-autonomy`: el mensaje que la
+coordinadora lo decide ella misma con `marker.js resume-autonomy --for-session <sesión>`: la firma se le delega por
+defecto, y el perfil la vuelve sólo del dueño con `approvals.owner_only`. Si no, lo pasa con `owner-next` como cualquier
+otro, y lo contesta una persona con su click (en la pestaña de la coordinadora o en la de la sesión) o desde su
+terminal (`marker.js resume-autonomy --terminal --for-session <sesión>`, que deja un permiso). La decisión la toma la sesión detenida con `marker.js resume-autonomy`: el mensaje que la
 coordinadora le manda sólo la despierta, y si el comando sale 1 la sesión sigue detenida. Un «No» (`owner-reject`) queda
 anotado y la sesión no vuelve a preguntar sola por esa detención; sólo `resume-autonomy --ask-again` la pide de nuevo.
 Mientras está detenida, ni `set-autonomous true`, ni `set` con otra historia, ni cerrarla sin firma, ni borrarla desde

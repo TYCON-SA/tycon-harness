@@ -213,8 +213,7 @@ another program (the usual thing on Windows).
 
 **The guard: nobody is left without skills.** A version whose tree does not bring `skills/tycon-pipeline` is not applied to the source
 from which that machine takes the skills —the re-pointed clone, or the single tree—: it warns and the machine keeps what it
-has. It holds in the three updaters: `harness.js update`, the startup's shell fallback and the pipeline's
-healer (`guides-heal.js`). On the two-clone machine without re-pointing the harness does follow `main` even if `main` goes back
+has. It holds in the two updaters: `harness.js update` and the startup's shell fallback. On the two-clone machine without re-pointing the harness does follow `main` even if `main` goes back
 to a tree from before the union: there the skills come from the other clone.
 
 ### How to go back
@@ -381,7 +380,8 @@ outside the clone and what runs by itself in the background without belonging to
   commands brake (`safety-guard-pre.sh`) is in both profiles and is only turned off with its variable at `0`;
   the two that are born on and belong to `full` (`test-scope-guard-pre.sh`,
   `telegram-zombie-sweep.sh`) only go in with their variable at `1`; it does not
-  write the two settings (nor `shared.js`), does not install the git hooks and does not launch the `full` background tasks. With
+  write the two settings (nor `shared.js`, except on Windows the safety variable
+  `env.NoDefaultCurrentDirectoryInExePath`, which goes in both profiles), does not install the git hooks and does not launch the `full` background tasks. With
   the configuration broken, what belongs to the profile stays as it is, and it is said; the exception is the two command brakes, which are
   registered anyway (a new machine is not left without brakes because of a badly written file). Its plan and its
   report speak according to the profile.
@@ -572,7 +572,7 @@ as files** (`kind: release`). It is used by the new machines that install with `
   permission, 404, the cap with its time), `rollback` (the swap the other way round, downloading nothing; without `previous/` it sends you to `install --version`),
   `doctor` (each file against its manifest `.tycon-release.json`; without git; network only with `--fetch`), `uninstall` (it also removes
   the version folders and the links; it leaves the permission and the third-party cache, and says so).
-- **The notices** that look at the repo (`dependencias` (dependencies), `tablero` (dashboard), `producción` (production), `guides-heal`, `branch-guard`) do not run git
+- **The notices** that look at the repo (`dependencias` (dependencies), `tablero` (dashboard), `producción` (production), `branch-guard`) do not run git
   on `~/.tycon`: they read the clone the machine declares it maintains (`config set paths.maintained`) or keep quiet.
 - **The internal repo** cannot bring what would break the verification: `scripts/ci/check-publishable-tree.js` (pre-commit and
   validation of each branch) stops `export-ignore`/`export-subst`, links and submodules in published paths.

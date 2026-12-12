@@ -98,7 +98,7 @@ function cmdSet(payloadJson) {
   // Una ejecución detenida espera la decisión del dueño: cambiarla de historia no es una salida (la cierra `clear` con
   // su firma, o la retoma `resume-autonomy`). Renumerarla conserva la detención.
   if (existing && existing.needs_human === true && payload.storyId !== existing.storyId && !process.argv.includes('--renumber')) {
-    console.error('marker.js set: Esta ejecución se detuvo y espera la decisión de una persona. La decide la persona: mostrale esto y corré vos solo marker.js resume-autonomy; ella elige en el cuadro que abre (o la cierra con clear, con su firma). No se reemplazó nada.');
+    console.error('marker.js set: Esta ejecución se detuvo y espera la decisión de una persona. La decide la persona, o la coordinadora para esta sesión: mostrale esto y corré vos solo marker.js resume-autonomy; ella elige en el cuadro que abre (o la cierra con clear, con su firma). No se reemplazó nada.');
     process.exit(1);
   }
   // Las banderas de hechos externos tampoco se escriben con set: las pone el arnés cuando hizo el trabajo. Un
@@ -226,6 +226,9 @@ function cmdSet(payloadJson) {
     // el modo de trabajo es de la corrida: heredado, la nueva arrastraría los revisores que el núcleo sumó a la vieja, y
     // sin registro `sync` vería un cambio de modo que no hubo (lib/run-mode.js lo repone desde el registro)
     delete carryOver.workMode;
+    // las rojas de la completa con sus repeticiones verdes son de la corrida: heredadas, el cierre de turno daría por vieja
+    // la completa de otra historia
+    delete carryOver.testsFullReds;
     console.error(
       `marker.js set: story cambia (${existing.storyId} → ${payload.storyId}) — ` +
       `reset de ciclo de vida de corrida (adversarial/deepReviewDone/atddBypass/checks/flags/steps/iterations/fileEvents/sellos de contenido).`

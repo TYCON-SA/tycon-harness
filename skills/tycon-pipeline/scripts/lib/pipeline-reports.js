@@ -8,6 +8,7 @@
  */
 const { estadoPipeline, deriveStoryId, evidenceDirForStory, evidenceKey, fs, os, path, readSessionMarker, readText, resolveRunDir, resolveSessionId, runDirKey, stateDirOf } = require('./pipeline-shared.js');
 const { isE2eSpecPath, relativeInsideRepo } = require('./path-forms.js');   // rutas de Windows sin verde falso
+const { salidaGrande } = require('./pipeline-shared.js');
 /**
  * PIPE-C2 · qué carpetas le faltan al `.gitignore` del repo, decidido carpeta por carpeta.
  *
@@ -563,8 +564,7 @@ function computeTimingReport() {
 
 function cmdTimingReport(cmd, args) {
   const result = computeTimingReport();
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  process.exit(result.error ? 1 : 0);
+  return salidaGrande(JSON.stringify(result, null, 2) + '\n', result.error ? 1 : 0);
 }
 
 function cmdCostReport(cmd, args) {
@@ -616,8 +616,7 @@ function cmdCostReport(cmd, args) {
     ? `${t.spawns} spawns en ${t.runs} runs · ${t.adhoc} de exploración libre (${Math.round((t.adhoc / t.spawns) * 100)}%) · ` +
       `${t.adhoc_pre_step5} de ésos ANTES de los advisors · referencia: ~60-100K tokens por spawn`
     : 'sin spawns registrados';
-  process.stdout.write(JSON.stringify(out, null, 2) + '\n');
-  process.exit(0);
+  return salidaGrande(JSON.stringify(out, null, 2) + '\n', 0);
 }
 
 function cmdEvidenceKey(cmd, args) {
@@ -626,9 +625,7 @@ function cmdEvidenceKey(cmd, args) {
   if (!args.story) { process.stderr.write('uso: pipeline.js evidence-key --story <spec.md> [--json]\n'); process.exit(2); }
   try {
     const k = evidenceKey(path.resolve(args.story));
-    if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(k, null, 2) + '\n');
-    else process.stdout.write(k.key + '\n');
-    process.exit(0);
+    return salidaGrande(process.argv.includes('--json') ? JSON.stringify(k, null, 2) + '\n' : k.key + '\n', 0);
   } catch (e) {
     process.stderr.write(`evidence-key: ${e.message}\n`);
     process.exit(2);
@@ -658,7 +655,7 @@ function cmdCompareCandidates(cmd, args) {
   const cpv = require('./compare-previous.js');
   const tanda = cpv.archivosDeLaTanda(m, storyAbs);
   const r = cpv.candidatos({ storyPath: storyAbs, repos, files: tanda.files });
-  if (process.argv.includes('--json')) { process.stdout.write(JSON.stringify({ repos, tanda, ...r }, null, 2) + '\n'); process.exit(0); }
+  if (process.argv.includes('--json')) return salidaGrande(JSON.stringify({ repos, tanda, ...r }, null, 2) + '\n', 0);
   if (tanda.tanda) process.stderr.write(tanda.files ? `ℹ️  sólo la tanda ${tanda.tanda}\n` : `⚠️  sin parte medible de la tanda ${tanda.tanda}: comparo la historia entera (${tanda.motivo})\n`);
   for (const a of r.avisos) process.stderr.write(`⚠️  ${a}\n`);
   // lo que no se pudo mirar no es «sin candidatos»
@@ -708,8 +705,7 @@ function cmdEvidenceDir(cmd, args) {
     const { notices } = computeGitignoreNeeds(gitIgnoraProbe(r.storyRepo || r.repo));
     if (notices.length) out.gitignore_notices = notices;
   } catch { /* sin git no hay aviso */ }
-  process.stdout.write(JSON.stringify(out, null, 2) + '\n');
-  process.exit(0);
+  return salidaGrande(JSON.stringify(out, null, 2) + '\n', 0);
 }
 
 function cmdE2eConfig(cmd, args) {
@@ -733,8 +729,7 @@ function cmdE2eConfig(cmd, args) {
         'sean del repo (absolutos o repo-relativos, ambos valen) antes de dar el gate por verde.';
     }
   }
-  process.stdout.write(JSON.stringify(cfg) + '\n');
-  process.exit(0);
+  return salidaGrande(JSON.stringify(cfg) + '\n', 0);
 }
 
 module.exports = { cmdTimingReport, cmdCostReport, cmdEvidenceKey, cmdRunDir, cmdEvidenceDir, cmdCompareCandidates, cmdE2eConfig, computeGitignoreNeeds, gitIgnoraProbe, GITIGNORE_ADVISORS, e2eConfig, selectE2eApps };

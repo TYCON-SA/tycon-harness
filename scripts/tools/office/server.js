@@ -465,7 +465,7 @@ async function serve() {
     if (prRunning || !prRefresher || process.env.TYCON_STUCK_PR_NOTICE === '0' || keeperAlive()) return;
     prRunning = true;
     counters.prRefreshes += 1;
-    const child = spawn(process.execPath, [prRefresher, '--refresh', path.resolve(process.env.TYCON_TREE || ROOT)], { stdio: 'ignore', windowsHide: true, timeout: 2 * 60 * 1000 });
+    const child = spawn(process.execPath, [prRefresher, '--refresh', require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).teamTree({ env: process.env })], { stdio: 'ignore', windowsHide: true, timeout: 2 * 60 * 1000 });
     child.on('error', (e) => { prRunning = false; noteOnce(`los pedidos abiertos no se pudieron leer: ${e.message}`); });
     child.on('exit', () => { prRunning = false; schedule(); });
     child.unref();

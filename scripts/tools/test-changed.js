@@ -18,11 +18,13 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   2. Las suites: el selector de la CI (scripts/ci/suites-for-change.js) con los mismos argumentos que un pedido de la
  *      CI pública (`pr_skips` de scripts/ci/public-ci.sh), y las mismas reglas para pasar de su plan a las portables. Si
  *      el cambio toca cómo se eligen o corren las pruebas, o el plan no deja ninguna portable, la CI corre todas: lo dice.
- *   3. El presupuesto (`--budget`, 120 s): ordena por lo que tardó cada suite en esta máquina (y si nunca corrió, por el
- *      peso que usa la CI pública) y corre las que entran. Las demás quedan nombradas para la CI, nunca como verdes.
- *   4. Las corre por el corredor portable (`TYCON_PORTABLE_ONLY`): casa vacía por suite, PATH sin herramientas de afuera.
- *   5. El banco de controles de cada gancho tocado (`--only '<gancho>::'`), con una casa temporal.
- *   6. Las cuatro reglas del repo, con la lista del pre-push (no con una copia). Con `--pre-push`, no: ya las corrió él.
+ *   3. El presupuesto (`--budget`, 120 s): ordena por lo que tardó cada suite en esta máquina (o lo que llevaba cuando un
+ *      corte la agarró: `knownTimes`; y si nunca corrió, por el peso que usa la CI pública) y corre las que entran. Las demás quedan nombradas para la CI, nunca como verdes.
+ *   4. El banco de controles de cada gancho tocado (`--only '<gancho>::'`), con una casa temporal. En el empuje, hasta un
+ *      tercio del tope.
+ *   5. Las suites, por el corredor portable (`TYCON_PORTABLE_ONLY`): casa vacía por suite, PATH sin herramientas de afuera.
+ *   6. Las reglas del repo, con la lista del pre-push (no con una copia), y de una suite que no es entera una regla,
+ *      sólo su caso (`ONLY_CASE`). Con `--pre-push`, no: ya las corrió él.
  *   7. Con coordinadora: menos de 100 suites no piden turno y se anotan como portón mientras corren; al lado de un pase
  *      corren sólo si `besidePass` lo deja. Con 100 o más, piden el turno. Si no se puede, «no medido».
  *   8. Una línea al registro de portones con el resultado (sin nombres de archivos), y la salida real.
@@ -31,7 +33,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *
  * Uso:   node scripts/tools/test-changed.js [--base <ref>] [--budget <segundos>] [--repo <carpeta>] [--pre-push]
  * Salida: 0 todo lo elegido en verde · 1 algo en rojo · 3 verde en lo que corrió, con suites que quedan para la CI ·
- *         77 no medido (no se pudo elegir, o no hubo lugar) · 2 mal llamado, o la carpeta no es el arnés.
+ *         77 no medido (no se pudo elegir, no hubo lugar, o el tope cortó antes de que terminara ninguna) · 2 mal llamado, o la carpeta no es el arnés.
  * Casos: scripts/tests/test-changed.test.js
  */
 const fs = require('fs');
@@ -39,7 +41,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const REPO_RULES = require('../hooks/pre-push-repo-rules.js').SUITES;
+const { SUITES: REPO_RULES, ONLY_CASE: REPO_RULES_ONLY_CASE, CASE_RAN: REPO_RULES_CASE_RAN } = require('../hooks/pre-push-repo-rules.js');
 
 const USO = `Uso: node scripts/tools/test-changed.js [--base <ref>] [--budget <segundos>] [--repo <carpeta>] [--pre-push]
   --base      contra qué se compara lo tocado (origin/main si no se dice)
@@ -148,6 +150,33 @@ function touchesRunner(files) {
   return files.filter((f) => RUNNER_FILES.test(f));
 }
 
+/**
+ * Los ms de cada suite en el registro de tiempos, en orden. Una que se cortó en curso no tiene medida, pero se sabe que
+ * tarda al menos lo que llevaba: si es más que su mediana, vale eso hasta que una corrida la termine. Con la máquina
+ * cargada (más carga que núcleos) ese mínimo sólo vale para la que no tiene ninguna medida: una suite corta que el corte
+ * agarró en un mal momento no queda fuera del empuje, y nadie la volvería a medir.
+ */
+function knownTimes(raw) {
+  const out = {};
+  const atLeast = {};
+  const valid = (x) => x && typeof x.s === 'string' && typeof x.ms === 'number';
+  for (const l of String(raw).split('\n')) {
+    let j;
+    try { j = JSON.parse(l); } catch (_) { continue; }
+    for (const x of ((j && j.suites) || []).filter(valid)) { (out[x.s] = out[x.s] || []).push(x.ms); delete atLeast[x.s]; }
+    const cargada = typeof j.carga === 'number' && typeof j.nucleos === 'number' && j.carga > j.nucleos;
+    for (const x of ((j && j.unfinished) || []).filter(valid)) {
+      const prev = atLeast[x.s] || { ms: 0, cargada: true };
+      atLeast[x.s] = { ms: Math.max(prev.ms, x.ms), cargada: prev.cargada && cargada };
+    }
+  }
+  for (const [s, a] of Object.entries(atLeast)) {
+    if (!out[s]) out[s] = [a.ms];
+    else if (!a.cargada && estimateMs(s, out, {}) < a.ms) out[s] = [a.ms];
+  }
+  return out;
+}
+
 /** Lo que tarda una suite: la mediana de sus últimas 5 corridas en esta máquina; si no, el peso de la CI pública. */
 function estimateMs(ruta, times, weights) {
   const ms = times[ruta];
@@ -235,6 +264,29 @@ function exitCode({ red, left, notMeasured }) {
 }
 
 /**
+ * Lo que dice la salida del corredor portable: las rojas con el final de su salida, las que no pudo medir y las que no
+ * llegaron a terminar (las que nadie nombró; sólo importan si lo cortaron).
+ */
+function readRunner(stdout, only) {
+  const out = String(stdout || '').split('\n');
+  const red = [];
+  const notMeasured = [];
+  const unfinished = only.slice();
+  for (let i = 0; i < out.length; i++) {
+    const m = /^(✅|❌|⏭) (\S+) (?:— |\()/.exec(out[i]);
+    if (!m) continue;
+    const at = unfinished.findIndex((o) => path.posix.basename(o) === m[2]);
+    const ruta = at >= 0 ? unfinished.splice(at, 1)[0] : (only.find((o) => path.posix.basename(o) === m[2]) || m[2]);
+    if (m[1] === '⏭') notMeasured.push(m[2]);
+    if (m[1] !== '❌') continue;
+    const tail = [];
+    for (let j = i + 1; j < out.length && /^ {5}/.test(out[j]); j++) tail.push(out[j]);
+    red.push({ ruta, tail: [out[i].replace(/^❌ \S+ — /, '')].concat(tail).join('\n') });
+  }
+  return { red, notMeasured, unfinished };
+}
+
+/**
  * La corrida entera. `d` trae cada cosa que toca afuera (git, el selector, el corredor, el banco, las reglas, el turno,
  * el registro), para poder probarla sin lanzar nada. Devuelve `{ code, lines }`.
  */
@@ -242,10 +294,10 @@ function runAll(opts, d) {
   const lines = [];
   const say = (l) => { lines.push(l); d.out(l); };
   const mode = opts.prePush ? 'pre-push' : 'manual';
-  const cuenta = { files: 0, ran: 0, red: 0, left: 0, bench: 0 };
+  const cuenta = { files: 0, ran: 0, red: 0, left: 0, bench: 0, cut: false, load: Math.round(os.loadavg()[0] * 100) / 100 };
   const terminar = (code, last) => {
     say(last);
-    try { d.gates({ ts: new Date().toISOString(), name: 'test-changed', mode, code, files: cuenta.files, ran: cuenta.ran, red: cuenta.red, left: cuenta.left, bench: cuenta.bench }); } catch (_) { /* anotar no cambia el resultado */ }
+    try { d.gates({ ts: new Date().toISOString(), name: 'test-changed', mode, code, files: cuenta.files, ran: cuenta.ran, red: cuenta.red, left: cuenta.left, bench: cuenta.bench, cut: cuenta.cut, load: cuenta.load }); } catch (_) { /* anotar no cambia el resultado */ }
     return { code, lines };
   };
   const noMedido = (why) => terminar(77, `⏸ test-changed: no medido — ${why}. No cuenta como verde.`);
@@ -305,26 +357,36 @@ function runAll(opts, d) {
   let sinMedir = null;
   const queda = () => (opts.deadline ? opts.deadline - Date.now() : null);
   try {
-    if (n > 0) {
-      const res = d.runPortables(elegidas.run, queda());
-      cuenta.ran = n;
-      for (const r of res.red || []) rojas.push(r);
-      if (res.code !== 0 && !(res.red || []).length) {
-        if (res.code === 77) sinMedir = res.message || 'el corredor no pudo medir';
-        else rojas.push({ ruta: 'el corredor portable', tail: res.message || `salió ${res.code}`, sola: false });
-      }
-      if (res.notMeasured && res.notMeasured.length) { cuenta.left += res.notMeasured.length; say(`🟡 test-changed: ${res.notMeasured.length} no medida(s) por el corredor: ${res.notMeasured.join(', ')}`); }
-    }
     const hooks = touchedHooks({ hooks: d.benchHooks(), files });
     cuenta.bench = hooks.length;
     if (!hooks.length) say('test-changed: banco: lo tocado no es el guion de ningún gancho del banco');
+    // primero, y con un tercio del tope: es lo que mide el gancho tocado, y detrás de las suites se quedaba sin tiempo
+    const topeBanco = opts.deadline ? Date.now() + Math.floor(queda() / 3) : null;
     for (const h of hooks) {
-      const t = queda();
-      if (t !== null && t <= 0) { cuenta.left += 1; say(`🟡 banco · ${h}: no quedó tiempo del tope; lo corre la CI`); continue; }
+      const t = topeBanco === null ? null : topeBanco - Date.now();
+      if (t !== null && t <= 0) { cuenta.left += 1; say(`🟡 banco · ${h}: no quedó tiempo de su parte del tope; lo corre la CI`); continue; }
       const b = d.runBench(h, t);
       if (b.code === 0) say(`✅ banco · ${h}: ${b.cases} caso(s)`);
       else if (b.code === 3 || b.code === 77) { cuenta.left += 1; say(`🟡 banco · ${h}: ${b.code === 77 ? (b.message || 'no medido') : 'el filtro no dejó ningún caso en esta máquina'}`); }
       else rojas.push({ ruta: `banco · ${h}`, tail: b.message || `salió ${b.code}`, sola: false, cmd: `node scripts/controls-bench/runner.js ${benchArgs(h, '<archivo>').join(' ')}` });
+    }
+    if (n > 0) {
+      const res = d.runPortables(elegidas.run, queda());
+      for (const r of res.red || []) rojas.push(r);
+      // cortado por el tope: lo que terminó vale (un rojo es rojo) y lo demás queda para la CI. Si no terminó ninguna, no
+      // hay nada medido
+      const cortadas = res.unfinished || [];
+      cuenta.ran = n - cortadas.length - (cortadas.length ? (res.notMeasured || []).length : 0);
+      if (cortadas.length) {
+        cuenta.cut = true;
+        cuenta.left += cortadas.length;
+        say(`🟡 test-changed: ${res.message}; sin terminar, para la CI: ${cortadas.slice(0, LEFT_SHOWN).join(', ')}${cortadas.length > LEFT_SHOWN ? ` y ${cortadas.length - LEFT_SHOWN} más` : ''}`);
+      }
+      if (res.code !== 0 && !(res.red || []).length && !(cortadas.length && cuenta.ran > 0)) {
+        if (res.code === 77) sinMedir = res.message || 'el corredor no pudo medir';
+        else rojas.push({ ruta: 'el corredor portable', tail: res.message || `salió ${res.code}`, sola: false });
+      }
+      if (res.notMeasured && res.notMeasured.length) { cuenta.left += res.notMeasured.length; say(`🟡 test-changed: ${res.notMeasured.length} no medida(s) por el corredor: ${res.notMeasured.join(', ')}`); }
     }
     if (!opts.prePush) {
       const r = d.runRules();
@@ -425,15 +487,7 @@ function realDeps(repo, env) {
     suites: () => suitesJson,
     dirs: () => ({ scriptsDir: path.join(repo, 'scripts'), skillsDir: path.join(skillsRepo, 'skills') }),
     times: () => {
-      const out = {};
-      let raw = '';
-      try { raw = fs.readFileSync(path.join(stateDirOf(), 'suite-times.jsonl'), 'utf8'); } catch (_) { return out; }
-      for (const l of raw.split('\n')) {
-        let j;
-        try { j = JSON.parse(l); } catch (_) { continue; }
-        for (const s of (j && j.suites) || []) if (s && typeof s.s === 'string' && typeof s.ms === 'number') (out[s.s] = out[s.s] || []).push(s.ms);
-      }
-      return out;
+      try { return knownTimes(fs.readFileSync(path.join(stateDirOf(), 'suite-times.jsonl'), 'utf8')); } catch (_) { return {}; }
     },
     weights: () => {
       try {
@@ -463,22 +517,10 @@ function realDeps(repo, env) {
       // con un tope (el empuje), SIGKILL al bash: el vigía del corredor ve que su bash ya no está y corta las suites
       const r = spawnSync(bash, [path.join(repo, 'scripts', 'tests', 'portable-suites.test.sh')],
         { cwd: path.join(repo, 'scripts'), env: runnerEnv(env, { only }), encoding: 'utf8', windowsHide: true, input: '', maxBuffer: 256 * 1024 * 1024, ...tope(ms) });
-      if (r.error && r.error.code === 'ETIMEDOUT') return { code: 77, message: 'pasó el tope con las suites corriendo: las corté' };
-      if (r.error) return { code: 77, message: `no pude lanzar el corredor portable: ${r.error.message}` };
-      const out = String(r.stdout || '').split('\n');
-      const red = [];
-      const notMeasured = [];
-      for (let i = 0; i < out.length; i++) {
-        const m = /^❌ (\S+) — /.exec(out[i]);
-        if (m) {
-          const ruta = only.find((o) => path.posix.basename(o) === m[1]) || m[1];
-          const tail = [];
-          for (let j = i + 1; j < out.length && /^ {5}/.test(out[j]); j++) tail.push(out[j]);
-          red.push({ ruta, tail: [out[i].replace(/^❌ \S+ — /, '')].concat(tail).join('\n') });
-        }
-        const s = /^⏭ (\S+) — /.exec(out[i]);
-        if (s) notMeasured.push(s[1]);
-      }
+      const cut = Boolean(r.error && r.error.code === 'ETIMEDOUT');
+      if (r.error && !cut) return { code: 77, message: `no pude lanzar el corredor portable: ${r.error.message}` };
+      const { red, notMeasured, unfinished } = readRunner(r.stdout, only);
+      if (cut) return { code: 77, red, notMeasured, unfinished, message: 'pasó el tope con las suites corriendo: las corté' };
       const last = lineas(r.stdout).concat(lineas(r.stderr)).slice(-3).join(' · ');
       return { code: r.status === null ? 1 : r.status, red, notMeasured, message: last };
     },
@@ -496,8 +538,10 @@ function realDeps(repo, env) {
       let ran = 0;
       for (const s of REPO_RULES) {
         if (!fs.existsSync(path.join(repo, s))) continue;
-        const r = spawnSync(process.execPath, [s], { cwd: repo, env: cleanEnv(env), encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+        const r = spawnSync(process.execPath, [...(REPO_RULES_ONLY_CASE[s] || []), s], { cwd: repo, env: cleanEnv(env), encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
         if (r.status !== 0) return { code: r.status === null ? 1 : r.status, failed: s, tail: lineas(String(r.stdout || '') + String(r.stderr || '')).slice(-TAIL).join('\n') };
+        // un filtro que no encuentra su caso sale 0 sin correr nada
+        if (REPO_RULES_CASE_RAN[s] && !REPO_RULES_CASE_RAN[s].test(String(r.stdout || '') + String(r.stderr || ''))) return { code: 1, failed: s, tail: 'salió 0 sin correr su caso: ¿se renombró?' };
         ran += 1;
       }
       return { code: 0, ran };
@@ -529,7 +573,7 @@ function main(argv, env) {
   let d = null;
   try {
     d = realDeps(repo, env);
-    // en el empuje el presupuesto es también un tope: lo que no terminó a tiempo se corta y queda sin medir
+    // en el empuje el presupuesto es también un tope: lo que no terminó a tiempo se corta y queda para la CI; lo terminado cuenta
     if (opts.prePush) opts.deadline = Date.now() + opts.budget * 1000;
     return runAll(opts, d).code;
   } catch (e) {
@@ -545,5 +589,5 @@ if (require.main === module) process.exitCode = main(process.argv.slice(2), proc
 module.exports = {
   REPO_RULES, TURN_FROM_SUITES, PRE_PUSH_MAX_EACH_MS, parseArgs, changedFiles, splitLists, selectorArgs, portablesToRun,
   touchesRunner, estimateMs, pickByBudget, runnerEnv, safeTmp, upstreamWarning, touchedHooks, benchArgs, exitCode, runAll,
-  isHarness, main,
+  knownTimes, readRunner, isHarness, main,
 };

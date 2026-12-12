@@ -122,7 +122,10 @@ installed, with its connection to the mailbox and the model's key, is in `pipeli
   same 60 characters of the summary, 3 times or more. It counts people, not machines: the person of a machine is the
   owner its `place.json` in the mailbox declares, so two machines of the same person count as one. With 2 people or
   more it is a **team** proposal; with a single one, a **one-person** proposal, which the tab shows apart as «good for
-  everyone?» and, if approved, becomes a team rule. At most 5 new one-person proposals enter per night; the rest wait.
+  everyone?» and, if approved, becomes a team rule. New one-person proposals do not go through the team drafting: the
+  model looks at them apart, up to 30 per night with the most repeated first, and says whether it is a good idea even
+  though a single person saw it. A good one stays pending, marked «to review» with the reason, and is drafted another
+  night; the others are discarded with the reason. The ones that do not get in, or that the model did not answer, wait.
   People and machines are counted, never named: the email does not leave the night, and a machine with no readable
   owner counts as one person.
 - **It leaves out the noise**, before choosing what to write, with five rules: a count with no lesson (a tool that does

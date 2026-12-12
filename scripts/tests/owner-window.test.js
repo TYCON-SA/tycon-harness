@@ -46,6 +46,14 @@ function casaNueva(t) {
   const activos = path.join(casa, '.claude', '.tycon-pipeline', 'active');
   fs.mkdirSync(activos, { recursive: true });
   fs.writeFileSync(path.join(activos, 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: '/r/specs/story-9.99.md' }));
+  // la carpeta de trabajo de la sesión destino, en su transcripción: sin ella el riesgo de un camino corto pedido para
+  // ella no se mide y lo abre una persona (T-901)
+  const trabajo = path.join(casa, 'trabajo');
+  // la misma carpeta de proyecto que usan las pruebas que escriben la conversación: una sola transcripción por sesión
+  const conv = path.join(casa, '.claude', 'projects', '-r');
+  fs.mkdirSync(trabajo, { recursive: true });
+  fs.mkdirSync(conv, { recursive: true });
+  fs.writeFileSync(path.join(conv, 'ses-a.jsonl'), `${JSON.stringify({ type: 'user', cwd: trabajo, message: { role: 'user', content: 'x' } })}\n`);
   return casa;
 }
 
@@ -2755,6 +2763,20 @@ test('Adhoc_DentroDelCupo_SigueDelegando', (t) => {
   assert.deepStrictEqual([r.decision, r.via], ['allow', 'delegacion'], r.texto);
 });
 
+// 🔴 Falla con: un camino corto pedido para una sesión cuya carpeta no se conoce (sin transcripción), delegado o hecho y
+// avisado sin medir si su lista es de riesgo alto (T-901): sin la carpeta lo abre una persona, por las dos vías.
+test('Adhoc_SesionPedidaSinCarpeta_LoAbreUnaPersona (T-901)', (t) => {
+  const casa = casaNueva(t);
+  fs.writeFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'active', 'ses-b.json'), JSON.stringify({ sessionId: 'ses-b', storyId: '9.99', storyPath: '/r/specs/story-9.99.md' }));
+  const cmd = `node ${MARKER} adhoc set '{"reason":"arreglo del sp","allowedFiles":["src/sp.js"],"maxFiles":3}' --for-session ses-b`;
+  const d = pedirConDelegacion(casa, cmd);
+  assert.notStrictEqual(d.via, 'delegacion', d.texto);
+  assert.match(d.texto, /sin la carpeta del pedido/);
+  const p = pedir(casa, cmd, { evento: { ...DE_LA_COORD, permission_mode: 'bypassPermissions' } });
+  assert.notStrictEqual(p.via, 'avisado', p.texto);
+  assert.match(p.texto, /sin la carpeta del pedido/);
+});
+
 test('Adhoc_ClickConElCuadroDelFreno_DejaElCupoPedido', (t) => {
   const casa = casaNueva(t);
   anotarAprobacion(casa, 'ses-coord', { tipo: 'click', tool_use_id: 'toolu_1' });
@@ -5251,7 +5273,6 @@ test('SoloDelDueno_ParaOtraSesion_NuncaPorDelegacion', (t) => {
   const casos = [
     `node ${MARKER} sign-file dod_runtime_exempt /r/specs/story-9.99.md --for-session ses-a`,
     `node ${MARKER} sign-file story-skill-bypass /r/specs/story-9.99.md --for-session ses-a`,
-    `node ${MARKER} resume-autonomy --for-session ses-a`,
     `node ${MARKER} adhoc allow-data-change --changed "la fuente" --recommends pasar --why "es la misma tabla" --for-session ses-a`,
   ];
   let consultas = 0;
@@ -5265,7 +5286,8 @@ test('SoloDelDueno_ParaOtraSesion_NuncaPorDelegacion', (t) => {
     assert.strictEqual(registros(casa).length, 0, cmd);
   }
   assert.strictEqual(consultas, 0, 'la delegación no se consulta para ninguna');
-  // las cuatro dicen «sí» en el catálogo, y ninguna es delegable
+  // dicen «sí» en el catálogo, y ninguna es delegable (volver al modo autónomo salió de la lista con T-949: la firma la
+  // coordinadora por defecto, y la prueba de eso está en autonomy-resume.test.js T13 y T18b)
   const cat = require('../lib/signatures.js');
   for (const id of cat.PARA_OTRA_SESION_SIN_DELEGAR) {
     assert.strictEqual(cat.SIGNATURES.find((s) => s.id === id).otherSession, 'yes', id);
@@ -5634,4 +5656,26 @@ test('T-700 Windows_ClaseCambiaEntrePasadas_ElClickAlCambioDeControlFirmaElCambi
   assert.deepStrictEqual([r.decision, r.via], ['allow', 'click'], r.texto);
   assert.deepStrictEqual(r.firmas, ['control-change']);
   assert.strictEqual(registroVigente(home).firma, 'control-change');
+});
+
+// T-816: en la cuarta vuelta de revisión del plan, el «review» que la sesión se anota a sí misma (sin --for-session, o
+// con el suyo) es la vuelta extra y la firma el dueño; el que anota la coordinadora para otra sesión, no. Sin la cuarta
+// vuelta pendiente no pide nada.
+// 🔴 Falla con: `review-answer --kind plan --choice review` de la propia sesión sin firma en la cuarta vuelta, o una
+// firma pedida a la coordinadora que contesta por otra sesión.
+test('T-816 ReviewAnswerPlan_CuartaVueltaPropia_PideLaVueltaExtra @fix-T-816', (t) => {
+  const casa = casaNueva(t);
+  const estado = require('../../skills/tycon-pipeline/scripts/lib/state-dir.js').stateDir(casa);
+  fs.mkdirSync(path.join(estado, 'active'), { recursive: true });
+  fs.writeFileSync(path.join(estado, 'active', 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: '/r/specs/story-9.99.md' }));
+  const cmd = (extra = '') => `node ${MARKER} review-answer --kind plan --choice review${extra}`;
+  const donde = { casa, sesion: 'ses-a' };
+  assert.deepStrictEqual(ow.firmasDelComando(cmd(), null, donde), [], 'sin la cuarta vuelta pendiente no pide firma');
+  for (let i = 0; i < 3; i++) fs.appendFileSync(path.join(estado, 'gates.log'), `${JSON.stringify({ name: 'plan-review-launch', story: '9.99', historia: 'story-9.99.md' })}\n`);
+  assert.deepStrictEqual(ow.firmasDelComando(cmd(), null, donde), ['extra-round']);
+  assert.deepStrictEqual(ow.firmasDelComando(cmd(' --for-session ses-a'), null, donde), ['extra-round'], 'con su propio --for-session también');
+  assert.deepStrictEqual(ow.firmasDelComando(cmd(' --for-session ses-b'), null, donde), [], 'la coordinadora que contesta por otra sesión no firma');
+  // el cuadro del dueño dice que es la cuarta vuelta del plan, no una vuelta de revisores del código
+  const partes = require('../lib/signature-sources.js').partesDe({ firma: 'extra-round', palabras: ['marker', 'review-answer', '--kind', 'plan', '--choice', 'review'], marcador: null });
+  assert.match(partes.queHace[0], /cuarta vuelta de la revisión del plan/);
 });

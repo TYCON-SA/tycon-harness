@@ -2378,11 +2378,22 @@ function frenoDeDatos(a, sid, home, repos, { sinSeguir = false, cargar, medir, r
  * El texto del freno cuando faltan los revisores y el pase, en los dos perfiles: en un producto lo lee el dev («vos») y
  * no nombra las piezas de la capa de mantenimiento; en el arnés dice «constancia», que es lo que se escribe.
  */
-function textoFaltanRevisoresYPase({ harness, regla, archivo }) {
+function textoFaltanRevisoresYPase({ harness, regla, archivo, choques = null }) {
   const gate = require('./story-gate.js');
   const marker = gate.MARKER_JS;
   const pipeline = require('./home-command.js').homePath(gate.MARKER_REL.replace(/marker\.js$/, 'pipeline.js'));
   const que = `${archivo} (regla: ${regla})`;
+  // lo único que vence las constancias es un choque con main resuelto a mano: se revisa sólo lo resuelto (T-883)
+  if (choques && choques.length) {
+    const lista = require('./adhoc-base.js').choquesEnTexto(choques);
+    return [
+      `🔒 GUARDAR: falta revisar el choque con main resuelto a mano. Este camino rápido toca una ruta de riesgo alto: ${que}.`,
+      `  Lo revisado sigue valiendo; lo único que nadie vio es lo resuelto: ${lista}.`,
+      `   node ${pipeline} advisors --adhoc --conflict   → lanzá los revisores que devuelve, mirando esos renglones; después: node ${pipeline} check-count --adhoc`,
+      harness ? '  Esa vuelta renueva las constancias de los revisores y del pase. No hace falta volver a correr el pase.'
+        : '  El arnés anota esa vuelta como la revisión de lo que cambió. No hace falta volver a correr el pase.',
+    ].join('\n');
+  }
   return (harness ? [
     `🔒 GUARDAR: faltan los revisores y el pase. Este camino rápido toca una ruta de riesgo alto: ${que}.`,
     '  Antes de guardar corren los revisores y el pase adversarial sobre el diff del camino rápido contra su base, y quedan',
@@ -2448,12 +2459,26 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
   // si la ruta de riesgo alto que frena es del propio comando (un repo que el carril no mide): ese guardado no se ofrece
   // al click del guardado ajeno
   let rutaPropia = false;
+  // los archivos del choque, cuando es lo único que vence las constancias (lo mide `soloChoques` antes de frenar)
+  let choques;
   try {
     const vigentes = (carril) => {
       const huella = base.huellaDelCarril(carril, m);
-      // una huella medida con git caído no confirma nada: las constancias no valen contra ella
-      const vigente = (c) => c && typeof c === 'object' && base.huellaCompleta(huella) && c.huella === huella;
+      // una huella medida con git caído no confirma nada: las constancias no valen contra ella. Con otra huella, la
+      // constancia con sello sigue valiendo si lo cambiado no la vence: main traído sin choque, comentarios, pruebas
+      // (adhoc-base.js `constanciaVigente`)
+      const vigente = (c) => base.constanciaVigente(c, carril, m, { huella });
       return vigente(carril.revisores) && vigente(carril.pase);
+    };
+    // las dos constancias valen salvo por un choque con main resuelto a mano: el texto pide la vuelta de choque, no la
+    // entera (T-883). Los archivos del choque, o null si alguna la vence otra cosa o falta
+    const soloChoques = (carril) => {
+      const huella = base.huellaDelCarril(carril, m);
+      const e = [carril.revisores, carril.pase].map((c) => base.estadoDeLaConstancia(c, carril, m, { huella }));
+      // un pase salteado que vence no se renueva con la vuelta de choque: su firma es de lo que vio
+      if (!e.every((x) => x.vigente || x.choques) || (!e[1].vigente && carril.pase.salteado)) return null;
+      const todos = e.flatMap((x) => x.choques || []);
+      return todos.length ? todos.filter((c, i) => todos.findIndex((x) => x.repo === c.repo && x.f === c.f) === i) : null;
     };
     // lo que mide el riesgo: las dos rutas de cada cambio, lo anotado y todo lo que git no sigue, en cada repo medido
     const porRepo = base.rutasDe(m, a, { como: 'todo' });
@@ -2507,6 +2532,7 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
     }
     io.writeAdhoc(dir, sid, a);
     if (!marca || vigentes(a)) return null;
+    choques = soloChoques(a);
   } catch (e) {
     // sin medir no hay verde, como en el tope y los datos
     if (!registrar) return { frenaria: true };
@@ -2514,7 +2540,7 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
     return { texto: `🔒 GUARDAR: no pude medir si este camino corto toca una ruta de riesgo alto (${e.message}). Sin medir no guarda: arreglá eso y repetí el comando.` };
   }
   const harness = (() => { try { return io.isHarnessRepo(marca.archivo); } catch (_) { return true; } })();
-  return { texto: textoFaltanRevisoresYPase({ harness, regla: marca.regla, archivo: marca.archivo }), faltanRevisores: { regla: marca.regla, archivo: marca.archivo }, rutaPropia };
+  return { texto: textoFaltanRevisoresYPase({ harness, regla: marca.regla, archivo: marca.archivo, choques }), faltanRevisores: { regla: marca.regla, archivo: marca.archivo }, rutaPropia };
 }
 
 // ── la configuración global de git (regla GIT-C9) ────────────────────────────────────────────────────────────────────

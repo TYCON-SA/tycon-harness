@@ -56,6 +56,11 @@ const DEFAULT_MAX_MUTANTS = 12;
 // restaurar y salir. Si se dispara, el hijo murió por señal y sus handlers restauraron (o gritaron); el gate igual avisa.
 const chequeo = require(path.join(__dirname, '..', 'mutation-check.js'));
 const HARD_TIMEOUT_MS = Math.max(chequeo.MEASURED_TOTAL_CEIL_MS, ...Object.values(chequeo.BUDGETS).map((b) => b.totalMs)) + 120000;
+// El tope de lo que se lee de la salida del chequeo. El de Node (1 MB) se pasa con dos renglones largos: cada mutante
+// lleva su renglón entero, antes y después.
+const SALIDA_MAX = 64 * 1024 * 1024;
+// Cada ejemplo del cartel, recortado: un renglón de un archivo minificado puede tener cientos de KB.
+const recorte = (s) => { const t = String(s).trim(); return t.length > 200 ? `${t.slice(0, 200)}…` : t; };
 
 // Las recetas nuevas del chequeo (todas menos `node --test`) entran avisando: hasta esta fecha, cero mutantes cazados
 // avisa y deja pasar; desde esta fecha, frena como `node --test`. Son dos semanas desde que las recetas nuevas entran:
@@ -73,10 +78,16 @@ function defaultInvokeCheck({ scriptPath, repo, storyPath, maxMutants, deadlineM
     process.execPath,
     [scriptPath, '--repo', repo, '--story', storyPath,
       '--max-mutants', String(maxMutants), ...(deadlineMs ? ['--deadline-ms', String(deadlineMs)] : []), '--json'],
-    { windowsHide: true, encoding: 'utf8', timeout: HARD_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'inherit'] },
+    { windowsHide: true, encoding: 'utf8', timeout: HARD_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: SALIDA_MAX },
   );
   const stderr = r.stderr || '';
   if (r.error && r.error.code === 'ETIMEDOUT') return { code: null, result: null, stderr, timedOut: true };
+  // el resultado sale al final, con cada mutante ya restaurado: una salida que pasa el tope no deja nada mutado, pero
+  // no se puede leer, y eso es «no medido», no una falla del chequeo
+  if (r.error && r.error.code === 'ENOBUFS') {
+    return { code: 2, result: null, stderr, timedOut: false,
+      parseError: `la salida del chequeo pasó de ${SALIDA_MAX / (1024 * 1024)} MB y no se pudo leer entera` };
+  }
   if (r.error) throw r.error;
   if (r.signal) return { code: null, result: null, stderr, timedOut: true };
   let result = null;
@@ -305,7 +316,7 @@ function medirEn(repo, { marker, storyPath, appendLog, log, maxMutants, scriptPa
     appendLog('gates.log', { ...entryBase, status: 'warn-notice', until: hasta });
     log(`⚠️  Chequeo de mutantes (${res.runner}): NINGÚN mutante murió — los tests no ejercen el código que la story agregó.`);
     for (const m of survived.slice(0, 3)) {
-      log(`    · ${m.file}:${m.line} [${m.operator}] — ${String(m.before).trim()} → ${String(m.after).trim()}`);
+      log(`    · ${m.file}:${m.line} [${m.operator}] — ${recorte(m.before)} → ${recorte(m.after)}`);
     }
     log(`   Avisa y deja pasar: la receta ${res.runner} entra frenando el ${hasta}.`);
     return { invoked: true, block: false, reason: 'aviso-receta-nueva' };
@@ -318,7 +329,7 @@ function medirEn(repo, { marker, storyPath, appendLog, log, maxMutants, scriptPa
     log('  y la suite siguió en verde: los tests NO ejercen el código que la story agregó.');
     log('  Ejemplos de mutantes que sobrevivieron:');
     for (const m of survived.slice(0, 3)) {
-      log(`    · ${m.file}:${m.line} [${m.operator}] — ${String(m.before).trim()} → ${String(m.after).trim()}`);
+      log(`    · ${m.file}:${m.line} [${m.operator}] — ${recorte(m.before)} → ${recorte(m.after)}`);
     }
     log('');
     log('  Agregá tests que cubran esas líneas (o arreglá los que dicen cubrirlas).');

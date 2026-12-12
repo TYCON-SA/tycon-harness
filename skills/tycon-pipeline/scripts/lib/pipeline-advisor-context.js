@@ -536,6 +536,7 @@ function congelarVuelta({ story, repo, iter }) {
     stateDir: stateDirOf(os.homedir()), sid: sessionIdFileKey(), etiqueta: `rev-iter${iter || 1}`, repos, tipo: 'revisores', story: storyId, noBorrar,
   });
   const pase = ft.reposDelPase({ story, repo });
+  for (const a of pase.avisos || []) process.stderr.write(`⚠ la vuelta de revisores: ${a}\n`);
   // los controles del commit, en seco y antes de sellar (lib/commit-checks-first.js): si frenan, la vuelta no se lanza
   const antes = require('./commit-checks-first.js').antesDeRevisar({
     repos: !pase.error && pase.repos.length ? pase.repos : base.repos, stateDir: stateDirOf(os.homedir()), sid: sessionIdFileKey(),
@@ -661,12 +662,12 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
     process.stderr.write(`🛑 La corrida de la sesión ${estadoPipeline.paraOtra.pedida} es de la story ${estadoPipeline.paraOtra.storyId}, y --story nombra la ${storyId}. No escribí nada.\n`);
     process.exit(2);
   }
-  // la vuelta de main (sólo lo que trajo una mezcla limpia de main en archivos de la rama) no cuenta para el tope ni pide
-  // firma: se anota, y las vueltas de main anteriores tampoco cuentan para las que siguen
+  // la vuelta de main (sólo lo que trajo una mezcla de main en archivos de la rama, limpia o con el choque resuelto a mano)
+  // no cuenta para el tope ni pide firma: se anota, y las vueltas de main anteriores tampoco cuentan para las que siguen
   if (vueltaDeMain && !estadoPipeline.paraOtra) {
-    if (args.extraRound) return `🛑 La vuelta ${iter} es una vuelta de main (sólo lo que trajo una mezcla limpia de main): no cuenta para el tope ni pide firma. Pedí el set sin --extra-round.\n`;
+    if (args.extraRound) return `🛑 La vuelta ${iter} es una vuelta de main (sólo lo que trajo una mezcla de main): no cuenta para el tope ni pide firma. Pedí el set sin --extra-round.\n`;
     anotar({ name: 'main-merge-round', status: 'ok', tope: tope.value });
-    process.stderr.write(`ℹ️  La vuelta ${iter} es una vuelta de main: revisa sólo lo que trajo una mezcla limpia de main en archivos de la rama. No cuenta para el tope de ${tope.value} ni pide firma.\n`);
+    process.stderr.write(`ℹ️  La vuelta ${iter} es una vuelta de main: revisa sólo lo que trajo una mezcla de main en archivos de la rama (limpia, o lo resuelto de un choque). No cuenta para el tope de ${tope.value} ni pide firma.\n`);
     return null;
   }
   // sólo las de esta corrida: sin la hora de arranque del marcador, ninguna cuenta
@@ -726,8 +727,10 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
   const porConfirmar = !ab.length ? revisoresPorConfirmar({ ...args, iter }) : null;
   const nadaPorConfirmar = !!porConfirmar && !porConfirmar.error && !porConfirmar.agregar.length && !porConfirmar.fuera.length;
   // con algo cambiado desde la última vuelta revisada que «Preparar» frena, «nada abierto» no es «no hace falta otra
-  // vuelta»: frena con las salidas, y la vuelta extra del dueño es una de ellas
-  const cambiosSinRevisar = !estadoPipeline.paraOtra && !ab.length && nadaPorConfirmar ? cambiosDesdeLaVuelta() : null;
+  // vuelta»: frena con las salidas, y la vuelta extra del dueño es una de ellas. Lo mismo con lo abierto que es sólo
+  // deuda (nada de seguridad o de datos): la deuda no revisa el cambio posterior, y «Preparar» lo frena igual (T-842)
+  const soloDeuda = ab.length > 0 && !bloquean.length && !noMirado;
+  const cambiosSinRevisar = !estadoPipeline.paraOtra && ((!ab.length && nadaPorConfirmar) || soloDeuda) ? cambiosDesdeLaVuelta() : null;
   // sólo lo que se encontró: sin poder comparar, el tope sin nada abierto sigue como siempre (la vuelta sin código, no)
   const conCambios = !!cambiosSinRevisar && !cambiosSinRevisar.vacio && !cambiosSinRevisar.sinMedir;
   if (!estadoPipeline.paraOtra && !noMirado && h.existe && !ab.length && nadaPorConfirmar && !conCambios) {
@@ -773,7 +776,7 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
     renglones.push('   Una vuelta más lo confirma; si no, el cierre pide eximirlo. La vuelta, en este orden:');
     for (const p of pasosDeLaVueltaExtra({ iter, runDir, repoAbs, storyPath })) renglones.push(`     ${p}`);
   } else if (conCambios) {
-    renglones.push(`   No quedó nada abierto, pero ${cambiosSinRevisar.motivo}. «Preparar el pull request» lo frena: volvé a lo revisado (te da los`);
+    renglones.push(`   ${ab.length ? 'Lo abierto es sólo deuda' : 'No quedó nada abierto'}, pero ${cambiosSinRevisar.motivo}. «Preparar el pull request» lo frena: volvé a lo revisado (te da los`);
     renglones.push('   comandos), llevalo a una historia de arreglo, o pedí la vuelta extra, en este orden:');
     for (const p of pasosDeLaVueltaExtra({ iter, runDir, repoAbs, storyPath })) renglones.push(`     ${p}`);
   } else if (!ab.length) renglones.push('   No quedó nada abierto: seguí con «Probar en vivo» y «Preparar el pull request».');
@@ -792,7 +795,7 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
     renglones.push(terminal ? `       o en su terminal: ${terminal}` : `       (en su terminal: ${SIN_SESION_TERMINAL}; va con --terminal --for-session <sesión de la corrida>)`);
   }
   if (deuda.length) {
-    renglones.push(`   ${bloquean.length ? 'El resto' : 'Lo abierto'} queda como deuda visible (${deuda.length}) y el recorrido sigue sin otra vuelta:`);
+    renglones.push(`   ${bloquean.length ? 'El resto' : 'Lo abierto'} queda como deuda visible (${deuda.length})${conCambios ? '' : ' y el recorrido sigue sin otra vuelta'}:`);
     for (const l of rr.resumen(deuda)) renglones.push(`     · ${l}`);
     renglones.push('   Anotalo con pipeline.js write-findings, cada uno con "disposition": "deferred" y "deuda": "tope"');
     renglones.push('   (findings.json no se edita a mano: la próxima escritura lo pisa). Después, pipeline.js write-followups; el cierre');
@@ -838,8 +841,11 @@ function cambiosDesdeLoRevisado({ storyId, repoAbs, args, etiqueta = null, sello
     const ft = require('./frozen-tree.js');
     const sid = sessionIdFileKey();
     // con `etiqueta`, la vuelta sellada de esa ronda; si no, la última sellada
+    // sin `etiqueta`, la de la ejecución: con la vuelta partida entre dos sesiones, la congeló la sesión vieja
+    let delMarcador = null;
+    try { delMarcador = readSessionMarkerStrict().marcador; } catch (_) { delMarcador = null; }
     const v = etiqueta ? ft.vueltas(stateDirOf(os.homedir()), sid).filter((x) => x.tipo === 'revisores' && x.etiqueta === etiqueta).pop() || null
-      : ft.ultimaVuelta(stateDirOf(os.homedir()), sid, 'revisores');
+      : ft.ultimaVueltaDelMarcador(stateDirOf(os.homedir()), delMarcador, sid, 'revisores');
     if (!v || !(v.repos || []).length) return { vacio: false, sinMedir: true, motivo: 'no hay una vuelta sellada con qué comparar' };
     if (v.story !== undefined && v.story !== null && String(v.story) !== String(storyId)) return { vacio: false, sinMedir: true, motivo: 'la última vuelta sellada es de otra historia' };
     // con `sellosVistos` (los de la foto al lanzar), la vuelta sellada tiene que ser la que leyeron los revisores
@@ -854,9 +860,12 @@ function cambiosDesdeLoRevisado({ storyId, repoAbs, args, etiqueta = null, sello
     if (!c.distintos.length) return { vacio: true };
     const lista = c.distintos.map((d) => d.f);
     // todo lo distinto es lo revisado más una mezcla limpia de main: la vuelta de main (topeDeVueltas)
-    const mezcla = c.mezclaLimpia || [];
+    // o un choque con main resuelto a mano sin nada propio fuera del choque (T-872): la vuelta de main revisa lo resuelto
+    const choques = c.choqueResuelto || [];
+    const mezcla = [...(c.mezclaLimpia || []), ...choques];
     if (mezcla.length === c.distintos.length && !c.adentro.length) {
-      return { vacio: false, soloMezcla: true, archivos: mezcla.map((d) => ({ repo: d.repo, f: d.f })), motivo: `lo que trajo una mezcla limpia de main en ${lista.slice(0, 5).join(', ')}${lista.length > 5 ? '…' : ''}` };
+      return { vacio: false, soloMezcla: true, archivos: mezcla.map((d) => ({ repo: d.repo, f: d.f, ...(d.renglones ? { renglones: d.renglones } : {}) })),
+        motivo: `lo que trajo ${choques.length ? 'una mezcla de main (con un choque resuelto a mano)' : 'una mezcla limpia de main'} en ${lista.slice(0, 5).join(', ')}${lista.length > 5 ? '…' : ''}` };
     }
     return { vacio: false, motivo: `cambió después de la última vuelta revisada ${lista.slice(0, 5).join(', ')}${lista.length > 5 ? '…' : ''}` };
   } catch (e) { return { vacio: false, sinMedir: true, motivo: `no pude comparar con lo revisado (${(e && e.message) || e})` }; }

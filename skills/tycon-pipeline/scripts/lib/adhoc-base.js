@@ -20,7 +20,10 @@
  *   marcaSinSustento(…)       ¿la marca de riesgo alto nombra un archivo que ya no es del carril?
  *   huellaDelCarril(adhoc)    el sha256 del contenido de sus archivos de código, en cada repo: un cambio después de una
  *                             constancia la cambia.
+ *   constanciaDelCarril(…)    `{ huella, sello }` para una constancia de revisores o del pase; `constanciaVigente` dice si
+ *                             sigue valiendo: traer main sin choque, un comentario o una prueba no la vencen.
  *   anotarGuardadoDelCarril(…) la constancia de un guardado del carril que el freno dejó pasar.
+ *   ramasDelCarril(…)         las ramas en que el carril guardó en un repo, según esas constancias.
  *   puntaConConstancia(repo, M) el commit más nuevo de la rama con constancia (un guardado de otro carril o la foto de
  *                             una corrida cerrada completa): lo propio se mide desde ahí, no desde M. Con main traído
  *                             después de esa punta, desde la punta juntada con main (`puntaJuntadaConMain`).
@@ -457,6 +460,45 @@ function anotarGuardadoDelCarril({ adhoc, medida, repo, dir = estadoDelArnes(), 
   } catch (err) {
     return no((err && err.code) || primeraLinea(err));
   }
+}
+
+// cuántos guardados se miran para saber en qué ramas guardó un carril: más que los de las puntas, porque un carril viejo
+// (el que se adjudicaba el pedido ajeno) guardó hace días
+const RAMAS_MAX = 2000;
+// el archivo leído una vez por proceso mientras no cambie: /wip y la oficina preguntan por cada camino corto
+let ramasLeidas = null;
+
+/**
+ * Lo que el carril guardó en ese repo, según las constancias de sus guardados (las escribe el freno de la sesión dueña):
+ * `{ ramas, ultimo }`, las ramas que tenía la carpeta al guardar y la hora del último guardado (ms, null sin guardados).
+ * La rama es la de ANTES del comando: un `git switch -c x && git commit` deja anotada la de antes. Lo usa el aviso de
+ * terminados para no adjudicarle a un carril viejo el pedido de la rama de otra sesión (un puesto reusado).
+ */
+function ramasDelCarril({ adhoc, repo, dir = estadoDelArnes() } = {}) {
+  const vacio = { ramas: new Set(), ultimo: null };
+  const id = idDelCarril(adhoc);
+  if (!id) return vacio;
+  const archivo = path.join(dir, GUARDADOS);
+  let st = null;
+  try { st = fs.statSync(archivo); } catch (_) { return vacio; }
+  if (!ramasLeidas || ramasLeidas.archivo !== archivo || ramasLeidas.mtimeMs !== st.mtimeMs || ramasLeidas.size !== st.size) {
+    const porCarril = new Map();
+    let texto = '';
+    try { texto = fs.readFileSync(archivo, 'utf8'); } catch (_) { return vacio; }
+    for (const l of texto.split('\n').filter((x) => x.trim()).slice(-RAMAS_MAX)) {
+      let g;
+      try { g = JSON.parse(l); } catch (_) { continue; }
+      if (!g || typeof g.carril !== 'string' || typeof g.repo !== 'string' || typeof g.rama !== 'string' || !g.rama) continue;
+      const clave = `${g.carril}\0${g.repo}`;
+      const e = porCarril.get(clave) || { ramas: new Set(), ultimo: null };
+      e.ramas.add(g.rama);
+      const t = Date.parse(g.ts);
+      if (Number.isFinite(t) && (e.ultimo === null || t > e.ultimo)) e.ultimo = t;
+      porCarril.set(clave, e);
+    }
+    ramasLeidas = { archivo, mtimeMs: st.mtimeMs, size: st.size, porCarril };
+  }
+  return ramasLeidas.porCarril.get(`${id}\0${rutaReal(repo)}`) || vacio;
 }
 
 const esContenido = (x) => x === null || (typeof x === 'string' && ES_SHA.test(x));
@@ -947,6 +989,169 @@ function huellaDelCarril(adhoc, medida, { repo = null } = {}) {
   return `${m.fallas.length ? 'incompleta:' : ''}${h.digest('hex')}`;
 }
 
+/** ¿La ruta cuenta para la huella? Un archivo de código, o uno de riesgo alto; ante un error, cuenta. */
+function cuentaParaLaHuella(repo, rel) {
+  if (require('./story-gate.js').isCodeFile(rel)) return true;
+  try { return !!require('./risk-paths.js').riesgoDeArchivos([rel], { repo }).value; } catch (_) { return true; }
+}
+
+/**
+ * ¿Es una prueba que no se publica ni toca nada sensible? Una prueba que se agrega o cambia después de los revisores
+ * no los vence, ni al pase (T-871). La regla es la de la corrida de historias (reviewed-diff.js `sinCodigoParaLaVuelta`):
+ * una prueba no corre en producción, y lo que cambia es lo que la red atrapa. La corrida de pruebas del carril
+ * (`adhoc test`) sí se vence con cualquier cambio de una prueba, así que la prueba nueva corre en verde antes de guardar.
+ * Tiene que tener nombre de prueba (`.test.`, `.spec.`, `__tests__/`, un proyecto `*.Tests/`, `_test.go`, `test_*.py`),
+ * esté donde esté: una carpeta `test/` sola no alcanza, y un ayudante de las pruebas cuenta. Una ruta que la app sirve
+ * tal cual, una ruta sensible o de riesgo alto no son «una prueba», y cuentan.
+ */
+// Los nombres de prueba de Go y de Python, además de los de reviewed-diff.js (`.test.`, `.spec.`, `__tests__/`, `*.Tests/`)
+const NOMBRE_DE_PRUEBA_DE_OTROS = /(_test\.go$)|((^|\/)test_[^/]+\.py$)|(_test\.py$)/i;
+function pruebaQueNoVence(repo, rel) {
+  const { QUE_SE_SIRVE, NOMBRE_DE_PRUEBA } = require('./reviewed-diff.js');
+  if (!require('./atdd-order.js').isTestPath(rel) || QUE_SE_SIRVE.test(rel)) return false;
+  // con nombre de prueba siempre, no sólo donde la app compila: un proyecto sin `src/` tiene sus controladores en la
+  // raíz, y `Controllers/Test/Admin.cs` o `server/routes/test/x.js` son código de producción
+  if (!NOMBRE_DE_PRUEBA.test(rel) && !NOMBRE_DE_PRUEBA_DE_OTROS.test(rel)) return false;
+  try {
+    if (require('./save-ok.js').esSensible(rel)) return false;
+    return !require('./risk-paths.js').riesgoDeArchivos([rel], { repo }).value;
+  } catch (_) { return false; }
+}
+
+/**
+ * El sello de lo que hay en cada repo del carril, para una constancia (T-872): `{ <repo>: { tree, main } }`, con el árbol
+ * de lo que hay (frozen-tree.js `seal`, lo mismo que sella la corrida de historias) y el punto en común con main de ese
+ * momento. null si un repo no se pudo sellar: la constancia vale entonces sólo por su huella, como antes.
+ */
+function selloDelCarril(adhoc) {
+  const ft = require('./frozen-tree.js');
+  const sello = {};
+  try {
+    for (const repo of reposDelCarril(adhoc)) {
+      if (!sigueElRepo(repo)) continue;
+      const s = ft.seal(repo);
+      if (s.error) return null;
+      const pm = ft.puntoComunConMain(repo);
+      sello[repo] = { tree: s.tree, main: pm.sha || null };
+    }
+  } catch (_) { return null; }
+  return Object.keys(sello).length ? sello : null;
+}
+
+/** La constancia de lo revisado: `{ huella, sello? }` (ver `selloDelCarril`). */
+function constanciaDelCarril(adhoc, medida) {
+  const huella = module.exports.huellaDelCarril(adhoc, medida);
+  const sello = huellaCompleta(huella) ? module.exports.selloDelCarril(adhoc) : null;
+  return { huella, ...(sello ? { sello } : {}) };
+}
+
+/**
+ * Lo que cambió desde el sello de una constancia y la vence: `{ distintos: [{ repo, f }], choques: [{ repo, f, renglones }] }`,
+ * o `{ error }` si no se pudo comparar (cuenta como vencida). `choques`: los archivos que son lo revisado más main con un
+ * choque resuelto a mano y nada más (frozen-tree.js `choqueResuelto`), con los renglones de lo resuelto. También vencen,
+ * pero no piden la vuelta entera: basta que alguien mire esos renglones (`pipeline.js advisors --adhoc --conflict`, T-883). Se compara lo sellado con lo de ahora con la regla de la corrida de historias
+ * (frozen-tree.js `changed`), y no vence:
+ *   · lo que trajo main en un archivo que el carril no cambia (T19), y un archivo del carril que main también cambió,
+ *     si lo de ahora es exactamente lo revisado juntado con main sin choque (`fusionLimpia`, T-872). Lo escrito a mano
+ *     al resolver un choque no da lo mismo: vence;
+ *   · un cambio sólo de comentarios, como el «stable-data:» que pide el control del commit (T-822). Un comentario que
+ *     puede ser una directiva de una herramienta (lib/change-kind.js) es código: vence;
+ *   · una prueba (`pruebaQueNoVence`, T-871);
+ *   · lo que no cuenta para la huella (ni código ni riesgo alto) y el papeleo de la evidencia.
+ * Cualquier otro cambio propio después de la constancia la vence, como siempre, también volver a lo de main un archivo
+ * que lo revisado cambiaba. Lo que el sello no ve tampoco se perdona: un archivo anotado que git no compara (ignorado),
+ * un archivo del carril con una bandera del índice, lo de adentro de un repo anidado, un repo del carril sin sello o un
+ * repo sellado que hoy no se mide, una medida con fallas.
+ */
+function loQueVenceDesdeElSello(sello, adhoc, medida) {
+  const ft = require('./frozen-tree.js');
+  const m = medida || module.exports.medirLoPropio(adhoc);
+  if (m.fallas.length) return { error: m.fallas[0] };
+  const porRepo = rutasDe(m, adhoc, { como: 'todo', repos: reposDelCarril(adhoc) });
+  // cada repo sellado tiene que estar medido hoy: una copia que se fue no da verde sin comparar
+  const medidos = Object.keys(porRepo);
+  if (!medidos.length) return { error: 'no hay ningún repo del carril medido' };
+  const sinMedir = Object.keys(sello || {}).find((r) => !medidos.some((x) => mismoRepo(r, x)));
+  if (sinMedir) return { error: `${sinMedir} está en el sello y hoy no se mide` };
+  const entrada = (repo, arbol, rel) => git(repo, ['--literal-pathspecs', 'ls-tree', arbol, '--', rel]).split('\t')[0];
+  const distintos = [];
+  const choques = [];
+  for (const repo of medidos) {
+    const s = Object.keys(sello || {}).find((r) => mismoRepo(r, repo));
+    if (!s || !sello[s] || !ES_SHA.test(String(sello[s].tree || ''))) return { error: `${repo} no tiene sello en la constancia` };
+    const anotado = (m.porRepo[repo].anotados || []).find((rel) => cuentaParaLaHuella(repo, rel));
+    if (anotado) return { error: `${anotado}: git no lo compara (ignorado o con bandera del índice)` };
+    // el sello copia el índice: un archivo del carril con una bandera del índice esconde lo que tiene en el disco
+    const rutas = porRepo[repo];
+    if (rutas.length) {
+      let etiquetas;
+      try { etiquetas = git(repo, ['--literal-pathspecs', 'ls-files', '-v', '-z', '--', ...rutas]).split('\0').filter(Boolean); } catch (e) { return { error: primeraLinea(e) }; }
+      const conBandera = etiquetas.find((l) => CON_BANDERA.test(l));
+      if (conBandera) return { error: `${conBandera.slice(2)}: tiene una bandera del índice, el sello no ve lo que hay en el disco` };
+    }
+    const ahora = ft.seal(repo);
+    if (ahora.error) return { error: ahora.error };
+    const anidados = ft.anidadosConCambios(repo, ahora.tree);
+    if (anidados.error) return { error: anidados.error };
+    if (anidados.files.length) return { error: `${anidados.files[0]}: está adentro de un repo anidado` };
+    const pm = ft.puntoComunConMain(repo);
+    const c = ft.changed(repo, sello[s].tree, ahora.tree, { mainAntes: sello[s].main || null, mainAhora: pm.sha || null, comentarios: true });
+    if (c.error) return { error: c.error };
+    const resueltos = new Map((c.choqueResuelto || []).map((x) => [x.f, x.renglones]));
+    for (const f of c.files) {
+      if ((c.mezclaLimpia || []).includes(f) || !cuentaParaLaHuella(repo, f) || pruebaQueNoVence(repo, f)) continue;
+      if (resueltos.has(f)) choques.push({ repo, f, renglones: resueltos.get(f) });
+      else distintos.push({ repo, f });
+    }
+    // «igual a main» se perdona sólo si lo revisado tampoco lo cambiaba: si el carril lo había cambiado, volverlo a lo
+    // de main (un choque resuelto con lo de main, `merge -X theirs`, deshacer o borrar lo revisado) es un cambio propio
+    for (const f of c.deMain || []) {
+      if (!cuentaParaLaHuella(repo, f) || pruebaQueNoVence(repo, f)) continue;
+      let revisado;
+      let deMain;
+      try {
+        revisado = entrada(repo, sello[s].tree, f);
+        deMain = sello[s].main ? entrada(repo, sello[s].main, f) : null;
+      } catch (e) { return { error: primeraLinea(e) }; }
+      if (deMain === null || revisado !== deMain) distintos.push({ repo, f });
+    }
+  }
+  return { distintos, choques };
+}
+
+/**
+ * ¿La constancia de revisores o del pase sigue valiendo para el carril? Con la huella de ahora igual a la suya, sí; si
+ * no, y la constancia trae su sello, sí cuando lo que cambió no la vence (`loQueVenceDesdeElSello`). Una huella
+ * incompleta (git caído) no confirma nada. `huella`: la de esta vuelta, si ya se midió.
+ */
+function constanciaVigente(c, adhoc, medida, { huella } = {}) {
+  return estadoDeLaConstancia(c, adhoc, medida, { huella }).vigente;
+}
+
+/**
+ * Lo mismo que `constanciaVigente`, con el motivo cuando vence sólo por choques resueltos a mano: `{ vigente, choques }`.
+ * `choques` trae los archivos (`[{ repo, f, renglones }]`) sólo si son lo único que la vence; con cualquier otro motivo
+ * (un cambio propio, un error al comparar, sin constancia o sin sello) es null.
+ */
+function estadoDeLaConstancia(c, adhoc, medida, { huella } = {}) {
+  const no = { vigente: false, choques: null };
+  if (!c || typeof c !== 'object') return no;
+  const m = medida || module.exports.medirLoPropio(adhoc);
+  const h = huella !== undefined ? huella : module.exports.huellaDelCarril(adhoc, m);
+  if (!huellaCompleta(h)) return no;
+  if (c.huella === h) return { vigente: true, choques: null };
+  if (!c.sello || typeof c.sello !== 'object') return no;
+  const r = module.exports.loQueVenceDesdeElSello(c.sello, adhoc, m);
+  if (r.error || r.distintos.length) return no;
+  return r.choques.length ? { vigente: false, choques: r.choques } : { vigente: true, choques: null };
+}
+
+/** Los choques de una constancia en una línea: `<repo>/<archivo> (renglones 3-5, 9, borrado)`, separados por «; ». */
+function choquesEnTexto(choques) {
+  const tramo = (x) => (x.hasta >= x.desde ? `${x.desde}-${x.hasta}` : `${x.desde}, borrado`);
+  return (choques || []).map((c) => `${path.join(c.repo, c.f)}${Array.isArray(c.renglones) && c.renglones.length ? ` (renglones ${c.renglones.map(tramo).join(', ')})` : ''}`).join('; ');
+}
+
 /** ¿Dos raíces son el mismo repo? Por su ruta real. */
 function mismoRepo(a, b) {
   const r = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
@@ -957,4 +1162,5 @@ function mismoRepo(a, b) {
 const huellaCompleta = (h) => typeof h === 'string' && !h.startsWith('incompleta:');
 
 module.exports = { traerBase, conBase, conBasesAlDia, mismoOrigen, formaDeLaRemota, repoConoce, medirLoPropio, rutasDe, reposQueSeMiden, marcaSinSustento,
-  anotarGuardadoDelCarril, puntaConConstancia, reposDelCarril, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA };
+  anotarGuardadoDelCarril, ramasDelCarril, idDelCarril, puntaConConstancia, reposDelCarril, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA,
+  selloDelCarril, constanciaDelCarril, constanciaVigente, estadoDeLaConstancia, choquesEnTexto, loQueVenceDesdeElSello, pruebaQueNoVence };

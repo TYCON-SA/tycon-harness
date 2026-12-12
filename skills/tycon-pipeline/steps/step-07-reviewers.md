@@ -636,7 +636,9 @@ tope, `smart-reloop` no devuelve el set y dice qué quedó abierto:
   firma el dueño. Eximir el crítico sigue siendo de una persona.
   Sin eso, `complete-step prepare-commit` no cierra.
 - **lo demás** queda como deuda visible y el recorrido sigue sin otra vuelta: en `findings.json` con
-  `"disposition": "deferred"` y `"deuda": "tope"` (`write-findings`), después `write-followups`.
+  `"disposition": "deferred"` y `"deuda": "tope"` (`write-findings`), después `write-followups`. Si después de la
+  última vuelta cambió algo que «Preparar» frena, la deuda no lo cubre: `smart-reloop` lo dice y da los pasos de la
+  vuelta extra, igual que «Preparar».
 - **nada**: con `findings.json` leído y nada abierto, no frena. Sale 0, sin revisores (`"mode": "cap-nothing-open"`),
   y dice que sigas con «Probar en vivo». Sin `findings.json`, o sin poder leerlo, no es «nada»: frena como antes.
 

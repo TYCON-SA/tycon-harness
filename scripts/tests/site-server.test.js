@@ -161,8 +161,9 @@ test('T6b Imagen_TodoLoQueCargaElSitioEstaAdentro — cada archivo que el sitio 
   assert.ok(archivos.includes('scripts/site/server.js') && archivos.includes('scripts/ci/check-product-parity.js'), `el recorrido encuentra el servidor y el lector de la paridad: ${archivos.join(', ')}`);
   const sinCopiar = archivos.filter((f) => !copias.some((r) => r.test(f)));
   const sinPasar = archivos.filter((f) => !pasan.some((r) => r.test(f)));
-  assert.deepStrictEqual(sinCopiar, [], 'el sitio carga estos archivos y el Dockerfile no los copia');
-  assert.deepStrictEqual(sinPasar, [], 'el sitio carga estos archivos y Dockerfile.dockerignore no los deja entrar');
+  // el mensaje nombra cada archivo: el control previo al empuje (pre-push-repo-rules.js) lo cita tal cual (T-958)
+  assert.deepStrictEqual(sinCopiar, [], `el sitio carga estos archivos y el Dockerfile no los copia: ${sinCopiar.join(', ')}`);
+  assert.deepStrictEqual(sinPasar, [], `el sitio carga estos archivos y Dockerfile.dockerignore no los deja entrar: ${sinPasar.join(', ')}`);
 });
 
 test('T7 Codigo_SinValoresDeUnaOrganizacion', () => {

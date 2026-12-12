@@ -39,6 +39,11 @@ function pruebasDelCarril(a, base, repos, medida) {
 // constancia de revisores con la huella del carril. `deep-review-gate` decide el pase con el criterio de siempre; un
 // pase que no corre por el portón deja su constancia de salteo. No corren las guardas de vuelta ni la marca de inicio
 // del paso de revisores, que son de una corrida.
+// `advisors --adhoc --conflict` es la vuelta de choque (T-883): cuando lo único que vence las constancias es un choque
+// con main resuelto a mano (adhoc-base.js `estadoDeLaConstancia`), pide sólo los revisores de esos archivos, con los
+// renglones de lo resuelto en la nota, como la vuelta de main de la corrida. Su `check-count` renueva las dos
+// constancias con el sello de cuando se pidió, y deja anotada la vuelta de choque. El pase no vuelve a correr: resolver
+// un choque no es código nuevo que pida otro pase. El de revisores vencido por otra cosa pide la vuelta entera.
 function cmdRevisoresDelCarril(cmd, args) {
   const io = require('./story-gate-io.js');
   const base = require('./adhoc-base.js');
@@ -65,6 +70,37 @@ function cmdRevisoresDelCarril(cmd, args) {
   const files = [...new Set(repos.flatMap((r) => porRepo[r].map((rel) => path.join(r, rel))))];
   const escribir = (cambios) => io.writeAdhoc(dir, sid, { ...io.readAdhoc(dir, sid), ...cambios });
 
+  if (cmd === 'advisors' && args.conflicto) {
+    const carril = io.readAdhoc(dir, sid);
+    const huella = base.huellaDelCarril(carril, medida);
+    if (!base.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no sirve de constancia. Reintentá.');
+    const rev = base.estadoDeLaConstancia(carril.revisores, carril, medida, { huella });
+    const pase = carril.pase ? base.estadoDeLaConstancia(carril.pase, carril, medida, { huella }) : null;
+    if (!rev.vigente && !rev.choques) salir('lo que vence la constancia de revisores no es sólo un choque con main resuelto a mano (o no hay una constancia con su sello): corré la vuelta entera, `pipeline.js advisors --adhoc`.');
+    const choques = [...(rev.choques || []), ...((pase && pase.choques) || [])]
+      .filter((c, i, todos) => todos.findIndex((x) => base.mismoRepo(x.repo, c.repo) && x.f === c.f) === i);
+    if (!choques.length) salir('las constancias siguen valiendo: no hay un choque que revisar.');
+    const set = computeAdvisorSet({ repo, story: null, files });
+    const todos = set.all || [];
+    const { advisorAffectedByDelta } = require('./pipeline-advisor-set.js');
+    const deEsos = todos.filter((adv) => advisorAffectedByDelta(adv, choques.map((c) => c.f)).affected);
+    const chica = todos.filter((adv) => require('./review-change-policy.js').REVISORES_DE_LA_VUELTA_CHICA.includes(adv));
+    const vuelven = deEsos.length ? deEsos : (chica.length ? chica : todos);
+    // el pase se renueva sólo si lo único que lo vence es el choque (o sigue valiendo): uno vencido por otra cosa, o que
+    // no corrió, se pide con deep-review-gate como siempre. Un salteo tampoco: su firma es de lo que vio (marker-adversarial.js)
+    const conPase = !!pase && !carril.pase.salteado && (pase.vigente || !!pase.choques);
+    const anotados = choques.map((c) => ({ repo: c.repo, f: c.f, renglones: c.renglones }));
+    escribir({ revisoresEsperados: { expected: vuelven, desde: new Date().toISOString(), repo, ...base.constanciaDelCarril(carril), choque: { archivos: anotados, pase: conPase } } });
+    const texto = base.choquesEnTexto(choques);
+    salidaGrande(JSON.stringify({
+      ...set, all: vuelven, files: choques.map((c) => path.join(c.repo, c.f)), repo, adhoc: true, mode: 'conflict-round',
+      skipped: todos.filter((a2) => !vuelven.includes(a2)).map((name) => ({ name, reason: 'la vuelta de choque sólo mira los archivos del choque' })),
+      conflicts: texto, pruebas: pruebasDelCarril(carril, base, repos, medida),
+      nota: `vuelta de choque: lo único que cambió desde la revisión es un choque con main resuelto a mano: ${texto}. Lo resuelto es lo único que no vio nadie: lanzá los revisores de \`all\` mirando esos renglones, y después \`pipeline.js check-count --adhoc\`.`
+        + (conPase ? ' Renueva también la constancia del pase.' : ' La constancia del pase no se renueva (no está, o la vence otra cosa): después, `pipeline.js deep-review-gate --adhoc`.'),
+    }, null, 2) + '\n', 0);
+    return;
+  }
   if (cmd === 'advisors') {
     const set = computeAdvisorSet({ repo, story: null, files });
     set.files = files;
@@ -72,7 +108,8 @@ function cmdRevisoresDelCarril(cmd, args) {
     set.adhoc = true;
     set.pruebas = pruebasDelCarril(io.readAdhoc(dir, sid), base, repos, medida);
     // la huella de lo que van a ver los revisores: si cambia antes de contarlos, lo que miraron ya no es lo que se guarda
-    escribir({ revisoresEsperados: { expected: set.all, desde: new Date().toISOString(), repo, huella: base.huellaDelCarril(io.readAdhoc(dir, sid)) } });
+    // con su sello (adhoc-base.js `constanciaDelCarril`): traer main sin choque, un comentario o una prueba no la vencen
+    escribir({ revisoresEsperados: { expected: set.all, desde: new Date().toISOString(), repo, ...base.constanciaDelCarril(io.readAdhoc(dir, sid)) } });
     set.nota = 'camino rápido: lanzá los revisores de `all` y después `pipeline.js check-count --adhoc`. Al de pruebas pasale `pruebas`: en el camino corto es su evidencia, no .advisors/tests-result.json.';
     salidaGrande(JSON.stringify(set, null, 2) + '\n', 0);
     return;
@@ -81,20 +118,50 @@ function cmdRevisoresDelCarril(cmd, args) {
     const esperado = a.revisoresEsperados;
     if (!esperado || !Array.isArray(esperado.expected)) salir('el camino rápido todavía no pidió sus revisores: corré `pipeline.js advisors --adhoc` y lanzá los que devuelve.');
     const desde = Date.parse(esperado.desde);
+    // el registro de cada sesión por la que pasó el carril: después de `adhoc adopt`, lo que lanzó la sesión vieja
+    // desde el pedido también cuenta. Uno de la cadena que no se puede leer falla cerrado, como en una corrida.
+    // La hora de la adopción parte los registros: de las sesiones de antes, sólo lo anterior (una sesión retomada con su
+    // id puede abrir otro carril y lanzar revisores que no son de éste); de la actual, sólo lo posterior (antes el carril
+    // no era suyo). El carril no lleva historia, así que el filtro por historia de la corrida no los separa
     let lineas = [];
     if (esperado.expected.length) {
-      try { lineas = fs.readFileSync(sessionLogPath(), 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch (e) {
-        salir(`no pude leer el registro de revisores de la sesión (${sessionLogPath()}: ${e.code || e.message}): no hay contra qué contar.`);
-      }
+      const runs = path.dirname(sessionLogPath());
+      const propio = path.join(runs, `${sid}.jsonl`);
+      const adoptado = Date.parse(a.adoptedAt);
+      const leer = (f) => {
+        const crudo = fs.readFileSync(f, 'utf8');
+        if (!Number.isFinite(adoptado)) return crudo;
+        const esPropio = path.resolve(f) === path.resolve(propio);
+        return crudo.split('\n').filter((l) => {
+          let d;
+          try { d = JSON.parse(l); } catch { return true; }
+          const t = Date.parse(d && d.ts);
+          return !Number.isFinite(t) || (esPropio ? t >= adoptado : t <= adoptado);
+        }).join('\n');
+      };
+      const ejecucion = require('./advisor-round.js').lineasDeLaEjecucion({ marker: { ...a, startedAt: esperado.desde }, sid, dir: runs, leer });
+      if (ejecucion.problemas.length) salir(`${ejecucion.problemas.join(' · ')}: no hay contra qué contar.`);
+      lineas = ejecucion.lineas;
     }
     const ran = [...new Set(lineas.filter((e) => e.advisor && Date.parse(e.ts) >= desde).map((e) => e.advisor))];
     const faltan = esperado.expected.filter((r) => !ran.includes(r));
     if (faltan.length) salir(`faltan ${faltan.length} de ${esperado.expected.length} revisores lanzados desde ${esperado.desde}: ${faltan.join(', ')}`);
-    const huella = base.huellaDelCarril(io.readAdhoc(dir, sid));
+    const carril = io.readAdhoc(dir, sid);
+    const huella = base.huellaDelCarril(carril);
     if (!base.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no sirve de constancia. Reintentá.');
-    if (esperado.huella && esperado.huella !== huella) salir('los archivos del carril cambiaron después de pedir los revisores: lo que revisaron no es lo que se guarda. Volvé a correr `pipeline.js advisors --adhoc` y lanzalos de nuevo.');
-    escribir({ revisores: { huella, at: new Date().toISOString(), ran, expected: esperado.expected } });
-    process.stdout.write(`${JSON.stringify({ ok: true, ran: ran.length, expected: esperado.expected.length, huella }, null, 2)}\n`);
+    if (esperado.huella && esperado.huella !== huella && !base.constanciaVigente(esperado, carril, undefined, { huella })) salir('los archivos del carril cambiaron después de pedir los revisores: lo que revisaron no es lo que se guarda. Volvé a correr `pipeline.js advisors --adhoc` y lanzalos de nuevo.');
+    // la constancia es de lo que vieron los revisores: la huella y el sello de cuando se pidieron
+    const vista = esperado.huella ? { huella: esperado.huella, ...(esperado.sello ? { sello: esperado.sello } : {}) } : { huella };
+    const at = new Date().toISOString();
+    // la vuelta de choque renueva las dos constancias (la del pase, si lo único que la vencía era el choque) y lo anota
+    const choque = esperado.choque && Array.isArray(esperado.choque.archivos) ? { archivos: esperado.choque.archivos, at } : null;
+    // el pase se vuelve a medir ahora (pudo cambiar después del pedido), y sólo se renueva con el sello de lo revisado
+    const estadoPase = choque && esperado.choque.pase && esperado.sello && carril.pase && !carril.pase.salteado
+      ? base.estadoDeLaConstancia(carril.pase, carril, undefined, { huella }) : null;
+    const conPase = !!estadoPase && (estadoPase.vigente || !!estadoPase.choques);
+    escribir({ revisores: { ...vista, at, ran, expected: esperado.expected, ...(choque ? { vueltaDeChoque: choque } : {}) },
+      ...(conPase ? { pase: { ...carril.pase, ...vista, vueltaDeChoque: choque } } : {}) });
+    process.stdout.write(`${JSON.stringify({ ok: true, ran: ran.length, expected: esperado.expected.length, huella, ...(choque ? { conflictRound: true, renewsDeepReview: !!conPase } : {}) }, null, 2)}\n`);
     return;
   }
   // deep-review-gate: se decide en CADA repo del carril con sus propios archivos y su configuración, y manda el más
@@ -122,9 +189,9 @@ function cmdRevisoresDelCarril(cmd, args) {
   const corre = decisiones.find((d) => d.res.run === true);
   const result = { ...(corre || decisiones[0]).res, repo: (corre || decisiones[0]).repo };
   if (!corre) {
-    const huella = base.huellaDelCarril(io.readAdhoc(dir, sid));
+    const { huella, sello } = base.constanciaDelCarril(io.readAdhoc(dir, sid));
     if (!base.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no sirve de constancia. Reintentá.');
-    escribir({ pase: { huella, at: new Date().toISOString(), salteado: true, motivo: decisiones.map((d) => `${d.repo}: ${d.res.reason}`).join(' · ') } });
+    escribir({ pase: { huella, ...(sello ? { sello } : {}), at: new Date().toISOString(), salteado: true, motivo: decisiones.map((d) => `${d.repo}: ${d.res.reason}`).join(' · ') } });
   }
   process.stdout.write(`${JSON.stringify({ ...result, adhoc: true, files, por_repo: decisiones.map((d) => ({ repo: d.repo, run: d.res.run, reason: d.res.reason })) }, null, 2)}\n`);
 }

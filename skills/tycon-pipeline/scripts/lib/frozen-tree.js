@@ -518,20 +518,28 @@ function evidenciaSinHermanos(repo) {
 /**
  * Los repos del pase adversarial: los de la vuelta (la historia y el repo del código) más cada repo hermano declarado
  * (`.tycon/advisors.yaml → evidence.companion_repos`) en el que la historia declara archivos (`touchedRoots`, como el
- * portón de pruebas). `{ repos, hermanos }`
- * o `{ error }`: una configuración que no se deja leer no es «sin hermanos», y un hermano que no se puede sellar tampoco.
+ * portón de pruebas). `{ repos, hermanos, avisos }` (un hermano declarado que no está en disco y que la historia no
+ * nombra se deja afuera con un aviso) o `{ error }`: una configuración que no se deja leer no es «sin hermanos», y un hermano que no se puede sellar tampoco.
  */
 function reposDelPase({ story, repo }) {
   const base = reposDe([story, repo]);
   if (base.error) return base;
+  const avisos = [];
   let hermanos;
   try {
     // un hermano declarado que no está en disco, o un bloque `evidence:` del que no sale ninguno, no se puede sellar
     const { parseEvidenceConfig } = require('./evidence-config.js');
     for (const r of base.repos) {
       const cfg = parseEvidenceConfig(r);
-      if (cfg.missing.length) return { error: `${r} declara repos hermanos que no están en disco: ${cfg.missing.join(', ')}` };
-      if (cfg.blockPresent && !cfg.roots.length && !cfg.fePaths.length && !evidenciaSinHermanos(r)) return { error: `${r} tiene el bloque evidence: y no pude leer de él ningún repo hermano` };
+      // uno que la historia no nombra no tiene código de la corrida que sellar: se avisa y el pase sigue sin él
+      // Sólo el que se sabe que no está en la máquina: uno ambiguo (dos clones con su nombre) o que no se pudo buscar
+      // puede tener cambios de la corrida, y frena.
+      const ausentes = new Set(cfg.absent || []);
+      const frenan = cfg.missing.filter((m) => !ausentes.has(m) || !ausenteQueLaHistoriaNoNombra(m, story));
+      if (frenan.length) return { error: `${r} declara repos hermanos que no están en disco: ${frenan.join(', ')}` };
+      for (const m of cfg.missing) avisos.push(`el repo hermano ${m} que declara ${r} no está en disco y la historia no lo nombra: el pase sigue sin él`);
+      // un ausente perdonado cuenta como leído: el bloque dijo un hermano, no está vacío ni roto
+      if (cfg.blockPresent && !cfg.roots.length && !cfg.missing.length && !cfg.fePaths.length && !evidenciaSinHermanos(r)) return { error: `${r} tiene el bloque evidence: y no pude leer de él ningún repo hermano` };
     }
     // sólo los hermanos que la historia toca (con archivos declarados): uno declarado y sin tocar no se sella ni se copia
     hermanos = require('./companion-repos.js').touchedRoots(repo, story || null);
@@ -547,7 +555,21 @@ function reposDelPase({ story, repo }) {
   }
   const todos = reposDe([...base.repos, ...hermanos]);
   if (todos.error) return todos;
-  return { repos: todos.repos, hermanos: todos.repos.filter((r) => !base.repos.includes(r)) };
+  return { repos: todos.repos, hermanos: todos.repos.filter((r) => !base.repos.includes(r)), avisos };
+}
+
+/**
+ * ¿La historia se deja leer y no nombra en ningún lado al hermano ausente `entrada` (como lo declara la configuración)?
+ * Se busca su nombre en todo el texto, sin mayúsculas: nombrarlo en cualquier lado alcanza para frenar, porque sin el
+ * clon no se puede saber si la corrida lo toca. Sin historia que leer, tampoco: frena.
+ */
+function ausenteQueLaHistoriaNoNombra(entrada, story) {
+  if (!story) return false;
+  let texto;
+  try { texto = fs.readFileSync(story, 'utf8'); } catch (_) { return false; }
+  // el último tramo, con «/» o «\\»: una entrada escrita en Windows se lee igual en Mac y en Linux
+  const nombre = (String(entrada).split(/[\\/]+/).filter(Boolean).pop() || '').normalize('NFC').toLowerCase();
+  return !!nombre && !texto.normalize('NFC').toLowerCase().includes(nombre);
 }
 
 /**
@@ -668,6 +690,43 @@ function vueltas(stateDir, sid) {
 /** La última vuelta congelada de un tipo (`revisores` o `pase`), o null. */
 function ultimaVuelta(stateDir, sid, tipo) {
   return vueltas(stateDir, sid).filter((v) => v.tipo === tipo).pop() || null;
+}
+
+/**
+ * La última vuelta congelada de un tipo en toda la ejecución, o null. Con la vuelta partida entre dos sesiones
+ * (`adopt-session`, una sesión relanzada) la congeló la sesión vieja: su registro está en la carpeta de ésa. `sesiones`
+ * va con la actual primero (advisor-round.js `sesionesDeLaEjecucion`). De la actual cuenta todo, como `ultimaVuelta`; de
+ * las otras, sólo lo congelado desde que arrancó la ejecución (`desde`) y con su historia (`story`): una sesión vieja
+ * pudo congelar después la vuelta de otra historia, y una sin historia no se sabe de quién es. Sin `desde` o sin
+ * `story`, sólo la sesión actual. Gana la de hora más tarde; a igual hora, la de la sesión actual.
+ */
+function ultimaVueltaDeLaEjecucion(stateDir, sesiones, tipo, { desde = null, story = null } = {}) {
+  const lista = (Array.isArray(sesiones) ? sesiones : []).filter(Boolean);
+  if (!lista.length) return null;
+  const t0 = Date.parse(desde);
+  const conCadena = Number.isFinite(t0) && story != null;
+  let mejor = null;
+  let mejorT = -Infinity;
+  (conCadena ? lista : lista.slice(0, 1)).forEach((sid, k) => {
+    for (const v of vueltas(stateDir, sid)) {
+      if (v.tipo !== tipo) continue;
+      const t = Date.parse(v.ts);
+      if (k > 0 && !(Number.isFinite(t) && t >= t0 && v.story != null && String(v.story) === String(story))) continue;
+      const tt = Number.isFinite(t) ? t : -Infinity;
+      if (mejor === null || tt > mejorT || (k === 0 && tt === mejorT)) { mejor = v; mejorT = tt; }
+    }
+  });
+  return mejor;
+}
+
+/**
+ * La última vuelta congelada de un tipo en la ejecución del marcador: la sesión `sid` y las que pasaron antes por la
+ * ejecución (advisor-round.js `sesionesDeLaEjecucion`), desde su arranque y de su historia. Sin marcador, la de `sid`.
+ */
+function ultimaVueltaDelMarcador(stateDir, marker, sid, tipo) {
+  if (!marker || typeof marker !== 'object') return ultimaVuelta(stateDir, sid, tipo);
+  const sesiones = require('./advisor-round.js').sesionesDeLaEjecucion(marker, sid);
+  return ultimaVueltaDeLaEjecucion(stateDir, sesiones, tipo, { desde: marker.startedAt, story: marker.storyId != null ? marker.storyId : null });
 }
 
 /**
@@ -913,6 +972,8 @@ const sinRenglonDeLaHistoria = (txt, clave) => String(txt).split('\n')
  * también lo haya cambiado; también lo escrito a mano al resolver un choque. De esos, los que son lo revisado más una
  * fusión limpia de main (`fusionLimpia`, la regla de la constancia de controles) se nombran además en `mezclaLimpia` (sólo si hay):
  * siguen contando, y quien compara decide (la vuelta de main de «Preparar», que no cuenta para el tope ni pide firma).
+ * Los que son esa mezcla con un choque resuelto a mano y nada más (`choqueResuelto`) se nombran en `choqueResuelto`,
+ * `[{ f, renglones }]`, con los renglones de lo resuelto: también siguen contando, y la vuelta de main los revisa.
  * Con `comentarios` (historia 8.217), un archivo con el mismo modo en los dos árboles cuyo cambio no pide otra vuelta
  * (sólo comentarios o espacios, lib/change-kind.js; también textos si el dueño eligió que no la pidan,
  * lib/review-change-policy.js) va a `comentarios` y no a `files`; cualquier error al mirarlo lo deja en `files`. Sin la
@@ -964,6 +1025,85 @@ function fusionLimpia(repo, rel, { revisado, antes, main, ahora }) {
     return !h.error && h.status === 0 && String(h.stdout).trim() === b.obj;
   } catch (_) {
     return false;
+  } finally {
+    if (tmp) { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { /* es temporal */ } }
+  }
+}
+
+// El largo de las marcas del choque que pide `choqueResuelto`: con el de siempre (7), un archivo que trae `=======`
+// propio partiría mal el resultado
+const MARCA_DEL_CHOQUE = 41;
+
+/**
+ * ¿Lo de ahora es lo revisado juntado con main, con el choque resuelto a mano y nada más (T-872)? La misma mezcla que
+ * `fusionLimpia`, pero con choques: todo lo que la mezcla deja fuera de los choques tiene que estar igual y en el mismo
+ * orden en lo de ahora, y lo único distinto es lo escrito en el lugar de cada choque. Devuelve los renglones de lo de
+ * ahora que ocupa cada choque resuelto, `[{ desde, hasta }]` (desde 1; `hasta < desde` si el choque se resolvió
+ * borrando todo), o null si no es ese caso: sin choques (eso es `fusionLimpia`), un cambio propio fuera de los choques,
+ * un archivo nuevo, borrado, binario o con otro modo, o un error. Lo resuelto lo revisa la vuelta de main; el resto del
+ * pedido ya está revisado.
+ */
+function choqueResuelto(repo, rel, { revisado, antes, main, ahora }) {
+  const partes = (e) => { const m = /^(100644|100755) blob ([0-9a-f]{40,64})$/.exec(String(e || '').trim()); return m ? { modo: m[1], obj: m[2] } : null; };
+  const [r, o1, o2, b] = [revisado, antes, main, ahora].map(partes);
+  if (!r || !o1 || !o2 || !b) return null;
+  if (r.modo !== b.modo || o2.modo !== b.modo || o1.obj === o2.obj) return null;
+  const e = entornoDeGit();
+  const env = e.idiomaFijo(e.sinGitDelPadre(process.env), {});
+  let tmp = null;
+  try {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'choque-resuelto-'));
+    const leerObj = (obj) => {
+      const c = spawnSync('git', ['-C', repo, 'cat-file', 'blob', obj], { windowsHide: true, env, maxBuffer: 256 * 1024 * 1024 });
+      if (c.error || c.status !== 0) throw new Error(`no pude leer ${obj.slice(0, 12)}`);
+      return c.stdout;
+    };
+    const archivo = (nombre, obj) => { const f = path.join(tmp, nombre); fs.writeFileSync(f, leerObj(obj)); return f; };
+    const m = spawnSync('git', ['merge-file', '-p', '-q', `--marker-size=${MARCA_DEL_CHOQUE}`,
+      archivo('actual', o2.obj), archivo('ancestro', o1.obj), archivo('otro', r.obj)], { windowsHide: true, env, maxBuffer: 256 * 1024 * 1024 });
+    // 0: sin choques (fusionLimpia); negativo o una señal: error
+    if (m.error || m.status === null || m.status <= 0 || m.status > 127) return null;
+    const texto = m.stdout.toString('latin1');
+    const ahoraTxt = leerObj(b.obj).toString('latin1');
+    if (texto.includes('\0') || ahoraTxt.includes('\0')) return null;
+    // los tramos fijos (lo que la mezcla dejó fuera de los choques) y, entre cada dos, un choque
+    const [abre, medio, cierra] = ['<', '=', '>'].map((c) => c.repeat(MARCA_DEL_CHOQUE));
+    const fijos = [''];
+    let enChoque = false;
+    for (const renglon of texto.split(/(?<=\n)/)) {
+      const sin = renglon.replace(/\r?\n$/, '');
+      if (!enChoque && (sin === abre || sin.startsWith(`${abre} `))) { enChoque = true; continue; }
+      if (enChoque) {
+        if (sin === cierra || sin.startsWith(`${cierra} `)) { enChoque = false; fijos.push(''); }
+        continue;
+      }
+      if (sin === medio) return null;
+      fijos[fijos.length - 1] += renglon;
+    }
+    if (enChoque || fijos.length < 2) return null;
+    // lo de ahora: el primer tramo al principio, el último al final, y los del medio en orden (el primero que aparece
+    // deja más lugar a los que siguen). Un choque resuelto con renglones enteros: cada hueco empieza y termina en un
+    // fin de renglón
+    const ultimo = fijos[fijos.length - 1];
+    if (!ahoraTxt.startsWith(fijos[0]) || !ahoraTxt.endsWith(ultimo) || fijos[0].length + ultimo.length > ahoraTxt.length) return null;
+    const fin = ahoraTxt.length - ultimo.length;
+    const huecos = [];
+    let pos = fijos[0].length;
+    for (let i = 1; i < fijos.length - 1; i++) {
+      const j = ahoraTxt.indexOf(fijos[i], pos);
+      if (j < 0 || j + fijos[i].length > fin) return null;
+      huecos.push([pos, j]);
+      pos = j + fijos[i].length;
+    }
+    huecos.push([pos, fin]);
+    // el final del archivo también cierra un renglón, aunque no termine en un salto
+    const alInicio = (x) => x === 0 || x === ahoraTxt.length || ahoraTxt[x - 1] === '\n';
+    if (!huecos.every(([x, y]) => alInicio(x) && alInicio(y))) return null;
+    const renglonDe = (x) => ahoraTxt.slice(0, x).split('\n').length;
+    const ultimoRenglon = (y) => (y === ahoraTxt.length && y > 0 && ahoraTxt[y - 1] !== '\n' ? renglonDe(y) : renglonDe(y) - 1);
+    return huecos.map(([x, y]) => ({ desde: renglonDe(x), hasta: y > x ? ultimoRenglon(y) : renglonDe(y) - 1 }));
+  } catch (_) {
+    return null;
   } finally {
     if (tmp) { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { /* es temporal */ } }
   }
@@ -1030,7 +1170,10 @@ function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = n
   };
   const mezclado = (rel) => !!mainAntes && !!mainAhora && mainAntes !== mainAhora
     && fusionLimpia(repo, rel, { revisado: entrada(treeA, rel), antes: entrada(mainAntes, rel), main: entrada(mainAhora, rel), ahora: entrada(treeB, rel) });
+  const chocado = (rel) => (!!mainAntes && !!mainAhora && mainAntes !== mainAhora
+    ? choqueResuelto(repo, rel, { revisado: entrada(treeA, rel), antes: entrada(mainAntes, rel), main: entrada(mainAhora, rel), ahora: entrada(treeB, rel) }) : null);
   const mezclaLimpia = [];
+  const choques = [];
   for (let i = 0; i + 1 < partes.length; i += 2) {
     const meta = partes[i].replace(/^:/, '').split(' ');
     const rel = partes[i + 1];
@@ -1067,9 +1210,14 @@ function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = n
     else {
       files.push(rel);
       if (mezclado(rel)) mezclaLimpia.push(rel);
+      else {
+        const renglones = chocado(rel);
+        if (renglones) choques.push({ f: rel, renglones });
+      }
     }
   }
-  return { files, papeleo, deMain, ...(mezclaLimpia.length ? { mezclaLimpia } : {}), ...(comentarios ? { comentarios: movidos } : {}) };
+  return { files, papeleo, deMain, ...(mezclaLimpia.length ? { mezclaLimpia } : {}), ...(choques.length ? { choqueResuelto: choques } : {}),
+    ...(comentarios ? { comentarios: movidos } : {}) };
 }
 
 /**
@@ -1109,14 +1257,14 @@ function tipoContraElSello(repo, tree, abs, { timeout, topeBytes = TOPE_DEL_LECT
 }
 
 /**
- * La última vuelta de revisores de la sesión del marcador, si ya cerró (su sello es de antes del cierre) y es de esta
+ * La última vuelta de revisores de la ejecución del marcador (también la de una sesión anterior), si ya cerró (su sello es de antes del cierre) y es de esta
  * historia; si no, null. Una vuelta lanzada y sin cerrar ya incluye un arreglo que nadie terminó de revisar, y una sin
  * historia (`story: null`, no se pudo leer al sellarla) no se sabe de quién es: ninguna de las dos perdona nada.
  */
 function vueltaCerradaDeLosRevisores(marker, cierre, { stateDir } = {}) {
   if (!marker || !marker.sessionId || !marker.storyId || typeof cierre !== 'number' || !Number.isFinite(cierre)) return null;
   const dir = stateDir || require('./state-dir.js').stateDir(os.homedir());
-  const v = ultimaVuelta(dir, String(marker.sessionId).replace(/[/\\]/g, '_'), 'revisores');
+  const v = ultimaVueltaDelMarcador(dir, marker, String(marker.sessionId).replace(/[/\\]/g, '_'), 'revisores');
   if (!v || !(Date.parse(v.ts) <= cierre)) return null;
   if (v.story === null || v.story === undefined || String(v.story) !== String(marker.storyId)) return null;
   return v;
@@ -1208,8 +1356,9 @@ function procedencia(repo, { env = process.env, home = os.homedir(), proceso = '
 }
 
 module.exports = {
+  choqueResuelto,
   encabezadoDeLaIntencion,
-  seal, puntoComunConMain, baseDelPase, archivosDeCodigo, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, seccionDelContexto, sinPapeleoDeLaHistoria, procedencia,
+  seal, puntoComunConMain, baseDelPase, archivosDeCodigo, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, ultimaVueltaDeLaEjecucion, ultimaVueltaDelMarcador, seccionDelContexto, sinPapeleoDeLaHistoria, procedencia,
   contenidoDelSello, tipoContraElSello, vueltaCerradaDeLosRevisores, tiposDesdeLaVuelta,
 };
 

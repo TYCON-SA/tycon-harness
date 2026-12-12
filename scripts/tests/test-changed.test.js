@@ -8,7 +8,10 @@
  *
  * CÓMO. Las piezas puras se prueban con datos de juguete (el plan del selector, la lista de suites, los pesos). La lista
  * de cambios, con un repo de git de juguete. La corrida entera (`runAll`), con los procesos reemplazados por funciones
- * que devuelven lo que diría cada uno: ninguna prueba lanza el corredor, el selector ni el banco de verdad.
+ * que devuelven lo que diría cada uno: ninguna prueba lanza el corredor, el selector ni el banco de verdad. Las del corte
+ * por tiempo de T9b corre el comando entero sobre un clon de juguete, con un corredor que imprime y se cuelga.
+ *
+ * stable-data: el reloj se lee sólo para fijar un tope unos segundos adelante y ver cómo se reparte; ninguna fecha entra.
  */
 const { test } = require('node:test');
 const assert = require('node:assert');
@@ -20,6 +23,7 @@ const { spawnSync } = require('child_process');
 const RAIZ = path.resolve(__dirname, '..', '..');
 const tc = require(path.join(RAIZ, 'scripts', 'tools', 'test-changed.js'));
 const GUION = path.join(RAIZ, 'scripts', 'tools', 'test-changed.js');
+const { stateDir } = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
 
 const QUIEN = ['-c', 'user.name=Mantenedor De Prueba', '-c', 'user.email=4242+mantenedor@users.noreply.github.com', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false'];
 const envGit = () => {
@@ -259,6 +263,68 @@ test('T9 TestChanged_Rojo_NombraLaSuiteYComoCorrerlaSola @story-10.3 @ac-8', () 
   assert.match(texto, /TYCON_PORTABLE_ONLY=tests\/a\.test\.js bash tests\/portable-suites\.test\.sh/);
 });
 
+/**
+ * El comando de verdad sobre un clon de juguete con tres suites: el corredor imprime `salida` y se cuelga, y el tope del
+ * empuje lo corta. Devuelve la salida del proceso y la línea que dejó en el registro de portones.
+ */
+function empujeCortado(t, salida) {
+  const T = tmpDir(t, 'tc-corte-');
+  const casa = tmpDir(t, 'tc-casa-');
+  git(T, ['init', '-q', '-b', 'main']);
+  const suites = ['a', 'b', 'c'].map((n) => ({ raiz: 'arnes', ruta: `tests/${n}.test.js`, requiere: [] }));
+  for (const [f, txt] of [
+    ['scripts/ci/suites-for-change.js', "for (const n of ['a', 'b', 'c']) console.log(`RUN\\t${process.cwd()}/scripts/tests/${n}.test.js`);\n"],
+    ['scripts/ci/suites-weights.json', '{ "default": 0.5, "weights": {} }'],
+    ['scripts/tests/suites.json', JSON.stringify({ diarias: suites, semanales: [] })],
+    ['scripts/tests/portable-suites.test.sh', `cat <<'FIN'\n${salida}\nFIN\nexec sleep 60\n`],
+    ['scripts/lib/x.js', 'uno\n'],
+  ]) {
+    fs.mkdirSync(path.dirname(path.join(T, f)), { recursive: true });
+    fs.writeFileSync(path.join(T, f), txt);
+  }
+  git(T, ['add', '-A']);
+  git(T, ['commit', '-q', '-m', 'base']);
+  fs.writeFileSync(path.join(T, 'scripts/lib/x.js'), 'dos\n');
+  const env = { ...envGit(), HOME: casa, USERPROFILE: casa };
+  for (const k of Object.keys(env)) if (/^TYCON_/.test(k)) delete env[k];
+  const r = spawnSync(process.execPath, [GUION, '--repo', T, '--base', 'HEAD', '--pre-push', '--budget', '3'], { encoding: 'utf8', env });
+  const gates = path.join(stateDir(casa), 'gates.log');
+  const linea = fs.existsSync(gates) ? JSON.parse(fs.readFileSync(gates, 'utf8').trim().split('\n').pop()) : null;
+  return { r, texto: r.stdout + r.stderr, linea };
+}
+
+test('T9b TestChanged_CorteConUnRojoYaVisto_SaleRojoYLoNombra (T-907)', (t) => {
+  const { r, texto, linea } = empujeCortado(t, '✅ b.test.js (1s)\n❌ a.test.js — exit 1 (2s)\n     AssertionError: esperaba 2');
+  assert.equal(r.status, 1, texto);
+  assert.match(texto, /❌ tests\/a\.test\.js/);
+  assert.match(texto, /AssertionError: esperaba 2/);
+  assert.match(texto, /pasó el tope.*tests\/c\.test\.js/, 'dice qué quedó sin terminar');
+  assert.deepStrictEqual([linea.code, linea.ran, linea.red, linea.left, linea.cut], [1, 2, 1, 1, true]);
+});
+
+test('T9c TestChanged_CorteConVerdes_CuentaSoloLoQueTermino (T-907)', () => {
+  const corte = (salida) => {
+    const d = deps({ runPortables: (only) => ({ code: 77, ...tc.readRunner(salida, only), message: 'pasó el tope con las suites corriendo: las corté' }) });
+    const r = tc.runAll({ ...OPTS, prePush: true, budget: 90 }, d);
+    return { r, texto: r.lines.join('\n'), linea: d.llamadas.gates[0] };
+  };
+  // las elegidas del juguete: tests/a.test.js y las dos dup
+  let { r, texto, linea } = corte('✅ a.test.js (1s)');
+  assert.equal(r.code, 3, texto);
+  assert.match(texto, /verde en lo que corrió \(1 suite\(s\)\)/);
+  assert.deepStrictEqual([linea.ran, linea.red, linea.cut], [1, 0, true]);
+  assert.equal(typeof linea.load, 'number', 'la carga de la máquina al empezar');
+  // sin nada terminado no hay nada medido
+  ({ r, texto, linea } = corte('suites-portables: 4 a la vez'));
+  assert.equal(r.code, 77, texto);
+  assert.match(texto, /pasó el tope/);
+  assert.deepStrictEqual([linea.ran, linea.cut], [0, true]);
+  // una «no medida» no es una corrida
+  ({ r, texto, linea } = corte('⏭ a.test.js — agent-skills no está en esta máquina: NO MEDIDA'));
+  assert.equal(r.code, 77, texto);
+  assert.equal(linea.ran, 0);
+});
+
 test('T10 TestChanged_Presupuesto_NombraLasQueQuedan @story-10.3 @ac-9', () => {
   const items = [{ ruta: 'tests/a.test.js', ms: 4000 }, { ruta: 'tests/b.test.js', ms: 9000 }, { ruta: 'tests/c.test.js', ms: 20000 }];
   const r = tc.pickByBudget({ items, budgetMs: 10000 });
@@ -280,6 +346,49 @@ test('T10 TestChanged_Presupuesto_NombraLasQueQuedan @story-10.3 @ac-9', () => {
   const rpp = tc.runAll({ ...OPTS, prePush: true, budget: 90 }, empuje);
   assert.equal(rpp.code, 3);
   assert.deepStrictEqual(empuje.llamadas.runner[0].sort(), ['tests/x/dup.test.js', 'tests/y/dup.test.js'], 'en el empuje la de 20 s no corre');
+});
+
+test('T10b TestChanged_LoQueSeCorto_SeEstimaPorLoQueLlevaba (T-907)', () => {
+  const corrida = (suites, unfinished) => JSON.stringify({ v: 1, ts: '2026-01-01T00:00:00Z', suites: suites.map(([s, ms]) => ({ s, ms, exit: 0 })), ...(unfinished ? { cortada: true, unfinished: unfinished.map(([s, ms]) => ({ s, ms })) } : {}) });
+  const w = { default: 3, weights: {} };
+  const est = (lineas, s) => tc.estimateMs(s, tc.knownTimes(lineas.join('\n')), w);
+  const cortada = corrida([['a', 1000]], [['larga', 88000]]);
+  assert.equal(est([cortada], 'larga'), 88000, 'sin medida propia, lo que llevaba');
+  assert.equal(est([cortada], 'a'), 1000, 'lo que terminó antes del corte cuenta');
+  assert.equal(est([corrida([['larga', 2000]]), cortada], 'larga'), 88000, 'si llevaba más que su medida, se volvió larga');
+  assert.equal(est([corrida([['larga', 200000]]), cortada], 'larga'), 200000, 'si llevaba menos, no dice nada');
+  assert.equal(est([cortada, corrida([['larga', 4000]])], 'larga'), 4000, 'una medida entera posterior gana');
+  assert.equal(est(['{ roto', cortada], 'larga'), 88000, 'un renglón roto no tapa el resto');
+  // con la máquina cargada, el mínimo de un corte no le gana a una medida entera; a la que no tiene ninguna, sí
+  const cargada = (lineaJson) => JSON.stringify({ ...JSON.parse(lineaJson), carga: 20, nucleos: 8 });
+  assert.equal(est([corrida([['corta', 6000]]), cargada(corrida([], [['corta', 21000]]))], 'corta'), 6000);
+  assert.equal(est([cargada(cortada)], 'larga'), 88000);
+});
+
+test('T10c TestChanged_ElBancoDeLoTocadoVaPrimero_ConSuParteDelTope (T-907)', () => {
+  const orden = [];
+  const topes = [];
+  const armar = (over) => deps({
+    changedFiles: () => ({ files: ['scripts/hooks/uno.js', 'scripts/hooks/dos.js'] }),
+    benchHooks: () => [{ hook: 'uno.js', script: 'scripts/hooks/uno.js' }, { hook: 'dos.js', script: 'scripts/hooks/dos.js' }],
+    runPortables: (only, ms) => { orden.push('suites'); topes.push(ms); return { code: 0, red: [] }; },
+    runBench: (hook, ms) => { orden.push(hook); topes.push(ms); return { code: 0, cases: 2 }; },
+    ...over,
+  });
+  const r = tc.runAll({ ...OPTS, prePush: true, budget: 90, deadline: Date.now() + 90000 }, armar());
+  assert.equal(r.code, 0, r.lines.join('\n'));
+  assert.deepStrictEqual(orden, ['uno.js', 'dos.js', 'suites'], 'el banco no espera a que las suites dejen tiempo');
+  assert.ok(topes[0] > 25000 && topes[0] <= 30000 && topes[1] <= 30000, `el banco, un tercio del tope: ${topes}`);
+  assert.ok(topes[2] > 80000, `las suites, todo lo que queda: ${topes}`);
+  // el banco que se pasa de su parte queda para la CI y las suites corren igual
+  orden.length = 0;
+  const largo = tc.runAll({ ...OPTS, prePush: true, budget: 90, deadline: Date.now() + 90000 }, armar({ runBench: () => ({ code: 77, cases: 0, message: 'pasó el tope; lo corre la CI' }) }));
+  assert.equal(largo.code, 3, largo.lines.join('\n'));
+  assert.deepStrictEqual(orden, ['suites']);
+  // a mano no hay tope
+  topes.length = 0;
+  tc.runAll(OPTS, armar());
+  assert.deepStrictEqual(topes, [null, null, null]);
 });
 
 test('T11 TestChanged_TocaElCorredor_LaCICorreTodas @story-10.3 @ac-10', () => {

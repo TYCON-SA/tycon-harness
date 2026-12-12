@@ -285,6 +285,12 @@ function cmdReviewAnswer(argv) {
     process.exit(2);
   }
   let via = null;
+  // la 4.ª vuelta del plan la decide una persona: la sesión no se contesta «review» sola. La coordinadora que contesta
+  // por otra sesión no firma (arriba se comprueba que sea la designada)
+  if (kind === 'plan' && choice === 'review' && !ajena && pr.pideLaFirmaDeLaVuelta({ estado: STATE_DIR, sesion })) {
+    const f = firmaDelDueno('extra-round', `contestar «review» a la cuarta vuelta de revisión del plan de la sesión ${sesion}`);
+    via = f.via || null;
+  }
   if (kind === 'code' && choice === 'skip') {
     if (porPerfil) {
       const c = pr.skipPorElPerfil({ estado: STATE_DIR, sesion, huella: h.huella });
@@ -430,8 +436,8 @@ function cmdWaiveCritical(argv) {
 
 // `compare-waiver --story <historia> --command <candidato> --reason "<motivo>" [--terminal]`: la constancia de que una
 // persona eximió a un candidato de la comparación con main (historia 8.167, lib/compare-waiver.js). Pide la firma
-// `compare-waiver` (nivel 1): el dueño en la ventana o en su terminal, o la coordinadora si el perfil del equipo la
-// delega. Un comando que no es candidato de la historia se niega antes de pedir la firma.
+// `compare-waiver` (nivel 1): la persona en la ventana o en su terminal, o la coordinadora designada, por defecto (el
+// perfil la vuelve sólo del dueño con approvals.owner_only). Un comando que no es candidato de la historia se niega antes de pedir la firma.
 function cmdCompareWaiver(argv) {
   const cw = require('./compare-waiver.js');
   const { val, tiene } = opcionesDe(argv);
@@ -574,8 +580,8 @@ function cmdSignAtddSkip(argv) {
 
 // `release-write-after --for-session <S> --reason "<qué miró>" [--terminal]`: libera el freno que dejó en la sesión S una
 // mirada fallida de lo que escribió un comando (on-bash-write-after.js, lib/protected-photo.js). Pide la firma
-// `write-after-release`: la persona en la ventana o en su terminal, o la coordinadora por delegación si el perfil la
-// lista. Nunca la sesión frenada: rompería la mirada a propósito y se liberaría sola.
+// `write-after-release`: la persona en la ventana o en su terminal, o la coordinadora designada, por defecto (el perfil
+// la vuelve sólo del dueño con approvals.owner_only). Nunca la sesión frenada: rompería la mirada a propósito y se liberaría sola.
 function cmdReleaseWriteAfter(argv) {
   const photo = require('./protected-photo.js');
   const { val, tiene } = opcionesDe(argv);

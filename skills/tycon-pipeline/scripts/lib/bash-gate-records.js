@@ -28,9 +28,10 @@ const { guionEscribe, NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-
 const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSeparador, expandirLlaves, nativePath, palabras, posicionesDeComando, recorrerCarpetaDeCd, sinEscapesDeComillas } = require('./bash-gate-words.js');
 const { CD_DEL_TRAMO, NOMBRA_UNA_CONSTANCIA, copiaFueraDeLosRepos, comandosSimplesDelTramo, conCarpetasNombradas, conCarpetasPorTramo, destinoEnLaPapeleraConSubcomando, destinoEnteroDeCopia, palabrasEnterasDelShell, sinRedireccionesEnteras, ultimaPalabraDelShell } = require('./bash-gate-folders.js');
 const AR = require('./bash-gate-archives.js');
-const { pruebaRevisadaDe } = require('./bash-gate-shell-test.js');
+const { guionesDeShellQueCorre, pruebaRevisadaDe } = require('./bash-gate-shell-test.js');
+const SH_TEST = require('./bash-gate-shell-test.js');
 const { partesDelCd } = require('./bash-gate-cd-parts.js');
-const { ESCRIBE, HEREDOC_ENTERO, archivoDeTar, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
+const { ESCRIBE, HEREDOC_ENTERO, archivoDeTar, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, citarParaElShell, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { carpetasDelGit, raizDelRepo, unirCarpetas } = require('./bash-gate-git-batch.js');
 const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, quitarCuerposDeHeredoc, scriptsInline, tramos } = require('./bash-gate-targets.js');
 const { FOR_IN, anidadosHasta, carpetasDelComando, cdInicial, comandosAnidados, comandosPorOtroPrograma, destinosBorrados, destinosDeCopia, destinosDeGuionDeSed, editaEnSitio, guionesDeShellEscritos, guionesDeShellEnDisco, movidosFueraDeMd, palabrasDelEditor, sedsLiterales, sinCuerposDeTexto } = require('./bash-gate-commands.js');
@@ -667,9 +668,13 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       const directorios = [];
       if (c !== 'patch') {
         const OPCION = /^--d(?:i(?:r(?:e(?:c(?:t(?:o(?:r(?:y)?)?)?)?)?)?)?)?(?:=|$)/;
+        // las opciones con el valor en la palabra siguiente (`--exclude b.txt`, también abreviadas como las acepta git:
+        // `--excl b.txt`): ese valor no es un parche
+        const { llevaValorAparte } = require('./bash-gate-git-batch.js');
         const quedan = [];
         for (let k = 0; k < sinMarca.length; k++) {
           const w = sinMarca[k];
+          if (!OPCION.test(w) && (w === '-C' || llevaValorAparte(c.replace(/^git /, ''), w, base))) { k++; continue; }
           if (!OPCION.test(w)) { quedan.push(w); continue; }
           if (w.includes('=')) directorios.push(w.slice(w.indexOf('=') + 1));
           else { directorios.push(sinMarca[k + 1] || ''); k++; }
@@ -700,8 +705,11 @@ let leyendoConLaCarpeta = false;
 // no es un bucle del shell. Se saca sólo cuando no hay duda; si no, el comando se lee entero, como siempre:
 //   · el nombre del intérprete está en posición de comando (no dentro de un texto: `echo "usar node -e"; for …`);
 //   · el programa es un texto cerrado; entre comillas dobles, sin `$(…)` ni comillas invertidas, que el shell sí corre;
-//   · el heredoc es exactamente `<intérprete> [-] <<MARCA`, y se cierra con un renglón que es la marca (con la marca sin
-//     comillas, sin `$(…)` ni comillas invertidas adentro);
+//   · el heredoc es exactamente `<intérprete> [- [argumentos]] <<MARCA`, y se cierra con un renglón que es la marca (con
+//     la marca sin comillas, sin `$(…)` ni comillas invertidas adentro). Los argumentos van sólo detrás de `-`, que dice
+//     que el programa es el heredoc (con `-e`, `-c` o un guion nombrado, el heredoc es la entrada de otro programa, que
+//     puede pasársela a un shell). Cada uno es una palabra hecha de texto, comillas y variables (`"$S/x.sh"`): sin
+//     `$(…)`, comillas invertidas ni redirecciones, que correrían o cambiarían algo antes del programa;
 //   · el intérprete arranca un comando (al principio, o después de `|`, `;`, `&&` o un salto de renglón): no es el
 //     argumento de otro programa (`eval node -e …`);
 //   · el heredoc es el único del renglón que lo abre, y ese renglón no sigue al anterior con `\`;
@@ -710,7 +718,10 @@ let leyendoConLaCarpeta = false;
 //     no conoce esas formas.
 const INTERPRETE_NO_SHELL = String.raw`(?:[^\s;&|()'"]*\/)?(?:python[\d.]*|node|nodejs|ruby|perl|php)`;
 const CUERPO_POR_OPCION = new RegExp(String.raw`(^|[;&|(\n][ \t]*)(${INTERPRETE_NO_SHELL}(?:\s+-[A-Za-z]+)*\s+-[ceE]\s+)("(?:\\[\s\S]|[^"\\])*"|'[^']*')`, 'g');
-const CUERPO_POR_HEREDOC = new RegExp(String.raw`(^|[;&|(\n][ \t]*)(${INTERPRETE_NO_SHELL}(?:[ \t]+-)?[ \t]*<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\3[ \t]*\n)((?:[^\n]*\n)*?)([ \t]*\4[ \t]*)(?=\n|$)`, 'g');
+// (una variable se lee de una sola manera: `$A0` no es `$A` y `0`, si no la expresión tarda de más con muchas)
+const VARIABLE_SIMPLE = String.raw`\$(?:[A-Za-z_]\w*(?!\w)|\{[A-Za-z_]\w*\})`;
+const ARGUMENTO_SIMPLE = String.raw`(?:'[^'\n]*'|"(?:[^"\\$\`\n]|${VARIABLE_SIMPLE})*"|[^\s;&|()<>'"\`$\\#]|${VARIABLE_SIMPLE})+`;
+const CUERPO_POR_HEREDOC = new RegExp(String.raw`(^|[;&|(\n][ \t]*)(${INTERPRETE_NO_SHELL}(?:[ \t]+-(?:[ \t]+${ARGUMENTO_SIMPLE})*)?[ \t]*<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\3[ \t]*\n)((?:[^\n]*\n)*?)([ \t]*\4[ \t]*)(?=\n|$)`, 'g');
 const CORRE_EL_SHELL = /\$\(|`/;
 function forDelShell(cmd) {
   const s = String(cmd || '');
@@ -782,6 +793,32 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
   // lo que pasa el tope se dice primero: la lectura de abajo vería sólo los niveles que alcanza
   if (sinLeer) return [`(un comando anidado a más de ${TOPE_ANIDADOS} niveles nombra una historia y escribe o borra: no se lee qué corre)`];
   if (hondo === 0) {
+    // un guion de shell que ya está en el disco corre lo que dice (T-940): cada renglón suyo que escribe, borra o edita en
+    // el lugar y nombra la ruta de una historia, o una variable que el guion asigna a una, se mira como otro comando desde
+    // la carpeta del comando, con esas asignaciones delante. Sólo esos: el guion entero tarda minutos, y la prueba que
+    // arma historias en su carpeta temporal (`cd "$T"`) frenaría por la carpeta que no se resuelve. Los argumentos que
+    // recibe y las palabras de un `for` ya vienen puestas donde se usan (bash-gate-shell-test.js), y después de un `cd`
+    // del guion a una carpeta escrita, el renglón se mira desde esa carpeta, también si escribe un `.md` que no nombra
+    // una historia (T-946). Después de un `cd` que no se resuelve, desde la del comando, como antes. Uno que no se lee
+    // entero cuenta si nombra una historia y escribe o borra
+    const escribe = (t) => ESCRIBE.test(t) || BORRA_O_MUEVE.test(t) || Boolean(editaEnSitio(t));
+    const enDisco = guionesDeShellQueCorre(cmd, cwd, sesion, instalados);
+    const grande = enDisco.find((g) => g.grande && NOMBRA_RUTA_DE_HISTORIA.test(g.texto) && escribe(g.texto));
+    if (grande) return [`${grande.archivo} (un guion que no se lee entero nombra una historia y escribe o borra)`];
+    for (const g of enDisco.filter((x) => !x.grande)) {
+      const asignadas = [...g.texto.matchAll(/^[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)=('[^'\n]*'|"[^"$`\\\n]*"|[^\s;&|<>()$`'"\\]+)[ \t]*$/gm)]
+        .filter((m) => NOMBRA_RUTA_DE_HISTORIA.test(m[2]));
+      const nombra = (t) => NOMBRA_RUTA_DE_HISTORIA.test(t) || asignadas.some((m) => new RegExp(`\\$\\{?${m[1]}\\b`).test(t));
+      const delante = asignadas.map((m) => `${m[1]}=${m[2]}`).join('\n');
+      const mirar = (r, carpeta) => {
+        const t = [delante, carpeta ? `cd ${citarParaElShell(carpeta)}` : '', r].filter(Boolean).join('\n');
+        return historiasPorConsola(t, cwd, extractWriteTargets(t, { keep: () => true }), sesion, [], hondo + 1, instalados);
+      };
+      for (const { renglon, carpeta } of SH_TEST.renglonesQueEscriben(g.texto, cwd, { escribe, nombra })) {
+        const h = mirar(renglon, carpeta);
+        if (h.length) return h;
+      }
+    }
     const porOtro = [...guionesDeShellEscritos(cmd, [...new Set([cwd, sesion])]), ...comandosPorOtroPrograma(cmd, cwd)];
     // sólo lo que de verdad corre (en posición de comando): un `sh -c "…"` citado en un mensaje o en un texto no
     const adentro = [cmd, ...porOtro].flatMap((t) => comandosAnidados(sinCuerposDeTexto(t)).slice(1));
@@ -1179,4 +1216,4 @@ function constanciasSinHuella(event, opts = {}) {
 }
 
 
-module.exports = { constanciasTocadas, historiasPorConsola, coordinadoraPorConsola, constanciasSinHuella };
+module.exports = { constanciasTocadas, historiasPorConsola, coordinadoraPorConsola, constanciasSinHuella, forDelShell };

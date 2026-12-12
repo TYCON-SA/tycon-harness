@@ -624,7 +624,7 @@ test('T122 PrRead_ContractAndConnectors @story-2.81 @ac-65', async () => {
       { number: 11, state: 'open', title: 'abierto', head: { ref: 'a', sha: 'a1' }, base: { repo: { full_name: 'acme/portal' } }, user: { login: 'x', type: 'User' }, merge_queue: { state: 'QUEUED' } },
       { number: 12, state: 'open', draft: true, title: 'borrador', head: { ref: 'b', sha: 'b1' }, base: { repo: { full_name: 'acme/portal' } }, user: { login: 'x', type: 'User' } },
       { number: 13, state: 'open', title: 'fuera', head: { ref: 'c', sha: 'c1' }, base: { repo: { full_name: 'acme/portal' } }, user: { login: 'x', type: 'User' } },
-      { number: 14, state: 'closed', merged_at: MERGED, title: 'entró', head: { ref: 'd', sha: 'd1' }, base: { repo: { full_name: 'acme/portal' } }, user: { login: 'x', type: 'User' } },
+      { number: 14, state: 'closed', merged_at: MERGED, title: 'entró', body: 'Lo que hace.', commits: ['fix: x\n\nCierra: T-5'], head: { ref: 'd', sha: 'd1' }, base: { repo: { full_name: 'acme/portal' } }, user: { login: 'x', type: 'User' } },
       { number: 15, state: 'closed', merged_at: null, title: 'cerrado', head: { ref: 'e', sha: 'e1' }, base: { repo: { full_name: 'acme/portal' } }, user: { login: 'x', type: 'User' } },
     ] },
   });
@@ -640,9 +640,9 @@ test('T122 PrRead_ContractAndConnectors @story-2.81 @ac-65', async () => {
   r = await gh(12);
   assert.deepStrictEqual([r.value.state, r.value.draft], ['open', true]);
   r = await gh(13);
-  assert.deepStrictEqual([r.value.state, r.value.inQueue, r.value.autoComplete], ['open', false, false]);
+  assert.deepStrictEqual([r.value.state, r.value.inQueue, r.value.autoComplete, r.value.commitMessages], ['open', false, false, null], 'los commits, sólo de uno que entró');
   r = await gh(14);
-  assert.deepStrictEqual([r.value.state, r.value.mergedAt], ['merged', MERGED]);
+  assert.deepStrictEqual([r.value.state, r.value.mergedAt, r.value.commitMessages], ['merged', MERGED, ['fix: x\n\nCierra: T-5']], 'con los commits (T-941)');
   r = await gh(15);
   assert.deepStrictEqual([r.value.state, r.value.mergedAt], ['closed', null]);
   r = await gh(999);
@@ -656,7 +656,7 @@ test('T122 PrRead_ContractAndConnectors @story-2.81 @ac-65', async () => {
     prAzure(21, { autoCompleteSetBy: { id: 'quien' } }),
     prAzure(22, { isDraft: true }),
     prAzure(23),
-    prAzure(24, { status: 'completed', closedDate: MERGED }),
+    prAzure(24, { status: 'completed', closedDate: MERGED, description: 'Lo que hace.', repository: { id: 'r-1', name: 'Backend', project: { name: 'Producto' } } }),
     prAzure(25, { status: 'abandoned', closedDate: MERGED }),
     prAzure(26, { repository: { name: 'OtroRepo', project: { name: 'Producto' } } }),
     // el mismo nombre de repo en otro proyecto de la organización: el número es de toda la organización
@@ -670,8 +670,16 @@ test('T122 PrRead_ContractAndConnectors @story-2.81 @ac-65', async () => {
   assert.deepStrictEqual([r.value.state, r.value.draft], ['open', true]);
   r = await az(23);
   assert.deepStrictEqual([r.value.state, r.value.autoComplete], ['open', false]);
+  fs.writeFileSync(path.join(w.fix, 'commits-pr-24.json'), JSON.stringify({ count: 1, value: [{ commitId: 'c'.repeat(40), comment: 'fix: x\n\nCloses: T-5' }] }));
   r = await az(24);
-  assert.deepStrictEqual([r.value.state, r.value.mergedAt], ['merged', MERGED]);
+  assert.deepStrictEqual([r.value.state, r.value.mergedAt, r.value.commitMessages], ['merged', MERGED, ['fix: x\n\nCloses: T-5']], 'con los commits (T-941)');
+  // Azure corta en la lista el mensaje de un commit con cuerpo: se lee entero por su id
+  fs.writeFileSync(path.join(w.fix, 'commits-pr-24.json'), JSON.stringify({ count: 1, value: [{ commitId: 'c'.repeat(40), comment: 'fix: x…', commentTruncated: true }] }));
+  fs.writeFileSync(path.join(w.fix, `commit-${'c'.repeat(40)}.json`), JSON.stringify({ commitId: 'c'.repeat(40), comment: 'fix: x\n\nlo largo del cuerpo\n\nCierra: T-5' }));
+  assert.deepStrictEqual((await az(24)).value.commitMessages, ['fix: x\n\nlo largo del cuerpo\n\nCierra: T-5']);
+  // si el entero no se lee, no hay commits: quien lee no lo toma por «no declara nada»
+  fs.unlinkSync(path.join(w.fix, `commit-${'c'.repeat(40)}.json`));
+  assert.strictEqual((await az(24)).value.commitMessages, null);
   r = await az(25);
   assert.deepStrictEqual([r.value.state, r.value.mergedAt], ['closed', null]);
   for (const n of [999, 26, 27]) {
@@ -683,6 +691,51 @@ test('T122 PrRead_ContractAndConnectors @story-2.81 @ac-65', async () => {
   assert.strictEqual(r.ok, true, JSON.stringify(r));
 });
 
+
+// T-952: Azure corta el mensaje de cada commit con cuerpo y cada entero es un az aparte, que tarda en arrancar. Uno tras
+// otro, ocho no entraban en el tope de quien lee (la oficina: 15 s) y el pedido quedaba sin decidir
+test('T122b PrRead_AzureManyTruncatedCommits_ReadTogether — ocho commits cortados entran en un tope que uno tras otro no alcanza (T-952)', async () => {
+  const MERGED = '2026-11-01T18:30:00Z';
+  const w = mundoAzure([[]]);
+  fs.writeFileSync(path.join(w.fix, 'repos-pr.json'), JSON.stringify([prAzure(24, { status: 'completed', closedDate: MERGED, repository: { id: 'r-1', name: 'Backend', project: { name: 'Producto' } } })]));
+  const ids = Array.from({ length: 8 }, (_, i) => String(i + 1).repeat(40));
+  const enteros = ids.map((_, i) => `fix: ${i}\n\nel cuerpo\n\nCierra: T-${i + 1}`);
+  fs.writeFileSync(path.join(w.fix, 'commits-pr-24.json'), JSON.stringify({ count: 9, value: [{ commitId: 'a'.repeat(40), comment: 'chore: sin cuerpo' }, ...ids.map((id) => ({ commitId: id, comment: 'fix: …', commentTruncated: true }))] }));
+  ids.forEach((id, i) => fs.writeFileSync(path.join(w.fix, `commit-${id}.json`), JSON.stringify({ commitId: id, comment: enteros[i] })));
+  // cada lectura tarda 900 ms: uno tras otro son más de 7 s, y el tope es de 5
+  fs.writeFileSync(path.join(w.fix, 'commit-demora-ms.txt'), '900');
+  const ahora = () => performance.timeOrigin + performance.now();
+  const r = await P().run('change-request.read', { number: 24, deadlineMs: ahora() + 5000 }, { env: w.env, repo: AZ });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.deepStrictEqual(r.value.commitMessages, ['chore: sin cuerpo', ...enteros], 'los enteros, en el orden del pedido');
+  // si uno no se lee, no hay commits: quien lee no lo toma por «no declara nada»
+  fs.unlinkSync(path.join(w.fix, `commit-${ids[5]}.json`));
+  fs.writeFileSync(path.join(w.fix, 'commit-demora-ms.txt'), '0');
+  assert.strictEqual((await P().run('change-request.read', { number: 24 }, { env: w.env, repo: AZ })).value.commitMessages, null);
+});
+
+// T-952: el az de Homebrew es un guion que corre Python sin reemplazarse. Al vencer el tope, matar sólo al guion dejaba
+// vivo lo que lanzó, con la salida abierta: la capa no salía hasta que eso terminaba, y quien la lanza perdía la respuesta
+test('T122c PrRead_AzureCommitTimeout_KillsWhatAzLaunched — al vencer el tope no queda vivo lo que lanzó el az y la capa sale (T-952)', { skip: process.platform === 'win32' }, () => {
+  const MERGED = '2026-11-01T18:30:00Z';
+  const w = mundoAzure([[]]);
+  fs.writeFileSync(path.join(w.fix, 'repos-pr.json'), JSON.stringify([prAzure(24, { status: 'completed', closedDate: MERGED, repository: { id: 'r-1', name: 'Backend', project: { name: 'Producto' } } })]));
+  const ids = ['1'.repeat(40), '2'.repeat(40)];
+  fs.writeFileSync(path.join(w.fix, 'commits-pr-24.json'), JSON.stringify({ count: 2, value: ids.map((id) => ({ commitId: id, comment: 'fix: …', commentTruncated: true })) }));
+  ids.forEach((id) => fs.writeFileSync(path.join(w.fix, `commit-${id}.json`), JSON.stringify({ commitId: id, comment: 'fix: x\n\nCierra: T-1' })));
+  fs.writeFileSync(path.join(w.fix, 'commit-demora-ms.txt'), '30000');
+  // un az que lanza al de mentira sin reemplazarse, como el guion de Homebrew a Python
+  const envoltorio = path.join(tmp('envoltorio-'), 'az');
+  fs.writeFileSync(envoltorio, `#!/bin/sh\n"${w.env.TYCON_ADO_CMD}" "$@"\n`, { mode: 0o755 });
+  const capa = path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js');
+  const codigo = `require(${JSON.stringify(capa)}).run('change-request.read', { number: 24, deadlineMs: performance.timeOrigin + performance.now() + 2500 }, ` +
+    `{ env: process.env, repo: ${JSON.stringify(AZ)} }).then((r) => process.stdout.write(JSON.stringify(r.value ? r.value.commitMessages : r)));`;
+  const t0 = performance.now();
+  const r = spawnSync(process.execPath, ['-e', codigo], { env: { ...w.env, TYCON_ADO_CMD: envoltorio }, encoding: 'utf8', timeout: 25000, windowsHide: true });
+  const ms = performance.now() - t0;
+  assert.strictEqual(r.stdout, 'null', `sin los enteros a tiempo, null: ${r.stdout} ${r.stderr}`);
+  assert.ok(ms < 12000, `la capa tardó ${Math.round(ms)} ms en salir: quedó vivo lo que lanzó el az`);
+});
 test('T22 Conector_LeerPedido_DevuelveMergeCommit @story-8.205 @ac-3', async () => {
   const FUSION = 'abcdef1234567890abcdef1234567890abcdef12';
   const PRUEBA = '1111111111111111111111111111111111111111';
@@ -904,4 +957,33 @@ test('T14 Conformance_ClickUp_DeclaredOps @story-1.9 @ac-13 — sin token, cada 
     assert.strictEqual(x.reason, 'sin_credencial', `${op}: ${JSON.stringify(x)}`);
   }
   assert.deepStrictEqual(api.llamadas, [], 'ninguna llamada a la API');
+});
+
+test('Platform_DesdeUnaCopiaDeTrabajo_LeeElPerfilYTeamReposDelArbolInstalado (T-943) — una copia del arnés (un puesto, un worktree) no trae los archivos del equipo: valen los del arbol instalado', (t) => {
+  // 🔴 rojo si: corrida desde una copia sin team-profile.json ni team-repos.json, la capa de plataforma lee la copia y
+  //    queda «sin plataforma» aunque el arnés instalado de la misma casa los tenga
+  const tienePropios = ['team-repos.json', 'team-profile.json', 'perfil-equipo.json'].some((n) => fs.existsSync(path.join(ROOT, n)));
+  if (tienePropios) { t.skip('este árbol trae sus propios archivos del equipo: no es una copia de trabajo'); return; }
+  const m = mundo({ platform: { default: 'github' } });
+  // el árbol del mundo es el instalado: el lugar del arnés de la casa apunta a él, y es un clon (trae el instalador)
+  fs.mkdirSync(path.join(m.tree, 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(m.tree, 'scripts', 'install-tycon-hooks.sh'), '#!/bin/sh\n');
+  fs.mkdirSync(path.join(m.home, '.claude'), { recursive: true });
+  fs.symlinkSync(m.tree, path.join(m.home, '.claude', 'tycon-harness'));
+  const env = { ...m.env };
+  delete env.TYCON_TREE;
+  const r = P().chosen({ env, home: m.home });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepStrictEqual(r.value, ['github'], 'la plataforma que eligió el perfil instalado y la de los repos de su team-repos.json');
+  assert.strictEqual(P().profileChoice({ env, home: m.home }).value.default, 'github');
+  // el mismo árbol para las herramientas que lo calculan por su cuenta (el cuidador, la oficina, la aprobación de ramas)
+  assert.strictEqual(P().teamTree({ env, home: m.home }), fs.realpathSync(m.tree));
+  assert.strictEqual(P().teamTree({ env, home: tmp('casa-sin-arnes-') }), ROOT, 'sin arnés instalado, la copia');
+  // quien nombra el árbol lo lee tal cual: un árbol sin archivos sigue sin ellos
+  const vacio = tmp('arbol-vacio-');
+  const nombrado = P().chosen({ env: { ...env, TYCON_TREE: vacio }, home: m.home });
+  assert.deepStrictEqual(nombrado.value, [], JSON.stringify(nombrado));
+  // una casa sin arnés instalado: la copia, como antes
+  const sinLugar = P().chosen({ env: { ...env, HOME: tmp('casa-sin-arnes-') }, home: tmp('casa-sin-arnes-') });
+  assert.deepStrictEqual(sinLugar.value, [], JSON.stringify(sinLugar));
 });

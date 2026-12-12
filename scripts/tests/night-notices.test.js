@@ -627,7 +627,7 @@ test('T5 NightData_BrokenLib_Refuses @story-8.132 @ac-3: con tycon-home.js que t
   const broken = path.join(lab.base, 'arbol-roto');
   for (const d of ['scripts/lib', 'scripts/metrics', 'scripts/setup/harness']) fs.mkdirSync(path.join(broken, ...d.split('/')), { recursive: true });
   for (const f of fs.readdirSync(path.join(ROOT, 'scripts', 'lib'))) { const from = path.join(ROOT, 'scripts', 'lib', f); if (fs.statSync(from).isFile()) fs.copyFileSync(from, path.join(broken, 'scripts', 'lib', f)); }
-  fs.copyFileSync(path.join(ROOT, 'scripts', 'metrics', 'retro-heartbeat.js'), path.join(broken, 'scripts', 'metrics', 'retro-heartbeat.js'));
+  for (const f of ['retro-heartbeat.js', 'heartbeat-rounds.js']) fs.copyFileSync(path.join(ROOT, 'scripts', 'metrics', f), path.join(broken, 'scripts', 'metrics', f));
   fs.writeFileSync(path.join(broken, 'scripts', 'setup', 'harness', 'tycon-home.js'), "throw new Error('roto a propósito');\n");
   const r = spawnSync(process.execPath, ['-e', `process.stdout.write(JSON.stringify(require(${JSON.stringify(path.join(broken, 'scripts', 'lib', 'night-data.js'))}).machineDashboard(${JSON.stringify(broken)})))`], { encoding: 'utf8', env: labEnv(lab) });
   const w = JSON.parse(r.stdout);
@@ -711,7 +711,7 @@ test('T85 NightData_EachFunction_AnsweredDirectly', () => {
   // clon del público, que en una versión bajada no es donde se escribe)
   fs.mkdirSync(path.join(brokenTree, 'scripts', 'metrics'), { recursive: true });
   for (const f of fs.readdirSync(path.join(ROOT, 'scripts', 'lib'))) { const from = path.join(ROOT, 'scripts', 'lib', f); if (fs.statSync(from).isFile()) fs.copyFileSync(from, path.join(brokenTree, 'scripts', 'lib', f)); }
-  fs.copyFileSync(path.join(ROOT, 'scripts', 'metrics', 'retro-heartbeat.js'), path.join(brokenTree, 'scripts', 'metrics', 'retro-heartbeat.js'));
+  for (const f of ['retro-heartbeat.js', 'heartbeat-rounds.js']) fs.copyFileSync(path.join(ROOT, 'scripts', 'metrics', f), path.join(brokenTree, 'scripts', 'metrics', f));
   const someRepo = path.join(both.base, 'otro-producto');
   write(path.join(someRepo, 'README.md'), 'x\n');
   git(both, someRepo, ['init', '-q', '.']); git(both, someRepo, ['add', '-A']); git(both, someRepo, ['commit', '-qm', 'v1']);

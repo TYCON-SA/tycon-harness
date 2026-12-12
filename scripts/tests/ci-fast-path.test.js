@@ -137,6 +137,16 @@ test('T3 un escenario de Windows en cada pedido hereda si estaba verde; con chec
   assert.match(d.porque, /no tiene un único trabajo/);
 });
 
+test('T3b la calidad del pedido (T-862) hereda si estaba verde, también con checks rojo por la firma; en rojo, nadie hereda', async () => {
+  const r = repo(soloConstancia);
+  const job = 'Calidad del pedido';
+  const con = (conclusion) => (js) => js.concat([{ id: 1, name: job, status: 'completed', conclusion }])
+    .map((j) => (/checks$/.test(j.name) ? Object.assign(j, { conclusion: 'failure' }) : j));
+  assert.ok((await decidir(r, { job, jobs: con('success') })).hereda);
+  assert.match((await decidir(r, { job, jobs: con('failure') })).porque, /no salió verde: Calidad del pedido/);
+  assert.match((await decidir(r, { jobs: con('failure') })).porque, /no salió verde: Calidad del pedido/);
+});
+
 test('T4 vale la última ejecución de la punta anterior (un borrador que pasó a listo deja dos)', async () => {
   const r = repo(soloConstancia);
   const runs = (run0) => [Object.assign({}, run0, { id: 1, run_number: 1, conclusion: 'cancelled' }), Object.assign({}, run0, { id: 2, run_number: 2 })];

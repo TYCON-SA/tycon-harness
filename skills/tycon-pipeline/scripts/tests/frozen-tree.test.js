@@ -17,6 +17,7 @@
 //        que no se deja leer, sí
 //   8.270 el papeleo de «Probar en vivo»: la marca DODRT-C8 de un criterio, el estado de una tanda y el guion de la
 //        prueba en vivo que su registro nombra con la misma huella; el texto de un criterio y el código siguen contando
+//   T9h-T9i un choque con main resuelto a mano se nombra con sus renglones y pide sólo la vuelta de main (T-872)
 //   ListaDelPase_LoQuitado* la lista del pase trae lo que el cambio quitó (el código borrado y los renglones quitados),
 //        con tope; sin nada quitado, la entrada no suma campos; si no se puede leer, el pase no se lanza
 //
@@ -1043,6 +1044,76 @@ test('T9g MainRound_OwnChangeInUnlaunchedRound_IsNotMainRound — un cambio prop
   assert.notStrictEqual(v3.r.status, 0, salida(v3.r));
   const log = fs.readFileSync(path.join(C.estado(), 'gates.log'), 'utf8');
   assert.doesNotMatch(log, /"name":"main-merge-round"/);
+});
+
+// 🔴 Falla con: un choque con main resuelto a mano contaba como un cambio propio del pedido entero: pasado el tope pedía
+// la vuelta extra con firma del dueño, aunque lo único que nadie vio era lo resuelto (T-872). Ahora se nombra en `choqueResuelto` con los renglones de lo resuelto, y «Preparar» pide la vuelta de main sobre ese
+// archivo, sin tope ni firma. Un cambio propio fuera del choque no entra ahí, y sigue pidiendo la vuelta de siempre.
+test('T9h Seal_ConflictResolvedByHand_IsNamedWithItsLines (T-872) — un choque resuelto a mano se nombra con sus renglones', () => {
+  const resolver = (R, texto) => {
+    R.avanzarMain({ 'a.js': 'uno de main\ndos\ntres\ncuatro\ncinco\n' });
+    try { R.git('merge', '-q', '--no-edit', 'origin/main'); } catch (_) { /* choca: se resuelve a mano */ }
+    fs.writeFileSync(path.join(R.repo, 'a.js'), texto);
+    R.git('add', 'a.js');
+    R.git('commit', '-qm', 'resuelto');
+  };
+  let R = conMain();
+  let antes = ft().seal(R.repo).tree;
+  let mainAntes = ft().puntoComunConMain(R.repo).sha;
+  resolver(R, 'uno resuelto a mano\notro renglón del choque\ndos\ntres\ncuatro\ncinco\n');
+  let d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
+  assert.deepStrictEqual([d.files, d.mezclaLimpia || [], d.choqueResuelto], [['a.js'], [], [{ f: 'a.js', renglones: [{ desde: 1, hasta: 2 }] }]]);
+  // además un cambio propio fuera del choque: no es «sólo el choque»
+  R = conMain();
+  antes = ft().seal(R.repo).tree;
+  mainAntes = ft().puntoComunConMain(R.repo).sha;
+  resolver(R, 'uno resuelto a mano\ndos\ntres cambiado después\ncuatro\ncinco\n');
+  d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
+  assert.deepStrictEqual([d.files, d.choqueResuelto || []], [['a.js'], []]);
+  // el choque en el último renglón, resuelto sin salto al final (hallazgo del pase): se nombra igual, con su renglón
+  R = conMain();
+  mainAntes = ft().puntoComunConMain(R.repo).sha;
+  R.avanzarMain({ 'a.js': 'uno\ndos\ntres\ncuatro\ncinco de main\n' });
+  fs.writeFileSync(path.join(R.repo, 'a.js'), 'uno\ndos\ntres\ncuatro\ncinco de la corrida\n');
+  R.git('commit', '-qam', 'la corrida cambia el último renglón');
+  antes = ft().seal(R.repo).tree;
+  try { R.git('merge', '-q', '--no-edit', 'origin/main'); } catch (_) { /* choca: se resuelve a mano */ }
+  fs.writeFileSync(path.join(R.repo, 'a.js'), 'uno\ndos\ntres\ncuatro\ncinco resuelto');
+  R.git('add', 'a.js');
+  R.git('commit', '-qm', 'resuelto sin salto al final');
+  d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
+  assert.deepStrictEqual(d.choqueResuelto || [], [{ f: 'a.js', renglones: [{ desde: 5, hasta: 5 }] }], JSON.stringify(d));
+  // sin traer main no hay choque que nombrar
+  R = conMain();
+  antes = ft().seal(R.repo).tree;
+  mainAntes = ft().puntoComunConMain(R.repo).sha;
+  fs.writeFileSync(path.join(R.repo, 'a.js'), 'uno cambiado\ndos\ntres\ncuatro\ncinco\n');
+  d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
+  assert.deepStrictEqual([d.files, d.choqueResuelto || []], [['a.js'], []]);
+});
+
+test('T9i PrepareCommit_ConflictResolvedByHand_AsksMainRoundOnlyForIt (T-872) — el choque resuelto pide la vuelta de main, sin tope ni firma', () => {
+  const { C, reloop } = vueltaDeMainArmada('s-ft9i', 1);
+  const g = C.codigo.git;
+  // main cambia el mismo renglón que la corrida: choque, resuelto a mano
+  g('checkout', '-q', 'main');
+  fs.writeFileSync(path.join(C.codigo.repo, 'src', 'a.js'), CINCO_9F.replace('const uno = 1;', 'const uno = 7;'));
+  g('commit', '-qam', 'otro pedido');
+  g('checkout', '-q', 'feat/x');
+  try { g('merge', '-q', '--no-edit', 'main'); } catch (_) { /* choca */ }
+  fs.writeFileSync(path.join(C.codigo.repo, 'src', 'a.js'), CINCO_9F.replace('const uno = 1;', 'const uno = 17;'));
+  g('add', 'src/a.js');
+  g('commit', '-qm', 'choque resuelto');
+  const r = prepararCommit(C);
+  assert.strictEqual(r.status, 2, salida(r));
+  assert.doesNotMatch(salida(r), MISMATCH, salida(r));
+  assert.match(salida(r), /choque resuelto a mano en los renglones 1-1/);
+  assert.doesNotMatch(salida(r), /--extra-round/);
+  const v2 = reloop(2, ['src/a.js']);
+  assert.strictEqual(v2.r.status, 0, salida(v2.r));
+  assert.strictEqual(v2.json.mode, 'main-merge-round', salida(v2.r));
+  assert.deepStrictEqual(v2.json.main_merge_conflicts, ['src/a.js (renglones 1-1)']);
+  assert.match(v2.json.note, /Con choque resuelto a mano/);
 });
 
 // 🔴 Falla con: un archivo cuenta como de main sólo si en la foto revisada era igual al de main. En una rama apilada sobre
@@ -2386,6 +2457,59 @@ const sinDistinguirMayusculas = (() => {
   fs.writeFileSync(path.join(d, 'a'), '');
   return fs.existsSync(path.join(d, 'A'));
 })();
+
+test('Pase_HermanoAusenteQueLaHistoriaNoNombra_AvisaYSigue — un hermano declarado que no está clonado no frena el pase si la historia no lo nombra; si lo nombra, frena (T-837)', (t) => {
+  // 🔴 rojo si: el congelado frena todo el pase por un repo hermano que no está en la máquina y que la historia no toca.
+  const { front, priv, story } = conHermano();
+  const ausente = path.join(path.dirname(front.repo), 'UtilesAusenteBackend');
+  fs.writeFileSync(path.join(priv.repo, '.tycon', 'advisors.yaml'),
+    `evidence:\n  companion_repos:\n    - ${path.relative(priv.repo, front.repo)}\n    - ${path.relative(priv.repo, ausente)}\n`);
+  // «no está en la máquina» se sabe mirando la raíz de repos: la de la prueba, vacía (sin ella, en una casa vacía no se
+  // puede mirar y el ausente frena, con razón)
+  const antes = process.env.TYCON_REPOS_ROOT;
+  process.env.TYCON_REPOS_ROOT = tmp('ft-raiz-vacia-');
+  t.after(() => { if (antes === undefined) delete process.env.TYCON_REPOS_ROOT; else process.env.TYCON_REPOS_ROOT = antes; });
+  const r = ft().reposDelPase({ story, repo: priv.repo });
+  assert.ok(!r.error, `un hermano ausente que la historia no nombra no frena: ${JSON.stringify(r)}`);
+  assert.deepStrictEqual(r.repos, [priv.repo, front.repo]);
+  assert.ok((r.avisos || []).some((a) => /UtilesAusenteBackend/.test(a)), `el ausente se avisa, no se calla: ${JSON.stringify(r.avisos)}`);
+  // la historia que lo nombra (con otras mayúsculas) lo necesita: sin el clon su código no se puede sellar
+  fs.writeFileSync(story, '# historia\n\nfiles_to_modify:\n  - (utilesausentebackend) src/y.cs\n');
+  const nombrado = ft().reposDelPase({ story, repo: priv.repo });
+  assert.ok(nombrado.error, `un hermano ausente que la historia nombra frena: ${JSON.stringify(nombrado)}`);
+  assert.match(nombrado.error, /UtilesAusenteBackend/);
+  // sin historia que leer no hay cómo saber si lo toca: frena como antes
+  const sinHistoria = ft().reposDelPase({ story: path.join(priv.repo, 'specs', 'no-esta.md'), repo: priv.repo });
+  assert.ok(sinHistoria.error, `sin historia, el ausente frena: ${JSON.stringify(sinHistoria)}`);
+});
+
+test('Pase_HermanoAusente_UnicoODudoso — el único hermano ausente no frena; uno con dos clones del mismo nombre, o escrito con «\\» y nombrado, frena (T-837)', () => {
+  // 🔴 rojo si: con un solo hermano declarado y ausente cae en «no pude leer el bloque»; o si se perdona a un hermano que
+  //    sí está en la máquina pero no se pudo elegir (sus cambios quedarían sin sellar); o si la entrada con «\\» no se
+  //    reconoce en la historia que la nombra.
+  const { priv, story } = conHermano();
+  const yaml = (lista) => fs.writeFileSync(path.join(priv.repo, '.tycon', 'advisors.yaml'), `evidence:\n  companion_repos:\n${lista.map((e) => `    - ${e}\n`).join('')}`);
+  const raiz = tmp('ft-raiz-');
+  const antes = process.env.TYCON_REPOS_ROOT;
+  process.env.TYCON_REPOS_ROOT = raiz;
+  try {
+    yaml(['NoEstaEnNingunLado']);
+    const unico = ft().reposDelPase({ story, repo: priv.repo });
+    assert.ok(!unico.error, `el único hermano, ausente y sin nombrar, no frena: ${JSON.stringify(unico)}`);
+    assert.deepStrictEqual(unico.repos, [priv.repo]);
+    for (const d of ['A', 'B']) { fs.mkdirSync(path.join(raiz, d, 'Dudoso', '.git'), { recursive: true }); }
+    yaml(['Dudoso']);
+    const dudoso = ft().reposDelPase({ story, repo: priv.repo });
+    assert.ok(dudoso.error, `dos clones con su nombre: puede tener cambios de la corrida, frena: ${JSON.stringify(dudoso)}`);
+    assert.match(dudoso.error, /Dudoso/);
+    yaml(['..\\FrontWin']);
+    fs.writeFileSync(story, '# historia\n\nfiles_to_modify:\n  - (FrontWin) src/x.js\n');
+    const win = ft().reposDelPase({ story, repo: priv.repo });
+    assert.ok(win.error, `la historia nombra al ausente escrito con «\\»: frena: ${JSON.stringify(win)}`);
+  } finally {
+    if (antes === undefined) delete process.env.TYCON_REPOS_ROOT; else process.env.TYCON_REPOS_ROOT = antes;
+  }
+});
 
 test('Pase_HermanoSinGit_FallaCerrado — un hermano declarado que está en disco pero no es un repo git frena el congelado y nombra la carpeta', () => {
   // 🔴 rojo si: la carpeta sin git se descarta con un aviso → su código queda sin sello y el cierre no lo mira.

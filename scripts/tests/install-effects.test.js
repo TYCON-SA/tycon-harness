@@ -498,7 +498,11 @@ test('Effects_EveryEntryHasProfiles_InstallTableColumnMatches', () => {
     // mínima, frena en un cuadro de permiso
     const readRules = e.kind === 'setting' && e.id_pattern === '^permissions\\.allow:Read\\(.+\\)$';
     if (readRules) assert.deepStrictEqual(e.profiles, ['minimal', 'full'], `${nameOf(e)}: las reglas de lectura van en los dos perfiles`);
-    if (['setting', 'git-hook'].includes(e.kind) && !readRules) assert.deepStrictEqual(e.profiles, ['full'], `${nameOf(e)}: sólo full`);
+    // la variable de Windows que impide correr un git.exe dejado en el repo también va en los dos: es de seguridad y los
+    // ganchos del mínimo también lanzan git
+    const safetyEnv = e.kind === 'setting' && e.id === 'env.NoDefaultCurrentDirectoryInExePath';
+    if (safetyEnv) assert.deepStrictEqual(e.profiles, ['minimal', 'full'], `${nameOf(e)}: la variable de seguridad de Windows va en los dos perfiles`);
+    if (['setting', 'git-hook'].includes(e.kind) && !readRules && !safetyEnv) assert.deepStrictEqual(e.profiles, ['full'], `${nameOf(e)}: sólo full`);
     // los bloques de un paquete: el perfil lo dice el marcador de cada uno (requires-profile), como el de un bloque del núcleo
     if (e.kind === 'block' && !integ && e.id_pattern) assert.deepStrictEqual(e.profiles, ['minimal', 'full'], `${nameOf(e)}: el perfil lo decide cada bloque`);
     if (e.kind === 'block' && !integ && !e.id_pattern) assert.deepStrictEqual(e.profiles, ['full'], `${nameOf(e)} cambia cómo contesta: sólo full`);

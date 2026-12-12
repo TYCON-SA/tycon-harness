@@ -156,6 +156,12 @@ if (resto === 'merge_requests' && method === 'POST') {
   save();
   out(mrApi(nuevo));
 }
+// los commits de un pedido: los que trae en `commits` (`[{ message }]`), o ninguno
+if ((x = resto.match(/^merge_requests\/(\d+)\/commits$/)) && method === 'GET') {
+  const y = mrs().find((z) => String(z.iid) === x[1]);
+  if (!y) err(404, '404 Not found');
+  out(pag((y.commits || []).map((c) => ({ id: c.id || 'c'.repeat(40), message: c.message || '' }))));
+}
 if ((x = resto.match(/^merge_requests\/(\d+)(?:\/(merge|approve))?$/))) {
   const y = mrs().find((z) => String(z.iid) === x[1]);
   if (!y) err(404, '404 Not found');

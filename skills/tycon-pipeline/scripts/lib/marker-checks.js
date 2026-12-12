@@ -114,7 +114,7 @@ function cmdSetAutonomous(valRaw) {
   }
   // una ejecución que el control de cierre detuvo espera la decisión del dueño: prenderla sola no es una salida
   if (on && marker.needs_human === true) {
-    console.error('marker.js set-autonomous: Esta ejecución se detuvo y espera la decisión de una persona. La decide la persona: mostrale esto y corré vos solo marker.js resume-autonomy; ella elige en el cuadro que abre. No se cambió nada.');
+    console.error('marker.js set-autonomous: Esta ejecución se detuvo y espera la decisión de una persona. La decide la persona, o la coordinadora para esta sesión: mostrale esto y corré vos solo marker.js resume-autonomy; ella elige en el cuadro que abre. No se cambió nada.');
     process.exit(1);
   }
   // apagarlo saca el lazo que no deja cerrar el turno con un control en rojo: lo firma una persona, o la coordinadora por
@@ -200,9 +200,9 @@ function cmdMarkTestsNotScoped(motivo) {
 function cmdTestsFailed(argv) {
   const accion = argv[0];
   const opt = (k) => { const i = argv.indexOf(k); return i >= 0 && argv[i + 1] ? argv[i + 1] : null; };
-  const uso = 'marker.js tests-failed: uso — tests-failed record --summary <f> --repo <r> [--full-ts <ts>] | clear --path <ruta> --repo <r> [--summary <f> --tree <árbol> [--coverage-file <f>]] [--result <f> [--story-id <id>] [--sealed <f>] [--inherited] [--full-suite-by <quién>]] | pending --suites <json> --gate <test-gate.sh> --repo <r> [--story <s>] | save-red|save-green --summary <f> --measured <f> [--coverage-file <f>] [--base <sha>] [--trim <t>] [--story-id <id>] [--after-inherited <f>] [--origin-at <ts>] --repo <r> | red-full|green-full --repo <r> | drop-red|drop-green --repo <r> | run-end --repo <r> --mode <m> --reason <t> --exit <n> --saved verde|rojo|no [--saved-reason <t>] [--origin-at <ts>] [--suites <n>] [--duration-ms <n>]';
-  if (!['record', 'clear', 'pending', 'save-red', 'red-full', 'drop-red', 'save-green', 'green-full', 'drop-green', 'run-end'].includes(accion) || !opt('--repo')
-    || (accion === 'record' && !opt('--summary')) || (accion === 'clear' && !opt('--path'))
+  const uso = 'marker.js tests-failed: uso — tests-failed record --summary <f> --repo <r> [--full-ts <ts>] | repeat-red --path <ruta> --repo <r> | clear --path <ruta> --repo <r> [--summary <f> --tree <árbol> [--coverage-file <f>]] [--result <f> [--story-id <id>] [--sealed <f>] [--inherited] [--full-suite-by <quién>]] | pending --suites <json> --gate <test-gate.sh> --repo <r> [--story <s>] | save-red|save-green --summary <f> --measured <f> [--coverage-file <f>] [--base <sha>] [--trim <t>] [--story-id <id>] [--after-inherited <f>] [--origin-at <ts>] --repo <r> | red-full|green-full --repo <r> | drop-red|drop-green --repo <r> | run-end --repo <r> --mode <m> --reason <t> --exit <n> --saved verde|rojo|no [--saved-reason <t>] [--origin-at <ts>] [--suites <n>] [--duration-ms <n>]';
+  if (!['record', 'repeat-red', 'clear', 'pending', 'save-red', 'red-full', 'drop-red', 'save-green', 'green-full', 'drop-green', 'run-end'].includes(accion) || !opt('--repo')
+    || (accion === 'record' && !opt('--summary')) || ((accion === 'clear' || accion === 'repeat-red') && !opt('--path'))
     || (accion === 'pending' && (!opt('--suites') || !opt('--gate')))
     || ((accion === 'save-red' || accion === 'save-green') && (!opt('--summary') || !opt('--measured')))
     || (accion === 'run-end' && (!opt('--mode') || !opt('--reason') || !opt('--exit') || !['verde', 'rojo', 'no'].includes(opt('--saved'))))) {
@@ -261,12 +261,36 @@ function cmdTestsFailed(argv) {
     const mainSha = resumen && resumen.main_check && resumen.main_check.sha ? resumen.main_check.sha : null;
     marker.testsFailed = [...ajenas, ...ff.fromSummary(resumen, repo, undefined, opt('--full-ts')).map((x) => (deMain.has(x.ruta) ? { ...x, main: { sha: mainSha } } : x))];
     for (const campo of ['checks', 'checksAt', 'checksProvenance']) if (marker[campo]) delete marker[campo]['tests-suite'];
-    marker.lastTouch = nowIso();
-    writeMarker(marker);
     const nuevas = marker.testsFailed.filter((x) => x.repo === repo);
     const propias = nuevas.filter((x) => !(x.main && x.main.sha));
+    // las rojas propias de esta completa y cuáles salieron verdes repetidas (`testsFullReds`): el cierre de turno sabe así
+    // que sólo falta otra completa. Sin resumen legible no hay lista que valga: `legible: false`. `tests_at` ata la lista a
+    // la completa que la dio: la hora con que esa corrida dejó el check `tests`. `completa`: la corrida no fue acotada ni
+    // liviana (el resumen lo dice); sólo una así en verde reinicia el tope de esperas del cierre de turno
+    const otrasCompletas = Array.isArray(marker.testsFullReds) ? marker.testsFullReds.filter((x) => x && x.repo !== repo) : [];
+    marker.testsFullReds = [...otrasCompletas, { repo, legible: resumen !== null, rutas: propias.map((x) => x.ruta), entradas: propias, verdes: [],
+      tests_at: (marker.checksAt || {}).tests || null, completa: !!(resumen && resumen.completa === true), at: nowIso() }];
+    marker.lastTouch = nowIso();
+    writeMarker(marker);
     if (propias.length) process.stderr.write(`[test-gate] suites que fallaron, anotadas para repetir primero: ${propias.map((x) => x.ruta).join(', ')}\n`);
     if (nuevas.length > propias.length) process.stderr.write(`[test-gate] de main (no hace falta repetirlas): ${nuevas.filter((x) => x.main && x.main.sha).map((x) => x.ruta).join(', ')}\n`);
+    return;
+  }
+  // Una suite de la lista que volvió a fallar sola: sale de las verdes de su completa y vuelve a la lista de las que
+  // fallaron, para que otra suite sola en verde no tape la regresión. Cuenta la última repetición de cada suite. Una
+  // ruta que no es de la lista de la completa no se toca.
+  if (accion === 'repeat-red') {
+    const ruta = opt('--path');
+    const completa = Array.isArray(marker.testsFullReds) ? marker.testsFullReds.find((x) => x && x.repo === repo) : null;
+    if (!completa || !Array.isArray(completa.rutas) || !completa.rutas.includes(ruta)) return;
+    completa.verdes = (Array.isArray(completa.verdes) ? completa.verdes : []).filter((r) => r !== ruta);
+    if (!lista.some((x) => x.ruta === ruta)) {
+      const original = (Array.isArray(completa.entradas) ? completa.entradas : []).find((x) => x && x.ruta === ruta);
+      marker.testsFailed = [...todas, { ...(original || { ruta, raiz: null, repo }), at: nowIso() }];
+    }
+    marker.lastTouch = nowIso();
+    writeMarker(marker);
+    process.stderr.write(`[test-gate] ${ruta} volvió a fallar sola: vuelve a la lista de las que fallaron\n`);
     return;
   }
   // Lo guardado de la última completa verde de este repo: como lo rojo de abajo, en `green-full/` y con
@@ -392,6 +416,11 @@ function cmdTestsFailed(argv) {
       } catch (e) { process.stderr.write(`[test-gate] ⚠️  no pude sumar la repetición a lo guardado (${e.message}): la completa va a correr entera\n`); }
     }
     marker.testsFailed = [...ajenas, ...quedan];
+    // la repetición verde de verdad (no la perdonada por heredada) queda en las rojas de la completa
+    const completa = Array.isArray(marker.testsFullReds) ? marker.testsFullReds.find((x) => x && x.repo === repo) : null;
+    if (completa && !argv.includes('--inherited') && Array.isArray(completa.rutas) && completa.rutas.includes(ruta)) {
+      completa.verdes = [...new Set([...(Array.isArray(completa.verdes) ? completa.verdes : []), ruta])];
+    }
     marker.lastTouch = nowIso();
     const rojoAntes = porRepeticiones ? marker.checks.tests : null;
     if (porRepeticiones) {

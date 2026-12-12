@@ -382,6 +382,7 @@ test('T16 GitVerdicts_OnlyTheWantedOnesChangeFromMain — sólo cambian los vere
     ['echo hi & wait', 'pasa', 'pasa'], ['git status & wait', 'pasa', 'pasa'], [`git apply ${L}`, 'pasa', 'pasa'],
     [`git apply "${L}"`, 'pasa', 'pasa'], [`git apply ${L} & wait`, 'pasa', 'pasa'], [`git apply ${L}; echo hecho`, 'pasa', 'pasa'],
     [`true && git apply ${L}`, 'pasa', 'pasa'],
+    [`git apply --exclude src/other.js ${L}`, 'pasa', 'pasa'], [`git apply --include src/listed.js ${L}`, 'pasa', 'pasa'],
     [`git -C ${O} checkout -- $(git -C ${O} diff --name-only)`, 'constancia', 'constancia'],
     // los cambios buscados: lo que git escribe fuera de la lista
     [`git -C ${O} am ${mboxHash}`, 'pasa', 'fuera'], [`git -C ${O} am ${mboxName}`, 'pasa', 'fuera'],
@@ -430,4 +431,89 @@ test('T17 CheckoutFromARef_KeepsWhatTheRefLacks — checkout <rama> -- . no toca
   assert.deepEqual(escriturasDeGit('git checkout sin -- .', repo).destinos, []);
   assert.equal(gateHere('git checkout sin -- .'), '');
   assert.ok(escriturasDeGit('git restore --source=sin .', repo).destinos.includes(path.join(repo, '.github', 'control-changes', 'abc.json')));
+});
+
+// T18 (T-889 y T-898) AmpersandInQuotes_AndOptionValues_ReadLikeGit
+// 🔴 Falla con: cortar el comando en un `&` que está entre comillas (la ruta `"docs/a&b.md"` se leía recortada y el
+// archivo real no se juzgaba), dejar de cortar en un `&` que una comilla mal leída hace parecer citado (el comando de
+// fondo no se juzgaba), o tomar el valor de `--exclude`/`--include` aparte por el parche («no se pudo leer el parche
+// b.txt» frenaba de más). El parche de verdad que va después sigue juzgándose.
+test('T18 AmpersandInQuotes_AndOptionValues_ReadLikeGit — & entre comillas y el valor aparte de --exclude', () => {
+  const { root, own, other, otherPatch, listedPatch, gate } = setup();
+  fs.mkdirSync(path.join(other, 'docs'));
+  fs.writeFileSync(path.join(other, 'docs', 'a&b.md'), 'a\n');
+  git(other, 'add', '.');
+  git(other, '-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', 'commit', '-qm', 'amp');
+  fs.writeFileSync(path.join(other, 'docs', 'a&b.md'), 'c\n');
+  const esperado = path.join(other, 'docs', 'a&b.md');
+  for (const command of [`git -C ${other} restore "docs/a&b.md"`, `git -C ${other} checkout -- 'docs/a&b.md'`]) {
+    assert.ok(escriturasDeGit(command, root).destinos.includes(esperado), command);
+    assert.match(gate(command), OUT_OF_LIST, command);
+  }
+  // una comilla suelta adentro de comillas invertidas no esconde el `&`: el comando de fondo se juzga igual
+  for (const command of [`echo \`echo "\` & git -C ${other} apply ${otherPatch}`, `echo "it's" & git -C ${other} apply ${otherPatch}`]) {
+    assert.ok(escriturasDeGit(command, root).destinos.includes(path.join(other, 'src', 'other.js')), command);
+  }
+  // el valor aparte de una opción no es un parche; el parche que sigue se lee igual
+  for (const opcion of ['--exclude', '--include', '--whitespace', '-C']) {
+    const valor = opcion === '--whitespace' ? 'nowarn' : opcion === '-C' ? '1' : 'b.txt';
+    const r = escriturasDeGit(`git apply ${opcion} ${valor} ${listedPatch}`, own);
+    assert.deepEqual(r.ilegibles, [], opcion);
+    assert.ok(r.destinos.includes(path.join(own, 'src', 'listed.js')), opcion);
+    assert.match(gate(`git -C ${other} apply ${opcion} ${valor} ${otherPatch}`), OUT_OF_LIST, opcion);
+  }
+});
+
+// T19 (T-942) EscapedAmpersand_AndAbbreviatedOptions_ReadLikeGit
+// 🔴 Falla con: cortar la ruta en un `&` escapado con barra (`docs/a\&b.md` se leía como `docs/a\` y el archivo real no
+// se juzgaba), o tomar por parche el valor de una opción abreviada (`--excl b.txt`: git acepta cualquier abreviatura
+// que no sea ambigua, y «no se pudo leer el parche b.txt» frenaba de más). Una abreviatura ambigua (`--in`) git la
+// rechaza: su valor se sigue leyendo como parche, como antes. El parche de verdad que va después sigue juzgándose.
+test('T19 EscapedAmpersand_AndAbbreviatedOptions_ReadLikeGit — & escapado y opciones abreviadas', () => {
+  const { root, own, other, otherPatch, listedPatch, gate } = setup();
+  fs.mkdirSync(path.join(other, 'docs'));
+  fs.writeFileSync(path.join(other, 'docs', 'a&b.md'), 'a\n');
+  git(other, 'add', '.');
+  git(other, '-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', 'commit', '-qm', 'amp');
+  fs.writeFileSync(path.join(other, 'docs', 'a&b.md'), 'c\n');
+  const esperado = path.join(other, 'docs', 'a&b.md');
+  for (const command of [`git -C ${other} restore docs/a\\&b.md`, `git -C ${other} checkout -- docs/a\\&b.md`]) {
+    assert.ok(escriturasDeGit(command, root).destinos.includes(esperado), command);
+    assert.match(gate(command), OUT_OF_LIST, command);
+  }
+  // dos seguidos: `a\&\&b.md` es `a&&b.md`
+  fs.writeFileSync(path.join(other, 'docs', 'a&&b.md'), 'a\n');
+  git(other, 'add', '.');
+  git(other, '-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', 'commit', '-qm', 'amp2');
+  fs.writeFileSync(path.join(other, 'docs', 'a&&b.md'), 'c\n');
+  const doble = `git -C ${other} restore docs/a\\&\\&b.md`;
+  assert.ok(escriturasDeGit(doble, root).destinos.includes(path.join(other, 'docs', 'a&&b.md')), doble);
+  // un `&` real pegado a uno escapado (`a\&&git …`) manda `echo a&` al fondo y corre el git: se juzga
+  for (const fondo of [`echo a\\&&git -C ${other} apply ${otherPatch}`, `echo a\\&& git -C ${other} apply ${otherPatch}`]) {
+    assert.ok(escriturasDeGit(fondo, root).destinos.includes(path.join(other, 'src', 'other.js')), fondo);
+  }
+  // entre comillas la barra es literal: el archivo es `a\&b.md`, con la barra (no hay un nombre así en Windows)
+  if (process.platform !== 'win32') {
+    fs.writeFileSync(path.join(other, 'docs', 'a\\&b.md'), 'a\n');
+    git(other, 'add', '.');
+    git(other, '-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', 'commit', '-qm', 'barra');
+    fs.writeFileSync(path.join(other, 'docs', 'a\\&b.md'), 'c\n');
+    for (const citado of [`"docs/a\\&b.md"`, `'docs/a\\&b.md'`]) {
+      const command = `git -C ${other} restore ${citado}`;
+      assert.ok(escriturasDeGit(command, root).destinos.includes(path.join(other, 'docs', 'a\\&b.md')), command);
+    }
+  }
+  // apply y am, con la opción abreviada (el comienzo del nombre entero) y su valor aparte
+  const corta = (opcion, largo) => opcion.slice(0, largo);
+  for (const [sub, opcion, valor] of [['apply', corta('--exclude', 6), 'b.txt'], ['apply', '--inc', 'b.txt'], ['apply', corta('--whitespace', 9), 'nowarn'],
+    ['apply', '--build', 'x'], ['am', '--patch-f', 'mbox'], ['am', '--quoted', 'strip'], ['am', corta('--exclude', 5), 'b.txt']]) {
+    const r = escriturasDeGit(`git ${sub} ${opcion} ${valor} ${listedPatch}`, own);
+    assert.deepEqual(r.ilegibles, [], `${sub} ${opcion}`);
+    assert.ok(r.destinos.includes(path.join(own, 'src', 'listed.js')), `${sub} ${opcion}`);
+    assert.match(gate(`git -C ${other} ${sub} ${opcion} ${valor} ${otherPatch}`), OUT_OF_LIST, `${sub} ${opcion}`);
+  }
+  // ambigua (git no corre) y una negación sin valor: lo que sigue es un parche
+  for (const [sub, opcion] of [['apply', '--in'], ['am', corta('--no-exclude', 9)]]) {
+    assert.match(escriturasDeGit(`git ${sub} ${opcion} b.txt ${listedPatch}`, own).ilegibles.join('\n'), /no se pudo leer el parche b\.txt/, `${sub} ${opcion}`);
+  }
 });

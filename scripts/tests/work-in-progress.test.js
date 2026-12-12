@@ -2110,6 +2110,21 @@ test('T-787 Reserva_SinNombreEnLaCasaSinConversacion_NoEsSesion @T-787: el proce
   assert.deepStrictEqual(['spare000-1', 'spare000-2', 'spare000-3', 'spare000-4'].map((sid) => s.get(sid).internal), [true, false, false, false]);
 });
 
+// T-888: el resto que no había llegado. Claude Code también anota el tipo como «background», y en Windows la carpeta de
+// la persona puede venir con otras mayúsculas (`c:\users\x` contra `C:\Users\X`): sigue siendo la reserva.
+// 🔴 Falla con: aceptar sólo «bg», o comparar la carpeta distinguiendo mayúsculas en Windows.
+test('T-888 Reserva_TipoBackgroundYCasaConOtrasMayusculas_EsInterna @T-888', () => {
+  const m = toyMachine();
+  const casa = os.homedir();
+  session(m, process.pid, 'spare888-1', null, { cwd: casa, kind: 'background', entrypoint: 'cli' });
+  const s = require(WIP).sessionsBySid(m.sessions, [], null);
+  assert.equal(s.get('spare888-1').internal, true);
+  const { isSpareProcess } = require(WIP);
+  const reserva = { kind: 'bg', sessionId: 'spare888-2' };
+  assert.equal(isSpareProcess(reserva, casa.toUpperCase(), m.sessions, 'win32'), true, 'en Windows, la misma casa con otras mayúsculas');
+  assert.equal(isSpareProcess(reserva, casa.toUpperCase(), m.sessions, 'linux'), casa === casa.toUpperCase(), 'fuera de Windows, las mayúsculas cuentan');
+});
+
 // La espera de turno que anotó una sesión cuya prueba pesada ya corre (un portón anotado o un lugar del turno): la nota y
 // el registro de turnos no coinciden, y gana el registro. La oficina toma la espera de esta tabla: deja de decir
 // «Esperando». Una espera de otra cosa (una firma) y la de quien no corre nada quedan como hoy.
@@ -2189,7 +2204,7 @@ test('T600 ReadPrs_SharedAcrossProcesses @T-600 — dentro de los 5 minutos lee 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wip-prreads-'));
   const cacheFile = path.join(dir, 'office', 'pr-reads.json');
   const pedidos = [];
-  const run = async (q) => { pedidos.push(q.numero); return q.numero === 3 ? { error: 'sin red' } : { pr: { number: q.numero, state: q.numero === 2 ? 'merged' : 'open' } }; };
+  const run = async (q) => { pedidos.push(q.numero); return q.numero === 3 ? { error: 'sin red' } : { pr: { number: q.numero, state: q.numero === 2 ? 'merged' : 'open', ...(q.numero === 2 ? { commitMessages: [] } : {}) } }; };
   const qs = [1, 2, 3].map((n) => ({ root: `pedido:acme/x#${n}`, repo: 'acme/x', numero: n, identity: { platform: 'github', org: 'acme', repo: 'x' } }));
   let t = Date.parse('2026-12-07T03:30:00Z');
   const clock = () => t;
@@ -2216,7 +2231,7 @@ test('T600b ReadPrs_ClosedExpires_KeyByIdentity_OldMergedReread @T-600 — uno c
   const cacheFile = path.join(dir, 'office', 'pr-reads.json');
   const pedidos = [];
   const estado = { 'github#7': 'closed', 'azure#7': 'open', 'github#8': 'merged', 'github#9': 'open' };
-  const run = async (q) => { pedidos.push(`${q.identity.platform}#${q.numero}`); return { pr: { number: q.numero, state: estado[`${q.identity.platform}#${q.numero}`] } }; };
+  const run = async (q) => { pedidos.push(`${q.identity.platform}#${q.numero}`); const state = estado[`${q.identity.platform}#${q.numero}`]; return { pr: { number: q.numero, state, ...(state === 'merged' ? { commitMessages: [] } : {}) } }; };
   const q = (platform, n) => ({ root: `pedido:portal#${n}`, repo: 'portal', numero: n, identity: { platform, org: 'acme', repo: 'portal' } });
   let t = Date.parse('2026-12-07T03:30:00Z');
   const clock = () => t;
@@ -2232,4 +2247,34 @@ test('T600b ReadPrs_ClosedExpires_KeyByIdentity_OldMergedReread @T-600 — uno c
   const c = await W.readPrs([q('github', 8), q('github', 9)], { cacheFile, run, clock });
   assert.deepStrictEqual(c.map((x) => x.pr.state), ['merged', 'open']);
   assert.strictEqual(pedidos.filter((x) => x === 'github#8').length, 2);
+});
+
+test('T941 ReadPrs_EntroSinCommits_SeRelee @T-941 — uno que entró sin sus commits (una lectura de antes, o una que no pudo leerlos) sirve 5 minutos, no la semana: sin ellos no se sabe qué fichas declara', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wip-prreads-'));
+  const cacheFile = path.join(dir, 'office', 'pr-reads.json');
+  const pedidos = [];
+  let conCommits = false;
+  const run = async (q) => { pedidos.push(q.numero); return { pr: { number: q.numero, state: 'merged', ...(conCommits ? { commitMessages: ['fix: x\n\nCierra: T-1'] } : {}) } }; };
+  const qs = [{ root: 'pedido:acme/x#5', repo: 'acme/x', numero: 5, identity: { platform: 'github', org: 'acme', repo: 'x' } }];
+  let t = Date.parse('2026-12-12T10:00:00Z');
+  const clock = () => t;
+  await W.readPrs(qs, { cacheFile, run, clock });
+  t += 4 * 60000;
+  await W.readPrs(qs, { cacheFile, run, clock });
+  assert.deepStrictEqual(pedidos, [5], 'dentro de los 5 minutos, lo guardado');
+  t += 2 * 60000;
+  conCommits = true;
+  const b = await W.readPrs(qs, { cacheFile, run, clock });
+  assert.deepStrictEqual(pedidos, [5, 5], 'pasados los 5 minutos se relee');
+  assert.deepStrictEqual(b[0].pr.commitMessages, ['fix: x\n\nCierra: T-1']);
+  t += 24 * 3600000;
+  await W.readPrs(qs, { cacheFile, run, clock });
+  assert.deepStrictEqual(pedidos, [5, 5], 'con los commits, sirve la semana');
+  // la lectura de los commits falló (commitMessages null): 5 minutos, no la semana
+  const otros = [{ root: 'pedido:acme/x#6', repo: 'acme/x', numero: 6, identity: { platform: 'github', org: 'acme', repo: 'x' } }];
+  const sinCommits = async (q) => { pedidos.push(q.numero); return { pr: { number: q.numero, state: 'merged', description: 'algo', commitMessages: null } }; };
+  await W.readPrs(otros, { cacheFile, run: sinCommits, clock });
+  t += 6 * 60000;
+  await W.readPrs(otros, { cacheFile, run: sinCommits, clock });
+  assert.deepStrictEqual(pedidos.filter((n) => n === 6), [6, 6], 'sin los commits se relee a los 5 minutos');
 });

@@ -500,14 +500,6 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.5.1 (pase adversarial): la sanadora del clon del arnés (lib/guides-heal.js) destraba un DU + UU de autostash y su consejo a mano se CORRE y funciona; hasta entonces no tenía pruebas propias.",
-      "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/guides-heal.test.js",
-      "requiere": [
-        "agent-skills"
-      ]
-    },
-    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/unit.test.js",
       "requiere": [
@@ -1467,6 +1459,12 @@
       "requiere": []
     },
     {
+      "__nota": "Un guion de shell que ya está en el disco y escribe una historia frena como si el renglón se escribiera en la consola (bash, sh, source, el punto y como programa), también el guion de Node o Python que lanza, la historia que recibe como argumento, la de un for y la que escribe después de un cd propio; el que no toca historias, la prueba que las arma en su carpeta temporal y el del arnés instalado pasan (T-940, T-946).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-shell-script-on-disk.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "La segunda capa del freno de escrituras por consola: lo protegido que un comando cambió vuelve a lo que tenía la foto de antes, comparado por contenido, salvo lo que escribe marker.js solo.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-after.test.js",
@@ -1500,6 +1498,18 @@
       "__nota": "story 8.278: correr una prueba con su corredor no es una escritura invisible; lo que escribe código o una historia en el mismo comando frena como siempre.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-read-only.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "pieza 2 de los frenos que leen texto: un comentario de un guion de shell, el programa de un heredoc de Python con argumentos y un módulo hondo igual a main no corren; `$PWD` delante de un guion es la carpeta donde corre.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-text-not-run.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "pieza 2 de los frenos que leen texto: `$PWD` delante de un guion de shell (T-936), el heredoc que un intérprete le pasa a un shell que lanza (T-929) y el guion de cada carpeta posible tras cambios de carpeta que no se siguen (T-928).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-folders-and-shell-input.test.js",
       "requiere": []
     },
     {
@@ -1613,6 +1623,12 @@
     {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/large-output.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-835: el JSON de cada comando llega entero por un caño y el comando termina con tope; el caño lento (node -r) da el rojo también en Linux.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/json-output-pipe.test.js",
       "requiere": []
     },
     {
@@ -2606,7 +2622,7 @@
       "requiere": []
     },
     {
-      "__nota": "los controles del commit corren en seco antes de lanzar los revisores y el pase (lib/commit-checks-first.js): un freno del commit no los deja lanzar, y un árbol que ya pasó no los paga dos veces. Repos de juguete sin la configuración global de git.",
+      "__nota": "los controles del commit corren en seco antes de lanzar los revisores y el pase (lib/commit-checks-first.js): un freno del commit no los deja lanzar, y un árbol que ya pasó no paga el gancho dos veces; los nombres de plataforma se miden siempre. Repos de juguete sin la configuración global de git.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/commit-checks-first.test.js",
       "requiere": []
@@ -2866,6 +2882,12 @@
     {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/test-mutation-check.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-827: el resultado del chequeo de mutantes llega entero por un caño (más de 64 KB), el portón lo lee aunque pase de 1 MB y lo que pasa de 64 MB sale «no medido».",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/mutation-check.test.js",
       "requiere": []
     },
     {
@@ -3795,6 +3817,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-862: el freno de calidad de la CI de un pedido (integrations/github/scripts/pr-quality-gate.js): rojo con un hallazgo que el análisis anotó en verde, sin medir, cancelado, sin terminar a tiempo o sin poder leer; espera al análisis en marcha, y no confunde el otro análisis con el mismo nombre. API y reloj de mentira; un servidor en la misma máquina. ~1 s. Viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/pr-quality-gate.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.347: lo sensible es una sola lista (scripts/lib/sensitive-paths.json) y la CI (run-base-controls.sh sensitive) decide lo mismo que el freno local (save-ok.js) en cada archivo del arnés y en casos armados: las formas de cargar un archivo de firmas, las mayúsculas, los enlaces y un submódulo; el inventario pide la constancia en cada cambio de la lista. Repos en carpetas temporales, sin red. ~10 s. Viaja.",
       "raiz": "arnes",
       "ruta": "tests/sensitive-parity.test.js",
@@ -4468,6 +4496,12 @@
       "__nota": "el mismo pedido de firma escrito de otra forma (el orden de las opciones, de --acs, la historia relativa o absoluta) da el mismo cuadro y el mismo click le sirve; lo que cambia lo que se firma da otro código. En proceso, con una casa temporal; un par de segundos.",
       "raiz": "arnes",
       "ruta": "tests/owner-window-canonical.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-886: nombrar una firma en el texto de una ficha, o redirigir la salida a un archivo con una variable, no la pide; la bandera a la vista, en un bash -c, en un \">\" entre comillas o en una lista de archivos de $(…) o xargs, sí. Sólo el lector de comandos, en proceso.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-window-text-args.test.js",
       "requiere": []
     },
     {
@@ -5147,7 +5181,7 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.3 (tanda A): dónde está el arnés visto desde agent-skills — TYCON_GUIDES_DIR o el enlace; comando frena nombrando los dos, hook avisa y sigue; modo «sólo enlace» para guides-heal.",
+      "__nota": "story 8.3 (tanda A): dónde está el arnés visto desde agent-skills — TYCON_GUIDES_DIR o el enlace; comando frena nombrando los dos, hook avisa y sigue; modo «sólo enlace» para el lector de los interruptores apagados.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/harness-path.test.js",
       "requiere": []
