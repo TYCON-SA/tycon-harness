@@ -5,7 +5,8 @@
  *
  * QUÉ CUIDA: que un freno del commit (nombres reales, historia interna, cualquier control del gancho pre-commit) salga
  * antes de revisar, no después: después, arreglarlo cambia la huella y vencen las constancias de revisores y pase, que
- * se vuelven a correr enteros. Y que un árbol que ya pasó no pague los controles otra vez.
+ * se vuelven a correr enteros. Y que un árbol que ya pasó no pague el gancho otra vez; los nombres de plataforma se
+ * miden siempre.
  *
  * Nunca toca la casa real: la carpeta de estado y los repos son temporales, y git corre sin la configuración global.
  *
@@ -162,13 +163,18 @@ test('T6 NombresDePlataforma_AntesDeRevisar @T-755 — en el repo del arnés cor
   fs.writeFileSync(path.join(renombrada, 'scripts', 'tests', 'nightly-sources.test.js'),
     "const { test } = require('node:test');\ntest('T99 Nucleo_OtroNombre', () => {});\n");
   assert.deepEqual(ccf.nombresDePlataforma(renombrada, process.env), { ok: true, sinMedir: true }, 'sin caso elegido: no midió');
-  // dentro de la vuelta: frena aunque los controles del commit pasen, y no anota el árbol
+  // dentro de la vuelta: frena aunque los controles del commit pasen
   const state = tmp('ccf-state-');
-  const op = { repos: ['/r'], stateDir: state, sid: 's', quien: 'los revisores', env: {}, huella: () => ({ arbol: 'x' }), controles: () => ({ codigo: 0 }) };
+  let corridas = 0;
+  const op = { repos: ['/r'], stateDir: state, sid: 's', quien: 'los revisores', env: {}, huella: () => ({ arbol: 'x' }), controles: () => { corridas++; return { codigo: 0 }; } };
   const vuelta = ccf.antesDeRevisar({ ...op, neutralidad: () => ({ error: 'el cambio suma nombres de plataforma al núcleo' }) });
   assert.match(vuelta.error || '', /^los revisores no se lanza: el cambio suma nombres de plataforma/);
   assert.equal(ccf.antesDeRevisar({ ...op, neutralidad: () => ({ ok: true }) }).ok, true, 'arreglado, pasa');
-  assert.deepEqual(ccf.antesDeRevisar({ ...op, neutralidad: () => { throw new Error('no debería correr'); } }).salteados, ['/r'], 'el mismo árbol ya pasó: no la vuelve a correr');
+  // el mismo árbol: el gancho no se paga otra vez, los nombres se miden siempre (T-897)
+  let medidas = 0;
+  assert.deepEqual(ccf.antesDeRevisar({ ...op, neutralidad: () => { medidas++; return { ok: true }; } }).salteados, ['/r']);
+  assert.equal(corridas, 1, 'el gancho corrió una sola vez, también después de que frenaran los nombres');
+  assert.equal(medidas, 1, 'los nombres se midieron aunque el árbol ya estuviera visto');
 });
 
 // T7 CierreDeUnPaso_DiceQueNoCierra (T-822)
@@ -185,6 +191,12 @@ test('T7 CierreDeUnPaso_DiceQueNoCierra @T-822 — el motivo dice lo que no pasa
   const n = ccf.antesDeRevisar({ repos: ['/r'], stateDir: tmp('ccf-state-'), sid: 's', env: {}, quien: '«Correr las pruebas»', accion: 'no cierra',
     huella: () => ({ arbol: 'x' }), controles: () => ({ codigo: 0 }), neutralidad: () => ({ error: 'el cambio suma nombres de plataforma al núcleo' }) });
   assert.match(String(n.error), /^«Correr las pruebas» no cierra: el cambio suma nombres de plataforma/);
+  assert.match(String(n.error), /Arreglalo y volvé a lanzar/, 'sin `volver`, lo de siempre');
+  // y dice cómo volver, como los controles del commit (T-897)
+  const v2 = ccf.antesDeRevisar({ repos: ['/r'], stateDir: tmp('ccf-state-'), sid: 's', env: {}, quien: '«Correr las pruebas»', accion: 'no cierra', volver: 'volvé a cerrar el paso',
+    huella: () => ({ arbol: 'x' }), controles: () => ({ codigo: 0 }), neutralidad: () => ({ error: 'el cambio suma nombres de plataforma al núcleo' }) });
+  assert.match(String(v2.error), /Arreglalo y volvé a cerrar el paso/);
+  assert.doesNotMatch(String(v2.error), /volvé a lanzar/);
 });
 
 // 🔴 Falla con: el motivo de un cierre de paso diciendo «volvé a lanzar», cuando ahí no hay nada que lanzar.
@@ -245,6 +257,54 @@ test('T10 HuellaDeSiempre_SigueSinPapeleo @T-822 — sin la opción, la historia
     assert.notEqual(so.huella(repo, { conPapeleo: true }).arbol, antesEntera.arbol, 'con la opción, la historia cuenta');
     // `huellas` pasa el índice de map como segundo argumento: no activa la opción
     assert.equal(so.huellas([repo, repo])[1].arbol, antes.arbol);
+  } finally {
+    for (const k of ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM']) { if (k in viejoEnv) process.env[k] = viejoEnv[k]; else delete process.env[k]; }
+  }
+});
+
+// T11 CambiaLaBase_LosNombresSeMidenDeNuevo
+// 🔴 Falla con: la medición de los nombres guardada junto al árbol. La prueba compara con una base, que puede cambiar con
+//    el mismo árbol (la rama de abajo de una apilada se borra): se reusaba un «pasa» viejo y lo frenaba recién la CI.
+test('T11 CambiaLaBase_LosNombresSeMidenDeNuevo @T-897 — el mismo árbol con otra base frena, sin volver a pagar el gancho', () => {
+  let corridas = 0;
+  let nombres = { ok: true };
+  const op = { repos: ['/r'], stateDir: tmp('ccf-state-'), sid: 's11', env: {}, huella: () => ({ arbol: 'x' }),
+    controles: () => { corridas++; return { codigo: 0 }; }, neutralidad: () => nombres };
+  assert.equal(ccf.antesDeRevisar(op).ok, true);
+  nombres = { error: 'el cambio suma nombres de plataforma al núcleo' };
+  assert.match(String(ccf.antesDeRevisar(op).error), /suma nombres de plataforma/);
+  assert.match(String(ccf.antesDeRevisar(op).error), /suma nombres de plataforma/, 'sigue frenando mientras no se arregle');
+  assert.equal(corridas, 1);
+});
+
+// T12 NoMedido_NoQuedaComoVisto
+// 🔴 Falla con: un «no medido» anotado como visto. La prueba de los nombres no mide un cambio de sólo archivos nuevos hasta
+//    su commit; el commit deja el mismo árbol, y la vuelta siguiente ya no lo miraba.
+// El límite que queda, T-917: antes de ese commit, un cambio así sigue pasando sin medirse (la primera aserción).
+test('T12 NoMedido_NoQuedaComoVisto @T-897 — lo que no se midió antes del commit se mide después, con el mismo árbol', () => {
+  const repo = repoConGancho();
+  const g = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.name=x', '-c', 'user.email=x@x', '-c', 'maintenance.auto=false', ...a], { env: ENV_GIT, encoding: 'utf8' });
+  fs.mkdirSync(path.join(repo, 'scripts', 'tests'), { recursive: true });
+  // como la de verdad: con la rama en su base no mide; con un commit más, sí (los renglones del registro de HEAD)
+  fs.writeFileSync(path.join(repo, 'scripts', 'tests', 'nightly-sources.test.js'),
+    "const { test } = require('node:test');\nconst assert = require('node:assert');\nconst fs = require('fs');\nconst path = require('path');\n"
+    + "test('T17 Nucleo_SinNombresNuevos', (t) => {\n"
+    + "  const commits = fs.readFileSync(path.join(__dirname, '..', '..', '.git', 'logs', 'HEAD'), 'utf8').trim().split('\\n').length;\n"
+    + "  if (commits < 3) { t.skip('no medido: la base del diff es la punta'); return; }\n"
+    + "  assert.ok(false, 'nuevo.js: nombra la plataforma');\n});\n");
+  g('add', '-A');
+  g('commit', '-qm', 'la prueba');
+  const viejoEnv = { ...process.env };
+  Object.assign(process.env, { GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' });
+  try {
+    let corridas = 0;
+    const op = { repos: [repo], stateDir: tmp('ccf-state-'), sid: 's12', env: {}, controles: () => { corridas++; return { codigo: 0 }; } };
+    fs.writeFileSync(path.join(repo, 'nuevo.js'), '// nombra la plataforma\n');
+    assert.equal(ccf.antesDeRevisar(op).ok, true, 'sólo archivos nuevos, sin commit: no se mide, y pasa (el límite)');
+    g('add', '-A');
+    g('commit', '-qm', 'nuevo');
+    assert.match(String(ccf.antesDeRevisar(op).error), /nuevo\.js: nombra la plataforma/);
+    assert.equal(corridas, 1, 'el commit dejó el mismo árbol: el gancho no volvió a correr');
   } finally {
     for (const k of ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM']) { if (k in viejoEnv) process.env[k] = viejoEnv[k]; else delete process.env[k]; }
   }

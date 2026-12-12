@@ -2612,7 +2612,7 @@
       "requiere": []
     },
     {
-      "__nota": "los controles del commit corren en seco antes de lanzar los revisores y el pase (lib/commit-checks-first.js): un freno del commit no los deja lanzar, y un árbol que ya pasó no los paga dos veces. Repos de juguete sin la configuración global de git.",
+      "__nota": "los controles del commit corren en seco antes de lanzar los revisores y el pase (lib/commit-checks-first.js): un freno del commit no los deja lanzar, y un árbol que ya pasó no paga el gancho dos veces; los nombres de plataforma se miden siempre. Repos de juguete sin la configuración global de git.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/commit-checks-first.test.js",
       "requiere": []
@@ -3798,6 +3798,12 @@
       "__nota": "T-737: cuándo una parte de la CI de un pedido hereda el verde de la ejecución de la punta anterior (integrations/github/scripts/ci-fast-path.js): sólo un pedido de una rama del repo en synchronize, con una única constancia nueva y bien formada, y el verde de la ejecución de ESA punta y de ESE pedido, terminada, reciente y con lo heredable en verde; un fork, otro cambio, un empuje forzado, un merge y toda lectura que falla corren enteros. Repo de juguete con git de verdad y la API falsa con la forma de respuestas reales, sin red. ~3 s. Viaja.",
       "raiz": "arnes",
       "ruta": "tests/ci-fast-path.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-862: el freno de calidad de la CI de un pedido (integrations/github/scripts/pr-quality-gate.js): rojo con un hallazgo que el análisis anotó en verde, sin medir, cancelado, sin terminar a tiempo o sin poder leer; espera al análisis en marcha, y no confunde el otro análisis con el mismo nombre. API y reloj de mentira; un servidor en la misma máquina. ~1 s. Viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/pr-quality-gate.test.js",
       "requiere": []
     },
     {
