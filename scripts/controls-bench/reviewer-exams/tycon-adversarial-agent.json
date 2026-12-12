@@ -1,14 +1,14 @@
 {
   "agent": "tycon-adversarial-agent",
   "file": "agents/tycon-adversarial-agent.md",
-  "hash": "48dfaabbccb3ac8c38abe8b366c1df2982499c15",
+  "hash": "ea4c954ca79b9dabba766311300adca225c1452d",
   "passed": 2,
   "total": 2,
   "score": 1,
   "baseline": {
-    "passed": 0,
-    "total": 0,
-    "score": 0
+    "passed": 2,
+    "total": 2,
+    "score": 1
   },
   "regressions": [],
   "cases": {

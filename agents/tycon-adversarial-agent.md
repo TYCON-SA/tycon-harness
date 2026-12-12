@@ -1,6 +1,7 @@
 ---
 name: tycon-adversarial-agent
 description: Cazador o verificador del pase adversarial, sin el CLAUDE.md. Lo lanza el guion del pase (adversarial-verify) o la sesión con los pedidos de su carpeta; no se invoca a mano
+model: sonnet
 tools: Read, Grep, Glob, Bash, Write
 omitClaudeMd: true
 ---

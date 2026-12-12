@@ -1,6 +1,7 @@
 ---
 name: tycon-single-review
 description: Revisión suelta de un cambio por un solo agente (la de Fable antes del pedido), sin el CLAUDE.md. Usar al pedir una revisión de un pedido, una rama o un diff fuera del pase adversarial
+model: sonnet
 tools: Read, Grep, Glob, Bash
 omitClaudeMd: true
 ---
