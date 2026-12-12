@@ -814,3 +814,29 @@ test('T14 HermanoEnOtraCarpeta_RutaQueNoEsta_LoDiceConElHermano — la que no es
   assert.ok(aviso, avisos(r));
   assert.ok(aviso.includes(path.join(f.back, 'src', 'NoEsta.cs')), `nombra la ruta adentro del hermano: ${aviso}`);
 });
+
+// ---------------------------------------------------------------- el repo del código de la ejecución
+
+// T-792 RepoDeLaEjecucion_GanaAlClonEnMainAlDia
+// La historia en `main` (el repo de historias compartido) y el código en una copia del hermano en la rama de la ejecución.
+// El clon del hermano está en `main`, al día y limpio, así que el nombre de la rama lo elige como «su copia», aunque lo
+// declarado viva sólo en la copia de la ejecución. Con el repo del código de la ejecución (el del marcador, `codeRepo`), ése
+// es el que manda: lo declarado se lee ahí y la evidencia cuenta.
+// 🔴 Falla con: elegir el clon en main por el nombre de la rama por encima del repo de la corrida → «no pude leer» lo
+//    declarado y ninguna evidencia cuenta (0 de N al preparar el commit).
+test('RepoDeLaEjecucion_GanaAlClonEnMainAlDia @fix-T-792', () => {
+  const f = lab({ declarados: ['src/Nuevo.cs'] });
+  const origen = path.join(f.ws, 'Back-origen.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origen]);
+  git(f.back, ['remote', 'add', 'origin', origen]);
+  git(f.back, ['push', '-q', 'origin', 'main']);
+  git(f.back, ['fetch', '-q', 'origin']);
+  const copia = path.join(f.ws, 'Back--wt-Coati');
+  git(f.back, ['worktree', 'add', '-q', '-b', 'wt/Coati-story-5.28', copia]);
+  escribir(copia, 'src/Nuevo.cs', '// lo de la historia\n');
+  commit(copia, 'lo de la historia', f.ahora - 500);
+  f.humo();
+  const r = f.calcular({ codeRepo: copia });
+  assert.ok(!r.warnings.some((w) => /^No pude leer .*Nuevo\.cs/.test(w)), avisos(r));
+  assert.notEqual(r.perAc[1].verdict, 'NOT-RUN', avisos(r));
+});

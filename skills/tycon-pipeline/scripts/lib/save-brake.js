@@ -2114,7 +2114,11 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida } = {}) {
       const clave = Object.keys(corridas).find((k) => base.mismoRepo(k, repo));
       const p = clave ? corridas[clave] : null;
       if (verde(p, huella)) continue;
-      const nombre = path.basename(require('./repo-group.js').checkoutPrincipal(repo) || repo);
+      // con dos copias del mismo repo en el carril, el nombre no dice cuál: va la ruta de la copia
+      const RG = require('./repo-group.js');
+      const principal = RG.checkoutPrincipal(repo) || repo;
+      const gemelas = delCarril.filter((r) => (RG.checkoutPrincipal(r) || r) === principal).length > 1;
+      const nombre = gemelas ? (/\s/.test(repo) ? `"${repo}"` : repo) : path.basename(principal);
       return frenar(porqueDe(p), archivos.filter((f) => f.startsWith(repo + path.sep)), p && p.comando, nombre);
     }
     return null;
@@ -2455,7 +2459,8 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
     const porRepo = base.rutasDe(m, a, { como: 'todo' });
     let nueva = null;
     for (const repo of Object.keys(porRepo)) {
-      const r = require('./risk-paths.js').riesgoDeArchivos(porRepo[repo], { repo });
+      // en el camino corto, de los controles pide revisores y pase sólo lo grave (producción, seguridad, firmas)
+      const r = require('./risk-paths.js').riesgoDeArchivos(porRepo[repo], { repo, carril: 'corto' });
       if (r.value) { nueva = { repo, marca: { regla: r.rule, archivo: r.file ? path.join(repo, r.file) : repo, motivo: r.reason, ts: new Date().toISOString() } }; break; }
     }
     // una ruta de riesgo alto en un repo del comando que el carril no mide: la huella de las constancias no lo ve, y con
@@ -2465,7 +2470,7 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
     if (marca) {
       const delCarril = base.reposDelCarril(a);
       for (const repo of Object.keys(porRepo)) {
-        if (delCarril.includes(repo) || !require('./risk-paths.js').riesgoDeArchivos(porRepo[repo], { repo }).value) continue;
+        if (delCarril.includes(repo) || !require('./risk-paths.js').riesgoDeArchivos(porRepo[repo], { repo, carril: 'corto' }).value) continue;
         if (!registrar) return { frenaria: true };
         rutaPropia = true;
         a = base.conBase(a, repo).adhoc;
