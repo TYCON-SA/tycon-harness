@@ -661,36 +661,43 @@ test('T14b NoRegresion_RegistroGrandeNoSubeElCosto @story-8.121 @ac-12 — el re
   const partes = [];
   for (let i = 0; i < 40000; i++) partes.push(ruido);
   partes.splice(100, 0, JSON.stringify({ ts: 't1', name: 'run-open', sesion: 's-a', story: '9.9', runDir: '/r/a' }) + '\r');
-  partes.splice(20000, 0, JSON.stringify({ ts: 't2', name: 'story-gate', sesion: 's-a', via: 'Bash: echo "run-open"' }));
+  partes.splice(20000, 0, JSON.stringify({ ts: 't2', name: 'story-gate', sesion: 's-a', nota: 'run-open' }));   // lo nombra y no es
   partes.splice(30000, 0, '{"name":"run-open", roto');
   partes.push(JSON.stringify({ ts: 't3', name: 'run-close', sesion: 's-a', runDir: '/r/a' }));
   fs.writeFileSync(g, partes.join('\n'));   // el último renglón sin salto
   // la lectura corre en cada comando de consola: su costo tiene que seguir a los renglones que nombran una apertura o un
   // cierre, no al tamaño del registro. En vez de medir tiempos (la carga de la máquina los mueve), se cuenta lo que hace:
-  // cuántos renglones parsea, cuánto texto convierte de una vez y si parte algún texto grande
+  // si lee el registro como bytes, cuántos renglones convierte a texto y parsea, cuánto texto convierte en total y si
+  // parte algún texto grande
   const MAYOR_RENGLON = Math.max(...partes.map((p) => Buffer.byteLength(p)));
-  const cuenta = { parseos: 0, mayorTexto: 0, mayorPartido: 0 };
+  const cuenta = { comoTexto: 0, conversiones: 0, convertido: 0, parseos: 0, mayorPartido: 0 };
+  const { readFileSync } = fs;
   const { parse } = JSON;
   const { toString } = Buffer.prototype;
   const { split } = String.prototype;
+  fs.readFileSync = function (...a) { const out = readFileSync.apply(this, a); if (!Buffer.isBuffer(out)) cuenta.comoTexto += 1; return out; };
   JSON.parse = function (...a) { cuenta.parseos += 1; return parse.apply(this, a); };
   Buffer.prototype.toString = function (...a) {
     const s = toString.apply(this, a);
-    cuenta.mayorTexto = Math.max(cuenta.mayorTexto, s.length);
+    cuenta.conversiones += 1;
+    cuenta.convertido += s.length;
     return s;
   };
   String.prototype.split = function (...a) { cuenta.mayorPartido = Math.max(cuenta.mayorPartido, String(this).length); return split.apply(this, a); };
   let r;
   try { r = or.leerEventos(null, { archivo: g }); } finally {
+    fs.readFileSync = readFileSync;
     JSON.parse = parse;
     Buffer.prototype.toString = toString;
     String.prototype.split = split;
   }
   assert.ok(r.ok);
   assert.deepStrictEqual(r.eventos.map((e) => `${e.name}:${e.ts}`), ['run-open:t1', 'run-close:t3'], 'sólo las aperturas y los cierres, en orden');
-  // cuatro renglones nombran un evento (la apertura, el comando que la menciona, el roto y el cierre): ésos y no más
-  assert.ok(cuenta.parseos <= 4, `parseó ${cuenta.parseos} renglones de ${partes.length}: el costo sigue al tamaño del registro`);
-  assert.ok(cuenta.mayorTexto <= MAYOR_RENGLON, `convirtió ${cuenta.mayorTexto} caracteres de una vez (el renglón más largo tiene ${MAYOR_RENGLON}): leyó el registro entero como texto`);
+  // cuatro renglones nombran un evento (la apertura, el que lo nombra sin serlo, el roto y el cierre): ésos y no más
+  assert.strictEqual(cuenta.comoTexto, 0, 'leyó el registro como texto y no como bytes');
+  assert.strictEqual(cuenta.parseos, 4, `parseó ${cuenta.parseos} renglones de ${partes.length}; nombran un evento 4`);
+  assert.ok(cuenta.conversiones <= 4, `convirtió a texto ${cuenta.conversiones} pedazos del registro: el costo sigue a su tamaño`);
+  assert.ok(cuenta.convertido <= 4 * MAYOR_RENGLON, `convirtió ${cuenta.convertido} caracteres (cuatro renglones son a lo sumo ${4 * MAYOR_RENGLON}): leyó el registro entero como texto`);
   assert.ok(cuenta.mayorPartido <= MAYOR_RENGLON, `partió un texto de ${cuenta.mayorPartido} caracteres: partió el registro en renglones`);
 });
 
