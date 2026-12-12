@@ -15,8 +15,9 @@
  * oficina avisa si el archivo cambió sin el comando.
  *
  * `sync` mueve las filas con los hechos de la foto de la oficina (una sesión que arranca su historia, que espera al
- * dueño, un pedido que entra a main, uno abandonado, una ejecución cortada, y otro pedido abierto que declara una fila que
- * cerraron sus pedidos: la reabre, con «reabierta: pedido N» en la nota). Aplica cada hecho una vez: su clave queda en
+ * dueño, un pedido que entra a main, uno que entra sin declarar su fila con «Cierra: T-n» —la deja en riesgo, no la
+ * cierra—, uno abandonado, una ejecución cortada, y otro pedido abierto que declara una fila que cerraron sus pedidos: la
+ * reabre, con «reabierta: pedido N» en la nota). Aplica cada hecho una vez: su clave queda en
  * la fila (`ultimoHecho`), y una corrección a mano no se pisa hasta que llega otro. Nunca borra una fila, nunca cambia su
  * título ni su hora prometida, y una fila hecha no vuelve atrás salvo con `reabierta`. Con una lectura incompleta no
  * aplica lo que sale de no ver algo. Sobre un tablero sin números o con una regla rota no escribe y avisa.
@@ -955,7 +956,8 @@ function rowOfFact(rows, f) {
 // el peso de cada hecho cuando varios caen en la misma fila: lo que la cierra, después lo que la frena, después la espera
 // del dueño y por último el trabajo
 // `reabierta` (T-731): una fila cerrada por sus pedidos vuelve a «curso» cuando aparece otro pedido abierto que la declara
-const FACT_WEIGHT = { reabierta: 6, merge: 5, abandonado: 4, cortada: 3, firma: 2, curso: 1 };
+// `sin-declarar` (T-941): entró el pedido de la fila y no la declara con «Cierra: T-n»; la frena, no la cierra
+const FACT_WEIGHT = { reabierta: 7, merge: 6, 'sin-declarar': 5, abandonado: 4, cortada: 3, firma: 2, curso: 1 };
 
 // los pedidos de la clave del merge que cerró la fila: «merge:repo-a#901,repo-b#77»
 const closingPrs = (r) => { const c = r && r.ultimoHecho && typeof r.ultimoHecho.clave === 'string' ? r.ultimoHecho.clave : ''; return c.startsWith('merge:') ? c.slice(6).split(',') : null; };
@@ -969,7 +971,7 @@ function reopens(r, f) {
 function applyFact(r, f, { tz = null, maquina = null } = {}) {
   // una sesión retomó la fila: lo que dejó freeRows («Sin sesión: …») ya no es lo que falta
   if ((f.tipo === 'curso' || f.tipo === 'firma') && /^Sin sesión:/.test(str(r.falta))) delete r.falta;
-  if (f.tipo === 'curso') { r.estado = 'curso'; if (f.quien) r.quien = f.quien; } else if (f.tipo === 'firma') { r.estado = 'firma'; if (f.quien) r.quien = f.quien; } else if (f.tipo === 'merge') { r.estado = 'hecho'; r.realIso = localIso(f.at, tz); } else if (f.tipo === 'abandonado') { r.estado = 'riesgo'; r.nota = `pedido abandonado a las ${hhmm(f.at, tz)}`; } else if (f.tipo === 'cortada') { r.estado = 'riesgo'; r.nota = `la ejecución se cortó a las ${hhmm(f.at, tz)}`; } else if (f.tipo === 'reabierta') {
+  if (f.tipo === 'curso') { r.estado = 'curso'; if (f.quien) r.quien = f.quien; } else if (f.tipo === 'firma') { r.estado = 'firma'; if (f.quien) r.quien = f.quien; } else if (f.tipo === 'merge') { r.estado = 'hecho'; r.realIso = localIso(f.at, tz); } else if (f.tipo === 'sin-declarar') { r.estado = 'riesgo'; r.nota = `entró #${f.pedido.numero} sin declararla: cerrala o seguila`; } else if (f.tipo === 'abandonado') { r.estado = 'riesgo'; r.nota = `pedido abandonado a las ${hhmm(f.at, tz)}`; } else if (f.tipo === 'cortada') { r.estado = 'riesgo'; r.nota = `la ejecución se cortó a las ${hhmm(f.at, tz)}`; } else if (f.tipo === 'reabierta') {
     r.estado = 'curso';
     delete r.realIso;
     const marca = `reabierta: pedido ${f.pedido.numero}`;

@@ -143,7 +143,6 @@
     "skills/tycon-pipeline/scripts/tests/escape-hatches.test.js",
     "skills/tycon-pipeline/scripts/tests/files-arity-gate.test.js",
     "skills/tycon-pipeline/scripts/tests/guard-config.test.js",
-    "skills/tycon-pipeline/scripts/tests/guides-heal.test.js",
     "skills/tycon-pipeline/scripts/tests/large-output.test.js",
     "skills/tycon-pipeline/scripts/tests/marker-archive-change.test.js",
     "skills/tycon-pipeline/scripts/tests/packs.test.js",

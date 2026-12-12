@@ -221,6 +221,86 @@ test('T7d AdoptSession_CaminoCortoVencido_NoLoRevive (T-880)', () => {
   assert.ok(!fs.existsSync(path.join(C.estado, 'adhoc', 's-880x-b.json')));
 });
 
+// ── T-880: la sucesora que nombra la coordinadora ────────────────────────────────────────────────────────────────────
+// Sin coordinadora viva, la sesión adopta sola como antes, y su nombre queda en el carril y en el registro de la adopción
+test('T7e AdoptSession_SinCoordinadora_AnotaLaSucesora (T-880)', () => {
+  const C = conCamino('s-880s-a');
+  const r = C.marker('s-880s-b', ['adhoc', 'adopt', 's-880s-a']);
+  assert.strictEqual(r.status, 0, salida(r));
+  const nuevo = JSON.parse(fs.readFileSync(path.join(C.estado, 'adhoc', 's-880s-b.json'), 'utf8'));
+  assert.strictEqual(nuevo.sucesora, 's-880s-b');
+  assert.strictEqual(nuevo.nombradaPor, undefined, 'sin coordinadora, nadie la nombró');
+  const adopcion = lineasDe(path.join(C.estado, 'adhoc.log')).find((d) => d.kind === 'ADHOC_ADOPT');
+  assert.deepStrictEqual([adopcion.sucesora, adopcion.nombradaPor], ['s-880s-b', null]);
+  const enGates = lineasDe(path.join(C.estado, 'gates.log')).find((d) => d.name === 'adopt-session');
+  assert.strictEqual(enGates.sucesora, 's-880s-b');
+});
+
+// 🔴 Falla con: con una coordinadora viva, cualquier sesión adoptaba el camino corto de la que se quedó sin contexto; la
+// decisión es que lo adopte la sucesora que ella nombra
+test('T7f SucesoraQueAdopta_ConCoordinadora_SoloLaNombrada (T-880)', () => {
+  const adhoc = require(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'));
+  const d = { de: 'vieja', a: 'nueva', nombradaPor: 'coord', firma: '2026-12-12T10:00:00.000Z' };
+  const carril = { firmadaEn: '2026-12-12T10:00:00.000Z' };
+  assert.deepStrictEqual(adhoc.sucesoraQueAdopta({ coord: { sid: null }, designacion: null, propio: 'nueva', viejo: 'vieja', carril }), { designacion: null }, 'sin coordinadora, adopta sola');
+  assert.deepStrictEqual(adhoc.sucesoraQueAdopta({ coord: { sid: 'coord' }, designacion: d, propio: 'nueva', viejo: 'vieja', carril }), { designacion: d });
+  assert.ok(adhoc.sucesoraQueAdopta({ coord: { sid: 'coord' }, designacion: d, propio: 'nueva', viejo: 'vieja', carril: { firmadaEn: '2026-12-12T11:00:00.000Z' } }).motivo,
+    'otro carril de la misma sesión, con otra firma, pide otra designación');
+  for (const [que, o] of [
+    ['sin designación', { coord: { sid: 'coord' }, designacion: null, propio: 'nueva', viejo: 'vieja' }],
+    ['nombró a otra', { coord: { sid: 'coord' }, designacion: { ...d, a: 'otra' }, propio: 'nueva', viejo: 'vieja' }],
+    ['de otra sesión vieja', { coord: { sid: 'coord' }, designacion: { ...d, de: 'otra' }, propio: 'nueva', viejo: 'vieja' }],
+    ['la nombró otra coordinadora', { coord: { sid: 'coord2' }, designacion: d, propio: 'nueva', viejo: 'vieja' }],
+    ['sin saber si hay coordinadora', { coord: { error: 'x' }, designacion: d, propio: 'nueva', viejo: 'vieja' }],
+  ]) assert.ok(adhoc.sucesoraQueAdopta(o).motivo, que);
+});
+
+test('T7g AdhocSuccessor_SinSerLaCoordinadora_NoNombra (T-880)', () => {
+  const C = conCamino('s-880n-a');
+  const r = C.marker('s-880n-b', ['adhoc', 'successor', JSON.stringify({ de: 's-880n-a', a: 's-880n-b' })]);
+  assert.strictEqual(r.status, 1, salida(r));
+  assert.match(r.stderr, /la nombra la coordinadora/);
+  assert.ok(!fs.existsSync(path.join(C.estado, 'adhoc-successors')), 'no anotó nada');
+  const mal = C.marker('s-880n-b', ['adhoc', 'successor', '{"de":"s-880n-a"}']);
+  assert.strictEqual(mal.status, 2, salida(mal));
+});
+
+// una designación que quedó de antes no sirve para otra adopción: la adopción sin coordinadora también la borra
+test('T7h AdoptSession_SinCoordinadora_BorraLaDesignacionVieja (T-880)', () => {
+  const C = conCamino('s-880d-a');
+  const f = path.join(C.estado, 'adhoc-successors', 's-880d-a.json');
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, JSON.stringify({ de: 's-880d-a', a: 'otra', nombradaPor: 'coord', firma: 'x' }));
+  const r = C.marker('s-880d-b', ['adhoc', 'adopt', 's-880d-a']);
+  assert.strictEqual(r.status, 0, salida(r));
+  assert.ok(!fs.existsSync(f), 'la designación vieja no queda');
+});
+
+// 🔴 Lo que confirmó el pase de T-880: con el registro de la designación ilegible, la coordinadora se tomaba como «no hay»
+// y cualquier sesión adoptaba sola; tiene que dar «no se sabe»
+test('T7i CoordinadoraVivaDe_RegistroIlegible_NoSeSabe_ConfirmadaYViva_LaDa (T-880)', (t) => {
+  const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
+  const DS = require(path.join(RAIZ, 'scripts', 'lib', 'delegated-signing.js'));
+  const casa = tmp('session-chain-coord-');
+  const estado = DS.accountPaths(casa).state;
+  fs.mkdirSync(estado, { recursive: true });
+  assert.deepStrictEqual(ow.coordinadoraVivaDe(casa), { sid: null }, 'sin designación, no hay');
+  // designada y confirmada por el dueño, con su sesión viva
+  const ts = new Date().toISOString();
+  const d = { ts, name: 'relay-designation', status: 'ok', sesion: 'coord-880', rol: 'coordinadora', quien: 'el dueño', cita: 'Esta sesión es la coordinadora' };
+  fs.appendFileSync(path.join(estado, 'gates.log'), linea(d) + linea(DS.confirmationRecord(d, ts)));
+  fs.mkdirSync(path.join(casa, '.claude', 'sessions'), { recursive: true });
+  fs.writeFileSync(path.join(casa, '.claude', 'sessions', '1.json'), JSON.stringify({ sessionId: 'coord-880', pid: process.pid }));
+  assert.deepStrictEqual(ow.coordinadoraVivaDe(casa), { sid: 'coord-880' });
+  // la sesión terminó: no hay
+  fs.writeFileSync(path.join(casa, '.claude', 'sessions', '1.json'), JSON.stringify({ sessionId: 'coord-880', pid: 2147483646 }));
+  assert.deepStrictEqual(ow.coordinadoraVivaDe(casa), { sid: null });
+  // el registro no se lee: no se sabe
+  fs.rmSync(path.join(estado, 'gates.log'));
+  fs.mkdirSync(path.join(estado, 'gates.log'));
+  assert.ok(ow.coordinadoraVivaDe(casa).error, JSON.stringify(ow.coordinadoraVivaDe(casa)));
+});
+
 // ── T-756: la carpeta del carril ─────────────────────────────────────────────────────────────────────────────────────
 // 🔴 Falla con: el carril anotaba `cwd: process.cwd()`, la carpeta de quien lo pidió; `adhoc test --repo` y la base del
 // carril miraban esa carpeta y no la de la lista (T-756)
@@ -393,4 +473,104 @@ test('T11d CaminoCortoAdoptado_RegistroIlegible_FallaCerradoYLoDice (T-891)', ()
   assert.strictEqual(r.status, 2, salida(r));
   assert.match(r.stderr, /no pude leer el registro de revisores de la sesión s-891f-a/);
   assert.strictEqual(C.leer().revisores, undefined);
+});
+
+// ── T-933: la foto, el registro de autoría y la vuelta manual con la vuelta partida ──────────────────────────────────
+const FROZEN = require(path.join(SCRIPTS, 'lib', 'frozen-tree.js'));
+const lineasDeGates = (L) => lineasDe(path.join(L.estado, 'gates.log'));
+// la vuelta 1 congelada por la sesión vieja: su registro de vueltas, con el sello del árbol que leyeron los revisores
+function vueltaCongeladaEn(L, sid, { story = '1.1', ts = H(19), tree = 'sellado-933' } = {}) {
+  const dir = path.join(L.estado, 'frozen', sid);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.appendFileSync(path.join(dir, 'vueltas.jsonl'), linea({ ts, tipo: 'revisores', etiqueta: 'rev-iter1', story, repos: [{ repo: L.repo, tree, copy: null }] }));
+}
+
+// 🔴 Falla con: la guarda de snapshot-iter leía sólo el registro de la sesión propia; con la vuelta partida no veía el
+// pedido de la ronda y la foto salía «sin verificar» con el aviso de retomar la corrida en otra sesión
+test('T12 Foto_VueltaPartida_SeVerifica (T-933) — la guarda lee el registro de la ejecución entera', () => {
+  const L = laboratorio('s-933f-b', { marcador: { adoptedFrom: 's-933f-a' }, registros: vueltaPartida('s-933f-a', 's-933f-b') });
+  const r = spawnSync(process.execPath, [MARKER, 'snapshot-iter', '1'], { cwd: L.repo, encoding: 'utf8', env: ambiente(L.home, 's-933f-b'), input: '', timeout: 60000, windowsHide: true });
+  assert.strictEqual(r.status, 0, salida(r));
+  assert.doesNotMatch(r.stderr, /sin verificar/, salida(r));
+  const iter = lineasDeGates(L).filter((d) => d.name === 'advisors-iter' && d.iter === 1);
+  assert.ok(iter.length && iter.every((d) => d.verificada !== false), JSON.stringify(iter));
+});
+
+test('T12b Foto_UnaSolaSesion_SinRegistro_SigueSinVerificar (T-933) — sin cadena, como siempre', () => {
+  const L = laboratorio('s-933u');
+  const r = spawnSync(process.execPath, [MARKER, 'snapshot-iter', '1'], { cwd: L.repo, encoding: 'utf8', env: ambiente(L.home, 's-933u'), input: '', timeout: 60000, windowsHide: true });
+  assert.strictEqual(r.status, 0, salida(r));
+  assert.match(r.stderr, /sin verificar/);
+});
+
+// 🔴 Falla con: el registro de autoría buscaba la vuelta congelada sólo en la sesión nueva; la congeló la vieja, así que
+// llevaba el sello del árbol de la carpeta y no el que leyeron los revisores
+test('T13 RegistroDeAutoria_VueltaPartida_LlevaElSelloDeLaVuelta (T-933)', () => {
+  const sesiones = vueltaPartida('s-933r-a', 's-933r-b');
+  const L = laboratorio('s-933r-b', { marcador: { adoptedFrom: 's-933r-a' }, registros: { 's-933r-a': sesiones['s-933r-a'] } });
+  vueltaCongeladaEn(L, 's-933r-a');
+  const codigo = `require(${JSON.stringify(ON_ADVISOR_RUN)}).recordLaunch({ sessionId: 's-933r-b', advisor: ${JSON.stringify(REVISORES[2])}, cwd: ${JSON.stringify(L.repo)} })`;
+  const r = spawnSync(process.execPath, ['-e', codigo], { cwd: L.repo, encoding: 'utf8', env: { ...ambiente(L.home, 's-933r-b'), TYCON_AUTO_SNAPSHOT: '0' }, input: '', timeout: 60000, windowsHide: true });
+  assert.strictEqual(r.status, 0, salida(r));
+  const rosters = [];
+  const buscar = (d) => { for (const n of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, n.name); if (n.isDirectory()) buscar(p); else if (n.name === 'review-roster.json') rosters.push(p); } };
+  buscar(L.repo);
+  buscar(L.home);
+  assert.strictEqual(rosters.length, 1, `un registro de autoría: ${JSON.stringify(rosters)}\n${salida(r)}`);
+  assert.strictEqual(JSON.parse(fs.readFileSync(rosters[0], 'utf8')).tree_sha, 'sellado-933');
+});
+
+test('T13b UltimaVueltaDeLaEjecucion_OtraHistoriaODeAntes_NoCuenta (T-933)', () => {
+  const L = laboratorio('s-933v-b');
+  vueltaCongeladaEn(L, 's-933v-a', { story: '0.9', ts: H(25), tree: 'otra-historia' });
+  vueltaCongeladaEn(L, 's-933v-a', { ts: H(5), tree: 'de-antes' });
+  vueltaCongeladaEn(L, 's-933v-a', { story: null, ts: H(26), tree: 'sin-historia' });
+  const sesiones = ['s-933v-b', 's-933v-a'];
+  assert.strictEqual(FROZEN.ultimaVueltaDeLaEjecucion(L.estado, sesiones, 'revisores', { desde: ARRANQUE, story: '1.1' }), null);
+  vueltaCongeladaEn(L, 's-933v-a', { ts: H(20), tree: 'la-de-esta' });
+  assert.strictEqual(FROZEN.ultimaVueltaDeLaEjecucion(L.estado, sesiones, 'revisores', { desde: ARRANQUE, story: '1.1' }).repos[0].tree, 'la-de-esta');
+  vueltaCongeladaEn(L, 's-933v-b', { ts: H(30), tree: 'la-nueva' });
+  assert.strictEqual(FROZEN.ultimaVueltaDeLaEjecucion(L.estado, sesiones, 'revisores', { desde: ARRANQUE, story: '1.1' }).repos[0].tree, 'la-nueva');
+  // sin hora de arranque, sólo la sesión actual, como ultimaVuelta
+  assert.strictEqual(FROZEN.ultimaVueltaDeLaEjecucion(L.estado, sesiones, 'revisores', { story: '1.1' }).repos[0].tree, 'la-nueva');
+});
+
+// La vuelta manual con dos sesiones: con la ronda formal pedida y sellada en la vieja, un revisor llamado a mano en la
+// nueva abre su vuelta. Se pone en rojo si la vuelta manual se cuenta sólo sobre el registro de la sesión nueva
+test('T14 VueltaManual_DosSesiones_SeCuenta (T-933)', () => {
+  const vieja = [{ ts: H(10), event: 'run-start', story: '1.1' }, { ts: H(20), event: 'step5-start', expected: [REVISORES[0]], iter: 1, story: '1.1' },
+    { ts: H(21), advisor: REVISORES[0], story: '1.1' }, { ts: H(22), event: 'auto-snapshot', iter: 1, story: '1.1' }];
+  const L = laboratorio('s-933m-b', { marcador: { adoptedFrom: 's-933m-a' }, registros: { 's-933m-a': vieja } });
+  // con la vuelta manual prendida (lanzarDesde la apaga junto con la foto)
+  const codigo = `require(${JSON.stringify(ON_ADVISOR_RUN)}).recordLaunch({ sessionId: 's-933m-b', advisor: ${JSON.stringify(REVISORES[1])}, cwd: ${JSON.stringify(L.repo)} })`;
+  const r = spawnSync(process.execPath, ['-e', codigo], { cwd: L.repo, encoding: 'utf8', env: { ...ambiente(L.home, 's-933m-b'), TYCON_REVIEW_ROSTER: '0' }, input: '', timeout: 60000, windowsHide: true });
+  assert.strictEqual(r.status, 0, salida(r));
+  const manual = lineasDe(path.join(L.estado, 'advisor-runs', 's-933m-b.jsonl')).filter((d) => d.event === 'manual-iter');
+  assert.deepStrictEqual(manual.map((d) => d.iter), ['1.1'], JSON.stringify(lineasDe(path.join(L.estado, 'advisor-runs', 's-933m-b.jsonl'))));
+});
+
+// 🔴 Falla con: un `step5-start` sin historia de la sesión vieja, anotado después de que pasó a otra historia, entraba al
+// conteo y abría para ésta la ronda de la otra
+test('T15 MarcaDeRondaSinHistoria_DespuesDePasarAOtra_NoEntra (T-933)', () => {
+  const dir = tmp('session-chain-runs-');
+  fs.writeFileSync(path.join(dir, 'b.jsonl'), linea({ ts: H(20), event: 'step5-start', iter: 1, story: '1.1' }));
+  fs.writeFileSync(path.join(dir, 'a.jsonl'), [{ ts: H(12), event: 'step5-start', iter: 1 }, { ts: H(30), event: 'run-start', story: '0.9' },
+    { ts: H(31), event: 'step5-start', iter: 1 }].map(linea).join(''));
+  const r = ronda.lineasDeLaEjecucion({ marker: { startedAt: ARRANQUE, storyId: '1.1', adoptedFrom: 'a' }, sid: 'b', dir });
+  assert.deepStrictEqual(r.lineas.map((d) => d.ts), [H(12), H(20)], 'la de antes de pasar a otra historia entra; la de después, no');
+});
+
+// 🔴 Falla con: la vuelta congelada se buscaba sólo en la sesión actual; con la vuelta sellada por la sesión vieja, la
+// foto al lanzar de la nueva decía «la vuelta 1 no tiene su sello» y el registro de autoría llevaba otro sello (T-933)
+test('T16 FotoAlLanzar_VueltaSelladaPorLaSesionVieja_LaEncuentra (T-933)', () => {
+  const L = laboratorio('s-933s-b', { marcador: { adoptedFrom: 's-933s-a' }, registros: vueltaPartida('s-933s-a', 's-933s-b') });
+  const git = (...a) => execFileSync('git', ['-C', L.repo, ...a], { encoding: 'utf8', windowsHide: true, env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'x');
+  const v = FROZEN.sealAndFreeze({ stateDir: L.estado, sid: 's-933s-a', etiqueta: 'rev-iter1', repos: [L.repo], story: '1.1' });
+  assert.ok(!v.error, v.error);
+  const r = spawnSync(process.execPath, [MARKER, 'snapshot-iter', '1', '--at-launch'], { cwd: L.repo, encoding: 'utf8', env: ambiente(L.home, 's-933s-b'), input: '', timeout: 60000, windowsHide: true });
+  assert.strictEqual(r.status, 0, salida(r));
+  assert.match(r.stdout, /al-lanzar/);
 });

@@ -9,6 +9,7 @@
 const { estadoPipeline, MODELOS, STEPS_TABLE, codeFiles, companionLib, deepReviewConfig, ejecucionDeLaCorrida, esLaStoryDelMarcador, exists, fs, logGate, nn, path, pedidoDeSalteo, readSessionMarker, readText, sessionIdFileKey, stackConfig } = require('./pipeline-shared.js');
 const { anotarLanzamientos, computeModelHint, conModelosDeLaCorrida, decirModelos } = require('./pipeline-models.js');
 const { computeDelicate, computeRiskClass, computeRunSize, deepReviewAlwaysPaths, parseFrontmatterList, repoDeLaStory, runSizeDelMarcador, runSizeLib, tocaSuperficieCompartida } = require('./pipeline-risk.js');
+const { salidaGrande } = require('./pipeline-shared.js');
 
 /** Las dos señales de lib/batch-scope.js, con el repo de la story y sus compañeros; lo que no se puede leer, nada. */
 function senalesDe(story, repoArg, batch) {
@@ -584,12 +585,10 @@ function cmdDeepReviewGate(cmd, args) {
     const avisos = senalesDe(args.story, args.repo, undefined);
     if (avisos.length) result.warnings = [...(result.warnings || []), ...avisos];
   }
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  if (result && result.waiting_turn === true) {
-    process.stderr.write(`deep-review-gate: ${result.turn}\n`);
-    process.exit(3);
-  }
-  process.exit(0);
+  // el aviso antes del JSON, y una sola salida al final: el JSON llega entero aunque sea largo
+  const espera = Boolean(result && result.waiting_turn === true);
+  if (espera) process.stderr.write(`deep-review-gate: ${result.turn}\n`);
+  return salidaGrande(JSON.stringify(result, null, 2) + '\n', espera ? 3 : 0);
 }
 
 module.exports = { cmdDeepReviewGate, deepReviewGateDeLaCorrida, densidadDelDiff, archivosFantasma, computeDeepReviewGate, detectarWordSplit, senalesDe };

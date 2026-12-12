@@ -154,7 +154,7 @@ sombra (regla `pase-abierto`, `scripts/lib/pass-open-tests.js`): anota sin frena
 
 - **Probar lo que tocaste, como la CI.** En un clon del arnés, `node scripts/tools/test-changed.js` elige las suites de
   lo tocado con el criterio de un pedido de la CI pública, las corre por el corredor portable (casa vacía, TMPDIR
-  aceptado), corre el banco de los ganchos tocados y las cuatro reglas del repo, y sale con el código real (0 verde ·
+  aceptado), corre el banco de los ganchos tocados y las reglas del repo, y sale con el código real (0 verde ·
   1 rojo · 3 verde con suites que quedan para la CI · 77 no medido). `--budget <s>` fija cuánto tiempo de suites corre
   (120 por defecto). El empuje de una rama del arnés lo corre solo con las suites de menos de 15 s y un tope de 90 s. Si
   el tope lo corta, vale lo que terminó (un rojo sale rojo) y nombra lo que faltó; cuánto llevaba cada una en curso queda

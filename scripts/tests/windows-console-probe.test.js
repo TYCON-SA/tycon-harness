@@ -125,5 +125,5 @@ test('T9 · ConsoleProbe_Args_UnknownOptionAndRoundsCapped', async () => {
 });
 
 test('T10 · ConsoleProbe_QuietEnv_TurnsOffWhatChangesTheInstall', () => {
-  assert.deepStrictEqual(P.QUIET_ENV, { TYCON_NO_AUTOINSTALL: '1', TYCON_GUIDES_HEAL: '0', TYCON_OFFICE_LINK: '0' });
+  assert.deepStrictEqual(P.QUIET_ENV, { TYCON_NO_AUTOINSTALL: '1', TYCON_OFFICE_LINK: '0' });
 });

@@ -69,7 +69,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *                            lista, el freno del cierre del turno (scripts/hooks/coordination-fill-gate.js, `fillCheck`)
  *                            no la deja cerrar hasta que abra una sesión o deje este motivo, que vale 30 minutos y cubre
  *                            sólo el trabajo listo que vio (scripts/lib/free-slots.js). Sale 2 sin motivo o con uno de
- *                            menos de 15 letras; 1 si no hay nada que justificar
+ *                            menos de 15 letras; 1 si no hay lugar o no hay trabajo listo. Con trabajo listo anota
+ *                            siempre, aunque en ese momento el freno no frenaría (T-826)
  *   watch-tasks [<ruta> | --off]
  *                            el archivo de tareas de la coordinadora (las tandas que deja la de otra máquina en una
  *                            carpeta compartida; el nombre puede llevar `*`). Con la ruta lo declara la designada, y el
@@ -1526,7 +1527,8 @@ function greenPrLines(opts, problems) {
 function keeperLines(opts, problems) {
   try {
     const home = opts.home || require('os').homedir();
-    const tree = opts.arnes || path.resolve((opts.env || process.env).TYCON_TREE || path.join(__dirname, '..', '..'));
+    // el árbol del equipo, el de la capa de plataforma: desde una copia de trabajo, el instalado (T-943)
+    const tree = opts.arnes || require(path.join(__dirname, '..', 'lib', 'platform', 'platform.js')).teamTree({ env: opts.env || process.env, home });
     const K = require('./pr-keeper.js');
     const avisos = K.peekNotices({ home });
     const lines = avisos.lines.map((l) => `Coordinación: ${l}`);
@@ -3170,7 +3172,8 @@ function launchRefresh(launcher, problems = []) {
  * Las historias listas sin sesión del proyecto de la coordinadora, de la prioridad más urgente a la menos y por número:
  * `[{ key: 'story:<id>', kind: 'story', id, titulo, prioridad }]`. Salen de la lectura de proyectos (project-stories.js), y
  * cuentan sólo las `ready-for-dev` de los proyectos cuyo `repos` trae el remoto de la carpeta de la coordinadora, leídos de
- * la rama principal (no `deTuCopia`), sin `pausa` de hoy o futura, sin `pendientes`, sin `enMain` (su trabajo ya entró a
+ * la rama principal (no `deTuCopia`), sin `pausa` de hoy o futura, sin `congelada` (su épica congelada, sin fecha o con
+ * una de hoy o futura), sin `pendientes`, sin `enMain` (su trabajo ya entró a
  * main aunque la ficha siga lista: project-stories.js `workInMain`, T-577), sin corrida en esta máquina, sin
  * corrida en curso ni cerrada hace menos de 14 días en otra máquina (el espejo del buzón: una cerrada que sigue lista en
  * main está en review, y ése es el visto bueno del dueño; T-501), y que
@@ -3212,6 +3215,8 @@ function readyStories({ home, now, cwd, launcher, problems }) {
     for (const st of p.historias || []) {
       if (!st || st.estado !== PS.READY) continue;
       if (st.pausa && String(st.pausa) >= today) continue;
+      // su épica está congelada (un renglón «Congelada:» en su descripción, T-826): no se ofrece mientras valga
+      if (st.congelada && !(st.congelada.hasta && String(st.congelada.hasta) < today)) continue;
       if (Array.isArray(st.pendientes) && st.pendientes.length) continue;
       // su trabajo ya entró a main aunque la ficha siga lista: no se ofrece (T-577)
       if (st.enMain) continue;
@@ -3440,8 +3445,10 @@ function keepIdle(opts = {}) {
 
 /**
  * `keep-free --reason`: anota por qué la coordinadora deja lugares libres. `{ code, message, record? }`: 2 sin motivo o con
- * uno corto; 1 si no hay nada que justificar (no es la designada, el estado no se lee, no hay lugar, no hay trabajo, las
- * recién abiertas lo cubren, o la memoria no llega al piso); 0 con el motivo anotado. Un motivo vigente no es rechazo: el
+ * uno corto; 1 si no es la designada, el estado no se lee, no hay lugar o no hay trabajo listo; 0 con el motivo anotado.
+ * Con trabajo listo anota siempre (T-826): si en ese momento el freno no frenaría (las recién abiertas lo cubren, la
+ * revisión está en su tope o la memoria no llega al piso), lo dice y anota igual, porque el freno vuelve a contar al
+ * cerrar el turno y puede ver otra cosa. Un motivo vigente no es rechazo: el
  * nuevo lo reemplaza, y la historia conserva los dos.
  */
 function keepFree(opts = {}) {
@@ -3454,14 +3461,17 @@ function keepFree(opts = {}) {
   if (r.why === 'estado-ilegible') return no(`No pude leer el estado de la máquina (${label(r.problems.join(' · '), 200)}): sin saber si hay lugar no se anota un motivo.`);
   if (r.why === 'sin-lugar') return no(`No hay lugar (${r.working} otras trabajando de un tope de ${r.cap}): no hay nada que justificar.`);
   if (r.why === 'sin-trabajo') return no(`No hay trabajo listo: no hay nada que justificar.${r.problems.length ? ` No pude leer: ${label(r.problems.join(' · '), 200)}.` : ''}`);
-  if (r.why === 'recien-abiertas') return no(`Las ${r.recent} sesión(es) recién abiertas cubren el trabajo listo: no hay nada que justificar.`);
-  if (r.why === 'revision-llena') return no(`Lo que espera la revisión de la persona está en su tope (${r.review.total} de ${r.review.tope.value}): el freno no frenaría, no hay nada que justificar.`);
-  if (r.why === 'memoria') return no(`La memoria libre no llega al piso (${r.memoryPct == null ? 'no se pudo medir' : `${r.memoryPct} %`}): el freno no frenaría, no hay nada que justificar.`);
+  // con trabajo listo el motivo se anota siempre (T-826): el freno vuelve a contar en su momento y puede ver otra cosa;
+  // si ahora no frenaría, se dice, pero no se niega
+  const ahoraNo = r.why === 'recien-abiertas' ? `las ${r.recent} sesión(es) recién abiertas cubren el trabajo listo`
+    : r.why === 'revision-llena' ? `lo que espera la revisión de la persona está en su tope (${r.review.total} de ${r.review.tope.value})`
+      : r.why === 'memoria' ? `la memoria libre no llega al piso (${r.memoryPct == null ? 'no se pudo medir' : `${r.memoryPct} %`})` : null;
   const home = opts.home || require('os').homedir();
   const now = opts.now == null ? Date.now() : Number(opts.now);
   const rec = FS.record({ kind: 'reason', at: now, sid: sessionOf(opts), session: r.session, reason, working: r.working, cap: r.cap, memoryPct: r.memoryPct, work: r.keys });
   try { FS.write(stateDir(home), rec); } catch (e) { return no(`No pude anotar el motivo (${label(e.code || e.message, 120)}).`); }
-  return { code: 0, message: `Anotado: vale hasta las ${hhmm(rec.expiresAt)} y cubre ${rec.work.length} historia(s) lista(s); si aparece otra, el freno vuelve.`, record: rec };
+  const nota = ahoraNo ? ` Ahora el freno no frenaría (${ahoraNo}), pero queda anotado por si cuenta otra cosa al cerrar el turno.` : '';
+  return { code: 0, message: `Anotado: vale hasta las ${hhmm(rec.expiresAt)} y cubre ${rec.work.length} historia(s) lista(s); si aparece otra, el freno vuelve.${nota}`, record: rec };
 }
 
 const listNoticeFile = (home, sid) => path.join(coordinationDir(home), `list-notice-${sid}.json`);
@@ -5476,7 +5486,7 @@ async function prWait(f, { leer, listar, leerCi, tree, home = require('os').home
   const platform = require('../lib/platform/platform.js');
   // el repo con su identidad entera si team-repos.json lo declara (Azure DevOps necesita el proyecto); si no, el texto
   // `org/repo`, que GitHub lee tal cual
-  const opciones = tree ? { tree } : {};
+  const opciones = tree ? { tree, home } : { home };
   let repo = null;
   let sinIdentidad = '';
   // con el proyecto escrito, la identidad entera sin mirar el perfil: Azure DevOps necesita el proyecto
@@ -5497,7 +5507,8 @@ async function prWait(f, { leer, listar, leerCi, tree, home = require('os').home
     const ci = leerCi || ((args, r) => platform.run('ci.read', args, { ...opciones, repo: r }));
     return prWaitCi({ n, repo, claveRepo, lectura, leerCi: ci, home, ahora, intervalo, sleep, cambio, sinIdentidad, repoTexto: f.repo });
   }
-  const delCuidador = cuidador || ((clave, numero) => require('./pr-keeper.js').prState({ repo: clave, number: numero }));
+  // el cuidador de la misma casa que esta espera (T-957): con otra, la espera tomaba la lectura del cuidador de la máquina
+  const delCuidador = cuidador || ((clave, numero) => require('./pr-keeper.js').prState({ home, repo: clave, number: numero }));
   let fallas = 0;
   for (;;) {
     if (cambio()) return PR_WAIT_UPDATED;

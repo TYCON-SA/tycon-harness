@@ -268,6 +268,10 @@ request, and closing too early loses the run.
   `marker.js clear-session <session>`, or `adhoc clear-orphan <session>` for a shortcut lane. If its run is lost, it gives
   `clear-session <session> --lost`, which the owner signs. If it cannot tell whether the session is alive (Codex leaves
   no session record), it says so and gives no command.
+- **A shortcut lane of a session that ran out of context** is not closed: another one carries it on, with the signature
+  the owner already gave. The coordinator names the successor (`marker.js adhoc successor '{"de":"<old>","a":"<new>"}'`)
+  and the successor adopts it (`marker.js adhoc adopt <old>`). With a live coordinator, only the named one adopts;
+  without one, the session adopts on its own. The successor's name stays in the lane and in the adoption record.
 - **At startup, also the work folders with uncommitted changes**: each worktree of the harness repos and of the repos
   root with uncommitted changes and no live session inside, with its branch, how many files and how long nobody has
   touched them. It changes nothing. `TYCON_UNSAVED_FOLDERS=0` turns it off.
@@ -372,13 +376,21 @@ The same notice carries two more things:
 (`coordination-fill-gate.js`), only for the designated coordinator: if there is a free slot (the others working plus the
 coordinator, below the cap: the same count as `open`), free memory is at 40 % or more and there is at least one ready
 story without a session from her project (`ready-for-dev` in the office's project reading, with no open dependencies, no
-pause and no run on this machine), the turn does not close: the brake says what there is and asks to open a session or
+pause, no frozen epic and no run on this machine), the turn does not close: the brake says what there is and asks to open a session or
 to write down why not, with `coordination.js keep-free --reason "<why>"`. The reason lasts 30 min and covers only the
 ready work it saw: a new story voids it; three blocks in a row and on the fourth close the brake lets the turn end and
 notes it as «cerró sin abrir ni motivo», which counts and shows like a reason (in `/wip`, «Lugares libres a propósito»,
 and in the office). With the project reading stale the brake does not block for stories and sends it to refresh in the
 background; unable to read the machine's state or to measure memory, it does not block either. Stopped runs are not
 included: the long-queue notice keeps proposing them. It has no switch: the way out is the reason, which stays written.
+With ready work, `keep-free` always writes it down: if at that moment the brake would not block (memory, a full review
+load or the sessions just opened), it says so and writes it anyway.
+
+**A frozen epic does not offer its stories.** Freezing an epic is decided by whoever sets priorities and is written in
+its description, in `epics-intro.md` (the same folder as the stories): a line that starts with `Congelada:` followed by
+the reason, for example `Congelada: se retoma después del cierre de año, hasta 2027-01-05`. Without «hasta» it lasts
+until the line is removed; with a date, it stops counting the day after. While it lasts, neither the brake nor
+`keep-free` names its stories.
 
 ## Heavy work takes turns: the full suite and adversarial passes
 
@@ -753,7 +765,8 @@ and what it sees on each request.
   `node <harness>/scripts/tools/coordination.js pr-wait --repo <org/repo> --number <n> --ci`, not a loop of your own
   with the platform's command line and a `sleep`: it ends with «ci verde» (0) or «ci rojo: <checks>» (1). The reading is one for the
   whole machine: another session waiting for the same request reads the saved one and does not go to the network. The
-  interval is 60 s or more.
+  interval is 60 s or more. Run from a working copy of the harness (a slot, a worktree), which does not bring the team
+  profile or `team-repos.json`, it reads the installed harness's ones from the same home.
 - **The office does not read while the keeper runs.** With the keeper alive, the office uses its reading instead of
   renewing it every 3 minutes. The request of each board row and those of «Tu firma» are read once per machine every
   5 minutes (`<state>/office/pr-reads.json`); one that was merged, only once.
@@ -1122,9 +1135,11 @@ top would show the story paused. Leaving the story for other work is another ses
 **A stopped autonomous mode arrives as a row.** When the closing control stops an autonomous session (the round cap, or
 a round with no progress), it writes the time into its marker and leaves a request in the owner's list with the
 `autonomy-resume` signature: "does this session go back to autonomous mode?", with the reason, the time and the failures
-as they stood. The coordinator passes it with `owner-next` like any other; only the owner answers it, with their click
-(in the coordinator's tab or in the session's) or from their terminal (`marker.js resume-autonomy --terminal
---for-session <session>`, which leaves a permit). The decision is taken by the stopped session itself with
+as they stood. The coordinator decides it herself with `marker.js resume-autonomy --for-session <session>`: the signature is
+delegated to her by default, and the profile makes it the owner's only with `approvals.owner_only`. Otherwise she passes
+it with `owner-next` like any other, and a person answers it with their click (in the coordinator's tab or in the
+session's) or from their terminal (`marker.js resume-autonomy --terminal --for-session <session>`, which leaves a
+permit). The decision is taken by the stopped session itself with
 `marker.js resume-autonomy`: the message the coordinator sends it only wakes it up, and if the command exits 1 the
 session stays stopped. A "No" (`owner-reject`) is recorded and the session does not ask again on its own for that stop;
 only `resume-autonomy --ask-again` asks again. While it is stopped, neither `set-autonomous true`, nor `set` with another

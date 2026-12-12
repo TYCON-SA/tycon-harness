@@ -24,6 +24,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const http = require('http');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawn, spawnSync } = require('child_process');
@@ -321,7 +322,7 @@ test('Undo_DejaElRepoComoEstaba_YCuidaLoCambiado @story-8.67 @ac-4', () => {
   assert.equal(bt.repoReady(repo).ready, false);
 });
 
-test('Rutas_SiempreDentroDelRepo @story-8.67 @ac-4', async () => {
+test('Rutas_SiempreDentroDelRepo @story-8.67 @ac-4', { timeout: 180000 }, async () => {
   const home = tmp('bt-home-');
   const { bin, log } = binariosSimulados();
   const { repo, story } = tienda();
@@ -361,16 +362,32 @@ test('Rutas_SiempreDentroDelRepo @story-8.67 @ac-4', async () => {
   const texto = fs.readFileSync(path.join(SCRIPTS, 'e2e-setup.js'), 'utf8').match(/const TEXTO_SERVIDOR = \[([\s\S]*?)\]\.join/)[1];
   // eslint-disable-next-line no-new-func
   fs.writeFileSync(path.join(servidor, 'tests', 'e2e', 'servidor.mjs'), new Function(`return [${texto}].join('\\n');`)());
-  const puerto = 41000 + Math.floor(Math.random() * 2000);
-  const hijo = spawn('node', ['tests/e2e/servidor.mjs', 'frontend', String(puerto)], { cwd: servidor, stdio: 'ignore' });
+  // un puerto que el sistema da libre, en vez de uno al azar que otro proceso puede tener tomado
+  const puerto = await new Promise((ok, mal) => {
+    const s = net.createServer().on('error', mal);
+    s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); });
+  });
+  const hijo = spawn('node', ['tests/e2e/servidor.mjs', 'frontend', String(puerto)], { cwd: servidor, stdio: ['ignore', 'ignore', 'pipe'] });
+  let errores = '';
+  hijo.stderr.on('data', (c) => { errores += c; });
+  let salio = null;
+  // `close` y no `exit`: llega con su stderr ya entero
+  hijo.on('close', (code, signal) => { salio = signal || code; });
   try {
-    const pedir = (ruta) => new Promise((ok) => {
-      const intento = (n) => http.get({ host: '127.0.0.1', port: puerto, path: ruta }, (res) => { let b = ''; res.on('data', (c) => { b += c; }); res.on('end', () => ok({ code: res.statusCode, body: b })); })
-        .on('error', () => (n > 0 ? setTimeout(() => intento(n - 1), 100) : ok({ code: 0, body: '' })));
-      // hasta 15 s a que el servidor atienda (150 intentos de 100 ms): termina en cuanto atiende. Con 3 s, en una CI
-      // cargada no llegaba (A424, 2/12)
-      intento(150);
+    const pedir = (ruta) => new Promise((ok, mal) => {
+      // cada pedido tiene su límite: un puerto que acepta y no contesta no deja la espera colgada
+      const req = http.get({ host: '127.0.0.1', port: puerto, path: ruta, timeout: 2000 }, (res) => { let b = ''; res.on('data', (c) => { b += c; }); res.on('end', () => ok({ code: res.statusCode, body: b })); });
+      req.on('timeout', () => req.destroy(new Error('sin respuesta en 2 s'))).on('error', mal);
     });
+    // se espera a que el servidor atienda mientras siga vivo: en una CI cargada tardó más de 15 s en arrancar (T-954).
+    // Si se muere antes, la prueba lo dice con su error. El plazo de 170 s queda por debajo del tope de la prueba, para
+    // que el rojo salga de acá y el `finally` mate al servidor.
+    const plazo = Date.now() + 170000;
+    for (;;) {
+      if (salio !== null) assert.fail(`el servidor de la página terminó (${salio}) antes de atender:\n${errores}`);
+      if (Date.now() > plazo) assert.fail(`el servidor de la página siguió vivo 170 s sin atender:\n${errores}`);
+      try { await pedir('/__listo'); break; } catch (e) { await new Promise((r) => setTimeout(r, 100)); }
+    }
     assert.equal((await pedir('/')).body, 'hola');
     assert.notEqual((await pedir('/..%2ffrontend-secreto/x.txt')).body, 'secreto');
     assert.equal((await pedir('/%E0%A4%A')).code, 400);

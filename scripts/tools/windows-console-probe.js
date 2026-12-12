@@ -26,8 +26,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *
  * ── LO QUE NO TOCA ─────────────────────────────────────────────────────────────────────────────────────────────────────────
  * No cambia la instalación: no escribe settings, no corre el instalador ni actualiza el arnés. A los ganchos les pasa
- * TYCON_NO_AUTOINSTALL=1, TYCON_GUIDES_HEAL=0 (la reparación del clon, que actualiza el arnés) y TYCON_OFFICE_LINK=0 (la
- * puesta al día de la capa del equipo); el informe lo dice. Lo que sí queda es lo que deja cualquier gancho para una
+ * TYCON_NO_AUTOINSTALL=1 y TYCON_OFFICE_LINK=0 (la puesta al día de la capa del equipo); el informe lo dice. Lo que sí queda es lo que deja cualquier gancho para una
  * sesión: el estado de una sesión de mentira (`probe-ventanas-…`), que no es la tuya.
  *
  * Uso:
@@ -48,7 +47,7 @@ const HOOK_TIMEOUT_MS = 60000;   // el tope por defecto de un gancho en Claude C
 const SETTLE_MS = 1500;          // lo que se espera después de cada gancho a que Windows muestre (o no) una ventana
 const READY_MS = 20000;
 // lo que se apaga para no cambiar la instalación mientras se mide
-const QUIET_ENV = { TYCON_NO_AUTOINSTALL: '1', TYCON_GUIDES_HEAL: '0', TYCON_OFFICE_LINK: '0' };
+const QUIET_ENV = { TYCON_NO_AUTOINSTALL: '1', TYCON_OFFICE_LINK: '0' };
 
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { return null; }

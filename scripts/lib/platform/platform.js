@@ -51,8 +51,33 @@ function limpiar(t) {
 const no = (reason, detail, extra) => Object.assign({ ok: false, reason, detail: limpiar(detail) || 'sin detalle' }, extra || {});
 const CHOOSE = 'elegila en team-profile.json → integrations.platform, por ejemplo {"default": "github"} (en el sitio: Configuración → Integraciones)';
 
-/** El árbol de la organización (donde viven team-profile.json y team-repos.json). */
-const treeOf = (opts) => path.resolve(opts.tree || (opts.env || process.env).TYCON_TREE || ROOT);
+/**
+ * El árbol de la organización (donde viven team-profile.json y team-repos.json). El que nombra quien llama (`tree`,
+ * `TYCON_TREE`) se lee tal cual. Sin nombrarlo, el de este código; pero una copia de trabajo del arnés (un puesto, un
+ * worktree) no trae los archivos del equipo, que viven en el arnés instalado: entonces vale el instalado de la misma
+ * casa (T-943). Sin arnés instalado, o si es esta misma carpeta, la copia, como siempre.
+ */
+const treeOf = (opts) => {
+  const env = opts.env || process.env;
+  const nombrado = opts.tree || env.TYCON_TREE;
+  if (nombrado) return path.resolve(nombrado);
+  return arbolDelEquipo(ROOT, opts.home || env.HOME || os.homedir());
+};
+const traeLosDelEquipo = (dir) => {
+  const es = (f) => { try { return fs.statSync(f).isFile(); } catch (_) { return false; } };
+  if (es(path.join(dir, 'team-repos.json'))) return true;
+  try { return es(require('../tycon-config.js').perfilDelArbol(dir).ruta); } catch (_) { return false; }
+};
+function arbolDelEquipo(raiz, home) {
+  const propio = path.resolve(raiz);
+  if (traeLosDelEquipo(propio)) return propio;
+  let instalado = null;
+  try { instalado = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).resolvePlace({ home }).dir; } catch (_) { return propio; }
+  if (!instalado) return propio;
+  let real = propio;
+  try { real = fs.realpathSync(propio); } catch (_) { /* la copia tal cual */ }
+  return instalado !== real && traeLosDelEquipo(instalado) ? instalado : propio;
+}
 
 /** La elección del perfil: `{ value, problem }`. Una configuración rota no es «sin elegir»: se dice. */
 function profileChoice(opts) {
@@ -635,4 +660,4 @@ function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 
-module.exports = { choose, chosen, profileChoice, run, call, conformance, connector, identityFromRemote, identityOfRemoteUrl, identityByName, repoOf, nameOf, limpiar, summary, rawCommands, changeRequestSpecs, rawCommandOf, main, OPERATIONS, REASONS };
+module.exports = { teamTree: treeOf, choose, chosen, profileChoice, run, call, conformance, connector, identityFromRemote, identityOfRemoteUrl, identityByName, repoOf, nameOf, limpiar, summary, rawCommands, changeRequestSpecs, rawCommandOf, main, OPERATIONS, REASONS };

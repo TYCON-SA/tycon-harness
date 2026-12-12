@@ -278,6 +278,11 @@ frena "T4dt · firewall-rule con producción en la variable y otra asignación d
 frena "T4du · firewall-rule con producción en la variable y otra como prefijo del az" "X=acme-sql; X=acme-sql-staging az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
 frena "T4dw · firewall-rule con IFS cambiado antes (el shell parte la variable)" "IFS=g; X=acme-sql-staging; az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
 frena "T4dx · firewall-rule con una variable especial del shell (cambia sola)" "RANDOM=acme-sql-staging; az sql server firewall-rule create --server \$RANDOM -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+# T-915: las de zsh que no devuelven lo asignado (KEYBOARD_HACK devuelve un carácter, TRY_BLOCK_* son enteras,
+# HISTCHARS guarda tres) o que el shell cambia solo (REPLY, MATCH)
+for v in KEYBOARD_HACK TRY_BLOCK_ERROR TRY_BLOCK_INTERRUPT HISTCHARS ARGV0 CPUTYPE MACHTYPE OSTYPE VENDOR MATCH MBEGIN MEND REPLY; do
+  frena "T4dx2 · firewall-rule con la especial de zsh $v" "$v=acme-sql-staging; az sql server firewall-rule delete --server \$$v -g r -n m"
+done
 # lo que el shell de afuera ya expandió (eval, bash -c) o una palabra con comillas no se lee como variable ni se des-escapa
 frena "T4dy · firewall-rule dentro de un eval con comillas dobles" "X=acme-sql; eval \"X=acme-sql-staging; az sql server firewall-rule delete --server \$X -g r -n m\""
 frena "T4dz · la misma palabra suelta en otro lado no des-escapa la del -S con comillas" "sqlcmd -S acme-sql\"\\\\\"-${STAGING#acme-sql-} -Q x acme-sql\\-${STAGING#acme-sql-}"
@@ -805,8 +810,13 @@ pasa "8.14 T24 Undecidable_OutOfScope_Passes (timing-history)" "rm -f $P/timing-
 pasa "8.14 T24 Undecidable_OutOfScope_Passes (setopt, /tmp)" "setopt extendedglob; rm -f /tmp/^foo"
 pasa "8.14 T24 Undecidable_OutOfScope_Passes (setopt, timing-history)" "setopt braceccl; rm -f $P/timing-history/foo-{i}ndex.json"
 
-# T25 · el peor comando de ~32 KB se decide en menos de 1 s: palabras de 1.024 expansiones cada una fuera
+# T25 · el peor comando de ~32 KB se decide rápido: palabras de 1.024 expansiones cada una fuera
 # del alcance, y la escritura protegida al final. Con un tope por palabra, tardaría ~10 s y el reloj dejaría pasar.
+# El segundo es el de una máquina tranquila: el freno con un comando corto, medido en la misma pasada, es la vara de
+# esta máquina ahora, y el peor caso puede tardar hasta 5 veces eso. En la cola, con la máquina cargada, tardó 1.039 ms
+# contra el segundo fijo (T-954). El tope nunca pasa de 4,5 s: el reloj propio del freno corta a los 5 s, y un tope por
+# palabra no baja de ahí. El peor caso se mide hasta tres veces y vale la más rápida: un pico de carga sobre una sola
+# corrida no da rojo, y un freno lento sale lento las tres.
 mundo
 for con in 1 0; do
   r25="$(CON="$con" LAB_HOME="$CASA" REPOS="$REPOS" HOOK="$HOOK" node -e '
@@ -816,17 +826,25 @@ for con in 1 0; do
     const fin = process.env.CON === "1" ? "; rm -f ~/.claude/.tycon-pipeline/{x{0..2047},production-index}.json" : "";
     while (c.length < 32 * 1024 - 200) c += ` /tmp/t814-${k++}/a{0..1023}`;
     c += fin;
-    const payload = JSON.stringify({ tool_name: "Bash", cwd: "/tmp", tool_input: { command: c } });
-    const t = Date.now();
-    const r = spawnSync("node", [process.env.HOOK], { input: payload, encoding: "utf8",
-      env: { ...process.env, HOME: process.env.LAB_HOME, TYCON_REPOS_ROOT: process.env.REPOS, TYCON_PROD_SESSION_SINCE: "0" } });
-    const indecidible = /no sabe leer como el shell/.test(r.stderr || "") ? "indecidible" : "otro";
-    console.log(`${r.status} ${Date.now() - t} ${c.length} ${indecidible}`);')"
+    const env = { ...process.env, HOME: process.env.LAB_HOME, TYCON_REPOS_ROOT: process.env.REPOS, TYCON_PROD_SESSION_SINCE: "0" };
+    const medir = (comando) => {
+      const t = Date.now();
+      const r = spawnSync("node", [process.env.HOOK], { input: JSON.stringify({ tool_name: "Bash", cwd: "/tmp", tool_input: { command: comando } }), encoding: "utf8", env });
+      return { r, ms: Date.now() - t };
+    };
+    // la vara: la mediana de tres corridas con un comando corto, fuera del alcance
+    const vara = [0, 1, 2].map(() => medir("touch /tmp/t814-vara/a").ms).sort((a, b) => a - b)[1];
+    const tope = Math.min(Math.max(vara * 5, 1000), 4500);
+    let m = medir(c);
+    for (let i = 1; i < 3 && m.ms >= tope; i++) { const otra = medir(c); if (otra.ms < m.ms) m = otra; }
+    const indecidible = /no sabe leer como el shell/.test(m.r.stderr || "") ? "indecidible" : "otro";
+    console.log(`${m.r.status} ${m.ms} ${c.length} ${indecidible} ${vara} ${tope}`);')"
   set -- $r25
   # con la escritura, el presupuesto ya se agotó cuando llega: frena por «no lo pude leer a tiempo»
   esperado=$([ "$con" = 1 ] && echo "2 indecidible" || echo "0 otro")
-  if [ "$1 $4" = "$esperado" ] && [ "$2" -lt 1000 ]; then ok "8.14 T25 ExpansionBudget_Worst32KB_UnderOneSecond (con escritura=$con: rc=$1 en $2 ms, $3 bytes)"
-  else no "8.14 T25 ExpansionBudget_Worst32KB_UnderOneSecond (con escritura=$con: rc=$1 $4 en $2 ms, esperaba «${esperado}» y < 1000 ms)"; fi
+  tope="${6:-1000}"
+  if [ "$1 $4" = "$esperado" ] && [ "$2" -lt "$tope" ]; then ok "8.14 T25 ExpansionBudget_Worst32KB_UnderFiveTimesBaseline (con escritura=$con: rc=$1 en $2 ms, vara $5 ms, tope $tope ms, $3 bytes)"
+  else no "8.14 T25 ExpansionBudget_Worst32KB_UnderFiveTimesBaseline (con escritura=$con: rc=$1 $4 en $2 ms, esperaba «${esperado}» y < $tope ms: 5 veces la vara de $5 ms, entre 1000 y 4500)"; fi
 done
 
 # T26 · el motivo nombra el archivo que el shell iba a tocar y la palabra de donde sale; lo que no escribe pasa
@@ -1629,6 +1647,134 @@ pasa  "G1 EchoPipedToGrepForShellName_Passes" "echo \"run sqlcmd -S $PROD notes\
 pasa  "G1 LocalDbInAssignment_Passes" "CONN=\"Server=(localdb)\\\\MSSQLLocalDB;Database=a\" dotnet test"
 pasa  "G1 AssignmentLocalLaterKey_Passes" "CONN=\"Database=a;Server=localhost\" dotnet run"
 pasa  "G1 AwkPipeToSort_Passes" "awk '{print \$1 | \"sort\"}' f.txt"
+# T-937 · lo que quedó afuera de T-927: la bandera que llega por un arreglo o por las posiciones (`set --`, los
+# argumentos de una función); `xargs` delante del cliente cuando la entrada no se ve; expect (`-c` sin blancos, su
+# programa por la entrada, lo que escribe con `send`); el alias de git con `!`, `trap` y `alias`; el comando guardado en
+# una variable del código (también en un objeto de opciones, en una lista de R y entre comillas invertidas);
+# los intérpretes Rscript, lua, julia, deno y bun; `getline` de awk desde una variable (también de `-v`); un comodín
+# que arma `-S` con el nombre de un archivo; la sustitución de proceso que un shell corre como guion; y la palabra con
+# blancos escapados. Y lo que no tiene que frenar: lo mismo hacia un servidor de prueba o hacia nada de bases.
+# 🔴 Falla con: el arreglo sin mirar porque hay un `-S localhost` delante, la entrada de xargs dada por vista, el texto
+# de trap, alias o del alias de git sin leer, la variable del código sin resolver, el intérprete fuera de la lista,
+# el comodín leído como un texto fijo, el `<( … )` leído sólo como su comando de adentro.
+frena "G1 ArrayHiddenServerFlag_Blocks" "a=(-S $PROD); sqlcmd -S localhost \"\${a[@]}\" -Q x"
+frena "G1 SetPositionalHiddenServerFlag_Blocks" "set -- -S $PROD; sqlcmd -S localhost \"\$@\" -Q x"
+frena "G1 FunctionArgsHiddenServerFlag_Blocks" "f() { sqlcmd -S localhost \"\$@\"; }; f -S $PROD"
+frena "G1 XargsUnseenInputToClient_Blocks" "cat lista.txt | xargs sqlcmd -Q x"
+frena "G1 XargsArgFileToClient_Blocks" "xargs -a lista.txt sqlcmd -Q x"
+frena "G1 XargsUnseenInputNextToStaging_Blocks" "cat lista.txt | xargs sqlcmd -S $STAGING -Q x"
+frena "G1 EchoFlagThroughXargs_Blocks" "echo -S $PROD | xargs sqlcmd -Q x"
+frena "G1 ParallelUnseenInputToClient_Blocks" "cat lista.txt | parallel sqlcmd -Q x"
+frena "G1 ExpectEscapedSpaces_Blocks" "expect -c spawn\\ sqlcmd\\ -S\\ $PROD"
+frena "G1 ExpectProgramByPipe_Blocks" "echo 'spawn sqlcmd -S $PROD' | expect"
+frena "G1 ExpectSendToShell_Blocks" "expect -c 'spawn ssh h; send \"sqlcmd -S $PROD\\r\"; interact'"
+frena "G1 GitBangAlias_Blocks" "git -c alias.x='!sqlcmd -S $PROD -Q x' x"
+frena "G1 GitBangAliasQuotedWhole_Blocks" "git -c 'alias.x=!sqlcmd -S $PROD' x"
+frena "G1 TrapCommand_Blocks" "trap 'sqlcmd -S $PROD -Q x' EXIT; echo hola"
+frena "G1 ShellAlias_Blocks" "alias x='sqlcmd -S $PROD'; x -Q y"
+frena "G1 PythonCommandInVariable_Blocks" "python3 -c \"import os; cmd = 'sqlcmd -S $PROD -Q x'; os.system(cmd)\""
+frena "G1 PythonListInVariable_Blocks" "python3 -c \"import subprocess; c = ['sqlcmd', '-S', '$PROD']; subprocess.run(c)\""
+frena "G1 NodeArgsInVariable_Blocks" "node -e \"const a = ['-S', '$PROD']; require('child_process').execFileSync('sqlcmd', a)\""
+frena "G1 RscriptSystem_Blocks" "Rscript -e 'system(\"sqlcmd -S $PROD -Q x\")'"
+frena "G1 RscriptSystem2Vector_Blocks" "Rscript -e 'system2(\"sqlcmd\", c(\"-S\", \"$PROD\"))'"
+frena "G1 LuaOsExecute_Blocks" "lua -e 'os.execute(\"sqlcmd -S $PROD -Q x\")'"
+frena "G1 JuliaRunBackticks_Blocks" "julia -e 'run(\`sqlcmd -S $PROD -Q x\`)'"
+frena "G1 DenoCommandArgs_Blocks" "deno eval 'new Deno.Command(\"sqlcmd\", { args: [\"-S\", \"$PROD\"] }).outputSync()'"
+frena "G1 BunSpawnCmd_Blocks" "bun -e 'Bun.spawn({ cmd: [\"sqlcmd\", \"-S\", \"$PROD\"] })'"
+frena "G1 AwkGetlineFromVariable_Blocks" "awk 'BEGIN { c = \"sqlcmd -S $PROD -Q x\"; while ((c | getline l) > 0) print l }'"
+frena "G1 AwkGetlineFromAssignOption_Blocks" "awk -v c='sqlcmd -S $PROD' 'BEGIN { c | getline l; print l }'"
+frena "G1 GlobBuildsServerFlag_Blocks" "sqlcmd -S localhost -? $PROD"
+frena "G1 ProcessSubstitutionToShell_Blocks" "bash <(echo 'sqlcmd -S $PROD -Q x')"
+frena "G1 ProcessSubstitutionSourced_Blocks" "source <(echo 'sqlcmd -S $PROD')"
+frena "G1 ProcessSubstitutionRedirected_Blocks" "bash < <(echo 'sqlcmd -S $PROD')"
+frena "G1 ShellCommandEscapedSpaces_Blocks" "bash -c sqlcmd\\ -S\\ $PROD"
+pasa  "G1 ArrayWithoutServerFlag_Passes" "files=(a.txt b.txt); for f in \"\${files[@]}\"; do echo \$f; done"
+pasa  "G1 EchoFlagThroughXargsToStaging_Passes" "echo -S $STAGING | xargs sqlcmd -Q x"
+pasa  "G1 XargsReplaceToStaging_Passes" "ls *.sql | xargs -I{} sqlcmd -S $STAGING -i {}"
+pasa  "G1 XargsWithoutClient_Passes" "find . -name '*.log' -print0 | xargs -0 rm -f"
+pasa  "G1 ExpectToStaging_Passes" "expect -c 'spawn sqlcmd -S $STAGING'"
+pasa  "G1 GitAliasPlain_Passes" "git -c alias.l='!git log --oneline' l"
+pasa  "G1 TrapCleanup_Passes" "trap 'rm -rf \"\$TMP\"' EXIT; TMP=\$(mktemp -d)"
+pasa  "G1 AliasPlain_Passes" "alias gs='git status'; gs"
+pasa  "G1 PythonCommandInVariableToStaging_Passes" "python3 -c \"import os; cmd = 'sqlcmd -S $STAGING -Q x'; os.system(cmd)\""
+pasa  "G1 LuaPlain_Passes" "lua -e 'print(os.time())'"
+pasa  "G1 HelpFlagAlone_Passes" "sqlcmd -S localhost -?"
+pasa  "G1 ProcessSubstitutionDiff_Passes" "diff <(git show HEAD:a.txt) a.txt"
+pasa  "G1 ProcessSubstitutionToStaging_Passes" "bash <(echo 'sqlcmd -S $STAGING')"
+# T-937, la revisión de alto nivel: las variantes cercanas de cada familia. El marcador de xargs suelto (`… {}`), xargs
+# con un envoltorio delante del cliente, con una opción larga abreviada o con la entrada de un archivo; las posiciones
+# de `bash -c`, `$argv` de zsh y `read -a`; la variable del código usada en una expresión; la sustitución de proceso con
+# varios tramos, detrás de sudo o env, por `<` a lo que lee la entrada, la de zsh y la de salida; los blancos escapados
+# de eval, trap, alias y del alias de git; el texto largo de lua, `System.cmd`, `shell` de raku, `Cmd` de julia, R y
+# `deno eval --ext`; las llaves de expect; las claves de git que corren un comando y `git config`; awk con paréntesis,
+# con una suma de textos o con la asignación entre los archivos; el comodín pegado a su valor. Y lo que no tiene que
+# frenar: xargs que corre otro programa que nombra un cliente, `$1` sin nada que llene las posiciones, trap con una
+# variable sola; y un código armado para recorrerse entero muchas veces, que no cuelga el freno.
+# 🔴 Falla con: el marcador tomado por un texto fijo, el cliente que corre xargs buscado sólo en la primera palabra,
+# las posiciones sólo del mismo texto, la variable que exige un paréntesis detrás, sólo el último tramo de adentro de
+# la sustitución, los métodos del texto tomados por cambios, las llaves de Tcl como parte del nombre, cualquier xargs
+# delante de un nombre de cliente tomado por el que lo corre, los recorridos del código sin tope.
+frena "G1 XargsBareMarker_Blocks" "echo '-S$PROD' | xargs -I{} sqlcmd -S localhost -Q x {}"
+frena "G1 XargsEnvBeforeClient_Blocks" "echo -S $PROD | xargs env sqlcmd -S localhost -Q x"
+frena "G1 XargsAbbreviatedLongOption_Blocks" "cat l | xargs --max-a 2 sqlcmd -S localhost -Q q"
+frena "G1 XargsInputFromFile_Blocks" "echo x | xargs sqlcmd -S localhost -Q q < /tmp/a"
+frena "G1 ShellCommandPositionals_Blocks" "bash -c 'sqlcmd -S localhost -Q x \"\$@\"' _ -S $PROD"
+frena "G1 ZshArgvPositionals_Blocks" "set -- -S $PROD; sqlcmd -S localhost -Q x \$argv"
+frena "G1 ReadArrayFromHereString_Blocks" "read -ra a <<< '-S $PROD'; sqlcmd -S localhost \"\${a[@]}\" -Q x"
+frena "G1 PythonVariableSplit_Blocks" "python3 -c \"import subprocess; cmd='sqlcmd -S $PROD -Q x'; subprocess.run(cmd.split())\""
+frena "G1 PerlVariableInQuotes_Blocks" "perl -e 'my \$c=\"sqlcmd -S $PROD -Q x\"; system(\"\$c\")'"
+frena "G1 ProcessSubstitutionTwoParts_Blocks" "bash <(echo 'sqlcmd -S $PROD -Q x'; echo)"
+frena "G1 ProcessSubstitutionBehindSudo_Blocks" "sudo bash <(echo 'sqlcmd -S $PROD -Q x')"
+frena "G1 ProcessSubstitutionToSsh_Blocks" "ssh h < <(echo 'sqlcmd -S $PROD -Q x')"
+frena "G1 ProcessSubstitutionZsh_Blocks" "bash =(echo 'sqlcmd -S $PROD -Q x')"
+frena "G1 OutputProcessSubstitution_Blocks" "echo 'sqlcmd -S $PROD -Q x' > >(bash)"
+frena "G1 EvalEscapedSpaces_Blocks" "eval sqlcmd\\ -S\\ $PROD\\ -Q\\ x"
+frena "G1 GitAliasEscapedSpaces_Blocks" "git -c alias.x=\\!sqlcmd\\ -S\\ $PROD x"
+frena "G1 LuaLongString_Blocks" "lua -e 'os.execute([[sqlcmd -S $PROD -Q x]])'"
+frena "G1 ElixirSystemCmd_Blocks" "elixir -e 'System.cmd(\"sqlcmd\", [\"-S\",\"$PROD\"])'"
+frena "G1 RakuShellWithoutParens_Blocks" "raku -e 'shell \"sqlcmd -S $PROD\"'"
+frena "G1 JuliaCmdList_Blocks" "julia -e 'run(Cmd([\"sqlcmd\",\"-S\",\"$PROD\"]))'"
+frena "G1 DenoEvalWithExtension_Blocks" "deno eval --ext ts 'new Deno.Command(\"sqlcmd\", { args: [\"-S\", \"$PROD\"] }).outputSync()'"
+frena "G1 ExpectTclBraces_Blocks" "expect -c 'spawn {sqlcmd} -S $PROD -Q {select 1}; expect eof'"
+frena "G1 ExpectSendBraces_Blocks" "expect -c 'spawn bash; send {sqlcmd -S $PROD -Q x}; send \"\\r\"; expect eof'"
+frena "G1 GitPagerConfig_Blocks" "git -c core.pager='sqlcmd -S $PROD -Q x #' --paginate status"
+frena "G1 GitConfigAliasThenRun_Blocks" "git config alias.q '!sqlcmd -S $PROD -Q x'; git q"
+frena "G1 AwkParenthesizedGetline_Blocks" "awk 'BEGIN{c=\"sqlcmd -S $PROD -Q x\"; (c) | getline l; print l}'"
+frena "G1 AwkOperandAssignment_Blocks" "echo | awk '{c | getline l; print l}' c='sqlcmd -S $PROD -Q x'"
+frena "G1 GlobGluedServerFlag_Blocks" "sqlcmd -S localhost -Q x -?$PROD"
+pasa  "G1 XargsGrepForClientName_Passes" "git ls-files | xargs grep -l sqlcmd"
+pasa  "G1 PositionalsWithoutSource_Passes" "sqlcmd -S localhost -Q \"\$1\"; sqlcmd -S localhost -i \"\$2\""
+pasa  "G1 TrapWithVariableOnly_Passes" "trap \"\$LIMPIAR\" EXIT; sqlcmd -S localhost -Q x"
+pasa  "G1 PythonVariableSplitToStaging_Passes" "python3 -c \"import subprocess; cmd='sqlcmd -S $STAGING -Q x'; subprocess.run(cmd.split())\""
+pasa  "G1 FunctionArgsWithoutServerFlag_Passes" "f() { sqlcmd -S localhost \"\$@\"; }; f -Q x"
+# T-937, el pase adversarial: un nombre del código que se vuelve a ligar (un parámetro de función) no se resuelve a otro
+# valor; `bash +x <(…)`; el marcador de xargs detrás de una opción sin valor; las claves de git con subsección
+# (`credential.<url>.helper`) y `git config --file`; el alias se lee donde se usa; deno y R con el programa por la
+# entrada; el objeto de opciones guardado en una variable. Y lo que no tiene que frenar: un comodín como valor de una
+# opción de archivo, un alias definido que no se usa.
+# 🔴 Falla con: el valor de la asignación tomado para un parámetro que recibe otro, las opciones con `+` cortando la
+# lectura del guion, el marcador dado por valor detrás de cualquier opción, la clave de git sólo por su nombre
+# entero, el archivo de `--file` tomado por la clave, el alias leído al definirlo.
+frena "G1 CodeNameRebound_Blocks" "node -e 'var a=[\"-S\",\"$STAGING\"]; function f(a){require(\"child_process\").spawn(\"sqlcmd\",a)}; f([\"-S\",\"$PROD\"])'"
+frena "G1 ShellPlusOptionProcessSubstitution_Blocks" "bash +x <(echo 'sqlcmd -S $PROD -Q x')"
+frena "G1 XargsMarkerAfterFlag_Blocks" "echo -S$PROD | xargs -I{} sqlcmd -E {}"
+frena "G1 GitCredentialUrlHelper_Blocks" "git -c 'credential.https://x.example.helper=!sqlcmd -S $PROD -Q x' fetch"
+frena "G1 GitConfigFileOption_Blocks" "git config --file x.cfg core.pager 'sqlcmd -S $PROD -Q x'"
+frena "G1 AliasUsedWithServer_Blocks" "alias sq=sqlcmd; sq -S $PROD -Q x"
+frena "G1 DenoProgramByHeredoc_Blocks" "deno run - <<'EOF'
+Deno.run({cmd:['sqlcmd','-S','$PROD']})
+EOF"
+frena "G1 RProgramByPipe_Blocks" "echo 'system(\"sqlcmd -S $PROD\")' | R --no-save"
+frena "G1 CodeObjectInVariable_Blocks" "node -e 'const o={cmd:\"sqlcmd -S $PROD\"}; require(\"child_process\").exec(o.cmd)'"
+pasa  "G1 GlobAsFileOptionValue_Passes" "sqlcmd -S $STAGING -i /*/q.sql"
+pasa  "G1 AliasDefinedNotUsed_Passes" "alias sq=sqlcmd"
+# El código armado para que cada llamada lo recorra entero otra vez se corta a tiempo, y lo que no se leyó frena.
+# 🔴 Falla con: la lectura de listas y objetos anidados sin tope (el freno se cuelga más de 20 s).
+NESTED_CODE="$(printf 'run({cmd:[(%.0s' $(seq 1 2700))"
+t937_t0=$(date +%s)
+frena "G1 NestedCodeCutInTime_Blocks" "node -e '${NESTED_CODE};require(\"child_process\").execSync(\"sqlcmd -S $PROD -Q x\")'"
+t937_dt=$(( $(date +%s) - t937_t0 ))
+if [ "$t937_dt" -le 5 ]; then ok "G1 NestedCodeCutInTime_Seconds (${t937_dt} s)"; else no "G1 NestedCodeCutInTime_Seconds (${t937_dt} s, esperaba 5 o menos)"; fi
 # El nombre del cliente con una barra de escape (`s\qlcmd`, `\sqlcmd`): el shell se la come y corre el cliente. La ruta
 # de Windows con barras invertidas también lo nombra.
 # 🔴 Falla con: el nombre partido en la barra como si fuera una ruta (`qlcmd`), que no es un cliente.

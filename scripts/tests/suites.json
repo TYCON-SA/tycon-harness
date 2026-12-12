@@ -500,14 +500,6 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.5.1 (pase adversarial): la sanadora del clon del arnés (lib/guides-heal.js) destraba un DU + UU de autostash y su consejo a mano se CORRE y funciona; hasta entonces no tenía pruebas propias.",
-      "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/guides-heal.test.js",
-      "requiere": [
-        "agent-skills"
-      ]
-    },
-    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/unit.test.js",
       "requiere": [
@@ -1467,7 +1459,7 @@
       "requiere": []
     },
     {
-      "__nota": "Un guion de shell que ya está en el disco y escribe una historia frena como si el renglón se escribiera en la consola (bash, sh, source, el punto y como programa), también el guion de Node o Python que lanza; el que no toca historias, la prueba que las arma en su carpeta temporal y el del arnés instalado pasan (T-940).",
+      "__nota": "Un guion de shell que ya está en el disco y escribe una historia frena como si el renglón se escribiera en la consola (bash, sh, source, el punto y como programa), también el guion de Node o Python que lanza, la historia que recibe como argumento, la de un for y la que escribe después de un cd propio; el que no toca historias, la prueba que las arma en su carpeta temporal y el del arnés instalado pasan (T-940, T-946).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-shell-script-on-disk.test.js",
       "requiere": []
@@ -1634,6 +1626,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-835: el JSON de cada comando llega entero por un caño y el comando termina con tope; el caño lento (node -r) da el rojo también en Linux.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/json-output-pipe.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/marker-run-check.test.js",
       "requiere": []
@@ -1772,6 +1770,12 @@
       "__nota": "T-550: la poda de marcadores viejos no toca el de la sesión que lo guarda (el caso del banco de la foto de iteración fallaba al azar).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/own-marker-prune.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-950: la ejecución perdida que nadie tocó en 7 días se cierra sola, con una nota; nunca la de la sesión que corre el comando, y lo que no se puede leer cuenta como actividad.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/lost-run-auto-close.test.js",
       "requiere": []
     },
     {
@@ -5189,7 +5193,7 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.3 (tanda A): dónde está el arnés visto desde agent-skills — TYCON_GUIDES_DIR o el enlace; comando frena nombrando los dos, hook avisa y sigue; modo «sólo enlace» para guides-heal.",
+      "__nota": "story 8.3 (tanda A): dónde está el arnés visto desde agent-skills — TYCON_GUIDES_DIR o el enlace; comando frena nombrando los dos, hook avisa y sigue; modo «sólo enlace» para el lector de los interruptores apagados.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/harness-path.test.js",
       "requiere": []
@@ -7235,6 +7239,12 @@
       "__nota": "cortar el corredor de las portables (scripts/tests/portable-suites.test.sh) corta también sus suites: ni el que reparte ni una suite con sus hijos quedan vivos reteniendo memoria. Lanza el corredor sobre una raíz de juguete con una suite que duerme (~5 s).",
       "raiz": "arnes",
       "ruta": "tests/portable-suites-cut.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-954: de una suite roja, el corredor de las portables dice qué caso falló, en el bloque de la suite y en el resumen final; sin un renglón de falla reconocible, salen sus últimas líneas como antes. Lanza el corredor sobre una raíz de juguete (~30 s).",
+      "raiz": "arnes",
+      "ruta": "tests/portable-suites-red.test.js",
       "requiere": []
     },
     {

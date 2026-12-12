@@ -65,6 +65,6 @@ test('T18 Formato_DescribeCambiosYExencion @story-8.167 @ac-16', () => {
   const firmas = leer('guides/owner-signatures.md');
   assert.match(firmas, /\| `compare-waiver` \| 1 · rutina \|/, 'en la tabla de niveles, nivel 1');
   assert.match(firmas, /\*\*Eximir un comando de la comparación con main\*\* \(`compare-waiver`\)/, 'quién la firma');
-  assert.match(firmas, /delegable sólo cuando el perfil del equipo la suma a `approvals\.delegated_signing`, con un pedido al perfil que firma el dueño/);
-  assert.match(firmas, /Hasta entonces, es tuya/);
+  // la firma la coordinadora de fábrica, y owner_only la devuelve al dueño (T-949)
+  assert.match(firmas, /La firma la coordinadora, aunque el perfil no la nombre; sin coordinadora, la persona que trabaja\. El perfil la vuelve tuya con `approvals\.owner_only`/);
 });

@@ -259,6 +259,10 @@ pedido, y un cierre de más pierde la ejecución.
   sesión vive, la cierra ella. Si murió, el aviso da `marker.js clear-session <sesión>`, o `adhoc clear-orphan <sesión>`
   para un camino corto. Si su ejecución está perdida, da `clear-session <sesión> --lost`, que firma el dueño. Si no se
   sabe si vive (Codex no deja registro de sesión), lo dice y no da comando.
+- **Un camino corto de una sesión que se quedó sin contexto** no se cierra: lo sigue otra, con la firma que ya dio el
+  dueño. La coordinadora nombra la sucesora (`marker.js adhoc successor '{"de":"<vieja>","a":"<nueva>"}'`) y la
+  sucesora lo adopta (`marker.js adhoc adopt <vieja>`). Con una coordinadora viva, sólo adopta la nombrada; sin ella, la
+  sesión adopta sola. El nombre de la sucesora queda en el carril y en el registro de la adopción.
 - **Al arrancar, también las carpetas de trabajo sin commitear**: cada worktree de los repos del arnés y de la raíz de repos
   con cambios sin commitear y ninguna sesión viva adentro, con su rama, cuántos archivos y desde cuándo nadie los toca.
   No toca nada. `TYCON_UNSAVED_FOLDERS=0` lo apaga.
@@ -368,14 +372,21 @@ El mismo aviso trae dos cosas más:
 **Con lugar, memoria y trabajo listo, el turno no cierra.** Un freno del cierre del turno (`coordination-fill-gate.js`),
 sólo para la coordinadora designada: si hay lugar (las otras que trabajan más la coordinadora, por debajo del tope: la
 misma cuenta que `open`), la memoria libre está en 40 % o más y hay al menos una historia lista sin sesión de su
-proyecto (`ready-for-dev` en la lectura de proyectos de la oficina, sin dependencias abiertas, sin pausa y sin ejecución
-en esta máquina), el turno no cierra: el freno dice qué hay y pide abrir una sesión o anotar por qué no, con
+proyecto (`ready-for-dev` en la lectura de proyectos de la oficina, sin dependencias abiertas, sin pausa, sin épica
+congelada y sin ejecución en esta máquina), el turno no cierra: el freno dice qué hay y pide abrir una sesión o anotar por qué no, con
 `coordination.js keep-free --reason "<por qué>"`. El motivo vale 30 min y cubre sólo el trabajo listo que vio: una
 historia nueva lo vence; tres bloqueos seguidos y al cuarto cierre el freno deja pasar y lo anota como «cerró sin abrir
 ni motivo», que vale y se ve como un motivo (en `/wip`, «Lugares libres a propósito», y en la oficina). Con la lectura de
 proyectos vencida el freno no frena por historias y la manda a refrescar de fondo; sin poder leer el estado de la máquina
 o medir la memoria, tampoco. Las ejecuciones detenidas no entran: las sigue proponiendo el aviso de la fila larga del
-portón. No tiene interruptor: la salida es el motivo, que queda escrito.
+portón. No tiene interruptor: la salida es el motivo, que queda escrito. Con trabajo listo, `keep-free` anota siempre:
+si en ese momento el freno no frenaría (la memoria, la revisión llena o las recién abiertas), lo dice y anota igual.
+
+**Una épica congelada no ofrece sus historias.** Congelar una épica la decide quien prioriza el trabajo y se escribe en
+su descripción, en `epics-intro.md` (la misma carpeta que las historias): un renglón que empieza con `Congelada:` y
+sigue con el motivo, por ejemplo `Congelada: se retoma después del cierre de año, hasta 2027-01-05`. Sin «hasta» vale
+hasta que se saca el renglón; con fecha, deja de valer el día siguiente. Mientras vale, ni el freno ni `keep-free`
+nombran sus historias.
 
 ## Lo pesado, con turno: la suite completa y los pases adversariales
 
@@ -736,6 +747,8 @@ tres vueltas seguidas sin coordinadora confirmada y viva. `pr-keeper.js status` 
   `node <arnés>/scripts/tools/coordination.js pr-wait --repo <org/repo> --number <n> --ci`, no un bucle propio con
   la consola de la plataforma y un `sleep`: termina con «ci verde» (0) o «ci rojo: <controles>» (1). La lectura es una para toda la
   máquina: otra sesión que espera el mismo pedido lee la guardada y no sale a la red. El intervalo va de 60 s para arriba.
+  Corrido desde una copia de trabajo del arnés (un puesto, un worktree), que no trae el perfil del equipo ni
+  `team-repos.json`, lee los del arnés instalado de la misma casa.
 - **La oficina no lee si el cuidador corre.** Con el cuidador vivo, la oficina usa su lectura en vez de renovarla cada 3
   minutos. El pedido de cada fila del tablero y los de «Tu firma» se leen una vez por máquina cada 5 minutos
   (`<estado>/office/pr-reads.json`); uno que entró, una sola vez.
@@ -1111,9 +1124,10 @@ encima mostraría la historia en pausa. Dejar la historia por otro trabajo es ot
 **La detención del modo autónomo llega como un renglón.** Cuando el control de cierre detiene una sesión autónoma (el tope
 de vueltas o una vuelta sin progreso), anota la hora en su marcador y deja en la lista del dueño un pedido con la firma
 `autonomy-resume`: «¿esta sesión vuelve al modo autónomo?», con el motivo, la hora y los fallos tal como quedaron. La
-coordinadora lo pasa con `owner-next` como cualquier otro; lo contesta sólo el dueño, con su click (en la pestaña de la
-coordinadora o en la de la sesión) o desde su terminal (`marker.js resume-autonomy --terminal --for-session <sesión>`,
-que deja un permiso). La decisión la toma la sesión detenida con `marker.js resume-autonomy`: el mensaje que la
+coordinadora lo decide ella misma con `marker.js resume-autonomy --for-session <sesión>`: la firma se le delega por
+defecto, y el perfil la vuelve sólo del dueño con `approvals.owner_only`. Si no, lo pasa con `owner-next` como cualquier
+otro, y lo contesta una persona con su click (en la pestaña de la coordinadora o en la de la sesión) o desde su
+terminal (`marker.js resume-autonomy --terminal --for-session <sesión>`, que deja un permiso). La decisión la toma la sesión detenida con `marker.js resume-autonomy`: el mensaje que la
 coordinadora le manda sólo la despierta, y si el comando sale 1 la sesión sigue detenida. Un «No» (`owner-reject`) queda
 anotado y la sesión no vuelve a preguntar sola por esa detención; sólo `resume-autonomy --ask-again` la pide de nuevo.
 Mientras está detenida, ni `set-autonomous true`, ni `set` con otra historia, ni cerrarla sin firma, ni borrarla desde

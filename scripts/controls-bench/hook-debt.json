@@ -29,7 +29,7 @@
     {
       "script": "pre-push-repo-rules.js",
       "date": "2026-10-25",
-      "reason": "Las cuatro reglas de todo el repo que corre el gancho global de git antes de empujar el arnés. Sus casos necesitan un repo de git con la marca del arnés, un remoto de carpeta y una copia temporal del commit que viaja, que el banco no arma; corren en scripts/tests/pre-push-repo-rules.test.js (verde, rojo con su comando, el commit y no el árbol, empuje ajeno, sin node, tope, entrada ilegible). Sale de acá cuando el banco sepa montar ese repo."
+      "reason": "Las reglas de todo el repo que corre el gancho global de git antes de empujar el arnés. Sus casos necesitan un repo de git con la marca del arnés, un remoto de carpeta y una copia temporal del commit que viaja, que el banco no arma; corren en scripts/tests/pre-push-repo-rules.test.js (verde, rojo con su comando, el commit y no el árbol, empuje ajeno, sin node, tope, entrada ilegible). Sale de acá cuando el banco sepa montar ese repo."
     },
     {
       "script": "pre-push-ci-queue.js",

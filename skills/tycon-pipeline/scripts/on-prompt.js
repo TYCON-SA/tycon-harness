@@ -77,7 +77,8 @@ function listAllMarkers(currentSessionId) {
       if (stale) {
         // Auto-cleanup: skip nuestra propia sesión (safety) y borrar el resto.
         if (currentSessionId && m.sessionId === currentSessionId) continue;
-        // una ejecución perdida no se poda: sale sólo por la salida del dueño (no poder preguntar tampoco la poda)
+        // una ejecución perdida no se poda: sale por la salida del dueño, o se cierra sola tras días quieta desde la poda de
+        // marker.js (lib/marker-shared.js `cerrarPerdidasViejas`). No poder preguntar tampoco la poda
         // las rutas del marcador, absolutas contra su repo (lib/run-dir.js): sin repo no se puede mirar su copia en el repo,
         // y ante la duda no se poda (nunca la carpeta de esta sesión, que es de otro repo)
         const rutas = require('./lib/run-dir.js').rutasDeLaCorrida(m);
@@ -291,18 +292,6 @@ try {
     const sio = require('./lib/story-skill-gate-io.js');
     sio.writeMark(STATE_DIR, sessionId, { skill: m[1].toLowerCase(), at: new Date().toISOString(), sessionId, cwd: process.cwd(), via: 'slash' });
   }
-} catch { /* fail-open */ }
-
-// Reparación del clon atrasado del arnés — ver lib/guides-heal.js.
-// Vive ACÁ y no en un hook propio porque este hook está enchufado en TODAS las máquinas
-// y viaja por agent-skills, la carpeta que sí se actualiza; un hook nuevo lo registraría el
-// instalador, que es justamente lo que esas máquinas no pueden bajar. Una vez por sesión; todo local (merge --ff-only contra el origin/main
-// que el arranque ya trajo — sale a la red sólo si nadie hizo fetch en 3 días, con timeout de 15 s);
-// el instalador corre detached — respeta lo anterior (nada pesado ni reescrituras de settings por prompt).
-// Fail-open. Off: TYCON_GUIDES_HEAL=0.
-try {
-  const notice = require('./lib/guides-heal.js').heal({ sessionId, stateDir: STATE_DIR });
-  if (notice) emit(notice);
 } catch { /* fail-open */ }
 
 // Marker de ESTA sesión. Si otra sesión corre un pipeline distinto, su marker

@@ -1231,8 +1231,11 @@ function soloLeeTexto(partes, tokens, PREFIJOS) {
 }
 
 // Intérpretes que reciben el programa en un argumento, y la bandera con la que lo reciben.
-const INTERPRETES = { bash: ['-c'], sh: ['-c'], zsh: ['-c'], ksh: ['-c'], dash: ['-c'], python: ['-c'], python3: ['-c'], node: ['-e', '--eval', '-p', '--print'], perl: ['-e', '-E'], ruby: ['-e'], php: ['-r'], pwsh: ['-Command', '-c'], powershell: ['-Command', '-c'], osascript: ['-e'], security: ['-i'] };
-const CORRE_ARCHIVO = new Set(['bash', 'sh', 'zsh', 'ksh', 'dash', 'python', 'python3', 'node', 'perl', 'ruby', 'php', 'osascript', 'source', '.', 'pwsh', 'powershell']);
+const INTERPRETES = { bash: ['-c'], sh: ['-c'], zsh: ['-c'], ksh: ['-c'], dash: ['-c'], python: ['-c'], python3: ['-c'], node: ['-e', '--eval', '-p', '--print'], perl: ['-e', '-E'], ruby: ['-e'], php: ['-r'], pwsh: ['-Command', '-c'], powershell: ['-Command', '-c'], osascript: ['-e'], security: ['-i'],
+  rscript: ['-e'], lua: ['-e'], luajit: ['-e'], julia: ['-e', '-E', '--eval', '--print'], bun: ['-e', '--eval', '-p', '--print'],
+  raku: ['-e'], elixir: ['-e', '--eval'], r: ['-e'] };
+const CORRE_ARCHIVO = new Set(['bash', 'sh', 'zsh', 'ksh', 'dash', 'python', 'python3', 'node', 'perl', 'ruby', 'php', 'osascript', 'source', '.', 'pwsh', 'powershell',
+  'rscript', 'lua', 'luajit', 'julia', 'raku', 'elixir']);
 const MAX_ESCONDIDO = 64 * 1024;
 const MAX_ANIDADOS = 32;                    // textos escondidos que se abren buscando otros adentro
 // Los shells que corren el texto de `-c`, también con otras letras juntas (`-lc`, `-ce`, `-lic`)
@@ -1323,9 +1326,24 @@ const CORREN_OTRO_PROGRAMA = new Set(['docker', 'podman', 'nerdctl', 'kubectl', 
   'nsenter', 'chroot', 'unshare', 'firejail', 'flatpak-spawn', 'distrobox', 'toolbox', 'wsl', 'env', 'nice', 'nohup',
   'setsid', 'stdbuf', 'timeout', 'time']);
 // ¿Este tramo es un intérprete que lee su programa de la entrada (`python3`, `python3 -`, `perl`, `node -`)?
-const INTERPRETES_DE_LA_ENTRADA = new Set(['python', 'python3', 'perl', 'ruby', 'node', 'php']);
+const INTERPRETES_DE_LA_ENTRADA = new Set(['python', 'python3', 'perl', 'ruby', 'node', 'php', 'lua', 'luajit', 'julia', 'raku', 'rscript',
+  'r', 'elixir', 'bun']);
 function interpreteQueLeeLaEntrada(t) {
   const prog = nombreDePrograma(t[0]);
+  // `deno run -`, `bun run -` (con opciones delante, también con su valor aparte: `--ext ts`)
+  if (prog === 'deno' || prog === 'bun') {
+    const k = t.findIndex((w) => String(w) === 'run');
+    if (k > 0) {
+      for (let n = k + 1; n < t.length; n++) {
+        const w = String(t[n]);
+        if (w === '-') return true;
+        if (!w.startsWith('-')) return false;
+        if (DENO_CON_VALOR.has(w)) n++;
+      }
+      return false;
+    }
+    if (prog === 'deno') return false;
+  }
   if (!INTERPRETES_DE_LA_ENTRADA.has(prog)) return false;
   for (let k = trasLasRedirecciones(t, 1); k < t.length; k = trasLasRedirecciones(t, k + 1)) {
     const w = String(t[k]);
@@ -1421,15 +1439,39 @@ const LLAMADAS_AL_SHELL = ['system', 'popen', 'execSync', 'execFileSync', 'execF
   'check_output', 'check_call', 'getoutput', 'getstatusoutput', 'run', 'call', 'Popen', 'shell_exec', 'passthru',
   'proc_open', 'pcntl_exec', 'execute', 'execv', 'execvp', 'execve', 'execvpe', 'execl', 'execlp', 'execle', 'execlpe',
   'spawnl', 'spawnlp', 'spawnv', 'spawnvp', 'split', 'create_subprocess_exec', 'create_subprocess_shell', 'capture2',
-  'capture2e', 'capture3', 'popen2', 'popen3', 'qx', '%x', 'do shell script', 'do script', 'write text'];
-const CON_PARENTESIS = new Set(['run', 'call', 'spawn', 'execute', 'split']);
+  'capture2e', 'capture3', 'popen2', 'popen3', 'qx', '%x', 'do shell script', 'do script', 'write text', 'system2',
+  'shell', 'Command', 'pipe', 'cmd', 'Cmd'];
+// los nombres que se usan para otras cosas cuentan con su paréntesis o con un texto pegado (`os.execute"…"` de lua,
+// `shell "…"` de raku)
+const CON_PARENTESIS = new Set(['run', 'call', 'spawn', 'execute', 'split', 'shell', 'Command', 'pipe', 'cmd', 'Cmd']);
 const MAX_TEXTOS_DEL_CODIGO = 32;
+// Los pasos que le quedan a la lectura del código en curso. Un código armado para que cada llamada lo recorra entero otra
+// vez (listas y objetos anidados sin cerrar) se corta: lo que no se leyó queda como algo que no se ve (opaco)
+const MAX_PASOS_DEL_CODIGO = 4000000;
+let pasosDelCodigo = Infinity;
+const sinPasos = () => pasosDelCodigo < 0;
+function conPasos(fn) {
+  const afuera = pasosDelCodigo === Infinity;
+  if (afuera) pasosDelCodigo = MAX_PASOS_DEL_CODIGO;
+  try {
+    const v = fn();
+    if (sinPasos() || vencido()) v.incompleto = true;
+    return v;
+  } finally { if (afuera) pasosDelCodigo = Infinity; }
+}
 // Un texto entre comillas desde `i` (con prefijo f/r/b/u y comillas triples), o null: { texto, fin }
 function textoDelCodigo(c, i) {
   let k = i;
   while (k < c.length && /[frbuFRBU]/.test(c[k]) && k - i < 2) k++;
   const cruda = /[rR]/.test(c.slice(i, k));
   const comilla = c[k];
+  if (sinPasos()) return null;
+  // el texto largo de lua (`[[…]]`)
+  if (comilla === '[' && c[k + 1] === '[' && k === i) {
+    const fin = c.indexOf(']]', k + 2);
+    pasosDelCodigo -= fin < 0 ? c.length - k : fin - k;
+    return fin < 0 ? null : { texto: c.slice(k + 2, fin), fin: fin + 2 };
+  }
   if (comilla !== '"' && comilla !== "'" && comilla !== '`') return null;
   const triple = c.startsWith(comilla.repeat(3), k);
   const cierre = triple ? comilla.repeat(3) : comilla;
@@ -1443,11 +1485,13 @@ function textoDelCodigo(c, i) {
     }
     v += c[j];
   }
+  pasosDelCodigo -= j - k;
   return j < c.length ? { texto: v, fin: j + cierre.length } : null;
 }
 // Una lista o una tupla de textos desde `i` (`['sqlcmd', '-S', 'x']`, `('sqlcmd', …)`), unida con blancos, o null
 function listaDelCodigo(c, i) {
-  if (c[i] !== '[' && c[i] !== '(') return null;
+  if ((c[i] !== '[' && c[i] !== '(') || sinPasos()) return null;
+  if (c[i] === '[' && c[i + 1] === '[') return null;                     // el texto largo de lua
   const cierre = c[i] === '[' ? ']' : ')';
   const partes = [];
   let k = i + 1;
@@ -1464,15 +1508,147 @@ function listaDelCodigo(c, i) {
       else if (')]}'.includes(c[k])) nivel--;
       k++;
     }
-    if (k === desde || k >= c.length) return null;
+    pasosDelCodigo -= k - desde;
+    if (k === desde || k >= c.length || sinPasos()) return null;
     partes.push('$DESCONOCIDO');
   }
   return null;
 }
-// Los textos entre comillas que van pegados a un `|` en un programa de awk: la tubería de awk corre ese comando
-function textosJuntoATuberia(c) {
+// Una lista de R (`c('-S', 'x')`), un texto o una lista desde `i`, o null: { texto, fin }
+function valorDelCodigo(c, i) {
+  if (c[i] === 'c' && c[i + 1] === '(') return listaDelCodigo(c, i + 1);
+  return listaDelCodigo(c, i) || textoDelCodigo(c, i) || objetoDelCodigo(c, i);
+}
+// Los valores que el código le asigna a una variable (`cmd = '…'`, `const args = [ … ]`, `my $cmd = "…"`,
+// `cmd <- "…"`, `c := "…"`, `const c: string = '…'`): el primer texto o la primera lista de cada asignación. Una suma de
+// textos deja sólo el primero, y entonces el comando queda sin el valor que se le suma. Una variable que el código cambia
+// después (`args.push(…)`, `cmd += …`, `cmd[0] = …`) o que alguna vez recibe algo que no es un texto ni una lista no se
+// resuelve: el comando queda como si no se viera. Con más apariciones del nombre que las que se miran, `incompleto`
+const MAX_ASIGNACIONES = 8;
+const MAX_APARICIONES = 256;
+// los métodos que cambian una lista o un texto en su lugar
+const CAMBIAN_LA_VARIABLE = new Set(['append', 'push', 'extend', 'insert', 'unshift', 'splice', 'add', 'update',
+  'concat', 'replace', 'sub', 'gsub', 'chomp', 'strip', 'prepend']);
+function valoresDeVariableDelCodigo(c, nombre) {
   const out = [];
-  for (let i = 0; i < c.length && out.length < MAX_TEXTOS_DEL_CODIGO; i++) {
+  out.incompleto = false;
+  let vistas = 0;
+  for (let k = c.indexOf(nombre); k >= 0; k = c.indexOf(nombre, k + 1)) {
+    if (++vistas > MAX_APARICIONES || sinPasos()) { out.incompleto = true; return out; }
+    pasosDelCodigo -= 32;
+    if (/[\w$@.]/.test(c[k - 1] || '') || /\w/.test(c[k + nombre.length] || '')) continue;
+    let i = k + nombre.length;
+    while (i < c.length && /[ \t]/.test(c[i])) i++;
+    // un cambio en su lugar: `cmd.push(…)`, `cmd[0] = …`, `cmd += …`, `$cmd .= …`, `cmd << …`, `cmd++`
+    if (c[i] === '.') {
+      let m = i + 1;
+      while (m < c.length && /\w/.test(c[m]) && m - i < 32) m++;
+      if (CAMBIAN_LA_VARIABLE.has(c.slice(i + 1, m)) || c[i + 1] === '=') return [];
+    }
+    if (c[i] === '[') {
+      const cierra = c.indexOf(']', i);
+      let m = cierra < 0 ? c.length : cierra + 1;
+      while (m < c.length && /[ \t]/.test(c[m])) m++;
+      if (c[m] === '=' && c[m + 1] !== '=') return [];
+    }
+    if (((c[i] === '+' || c[i] === '-' || c[i] === '<') && c[i + 1] === c[i]) || ('+-*|&'.includes(c[i]) && c[i + 1] === '=')) return [];
+    // el tipo de typescript delante del `=`: `c: string = …`
+    if (c[i] === ':' && c[i + 1] !== '=') {
+      let m = i + 1;
+      while (m < c.length && m - i < 40 && /[\w\s<>[\]|.]/.test(c[m])) m++;
+      if (c[m] === '=') i = m;
+    }
+    if (c[i] === '=' && c[i + 1] !== '=' && c[i + 1] !== '>' && c[i - 1] !== '!') i += 1;
+    else if ((c[i] === '<' && c[i + 1] === '-') || (c[i] === ':' && c[i + 1] === '=')) i += 2;
+    else continue;
+    while (i < c.length && /[ \t]/.test(c[i])) i++;
+    const v = valorDelCodigo(c, i);
+    if (!v || !v.texto.trim()) return [];
+    if (out.length >= MAX_ASIGNACIONES) return [];
+    out.push(v.texto);
+  }
+  return out;
+}
+// El nombre de variable que empieza en `i` (`cmd`, `$cmd`, `@args`, también usado en una expresión: `cmd.split()`,
+// `cmd + ''`), o null. Un texto que es sólo la variable (`"$c"`, `"${c}"` de perl) también la nombra
+function variableDelCodigo(c, i) {
+  const t = textoDelCodigo(c, i);
+  if (t) {
+    const v = /^\$\{?([A-Za-z_]\w{0,63})\}?$/.exec(t.texto);
+    return v ? `$${v[1]}` : null;
+  }
+  let j = i;
+  if (c[j] === '$' || c[j] === '@') j++;
+  if (!/[A-Za-z_]/.test(c[j] || '')) return null;
+  while (j < c.length && /\w/.test(c[j]) && j - i < 64) j++;
+  let k = j;
+  while (k < c.length && /\s/.test(c[k])) k++;
+  // una llamada (`build(…)`) no es la variable
+  return c[k] === '(' ? null : c.slice(i, j);
+}
+// Lo que lleva un objeto de opciones (`{ cmd: [ … ] }`, `{ args: [ … ] }`, `{"command": "…"}`) desde `i`: sus listas y
+// textos de esas claves, unidos con blancos, o null
+const CLAVES_DE_COMANDO = ['cmd', 'args', 'command', 'argv'];
+function objetoDelCodigo(c, i) {
+  if (c[i] !== '{' || sinPasos()) return null;
+  let nivel = 0;
+  let fin = i;
+  for (; fin < c.length && fin - i < 4096; fin++) {
+    if (c[fin] === '{') nivel++;
+    else if (c[fin] === '}') { nivel -= 1; if (nivel === 0) break; }
+  }
+  pasosDelCodigo -= fin - i;
+  const cuerpo = c.slice(i, fin + 1);
+  const partes = [];
+  for (const clave of CLAVES_DE_COMANDO) {
+    for (let k = cuerpo.indexOf(clave); k >= 0 && !sinPasos(); k = cuerpo.indexOf(clave, k + 1)) {
+      pasosDelCodigo -= 16;
+      if (/\w/.test(cuerpo[k - 1] || '') || /\w/.test(cuerpo[k + clave.length] || '')) continue;
+      let j = k + clave.length;
+      if (cuerpo[j] === '\x22' || cuerpo[j] === '\x27') j++;
+      while (j < cuerpo.length && /\s/.test(cuerpo[j])) j++;
+      if (cuerpo[j] !== ':') continue;
+      j++;
+      while (j < cuerpo.length && /\s/.test(cuerpo[j])) j++;
+      const v = valorDelCodigo(cuerpo, j);
+      if (v && v.texto.trim()) partes.push(v.texto);
+      else {
+        const nombre = variableDelCodigo(cuerpo, j);
+        if (nombre) partes.push(...valoresDeVariableDelCodigo(c, nombre));
+      }
+    }
+  }
+  return partes.length ? { texto: partes.join(' '), fin: fin + 1 } : null;
+}
+// Los textos entre comillas que van pegados a un `|` en un programa de awk: la tubería de awk corre ese comando. Una
+// variable pegada al `|` (`c | getline`, `print x | c`) corre el texto que el programa le asigna
+const PALABRAS_DE_AWK = new Set(['getline', 'print', 'printf', 'close', 'while', 'if', 'for', 'in', 'BEGIN', 'END']);
+function textosJuntoATuberia(codigo) {
+  return conPasos(() => textosJuntoATuberiaSinTope(String(codigo)));
+}
+function textosJuntoATuberiaSinTope(c) {
+  const out = [];
+  out.incompleto = false;
+  for (let i = 0; i < c.length && out.length < MAX_TEXTOS_DEL_CODIGO && !sinPasos(); i++) {
+    if (c[i] === '|' && c[i + 1] !== '|' && c[i - 1] !== '|') {
+      let a = i - 1;
+      while (a >= 0 && /\s/.test(c[a])) a--;
+      // `(c) | getline`: el nombre entre paréntesis
+      if (c[a] === ')') { a--; while (a >= 0 && /\s/.test(c[a])) a--; }
+      let ini = a;
+      while (ini >= 0 && /\w/.test(c[ini]) && a - ini < 64) ini--;
+      let d = i + 1;
+      while (d < c.length && /\s/.test(c[d])) d++;
+      let finD = d;
+      while (finD < c.length && /\w/.test(c[finD]) && finD - d < 64) finD++;
+      for (const nombre of [c.slice(ini + 1, a + 1), c.slice(d, finD)]) {
+        if (!/^[A-Za-z_]\w*$/.test(nombre) || PALABRAS_DE_AWK.has(nombre)) continue;
+        const valores = valoresDeVariableDelCodigo(c, nombre);
+        if (valores.incompleto) out.incompleto = true;
+        out.push(...valores);
+      }
+      continue;
+    }
     if (c[i] !== '"') continue;
     const t = textoDelCodigo(c, i);
     if (!t) break;
@@ -1485,18 +1661,41 @@ function textosJuntoATuberia(c) {
   }
   return out;
 }
+// Los textos entre comillas invertidas del código: en ruby, perl, php y julia corren un comando, y en javascript el `$`
+// pegado (`` $`…` ``) es el shell de bun o de zx
+// Se toman sólo los que nombran un cliente de base o un programa que corre otro: un texto de javascript (`${a}-${b}`) no
+// es un comando, y contarlo llenaba el tope de textos y volvía opaco un código común
+const CORREN_TEXTO_DE_COMANDO = /(?:^|[\s;|&(])(?:sudo|env|ssh|eval|bash|sh|zsh|pwsh|powershell|python3?|node|perl|ruby|cmd)(?:\s|$)/;
+function textosEntreComillasInvertidas(c) {
+  const out = [];
+  out.incompleto = false;
+  for (let i = c.indexOf('\x60'); i >= 0; i = c.indexOf('\x60', i + 1)) {
+    const t = textoDelCodigo(c, i);
+    if (!t) break;
+    i = t.fin - 1;
+    const sinBarras = t.texto.replace(/\\/g, '');
+    if (!NOMBRA_CLIENTE.test(sinBarras) && !CORREN_TEXTO_DE_COMANDO.test(sinBarras)) continue;
+    if (out.length >= MAX_TEXTOS_DEL_CODIGO) { out.incompleto = true; break; }
+    out.push(t.texto);
+  }
+  return out;
+}
 function comandosDelCodigo(codigo) {
+  return conPasos(() => comandosDelCodigoSinTope(codigo));
+}
+function comandosDelCodigoSinTope(codigo) {
   const c = String(codigo);
   const out = [];
   out.incompleto = false;
   for (const nombre of LLAMADAS_AL_SHELL) {
     for (let k = c.indexOf(nombre); k >= 0; k = c.indexOf(nombre, k + 1)) {
       if (out.length >= MAX_TEXTOS_DEL_CODIGO) { out.incompleto = true; break; }
+      if (sinPasos() || vencido()) { out.incompleto = true; return out; }
       if (/[\w$]/.test(c[k - 1] || '') || /[\w$]/.test(c[k + nombre.length] || '')) continue;
       let i = k + nombre.length;
       while (i < c.length && /\s/.test(c[i])) i++;
       const abre = c[i];
-      if (CON_PARENTESIS.has(nombre) && abre !== '(') continue;
+      if (CON_PARENTESIS.has(nombre) && abre !== '(' && abre !== '\x22' && abre !== '\x27') continue;
       // `qx(…)`, `qx{…}`, `%x(…)`: el comando va entre esos signos
       if ((nombre === 'qx' || nombre === '%x') && /[({[<]/.test(abre)) {
         const cierra = { '(': ')', '{': '}', '[': ']', '<': '>' }[abre];
@@ -1509,12 +1708,20 @@ function comandosDelCodigo(codigo) {
       // un nombre de argumento delante (`args=`, `cmd=`, `command:`)
       const conNombre = /^[A-Za-z_]\w*\s*[=:](?!=)/.exec(c.slice(i, i + 40));
       if (conNombre) { i += conNombre[0].length; while (i < c.length && /\s/.test(c[i])) i++; }
-      const lista = listaDelCodigo(c, i);
+      const lista = (textoDelCodigo(c, i) ? null : valorDelCodigo(c, i)) || objetoDelCodigo(c, i);
       if (lista) { if (lista.texto.trim()) out.push(lista.texto); continue; }
       // `os.spawnlp(os.P_WAIT, 'sqlcmd', …)`: un modo delante del programa
       if (/^spawn[lv]/.test(nombre) && !textoDelCodigo(c, i)) {
         const coma = c.indexOf(',', i);
         if (coma > i && coma - i < 40) { i = coma + 1; while (i < c.length && /\s/.test(c[i])) i++; }
+      }
+      // el comando guardado antes en una variable (`cmd = '…'; os.system(cmd)`): lo que el código le asigna
+      const variable = variableDelCodigo(c, i);
+      if (variable) {
+        const valores = valoresDeVariableDelCodigo(c, variable);
+        if (valores.incompleto) out.incompleto = true;
+        out.push(...valores);
+        continue;
       }
       const t = textoDelCodigo(c, i);
       if (!t || !t.texto.trim()) continue;
@@ -1528,15 +1735,30 @@ function comandosDelCodigo(codigo) {
         if (c[k2] !== ',') break;
         k2++;
         while (k2 < c.length && /\s/.test(c[k2])) k2++;
-        const lista2 = listaDelCodigo(c, k2);
+        const lista2 = (textoDelCodigo(c, k2) ? null : valorDelCodigo(c, k2)) || objetoDelCodigo(c, k2);
         if (lista2) { palabrasJuntas.push(lista2.texto); break; }
         const t2 = textoDelCodigo(c, k2);
+        const variable2 = variableDelCodigo(c, k2);
+        if (variable2) {
+          // lo que resuelve la variable se lee además, aparte: el programa solo se sigue juzgando como siempre, porque
+          // el nombre pudo ligarse a otro valor (un parámetro de función, un `for … of`) que este recorrido no sigue
+          const valores = valoresDeVariableDelCodigo(c, variable2);
+          if (valores.incompleto) out.incompleto = true;
+          for (const v of valores) out.push(`${palabrasJuntas.join(' ')} ${v}`);
+          break;
+        }
         if (!t2) break;
         palabrasJuntas.push(t2.texto);
         j = t2.fin;
       }
       out.push(palabrasJuntas.join(' '));
     }
+  }
+  const invertidas = textosEntreComillasInvertidas(c);
+  if (invertidas.incompleto) out.incompleto = true;
+  for (const pasado of invertidas) {
+    if (out.length >= 2 * MAX_TEXTOS_DEL_CODIGO) { out.incompleto = true; break; }
+    out.push(pasado);
   }
   return out;
 }
@@ -1630,6 +1852,16 @@ function comandosQuePasaAOtroPrograma(t) {
       const v = valorDeOpcion(r, 2, 'c', []);
       if (v !== null) out.push(v);
       else if (r.length > 2) out.push(r.slice(2).join(' '));
+    } else if (prog === 'expect') {
+      // el programa de `-c` va entero aunque no lleve blancos (`expect -c spawn\ …`)
+      const v = valorDeOpcion(r, 1, 'c', [], { pegado: false, soloOpciones: true });
+      if (v !== null) out.push(tclComoShell(v));
+      for (const w of r.slice(1)) if (/\s/.test(String(w))) out.push(String(w));
+    } else if (prog === 'send' || prog === 'exp_send') {
+      // lo que expect escribe en el programa que abrió (un shell, un ssh): el fin de renglón `\r` o `\n` es un Enter
+      let i = 1;
+      while (i < r.length && /^-/.test(String(r[i]))) { if (String(r[i]) === '--') { i++; break; } i += String(r[i]) === '-i' ? 2 : 1; }
+      for (const w of r.slice(i)) out.push(String(w).split('\\r').join(' ').split('\\n').join(' '));
     } else if (LANZADORES_DE_TEXTO.has(prog)) {
       for (const w of r.slice(1)) if (/\s/.test(String(w))) out.push(String(w));
     } else if (prog === 'wsl') {
@@ -1662,6 +1894,81 @@ function comandosQuePasaAOtroPrograma(t) {
     if (v !== null) out.push(v);
   }
   return out;
+}
+
+// Los programas que corren el que les sigue tal cual (`sudo bash <(…)`, `env bash <(…)`)
+const ENVOLTORIOS_DE_GUION = new Set(['sudo', 'doas', 'env', 'command', 'exec', 'builtin', 'nice', 'nohup', 'time', 'stdbuf',
+  'setsid', 'ionice', 'caffeinate']);
+// Un programa de expect (Tcl) con sus llaves como comillas (`spawn {sqlcmd} -S …`, `send {…}`), para leerlo como shell.
+// Si ya trae comillas simples, queda como está
+const tclComoShell = (texto) => {
+  const v = String(texto);
+  return v.includes('\x27') ? v : v.split('{').join('\x27').split('}').join('\x27');
+};
+// Una palabra escrita para que el shell la lea entera (entre comillas simples si hace falta)
+const citarParaShell = (w) => {
+  const q = '\x27';
+  return /^[\w@%+=:,./-]+$/.test(String(w)) ? String(w) : q + String(w).split(q).join(q + '\\' + q + q) + q;
+};
+// Las opciones de deno que llevan su valor aparte
+const DENO_CON_VALOR = new Set(['--ext', '--location', '--seed', '--v8-flags', '--import-map', '--config', '-c', '--lock',
+  '--env-file', '--inspect-wait']);
+// Las claves de la configuración de git cuyo valor es un comando que git le pasa al shell
+const GIT_CLAVES_QUE_CORREN = new Set(['core.pager', 'core.editor', 'core.sshcommand', 'core.fsmonitor', 'core.askpass',
+  'sequence.editor', 'diff.external', 'gpg.program', 'gpg.ssh.program', 'gpg.x509.program', 'credential.helper',
+  'sendemail.sendmailcmd', 'sendemail.smtpserver', 'web.browser', 'merge.tool', 'mergetool.cmd', 'difftool.cmd',
+  'uploadpack.packobjectshook']);
+// Las opciones de `git config` que llevan su valor aparte (el archivo, el blob, el tipo…)
+const GIT_CONFIG_CON_VALOR = new Set(['-f', '--file', '--blob', '--type', '--default', '--comment', '--value', '--url']);
+// La última parte de una clave de git cuyo valor es un comando o un programa (`credential.<url>.helper`,
+// `gpg.<formato>.program`, `mergetool.<x>.path`, `browser.<x>.cmd`, `filter.<x>.clean`, `submodule.<x>.update`)
+const GIT_ULTIMAS_QUE_CORREN = new Set(['helper', 'program', 'path', 'cmd', 'command', 'update', 'clean', 'smudge',
+  'process', 'textconv', 'driver', 'gitproxy', 'sshcommand', 'pager', 'editor', 'askpass', 'fsmonitor', 'external',
+  'browser', 'receivepack', 'uploadpack', 'proxycommand']);
+/** El comando que corre una clave de la configuración de git con ese valor, o null si no corre ninguno. */
+function comandoDeConfiguracionDeGit(clave, valor) {
+  const k = String(clave).toLowerCase();
+  const v = String(valor).trimStart();
+  if (k.startsWith('alias.')) return v[0] === '!' ? v.slice(1) : null;
+  if (GIT_CLAVES_QUE_CORREN.has(k) || k.startsWith('pager.')) return v[0] === '!' ? v.slice(1) : v;
+  const partes = k.split('.');
+  if (partes.length >= 2 && GIT_ULTIMAS_QUE_CORREN.has(partes[partes.length - 1])) return v[0] === '!' ? v.slice(1) : v;
+  return null;
+}
+
+/**
+ * Lo que corre un `xargs` (o un `parallel`) que está en `t[i]`: las palabras del programa, si reemplaza un marcador con lo
+ * que recibe (`-I {}`, `--replace`; en parallel, un `{}` escrito) y si lee de un archivo (`-a`) en lugar de la entrada.
+ * @returns {{ resto: string[], reemplaza: boolean, archivo: boolean }}
+ */
+function loQueCorreXargs(t, i) {
+  const prog = nombreDePrograma(t[i]);
+  let reemplaza = false;
+  let marcador = '{}';
+  let archivo = false;
+  let k = i + 1;
+  while (k < t.length && /^-/.test(String(t[k]))) {
+    const w = String(t[k]);
+    if (w === '--') { k++; break; }
+    if (/^-[IJ]$/.test(w)) { reemplaza = true; marcador = String(t[k + 1] === undefined ? '{}' : t[k + 1]); k += 2; continue; }
+    if (/^-[IJ]./.test(w)) { reemplaza = true; marcador = w.slice(2); k++; continue; }
+    if (/^-i/.test(w)) { reemplaza = true; marcador = w.length > 2 ? w.slice(2) : '{}'; k++; continue; }
+    if (/^-a/.test(w)) archivo = true;
+    if (w.startsWith('--')) {
+      // las largas de GNU, también abreviadas mientras no sean ambiguas (`--max-a 2`)
+      const [nombre, pegado] = w.slice(2).split('=');
+      const exacta = Object.prototype.hasOwnProperty.call(XARGS_LARGAS, nombre) ? [nombre] : [];
+      const largas = exacta.length ? exacta : Object.keys(XARGS_LARGAS).filter((x) => x.startsWith(nombre));
+      if (largas.length === 1 && largas[0] === 'replace') { reemplaza = true; marcador = pegado || '{}'; }
+      if (largas.length === 1 && largas[0] === 'arg-file') archivo = true;
+      k += largas.length === 1 && XARGS_LARGAS[largas[0]] && pegado === undefined ? 2 : 1;
+      continue;
+    }
+    k += XARGS_CON_ARGUMENTO.test(w) ? 2 : 1;
+  }
+  const resto = t.slice(k).map(String);
+  if (prog === 'parallel' && resto.some((w) => /\{[^\s{}]*\}/.test(w))) reemplaza = true;
+  return { resto, reemplaza, marcador, archivo };
 }
 
 /**
@@ -1705,16 +2012,48 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
     const tl = tokensDeSegmento(linea.split(/[;&|]/).pop() || '', tokens, PREFIJOS);
     const progH = tl.length ? basename(tl[0]).toLowerCase().replace(/\.exe$/, '') : '';
     agregar(h.cuerpo, shell, !shell && heredocSoloAArchivo(cmd, h.indice, partes, tokens, PREFIJOS, vars, expandir), false,
-      !shell && (Boolean(INTERPRETES[progH]) || CORRE_ARCHIVO.has(progH)));
+      !shell && (Boolean(INTERPRETES[progH]) || CORRE_ARCHIVO.has(progH) || (tl.length > 0 && interpreteQueLeeLaEntrada(tl))));
     if (progH === 'osascript') { const e = out.find((y) => y.texto === h.cuerpo); if (e) e.osascript = true; }
   }
 
+  // Una palabra sin comillas con blancos escapados (`bash -c sqlcmd\ -S\ <servidor>`) le llega al programa sin las barras:
+  // se lee también así, como algo que corre en otro lado (sus escrituras no se juzgan)
+  const agregarSinBarras = (v, codigo = false) => {
+    const s = String(v);
+    if (!/\\\s/.test(s)) return;
+    const limpio = desescapar(s);
+    agregar(limpio, false, false, false, codigo);
+    const e = out.find((y) => y.texto === limpio);
+    if (e && !codigo) e.pasado = true;
+  };
+  // `alias x='<comando>'`: el shell corre ese texto donde el mismo comando escribe `x`, con lo que le sigue. Se lee ahí,
+  // con sus argumentos (`alias s=sqlcmd; s -S <servidor>`); un alias que no se usa no corre nada
+  const porAlias = (partesX, local) => {
+    const alias = new Map();
+    for (const { texto } of partesX) {
+      const t = tokensDeSegmento(texto, tokens, PREFIJOS);
+      if (!t.length) continue;
+      if (nombreDePrograma(t[0]) === 'alias') {
+        for (const w of t.slice(1)) {
+          const k = String(w).indexOf('=');
+          if (k > 0) alias.set(String(w).slice(0, k), String(w).slice(k + 1));
+        }
+        continue;
+      }
+      if (!alias.has(String(t[0]))) continue;
+      const v = alias.get(String(t[0]));
+      if (soloExpansiones(v)) continue;
+      const usado = [v, ...t.slice(1).map(citarParaShell)].join(' ');
+      agregar(usado, local);
+      agregarSinBarras(usado);
+    }
+  };
   // Lo que un tramo corre escondido en un argumento. `local`: el tramo corre en esta máquina (no del otro lado de un ssh
   // ni en un contenedor), y entonces lo que le pasa a un shell son comandos de esta máquina. Devuelve true para `eval`
   const extraer = (t, local) => {
     const prog = basename(t[0]);
     // (b) `eval …`: todo lo que sigue es un comando
-    if (prog === 'eval') { agregar(t.slice(1).join(' '), local); return true; }
+    if (prog === 'eval') { agregar(t.slice(1).join(' '), local); agregarSinBarras(t.slice(1).join(' ')); return true; }
     // (c) el argumento del intérprete (`bash -c '…'`, `python3 -c '…'`, `node -e '…'`)
     // en Windows el intérprete lleva `.exe` (`pwsh.exe`, `powershell.exe`), y PowerShell no distingue mayúsculas en sus
     // banderas (`-command`)
@@ -1728,24 +2067,106 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
         // no se puede ver qué corre, y eso NO es lo mismo que «lo vi y no había nada».
         if (t[i + 1] === undefined || NO_LITERAL.test(t[i + 1])) { opaco = true; continue; }
         agregar(t[i + 1], local && ES_SHELL.has(prog), false, esPs, !ES_SHELL.has(prog) && !esPs);
+        agregarSinBarras(t[i + 1], !ES_SHELL.has(prog) && !esPs);
       }
     }
     // el `-c` junto con otras letras (`bash -lc`, `sh -ce`) o detrás de opciones con valor (`bash -o pipefail -c`)
     if (SHELLS_CON_C.has(progN)) {
       const v = comandoDeShell(t, 0);
       if (v !== null && NO_LITERAL.test(v)) opaco = true;
-      else if (v !== null) agregar(v, local && ES_SHELL.has(prog));
+      else if (v !== null) {
+        agregar(v, local && ES_SHELL.has(prog));
+        agregarSinBarras(v);
+        // las palabras de después del texto son sus posiciones (`bash -c '… "$@"' _ -S <servidor>`): se leen como un
+        // `set --` delante del texto
+        let j = 1;
+        while (j < t.length && String(t[j]) !== v) j++;
+        const posiciones = t.slice(j + 2).map(String);
+        if (posiciones.length && /\$\{?(?:[@*1-9]|argv)/.test(v)) {
+          agregar(`set -- ${posiciones.map(citarParaShell).join(' ')}\n${v}`, local && ES_SHELL.has(prog));
+        }
+      }
     }
     // el programa de awk (`awk 'BEGIN{system("…")}'`): lo que le pasa al shell
     if (/^[gmn]?awk$/.test(progN)) {
       let i = 1;
-      while (i < t.length && /^-/.test(String(t[i]))) i += /^-[Fvfi]$/.test(String(t[i])) ? 2 : 1;
+      // las variables de `-v x=…` entran al programa como si las asignara él (`-v c='…'` y después `c | getline`)
+      let asignadas = '';
+      while (i < t.length && /^-/.test(String(t[i]))) {
+        const w = String(t[i]);
+        const v = w === '-v' || w === '--assign' ? t[i + 1] : (w.startsWith('-v') && w.length > 2 ? w.slice(2) : null);
+        const k = v === null || v === undefined ? -1 : String(v).indexOf('=');
+        if (k > 0) asignadas += `${String(v).slice(0, k)} = "${String(v).slice(k + 1).replace(/[\\"]/g, '\\$&')}"\n`;
+        i += /^-[Fvfi]$|^--assign$/.test(w) ? 2 : 1;
+      }
+      // y las de `x=…` entre los archivos, detrás del programa
+      for (const w of t.slice(i + 1).map(String)) {
+        const k = w.indexOf('=');
+        if (k > 0 && /^[A-Za-z_]\w*$/.test(w.slice(0, k))) asignadas += `${w.slice(0, k)} = "${w.slice(k + 1).replace(/[\\"]/g, '\\$&')}"\n`;
+      }
       if (i < t.length) {
-        const delCodigo = comandosDelCodigo(t[i]);
+        const programa = asignadas + String(t[i]);
+        const delCodigo = comandosDelCodigo(programa);
         if (delCodigo.incompleto) opaco = true;
         for (const pasado of delCodigo) agregar(pasado, false);
         // la salida o la entrada por tubería de awk (`print … | "cmd"`, `"cmd" | getline`): cada texto junto a un `|`
-        for (const pasado of textosJuntoATuberia(String(t[i]))) agregar(pasado, false);
+        const enTuberia = textosJuntoATuberia(programa);
+        if (enTuberia.incompleto) opaco = true;
+        for (const pasado of enTuberia) agregar(pasado, false);
+      }
+    }
+    // `deno eval '…'`: el código va en el subcomando, con sus opciones delante o detrás
+    if (progN === 'deno') {
+      // las opciones con su valor aparte (`--ext ts`)
+      const saltarOpciones = (k) => {
+        while (k < t.length && /^-/.test(String(t[k]))) k += DENO_CON_VALOR.has(String(t[k])) ? 2 : 1;
+        return k;
+      };
+      let i = saltarOpciones(1);
+      if (String(t[i]) === 'eval') {
+        i = saltarOpciones(i + 1);
+        if (t[i] === undefined || NO_LITERAL.test(t[i])) opaco = true;
+        else agregar(t[i], false, false, false, true);
+      }
+    }
+    // `trap '<comando>' EXIT`: el shell corre ese texto cuando llega la señal, y EXIT llega al terminar
+    if (progN === 'trap') {
+      const i = String(t[1]) === '--' ? 2 : 1;
+      if (t[i] !== undefined && t[i + 1] !== undefined && !/^-[lp]$/.test(String(t[i]))) {
+        // sólo una variable (`trap "$LIMPIAR" EXIT`): no se ve, como lo que entra por una tubería desde un archivo
+        if (!soloExpansiones(t[i])) { agregar(t[i], local); agregarSinBarras(t[i]); }
+      }
+    }
+    // la configuración de git que corre un comando en esta máquina: el alias que empieza con `!`
+    // (`git -c alias.x='!<comando>' x`), el paginador, el editor, el comando de ssh, los filtros y los programas de diff.
+    // Con `-c` vale para ese comando; con `git config <clave> <valor>`, para los que siguen
+    if (progN === 'git') {
+      const juzgar = (clave, valor) => {
+        const texto = comandoDeConfiguracionDeGit(clave, valor);
+        if (texto !== null && !soloExpansiones(texto)) { agregar(texto, local); agregarSinBarras(texto); }
+      };
+      for (let i = 1; i < t.length; i++) {
+        const w = String(t[i]);
+        const valor = w === '-c' ? t[i + 1] : (w.startsWith('-c') && w.length > 2 && !w.startsWith('--') ? w.slice(2) : null);
+        if (valor === null || valor === undefined) continue;
+        const k = String(valor).indexOf('=');
+        if (k <= 0) continue;
+        juzgar(String(valor).slice(0, k), String(valor).slice(k + 1));
+        // sin comillas y con barras (`alias.x=\!<comando>\ …`): como lo deja el shell
+        if (String(valor).includes('\\')) {
+          const d = desescapar(String(valor));
+          juzgar(d.slice(0, d.indexOf('=')), d.slice(d.indexOf('=') + 1));
+        }
+      }
+      const iConfig = t.findIndex((x, n) => n > 0 && String(x) === 'config');
+      if (iConfig > 0) {
+        const resto = [];
+        const palabras = t.slice(iConfig + 1).map(String);
+        for (let n = 0; n < palabras.length; n++) {
+          if (GIT_CONFIG_CON_VALOR.has(palabras[n])) { n++; continue; }
+          if (!palabras[n].startsWith('-')) resto.push(palabras[n]);
+        }
+        if (resto.length >= 2) juzgar(resto[0], resto.slice(1).join(' '));
       }
     }
     // (c2) el comando que este tramo le pasa a otro programa que lo corre: `ssh <host> '<comando>'`, `cmd /c "…"`,
@@ -1758,6 +2179,7 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
       agregar(pasado, false);
       const e = out.find((y) => y.texto === String(pasado));
       if (e) e.pasado = true;
+      agregarSinBarras(pasado);
     }
     return false;
   };
@@ -1907,7 +2329,17 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
       const t2Lex = sinRedirecciones(crudas2);
       const lee2 = sudo2 || (t2.length && leeComandosPorLaEntrada(t2)) || (t2Prefijo.length > 0 && leeComandosPorLaEntrada(t2Prefijo))
         || (t2Lex.length > 0 && leeComandosPorLaEntrada(t2Lex));
-      if (!lee2 && !codigo2) continue;
+      // `expect` sin programa escrito lee su programa de la entrada (`echo 'spawn …' | expect`)
+      const args2 = t2.slice(1).map(String);
+      const expect2 = t2.length > 0 && nombreDePrograma(t2[0]) === 'expect'
+        && (args2.some((w) => ARCHIVOS_DE_LA_ENTRADA.has(w)) || !args2.some((w) => !w.startsWith('-') || /^-[A-Za-z]*[cf]$/.test(w)));
+      // `xargs <cliente>` le agrega al cliente las palabras que recibe: con un echo o un printf delante, se ven
+      const iX = t2.findIndex((w) => /^g?xargs$/.test(nombreDePrograma(w)));
+      const porXargs = iX >= 0 ? loQueCorreXargs(t2, iX) : null;
+      const corridoPorXargs = porXargs ? sinEnvoltorios(porXargs.resto) : [];
+      const xargs2 = Boolean(porXargs && !porXargs.reemplaza && !porXargs.archivo && corridoPorXargs.length
+        && nombreDeClienteEn(corridoPorXargs[0]) !== null);
+      if (!lee2 && !codigo2 && !expect2 && !xargs2) continue;
       const p1 = tkLex.length ? nombreDePrograma(tkLex[0]) : (tk.length ? nombreDePrograma(tk[0]) : '');
       const aEstaMaquina = local && (sudo2 || (t2.length > 0 && ES_SHELL.has(nombreDePrograma(t2[0]))));
       if (p1 === 'echo' || p1 === 'printf') {
@@ -1926,13 +2358,81 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
         // los escapes (`\x71`, `\161`, `\040`, `\t`) se resuelven: echo de zsh y `echo -e` los resuelven, printf siempre
         const resolver = (x) => { try { return spEntrada.decodeAnsiC(String(x)); } catch { return String(x); } };
         const texto1 = p1 === 'printf' && args.length ? printfOutput(resolver(args[0]), args.slice(1).map(String)) : args.map(resolver).join(' ');
-        if (codigo2) { for (const pasado of comandosDelCodigo(texto1)) agregar(pasado, false); }
+        if (xargs2) {
+          agregar(`${porXargs.resto.map(citarParaShell).join(' ')} ${texto1.split('\n').join(' ')}`, false);
+        } else if (codigo2) { for (const pasado of comandosDelCodigo(texto1)) agregar(pasado, false); }
         else if (soloExpansiones(texto1)) { if (aEstaMaquina) opaco = true; }
+        else if (expect2 && !lee2) {
+          const tcl = tclComoShell(texto1);
+          agregar(tcl, false);
+          const e = out.find((y) => y.texto === tcl);
+          if (e) e.pasado = true;
+        }
         else agregar(texto1, aEstaMaquina);
       }
     }
   };
+  // (c5) una sustitución de proceso. La de entrada que un shell o un intérprete corre como su guion (`bash <(echo '…')`,
+  // `source <(…)`, `sudo bash <(…)`, la de zsh `bash =(…)`) o que le llega por `<` a algo que lee comandos de la entrada
+  // (`bash < <(…)`, `ssh h < <(…)`), y la de salida que recibe lo que escribe el tramo (`echo '…' > >(bash)`): se lee
+  // como la tubería que hace lo mismo (`echo '…' | bash`), cada tramo de adentro por separado
+  const porSustitucionDeProceso = (texto, local) => {
+    let segs;
+    try { segs = spEntrada.lex(String(texto), { keepSubst: true }); } catch { return; }
+    const sustitucionEn = (raw, signos) => (signos.includes(raw.slice(0, 2)) && raw.endsWith(')') ? raw.slice(2, -1) : null);
+    for (const { texto: seg } of segs) {
+      if (!/[<>=]\(/.test(seg)) continue;
+      let palabras;
+      try { palabras = spEntrada.lexWords(seg); } catch { continue; }
+      // las palabras del tramo sin las redirecciones ni sus destinos
+      const sinRedir = [];
+      for (let n = 0; n < palabras.length; n++) {
+        if (palabras[n].type === 'redir') { n++; continue; }
+        sinRedir.push(palabras[n].raw);
+      }
+      const resto = sinRedir.join(' ');
+      for (let n = 0; n < palabras.length; n++) {
+        const x = palabras[n];
+        if (x.type !== 'redir' || !palabras[n + 1]) continue;
+        const destino = palabras[n + 1].raw;
+        const entra = x.op === '<' ? sustitucionEn(destino, ['<(']) : null;
+        const sale = /^>/.test(x.op || '') ? sustitucionEn(destino, ['>(']) : null;
+        if (entra !== null) for (const { texto: t1 } of spEntrada.segmentos(entra)) entradas([{ texto: t1, sep: '|' }, { texto: resto, sep: '' }], local);
+        if (sale !== null) entradas([{ texto: resto, sep: '|' }, { texto: sale, sep: '' }], local);
+      }
+      // la sustitución como guion: el programa, detrás de sudo, env y compañía, y su primer argumento que no es opción
+      let prog = null;
+      let envoltorio = false;
+      let saltar = false;
+      let guion = null;
+      for (let n = 0; n < palabras.length; n++) {
+        const x = palabras[n];
+        if (x.type === 'redir') { n++; continue; }
+        const leida = String(tokens(x.raw)[0] || '');
+        if (prog === null) {
+          if (ASIGNACION.test(leida) || (envoltorio && leida.startsWith('-'))) continue;
+          const p = nombreDePrograma(leida);
+          if (ENVOLTORIOS_DE_GUION.has(p)) { envoltorio = true; continue; }
+          prog = p;
+          continue;
+        }
+        if (saltar) { saltar = false; continue; }
+        const sustitucion = sustitucionEn(x.raw, ['<(', '=(']);
+        if (sustitucion !== null) { guion = sustitucion; break; }
+        // con `-c` (o `-e`) el programa va en línea, y la sustitución es un argumento suyo
+        const enLinea = SHELLS_CON_C.has(prog) ? /^-[A-Za-z]*c/.test(leida) : /^-[A-Za-z]*[ce]$/.test(leida);
+        if (enLinea || !/^[-+]/.test(leida)) break;
+        if (/^[-+][oO]$/.test(leida)) saltar = true;
+      }
+      if (!guion || prog === null) continue;
+      const esShell = SHELLS_CON_C.has(prog) || prog === 'source' || prog === '.';
+      if (!esShell && !INTERPRETES_DE_LA_ENTRADA.has(prog)) continue;
+      for (const { texto: t1 } of spEntrada.segmentos(guion)) entradas([{ texto: t1, sep: '|' }, { texto: esShell ? 'bash' : prog, sep: '' }], local);
+    }
+  };
   entradas(partes, true);
+  porSustitucionDeProceso(cmd, true);
+  porAlias(partes, true);
   // (c3) lo escondido adentro de lo escondido: `bash -c "bash -c '…'"`, `ssh <host> "bash -c '…'"`, `eval "ssh …"`,
   // un heredoc a un shell con un `bash -c` adentro. Sin esto, el segundo nivel pasa sin leerse. La lista
   // crece mientras se recorre; con más de MAX_ANIDADOS textos, lo que queda es opaco
@@ -1955,6 +2455,8 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
       if (t.length) extraer(t, x.shell);
     }
     entradas(partesEscondidas, x.shell);
+    porSustitucionDeProceso(x.texto, x.shell);
+    porAlias(partesEscondidas, x.shell);
   }
   // (e) lo que el comando corre y ya vivía en el disco: guiones, `npm run`, `make`; también desde `bash -c`, `eval` o un
   // heredoc que alimenta un shell
@@ -1990,7 +2492,7 @@ const MAX_INCLUDES_DE_MAKE = 256;           // nombres distintos de `include` qu
 
 /** El nombre con que se reconoce un programa: sin ruta ni `.exe`, y sin la versión de `python3.12` o `node22`. */
 const nombreDePrograma = (tok) => basename(sinComillas(tok)).toLowerCase().replace(/\.exe$/, '')
-  .replace(/^python[\d.]*$/, 'python3').replace(/^(ruby|perl|php|node)[\d.]+$/, '$1');
+  .replace(/^python[\d.]*$/, 'python3').replace(/^(ruby|perl|php|node)[\d.]+$/, '$1').replace(/^(lua|luajit)-?[\d.]+$/, '$1');
 
 /** Las palabras desde el programa de verdad: saltea asignaciones y envoltorios (`/usr/bin/env`, `caffeinate -i`, `xargs`). */
 function sinEnvoltorios(palabras) {
@@ -2971,7 +3473,16 @@ function escrituraProtegida(cmd, payload) {
    */
   const RAICES_TEMPORALES = ['/tmp/', '/private/tmp/', '/var/folders/', '/private/var/folders/'];
   const casas = [home, (() => { try { return fs.realpathSync(home); } catch { return null; } })()].filter(Boolean);
+  // Un comando que además crea enlaces, mueve o borra puede cambiar una carpeta del camino por un enlace a un repo o a la
+  // casa después de que el freno la miró (`rm -r lab/repo && ln -s <repo> lab/repo && cp … lab/repo/.tycon/…`): con
+  // uno así, ni la casa de prueba ni el laboratorio cuentan, y el nombre se juzga como en cualquier otro lado.
+  // `cp` con cualquier opción también: `-R` o `-a` copian un enlace como enlace
+  const CAMBIA_CARPETAS = /(?:^|[\s;&|(`{!])(?:[^\s/]*\/)*(?:(?:g?ln|g?mv|g?rm|rmdir|unlink|rsync|install|ditto)(?=\s|$|[;&|)])|g?cp\s+-)/;
+  const cambiaCarpetas = CAMBIA_CARPETAS.test(String(cmd));
   const enCasaDePrueba = (p, cwd) => {
+    if (cambiaCarpetas) return false;
+    // `a/../b` se normaliza como texto antes de mirar, y con un enlace en `a` el shell escribe en otro lado
+    if (/(^|\/)\.\.(\/|$)/.test(String(p))) return false;
     const i = partir(conHome(p), cwd);
     if (!i.ruta.startsWith('/') || !sp.patternIsLiteral(i.dir) || !sp.patternIsLiteral(i.base)) return false;
     const ruta = sp.patternToLiteral(i.ruta);
@@ -2983,7 +3494,68 @@ function escrituraProtegida(cmd, payload) {
     const k = comps.findIndex((c) => CARPETAS_PROTEGIDAS.includes(c.toLowerCase()));
     if (k <= 1) return false;
     const duenia = comps.slice(0, k).join('/');
-    try { fs.lstatSync(path.join(duenia, '.git')); return false; } catch (e) { return e && e.code === 'ENOENT'; }
+    // la carpeta dueña ya existe y no es un enlace: una que el mismo comando crea podría ser un enlace a un repo
+    try { const st = fs.lstatSync(duenia); if (!st.isDirectory() || st.isSymbolicLink()) return false; } catch { return false; }
+    // y su ruta real también es de prueba: un enlace más arriba en el camino (en la carpeta temporal, hacia la casa o un
+    // repo) la llevaría a otro lado
+    let real;
+    try { real = fs.realpathSync(duenia); } catch { return false; }
+    if (!RAICES_TEMPORALES.some((r) => `${real}/`.startsWith(r))) return false;
+    if (casas.some((h) => real === h || real.startsWith(`${h}/`))) return false;
+    try { fs.lstatSync(path.join(real, '.git')); return false; } catch (e) { return e && e.code === 'ENOENT'; }
+  };
+  /**
+   * ¿El nombre cae dentro del laboratorio de un cazador del pase (`hunter-lab.js new`)? Ahí arma su repo de prueba con
+   * un catálogo de juguete en `<carpeta temporal>/tycon-lab.<id>/repo/`. Su `repo/` tiene `.git`, así que la regla de la
+   * casa de prueba no lo cubre. Cuenta sólo una ruta escrita entera (sin comodines ni variables) dentro de una carpeta
+   * `tycon-lab.<id>` hija directa de la carpeta de los laboratorios (`/tmp` donde existe, si no la temporal del sistema,
+   * como `hunter-lab.js raizDeLaboratorios`), que es una carpeta propia (no un enlace) con la marca del laboratorio, sin
+   * `..` en lo escrito, con todas las carpetas del camino ya hechas y sin enlaces, y con un `repo/` sin remotos. Fuera de
+   * esa carpeta, el catálogo sigue frenado. Un comando que además crea enlaces, mueve o borra no cuenta
+   * (`CAMBIA_CARPETAS`): el cazador hace eso en un comando aparte.
+   */
+  const MARCA_DEL_LABORATORIO = '.tycon-lab.json';
+  const NOMBRE_DEL_LABORATORIO = /^tycon-lab\.[A-Za-z0-9_-]+$/;
+  const realOnada = (r) => { try { return fs.realpathSync(r); } catch { return null; } };
+  const raicesDeLaboratorios = [...new Set([os.tmpdir(), realOnada(os.tmpdir()), ...(process.platform !== 'win32' ? ['/tmp', realOnada('/tmp')] : [])]
+    .filter(Boolean).map((r) => sp.sinBarrasFinales(r.replace(/\\/g, '/'))))];
+  const enLaboratorioDelPase = (p, cwd) => {
+    if (cambiaCarpetas) return false;
+    // `a/../b` se normaliza como texto antes de mirar, y con un enlace en `a` el shell escribe en otro lado
+    if (/(^|\/)\.\.(\/|$)/.test(String(p))) return false;
+    const i = partir(conHome(p), cwd);
+    if (!i.ruta.startsWith('/') || !sp.patternIsLiteral(i.dir) || !sp.patternIsLiteral(i.base)) return false;
+    const ruta = sp.patternToLiteral(i.ruta);
+    if (!/^[\w/.@+-]+$/.test(ruta) || !/^[\w/.@+~-]+$/.test(String(p))) return false;
+    const raiz = raicesDeLaboratorios.find((r) => ruta.startsWith(`${r}/`));
+    if (!raiz) return false;
+    const resto = ruta.slice(raiz.length + 1).split('/');
+    if (resto.length < 2 || !NOMBRE_DEL_LABORATORIO.test(resto[0]) || resto.includes('..')) return false;
+    const lab = `${raiz}/${resto[0]}`;
+    try {
+      const st = fs.lstatSync(lab);
+      if (!st.isDirectory() || st.isSymbolicLink()) return false;
+      if (typeof process.getuid === 'function' && st.uid !== process.getuid()) return false;
+      if (!fs.lstatSync(path.join(lab, MARCA_DEL_LABORATORIO)).isFile()) return false;
+      if (JSON.parse(fs.readFileSync(path.join(lab, MARCA_DEL_LABORATORIO), 'utf8')).lab !== resto[0]) return false;
+    } catch { return false; }
+    // ningún enlace en el camino: cada carpeta, desde el laboratorio hasta la del nombre, ya existe y es una carpeta (una
+    // que el mismo comando crearía podría ser un enlace); el nombre, si existe, es un archivo
+    let camino = lab;
+    for (const [k, c] of resto.slice(1).entries()) {
+      camino = `${camino}/${c}`;
+      const ultimo = k === resto.length - 2;
+      try {
+        const st = fs.lstatSync(camino);
+        if (st.isSymbolicLink() || (ultimo ? st.isDirectory() : !st.isDirectory())) return false;
+      } catch (e) { if (!(ultimo && e && e.code === 'ENOENT')) return false; }
+    }
+    // el repo del laboratorio no tiene remotos (hunter-lab.js rechaza uno con remoto): un repo de verdad no pasa por acá
+    try {
+      // las secciones de git no distinguen mayúsculas, y un `[include]` puede traer un remoto de otro archivo
+      if (/^\s*\[\s*(?:remote|include|includeif)\b/im.test(fs.readFileSync(path.join(lab, 'repo', '.git', 'config'), 'utf8'))) return false;
+    } catch (e) { if (!(e && e.code === 'ENOENT')) return false; }
+    return true;
   };
   /**
    * El veredicto sobre UN nombre expandido: `archivo` (el catálogo, el índice o la memoria), `carpeta` (una de las dos
@@ -2991,7 +3563,7 @@ function escrituraProtegida(cmd, payload) {
    * `alcance` dice si está en alcance protegido (AC 2) y `literal` si no tiene comodines.
    */
   const veredicto = (p, cwd, indecidible) => {
-    if (!indecidible && enCasaDePrueba(p, cwd)) return null;
+    if (!indecidible && (enCasaDePrueba(p, cwd) || enLaboratorioDelPase(p, cwd))) return null;
     const i = partir(conHome(p), cwd);
     const baseTxt = sp.patternToLiteral(i.base);
     // ningún nombre protegido tiene blancos: un argumento con blancos es un programa o un mensaje, no un nombre
@@ -3128,7 +3700,7 @@ function escrituraProtegida(cmd, payload) {
       if (v.tipo === 'carpeta-indecidible' && BORRAN_O_MUEVEN.has(prog)) return motivoIndecidible(raw, r.reason);
     }
     for (const p of r.patterns) {
-      if (enCasaDePrueba(p, cwd)) continue;
+      if (enCasaDePrueba(p, cwd) || enLaboratorioDelPase(p, cwd)) continue;
       const texto = sp.patternToLiteral(p);
       const m = MENCION_PROTEGIDA.exec(texto);
       // el programa de python o node que sólo lee lo que nombra (sin abrir para escribir, borrar, mover ni correr otra
@@ -4517,9 +5089,11 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
         const NOMBRE_SIMPLE = /^[A-Za-z0-9][A-Za-z0-9-]*(?:\.database\.windows\.net)?$/;
         // El nombre de la variable: en mayúsculas (las especiales de zsh van en minúsculas: `status`, `path`, `argv`…) y no
         // una especial de bash o de zsh, que cambian solas, no se dejan asignar o cambian otra cosa al asignarlas
-        // (`IFS`, `RANDOM`, `SECONDS`, `LINENO`, `UID`, `GROUPS`…): su valor escrito no es el que recibe az
+        // (`IFS`, `RANDOM`, `SECONDS`, `LINENO`, `UID`, `GROUPS`…), o las de zsh que no devuelven lo asignado o que el
+        // shell cambia solo (`KEYBOARD_HACK` guarda un carácter, `TRY_BLOCK_*` son enteras, `REPLY`, `MATCH`; T-915): su
+        // valor escrito no es el que recibe az
         const NOMBRE_DE_VARIABLE = /^[A-Z][A-Z0-9_]*$/;
-        const ESPECIALES = /^(?:IFS|RANDOM|SRANDOM|SECONDS|LINENO|UID|EUID|GID|EGID|PPID|BASHPID|EPOCHSECONDS|EPOCHREALTIME|HISTCMD|OPTIND|OPTARG|OPTERR|PWD|OLDPWD|SHLVL|GROUPS|SHELLOPTS|BASHOPTS|FUNCNAME|DIRSTACK|PIPESTATUS|ARGC|ERRNO|TTY|TTYIDLE|USERNAME|HOST|PATH|CDPATH|FPATH|MAILPATH|MANPATH|PROMPT[0-9]?|PS[0-9]|BASH|BASH_[A-Z0-9_]*|ZSH_[A-Z0-9_]*|COMP_[A-Z0-9_]*|READLINE_[A-Z0-9_]*|HIST[A-Z0-9_]*|LINES|COLUMNS|SAVEHIST|KEYTIMEOUT|LISTMAX|FUNCNEST|MAILCHECK|PERIOD|TMOUT|REPORTTIME|REPORTMEMORY|DIRSTACKSIZE|BAUD|LOGCHECK|WATCH|ZLE_[A-Z0-9_]*|POSTEDIT|PROMPT_EOL_MARK|SPROMPT|RPROMPT[0-9]?|RPS[0-9]|TERM|TERMINFO|LANG|LC_[A-Z_]*|NULLCMD|READNULLCMD|SHELL)$/;
+        const ESPECIALES = /^(?:IFS|RANDOM|SRANDOM|SECONDS|LINENO|UID|EUID|GID|EGID|PPID|BASHPID|EPOCHSECONDS|EPOCHREALTIME|HISTCMD|OPTIND|OPTARG|OPTERR|PWD|OLDPWD|SHLVL|GROUPS|SHELLOPTS|BASHOPTS|FUNCNAME|DIRSTACK|PIPESTATUS|ARGC|ERRNO|TTY|TTYIDLE|USERNAME|HOST|PATH|CDPATH|FPATH|MAILPATH|MANPATH|PROMPT[0-9]?|PS[0-9]|BASH|BASH_[A-Z0-9_]*|ZSH_[A-Z0-9_]*|COMP_[A-Z0-9_]*|READLINE_[A-Z0-9_]*|HIST[A-Z0-9_]*|LINES|COLUMNS|SAVEHIST|KEYTIMEOUT|LISTMAX|FUNCNEST|MAILCHECK|PERIOD|TMOUT|REPORTTIME|REPORTMEMORY|DIRSTACKSIZE|BAUD|LOGCHECK|WATCH|ZLE_[A-Z0-9_]*|POSTEDIT|PROMPT_EOL_MARK|SPROMPT|RPROMPT[0-9]?|RPS[0-9]|TERM|TERMINFO|LANG|LC_[A-Z_]*|NULLCMD|READNULLCMD|SHELL|KEYBOARD_HACK|TRY_BLOCK_ERROR|TRY_BLOCK_INTERRUPT|ARGV0|CPUTYPE|MACHTYPE|OSTYPE|VENDOR|MATCH|MBEGIN|MEND|REPLY)$/;
         const asignadaAntes = (nombre) => {
           if (iParte === 0 || !crudo || !NOMBRE_DE_VARIABLE.test(nombre) || ESPECIALES.test(nombre)) return null;
           const k = String(crudo).indexOf(texto);
@@ -4922,11 +5496,15 @@ function banderaDeServidorEscondida(texto, vars = {}, expandir = null) {
   // sin un cliente no hay nada que partir; el nombre se busca sin barras de escape (`s\qlcmd` es sqlcmd)
   if (!texto || !NOMBRA_CLIENTE.test(String(texto).replace(/\\/g, ''))) return null;
   const sp = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
-  for (const seg of sp.lex(String(texto), { keepSubst: true })) {
+  const segs = sp.lex(String(texto), { keepSubst: true });
+  let fuentes = null;
+  for (let s = 0; s < segs.length; s++) {
+    const seg = segs[s];
     const palabras = [];
     let destino = false;
+    let conEntrada = false;
     for (const x of sp.lexWords(seg.texto)) {
-      if (x.type === 'redir') { destino = !/^<<-?$/.test(x.op); continue; }
+      if (x.type === 'redir') { destino = !/^<<-?$/.test(x.op); if (/^</.test(x.op || '')) conEntrada = true; continue; }
       if (destino) { destino = false; continue; }           // el archivo de una redirección no es un argumento
       palabras.push(x.raw);
     }
@@ -4935,14 +5513,19 @@ function banderaDeServidorEscondida(texto, vars = {}, expandir = null) {
     const programa = primera === undefined ? '' : basename(sinComillas(primera));
     if (programa !== 'find' && (LECTORES_DE_TEXTO.has(programa) || /^(?:vim?|nano|emacs|open)$/.test(programa))) continue;
     let cliente = null;
-    for (const raw of palabras) {
+    for (let n = 0; n < palabras.length; n++) {
+      const raw = palabras[n];
       if (vencido()) return raw;                            // sin tiempo para mirar: lo que queda cuenta
       let e;
       try { e = sp.expandWord(raw, { budget: new sp.ExpansionBudget(MAX_PATRONES) }); } catch { e = null; }
       if (cliente === null) {
         if (e && e.patterns.length === 1 && !e.glob) {
           const nombre = nombreDeClienteEn(sp.patternToLiteral(e.patterns[0])) || '';
-          if (FORMAS_DE_SERVIDOR[nombre]) cliente = nombre;
+          if (FORMAS_DE_SERVIDOR[nombre]) {
+            cliente = nombre;
+            const oculta = entradaDeXargsOculta(palabras.slice(0, n), palabras.slice(n + 1), s > 0 ? segs[s - 1] : null, sp, conEntrada);
+            if (oculta !== null) return oculta;
+          }
         }
         continue;
       }
@@ -4953,7 +5536,13 @@ function banderaDeServidorEscondida(texto, vars = {}, expandir = null) {
       if (e.patterns.length === 1 && !e.unknown && !e.glob && sp.patternToLiteral(e.patterns[0]) === comoLaLee) continue;
       const soloComodines = !/[$`]/.test(raw);
       if (e.patterns.some((p) => empiezaConBandera(p, cliente, soloComodines))) return raw;
+      const deArchivo = (OPCIONES_CON_ARCHIVO[cliente] || []).includes(String(sp.tokens(palabras[n - 1] || '')[0] || ''));
+      if (soloComodines && e.glob && !deArchivo && e.patterns.some((p) => comodinArmaBandera(p, cliente, palabras[n + 1]))) return raw;
       if (!e.unknown) continue;
+      // un arreglo o las posiciones (`"${a[@]}"`, `$a` de zsh, `"$@"`, `$1`) con una bandera de servidor en otro tramo
+      // (`a=(-S <servidor>)`, `set -- -S <servidor>`, los argumentos de una función)
+      if (fuentes === null) fuentes = fuentesDeArreglos(texto, segs, sp);
+      if (arregloConBandera(fuentes, raw, cliente)) return raw;
       // la variable que el mismo comando define: su valor, partido en palabras como lo parte bash
       const valor = expandir && !/\$\(|`/.test(raw) ? expandir(raw, vars) : null;
       if (valor !== null && String(valor).split(/\s+/).some((w) => w && banderaDeServidor(cliente, w) !== null)) return raw;
@@ -4965,6 +5554,150 @@ function banderaDeServidorEscondida(texto, vars = {}, expandir = null) {
     }
   }
   return null;
+}
+
+/**
+ * ¿Un comodín escrito (sin variables) puede armar una bandera de servidor con el nombre de un archivo de la carpeta?
+ * `-?` arma `-S` si hay un archivo que se llama así, y entonces la palabra que sigue es el servidor; `-*` puede armar
+ * además la bandera pegada a su valor. Sólo cuenta con el guion (o la barra) escrito al principio: `*.sql` no arma una
+ * opción. Sin palabra detrás, la bandera sola no lleva servidor (`sqlcmd -?` es la ayuda)
+ */
+function comodinArmaBandera(p, cliente, siguiente) {
+  const piezas = piezasDelPatron(p).slice(0, MAX_PIEZAS);
+  if (!piezas.length || (piezas[0].fija !== '-' && piezas[0].fija !== '/')) return false;
+  if (!piezas.some((x) => x.comodin !== undefined || x.clase !== undefined)) return false;
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
+  let cuerpo = '';
+  for (const x of piezas) {
+    cuerpo += x.fija !== undefined ? esc(x.fija)
+      : x.clase !== undefined ? `[${/^[!^]/.test(x.clase) ? '^' + x.clase.slice(1) : x.clase}]`.replace(/\\/g, '\\\\')
+        : x.comodin === '*' ? '.*' : '.';
+  }
+  let re;
+  try { re = new RegExp(`^${cuerpo}$`, FORMAS_DE_SERVIDOR[cliente].caja ? 'i' : ''); } catch { return true; }
+  const conValor = siguiente !== undefined && !String(siguiente).startsWith('-');
+  // la bandera pegada a su valor (`-?<servidor>` con un archivo `-S<servidor>`): un comodín donde va la letra
+  const letra = piezas[0].fija === '-' && piezas[1] && (piezas[1].comodin !== undefined || piezas[1].clase !== undefined)
+    && piezas.length > 2;
+  return letra || formasSolas(cliente).some((f) => (f.startsWith('/') ? piezas[0].fija === '/' : piezas[0].fija === '-')
+    && ((conValor && re.test(f)) || re.test(`${f}x`)));
+}
+
+/**
+ * Las palabras que llenan las posiciones o un arreglo en otro tramo del comando, por nombre (`@` para las posiciones):
+ * `set -- …` y los argumentos de una llamada a una función definida en el mismo comando llenan las posiciones;
+ * `a=(…)`, `a+=(…)` (también detrás de `declare -a`) y `read -a a` llenan el arreglo. Cada palabra como la lee el
+ * shell, partida en blancos. Se calcula una vez por comando
+ */
+function fuentesDeArreglos(texto, segs, sp) {
+  const out = new Map();
+  const sumar = (nombre, palabras) => {
+    if (!out.has(nombre)) out.set(nombre, []);
+    for (const w of palabras) for (const x of String(w).split(/\s+/)) if (x) out.get(nombre).push(x);
+  };
+  const leer = (raw) => { try { return String(sp.tokens(raw)[0] || ''); } catch { return String(raw); } };
+  // los nombres de las funciones que define el comando (`f() {…}`, `function f {…}`), sobre el texto entero: el lector
+  // de tramos se come el `()`
+  const funciones = new Set();
+  const t0 = String(texto);
+  for (let k = t0.indexOf('()'); k >= 0; k = t0.indexOf('()', k + 2)) {
+    let a = k - 1;
+    while (a >= 0 && /\s/.test(t0[a]) && k - a < 8) a--;
+    const fin = a;
+    while (a >= 0 && /[\w-]/.test(t0[a]) && fin - a < 64) a--;
+    if (a < fin) funciones.add(t0.slice(a + 1, fin + 1));
+  }
+  const todas = t0.split(/\s+/);
+  for (let n = 0; n + 1 < todas.length; n++) if (todas[n] === 'function') funciones.add(todas[n + 1].replace(/[(){;].*$/, ''));
+  for (const { texto } of segs) {
+    let crudas;
+    try { crudas = sp.lexWords(String(texto)).map((x) => (x.type === 'redir' ? null : leer(x.raw))); } catch { continue; }
+    const palabras = crudas.filter((x) => x !== null);
+    let p = 0;
+    while (p < palabras.length && ASIGNACION.test(palabras[p])) p++;
+    const prog = palabras[p] || '';
+    if (prog === 'set') sumar('@', palabras.slice(p + 1).filter((w) => w !== '--'));
+    else if (funciones.has(prog)) sumar('@', palabras.slice(p + 1));
+    else if (prog === 'read' && palabras.slice(p + 1).some((w) => /^-[A-Za-z]*[aA]/.test(w))) {
+      const nombre = palabras.slice(p + 1).filter((w) => !w.startsWith('-')).pop();
+      if (nombre) sumar(nombre, crudas.filter((x) => x !== null).slice(p + 1));
+      // lo que entra por el here-string
+      sumar(nombre || '@', sp.lexWords(String(texto)).filter((x, n, xs) => n > 0 && xs[n - 1].type === 'redir').map((x) => leer(x.raw)));
+    }
+    // las asignaciones de arreglo, en cualquier lugar del tramo
+    const t = String(texto);
+    for (let k = t.indexOf('=('); k >= 0; k = t.indexOf('=(', k + 2)) {
+      let a = k - 1;
+      if (t[a] === '+') a--;
+      const fin = a;
+      while (a >= 0 && /\w/.test(t[a]) && fin - a < 64) a--;
+      if (a === fin) continue;
+      let c = k + 2;
+      let nivel = 1;
+      let q = '';
+      for (; c < t.length && nivel > 0; c++) {
+        if (q) { if (t[c] === q) q = ''; continue; }
+        if (t[c] === '\x22' || t[c] === '\x27') q = t[c];
+        else if (t[c] === '(') nivel++;
+        else if (t[c] === ')') nivel--;
+      }
+      sumar(t.slice(a + 1, fin + 1), palabrasCrudas(t.slice(k + 2, c - 1)).map(leer));
+    }
+  }
+  return out;
+}
+
+/**
+ * ¿La palabra lee un arreglo o las posiciones (`"${a[@]}"`, `$a` de zsh, `"$@"`, `$1`, `$argv`), y lo que los llena en otro
+ * tramo del comando lleva una bandera de servidor del cliente? `fuentes` sale de `fuentesDeArreglos`
+ */
+function arregloConBandera(fuentes, raw, cliente) {
+  const w = String(raw);
+  for (let i = w.indexOf('$'); i >= 0; i = w.indexOf('$', i + 1)) {
+    let j = i + 1;
+    if (w[j] === '{') j++;
+    let nombre = null;
+    if (w[j] === '@' || w[j] === '*' || /[0-9]/.test(w[j] || '')) nombre = '@';
+    else {
+      let k = j;
+      while (k < w.length && /\w/.test(w[k]) && k - j < 64) k++;
+      if (k > j && /[A-Za-z_]/.test(w[j])) nombre = w.slice(j, k);
+      if (nombre === 'argv') nombre = '@';
+    }
+    const valores = nombre === null ? null : fuentes.get(nombre);
+    if (valores && valores.some((x) => banderaDeServidor(cliente, x) !== null)) return true;
+  }
+  return false;
+}
+
+/**
+ * Si un `xargs` o un `parallel` de `antes` (las palabras del tramo delante del cliente) le agrega al cliente palabras que
+ * no se ven, la palabra del lanzador; si no, null. Se ven sólo con un echo o un printf justo delante en la tubería (esas
+ * las lee `textosEscondidos`); con un marcador (`-I {}`) las palabras van en su lugar, y eso se lee como siempre
+ */
+// Las opciones de los clientes de base que llevan su valor aparte (`-Q {}`, `-i {}`): ahí el marcador de xargs es un valor;
+// detrás de cualquier otra (`-E {}`) puede llegar una bandera de servidor
+const OPCIONES_CON_VALOR_DE_CLIENTE = new Set(['-Q', '-q', '-i', '-o', '-d', '-D', '-U', '-P', '-v', '-s', '-w', '-h', '-c',
+  '-f', '-t', '-l', '-a', '-y', '-Y', '-m', '-K', '-z', '-Z', '-A', '-H', '-F', '-e', '-T', '-r', '-n']);
+function entradaDeXargsOculta(antes, despues, previo, sp, conEntrada) {
+  const leidas = antes.map((x) => String(sp.tokens(x)[0] || ''));
+  let i = -1;
+  for (let k = leidas.length - 1; k >= 0 && i < 0; k--) if (/^(?:g?xargs|parallel)$/.test(nombreDePrograma(leidas[k]))) i = k;
+  if (i < 0) return null;
+  const { resto, reemplaza, marcador, archivo } = loQueCorreXargs(leidas, i);
+  // el cliente tiene que ser lo que corre xargs (`xargs env sqlcmd`), no una palabra suya (`xargs grep sqlcmd`)
+  if (sinEnvoltorios(resto).length) return null;
+  if (reemplaza) {
+    // el marcador como palabra suelta, no como valor de una opción (`-Q {}`, `-i {}`): ahí puede llegar una bandera
+    const suelta = despues.map((x) => String(sp.tokens(x)[0] || '')).some((w, n, ws) => {
+      const esMarcador = nombreDePrograma(leidas[i]) === 'parallel' ? /^\{[^\s{}]*\}/.test(w) : w.startsWith(marcador);
+      return esMarcador && (n === 0 || !OPCIONES_CON_VALOR_DE_CLIENTE.has(String(ws[n - 1])));
+    });
+    return suelta ? antes[i] : null;
+  }
+  const prevProg = previo && previo.sep === '|' ? nombreDePrograma(String(sp.tokens(previo.texto.trim())[0] || '')) : '';
+  if (!archivo && !conEntrada && nombreDePrograma(leidas[i]) !== 'parallel' && (prevProg === 'echo' || prevProg === 'printf')) return null;
+  return antes[i];
 }
 
 function crudoDe(texto, tokenDesEntrecomillado) {

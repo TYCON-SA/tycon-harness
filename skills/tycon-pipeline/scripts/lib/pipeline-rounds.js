@@ -663,12 +663,9 @@ function cmdReviewRounds(cmd, args) {
   const noMirado = h.error || (!runDir ? 'no encontré la carpeta de la corrida' : null);
   const out = { vueltas: rr.vueltas(marcador), tope: tope.value, tope_de: tope.source, problemas: [...tope.problems, ...pre.problems, ...(noMirado ? [noMirado] : [])], abiertos: ab };
   out.linea = rr.linea({ n: out.vueltas, max: out.tope, abiertos: ab, noMirado, de: tope.source });
-  if (args.json) process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
-  else {
-    process.stdout.write(`${out.linea}\n`);
-    for (const p of out.problemas) process.stderr.write(`⚠️  ${p}\n`);
-  }
-  process.exit(0);
+  if (args.json) return salidaGrande(`${JSON.stringify(out, null, 2)}\n`, 0);
+  for (const p of out.problemas) process.stderr.write(`⚠️  ${p}\n`);
+  return salidaGrande(`${out.linea}\n`, 0);
 }
 
 
@@ -933,11 +930,11 @@ function cmdReviewerAgents(cmd, args) {
   try { r = agentesDeLaCorrida(); } catch (e) { r = { error: `no pude leer la corrida (${(e && (e.code || e.message)) || 'error'})` }; }
   if (r.error) { process.stderr.write(`⛔ reviewer-agents: ${r.error}\n`); process.exit(2); }
   if (r.sinCorrida) {
-    if (args.json) process.stdout.write(`${JSON.stringify({ story: null, run: null, revisores: {} })}\n`);
-    else process.stderr.write('reviewer-agents: no hay una corrida abierta en esta sesión (sin marcador o sin historia).\n');
+    if (args.json) return salidaGrande(`${JSON.stringify({ story: null, run: null, revisores: {} })}\n`, 1);
+    process.stderr.write('reviewer-agents: no hay una corrida abierta en esta sesión (sin marcador o sin historia).\n');
     process.exit(1);
   }
-  if (args.json) { process.stdout.write(`${JSON.stringify(r, null, 2)}\n`); process.exit(0); }
+  if (args.json) return salidaGrande(`${JSON.stringify(r, null, 2)}\n`, 0);
   const nombres = Object.keys(r.revisores).sort();
   const out = [`Revisores de la corrida de la historia ${r.story}${r.run ? ` (${r.run})` : ''}:`];
   if (!nombres.length) out.push('  (ninguna salida anotada todavía)');
