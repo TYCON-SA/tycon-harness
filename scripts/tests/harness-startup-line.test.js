@@ -606,7 +606,7 @@ test('T6 · StartupLine_NamesStateInUse: en una máquina mudada la línea pasa a
 
 // T6c StartupLine_TyconHomeElsewhere_IsOwn @story-8.24 @ac-6
 // 🔴 Falla con: con `TYCON_HOME` en una carpeta que no se llama `.tycon`, no reconocer la línea propia: cada `install`
-//    suma otra igual, place.json la sube «sin medir» y la heal le pega el instalador.
+//    suma otra igual y place.json la sube «sin medir».
 test('T6c · StartupLine_TyconHomeElsewhere_IsOwn: con TYCON_HOME en otra carpeta, la línea nueva es la del arnés', () => {
   const { spawnSync } = require('child_process');
   for (const [name, adentro] of [['b3-th-fuera', false], ['b3-th-dentro', true]]) {
@@ -628,10 +628,6 @@ test('T6c · StartupLine_TyconHomeElsewhere_IsOwn: con TYCON_HOME en otra carpet
     assert.ok(o.s[0].includes('/arnes/state/harness/bootstrap.js'), `${name}: ${o.s[0]}`);
     assert.ok(o.a && !o.b && o.nuevo, `${name}: ${JSON.stringify(o)}`);
     assert.strictEqual(o.fact, 'nueva', name);
-    // la heal tampoco le pega el instalador
-    const antes = fs.readFileSync(file, 'utf8');
-    spawnSync('bash', [path.join(RAIZ, 'scripts', 'hooks', 'harness-bootstrap-heal.sh')], { encoding: 'utf8', env, input: '{}', timeout: 30000 });
-    assert.strictEqual(fs.readFileSync(file, 'utf8'), antes, `${name}: la heal tocó el settings.json`);
   }
   // una línea de Windows con barras invertidas también es la del arnés
   assert.ok(mod().isNew('pwsh -C "node \'C:\\Users\\X\\.claude\\.tycon-pipeline\\harness\\bootstrap.js\'"'));
@@ -648,20 +644,6 @@ test('T8 · PlaceJson_StartupLine: lo que sube place.json de la línea de arranq
   assert.strictEqual(startupLineFact(casa('pj-forma-vieja', KNOWN[0].command).home, 'darwin'), 'vieja');
   assert.strictEqual(startupLineFact(casa('pj-ajena', ALIEN_BEFORE.command).home, 'darwin'), 'sin-medir');
   assert.strictEqual(startupLineFact(path.join(BASE, 'pj-no-existe'), 'darwin'), 'sin-medir');
-});
-
-// T6b Heal_BothMarks_NoInstallerAppended @story-8.24 @ac-6
-// 🔴 Falla con: la heal que sólo reconoce la marca de `.tycon-pipeline`: a la línea nueva le pegaría la llamada al instalador.
-test('T6b · Heal_BothMarks_NoInstallerAppended: la heal no le pega el instalador a ninguna de las dos líneas', () => {
-  const { spawnSync } = require('child_process');
-  const HEAL = path.join(RAIZ, 'scripts', 'hooks', 'harness-bootstrap-heal.sh');
-  for (const [name, command] of [['heal-vieja', FIXTURE.new.posix], ['heal-nueva', 'node "$HOME/.tycon/state/harness/bootstrap.js" || bash "$HOME/.tycon/state/harness/bootstrap-fallback.sh"']]) {
-    const m = casa(name, command);
-    const antes = fs.readFileSync(m.file, 'utf8');
-    spawnSync('bash', [HEAL], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: m.home, USERPROFILE: m.home }, input: '{}', timeout: 30000 });
-    assert.ok(!/install-tycon-hooks/.test(fs.readFileSync(m.file, 'utf8')), `${name}: le pegó el instalador`);
-    assert.strictEqual(fs.readFileSync(m.file, 'utf8'), antes, `${name}: tocó el settings.json`);
-  }
 });
 
 // ─── las copias .bak cuando el mecanismo no pudo tomar la suya ────────────────────────────────────────────────────────

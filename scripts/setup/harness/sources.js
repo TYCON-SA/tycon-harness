@@ -7,8 +7,8 @@
 // (`install --source <url>` lo cambia a propósito).
 //
 // Dos tipos de ref:
-//   · FIJA (`main` interno hoy; `rewrites:false`): `git fetch origin <ref>` y `merge --ff-only`, con las mismas reglas que
-//     `guides-heal.js advance()` de agent-skills: lo local trackeado se aparta en un stash propio (`tycon-harness`) y se
+//   · FIJA (`main` interno hoy; `rewrites:false`): `git fetch origin <ref>` y `merge --ff-only`: lo local trackeado se
+//     aparta en un stash propio (`tycon-harness`) y se
 //     reaplica; los no trackeados que lo publicado agrega se apartan SÓLO si son regenerables (`.dashboard/`: los produce
 //     el nocturno y el respaldo local los reescribe —el caso medido que dejó una máquina 158 commits atrás—) y NO se
 //     reaplican (lo publicado es lo bueno; lo local queda en `git stash list`); si divergió (commits propios) o está en
@@ -822,7 +822,7 @@ function advance(src, { env = process.env, home = os.homedir() } = {}) {
     return Object.assign(out, { ok: true, reason: null });
   }
 
-  // ref fija: como guides-heal.js advance()
+  // ref fija: lo trackeado y lo regenerable se apartan antes del merge
   for (const f of p.setAside) {
     const st = git(src.dir, ['stash', 'push', '-q', '-u', '-m', `${STASH_MSG} (no trackeado que lo publicado agrega)`, '--', f], { env });
     if (st.ok) out.setAside.push(f);

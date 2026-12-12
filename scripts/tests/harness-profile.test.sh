@@ -208,12 +208,12 @@ if corre T32; then
   sleep 1   # «cero lanzamientos» no tiene condición que esperar: el segundo que las de fondo tardan en anotar
   [ "$RC" = 0 ] || mal "T32 el aplicador en minimal salió ${RC}: $(tail -n 3 "$T/t32/install.out" | tr '\n' ' ')"
   harness_hooks "$H" "$TREE" > "$T/t32/hooks.txt"; minimal_hooks > "$T/t32/want.txt"
-  # dieciocho: once que anotan (uno ata cada revisor a su agente después de lanzarlo, otro devuelve el click de un comando que no corrió), los tres registros del que dice
+  # diecisiete: diez que anotan (uno ata cada revisor a su agente después de lanzarlo, otro devuelve el click de un comando que no corrió), los tres registros del que dice
   # los avisos (al arrancar, los de los paquetes; después de un comando, los de la plataforma, y después de uno que
   # falló, porque Claude Code lo avisa con otro evento), el que tapa los secretos, el freno de comandos, el portón de
   # edición y el aviso de llegada de otra sesión en el mismo checkout (va siempre)
-  [ "$(wc -l < "$T/t32/want.txt" | tr -d ' ')" = 18 ] && ok "T32 la lista de efectos marca dieciocho hooks de minimal" || mal "T32 la lista marca $(wc -l < "$T/t32/want.txt" | tr -d ' ') hooks de minimal, no dieciocho"
-  cmp -s "$T/t32/hooks.txt" "$T/t32/want.txt" && ok "T32 registra exactamente los dieciocho hooks de minimal" \
+  [ "$(wc -l < "$T/t32/want.txt" | tr -d ' ')" = 17 ] && ok "T32 la lista de efectos marca diecisiete hooks de minimal" || mal "T32 la lista marca $(wc -l < "$T/t32/want.txt" | tr -d ' ') hooks de minimal, no diecisiete"
+  cmp -s "$T/t32/hooks.txt" "$T/t32/want.txt" && ok "T32 registra exactamente los diecisiete hooks de minimal" \
     || mal "T32 hooks registrados distintos de los de minimal: $(diff "$T/t32/want.txt" "$T/t32/hooks.txt" | grep '^[<>]' | head -6 | tr '\n' ' ')"
   # el freno de comandos destructivos y el portón de edición están en los dos perfiles (sin el portón, el agente puede
   # implementar una historia sin recorrido y nadie se entera); los demás, sólo en full
@@ -386,15 +386,17 @@ if corre T40; then
     #   ellos (retro-pending.js, unpushed-work-notice.js) siguen además en Stop y PostToolUse, que no cambian
     # «ruta-vieja>ruta-nueva»: el hook renombrado · «ruta@matcher»: el matcher de hoy de ese hook · «ruta+Evento@matcher»:
     # el hook se registra también en ese evento, y al settings viejo le suma esa entrada · «Evento:ruta@matcher»: como
-    # «ruta@matcher», pero sólo en ese evento (el mismo hook en otro evento queda como estaba).
+    # «ruta@matcher», pero sólo en ese evento (el mismo hook en otro evento queda como estaba) · «-ruta»: el hook que el
+    # arnés retiró, que sale del lado de antes (harness-bootstrap-heal.sh, el reparador de la línea de arranque vieja).
     # El nombre viejo se arma en dos partes: escrito entero, el control de nombres viejos lo cuenta como una mención.
     OLD_NOTICE="scripts/hooks/produc""cion-notice.js"
     T40_CHANGED=("${OLD_NOTICE}>scripts/hooks/production-notice.js"
       "scripts/hooks/safety-guard-pre.sh@Bash|PowerShell|Monitor"
       "tycon-pipeline/scripts/on-advisor-run.js+PostToolUse@Task|Agent"
-      "tycon-pipeline/scripts/on-bash-write-gate.js@Bash|PowerShell|Monitor")
+      "tycon-pipeline/scripts/on-bash-write-gate.js@Bash|PowerShell|Monitor"
+      "-scripts/hooks/harness-bootstrap-heal.sh")
     for _aviso in bench-notice.js branch-guard-notice.js dashboard-notice.js dependencies-notice.js engram-drift-notice.js \
-                  harness-bootstrap-heal.sh lane-llm-notice.js production-notice.js retro-pending.js retro-staleness-notice.js \
+                  lane-llm-notice.js production-notice.js retro-pending.js retro-staleness-notice.js \
                   unpushed-work-notice.js; do
       T40_CHANGED+=("SessionStart:scripts/hooks/${_aviso}@startup|resume|clear")
     done
@@ -407,7 +409,16 @@ data, missing = json.loads(t), []
 def hit(h, ruta):
     return ("/" + ruta + '"') in str(h.get("command", "")) or str(h.get("command", "")).endswith("/" + ruta)
 for change in sys.argv[6:]:
-    if ">" in change:
+    if change.startswith("-"):
+        # el hook que el arnés retiró: sale del lado de antes en todos sus eventos
+        ruta, found = change[1:], False
+        for event, groups in data["hooks"].items():
+            for group in groups:
+                antes = len(group.get("hooks") or [])
+                group["hooks"] = [h for h in group.get("hooks") or [] if not hit(h, ruta)]
+                found = found or len(group["hooks"]) != antes
+            data["hooks"][event] = [g for g in groups if g.get("hooks")]
+    elif ">" in change:
         old, new = change.split(">", 1)
         found = False
         for groups in data["hooks"].values():

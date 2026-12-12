@@ -10,7 +10,8 @@
  *                       índice temporal: entran los archivos sin seguimiento y el índice de la persona no se toca;
  *   · vigente           si cada repo sigue en la rama y con el árbol de la huella (o ya commiteado);
  *   · controlesDelCommit el gancho pre-commit de cada repo sobre lo que guardaría el commit, en sólo lectura: lo que lo
- *                       frenaría después del ok se ve antes de firmar;
+ *                       frenaría después del ok se ve antes de firmar. Lo que otra sesión viva declara suyo queda afuera;
+ *                       lo propio se mira entero (T-870);
  *   · antesDeFirmar     en toda vía, los controles del commit; por delegación, además, si la corrida terminó limpia, si
  *                       el cambio no toca nada sensible y el aviso al dueño; corre con el pedido de la ventana sin gastar
  *                       (owner-window.js `exigir({ antes })`);
@@ -415,14 +416,64 @@ function sinMarcasDeNoMirar(repo, env) {
 }
 
 /**
+ * Los archivos de `repo` que declara como suyos otra sesión viva (scripts/lib/live-sessions.js `claimedByOthers`):
+ * `{ rels, quienes }`, con `rels` relativas a la raíz y con `/`. Lo que declara también la propia sigue adentro. Sin poder
+ * leer los marcadores, ninguno: se mira todo, como antes (T-870).
+ */
+function ajenosDe(repo, { sesion = null, casa = os.homedir() } = {}) {
+  const raiz = git(repo, ['rev-parse', '--show-toplevel']);
+  if (!raiz.ok || !raiz.out) return { rels: [], quienes: [] };
+  let r;
+  try { r = require(path.join(RAIZ, 'scripts', 'lib', 'live-sessions.js')).claimedByOthers({ selfSessionId: sesion || require('./session-id.js').resolveSessionId(), home: casa }); } catch (e) {
+    process.stderr.write(`save-ok: no pude leer qué archivos declaran otras sesiones (${String((e && e.message) || e).split('\n')[0]}): los controles del commit miran todo\n`);
+    return { rels: [], quienes: [] };
+  }
+  const base = real(raiz.out);
+  const rels = new Set();
+  const quienes = [];
+  for (const s of r.sessions) {
+    let suyos = 0;
+    for (const f of s.files) {
+      const rel = relEnElRepo(base, f);
+      if (rel && rel !== '.git' && !rel.startsWith('.git/')) { rels.add(rel); suyos++; }
+    }
+    if (suyos) quienes.push(`la ${s.storyId} de ${String(s.sessionId).slice(0, 8)}`);
+  }
+  return { rels: [...rels].sort(), quienes };
+}
+// Saca del índice aparte `env` los archivos `rels`: quedan como en HEAD (o fuera, si HEAD no los tiene o no hay HEAD).
+// Sólo una ruta que es un archivo del índice o de HEAD, tal cual: una carpeta declarada no se lleva lo que tiene adentro
+// (lo propio y lo de nadie). Rutas literales, por la entrada: sin comodines ni el tope de la línea de comandos
+function sacarAjenos(repo, env, tieneHead, rels) {
+  if (!rels || !rels.length) return { ok: true };
+  const enIndice = git(repo, ['ls-files', '-z'], env);
+  if (!enIndice.ok) return { ok: false, err: enIndice.err };
+  const archivos = new Set(enIndice.crudo.split('\0').filter(Boolean));
+  if (tieneHead) {
+    const enHead = git(repo, ['ls-tree', '-r', '-z', '--name-only', 'HEAD']);
+    if (!enHead.ok) return { ok: false, err: enHead.err };
+    for (const f of enHead.crudo.split('\0')) if (f) archivos.add(f);
+  }
+  const exactos = rels.filter((f) => archivos.has(f));
+  if (!exactos.length) return { ok: true };
+  const entrada = exactos.map((f) => `${f}\0`).join('');
+  const r = tieneHead
+    ? git(repo, ['reset', '-q', '--pathspec-from-file=-', '--pathspec-file-nul', 'HEAD'], { ...env, GIT_LITERAL_PATHSPECS: '1' }, entrada)
+    : git(repo, ['update-index', '--force-remove', '-z', '--stdin'], env, entrada);
+  return r.ok ? { ok: true } : { ok: false, err: r.err };
+}
+
+/**
  * La huella de un repo: `{ repo, rama, base, arbol }` (`base` null si `origin/main` no se resuelve; `error` si no se pudo).
  * Con `{ conPapeleo: true }`, `arbol` es el del commit entero, papeleo incluido: lo que mira el gancho pre-commit.
  * `sinLaHistoria`: rutas exactas que también salen del árbol si son archivos comunes (la historia de la corrida y su guía,
  * `sinLaHistoriaEn`); la huella las trae para que quien la compare después saque las mismas. Con `conPapeleo`, no se usa.
+ * `sinAjenos`: rutas del repo que quedan como en HEAD (las que declara otra sesión viva, `ajenosDe`).
  */
 function huella(repo, opciones) {
   const conPapeleo = !!(opciones && typeof opciones === 'object' && opciones.conPapeleo === true);
   const sinLaHistoria = !conPapeleo && opciones && typeof opciones === 'object' && Array.isArray(opciones.sinLaHistoria) ? opciones.sinLaHistoria : [];
+  const sinAjenos = opciones && typeof opciones === 'object' && Array.isArray(opciones.sinAjenos) ? opciones.sinAjenos : [];
   const rama = git(repo, ['rev-parse', '--abbrev-ref', 'HEAD']);
   const base = git(repo, ['rev-parse', '--verify', '--quiet', `${BASE}^{commit}`]);
   const gitDir = git(repo, ['rev-parse', '--absolute-git-dir']);
@@ -443,6 +494,8 @@ function huella(repo, opciones) {
     if (!desde.ok) return falla('read-tree', desde);
     const add = git(repo, ['add', '-A'], env);
     if (!add.ok) return falla('add', add);
+    const fuera = sacarAjenos(repo, env, tieneHead, sinAjenos);
+    if (!fuera.ok) return falla('reset', fuera);
     // otra copia de un repo anidada sin commitear entra como un enlace a su commit (modo 160000): nunca sale en un pedido
     // y la foto no coincidiría con ningún commit de la rama. La que ya está commiteada (un submódulo) queda
     const anidados = reposAnidadosNuevos(repo, env, tieneHead);
@@ -638,8 +691,12 @@ const ultimas = (texto, max = 1200) => {
  * no poder mirar no es verde. `{ codigo: 0 }` o `{ codigo: 2, motivo }`. `para`: 'firma' (el ok de guardar) o 'pedido'
  * (el cierre de «Preparar el pull request», que toma la foto del pedido): cambia sólo lo que el motivo dice que hay que hacer.
  * Con 'revision', `volver` reemplaza el «volvé a lanzar» del motivo.
+ * Lo que otra sesión viva declara suyo (`ajenosDe`: sus archivos y su historia) queda como en HEAD, en lo que se mira y
+ * en las huellas de antes y después; lo dice en una línea. Lo propio y lo de nadie se mira entero (T-870). `sesion` (la
+ * propia; por defecto, la del entorno) y `casa` (el HOME de los marcadores) se inyectan en las pruebas. `ajenos`: lo que
+ * ya leyó quien llama con `ajenosDe` (con un solo repo), para dejar afuera lo mismo que su atajo.
  */
-function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', story = null, volver: volverPedido = null }) {
+function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', story = null, volver: volverPedido = null, sesion = null, casa = os.homedir(), ajenos: leidos = null }) {
   const pedido = para === 'pedido';
   // 'revision': antes de lanzar los revisores o el pase (lib/commit-checks-first.js). Mira todo el disco, como la foto
   // del pedido: lo que se revisa es el cambio entero, no lo preparado
@@ -657,7 +714,12 @@ function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', s
     const publico = publicoDeLaHistoria(repo, story);
     const gitDir = git(repo, ['rev-parse', '--absolute-git-dir']);
     if (!gitDir.ok) return no(`no pude correr los controles del commit (${gitDir.err || 'no es un repo de git'})`);
-    const antes = huella(repo);
+    const ajenos = leidos && repos.length === 1 && Array.isArray(leidos.rels) ? leidos : ajenosDe(repo, { sesion, casa });
+    if (ajenos.rels.length) {
+      const muestra = ajenos.rels.slice(0, 6).join(', ') + (ajenos.rels.length > 6 ? `, y ${ajenos.rels.length - 6} más` : '');
+      process.stderr.write(`ℹ️  controles del commit (${nombre}): dejo afuera ${ajenos.rels.length === 1 ? 'un archivo' : `${ajenos.rels.length} archivos`} que declara otra sesión viva (${ajenos.quienes.join('; ')}): ${muestra}. Lo suyo lo miran sus controles y la CI de su pedido.\n`);
+    }
+    const antes = huella(repo, { sinAjenos: ajenos.rels });
     if (antes.error) return no(`no pude medirlo antes de los controles del commit (${antes.error})`);
     // un chequeo cortado de afuera (el plazo de la ventana) deja su índice: los de más de una hora se borran acá
     try {
@@ -689,6 +751,8 @@ function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', s
         const add = git(repo, ['add', '-A'], env);
         if (!add.ok) return no(`no pude armar lo que guardaría el commit (git add: ${add.err})`);
       }
+      const fuera = sacarAjenos(repo, env, tieneHead, ajenos.rels);
+      if (!fuera.ok) return no(`no pude dejar afuera lo que declara otra sesión (git reset: ${fuera.err})`);
       const queda = limite - Date.now();
       const r = queda <= 0 ? { error: { code: 'ETIMEDOUT' }, status: null } : spawnSync('git', ['-C', repo, 'hook', 'run', '--ignore-missing', 'pre-commit'], {
         windowsHide: true,
@@ -716,7 +780,7 @@ function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', s
       if (ci.codigo !== 0) return { codigo: 2, motivo: `${ci.motivo}. Arreglalo y volvé a cerrar «Preparar el pull request»` };
       for (const a of ci.avisos) process.stderr.write(`save-ok: ${a}\n`);
     }
-    const despues = huella(repo);
+    const despues = huella(repo, { sinAjenos: ajenos.rels });
     if (despues.error || despues.arbol !== antes.arbol) {
       const cambios = despues.error ? despues.error : git(repo, ['diff-tree', '-r', '--name-only', antes.arbol, despues.arbol]).out.split('\n').filter(Boolean).join(', ');
       return no(`los controles del commit cambiaron el repo (${cambios || 'no sé qué'}), y ${vencido}. ${pedido ? `Si es un archivo regenerado, ${volver}; si no, descartalo y volvé a cerrar «Preparar el pull request»` : `Commiteá o descartá eso y ${volver}`}`);
@@ -988,7 +1052,7 @@ function avisar({ texto, canales, mandar }) {
  * avisar ni escribir. Por delegación: limpia (2), nada sensible salvo con `save:sensible` delegado (2) y el aviso entregado (1). Por la ventana o la
  * terminal, sólo las huellas: el dueño decide.
  */
-function antesDeFirmar({ via, marker, repos, findings = [], firmasDeLaCorrida = [], canales, mandar, controles = controlesDelCommit, sensibleDelegado = false }) {
+function antesDeFirmar({ via, marker, repos, findings = [], firmasDeLaCorrida = [], canales, mandar, controles = controlesDelCommit, sensibleDelegado = false, sesion = null }) {
   // sin la historia de la corrida ni su guía, como la foto del pedido: pasarla a review después del ok no lo vence
   // la ruta relativa se toma desde el repo de la corrida, como la foto del pedido (marker-shared.js resolveStoryPath): desde
   // la carpeta del comando, el ok se tomaba con la historia adentro y vencía al pasarla a review
@@ -1000,7 +1064,9 @@ function antesDeFirmar({ via, marker, repos, findings = [], firmasDeLaCorrida = 
   if (sinMedir) return { codigo: 2, motivo: `${sinMedir.repo}: no pude medirlo (${sinMedir.error}): no se firma un ok que después no se puede comprobar` };
   // en toda vía: un control del commit que lo frenaría vence el ok al arreglarlo (el examen de un revisor tocado, los
   // datos estables, la versión pública del mapa): se ve antes de firmar
-  const c = controles({ repos, story: (marker && marker.storyPath) || null });
+  // lo propio es lo de la sesión de la ejecución que se firma (`sesion`, o la del marcador), no lo de quien firma: con la
+  // firma hecha para otra sesión o por la coordinadora, la del entorno es otra y lo firmado saldría de los controles
+  const c = controles({ repos, story: (marker && marker.storyPath) || null, sesion: sesion || (marker && marker.sessionId) || null });
   if (c.codigo) return c;
   if (via !== 'delegacion') return { codigo: 0, huellas: hs };
   // lo sensible primero: el motivo nombra el archivo aunque además falte algo para estar limpia
@@ -1029,8 +1095,8 @@ function constancia({ marker, via, por = null, previo, ahora }) {
  * Antes de la foto corren los controles del commit en sólo lectura: un pre-commit que regeneraría un archivo y lo sumaría
  * al commit vencería la foto después del commit, sin que nadie tocara nada.
  */
-function fotoDelPedido({ repos, timeoutMs = CONTROLES_MS, story = null }) {
-  const c = controlesDelCommit({ repos, timeoutMs, para: 'pedido', story });
+function fotoDelPedido({ repos, timeoutMs = CONTROLES_MS, story = null, sesion = null }) {
+  const c = controlesDelCommit({ repos, timeoutMs, para: 'pedido', story, sesion });
   if (c.codigo) return c;
   // sin la historia y su guía, por su ruta exacta: pasarla a review o escribir la guía del tester después de preparar no es
   // cambiar el código (T-866). Lo que cambie de la historia lo cuida la foto de la vuelta (frozen-tree.js)
@@ -1088,4 +1154,4 @@ function evidenciaDelPedido({ marker = {}, findings = null } = {}) {
   return `Pruebas: ${pruebas} · Revisores: ${revisores} · Pase: ${pase} · Hallazgos: ${hallazgos} · Riesgo: ${riesgo}`;
 }
 
-module.exports = { FIRMA: 'save', raizDe, tieneCambios, esPapeleoDeLaHuella, papeleoDeLaHistoria, sinLaHistoriaEn, comoLaFoto, declaraHistoriaElTexto, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, arbolDelCommit, sinSeguirQueSeparan, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };
+module.exports = { FIRMA: 'save', ajenosDe, raizDe, tieneCambios, esPapeleoDeLaHuella, papeleoDeLaHistoria, sinLaHistoriaEn, comoLaFoto, declaraHistoriaElTexto, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, arbolDelCommit, sinSeguirQueSeparan, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };

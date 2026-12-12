@@ -10,8 +10,8 @@
  *
  * QUÉ HACE. Por cada repo de la vuelta: el gancho pre-commit que git correría, sobre el commit de todo lo del disco, con
  * un índice aparte y en sólo lectura (`controlesDelCommit` de save-ok.js con `para: 'revision'`: es el mismo chequeo que
- * corre antes de la firma de guardar). Si frena, o no se puede correr, la vuelta de revisores o el pase no se lanzan y
- * el motivo dice qué dijeron. En el repo del arnés corre además la prueba de la CI que frena nombres de plataforma
+ * corre antes de la firma de guardar; lo que otra sesión viva declara suyo queda afuera, T-870). Si frena, o no se
+ * puede correr, la vuelta de revisores o el pase no se lanzan y el motivo dice qué dijeron. En el repo del arnés corre además la prueba de la CI que frena nombres de plataforma
  * nuevos en el núcleo (`nombresDePlataforma`): el gancho del commit no los cuenta. El gancho no corre dos veces sobre un
  * árbol que ya pasó en esta sesión: la huella del repo (el árbol que daría el commit de todo, con la historia y la
  * evidencia) se anota al pasar, junto con lo que el gancho lee fuera del árbol (`entradas`): la base, la cabeza, la
@@ -193,9 +193,10 @@ function nombresDePlataforma(repo, env = process.env) {
  * `repos`: rutas de los repos de la vuelta. `quien`: «los revisores»
  * o «el pase», para el motivo, y `accion` lo que no pasa («no se lanza»; en el cierre de un paso, «no cierra»), y
  * `volver` qué hacer después del arreglo (por defecto «volvé a lanzar»; en el cierre de un paso, «volvé a cerrar el paso»).
- * `controles`, `huella`, `neutralidad` y `lasEntradas` se inyectan en las pruebas.
+ * `controles`, `huella`, `neutralidad`, `lasEntradas` y `home` (el de los marcadores de las otras sesiones) se inyectan
+ * en las pruebas.
  */
-function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion = 'no se lanza', volver = null, story = null, env = process.env, controles = null, huella = null, neutralidad = null, lasEntradas = null } = {}) {
+function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion = 'no se lanza', volver = null, story = null, env = process.env, controles = null, huella = null, neutralidad = null, lasEntradas = null, home = null } = {}) {
   if (String(env.TYCON_COMMIT_CHECKS_FIRST || '') === '0') {
     process.stderr.write(`⚠️  commit-checks-first: apagado (TYCON_COMMIT_CHECKS_FIRST=0): ${quien} sigue sin correr antes los controles del commit; si frenan al commitear, vencen sus constancias.\n`);
     return { ok: true, mirados: [], salteados: [], apagado: true };
@@ -204,7 +205,10 @@ function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion =
   const correr = controles || ((o) => so.controlesDelCommit(o));
   // el atajo compara el árbol del commit entero, papeleo incluido: el gancho lo mira, y un cambio sólo en la historia
   // tiene que volver a correrlo
-  const medir = huella || ((r) => so.huella(r, { conPapeleo: true }));
+  // y sin lo que declara otra sesión viva, como los controles: si esa sesión muere, su parte vuelve a entrar, el árbol
+  // cambia y los controles corren de nuevo. Los marcadores se leen una vez por repo: el atajo y los controles dejan
+  // afuera lo mismo, aunque otra sesión declare algo entre medio
+  const medir = huella || ((r, ajenos) => so.huella(r, { conPapeleo: true, sinAjenos: ajenos ? ajenos.rels : [] }));
   const vistos = leer(stateDir, sid);
   let maquina = null;
   const mirados = [];
@@ -218,7 +222,8 @@ function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion =
       continue;
     }
     // sin huella los controles corren igual y no se anota nada: no saber el árbol sólo quita el atajo, nunca el control
-    const h = medir(repo);
+    const ajenos = huella && controles ? null : so.ajenosDe(repo, { sesion: sid, ...(home ? { casa: home } : {}) });
+    const h = medir(repo, ajenos);
     const arbol = h && !h.error && h.arbol ? h.arbol : null;
     // el mismo árbol no alcanza: el gancho compara con la base y la cabeza, mira con la lista de la máquina y lo corre
     // un arnés que puede haber cambiado. Sin poder leer alguna, el atajo no vale
@@ -226,7 +231,8 @@ function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion =
     const ent = arbol ? (lasEntradas || entradas)(repo, h, env, maquina) : null;
     if (arbol && ent && vistos[repo] && vistos[repo].arbol === arbol && mismasEntradas(repo, arbol, vistos[repo].entradas, ent)) salteados.push(repo);
     else {
-      const r = correr({ repos: [repo], para: 'revision', story, ...(volver ? { volver } : {}) });
+      // lo que otra sesión viva declara suyo no entra (T-870): `sid` es la propia
+      const r = correr({ repos: [repo], para: 'revision', story, ...(volver ? { volver } : {}), ...(sid ? { sesion: sid } : {}), ...(home ? { casa: home } : {}), ...(ajenos ? { ajenos } : {}) });
       if (!r || r.codigo !== 0) {
         return { error: `${quien} ${accion}: ${(r && r.motivo) || 'los controles del commit no contestaron'}. Arreglalo antes de revisar: después, el arreglo cambia la huella y vence lo revisado` };
       }

@@ -481,14 +481,16 @@ function parseArgs(argv) {
  * proceso hijo sin esperar) lo haría esperar: los comandos que la usan corren con tope en `json-output-pipe.test.js`.
  *
  * Si quien lee cierra el caño antes (`| head`), ya tiene lo que quería: se sale callado y con el código de la respuesta.
+ * En Windows ese cierre puede llegar como EOF y no como EPIPE; en la Mac y en Linux ninguna escritura falla con EOF.
  * Cualquier otra falla al escribir no se tapa: sale 1 y lo dice.
  */
+const canoCerrado = (e) => !!e && (e.code === 'EPIPE' || (process.platform === 'win32' && e.code === 'EOF'));
 let salidaAtenta = false;
 function salidaGrande(texto, code) {
   if (!salidaAtenta) {
     salidaAtenta = true;
     process.stdout.on('error', (e) => {
-      if (e && e.code === 'EPIPE') process.exit(process.exitCode || 0);
+      if (canoCerrado(e)) process.exit(process.exitCode || 0);
       process.stderr.write(`no pude escribir la salida (${(e && (e.code || e.message)) || e}): lo que se ve no está completo\n`);
       process.exit(1);
     });

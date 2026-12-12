@@ -6,7 +6,7 @@
  * Lo que cambia mientras corre (los avisos del portón, la sesión para la que se trabaja) y las rutas del despachador
  * se leen de `estadoPipeline`, en el módulo compartido, en el momento de usarlos.
  */
-const { estadoPipeline, MODELOS, RUNS_DIR, STEPS_TABLE, ejecucionDeLaCorrida, evidenceDirForStory, fs, harnessWorkSignal, os, packsLib, parseFrontmatterPipeline, path, pedidoDeSalteo, readSessionMarker, readText, resolveSessionId, runDirKey, sessionIdFileKey, sessionLogPath, stateDirOf } = require('./pipeline-shared.js');
+const { salidaGrande, estadoPipeline, MODELOS, RUNS_DIR, STEPS_TABLE, ejecucionDeLaCorrida, evidenceDirForStory, fs, harnessWorkSignal, os, packsLib, parseFrontmatterPipeline, path, pedidoDeSalteo, readSessionMarker, readText, resolveSessionId, runDirKey, sessionIdFileKey, sessionLogPath, stateDirOf } = require('./pipeline-shared.js');
 const { computeModelHint, conModelosDeLaCorrida, decirModelos } = require('./pipeline-models.js');
 const { computeGitignoreNeeds, e2eConfig, gitIgnoraProbe } = require('./pipeline-reports.js');
 const { computeRiskClass, computeRunSize, runSizeLib } = require('./pipeline-risk.js');
@@ -1275,19 +1275,14 @@ function cmdStart(cmd, args) {
   result.models_provider = proveedor.models_provider;
   decirModelos(result, conModelos.orgModels, [...((result.model_hint && result.model_hint._avisos) || []), ...proveedor.warnings]);
   const salida = args.breve ? recortarStart(result) : result;
-  process.stdout.write(JSON.stringify(salida, null, 2) + '\n');
-  // exitCode y no exit(): con la salida en un pipe, exit() corta lo que todavía no se
-  // escribió. Con un arnés presente el JSON de `start` pasa los ~8 KB y llegaría truncado (large-output.test.js 5 y 8).
-  process.exitCode = result.ready ? 0 : 1;
-  return;
+  return salidaGrande(JSON.stringify(salida, null, 2) + '\n', result.ready ? 0 : 1);
 }
 
 function cmdToolingExpected(cmd, args) {
   // PIPE-C9: qué tooling ESPERA el pipeline en este repo. El orquestador
   // cruza contra su harness real y avisa al user si algo esperado no está disponible.
   const result = computeToolingExpected(args.repo);
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  process.exit(0);
+  return salidaGrande(JSON.stringify(result, null, 2) + '\n', 0);
 }
 
 module.exports = { cmdStart, cmdToolingExpected, gitignoreAppendText, computeMissingBeforeStart, thirdPartyManifestPath, computeSpecStaleness, computeToolingExpected };

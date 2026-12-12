@@ -123,8 +123,7 @@ else bad "T16 (conflictos ${u0} → $(unmerged "$AS"), consejo rc=$rca, PWNED: $
 
 # ═══ T10 · el aviso síncrono lee el estado de actualización ══════════════════════════════════
 # (a) imprime el `notice` pendiente que dejó `startup`, dirigido a la persona; (b) grita «atrasado» SÓLO en `managed` con
-# `apply: auto` (en `developer`, en `ask` o con TYCON_UPDATE=0 el atraso es decisión de esa persona: lo dice `doctor`);
-# (c) `harness-bootstrap-heal.sh` considera sana una línea de arranque que llama a `bootstrap.js`.
+# `apply: auto` (en `developer`, en `ask` o con TYCON_UPDATE=0 el atraso es decisión de esa persona: lo dice `doctor`).
 # atrasado <home>: $home/.claude/agent-skills en main, 1 commit atrás de origin/main (sin conflicto)
 atrasado() {
   local h="$1" up="$1.up" as="$1/.claude/agent-skills"
@@ -480,19 +479,6 @@ estado "$H" "{\"schema\":1,\"mode\":\"managed\",\"tree\":\"$CL\",\"notice\":null
 out="$(TYCON_UPDATE_APPLY=auto notice_at "$H")"
 grep -q 'FUERA de main' <<<"$out" && [ "$(offenders "$out")" = 1 ] && ! grep -q 'no pude leer' <<<"$out" \
   && ok "REG-R5 espejo: una fuente cuya carpeta no existe no ampara a este clon (lo de siempre)" || bad "REG-R5 espejo carpeta que no existe: $out"
-
-# harness-bootstrap-heal.sh: con la línea nueva (bootstrap.js) está sano y no toca settings.json
-HEAL="$TCG/scripts/hooks/harness-bootstrap-heal.sh"
-HR="$BASE/heal"; mkdir -p "$HR/scripts/hooks"; cp "$HEAL" "$HR/scripts/hooks/"; printf '#!/bin/sh\nexit 0\n' > "$HR/scripts/install-tycon-hooks.sh"
-S="$BASE/heal-settings.json"
-printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"node \\"$HOME/.claude/.tycon-pipeline/harness/bootstrap.js\\" || bash \\"$HOME/.claude/.tycon-pipeline/harness/bootstrap-fallback.sh\\"","async":true}]}]}}\n' > "$S"
-antes="$(shasum -a 256 < "$S")"
-out="$(TYCON_SETTINGS_PATH="$S" TYCON_NO_AUTOINSTALL=1 bash "$HR/scripts/hooks/harness-bootstrap-heal.sh")"; rc=$?
-[ "$rc" -eq 0 ] && [ -z "$out" ] && [ "$(shasum -a 256 < "$S")" = "$antes" ] && ok "T10 bootstrap-heal: la línea nueva es sana (silencio, sin tocar settings.json)" || bad "T10 bootstrap-heal con la línea nueva (rc=$rc): $out"
-# …y la vieja sin la llamada al instalador la sigue reparando
-printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"cd ~/.claude/tycon-claude-guides && git pull --ff-only --autostash --quiet 2>/dev/null || true","async":true}]}]}}\n' > "$S"
-out="$(TYCON_SETTINGS_PATH="$S" TYCON_NO_AUTOINSTALL=1 bash "$HR/scripts/hooks/harness-bootstrap-heal.sh")"; rc=$?
-[ "$rc" -eq 0 ] && grep -q 'install-tycon-hooks' "$S" && ok "T10 bootstrap-heal: la línea vieja sin instalador se sigue reparando" || bad "T10 bootstrap-heal con la vieja (rc=$rc): $out"
 
 # ═══ T57 · los nombres viejos después de la fecha de retiro ═══════════════════════════════
 # Pasada `retire_after` del mapa, si esta máquina anotó usos de nombres viejos en los últimos 7 días (legacy-names.jsonl),

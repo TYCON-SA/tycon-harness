@@ -262,6 +262,18 @@ test('Cap_NadaAbierto_NoFrena: al tope sin nada abierto, sale 0 sin set y dice q
   assert.equal(conDeuda.reloop(3).status, 3);
 });
 
+// 🔴 Falla con: el aviso del tope sin nada abierto que responde y deja seguir al comando que lo pidió. `advisors --iter N`
+// calcularía el set igual, dejaría la vuelta como servida y pegaría un segundo JSON debajo del primero (T-959).
+test('Cap_NadaAbierto_Advisors_UnSoloJSONYLaVueltaNoSeGasta @T-959', () => {
+  const lab = laboratorio({ fotos: [1, 2], servidas: [1, 2], findings: [hallazgo('SEC-C1', 'CRITICAL', 'fixed')] });
+  const r = lab.cmd(PIPELINE, ['advisors', '--iter', '3', '--repo', lab.repo, '--story', lab.story, '--files', 'src/a.js']);
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.mode, 'cap-nothing-open');
+  assert.deepEqual(out.rerun, []);
+  assert.deepEqual(lab.servidas(), [1, 2], 'la vuelta 3 no queda servida');
+});
+
 test('Cap_OrgAndRepo_RepoWins_BadValueSaid @story-7.37 @ac-4', () => {
   const rr = (lab) => JSON.parse(lab.cmd(PIPELINE, ['review-rounds', '--story', lab.story, '--repo', lab.repo, '--json']).stdout);
   const org = laboratorio({ org: { max_rounds: 3 }, advisorsYaml: null });

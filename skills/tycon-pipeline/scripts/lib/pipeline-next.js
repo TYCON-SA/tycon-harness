@@ -540,9 +540,7 @@ function cmdEstimateReal(cmd, args) {
     repo: process.argv.includes('--repo') ? args.repo : null, home: os.homedir(),
   });
   if (code !== 0) process.stderr.write(`estimate-real: ${result.reason}\n`);
-  process.stdout.write(JSON.stringify(result) + '\n');
-  process.exitCode = code;
-  return;
+  return salidaGrande(JSON.stringify(result) + '\n', code);
 }
 
 function cmdRiskClass(cmd, args) {

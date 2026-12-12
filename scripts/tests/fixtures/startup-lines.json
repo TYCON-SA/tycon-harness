@@ -44,7 +44,7 @@
     {
       "id": "no-installer",
       "platform": "posix",
-      "source": "la que motivó harness-bootstrap-heal.sh (cabecera): baja todo y no enchufa nada",
+      "source": "la que motivó el reparador viejo de la línea: baja todo y no enchufa nada",
       "async": true,
       "expect": "known",
       "command": "engram sync --import >/dev/null 2>&1 || true; cd ~/.claude/tycon-claude-guides && git pull --ff-only --quiet --autostash 2>/dev/null || true; cd ~/.claude/agent-skills && git pull --ff-only --quiet --autostash 2>/dev/null || true"
@@ -69,7 +69,7 @@
     {
       "id": "git-c-posix",
       "platform": "posix",
-      "source": "variante con `git -C <repo> pull` en vez de `cd && git pull` (la forma que harness-bootstrap-heal.sh también reconoce)",
+      "source": "variante con `git -C <repo> pull` en vez de `cd && git pull` (la forma que el reparador viejo también reconocía)",
       "async": true,
       "expect": "known",
       "classify_as": "canonical-posix",
@@ -78,7 +78,7 @@
     {
       "id": "heal-appended",
       "platform": "posix",
-      "source": "la nueva con la llamada al instalador pegada atrás con salto de línea: lo que deja harness-bootstrap-heal.sh viejo (M7)",
+      "source": "la nueva con la llamada al instalador pegada atrás con salto de línea: lo que dejaba el reparador viejo (M7)",
       "async": true,
       "expect": "known",
       "command": "node \"$HOME/.claude/.tycon-pipeline/harness/bootstrap.js\" || bash \"$HOME/.claude/.tycon-pipeline/harness/bootstrap-fallback.sh\"\nbash \"/Users/Lab-user/.claude/tycon-claude-guides/scripts/install-tycon-hooks.sh\" 2>/dev/null || true"
@@ -102,7 +102,7 @@
     {
       "id": "installer-only",
       "platform": "posix",
-      "source": "la que crea harness-bootstrap-heal.sh viejo cuando no había ninguna línea del arnés («creada la línea que faltaba»): sólo la llamada al instalador, con la ruta entre comillas",
+      "source": "la que creaba el reparador viejo cuando no había ninguna línea del arnés («creada la línea que faltaba»): sólo la llamada al instalador, con la ruta entre comillas",
       "async": false,
       "expect": "known",
       "command": "bash \"/Users/Lab-user/.claude/tycon-claude-guides/scripts/install-tycon-hooks.sh\" 2>/dev/null || true"

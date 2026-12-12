@@ -288,7 +288,7 @@ PY
   printf '{ "hooks": { "PostToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "node \\"%s\\"" } ] } ] } }\n' "$RAIZ/scripts/hooks/$CORRIDAS-lab.js" > "$H2/.claude/settings.json"
   inst="$( ( fake_home_create "$H2" --installer && env TYCON_LEGACY_NAMES_MAP="$T/inst-map.json" TYCON_PROFILE=0 TYCON_CODEX=0 TYCON_NO_CLAUDEMD_SYNC=1 \
       TYCON_NO_COMMANDS_SYNC=1 TYCON_NO_GIT_HOOKS=1 TYCON_NO_SQLITE_CHECK=1 TYCON_NO_THREAD_RESCUE=1 TYCON_NO_COLLECT_FINDINGS=1 \
-      TYCON_STAGE_METRICS=0 TYCON_BENCH_DAILY=0 TYCON_NO_CANONICAL_PATH=1 TYCON_NO_BOOTSTRAP_HEAL=1 TYCON_THIRD_PARTY=0 \
+      TYCON_STAGE_METRICS=0 TYCON_BENCH_DAILY=0 TYCON_NO_CANONICAL_PATH=1 TYCON_THIRD_PARTY=0 \
       TYCON_MAILBOX_URL_BASE=http://127.0.0.1:9 bash "$RAIZ/scripts/install-tycon-hooks.sh" ) 2>/dev/null)"
   n_old="$(grep -c "$CORRIDAS-lab.js" "$H2/.claude/settings.json")"; n_new="$(grep -c "\"$MISS\\\\\"" "$H2/.claude/settings.json")"
   if grep -q 'reescrib' <<<"$inst" && [ "$n_old" = 0 ] && [ "$n_new" = 1 ]; then ok "T26 el instalador real llama a la migración: la ruta vieja pasa a la nueva, sin duplicar el hook canónico"
@@ -344,7 +344,7 @@ EOF
   H4="$T/casa-avisos"; mkdir -p "$H4/.claude"; ln -s "$SKILLS_REPO" "$H4/.claude/agent-skills"; echo '{}' > "$H4/.claude/settings.json"
   inst_ln() { ( fake_home_create "$H4" --installer && env PATH="$T/bin-ln:$PATH" LN_LAB="$1" TYCON_PROFILE=0 TYCON_CODEX=0 TYCON_NO_CLAUDEMD_SYNC=1 \
       TYCON_NO_COMMANDS_SYNC=1 TYCON_NO_GIT_HOOKS=1 TYCON_NO_SQLITE_CHECK=1 TYCON_NO_THREAD_RESCUE=1 TYCON_NO_COLLECT_FINDINGS=1 \
-      TYCON_STAGE_METRICS=0 TYCON_BENCH_DAILY=0 TYCON_NO_CANONICAL_PATH=1 TYCON_NO_BOOTSTRAP_HEAL=1 TYCON_THIRD_PARTY=0 \
+      TYCON_STAGE_METRICS=0 TYCON_BENCH_DAILY=0 TYCON_NO_CANONICAL_PATH=1 TYCON_THIRD_PARTY=0 \
       TYCON_MAILBOX_URL_BASE=http://127.0.0.1:9 bash "$SH_I" ) 2>"$T/inst-err"; }
   # si el instalador se corta antes de la migración, la salida queda vacía: el rojo lleva su código y su salida de
   # errores, que es lo único que dice por qué
@@ -450,7 +450,7 @@ PY
   # TF_BUILD vacío: en Azure el reemplazo escribe el warning de la corrida en stderr, y T27 compara la salida del hook viejo
   # con la del nuevo (sin esto, daría rojo sólo en el nocturno). Una máquina del equipo no corre con TF_BUILD.
   INST_ENV=(TF_BUILD= TYCON_PROFILE=0 TYCON_CODEX=0 TYCON_NO_CLAUDEMD_SYNC=1 TYCON_NO_COMMANDS_SYNC=1 TYCON_NO_SQLITE_CHECK=1 TYCON_NO_THREAD_RESCUE=1
-    TYCON_NO_COLLECT_FINDINGS=1 TYCON_STAGE_METRICS=0 TYCON_BENCH_DAILY=0 TYCON_NO_CANONICAL_PATH=1 TYCON_NO_BOOTSTRAP_HEAL=1
+    TYCON_NO_COLLECT_FINDINGS=1 TYCON_STAGE_METRICS=0 TYCON_BENCH_DAILY=0 TYCON_NO_CANONICAL_PATH=1
     TYCON_THIRD_PARTY=0 TYCON_MAILBOX_URL_BASE=http://127.0.0.1:9 TYCON_GIT_HOOKS_DIR="$H/.git-hooks" TYCON_GUIDES_DIR="$GH")
   en_casa() { ( fake_home_create "$H" --installer && unset TYCON_SKILLS_DIR && env "${INST_ENV[@]}" "$@" ); }
   en_casa bash "$GH/scripts/install-tycon-hooks.sh" >/dev/null 2>&1
