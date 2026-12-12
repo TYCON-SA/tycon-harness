@@ -646,6 +646,17 @@ function main() {
   // otros leen)
   if (!a.out && machine && machine.travels === false) process.stderr.write(`retro-latido: el registro quedó en esta máquina y no viaja por el buzón — ${machine.why}\n`);
   process.stdout.write(`${destino}\n`);
+  // las fichas que el pedido declara que resuelve («Cierra: T-12») se cierran como hechas. Lo que no se pudo cerrar se
+  // anota y no cambia el resultado del latido: un merge no se frena por una ficha
+  let cierre = null;
+  try { cierre = require(path.join(__dirname, '..', 'lib', 'pending', 'close-from-merge.js')); } catch (e) {
+    process.stderr.write(`retro-latido: no cerré las fichas de este merge (no cargó close-from-merge.js: ${String((e && e.message) || e).split('\n')[0]})\n`);
+  }
+  if (cierre) cierre.cerrarDelMerge({ repo, merge })
+    .then((r) => {
+      for (const id of r.cerradas) process.stderr.write(`retro-latido: cerré la ficha ${id}: entró con este merge\n`);
+      for (const n of r.notas) process.stderr.write(`retro-latido: ${n}\n`);
+    }, () => { /* cerrarDelMerge no tira; esto es por si acaso */ });
 }
 
 module.exports = { vueltaDeVolcado, ultimaVuelta, runDirDe };
