@@ -529,3 +529,36 @@ test('T15 Coordinadora_SedConComillaMetida_EditaSuMemoria @T-967', (t) => {
   const pegada = consola(toy, `sed -i '' 's/a/b/' 'acme/r'"".md`, COORD, toy.raiz);
   assert.ok(negada(pegada) && pegada.block.includes(path.join(toy.repo, 'r.md')), pegada && pegada.block);
 });
+
+// 🔴 Falla con: las opciones leídas en el texto crudo y no en la palabra sin comillas (`\-e`, `''-e`, `-'e'`, `'-e'`,
+//    `'-i'`): el archivo se toma por la expresión, o el sed no se ve como edición en el lugar, y el archivo del repo pasa.
+//    O con `$'…'` (comillas ANSI-C) leído como una variable `$r.md`, o su `\'` abriendo una comilla que se come el archivo.
+test('T15b Coordinadora_SedConOpcionesCitadasYAnsiC_SeNiega @T-967', (t) => {
+  const toy = casaNueva(t);
+  designar(toy);
+  fs.writeFileSync(path.join(toy.repo, 'r.md'), 'a\n');
+  for (const cmd of [
+    "sed -i \\-e 's/a/b/' r.md",
+    "sed -i ''-e 's/a/b/' r.md",
+    "sed -i -'e' 's/a/b/' r.md",
+    "sed -i '-e' 's/a/b/' r.md",
+    "sed -i '' \\-e 's/a/b/' r.md",
+    "sed '-i' s/a/b/ r.md",
+    "sed -i 's/a/b/' $'r.md'",
+    "sed -i 's/a/b/' $'x\\'y' r.md 'z'",
+  ]) assert.ok(negada(consola(toy, cmd, COORD, toy.repo)), cmd);
+});
+
+// 🔴 Falla con: la barra suelta de una ruta de Windows borrada como un escape de bash (`C:\r\a.js` leído `C:ra.js`):
+//    por PowerShell la barra no escapa, y el archivo que el sed edita queda sin ver.
+test('T15c SedEnSitio_RutaDeWindowsConBarras_SeVe @T-967', () => {
+  const { destinosDelSedEnSitio } = require(path.join(PIPE, 'lib', 'bash-gate-words.js'));
+  for (const [cmd, ruta] of [
+    ["sed -i 's/a/b/' C:\\repo\\specs\\x.md", 'C:\\repo\\specs\\x.md'],
+    ["perl -pi -e 's/a/b/' src\\app.ts", 'src\\app.ts'],
+  ]) {
+    const out = new Set();
+    destinosDelSedEnSitio(cmd, cmd, () => true, out);
+    assert.ok(out.has(ruta), `${cmd} → ${[...out].join(', ')}`);
+  }
+});
