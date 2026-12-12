@@ -304,6 +304,23 @@ function computeGate(marker) {
   return { green: failures.length === 0, failures };
 }
 
+/**
+ * ¿El único rojo es el de la suite completa vieja? (T-876) Todo esto junto: el único fallo es `tests` en rojo, la última
+ * repetición de una suite sola (`tests-suite`) salió verde después de esa completa, y no queda ninguna roja propia por
+ * repetir (`testsFailed`; las de main no cuentan, esperan a main). Lo que falta es otra completa, no un arreglo.
+ */
+function soloFaltaLaCompleta(marker, failures) {
+  if (failures.length !== 1 || !/^tests → red\b/.test(failures[0])) return false;
+  const checks = marker.checks || {};
+  const at = marker.checksAt || {};
+  if (checks['tests-suite'] !== 'green') return false;
+  const completa = Date.parse(at.tests);
+  const repeticion = Date.parse(at['tests-suite']);
+  if (!Number.isFinite(completa) || !Number.isFinite(repeticion) || repeticion < completa) return false;
+  const rojas = Array.isArray(marker.testsFailed) ? marker.testsFailed : [];
+  return rojas.every((x) => x && x.main && x.main.sha);
+}
+
 // Un mensaje que da algo por terminado. Con límites de letra y no `\b`: `\b` no ve las tildes («terminé»).
 // «lista» no: en castellano casi siempre es el sustantivo («la lista de archivos»).
 const CLOSURE = /(^|[^\p{L}])(listo|listos|termin[eé]|terminad[oa]s?|terminamos|cerr[eé]|cerrad[oa]s?|cerramos|commit|commite[eé]|commitead[oa]|hech[oa]s?|done|finished|completed?)(?=$|[^\p{L}])/iu;
@@ -563,6 +580,31 @@ function main() {
   marker.lastMeasure = medida;
   marker.sameMeasureStreak = 0;
   delete marker.waitedWork; delete marker.forgivenSameMeasure;
+  // Sólo falta la suite completa (T-876): las rojas salieron verdes repetidas solas y queda el rojo de la completa vieja,
+  // que se va sólo con otra completa, en el turno pesado. No es una vuelta sin progreso ni gasta una vuelta: con la
+  // espera del turno anotada (o la completa corriendo de fondo) el cierre pasa; sin ella, el agente corre la completa,
+  // que pide el turno. Una medición igual después cae en el tope de cierres con la misma medición, como siempre.
+  if (soloFaltaLaCompleta(marker, gate.failures)) {
+    marker.lastFailures = gate.failures;
+    marker.noProgressStreak = 0;
+    if (failedNow !== null) marker.lastTestsFailed = failedNow; else delete marker.lastTestsFailed;
+    const work = workInFlight(event, sessionId);
+    if (work) {
+      marker.waitedWork = work.key;
+      marker.forgivenSameMeasure = 1;
+    }
+    writeMarker(sessionId, marker);
+    if (work) {
+      toPerson = [toPerson, `Sólo falta la suite completa: ${work.what} sigue en marcha (desde ${work.since}). No es un rojo que arregle la vuelta.`].filter(Boolean).join('\n');
+      return allowStop();
+    }
+    const gateCmd = `bash "${path.join(__dirname, 'test-gate.sh')}"${marker.repoPath ? ` "${marker.repoPath}"` : ''}`;
+    return blockStop(
+      '⏳ Sólo falta la suite completa: las rojas ya salieron verdes repetidas solas y queda en pie el rojo de la completa ' +
+      `anterior. No es una vuelta sin progreso (iter ${marker.iter || 0}/${CAP}). Corré la completa (${gateCmd}): pide el ` +
+      'turno pesado, y si otra sesión lo tiene quedás en la fila y el cierre pasa.',
+    );
+  }
   const failedBefore = Number.isInteger(marker.lastTestsFailed) ? marker.lastTestsFailed : null;
   const fewerTests = failedNow !== null && failedBefore !== null && failedNow < failedBefore;
   const progressed = last.some((f) => !gate.failures.includes(f)) || fewerTests;
