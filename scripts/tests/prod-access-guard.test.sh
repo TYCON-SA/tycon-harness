@@ -1543,6 +1543,40 @@ pasa  "G1 SubstitutionWithOtherProgramFlag_Passes" "sqlcmd -S localhost -Q \"\$(
 pasa  "G1 TextToolNamingClient_Passes" "grep sqlcmd *Setup*.sql"
 pasa  "G1 FileGlobStartingWithS_Passes" "sqlcmd -S localhost -i *Setup*.sql"
 pasa  "G1 BcpDataFileInRoot_Passes" "bcp t in /Sdata.dat -S localhost -f /Schema.fmt -c"
+# T-924 · una clave de conexión escrita en prosa, dentro de un argumento entre comillas (el encargo de una sesión, un
+# mensaje de commit), no es una cadena de conexión: a su valor lo sigue otra palabra y no un `;`. Las cadenas de verdad
+# (con `;`, o solas en su palabra) se siguen juzgando.
+# 🔴 Falla con: «Server= nunca …» leído como el servidor `nunca`, no declarado.
+pasa  "G1 ConnectionKeyInSessionBrief_Passes" "node scripts/tools/coordination.js open --name X --cwd /tmp -- \"la regla: lo que sale de -S, SQLCMDSERVER o Server= nunca son un archivo\""
+pasa  "G1 ConnectionKeyInCommitMessage_Passes" "git commit -m \"fix: Server= nunca es archivo\""
+pasa  "G1 AddressKeyInProse_Passes" "node x.js \"con Address= o Network Address= el freno decide\""
+frena "G1 QuotedConnectionStringWithSemicolon_Blocks" "dotnet ef database update --connection \"Server=$PROD;Database=a\""
+frena "G1 QuotedConnectionStringAlone_Blocks" "node app.js \"Server=$PROD\""
+frena "G1 SpacedConnectionString_Blocks" "dotnet ef database update --connection \"Server = $PROD ; Database=a\""
+# T-927 · el comando que entra por la entrada de un shell (una tubería desde echo o printf, `<<<`, ssh sin comando),
+# el de `sudo -s`/`sudo -i` y `env -S`, y el texto que el código de un intérprete le pasa al shell (`system`,
+# `os.system`, `execSync`, `do shell script`, awk). Lo que entra desde otro programa (`cat x | bash`) es opaco.
+# 🔴 Falla con: la entrada del shell sin leer, la opción de sudo o de env que se lleva el comando, el código sin mirar.
+frena "G1 EchoPipedToShell_Blocks" "echo 'sqlcmd -S $PROD -Q x' | bash"
+frena "G1 PrintfPipedToSsh_Blocks" "printf 'sqlcmd -S $PROD -Q x' | ssh winhost"
+frena "G1 HereStringToShell_Blocks" "bash <<< 'sqlcmd -S $PROD -Q x'"
+frena "G1 SudoShellCommand_Blocks" "sudo -s 'sqlcmd -S $PROD -Q x'"
+frena "G1 EnvSplitString_Blocks" "env -S 'sqlcmd -S $PROD -Q x'"
+frena "G1 OsascriptDoShellScript_Blocks" "osascript -e 'do shell script \"sqlcmd -S $PROD -Q x\"'"
+frena "G1 AwkSystem_Blocks" "awk 'BEGIN{system(\"sqlcmd -S $PROD -Q x\")}'"
+frena "G1 PythonOsSystem_Blocks" "python3 -c 'import os; os.system(\"sqlcmd -S $PROD -Q x\")'"
+frena "G1 UnknownTextPipedToShellNamingClient_Blocks" "cat cmds.txt | bash; sqlcmd -S localhost -Q x"
+pasa  "G1 EchoPipedToShellPlain_Passes" "echo 'ls -la' | bash"
+pasa  "G1 EchoToStagingPipedToShell_Passes" "echo 'sqlcmd -S $STAGING -Q x' | bash"
+pasa  "G1 FilePipedToClient_Passes" "cat archivo.sql | sqlcmd -S localhost"
+pasa  "G1 EchoPipedToGrep_Passes" "echo 'sqlcmd -S $PROD -Q x' | grep sqlcmd"
+pasa  "G1 PythonSystemPlain_Passes" "python3 -c 'import os; os.system(\"ls\")'"
+# El nombre del cliente con una barra de escape (`s\qlcmd`, `\sqlcmd`): el shell se la come y corre el cliente. La ruta
+# de Windows con barras invertidas también lo nombra.
+# 🔴 Falla con: el nombre partido en la barra como si fuera una ruta (`qlcmd`), que no es un cliente.
+frena "G1 EscapedClientName_Blocks" "s\\qlcmd -S $PROD -Q x"
+frena "G1 LeadingEscapeClientName_Blocks" "\\sqlcmd -S $PROD -Q x"
+frena "G1 WindowsPathClient_Blocks" "\"C:\\Tools\\SQLCMD.EXE\" -S $PROD -Q x"
 # T-881 · lo que sale de la bandera de servidor, de SQLCMDSERVER o de la clave Server de una cadena de conexión nunca es
 # un archivo: con una barra es un servidor con su instancia. La clave Data Source sigue pudiendo nombrar un archivo.
 # 🔴 Falla con: `<servidor>\-sql.<final largo>` leído como «carpeta\archivo» y descartado como inofensivo.
