@@ -8,7 +8,10 @@
  *
  * CÓMO. Las piezas puras se prueban con datos de juguete (el plan del selector, la lista de suites, los pesos). La lista
  * de cambios, con un repo de git de juguete. La corrida entera (`runAll`), con los procesos reemplazados por funciones
- * que devuelven lo que diría cada uno: ninguna prueba lanza el corredor, el selector ni el banco de verdad.
+ * que devuelven lo que diría cada uno: ninguna prueba lanza el corredor, el selector ni el banco de verdad. Las del corte
+ * por tiempo (T9b a T9d) corren el comando entero sobre un clon de juguete, con un corredor que imprime y se cuelga.
+ *
+ * stable-data: el reloj se lee sólo para fijar un tope unos segundos adelante y ver cómo se reparte; ninguna fecha entra.
  */
 const { test } = require('node:test');
 const assert = require('node:assert');
@@ -348,6 +351,32 @@ test('T10b TestChanged_LoQueSeCorto_SeEstimaPorLoQueLlevaba (T-907)', () => {
   assert.equal(est([corrida([['larga', 200000]]), cortada], 'larga'), 200000, 'si llevaba menos, no dice nada');
   assert.equal(est([cortada, corrida([['larga', 4000]])], 'larga'), 4000, 'una medida entera posterior gana');
   assert.equal(est(['{ roto', cortada], 'larga'), 88000, 'un renglón roto no tapa el resto');
+});
+
+test('T10c TestChanged_ElBancoDeLoTocadoVaPrimero_ConSuParteDelTope (T-907)', () => {
+  const orden = [];
+  const topes = [];
+  const armar = (over) => deps({
+    changedFiles: () => ({ files: ['scripts/hooks/uno.js', 'scripts/hooks/dos.js'] }),
+    benchHooks: () => [{ hook: 'uno.js', script: 'scripts/hooks/uno.js' }, { hook: 'dos.js', script: 'scripts/hooks/dos.js' }],
+    runPortables: (only, ms) => { orden.push('suites'); topes.push(ms); return { code: 0, red: [] }; },
+    runBench: (hook, ms) => { orden.push(hook); topes.push(ms); return { code: 0, cases: 2 }; },
+    ...over,
+  });
+  const r = tc.runAll({ ...OPTS, prePush: true, budget: 90, deadline: Date.now() + 90000 }, armar());
+  assert.equal(r.code, 0, r.lines.join('\n'));
+  assert.deepStrictEqual(orden, ['uno.js', 'dos.js', 'suites'], 'el banco no espera a que las suites dejen tiempo');
+  assert.ok(topes[0] > 25000 && topes[0] <= 30000 && topes[1] <= 30000, `el banco, un tercio del tope: ${topes}`);
+  assert.ok(topes[2] > 80000, `las suites, todo lo que queda: ${topes}`);
+  // el banco que se pasa de su parte queda para la CI y las suites corren igual
+  orden.length = 0;
+  const largo = tc.runAll({ ...OPTS, prePush: true, budget: 90, deadline: Date.now() + 90000 }, armar({ runBench: () => ({ code: 77, cases: 0, message: 'pasó el tope; lo corre la CI' }) }));
+  assert.equal(largo.code, 3, largo.lines.join('\n'));
+  assert.deepStrictEqual(orden, ['suites']);
+  // a mano no hay tope
+  topes.length = 0;
+  tc.runAll(OPTS, armar());
+  assert.deepStrictEqual(topes, [null, null, null]);
 });
 
 test('T11 TestChanged_TocaElCorredor_LaCICorreTodas @story-10.3 @ac-10', () => {

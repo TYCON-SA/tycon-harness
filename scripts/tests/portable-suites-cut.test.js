@@ -112,7 +112,8 @@ test('T3 SuiteTerminaConUnHijoVivo_SeNombraYNoEsperaElTope — la salida retenid
     try { c.p.kill('SIGKILL'); } catch { /* ya murió */ }
     fs.rmSync(j.root, { recursive: true, force: true });
   });
-  const termino = await esperar(() => c.p.exitCode !== null, 20000);
+  // lejos del tope de 60 s de la suite, y con margen: sólo preparar el corredor tarda 10 a 15 s en una máquina cargada
+  const termino = await esperar(() => c.p.exitCode !== null, 45000);
   assert.ok(termino, `la corrida siguió esperando con la salida retenida:\n${c.salida()}`);
   assert.notStrictEqual(c.p.exitCode, 0, 'una suite que deja su salida retenida no es verde');
   assert.match(c.salida(), /terminó \(exit 0\) pero 1s después su salida seguía abierta; la retenían: [^\n]*sleep \(pid \d+\)/);

@@ -20,8 +20,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *      el cambio toca cómo se eligen o corren las pruebas, o el plan no deja ninguna portable, la CI corre todas: lo dice.
  *   3. El presupuesto (`--budget`, 120 s): ordena por lo que tardó cada suite en esta máquina (y si nunca corrió, por el
  *      peso que usa la CI pública) y corre las que entran. Las demás quedan nombradas para la CI, nunca como verdes.
- *   4. Las corre por el corredor portable (`TYCON_PORTABLE_ONLY`): casa vacía por suite, PATH sin herramientas de afuera.
- *   5. El banco de controles de cada gancho tocado (`--only '<gancho>::'`), con una casa temporal.
+ *   4. El banco de controles de cada gancho tocado (`--only '<gancho>::'`), con una casa temporal. En el empuje, hasta un
+ *      tercio del tope.
+ *   5. Las suites, por el corredor portable (`TYCON_PORTABLE_ONLY`): casa vacía por suite, PATH sin herramientas de afuera.
  *   6. Las cuatro reglas del repo, con la lista del pre-push (no con una copia). Con `--pre-push`, no: ya las corrió él.
  *   7. Con coordinadora: menos de 100 suites no piden turno y se anotan como portón mientras corren; al lado de un pase
  *      corren sólo si `besidePass` lo deja. Con 100 o más, piden el turno. Si no se puede, «no medido».
@@ -346,6 +347,19 @@ function runAll(opts, d) {
   let sinMedir = null;
   const queda = () => (opts.deadline ? opts.deadline - Date.now() : null);
   try {
+    const hooks = touchedHooks({ hooks: d.benchHooks(), files });
+    cuenta.bench = hooks.length;
+    if (!hooks.length) say('test-changed: banco: lo tocado no es el guion de ningún gancho del banco');
+    // primero, y con un tercio del tope: es lo que mide el gancho tocado, y detrás de las suites se quedaba sin tiempo
+    const topeBanco = opts.deadline ? Date.now() + Math.floor(queda() / 3) : null;
+    for (const h of hooks) {
+      const t = topeBanco === null ? null : topeBanco - Date.now();
+      if (t !== null && t <= 0) { cuenta.left += 1; say(`🟡 banco · ${h}: no quedó tiempo de su parte del tope; lo corre la CI`); continue; }
+      const b = d.runBench(h, t);
+      if (b.code === 0) say(`✅ banco · ${h}: ${b.cases} caso(s)`);
+      else if (b.code === 3 || b.code === 77) { cuenta.left += 1; say(`🟡 banco · ${h}: ${b.code === 77 ? (b.message || 'no medido') : 'el filtro no dejó ningún caso en esta máquina'}`); }
+      else rojas.push({ ruta: `banco · ${h}`, tail: b.message || `salió ${b.code}`, sola: false, cmd: `node scripts/controls-bench/runner.js ${benchArgs(h, '<archivo>').join(' ')}` });
+    }
     if (n > 0) {
       const res = d.runPortables(elegidas.run, queda());
       for (const r of res.red || []) rojas.push(r);
@@ -363,17 +377,6 @@ function runAll(opts, d) {
         else rojas.push({ ruta: 'el corredor portable', tail: res.message || `salió ${res.code}`, sola: false });
       }
       if (res.notMeasured && res.notMeasured.length) { cuenta.left += res.notMeasured.length; say(`🟡 test-changed: ${res.notMeasured.length} no medida(s) por el corredor: ${res.notMeasured.join(', ')}`); }
-    }
-    const hooks = touchedHooks({ hooks: d.benchHooks(), files });
-    cuenta.bench = hooks.length;
-    if (!hooks.length) say('test-changed: banco: lo tocado no es el guion de ningún gancho del banco');
-    for (const h of hooks) {
-      const t = queda();
-      if (t !== null && t <= 0) { cuenta.left += 1; say(`🟡 banco · ${h}: no quedó tiempo del tope; lo corre la CI`); continue; }
-      const b = d.runBench(h, t);
-      if (b.code === 0) say(`✅ banco · ${h}: ${b.cases} caso(s)`);
-      else if (b.code === 3 || b.code === 77) { cuenta.left += 1; say(`🟡 banco · ${h}: ${b.code === 77 ? (b.message || 'no medido') : 'el filtro no dejó ningún caso en esta máquina'}`); }
-      else rojas.push({ ruta: `banco · ${h}`, tail: b.message || `salió ${b.code}`, sola: false, cmd: `node scripts/controls-bench/runner.js ${benchArgs(h, '<archivo>').join(' ')}` });
     }
     if (!opts.prePush) {
       const r = d.runRules();
