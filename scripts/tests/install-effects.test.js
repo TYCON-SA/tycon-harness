@@ -611,3 +611,16 @@ test('2.57 · Effects_ElInglesNoTraeCastellano @story-2.57 @ac-3', () => {
   // el detector, contra un texto con castellano: rojo
   assert.deepStrictEqual(enCastellano(['Frena git si otra sesión usa la copia']), ['Frena git si otra sesión usa la copia']);
 });
+
+// la variable de seguridad de Windows se escribe sólo en Windows: fuera de ahí el plan y la pregunta del perfil no la
+// cuentan como ajuste, en ninguno de los dos perfiles
+test('Effects_AjusteSoloDeWindows_NoSeCuentaFueraDeWindows @fix-T-908', () => {
+  const eff = managed.readEffects(ROOT);
+  assert.ok(eff.ok, eff.reason);
+  const Q = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'questions.js'));
+  for (const p of ['minimal', 'full']) {
+    assert.strictEqual(Q.profileCounts(eff.effects, p, 'win32').settings, Q.profileCounts(eff.effects, p, 'darwin').settings + 1, `${p}: en Windows, uno más`);
+  }
+  const plan = (platform) => Q.shortPlan({ effects: eff.effects, profile: 'minimal', version: '1.0.0', tree: ROOT, platform }).join('\n');
+  assert.notStrictEqual(plan('win32'), plan('darwin'), 'el plan corto del mínimo cuenta distinto en Windows y en Mac');
+});

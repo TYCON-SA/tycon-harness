@@ -405,7 +405,8 @@ function sharedPieces(ctx, tree, { log, snapshotDir, reads = true }) {
   // TYCON_NO_AUTOINSTALL=1 apaga al aplicador entero (sale sin escribir nada): tampoco se hacen por él
   if (ctx.env.TYCON_NO_AUTOINSTALL === '1') return null;
   try {
-    // los dos ajustes son de full: en minimal, o con el perfil sin saber, no se escriben.
+    // los dos ajustes son de full: en minimal, o con el perfil sin saber, no se escriben; la variable de seguridad de
+    // Windows (shared.js `envSafety`) va siempre, también con el perfil sin saber.
     // `reads: false`: las reglas de lectura las suma readPieces, después del aplicador. `previous` va siempre: con él las
     // reglas deny sacan la que el arnés anotó y ya no es suya (con `reads: false` no toca las de lectura)
     const r = mod('shared').applyShared({ home: ctx.home, env: ctx.env, tree, backup: !snapshotDir, log, settings: profileFull(profileOf(ctx, tree)), reads, previous: managedBefore(ctx, log) });
