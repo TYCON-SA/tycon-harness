@@ -281,6 +281,10 @@ entero. Con ella:
   guarda la salida entera y el conteo (`conteo-de-las-pruebas.json`). El conteo sale de la salida entera, no de lo que
   el cazador ve: un `| tail` suyo ya no deja una lente sin medir. Corta a los 100 s con la salida guardada, antes que la
   herramienta de consola. Al escribir el resultado, cada lente lleva `pruebas` con lo que dice su carpeta.
+- `hunter-lab.js clear <laboratorio>` borra el laboratorio. Cada cazador lo corre al terminar: él no puede borrar con
+  `rm` (Claude Code espera el click de una persona), y un laboratorio con `--deps` y su casa ocupa gigas. Los que quedan
+  igual (un cazador cortado) los borra el próximo `new` a las 12 horas sin cambios, y el barrido diario del arranque a
+  las 24.
 
 No es un hueco: sólo opera sobre un laboratorio que armó ella (hijo de la carpeta temporal, con su marca, su propio git
 y sin remotos). Un repo de verdad o cualquier otra carpeta sale 2.

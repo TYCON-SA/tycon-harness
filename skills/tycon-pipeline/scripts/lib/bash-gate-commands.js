@@ -1034,7 +1034,9 @@ function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, t
   const out = [];
   const vistos = new Set();
   const resolver = (raw, base) => resolveTarget(expandirRuta(cmd, raw).valor, base, process.platform, { homeVariable: true });
-  const leer = (archivo) => {
+  // el que corre un shell que no es interactivo lee sus comentarios como comentarios; el de un `source` corre en el
+  // shell de la consola, que se lee como siempre
+  const leer = (archivo, comentarios = true) => {
     if (vistos.has(archivo)) return;
     vistos.add(archivo);
     let st;
@@ -1054,7 +1056,7 @@ function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, t
         texto = buf.toString('utf8');
       } finally { fs.closeSync(fd); }
     } catch (_) { texto = ''; }
-    out.push({ archivo, texto, grande: st.size > tope });
+    out.push({ archivo, texto: st.size > tope || !comentarios ? texto : require('./bash-gate-heredoc-shell.js').sinComentariosDeGuion(texto), grande: st.size > tope });
   };
   for (const tramo of [String(cmd), ...anidadosHasta(cmd).leidos].flatMap((t) => tramosConSustituciones(t))) {
     // la entrada desde un archivo (`sh < g.sh`), antes de sacar las redirecciones
@@ -1092,7 +1094,7 @@ function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, t
       continue;
     }
     if (!guion || /^-/.test(guion)) continue;
-    for (const base of bases) leer(resolver(guion, base));
+    for (const base of bases) leer(resolver(guion, base), c !== 'source');
   }
   return out;
 }

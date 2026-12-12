@@ -160,6 +160,7 @@ module.exports = { run };
 | `readSecret(clave)` | the value, only when it is going to use it |
 | `configValue('sección.clave')` | a value from the machine's configuration, or `undefined` |
 | `configProblem(sección)` | whether that section's configuration could not be read: «could not be read» is not «the value is missing» |
+| `deadlineMs` | the time limit of the whole operation, when the caller set one (otherwise null): the connector cuts there the queries it makes with its tool |
 
 ### A clone's remote (optional)
 

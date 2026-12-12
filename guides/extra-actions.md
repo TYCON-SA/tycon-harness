@@ -32,7 +32,8 @@ En el paquete:
 
 - `id`: minúsculas, números y guiones, hasta 40 letras. El modo la nombra `<paquete>/<id>`.
 - `name`: lo que lee la persona, hasta 40 letras.
-- `run`: el comando, palabra por palabra. `node` corre con el node del arnés.
+- `run`: el comando, palabra por palabra. `node` corre con el node del arnés. Otro comando sin carpeta (`git`, `python`)
+  se busca sólo en el PATH, nunca en el repo: si no está, la acción falla y lo dice.
 - `timeoutSeconds`: de 1 a 600; sin la clave, 120.
 
 Una acción mal escrita no rompe el paquete: queda «no disponible», con su motivo, y falla al llegar su momento.

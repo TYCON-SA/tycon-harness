@@ -603,7 +603,9 @@ function cmdAdoptSession(sid) {
   const safe = String(sid).replace(/[/\\]/g, '_');
   const otherPath = path.join(ACTIVE_DIR, `${safe}.json`);
   if (!fs.existsSync(otherPath)) {
-    console.error(`marker.js adopt-session: no existe marker de la sesión ${safe}`);
+    // sin historia, la sesión puede haber dejado un camino corto: se adopta ése, con la firma que ya dio el dueño (T-880)
+    if (fs.existsSync(require('./story-gate-io.js').adhocPath(STATE_DIR, safe))) return require('./marker-adhoc.js').cmdAdhocAdopt(safe);
+    console.error(`marker.js adopt-session: no existe marker de la sesión ${safe}, ni un camino corto suyo`);
     process.exit(1);
   }
   let other;
@@ -614,7 +616,13 @@ function cmdAdoptSession(sid) {
     process.exit(1);
   }
   frenarSiPerdida(safe, 'adopt-session', other && other.repoPath);
+  // las sesiones de antes en una cadena de adopciones (A → B → C): `adoptedFrom` nombra sólo la última, y el conteo de
+  // revisores lee el registro de todas (advisor-round.js `sesionesDeLaEjecucion`)
+  const anteriores = [...new Set([...(Array.isArray(other.sesionesAnteriores) ? other.sesionesAnteriores : []), ...(other.adoptedFrom ? [other.adoptedFrom] : [])]
+    .map(String).filter((s) => s && s !== safe && s !== estado.SID))];
   const adopted = { ...other, sessionId: estado.SID, lastTouch: nowIso(), adoptedFrom: safe, adoptedAt: nowIso() };
+  if (anteriores.length) adopted.sesionesAnteriores = anteriores;
+  else delete adopted.sesionesAnteriores;
   const herencia = heredarElPlan(adopted);
   writeMarker(adopted);
   anotarHerencia({ story: adopted.storyId, desde: safe, ...herencia, via: 'adopt-session' });
@@ -646,6 +654,8 @@ function cmdAdoptSession(sid) {
     process.stdout.write(JSON.stringify(adopted, null, 2));
     process.exit(1);
   }
+  // la sesión vieja tenía también un camino corto: no se adopta solo con la historia, se dice cómo
+  if (fs.existsSync(require('./story-gate-io.js').adhocPath(STATE_DIR, safe))) process.stderr.write(`[marker] adopt-session: la sesión ${safe} tenía también un camino corto; para retomarlo: marker.js adhoc adopt ${safe}\n`);
   process.stdout.write(JSON.stringify(adopted, null, 2));
 }
 

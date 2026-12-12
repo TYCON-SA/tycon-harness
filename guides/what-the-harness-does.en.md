@@ -208,7 +208,7 @@ when it is finished, you see that it came out right just by looking at the resul
 
 | | Normal risk | High risk |
 |---|---|---|
-| **Fast path** | The coordinator session opens it, with the list of files, and lets you know. Up to 5 files by default; each organization configures it | You open it. The reviewers that apply and the adversarial pass run. Up to 8 files by default; each organization configures it |
+| **Fast path** | The coordinator session opens it, with the list of files, and lets you know. Up to 5 files by default; each organization configures it | You open it. If it touches the serious things, the reviewers that apply and the adversarial pass run. Up to 8 files by default; each organization configures it |
 | **Story** | The coordinator session approves the plan, only if the automatic plan review said «aprobado» (approved) | You approve the plan |
 
 Without a coordinator session, because you work alone or your team does not use it, what the coordinator session does is approved by you. The plan
@@ -224,7 +224,13 @@ after preparing it.
 pass. The pass also runs on the small parts of a big story. It does not run on a small low-risk story
 of up to 6 files, nor on a change that is only documentation or tests. On a fast path there are also
 tests: the test is written before the code and they run before saving, because to know whether it came out right
-looking at the result and its tests is enough. There are no reviewers or pass, except at high risk. Tests go before the code: in a story, the harness stops the first
+looking at the result and its tests is enough. There are no reviewers or pass, except for the serious things: production (its
+brake, its configuration, a migration, a pipeline with a production step), security (the secret and permission paths, the
+safety guard, what runs outside commands), the owner's signatures (the list of signatures, their window, the delegated
+approvals, the owner's record and the hooks that ask for them), the CI gate and the installer. Touching another brake or
+control of the harness, the coordination or the notices does not ask for them: it still asks for the coordinator's
+read-only review, the whole CI and the owner's record when a control changes. The story does not change: there any
+control is high risk. Tests go before the code: in a story, the harness stops the first
 code file if no test was touched before; on a fast path, it warns on saving if it went the other way round.
 
 **5. If the change has a screen.** On both paths a mockup is approved before building: a file with the

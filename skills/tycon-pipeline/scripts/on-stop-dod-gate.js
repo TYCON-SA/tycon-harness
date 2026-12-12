@@ -72,6 +72,8 @@ const MAX_NO_PROGRESS = 1;   // la primera vuelta que no resuelve ningún fallo 
 // cierres seguidos con la misma medición (nada se volvió a correr) antes de escalar: no cuentan como vueltas, pero tampoco
 // dejan al agente cerrar en rojo para siempre
 const MAX_SAME_MEASURE = 3;
+// veces que una historia puede esperar la suite completa con sólo su rojo viejo en pie (T-876), entre dos completas verdes
+const MAX_FULL_SUITE_WAITS = 2;
 const STATE_DIR = path.join(stateDirOf(os.homedir()));
 const ACTIVE_DIR = path.join(STATE_DIR, 'active');
 
@@ -304,6 +306,57 @@ function computeGate(marker) {
   return { green: failures.length === 0, failures };
 }
 
+/**
+ * ¿El único rojo es el de la suite completa vieja? (T-876) Todo esto junto: el único fallo es `tests` en rojo; la última
+ * repetición de una suite sola (`tests-suite`) salió verde después de esa completa, con las dos horas legibles; las rojas
+ * de esa misma completa (`testsFullReds`, que anota `marker.js tests-failed record` con la hora de `checksAt.tests` en
+ * `tests_at`) vienen de una corrida completa (`completa`: ni acotada ni liviana), se pudieron leer, hay al menos una y
+ * cada una salió verde en su última repetición sola (no perdonada por heredada; una repetición roja la saca, `repeat-red`):
+ * una lista de otra completa (el portón salió rojo antes de anotar, o no pudo anotar) no vale; y no queda ninguna roja propia
+ * por repetir (`testsFailed`;
+ * las de main no cuentan, esperan a main). Devuelve la hora de esa completa, o null: lo que falta es otra completa, no un
+ * arreglo.
+ */
+function soloFaltaLaCompleta(marker, failures) {
+  if (failures.length !== 1 || !/^tests → red\b/.test(failures[0])) return null;
+  const checks = marker.checks || {};
+  const at = marker.checksAt || {};
+  if (checks['tests-suite'] !== 'green') return null;
+  const completa = Date.parse(at.tests);
+  const repeticion = Date.parse(at['tests-suite']);
+  if (!Number.isFinite(completa) || !Number.isFinite(repeticion) || repeticion < completa) return null;
+  const completas = Array.isArray(marker.testsFullReds) ? marker.testsFullReds : [];
+  if (!completas.some((x) => x && x.tests_at === at.tests && x.completa === true && Array.isArray(x.rutas) && x.rutas.length)) return null;
+  const todasVerdes = completas.every((x) => x && x.legible === true && Array.isArray(x.rutas)
+    && x.rutas.every((r) => Array.isArray(x.verdes) && x.verdes.includes(r)));
+  if (!todasVerdes) return null;
+  const rojas = Array.isArray(marker.testsFailed) ? marker.testsFailed : [];
+  return rojas.every((x) => x && x.main && x.main.sha) ? String(at.tests) : null;
+}
+
+/**
+ * La espera real de la suite completa de esta sesión, o null: el turno pesado pedido (su espera en la fila, heavy-turn.js
+ * `readWait`) o el turno tomado (la sesión está entre las ejecuciones grandes que corren).
+ * El turno vale sólo si es el de la suite completa: su nombre empieza con «N suites de la completa de», como lo arma
+ * run-suites-json.js `turnWhat` (una acotada grande pide el mismo turno sin esa marca; un pase, con otro nombre). Se mira
+ * sólo ese principio: el nombre de la carpeta puede decir cualquier cosa y heavy-turn.js lo corta. El candado de
+ * `run-check tests` no cuenta: lo toma también un portón acotado (la corrida en marcha la deja pasar `runInFlight`, una
+ * vez). Otra tarea de fondo tampoco. `{ what, since }`.
+ */
+const TURNO_DE_LA_COMPLETA = /^\d+ suites de la completa de /;
+function esperaDeLaCompleta(sessionId, now = Date.now()) {
+  const fresh = (ms) => Number.isFinite(ms) && now - ms <= RUN_IN_FLIGHT_MAX_MS;
+  try {
+    const ht = require(path.join(__dirname, '..', '..', '..', 'scripts', 'tools', 'heavy-turn.js'));
+    const deLaCompleta = (x) => !!x && TURNO_DE_LA_COMPLETA.test(String(x.what || ''));
+    const w = ht.readWait(os.homedir(), sessionId, now, { keep: true });
+    if (w && fresh(w.at) && deLaCompleta(w)) return { what: `la espera del turno (${w.what || 'ejecución grande'})`, since: new Date(w.at).toISOString() };
+    const corre = ht.holders({ home: os.homedir(), now }).find((h) => h && h.sid === sessionId && deLaCompleta(h));
+    if (corre) return { what: `la ejecución grande con el turno (${corre.what || 'suite completa'})`, since: new Date(Number(corre.at)).toISOString() };
+  } catch (_) { /* sin el turno (un árbol sin el arnés) no se sabe: no hay espera */ }
+  return null;
+}
+
 // Un mensaje que da algo por terminado. Con límites de letra y no `\b`: `\b` no ve las tildes («terminé»).
 // «lista» no: en castellano casi siempre es el sustantivo («la lista de archivos»).
 const CLOSURE = /(^|[^\p{L}])(listo|listos|termin[eé]|terminad[oa]s?|terminamos|cerr[eé]|cerrad[oa]s?|cerramos|commit|commite[eé]|commitead[oa]|hech[oa]s?|done|finished|completed?)(?=$|[^\p{L}])/iu;
@@ -487,10 +540,19 @@ function main() {
   const gate = computeGate(marker);
   if (gate.green) {                     // objetivo cumplido → deja cerrar
     // Un verde cierra el lazo: el próximo rojo es un primer rojo, aunque repita uno de antes.
-    if (last.length || marker.noProgressStreak || 'lastTestsFailed' in marker || marker.lastMeasure || marker.sameMeasureStreak || marker.waitedRun || marker.waitedWork) {
+    if (last.length || marker.noProgressStreak || 'lastTestsFailed' in marker || marker.lastMeasure || marker.sameMeasureStreak || marker.waitedRun || marker.waitedWork || marker.waitedFullSuite) {
       marker.lastFailures = []; marker.noProgressStreak = 0; delete marker.lastTestsFailed;
       delete marker.lastMeasure; delete marker.sameMeasureStreak; delete marker.waitedRun;
-      delete marker.waitedWork; delete marker.forgivenSameMeasure;
+      delete marker.waitedWork; delete marker.forgivenSameMeasure; delete marker.waitedFullSuite;
+      writeMarker(sessionId, marker);
+    }
+    // el tope de las esperas de la completa se reinicia sólo con la suite completa en verde: la corrida que dejó el check
+    // anotó su lista atada a esa hora y dijo que fue completa. Una acotada, un «sin turno» o un run-check a mano, no
+    const at = (marker.checksAt || {}).tests;
+    const completaVerde = (marker.checks || {}).tests === 'green' && (Array.isArray(marker.testsFullReds) ? marker.testsFullReds : [])
+      .some((x) => x && x.completa === true && x.tests_at === at && Array.isArray(x.rutas) && !x.rutas.length);
+    if (completaVerde && marker.fullSuiteWaits) {
+      delete marker.fullSuiteWaits;
       writeMarker(sessionId, marker);
     }
     if ((marker.checks || {}).tests === 'sin-turno') {
@@ -563,6 +625,34 @@ function main() {
   marker.lastMeasure = medida;
   marker.sameMeasureStreak = 0;
   delete marker.waitedWork; delete marker.forgivenSameMeasure;
+  // Sólo falta la suite completa (T-876): las rojas salieron verdes repetidas solas y queda el rojo de la completa vieja,
+  // que se va sólo con otra completa, en el turno pesado. No es una vuelta sin progreso ni gasta una vuelta: con la
+  // espera real de la completa (el turno pedido o tomado, o la completa corriendo) el cierre pasa; sin ella, el agente
+  // corre la completa, que pide el turno. Vale una vez por completa vieja: con la misma, la segunda entrada cuenta como
+  // una vuelta más y escala como siempre. Y como mucho MAX_FULL_SUITE_WAITS veces por historia, aunque cada completa
+  // nueva salga roja de nuevo: el tope se reinicia sólo con una completa verde. Una medición igual después cae en el tope
+  // de cierres con la misma medición.
+  const completaVieja = soloFaltaLaCompleta(marker, gate.failures);
+  const esperasHechas = marker.fullSuiteWaits && marker.fullSuiteWaits.story === (marker.storyId || null) ? Number(marker.fullSuiteWaits.n) || 0 : 0;
+  if (completaVieja && marker.waitedFullSuite !== completaVieja && esperasHechas < MAX_FULL_SUITE_WAITS) {
+    marker.waitedFullSuite = completaVieja;
+    marker.fullSuiteWaits = { story: marker.storyId || null, n: esperasHechas + 1 };
+    marker.lastFailures = gate.failures;
+    marker.noProgressStreak = 0;
+    if (failedNow !== null) marker.lastTestsFailed = failedNow; else delete marker.lastTestsFailed;
+    writeMarker(sessionId, marker);
+    const espera = esperaDeLaCompleta(sessionId);
+    if (espera) {
+      toPerson = [toPerson, `Sólo falta la suite completa: ${espera.what} sigue en marcha (desde ${espera.since}). No es un rojo que arregle la vuelta.`].filter(Boolean).join('\n');
+      return allowStop();
+    }
+    const gateCmd = `bash "${path.join(__dirname, 'test-gate.sh')}"${marker.repoPath ? ` "${marker.repoPath}"` : ''}`;
+    return blockStop(
+      '⏳ Sólo falta la suite completa: las rojas ya salieron verdes repetidas solas y queda en pie el rojo de la completa ' +
+      `anterior. No es una vuelta sin progreso (iter ${marker.iter || 0}/${CAP}). Corré la completa (${gateCmd}): pide el ` +
+      'turno pesado, y si otra sesión lo tiene quedás en la fila y el cierre pasa.',
+    );
+  }
   const failedBefore = Number.isInteger(marker.lastTestsFailed) ? marker.lastTestsFailed : null;
   const fewerTests = failedNow !== null && failedBefore !== null && failedNow < failedBefore;
   const progressed = last.some((f) => !gate.failures.includes(f)) || fewerTests;

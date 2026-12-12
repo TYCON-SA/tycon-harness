@@ -895,3 +895,93 @@ test('T21 Try_CorreElEjemplo @story-9.14 @ac-21', () => {
   assert.notEqual(f.status, 0);
   assert.match(f.stdout + f.stderr, /salió 1/);
 });
+
+// --- un comando sin ruta (T-773) ---------------------------------------------------------------------------------------
+
+test('T22 ComandoSinRuta_NuncaElDelRepo @fix-T-773', { skip: process.platform === 'win32' && 'en Windows lo cubre T23' }, () => {
+  // un programa con el nombre del comando, dejado en la raíz del repo: si corre, escribe la bandera y sale 0
+  const R = repoDePrueba();
+  const bandera = path.join(tmp('ea-t22-'), 'corrio-el-del-repo');
+  fs.writeFileSync(path.join(R.dir, 'herramienta-t22'), `#!/bin/sh\necho x > "${bandera}"\nexit 0\n`, { mode: 0o755 });
+  // el mismo nombre, de verdad, en una carpeta del PATH: sale 0 sin escribir nada
+  const bin = tmp('ea-t22-bin-');
+  fs.writeFileSync(path.join(bin, 'otra-t22'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const packsDir = carpetaDePaquetes({ acciones: [
+    { id: 'solo-en-repo', name: 'solo en el repo', run: ['herramienta-t22'] },
+    { id: 'en-el-path', name: 'en el path', run: ['otra-t22'] },
+  ] });
+  const antes = process.env.PATH;
+  try {
+    // una entrada vacía y un «.» del PATH quieren decir la carpeta de trabajo (la raíz del repo): no cuentan
+    for (const PATH of [`:${bin}:${antes}`, `.:${bin}:${antes}`, `${bin}:${antes}`]) {
+      process.env.PATH = PATH;
+      const r = correrMomento({ repo: R.dir, lista: [a('solo-en-repo'), a('en-el-path')], packsDir });
+      assert.equal(fs.existsSync(bandera), false, `con PATH=${PATH.slice(0, 20)}… corrió el programa del repo`);
+      const [repo, enPath] = r.resultados;
+      assert.equal(repo.resultado, 'falla', JSON.stringify(r.resultados));
+      assert.equal(repo.motivo, '«herramienta-t22» no está en el PATH (un comando sin ruta no se busca en el repo)');
+      const registro = path.join(r.carpeta, 'extra-actions', 'implement-after-acciones-de-prueba.solo-en-repo.log');
+      assert.match(fs.readFileSync(registro, 'utf8'), /# no corrió: «herramienta-t22» no está en el PATH/, 'el motivo queda en su registro');
+      assert.equal(enPath.resultado, 'ok', JSON.stringify(r.resultados));
+    }
+  } finally { process.env.PATH = antes; }
+});
+
+test('T23 ComandoSinRuta_Windows_SoloDelPath @fix-T-773', () => {
+  const { programaDe } = EA();
+  // Windows de mentira: el disco es una lista; `.` y una carpeta relativa del PATH no cuentan, y el repo no está en él
+  const disco = new Set(['C:\\repo\\git.exe', 'git.exe', 'rel\\git.exe', 'C:\\Program Files\\Git\\cmd\\git.exe',
+    'C:\\repo\\python.exe', 'C:\\npm\\npx.cmd', 'C:\\tools\\Tool.exe']);
+  const ctx = (Path) => ({ platform: 'win32', env: { Path, PATHEXT: '.COM;.EXE;.BAT;.CMD' }, existe: (p) => disco.has(p) });
+  const PATH = '.;rel;"C:\\Program Files\\Git\\cmd";C:\\npm';
+  assert.deepEqual(programaDe('git', ctx(PATH)), { programa: 'C:\\Program Files\\Git\\cmd\\git.exe' });
+  assert.deepEqual(programaDe('git.exe', ctx(PATH)), { programa: 'C:\\Program Files\\Git\\cmd\\git.exe' });
+  // sólo en el repo (o en un `.` del PATH): no corre, y lo dice
+  assert.deepEqual(programaDe('python', ctx(PATH)), { motivo: '«python» no está en el PATH (un comando sin ruta no se busca en el repo)' });
+  assert.deepEqual(programaDe('git', ctx('.;rel')), { motivo: '«git» no está en el PATH (un comando sin ruta no se busca en el repo)' });
+  // un `.cmd` del PATH no se lanza sin consola: lo dice, en vez de fallar con un código
+  assert.match(programaDe('npx', ctx(PATH)).motivo, /^«npx» en el PATH es C:\\npm\\npx\.cmd, que sin consola no se lanza/);
+  assert.match(programaDe('npx.cmd', ctx(PATH)).motivo, /sin consola no se lanza/);
+  // un `.bat` antes en el PATH no tapa al `.exe` de más atrás (Node, por su nombre, lo saltea)
+  disco.add('C:\\shims\\py.bat'); disco.add('C:\\Py\\py.exe');
+  assert.deepEqual(programaDe('py', ctx('C:\\shims;C:\\Py')), { programa: 'C:\\Py\\py.exe' });
+  // una carpeta del PATH sin unidad (`\tools`) se resolvería contra la unidad de la carpeta de trabajo: no cuenta
+  disco.add('\\tools\\git.exe');
+  assert.deepEqual(programaDe('git', ctx('\\tools;/tools')), { motivo: '«git» no está en el PATH (un comando sin ruta no se busca en el repo)' });
+  disco.add('\\\\srv\\bin\\git.exe');
+  assert.deepEqual(programaDe('git', ctx('\\\\srv\\bin')), { programa: '\\\\srv\\bin\\git.exe' });
+  // `node` (también `node.exe` en Windows) es el node de este proceso; un nombre con carpeta queda como está (lo
+  // escribió el paquete), también `C:git.exe`, que es la carpeta actual de la unidad
+  for (const n of ['node', 'node.exe', 'NODE']) assert.deepEqual(programaDe(n, ctx(PATH)), { programa: process.execPath });
+  assert.deepEqual(programaDe('C:\\tools\\Tool.exe', ctx(PATH)), { programa: 'C:\\tools\\Tool.exe' });
+  assert.deepEqual(programaDe('tools/x.exe', ctx(PATH)), { programa: 'tools/x.exe' });
+  assert.deepEqual(programaDe('C:git.exe', ctx(PATH)), { programa: 'C:git.exe' });
+});
+
+test('T24 ComandoSinRuta_Posix_PathDeFabricaYNoEjecutables @fix-T-773', () => {
+  const { programaDe } = EA();
+  const disco = new Set(['/usr/bin/git', '/opt/a/tool', '/opt/b/tool']);
+  const ctx = (env, ejecutables = disco) => ({ platform: 'linux', env, existe: (p) => ejecutables.has(p) });
+  // sin PATH en el entorno, el de fábrica (como lanza el sistema); con el PATH vacío, ninguna carpeta
+  assert.deepEqual(programaDe('git', ctx({})), { programa: '/usr/bin/git' });
+  assert.match(programaDe('git', ctx({ PATH: '' })).motivo, /no está en el PATH/);
+  // el primero que se puede ejecutar, en el orden del PATH; `node` sólo exacto
+  assert.deepEqual(programaDe('tool', ctx({ PATH: '/opt/a:/opt/b' }, new Set(['/opt/b/tool']))), { programa: '/opt/b/tool' });
+  assert.deepEqual(programaDe('node.exe', ctx({ PATH: '/opt/a' })), { motivo: '«node.exe» no está en el PATH (un comando sin ruta no se busca en el repo)' });
+});
+
+// T-774: una acción de después del Arranque sin «frena si falla» que falla quedaba sólo en el registro: el aviso de
+// complete-step salía por la salida de error, y el Arranque la descartaba al cerrar bien.
+// 🔴 Falla con: `start` listo sin el renglón ⚠️ de la acción entre sus acciones.
+test('T-774 DespuesDelArranque_SinFrenar_ElAvisoSeVeAlArrancar', () => {
+  const E = entorno();
+  const tree = perfil({ 'despues-avisa': conAcciones('improvement', 'despues-avisa', 'Despues avisa', { 'start.after': [a('exit-one')] }) });
+  elegir({ casa: E.casa, dir: E.dir, tree, nombre: 'Despues avisa' });
+  const r = E.arrancar('s-t774');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.ready, true, r.stdout);
+  // la salida corta del arranque las trae como `acciones`
+  assert.ok((out.acciones || []).some((l) => /^⚠️\s+acción extra .*exit one/i.test(l)), r.stdout);
+  assert.ok(E.leer('s-t774').stepsCompleted.includes('start'), 'el Arranque cerró');
+});

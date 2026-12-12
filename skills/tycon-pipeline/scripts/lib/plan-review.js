@@ -613,13 +613,27 @@ function cuartaVuelta({ estado, destino, marker }) {
   todos.forEach((j, k) => { if (deEsta(j)) { vueltas++; ultima = k; } });
   if (vueltas < VUELTAS_SIN_PREGUNTAR) return { vueltas, falta: false };
   // después de la última vuelta en el orden del registro, no por la hora
-  const respondio = todos.slice(ultima + 1).some((j) => (j.name === 'review-answer' && j.kind === 'plan' && j.sesion === destino && j.choice === 'review')
+  // la respuesta vale si la anotó la coordinadora para la sesión, o si la contestó una persona; la que la sesión se anotó
+  // sola, no
+  const deUnaPersona = (j) => String(j.quien || '').startsWith('coordinadora ') || VIAS_DE_PERSONA.includes(j.via);
+  const respondio = todos.slice(ultima + 1).some((j) => (j.name === 'review-answer' && j.kind === 'plan' && j.sesion === destino && j.choice === 'review' && deUnaPersona(j))
     || (j.name === 'extra-round-signed' && j.status === 'ok' && String(j.story) === storyId && VIAS_DE_PERSONA.includes(j.via)));
   return { vueltas, falta: !respondio };
 }
 
 // las vías de una firma que dio una persona: la delegación, el aviso y la de trámite no son su respuesta
 const VIAS_DE_PERSONA = ['ventana', 'terminal', 'click', 'mensaje'];
+
+/**
+ * ¿La respuesta «review» que la sesión `sesion` se anota a sí misma pide la firma del dueño? Sí con la 4.ª vuelta del plan
+ * pendiente, o si no se puede leer (ante la duda, la persona). Sin ejecución abierta no hay vuelta que contestar.
+ */
+function pideLaFirmaDeLaVuelta({ estado, sesion }) {
+  let marker;
+  try { marker = marcadorDe(estado, sesion); } catch (_) { return true; }
+  if (!marker) return false;
+  return cuartaVuelta({ estado, destino: sesion, marker }).falta === true;
+}
 
 /** El archivo de la historia de la corrida, sin su carpeta: la misma historia en otra copia es la misma. */
 const historiaDe = (marker) => { try { return path.basename(storyDe(marker)); } catch (_) { return null; } };
@@ -1523,6 +1537,7 @@ function guardarUso(estado, lanza, destino) {
 }
 
 module.exports = {
+  pideLaFirmaDeLaVuelta,
   modeloDeLaRevision,
   rutaResultado, resultadosGuardados, guardarResultado, rutaUso, guardarUso, configUsada, CARPETA, VEREDICTOS, APROBADOS, KINDS, CHOICES, configDeLaOrganizacion, veredictoDe, comandoLite, preparar, anotar, leerConstancia,
   ultimaDelDestino, antesDeAprobar, planParaDelegar, rutinaParaDelegar, rutinaDelDestino, antesDelPlan, planDe, rutaConstancia, anotarPregunta, anotarRespuesta, skipPorElPerfil, preguntasAbiertas,
