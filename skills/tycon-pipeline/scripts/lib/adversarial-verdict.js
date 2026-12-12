@@ -179,8 +179,9 @@ function bytesSinBlancos(archivo) {
  * Por qué una lente que el guion dio por medida no cuenta, o null si cuenta. Toda lente medida, con hallazgos o sin
  * ellos, tiene su prueba en `<carpeta del resultado>/step-05b-probes/caza-<lente>`, con un `COMO-SE-CORRIO.txt` de al
  * menos CONSTANCIA_MINIMA_BYTES y no anterior a `desde`: un hallazgo, refutado o confirmado, no reemplaza la búsqueda.
- * Una con hallazgos además trae en `detalle` exactamente esos hallazgos. Se garantiza que la prueba exista, sea de este
- * pase, tenga algo escrito y se pueda abrir; qué dice no se juzga.
+ * Una con hallazgos además trae en `detalle` exactamente esos hallazgos. Una limpia necesita además algo corrido en este
+ * pase (`corrioAlgo`): la nota sola es la palabra del cazador. Se garantiza
+ * que la prueba exista, sea de este pase, tenga algo escrito y se pueda abrir; qué dice no se juzga.
  */
 function motivoDeLente(l, { detalle, resultado, repo, desde }) {
   const n = l.count;
@@ -207,27 +208,138 @@ function motivoDeLente(l, { detalle, resultado, repo, desde }) {
   if (escritos < CONSTANCIA_MINIMA_BYTES) {
     return `constancia sin el comando o sin lo que mostró (${escritos} bytes sin contar blancos; escribí el comando, desde qué carpeta y lo que mostró)`;
   }
-  let piso = Number.isFinite(desde) ? desde : NaN;
-  if (!Number.isFinite(piso)) {
-    try { piso = fs.statSync(resultado).mtimeMs - VENTANA_SIN_LANZAMIENTO_MS; } catch (_) { piso = NaN; }
-  }
+  const piso = pisoDelPase(resultado, desde);
   if (Number.isFinite(piso) && st.mtimeMs < piso) return 'la prueba es de un pase anterior';
   // una lente repetida (juntarRepeticion) comparte el lanzamiento con su primer intento: su prueba tiene que ser
   // posterior al resultado de ese intento, o vale la que dejó el cazador que se cortó
   const repetida = Date.parse(l.prueba_desde);
   if (Number.isFinite(repetida) && st.mtimeMs < repetida) return 'la prueba es del primer intento, no de la repetición';
+  // sólo la lente limpia: una con hallazgos los trae en `detalle`, cada uno con su verificador, y decir qué no cubrió no
+  // la baja (si no, el que avisa pierde y el que calla gana). Con `corridas: 0` el cazador dice que no corrió nada: vale
+  // sólo lo que registró el laboratorio, no un archivo que dejó guardado (prueba que se escribió, no que corrió)
+  if (n === 0 && !corrioAlgo(esperada, pisoDeLaLente(l, piso), { soloRegistro: l.corridas === 0 })) {
+    return 'en la carpeta hay sólo su nota: ninguna corrida del laboratorio de este pase ni una sonda guardada';
+  }
   return null;
 }
 
+/** Desde cuándo vale una prueba de este pase, en ms: el lanzamiento o, sin él, una ventana antes del resultado; NaN si no se sabe. */
+function pisoDelPase(resultado, desde) {
+  if (Number.isFinite(desde)) return desde;
+  try { return fs.statSync(resultado).mtimeMs - VENTANA_SIN_LANZAMIENTO_MS; } catch (_) { return NaN; }
+}
+/** El piso de una lente: en una repetida, además, el resultado de su primer intento. */
+function pisoDeLaLente(l, piso) {
+  const pisos = [piso, Date.parse(l.prueba_desde)].filter(Number.isFinite);
+  return pisos.length ? Math.max(...pisos) : NaN;
+}
+const desdeElPiso = (ms, piso) => Number.isFinite(ms) && (!Number.isFinite(piso) || ms >= piso);
+
+// Un relleno es un campo vacío: el corredor estricto obliga a contestar todos los campos, y el cazador que no tiene qué
+// decir escribe «nada». 🔴 El guion del pase lleva una copia LITERAL (corre en una caja sin `require`):
+// tests/adversarial-verdict.test.js compara las dos.
+const RELLENO = /^(?:nada(?: m[aá]s)?|ning[uú]n[oa]?|no aplica|no corresponde|n\/?a|none|nothing|null|undefined|no|(?:todo )?cubierto|cubr[ií] todo|[-–—.·\s]*)[.!]?$/i;
+/** Un texto del cazador en un renglón y hasta 200 caracteres, o null si está vacío o es un relleno. */
+function textoDelCazador(t) {
+  const s = typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+  return s && !RELLENO.test(s) ? s : null;
+}
+/** Lo que la lente dice que no cubrió, o null. */
+const textoNoCubierto = (l) => textoDelCazador(l && l.no_cubierto);
+
+// Lo mínimo que ocupa una sonda guardada, sin contar blancos: un archivo vacío o con «nada» no es una sonda; una
+// aserción de una línea (`assert(f([]))`) sí.
+const SONDA_MINIMA_BYTES = 8;
+const NOMBRE_DEL_LABORATORIO = (() => {
+  try { const h = require('../hunter-lab.js'); return { conteo: h.CONTEO, salida: h.SALIDA, runs: h.RUNS, corridas: h.corridasGuardadas }; } catch (_) { return null; }
+})();
+
 /**
- * El conteo de pruebas que dejó `hunter-lab.js test` en la carpeta de la lente (`caza-<lente>/conteo-de-las-pruebas.json`):
- * `{ n, codigo, cortado, comando }` o null si no hay (el cazador no corrió pruebas con la herramienta, o el nombre de la
- * lente no es un nombre).
+ * ¿Una corrida del registro prueba que se corrió algo? Entera, de este pase, con una prueba o más, o una sonda que mostró
+ * algo. Una de `test` cuyo conteo no se reconoce (`pruebas: null`, una suite de shell) vale si salió 0 y mostró algo: en
+ * rojo puede no haber corrido nada («Cannot find module»). La de cero pruebas, no. El 127 es «el comando no existe».
  */
-function conteoDeLaLente(lens, resultado) {
+function corridaQueCuenta(c, piso) {
+  if (c.cortado || !desdeElPiso(Date.parse(c.at), piso)) return false;
+  if (c.kind === 'test') return Number.isInteger(c.pruebas) ? c.pruebas >= 1 : !!c.mostro && c.codigo === 0;
+  return !!c.mostro && c.codigo !== 127;
+}
+
+/** ¿El archivo es propio de la carpeta (no un enlace ni otro nombre de un archivo de otra lente)? */
+function propio(f) {
+  try { const st = fs.lstatSync(f); return st.isFile() && st.nlink === 1; } catch (_) { return false; }
+}
+// la forma de una sonda guardada, como la pide el pedido del cazador: el nombre del archivo con `.txt` agregado
+// (`probe.js.txt`), sin el punto adelante de los ocultos (`.DS_Store`)
+const FORMA_DE_SONDA = /^[^.][^/\\]*\.[A-Za-z0-9]+\.txt$/;
+
+/**
+ * ¿Quedó en la carpeta de la lente algo corrido en este pase? Una corrida del laboratorio (runs.jsonl o, de una versión
+ * anterior, su conteo), o una sonda guardada: un archivo propio, con algo escrito y de este pase, que no sea la nota ni
+ * lo que escribe el laboratorio, con la forma de una sonda (`probe.js.txt`). La sonda guardada alcanza porque un cazador
+ * puede correrla sin el laboratorio. `soloRegistro`: el cazador dijo que no corrió nada, y vale sólo lo que registró el
+ * laboratorio. El registro y el conteo tienen que ser archivos propios: el de otra lente, enlazado, no cuenta.
+ */
+function corrioAlgo(carpeta, piso, { soloRegistro = false } = {}) {
+  const lab = NOMBRE_DEL_LABORATORIO;
+  if (lab) {
+    if (propio(path.join(carpeta, lab.runs)) && lab.corridas(carpeta).some((c) => corridaQueCuenta(c, piso))) return true;
+    let conteo = null;
+    try { conteo = propio(path.join(carpeta, lab.conteo)) ? JSON.parse(fs.readFileSync(path.join(carpeta, lab.conteo), 'utf8')) : null; } catch (_) { conteo = null; }
+    if (conteo && typeof conteo === 'object' && corridaQueCuenta({ ...conteo, kind: 'test' }, piso)) return true;
+  }
+  if (soloRegistro) return false;
+  let nombres = [];
+  try { nombres = fs.readdirSync(carpeta); } catch (_) { return false; }
+  const deLaHerramienta = lab ? [lab.conteo, lab.salida, lab.runs] : [];
+  return nombres.some((n) => {
+    if (n === 'COMO-SE-CORRIO.txt' || deLaHerramienta.includes(n) || !FORMA_DE_SONDA.test(n)) return false;
+    const f = path.join(carpeta, n);
+    let st;
+    try { st = fs.lstatSync(f); } catch (_) { return false; }
+    if (!st.isFile() || st.nlink > 1 || !desdeElPiso(st.mtimeMs, piso)) return false;
+    return (bytesSinBlancos(f) || 0) >= SONDA_MINIMA_BYTES;
+  });
+}
+
+/**
+ * La lente como cuenta de verdad. Una que el guion dejó sin medir sólo porque su cazador lo dijo (`dijo_sin_medir`) pasa a
+ * medida si en su carpeta quedó algo corrido en este pase: su motivo va a `no_cubierto`. Cualquier otro motivo (no
+ * contestó, otra base, git rechazado) no se toca, y una que no corrió nada sigue sin medir con lo que dijo.
+ */
+function lenteSegunLoCorrido(l, ctx) {
+  const dijo = l && l.estado === 'sin-medir' ? textoDelCazador(l.dijo_sin_medir) : null;
+  if (!dijo) return l;
+  // la decisión A sube sólo con algo corrido en este pase, con hallazgos o sin ellos: `motivoDeLente` lo pide nada más
+  // a la lente limpia, así que acá se mira aparte
+  if (!ctx.resultado || typeof l.lens !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(l.lens) || l.lens.includes('..')) return l;
+  const carpeta = path.join(path.dirname(ctx.resultado), 'step-05b-probes', `caza-${l.lens}`);
+  if (!corrioAlgo(carpeta, pisoDeLaLente(l, pisoDelPase(ctx.resultado, ctx.desde)), { soloRegistro: l.corridas === 0 })) return l;
+  const otra = textoNoCubierto(l);
+  const medida = { ...l, estado: 'medida', no_cubierto: textoDelCazador(otra && otra !== dijo ? `${dijo}; ${otra}` : dijo) };
+  delete medida.motivo;
+  delete medida.dijo_sin_medir;
+  return motivoDeLente(medida, ctx) ? l : medida;
+}
+
+/**
+ * El conteo de pruebas que dejó el laboratorio en la carpeta de la lente: `{ n, codigo, cortado, comando }` o null si no hay
+ * (el cazador no corrió pruebas con la herramienta, o el nombre de la lente no es un nombre). Con registro
+ * (`runs.jsonl`), `n` suma las corridas enteras de este pase y `corridas` dice cuántas fueron; sin él, la última.
+ */
+function conteoDeLaLente(lens, resultado, piso = NaN) {
   if (typeof lens !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(lens) || lens.includes('..')) return null;
+  const carpeta = path.join(path.dirname(resultado), 'step-05b-probes', `caza-${lens}`);
   let c;
-  try { c = require('../hunter-lab.js').conteoGuardado(path.join(path.dirname(resultado), 'step-05b-probes', `caza-${lens}`)); } catch (_) { return null; }
+  try {
+    const lab = require('../hunter-lab.js');
+    const valen = lab.corridasGuardadas(carpeta).filter((x) => x.kind === 'test' && Number.isInteger(x.pruebas) && corridaQueCuenta(x, piso));
+    if (valen.length) {
+      const ultima = valen[valen.length - 1];
+      return { n: valen.reduce((s, x) => s + x.pruebas, 0), codigo: ultima.codigo, cortado: false, comando: ultima.comando, corridas: valen.length };
+    }
+    c = lab.conteoGuardado(carpeta);
+  } catch (_) { return null; }
   return c ? { n: c.pruebas, codigo: c.codigo, cortado: c.cortado, comando: c.comando } : null;
 }
 
@@ -236,7 +348,8 @@ function conteoDeLaLente(lens, resultado) {
  * o sin ellos, vale sólo con su carpeta `caza-<lente>` y su `COMO-SE-CORRIO.txt` (la misma regla de `motivoDeLente`, que
  * usa el cierre). La que no los tiene pasa a `sin-medir`, con el motivo «dijo que corrió y no dejó constancia», y el
  * pase queda no medido. Cada lente del pase (LENTES_DEL_PASE) que el resultado no trae entra como `sin-medir`, con el
- * motivo «el resultado no la trae».
+ * motivo «el resultado no la trae». Al revés, la que quedó sin medir sólo porque su cazador lo dijo, y corrió algo, pasa
+ * a medida (`lenteSegunLoCorrido`). `no_cubierto` del resultado sale de las lentes que quedan medidas.
  * Devuelve `{ obj, cambiadas: [{ lens, motivo }] }` (el objeto nuevo; el de entrada no se modifica). Un resultado sin
  * `lentes` (otro guion, o la revisión del plan) vuelve igual. Lo usan workflow-lite.js antes de escribir `--out` y el
  * control de antes de editar (`on-adversarial-result-write.js`).
@@ -245,15 +358,18 @@ function comprobarLentes(obj, { resultado, repo, desde } = {}) {
   // la revisión del plan (`modo: 'plan'`) lee y no corre nada: sus lentes no dejan carpeta, y no se tocan
   if (!obj || typeof obj !== 'object' || Array.isArray(obj) || !Array.isArray(obj.lentes) || obj.modo === 'plan') return { obj, cambiadas: [] };
   const cambiadas = [];
-  let conConteo = false;
+  const detalle = Array.isArray(obj.detalle) ? obj.detalle : [];
+  const piso = resultado ? pisoDelPase(resultado, desde) : NaN;
+  const subieron = [];
   const lentes = obj.lentes.map((l0) => {
     // cuántas pruebas corrió el cazador lo dice la evidencia que dejó la herramienta del laboratorio (hunter-lab.js test)
     // en la carpeta de su lente, no lo que él vio en la consola: un `| tail` suyo recorta la línea del conteo
-    const evidencia = l0 && typeof l0 === 'object' && resultado ? conteoDeLaLente(l0.lens, resultado) : null;
-    if (evidencia) conConteo = true;
-    const l = evidencia ? { ...l0, pruebas: evidencia } : l0;
+    const evidencia = l0 && typeof l0 === 'object' && resultado ? conteoDeLaLente(l0.lens, resultado, pisoDeLaLente(l0, piso)) : null;
+    const l1 = evidencia ? { ...l0, pruebas: evidencia } : l0;
+    const l = lenteSegunLoCorrido(l1, { detalle, resultado, repo, desde });
+    if (l !== l1) subieron.push(l.lens);
     if (!l || typeof l !== 'object' || l.estado !== 'medida') return l;
-    const m = motivoDeLente(l, { detalle: Array.isArray(obj.detalle) ? obj.detalle : [], resultado, repo, desde });
+    const m = motivoDeLente(l, { detalle, resultado, repo, desde });
     if (!m) return l;
     const motivo = `dijo que corrió y no dejó constancia (${m})`;
     cambiadas.push({ lens: l.lens, motivo });
@@ -267,14 +383,34 @@ function comprobarLentes(obj, { resultado, repo, desde } = {}) {
     cambiadas.push({ lens: k, motivo });
     lentes.push({ lens: k, estado: 'sin-medir', count: 0, motivo });
   }
-  if (!cambiadas.length) return { obj: conConteo ? { ...obj, lentes } : obj, cambiadas };
-  const sinMedir = [...new Set([...(Array.isArray(obj.lentes_sin_medir) ? obj.lentes_sin_medir : []), ...cambiadas.map((c) => c.lens)])];
+  const nc = noCubiertoDe(lentes);
+  const nuevo = { ...obj, lentes };
+  delete nuevo.no_cubierto;
+  if (nc) nuevo.no_cubierto = nc;
+  const bajaron = cambiadas.map((c) => c.lens);
+  if (Array.isArray(obj.all_lenses)) {
+    nuevo.all_lenses = [...obj.all_lenses.filter((x) => !bajaron.includes(x && x.lens)),
+      ...lentes.filter((l) => l && subieron.includes(l.lens) && l.estado === 'medida' && !obj.all_lenses.some((x) => x && x.lens === l.lens)).map((l) => ({ lens: l.lens, count: l.count }))];
+  }
+  if (subieron.length) {
+    // el resultado se vuelve a decidir: el aviso de antes nombra lentes que ahora cuentan
+    const sinMedir = lentes.filter((l) => !l || l.estado !== 'medida');
+    const sinVeredicto = Math.max(Number(obj.hallazgos_sin_veredicto) || 0, detalle.filter((d) => d && d.estado === 'sin-veredicto').length);
+    const partes = [];
+    if (sinMedir.length) partes.push(`${sinMedir.length} lente(s) sin medir (${sinMedir.map((l) => `${(l && l.lens) || '?'}: ${(l && l.motivo) || 'su cazador no contestó'}`).join('; ')})`);
+    if (sinVeredicto) partes.push(`${sinVeredicto} hallazgo(s) sin veredicto: su verificador no contestó`);
+    return { obj: { ...nuevo, lentes_sin_medir: sinMedir.map((l) => (l && l.lens) || '?'), medido: !partes.length, aviso: partes.length ? `pase NO MEDIDO: ${partes.join('; ')}` : null }, cambiadas };
+  }
+  if (!cambiadas.length) return { obj: nuevo, cambiadas };
+  const sinMedir = [...new Set([...(Array.isArray(obj.lentes_sin_medir) ? obj.lentes_sin_medir : []), ...bajaron])];
   const aviso = `pase NO MEDIDO: ${cambiadas.length} lente(s) sin constancia en disco — ${cambiadas.map((c) => `${c.lens}: ${c.motivo}`).join('; ')}`;
-  return {
-    obj: { ...obj, lentes, lentes_sin_medir: sinMedir, medido: false, aviso: obj.aviso ? `${obj.aviso} · ${aviso}` : aviso,
-      all_lenses: Array.isArray(obj.all_lenses) ? obj.all_lenses.filter((x) => !cambiadas.some((c) => x && c.lens === x.lens)) : obj.all_lenses },
-    cambiadas,
-  };
+  return { obj: { ...nuevo, lentes_sin_medir: sinMedir, medido: false, aviso: obj.aviso ? `${obj.aviso} · ${aviso}` : aviso }, cambiadas };
+}
+
+/** Lo no cubierto de las lentes medidas, `{ <lente>: texto }`, o null si ninguna dice nada. */
+function noCubiertoDe(lentes) {
+  const pares = lentes.filter((l) => l && l.estado === 'medida' && textoNoCubierto(l)).map((l) => [l.lens, textoNoCubierto(l)]);
+  return pares.length ? Object.fromEntries(pares) : null;
 }
 
 /** Los comandos para relanzar el pase y anotar su resultado: los dan los rechazos del cierre. */
@@ -346,7 +482,7 @@ function baseEnElRepo(s, desde) {
 
 /**
  * ¿El resultado del pase revisó todo? Recibe el objeto que devolvió el guion y devuelve
- * `{ medido, confirmados, lentes_sin_medir, hallazgos_sin_veredicto, motivo }`. Medido = todas las lentes con su
+ * `{ medido, confirmados, lentes_sin_medir, hallazgos_sin_veredicto, motivo, no_cubierto? }`. Medido = todas las lentes con su
  * cazador contestado y ningún hallazgo sin veredicto. Un resultado sin el campo `lentes` o con la lista vacía
  * (sin archivos que auditar) no está medido: «no revisé nada» nunca es «limpio».
  * Con `opts` (`resultado`: la ruta absoluta del archivo; `repo`: contra qué se resuelve un `probe_dir` relativo;
@@ -382,7 +518,11 @@ function medicionDelResultado(obj, opts = {}) {
   const basesConfirmadas = comprobadas.length > 0 && comprobadas.every((c) => c.esta === true);
   const detalle = Array.isArray(obj.detalle) ? obj.detalle : [];
   const motivos = {};
-  for (const l of obj.lentes) {
+  // como cuentan de verdad: un resultado escrito sin pasar por `comprobarLentes` (el de la herramienta Workflow) trae
+  // todavía «sin medir» la lente que corrió algo y lo dijo
+  const ctx = { detalle, resultado: opts.resultado, repo: opts.repo, desde: opts.desde };
+  const lentes = obj.lentes.map((l) => lenteSegunLoCorrido(l, ctx));
+  for (const l of lentes) {
     if (!l || l.estado !== 'medida') { motivos[(l && l.lens) || '?'] = l ? motivoSinBase(l, opts.repo, pase) : 'su cazador no contestó'; continue; }
     // una lente cuyo cazador dijo primero que la base no estaba cuenta sólo si git confirma que está (con varios repos,
     // todas): la segunda vuelta no vuelve verde una base que falta (sin el dato, en una carpeta sin git o con git que no
@@ -391,7 +531,7 @@ function medicionDelResultado(obj, opts = {}) {
       motivos[l.lens || '?'] = 'su cazador dijo primero que la base no estaba y git no pudo confirmar que está: la segunda vuelta no alcanza';
       continue;
     }
-    const m = motivoDeLente(l, { detalle, resultado: opts.resultado, repo: opts.repo, desde: opts.desde });
+    const m = motivoDeLente(l, ctx);
     if (m) motivos[l.lens || '?'] = m;
   }
   // cada mirada del pase, por nombre exacto: un resultado con menos no revisó todo, aunque las que trae estén en regla
@@ -401,7 +541,10 @@ function medicionDelResultado(obj, opts = {}) {
   const partes = [];
   if (sinMedir.length) partes.push(`${sinMedir.length} lente(s) sin medir (${sinMedir.map((k) => `${k}: ${motivos[k]}`).join('; ')})`);
   if (sinVeredicto) partes.push(`${sinVeredicto} hallazgo(s) sin veredicto: su verificador no contestó`);
-  return { medido: partes.length === 0, confirmados, lentes_sin_medir: sinMedir, hallazgos_sin_veredicto: sinVeredicto, motivo: partes.join('; ') || null };
+  // las lentes que cuentan y dicen qué no cubrieron: el registro del pase y su cierre lo muestran
+  const noCubierto = noCubiertoDe(lentes.filter((l) => l && !motivos[l.lens || '?']));
+  return { medido: partes.length === 0, confirmados, lentes_sin_medir: sinMedir, hallazgos_sin_veredicto: sinVeredicto, motivo: partes.join('; ') || null,
+    ...(noCubierto ? { no_cubierto: noCubierto } : {}) };
 }
 
 const mismo = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
@@ -471,7 +614,7 @@ function juntarRepeticion(previo, parte, { resultado, repo, desde, previoEscrito
 }
 
 module.exports = {
-  SALIDA_APROBADA, LENTES_DEL_PASE, medicionDelResultado, comprobarLentes, comandosDeRelanzar, juntarRepeticion,
+  SALIDA_APROBADA, LENTES_DEL_PASE, RELLENO, medicionDelResultado, comprobarLentes, comandosDeRelanzar, juntarRepeticion,
   veredictoPaseAdversarial, paseAtendido, reglaPaseAjeno, minutosDesdeElHilo, horaCorta,
   ESPERA_MAX_MIN, HILO_VIVO_MIN, REGLA_PASE_AJENO,
 };

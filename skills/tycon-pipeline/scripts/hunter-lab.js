@@ -17,7 +17,8 @@ if (require.main === module) { try { require('./lib/node-floor.js').guard(); } c
  *   new [--from <carpeta>] [--repo <repo> --rev <commit>] [--deps <repo>]
  *       antes de armar, borra los laboratorios suyos que nadie toca hace más de 12 horas (abajo). Después
  *       arma <temporal>/tycon-lab.XXXXXX con `repo/` (un repo de git con un commit «base»: lo de la carpeta, o el árbol
- *       de ese commit de ese repo), `casa/` (la casa de prueba) y la marca del laboratorio. Con `--deps`, `repo/node_modules`
+ *       de ese commit de ese repo), `casa/` (la casa de prueba; si `repo/` es una copia del arnés, con el
+ *       enlace a ella) y la marca del laboratorio. Con `--deps`, `repo/node_modules`
  *       es una carpeta propia con un enlace a cada paquete instalado de ese repo (no se copian, git no las ve, y las
  *       cachés que escriben las pruebas quedan en el laboratorio). Imprime un JSON con las tres rutas.
  *   commit <laboratorio> -m <mensaje>
@@ -29,8 +30,14 @@ if (require.main === module) { try { require('./lib/node-floor.js').guard(); } c
  *       comando, con 1 si salió 0 sin correr ninguna prueba, y con 124 si pasó su tope (antes que el de la herramienta,
  *       para que la salida quede guardada; al vencer mata el grupo entero de procesos de las pruebas, no sólo el
  *       primero). Una suite entera sin filtro se rechaza con 2, como la rechaza el freno de pruebas en la consola.
- *       `--out` va adentro del laboratorio o en una carpeta de prueba del pase
- *       (`<repo>/.advisors/pipeline-runs/<ejecución>/step-05b-probes/<carpeta>`, la de un cazador o un verificador).
+ *       Cada corrida suma su renglón a <out>/runs.jsonl y su salida al archivo: la segunda no borra la primera. De ahí sale
+ *       que la lente corrió algo (lib/adversarial-verdict.js). `--out` va adentro del laboratorio o en una carpeta de prueba
+ *       del pase (`<repo>/.advisors/pipeline-runs/<ejecución>/step-05b-probes/<carpeta>`, la de un cazador o un
+ *       verificador); la del cazador va a la del pase, porque `clear` borra el laboratorio con lo que tenga adentro.
+ *   probe <laboratorio> --out <carpeta de la prueba> [--cwd <subcarpeta>] [--timeout-s N] -- <comando…>
+ *       lo mismo para una sonda (un guion suelto, que no es un archivo de pruebas): no cuenta pruebas, sale con el código
+ *       del comando y queda registrada. Una que no mostró nada se registra y lo dice, pero no cuenta como algo corrido.
+ *       `--out`, como en `test`.
  *   clear <laboratorio>
  *       borra el laboratorio entero (se nombra por su carpeta; una ruta de adentro se rechaza). Cada cazador lo corre al terminar: el cazador no puede borrar con `rm` (Claude Code
  *       frena el borrado que no puede resolver y espera el click de una persona), y un laboratorio con `--deps` y su casa
@@ -68,6 +75,8 @@ const NOMBRE = /^tycon-lab\.[A-Za-z0-9_-]+$/;
 const VIEJO_MS = 12 * 3600 * 1000;
 const SALIDA = 'salida-de-las-pruebas.txt';
 const CONTEO = 'conteo-de-las-pruebas.json';
+// un renglón por corrida (`test` o `probe`), en orden
+const RUNS = 'runs.jsonl';
 // la variable con la que `probar` lanza al vigilante: sin ella, `__vigilar` no corre nada
 const VIGILANTE = 'TYCON_HUNTER_LAB_VIGILANTE';
 // las variables de git que mandan sobre `-C`: heredadas (un gancho de git las pone), el laboratorio operaría sobre otro
@@ -178,6 +187,32 @@ function laboratorio(p, ctx = {}) {
   if (!remotos.ok) return { error: `no pude leer los remotos de ${conBarras(repo)}: ${remotos.err}` };
   if (remotos.out) return { error: `${conBarras(repo)} tiene un remoto (${remotos.out.split('\n')[0]}): un laboratorio no empuja` };
   return { dir: actual, repo, casa: path.join(actual, 'casa') };
+}
+
+/**
+ * El arnés que ven las pruebas del laboratorio: sin él, lo que lee la configuración o los paquetes de revisores corta con
+ * «no encuentro el arnés». Dos formas, según lo que hay en `repo/`:
+ *   · una copia del arnés: la casa lleva el enlace a ella, y se mide el código que se revisa;
+ *   · otro repo: la variable `TYCON_GUIDES_DIR` con el clon de este guion. Nunca un enlace desde la casa: lo que actualiza
+ *     el arnés (guides-heal.js) sigue el enlace de la casa y no la variable, y operaría sobre el clon de verdad.
+ * `arnesPropio(lab)` dice si es la primera; `null` sin harness-path.js (un skill suelto).
+ */
+const harnessPath = () => { try { return require('./lib/harness-path.js'); } catch (_) { return null; } };
+const arnesPropio = (lab) => { const HP = harnessPath(); return HP ? HP.esClon(lab.repo) : null; };
+function enlazarArnes(lab) {
+  if (!arnesPropio(lab)) return;
+  const enlace = harnessPath().enlace(lab.casa);
+  fs.mkdirSync(path.dirname(enlace), { recursive: true });
+  fs.symlinkSync(lab.repo, enlace, 'junction');
+}
+/** Las variables del arnés para las pruebas de `lab`: las de la sesión no valen, apuntan a lo de la máquina. */
+function conArnes(env, lab) {
+  // la carpeta de paquetes de la sesión tampoco es la del laboratorio
+  for (const k of ['TYCON_GUIDES_DIR', 'TCG', 'TYCON_PACKS_DIR']) delete env[k];
+  const propio = arnesPropio(lab);
+  const este = path.join(__dirname, '..', '..', '..');
+  if (propio === false && harnessPath().esClon(este)) env.TYCON_GUIDES_DIR = este;
+  return env;
 }
 
 // deja escribible lo copiado de una copia congelada (que es de sólo lectura)
@@ -323,6 +358,7 @@ function nuevo({ from = null, repo = null, rev = null, deps = null } = {}, ctx =
       fs.appendFileSync(path.join(lab.repo, '.git', 'info', 'exclude'), '\nnode_modules\n');
     } catch (e) { return { error: `no pude enlazar las dependencias de ${deps}: ${e.message}` }; }
   }
+  try { enlazarArnes(lab); } catch (e) { return { error: `no pude enlazar el arnés en la casa de prueba: ${e.message}` }; }
   const visto = laboratorio(dir, ctx);
   if (visto.error) return visto;
   const add = gitDelLaboratorio(visto, ['add', '-A']);
@@ -474,11 +510,12 @@ function vigilar(argv, env = process.env) {
 }
 
 /**
- * `test`: corre el comando en el laboratorio y guarda la evidencia. `{ codigo, pruebas, salida, conteo, cortado }` o
- * `{ error }`. `pruebas`: las que corrieron según la salida entera, `0` si ninguna, `null` si no se puede saber.
+ * `test` y `probe` (`sonda: true`): corre el comando en el laboratorio y guarda la evidencia. `{ kind, codigo, pruebas,
+ * mostro, salida, cortado, … }` o `{ error }`. `pruebas`: las que corrieron según la salida entera, `0` si ninguna, `null`
+ * si no se puede saber (siempre, en una sonda). `mostro`: si el comando escribió algo.
  */
-function probar(p, { out, cwd = null, timeoutS = TOPE_S, comando = [] } = {}, ctx = {}) {
-  if (!comando.length) return { error: 'falta el comando de pruebas, después de --' };
+function probar(p, { out, cwd = null, timeoutS = TOPE_S, comando = [], sonda = false } = {}, ctx = {}) {
+  if (!comando.length) return { error: `falta el comando ${sonda ? 'de la sonda' : 'de pruebas'}, después de --` };
   if (!out) return { error: 'falta --out <carpeta de la prueba>: ahí queda la salida entera y el conteo' };
   const lab = laboratorio(p, ctx);
   if (lab.error) return lab;
@@ -493,13 +530,14 @@ function probar(p, { out, cwd = null, timeoutS = TOPE_S, comando = [] } = {}, ct
   }
   const carpeta = path.resolve(rutaNativa(out, ctx));
   if (!carpetaDePrueba(carpeta, lab, ctx.platform || process.platform)) {
-    return { error: `--out ${out} no es una carpeta de prueba: va adentro del laboratorio o en tu carpeta de prueba del pase (<repo>/.advisors/pipeline-runs/<ejecución>/step-05b-probes/<carpeta>)` };
+    return { error: `--out ${out} no es una carpeta de prueba: va a tu carpeta de prueba del pase (<repo>/.advisors/pipeline-runs/<ejecución>/step-05b-probes/<carpeta>); una de adentro del laboratorio también se acepta, pero \`clear\` la borra y no cuenta para la lente` };
   }
   try { fs.mkdirSync(carpeta, { recursive: true }); } catch (e) { return { error: `no pude crear ${out}: ${e.message}` }; }
   const env = { ...sinGitAjeno(process.env), HOME: lab.casa, USERPROFILE: lab.casa, TYCON_HOME: '', [VIGILANTE]: '1' };
   // las pruebas del laboratorio son una corrida propia: heredada de un `node --test` de afuera, esta variable hace que
   // node escriba su resumen en otro formato, sin la línea del conteo
   delete env.NODE_TEST_CONTEXT;
+  conArnes(env, lab);
   // con tope: un `setTimeout` de más de 2^31-1 ms se dispara al instante y cortaría el comando antes de empezar
   const tope = Math.min(Math.max(1, Number(timeoutS) || TOPE_S) * 1000, TOPE_MAX_MS);
   const marca = path.join(lab.dir, `.cortado-${process.pid}-${Date.now()}`);
@@ -513,21 +551,47 @@ function probar(p, { out, cwd = null, timeoutS = TOPE_S, comando = [] } = {}, ct
   try { fs.unlinkSync(marca); cortado = true; } catch (_) { /* sin marca: no venció el tope */ }
   const salida = `${r.stdout || ''}${r.stderr || ''}${r.error && !cortado ? `\n${r.error.message}` : ''}`;
   const codigo = cortado ? 124 : (r.error ? 127 : (r.status === null ? 1 : r.status));
-  const { cuantasPruebas } = require('./lib/zero-tests.js');
   // la salida es entera (salvo que se pase del buffer): un cero con mucho texto es cero, no «no se sabe»
-  const pruebas = cuantasPruebas(salida, comando.join(' '), { entera: !r.error });
+  const pruebas = sonda ? null : require('./lib/zero-tests.js').cuantasPruebas(salida, comando.join(' '), { entera: !r.error });
   const conteo = {
     comando: comando.join(' '), carpeta: conBarras(path.relative(lab.dir, donde) || '.'), codigo, pruebas, cortado,
     duracion_ms: Date.now() - desde, at: new Date().toISOString(),
   };
+  const corrida = { kind: sonda ? 'probe' : 'test', ...conteo, mostro: /\S/.test(salida) };
   try {
-    fs.writeFileSync(path.join(carpeta, SALIDA), salida);
-    fs.writeFileSync(path.join(carpeta, CONTEO), JSON.stringify(conteo, null, 2) + '\n');
+    fs.appendFileSync(path.join(carpeta, SALIDA), `=== ${conteo.at} · ${conteo.comando} · salida ${codigo}${cortado ? ' (cortado por el tope)' : ''}\n${salida}${salida.endsWith('\n') || !salida ? '' : '\n'}`);
+    if (!sonda) fs.writeFileSync(path.join(carpeta, CONTEO), JSON.stringify(conteo, null, 2) + '\n');
+    // con su salto de línea adelante si el archivo quedó a medio escribir: un renglón roto no arruina al siguiente
+    fs.appendFileSync(path.join(carpeta, RUNS), `${terminaSinSalto(path.join(carpeta, RUNS)) ? '\n' : ''}${JSON.stringify(corrida)}\n`);
   } catch (e) { return { error: `no pude guardar la evidencia en ${out}: ${e.message}` }; }
-  return { ...conteo, salida, archivoConteo: path.join(carpeta, CONTEO), archivoSalida: path.join(carpeta, SALIDA) };
+  // adentro del laboratorio se registra, pero `clear` lo borra y el pase no lo lee: se dice, para que no sea una sorpresa
+  const enElLab = (() => { const d = path.relative(lab.dir, rutaReal(carpeta) || carpeta); return !!d && !sale(d); })();
+  return { ...corrida, salida, enElLab, archivoConteo: path.join(carpeta, CONTEO), archivoSalida: path.join(carpeta, SALIDA), archivoRuns: path.join(carpeta, RUNS) };
 }
 
-/** El conteo que dejó `test` en una carpeta de prueba: `{ pruebas, codigo, cortado, comando }` o null si no hay. */
+/** ¿El archivo existe, tiene algo y su último renglón no está terminado? */
+function terminaSinSalto(archivo) {
+  try { const t = fs.readFileSync(archivo, 'utf8'); return !!t && !t.endsWith('\n'); } catch (_) { return false; }
+}
+
+/**
+ * Las corridas registradas en una carpeta de prueba, en orden: `[{ kind, comando, pruebas, codigo, cortado, mostro, at }]`;
+ * vacía si no hay registro. Un renglón que no se lee no cuenta y no tapa a los demás.
+ */
+function corridasGuardadas(carpeta) {
+  let texto;
+  try { texto = fs.readFileSync(path.join(carpeta, RUNS), 'utf8'); } catch (_) { return []; }
+  const out = [];
+  for (const l of texto.split('\n')) {
+    let c;
+    try { c = JSON.parse(l); } catch (_) { continue; }
+    if (!c || typeof c !== 'object' || !['test', 'probe'].includes(c.kind)) continue;
+    out.push({ kind: c.kind, comando: String(c.comando || ''), pruebas: Number.isInteger(c.pruebas) ? c.pruebas : null, codigo: c.codigo, cortado: !!c.cortado, mostro: !!c.mostro, at: c.at });
+  }
+  return out;
+}
+
+/** El conteo de la última corrida de `test` en una carpeta de prueba: `{ pruebas, codigo, cortado, comando }` o null. */
 function conteoGuardado(carpeta) {
   try {
     const c = JSON.parse(fs.readFileSync(path.join(carpeta, CONTEO), 'utf8'));
@@ -541,6 +605,7 @@ function uso() {
     'uso: hunter-lab.js new [--from <carpeta>] [--repo <repo> --rev <commit>] [--deps <repo>]',
     '     hunter-lab.js commit <laboratorio> -m <mensaje>',
     '     hunter-lab.js test <laboratorio> --out <carpeta de la prueba> [--cwd <subcarpeta>] [--timeout-s N] -- <comando…>',
+    '     hunter-lab.js probe <laboratorio> --out <carpeta de la prueba> [--cwd <subcarpeta>] [--timeout-s N] -- <comando…>',
     '     hunter-lab.js clear <laboratorio>',
   ].join('\n');
 }
@@ -574,20 +639,25 @@ function main(argv) {
     return 0;
   }
   if (sub === '__vigilar') { vigilar(argv.slice(1)); return undefined; }
-  if (sub === 'test') {
-    const r = probar(opciones[0], { out: valor('--out'), cwd: valor('--cwd'), timeoutS: valor('--timeout-s'), comando: fin >= 0 ? argv.slice(fin + 1) : [] });
+  if (sub === 'test' || sub === 'probe') {
+    const sonda = sub === 'probe';
+    const r = probar(opciones[0], { out: valor('--out'), cwd: valor('--cwd'), timeoutS: valor('--timeout-s'), comando: fin >= 0 ? argv.slice(fin + 1) : [], sonda });
     if (r.error) return falla(r.error);
     process.stdout.write(r.salida.endsWith('\n') || !r.salida ? r.salida : `${r.salida}\n`);
-    const cuantas = r.pruebas === null ? 'no se sabe cuántas pruebas corrieron' : `${r.pruebas} prueba(s)`;
-    process.stdout.write(`hunter-lab: ${cuantas} · salida ${r.codigo}${r.cortado ? ' (cortado por el tope)' : ''} · conteo en ${conBarras(r.archivoConteo)}\n`);
-    if (r.codigo === 0 && r.pruebas === 0) return 1;
+    const cuantas = sonda ? (r.mostro ? 'sonda registrada' : 'la sonda no mostró nada: no cuenta como algo corrido, hacé que imprima lo que vio')
+      : r.pruebas === null ? 'no se sabe cuántas pruebas corrieron (si es un guion suelto, corrélo con `probe`)' : `${r.pruebas} prueba(s)`;
+    // cortado, la misma línea dice cómo seguir: un archivo de pruebas entero puede pasar del tope; la pista va en la última
+    // línea, que es la que queda a la vista detrás de un `| tail`
+    const pista = r.cortado ? ' · filtrá por nombre de prueba (en node, `--test-name-pattern`); si necesitás más tiempo, `--timeout-s N` con el comando en segundo plano' : '';
+    process.stdout.write(`hunter-lab: ${cuantas} · salida ${r.codigo}${r.cortado ? ' (cortado por el tope)' : ''} · ${sonda ? 'registro' : 'conteo'} en ${conBarras(sonda ? r.archivoRuns : r.archivoConteo)}${pista}${r.enElLab ? ' · el registro quedó adentro del laboratorio: `clear` lo borra y no cuenta para tu lente (va a tu carpeta de prueba del pase)' : ''}\n`);
+    if (!sonda && r.codigo === 0 && r.pruebas === 0) return 1;
     return r.codigo;
   }
   process.stderr.write(`${uso()}\n`);
   return 2;
 }
 
-module.exports = { raizDeLaboratorios, rutaNativa, laboratorio, nuevo, commitear, probar, borrar, barrerViejos, conteoGuardado, SALIDA, CONTEO, MARCA };
+module.exports = { raizDeLaboratorios, rutaNativa, laboratorio, nuevo, commitear, probar, borrar, barrerViejos, conteoGuardado, corridasGuardadas, SALIDA, CONTEO, RUNS, MARCA };
 
 if (require.main === module) {
   const codigo = main(process.argv.slice(2));

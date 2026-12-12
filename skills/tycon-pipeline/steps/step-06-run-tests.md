@@ -306,7 +306,7 @@ resueltos, lanzar.**
    su resultado se descarta» y seguir con la cancelación normal (no es bloqueante).
 
 **Consecuencia para «Revisores»** (ver `step-07-reviewers.md` §Cap reducido): mientras el workflow esté en vuelo, la
-ventana de revisores baja a ≤2 (el workflow son 6 cazadores + verificadores en ventana de 3, no 1 proceso).
+ventana de revisores baja a ≤2 (el workflow son 6 cazadores de a 4 vivos + verificadores en ventana de 3, no 1 proceso).
 
 **Riesgo asumido — multi-sesión**: PIPE-C0 detecta conflicto de STORY, no de recursos; no hay tope entre sesiones
 (mecanismo nuevo, fuera de alcance). Regla operativa mientras tanto: **no correr dos pipelines con el pase temprano a la
