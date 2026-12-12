@@ -19,6 +19,12 @@
  * NUNCA ES ROJO: sale 0 siempre. Si no puede medir (no está el resultado, no se lee, o no hay base contra la cual
  * comparar) lo dice como aviso, «NO MEDIDA», en vez de callarse: no medido no es limpio.
  *
+ * LA BASE SE TRAE ANTES DE RENDIRSE. El paso del workflow la trae con un `git fetch` que no reintenta; un corte pasajero
+ * de GitHub (un 403 en la cola, el 12/12) la dejaba afuera y el aviso daba «NO MEDIDA», y con él el trabajo `quality`
+ * tumbaba un pedido sano. Si la base no está, este guion la pide por su sha a `origin`, con reintentos espaciados; sin
+ * `--base` (el padre del commit de mezcla no se pudo leer) trae `GITHUB_SHA` con su padre y usa ése. Sólo si después de
+ * eso sigue sin estar, dice «NO MEDIDA».
+ *
  * Uso: node scripts/ci/new-quality-findings.js --sarif <archivo> --base <commit> [--root <carpeta del repo>]
  */
 const fs = require('fs');
@@ -26,6 +32,9 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const TOPE_DE_ANOTACIONES = 50;
+// los intentos de traer la base y la espera antes de cada reintento: un corte de GitHub suele durar segundos
+const ESPERAS_PARA_TRAER = [5000, 15000];
+const TOPE_DEL_FETCH = 120000;
 // los títulos de las anotaciones: los buscan pr-quality-gate.js y change-requests.js, en el conector de la plataforma
 const TITULO_DE_CALIDAD = 'CodeQL calidad (';
 const TITULO_MEDIDA = 'Calidad de CodeQL medida';
@@ -111,21 +120,62 @@ function noMedida(motivo) {
   resumen(`### Calidad de CodeQL\n\nNo medida: ${motivo}. No medido no es limpio.`);
 }
 
-function main(argv) {
+/** Una espera sin salir del hilo: este guion es sincrónico de punta a punta. */
+const dormir = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** Corre git en el repo; `true` si salió 0. */
+function gitOk(root, args) {
+  try {
+    execFileSync('git', ['-C', root, ...args], { stdio: 'ignore', timeout: TOPE_DEL_FETCH, windowsHide: true });
+    return true;
+  } catch { return false; }
+}
+
+/**
+ * Deja `rev` en el repo: si no resuelve a un commit, trae `sha` de `origin` con `depth` y reintenta tras cada espera.
+ * `true` si al final está. `git` y `esperar` se inyectan en las pruebas.
+ */
+function traerBase(root, rev, { sha = rev, depth = 1, esperas = ESPERAS_PARA_TRAER, git = gitOk, esperar = dormir } = {}) {
+  const esta = () => git(root, ['cat-file', '-e', `${rev}^{commit}`]);
+  if (esta()) return true;
+  // sólo un sha entero se pide por nombre (y nunca algo que git leería como opción); sin `origin` no hay de dónde
+  // traerla: esperar no la haría aparecer
+  if (!/^[0-9a-f]{40}$/.test(String(sha)) || !git(root, ['remote', 'get-url', 'origin'])) return false;
+  for (let i = 0; i <= esperas.length; i++) {
+    if (i > 0) esperar(esperas[i - 1]);
+    git(root, ['fetch', '--no-tags', `--depth=${depth}`, 'origin', sha]);
+    if (esta()) return true;
+  }
+  return false;
+}
+
+/** La base sin `--base`: el primer padre de `GITHUB_SHA` (el commit de mezcla), traído si falta; `''` si no hay. */
+function baseDelCommit(root, env, opciones) {
+  const sha = String(env.GITHUB_SHA || '').trim();
+  if (!/^[0-9a-f]{40}$/.test(sha)) return '';
+  if (!traerBase(root, `${sha}^1`, { ...opciones, sha, depth: 2 })) return '';
+  try {
+    return execFileSync('git', ['-C', root, 'rev-parse', '--verify', `${sha}^1`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
+  } catch { return ''; }
+}
+
+function main(argv, { env = process.env, ...opciones } = {}) {
   const arg = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
   const sarifFile = arg('--sarif');
-  const base = arg('--base');
   const root = arg('--root') || process.cwd();
+  const base = arg('--base') || baseDelCommit(root, env, opciones);
   if (!sarifFile || !base) { noMedida('faltan --sarif o --base'); return; }
   let sarif;
   try { sarif = JSON.parse(fs.readFileSync(sarifFile, 'utf8')); } catch (e) { noMedida(`el resultado del análisis (${path.basename(sarifFile)}) no se lee: ${e.code || e.message}`); return; }
   // un resultado vacío (sin `runs`) no es «sin hallazgos»: el análisis no dejó nada que leer
   if (!sarif || !Array.isArray(sarif.runs) || !sarif.runs.length) { noMedida('el resultado del análisis viene vacío'); return; }
+  // una base que no está se trae por su sha antes de rendirse; si igual falta, el diff de abajo dice por qué
+  traerBase(root, base, opciones);
   let diff;
   // `--text` y `--no-textconv`: el diff no respeta los atributos que trae el pedido; un archivo marcado como binario no
   // mostraría sus renglones, y sus hallazgos se callarían
   try {
-    diff = execFileSync('git', ['-C', root, '-c', 'core.quotepath=false', 'diff', '-U0', '--no-color', '--no-ext-diff', '--text', '--no-textconv', base, 'HEAD'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+    diff = execFileSync('git', ['-C', root, '-c', 'core.quotepath=false', 'diff', '-U0', '--no-color', '--no-ext-diff', '--text', '--no-textconv', base, 'HEAD'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   } catch (e) { noMedida(`no puedo comparar con la base ${String(base).slice(0, 12)}: ${String(e.stderr || e.message).trim().split('\n')[0]}`); return; }
   const nuevos = newFindings(sarif, changedLines(diff), { root });
   console.log(`::notice title=${TITULO_MEDIDA}::${nuevos.length} hallazgo(s) de calidad nuevo(s) en los renglones del pedido`);
@@ -142,4 +192,4 @@ if (require.main === module) {
   process.exit(0);
 }
 
-module.exports = { changedLines, newFindings, rutaDelResultado, TITULO_DE_CALIDAD, TITULO_MEDIDA, TITULO_NO_MEDIDA };
+module.exports = { changedLines, newFindings, rutaDelResultado, traerBase, main, TITULO_DE_CALIDAD, TITULO_MEDIDA, TITULO_NO_MEDIDA };
