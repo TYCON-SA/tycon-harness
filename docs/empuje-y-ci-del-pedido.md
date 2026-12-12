@@ -48,8 +48,8 @@ no trae un caso (una rama sin main al día), no se corre, se dice y el empuje sa
 
 Los cuatro últimos son controles rápidos que recorren todo el árbol. El selector no los elige porque no nombran el
 archivo tocado. De cada suite corren sólo los casos que miran el árbol: los demás arman su juguete y los elige el
-selector cuando hace falta. Medidos solos en la misma Mac mini con carga de 156 a 167, tres vueltas: suman de 3,5 a
-4,2 s al empuje. T38 y T49 de `harness-place.test.js` también recorren el árbol, pero suman 5,5 s y ningún rojo los
+selector cuando hace falta. Medidos solos en la misma Mac mini con carga de 134 a 167, cuatro vueltas: suman de 3,5
+a 6,1 s al empuje. T38 y T49 de `harness-place.test.js` también recorren el árbol, pero suman 5,5 s y ningún rojo los
 pidió todavía: quedan en la CI.
 
 Frenan como la CI: el mismo caso ya frena el pedido o la cola. Medido en la Mac mini de 10 núcleos con carga 13, tres

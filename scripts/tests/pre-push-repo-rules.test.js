@@ -32,10 +32,6 @@ const SUITES = [
   'scripts/tests/first-story.test.js',
   'scripts/tests/tycon-home.test.js',
   'scripts/tests/env-switches.test.js',
-  'scripts/tests/harness-place.test.js',
-  'scripts/tests/git-language.test.js',
-  'scripts/tests/test-house.test.js',
-  'scripts/tests/no-hardcoded-paths.test.js',
 ];
 const { casaDePrueba } = require(path.join(RAIZ, 'scripts', 'lib', 'lab-home.js'));
 const { CASES, casesInFile } = require(path.join(RAIZ, 'scripts', 'hooks', 'pre-push-repo-rules.js'));
@@ -472,15 +468,19 @@ function laboratorioEnCasa(t, suites) {
 }
 
 test('T23 PrePushRules_WholeTreeChecks_RunBeforePush_RedStops — los controles rápidos de todo el árbol corren al empujar y un rojo frena (T-1007)', (t) => {
-  const verdes = Object.fromEntries(SUITES.map((s) => [s, CASES[s] ? casosDeJuguete(CASES[s]) : VERDE]));
+  const { SUITES: DEL_GANCHO } = require(GUION);
   for (const suite of TODO_EL_ARBOL) {
-    assert.ok(SUITES.includes(suite) && CASES[suite] && CASES[suite].length, `${suite} no está entre los casos del empuje`);
-    // el último caso de cada una en rojo: el empuje frena, nombra la regla y no corre los casos que no recorren el árbol
-    const rojo = laboratorioEnCasa(t, { ...verdes, [suite]: casosDeJuguete(CASES[suite], { rojos: [CASES[suite][CASES[suite].length - 1]] }) });
+    assert.ok(DEL_GANCHO.includes(suite) && CASES[suite] && CASES[suite].length, `${suite} no está entre los casos del empuje`);
+    // sólo esa suite viaja, con su último caso en rojo: el empuje frena y nombra la regla (el otro caso de juguete,
+    // siempre rojo, no corre)
+    const rojo = laboratorioEnCasa(t, { [suite]: casosDeJuguete(CASES[suite], { rojos: [CASES[suite][CASES[suite].length - 1]] }) });
     assert.notStrictEqual(rojo.code, 0, `${suite}: el empuje salió con un control de todo el árbol en rojo\n${rojo.err}`);
     assert.ok(rojo.err.includes(`la regla ${suite} salió en rojo`), rojo.err);
   }
-  const verde = laboratorioEnCasa(t, verdes);
+  // todas las del gancho verdes: el empuje sale y las cuenta a todas
+  const todas = [...SUITES, ...TODO_EL_ARBOL];
+  assert.deepStrictEqual([...todas].sort(), [...DEL_GANCHO].sort(), 'las suites de esta prueba ya no son las del gancho');
+  const verde = laboratorioEnCasa(t, Object.fromEntries(todas.map((s) => [s, CASES[s] ? casosDeJuguete(CASES[s]) : VERDE])));
   assert.strictEqual(verde.code, 0, verde.err);
-  assert.ok(verde.err.includes(TODAS_VERDES), verde.err);
+  assert.ok(verde.err.includes(`${todas.length} de ${todas.length} en verde`), verde.err);
 });

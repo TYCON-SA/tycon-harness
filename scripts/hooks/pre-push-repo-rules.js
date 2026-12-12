@@ -19,8 +19,9 @@
  *   · los controles rápidos de todo el árbol (T-1007), que el selector no elige porque no nombran el archivo tocado: T4
  *     de `harness-place.test.js` (el nombre del lugar escrito sin declarar), T8 de `git-language.test.js` (una frase de
  *     git comparada sin fijar el idioma), los dos del repo real de `test-house.test.js` (una prueba que arma su casa a
- *     mano) y T8 del núcleo de `no-hardcoded-paths.test.js` (una ruta o un servicio fijo). Sólo los casos que recorren
- *     el árbol y ya rompieron o cuestan menos de 1 s: los demás arman su juguete y los elige el selector.
+ *     mano) y T8 del núcleo de `no-hardcoded-paths.test.js` (una ruta o un servicio fijo). De cada suite, sólo los casos
+ *     que recorren el árbol: los dos primeros porque ya rompieron en la CI, los otros porque cuestan menos de 1 s. Los
+ *     demás casos arman su juguete y los elige el selector.
  * Un commit cuya suite todavía no trae un caso (una rama sin main al día) no lo corre y lo dice: no es un rojo.
  * Frenan desde el primer día, sin pasar por la sombra de los frenos nuevos (lib/shadow-mode.js): la CI del pedido o la
  * de la cola ya frena el mismo caso, así que no suman una falsa alarma; sólo adelantan el rojo.
