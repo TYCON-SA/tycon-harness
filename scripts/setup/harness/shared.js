@@ -3,7 +3,8 @@
 //
 // Tres cosas que tienen que quedar escritas igual desde `install-tycon-hooks.sh` y desde Windows (`.ps1`):
 //   · `cleanupPeriodDays: 365` en settings.json        (bloque `TOP_CANONICAL` del `.sh`)
-//   · `env.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR: "1"`  (bloque `ENV_CANONICAL`)
+//   · `env.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR: "1"`  (bloque `ENV_CANONICAL`), y en Windows
+//     `env.NoDefaultCurrentDirectoryInExePath: "1"` (`ENV_CANONICAL_WINDOWS`, sólo de Node: el .sh no corre en Windows)
 //   · la copia de `<árbol>/commands/*.md` a `~/.claude/commands/`  (bloque «Los comandos de barra del equipo»)
 // El porqué de cada valor está en esos bloques del `.sh`: las dos listas tienen que decir lo mismo, y lo cuida
 // scripts/tests/installer-shared-pieces.test.sh comparando byte a byte contra el instalador real.
@@ -56,7 +57,14 @@ const NO_COMMANDS_ENV = 'TYCON_NO_COMMANDS_SYNC';
 
 /** Las claves de raíz y las variables de `env` canónicas: las mismas de `TOP_CANONICAL` y `ENV_CANONICAL` del `.sh`. */
 const TOP_CANONICAL = { cleanupPeriodDays: 365 };
+// `NoDefaultCurrentDirectoryInExePath`: en Windows, Node busca un programa sin carpeta (`git`) primero en la carpeta de
+// trabajo, y un git.exe dejado en un repo correría en lugar del real; con la variable en el entorno del proceso que
+// lanza, no (T-908, medido en la CI de Windows con Node 22.0.0, 22 y 24). Claude Code le pasa este `env` a la sesión, a
+// cada gancho y a cada comando. Sólo en Windows: en Mac y Linux no hace nada, y no se escribe.
 const ENV_CANONICAL = { CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR: '1' };
+const ENV_CANONICAL_WINDOWS = { NoDefaultCurrentDirectoryInExePath: '1' };
+/** Las variables de `env` del arnés en este sistema (`win32` o `windows`, como lo nombre quien llama): las de siempre, y en Windows también ENV_CANONICAL_WINDOWS. */
+const envCanonical = (platform) => (platform === 'win32' || platform === 'windows' ? { ...ENV_CANONICAL, ...ENV_CANONICAL_WINDOWS } : ENV_CANONICAL);
 
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -145,7 +153,7 @@ function applySettings(file, { withBackup, home = os.homedir(), platform = proce
 
   // `canon: false` (perfil mínimo): ni las claves de raíz, ni la variable, ni la carpeta de los mods
   const needTop = canon ? Object.keys(TOP_CANONICAL).filter((k) => !has(s, k)) : [];
-  const needEnv = canon ? Object.keys(ENV_CANONICAL).filter((k) => !has(s, 'env') || !has(s.env, k)) : [];
+  const needEnv = canon ? Object.keys(envCanonical(platform)).filter((k) => !has(s, 'env') || !has(s.env, k)) : [];
   // la carpeta de los mods del arnés se SUMA a la variable: las carpetas del dev quedan
   const sep = PD.separator(platform);
   const modsDir = PD.ourDir(home);
@@ -170,7 +178,7 @@ function applySettings(file, { withBackup, home = os.homedir(), platform = proce
     if (canonChanged && !has(s, 'hooks')) s.hooks = {};
     for (const k of needTop) s[k] = TOP_CANONICAL[k];
     if (canonChanged && !has(s, 'env')) s.env = {};
-    for (const k of needEnv) s.env[k] = ENV_CANONICAL[k];
+    for (const k of needEnv) s.env[k] = envCanonical(platform)[k];
     if (dirs.changed) s.env[PD.PLUGIN_DIRS_KEY] = dirs.value;
     let bak = null;
     try {
@@ -197,7 +205,7 @@ function applySettings(file, { withBackup, home = os.homedir(), platform = proce
     if (s[k] === v) out.pieces.push({ kind: 'setting', where: file, id: k, value: v });
     else out.notes.push(`${k} ya vale ${JSON.stringify(s[k])} en ${file}: lo fijaste vos, gana tu valor (el arnés usa ${JSON.stringify(v)})`);
   }
-  for (const [k, v] of Object.entries(ENV_CANONICAL)) {
+  for (const [k, v] of Object.entries(envCanonical(platform))) {
     if (env[k] === v) out.pieces.push({ kind: 'setting', where: file, id: `env.${k}`, value: v });
     else out.notes.push(`env.${k} ya vale ${JSON.stringify(env[k])} en ${file}: lo fijaste vos, gana tu valor (el arnés usa ${JSON.stringify(v)})`);
   }
@@ -319,7 +327,7 @@ function isShared(piece) {
   if (piece.kind === 'command') return true;
   if (piece.kind !== 'setting') return false;
   if (piece.id === PD.PLUGIN_DIRS_ID || RP.isRuleId(piece.id) || DP.isRuleId(piece.id)) return true;
-  return has(TOP_CANONICAL, piece.id) || (piece.id.startsWith('env.') && has(ENV_CANONICAL, piece.id.slice(4)));
+  return has(TOP_CANONICAL, piece.id) || (piece.id.startsWith('env.') && has(envCanonical('win32'), piece.id.slice(4)));
 }
 
 /**
@@ -337,4 +345,4 @@ function union(report, pieces) {
   return out;
 }
 
-module.exports = { ORIGIN, DONE_ENV, NO_COMMANDS_ENV, TOP_CANONICAL, ENV_CANONICAL, applyShared, applyReadRules, isShared, union };
+module.exports = { ORIGIN, DONE_ENV, NO_COMMANDS_ENV, TOP_CANONICAL, ENV_CANONICAL, ENV_CANONICAL_WINDOWS, envCanonical, applyShared, applyReadRules, isShared, union };

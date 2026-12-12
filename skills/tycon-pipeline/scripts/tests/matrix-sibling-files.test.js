@@ -814,3 +814,60 @@ test('T14 HermanoEnOtraCarpeta_RutaQueNoEsta_LoDiceConElHermano — la que no es
   assert.ok(aviso, avisos(r));
   assert.ok(aviso.includes(path.join(f.back, 'src', 'NoEsta.cs')), `nombra la ruta adentro del hermano: ${aviso}`);
 });
+
+// ---------------------------------------------------------------- el repo del código de la ejecución
+
+// T-792 RepoDeLaEjecucion_GanaAlClonEnMainAlDia
+// La historia en `main` (el repo de historias compartido) y el código en una copia del hermano en la rama de la ejecución.
+// El clon del hermano está en `main`, al día y limpio, así que el nombre de la rama lo elige como «su copia», aunque lo
+// declarado viva sólo en la copia de la ejecución. Con el repo del código de la ejecución (el del marcador, `codeRepo`), ése
+// es el que manda: lo declarado se lee ahí y la evidencia cuenta.
+// 🔴 Falla con: elegir el clon en main por el nombre de la rama por encima del repo de la corrida → «no pude leer» lo
+//    declarado y ninguna evidencia cuenta (0 de N al preparar el commit).
+test('RepoDeLaEjecucion_GanaAlClonEnMainAlDia @fix-T-792', () => {
+  const f = lab({ declarados: ['src/Nuevo.cs'] });
+  const origen = path.join(f.ws, 'Back-origen.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origen]);
+  git(f.back, ['remote', 'add', 'origin', origen]);
+  git(f.back, ['push', '-q', 'origin', 'main']);
+  git(f.back, ['fetch', '-q', 'origin']);
+  const copia = path.join(f.ws, 'Back--wt-Coati');
+  git(f.back, ['worktree', 'add', '-q', '-b', 'wt/Coati-story-5.28', copia]);
+  escribir(copia, 'src/Nuevo.cs', '// lo de la historia\n');
+  commit(copia, 'lo de la historia', f.ahora - 500);
+  f.humo();
+  const r = f.calcular({ codeRepo: copia });
+  assert.ok(!r.warnings.some((w) => /^No pude leer .*Nuevo\.cs/.test(w)), avisos(r));
+  assert.notEqual(r.perAc[1].verdict, 'NOT-RUN', avisos(r));
+});
+
+// T-925 RepoDeLaEjecucionSinTanda_GanaAlClonEnMainAlDia
+// Lo mismo que el caso anterior, en una ejecución sin tanda: el marcador no tenía tanda y no entregaba el repo del código,
+// así que el nombre de la rama volvía a elegir el clon en main. Ahora las opciones del marcador traen su repo aunque no
+// haya tanda (sin lista de cambios: se miden todas las tandas), y sólo si el marcador es de esta historia.
+// 🔴 Falla con: un marcador sin tanda que no entrega el repo del código → «no pude leer» lo declarado y ninguna evidencia
+//    cuenta; o el repo de un marcador de otra historia.
+test('RepoDeLaEjecucionSinTanda_GanaAlClonEnMainAlDia @fix-T-925', () => {
+  const f = lab({ declarados: ['src/Nuevo.cs'] });
+  const origen = path.join(f.ws, 'Back-origen.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origen]);
+  git(f.back, ['remote', 'add', 'origin', origen]);
+  git(f.back, ['push', '-q', 'origin', 'main']);
+  git(f.back, ['fetch', '-q', 'origin']);
+  const copia = path.join(f.ws, 'Back--wt-Coati');
+  git(f.back, ['worktree', 'add', '-q', '-b', 'wt/Coati-story-5.28', copia]);
+  escribir(copia, 'src/Nuevo.cs', '// lo de la historia\n');
+  commit(copia, 'lo de la historia', f.ahora - 500);
+  f.humo();
+  const op = rm.opcionesDeTandaDelMarcador({ storyPath: f.storyPath, repoPath: copia }, f.storyPath);
+  assert.deepStrictEqual(op, { batch: null, codeRepo: copia });
+  const r = f.calcular(op);
+  assert.ok(!r.warnings.some((w) => /^No pude leer .*Nuevo\.cs/.test(w)), avisos(r));
+  assert.notEqual(r.perAc[1].verdict, 'NOT-RUN', avisos(r));
+  // la matriz de la pantalla de la firma lee la misma copia
+  const firma = require(path.join(SCRIPTS, 'lib', 'waiver-display.js')).matrixForSignature(f.storyPath, { storyPath: f.storyPath, repoPath: copia });
+  assert.ok(!firma.warnings.some((w) => /^No pude leer .*Nuevo\.cs/.test(w)), avisos(firma));
+  // el marcador de otra historia no entrega su repo
+  const otra = rm.opcionesDeTandaDelMarcador({ storyPath: path.join(f.esp, 'specs', 'stories', 'otra.md'), repoPath: copia }, f.storyPath);
+  assert.deepStrictEqual(otra, { batch: null });
+});

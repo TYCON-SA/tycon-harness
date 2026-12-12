@@ -13,7 +13,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *                            deja el archivo que el dueño abre con doble clic para firmar en su terminal; sin carpeta
  *                            de firmas en esta máquina, sólo imprime el comando. Sólo para la emergencia y lo que pide
  *                            la contraseña del Mac: cualquier otro comando lo niega y no escribe nada
- *   signature-done <id>      borra el archivo y su pendiente
+ *   signature-done <id>      borra el archivo y su pendiente; el renglón de firma de un freno, sin archivo, lo saca de
+ *                            la lista (lo corre su sesión o la coordinadora) y nombra la sesión a avisar
  *   owner-next [--after <id>]
  *                            lo corre el agente: da lo que sigue de la lista de firmas (scripts/lib/signature-list.js), un
  *                            renglón por vez, con el cuadro para mostrarle a la persona. Siempre repite el comando la
@@ -1584,7 +1585,7 @@ function ownerWaitAlive(home) {
 }
 
 // Lo ya anunciado: `{ waits: { <sesión>: { since, session } }, retired: { <id corto>@<hora>: true }, owner: { leidoAt,
-// esperas: { <sesión>: { quien, espera } }, motivos: { <motivo>: true }, fallas: <lecturas fallidas seguidas> }, delegables: { <renglón>: 'coordinadora' |
+// esperas: { <sesión>: { quien, espera } }, motivos: { <motivo>: true }, fallas: <lecturas fallidas seguidas>, motivo: <el de la última> }, delegables: { <renglón>: 'coordinadora' |
 // 'persona' }, permisos: { <renglón>: true } }`. `owner` es lo de «Tu firma» de la oficina; `delegables`, lo desviado a
 // la coordinadora (cada renglón se anuncia una vez a ella y una vez cuando pasa a la persona); `permisos`, los permisos de
 // las sesiones de fondo ya anunciados.
@@ -1595,7 +1596,7 @@ function readAnnounced(home) {
   return {
     waits: obj(a && a.waits), retired: obj(a && a.retired), delegables: obj(a && a.delegables), agents: obj(a && a.agents), permisos: obj(a && a.permisos),
     owner: { leidoAt: Number.isFinite(o.leidoAt) ? o.leidoAt : null, esperas: obj(o.esperas), motivos: obj(o.motivos),
-      fallas: Number.isInteger(o.fallas) && o.fallas > 0 ? o.fallas : 0 },
+      fallas: Number.isInteger(o.fallas) && o.fallas > 0 ? o.fallas : 0, motivo: typeof o.motivo === 'string' ? o.motivo : null },
     // la última reserva del turno vista (@T-580): si ya se avisó que venció, y el último turno libre que no se pudo dar
     reserva: a && a.reserva && typeof a.reserva === 'object' && Number.isFinite(a.reserva.at) ? a.reserva : null,
     turnoFallido: a && typeof a.turnoFallido === 'string' ? a.turnoFallido : null,
@@ -1707,14 +1708,22 @@ function ownerWaitTurn(opts, a, lines, { home, me, stalled, now, quiet = new Set
   if (lectura.error) {
     const motivo = String(lectura.error);
     o.fallas += 1;
+    o.motivo = motivo;
     if (o.fallas >= OFFICE_FAILS_TO_ANNOUNCE && !o.motivos[motivo]) {
-      lines.push(`no pude mirar lo de Tu firma (${o.fallas} veces seguidas): ${quoted(motivo, 200)}`);
+      // no despierta: despertar termina owner-wait, y con la oficina lenta la coordinadora quedaba sin vigía. Sale con la
+      // próxima novedad, y el aviso de cada turno de la coordinadora lo dice mientras dure (ownerWaitLines)
+      const linea = `no pude mirar lo de Tu firma (${o.fallas} veces seguidas): ${quoted(motivo, 200)}`;
+      lines.push(linea);
+      quiet.add(linea);
       o.motivos[motivo] = true;
     }
     return true;
   }
+  // con la oficina de vuelta, lo guardado de que no se pudo mirar ya no es cierto: no sale con la próxima novedad
+  if (o.fallas) a.guardadas = a.guardadas.filter((l) => !l.startsWith('no pude mirar lo de Tu firma'));
   o.motivos = {};
   o.fallas = 0;
+  o.motivo = null;
   const fuera = new Set([me, ...stalled, ...openSignatureSessions(home, opts, now)].filter(Boolean).map(String));
   const ahora = new Map();
   for (const w of lectura.esperas || []) if (w.sid != null && !fuera.has(String(w.sid))) ahora.set(String(w.sid), w);
@@ -2126,8 +2135,13 @@ function ownerWaitLines(opts, sid, s) {
   const now = opts.now == null ? Date.now() : Number(opts.now);
   if (confirmedCoordinator(home) !== sid) return [];
   const out = [];
-  if (!ownerWaitAlive(home)) out.push(`Coordinación: owner-wait no está corriendo: lanzalo de fondo para enterarte al instante de una sesión trabada: node "${__filename}" owner-wait`);
+  const vivo = ownerWaitAlive(home);
+  if (!vivo) out.push(`Coordinación: owner-wait no está corriendo: lanzalo de fondo para enterarte al instante de una sesión trabada: node "${__filename}" owner-wait`);
   const a = readAnnounced(home);
+  // la oficina que no se deja leer no termina owner-wait: se dice acá, en cada turno, mientras dure
+  if (vivo && a.owner.fallas >= OFFICE_FAILS_TO_ANNOUNCE) {
+    out.push(`Coordinación: owner-wait sigue vigilando, pero no pudo mirar lo de Tu firma (${a.owner.fallas} veces seguidas${a.owner.motivo ? `: ${quoted(a.owner.motivo, 200)}` : ''}): lo que espera de la persona fuera de la lista puede no estar al día.`);
+  }
   const pending = s.stalled.filter((x) => x.sid !== sid && now - x.since >= STALLED_NOTICE_MS && !a.waits[x.sid]);
   // la regla de owner-wait: la trabada de otro proyecto no es trabajo de la coordinadora, tampoco en su aviso de cada turno
   const others = pending.length ? otherProjectStalled(home, pending, sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null), now) : new Set();
@@ -3758,10 +3772,20 @@ function sameInFolder(dir, ext, body) {
   return null;
 }
 
-/** Borra el archivo de una firma ya hecha y su pendiente. Sólo borra un archivo de firma de la carpeta de firmas. */
+/**
+ * Cierra una firma ya hecha. La de la terminal: borra su archivo (sólo uno de la carpeta de firmas) y su pendiente. La que
+ * anotó un freno, sin archivo (T-877): la saca de la lista con las reglas de `owner-reject` (la sesión `opts.sesion` cierra
+ * las suyas; la coordinadora, cualquiera), sin anotar un «No».
+ */
 function signatureDone(id, opts = {}) {
   const home = opts.home || require('os').homedir();
   const env = opts.env || process.env;
+  let fila = null;
+  try { fila = readPending(home).find((x) => x && x.id === id) || null; } catch (_) { fila = null; }
+  if (fila && signatureList.tipoDe(fila) !== 'terminal') {
+    const r = signatureList.cerrarRepetida({ casa: home, id, sesion: opts.sesion || null });
+    return { ok: r.ok, message: r.mensaje, destino: r.destino, nombre: r.nombre };
+  }
   const folder = recipe({ home, arnes: opts.arnes, env }).owner_folder.value;
   try {
     return signatureList.conCandado(home, () => closeSignature({ home, id, folder }), { esperaMs: SIGNATURE_LOCK_WAIT_MS });
@@ -5562,7 +5586,7 @@ function main(argv) {
     return r.wrote || r.printed ? 0 : 1;
   }
   if (cmd === 'signature-done') {
-    const r = signatureDone(f.rest[0], base);
+    const r = signatureDone(f.rest[0], { ...base, sesion: process.env.CLAUDE_CODE_SESSION_ID || null });
     process.stdout.write(`${r.message}\n`);
     return r.ok ? 0 : 1;
   }

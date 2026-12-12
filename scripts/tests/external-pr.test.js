@@ -503,3 +503,71 @@ test('GitC7_GhSueltoEnUnaConsulta_NoEsUnMerge (T-804)', () => {
   assert.ok(leer('gh pr view 1 --json mergedAt; gh; gh pr merge 1 -R acme/arnes --merge').some((x) => !x.ilegible), 'el merge de verdad no se lee');
   assert.ok(leer('gh pr view 1 --json mergedAt; gh $SUB 1 --merge').some((x) => x.ilegible), 'un gh con el subcomando en una variable pasa');
 });
+
+// Caso (T-892): un bucle de espera que pregunta si un pedido entró a la cola con `gh api graphql` lo frenaba la red
+// gruesa («nombra un merge que no lee entero»). Una consulta de lectura escrita entera tal cual (ruta, una consulta, sin
+// mutación, sin nada que arme la terminal) ya se leyó, también en una sustitución (así se escribe la espera en un bucle). Lo que arma la terminal
+// sigue sin leerse: el lector no sabe qué iba entre comillas, y una palabra que se parte puede sumar otra consulta, un
+// operationName o un --input. 🔴 Falla con: la red gruesa contando el `gh api graphql` de lectura del bucle.
+test('T30 ConsultaGraphqlDeLectura_EscritaEntera_NoFrena — @fix-T-892', () => {
+  const leer = require(LECTOR).leer;
+  const LEE = 'gh api graphql -f query=\'{ repository(owner:"acme",name:"arnes"){ pullRequest(number:1320){ isInMergeQueue mergedAt } } }\' --jq .data';
+  for (const cmd of [
+    LEE,
+    `s=$(${LEE})`,
+    `while true; do s=$(${LEE}); echo $s; sleep 60; done`,
+    `gh api -i --paginate -H 'Accept: application/json' graphql -f query='{ viewer{ login } }' --jq .data.mergedAt`,
+  ]) assert.deepStrictEqual(leer(cmd), [], cmd);
+  const q = (cuerpo) => `gh api graphql -f query="${cuerpo}" --jq .data`;
+  // la mutación y el operationName en variables de la misma línea, a la vista: el freno mira la línea entera
+  const DEF = 'M=\'mutation B{enqueuePullRequest(input:{pullRequestId:"PR_x"}){clientMutationId}}\'; O=operationName=B; ';
+  // lo que arma la terminal, aunque sea una lectura (el número en una variable), y lo que puede mergear: no se lee
+  for (const cmd of [
+    q('{ repository(owner:\\"acme\\",name:\\"arnes\\"){ pullRequest(number:$n){ isInMergeQueue mergedAt } } }'),
+    `for n in 1320 1322; do ${q('{ repository(owner:\\"acme\\",name:\\"arnes\\"){ pullRequest(number:$n){ isInMergeQueue } } }')}; done`,
+    `for n in 1320 1322; do gh api graphql -F n=$n -f query='query($n:Int!){ repository(owner:"acme",name:"arnes"){ pullRequest(number:$n){ mergedAt } } }'; done`,
+    // adentro de un bucle o de un `if`, lanzado sin sustitución: un programa en el medio (xargs) sumaría argumentos
+    `for i in 1 2 3; do ${LEE}; sleep 60; done`,
+    "for i in 1; do xargs gh api graphql -f query='{ viewer{ login } mergedAt }' < args.txt; done",
+    "if xargs gh api graphql -f query='{ viewer{ login } mergedAt }' < args.txt; then :; fi",
+    // la tercera revisión: un `$(…)` sin comillas corta el comando y lo que sigue no se leería
+    `${DEF}gh api graphql -f query='{ viewer{login} }' -F n=$(echo 1) -f operationName=B --jq .merged`,
+    `gh api graphql -f query='{ pullRequest(number:1){ mergedAt } }' -F n=$(echo 1) -f query="$M"`,
+    `for n in 1; do gh api graphql -f query='{ viewer{login} }' -F n=\`echo 1\` --input merge.json; done`,
+    q('mutation{ enqueuePullRequest(input:{pullRequestId:\\"$ID\\"}){ clientMutationId } }'),
+    'gh api graphql -f query="$Q" --jq .data.mergedAt',
+    'gh api graphql -f query="{ a } $RESTO" -f operationName=$OP --jq .data.merged',
+    'gh api graphql -f query="{ a(n:$(cat n)) mergedAt }"',
+    'for n in 1 2; do gh api graphql -f query="{ x } $M" -f operationName=Encolar --jq .merged; done',
+    'gh api graphql -F query=@consulta-merge.graphql',
+    'xargs -I{} gh api graphql -f query="{ pullRequest(number:{}){ mergedAt } }"',
+    // de la revisión: otra operación elegida por un campo cuya clave arma la terminal, una segunda consulta que pisa a
+    // la primera, y el cuerpo desde un archivo
+    `${DEF}gh api graphql -f query="query A{viewer{login}} $M" -f "$O"`,
+    `${DEF}gh api graphql -f query="query A{viewer{login}} $M" -f $K=B --jq .merged`,
+    `${DEF}gh api graphql -f query="query A{viewer{login}} $M" --raw-field="$O" --jq .merged`,
+    `${DEF}gh api graphql -f query="query A{viewer{login}} $M" -f=operationName=B --jq .merged`,
+    `${DEF}for n in 1 2; do gh api graphql -f query="query A{viewer{login}} $M" -f "$O" --jq .merged; done`,
+    'gh api graphql -f query="{ pullRequest(number:$n){ mergedAt } }" -f query=\'mutation B{enqueuePullRequest(input:{pullRequestId:"PR_x"}){clientMutationId}}\'',
+    `${DEF}gh api graphql -f query="{ pullRequest(number:$n){ mergedAt } }" -f query="$M"`,
+    'gh api graphql -f query="{ pullRequest(number:$n){ mergedAt } }" -F query=@merge.graphql',
+    'gh api graphql --input merge.json -f query="{ pullRequest(number:$n){ mergedAt } }"',
+    'for n in 1; do gh api graphql --input=merge.json -f query="{ a(n:$n) }"; done',
+    'cat merge.json | gh api graphql --input - -f query="{ a(n:$n) }"',
+    // la segunda revisión: opciones en racimo, palabras que arma la terminal, claves con corchetes y `-f` pegado
+    `${DEF}gh api graphql -f query="query A{viewer{login}} $M" -if operationName=B`,
+    `${DEF}gh api graphql -f query="query A{viewer{login}} $M" -iF operationName=B --jq .merged`,
+    `${DEF}gh api graphql -f query="{ pullRequest(number:$n){ mergedAt } }" -if query="$M"`,
+    `${DEF}F=-f; gh api graphql -f query="query A{viewer{login}} $M" $F operationName=B`,
+    `${DEF}E='-f operationName=B'; gh api graphql -f query="query A{viewer{login}} $M" $E`,
+    `${DEF}set -- -f operationName=B; gh api graphql -f query="query A{viewer{login}} $M" "$@"`,
+    'I=--input; gh api graphql -f query="{ pullRequest(number:$n){ mergedAt } }" $I merge.json',
+    'I=--input=merge.json; gh api graphql -f query="{ pullRequest(number:$n){ mergedAt } }" "$I"',
+    `${DEF}gh api graphql -f query="query A{viewer{login}} $M" -f 'operationName[]=B'`,
+    `${DEF}gh api graphql -f query="{ a(n:$n) mergedAt }" -f 'query[]=mutation B{x}'`,
+    'gh api graphql -fquery="mutation{ enqueuePullRequest(input:{pullRequestId:\\"$ID\\"}){ clientMutationId } }"',
+  ]) {
+    const l = leer(cmd);
+    assert.ok(l.length > 0 && l.every((x) => x.ilegible || x.id), `${cmd}: ${JSON.stringify(l)}`);
+  }
+});

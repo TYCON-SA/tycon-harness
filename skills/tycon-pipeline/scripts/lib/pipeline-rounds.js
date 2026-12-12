@@ -717,7 +717,10 @@ function cmdSmartReloop(cmd, args) {
     const cm = storyId && vistaEntera && String(marcador.storyId) === String(storyId)
       ? cambiosDesdeLoRevisado({ storyId, repoAbs, args, etiqueta: `rev-iter${ultimaVista}`, sellosVistos: (rrLib.fotoDeLaVuelta(marcador, ultimaVista) || {}).sellos || {} }) : null;
     if (cm && cm.soloMezcla) {
-      mezclaDeMain = { rel: cm.archivos.map((a) => path.relative(repoAbs, path.join(a.repo, a.f)).split(path.sep).join('/')) };
+      const relDe = (a) => path.relative(repoAbs, path.join(a.repo, a.f)).split(path.sep).join('/');
+      // de un choque resuelto a mano, los renglones de lo resuelto: es lo que no vio nadie (T-872)
+      const choques = cm.archivos.filter((a) => Array.isArray(a.renglones)).map((a) => `${relDe(a)} (renglones ${a.renglones.map((x) => (x.hasta >= x.desde ? `${x.desde}-${x.hasta}` : `${x.desde}, borrado`)).join(', ')})`);
+      mezclaDeMain = { rel: cm.archivos.map(relDe), choques };
       args.files = cm.archivos.map((a) => path.join(a.repo, a.f));
     }
   }
@@ -780,12 +783,14 @@ function cmdSmartReloop(cmd, args) {
       result.mode = 'main-merge-round';
       result.rerun = vuelven;
       result.rerun_count = vuelven.length;
-      result.rerun_reasons = vuelven.map((name) => ({ name, reason: 'la mezcla limpia de main tocó archivos de la rama: se revisa la combinación' }));
+      result.rerun_reasons = vuelven.map((name) => ({ name, reason: mezclaDeMain.choques.length ? 'la mezcla de main tocó archivos de la rama, con un choque resuelto a mano: se revisa la combinación y lo resuelto' : 'la mezcla limpia de main tocó archivos de la rama: se revisa la combinación' }));
       result.skipped = todos.filter((a) => !vuelven.includes(a)).map((name) => ({ name, reason: 'la vuelta de main sólo mira los archivos que tocó la mezcla' }));
       result.skipped_count = result.skipped.length;
       result.no_code_delta = false;
       result.main_merge_files = rel;
-      result.note = `vuelta de main: la mezcla limpia de main tocó ${rel.join(', ')}; re-corre ${vuelven.join(', ')} sólo sobre esos archivos.`;
+      result.note = `vuelta de main: la mezcla de main tocó ${rel.join(', ')}; re-corre ${vuelven.join(', ')} sólo sobre esos archivos.`
+        + (mezclaDeMain.choques.length ? ` Con choque resuelto a mano: ${mezclaDeMain.choques.join('; ')}. Lo resuelto es lo único que no vio nadie: miren esos renglones.` : '');
+      if (mezclaDeMain.choques.length) result.main_merge_conflicts = mezclaDeMain.choques;
       vueltaDeMain = true;
     }
   }

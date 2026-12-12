@@ -42,6 +42,41 @@
           }
         },
         {
+          "id": "borra-los-laboratorios-de-mktemp-con-punto-y-deja-los-nombres-con-punto",
+          "type": "must-emit",
+          "__doc": "Los laboratorios del pase (`hunter-lab.js new` arma `tycon-lab.XXXXXX`) y los de los cazadores (`mktemp -d /tmp/probe.XXXXXX`) llevan el sufijo al azar después de un punto: viejos y sin uso, se borran; un nombre con punto escrito por una persona queda. ROJO PREVIO: no barrerlos nunca (T-930: llenaron el disco, uno con dependencias ocupa GB), o borrar un `mi.server` o un `notas.backup` que no son temporales de nadie.",
+          "setup": [
+            "mkdir -p tcg/scripts/hooks tcg/scripts/setup/harness && cp $TCG/scripts/hooks/temp-sweep.js tcg/scripts/hooks/ && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
+            "mkdir -p temporales/tycon-lab.Ab3dEf/repo temporales/probe.aB3dEf temporales/mi.server temporales/notas.backup && echo dato > temporales/tycon-lab.Ab3dEf/repo/dato.txt && echo dato > temporales/probe.aB3dEf/dato.txt && echo dato > temporales/mi.server/dato.txt && echo dato > temporales/notas.backup/dato.txt && chmod 700 temporales temporales/tycon-lab.Ab3dEf temporales/tycon-lab.Ab3dEf/repo temporales/probe.aB3dEf temporales/mi.server temporales/notas.backup"
+          ],
+          "stdin": {
+            "source": "startup"
+          },
+          "env": {
+            "TYCON_TEMP_SWEEP_ROOTS": "${FIXTURE}/temporales",
+            "TYCON_TEMP_SWEEP_NOW": "2099-01-01T00:00:00Z"
+          },
+          "expect": {
+            "stdout_re": [
+              "temporales viejos: borré 2 que nadie usa"
+            ],
+            "file_absent": [
+              "${FIXTURE}/temporales/tycon-lab.Ab3dEf/repo/dato.txt",
+              "${FIXTURE}/temporales/probe.aB3dEf/dato.txt"
+            ],
+            "file_contains": [
+              {
+                "path": "${FIXTURE}/temporales/mi.server/dato.txt",
+                "re": "dato"
+              },
+              {
+                "path": "${FIXTURE}/temporales/notas.backup/dato.txt",
+                "re": "dato"
+              }
+            ]
+          }
+        },
+        {
           "id": "apagado-por-variable-calla-y-no-borra",
           "type": "must-stay-quiet",
           "__doc": "TYCON_TEMP_SWEEP=0: no mira ni borra nada. ROJO PREVIO: un interruptor que no apaga.",

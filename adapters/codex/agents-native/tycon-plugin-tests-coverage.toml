@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-plugin-tests-coverage.md
-# source_sha256: 944c320f398c7c41393a85f6684c9bd90ffec2b4f3744c54073b616bbdabdf98
+# source_sha256: e8b2da37da566fd0c6c6ae62d6d5a7279874fc1efcdf27923efe213109ecf17e
 # Formato SUBAGENTE NATIVO: se despliega como $CODEX_HOME/agents/tycon-plugin-tests-coverage.toml y una
 # sesión codex lo spawnea (collaborationspawn_agent → tool_input.agent_type = "tycon-plugin-tests-coverage").
 # El ledger de check-count lo registra on-advisor-run.js por agent_type (sonda G-1).
@@ -66,6 +66,14 @@ REGLA DE CONDUCTA — LOS PASOS DECLARADOS SE EJECUTAN, SIN ATAJOS.
   test-execution-discipline). Si el artefacto NO existe → finding CRITICAL
   \"[TEST-C1] tests-result.json ausente — test-gate.sh no corrió en «Correr las pruebas»\"
   (no intentar correr la suite como fallback).
+- **En un camino corto** (el contexto trae `adhoc: true` y el bloque `pruebas` que devuelve
+  `pipeline.js advisors --adhoc`) no hay `tests-result.json`: la evidencia es la corrida anotada de cada repo
+  (`marker.js adhoc test`). Que falte el artefacto **no es TEST-C1**. Se mira sólo cada repo con `conCodigo: true`
+  (uno con sólo guías o datos no necesita corrida). Es TEST-C1 su `corrida` en `null`, con `codigo` distinto de 0,
+  `cuantas` en 0, o `vigente: false` (el código cambió después de correrla). Con `cuantas: null` la corrida no dijo
+  cuántas pruebas corrió (por ejemplo, un comando que no es de pruebas): no es verde, es TEST-W11 («pruebas no
+  medidas»), citando el `comando`. En verde, vigente y con `cuantas` mayor que 0, la cobertura queda «no medida en el
+  camino corto» (no hay TEST-W2) y se dice en OK.
 
 ## Output
 

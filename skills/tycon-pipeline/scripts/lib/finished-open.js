@@ -113,12 +113,38 @@ function pedirPedidos(repo, rama, { env = process.env, topeMs = TOPE_MS } = {}) 
   return { prs: v.value.map((p) => p && p.number).filter(Number.isInteger) };
 }
 
+// cuánto después de lo último del carril puede ser el primer commit de la rama y seguir siendo suyo. Con guardados
+// anotados, el commit de un guardado sale segundos después de su constancia; sin ellos, lo último es la última edición, y
+// entre ella y el commit pueden correr las pruebas y los revisores
+const DESPUES_MS = 10 * 60000;
+const DESPUES_SIN_GUARDADOS_MS = 6 * 3600000;
+
+/**
+ * ¿La rama de la carpeta es de otra sesión (un puesto reusado)? Sí cuando el carril nunca guardó en ella y el primer
+ * commit propio de la rama (por fecha de autor, que un rebase no cambia) es posterior a lo último del carril (su último
+ * guardado o su último toque) por más de 10 minutos si guardó en otras ramas, o de 6 horas si no tiene guardados
+ * anotados. La rama anotada es la de antes del comando: un `git switch -c x && git commit` anota la de antes, y su
+ * commit sale segundos después. Sin commits propios (una rama que ya entró) o sin poder leerlos, no se afirma.
+ */
+function deOtraSesion(adhoc, repo, rama, guardados) {
+  if (guardados.ramas.has(rama)) return false;
+  const margen = guardados.ramas.size ? DESPUES_MS : DESPUES_SIN_GUARDADOS_MS;
+  const tocado = [adhoc && adhoc.lastTouch, adhoc && adhoc.declaredAt].map((v) => Date.parse(v || '')).filter(Number.isFinite);
+  const ultimo = Math.max(guardados.ultimo === null ? -Infinity : guardados.ultimo, ...tocado);
+  if (!Number.isFinite(ultimo)) return false;
+  const hayMain = git(repo, ['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main']).status === 0;
+  if (!hayMain) return false;
+  const propios = git(repo, ['log', '--format=%at', '--reverse', 'origin/main..HEAD']);
+  const primero = propios.status === 0 ? Number(propios.out.split('\n')[0]) : NaN;
+  return Number.isFinite(primero) && primero > 0 && primero * 1000 > ultimo + margen;
+}
+
 /**
  * Lo que dice un camino corto de sus repos: `{ pedido, entro }` si tiene un pedido abierto o su rama ya entró a main,
  * `{ error }` si no se pudo ver el pedido, o null si no hay nada de eso. `ctx`: { foto, now, env, until }.
  */
 function adhocState(adhoc, ctx) {
-  const { reposDelCarril } = require('./adhoc-base.js');
+  const { reposDelCarril, ramasDelCarril } = require('./adhoc-base.js');
   const bases = (adhoc && adhoc.bases) || {};
   // lo que no se pudo mirar se dice: nunca se lee como «nada abierto»
   let falla = null;
@@ -130,6 +156,7 @@ function adhocState(adhoc, ctx) {
     if (head.status !== 0) { anotar(`no pude leer la rama de ${repo}: ${head.err.split('\n')[0]}`); continue; }
     const rama = head.out;
     if (!rama || rama === 'HEAD' || RAMAS_PRINCIPALES.includes(rama)) continue;
+    if (deOtraSesion(adhoc, repo, rama, ramasDelCarril({ adhoc, repo, dir: ctx.sdir }))) continue;
     // ya entró: la punta está en origin/main (1 = no es ancestro; otra salida, falla), es distinta de la base del carril y
     // no está en la línea propia de main desde la base. Una rama que sólo trajo main tiene la punta en esa línea: no
     // entró; una que entró con su merge la tiene del otro lado del merge. Una que entró sin merge (por avance rápido) no
@@ -215,11 +242,19 @@ function stopLines({ sid, home = os.homedir(), stateDir, now = Date.now(), env }
 
 /** Cómo se cierra lo de otra sesión, según viva o no (ninguno si vive: la cierra ella). */
 function comoSeCierra(vida, comando) {
-  if (vida.unknown) return { vive: null, texto: `no sé si la sesión vive (${causa(vida.unknown)}): no doy comando` };
+  if (vida.unknown) return { vive: null, de: 'persona', texto: `no sé si la sesión vive (${causa(vida.unknown)}): no doy comando` };
   if (vida.sinRegistro) return { vive: null, texto: 'no sé si la sesión vive (no tiene registro de sesión: puede ser de Codex, o estar cerrada): no doy comando' };
   if (vida.alive) return { vive: true, texto: 'la cierra su sesión' };
   return { vive: false, texto: `su sesión ya no está: ${comando}` };
 }
+
+/**
+ * De quién es cerrar un terminado (`de`), para el tope de lo que espera a la persona: `su-sesion` si su sesión vive (la
+ * cierra ella, también con su pedido abierto: lo trabado cuenta aparte, en los pedidos), `persona` si la salida la firma
+ * una persona, el id es raro o no se pudo ver si la sesión vive, y `coordinadora` si la sesión ya no está o no tiene
+ * registro (lo limpia la coordinadora con el comando del renglón).
+ */
+const deQuien = (cierre) => cierre.de || (cierre.vive === true ? 'su-sesion' : 'coordinadora');
 
 /** La última vez que se tocó un camino corto, como lo cuenta `adhoc clear-orphan`: lastTouch, declaredAt o la del archivo. */
 function tocadoDe(adhoc, file) {
@@ -229,7 +264,7 @@ function tocadoDe(adhoc, file) {
 }
 
 /**
- * Lo de toda la máquina, para el arranque: `{ items, lines }`. Cada item: { sid, tipo, texto }. `lines`: hasta cinco
+ * Lo de toda la máquina, para el arranque: `{ items, lines }`. Cada item: { sid, tipo, texto, de? } (`de`: ver deQuien). `lines`: hasta cinco
  * y «y N más», más lo que sólo se contó. `markerJs`: la ruta con que se nombran los comandos.
  *
  * Todo el recorrido tiene un tope (`topeMs`, 5 s): lo que no se llegó a mirar se cuenta como no medido. Los caminos cortos
@@ -270,18 +305,19 @@ function machine({ home = os.homedir(), stateDir, now = Date.now(), env, markerJ
     const e = m.data && runState(m.data);
     if (!e) return;
     const quien = `story ${legible(e.storyId)} (sesión ${legible(corto(sid))})`;
-    if (e.revisar) { items.push({ sid, tipo: 'ejecucion', texto: `${quien}: cambió código después de los revisores; falta revisarlo (\`pipeline.js next\` en su sesión)` }); return; }
+    // código sin revisar: lo resuelve su sesión si vive; si no, una persona (cerrarla lo tiraría)
+    if (e.revisar) { items.push({ sid, tipo: 'ejecucion', nombre: quien, de: SID_SEGURO.test(sid) && vidaDe(sid).alive === true ? 'su-sesion' : 'persona', texto: `${quien}: cambió código después de los revisores; falta revisarlo (\`pipeline.js next\` en su sesión)` }); return; }
     let cierre;
-    if (!SID_SEGURO.test(sid)) cierre = { texto: 'id de sesión raro: no doy comando' };
+    if (!SID_SEGURO.test(sid)) cierre = { de: 'persona', texto: 'id de sesión raro: no doy comando' };
     else {
       let perdida = null;
       let noSe = null;
       try { perdida = require('./open-runs.js').perdida({ sid, cwd: m.data.repoPath, home }); } catch (err) { noSe = causa(String(err.message || err).split('\n')[0]); }
-      cierre = noSe ? { texto: `no pude ver si su ejecución está perdida (${noSe}): no doy comando` }
-        : perdida ? { texto: `su ejecución está perdida; la salida la firma una persona: ${salidaPerdida(sid, home)}` }
+      cierre = noSe ? { de: 'persona', texto: `no pude ver si su ejecución está perdida (${noSe}): no doy comando` }
+        : perdida ? { de: 'persona', texto: `su ejecución está perdida; la salida la firma una persona: ${salidaPerdida(sid, home)}` }
           : comoSeCierra(vidaDe(sid), `${node} clear-session ${sid}`);
     }
-    items.push({ sid, tipo: 'ejecucion', texto: `${quien}: terminó${e.desde === null ? '' : ` hace ${hace(e.desde, now)}`} y sigue abierta; ${cierre.texto}` });
+    items.push({ sid, tipo: 'ejecucion', nombre: quien, de: deQuien(cierre), texto: `${quien}: terminó${e.desde === null ? '' : ` hace ${hace(e.desde, now)}`} y sigue abierta; ${cierre.texto}` });
   });
   for (const n of nombres(path.join(ctx.sdir, 'adhoc'), 'los caminos cortos')) cadaUno(n, 'el camino corto', () => {
     const sid = path.basename(n, '.json');
@@ -300,8 +336,8 @@ function machine({ home = os.homedir(), stateDir, now = Date.now(), env, markerJ
     if (!s) return;
     const quien = `camino corto «${motivo(a.data)}» (sesión ${legible(corto(sid))})`;
     if (s.error) { items.push({ sid, tipo: 'sin-medir', texto: `${quien}: no pude ver si su pedido está abierto (${s.error})` }); return; }
-    const cierre = SID_SEGURO.test(sid) ? comoSeCierra(vidaDe(sid), `${node} adhoc clear-orphan ${sid}`) : { texto: 'id de sesión raro: no doy comando' };
-    items.push({ sid, tipo: 'camino-corto', texto: `${quien}: tiene ${queTiene(s)} y sigue abierto; ${cierre.texto}` });
+    const cierre = SID_SEGURO.test(sid) ? comoSeCierra(vidaDe(sid), `${node} adhoc clear-orphan ${sid}`) : { de: 'persona', texto: 'id de sesión raro: no doy comando' };
+    items.push({ sid, tipo: 'camino-corto', nombre: quien, de: deQuien(cierre), texto: `${quien}: tiene ${queTiene(s)} y sigue abierto; ${cierre.texto}` });
   });
   if (ctx.cambio) escribir(ctx.fotoFile, ctx.foto);
   const lines = items.slice(0, MAX_LINEAS).map((i) => i.texto);

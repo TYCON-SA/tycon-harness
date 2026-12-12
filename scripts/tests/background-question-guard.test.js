@@ -152,15 +152,25 @@ test('T27 BgGuard_SoloClickDeLaPropiaSesion_Pasa — el cuadro de nombrar la coo
   assert.doesNotMatch(r.texto, /terminal/);
 });
 
-// T-463: con la coordinadora viva, toda otra sesión le manda la pregunta a ella, la haya abierto o no (el cuadro de
-// Hallazgos de una pestaña común quedó dos horas abierto sin que la coordinadora se enterara)
-test('T4 NoLanzada_TambienVaALaCoordinadora @story-8.211 @ac-4 @T-463', (t) => {
+// T-807 (criterio del dueño, 11/12): la sesión que abrió el dueño (no es de fondo) pregunta en su pestaña; sólo con la
+// marca de ausente va a la coordinadora. Las de fondo van a ella, las haya abierto o no (T-463: nadie mira su pestaña)
+test('T4 InteractivaEnSuPestana_DeFondoALaCoordinadora @story-8.211 @ac-4 @T-463 @fix-T-807', (t) => {
   const toy = maquina(t);
   sesion(toy, 'ses-interactiva', { nombre: 'Acme1', kind: 'interactive', startedAt: AT + 7000 });
-  assert.strictEqual(decidir(toy, evento('ses-interactiva')).decision, 'deny', 'una pestaña interactiva');
+  assert.strictEqual(decidir(toy, evento('ses-interactiva')), null, 'una pestaña del dueño pregunta en su pestaña');
   sesion(toy, 'ses-a-mano', { nombre: 'Acme2', kind: 'bg', startedAt: AT + 7000 });
   assert.strictEqual(decidir(toy, evento('ses-a-mano')).decision, 'deny', 'una de fondo abierta a mano');
   assert.strictEqual(decidir(toy, evento(COORD)), null, 'la coordinadora pregunta en su pestaña');
+  // con la marca de ausente, la del dueño también va a la coordinadora (que le avisa), y el texto dice por qué
+  const OA = require('../lib/owner-away.js');
+  OA.set({ estado: stateDir(toy.casa), quien: 'coordinadora', frase: 'me voy un rato', ahora: Date.now() });
+  const conMarca = decidir(toy, evento('ses-interactiva'));
+  assert.strictEqual(conMarca.decision, 'deny', 'con la marca, va a la coordinadora');
+  assert.match(JSON.stringify(conMarca), /El dueño marcó que no está/);
+  assert.doesNotMatch(JSON.stringify(conMarca), /Esta sesión la abrió la coordinadora/);
+  // la marca ilegible cuenta como que no está: pregunta en su pestaña, y queda anotado
+  fs.writeFileSync(path.join(stateDir(toy.casa), OA.ARCHIVO), '{ roto');
+  assert.strictEqual(decidir(toy, evento('ses-interactiva')), null, 'marca ilegible: en su pestaña');
 });
 
 // Producto A: una sesión que abrió la coordinadora quedó quieta con su pregunta negada y la coordinadora sin enterarse
@@ -236,21 +246,25 @@ test('T6 RenglonDeOtraSesion_TambienVaALaCoordinadora @story-8.211 @ac-6 @T-463'
   assert.strictEqual(decidir(larga, evento(LANZADA)).decision, 'deny', 'un nombre largo se reconoce');
 });
 
-test('T7 SinDato_ConCoordinadoraVivaFrenaIgual @story-8.211 @ac-7 @T-463', (t) => {
+test('T7 SinDato_DeFondoFrenaYLaDelDuenoPregunta @story-8.211 @ac-7 @T-463 @fix-T-807', (t) => {
   // el registro roto con una sesión de fondo: ante la duda, niega, y queda anotado
   const rota = maquina(t);
   fs.writeFileSync(C.launchedFile(rota.casa), '{ no es json');
   // T-463: el registro de las lanzadas ya no decide; con la coordinadora viva, la pregunta va a ella igual
   const r = decidir(rota, evento(LANZADA));
   assert.strictEqual(r.decision, 'deny');
+  // la pestaña del dueño pregunta en su pestaña aunque el registro esté roto: no lo necesita (T-807)
   const interactiva = maquina(t);
   fs.writeFileSync(C.launchedFile(interactiva.casa), '{ no es json');
   sesion(interactiva, 'ses-tab', { nombre: 'Tab', kind: 'interactive' });
-  assert.strictEqual(decidir(interactiva, evento('ses-tab')).decision, 'deny');
-  // el archivo de la propia sesión ilegible: la coordinadora sigue viva, la pregunta va a ella
+  assert.strictEqual(decidir(interactiva, evento('ses-tab')), null);
+  // el archivo de la propia sesión ilegible: si la variable de Claude Code dice que es de fondo, va a la coordinadora;
+  // sin ninguna de las dos señales, pregunta en su pestaña (no se frena por un error, T-807), y la duda queda anotada
   const ilegible = maquina(t);
   fs.writeFileSync(path.join(ilegible.casa, '.claude', 'sessions', `${LANZADA}.json`), '{ roto');
-  assert.strictEqual(decidir(ilegible, evento(LANZADA)).decision, 'deny');
+  assert.strictEqual(decidir(ilegible, evento(LANZADA), { CLAUDE_JOB_DIR: '/tmp/job' }).decision, 'deny');
+  assert.strictEqual(decidir(ilegible, evento(LANZADA)), null, 'sin ninguna señal: en su pestaña');
+  assert.match(fs.readFileSync(path.join(stateDir(ilegible.casa), 'hook-errors.log'), 'utf8'), new RegExp(`no sé si ${LANZADA} es de fondo .*: pregunta en su pestaña`));
   // la designación ilegible: no hay coordinadora que se pueda confirmar, pregunta
   const sinDesignacion = maquina(t);
   fs.rmSync(path.join(stateDir(sinDesignacion.casa), 'gates.log'));

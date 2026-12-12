@@ -518,20 +518,28 @@ function evidenciaSinHermanos(repo) {
 /**
  * Los repos del pase adversarial: los de la vuelta (la historia y el repo del código) más cada repo hermano declarado
  * (`.tycon/advisors.yaml → evidence.companion_repos`) en el que la historia declara archivos (`touchedRoots`, como el
- * portón de pruebas). `{ repos, hermanos }`
- * o `{ error }`: una configuración que no se deja leer no es «sin hermanos», y un hermano que no se puede sellar tampoco.
+ * portón de pruebas). `{ repos, hermanos, avisos }` (un hermano declarado que no está en disco y que la historia no
+ * nombra se deja afuera con un aviso) o `{ error }`: una configuración que no se deja leer no es «sin hermanos», y un hermano que no se puede sellar tampoco.
  */
 function reposDelPase({ story, repo }) {
   const base = reposDe([story, repo]);
   if (base.error) return base;
+  const avisos = [];
   let hermanos;
   try {
     // un hermano declarado que no está en disco, o un bloque `evidence:` del que no sale ninguno, no se puede sellar
     const { parseEvidenceConfig } = require('./evidence-config.js');
     for (const r of base.repos) {
       const cfg = parseEvidenceConfig(r);
-      if (cfg.missing.length) return { error: `${r} declara repos hermanos que no están en disco: ${cfg.missing.join(', ')}` };
-      if (cfg.blockPresent && !cfg.roots.length && !cfg.fePaths.length && !evidenciaSinHermanos(r)) return { error: `${r} tiene el bloque evidence: y no pude leer de él ningún repo hermano` };
+      // uno que la historia no nombra no tiene código de la corrida que sellar: se avisa y el pase sigue sin él
+      // Sólo el que se sabe que no está en la máquina: uno ambiguo (dos clones con su nombre) o que no se pudo buscar
+      // puede tener cambios de la corrida, y frena.
+      const ausentes = new Set(cfg.absent || []);
+      const frenan = cfg.missing.filter((m) => !ausentes.has(m) || !ausenteQueLaHistoriaNoNombra(m, story));
+      if (frenan.length) return { error: `${r} declara repos hermanos que no están en disco: ${frenan.join(', ')}` };
+      for (const m of cfg.missing) avisos.push(`el repo hermano ${m} que declara ${r} no está en disco y la historia no lo nombra: el pase sigue sin él`);
+      // un ausente perdonado cuenta como leído: el bloque dijo un hermano, no está vacío ni roto
+      if (cfg.blockPresent && !cfg.roots.length && !cfg.missing.length && !cfg.fePaths.length && !evidenciaSinHermanos(r)) return { error: `${r} tiene el bloque evidence: y no pude leer de él ningún repo hermano` };
     }
     // sólo los hermanos que la historia toca (con archivos declarados): uno declarado y sin tocar no se sella ni se copia
     hermanos = require('./companion-repos.js').touchedRoots(repo, story || null);
@@ -547,7 +555,21 @@ function reposDelPase({ story, repo }) {
   }
   const todos = reposDe([...base.repos, ...hermanos]);
   if (todos.error) return todos;
-  return { repos: todos.repos, hermanos: todos.repos.filter((r) => !base.repos.includes(r)) };
+  return { repos: todos.repos, hermanos: todos.repos.filter((r) => !base.repos.includes(r)), avisos };
+}
+
+/**
+ * ¿La historia se deja leer y no nombra en ningún lado al hermano ausente `entrada` (como lo declara la configuración)?
+ * Se busca su nombre en todo el texto, sin mayúsculas: nombrarlo en cualquier lado alcanza para frenar, porque sin el
+ * clon no se puede saber si la corrida lo toca. Sin historia que leer, tampoco: frena.
+ */
+function ausenteQueLaHistoriaNoNombra(entrada, story) {
+  if (!story) return false;
+  let texto;
+  try { texto = fs.readFileSync(story, 'utf8'); } catch (_) { return false; }
+  // el último tramo, con «/» o «\\»: una entrada escrita en Windows se lee igual en Mac y en Linux
+  const nombre = (String(entrada).split(/[\\/]+/).filter(Boolean).pop() || '').normalize('NFC').toLowerCase();
+  return !!nombre && !texto.normalize('NFC').toLowerCase().includes(nombre);
 }
 
 /**
@@ -773,7 +795,38 @@ const MARCA = /\s*`?@runtime-exempt\(.*$/;
 const MARCA_DE_PANTALLA = /\s+`?@sin-pantalla`?(?=\s|$|[.,;:)])/gi;
 // las claves de un renglón del enlace `followed_up_by:` (story-format.md §1.2)
 const CLAVE_DEL_ENLACE = /^\s*(?:-\s+)?(?:id|date|type|summary|reason)\s*:/;
-const BLOQUE = /^\s*(```|~~~)/;
+// La cerca de un bloque, con la regla de Markdown (T-903): abre con tres o más comillas invertidas sin otra después
+// (```js, ``````) o con tres o más tildes; cierra sólo con otra del mismo carácter, por lo menos igual de larga y sin
+// nada después. Un ``` adentro de un bloque de cuatro no lo cierra, y ```x``` es código en línea. Devuelve el bloque
+// abierto (`{ car, largo }`), 'cierra', o null si el renglón no es una cerca que cambie algo. La misma regla que
+// pipeline-findings.js `parseFollowupsSection`
+const CERCA = /^\s*(`{3,}|~{3,})(.*)$/;
+function cercaDelBloque(linea, abierto) {
+  const m = CERCA.exec(linea);
+  if (!m) return null;
+  const [, marca, resto] = m;
+  if (!abierto) return marca[0] === '`' && resto.includes('`') ? null : { car: marca[0], largo: marca.length };
+  return marca[0] === abierto.car && marca.length >= abierto.largo && !resto.trim() ? 'cierra' : null;
+}
+// Los renglones de cerca que abren un bloque que nunca se cierra: no cuentan como cerca. Un bloque roto (un ``` suelto
+// en el Change Log, o anidado del mismo largo) dejaría todo lo que sigue adentro, y un criterio cambiado después no
+// contaría. Se ignora la cerca que abre el que no cierra y se vuelve a emparejar, hasta que no quede ninguno abierto
+function cercasQueNoCierran(lineas) {
+  const ignorar = new Set();
+  for (let vuelta = 0; vuelta <= lineas.length; vuelta++) {
+    let abierto = null;
+    let desde = -1;
+    for (const [i, l] of lineas.entries()) {
+      if (ignorar.has(i)) continue;
+      const c = cercaDelBloque(l, abierto);
+      if (c === 'cierra') abierto = null;
+      else if (c) { abierto = c; desde = i; }
+    }
+    if (!abierto) return ignorar;
+    ignorar.add(desde);
+  }
+  return ignorar;
+}
 // lo que corta el motivo partido de una marca: un renglón en blanco, sin sangría, otro criterio o elemento, un bloque
 const CORTA_EL_MOTIVO = /^\s*$|^\S|^\s*(\d+\.|[-*+])\s|^\s*(```|~~~)/;
 function sinPapeleoDeLaHistoria(txt) {
@@ -781,8 +834,15 @@ function sinPapeleoDeLaHistoria(txt) {
   let nivel = 0;
   let criterios = false;
   let enBloque = false;
+  let bloque = null;           // el bloque de código abierto: su cerca (cercaDelBloque)
   let motivoAbierto = false;   // la marca ocupó su renglón: los renglones con sangría que siguen son su motivo
-  const lineas = String(txt).split('\n');
+  // el fin de renglón no es contenido: write-followups puede escribir con el de la historia o con `\n` (T-858)
+  const lineas = String(txt).replace(/\r\n/g, '\n').split('\n');
+  const noSonCerca = cercasQueNoCierran(lineas);
+  // los renglones en blanco antes de un título y los del final de la historia no son contenido: write-followups agrega uno
+  // antes de su título (T-858). Se sacan antes de cada título que queda, no al entrar a una sección de papeleo: así una
+  // sección de papeleo agregada en el medio de la historia no se lleva el blanco que separa la anterior de la siguiente
+  const sinBlancosAlFinal = () => { while (out.length && !out[out.length - 1].trim()) out.pop(); };
   const conFrontmatter = lineas[0] === '---';
   let enFrontmatter = conFrontmatter;
   let enPipelines = false;
@@ -824,7 +884,10 @@ function sinPapeleoDeLaHistoria(txt) {
       if (!nivel && n === 2 && (SECCION_DE_PAPELEO.test(nombre) || SECCION_DE_SEGUIMIENTOS.test(nombre))) nivel = n;
       if (n <= 2) criterios = n === 2 && SECCION_DE_CRITERIOS.test(nombre);
     }
-    if (BLOQUE.test(l)) enBloque = !enBloque;
+    const cerca = noSonCerca.has(i) ? null : cercaDelBloque(l, bloque);
+    if (cerca === 'cierra') bloque = null;
+    else if (cerca) bloque = cerca;
+    enBloque = !!bloque;
     if (nivel) continue;
     if (/^\**status\**\s*:/i.test(l)) continue;
     let sinMarca = l;
@@ -839,8 +902,10 @@ function sinPapeleoDeLaHistoria(txt) {
       // la marca `@sin-pantalla` de un criterio la pone «Probar en vivo»: papeleo
       sinMarca = sinMarca.replace(MARCA_DE_PANTALLA, '');
     }
+    if (titulo) sinBlancosAlFinal();
     out.push(sinMarca.replace(/^(\s*[-*]\s*)\[[ xX]\]/, '$1[ ]'));
   }
+  sinBlancosAlFinal();
   return out.join('\n');
 }
 
@@ -859,7 +924,8 @@ const sinRenglonDeLaHistoria = (txt, clave) => String(txt).split('\n')
  * Los archivos que difieren entre dos sellos de un repo: `{ files, papeleo }` o `{ error }`. Papeleo es lo que no cuenta
  * para el ok de guardar (`esPapeleoDeLaHuella`), `tasks/todo.md`, la historia de la corrida (`storyRel`, relativa al
  * repo) cuando sólo cambió su estado, sus tildes, su Change Log, su Dev Agent Record, sus «Cambios de comportamiento» o
- * su sección de seguimientos, y el `sprint-status.yaml` de la carpeta de la historia cuando sólo cambió el renglón de
+ * su sección de seguimientos, los tres informes de su guía del tester por su ruta exacta (save-ok.js
+ * `papeleoDeLaHistoria`, también en una carpeta oculta), y el `sprint-status.yaml` de la carpeta de la historia cuando sólo cambió el renglón de
  * esa historia (lo pasa a review el cierre). Si el estado del sprint no está en alguno de los dos sellos, o la historia no
  * dice qué número es, cuenta como cambio.
  * Con `mainAntes` y `mainAhora` (el punto en común con main del sello y el de ahora, distintos: la rama trajo main), un
@@ -869,6 +935,8 @@ const sinRenglonDeLaHistoria = (txt, clave) => String(txt).split('\n')
  * también lo haya cambiado; también lo escrito a mano al resolver un choque. De esos, los que son lo revisado más una
  * fusión limpia de main (`fusionLimpia`, la regla de la constancia de controles) se nombran además en `mezclaLimpia` (sólo si hay):
  * siguen contando, y quien compara decide (la vuelta de main de «Preparar», que no cuenta para el tope ni pide firma).
+ * Los que son esa mezcla con un choque resuelto a mano y nada más (`choqueResuelto`) se nombran en `choqueResuelto`,
+ * `[{ f, renglones }]`, con los renglones de lo resuelto: también siguen contando, y la vuelta de main los revisa.
  * Con `comentarios` (historia 8.217), un archivo con el mismo modo en los dos árboles cuyo cambio no pide otra vuelta
  * (sólo comentarios o espacios, lib/change-kind.js; también textos si el dueño eligió que no la pidan,
  * lib/review-change-policy.js) va a `comentarios` y no a `files`; cualquier error al mirarlo lo deja en `files`. Sin la
@@ -925,11 +993,90 @@ function fusionLimpia(repo, rel, { revisado, antes, main, ahora }) {
   }
 }
 
+// El largo de las marcas del choque que pide `choqueResuelto`: con el de siempre (7), un archivo que trae `=======`
+// propio partiría mal el resultado
+const MARCA_DEL_CHOQUE = 41;
+
+/**
+ * ¿Lo de ahora es lo revisado juntado con main, con el choque resuelto a mano y nada más (T-872)? La misma mezcla que
+ * `fusionLimpia`, pero con choques: todo lo que la mezcla deja fuera de los choques tiene que estar igual y en el mismo
+ * orden en lo de ahora, y lo único distinto es lo escrito en el lugar de cada choque. Devuelve los renglones de lo de
+ * ahora que ocupa cada choque resuelto, `[{ desde, hasta }]` (desde 1; `hasta < desde` si el choque se resolvió
+ * borrando todo), o null si no es ese caso: sin choques (eso es `fusionLimpia`), un cambio propio fuera de los choques,
+ * un archivo nuevo, borrado, binario o con otro modo, o un error. Lo resuelto lo revisa la vuelta de main; el resto del
+ * pedido ya está revisado.
+ */
+function choqueResuelto(repo, rel, { revisado, antes, main, ahora }) {
+  const partes = (e) => { const m = /^(100644|100755) blob ([0-9a-f]{40,64})$/.exec(String(e || '').trim()); return m ? { modo: m[1], obj: m[2] } : null; };
+  const [r, o1, o2, b] = [revisado, antes, main, ahora].map(partes);
+  if (!r || !o1 || !o2 || !b) return null;
+  if (r.modo !== b.modo || o2.modo !== b.modo || o1.obj === o2.obj) return null;
+  const e = entornoDeGit();
+  const env = e.idiomaFijo(e.sinGitDelPadre(process.env), {});
+  let tmp = null;
+  try {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'choque-resuelto-'));
+    const leerObj = (obj) => {
+      const c = spawnSync('git', ['-C', repo, 'cat-file', 'blob', obj], { windowsHide: true, env, maxBuffer: 256 * 1024 * 1024 });
+      if (c.error || c.status !== 0) throw new Error(`no pude leer ${obj.slice(0, 12)}`);
+      return c.stdout;
+    };
+    const archivo = (nombre, obj) => { const f = path.join(tmp, nombre); fs.writeFileSync(f, leerObj(obj)); return f; };
+    const m = spawnSync('git', ['merge-file', '-p', '-q', `--marker-size=${MARCA_DEL_CHOQUE}`,
+      archivo('actual', o2.obj), archivo('ancestro', o1.obj), archivo('otro', r.obj)], { windowsHide: true, env, maxBuffer: 256 * 1024 * 1024 });
+    // 0: sin choques (fusionLimpia); negativo o una señal: error
+    if (m.error || m.status === null || m.status <= 0 || m.status > 127) return null;
+    const texto = m.stdout.toString('latin1');
+    const ahoraTxt = leerObj(b.obj).toString('latin1');
+    if (texto.includes('\0') || ahoraTxt.includes('\0')) return null;
+    // los tramos fijos (lo que la mezcla dejó fuera de los choques) y, entre cada dos, un choque
+    const [abre, medio, cierra] = ['<', '=', '>'].map((c) => c.repeat(MARCA_DEL_CHOQUE));
+    const fijos = [''];
+    let enChoque = false;
+    for (const renglon of texto.split(/(?<=\n)/)) {
+      const sin = renglon.replace(/\r?\n$/, '');
+      if (!enChoque && (sin === abre || sin.startsWith(`${abre} `))) { enChoque = true; continue; }
+      if (enChoque) {
+        if (sin === cierra || sin.startsWith(`${cierra} `)) { enChoque = false; fijos.push(''); }
+        continue;
+      }
+      if (sin === medio) return null;
+      fijos[fijos.length - 1] += renglon;
+    }
+    if (enChoque || fijos.length < 2) return null;
+    // lo de ahora: el primer tramo al principio, el último al final, y los del medio en orden (el primero que aparece
+    // deja más lugar a los que siguen). Un choque resuelto con renglones enteros: cada hueco empieza y termina en un
+    // fin de renglón
+    const ultimo = fijos[fijos.length - 1];
+    if (!ahoraTxt.startsWith(fijos[0]) || !ahoraTxt.endsWith(ultimo) || fijos[0].length + ultimo.length > ahoraTxt.length) return null;
+    const fin = ahoraTxt.length - ultimo.length;
+    const huecos = [];
+    let pos = fijos[0].length;
+    for (let i = 1; i < fijos.length - 1; i++) {
+      const j = ahoraTxt.indexOf(fijos[i], pos);
+      if (j < 0 || j + fijos[i].length > fin) return null;
+      huecos.push([pos, j]);
+      pos = j + fijos[i].length;
+    }
+    huecos.push([pos, fin]);
+    // el final del archivo también cierra un renglón, aunque no termine en un salto
+    const alInicio = (x) => x === 0 || x === ahoraTxt.length || ahoraTxt[x - 1] === '\n';
+    if (!huecos.every(([x, y]) => alInicio(x) && alInicio(y))) return null;
+    const renglonDe = (x) => ahoraTxt.slice(0, x).split('\n').length;
+    const ultimoRenglon = (y) => (y === ahoraTxt.length && y > 0 && ahoraTxt[y - 1] !== '\n' ? renglonDe(y) : renglonDe(y) - 1);
+    return huecos.map(([x, y]) => ({ desde: renglonDe(x), hasta: y > x ? ultimoRenglon(y) : renglonDe(y) - 1 }));
+  } catch (_) {
+    return null;
+  } finally {
+    if (tmp) { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { /* es temporal */ } }
+  }
+}
+
 function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = null, comentarios = false } = {}) {
   if (treeA === treeB) return { files: [], papeleo: [], deMain: [], ...(comentarios ? { comentarios: [] } : {}) };
   const d = git(['-C', repo, 'diff-tree', '-r', '-z', '--no-renames', treeA, treeB]);
   if (!d.ok) return { error: `no pude comparar ${repo} entre ${treeA} y ${treeB}: ${unaLinea(d.err)}` };
-  const { esPapeleoDeLaHuella, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo } = require('./save-ok.js');
+  const { esPapeleoDeLaHuella, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, papeleoDeLaHistoria } = require('./save-ok.js');
   const partes = d.crudo.split('\0');
   const files = [];
   const papeleo = [];
@@ -959,6 +1106,11 @@ function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = n
       guiaDeLaHistoria = path.relative(repo, path.join(qa, `${path.posix.basename(storyRel, '.md')}-guia-qa.html`)).split(path.sep).join('/');
     } catch (_) { guiaDeLaHistoria = null; }
   }
+  // los tres informes de la guía del tester de ESTA historia (DODRT-C7 los pide después de la última vuelta), por su ruta
+  // exacta y como archivos comunes, también en una carpeta oculta (`.specs/<tema>/qa/`, T-861). La regla de las carpetas
+  // ocultas no se afloja: otro archivo ahí, o la guía de otra historia, sigue contando
+  const informesDeLaHistoria = new Set(storyRel ? papeleoDeLaHistoria(repo, path.join(repo, storyRel)).qa : []);
+  const comunEnLosDos = (meta) => [meta[0], meta[1]].filter((m) => m && m !== '000000').every((m) => m === '100644' || m === '100755');
   // la entrada de una ruta en un árbol: modo, tipo y objeto («» si no existe, null si no se pudo leer). Así cuentan también
   // un cambio de permisos y el puntero de un submódulo, que el contenido solo no muestra
   const entrada = (t, rel) => { const r = git(['-C', repo, 'ls-tree', t, '--', rel]); return r.ok ? r.out.split('\t')[0] : null; };
@@ -981,7 +1133,10 @@ function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = n
   };
   const mezclado = (rel) => !!mainAntes && !!mainAhora && mainAntes !== mainAhora
     && fusionLimpia(repo, rel, { revisado: entrada(treeA, rel), antes: entrada(mainAntes, rel), main: entrada(mainAhora, rel), ahora: entrada(treeB, rel) });
+  const chocado = (rel) => (!!mainAntes && !!mainAhora && mainAntes !== mainAhora
+    ? choqueResuelto(repo, rel, { revisado: entrada(treeA, rel), antes: entrada(mainAntes, rel), main: entrada(mainAhora, rel), ahora: entrada(treeB, rel) }) : null);
   const mezclaLimpia = [];
+  const choques = [];
   for (let i = 0; i + 1 < partes.length; i += 2) {
     const meta = partes[i].replace(/^:/, '').split(' ');
     const rel = partes[i + 1];
@@ -1008,6 +1163,7 @@ function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = n
       // la salida o la captura de un humo, una captura del portón de navegador o el guion de la prueba en vivo, que su
       // registro o su índice nombran con la misma huella: corren después de los revisores y dejan esa evidencia; no es código
       esPapeleo = rel === 'tasks/todo.md' || (rel === guiaDeLaHistoria && modo !== '120000') || esPapeleoDeLaHuella(rel, modo)
+        || (informesDeLaHistoria.has(rel) && comunEnLosDos(meta))
         || esEvidenciaEnVivo(repo, rel) || esCapturaDelPorton(repo, rel)
         || (modo !== '120000' && esGuionEnVivo(repo, rel));
     }
@@ -1017,9 +1173,14 @@ function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = n
     else {
       files.push(rel);
       if (mezclado(rel)) mezclaLimpia.push(rel);
+      else {
+        const renglones = chocado(rel);
+        if (renglones) choques.push({ f: rel, renglones });
+      }
     }
   }
-  return { files, papeleo, deMain, ...(mezclaLimpia.length ? { mezclaLimpia } : {}), ...(comentarios ? { comentarios: movidos } : {}) };
+  return { files, papeleo, deMain, ...(mezclaLimpia.length ? { mezclaLimpia } : {}), ...(choques.length ? { choqueResuelto: choques } : {}),
+    ...(comentarios ? { comentarios: movidos } : {}) };
 }
 
 /**
@@ -1158,6 +1319,7 @@ function procedencia(repo, { env = process.env, home = os.homedir(), proceso = '
 }
 
 module.exports = {
+  choqueResuelto,
   encabezadoDeLaIntencion,
   seal, puntoComunConMain, baseDelPase, archivosDeCodigo, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, seccionDelContexto, sinPapeleoDeLaHistoria, procedencia,
   contenidoDelSello, tipoContraElSello, vueltaCerradaDeLosRevisores, tiposDesdeLaVuelta,
