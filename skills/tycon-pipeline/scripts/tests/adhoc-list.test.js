@@ -1258,3 +1258,51 @@ test('T62 AmpliarSinFirma_SinAviso_SigueLaFirma', () => {
   assert.match(r.stderr, /cumple para ir sin firma, pero el aviso a la persona no salió/);
   assert.deepStrictEqual(leerCarril(h, 's62').allowedFiles, antes.allowedFiles);
 });
+
+// 🔴 Falla con: la prueba con guion delante (`test-x.js`, la forma que usa el propio arnés) frenada como fuera de la
+// lista del camino corto, aunque sea la prueba de un archivo listado (T-841).
+test('T63 Lista_PruebaConGuionDelante_TestX', () => {
+  const raiz = tmp('t63-');
+  const dir = repo(raiz, 'producto');
+  const h = tmp('home-');
+  const state = conCarril(h, 's63', { allowedFiles: [path.join(dir, 'scripts/mutation-check.js'), path.join(dir, 'src/run.py')] });
+  for (const rel of ['scripts/tests/test-mutation-check.js', 'tests/test-run.py', 'tests/test_run.py']) {
+    assert.notEqual(ev(state, 's63', path.join(dir, rel), dir).verdict.kind, 'adhoc-out-of-list', rel);
+  }
+  // otro nombre, o el guion fuera de una carpeta de pruebas, sigue fuera
+  for (const rel of ['scripts/tests/test-otro.js', 'scripts/test-mutation-check.js']) {
+    assert.equal(ev(state, 's63', path.join(dir, rel), dir).verdict.kind, 'adhoc-out-of-list', rel);
+  }
+});
+
+// 🔴 Falla con: el carril nuevo de una sesión en otra copia arrastra en `files`, `rutas` y `bases` los del carril
+// anterior, con su marca de riesgo y sus constancias: el freno de guardar pide pruebas de la copia equivocada (T-851).
+test('T64 CarrilNuevoEnOtraCopia_NoArrastraLoDeLaAnterior', () => {
+  const raiz = tmp('t64-');
+  const a = repo(raiz, 'copia-a');
+  const b = repo(raiz, 'copia-b');
+  const h = tmp('home-');
+  assert.equal(marker(h, 's64', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'] })], { cwd: a, ventana: true }).status, 0);
+  const deA = escribir(a, 'src/a.js');
+  const viejo = leerCarril(h, 's64');
+  fs.writeFileSync(path.join(estado(h), 'adhoc', 's64.json'), JSON.stringify({ ...viejo, files: [deA], rutas: [deA],
+    riesgoAlto: { regla: 'rutas-sensibles', archivo: path.join(a, 'src/auth/x.js') }, revisores: { huella: 'de-a' }, pase: { huella: 'de-a' },
+    pruebas: { huella: 'de-a' }, frenoDatos: { at: 'de-a' }, datosPermitido: { via: 'click', at: 'de-a' } }));
+  const r = marker(h, 's64', ['adhoc', 'set', pedido({ allowedFiles: ['src/b.js'] })], { cwd: b, ventana: true });
+  assert.equal(r.status, 0, r.stderr);
+  const nuevo = leerCarril(h, 's64');
+  assert.deepStrictEqual(nuevo.files, [], 'files no trae lo de la otra copia');
+  assert.deepStrictEqual(nuevo.rutas || [], [], 'rutas no trae lo de la otra copia');
+  assert.ok(!Object.keys(nuevo.bases || {}).includes(a), `bases no trae la otra copia: ${Object.keys(nuevo.bases || {})}`);
+  for (const k of ['riesgoAlto', 'revisores', 'pase', 'pruebas', 'frenoDatos', 'datosPermitido']) assert.strictEqual(nuevo[k], undefined, `${k} es del carril de la otra copia`);
+  // en la misma copia, agrandar la lista conserva lo anotado (como hasta ahora)
+  const deB = escribir(b, 'src/b.js');
+  fs.writeFileSync(path.join(estado(h), 'adhoc', 's64.json'), JSON.stringify({ ...nuevo, files: [deB], rutas: [deB], revisores: { huella: 'de-b' } }));
+  const r2 = marker(h, 's64', ['adhoc', 'set', pedido({ allowedFiles: ['src/b.js', 'src/c.js'] })], { cwd: b, ventana: true });
+  assert.equal(r2.status, 0, r2.stderr);
+  const mismo = leerCarril(h, 's64');
+  assert.deepStrictEqual(mismo.files, [deB]);
+  assert.deepStrictEqual(mismo.rutas, [deB]);
+  assert.deepStrictEqual(mismo.revisores, { huella: 'de-b' });
+  assert.ok(Object.keys(mismo.bases || {}).includes(b));
+});

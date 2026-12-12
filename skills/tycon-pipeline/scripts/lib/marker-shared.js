@@ -532,7 +532,10 @@ function comprobarLoRevisado(marker, quien) {
   // todo lo distinto es lo revisado más una fusión limpia de main (la regla de la constancia de controles): se revisa,
   // con la vuelta de main sólo sobre esos archivos, que no cuenta para el tope ni pide firma (pipeline.js smart-reloop
   // la reconoce sola). Lo escrito a mano al resolver un choque, o un cambio propio, sigue abajo, como siempre
-  const mezcla = cmp.mezclaLimpia || [];
+  // también un choque con main resuelto a mano, sin nada propio fuera del choque (T-872): la vuelta de main revisa lo
+  // resuelto, no el pedido entero
+  const choques = cmp.choqueResuelto || [];
+  const mezcla = [...(cmp.mezclaLimpia || []), ...choques];
   // la misma referencia que el pedido de la vuelta (pipeline-rounds.js): la vuelta sellada la vieron entera sus revisores
   const nSellada = parseInt(String(v.etiqueta || '').replace(/\D/g, ''), 10);
   const vistaEntera = () => Number.isInteger(nSellada) && require('./review-rounds.js').rondaVistaEntera({ stateDir: STATE_DIR, sid: estado.SID, marker, n: nSellada });
@@ -542,8 +545,11 @@ function comprobarLoRevisado(marker, quien) {
     let hechas = iter - 1;
     try { hechas = Math.max(hechas, require('./review-rounds.js').vueltas(marker)); } catch (_e) { /* la etiqueta */ }
     console.error(`marker.js ${quien} BLOQUEADO — después de la última vuelta de revisores (${v.etiqueta}) se trajo main, y la mezcla tocó archivos que la rama también cambia:`);
-    for (const d of mezcla) console.error(`   · ${d.f} (${path.basename(d.repo)})`);
-    console.error('  Lo propio es lo revisado y la mezcla fue limpia, pero la combinación no la vio nadie: pedí la vuelta de main, sólo sobre esos archivos.');
+    const resuelto = (d) => (d.renglones ? `: choque resuelto a mano en los renglones ${d.renglones.map((x) => (x.hasta >= x.desde ? `${x.desde}-${x.hasta}` : `${x.desde} (borrado)`)).join(', ')}` : '');
+    for (const d of mezcla) console.error(`   · ${d.f} (${path.basename(d.repo)})${resuelto(d)}`);
+    console.error(choques.length
+      ? '  Lo propio es lo revisado, y fuera de lo que resolviste a mano es la mezcla con main: pedí la vuelta de main, sólo sobre esos archivos.'
+      : '  Lo propio es lo revisado y la mezcla fue limpia, pero la combinación no la vio nadie: pedí la vuelta de main, sólo sobre esos archivos.');
     console.error('  No cuenta para el tope de vueltas ni pide firma, aunque ya lo hayas pasado:');
     console.error(`     pipeline.js smart-reloop --story ${marker.storyPath || '<historia>'} --repo ${marker.repoPath || '<repo>'} --iter ${hechas + 1} --files ${mezcla.map((d) => citar(path.join(d.repo, d.f))).join(' ')}`);
     process.exit(2);
@@ -572,8 +578,38 @@ function comprobarLoRevisado(marker, quien) {
       const porRepo = new Map();
       for (const d of distintos) { if (!porRepo.has(d.repo)) porRepo.set(d.repo, []); porRepo.get(d.repo).push(d.f); }
       const { spawnSync } = require('child_process');
-      for (const [repo, archivos] of porRepo) {
+      // una historia (la de la corrida, u otro archivo que se declara historia) no se vuelve por consola: el freno de
+      // escritura frena `restore` sobre ella (T-857). Se muestra lo revisado y se vuelve con Edit/Write
+      const real = (p) => { try { return fs.realpathSync(p); } catch (_e) { return path.resolve(p); } };
+      // un archivo borrado se juzga por cómo estaba en lo revisado. Ante la duda, historia: el texto lo dice y no se sugiere
+      // un comando que el freno frenaría
+      const esHistoria = (repo, sello, f) => {
+        const abs = path.join(repo, f);
+        if (storyAbs && real(abs) === real(storyAbs)) return true;
+        try {
+          if (fs.existsSync(abs)) return require('./bash-gate-expansions.js').estadoDeHistoria(abs) !== null;
+          if (!sello) return false;
+          const blob = spawnSync('git', ['-C', repo, 'show', `${sello}:${f}`], { windowsHide: true, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+          return blob.status === 0 && require('./save-ok.js').declaraHistoriaElTexto(blob.stdout);
+        } catch (e) {
+          console.error(`  (no pude saber si ${f} es una historia: ${(e && e.message) || e}; la trato como historia)`);
+          return true;
+        }
+      };
+      for (const [repo, todos] of porRepo) {
         const sello = ((v.repos || []).find((r) => r.repo === repo) || {}).tree;
+        const historias = todos.filter((f) => esHistoria(repo, sello, f));
+        const archivos = todos.filter((f) => !historias.includes(f));
+        for (const f of historias) {
+          const enElSello = !!sello && spawnSync('git', ['-C', repo, 'cat-file', '-e', `${sello}:${f}`], { windowsHide: true }).status === 0;
+          if (enElSello) {
+            console.error(`     git -C ${citar(repo)} show ${citar(`${sello}:${f}`)}`);
+            console.error(`       (sólo lee) y volvé ${f} a ese texto con Edit/Write: una historia no se repone por consola.`);
+          } else {
+            console.error(`     ${f} no estaba en lo revisado: sacá lo agregado con Edit/Write; una historia no se toca por consola.`);
+          }
+        }
+        if (!archivos.length) continue;
         // lo que git no sigue (un archivo nuevo sin agregar) no lo vuelve `restore`: lo saca el stash
         const conocido = (f) => spawnSync('git', ['-C', repo, 'ls-files', '--error-unmatch', '--', f], { windowsHide: true }).status === 0
           || (!!sello && spawnSync('git', ['-C', repo, 'cat-file', '-e', `${sello}:${f}`], { windowsHide: true }).status === 0);
