@@ -116,8 +116,10 @@ pipeline, con su conexión al buzón y la llave del modelo, está en `pipelines/
   mismos 60 caracteres del resumen, 3 veces o más. Se cuenta por persona, no por máquina: la persona de una máquina es
   el dueño que declara su `place.json` del buzón, así que dos máquinas de la misma persona cuentan una. En 2 personas o
   más es una propuesta **del equipo**; en una sola, **de una persona**, que la pestaña muestra aparte como «¿vale para
-  todos?» y, si se aprueba, pasa a regla del equipo. Entran como mucho 5 nuevas de una persona por noche; las demás
-  esperan. Las personas y las máquinas se cuentan, nunca se nombran: el correo no sale de la noche, y una máquina sin
+  todos?» y, si se aprueba, pasa a regla del equipo. Las nuevas de una persona no pasan por la redacción del equipo: el
+  modelo las mira aparte, hasta 30 por noche y las más repetidas primero, y dice si es una buena idea aunque la haya
+  visto una sola persona. La buena queda pendiente, marcada «para revisar» con el porqué, y se redacta otra noche; la
+  que no, queda descartada con el porqué. Las que no entran, o que el modelo no contestó, esperan. Las personas y las máquinas se cuentan, nunca se nombran: el correo no sale de la noche, y una máquina sin
   dueño legible cuenta como una persona.
 - **Deja afuera el ruido**, antes de elegir qué redactar, con cinco reglas: un conteo sin lección (una herramienta que
   no graba contenido), una carpeta de trabajo, temporal o del estado del arnés, una ruta de una sola máquina, una regla

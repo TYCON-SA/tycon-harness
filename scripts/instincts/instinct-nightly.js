@@ -60,8 +60,10 @@ const { sanitize } = require(path.join(ROOT, 'integrations', 'instincts', 'scrip
 const VENTANA_DIAS = 60;          // la misma que dice buildPrompt: «in last 60d»
 const DIAS_SIN_REPORTAR = 7;
 const TOPE_MODELO = 20;
-// las propuestas nuevas de UNA persona que entran por noche (van aparte, como «¿vale para todos?»); las del equipo van primero
-const TOPE_DE_UNA_PERSONA = 5;
+// las propuestas nuevas de UNA persona que el modelo revisa por noche (T-658): «¿es una buena idea aunque la haya visto una
+// sola persona?». Las buenas quedan para que las revise alguien; las demás, descartadas con el porqué; las que no entran
+// esperan a la noche siguiente. No pasan por la redacción del equipo, que las descartaba por ser de una sola persona
+const TOPE_DE_UNA_PERSONA = 30;
 // el umbral: tantas veces en la ventana. En dos personas o más es del equipo; en una sola, de una persona
 const MIN_VECES = 3;
 // el correo de git que declara cada máquina en su place.json: sólo para contar personas, nunca se escribe
@@ -265,6 +267,57 @@ function leerRecomendaciones(texto) {
     if (m) actual[m[1]] = m[2].trim().replace(/^["']|["']$/g, '');
   }
   return out;
+}
+
+/**
+ * El pedido de revisión de lo que repitió una sola persona (T-658): una regla del equipo no sale de ahí sola, pero puede
+ * ser una buena idea. El modelo dice si vale que la mire alguien (`review`) o no (`drop`), con el porqué.
+ */
+function promptDeUnaPersona(candidatos) {
+  const bloques = candidatos.map((c, i) => [`### P${i + 1}`, `herramienta: ${c.herramienta}`, `patrón: ${c.patron}`, `repo: ${c.repo}`,
+    `veces: ${c.veces}`, `días: ${c.desde} a ${c.hasta}`].join('\n')).join('\n\n');
+  return `Sos quien mira cada noche lo que repitió UNA SOLA persona del equipo. Cada entrada es algo que esa persona hizo varias veces con una herramienta. Si se aprueba, pasa a ser una regla para todo el equipo.
+
+Que la haya visto una sola persona no es motivo para descartarla. Para cada entrada, decí si es una buena idea que una persona del equipo la mire para hacerla regla («review»): un error que se repite y se podría evitar, un paso que conviene automatizar o un cuidado que le sirve a cualquiera. Si es un hábito personal, algo trivial o algo que no se entiende, decí «drop».
+
+${bloques}
+
+Contestá SÓLO con una lista YAML, una entrada por propuesta, sin nada antes ni después:
+
+- p: <número de la entrada>
+  recommend: review | drop
+  why: <una sola frase en castellano, sin rutas, enlaces ni comillas>`;
+}
+
+/**
+ * Las nuevas de una persona, revisadas por el modelo en tandas: huella → `{ tipo: 'para_revisar'|'descartada', porque }`.
+ * Lo que no se revisó (sin modelo, tope, falla o respuesta ilegible) no está: espera a la noche siguiente, sin archivo.
+ * `sinRevisar` cuenta esas por causa.
+ */
+async function revisarDeUnaPersona({ candidatos, noche, listo, sinModelo, llamar, env, limpio, sumar, fallo }) {
+  const { razonSegura } = require(path.join(ROOT, 'scripts', 'nightly', 'findings', 'cycle.js'));
+  const out = new Map();
+  const sinRevisar = { tope: 0, fallo: 0, sin_modelo: 0, sin_llave: 0 };
+  if (!listo) { sinRevisar[sinModelo] += candidatos.length; return { out, sinRevisar }; }
+  const orden = [...candidatos].sort((a, b) => ((b.veces || 0) - (a.veces || 0)) || (a.huella < b.huella ? -1 : 1));
+  const entran = orden.slice(0, TOPE_DE_UNA_PERSONA);
+  sinRevisar.tope += orden.length - entran.length;
+  for (let i = 0; i < entran.length; i += TANDA) {
+    const tanda = entran.slice(i, i + TANDA);
+    const r = await llamar({ prompt: promptDeUnaPersona(tanda.map((c) => ({ herramienta: c.tool, patron: limpio(c.summary), repo: limpio(c.repo), veces: c.veces, desde: c.desde, hasta: c.hasta }))), nightly: noche, env });
+    // con el modelo caído no se le sigue pidiendo esa noche
+    if (!r || !r.ok) { fallo((r && r.fallo) || 'red'); sinRevisar.fallo += entran.length - i; break; }
+    sumar(r.tokens);
+    const respuestas = leerRecomendaciones(r.texto);
+    if (!respuestas.size) fallo('respuesta_ilegible');
+    tanda.forEach((c, j) => {
+      const v = respuestas.get(j + 1);
+      const tipo = v && v.recommend === 'review' ? 'para_revisar' : v && v.recommend === 'drop' ? 'descartada' : null;
+      if (!tipo || !razonSegura(v.why)) { sinRevisar.fallo++; return; }
+      out.set(c.huella, { tipo, porque: limpio(v.why) });
+    });
+  }
+  return { out, sinRevisar };
 }
 
 /** Lo que la noche anterior recomendó, por huella. Si no se lee, se dice y se vuelve a pedir, dentro del tope. */
@@ -643,10 +696,10 @@ async function correrNoche(opts) {
     if (enDos) deDos.ya_propuestas++;
     if (e.p.estado === 'pendiente' && e.p.redaccion == null && !ruido && !e.p.rechazo_sugerido) aCompletar.push(c);
   }
-  // primero lo que ya espera una decisión sin redacción, después lo nuevo del equipo y, con su tope, lo de una persona
+  // primero lo que ya espera una decisión sin redacción y después lo nuevo del equipo; lo nuevo de una persona va a su
+  // revisión propia (T-658), con su tope, y se redacta una noche siguiente si quedó para revisar
   const nuevosDeUna = nuevos.filter((c) => c.alcance === 'persona');
-  const elegibles = [...aCompletar, ...nuevos.filter((c) => c.alcance !== 'persona'), ...nuevosDeUna.slice(0, TOPE_DE_UNA_PERSONA)];
-  const deUnaEnEspera = Math.max(0, nuevosDeUna.length - TOPE_DE_UNA_PERSONA);
+  const elegibles = [...aCompletar, ...nuevos.filter((c) => c.alcance !== 'persona')];
 
   // el modelo de la noche, o ninguno
   let noche;
@@ -740,8 +793,6 @@ async function correrNoche(opts) {
   const sinCompletar = { tope: 0, fallo: 0, sin_modelo: 0, sin_llave: 0 };
   const enEsperaPor = { tope: 0, fallo: 0, sin_modelo: 0, sin_llave: 0 };
   let nuevasEscritas = 0;
-  let nuevasDeUna = 0;
-  enEsperaPor.tope += deUnaEnEspera;
   let conRedaccion = 0;
   let descartadas = 0;
   for (const c of elegibles) {
@@ -765,6 +816,8 @@ async function correrNoche(opts) {
       sin_redaccion: null,
       modelo: { provider: noche.provider, model: noche.model },
       decision: null,
+      // la marca de la revisión de una persona sigue mientras la propuesta espera a alguien
+      ...(previa && previa.p.para_revisar ? { para_revisar: previa.p.para_revisar } : {}),
     };
     if (descartada) {
       p.motivo_corto = r.motivo;
@@ -774,9 +827,31 @@ async function correrNoche(opts) {
     } else if (r.tipo === 'descartada') p.rechazo_sugerido = { motivo: r.motivo, cita: r.cita || null };
     else conRedaccion++;
     if (!previa) nuevasEscritas++;
-    if (!previa && c.alcance === 'persona' && !descartada) nuevasDeUna++;
     escribirJson(path.join(dirPropuestas, `${c.huella}.json`), p);
   }
+
+  // lo nuevo de una persona (T-658): el modelo dice si vale que lo mire alguien. Lo bueno queda pendiente, sin redacción
+  // (la noche siguiente lo redacta, como toda pendiente sin redacción) y con `para_revisar`; lo demás, descartado con el
+  // porqué: lo miró el modelo, no se archiva sin mirar
+  const deUna = await revisarDeUnaPersona({ candidatos: nuevosDeUna, noche, listo, sinModelo, llamar, env, limpio, sumar, fallo });
+  let deUnaParaRevisar = 0;
+  let deUnaDescartadas = 0;
+  for (const c of nuevosDeUna) {
+    const r = deUna.out.get(c.huella);
+    if (!r) continue;
+    const marcada = r.tipo === 'para_revisar';
+    const p = {
+      huella: c.huella, estado: marcada ? 'pendiente' : 'descartada', herramienta: c.tool, repo: limpio(c.repo),
+      patron: limpio(c.summary), veces: c.veces, maquinas: c.maquinas, personas: c.personas, alcance: c.alcance, desde: c.desde, hasta: c.hasta,
+      propuesta_el: today, redaccion: null, sin_redaccion: null, modelo: { provider: noche.provider, model: noche.model }, decision: null,
+      ...(marcada ? { para_revisar: { porque: r.porque, el: today } } : { motivo_corto: 'una_persona', cita: r.porque }),
+    };
+    if (marcada) deUnaParaRevisar++; else { deUnaDescartadas++; descartadas++; }
+    nuevasEscritas++;
+    escribirJson(path.join(dirPropuestas, `${c.huella}.json`), p);
+  }
+  for (const [k, n] of Object.entries(deUna.sinRevisar)) enEsperaPor[k] += n;
+  const deUnaEnEspera = Object.values(deUna.sinRevisar).reduce((a, b) => a + b, 0);
 
   // un proyecto que entró a la lista recupera lo que la noche le había descartado por esa regla
   for (const { p, archivo } of existentes.values()) {
@@ -801,7 +876,7 @@ async function correrNoche(opts) {
     estado: 'medido', motivo: null, candidatos: candidatos.length, ya_propuestas: yaPropuestas, nuevas: nuevasEscritas,
     en_espera: Object.values(enEsperaPor).reduce((a, b) => a + b, 0), en_espera_por: enEsperaPor, con_redaccion: conRedaccion,
     sin_redaccion: sinRedaccion, sin_completar: sinCompletar, descartadas, filtradas, recomendadas, sin_recomendacion: sinRecomendacion,
-    pendientes_total: pendientes.length, de_una_persona: { nuevas: nuevasDeUna, en_espera: deUnaEnEspera },
+    pendientes_total: pendientes.length, de_una_persona: { para_revisar: deUnaParaRevisar, descartadas: deUnaDescartadas, en_espera: deUnaEnEspera },
     dos_o_mas_maquinas: embudoDeDos(deDos),
     tokens: tokens.informados ? { entrada: tokens.entrada, salida: tokens.salida } : null,
   });

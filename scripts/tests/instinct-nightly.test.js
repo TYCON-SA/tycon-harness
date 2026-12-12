@@ -68,16 +68,27 @@ const listo = () => ({ ok: true, status: 'ok', provider: 'ollama', model: 'gemma
 const bajado = () => async () => ({ codigo: 0, res: { estado: 'bajado', completo: true } });
 
 const ES_RECOMENDACION = /^Sos quien revisa cada noche/;
+const ES_DE_UNA = /^Sos quien mira cada noche lo que repitió UNA SOLA persona/;
 
 /**
  * El modelo de prueba: cuenta sus llamadas y contesta una propuesta por candidato del prompt (o lo que diga `responder`).
  * La revisión contesta «none» para todas, salvo `cubre`. El pedido de recomendación contesta «approve» para todas, o lo
  * que diga `recomendar(i)`; `recomendacionCruda` reemplaza la respuesta entera.
  */
-function modelo({ responder, cubre = {}, caido = false, recomendar, recomendacionCruda } = {}) {
-  const m = { propuestas: [], revisiones: [], recomendaciones: [] };
+function modelo({ responder, cubre = {}, caido = false, recomendar, recomendacionCruda, deUna } = {}) {
+  const m = { propuestas: [], revisiones: [], recomendaciones: [], deUna: [] };
   m.llamar = async ({ prompt }) => {
     if (caido) return { ok: false, fallo: 'http_500' };
+    // la revisión de lo de una persona (T-658): «review» para todas, o lo que diga `deUna(i, patrón)`
+    if (ES_DE_UNA.test(prompt)) {
+      m.deUna.push(prompt);
+      const patrones = [...prompt.matchAll(/^patrón: (.*)$/gm)].map((x) => x[1]);
+      const ys = patrones.map((pat, i) => {
+        const r = { recommend: 'review', why: 'Es un error que se repite y se puede evitar', ...(deUna ? deUna(i + 1, pat) : {}) };
+        return `- p: ${i + 1}\n  recommend: ${r.recommend}\n  why: "${r.why}"`;
+      });
+      return { ok: true, texto: ys.join('\n'), tokens: { entrada: 40, salida: 4 } };
+    }
     if (/^You are checking proposed/.test(prompt)) {
       m.revisiones.push(prompt);
       const n = (prompt.match(/^### P\d+$/gm) || []).length;
@@ -730,7 +741,9 @@ test('T1 4.14-Filter_EmptySummary_IsCountWithoutLesson @story-4.14 @ac-1 @ac-7 �
   espejo(b.espejo, { 'mac-a-11111111': { [d]: [...sinContenido, ...veces(12, d, 'acme/api', 'npm run lint')] } });
   const m = modelo();
   await noche(b, { m });
-  assert.deepStrictEqual(pedidosDe(m.propuestas), ['npm run lint']);
+  // una sola máquina: va a la revisión de lo de una persona (T-658), no a la redacción del equipo
+  assert.deepStrictEqual([...m.deUna.join('\n').matchAll(/^patrón: (.*)$/gm)].map((x) => x[1]), ['npm run lint']);
+  assert.deepStrictEqual(pedidosDe(m.propuestas), []);
   assert.deepStrictEqual(propuestasDe(b).map((p) => p.patron), ['npm run lint']);
   assert.strictEqual(informeDe(b).filtradas.conteo_sin_leccion, 3);
   assert.strictEqual(informeDe(b).en_espera, 0, 'lo filtrado no queda en espera');
@@ -1172,7 +1185,7 @@ test('T50 Nightly_SinglePerson_ListApart (A306) — lo que se repite en una sola
   assert.strictEqual(ps['hábito de una sola'].alcance, 'persona');
   assert.strictEqual(ps['hábito de una sola'].personas, 1);
   assert.ok(!('una_sola_maquina' in informeDe(b).filtradas), 'ya no se filtra: va a su lista');
-  assert.deepStrictEqual(informeDe(b).de_una_persona, { nuevas: 1, en_espera: 0 });
+  assert.deepStrictEqual(informeDe(b).de_una_persona, { para_revisar: 1, descartadas: 0, en_espera: 0 });
 
   const sola = base('t50-sola');
   espejo(sola.espejo, { 'mac-a-11111111': { [d]: veces(3, d, 'acme/api', 'hábito de una sola') } });
@@ -1217,23 +1230,66 @@ test('A306a Nightly_CountsPeopleNotMachines — una persona con dos máquinas cu
   assert.doesNotMatch(escrito, /acme\.example|ana@|beto@/i, 'ningún correo sale de la noche');
 });
 
-test('A306b Nightly_OnePersonList_CappedPerNight — las de una persona tienen su tope por noche; las del equipo van primero', async () => {
+test('A306b Nightly_OnePersonList_CappedPerNight @T-658 — las de una persona tienen su tope de revisión por noche, las de más veces primero; las del equipo no esperan', async () => {
   const d = diaMenos(1);
   const b = base('a306b');
   const a = [];
-  for (let i = 0; i < 7; i++) a.push(...veces(3, d, 'acme/api', `hábito número ${i}`));
+  for (let i = 0; i < 33; i++) a.push(...veces(3 + (i % 4), d, 'acme/api', `hábito número ${i}`));
   espejo(b.espejo, { 'mac-a-11111111': { [d]: [...a, ...veces(3, d, 'acme/api', 'de las dos')] }, 'mac-b-22222222': { [d]: veces(3, d, 'acme/api', 'de las dos') } });
-  assert.strictEqual(N.TOPE_DE_UNA_PERSONA, 5);
-  await noche(b);
+  assert.strictEqual(N.TOPE_DE_UNA_PERSONA, 30);
+  const m = modelo();
+  await noche(b, { m });
   const ps = propuestasDe(b);
   assert.strictEqual(ps.filter((p) => p.alcance === 'equipo').length, 1);
-  assert.strictEqual(ps.filter((p) => p.alcance === 'persona').length, 5, 'cinco por noche');
+  assert.strictEqual(ps.filter((p) => p.alcance === 'persona').length, 30, 'treinta por noche');
+  // 24 con 4 a 6 veces y 9 con 3: entran todas las de más veces y 6 de las de 3
+  assert.strictEqual(ps.filter((p) => p.alcance === 'persona' && p.veces >= 4).length, 24, 'entran primero las que más se repitieron');
+  assert.strictEqual(m.deUna.length, 2, 'en tandas de 15');
   const inf = informeDe(b);
-  assert.deepStrictEqual(inf.de_una_persona, { nuevas: 5, en_espera: 2 });
-  assert.strictEqual(inf.en_espera_por.tope, 2, 'las otras dos esperan a la noche siguiente');
+  assert.deepStrictEqual(inf.de_una_persona, { para_revisar: 30, descartadas: 0, en_espera: 3 });
+  assert.strictEqual(inf.en_espera_por.tope, 3, 'las otras tres esperan a la noche siguiente');
   // la noche siguiente entran las que esperaban
   await noche(b);
-  assert.strictEqual(propuestasDe(b).filter((p) => p.alcance === 'persona').length, 7);
+  assert.strictEqual(propuestasDe(b).filter((p) => p.alcance === 'persona').length, 33);
+});
+
+test('T658a Nightly_OnePerson_GoodIdea_MarkedForReview @T-658 — la buena queda pendiente y marcada con el porqué; la mala, descartada con el porqué; ninguna pasa por la redacción del equipo esa noche', async () => {
+  const d = diaMenos(1);
+  const b = base('t658a');
+  espejo(b.espejo, { 'mac-a-11111111': { [d]: [...veces(5, d, 'acme/api', 'npm test sin build'), ...veces(4, d, 'acme/api', 'ls -la')] } });
+  const m = modelo({ deUna: (i, pat) => (pat === 'ls -la' ? { recommend: 'drop', why: 'Es un hábito personal' } : {}) });
+  await noche(b, { m });
+  const ps = Object.fromEntries(propuestasDe(b).map((p) => [p.patron, p]));
+  assert.strictEqual(ps['npm test sin build'].estado, 'pendiente');
+  assert.deepStrictEqual(ps['npm test sin build'].para_revisar, { porque: 'Es un error que se repite y se puede evitar', el: HOY });
+  assert.strictEqual(ps['npm test sin build'].redaccion, null, 'se redacta otra noche, como toda pendiente sin redacción');
+  assert.strictEqual(ps['ls -la'].estado, 'descartada', 'lo miró el modelo: no se archiva sin mirar');
+  assert.deepStrictEqual([ps['ls -la'].motivo_corto, ps['ls -la'].cita], ['una_persona', 'Es un hábito personal']);
+  assert.deepStrictEqual(pedidosDe(m.propuestas), [], 'la redacción del equipo no las descarta por ser de una persona');
+  assert.deepStrictEqual(informeDe(b).de_una_persona, { para_revisar: 1, descartadas: 1, en_espera: 0 });
+  // la noche siguiente se redacta la marcada, y la marca sigue
+  const m2 = modelo({ responder: (n) => Array.from({ length: n }, (_, k) => ({ i: k + 1, conf: 0.5 })) });
+  await noche(b, { m: m2 });
+  assert.deepStrictEqual(pedidosDe(m2.propuestas), ['npm test sin build']);
+  const despues = propuestasDe(b).find((p) => p.patron === 'npm test sin build');
+  assert.strictEqual(despues.estado, 'pendiente', 'una pendiente no se descarta sola, aunque la redacción no convenza');
+  assert.deepStrictEqual(despues.para_revisar, { porque: 'Es un error que se repite y se puede evitar', el: HOY });
+});
+
+test('T658b Nightly_OnePerson_ModelDownOrUnreadable_Waits @T-658 — con el modelo caído, sin modelo o con una respuesta ilegible, esperan sin archivo', async () => {
+  const d = diaMenos(1);
+  for (const [nombre, opts, causa] of [
+    ['caido', { m: (() => { const m = modelo(); const orig = m.llamar; m.llamar = async (a) => (ES_DE_UNA.test(a.prompt) ? { ok: false, fallo: 'http_500' } : orig(a)); return m; })() }, 'fallo'],
+    ['ilegible', { m: modelo({ deUna: () => ({ recommend: 'quizás' }) }) }, 'fallo'],
+    ['sin-modelo', { resolver: () => ({ ok: false, status: 'unconfigured' }) }, 'sin_modelo'],
+  ]) {
+    const b = base(`t658b-${nombre}`);
+    espejo(b.espejo, { 'mac-a-11111111': { [d]: veces(4, d, 'acme/api', 'npm test sin build') } });
+    await noche(b, opts);
+    assert.deepStrictEqual(propuestasDe(b), [], nombre);
+    assert.deepStrictEqual(informeDe(b).de_una_persona, { para_revisar: 0, descartadas: 0, en_espera: 1 }, nombre);
+    assert.strictEqual(informeDe(b).en_espera_por[causa], 1, nombre);
+  }
 });
 
 test('A306c Nightly_Rejected_DoesNotReturn — lo rechazado no vuelve, aunque ahora llegue al umbral de la otra lista', async () => {
