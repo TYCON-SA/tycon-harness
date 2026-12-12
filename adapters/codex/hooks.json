@@ -10,10 +10,6 @@
           },
           {
             "type": "command",
-            "command": "bash ${TCG}/scripts/hooks/instinct-trigger.sh"
-          },
-          {
-            "type": "command",
             "command": "bash ${TCG}/scripts/hooks/telegram-zombie-sweep.sh"
           },
           {

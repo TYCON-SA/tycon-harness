@@ -200,49 +200,6 @@
       ]
     },
     {
-      "hook": "instinct-trigger.sh",
-      "script": "${TCG}/scripts/hooks/instinct-trigger.sh",
-      "event": "SessionStart",
-      "matcher": "*",
-      "cases": [
-        {
-          "id": "quiet-default-apagado",
-          "type": "must-stay-quiet",
-          "stdin": {
-            "source": "startup"
-          },
-          "expect": {
-            "file_absent": [
-              "${SANDBOX_HOME}/.claude/instinct-observer.last"
-            ]
-          }
-        },
-        {
-          "id": "quiet-con-optin-no-lanza-el-observador",
-          "type": "must-stay-quiet",
-          "env": {
-            "TYCON_INSTINCT_OBSERVER": "1",
-            "TYCON_GUIDES_DIR": "${FIXTURE}/tcg"
-          },
-          "setup": [
-            "mkdir -p tcg/scripts/instincts tcg/scripts/setup/harness",
-            "cp $TCG/scripts/instincts/instinct-dirs.js tcg/scripts/instincts/ && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
-            "printf 'process.exit(0)\\n' > tcg/scripts/instincts/instinct-observer.js"
-          ],
-          "stdin": {
-            "source": "startup"
-          },
-          "expect": {
-            "file_absent": [
-              "${SANDBOX_HOME}/.claude/instinct-observer.last",
-              "${SANDBOX_HOME}/.claude/.tycon-pipeline/inbox/instincts/observer.log",
-              "${FIXTURE}/tcg/inbox"
-            ]
-          }
-        }
-      ]
-    },
-    {
       "hook": "instinct-observe.js",
       "script": "${TCG}/integrations/instincts/scripts/instinct-observe.js",
       "event": "PostToolUse",

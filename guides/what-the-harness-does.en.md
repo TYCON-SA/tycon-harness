@@ -325,9 +325,8 @@ turn: whether I ran long or left you waiting.
 *(`unpushed-work-notice.js` · `retro-pending.js` · `retro-staleness-notice.js` · `bench-notice.js` ·
 `sweep.js` · `lane-llm-notice.js`)*
 
-**They set the table.** The repo's index, the cleanup of orphaned bots, and every twelve hours the
-mining that looks at your repeated patterns and proposes new rules 🧠.
-*(`codegraph-session-hook.sh` · `telegram-zombie-sweep.sh` · `instinct-trigger.sh`)*
+**They set the table.** The repo's index and the cleanup of orphaned bots.
+*(`codegraph-session-hook.sh` · `telegram-zombie-sweep.sh`)*
 
 And they all share one discipline: **if everything is fine, they say nothing.** It is the car's oil
 warning light — if it is off, drive on. A dashboard that blinks all the time ends up covered with

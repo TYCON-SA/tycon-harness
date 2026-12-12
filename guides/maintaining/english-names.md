@@ -154,7 +154,7 @@ la regla y no cumple lleva `role_waiver: "<motivo>"`, que `--check-map` acepta s
 | `git-post-commit-global.sh` | avisa | en inglés desde antes de la regla |
 | `retro-pending.js` | avisa | en inglés desde antes de la regla |
 | `instinct-observe.sh` · `instinct-observe.py` | miden | en inglés desde antes de la regla |
-| `artifact-archive.js` · `engram-pre-commit.sh` · `harness-maintain.sh` · `harness-startup.js` · `instinct-trigger.sh` · `rebuild-before-verify.js` · `telegram-zombie-sweep.sh` | ninguno (`none`) | no frenan, no avisan ni miden: copian, sincronizan, reparan o disparan otra cosa |
+| `artifact-archive.js` · `engram-pre-commit.sh` · `harness-maintain.sh` · `harness-startup.js` · `rebuild-before-verify.js` · `telegram-zombie-sweep.sh` | ninguno (`none`) | no frenan, no avisan ni miden: copian, sincronizan, reparan o disparan otra cosa |
 | `codegraph-session-hook.sh` · `codegraph-session-hook.ps1` | ninguno (`none`) | entraron a `scripts/hooks/` con su nombre; configuran CodeGraph |
 
 ## El glosario

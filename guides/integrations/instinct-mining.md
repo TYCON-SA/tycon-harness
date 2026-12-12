@@ -204,8 +204,8 @@ Para ver si una máquina tiene la integración prendida y de dónde sale el valo
 
 Hasta la noche de la organización, cada máquina corría un observador propio que dejaba propuestas en un buzón local.
 `/tycon-instincts` sigue para esas propuestas de antes (las de `pending/` y `promoted/`): `review`, `show`, `approve`,
-`reject` y `status`. Ya no tiene `run`, y el disparador del arranque (`scripts/hooks/instinct-trigger.sh`) ya no lanza el
-observador: sólo conserva la reparación de la línea de arranque. `scripts/instincts/instinct-observer.js` queda como
+`reject` y `status`. Ya no tiene `run`, y el disparador del arranque que lanzaba el observador
+se retiró. `scripts/instincts/instinct-observer.js` queda como
 biblioteca de la noche.
 
 Dónde viven esas propuestas lo decide una sola pieza, `scripts/instincts/instinct-dirs.js`:

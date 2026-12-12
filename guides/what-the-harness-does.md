@@ -324,9 +324,8 @@ anterior: si me fui de largo o te dejé esperando.
 *(`unpushed-work-notice.js` · `retro-pending.js` · `retro-staleness-notice.js` · `bench-notice.js` ·
 `sweep.js` · `lane-llm-notice.js`)*
 
-**Dejan la mesa lista.** El índice del repo, la limpieza de bots huérfanos, y cada doce horas la
-minería que mira tus patrones repetidos y propone reglas nuevas 🧠.
-*(`codegraph-session-hook.sh` · `telegram-zombie-sweep.sh` · `instinct-trigger.sh`)*
+**Dejan la mesa lista.** El índice del repo y la limpieza de bots huérfanos.
+*(`codegraph-session-hook.sh` · `telegram-zombie-sweep.sh`)*
 
 Y todos comparten una disciplina: **si está todo bien, no dicen nada.** Es el testigo del aceite del
 auto — si está apagado, andá tranquilo. Un tablero que titila todo el tiempo se termina tapando con

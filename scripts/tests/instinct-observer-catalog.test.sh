@@ -616,23 +616,6 @@ else
   bad "T18 observer + tycon-config" "rc=$RC $(echo "$AVISO" | head -3 | tr '\n' ' ' | head -c 300)"
 fi
 
-# El hook del arranque no lanza el observador en ninguna máquina: las propuestas las arma la noche
-# de la organización. Con la variable vieja prendida, un observador de mentira no deja su marca ni su log.
-H=$(arbol hook)
-cp "$TCG/scripts/hooks/instinct-trigger.sh" "$H/scripts/hooks/"
-cat > "$H/scripts/instincts/instinct-observer.js" <<'EOF'
-require('fs').writeFileSync(require('path').join(__dirname, '..', '..', 'corrio.txt'), process.argv.slice(2).join(' '));
-console.log('LINEA-DEL-OBSERVADOR');
-EOF
-con_limite env -i HOME="$H/home" PATH="$LAB/bin:/usr/bin:/bin" TYCON_INSTINCT_OBSERVER=1 \
-  bash "$H/scripts/hooks/instinct-trigger.sh" < /dev/null > /dev/null 2>&1; RC=$?
-sleep 1
-if [ "$RC" = 0 ] && [ ! -e "$H/corrio.txt" ] && [ ! -e "$H/inbox/instincts/observer.log" ] && [ ! -e "$H/instincts" ]; then
-  ok "T18 instinct-trigger.sh ya no lanza scripts/instincts/instinct-observer.js (lo propone la noche) ni crea su log"
-else
-  bad "T18 hook del arranque" "rc=$RC corrió=$(cat "$H/corrio.txt" 2>/dev/null || echo no) log=$(ls "$H/inbox/instincts/" 2>&1 | tr '\n' ' ')"
-fi
-
 # Las rutas viejas salen del mapa de renombres, nunca escritas acá: la copia pública no lleva ni el mapa ni los
 # reemplazos, y ahí lo que las necesita se saltea como NO MEDIDO.
 CON_MAPA=""; [ -f "$TCG/scripts/lib/renames.json" ] && CON_MAPA=1

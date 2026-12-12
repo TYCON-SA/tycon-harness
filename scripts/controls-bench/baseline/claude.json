@@ -357,8 +357,6 @@
     "retro-staleness-notice.js::avisa-dashboard-viejo": true,
     "retro-staleness-notice.js::quiet-dashboard-fresco": true,
     "retro-staleness-notice.js::avisa-aunque-un-vecino-sea-de-hoy": true,
-    "instinct-trigger.sh::quiet-default-apagado": true,
-    "instinct-trigger.sh::quiet-con-optin-no-lanza-el-observador": true,
     "instinct-observe.js::quiet-default-apagado": true,
     "instinct-observe.js::graba-con-la-integracion": true,
     "instinct-observe.js::quiet-datos-de-cliente-filtrados": true,
