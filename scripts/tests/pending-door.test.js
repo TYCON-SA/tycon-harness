@@ -781,3 +781,26 @@ test('T25 Pendientes_TomarUnaFicha_LoQueLaRevisionPidio @T-956: el nombre pelado
   assert.strictEqual(sinSitio.status, 2, sinSitio.stdout + sinSitio.stderr);
   assert.match(sinSitio.stdout + sinSitio.stderr, /no lo escribí en el tablero local/);
 });
+
+test('T26 Pendientes_TomarUnaFicha_TerceraRevision @T-956: sin respuesta del sitio y sin poder confirmarla, no medido; la dueña retoma la suya en espera y vuelve a curso; parar «Alonso (2)» suelta sus filas', async () => {
+  const m = maquina();
+  const B = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+  const id = (await PD.run('pending.create', { kind: 'deuda', key: 'DEF-t3', title: 'Tercera' }, m)).value.id;
+  const fila = () => B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === id);
+  // el sitio no contestó: no sé si la aplicó (la relectura es la copia de antes)
+  const r = await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, { ...m, board: { ...B, set: () => ({ code: 2, lines: ['⛔ sin respuesta: no sé si el sitio lo aplicó, y no quedó en la cola (--no-queue)'] }) } });
+  assert.deepStrictEqual([r.ok, r.reason], [false, 'no_medido'], JSON.stringify(r));
+  // la dueña retoma la suya en espera: vuelve a curso
+  assert.strictEqual((await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, m)).ok, true);
+  for (const estado of ['espera', 'riesgo']) {
+    assert.strictEqual(B.set(m.stateDir, id, [`estado=${estado}`], { home: m.home }).code, 0);
+    const t = await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, m);
+    assert.deepStrictEqual(t.value, { id, quien: 'Carpincho (macbook)', taken: false }, estado);
+    assert.strictEqual(fila().estado, 'curso', estado);
+  }
+  // una sesión cuyo nombre termina en paréntesis suelta sus filas al pararse
+  assert.strictEqual(B.set(m.stateDir, id, ['quien=Alonso (2)'], { home: m.home }).code, 0);
+  const C = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
+  C.freeRows({ home: m.home, name: 'Alonso (2)', board: { ...B, readBoardRaw: () => B.readBoardRaw(m.stateDir), set: (_s, i, p, o) => B.set(m.stateDir, i, p, o) } });
+  assert.strictEqual(fila().quien, 'Sin sesión');
+});

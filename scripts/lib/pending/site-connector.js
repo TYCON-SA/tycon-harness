@@ -85,7 +85,8 @@ function comoPendiente(r) {
   const i = t.indexOf(SEP);
   if (i <= 0 || typeof r.id !== 'string') return null;
   const p = { id: r.id, kind, key: t.slice(0, i), title: t.slice(i + SEP.length), state: r.estado === 'hecho' ? 'hecho' : 'abierto' };
-  // quién la tiene: sólo mientras está en curso, en firma o entrando; un `quien` de antes en una fila sin empezar no cuenta
+  // quién la tiene: sólo mientras está en curso, firma, entrando, espera o trabada; un `quien` de antes en una fila sin
+  // empezar no cuenta, ni el «Sin sesión» de una sesión parada
   if (TOMADA.includes(r.estado) && typeof r.quien === 'string' && r.quien.trim() && !/^sin sesión$/i.test(r.quien.trim())) p.quien = r.quien.trim();
   // la nota es «<detalle> · historia <id>» (crear): los lectores que buscan las deudas de una historia la necesitan
   const nota = typeof r.nota === 'string' ? r.nota : '';
@@ -197,8 +198,9 @@ function tomar(a, opts) {
   if (!p) return no('no_encontrado', porQueNoSeToma(sdir, id, B));
   // la oficina escribe el nombre pelado de la sesión que ve trabajando en la ficha: es la misma, y se le suma la máquina
   if (p.quien && !suya(p.quien)) return no('ocupada', `${id} ya la tiene ${p.quien}: no la pisé; hablalo con quien la tiene o con su coordinadora`);
-  if (p.quien === quien) return { ok: true, value: { id, quien, taken: false } };
   const fila = ((B.readBoardRaw(sdir).raw || {}).pendientes || []).find((r) => r && r.id === id) || {};
+  // la propia en espera o trabada: retomarla la vuelve a «en curso»
+  if (p.quien === quien && SIGUE.concat('curso').includes(fila.estado)) return { ok: true, value: { id, quien, taken: false } };
   const pares = [`quien=${quien}`];
   // una en firma o entrando sigue así: tomarla no la baja a «en curso»
   if (!SIGUE.includes(fila.estado)) pares.push('estado=curso');
@@ -213,6 +215,8 @@ function tomar(a, opts) {
   const ahora = otra.value.find((x) => x.id === id);
   if (ahora && ahora.quien === quien) return { ok: true, value: { id, quien, taken: !p.quien } };
   if (ahora && ahora.quien && !suya(ahora.quien)) return no('ocupada', `${id} la tomó ${ahora.quien} al mismo tiempo: es suya`);
+  // sin respuesta del sitio no se sabe si la aplicó, y la relectura puede ser la copia de antes
+  if (!escrita && /no sé si/.test((r && r.lines || []).join(' '))) return no('no_medido', `no sé si el sitio la tomó (${primera(r)}): repetí el take con red`);
   if (!escrita) return no('rechazado', `el tablero no la tomó: ${primera(r)}`);
   return no('no_medido', `la escribí pero al volver a leerla ${ahora ? 'no dice que sea tuya' : 'ya no está abierta'}`);
 }
