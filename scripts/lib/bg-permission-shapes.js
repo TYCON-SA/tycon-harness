@@ -32,11 +32,16 @@ const FORMAS = {
   'comodin-fuera-de-temporal': 'un `rm` con comodín fuera de una carpeta temporal del sistema',
 };
 
-// por dónde llega a correr un `rm` que este freno mira: escrito en el comando, adentro de una sustitución, detrás de
-// `xargs` o de `find -exec`, y en el texto de un `bash -c`, `eval`, `ssh`, `su -c`, `trap` o `watch`. Negar de más le
-// cuesta a la sesión reescribir el comando; dejar pasar la deja trabada. No se miran el cuerpo de un heredoc ni lo que le
-// llega a un shell por la entrada: el freno nunca los miró (los heredocs se sacan antes de leer, abajo)
-const VIAS_DEL_RM = new Set(['directo', 'sustitucion', 'xargs', 'find -exec', 'bash -c', 'eval', 'ssh', 'su -c', 'trap', 'watch']);
+// por dónde llega a correr un `rm` que este freno mira: lo que corre acá y ahora. Escrito en el comando, adentro de una
+// sustitución, detrás de `xargs` o de `find -exec`, y en el texto de un `bash -c`, `eval`, `su -c` o `watch`. Negar de
+// más le cuesta a la sesión reescribir el comando; dejar pasar la deja trabada. No se miran el texto de un `trap` (corre
+// al salir: `trap 'rm -rf "$T"' EXIT` es la forma común de limpiar), el de un `ssh` (borra en otra máquina, donde el
+// consejo de usar el TMPDIR no vale), el cuerpo de un heredoc ni lo que le llega a un shell por la entrada (los heredocs
+// se sacan antes de leer, abajo)
+const VIAS_DEL_RM = new Set(['directo', 'sustitucion', 'xargs', 'find -exec', 'bash -c', 'eval', 'su -c', 'watch']);
+// por dónde llega a correr un shell que este freno mira para la forma `bash-c-armado`: las mismas, menos `xargs` (un
+// `sh -c` detrás de las opciones de xargs no cuenta, como antes; el pegado a `xargs` se mira aparte)
+const VIAS_DEL_SHELL = new Set([...VIAS_DEL_RM].filter((v) => v !== 'xargs'));
 // «un comando que borra», para la forma `bash-c-armado`: un `rm` donde empieza un comando, aunque esté adentro del texto
 // de un `bash -c` que el lector no puede leer (`bash -c "cd $D && rm -rf build"`). Es la regla de antes, sin cambios
 const INICIO = /(?:^|[;&|\n({]|\b(?:do|then|else|sudo|nice|nohup|command|exec|time|builtin|xargs)\s)\s*/;
@@ -47,8 +52,8 @@ const RM = new RegExp(`${INICIO.source}(?:\\\\|/bin/|/usr/bin/)?rm(?=\\s)`);
 const HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g;
 const sinCuerposDeHeredoc = (t) => t.replace(HEREDOC, (m) => m.slice(0, m.indexOf('\n')).replace(/<<-?[ \t]*(['"]?)[A-Za-z_][A-Za-z0-9_]*\1/, ''));
 const SHELLS_C = new Set(['bash', 'sh', 'zsh', 'dash']);
-// los que corren un texto como comandos, además de los shells con `-c`
-const TEXTO_QUE_CORRE = new Set(['ssh', 'trap', 'watch', 'eval', 'su']);
+// los que corren acá un texto como comandos, además de los shells con `-c`: su texto se vuelve a leer como queda escrito
+const TEXTO_QUE_CORRE = new Set(['watch', 'eval', 'su']);
 
 /** El nombre de programa de una palabra escrita: sin comillas, sin barras de escape y sin su carpeta (`\\rm`, `/bin/rm`). */
 const nombreEscrito = (w) => (w === null ? null : String(w).replace(/\\(.)/g, '$1').replace(/['"]/g, '').replace(/^.*\//, ''));
@@ -76,8 +81,7 @@ const dentroDe = (p, dirs) => dirs.some((d) => p === d || p.startsWith(`${d.repl
 
 /** La forma de los `rm` leídos que hará pedir permiso, o null. `usaDeSustitucion`: si una palabra usa una variable armada con `$(…)`. */
 function formaDeLosRm(rms, usaDeSustitucion, { tmpdir, home }) {
-for (const c of rms) {
-    if (!VIAS_DEL_RM.has(c.via)) continue;
+  for (const c of rms) {
     const args = crudasDe(c);
     if (!args) continue;
     let opciones = true;
@@ -122,31 +126,33 @@ function formaQuePidePermiso(cmd, { tmpdir = os.tmpdir(), home = os.homedir() } 
     const deSustitucion = new Set();
     for (const m of texto.matchAll(/(?:^|[\s;&|\n(])(?:export\s+|local\s+|readonly\s+)?([A-Za-z_][A-Za-z0-9_]*)=["']?[^\s;&|]*?(?:\$\(|`)/g)) deSustitucion.add(m[1]);
     const usaDeSustitucion = (a) => [...a.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].some((x) => deSustitucion.has(x[1]));
-    const forma = formaDeLosRm(rms, usaDeSustitucion, { tmpdir, home });
-    if (forma) return forma;
-    // el texto que corre un `ssh`, `trap`, `watch`, `eval` o `su` entre comillas dobles y con una variable no lo puede
-    // leer el lector (no sabe qué vale): se lee como queda escrito, sin las comillas de afuera, como lo leía el freno
+    // el texto que corre acá un `eval`, `watch` o `su` y que el lector no pudo leer (una variable entre comillas dobles,
+    // un `\;` sin comillas) se vuelve a leer como queda escrito, sin las comillas dobles de afuera, como lo leía el freno
+    const lecturas = [lectura];
     for (const c of lectura.comandos) {
-      if (!TEXTO_QUE_CORRE.has(c.programa) || (c.via !== 'directo' && c.via !== 'sustitucion')) continue;
+      if (!TEXTO_QUE_CORRE.has(c.programa) || !VIAS_DEL_SHELL.has(c.via)) continue;
       const w = crudasDe(c);
       if (!w) continue;
-      const adentro = w.slice(1).filter((x) => x !== null && /^"[\s\S]*"$/.test(x)).map((x) => x.slice(1, -1));
-      if (!adentro.length) continue;
-      const otra = sp.leerComando(adentro.join('\n'), { cwd: null, home });
-      const f = formaDeLosRm(otra.comandos.filter((x) => x.programa === 'rm'), usaDeSustitucion, { tmpdir, home });
+      const adentro = w.slice(1).filter((x) => x !== null).map((x) => (/^"[\s\S]*"$/.test(x) ? x.slice(1, -1) : x === '\\;' ? ';' : x));
+      if (adentro.length) lecturas.push(sp.leerComando(adentro.join(' '), { cwd: null, home }));
+    }
+    for (const l of lecturas) {
+      const f = formaDeLosRm(l.comandos.filter((x) => x.programa === 'rm' && VIAS_DEL_RM.has(x.via)), usaDeSustitucion, { tmpdir, home });
       if (f) return f;
     }
     if (!hayRm) return null;
-    // los shells escritos en el comando, y el que va pegado a un `xargs` sin opciones (`xargs sh -c …`): un `sh -c` detrás
-    // de las opciones de xargs (`xargs -P 4 -I{} sh -c …`) no cuenta como `bash -c` armado, como antes. Un `rm` detrás de
-    // ellas sí se mira (arriba)
+    // los shells que corren acá, y el que va pegado a un `xargs` sin opciones (`xargs sh -c …`): un `sh -c` detrás de las
+    // opciones de xargs (`xargs -P 4 -I{} sh -c …`) no cuenta como `bash -c` armado, como antes. Un `rm` detrás de ellas
+    // sí se mira (arriba)
     const shells = [];
-    for (const c of lectura.comandos) {
-      if (c.via !== 'directo' && c.via !== 'sustitucion') continue;
-      const w = crudasDe(c);
-      if (!w) continue;
-      if (SHELLS_C.has(c.programa)) shells.push(w);
-      else if (c.programa === 'xargs' && SHELLS_C.has(nombreEscrito(w[1] === undefined ? null : w[1]))) shells.push(w.slice(1));
+    for (const l of lecturas) {
+      for (const c of l.comandos) {
+        if (!VIAS_DEL_SHELL.has(c.via)) continue;
+        const w = crudasDe(c);
+        if (!w) continue;
+        if (SHELLS_C.has(c.programa)) shells.push(w);
+        else if (c.programa === 'xargs' && SHELLS_C.has(nombreEscrito(w[1] === undefined ? null : w[1]))) shells.push(w.slice(1));
+      }
     }
     for (const w of shells) {
       // `bash -c guion`, con opciones sueltas antes del `-c`

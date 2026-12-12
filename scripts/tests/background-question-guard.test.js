@@ -924,14 +924,23 @@ test('T40 Formas_LoQueEncontroFable_LectorComun @U1c', (t) => {
   for (const [c, f] of [
     ['bash -c "cd $D && rm -rf build"', 'bash-c-armado'],                  // el lector no lee el guion: igual borra
     ["bash -c 'cd /x && rm -rf $(pwd)/y'", 'sustitucion'],
-    ['ssh h "cd /x; rm -rf $(pwd)/y"', 'sustitucion'],                       // texto entre comillas dobles con variable
-    ['trap "cd /x; rm -rf $T/*" EXIT', 'variable-con-comodin'],
-    ['watch "cd /x; rm -rf $(pwd)/y"', 'sustitucion'],
+    ['watch "cd /x; rm -rf $(pwd)/y"', 'sustitucion'],                      // texto entre comillas dobles con variable
     ['eval "rm -rf $(pwd)/y"', 'sustitucion'],
     ['find . -name x -exec rm -rf $(pwd)/y {} +', 'sustitucion'],
     ['R=rm; $R a; rm -rf $(pwd)/x', 'sustitucion'],                          // un programa que no se sabe no corta el resto
     ['$T/run.sh; bash -c "$x"; rm a', 'bash-c-armado'],
+    // la segunda revisión: el shell detrás de `find -exec`, un `bash -c` adentro de otro, el `\;` escrito tal cual
+    ['find . -name "*.x" -exec sh -c "cd $D && rm -f x" \\;', 'bash-c-armado'],
+    ['bash -c \'cd x; bash -c "$y"; rm a\'', 'bash-c-armado'],
+    ['eval cd x \\; rm -rf $S/*', 'variable-con-comodin'],
   ]) assert.strictEqual(forma(c), f, c);
+  // lo que no corre acá y ahora no se mira: el texto de un `trap` corre al salir (la forma común de limpiar), y el de un
+  // `ssh` borra en otra máquina, donde el consejo de usar el TMPDIR no vale. El freno de hoy negaba algunas de estas
+  // formas sólo cuando el `rm` no iba primero en el texto
+  for (const c of ['T=$(mktemp -d); trap \'rm -rf "$T"\' EXIT', 'T=$(mktemp -d); trap "rm -rf $T" EXIT', 'trap "cd /x; rm -rf $T/*" EXIT',
+    'ssh host "rm -rf /var/www/app/*"', 'ssh h "cd /x; rm -rf $(pwd)/y"', 'ssh h cd /x \\; rm -rf $S/*']) {
+    assert.strictEqual(forma(c), null, c);
+  }
   for (const c of ['git rm a; bash -c "$x"', 'ssh h "ls $D"; rm -f a.txt']) assert.strictEqual(forma(c), null, c);
   // el heredoc largo con `$(…)` no se lee: el freno nunca miró los cuerpos
   const largo = `cat <<EOF > /tmp/x\n${'linea con $(algo) y rm adentro\n'.repeat(20000)}EOF\nrm -rf /tmp/x`;
