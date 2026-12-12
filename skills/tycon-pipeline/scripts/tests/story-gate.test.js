@@ -2387,6 +2387,42 @@ test('BashWrite_RestoreStory_GitDoesNotAnswer_Blocks', () => {
   }
 });
 
+// Caso (T-857): prepare-commit, pasado el tope, sugería `git -C <repo> restore --source=<sello> --staged --worktree --
+// <historia>`, y el freno lo frena: reponer desde otro árbol escribe la historia por consola. El freno no cambia; lo que
+// cambia es la sugerencia (frozen-tree.test.js, PrepareCommit_PastTheCap_StoryNotRestoredByConsole).
+// 🔴 Falla con: el restore de la historia desde el sello que pasa.
+test('BashWrite_RestoreStoryFromSeal_Blocks (T-857) — reponer la historia desde el sello de la vuelta frena', () => {
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'repone-del-sello-')));
+  const estado = path.join(raiz, 'estado');
+  const dir = path.join(raiz, 'repo');
+  fs.mkdirSync(path.join(estado, 'active'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'specs'), { recursive: true });
+  const git = (...a) => require('child_process').execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  const vars = { TYCON_LEDGER_VISIBLE: undefined, TYCON_STORY_GATE: undefined, TYCON_NO_RUN_CHANGE: '1' };
+  const antes = {};
+  for (const k of Object.keys(vars)) { antes[k] = process.env[k]; if (vars[k] === undefined) delete process.env[k]; else process.env[k] = vars[k]; }
+  try {
+    fs.writeFileSync(path.join(dir, 'specs', 'story-1.1.md'), '---\nstory: "1.1"\nepic: "1"\ntitle: "x"\nstatus: in-progress\n---\n\n# x\n');
+    // la máquina limpia corre esta suite sin git en el camino: ahí git no contesta y el freno frena igual, con un sello
+    // cualquiera. Con git, el sello es el de verdad
+    const hayGit = !require('child_process').spawnSync('git', ['--version'], { stdio: 'ignore' }).error;
+    let sello = '0'.repeat(40);
+    if (hayGit) {
+      git('init', '-q');
+      git('add', '-A');
+      git('commit', '-qm', 'inicio');
+      sello = git('write-tree');
+    }
+    fs.writeFileSync(path.join(dir, 'specs', 'story-1.1.md'), '---\nstory: "1.1"\nepic: "1"\ntitle: "x"\nstatus: in-progress\n---\n\n# x cambiada\n');
+    const command = `git -C ${dir} restore --source=${sello} --staged --worktree -- specs/story-1.1.md`;
+    const r = bash.handle({ tool_name: 'Bash', session_id: 'sesion-repone-del-sello', cwd: dir, tool_input: { command } }, { stateDir: estado, installedRoots: [] });
+    assert.ok(r && r.block && r.block.includes('HISTORIA ESCRITA POR CONSOLA'), JSON.stringify(r));
+  } finally {
+    for (const k of Object.keys(vars)) { if (antes[k] === undefined) delete process.env[k]; else process.env[k] = antes[k]; }
+    fs.rmSync(raiz, { recursive: true, force: true });
+  }
+});
+
 test('T12 StoryGate_RegistroDelModo_Frena @story-9.5 @ac-11', (t) => {
   const { spawnSync } = require('child_process');
   const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'wmc-gate-'));

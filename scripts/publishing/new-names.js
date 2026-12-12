@@ -674,6 +674,14 @@ function ships(snap, ctx) {
 // ── lo que se encuentra en un texto ──────────────────────────────────────────────────────────────────────────────
 const PATHS_LIST = 'rutas-de-la-copia.txt';   // el nombre con que se miran las rutas (el mismo que usa el exportador)
 const reviewed = new Map();   // detector → rel → texto → hallazgos: la foto de antes y la de después comparten mucho texto
+/**
+ * El nombre de la regla que se puede decir en el aviso: el de un patrón de la lista (`host-de-base-de-datos`), que alguien
+ * escribió como nombre de la regla. El de un término nunca: su nombre es el nombre real. null si no es un patrón.
+ */
+function reglaQueSeDice(det, regla) {
+  const nombre = String(regla || '').split(' ')[0];
+  return det && Array.isArray(det.reglas) && det.reglas.some((r) => r.deLista && !r.variantes && r.nombre === nombre) ? nombre : null;
+}
 function namesIn(pieces, det, terms, rel) {
   const out = [];
   for (const piece of pieces) {
@@ -685,7 +693,8 @@ function namesIn(pieces, det, terms, rel) {
     const lines = piece.text.split(/\r?\n/);
     for (const h of detector.reviewText(det, piece.text, rel, { categorias: NAME_CATEGORIES }).hallazgos) {
       if (!NAME_CATEGORIES.has(h.categoria)) continue;
-      out.push({ key: `${h.categoria}\0${h.texto.toLowerCase()}`, category: h.categoria, text: h.texto, line: h.linea, lineText: lines[h.linea - 1] });
+      out.push({ key: `${h.categoria}\0${h.texto.toLowerCase()}`, category: h.categoria, text: h.texto, line: h.linea, lineText: lines[h.linea - 1],
+        rule: reglaQueSeDice(det, h.regla) });
     }
     // con las mismas excepciones exactas que respeta el exportador: un pegado declarado no es nombre
     // nuevo. En una RUTA no hay excepción, igual que allá: un nombre pegado en una ruta se arregla renombrando.
@@ -942,7 +951,7 @@ function publishedReport(result) {
   for (const f of result.findings) {
     const glued = f.glued ? ' (pegado a otra palabra)' : '';
     const line = f.kind === 'path' ? `  (ruta) un archivo nuevo o renombrado, cuya ruta no se imprime  [${f.category}]${glued}`
-      : `  ${f.masked ? 'un archivo cuya ruta no se imprime' : f.ruta}:${f.line}  [${f.category}]${glued}`;
+      : `  ${f.masked ? 'un archivo cuya ruta no se imprime' : f.ruta}:${f.line}  [${f.category}${f.rule ? `, regla ${f.rule}` : ''}]${glued}`;
     lines.set(line, (lines.get(line) || 0) + 1);
   }
   const l = [`🛑 nombres reales nuevos en lo que se publica — el commit no se crea (${result.findings.length} hallazgo(s)):`, ''];
@@ -1451,7 +1460,7 @@ function report(result, ownSource) {
   const l = [`🛑 nombres reales nuevos en lo que se publica — el commit no se crea (${findings.length} hallazgo(s)):`, ''];
   const names = findings.filter((f) => f.kind === 'name' || f.kind === 'path');
   for (const f of findings) {
-    if (f.kind === 'name') l.push(`  ${where(f)}:${f.line}  [${f.category}]  «${f.text}»${f.glued ? ` (nombre pegado; término ${f.term})` : ''}${suggestion(f)}`);
+    if (f.kind === 'name') l.push(`  ${where(f)}:${f.line}  [${f.category}${f.rule ? `, regla ${f.rule}` : ''}]  «${f.text}»${f.glued ? ` (nombre pegado; término ${f.term})` : ''}${suggestion(f)}`);
     else if (f.kind === 'path') l.push(`  (ruta) ${where(f)}  [${f.category}]  «${f.text}»${f.glued ? ` (nombre pegado; término ${f.term})` : ''}${suggestion(f)}`);
     else if (f.kind === 'exception') {
       l.push(`  ${where(f)}:${f.line}  [${f.category}]  «${f.text}» — la excepción va en un commit aparte, y la decide una persona: sacá el nombre de este commit (o la excepción, y proponela sola)`);
@@ -1594,7 +1603,7 @@ function main() {
 if (require.main === module) process.exitCode = main();
 
 module.exports = {
-  parseArgs, netNew, pairFor, parseChanges,
+  parseArgs, netNew, pairFor, parseChanges, reglaQueSeDice,
   // el freno de nombres en castellano (spanish-names.js) arma las mismas fotos con la misma clasificación del
   // exportador; se reusan de acá en vez de copiarlas.
   // las dos preguntas del modo de la forma publicada, para poder hacerlas sueltas en las pruebas

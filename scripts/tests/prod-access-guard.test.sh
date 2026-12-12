@@ -1627,7 +1627,9 @@ pasa  "G1 AwkPipeToSort_Passes" "awk '{print \$1 | \"sort\"}' f.txt"
 # 🔴 Falla con: el nombre partido en la barra como si fuera una ruta (`qlcmd`), que no es un cliente.
 frena "G1 EscapedClientName_Blocks" "s\\qlcmd -S $PROD -Q x"
 frena "G1 LeadingEscapeClientName_Blocks" "\\sqlcmd -S $PROD -Q x"
+frena "G1 EscapedClientNameHiddenFlag_Blocks" "s\\qlcmd -S localhost \$E-S $PROD -Q x"
 frena "G1 WindowsPathClient_Blocks" "\"C:\\Tools\\SQLCMD.EXE\" -S $PROD -Q x"
+pasa  "G1 EscapedClientNameToStaging_Passes" "s\\qlcmd -S $STAGING -Q x"
 # T-881 · lo que sale de la bandera de servidor, de SQLCMDSERVER o de la clave Server de una cadena de conexión nunca es
 # un archivo: con una barra es un servidor con su instancia. La clave Data Source sigue pudiendo nombrar un archivo.
 # 🔴 Falla con: `<servidor>\-sql.<final largo>` leído como «carpeta\archivo» y descartado como inofensivo.
