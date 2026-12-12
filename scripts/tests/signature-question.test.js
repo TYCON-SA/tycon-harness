@@ -774,6 +774,57 @@ test('SignatureQuestion_ControlChange_WrappedExplanation_AcrossCommits', (t) => 
   assert.ok(!q.pregunta.includes('Merge pull request'), q.pregunta);
 });
 
+// 🔴 Falla con: la firma por --entries sin --base (la que da el banco de la base) que lee sólo el commit de la punta, y
+//    dice «el cambio no explica qué hace» aunque los commits de la rama lo explican. Lee los de la rama desde donde salió
+//    de main, sin los que trajo al mezclar main (T-976)
+test('SignatureQuestion_ControlChange_EntriesWithoutBase_ReadsTheBranch (T-976)', (t) => {
+  const { c, git } = repoDeControles(t, ['a=1\n']);
+  git('branch', '-M', 'main');
+  git('checkout', '-qb', 'trabajo');
+  fs.writeFileSync(path.join(c.repo, 'scripts', 'ci', 'ctl.sh'), 'a=1\nb=2\n');
+  git('commit', '-qam', ['ctl: deja pasar b', '', 'Cambia-control: el control deja de frenar b=2', 'Por-que: b=2 frenaba una prueba legítima', 'Riesgo: bajo'].join('\n'));
+  // la rama mezcla un commit que explica otra cosa y que el main de esta copia todavía no tiene (el remoto avanzó): no
+  // es de la rama, y sin --first-parent el cuadro lo mostraría
+  git('checkout', '-q', '--detach', 'main');
+  fs.writeFileSync(path.join(c.repo, 'LEEME.md'), 'x\n');
+  git('add', 'LEEME.md');
+  git('commit', '-qm', ['otra cosa', '', 'Cambia-control: lo de main', 'Por-que: otro pedido', 'Riesgo: ALTO'].join('\n'));
+  const deMain = git('rev-parse', 'HEAD').stdout.trim();
+  git('checkout', '-q', 'trabajo');
+  git('merge', '-q', '--no-edit', deMain);
+  fs.writeFileSync(path.join(c.repo, 'otro.txt'), 'y\n');
+  git('add', 'otro.txt');
+  git('commit', '-qm', 'docs: sin explicación');
+  const entradas = JSON.stringify([{ path: 'scripts/ci/ctl.sh', blob: git('rev-parse', 'HEAD:scripts/ci/ctl.sh').stdout.trim() }]);
+  const q = conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${c.repo} --out .tycon/control-changes/ --entries '${entradas}'`);
+  assert.ok(!q.error, q.error);
+  assert.ok(q.pregunta.startsWith('¿Aprobar un cambio de los controles del repo? Qué cambia: el control deja de frenar b=2. Por qué: b=2 frenaba una prueba legítima. Riesgo: bajo.'), q.pregunta);
+  assert.ok(!q.pregunta.includes('lo de main') && !q.pregunta.includes('ALTO'), q.pregunta);
+  // una rama salida de dev que mezcla main: los commits de dev que no son de la rama tampoco entran (se dejan afuera
+  // todas las ramas compartidas, no una sola)
+  const base = git('merge-base', 'main', 'trabajo').stdout.trim();
+  // main ya avanzó (y su rama de dev la mezcla): la base de main y la de dev no se pueden ordenar
+  git('branch', '-f', 'main', deMain);
+  git('checkout', '-qb', 'dev', base);
+  fs.writeFileSync(path.join(c.repo, 'dev.txt'), 'd\n');
+  git('add', 'dev.txt');
+  git('commit', '-qm', ['de dev', '', 'Cambia-control: lo de dev', 'Por-que: otro pedido de dev', 'Riesgo: ALTO en dev'].join('\n'));
+  git('checkout', '-qb', 'desde-dev');
+  fs.writeFileSync(path.join(c.repo, 'scripts', 'ci', 'ctl.sh'), 'a=1\nc=3\n');
+  git('commit', '-qam', ['ctl: deja pasar c', '', 'Cambia-control: el control deja de frenar c=3', 'Por-que: lo pide la rama de dev', 'Riesgo: bajo'].join('\n'));
+  git('merge', '-q', '--no-edit', 'main');
+  const deDev = conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${c.repo} --entries '${entradas}'`);
+  assert.match(deDev.pregunta, /Qué cambia: el control deja de frenar c=3\./, deDev.pregunta);
+  assert.ok(!deDev.pregunta.includes('lo de dev') && !deDev.pregunta.includes('ALTO'), deDev.pregunta);
+  git('checkout', '-q', 'trabajo');
+  // en main mismo no hay rama: lee el commit de la punta, como antes, aunque dev esté atrasada
+  git('checkout', '-q', 'main');
+  git('merge', '-q', '--ff-only', deMain);
+  git('branch', '-f', 'dev', base);
+  const enMain = conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${c.repo} --entries '${JSON.stringify([{ path: 'LEEME.md', blob: 'x' }])}'`);
+  assert.match(enMain.pregunta, /Qué cambia: lo de main\./);
+});
+
 // 🔴 Falla con: un cuadro que rellena con texto genérico cuando el cambio no explica qué hace.
 test('SignatureQuestion_ControlChange_NotExplained_SaysSo', (t) => {
   const { c, git } = repoDeControles(t, ['a=1\n', 'a=1\nb=2\n']);
