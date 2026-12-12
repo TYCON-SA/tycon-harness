@@ -373,6 +373,10 @@ test('T8c BaseEnLaPunta_NoMedido_DiceQuienLoMide (A469)', () => {
   // un archivo suelto (sin seguimiento) no es un cambio que comparar: sigue sin medir
   fs.writeFileSync(path.join(repo, 'suelto.txt'), 'x');
   assert.match(motivoSinMedir({ cwd: repo, env: { TYCON_DIFF_BASE: 'HEAD' } }) || '', /^no medido/);
+  // 🔴 T-917: salvo que quien llama pida contarlos (los controles que corren antes de revisar, con la punta en la base
+  //    y un cambio de sólo archivos nuevos): ahí el suelto es el cambio. Sin el pedido, la noche sigue igual
+  assert.equal(motivoSinMedir({ cwd: repo, env: { TYCON_DIFF_BASE: 'HEAD' }, sueltos: true }), null, 'con el pedido, el suelto se mide');
+  assert.match(motivoSinMedir({ cwd: repo, env: { TYCON_DIFF_BASE: 'HEAD' }, sueltos: false }) || '', /^no medido/, 'sin el pedido, no');
   // con cambios sin commitear en lo seguido sí hay qué comparar: quien trabaja antes de su primer commit
   fs.writeFileSync(path.join(repo, 'a.txt'), '3');
   assert.equal(motivoSinMedir({ cwd: repo, env: { TYCON_DIFF_BASE: 'HEAD' } }), null);
@@ -402,6 +406,9 @@ test('T8c BaseEnLaPunta_NoMedido_DiceQuienLoMide (A469)', () => {
   // el proceso de adentro corre como uno nuevo: sin el contexto del corredor de pruebas que lo lanzó
   const env = { ...process.env, TYCON_DIFF_BASE: 'HEAD' };
   delete env.NODE_TEST_CONTEXT;
+  // el pedido de contar los sueltos es de los controles antes de revisar: heredado, con un archivo suelto en esta copia,
+  // T17 mediría y esta aserción se pondría roja sin que nada esté mal
+  delete env.TYCON_DIFF_UNTRACKED;
   const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern', '^T17 ', __filename], { cwd: ROOT, encoding: 'utf8', env });
   assert.equal(r.status, 0, r.stdout.slice(-2000));
   assert.match(r.stdout, /# SKIP no medido: la base del diff es la punta/, JSON.stringify({ out: r.stdout.slice(-1500), err: r.stderr.slice(-800) }));
@@ -732,8 +739,9 @@ test('T17 Nucleo_SinNombresNuevos @story-1.6 @ac-11', (t) => {
   assert.strictEqual(traduccionesDentroDeSuOriginal(traduccion(enOriginal + 1), names).length, enOriginal + 1, 'más que el original: frena');
   assert.strictEqual(traduccionesDentroDeSuOriginal([{ archivo: 'guides/nueva.en.md', linea: 'GitHub' }], names).length, 1, 'sin original: frena');
   // el diff real de la historia
-  // sin base, o con la base en la punta, no hay diff que mirar: no medido, nunca verde
-  const sinMedir = motivoSinMedir();
+  // sin base, o con la base en la punta, no hay diff que mirar: no medido, nunca verde. Los archivos nuevos cuentan sólo
+  // si lo piden los controles que corren antes de revisar (T-917); T8 no los mira y no recibe el pedido
+  const sinMedir = motivoSinMedir({ sueltos: process.env.TYCON_DIFF_UNTRACKED === '1' });
   if (sinMedir) { t.skip(sinMedir); return; }
   const real = diffReal();
   const malos = traduccionesDentroDeSuOriginal(nombresNuevos(real, names, core), names);
@@ -1381,9 +1389,11 @@ function baseDelDiff({ cwd = ROOT, env = process.env } = {}) {
  * Por qué las pruebas que comparan con main no pueden medir, o null si pueden. Sin base no hay con qué comparar. Con la
  * base en la punta (la noche y la validación del privado ponen TYCON_DIFF_BASE=HEAD: miden un árbol armado, sin
  * historia) y sin cambios en lo seguido, el diff sale vacío y pasarían sin mirar nada: lo que esas pruebas miran lo mide la CI del público en cada
- * pedido.
+ * pedido. Con `sueltos` (sólo T17, cuando los controles que corren antes de revisar lo piden con TYCON_DIFF_UNTRACKED=1),
+ * un archivo nuevo sin seguimiento sí es un cambio: el arreglo que sólo agrega archivos se mide antes de su commit
+ * (T-917). Sin el pedido no cuentan: el árbol armado de la noche puede traer sueltos que no son de nadie.
  */
-function motivoSinMedir({ cwd = ROOT, env = process.env } = {}) {
+function motivoSinMedir({ cwd = ROOT, env = process.env, sueltos = false } = {}) {
   const base = baseDelDiff({ cwd, env });
   if (!base) return 'no medido: no hay base para comparar con main (ni TYCON_DIFF_BASE, ni rama de arriba, ni origin/main, ni main)';
   const g = (args) => spawnSync('git', args, { cwd, encoding: 'utf8', env: sinGitDelPadre() });
@@ -1391,7 +1401,8 @@ function motivoSinMedir({ cwd = ROOT, env = process.env } = {}) {
   // con cambios sin commitear en lo seguido (quien trabaja antes de su primer commit) sí hay qué comparar; un archivo
   // suelto sin seguimiento no es un cambio de la historia
   const sinCambios = g(['diff', '--quiet', 'HEAD']).status === 0;
-  if (base === punta && sinCambios) {
+  const conSueltos = sueltos && g(['ls-files', '--others', '--exclude-standard']).stdout.trim() !== '';
+  if (base === punta && sinCambios && !conSueltos) {
     const como = env.TYCON_DIFF_BASE ? ` (TYCON_DIFF_BASE=${env.TYCON_DIFF_BASE})` : '';
     return `no medido: la base del diff es la punta${como}, no hay cambio que comparar; lo mide la CI del público en cada pedido`;
   }

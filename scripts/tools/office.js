@@ -54,6 +54,7 @@ const topics = require(path.join(__dirname, 'office', 'topics.js'));
 // las tablas y las filas del tablero viven aparte: la imagen del sitio las carga sin office.js (historia 8.342)
 const { buildTables, buildBoard, tocaDelTablero, boardView, workCards, quietLine, KANBAN_COLUMNS, NO_NUMBER } = require(path.join(__dirname, 'office', 'tables.js'));
 const boardTool = require(path.join(__dirname, 'office', 'board.js'));
+const { fichasDe } = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'close-from-merge.js'));
 const PS = require(path.join(__dirname, 'office', 'project-stories.js'));
 const FLOW = require(path.join(__dirname, 'office', 'flow.js'));
 const FORECAST = require(path.join(__dirname, 'office', 'forecast.js'));
@@ -1120,6 +1121,37 @@ function ownerNeeds({ agents, kanban, board }) {
 }
 
 /**
+ * Las fichas que declara un pedido que entró, con la regla del latido de la retro (close-from-merge.js `fichasDe`): un
+ * renglón «Cierra: T-n» o «Closes: T-n» en uno de sus commits. Ni el título ni la descripción cuentan: el merge de la cola
+ * lleva sólo el título, y así las dos puertas leen lo mismo. «fix(T-n): …» nombra la ficha, no dice que quedó hecha.
+ * `declara` es lo ya leído y recordado. null si no se sabe: la lectura no trajo los commits enteros.
+ */
+function declaredList(pr) {
+  if (!pr) return null;
+  if (Array.isArray(pr.declara)) return pr.declara;
+  return Array.isArray(pr.commitMessages) ? fichasDe(pr.commitMessages) : null;
+}
+
+/** ¿El pedido que entró declara la ficha `numero`? true, false, o null si no se sabe. */
+function declares(pr, numero) {
+  const list = declaredList(pr);
+  return list ? list.includes(numero) : null;
+}
+
+/**
+ * El merge de una ficha vale si alguno de sus pedidos la declara (T-941). Si entraron todos y ninguno la declara, la ficha
+ * no se cierra: queda en riesgo con «entró #N sin declararla» (`sin-declarar`). Si de alguno no se sabe, no sale nada y
+ * `unknown`: la foto no está completa.
+ */
+function closeIfDeclared(merge, verdicts) {
+  if (!merge.length) return { facts: [], unknown: false };
+  if (verdicts.some((v) => v === true)) return { facts: merge, unknown: false };
+  if (!verdicts.every((v) => v === false)) return { facts: [], unknown: true };
+  const m = merge[0];
+  return { facts: [{ tipo: 'sin-declarar', clave: `sin-declarar:${m.clave.slice('merge:'.length)}`, tarea: m.tarea, pedido: m.pedido, at: m.at }], unknown: false };
+}
+
+/**
  * Los hechos de esta foto para mover el tablero (`board.js sync`): cada sesión viva con su historia o con un número en lo que
  * hace (arrancó, o espera al dueño), cada pedido de una fila que entró o se cerró sin entrar, y cada ejecución de una
  * sesión cerrada que quedó cortada. `complete` es false si algún pedido no se pudo preguntar: entonces `sync` no aplica lo
@@ -1145,10 +1177,14 @@ function boardFacts({ agents, storyOfAgent, sidOf, board, prAnswers, halfwayCard
     if (!f.pedido && f.numero && f.nombrados && f.nombrados.length) {
       const all = [...(f.recordado ? [f.recordado] : []), ...f.nombrados].filter((p, i, a) => a.findIndex((q) => `${q.repo}#${q.numero}`.toLowerCase() === `${p.repo}#${p.numero}`.toLowerCase()) === i);
       const pedidos = all.map((p) => {
-        const pr = p.mergedAt ? { state: 'merged', mergedAt: p.mergedAt } : ((prAnswers.get(`${p.repo}#${p.numero}`) || {}).pr || null);
-        return { repo: p.repo, numero: p.numero, state: pr ? pr.state : 'open', mergedAt: pr && pr.state === 'merged' ? (Date.parse(pr.mergedAt) || nowMs) : null };
+        const answered = (prAnswers.get(`${p.repo}#${p.numero}`) || {}).pr || null;
+        const pr = p.mergedAt ? { ...(answered || {}), state: 'merged', mergedAt: p.mergedAt, ...(Array.isArray(p.declara) ? { declara: p.declara } : {}) } : answered;
+        const merged = Boolean(pr && pr.state === 'merged');
+        return { repo: p.repo, numero: p.numero, state: pr ? pr.state : 'open', mergedAt: merged ? (Date.parse(pr.mergedAt) || nowMs) : null, declara: merged ? declares(pr, f.numero) : null };
       });
-      list.push(...boardTool.mergeFacts([{ tarea: f.numero, pedidos }]));
+      const decided = closeIfDeclared(boardTool.mergeFacts([{ tarea: f.numero, pedidos }]), pedidos.map((p) => p.declara));
+      if (decided.unknown) complete = false;
+      list.push(...decided.facts);
       continue;
     }
     const asked = f.pedido || f.recordado;
@@ -1156,8 +1192,14 @@ function boardFacts({ agents, storyOfAgent, sidOf, board, prAnswers, halfwayCard
     const answer = prAnswers.get(`${asked.repo}#${asked.numero}`);
     if (!answer || !answer.pr) { complete = false; continue; }
     const pr = answer.pr;
-    if (pr.state === 'merged') list.push(...boardTool.mergeFacts([{ tarea: f.numero, pedidos: [{ repo: asked.repo, numero: asked.numero, state: 'merged', mergedAt: Date.parse(pr.mergedAt) || nowMs }] }]));
-    else if (pr.state === 'closed') list.push({ tipo: 'abandonado', clave: `abandonado:${String(asked.repo).toLowerCase()}#${asked.numero}`, tarea: f.numero, pedido: asked, at: Date.parse(pr.closedAt) || nowMs });
+    if (pr.state === 'merged') {
+      const merge = boardTool.mergeFacts([{ tarea: f.numero, pedidos: [{ repo: asked.repo, numero: asked.numero, state: 'merged', mergedAt: Date.parse(pr.mergedAt) || nowMs }] }]);
+      // el pedido anotado en la fila y el de una historia la cierran como siempre; el recordado de la sesión, sólo si la declara
+      if (f.pedido || f.historia) { list.push(...merge); continue; }
+      const decided = closeIfDeclared(merge, [declares(pr, f.numero)]);
+      if (decided.unknown) complete = false;
+      list.push(...decided.facts);
+    } else if (pr.state === 'closed') list.push({ tipo: 'abandonado', clave: `abandonado:${String(asked.repo).toLowerCase()}#${asked.numero}`, tarea: f.numero, pedido: asked, at: Date.parse(pr.closedAt) || nowMs });
   }
   // una fila hecha que vuelve a tener un pedido abierto que la declara se reabre (T-731): la cerró una tanda, no el final.
   // board.js decide si vale (sólo una cerrada por sus pedidos, y con un pedido que no es de los que la cerraron)
@@ -1829,7 +1871,7 @@ function settleRowPrs(board, answers, memory) {
     if (!f.recordado) continue;
     const pr = (answers.get(`${f.recordado.repo}#${f.recordado.numero}`) || {}).pr;
     if (oldRowKey(f) !== rowKey(f)) delete filas[oldRowKey(f)];
-    if (pr && pr.state === 'merged') filas[rowKey(f)] = { ...f.recordado, mergedAt: pr.mergedAt };
+    if (pr && pr.state === 'merged') { const d = declaredList(pr); filas[rowKey(f)] = { ...f.recordado, mergedAt: pr.mergedAt, ...(d ? { declara: d } : {}) }; }
     else if (pr && pr.state === 'closed') { delete filas[rowKey(f)]; delete f.recordado; }
   }
   // los nombrados: el que entró guarda su hora; el que se cerró sin entrar deja de contar para la fila
@@ -1838,9 +1880,10 @@ function settleRowPrs(board, answers, memory) {
     if (!f.nombrados || !f.numero) continue;
     const list = [];
     for (const p of f.nombrados) {
-      const pr = p.mergedAt ? null : (answers.get(`${p.repo}#${p.numero}`) || {}).pr;
+      const pr = p.mergedAt && Array.isArray(p.declara) ? null : (answers.get(`${p.repo}#${p.numero}`) || {}).pr;
       if (pr && pr.state === 'closed') continue;
-      list.push(pr && pr.state === 'merged' ? { ...p, mergedAt: pr.mergedAt } : p);
+      const d = pr && pr.state === 'merged' ? declaredList(pr) : null;
+      list.push(pr && pr.state === 'merged' ? { ...p, mergedAt: pr.mergedAt, ...(d ? { declara: d } : {}) } : p);
     }
     f.nombrados = list;
     if (list.length) nombrados[f.numero] = list; else delete nombrados[f.numero];
@@ -1980,7 +2023,8 @@ async function askBoardPrs(board, wip, opts, problems, open = { prs: [] }) {
     const key = `${p.repo}#${p.numero}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    if (!f.pedido && p.mergedAt) { answers.set(key, { pr: { state: 'merged', mergedAt: p.mergedAt } }); continue; }
+    // lo que entró se recuerda con las fichas que declara; sin ellas (recordado antes de T-941) se vuelve a leer
+    if (!f.pedido && p.mergedAt && Array.isArray(p.declara)) { answers.set(key, { pr: { state: 'merged', mergedAt: p.mergedAt, declara: p.declara } }); continue; }
     if (!f.pedido && open.prs.some((x) => x.number === p.numero && String(x.repoName).toLowerCase() === String(p.repo).toLowerCase())) continue;
     asked.push({ root: `pedido:${key}`, repo: p.repo, numero: p.numero, identity: f.pedido ? identityOfRepo(p.repo, wip) : p.identity });
   }
@@ -1991,7 +2035,7 @@ async function askBoardPrs(board, wip, opts, problems, open = { prs: [] }) {
       const key = `${p.repo}#${p.numero}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      if (p.mergedAt) { answers.set(key, { pr: { state: 'merged', mergedAt: p.mergedAt } }); continue; }
+      if (p.mergedAt && Array.isArray(p.declara)) { answers.set(key, { pr: { state: 'merged', mergedAt: p.mergedAt, declara: p.declara } }); continue; }
       if (open.prs.some((x) => x.number === p.numero && String(x.repoName).toLowerCase() === String(p.repo).toLowerCase())) continue;
       asked.push({ root: `pedido:${key}`, repo: p.repo, numero: p.numero, identity: p.identity || identityOfRepo(p.repo, wip) });
     }
@@ -3082,4 +3126,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { harnessVersion, transcriptOf, answers, codexAgentThreads, workedAfterWait, hiddenCardsLine, otherProjectsOf, readOpenPrs, ownerWaitsOf, closedByPid,removeClosed, markRecipients, markClosedSessions, closedSessionLastAt, prsNamedIn, waitedPrsSaid, askWaitingPrs, tokensTxt, tokensCard, buildOffice, buildBoard, boardForecast, boardReadOf, boardLine, findTask, boardEditedNotice, syncBoardFromPhoto, page, importMap, moduleSource, collect, createEnvelopes, conversationOf, waysOfWorking, openFile, openLive, deskSlots, readSiteUrl, readQuietMinutes, plain, plainWhole, runningTests, cardPr, codexAgentsUnder, claudeAgentsActive, buildTables, rowPrsNow, namedPrsNow, declaredTasks, boardFacts, applyRowPrs, settleRowPrs, workCards, readTranscripts, readLastWrites, machineLoad, memoryCommand, MODULES, openStories };
+module.exports = { harnessVersion, transcriptOf, answers, codexAgentThreads, workedAfterWait, hiddenCardsLine, otherProjectsOf, readOpenPrs, ownerWaitsOf, closedByPid,removeClosed, markRecipients, markClosedSessions, closedSessionLastAt, prsNamedIn, waitedPrsSaid, askWaitingPrs, tokensTxt, tokensCard, buildOffice, buildBoard, boardForecast, boardReadOf, boardLine, findTask, boardEditedNotice, syncBoardFromPhoto, page, importMap, moduleSource, collect, createEnvelopes, conversationOf, waysOfWorking, openFile, openLive, deskSlots, readSiteUrl, readQuietMinutes, plain, plainWhole, runningTests, cardPr, codexAgentsUnder, claudeAgentsActive, buildTables, rowPrsNow, namedPrsNow, declaredTasks, boardFacts, applyRowPrs, settleRowPrs, askBoardPrs, workCards, readTranscripts, readLastWrites, machineLoad, memoryCommand, MODULES, openStories };

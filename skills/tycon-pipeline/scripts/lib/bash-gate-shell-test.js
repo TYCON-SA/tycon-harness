@@ -7,10 +7,13 @@
 // archivo de la copia cambiado antes (un parche de ejemplo que aplica) no se compara con main. Una prueba cambiada se
 // lee igual, y un guion de main que no es una prueba también: la firma de una copia (`run-base-controls.sh`) escribe
 // una constancia y la escribe sólo el instalado.
+// También: los guiones de shell del disco que corre un comando y sus renglones que lanzan otro guion, para el freno de
+// historias (T-940), que deja afuera la prueba revisada por la misma regla.
 const fs = require('fs');
 const path = require('path');
 const { igualAMainDelArbolPropio, palabras } = require('./bash-gate-words.js');
-const { tuberiasDelRenglon } = require('./bash-gate-commands.js');
+const { comandosAnidados, guionesDeShellEnDisco, tuberiasDelRenglon } = require('./bash-gate-commands.js');
+const { tramos } = require('./bash-gate-targets.js');
 
 // una prueba de shell, por su nombre (`x.test.sh`): la que tiene los bytes de main no se lee renglón por renglón
 const PRUEBA_DE_SHELL = /\.test\.sh$/i;
@@ -104,4 +107,39 @@ function pruebaRevisadaDe(cmd, cwd, sesion) {
   };
 }
 
-module.exports = { PRUEBA_DE_SHELL, pruebasQueSoloCorre, pruebaRevisadaDe };
+/**
+ * Los guiones de shell que ya están en el disco y el comando corre (`bash g.sh`, `. g.sh`, `./g.sh`), y los que ellos
+ * corren, hasta tres niveles: [{ archivo, texto, grande }]. El freno de historias mira sus renglones como comandos de la
+ * consola y los guiones de Node o Python que lanzan. La prueba de shell revisada no entra (sus renglones escriben en la
+ * casa que ella arma), pero sí los guiones que corre. Los del árbol instalado del arnés no cuentan.
+ */
+function guionesDeShellQueCorre(cmd, cwd, sesion = cwd, instalados = []) {
+  const revisada = pruebaRevisadaDe(cmd, cwd, sesion);
+  const out = [];
+  let pendientes = [cmd];
+  for (let hondo = 0; hondo < 3 && pendientes.length; hondo++) {
+    const siguientes = [];
+    for (const texto of pendientes) {
+      for (const g of guionesDeShellEnDisco(texto, [...new Set([cwd, sesion])], instalados)) {
+        if (!revisada(g.archivo)) out.push(g);
+        if (!g.grande) siguientes.push(g.texto);
+      }
+    }
+    pendientes = siguientes;
+  }
+  return out;
+}
+
+// el renglón que puede lanzar un guion de Node, Python, Perl o Ruby: por el intérprete o por la extensión
+const LANZA_GUION = /(?:^|[\s;&|(`$/])(?:node|nodejs|python[0-9.]*|perl|ruby|bun|deno|tsx|ts-node)(?=[\s;&|)`]|$)|\.(?:[cm]?[jt]s|py|rb|pl)\b/;
+
+/**
+ * Los renglones de esos guiones que pueden lanzar otro guion (`node ./w.js`), sin repetir: el freno los mira de a uno,
+ * como comandos sueltos. El guion entero tarda de 5 a 30 segundos en una prueba larga; de a uno, menos de medio.
+ * Límite: un guion nombrado con una variable que el guion de shell define antes no se resuelve.
+ */
+function renglonesQueLanzan(guiones) {
+  return [...new Set(guiones.filter((g) => !g.grande).flatMap((g) => comandosAnidados(g.texto).flatMap((sub) => tramos(sub))).filter((t) => LANZA_GUION.test(t)))];
+}
+
+module.exports = { PRUEBA_DE_SHELL, pruebasQueSoloCorre, pruebaRevisadaDe, guionesDeShellQueCorre, renglonesQueLanzan };

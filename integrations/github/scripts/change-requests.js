@@ -598,6 +598,13 @@ function leerPedido(args, ctx) {
   if (!p || typeof p !== 'object' || Number(p.number) !== n) return no('no_medido', `GitHub contestó el pedido #${n} sin forma`);
   const abierto = p.state === 'open';
   const cola = abierto ? enCola(ctx, [p]) : new Map();
+  // los mensajes de los commits, sólo de uno que entró (ya no cambian): ahí se lee qué fichas declara («Cierra: T-n»).
+  // null si GitHub no los dio: quien lee no lo toma por «no declara nada»
+  let commits = null;
+  if (p.merged_at) {
+    const c = todas(ctx, `repos/${repo}/pulls/${n}/commits`);
+    if (!c.problem) commits = c.value.map((x) => String((x && x.commit && x.commit.message) || ''));
+  }
   return {
     ok: true,
     value: {
@@ -611,6 +618,7 @@ function leerPedido(args, ctx) {
       // GitHub da `merge_commit_sha` también con el pedido abierto (el commit de prueba): sólo vale el de uno que entró
       mergeCommit: p.merged_at && /^[0-9a-f]{40}$/i.test(String(p.merge_commit_sha || '')) ? String(p.merge_commit_sha).toLowerCase() : null,
       title: String(p.title || ''),
+      commitMessages: commits,
       // la rama de origen; null si GitHub no la dio
       sourceBranch: p.head && typeof p.head.ref === 'string' && p.head.ref ? p.head.ref : null,
     },

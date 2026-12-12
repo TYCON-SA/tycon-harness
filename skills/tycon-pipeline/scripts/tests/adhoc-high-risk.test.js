@@ -32,6 +32,9 @@
  *       (T-872), una prueba (T-871) o un comentario (T-822); un choque resuelto a mano, una directiva o un cambio propio, sí
  *   T45-T47 (revisión de Fable) volver a lo de main lo revisado, una bandera del índice, un código con nombre de carpeta
  *       de pruebas o un repo sellado que ya no se mide siguen venciendo
+ *   T48-T50b la vuelta de choque: con un cambio propio fuera del choque (otro archivo o el mismo) pide la entera; la de
+ *           choque renueva las dos constancias y el guardado pasa; con el pase vencido por otra cosa, o salteado, renueva
+ *           sólo la de revisores
  *
  * stable-data: crea repos de git en carpetas temporales con commits propios; nunca toca el repo real.
  * Correr: node --test skills/tycon-pipeline/scripts/tests/adhoc-high-risk.test.js
@@ -1348,16 +1351,30 @@ test('T40 TraerMainSinChoque_EnUnArchivoDelCarril_NoVenceLasConstancias (T-872)'
   assert.ok(d2 && /faltan los revisores y el pase/.test(d2.texto || ''), JSON.stringify(d2));
 });
 
-test('T41 TraerMainConChoque_ResueltoAMano_VenceLasConstancias (T-872)', () => {
-  const c = carrilSellado('t41', 's41');
-  // main cambia el mismo renglón que la rama: choque
+/** Main cambia el mismo renglón que la rama y la rama lo trae: el choque se resuelve a mano y se commitea. */
+function choqueResuelto(c) {
   c.mainCambia(DIEZ.replace('const v0 = 0;', 'const v0 = 7;'));
   assert.ok(c.traerMain().choque);
   fs.writeFileSync(c.f, DIEZ.replace('const v0 = 0;', 'const v0 = 107;'));
   git(c.dir, 'add', '.');
   commitear(c.dir, 'choque resuelto');
+}
+const pideLaVueltaDeChoque = (d) => !!d && /falta revisar el choque con main resuelto a mano/.test(d.texto || '') && /advisors --adhoc --conflict/.test(d.texto || '');
+
+// 🔴 Falla con: el choque resuelto a mano vencía enteras las dos constancias y el freno pedía los revisores y el pase
+test('T41 TraerMainConChoque_ResueltoAMano_PideLaVueltaDeChoque (T-872, T-883)', () => {
+  const c = carrilSellado('t41', 's41');
+  choqueResuelto(c);
   const d = c.guardar();
-  assert.ok(d && /faltan los revisores y el pase/.test(d.texto || ''), JSON.stringify(d));
+  assert.ok(pideLaVueltaDeChoque(d), JSON.stringify(d));
+  // nombra el archivo y el renglón de lo resuelto, y no pide el pase
+  assert.match(d.texto, /src\/auth\/x\.ts \(renglones 1-1\)/);
+  assert.doesNotMatch(d.texto, /deep-review-gate/);
+  // la constancia sigue sin valer hasta que alguien mire lo resuelto
+  const a = leerCarril(c.state, 's41');
+  assert.strictEqual(adhocBase.constanciaVigente(a.revisores, a), false);
+  const e = adhocBase.estadoDeLaConstancia(a.revisores, a);
+  assert.deepStrictEqual(e.choques.map((x) => [x.f, x.renglones]), [['src/auth/x.ts', [{ desde: 1, hasta: 1 }]]]);
 });
 
 test('T42 UnaPruebaNueva_DespuesDeLaRevision_NoVenceLasConstancias (T-871)', () => {
@@ -1451,4 +1468,125 @@ test('T47 CodigoEnCarpetaDePruebas_YRepoSelladoSinMedir_Vencen (revisión de Fab
   // un carril sin ningún repo medido no da verde con una constancia sellada
   const a = leerCarril(c.state, 's47');
   assert.strictEqual(adhocBase.constanciaVigente(a.revisores, { rutas: [], bases: {} }), false);
+});
+
+// ── T48-T50: la vuelta de choque del camino corto (T-883) ───────────────────────────────────────────────────────────
+
+// 🔴 Falla con: con un choque, cualquier otro cambio propio también se daba por choque y pedía sólo la vuelta chica
+test('T48 ChoqueYCambioPropioFueraDelChoque_PideLaVueltaEntera (T-883)', () => {
+  const c = carrilSellado('t48', 's48');
+  choqueResuelto(c);
+  fs.writeFileSync(c.check, 'export const revisado = false;\n');
+  const d = c.guardar();
+  assert.ok(vence(d), JSON.stringify(d));
+  assert.ok(!pideLaVueltaDeChoque(d), d.texto);
+  // y la vuelta de choque se niega: lo propio fuera del choque pide la vuelta entera
+  const ctx = { home: c.home, sid: 's48', cwd: c.dir, env: { TYCON_GUIDES_DIR: path.resolve(SCRIPTS, '..', '..', '..') } };
+  const r = cli(PIPELINE, ['advisors', '--adhoc', '--conflict'], ctx);
+  assert.equal(r.status, 2, r.stdout);
+  assert.match(r.stderr, /no es sólo un choque con main resuelto a mano/);
+  // un cambio propio en el mismo archivo del choque, lejos de lo resuelto, tampoco es choque
+  const c2 = carrilSellado('t48b', 's48b');
+  choqueResuelto(c2);
+  fs.writeFileSync(c2.f, fs.readFileSync(c2.f, 'utf8').replace('const v6 = 6;', 'const v6 = 66;'));
+  git(c2.dir, 'add', '.');
+  commitear(c2.dir, 'otro cambio en el archivo del choque');
+  const d2 = c2.guardar();
+  assert.ok(vence(d2) && !pideLaVueltaDeChoque(d2), JSON.stringify(d2));
+});
+
+// 🔴 Falla con: no había forma de revisar sólo lo resuelto; la única salida eran los revisores enteros y otro pase
+test('T49 VueltaDeChoque_RenuevaLasDosConstancias_YElGuardadoPasa (T-883)', () => {
+  const c = carrilSellado('t49', 's49');
+  const ctx = { home: c.home, sid: 's49', cwd: c.dir, env: { TYCON_GUIDES_DIR: path.resolve(SCRIPTS, '..', '..', '..') } };
+  // sin choque, no hay nada que revisar
+  const sinChoque = cli(PIPELINE, ['advisors', '--adhoc', '--conflict'], ctx);
+  assert.equal(sinChoque.status, 2, sinChoque.stdout);
+  assert.match(sinChoque.stderr, /siguen valiendo/);
+  choqueResuelto(c);
+  const pase = leerCarril(c.state, 's49').pase;
+  const adv = cli(PIPELINE, ['advisors', '--adhoc', '--conflict'], ctx);
+  assert.equal(adv.status, 0, adv.stderr);
+  const set = JSON.parse(adv.stdout);
+  assert.equal(set.mode, 'conflict-round');
+  assert.ok(Array.isArray(set.all) && set.all.length > 0, adv.stdout);
+  assert.deepStrictEqual(set.files, [c.f]);
+  assert.match(set.nota, /src\/auth\/x\.ts \(renglones 1-1\)/);
+  assert.match(set.nota, /Renueva también la constancia del pase/);
+  const esperado = leerCarril(c.state, 's49').revisoresEsperados;
+  assert.deepStrictEqual(esperado.expected, set.all);
+  assert.equal(esperado.choque.pase, true);
+  // sin lanzar los revisores, no renueva nada
+  assert.equal(cli(PIPELINE, ['check-count', '--adhoc'], ctx).status, 2);
+  assert.ok(pideLaVueltaDeChoque(c.guardar()));
+  const runs = path.join(c.state, 'advisor-runs');
+  fs.mkdirSync(runs, { recursive: true });
+  const ts = new Date(Date.parse(esperado.desde) + 1000).toISOString();
+  fs.writeFileSync(path.join(runs, 's49.jsonl'), set.all.map((r) => JSON.stringify({ ts, advisor: r })).join('\n') + '\n');
+  const ok = cli(PIPELINE, ['check-count', '--adhoc'], ctx);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(JSON.parse(ok.stdout).renewsDeepReview, true);
+  const a = leerCarril(c.state, 's49');
+  assert.deepStrictEqual(a.revisores.vueltaDeChoque.archivos.map((x) => x.f), ['src/auth/x.ts']);
+  assert.deepStrictEqual(a.pase.vueltaDeChoque.archivos.map((x) => x.f), ['src/auth/x.ts']);
+  // el pase conserva lo suyo, con el sello nuevo
+  assert.equal(a.pase.confirmados, pase.confirmados);
+  assert.notDeepStrictEqual(a.pase.sello, pase.sello);
+  const d = c.guardar();
+  assert.ok(guarda(d), JSON.stringify(d));
+  // un cambio propio después de la vuelta de choque la vence, como siempre
+  fs.writeFileSync(c.f, fs.readFileSync(c.f, 'utf8').replace('const v5 = 5;', 'const v5 = 55;'));
+  assert.ok(vence(c.guardar()));
+});
+
+test('T50 VueltaDeChoque_ConElPaseVencidoPorOtraCosa_NoLoRenueva (T-883)', () => {
+  const c = carrilSellado('t50', 's50');
+  // un pase sin sello (de antes): no vale con otra huella, y la vuelta de choque no lo arregla
+  escribirCarril(c.state, 's50', { ...leerCarril(c.state, 's50'), pase: { huella: leerCarril(c.state, 's50').pase.huella, confirmados: 0 } });
+  choqueResuelto(c);
+  const d = c.guardar();
+  assert.ok(vence(d) && !pideLaVueltaDeChoque(d), JSON.stringify(d));
+  const ctx = { home: c.home, sid: 's50', cwd: c.dir, env: { TYCON_GUIDES_DIR: path.resolve(SCRIPTS, '..', '..', '..') } };
+  const adv = cli(PIPELINE, ['advisors', '--adhoc', '--conflict'], ctx);
+  assert.equal(adv.status, 0, adv.stderr);
+  const set = JSON.parse(adv.stdout);
+  assert.match(set.nota, /deep-review-gate --adhoc/);
+  const runs = path.join(c.state, 'advisor-runs');
+  fs.mkdirSync(runs, { recursive: true });
+  const ts = new Date(Date.parse(leerCarril(c.state, 's50').revisoresEsperados.desde) + 1000).toISOString();
+  fs.writeFileSync(path.join(runs, 's50.jsonl'), set.all.map((r) => JSON.stringify({ ts, advisor: r })).join('\n') + '\n');
+  const ok = cli(PIPELINE, ['check-count', '--adhoc'], ctx);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(JSON.parse(ok.stdout).renewsDeepReview, false);
+  const a = leerCarril(c.state, 's50');
+  assert.ok(a.revisores.vueltaDeChoque);
+  assert.equal(a.pase.vueltaDeChoque, undefined);
+  // los revisores valen; falta el pase entero
+  assert.ok(vence(c.guardar()));
+});
+
+// 🔴 Falla con: la vuelta de choque renovaba un pase salteado con firma, que es de lo que vio quien firmó
+test('T50b VueltaDeChoque_ConElPaseSalteado_NoLoRenueva (T-883, revisión de Fable)', () => {
+  const c = carrilSellado('t50b', 's50b');
+  const a0 = leerCarril(c.state, 's50b');
+  escribirCarril(c.state, 's50b', { ...a0, pase: { huella: a0.pase.huella, sello: a0.pase.sello, salteado: true, constancia: 'x', motivo: 'de prueba' } });
+  choqueResuelto(c);
+  const d = c.guardar();
+  assert.ok(vence(d) && !pideLaVueltaDeChoque(d), JSON.stringify(d));
+  const ctx = { home: c.home, sid: 's50b', cwd: c.dir, env: { TYCON_GUIDES_DIR: path.resolve(SCRIPTS, '..', '..', '..') } };
+  const adv = cli(PIPELINE, ['advisors', '--adhoc', '--conflict'], ctx);
+  assert.equal(adv.status, 0, adv.stderr);
+  assert.equal(leerCarril(c.state, 's50b').revisoresEsperados.choque.pase, false);
+  const set = JSON.parse(adv.stdout);
+  const runs = path.join(c.state, 'advisor-runs');
+  fs.mkdirSync(runs, { recursive: true });
+  const ts = new Date(Date.parse(leerCarril(c.state, 's50b').revisoresEsperados.desde) + 1000).toISOString();
+  fs.writeFileSync(path.join(runs, 's50b.jsonl'), set.all.map((r) => JSON.stringify({ ts, advisor: r })).join('\n') + '\n');
+  const ok = cli(PIPELINE, ['check-count', '--adhoc'], ctx);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(JSON.parse(ok.stdout).renewsDeepReview, false);
+  assert.equal(leerCarril(c.state, 's50b').pase.vueltaDeChoque, undefined);
+  // y una vuelta entera después borra el pedido de la de choque: su check-count no renueva el pase
+  assert.equal(cli(PIPELINE, ['advisors', '--adhoc'], ctx).status, 0);
+  assert.equal(leerCarril(c.state, 's50b').revisoresEsperados.choque, undefined);
 });

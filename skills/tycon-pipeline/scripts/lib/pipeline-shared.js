@@ -405,6 +405,7 @@ function parseArgs(argv) {
     else if (t === '--cost-tier') a.costTier = argv[++i];
     else if (t === '--trust-ran') a.trustRan = true;
     else if (t === '--adhoc') a.adhoc = true;
+    else if (t === '--conflict') a.conflicto = true;                  // advisors --adhoc: sólo el choque resuelto con main
     else if (t === '--reopen') a.reopen = true;                      // ado-mark-active: reabrir un pedido cerrado
     else if (t === '--assign-to') a.assignTo = argv[++i];            // ado-mark-active: con auto_assign, a quién
     else if (t === '--action-done') a.actionDone = nn(argv[++i], ''); // work-signal start: el id que devolvió la herramienta
