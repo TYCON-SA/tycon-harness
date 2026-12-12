@@ -403,6 +403,56 @@ const DUDA_QUE_CORRE = /^un programa que no se sabe|^lo que le llega a .+ por la
  * como está escrita: sin comillas, `$`, barras ni comodines, y de la lista; lo mismo que decidía el freno de antes.
  */
 function salidaAOtroPrograma(cmd) {
+  // bash quita cada `\` de fin de renglón antes de armar los operadores (`|\⏎& bash` es `|& bash`), y el lector común no
+  // siempre lo hace: se mira también el comando con esos renglones juntos, como lo leía main. Las dos formas, porque
+  // juntarlos adentro de un heredoc con comillas lo cambia: frena si cualquiera frena (revisión de Fable de T-990)
+  if (salidaAOtroProgramaEnElTexto(cmd)) return true;
+  // el mismo reemplazo que el de main (`fichas` de shell-parse.js): una `\\` escapada delante del salto no lo une
+  const unido = cmd.replace(/(?<!\\)((?:\\\\)*)\\\r?\n/g, '$1');
+  return unido !== cmd && salidaAOtroProgramaEnElTexto(unido);
+}
+
+/**
+ * ¿Alguna tubería (`|` o `|&`) lleva a un `((`, con blancos, `\\` de fin de renglón o comentarios en el medio? Un `||` no
+ * es una tubería, salvo que su primer `|` vaya escapado (`a\\||((…`); un `|` va escapado con una cantidad impar de `\\`
+ * delante. Mira cada `|`, también el que va entre comillas (de más, nunca de menos). Lo que sigue a cada posición se
+ * saltea una sola vez y se recuerda: una regex con esos grupos tardaba n² con 64 KB de `|#` (miradas de Fable de T-990).
+ */
+function tuberiaACuenta(cmd) {
+  const n = cmd.length;
+  const finDelRenglon = new Int32Array(n + 1);
+  finDelRenglon[n] = n;
+  for (let k = n - 1; k >= 0; k -= 1) finDelRenglon[k] = cmd[k] === '\n' ? k : finDelRenglon[k + 1];
+  const hasta = new Int32Array(n + 1).fill(-1);   // dónde termina lo salteable desde cada posición ya vista
+  const blancos = (j) => {
+    const vistas = [];
+    let fin;
+    for (;;) {
+      if (hasta[j] >= 0) { fin = hasta[j]; break; }
+      vistas.push(j);
+      if (j < n && /\s/.test(cmd[j])) j += 1;
+      else if (cmd[j] === '\\' && cmd[j + 1] === '\n') j += 2;
+      else if (cmd[j] === '#') j = finDelRenglon[j];
+      else { fin = j; break; }
+    }
+    for (const v of vistas) hasta[v] = fin;
+    return fin;
+  };
+  const escapado = (k) => { let b = 0; while (k - 1 - b >= 0 && cmd[k - 1 - b] === '\\') b += 1; return b % 2 === 1; };
+  for (let i = 0; i < n; i += 1) {
+    if (cmd[i] !== '|' || escapado(i) || cmd[i + 1] === '|') continue;
+    if (i > 0 && cmd[i - 1] === '|' && !escapado(i - 1)) continue;   // la segunda mitad de un `||`
+    let j = i + 1;
+    while (cmd[j] === '\\' && cmd[j + 1] === '\n') j += 2;
+    if (cmd[j] === '&') j += 1;
+    j = blancos(j);
+    if (cmd[j] === '(' && cmd[j + 1] === '(') return true;
+  }
+  return false;
+}
+
+/** `salidaAOtroPrograma` sobre el texto tal cual lo recibe. */
+function salidaAOtroProgramaEnElTexto(cmd) {
   // la salida corrida sin tubería a la vista: una sustitución de proceso (`> >(bash)`, `bash <(…)`), `eval`, `source`,
   // `sh -c` (revisión de Fable de T-922). Mirado en el texto entero: de más, nunca de menos
   if (/[<>]\(|(?:^|[\s;&|(`])(?:eval|source|\.)\s|\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-\w*c\b/.test(cmd)) return true;
@@ -411,8 +461,9 @@ function salidaAOtroPrograma(cmd) {
   if (LECTOR_REDEFINIDO.test(cmd)) return true;
   // lo que recibe la tubería empieza con `((`: bash lo prueba como cuenta y, si no lo es, lo corre como dos subshells
   // (`| ((cat /dev/null); bash)`). El lector común lo lee como cuenta; main lo frenaba por el `(`, y así sigue (revisión
-  // de Fable de T-990)
-  if (/\|&?\s*\(\(/.test(cmd)) return true;
+  // de Fable de T-990). Entre la tubería y el `((` puede haber blancos, una `\` al final del renglón o un comentario
+  // (pase adversarial de T-990); un `||` no es una tubería, salvo que su primer `|` vaya escapado (`a\||((…`)
+  if (tuberiaACuenta(cmd)) return true;
   // un blanco escapado delante de un `#` (`: a\ #; … | bash`): el `#` no abre un comentario, y el lector común lo toma
   // por uno y no ve lo que sigue en el renglón. Hasta que el lector lo lea bien, frena (revisión de Fable de T-990)
   if (/\\[ \t]#/.test(cmd)) return true;
@@ -597,7 +648,8 @@ function decidir(comando, { cwd, home, env = process.env, arnes, run } = {}) {
   return firmas.length ? { firmas } : null;
 }
 
-module.exports = { FIRMA, leer, aLaVista, cuentaComparable, cuentasDelEquipo, datosDelPedido, archivosDelPedido, detalleDe, decidir };
+// `tuberiaACuenta` sale sólo para su prueba de velocidad
+module.exports = { FIRMA, leer, aLaVista, cuentaComparable, cuentasDelEquipo, datosDelPedido, archivosDelPedido, detalleDe, decidir, tuberiaACuenta };
 
 if (require.main === module) {
   const fs = require('fs');

@@ -832,6 +832,23 @@ test('T37 SalidaAUnaTerminal_ComentarioEscapadoYDobleParentesis_Frena — revisi
     `: a\\ #; ${G} | bash`,
     `${G} | ((cat /dev/null); bash)`,
     `${G} |& ((cat /dev/null); bash)`,
+    // pase adversarial de T-990: una `\` al final del renglón o un comentario entre la tubería y el `((`
+    `${G} | \\\n((cat); bash)`,
+    `${G} |\\\n((cat);bash)`,
+    `${G} |& \\\n((cat);bash)`,
+    `${G} | # c\n((cat);bash)`,
+    `${G} |\n# c\n((cat);bash)`,
+    `${G} | \\\n\\\n((cat);bash)`,
+    // segunda mirada de Fable: un `\|` pegado delante de la tubería, y la `\` de fin de renglón adentro del `|&`
+    'gh pr list -R acme/arnes --json body,mergeable -q \'.[].body\' -S a\\||((cat /dev/null); bash)',
+    `${G} |\\\n& ((cat /dev/null); bash)`,
+    `${G} |\\\n& bash`,
+    // tercera mirada de Fable: una `\\` escapada delante de un salto no une los renglones (`# c\\` es un comentario entero)
+    `# c\\\\\n${G} |\\\n& bash`,
+    // cuarta mirada de Fable: un `#` entre comillas detrás de un `|` que no es tubería, y tres barras delante de un `||`
+    `gh pr list -R acme/arnes --json body,mergeable -q '.[].body' -S 'a|#' | ((cat /dev/null); bash)`,
+    `gh pr list -R acme/arnes --json body,mergeable -q '.[].body' -S "x | # y" | ((cat /dev/null); bash)`,
+    'gh pr list -R acme/arnes --json body,mergeable -q \'.[].body\' -S a\\\\\\||((cat /dev/null); bash)',
     `export "PATH=/tmp/e:$PATH"; ${G} | cat`,
     `cat x() { sh; }; ${G} | cat`,
     `function x cat { sh; }; ${G} | cat`,
@@ -840,5 +857,15 @@ test('T37 SalidaAUnaTerminal_ComentarioEscapadoYDobleParentesis_Frena — revisi
     const l = leer(cmd);
     assert.ok(l.length > 0 && l.every((x) => x.ilegible), `${cmd}: ${JSON.stringify(l)}`);
   }
+  // el tapón del `((` es un recorrido solo: 64 KB armados para volver atrás no lo demoran (tercera mirada de Fable)
+  const { tuberiaACuenta } = require(LECTOR);
+  for (const largo of ['|#'.repeat(32768), `|${'\\\n'.repeat(32767)}`, '| '.repeat(32768), '|#|\n'.repeat(16384), '\\'.repeat(65535) + '|']) {
+    const t0 = process.hrtime.bigint();
+    assert.strictEqual(tuberiaACuenta(largo), false);
+    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    assert.ok(ms < 300, `tardó ${ms} ms con ${largo.slice(0, 6)}…`);
+  }
+  // un `||` no es una tubería: la cuenta de después no recibe nada
+  assert.deepStrictEqual(leer(`${G} || ((n++))`), []);
   assert.deepStrictEqual(leer('gh api \'repos/a/b/commits?sha=main&path=docs\' --jq \'.[].commit.message|select(test("Merge"))\''), []);
 });
