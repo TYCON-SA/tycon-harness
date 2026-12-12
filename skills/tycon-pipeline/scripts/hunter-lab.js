@@ -530,7 +530,7 @@ function probar(p, { out, cwd = null, timeoutS = TOPE_S, comando = [], sonda = f
   }
   const carpeta = path.resolve(rutaNativa(out, ctx));
   if (!carpetaDePrueba(carpeta, lab, ctx.platform || process.platform)) {
-    return { error: `--out ${out} no es una carpeta de prueba: va adentro del laboratorio o en tu carpeta de prueba del pase (<repo>/.advisors/pipeline-runs/<ejecución>/step-05b-probes/<carpeta>)` };
+    return { error: `--out ${out} no es una carpeta de prueba: va a tu carpeta de prueba del pase (<repo>/.advisors/pipeline-runs/<ejecución>/step-05b-probes/<carpeta>); una de adentro del laboratorio también se acepta, pero \`clear\` la borra y no cuenta para la lente` };
   }
   try { fs.mkdirSync(carpeta, { recursive: true }); } catch (e) { return { error: `no pude crear ${out}: ${e.message}` }; }
   const env = { ...sinGitAjeno(process.env), HOME: lab.casa, USERPROFILE: lab.casa, TYCON_HOME: '', [VIGILANTE]: '1' };
@@ -564,7 +564,9 @@ function probar(p, { out, cwd = null, timeoutS = TOPE_S, comando = [], sonda = f
     // con su salto de línea adelante si el archivo quedó a medio escribir: un renglón roto no arruina al siguiente
     fs.appendFileSync(path.join(carpeta, RUNS), `${terminaSinSalto(path.join(carpeta, RUNS)) ? '\n' : ''}${JSON.stringify(corrida)}\n`);
   } catch (e) { return { error: `no pude guardar la evidencia en ${out}: ${e.message}` }; }
-  return { ...corrida, salida, archivoConteo: path.join(carpeta, CONTEO), archivoSalida: path.join(carpeta, SALIDA), archivoRuns: path.join(carpeta, RUNS) };
+  // adentro del laboratorio se registra, pero `clear` lo borra y el pase no lo lee: se dice, para que no sea una sorpresa
+  const enElLab = (() => { const d = path.relative(lab.dir, rutaReal(carpeta) || carpeta); return !!d && !sale(d); })();
+  return { ...corrida, salida, enElLab, archivoConteo: path.join(carpeta, CONTEO), archivoSalida: path.join(carpeta, SALIDA), archivoRuns: path.join(carpeta, RUNS) };
 }
 
 /** ¿El archivo existe, tiene algo y su último renglón no está terminado? */
@@ -647,7 +649,7 @@ function main(argv) {
     // cortado, la misma línea dice cómo seguir: un archivo de pruebas entero puede pasar del tope; la pista va en la última
     // línea, que es la que queda a la vista detrás de un `| tail`
     const pista = r.cortado ? ' · filtrá por nombre de prueba (en node, `--test-name-pattern`); si necesitás más tiempo, `--timeout-s N` con el comando en segundo plano' : '';
-    process.stdout.write(`hunter-lab: ${cuantas} · salida ${r.codigo}${r.cortado ? ' (cortado por el tope)' : ''} · ${sonda ? 'registro' : 'conteo'} en ${conBarras(sonda ? r.archivoRuns : r.archivoConteo)}${pista}\n`);
+    process.stdout.write(`hunter-lab: ${cuantas} · salida ${r.codigo}${r.cortado ? ' (cortado por el tope)' : ''} · ${sonda ? 'registro' : 'conteo'} en ${conBarras(sonda ? r.archivoRuns : r.archivoConteo)}${pista}${r.enElLab ? ' · el registro quedó adentro del laboratorio: `clear` lo borra y no cuenta para tu lente (va a tu carpeta de prueba del pase)' : ''}\n`);
     if (!sonda && r.codigo === 0 && r.pruebas === 0) return 1;
     return r.codigo;
   }

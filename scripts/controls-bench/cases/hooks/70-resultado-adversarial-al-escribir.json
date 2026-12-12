@@ -116,11 +116,17 @@
      "type": "must-not-block",
      "__nota": "Las seis lentes con su carpeta y su COMO-SE-CORRIO.txt se escriben.",
      "files": {
+      "run/step-05b-probes/caza-traversal-completeness/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-traversal-completeness/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-determinism-ordering/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-determinism-ordering/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-false-negative-classification/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-false-negative-classification/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-false-positive-edge/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-false-positive-edge/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-algorithmic-correctness/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-algorithmic-correctness/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-integration-contracts/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-integration-contracts/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n"
      },
      "stdin": {

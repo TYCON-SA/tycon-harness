@@ -421,7 +421,9 @@ function anotarPaseDelCarril({ confirmados, marker, flag }) {
   if (!ab.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no sirve de constancia. Reintentá.');
   // el pase miró el código con la huella que trae su resultado: sin hallazgos, si el código cambió después, la constancia
   // diría «revisado» de algo que ningún cazador miró. Con hallazgos el cambio es el arreglo, y se anota como siempre
-  const delPase = crudo && typeof crudo.huella_del_carril === 'string' && /^[0-9a-f]{16,}$/.test(crudo.huella_del_carril) ? crudo.huella_del_carril : null;
+  // la del resultado; si no la trae (args armados a mano), la que anotó el lanzamiento en el carril
+  const huellaValida = (x) => (typeof x === 'string' && /^[0-9a-f]{16,}$/.test(x) ? x : null);
+  const delPase = huellaValida(crudo && crudo.huella_del_carril) || huellaValida(a.paseLanzado && a.paseLanzado.huella);
   if (confirmados === 0 && delPase && delPase !== huella) {
     salir('el código del carril cambió después del pase: lo que miraron los cazadores no es lo de ahora. Pedí los args de nuevo '
       + `(${homeCommand(pipelineRel('scripts/marker.js'))} freeze-adversarial --adhoc), relanzá el pase y anotá su resultado — no se anotó nada.`);

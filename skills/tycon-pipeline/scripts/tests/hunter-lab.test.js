@@ -687,3 +687,25 @@ test('T28 New_BarreLosViejos — más de 12 h sin cambios se borra; el que traba
   // con el reloj de verdad, nada de lo recién armado es viejo
   assert.deepEqual(lab.barrerViejos(ctx).borrados, []);
 });
+
+// U4 de la revisión de Fable
+// 🔴 Falla con: un registro adentro del laboratorio, que `clear` borra y que el pase no lee, aceptado sin avisar; y el
+// error de `--out` que ofrece justamente esa carpeta al cazador.
+test('T-820 OutAdentroDelLaboratorio_LoAvisa — la última línea dice que no cuenta; la carpeta del pase, no', () => {
+  const { src } = corral();
+  const dirLab = JSON.parse(spawnSync(process.execPath, [LAB_JS, 'new', '--from', src], { encoding: 'utf8' }).stdout).lab;
+  try {
+    const correr = (out) => spawnSync(process.execPath, [LAB_JS, 'probe', dirLab, '--out', out, '--', process.execPath, '-e', 'console.log("vi algo")'], { encoding: 'utf8' });
+    const adentro = correr(path.join(dirLab, 'mi-prueba'));
+    assert.equal(adentro.status, 0, adentro.stderr);
+    assert.match(adentro.stdout.trim().split('\n').pop(), /adentro del laboratorio: `clear` lo borra y no cuenta para tu lente/);
+    const delPase = correr(cazaDir());
+    assert.doesNotMatch(delPase.stdout, /adentro del laboratorio/);
+    const mal = correr(tmp('hunter-lab-suelta-'));
+    assert.equal(mal.status, 2);
+    assert.match(mal.stderr, /va a tu carpeta de prueba del pase/);
+    assert.doesNotMatch(mal.stderr, /va adentro del laboratorio/);
+  } finally {
+    fs.rmSync(dirLab, { recursive: true, force: true });
+  }
+});

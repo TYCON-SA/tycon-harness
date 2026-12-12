@@ -504,7 +504,8 @@ test('T8 Advisors_y_DeepReviewGate_ConAdhoc — @story-8.174 @ac-7', () => {
   const SEIS = require(path.join(SCRIPTS, 'lib', 'adversarial-verdict.js')).LENTES_DEL_PASE;
   const caza = (dir, l) => path.join(dir, 'step-05b-probes', `caza-${l}`);
   const lentesDe = (dir) => SEIS.map((l) => ({ lens: l, estado: 'medida', count: 0, probe_dir: caza(dir, l) }));
-  const guardarPruebas = (dir) => { for (const l of SEIS) { fs.mkdirSync(caza(dir, l), { recursive: true }); fs.writeFileSync(path.join(caza(dir, l), 'COMO-SE-CORRIO.txt'), 'cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n'); } };
+  const guardarPruebas = (dir) => { for (const l of SEIS) { fs.mkdirSync(caza(dir, l), { recursive: true }); fs.writeFileSync(path.join(caza(dir, l), 'COMO-SE-CORRIO.txt'), 'cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n'); fs.writeFileSync(path.join(caza(dir, l), 'probe.js.txt'), 'assert.deepEqual(recorrer([]), []) // la sonda\n'); } };
+  // una lente limpia no cuenta con la nota sola (decisión B de la familia E): la sonda que corrió el cazador
   fs.writeFileSync(res, JSON.stringify({ confirmed: [], lentes: lentesDe(raiz), detalle: [] }));
   const sinPrueba = cli(MARKER, ['mark-adversarial-result', '0', '--adhoc', '--result', res, '--model', 'sonnet'], ctx);
   assert.equal(sinPrueba.status, 2, sinPrueba.stdout);

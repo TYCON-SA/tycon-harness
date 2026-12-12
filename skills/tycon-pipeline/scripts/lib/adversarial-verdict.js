@@ -179,8 +179,8 @@ function bytesSinBlancos(archivo) {
  * Por qué una lente que el guion dio por medida no cuenta, o null si cuenta. Toda lente medida, con hallazgos o sin
  * ellos, tiene su prueba en `<carpeta del resultado>/step-05b-probes/caza-<lente>`, con un `COMO-SE-CORRIO.txt` de al
  * menos CONSTANCIA_MINIMA_BYTES y no anterior a `desde`: un hallazgo, refutado o confirmado, no reemplaza la búsqueda.
- * Una con hallazgos además trae en `detalle` exactamente esos hallazgos. Una limpia, o una que dice que algo le quedó sin
- * cubrir, necesita además algo corrido en este pase (`corrioAlgo`): la nota sola es la palabra del cazador. Se garantiza
+ * Una con hallazgos además trae en `detalle` exactamente esos hallazgos. Una limpia necesita además algo corrido en este
+ * pase (`corrioAlgo`): la nota sola es la palabra del cazador. Se garantiza
  * que la prueba exista, sea de este pase, tenga algo escrito y se pueda abrir; qué dice no se juzga.
  */
 function motivoDeLente(l, { detalle, resultado, repo, desde }) {
@@ -256,12 +256,12 @@ const NOMBRE_DEL_LABORATORIO = (() => {
 
 /**
  * ¿Una corrida del registro prueba que se corrió algo? Entera, de este pase, con una prueba o más, o una sonda que mostró
- * algo. Una de `test` cuyo conteo no se reconoce (`pruebas: null`, una suite de shell) vale como una sonda; la de cero
- * pruebas, no. El 127 es «el comando no existe».
+ * algo. Una de `test` cuyo conteo no se reconoce (`pruebas: null`, una suite de shell) vale si salió 0 y mostró algo: en
+ * rojo puede no haber corrido nada («Cannot find module»). La de cero pruebas, no. El 127 es «el comando no existe».
  */
 function corridaQueCuenta(c, piso) {
   if (c.cortado || !desdeElPiso(Date.parse(c.at), piso)) return false;
-  if (c.kind === 'test' && Number.isInteger(c.pruebas)) return c.pruebas >= 1;
+  if (c.kind === 'test') return Number.isInteger(c.pruebas) ? c.pruebas >= 1 : !!c.mostro && c.codigo === 0;
   return !!c.mostro && c.codigo !== 127;
 }
 
@@ -310,6 +310,11 @@ function corrioAlgo(carpeta, piso, { soloRegistro = false } = {}) {
 function lenteSegunLoCorrido(l, ctx) {
   const dijo = l && l.estado === 'sin-medir' ? textoDelCazador(l.dijo_sin_medir) : null;
   if (!dijo) return l;
+  // la decisión A sube sólo con algo corrido en este pase, con hallazgos o sin ellos: `motivoDeLente` lo pide nada más
+  // a la lente limpia, así que acá se mira aparte
+  if (!ctx.resultado || typeof l.lens !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(l.lens) || l.lens.includes('..')) return l;
+  const carpeta = path.join(path.dirname(ctx.resultado), 'step-05b-probes', `caza-${l.lens}`);
+  if (!corrioAlgo(carpeta, pisoDeLaLente(l, pisoDelPase(ctx.resultado, ctx.desde)), { soloRegistro: l.corridas === 0 })) return l;
   const otra = textoNoCubierto(l);
   const medida = { ...l, estado: 'medida', no_cubierto: textoDelCazador(otra && otra !== dijo ? `${dijo}; ${otra}` : dijo) };
   delete medida.motivo;

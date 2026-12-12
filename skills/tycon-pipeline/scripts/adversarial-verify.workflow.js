@@ -128,7 +128,8 @@ prueba es la del pase (abajo), NUNCA una de adentro del laboratorio: \`clear\` l
 \`test\` guarda la salida entera y el conteo en <tu carpeta de prueba>/conteo-de-las-pruebas.json y lo repite en su última
 línea. CUÁNTAS PRUEBAS CORRIERON LO DICE ESE ARCHIVO, no lo que ves en la salida: un \`| tail\` o un \`| grep\` tuyo la
 recorta. Corta a los 100 s con la salida guardada (salida 124): partí la prueba antes que perderla.
-Al terminar, con tu resultado ya escrito y sin nada tuyo corriendo adentro, borrá cada laboratorio que armaste (con
+Al terminar, con tu resultado ya escrito, tus guiones copiados a tu carpeta de prueba (lo que quede adentro se pierde) y
+sin nada tuyo corriendo adentro, borrá cada laboratorio que armaste (con
 dependencias ocupa gigas), nombrándolo por su carpeta, la que imprimió \`new\`:
   ${LAB_CMD} clear <laboratorio>` : ''
 

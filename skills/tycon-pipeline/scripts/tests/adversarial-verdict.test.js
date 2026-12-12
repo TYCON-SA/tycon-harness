@@ -359,6 +359,8 @@ test('T-820 SuiteSinConteoConocido_CuentaComoSonda @T-820', () => {
   assert.deepEqual(con({ pruebas: null, mostro: false }), [k]);
   assert.deepEqual(con({ pruebas: 0, mostro: true }), [k]);
   assert.deepEqual(con({ pruebas: null, mostro: true, codigo: 127 }), [k]);
+  // (A4) sin conteo y en rojo: «Cannot find module» no prueba que corrió algo
+  assert.deepEqual(con({ pruebas: null, mostro: true, codigo: 1 }), [k]);
 });
 
 // 🔴 Falla con (H6): una segunda nota, o el .DS_Store que deja Finder, contados como sonda guardada; y una sonda de
@@ -419,8 +421,19 @@ test('T-820 ElCierreSubeLaLenteDelResultadoCrudo @T-820', () => {
   assert.deepEqual(sin.lentes_sin_medir, [k]);
 });
 
-// El relleno de la caja y el del disco siguen siendo el mismo
-test('T-820 ElRellenoSigueIgualEnLasDosCopias @T-820', () => {
-  const copia = (f) => /^const RELLENO = (.+);$/m.exec(fs.readFileSync(f, 'utf8'))[1];
-  assert.equal(copia(GUION), copia(VERDICT));
+
+// 🔴 Falla con (revisión de Fable, A1): una lente con un hallazgo cuyo cazador dice que no midió, sin nada corrido, subida
+// a medida: la decisión A pide registro de algo corrido en este pase, con hallazgos o sin ellos.
+test('T-820 ConHallazgo_DijoQueNoMidioYNoCorrioNada_SinMedir @T-820', () => {
+  const k = LENTES[0].key;
+  const dijo = (poner) => medirLaPrimera('advF-a1-', (d, _dir, obj) => {
+    poner(d);
+    Object.assign(obj.lentes[0], { estado: 'sin-medir', count: 1, corridas: 0, motivo: 'su cazador dijo que no midió: no me dejó correr', dijo_sin_medir: 'no me dejó correr' });
+    obj.detalle = [{ lens: k, estado: 'refutado', texto: 'un hallazgo de leer el diff' }];
+  });
+  assert.deepEqual(dijo(() => {}).lentes_sin_medir, [k]);
+  // un guion guardado no alcanza si dijo que no corrió nada
+  assert.deepEqual(dijo((d) => fs.writeFileSync(path.join(d, 'probe.js.txt'), 'assert.equal(f([]), 0)\n')).lentes_sin_medir, [k]);
+  // con registro del laboratorio, sube
+  assert.deepEqual(dijo((d) => fs.writeFileSync(path.join(d, 'runs.jsonl'), renglon({ pruebas: 2 }))).lentes_sin_medir, []);
 });

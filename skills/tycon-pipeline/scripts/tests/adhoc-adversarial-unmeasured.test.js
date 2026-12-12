@@ -205,6 +205,10 @@ test('T5 Anotar_CaminoCorto_ElCodigoCambioDespuesDelPase (T-753) — sin hallazg
   const tarde = correr('mark-adversarial-result', '0', '--adhoc', '--result', escribir(args.huella_del_carril));
   assert.equal(tarde.status, 2, tarde.stdout + tarde.stderr);
   assert.match(tarde.stderr, /cambió después del pase/);
+  // (A6) el resultado sin huella (args armados a mano): compara con la que anotó el lanzamiento en el carril
+  const sinHuella = correr('mark-adversarial-result', '0', '--adhoc', '--result', escribir(undefined));
+  assert.equal(sinHuella.status, 2, sinHuella.stdout + sinHuella.stderr);
+  assert.match(sinHuella.stderr, /cambió después del pase/);
   // sobre el código de ahora, con el pase corrido otra vez, se anota
   const ahora = JSON.parse(correr('freeze-adversarial', '--adhoc').stdout).huella_del_carril;
   assert.notEqual(ahora, args.huella_del_carril);
