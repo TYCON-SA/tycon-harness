@@ -106,9 +106,7 @@ function argsDelPaseDelCarril(marker) {
   const ft = require('./frozen-tree.js');
   const { raizDe } = require('./adhoc-list.js');
   const raices = [...new Set([...(a.files || []), ...(a.allowedFiles || [])].map(raizDe).filter(Boolean))].sort();
-  if (!a.paseLanzado || a.paseLanzado.huella !== huella) {
-    io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), paseLanzado: { huella, at: nowIso() } });
-  }
+  io.anotarPaseLanzado(STATE_DIR, estado.SID, huella, nowIso());
   process.stdout.write(JSON.stringify({ repos: raices.map((repo) => ({ repo, ...ft.baseDelPase(repo) })), laboratorio: rutaDelLaboratorio(), huella_del_carril: huella }, null, 2) + '\n');
 }
 

@@ -682,9 +682,7 @@ const passIsStale = (since, now) => { const at = Date.parse(since); return !(Num
  * la fila y el turno que da la coordinadora lo usan para no decir «esperá al pase» de un pase que ya no frena.
  */
 function passBlockingTurn({ home, env, now }) {
-  try {
-    return heavyPassesInFlight({ home, env, now, includeOwn: true }).passes.find((p) => !p.stale && !p.uncertain) || null;
-  } catch (_) { return null; }
+  try { return require('./heavy-turn.js').turnView({ home, env, now }).pass; } catch (_) { return null; }
 }
 
 /**
@@ -1174,7 +1172,7 @@ function status(opts = {}) {
   try {
     const HT = require('./heavy-turn.js');
     const rv = HT.lastReserve({ home, now });
-    if (rv) turnReserve = { at: rv.at, what: label(rv.what), sid: rv.sid || null, session: rv.session ? label(rv.session) : null, to: rv.to || null, toSession: rv.toSession ? label(rv.toSession) : null, inForce: rv.inForce, venceAt: rv.venceAt, vencio: rv.vencio, ownerAlive: aliveSids.has(String(rv.to || rv.sid)) };
+    if (rv) turnReserve = { at: rv.at, what: label(rv.what), sid: rv.sid || null, session: rv.session ? label(rv.session) : null, to: rv.to || null, toSession: rv.toSession ? label(rv.toSession) : null, inForce: rv.inForce, venceAt: rv.venceAt, vencio: rv.vencio, ownerAlive: aliveSids.has(String(HT.reserveOwner(rv))) };
     const g = HT.lastGrant({ home, now });
     if (g) turnGrant = { to: g.to, toSession: nameOf(g.to), at: g.at, inForce: g.inForce, venceAt: g.at + HT.GRANT_MS };
   } catch (e) { problems.push(`la reserva y el «arrancá» del turno (${e.message})`); }
@@ -1212,8 +1210,8 @@ function status(opts = {}) {
     // la hora quieta de una con prioridad cuenta sólo con el turno pesado libre para ella: esperar a otra no le cuenta
     const ocupadoPara = (sid) => suites.length > 0 || gates.length > 0
       || flights.some((a) => a.sid !== sid && !passIsStale(a.since, now))
-      || Boolean(turnReserve && turnReserve.inForce && (turnReserve.to || turnReserve.sid) !== sid)
-      || Boolean(turnGrant && turnGrant.inForce && turnGrant.to !== sid);
+      || Boolean(turnReserve && turnReserve.inForce && !require('./heavy-turn.js').ownsReserve(turnReserve, sid))
+      || Boolean(turnGrant && turnGrant.inForce && require('./heavy-turn.js').grantRelation(turnGrant, sid) !== 'for');
     try { priorityQuietClock(home, now, passWaiting.filter((p) => priorities[p.sid]), ocupadoPara); } catch (e) { priorityProblems.push(`desde cuándo el turno está libre para las que esperan su pase (${label(e.code || e.message, 120)})`); }
   }
   return {
@@ -1256,7 +1254,7 @@ function turnQueue(s, sid, grant) {
   }
   if (Object.keys(pr).length) queue = WPL().order(queue, (x) => pr[x.sid]);
   if (grant && !grant.inForce) {
-    const late = queue.findIndex((x) => x.sid === grant.to);
+    const late = queue.findIndex((x) => require('./heavy-turn.js').grantRelation(grant, x.sid) === 'for');
     if (late >= 0 && queue.length > 1) queue.push(...queue.splice(late, 1));
   }
   return queue;
@@ -1340,7 +1338,7 @@ function priorityPassAhead(opts, me) {
   const pr = s.priorities || {};
   // la que tiene el turno reservado a su nombre lo usa: nadie la frena
   const rv = s.turnReserve;
-  if (me && rv && rv.inForce && (rv.to || rv.sid) === me) return null;
+  if (me && rv && rv.inForce && require('./heavy-turn.js').ownsReserve(rv, me)) return null;
   // quien pregunta compite por la hora de su elección. Si está entre las quietas, en su lugar de la fila (un empate se
   // resuelve igual que en la fila de la coordinadora); si está trabajando, al final
   const propia = me ? WPL().ofSession({ casa: home, sid: me, now }) : null;
@@ -3233,18 +3231,19 @@ function capNotice(opts = {}) {
   // la reserva que venció sin soltarse frena el turno hasta que la coordinadora decida (@T-580)
   // a una sesión cerrada no hay a quién avisarle: se suelta (@T-693)
   if (s.turnReserve && !s.turnReserve.inForce) lines.push(`Coordinación: la reserva del turno ${reserveText(s.turnReserve)}; ${s.turnReserve.ownerAlive === false ? 'su sesión se cerró: soltala (heavy-turn.js release --reserve).' : `avisale a ${reserveWho(s.turnReserve)} que ya no lo tiene.`}`);
-  const given = grant && grant.inForce ? (s.suiteWaiting.find((x) => x.sid === grant.to) || { session: label(String(grant.to).slice(0, 8)) }) : null;
+  const given = grant && grant.inForce ? (s.suiteWaiting.find((x) => require('./heavy-turn.js').grantRelation(grant, x.sid) === 'for') || { session: label(String(grant.to).slice(0, 8)) }) : null;
   // con la reserva escrita de otra sesión, ni el «arrancá» ni otra reserva sirven: `reserve` no la pisa sin --replace (T-693)
   const rsv = s.turnReserve;
   // la de una sesión ya cerrada nadie la va a soltar: la suelta la coordinadora
-  const arranca = (w) => (rsv && (rsv.to || rsv.sid) !== w.sid
+  const owns = (r, sid) => require('./heavy-turn.js').ownsReserve(r, sid);
+  const arranca = (w) => (rsv && !owns(rsv, w.sid)
     ? (rsv.ownerAlive === false
       ? `la reserva del turno para «${rsv.what}» es de ${reserveWho(rsv)}, cuya sesión se cerró: soltala (heavy-turn.js release --reserve) y sigue ${w.session}`
       : `el turno está reservado para «${rsv.what}» de ${reserveWho(rsv)}${rsv.inForce ? ` hasta las ${hhmm(rsv.venceAt)}` : ' (venció sin soltarse)'}: cuando se suelte, sigue ${w.session}`)
     : given
     ? `ya le diste el «arrancá» a ${given.session} a las ${hhmm(grant.at)}: si no lo toma en 10 min, vence y sigue la próxima`
     // la que espera su pase ya tiene el turno reservado: falta que lo lance
-    : w.pass && rsv && rsv.inForce && (rsv.to || rsv.sid) === w.sid ? `el turno ya está reservado para el pase de ${w.session}: avisale que lo lance`
+    : w.pass && rsv && rsv.inForce && owns(rsv, w.sid) ? `el turno ya está reservado para el pase de ${w.session}: avisale que lo lance`
     : w.what && PARA_UN_PASE.test(w.what) ? `reservale el turno a ${w.session} para su pase: heavy-turn.js reserve --for "${w.what}" --to ${w.sid}`
       : `dale el «arrancá» a ${w.session}: heavy-turn.js grant --to ${w.sid}`);
   // con un pase en vuelo, la primera de la fila sigue cuando termine, espere un pase o una ejecución grande: el pase frena
@@ -4133,14 +4132,33 @@ function readLaunched(home) {
 }
 
 /**
- * ¿El renglón es de esta sesión? Mismo nombre y carpeta, y arrancó dentro de la ventana de su apertura. El nombre de la
- * sesión llega recortado como lo lista `sessionsBySid`: el guardado se recorta igual, o uno largo no se reconocería nunca.
+ * ¿El renglón es de esta sesión? Mismo nombre y carpeta, y el mismo trabajo de fondo (`job`, que anota `relaunch`) o
+ * arrancó dentro de la ventana de su apertura: el proceso (`startedAt`) o, si Claude Code relanzó el trabajo con otro
+ * proceso, el trabajo (`jobCreatedAt`, de `withJobStart`). El
+ * nombre de la sesión llega recortado como lo lista `sessionsBySid`: el guardado se recorta igual, o uno largo no se
+ * reconocería nunca.
  */
 function launchedMatches(row, s) {
   if (!row || typeof row !== 'object' || !s || typeof row.name !== 'string' || !s.name || listedName(row.name) !== s.name) return false;
   if (!row.cwd || !s.cwd || !Number.isFinite(row.at)) return false;
   if (realDir(row.cwd) !== realDir(s.cwd)) return false;
-  return Number.isFinite(s.startedAt) && s.startedAt >= row.at - LAUNCHED_EARLY_MS && s.startedAt <= row.at + LAUNCHED_LATE_MS;
+  // `relaunch` anota el id del trabajo: su hora de creación es la del primer `open`, no la del relanzamiento
+  if (typeof row.job === 'string' && row.job && row.job === s.jobId) return true;
+  const enVentana = (t) => Number.isFinite(t) && t >= row.at - LAUNCHED_EARLY_MS && t <= row.at + LAUNCHED_LATE_MS;
+  return enVentana(s.startedAt) || enVentana(s.jobCreatedAt);
+}
+
+/**
+ * La sesión `s` con la hora en que se creó su trabajo de fondo (`jobCreatedAt`), si tiene uno y su archivo se lee. Si el
+ * archivo está y no se lee, `jobUnreadable: true`: quien llama no puede dar por hecho que no lo abrió la coordinadora.
+ */
+function withJobStart(home, s) {
+  if (!s || !s.jobId) return s;
+  let j = null;
+  try { j = require(path.join(__dirname, '..', 'lib', 'claude-retired.js')).jobInfo({ home, short: s.jobId }); } catch { j = null; }
+  if (j && Number.isFinite(j.createdAt)) return { ...s, jobCreatedAt: j.createdAt };
+  const archivo = /^[\w-]+$/.test(String(s.jobId)) ? path.join(claudeDir(home), 'jobs', String(s.jobId), 'state.json') : null;
+  return !j && archivo && fs.existsSync(archivo) ? { ...s, jobUnreadable: true } : s;
 }
 
 /**
@@ -4149,9 +4167,11 @@ function launchedMatches(row, s) {
  */
 function pruneLaunched({ home, now, drop = null, sessions = null }) {
   const list = readLaunched(home);
-  const live = [...(sessions || sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null)).values()].filter((s) => s.alive);
+  const live = [...(sessions || sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null)).values()].filter((s) => s.alive).map((s) => withJobStart(home, s));
   const dropped = (r) => drop !== null && typeof r.name === 'string' && r.name === drop;
-  const keep = list.filter((r) => r && !dropped(r) && (now - r.at < LAUNCHED_KEEP_MS || live.some((s) => launchedMatches(r, s))));
+  // una viva con su nombre y su archivo de trabajo ilegible puede ser la relanzada de ese renglón: se guarda, ante la duda
+  const quizas = (r, s) => s.jobUnreadable && typeof r.name === 'string' && listedName(r.name) === s.name;
+  const keep = list.filter((r) => r && !dropped(r) && (now - r.at < LAUNCHED_KEEP_MS || live.some((s) => launchedMatches(r, s) || quizas(r, s))));
   if (keep.length !== list.length) writeJson(launchedFile(home), keep);
   return keep;
 }
@@ -4272,26 +4292,30 @@ function planRequestLines(opts, sid, now = Date.now()) {
   return out;
 }
 
-/** Anota la sesión que `open` acaba de abrir. Tira si no puede. */
-function noteLaunched({ home, now, name, cwd, por }) {
+/** Anota la sesión que `open` o `relaunch` acaba de abrir; `job`, el id de su trabajo de fondo si se sabe. Tira si no puede. */
+function noteLaunched({ home, now, name, cwd, por, job = null }) {
   const keep = pruneLaunched({ home, now, drop: name });
-  writeJson(launchedFile(home), [...keep, { name, cwd, at: now, por: por || null }]);
+  writeJson(launchedFile(home), [...keep, { name, cwd, at: now, por: por || null, ...(typeof job === 'string' && job ? { job } : {}) }]);
 }
 
 /**
- * ¿La sesión `sid` la abrió `open`? `{ launched }`, o `{ problem, background }` si no se pudo leer su archivo de sesión o
- * el registro. `background` dice si se sabe que es de fondo (el registro no se leyó, su archivo sí): quien llama decide
- * qué hace sin el dato.
+ * ¿La sesión `sid` la abrió `open`? `{ launched }` (con `missing: true` si no hay archivo de sesión que la nombre), o
+ * `{ problem, background }` si no se pudo leer su archivo de sesión o el registro. `background` dice si se sabe que es de
+ * fondo (el registro no se leyó, su archivo sí): quien llama decide qué hace sin el dato.
  */
 function launchedBy({ home, sid }) {
   const unreadable = [];
   const sessions = sessionsBySid(path.join(claudeDir(home), 'sessions'), unreadable, null);
   const s = sessions.get(sid);
-  if (!s) return unreadable.length ? { problem: `no pude leer las sesiones (${unreadable[0]})`, background: false } : { launched: false };
+  if (!s) return unreadable.length ? { problem: `no pude leer las sesiones (${unreadable[0]})`, background: false } : { launched: false, missing: true };
   if (!/^(bg|background)$/.test(String(s.kind))) return { launched: false };
   let list;
   try { list = readLaunched(home); } catch (e) { return { problem: e.message, background: true }; }
-  return { launched: list.some((r) => launchedMatches(r, s)) };
+  const conTrabajo = withJobStart(home, s);
+  if (list.some((r) => launchedMatches(r, conTrabajo))) return { launched: true };
+  // sin la hora del trabajo no se sabe si Claude Code relanzó una sesión de la coordinadora
+  if (conTrabajo.jobUnreadable) return { problem: `no pude leer el archivo del trabajo ${s.jobId}`, background: true };
+  return { launched: false };
 }
 
 // Una apertura por vez en la máquina: dos `open` juntos elegían el mismo nombre de la lista y la segunda anotación de
@@ -5354,7 +5378,7 @@ function relaunch(opts = {}) {
     const { m, unreadable } = read();
     if (unreadable.length) return { ok: false, message: `no pude leer todas las sesiones (${unreadable[0]})` };
     if (!name || [...m.entries()].some(([o, y]) => o !== sid && y.alive && y.name === name)) return { ok: false, message: `otra sesión viva ya se llama «${name}»` };
-    try { noteLaunched({ home, now, name, cwd: x.cwd, por: caller }); return null; } catch (e) { return { ok: false, message: e.code || e.message }; }
+    try { noteLaunched({ home, now, name, cwd: x.cwd, por: caller, job: x.jobId }); return null; } catch (e) { return { ok: false, message: e.code || e.message }; }
   });
   // retomada, su id de fondo es otro: el que vale para pararla de nuevo es el nuevo
   const ids = x.jobId && x.jobId !== id ? `${x.jobId}, antes ${id}` : id;
@@ -5889,12 +5913,14 @@ function main(argv) {
   return 2;
 }
 
+module.exports = { turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, withOpenLock, fullSessionName, ownerReplyLines,
+  // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
+  stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };
+
+// el comando va después de las exportaciones: heavy-turn.js (turnView, grant) carga este módulo de vuelta, y con el
+// comando primero recibiría un módulo vacío y no vería el pase en vuelo
 if (require.main === module) {
   const code = main(process.argv.slice(2));
   if (code && typeof code.then === 'function') code.then((c) => { process.exitCode = c; });
   else process.exitCode = code;
 }
-
-module.exports = { turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, withOpenLock, fullSessionName, ownerReplyLines,
-  // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
-  stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };
