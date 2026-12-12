@@ -636,6 +636,69 @@ function guionesDelComando(cmd, base) {
   return out;
 }
 
+// Las llamadas con que un guion de JavaScript lanza otro proceso.
+const LANZA_PROCESO_RE = /\b(?:spawnSync|spawn|execSync|exec|execFileSync|execFile|fork|execaSync|execa|execaCommandSync|execaCommand)\s*\(/;
+// Lo que un guion importa para armar el proceso que lanza: con cualquier otra cosa (un ayudante, un cliente de red) el
+// guion puede hacer algo más que lanzar pruebas.
+const MODULO_DEL_LANZADOR_RE = /^(node:)?(child_process|path|fs|os|process|util|url)$|^execa$/;
+// Un corredor de pruebas con sus argumentos aparte: `['--test', …]` o `'npm', ['test']`.
+const PRUEBAS_EN_ARGUMENTOS_RE = /(['"`])--test\1|(['"`])npm\2\s*,\s*\[\s*(['"`])(run\3\s*,\s*['"`])?test['"`]/;
+
+/**
+ * ¿Lo único que lanza este guion son pruebas automáticas? Sí cuando lanza al menos un proceso, cada proceso que lanza
+ * es un corredor de pruebas (`node --test`, vitest, jest…), importa sólo lo necesario para lanzarlo y no habla con la
+ * red por su cuenta. Ante la duda (no se puede leer, importa otra cosa, el comando no está escrito en la llamada) no:
+ * el humo sigue contando como corrida de la app. La lectura es de texto, sin comentarios ni contenido de cadenas para
+ * buscar las llamadas.
+ */
+function soloLanzaPruebas(ruta) {
+  let original;
+  try { original = fs.readFileSync(ruta, 'utf8'); } catch (_e) { return false; }
+  const tapado = simulatedServer.tapar(original);
+  if (/\bfetch\s*\(|\bWebSocket\b|\bXMLHttpRequest\b/.test(tapado)) return false;
+  // Cada importación tiene que ser un texto literal de la lista; una con una variable podría cargar cualquier cosa.
+  const impRe = /\b(?:import\s*(?:\(\s*|[^'"`;()]*?\bfrom\s*)?|export\s[^'"`;()]*?\bfrom\s*|require\s*\(\s*)(['"`]?)/g;
+  let m;
+  while ((m = impRe.exec(tapado))) {
+    if (!m[1]) {
+      if (/^(import|require)\s*\(/.test(m[0])) return false;
+      continue;
+    }
+    const abre = m.index + m[0].length - 1;
+    const cierra = tapado.indexOf(m[1], abre + 1);
+    if (cierra < 0 || !MODULO_DEL_LANZADOR_RE.test(original.slice(abre + 1, cierra))) return false;
+  }
+  let lanzados = 0;
+  const lanzaRe = new RegExp(LANZA_PROCESO_RE.source, 'g');
+  while ((m = lanzaRe.exec(tapado))) {
+    const abre = m.index + m[0].length - 1;
+    let fin = tapado.length;
+    for (let i = abre, n = 0; i < tapado.length; i++) {
+      if (tapado[i] === '(') n++;
+      else if (tapado[i] === ')' && --n === 0) { fin = i; break; }
+    }
+    const llamada = original.slice(abre, fin + 1);
+    if (!(CMD_TEST_RE.test(llamada) || CMD_VSTEST_RE.test(llamada) || PRUEBAS_EN_ARGUMENTOS_RE.test(llamada))) return false;
+    lanzados++;
+  }
+  return lanzados > 0;
+}
+
+/**
+ * ¿El comando de un humo sólo corre guiones que sólo lanzan pruebas automáticas? Cada tramo (separado por `&&`, `||`,
+ * `;` o `|`) es un `cd` o nombra guiones legibles que sólo lanzan pruebas. Un tramo que hace otra cosa (un curl, un
+ * guion que llama a la app, uno que no se puede leer) deja el humo como corrida de la app.
+ */
+function comandoSoloLanzaPruebas(cmd, base) {
+  const tramos = String(cmd || '').split(/&&|\|\||;|\|/).map((t) => t.trim()).filter(Boolean);
+  return tramos.length > 0 && tramos.every((t) => {
+    const palabra = t.split(/\s+/).find((w) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) || '';
+    if (palabra === 'cd') return true;
+    const guiones = guionesDelComando(t, base);
+    return guiones.length > 0 && guiones.every((g) => soloLanzaPruebas(g.ruta));
+  });
+}
+
 function readTestsResults(paths, fePaths) {
   const out = [];
   for (const p of paths) {
@@ -2204,6 +2267,9 @@ function compute(opts) {
   // Un humo cuyo guion simula el servidor cambia de clase: no cuenta como corrida en vivo, ni por la acción ni por la
   // imagen, que piden `app-run`.
   for (const e of freshSmokes.filter((x) => x.evidenceKind === 'app-run')) {
+    // Un humo cuyos guiones sólo lanzan las pruebas automáticas es el código revisándose a sí mismo, como `node --test`
+    // escrito en el comando: cuenta como prueba de código y lo nombra el aviso de los humos que no ejercitan la app.
+    if (comandoSoloLanzaPruebas(e.cmd, repoRoot || path.dirname(storyPath))) { e.evidenceKind = 'unit-test'; continue; }
     const hallazgos = [];
     const guiones = guionesDelComando(e.cmd, repoRoot || path.dirname(storyPath));
     if (!guiones.length && !soloRed(e.cmd)) {

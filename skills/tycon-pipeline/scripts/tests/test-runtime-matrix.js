@@ -1937,6 +1937,61 @@ withWaiverLog(() => {
       rH.perAc[1].verdict === 'RUNTIME' && rH.warnings.some((w) => /falta\.mjs/.test(w) && /no sé si simuló/.test(w)), JSON.stringify(rH.warnings));
   }
 
+  // T-904 — un humo cuyo guion sólo lanza las pruebas automáticas cuenta como prueba de código, no como corrida en vivo.
+  // 🔴 Falla con: `node .advisors/dod-runtime/9.15-vivo.js`, que sólo lanza `node --test`, da los criterios por corridos
+  // en vivo, porque el comando no dice `--test` y el guion no se mira.
+  {
+    const guion = (f, rel, lineas) => {
+      fs.mkdirSync(path.dirname(path.join(f.repo, rel)), { recursive: true });
+      fs.writeFileSync(path.join(f.repo, rel), lineas.join('\n') + '\n');
+    };
+    const LANZA_NODE_TEST = [
+      '// @ac-1 @ac-2 @ac-3',
+      "const { spawnSync } = require('child_process');",
+      "const r = spawnSync(process.execPath, ['--test', 'tests/a.test.js'], { stdio: 'inherit' });",
+      'process.exit(r.status);',
+    ];
+    const f = makeWorkspace();
+    guion(f, '.advisors/dod-runtime/9.15-vivo.js', LANZA_NODE_TEST);
+    writeMirroredSmoke(f.dodDir, f.gatesLog, '9.9', [1], 'node .advisors/dod-runtime/9.15-vivo.js');
+    const r = calc(f);
+    check('T-904 RuntimeMatrix_HumoConGuionQueSoloLanzaPruebas_CuentaComoCodigo',
+      r.perAc[1].verdict !== 'RUNTIME' && r.warnings.some((w) => /NO ejercita la app \(unit-test\)/.test(w) && /9\.15-vivo\.js/.test(w)),
+      JSON.stringify({ v: r.perAc[1].verdict, w: r.warnings }));
+
+    // vitest y jest lanzados como texto o con sus argumentos aparte, en un .mjs con import
+    const v = makeWorkspace();
+    guion(v, 'vivo.mjs', [
+      "import { execSync, spawnSync } from 'node:child_process';",
+      "execSync('npx vitest run src/pedidos', { stdio: 'inherit' });",
+      "spawnSync('npx', ['jest', '--ci'], { stdio: 'inherit' });",
+    ]);
+    writeMirroredSmoke(v.dodDir, v.gatesLog, '9.9', [1], 'node vivo.mjs');
+    const rV = calc(v);
+    check('T-904 un guion que sólo lanza vitest y jest tampoco cuenta en vivo',
+      rV.perAc[1].verdict !== 'RUNTIME' && rV.warnings.some((w) => /NO ejercita la app \(unit-test\)/.test(w)),
+      JSON.stringify({ v: rV.perAc[1].verdict, w: rV.warnings }));
+
+    // Lo que sigue contando en vivo: el guion que además habla con la app, el que lanza otra cosa, el que importa un
+    // ayudante, la sonda sin comandos del arnés (fetch) y el comando que además corre un curl.
+    const enVivo = [
+      ['lanza las pruebas y además llama a la app', 'vivo.js', [...LANZA_NODE_TEST, "fetch('http://app/pedidos').then((x) => x.json());"], 'node vivo.js'],
+      ['lanza las pruebas y además levanta el servidor', 'vivo.js', [...LANZA_NODE_TEST, "spawnSync(process.execPath, ['server.js']);"], 'node vivo.js'],
+      ['lanza las pruebas y usa un ayudante', 'vivo.js', ["const sonda = require('./sonda');", ...LANZA_NODE_TEST], 'node vivo.js'],
+      ['sólo una sonda con fetch', 'sonda.mjs', ["const r = await fetch('http://app/pedidos');", 'if (!r.ok) process.exit(1);'], 'node sonda.mjs'],
+      ['el guion de pruebas y después un curl', 'vivo.js', LANZA_NODE_TEST, 'node vivo.js && curl -sf http://app/pedidos'],
+    ];
+    for (const [nombre, rel, lineas, cmd] of enVivo) {
+      const g = makeWorkspace();
+      guion(g, rel, lineas);
+      writeMirroredSmoke(g.dodDir, g.gatesLog, '9.9', [1], cmd);
+      const rG = calc(g);
+      check(`T-904 sigue en vivo: ${nombre}`,
+        rG.perAc[1].verdict === 'RUNTIME' && !rG.warnings.some((w) => /NO ejercita la app/.test(w)),
+        JSON.stringify({ v: rG.perAc[1].verdict, w: rG.warnings }));
+    }
+  }
+
   // T6 — una historia que arrancó antes de la regla: el simulado sigue contando y se avisa (portón y humo).
   {
     const antes = new Date(Date.parse(rm.SIMULATED_SERVER_FROM) - 24 * 60 * 60 * 1000).toISOString();
