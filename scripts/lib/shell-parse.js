@@ -2129,8 +2129,15 @@ function sinEnvoltorios(palabras) {
     let i = 1;
     while (i < w.length && w[i] !== null && /^-/.test(w[i]) && w[i] !== '--') {
       if (prog === 'command' && /^-[a-zA-Z]*[vV]/.test(w[i])) return null;      // `command -v x` sólo dice dónde está
-      if (prog === 'env' && (w[i] === '-S' || w[i] === '--split-string') && w[i + 1] !== null && w[i + 1] !== undefined) {
-        w = [...tokens(w[i + 1]), ...w.slice(i + 2)];
+      // `env -S 'cmd a'`, `-S'cmd a'` pegado, `-iS 'cmd a'`, `--split-string='cmd a'`: el texto se parte en palabras y
+      // es el programa con sus argumentos. Si el texto no se sabe, el programa tampoco (una duda, nunca «nada»)
+      const partir = prog === 'env' ? /^(?:--split-string(?:=([\s\S]*))?|-[A-Za-z0-9]*S([\s\S]*))$/.exec(w[i]) : null;
+      if (partir) {
+        const pegado = partir[1] !== undefined ? partir[1] : partir[2];
+        const texto = pegado !== undefined && pegado !== '' ? pegado : w[i + 1];
+        const siguen = pegado !== undefined && pegado !== '' ? w.slice(i + 1) : w.slice(i + 2);
+        if (texto === null || texto === undefined) return [null, ...siguen];
+        w = [...tokens(texto), ...siguen];
         i = -1;
         break;
       }
