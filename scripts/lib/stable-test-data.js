@@ -109,4 +109,6 @@ function readBaselinesFromDisk(root) {
 module.exports = {
   FOLDERS, BASELINES, DATES, MAINTENANCE_LABEL, FIX,
   isTestFile, faltas, readBaselines, readBaselinesFromDisk,
+  // también los usa la regla de la casa de prueba (scripts/lib/test-house-rule.js): qué es una prueba y qué es código
+  codeLines, comments,
 };

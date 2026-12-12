@@ -23,6 +23,10 @@
 //      una copia de lo que entra al commit, sólo si el commit trae una prueba, un guion o la lista de suites: el commit
 //      pasaba y el empuje fallaba. En el arnés (trae la lista blanca de publicación y la lista de suites), sin una de las
 //      dos no se pudo mirar.
+//   6. Una prueba nueva o tocada que arma su casa a mano: cambia HOME sin la casa de prueba (`casaDePrueba()` de
+//      scripts/lib/lab-home.js, o los ayudantes de la carpeta personal) ni declarar «casa-de-prueba: <motivo>»
+//      (scripts/lib/test-house-rule.js; la prueba: test-house.test.js). Las de la lista de las que ya existían pasan; una
+//      de la lista que ya cumple pide salir de la lista.
 // La lógica de cada regla vive en su módulo y la usan la prueba y este freno: no hay una segunda copia que se separe.
 //
 // Rápido a propósito, porque corre en cada commit: una sola lectura del índice (`git cat-file --batch`) para todos los
@@ -35,10 +39,11 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 // Sin sus módulos no hay reglas que aplicar: «no pude mirar» (2), no un hallazgo (1) ni un error de programa a secas.
-let grepQ, stable, catalogCount, privateInventory;
+let grepQ, stable, house, catalogCount, privateInventory;
 try {
   grepQ = require('../lib/grep-q-pipefail.js');
   stable = require('../lib/stable-test-data.js');
+  house = require('../lib/test-house-rule.js');
   catalogCount = require('../lib/rules-catalog-count.js');
   privateInventory = require('../lib/private-inventory.js');
 } catch (e) {
@@ -168,7 +173,7 @@ function main() {
     const pushRulesTouched = touched.some((r) => touchesPushRules(r) || stable.isTestFile(r));
     if (!shs.length && !tests.length && !gone.length && !catalogTouched && !inventoryTouched && !pushRulesTouched) return 0;
 
-    const wanted = [...new Set([...shs, ...tests, ...(tests.length || gone.length ? stable.BASELINES : []), ...(catalogTouched ? [CATALOG_REL, THIN_LIST_REL] : [])])];
+    const wanted = [...new Set([...shs, ...tests, ...(tests.length || gone.length ? [...stable.BASELINES, ...house.BASELINES] : []), ...(catalogTouched ? [CATALOG_REL, THIN_LIST_REL] : [])])];
     const index = readIndex(root, wanted);
 
     // 1. `| grep -q` con pipefail
@@ -203,6 +208,25 @@ function main() {
           findings.push(`${rel}:${f.clockLine} — lee el reloj sin inyectar la fecha. Arreglo: ${stable.FIX.reloj}.`);
         } else if (!f.reloj && listed.reloj.has(rel)) {
           findings.push(`${rel} — ya cumple la regla del reloj y sigue en ${listed.reloj.get(rel)} («reloj»). Arreglo: sacala de la lista, que sólo puede achicarse.`);
+        }
+      }
+    }
+
+    // 6. la casa de prueba en las pruebas que el commit trae
+    if (tests.length || gone.length) {
+      const listed = new Map();
+      for (const b of house.readBaselines((rel) => index.get(rel) ?? null)) for (const r of b.casa) listed.set(r, b.file);
+      for (const rel of gone) {
+        if (listed.has(rel)) findings.push(`${rel} — el commit la saca y sigue en ${listed.get(rel)} («casa»). Arreglo: sacala también de la lista.`);
+      }
+      for (const rel of tests) {
+        const text = index.get(rel);
+        if (text == null) continue;
+        const f = house.faltas(text, rel);
+        if (f.casa && !listed.has(rel)) {
+          findings.push(`${rel}:${f.casaLine} — arma su casa a mano (cambia HOME). Arreglo: ${house.FIX}.`);
+        } else if (!f.casa && listed.has(rel)) {
+          findings.push(`${rel} — ya usa la casa de prueba y sigue en ${listed.get(rel)} («casa»). Arreglo: sacala de la lista, que sólo puede achicarse.`);
         }
       }
     }
