@@ -222,3 +222,32 @@ test('T9 Cli_Comprobar_EscribeLaHoraDelResultado (T-868) — la escribe una vez;
   assert.ok([0, 3].includes(otra.status), otra.stderr);
   assert.equal(JSON.parse(fs.readFileSync(out, 'utf8')).escrito_at, hora);
 });
+
+// T10 Cli_Juntar_LaRepeticionSeMideContraLaHoraEscrita
+// 🔴 Falla con: `juntar` que mide la prueba de una lente repetida contra la fecha del archivo del pase: si el archivo se
+// retocó después de la repetición, su prueba parece del primer intento y no cuenta (T-875)
+test('T10 Cli_Juntar_LaRepeticionSeMideContraLaHoraEscrita (T-875) — un retoque al resultado no vence la repetición', () => {
+  const k = 'false-positive-edge';
+  const run = corrida(LENTES_DEL_PASE);
+  const previo = path.join(run, 'step-05b-adversarial.json');
+  const rep = path.join(run, 'repeticion-del-pase.json');
+  const caza = path.join(run, 'step-05b-probes', `caza-${k}`);
+  // stable-data: la hora sólo sirve de punto de partida para fijar a mano las fechas; ninguna prueba compara la hora
+  const escrito = Date.now();
+  const juntar = (prueba) => {
+    fs.writeFileSync(previo, JSON.stringify({ ...pase(run, [k]), escrito_at: new Date(escrito).toISOString() }));
+    fs.writeFileSync(rep, JSON.stringify({ lentes: [medida(run, k)], solo_lentes: [k], sellos: SELLOS, base_del_pase: BASE }));
+    // la sesión retocó el resultado del pase un minuto después de escrito
+    fs.utimesSync(previo, new Date(escrito + 60000), new Date(escrito + 60000));
+    for (const f of ['COMO-SE-CORRIO.txt', 'probe.js.txt']) fs.utimesSync(path.join(caza, f), new Date(prueba), new Date(prueba));
+    return spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run, env: entornoDePrueba() });
+  };
+  // la repetición escribió su prueba después del resultado y antes del retoque: vale
+  const bien = juntar(escrito + 30000);
+  assert.equal(bien.status, 0, bien.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(previo, 'utf8')).medido, true);
+  // la que dejó el cazador cortado, de antes del resultado, sigue sin valer
+  const vieja = juntar(escrito - 30000);
+  assert.equal(vieja.status, 3, vieja.stderr);
+  assert.match(JSON.parse(fs.readFileSync(previo, 'utf8')).lentes.find((l) => l.lens === k).motivo, /primer intento/);
+});

@@ -589,9 +589,11 @@ const sumar = (a, b, k) => (Number(a[k]) || 0) + (Number(b[k]) || 0);
  * congelado (los mismos `sellos` y la misma base): una lente medida sobre otro árbol no vale para éste. Una lente que el
  * pase ya había medido no se repite: sería pagarla dos veces, y no se sabría cuál vale. Después se comprueba en disco
  * como cualquier resultado (comprobarLentes), con la ruta del resultado juntado.
- * `previoEscrito` (ms): cuándo se escribió el resultado del pase. La repetición no relanza el pase, así que el piso del
- * lanzamiento (`desde`) no separa las dos vueltas: cada lente repetida lleva `prueba_desde` con esa hora, y su prueba
- * tiene que ser posterior. Si no, valdría el `COMO-SE-CORRIO.txt` que dejó el cazador cortado del primer intento.
+ * La repetición no relanza el pase, así que el piso del lanzamiento (`desde`) no separa las dos vueltas: cada lente
+ * repetida lleva `prueba_desde` con la hora en que el arnés escribió el resultado del pase (`escrito_at`, en su
+ * contenido), y su prueba tiene que ser posterior. Si no, valdría el `COMO-SE-CORRIO.txt` que dejó el cazador cortado del
+ * primer intento. `previoEscrito` (ms, la fecha del archivo) sirve sólo para un resultado sin esa hora (escrito a
+ * mano): un retoque posterior al archivo la mueve y vence la repetición.
  * `lanzamiento`: lo que anotó el arnés al lanzar el pase (`lanzamientoDelPase`), `{ desde, huella }`. Sin sellos, la
  * huella que vale es ésa: la que trae un resultado la puede haber escrito la sesión. Su hora es el piso del pase cuando
  * no viene `desde`; sin ninguna de las dos, 12 h antes de la hora que el arnés escribió en el resultado (`escrito_at`).
@@ -618,7 +620,9 @@ function juntarRepeticion(previo, parte, { resultado, repo, desde, previoEscrito
   if (!mismo(previo.base_del_pase, parte.base_del_pase)) return { error: 'la repetición no es contra la misma base: relanzá el pase entero' };
   const yaMedidas = solo.filter((k) => previo.lentes.some((l) => l && l.lens === k && l.estado === 'medida'));
   if (yaMedidas.length) return { error: `el pase ya había medido ${yaMedidas.join(', ')}: se repite sólo lo que quedó sin medir` };
-  const piso = Number.isFinite(previoEscrito) ? new Date(previoEscrito).toISOString() : null;
+  const escrito = Date.parse(previo.escrito_at);
+  const primerIntento = Number.isFinite(escrito) ? escrito : previoEscrito;
+  const piso = Number.isFinite(primerIntento) ? new Date(primerIntento).toISOString() : null;
   const deLaParte = (k) => {
     const l = parte.lentes.find((x) => x && x.lens === k);
     if (!l) return { lens: k, estado: 'sin-medir', count: 0, motivo: 'la repetición no la trae' };
@@ -683,7 +687,8 @@ if (require.main === module && process.argv[2] === 'juntar') {
   }
   const leer = (f) => { try { return JSON.parse(fs.readFileSync(path.resolve(f), 'utf8')); } catch (e) { process.stderr.write(`adversarial-verdict: no pude leer ${f} como JSON (${String(e.message).split('\n')[0]})\n`); return process.exit(2); } };
   const out = path.resolve(argv[io + 1]);
-  // la hora del resultado del pase, antes de escribir encima (`--out` suele ser el mismo archivo)
+  // la fecha del archivo del pase, antes de escribir encima (`--out` suele ser el mismo archivo): sólo vale si el
+  // resultado no trae la hora en que lo escribió el arnés
   let previoEscrito;
   try { previoEscrito = fs.statSync(path.resolve(argv[1])).mtimeMs; } catch (_) { previoEscrito = undefined; }
   const lanzamiento = lanzamientoDelPase();
