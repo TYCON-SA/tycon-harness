@@ -359,7 +359,9 @@ Hay dos, `minimal` y `full`, y no hay una por defecto: `install` te pregunta si 
 - **`minimal`**: las guías, las skills, los revisores, el recorrido de las historias y el aviso de versión nueva. No
   cambia cómo contesta el asistente. Registra 18 hooks (once que sólo anotan, los cuatro que dicen avisos —los de los paquetes al arrancar, el de otra sesión viva en el mismo checkout, y los de la plataforma después de su primer comando, haya salido bien o mal—, el que tapa los secretos de la máquina, el freno de comandos destructivos y el de editar código sin
   historia ni ajuste puntual),
-  más los de cada conexión opcional que prendas, y trae los enlaces, los comandos y las skills de terceros.
+  más los de cada conexión opcional que prendas, y trae los enlaces, los comandos y las skills de terceros. En Windows
+  escribe además en `settings.json` una sola variable, `env.NoDefaultCurrentDirectoryInExePath`: es de seguridad (un
+  `git.exe` dejado en un repo no corre en lugar del real) y sus ganchos también lanzan git.
 - **`full`**: todo lo de `minimal`, y además los otros frenos (el mismo portón para el código que se escribe por la
   terminal, y el de commitear una historia sin la evidencia que pide), los tres bloques que cambian cómo contesta el asistente en todos tus proyectos (en castellano, con la
   conclusión primero y un tope de largo), los dos ajustes de `settings.json`, los hooks de git y las tareas de fondo.
