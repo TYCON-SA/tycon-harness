@@ -124,13 +124,18 @@ rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "cat <<EOF
 \$($CREAR)
 EOF")
 { [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt"; } && ok "U1c-HeredocConSustitucion el \$(…) de un heredoc sin comillas se mira" || no "🔴 U1c-HeredocConSustitucion pasó ($rc)"
-# de Fable (segunda vuelta): `su -c` sí se sigue; un `az` escrito suelto no es el programa a la vista; lo de adentro de
-# `ssh` o `flock` sigue como hoy; lo que `xargs` le pasa a `echo` es texto
-for frena in "su bob -c '$CREAR'" "env -u az -S '$CREAR'"; do
+# lo que corre por `ssh`, `trap`, `watch` o `flock -c` adentro de un texto se mira (hoy pasaba sin mirar); `su -c` sí se
+# sigue; un `az` escrito suelto o un nombre con comillas no es el programa a la vista; una orden local junto a un `ssh`
+# se mira
+for frena in "ssh h '$CREAR'" "ssh h \"bash -c '$CREAR'\"" "trap '$CREAR' EXIT" "watch -n 5 '$CREAR'" "sudo flock /tmp/u1c.lock -c '$CREAR'" "su bob -c '$CREAR'" "env -u az -S '$CREAR'" "env -S '$CREAR' az" "\"env\" -S '$CREAR'" "bash <<'EOF'
+ssh h 'true'
+$CREAR
+EOF" "sh -c '$CREAR' flock"; do
   rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$frena")
-  { [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt"; } && ok "U1c-ComoHoy_Frena «${frena:0:30}…»" || no "🔴 U1c-ComoHoy_Frena «${frena:0:80}» pasó ($rc)"
+  { [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt"; } && ok "U1c-SeMira_Frena «${frena:0:30}…»" || no "🔴 U1c-SeMira_Frena «${frena:0:80}» pasó ($rc)"
 done
-for pasa in "ssh h \"bash -c '$CREAR'\"" "sudo flock /tmp/u1c.lock -c '$CREAR'" "echo '$CREAR' | xargs echo"; do
+# lo que `xargs` lee de la entrada es texto
+for pasa in "echo '$CREAR' | xargs echo" "echo '$CREAR' | xargs cat"; do
   rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$pasa")
   [ "$rc" -eq 0 ] && ok "U1c-ComoHoy_Pasa «${pasa:0:30}…»" || no "U1c-ComoHoy_Pasa «${pasa:0:80}» frenó ($rc)"
 done

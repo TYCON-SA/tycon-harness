@@ -570,18 +570,30 @@ for prefijo in "TYCON_PR_BY_HAND=1 find . -maxdepth 0 -exec az repos pr update -
   [ "$rc" -eq 2 ] && ok "U1c-PrefijoDelanteDelLanzador_Frena «${prefijo:0:30}…»" || no "U1c-PrefijoDelanteDelLanzador_Frena «${prefijo:0:80}» pasó ($rc)"
 done
 rc=$(corre "flock /tmp/u1c.lock -c '$BIEN'")
-[ "$rc" -eq 0 ] && ok "U1c-Flock_ComoHoy un flock -c con un pedido bien armado pasa" || no "U1c-Flock_ComoHoy frenó ($rc): $(head -c 200 "$TMP/err.txt")"
-# de Fable (segunda vuelta): `su -c` sí se sigue; un `az` escrito suelto no es el programa a la vista; dos tramos que
-# se parecen no se juntan; lo de adentro de `ssh` o `flock` sigue como hoy; el prefijo vale aunque una variable dé dos
-# palabras; lo que `xargs` le pasa a `echo` es texto
-for frena in "su bob -c '$BORRA_DEV'" "env -u az -S '$BORRA_DEV'" "$BIEN \$(echo --squash true); $BIEN"; do
+[ "$rc" -eq 0 ] && ok "U1c-Flock_BienArmadoPasa un flock -c con un pedido bien armado pasa" || no "U1c-Flock_BienArmadoPasa frenó ($rc): $(head -c 200 "$TMP/err.txt")"
+# lo que corre por `ssh`, `trap`, `watch` o `flock -c` adentro de un texto se juzga (hoy pasaba sin mirar): frena nuevo,
+# con razón. Con el prefijo delante del envoltorio frena igual, como delante de `xargs`; a mano, el prefijo va adentro
+for frena in "ssh h '$BORRA_DEV'" "ssh h \"bash -c '$BORRA_DEV'\"" "trap '$BORRA_DEV' EXIT" "watch -n 5 '$BORRA_DEV'" "sudo flock /tmp/u1c.lock -c '$BORRA_DEV'" "TYCON_PR_BY_HAND=1 ssh h '$BORRA_DEV'"; do
+  rc=$(corre "$frena")
+  [ "$rc" -eq 2 ] && ok "U1c-AdentroDeUnTexto_Frena «${frena:0:30}…»" || no "U1c-AdentroDeUnTexto_Frena «${frena:0:90}» pasó ($rc)"
+done
+rc=$(corre "ssh h 'TYCON_PR_BY_HAND=1 $BORRA_DEV'")
+[ "$rc" -eq 0 ] && ok "U1c-AdentroDeUnTexto_A_Mano el prefijo adentro del texto de ssh vale" || no "U1c-AdentroDeUnTexto_A_Mano frenó ($rc): $(head -c 200 "$TMP/err.txt")"
+# de Fable (segunda y tercera vuelta): `su -c` sí se sigue; un `az` escrito suelto o un nombre con comillas no es el
+# programa a la vista; dos tramos que se parecen no se juntan; una orden local junto a un `ssh` o un `trap` se juzga
+for frena in "su bob -c '$BORRA_DEV'" "env -u az -S '$BORRA_DEV'" "env -u az -S'$BORRA_DEV'" "env -S '$BORRA_DEV' az" "\"env\" -S '$BORRA_DEV'" "\\env -S '$BORRA_DEV'" "TYCON_PR_BY_HAND=1 \"find\" . -maxdepth 0 -exec $BORRA_DEV \;" "$BIEN \$(echo --squash true); $BIEN" "bash <<'EOF'
+ssh h 'true'
+$BORRA_DEV
+EOF" "bash -c \"trap 'true' EXIT; $BORRA_DEV\"" "sh -c '$BORRA_DEV' flock"; do
   rc=$(corre "$frena")
   [ "$rc" -eq 2 ] && ok "U1c-ComoHoy_Frena «${frena:0:30}…»" || no "U1c-ComoHoy_Frena «${frena:0:90}» pasó ($rc)"
 done
-for pasa in "ssh h \"bash -c '$BORRA_DEV'\"" "sudo flock /tmp/u1c.lock -c '$BORRA_DEV'" "echo '$BORRA_DEV' | xargs echo" "sh <<'EOF'
+# el prefijo vale aunque una variable dé dos palabras; con el programa a la vista detrás de `watch`, alcanza con el
+# comando escrito; lo que `xargs` lee de la entrada es texto
+for pasa in "sh <<'EOF'
 F=\"--description a\"
 TYCON_PR_BY_HAND=1 $BORRA_DEV \$F
-EOF"; do
+EOF" "TYCON_PR_BY_HAND=1 watch $BORRA_DEV" "echo '$BORRA_DEV' | xargs echo" "echo '$BORRA_DEV' | xargs cat" "echo '$BORRA_DEV' | xargs tee /tmp/u1c.txt"; do
   rc=$(corre "$pasa")
   [ "$rc" -eq 0 ] && ok "U1c-ComoHoy_Pasa «${pasa:0:30}…»" || no "U1c-ComoHoy_Pasa «${pasa:0:90}» frenó ($rc): $(head -c 200 "$TMP/err.txt")"
 done

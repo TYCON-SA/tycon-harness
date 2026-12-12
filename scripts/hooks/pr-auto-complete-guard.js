@@ -372,38 +372,39 @@ const problemasGh = [];
  *   asignaciones que lleva pegadas.
  * · La que corre detrás de otro programa (`xargs`, `find -exec`, `sudo`, `env -S "…"`) va desde su programa, sin las
  *   asignaciones de afuera: el prefijo va pegado a la orden que se juzga.
- * Lo que corre por `ssh`, `watch`, `trap` o `flock -c` no se suma, ni lo de adentro: este freno no lo seguía, y sumarlo
- * cambiaría lo que decide. Un mismo texto en la misma carpeta va una vez.
+ * Lo que corre por `ssh`, `watch`, `trap` o `flock -c` adentro de un texto también se suma (antes no se seguía); con el
+ * programa a la vista, alcanza con el comando escrito. Un mismo texto en la misma carpeta va una vez.
  */
 function ordenesDeLaLectura(lectura) {
   const simple = /^[\w@%+=:,./-]+$/;
   const citar = (p) => (p === null || p === undefined ? '"$NO_SE_LEE"' : simple.test(p) ? p : `'${String(p).replace(/'/g, "'\\''")}'`);
-  const NO_SEGUIDAS = new Set(['ssh', 'watch', 'trap']);
+  // una palabra escrita sin sus comillas ni sus barras (`"env"`, `\env` y `env` son el mismo programa)
+  const sinComillas = (w) => String(w).replace(/["'\\]/g, '');
   const out = new Map();
-  let zona = null;   // el texto de lo que no se sigue (`ssh`, `flock -c`…): lo que corre adentro tampoco se suma
+  let afuera = [];   // las palabras escritas del último comando que corre directo
   for (const c of lectura.comandos) {
     if (!Array.isArray(c.palabras) || !c.palabras.length) continue;
     const crudas = Array.isArray(c.crudas) ? c.crudas : [];
-    const dicho = c.palabras.filter((p) => p !== null && p !== undefined).join(' ');
-    if (zona !== null && c.via !== 'directo' && dicho && zona.includes(dicho)) continue;
-    zona = null;
-    // `flock … -c '…'` el lector lo lee como `sh -c '…'`: el `flock` escrito ya está en el comando, y lo de adentro no
-    // se seguía
-    if (crudas.some((w) => /(^|\/)flock$/.test(w)) && c.palabras[0] === 'sh' && c.palabras[1] === '-c') { zona = String(c.palabras[2] || ''); continue; }
-    if (NO_SEGUIDAS.has(c.via)) { zona = dicho; continue; }
-    // lo que `xargs` o `find -exec` le pasan a `echo` o `printf` es texto
-    if ((c.via === 'xargs' || c.via === 'find -exec') && ['echo', 'printf'].includes(c.programa)) continue;
+    if (c.via === 'directo' || c.via === 'sustitucion') afuera = crudas;
     // sus palabras son las escritas si la primera escrita es el programa (o una variable que lo arma): una variable sin
     // comillas puede dar varias palabras (`$F`). Detrás de `xargs`, `find -exec`, `sudo` o `env -S` la primera es otra
-    const pegada = crudas.length > 0 && (crudas[0] === c.palabras[0] || !simple.test(crudas[0]));
-    // detrás de un envoltorio con el programa a la vista (`command az`, `sudo az`), el comando escrito ya lo dice, con
-    // su prefijo: no se suma otra orden. Sí se suma si el programa va adentro de un texto (`env -S "…"`, también
-    // `env -u az -S "az …"`, donde el `az` escrito es otra cosa)
-    if (c.via === 'directo' && !pegada && crudas.some((w, k) => w === c.palabras[0]
-      && (c.palabras.length < 2 || !simple.test(crudas[k + 1] || '') || crudas[k + 1] === c.palabras[1]))) continue;
+    const pegada = crudas.length > 0 && (sinComillas(crudas[0]) === c.palabras[0] || /\$/.test(crudas[0]));
+    // dónde está escrito el programa entre las palabras, seguido de lo mismo que corre (`sudo prog sub`; no el `prog` de
+    // `env -u prog -S "prog …"`), o -1 si va adentro de un texto
+    const k = pegada ? 0 : crudas.findIndex((w, i) => sinComillas(w) === c.palabras[0]
+      && (c.palabras.length < 2 || (c.via === 'xargs' && i + 1 === crudas.length)
+        || (i + 1 < crudas.length && (sinComillas(crudas[i + 1]) === c.palabras[1] || /\$/.test(crudas[i + 1])))));
+    // con el programa a la vista detrás de un envoltorio (`command prog`, `sudo prog`, `watch prog`, `ssh h prog`), el comando
+    // escrito ya lo dice, con su prefijo: no se suma otra orden. Detrás de `xargs` o `find -exec` sí, como hoy
+    if (!pegada && k >= 0 && c.via === 'directo') continue;
+    if (['watch', 'ssh', 'trap'].includes(c.via) && afuera.includes(c.palabras[0])) continue;
+    // un envoltorio que corre un texto (`flock l -c '…'`) el lector lo lee como `sh -c '…'`: lo de adentro llega aparte
+    if (!pegada && c.via === 'directo' && /^(sh|bash|zsh|dash)$/.test(String(c.palabras[0])) && c.palabras[1] === '-c') continue;
+    // lo que `xargs` le pasa al programa es su entrada, no una orden: va sólo lo escrito
+    let palabras = c.palabras;
+    if (c.via === 'xargs' && k >= 0) palabras = c.palabras.slice(0, Math.max(1, crudas.length - k));
     const asignaciones = pegada ? (c.asignaciones || []).map((a) => `${a.nombre}=${a.valor}`) : [];
-    const palabras = pegada && c.via === 'directo' ? crudas : c.palabras.map(citar);
-    const texto = [...asignaciones, ...palabras].join(' ');
+    const texto = [...asignaciones, ...(pegada && c.via === 'directo' ? crudas : palabras.map(citar))].join(' ');
     const clave = JSON.stringify([texto, c.carpeta]);
     if (!out.has(clave)) out.set(clave, { texto, carpeta: c.carpeta || null });
   }
