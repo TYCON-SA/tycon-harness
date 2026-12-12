@@ -1515,3 +1515,49 @@ test('CaminoCorto_ConBanderasOIlegible_NoSeDaPorDelegable — @fix-T-852', (t) =
   // otro subcomando no es un camino corto: la regla no opina
   assert.strictEqual(OW.pasaDelCupoDelegado(palabras(`node ${MARKER} adhoc get`), 5, repo), null);
 });
+
+test('Lista_FirmaDelFreno_SeCierraConSignatureDone (T-877) — un renglón de firma sin archivo lo cierra su sesión o la coordinadora, y deja de esperar', (t) => {
+  // 🔴 rojo si: signature-done le busca al renglón de un freno un archivo que no tiene («apunta a <carpeta>, que no es un
+  //    archivo de la carpeta de firmas») y owner-next lo sigue ofreciendo; o si lo cierra cualquier sesión, sin nombrar a
+  //    quién avisar; o si cierra el permiso de un gancho; o si deja abierto el renglón viejo que el cerrado reemplazaba.
+  const toy = casaNueva(t);
+  const carpeta = path.join(toy.raiz, 'firmas');
+  fs.mkdirSync(carpeta);
+  fs.writeFileSync(path.join(toy.casa, '.claude', 'tycon.json'), JSON.stringify({ approvals: { signature_list: 'on' }, coordination: { owner_folder: carpeta } }));
+  sesion(toy.casa, 'ses-a', { nombre: 'Moreno' });
+  sesion(toy.casa, 'ses-b');
+  const perfil = (ses) => ({ home: toy.casa, arnes: toy.arnes, env: {}, sesion: ses });
+  const abiertas = () => sl.abiertos(toy.casa, { arnes: toy.arnes, env: {} }).filas.map((x) => x.id);
+  // el mismo pedido escrito de otra forma (otra carpeta): el nuevo reemplaza al viejo, que vuelve si queda en el archivo
+  // la aprobación del plan: un pedido que se reconoce aunque venga escrito de otra forma
+  const f = firma(toy, { firmaId: 'plan-approval', comando: APRUEBA, titulo: 'aprobar el plan', ahora: Date.now() - 60000 });
+  assert.ok(f.ok && f.id);
+  const nuevo = crudas(toy).find((x) => x.id === f.id);
+  const vieja = { ...nuevo, id: 'firma-vieja1', key: `${nuevo.key}-otra-forma`, at: nuevo.at - 60000 };
+  fs.writeFileSync(sl.archivo(toy.casa), JSON.stringify([vieja, ...crudas(toy)]));
+  assert.ok(!abiertas().includes(vieja.id), 'el nuevo reemplaza al viejo mientras exista');
+  const otra = C.signatureDone(f.id, perfil('ses-b'));
+  assert.strictEqual(otra.ok, false, 'otra sesión no cierra un renglón ajeno');
+  assert.match(otra.message, /es de otra sesión/);
+  assert.strictEqual(C.signatureDone(f.id, perfil(null)).ok, false, 'sin saber quién la pide, no cierra');
+  const r = C.signatureDone(f.id, perfil('ses-a'));
+  assert.ok(r.ok, r.message);
+  assert.match(r.message, /Moreno \(ses-a\)/, 'dice a qué sesión avisarle');
+  assert.ok(!abiertas().includes(f.id), 'ya no espera a la persona');
+  assert.ok(!abiertas().includes(vieja.id) && !crudas(toy).some((x) => x.id === vieja.id), 'el viejo que reemplazaba no vuelve');
+  // no anota un «No» de la persona
+  const log = path.join(estado(toy.casa), 'gates.log');
+  assert.ok(!fs.existsSync(log) || !fs.readFileSync(log, 'utf8').includes('signature-rejected'));
+  // el mismo pedido otra vez suma un renglón nuevo: cerrar no se traga lo que llega después
+  const nueva = firma(toy, { firmaId: 'plan-approval', comando: APRUEBA, titulo: 'aprobar el plan', ahora: Date.now() });
+  assert.ok(nueva.ok && nueva.nuevo, JSON.stringify(nueva));
+  // el permiso de un gancho no se cierra por acá
+  const p = sl.anotarPermiso({ casa: toy.casa, herramienta: 'Bash', pedido: 'ls', carpeta: '/r', sesion: 'ses-a', pid: process.pid, relay: true });
+  const rp = C.signatureDone(p.id, perfil('ses-a'));
+  assert.strictEqual(rp.ok, false, rp.message);
+  assert.ok(crudas(toy).some((x) => x.id === p.id), 'el permiso sigue en la lista');
+  // un renglón de la terminal que apunta fuera de la carpeta de firmas sigue sin borrarse, y sigue en la lista
+  fs.writeFileSync(sl.archivo(toy.casa), JSON.stringify([...crudas(toy), { id: 'fuera', key: 'k2', file: path.join(toy.raiz, 'otro.command'), kind: 'tema', title: 't', at: Date.now() }]));
+  assert.strictEqual(C.signatureDone('fuera', perfil('ses-a')).ok, false);
+  assert.ok(crudas(toy).some((x) => x.id === 'fuera'));
+});

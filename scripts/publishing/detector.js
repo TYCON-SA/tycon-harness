@@ -540,8 +540,29 @@ function esEmailInofensivo(cfg, texto) {
   return DOMINIOS_DE_EJEMPLO.test(e) || NO_ES_EMAIL.test(e) || EMAILS_QUE_NO_SON_PERSONAS.has(e) || cfg.emailsPermitidos.has(e);
 }
 
+/**
+ * Lo que la misma regla encuentra en ese lugar del renglón sin las barras de escape, como lo lee el shell
+ * (`acme\-sql.x` se lee `acme-sql.x`), o null si la aparición no empieza justo después de una barra. Es la aparición de la
+ * regla, no la palabra de alrededor: lo que está antes de la barra no tapa lo que sigue (`neutro\NombreReal`).
+ */
+function aparicionSinEscapes(r, renglon, ap) {
+  if (typeof ap.index !== 'number' || !renglon || renglon[ap.index - 1] !== '\\') return null;
+  let limpio = '';
+  const en = [];   // en[i]: la posición en `limpio` del carácter i del renglón
+  // todas las barras: un texto citado dos veces (`acme\\-sql` en un guion) pierde una en cada lectura
+  for (let i = 0; i < renglon.length; i++) {
+    en[i] = limpio.length;
+    if (renglon[i] !== '\\') limpio += renglon[i];
+  }
+  const p = en[ap.index];
+  const otra = apariciones(r, limpio).find((x) => typeof x.index === 'number' && x.index <= p && p < x.index + x.texto.length);
+  return otra ? otra.texto : null;
+}
+
 function permitido(cfg, rel, texto) {
-  return cfg.permitidos.find((p) => p.archivo.test(rel) && (!p.patron || p.patron.test(texto)));
+  // también sin las barras que el shell quita (`acme\-sql` es `acme-sql`): la excepción de un nombre neutro sigue valiendo
+  const sinEscapes = String(texto).replace(/\\(.)/g, '$1');
+  return cfg.permitidos.find((p) => p.archivo.test(rel) && (!p.patron || p.patron.test(texto) || p.patron.test(sinEscapes)));
 }
 
 function revisarArchivo(cfg, abs, rel) {
@@ -575,7 +596,10 @@ function reviewText(cfg, text, rel, opciones = {}) {
   const puede = (r, texto) => !r.pistas || r.pistas.every((pista) => texto.includes(pista));
   const anotar = (r, ap, linea, forma) => {
     if (r.categoria === 'email' && esEmailInofensivo(cfg, ap.texto)) return;
-    if (permitido(cfg, rel, ap.texto)) { permitidosN++; return; }
+    // una aparición que empieza justo después de una barra de escape (`acme\-sql…` corta en `-sql…`): la excepción se
+    // juzga también con lo que la regla encuentra en el renglón como lo lee el shell
+    const entera = !forma && aparicionSinEscapes(r, lineas[linea - 1], ap);
+    if (permitido(cfg, rel, ap.texto) || (entera && permitido(cfg, rel, entera))) { permitidosN++; return; }
     const variante = [ap.variante, forma].filter(Boolean).join(' ');
     hallazgos.push({
       archivo: rel,

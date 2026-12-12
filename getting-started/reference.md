@@ -517,9 +517,10 @@ terminal (`npx @tyconsa/harness@latest`, which asks before updating). Then it ru
 
 **What it writes and keeps on disk**:
 
-- **Hooks in `~/.claude/settings.json`**, and two settings that apply to all your projects: `cleanupPeriodDays: 365`
-  (Claude Code keeps conversations for a year) and `env.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR` (every command starts
-  at the project root). If you already had a value, yours stays.
+- **Hooks in `~/.claude/settings.json`**, and three settings that apply to all your projects: `cleanupPeriodDays: 365`
+  (Claude Code keeps conversations for a year), `env.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR` (every command starts
+  at the project root) and, where it is needed, `env.NoDefaultCurrentDirectoryInExePath` (a program without a folder,
+  like `git`, is looked up only in the PATH and never in the project folder). If you already had a value, yours stays.
 - **Links** from `~/.claude/tycon-harness`, `~/.claude/agent-skills`, `~/.claude/skills` and `~/.claude/agents` to
   the clone. If `~/.claude/skills` or `~/.claude/agents` already are real folders, it creates one link per entry inside
   them and never overwrites anything of yours.

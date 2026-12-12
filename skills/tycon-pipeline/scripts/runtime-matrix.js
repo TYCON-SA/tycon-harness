@@ -3110,12 +3110,13 @@ function tandaDeLaLinea(argv, opt, storyPath) {
     return repoDelCodigo ? { batch: op.batch, changed: lista(), codeRepo: repoDelCodigo, deLaCorrida: true } : { batch: op.batch, changed: op.changed, codeRepo: op.codeRepo, deLaCorrida: true };
   }
   if (repoDelCodigo) return { batch: pedida, changed: lista(), codeRepo: repoDelCodigo };
-  if (pedida) return { batch: pedida };
+  const delMarcador = op.codeRepo ? { codeRepo: op.codeRepo } : {};
+  if (pedida) return { batch: pedida, ...delMarcador };
   const porQueTodas = sid === '_nosession' ? 'sin sesión no leo la tanda del marcador'
     : op.otraHistoria ? 'el marcador de esta sesión es de otra historia'
       : marker && marker.storyId ? 'el marcador de esta sesión no tiene tanda anotada'
         : 'esta sesión no tiene marcador de esta historia';
-  return { batch: null, porQueTodas };
+  return { batch: null, porQueTodas, ...delMarcador };
 }
 
 function main() {
@@ -3186,12 +3187,16 @@ function main() {
  * sin `baseSha` no hay lista (`changed: null`): la matriz mide todas las tandas y lo dice.
  */
 function opcionesDeTandaDelMarcador(marker, storyPath) {
-  if (!marker || !marker.batch || !storyPath) return { batch: null };
+  if (!marker || !storyPath) return { batch: null };
   const real = require(path.join(__dirname, 'lib', 'companion-repos.js')).real;
   const suya = marker.storyPath
     ? (path.isAbsolute(marker.storyPath) ? marker.storyPath : path.resolve(marker.repoPath || process.cwd(), marker.storyPath))
     : null;
-  if (!suya || real(suya) !== real(path.resolve(storyPath))) return { batch: null, otraHistoria: true };
+  const deEsta = !!suya && real(suya) === real(path.resolve(storyPath));
+  // sin tanda no hay lista que medir, pero el repo del código de la ejecución igual dice qué copia de un hermano se lee: la
+  // de la ejecución, no un clon en main al día que el nombre de la rama elegiría
+  if (!marker.batch) return deEsta && marker.repoPath ? { batch: null, codeRepo: marker.repoPath } : { batch: null };
+  if (!deEsta) return { batch: null, otraHistoria: true };
   const changed = marker.repoPath && marker.baseSha
     ? sinLoQueTrajoMain(marker.repoPath, require(path.join(__dirname, 'lib', 'ui-signal.js')).changedFiles(marker.repoPath, marker.baseSha))
     : null;
