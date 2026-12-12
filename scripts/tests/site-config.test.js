@@ -4109,7 +4109,7 @@ test('8.88 T51 · Site_Approvals_DelegatedSigningSelector_DefaultOff @story-8.88
   const rev = ORG.revisar({ seccion: 'aprobaciones', texto: ORG.formatJson(PERFIL_TYCON), borrador: { approvals: { relay_session: 'coordinadora', delegated_signing: 'refresh-after-main' } }, lectores: { 'harness-config': TC } });
   assert.strictEqual(rev.ok, true, JSON.stringify(rev.problems));
   const prendida = await pantallaFalsa([seccionPerfil('aprobaciones', { approvals: { relay_session: 'coordinadora', delegated_signing: 'refresh-after-main' } })]);
-  assert.match(prendida.textoDe('aprobaciones'), /vuelve a firmar en nombre del dueño un pull request que él ya firmó, cuando lo único nuevo es que se trajo main/);
+  assert.match(prendida.textoDe('aprobaciones'), /Refirmar un pull request después de traer main ya no se firma: si es lo que el dueño firmó más lo que trajo main/);
   assert.match(prendida.textoDe('aprobaciones'), /Aflojar un control siempre lo aprueba una persona/);
 });
 
@@ -4130,7 +4130,7 @@ test('8.116 T36 SiteConfig_SelectorDe888_LeeLaLista', async () => {
     const p = await pantallaFalsa([seccionPerfil('aprobaciones', { approvals: { relay_session: 'coordinadora', ...(firma === undefined ? {} : { delegated_signing: firma }) } })]);
     assert.strictEqual(p.error, null);
     assert.strictEqual(selectorDeFirma(p).value || '', prendida ? 'delegada' : '', JSON.stringify(firma));
-    assert.strictEqual(/vuelve a firmar en nombre del dueño un pull request que él ya firmó/.test(p.textoDe('aprobaciones')), prendida, JSON.stringify(firma));
+    assert.strictEqual(/Refirmar un pull request después de traer main ya no se firma/.test(p.textoDe('aprobaciones')), prendida, JSON.stringify(firma));
   }
 });
 
