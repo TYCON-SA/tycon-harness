@@ -866,8 +866,13 @@ test('HeredocCierre_DelimitadorConPuntoYGuion_CierraSoloLaLineaIgual', () => {
 
 test('HeredocCierre_SinExpresionArmadaConTextoDeAfuera', () => {
   // el delimitador sale del comando: armar una expresión con él es inyectarle texto de afuera (alerta js/regex-injection)
-  const fuente = require('fs').readFileSync(path.resolve(__dirname, '..', 'lib', 'command-tokens.js'), 'utf8');
-  assert.strictEqual(/new RegExp\s*\(/.test(fuente), false, 'command-tokens.js arma una RegExp con texto');
+  // las fichas viven en el lector común (U1b): se mira sólo su sección, la que era command-tokens.js
+  const todo = require('fs').readFileSync(path.resolve(__dirname, '..', 'lib', 'shell-parse.js'), 'utf8');
+  const desde = todo.indexOf('// ── 8. las fichas de un comando de plataforma');
+  const hasta = todo.indexOf('// ── 9. el lector de los comandos de cada plataforma');
+  assert.ok(desde > 0 && hasta > desde, 'la sección de las fichas está en el lector común');
+  const fuente = todo.slice(desde, hasta);
+  assert.strictEqual(/new RegExp\s*\(/.test(fuente), false, 'las fichas arman una RegExp con texto');
 });
 
 // ── el citado ANSI-C (`$'…'`): adentro, `\'` es una comilla del texto, no el cierre ──────────────────────────────────

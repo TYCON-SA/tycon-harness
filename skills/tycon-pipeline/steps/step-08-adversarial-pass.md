@@ -278,8 +278,10 @@ anotada, uno con otra no se junta, y sin un lanzamiento anotado no se junta aunq
 huella. Tampoco junta si el código de ahora no es el de la huella anotada: se piden los args otra vez y se relanza. Se corre ANTES de lanzar:
 pedido después de un pase lanzado con args armados a mano, la hora pasa a ser la de ahora y las lentes ya medidas salen «de
 un pase anterior». Para repetir una lente se piden los args otra vez con el mismo comando y se les suma `solo_lentes`:
-sobre el mismo cambio conserva la hora, y si el código cambió, trae la huella nueva y `juntar` no junta. Al anotar sin
-hallazgos, si la huella del resultado no es la del código de ahora, no se anota: el código cambió después del pase.
+sobre el mismo cambio conserva la hora y devuelve la huella y la base del lanzamiento. «El mismo cambio» incluye lo que la
+constancia del carril perdona (un comentario, una prueba, main juntado limpio): eso no tira el pase en vuelo. Si el código
+cambió de verdad, trae la huella nueva y `juntar` no junta. Al anotar sin hallazgos, la huella del resultado tiene que ser
+la del código de ahora o la del lanzamiento que todavía lo cubre; si no, no se anota: el código cambió después del pase.
 
 ### Antes de lanzar: los controles del commit
 
@@ -495,8 +497,9 @@ node $W/workflow-lite.js $W/adversarial-verify.workflow.js --args-file <RUN_DIR>
 ```
 
 1. Leer `<RUN_DIR>/adversarial-agentes/PEDIDOS.json`: por cada pedido pendiente, lanzar UN `Agent(...)` de Claude
-   (`model` del pedido: `sonnet`; en segundo plano, ventana de 3 vivos) con el texto de `prompt_file`, y la orden de
-   escribir en `answer_file` SÓLO el JSON que pide `schema_file`.
+   (`subagent_type` del pedido, `agent_type`: `tycon-adversarial-agent`, que arranca sin el `CLAUDE.md`; si la sesión no
+   lo tiene, `general-purpose`. `model` del pedido: `sonnet`; en segundo plano, ventana de 3 vivos) con el texto de
+   `prompt_file`, y la orden de escribir en `answer_file` SÓLO el JSON que pide `schema_file`.
 2. Con todas las respuestas escritas, volver a correr el mismo comando. La segunda vuelta deja los pedidos de los
    verificadores (uno por clase de hallazgo, que reproduce o refuta corriendo el código); se lanzan igual.
 3. Repetir hasta que el comando salga 0 y `PEDIDOS.json` quede vacío. El juicio lo hace la sesión (nivel potente): leer
