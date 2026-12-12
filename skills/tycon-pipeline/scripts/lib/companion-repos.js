@@ -499,7 +499,7 @@ function copiaDeLaHistoria(repo, storyPath, { codeRepo = null, numero = null } =
   const propio = real(repo);
   if (ramaDe(propio) !== 'main') return null;
   const rel = path.relative(propio, real(storyPath));
-  const siEsLaMisma = (c) => (mismaHistoria(storyPath, path.join(c.copia, rel)) ? c : { distinta: path.join(c.copia, rel) });
+  const siEsLaMisma = (c) => (mismaHistoria(storyPath, path.join(c.copia, rel)) ? { ...c, historia: path.join(c.copia, rel) } : { distinta: path.join(c.copia, rel) });
   const deLaCorrida = codeRepo && esDir(codeRepo) ? copiaDeLaEjecucion(propio, path.resolve(codeRepo)) : null;
   if (deLaCorrida && deLaCorrida.copia && deLaCorrida.copia !== propio) return siEsLaMisma(deLaCorrida);
   if (!numero) return null;
@@ -523,11 +523,29 @@ function copiaDeLaHistoria(repo, storyPath, { codeRepo = null, numero = null } =
 function mismaHistoria(a, b) {
   const { textoDeHuella } = require('./story-review-record.js');
   const { parsePipelinesBlock } = require('./story-checks.js');
+  // De cada tanda cuenta lo que lee la matriz: sus criterios, sin mirar si están en `acs` o en `acs_pending` (pasarlos de
+  // una lista a la otra es su avance), y si está bloqueada, cuáles siguen pendientes, que salen de la matriz.
+  const tandas = (texto) => parsePipelinesBlock(texto).map(({ status, statusRepeated, acs, acsPending, ...resto }) => {
+    const bloqueada = String(status || '').toLowerCase() === 'blocked';
+    return { ...resto, bloqueada, acs: [...new Set([...acs, ...acsPending])].sort((x, y) => x - y), pendientes: bloqueada ? acsPending : [] };
+  });
   const leer = (p) => {
     const texto = fs.readFileSync(p, 'utf8');
-    return JSON.stringify([textoDeHuella(texto), parsePipelinesBlock(texto).filter((t) => t.status === 'blocked').map((t) => t.name)]);
+    return JSON.stringify([textoDeHuella(sinElBloqueDeTandas(texto)), tandas(texto)]);
   };
   try { return leer(a) === leer(b); } catch (_) { return false; }
+}
+
+/** El texto de la historia sin el bloque `pipelines:` de su encabezado: las tandas se comparan aparte. */
+function sinElBloqueDeTandas(texto) {
+  const lineas = String(texto).replace(/\r\n/g, '\n').split('\n');
+  if (lineas[0] !== '---') return lineas.join('\n');
+  const fin = lineas.indexOf('---', 1);
+  const desde = lineas.findIndex((l, i) => i > 0 && i < fin && /^pipelines\s*:\s*$/.test(l));
+  if (desde < 0) return lineas.join('\n');
+  let hasta = desde + 1;
+  while (hasta < fin && (lineas[hasta].trim() === '' || /^[ \t]/.test(lineas[hasta]) || /^-\s/.test(lineas[hasta]))) hasta++;
+  return [...lineas.slice(0, desde), ...lineas.slice(hasta)].join('\n');
 }
 
 /** El checkout principal del repo de `dir` (la carpeta que tiene `.git`), o null: sin repo, o con un repo sin carpeta. */
