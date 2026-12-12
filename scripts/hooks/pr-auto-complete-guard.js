@@ -364,40 +364,59 @@ let huboJuicio = false;
 const problemas = [];
 const problemasGh = [];
 /**
- * Una orden del lector común como texto, con las asignaciones de delante: `{ texto, comoEsta }`. Si sus palabras son
- * las escritas (`comoEsta`), va tal cual, con comillas y variables: el lector de la plataforma sabe qué es literal. Si
- * el programa va detrás de otro (`xargs`, `sudo`, `env -S "…"`), va desde el programa, con lo que se sabe entre comillas
- * y lo que no como una variable: lo que no se pudo leer sigue sin leerse.
+ * Las órdenes que da el lector común (`leerComando`), como texto para el lector de la plataforma: `[{ texto, carpeta }]`.
+ * · La que corre directo va como está escrita (palabras crudas, con comillas y variables, y las asignaciones de
+ *   delante): el lector de la plataforma sabe qué es literal y ve el prefijo TYCON_PR_BY_HAND=1.
+ * · La que corre adentro de otra (`bash -c`, `eval`, un heredoc o una tubería a un shell, lo escrito y corrido) va con
+ *   lo que el lector resolvió (las variables y los `$1` que se saben; lo que no, como una variable), con las
+ *   asignaciones que lleva pegadas.
+ * · La que corre detrás de otro programa (`xargs`, `find -exec`, `sudo`, `env -S "…"`) va desde su programa, sin las
+ *   asignaciones de afuera: el prefijo va pegado a la orden que se juzga.
+ * Lo que corre por `ssh`, `watch`, `trap`, `su -c` o `flock -c` no se suma: este freno no lo seguía, y sumarlo cambiaría
+ * lo que decide. Un mismo texto en la misma carpeta va una vez.
  */
-function escritoDe(c) {
-  const asignaciones = (c.asignaciones || []).map((a) => `${a.nombre}=${a.valor}`);
-  // las escritas son las que corren si tienen el mismo largo y cada palabra sin comillas ni variables es la misma
-  // (lo que corre `xargs` suma la entrada al final y puede dar el mismo largo, pero corre desde el programa de adentro)
+function ordenesDeLaLectura(lectura) {
   const simple = /^[\w@%+=:,./-]+$/;
-  if (Array.isArray(c.crudas) && Array.isArray(c.palabras) && c.crudas.length && c.crudas.length === c.palabras.length
-    && c.crudas.every((w, i) => !simple.test(w) || w === c.palabras[i])) {
-    return { texto: [...asignaciones, ...c.crudas].join(' '), comoEsta: true };
-  }
-  if (!Array.isArray(c.palabras) || !c.palabras.length) return null;
   const citar = (p) => (p === null || p === undefined ? '"$NO_SE_LEE"' : simple.test(p) ? p : `'${String(p).replace(/'/g, "'\\''")}'`);
-  return { texto: [...asignaciones, ...c.palabras.map(citar)].join(' '), comoEsta: false };
+  const NO_SEGUIDAS = new Set(['ssh', 'watch', 'trap', 'su -c']);
+  const out = new Map();
+  let deFlock = null;   // el texto de un `flock … -c '…'`: lo que corre adentro no se suma
+  for (const c of lectura.comandos) {
+    if (!Array.isArray(c.palabras) || !c.palabras.length) continue;
+    const crudas = Array.isArray(c.crudas) ? c.crudas : [];
+    if (c.via === 'directo' || c.via === 'sustitucion') {
+      const flock = crudas.length && /(^|\/)flock$/.test(crudas[0]) && c.palabras[1] === '-c' ? c.palabras[2] : null;
+      deFlock = typeof flock === 'string' ? flock : null;
+      if (deFlock !== null) continue;   // el lector lo lee como `sh -c '…'`: el `flock` escrito ya está en el comando
+    } else if (deFlock !== null && c.via === 'bash -c' && crudas.join(' ').length && deFlock.includes(crudas.join(' '))) continue;
+    else deFlock = null;
+    if (NO_SEGUIDAS.has(c.via)) continue;
+    // sus palabras son las escritas: el mismo largo, y cada palabra sin comillas ni variables es la misma (lo que corre
+    // `xargs` suma la entrada al final y puede dar el mismo largo, pero corre desde el programa de adentro)
+    const pegada = crudas.length === c.palabras.length && crudas.every((w, i) => !simple.test(w) || w === c.palabras[i]);
+    // detrás de un envoltorio con el programa a la vista (`command az`, `sudo az`), el comando escrito ya lo dice, con su
+    // prefijo: no se suma otra orden. Sí se suma si el programa va adentro de un texto (`env -S "…"`)
+    if (c.via === 'directo' && !pegada && crudas.includes(c.palabras[0])) continue;
+    const asignaciones = pegada ? (c.asignaciones || []).map((a) => `${a.nombre}=${a.valor}`) : [];
+    const palabras = pegada && c.via === 'directo' ? crudas : c.palabras.map(citar);
+    const texto = [...asignaciones, ...palabras].join(' ');
+    out.set(JSON.stringify([texto, c.carpeta]), { texto, carpeta: c.carpeta || null });
+  }
+  return [...out.values()];
 }
 // El comando y cada orden que corre adentro (una sustitución, un `bash -c` o un `eval`, un shell por tubería o heredoc,
 // un xargs, un find -exec, lo escrito a un archivo y corrido): el pedido de adentro se juzga igual que uno suelto. Las
-// dice el lector común de comandos (`leerComando`, scripts/lib/shell-parse.js), con el texto de cada una tal como está
-// escrita; las opciones de cada una las sigue leyendo el lector de su plataforma. El comando escrito se lee entero, como
+// dice el lector común de comandos (`leerComando`, scripts/lib/shell-parse.js), como las arma `ordenesDeLaLectura`; las
+// opciones de cada una las sigue leyendo el lector de su plataforma. El comando escrito se lee entero, como
 // siempre. Sin la palabra de un pedido no se mira adentro; si el lector no carga, queda sólo el comando.
 function ordenesDe(texto, cwd) {
   if (!/\b(create|update|merge)\b/.test(String(texto || ''))) return [texto];
   let lectura;
   try { lectura = require('../lib/shell-parse.js').leerComando(texto, { cwd: cwd || process.cwd() }); } catch { return [texto]; }
-  // lo que corre directo ya está en el comando escrito; se suma lo que corre por otro camino o detrás de otro programa
-  const escritos = lectura.comandos.map((c) => ({ c, e: escritoDe(c) })).filter((x) => x.e);
-  const directos = new Set(escritos.filter((x) => x.c.via === 'directo' && x.e.comoEsta).map((x) => x.e.texto));
-  const adentro = escritos.filter((x) => !(x.c.via === 'directo' && x.e.comoEsta) && !directos.has(x.e.texto)).map((x) => x.e.texto);
-  return [...new Set([texto, ...adentro])];
+  return [...new Set([texto, ...ordenesDeLaLectura(lectura).map((o) => o.texto)])];
 }
-const tramos = ordenesDe(cmd, carpeta).flatMap((t) => az.segmentos(t));
+// el mismo tramo puede salir del comando escrito y de la lectura: se juzga una vez
+const tramos = [...new Map(ordenesDe(cmd, carpeta).flatMap((t) => az.segmentos(t)).map((seg) => [az.textoDe(seg), seg])).values()];
 for (const seg of tramos) {
   if (az.pideAyuda(seg)) continue;
 

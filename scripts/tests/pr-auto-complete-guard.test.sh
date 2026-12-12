@@ -559,6 +559,18 @@ rc=$(corre "cat > /tmp/u1c-notas.md <<'EOF'
 $BORRA_DEV
 EOF")
 [ "$rc" -eq 0 ] && ok "U1c-EscritoYCorrido_SeJuzga el mismo pedido escrito a un archivo que nadie corre sigue pasando" || no "U1c frenó un heredoc que sólo escribe ($rc)"
+# de Fable: un heredoc sin comillas corre su `$(…)`; el prefijo delante de `xargs`, `find -exec` o `env -S` no llega a
+# la orden de adentro (el de hoy la frena igual); y un `flock -c` sigue como hoy
+rc=$(corre "cat <<EOF
+\$($BORRA_DEV)
+EOF")
+[ "$rc" -eq 2 ] && ok "U1c-HeredocConSustitucion_Frena el \$(…) de un heredoc sin comillas se juzga" || no "U1c-HeredocConSustitucion_Frena pasó ($rc)"
+for prefijo in "TYCON_PR_BY_HAND=1 find . -maxdepth 0 -exec az repos pr update --id 5 --auto-complete false \\;" "echo 5 | TYCON_PR_BY_HAND=1 xargs gh pr merge --squash" "TYCON_PR_BY_HAND=1 env -S \"gh pr merge 5 --squash\""; do
+  rc=$(corre "$prefijo")
+  [ "$rc" -eq 2 ] && ok "U1c-PrefijoDelanteDelLanzador_Frena «${prefijo:0:30}…»" || no "U1c-PrefijoDelanteDelLanzador_Frena «${prefijo:0:80}» pasó ($rc)"
+done
+rc=$(corre "flock /tmp/u1c.lock -c '$BIEN'")
+[ "$rc" -eq 0 ] && ok "U1c-Flock_ComoHoy un flock -c con un pedido bien armado pasa" || no "U1c-Flock_ComoHoy frenó ($rc): $(head -c 200 "$TMP/err.txt")"
 
 # ---------------------------------------------------------------- T-564: el repo que entra sólo con el sí del dueño
 # El repo de mantenimiento del perfil instalado (team-repos.json → maintainers), o uno que lo declara en su

@@ -119,6 +119,11 @@ rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "cat > /tmp/
 $CREAR
 EOF")
 [ "$rc" -eq 0 ] && ok "U1c-EscritoYCorrido el pedido escrito a un archivo que nadie corre pasa" || no "U1c frenó un heredoc que sólo escribe ($rc)"
+# de Fable: un heredoc sin comillas corre su `$(…)`; y el mismo texto en otra carpeta es otra orden
+rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "cat <<EOF
+\$($CREAR)
+EOF")
+{ [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt"; } && ok "U1c-HeredocConSustitucion el \$(…) de un heredoc sin comillas se mira" || no "🔴 U1c-HeredocConSustitucion pasó ($rc)"
 
 # ---------------------------------------------------------------- 1c. 🔴 un pedido de Azure abierto por la capa de plataforma
 # El paso del merge abre los pedidos de Azure con `platform.js change-request open`, no con `az repos pr create`: el freno
