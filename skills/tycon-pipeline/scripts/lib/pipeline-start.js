@@ -837,11 +837,9 @@ function computeStart(args) {
   }
 
   // el cierre del Arranque, último: con una «frena si falla» de después que falla, queda abierto
-  try {
-    execFileSync(process.execPath, [markerJs, 'complete-step', esquema.arranque], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  } catch (e) {
-    return { ready: false, story_id: storyId, branch, pauses: [EA.closeStartPause(e)], ...faltasOut, actions_done: actions };
-  }
+  const cierre = EA.closeStart(markerJs, esquema.arranque);
+  if (cierre.error) return { ready: false, story_id: storyId, branch, pauses: [EA.closeStartPause(cierre.error)], ...faltasOut, actions_done: actions };
+  actions.push(...cierre.avisos);
   actions.push(`PIPE-C4: marker seteado (Arranque cerrado${sigueVieja ? '; sigue el marcador viejo de esta ejecución' : ''})`);
 
   if (args.autonomous) {
