@@ -125,11 +125,11 @@ test('T17 Critical_PublicPush_Hang_BlocksInTerrainBeforeTimeout @story-8.159 @ac
   const colgado = L.roto('hang');
   // stable-data: mide cuánto tarda en vencer el reloj del freno, no una fecha
   const t0 = Date.now();
-  const dentro = L.correr(L.evento(EN_TERRENO), { guion: colgado, extra: { TYCON_PUBLIC_GUARD_CLOCK_MS: '500' } });
+  const dentro = L.correr(L.evento(EN_TERRENO), { guion: colgado, extra: { TYCON_PUBLIC_GUARD_TIMEOUT_S: '1' } });
   assert.strictEqual(dentro.code, 2, dentro.err);
   assert.match(dentro.err, /no alcanzó a revisar este comando en 1 s/);
   assert.ok(Date.now() - t0 < 15000, 'vence a tiempo');
-  const fuera = L.correr(L.evento('ls'), { guion: colgado, extra: { TYCON_PUBLIC_GUARD_CLOCK_MS: '500' } });
+  const fuera = L.correr(L.evento('ls'), { guion: colgado, extra: { TYCON_PUBLIC_GUARD_TIMEOUT_S: '1' } });
   assert.strictEqual(fuera.code, 0);
   assert.match(fuera.err, /no publica, así que pasa/);
 });
@@ -171,7 +171,7 @@ test('T21b Critical_Terrain_EscapesAndRepoFlag_BlockInEveryNewPath @story-8.159 
   const colgado = L.roto('hang');
   for (const cmd of ESCAPADOS) {
     assert.strictEqual(L.correr(L.evento(cmd), { argv: ['/bin/bash', LAUNCHER, 'node', GUARD], extra: { PATH: sinNode } }).code, 2, `sin Node: ${JSON.stringify(cmd)}`);
-    assert.strictEqual(L.correr(L.evento(cmd), { guion: colgado, extra: { TYCON_PUBLIC_GUARD_CLOCK_MS: '400' } }).code, 2, `reloj vencido: ${JSON.stringify(cmd)}`);
+    assert.strictEqual(L.correr(L.evento(cmd), { guion: colgado, extra: { TYCON_PUBLIC_GUARD_TIMEOUT_S: '1' } }).code, 2, `reloj vencido: ${JSON.stringify(cmd)}`);
     assert.strictEqual(L.correr(JSON.stringify({ tool_input: { otra: cmd } })).code, 2, `entrada rota: ${JSON.stringify(cmd)}`);
     assert.ok(G.inTerrain(G.terrainText(L.evento(cmd))), `el terreno del freno: ${JSON.stringify(cmd)}`);
   }
