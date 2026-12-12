@@ -154,8 +154,26 @@ test('T5 SinUnClienteQueLaCorra_SiguePasando', () => {
     `psql -c "select 1"`,
     `echo "la guía de psql: ${D} ${TB} va en una migración"`,
     `grep -rn "${D} ${TB}" docs | head`,
+    // la revisión de Fable: una migración que el mismo comando escribe y corre (la excepción del `.sql` de hoy)
+    `printf '${D} ${TB} legacy;\\n' > db/migrations/021_drop_legacy.sql && sqlcmd -S localhost -d X_DEV -i db/migrations/021_drop_legacy.sql`,
+    `cat > db/m/022.sql <<'EOF'\n${D} ${TB} viejo;\nEOF\npsql app -f db/m/022.sql`,
   ]) {
     const r = correr(c);
     assert.strictEqual(r.frena, false, `${c}\n${r.salida.slice(0, 300)}`);
   }
+});
+
+// T6 ComandoLargoConComillas_LaPreguntaPreviaNoLoDemora
+// 🔴 Falla con la primera versión de la pregunta: sacaba las comillas del comando con un reemplazo de bash antes de
+// mirar si traía la sentencia, y en el bash de la Mac ese reemplazo crece con el cuadrado del largo: un comando real de
+// 9.000 caracteres con comillas tardaba más de un minuto en el freno (la repetición del corpus lo vio). Ahora es una
+// expresión que acepta comillas entre las letras.
+test('T6 ComandoLargoConComillas_LaPreguntaPreviaNoLoDemora', () => {
+  const largo = `${'echo "a b" \'c\' x\\y '.repeat(600)}; echo ${D} it; echo the ${TB}`;
+  // stable-data: mide cuánto tarda, no compara una fecha
+  const t0 = Date.now();
+  const r = correr(largo);
+  const ms = Date.now() - t0;
+  assert.strictEqual(r.frena, false, r.salida.slice(0, 300));
+  assert.ok(ms < 8000, `el freno tardó ${ms} ms con un comando de ${largo.length} caracteres`);
 });

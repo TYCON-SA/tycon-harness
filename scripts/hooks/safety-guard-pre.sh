@@ -2699,12 +2699,16 @@ fi
 # SQL-C1 y SQL-C2 donde corre SQL (U1c, 12/12): la regla de texto de arriba ve la sentencia en mayúsculas; el lector común
 # (scripts/lib/sql-text-search.js --runs) ve además la que le llega a un cliente de base que corre (sus palabras, su
 # entrada, un heredoc, un archivo que el comando escribe), en minúscula, partida por comillas o con un `.sql` en otra
-# parte del comando. Sólo pregunta si el comando trae, sin comillas ni barras, «drop» y «table» o «database»: el resto no
-# paga el proceso. Sin node o sin respuesta decide como la regla de texto (pasa) y lo deja en hook-errors.log.
-_sql_sin_comillas="${CMD//[\"\'\\]/}"
+# parte del comando. Sólo pregunta si el comando trae «drop» y «table» o «database», con comillas o barras entre las
+# letras o sin ellas: el resto no paga el proceso. Con una expresión y no sacando las comillas con `${CMD//…/}`: en el
+# bash de la Mac ese reemplazo crece con el cuadrado del largo (un comando de 9.000 caracteres, más de un minuto).
+# Sin node o sin respuesta decide como la regla de texto (pasa) y lo deja en hook-errors.log.
+_sql_q='["'"'"'\\]*'
+_sql_re_drop="d${_sql_q}r${_sql_q}o${_sql_q}p"
+_sql_re_objeto="t${_sql_q}a${_sql_q}b${_sql_q}l${_sql_q}e|d${_sql_q}a${_sql_q}t${_sql_q}a${_sql_q}b${_sql_q}a${_sql_q}s${_sql_q}e"
 shopt -s nocasematch
 _sql_pregunta=0
-[[ "$_sql_sin_comillas" == *drop* && ( "$_sql_sin_comillas" == *table* || "$_sql_sin_comillas" == *database* ) ]] && _sql_pregunta=1
+[[ "$CMD" =~ $_sql_re_drop && "$CMD" =~ $_sql_re_objeto ]] && _sql_pregunta=1
 shopt -u nocasematch
 if [[ "$_sql_pregunta" == 1 ]]; then
   _sql_corre="$(_sql_lector --runs --cwd "$CWD")"

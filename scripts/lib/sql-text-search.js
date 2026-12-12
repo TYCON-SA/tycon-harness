@@ -149,6 +149,9 @@ function sqlRunByClient(cmd, opciones) {
   for (const e of lectura.escrituras) if (typeof e.texto === 'string') pieces.push(e.texto);
   const pool = pieces.join('\0');
   if (hasSentence(pool, ['database'])) return { rule: 'SQL-C1' };
+  // la tabla que borra una migración que el mismo comando escribe (`… > db/migrations/021_x.sql && sqlcmd -i …`) no
+  // frena: es la excepción del `.sql` de la regla de texto, acá sólo para el archivo que el comando escribe
+  if (lectura.escrituras.some((e) => /\.sql$/i.test(String(e.nombre || e.ruta || '')))) return { rule: null };
   if (hasSentence(pool, ['table'])) return { rule: 'SQL-C2' };
   return { rule: null };
 }
