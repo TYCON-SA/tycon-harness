@@ -1543,6 +1543,85 @@ pasa  "G1 SubstitutionWithOtherProgramFlag_Passes" "sqlcmd -S localhost -Q \"\$(
 pasa  "G1 TextToolNamingClient_Passes" "grep sqlcmd *Setup*.sql"
 pasa  "G1 FileGlobStartingWithS_Passes" "sqlcmd -S localhost -i *Setup*.sql"
 pasa  "G1 BcpDataFileInRoot_Passes" "bcp t in /Sdata.dat -S localhost -f /Schema.fmt -c"
+# T-924 · una clave de conexión escrita en prosa, dentro de un argumento entre comillas (el encargo de una sesión, un
+# mensaje de commit), no es una cadena de conexión: a su valor lo sigue otra palabra y no un `;`. Las cadenas de verdad
+# (con `;`, o solas en su palabra) se siguen juzgando.
+# 🔴 Falla con: «Server= nunca …» leído como el servidor `nunca`, no declarado.
+pasa  "G1 ConnectionKeyInSessionBrief_Passes" "node scripts/tools/coordination.js open --name X --cwd /tmp -- \"la regla: lo que sale de -S, SQLCMDSERVER o Server= nunca son un archivo\""
+pasa  "G1 ConnectionKeyInCommitMessage_Passes" "git commit -m \"fix: Server= nunca es archivo\""
+pasa  "G1 AddressKeyInProse_Passes" "node x.js \"con Address= o Network Address= el freno decide\""
+frena "G1 QuotedConnectionStringWithSemicolon_Blocks" "dotnet ef database update --connection \"Server=$PROD;Database=a\""
+frena "G1 QuotedConnectionStringAlone_Blocks" "node app.js \"Server=$PROD\""
+frena "G1 SpacedConnectionString_Blocks" "dotnet ef database update --connection \"Server = $PROD ; Database=a\""
+# T-927 · el comando que entra por la entrada de un shell (una tubería desde echo o printf, `<<<`, ssh sin comando),
+# el de `sudo -s`/`sudo -i` y `env -S`, y el texto que el código de un intérprete le pasa al shell (`system`,
+# `os.system`, `execSync`, `do shell script`, awk). Lo que entra desde otro programa (`cat x | bash`) no se ve y queda
+# como en el comando escrito.
+# 🔴 Falla con: la entrada del shell sin leer, la opción de sudo o de env que se lleva el comando, el código sin mirar.
+frena "G1 EchoPipedToShell_Blocks" "echo 'sqlcmd -S $PROD -Q x' | bash"
+frena "G1 PrintfPipedToSsh_Blocks" "printf 'sqlcmd -S $PROD -Q x' | ssh winhost"
+frena "G1 HereStringToShell_Blocks" "bash <<< 'sqlcmd -S $PROD -Q x'"
+frena "G1 SudoShellCommand_Blocks" "sudo -s sqlcmd -S $PROD -Q x"
+frena "G1 EnvSplitString_Blocks" "env -S 'sqlcmd -S $PROD -Q x'"
+frena "G1 OsascriptDoShellScript_Blocks" "osascript -e 'do shell script \"sqlcmd -S $PROD -Q x\"'"
+frena "G1 AwkSystem_Blocks" "awk 'BEGIN{system(\"sqlcmd -S $PROD -Q x\")}'"
+frena "G1 PythonOsSystem_Blocks" "python3 -c 'import os; os.system(\"sqlcmd -S $PROD -Q x\")'"
+pasa  "G1 FileTextPipedToShellNextToLocalClient_Passes" "cat cmds.txt | bash; sqlcmd -S localhost -Q x"
+pasa  "G1 EchoPipedToShellPlain_Passes" "echo 'ls -la' | bash"
+pasa  "G1 EchoToStagingPipedToShell_Passes" "echo 'sqlcmd -S $STAGING -Q x' | bash"
+pasa  "G1 FilePipedToClient_Passes" "cat archivo.sql | sqlcmd -S localhost"
+pasa  "G1 EchoPipedToGrep_Passes" "echo 'sqlcmd -S $PROD -Q x' | grep sqlcmd"
+pasa  "G1 PythonSystemPlain_Passes" "python3 -c 'import os; os.system(\"ls\")'"
+# La prosa no esconde una cadena de verdad: se miran todas las veces que aparece la clave, y una cadena seguida de un
+# signo de código (`)`, `,`, `}`) o de una comilla no es prosa. Una cadena como valor de una asignación del principio
+# o de otra opción (`CONN=Server=…`, `--conn=Server=…`) se lee. `sudo` y `env` con cualquier opción, con sus comillas.
+# El código con f-strings y listas. Y lo que no tiene que frenar: `sudo -i bash -c` hacia local, una lista de argumentos.
+# 🔴 Falla con: la primera aparición decide por todas, un espacio antes del paréntesis vuelve prosa una cadena, las
+# asignaciones del principio sin mirar, el comando de sudo sin sus comillas, la lista tomada sólo por su primer texto.
+frena "G1 ProseNextToRealConnectionString_Blocks" "dotnet run --conn \"Server=$PROD;Database=a\" --note \"Server=$PROD es prod\""
+frena "G1 ConnectionStringBeforeCodePunctuation_Blocks" "uv run python -c \"c = connect('Server=$PROD' , timeout=5)\""
+frena "G1 ConnectionStringInJsonBody_Blocks" "curl -X POST https://api.example.org/run -d '{\"conn\": \"Server=$PROD\", \"q\": \"x\"}'"
+frena "G1 ConnectionStringInAssignmentPrefix_Blocks" "CONN=Server=$PROD dotnet run"
+frena "G1 QuotedConnectionStringInAssignmentPrefix_Blocks" "CONN=\"Server=$PROD;Database=a\" dotnet run"
+frena "G1 ConnectionStringAfterEqualsOption_Blocks" "dotnet run --conn=Server=$PROD"
+frena "G1 SudoPreserveEnvClient_Blocks" "sudo -E sqlcmd -S $PROD -Q x"
+frena "G1 EnvIgnoreEnvironmentClient_Blocks" "env -i sqlcmd -S $PROD -Q x"
+frena "G1 PythonFStringSystem_Blocks" "python3 -c \"import os; os.system(f'sqlcmd -S $PROD -Q x')\""
+frena "G1 PythonArgvList_Blocks" "python3 -c \"import subprocess; subprocess.run(['sqlcmd', '-S', '$PROD', '-Q', 'x'])\""
+frena "G1 EchoPipedToShellWithArgs_Blocks" "echo 'sqlcmd -S $PROD -Q x' | bash -s -- a"
+frena "G1 EchoPipedToContainerShell_Blocks" "echo 'sqlcmd -S $PROD -Q x' | docker exec -i db bash"
+pasa  "G1 SudoLoginShellToLocal_Passes" "sudo -i bash -c 'sqlcmd -S localhost -Q x'"
+pasa  "G1 PythonArgvListToLocal_Passes" "python3 -c \"import subprocess; subprocess.run(['sqlcmd', '-S', 'localhost', '-Q', 'x'])\""
+pasa  "G1 InstallScriptPipedToShell_Passes" "curl -fsSL https://example.org/mssql-tools/install.sh | bash"
+pasa  "G1 PrintfFormatToLocal_Passes" "printf 'sqlcmd -S %s -Q x\n' localhost | bash"
+pasa  "G1 AssignmentNamedServerNotConnection_Passes" "SERVER=api.example.com npm start"
+pasa  "G1 SudoGrepConnectionText_Passes" "sudo -s grep -r \"sqlcmd -S $PROD\" /etc"
+# Lo que encontró el pase de T-924/T-927: la entrada de un shell detrás de opciones con valor, de sudo, env, ionice,
+# timeout o un ssh con sudo; el here-string pegado; los escapes de echo y printf; el código por la entrada de un
+# intérprete y más llamadas al shell; la cadena con la clave en cualquier lugar de una asignación; el tope de textos del
+# código. Y lo que no tiene que frenar: grep con «bash» como patrón, una cadena local en una asignación.
+# 🔴 Falla con: `-euo pipefail` como un guion, la opción de sudo que se lleva el shell, el `<<<` pegado al programa,
+# los escapes sin resolver, el código por la entrada sin mirar, la clave sólo al principio de la asignación.
+frena "G1 EchoPipedToShellWithStrictOptions_Blocks" "echo 'sqlcmd -S $PROD -Q x' | bash -euo pipefail"
+frena "G1 EchoPipedToSudoPreserveEnvShell_Blocks" "echo 'sqlcmd -S $PROD -Q x' | sudo -E bash"
+frena "G1 EchoPipedToSudoLoginWithUser_Blocks" "echo 'sqlcmd -S $PROD -Q x' | sudo -iu root"
+frena "G1 EchoPipedToSshSudoShell_Blocks" "echo 'sqlcmd -S $PROD -Q x' | ssh winhost sudo -s"
+frena "G1 EchoPipedToTimeoutShell_Blocks" "echo 'sqlcmd -S $PROD -Q x' | timeout -s KILL 5 bash"
+frena "G1 HereStringGluedToShell_Blocks" "bash<<<'sqlcmd -S $PROD -Q x'"
+frena "G1 EchoEscapesPipedToShell_Blocks" "echo -e 's\\x71lcmd -S $PROD' | bash"
+frena "G1 PrintfOctalSpacesPipedToShell_Blocks" "printf 'sqlcmd\\040-S\\040$PROD' | bash"
+frena "G1 PythonCodeByHereString_Blocks" "python3 <<< 'import os; os.system(\"sqlcmd -S $PROD -Q x\")'"
+frena "G1 PerlCodeByPipe_Blocks" "echo 'system(\"sqlcmd -S $PROD -Q x\")' | perl"
+frena "G1 PythonExecvp_Blocks" "python3 -c \"import os; os.execvp('sqlcmd', ['sqlcmd','-S','$PROD'])\""
+frena "G1 PythonListWithVariable_Blocks" "python3 -c 'import subprocess; q=\"x\"; subprocess.run([\"sqlcmd\",\"-S\",\"$PROD\",\"-Q\",q])'"
+frena "G1 AwkOutputPipeToClient_Blocks" "awk 'BEGIN{print \"select 1\" | \"sqlcmd -S $PROD -Q x\"}'"
+frena "G1 ConnectionKeyLaterInAssignment_Blocks" "CONN=\"Database=a;Server=$PROD\" dotnet run"
+frena "G1 VariablePipedToSsh_Blocks" "CMD='sqlcmd -S $PROD -Q x'; echo \"\$CMD\" | ssh winhost"
+frena "G1 TextPipedToPowerShell_Blocks" "echo 'sqlcmd -S $PROD -Q x' | pwsh -Command -"
+pasa  "G1 EchoPipedToGrepForShellName_Passes" "echo \"run sqlcmd -S $PROD notes\" | grep bash"
+pasa  "G1 LocalDbInAssignment_Passes" "CONN=\"Server=(localdb)\\\\MSSQLLocalDB;Database=a\" dotnet test"
+pasa  "G1 AssignmentLocalLaterKey_Passes" "CONN=\"Database=a;Server=localhost\" dotnet run"
+pasa  "G1 AwkPipeToSort_Passes" "awk '{print \$1 | \"sort\"}' f.txt"
 # El nombre del cliente con una barra de escape (`s\qlcmd`, `\sqlcmd`): el shell se la come y corre el cliente. La ruta
 # de Windows con barras invertidas también lo nombra.
 # 🔴 Falla con: el nombre partido en la barra como si fuera una ruta (`qlcmd`), que no es un cliente.
