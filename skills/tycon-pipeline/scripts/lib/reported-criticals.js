@@ -380,12 +380,14 @@ function esDeLaCorrida(renglon, archivo, { story, run, sessionKeys }) {
 
 /**
  * La corrida para el cruce, desde el marcador y su carpeta: `{ run, sessionKeys }`. `run` es el nombre de la carpeta (la
- * ruta cambia entre máquinas y entre repos), y las sesiones son la del marcador, la adoptada y la restaurada, con el
- * nombre de su archivo en el registro. Sin marcador, nada: el cruce sigue como antes.
+ * ruta cambia entre máquinas y entre repos), y las sesiones son todas las de la ejecución (las mismas que cuenta
+ * check-count, lib/advisor-round.js `sesionesDeLaEjecucion`: la del marcador, la adoptada y las anteriores de una cadena,
+ * la restaurada y la relanzada con otro id), con el nombre de su archivo en el registro. Sin marcador, nada: el cruce
+ * sigue como antes.
  */
 function corridaDelMarcador(marker, runDir) {
   if (!marker) return { run: null, sessionKeys: [] };
-  const sessionKeys = [marker.sessionId, marker.adoptedFrom, marker.restoredFrom].filter(Boolean)
+  const sessionKeys = require('./advisor-round.js').sesionesDeLaEjecucion(marker, marker.sessionId)
     .map((s) => path.basename(registryFile('.', s), '.jsonl'));
   return { run: runDir ? path.basename(runDir) : null, sessionKeys };
 }

@@ -1937,6 +1937,108 @@ withWaiverLog(() => {
       rH.perAc[1].verdict === 'RUNTIME' && rH.warnings.some((w) => /falta\.mjs/.test(w) && /no sé si simuló/.test(w)), JSON.stringify(rH.warnings));
   }
 
+  // T-904 — un humo cuyo guion sólo lanza las pruebas automáticas cuenta como prueba de código, no como corrida en vivo.
+  // 🔴 Falla con: `node .advisors/dod-runtime/9.15-vivo.js`, que sólo lanza `node --test`, da los criterios por corridos
+  // en vivo, porque el comando no dice `--test` y el guion no se mira.
+  {
+    const guion = (f, rel, lineas) => {
+      fs.mkdirSync(path.dirname(path.join(f.repo, rel)), { recursive: true });
+      fs.writeFileSync(path.join(f.repo, rel), lineas.join('\n') + '\n');
+    };
+    const LANZA_NODE_TEST = [
+      '// @ac-1 @ac-2 @ac-3',
+      "const { spawnSync } = require('child_process');",
+      "const r = spawnSync(process.execPath, ['--test', 'tests/a.test.js'], { stdio: 'inherit' });",
+      'process.exit(r.status);',
+    ];
+    const f = makeWorkspace();
+    guion(f, '.advisors/dod-runtime/9.15-vivo.js', LANZA_NODE_TEST);
+    writeMirroredSmoke(f.dodDir, f.gatesLog, '9.9', [1], 'node .advisors/dod-runtime/9.15-vivo.js');
+    const r = calc(f);
+    check('T-904 RuntimeMatrix_HumoConGuionQueSoloLanzaPruebas_CuentaComoCodigo',
+      r.perAc[1].verdict !== 'RUNTIME' && r.warnings.some((w) => /NO ejercita la app \(unit-test\)/.test(w) && /9\.15-vivo\.js/.test(w)),
+      JSON.stringify({ v: r.perAc[1].verdict, w: r.warnings }));
+
+    // vitest y jest lanzados como texto o con sus argumentos aparte, en un .mjs con import
+    const v = makeWorkspace();
+    guion(v, 'vivo.mjs', [
+      "import { execSync, spawnSync } from 'node:child_process';",
+      "execSync('npx vitest run src/pedidos', { stdio: 'inherit' });",
+      "spawnSync('npx', ['jest', '--ci'], { stdio: 'inherit' });",
+    ]);
+    writeMirroredSmoke(v.dodDir, v.gatesLog, '9.9', [1], 'node vivo.mjs');
+    const rV = calc(v);
+    check('T-904 un guion que sólo lanza vitest y jest tampoco cuenta en vivo',
+      rV.perAc[1].verdict !== 'RUNTIME' && rV.warnings.some((w) => /NO ejercita la app \(unit-test\)/.test(w)),
+      JSON.stringify({ v: rV.perAc[1].verdict, w: rV.warnings }));
+
+    // Una redirección de la salida no cambia lo que corre el comando.
+    for (const cmd of ['node lanza.js 2>&1', 'node lanza.js > salida.txt', 'node lanza.js >/dev/null']) {
+      const d = makeWorkspace();
+      guion(d, 'lanza.js', LANZA_NODE_TEST);
+      writeMirroredSmoke(d.dodDir, d.gatesLog, '9.9', [1], cmd);
+      const rD = calc(d);
+      check(`T-904 con una redirección sigue siendo prueba de código: ${cmd}`,
+        rD.perAc[1].verdict !== 'RUNTIME' && rD.warnings.some((w) => /NO ejercita la app \(unit-test\)/.test(w)),
+        JSON.stringify({ v: rD.perAc[1].verdict, w: rD.warnings }));
+    }
+
+    // Lo que sigue contando en vivo: el guion que además habla con la app, el que lanza otra cosa, el que importa un
+    // ayudante, la sonda sin comandos del arnés (fetch) y el comando que además corre un curl.
+    const enVivo = [
+      ['lanza las pruebas y además llama a la app', 'vivo.js', [...LANZA_NODE_TEST, "fetch('http://app/pedidos').then((x) => x.json());"], 'node vivo.js'],
+      ['lanza las pruebas y además levanta el servidor', 'vivo.js', [...LANZA_NODE_TEST, "spawnSync(process.execPath, ['server.js']);"], 'node vivo.js'],
+      ['lanza las pruebas y usa un ayudante', 'vivo.js', ["const sonda = require('./sonda');", ...LANZA_NODE_TEST], 'node vivo.js'],
+      ['sólo una sonda con fetch', 'sonda.mjs', ["const r = await fetch('http://app/pedidos');", 'if (!r.ok) process.exit(1);'], 'node sonda.mjs'],
+      ['el guion de pruebas y después un curl', 'vivo.js', LANZA_NODE_TEST, 'node vivo.js && curl -sf http://app/pedidos'],
+      // El corte por tramos no ve otro renglón, un `&` suelto ni una sustitución: el comando entero cuenta en vivo.
+      ['un curl y en otro renglón el guion', 'run-tests.js', LANZA_NODE_TEST, 'curl -fsS http://localhost:3000/health\nnode run-tests.js'],
+      ['un curl y el guion separados por un & suelto', 'run-tests.js', LANZA_NODE_TEST, 'curl -fsS http://localhost:3000/health & node run-tests.js'],
+      ['el guion con un curl sustituido en sus argumentos', 'run-tests.js', LANZA_NODE_TEST, 'node run-tests.js $(curl -f http://x)'],
+      // La llamada tiene que ser sólo el corredor de pruebas, no un comando que además lo nombra.
+      ['un execSync que corre un curl y después npm test', 'run-tests.js',
+        ["const { execSync } = require('child_process');", "execSync('curl -fsS http://localhost:3000/health && npm test', { stdio: 'inherit' });"],
+        'node run-tests.js'],
+      ['execSync con otro nombre que corre un curl', 'run-tests.js',
+        ["const { execSync: sh } = require('child_process');", "sh('curl -fsS http://localhost:3000/health');", "sh('npm test');", ...LANZA_NODE_TEST.slice(1)],
+        'node run-tests.js'],
+      // Un comando armado en la llamada (con `+`, `.concat` o una plantilla) no se puede ver entero.
+      ['un execSync con el comando armado con +', 'run-tests.js',
+        ["const { execSync } = require('child_process');", "execSync('npm test' + ' && curl -f http://localhost:3000/health');"], 'node run-tests.js'],
+      ['un spawnSync con la lista armada con concat', 'run-tests.js',
+        ["const { spawnSync } = require('child_process');", "spawnSync('node', ['--test'].concat(['-e', 'require(\"net\").connect(3000)']));"], 'node run-tests.js'],
+      ['un execSync con una plantilla', 'run-tests.js',
+        ["const { execSync } = require('child_process');", 'const extra = process.argv[2];', 'execSync(`npm test ${extra}`);'], 'node run-tests.js'],
+      // Una opción del ejecutor antes del guion, o NODE_OPTIONS, le hace correr otro código.
+      ['node -e antes del guion', 'lanza.js', LANZA_NODE_TEST, 'node -e "require(\'net\').connect(3000)" lanza.js'],
+      ['node -r antes del guion', 'lanza.js', LANZA_NODE_TEST, 'node -r ./hit lanza.js'],
+      ['NODE_OPTIONS en el comando', 'lanza.js', LANZA_NODE_TEST, 'NODE_OPTIONS=--require=./hit node lanza.js'],
+      ['NODE_OPTIONS en el env de la llamada', 'lanza.js',
+        ["const { spawnSync } = require('child_process');",
+          "spawnSync(process.execPath, ['--test', 'tests/a.test.js'], { env: { ...process.env, NODE_OPTIONS: '--require=./hit' } });"], 'node lanza.js'],
+      // Opciones del corredor que cargan código que no es una prueba.
+      ['jest con --globalSetup', 'lanza.js',
+        ["const { execSync } = require('child_process');", "execSync('npx jest --globalSetup ./hit.js');"], 'node lanza.js'],
+      ['jest con --setupFiles en la lista', 'lanza.js',
+        ["const { spawnSync } = require('child_process');", "spawnSync('npx', ['jest', '--setupFiles', './hit.js']);"], 'node lanza.js'],
+      ['jest con --config', 'lanza.js',
+        ["const { execSync } = require('child_process');", "execSync('npx jest --config jest.hit.config.js');"], 'node lanza.js'],
+      // La red nombrada de otra forma que `fetch(` (un alias, fetch.call, el módulo http por getBuiltinModule).
+      ['un alias de fetch', 'lanza.js', ['const f = fetch;', "f('http://localhost:3000/health');", ...LANZA_NODE_TEST], 'node lanza.js'],
+      ['fetch.call', 'lanza.js', ["fetch.call(null, 'http://localhost:3000/health');", ...LANZA_NODE_TEST], 'node lanza.js'],
+      ['http por getBuiltinModule', 'lanza.js', ["process.getBuiltinModule('http').get('http://localhost:3000/health');", ...LANZA_NODE_TEST], 'node lanza.js'],
+    ];
+    for (const [nombre, rel, lineas, cmd] of enVivo) {
+      const g = makeWorkspace();
+      guion(g, rel, lineas);
+      writeMirroredSmoke(g.dodDir, g.gatesLog, '9.9', [1], cmd);
+      const rG = calc(g);
+      check(`T-904 sigue en vivo: ${nombre}`,
+        rG.perAc[1].verdict === 'RUNTIME' && !rG.warnings.some((w) => /NO ejercita la app/.test(w)),
+        JSON.stringify({ v: rG.perAc[1].verdict, w: rG.warnings }));
+    }
+  }
+
   // T6 — una historia que arrancó antes de la regla: el simulado sigue contando y se avisa (portón y humo).
   {
     const antes = new Date(Date.parse(rm.SIMULATED_SERVER_FROM) - 24 * 60 * 60 * 1000).toISOString();

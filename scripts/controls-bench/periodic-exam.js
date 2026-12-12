@@ -48,6 +48,11 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+// En Windows, Node busca un programa sin carpeta (`git`) primero en la carpeta de trabajo: un git.exe dejado en un repo
+// correría en lugar del real (T-908). En la sesión lo tapa el `env` de settings.json; el examen lo lanza el programador
+// de tareas, fuera de la sesión, y la pone él. Sus hijos la heredan. En Mac y Linux no hace nada. Con un valor propio,
+// queda el propio: a Windows le alcanza con que exista.
+if (!process.env.NoDefaultCurrentDirectoryInExePath) process.env.NoDefaultCurrentDirectoryInExePath = '1';
 // La carpeta del estado la sabe scripts/setup/harness/tycon-home.js. Se carga SI ESTÁ, por su ruta: los
 // laboratorios copian carpetas sueltas de scripts/ sin scripts/setup/; ahí vale la ruta de siempre, que es la misma (T5 de
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.

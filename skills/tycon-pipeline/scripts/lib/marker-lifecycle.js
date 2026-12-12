@@ -226,6 +226,9 @@ function cmdSet(payloadJson) {
     // el modo de trabajo es de la corrida: heredado, la nueva arrastraría los revisores que el núcleo sumó a la vieja, y
     // sin registro `sync` vería un cambio de modo que no hubo (lib/run-mode.js lo repone desde el registro)
     delete carryOver.workMode;
+    // las rojas de la completa con sus repeticiones verdes son de la corrida: heredadas, el cierre de turno daría por vieja
+    // la completa de otra historia
+    delete carryOver.testsFullReds;
     console.error(
       `marker.js set: story cambia (${existing.storyId} → ${payload.storyId}) — ` +
       `reset de ciclo de vida de corrida (adversarial/deepReviewDone/atddBypass/checks/flags/steps/iterations/fileEvents/sellos de contenido).`

@@ -123,10 +123,14 @@ Para correr pruebas (con su filtro, nunca la suite entera):
   ${LAB_CMD} test <laboratorio> --out <tu carpeta de prueba> -- <comando de pruebas>
 Para correr una sonda (un guion suelto tuyo, que no es un archivo de pruebas):
   ${LAB_CMD} probe <laboratorio> --out <tu carpeta de prueba> -- <comando, que imprima lo que vio>
-Cada corrida suma su renglón a <tu carpeta de prueba>/runs.jsonl: es lo que prueba que corriste algo.
+Cada corrida suma su renglón a <tu carpeta de prueba>/runs.jsonl: es lo que prueba que corriste algo. Tu carpeta de
+prueba es la del pase (abajo), NUNCA una de adentro del laboratorio: \`clear\` la borraría y tu lente quedaría sin medir.
 \`test\` guarda la salida entera y el conteo en <tu carpeta de prueba>/conteo-de-las-pruebas.json y lo repite en su última
 línea. CUÁNTAS PRUEBAS CORRIERON LO DICE ESE ARCHIVO, no lo que ves en la salida: un \`| tail\` o un \`| grep\` tuyo la
-recorta. Corta a los 100 s con la salida guardada (salida 124): partí la prueba antes que perderla.` : ''
+recorta. Corta a los 100 s con la salida guardada (salida 124): partí la prueba antes que perderla.
+Al terminar, con tu resultado ya escrito y sin nada tuyo corriendo adentro, borrá cada laboratorio que armaste (con
+dependencias ocupa gigas), nombrándolo por su carpeta, la que imprimió \`new\`:
+  ${LAB_CMD} clear <laboratorio>` : ''
 
 // Agrupar los hallazgos por causa antes de verificarlos. Se apaga con la variable
 // TYCON_5B_GROUP=0 —como los demás recortes del arnés— o con `agrupar: false` en los args (que es
@@ -230,9 +234,7 @@ solución entera.
 
 🔴 DÓNDE CORRE TU GUION (no-negociable, 2026-10-02 — un guion sin laboratorio creó una rama y dos commits en la
 copia de trabajo del equipo):
-1. Corré cada guion PARADO en una carpeta temporal tuya, fuera de cualquier repo. Armá ahí tu laboratorio con
-   \`mktemp -d /tmp/probe.XXXXXX\` (base fija /tmp: la carpeta temporal de la sesión puede llevar el nombre del repo
-   en la ruta, y hay armadores de laboratorio que se niegan ahí y te dejan las variables vacías).
+1. Corré cada guion PARADO en una carpeta temporal tuya, fuera de cualquier repo. ${LAB_TOOL ? 'Esa carpeta es tu laboratorio, el que arma la herramienta del laboratorio (abajo): guiones, casa de prueba y repo van adentro, y al terminar lo borra su \`clear\`. No armes carpetas aparte en /tmp: nadie las borra hasta el barrido del otro día, y con dependencias ocupan gigas' : 'Armá ahí tu laboratorio con \`mktemp -d /tmp/probe.XXXXXX\` (base fija /tmp: la carpeta temporal de la sesión puede llevar el nombre del repo en la ruta, y hay armadores de laboratorio que se niegan ahí y te dejan las variables vacías)'}.
 2. Todo guion de shell empieza con \`set -euo pipefail\` y corta si el laboratorio no se armó: mirá el resultado del
    armador antes de usar lo que dejó.
 3. Nunca llames a git sin una carpeta: \`git -C ""\` NO cambia de carpeta, opera sobre el repo donde estás parado. Antes
@@ -242,7 +244,7 @@ copia de trabajo del equipo):
 5. NUNCA BORRES CON rm desde la terminal: ni \`rm -rf\`, ni comodines (\`tmpd/*\`), ni rutas relativas después de un
    \`cd\`, ni una variable o un \`$(…)\`. Claude Code frena todo borrado que no puede resolver antes de correrlo y espera
    el click de una persona, aun sin permisos: nadie mira, y tu guion queda parado. Si necesitás una carpeta vacía,
-   armá OTRA con \`mktemp -d /tmp/probe.XXXXXX\`; lo que dejás en /tmp no se limpia. Usá rutas absolutas en vez de
+   ${LAB_TOOL ? 'armá una subcarpeta nueva adentro de tu laboratorio' : 'armá OTRA con \`mktemp -d /tmp/probe.XXXXXX\`; lo que dejás en /tmp se borra recién al otro día'}. Usá rutas absolutas en vez de
    \`cd <carpeta> && …\`.
 6. Corré cada guion CON UNA CASA DE PRUEBA, nunca con la de la persona: los ganchos y guiones del arnés escriben su
    estado y su registro de fallas en la carpeta personal, y una sonda que los hace fallar a propósito con la casa real

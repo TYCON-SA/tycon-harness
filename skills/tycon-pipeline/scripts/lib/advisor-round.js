@@ -203,7 +203,87 @@ function vueltaManual(lineas, opts) {
   return { abre: true, iter: `${iterBase}.${k + 1}`, k: k + 1 };
 }
 
+/**
+ * Las sesiones por las que pasó una ejecución, saneadas como nombre de archivo (`advisor-runs/<sesión>.jsonl`), sin
+ * repetidas y la actual primero: la que adoptó (`adoptedFrom`) y las de antes en una cadena de adopciones
+ * (`sesionesAnteriores`), la de un `restore` (`restoredFrom`) y las que anotó el marcador (`sesiones[].id`; ahí queda
+ * también la sesión relanzada con otro id).
+ */
+function sesionesDeLaEjecucion(marker, sid) {
+  const ids = [];
+  const sumar = (x) => {
+    const s = typeof x === 'string' ? x.trim().replace(/[/\\]/g, '_') : '';
+    if (s && !ids.includes(s)) ids.push(s);
+  };
+  sumar(sid);
+  if (marker && typeof marker === 'object') {
+    sumar(marker.adoptedFrom);
+    for (const s of Array.isArray(marker.sesionesAnteriores) ? marker.sesionesAnteriores : []) sumar(s);
+    sumar(marker.restoredFrom);
+    for (const s of Array.isArray(marker.sesiones) ? marker.sesiones : []) sumar(s && s.id);
+  }
+  return ids;
+}
+
+/**
+ * Las líneas del registro de revisores de la ejecución entera, no de una sola sesión (T-781, T-783).
+ *
+ * Cuando la ejecución cambia de sesión a mitad de una vuelta (`adopt-session`, una sesión relanzada con otro id),
+ * `step5-start` y los primeros lanzamientos quedan en el registro de la sesión vieja y los demás en el de la nueva.
+ * Leer sólo el de la actual partía la vuelta: check-count fallaba cerrado y la única salida era `--trust-ran`, que firma
+ * la persona, aunque la vuelta estaba registrada entera.
+ *
+ * Con una sola sesión, su registro tal cual. Con varias, los une ordenados por hora (`ts`) y deja sólo lo anotado desde
+ * que arrancó la ejecución (`marker.startedAt`): una sesión que pasó por esta ejecución puede tener en su registro
+ * vueltas de otra historia anterior; de las otras sesiones, también queda afuera lo que nombra otra historia. Sin hora
+ * de arranque no se puede separar lo de antes: se lee sólo el de la actual, como siempre. Un registro de la cadena que
+ * existe y no se puede leer va a `problemas`, y quien cuenta falla cerrado; uno que no existe es una sesión que no lanzó
+ * revisores.
+ *
+ * @param {{ marker: object|null, sid: string, dir: string, leer?: (archivo: string) => string }} o
+ * @returns {{ lineas: object[], problemas: string[], sesiones: string[] }}
+ */
+function lineasDeLaEjecucion({ marker, sid, dir, leer = (f) => require('fs').readFileSync(f, 'utf8') }) {
+  const path = require('path');
+  const todas = sesionesDeLaEjecucion(marker, sid);
+  const desde = Date.parse(marker && marker.startedAt);
+  const sesiones = todas.length > 1 && Number.isFinite(desde) ? todas : todas.slice(0, 1);
+  const problemas = [];
+  const porSesion = [];
+  for (const s of sesiones) {
+    let crudo;
+    try { crudo = leer(path.join(dir, `${s}.jsonl`)); } catch (e) {
+      if (e && e.code === 'ENOENT') continue;
+      problemas.push(`no pude leer el registro de revisores de la sesión ${s} (${(e && (e.code || e.message)) || e})`);
+      continue;
+    }
+    const parsed = [];
+    for (const l of String(crudo).split('\n')) {
+      if (!l.trim()) continue;
+      try { const d = JSON.parse(l); if (d && typeof d === 'object') parsed.push(d); } catch { /* línea corrupta: se ignora */ }
+    }
+    porSesion.push(parsed);
+  }
+  if (sesiones.length === 1) return { lineas: porSesion[0] || [], problemas, sesiones };
+  // varias: sólo lo que tiene hora y es de esta ejecución, en el orden de su hora (a igual hora, el de su registro). De
+  // las otras sesiones, además, lo que no nombra otra historia: una sesión vieja que siguió con otra historia después de
+  // dejar ésta no le suma su vuelta (un verde falso) ni la corta con su `run-start` (un rojo falso)
+  // Un sello de otra sesión sin historia (`auto-snapshot` o `manual-iter` de antes de que llevaran la suya) no se sabe de
+  // qué historia es: queda afuera, porque el de otra historia daría la vuelta de ésta por fotografiada. Un `step5-start`
+  // sin historia sí entra: su historia puede no haberse podido leer, y sin él la vuelta partida no se cuenta
+  const story = marker && marker.storyId != null ? String(marker.storyId) : null;
+  const SELLOS = new Set(['auto-snapshot', 'manual-iter']);
+  const deOtraHistoria = (d) => story !== null && (d.story != null ? String(d.story) !== story : SELLOS.has(d.event));
+  const lineas = [];
+  porSesion.forEach((parsed, k) => parsed.forEach((d, i) => {
+    const t = Date.parse(d.ts);
+    if (Number.isFinite(t) && t >= desde && !(k > 0 && deOtraHistoria(d))) lineas.push({ d, t, k, i });
+  }));
+  lineas.sort((a, b) => a.t - b.t || a.k - b.k || a.i - b.i);
+  return { lineas: lineas.map((x) => x.d), problemas, sesiones };
+}
+
 // ADHOC y NO_REVISORES se EXPORTAN: `lib/late-snapshot.js` decide con los mismos dos
 // sets quién es un revisor. Copiarlos allá sería la divergencia de mañana — el día que alguien
 // agregue un chequeador nuevo a una lista y no a la otra, el corte de la foto se mueve solo.
-module.exports = { rondaCompleta, vueltaManual, inicioDeLaRonda, NO_REVISORES, ADHOC };
+module.exports = { rondaCompleta, vueltaManual, inicioDeLaRonda, sesionesDeLaEjecucion, lineasDeLaEjecucion, NO_REVISORES, ADHOC };

@@ -297,6 +297,11 @@ entero. Con ella:
   Al escribir el resultado, cada lente lleva `pruebas` con lo que dice su carpeta.
 - `hunter-lab.js probe <laboratorio> --out <carpeta de la lente> -- <comando>` corre una sonda (un guion suelto, sin
   conteo de pruebas), sale con su código y la deja en `runs.jsonl`. Una que no imprime nada no cuenta como algo corrido.
+- `hunter-lab.js clear <laboratorio>` borra el laboratorio. Cada cazador lo corre al terminar: él no puede borrar con
+  `rm` (Claude Code espera el click de una persona), y un laboratorio con `--deps` y su casa ocupa gigas. Los que quedan
+  igual (un cazador cortado) los borra el próximo `new` a las 12 horas sin cambios, y el barrido diario del arranque a
+  las 24. Por eso `--out` va a la carpeta de la lente del pase y no adentro del laboratorio: el registro de lo corrido
+  se borraría con él, y la lente quedaría sin medir.
 
 Las pruebas del laboratorio encuentran el arnés aunque la casa esté vacía: si el repo es una copia del arnés, el de esa
 copia; si no, el de la máquina, por `TYCON_GUIDES_DIR`. La carpeta de paquetes de la sesión no se hereda.

@@ -12,6 +12,26 @@ const { computeDeepReviewGate } = require('./pipeline-deep-review.js');
 const { conModelosDeLaCorrida } = require('./pipeline-models.js');
 const { deepReviewAlwaysPaths, runSizeLib } = require('./pipeline-risk.js');
 
+/**
+ * Las corridas de pruebas anotadas del camino corto (`marker.js adhoc test`), una por repo, para el revisor de pruebas:
+ * en el camino corto no hay `tests-result.json` del portón, y la evidencia es ésta. Se lee como el freno de guardar
+ * (save-brake.js frenoDeLasPruebas): `conCodigo` con su misma cuenta de código, que es la que pide corrida; con un solo
+ * repo, la corrida general (también la anota `--repo`); con varios, la de cada repo. `vigente` dice si la huella de la
+ * corrida es la de lo que se guarda; sin corrida, `corrida: null`.
+ */
+function pruebasDelCarril(a, base, repos, medida) {
+  const { archivos } = base.cuentaDelCarril(a, { medida });
+  const varios = base.reposDelCarril(a).length > 1;
+  return repos.map((repo) => {
+    const conCodigo = archivos.some((f) => f.startsWith(repo + path.sep));
+    const clave = Object.keys((a && a.pruebasPorRepo) || {}).find((k) => base.mismoRepo(k, repo));
+    const p = varios ? (clave ? a.pruebasPorRepo[clave] : null) : a && a.pruebas;
+    if (!p) return { repo, conCodigo, corrida: null };
+    const huella = varios ? base.huellaDelCarril(a, medida, { repo }) : base.huellaDelCarril(a, medida);
+    return { repo, conCodigo, corrida: { comando: p.comando, codigo: p.codigo, cuantas: p.cuantas == null ? null : p.cuantas, at: p.at, vigente: !!p.huella && p.huella === huella && base.huellaCompleta(huella) } };
+  });
+}
+
 // ── --adhoc: los revisores y el pase del camino rápido ──
 // Sin corrida, con el carril firmado de la sesión. `advisors` arma los archivos con los del carril y el diff de cada
 // repo contra su base, mide contra el primer repo del carril (o `--repo`), y guarda el `expected` y la hora en el
@@ -50,9 +70,11 @@ function cmdRevisoresDelCarril(cmd, args) {
     set.files = files;
     set.repo = repo;
     set.adhoc = true;
+    set.pruebas = pruebasDelCarril(io.readAdhoc(dir, sid), base, repos, medida);
     // la huella de lo que van a ver los revisores: si cambia antes de contarlos, lo que miraron ya no es lo que se guarda
-    escribir({ revisoresEsperados: { expected: set.all, desde: new Date().toISOString(), repo, huella: base.huellaDelCarril(io.readAdhoc(dir, sid)) } });
-    set.nota = 'camino rápido: lanzá los revisores de `all` y después `pipeline.js check-count --adhoc`.';
+    // con su sello (adhoc-base.js `constanciaDelCarril`): traer main sin choque, un comentario o una prueba no la vencen
+    escribir({ revisoresEsperados: { expected: set.all, desde: new Date().toISOString(), repo, ...base.constanciaDelCarril(io.readAdhoc(dir, sid)) } });
+    set.nota = 'camino rápido: lanzá los revisores de `all` y después `pipeline.js check-count --adhoc`. Al de pruebas pasale `pruebas`: en el camino corto es su evidencia, no .advisors/tests-result.json.';
     salidaGrande(JSON.stringify(set, null, 2) + '\n', 0);
     return;
   }
@@ -69,10 +91,13 @@ function cmdRevisoresDelCarril(cmd, args) {
     const ran = [...new Set(lineas.filter((e) => e.advisor && Date.parse(e.ts) >= desde).map((e) => e.advisor))];
     const faltan = esperado.expected.filter((r) => !ran.includes(r));
     if (faltan.length) salir(`faltan ${faltan.length} de ${esperado.expected.length} revisores lanzados desde ${esperado.desde}: ${faltan.join(', ')}`);
-    const huella = base.huellaDelCarril(io.readAdhoc(dir, sid));
+    const carril = io.readAdhoc(dir, sid);
+    const huella = base.huellaDelCarril(carril);
     if (!base.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no sirve de constancia. Reintentá.');
-    if (esperado.huella && esperado.huella !== huella) salir('los archivos del carril cambiaron después de pedir los revisores: lo que revisaron no es lo que se guarda. Volvé a correr `pipeline.js advisors --adhoc` y lanzalos de nuevo.');
-    escribir({ revisores: { huella, at: new Date().toISOString(), ran, expected: esperado.expected } });
+    if (esperado.huella && esperado.huella !== huella && !base.constanciaVigente(esperado, carril, undefined, { huella })) salir('los archivos del carril cambiaron después de pedir los revisores: lo que revisaron no es lo que se guarda. Volvé a correr `pipeline.js advisors --adhoc` y lanzalos de nuevo.');
+    // la constancia es de lo que vieron los revisores: la huella y el sello de cuando se pidieron
+    const vista = esperado.huella ? { huella: esperado.huella, ...(esperado.sello ? { sello: esperado.sello } : {}) } : { huella };
+    escribir({ revisores: { ...vista, at: new Date().toISOString(), ran, expected: esperado.expected } });
     process.stdout.write(`${JSON.stringify({ ok: true, ran: ran.length, expected: esperado.expected.length, huella }, null, 2)}\n`);
     return;
   }
@@ -101,9 +126,9 @@ function cmdRevisoresDelCarril(cmd, args) {
   const corre = decisiones.find((d) => d.res.run === true);
   const result = { ...(corre || decisiones[0]).res, repo: (corre || decisiones[0]).repo };
   if (!corre) {
-    const huella = base.huellaDelCarril(io.readAdhoc(dir, sid));
+    const { huella, sello } = base.constanciaDelCarril(io.readAdhoc(dir, sid));
     if (!base.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no sirve de constancia. Reintentá.');
-    escribir({ pase: { huella, at: new Date().toISOString(), salteado: true, motivo: decisiones.map((d) => `${d.repo}: ${d.res.reason}`).join(' · ') } });
+    escribir({ pase: { huella, ...(sello ? { sello } : {}), at: new Date().toISOString(), salteado: true, motivo: decisiones.map((d) => `${d.repo}: ${d.res.reason}`).join(' · ') } });
   }
   process.stdout.write(`${JSON.stringify({ ...result, adhoc: true, files, por_repo: decisiones.map((d) => ({ repo: d.repo, run: d.res.run, reason: d.res.reason })) }, null, 2)}\n`);
 }

@@ -325,6 +325,11 @@ Exige el verde de `test-gate.sh` en `checks.tests` (con la salvedad de «pruebas
 que el comando dice, y que se anuncian). Pasar a «Revisores» (`step-07-reviewers.md`) con `marker.checks.tests` en
 verde (o el test gate saltado por no haber suite: anotarlo en el log).
 
+Antes de cerrar, corre en seco los controles del commit sobre el cambio entero (`lib/commit-checks-first.js`). Si
+frenan, el paso no cierra: dice `BLOQUEADO` con el motivo y sale 1. Se arregla acá, antes de los revisores, porque
+arreglarlo después cambia la huella y vence lo revisado. En el repo del arnés corre además la prueba de la CI que frena
+nombres de plataforma nuevos en el núcleo.
+
 ## Output de este paso
 
 - `<repo>/.advisors/tests-result.json` (artefacto de `test-gate.sh`; lo consume «Revisores»)

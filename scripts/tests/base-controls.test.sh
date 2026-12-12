@@ -289,7 +289,15 @@ has "T8 approve --terminal sin terminal dice por qué" "${T}/t8-approve.out" "pi
 bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t8-pending.out" 2>&1
 has "T8 pending da el comando de la firma, con las entradas" "${T}/t8-pending.out" "approve --root"
 lacks "T8 pending no imprime la constancia lista para pegar" "${T}/t8-pending.out" '"by":"dueño"'
-lacks "T-631 sin explicaciones en los commits pending no pide reescribirla" "${T}/t8-pending.out" "Antes de pedir la firma, escribí en un commit vacío"
+lacks "T-631 sin explicaciones en los commits pending no pide reescribirla" "${T}/t8-pending.out" "Antes de pedir la firma, escribí en un commit vacío nuevo la explicación entera"
+# T-829 · sin ninguna explicación en los commits el cuadro de la firma sale vacío («el cambio no explica qué hace»):
+# `pending` y el rojo de la revisión se lo piden a la sesión ANTES de pedir la firma, no después del cuadro vacío
+# sin saber si la revisión va a pedir la firma, `pending` lo pide en condicional: escribir «Cambia-control:» en un pedido
+# que entra solo lo convertiría en uno que declara un cambio de control, que sí pide la firma
+has "T-829 sin explicaciones en los commits pending pide escribirlas si la revisión pide la firma" "${T}/t8-pending.out" \
+  "⚠️ base-controls: Si la revisión pide la firma (lo dice \`run\`), antes de pedirla, escribí en un commit vacío nuevo las líneas Cambia-control:, Por-que: y Riesgo:"
+lacks "T-829 …sin darlo por exigido" "${T}/t8-pending.out" "Antes de pedir la firma, escribí en un commit vacío nuevo las líneas"
+has "T-829 …y el rojo de la revisión también" "${T}/t8a.out" "Ojo: antes de pedir la firma, escribí en un commit vacío nuevo las líneas Cambia-control:, Por-que: y Riesgo:"
 # T-631 · dos controles explicados en dos commits con cambios: el cuadro muestra sólo el más nuevo, y `pending` se lo dice
 # a la sesión ANTES de pedir la firma (hasta ahora se enteraba sólo el dueño, en el cuadro)
 R2="${T}/t631"; make_base "${R2}"; pr "${R2}"
@@ -2676,6 +2684,59 @@ has "T-575 …y dice qué va" "${T}/t575m.out" "«declared_control_change» del 
 # el inventario real del arnés la trae en sombra, con fecha y quién decide
 REAL575="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const d=j.declared_control_change||{};console.log(d.mode==="shadow"&&/^\d{4}-\d{2}-\d{2}$/.test(d.until||"")&&!!d.decides?"sombra":JSON.stringify(d))' "${ROOT}/scripts/ci/controls-from-base.json")"
 is "T-575 el inventario real trae la regla en sombra, con su fecha y quién decide" "sombra" "${REAL575}"
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# PAUSA · «control_change_paused_until» del inventario de la base apaga la exigencia de la constancia hasta esa hora UTC.
+# Antes de la hora: el aflojamiento entra sin constancia y la ejecución lo dice. Después: rojo, como siempre, sin aviso.
+# 🔴 Falla con: un aflojamiento en verde pasada la hora, o una pausa que no se imprime.
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+pause_case() { # pause_case <carpeta> <valor JSON de la clave>
+  local r="$1"; make_base "${r}"
+  inv "${r}" "j.control_change_paused_until = $2"; commit "${r}" "la pausa en la base"
+  pr "${r}"
+  printf '%s\n' '{ "mode": "block", "allow": ["docs/permitido.txt", "docs/malo.txt"] }' > "${r}/scripts/ci/toy-rules.json"
+  printf 'PROHIBIDO\n' > "${r}/docs/malo.txt"; commit "${r}"
+}
+R="${T}/pausa-antes"; pause_case "${R}" '"2999-01-01T00:00Z"'
+run "${R}" "${T}/pausa-antes.out"
+is "PAUSA antes de la hora: el aflojamiento entra sin constancia" "0" "${RC}"
+has "PAUSA antes de la hora: imprime que está apagada y hasta cuándo" "${T}/pausa-antes.out" "la exigencia de la constancia del dueño está APAGADA hasta 2999-01-01T00:00Z (UTC)"
+has "PAUSA antes de la hora: el verde dice que fue por la pausa" "${T}/pausa-antes.out" "cambio de control sin constancia, por la pausa hasta 2999-01-01T00:00Z (UTC): scripts/ci/toy-rules.json"
+R="${T}/pausa-despues"; pause_case "${R}" '"2000-01-01T00:00Z"'
+run "${R}" "${T}/pausa-despues.out"
+is "PAUSA después de la hora: el aflojamiento sin constancia vuelve a ser rojo" "1" "${RC}"
+has "PAUSA después de la hora: pide la constancia" "${T}/pausa-despues.out" "afloja un control sin la constancia del dueño"
+lacks "PAUSA después de la hora: no dice que está apagada" "${T}/pausa-despues.out" "APAGADA"
+R="${T}/pausa-mala"; pause_case "${R}" '"el lunes"'
+run "${R}" "${T}/pausa-mala.out"
+is "PAUSA mal escrita: no pude correr" "9" "${RC}"
+has "PAUSA mal escrita: dice qué va" "${T}/pausa-mala.out" "«control_change_paused_until» del inventario de la base no se entiende"
+# la del pedido no cuenta: sólo la de la base
+R="${T}/pausa-pedido"; make_base "${R}"; pr "${R}"
+inv "${R}" 'j.control_change_paused_until = "2999-01-01T00:00Z"'
+printf '%s\n' '{ "mode": "block", "allow": ["docs/permitido.txt", "docs/malo.txt"] }' > "${R}/scripts/ci/toy-rules.json"
+printf 'PROHIBIDO\n' > "${R}/docs/malo.txt"; commit "${R}"
+run "${R}" "${T}/pausa-pedido.out"
+is "PAUSA que trae el pedido: no apaga nada, rojo" "1" "${RC}"
+lacks "PAUSA que trae el pedido: no dice que está apagada" "${T}/pausa-pedido.out" "APAGADA"
+# durante la pausa, el pedido que la alarga no entra sin constancia; el que la acorta, sí
+pause_change() { # pause_change <carpeta> <valor JSON nuevo>
+  local r="$1"; make_base "${r}"
+  # el inventario firma en cada cambio, como el real
+  inv "${r}" 'j.control_change_paused_until = "2999-01-01T00:00Z"; j.controls.find((c) => c.name === "base-controls").rules = [{ path: "scripts/ci/controls-from-base.json", sign_on_change: true }]'
+  commit "${r}" "la pausa en la base"
+  pr "${r}"; inv "${r}" "j.control_change_paused_until = $2"; commit "${r}"
+}
+R="${T}/pausa-alarga"; pause_change "${R}" '"3999-01-01T00:00Z"'
+run "${R}" "${T}/pausa-alarga.out"
+is "PAUSA el pedido que la alarga: rojo sin constancia" "1" "${RC}"
+has "PAUSA el pedido que la alarga: dice que la pausa no lo cubre" "${T}/pausa-alarga.out" "la pausa no lo cubre"
+R="${T}/pausa-acorta"; pause_change "${R}" '"2000-01-01T00:00Z"'
+run "${R}" "${T}/pausa-acorta.out"
+is "PAUSA el pedido que la acorta: entra" "0" "${RC}"
+# el inventario real: sin la clave, o con una hora que se entiende
+REALPAUSE="$(node -e 'const u=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).control_change_paused_until;console.log(u===undefined||(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$/.test(u)&&!Number.isNaN(Date.parse(u)))?"ok":JSON.stringify(u))' "${ROOT}/scripts/ci/controls-from-base.json")"
+is "PAUSA el inventario real no la trae, o trae una hora UTC que se entiende" "ok" "${REALPAUSE}"
 
 # «~» en --root (#2518, la MacBook): entre comillas la consola no lo expande, y el guion decía «no existe». Dice qué pasa y
 # la ruta absoluta que va, sin correr nada. 🔴 Falla con: «--root ~/repo no existe», que no dice cómo seguir.

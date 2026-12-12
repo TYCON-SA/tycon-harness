@@ -2110,6 +2110,21 @@ test('T-787 Reserva_SinNombreEnLaCasaSinConversacion_NoEsSesion @T-787: el proce
   assert.deepStrictEqual(['spare000-1', 'spare000-2', 'spare000-3', 'spare000-4'].map((sid) => s.get(sid).internal), [true, false, false, false]);
 });
 
+// T-888: el resto que no había llegado. Claude Code también anota el tipo como «background», y en Windows la carpeta de
+// la persona puede venir con otras mayúsculas (`c:\users\x` contra `C:\Users\X`): sigue siendo la reserva.
+// 🔴 Falla con: aceptar sólo «bg», o comparar la carpeta distinguiendo mayúsculas en Windows.
+test('T-888 Reserva_TipoBackgroundYCasaConOtrasMayusculas_EsInterna @T-888', () => {
+  const m = toyMachine();
+  const casa = os.homedir();
+  session(m, process.pid, 'spare888-1', null, { cwd: casa, kind: 'background', entrypoint: 'cli' });
+  const s = require(WIP).sessionsBySid(m.sessions, [], null);
+  assert.equal(s.get('spare888-1').internal, true);
+  const { isSpareProcess } = require(WIP);
+  const reserva = { kind: 'bg', sessionId: 'spare888-2' };
+  assert.equal(isSpareProcess(reserva, casa.toUpperCase(), m.sessions, 'win32'), true, 'en Windows, la misma casa con otras mayúsculas');
+  assert.equal(isSpareProcess(reserva, casa.toUpperCase(), m.sessions, 'linux'), casa === casa.toUpperCase(), 'fuera de Windows, las mayúsculas cuentan');
+});
+
 // La espera de turno que anotó una sesión cuya prueba pesada ya corre (un portón anotado o un lugar del turno): la nota y
 // el registro de turnos no coinciden, y gana el registro. La oficina toma la espera de esta tabla: deja de decir
 // «Esperando». Una espera de otra cosa (una firma) y la de quien no corre nada quedan como hoy.

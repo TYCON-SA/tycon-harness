@@ -820,6 +820,33 @@ function cmdCompleteStep(nRaw, flags) {
       console.error('   .advisors/tests-result.json.');
     }
 
+    // ── Los controles del commit, antes de revisores y pase (T-822) ─────────────────────────
+    // Lo que el commit frenaría (un comentario «stable-data», un nombre real) se arregla acá: después, el arreglo cambia
+    // la huella y vence lo que revisaron los revisores y el pase. Antes de los mutantes, que tardan: un arreglo después
+    // los haría pagar dos veces. «No pude mirar» frena igual: el pedido de los revisores frenaría por lo mismo.
+    // El chequeo previo de la ventana de permiso no los corre: tiene plazo corto y el cierre de verdad los corre igual.
+    // Sin poder leer los hermanos, los repos de la corrida, con aviso, como la vuelta de revisores (`congelarVuelta`).
+    if (!PREVIO) {
+      const storyAbs = resolveStoryPath(marker.storyPath, marker) || marker.storyPath || null;
+      const ft = require('./frozen-tree.js');
+      const pase = ft.reposDelPase({ story: storyAbs, repo: marker.repoPath });
+      for (const a of pase.avisos || []) console.error(`⚠️  «Correr las pruebas»: ${a}.`);
+      const rutas = pase.error ? ft.reposDe([storyAbs, marker.repoPath]) : pase;
+      if (pase.error) console.error(`⚠️  «Correr las pruebas»: los repos hermanos no se miraron (${pase.error}); los controles del commit corren sobre los repos de la corrida.`);
+      if (!rutas.error && !rutas.repos.length) {
+        appendLog('gates.log', { name: 'commit-checks-first', status: 'not-measured', quien: 'run-tests', story: marker.storyId || null, motivo: 'la corrida no tiene ningún repo de git' });
+        console.error('⚠️  «Correr las pruebas»: la corrida no tiene ningún repo de git: los controles del commit no se corrieron.');
+      }
+      const antes = rutas.error ? { error: `«Correr las pruebas» no cierra: no pude ubicar los repos de la corrida (${rutas.error})` }
+        : !rutas.repos.length ? { ok: true }
+          : require('./commit-checks-first.js').antesDeRevisar({ repos: rutas.repos, stateDir: STATE_DIR, sid: estado.SID, quien: '«Correr las pruebas»', accion: 'no cierra', volver: 'volvé a cerrar el paso', story: storyAbs });
+      if (antes.error) {
+        appendLog('gates.log', { name: 'commit-checks-first', status: 'blocked', quien: 'run-tests', story: marker.storyId || null, motivo: antes.error.slice(0, 600) });
+        console.error(`marker.js complete-step ${n} BLOQUEADO — ${antes.error}.`);
+        process.exit(1);
+      }
+    }
+
     // ── Chequeo de MUTANTES (AVISA, NO FRENA) ─────────────────────
     // La suite en verde no prueba que los tests ejerzan el código nuevo; el chequeo lo rompe a
     // propósito y mira si algún test se pone rojo. El único caso que bloquea es exit 1 del chequeo

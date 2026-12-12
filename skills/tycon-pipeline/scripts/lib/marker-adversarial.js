@@ -40,6 +40,7 @@ function congelarPase(marker, etiqueta, quien) {
   const ft = require('./frozen-tree.js');
   // el pase mira también el código de los repos hermanos: se sellan con los de la vuelta
   const rutas = ft.reposDelPase({ story: resolveStoryPath(marker.storyPath, marker) || marker.storyPath, repo: marker.repoPath });
+  for (const a of rutas.avisos || []) console.error(`⚠ ${a}`);
   // los controles del commit, en seco y antes de sellar (lib/commit-checks-first.js): si frenan, el pase no se lanza
   const antes = rutas.error || !rutas.repos.length ? { ok: true } : require('./commit-checks-first.js').antesDeRevisar({
     repos: rutas.repos, stateDir: STATE_DIR, sid: estado.SID, quien: 'el pase adversarial', story: resolveStoryPath(marker.storyPath, marker) || marker.storyPath || null,
@@ -209,7 +210,7 @@ function salteoDelCaminoCorto() {
   try { fs.mkdirSync(carpeta, { recursive: true }); } catch (e) { salir(`no pude preparar ${carpeta} (${e.code || e.message})`); }
   const sk = require('./adversarial-skip.js');
   const ab = require('./adhoc-base.js');
-  const huella = ab.huellaDelCarril(a);
+  const { huella, sello } = ab.constanciaDelCarril(a);
   if (!ab.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no sirve de constancia. Reintentá.');
   const story = `camino-corto-${sid.slice(0, 8)}`;
   // la constancia es de este cambio: la ejecución lleva la huella del carril, así que un cambio de código después (o
@@ -221,7 +222,7 @@ function salteoDelCaminoCorto() {
     process.exit(2);
   }
   io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), pase: {
-    huella, at: new Date().toISOString(), salteado: true, constancia: p.linea.huella, motivo: p.linea.motivo || null,
+    huella, ...(sello ? { sello } : {}), at: new Date().toISOString(), salteado: true, constancia: p.linea.huella, motivo: p.linea.motivo || null,
   } });
   appendLog('gates.log', { name: 'adversarial-skip-adhoc', status: 'ok', story, constancia: p.linea.huella });
   console.log(JSON.stringify({ ok: true, adhoc: true, salteado: true, constancia: p.linea.huella }, null, 2));
@@ -414,10 +415,10 @@ function anotarPaseDelCarril({ confirmados, marker, flag }) {
   if (confirmados > 0 && pruebas + propias + diferidos !== confirmados) salir(`--tests ${pruebas} + --own ${propias} + --deferred ${diferidos} ≠ ${confirmados} confirmados: cada hallazgo va a la suite o se difiere con motivo.`);
   if (diferidos > 0 && !String(flag('--reason') || '').trim()) salir(`${diferidos} diferido(s) sin --reason.`);
   const ab = require('./adhoc-base.js');
-  const huella = ab.huellaDelCarril(a);
+  const { huella, sello } = ab.constanciaDelCarril(a);
   if (!ab.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no sirve de constancia. Reintentá.');
   io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), pase: {
-    huella, at: new Date().toISOString(), confirmados, pruebas, propias, diferidos, motivo: flag('--reason') || null,
+    huella, ...(sello ? { sello } : {}), at: new Date().toISOString(), confirmados, pruebas, propias, diferidos, motivo: flag('--reason') || null,
     modelo: flag('--model') || null, resultado: path.resolve(ruta),
     ...(medicion.no_cubierto ? { no_cubierto: medicion.no_cubierto } : {}),
   } });

@@ -1419,6 +1419,12 @@
       "no_coverage": "su T13 mide que una lectura tarde menos de 1,5 s, y con la medición de la cobertura tardó 1,8 s en la CI (#2395)"
     },
     {
+      "__nota": "Lo que escriben git apply, git am, git checkout -- <rutas> y git restore cuenta contra el camino corto en la copia donde corren (-C, --work-tree o un cd), también en otra copia del mismo repo; lo que no escribe la copia de trabajo pasa, y lo que no se puede ver antes frena con una lista.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-git-other-copy.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Una variable asignada después de un `&&` en el freno de la consola: vale en su cadena y después, como condicional; sin ella la ruta tiene que seguir siendo absoluta. El laboratorio en /tmp pasa, la edición del repo frena, y la negativa guarda su destino.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-and-chain.test.js",
@@ -1494,6 +1500,12 @@
       "__nota": "story 8.278: correr una prueba con su corredor no es una escritura invisible; lo que escribe código o una historia en el mismo comando frena como siempre.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-read-only.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "pieza 2 de los frenos que leen texto: un comentario de un guion de shell, el programa de un heredoc de Python con argumentos y un módulo hondo igual a main no corren; `$PWD` delante de un guion es la carpeta donde corre.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-text-not-run.test.js",
       "requiere": []
     },
     {
@@ -2606,6 +2618,24 @@
       "requiere": []
     },
     {
+      "__nota": "T-822: el cierre de «Correr las pruebas» corre antes los controles del commit y no cierra si frenan; el chequeo previo de la ventana no los corre y un hermano ausente no frena.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/marker-complete-step.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-822 y T-834: un pedido de revisores que no lanza (controles del commit, chequeo previo de la ventana, lista vacía) no gasta la vuelta.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/pipeline-reviewers.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-822: `adhoc test` en verde avisa y sale 1 si los controles del commit frenan.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/marker-adhoc.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "un pase con lentes sin medir se completa repitiendo sólo esas lentes (solo_lentes) y juntándolas con adversarial-verdict.js juntar, sólo sobre lo mismo congelado. Carpetas temporales, sin red.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adversarial-repeat.test.js",
@@ -2615,6 +2645,12 @@
       "__nota": "la cuenta de vueltas de revisores no gasta firmas de más: una vuelta frenada antes de lanzar no queda servida, una vuelta lanzada entera cuenta como vista con la foto de su sello, y la foto lleva la hora del sello. Una HOME de laboratorio y repos de juguete, sin red.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/review-round-holes.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "lo que hizo una ejecución sigue valiendo en otra sesión: check-count lee el registro de todas sus sesiones (adoptada o relanzada) desde que arrancó, adopt-session adopta un camino corto con su firma, y el carril anota la carpeta de su lista. Una HOME de laboratorio y carpetas temporales, sin red.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/session-chain.test.js",
       "requiere": []
     },
     {
@@ -4447,6 +4483,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-886: nombrar una firma en el texto de una ficha, o redirigir la salida a un archivo con una variable, no la pide; la bandera a la vista, en un bash -c, en un \">\" entre comillas o en una lista de archivos de $(…) o xargs, sí. Sólo el lector de comandos, en proceso.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-window-text-args.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el click del dueño vuelve a valer si el comando que lo gastó no llegó a ejecutarse (sale 126 o 127 con el pedido de la ventana sin consumir), una sola vez; si corrió, salió con otro código o es de otro comando, queda gastado. Y el detalle del cuadro dice el comando con su intérprete y su ruta entera (F27). En proceso, con una casa temporal; milisegundos.",
       "raiz": "arnes",
       "ruta": "tests/owner-window-give-back.test.js",
@@ -4558,6 +4600,12 @@
       "__nota": "la lista de lo que espera a la persona (scripts/lib/signature-list.js): el registro, lo que lo cierra, la pasada de a una y la llave.",
       "raiz": "arnes",
       "ruta": "tests/signature-list.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "owner-next le da a la coordinadora el comando delegado entero y listo, con su --repo y --for-session, y la forma de la terminal conserva el --repo del pedido: el cuadro y la repetición de la sesión son del mismo pedido (T-879).",
+      "raiz": "arnes",
+      "ruta": "tests/owner-next-whole-command.test.js",
       "requiere": []
     },
     {
@@ -6460,6 +6508,12 @@
     {
       "raiz": "arnes",
       "ruta": "tests/undecided-guards.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-910: la foto de .engram/ que toma engram-pre-commit.sh dos veces por commit va por lote, no con un proceso por archivo (con 1900 archivos se comía el tope del freno), y sigue viendo lo mismo. Engram de mentira, casa y repo temporales. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/engram-pre-commit-photo.test.js",
       "requiere": []
     },
     {
