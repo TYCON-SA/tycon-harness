@@ -178,10 +178,12 @@ function computeNext() {
 
   // Las partes opcionales del Arranque: el aviso de trabajo, si la organización eligió una herramienta de horas
   // (`harnessTimeTool` es null si no se sabe: ahí se pide, como antes); el pedido en ADO, si la story lo trae.
+  // Con registro de la rama, el modo decide si cada parte corre (lib/extra-actions.js); sin registro, lo de hoy.
   const timeTool = harnessTimeTool();
+  const EA = require('./extra-actions.js');
   const startParts = STEPS_TABLE.startPartsPending(marker, {
-    'time-tracking': timeTool === null || timeTool.chosen === true,
-    ado: !!(story && require(path.join(packsLib.raizAgentSkills(), 'scripts', 'lib', 'platform', 'work-item-field.js')).idOf(fm)),
+    'time-tracking': EA.startPartApplies({ marker, part: 'time-tracking', hoy: timeTool === null || timeTool.chosen === true }),
+    ado: EA.startPartApplies({ marker, part: 'ado', hoy: !!(story && require(path.join(packsLib.raizAgentSkills(), 'scripts', 'lib', 'platform', 'work-item-field.js')).idOf(fm)) }),
   });
   const warnings = STEPS_TABLE.startWarningLines(marker);
 

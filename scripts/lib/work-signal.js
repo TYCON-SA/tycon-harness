@@ -52,10 +52,12 @@ function loadConfig({ env, home }) {
  * La integración de horas elegida: `{ manifest, value }`, o `{ manifest: null, warning }` (sin elegir, `none`, o una que
  * no existe; `warning` vacío cuando no hay nada que decir).
  */
-function chosen({ env = process.env, home } = {}) {
+function chosen({ env = process.env, home, herramienta = null } = {}) {
   const l = loadConfig({ env, home });
   if (!l.config) return { manifest: null, value: null, warning: `aviso de trabajo: ${l.problem}; no registro nada`, config: null };
-  const t = l.TC.timeTracking(l.config);
+  // `herramienta`: la que pide quien llama (la del perfil del equipo, cuando el modo de la corrida la exige) en lugar de
+  // la que resulta de la configuración de esta máquina
+  const t = herramienta ? { value: String(herramienta).trim().toLowerCase() } : l.TC.timeTracking(l.config);
   if (t.value === 'none') return { manifest: null, value: 'none', warning: '', config: l.config };
   const manifest = INT.find(t.value, { kind: KIND, env });
   if (!manifest) {
@@ -98,8 +100,8 @@ function settingsFor(manifest, { config, env = process.env }) {
  * Emite un evento. `{ ran, result, warnings }`: `result` es lo que la integración devolvió (`{}` si nada), `warnings` las
  * líneas que dejó en su salida de errores más las del núcleo.
  */
-function emit(event, fields = {}, { env = process.env, home } = {}) {
-  const c = chosen({ env, home });
+function emit(event, fields = {}, { env = process.env, home, herramienta = null } = {}) {
+  const c = chosen({ env, home, herramienta });
   const warnings = c.warning ? [c.warning] : [];
   if (!c.manifest || !c.manifest.onWork) return { ran: false, result: {}, warnings };
   const { settings, missing } = settingsFor(c.manifest, { config: c.config, env });

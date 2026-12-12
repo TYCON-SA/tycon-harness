@@ -34,6 +34,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const RM = require('./run-mode.js');
+const S = () => require('./steps.js');
 
 const VERSION = 1;
 const TOPE_S = 120;
@@ -49,6 +50,18 @@ const MOMENTO_TEXTO = { before: 'antes de', after: 'después de' };
 const sinGit = () => require(path.join(RAIZ_DEL_ARNES, 'scripts', 'lib', 'clean-git-env.js')).sinGitDelPadre();
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
 const primerRenglon = (e) => String((e && e.message) || e).split('\n')[0];
+
+// Lo que no se pudo leer, en dos partes: un texto fijo, que va al registro y al pedido, y el detalle (con sus rutas),
+// que va sólo a la salida de error de esta máquina.
+function errorDeLectura(fijo, detalle) {
+  const e = new Error(`${fijo} (${detalle})`);
+  e.motivoFijo = fijo;
+  return e;
+}
+function motivoSinRutas(e, porDefecto) {
+  process.stderr.write(`[acciones extra] ${porDefecto}: ${primerRenglon(e)}\n`);
+  return (e && e.motivoFijo) || porDefecto;
+}
 /** La carpeta de los paquetes de este proceso (`TYCON_PACKS_DIR` o la del arnés), o null si no se sabe. */
 function carpetaDePaquetes() { try { return real(require('./packs.js').dirPaquetes()); } catch (_) { return null; } }
 /** ¿Salió bien con la carpeta de paquetes de ahora? Un «ok» con otra carpeta (otra variable) no cuenta. */
@@ -87,12 +100,104 @@ function describir(paquete, dir, crudo, motivoDelPaquete = null) {
   };
 }
 
+// --- las acciones del arnés --------------------------------------------------------------------------------------------
+
 /**
- * Las acciones de los paquetes instalados, cada una con si está disponible en `repo`: lo está si su paquete es de los
- * activos del repo (`packs.default` y la lista `packs:` commiteada de `.tycon/advisors.yaml`, como los revisores) y está
- * bien escrita. `{ acciones }`, o `{ acciones: [], error }` si no se pueden leer los paquetes.
+ * Las acciones extra del arnés: las integraciones de hoy, nombradas `harness/<id>` en un modo. No lanzan un programa:
+ * deciden si la parte de hoy corre, y la parte corre donde corre hoy. work-modes.js las define con su único momento (las
+ * da run-mode.js); acá suman la parte que gobiernan y cuándo están disponibles.
  */
-function available(repo) {
+const PARTE = Object.freeze({ 'time-tracking-start': 'time-tracking', 'work-item-activate': 'ado', 'notify-run-closed': 'notify' });
+const CONDICION = Object.freeze({
+  'time-tracking-start': 'la organización eligió herramienta de horas (integrations.timeTracking)',
+  'work-item-activate': 'hay plataforma elegida para las tarjetas (integrations.platform)',
+  'notify-run-closed': 'la organización no apagó los canales de aviso (integrations.notify.channels no vacío, o sin lista)',
+});
+const HARNESS = RM.harnessActions().pack;
+const HARNESS_ACTIONS = Object.freeze(RM.harnessActions().acciones.map((a) => Object.freeze({
+  id: a.id, ref: `${HARNESS}/${a.id}`, name: a.name, moment: a.moment, part: PARTE[a.id], condicion: CONDICION[a.id],
+})));
+const delArnes = (ref) => String(ref || '').startsWith(`${HARNESS}/`);
+const accionDelArnes = (id) => HARNESS_ACTIONS.find((a) => a.id === id) || null;
+const PARTE_A_ACCION = Object.freeze({ 'time-tracking': 'time-tracking-start', ado: 'work-item-activate', notify: 'notify-run-closed' });
+const TC = () => require(path.join(RAIZ_DEL_ARNES, 'scripts', 'lib', 'tycon-config.js'));
+// las variables de la máquina que eligen o apagan la herramienta de horas: las nombra tycon-config.js
+const variablesDeHoras = () => TC().VARIABLES_DE_HORAS;
+const casaDe = (env, home) => home || (env && env.HOME) || os.homedir();
+const sinVariablesDeHoras = (env) => { const e = { ...env }; for (const k of variablesDeHoras()) delete e[k]; return e; };
+const textoDe = (v) => (v === undefined || v === null ? '' : String(v).trim());
+
+/**
+ * Lo que eligió la organización, sin lo que apaga la máquina: `{ horas, plataforma, canales }` (`horas` en minúsculas o
+ * 'none'; `canales` null si no trae lista). Sale del perfil del equipo; sin la clave en el perfil, del archivo de la
+ * máquina sin sus variables (una máquina sin perfil es su propia organización).
+ */
+function eleccionDeLaOrganizacion({ env = process.env, home } = {}) {
+  const T = TC();
+  const casa = casaDe(env, home);
+  const p = T.sinAnotar(() => T.leerPerfil({ env, home: casa }));
+  if (p.estado === 'roto') throw errorDeLectura('el perfil del equipo no se puede leer', p.errores.map((e) => e.motivo).join('; '));
+  const de = (ruta) => { const e = (p.entradas || []).find((x) => x.ruta === ruta); return e ? e : null; };
+  let maquina;
+  // un archivo de la máquina que no se lee no es «la organización no eligió»: se dice por qué
+  const deLaMaquina = () => {
+    if (maquina === undefined) {
+      const c = T.sinAnotar(() => T.cargar({ env: sinVariablesDeHoras(env), home: casa }));
+      if (c.errores && c.errores.length) {
+        throw errorDeLectura('la configuración de esta máquina no se puede leer', c.errores.map((e) => e.motivo || e).join('; '));
+      }
+      maquina = c;
+    }
+    return maquina;
+  };
+  let horas = T.timeTrackingOfProfile(p.entradas);
+  if (horas === null) { const c = deLaMaquina(); horas = c ? T.sinAnotar(() => T.timeTracking(c)).value : 'none'; }
+  const pl = de('integraciones.platform');
+  const plataforma = pl ? (pl.valor || null) : ((deLaMaquina() && deLaMaquina().valores.integraciones.platform) || null);
+  const nt = de('integraciones.notify');
+  const notify = nt ? nt.valor : (deLaMaquina() && deLaMaquina().valores.integraciones.notify);
+  const canales = notify && Array.isArray(notify.channels) ? notify.channels : null;
+  return { horas, plataforma, canales };
+}
+
+/** Cuáles de las acciones del arnés están disponibles: `{ <id>: { disponible, motivo } }`. Nunca tira. */
+function harnessAvailability({ env = process.env, home } = {}) {
+  let o;
+  try { o = eleccionDeLaOrganizacion({ env, home }); } catch (e) {
+    const motivo = `no pude leer lo que eligió la organización: ${motivoSinRutas(e, 'no se pudo leer la configuración')}`;
+    return Object.fromEntries(HARNESS_ACTIONS.map((a) => [a.id, { disponible: false, motivo }]));
+  }
+  const si = { disponible: true, motivo: null };
+  const no = (motivo) => ({ disponible: false, motivo });
+  return {
+    'time-tracking-start': o.horas && o.horas !== 'none' ? si : no('la organización no eligió herramienta de horas (integrations.timeTracking)'),
+    'work-item-activate': o.plataforma ? si : no('no hay plataforma elegida para las tarjetas (integrations.platform)'),
+    'notify-run-closed': Array.isArray(o.canales) && !o.canales.length ? no('la organización apagó los canales de aviso (integrations.notify.channels vacío)') : si,
+  };
+}
+
+/** Las acciones del arnés como las lista `available`, con su disponibilidad. */
+function delArnesDisponibles({ env, home } = {}) {
+  const d = harnessAvailability({ env, home });
+  return HARNESS_ACTIONS.map((a) => ({
+    paquete: HARNESS, id: a.id, ref: a.ref, dir: null, nombre: a.name, topeS: null, argv: null, origen: 'arnes', momento: a.moment,
+    disponible: d[a.id].disponible, motivo: d[a.id].motivo, crudo: null,
+  }));
+}
+
+/**
+ * Las acciones de los paquetes instalados y las del arnés, cada una con si está disponible en `repo`. Una de un paquete
+ * lo está si su paquete es de los activos del repo (`packs.default` y la lista `packs:` commiteada de
+ * `.tycon/advisors.yaml`, como los revisores) y está bien escrita; un paquete que se llama `harness` no tapa las del
+ * arnés. `{ acciones }`, o `{ acciones, error }` si no se pueden leer los paquetes (las del arnés van igual).
+ */
+function available(repo, { env = process.env, home } = {}) {
+  const arnes = delArnesDisponibles({ env, home });
+  const r = availableDePaquetes(repo);
+  return { ...r, acciones: [...arnes, ...r.acciones] };
+}
+
+function availableDePaquetes(repo) {
   try {
     const packs = require('./packs.js');
     const instalados = packs.cargarPaquetes({ banderas: packs.BANDERAS });
@@ -105,12 +210,13 @@ function available(repo) {
     const activos = declarados === null ? org : org.filter((n) => declarados.map((d) => packs.nombreActual(d)).includes(n));
     const acciones = [];
     for (const p of conAcciones) {
-      const fuera = activos.includes(p.nombre) ? null : `el paquete ${p.nombre} no está activo en este repo`;
+      const fuera = p.nombre === HARNESS ? `el nombre ${HARNESS} es del arnés: las acciones de un paquete con ese nombre no corren`
+        : activos.includes(p.nombre) ? null : `el paquete ${p.nombre} no está activo en este repo`;
       // un id repetido en el paquete: ninguna de las dos corre (cuál es cuál no se decide en silencio)
       const ids = p.acciones.map((a) => (a && typeof a.id === 'string' ? a.id : null));
       for (const [i, a] of p.acciones.entries()) {
         const repetido = ids[i] !== null && ids.indexOf(ids[i]) !== ids.lastIndexOf(ids[i]) ? `el id «${ids[i]}» está repetido en el paquete ${p.nombre}` : null;
-        acciones.push(describir(p.nombre, p.dir, a, fuera || repetido));
+        acciones.push({ ...describir(p.nombre, p.dir, a, fuera || repetido), origen: 'paquete' });
       }
     }
     return { acciones };
@@ -260,7 +366,8 @@ function correrUna({ accion, repo, out, logFile, contexto }) {
  * si falla» que no salió bien en este momento (también una de antes que no se volvió a correr), o null.
  */
 function runMoment({ repo, paso, momento, lista, dir, resultsFile, contexto = {}, log = RM.gatesLog, filtro = 'todas', soloPendientes = false }) {
-  const filas = Array.isArray(lista) ? lista : [];
+  // las del arnés no se corren acá: su parte corre donde corre hoy (y no dejan renglón)
+  const filas = (Array.isArray(lista) ? lista : []).filter((f) => !(f && delArnes(f.action)));
   const clave = `${paso}.${momento}`;
   const base = { repo: repo ? real(repo) : null, rama: contexto.rama == null ? null : contexto.rama, tanda: contexto.tanda == null ? null : String(contexto.tanda), paso, momento };
   if (!filas.length) return { resultados: [], frenada: null };
@@ -271,7 +378,7 @@ function runMoment({ repo, paso, momento, lista, dir, resultsFile, contexto = {}
   const efectivo = soloPendientes ? 'no-ok' : filtro;
   const todos = leerResultados(resultsFile);
   const previos = todos.momentos[clave] || {};
-  const disp = available(repo);
+  const disp = availableDePaquetes(repo);
   const porRef = new Map(disp.acciones.map((a) => [a.ref, a]));
   const carpeta = carpetaDePaquetes();
   const resultados = [];
@@ -364,7 +471,232 @@ function forMarker({ marker, paso, momento, filtro = 'todas', log = RM.gatesLog 
   if (!marker || !marker.workMode || !marker.repoPath) return { resultados: [], frenada: null };
   const lista = listaDe(marker, paso, momento);
   if (!lista.length) return { resultados: [], frenada: null };
-  return runMoment({ repo: marker.repoPath, paso, momento, lista, ...lugarDe(marker), contexto: contextoDe(marker), log, filtro });
+  const r = runMoment({ repo: marker.repoPath, paso, momento, lista, ...lugarDe(marker), contexto: contextoDe(marker), log, filtro });
+  // al cerrar el Arranque, una parte del arnés con «frena si falla» que todavía no salió bien lo deja abierto
+  if (!r.frenada && paso === 'start' && momento === 'after') {
+    const fr = harnessStartStop({ marker, log });
+    if (fr) return { ...r, frenada: fr };
+  }
+  return r;
+}
+
+// --- las del arnés en la corrida ---------------------------------------------------------------------------------------
+
+/** El renglón del modo para una acción del arnés, o null. */
+function filaDelArnes(marker, id) {
+  const a = accionDelArnes(id);
+  if (!a) return null;
+  return listaDe(marker, a.moment.step, a.moment.when).find((f) => f && f.action === a.ref) || null;
+}
+
+/**
+ * Lo que el modo de la corrida pide de una acción del arnés: null sin registro (como hoy), o `{ corre, frena, nombre,
+ * ref }`. `corre`: el modo la trae; `frena`: con «frena si falla».
+ */
+function harnessWants({ marker, id }) {
+  if (!marker || !marker.workMode) return null;
+  const a = accionDelArnes(id);
+  if (!a) return null;
+  const f = filaDelArnes(marker, id);
+  return { corre: Boolean(f), frena: Boolean(f && f.stop_on_fail === true), nombre: a.name, ref: a.ref, paso: a.moment.step, momento: a.moment.when };
+}
+
+const NOMBRE_RENGLON = { ok: 'extra-action-ok', falla: 'extra-action-failed', 'machine-off': 'extra-action-machine-off', skipped: 'extra-action-skipped' };
+const RESULTADO_GUARDADO = { ok: 'ok', falla: 'falla', 'machine-off': 'maquina', skipped: 'no-aplica' };
+
+/**
+ * Anota lo que pasó con una parte del arnés en `extra-actions.json` de la corrida y, si cambió, su renglón en
+ * `gates.log`: `ok`, `falla`, `machine-off` (la máquina la dejó sin hacer) o `skipped` (no aplica, o no está disponible
+ * sin «frena si falla»). Con «frena si falla», lo que la máquina apaga es una falla. Nunca tira.
+ */
+function harnessOutcome({ marker, id, part = null, resultado, motivo = null, log = RM.gatesLog, clave = null, nombre = null, frena = null }) {
+  // quien llama desde afuera nombra la parte (`time-tracking`, `ado`, `notify`): los ids de las acciones viven acá
+  if (!id && part) id = PARTE_A_ACCION[part];
+  try {
+    const w = clave ? { ref: clave, nombre, frena: Boolean(frena), paso: 'start', momento: 'after', corre: true } : harnessWants({ marker, id });
+    if (!w || !w.corre) return;
+    const efectivo = resultado === 'machine-off' && w.frena ? 'falla' : resultado;
+    const { resultsFile } = lugarDe(marker);
+    const todos = leerResultados(resultsFile);
+    const k = `${w.paso}.${w.momento}`;
+    const previos = todos.momentos[k] || {};
+    const antes = previos[w.ref];
+    const guardado = RESULTADO_GUARDADO[efectivo];
+    if (antes && antes.resultado === guardado && (antes.motivo || null) === (motivo || null)) return;
+    previos[w.ref] = { resultado: guardado, nombre: w.nombre, stop_on_fail: w.frena, ...(motivo ? { motivo } : {}), delArnes: true, en: new Date().toISOString() };
+    todos.momentos[k] = previos;
+    delete todos.ilegible;
+    try { escribirResultados(resultsFile, todos); } catch (_) { /* sin el archivo, el renglón igual queda */ }
+    const ctx = contextoDe(marker);
+    log({ name: NOMBRE_RENGLON[efectivo], status: efectivo === 'falla' ? (w.frena ? 'blocked' : 'warning') : efectivo === 'ok' ? 'ok' : 'warning',
+      repo: marker.repoPath ? real(marker.repoPath) : null, rama: ctx.rama, tanda: ctx.tanda, paso: w.paso, momento: w.momento,
+      accion: w.ref, nombre: w.nombre, ...(motivo ? { motivo } : {}), stop_on_fail: w.frena, story: marker.storyId == null ? null : String(marker.storyId) });
+  } catch (_) { /* anotar nunca frena la parte */ }
+}
+
+/** ¿La historia de la corrida trae id de tarjeta? Si no se puede leer, sí (la parte se intenta y su falla se ve). */
+function tieneTarjeta(marker) {
+  try {
+    const texto = fs.readFileSync(marker.storyPath, 'utf8');
+    return Boolean(require(path.join(RAIZ_DEL_ARNES, 'scripts', 'lib', 'platform', 'work-item-field.js')).idOf(texto));
+  } catch (_) { return true; }
+}
+const MOTIVO_SIN_TARJETA = 'la historia no trae id de tarjeta (work_item:): no aplica';
+
+/**
+ * La parte del Arranque con «frena si falla» que todavía no salió bien (su bandera sin poner), o null:
+ * `{ ref, nombre, motivo }`. La tarjeta sin id en la historia no aplica: no frena (con `log`, deja su renglón).
+ */
+function harnessStartStop({ marker, log = null }) {
+  if (!marker || !marker.workMode) return null;
+  for (const a of HARNESS_ACTIONS) {
+    if (a.moment.step !== 'start' || a.moment.when !== 'after') continue;
+    const w = harnessWants({ marker, id: a.id });
+    if (!w || !w.corre || !w.frena) continue;
+    const parte = S().START_PARTS[a.part];
+    if (parte && parte.flags.some((f) => marker[f] === true)) continue;
+    if (a.part === 'ado' && !tieneTarjeta(marker)) {
+      if (log) harnessOutcome({ marker, id: a.id, resultado: 'skipped', motivo: MOTIVO_SIN_TARJETA, log });
+      continue;
+    }
+    return { ref: a.ref, nombre: a.name, motivo: `la parte «${parte ? parte.name : a.part}» no salió bien todavía: hacela (pipeline.js next la lista) y volvé a correr pipeline.js start` };
+  }
+  return null;
+}
+
+/**
+ * ¿Corre la parte del Arranque `part` ('time-tracking' o 'ado')? `hoy`: lo que decide hoy sin registro. Sin registro,
+ * `hoy`. Sin la acción en el modo, no. Con la acción y sin «frena si falla», `hoy`, y si hoy no corre queda por qué: la
+ * máquina la apaga, no está disponible o no aplica. Con «frena si falla», corre (las horas con la herramienta del perfil:
+ * `timeToolFor`), salvo la tarjeta sin id en la historia, que no aplica.
+ */
+function startPartApplies({ marker, part, hoy, env = process.env, home, log = RM.gatesLog }) {
+  const id = PARTE_A_ACCION[part];
+  const w = id ? harnessWants({ marker, id }) : null;
+  if (!w) return Boolean(hoy);
+  if (!w.corre) return false;
+  if (part === 'ado') {
+    if (!hoy) harnessOutcome({ marker, id, resultado: 'skipped', motivo: MOTIVO_SIN_TARJETA, log });
+    return Boolean(hoy);
+  }
+  if (w.frena || hoy) return true;
+  const d = harnessAvailability({ env, home })[id];
+  if (!d.disponible) { harnessOutcome({ marker, id, resultado: 'skipped', motivo: d.motivo, log }); return false; }
+  harnessOutcome({ marker, id, resultado: 'machine-off', motivo: apagadoDeHoras({ env, home }) || 'esta máquina no tiene una herramienta de horas', log });
+  return false;
+}
+
+/** Lo que apaga las horas en esta máquina (la variable o la clave del archivo de la máquina), o null si no las apaga. */
+function apagadoDeHoras({ env = process.env, home } = {}) {
+  // el motivo sale al pedido: de la variable, el valor sólo si es uno de los que apagan; si no, su nombre
+  const conocido = (v) => (/^(none|0|false|off|no)$/i.test(v) ? v : null);
+  for (const k of variablesDeHoras()) if (textoDe(env[k])) {
+    try {
+      const T = TC();
+      const c = T.sinAnotar(() => T.cargar({ env, home: casaDe(env, home) }));
+      if (T.sinAnotar(() => T.timeTracking(c)).value !== 'none') return null;
+    } catch (_) { /* sin leerla, la variable es lo que hay */ }
+    const v = conocido(textoDe(env[k]));
+    return v ? `${k}=${v}` : `la variable ${k} de esta máquina`;
+  }
+  try {
+    const T = TC();
+    const c = T.sinAnotar(() => T.cargar({ env, home: casaDe(env, home) }));
+    // un archivo de la máquina que no se lee: no se sabe si la apaga, y se dice (el detalle, con su ruta, a stderr)
+    const delArchivo = (c.errores || []).filter((e) => e && e.archivo);
+    if (delArchivo.length) {
+      motivoSinRutas(new Error(delArchivo.map((e) => `${e.archivo}: ${e.motivo}`).join('; ')), 'la configuración de esta máquina no se puede leer');
+      return 'la configuración de esta máquina no se puede leer';
+    }
+    return T.sinAnotar(() => T.timeTrackingOffByMachineFile(c));
+  } catch (e) { return motivoSinRutas(e, 'la configuración de esta máquina no se puede leer'); }
+}
+
+/**
+ * Con «Abrir el registro de horas» marcada «frena si falla», la herramienta que eligió la organización, sin lo que
+ * apaga la máquina: `{ herramienta, texto }` (`texto`: lo que se ignoró), o `{ herramienta: null, falla }` si no está
+ * disponible. Sin registro o sin «frena si falla», null: como hoy.
+ */
+function timeToolFor({ marker, env = process.env, home } = {}) {
+  const w = harnessWants({ marker, id: 'time-tracking-start' });
+  if (!w || !w.corre || !w.frena) return null;
+  let o;
+  try { o = eleccionDeLaOrganizacion({ env, home }); } catch (e) {
+    return { herramienta: null, falla: `la acción extra ${w.nombre} está marcada «frena si falla» y no pude leer lo que eligió la organización: ${motivoSinRutas(e, 'no se pudo leer la configuración')}` };
+  }
+  if (!o.horas || o.horas === 'none') {
+    return { herramienta: null, falla: `la acción extra ${w.nombre} está marcada «frena si falla» y no está disponible: la organización no eligió herramienta de horas (integrations.timeTracking)` };
+  }
+  const apagado = apagadoDeHoras({ env, home });
+  return { herramienta: o.horas, texto: apagado ? `el modo exige ${w.nombre}: ${apagado} no lo apaga` : null };
+}
+
+/**
+ * ¿El resultado de `ado-mark-active` dice que la plataforma no está configurada en esta máquina? Lo dice el conector
+ * con `sin_credencial` y la organización que falta; una sesión que la plataforma rechazó (`az login`, permisos) es una
+ * falla, no la máquina que la apaga. También vale el texto de tycon-config.js (`comoSePrende('ado')`), sin copiarlo.
+ */
+function adoOffOnMachine({ reason = null, line = '' } = {}) {
+  const texto = String(line || '');
+  if (reason === 'sin_credencial' && /falta la organización de Azure DevOps/.test(texto)) return true;
+  try {
+    const apagado = String(TC().comoSePrende('ado')).split(':')[0];
+    return Boolean(apagado) && texto.includes(apagado);
+  } catch (_) { return false; }
+}
+
+/** `marker.js start-warning <parte>`: el texto con que se niega si la parte es de una acción con «frena si falla». */
+function refuseStartWarning({ marker, part }) {
+  const w = PARTE_A_ACCION[part] ? harnessWants({ marker, id: PARTE_A_ACCION[part] }) : null;
+  if (!w || !w.corre || !w.frena) return null;
+  return `la acción extra ${w.nombre} está marcada «frena si falla»: el Arranque no se cierra hasta que salga bien, o quien mantiene la saque del modo`;
+}
+
+/** El aviso del cierre: null sin registro (como hoy), o `{ manda, frena }` según el modo. */
+function noticeFor({ marker }) {
+  const w = harnessWants({ marker, id: 'notify-run-closed' });
+  if (!w) return null;
+  return { manda: w.corre, frena: w.corre && w.frena };
+}
+
+/** La casilla del comentario vivo de la copia de un modo: la suya, o `true` con historia y `false` sin historia. */
+function statusCommentOfCopy(copia) {
+  if (copia && typeof copia.status_comment === 'boolean') return copia.status_comment;
+  return Boolean(copia && copia.story !== 'none');
+}
+
+/** La casilla del comentario vivo de la corrida: null sin registro (como hoy), o la del modo. */
+function statusCommentOf(marker) {
+  if (!marker || !marker.workMode || typeof marker.workMode.statusComment !== 'boolean') return null;
+  return marker.workMode.statusComment;
+}
+
+/** El comentario vivo que la máquina apaga con la casilla del modo prendida: queda su renglón (una vez por motivo). */
+function statusCommentMachineOff({ marker, motivo, log = RM.gatesLog }) {
+  if (statusCommentOf(marker) !== true) return;
+  harnessOutcome({ marker, clave: 'status_comment', nombre: 'El comentario vivo', frena: false, resultado: 'machine-off', motivo, log });
+}
+
+/**
+ * «Cerrar la historia»: ¿se cierran las horas? Mira la constancia del modo de cada tanda (o de la historia sola). No
+ * las cierra sólo si todas existen, se leen y ninguna traía «Abrir el registro de horas». Sin ninguna constancia (sin
+ * registro), como hoy y sin decir nada; si falta o no se lee alguna, como hoy y lo dice. `{ cerrarHoras, lineas }`.
+ */
+function harnessForStory({ storyPath }) {
+  const leidas = RM.leerTandasDe(storyPath);
+  if (!leidas.ok) return { cerrarHoras: true, lineas: [`no pude leer las tandas de la historia (${leidas.motivo || 'sin motivo'}): cierro las horas como siempre`] };
+  const tandas = leidas.tandas.length ? leidas.tandas : [null];
+  const constancias = tandas.map((t) => ({ t, s: RM.stampedSteps({ storyPath, tanda: t }) }));
+  if (constancias.every((x) => !x.s.ok && x.s.falta)) return { cerrarHoras: true, lineas: [] };
+  const malas = constancias.filter((x) => !x.s.ok);
+  if (malas.length) {
+    return { cerrarHoras: true, lineas: malas.map((x) => `${x.s.falta ? 'sin constancia' : `la constancia no se lee (${x.s.motivo})`} del modo de ${x.t == null ? 'la historia' : `la tanda ${x.t}`}: cierro las horas como siempre`) };
+  }
+  const tt = accionDelArnes('time-tracking-start');
+  const abrio = constancias.some((x) => (momentsOf(x.s.copia)[`${tt.moment.step}.${tt.moment.when}`] || []).some((f) => f.action === tt.ref));
+  if (abrio) return { cerrarHoras: true, lineas: [] };
+  const nombres = [...new Set(constancias.map((x) => x.s.nombre))];
+  return { cerrarHoras: false, lineas: [`el modo ${nombres.join(', ')} no abrió el registro de horas: no hay nada que cerrar`] };
 }
 
 /**
@@ -375,7 +707,9 @@ function forMarker({ marker, paso, momento, filtro = 'todas', log = RM.gatesLog 
 function pendingStop({ marker, paso, momento }) {
   if (!marker || !marker.workMode) return null;
   if (RM.controlSteps().includes(paso)) return null;
-  const lista = listaDe(marker, paso, momento).filter((f) => f.stop_on_fail === true);
+  // las del arnés, por la bandera de su parte (no corren acá: no tienen resultado de corrida)
+  if (paso === 'start' && momento === 'after') { const fr = harnessStartStop({ marker }); if (fr) return fr; }
+  const lista = listaDe(marker, paso, momento).filter((f) => f.stop_on_fail === true && !delArnes(f.action));
   if (!lista.length) return null;
   const previos = leerResultados(lugarDe(marker).resultsFile).momentos[`${paso}.${momento}`] || {};
   const carpeta = carpetaDePaquetes();
@@ -508,18 +842,34 @@ function opcion(argv, nombre) { const i = argv.indexOf(nombre); return i >= 0 ? 
 function cmdList(argv) {
   const repo = path.resolve(opcion(argv, '--repo') || process.cwd());
   const r = available(repo);
-  if (r.error) { process.stderr.write(`extra-actions list: ${r.error}\n`); return 2; }
-  const disponibles = r.acciones.filter((a) => a.disponible).map((a) => ({ paquete: a.paquete, id: a.id, nombre: a.nombre, topeS: a.topeS }));
-  const noDisponibles = r.acciones.filter((a) => !a.disponible).map((a) => ({ paquete: a.paquete, id: a.id, motivo: a.motivo }));
-  if (argv.includes('--json')) { process.stdout.write(`${JSON.stringify({ disponibles, noDisponibles }, null, 2)}\n`); return 0; }
-  const l = [`Acciones extra para ${repo}:`];
-  if (!disponibles.length) l.push('  (ninguna disponible)');
-  for (const a of disponibles) l.push(`  ${a.paquete}/${a.id} — ${a.nombre} (tope ${a.topeS} s)`);
-  if (noDisponibles.length) {
+  // las del arnés primero (su momento es único); después cada paquete
+  const forma = (a) => (a.origen === 'arnes'
+    ? { paquete: a.paquete, id: a.id, nombre: a.nombre, origen: 'arnes', momento: a.momento }
+    : { paquete: a.paquete, id: a.id, nombre: a.nombre, topeS: a.topeS, origen: 'paquete' });
+  const disponibles = r.acciones.filter((a) => a.disponible).map(forma);
+  const noDisponibles = r.acciones.filter((a) => !a.disponible).map((a) => ({ paquete: a.paquete, id: a.id, motivo: a.motivo, origen: a.origen }));
+  if (argv.includes('--json')) {
+    process.stdout.write(`${JSON.stringify({ disponibles, noDisponibles, ...(r.error ? { error: r.error } : {}) }, null, 2)}\n`);
+    return r.error ? 2 : 0;
+  }
+  const l = [`Acciones extra para ${repo}:`, 'Del arnés:'];
+  for (const a of r.acciones.filter((x) => x.origen === 'arnes')) {
+    l.push(`  ${a.ref} — ${a.nombre} (${cuando(a.momento.step, a.momento.when)})${a.disponible ? '' : `: no disponible, ${a.motivo}`}`);
+  }
+  const deUnPaquete = disponibles.filter((a) => a.origen === 'paquete');
+  const paquetes = [...new Set(deUnPaquete.map((a) => a.paquete))];
+  if (!paquetes.length) l.push('De los paquetes: (ninguna disponible)');
+  for (const p of paquetes) {
+    l.push(`Del paquete ${p}:`);
+    for (const a of deUnPaquete.filter((x) => x.paquete === p)) l.push(`  ${a.paquete}/${a.id} — ${a.nombre} (tope ${a.topeS} s)`);
+  }
+  const noDePaquete = noDisponibles.filter((a) => a.origen !== 'arnes');
+  if (noDePaquete.length) {
     l.push('No disponibles:');
-    for (const a of noDisponibles) l.push(`  ${a.paquete}/${a.id}: ${a.motivo}`);
+    for (const a of noDePaquete) l.push(`  ${a.paquete}/${a.id}: ${a.motivo}`);
   }
   process.stdout.write(`${l.join('\n')}\n`);
+  if (r.error) { process.stderr.write(`extra-actions list: ${r.error}\n`); return 2; }
   return 0;
 }
 
@@ -567,6 +917,9 @@ module.exports = {
   VERSION, TOPE_S, MOMENTS, RESULTS, actionProblem, available, momentsOf, runMoment, forMarker, pendingStop, retry,
   beforeStart, startBefore, moveStart, startStopPause, closeStartPause, carpetaDelArranque, textoDelFreno, avisos, stepName, cuando, lugarDe,
   ramaDe,
+  // las acciones del arnés
+  HARNESS, HARNESS_ACTIONS, harnessAvailability, harnessWants, harnessOutcome, harnessStartStop, startPartApplies, timeToolFor,
+  refuseStartWarning, adoOffOnMachine, apagadoDeHoras, noticeFor, statusCommentOf, statusCommentOfCopy, statusCommentMachineOff, harnessForStory,
 };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

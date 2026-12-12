@@ -125,6 +125,59 @@ renglón. Sin el registro de esta máquina, dice «Acciones extra: no medido en 
 - No corre en un gancho de la herramienta: corre dentro de los comandos de la corrida, igual en Windows, Linux y Mac,
   en Claude Code y en Codex.
 
+## Las acciones del arnés
+
+Tres integraciones de hoy son acciones extra del arnés, no de un paquete. El modo las nombra `harness/<id>`, como
+`<paquete>/<id>`. No lanzan un programa: deciden si la parte de hoy corre, y esa parte corre donde corre hoy, con el
+agente y la persona si hacen falta. Cada una tiene un único momento.
+
+| Acción | Qué hace | Momento | Disponible si |
+|---|---|---|---|
+| `harness/time-tracking-start` | Abrir el registro de horas | Después del Arranque | La organización eligió herramienta de horas (`integrations.timeTracking`) |
+| `harness/work-item-activate` | Pasar la tarjeta a activa | Después del Arranque | Hay plataforma elegida para las tarjetas (`integrations.platform`). Sin id de tarjeta en la historia, no aplica |
+| `harness/notify-run-closed` | Avisar el cierre de la ejecución | Después de Guardar el cambio | La organización no apagó los canales de aviso: sólo `integrations.notify.channels: []` la deja no disponible |
+
+`extra-actions.js list` las muestra primero, en «Del arnés». Un paquete que se llame `harness` no puede taparlas: sus
+acciones quedan «no disponibles».
+
+Funcionalidad nueva y Mejora traen las tres, sin «frena si falla»: es el recorrido de siempre. Cambio chico y Urgencia no
+traen ninguna, porque el camino corto no tiene esas partes. Las tres se apagan sacándolas del modo.
+
+**El comentario vivo** es una casilla del modo, `status_comment: true|false`. Sin la clave vale `true` en un modo con
+historia y `false` en uno sin historia; `true` con `story: "none"` es un modo roto. Con registro, reemplaza a
+`pipeline.status_comment` del perfil.
+
+**Quién gana, la máquina o el modo.** Sin «frena si falla», gana la máquina: si apaga una parte, la parte no corre y el
+pedido dice «Acciones extra apagadas en esta máquina: <nombre> (<qué la apagó>)». La apagan `TYCON_TIME_TRACKING=none`,
+la variable vieja de la herramienta de horas o las mismas claves en el archivo de la máquina, Azure DevOps sin configurar en la máquina, o ningún
+canal de aviso listo. Con «frena si falla», gana el modo: las horas usan la herramienta del perfil del equipo, y lo que
+la máquina apaga cuenta como falla. La casilla del comentario no tiene «frena si falla»: `TYCON_STATUS_COMMENT=0` lo
+apaga siempre.
+
+**Con «frena si falla».** Una parte del Arranque deja el Arranque abierto hasta que salga bien; `start-warning` no la
+da por fallada. Se hace la parte y se vuelve a correr `pipeline.js start`. El aviso del cierre sale antes de cerrar
+nada: si no sale, `marker.js clear` termina con error, no escribe nada y la ejecución sigue abierta.
+
+**Al cerrar la historia.** Si ninguna tanda abrió el registro de horas, no se cierran horas y se dice. Si falta la
+constancia del modo de alguna tanda, se cierran como siempre. La tarjeta se cierra como hoy en cualquier modo con
+historia.
+
+Sin registro de la rama, todo es como hoy. Esto queda apagado hasta la salida de los modos (9.24).
+
+## Lo que no es una acción
+
+Estas integraciones quedan donde están, y por qué:
+
+| Integración | Por qué no es una acción |
+|---|---|
+| Crear la tarjeta | Pasa al escribir la historia, antes de que exista una ejecución |
+| Cerrar la tarjeta y las horas | Pasa después del merge, en «Cerrar la historia», sin marcador ni modo vigente |
+| Compilar SQL | Es un control del commit: lo que mide no puede depender del modo |
+| Formularios sin pruebas | Es un control del cierre, por la deuda de pruebas del repo |
+| La memoria del proyecto | Corre en cada sesión, haya o no ejecución |
+| Los ganchos de sesión | Son de la herramienta, no de un paso de la ejecución |
+| Los avisos de firmas, de la CI y de la coordinadora | Esperan a una persona o a otra sesión: no tienen un momento fijo |
+
 ## Cómo se prueba
 
 Una vez, fuera de una corrida, con un contexto de prueba:

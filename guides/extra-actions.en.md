@@ -125,6 +125,56 @@ this machine's log, it says «Acciones extra: no medido en esta máquina».
 - It does not run in a tool hook: it runs inside the run's commands, the same on Windows, Linux and Mac, in Claude Code
   and in Codex.
 
+## The harness actions
+
+Three of today's integrations are extra actions of the harness, not of a pack. A mode names them `harness/<id>`, like
+`<pack>/<id>`. They do not launch a program: they decide whether today's part runs, and that part runs where it runs
+today, with the agent and the person when needed. Each one has a single moment.
+
+| Action | What it does | Moment | Available when |
+|---|---|---|---|
+| `harness/time-tracking-start` | Open the time record | After Start | The organization chose a time tool (`integrations.timeTracking`) |
+| `harness/work-item-activate` | Move the card to active | After Start | A platform is chosen for cards (`integrations.platform`). Without a card id in the story, it does not apply |
+| `harness/notify-run-closed` | Announce that the run closed | After Save the change | The organization did not turn notice channels off: only `integrations.notify.channels: []` makes it unavailable |
+
+`extra-actions.js list` shows them first, under «Del arnés». A pack named `harness` cannot hide them: its actions stay
+unavailable.
+
+New feature and Improvement carry all three, without «stop on fail»: that is today's path. Small change and Urgent carry
+none, because the short path has no such parts. To turn one off, take it out of the mode.
+
+**The live comment** is a mode checkbox, `status_comment: true|false`. Without the key it is `true` in a mode with a
+story and `false` in one without; `true` with `story: "none"` is a broken mode. With a choice record, it replaces the
+profile's `pipeline.status_comment`.
+
+**Who wins, the machine or the mode.** Without «stop on fail», the machine wins: if it turns a part off, the part does
+not run and the pull request says «Acciones extra apagadas en esta máquina: <name> (<what turned it off>)». With «stop
+on fail», the mode wins: time tracking uses the team profile's tool, and what the machine turns off counts as a
+failure. The comment checkbox has no «stop on fail»: `TYCON_STATUS_COMMENT=0` always turns it off.
+
+**With «stop on fail».** A Start part keeps Start open until it works; `start-warning` does not mark it failed. Do the
+part and run `pipeline.js start` again. The closing notice goes out before anything closes: if it does not go out,
+`marker.js clear` exits with an error, writes nothing, and the run stays open.
+
+**When the story closes.** If no batch opened the time record, no hours are closed, and it says so. If any batch lacks
+its mode record, hours close as always. The card closes as today in every mode with a story.
+
+Without a choice record on the branch, everything is as today. This stays off until the modes ship (9.24).
+
+## What is not an action
+
+These integrations stay where they are, and why:
+
+| Integration | Why it is not an action |
+|---|---|
+| Creating the card | It happens when the story is written, before a run exists |
+| Closing the card and the hours | It happens after the merge, in «Close the story», with no marker or current mode |
+| Compiling SQL | It is a commit control: what it measures cannot depend on the mode |
+| Forms without tests | It is a closing control, for the repo's test debt |
+| The project memory | It runs in every session, with or without a run |
+| Session hooks | They belong to the tool, not to a step of the run |
+| Notices for signatures, CI and the coordinator | They wait for a person or another session: they have no fixed moment |
+
 ## How to try it
 
 Once, outside a run, with a test context:

@@ -681,7 +681,7 @@ function lineasDeAcciones({ repo, tandas, casa, cuando }) {
   for (const t of texto.split('\n')) {
     let l;
     try { l = JSON.parse(t); } catch (_) { continue; }
-    if (!l || !['extra-action-failed', 'extra-action-ok', 'extra-action-not-run'].includes(l.name) || !l.repo || real(l.repo) !== repo || l.rama !== rama) continue;
+    if (!l || !['extra-action-failed', 'extra-action-ok', 'extra-action-not-run', 'extra-action-machine-off'].includes(l.name) || !l.repo || real(l.repo) !== repo || l.rama !== rama) continue;
     if (l.tanda != null && !tandas.includes(l.tanda)) continue;
     const clave = `${l.tanda}\0${l.paso}\0${l.momento}\0${l.accion}`;
     ultimo.delete(clave);
@@ -695,7 +695,9 @@ function lineasDeAcciones({ repo, tandas, casa, cuando }) {
   for (const l of ultimo.values()) {
     const donde = `${limpiar(String(l.nombre || l.accion || ''))} (${limpiar(cuando(l.paso, l.momento))})`;
     const linea = l.name === 'extra-action-failed' ? `Acciones extra que no se pudieron hacer: ${donde}: ${limpiar(String(l.motivo || ''))}`
-      : l.name === 'extra-action-not-run' ? `Acciones extra sin correr: ${donde}` : null;
+      : l.name === 'extra-action-not-run' ? `Acciones extra sin correr: ${donde}`
+        // las del arnés que la máquina dejó sin hacer (sin «frena si falla» gana la máquina), con lo que las apagó
+        : l.name === 'extra-action-machine-off' ? `Acciones extra apagadas en esta máquina: ${limpiar(String(l.nombre || l.accion || ''))} (${limpiar(String(l.motivo || ''))})` : null;
     if (linea && !out.includes(linea)) out.push(linea);
   }
   return out;

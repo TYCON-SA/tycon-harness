@@ -106,7 +106,14 @@ function carpetaDePaquetes({ acciones = ACCIONES_DE_PRUEBA, otros = {} } = {}) {
 
 // --- el modo, el registro y el repo (como run-mode.test.js) ----------------------------------------------------------
 
-const fabrica = (id) => JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === id)));
+// los de fábrica sin las acciones del arnés (las integraciones de hoy): acá se prueban las de los paquetes
+const fabrica = (id) => {
+  const m = JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((x) => x.id === id)));
+  for (const st of Object.values(m.steps)) for (const k of ['before', 'after']) st.actions[k] = st.actions[k].filter((r) => !r.action.startsWith(`${WM.HARNESS_PACK}/`));
+  return m;
+};
+/** Las acciones de `available` que vienen de un paquete (sin las del arnés). */
+const dePaquetes = (r) => ({ ...r, acciones: r.acciones.filter((x) => x.origen !== 'arnes') });
 /** Una copia de un modo de fábrica con las acciones `{ '<paso>.<momento>': [renglones] }`. */
 function conAcciones(base, id, name, acciones, cambios = {}) {
   const m = { ...fabrica(base), id, name, default: false };
@@ -265,7 +272,7 @@ test('T1 Packs_ExtraActions_Vocabulario @story-9.14 @ac-1', () => {
   assert.equal(EA().actionProblem({ id: 'x', name: nombre.normalize('NFD'), run: ['node'] }), null);
   // un id repetido en un paquete: ninguna de las dos está disponible (ni en la corrida ni en `try`)
   const dup = carpetaDePaquetes({ acciones: [accion('dup', 'exit-zero', { name: 'dup primera' }), accion('dup', 'exit-one', { name: 'dup segunda' })] });
-  const d = conPaquetes(dup, () => EA().available(R.dir));
+  const d = dePaquetes(conPaquetes(dup, () => EA().available(R.dir)));
   assert.deepEqual(d.acciones.map((x) => [x.ref, x.disponible]), [['acciones-de-prueba/dup', false], ['acciones-de-prueba/dup', false]]);
   assert.match(d.acciones[0].motivo, /id «dup» está repetido/);
   const t = spawnSync(process.execPath, [EA_PATH, 'try', '--pack-dir', path.join(dup, 'acciones-de-prueba'), '--action', 'dup', '--step', 'plan', '--moment', 'after', '--repo', R.dir], { encoding: 'utf8' });
@@ -297,7 +304,8 @@ test('T6 ExtraActions_List @story-9.14 @ac-6', () => {
   r = E.correr('lib/extra-actions.js', ['list', '--repo', E.dir, '--json'], 's-t6');
   assert.equal(r.status, 0, r.stderr);
   const j = JSON.parse(r.stdout);
-  assert.deepEqual(j.disponibles.map((x) => [x.paquete, x.id, x.nombre, x.topeS]), [['acciones-de-prueba', 'bien', 'Anotar algo', 120]]);
+  assert.deepEqual(j.disponibles.filter((x) => x.origen === 'paquete').map((x) => [x.paquete, x.id, x.nombre, x.topeS]), [['acciones-de-prueba', 'bien', 'Anotar algo', 120]]);
+  j.noDisponibles = j.noDisponibles.filter((x) => x.origen !== 'arnes');
   assert.equal(j.noDisponibles.length, 1);
   assert.equal(j.noDisponibles[0].id, 'rota');
   assert.ok(j.noDisponibles[0].motivo);
@@ -836,9 +844,9 @@ test('T18 PrLine_AccionesQueNoSePudieron @story-9.14 @ac-18', () => {
   assert.ok(lines.includes('Acciones extra sin correr: Sin correr (después de Programar)'), lines.join('\n'));
   assert.ok(!lines.some((l) => /De otra rama|Se arregló/.test(l)), 'ni la de otra rama ni la arreglada');
   assert.ok(!lines.includes('Acciones extra: no medido en esta máquina'));
-  // un modo sin acciones no suma nada
+  // un modo sin acciones no suma nada (la Mejora de fábrica trae las del arnés)
   const F = entorno();
-  elegir({ casa: F.casa, dir: F.dir, tree: perfil({}), nombre: 'Mejora' });
+  elegir({ casa: F.casa, dir: F.dir, tree: perfil({ 'mejora-sin': conAcciones('improvement', 'mejora-sin', 'Mejora sin', {}) }), nombre: 'Mejora sin' });
   assert.ok(!WMC.prLine({ repo: F.dir, casa: F.casa }).lines.some((l) => l.startsWith('Acciones extra')));
 });
 

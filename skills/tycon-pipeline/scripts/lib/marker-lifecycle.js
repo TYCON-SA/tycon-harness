@@ -927,8 +927,74 @@ function tituloDeLaHistoria(marker) {
   } catch (_e) { return null; }
 }
 
+/**
+ * Manda el aviso del cierre por los canales listos de la sesión (`notify`: scripts/lib/notify.js, o uno falso en las
+ * pruebas). `{ salio, fallidos, problema, maquina }`: salió si llegó por al menos un canal; `maquina` si la máquina no
+ * tiene ningún canal listo (sin problema de configuración). Nunca tira.
+ */
+function mandarAvisoDelCierre({ texto, notify = null }) {
+  try {
+    const n = notify || require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'notify.js'));
+    const via = n.canalesListos({ texto });
+    if (via.problema) {
+      // el texto de los canales puede traer el error de lectura con sus rutas: al registro y al pedido, uno fijo
+      process.stderr.write(`[corrida] los canales de aviso: ${via.problema}\n`);
+      return { salio: false, fallidos: [], problema: 'la configuración de los canales de aviso no se pudo leer', maquina: false };
+    }
+    const previos = via.fallidos || [];
+    if (!via.canales.length) {
+      return { salio: false, fallidos: previos, maquina: true,
+        problema: `ningún canal de aviso listo en esta máquina${previos.length ? ` (${previos.join(' · ')})` : ''}` };
+    }
+    const r = n.avisar({ canales: via.canales, texto, lado: 'sesion', mail: via.mail, chat: via.chat, reintentar: false });
+    const fallidos = [...previos, ...r.resultados.filter((x) => !x.entregado).map((x) => `${x.canal}: ${x.motivo || 'no se entregó'}`)];
+    const salio = r.resultados.some((x) => x.entregado);
+    return { salio, fallidos, problema: salio ? null : `fallaron todos los canales (${fallidos.join(' · ')})`, maquina: false };
+  } catch (e) {
+    // el motivo va al registro y al pedido: fijo; el error, con sus rutas, sólo en la salida de error de esta máquina
+    process.stderr.write(`[corrida] el envío del aviso falló: ${String((e && e.message) || e).split('\n')[0]}\n`);
+    return { salio: false, fallidos: [], problema: 'el envío del aviso falló de forma inesperada', maquina: false };
+  }
+}
+
+/** El aviso del cierre armado con el marcador en memoria, antes de archivar nada: el consumo todavía no se midió. */
+function avisoDelCierreEnMemoria(marker) {
+  const RL = require('./run-lines.js');
+  let texto;
+  try {
+    const ls = RL.lines({ marker, runDir: marker.runDir, stateDir: STATE_DIR });
+    const fin = RL.final({ dump: { marker, archivedAt: nowIso() }, runDir: marker.runDir, stateDir: STATE_DIR });
+    texto = RL.noticeText({ storyId: marker.storyId, title: tituloDeLaHistoria(marker), lines: ls, final: fin });
+  } catch (e) {
+    process.stderr.write(`[corrida] no pude armar el aviso del cierre: ${String((e && e.message) || e).split('\n')[0]}\n`);
+    return { salio: false, fallidos: [], problema: 'no pude armar el aviso' };
+  }
+  return mandarAvisoDelCierre({ texto });
+}
+
+/**
+ * `marker.js clear` con «Avisar el cierre de la ejecución» marcada «frena si falla»: el aviso sale antes de cerrar nada.
+ * Si no sale, termina con error sin escribir nada (ni el cierre de la ejecución, ni el volcado, ni borra el marcador).
+ * Devuelve true si ya salió (el cierre no lo manda otra vez).
+ */
+function avisoQueFrenaElCierre(marker) {
+  if (!marker || !marker.storyId) return false;
+  const EA = require('./extra-actions.js');
+  const pide = EA.noticeFor({ marker });
+  if (!pide || !pide.frena) return false;
+  const log = (l) => appendLog('gates.log', l);
+  const r = avisoDelCierreEnMemoria(marker);
+  if (!r.salio) {
+    EA.harnessOutcome({ marker, part: 'notify', resultado: 'falla', motivo: r.problema, log });
+    console.error(`marker.js clear: el aviso del cierre no salió: ${r.problema}; la corrida sigue abierta. No se escribió nada: arreglá el canal y volvé a correr clear, o pedí a quien mantiene los modos que le saque «frena si falla».`);
+    process.exit(1);
+  }
+  EA.harnessOutcome({ marker, part: 'notify', resultado: 'ok', motivo: r.fallidos.length ? `no salió por ${r.fallidos.join(' · ')}` : null, log });
+  return true;
+}
+
 /** Al cerrar la corrida: sus renglones y el renglón final, y un aviso por los canales de la sesión (uno por corrida). */
-function decirRenglonesDelCierre(marker, dump, runDir) {
+function decirRenglonesDelCierre(marker, dump, runDir, { avisoYaSalio = false } = {}) {
   let RL;
   let ls = [];
   let fin = null;
@@ -944,16 +1010,21 @@ function decirRenglonesDelCierre(marker, dump, runDir) {
     process.stderr.write(`[corrida] no pude armar los renglones de la corrida (${e.message})\n`);
     return;
   }
+  // con registro, el modo decide si el aviso sale (lib/extra-actions.js). Con «frena si falla» ya salió antes de cerrar;
+  // si no llegó a salir (sin marcador que leer antes), sale acá y su resultado queda anotado
+  const EA = require('./extra-actions.js');
+  const pide = EA.noticeFor({ marker });
+  if (avisoYaSalio || (pide && !pide.manda)) return;
   try {
-    const notify = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'notify.js'));
     const texto = RL.noticeText({ storyId: marker.storyId, title: tituloDeLaHistoria(marker), lines: ls, final: fin });
-    const via = notify.canalesListos({ texto });
-    if (via.problema) { process.stderr.write(`[corrida] el aviso del cierre no salió: ${via.problema}\n`); return; }
-    if (via.fallidos && via.fallidos.length) process.stderr.write(`[corrida] el aviso del cierre no salió por ${via.fallidos.join(' · ')}\n`);
-    if (!via.canales.length) return;
-    const r = notify.avisar({ canales: via.canales, texto, lado: 'sesion', mail: via.mail, chat: via.chat, reintentar: false });
-    const fallidos = r.resultados.filter((x) => !x.entregado).map((x) => `${x.canal}: ${x.motivo || 'no se entregó'}`);
-    if (fallidos.length) process.stderr.write(`[corrida] el aviso del cierre no salió por ${fallidos.join(' · ')}\n`);
+    const r = mandarAvisoDelCierre({ texto });
+    if (!r.salio && !r.maquina) process.stderr.write(`[corrida] el aviso del cierre no salió: ${r.problema}\n`);
+    else if (r.fallidos.length) process.stderr.write(`[corrida] el aviso del cierre no salió por ${r.fallidos.join(' · ')}\n`);
+    if (pide) {
+      const log = (l) => appendLog('gates.log', l);
+      if (r.salio) EA.harnessOutcome({ marker, part: 'notify', resultado: 'ok', motivo: r.fallidos.length ? `no salió por ${r.fallidos.join(' · ')}` : null, log });
+      else EA.harnessOutcome({ marker, part: 'notify', resultado: r.maquina ? 'machine-off' : 'falla', motivo: r.problema, log });
+    }
   } catch (e) { process.stderr.write(`[corrida] el aviso del cierre no salió (${e.message})\n`); }
 }
 
@@ -1248,6 +1319,8 @@ function cmdClear(rest = []) {
       process.exit(1);
     }
   }
+  // con el aviso del cierre marcado «frena si falla» en el modo, sale antes de cerrar nada (y si no sale, no se cierra)
+  const avisoYaSalio = avisoQueFrenaElCierre(marcadorAntes);
   try {
     const marker = readMarker();
     if (marker && marker.storyId) {
@@ -1393,7 +1466,7 @@ function cmdClear(rest = []) {
         );
       }
       // Cómo terminó cada paso y con qué resultado cerró la corrida, después de la línea de costo; y un aviso
-      if (STEPS_LIB.schemeOf(marker) === STEPS_LIB.SCHEME) decirRenglonesDelCierre(marker, dumpFinal, marker.runDir || carpetaDelVolcado);
+      if (STEPS_LIB.schemeOf(marker) === STEPS_LIB.SCHEME) decirRenglonesDelCierre(marker, dumpFinal, marker.runDir || carpetaDelVolcado, { avisoYaSalio });
       // la compilación de cada pedido se espera de fondo: el pedido no está listo para aprobar hasta verla en verde
       const esperados = lanzarEsperaDeCompilacion(marker);
       if (esperados) {
@@ -1437,7 +1510,7 @@ function cmdIsActive() {
 module.exports = {
   clearMarker, cmdSet, cmdGet, cmdTouch, esperasMain, frenarEsperaMain, frenarEstadoSiEsperaMain,
   anotarEsperaMainEnDoing, limpiarEsperaMainEnDoing, cmdWaitingOnMain, firmasDelVolcado, cmdAppendFile,
-  rescatarHiloYConsumo, guardarCambioDeCorrida, avisarCierreSinPasos, tituloDeLaHistoria, decirRenglonesDelCierre,
+  rescatarHiloYConsumo, guardarCambioDeCorrida, avisarCierreSinPasos, tituloDeLaHistoria, decirRenglonesDelCierre, mandarAvisoDelCierre,
   anotarEnElRegistro, cmdPr, pedidosDeLaCorrida, avisarPedidosSinAnotar, frenarSiFaltanPedidos, reposSinPr,
   lanzarEsperaDeCompilacion, cmdClear, cmdIsActive,
 };

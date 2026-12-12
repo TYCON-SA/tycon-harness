@@ -127,6 +127,11 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/pipeline.js work-signa
    dice y lo real queda sin horas. Lo real es sólo esa entrada: las de otras sesiones de la story no entran.
 3. **Ninguno de los dos** (sin herramienta elegida, o nada registrado) → no hay tiempo: el comment va sin el campo.
 
+Con modos elegidos, `work-signal stop` mira la constancia del modo de cada tanda: si ninguna abrió el registro de horas
+(`harness/time-tracking-start`), no avisa a la herramienta y devuelve el renglón «el modo … no abrió el registro de
+horas: no hay nada que cerrar» en `warnings`. Decirlo en una línea; el comment va sin el campo. Si falta o no se lee la
+constancia de alguna tanda, cierra como siempre y lo dice. El pedido se cierra igual en cualquier modo con historia.
+
 Si vienen los dos, se suman: lo informado más lo que da la acción. Mostrarle al dev el total y lo que lo compone antes
 de postear.
 

@@ -112,13 +112,18 @@ function workModeOf(reg, { log } = {}) {
   const wm = { id: reg.modo, nombre: reg.nombre, huella_modo: reg.huella_modo, tanda: reg.tanda == null ? null : String(reg.tanda),
     pasos: stepsFor(reg.copia, { log }), topes: topesOf(reg.copia), checks: checksOfCopia(reg.copia) };
   // las acciones extra de la copia, por paso y momento (lib/extra-actions.js, la única que lee `actions`): sólo si hay
-  const acciones = require('./extra-actions.js').momentsOf(reg.copia);
+  const EA = require('./extra-actions.js');
+  const acciones = EA.momentsOf(reg.copia);
   if (Object.keys(acciones).length) wm.acciones = acciones;
+  // la casilla del comentario vivo de la copia (la lee extra-actions.js, como las acciones)
+  wm.statusComment = EA.statusCommentOfCopy(reg.copia);
   return wm;
 }
 
 /** Los pasos de control de los modos (work-modes.js): no llevan acciones extra. */
 function controlSteps() { return WM().CONTROL_STEPS; }
+/** Las acciones del arnés con su único momento, y el nombre que las agrupa (work-modes.js las define). */
+function harnessActions() { return { pack: WM().HARNESS_PACK, acciones: WM().HARNESS_ACTIONS }; }
 
 /** El nombre de un paso para la persona: el del modo («Programar»), o el de steps.js si el modo no lo tiene. */
 function stepName(id) {
@@ -447,7 +452,8 @@ function stampedSteps({ storyPath, tanda = null } = {}) {
   if ((reg.tanda == null ? null : String(reg.tanda)) !== c.tanda) return no('el registro es de otra tanda');
   if (reg.huella_modo !== c.huella_modo || reg.modo !== c.modo || reg.nombre !== c.nombre) return no('el modo de la constancia no es el del registro');
   if (!sameJson(stepsFor(reg.copia), c.pasos)) return no('los pasos de la constancia no son los del modo');
-  return { ok: true, pasos: c.pasos, modo: c.modo, nombre: c.nombre, checks: checksOfCopia(reg.copia) };
+  // la copia del modo ya validada: «Cerrar la historia» lee de ella qué abrió el modo (lib/extra-actions.js)
+  return { ok: true, pasos: c.pasos, modo: c.modo, nombre: c.nombre, checks: checksOfCopia(reg.copia), copia: reg.copia };
 }
 
 /** Lo que el cierre de `prepare-commit` pide de la constancia: null si está bien, o el motivo. */
@@ -528,5 +534,5 @@ module.exports = {
   CORE, STAMP_DIR, STAMP_KEYS, stepsFor, requiresFor, requiresIn, topesOf, workModeOf, capOf, has, modeOf, sync, modoAlArrancar,
   checkOn, checkOnStamp, checksOf, flagCheck, qaGuideModeFor, branchOf,
   buscarEnCorrida, addCore, nucleo, stampPath, stampedSteps, checkStamp, leerTandasDe, tandasDe, liveCheckOff, gatesLog, bypassLog,
-  controlSteps, stepName,
+  controlSteps, stepName, harnessActions,
 };
