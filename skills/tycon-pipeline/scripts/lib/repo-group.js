@@ -24,8 +24,11 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
+const R = require('./path-resolver.js');
+
 const NOMBRES = ['advisors.yaml', 'advisors.yml'];
-const clave = (n) => String(n).normalize('NFC').toLowerCase();
+// el nombre de un repo como se compara y la ruta real (null si no existe), los dos del resolvedor de rutas
+const clave = R.nameKey;
 const real = (p) => { try { return fs.realpathSync.native(p); } catch (_) { return null; } };
 
 function git(dir, args) {
@@ -50,10 +53,9 @@ const principales = new Map();
 /** El checkout principal de la carpeta `dir` (el padre de su `git-common-dir`, real), o null. */
 function checkoutPrincipal(dir) {
   if (principales.has(dir)) return principales.get(dir);
-  const r = git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
-  const comun = r.ok && r.out ? real(r.out) : null;
-  const principal = comun && path.basename(comun) === '.git' ? path.dirname(comun) : null;
-  if (r.ok || r.status === 128) principales.set(dir, principal);
+  const { main: principal, known } = R.mainCheckoutAnswer(dir, { timeout: 5000 });
+  // un git que no contestó puede contestar en la próxima pregunta: sólo se guarda lo que se sabe
+  if (known) principales.set(dir, principal);
   return principal;
 }
 
