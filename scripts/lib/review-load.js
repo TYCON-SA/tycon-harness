@@ -259,8 +259,12 @@ if (require.main === module) {
   const i = argv.indexOf('--timeout-ms');
   const ms = i >= 0 && /^[1-9]\d*$/.test(argv[i + 1] || '') ? Number(argv[i + 1]) : TOPE_DE_FOTO_MS;
   reviewLoad({ topeMs: ms }).then((r) => {
-    process.stdout.write(argv.includes('--json') ? `${JSON.stringify(r)}\n` : `${lineaDeRevision(r)}\n`);
-    // `unsavedFolders` deja consultas a git que no terminaron: la cuenta ya está, no se las espera
-    process.exit(0);
+    // `unsavedFolders` deja consultas a git que no terminaron: la cuenta ya está, no se las espera. Se sale recién cuando
+    // terminó de escribirse (salir en el acto corta la respuesta en un caño asíncrono). Si quien lee cerró el caño, ya
+    // tiene lo que quería; cualquier otra falla al escribir sale 1 y lo dice
+    process.stdout.write(argv.includes('--json') ? `${JSON.stringify(r)}\n` : `${lineaDeRevision(r)}\n`, (e) => {
+      if (e && e.code !== 'EPIPE') { process.stderr.write(`review-load: no pude escribir la salida (${e.code || e.message})\n`); process.exit(1); }
+      process.exit(0);
+    });
   }, (e) => { process.stderr.write(`review-load: ${motivo(e)}\n`); process.exit(1); });
 }

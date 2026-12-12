@@ -17,6 +17,10 @@ const KEEPER = path.join(ROOT, 'scripts', 'tools', 'pr-keeper.js');
 const FAKE_GH = path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-gh.js');
 const K = require(KEEPER);
 const C = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
+// pr-wait lee de la casa el estado del cuidador de pedidos (si corre y qué pedidos vio): cada llamada de prueba lleva
+// una casa propia y vacía, así el resultado no depende del cuidador de la máquina de quien la corre (T-957). La que
+// necesita otra casa la pasa.
+const prWait = (f, o = {}) => C.prWait(f, { home: fs.mkdtempSync(path.join(os.tmpdir(), 'prwait-casa-')), ...o });
 const { stateDir } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
@@ -48,7 +52,10 @@ const sinLeer = async () => { throw new Error('no debía leer'); };
 // las operaciones con que arregla, de mentira: por defecto, una plataforma que no las tiene (avisa sin arreglar)
 const NO_SOPORTADO = async () => ({ ok: false, reason: 'no_soportado', detail: 'de prueba' });
 const sinArreglos = { files: NO_SOPORTADO, update: NO_SOPORTADO, why: NO_SOPORTADO, rerun: NO_SOPORTADO };
-const pasar = (o) => K.pass({ ops: sinArreglos, ...o });
+// si la rama del pedido está en el clon de esta máquina lo averigua `pass` mirando la raíz de repos real (los registros de
+// sesiones y un clon con el nombre del repo): sin decirlo, el resultado dependía de los repos de quien corre la prueba
+// (T-961). Por defecto «no se sabe», como en una máquina sin ese clon; la prueba de la rama de otra máquina pasa el suyo.
+const pasar = (o) => K.pass({ ops: sinArreglos, enEstaMaquina: () => null, ...o });
 
 /** Un cuidador vivo en la casa: este mismo proceso, latiendo recién. */
 function cuidadorVivo(w, extra = {}) {
@@ -298,7 +305,7 @@ test('T-831 PrKeeper_Run_PausaDeLaFirma_SalteaLaVuelta @T-831', async () => {
 
 test('PrKeeper_PrWait_UsesTheKeeperAndNeverTheNetwork', async () => {
   const vistos = ['open', 'merged'];
-  const r = await C.prWait({ rest: [], repo: REPO, number: '15', interval: '1' }, {
+  const r = await prWait({ rest: [], repo: REPO, number: '15', interval: '1' }, {
     cuidador: () => ({ state: vistos.shift() }), leer: async () => { throw new Error('no debía leer'); },
     codeChanged: () => false, sleep: async () => {} });
   assert.deepStrictEqual(r, { code: 0, text: 'merged' });
@@ -306,11 +313,25 @@ test('PrKeeper_PrWait_UsesTheKeeperAndNeverTheNetwork', async () => {
 
 test('PrKeeper_PrWait_WithoutKeeper_ReadsAsBefore', async () => {
   let lecturas = 0;
-  const r = await C.prWait({ rest: [], repo: REPO, number: '15', interval: '1' }, {
+  const r = await prWait({ rest: [], repo: REPO, number: '15', interval: '1' }, {
     cuidador: () => null, leer: async () => { lecturas += 1; return { ok: true, value: { state: 'closed' } }; },
     codeChanged: () => false, sleep: async () => {} });
   assert.deepStrictEqual(r, { code: 0, text: 'closed' });
   assert.strictEqual(lecturas, 1);
+});
+
+test('T957 PrKeeper_PrWait_ReadsTheKeeperOfItsOwnHome (T-957) — la espera toma la lectura del cuidador de la casa que recibe, no la de la máquina', async () => {
+  // 🔴 rojo si: prWait recibe una casa pero consulta al cuidador de la casa real; con uno vivo en la máquina, la espera
+  //    toma su lectura (o la ignora) según la máquina de quien la corre
+  const w = mundo();
+  const dir = path.join(stateDir(w.home), 'pr-keeper');
+  fs.mkdirSync(path.join(dir, 'prs'), { recursive: true });
+  const ahora = new Date().toISOString();
+  fs.writeFileSync(path.join(dir, 'keeper.json'), JSON.stringify({ pid: process.pid, interval: 3600, beatAt: ahora }));
+  fs.writeFileSync(path.join(dir, 'prs', `${encodeURIComponent(REPO)}#21.json`), JSON.stringify({ state: 'merged', seenAt: ahora, closedAt: ahora }));
+  const r = await C.prWait({ rest: [], repo: REPO, number: '21', interval: '1' }, {
+    home: w.home, tree: w.tree, leer: async () => { throw new Error('con el cuidador vivo en su casa no lee'); }, codeChanged: () => false, sleep: async () => {} });
+  assert.deepStrictEqual(r, { code: 0, text: 'merged' });
 });
 
 test('PrKeeper_CoordinatorTurn_NoticesOnceAndLaunchCommand', async () => {
@@ -543,6 +564,27 @@ test('T887 PrKeeper_BranchOfAnotherMachine_SilentHere @T-887 — un pedido de la
   avisos = K.takeNotices({ home: w.home });
   assert.ok(avisos.some((a) => /pedido 70 /.test(a)) && avisos.some((a) => /pedido 73 /.test(a)), avisos.join('\n'));
   assert.ok(!avisos.some((a) => /pedido 71 /.test(a)), 'el ya avisado no se repite');
+});
+
+test('T961 PrKeeper_Pass_SinDecirlo_MiraElClonDeLaRaizDeRepos (T-961) — sin `enEstaMaquina`, la vuelta mira el clon del repo en la raíz de repos: sin la rama, calla; con ella, avisa', async (t) => {
+  // las demás pruebas le dicen «no se sabe» (el ayudante `pasar`): ésta mira el valor de verdad, con una raíz de juguete
+  // 🔴 mutación: que el valor por defecto calle siempre, o que nunca mire el clon
+  const raiz = tmp('prk-raiz-');
+  const clon = path.join(raiz, 'harness');
+  fs.mkdirSync(clon);
+  const g = (...a) => require('child_process').execFileSync('git', ['-C', clon, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { stdio: 'ignore' });
+  g('init', '-q', '-b', 'main');
+  g('commit', '-q', '--allow-empty', '-m', 'x');
+  g('branch', 'wt/81');
+  const antes = process.env.TYCON_REPOS_ROOT;
+  process.env.TYCON_REPOS_ROOT = raiz;
+  t.after(() => { if (antes === undefined) delete process.env.TYCON_REPOS_ROOT; else process.env.TYCON_REPOS_ROOT = antes; });
+  const w = mundo();
+  await K.pass({ ops: sinArreglos, home: w.home, tree: w.tree, refresh: conFoto(w, [pr(80, { ciState: 'FAILURE' })]), readOne: sinLeer, designada: false });
+  assert.doesNotMatch(K.takeNotices({ home: w.home }).join('\n'), /pedido 80 /, 'la rama no está en el clon de esta máquina: la avisa la máquina que la tiene');
+  const w2 = mundo();
+  await K.pass({ ops: sinArreglos, home: w2.home, tree: w2.tree, refresh: conFoto(w2, [pr(81, { ciState: 'FAILURE' })]), readOne: sinLeer, designada: false });
+  assert.match(K.takeNotices({ home: w2.home }).join('\n'), /pedido 81 /, 'la rama está acá: avisa');
 });
 
 test('T887b PrKeeper_BranchUnknownOrOfAnotherPerson_StillNotices @T-887 — sin saber dónde está la rama, o si es de otra persona, se avisa', async () => {

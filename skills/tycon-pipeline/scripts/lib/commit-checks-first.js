@@ -14,11 +14,14 @@
  * puede correr, la vuelta de revisores o el pase no se lanzan y el motivo dice qué dijeron. En el repo del arnés corre además la prueba de la CI que frena nombres de plataforma
  * nuevos en el núcleo (`nombresDePlataforma`): el gancho del commit no los cuenta. El gancho no corre dos veces sobre un
  * árbol que ya pasó en esta sesión: la huella del repo (el árbol que daría el commit de todo, con la historia y la
- * evidencia) se anota al pasar. Los nombres se miden en cada llamada, sin anotar nada: comparan con una base que puede
- * cambiar con el mismo árbol, y tardan unos segundos. La prueba recibe el pedido de contar los archivos nuevos sin
- * seguimiento (TYCON_DIFF_UNTRACKED=1, sólo en el entorno de su proceso): sin él, un cambio de sólo archivos nuevos no se
- * medía hasta su commit (T-917). Con él, cualquier archivo suelto del núcleo cuenta, también una nota que nunca se va a
- * commitear; lo ignorado por git, no.
+ * evidencia) se anota al pasar, junto con lo que el gancho lee fuera del árbol (`entradas`): la base, la cabeza, la
+ * lista de términos de la máquina y la versión del arnés que corre. Con el mismo árbol y otra de esas cosas, el gancho
+ * vuelve a correr (salvo una cabeza nueva cuyo árbol es el mirado: commitearlo no cambia lo que el gancho ve); sin poder
+ * leer alguna, corre igual y no se anota. Los nombres se miden en cada llamada, sin anotar nada: comparan con una base
+ * que puede cambiar con el mismo árbol, y tardan unos segundos. La prueba recibe el pedido de contar los archivos nuevos
+ * sin seguimiento (TYCON_DIFF_UNTRACKED=1, sólo en el entorno de su proceso): sin él, un cambio de sólo archivos nuevos
+ * no se medía hasta su commit (T-917). Con él, cualquier archivo suelto del núcleo cuenta, también una nota que nunca se
+ * va a commitear; lo ignorado por git, no.
  *
  * Lo llaman `pipeline.js advisors` y `smart-reloop` (por `congelarVuelta`) y `marker.js freeze-adversarial` y
  * `mark-adversarial-launched` (por `congelarPase`), antes de sellar y copiar lo que se va a mirar. Y antes que ellos, el
@@ -46,14 +49,87 @@ function leer(stateDir, sid) {
   try { const o = JSON.parse(fs.readFileSync(ARCHIVO(stateDir, sid), 'utf8')); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (_) { return {}; }
 }
 
-function anotar(stateDir, sid, repo, arbol) {
+function anotar(stateDir, sid, repo, arbol, ent) {
   const f = ARCHIVO(stateDir, sid);
   try {
     const o = leer(stateDir, sid);
-    o[repo] = { arbol, at: new Date().toISOString() };
+    o[repo] = { arbol, entradas: ent, at: new Date().toISOString() };
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, JSON.stringify(o, null, 2) + '\n');
   } catch (_) { /* sin anotar, la próxima vuelta los vuelve a correr: más caro, nunca menos seguro */ }
+}
+
+// La raíz del arnés desde el que corre este archivo (de la carpeta de las piezas de la skill, cuatro niveles arriba).
+const RAIZ = path.join(__dirname, '..', '..', '..', '..');
+const sha = (t) => require('crypto').createHash('sha256').update(t).digest('hex');
+const gitEn = (dir, args) => {
+  const r = require('child_process').spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', timeout: 10000 });
+  return !r.error && r.status === 0 ? String(r.stdout || '').trim() : null;
+};
+
+// La lista de términos con que la máquina mira los nombres: cada lugar donde se busca, con lo que tiene en el disco y en
+// la rama principal remota de su clon (de ahí se lee cuando se puede). No valida la lista: sólo dice si cambió. Null si
+// la configuración de la máquina no se deja leer o el freno que la busca no está.
+function huellaDeLista(env) {
+  let lugares;
+  try { lugares = require(path.join(RAIZ, 'scripts', 'hooks', 'public-push-guard.js')).listPlaces(env); } catch (_) { return null; }
+  const partes = lugares.map((l) => {
+    let disco = 'ausente';
+    try { disco = sha(fs.readFileSync(l.file)); } catch (_) { /* no está: también es un estado */ }
+    let remota = 'sin-clon';
+    if (l.source !== 'env' && disco !== 'ausente') {
+      const top = gitEn(path.dirname(l.file), ['rev-parse', '--show-toplevel']);
+      let rel = null;
+      try { rel = top ? path.relative(fs.realpathSync.native(top), fs.realpathSync.native(l.file)).split(path.sep).join('/') : null; } catch (_) { rel = null; }
+      if (rel) remota = gitEn(top, ['rev-parse', '--verify', '--quiet', `origin/HEAD:${rel}`]) || gitEn(top, ['rev-parse', '--verify', '--quiet', `origin/main:${rel}`]) || 'sin-rama-remota';
+    }
+    return `${l.source}|${l.file}|${disco}|${remota}`;
+  });
+  return sha(partes.join('\n'));
+}
+
+// La versión de los arneses que pueden correr los controles: éste y el que encuentra el gancho (la variable del arnés,
+// si está puesta, o su lugar). De cada uno, su version.json (la copia instalada trae su número y sus commits de origen)
+// y, en un clon, su commit y lo que tiene sin commitear. Null si no se sabe nada del de esta pieza.
+function versionDelArnes(env) {
+  let otro = null;
+  try { otro = require('./harness-path.js').rutaArnesHook({ env }).dir || null; } catch (_) { otro = null; }
+  const dirs = [...new Set([RAIZ, otro].filter(Boolean).map((d) => { try { return fs.realpathSync.native(d); } catch (_) { return d; } }))];
+  const partes = [];
+  for (const d of dirs) {
+    let archivo = null;
+    try { archivo = fs.readFileSync(path.join(d, 'version.json'), 'utf8'); } catch (_) { archivo = null; }
+    const clon = fs.existsSync(path.join(d, '.git'));
+    const commit = clon ? gitEn(d, ['rev-parse', 'HEAD']) : null;
+    // sin versión de éste no se sabe qué corre; el otro sin versión (una carpeta armada a mano) cuenta por su ruta
+    if (archivo === null && !commit && d === dirs[0]) return null;
+    const sinCommitear = clon ? gitEn(d, ['status', '--porcelain', '--untracked-files=no', '--', 'scripts', 'skills', '.githooks']) : '';
+    partes.push(`${d}|${archivo || ''}|${commit || ''}|${sinCommitear === null ? '?' : sha(sinCommitear)}`);
+  }
+  return sha(partes.join('\n'));
+}
+
+// La lista y el arnés no dependen del repo: se miden una vez por llamada. Si alguno no se lee no se dice nada: los
+// controles corren en cada vuelta, que es lo que pasaría sin el atajo, y quien llama espera la salida limpia.
+const deLaMaquina = (env) => ({ lista: huellaDeLista(env), arnes: versionDelArnes(env) });
+
+/**
+ * Lo que el gancho lee fuera del árbol: `{ base, cabeza, lista, arnes }`, o null si la lista o el arnés no se pudieron
+ * leer. `base` y `cabeza` salen de la huella (null en un repo sin `origin/main` o sin commits: es un valor, no una duda).
+ */
+function entradas(repo, h, env, maquina) {
+  const { lista, arnes } = maquina || deLaMaquina(env);
+  if (lista === null || arnes === null) return null;
+  return { base: (h && h.base) || null, cabeza: (h && h.cabeza) || null, lista, arnes };
+}
+// La cabeza puede cambiar sin que cambie lo que el gancho ve: commitear justo el árbol mirado deja una cabeza nueva,
+// hija de la anterior, cuyo árbol es ése. Cualquier otra cabeza (un reset, un amend, otro padre) vuelve a correr.
+function mismasEntradas(repo, arbol, antes, ahora) {
+  if (!antes || !ahora || !['base', 'lista', 'arnes'].every((k) => antes[k] === ahora[k])) return false;
+  if (antes.cabeza === ahora.cabeza) return true;
+  if (!antes.cabeza || !ahora.cabeza) return false;
+  return gitEn(repo, ['rev-parse', '--verify', '--quiet', `${ahora.cabeza}^{tree}`]) === arbol
+    && gitEn(repo, ['rev-parse', '--verify', '--quiet', `${ahora.cabeza}^1`]) === antes.cabeza;
 }
 
 // En el repo del arnés, el núcleo no suma nombres de plataforma. Lo mide la CI de cada pedido con esta prueba,
@@ -117,9 +193,10 @@ function nombresDePlataforma(repo, env = process.env) {
  * `repos`: rutas de los repos de la vuelta. `quien`: «los revisores»
  * o «el pase», para el motivo, y `accion` lo que no pasa («no se lanza»; en el cierre de un paso, «no cierra»), y
  * `volver` qué hacer después del arreglo (por defecto «volvé a lanzar»; en el cierre de un paso, «volvé a cerrar el paso»).
- * `controles`, `huella`, `neutralidad` y `home` (el de los marcadores de las otras sesiones) se inyectan en las pruebas.
+ * `controles`, `huella`, `neutralidad`, `lasEntradas` y `home` (el de los marcadores de las otras sesiones) se inyectan
+ * en las pruebas.
  */
-function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion = 'no se lanza', volver = null, story = null, env = process.env, controles = null, huella = null, neutralidad = null, home = null } = {}) {
+function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion = 'no se lanza', volver = null, story = null, env = process.env, controles = null, huella = null, neutralidad = null, lasEntradas = null, home = null } = {}) {
   if (String(env.TYCON_COMMIT_CHECKS_FIRST || '') === '0') {
     process.stderr.write(`⚠️  commit-checks-first: apagado (TYCON_COMMIT_CHECKS_FIRST=0): ${quien} sigue sin correr antes los controles del commit; si frenan al commitear, vencen sus constancias.\n`);
     return { ok: true, mirados: [], salteados: [], apagado: true };
@@ -133,6 +210,7 @@ function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion =
   // afuera lo mismo, aunque otra sesión declare algo entre medio
   const medir = huella || ((r, ajenos) => so.huella(r, { conPapeleo: true, sinAjenos: ajenos ? ajenos.rels : [] }));
   const vistos = leer(stateDir, sid);
+  let maquina = null;
   const mirados = [];
   const salteados = [];
   for (const repo of [...new Set((repos || []).filter(Boolean))]) {
@@ -147,7 +225,11 @@ function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion =
     const ajenos = huella && controles ? null : so.ajenosDe(repo, { sesion: sid, ...(home ? { casa: home } : {}) });
     const h = medir(repo, ajenos);
     const arbol = h && !h.error && h.arbol ? h.arbol : null;
-    if (arbol && vistos[repo] && vistos[repo].arbol === arbol) salteados.push(repo);
+    // el mismo árbol no alcanza: el gancho compara con la base y la cabeza, mira con la lista de la máquina y lo corre
+    // un arnés que puede haber cambiado. Sin poder leer alguna, el atajo no vale
+    if (arbol && !lasEntradas && !maquina) maquina = deLaMaquina(env);
+    const ent = arbol ? (lasEntradas || entradas)(repo, h, env, maquina) : null;
+    if (arbol && ent && vistos[repo] && vistos[repo].arbol === arbol && mismasEntradas(repo, arbol, vistos[repo].entradas, ent)) salteados.push(repo);
     else {
       // lo que otra sesión viva declara suyo no entra (T-870): `sid` es la propia
       const r = correr({ repos: [repo], para: 'revision', story, ...(volver ? { volver } : {}), ...(sid ? { sesion: sid } : {}), ...(home ? { casa: home } : {}), ...(ajenos ? { ajenos } : {}) });
@@ -155,7 +237,7 @@ function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion =
         return { error: `${quien} ${accion}: ${(r && r.motivo) || 'los controles del commit no contestaron'}. Arreglalo antes de revisar: después, el arreglo cambia la huella y vence lo revisado` };
       }
       // lo anotado sólo evita repetir el gancho: los nombres se miden igual, frenen o no
-      if (arbol) anotar(stateDir, sid, repo, arbol);
+      if (arbol && ent) anotar(stateDir, sid, repo, arbol, ent);
       mirados.push(repo);
     }
     const n = (neutralidad || nombresDePlataforma)(repo, env);

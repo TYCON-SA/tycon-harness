@@ -389,31 +389,6 @@ function enLaMismaRama(declarado, rama, numero) {
 }
 
 /**
- * La copia de `declarado` que es el repo del código de la ejecución (`codeRepo`, el del marcador), o null si `codeRepo`
- * no es una copia del mismo repo git. Gana a la que elige el nombre de la rama: un clon en `main` al día y limpio se
- * elegía aunque lo declarado viviera sólo en la copia de la ejecución, y ninguna evidencia contaba. Un hermano
- * declarado como subcarpeta de su repo es esa subcarpeta también en la copia.
- */
-function copiaDeLaEjecucion(declarado, codeRepo) {
-  if (!declarado || !codeRepo) return null;
-  const env = entornoDeGit();
-  const leer = (dir, args) => {
-    const r = spawnSync('git', ['-C', dir, 'rev-parse', ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, env });
-    return r.error || r.status !== 0 ? null : String(r.stdout || '').trim() || null;
-  };
-  const comunDe = (dir) => { const c = leer(dir, ['--path-format=absolute', '--git-common-dir']); return c ? real(c) : null; };
-  const comun = comunDe(codeRepo);
-  if (!comun || comun !== comunDe(declarado)) return null;
-  const topDeclarado = leer(declarado, ['--show-toplevel']);
-  const topCodigo = leer(codeRepo, ['--show-toplevel']);
-  if (!topDeclarado || !topCodigo) return null;
-  const wt = real(path.join(real(topCodigo), path.relative(real(topDeclarado), declarado)));
-  if (!esDir(wt)) return null;
-  if (wt !== declarado) DECLARADO.set(wt, declarado);
-  return wt;
-}
-
-/**
  * El worktree elegido por la rama de la story, salvo que esa rama ya haya entrado entera a `main` y quedado atrás: un
  * portón que mide contra ella da rojos ya arreglados en `main`. Entonces, si hay un worktree en `main` al día
  * (`mainAlDia`), se usa ése y se dice. Una rama atrás con commits que `main` no tiene es el código de la story sin
@@ -434,6 +409,134 @@ function alDiaOVieja(w, worktrees, nombre, elegir, porNumero) {
   if (!d) avisar(`${nombre}: no pude medir si la rama ${w.rama} está atrás de main: la uso igual`);
   else if (d.atras > 0) avisar(`${nombre} está ${d.atras} commits atrás de main (rama ${w.rama}, en ${wt}): un rojo puede ser algo ya arreglado`);
   return wt;
+}
+
+/**
+ * El hermano declarado visto desde la copia donde corre la ejecución (`codeRepo`, la del marcador): si `codeRepo` es de
+ * ese mismo repo (la misma carpeta de git compartida), la copia, con la subcarpeta si el hermano se declara como
+ * subcarpeta. Ahí está el código de la historia, aunque el checkout compartido esté en `main` y al día.
+ * Sólo si tiene trabajo propio (`conCambiosPropios`): en una copia vieja todos los archivos son anteriores a la
+ * evidencia, y la que ya venció en `main` volvería a contar. Es la misma regla de alDiaOVieja: una rama que ya entró a
+ * `main` no se usa. Una rama que entró con squash conserva commits propios y pasa: por eso `atras`, para decirlo.
+ * Devuelve `{ copia, atras }`; `{ motivo }` si es de este hermano y no se usa; `null` si es de otro repo o git no
+ * contestó. Sin copia se elige por la rama (enLaMismaRama).
+ */
+function copiaDeLaEjecucion(declarado, codeRepo) {
+  const a = gitDe(declarado);
+  const b = a && gitDe(codeRepo);
+  if (!b || a.comun !== b.comun) return null;
+  const copia = real(path.join(b.raiz, path.relative(a.raiz, real(declarado))));
+  if (!esDir(copia)) return { motivo: `no tiene la carpeta ${path.relative(a.raiz, real(declarado))}` };
+  if (!conCambiosPropios(b.raiz)) return { motivo: 'no tiene trabajo propio' };
+  if (copia !== real(declarado)) DECLARADO.set(copia, real(declarado));
+  const d = atrasDeMain(b.raiz);
+  return { copia, atras: d ? d.atras : null };
+}
+
+/** `{ comun, raiz }`: la carpeta de git compartida por un repo y sus copias, y la raíz de `dir`. `null` si no es un repo. */
+function gitDe(dir) {
+  const r = spawnSync('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir', '--show-toplevel'],
+    { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000, env: entornoDeGit() });
+  if (r.error || r.status !== 0) return null;
+  const [comun, raiz] = String(r.stdout || '').trim().split('\n');
+  // un git que no conoce `--path-format` la repite como texto y sale 0: eso no es una ruta, y dos repos parecerían uno
+  return comun && raiz && path.isAbsolute(comun) && path.isAbsolute(raiz) ? { comun: real(comun), raiz: real(raiz) } : null;
+}
+
+/**
+ * La copia de un hermano que no es el de `codeRepo`: con `codeRepo` en `<Repo>--wt-<s>` (las que arma
+ * scripts/tools/tycon-worktree.sh), la carpeta `<Hermano>--wt-<s>` al lado del hermano, si es la raíz de una copia de
+ * verdad y tiene trabajo propio (copiaDeLaEjecucion). `null` si no hay: se elige por la rama.
+ */
+function copiaDelMismoSufijo(declarado, codeRepo) {
+  const SUFIJO = /--wt-[A-Za-z0-9._-]+$/;
+  const suya = gitDe(codeRepo);
+  const sufijo = suya && SUFIJO.exec(path.basename(suya.raiz));
+  const base = sufijo && gitDe(declarado);
+  if (!base || base.comun === suya.comun) return null;
+  const candidata = path.join(path.dirname(base.raiz), `${path.basename(base.raiz).replace(SUFIJO, '')}${sufijo[0]}`);
+  // una carpeta suelta adentro de otro repo no es una copia
+  if (!esDir(candidata) || (gitDe(candidata) || {}).raiz !== real(candidata)) return null;
+  const r = copiaDeLaEjecucion(declarado, candidata);
+  return r && r.copia ? r : null;
+}
+
+/**
+ * Las copias donde corre la ejecución, sobre las ya elegidas por la rama: `{ elegidas, avisos }`, en el orden de
+ * `declarados`. El hermano de `codeRepo` se lee en esa copia; los demás, en la suya del mismo sufijo, salvo que la rama ya
+ * haya elegido otra o que el declarado esté en la rama de la historia. La usan la matriz y el ancla de la evidencia: si
+ * eligieran distinto, la evidencia se compararía contra un commit que no se probó.
+ */
+function enLaEjecucion(declarados, elegidas, codeRepo, { rama = null, numero = null } = {}) {
+  const avisos = [];
+  if (!codeRepo || !declarados.length) return { elegidas, avisos };
+  const pedida = path.resolve(codeRepo);
+  if (!esDir(pedida)) return { elegidas, avisos: [`La copia de la ejecución ${pedida} no está en disco: cada hermano se elige por la rama.`] };
+  const enSuRama = (d) => { const suya = ramaDe(d); return Boolean(suya && suya !== 'main' && (suya === rama || ramaNombraLaStory(suya, numero))); };
+  const nuevas = declarados.map((declarado, i) => {
+    const d = real(declarado);
+    const elegida = elegidas[i] || d;
+    let r = copiaDeLaEjecucion(d, pedida);
+    if (!r && elegida === d && !enSuRama(d)) r = copiaDelMismoSufijo(d, pedida);
+    if (r && r.motivo && real(pedida) !== elegida) avisos.push(`La copia de la ejecución ${pedida} ${r.motivo}: ${label(d)} se lee de ${elegida}.`);
+    if (!r || !r.copia || r.copia === elegida) return elegida;
+    avisos.push(`${label(d)} se lee de la copia de la ejecución ${r.copia}${r.atras > 0 ? `, ${r.atras} commits atrás de main` : ''}.`);
+    return r.copia;
+  });
+  return { elegidas: nuevas, avisos };
+}
+
+/**
+ * La copia del repo de la historia donde se trabaja en ella, cuando la historia se lee del clon compartido, en `main`
+ * (ahí no se la toca hasta el pedido): la de la ejecución (`codeRepo`), si es de ese mismo repo; si no, el único worktree
+ * cuya rama nombra la historia (`numero`) y que la trae en la misma ruta. Las dos, sólo con trabajo propio, y sólo si la
+ * historia es la misma que se lee acá (`mismaHistoria`, de lib/same-story.js): con un criterio o un archivo de más en la
+ * copia, se mediría un texto con la evidencia de otro. `{ copia, atras }`; `{ distinta }`, la ruta de la historia en la
+ * copia, si no es la misma; `{ varias }` con más de una candidata: no se adivina; null si no hay, o sin con qué comparar.
+ * Una sesión viva en ella no la descarta: acá sólo se lee, y la evidencia nombra a la historia.
+ * La comparación la trae quien llama: este archivo lo carga el sitio, y la lectura de historias arrastra media caja de
+ * herramientas que la imagen del sitio no lleva.
+ */
+function copiaDeLaHistoria(repo, storyPath, { codeRepo = null, numero = null, mismaHistoria = null } = {}) {
+  const propio = real(repo);
+  if (typeof mismaHistoria !== 'function' || ramaDe(propio) !== 'main') return null;
+  const rel = path.relative(propio, real(storyPath));
+  const siEsLaMisma = (c) => (mismaHistoria(storyPath, path.join(c.copia, rel)) ? c : { distinta: path.join(c.copia, rel) });
+  const deLaCorrida = codeRepo && esDir(codeRepo) ? copiaDeLaEjecucion(propio, path.resolve(codeRepo)) : null;
+  if (deLaCorrida && deLaCorrida.copia && deLaCorrida.copia !== propio) return siEsLaMisma(deLaCorrida);
+  if (!numero) return null;
+  const r = spawnSync('git', ['-C', propio, 'worktree', 'list', '--porcelain'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000, env: entornoDeGit() });
+  if (r.error || r.status !== 0) return null;
+  const candidatas = String(r.stdout || '').split(/\n\s*\n/).map((b) => ({
+    ruta: (b.match(/^worktree (.+)$/m) || [])[1],
+    rama: (b.match(/^branch refs\/heads\/(.+)$/m) || [])[1],
+  })).filter((w) => w.ruta && w.rama && esDir(w.ruta) && real(w.ruta) !== propio && ramaNombraLaStory(w.rama, numero)
+    && numeroDeLaStory(path.join(w.ruta, rel)) === numero)
+    .map((w) => copiaDeLaEjecucion(propio, w.ruta)).filter((c) => c && c.copia);
+  if (candidatas.length > 1) return { varias: candidatas.map((c) => c.copia) };
+  return candidatas.length ? siEsLaMisma(candidatas[0]) : null;
+}
+
+/** El checkout principal del repo de `dir` (la carpeta que tiene `.git`), o null: sin repo, o con un repo sin carpeta. */
+function checkoutPrincipal(dir) {
+  const g = gitDe(dir);
+  return g && path.basename(g.comun) === '.git' ? path.dirname(g.comun) : null;
+}
+
+/**
+ * El repo del código que anota el marcador de esta sesión, si es de esta historia: el mismo número, y la historia vive en
+ * el repo de la evidencia (o la evidencia, en el del código). Sin marcador, o con el de otra historia, null.
+ */
+function repoDeLaEjecucion(repo, historia) {
+  const sid = require('./session-id.js').sessionIdFileKey();
+  const m = sid === '_nosession' ? null : require('./repo-attrib.js').readMarkerFile(sid);
+  if (!m || typeof m.repoPath !== 'string' || typeof m.storyPath !== 'string') return null;
+  const storyPath = path.resolve(m.repoPath, m.storyPath);
+  const pedido = /\.md$/.test(historia || '') ? numeroDeLaStory(historia) : String(historia || '').split('__').pop();
+  if (!pedido || ![String(m.storyId), numeroDeLaStory(storyPath)].includes(pedido)) return null;
+  const aca = gitDe(repo);
+  const suyos = [path.dirname(storyPath), m.repoPath].map(gitDe);
+  return aca && suyos.some((g) => g && g.comun === aca.comun) ? m.repoPath : null;
 }
 
 /**
@@ -770,13 +873,18 @@ function huellasSinCommitear(raiz) {
 /**
  * Lo que la evidencia probó en cada hermano del repo de la evidencia: `{ repo, commit, huellas? }`, o `{ repo, sinAncla }`.
  * Los hermanos salen de la configuración del repo, así que alcanza con el id de la historia. `historia`, su id o su ruta, sólo
- * sirve para elegir el worktree de su rama.
+ * sirve para elegir el worktree de su rama. `codeRepo`, el repo del código de la ejecución: cada hermano se lee en su copia,
+ * como lo juzga la matriz (enLaEjecucion).
  */
-function anclasDeLaEvidencia(repo, historia) {
+function anclasDeLaEvidencia(repo, historia, { codeRepo = null } = {}) {
   const numero = /\.md$/.test(historia || '') ? numeroDeLaStory(historia) : String(historia || '').split('__').pop();
   const rama = ramaDe(repo);
-  return parseEvidenceConfig(repo).roots.map((declarado) => {
-    const raiz = enLaMismaRama(real(declarado), rama, /\d/.test(numero || '') ? numero : null);
+  const conNumero = /\d/.test(numero || '') ? numero : null;
+  const declarados = parseEvidenceConfig(repo).roots.map(real);
+  const porRama = declarados.map((d) => enLaMismaRama(d, rama, conNumero));
+  const { elegidas, avisos } = enLaEjecucion(declarados, porRama, codeRepo, { rama, numero: conNumero });
+  avisos.forEach(avisar);
+  return elegidas.map((raiz) => {
     const nombre = nombreDelRepo(raiz) || path.basename(raiz);
     const head = spawnSync('git', ['-C', raiz, 'rev-parse', '--verify', '-q', 'HEAD'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, env: entornoDeGit() });
     const commit = head.status === 0 ? String(head.stdout).trim() : '';
@@ -788,9 +896,8 @@ function anclasDeLaEvidencia(repo, historia) {
 }
 
 module.exports = {
-  copiaDeLaEjecucion,
   anclasDeLaEvidencia, nombreDelRepo,
-  companionRoots, touchedRoots, hermanosDeLaStory, ramaDe, RAMA_DE_LA_CORRIDA, limpiarRamas, enLaMismaRama, mainAlDia, mainCambioDespues, ramaNombraLaStory, numeroDeLaStory, gitRootOf, label, ownerOf, groupByRepo, resolveDeclared, parseRepoPrefixed, resolveRepoRef,
+  companionRoots, touchedRoots, hermanosDeLaStory, ramaDe, RAMA_DE_LA_CORRIDA, limpiarRamas, enLaMismaRama, enLaEjecucion, copiaDeLaHistoria, checkoutPrincipal, mainAlDia, mainCambioDespues, ramaNombraLaStory, numeroDeLaStory, gitRootOf, label, ownerOf, groupByRepo, resolveDeclared, parseRepoPrefixed, resolveRepoRef,
   companionTargets, declaredHere, declaredIn, declaredFor, real,
 };
 
@@ -799,7 +906,7 @@ if (require.main === module) {
   if (cmd === 'anchors' && repo) {
     // Imprime el JSON de las anclas, y dice en stderr qué hermano quedó sin ancla. Falla callado hacia `[]`: la evidencia se lee como la vieja, y da rojo.
     let anclas = [];
-    try { anclas = anclasDeLaEvidencia(repo, story); } catch (e) { process.stderr.write(`[hermanos] sin ancla: ${(e && e.message) || e}\n`); }
+    try { anclas = anclasDeLaEvidencia(repo, story, { codeRepo: repoDeLaEjecucion(repo, story) }); } catch (e) { process.stderr.write(`[hermanos] sin ancla: ${(e && e.message) || e}\n`); }
     for (const a of anclas) if (a.sinAncla) process.stderr.write(`[hermanos] ${a.repo} queda sin ancla: ${a.sinAncla}\n`);
     process.stdout.write(JSON.stringify(anclas));
     process.exit(0);

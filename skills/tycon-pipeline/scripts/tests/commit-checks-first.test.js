@@ -360,6 +360,69 @@ function spawnSyncGit(cwd, args) {
   return require('child_process').spawnSync('git', ['-C', cwd, ...args], { env: ENV_GIT }).status;
 }
 
+// T15 MismoArbol_OtraEntrada @fix-T-918
+// 🔴 Falla con: un «pasó» guardado que se reusa aunque cambió algo que los controles leen fuera del árbol: la base
+// contra la que comparan (origin/main) o la lista de términos de la máquina.
+test('T15 MismoArbol_OtraEntrada @fix-T-918 — con el mismo árbol, otra base u otra lista de términos vuelven a correr los controles', () => {
+  const origen = tmp('ccf-origin-');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origen], { env: ENV_GIT });
+  const repo = repoConGancho();
+  const g = (cwd, ...a) => execFileSync('git', ['-C', cwd, '-c', 'user.name=x', '-c', 'user.email=x@x', '-c', 'maintenance.auto=false', ...a], { env: ENV_GIT, encoding: 'utf8' });
+  g(repo, 'branch', '-M', 'main');
+  g(repo, 'remote', 'add', 'origin', origen);
+  g(repo, 'push', '-q', 'origin', 'main');
+  g(repo, 'fetch', '-q', 'origin');
+  g(repo, 'checkout', '-q', '-b', 'wt/x');
+  fs.writeFileSync(path.join(repo, 'b.txt'), 'cambio sin commitear\n');
+  const lista = path.join(tmp('ccf-lista-'), 'denylist.json');
+  fs.writeFileSync(lista, JSON.stringify({ cliente: ['uno'] }));
+  const state = tmp('ccf-state-');
+  let corridas = 0;
+  const op = { repos: [repo], stateDir: state, sid: 's7', env: { TYCON_PUBLISH_DENYLIST: lista }, controles: () => { corridas++; return { codigo: 0 }; }, neutralidad: () => ({ ok: true }) };
+  assert.equal(ccf.antesDeRevisar(op).ok, true);
+  assert.equal(ccf.antesDeRevisar(op).salteados.length, 1, 'mismo árbol y mismas entradas: no paga dos veces');
+  assert.equal(corridas, 1);
+  // la base avanza (otro pedido entró a main) y se trae; el árbol y la rama quedan iguales
+  const otro = tmp('ccf-otro-');
+  execFileSync('git', ['clone', '-q', origen, otro], { env: ENV_GIT });
+  fs.writeFileSync(path.join(otro, 'c.txt'), 'de otro pedido\n');
+  g(otro, 'add', '-A');
+  g(otro, 'commit', '-qm', 'otro');
+  g(otro, 'push', '-q', 'origin', 'HEAD:main');
+  g(repo, 'fetch', '-q', 'origin');
+  ccf.antesDeRevisar(op);
+  assert.equal(corridas, 2, 'otra base: los controles que comparan contra ella vuelven a correr');
+  // la lista de términos de la máquina suma uno: el árbol es el mismo, el veredicto puede no serlo
+  fs.writeFileSync(lista, JSON.stringify({ cliente: ['uno', 'dos'] }));
+  ccf.antesDeRevisar(op);
+  assert.equal(corridas, 3, 'otra lista de términos: vuelven a correr');
+});
+
+// T16 OtroArnes_OEntradaIlegible @fix-T-918
+// 🔴 Falla con: un «pasó» reusado con otra versión del arnés (el gancho que corre es otro), o anotado sin saber qué
+//    leyó el gancho fuera del árbol: la vuelta siguiente lo saltearía sin poder comparar.
+test('T16 OtroArnes_OEntradaIlegible @fix-T-918 — otra versión del arnés u otra cabeza vuelven a correr; sin poder leer una entrada, corre y no anota', () => {
+  let corridas = 0;
+  let ent = { base: 'b', cabeza: 'c', lista: 'l', arnes: 'v1' };
+  const op = { repos: ['/r'], stateDir: tmp('ccf-state-'), sid: 's14', env: {}, huella: () => ({ arbol: 'x' }),
+    controles: () => { corridas++; return { codigo: 0 }; }, neutralidad: () => ({ ok: true }), lasEntradas: () => ent };
+  ccf.antesDeRevisar(op);
+  assert.equal(ccf.antesDeRevisar(op).salteados.length, 1, 'mismo árbol y mismas entradas: no paga dos veces');
+  ent = { ...ent, arnes: 'v2' };
+  ccf.antesDeRevisar(op);
+  assert.equal(corridas, 2, 'otra versión del arnés: vuelven a correr');
+  ent = { ...ent, cabeza: 'otra' };
+  ccf.antesDeRevisar(op);
+  assert.equal(corridas, 3, 'otra cabeza que no es el árbol mirado: vuelven a correr');
+  ent = null;
+  ccf.antesDeRevisar(op);
+  ccf.antesDeRevisar(op);
+  assert.equal(corridas, 5, 'sin poder leer una entrada, el atajo no vale');
+  ent = { base: 'b', cabeza: 'otra', lista: 'l', arnes: 'v2' };
+  assert.equal(ccf.antesDeRevisar(op).salteados.length, 1, 'lo anotado antes de la entrada ilegible sigue valiendo');
+  assert.equal(corridas, 5);
+});
+
 // Una casa de juguete con el marcador de la ejecución de otra sesión sobre `repo`: la historia `story`, `files` (rutas
 // del repo) como sus archivos, y `lastTouch` hace `horas` horas (vivo con menos de 24).
 function casaConOtraSesion(repo, { sid = 'otra', story = '9.26', files = [], horas = 0, storyPath = null } = {}) {
@@ -387,10 +450,10 @@ function conGitLimpio(fn) {
   }
 }
 
-// T14 ArchivosDeOtraSesionViva_NoFrenan
+// T17 ArchivosDeOtraSesionViva_NoFrenan
 // 🔴 Falla con: en un clon compartido, el gancho corría sobre lo sin seguir y lo modificado de otra ejecución, y una
 //    historia ajena frenaba la vuelta de revisores de la propia (T-870).
-test('T14 ArchivosDeOtraSesionViva_NoFrenan @T-870 — lo que otra sesión viva declara suyo no entra en los controles', () => {
+test('T17 ArchivosDeOtraSesionViva_NoFrenan @T-870 — lo que otra sesión viva declara suyo no entra en los controles', () => {
   const repo = repoConGanchoDeContenido();
   // lo de la otra: un archivo nuevo sin seguir, un cambio a uno seguido y su historia (fuera de filesTouched)
   fs.writeFileSync(path.join(repo, 'prohibido-de-la-otra.txt'), 'x\n');
@@ -408,9 +471,9 @@ test('T14 ArchivosDeOtraSesionViva_NoFrenan @T-870 — lo que otra sesión viva 
   });
 });
 
-// T15 LoPropio_SeSigueRevisandoEntero
+// T18 LoPropio_SeSigueRevisandoEntero
 // 🔴 Falla con: lo que declara otra sesión tapa también lo propio, lo de nadie o lo de una sesión que ya no está.
-test('T15 LoPropio_SeSigueRevisandoEntero @T-870 — lo propio, lo de nadie y lo de una sesión muerta siguen frenando', () => {
+test('T18 LoPropio_SeSigueRevisandoEntero @T-870 — lo propio, lo de nadie y lo de una sesión muerta siguen frenando', () => {
   conGitLimpio(() => {
     // lo de nadie
     const r1 = repoConGanchoDeContenido();
@@ -431,10 +494,10 @@ test('T15 LoPropio_SeSigueRevisandoEntero @T-870 — lo propio, lo de nadie y lo
   });
 });
 
-// T16 FirmaConLoPreparado_YLaOtraSigueEscribiendo
+// T19 FirmaConLoPreparado_YLaOtraSigueEscribiendo
 // 🔴 Falla con: la firma de guardar mira lo que la otra sesión dejó preparado en el índice compartido, o lee como «los
 //    controles cambiaron el repo» lo que la otra escribe mientras corren.
-test('T16 FirmaConLoPreparado_YLaOtraSigueEscribiendo @T-870 — lo preparado de la otra no entra; su escritura no vence lo mirado', () => {
+test('T19 FirmaConLoPreparado_YLaOtraSigueEscribiendo @T-870 — lo preparado de la otra no entra; su escritura no vence lo mirado', () => {
   const so = require(path.join(LIB, 'save-ok.js'));
   const repo = repoConGanchoDeContenido();
   const g = (...a) => execFileSync('git', ['-C', repo, ...a], { env: ENV_GIT, encoding: 'utf8' });
@@ -456,10 +519,10 @@ test('T16 FirmaConLoPreparado_YLaOtraSigueEscribiendo @T-870 — lo preparado de
   });
 });
 
-// T17 FirmaParaOtraSesion_LoFirmadoSeMira
+// T20 FirmaParaOtraSesion_LoFirmadoSeMira
 // 🔴 Falla con: la firma de guardar hecha desde otra sesión (o por la coordinadora) toma lo propio del entorno; la
 //    ejecución que se firma queda como «otra sesión viva» y lo que se firma sale de los controles.
-test('T17 FirmaParaOtraSesion_LoFirmadoSeMira @T-870 — lo propio es lo de la ejecución que se firma, no lo de quien firma', () => {
+test('T20 FirmaParaOtraSesion_LoFirmadoSeMira @T-870 — lo propio es lo de la ejecución que se firma, no lo de quien firma', () => {
   const so = require(path.join(LIB, 'save-ok.js'));
   const repo = repoConGanchoDeContenido();
   fs.writeFileSync(path.join(repo, 'prohibido-de-la-firmada.txt'), 'x\n');
@@ -473,9 +536,9 @@ test('T17 FirmaParaOtraSesion_LoFirmadoSeMira @T-870 — lo propio es lo de la e
   });
 });
 
-// T18 CarpetaDeclarada_NoTapaLoDeAdentro
+// T21 CarpetaDeclarada_NoTapaLoDeAdentro
 // 🔴 Falla con: una carpeta en los archivos de la otra sesión vuelve a HEAD todo lo que tiene adentro, lo propio también.
-test('T18 CarpetaDeclarada_NoTapaLoDeAdentro @T-870 — sólo salen archivos declarados tal cual', () => {
+test('T21 CarpetaDeclarada_NoTapaLoDeAdentro @T-870 — sólo salen archivos declarados tal cual', () => {
   const repo = repoConGanchoDeContenido();
   fs.mkdirSync(path.join(repo, 'carpeta'));
   fs.writeFileSync(path.join(repo, 'carpeta', 'prohibido-mio.txt'), 'x\n');
@@ -486,10 +549,10 @@ test('T18 CarpetaDeclarada_NoTapaLoDeAdentro @T-870 — sólo salen archivos dec
   });
 });
 
-// T19 OtraSesionMuere_LosControlesVuelvenACorrer
+// T22 OtraSesionMuere_LosControlesVuelvenACorrer
 // 🔴 Falla con: el atajo anota el árbol con lo de la otra sesión adentro; cuando la otra muere sin tocar el disco, el
 //    árbol es el mismo y los controles no vuelven a correr antes de revisar.
-test('T19 OtraSesionMuere_LosControlesVuelvenACorrer @T-870 — el atajo no salta lo que ya no es de nadie vivo', () => {
+test('T22 OtraSesionMuere_LosControlesVuelvenACorrer @T-870 — el atajo no salta lo que ya no es de nadie vivo', () => {
   const repo = repoConGanchoDeContenido();
   fs.writeFileSync(path.join(repo, 'prohibido-de-la-otra.txt'), 'x\n');
   const casa = casaConOtraSesion(repo, { files: ['prohibido-de-la-otra.txt'] });
@@ -502,10 +565,10 @@ test('T19 OtraSesionMuere_LosControlesVuelvenACorrer @T-870 — el atajo no salt
   });
 });
 
-// T20 UnaSolaLectura_ElAtajoYLosControlesDejanAfueraLoMismo
+// T23 UnaSolaLectura_ElAtajoYLosControlesDejanAfueraLoMismo
 // 🔴 Falla con: el atajo y los controles leen los marcadores por separado; lo que otra sesión declara entre las dos
 //    lecturas queda anotado como visto sin que los controles lo miren.
-test('T20 UnaSolaLectura_ElAtajoYLosControlesDejanAfueraLoMismo @T-870 — los controles usan lo que leyó el atajo', () => {
+test('T23 UnaSolaLectura_ElAtajoYLosControlesDejanAfueraLoMismo @T-870 — los controles usan lo que leyó el atajo', () => {
   const so = require(path.join(LIB, 'save-ok.js'));
   const repo = repoConGanchoDeContenido();
   fs.writeFileSync(path.join(repo, 'prohibido-de-la-otra.txt'), 'x\n');
@@ -523,10 +586,10 @@ test('T20 UnaSolaLectura_ElAtajoYLosControlesDejanAfueraLoMismo @T-870 — los c
   } finally { so.ajenosDe = original; }
 });
 
-// T21 LaFirmaYElPedido_PasanLaSesionDeLaEjecucion
+// T24 LaFirmaYElPedido_PasanLaSesionDeLaEjecucion
 // 🔴 Falla con: approve-save o el cierre de «Preparar» sin la sesión de la ejecución: con la firma hecha desde otra
 //    sesión, lo propio sale del entorno de quien firma.
-test('T21 LaFirmaYElPedido_PasanLaSesionDeLaEjecucion @T-870 — approve-save y «Preparar» nombran la sesión de la ejecución', () => {
+test('T24 LaFirmaYElPedido_PasanLaSesionDeLaEjecucion @T-870 — approve-save y «Preparar» nombran la sesión de la ejecución', () => {
   const marker = require('./lib/marker-source.js')(path.join(__dirname, '..'));
   assert.match(marker, /so\.antesDeFirmar\(\{ via, marker: m, repos, sesion: estado\.SID \|\| null, \.\.\.datos \}\)/);
   assert.match(marker, /so\.fotoDelPedido\(\{ repos, story: [^}]*, sesion: estado\.SID \|\| null \}\)/);

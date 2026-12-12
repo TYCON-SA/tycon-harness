@@ -87,7 +87,8 @@ const PARA_OTRA_SESION = {
   'adhoc': { firma: 'adhoc-lane', si: (a) => a[3] === 'set' },
   // el freno que dejó una mirada fallida: se libera desde otra sesión, nunca desde la frenada
   'release-write-after': { firma: 'write-after-release' },
-  // seguir en autónomo: la coordinadora lo pide para la sesión detenida y lo decide el click del dueño en su cuadro
+  // seguir en autónomo: la coordinadora lo pide para la sesión detenida; lo decide el click del dueño en su cuadro o,
+  // de fábrica, la coordinadora misma (T-949)
   'resume-autonomy': { firma: 'autonomy-resume', marcador: true },
 };
 
@@ -199,7 +200,8 @@ function firmadaDespuesDe(sesion, cutoff) {
 // viejos (>7d, si no crecen sin límite) y *.tmp huérfanos (>1d)
 // de writes atómicos interrumpidos.
 function pruneStale() {
-  if (!fs.existsSync(ACTIVE_DIR)) return;
+  // sin la carpeta de los marcadores (borrada entera) no hay nada que podar, pero sí perdidas que barrer
+  if (!fs.existsSync(ACTIVE_DIR)) { barrerPerdidasViejas(); return; }
   const cutoff = Date.now() - STALE_HOURS * 3600 * 1000;
   let files = [];
   try { files = fs.readdirSync(ACTIVE_DIR); } catch (_e) { return; }
@@ -221,9 +223,9 @@ function pruneStale() {
     try {
       const m = JSON.parse(fs.readFileSync(full, 'utf8'));
       if (m && m.lastTouch && new Date(m.lastTouch).getTime() < cutoff) {
-        // una ejecución perdida no se poda: sale sólo por la salida del dueño
+        // una ejecución perdida no se poda: sale por la salida del dueño, o se cierra sola tras días quieta (cerrarPerdidasViejas)
         if (perdidaSinFrenar(m.sessionId || f.replace(/\.json$/, ''), m.repoPath)) {
-          process.stderr.write(`[marker] no podé el marcador de ${m.sessionId || f}: su ejecución está perdida y sale sólo por la salida que firma una persona (clear-session --lost o restore).\n`);
+          process.stderr.write(`[marker] no podé el marcador de ${m.sessionId || f}: su ejecución está perdida: sale por la salida que firma una persona (clear-session --lost o restore), o se cierra sola tras ${DIAS_DE_LA_PERDIDA} días sin actividad.\n`);
           continue;
         }
         // el cierre es de la sesión podada, no de la que poda
@@ -244,6 +246,7 @@ function pruneStale() {
       }
     } catch (_e) { /* ignore */ }
   }
+  barrerPerdidasViejas();
   // advisor-runs/*.jsonl > 7 días — check-count solo mira la corrida actual.
   // 🔴 RESUMEN DURABLE ANTES DE BORRAR. Esta poda borra el ÚNICO registro no falsificable de que
   // los revisores corrieron: el voluntario (`gates.log`) sólo se escribe si alguien tipea el comando.
@@ -270,6 +273,167 @@ function pruneStale() {
       } catch (_e) { /* ignore */ }
     }
   }
+}
+
+// Una ejecución perdida (lib/open-runs.js `perdida`) que nadie tocó en DIAS_DE_LA_PERDIDA días se cierra sola, con una
+// nota en su carpeta (T-950, decisión del dueño del 11/12): la poda de 24 h no la toca y su salida pide la firma
+// `lost-run`, así que sin alguien que la mire quedaba abierta para siempre. Corre desde la poda, a lo sumo una vez por
+// día, y nunca en los comandos que cierran o rearman una perdida. Nunca toca la ejecución de la sesión que corre el
+// comando, ni la de una sesión viva o de la que no se sabe si vive.
+// Los días cuentan desde lo último que se tocó y, además, desde la primera vez que la barrida la vio perdida
+// (`lost-seen/<sesión>.json`): sin el marcador se pierde su último toque, y una ejecución trabajada hasta ayer no puede
+// parecer quieta hace una semana. Así el cartel de la perdida queda a la vista al menos esos días.
+// Lo que no se puede leer cuenta como actividad: una fecha que falta o no se entiende, un marcador ilegible, una carpeta
+// que no se puede recorrer o un enlace adentro. Una carpeta de la ejecución que ya no existe no suma actividad, salvo que
+// tampoco exista la carpeta que contiene su repo (un disco desmontado): entonces no se sabe. Tampoco se cierran la
+// dejada a propósito, la que espera su turno, la que espera guardar ni la que el dueño firmó en esos días: las
+// excepciones de la poda. Con su marcador, se guarda en `pruned/` antes de sacarlo, para que `restore` la pueda rearmar.
+// Límites: se recorren las aperturas del registro, así que una copia suelta en un repo sin su apertura (el registro
+// borrado) no se ve desde acá; y una perdida por una copia de otra carpeta (el caso b con la apertura vigente entera)
+// sigue saliendo con la firma.
+const DIAS_DE_LA_PERDIDA = 7;
+const DIA_MS = 24 * 3600 * 1000;
+// el recorrido de la carpeta tiene un tope: una carpeta más grande cuenta como activa
+const TOPE_DE_ENTRADAS = 5000;
+// los comandos que cierran o rearman una perdida: barrer en ellos la cerraría a mitad de su salida
+const NO_BARREN = new Set(['restore', 'clear-session', 'adopt-session']);
+const vistaPerdidaPath = (sesion) => path.join(STATE_DIR, 'lost-seen', `${String(sesion).replace(/[/\\]/g, '_')}.json`);
+
+/** Lo último que se tocó de la ejecución de `sesion` (ms), o null si algo no se pudo leer. */
+function ultimaActividad(sesion, apertura) {
+  let ultima = Date.parse(apertura.ts);
+  if (!Number.isFinite(ultima)) return null;
+  let txt = null;
+  try { txt = fs.readFileSync(markerFilePath(sesion), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') return null; }
+  if (txt !== null) {
+    let m;
+    try { m = JSON.parse(txt); } catch (_e) { return null; }
+    const toque = Date.parse(m && m.lastTouch);
+    if (!Number.isFinite(toque)) return null;
+    ultima = Math.max(ultima, toque);
+  }
+  const r = require('./run-dir.js').rutasDeLaCorrida({ repoPath: apertura.repo, runDir: apertura.runDir, storyPath: apertura.storyPath });
+  if (typeof r.runDir !== 'string' || !path.isAbsolute(r.runDir)) return null;
+  let st;
+  try { st = fs.lstatSync(r.runDir); } catch (e) {
+    if (e.code !== 'ENOENT') return null;
+    // una carpeta borrada no se va a tocar más; con la carpeta del repo también ausente, es un disco que no está
+    const repo = r.repoPath && path.isAbsolute(r.repoPath) ? r.repoPath : null;
+    return repo && fs.existsSync(path.dirname(repo)) ? ultima : null;
+  }
+  const pendientes = [[r.runDir, st]];
+  let vistas = 0;
+  while (pendientes.length) {
+    const [ruta, s] = pendientes.pop();
+    // lo que hay detrás de un enlace no se mira: no se sabe
+    if (s.isSymbolicLink()) return null;
+    ultima = Math.max(ultima, s.mtimeMs);
+    if (!s.isDirectory()) continue;
+    let nombres;
+    try { nombres = fs.readdirSync(ruta); } catch (_e) { return null; }
+    for (const n of nombres) {
+      if (++vistas > TOPE_DE_ENTRADAS) return null;
+      const hijo = path.join(ruta, n);
+      try { pendientes.push([hijo, fs.lstatSync(hijo)]); } catch (e) { if (e.code !== 'ENOENT') return null; }
+    }
+  }
+  return ultima;
+}
+
+/**
+ * Desde cuándo la barrida ve perdida esta apertura (ms), o null si no se pudo anotar. La primera vez, o con la nota de
+ * otra apertura o ilegible, anota ahora.
+ */
+function vistaPerdida(sesion, apertura, ahora) {
+  const f = vistaPerdidaPath(sesion);
+  try {
+    const n = JSON.parse(fs.readFileSync(f, 'utf8'));
+    const vista = Date.parse(n && n.vista);
+    if (n && n.apertura === apertura.ts && Number.isFinite(vista) && vista <= ahora) return vista;
+  } catch (_e) { /* sin nota, o ilegible: se anota de nuevo */ }
+  try {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    // stable-data: la hora en que la barrida la vio perdida
+    fs.writeFileSync(f, JSON.stringify({ sesion: String(sesion), apertura: apertura.ts, vista: new Date(ahora).toISOString() }));
+    return ahora;
+  } catch (_e) { return null; }
+}
+
+function cerrarPerdidasViejas(ahora = Date.now()) { // stable-data: el corte de los días sin actividad
+  if (NO_BARREN.has(process.argv[2])) return;
+  const sello = path.join(STATE_DIR, 'lost-run-auto-close.stamp');
+  // un sello con hora futura no apaga la barrida
+  try { const d = ahora - Number(fs.readFileSync(sello, 'utf8')); if (d >= 0 && d < DIA_MS) return; } catch (_e) { /* nunca se revisó */ }
+  const or = require('./open-runs.js');
+  const reg = or.leerEventos(os.homedir());
+  if (!reg.ok) return;
+  const ultimoDe = new Map();
+  for (const e of reg.eventos) ultimoDe.set(e.sesion, e);
+  const corte = ahora - DIAS_DE_LA_PERDIDA * DIA_MS;
+  const io = require('./story-gate-io.js');
+  const sacarVista = (sesion) => { try { fs.rmSync(vistaPerdidaPath(sesion), { force: true }); } catch (_e) { /* queda: la próxima la vuelve a mirar */ } };
+  for (const [sesion, apertura] of ultimoDe) {
+    if (apertura.name !== 'run-open') continue;
+    // la de la sesión que corre el comando nunca: esa sesión está viva, y su reloj de perdida vuelve a empezar
+    if (sesion === String(PROPIA) || sesion === String(estado.SID)) { sacarVista(sesion); continue; }
+    let p = null;
+    try { p = or.perdida({ sid: sesion, cwd: apertura.repo }); } catch (_e) { continue; }
+    if (!p) { sacarVista(sesion); continue; }
+    if (p.caso === 'b' && !or.mismaRuta(p.runDir, apertura.runDir)) continue;
+    const tocada = ultimaActividad(sesion, apertura);
+    const vista = tocada === null ? null : vistaPerdida(sesion, apertura, ahora);
+    if (vista === null && tocada !== null) process.stderr.write(`[marker] no pude anotar desde cuándo está perdida la ejecución de la sesión ${sesion} (${vistaPerdidaPath(sesion)}): no se cierra sola.\n`);
+    if (tocada === null || vista === null || Math.max(tocada, vista) >= corte) continue;
+    const vive = sessionLiveness(sesion);
+    if (vive.unknown) process.stderr.write(`[marker] no sé si la sesión ${sesion} vive (${vive.unknown}): su ejecución perdida no se cierra sola.\n`);
+    if (vive.alive || vive.unknown) continue;
+    let m = null;
+    try { m = JSON.parse(fs.readFileSync(markerFilePath(sesion), 'utf8')); } catch (_e) { m = null; }
+    const comoMarcador = m || { storyId: apertura.story, storyPath: apertura.storyPath, repoPath: apertura.repo, startedAt: apertura.ts };
+    if (marcaDe(sesion, comoMarcador) || (m && esperaGuardar(m)) || io.waitingTurn(STATE_DIR, sesion)) continue;
+    const firma = firmadaDespuesDe(sesion, corte);
+    if (firma.error || firma.viva) continue;
+    if (m) {
+      if (!io.savePruned(STATE_DIR, sesion, m)) continue;
+      try { fs.unlinkSync(markerFilePath(sesion)); } catch (e) { if (e.code !== 'ENOENT') continue; }
+    }
+    const motivo = `se cerró sola: ${DIAS_DE_LA_PERDIDA} días sin actividad (le faltaba: ${p.falta})`;
+    if (or.cerrar({ sid: String(PROPIA), sesion, runDir: apertura.runDir, story: apertura.story, estado: 'perdida', via: 'automatica', motivo,
+      extra: { repoPath: apertura.repo || null, ...(apertura.storyPath ? { storyPath: apertura.storyPath } : {}) }, soloAbierta: true }) === false) continue;
+    sacarVista(sesion);
+    // stable-data: la hora del cierre, para la nota
+    const cuando = new Date(ahora).toISOString();
+    try {
+      fs.writeFileSync(path.join(apertura.runDir, 'cerrada-sola.md'), [
+        `# La ejecución de la historia ${apertura.story} se cerró sola`, '',
+        `- Cuándo: ${cuando}, desde la sesión ${PROPIA}.`,
+        `- Sesión de la ejecución: ${sesion}. Arrancó el ${apertura.ts}; lo último que se tocó fue el ${new Date(tocada).toISOString()}; se la vio perdida desde el ${new Date(vista).toISOString()}.`,
+        `- Por qué: estaba perdida (le faltaba: ${p.falta}) y nadie la tocó en ${DIAS_DE_LA_PERDIDA} días.`,
+        '- Lo que no llegó a hacer quedó sin hacer. Lo hecho sigue en esta carpeta y en su copia de trabajo.',
+        m ? `- Su marcador quedó guardado: \`marker.js restore ${sesion}\` la rearma.` : '- No tenía marcador.', '',
+      ].join('\n'));
+    } catch (_e) { /* sin carpeta: el motivo del cierre en el registro es la nota */ }
+    avisarOficina(sesion);
+    process.stderr.write(`[marker] la ejecución perdida de la historia ${apertura.story} (sesión ${sesion}) se cerró sola: ${DIAS_DE_LA_PERDIDA} días sin actividad.\n`);
+  }
+  // las notas de las que ya no están abiertas (las cerró una firma) se van
+  let notas = [];
+  try { notas = fs.readdirSync(path.join(STATE_DIR, 'lost-seen')).filter((n) => n.endsWith('.json')); } catch (_e) { notas = []; }
+  for (const n of notas) {
+    let s = null;
+    try { s = JSON.parse(fs.readFileSync(path.join(STATE_DIR, 'lost-seen', n), 'utf8')).sesion; } catch (_e) { s = null; }
+    const u = s ? ultimoDe.get(String(s)) : null;
+    // por su nombre de archivo: una nota ilegible o sin sesión también se va
+    if (!u || u.name !== 'run-open' || path.basename(vistaPerdidaPath(s)) !== n) {
+      try { fs.rmSync(path.join(STATE_DIR, 'lost-seen', n), { force: true }); } catch (_e) { /* queda para la próxima */ }
+    }
+  }
+  try { fs.writeFileSync(sello, String(ahora)); } catch (_e) { /* el próximo comando vuelve a revisar */ }
+}
+
+/** La barrida de las perdidas viejas, sin frenar la poda si falla. */
+function barrerPerdidasViejas() {
+  try { cerrarPerdidasViejas(); } catch (e) { process.stderr.write(`[marker] no pude revisar las ejecuciones perdidas viejas (${e.message})\n`); }
 }
 
 // Append-only logs en STATE_DIR — trazabilidad durable de gates y bypasses.

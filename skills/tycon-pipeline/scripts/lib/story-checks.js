@@ -153,7 +153,6 @@ const AC_FORMS = [
   { name: 'dado', numbered: false, re: /^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?dad[oa]s?\b/i, example: '**Dado** … **Cuando** … **Entonces** …' },
 ];
 const FORM = Object.fromEntries(AC_FORMS.map((f) => [f.name, f]));
-const OLD_FORMS = ['titulo-ac', 'numerada', 'vineta-ac'];
 
 // Con qué forma nueva escribe la story sus criterios, si las viejas no dan ninguno: `{ form, starts }`, con un
 // arranque por criterio (`n` = su número). Lee también dentro de los bloques ``` (el Gherkin vive ahí).
@@ -237,6 +236,34 @@ function criteriaOf(specContent) {
   return { acs, found, reason };
 }
 
+// ¿Mandan los títulos `### AC-N`? La misma regla de parseAcsFromSpec: sí, salvo que la lista numerada corra entera y pase
+// el último título (ahí los títulos son de grupo y los criterios son los numerados).
+function mandanLosTitulos(section) {
+  const numeros = (form) => [...section.matchAll(new RegExp(FORM[form].re.source, 'gm'))].map((m) => parseInt(m[1], 10));
+  const titulos = numeros('titulo-ac');
+  const numerados = numeros('numerada');
+  const corrida = numerados.length > 0 && numerados.every((x, i) => i === 0 || x > numerados[i - 1]);
+  return titulos.length > 0 && !(corrida && Math.max(...numerados) > Math.max(...titulos));
+}
+
+// La forma en que la historia escribe sus criterios, la misma que elige parseAcsFromSpec, o null si no es ninguna de las
+// tres viejas.
+function formaDeLosCriterios(section) {
+  if (mandanLosTitulos(section)) return 'titulo-ac';
+  return ['numerada', 'vineta-ac'].find((form) => new RegExp(FORM[form].re.source, 'm').test(section)) || null;
+}
+
+// ¿La lista numerada está entera bajo uno de varios títulos `### AC-N`? Ahí es el detalle de ese criterio, no la lista de
+// todos. Con un solo título en la sección, la lista son los criterios.
+function listaBajoUnTitulo(section) {
+  const tramos = section.split(new RegExp(`(?=${FORM['titulo-ac'].re.source})`, 'm'));
+  if (tramos.filter((t) => FORM['titulo-ac'].re.test(t)).length < 2) return false;
+  const conLista = tramos.filter((t) => new RegExp(FORM.numerada.re.source, 'm').test(t));
+  return conLista.length === 1 && FORM['titulo-ac'].re.test(conLista[0]);
+}
+
+const sangriaDe = (l) => /^[ \t]*/.exec(l)[0].replace(/\t/g, '    ').length;
+
 // AC → su TEXTO, para poder MOSTRARLE al usuario qué está aprobando.
 //
 // 🔴 Por qué existe: el prompt de `marker.js runtime-waiver` muestra la RAZÓN por la que un AC no se
@@ -250,28 +277,40 @@ function criteriaOf(specContent) {
 // heading (`### AC-1`), lista numerada (`1. **Given** …`) y bullet (`- **AC1**`).
 // `crudo: true` devuelve el texto entero de cada criterio (`textosCrudos`): lo usa la matriz para leer las marcas de cota.
 function acTextsFromSpec(specContent, { maxChars = 600, crudo = false } = {}) {
-  const out = {};
-  if (!specContent) return out;
+  if (!specContent) return {};
   const section = acSectionOf(specContent);
-  if (section == null) return out;
+  if (section == null) return {};
   if (crudo) return textosCrudos(section);
+  const forma = formaDeLosCriterios(section);
+  const textos = textosDeLaForma(section, forma, maxChars);
+  if (forma !== 'numerada') return textos;
+  // una lista que está sólo adentro de un bloque de código es un ejemplo: los criterios están en las viñetas
+  if (!Object.keys(textos).length) return textosDeLaForma(section, 'vineta-ac', maxChars);
+  return listaBajoUnTitulo(section) ? { ...textos, ...textosDeLaForma(section, 'titulo-ac', maxChars) } : textos;
+}
+
+function textosDeLaForma(section, forma, maxChars) {
+  const out = {};
   const lines = section.split('\n');
-  // Marcadores de arranque de AC, en el mismo orden de preferencia que parseAcsFromSpec: las formas viejas y, si no
-  // hay ninguna, la otra forma que use la story. El Gherkin vive dentro de los bloques ```: en esa
-  // forma el contenido del bloque se lee.
-  const OLD_START = OLD_FORMS.map((name) => FORM[name].re);
-  const hasOld = lines.some((l) => OLD_START.some((re) => re.test(l)));
-  const nueva = hasOld ? null : newFormStarts(section);
+  // Abre un criterio una sola forma, la que elige parseAcsFromSpec, y si no es ninguna de las viejas, la otra que use la
+  // story. En la lista, un item con más sangría es un sub-item del criterio que lo abre. El Gherkin vive dentro de los
+  // bloques ```: en esa forma el contenido del bloque se lee.
+  const nueva = forma ? null : newFormStarts(section);
+  let enCerco = false;
+  const deLaLista = forma !== 'numerada' ? [] : lines.filter((l) => {
+    if (/^[ \t]*```/.test(l)) { enCerco = !enCerco; return false; }
+    return !enCerco && FORM.numerada.re.test(l);
+  });
+  const base = Math.min(...deLaLista.map(sangriaDe));
   const nuevaPorLinea = new Map(nueva ? nueva.starts.map((s) => [s.line, s.n]) : []);
   const leerBloques = !!nueva && nueva.form === 'gherkin';
   const startOf = (line, i) => {
     if (nueva) return nuevaPorLinea.has(i) ? nuevaPorLinea.get(i) : null;
-    for (const re of OLD_START) {
-      const m = re.exec(line);
-      if (m) return parseInt(m[1], 10);
-    }
-    return null;
+    const m = FORM[forma].re.exec(line);
+    return m && !(forma === 'numerada' && sangriaDe(line) > base) ? parseInt(m[1], 10) : null;
   };
+  const nivelDe = (line) => (/^#{2,4}[ \t]+\S/.test(line) ? /^#+/.exec(line)[0].length : 0);
+  let nivelCur = 0;
   let cur = null;
   let buf = [];
   let enFence = false; // dentro de un ``` … ``` — su contenido no es prosa del AC (salvo en Gherkin)
@@ -292,16 +331,24 @@ function acTextsFromSpec(specContent, { maxChars = 600, crudo = false } = {}) {
     if (n !== null) {
       flush();
       cur = n;
+      nivelCur = nivelDe(raw);
       buf = [raw];
       continue;
     }
-    // Un heading de nivel 2-4 que NO es un AC cierra el bloque (`### Tests`, `### Doctrina`, …).
-    if (/^#{2,4}[ \t]+\S/.test(raw)) { flush(); continue; }
+    // Un heading de nivel 2-4 que NO es un AC cierra el bloque (`### Tests`, `### Doctrina`, …), salvo un subtítulo más
+    // profundo que el título del criterio, que es suyo.
+    if (nivelDe(raw) && !(nivelCur && nivelDe(raw) > nivelCur)) { flush(); nivelCur = 0; continue; }
     // Las citas son notas al margen del autor (correcciones, decisiones, historia) — no el AC.
     if (/^[ \t]*>/.test(raw)) continue;
     if (cur !== null) buf.push(raw);
   }
   flush();
+  // un número que parseAcsFromSpec cuenta y sólo está en un sub-item: se muestra ese renglón
+  for (const l of deLaLista) {
+    const n = parseInt(FORM.numerada.re.exec(l)[1], 10);
+    const texto = out[n] === undefined ? limpiarProsa(l, maxChars) : '';
+    if (texto) out[n] = texto;
+  }
   return out;
 }
 
@@ -321,12 +368,7 @@ const ETIQUETA_RE = /^[ \t]*@\S/;
  */
 function textosCrudos(section) {
   const lines = section.split('\n');
-  const numeros = (form) => [...section.matchAll(new RegExp(FORM[form].re.source, 'gm'))].map((m) => parseInt(m[1], 10));
-  const titulos = numeros('titulo-ac');
-  const numerados = numeros('numerada');
-  const corrida = numerados.length > 0 && numerados.every((x, i) => i === 0 || x > numerados[i - 1]);
-  const porTitulo = titulos.length > 0 && !(corrida && Math.max(...numerados) > Math.max(...titulos));
-  const forma = porTitulo ? 'titulo-ac' : numerados.length ? 'numerada' : numeros('vineta-ac').length ? 'vineta-ac' : null;
+  const forma = formaDeLosCriterios(section);
   const nueva = forma ? null : newFormStarts(section);
   const porLinea = new Map(nueva ? nueva.starts.map((s) => [s.line, s.n]) : []);
   const conEscenarios = !!nueva && (nueva.form === 'gherkin' || nueva.form === 'dado');
@@ -338,14 +380,13 @@ function textosCrudos(section) {
     bloque[i] = abierto;
     if (porLinea.has(i)) abierto.propio = true;
   }
-  const sangria = (l) => /^[ \t]*/.exec(l)[0].replace(/\t/g, '    ').length;
-  const deLaLista = lines.filter((l, i) => !bloque[i] && FORM.numerada.re.test(l)).map(sangria);
+  const deLaLista = lines.filter((l, i) => !bloque[i] && FORM.numerada.re.test(l)).map(sangriaDe);
   const base = deLaLista.length ? Math.min(...deLaLista) : 0;
   const arranque = (l, i) => {
     if (nueva) return porLinea.has(i) ? porLinea.get(i) : null;
     if (bloque[i]) return null;
     const m = FORM[forma].re.exec(l);
-    if (!m || (forma === 'numerada' && sangria(l) > base)) return null;
+    if (!m || (forma === 'numerada' && sangriaDe(l) > base)) return null;
     return parseInt(m[1], 10);
   };
   const nivelDe = (l) => { const m = /^(#{2,4})[ \t]+\S/.test(l) ? /^#+/.exec(l) : null; return m ? m[0].length : 0; };
