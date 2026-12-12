@@ -15,7 +15,8 @@
  * mismo mensaje (indicando que vino por Bash).
  *
  * Es BEST-EFFORT a propósito: un parser de shell completo acá sería más frágil que útil. Lo que no
- * reconoce (git apply, patch, herramientas con --write) pasa. La red de fondo sigue siendo la misma
+ * reconoce (patch, herramientas con --write) pasa; `git apply`, `git am`, `git checkout -- <rutas>` y `git restore` se
+ * leen en la copia donde corren (`lib/bash-gate-git-batch.js`). La red de fondo sigue siendo la misma
  * que para el resto del arnés: el diff en el commit. Conservador en la extracción para no dar falsos
  * positivos: sólo el token DESPUÉS de `>`/`>>`/`tee`, sólo tokens con extensión de código tras
  * `sed -i`/`perl -i`, sólo el ÚLTIMO token de un `cp`/`mv`.
@@ -229,6 +230,7 @@ const { anotarBorradosDeLaStory, anotarEscriturasConsola, destinosArmados, escri
 const { aprobacionesTocadas, buzonTocado, carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, corridasDeRevisoresTocadas, criticosTocados, fotosTocadas, cwdDelComando, destinosBorrados, lanzadasTocadas, marcadoresTocados, marcasDeTerminalTocadas, eleccionesDeModoTocadas, relativosDe, resolverCd, revisionDelPlanTocada } = parte(() => require('./lib/bash-gate-commands.js'));
 const { borraEjecucionAbierta, carpetasQueBorraOMueve, cuerposDistintos, destinosResueltos, ejecucionPerdida, estadoPorOtroPrograma, frenoBorrarYArmados, guionesEnArchivo, heredocBodies, igualAlMainDeSuCopia, renameOrCopyOfExistingStory } = parte(() => require('./lib/bash-gate-scripts.js'));
 const { constanciasSinHuella, constanciasTocadas, coordinadoraPorConsola, historiasPorConsola } = parte(() => require('./lib/bash-gate-records.js'));
+const { escriturasDeGitParaElFreno, frenoDeGitIlegible } = parte(() => require('./lib/bash-gate-git-batch.js'));
 const { listasCongeladasPorConsola } = parte(() => require('./lib/bash-gate-frozen.js'));
 const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS } = parte(() => require('./lib/bash-gate-signed-folders.js'));
 
@@ -942,9 +944,11 @@ function handleCarrilEHistoria(event, opts = {}) {
   }
   // una cuenta sin `$` (`(( a > b ))`) se lee como cuenta sólo en el comando de la herramienta Bash (`sinCuentasSueltas`)
   const targets = extractWriteTargets(cmdDestinos, { keep, cuentas: leeCuentas(event) });
+  // lo que escriben git apply, am, checkout -- y restore en la copia donde corren: un destino más (bash-gate-git-batch.js)
+  const deGit = escriturasDeGitParaElFreno(cmdDestinos, baseCwd, logHookError);
   if (!skillOff) {
     // una historia que existe y no está en borrador no se escribe por consola (con o sin ejecución abierta)
-    const historias = historiasPorConsola(cmd, cwd, targets, baseCwd, sub.destinos, 0, installedRoots);
+    const historias = historiasPorConsola(cmd, cwd, targets, baseCwd, sub.destinos, 0, installedRoots, deGit.destinos);
     if (historias.length) {
       return { block: require('./lib/story-gate.js').storyByConsoleMessage(historias, `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}`) + '\n' };
     }
@@ -968,12 +972,12 @@ function handleCarrilEHistoria(event, opts = {}) {
     if (a.ext && !isCodeFile(`x${a.ext}`) && !isManifestFile(a.cola)) continue;
     armadosSinLeer.push(a.expr);
   }
-  if (!targets.length && !armadosAbs.length && !armadosSinLeer.length) return null;
+  if (!targets.length && !armadosAbs.length && !armadosSinLeer.length && !deGit.destinos.length && !deGit.ilegibles.length) return null;
 
   const sessionId = resolveSessionId(event?.session_id);
   // Con las variables del comando (y del ambiente) expandidas; lo no resuelto queda anotado para el mensaje
   const resueltos = destinosResueltos(cmdDestinos, cwd, process.platform, { keep, cuentas: leeCuentas(event) });
-  const absTargets = [...new Set([...resueltos.map((d) => d.abs), ...armadosAbs])];
+  const absTargets = [...new Set([...resueltos.map((d) => d.abs), ...armadosAbs, ...deGit.destinos])];
   // un comodín en el destino (`>> /p/est?do/x`, `{a,b}`, `**` y `(a|b)` de zsh): el shell lo expande y puede nombrar un
   // archivo del estado o del árbol instalado. Sin mirar el disco: si el comodín puede llegar adentro de una zona, frena
   // las llaves antes que las variables, como el shell: `{<estado>,$NOSE}` tiene una alternativa que se resuelve
@@ -1059,6 +1063,8 @@ function handleCarrilEHistoria(event, opts = {}) {
         via: `${via} (un guion escribe a una ruta que no se puede leer: ${armadosSinLeer.map((x) => String(x).slice(0, 60)).join(', ')})` });
       if (r.verdict.action === 'block' && (r.verdict.kind === 'no-lane' || r.verdict.kind === 'ejecucion-perdida')) return { block: r.message + '\n' };
     }
+    const frenoDeGit = frenoDeGitIlegible({ deGit, io, cwd, sessionId, stateDir, installedRoots, via, conLista, registrarFalla: logHookError });
+    if (frenoDeGit) return frenoDeGit;
     for (const abs of absTargets) {
       // un destino con una variable sin resolver PUEDE ser código aunque su ruta cruda no tenga la extensión
       // (`cat > $F`, `src/x.$EXT`): para el registro cuenta como código

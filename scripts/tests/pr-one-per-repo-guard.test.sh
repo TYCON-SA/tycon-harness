@@ -22,8 +22,11 @@ no(){ casos=$((casos+1)); echo "❌ pr-uno: $1"; fallos=$((fallos+1)); }
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/az" <<'AZ'
 #!/usr/bin/env bash
-# dos respuestas: la lista de pull requests, y el estado de la politica de cada uno
-for a in "$@"; do [ "$a" = "policy" ] && { [ -f "$AZ_POLICY" ] && cat "$AZ_POLICY"; exit "${AZ_EXIT:-0}"; }; done
+# dos respuestas: la lista de pull requests, y el estado de la politica de cada uno. Como el az de verdad, rechaza una
+# organizacion que no es una direccion
+case " $* " in *" --org http"*) ;; *" --org "*) echo "--organization must be specified" >&2; exit 1;; esac
+[ -n "${AZ_REPO_LIBRE:-}" ] && case " $* " in *" list "*" --repository ${AZ_REPO_LIBRE} "*) echo "[]"; exit 0;; esac
+for a in "$@"; do [ "$a" = "policy" ] && [ -n "${AZ_POLICY_FALLA:-}" ] && exit 1; [ "$a" = "policy" ] && { [ -f "$AZ_POLICY" ] && cat "$AZ_POLICY"; exit "${AZ_EXIT:-0}"; }; done
 [ -f "$AZ_SALIDA" ] && cat "$AZ_SALIDA"
 exit "${AZ_EXIT:-0}"
 AZ
@@ -230,6 +233,25 @@ rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-pr
 { [ "$rc" -eq 0 ] && [ ! -f "$ESPERA" ]; } && ok "T23 @story-9.12 @ac-23 la sesión con prioridad pasa y borra su espera" || no "T23 🔴 no pasó o no borró su espera ($rc): $(head -c 300 "$TMP/err.txt")"
 rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio2 "$FE wt/prio2" "$TMP/clon-ses-prio2")
 [ "$rc" -eq 0 ] && ok "T23 …y después pasa la siguiente" || no "T23 🔴 la siguiente sigue frenada ($rc)"
+# la de prioridad pasa sin haber podido mirar todo: abre su pedido igual, así que su espera se borra, y no anota «paso»
+# 🔴 Falla con: dejar la espera puesta (frena a las demás hasta una hora), o anotar «paso» de lo que no se miró
+for que in politica lista; do
+  AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio "$FE wt/prio" "$TMP/clon-ses-prio" >/dev/null
+  [ -f "$ESPERA" ] || no "T808 no quedó la espera de la preparación ($que)"
+  antes="$(fake_home_count frenos.jsonl '"veredicto":"paso"')"
+  if [ "$que" = politica ]; then rc=$(AZ_POLICY_FALLA=1 AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio "$FE wt/prio" "$TMP/clon-ses-prio")
+  else rc=$(AZ_EXIT=1 AZ_SALIDA="$TMP/nada" corre912 ses-prio "$FE wt/prio" "$TMP/clon-ses-prio"); fi
+  { [ "$rc" -eq 0 ] && [ ! -f "$ESPERA" ]; } && ok "T808 la de prioridad pasa sin poder mirar (${que}) y borra su espera" || no "T808 🔴 sin poder mirar (${que}) su espera quedó puesta ($rc): $(ls "$ESPERAS")"
+  [ "$(fake_home_count frenos.jsonl '"veredicto":"paso"')" = "$antes" ] && ok "T808 …y no anota «paso» de lo que no miró (${que})" || no "T808 🔴 anotó «paso» sin haber mirado (${que})"
+  rm -f "$ESPERA"
+done
+# dos repos en la línea: el suyo libre y el otro construyendo. El comando se frena, así que la sesión no abrió nada
+# 🔴 Falla con: borrar la espera del repo libre aunque el comando no pase (la sesión pierde su lugar)
+AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio "$FE wt/prio" "$TMP/clon-ses-prio" >/dev/null
+rc=$(AZ_REPO_LIBRE=FrontEnd AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio "$FE wt/prio && az repos pr create --org https://dev.azure.com/acme --project Totora --repository BackEnd --source-branch wt/prio --target-branch main --title t" "$TMP/clon-ses-prio")
+{ [ "$rc" -eq 2 ] && grep -q "Totora/BackEnd YA TIENE" "$TMP/err.txt" && ! grep -q "Totora/FrontEnd YA TIENE" "$TMP/err.txt" && [ -f "$ESPERA" ]; } \
+  && ok "T808 con otro repo de la línea construyendo, conserva su espera en el libre" || no "T808 🔴 el comando se frenó y perdió su espera ($rc): $(ls "$ESPERAS") $(head -c 200 "$TMP/err.txt")"
+rm -f "$ESPERAS"/*-ses-prio.json
 # una de sesión muerta, una de 61 min y una de una sesión sin ficha de prioridad: se descartan al leerlas y no frenan
 sesion912 ses-muerta Muerta "$MUERTO"
 AHORA_ISO="$(node -e 'console.log(new Date().toISOString())')"

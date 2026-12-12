@@ -328,6 +328,8 @@ function context(manifest, opts) {
     // la raíz del arnés: un conector reusa sus lectores de ahí (no por su propia ubicación, que puede ser otra carpeta)
     root: ROOT,
     repo: repoOf(opts.repo),
+    // la hora límite de toda la operación, si quien llama la puso: cada consulta del conector se corta ahí
+    deadlineMs: Number.isFinite(opts.deadlineMs) ? opts.deadlineMs : null,
     label: manifest.label,
     // si la configuración de una sección no se pudo leer: un conector no confunde eso con «falta el dato»
     configProblem,
