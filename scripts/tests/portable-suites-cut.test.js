@@ -128,3 +128,32 @@ test('T4 MatarAlQueRepartaConSIGKILL_NoDejaVivaLaSuite — el corte por memoria 
   const limpio = await esperar(() => !vivo(m.suite) && !vivo(m.hijo), 10000);
   assert.ok(limpio, `quedaron vivos: suite ${vivo(m.suite)} · hijo de la suite ${vivo(m.hijo)}\n${m.c.salida()}`);
 });
+
+test('T5 CorteAnotaLoQueMidio — lo terminado y cuánto llevaba lo que no terminó quedan en el registro de tiempos (T-907)', { skip: SIN_GRUPOS }, async (t) => {
+  // Sin esto, una suite más larga que el tope del empuje nunca deja su tiempo: se estima corta, se elige y vuelve a cortar.
+  // 🔴 mutación: sacar `anotarTiempos(…)` de `cortar`, o no pasarle las suites en curso.
+  const j = juguete();
+  const tests = path.join(j.root, 'scripts', 'tests');
+  fs.writeFileSync(path.join(tests, 'rapida.test.sh'), 'exit 0\n');
+  fs.writeFileSync(path.join(tests, 'suites.json'), JSON.stringify({ diarias: ['rapida', 'duerme'].map((n) => ({ raiz: 'arnes', ruta: `tests/${n}.test.sh`, requiere: [] })), semanales: [] }));
+  const lib = path.join('skills', 'tycon-pipeline', 'scripts', 'lib');
+  fs.cpSync(path.join(ROOT, lib), path.join(j.root, lib), { recursive: true });
+  const registro = path.join(j.root, 'tiempos.jsonl');
+  const c = lanzar(j, { TYCON_SUITE_TIMES: registro });
+  const pid = (n) => leerPid(path.join(j.pids, n));
+  t.after(() => {
+    for (const n of ['hijo', 'suite', 'reparte']) { const x = pid(n); if (x && vivo(x)) try { process.kill(x, 'SIGKILL'); } catch { /* ya murió */ } }
+    try { c.p.kill('SIGKILL'); } catch { /* ya murió */ }
+    fs.rmSync(j.root, { recursive: true, force: true });
+  });
+  assert.ok(await esperar(() => pid('hijo') && pid('suite') && /✅ rapida\.test\.sh/.test(c.salida()), 30000), c.salida());
+  // así corta el empuje: mata al bash de arriba, sin aviso, y borra la copia del repo en la que corría
+  c.p.kill('SIGKILL');
+  for (const d of ['scripts', 'skills']) fs.rmSync(path.join(j.root, d), { recursive: true, force: true });
+  assert.ok(await esperar(() => fs.existsSync(registro), 15000), `no anotó nada:\n${c.salida()}`);
+  const e = JSON.parse(fs.readFileSync(registro, 'utf8').trim());
+  assert.strictEqual(e.cortada, true);
+  assert.deepStrictEqual(e.suites.map((x) => [x.s, x.exit]), [['tests/rapida.test.sh', 0]]);
+  assert.deepStrictEqual(e.unfinished.map((x) => x.s), ['tests/duerme.test.sh']);
+  assert.ok(e.unfinished[0].ms > 0, JSON.stringify(e.unfinished));
+});

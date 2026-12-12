@@ -148,6 +148,24 @@ function touchesRunner(files) {
   return files.filter((f) => RUNNER_FILES.test(f));
 }
 
+/**
+ * Los ms de cada suite en el registro de tiempos, en orden. Una que se cortó en curso no tiene medida, pero se sabe que
+ * tarda al menos lo que llevaba: si es más que su mediana, vale eso hasta que una corrida la termine.
+ */
+function knownTimes(raw) {
+  const out = {};
+  const atLeast = {};
+  const valid = (x) => x && typeof x.s === 'string' && typeof x.ms === 'number';
+  for (const l of String(raw).split('\n')) {
+    let j;
+    try { j = JSON.parse(l); } catch (_) { continue; }
+    for (const x of ((j && j.suites) || []).filter(valid)) { (out[x.s] = out[x.s] || []).push(x.ms); delete atLeast[x.s]; }
+    for (const x of ((j && j.unfinished) || []).filter(valid)) atLeast[x.s] = Math.max(atLeast[x.s] || 0, x.ms);
+  }
+  for (const s of Object.keys(atLeast)) if (!out[s] || estimateMs(s, out, {}) < atLeast[s]) out[s] = [atLeast[s]];
+  return out;
+}
+
 /** Lo que tarda una suite: la mediana de sus últimas 5 corridas en esta máquina; si no, el peso de la CI pública. */
 function estimateMs(ruta, times, weights) {
   const ms = times[ruta];
@@ -456,15 +474,7 @@ function realDeps(repo, env) {
     suites: () => suitesJson,
     dirs: () => ({ scriptsDir: path.join(repo, 'scripts'), skillsDir: path.join(skillsRepo, 'skills') }),
     times: () => {
-      const out = {};
-      let raw = '';
-      try { raw = fs.readFileSync(path.join(stateDirOf(), 'suite-times.jsonl'), 'utf8'); } catch (_) { return out; }
-      for (const l of raw.split('\n')) {
-        let j;
-        try { j = JSON.parse(l); } catch (_) { continue; }
-        for (const s of (j && j.suites) || []) if (s && typeof s.s === 'string' && typeof s.ms === 'number') (out[s.s] = out[s.s] || []).push(s.ms);
-      }
-      return out;
+      try { return knownTimes(fs.readFileSync(path.join(stateDirOf(), 'suite-times.jsonl'), 'utf8')); } catch (_) { return {}; }
     },
     weights: () => {
       try {
@@ -564,5 +574,5 @@ if (require.main === module) process.exitCode = main(process.argv.slice(2), proc
 module.exports = {
   REPO_RULES, TURN_FROM_SUITES, PRE_PUSH_MAX_EACH_MS, parseArgs, changedFiles, splitLists, selectorArgs, portablesToRun,
   touchesRunner, estimateMs, pickByBudget, runnerEnv, safeTmp, upstreamWarning, touchedHooks, benchArgs, exitCode, runAll,
-  readRunner, isHarness, main,
+  knownTimes, readRunner, isHarness, main,
 };

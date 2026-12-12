@@ -337,6 +337,19 @@ test('T10 TestChanged_Presupuesto_NombraLasQueQuedan @story-10.3 @ac-9', () => {
   assert.deepStrictEqual(empuje.llamadas.runner[0].sort(), ['tests/x/dup.test.js', 'tests/y/dup.test.js'], 'en el empuje la de 20 s no corre');
 });
 
+test('T10b TestChanged_LoQueSeCorto_SeEstimaPorLoQueLlevaba (T-907)', () => {
+  const corrida = (suites, unfinished) => JSON.stringify({ v: 1, ts: '2026-01-01T00:00:00Z', suites: suites.map(([s, ms]) => ({ s, ms, exit: 0 })), ...(unfinished ? { cortada: true, unfinished: unfinished.map(([s, ms]) => ({ s, ms })) } : {}) });
+  const w = { default: 3, weights: {} };
+  const est = (lineas, s) => tc.estimateMs(s, tc.knownTimes(lineas.join('\n')), w);
+  const cortada = corrida([['a', 1000]], [['larga', 88000]]);
+  assert.equal(est([cortada], 'larga'), 88000, 'sin medida propia, lo que llevaba');
+  assert.equal(est([cortada], 'a'), 1000, 'lo que terminó antes del corte cuenta');
+  assert.equal(est([corrida([['larga', 2000]]), cortada], 'larga'), 88000, 'si llevaba más que su medida, se volvió larga');
+  assert.equal(est([corrida([['larga', 200000]]), cortada], 'larga'), 200000, 'si llevaba menos, no dice nada');
+  assert.equal(est([cortada, corrida([['larga', 4000]])], 'larga'), 4000, 'una medida entera posterior gana');
+  assert.equal(est(['{ roto', cortada], 'larga'), 88000, 'un renglón roto no tapa el resto');
+});
+
 test('T11 TestChanged_TocaElCorredor_LaCICorreTodas @story-10.3 @ac-10', () => {
   assert.deepStrictEqual(tc.touchesRunner(['scripts/tests/portable-suites.test.sh', 'scripts/lib/x.js']), ['scripts/tests/portable-suites.test.sh']);
   assert.deepStrictEqual(tc.touchesRunner(['skills/tycon-pipeline/scripts/lib/suite-times.js']), ['skills/tycon-pipeline/scripts/lib/suite-times.js']);
