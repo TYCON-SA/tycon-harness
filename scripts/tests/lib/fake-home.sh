@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # fake-home.sh — la carpeta personal de prueba de las suites que simulan la máquina del dev.
+# casa-de-prueba: es una de las piezas de la casa de prueba (scripts/lib/test-house-rule.js); cambia HOME a propósito.
 #
 # Por qué existe: una suite que simula la máquina del dev sin aislar su HOME deja constancias falsas en los registros
 # REALES (`~/.claude/.tycon-pipeline/gates.log`, `frenos.jsonl`, `new-names.jsonl`, `reviewer-rules.jsonl`);
