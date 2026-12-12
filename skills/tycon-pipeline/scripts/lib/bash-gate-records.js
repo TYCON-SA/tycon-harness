@@ -31,8 +31,9 @@ const AR = require('./bash-gate-archives.js');
 const { pruebaRevisadaDe } = require('./bash-gate-shell-test.js');
 const { partesDelCd } = require('./bash-gate-cd-parts.js');
 const { ESCRIBE, HEREDOC_ENTERO, archivoDeTar, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
+const { carpetasDelGit, raizDelRepo, unirCarpetas } = require('./bash-gate-git-batch.js');
 const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, quitarCuerposDeHeredoc, scriptsInline, tramos } = require('./bash-gate-targets.js');
-const { FOR_IN, anidadosHasta, carpetasDelComando, cdInicial, comandosAnidados, comandosPorOtroPrograma, cwdDelComando, destinosBorrados, destinosDeCopia, destinosDeGuionDeSed, editaEnSitio, guionesDeShellEscritos, guionesDeShellEnDisco, movidosFueraDeMd, palabrasDelEditor, sedsLiterales, sinCuerposDeTexto } = require('./bash-gate-commands.js');
+const { FOR_IN, anidadosHasta, carpetasDelComando, cdInicial, comandosAnidados, comandosPorOtroPrograma, destinosBorrados, destinosDeCopia, destinosDeGuionDeSed, editaEnSitio, guionesDeShellEscritos, guionesDeShellEnDisco, movidosFueraDeMd, palabrasDelEditor, sedsLiterales, sinCuerposDeTexto } = require('./bash-gate-commands.js');
 const { cdSinResolver, conLosCdDeSiempre, destinosDeLaCoordinadora, destinosResueltos, palabrasDelBucleSiFueraSoloSeLee, sinMayoresQueNoRedirigen } = require('./bash-gate-scripts.js');
 
 // las cinco de abajo sólo las usa este módulo: viven acá para que bash-gate-expansions.js quede debajo del tope de tamaño
@@ -694,17 +695,6 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
 // mientras se lee el comando con la carpeta escrita (abajo): esa lectura no abre otra
 let leyendoConLaCarpeta = false;
 
-/** La raíz del repo de `carpeta` (la primera carpeta hacia arriba con `.git`), o null. */
-function raizDelRepo(carpeta) {
-  let d = path.resolve(carpeta);
-  for (;;) {
-    try { if (fs.existsSync(path.join(d, '.git'))) return d; } catch (_) { return null; }
-    const arriba = path.dirname(d);
-    if (arriba === d) return null;
-    d = arriba;
-  }
-}
-
 // Un `for … in` del shell. Lo único que se deja de mirar es el programa que se le pasa a un intérprete que no es un
 // shell (`python -c '…'`, `node -e "…"`, `ruby`/`perl`/`php`, o el heredoc de `python3 - <<'PY'`): su `for p in (…):`
 // no es un bucle del shell. Se saca sólo cuando no hay duda; si no, el comando se lee entero, como siempre:
@@ -750,7 +740,9 @@ function forDelShell(cmd) {
   return FOR_IN.test(t);
 }
 
-function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin = [], hondo = 0, instalados = []) {
+// `deGit`: los archivos que escriben `git apply|am|checkout|restore`, ya resueltos en su copia (bash-gate-git-batch.js):
+// cuentan aunque el comando no tenga otra forma de escribir
+function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin = [], hondo = 0, instalados = [], deGit = []) {
   // con las comillas pegadas en medio de una palabra (`rm sp""ecs/h.md`) se lee también como lo deja el shell
   const pegadas = sinComillasPegadas(cmd);
   if (pegadas !== String(cmd)) {
@@ -798,7 +790,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
       if (h.length) return h;
     }
   }
-  if (!enSitio && !destinosB.length && !ESCRIBE.test(String(cmd || ''))) return [];
+  if (!enSitio && !destinosB.length && !deGit.length && !ESCRIBE.test(String(cmd || ''))) return [];
   // con todos los editores en el lugar escritos como `sed` que nombra sus archivos, lo que escriben es lo que nombran:
   // la carpeta de un `cd` es desde dónde se leen, y una historia que tocan se ensaya para ver si le cambia el estado
   const seds = enSitio ? sedsLiterales(cmd) : null;
@@ -856,6 +848,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
   const nombradas = seds ? seds.map((x) => x.archivo) : palabrasDelEditor(cmd);
   const crudos = [
     ...targets,
+    ...deGit,
     ...destinosArmados(cmd).flatMap((a) => (a.literal ? [a.literal] : (a.literales || []))),
     // lo que borra, repone (`git checkout -- h.md`, `git restore`) o saca de `.md` con un `mv`: también la toca
     ...borrados,
@@ -1064,58 +1057,9 @@ function constanciasSinHuella(event, opts = {}) {
   const huellas = require('./control-change-prints.js');
   const stateDir = opts.stateDir || require('./story-gate-io.js').DEFAULT_STATE_DIR;
   const sesion = nativePath(event?.cwd || process.cwd());
-  // las carpetas donde puede correr el `git` que termina en la posición `hasta` del texto sin cuerpos de heredoc (sin
-  // `hasta`, cualquiera): la del `cd` del principio, la de cada `cd` o `pushd` (con sus opciones; desde el anterior y desde
-  // la sesión; `cd -` vuelve al de antes, y vale adentro de un paréntesis o de llaves), la de un `env -C` y la de
-  // GIT_WORK_TREE o GIT_DIR asignadas. Sólo lo que está antes del `git` y a nivel del shell: un `cd` posterior, o adentro
-  // de un texto entre comillas (el mensaje de un commit), de un comentario o del cuerpo de un heredoc, no mueve al `git`.
-  // `sinResolver`: las que no se pueden saber (una variable o una sustitución); `demasiadas`: más carpetas que el tope,
-  // que no se terminan de leer
-  const absoluta = (raw) => resolveTarget(raw, sesion, process.platform, { homeVariable: true });
-  const carpetasDe = (texto, hasta = Infinity) => {
-    const leido = quitarCuerposDeHeredoc(String(texto));
-    const fuera = posicionesFueraDeComillas(leido);
-    // la posición de la palabra que sigue al separador con que empieza la coincidencia
-    const palabraEn = (m) => m.index + (/^[\s;&|({]/.test(m[0]) ? 1 : 0);
-    const out = [cwdDelComando(texto, sesion)];
-    const sinResolver = [];
-    const visitadas = [sesion];
-    // la carpeta del cd: entre comillas, o una palabra suelta que puede llevar `$(…)` o acentos invertidos
-    for (const m of leido.matchAll(/(?:^|[\s;&|({])(?:cd|pushd)(?:[ \t]+(?:-[LPe@]+|--))*[ \t]+(?:'([^']*)'|"([^"]*)"|((?:\$\([^()]*\)|`[^`]*`|[^\s;&|()<>'"`])+))/g)) {
-      if (palabraEn(m) >= hasta) break;
-      if (!fuera(palabraEn(m))) continue;
-      const tok = m[1] ?? m[2] ?? m[3];
-      if (tok === '-') { if (visitadas.length > 1) visitadas.pop(); out.push(visitadas[visitadas.length - 1]); continue; }
-      if (!tok) continue;
-      // un comodín sin comillas lo expande el shell: no se sabe a qué carpeta va
-      if (m[3] !== undefined && /[*?[]|\{[^}]*,/.test(tok)) { sinResolver.push(`cd ${tok}`); continue; }
-      const ex = expandirRuta(leido.slice(0, m.index + m[0].length), tok);
-      if (ex.sinResolver.length) { sinResolver.push(`cd ${tok}`); continue; }
-      const encadenada = resolveTarget(ex.valor, visitadas[visitadas.length - 1], process.platform, { homeVariable: true });
-      out.push(encadenada, absoluta(ex.valor));
-      visitadas.push(encadenada);
-      if (new Set(out).size > TOPE_DE_CARPETAS_DE_CD) return { carpetas: [...new Set(out)], sinResolver, demasiadas: true };
-    }
-    let cursor = 0;
-    for (const t of tramos(String(texto))) {
-      const p = leido.indexOf(t, cursor);
-      if (p < 0) continue;
-      if (p >= hasta) break;
-      cursor = p + t.length;
-      for (const d of pelarEnv(t).carpetas) out.push(absoluta(d));
-    }
-    for (const m of leido.matchAll(/(?:^|[\s;&|({])(?:(?:export|local|declare|readonly|typeset)\s+(?:-\w+\s+)*)?(GIT_WORK_TREE|GIT_DIR)=((?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s'"\\;&|()])*)/g)) {
-      if (palabraEn(m) >= hasta) break;
-      if (!fuera(palabraEn(m))) continue;
-      const v = palabraDelShell(m[2]);
-      if (/[$`]/.test(v)) { sinResolver.push(`${m[1]}=${v}`); continue; }
-      const abs = absoluta(v);
-      out.push(m[1] === 'GIT_DIR' && path.basename(abs) === '.git' ? path.dirname(abs) : abs);
-    }
-    return { carpetas: [...new Set(out)], sinResolver, demasiadas: false };
-  };
+  const carpetasDe = (texto, hasta = Infinity) => carpetasDelGit(texto, sesion, hasta);
   // dos lecturas juntas: la del texto anidado y la del comando que lo lleva
-  const unir = (a, b) => (b ? { carpetas: [...new Set([...a.carpetas, ...b.carpetas])], sinResolver: [...a.sinResolver, ...b.sinResolver], demasiadas: a.demasiadas || b.demasiadas } : a);
+  const unir = unirCarpetas;
   const via = `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}`;
   const frena = (texto) => {
     try { require('./story-gate-io.js').appendLog(stateDir, 'gates.log', resolveSessionId(event?.session_id), { name: 'story-gate', status: 'blocked', kind: 'constancia-sin-huella', via, reason: texto.split('\n')[0] }); } catch { /* el registro no traba el freno */ }

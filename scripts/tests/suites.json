@@ -1419,6 +1419,12 @@
       "no_coverage": "su T13 mide que una lectura tarde menos de 1,5 s, y con la medición de la cobertura tardó 1,8 s en la CI (#2395)"
     },
     {
+      "__nota": "Lo que escriben git apply, git am, git checkout -- <rutas> y git restore cuenta contra el camino corto en la copia donde corren (-C, --work-tree o un cd), también en otra copia del mismo repo; lo que no escribe la copia de trabajo pasa, y lo que no se puede ver antes frena con una lista.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-git-other-copy.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Una variable asignada después de un `&&` en el freno de la consola: vale en su cadena y después, como condicional; sin ella la ruta tiene que seguir siendo absoluta. El laboratorio en /tmp pasa, la edición del repo frena, y la negativa guarda su destino.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-and-chain.test.js",
@@ -2603,6 +2609,24 @@
       "__nota": "los controles del commit corren en seco antes de lanzar los revisores y el pase (lib/commit-checks-first.js): un freno del commit no los deja lanzar, y un árbol que ya pasó no los paga dos veces. Repos de juguete sin la configuración global de git.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/commit-checks-first.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-822: el cierre de «Correr las pruebas» corre antes los controles del commit y no cierra si frenan; el chequeo previo de la ventana no los corre y un hermano ausente no frena.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/marker-complete-step.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-822 y T-834: un pedido de revisores que no lanza (controles del commit, chequeo previo de la ventana, lista vacía) no gasta la vuelta.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/pipeline-reviewers.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-822: `adhoc test` en verde avisa y sale 1 si los controles del commit frenan.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/marker-adhoc.test.js",
       "requiere": []
     },
     {
@@ -6454,6 +6478,12 @@
     {
       "raiz": "arnes",
       "ruta": "tests/undecided-guards.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-910: la foto de .engram/ que toma engram-pre-commit.sh dos veces por commit va por lote, no con un proceso por archivo (con 1900 archivos se comía el tope del freno), y sigue viendo lo mismo. Engram de mentira, casa y repo temporales. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/engram-pre-commit-photo.test.js",
       "requiere": []
     },
     {
