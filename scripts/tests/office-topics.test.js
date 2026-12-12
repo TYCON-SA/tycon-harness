@@ -1193,6 +1193,8 @@ test('T-731A3 DeclaredTasks_SoloLaQueElPedidoDeclara @t-731 — rama, encabezado
     // su paréntesis, vale sólo el final, como antes
     [['Freno de historias: guiones con argumentos, for y cd (T-946); Azure: commits a tiempo (T-952); la imagen del sitio antes del empuje (T-958)', 'wt/Saviola-4'], ['T-946', 'T-952', 'T-958']],
     [['A (T-1); b sin ficha; C (T-3)', ''], ['T-3']],
+    [['Arreglo X (sigue a T-12); Y (T-30)', ''], ['T-30']],
+    [['A (T-1, T-2); B (T-3)', ''], ['T-1', 'T-2', 'T-3']],
   ];
   for (const [[title, branch], want] of casos) assert.deepStrictEqual(declaredTasks(title, branch), want, `${title} · ${branch}`);
 });

@@ -1817,10 +1817,12 @@ function declaredTasks(title, branch) {
   const head = i < 0 ? '' : t.slice(0, i);
   const tailOf = (x) => (/\(([^()]*)\)\s*\.?\s*$/.exec(x) || [])[1] || '';
   if (PARTIAL.test(t) || BRANCH_BATCH.test(String(branch || ''))) return [];
-  // un título que junta varios trabajos, cada uno con su paréntesis final («A (T-1); B (T-2); C (T-3)»): declara los de
-  // cada tramo. Si algún tramo no termina en su paréntesis, vale sólo el final del título entero (T-968)
+  // un título que junta varios trabajos, cada uno con su paréntesis final de sólo fichas («A (T-1); B (T-2); C (T-3)»):
+  // declara los de cada tramo. Si algún tramo no termina así («sigue a T-12», una mención), vale sólo el final del título
+  // entero (T-968)
   const tramos = t.split(';').map((x) => x.trim()).filter(Boolean);
-  const tails = tramos.length > 1 && tramos.every((x) => tasksIn(tailOf(x)).length) ? tramos.map(tailOf) : [tailOf(t)];
+  const soloFichas = (x) => /^\s*T-?\d+(?:\s*,\s*T-?\d+)*\s*$/.test(tailOf(x));
+  const tails = tramos.length > 1 && tramos.every(soloFichas) ? tramos.map(tailOf) : [tailOf(t)];
   return [...new Set([...tasksInBranch(branch), ...tasksIn(head), ...tails.flatMap((x) => tasksIn(x))])];
 }
 
