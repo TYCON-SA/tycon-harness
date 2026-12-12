@@ -667,9 +667,12 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       const directorios = [];
       if (c !== 'patch') {
         const OPCION = /^--d(?:i(?:r(?:e(?:c(?:t(?:o(?:r(?:y)?)?)?)?)?)?)?)?(?:=|$)/;
+        // las opciones con el valor en la palabra siguiente (`--exclude b.txt`): ese valor no es un parche
+        const CON_VALOR_APARTE = new Set(['--exclude', '--include', '--whitespace', '--build-fake-ancestor', '--patch-format', '--quoted-cr', '--empty']);
         const quedan = [];
         for (let k = 0; k < sinMarca.length; k++) {
           const w = sinMarca[k];
+          if (CON_VALOR_APARTE.has(w)) { k++; continue; }
           if (!OPCION.test(w)) { quedan.push(w); continue; }
           if (w.includes('=')) directorios.push(w.slice(w.indexOf('=') + 1));
           else { directorios.push(sinMarca[k + 1] || ''); k++; }
