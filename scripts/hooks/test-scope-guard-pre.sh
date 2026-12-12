@@ -424,10 +424,11 @@ _SUELTAS=0
 # con `tr` cuando el segmento es largo.
 _ALGO_NO_BLANCO='[^[:space:]]'
 # _cuantas <carácter> <texto>: deja en _N cuántas veces aparece el carácter
+# (sin `tr`, o si falla, el reemplazo de bash: lento, pero cuenta bien)
 _cuantas() {
-  if (( ${#2} <= 256 )); then local _resto; _resto=${2//"$1"/}; _N=$(( ${#2} - ${#_resto} )); return 0; fi
-  _N="$(printf '%s' "$2" | LC_ALL=C tr -cd "$1" | wc -c)" || _N=0
-  _N=$(( _N + 0 ))
+  local _resto
+  if (( ${#2} > 256 )) && command -v tr >/dev/null 2>&1 && _N="$(printf '%s' "$2" | LC_ALL=C tr -cd "$1" | wc -c)"; then _N=$(( _N + 0 )); return 0; fi
+  _resto=${2//"$1"/}; _N=$(( ${#2} - ${#_resto} ))
 }
 if ! [[ "$SEGMENTS" =~ $_ALGO_NO_BLANCO ]]; then
   # cortado como antes, y además en `$(`, `(` y comillas invertidas: lo de adentro de una sustitución corre; con
