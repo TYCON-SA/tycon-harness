@@ -31,6 +31,7 @@
  *   constancia dice `estado: sin_resultado`, `completo: false`. Sale 0 salvo que no pueda escribir (1) o le falten
  *   argumentos (2).
  */
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');

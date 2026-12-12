@@ -214,3 +214,43 @@ test('T19 RiskVsTopics_AvisosDeLosTemas_NoMedido @story-9.26 @ac-2', () => {
     assert.match(nm.motivo, /azure-pipelines\.yml/);
   }
 });
+
+// 🔴 Falla con (T-819): un commit que trae el árbol entero mide el mismo archivo una vez por renglón y tarda minutos; o la
+// medida que, por ir más rápido, deja de ver el renglón que marca (o marca un archivo que ningún tema mira).
+test('T20 RiskVsTopics_UnaPreguntaPorArchivo_NoPorRenglon @T-819', () => {
+  const LIB = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib');
+  const { medirRepo } = require(CLI);
+  const SS = require(path.join(LIB, 'source-signals.js'));
+  const previas = {};
+  // el paquete go trae detectores que leen renglones
+  const entorno = { HOME: tmp('risk-vs-topics-home-'), TYCON_PACKS_DIR: path.join(ROOT, 'packs'), TYCON_PACKS_DEFAULT: 'go' };
+  for (const [k, v] of Object.entries(entorno)) { previas[k] = process.env[k]; process.env[k] = v; }
+  const original = SS.esDePrueba;
+  let preguntas = 0;
+  SS.esDePrueba = (rel) => { preguntas++; return original(rel); };
+  try {
+    const medir = (renglones) => {
+      const dir = repo('muchos');
+      const relleno = 'var x = 1\n'.repeat(renglones);
+      commit(dir, {
+        // la regla de hoy marca los tres por su ruta; al segundo lo marca un tema por su último renglón
+        'src/auth/vacio.go': relleno,
+        'src/auth/consulta.go': `${relleno}q := "SELECT name FROM users WHERE user_id = 1"\n`,
+        'tests/auth/consulta.go': `${relleno}q := "SELECT name FROM users WHERE user_id = 1"\n`,
+      });
+      preguntas = 0;
+      const r = medirRepo(dir);
+      assert.deepEqual(r.noMedidos, []);
+      return { preguntas, archivos: r.casos.map((c) => c.archivo).sort() };
+    };
+    const pocos = medir(5);
+    const muchos = medir(3000);
+    assert.deepEqual(muchos.archivos, pocos.archivos);
+    assert.ok(pocos.archivos.includes('src/auth/vacio.go'), JSON.stringify(pocos.archivos));
+    assert.ok(!pocos.archivos.includes('src/auth/consulta.go'), 'el renglón del final lo marca un tema');
+    assert.equal(muchos.preguntas, pocos.preguntas, 'lo que se pregunta no crece con los renglones');
+  } finally {
+    SS.esDePrueba = original;
+    for (const [k, v] of Object.entries(previas)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});

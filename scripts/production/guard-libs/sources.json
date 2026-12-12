@@ -3,7 +3,7 @@
   "files": [
     { "copy": "lib/shell-parse.js", "source": "scripts/lib/shell-parse.js", "reviewed": "2d61d6b27d32c3bd4ab95b8d3096e6689e7342ca" },
     { "copy": "lib/repos-root.js", "source": "scripts/lib/repos-root.js", "reviewed": "70805291e204f9c47ee56e6076fc171ef8fbc82a" },
-    { "copy": "lib/tycon-config.js", "source": "scripts/lib/tycon-config.js", "reviewed": "213042c88cd37f95489da640e6a9fc8d443bd751" },
+    { "copy": "lib/tycon-config.js", "source": "scripts/lib/tycon-config.js", "reviewed": "2c29e198389dcc50e020f7ae16580aafa53af800" },
     { "copy": "lib/skills-dir.js", "source": "scripts/lib/skills-dir.js", "reviewed": "83c4b0acabe8fabb8acbe462b916fbea629b404f" },
     { "copy": "lib/guard-record.js", "source": "scripts/lib/guard-record.js", "reviewed": "633b84c5512ebf9a8a6a1fd3ce1df11ff6756015" },
     { "copy": "lib/legacy-names.js", "source": "scripts/lib/legacy-names.js", "reviewed": "8750160f02ead87d17e7fce42c6d6c398a1d4552" },

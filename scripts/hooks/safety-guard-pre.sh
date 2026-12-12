@@ -716,6 +716,123 @@ if [[ -n "$_cmd_c1" ]]; then
   block "CMD-C1" "El comando trae ${_cmd_c1}. ${CMD_C1_POR_QUE}" "$CMD_C1_ARREGLO"
 fi
 
+# --- CMD-C2: un heredoc que se cerró antes de tiempo --------------------------------------------------------------
+# Un heredoc se cierra en el PRIMER renglón igual a su palabra. Si el texto que se escribe trae ese renglón (un archivo
+# de casos de prueba que trae sus propios heredocs con `EOF`), el heredoc se cierra ahí y la consola corre como
+# comandos los renglones que siguen, hasta el cierre que el autor quería, que queda suelto. Ese cierre suelto es la
+# huella: un renglón de comandos, fuera de todo cuerpo y de toda comilla, cuya primera palabra es la de un heredoc ya
+# cerrado. Correr un comando que se llama como el delimitador nunca es lo que se quiso, así que frena siempre. Las
+# palabras reservadas del shell (`done`, `fi`, `esac`…) no cuentan: un `<<done` adentro de un bucle cierra y el `done`
+# del bucle es suyo.
+# Cómo lee: con awk (en el bash de la Mac recorrer un texto largo con `${…}` crece con el cuadrado del largo), una sola
+# pasada por cada renglón, con una pila de lo que está abierto: comandos, comillas simples, comillas dobles y `$(…)`,
+# que adentro de unas comillas dobles vuelve a ser comandos (`git commit -m "$(cat <<'EOF' …)"`). Sabe de la barra
+# invertida, de los comentarios y de las cuentas `((…))` y `$((…))`; un `$((` que no cierra con `))` es un subshell.
+# En los comandos, un `<<` (no `<<<`) seguido de una palabra abre un heredoc; sus cuerpos empiezan en el renglón
+# siguiente, en orden, y cada uno cierra en el renglón igual a su palabra (con `<<-`, sin los tabuladores de adelante).
+# Los renglones de un cuerpo sólo se comparan. Si entre los dos cierres queda una comilla sin par (un texto en prosa),
+# el suelto queda «adentro» de ella: si el comando termina con la comilla abierta y adentro quedó un renglón igual a una
+# palabra ya cerrada, también frena (lo de antes de la comilla ya corrió). Sólo corre si el comando trae `<<` y más de
+# un renglón.
+# Lo que no ve: un `$'…'` con una comilla escapada adentro, un `<<` adentro de una comilla invertida, y un cierre suelto
+# que otro heredoc abierto después con la misma palabra consume como suyo. En los tres deja pasar, nunca frena de más.
+cmd_c2_suelto() { # $1 = comando → por stdout, la palabra del heredoc que quedó suelta; nada si no hay
+  case "$1" in *'<<'*$'\n'*) ;; *) return 0 ;; esac
+  command -v awk >/dev/null 2>&1 || return 0
+  printf '%s\n' "$1" | awk -v Q="'" '
+    function primera(s) {
+      sub(/^[ \t]+/, "", s)
+      if (match(s, /^[^ \t;&|()<>]+/)) return substr(s, 1, RLENGTH)
+      return ""
+    }
+    # después de un `((` en j: dónde está el `))` que lo cierra como cuenta; 0 si no es una cuenta (un subshell)
+    function fin_cuenta(s, j, largo,    hondo, x) {
+      hondo = 2
+      for (; j <= largo; j++) {
+        x = substr(s, j, 1)
+        if (x == "(") hondo++
+        else if (x == ")") {
+          if (hondo == 2) return (substr(s, j + 1, 1) == ")") ? j + 1 : 0
+          hondo--
+        }
+      }
+      return 0
+    }
+    BEGIN {
+      n = 0; actual = 0
+      d = 1; tipo[1] = "C"; par[1] = 0; esub[1] = 0
+      split("done fi esac then do else elif if for while until case in function select time { } ! [[ ]]", rw, " ")
+      for (r in rw) reservada[rw[r]] = 1
+    }
+    {
+      linea = $0
+      if (actual > 0) {
+        cmp = linea
+        if (tabs[actual]) sub(/^\t+/, "", cmp)
+        if (cmp == palabra[actual]) {
+          cerrada[palabra[actual]] = 1
+          actual++
+          if (actual > n) { actual = 0; n = 0 }
+        }
+        next
+      }
+      if (tipo[d] == "C") {
+        w = primera(linea)
+        if (w != "" && (w in cerrada) && !(w in reservada)) { print w; listo = 1; exit }
+      } else {
+        w = linea; gsub(/^[ \t]+|[ \t]+$/, "", w)
+        if (sospecha == "" && (w in cerrada)) sospecha = w
+      }
+      largo = length(linea); k = 1
+      while (k <= largo) {
+        c = substr(linea, k, 1)
+        t = tipo[d]
+        if (t == "S") { if (c == Q) d--; k++; continue }
+        if (c == "\\") { k += 2; continue }
+        if (c == "$" && substr(linea, k + 1, 1) == "(") {
+          if (substr(linea, k + 2, 1) == "(" && (f = fin_cuenta(linea, k + 3, largo)) > 0) { k = f + 1; continue }
+          d++; tipo[d] = "C"; par[d] = 0; esub[d] = 1; k += 2; continue
+        }
+        if (t == "D") { if (c == "\"") d--; k++; continue }
+        if (c == Q) { d++; tipo[d] = "S"; k++; continue }
+        if (c == "\"") { d++; tipo[d] = "D"; k++; continue }
+        if (c == "#" && (k == 1 || substr(linea, k - 1, 1) ~ /[ \t;&|(]/)) break
+        if (c == "(") {
+          if (substr(linea, k + 1, 1) == "(" && (f = fin_cuenta(linea, k + 2, largo)) > 0) { k = f + 1; continue }
+          par[d]++; k++; continue
+        }
+        if (c == ")") {
+          if (par[d] > 0) par[d]--
+          else if (esub[d] && d > 1) d--
+          k++; continue
+        }
+        if (c == "<" && substr(linea, k + 1, 1) == "<") {
+          if (substr(linea, k + 2, 1) == "<") { k += 3; continue }
+          k += 2
+          menos = 0
+          if (substr(linea, k, 1) == "-") { menos = 1; k++ }
+          while (k <= largo && substr(linea, k, 1) ~ /[ \t]/) k++
+          if (!match(substr(linea, k, 256), /^[^ \t;&|<>()]+/)) continue
+          w = substr(linea, k, RLENGTH); k += RLENGTH
+          gsub(Q, "", w); gsub(/"/, "", w); gsub(/\\/, "", w)
+          if (w == "") continue
+          n++; palabra[n] = w; tabs[n] = menos
+          continue
+        }
+        k++
+      }
+      if (n > 0) actual = 1
+    }
+    END { if (!listo && d > 1 && sospecha != "") print sospecha }'
+}
+if ! tool_is_ps; then
+  _cmd_c2="$(cmd_c2_suelto "$CMD")"
+  if [[ -n "$_cmd_c2" ]]; then
+    block "CMD-C2" "El heredoc de «${_cmd_c2}» se cerró antes de tiempo: el texto que escribe trae un renglón «${_cmd_c2}», y la consola correría como comandos los renglones que siguen hasta el «${_cmd_c2}» suelto de más abajo." \
+      "Un archivo con comandos que no deben correr (casos de un freno, de un lector de comandos) se escribe con la herramienta de escribir archivos (Write), no por la consola. Si es un comando de verdad, usá una palabra de cierre que no aparezca en el texto."
+  fi
+fi
+
 # --- Escapes de los hooks de git escritos en la línea del comando ------------
 
 # ESC-C1: `TYCON_NEW_NAMES` (el freno de nombres reales en lo que se publica) lo lee el hook de git del `git commit`,
