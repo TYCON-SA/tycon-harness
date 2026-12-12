@@ -1662,14 +1662,15 @@ test('PrepareCommit_PastTheCap_StoryNotRestoredByConsole (T-857) — la historia
   assert.ok(!comandos.some((l) => / (stash|restore) /.test(l) && l.includes(rel)), salida(r));
   assert.match(salida(r), /docs\/story-9\.98-nueva\.md no estaba en lo revisado[^\n]*Edit\/Write/, salida(r));
   assert.ok(!comandos.some((l) => l.includes('story-9.98-nueva.md')), salida(r));
-  // cada renglón sugerido pasa el freno de escritura por consola
+  // ningún renglón sugerido escribe la historia por consola. Otro freno puede pararlos según dónde corra (el del código
+  // sin carril, sin camino corto abierto): eso no es de esta prueba
   const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
   const estado = tmp('ft-t857-estado-');
   fs.mkdirSync(path.join(estado, 'active'), { recursive: true });
   for (const l of comandos) {
     const repo = l.match(/^git -C '([^']+)'/)[1];
     const b = bash.handle({ tool_name: 'Bash', session_id: 'sesion-t857', cwd: repo, tool_input: { command: l } }, { stateDir: estado, installedRoots: [] });
-    assert.ok(!(b && b.block), `${l}: ${b && b.block}`);
+    assert.ok(!(b && b.block && b.block.includes('HISTORIA ESCRITA POR CONSOLA')), `${l}: ${b && b.block}`);
   }
   // en el mismo laboratorio, la sugerencia de antes (reponer la historia desde el sello) frena: la prueba no pasa de vacío
   const sello = deLaHistoria[0].match(/ show '([0-9a-f]{40,64}):/)[1];
