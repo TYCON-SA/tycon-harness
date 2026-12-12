@@ -229,7 +229,7 @@ test('T8 Freno_LoQueCorre_FrenaConSuRegla', { skip: SKIP_WIN }, () => {
 });
 
 test('T9 Freno_LoQueSoloSeNombra_Pasa', { skip: SKIP_WIN }, () => {
-  for (const c of ['git commit -m "explica por qué no usar --no-verify"', "cat > nota.md <<'EOF'\nno usar git push -f origin main\nEOF",
+  for (const c of ['git commit -m "explica por qué no usar --no-verify"', "cat > nota.md <<'EOF'\ngit push -f origin main\nEOF",
     "git commit -m \"$(cat <<'EOF'\nexplica por qué no usar --no-verify y git clean -fdx\nEOF\n)\""]) {
     const r = freno(c);
     assert.strictEqual(r.status, 0, `${c}\n${r.stderr}`);
@@ -247,16 +247,37 @@ test('T10 Freno_PowerShellYLaDuda_JuzganLoDeHoy', { skip: SKIP_WIN }, () => {
   assert.match(d.stderr, /\[GIT-C2\]/);
 });
 
-// Límite conocido, parche local: el renglón de texto que ARRANCA con un git que frena sigue frenando como hoy (caso del
-// banco block-heredoc-cuya-linea-arranca-con-un-force-push). Falso positivo sabido; se afloja con firma del dueño.
-test('T15 RenglonDeTextoQueArrancaConUnGitQueFrena_FrenaComoHoy_HastaLaFirma', { skip: process.platform === 'win32' && 'el freno es un guion de bash' }, () => {
+// El renglón de texto que ARRANCA con un git que frena es texto, no corre: pasa (caso del banco
+// block-heredoc-cuya-linea-arranca-con-un-force-push, must-not-block).
+test('T15 RenglonDeTextoQueArrancaConUnGitQueFrena_Pasa', { skip: process.platform === 'win32' && 'el freno es un guion de bash' }, () => {
   const c = "cat > nota.md <<'EOF'\ngit push -f origin main\nEOF";
   assert.deepStrictEqual(reglas(c), []);
-  assert.ok(decidir(c, { cwd: CWD, home: HOME }).dudas.some((d) => /firma del dueño/.test(d)));
+  assert.deepStrictEqual(decidir(c, { cwd: CWD, home: HOME }).dudas, []);
   const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command: c }, session_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', cwd: CWD });
+  const r = spawnSync('bash', [GUARD], { input, encoding: 'utf8', timeout: 60000, env: casa.env });
+  assert.strictEqual(r.status, 0, r.stderr);
+  // el mismo push, leído por un shell, sigue frenando
+  assert.ok(reglas("bash <<'EOF'\ngit push -f origin main\nEOF").includes('GIT-C1'));
+});
+
+// Sólo pasa el heredoc que escribe a un archivo un `cat` o un `tee` solos. Si el texto lo lee algo que puede correrlo
+// (un shell detrás de otra cosa, una sustitución, `parallel`, `make -f -`), el renglón que arranca con un git que frena
+// es duda y el freno lo frena.
+test('T16 RenglonDeTextoQueLeeAlgoQuePuedeCorrerlo_EsDuda_YFrena', { skip: process.platform === 'win32' && 'el freno es un guion de bash' }, () => {
+  const B = "\ngit push -f origin main\nEOF";
+  for (const c of ["bash -c 'bash' <<'EOF'" + B, "eval bash <<'EOF'" + B, "{ bash; } <<'EOF'" + B, "( bash ) <<'EOF'" + B,
+    "source /dev/fd/0 <<'EOF'" + B, "tee >(bash) <<'EOF'" + B, "cat > >(bash) <<'EOF'" + B, "parallel <<'EOF'" + B,
+    "op run -- bash <<'EOF'" + B, "make -f - <<'EOF'\nall:\n\tgit push -f origin main\nEOF",
+    "cat > nota.sh <<'EOF'" + B + "\nbash nota.sh", "cat > nota.md <<EOF" + B, "cat <<'EOF' | bash" + B]) {
+    const d = decidir(c, { cwd: CWD, home: HOME });
+    assert.ok(d.frena.includes('GIT-C1') || d.dudas.some((x) => /renglón de texto/.test(x)), c);
+  }
+  for (const c of ["cat <<'EOF' > nota.md" + B, "cat >> nota.md <<'EOF'" + B, "tee nota.md <<'EOF'" + B,
+    "tee -a nota.md <<'EOF'" + B + "\n", "tee nota.md > /dev/null <<'EOF'" + B]) {
+    assert.deepStrictEqual(decidir(c, { cwd: CWD, home: HOME }).dudas, [], c);
+  }
+  const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command: "{ bash; } <<'EOF'" + B }, session_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', cwd: CWD });
   const r = spawnSync('bash', [GUARD], { input, encoding: 'utf8', timeout: 60000, env: casa.env });
   assert.strictEqual(r.status, 2, r.stderr);
   assert.match(r.stderr, /\[GIT-C1\]/);
-  // a mitad de renglón no es comando para ninguna de las dos lecturas
-  assert.deepStrictEqual(decidir("cat > nota.md <<'EOF'\nno usar git push -f origin main\nEOF", { cwd: CWD, home: HOME }).dudas, []);
 });
