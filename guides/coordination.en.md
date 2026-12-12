@@ -968,9 +968,9 @@ and asks for no reviewers; a high-risk path the branch changed still does.
 
 **The CI red of an already-reviewed pull request has its own short path.** When the build wait (`marker.js clear` launches
 it) reports "red", the fix does not open another run: the pull request's session runs `marker.js adhoc set --ci-red
-<request> --check "<the check that failed>" --reason "<what it fixes>" --data sin-cambio --file <path>`, with the
-signature `adhoc-lane:ci-rojo`. The owner approves it, or you do if the profile has it in `delegated_signing`; by
-delegation the owner gets one line with the request, the check and the files. It opens only on that session's red pull
+<request> --check "<the check that failed>" --reason "<what it fixes>" --data sin-cambio --file <path>`, with no
+signature: the CI judges it again. Asked for another session (`--for-session`), it asks for the `adhoc-lane:ci-rojo`
+signature: a person approves it, or you do if the profile has it in `delegated_signing`. It opens only on that session's red pull
 request, with the tip at the commit that went red, up to 3 files of the request's repo (tests included), without the
 sensitive files, without the repo's build or its `.tycon/` folder, without any high-risk path (the same list that stops the
 delegation: migrations and `.sql`, keys, authorization, payments, production, installer and hooks; not even with a
@@ -1177,7 +1177,7 @@ session's) or from their terminal (`marker.js resume-autonomy --terminal --for-s
 permit). The decision is taken by the stopped session itself with
 `marker.js resume-autonomy`: the message the coordinator sends it only wakes it up, and if the command exits 1 the
 session stays stopped. A "No" (`owner-reject`) is recorded and the session does not ask again on its own for that stop;
-only `resume-autonomy --ask-again` asks again. While it is stopped, neither `set-autonomous true`, nor `set` with another
+only `resume-autonomy --ask-again` asks again. After a «No», the coordinator no longer resumes it by delegation: a person decides, with their click or terminal. While it is stopped, neither `set-autonomous true`, nor `set` with another
 story, nor closing it without a signature, nor clearing it from another session are ways out. The panic button
 (`STOP_AUTONOMY`) leaves no row: a person lifts it by hand.
 

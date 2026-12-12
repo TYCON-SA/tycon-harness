@@ -944,9 +944,9 @@ propio pedido y no pide revisores; lo de riesgo alto que la rama cambió, sí.
 
 **El rojo de CI de un pedido ya revisado tiene su propio camino corto.** Cuando la espera de la compilación (la lanza
 `marker.js clear`) avisa «en rojo», el arreglo no abre otra ejecución: la sesión del pedido corre `marker.js adhoc set
---ci-red <pedido> --check "<el control que falló>" --reason "<qué se arregla>" --data sin-cambio --file <ruta>`, con la
-firma `adhoc-lane:ci-rojo`. La aprueba el dueño, o vos si el perfil la tiene en `delegated_signing`; por delegación le
-llega al dueño una línea con el pedido, el control y los archivos. Abre sólo sobre el pedido en rojo de esa sesión, con
+--ci-red <pedido> --check "<el control que falló>" --reason "<qué se arregla>" --data sin-cambio --file <ruta>`, sin
+firma: la CI lo vuelve a juzgar. Pedido para otra sesión (`--for-session`), pide la firma `adhoc-lane:ci-rojo`: la
+aprueba una persona, o vos si el perfil la tiene en `delegated_signing`. Abre sólo sobre el pedido en rojo de esa sesión, con
 la punta en el commit que dio rojo, hasta 3 archivos del repo del pedido (pruebas incluidas), sin lo sensible, sin la
 compilación ni la carpeta `.tycon/` del repo, sin ninguna ruta de riesgo alto (la misma lista que frena la delegación:
 migraciones y `.sql`, claves, autorización, pagos, producción, instalador y ganchos; ni con el click de una persona: va
@@ -1162,7 +1162,8 @@ defecto, y el perfil la vuelve sólo del dueño con `approvals.owner_only`. Si n
 otro, y lo contesta una persona con su click (en la pestaña de la coordinadora o en la de la sesión) o desde su
 terminal (`marker.js resume-autonomy --terminal --for-session <sesión>`, que deja un permiso). La decisión la toma la sesión detenida con `marker.js resume-autonomy`: el mensaje que la
 coordinadora le manda sólo la despierta, y si el comando sale 1 la sesión sigue detenida. Un «No» (`owner-reject`) queda
-anotado y la sesión no vuelve a preguntar sola por esa detención; sólo `resume-autonomy --ask-again` la pide de nuevo.
+anotado y la sesión no vuelve a preguntar sola por esa detención; sólo `resume-autonomy --ask-again` la pide de nuevo. Después
+de un «No», la coordinadora ya no la retoma por delegación: la decide una persona, con su click o su terminal.
 Mientras está detenida, ni `set-autonomous true`, ni `set` con otra historia, ni cerrarla sin firma, ni borrarla desde
 otra sesión son salidas. El botón de pánico (`STOP_AUTONOMY`) no deja renglón: lo levanta una persona a mano.
 
