@@ -747,6 +747,10 @@ tres vueltas seguidas sin coordinadora confirmada y viva. `pr-keeper.js status` 
   rojo o con su análisis de CodeQL en rojo (una alerta de seguridad o un hallazgo de calidad nuevo). Cada aviso dice qué hacer y sale una vez por pedido, causa
   y punta. Llega en el turno de la coordinadora, de a 20; lo que no entró sale en el turno siguiente. Las caídas de la
   cola y los listos sin encolar siguen saliendo como antes.
+- **Un pedido con la rama en otra máquina lo avisa la otra.** Si es de la misma persona y su rama no está en el clon de
+  esta máquina, acá no se avisa ni se arregla (T-887). Si en dos horas sigue en la misma punta, se avisa acá y se aclara que la rama no
+  está: pudo borrarse, o la otra máquina estar apagada. Sin poder saberlo, se avisa. Con un cuidador designado para la
+  organización no hay otro que lo diga: lo avisa él enseguida, con la misma aclaración.
 - **Lo que no pudo leer también se avisa.** Una vuelta sin lectura nueva no da por visto ningún pedido, y un repo que
   no se pudo leer se nombra. Callar se leería como «no hay nada».
 - **No encola ni mezcla.** Conserva el re-encolado de siempre: vuelve a la cola, una vez por punta, un pedido que ya
