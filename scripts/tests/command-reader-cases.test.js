@@ -62,11 +62,14 @@ function revisar(caso) {
   const corridos = r.corridos.map(lugar);
   for (const e of caso.correArchivo || []) assert.ok(corridos.includes(e), `tendría que correr el archivo ${e}: ${mostrar()}`);
   for (const t of caso.texto || []) assert.ok(r.textos.includes(t), `«${t}» es texto: ${mostrar()}`);
+  // la marca interna de «no sé» no sale nunca como texto ni como lo escrito
+  assert.ok(!r.textos.some((t) => t.includes("\u0001")) && !r.escrituras.some((e) => typeof e.texto === "string" && e.texto.includes("\u0001")), `la marca de «no sé» salió como texto: ${mostrar()}`);
   for (const [desde, hasta] of caso.copias || []) {
     assert.ok(r.copias.some((c) => c.desde.some((d) => lugar(d) === desde) && lugar(c.hasta) === hasta), `copia de ${desde} a ${hasta}: ${JSON.stringify(r.copias)}`);
   }
   // siempre: lo escrito y corrido es exactamente lo de la tabla (sin el campo, nada)
   assert.deepStrictEqual(r.escritoYCorrido.map(lugar).sort(), [...(caso.escritoYCorrido || [])].sort(), `lo escrito y corrido: ${mostrar()}`);
+  if (caso.etapas) assert.deepStrictEqual(r.etapasPorTuberia.map((e) => e.texto.trim()), caso.etapas, "las etapas que reciben por la tubería");
   if (caso.duda === true) assert.ok(r.dudas.length > 0, `tendría que decir que no pudo leer algo: ${mostrar()}`);
   if (caso.duda === false) assert.deepStrictEqual(r.dudas, [], 'no tendría que dudar');
 }
