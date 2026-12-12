@@ -1037,3 +1037,16 @@ test('T43 Formas_QuintaRevision_LectorComun @U1c', () => {
     String.raw`ssh h bash <<< "cd x; rm -rf $S/*"`,
   ]) assert.strictEqual(forma(c), null, c);
 });
+
+// U1c, sexta revisión de Fable: una opción de ssh pegada a su valor (`-lbob`) no se come el host, y el `--` entre el `-c`
+// y el texto no corta la relectura.
+test('T44 Formas_SextaRevision_LectorComun @U1c', () => {
+  const tmpdir = TMP;
+  const forma = (c) => (B.formaQuePidePermiso(c, { tmpdir }) || {}).forma || null;
+  for (const [c, f] of [
+    [String.raw`ssh -lbob h "rm -rf $S/*"`, 'variable-con-comodin'],
+    [String.raw`ssh -Jjump -tp 22 h "rm -rf $S/*"`, 'variable-con-comodin'],
+    [String.raw`bash -c -- "cd x; rm -rf $S/*"`, 'variable-con-comodin'],
+    [String.raw`bash -c -- "cd $D && make"; rm -f a`, 'bash-c-armado'],
+  ]) assert.strictEqual(forma(c), f, c);
+});
