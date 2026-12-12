@@ -247,6 +247,25 @@ function volver(ctx, previo) {
 const LANZAN = { xargs: 'xargs' };
 // (tampoco lo que un shell lee de su entrada: es una duda)
 const ADENTRO_DE_OTRO = new Set(['find -exec', 'watch', 'su -c', 'trap', 'entrada', 'heredoc']);
+// los envoltorios que corren el programa en otra carpeta (`env -C dir`, `sudo -D dir`, `chroot dir`): como hoy, la carpeta
+// de lo que corre no es la del shell y el comando queda opaco
+const CAMBIAN_LA_CARPETA = { env: ['-C', '--chdir'], sudo: ['-D', '--chdir'], doas: [], chroot: null };
+const corrioEnOtraCarpeta = (c) => {
+  const crudas = Array.isArray(c.crudas) ? c.crudas : [];
+  const delante = crudas.slice(0, Math.max(0, crudas.length - (c.palabras || []).length)).map((w) => sinComillas(String(w)));
+  let prog = null;
+  for (const x of delante) {
+    const nombre = normal(x);
+    if (Object.prototype.hasOwnProperty.call(CAMBIAN_LA_CARPETA, nombre) && !x.startsWith('-')) {
+      prog = nombre;
+      if (CAMBIAN_LA_CARPETA[nombre] === null) return true;
+      continue;
+    }
+    const opciones = prog ? CAMBIAN_LA_CARPETA[prog] || [] : [];
+    if (opciones.some((o) => x === o || x.startsWith(`${o}=`) || (!o.startsWith('--') && (x.startsWith(o) || (/^-[A-Za-z]+$/.test(x) && x.includes(o.slice(1))))))) return true;
+  }
+  return false;
+};
 // las redirecciones que escriben (`>`, `>>`, `&>`, `2>`): las demás escrituras del lector son de un programa
 const POR_REDIRECCION = /^[&\d]*[<>]/;
 // la definición de una función (`f() {`, `function f`) al comienzo de un comando, fuera de comillas
@@ -546,7 +565,7 @@ function porComando(command, cuerpo, depth = 0, ctx = nuevoCtx([process.cwd()], 
     if (programaVariable(ps[0]) || rutaSinBarras(ps[0]) || /\s/.test(nombre) || (!['[', '[['].includes(ps[0]) && /[*?[{]/.test(ps[0]))) dudar();
     const del = copiar(sh);
     for (const a of asign) anotarVariable(del, a, true);
-    cuerpo(ps, cmd, { dirs: sh.dirs, cdOpaco: sh.cdOpaco, vars: del.vars, xargs: c.via === 'xargs', archivos, dudar, home: ctx.home });
+    cuerpo(ps, cmd, { dirs: sh.dirs, cdOpaco: sh.cdOpaco || corrioEnOtraCarpeta(c), vars: del.vars, xargs: c.via === 'xargs', archivos, dudar, home: ctx.home });
   }
   if (pendientes.length) dudar();
 }

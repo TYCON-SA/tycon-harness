@@ -124,3 +124,23 @@ test('FrenoLectorComun_LoQueHoyFrenaDeMas — se lee bien y no es una duda', (t)
     assert.deepStrictEqual({ cs: r.cs, dudas: r.dudas }, { cs: [], dudas: [] }, `«${cmd}» no guarda ni es una duda`);
   }
 });
+
+// 🔴 Falla con: un envoltorio que corre el programa en otra carpeta leído en la del shell (el push de otro repo decidido
+// sobre la rama de este), el `-c` de `flock` antes del candado sin leer, el `)` de un comentario que cierra una
+// sustitución, o un `#` pegado a la comilla invertida que cierra leído como comentario (lo que sigue, sin leer).
+test('FrenoLectorComun_LoQueNoPuedeDejarPasar — otra carpeta, flock -c, comentarios', (t) => {
+  const { aca, leer } = lab(t);
+  for (const cmd of ['env -C /x git push', 'env --chdir=/x git push', 'env -C/x git push', 'sudo -D /x git push',
+    'sudo --chdir /x git push', 'chroot /x git push', 'env -C /x git commit -m x']) {
+    assert.deepStrictEqual(leer(cmd).cs.map((c) => c.tipo), ['opaco'], `«${cmd}» corre en otra carpeta: opaco`);
+  }
+  assert.deepStrictEqual(tipos(leer('env A=1 git push')), [`push@${aca}`], 'una asignación no cambia la carpeta');
+  for (const cmd of ["flock -c 'git push' /tmp/l", "flock -n -c 'git push' /tmp/l", "flock -w 5 -c 'git push' /tmp/l",
+    "flock --command='git push' /tmp/l", "flock -nc 'git push' /tmp/l", "flock /tmp/l -c 'git push'"]) {
+    assert.ok(leer(cmd).cs.some((c) => c.tipo === 'push'), `«${cmd}» empuja`);
+  }
+  assert.deepStrictEqual(tipos(leer('echo "$(# nota )\ngit push)"')), [`push@${aca}`]);
+  assert.deepStrictEqual(tipos(leer('echo `echo a`#x; git push')), [`push@${aca}`]);
+  assert.deepStrictEqual(tipos(leer('git commit -m `echo a`#x; git push')), [`commit@${aca}`, `push@${aca}`]);
+  assert.deepStrictEqual(tipos(leer('echo `# nota`; git push')), [`push@${aca}`]);
+});

@@ -439,6 +439,13 @@ function mapaDeCierres(s) {
       && /^(?:[A-Za-z_]\w*|\d+|[@*#?$!-])(?:\[[^\]]*\])?:?[-=+?]/.test(s.slice(arriba.i + 1, j)));
     if (!enParamDeDobles && (c === "'" || (c === '$' && s[j + 1] === "'"))) { j = finDeComillas(s, j) - 1; continue; }
     if (c === '"') { pila.push({ t: '"' }); continue; }
+    // un comentario (`#` al empezar una palabra) llega al fin del renglón: su `)` no cierra nada. Sin esto, en
+    // `"$(# nota )⏎git push)"` la sustitución cerraba en el `)` del comentario y el empuje quedaba como texto
+    if (c === '#' && tope !== '`' && !(arriba && arriba.param) && (j === 0 || /[\s;&|(]/.test(s[j - 1]))) {
+      const fin = s.indexOf('\n', j);
+      j = (fin < 0 ? s.length : fin) - 1;
+      continue;
+    }
     // 🔴 los patrones de un `case`: su `)` no cierra nada. Sin esto, en `"$(case a in a) echo x;; esac; rm …)"` la
     // sustitución cerraba en el `)` del patrón y el resto quedaba como texto que nadie juzgaba (8.14 #33)
     // cada contexto de comando lleva sus `case` abiertos: 'subject' (antes del `in`), 'pattern' o 'body'
@@ -2001,8 +2008,9 @@ function posicionesFueraDeComillas(texto) {
     if (c === '\\') { fuera[i + 1] = false; i++; continue; }
     if (c === '`') { invertidas = !invertidas; continue; }
     // un comentario (`#` al empezar una palabra) llega hasta el fin del renglón: una comilla adentro no abre nada. Adentro
-    // de comillas invertidas termina en la que cierra: `echo \`a # x\`; git commit` corre el commit
-    if (c === '#' && (i === 0 || /[\s;&|()`]/.test(s[i - 1]))) {
+    // de comillas invertidas termina en la que cierra: `echo \`a # x\`; git commit` corre el commit. Pegado a la comilla
+    // invertida que abre empieza una palabra; pegado a la que cierra es parte de la palabra (`echo \`a\`#x; git push`)
+    if (c === '#' && (i === 0 || /[\s;&|()]/.test(s[i - 1]) || (s[i - 1] === '`' && invertidas))) {
       while (i < s.length && s[i] !== '\n' && !(invertidas && s[i] === '`')) { fuera[i] = false; comentario[i] = true; i++; }
       i--;
       continue;
@@ -2326,6 +2334,19 @@ function sinEnvoltorios(palabras, crudas) {
     if (prog === 'chroot') {
       const raiz = primerArgumento(w, 1, conValor);
       if (raiz && !primerArgumento(w, raiz.n + 1, conValor)) return ['sh'];
+    }
+    // `flock -c 'texto' candado` (o `-nc`, `--command=texto`): las opciones van antes o después del candado, y el texto de
+    // `-c` va a un shell igual
+    if (prog === 'flock') {
+      let texto;
+      for (let n = 1; n < w.length && w[n] !== '--' && texto === undefined; n++) {
+        const x = w[n];
+        if (x === null || !/^-/.test(x)) continue;
+        if (/^--command=/.test(x)) texto = x.slice('--command='.length);
+        else if (x === '--command' || /^-[A-Za-z]*c$/.test(x)) texto = n + 1 < w.length ? w[n + 1] : null;
+        else if (conValor.has(x)) n++;
+      }
+      if (texto !== undefined) { w = ['sh', '-c', texto]; crudas = null; continue; }
     }
     let i = 1;
     while (i < w.length && w[i] !== null && /^-/.test(w[i]) && w[i] !== '--') {

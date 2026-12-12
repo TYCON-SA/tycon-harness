@@ -173,4 +173,20 @@ test('LectorComun_ComentarioEnComillasInvertidas — termina en la comilla que c
   assert.ok(r.comandos.some((c) => c.programa === 'git' && c.via === 'directo'), JSON.stringify(r.comandos.map((c) => c.programa)));
   const s = P.leerComando('echo hi # `x`; git status', { cwd: CARPETA, home: CASA });
   assert.ok(!s.comandos.some((c) => c.programa === 'git'), 'arriba, el comentario llega al fin del renglón');
+  // pegado a la comilla invertida que cierra, `#` es parte de la palabra: no comenta
+  const u = P.leerComando('echo `echo a`#x; git status', { cwd: CARPETA, home: CASA });
+  assert.ok(u.comandos.some((c) => c.programa === 'git' && c.via === 'directo'), JSON.stringify(u.comandos.map((c) => c.programa)));
+});
+
+test('LectorComun_ParentesisEnUnComentario — el `)` de un comentario no cierra la sustitución', () => {
+  const r = P.leerComando('echo "$(# nota )\ngit status)"', { cwd: CARPETA, home: CASA });
+  assert.ok(r.comandos.some((c) => c.programa === 'git' && c.via === 'sustitucion'), JSON.stringify(r.comandos.map((c) => [c.via, c.programa])));
+});
+
+test('LectorComun_FlockConElTextoAntesDelCandado — `flock -c texto candado` corre el texto en un shell', () => {
+  for (const cmd of ["flock -c 'git status' /tmp/l", "flock -n -c 'git status' /tmp/l", "flock -w 5 -c 'git status' /tmp/l",
+    "flock --command='git status' /tmp/l", "flock /tmp/l -c 'git status'"]) {
+    const r = P.leerComando(cmd, { cwd: CARPETA, home: CASA });
+    assert.ok(r.comandos.some((c) => c.programa === 'git'), `«${cmd}»: ${JSON.stringify(r.comandos.map((c) => c.programa))}`);
+  }
 });
