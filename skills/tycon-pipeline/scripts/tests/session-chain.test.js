@@ -240,9 +240,12 @@ test('T7e AdoptSession_SinCoordinadora_AnotaLaSucesora (T-880)', () => {
 // decisión es que lo adopte la sucesora que ella nombra
 test('T7f SucesoraQueAdopta_ConCoordinadora_SoloLaNombrada (T-880)', () => {
   const adhoc = require(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'));
-  const d = { de: 'vieja', a: 'nueva', nombradaPor: 'coord' };
-  assert.deepStrictEqual(adhoc.sucesoraQueAdopta({ coord: { sid: null }, designacion: null, propio: 'nueva', viejo: 'vieja' }), { designacion: null }, 'sin coordinadora, adopta sola');
-  assert.deepStrictEqual(adhoc.sucesoraQueAdopta({ coord: { sid: 'coord' }, designacion: d, propio: 'nueva', viejo: 'vieja' }), { designacion: d });
+  const d = { de: 'vieja', a: 'nueva', nombradaPor: 'coord', firma: '2026-12-12T10:00:00.000Z' };
+  const carril = { firmadaEn: '2026-12-12T10:00:00.000Z' };
+  assert.deepStrictEqual(adhoc.sucesoraQueAdopta({ coord: { sid: null }, designacion: null, propio: 'nueva', viejo: 'vieja', carril }), { designacion: null }, 'sin coordinadora, adopta sola');
+  assert.deepStrictEqual(adhoc.sucesoraQueAdopta({ coord: { sid: 'coord' }, designacion: d, propio: 'nueva', viejo: 'vieja', carril }), { designacion: d });
+  assert.ok(adhoc.sucesoraQueAdopta({ coord: { sid: 'coord' }, designacion: d, propio: 'nueva', viejo: 'vieja', carril: { firmadaEn: '2026-12-12T11:00:00.000Z' } }).motivo,
+    'otro carril de la misma sesión, con otra firma, pide otra designación');
   for (const [que, o] of [
     ['sin designación', { coord: { sid: 'coord' }, designacion: null, propio: 'nueva', viejo: 'vieja' }],
     ['nombró a otra', { coord: { sid: 'coord' }, designacion: { ...d, a: 'otra' }, propio: 'nueva', viejo: 'vieja' }],
@@ -260,6 +263,17 @@ test('T7g AdhocSuccessor_SinSerLaCoordinadora_NoNombra (T-880)', () => {
   assert.ok(!fs.existsSync(path.join(C.estado, 'adhoc-successors')), 'no anotó nada');
   const mal = C.marker('s-880n-b', ['adhoc', 'successor', '{"de":"s-880n-a"}']);
   assert.strictEqual(mal.status, 2, salida(mal));
+});
+
+// una designación que quedó de antes no sirve para otra adopción: la adopción sin coordinadora también la borra
+test('T7h AdoptSession_SinCoordinadora_BorraLaDesignacionVieja (T-880)', () => {
+  const C = conCamino('s-880d-a');
+  const f = path.join(C.estado, 'adhoc-successors', 's-880d-a.json');
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, JSON.stringify({ de: 's-880d-a', a: 'otra', nombradaPor: 'coord', firma: 'x' }));
+  const r = C.marker('s-880d-b', ['adhoc', 'adopt', 's-880d-a']);
+  assert.strictEqual(r.status, 0, salida(r));
+  assert.ok(!fs.existsSync(f), 'la designación vieja no queda');
 });
 
 // ── T-756: la carpeta del carril ─────────────────────────────────────────────────────────────────────────────────────

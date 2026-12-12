@@ -3588,9 +3588,18 @@ function fijarDestino({ r, propia, necesitaMarcador = false, leerMarcador, casa,
  * Quién firmó, para la constancia del guion, a partir de lo que devolvió `exigir`: por la delegación del perfil firmó
  * la coordinadora (la sesión del evento) en nombre de `persona`; por la ventana o por la terminal, la persona.
  */
-/** La coordinadora confirmada y viva de la máquina (signature-list.js `coordinadoraViva`), o null. Puede tirar. */
+/**
+ * La coordinadora confirmada de la máquina y si vive, para quien no puede tomar «sin dato» como «no hay»: `{ sid }` con
+ * la viva, `{ sid: null }` si no hay una confirmada o la confirmada terminó, `{ error }` si no se sabe si vive. Puede tirar.
+ */
 function coordinadoraVivaDe(casa) {
-  return require('./signature-list.js').coordinadoraViva(casa);
+  const L = require('./signature-list.js');
+  const c = require('./owner-approvals.js').coordinadoraConfirmada(casa);
+  if (!c) return { sid: null };
+  const v = L.vive(L.sesiones(casa), c);
+  if (v === true) return { sid: c };
+  if (v === false) return { sid: null };
+  return { error: `no se sabe si la coordinadora ${c} sigue viva` };
 }
 
 function quienFirmo({ via, sesion, automatica } = {}, persona) {
