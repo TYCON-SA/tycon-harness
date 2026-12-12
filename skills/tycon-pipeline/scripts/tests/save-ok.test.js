@@ -1099,3 +1099,101 @@ test('SaveOk_NoCompanionOrMissing_AsToday @story-8.277 @ac-14 @ac-15: sin herman
   assert.match(r.motivo, /falta scripts\/x\.js/);
   assert.strictEqual(p.uso().dir, pub);
 });
+
+// Caso (T-866): la foto del pedido saca la historia de la corrida, los informes de su guía y su estado del sprint por su
+// ruta exacta, también en una carpeta oculta (`.specs/`). La lista que guarda la foto se valida al compararla, y la
+// coordinadora da el ok por delegación con la historia pasada a review después de preparar.
+// 🔴 Falla con: un `storyPath` que no es una historia (las instrucciones de un agente, código) que sale de la foto; una
+// ruta de código agregada a la lista guardada que deja de contar; o el ok por delegación que no sale con la historia en
+// review, o que sale con el código cambiado.
+const HISTORIA_OCULTA = '.specs/x/stories/R-1-algo.md';
+const TEXTO_DE_LA_HISTORIA = '---\nstory: "R-1"\nstatus: in-progress\n---\n# R-1\n';
+test('PapeleoDeLaHistoria_SoloUnaHistoriaDeVerdad_YLaListaSeValida (T-866)', (t) => {
+  const a = repo(t, { 'LEEME.md': 'hola\n', [HISTORIA_OCULTA]: TEXTO_DE_LA_HISTORIA, '.specs/x/stories/sprint-status.yaml': 'r-1: in-progress\n',
+    'CLAUDE.md': '# instrucciones\n', 'src/x.js': 'module.exports = 1;\n' });
+  const p = SO.papeleoDeLaHistoria(a, path.join(a, HISTORIA_OCULTA));
+  assert.strictEqual(p.historia, HISTORIA_OCULTA);
+  assert.deepStrictEqual(p.qa, ['pasos', 'legibilidad', 'legibilidad-ui'].map((n) => `.specs/x/qa/R-1-${n}.md`));
+  assert.strictEqual(p.sprint, '.specs/x/stories/sprint-status.yaml');
+  // lo que no es una historia, o vive en otro repo, no sale
+  for (const otra of [path.join(a, 'CLAUDE.md'), path.join(a, 'src', 'x.js'), path.join(os.tmpdir(), 'otra', 'story-1.md')]) {
+    assert.deepStrictEqual(SO.sinLaHistoriaEn(a, otra), [], otra);
+  }
+  // la lista guardada se valida: lo que no es de la historia vuelve a contar
+  const lista = SO.sinLaHistoriaEn(a, path.join(a, HISTORIA_OCULTA));
+  assert.deepStrictEqual(SO.comoLaFoto({ repo: a, sinLaHistoria: lista }).sinLaHistoria, lista);
+  assert.deepStrictEqual(SO.comoLaFoto({ repo: a, sinLaHistoria: [...lista, 'src/x.js', '.claude/qa/R-1-pasos.md', '../R-1-pasos.md'] }).sinLaHistoria, lista);
+  assert.deepStrictEqual(SO.comoLaFoto({ repo: a, sinLaHistoria: ['CLAUDE.md', 'src/x.js'] }).sinLaHistoria, []);
+  assert.deepStrictEqual(SO.comoLaFoto({ repo: a }).sinLaHistoria, [], 'una foto de antes compara como entonces');
+});
+
+test('Delegada_HistoriaOcultaEnReview_FirmaYElCodigoNo (T-866)', (t) => {
+  const a = repo(t, { 'LEEME.md': 'hola\n', [HISTORIA_OCULTA]: TEXTO_DE_LA_HISTORIA });
+  escribir(a, 'LEEME.md', 'cambiado\n');
+  const story = path.join(a, HISTORIA_OCULTA);
+  const marker = corridaLimpia([a], { storyPath: story, prepareCommitHuellas: SO.huellas([a], { story }) });
+  assert.deepStrictEqual(marker.prepareCommitHuellas[0].sinLaHistoria, SO.sinLaHistoriaEn(a, story));
+  // el cierre la pasa a review y «Probar en vivo» deja su guía: no es un cambio
+  escribir(a, HISTORIA_OCULTA, TEXTO_DE_LA_HISTORIA.replace('in-progress', 'review'));
+  escribir(a, '.specs/x/qa/R-1-pasos.md', '# pasos\n');
+  const r = porDelegacion(marker, { repos: [a] });
+  assert.strictEqual(r.codigo, 0, r.motivo);
+  // el ok de guardar se toma con la misma regla: pasar la historia a done después del ok no lo vence
+  const ok = SO.constancia({ marker, via: 'ventana', previo: r, ahora: DESPUES });
+  assert.deepStrictEqual(ok.huellas[0].sinLaHistoria, SO.sinLaHistoriaEn(a, story));
+  escribir(a, HISTORIA_OCULTA, TEXTO_DE_LA_HISTORIA.replace('in-progress', 'done'));
+  const v = SO.vigente({ saveOk: ok });
+  assert.ok(v.ok, v.motivo);
+  // el código cambiado después de preparar, sí
+  escribir(a, 'LEEME.md', 'después de preparar\n');
+  assert.match(porDelegacion(marker, { repos: [a] }).motivo || '', /cambió después de preparar/);
+  assert.match(SO.vigente({ saveOk: ok }).motivo || '', /cambió después del ok/);
+});
+
+// Caso (segundo pase del P8, hallazgo confirmado): una corrida abierta antes de esta regla tiene la foto del pedido sin
+// `sinLaHistoria` (con la historia adentro). El ok por delegación ahora mide sin la historia, y `limpia` decía «cambió»
+// sin que nada cambiara.
+// 🔴 Falla con: el ok por delegación que no sale con una foto vieja y nada cambiado, o que sale con el código cambiado.
+test('Delegada_FotoDeAntesDeLaRegla_ComparaConSuRegla (segundo pase del P8)', (t) => {
+  const a = repo(t, { 'LEEME.md': 'hola\n', [HISTORIA_OCULTA]: TEXTO_DE_LA_HISTORIA });
+  escribir(a, 'LEEME.md', 'cambiado\n');
+  const story = path.join(a, HISTORIA_OCULTA);
+  // la foto de antes: sin la historia de la corrida afuera
+  const marker = corridaLimpia([a], { storyPath: story, prepareCommitHuellas: SO.huellas([a]) });
+  assert.strictEqual(marker.prepareCommitHuellas[0].sinLaHistoria, undefined);
+  const r = porDelegacion(marker, { repos: [a] });
+  assert.strictEqual(r.codigo, 0, r.motivo);
+  escribir(a, 'LEEME.md', 'después de preparar\n');
+  assert.match(porDelegacion(marker, { repos: [a] }).motivo || '', /cambió después de preparar/);
+});
+
+// Caso (tercer pase del P8, hallazgo confirmado): con el número de la historia repetido y una carpeta qa de antes, la
+// validación de la lista buscaba la carpeta qa con una sola clave y elegía otra: los informes volvían a contar.
+// 🔴 Falla con: `comoLaFoto` distinta de la lista que tomó la foto.
+test('ComoLaFoto_NumeroRepetidoYQaDeAntes_MismaLista (tercer pase del P8)', (t) => {
+  const historia = '---\nstory: "1.1"\nstatus: ready-for-dev\n---\n# 1.1\n';
+  const a = repo(t, { 'LEEME.md': 'hola\n', 'specs/story-1-1.md': historia, 'specs/x/story-1-1.md': historia, 'qa/1.1-guia-qa.html': '<p>de antes</p>\n' });
+  fs.mkdirSync(path.join(a, 'specs', 'qa'), { recursive: true });
+  const lista = SO.sinLaHistoriaEn(a, path.join(a, 'specs', 'story-1-1.md'));
+  assert.strictEqual(lista.length, 4, JSON.stringify(lista));
+  assert.deepStrictEqual(SO.comoLaFoto({ repo: a, sinLaHistoria: lista }).sinLaHistoria, lista);
+});
+
+// Caso (pase del P8, hallazgo confirmado): con `storyPath` relativa, el ok la resolvía desde la carpeta del comando y la
+// foto del pedido desde el repo de la corrida: el ok salía con la historia adentro y vencía al pasarla a review.
+// 🔴 Falla con: el ok sin `sinLaHistoria` cuando el comando corre desde otra carpeta.
+test('ApproveSave_HistoriaRelativa_DesdeOtraCarpeta_ComoLaFoto (pase del P8)', (t) => {
+  const a = repo(t, { 'LEEME.md': 'hola\n', [HISTORIA_OCULTA]: TEXTO_DE_LA_HISTORIA });
+  const marker = corridaLimpia([a], { storyPath: HISTORIA_OCULTA });
+  const antes = process.cwd();
+  const otra = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'save-ok-otra-')));
+  t.after(() => { process.chdir(antes); fs.rmSync(otra, { recursive: true, force: true }); });
+  process.chdir(otra);
+  const r = SO.antesDeFirmar({ via: 'ventana', marker, repos: [a] });
+  assert.strictEqual(r.codigo, 0, r.motivo);
+  assert.deepStrictEqual(r.huellas[0].sinLaHistoria, SO.sinLaHistoriaEn(a, path.join(a, HISTORIA_OCULTA)));
+  const ok = SO.constancia({ marker, via: 'ventana', previo: r, ahora: DESPUES });
+  escribir(a, HISTORIA_OCULTA, TEXTO_DE_LA_HISTORIA.replace('in-progress', 'review'));
+  const v = SO.vigente({ saveOk: ok });
+  assert.ok(v.ok, v.motivo);
+});

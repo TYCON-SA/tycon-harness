@@ -82,17 +82,33 @@ test('T9 SensitiveParity_CIyFrenoLocal_MismaDecision @story-8.347 @ac-9: la CI y
   const ls = spawnSync('git', ['-C', ROOT, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   assert.strictEqual(ls.status, 0, ls.stderr);
   const rutas = [];
+  // lo versionado: sólo lo que NO está versionado puede ser de otra suite que corre a la vez, y saltearse
+  const tracked = spawnSync('git', ['-C', ROOT, 'ls-files', '-z', '--cached'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  assert.strictEqual(tracked.status, 0, tracked.stderr);
+  const trackedFiles = new Set(tracked.stdout.split('\0').filter(Boolean));
+  const skipped = [];
   for (const rel of [...new Set(ls.stdout.split('\0').filter(Boolean))]) {
+    // la carpeta de trabajo que prod-saved-scripts.test.sh arma en la raíz del repo mientras corre (con un guion sin
+    // permiso de lectura, a propósito) no es del arnés: si las dos suites caen en la misma tanda, copiarla da EACCES
+    if (/^\.prod-saved-/.test(rel) && !trackedFiles.has(rel)) { skipped.push(rel); continue; }
     const src = path.join(ROOT, rel);
     let st;
     try { st = fs.lstatSync(src); } catch (_) { continue; }
     const dst = path.join(t.repo, rel);
     fs.mkdirSync(path.dirname(dst), { recursive: true });
-    if (st.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(src), dst);
-    else if (st.isFile()) fs.copyFileSync(src, dst);
-    else continue;
+    try {
+      if (st.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(src), dst);
+      else if (st.isFile()) fs.copyFileSync(src, dst);
+      else continue;
+    } catch (e) {
+      // otra suite lo borró o le sacó el permiso entre la lista y la copia: si no está versionado, no es del arnés. Uno
+      // versionado que no se puede leer sí frena: podría ser sensible y quedaría fuera de la comparación
+      if ((e.code === 'ENOENT' || e.code === 'EACCES') && !trackedFiles.has(rel)) { skipped.push(rel); continue; }
+      throw e;
+    }
     rutas.push(rel);
   }
+  if (skipped.length) console.log(`sensitive-parity: salteé ${skipped.length} archivo(s) sin versionar de otra suite: ${skipped.slice(0, 5).join(', ')}`);
   t.git('add', '-A');
   t.git('commit', '-qm', 'el arnés');
   const ci = comparar(t, rutas);

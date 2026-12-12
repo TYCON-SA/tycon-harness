@@ -238,7 +238,8 @@ pide la de todas.
 de pruebas de esa tanda (`tests` / `tests_pending`) que lo nombra, o una tarea de esa tanda (`tasks` / `tasks_pending`)
 que lo nombra. Si la corrida de una tanda cambia un archivo atado SÓLO a otra tanda, los criterios de esa otra vuelven a
 la matriz: la corrida tocó lo que esa tanda entrega, y su evidencia se pide. Un archivo que nombra también la tanda de
-la corrida, o que no nombra ninguna, no devuelve nada.
+la corrida, o que no nombra ninguna, no devuelve nada. Una ruta con carpetas nombra esa ruta (`lib/x.js` no ata
+`src/x.js`); el nombre a secas ata el archivo declarado con ese nombre aunque quiera decir otro: escribí la ruta.
 
 ```yaml
 files_to_modify:

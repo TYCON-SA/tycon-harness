@@ -615,6 +615,73 @@ test('T24 PrepareCommit_ReviewFollowupsSection_IsPaperwork @story-8.263 @ac-21 �
   assert.match(salida(r), MISMATCH);
 });
 
+// Caso (T-858): T24 arma la sección a mano sobre una historia que termina en Change Log. El escritor real agrega un
+// renglón en blanco antes del título, pasa CRLF a LF y cortaba la sección sólo en un título `## `: después de Dev Notes,
+// en una historia con CRLF o con un título `# ` después, la historia entera contaba como cambio.
+// 🔴 Falla con: `files` con la historia después de write-followups, o un criterio cambiado en la misma pasada que no cuenta.
+test('T24b PrepareCommit_RealWriteFollowups_IsPaperwork (T-858) — después de Dev Notes, con CRLF y con un título # que sigue', () => {
+  const { writeFollowups } = require(path.join(SCRIPTS, 'lib', 'pipeline-findings.js'));
+  const base = ['---', 'story: "9.9"', 'status: in-progress', '---', '# Historia 9.9', '', '## Acceptance Criteria', '', '1. algo',
+    '', '## Dev Notes', '', 'notas', ''];
+  // la sección ya escrita por una vuelta anterior, con un título de nivel 1 después
+  const conSeccionYAnexo = [...base, '## Review Follow-ups (Advisors)', '',
+    '- [ ] **[WARNING]** X-W1 — `src/a.js:1` — viejo <!-- fkey:X-W1|src/a.js -->', '', '# Anexo', '', 'texto del anexo', ''];
+  // una sección con un bloque de código pegado a mano, con un renglón `# …` adentro: no es un título
+  const conBloque = [...base, '## Review Follow-ups (Advisors)', '',
+    '- [ ] **[WARNING]** X-W1 — `src/a.js:1` — viejo <!-- fkey:X-W1|src/a.js -->', '', '```bash', '# instalar', 'npm i', '```', ''];
+  // código en línea con tres comillas invertidas (abre y cierra en el mismo renglón), y una sección después (pase del P8)
+  const conCodigoEnLinea = [...base, '## Review Follow-ups (Advisors)', '',
+    '- [ ] **[WARNING]** X-W1 — `src/a.js:1` — viejo <!-- fkey:X-W1|src/a.js -->', '```x```', '', '## Otra', '', 'texto de otra', ''];
+  const variantes = [['lf', base.join('\n')], ['crlf', base.join('\r\n')], ['h1-despues', conSeccionYAnexo.join('\n')],
+    ['doble-blanco', `${base.join('\n')}\n\n`], ['bloque', conBloque.join('\n')], ['codigo-en-linea', conCodigoEnLinea.join('\n')],
+    // un bloque abierto a mano en la sección que no cierra, con el Change Log después (tercer pase del P8)
+    ['bloque-sin-cerrar', [...base, '## Review Follow-ups (Advisors)', '',
+      '- [ ] **[WARNING]** X-W1 — `src/a.js:1` — viejo <!-- fkey:X-W1|src/a.js -->', '```', '', '## Change Log', '', '- una entrada', ''].join('\n')]];
+  for (const [nombre, texto] of variantes) {
+    const R = repoDeJuguete(`wf-${nombre}`, { 'specs/story-9.9-x.md': texto, 'src/a.js': 'module.exports = 1;\n' });
+    const story = path.join(R.repo, 'specs', 'story-9.9-x.md');
+    const findings = path.join(tmp('wf-findings-'), 'f.json');
+    fs.writeFileSync(findings, JSON.stringify([{ severity: 'WARNING', ruleId: 'SILENT-W2', file: 'src/a.js', line: 1, summary: 'un aviso' }]));
+    const antes = ft().seal(R.repo).tree;
+    const w = writeFollowups({ story, findings });
+    assert.strictEqual(w.wrote, true, JSON.stringify(w));
+    let d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { storyRel: 'specs/story-9.9-x.md' });
+    assert.deepStrictEqual([d.files, d.papeleo], [[], ['specs/story-9.9-x.md']], `${nombre}: ${JSON.stringify(d)}`);
+    // una segunda pasada (la vuelta siguiente) tampoco cuenta, ni se come lo que sigue a la sección
+    fs.writeFileSync(findings, JSON.stringify([{ severity: 'WARNING', ruleId: 'SILENT-W3', file: 'src/a.js', line: 2, summary: 'otro' }]));
+    writeFollowups({ story, findings });
+    d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { storyRel: 'specs/story-9.9-x.md' });
+    assert.deepStrictEqual(d.files, [], `${nombre} (2.ª pasada): ${JSON.stringify(d)}`);
+    if (nombre === 'h1-despues') assert.match(fs.readFileSync(story, 'utf8'), /# Anexo\n\ntexto del anexo/);
+    if (nombre === 'crlf') assert.doesNotMatch(fs.readFileSync(story, 'utf8').replace(/\r\n/g, ''), /\n/, 'conserva el fin de renglón');
+    if (nombre === 'lf' || nombre === 'doble-blanco') assert.match(fs.readFileSync(story, 'utf8'), /notas\n\n## Review Follow-ups/, `${nombre}: un solo blanco antes del título`);
+    if (nombre === 'bloque') assert.doesNotMatch(fs.readFileSync(story, 'utf8'), /^# instalar$/m, 'el bloque es de la sección y se reescribe con ella');
+    if (nombre === 'codigo-en-linea') assert.match(fs.readFileSync(story, 'utf8'), /## Otra\n\ntexto de otra/, 'la sección que sigue no se borra');
+    if (nombre === 'bloque-sin-cerrar') assert.match(fs.readFileSync(story, 'utf8'), /## Change Log\n\n- una entrada/, 'un bloque que no cierra no se lleva lo que sigue');
+    // un criterio cambiado en la misma pasada sigue contando
+    fs.writeFileSync(story, fs.readFileSync(story, 'utf8').replace('1. algo', '1. algo distinto'));
+    d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { storyRel: 'specs/story-9.9-x.md' });
+    assert.deepStrictEqual(d.files, ['specs/story-9.9-x.md'], nombre);
+  }
+});
+
+// Caso (pase del P8, hallazgo confirmado): sacar los blancos al ENTRAR a una sección de papeleo se llevaba el que separa
+// la sección anterior de la siguiente cuando el papeleo se agrega en el medio de la historia (un Change Log antes de
+// Dev Notes): la historia contaba como cambio.
+// 🔴 Falla con: la historia con un Change Log agregado en el medio distinta de la de antes, o un blanco quitado de un
+// criterio que deja de contar como texto del criterio.
+test('StoryPaperwork_SeccionAgregadaEnElMedio_EsPapeleo (pase del P8)', () => {
+  const antes = ['---', 'story: "9.9"', '---', '# h', '', '## Acceptance Criteria', '', '1. algo', '', '## Dev Notes', '', 'notas', ''].join('\n');
+  for (const seccion of ['## Change Log', '## Review Follow-ups (Advisors)']) {
+    const despues = antes.replace('## Dev Notes', `${seccion}\n\n- un renglón de papeleo\n\n## Dev Notes`);
+    assert.strictEqual(ft().sinPapeleoDeLaHistoria(despues), ft().sinPapeleoDeLaHistoria(antes), seccion);
+  }
+  assert.notStrictEqual(ft().sinPapeleoDeLaHistoria(antes.replace('1. algo', '1. algo\n2. otro')), ft().sinPapeleoDeLaHistoria(antes));
+  // un bloque con una cerca de seis comillas, con un `## Change Log` adentro, no es una sección: el criterio que sigue cuenta
+  const conBloque = antes.replace('## Acceptance Criteria\n\n1. algo', '## Acceptance Criteria\n\n``````\n## Change Log\n``````\n1. algo');
+  assert.notStrictEqual(ft().sinPapeleoDeLaHistoria(conBloque.replace('1. algo', '1. algo distinto')), ft().sinPapeleoDeLaHistoria(conBloque));
+});
+
 test('T25 PrepareCommit_SprintStatusOwnRow_IsPaperwork @story-8.263 @ac-22 — el renglón de la historia en sprint-status.yaml es papeleo, también si se agrega', () => {
   // el estado y el comentario del propio renglón
   const C = corrida('s-ft25', { masHistorias: { [SPRINT_REL]: SPRINT } });
@@ -1234,6 +1301,43 @@ test('Seal_QaLegibilidadUiAfterRound_IsPaperwork @story-8.271 @ac-3 @ac-15 — l
   assert.deepStrictEqual(d.files, ['src/a.js']);
 });
 
+// Caso (T-861, R-14 de un cliente): la guía del tester que pide DODRT-C7 después de la última vuelta vive en
+// `.specs/<tema>/qa/`. La carpeta oculta la sacaba del papeleo y cada historia así pagaba una vuelta firmada. Sólo los
+// tres informes de ESTA historia, por su ruta exacta y como archivos comunes: la regla de las carpetas ocultas no se afloja.
+// 🔴 Falla con: los tres informes que cuentan como cambio, o un `.claude/qa/x.md`, la guía de otra historia o un enlace
+// que pasan como papeleo.
+test('Seal_QaGuideInHiddenFolder_IsPaperwork (T-861) — los informes de la guía de ESTA historia en .specs/<tema>/qa/ son papeleo; nada más', () => {
+  const qa = '.specs/x/qa';
+  const informes = ['pasos', 'legibilidad', 'legibilidad-ui'].map((n) => `${qa}/R-14-${n}.md`);
+  const R = repoDeJuguete('qa-oculta', {
+    '.specs/x/stories/R-14-algo.md': '---\nstory: "R-14"\nstatus: in-progress\n---\n# R-14\n',
+    ...Object.fromEntries(informes.map((f) => [f, 'antes\n'])),
+    [`${qa}/R-15-pasos.md`]: 'antes\n', '.claude/qa/x.md': 'antes\n', 'src/a.js': 'module.exports = 1;\n',
+  });
+  const storyRel = '.specs/x/stories/R-14-algo.md';
+  const antes = ft().seal(R.repo).tree;
+  for (const f of informes) fs.writeFileSync(path.join(R.repo, f), 'después\n');
+  let d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { storyRel });
+  assert.deepStrictEqual(d.files, [], JSON.stringify(d));
+  assert.deepStrictEqual([...d.papeleo].sort(), [...informes].sort());
+  // la guía de otra historia y un archivo de instrucciones en otra carpeta oculta siguen contando
+  fs.writeFileSync(path.join(R.repo, qa, 'R-15-pasos.md'), 'después\n');
+  fs.writeFileSync(path.join(R.repo, '.claude', 'qa', 'x.md'), 'después\n');
+  d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { storyRel });
+  assert.deepStrictEqual([...d.files].sort(), ['.claude/qa/x.md', `${qa}/R-15-pasos.md`]);
+  // el caso de DODRT-C7: los informes nacen después de la última vuelta (no estaban en el sello)
+  const N = repoDeJuguete('qa-oculta-nueva', { [storyRel]: '---\nstory: "R-14"\nstatus: in-progress\n---\n# R-14\n', 'src/a.js': 'module.exports = 1;\n' });
+  const sinInformes = ft().seal(N.repo).tree;
+  for (const f of informes) { fs.mkdirSync(path.dirname(path.join(N.repo, f)), { recursive: true }); fs.writeFileSync(path.join(N.repo, f), 'nuevo\n'); }
+  const dN = ft().changed(N.repo, sinInformes, ft().seal(N.repo).tree, { storyRel });
+  assert.deepStrictEqual([dN.files, [...dN.papeleo].sort()], [[], [...informes].sort()], JSON.stringify(dN));
+  // un informe vuelto enlace no es un archivo común: cuenta
+  fs.rmSync(path.join(R.repo, informes[0]));
+  fs.symlinkSync('../../../src/a.js', path.join(R.repo, informes[0]));
+  d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { storyRel });
+  assert.ok(d.files.includes(informes[0]), JSON.stringify(d));
+});
+
 test('T16 ReviewedTree_ControlChangeConstancy_NotAChange @story-8.277 @ac-22 — una constancia de cambio de control después de la vuelta es papeleo', () => {
   const C = corrida('s-ft-t16');
   C.vuelta();
@@ -1570,6 +1674,67 @@ test('PrepareCommit_PastTheCap_RestoreToReviewed: pasado el tope, los comandos p
   assert.match(execFileSync('git', ['-C', C.codigo.repo, 'stash', 'show', '--include-untracked', '--name-only'], { encoding: 'utf8' }), /src\/\$HOME`id`\.js/);
   const despues = prepararCommit(C);
   assert.doesNotMatch(salida(despues), MISMATCH, salida(despues));
+});
+
+// Caso (T-857, R-14 de un cliente): pasado el tope, con la historia cambiada además del código, «Preparar» sugería
+// `restore --source=<sello> … -- <historia>`, que el freno de escritura frena. Para la historia muestra lo revisado (sólo
+// lee) y manda a Edit/Write; para el código, el stash y el restore de siempre.
+// 🔴 Falla con: un renglón `git -C` que nombra la historia, sin el `show <sello>:` de la historia, o un renglón sugerido
+// que el freno de escritura frena.
+test('PrepareCommit_PastTheCap_StoryNotRestoredByConsole (T-857) — la historia vuelve con Edit/Write, no por consola', () => {
+  const C = corrida('s-ft-t857-tope', { antesDeArrancar: (codigo) => {
+    fs.mkdirSync(path.join(codigo.repo, '.tycon'), { recursive: true });
+    fs.writeFileSync(path.join(codigo.repo, '.tycon', 'advisors.yaml'), 'review:\n  max_rounds: 1\n');
+    for (const a of [['add', '.tycon/advisors.yaml'], ['commit', '-qm', 'tope']]) {
+      const g = spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-C', codigo.repo, ...a], { encoding: 'utf8' });
+      assert.strictEqual(g.status, 0, g.stderr);
+    }
+  } });
+  // otra historia que estaba en lo revisado y después se borra: se juzga por cómo estaba en el sello
+  fs.mkdirSync(path.join(C.historias.repo, 'docs'), { recursive: true });
+  fs.writeFileSync(path.join(C.historias.repo, 'docs', 'story-9.97-vieja.md'), '---\nstory: "9.97"\nstatus: done\n---\n# vieja\n');
+  // seguida por git: un archivo suelto que desaparece es de otra sesión y no cuenta
+  for (const a of [['add', 'docs/story-9.97-vieja.md'], ['commit', '-qm', 'una historia vieja']]) {
+    const g = spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-C', C.historias.repo, ...a], { encoding: 'utf8' });
+    assert.strictEqual(g.status, 0, g.stderr);
+  }
+  assert.strictEqual(C.vuelta(1).r.status, 0);
+  fs.rmSync(path.join(C.historias.repo, 'docs', 'story-9.97-vieja.md'));
+  const rel = path.relative(C.historias.repo, C.story).split(path.sep).join('/');
+  // después de la última vuelta: el código y un criterio de la historia (no es papeleo)
+  fs.writeFileSync(path.join(C.codigo.repo, 'src', 'b.js'), 'module.exports = 3;\n');
+  fs.writeFileSync(C.story, `${fs.readFileSync(C.story, 'utf8')}\n## Acceptance Criteria extra\n\n9. un criterio nuevo\n`);
+  // y otra historia que no estaba en lo revisado: tampoco se toca por consola
+  fs.mkdirSync(path.join(C.historias.repo, 'docs'), { recursive: true });
+  fs.writeFileSync(path.join(C.historias.repo, 'docs', 'story-9.98-nueva.md'), '---\nstory: "9.98"\nstatus: draft\n---\n# nueva\n');
+  const r = prepararCommit(C);
+  assert.strictEqual(r.status, 2, salida(r));
+  assert.match(salida(r), /Pasaste el tope de 1 vuelta/, salida(r));
+  const comandos = salida(r).split('\n').map((l) => l.trim()).filter((l) => /^git -C /.test(l));
+  const deLaHistoria = comandos.filter((l) => l.includes(rel));
+  assert.ok(deLaHistoria.length === 1 && / show '[0-9a-f]{40,64}:/.test(deLaHistoria[0]), salida(r));
+  const vieja = comandos.filter((l) => l.includes('story-9.97-vieja.md'));
+  assert.ok(vieja.length === 1 && / show '[0-9a-f]{40,64}:docs\/story-9\.97-vieja\.md'/.test(vieja[0]), `la historia borrada se muestra, no se repone: ${salida(r)}`);
+  assert.match(salida(r), /Edit\/Write/);
+  assert.ok(comandos.some((l) => / stash push /.test(l) && l.includes('src/b.js')), salida(r));
+  assert.ok(!comandos.some((l) => / (stash|restore) /.test(l) && l.includes(rel)), salida(r));
+  assert.match(salida(r), /docs\/story-9\.98-nueva\.md no estaba en lo revisado[^\n]*Edit\/Write/, salida(r));
+  assert.ok(!comandos.some((l) => l.includes('story-9.98-nueva.md')), salida(r));
+  // ningún renglón sugerido escribe la historia por consola. Otro freno puede pararlos según dónde corra (el del código
+  // sin carril, sin camino corto abierto): eso no es de esta prueba
+  const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
+  const estado = tmp('ft-t857-estado-');
+  fs.mkdirSync(path.join(estado, 'active'), { recursive: true });
+  for (const l of comandos) {
+    const repo = l.match(/^git -C '([^']+)'/)[1];
+    const b = bash.handle({ tool_name: 'Bash', session_id: 'sesion-t857', cwd: repo, tool_input: { command: l } }, { stateDir: estado, installedRoots: [] });
+    assert.ok(!(b && b.block && b.block.includes('HISTORIA ESCRITA POR CONSOLA')), `${l}: ${b && b.block}`);
+  }
+  // en el mismo laboratorio, la sugerencia de antes (reponer la historia desde el sello) frena: la prueba no pasa de vacío
+  const sello = deLaHistoria[0].match(/ show '([0-9a-f]{40,64}):/)[1];
+  const viejo = `git -C '${C.historias.repo}' restore --source=${sello} --staged --worktree -- '${rel}'`;
+  const bv = bash.handle({ tool_name: 'Bash', session_id: 'sesion-t857', cwd: C.historias.repo, tool_input: { command: viejo } }, { stateDir: estado, installedRoots: [] });
+  assert.ok(bv && bv.block && bv.block.includes('HISTORIA ESCRITA POR CONSOLA'), JSON.stringify(bv));
 });
 
 // Caso: al abrir una historia de arreglo, el arnés le agrega a la que sigue su enlace `followed_up_by:` en el encabezado;

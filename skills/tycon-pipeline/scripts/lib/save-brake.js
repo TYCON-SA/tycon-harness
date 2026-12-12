@@ -1472,7 +1472,7 @@ function preparado(m, salientes = []) {
   const so = SO();
   for (const f of fotos) {
     if (!f || !f.repo || !f.arbol) return { texto: textoNoComprobado(`${(f && f.repo) || 'un repo'}: la foto no lo midió${f && f.error ? `, ${f.error}` : ''}`) };
-    const ahora = so.huella(f.repo);
+    const ahora = so.huella(f.repo, so.comoLaFoto(f));
     if (ahora.error) return { texto: textoNoComprobado(`${f.repo}: ${ahora.error}`) };
     if (ahora.rama !== f.rama || ahora.arbol !== f.arbol) return { texto: textoCambio(f.repo) };
   }
@@ -1496,7 +1496,7 @@ function preparado(m, salientes = []) {
       // vieja. Sin ella no se sabe qué sale, y con otro árbol sale lo de antes. Al crear, una rama que todavía no está
       // en el remoto la empuja el mismo comando (o el comando falla): se mide lo local, abajo
       if (s.remoto) {
-        const c = so.puntaRemota(f.repo);
+        const c = so.puntaRemota(f.repo, undefined, so.comoLaFoto(f));
         if (c.falta && s.crear) continue;
         if (c.falta) return { texto: textoSinRemota(f.repo) };
         if (c.error) return { texto: textoSinPunta(f.repo, c.error) };
@@ -1510,7 +1510,7 @@ function preparado(m, salientes = []) {
         }
         continue;
       }
-      const c = so.arbolDelCommit(f.repo, s.origen);
+      const c = so.arbolDelCommit(f.repo, s.origen, so.comoLaFoto(f));
       // lo que no existe en el repo no sale (git rechaza el empuje); lo que no se pudo medir, no pasa. El texto no
       // repite lo escrito en el comando
       if (c.falta) continue;
@@ -2114,7 +2114,11 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida } = {}) {
       const clave = Object.keys(corridas).find((k) => base.mismoRepo(k, repo));
       const p = clave ? corridas[clave] : null;
       if (verde(p, huella)) continue;
-      const nombre = path.basename(require('./repo-group.js').checkoutPrincipal(repo) || repo);
+      // con dos copias del mismo repo en el carril, el nombre no dice cuál: va la ruta de la copia
+      const RG = require('./repo-group.js');
+      const principal = RG.checkoutPrincipal(repo) || repo;
+      const gemelas = delCarril.filter((r) => (RG.checkoutPrincipal(r) || r) === principal).length > 1;
+      const nombre = gemelas ? (/\s/.test(repo) ? `"${repo}"` : repo) : path.basename(principal);
       return frenar(porqueDe(p), archivos.filter((f) => f.startsWith(repo + path.sep)), p && p.comando, nombre);
     }
     return null;
@@ -2457,7 +2461,8 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
     const porRepo = base.rutasDe(m, a, { como: 'todo' });
     let nueva = null;
     for (const repo of Object.keys(porRepo)) {
-      const r = require('./risk-paths.js').riesgoDeArchivos(porRepo[repo], { repo });
+      // en el camino corto, de los controles pide revisores y pase sólo lo grave (producción, seguridad, firmas)
+      const r = require('./risk-paths.js').riesgoDeArchivos(porRepo[repo], { repo, carril: 'corto' });
       if (r.value) { nueva = { repo, marca: { regla: r.rule, archivo: r.file ? path.join(repo, r.file) : repo, motivo: r.reason, ts: new Date().toISOString() } }; break; }
     }
     // una ruta de riesgo alto en un repo del comando que el carril no mide: la huella de las constancias no lo ve, y con
@@ -2467,7 +2472,7 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
     if (marca) {
       const delCarril = base.reposDelCarril(a);
       for (const repo of Object.keys(porRepo)) {
-        if (delCarril.includes(repo) || !require('./risk-paths.js').riesgoDeArchivos(porRepo[repo], { repo }).value) continue;
+        if (delCarril.includes(repo) || !require('./risk-paths.js').riesgoDeArchivos(porRepo[repo], { repo, carril: 'corto' }).value) continue;
         if (!registrar) return { frenaria: true };
         rutaPropia = true;
         a = base.conBase(a, repo).adhoc;

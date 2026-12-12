@@ -40,8 +40,10 @@
  * Con una coordinadora designada y viva, el turno libre no se toma solo: quien recibió un 77 queda en la fila
  * (`suite-waits/`) y lo toma sólo con el «arrancá» a su nombre (`suite-grant.json`, vence a los 10 min o con su sesión
  * cerrada); mientras un «arrancá» está vigente, nadie más lo toma. La reserva (`suite-reserve.json`) lo toma a nombre de
- * lo que la coordinadora lanzó y no tiene proceso: vence a los 90 min, o a los 10 con su sesión cerrada. Quien no es un
- * portón (la suite rápida, `queue: false`) no entra a la fila ni gasta el «arrancá» de su sesión.
+ * lo que la coordinadora lanzó y no tiene proceso: vence a los 90 min, o a los 10 con sus sesiones cerradas (la que la
+ * puso y la de `--to`: la de un pase sobrevive al relevo de la coordinadora). Con una vigente para otra sesión no se da el
+ * «arrancá», que esa sesión no podría tomar. Quien no es un portón (la suite rápida, `queue: false`) no entra a la fila
+ * ni gasta el «arrancá» de su sesión.
  * El pase frenado por falta de turno también entra a la fila (scripts/hooks/agile-pass-turn.js). Con el turno libre del
  * todo, owner-wait de la coordinadora se lo da a la primera de la fila (`giveTurn`: la reserva para un pase, el «arrancá»
  * para un portón), y la despierta cuando una reserva vence sin soltarse o se reemplaza por la de otra sesión
@@ -54,9 +56,10 @@
  *
  * Al lado de un pase en vuelo corre un solo portón acotado, de hasta `BESIDE_PASS_MAX_SUITES` suites, y sólo con la
  * memoria libre del sistema en `BESIDE_PASS_MIN_FREE_PCT` o más (`besidePass`): el pase pesa como una sesión más, y un
- * portón chico dura menos que él. Uno más largo, uno segundo o la memoria justa esperan al resultado del pase. Mirar y
+ * portón chico dura menos que él. Uno más largo, uno segundo o la memoria justa esperan al resultado del pase. Lo mismo
+ * con el turno reservado para otra sesión: su pase puede estar arrancando sin anotarse todavía. Mirar y
  * anotarse no es un solo paso: después de anotarse, `besideRecheck` deja seguir sólo al primero de los anotados. La
- * memoria se mira una vez, al decidir; no poder medirla no frena, y se dice. Sin pase en vuelo, nada de esto se mira.
+ * memoria se mira una vez, al decidir; no poder medirla no frena, y se dice. Sin pase en vuelo ni reserva ajena, nada de esto se mira.
  *
  * Sin coordinadora designada y viva (la nube, la CI, una máquina sin coordinar) no se toma nada y todo corre como
  * siempre: el mismo criterio que el turno del pase (`adversarialTurn` de coordination.js). Un turno cuyo proceso ya no
@@ -187,7 +190,7 @@ function secondTurnFloor({ home = require('os').homedir(), env = process.env, ar
 function sessionName(home, sid) {
   if (!sid) return null;
   const s = sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null).get(sid);
-  return (s && s.name && oneLine(s.name)) || String(sid).slice(0, 8);
+  return (s && s.name && oneLine(s.name)) || oneLine(String(sid).slice(0, 8));
 }
 
 // Lo que dice el registro se sanea al leerlo: el archivo queda en la carpeta del estado y su texto llega al contexto de un agente.
@@ -282,7 +285,7 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
   const mineReserve = Boolean(reserved && sid && reserved.to === sid);
   if (reserved && reserved.sid !== sid && !mineReserve) {
     return refuse({ ok: false, taken: false, note, holder: { kind: 'reserve', ...reserved },
-      message: `El turno de tarea pesada está reservado por la ${role} para «${oneLine(reserved.what)}» (${oneLine(reserved.session) || 'su sesión'}, desde las ${hhmm(reserved.at)}): esperá que lo suelte, o pedile turno a la ${role} (guides/coordination.md, «Lo pesado, con turno»).` });
+      message: `El turno de tarea pesada está ${describeReserve(home, reserved)}: esperá que lo suelte, o pedile turno a la ${role} (guides/coordination.md, «Lo pesado, con turno»).` });
   }
   // el «arrancá»: quien ya está en la fila toma el turno sólo con el suyo; quien no, no toma el que se le dio a otra
   const grant = grantInForce({ home, now });
@@ -432,11 +435,16 @@ function dropGrant(home, sid) {
   if (g && g.to === sid) { try { fs.unlinkSync(grantFile(home)); } catch { /* otro lo borró */ } }
 }
 
-/** La reserva vigente (`{ sid, session, what, at }`): menos de RESERVE_MS, y menos de GRANT_MS si su sesión ya no vive. */
+// ¿Vive alguna sesión de la reserva? La que la puso o la sesión para la que es (`--to`): la de un pase vive con quien lo
+// lanzó, aunque la coordinadora que la puso se cierre en un relevo (T-854). La que la coordinadora puso para lo suyo, sin
+// `--to`, vive con ella: lo que lanzó se cierra con su sesión.
+const reserveAlive = (home, r) => sessionAlive(home, r.sid) || Boolean(r.to && sessionAlive(home, r.to));
+
+/** La reserva vigente (`{ sid, session, what, at }`): menos de RESERVE_MS, y menos de GRANT_MS si sus sesiones ya no viven. */
 function reserveInForce({ home = require('os').homedir(), now = Date.now() } = {}) {
   const r = readTurn(reserveFile(home));
   if (!r || !Number.isFinite(r.at) || now - r.at >= RESERVE_MS) return null;
-  return now - r.at < GRANT_MS || sessionAlive(home, r.sid) ? r : null;
+  return now - r.at < GRANT_MS || reserveAlive(home, r) ? r : null;
 }
 
 // De quién es una reserva: de la sesión para la que se puso (`--to`) o, sin ella, de la sesión que la puso.
@@ -450,10 +458,10 @@ function describeReserve(home, r) {
   const by = r.to ? `la puso ${oneLine(r.session) || 'la coordinadora'}, ` : '';
   const head = `«${oneLine(r.what)}» de ${reserveWho(home, r)} (${by}desde las ${hhmm(r.at)}`;
   if (r.inForce === false) {
-    const when = r.vencio === 'tiempo' ? `a las ${hhmm(r.at + RESERVE_MS)}` : 'porque se cerró la sesión que la puso';
+    const when = r.vencio === 'tiempo' ? `a las ${hhmm(r.at + RESERVE_MS)}` : 'porque se cerró su sesión';
     return `reserva para ${head}) vencida ${when} sin soltarse: ya no frena a los portones, pero lo reservado puede seguir corriendo (release --reserve la saca)`;
   }
-  const until = r.at + (sessionAlive(home, r.sid) ? RESERVE_MS : GRANT_MS);
+  const until = r.at + (reserveAlive(home, r) ? RESERVE_MS : GRANT_MS);
   return `turno reservado para ${head}; vale hasta las ${hhmm(until)} o hasta release --reserve)`;
 }
 
@@ -546,6 +554,11 @@ function grant({ home = require('os').homedir(), env = process.env, arnes, to, n
     return { ok: false, code: 2, message: p.head.pass
       ? `${priorityText(p.head)}: el turno va primero para su pase (heavy-turn.js reserve --for "pase adversarial" --to ${p.head.sid})`
       : `${priorityText(p.head)}: el «arrancá» va primero para ella (heavy-turn.js grant --to ${p.head.sid})` };
+  }
+  // con el turno reservado para otra sesión, `take` también frena: el «arrancá» se da cuando la reserva se suelte (T-789)
+  const rv = reserveInForce({ home, now });
+  if (rv && rv.sid !== r.sid && rv.to !== r.sid) {
+    return { ok: false, code: 2, message: `No doy el «arrancá»: ya hay ${describeReserve(home, rv)}. Con el turno reservado, ${sessionName(home, r.sid)} no lo puede tomar: se lo das cuando la reserva se suelte.` };
   }
   writeWhole(grantFile(home), { to: r.sid, by, at: now });
   return { ok: true, code: 0, message: `«arrancá» para ${sessionName(home, r.sid)}: el turno libre es suyo por ${GRANT_MS / 60000} min${p.problem ? ` (no pude mirar la prioridad de la fila: ${p.problem})` : ''}` };
@@ -896,34 +909,50 @@ function orphanHogs({ platform = process.platform, run, uid = typeof process.get
 }
 
 /**
- * Si un portón acotado de `suites` suites puede correr ahora: `{ ok, message, pass, note }`. Sin coordinadora, o sin un
- * pase en vuelo, sí, y la memoria no se mira. Con un pase en vuelo, sólo si son `BESIDE_PASS_MAX_SUITES` o menos, no
- * hay otro portón al lado y la memoria libre llega al piso. `pass` es el pase al lado, para la relectura.
+ * Si un portón acotado de `suites` suites puede correr ahora: `{ ok, message, pass, reserve, note }`. Sin coordinadora, o
+ * sin un pase en vuelo ni una reserva de otra sesión, sí, y la memoria no se mira. Con un pase en vuelo, o con el turno
+ * reservado para otra sesión (su pase o sus revisores pueden estar arrancando, todavía sin anotarse: T-853), sólo si son
+ * `BESIDE_PASS_MAX_SUITES` o menos, no hay otro portón al lado y la memoria libre llega al piso. `pass` es el pase al
+ * lado y `reserve` la reserva al lado, para la relectura.
  */
 function besidePass({ home = require('os').homedir(), env = process.env, arnes, pid = process.pid, suites, now = Date.now(), readMemory = freeMemory } = {}) {
   const role = coordinator({ home, env, arnes });
-  if (!role) return { ok: true, pass: null };
+  if (!role) return { ok: true, pass: null, reserve: null };
   const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
-  const { pass, note } = passHolder({ home, env, now, sid });
+  const { pass, note: passNote } = passHolder({ home, env, now, sid });
+  let rv = null;
+  let reserveNote = null;
+  // no poder mirar la reserva no frena, pero se dice, como con el pase
+  if (!pass) { try { rv = reserveInForce({ home, now }); } catch (e) { reserveNote = `no pude ver si el turno está reservado: ${oneLine(e.message)}`; } }
+  const note = [passNote, reserveNote].filter(Boolean).join('; ') || null;
   if (note) process.stderr.write(`heavy-turn: ${note}\n`);
-  if (!pass) return { ok: true, pass: null, note };
-  const what = `Hay un pase adversarial en vuelo en esta máquina: pase adversarial de la ${oneLine(pass.storyId) || 'sin story'} (${oneLine(pass.session)}, desde las ${hhmmIso(pass.since)})`;
-  const tail = `Esperá su resultado, o pedile turno a la ${role} (guides/coordination.md, «Lo pesado, con turno»).`;
+  // la reserva de esta sesión no la frena: es su turno. La dueña es la de `--to`; la coordinadora que la puso para otra
+  // sesión no es la dueña, y su portón grande pesa igual al lado de lo reservado
+  const reserve = rv && reserveOwner(rv) !== sid ? rv : null;
+  if (!pass && !reserve) return { ok: true, pass: null, reserve: null, note };
+  const what = pass
+    ? `Hay un pase adversarial en vuelo en esta máquina: pase adversarial de la ${oneLine(pass.storyId) || 'sin story'} (${oneLine(pass.session)}, desde las ${hhmmIso(pass.since)})`
+    : `Hay ${describeReserve(home, reserve)}`;
+  const beside = pass ? 'del pase' : 'de lo reservado';
+  const tail = pass
+    ? `Esperá su resultado, o pedile turno a la ${role} (guides/coordination.md, «Lo pesado, con turno»).`
+    : `Esperá que se suelte, o pedile turno a la ${role} (guides/coordination.md, «Lo pesado, con turno»).`;
+  const no = (message) => ({ ok: false, pass, reserve, note, message });
   if (!(Number.isInteger(suites) && suites <= BESIDE_PASS_MAX_SUITES)) {
-    return { ok: false, pass, note, message: `${what}, y este portón corre ${Number.isInteger(suites) ? suites : 'una cantidad desconocida de'} suites: al lado del pase corre uno de ${BESIDE_PASS_MAX_SUITES} suites o menos. ${tail}` };
+    return no(`${what}, y este portón corre ${Number.isInteger(suites) ? suites : 'una cantidad desconocida de'} suites: al lado ${beside} corre uno de ${BESIDE_PASS_MAX_SUITES} suites o menos. ${tail}`);
   }
   const others = gatesRead({ home, now }).filter((g) => Number(g.pid) !== pid);
-  if (others.length) return { ok: false, pass, note, message: `${what}, y al lado ya corre otro portón: ${describeGate(others[0])}. Al lado del pase va uno solo: esperá que termine. ${tail}` };
+  if (others.length) return no(`${what}, y al lado ya corre otro portón: ${describeGate(others[0])}. Al lado ${beside} va uno solo: esperá que termine. ${tail}`);
   let mem;
   try { mem = readMemory(); } catch (e) { mem = { pct: null, why: oneLine(e.message) }; }
   if (!mem || mem.pct == null) process.stderr.write(`heavy-turn: no pude medir la memoria libre: ${oneLine(mem && mem.why) || 'sin motivo'}; no frena\n`);
-  else if (mem.pct < BESIDE_PASS_MIN_FREE_PCT) return { ok: false, pass, note, message: `${what}, y la memoria libre está en ${mem.pct} %: al lado del pase se corre con ${BESIDE_PASS_MIN_FREE_PCT} % o más. ${tail}` };
-  return { ok: true, pass, note };
+  else if (mem.pct < BESIDE_PASS_MIN_FREE_PCT) return no(`${what}, y la memoria libre está en ${mem.pct} %: al lado ${beside} se corre con ${BESIDE_PASS_MIN_FREE_PCT} % o más. ${tail}`);
+  return { ok: true, pass, reserve, note };
 }
 
 /**
- * Después de anotarse al lado de un pase: sigue sólo el primero de los portones anotados (menor `at`; a igual hora, menor
- * proceso). El que pierde borra su registro y dice cuál sigue: `{ ok, message }`.
+ * Después de anotarse al lado de un pase o de una reserva ajena: sigue sólo el primero de los portones anotados (menor
+ * `at`; a igual hora, menor proceso). El que pierde borra su registro y dice cuál sigue: `{ ok, message }`.
  */
 function besideRecheck({ home = require('os').homedir(), pid = process.pid, now = Date.now() } = {}) {
   const all = gatesRead({ home, now });
@@ -932,7 +961,7 @@ function besideRecheck({ home = require('os').homedir(), pid = process.pid, now 
   const first = all.filter((g) => g.at < mine.at || (g.at === mine.at && Number(g.pid) < pid))[0];
   if (!first) return { ok: true };
   gateEnded({ home, pid });
-  return { ok: false, message: `Al lado del pase adversarial ya arrancó otro portón: ${describeGate(first)}. Al lado del pase va uno solo: esperá que termine (guides/coordination.md, «Lo pesado, con turno»).` };
+  return { ok: false, message: `Al lado del pase adversarial o de lo reservado ya arrancó otro portón: ${describeGate(first)}. Al lado va uno solo: esperá que termine (guides/coordination.md, «Lo pesado, con turno»).` };
 }
 
 /** Suelta el lugar del turno de `pid`, el que sea. El de otro proceso no se toca. */
@@ -1014,6 +1043,6 @@ function main(argv) {
 
 // las exportaciones van antes del comando: `grant` y `reserve` piden la fila a coordination.js, que carga este módulo de
 // vuelta; con el comando primero, recibiría un módulo vacío y la prioridad no frenaría desde la consola
-module.exports = { take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, lastGrant, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, lastGrant, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

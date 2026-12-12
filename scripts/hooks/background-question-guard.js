@@ -80,6 +80,20 @@ if (require.main === module) {
   });
 }
 // ── fin de la red de arranque
+
+// El reloj (skills/tycon-pipeline/scripts/lib/gate-clock.js): el análisis corre en un hilo y, si no alcanza a decidir en
+// su tope (50 s, TYCON_BACKGROUND_QUESTION_TIMEOUT_S, de 1 a 50), la pregunta no sale. Sin el reloj, la herramienta lo
+// cortaría a los 600 s y la pregunta de la sesión de fondo saldría en su pestaña, donde no la ve nadie. Si la biblioteca
+// del reloj no carga, decide como antes, sin reloj.
+if (require.main === module && require('worker_threads').isMainThread) {
+  let reloj = null;
+  try { reloj = require('../../skills/tycon-pipeline/scripts/lib/gate-clock.js'); } catch { reloj = null; }
+  if (reloj) {
+    reloj.vigilar({ archivo: __filename, segundos: reloj.segundosDelReloj(process.env.TYCON_BACKGROUND_QUESTION_TIMEOUT_S, 50),
+      nombre: 'background-question-guard', que: 'el freno de las preguntas de fondo', siCae: 'pasa' });
+    return;
+  }
+}
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -180,11 +194,13 @@ function anotadaEnLaLista({ home, sid, firma, env, arnes }) {
  * La negativa: a quién mandarle la pregunta y qué. `firma`: el id del sello, si la pregunta trae uno; `soloClick`, si esa
  * firma sólo la aprueba un click en la pestaña que trabaja; `duda`: no se pudo leer el registro de las lanzadas.
  */
-function textoDeLaNegativa({ nombre, sid, firma = null, soloClick = false, duda = false }) {
+function textoDeLaNegativa({ nombre, sid, firma = null, soloClick = false, duda = false, ausente = false }) {
   const partes = [
     duda
       ? `No pude leer qué sesiones abrió la coordinadora, y ésta es de fondo: ante la duda, no le preguntes a la persona. Mandale a «${nombre}» (${sid}) por SendMessage la pregunta tal cual,`
-      : `Esta sesión la abrió la coordinadora: no le preguntes a la persona. Mandale a «${nombre}» (${sid}) por SendMessage la pregunta tal cual,`,
+      : ausente
+        ? `El dueño marcó que no está: no le preguntes en esta pestaña. Mandale a «${nombre}» (${sid}) por SendMessage la pregunta tal cual,`
+        : `Esta sesión la abrió la coordinadora: no le preguntes a la persona. Mandale a «${nombre}» (${sid}) por SendMessage la pregunta tal cual,`,
     'lo que se decide en tres renglones (el plan, si es un plan) y la ruta del archivo. Esperá su aviso.',
   ];
   if (firma && soloClick) partes.push('Es una firma que sólo aprueba un click en la pestaña que trabaja, y su sello nombra otra sesión: se muestra en la pestaña de esa sesión, y el dueño lo contesta ahí o por control remoto.');
@@ -220,13 +236,15 @@ function coordinadoraDeLaLanzada({ home = os.homedir(), sid, env, arnes }) {
 }
 
 /**
- * A quién va una pregunta de la sesión `sid` (T-463): `{ name, sid, duda: false }` de la coordinadora confirmada y viva
- * cuando `sid` es otra sesión, la haya abierto ella o no; null si no hay coordinadora o si `sid` es ella. Toda decisión
- * que pide una sesión le llega a la coordinadora, y de ahí al dueño por cuadro: nunca en la pestaña de la sesión (una
- * pestaña común dejó el cuadro de Hallazgos dos horas abierto sin que la coordinadora se enterara). Lo que no se pudo
- * leer queda en hook-errors.log y la sesión pregunta como siempre.
+ * A quién va una pregunta de la sesión `sid`: `{ name, sid, duda: false }` de la coordinadora confirmada y viva, o null si
+ * la sesión pregunta y firma en su propia pestaña. Criterio del dueño (T-807): la sesión que abrió él (no es de fondo:
+ * VS Code o la terminal) pregunta en su pestaña; va a la coordinadora sólo con la marca de ausente puesta, y ella le
+ * avisa. Las de fondo (las que abre o relanza la coordinadora; `open` y `relaunch` lanzan siempre de fondo) van a
+ * ella: nadie mira su pestaña (T-463). Sin coordinadora, o si `sid` es ella, null. Lo que no se pudo leer queda en
+ * hook-errors.log: la marca ilegible cuenta como que no está, y sin el archivo de la sesión ni `CLAUDE_JOB_DIR`, pregunta
+ * en su pestaña. Con la marca, `ausente: true`. La usan este freno y el de firmas (owner-window.js): una sola vía por pregunta y por firma (T-864).
  */
-function coordinadoraDeLaSesion({ home = os.homedir(), sid, env, arnes }) {
+function coordinadoraDeLaSesion({ home = os.homedir(), sid, env, arnes, ahora = Date.now() }) {
   try {
     const sl = require('../lib/signature-list.js');
     const s = sl.sesiones(home);
@@ -234,11 +252,33 @@ function coordinadoraDeLaSesion({ home = os.homedir(), sid, env, arnes }) {
     const confirmada = require('../lib/owner-approvals.js').coordinadoraConfirmada(home, { ...(env ? { env } : {}), ...(arnes ? { arnes } : {}) });
     const coord = confirmada && sl.vive(s, confirmada) === true ? confirmada : null;
     if (!coord || coord === sid) return null;
+    let fondo = esDeFondo({ home, sid, env: env || process.env, conDuda: true });
+    if (fondo === null) {
+      // sin el archivo de la sesión ni la variable no hay otra señal (el registro de las lanzadas también reconoce la
+      // sesión por ese archivo): pregunta en su pestaña, y queda anotado
+      logError(home, `no sé si ${sid} es de fondo (no encontré su archivo de sesión ni CLAUDE_JOB_DIR): pregunta en su pestaña`);
+      fondo = false;
+    }
+    // la que abrió el dueño pregunta en su pestaña, salvo con la marca de ausente
+    const ausente = !fondo && marcaDeAusente(home, ahora);
+    if (!fondo && !ausente) return null;
     const c = s.mapa.get(coord);
-    return { name: (c && c.name) || 'la coordinadora', sid: coord, duda: false };
+    return { name: (c && c.name) || 'la coordinadora', sid: coord, duda: false, ...(ausente ? { ausente: true } : {}) };
   } catch (e) {
     logError(home, `${(e && e.message) || e}: dejé preguntar a ${sid}`);
     return null;
+  }
+}
+
+/** ¿Está puesta la marca de dueño ausente? Ilegible cuenta como que no: se anota y la sesión pregunta en su pestaña. */
+function marcaDeAusente(home, ahora) {
+  try {
+    const g = require('../lib/owner-away.js').get({ estado: stateDirOf(home), ahora });
+    if (g.problem) logError(home, `no pude leer la marca de ausente (${g.problem}): la sesión del dueño pregunta en su pestaña`);
+    return !!g.mark;
+  } catch (e) {
+    logError(home, `no pude leer la marca de ausente (${(e && e.message) || e}): la sesión del dueño pregunta en su pestaña`);
+    return false;
   }
 }
 
@@ -370,18 +410,30 @@ function decidirMensaje({ home, sid, to, env, arnes }) {
 
 /**
  * ¿La sesión `sid` es de fondo? Lo dice su archivo de Claude Code (`sessions/<pid>.json` en su carpeta, `kind`). Sin
- * archivo legible que la nombre, la variable que Claude Code deja en sus sesiones de fondo (`CLAUDE_JOB_DIR`).
+ * archivo legible que la nombre, la variable que Claude Code deja en sus sesiones de fondo (`CLAUDE_JOB_DIR`). Sin
+ * ninguna de las dos: false, o null con `conDuda` (lo decide quien llama). Sin `conDuda`, si no la encontró porque algo no
+ * se pudo leer, lo anota en hook-errors.log.
  */
-function esDeFondo({ home, sid, env }) {
+function esDeFondo({ home, sid, env, conDuda = false }) {
   const dir = path.join(require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).claudeDir(home), 'sessions');
   let nombres = [];
-  try { nombres = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch (_) { nombres = []; }
+  let sinLeer = null;
+  try { nombres = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch (e) {
+    nombres = [];
+    if (!e || e.code !== 'ENOENT') sinLeer = `la carpeta de las sesiones (${(e && e.code) || (e && e.message) || e})`;
+  }
   for (const f of nombres) {
     let s;
-    try { s = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch (_) { continue; }
+    try { s = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch (e) { sinLeer = sinLeer || `${f} (${(e && e.code) || 'no es JSON'})`; continue; }
     if (s && s.sessionId === sid) return /^(bg|background)$/.test(String(s.kind || ''));
   }
-  return !!(env && env.CLAUDE_JOB_DIR);
+  const deFondo = !!(env && env.CLAUDE_JOB_DIR);
+  if (conDuda && !deFondo) {
+    if (sinLeer) logError(home, `buscando el archivo de la sesión ${sid}, no pude leer ${unRenglon(sinLeer)}`);
+    return null;
+  }
+  if (sinLeer) logError(home, `no encontré el archivo de la sesión ${sid} y no pude leer ${unRenglon(sinLeer)}: ${deFondo ? 'la doy por de fondo (CLAUDE_JOB_DIR)' : 'pregunta en su pestaña'}`);
+  return deFondo;
 }
 
 /** Un comando de fondo que pediría permiso: `{ decision: 'deny', reason, forma }` o null. */
@@ -490,7 +542,7 @@ function decidir(evento, { home = os.homedir(), env = process.env, arnes, ahora 
   }
   const sid = d.session_id;
   if (!sid || !/^[\w-]+$/.test(String(sid))) return null;
-  const c = coordinadoraDeLaSesion({ home, sid, env, arnes });
+  const c = coordinadoraDeLaSesion({ home, sid, env, arnes, ahora });
   if (!c) return null;
   const m = SELLO.exec(textoDe(d.tool_input));
   const firma = m ? m[1] : null;
@@ -514,7 +566,7 @@ function decidir(evento, { home = os.homedir(), env = process.env, arnes, ahora 
     require('../tools/coordination.js').questionRelay({ home, sesion: sid, a: c.sid, pregunta: textoDe(d.tool_input), ahora });
     anotada = true;
   } catch (e) { logError(home, `no pude llevar el registro de las preguntas a la coordinadora (${(e && e.message) || e}): negué sin plazo`); }
-  const base = textoDeLaNegativa({ nombre: c.name, sid: c.sid, firma, soloClick, duda: c.duda });
+  const base = textoDeLaNegativa({ nombre: c.name, sid: c.sid, firma, soloClick, duda: c.duda, ausente: !!c.ausente });
   const aviso = anotada ? ' La coordinadora la ve en su aviso de cada turno mientras no la resuelve. Si tarda, seguí con lo que no depende de la respuesta: la pregunta no se le muestra a la persona en esta pestaña.' : '';
   return { decision: 'deny', reason: `${base}${aviso}` };
 }

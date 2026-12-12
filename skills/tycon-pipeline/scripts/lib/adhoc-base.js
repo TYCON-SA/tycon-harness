@@ -506,7 +506,7 @@ function fotosDe(dir, repo, rama, desde) {
     try { m = JSON.parse(fs.readFileSync(path.join(carpeta, n), 'utf8')).marker; } catch (_) { rotos += 1; continue; }
     if (!m || !m.cierre || m.cierre.estado !== 'completa' || !Array.isArray(m.prepareCommitHuellas)) continue;
     for (const h of m.prepareCommitHuellas) {
-      if (h && rutaReal(String(h.repo)) === repo && h.rama === rama && ES_SHA.test(String(h.arbol))) fotos.push({ arbol: h.arbol, cabeza: ES_SHA.test(String(h.cabeza)) ? h.cabeza : null });
+      if (h && rutaReal(String(h.repo)) === repo && h.rama === rama && ES_SHA.test(String(h.arbol))) fotos.push({ arbol: h.arbol, cabeza: ES_SHA.test(String(h.cabeza)) ? h.cabeza : null, ...(Array.isArray(h.sinLaHistoria) ? { sinLaHistoria: h.sinLaHistoria } : {}) });
     }
   }
   return { fotos, ...(rotos ? { aviso: noPudeLeer(CIERRES, { code: `${rotos} cierre(s) que no se leen` }) } : {}) };
@@ -575,7 +575,8 @@ function puntaConConstancia(repo, M, { adhoc = null, dir = estadoDelArnes(), has
       const despues = git(repo, ['rev-list', '--ancestry-path', '--reverse', `${foto.cabeza}..${hasta}`]).split('\n').filter(Boolean).slice(0, DESDE_LA_FOTO_MAX);
       for (const sha of [foto.cabeza, ...despues]) {
         if (sha === M || deLaFoto.has(sha)) continue;
-        const a = require('./save-ok.js').arbolDelCommit(repo, sha);
+        const so = require('./save-ok.js');
+        const a = so.arbolDelCommit(repo, sha, so.comoLaFoto({ ...foto, repo }));
         if (a.error) throw new Error(a.error);
         if (a.arbol === foto.arbol) deLaFoto.add(sha);
       }

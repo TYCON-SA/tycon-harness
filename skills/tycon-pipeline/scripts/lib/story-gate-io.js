@@ -145,12 +145,15 @@ function firmaDelAdhoc(stateDir, sessionId, adhoc) {
       txt = buf.toString('utf8');
     } finally { fs.closeSync(fd); }
   } catch (e) { return { ok: false, motivo: `no pude leer el registro de firmas (${e.code || e.message})` }; }
-  const sid = String(sessionId);
+  // un carril adoptado (`adhoc adopt`, T-880) conserva la firma que dio el dueño: su renglón nombra a la sesión que lo
+  // pidió, y el carril dice de qué sesiones viene. Sólo `adhoc adopt` escribe esos campos, y sólo de una sesión que no vive
+  const sesiones = new Set([String(sessionId), ...[adhoc.adoptedFrom, ...(Array.isArray(adhoc.sesionesAnteriores) ? adhoc.sesionesAnteriores : [])]
+    .filter((s) => typeof s === 'string' && s).map((s) => s.replace(/[/\\]/g, '_'))]);
   for (const linea of txt.split('\n')) {
     if (!linea.includes('adhoc-lane')) continue;
     let o;
     try { o = JSON.parse(linea); } catch { continue; }
-    if (!['adhoc-lane-signed', 'adhoc-lane:sobre-cupo-signed'].includes(o.name) || o.status !== 'ok' || String(o.destino) !== sid) continue;
+    if (!['adhoc-lane-signed', 'adhoc-lane:sobre-cupo-signed'].includes(o.name) || o.status !== 'ok' || !sesiones.has(String(o.destino))) continue;
     const t = Date.parse(o.ts || '');
     if (!Number.isNaN(t) && t <= hasta && t >= hasta - FIRMA_ADHOC_MARGEN_MS) return { ok: true };
   }
@@ -180,9 +183,10 @@ function recordAdhocFile(stateDir, sessionId, filePath) {
  * El riesgo de una ruta y de su ruta real (detrás de un enlace, o con una carpeta enlazada como /tmp → /private/tmp),
  * cada una relativa a su raíz: la primera que da riesgo alto decide. Sin raíz: una ruta fuera de todo repo (la carpeta
  * temporal de la sesión) no es de riesgo alto (las reglas se prueban sobre la ruta del repo, no sobre las carpetas de
- * arriba); si la raíz no se pudo ubicar porque git no contestó, «no pude saber».
+ * arriba); si la raíz no se pudo ubicar porque git no contestó, «no pude saber». `carril`: el de risk-paths.js (con
+ * 'corto', de los controles cuenta sólo lo grave).
  */
-function riesgoDeLaRutaYSuReal(abs, repo) {
+function riesgoDeLaRutaYSuReal(abs, repo, { carril = null } = {}) {
   const rp = require('./risk-paths.js');
   if (!repo) {
     const u = require('./adhoc-base.js').ubicar(abs);
@@ -196,7 +200,7 @@ function riesgoDeLaRutaYSuReal(abs, repo) {
   let ultimo = null;
   for (const [ruta, raiz] of [[abs, repo], [real, repoReal]]) {
     if (!ruta) continue;
-    const r = rp.riesgoDeRuta(ruta, { repo: raiz });
+    const r = rp.riesgoDeRuta(ruta, { repo: raiz, carril });
     if (r.value) return r;
     ultimo = r;
   }
@@ -228,9 +232,10 @@ function anotarRutaDelCarril(stateDir, sessionId, filePath) {
     avisos.push(`camino rápido: no pude ubicar el repo de ${abs} (git no contestó o está fuera de un repo): sin base, y el riesgo se mide sólo por la ruta`);
   }
   if (!nuevo.riesgoAlto) {
-    // sin repo, las reglas que sólo miran la ruta igual valen (`.sql`, `auth/`, producción); «no pude saber» marca
+    // sin repo, las reglas que sólo miran la ruta igual valen (`.sql`, `auth/`, producción); «no pude saber» marca. La
+    // marca pide revisores y pase: de los controles, sólo lo grave
     let r;
-    try { r = riesgoDeLaRutaYSuReal(abs, repo); } catch (e) { r = { value: true, rule: 'no-pude-saber', reason: `no pude saber: no pude calcular el riesgo (${e.message})` }; }
+    try { r = riesgoDeLaRutaYSuReal(abs, repo, { carril: 'corto' }); } catch (e) { r = { value: true, rule: 'no-pude-saber', reason: `no pude saber: no pude calcular el riesgo (${e.message})` }; }
     if (r && r.value) nuevo.riesgoAlto = { regla: r.rule, archivo: abs, motivo: r.reason, ts: new Date().toISOString() };
   }
   nuevo.lastTouch = new Date().toISOString();

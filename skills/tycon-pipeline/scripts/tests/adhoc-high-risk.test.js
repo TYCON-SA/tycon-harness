@@ -28,9 +28,9 @@
  *   T27 la sonda que un subagente escribe por consola no entra al carril; su código sí
  *   T28 un archivo anotado que ya no existe y que git no sigue no mete su repo en el carril
  *   T30 un destino con una variable sin resolver no gasta el cupo ni entra en la lista
- *   T32-T36 lo que no cambia el pedido no vence las constancias selladas: traer main sin choque a un archivo del carril
+ *   T40-T44 lo que no cambia el pedido no vence las constancias selladas: traer main sin choque a un archivo del carril
  *       (T-872), una prueba (T-871) o un comentario (T-822); un choque resuelto a mano, una directiva o un cambio propio, sí
- *   T37-T39 (revisión de Fable) volver a lo de main lo revisado, una bandera del índice, un código con nombre de carpeta
+ *   T45-T47 (revisión de Fable) volver a lo de main lo revisado, una bandera del índice, un código con nombre de carpeta
  *       de pruebas o un repo sellado que ya no se mide siguen venciendo
  *
  * stable-data: crea repos de git en carpetas temporales con commits propios; nunca toca el repo real.
@@ -1200,7 +1200,99 @@ test('T31 ConstanciasVigentes_RiesgoEnUnRepoQueElCarrilNoMide_Frena', () => {
   assert.ok(Object.keys(leerCarril(state, 's31').bases).includes(otro), 'el repo entra al carril con su base');
 });
 
-// ── T32-T36: lo que no cambia el pedido no vence las constancias (T-872, T-871, T-822) ─────────────────────────────
+// ── T32 · T33 · T34: el riesgo proporcional del camino corto ──────────────────────────────────────────────────────────
+
+/** Un repo con su inventario de controles y los frenos que nombra, ya en `main`: lo que el carril toca después es propio. */
+function repoConControles(raiz, nombre) {
+  const dir = repoConOrigen(raiz, nombre);
+  const frenos = ['scripts/hooks/pr-one-per-repo-guard.js', 'scripts/hooks/prod-access-guard.js', 'scripts/hooks/safety-guard-pre.sh',
+    'scripts/ci/run-base-controls.sh', 'skills/tycon-pipeline/scripts/lib/extra-actions.js', 'scripts/tools/coordination.js'];
+  escribir(dir, 'scripts/ci/controls-from-base.json', JSON.stringify({ controls: frenos.map((script) => ({ name: path.basename(script), script, rules: [] })) }));
+  for (const f of [...frenos, 'scripts/lib/signatures.js', 'scripts/lib/owner-window.js', 'src/app.js']) escribir(dir, f, '// freno\n');
+  git(dir, 'add', '.');
+  commitear(dir, 'controles');
+  git(dir, 'push', '-q', 'origin', 'main');
+  return dir;
+}
+
+// 🔴 Falla con: el camino corto que toca un freno común (un archivo de control que no es de producción, de seguridad ni de
+// las firmas) pide los tres revisores y el pase entero, como una historia.
+test('T32 CaminoCorto_FrenoComun_NoPideRevisoresNiPase', () => {
+  const d = repoConControles(tmp('t32-'), 'arnes');
+  for (const rel of ['scripts/hooks/pr-one-per-repo-guard.js', 'scripts/tools/coordination.js']) {
+    // la historia no cambia: sigue siendo riesgo alto por los controles
+    assert.equal(riskPaths.riesgoDeArchivos([rel], { repo: d }).rule, 'controles', rel);
+    const corto = riskPaths.riesgoDeArchivos([rel], { repo: d, carril: 'corto' });
+    assert.equal(corto.value, false, `${rel}: ${corto.reason}`);
+  }
+  // por la herramienta no se marca, y al commitear guarda sin las constancias
+  const home = tmp('home-');
+  const state = conCarril(home, 's32', { bases: { [d]: adhocBase.traerBase(d) } });
+  escribir(d, 'scripts/hooks/pr-one-per-repo-guard.js', '// freno común, cambiado\n');
+  assert.equal(onEdit(home, 's32', path.join(d, 'scripts/hooks/pr-one-per-repo-guard.js')).status, 0);
+  assert.equal(leerCarril(state, 's32').riesgoAlto, undefined, 'el freno común no marca el carril');
+  git(d, 'add', '.');
+  const r = saveBrake.decidir({ command: 'git commit -m x', cwd: d, sid: 's32', home });
+  assert.ok(!r || !r.texto, JSON.stringify(r));
+  assert.equal(leerCarril(state, 's32').riesgoAlto, undefined);
+});
+
+// 🔴 Falla con: lo grave deja de pedir revisores y pase junto con lo común.
+test('T33 CaminoCorto_LoGrave_SigueFrenando', () => {
+  const d = repoConControles(tmp('t33-'), 'arnes');
+  const graves = {
+    'scripts/hooks/prod-access-guard.js': 'controles', 'scripts/hooks/safety-guard-pre.sh': 'controles',
+    'scripts/ci/run-base-controls.sh': 'controles', 'skills/tycon-pipeline/scripts/lib/extra-actions.js': 'controles',
+    'scripts/lib/signatures.js': 'controles', 'scripts/lib/owner-window.js': 'controles', 'scripts/ci/controls-from-base.json': 'controles',
+    '.tycon/production.json': 'produccion', 'scripts/production/install-guard.sh': 'produccion', 'src/auth/login.js': 'rutas-sensibles',
+    'db/migrations/001.sql': 'porton-instalador-migracion', 'scripts/setup/install.sh': 'porton-instalador-migracion',
+    'team-profile.json': 'controles', '.claude/settings.json': 'controles',
+  };
+  for (const [rel, regla] of Object.entries(graves)) {
+    const r = riskPaths.riesgoDeArchivos([rel], { repo: d, carril: 'corto' });
+    assert.deepStrictEqual([r.value, r.rule], [true, regla], `${rel}: ${r.reason}`);
+  }
+  // con el inventario y la lista sensible de este repo: los frenos de producción, la regla misma y el registro de los
+  // frenos siguen frenando; un freno común no
+  const arnes = path.join(SCRIPTS, '..', '..', '..');
+  for (const rel of ['scripts/hooks/prod-access-guard.js', 'scripts/hooks/prod-firewall-close.js', 'scripts/hooks/safety-guard-pre.sh',
+    'skills/tycon-pipeline/scripts/lib/risk-paths.js', 'skills/tycon-pipeline/scripts/lib/topics.js', 'scripts/lib/guard-record.js',
+    'skills/tycon-pipeline/scripts/dispatch.js', 'scripts/ci/run-base-controls.sh', 'scripts/lib/owner-window.js']) {
+    const r = riskPaths.riesgoDeArchivos([rel], { repo: arnes, superficie: () => null, carril: 'corto' });
+    assert.equal(r.value, true, `${rel} en el arnés: ${r.reason}`);
+  }
+  assert.equal(riskPaths.riesgoDeArchivos(['scripts/hooks/pr-one-per-repo-guard.js'], { repo: arnes, superficie: () => null, carril: 'corto' }).value, false);
+  // junto con un freno común, lo grave decide
+  const dos = riskPaths.riesgoDeArchivos(['scripts/hooks/pr-one-per-repo-guard.js', 'scripts/lib/signatures.js'], { repo: d, carril: 'corto' });
+  assert.equal(dos.file, 'scripts/lib/signatures.js');
+  // en duda sigue siendo riesgo alto: con el inventario ilegible, no pude saber
+  const roto = repoDeRiesgo({ controlesRotos: true });
+  assert.equal(riskPaths.riesgoDeArchivos(['src/app.js'], { repo: roto, carril: 'corto' }).rule, 'no-pude-saber');
+  // por la herramienta se marca, y al commitear frena con «faltan los revisores y el pase»
+  const home = tmp('home-');
+  const state = conCarril(home, 's33', { bases: { [d]: adhocBase.traerBase(d) } });
+  escribir(d, 'scripts/hooks/prod-access-guard.js', '// freno de producción, cambiado\n');
+  assert.equal(onEdit(home, 's33', path.join(d, 'scripts/hooks/prod-access-guard.js')).status, 0);
+  assert.equal(leerCarril(state, 's33').riesgoAlto.regla, 'controles');
+  git(d, 'add', '.');
+  const r = saveBrake.decidir({ command: 'git commit -m x', cwd: d, sid: 's33', home });
+  assert.ok(r && r.texto && /faltan los revisores y el pase/.test(r.texto), JSON.stringify(r));
+});
+
+// 🔴 Falla con: un carril sin marcar que commitea lo grave por la consola (la herramienta no lo vio) guarda sin revisores.
+test('T34 CaminoCorto_LoGravePorLaConsola_LoMarcaElFreno', () => {
+  const d = repoConControles(tmp('t34-'), 'arnes');
+  const home = tmp('home-');
+  const state = conCarril(home, 's34', { bases: { [d]: adhocBase.traerBase(d) } });
+  escribir(d, 'scripts/hooks/pr-one-per-repo-guard.js', '// común\n');
+  escribir(d, 'scripts/lib/signatures.js', '// firmas\n');
+  git(d, 'add', '.');
+  const r = saveBrake.decidir({ command: 'git commit -m x', cwd: d, sid: 's34', home });
+  assert.ok(r && r.texto && /faltan los revisores y el pase/.test(r.texto), JSON.stringify(r));
+  assert.equal(leerCarril(state, 's34').riesgoAlto.archivo, path.join(d, 'scripts/lib/signatures.js'));
+});
+
+// ── T40-T44: lo que no cambia el pedido no vence las constancias (T-872, T-871, T-822) ─────────────────────────────
 
 const DIEZ = Array.from({ length: 10 }, (_, i) => `const v${i} = ${i};\n`).join('');
 /**
@@ -1240,8 +1332,8 @@ function carrilSellado(prefijo, sid) {
 }
 const guarda = (d) => !!d && !d.texto;
 
-test('T32 TraerMainSinChoque_EnUnArchivoDelCarril_NoVenceLasConstancias (T-872)', () => {
-  const c = carrilSellado('t32', 's32');
+test('T40 TraerMainSinChoque_EnUnArchivoDelCarril_NoVenceLasConstancias (T-872)', () => {
+  const c = carrilSellado('t40', 's40');
   // main cambia el último renglón del mismo archivo: lejos de lo propio, junta sin choque
   c.mainCambia(DIEZ.replace('const v9 = 9;', 'const v9 = 900;'));
   assert.ok(!c.traerMain().choque);
@@ -1249,15 +1341,15 @@ test('T32 TraerMainSinChoque_EnUnArchivoDelCarril_NoVenceLasConstancias (T-872)'
   const d = c.guardar();
   assert.ok(guarda(d), JSON.stringify(d));
   // la huella cambió: lo que la deja pasar es el sello
-  assert.notEqual(adhocBase.huellaDelCarril(leerCarril(c.state, 's32')), leerCarril(c.state, 's32').revisores.huella);
+  assert.notEqual(adhocBase.huellaDelCarril(leerCarril(c.state, 's40')), leerCarril(c.state, 's40').revisores.huella);
   // y un cambio propio después, sí las vence
   fs.writeFileSync(c.f, fs.readFileSync(c.f, 'utf8').replace('const v5 = 5;', 'const v5 = 55;'));
   const d2 = c.guardar();
   assert.ok(d2 && /faltan los revisores y el pase/.test(d2.texto || ''), JSON.stringify(d2));
 });
 
-test('T33 TraerMainConChoque_ResueltoAMano_VenceLasConstancias (T-872)', () => {
-  const c = carrilSellado('t33', 's33');
+test('T41 TraerMainConChoque_ResueltoAMano_VenceLasConstancias (T-872)', () => {
+  const c = carrilSellado('t41', 's41');
   // main cambia el mismo renglón que la rama: choque
   c.mainCambia(DIEZ.replace('const v0 = 0;', 'const v0 = 7;'));
   assert.ok(c.traerMain().choque);
@@ -1268,8 +1360,8 @@ test('T33 TraerMainConChoque_ResueltoAMano_VenceLasConstancias (T-872)', () => {
   assert.ok(d && /faltan los revisores y el pase/.test(d.texto || ''), JSON.stringify(d));
 });
 
-test('T34 UnaPruebaNueva_DespuesDeLaRevision_NoVenceLasConstancias (T-871)', () => {
-  const c = carrilSellado('t34', 's34');
+test('T42 UnaPruebaNueva_DespuesDeLaRevision_NoVenceLasConstancias (T-871)', () => {
+  const c = carrilSellado('t42', 's42');
   escribir(c.dir, 'test/x.test.js', "require('node:test')('x', () => {});\n");
   const d = c.guardar();
   assert.ok(guarda(d), JSON.stringify(d));
@@ -1279,8 +1371,8 @@ test('T34 UnaPruebaNueva_DespuesDeLaRevision_NoVenceLasConstancias (T-871)', () 
   assert.ok(d2 && /faltan los revisores y el pase/.test(d2.texto || ''), JSON.stringify(d2));
 });
 
-test('T35 SoloUnComentario_DespuesDeLaRevision_NoVence_UnaDirectivaSi (T-822)', () => {
-  const c = carrilSellado('t35', 's35');
+test('T43 SoloUnComentario_DespuesDeLaRevision_NoVence_UnaDirectivaSi (T-822)', () => {
+  const c = carrilSellado('t43', 's43');
   const revisado = fs.readFileSync(c.f, 'utf8');
   // el comentario que pide el control del commit
   fs.writeFileSync(c.f, revisado.replace('const v3 = 3;\n', 'const v3 = 3; // stable-data: el valor es fijo, no lee el reloj\n'));
@@ -1292,13 +1384,13 @@ test('T35 SoloUnComentario_DespuesDeLaRevision_NoVence_UnaDirectivaSi (T-822)', 
   assert.ok(d2 && /faltan los revisores y el pase/.test(d2.texto || ''), JSON.stringify(d2));
 });
 
-test('T36 CambioPropio_DespuesDeLaRevision_SigueVenciendo_ConSello', () => {
-  const c = carrilSellado('t36', 's36');
+test('T44 CambioPropio_DespuesDeLaRevision_SigueVenciendo_ConSello', () => {
+  const c = carrilSellado('t44', 's44');
   fs.writeFileSync(c.f, fs.readFileSync(c.f, 'utf8').replace('const v4 = 4;', 'const v4 = 44;'));
   const d = c.guardar();
   assert.ok(d && /faltan los revisores y el pase/.test(d.texto || ''), JSON.stringify(d));
   // una constancia sin sello (de antes) vale sólo por su huella
-  const a = leerCarril(c.state, 's36');
+  const a = leerCarril(c.state, 's44');
   assert.strictEqual(adhocBase.constanciaVigente({ huella: a.revisores.huella }, a), false);
   // un código nuevo, aunque esté en una carpeta de pruebas que la app sirve, vence
   escribir(c.dir, 'public/test/x.test.js', 'x\n');
@@ -1309,9 +1401,9 @@ test('T36 CambioPropio_DespuesDeLaRevision_SigueVenciendo_ConSello', () => {
 
 const vence = (d) => !!d && /faltan los revisores y el pase/.test(d.texto || '');
 
-test('T37 VolverALoDeMainLoRevisado_DespuesDeTraerMain_Vence (revisión de Fable)', () => {
+test('T45 VolverALoDeMainLoRevisado_DespuesDeTraerMain_Vence (revisión de Fable)', () => {
   // un choque resuelto con lo de main: lo revisado de ese archivo se va
-  let c = carrilSellado('t37a', 's37a');
+  let c = carrilSellado('t45a', 's45a');
   c.mainCambia(DIEZ.replace('const v0 = 0;', 'const v0 = 7;'));
   assert.ok(c.traerMain().choque);
   git(c.dir, 'checkout', '--theirs', 'src/auth/x.ts');
@@ -1320,14 +1412,14 @@ test('T37 VolverALoDeMainLoRevisado_DespuesDeTraerMain_Vence (revisión de Fable
   let d = c.guardar();
   assert.ok(vence(d), JSON.stringify(d));
   // main traído sin choque y después lo revisado deshecho a mano: vuelve a lo de main
-  c = carrilSellado('t37b', 's37b');
+  c = carrilSellado('t45b', 's45b');
   c.mainCambia(DIEZ.replace('const v9 = 9;', 'const v9 = 900;'));
   assert.ok(!c.traerMain().choque);
   fs.writeFileSync(c.f, DIEZ.replace('const v9 = 9;', 'const v9 = 900;'));
   d = c.guardar();
   assert.ok(vence(d), JSON.stringify(d));
   // un archivo nuevo revisado, borrado después de traer main
-  c = carrilSellado('t37c', 's37c');
+  c = carrilSellado('t45c', 's45c');
   c.mainCambia(DIEZ.replace('const v9 = 9;', 'const v9 = 900;'));
   assert.ok(!c.traerMain().choque);
   fs.unlinkSync(c.check);
@@ -1335,9 +1427,9 @@ test('T37 VolverALoDeMainLoRevisado_DespuesDeTraerMain_Vence (revisión de Fable
   assert.ok(vence(d), JSON.stringify(d));
 });
 
-test('T38 BanderaDelIndice_EnUnArchivoDelCarril_NoEscondeUnCambioPropio (revisión de Fable)', () => {
+test('T46 BanderaDelIndice_EnUnArchivoDelCarril_NoEscondeUnCambioPropio (revisión de Fable)', () => {
   for (const bandera of ['--assume-unchanged', '--skip-worktree']) {
-    const c = carrilSellado(`t38${bandera.slice(2, 6)}`, `s38${bandera.slice(2, 6)}`);
+    const c = carrilSellado(`t46${bandera.slice(2, 6)}`, `s46${bandera.slice(2, 6)}`);
     git(c.dir, 'update-index', bandera, 'src/auth/x.ts');
     fs.writeFileSync(c.f, fs.readFileSync(c.f, 'utf8').replace('const v4 = 4;', 'const v4 = 666;'));
     const d = c.guardar();
@@ -1345,8 +1437,8 @@ test('T38 BanderaDelIndice_EnUnArchivoDelCarril_NoEscondeUnCambioPropio (revisi�
   }
 });
 
-test('T39 CodigoEnCarpetaDePruebas_YRepoSelladoSinMedir_Vencen (revisión de Fable)', () => {
-  const c = carrilSellado('t39', 's39');
+test('T47 CodigoEnCarpetaDePruebas_YRepoSelladoSinMedir_Vencen (revisión de Fable)', () => {
+  const c = carrilSellado('t47', 's47');
   // código de producción en una carpeta `test/` sin nombre de prueba no es «una prueba»
   for (const rel of ['Controllers/Test/AdminController.cs', 'server/routes/test/handler.js', 'tests/helpers/db.js']) {
     assert.strictEqual(adhocBase.pruebaQueNoVence(c.dir, rel), false, rel);
@@ -1357,6 +1449,6 @@ test('T39 CodigoEnCarpetaDePruebas_YRepoSelladoSinMedir_Vencen (revisión de Fab
   escribir(c.dir, 'server/routes/test/handler.js', 'module.exports = () => 1;\n');
   assert.ok(vence(c.guardar()));
   // un carril sin ningún repo medido no da verde con una constancia sellada
-  const a = leerCarril(c.state, 's39');
+  const a = leerCarril(c.state, 's47');
   assert.strictEqual(adhocBase.constanciaVigente(a.revisores, { rutas: [], bases: {} }), false);
 });

@@ -1102,6 +1102,8 @@ function storyByConsoleMessage(rutas, via) {
     '  Si el comando es un guion que escribe OTRO archivo y sólo nombra la historia en un texto, el freno no sabe a cuál',
     '  escribe. Pasale la ruta como argumento (`python - "<ruta>" <<\'PY\'` y `sys.argv[1]`) o poné ese texto en un',
     '  archivo aparte que el guion lea.',
+    '  El argumento sirve sólo si la ruta es un dato. Si el guion la abre para escribir (`open(sys.argv[1], \'w\')`, o',
+    '  `p = sys.argv[1]` y después `open(p, \'w\')`), está escribiendo la historia y frena igual: usá Edit/Write.',
   ].join('\n');
 }
 

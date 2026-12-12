@@ -139,27 +139,28 @@ only its own (in Codex, its file). `TYCON_NO_DENY_RULES=1` does not add them, an
 
 ## When a brake cannot decide in time
 
-The rule: a brake that could not decide in time does not let the command through. Today five of the twelve shell brakes
-follow it, the ones that protect what cannot be undone. The other seven have no clock of their own: if they hang, Claude
-Code cuts them when the tool's limit runs out and the command runs. The clock costs a thread per command: about 20 ms
-more on each brake, measured on a Mac. The production brake is separate, in the managed configuration: it has its own clock, and if
+The rule: a brake that could not decide in time does not let the command through. All twelve shell brakes follow it:
+each has its own clock and, if it cannot decide before its limit, it cuts itself off and stops the command, instead of
+waiting for Claude Code to cut it at 600 s while the command runs. The ones that run on every command have 50 s, so they
+do not cut too early on a loaded machine. The clock costs a thread per command: about 20 ms more on each brake, measured
+on a Mac. The production brake is separate, in the managed configuration: it has its own clock, and if
 its hook fails the command does not run ([producción con permiso](production-with-permission.md), production with
 permission).
 
 | Brake | Own clock | If it hangs |
 |---|---|---|
 | `on-pre-commit.js` | 20 s (`TYCON_PRE_COMMIT_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
-| `pr-one-per-repo-guard.js` | No | Passes at 600 s |
+| `pr-one-per-repo-guard.js` | 50 s (`TYCON_PR_ONE_PER_REPO_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry. All its queries to the platform share 80% of that time: it names what it could not look at and does not stop because of it. With a clock of a few seconds it cannot look at anything: it always lets the command through, and says so |
 | `pr-auto-complete-guard.js` | 20 s (`TYCON_PR_AUTO_COMPLETE_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
-| `session-cap-guard.js` | No | Passes at 600 s |
+| `session-cap-guard.js` | 50 s (`TYCON_SESSION_CAP_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `public-push-guard.js` | 60 s | Stops on its own ground (a `gh` that publishes, or a `push`) and lets through outside it |
 | `on-bash-write-gate.js` | 50 s (`TYCON_BASH_GATE_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `safety-guard-pre.sh` | 50 s (`TYCON_SAFETY_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
-| `test-scope-guard-pre.sh` | No | Passes at 600 s |
-| `engram-pre-commit.sh` | No | Passes at 600 s |
-| `session-collision-guard.js` | No | Passes at 600 s |
-| `background-question-guard.js` | No | Passes at 600 s |
-| `on-bash-write-after.js` | No | Passes at 600 s, without a snapshot: in the recording mode it is recorded; with undo on, it stops the session |
+| `test-scope-guard-pre.sh` | 50 s (`TYCON_TEST_SCOPE_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
+| `engram-pre-commit.sh` | 50 s (`TYCON_ENGRAM_HOOK_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
+| `session-collision-guard.js` | 50 s (`TYCON_SESSION_COLLISION_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
+| `background-question-guard.js` | 50 s (`TYCON_BACKGROUND_QUESTION_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
+| `on-bash-write-after.js` | 50 s (`TYCON_BASH_WRITE_AFTER_TIMEOUT_S`, from 1 to 50) | Stops the session: exits 2 and says that what the command wrote was not checked |
 
 Each brake has a proposed class: **requirement** (it protects something that cannot be undone or that does not belong to
 the agent: production and data, secrets, the shared branch and what is public, the owner's signatures, the stories and

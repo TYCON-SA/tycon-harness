@@ -55,6 +55,8 @@
 #     sin ella, tampoco por la cola (T-575: el #2366 se encoló con la CI en verde y entró antes de que llegara). En
 #     «shadow» anota lo que habría frenado y deja pasar, también vencida: decide quien nombra la regla. Sin la clave no
 #     aplica. Lo que trajo main no cuenta; declarar sin cambiar ningún archivo de control avisa y no frena;
+#   · «control_change_paused_until» del inventario de la base (una hora UTC) apaga la exigencia de la constancia hasta
+#     esa hora: cada ejecución lo imprime, lo aprobado se mide igual que con una constancia, y después vuelve sola;
 #   · el pedido frena → rojo, como siempre.
 # Cada cambio queda listado archivo por archivo: lo que se suma (+), lo que se saca (-) y lo que cambia (~).
 #
@@ -1133,6 +1135,31 @@ const shadowNote = (r) => (new Date().toISOString().slice(0, 10) > r.until
   : `Está en sombra hasta el ${r.until}: anota y deja pasar; después decide ${r.decides}.`);
 
 /**
+ * La pausa de la constancia del dueño, del inventario de la base («control_change_paused_until», una hora UTC
+ * «AAAA-MM-DDTHH:MMZ»): hasta esa hora, la revisión no exige la constancia de un cambio de control y lo dice en cada
+ * ejecución. La pasada de la base con lo del pedido tiene que dar verde igual, como con una constancia. Pasada la hora,
+ * la vuelve a exigir sola. Sin la clave no aplica; mal escrita, no corre. Devuelve la hora si la pausa sigue, o null.
+ */
+const PAUSE_FORMAT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$/;
+function pausedUntil(inv) {
+  const until = inv && inv.control_change_paused_until;
+  if (until === undefined) return null;
+  if (typeof until !== 'string' || !PAUSE_FORMAT.test(until) || Number.isNaN(Date.parse(until))) {
+    return notRun(`«control_change_paused_until» del inventario de la base no se entiende: va una hora UTC, como "2026-12-14T03:00Z"`);
+  }
+  return Date.now() < Date.parse(until) ? until : null;
+}
+// la pausa no cubre al pedido que la alarga: un inventario que no se lee, o una hora posterior a la de la base o que no
+// se entiende. Acortarla o sacarla sí entra.
+function extendsPause(tipRead, paused) {
+  if (!tipRead.inv) return true;
+  const until = tipRead.inv.control_change_paused_until;
+  if (until === undefined) return false;
+  const ms = typeof until === 'string' && PAUSE_FORMAT.test(until) ? Date.parse(until) : NaN;
+  return Number.isNaN(ms) || ms > Date.parse(paused);
+}
+
+/**
  * Los commits del pedido (de `desde`, sin incluirlo, a `hasta`) que declaran un cambio de control: un renglón que
  * empieza con `Cambia-control:` y dice algo (una letra o un número), el que la sesión escribe para explicarle el cambio
  * al dueño en el cuadro de la firma (scripts/lib/signature-sources.js). Con eso el pedido anuncia una constancia, y la
@@ -1290,8 +1317,12 @@ function cmdRun() {
   try {
     console.log(`base-controls: base ${short(a.base)} · ancestro ${short(a.mb)} · punta ${short(a.tip)}${a.mezclado ? ` (el pedido ${short(a.prHead)} mezclado con la base)` : a.prHead ? ` (merge; el pedido es ${short(a.prHead)})` : ''} · los controles y su regla salen de la base`);
     // el inventario: el de la base contra la base (sus guiones están), y el del pedido contra el pedido (sus controles nuevos tienen entrada)
+    const paused = pausedUntil(a.inv);
+    if (paused) console.log(`⚠️ base-controls: la exigencia de la constancia del dueño está APAGADA hasta ${paused} (UTC), por «control_change_paused_until» del inventario de la base: un cambio de control entra sin ella. Después de esa hora la vuelve a exigir sola.`);
     const baseProblems = inventoryProblems(a.root, a.base, a.inv);
     const tipRead = readInventory(a.root, a.tip);
+    const pauseCovers = !!paused && !extendsPause(tipRead, paused);
+    if (paused && !pauseCovers) console.log(`⚠️ base-controls: el pedido alarga la pausa de la constancia o deja el inventario sin leer: la pausa no lo cubre, y un cambio de control pide la constancia del dueño.`);
     // Un problema de la base que el pedido deja bien no frena: cuando el público suma un control que la copia propia del
     // hook del privado no llama, todo pedido del privado frenaría, también el que lo arregla. Se mira con el inventario
     // DE LA BASE sobre el árbol del pedido: sacar el control del inventario del pedido no lo arregla. Sin un inventario
@@ -1393,6 +1424,7 @@ function cmdRun() {
     if (rojoSinConstancia.length) reasons.push(`la pasada de la base ${rojoSinConstancia.join(', ')} frena, y ninguna constancia la tapa: mira las constancias mismas, así que corre siempre con el código de la base (una constancia del pedido tiene que traer el cuadro del dueño; se firma de nuevo con el comando de la firma)`);
     let approved = false;
     let refreshedOf = null;
+    let approvedByPause = false;
     // el pedido que declara un cambio de control (`Cambia-control:`) anuncia la constancia: con la regla del inventario de
     // la base en «block» se exige para todo lo que cambia; en «shadow», sólo se anota lo que habría frenado
     const reglaDeclarada = declaredRule(a.inv);
@@ -1400,7 +1432,7 @@ function cmdRun() {
     const declarado = declara && reglaDeclarada.block;
     const firmaSiempre = a.changed.filter((p) => a.signOnChange.has(p));
     const mustSign = declarado ? a.changed.slice() : firmaSiempre;
-    if (declara && !declarado && !baseRed && !prRed && !firmaSiempre.length) {
+    if (declara && !declarado && !baseRed && !prRed && !firmaSiempre.length && !pauseCovers) {
       const signed = approvals.some((x) => x && x.hash === a.hash && Array.isArray(x.rules) && hashOf(x.rules) === a.hash && !unproven.includes(x));
       const viaMain = signed ? null : refreshedFrom(a, work, approvals.filter((x) => !unproven.includes(x)), inBase);
       if (!signed && !viaMain) console.log(`⚠️ base-controls: sombra (T-575) — habría frenado: el pedido declara un cambio de control (Cambia-control: en ${a.declara.join(', ')}) sin la constancia del dueño: ${a.changed.join(', ')}. ${shadowNote(reglaDeclarada)}`);
@@ -1418,11 +1450,13 @@ function cmdRun() {
         // sin línea para este hash: la constancia del dueño cubre lo que trajo main, si el clasificador de la base lo comprueba
         const viaMain = signed ? null : refreshedFrom(a, work, approvals.filter((x) => !unproven.includes(x)), inBase);
         if (viaMain) refreshedOf = viaMain;
-        if (!signed && !viaMain && a.noFolder.length) {
+        // la pausa hace lo que haría la constancia: sigue a la pasada de la base con lo del pedido, que tiene que dar verde
+        const byPause = !signed && !viaMain && pauseCovers;
+        if (!signed && !viaMain && !byPause && a.noFolder.length) {
           reasons.push(NO_FOLDER(a.noFolder, a.hayCarpeta));
-        } else if (!signed && !viaMain && declarado && !baseRed && !a.changed.some((p) => a.signOnChange.has(p))) {
+        } else if (!signed && !viaMain && !byPause && declarado && !baseRed && !a.changed.some((p) => a.signOnChange.has(p))) {
           reasons.push(`el pedido declara un cambio de control (Cambia-control: en ${a.declara.join(', ')}) sin la constancia del dueño: ${a.changed.join(', ')}. Hasta que llegue no entra, tampoco por la cola.${antesDeLaFirma(a)} La firma, desde una sesión, con el click del dueño en el cuadro de opciones o su «aprobado» (con el guion del arnés instalado si el repo no trae este): ${signCommand('<repo>', a.entries, a.approvalsOut, a.baseArg)}`);
-        } else if (!signed && !viaMain) {
+        } else if (!signed && !viaMain && !byPause) {
           reasons.push(`el pedido afloja un control sin la constancia del dueño: ${a.changed.join(', ')}.${antesDeLaFirma(a)} La firma, desde una sesión, con el click del dueño en el cuadro de opciones o su «aprobado» (con el guion del arnés instalado si el repo no trae este): ${signCommand('<repo>', a.entries, a.approvalsOut, a.baseArg)}`);
         } else {
           // con la constancia: la regla de la base menos lo aprobado, que va en su versión del pedido; tiene que dar verde
@@ -1430,7 +1464,7 @@ function cmdRun() {
           const ap = armPair(a, work, rest, `la regla de la base ${short(a.base)} y lo aprobado del pedido`);
           const apRes = runPass(a, work, `base ${short(a.base)} con lo aprobado`, ap.tip, ap.base);
           if (apRes.some((r) => !r.ok)) reasons.push(`la constancia cubre ${a.changed.join(', ')}, pero la base sigue frenando con eso aprobado: el rojo viene de otra regla (una que main endureció); el pedido tiene que ponerse al día`);
-          else approved = true;
+          else { approved = true; approvedByPause = byPause; }
         }
       } else {
         reasons.push('la base frena lo que trae el pedido (una regla que main endureció: el pedido tiene que ponerse al día)');
@@ -1442,6 +1476,8 @@ function cmdRun() {
     if (reasons.length) {
       for (const r of reasons) console.log(`❌ base-controls: rojo — ${r}`);
       process.exitCode = 1;
+    } else if (approvedByPause) {
+      console.log(`✅ base-controls: cambio de control sin constancia, por la pausa hasta ${paused} (UTC): ${a.changed.join(', ')}`);
     } else if (approved && refreshedOf) {
       console.log(`✅ base-controls: cambio de control aprobado: ${a.changed.join(', ')} (constancia del dueño ${refreshedOf.slice(0, 12)} más lo que trajo main: sin firma nueva)`);
     } else if (approved) {

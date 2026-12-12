@@ -141,6 +141,111 @@ function git(repo, args, env, input) {
   return { ok: r.status === 0, status: r.status, out: String(r.stdout || '').trim(), crudo: String(r.stdout || ''), err: String(r.stderr || '').trim() };
 }
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
+
+// los tres informes de la guía del tester que pide DODRT-C7 después de la última vuelta (qa-guide.js)
+const INFORMES_DE_LA_GUIA = ['pasos', 'legibilidad', 'legibilidad-ui'];
+const esArchivoComun = (modo) => modo === '100644' || modo === '100755';
+const INFORME_DE_LA_GUIA = /^(.+)-(pasos|legibilidad|legibilidad-ui)\.md$/;
+// `abs` relativa a la raíz real del repo, con `/`, o null si queda afuera. Resuelve la carpeta, no el archivo: un archivo
+// que no existe todavía no se resuelve, y en macOS /var es /private/var
+function relEnElRepo(raiz, abs) {
+  const r = path.relative(raiz, path.join(real(path.dirname(abs)), path.basename(abs)));
+  return !r || r.startsWith('..') || path.isAbsolute(r) ? null : r.split(path.sep).join('/');
+}
+// ¿El archivo declara ser una historia (un encabezado con `story:`)? Del disco. Uno que no se puede leer no lo es: la
+// excepción de la foto falla hacia contar el cambio
+function declaraHistoria(abs) {
+  let t;
+  try { t = fs.readFileSync(abs, 'utf8'); } catch (_) { return false; }
+  return declaraHistoriaElTexto(t);
+}
+// La regla de story-discovery.js `declaresStoryIdentity`, copiada para no sumar ese módulo a lo que carga el
+// despachador (split-contract.test.js T16): un encabezado `---` cerrado con un `story:` con valor
+function declaraHistoriaElTexto(texto) {
+  let t = String(texto || '').replace(/\r\n?/g, '\n');
+  if (t.charCodeAt(0) === 0xfeff) t = t.slice(1);
+  if (!t.startsWith('---')) return false;
+  const fin = t.indexOf('\n---', 3);
+  return fin !== -1 && /^[ \t]*story[ \t]*:[ \t]*\S/im.test(t.slice(3, fin));
+}
+// la historia que la foto puede sacar: un `.md` que declara ser una historia y no está en la lista de lo sensible. Un
+// `storyPath` que apunta a código o a las instrucciones de un agente sigue contando
+const historiaQueSeSaca = (abs, rel) => /\.md$/i.test(rel) && !esSensible(rel) && declaraHistoria(abs);
+/**
+ * El papeleo de la historia de la corrida en `repo`, por su ruta exacta: `{ historia, qa, sprint }`, relativas al repo
+ * con `/`. `historia` es el archivo de la historia, o null si no vive en ese repo o no es una historia
+ * (`historiaQueSeSaca`); `qa`, los tres informes de su guía del tester (`<carpeta qa>/<clave>-pasos.md`,
+ * `-legibilidad.md`, `-legibilidad-ui.md`, con la carpeta y la clave de qa-dir.js `qaPlace`), o vacío si no se pueden
+ * calcular; `sprint`, el `sprint-status.yaml` de su carpeta si existe. No mira si la carpeta es oculta: en un repo con
+ * las historias en `.specs/`, la historia y su guía son papeleo por su ruta, y el resto de la carpeta oculta sigue
+ * contando (T-861, T-866).
+ */
+function papeleoDeLaHistoria(repo, storyAbs) {
+  const nada = { historia: null, qa: [], sprint: null };
+  if (!repo || !storyAbs) return nada;
+  const raiz = real(repo);
+  const abs = path.resolve(storyAbs);
+  const historia = relEnElRepo(raiz, abs);
+  if (!historia || !historiaQueSeSaca(abs, historia)) return nada;
+  let qa = [];
+  try {
+    const { qaDir, qk } = require('./qa-dir.js').qaPlace(abs);
+    qa = INFORMES_DE_LA_GUIA.map((n) => relEnElRepo(raiz, path.join(qaDir, `${qk}-${n}.md`))).filter(Boolean);
+  } catch (_) { qa = []; }
+  // el estado del sprint de su carpeta: el cierre pasa el renglón de la historia a review. En `specs/` ya es papeleo entero
+  const sprintAbs = path.join(path.dirname(abs), 'sprint-status.yaml');
+  const sprint = fs.existsSync(sprintAbs) ? relEnElRepo(raiz, sprintAbs) : null;
+  return { historia, qa, sprint };
+}
+// lo que la foto del pedido saca además del papeleo de siempre: la historia, su guía y su estado del sprint, por su ruta
+// exacta. La historia va primera: `comoLaFoto` la usa para validar las demás
+function sinLaHistoriaEn(repo, storyAbs) {
+  const p = papeleoDeLaHistoria(repo, storyAbs);
+  return p.historia ? [p.historia, ...p.qa, ...(p.sprint ? [p.sprint] : [])] : [];
+}
+/**
+ * La regla con que se tomó una foto (su `sinLaHistoria`), para compararla con lo de ahora: `{ sinLaHistoria }`. La lista
+ * guardada se valida, no se cree: la primera ruta tiene que ser una historia en el disco (`historiaQueSeSaca`), y cada
+ * una de las demás, un informe de la guía en la carpeta qa de esa historia (qa-dir.js, con la clave de su nombre) o el
+ * `sprint-status.yaml` de su carpeta. Lo que no cumple vuelve a contar: falla hacia «cambió». Una foto sin el campo (de
+ * antes de esta regla) compara como entonces.
+ */
+// El número de una historia, con la regla de evidence-key.js `storyIdFrom` (copiada para no sumar ese módulo a lo que
+// carga el despachador): el `story:` del encabezado o, sin él, el del nombre del archivo. Null si no se puede leer
+function numeroDeLaHistoria(abs) {
+  let t;
+  try { t = fs.readFileSync(abs, 'utf8'); } catch (_) { return null; }
+  if (t.charCodeAt(0) === 0xfeff) t = t.slice(1);
+  const fm = (t.replace(/\r\n?/g, '\n').match(/^---\n([\s\S]*?)\n---/) || [])[1] || '';
+  const m = fm.match(/^story:\s*["']?([A-Za-z0-9][\w.-]*)/m);
+  if (m) return m[1];
+  const base = path.basename(abs, '.md');
+  const bm = base.match(/^(\d+)-(\d+(?:-\d+)?)/);
+  return bm ? `${bm[1]}.${bm[2].replace(/-/g, '.')}` : base;
+}
+function comoLaFoto(foto) {
+  const lista = foto && Array.isArray(foto.sinLaHistoria) ? foto.sinLaHistoria.filter((r) => typeof r === 'string' && r) : [];
+  if (!lista.length || !foto.repo) return { sinLaHistoria: [] };
+  const sinSubir = (r) => !r.split('/').includes('..') && !path.isAbsolute(r);
+  const [historia, ...resto] = lista;
+  const abs = path.join(String(foto.repo), historia);
+  if (!sinSubir(historia) || !historiaQueSeSaca(abs, historia)) return { sinLaHistoria: [] };
+  const raiz = real(String(foto.repo));
+  // las claves con que qa-dir.js `qaPlace` ubica la carpeta qa: la del nombre del informe y el número de la historia.
+  // Con un número repetido y una carpeta qa de antes, una sola clave elige otra carpeta y los informes volvían a contar
+  const sid = numeroDeLaHistoria(abs);
+  const valida = (r) => {
+    if (!sinSubir(r) || esSensible(r)) return false;
+    if (r === path.posix.join(path.posix.dirname(historia), 'sprint-status.yaml')) return true;
+    const m = INFORME_DE_LA_GUIA.exec(path.posix.basename(r));
+    if (!m) return false;
+    // un archivo de muestra adentro de la carpeta qa: la carpeta puede no existir todavía
+    let dentro = null;
+    try { dentro = relEnElRepo(raiz, path.join(require('./qa-dir.js').qaDirFor(abs, [m[1], sid].filter(Boolean)), r.split('/').pop())); } catch (_) { return false; }
+    return dentro === r;
+  };
+  return { sinLaHistoria: [historia, ...resto.filter(valida)] };
+}
 // las carpetas temporales de la máquina: la del sistema y las de siempre de Unix
 const CARPETAS_TEMPORALES = [os.tmpdir(), '/tmp', '/var/tmp'];
 
@@ -305,8 +410,15 @@ function sinMarcasDeNoMirar(repo, env) {
   return ls.ok && !ls.crudo.split('\0').some((e) => e && (/^[a-z]/.test(e) || e[0] === 'S'));
 }
 
-/** La huella de un repo: `{ repo, rama, base, arbol }` (`base` null si `origin/main` no se resuelve; `error` si no se pudo). */
-function huella(repo) {
+/**
+ * La huella de un repo: `{ repo, rama, base, arbol }` (`base` null si `origin/main` no se resuelve; `error` si no se pudo).
+ * Con `{ conPapeleo: true }`, `arbol` es el del commit entero, papeleo incluido: lo que mira el gancho pre-commit.
+ * `sinLaHistoria`: rutas exactas que también salen del árbol si son archivos comunes (la historia de la corrida y su guía,
+ * `sinLaHistoriaEn`); la huella las trae para que quien la compare después saque las mismas. Con `conPapeleo`, no se usa.
+ */
+function huella(repo, opciones) {
+  const conPapeleo = !!(opciones && typeof opciones === 'object' && opciones.conPapeleo === true);
+  const sinLaHistoria = !conPapeleo && opciones && typeof opciones === 'object' && Array.isArray(opciones.sinLaHistoria) ? opciones.sinLaHistoria : [];
   const rama = git(repo, ['rev-parse', '--abbrev-ref', 'HEAD']);
   const base = git(repo, ['rev-parse', '--verify', '--quiet', `${BASE}^{commit}`]);
   const gitDir = git(repo, ['rev-parse', '--absolute-git-dir']);
@@ -335,14 +447,16 @@ function huella(repo) {
       const rm = git(repo, ['update-index', '--force-remove', '-z', '--stdin'], env, anidados.rutas.map((f) => `${f}\0`).join(''));
       if (!rm.ok) return falla('update-index', rm);
     }
-    const arbol = arbolSinPapeleo(repo, env);
+    const arbol = conPapeleo ? arbolEntero(repo, env) : arbolSinPapeleo(repo, env, sinLaHistoria);
     if (arbol.error) return falla(arbol.paso, arbol);
-    return { repo, rama: rama.out, base: base.ok && base.out ? base.out : null, arbol: arbol.out, cabeza: tieneHead ? head.out : null };
+    return { repo, rama: rama.out, base: base.ok && base.out ? base.out : null, arbol: arbol.out, cabeza: tieneHead ? head.out : null,
+      ...(sinLaHistoria.length ? { sinLaHistoria: [...sinLaHistoria] } : {}) };
   } finally {
     try { fs.unlinkSync(indice); } catch (_) { /* no llegó a existir */ }
   }
 }
-function huellas(repos) { return repos.map(huella); }
+/** Las huellas de varios repos; con `story` (la ruta de la historia de la corrida), cada una sin su historia y su guía. */
+function huellas(repos, { story = null } = {}) { return repos.map((r) => huella(r, { sinLaHistoria: story ? sinLaHistoriaEn(r, story) : [] })); }
 
 // Las rutas del índice aparte `env` que son otra copia de un repo (modo 160000) y que HEAD no tiene así: `{ rutas }` o
 // `{ error, paso, err }`.
@@ -358,13 +472,22 @@ function reposAnidadosNuevos(repo, env, tieneHead) {
   return { rutas: enlaces.filter((r) => !enHead.has(r)) };
 }
 
-// El árbol del índice aparte `env`, sin el papeleo: `{ out }` o `{ error, paso, err }`.
-function arbolSinPapeleo(repo, env) {
-  const ls = git(repo, ['ls-files', '-s', '-z', '--', EVIDENCIA, MEMORIA, INDICE_DE_MEMORIA, EXENCIONES_DE_RUNTIME, CARPETA_DE_EXENCIONES_DE_RUNTIME, ...PAPELEO_DE_LA_HUELLA, INFORMES_DE_QA], env);
+// El árbol del índice aparte `env`, tal cual: `{ out }` o `{ error, paso, err }`.
+function arbolEntero(repo, env) {
+  const arbol = git(repo, ['write-tree'], env);
+  return arbol.ok ? { out: arbol.out } : { error: true, paso: 'write-tree', err: arbol.err };
+}
+
+// El árbol del índice aparte `env`, sin el papeleo: `{ out }` o `{ error, paso, err }`. `sinLaHistoria`: además, esas
+// rutas exactas si son archivos comunes (un enlace con su nombre sigue contando).
+function arbolSinPapeleo(repo, env, sinLaHistoria = []) {
+  const exactas = new Set(sinLaHistoria);
+  const ls = git(repo, ['ls-files', '-s', '-z', '--', EVIDENCIA, MEMORIA, INDICE_DE_MEMORIA, EXENCIONES_DE_RUNTIME, CARPETA_DE_EXENCIONES_DE_RUNTIME, ...PAPELEO_DE_LA_HUELLA, INFORMES_DE_QA,
+    ...[...exactas].map((r) => `:(literal)${r}`)], env);
   if (!ls.ok) return { error: true, paso: 'ls-files', err: ls.err };
   // cada entrada: «<modo> <blob> <etapa>\t<ruta>»
-  const fuera = ls.crudo.split('\0').filter(Boolean).map((e) => { const t = e.indexOf('\t'); return [e.slice(0, 6), e.slice(t + 1)]; })
-    .filter(([modo, rel]) => esPapeleoDeLaHuella(rel, modo)).map(([, rel]) => rel);
+  const fuera = [...new Set(ls.crudo.split('\0').filter(Boolean).map((e) => { const t = e.indexOf('\t'); return [e.slice(0, 6), e.slice(t + 1)]; })
+    .filter(([modo, rel]) => esPapeleoDeLaHuella(rel, modo) || (exactas.has(rel) && esArchivoComun(modo))).map(([, rel]) => rel))];
   if (fuera.length) {
     const rm = git(repo, ['update-index', '--force-remove', '-z', '--stdin'], env, fuera.map((f) => `${f}\0`).join(''));
     if (!rm.ok) return { error: true, paso: 'update-index', err: rm.err };
@@ -377,7 +500,7 @@ function arbolSinPapeleo(repo, env) {
  * El árbol de un commit (una rama, `HEAD` o un hash), sin el papeleo, comparable con el de la huella: lo que manda un
  * empuje de ese commit. `{ commit, arbol }` o `{ error }`.
  */
-function arbolDelCommit(repo, ref) {
+function arbolDelCommit(repo, ref, { sinLaHistoria = [] } = {}) {
   const commit = git(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
   // `falta`: el repo no lo tiene (salida 1), y un empuje de algo que no existe no manda nada (git lo rechaza). Cualquier
   // otro fallo es no haber podido preguntar
@@ -390,7 +513,7 @@ function arbolDelCommit(repo, ref) {
     const env = { GIT_INDEX_FILE: indice };
     const r = git(repo, ['read-tree', commit.out], env);
     if (!r.ok) return { error: `git read-tree: ${r.err}` };
-    const arbol = arbolSinPapeleo(repo, env);
+    const arbol = arbolSinPapeleo(repo, env, sinLaHistoria);
     return arbol.error ? { error: `git ${arbol.paso}: ${arbol.err}` } : { commit: commit.out, arbol: arbol.out };
   } finally {
     try { fs.unlinkSync(indice); } catch (_) { /* no llegó a existir */ }
@@ -438,7 +561,7 @@ const PUNTA_MS = Number(process.env.TYCON_SAVE_REMOTE_MS) > 0 ? Number(process.e
  * empuje (`branch.X.pushRemote`, `remote.pushDefault`, el del seguimiento, `origin`). `{ commit, arbol }`; `{ falta: true }` si la rama no está
  * en el remoto; `{ error }` si no se pudo leer, o si la punta no está en esta copia (sin ella no se conoce su árbol).
  */
-function puntaRemota(repo, timeoutMs = PUNTA_MS) {
+function puntaRemota(repo, timeoutMs = PUNTA_MS, { sinLaHistoria = [] } = {}) {
   const rama = git(repo, ['symbolic-ref', '-q', '--short', 'HEAD']);
   if (!rama.ok || !rama.out) return { error: 'no estoy en una rama' };
   // la rama de un pedido es la del mismo nombre en el remoto de empuje: el seguimiento (`branch.X.merge`) no lo dice, y
@@ -459,7 +582,7 @@ function puntaRemota(repo, timeoutMs = PUNTA_MS) {
   const linea = String(r.stdout || '').split('\n').map((l) => l.split('\t')).find((p) => p[1] === ref);
   if (!linea) return { falta: true };
   const commit = linea[0].trim();
-  const c = arbolDelCommit(repo, commit);
+  const c = arbolDelCommit(repo, commit, { sinLaHistoria });
   if (c.falta) return { error: `la punta ${commit.slice(0, 9)} de ${remoto} no está en esta copia (\`git fetch\`)` };
   return c;
 }
@@ -510,14 +633,16 @@ const ultimas = (texto, max = 1200) => {
  * hacía falta. Si el árbol cambió igual, el ok nacería vencido y no se firma. Colgados o sin poder correrlos, tampoco:
  * no poder mirar no es verde. `{ codigo: 0 }` o `{ codigo: 2, motivo }`. `para`: 'firma' (el ok de guardar) o 'pedido'
  * (el cierre de «Preparar el pull request», que toma la foto del pedido): cambia sólo lo que el motivo dice que hay que hacer.
+ * Con 'revision', `volver` reemplaza el «volvé a lanzar» del motivo.
  */
-function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', story = null }) {
+function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', story = null, volver: volverPedido = null }) {
   const pedido = para === 'pedido';
   // 'revision': antes de lanzar los revisores o el pase (lib/commit-checks-first.js). Mira todo el disco, como la foto
   // del pedido: lo que se revisa es el cambio entero, no lo preparado
   const revision = para === 'revision';
+  // `volver` cambia qué hacer después en una revisión que no se lanza sino que cierra un paso (commit-checks-first.js)
   const volver = pedido ? 'commiteá lo regenerado y volvé a cerrar «Preparar el pull request»'
-    : revision ? 'volvé a lanzar' : 'volvé a pedir la firma';
+    : revision ? (volverPedido || 'volvé a lanzar') : 'volvé a pedir la firma';
   const vencido = pedido ? 'la foto del pull request nacería vieja'
     : revision ? 'lo revisado no sería lo que se guarda' : 'el ok nacería vencido';
   const limite = Date.now() + timeoutMs;
@@ -605,7 +730,8 @@ function vigente({ saveOk, push = null, repoActual = null } = {}) {
   const no = (motivo) => ({ ok: false, motivo });
   if (!saveOk || !Array.isArray(saveOk.huellas) || !saveOk.huellas.length) return no('la corrida no tiene un ok de guardar (saveOk): hay que pedirlo');
   for (const h of saveOk.huellas) {
-    const ahora = huella(h.repo);
+    // con la misma regla con que se tomó: un ok tomado sin la historia la sigue sacando (comoLaFoto)
+    const ahora = huella(h.repo, comoLaFoto(h));
     if (ahora.error) return no(`${h.repo}: no pude medirlo (${ahora.error})`);
     if (ahora.rama !== h.rama) return no(`${h.repo}: está en la rama ${ahora.rama}, y el ok es de ${h.rama}: hay que pedir otro ok`);
     // el árbol del disco (HEAD más todo lo que no está commiteado): commitear lo mismo no lo cambia, tocar algo sí
@@ -780,7 +906,19 @@ function limpia({ marker, repos, ahora: hs, findings = [], firmasDeLaCorrida = [
   const medida = hs.find((h) => h.error);
   if (medida) return falta(`${medida.repo}: no pude medirlo (${medida.error})`);
   const prev = new Map(marker.prepareCommitHuellas.map((h) => [h.repo, h]));
-  const otra = hs.find((h) => { const p = prev.get(h.repo); return !p || p.rama !== h.rama || p.arbol !== h.arbol; });
+  // la foto del pedido se compara con su misma regla: la que sacó la historia y su guía, o la de antes (una foto tomada
+  // sin `sinLaHistoria`, de una corrida abierta antes de esta regla), aunque `hs` se haya tomado con la de ahora
+  let sinMedirComoLaFoto = null;
+  const otra = hs.find((h) => {
+    const p = prev.get(h.repo);
+    if (!p) return true;
+    const regla = comoLaFoto(p).sinLaHistoria;
+    const a = JSON.stringify(regla) === JSON.stringify(h.sinLaHistoria || []) ? h : huella(h.repo, { sinLaHistoria: regla });
+    // no poder medirla no es «cambió»: se dice qué falló, y no hay ok
+    if (a.error) { sinMedirComoLaFoto = `${h.repo}: no pude medirlo con la regla de la foto del pedido (${a.error})`; return true; }
+    return p.rama !== a.rama || p.arbol !== a.arbol;
+  });
+  if (sinMedirComoLaFoto) return falta(sinMedirComoLaFoto);
   if (otra || prev.size !== hs.length) return falta(`${otra ? otra.repo : 'la corrida'}: cambió después de preparar el pull request`);
   const ultimo = ultimoCambio(marker, repos);
   const checks = marker.checks || {};
@@ -847,7 +985,12 @@ function avisar({ texto, canales, mandar }) {
  * terminal, sólo las huellas: el dueño decide.
  */
 function antesDeFirmar({ via, marker, repos, findings = [], firmasDeLaCorrida = [], canales, mandar, controles = controlesDelCommit, sensibleDelegado = false }) {
-  const hs = huellas(repos);
+  // sin la historia de la corrida ni su guía, como la foto del pedido: pasarla a review después del ok no lo vence
+  // la ruta relativa se toma desde el repo de la corrida, como la foto del pedido (marker-shared.js resolveStoryPath): desde
+  // la carpeta del comando, el ok se tomaba con la historia adentro y vencía al pasarla a review
+  const crudo = marker && marker.storyPath ? String(marker.storyPath) : null;
+  const story = crudo ? (path.isAbsolute(crudo) ? crudo : path.join((marker && marker.repoPath) || process.cwd(), crudo)) : null;
+  const hs = huellas(repos, { story });
   // en toda vía: un ok con un repo que no se puede medir no valida nunca después (`vigente` no lo puede comparar)
   const sinMedir = hs.find((h) => h.error);
   if (sinMedir) return { codigo: 2, motivo: `${sinMedir.repo}: no pude medirlo (${sinMedir.error}): no se firma un ok que después no se puede comprobar` };
@@ -885,7 +1028,9 @@ function constancia({ marker, via, por = null, previo, ahora }) {
 function fotoDelPedido({ repos, timeoutMs = CONTROLES_MS, story = null }) {
   const c = controlesDelCommit({ repos, timeoutMs, para: 'pedido', story });
   if (c.codigo) return c;
-  const hs = huellas(repos);
+  // sin la historia y su guía, por su ruta exacta: pasarla a review o escribir la guía del tester después de preparar no es
+  // cambiar el código (T-866). Lo que cambie de la historia lo cuida la foto de la vuelta (frozen-tree.js)
+  const hs = huellas(repos, { story });
   const sin = hs.find((h) => h.error);
   if (sin) return { codigo: 2, motivo: `${sin.repo}: no pude medirlo (${sin.error}): sin la foto el pull request no sale. Volvé a cerrar «Preparar el pull request»` };
   return { huellas: hs };
@@ -939,4 +1084,4 @@ function evidenciaDelPedido({ marker = {}, findings = null } = {}) {
   return `Pruebas: ${pruebas} · Revisores: ${revisores} · Pase: ${pase} · Hallazgos: ${hallazgos} · Riesgo: ${riesgo}`;
 }
 
-module.exports = { FIRMA: 'save', raizDe, tieneCambios, esPapeleoDeLaHuella, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, arbolDelCommit, sinSeguirQueSeparan, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };
+module.exports = { FIRMA: 'save', raizDe, tieneCambios, esPapeleoDeLaHuella, papeleoDeLaHistoria, sinLaHistoriaEn, comoLaFoto, declaraHistoriaElTexto, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, arbolDelCommit, sinSeguirQueSeparan, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };
