@@ -21,6 +21,11 @@
 # Windows: el instalador `.ps1` lo instala igual que los otros ganchos globales. Apagado: TYCON_NO_GIT_HOOKS=1 al
 # instalar (no lo instala). Red: scripts/tests/githook-prepare-commit-msg.test.js (commits de verdad).
 set -u
+# En Windows, Node busca un programa sin carpeta (`git`) primero en la carpeta de trabajo, que acá es el repo: un git.exe
+# dejado ahí correría dentro de este gancho en lugar del real. Con NoDefaultCurrentDirectoryInExePath en el entorno, no
+# (T-908). Un commit o un empuje hecho fuera de una sesión de Claude Code no la trae de settings.json: la pone el gancho.
+# Con un valor propio queda el propio. En Mac y Linux no hace nada.
+: "${NoDefaultCurrentDirectoryInExePath:=1}"; export NoDefaultCurrentDirectoryInExePath
 # git les exporta GIT_DIR a sus ganchos, y desde una copia enlazada vale `<repo>/.git/worktrees/<copia>`: un hijo que hace
 # `git init <carpeta>` o `git config` en una carpeta temporal con esa variable le escribe el config al repo común y lo deja
 # pelado (core.bare=true). Se sacan GIT_DIR, GIT_WORK_TREE y GIT_COMMON_DIR si git encuentra el mismo repo sin ellas: el
