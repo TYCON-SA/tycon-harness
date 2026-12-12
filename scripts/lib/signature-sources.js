@@ -23,6 +23,8 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// la lectura única de los commits de un pedido: qué cambia un control, por qué y su riesgo (y qué fichas cierra)
+const PR_MESSAGES = require('./pr-messages.js');
 
 const PIPELINE = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'pipeline.js');
 const PLAN_FILE = 'step-02-bmad-plan.md';
@@ -426,8 +428,6 @@ function rutasDelComando(palabras) {
   return { rutas: entradas.map((e) => e.path), entradas };
 }
 
-// los renglones con que la sesión que hizo el cambio explica, en sus commits, qué cambia el control, por qué y su riesgo
-const EXPLICA = [['cambia', /^cambia-control$/i], ['porque', /^por-qu[eé]$/i], ['riesgo', /^riesgo$/i]];
 /**
  * Lo que los commits de `rango` (o el commit `uno`) declaran sobre el cambio: `{ cambia, porque, riesgo, reemplazadas,
  * altoAntes, texto, vueltas }`; null si ninguno declara nada; undefined si git no pudo leer los commits (no se sabe: el
@@ -447,45 +447,13 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) 
   const formato = '--format=%H %P%x01%B%x00';
   const r = rango ? git(raiz, ['log', ...(primerPadre ? ['--first-parent'] : []), formato, `${rango[0]}..${rango[1]}`]) : git(raiz, ['log', '-1', formato, uno]);
   if (r.status !== 0) return undefined;
-  // cada commit que declara algo, del más nuevo al más viejo
+  // cada commit que declara algo, del más nuevo al más viejo, con la lectura única de los commits de un pedido
+  // (pr-messages.js: la misma que lee qué fichas cierra, así un «Cierra: T-n» debajo de «Riesgo:» no es parte del riesgo)
   const vueltas = [];
-  let delCommit = null; // los valores del commit que se está leyendo
-  // un renglón partido en el commit sigue en los de abajo: el valor va hasta el renglón en blanco, la próxima de las tres
-  // claves, una nota al pie con guion («Co-Authored-By:», «Signed-off-by:») o el fin del commit. Si no, el cuadro cortaría
-  // la oración a la mitad. Un renglón que sigue y empieza con «palabra:» (una dirección, «Nota:») es parte del valor
-  let abierto = null; // { clave, partes }
-  const cerrar = () => {
-    if (!abierto) return;
-    const { clave, partes } = abierto;
-    const texto = partes.join(' ');
-    abierto = null;
-    // sin una letra o un número no dice nada; con letras que no se ven (de control, de dirección, invisibles) el cuadro
-    // mostraría otra cosa que lo escrito: no se muestra, y lo dice
-    const valor = !/[\p{L}\p{N}]/u.test(texto) ? null : NO_SE_VE.test(texto) ? '(lo escrito trae letras que no se ven: no se muestra)' : texto;
-    if (valor && !delCommit[clave].includes(valor)) delCommit[clave].push(valor);
-  };
-  // los commits van separados por NUL: un mensaje sin salto final (de la web o de la API) lo deja pegado a su último
-  // renglón, así que se parte por commit antes que por renglón
-  for (const crudo of String(r.stdout).split('\0')) {
-    const corte = crudo.indexOf('\x01');
-    if (corte < 0) continue;
-    const cabecera = crudo.slice(0, corte);
-    const mensaje = crudo.slice(corte + 1);
-    delCommit = { cambia: [], porque: [], riesgo: [] };
-    for (const linea of mensaje.split(/\r?\n/)) {
-      const m = /^([\p{L}][\p{L}-]*):\s*(.*?)\s*$/u.exec(linea);
-      const clave = m && EXPLICA.find(([, re]) => re.test(m[1]));
-      const alPie = m && !clave && m[1].includes('-');
-      if (clave || alPie || !linea.trim()) {
-        cerrar();
-        if (clave) abierto = { clave: clave[0], partes: m[2] ? [m[2]] : [] };
-        continue;
-      }
-      if (abierto) abierto.partes.push(linea.trim());
-    }
-    cerrar();
+  for (const { commit, message } of PR_MESSAGES.commitsOfLog(r.stdout)) {
+    const delCommit = PR_MESSAGES.explanationOf(message, { noSeVe: (texto) => NO_SE_VE.test(texto) });
     if (!Object.keys(delCommit).some((k) => delCommit[k].length)) continue;
-    vueltas.push({ commit: cabecera.trim().split(/\s+/)[0] || '', ...delCommit });
+    vueltas.push({ commit, ...delCommit });
   }
   if (!vueltas.length) return null;
   // el estado final: los tres renglones del commit más nuevo que explica algo (un renglón que ese commit no dice queda

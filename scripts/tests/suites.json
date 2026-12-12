@@ -6982,6 +6982,12 @@
       "requiere": []
     },
     {
+      "__nota": "una sola lectura de los commits de un pedido (scripts/lib/pr-messages.js): qué fichas cierra y la explicación de un cambio de control. El latido de la retro, la oficina y la firma leen lo mismo: la descripción del merge no declara, y un «Cierra: T-n» debajo de «Riesgo:» no es parte del riesgo. Repos de juguete con git de verdad. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/pr-messages.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "un latido corrido desde un clon descartable sigue cubriendo su merge cuando el clon se borra (scripts/lib/retro-coverage.js y scripts/metrics/retro-heartbeat.js): el repo se reconoce por su remoto o, en los latidos viejos, por el nombre del archivo, siempre con el commit entero; una carpeta en pie de otro repo sigue mandando. Repos de juguete con git de verdad. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/retro-coverage-clone.test.js",

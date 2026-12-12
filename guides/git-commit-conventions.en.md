@@ -85,7 +85,8 @@ In repos whose pipeline publishes commit messages as release notes, the messages
 - That is the only way a pull request closes an item. The office does not close it because the pull request of the
   session holding it was merged, nor because of a title `fix(T-12): …` or a branch `wt/…-T12`: without the line, it
   leaves the item «at risk» with the note «entró #N sin declararla: cerrala o seguila». Both read the line only in the
-  commits: the pull request description does not reach the merge of the queue, which carries only the title.
+  commits, with the same reading: the pull request description does not count, not even when it reaches the merge
+  message.
 
 ### Bad vs good examples
 
