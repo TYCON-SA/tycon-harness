@@ -213,10 +213,14 @@ function tomar(a, opts) {
   const otra = leer();
   if (!otra.ok) return no('no_medido', `${escrita ? 'la escribí' : `el tablero contestó con error (${primera(r)})`} y no pude volver a leerla, así que no sé si es tuya: ${otra.detail}`);
   const ahora = otra.value.find((x) => x.id === id);
-  if (ahora && ahora.quien === quien) return { ok: true, value: { id, quien, taken: !p.quien } };
+  // la retoma de la propia sólo vale si escribió: si no, la fila sigue como estaba
+  if (ahora && ahora.quien === quien && (escrita || p.quien !== quien)) return { ok: true, value: { id, quien, taken: !p.quien } };
   if (ahora && ahora.quien && !suya(ahora.quien)) return no('ocupada', `${id} la tomó ${ahora.quien} al mismo tiempo: es suya`);
-  // sin respuesta del sitio no se sabe si la aplicó, y la relectura puede ser la copia de antes
-  if (!escrita && /no sé si/.test((r && r.lines || []).join(' '))) return no('no_medido', `no sé si el sitio la tomó (${primera(r)}): repetí el take con red`);
+  // con el sitio, una escritura fallada puede haber entrado (sin respuesta, lento, cortado), y la relectura puede ser la
+  // copia de antes: no se sabe
+  let conSitio = false;
+  try { conSitio = require(path.join(__dirname, '..', '..', 'tools', 'office', 'board-remote.js')).usaElSitio(sdir); } catch { conSitio = true; }
+  if (!escrita && conSitio) return no('no_medido', `no sé si el sitio la tomó (${primera(r)}): repetí el take, y si sigue, mirá la ficha en el tablero`);
   if (!escrita) return no('rechazado', `el tablero no la tomó: ${primera(r)}`);
   return no('no_medido', `la escribí pero al volver a leerla ${ahora ? 'no dice que sea tuya' : 'ya no está abierta'}`);
 }

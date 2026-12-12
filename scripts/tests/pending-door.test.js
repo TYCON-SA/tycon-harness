@@ -787,9 +787,16 @@ test('T26 Pendientes_TomarUnaFicha_TerceraRevision @T-956: sin respuesta del sit
   const B = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
   const id = (await PD.run('pending.create', { kind: 'deuda', key: 'DEF-t3', title: 'Tercera' }, m)).value.id;
   const fila = () => B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === id);
-  // el sitio no contestó: no sé si la aplicó (la relectura es la copia de antes)
-  const r = await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, { ...m, board: { ...B, set: () => ({ code: 2, lines: ['⛔ sin respuesta: no sé si el sitio lo aplicó, y no quedó en la cola (--no-queue)'] }) } });
+  // con el tablero en el sitio, una escritura fallada que la relectura no confirma no se sabe si entró (la relectura puede
+  // ser la copia de antes); con el tablero local, no la tomó
+  const BR = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board-remote.js'));
+  const falla = { ...B, set: () => ({ code: 2, lines: ['⛔ board.js no corrió (tardó demasiado)'] }) };
+  const enElSitio = BR.usaElSitio;
+  BR.usaElSitio = () => true;
+  let r;
+  try { r = await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, { ...m, board: falla }); } finally { BR.usaElSitio = enElSitio; }
   assert.deepStrictEqual([r.ok, r.reason], [false, 'no_medido'], JSON.stringify(r));
+  assert.strictEqual((await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, { ...m, board: falla })).reason, 'rechazado');
   // la dueña retoma la suya en espera: vuelve a curso
   assert.strictEqual((await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, m)).ok, true);
   for (const estado of ['espera', 'riesgo']) {
@@ -798,6 +805,10 @@ test('T26 Pendientes_TomarUnaFicha_TerceraRevision @T-956: sin respuesta del sit
     assert.deepStrictEqual(t.value, { id, quien: 'Carpincho (macbook)', taken: false }, estado);
     assert.strictEqual(fila().estado, 'curso', estado);
   }
+  // la retoma con la escritura fallada no dice «ya lo era»
+  assert.strictEqual(B.set(m.stateDir, id, ['estado=espera'], { home: m.home }).code, 0);
+  assert.strictEqual((await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, { ...m, board: falla })).ok, false);
+  assert.strictEqual(fila().estado, 'espera');
   // una sesión cuyo nombre termina en paréntesis suelta sus filas al pararse
   assert.strictEqual(B.set(m.stateDir, id, ['quien=Alonso (2)'], { home: m.home }).code, 0);
   const C = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
