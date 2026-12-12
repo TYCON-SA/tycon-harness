@@ -1241,19 +1241,30 @@ const SHELLS_CON_C = new Set(['sh', 'bash', 'zsh', 'ksh', 'dash', 'ash', 'mksh',
  * una opción es un guion.
  */
 function comandoDeShell(t, i) {
-  for (let j = i + 1; j < t.length; j++) {
+  let conC = false;
+  let j = i + 1;
+  for (; j < t.length; j++) {
     const w = String(t[j]);
-    if (w === '--' || w === '-') return null;
+    if (w === '--' || w === '-') { j++; break; }
     if (w === '--command') return t[j + 1] === undefined ? null : String(t[j + 1]);
     if (/^--command=/.test(w)) return w.slice('--command='.length);
-    if (/^[-+][oO]$/.test(w) || /^--(?:rcfile|init-file|init-command)$/.test(w)) { j++; continue; }
+    if (/^[-+][oO]$/.test(w) || /^--(?:rcfile|init-file|init-command)$/.test(w)
+      || (w === '-C' && nombreDePrograma(t[i]) === 'fish')) { j++; continue; }
     if (/^--/.test(w)) continue;
-    if (/^-[A-Za-z]+$/.test(w)) { if (w.includes('c')) return t[j + 1] === undefined ? null : String(t[j + 1]); continue; }
-    if (/^\+[A-Za-z]+$/.test(w)) continue;
-    return null;
+    if (/^[-+][A-Za-z]+$/.test(w)) {
+      if (w[0] === '-' && w.includes('c')) conC = true;
+      if (/[oO]/.test(w.slice(1))) j++;                     // `-co pipefail`: la `o` lleva su valor aparte
+      continue;
+    }
+    break;
   }
-  return null;
+  // con `-c`, el texto es la primera palabra que no es una opción (`bash -c -e '…'`, `bash -c -- '…'`)
+  return conC && t[j] !== undefined ? String(t[j]) : null;
 }
+// Programas que corren, en otras máquinas o en otra sesión, el comando que reciben en una palabra con blancos
+// (`pdsh -w h 'sqlcmd …'`, `ansible all -a 'sqlcmd …'`, `tmux new-session -d '…'`): cada una de esas palabras se lee
+const LANZADORES_DE_TEXTO = new Set(['pdsh', 'pssh', 'parallel-ssh', 'ansible', 'runas', 'psexec', 'psexec64', 'paexec',
+  'parallel', 'tmux', 'screen', 'nohup', 'setsid', 'at', 'batch', 'chronic', 'unbuffer', 'expect']);
 // Una palabra que es sólo una variable o una sustitución: lo que corre no se ve
 const SOLO_EXPANSIONES = /^\s*(?:["']?(?:\$\{?[A-Za-z_]\w*\}?|\$\([^)]*\)|`[^`]*`)["']?\s*)+$/;                    // textos escondidos que se abren buscando otros adentro
 
@@ -1268,9 +1279,9 @@ function valorDeOpcion(t, desde, letra, largas, { pegado = true, soloOpciones = 
     if (w === '--' || (soloOpciones && !w.startsWith('-'))) return null;
     const larga = /^(--[A-Za-z-]+)(?:=(.*))?$/.exec(w);
     if (larga && largas.includes(larga[1])) return larga[2] !== undefined ? larga[2] : (t[i + 1] === undefined ? null : String(t[i + 1]));
-    if (/^-[A-Za-z]+$/.test(w) && w.endsWith(letra)) return t[i + 1] === undefined ? null : String(t[i + 1]);
+    if (letra && /^-[A-Za-z]+$/.test(w) && w.endsWith(letra)) return t[i + 1] === undefined ? null : String(t[i + 1]);
     // pegado: las letras de otras opciones, la letra y el valor (`-qcx`)
-    const k = w.indexOf(letra);
+    const k = letra ? w.indexOf(letra) : -1;
     if (pegado && !w.startsWith('--') && k > 0 && k < w.length - 1 && /^-[A-Za-z]*$/.test(w.slice(0, k))) return w.slice(k + 1);
   }
   return null;
@@ -1319,6 +1330,8 @@ function comandosQuePasaAOtroPrograma(t) {
       const v = valorDeOpcion(r, 2, 'c', []);
       if (v !== null) out.push(v);
       else if (r.length > 2) out.push(r.slice(2).join(' '));
+    } else if (LANZADORES_DE_TEXTO.has(prog)) {
+      for (const w of r.slice(1)) if (/\s/.test(String(w))) out.push(String(w));
     } else if (prog === 'wsl') {
       let i = 1;
       while (i < r.length && /^-/.test(String(r[i]))) {
@@ -1339,6 +1352,9 @@ function comandosQuePasaAOtroPrograma(t) {
       if (i < r.length) out.push(r.slice(i).join(' '));
     }
   }
+  // el valor de `--command` de cualquier programa (las herramientas de nube que abren un ssh, `vagrant ssh`): un comando
+  const conCommand = valorDeOpcion(t, 1, '', ['--command']);
+  if (conCommand !== null) out.push(conCommand);
   // un shell más adentro del tramo: su `-c`
   for (let i = 1; i < t.length; i++) {
     if (!SHELLS_CON_C.has(nombreDePrograma(t[i]))) continue;
@@ -3890,7 +3906,8 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
 
     // 1. clientes de base, en cualquier posición del segmento (sudo/nice/env por delante, etc.)
     // el nombre del cliente también con `.exe` (`sqlcmd.exe`, en Windows o en WSL), que corre el mismo cliente
-    const nombreDeCliente = (w) => basename(w).toLowerCase().replace(/\.exe$/, '');
+    // y con la ruta de Windows, de barras invertidas (`"C:\…\SQLCMD.EXE"`), que corre igual desde PowerShell o cmd
+    const nombreDeCliente = (w) => String(w).split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, '');
     const clientes = t.map((w, k) => (CLIENTES[nombreDeCliente(w)] ? k : -1)).filter((k) => k >= 0);
     for (const i of clientes) {
       const antesNombrados = out.length;
@@ -3900,15 +3917,16 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
       const desescapado = (v, bandera) => (posix ? comoLoDejaElShell(texto, v, bandera, vecesDeLaBandera(bandera)) : v);
       for (let j = i + 1; j < t.length; j++) {
         let bandera = banderaDeServidor(cliente, t[j]);
-        // `/S…` pegado detrás de una opción de una letra es su valor, un archivo en la raíz (`-i /Seed.sql`)
-        if (bandera && bandera.barra && /^-[A-Za-z]$/.test(String(t[j - 1]))) bandera = null;
+        // `/S…` pegado detrás de una opción que lleva un archivo es ese archivo, en la raíz (`-i /Seed.sql`)
+        if (bandera && bandera.barra && (OPCIONES_CON_ARCHIVO[cliente] || []).includes(String(t[j - 1]))) bandera = null;
         if (bandera && bandera.sola) {
           // el valor es la palabra que sigue, sin las redirecciones que el shell saca antes de llamar al cliente
           // (`-S 2>/dev/null <servidor>` le entrega `-S <servidor>`)
           const k = trasLasRedirecciones(t, j + 1);
           const valor = t[k] === undefined ? undefined : String(t[k]).split(/[<>]/)[0];
           if (valor) agregar(desescapado(crudoDe(texto, valor), t[j]), 'cliente', true);
-          else if (t[k] !== undefined) out.push({ host: null, crudo: String(t[k]), via: 'cliente' });
+          // sin valor a la vista: lo da una sustitución (`-S $(cat h)`, que el lector corta en otro tramo) u otra cosa
+          else out.push({ host: null, crudo: t[k] === undefined ? `${t[j]} sin valor a la vista` : String(t[k]), via: 'cliente' });
         } else if (bandera) {
           // pegado a la bandera, una redirección también corta el valor (`-S<servidor>>/dev/null`)
           const valor = bandera.valor.split(/[<>]/)[0];
@@ -4283,6 +4301,8 @@ function comoLoDejaElShell(texto, valor, bandera, vecesQueLaVeElLector) {
 //     PowerShell aceptan uno que no sea ambiguo: `--serve`, `-ServerI`); `guion`: también con `-` en lugar de `/`
 //     (sqlpackage acepta los dos)
 //   caja: sin distinguir mayúsculas (en sqlcmd y compañía `-s` es el separador de columnas: ahí sí se distinguen)
+// Las palabras de las herramientas de Windows que llevan un archivo detrás (`-i /Seed.sql`, `bcp t in /Sdatos.dat`)
+const OPCIONES_CON_ARCHIVO = { sqlcmd: ['-i', '-o'], osql: ['-i', '-o'], bcp: ['-i', '-o', '-f', '-e', 'in', 'out', 'queryout', 'format'] };
 const FORMAS_DE_SERVIDOR = {
   sqlcmd: { cortas: ['-S'], barra: true, largas: ['--server'] },
   bcp: { cortas: ['-S'], barra: true },
@@ -4388,15 +4408,20 @@ const MAX_PIEZAS = 48;                      // más que la bandera más larga co
  * ¿Lo que arma este patrón puede EMPEZAR con una bandera de servidor (sola o pegada a su valor)? Un comodín o una
  * variable puede poner el guion o la barra (`$E-S`, `${x}-S`), pero no las letras de la bandera: así `"$DIR/$f"` o
  * `"$APP-$ENV"` no cuentan. La forma con barra (`/S`) sólo cuenta con la barra escrita al principio: `"$D"/Setup.sql`
- * es una ruta.
+ * es una ruta. Un guion escrito seguido de una variable o una sustitución sí cuenta: es una opción cuya letra no se ve.
+ * Con `soloComodines` (la palabra no tiene variables ni sustituciones) un `*` no pone nada: para que
+ * `*Setup*.sql` o `?Setup.sql` arme una bandera haría falta un archivo que empiece con guion.
  */
-function empiezaConBandera(p, cliente) {
+function empiezaConBandera(p, cliente, soloComodines = false) {
   const piezas = piezasDelPatron(p).slice(0, MAX_PIEZAS);
   if (!piezas.some((x) => x.fija !== undefined || x.clase !== undefined)) return false;
+  // un guion escrito y después lo que arma una variable o una sustitución (`-$(echo S)`, `-${E:-S}`, `-$X`): la letra
+  // de la opción no se ve
+  if (!soloComodines && piezas[0].fija === '-' && piezas[1] && piezas[1].comodin === '*') return true;
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
   const parte = (x) => (x.fija !== undefined ? esc(x.fija)
     : x.clase !== undefined ? `[${/^[!^]/.test(x.clase) ? '^' + x.clase.slice(1) : x.clase}]`.replace(/\\/g, '\\\\')
-      : x.comodin === '*' ? '[-/]*' : '[-/]');
+      : x.comodin === '*' ? (soloComodines ? '' : '[-/]*') : (soloComodines ? '(?!)' : '[-/]'));
   const nocase = FORMAS_DE_SERVIDOR[cliente].caja ? 'i' : '';
   let cuerpo = '';
   for (let k = 0; k < piezas.length; k++) {
@@ -4432,6 +4457,10 @@ function banderaDeServidorEscondida(texto, vars = {}, expandir = null) {
       if (destino) { destino = false; continue; }           // el archivo de una redirección no es un argumento
       palabras.push(x.raw);
     }
+    // un programa que lee o mueve texto (`grep sqlcmd *Setup*`, `cp sqlcmd …`, `git add sqlcmd …`) no corre el cliente
+    const primera = palabras.find((w) => !ASIGNACION.test(w));
+    const programa = primera === undefined ? '' : basename(sinComillas(primera));
+    if (programa !== 'find' && (LECTORES_DE_TEXTO.has(programa) || /^(?:vim?|nano|emacs|open)$/.test(programa))) continue;
     let cliente = null;
     for (const raw of palabras) {
       if (vencido()) return raw;                            // sin tiempo para mirar: lo que queda cuenta
@@ -4439,7 +4468,7 @@ function banderaDeServidorEscondida(texto, vars = {}, expandir = null) {
       try { e = sp.expandWord(raw, { budget: new sp.ExpansionBudget(MAX_PATRONES) }); } catch { e = null; }
       if (cliente === null) {
         if (e && e.patterns.length === 1 && !e.glob) {
-          const nombre = basename(sp.patternToLiteral(e.patterns[0])).toLowerCase().replace(/\.exe$/, '');
+          const nombre = sp.patternToLiteral(e.patterns[0]).split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, '');
           if (FORMAS_DE_SERVIDOR[nombre]) cliente = nombre;
         }
         continue;
@@ -4449,16 +4478,17 @@ function banderaDeServidorEscondida(texto, vars = {}, expandir = null) {
       const comoLaLee = sp.tokens(raw)[0];
       if (comoLaLee !== undefined && banderaDeServidor(cliente, comoLaLee) !== null) continue;
       if (e.patterns.length === 1 && !e.unknown && !e.glob && sp.patternToLiteral(e.patterns[0]) === comoLaLee) continue;
-      if (e.patterns.some((p) => empiezaConBandera(p, cliente))) return raw;
+      const soloComodines = !/[$`]/.test(raw);
+      if (e.patterns.some((p) => empiezaConBandera(p, cliente, soloComodines))) return raw;
       if (!e.unknown) continue;
       // la variable que el mismo comando define: su valor, partido en palabras como lo parte bash
-      const valor = expandir ? expandir(raw, vars) : null;
+      const valor = expandir && !/\$\(|`/.test(raw) ? expandir(raw, vars) : null;
       if (valor !== null && String(valor).split(/\s+/).some((w) => w && banderaDeServidor(cliente, w) !== null)) return raw;
-      // la bandera escrita adentro de un valor por defecto (`${x:--S}`) o de una sustitución (`$(echo -S)`)
-      if (/\$\{[^}]*[-=+?]|\$\(|`/.test(raw) && formasSolas(cliente).some((f) => {
-        const k = raw.indexOf(f);
-        return f.startsWith('-') && k >= 0 && !/[A-Za-z0-9]/.test(raw[k - 1] || '');
-      })) return raw;
+      // la bandera escrita como valor por defecto de una variable (`${x:--S}`, `${x--S}`) o como lo que imprime una
+      // sustitución con echo o printf (`$(echo -S)`): las palabras de ese texto, como bandera de servidor
+      const escritos = [...raw.matchAll(/\$\{[A-Za-z_]\w*:?[-=+?]([^}]*)\}/g)].map((m) => m[1])
+        .concat([...raw.matchAll(/(?:\$\(|`)\s*(?:echo|printf)\s+([^)`]*)/g)].map((m) => m[1]));
+      if (escritos.some((x) => sinComillas(x).split(/\s+/).some((w) => w && banderaDeServidor(cliente, w) !== null))) return raw;
     }
   }
   return null;

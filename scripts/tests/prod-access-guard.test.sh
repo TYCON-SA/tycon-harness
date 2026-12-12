@@ -1525,6 +1525,24 @@ pasa  "G1 ContainerPasswordVariable_Passes" "docker exec sql1 bash -c '/opt/mssq
 pasa  "G1 RootFileStartingWithS_Passes" "sqlcmd -S localhost -i /Seed.sql"
 pasa  "G1 RedirectGluedToLocalValue_Passes" "sqlcmd -S localhost>/dev/null -Q \"select 1\""
 pasa  "G1 SshOptionAfterHostPlain_Passes" "ssh winhost -t 'ls -la'"
+# Lo que encontró el pase: el `-c` con opciones detrás (`bash -c -- '…'`), otros lanzadores, la letra de la opción
+# armada por una sustitución, el valor de `-S` en una sustitución sin comillas, `/S` detrás de una opción sin valor.
+# Y lo que sigue pasando: un valor por defecto que empieza con S, un programa que lee texto, un comodín de archivos.
+# 🔴 Falla con: el texto de `-c` tomado de la palabra de al lado, la letra de la bandera exigida a la vista.
+frena "G1 ShellCommandAfterDoubleDash_Blocks" "bash -c -- 'sqlcmd -S $PROD -Q x'"
+frena "G1 ShellCommandAfterOption_Blocks" "bash -c -e 'sqlcmd -S $PROD -Q x'"
+frena "G1 AnsibleAdHocCommand_Blocks" "ansible all -m shell -a 'sqlcmd -S $PROD -Q x'"
+frena "G1 TmuxSessionCommand_Blocks" "tmux new-session -d 'sqlcmd -S $PROD -Q x'"
+frena "G1 GcloudSshCommand_Blocks" "gcloud compute ssh vm --command='sqlcmd -S $PROD -Q x'"
+frena "G1 OptionLetterFromSubstitution_Blocks" "sqlcmd -S localhost -\$(echo S) $PROD -Q x"
+frena "G1 OptionLetterFromDefaultValue_Blocks" "sqlcmd -S localhost -\${E:-S} $PROD -Q x"
+frena "G1 ServerValueFromSubstitution_Blocks" "sqlcmd -S localhost -S \$(cat /tmp/h) -Q x"
+frena "G1 WindowsSlashAfterFlagWithoutValue_Blocks" "sqlcmd -S localhost -E /S$PROD -Q x"
+pasa  "G1 DefaultValueStartingWithS_Passes" "sqlcmd -S localhost -d \"\${DB:-Staging}\""
+pasa  "G1 SubstitutionWithOtherProgramFlag_Passes" "sqlcmd -S localhost -Q \"\$(sort -S 1M q.txt)\""
+pasa  "G1 TextToolNamingClient_Passes" "grep sqlcmd *Setup*.sql"
+pasa  "G1 FileGlobStartingWithS_Passes" "sqlcmd -S localhost -i *Setup*.sql"
+pasa  "G1 BcpDataFileInRoot_Passes" "bcp t in /Sdata.dat -S localhost -f /Schema.fmt -c"
 # T-881 · lo que sale de la bandera de servidor, de SQLCMDSERVER o de la clave Server de una cadena de conexión nunca es
 # un archivo: con una barra es un servidor con su instancia. La clave Data Source sigue pudiendo nombrar un archivo.
 # 🔴 Falla con: `<servidor>\-sql.<final largo>` leído como «carpeta\archivo» y descartado como inofensivo.
