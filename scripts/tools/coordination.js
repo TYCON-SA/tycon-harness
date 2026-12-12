@@ -1526,7 +1526,8 @@ function greenPrLines(opts, problems) {
 function keeperLines(opts, problems) {
   try {
     const home = opts.home || require('os').homedir();
-    const tree = opts.arnes || path.resolve((opts.env || process.env).TYCON_TREE || path.join(__dirname, '..', '..'));
+    // el árbol del equipo, el de la capa de plataforma: desde una copia de trabajo, el instalado (T-943)
+    const tree = opts.arnes || require(path.join(__dirname, '..', 'lib', 'platform', 'platform.js')).teamTree({ env: opts.env || process.env, home });
     const K = require('./pr-keeper.js');
     const avisos = K.peekNotices({ home });
     const lines = avisos.lines.map((l) => `Coordinación: ${l}`);

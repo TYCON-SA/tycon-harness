@@ -366,8 +366,10 @@ function takeLock(file, nowMs) {
  */
 async function classify(opts = {}) {
   const { sdir, env = process.env, fetchImpl = globalThis.fetch, nowMs = Date.now(), timeoutMs = DEFAULT_TIMEOUT_MS } = opts;
-  const tree = opts.tree ? path.resolve(opts.tree) : require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).teamTree({ env });
-  const orgConfig = opts.orgConfig || path.join(tree, 'team-repos.json');
+  // el árbol del equipo, sólo si hace falta: quien pasa los dos archivos no lo necesita
+  let arbol = null;
+  const tree = () => arbol || (arbol = opts.tree ? path.resolve(opts.tree) : require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).teamTree({ env }));
+  const orgConfig = opts.orgConfig || path.join(tree(), 'team-repos.json');
   const lock = fileOf(sdir, 'topics.lock');
   if (!takeLock(lock, nowMs)) return { ran: false };
   try {
@@ -396,7 +398,7 @@ async function classify(opts = {}) {
     }
     // con el respaldo local, cada estado que sigue lo lleva: la tabla dice qué variable le falta a esta máquina
     const local = model.local ? { local: model.local } : {};
-    const list = loadNames(opts.namesFile !== undefined ? opts.namesFile : privateListFile(tree));
+    const list = loadNames(opts.namesFile !== undefined ? opts.namesFile : privateListFile(tree()));
     if (list.problem) {
       saveState(sdir, { motivo: MOTIVE_LIST, nextAt: nowMs + BACKOFF_MS, ...local }, nowMs);
       return { ran: true, llamo: false, fallo: list.problem };

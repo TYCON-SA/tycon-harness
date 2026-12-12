@@ -726,3 +726,19 @@ test('PrKeeper_Doctor_WarnsOnlyWithALiveKeeperThatHadProblems', () => {
   const body = doctor.slice(doctor.indexOf('function cmdDoctor('), doctor.indexOf('\nfunction ', doctor.indexOf('function cmdDoctor(') + 1));
   assert.strictEqual((body.match(/doctorPrKeeperItems\(ctx, tree, add\)/g) || []).length, 2);
 });
+
+test('T943 PrKeeper_DesdeUnaCopia_MaquinaDelMismoArbolQueLosRepos (T-943) — sin árbol nombrado, la máquina designada sale del perfil del arnés instalado, del que salen los repos', (t) => {
+  // 🔴 rojo si: lanzado desde una copia de trabajo, el cuidador ve los repos del arnés instalado pero busca la máquina
+  //    designada en el perfil de la copia, que no lo trae, y corre en una máquina que no es la designada
+  const propios = ['team-repos.json', 'team-profile.json', 'perfil-equipo.json'].some((n) => fs.existsSync(path.join(ROOT, n)));
+  if (propios) { t.skip('este árbol trae sus propios archivos del equipo: no es una copia de trabajo'); return; }
+  const w = mundo();
+  const instalado = tmp('prk-instalado-');
+  fs.writeFileSync(path.join(instalado, 'team-profile.json'), JSON.stringify({ coordination: { pr_keeper_machine: 'Mac-Mini-1' } }));
+  fs.mkdirSync(path.join(instalado, 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(instalado, 'scripts', 'install-tycon-hooks.sh'), '#!/bin/sh\n');
+  fs.mkdirSync(path.join(w.home, '.claude'), { recursive: true });
+  fs.symlinkSync(instalado, path.join(w.home, '.claude', 'tycon-harness'));
+  const env = { HOME: w.home };
+  assert.deepStrictEqual(K.maquinaDelCuidador({ home: w.home, env, nombre: () => 'macbook-2' }), { designada: 'Mac-Mini-1', esta: 'macbook-2', otra: true });
+});

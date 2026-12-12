@@ -491,7 +491,9 @@ function maquinaDelCuidador({ home = os.homedir(), env = process.env, arnes, nom
   let designada = null;
   try {
     const T = require(path.join(ROOT, 'scripts', 'lib', 'tycon-config.js'));
-    const v = T.coordinacion(T.cargar({ home, env, ...(arnes ? { arnes } : {}) })).pr_keeper_machine.value;
+    // el perfil del mismo árbol del que salen los repos (desde una copia de trabajo, el instalado: T-943)
+    const arbol = arnes || require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).teamTree({ env, home });
+    const v = T.coordinacion(T.cargar({ home, env, arnes: arbol })).pr_keeper_machine.value;
     designada = typeof v === 'string' && v.trim() ? v.trim() : null;
   } catch { designada = null; }
   // sin máquina designada, el nombre de ésta no cambia la respuesta y no se pregunta: en macOS sale de `scutil`, un
