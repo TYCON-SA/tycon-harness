@@ -2543,6 +2543,17 @@ function clasificar(palabras0, crudas0, ctx) {
     return null;
   }
   if (prog === 'xargs') return leerXargs(w, crudas, ctx);
+  if (prog === 'parallel') return leerParallel(w, crudas, ctx);
+  if (prog === 'script') {
+    // `script -c 'cmd' archivo` (Linux) corre su texto; `script [-q] archivo cmd …` (macOS) corre el comando que sigue
+    // al archivo, y el archivo es donde guarda la sesión
+    const c = w.findIndex((x) => x === '-c' || x === '--command');
+    if (c > 0 && c + 1 < w.length) { textoDeArgumento(c + 1, 'script'); return null; }
+    const archivo = primerArgumento(w, 1, new Set(['-F', '-t', '-T', '-I', '-O', '-B', '-m']));
+    if (archivo && archivo.arg !== null) escribir(null, 'script', null, est, lugarN(archivo.n));
+    if (archivo && archivo.n + 1 < w.length) return clasificar(w.slice(archivo.n + 1), crudas.slice(archivo.n + 1), { ...ctx, via: 'script' });
+    return null;
+  }
   if (prog === 'find') {
     for (let n = 1; n < w.length; n++) {
       if (!['-exec', '-execdir', '-ok', '-okdir'].includes(w[n])) continue;
@@ -2773,6 +2784,44 @@ function leerInterprete(prog, w, ctx) {
   if (alEntrar) {
     if (alEntrar.archivos) for (const f of alEntrar.archivos) correr(null, 'entrada', false, est, lugarDe(f, est));
     else if (typeof alEntrar.texto === 'string') est.textos.push(alEntrar.texto);
+  }
+  return null;
+}
+
+/**
+ * `parallel`: como `xargs`, el comando que arma con cada valor. Los valores van detrás de `:::` (o, sin `:::`, por la
+ * entrada); `{}` es el lugar de cada uno, y si no está, van al final.
+ */
+function leerParallel(w, crudas, ctx) {
+  const conValor = new Set(['-j', '-P', '--jobs', '--halt', '-S', '-d', '--delimiter', '-I',
+    '--results', '--tmpdir', '-n', '-N', '-L', '--max-args', '--timeout', '--delay', '--retries']);
+  if (w.includes('--dry-run')) return null;                           // sólo muestra lo que correría
+  let reemplazo = '{}';
+  let n = 1;
+  for (; n < w.length; n++) {
+    const a = w[n];
+    if (a === null || !/^-/.test(a)) break;
+    if (a === '--') { n++; break; }
+    if (a === '-I') reemplazo = w[n + 1];
+    if (conValor.has(a)) n++;
+  }
+  const corte = w.findIndex((x, k) => k >= n && x !== null && /^:::[+]?$|^::::$/.test(x));
+  const fin = corte < 0 ? w.length : corte;
+  const comando = w.slice(n, fin);
+  if (!comando.length) return null;
+  const sub = { ...ctx, via: 'parallel', alEntrar: null };
+  let valores = null;
+  if (corte >= 0 && w[corte] !== '::::') valores = w.slice(corte + 1).filter((x) => x === null || !/^:::/.test(x));
+  else if (corte < 0 && ctx.alEntrar && typeof ctx.alEntrar.texto === 'string') valores = ctx.alEntrar.texto.split('\n').map((x) => x.trim()).filter(Boolean);
+  const crudasDelComando = crudas.slice(n, fin);
+  if (valores === null || valores.some((x) => x === null)) {
+    const usa = comando.some((x) => x !== null && reemplazo !== null && x.includes(reemplazo));
+    clasificar(usa ? comando.map((x) => (x !== null && x.includes(reemplazo) ? null : x)) : [...comando, null], [...crudasDelComando, null], sub);
+    return null;
+  }
+  for (const v of valores.slice(0, 64)) {
+    const usa = comando.some((x) => x !== null && reemplazo !== null && x.includes(reemplazo));
+    clasificar(usa ? comando.map((x) => (x === null ? null : x.split(reemplazo).join(v))) : [...comando, v], crudasDelComando, sub);
   }
   return null;
 }

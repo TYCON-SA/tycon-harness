@@ -130,6 +130,8 @@
     {"fichas": ["U1c"], "que": "sudo y env pasan asignaciones al programa: no son el programa", "cmd": "sudo -E A=b az repos pr create; env C=\"d e\" npm test", "corre": ["az", "npm"], "noCorre": ["A=b", "C=d e"], "asignaciones": {"az": [{"nombre": "A", "valor": "b"}], "npm": [{"nombre": "C", "valor": "\"d e\""}]}},
     {"fichas": ["U1c"], "que": "env --split-string= parte el texto en el programa y sus palabras", "cmd": "env --split-string=\"glab mr create --fill\"", "corre": ["glab"], "palabras": {"glab": ["glab", "mr", "create", "--fill"]}},
     {"fichas": ["U1c"], "que": "env -S pegado parte el texto", "cmd": "env -S\"glab mr create\"", "corre": ["glab"], "palabras": {"glab": ["glab", "mr", "create"]}},
-    {"fichas": ["U1c"], "que": "env -iS con el texto aparte; con un texto que no se sabe, duda", "cmd": "env -iS \"glab mr create\" --fill; env -S \"$CMD\"", "corre": ["glab"], "noCorre": ["glab mr create"], "palabras": {"glab": ["glab", "mr", "create", "--fill"]}, "duda": true}
+    {"fichas": ["U1c"], "que": "env -iS con el texto aparte; con un texto que no se sabe, duda", "cmd": "env -iS \"glab mr create\" --fill; env -S \"$CMD\"", "corre": ["glab"], "noCorre": ["glab mr create"], "palabras": {"glab": ["glab", "mr", "create", "--fill"]}, "duda": true},
+    {"fichas": ["U1c"], "que": "parallel arma el comando con cada valor, como xargs", "cmd": "parallel git commit -m x ::: a; parallel -j 2 bash {} ::: /tmp/a.sh", "corre": ["git", "bash"], "via": {"git": "parallel", "bash": "parallel"}, "palabras": {"git": ["git", "commit", "-m", "x", "a"]}, "correArchivo": ["/tmp/a.sh"]},
+    {"fichas": ["U1c"], "que": "script (macOS) corre el comando que sigue al archivo; script -c corre su texto", "cmd": "script -q /dev/null git commit -m x; script -c 'rm y' /tmp/log", "corre": ["git", "rm"], "via": {"git": "script", "rm": "script"}, "palabras": {"git": ["git", "commit", "-m", "x"]}}
   ]
 }
