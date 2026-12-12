@@ -2612,7 +2612,7 @@
       "requiere": []
     },
     {
-      "__nota": "los controles del commit corren en seco antes de lanzar los revisores y el pase (lib/commit-checks-first.js): un freno del commit no los deja lanzar, y un árbol que ya pasó no los paga dos veces. Repos de juguete sin la configuración global de git.",
+      "__nota": "los controles del commit corren en seco antes de lanzar los revisores y el pase (lib/commit-checks-first.js): un freno del commit no los deja lanzar, y un árbol que ya pasó no paga el gancho dos veces; los nombres de plataforma se miden siempre. Repos de juguete sin la configuración global de git.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/commit-checks-first.test.js",
       "requiere": []

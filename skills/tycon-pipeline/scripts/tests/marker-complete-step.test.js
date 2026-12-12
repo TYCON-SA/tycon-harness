@@ -120,3 +120,18 @@ test('T-822 CierreDePruebas_SinNingunRepo_LoDiceYLoAnota @T-822', () => {
   const gates = fs.readFileSync(path.join(E.dir(), 'gates.log'), 'utf8');
   assert.match(gates, /"name":"commit-checks-first","status":"not-measured"/, 'queda anotado');
 });
+
+// 🔴 Falla con: el cierre dado por bueno cuando no se pudo saber qué repos tiene la corrida: los controles del commit no
+// corrieron en ninguno y nadie lo dice.
+test('T-897 CierreDePruebas_NoPuedeUbicarLosRepos_NoCierra @T-897', () => {
+  const E = entorno();
+  E.arrancar('s-897');
+  E.escribir('s-897', { ...E.leer('s-897'), checks: { tests: 'green', build: 'green' }, checksProvenance: { tests: 'test-gate' } });
+  // git no puede leer el repo: no es «no hay repo», es no poder preguntar
+  fs.appendFileSync(path.join(E.repo, '.git', 'config'), '\n[roto\n');
+  const r = E.correr('marker.js', ['complete-step', 'run-tests', '--out-of-order'], 's-897');
+  assert.strictEqual(r.status, 1, r.stderr);
+  assert.match(r.stderr, /«Correr las pruebas» no cierra: no pude ubicar los repos de la corrida/);
+  const gates = fs.readFileSync(path.join(E.dir(), 'gates.log'), 'utf8');
+  assert.match(gates, /"name":"commit-checks-first","status":"blocked"/, 'queda anotado');
+});
