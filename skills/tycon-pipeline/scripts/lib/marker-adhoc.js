@@ -981,7 +981,9 @@ function avisoDeOtraCopia({ destino, copias, carril, tocados }) {
   if (constancias.length) pierde.push(`la constancia de ${constancias.join(', ')}`);
   if (carril.mockup) pierde.push('la maqueta aprobada');
   const loQue = pierde.length ? ` y se pierde lo hecho allá (${pierde.join(', ')})` : '';
-  return `marker.js adhoc set: cambiás de copia. El camino corto de la sesión ${destino} en ${copias.join(', ')} se reemplaza por éste${loQue}. `
+  // las rutas, en un renglón: un nombre de carpeta con saltos o escapes no arma renglones falsos en lo que lee quien firma
+  const { enUnRenglon } = require('./adhoc-screen.js');
+  return `marker.js adhoc set: cambiás de copia. El camino corto de la sesión ${destino} en ${copias.map(enUnRenglon).join(', ')} se reemplaza por éste${loQue}. `
     + 'Una sesión lleva una copia a la vez: guardá y cerrá aquel antes (adhoc clear), o pasale este arreglo a otra sesión.';
 }
 
