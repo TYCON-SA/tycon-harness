@@ -19,6 +19,12 @@
 #   T4c SessionFolder_OnlyAJobFolder       — la carpeta de la sesión cuenta sólo si está en `jobs/` de Claude Code
 #   T5 EchoWrittenAndRun_Blocks            — (T-971) lo que un echo o un printf escribe y el mismo comando corre frena
 #   T5b EchoWrittenNotRun_Passes           — lo que escriben y nada corre sigue saliendo 0
+#   T6 WrittenThenRun_OtherForms_Block     — (T-974, U1c) lo escrito y corrido por las formas que el freno no seguía: un
+#                                            mv, cp, install o ln del medio, bash -c 'bash x', eval "$(cat x)", source
+#                                            <(cat x), xargs, /tmp y /private/tmp, y lo corrido antes en un bucle, una
+#                                            función, un trap o de fondo
+#   T6b RunBeforeWrite_Passes              — lo corrido antes de escribirlo, sin bucle ni nada que cambie el orden, no
+#                                            corre lo escrito
 #
 # 🔴 HOME de laboratorio siempre, y los nombres protegidos se arman al correr: el freno vivo frena un comando que los
 #    lleva enteros. Con /opt/tycon presente las costuras no existen y la suite no mide; en una máquina con el freno se
@@ -216,6 +222,62 @@ else no(`T5 EchoWrittenAndRun_Blocks: ${malos5.map(([k, r]) => `«${k}»=${r.rc}
 const malos5b = Object.entries(PASAN5).map(([k, c]) => [k, corre(c)]).filter(([, r]) => r.rc !== 0);
 if (!malos5b.length) ok(`T5b EchoWrittenNotRun_Passes (${Object.keys(PASAN5).length} formas)`);
 else no(`T5b EchoWrittenNotRun_Passes: ${malos5b.map(([k, r]) => `«${k}»=${r.rc} ${r.motivo}`).join(' · ')}`);
+
+// T6 (T-974, U1c): lo lee el lector común (leerComando): las formas que el freno no seguía
+const D6 = '/tmp/hr-t6';
+const FRENAN6 = {
+  'mv antes de correrlo': `echo ${q}${P}${q} > ${D6}/a.md; mv ${D6}/a.md ${D6}/a.sh; bash ${D6}/a.sh`,
+  'cp a una carpeta y sh desde ahí': `echo ${q}${P}${q} > ${D6}/a.sh && cp ${D6}/a.sh ${D6}/b/; sh ${D6}/b/a.sh`,
+  'install y ln': `echo ${q}${P}${q} > ${D6}/a.sh; install -m 755 ${D6}/a.sh ${D6}/c.sh; ln -s ${D6}/c.sh ${D6}/d.sh; ${D6}/d.sh`,
+  "bash -c 'bash x'": `echo ${q}${P}${q} > ${D6}/a.sh; bash -c ${q}bash ${D6}/a.sh${q}`,
+  'eval de cat': `echo ${q}${P}${q} > ${D6}/a.sh; eval "$(cat ${D6}/a.sh)"`,
+  'bash -c de cat': `echo ${q}${P}${q} > ${D6}/a.sh; bash -c "$(cat ${D6}/a.sh)"`,
+  'source de una sustitución de proceso': `echo ${q}${P}${q} > ${D6}/a.sh; source <(cat ${D6}/a.sh)`,
+  'xargs bash': `echo ${q}${P}${q} > ${D6}/a.sh; echo ${D6}/a.sh | xargs bash`,
+  'xargs -I': `echo ${q}${P}${q} > ${D6}/a.sh; printf '%s\\n' ${D6}/a.sh | xargs -I{} bash {}`,
+  '/private/tmp escrito y /tmp corrido': `printf %s ${q}${P}${q} > /private${D6}/a.sh; bash ${D6}/a.sh`,
+  '/tmp escrito y /private/tmp corrido': `echo ${q}${P}${q} > ${D6}/a.sh; sh /private${D6}/a.sh`,
+  'otras mayúsculas': `echo ${q}${P}${q} > ${D6}/A.sh; bash ${D6}/a.sh`,
+  'un comodín que alcanza lo escrito': `echo ${q}${P}${q} > ${D6}/a.sh; bash ${D6}/*.sh`,
+  'en un bucle, corrido antes': `for i in 1 2; do bash ${D6}/a.sh; echo ${q}${P}${q} > ${D6}/a.sh; done`,
+  'en una función': `f() { bash ${D6}/a.sh; }; echo ${q}${P}${q} > ${D6}/a.sh; f`,
+  'en un trap': `trap ${q}bash ${D6}/a.sh${q} EXIT; echo ${q}${P}${q} > ${D6}/a.sh`,
+  'de fondo': `bash ${D6}/a.sh & echo ${q}${P}${q} > ${D6}/a.sh`,
+  // los que encontró la revisión: lo que el freno de antes frenaba y el lector común no leía
+  'printf con una palabra que no se sabe, a python': `printf ${q}%s %s\\n${q} ${q}${P}${q} "$X" > ${D6}/a.py; python3 ${D6}/a.py`,
+  'un grupo con una palabra que no se sabe': `{ echo ${q}${P}${q}; echo "$X"; } > ${D6}/a.sh; bash ${D6}/a.sh`,
+  'el programa es una variable': `F=$(mktemp); echo ${q}${P}${q} > "$F"; chmod +x "$F"; "$F"`,
+  'una entrada que no se sabe': `echo ${q}${P}${q} > ${D6}/a.sh; bash < "$G"`,
+  'cat de una variable a bash': `echo ${q}${P}${q} > ${D6}/a.sh; cat "$G" | bash`,
+  'bash de una sustitución': `echo ${q}${P}${q} > ${D6}/a.sh; bash $(cat ${D6}/nombre)`,
+  'las etapas de una tubería': `bash ${D6}/a.sh | echo ${q}${P}${q} > ${D6}/a.sh`,
+  'function f()': `function f() { bash ${D6}/a.sh; }; echo ${q}${P}${q} > ${D6}/a.sh; f`,
+  // los que confirmó el pase adversarial
+  'bash /dev/stdin': `echo ${q}${P}${q} > ${D6}/a.sh; bash /dev/stdin < ${D6}/a.sh`,
+  'bash -O extglob': `echo ${q}${P}${q} > ${D6}/a.sh; bash -O extglob ${D6}/a.sh`,
+  'csh': `echo ${q}${P}${q} > ${D6}/a.sh; csh ${D6}/a.sh`,
+  'ssh h bash -s': `echo ${q}${P}${q} > ${D6}/a.sh; ssh h bash -s < ${D6}/a.sh`,
+  'docker run -i img bash': `echo ${q}${P}${q} > ${D6}/a.sh; docker run -i img bash < ${D6}/a.sh`,
+  'kubectl exec -i p -- sh': `echo ${q}${P}${q} > ${D6}/a.sh; kubectl exec -i p -- sh < ${D6}/a.sh`,
+  'un cd a una variable y "$D/x.sh"': `D=$(mktemp -d) && cd $D && echo ${q}${P}${q} > x.sh && bash "$D/x.sh"`,
+  'un comodín contra un destino que no se sabe': `echo ${q}${P}${q} > "$F"; bash ${D6}/*.sh`,
+};
+const PASAN6 = {
+  'corrido antes de escribirlo': `bash ${D6}/a.sh; echo ${q}${P}${q} > ${D6}/a.sh`,
+  'mv de otro archivo': `echo ${q}${P}${q} > ${D6}/notas.md; mv ${D6}/otro.md ${D6}/a.sh; bash ${D6}/a.sh`,
+  // los que la repetición del corpus encontró frenados de más: una edición en el lugar no es lo escrito, y lo escrito
+  // sin saber qué, hacia un programa que no se sabe ("$@"), no vuelve opaco al comando
+  'sed -i que nombra una base y corre el guion': `sed -i ${q}s/Data Source=a/Server=b/${q} ${D6}/run.sh && bash ${D6}/run.sh`,
+  // el que confirmó el pase: tras un `cd`, un guion relativo con otro nombre no es lo escrito
+  'un cd y otro guion relativo': `cd ${D6}; echo ${q}${P}${q} > notas.md; node scripts/x.js`,
+  'un envoltorio "$@" con algo escrito sin saber qué': `echo "$X" > ${D6}/salida.txt; echo ${q}echo doble${q} > ${D6}/bin/sqlcmd; f() { "$@"; }; f true`,
+};
+const malos6 = Object.entries(FRENAN6).map(([k, c]) => [k, corre(c)]).filter(([, r]) => r.rc !== 2);
+if (!malos6.length) ok(`T6 WrittenThenRun_OtherForms_Block (${Object.keys(FRENAN6).length} formas)`);
+else no(`T6 WrittenThenRun_OtherForms_Block: ${malos6.map(([k, r]) => `«${k}»=${r.rc}`).join(' · ')}`);
+const malos6b = Object.entries(PASAN6).map(([k, c]) => [k, corre(c)]).filter(([, r]) => r.rc !== 0);
+if (!malos6b.length) ok(`T6b RunBeforeWrite_Passes (${Object.keys(PASAN6).length} formas)`);
+else no(`T6b RunBeforeWrite_Passes: ${malos6b.map(([k, r]) => `«${k}»=${r.rc} ${r.motivo}`).join(' · ')}`);
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`heredoc-readings: ${pasaron} bien · ${fallos} mal`);

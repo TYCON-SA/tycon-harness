@@ -691,7 +691,7 @@ function decidir(entrada) {
   // contraseña de producción del Llavero sin que nada frenara (revisores, 2026-09-15).
   const escondidos = textosEscondidos(cmd, partes, tokens, PREFIJOS, vars, expandir);
   const textos = [{ texto: cmd, partes, shell: true },
-    ...escondidos.map((t) => ({ texto: t.texto, partes: segmentos(t.texto), shell: t.shell, contenido: t.contenido, ps: t.ps, codigo: t.codigo, osascript: t.osascript }))];
+    ...escondidos.map((t) => ({ texto: t.texto, partes: segmentos(t.texto), shell: t.shell, contenido: t.contenido, ps: t.ps, codigo: t.codigo, osascript: t.osascript, pasado: t.pasado }))];
   // lo que se juzga como algo que corre: el contenido de un archivo que el comando no ejecuta queda afuera
   const ejecutados = textos.filter((x) => !x.contenido);
 
@@ -1067,8 +1067,13 @@ function decidir(entrada) {
   // barra puede no comerse, y el programa recibe `servidor\instancia`. Con la herramienta PowerShell el comando escrito
   // es PowerShell: no se come la barra y `X=…` no asigna nada, así que no va ninguna de las dos lecturas
   const escritoPorUnShell = payload.tool_name !== 'PowerShell';
+  // En el código de un intérprete (`node -e`, `python -c`) un nombre de cliente suelto es texto del programa (una
+  // expresión, una lista), no un cliente que corre sin servidor: lo que el código le pasa al shell ya se lee aparte, como
+  // comando. Las cadenas de conexión y las banderas de servidor del código se siguen juzgando
+  const soloCodigo = (x) => x.codigo && !x.shell && !x.ps && !x.pasado;
   const candidatos = ejecutados.flatMap((x) => servidoresNombrados(x.partes, tokens, PREFIJOS, vars, expandir,
-    x === textos[0] && escritoPorUnShell ? x.texto : '', x === textos[0] && escritoPorUnShell, x.texto));
+    x === textos[0] && escritoPorUnShell ? x.texto : '', x === textos[0] && escritoPorUnShell, x.texto)
+    .filter((c) => !(soloCodigo(x) && c.via === 'sin-servidor')));
   let clasificados = false;   // ¿se llegó a clasificar algún servidor? (story 2.6)
   const nombrados = candidatos.filter((c) => !c.benigno);
   if (!nombrados.length) {
@@ -2434,226 +2439,39 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
       for (const { texto: t1 } of spEntrada.segmentos(guion)) entradas([{ texto: t1, sep: '|' }, { texto: esShell ? 'bash' : prog, sep: '' }], local);
     }
   };
-  // (d2) lo escrito en un archivo que este mismo comando corre: la salida de un `echo` o un `printf` (sueltos o en un
-  // grupo `{ …; } > x`), lo que un `<<<` le da a `cat` o a `tee`, y el cuerpo de un heredoc a `cat` o a `tee`
-  // (`echo '…' > x.sh && bash x.sh`, `cat > r.py <<'EOF' … EOF` y `python3 r.py`). Son comandos de este comando si los
-  // corre un shell, y código si los corre un intérprete. Cuando el freno mira, el guion todavía no existe o tiene lo de
-  // antes, así que la regla (d) no ve lo que va a correr. Corre un archivo: un shell o un intérprete con su guion, el
-  // archivo por su ruta, lo que le llega por `<` o por `cat x |` a algo que corre lo que lee, y los lanzadores `uv run`,
-  // `deno run`, `bun run` y `npx tsx`. Lo escrito y lo corrido se comparan por la ruta; si una no se puede leer (una
-  // variable, un `cd` a una variable), por el nombre del archivo (un comodín en lo corrido, como patrón); y si ninguno
-  // de los dos nombres se puede leer, cuentan como el mismo: la duda frena. Un destino que es una variable entera no se
-  // empareja con un archivo de nombre legible: `echo … > "$NOTAS" && node scripts/x.js` no corre las notas. No se sigue
-  // lo que se copia o se mueve antes de correrlo (`mv x.md x.sh`), lo que corre en otro nivel (`bash -c 'bash x'`),
-  // `eval "$(cat x)"`, `xargs`, ni la misma carpeta nombrada por otra ruta (`/tmp` y `/private/tmp`).
-  // Lo escrito que nada corre queda como texto, igual que antes
-  const LANZADORES = new Set(['uv', 'deno', 'bun']);
-  const PAQUETES = new Set(['npx', 'bunx', 'pnpx']);
-  const CORREN_GUION = new Set(['tsx', 'ts-node', 'node', 'python', 'python3']);
-  const ENVOLTORIOS_CON_RUTA = new Set(['env', 'time', 'nohup', 'nice', 'command', 'exec', 'sudo', 'builtin']);
-  const OPCIONES_CON_VALOR = new Set(['-X', '-W', '-r', '--require', '--import', '--loader', '--experimental-loader', '-I',
-    '--env-file', '--with', '-w', '--with-requirements', '-p', '--python', '--project', '--directory',
-    '--group', '--extra', '--config']);
-  // ¿el tramo sólo revisa la sintaxis del archivo, sin correrlo? (`bash -n x.sh`, `sh -o noexec x`, `node --check x.js`)
-  const soloRevisa = (t, prog) => (SHELLS_CON_C.has(prog)
-    ? t.slice(1).some((w, n, r) => (/^-[A-Za-z]+$/.test(String(w)) && String(w).includes('n')) || (/^-o$/.test(String(w)) && r[n + 1] === 'noexec'))
-    : (prog === 'node' || prog === 'bun') && t.slice(1).some((w) => w === '--check' || w === '-c'));
-  const loEscritoQueSeCorre = (textoX, partesX, local) => {
-    const pathE = require('path');
-    // dónde queda un archivo nombrado por una palabra: la ruta y el nombre (null si no se leen), o el patrón si el
-    // nombre lleva un comodín. `carpetaE` es la carpeta del tramo; null si un `cd` la dejó sin leer
-    const lugar = (palabra, carpetaE) => {
-      const crudo = String(palabra);
-      const base = sinComillas(crudo).split('/').pop() || '';
-      const legible = base !== '' && !NO_LITERAL.test(base);
-      const comodin = legible && /[*?[]/.test(base);
-      const nombre = legible && !comodin && !/[{}]/.test(base) ? desescapar(base).toLowerCase() : null;
-      let patron = null;
-      if (comodin) {
-        const fuente = base.toLowerCase().replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '.');
-        try { patron = new RegExp(`^${fuente}$`); } catch { patron = /^/; }
-      }
-      const ruta = NO_LITERAL.test(crudo) ? (expandir ? expandir(crudo, vars) : null) : sinComillas(crudo);
-      if (ruta === null || ruta === undefined || NO_LITERAL.test(ruta) || /[*?[\]{}]/.test(ruta)) return { ruta: null, nombre, patron };
-      const d = desescapar(ruta).replace(/^~(?=\/|$)/, process.env.HOME || '~');
-      if (!pathE.isAbsolute(d) && carpetaE === null) return { ruta: null, nombre, patron };
-      // sin mayúsculas: el disco de la Mac no las distingue
-      return { ruta: pathE.resolve(carpetaE || '/', d).toLowerCase(), nombre, patron };
-    };
-    // los destinos que escribe un tramo: sus redirecciones de salida (no las de errores) y, si es `tee`, sus archivos
-    const destinosDe = (crudas, palabras) => {
-      const res = [];
-      for (let n = 0; n + 1 < crudas.length; n++) {
-        const x = crudas[n];
-        if (x.type !== 'redir' || !/^(?:>|>>|>\||&>|&>>|>&)$/.test(x.op) || (x.fd !== null && x.fd !== '1')) continue;
-        // `>& x` manda la salida y los errores a un archivo; `>&2` y `>&-` no son archivos
-        if (x.op === '>&' && (crudas[n + 1].type !== 'word' || /^(?:\d+|-)$/.test(crudas[n + 1].raw))) continue;
-        if (crudas[n + 1].type === 'word') res.push(crudas[n + 1].raw);
-      }
-      if (palabras.length && nombreDePrograma(palabras[0]) === 'tee') for (const a of palabras.slice(1)) if (!a.startsWith('-') && a !== HEREDOC_MARK) res.push(a);
-      return res;
-    };
-    // el primer argumento que no es una opción, desde `i` (`-o pipefail` y `--rcfile x` llevan su valor aparte; con
-    // `conValor`, también las opciones con valor de los intérpretes y lanzadores: `python3 -X dev`, `uv run --with x`)
-    const primerArchivo = (t, i, conValor = false) => {
-      for (let n = i; n < t.length; n++) {
-        const a = String(t[n]);
-        if (/^[-+][oO]$/.test(a) || /^--(?:rcfile|init-file)$/.test(a) || (conValor && OPCIONES_CON_VALOR.has(a))) { n++; continue; }
-        if (/^[-+]/.test(a)) continue;
-        return { arg: a, n };
-      }
-      return null;
-    };
-    const hayCd = partesX.some(({ texto }) => { const t = tokensDeSegmento(texto, tokens, PREFIJOS); return t.length > 0 && CAMBIAN_CARPETA.has(nombreDePrograma(t[0])); });
-    const escritos = [];
-    const corridos = [];
-    // lo que corre un archivo en un tramo: un shell o un intérprete con su guion (no `bash -n` ni `node --check`, que
-    // sólo lo revisan), un lanzador (`uv run [python] x.py`, `deno run`, `bun run`, `npx tsx x.ts`), el archivo por su
-    // ruta, y lo que le llega por `<` o por `cat x |` a algo que corre lo que lee. `siguiente` es el tramo de después
-    const anotarCorridos = (texto, t0, crudas, palabras, sep, siguiente, carpetaE) => {
-      let t = t0;
-      // un envoltorio con su ruta (`/usr/bin/env bash x`) es el mismo envoltorio: se lee lo que corre detrás
-      if (String(t[0]).includes('/') && ENVOLTORIOS_CON_RUTA.has(nombreDePrograma(t[0]))) {
-        const r = tokensDeSegmento(`${nombreDePrograma(t[0])} ${t.slice(1).map(citarParaShell).join(' ')}`, tokens, PREFIJOS);
-        if (r.length) t = r;
-      }
-      const prog = nombreDePrograma(t[0]);
-      const corre = (palabra, porShell) => corridos.push({ ...lugar(palabra, carpetaE), porShell });
-      // el archivo detrás de un lanzador, salteando el nombre del intérprete (`uv run python x.py`)
-      const trasLanzador = (desde) => {
-        let a = primerArchivo(t, desde, true);
-        while (a && (CORREN_GUION.has(nombreDePrograma(a.arg)) || CORRE_ARCHIVO.has(nombreDePrograma(a.arg)))) a = primerArchivo(t, a.n + 1, true);
-        return a;
-      };
-      const deArchivo = SHELLS_CON_C.has(prog) || prog === 'source' || prog === '.';
-      const banderas = INTERPRETES[prog] || [];
-      const interprete = !deArchivo && (CORRE_ARCHIVO.has(prog) || INTERPRETES_DE_LA_ENTRADA.has(prog) || prog === 'tsx' || prog === 'ts-node');
-      if (LANZADORES.has(prog) && t.includes('run')) {
-        const a = trasLanzador(t.indexOf('run') + 1);
-        if (a) corre(a.arg, false);
-      } else if (PAQUETES.has(prog)) {
-        const herramienta = primerArchivo(t, 1, true);
-        const a = herramienta && CORREN_GUION.has(nombreDePrograma(herramienta.arg)) ? trasLanzador(herramienta.n + 1) : null;
-        if (a) corre(a.arg, false);
-      } else if ((deArchivo && comandoDeShell(t, 0) === null) || (interprete && !t.some((w) => banderas.includes(String(w))))) {
-        const a = soloRevisa(t, prog) ? null : primerArchivo(t, 1, !deArchivo);
-        if (a) corre(a.arg, deArchivo);
-      } else if (String(t[0]).includes('/') || /^~\//.test(t[0]) || NO_LITERAL.test(t[0])) {
-        corre(t[0], true);
-      }
-      const porShellEntrada = leeComandosPorLaEntrada(t);
-      if (porShellEntrada || interpreteQueLeeLaEntrada(t)) {
-        for (let n = 0; n + 1 < crudas.length; n++) {
-          if (crudas[n].type === 'redir' && crudas[n].op === '<' && crudas[n + 1].type === 'word') corre(crudas[n + 1].raw, porShellEntrada);
-        }
-      }
-      if (prog === 'cat' && sep === '|' && siguiente) {
-        const t2 = tokensDeSegmento(siguiente.texto, tokens, PREFIJOS);
-        const shell2 = t2.length > 0 && leeComandosPorLaEntrada(t2);
-        if (shell2 || (t2.length > 0 && interpreteQueLeeLaEntrada(t2))) {
-          for (const a of t.slice(1)) if (!String(a).startsWith('-') && a !== HEREDOC_MARK) corre(a, shell2);
-        }
-      }
-    };
-    // el cuerpo de un heredoc que va a `cat` o a `tee`, a los archivos de su línea; con un `cd` en el comando, un
-    // destino relativo no se lee (no se sabe si el `cd` vino antes)
+  // (d2) lo escrito en un archivo que este mismo comando corre (`echo '…' > x.sh && bash x.sh`, `cat > r.py <<'EOF' …
+  // EOF` y `python3 r.py`): cuando el freno mira, el guion todavía no existe o tiene lo de antes, así que la regla (d) no
+  // ve lo que va a correr. Lo lee el lector común (`leerComando` de shell-parse.js, U1c): qué escribe el comando (la
+  // salida de un echo o un printf, sueltos o en un grupo redirigido; lo que un `<<<` o un heredoc le da a cat o a tee),
+  // qué corre (un shell o un intérprete con su guion, el archivo por su ruta, lo que le llega por `<` o por `cat x |`,
+  // los lanzadores), y lo escrito que corre después, siguiendo un `mv`, un `cp`, un `install` o un `ln` del medio, otro
+  // nivel (`bash -c 'bash x'`, `eval "$(cat x)"`, `xargs`) y la misma carpeta como `/tmp` y `/private/tmp`, sin
+  // mayúsculas. Lo escrito son comandos de este comando si lo corre un shell, y código si lo corre un intérprete. Lo
+  // corrido que no se sabe cuál archivo es (`bash "$F"`) puede ser cualquiera de lo escrito antes: se juzga igual (la
+  // duda frena). Lo escrito que no se sabe (una variable entera, la salida de curl) hacia un shell de esta máquina es
+  // opaco, como `bash -c "$CMD"`. Un destino que no se sabe no se empareja con un guion de nombre legible: `echo … >
+  // "$NOTAS" && node scripts/x.js` no corre las notas. Lo escrito que nada corre queda como texto, igual que antes
+  const loEscritoQueSeCorre = (textoX, local) => {
+    let lectura;
     try {
-      for (const h of spEntrada.heredocs(String(textoX))) {
-        const ini = String(textoX).lastIndexOf('\n', h.indice) + 1;
-        const fin = String(textoX).indexOf('\n', h.indice);
-        const linea = String(textoX).slice(ini, fin < 0 ? undefined : fin).replace(new RegExp(spEntrada.OPERADOR_HEREDOC.source, 'g'), ' ');
-        for (const { texto } of spEntrada.segmentos(linea, { keepSubst: true })) {
-          let crudas;
-          try { crudas = spEntrada.lexWords(texto); } catch { continue; }
-          const palabras = sinRedirecciones(crudas);
-          if (!palabras.length || !['cat', 'tee'].includes(nombreDePrograma(palabras[0]))) continue;
-          for (const d of destinosDe(crudas, palabras)) escritos.push({ texto: h.cuerpo, ...lugar(d, hayCd ? null : (carpetaDelComando || process.cwd())) });
-        }
-      }
-    } catch { /* sin heredocs legibles: los decide `heredocAlimentaShell`, como siempre */ }
-    let carpetaE = carpetaDelComando || process.cwd();
-    // con un grupo o un subshell en el comando, un `cd` puede no salir de él: la carpeta que deja no se lee
-    const hayGrupo = partesX.some((p) => p.sep === '(' || p.sep === ')');
-    const salidas = [];                      // lo que escribieron los echo y printf hasta acá (para un grupo `{ …; } > x`)
-    for (let k = 0; k < partesX.length; k++) {
-      const { texto, sep } = partesX[k];
-      let crudas;
-      try { crudas = spEntrada.lexWords(texto); } catch { continue; }
-      const palabras = sinRedirecciones(crudas);
-      // un grupo que se redirige (`{ echo a; echo b; } > x.sh`) queda como un tramo sin programa detrás del `)` o `}`
-      if (!palabras.length) {
-        if (k > 0 && partesX[k - 1].sep === ')' && salidas.length) {
-          for (const d of destinosDe(crudas, palabras)) escritos.push({ texto: salidas.join('\n'), ...lugar(d, carpetaE) });
-        }
-        continue;
-      }
-      const t = tokensDeSegmento(texto, tokens, PREFIJOS);
-      if (!t.length) continue;
-      const prog = nombreDePrograma(t[0]);
-      if (CAMBIAN_CARPETA.has(prog)) {
-        const destino = t.slice(1).find((x) => !String(x).startsWith('-'));
-        if (hayGrupo || prog === 'popd' || (destino !== undefined && (NO_LITERAL.test(destino) || /[*?[\]{}]/.test(destino)))) carpetaE = null;
-        else if (destino === undefined) carpetaE = process.env.HOME || null;
-        else {
-          const d = desescapar(sinComillas(destino)).replace(/^~(?=\/|$)/, process.env.HOME || '~');
-          carpetaE = pathE.isAbsolute(d) ? d : (carpetaE === null ? null : pathE.resolve(carpetaE, d));
-        }
-        continue;
-      }
-      // el programa que escribe, sin las palabras de control ni los prefijos (`then echo`, `command echo`, `/bin/echo`)
-      const p1 = prog;
-      // lo que escribe: la salida de un echo o un printf (a un archivo, o a un `tee` detrás), o un `<<<` a cat o tee
-      if (p1 === 'echo' || p1 === 'printf') {
-        const salida = salidaDeEco(crudas, p1);
-        salidas.push(salida);
-        const destinos = destinosDe(crudas, []);
-        if (sep === '|' && partesX[k + 1]) {
-          let crudas2;
-          try { crudas2 = spEntrada.lexWords(partesX[k + 1].texto); } catch { crudas2 = []; }
-          const palabras2 = sinRedirecciones(crudas2);
-          if (palabras2.length && nombreDePrograma(palabras2[0]) === 'tee') destinos.push(...destinosDe(crudas2, palabras2));
-        }
-        for (const d of destinos) escritos.push({ texto: salida, ...lugar(d, carpetaE) });
-      }
-      if (p1 === 'cat' || p1 === 'tee') {
-        const iH = crudas.findIndex((x) => x.type === 'redir' && x.op === '<<<');
-        if (iH >= 0 && crudas[iH + 1] && crudas[iH + 1].type === 'word') {
-          const dado = comoLaDejaElShell(crudas[iH + 1].raw);
-          if (dado !== undefined) for (const d of destinosDe(crudas, t)) escritos.push({ texto: String(dado), ...lugar(d, carpetaE) });
-        }
-      }
-      anotarCorridos(texto, t, crudas, palabras, sep, partesX[k + 1], carpetaE);
-    }
-    // una ruta con una sustitución adentro (`bash $(pwd)/x.sh`) parte el tramo en la lectura de siempre: se lee entero
-    // otra vez, sólo para lo que corre, con la carpeta del comando (sin leer si hubo un `cd`)
-    let enteros = [];
-    try { enteros = spEntrada.segmentos(String(textoX), { keepSubst: true }); } catch { /* lo leído arriba alcanza */ }
-    for (let k = 0; k < enteros.length; k++) {
-      const { texto, sep } = enteros[k];
-      if (!/\$\(|`/.test(texto)) continue;
-      let crudas;
-      try { crudas = spEntrada.lexWords(texto); } catch { continue; }
-      const palabras = sinRedirecciones(crudas);
-      const t = palabras.length ? tokensDeSegmento(texto, tokens, PREFIJOS) : [];
-      if (t.length) anotarCorridos(texto, t, crudas, palabras, sep, enteros[k + 1], hayCd ? null : (carpetaDelComando || process.cwd()));
-    }
-    const mismo = (e, c) => {
-      if (e.ruta !== null && c.ruta !== null) return e.ruta === c.ruta;
-      if (e.nombre !== null && c.nombre !== null) return e.nombre === c.nombre;
-      if (c.patron && e.nombre !== null) return c.patron.test(e.nombre);
-      // un nombre que no se lee: el mismo si el otro tampoco se lee; un destino sin nombre legible no es un guion nombrado
-      return e.nombre !== null || c.nombre === null;
-    };
-    for (const e of escritos) {
-      for (const c of corridos.filter((x) => mismo(e, x))) {
-        // una variable entera hacia un shell de esta máquina (`echo "$CMD" > x; bash x`) es opaca, como `bash -c "$CMD"`
-        if (soloExpansiones(e.texto)) { if (local && c.porShell) opaco = true; continue; }
-        agregar(e.texto, local && c.porShell, false, false, !c.porShell);
-      }
+      lectura = spEntrada.leerComando(String(textoX), { cwd: carpetaDelComando || process.cwd(), home: process.env.HOME || require('os').homedir(), env: {} });
+    } catch { if (local) opaco = true; return; }
+    for (const x of lectura.escritoYCorrido) {
+      // una edición en el lugar (`sed -i`, `perl -i`) cambia un archivo que no escribió este comando: no es lo escrito
+      if (/ -i$/.test(String(x.escritura.como || ''))) continue;
+      const texto = x.escritura.texto;
+      const porShell = !!x.corrido.porShell;
+      if (typeof texto === 'string' && !soloExpansiones(texto)) { agregar(texto, local && porShell, false, false, !porShell); continue; }
+      // un cruce dudoso (lo corrido no se sabe cuál es) lee lo que se sabe, pero no vuelve opaco al comando
+      if (local && porShell && !x.dudoso) opaco = true;
+      // con una palabra que no se sabe, el texto aproximado del lector se lee igual: lo que sí se sabe puede nombrar
+      // el servidor
+      const aprox = x.escritura.aprox;
+      if (typeof aprox === 'string' && !soloExpansiones(aprox)) agregar(aprox, local && porShell, false, false, !porShell);
     }
   };
   entradas(partes, true);
-  loEscritoQueSeCorre(cmd, partes, true);
+  loEscritoQueSeCorre(cmd, true);
   porSustitucionDeProceso(cmd, true);
   porAlias(partes, true);
   // (c3) lo escondido adentro de lo escondido: `bash -c "bash -c '…'"`, `ssh <host> "bash -c '…'"`, `eval "ssh …"`,
@@ -2678,7 +2496,7 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
       if (t.length) extraer(t, x.shell);
     }
     entradas(partesEscondidas, x.shell);
-    loEscritoQueSeCorre(x.texto, partesEscondidas, x.shell);
+    loEscritoQueSeCorre(x.texto, x.shell);
     porSustitucionDeProceso(x.texto, x.shell);
     porAlias(partesEscondidas, x.shell);
   }

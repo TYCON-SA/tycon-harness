@@ -51,6 +51,10 @@ const PRE_PUSH_SUITES = [
   'scripts/tests/first-story.test.js',
   'scripts/tests/tycon-home.test.js',
   'scripts/tests/env-switches.test.js',
+  'scripts/tests/harness-place.test.js',
+  'scripts/tests/git-language.test.js',
+  'scripts/tests/test-house.test.js',
+  'scripts/tests/no-hardcoded-paths.test.js',
 ];
 
 /** Carpetas de `scripts/tests/` que el código del banco lee: nada de adentro se saltea. */

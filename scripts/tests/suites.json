@@ -3218,6 +3218,12 @@
       "requiere": []
     },
     {
+      "__nota": "U1c b (12/12): la carpeta que el lector común da a la suite tras `cd x;` y `cd x ||`; el freno de pruebas la usará para contar un proyecto propio como acotado. Rojo hasta que leerComando lo arregle (U1b): esta rama no se empuja antes.",
+      "raiz": "arnes",
+      "ruta": "tests/test-scope-common-reader.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/evidence-key-collision.test.sh",
       "requiere": [],
@@ -4140,6 +4146,12 @@
       "__nota": "story 8.195: el aviso de arranque de lo terminado sin cerrar lista lo de toda la máquina con el comando de cada sesión, y calla sin nada.",
       "raiz": "arnes",
       "ruta": "tests/finished-open-notice.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1004: con una versión nueva del arnés, el gancho de arranque se va cuando la actualización aparte empieza lo largo (bajar y aplicar), en vez de esperar 20 s; un arranque corto y un error temprano siguen saliendo con su código.",
+      "raiz": "arnes",
+      "ruta": "tests/startup-detach-long.test.js",
       "requiere": []
     },
     {
@@ -6960,6 +6972,12 @@
       "__nota": "scripts/lib/bmad-guard.js y su llamada desde safety-guard-pre.sh (F18, pedido 4): BMAD-C1 la limpieza de BMAD 6 (migrate_v6.py --clean y sus abreviaturas) en un repo con historias nuestras o que no se pudo saber; BMAD-C2 el instalador de skills sobre BMAD (add, update de todo con BMAD en el registro, install del registro del proyecto); BMAD-C3 npx bmad-method salvo su ayuda. Repos y casas de juguete; el freno entero con una casa de prueba. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/bmad-guard.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "scripts/lib/git-safety-check.js y su llamada desde safety-guard-pre.sh (U1c): GIT-C1, GIT-C2 y GIT-C3 con el lector común. Lo que hoy frena sigue frenando; lo que sólo se nombra (echo, mensaje de commit, heredoc a un archivo) pasa; lo que corre y hoy no se seguía (xargs, eval, la rama entre comillas o con refs/heads/, +HEAD:main, -uf, --no-verif, clean -X y -q) frena; PowerShell, la duda del lector y el código de un intérprete que corre (se va con T-998) juzgan lo de hoy. El freno entero con una casa de prueba. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/git-safety-check.test.js",
       "requiere": []
     },
     {
