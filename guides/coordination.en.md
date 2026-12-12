@@ -293,8 +293,9 @@ last 5 minutes. A session that `open` opened less than 10 minutes ago counts eve
 
 The cap is `coordination.max_working`, from 1 to 20. The team profile gives the organization's number (on the site,
 Configuration tab, "The sessions on each machine"), and each machine can change it for itself, because how much it
-can take depends on the machine. With no value anywhere, the cap is 3. `coordination.js status` shows who is working,
-who is waiting and why, and the cap with where it comes from.
+can take depends on the machine. With no value anywhere, the cap comes from the machine's memory: one session per 5 GB,
+at least 3 (a 16 GB machine stays at 3, as always) and at most 20 (T-978). `coordination.js status` shows who is
+working, who is waiting and why, and the cap with where it comes from (`auto` when it comes from the memory).
 
 The cap also holds for a session the agent opens some other way than `open` (`claude --bg`, `claude -p … &`): the
 background-session brake stops it before the command runs. Both count and record one opening at a time, under the same
@@ -412,7 +413,8 @@ until the line is removed; with a date, it stops counting the day after. While i
 
 ## Heavy work takes turns: the full suite and adversarial passes
 
-The machine runs **one adversarial pass at a time**, and never beside a large test run (the full gate, of 100 suites or
+The machine runs **several adversarial passes at once, by its memory** (below, "Several passes at once: the extra
+pass"), and never beside a large test run (the full gate, of 100 suites or
 more, or the portable run). Up to **two large runs** go at once, the second only with free memory (below). The pass's
 hunters and verifiers run their probes on the machine, not in the cloud: a pass and a large suite together used up the
 memory and Claude Code closed sessions. The reviewers, the bench and the exam are calls to the model and ask for no turn.
@@ -443,7 +445,23 @@ The harness controls this, not anyone's memory:
   at a time add up to ~2.4 GB at peak, and from half free the machine stays near 35 %, far from the 28 % at which
   sessions were closed. The runner uses the `heavy-turn.js` of the repo it tests: a copy from before this change still
   asks for a single turn.
-- **The pass is not launched with the machine busy.** With another pass in flight, a large run going, or a scoped gate
+- **Several passes at once: the extra pass (T-977, T-978).** The first pass holds the turn: the reservation (agile mode)
+  or its marker (the pipeline). The rest run with the **extra pass** the coordinator gives: `heavy-turn.js extra-pass
+  --to <session>`. It is given only with another pass already on the machine (otherwise the usual reservation goes),
+  with no large run going, with room under the pass cap and with the system's free memory at the floor or above,
+  **40 %** unless changed; if it cannot be measured, it is not given. The cap comes from total memory, one pass per 8 GB
+  and at least one (a 16 GB machine runs two; a 264 GB one, 33), unless the machine or the profile says another number.
+  When it launches, the extra pass waits only if free memory dropped under **30 %**: the floor was checked when it was
+  given, and memory moves between the notice and the launch. owner-wait gives it by itself to the first in the queue
+  waiting for a pass, when there is room; the coordinator's notice says whether there is room and the command to give
+  it. It lasts like a reservation (90 minutes, or 10 with its sessions closed), ends when its pipeline pass records the
+  result, and is released with `heavy-turn.js release --extra-pass`. For the other sessions' large runs and «arrancá» it
+  stops them like a reservation: its pass may be starting. `heavy-turn.js passes` says how many passes are on the
+  machine, the cap, the floor and the free memory. The two knobs, in the usual order (variable › machine › profile):
+  `coordination.max_passes` (1 to 200; empty, by memory) and `coordination.pass_min_free_pct` (1 to 100; empty, 40), also
+  on the site, Configuration tab, "The sessions on each machine". Measuring a pass's cost (where the 8 GB divisor comes
+  from) is pending: with the machine quiet, the free memory before and during a real pass, on both machines.
+- **The pass is not launched with the machine busy.** With another pass in flight (unless it has its extra pass), a large run going, or a scoped gate
   that cannot go beside it (more than 40 suites, two gates, or free memory under 40 %), the pass's gate
   (`pipeline.js deep-review-gate`) exits 3, and `pipeline.js next` asks to wait instead of launching. The answer carries
   `other_in_flight` (story, session and time), `heavy_run` (session, how many suites and since when) or `gates_running`
@@ -475,7 +493,7 @@ The harness controls this, not anyone's memory:
   (it exits 77 and says who holds it). Nor with a reservation of another session, live or expired without release: it
   exits 77 and says whose it is, what for and until when; it is overwritten only with `--replace`, and the message says
   whom to tell. On 8/12 the coordinator reserved over another session's reservation without noticing. There is a single
-  reservation, because one pass runs at a time. The second place of the turn, given with free memory, is only for large
+  reservation: the second pass and the ones after it go with the extra pass (above), not with another reservation. The second place of the turn, given with free memory, is only for large
   test runs: it does not serve for a second pass nor for reserving twice. On 12/12 the coordinator believed the memory allowed reserving for two sessions
   (T-975). One with the same
   owner (and the coordinator's own, without `--to`) changes as always, and one of a closed session is replaced saying

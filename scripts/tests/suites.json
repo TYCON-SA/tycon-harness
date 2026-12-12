@@ -6486,6 +6486,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-977 y T-978: varios pases adversariales a la vez según la memoria de cada máquina. El tope de pases (automático por la memoria total o el configurado), el piso de memoria del pase extra (40 % de fábrica), el pase extra que da sólo la coordinadora con lugar y memoria, el gancho del pase sin pipeline y el turno del pipeline que lo dejan lanzar (y esperar con menos de 30 %), el extra que frena las ejecuciones grandes ajenas, owner-wait que lo da a la primera de la fila, las claves nuevas con su variable, el tope de sesiones por memoria y la sección del sitio. Con HOME de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/heavy-turn-passes.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.17, tandas W3 y W4 (T33-T37 y los casos del pase adversarial): el aplicador de la lista única de hooks (scripts/setup/apply-hooks.js) — qué decide con cada integración, perfil y opt-in, que deja el mismo settings.json que el instalador de antes, las dos reglas de identidad (Mac/Linux por archivo, Windows por la ruta del repo), la marca de codificación, los permisos, los matchers repetidos, la sección de rutas que no se pueden registrar y la desinstalación de un bash entre comillas y de los enlaces duros anotados. Con HOME y settings.json de prueba; no usa bash ni pwsh.",
       "raiz": "arnes",
       "ruta": "tests/apply-hooks.test.js",

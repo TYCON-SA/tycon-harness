@@ -307,7 +307,13 @@ const VOCABULARIO = Object.freeze({
   // (scripts/hooks/pre-push-ci-queue.js) deje esperando el siguiente. Depende de cuántas máquinas de CI tiene la
   // organización en la plataforma. Vale SÓLO desde el perfil del equipo (PROFILE_ONLY): si la máquina o una variable
   // pudieran decirlo, el agente que espera turno se subiría el tope. Sin valor, 3.
-  coordination: Object.freeze({ max_working: 'entero:1-20', owner_folder: 'ruta', session_names: 'nombres-de-sesion', second_heavy_min_free_pct: 'entero:1-100', max_stories_in_cycle: 'entero:1-20', permission_wait_minutes: 'entero:1-30', max_awaiting_review: 'entero:1-50', light_list: 'ruta', away_notify: 'opcion:signatures|broken-only|never', pr_keeper_machine: 'texto', max_running_prs: 'entero:1-50' }),
+  // `max_passes`: cuántos pases adversariales pueden correr a la vez en la máquina (scripts/tools/heavy-turn.js,
+  // `passLimit`). Sin valor, sale de la memoria total: uno cada `PASS_MEMORY_GB` (8 GB), y al menos uno. Con valor, ése
+  // pisa lo automático, para arriba o para abajo; con el orden de siempre, porque cuánto aguanta depende de la máquina.
+  // `pass_min_free_pct`: con cuánta memoria libre del sistema, en porcentaje, la coordinadora da un pase más al lado de
+  // otro (el «pase extra»); con el orden de siempre. Sin valor, 40. Al lanzarlo, el pase espera sólo si bajó de 30 %.
+  // Sin valor, `max_working` también sale de la memoria: 3 como mínimo y uno cada 5 GB, hasta 20 (`sesionesPorMemoria`).
+  coordination: Object.freeze({ max_working: 'entero:1-20', owner_folder: 'ruta', session_names: 'nombres-de-sesion', second_heavy_min_free_pct: 'entero:1-100', max_stories_in_cycle: 'entero:1-20', permission_wait_minutes: 'entero:1-30', max_awaiting_review: 'entero:1-50', light_list: 'ruta', away_notify: 'opcion:signatures|broken-only|never', pr_keeper_machine: 'texto', max_running_prs: 'entero:1-50', max_passes: 'entero:1-200', pass_min_free_pct: 'entero:1-100' }),
   // La oficina de /office. `quiet_minutes`: cuántos minutos sin novedades tiene que pasar una sesión que trabaja para que
   // la página diga «sin novedades desde las HH:MM». Sin valor, 15.
   office: Object.freeze({ quiet_minutes: 'entero:1-1440' }),
@@ -669,6 +675,8 @@ const VARIABLES = Object.freeze({
   'coordination.permission_wait_minutes': ['TYCON_COORDINATION_PERMISSION_WAIT_MINUTES'],
   'coordination.max_awaiting_review': ['TYCON_COORDINATION_MAX_AWAITING_REVIEW'],
   'coordination.light_list': ['TYCON_COORDINATION_LIGHT_LIST'],
+  'coordination.max_passes': ['TYCON_COORDINATION_MAX_PASSES'],
+  'coordination.pass_min_free_pct': ['TYCON_COORDINATION_PASS_MIN_FREE_PCT'],
   'maintenance.worktree_idle_hours': ['TYCON_WORKTREE_SWEEP_IDLE_HOURS'],
   // sólo el intervalo: `assigned.live` no tiene variable, para que una variable no lo prenda donde la organización lo
   // apagó (TYCON_ASSIGNED_LIVE=0 es un interruptor aparte, sólo para apagar, que lee my-assigned.js)
@@ -1643,20 +1651,35 @@ function modelProvider(opts = {}) {
   const codex = Boolean(env.CODEX_SESSION_ID) && !env.CLAUDE_CODE_SESSION_ID;
   return { provider: codex ? 'openai' : 'anthropic', origin: 'derivado', problem: null };
 }
+// Cuántas sesiones trabajando aguanta una máquina sin tope configurado: una cada 5 GB de memoria total, nunca menos que
+// las 3 de fábrica ni más que el máximo de la clave (20). Una de 16 GB queda en 3, como siempre; una de 64 GB, en 12.
+const SESION_GB = 5;
+function sesionesPorMemoria(totalMemory) {
+  const gb = Number(totalMemory) / (1024 ** 3);
+  if (!Number.isFinite(gb) || gb <= 0) return 3;
+  return Math.max(3, Math.min(20, Math.floor(gb / SESION_GB)));
+}
 /**
  * La receta de la coordinadora, según una configuración YA cargada: `{ max_working: { value, origin }, owner_folder:
  * { value, origin }, session_names: { value, origin }, second_heavy_min_free_pct: { value, origin },
- * max_stories_in_cycle: { value, origin }, permission_wait_minutes: { value, origin } }`. Sin valor, el tope es 3, la
+ * max_stories_in_cycle: { value, origin }, permission_wait_minutes: { value, origin }, max_passes, pass_min_free_pct }`.
+ * Sin valor, el tope de sesiones sale de la memoria total (`totalMemory`, en bytes: `sesionesPorMemoria`, con origen
+ * `auto` cuando pasa del 3 de fábrica), el tope de pases es null (lo calcula heavy-turn.js `passLimit`), el piso del pase
+ * extra 40, y lo demás como sigue: la
  * carpeta null, los nombres null, el piso del segundo turno 50, el tope de historias en el ciclo 4 y la espera de un
  * permiso 10 minutos, todos con origen `sin-valor`.
  */
-function coordinacion(config) {
+function coordinacion(config, { totalMemory = os.totalmem() } = {}) {
   const v = (config.valores && config.valores.coordination) || {};
   const o = config.origenes || {};
   const con = (clave, defecto) => (v[clave] === null || v[clave] === undefined
     ? { value: defecto, origin: 'sin-valor' }
     : { value: v[clave], origin: o[`coordination.${clave}`] });
-  return { max_working: con('max_working', 3), owner_folder: con('owner_folder', null), session_names: con('session_names', null), second_heavy_min_free_pct: con('second_heavy_min_free_pct', 50), max_stories_in_cycle: con('max_stories_in_cycle', 4), permission_wait_minutes: con('permission_wait_minutes', 10),
+  // sin valor, el tope de sesiones sale de la memoria: el de fábrica en una máquina chica, más en una grande
+  const auto = sesionesPorMemoria(totalMemory);
+  const tope = con('max_working', 3);
+  const maxWorking = tope.origin === 'sin-valor' && auto > 3 ? { value: auto, origin: 'auto' } : tope;
+  return { max_working: maxWorking, max_passes: con('max_passes', null), pass_min_free_pct: con('pass_min_free_pct', 40), owner_folder: con('owner_folder', null), session_names: con('session_names', null), second_heavy_min_free_pct: con('second_heavy_min_free_pct', 50), max_stories_in_cycle: con('max_stories_in_cycle', 4), permission_wait_minutes: con('permission_wait_minutes', 10),
     max_awaiting_review: con('max_awaiting_review', 8), light_list: con('light_list', null), away_notify: con('away_notify', 'signatures'), pr_keeper_machine: con('pr_keeper_machine', null) };
 }
 /**
@@ -2140,7 +2163,7 @@ const KEYS = Object.freeze(Object.keys(VOCABULARIO).map((s) => enArchivo(s)));
 
 module.exports = {
   parse, KEYS, motivoPaquetes, paquetesDeTexto, CANALES_DE_AVISO,
-  VOCABULARIO, DEFAULTS, PROFILE_WINS, PROFILE_ONLY, SHORT_PATH_MAX, SHORT_PATH_FACTORY, caminoCorto, mantenimiento, pipelineDe, INTEGRACIONES, LAS_OCHO, TOOLS, toolKeys, coordinacion, temasDeSesion, sessionNames, COMO_SE_PRENDE, VARIABLES, INTERRUPTORES_POR_HOOK, RAIZ_ARNES, NOMBRE_PERFIL, NOMBRE_PERFIL_VIEJO, perfilDelArbol, avisoNombrePerfil, NOMBRE_ENLACE, PLACE_NAME, LEGACY_PLACE_NAME, DONDE_CLAVES, ConfigError,
+  VOCABULARIO, DEFAULTS, PROFILE_WINS, PROFILE_ONLY, SHORT_PATH_MAX, SHORT_PATH_FACTORY, caminoCorto, mantenimiento, pipelineDe, INTEGRACIONES, LAS_OCHO, TOOLS, toolKeys, coordinacion, sesionesPorMemoria, temasDeSesion, sessionNames, COMO_SE_PRENDE, VARIABLES, INTERRUPTORES_POR_HOOK, RAIZ_ARNES, NOMBRE_PERFIL, NOMBRE_PERFIL_VIEJO, perfilDelArbol, avisoNombrePerfil, NOMBRE_ENLACE, PLACE_NAME, LEGACY_PLACE_NAME, DONDE_CLAVES, ConfigError,
   rutaMaquina, nombreArchivoMaquina, comoSePrende, rutaPerfil, leerPerfil, rutaLlaveBuzon, cargar, leer, leerParaHook, avisoParaHook, valor, explicar, estadoEnlace, formaPersonal,
   normalizarOrg, nombreDeOrganizacion, resolverRutaDeArchivo, personalEnComentario,
   esIntegracion, estadoIntegracion, integraciones, timeTracking, plataforma, validarTipo, delegaFirma, AREAS_PLATAFORMA, respuesta, modelProvider, TOPE_POR_ESTILO, integracionParaComando, integracionParaHook, sinAnotar, setKey, guardKnows, guardAccepts, cli,
