@@ -857,9 +857,10 @@ function cmdSmartReloop(cmd, args) {
     }
     for (const r of Object.keys(result.reviewer_models)) if (!(result.rerun || []).includes(r)) delete result.reviewer_models[r];
   }
-  // la vuelta cuenta como servida recién congelada, y sólo si lanza revisores (el set ya decidido, con el validador): un
-  // control que frenó antes no gasta la vuelta ni su firma, y una vuelta sin revisores no gasta la del tope (T-775)
-  const sinAnotar = anotarVueltaServida({ sinRevisores: !(result.rerun || []).length });
+  // la vuelta cuenta como servida recién congelada: un control que frenó antes no gasta la vuelta ni su firma. La vuelta
+  // sin código, que no lanza revisores, no gasta la del tope (T-775); una con código que quedó sin revisores (el validador
+  // salió del set) sí cuenta, para que repetirla no esquive el tope ni la nota de repensar
+  const sinAnotar = anotarVueltaServida({ sinRevisores: !(result.rerun || []).length && result.no_code_delta === true });
   if (sinAnotar) { process.stderr.write(sinAnotar); process.exitCode = 2; return; }
   decirModelos(result, conModelos.orgModels, avisosModelos);
   // con modo de trabajo, lo que se le da a cada revisor que vuelve queda en la carpeta de la ejecución
