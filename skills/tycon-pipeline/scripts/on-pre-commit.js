@@ -1289,6 +1289,11 @@ function formasDeFirmarLaHistoria(sesion) {
 // ============================================================
 // Main
 // ============================================================
+/** En qué paso está el análisis, para el reloj (lib/gate-clock.js): si tarda o lo cortan, el registro lo dice. Sin el reloj, nada. */
+function paso(texto) {
+  try { require('./lib/gate-clock.js').anotarPaso(texto); } catch { /* sin reloj, no hay a quién decírselo */ }
+}
+
 function main() {
   const event = readEvent();
   if (!event) {
@@ -1312,6 +1317,7 @@ function main() {
   // control frena después, frena. Un aviso sale por la salida de error. En una pestaña que no pide permisos la ventana
   // se aprobaría sola: guarda sin preguntar y lo dice, y los frenos frenan igual. Si el freno no carga o falla, un
   // comando que parece guardar frena dentro de una corrida (o sin poder saberlo) y fuera pasa con un aviso.
+  paso('el freno de guardar');
   {
     let sid = null;
     let freno;
@@ -1365,6 +1371,7 @@ function main() {
   // (lib/git-history-rules.js): un `--amend` sobre un commit que ya está en el remoto y un `git merge` de otra rama sobre
   // main sin `--no-ff` frenan, dentro o fuera de una ejecución, salvo que el perfil del equipo ponga la regla en sombra
   // (scripts/lib/shadow-mode.js: anota y deja pasar). Si el lector se cae, no frena: no saber no es una violación, y lo dice.
+  paso('mirando la historia de git y la copia compartida');
   {
     let hist = null;
     try { hist = require('./lib/git-history-rules.js'); } catch (e) { process.stderr.write(`⚠️  no pude cargar las reglas de la historia de git (${e.message}): no las miré.\n`); }
@@ -1422,6 +1429,7 @@ function main() {
 
   // Una ejecución abierta a la que le falta una pieza no commitea (lib/open-runs.js): ni `--no-verify` la saltea, la
   // salida es del dueño. No poder preguntar no es estar sana.
+  paso('mirando las piezas de la ejecución');
   {
     const or = require('./lib/open-runs.js');
     const sessionId = resolveSessionId(event.session_id);
@@ -1450,6 +1458,7 @@ function main() {
   // que las agrega al archivo del mensaje; en el camino rápido sólo avisa; sin ejecución en ese repo no dice nada. Una
   // línea escrita a mano con otro valor cuenta como faltante. Si no se puede mirar, avisa y el commit sigue: el rastro
   // describe el commit, no lo autoriza.
+  paso('mirando el rastro de la ejecución en el mensaje');
   {
     let frenoRastro = null;
     try {
@@ -1476,6 +1485,7 @@ function main() {
   // stageado todavía no tiene lo que traen esos `add`. Si se pueden reproducir igual que el shell, el resto del freno
   // evalúa una COPIA del índice con los `add` ya aplicados (GIT_INDEX_FILE: lo heredan todos los `git` de este hook);
   // si no, mira lo stageado hoy y, si frena, dice que corra el `add` aparte. Motivo y límites: lib/chained-add.js.
+  paso('mirando los secretos en la evidencia');
   prepararIndiceConLosAdd(command, event.cwd || process.cwd());
 
   // Secretos en la evidencia: va ANTES del `--no-verify`, que no lo saltea. Una contraseña commiteada llega al
@@ -1519,6 +1529,7 @@ function main() {
   // Acá se computa el MISMO veredicto (lib/atdd-order.js reusado) sobre los eventos que on-edit
   // registra siempre. Avisa por default; bloquea sólo si el repo lo pidió. Nunca rompe el commit
   // por un error propio.
+  paso('mirando el orden de las pruebas y la evidencia');
   try {
     const atddCommit = require('./lib/atdd-commit-gate.js');
     const { computeAtddOrder } = require('./lib/atdd-order.js');
@@ -1783,6 +1794,7 @@ function main() {
     }
   } catch { /* el gate de ATDD nunca rompe el commit por un error suyo */ }
 
+  paso('buscando las historias del commit');
   const diffFiles = getStagedDiff(cwd).split('\n').filter(Boolean);
 
   // Qué archivo del diff es una story lo decide su FRONTMATTER, no su ruta.
@@ -1894,6 +1906,7 @@ function main() {
   };
 
   for (const specRel of specFiles) {
+    paso(`mirando el cierre de ${path.basename(specRel)}`);
     const staged = stagedByFile.get(specRel) ?? getStagedFileContent(cwd, specRel);
     const head = getHeadFileContent(cwd, specRel);
 

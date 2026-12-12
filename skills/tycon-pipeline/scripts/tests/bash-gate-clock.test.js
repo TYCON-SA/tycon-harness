@@ -347,6 +347,57 @@ test('T7b BashGateClock_RealGate_SlowStepIsNamed — el freno de verdad dice en 
   assert.match(f.registro(), /on-bash-write-gate LENTO: decidió en \d+ ms, con un tope de 24 s; el paso más lento: mirando un stash \((1[2-9]\d\d\d|[2-9]\d{4}) ms\)/);
 });
 
+/** El freno del commit de verdad sobre un repo de juguete, con un camino corto abierto si `carril`. */
+function frenoDelCommit(t, c, { carril = false } = {}) {
+  const git = (...a) => { const r = spawnSync('git', a, { cwd: repo, encoding: 'utf8' }); assert.strictEqual(r.status, 0, r.stderr); };
+  const repo = path.join(fs.realpathSync(c.dir), 'repo');
+  fs.mkdirSync(repo);
+  git('init', '-q', '-b', 'main', '.');
+  fs.writeFileSync(path.join(repo, 'README.md'), 'x\n');
+  git('add', '.');
+  git('-c', 'user.name=p', '-c', 'user.email=p@example.com', 'commit', '-qm', 'base');
+  git('checkout', '-q', '-b', 'trabajo');
+  fs.writeFileSync(path.join(repo, 'guia.md'), 'una guía\n');
+  git('add', '.');
+  const estado = path.join(c.home, '.claude', '.tycon-pipeline');
+  const ts = new Date().toISOString();
+  if (carril) {
+    fs.mkdirSync(path.join(estado, 'adhoc'), { recursive: true });
+    fs.writeFileSync(path.join(estado, 'adhoc', 'reloj.json'), JSON.stringify({ reason: 'arreglo de prueba', maxFiles: 5,
+      files: [path.join(repo, 'guia.md')], cwd: repo, declaredAt: ts, lastTouch: ts, firmadaEn: ts }));
+    fs.writeFileSync(path.join(estado, 'gates.log'), `${JSON.stringify({ ts, name: 'adhoc-lane-signed', status: 'ok', destino: 'reloj' })}\n`);
+  }
+  const env = { ...process.env, HOME: c.home, USERPROFILE: c.home, TYCON_HOME: '', TYCON_PACKS_DEFAULT: 'all', CLAUDE_CODE_SESSION_ID: 'reloj' };
+  delete env.NODE_TEST_CONTEXT; delete env.GIT_INDEX_FILE; delete env.TYCON_PRE_COMMIT_TIMEOUT_S;
+  return (extra) => {
+    fs.rmSync(c.log, { force: true });
+    const pedido = JSON.stringify({ session_id: 'reloj', cwd: repo, tool_name: 'Bash', tool_input: { command: 'git commit -m "docs: una guía para probar el reloj"' } });
+    return conEntrada(c.dir, pedido, (stdio) => spawnSync(process.execPath, ['-r', c.relojDeMentira, path.join(SCRIPTS, 'on-pre-commit.js')],
+      { stdio, cwd: repo, encoding: 'utf8', env: { ...env, ...extra } }));
+  };
+}
+
+// 🔴 Falla con: el freno del commit sin anotar sus pasos: todo lo lento y todo lo cortado dice «el arranque», y el registro
+// manda a mirar donde no es (11 cortes y 20 avisos así el 11/12, con el tiempo en la medida del camino corto).
+test('T7c BashGateClock_CommitGate_SlowStepIsNamed @T-899 — el freno del commit dice en qué paso se le fue el tiempo', (t) => {
+  const lento = (paso) => new RegExp(`on-pre-commit LENTO: decidió en \\d+ ms, con un tope de 20 s; el paso más lento: ${paso} \\(\\d{5} ms\\)`);
+  const suelto = corral(t);
+  const sinCarril = frenoDelCommit(t, suelto);
+  for (const [pieza, paso] of [['batch-scope.js', 'mirando las piezas de la ejecución'],
+    ['atdd-commit-gate.js', 'mirando el orden de las pruebas y la evidencia']]) {
+    const r = sinCarril({ JUMP_ON: pieza, JUMP_MS: '12500' });
+    assert.strictEqual(r.status, 0, `${pieza}: ${r.stderr}`);
+    assert.match(suelto.registro(), lento(paso), pieza);
+  }
+  const abierto = corral(t);
+  const conCarril = frenoDelCommit(t, abierto, { carril: true });
+  for (const [pieza, paso] of [['adhoc-screen.js', 'el camino corto: la pantalla y los datos'], ['risk-paths.js', 'el camino corto: el riesgo']]) {
+    const r = conCarril({ JUMP_ON: pieza, JUMP_MS: '12500' });
+    assert.strictEqual(r.status, 0, `${pieza}: ${r.stderr}`);
+    assert.match(abierto.registro(), lento(paso), pieza);
+  }
+});
+
 // 🔴 Falla con: el freno espera el cierre de la entrada aunque ya tenga el pedido entero. En macOS, la lectura
 // bloqueante de un socket unix a veces no se despierta cuando el que escribe cierra su lado: todo el texto leído y la
 // lectura dormida hasta el corte del reloj (1 de ~100 corridas con 1 MB por
