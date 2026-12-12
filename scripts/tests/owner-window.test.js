@@ -2763,6 +2763,20 @@ test('Adhoc_DentroDelCupo_SigueDelegando', (t) => {
   assert.deepStrictEqual([r.decision, r.via], ['allow', 'delegacion'], r.texto);
 });
 
+// 🔴 Falla con: un camino corto pedido para una sesión cuya carpeta no se conoce (sin transcripción), delegado o hecho y
+// avisado sin medir si su lista es de riesgo alto (T-901): sin la carpeta lo abre una persona, por las dos vías.
+test('Adhoc_SesionPedidaSinCarpeta_LoAbreUnaPersona (T-901)', (t) => {
+  const casa = casaNueva(t);
+  fs.writeFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'active', 'ses-b.json'), JSON.stringify({ sessionId: 'ses-b', storyId: '9.99', storyPath: '/r/specs/story-9.99.md' }));
+  const cmd = `node ${MARKER} adhoc set '{"reason":"arreglo del sp","allowedFiles":["src/sp.js"],"maxFiles":3}' --for-session ses-b`;
+  const d = pedirConDelegacion(casa, cmd);
+  assert.notStrictEqual(d.via, 'delegacion', d.texto);
+  assert.match(d.texto, /sin la carpeta del pedido/);
+  const p = pedir(casa, cmd, { evento: { ...DE_LA_COORD, permission_mode: 'bypassPermissions' } });
+  assert.notStrictEqual(p.via, 'avisado', p.texto);
+  assert.match(p.texto, /sin la carpeta del pedido/);
+});
+
 test('Adhoc_ClickConElCuadroDelFreno_DejaElCupoPedido', (t) => {
   const casa = casaNueva(t);
   anotarAprobacion(casa, 'ses-coord', { tipo: 'click', tool_use_id: 'toolu_1' });
