@@ -534,3 +534,90 @@ test('E18 un guion que simula el servidor se ve aunque esté sólo en la copia d
   assert.notStrictEqual(simulado.perAc[1].verdict, 'RUNTIME', JSON.stringify(simulado.warnings));
   assert.strictEqual(real.perAc[1].verdict, 'RUNTIME', JSON.stringify(real.warnings));
 });
+
+// 🔴 Falla con: se mide la historia de main con la evidencia de una copia donde la historia ya es otra. Un criterio agregado en la
+// copia no se pedía, y la matriz daba verde.
+test('E19 si la historia es distinta en su copia, la copia no cuenta y se dice dónde medir', () => {
+  const armar = (cambiar) => {
+    const P = conEvidencia({ declarados: ['Back/src/nuevo.js'] });
+    const back = P.copiaConCodigo('src/nuevo.js');
+    const historias = path.join(P.raiz, 'Prod--wt-x');
+    git(P.prod, 'worktree', 'add', '-q', '-b', 'wt/x-story-1.1', historias);
+    const suya = path.join(historias, 'stories', 'story-fixture.md');
+    fs.writeFileSync(suya, cambiar(fs.readFileSync(suya, 'utf8')));
+    P.humo(null, historias);
+    return { m: P.calcular({ codeRepo: back }), suya };
+  };
+  const otra = armar((t) => t.replace('### Tests', '2. **Given** más, **When** pasa, **Then** otra cosa.\n\n### Tests'));
+  assert.notStrictEqual(otra.m.perAc[1].verdict, 'RUNTIME', JSON.stringify(otra.m.warnings));
+  assert.ok(otra.m.warnings.some((w) => w.includes(otra.suya) && /distinta/.test(w)), JSON.stringify(otra.m.warnings));
+  // el estado y los fines de línea no hacen otra historia
+  const misma = armar((t) => t.replace('status: in-progress', 'status: review').replace(/\n/g, '\r\n'));
+  assert.strictEqual(misma.m.perAc[1].verdict, 'RUNTIME', JSON.stringify(misma.m.warnings));
+});
+
+// 🔴 Falla con: la evidencia del clon se compara sólo con el código de la copia. En una copia vieja todo es anterior a la
+// evidencia, y la que ya había vencido en el clon volvía a contar.
+test('E20 la evidencia del clon se juzga también con el código del clon', () => {
+  const armar = (despues) => {
+    const P = conEvidencia({ declarados: ['src/propio.js'] });
+    escribir(P.prod, { 'src/propio.js': 'v1\n' });
+    P.enFecha(P.prod, 'código', P.ahora - 600);
+    P.fechar(path.join(P.prod, 'src/propio.js'), P.ahora - 600);
+    const vieja = path.join(P.raiz, 'Prod--wt-y');
+    git(P.prod, 'worktree', 'add', '-q', '-b', 'wt/y-story-1.1', vieja);
+    P.fechar(path.join(vieja, 'src/propio.js'), P.ahora - 600);
+    escribir(vieja, { 'suelto.txt': 'x\n' });
+    P.humo();
+    despues(P);
+    return P.calcular();
+  };
+  const igual = armar(() => {});
+  assert.ok(igual.warnings.some((w) => /copia de la historia/.test(w)), JSON.stringify(igual.warnings));
+  assert.strictEqual(igual.perAc[1].verdict, 'RUNTIME', JSON.stringify(igual.warnings));
+  const cambiado = armar((P) => {
+    escribir(P.prod, { 'src/propio.js': 'v2\n' });
+    P.enFecha(P.prod, 'cambio posterior a la evidencia', P.ahora + 100);
+  });
+  assert.notStrictEqual(cambiado.perAc[1].verdict, 'RUNTIME', JSON.stringify(cambiado.warnings));
+});
+
+// 🔴 Falla con: el guion se lee de la copia aunque el humo se haya guardado en el clon, donde ese guion simula el servidor.
+test('E21 el guion de un humo se lee del lugar donde está guardado el humo', () => {
+  const P = conEvidencia({ declarados: ['Back/src/nuevo.js'] });
+  const back = P.copiaConCodigo('src/nuevo.js');
+  escribir(P.prod, { 'humos/pantalla.js': "await page.route('**/api/**', (route) => route.fulfill({ status: 200, body: '{}' }));\n" });
+  P.enFecha(P.prod, 'guion', P.ahora - 600);
+  const historias = path.join(P.raiz, 'Prod--wt-x');
+  git(P.prod, 'worktree', 'add', '-q', '-b', 'wt/x-story-1.1', historias);
+  escribir(historias, { 'humos/pantalla.js': "await page.goto('http://localhost:5000/pantalla');\n" });
+  P.humo(null, P.prod, 'node humos/pantalla.js');
+  const m = P.calcular({ codeRepo: back });
+  assert.ok(m.warnings.some((w) => /copia de la historia/.test(w)), JSON.stringify(m.warnings));
+  assert.notStrictEqual(m.perAc[1].verdict, 'RUNTIME', JSON.stringify(m.warnings));
+});
+
+test('E22 cada condición de la copia de la historia, por separado', () => {
+  const lib = require(path.join(SCRIPTS, 'lib', 'companion-repos.js'));
+  const armar = () => {
+    const P = conEvidencia({ declarados: ['Back/src/viejo.js'] });
+    const c = path.join(P.raiz, 'Prod--wt-x');
+    git(P.prod, 'worktree', 'add', '-q', '-b', 'wt/x-story-1.1', c);
+    return { P, c, elegida: () => lib.copiaDeLaHistoria(P.prod, P.storyPath, { numero: '1.1' }) };
+  };
+  const a = armar();
+  assert.strictEqual(a.elegida(), null, 'sin trabajo propio');
+  escribir(a.c, { 'algo.md': 'x\n' });
+  assert.strictEqual(a.elegida().copia, fs.realpathSync(a.c), 'con todo en regla');
+  git(a.P.prod, 'checkout', '-q', '-b', 'dev');
+  assert.strictEqual(a.elegida(), null, 'el clon en otra rama');
+  git(a.P.prod, 'checkout', '-q', 'main');
+  fs.rmSync(path.join(a.c, 'stories'), { recursive: true });
+  assert.strictEqual(a.elegida(), null, 'la copia no tiene la historia');
+  // el número repetido en el repo: la rama no dice de cuál es
+  const b = armar();
+  escribir(b.c, { 'algo.md': 'x\n' });
+  assert.ok(b.P.calcular().warnings.some((w) => /copia de la historia/.test(w)));
+  escribir(b.P.prod, { 'stories/otro-tema/story-1.1-otra.md': fs.readFileSync(b.P.storyPath, 'utf8') });
+  assert.ok(!b.P.calcular().warnings.some((w) => /copia de la historia/.test(w)));
+});

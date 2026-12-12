@@ -1584,6 +1584,8 @@ function compute(opts) {
   const copiaPropia = (deLaHistoria && deLaHistoria.copia) || null;
   if (copiaPropia) {
     copiasDeLaEjecucion.push(`La evidencia y el código de ${path.basename(repoRoot)} se leen también de la copia de la historia ${copiaPropia}${deLaHistoria.atras > 0 ? `, ${deLaHistoria.atras} commits atrás de main` : ''}.`);
+  } else if (deLaHistoria && deLaHistoria.distinta) {
+    copiasDeLaEjecucion.push(`La historia ${sid} es distinta en su copia (${deLaHistoria.distinta}): acá no cuentan la evidencia ni el código de esa copia. Corré la matriz sobre ésa.`);
   } else if (deLaHistoria) {
     copiasDeLaEjecucion.push(`${deLaHistoria.varias.length} copias de ${path.basename(repoRoot)} nombran la historia ${sid} (${deLaHistoria.varias.join(' · ')}): no elijo ninguna.`);
   }
@@ -1779,6 +1781,9 @@ function compute(opts) {
   const sinCopia = evCfg.roots.map((r) => companionLib.real(r)).filter((r) => !copiaDe.has(r) && !enSuRama(r));
   const dentroDe = (p, raiz) => p === raiz || p.startsWith(raiz.endsWith(path.sep) ? raiz : raiz + path.sep);
   const lugares = [...new Set([repoRoot, wsRoot, ...evCfg.roots.filter((r) => !copiaDe.has(companionLib.real(r))), ...enRama].filter(Boolean))];
+  // Con copia de la historia, sus archivos tal como están en el clon. La evidencia que no está guardada en la copia pudo
+  // probar cualquiera de los dos: vale sólo si vale para los dos. Con uno solo, una copia vieja la dejaría sin vencer
+  const delClon = [];
   let maxCodeMtime = 0;
   const kindMtime = { fe: 0, be: 0 };
   const codeFiles = [];
@@ -1816,6 +1821,9 @@ function compute(opts) {
       // historia crea sólo en su copia no está en el declarado
       const reemplazado = [...copiaDe.keys()].find((d) => dentroDe(real, d) && !dentroDe(real, copiaDe.get(d)) && !(delPropio.has(d) && deUnHermano(real)));
       if (reemplazado) {
+        if (copiaPropia && delPropio.has(reemplazado) && isFile(abs) && !delClon.some((f) => f.abs === real)) {
+          delClon.push({ rel: `${rel} (en ${path.basename(reemplazado)})`, declarado: rel, abs: real, mt: mtimeMs(real), sinCopia: null });
+        }
         lugar = copiaDe.get(reemplazado);
         abs = path.join(lugar, path.relative(reemplazado, real));
         real = abs;
@@ -1852,6 +1860,12 @@ function compute(opts) {
   }
   const declaradosCargados = [];
   const cargados = codigoQueCarganLasPruebas(codeFiles, sid, warnings, declaradosCargados);
+  const cargadosDelClon = codigoQueCarganLasPruebas(delClon, sid, []);
+  const enLaCopia = (ruta) => Boolean(copiaPropia && ruta && dentroDe(companionLib.real(ruta), companionLib.real(copiaPropia)));
+  // dónde buscar lo que nombra una evidencia (un guion, un spec): primero donde está guardada
+  const raicesDe = (ruta) => (enLaCopia(ruta) ? [copiaPropia, repoRoot, wsRoot] : [repoRoot, copiaPropia, wsRoot]);
+  const todoElCodigo = [...codeFiles, ...delClon];
+  const todoLoCargado = [...cargados, ...cargadosDelClon];
   if (deTandaBloqueada.length) {
     warnings.push(`Todavía sin crear, de una tanda bloqueada: ${deTandaBloqueada.map((d) => `${d.rel} (${d.tandas.join(', ')})`).join(' · ')}. ` +
       'No anulan la evidencia; vuelven a contar cuando su tanda deje de estar bloqueada.');
@@ -1877,7 +1891,7 @@ function compute(opts) {
   }
   // ¿La evidencia sigue valiendo para todo el código declarado? El archivo más nuevo primero: si ése está antes de la
   // evidencia, todos lo están y no se le pregunta a git. El primero que no cuenta decide, y es el que nombra el aviso.
-  codeFiles.sort((a, b) => b.mt - a.mt);
+  for (const lista of [codeFiles, todoElCodigo]) lista.sort((a, b) => b.mt - a.mt);
   let pedidosLeidos = null;
   const historiaPropia = {
     numero: sid, clave: evKey, archivo: companionLib.real(opts.keyStoryPath || storyPath), catalogo: () => catalogoDeHistorias(repoRoot, companionLib.real),
@@ -1998,7 +2012,7 @@ function compute(opts) {
       for (const n of criterios) if (!vencidos.has(n)) vencidos.set(n, { ...p, criterios });
       return true;
     };
-    for (const f of codeFiles) {
+    for (const f of enLaCopia(evidencia.ruta) ? codeFiles : todoElCodigo) {
       if (fuera.has(sinPunto(f.declarado))) continue;
       const esPrueba = esPruebaDeclarada(f);
       if (esPrueba) pruebasDelAlcance.add(f.rel);
@@ -2014,7 +2028,7 @@ function compute(opts) {
       const criterios = e ? juez.criteriosDe({ archivo: f.abs, desde: e.desde }) : (hoy.regla === 6 ? hoy.criterios : null);
       if (!venceSusCriterios(criterios, { rel: f.rel })) return null;
     }
-    for (const c of cargados) {
+    for (const c of enLaCopia(evidencia.ruta) ? cargados : todoLoCargado) {
       if (!pruebasDelAlcance.has(c.prueba)) continue;
       const e = juez.entrada({ archivo: c.abs, evidencia });
       if (e && e.cuenta) { contadas.push({ ...e, rel: c.rel, carga: c.prueba }); continue; }
@@ -2051,7 +2065,7 @@ function compute(opts) {
         if (repo) contadas.push({ regla: 'repo-no-ejercitado', rel: f.rel, repo, ejercita: [...ejercita] });
         return Boolean(repo);
       };
-      for (const f of codeFiles) {
+      for (const f of enLaCopia(evidencia.ruta) ? codeFiles : todoElCodigo) {
         const r = juez.vigencia({ archivo: f.abs, mtimeMs: f.mt, evidencia });
         if (deOtroRepo(r, f)) continue;
         // el código declarado que cambió vence sólo los criterios cuyas pruebas lo ejercitan (columna Archivos de la
@@ -2068,7 +2082,7 @@ function compute(opts) {
       // lo que cargan las pruebas de la historia vence los criterios de la prueba que lo carga, como la regla 6. Un ayudante
       // de pruebas que sólo cambió otra historia la regla 6 lo da por vigente: para lo que carga una prueba, cambió igual
       if (v.cuenta) {
-        for (const c of cargados) {
+        for (const c of enLaCopia(evidencia.ruta) ? cargados : todoLoCargado) {
           const r = juez.vigencia({ archivo: c.abs, mtimeMs: c.mt, evidencia });
           if (r.cuenta && !(r.regla === 6 && r.historia)) continue;
           if (!c.criterios) {
@@ -2161,7 +2175,7 @@ function compute(opts) {
     const porArchivo = new Map();
     // Sin filtro, el portón corrió todos los specs: se miran todos.
     for (const filtro of (g.specFilters.length ? g.specFilters : [''])) {
-      const { archivos, motivo, problemas } = specsDelFiltro(g.frontendDir, filtro, [copiaPropia, repoRoot, wsRoot]);
+      const { archivos, motivo, problemas } = specsDelFiltro(g.frontendDir, filtro, raicesDe(g.path));
       if (!archivos.length) {
         warnings.push(`Gate E2E ${path.basename(g.path)}: no pude leer ${filtro || 'sus specs'} (${motivo}): no sé si simuló el servidor.`);
         continue;
@@ -2232,8 +2246,8 @@ function compute(opts) {
   for (const e of freshSmokes.filter((x) => x.evidenceKind === 'app-run')) {
     const hallazgos = [];
     // con la evidencia en la copia de la historia, el guion puede estar sólo ahí: sin leerlo no se ve si simula
-    const enLaCopia = new Map((copiaPropia ? guionesDelComando(e.cmd, copiaPropia) : []).filter((g) => isFile(g.ruta)).map((g) => [g.token, g]));
-    const guiones = guionesDelComando(e.cmd, repoRoot || path.dirname(storyPath)).map((g) => enLaCopia.get(g.token) || g);
+    const bases = copiaPropia ? raicesDe(e.path).slice(0, 2) : [repoRoot || path.dirname(storyPath)];
+    const guiones = guionesDelComando(e.cmd, bases[0]).map((g) => bases.map((b) => ({ token: g.token, ruta: path.resolve(b, g.token) })).find((x) => isFile(x.ruta)) || g);
     if (!guiones.length && !soloRed(e.cmd)) {
       warnings.push(`Smoke ${e.ts}: \`${smokeSecrets.truncate(smokeSecrets.redact(e.cmd).text, 90)}\` corre un guion que no nombra: no sé si simuló el servidor.`);
     }
@@ -2768,7 +2782,7 @@ function compute(opts) {
     const nombres = [];
     for (const p of ps) {
       for (const filtro of (p.gate.specFilters.length ? p.gate.specFilters : [''])) {
-        const { archivos, problemas } = specsDelFiltro(p.gate.frontendDir, filtro, [copiaPropia, repoRoot, wsRoot]);
+        const { archivos, problemas } = specsDelFiltro(p.gate.frontendDir, filtro, raicesDe(p.gate.path));
         if (!archivos.length || (problemas && problemas.length)) return null;
         for (const x of archivos) {
           let t;

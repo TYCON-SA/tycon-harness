@@ -489,19 +489,22 @@ function enLaEjecucion(declarados, elegidas, codeRepo, { rama = null, numero = n
 /**
  * La copia del repo de la historia donde se trabaja en ella, cuando la historia se lee del clon compartido, en `main`
  * (ahí no se la toca hasta el pedido): la de la ejecución (`codeRepo`), si es de ese mismo repo; si no, el único worktree
- * cuya rama nombra la historia (`numero`). Las dos, sólo con trabajo propio. El worktree por número trae además la misma
- * historia en la misma ruta. `{ copia, atras }`; `{ varias }` con más de una candidata: no se adivina; null si no hay.
+ * cuya rama nombra la historia (`numero`) y que la trae en la misma ruta. Las dos, sólo con trabajo propio, y sólo si la
+ * historia es la misma que se lee acá (`mismaHistoria`): con un criterio o un archivo de más en la copia, se mediría un
+ * texto con la evidencia de otro. `{ copia, atras }`; `{ distinta }`, la ruta de la historia en la copia, si no es la
+ * misma; `{ varias }` con más de una candidata: no se adivina; null si no hay.
  * Una sesión viva en ella no la descarta: acá sólo se lee, y la evidencia nombra a la historia.
  */
 function copiaDeLaHistoria(repo, storyPath, { codeRepo = null, numero = null } = {}) {
   const propio = real(repo);
   if (ramaDe(propio) !== 'main') return null;
+  const rel = path.relative(propio, real(storyPath));
+  const siEsLaMisma = (c) => (mismaHistoria(storyPath, path.join(c.copia, rel)) ? c : { distinta: path.join(c.copia, rel) });
   const deLaCorrida = codeRepo && esDir(codeRepo) ? copiaDeLaEjecucion(propio, path.resolve(codeRepo)) : null;
-  if (deLaCorrida && deLaCorrida.copia && deLaCorrida.copia !== propio) return deLaCorrida;
+  if (deLaCorrida && deLaCorrida.copia && deLaCorrida.copia !== propio) return siEsLaMisma(deLaCorrida);
   if (!numero) return null;
   const r = spawnSync('git', ['-C', propio, 'worktree', 'list', '--porcelain'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000, env: entornoDeGit() });
   if (r.error || r.status !== 0) return null;
-  const rel = path.relative(propio, real(storyPath));
   const candidatas = String(r.stdout || '').split(/\n\s*\n/).map((b) => ({
     ruta: (b.match(/^worktree (.+)$/m) || [])[1],
     rama: (b.match(/^branch refs\/heads\/(.+)$/m) || [])[1],
@@ -509,7 +512,14 @@ function copiaDeLaHistoria(repo, storyPath, { codeRepo = null, numero = null } =
     && numeroDeLaStory(path.join(w.ruta, rel)) === numero)
     .map((w) => copiaDeLaEjecucion(propio, w.ruta)).filter((c) => c && c.copia);
   if (candidatas.length > 1) return { varias: candidatas.map((c) => c.copia) };
-  return candidatas[0] || null;
+  return candidatas.length ? siEsLaMisma(candidatas[0]) : null;
+}
+
+/** ¿Dos archivos de historia dicen lo mismo? Sin contar el `status:` del encabezado ni los fines de línea. */
+function mismaHistoria(a, b) {
+  const leer = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n')
+    .replace(/^---\n[\s\S]*?\n---/, (fm) => fm.replace(/^status:.*$/m, 'status:')).trimEnd();
+  try { return leer(a) === leer(b); } catch (_) { return false; }
 }
 
 /** El checkout principal del repo de `dir` (la carpeta que tiene `.git`), o null: sin repo, o con un repo sin carpeta. */
