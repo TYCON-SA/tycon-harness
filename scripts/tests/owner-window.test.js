@@ -46,6 +46,14 @@ function casaNueva(t) {
   const activos = path.join(casa, '.claude', '.tycon-pipeline', 'active');
   fs.mkdirSync(activos, { recursive: true });
   fs.writeFileSync(path.join(activos, 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: '/r/specs/story-9.99.md' }));
+  // la carpeta de trabajo de la sesión destino, en su transcripción: sin ella el riesgo de un camino corto pedido para
+  // ella no se mide y lo abre una persona (T-901)
+  const trabajo = path.join(casa, 'trabajo');
+  // la misma carpeta de proyecto que usan las pruebas que escriben la conversación: una sola transcripción por sesión
+  const conv = path.join(casa, '.claude', 'projects', '-r');
+  fs.mkdirSync(trabajo, { recursive: true });
+  fs.mkdirSync(conv, { recursive: true });
+  fs.writeFileSync(path.join(conv, 'ses-a.jsonl'), `${JSON.stringify({ type: 'user', cwd: trabajo, message: { role: 'user', content: 'x' } })}\n`);
   return casa;
 }
 
