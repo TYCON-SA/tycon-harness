@@ -51,9 +51,19 @@ function parseFollowupsSection(content) {
   const hIdx = lines.findIndex((l) => l.trim() === FOLLOWUPS_HEADING);
   if (hIdx === -1) return null;
   let end = lines.length;
+  // llega hasta el próximo título de su nivel o de uno mayor: un `# ` después no es de la sección (T-858). Un `#` dentro
+  // de un bloque de código no es un título. Un bloque que no cierra no se lleva el resto de la historia: la sección corta
+  // en el primer título, como si no hubiera bloque, y la reescritura no borra lo que sigue
+  let enBloque = false;
+  let primerTitulo = lines.length;
   for (let i = hIdx + 1; i < lines.length; i++) {
-    if (/^##\s/.test(lines[i])) { end = i; break; }
+    const titulo = /^#{1,2}\s/.test(lines[i]);
+    if (titulo && primerTitulo === lines.length) primerTitulo = i;
+    // la cerca de un bloque: tres o más comillas invertidas sin otra después, o ~~~; ```x``` es código en línea
+    if (/^\s*(`{3,}[^`]*$|~~~)/.test(lines[i])) { enBloque = !enBloque; continue; }
+    if (!enBloque && titulo) { end = i; break; }
   }
+  if (end === lines.length && enBloque) end = primerTitulo;
   const items = [];
   for (let i = hIdx + 1; i < end; i++) {
     const m = lines[i].match(/^- \[([ xX])\]\s.*<!--\s*fkey:(.+?)\s*-->\s*$/);
@@ -344,14 +354,18 @@ function writeFollowups(args) {
   const banner = '<!-- tycon-pipeline: generado por el paso de hallazgos. Cada item = finding advisor no resuelto (CRITICAL waived o WARNING). Al resolver el finding en el código, marcá [x]. El Arranque y «Validar la historia» detectan los abiertos al retomar (pipeline.js followups-status). -->';
   const sectionLines = [FOLLOWUPS_HEADING, '', banner, '', ...merged, ''];
   const lines = content.split(/\r?\n/);
+  // el fin de renglón de la historia: pasarla de CRLF a LF la cambiaba entera (T-858)
+  const eol = content.includes('\r\n') ? '\r\n' : '\n';
   let out;
   if (parsed) {
     out = [...lines.slice(0, parsed.hIdx), ...sectionLines, ...lines.slice(parsed.end)];
   } else {
-    const tail = content.endsWith('\n') ? [] : [''];
-    out = [...lines, ...tail, '', ...sectionLines];
+    // un solo renglón en blanco antes del título: los renglones en blanco del final de la historia no se suman
+    const base = [...lines];
+    while (base.length && !base[base.length - 1].trim()) base.pop();
+    out = [...base, '', ...sectionLines];
   }
-  fs.writeFileSync(storyPath, out.join('\n'), 'utf8');
+  fs.writeFileSync(storyPath, out.join(eol), 'utf8');
   const open = merged.filter((l) => /^- \[ \]/.test(l)).length;
   return { wrote: true, story_path: storyPath, total: merged.length, open, resolved: merged.length - open };
 }

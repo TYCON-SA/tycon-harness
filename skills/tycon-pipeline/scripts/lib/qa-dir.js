@@ -43,4 +43,26 @@ function qaDirFor(storyPath, keys = []) {
   return chosen;
 }
 
-module.exports = { qaDirFor };
+/**
+ * La carpeta qa/ de una historia y la clave con que se nombran sus archivos: `{ qaDir, qk, sid }`. La clave es la de su
+ * evidencia (evidence-key.js): con un número que se repite en el repo, dos historias que comparten la carpeta escribirían
+ * el mismo `<número>-pasos.md`. Una historia exenta se nombra con su número. Tira si no se puede leer la historia o
+ * calcular la clave. La usan qa-guide.js y la foto del pedido (save-ok.js).
+ */
+function qaPlace(storyPath) {
+  const abs = path.resolve(storyPath);
+  const ek = require('./evidence-key.js');
+  let content;
+  try { content = fs.readFileSync(abs, 'utf8'); } catch (e) { throw new Error(`no pude leer la story (${e.code || e.message})`); }
+  const fm = (content.match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1] || '';
+  const sid = ek.storyIdFrom(fm, abs);
+  let qk = sid;
+  if (!/^dod_runtime_exempt:\s*true\b/m.test(fm)) {
+    try { qk = ek.evidenceKey(abs, { id: sid }).key || sid; } catch (e) {
+      throw new Error(`no pude calcular la clave de la evidencia de la story: ${e.message}`);
+    }
+  }
+  return { qaDir: qaDirFor(abs, [qk, sid]), qk, sid };
+}
+
+module.exports = { qaDirFor, qaPlace };

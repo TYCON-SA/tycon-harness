@@ -2,10 +2,10 @@
  * late-snapshot.js — ¿se tocó CÓDIGO después del último revisor de la ronda?
  *
  * ── POR QUÉ EXISTE ───────────────────────────────────────────────────────────────────────────────
- * La FOTO del estado auditado (`marker.js snapshot-iter N`) se toma sola, en el
- * spawn del último revisor esperado — que es el momento correcto: entre ese spawn y el primer fix no
- * se toca código. Pero una segunda llamada manual «al cierre del step» PISARÍA la foto buena si
- * `cmdSnapshotIter` no mirara nada.
+ * La FOTO del estado auditado (`marker.js snapshot-iter N`) se toma sola en el spawn del último revisor esperado,
+ * pero copia el sello del lanzamiento de la vuelta (`smart-reloop` o `advisors`, frozen-tree.js) y su hora no pasa de
+ * la del sello: lo revisado es esa copia sellada, y lo editado después de lanzar la vuelta va a la siguiente. Una
+ * segunda llamada manual «al cierre del step» PISARÍA la foto buena si `cmdSnapshotIter` no mirara nada.
  *
  * Si entre la foto automática y la llamada manual se arregla un archivo, la llamada manual re-fecha la foto: el
  * arreglo queda ADENTRO de la foto, el delta de la vuelta siguiente sale VACÍO, y `security-basics` y
@@ -122,8 +122,8 @@ function ultimoRevisorDeLaRonda(lineas, iterEsperada) {
 /**
  * Qué versión del cambio vio CADA revisor de una vuelta: la hora en que se lanzó.
  *
- * 🔴 Por qué no alcanza con el último revisor: la foto de la vuelta se toma al lanzar el último, y
- * un arreglo hecho mientras corrían los demás queda ADENTRO de la foto. El revisor que se lanzó
+ * 🔴 Por qué no alcanza con el último revisor: la foto del aviso se toma al lanzar el último, y sin el recorte al sello
+ * de la vuelta, un arreglo hecho mientras corrían los demás quedaría ADENTRO de la foto. El revisor que se lanzó
  * antes del arreglo no lo vio nunca, y el delta de la vuelta siguiente —que mira desde la foto— no
  * lo trae: el revisor se saltea por «superficie no tocada». La hora de lanzamiento de cada uno ya
  * está en el registro que escribe el hook en cada spawn real; no hace falta que nadie la declare.

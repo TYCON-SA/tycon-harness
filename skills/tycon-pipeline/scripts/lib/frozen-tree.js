@@ -773,7 +773,9 @@ const MARCA = /\s*`?@runtime-exempt\(.*$/;
 const MARCA_DE_PANTALLA = /\s+`?@sin-pantalla`?(?=\s|$|[.,;:)])/gi;
 // las claves de un renglón del enlace `followed_up_by:` (story-format.md §1.2)
 const CLAVE_DEL_ENLACE = /^\s*(?:-\s+)?(?:id|date|type|summary|reason)\s*:/;
-const BLOQUE = /^\s*(```|~~~)/;
+// la cerca de un bloque, con la regla de Markdown: tres o más comillas invertidas sin otra después (```js, ``````), o
+// ~~~. Un renglón que abre y cierra (```x```) es código en línea. La misma regla que write-followups
+const BLOQUE = /^\s*(`{3,}[^`]*$|~~~)/;
 // lo que corta el motivo partido de una marca: un renglón en blanco, sin sangría, otro criterio o elemento, un bloque
 const CORTA_EL_MOTIVO = /^\s*$|^\S|^\s*(\d+\.|[-*+])\s|^\s*(```|~~~)/;
 function sinPapeleoDeLaHistoria(txt) {
@@ -782,7 +784,12 @@ function sinPapeleoDeLaHistoria(txt) {
   let criterios = false;
   let enBloque = false;
   let motivoAbierto = false;   // la marca ocupó su renglón: los renglones con sangría que siguen son su motivo
-  const lineas = String(txt).split('\n');
+  // el fin de renglón no es contenido: write-followups puede escribir con el de la historia o con `\n` (T-858)
+  const lineas = String(txt).replace(/\r\n/g, '\n').split('\n');
+  // los renglones en blanco antes de un título y los del final de la historia no son contenido: write-followups agrega uno
+  // antes de su título (T-858). Se sacan antes de cada título que queda, no al entrar a una sección de papeleo: así una
+  // sección de papeleo agregada en el medio de la historia no se lleva el blanco que separa la anterior de la siguiente
+  const sinBlancosAlFinal = () => { while (out.length && !out[out.length - 1].trim()) out.pop(); };
   const conFrontmatter = lineas[0] === '---';
   let enFrontmatter = conFrontmatter;
   let enPipelines = false;
@@ -839,8 +846,10 @@ function sinPapeleoDeLaHistoria(txt) {
       // la marca `@sin-pantalla` de un criterio la pone «Probar en vivo»: papeleo
       sinMarca = sinMarca.replace(MARCA_DE_PANTALLA, '');
     }
+    if (titulo) sinBlancosAlFinal();
     out.push(sinMarca.replace(/^(\s*[-*]\s*)\[[ xX]\]/, '$1[ ]'));
   }
+  sinBlancosAlFinal();
   return out.join('\n');
 }
 
@@ -859,7 +868,8 @@ const sinRenglonDeLaHistoria = (txt, clave) => String(txt).split('\n')
  * Los archivos que difieren entre dos sellos de un repo: `{ files, papeleo }` o `{ error }`. Papeleo es lo que no cuenta
  * para el ok de guardar (`esPapeleoDeLaHuella`), `tasks/todo.md`, la historia de la corrida (`storyRel`, relativa al
  * repo) cuando sólo cambió su estado, sus tildes, su Change Log, su Dev Agent Record, sus «Cambios de comportamiento» o
- * su sección de seguimientos, y el `sprint-status.yaml` de la carpeta de la historia cuando sólo cambió el renglón de
+ * su sección de seguimientos, los tres informes de su guía del tester por su ruta exacta (save-ok.js
+ * `papeleoDeLaHistoria`, también en una carpeta oculta), y el `sprint-status.yaml` de la carpeta de la historia cuando sólo cambió el renglón de
  * esa historia (lo pasa a review el cierre). Si el estado del sprint no está en alguno de los dos sellos, o la historia no
  * dice qué número es, cuenta como cambio.
  * Con `mainAntes` y `mainAhora` (el punto en común con main del sello y el de ahora, distintos: la rama trajo main), un
@@ -929,7 +939,7 @@ function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = n
   if (treeA === treeB) return { files: [], papeleo: [], deMain: [], ...(comentarios ? { comentarios: [] } : {}) };
   const d = git(['-C', repo, 'diff-tree', '-r', '-z', '--no-renames', treeA, treeB]);
   if (!d.ok) return { error: `no pude comparar ${repo} entre ${treeA} y ${treeB}: ${unaLinea(d.err)}` };
-  const { esPapeleoDeLaHuella, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo } = require('./save-ok.js');
+  const { esPapeleoDeLaHuella, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, papeleoDeLaHistoria } = require('./save-ok.js');
   const partes = d.crudo.split('\0');
   const files = [];
   const papeleo = [];
@@ -959,6 +969,11 @@ function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = n
       guiaDeLaHistoria = path.relative(repo, path.join(qa, `${path.posix.basename(storyRel, '.md')}-guia-qa.html`)).split(path.sep).join('/');
     } catch (_) { guiaDeLaHistoria = null; }
   }
+  // los tres informes de la guía del tester de ESTA historia (DODRT-C7 los pide después de la última vuelta), por su ruta
+  // exacta y como archivos comunes, también en una carpeta oculta (`.specs/<tema>/qa/`, T-861). La regla de las carpetas
+  // ocultas no se afloja: otro archivo ahí, o la guía de otra historia, sigue contando
+  const informesDeLaHistoria = new Set(storyRel ? papeleoDeLaHistoria(repo, path.join(repo, storyRel)).qa : []);
+  const comunEnLosDos = (meta) => [meta[0], meta[1]].filter((m) => m && m !== '000000').every((m) => m === '100644' || m === '100755');
   // la entrada de una ruta en un árbol: modo, tipo y objeto («» si no existe, null si no se pudo leer). Así cuentan también
   // un cambio de permisos y el puntero de un submódulo, que el contenido solo no muestra
   const entrada = (t, rel) => { const r = git(['-C', repo, 'ls-tree', t, '--', rel]); return r.ok ? r.out.split('\t')[0] : null; };
@@ -1008,6 +1023,7 @@ function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = n
       // la salida o la captura de un humo, una captura del portón de navegador o el guion de la prueba en vivo, que su
       // registro o su índice nombran con la misma huella: corren después de los revisores y dejan esa evidencia; no es código
       esPapeleo = rel === 'tasks/todo.md' || (rel === guiaDeLaHistoria && modo !== '120000') || esPapeleoDeLaHuella(rel, modo)
+        || (informesDeLaHistoria.has(rel) && comunEnLosDos(meta))
         || esEvidenciaEnVivo(repo, rel) || esCapturaDelPorton(repo, rel)
         || (modo !== '120000' && esGuionEnVivo(repo, rel));
     }
