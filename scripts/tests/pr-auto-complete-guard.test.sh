@@ -571,6 +571,25 @@ for prefijo in "TYCON_PR_BY_HAND=1 find . -maxdepth 0 -exec az repos pr update -
 done
 rc=$(corre "flock /tmp/u1c.lock -c '$BIEN'")
 [ "$rc" -eq 0 ] && ok "U1c-Flock_ComoHoy un flock -c con un pedido bien armado pasa" || no "U1c-Flock_ComoHoy frenó ($rc): $(head -c 200 "$TMP/err.txt")"
+# de Fable (segunda vuelta): `su -c` sí se sigue; un `az` escrito suelto no es el programa a la vista; dos tramos que
+# se parecen no se juntan; lo de adentro de `ssh` o `flock` sigue como hoy; el prefijo vale aunque una variable dé dos
+# palabras; lo que `xargs` le pasa a `echo` es texto
+for frena in "su bob -c '$BORRA_DEV'" "env -u az -S '$BORRA_DEV'" "$BIEN \$(echo --squash true); $BIEN"; do
+  rc=$(corre "$frena")
+  [ "$rc" -eq 2 ] && ok "U1c-ComoHoy_Frena «${frena:0:30}…»" || no "U1c-ComoHoy_Frena «${frena:0:90}» pasó ($rc)"
+done
+for pasa in "ssh h \"bash -c '$BORRA_DEV'\"" "sudo flock /tmp/u1c.lock -c '$BORRA_DEV'" "echo '$BORRA_DEV' | xargs echo" "sh <<'EOF'
+F=\"--description a\"
+TYCON_PR_BY_HAND=1 $BORRA_DEV \$F
+EOF"; do
+  rc=$(corre "$pasa")
+  [ "$rc" -eq 0 ] && ok "U1c-ComoHoy_Pasa «${pasa:0:30}…»" || no "U1c-ComoHoy_Pasa «${pasa:0:90}» frenó ($rc): $(head -c 200 "$TMP/err.txt")"
+done
+# en rojo hasta que el lector común lea lo que se sabe de un texto con una variable que no se sabe (U1b)
+for frena in "echo \"$BORRA_DEV \$T\" | sh" "env -S \"$BORRA_DEV \$T\""; do
+  rc=$(corre "$frena")
+  [ "$rc" -eq 2 ] && ok "U1c-TextoConVariable_Frena «${frena:0:30}…»" || no "U1c-TextoConVariable_Frena «${frena:0:90}» pasó ($rc) — espera al lector común (U1b)"
+done
 
 # ---------------------------------------------------------------- T-564: el repo que entra sólo con el sí del dueño
 # El repo de mantenimiento del perfil instalado (team-repos.json → maintainers), o uno que lo declara en su

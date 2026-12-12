@@ -372,35 +372,40 @@ const problemasGh = [];
  *   asignaciones que lleva pegadas.
  * · La que corre detrás de otro programa (`xargs`, `find -exec`, `sudo`, `env -S "…"`) va desde su programa, sin las
  *   asignaciones de afuera: el prefijo va pegado a la orden que se juzga.
- * Lo que corre por `ssh`, `watch`, `trap`, `su -c` o `flock -c` no se suma: este freno no lo seguía, y sumarlo cambiaría
- * lo que decide. Un mismo texto en la misma carpeta va una vez.
+ * Lo que corre por `ssh`, `watch`, `trap` o `flock -c` no se suma, ni lo de adentro: este freno no lo seguía, y sumarlo
+ * cambiaría lo que decide. Un mismo texto en la misma carpeta va una vez.
  */
 function ordenesDeLaLectura(lectura) {
   const simple = /^[\w@%+=:,./-]+$/;
   const citar = (p) => (p === null || p === undefined ? '"$NO_SE_LEE"' : simple.test(p) ? p : `'${String(p).replace(/'/g, "'\\''")}'`);
-  const NO_SEGUIDAS = new Set(['ssh', 'watch', 'trap', 'su -c']);
+  const NO_SEGUIDAS = new Set(['ssh', 'watch', 'trap']);
   const out = new Map();
-  let deFlock = null;   // el texto de un `flock … -c '…'`: lo que corre adentro no se suma
+  let zona = null;   // el texto de lo que no se sigue (`ssh`, `flock -c`…): lo que corre adentro tampoco se suma
   for (const c of lectura.comandos) {
     if (!Array.isArray(c.palabras) || !c.palabras.length) continue;
     const crudas = Array.isArray(c.crudas) ? c.crudas : [];
-    if (c.via === 'directo' || c.via === 'sustitucion') {
-      const flock = crudas.length && /(^|\/)flock$/.test(crudas[0]) && c.palabras[1] === '-c' ? c.palabras[2] : null;
-      deFlock = typeof flock === 'string' ? flock : null;
-      if (deFlock !== null) continue;   // el lector lo lee como `sh -c '…'`: el `flock` escrito ya está en el comando
-    } else if (deFlock !== null && c.via === 'bash -c' && crudas.join(' ').length && deFlock.includes(crudas.join(' '))) continue;
-    else deFlock = null;
-    if (NO_SEGUIDAS.has(c.via)) continue;
-    // sus palabras son las escritas: el mismo largo, y cada palabra sin comillas ni variables es la misma (lo que corre
-    // `xargs` suma la entrada al final y puede dar el mismo largo, pero corre desde el programa de adentro)
-    const pegada = crudas.length === c.palabras.length && crudas.every((w, i) => !simple.test(w) || w === c.palabras[i]);
-    // detrás de un envoltorio con el programa a la vista (`command az`, `sudo az`), el comando escrito ya lo dice, con su
-    // prefijo: no se suma otra orden. Sí se suma si el programa va adentro de un texto (`env -S "…"`)
-    if (c.via === 'directo' && !pegada && crudas.includes(c.palabras[0])) continue;
+    const dicho = c.palabras.filter((p) => p !== null && p !== undefined).join(' ');
+    if (zona !== null && c.via !== 'directo' && dicho && zona.includes(dicho)) continue;
+    zona = null;
+    // `flock … -c '…'` el lector lo lee como `sh -c '…'`: el `flock` escrito ya está en el comando, y lo de adentro no
+    // se seguía
+    if (crudas.some((w) => /(^|\/)flock$/.test(w)) && c.palabras[0] === 'sh' && c.palabras[1] === '-c') { zona = String(c.palabras[2] || ''); continue; }
+    if (NO_SEGUIDAS.has(c.via)) { zona = dicho; continue; }
+    // lo que `xargs` o `find -exec` le pasan a `echo` o `printf` es texto
+    if ((c.via === 'xargs' || c.via === 'find -exec') && ['echo', 'printf'].includes(c.programa)) continue;
+    // sus palabras son las escritas si la primera escrita es el programa (o una variable que lo arma): una variable sin
+    // comillas puede dar varias palabras (`$F`). Detrás de `xargs`, `find -exec`, `sudo` o `env -S` la primera es otra
+    const pegada = crudas.length > 0 && (crudas[0] === c.palabras[0] || !simple.test(crudas[0]));
+    // detrás de un envoltorio con el programa a la vista (`command az`, `sudo az`), el comando escrito ya lo dice, con
+    // su prefijo: no se suma otra orden. Sí se suma si el programa va adentro de un texto (`env -S "…"`, también
+    // `env -u az -S "az …"`, donde el `az` escrito es otra cosa)
+    if (c.via === 'directo' && !pegada && crudas.some((w, k) => w === c.palabras[0]
+      && (c.palabras.length < 2 || !simple.test(crudas[k + 1] || '') || crudas[k + 1] === c.palabras[1]))) continue;
     const asignaciones = pegada ? (c.asignaciones || []).map((a) => `${a.nombre}=${a.valor}`) : [];
     const palabras = pegada && c.via === 'directo' ? crudas : c.palabras.map(citar);
     const texto = [...asignaciones, ...palabras].join(' ');
-    out.set(JSON.stringify([texto, c.carpeta]), { texto, carpeta: c.carpeta || null });
+    const clave = JSON.stringify([texto, c.carpeta]);
+    if (!out.has(clave)) out.set(clave, { texto, carpeta: c.carpeta || null });
   }
   return [...out.values()];
 }
@@ -416,7 +421,8 @@ function ordenesDe(texto, cwd) {
   return [...new Set([texto, ...ordenesDeLaLectura(lectura).map((o) => o.texto)])];
 }
 // el mismo tramo puede salir del comando escrito y de la lectura: se juzga una vez
-const tramos = [...new Map(ordenesDe(cmd, carpeta).flatMap((t) => az.segmentos(t)).map((seg) => [az.textoDe(seg), seg])).values()];
+const tramos = [];
+{ const vistos = new Set(); for (const seg of ordenesDe(cmd, carpeta).flatMap((t) => az.segmentos(t))) { const k = JSON.stringify(seg); if (!vistos.has(k)) { vistos.add(k); tramos.push(seg); } } }
 for (const seg of tramos) {
   if (az.pideAyuda(seg)) continue;
 
