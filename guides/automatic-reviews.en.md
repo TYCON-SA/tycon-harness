@@ -61,6 +61,14 @@ guarantees:
 - **The verdict is tied to the exact version of the plan and the story**: the preparation keeps their fingerprints; if
   the plan changes while it runs, it ends with «no verdict», and both are computed again on approval. A plan, a story or
   a part that changed after the review is not approved by itself: the review has to run again.
+- **A plan change that only answers the review does not repeat it.** If the review approved (with or without notes) and
+  the plan changed afterwards, `marker.js plan-review` first asks a model whether the change only answers what the review
+  asked for, without changing what the plan does. The model comes from the organization's reviewer list
+  (`review_runner.order`) and its provider's table: it works with any provider of the harness. If it says yes, the review
+  holds for the current plan, there is no pass to run, and the signature box shows what changed and the model's reason.
+  If it says the change alters what the plan does, if no model answers, or if the story, the part or the delicate class
+  changed too, the whole review runs again. Each change is judged against the plan the pass reviewed, with no line cap.
+  It does not count as another round. It does not apply after a rejection: the fix is reviewed in full.
 - **With no verdict or rejected, the plan waits for a person**, as with the coordinator.
 - **It is recorded**: in gates.log (`plan-review` and `plan-approval-signed`), in the marker (`planApproval.revision`)
   and in the run's `approvals.jsonl`, under «automatic review (<model>)». It travels in the request's commit and the CI

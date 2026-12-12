@@ -2240,3 +2240,16 @@ test('PlanCambiado_ElJuezVaPorElCorredorDeLaOrganizacion_ElDePruebaNoEsUnModelo 
   assert.ok(j && j.sinModelo, JSON.stringify(j));
   assert.match(j.sinModelo, /corredor de prueba/);
 });
+
+test('PlanCambiado_ElComando_SinModeloQueJuzgue_PreparaElPaseEnteroYDicePorQue @T-821', (t) => {
+  const lab = laboratorio(t, { designada: null });
+  informativa(lab, CON_NOTAS);
+  fs.appendFileSync(lab.planFile, `${PASO_DE_LA_NOTA}\n`);
+  const stub = path.join(lab.base, 'stub.js');
+  fs.writeFileSync(stub, 'process.stdout.write(JSON.stringify({ veredicto: "solo-responde", motivo: "x" }));\n');
+  const r = lab.marker(DESTINO, ['plan-review'], null, { TYCON_WFLITE_AGENT_CMD: `${process.execPath} ${stub}` });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const salida = JSON.parse(r.stdout);
+  assert.ok(!salida.sinPase && salida.args && salida.args.modo === 'plan', r.stdout);
+  assert.match(r.stderr, /corredor de prueba.*se repite la revisión entera/s);
+});

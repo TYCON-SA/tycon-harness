@@ -59,6 +59,14 @@ Sin coordinadora, el «aprobado» de la revisión que lanza la propia sesión ap
 - **El veredicto queda atado a la versión exacta del plan y de la historia**: la preparación guarda sus huellas; si el plan
   cambia mientras corre, queda «sin veredicto», y al aprobar se vuelven a calcular las dos. Un plan, una historia o una
   parte que cambiaron después de la revisión no se aprueban solos: hay que volver a lanzarla.
+- **Un cambio al plan que sólo responde a la revisión no la repite.** Si la revisión aprobó (con notas o sin ellas) y
+  después el plan cambió, `marker.js plan-review` primero le pregunta a un modelo si el cambio sólo responde a lo que la
+  revisión pidió, sin cambiar lo que el plan hace. El modelo sale de la misma lista de revisores de la organización
+  (`review_runner.order`) y de la tabla de su proveedor: anda con cualquier proveedor del arnés. Si dice que sí, la
+  revisión vale para el plan de ahora, no hay pase que correr, y el cuadro de la firma muestra lo que cambió y el motivo
+  del modelo. Si dice que cambia lo que el plan hace, si no hay modelo que conteste, o si también cambiaron la historia, la
+  parte o lo delicado, se repite la revisión entera. Cada cambio se juzga contra el plan que revisó el pase, sin tope de
+  renglones. No cuenta como otra vuelta. Después de un rechazo no aplica: la corrección vuelve a revisarse entera.
 - **Sin veredicto o rechazado, el plan espera a una persona**, como con la coordinadora.
 - **Queda anotada**: en gates.log (`plan-review` y `plan-approval-signed`), en el marcador (`planApproval.revision`) y en
   `approvals.jsonl` de la ejecución, a nombre de «revisión automática (<modelo>)». Viaja en el commit del pedido y la

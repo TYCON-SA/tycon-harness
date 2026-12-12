@@ -451,7 +451,7 @@ const anotarRenglon = (estado, r, ahora = Date.now()) => {
  * plan: informativa sólo si no puede firmar (una story delicada, o `routine_approval: person`). Para otra sesión, sólo la
  * designada. Lanzar no pide la delegación: se mira al firmar. `designada()` y `config` se inyectan en las pruebas.
  */
-function preparar({ lanza, destino, estado, designada, config, home = require('os').homedir() } = {}) {
+function preparar({ lanza, destino, estado, designada, config, juez = null, home = require('os').homedir() } = {}) {
   if (!lanza || !SESION.test(lanza)) return no('falta la sesión que lanza la revisión');
   // de la propia sesión: decide el destino y que no se pide ser la designada; si es informativa se decide después
   const propia = !destino || destino === lanza;
@@ -469,6 +469,15 @@ function preparar({ lanza, destino, estado, designada, config, home = require('o
   if (sinRevision) return no(sinRevision);
   // la revisión es del plan cerrado: con «Armar el plan» abierto, el plan todavía cambia y la revisión se pierde
   if (!require('./steps.js').isDone(marker, 'plan')) return no(`el plan de la sesión ${dest} no está cerrado: se lanza la revisión después de cerrar «Armar el plan» (complete-step plan)`);
+  // el plan cambió después de una revisión aprobada: un modelo juzga si el cambio sólo responde a lo que ella pidió. Si
+  // dice que sí, la revisión sigue valiendo para el plan de ahora y no se lanza otra vuelta; si no, o sin modelo, la
+  // revisión se repite entera y se dice por qué (`juez` en lo que devuelve)
+  let delJuez = null;
+  if (juez) {
+    const j = cambioQueSoloResponde({ lanza, destino: dest, estado, marker, juez });
+    if (j.constancia) return { codigo: 0, sinPase: true, constancia: j.constancia, destino: dest };
+    delJuez = j.motivo || null;
+  }
   // una pregunta a la persona sin contestar sobre la revisión de este plan: primero su respuesta, salvo que cuente como ausente
   {
     const sinRegistro = [];
@@ -522,6 +531,8 @@ function preparar({ lanza, destino, estado, designada, config, home = require('o
     ...(() => { const previos = previosDe(estado, String(marker.storyId), historiaDe(marker)); return previos.length ? { previos } : {}; })() };
   const pedido = {
     numero, lanzo: lanza, destino: dest, informativa, corte, corrida: corridaDe(marker), storyId: String(marker.storyId), planFile: plan.file, storyFile,
+    // el plan que ve el pase, entero: si después cambia, el juez del cambio lo compara con éste
+    planTexto: plan.texto,
     huellas: { plan: sha(plan.texto), story: sha(storyTexto), construccion: huellaDeConstruccion(storyTexto) }, delicate, hora: new Date().toISOString(), ...(parte ? { parte } : {}),
     ...(revalida ? { revalidacion: {
       // las constancias que esta vuelta revalida: la de validación sólo si era verde (si no, el validador vuelve a correr)
@@ -542,7 +553,7 @@ function preparar({ lanza, destino, estado, designada, config, home = require('o
   // el resultado de la revisión anterior, antes de que el corredor lo pise: si no se puede guardar, se dice y se sigue
   try { guardarResultado(estado, lanza, dest); } catch (e) { process.stderr.write(`⚠️  no pude guardar con fecha el resultado de la revisión anterior (${e.code || e.message}): el corredor lo va a pisar\n`); }
   try { guardarUso(estado, lanza, dest); } catch (e) { process.stderr.write(`⚠️  no pude guardar con fecha el consumo de la revisión anterior (${e.code || e.message}): el corredor lo va a pisar\n`); }
-  return { codigo: 0, args, argsFile, pedido: rutaPedido(estado, lanza, dest), delicate, informativa, destino: dest };
+  return { codigo: 0, args, argsFile, pedido: rutaPedido(estado, lanza, dest), delicate, informativa, destino: dest, ...(delJuez ? { juez: delJuez } : {}) };
 }
 
 /**
@@ -889,6 +900,8 @@ function anotar({ lanza, destino, estado, resultado, sinHerramienta, noVale = nu
     // la parte y su lista, congeladas: el portón lee de acá la lista que vale con el plan aprobado por delegación
     ...(pedido.parte ? { parte: pedido.parte } : {}),
     ...(revalidacion ? { revalidacion } : {}),
+    // el plan que revisó el pase: el juez del cambio compara contra él (sólo si es el de la huella)
+    ...(typeof pedido.planTexto === 'string' && sha(pedido.planTexto) === pedido.huellas.plan ? { plan_revisado: pedido.planTexto } : {}),
   };
   const texto = `${JSON.stringify(constancia, null, 2)}\n`;
   escribirDeUnaVez(rutaConstancia(estado, lanza, dest), texto);
@@ -899,6 +912,142 @@ function anotar({ lanza, destino, estado, resultado, sinHerramienta, noVale = nu
     ...(convergencia ? { vuelta: convergencia.vuelta, nuevos: convergencia.nuevos.length, resueltos: convergencia.resueltos.length, partir: convergencia.partir } : {}),
   }, ahora);
   return reintentar ? { ...constancia, reintentar: true } : constancia;
+}
+
+// ── el plan cambió después de la revisión: el juez del cambio ───────────────────────────────────────────────────────
+//
+// Un cambio al plan después de una revisión aprobada no la repite si sólo responde a lo que ella pidió (sumar la nota que
+// la misma revisión pidió, por ejemplo): un modelo lo juzga, sin cambiar lo que el plan hace. Si dice que sí, la revisión
+// vale para el plan de ahora (una constancia nueva, con el cambio y el juicio a la vista del cuadro de la firma); si
+// cambia lo que el plan hace, o no hay modelo, se repite entera. Sin tope de renglones: el juez ve el cambio entero.
+
+const SE_REPITE = 'se repite la revisión entera';
+const VEREDICTOS_DEL_JUEZ = Object.freeze(['solo-responde', 'cambia-el-plan']);
+const GUION_DEL_JUEZ = path.join(__dirname, '..', 'plan-change-judge.workflow.js');
+// el juez es una sola llamada; el tope sólo corta un corredor colgado
+const ESPERA_DEL_JUEZ_MS = 10 * 60 * 1000;
+
+/**
+ * Los renglones que se sacaron y los que se sumaron entre el plan revisado y el de ahora: `{ quitadas, sumadas }`. Lo
+ * común del principio y del final se saca antes de comparar: un plan largo con un agregado chico no cae en el «todo
+ * cambió» de la comparación completa.
+ */
+function cambioDelPlan(viejo, nuevo) {
+  const a = String(viejo).replace(/\r\n?/g, '\n').split('\n');
+  const b = String(nuevo).replace(/\r\n?/g, '\n').split('\n');
+  let ini = 0;
+  while (ini < a.length && ini < b.length && a[ini] === b[ini]) ini++;
+  let fin = 0;
+  while (fin < a.length - ini && fin < b.length - ini && a[a.length - 1 - fin] === b[b.length - 1 - fin]) fin++;
+  return require('./story-revalidation.js').diferencia(a.slice(ini, a.length - fin), b.slice(ini, b.length - fin));
+}
+
+/**
+ * El juez de verdad: workflow-lite.js corre `plan-change-judge.workflow.js` con la lista de corredores de la organización
+ * (`review_runner.order`) y la tabla de modelos de su proveedor, como la revisión del plan: anda con cualquier proveedor
+ * del arnés. `{ veredicto, motivo, modelo, corredor }`, o `{ sinModelo: <motivo> }` si ningún modelo contestó (el
+ * corredor de prueba no es un modelo). Nunca tira.
+ * o: carpeta (donde quedan sus args y su resultado) · destino · repo · modelo · effort · planRevisado · planNuevo ·
+ *    sumadas · quitadas · hallazgos · notas.
+ */
+function juezPorElCorredor(o) {
+  try {
+    const pedido = crypto.randomBytes(16).toString('hex');
+    const args = { modo: 'plan', pedido, model: o.modelo || MODELO, ...(o.effort ? { effort: o.effort } : {}), repo: o.repo || null,
+      planRevisado: o.planRevisado, planNuevo: o.planNuevo, sumadas: o.sumadas, quitadas: o.quitadas, hallazgos: o.hallazgos || [], notas: o.notas || [] };
+    fs.mkdirSync(o.carpeta, { recursive: true });
+    const argsFile = path.join(o.carpeta, `${o.destino}.cambio.args.json`);
+    const out = path.join(o.carpeta, `${o.destino}.cambio.resultado.json`);
+    escribirDeUnaVez(argsFile, `${JSON.stringify(args, null, 2)}\n`);
+    try { fs.rmSync(out, { force: true }); } catch (_) { /* no estaba */ }
+    const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, '..', 'workflow-lite.js'), GUION_DEL_JUEZ, '--args-file', argsFile, '--out', out],
+      { cwd: o.repo && fs.existsSync(o.repo) ? o.repo : o.carpeta, encoding: 'utf8', timeout: ESPERA_DEL_JUEZ_MS, windowsHide: true });
+    let res;
+    try { res = JSON.parse(fs.readFileSync(out, 'utf8')); } catch (_) {
+      const causa = String((r.error && r.error.message) || r.stderr || '').trim().split('\n').filter(Boolean).pop();
+      return { sinModelo: `el corredor no dejó su respuesta${causa ? ` (${causa.slice(0, 200)})` : ''}` };
+    }
+    if (deUnCorredorDePrueba(res)) return { sinModelo: 'contestó el corredor de prueba (TYCON_WFLITE_AGENT_CMD), que no es un modelo' };
+    if (!res || res.pedido !== pedido) return { sinModelo: 'la respuesta no es la de este pedido' };
+    if (!res.juzgado) return { sinModelo: res.motivo || 'el modelo no juzgó' };
+    const usados = res.corredor && res.corredor.usado ? Object.values(res.corredor.usado) : [];
+    return { veredicto: res.veredicto, motivo: res.motivo, modelo: args.model, corredor: usados[0] || null };
+  } catch (e) {
+    return { sinModelo: `no pude lanzar al juez (${String((e && e.message) || e).split('\n')[0]})` };
+  }
+}
+
+/**
+ * ¿El plan de `destino` cambió después de una revisión aprobada de `lanza`, y el cambio sólo responde a lo que ella pidió?
+ * `{ constancia }` si el juez dice que sí (escrita, con su renglón en gates.log); `{ motivo }` si el cambio se juzgó y no
+ * pasa, o no se pudo juzgar (se repite la revisión entera); `{}` si no aplica (no hay una revisión aprobada de esta corrida
+ * sobre otra versión del plan). El juicio es contra el plan que revisó el pase, no contra uno ya juzgado: los cambios no
+ * se encadenan.
+ */
+function cambioQueSoloResponde({ lanza, destino, estado, marker, juez }) {
+  const r = leerConstancia({ estado, lanza, destino });
+  if (!r.ok) return {};
+  const c = r.constancia;
+  const corrida = corridaDe(marker);
+  if (!mismaCorrida(c.corrida, corrida) || !APROBADOS.includes(c.veredicto)) return {};
+  // la de esta sesión tiene que ser la última revisión de la corrida: una vuelta más nueva de otra sesión manda
+  const ultima = ultimaDeLaCorrida({ estado, destinos: sesionesDeLaCorrida(destino, marker), corrida });
+  if (!ultima || ultima.id !== c.id) return {};
+  let plan;
+  try { plan = planDe(marker); } catch (_) { return {}; }
+  if (plan.error || !plan.texto || !plan.texto.trim() || sha(plan.texto) === c.huellas.plan) return {};
+  const fallo = (por) => ({ motivo: `el plan cambió después de la revisión y ${por}: ${SE_REPITE}` });
+  const revisado = typeof c.plan_revisado === 'string' ? c.plan_revisado : null;
+  const huellaRevisada = c.cambio ? c.cambio.revisado : c.huellas.plan;
+  if (!revisado || sha(revisado) !== huellaRevisada) return fallo('la revisión no guardó el plan que revisó');
+  const sinRegistro = [];
+  if (!tieneRenglon(estado, lanza, destino, r.texto, sinRegistro) && !(c.informativa === true && tieneRenglonInformativo(estado, lanza, destino, r.texto))) {
+    return fallo(sinRegistro[0] || 'la constancia de la revisión no tiene su renglón en gates.log');
+  }
+  let storyTexto = null;
+  try { storyTexto = fs.readFileSync(storyDe(marker), 'utf8'); } catch (_) { storyTexto = null; }
+  if (!mismaHistoria(storyTexto, c.huellas)) return fallo('la historia también cambió');
+  const parte = parteDe(marker, storyTexto);
+  if (!mismaParte(c.parte, parte)) return fallo('la parte o su lista también cambiaron');
+  let delicate;
+  try { delicate = pipeline().computeDelicate({ story: storyDe(marker), repo: marker.repoPath, planText: plan.texto, batch: batchDe(parte) }); } catch (_) { delicate = { value: true }; }
+  if (delicate.value !== c.delicate.value) return fallo('el cambio vuelve delicada a la historia');
+  const { quitadas, sumadas } = cambioDelPlan(revisado, plan.texto);
+  let j;
+  try {
+    const delModo = modeloDeLaRevision(marker);
+    j = juez({ carpeta: carpetaDe(estado, lanza), destino, repo: marker.repoPath || null, modelo: delModo.model, effort: delModo.effort || null,
+      planRevisado: revisado, planNuevo: plan.texto, sumadas, quitadas, hallazgos: c.hallazgos || [], notas: c.notas || [], storyId: c.storyId });
+  } catch (e) { j = { sinModelo: `el juez se cayó (${String((e && e.message) || e).split('\n')[0]})` }; }
+  if (!j || j.sinModelo || !VEREDICTOS_DEL_JUEZ.includes(j.veredicto)) {
+    return fallo(`no hubo un modelo que lo juzgara (${(j && j.sinModelo) || 'sin veredicto que se pueda leer'})`);
+  }
+  if (j.veredicto !== 'solo-responde') return fallo(`un modelo juzgó que cambia lo que el plan hace (${j.motivo || 'sin motivo'})`);
+  const ahora = Date.now();
+  const id = sha(`${lanza}|${destino}|${ahora}|cambio`).slice(0, 12);
+  const constancia = {
+    ...c,
+    id,
+    hora: new Date(ahora).toISOString(),
+    huellas: { ...c.huellas, plan: sha(plan.texto) },
+    plan_revisado: revisado,
+    cambio: { revisado: huellaRevisada, de: c.id, quitadas, sumadas,
+      juez: { veredicto: j.veredicto, motivo: String(j.motivo || '').slice(0, 500), modelo: j.modelo || null, corredor: j.corredor || null } },
+  };
+  const texto = `${JSON.stringify(constancia, null, 2)}\n`;
+  escribirDeUnaVez(rutaConstancia(estado, lanza, destino), texto);
+  anotarRenglon(estado, {
+    name: 'plan-review', status: 'ok', sesion: lanza, destino, story: c.storyId, veredicto: c.veredicto, motivo: null, huella: sha(texto),
+    huellaPlan: constancia.huellas.plan, hallazgos: (c.hallazgos || []).length, notas: (c.notas || []).length, corrida: c.corrida, informativa: !!c.informativa,
+    cambio: true, sumadas: sumadas.length, quitadas: quitadas.length,
+  }, ahora);
+  return { constancia };
+}
+
+/** ¿La constancia informativa tiene su renglón en gates.log? `tieneRenglon` cuenta sólo las que firman. */
+function tieneRenglonInformativo(estado, lanza, destino, texto) {
+  const h = sha(texto);
+  return renglones(estado).some((j) => j.name === 'plan-review' && j.sesion === lanza && j.destino === destino && j.huella === h && j.informativa === true);
 }
 
 /**
@@ -1188,11 +1337,18 @@ function lineaDelCuadroSola({ estado, destino, marker, config }) {
   }
   const corregidos = hallazgosCorregidos({ estado, destino: destinos, corrida });
   const base = corregidos ? `revisado, ${corregidos} hallazgos corregidos` : 'revisado, sin hallazgos';
+  // el plan cambió después de la revisión y un modelo juzgó que sólo responde a lo que pidió: quien firma ve lo agregado,
+  // en palabras (el cuadro le saca el guion a cada renglón)
+  const cambio = esObjeto(deEsta.cambio) ? deEsta.cambio : null;
+  const conCambio = (r) => (!cambio ? r : {
+    linea: `${r.linea}; el plan cambió después de la revisión y un modelo juzgó que sólo responde a lo que pidió (${(cambio.juez && cambio.juez.motivo) || 'sin motivo'})`,
+    detalle: [...r.detalle, 'lo que cambió después de la revisión:', ...(cambio.quitadas || []).map((l) => `se va: ${l}`), ...(cambio.sumadas || []).map((l) => `llega: ${l}`)],
+  });
   if (deEsta.veredicto === 'aprobado-con-notas') {
     const k = (deEsta.notas || []).length;
-    return { linea: `${base}; con ${k} ${k === 1 ? 'nota' : 'notas'} para implementar`, detalle: lista(deEsta.notas) };
+    return conCambio({ linea: `${base}; con ${k} ${k === 1 ? 'nota' : 'notas'} para implementar`, detalle: lista(deEsta.notas) });
   }
-  return { linea: base, detalle: [] };
+  return conCambio({ linea: base, detalle: [] });
 }
 
 /**
@@ -1459,7 +1615,10 @@ function accionDelPlan({ estado, sesion, marker, config, home, ahora = Date.now(
       }
     }
     if (cambios === 1) out.reintento = true;
-    const v = cuartaVuelta({ estado, destino: sesion, marker });
+    // un plan cambiado después de una revisión aprobada va primero al juez del cambio, que no es otra vuelta: si el
+    // juez no lo deja pasar, `plan-review` pide la respuesta de la cuarta vuelta antes de lanzar el pase entero
+    const alJuez = deOtraVersion && APROBADOS.includes(c.veredicto) && typeof c.plan_revisado === 'string';
+    const v = alJuez ? { falta: false } : cuartaVuelta({ estado, destino: sesion, marker });
     if (v.falta) {
       out.cuartaVuelta = { vueltas: v.vueltas };
       out.comando = 'marker.js review-ask --kind plan';
@@ -1544,6 +1703,7 @@ module.exports = {
   eligioSeguir, respuestaDe, rechazosSeguidos, hallazgosCorregidos, lineaDelCuadro, accionDelPlan, coordinadoraQueAtiende, anotarPedido, pedidosA, estadoDelPedido, revisionEnCurso, PEDIDO, huellaDe, designadaDeVerdad, sha,
   tieneRenglon, sesionesDeLaCorrida, ultimaDeLaCorrida, mismaCorrida, corridaDe, parteDe, problemaDelAprobador, textoPropioPorLaRevision, textoDeLaAprobacion, revisionEnContra, esProblemaDelAprobador, revisionesViejas, textoDeConstruccion, huellaDeConstruccion, cuartaVuelta, VUELTAS_SIN_PREGUNTAR,
   textoDeConvergencia, previosDe, VUELTA_PARA_PARTIR, vueltaParaPartir, partirDe, sinRevisionDelModo,
+  cambioQueSoloResponde, juezPorElCorredor, cambioDelPlan, GUION_DEL_JUEZ,
 };
 
 // el tope de rechazos, para sus pruebas (start-silences.test.js)
