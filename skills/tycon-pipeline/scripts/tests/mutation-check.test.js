@@ -119,13 +119,14 @@ test('T-827 Portón_SalidaDeMasDe64MB_EsNoMedido @T-827', () => {
   }
 });
 
-test('T-827 Salida_QuienLeeSeVa_ConservaElCodigo @T-827', { timeout: TOPE_MS }, async () => {
+test('T-827 Salida_QuienLeeSeVa_ConservaElCodigo @T-827', { timeout: TOPE_MS }, async (t) => {
   const largo = 'x'.repeat(40 * 1024);
-  const dir = repoDePrueba((t) => t.replace('if (a >= 1) {', `if (a >= 1) { // ${largo}`));
+  const dir = repoDePrueba((txt) => txt.replace('if (a >= 1) {', `if (a >= 1) { // ${largo}`));
   let corriendo = null;
   try {
     const hijo = spawn(process.execPath, [path.join(SCRIPTS, 'mutation-check.js'), '--repo', dir, '--story', path.join(dir, 'story-con-tests.md'), '--json'],
-      { stdio: ['ignore', 'pipe', 'pipe'] });
+      // al vencer el tope de la prueba, el hijo muere y el `await` termina
+      { stdio: ['ignore', 'pipe', 'pipe'], signal: t.signal });
     corriendo = hijo;
     hijo.stdout.destroy();
     let err = '';
@@ -134,6 +135,7 @@ test('T-827 Salida_QuienLeeSeVa_ConservaElCodigo @T-827', { timeout: TOPE_MS }, 
     // un error de la salida sin atender sale 1, que acá quiere decir «ningún mutante murió»
     assert.equal(code, 0, err);
     assert.doesNotMatch(err, /Error: write EPIPE|Unhandled/, 'el caño cerrado no tumba al chequeo');
+    assert.match(err, /la salida no se pudo escribir entera/, 'y lo dice');
   } finally {
     if (corriendo && corriendo.exitCode === null) corriendo.kill();
     fs.rmSync(dir, { recursive: true, force: true });

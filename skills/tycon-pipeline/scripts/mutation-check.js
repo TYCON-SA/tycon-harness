@@ -1149,7 +1149,7 @@ if (require.main === module) {
     };
     process.stdout.once('error', fallaDeSalida);
     try {
-      process.stdout.write(`${salida.join('\n')}\n`, () => process.exit(exitCode));
+      process.stdout.write(`${salida.join('\n')}\n`, (e) => (e ? fallaDeSalida(e) : process.exit(exitCode)));
     } catch (e) {
       fallaDeSalida(e);
     }
