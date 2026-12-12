@@ -1433,3 +1433,21 @@ test('T876g FullReds_RecordAndRepeat_Noted @T-876 — la completa anota sus roja
   reds = marcador(l).testsFullReds.find((x) => x.repo === l.repo);
   assert.deepEqual([reds.legible, reds.rutas], [false, []]);
 });
+
+// 🔴 Falla con: una roja de la completa que volvía a fallar sola seguía contando como verde, y otra suite sola en verde
+// tapaba la regresión (T-876).
+test('T876n FullReds_RepeatRedAfterGreen_BackToFailed @T-876 — la última repetición cuenta: roja, sale de las verdes y vuelve a la lista', () => {
+  const l = lab({ a: 1, b: 0 });
+  puerta(l);
+  estado(l, { a: 0 });
+  assert.equal(puerta(l, ['--suite', A]).status, 0);
+  assert.deepEqual(marcador(l).testsFullReds.find((x) => x.repo === l.repo).verdes, [A]);
+  estado(l, { a: 1 });
+  assert.notEqual(puerta(l, ['--suite', A]).status, 0);
+  const m = marcador(l);
+  assert.deepEqual(m.testsFullReds.find((x) => x.repo === l.repo).verdes, [], 'la repetición roja la saca de las verdes');
+  assert.deepEqual(lista(l), [A], 'y vuelve a la lista de las que fallaron');
+  // otra suite sola en verde no la tapa
+  assert.equal(puerta(l, ['--suite', B]).status, 0);
+  assert.deepEqual(lista(l), [A]);
+});

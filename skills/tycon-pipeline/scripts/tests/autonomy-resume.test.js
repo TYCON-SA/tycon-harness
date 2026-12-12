@@ -931,13 +931,13 @@ test('T449e TareaDeFondoDeMasDeUnaHora_NoCuenta @T-449', (t) => {
 const SUITE_A = 'tests/a.test.js';
 const COMPLETA_VIEJA = (c, extra = {}) => ({
   iter: 1, noProgressStreak: 0, lastFailures: FALLOS, testsFailed: [],
-  testsFullReds: [{ repo: c.repo, legible: true, rutas: [SUITE_A], verdes: [SUITE_A], tests_at: '2026-12-11T10:00:00.000Z', at: '2026-12-11T10:00:05.000Z' }],
+  testsFullReds: [{ repo: c.repo, legible: true, completa: true, rutas: [SUITE_A], verdes: [SUITE_A], tests_at: '2026-12-11T10:00:00.000Z', at: '2026-12-11T10:00:05.000Z' }],
   checks: { tests: 'red:exit=1', 'tests-suite': 'green' },
   checksAt: { tests: '2026-12-11T10:00:00.000Z', 'tests-suite': '2026-12-11T10:20:00.000Z' },
   ...extra,
 });
 /** La espera del turno pesado de la sesión S, anotada en la fila; `what` como lo nombra run-suites-json.js. */
-function esperaDeTurno(c, what = '190 suites de repo (completa)') {
+function esperaDeTurno(c, what = '190 suites de la completa de repo') {
   const fila = path.join(c.estado, 'coordination', 'suite-waits');
   fs.mkdirSync(fila, { recursive: true });
   fs.writeFileSync(path.join(fila, `${S}.json`), JSON.stringify({ sid: S, what, at: Date.now() - 60000 }));
@@ -1030,7 +1030,7 @@ test('T876h CicloDeCompletasRojas_TieneTopePorHistoria @T-876', (t) => {
     const m = leerMarcador(c);
     m.checks = { tests: 'red:exit=1', 'tests-suite': 'green' };
     m.checksAt = { tests: hora, 'tests-suite': repeticion };
-    m.testsFullReds = [{ repo: c.repo, legible: true, rutas: [SUITE_A], verdes: [SUITE_A], tests_at: hora }];
+    m.testsFullReds = [{ repo: c.repo, legible: true, completa: true, rutas: [SUITE_A], verdes: [SUITE_A], tests_at: hora }];
     fs.writeFileSync(marcadorDe(c), JSON.stringify(m));
   };
   const espera = () => {
@@ -1098,4 +1098,28 @@ test('T876l EsperaDeUnaAcotada_NoEsLaDeLaCompleta @T-876', (t) => {
   assert.ok(!x.detenida, x.r.stdout);
   assert.strictEqual((x.out || {}).decision, 'block', `la espera de una acotada no deja cerrar: ${x.r.stdout}`);
   assert.match(x.out.reason, /Corré la completa/);
+});
+
+// 🔴 Falla con: una acotada o liviana roja con sus rojas repetidas en verde se tomaba por «sólo falta la completa».
+test('T876m RojasDeUnaAcotada_SigueDeteniendo @T-876', (t) => {
+  const x = cierreConMarcador(t, (c) => COMPLETA_VIEJA(c, { testsFullReds: [{ ...COMPLETA_VIEJA(c).testsFullReds[0], completa: false }] }));
+  assert.ok(x.detenida, `la lista de una acotada no vale: ${x.r.stdout}`);
+});
+
+// 🔴 Falla con: con la marca «(completa)» al final del nombre del turno, heavy-turn.js la cortaba en una carpeta larga, y un
+// repo con «pase» o «workflow» en el nombre nunca reconocía su turno.
+test('T876o TurnoDeLaCompleta_CarpetaLargaOConPase_SeReconoce @T-876', (t) => {
+  const HT = require(path.join(RAIZ, 'scripts', 'tools', 'heavy-turn.js'));
+  const { turnWhat } = require(path.join(SCRIPTS, 'lib', 'run-suites-json.js'));
+  for (const carpeta of [`repo-${'muy-largo-'.repeat(8)}`, 'tycon-pase-workflow-adversarial']) {
+    const what = turnWhat(190, carpeta, true);
+    assert.strictEqual(HT.suitesOf({ what }), 190, 'heavy-turn.js sigue leyendo el número');
+    const c = casaNueva(t);
+    escribirMarcador(c, COMPLETA_VIEJA(c));
+    HT.noteWait(c.casa, S, what, Date.now() - 60000);
+    const x = cierreCon(c, conversacion(c, []));
+    assert.ok(!x.detenida, x.r.stdout);
+    assert.notStrictEqual((x.out || {}).decision, 'block', `${carpeta}: su turno de la completa deja cerrar: ${x.r.stdout}`);
+  }
+  assert.ok(!/la completa/.test(turnWhat(120, 'repo', false)), 'la acotada no lleva la marca');
 });

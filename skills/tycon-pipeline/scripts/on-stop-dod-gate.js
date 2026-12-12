@@ -310,8 +310,9 @@ function computeGate(marker) {
  * ¿El único rojo es el de la suite completa vieja? (T-876) Todo esto junto: el único fallo es `tests` en rojo; la última
  * repetición de una suite sola (`tests-suite`) salió verde después de esa completa, con las dos horas legibles; las rojas
  * de esa misma completa (`testsFullReds`, que anota `marker.js tests-failed record` con la hora de `checksAt.tests` en
- * `tests_at`) se pudieron leer, hay al menos una y cada una salió verde repetida sola (no perdonada por heredada): una
- * lista de otra completa (el portón salió rojo antes de anotar, o no pudo anotar) no vale; y no queda ninguna roja propia
+ * `tests_at`) vienen de una corrida completa (`completa`: ni acotada ni liviana), se pudieron leer, hay al menos una y
+ * cada una salió verde en su última repetición sola (no perdonada por heredada; una repetición roja la saca, `repeat-red`):
+ * una lista de otra completa (el portón salió rojo antes de anotar, o no pudo anotar) no vale; y no queda ninguna roja propia
  * por repetir (`testsFailed`;
  * las de main no cuentan, esperan a main). Devuelve la hora de esa completa, o null: lo que falta es otra completa, no un
  * arreglo.
@@ -325,7 +326,7 @@ function soloFaltaLaCompleta(marker, failures) {
   const repeticion = Date.parse(at['tests-suite']);
   if (!Number.isFinite(completa) || !Number.isFinite(repeticion) || repeticion < completa) return null;
   const completas = Array.isArray(marker.testsFullReds) ? marker.testsFullReds : [];
-  if (!completas.some((x) => x && x.tests_at === at.tests && Array.isArray(x.rutas) && x.rutas.length)) return null;
+  if (!completas.some((x) => x && x.tests_at === at.tests && x.completa === true && Array.isArray(x.rutas) && x.rutas.length)) return null;
   const todasVerdes = completas.every((x) => x && x.legible === true && Array.isArray(x.rutas)
     && x.rutas.every((r) => Array.isArray(x.verdes) && x.verdes.includes(r)));
   if (!todasVerdes) return null;
@@ -336,16 +337,18 @@ function soloFaltaLaCompleta(marker, failures) {
 /**
  * La espera real de la suite completa de esta sesión, o null: el turno pesado pedido (su espera en la fila, heavy-turn.js
  * `readWait`) o el turno tomado (la sesión está entre las ejecuciones grandes que corren).
- * El turno vale sólo si es el de la suite completa: «N suites de … (completa)», como lo nombra run-suites-json.js (una
- * acotada grande pide el mismo turno sin esa marca), y nunca el de un pase (`PARA_UN_PASE`). El candado de
+ * El turno vale sólo si es el de la suite completa: su nombre empieza con «N suites de la completa de», como lo arma
+ * run-suites-json.js `turnWhat` (una acotada grande pide el mismo turno sin esa marca; un pase, con otro nombre). Se mira
+ * sólo ese principio: el nombre de la carpeta puede decir cualquier cosa y heavy-turn.js lo corta. El candado de
  * `run-check tests` no cuenta: lo toma también un portón acotado (la corrida en marcha la deja pasar `runInFlight`, una
  * vez). Otra tarea de fondo tampoco. `{ what, since }`.
  */
+const TURNO_DE_LA_COMPLETA = /^\d+ suites de la completa de /;
 function esperaDeLaCompleta(sessionId, now = Date.now()) {
   const fresh = (ms) => Number.isFinite(ms) && now - ms <= RUN_IN_FLIGHT_MAX_MS;
   try {
     const ht = require(path.join(__dirname, '..', '..', '..', 'scripts', 'tools', 'heavy-turn.js'));
-    const deLaCompleta = (x) => !!x && ht.suitesOf(x) !== null && /\(completa\)$/.test(String(x.what || '')) && !ht.PARA_UN_PASE.test(String(x.what || ''));
+    const deLaCompleta = (x) => !!x && TURNO_DE_LA_COMPLETA.test(String(x.what || ''));
     const w = ht.readWait(os.homedir(), sessionId, now, { keep: true });
     if (w && fresh(w.at) && deLaCompleta(w)) return { what: `la espera del turno (${w.what || 'ejecución grande'})`, since: new Date(w.at).toISOString() };
     const corre = ht.holders({ home: os.homedir(), now }).find((h) => h && h.sid === sessionId && deLaCompleta(h));

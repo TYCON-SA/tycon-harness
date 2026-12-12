@@ -841,9 +841,7 @@ function main(argv, env = process.env) {
     let t = { ok: true };
     // no poder mirar el turno no frena la suite: se dice y corre, como antes de que hubiera turno. El nombre sale de la
     // carpeta desde donde se lanza: en el árbol armado, `repo` es una carpeta temporal
-    // «(completa)» al final distingue el turno de la suite completa del de una acotada grande (on-stop-dod-gate.js); el
-    // número sigue al principio, como lo lee heavy-turn.js `suitesOf`
-    try { if (turn) t = turn.take({ env, what: `${count} suites de ${path.basename(process.cwd())}${resumen.completa ? ' (completa)' : ''}` }); } catch (e) { console.error(`[suites.json] ⚠️  no pude mirar el turno de las ejecuciones grandes (${e.message}): corro igual`); }
+    try { if (turn) t = turn.take({ env, what: turnWhat(count, path.basename(process.cwd()), resumen.completa) }); } catch (e) { console.error(`[suites.json] ⚠️  no pude mirar el turno de las ejecuciones grandes (${e.message}): corro igual`); }
     if (!t.ok) {
       console.error(`[suites.json] ${t.message}`);
       escribir(out, { ...resumen, no_medido: t.message });
@@ -1322,4 +1320,12 @@ if (require.main === module) {
     process.exit(3);
   });
 }
-module.exports = { main, resolveWorkers, launch, launchGate, pool, failedCases, capOutput, saveFullOutput, FULL_OUTPUT_MAX, RUN_OUTPUT_MAX, resolveSkillsRoot, topeDeSuite, historialDeTiempos, TOPE_PISO_MS, TOPE_TECHO_MS };
+/**
+ * El nombre del turno de una ejecución grande: «N suites de <carpeta>», y la suite completa «N suites de la completa de
+ * <carpeta>». La marca va al principio, después del número que lee heavy-turn.js `suitesOf`: heavy-turn.js corta el nombre
+ * a 80 letras, y el cierre de turno (on-stop-dod-gate.js) la reconoce por ese prefijo, sin mirar el nombre de la carpeta.
+ */
+function turnWhat(count, carpeta, completa) {
+  return `${count} suites de ${completa ? 'la completa de ' : ''}${carpeta}`;
+}
+module.exports = { turnWhat, main, resolveWorkers, launch, launchGate, pool, failedCases, capOutput, saveFullOutput, FULL_OUTPUT_MAX, RUN_OUTPUT_MAX, resolveSkillsRoot, topeDeSuite, historialDeTiempos, TOPE_PISO_MS, TOPE_TECHO_MS };
