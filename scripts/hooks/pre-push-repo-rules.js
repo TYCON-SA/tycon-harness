@@ -15,7 +15,12 @@
  *   · T16 de `split-contract.test.js`: lo que el despachador partido carga (marker.js, pipeline.js) es sensible;
  *   · T20 de `first-story.test.js`: marker.js corre con las skills en un clon aparte, sin el árbol del arnés al lado;
  *   · T3 de `tycon-home.test.js`: el techo de rutas escritas a mano de la carpeta de configuración del agente no sube;
- *   · tres de `env-switches.test.js`: cada variable que el código lee está en la lista única, con cada archivo que la lee.
+ *   · tres de `env-switches.test.js`: cada variable que el código lee está en la lista única, con cada archivo que la lee;
+ *   · los controles rápidos de todo el árbol (T-1007), que el selector no elige porque no nombran el archivo tocado: T4
+ *     de `harness-place.test.js` (el nombre del lugar escrito sin declarar), T8 de `git-language.test.js` (una frase de
+ *     git comparada sin fijar el idioma), los dos del repo real de `test-house.test.js` (una prueba que arma su casa a
+ *     mano) y T8 del núcleo de `no-hardcoded-paths.test.js` (una ruta o un servicio fijo). Sólo los casos que recorren
+ *     el árbol y ya rompieron o cuestan menos de 1 s: los demás arman su juguete y los elige el selector.
  * Un commit cuya suite todavía no trae un caso (una rama sin main al día) no lo corre y lo dice: no es un rojo.
  * Frenan desde el primer día, sin pasar por la sombra de los frenos nuevos (lib/shadow-mode.js): la CI del pedido o la
  * de la cola ya frena el mismo caso, así que no suman una falsa alarma; sólo adelantan el rojo.
@@ -53,6 +58,10 @@ const SUITES = [
   'scripts/tests/first-story.test.js',
   'scripts/tests/tycon-home.test.js',
   'scripts/tests/env-switches.test.js',
+  'scripts/tests/harness-place.test.js',
+  'scripts/tests/git-language.test.js',
+  'scripts/tests/test-house.test.js',
+  'scripts/tests/no-hardcoded-paths.test.js',
 ];
 // de una suite que no es entera una regla, sólo sus casos: cómo empieza el nombre de cada uno
 const CASES = {
@@ -61,6 +70,10 @@ const CASES = {
   'scripts/tests/first-story.test.js': ['8.54 T20 '],
   'scripts/tests/tycon-home.test.js': ['T3 '],
   'scripts/tests/env-switches.test.js': ['T28 ', 'EnvSwitches_EveryNameExplained ', 'EnvSwitches_DeclaredReadersMatchTheTree '],
+  'scripts/tests/harness-place.test.js': ['T4 PlaceNames_LiteralCopies_'],
+  'scripts/tests/git-language.test.js': ['T8 Inventario_ElArnesNoTieneNinguno'],
+  'scripts/tests/test-house.test.js': ['ReglaCasa_Lista_SoloSeAchica ', 'ReglaCasa_RepoReal_Limpio '],
+  'scripts/tests/no-hardcoded-paths.test.js': ['T8 Nucleo_SinRutasNiServiciosFijos '],
 };
 const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // lo que va delante de la ruta al correr la suite con node: el filtro de esos casos

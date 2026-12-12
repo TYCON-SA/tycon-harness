@@ -32,7 +32,12 @@ const SUITES = [
   'scripts/tests/first-story.test.js',
   'scripts/tests/tycon-home.test.js',
   'scripts/tests/env-switches.test.js',
+  'scripts/tests/harness-place.test.js',
+  'scripts/tests/git-language.test.js',
+  'scripts/tests/test-house.test.js',
+  'scripts/tests/no-hardcoded-paths.test.js',
 ];
+const { casaDePrueba } = require(path.join(RAIZ, 'scripts', 'lib', 'lab-home.js'));
 const { CASES, casesInFile } = require(path.join(RAIZ, 'scripts', 'hooks', 'pre-push-repo-rules.js'));
 const TODAS_VERDES = `${SUITES.length} de ${SUITES.length} en verde`;
 const VERDE = 'console.log("todo en orden");\n';
@@ -435,4 +440,47 @@ test('T22 PrePushRules_ContractCases_OnlyTheirCases_RedStops — los contratos d
   const parecido = laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), [fs20]: `${casosDeJuguete(CASES[fs20]).replace(CASES[fs20][0], CASES[fs20][0].replace('.', 'x'))}const nombre = '${CASES[fs20][0]}';\n` } });
   const p = correr(parecido);
   assert.notStrictEqual(p.code, 0, `tomó un caso parecido por el de la regla: ${p.err}`);
+});
+
+// los controles rápidos de todo el árbol (T-1007): sus rojos salían recién en la CI (#2704, #2711)
+const TODO_EL_ARBOL = ['scripts/tests/harness-place.test.js', 'scripts/tests/git-language.test.js', 'scripts/tests/test-house.test.js', 'scripts/tests/no-hardcoded-paths.test.js'];
+
+/** El repo de juguete del arnés, en una casa de prueba (scripts/lib/lab-home.js): HOME, repos y git sin la máquina. */
+function laboratorioEnCasa(t, suites) {
+  const cp = casaDePrueba('pre-push-repo-rules');
+  t.after(cp.limpiar);
+  const repo = path.join(cp.repos, 'repo');
+  const tmp = path.join(cp.dir, 'tmp');
+  fs.mkdirSync(repo); fs.mkdirSync(tmp);
+  const env = { ...cp.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp, GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
+  delete env.NODE_TEST_CONTEXT;
+  const g = (args) => {
+    const r = spawnSync('git', args, { cwd: repo, env, encoding: 'utf8', windowsHide: true });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  g(['init', '-q', '-b', 'main']);
+  escribir(repo, 'scripts/install-tycon-hooks.sh', '#!/bin/sh\n');
+  for (const [ruta, contenido] of Object.entries(suites)) escribir(repo, ruta, contenido);
+  g(['add', '-A']);
+  g(['commit', '-q', '-m', 'base']);
+  const sha = g(['rev-parse', 'HEAD']);
+  const r = spawnSync(process.execPath, [GUION, 'origin', path.join(cp.dir, 'remoto.git')], {
+    cwd: repo, input: `refs/heads/main ${sha} refs/heads/main ${CEROS}\n`, encoding: 'utf8', env, windowsHide: true,
+  });
+  return { code: r.status, err: `${r.stderr || ''}${r.stdout || ''}` };
+}
+
+test('T23 PrePushRules_WholeTreeChecks_RunBeforePush_RedStops — los controles rápidos de todo el árbol corren al empujar y un rojo frena (T-1007)', (t) => {
+  const verdes = Object.fromEntries(SUITES.map((s) => [s, CASES[s] ? casosDeJuguete(CASES[s]) : VERDE]));
+  for (const suite of TODO_EL_ARBOL) {
+    assert.ok(SUITES.includes(suite) && CASES[suite] && CASES[suite].length, `${suite} no está entre los casos del empuje`);
+    // el último caso de cada una en rojo: el empuje frena, nombra la regla y no corre los casos que no recorren el árbol
+    const rojo = laboratorioEnCasa(t, { ...verdes, [suite]: casosDeJuguete(CASES[suite], { rojos: [CASES[suite][CASES[suite].length - 1]] }) });
+    assert.notStrictEqual(rojo.code, 0, `${suite}: el empuje salió con un control de todo el árbol en rojo\n${rojo.err}`);
+    assert.ok(rojo.err.includes(`la regla ${suite} salió en rojo`), rojo.err);
+  }
+  const verde = laboratorioEnCasa(t, verdes);
+  assert.strictEqual(verde.code, 0, verde.err);
+  assert.ok(verde.err.includes(TODAS_VERDES), verde.err);
 });
