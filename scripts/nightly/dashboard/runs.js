@@ -200,8 +200,8 @@ let motivoSinTiempos = null;
 // ése cuenta las veces que se calculó el set de revisores y no coincide con lo medido; se
 // publica aparte, con su nombre. Sin el script la columna sale «—» y la página lo dice.
 let cuentaVueltas = null; let motivoSinVueltas = null;
-try { ({ vueltaDeVolcado: cuentaVueltas } = require('../../metrics/retro-heartbeat.js')); }
-catch (e) { motivoSinVueltas = `scripts/metrics/retro-heartbeat.js no se pudo cargar (${e.code || e.message}): las vueltas de revisión no se publican`; }
+try { ({ vueltaDeVolcado: cuentaVueltas } = require('../../metrics/heartbeat-rounds.js')); }
+catch (e) { motivoSinVueltas = `scripts/metrics/heartbeat-rounds.js no se pudo cargar (${e.code || e.message}): las vueltas de revisión no se publican`; }
 try { cuentaTiempos = require('../../metrics/step-times.js'); }
 catch (e) { motivoSinTiempos = `scripts/metrics/step-times.js no se pudo cargar (${e.code || e.message}): los pasos se cortan del fin del anterior al fin de éste, sin separar trabajo, espera ni tiempo entre pasos`; }
 
