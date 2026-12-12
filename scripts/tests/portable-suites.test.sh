@@ -334,8 +334,11 @@ if (process.platform !== 'win32') {
 const avisarGuardian = (signo, pid) => { if (guardian && pid) try { guardian.stdin.write(`${signo}${pid}\n`); } catch (_) { /* sin guardián */ } };
 // En Git Bash el padre que ve node no es el bash de la corrida: ahí sólo valen las señales.
 const PADRE = process.ppid;
+// Muerto el padre, el sistema le pasa este proceso a otro en el momento, aunque el muerto siga sin recoger: preguntar si
+// su número existe no alcanza, porque un proceso muerto sin recoger todavía contesta.
 function padreVivo() {
   if (process.platform === 'win32') return true;
+  if (process.ppid !== PADRE) return false;
   try { process.kill(PADRE, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
 }
 if (process.platform !== 'win32') {
