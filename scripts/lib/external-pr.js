@@ -395,7 +395,8 @@ function salidaAOtroPrograma(cmd) {
 
 // Una sustitución en una redirección (`2>$(bash)`) o en el subíndice de una asignación (`A[$(bash)]=1`): si va en la
 // etapa que recibe la tubería, corre con la misma entrada, y el lector común no dice a qué etapa pertenece. Se mira en el
-// texto entero cuando hay una tubería: de más, nunca de menos (revisión de Fable de U1c)
+// texto entero cuando hay una tubería: de más, nunca de menos (revisión de Fable de U1c). El subíndice lo tapa este
+// freno porque el lector común no ve esa sustitución: se va con T-998, cuando el lector la lea
 const SUSTITUCION_FUERA_DEL_PROGRAMA = /[<>]&?\s*(?:\$\(|`)|\[[^\]]*(?:\$\(|`)/;
 
 /** `salidaAOtroPrograma` con la lectura de heredocs en curso. */
