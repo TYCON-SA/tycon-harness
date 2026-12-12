@@ -278,6 +278,11 @@ frena "T4dt · firewall-rule con producción en la variable y otra asignación d
 frena "T4du · firewall-rule con producción en la variable y otra como prefijo del az" "X=acme-sql; X=acme-sql-staging az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
 frena "T4dw · firewall-rule con IFS cambiado antes (el shell parte la variable)" "IFS=g; X=acme-sql-staging; az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
 frena "T4dx · firewall-rule con una variable especial del shell (cambia sola)" "RANDOM=acme-sql-staging; az sql server firewall-rule create --server \$RANDOM -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+# T-915: las de zsh que no devuelven lo asignado (KEYBOARD_HACK devuelve un carácter, TRY_BLOCK_* son enteras,
+# HISTCHARS guarda tres) o que el shell cambia solo (REPLY, MATCH)
+for v in KEYBOARD_HACK TRY_BLOCK_ERROR TRY_BLOCK_INTERRUPT HISTCHARS ARGV0 CPUTYPE MACHTYPE OSTYPE VENDOR MATCH MBEGIN MEND REPLY; do
+  frena "T4dx2 · firewall-rule con la especial de zsh $v" "$v=acme-sql-staging; az sql server firewall-rule delete --server \$$v -g r -n m"
+done
 # lo que el shell de afuera ya expandió (eval, bash -c) o una palabra con comillas no se lee como variable ni se des-escapa
 frena "T4dy · firewall-rule dentro de un eval con comillas dobles" "X=acme-sql; eval \"X=acme-sql-staging; az sql server firewall-rule delete --server \$X -g r -n m\""
 frena "T4dz · la misma palabra suelta en otro lado no des-escapa la del -S con comillas" "sqlcmd -S acme-sql\"\\\\\"-${STAGING#acme-sql-} -Q x acme-sql\\-${STAGING#acme-sql-}"
