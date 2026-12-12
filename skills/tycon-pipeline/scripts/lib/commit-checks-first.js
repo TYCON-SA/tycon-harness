@@ -78,7 +78,7 @@ function huellaDeLista(env) {
     if (l.source !== 'env' && disco !== 'ausente') {
       const top = gitEn(path.dirname(l.file), ['rev-parse', '--show-toplevel']);
       let rel = null;
-      try { rel = top ? path.relative(fs.realpathSync(top), fs.realpathSync(l.file)).split(path.sep).join('/') : null; } catch (_) { rel = null; }
+      try { rel = top ? path.relative(fs.realpathSync.native(top), fs.realpathSync.native(l.file)).split(path.sep).join('/') : null; } catch (_) { rel = null; }
       if (rel) remota = gitEn(top, ['rev-parse', '--verify', '--quiet', `origin/HEAD:${rel}`]) || gitEn(top, ['rev-parse', '--verify', '--quiet', `origin/main:${rel}`]) || 'sin-rama-remota';
     }
     return `${l.source}|${l.file}|${disco}|${remota}`;
@@ -86,31 +86,55 @@ function huellaDeLista(env) {
   return sha(partes.join('\n'));
 }
 
-// La versión del arnés que corre los controles: su version.json (la copia instalada trae su número y los commits de
-// origen) y, en un clon, su commit. Null si no se sabe ninguna de las dos.
-function versionDelArnes() {
-  let archivo = null;
-  try { archivo = fs.readFileSync(path.join(RAIZ, 'version.json'), 'utf8'); } catch (_) { archivo = null; }
-  const commit = fs.existsSync(path.join(RAIZ, '.git')) ? gitEn(RAIZ, ['rev-parse', 'HEAD']) : null;
-  return archivo === null && !commit ? null : sha(`${archivo || ''}|${commit || ''}`);
+// La versión de los arneses que pueden correr los controles: éste y el que encuentra el gancho (la variable del arnés,
+// si está puesta, o su lugar). De cada uno, su version.json (la copia instalada trae su número y sus commits de origen)
+// y, en un clon, su commit y lo que tiene sin commitear. Null si de alguno no se sabe nada.
+function versionDelArnes(env) {
+  let otro = null;
+  try { otro = require('./harness-path.js').rutaArnesHook({ env }).dir || null; } catch (_) { otro = null; }
+  const dirs = [...new Set([RAIZ, otro].filter(Boolean).map((d) => { try { return fs.realpathSync.native(d); } catch (_) { return d; } }))];
+  const partes = [];
+  for (const d of dirs) {
+    let archivo = null;
+    try { archivo = fs.readFileSync(path.join(d, 'version.json'), 'utf8'); } catch (_) { archivo = null; }
+    const clon = fs.existsSync(path.join(d, '.git'));
+    const commit = clon ? gitEn(d, ['rev-parse', 'HEAD']) : null;
+    if (archivo === null && !commit) return null;
+    const sinCommitear = clon ? gitEn(d, ['status', '--porcelain', '--untracked-files=no', '--', 'scripts', 'skills', '.githooks']) : '';
+    partes.push(`${d}|${archivo || ''}|${commit || ''}|${sinCommitear === null ? '?' : sha(sinCommitear)}`);
+  }
+  return sha(partes.join('\n'));
+}
+
+// La lista y el arnés no dependen del repo: se miden una vez por llamada. Si alguno no se lee, se dice una vez por proceso.
+let avisado = false;
+function deLaMaquina(env) {
+  const lista = huellaDeLista(env);
+  const arnes = versionDelArnes(env);
+  if ((lista === null || arnes === null) && !avisado) {
+    avisado = true;
+    process.stderr.write(`ℹ️  commit-checks-first: no pude leer ${lista === null ? 'la lista de términos de la máquina' : 'la versión del arnés'}: los controles del commit corren en cada vuelta, sin el atajo del árbol ya visto.\n`);
+  }
+  return { lista, arnes };
 }
 
 /**
  * Lo que el gancho lee fuera del árbol: `{ base, cabeza, lista, arnes }`, o null si la lista o el arnés no se pudieron
  * leer. `base` y `cabeza` salen de la huella (null en un repo sin `origin/main` o sin commits: es un valor, no una duda).
  */
-function entradas(repo, h, env) {
-  const lista = huellaDeLista(env);
-  const arnes = versionDelArnes();
+function entradas(repo, h, env, maquina) {
+  const { lista, arnes } = maquina || deLaMaquina(env);
   if (lista === null || arnes === null) return null;
   return { base: (h && h.base) || null, cabeza: (h && h.cabeza) || null, lista, arnes };
 }
-// La cabeza puede cambiar sin que cambie lo que el gancho ve: commitear justo el árbol mirado deja una cabeza nueva cuyo
-// árbol es ése, y no queda nada entre los dos. Cualquier otra cabeza (un reset, un amend con otro padre) vuelve a correr.
+// La cabeza puede cambiar sin que cambie lo que el gancho ve: commitear justo el árbol mirado deja una cabeza nueva,
+// hija de la anterior, cuyo árbol es ése. Cualquier otra cabeza (un reset, un amend, otro padre) vuelve a correr.
 function mismasEntradas(repo, arbol, antes, ahora) {
   if (!antes || !ahora || !['base', 'lista', 'arnes'].every((k) => antes[k] === ahora[k])) return false;
   if (antes.cabeza === ahora.cabeza) return true;
-  return Boolean(ahora.cabeza) && gitEn(repo, ['rev-parse', '--verify', '--quiet', `${ahora.cabeza}^{tree}`]) === arbol;
+  if (!antes.cabeza || !ahora.cabeza) return false;
+  return gitEn(repo, ['rev-parse', '--verify', '--quiet', `${ahora.cabeza}^{tree}`]) === arbol
+    && gitEn(repo, ['rev-parse', '--verify', '--quiet', `${ahora.cabeza}^1`]) === antes.cabeza;
 }
 
 // En el repo del arnés, el núcleo no suma nombres de plataforma. Lo mide la CI de cada pedido con esta prueba,
@@ -186,6 +210,7 @@ function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion =
   // tiene que volver a correrlo
   const medir = huella || ((r) => so.huella(r, { conPapeleo: true }));
   const vistos = leer(stateDir, sid);
+  let maquina = null;
   const mirados = [];
   const salteados = [];
   for (const repo of [...new Set((repos || []).filter(Boolean))]) {
@@ -201,7 +226,8 @@ function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion =
     const arbol = h && !h.error && h.arbol ? h.arbol : null;
     // el mismo árbol no alcanza: el gancho compara con la base y la cabeza, mira con la lista de la máquina y lo corre
     // un arnés que puede haber cambiado. Sin poder leer alguna, el atajo no vale
-    const ent = arbol ? (lasEntradas || entradas)(repo, h, env) : null;
+    if (arbol && !lasEntradas && !maquina) maquina = deLaMaquina(env);
+    const ent = arbol ? (lasEntradas || entradas)(repo, h, env, maquina) : null;
     if (arbol && ent && vistos[repo] && vistos[repo].arbol === arbol && mismasEntradas(repo, arbol, vistos[repo].entradas, ent)) salteados.push(repo);
     else {
       const r = correr({ repos: [repo], para: 'revision', story, ...(volver ? { volver } : {}) });
