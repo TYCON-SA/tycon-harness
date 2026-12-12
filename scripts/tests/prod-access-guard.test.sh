@@ -1500,6 +1500,31 @@ frena "G1 SshBehindXargs_Blocks" "xargs -I{} ssh {} 'sqlcmd -S $PROD -Q x'"
 frena "G1 ClientWithExeSuffix_Blocks" "sqlcmd.exe -S $PROD -Q x"
 pasa  "G1 NestedShellToStaging_Passes" "bash -c \"bash -c 'sqlcmd -S $STAGING -Q x'\""
 pasa  "G1 ClientWithExeSuffixToStaging_Passes" "sqlcmd.exe -S $STAGING -Q x"
+# La bandera escondida también con el valor pegado, desde el valor por defecto de una variable, una sustitución o una
+# variable que el mismo comando define; `bash -lc`/`sh -ce` y las opciones de ssh después del servidor. Y lo que tiene
+# que seguir pasando: dos variables con una barra o un guion en el medio, `-S$S` con la variable definida, una variable
+# del otro lado de un `docker exec … bash -c`, un archivo en la raíz que empieza con S.
+# 🔴 Falla con: la bandera escondida probada sólo sola, un comodín que pone las letras de la bandera, el `-c` exacto.
+frena "G1 HiddenFlagGluedValue_Blocks" "sqlcmd -S localhost \$E-S$PROD -Q \"select 1\""
+frena "G1 HiddenFlagEscapedGluedValue_Blocks" "sqlcmd -S localhost \\-S$PROD -Q \"select 1\""
+frena "G1 HiddenFlagFromDefaultValue_Blocks" "sqlcmd -S localhost \${x:--S} $PROD -Q \"select 1\""
+frena "G1 HiddenFlagFromEcho_Blocks" "sqlcmd -S localhost \$(echo -S) $PROD -Q \"select 1\""
+frena "G1 HiddenFlagFromDefinedVariable_Blocks" "F=-S; sqlcmd -S localhost \$F $PROD -Q \"select 1\""
+frena "G1 HiddenFlagWordTooBigToMeasure_Blocks" "sqlcmd -S localhost -{a..z}{a..z}{a..z}{a..z}"
+frena "G1 ShellLoginCommand_Blocks" "bash -lc 'sqlcmd -S $PROD -Q x'"
+frena "G1 ShellCommandWithErrexit_Blocks" "docker exec db sh -ce 'sqlcmd -S $PROD -Q x'"
+frena "G1 ShellOptionWithValueBeforeCommand_Blocks" "docker exec db bash -o pipefail -c 'sqlcmd -S $PROD -Q x'"
+frena "G1 SshOptionAfterHost_Blocks" "ssh winhost -t 'sqlcmd -S $PROD -Q x'"
+frena "G1 CmdDoubleSlashFromGitBash_Blocks" "cmd //c \"sqlcmd -S $PROD -Q x\""
+frena "G1 CmdJoinedSwitches_Blocks" "cmd /q/c \"sqlcmd -S $PROD -Q x\""
+pasa  "G1 MigrationLoopWithTwoVariables_Passes" "for f in a.sql b.sql; do sqlcmd -S localhost -i \"\$DIR/\$f\"; done"
+pasa  "G1 DatabaseNameWithTwoVariables_Passes" "sqlcmd -S localhost -d \"\$APP-\$ENV\" -Q \"select 1\""
+pasa  "G1 GluedServerVariableDefinedLocal_Passes" "S=localhost; sqlcmd -S\$S -Q x"
+pasa  "G1 SqlpackageGluedVariableDefinedLocal_Passes" "S=localhost; sqlpackage /a:Publish /sf:x.dacpac /tsn:\$S /tdn:x"
+pasa  "G1 ContainerPasswordVariable_Passes" "docker exec sql1 bash -c '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"\$SA_PASSWORD\" -C -Q \"select 1\"'"
+pasa  "G1 RootFileStartingWithS_Passes" "sqlcmd -S localhost -i /Seed.sql"
+pasa  "G1 RedirectGluedToLocalValue_Passes" "sqlcmd -S localhost>/dev/null -Q \"select 1\""
+pasa  "G1 SshOptionAfterHostPlain_Passes" "ssh winhost -t 'ls -la'"
 # T-881 · lo que sale de la bandera de servidor, de SQLCMDSERVER o de la clave Server de una cadena de conexión nunca es
 # un archivo: con una barra es un servidor con su instancia. La clave Data Source sigue pudiendo nombrar un archivo.
 # 🔴 Falla con: `<servidor>\-sql.<final largo>` leído como «carpeta\archivo» y descartado como inofensivo.

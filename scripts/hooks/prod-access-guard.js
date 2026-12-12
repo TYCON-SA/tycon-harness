@@ -1232,7 +1232,30 @@ function soloLeeTexto(partes, tokens, PREFIJOS) {
 const INTERPRETES = { bash: ['-c'], sh: ['-c'], zsh: ['-c'], ksh: ['-c'], dash: ['-c'], python: ['-c'], python3: ['-c'], node: ['-e', '--eval', '-p', '--print'], perl: ['-e', '-E'], ruby: ['-e'], php: ['-r'], pwsh: ['-Command', '-c'], powershell: ['-Command', '-c'], osascript: ['-e'], security: ['-i'] };
 const CORRE_ARCHIVO = new Set(['bash', 'sh', 'zsh', 'ksh', 'dash', 'python', 'python3', 'node', 'perl', 'ruby', 'php', 'osascript', 'source', '.', 'pwsh', 'powershell']);
 const MAX_ESCONDIDO = 64 * 1024;
-const MAX_ANIDADOS = 32;                    // textos escondidos que se abren buscando otros adentro
+const MAX_ANIDADOS = 32;
+// Los shells que corren el texto de `-c`, también con otras letras juntas (`-lc`, `-ce`, `-lic`)
+const SHELLS_CON_C = new Set(['sh', 'bash', 'zsh', 'ksh', 'dash', 'ash', 'mksh', 'yash', 'fish', 'tcsh', 'csh']);
+/**
+ * El texto que corre el shell de `t[i]` con `-c` (sola o junta con otras letras: `-lc`, `-ce`), salteando las opciones
+ * que van antes, con su valor aparte (`-o pipefail`, `--rcfile x`). Null si no lleva `-c`: la primera palabra que no es
+ * una opción es un guion.
+ */
+function comandoDeShell(t, i) {
+  for (let j = i + 1; j < t.length; j++) {
+    const w = String(t[j]);
+    if (w === '--' || w === '-') return null;
+    if (w === '--command') return t[j + 1] === undefined ? null : String(t[j + 1]);
+    if (/^--command=/.test(w)) return w.slice('--command='.length);
+    if (/^[-+][oO]$/.test(w) || /^--(?:rcfile|init-file|init-command)$/.test(w)) { j++; continue; }
+    if (/^--/.test(w)) continue;
+    if (/^-[A-Za-z]+$/.test(w)) { if (w.includes('c')) return t[j + 1] === undefined ? null : String(t[j + 1]); continue; }
+    if (/^\+[A-Za-z]+$/.test(w)) continue;
+    return null;
+  }
+  return null;
+}
+// Una palabra que es sólo una variable o una sustitución: lo que corre no se ve
+const SOLO_EXPANSIONES = /^\s*(?:["']?(?:\$\{?[A-Za-z_]\w*\}?|\$\([^)]*\)|`[^`]*`)["']?\s*)+$/;                    // textos escondidos que se abren buscando otros adentro
 
 // Las opciones de ssh que llevan un valor aparte (`-p 22`, `-i clave`, `-o Opcion=x`): lo que sigue a esas opciones es el
 // servidor, y lo de después, el comando que corre del otro lado
@@ -1265,19 +1288,45 @@ function comandosQuePasaAOtroPrograma(t) {
   for (let p = 0; p < t.length; p++) {
     const prog = nombreDePrograma(t[p]);
     const r = t.slice(p);
-    if (prog === 'ssh') {
+    if (prog === 'ssh' || prog === 'autossh' || prog === 'slogin' || prog === 'rsh') {
+      // las opciones van antes del servidor y también después (`ssh host -t '…'`)
+      const conValor = prog === 'autossh' ? `${SSH_CON_VALOR}M` : SSH_CON_VALOR;
+      const saltar = (i) => {
+        while (i < r.length && /^-/.test(String(r[i]))) {
+          const w = String(r[i]);
+          if (w === '--') return i + 1;
+          let k = 1;
+          for (; k < w.length && !conValor.includes(w[k]); k++);
+          i += k < w.length && k === w.length - 1 ? 2 : 1;     // `-p 22`, `-tp 22`: el valor va aparte
+        }
+        return i;
+      };
+      const servidor = saltar(1);
+      const comando = saltar(servidor + 1);
+      if (comando < r.length) out.push(r.slice(comando).join(' '));
+    } else if (prog === 'cmd') {
+      // `/c`, `/k` o `/r`, también con la barra doble de Git Bash (`//c`), junto a otras (`/q/c`) o pegado al comando
+      const k = r.findIndex((w, n) => n > 0 && /^(?:\/{1,2}[a-z](?::[^/\s]*)?)*\/{1,2}[ckr]/i.test(String(w)));
+      if (k > 0) {
+        const w = String(r[k]);
+        const resto = w.replace(/^(?:\/{1,2}[a-z](?::[^/\s]*)?)*?\/{1,2}[ckr]/i, '');
+        out.push([resto, ...r.slice(k + 1)].filter((x) => x !== '').join(' '));
+      }
+    } else if (prog === 'vagrant' && String(r[1]) === 'ssh') {
+      const v = valorDeOpcion(r, 2, 'c', ['--command']);
+      if (v !== null) out.push(v);
+    } else if (prog === 'sg') {
+      const v = valorDeOpcion(r, 2, 'c', []);
+      if (v !== null) out.push(v);
+      else if (r.length > 2) out.push(r.slice(2).join(' '));
+    } else if (prog === 'wsl') {
       let i = 1;
       while (i < r.length && /^-/.test(String(r[i]))) {
         const w = String(r[i]);
-        if (w === '--') { i++; break; }
-        let k = 1;
-        for (; k < w.length && !SSH_CON_VALOR.includes(w[k]); k++);
-        i += k < w.length && k === w.length - 1 ? 2 : 1;       // `-p 22`, `-tp 22`: el valor va aparte
+        if (w === '--' || w === '-e' || w === '--exec') { i++; break; }
+        i += /^(?:-d|--distribution|-u|--user|--cd)$/.test(w) ? 2 : 1;
       }
-      if (i + 1 < r.length) out.push(r.slice(i + 1).join(' '));
-    } else if (prog === 'cmd') {
-      const k = r.findIndex((w, n) => n > 0 && /^\/[ckr]/i.test(String(w)));
-      if (k > 0) out.push([String(r[k]).slice(2), ...r.slice(k + 1)].filter((w) => w !== '').join(' '));
+      if (i < r.length) out.push(r.slice(i).join(' '));
     } else if (prog === 'script' || prog === 'flock') {
       const v = valorDeOpcion(r, 1, 'c', ['--command']);
       if (v !== null) out.push(v);
@@ -1292,8 +1341,8 @@ function comandosQuePasaAOtroPrograma(t) {
   }
   // un shell más adentro del tramo: su `-c`
   for (let i = 1; i < t.length; i++) {
-    if (!ES_SHELL.has(nombreDePrograma(t[i])) || nombreDePrograma(t[i]) === 'eval') continue;
-    const v = valorDeOpcion(t, i + 1, 'c', [], { pegado: false, soloOpciones: true });
+    if (!SHELLS_CON_C.has(nombreDePrograma(t[i]))) continue;
+    const v = comandoDeShell(t, i);
     if (v !== null) out.push(v);
   }
   return out;
@@ -1365,13 +1414,19 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
         agregar(t[i + 1], local && ES_SHELL.has(prog), false, esPs, !ES_SHELL.has(prog) && !esPs);
       }
     }
+    // el `-c` junto con otras letras (`bash -lc`, `sh -ce`) o detrás de opciones con valor (`bash -o pipefail -c`)
+    if (SHELLS_CON_C.has(progN)) {
+      const v = comandoDeShell(t, 0);
+      if (v !== null && NO_LITERAL.test(v)) opaco = true;
+      else if (v !== null) agregar(v, local && ES_SHELL.has(prog));
+    }
     // (c2) el comando que este tramo le pasa a otro programa que lo corre: `ssh <host> '<comando>'`, `cmd /c "…"`,
     // `script -c "…"`, `su -c`, `watch '…'`, o un shell más adentro (`docker exec x sh -c '…'`). Va entero en una
     // palabra, y sin esto el freno no lo lee. Se juzga como texto escondido, sin des-escapar la barra: del otro lado
     // puede no haber un shell que se la coma (`servidor\instancia` en Windows). No como comandos de esta máquina: sus
     // escrituras son de otro lado
     for (const pasado of comandosQuePasaAOtroPrograma(t)) {
-      if (NO_LITERAL.test(pasado)) opaco = true;
+      if (SOLO_EXPANSIONES.test(pasado)) opaco = true;
       agregar(pasado, false);
       const e = out.find((y) => y.texto === String(pasado));
       if (e) e.pasado = true;
@@ -3844,12 +3899,16 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
       const vecesDeLaBandera = (x) => t.filter((w) => w === x || (String(w).startsWith(x) && String(w).length > x.length)).length;
       const desescapado = (v, bandera) => (posix ? comoLoDejaElShell(texto, v, bandera, vecesDeLaBandera(bandera)) : v);
       for (let j = i + 1; j < t.length; j++) {
-        const bandera = banderaDeServidor(cliente, t[j]);
+        let bandera = banderaDeServidor(cliente, t[j]);
+        // `/S…` pegado detrás de una opción de una letra es su valor, un archivo en la raíz (`-i /Seed.sql`)
+        if (bandera && bandera.barra && /^-[A-Za-z]$/.test(String(t[j - 1]))) bandera = null;
         if (bandera && bandera.sola) {
           // el valor es la palabra que sigue, sin las redirecciones que el shell saca antes de llamar al cliente
           // (`-S 2>/dev/null <servidor>` le entrega `-S <servidor>`)
           const k = trasLasRedirecciones(t, j + 1);
-          if (t[k] !== undefined) agregar(desescapado(crudoDe(texto, t[k]), t[j]), 'cliente', true);
+          const valor = t[k] === undefined ? undefined : String(t[k]).split(/[<>]/)[0];
+          if (valor) agregar(desescapado(crudoDe(texto, valor), t[j]), 'cliente', true);
+          else if (t[k] !== undefined) out.push({ host: null, crudo: String(t[k]), via: 'cliente' });
         } else if (bandera) {
           // pegado a la bandera, una redirección también corta el valor (`-S<servidor>>/dev/null`)
           const valor = bandera.valor.split(/[<>]/)[0];
@@ -4148,7 +4207,7 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
   // 4. una bandera de servidor que el shell arma y el lector no ve (`$E-S`, `-$""S`, `-[S]`, `-{S,Q}`, `\\-S`): con un
   // señuelo delante (`-S localhost`) el cliente se conectaba al servidor de la escondida y el freno juzgaba el señuelo.
   // No se sabe qué valor toma: es desconocido
-  const escondida = banderaDeServidorEscondida(textoEntero);
+  const escondida = banderaDeServidorEscondida(textoEntero, vars, expandir);
   if (escondida !== null) out.push({ host: null, crudo: escondida, via: 'cliente' });
   // el mismo host nombrado dos veces se decide una sola
   const vistos = new Set();
@@ -4257,7 +4316,7 @@ function banderaDeServidor(cliente, palabra) {
     }
     if (conBarra && ww.startsWith(conBarra) && w.length > b.length) {
       const valor = w.slice(b.length).replace(/^[:=]/, '');
-      if (valor && !valor.includes('/')) return { valor, prefijo: w.slice(0, b.length) };
+      if (valor && !valor.includes('/')) return { valor, prefijo: w.slice(0, b.length), barra: true };
     }
   }
   const esLarga = (x) => {
@@ -4289,35 +4348,80 @@ function trasLasRedirecciones(t, k) {
   return k;
 }
 
-// Las palabras que pueden ser una bandera de servidor, para mirar las que arma el shell: la bandera sola, cada abreviatura
-// y la pegada a un valor (que se marca con un carácter que nadie escribe)
-const sondasCache = new Map();
-function sondasDeServidor(cliente) {
-  if (sondasCache.has(cliente)) return sondasCache.get(cliente);
+// Las formas de la bandera de servidor de un cliente, escritas solas: la corta, con barra, la larga y cada abreviatura
+const formasCache = new Map();
+function formasSolas(cliente) {
+  if (formasCache.has(cliente)) return formasCache.get(cliente);
   const formas = FORMAS_DE_SERVIDOR[cliente] || {};
-  const base = [];
-  for (const b of formas.cortas || []) { base.push(b); if (formas.barra) base.push(`/${b.slice(1)}`); }
+  const lista = [];
+  for (const b of formas.cortas || []) { lista.push(b); if (formas.barra) lista.push(`/${b.slice(1)}`); }
   for (const b of formas.largas || []) {
     for (const e of formas.guion ? [b, `-${b.slice(1)}`] : [b]) {
-      base.push(e);
-      if (formas.abrevia) for (let n = formas.abrevia; n < e.length; n++) base.push(e.slice(0, n));
+      lista.push(e);
+      if (formas.abrevia) for (let n = formas.abrevia; n < e.length; n++) lista.push(e.slice(0, n));
     }
   }
-  const sondas = [];
-  for (const s of base) sondas.push(s, `${s}\u0001`, `${s}=\u0001`, `${s}:\u0001`);
-  const validas = sondas.filter((s) => banderaDeServidor(cliente, s) !== null);
-  sondasCache.set(cliente, validas);
+  const validas = [...new Set(lista)].filter((s) => banderaDeServidor(cliente, s) !== null);
+  formasCache.set(cliente, validas);
   return validas;
+}
+
+// Las piezas de un patrón de shell (lo que devuelve expandWord): una letra fija, `*`, `?` o una clase `[…]`
+function piezasDelPatron(p) {
+  const out = [];
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i];
+    if (c === '\\' && i + 1 < p.length) { out.push({ fija: p[++i] }); continue; }
+    if (c === '*') { if (!out.length || out[out.length - 1].comodin !== '*') out.push({ comodin: '*' }); continue; }
+    if (c === '?') { out.push({ comodin: '?' }); continue; }
+    if (c === '[') {
+      const k = p.indexOf(']', i + 2);
+      if (k > 0) { out.push({ clase: p.slice(i + 1, k) }); i = k; continue; }
+    }
+    out.push({ fija: c });
+  }
+  return out;
+}
+
+const MAX_PIEZAS = 48;                      // más que la bandera más larga con sus comodines delante
+/**
+ * ¿Lo que arma este patrón puede EMPEZAR con una bandera de servidor (sola o pegada a su valor)? Un comodín o una
+ * variable puede poner el guion o la barra (`$E-S`, `${x}-S`), pero no las letras de la bandera: así `"$DIR/$f"` o
+ * `"$APP-$ENV"` no cuentan. La forma con barra (`/S`) sólo cuenta con la barra escrita al principio: `"$D"/Setup.sql`
+ * es una ruta.
+ */
+function empiezaConBandera(p, cliente) {
+  const piezas = piezasDelPatron(p).slice(0, MAX_PIEZAS);
+  if (!piezas.some((x) => x.fija !== undefined || x.clase !== undefined)) return false;
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
+  const parte = (x) => (x.fija !== undefined ? esc(x.fija)
+    : x.clase !== undefined ? `[${/^[!^]/.test(x.clase) ? '^' + x.clase.slice(1) : x.clase}]`.replace(/\\/g, '\\\\')
+      : x.comodin === '*' ? '[-/]*' : '[-/]');
+  const nocase = FORMAS_DE_SERVIDOR[cliente].caja ? 'i' : '';
+  let cuerpo = '';
+  for (let k = 0; k < piezas.length; k++) {
+    cuerpo += parte(piezas[k]);
+    let re;
+    try { re = new RegExp(`^${cuerpo}$`, nocase); } catch { return true; }
+    for (const f of formasSolas(cliente)) {
+      if (f.startsWith('/') && piezas[0].fija !== '/') continue;
+      if (re.test(f)) return true;
+    }
+  }
+  return false;
 }
 
 /**
  * La primera palabra de un cliente de base que el shell puede volver una bandera de servidor y que el lector no lee como
  * tal, o null. El shell la arma de variables, sustituciones, comodines, llaves o barras (`$E-S`, `-$""S`, `$@-S`, `-[S]`,
- * `-{S,Q}`, `\-S`), y el cliente toma el último servidor que recibe. Una palabra que es SÓLO una variable o una
- * sustitución (`$PASS`, `"$F"`) no cuenta: es el valor de otra bandera, y frenarla frenaría el trabajo de todos los días.
+ * `-{S,Q}`, `\-S`, `$E-S<servidor>`), y el cliente toma el último servidor que recibe. Una palabra que es SÓLO una
+ * variable o una sustitución (`$PASS`, `"$F"`) no cuenta, salvo que el mismo comando le dé un valor que es una bandera
+ * (`F=-S; … $F`) o que su texto escriba la bandera (`${x:--S}`, `$(echo -S)`): es el valor de otra bandera, y frenarla
+ * frenaría el trabajo de todos los días. Una palabra que el shell no deja medir a tiempo (demasiadas llaves) cuenta.
  */
 const NOMBRA_CLIENTE = new RegExp(Object.keys(FORMAS_DE_SERVIDOR).map((c) => c.replace(/-/g, '\\-')).join('|'), 'i');
-function banderaDeServidorEscondida(texto) {
+const MAX_PATRONES = 256;                   // patrones por palabra: las llaves crecen de a multiplicaciones
+function banderaDeServidorEscondida(texto, vars = {}, expandir = null) {
   if (!texto || !NOMBRA_CLIENTE.test(String(texto))) return null;     // sin un cliente no hay nada que partir
   const sp = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
   for (const seg of sp.lex(String(texto), { keepSubst: true })) {
@@ -4330,8 +4434,9 @@ function banderaDeServidorEscondida(texto) {
     }
     let cliente = null;
     for (const raw of palabras) {
+      if (vencido()) return raw;                            // sin tiempo para mirar: lo que queda cuenta
       let e;
-      try { e = sp.expandWord(raw, {}); } catch { e = null; }
+      try { e = sp.expandWord(raw, { budget: new sp.ExpansionBudget(MAX_PATRONES) }); } catch { e = null; }
       if (cliente === null) {
         if (e && e.patterns.length === 1 && !e.glob) {
           const nombre = basename(sp.patternToLiteral(e.patterns[0])).toLowerCase().replace(/\.exe$/, '');
@@ -4339,16 +4444,21 @@ function banderaDeServidorEscondida(texto) {
         }
         continue;
       }
-      if (!e) continue;
-      const sondas = sondasDeServidor(cliente);
-      const nocase = !!FORMAS_DE_SERVIDOR[cliente].caja;
-      const puedeSerlo = e.patterns.some((p) => !/^\*+$/.test(p) && sondas.some((s) => sp.patternToRegExp(p, { nocase }).test(s)));
-      if (!puedeSerlo) continue;
-      // el lector la ve si es una sola palabra fija y él la toma por bandera de servidor
-      const fija = e.patterns.length === 1 && !e.glob && !e.unknown;
+      if (!e || e.exhausted || e.undecidable) return raw;
+      // el lector la toma por bandera de servidor (sola o con su valor pegado): no está escondida
       const comoLaLee = sp.tokens(raw)[0];
-      if (fija && comoLaLee !== undefined && banderaDeServidor(cliente, comoLaLee) !== null) continue;
-      return raw;
+      if (comoLaLee !== undefined && banderaDeServidor(cliente, comoLaLee) !== null) continue;
+      if (e.patterns.length === 1 && !e.unknown && !e.glob && sp.patternToLiteral(e.patterns[0]) === comoLaLee) continue;
+      if (e.patterns.some((p) => empiezaConBandera(p, cliente))) return raw;
+      if (!e.unknown) continue;
+      // la variable que el mismo comando define: su valor, partido en palabras como lo parte bash
+      const valor = expandir ? expandir(raw, vars) : null;
+      if (valor !== null && String(valor).split(/\s+/).some((w) => w && banderaDeServidor(cliente, w) !== null)) return raw;
+      // la bandera escrita adentro de un valor por defecto (`${x:--S}`) o de una sustitución (`$(echo -S)`)
+      if (/\$\{[^}]*[-=+?]|\$\(|`/.test(raw) && formasSolas(cliente).some((f) => {
+        const k = raw.indexOf(f);
+        return f.startsWith('-') && k >= 0 && !/[A-Za-z0-9]/.test(raw[k - 1] || '');
+      })) return raw;
     }
   }
   return null;
