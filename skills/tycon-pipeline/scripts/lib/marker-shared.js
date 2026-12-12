@@ -532,7 +532,10 @@ function comprobarLoRevisado(marker, quien) {
   // todo lo distinto es lo revisado más una fusión limpia de main (la regla de la constancia de controles): se revisa,
   // con la vuelta de main sólo sobre esos archivos, que no cuenta para el tope ni pide firma (pipeline.js smart-reloop
   // la reconoce sola). Lo escrito a mano al resolver un choque, o un cambio propio, sigue abajo, como siempre
-  const mezcla = cmp.mezclaLimpia || [];
+  // también un choque con main resuelto a mano, sin nada propio fuera del choque (T-872): la vuelta de main revisa lo
+  // resuelto, no el pedido entero
+  const choques = cmp.choqueResuelto || [];
+  const mezcla = [...(cmp.mezclaLimpia || []), ...choques];
   // la misma referencia que el pedido de la vuelta (pipeline-rounds.js): la vuelta sellada la vieron entera sus revisores
   const nSellada = parseInt(String(v.etiqueta || '').replace(/\D/g, ''), 10);
   const vistaEntera = () => Number.isInteger(nSellada) && require('./review-rounds.js').rondaVistaEntera({ stateDir: STATE_DIR, sid: estado.SID, marker, n: nSellada });
@@ -542,8 +545,11 @@ function comprobarLoRevisado(marker, quien) {
     let hechas = iter - 1;
     try { hechas = Math.max(hechas, require('./review-rounds.js').vueltas(marker)); } catch (_e) { /* la etiqueta */ }
     console.error(`marker.js ${quien} BLOQUEADO — después de la última vuelta de revisores (${v.etiqueta}) se trajo main, y la mezcla tocó archivos que la rama también cambia:`);
-    for (const d of mezcla) console.error(`   · ${d.f} (${path.basename(d.repo)})`);
-    console.error('  Lo propio es lo revisado y la mezcla fue limpia, pero la combinación no la vio nadie: pedí la vuelta de main, sólo sobre esos archivos.');
+    const resuelto = (d) => (d.renglones ? `: choque resuelto a mano en los renglones ${d.renglones.map((x) => (x.hasta >= x.desde ? `${x.desde}-${x.hasta}` : `${x.desde} (borrado)`)).join(', ')}` : '');
+    for (const d of mezcla) console.error(`   · ${d.f} (${path.basename(d.repo)})${resuelto(d)}`);
+    console.error(choques.length
+      ? '  Lo propio es lo revisado, y fuera de lo que resolviste a mano es la mezcla con main: pedí la vuelta de main, sólo sobre esos archivos.'
+      : '  Lo propio es lo revisado y la mezcla fue limpia, pero la combinación no la vio nadie: pedí la vuelta de main, sólo sobre esos archivos.');
     console.error('  No cuenta para el tope de vueltas ni pide firma, aunque ya lo hayas pasado:');
     console.error(`     pipeline.js smart-reloop --story ${marker.storyPath || '<historia>'} --repo ${marker.repoPath || '<repo>'} --iter ${hechas + 1} --files ${mezcla.map((d) => citar(path.join(d.repo, d.f))).join(' ')}`);
     process.exit(2);
