@@ -40,6 +40,7 @@ function congelarPase(marker, etiqueta, quien) {
   const ft = require('./frozen-tree.js');
   // el pase mira también el código de los repos hermanos: se sellan con los de la vuelta
   const rutas = ft.reposDelPase({ story: resolveStoryPath(marker.storyPath, marker) || marker.storyPath, repo: marker.repoPath });
+  for (const a of rutas.avisos || []) console.error(`⚠ ${a}`);
   // los controles del commit, en seco y antes de sellar (lib/commit-checks-first.js): si frenan, el pase no se lanza
   const antes = rutas.error || !rutas.repos.length ? { ok: true } : require('./commit-checks-first.js').antesDeRevisar({
     repos: rutas.repos, stateDir: STATE_DIR, sid: estado.SID, quien: 'el pase adversarial', story: resolveStoryPath(marker.storyPath, marker) || marker.storyPath || null,

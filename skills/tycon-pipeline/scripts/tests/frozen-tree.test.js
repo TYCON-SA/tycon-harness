@@ -2195,6 +2195,26 @@ const sinDistinguirMayusculas = (() => {
   return fs.existsSync(path.join(d, 'A'));
 })();
 
+test('Pase_HermanoAusenteQueLaHistoriaNoNombra_AvisaYSigue — un hermano declarado que no está clonado no frena el pase si la historia no lo nombra; si lo nombra, frena (T-837)', () => {
+  // 🔴 rojo si: el congelado frena todo el pase por un repo hermano que no está en la máquina y que la historia no toca.
+  const { front, priv, story } = conHermano();
+  const ausente = path.join(path.dirname(front.repo), 'UtilesAusenteBackend');
+  fs.writeFileSync(path.join(priv.repo, '.tycon', 'advisors.yaml'),
+    `evidence:\n  companion_repos:\n    - ${path.relative(priv.repo, front.repo)}\n    - ${path.relative(priv.repo, ausente)}\n`);
+  const r = ft().reposDelPase({ story, repo: priv.repo });
+  assert.ok(!r.error, `un hermano ausente que la historia no nombra no frena: ${JSON.stringify(r)}`);
+  assert.deepStrictEqual(r.repos, [priv.repo, front.repo]);
+  assert.ok((r.avisos || []).some((a) => /UtilesAusenteBackend/.test(a)), `el ausente se avisa, no se calla: ${JSON.stringify(r.avisos)}`);
+  // la historia que lo nombra (con otras mayúsculas) lo necesita: sin el clon su código no se puede sellar
+  fs.writeFileSync(story, '# historia\n\nfiles_to_modify:\n  - (utilesausentebackend) src/y.cs\n');
+  const nombrado = ft().reposDelPase({ story, repo: priv.repo });
+  assert.ok(nombrado.error, `un hermano ausente que la historia nombra frena: ${JSON.stringify(nombrado)}`);
+  assert.match(nombrado.error, /UtilesAusenteBackend/);
+  // sin historia que leer no hay cómo saber si lo toca: frena como antes
+  const sinHistoria = ft().reposDelPase({ story: path.join(priv.repo, 'specs', 'no-esta.md'), repo: priv.repo });
+  assert.ok(sinHistoria.error, `sin historia, el ausente frena: ${JSON.stringify(sinHistoria)}`);
+});
+
 test('Pase_HermanoSinGit_FallaCerrado — un hermano declarado que está en disco pero no es un repo git frena el congelado y nombra la carpeta', () => {
   // 🔴 rojo si: la carpeta sin git se descarta con un aviso → su código queda sin sello y el cierre no lo mira.
   const { front, priv, story } = conHermano();

@@ -518,19 +518,23 @@ function evidenciaSinHermanos(repo) {
 /**
  * Los repos del pase adversarial: los de la vuelta (la historia y el repo del código) más cada repo hermano declarado
  * (`.tycon/advisors.yaml → evidence.companion_repos`) en el que la historia declara archivos (`touchedRoots`, como el
- * portón de pruebas). `{ repos, hermanos }`
- * o `{ error }`: una configuración que no se deja leer no es «sin hermanos», y un hermano que no se puede sellar tampoco.
+ * portón de pruebas). `{ repos, hermanos, avisos }` (un hermano declarado que no está en disco y que la historia no
+ * nombra se deja afuera con un aviso) o `{ error }`: una configuración que no se deja leer no es «sin hermanos», y un hermano que no se puede sellar tampoco.
  */
 function reposDelPase({ story, repo }) {
   const base = reposDe([story, repo]);
   if (base.error) return base;
+  const avisos = [];
   let hermanos;
   try {
     // un hermano declarado que no está en disco, o un bloque `evidence:` del que no sale ninguno, no se puede sellar
     const { parseEvidenceConfig } = require('./evidence-config.js');
     for (const r of base.repos) {
       const cfg = parseEvidenceConfig(r);
-      if (cfg.missing.length) return { error: `${r} declara repos hermanos que no están en disco: ${cfg.missing.join(', ')}` };
+      // uno que la historia no nombra no tiene código de la corrida que sellar: se avisa y el pase sigue sin él
+      const frenan = cfg.missing.filter((m) => !ausenteQueLaHistoriaNoNombra(m, story));
+      if (frenan.length) return { error: `${r} declara repos hermanos que no están en disco: ${frenan.join(', ')}` };
+      for (const m of cfg.missing) avisos.push(`el repo hermano ${m} que declara ${r} no está en disco y la historia no lo nombra: el pase sigue sin él`);
       if (cfg.blockPresent && !cfg.roots.length && !cfg.fePaths.length && !evidenciaSinHermanos(r)) return { error: `${r} tiene el bloque evidence: y no pude leer de él ningún repo hermano` };
     }
     // sólo los hermanos que la historia toca (con archivos declarados): uno declarado y sin tocar no se sella ni se copia
@@ -547,7 +551,20 @@ function reposDelPase({ story, repo }) {
   }
   const todos = reposDe([...base.repos, ...hermanos]);
   if (todos.error) return todos;
-  return { repos: todos.repos, hermanos: todos.repos.filter((r) => !base.repos.includes(r)) };
+  return { repos: todos.repos, hermanos: todos.repos.filter((r) => !base.repos.includes(r)), avisos };
+}
+
+/**
+ * ¿La historia se deja leer y no nombra en ningún lado al hermano ausente `entrada` (como lo declara la configuración)?
+ * Se busca su nombre en todo el texto, sin mayúsculas: nombrarlo en cualquier lado alcanza para frenar, porque sin el
+ * clon no se puede saber si la corrida lo toca. Sin historia que leer, tampoco: frena.
+ */
+function ausenteQueLaHistoriaNoNombra(entrada, story) {
+  if (!story) return false;
+  let texto;
+  try { texto = fs.readFileSync(story, 'utf8'); } catch (_) { return false; }
+  const nombre = path.basename(String(entrada).replace(/[\\/]+$/, '')).normalize('NFC').toLowerCase();
+  return !!nombre && !texto.normalize('NFC').toLowerCase().includes(nombre);
 }
 
 /**
