@@ -767,8 +767,9 @@ const REPITE_LA_SESION = new Set(['adversarial-skip', 'atdd-skip', 'escape:origi
 
 /**
  * El comando que corre la coordinadora por la sesión de la fila `f`: el pedido entero, cada palabra citada, con `--repo`
- * absoluto contra la carpeta desde la que se pidió y `--for-session` de esa sesión al final. Su forma canónica es la del
- * pedido de la sesión, así que el cuadro y la repetición son del mismo pedido. Sin forma legible, null.
+ * absoluto contra la carpeta desde la que se pidió y `--for-session` de esa sesión al final. Con un `--repo` absoluto en el
+ * pedido, su forma canónica es la del pedido: el cuadro y la repetición son del mismo pedido (uno relativo da otra huella,
+ * porque la forma canónica no lo resuelve). Sin forma legible, null.
  */
 function comandoDelegado(f, casa) {
   let w = null;

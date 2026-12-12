@@ -318,7 +318,7 @@ function adoptarCamino(sid) {
   if (!carril || typeof carril !== 'object') return { codigo: 1, motivo: `el camino corto de ${viejo} está roto` };
   // uno vencido no se revive: adoptarlo le daría un día más a una firma vieja, sin un click nuevo
   // (`readAdhoc` no da el vencido, ni uno sin motivo: los dos son un camino corto que no abre el portón)
-  if (!io.readAdhoc(STATE_DIR, viejo)) return { codigo: 1, motivo: `el camino corto de ${viejo} venció (más de ${STALE_HOURS} h sin tocarse) o no trae motivo: pedí uno nuevo` };
+  if (!io.readAdhoc(STATE_DIR, viejo)) return { codigo: 1, motivo: `el camino corto de ${viejo} venció (lleva horas sin tocarse) o no trae motivo: pedí uno nuevo` };
   const vive = sessionLiveness(viejo);
   if (vive.unknown) return { codigo: 1, motivo: `no pude saber si la sesión ${viejo} sigue viva (${vive.unknown}): no le saco su camino corto` };
   if (vive.alive) return { codigo: 1, motivo: `la sesión ${viejo} está viva (pid ${vive.pid}): que cierre ella su camino corto, o esperá a que termine` };
@@ -348,9 +348,9 @@ function adoptarCamino(sid) {
   return { codigo: 0, carril: nuevo };
 }
 
-/** ¿Hay una conversación de Claude de la sesión `sid` en esta casa (`~/.claude/projects/<carpeta>/<sid>.jsonl`)? */
+/** ¿Hay una conversación de Claude de la sesión `sid` en esta casa (`<carpeta de Claude>/projects/<carpeta>/<sid>.jsonl`)? */
 function conversacionDeClaude(sid) {
-  const raiz = path.join(os.homedir(), '.claude', 'projects');
+  const raiz = path.join(require('./state-dir.js').claudeDir(os.homedir()), 'projects');
   let dirs = [];
   try { dirs = fs.readdirSync(raiz, { withFileTypes: true }); } catch (_) { return false; }
   return dirs.some((d) => d.isDirectory() && fs.existsSync(path.join(raiz, d.name, `${sid}.jsonl`)));
