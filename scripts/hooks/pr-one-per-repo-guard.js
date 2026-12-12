@@ -367,7 +367,7 @@ function nombreDeSesion(sid) {
 /**
  * Lo que la prioridad cambia para un pedido al repo `origen` (la clave de `originOf`; null si no se sabe): `{ espera,
  * linea }`. `espera` es la sesión con prioridad que va primero (`{ nombre, desde }`) si no es ésta: frena aunque nada
- * construya. `linea` es la que suma el freno a una sesión con prioridad que frena una construcción. Anota y borra la
+ * construya. `linea` es la que suma el freno a una sesión con prioridad que frena una construcción. Anota la
  * espera de esta sesión, y descarta las que ya no valen.
  */
 function prioridadDelRepo(origen, construye) {
@@ -422,7 +422,6 @@ function prioridadDelRepo(origen, construye) {
   const linea = yo && construye ? `tu tarea tiene prioridad (modo ${String(yo.nombre || yo.modo).slice(0, 40)}): reintentá cuando termine esa construcción; mientras tanto este freno no deja abrir otro pedido sin prioridad en este repo` : null;
   if (antes) return { espera: { nombre: nombreDeSesion(antes.sid), desde: antes.desde }, linea };
   if (linea) return { espera: null, linea };
-  if (construye === false && mia) { try { fs.rmSync(mia, { force: true }); } catch { /* vence sola a la hora */ } }
   return nada;
 }
 /** El comando pasa y la sesión abre su pedido: sus esperas en esos repos no tienen que frenar a las demás. */
@@ -568,13 +567,13 @@ async function revisarGitHub(pedidos) {
       } catch (e) {
         console.error(`[pr-uno-por-repo] no pude consultar los pull requests de ${p.donde} (${String((e && e.message) || e).slice(0, 80)}). No bloqueo, pero NO verifiqué.`);
         noPudeMirar = true;
-        const pr = prioridadDelRepo(origenDe(p.repo), null);
+        const pr = prioridadDelRepo(origenDe(p.repo), false);
         if (pr.espera) bloqueos.push({ donde: p.donde, enCurso: [], espera: pr.espera });
         continue;
       }
       const { enCurso, sinMirar } = revisar(abiertos, org, p.rama);
       if (sinMirar) noPudeMirar = true;
-      const pr = prioridadDelRepo(origenDe(p.repo), construye(enCurso, sinMirar));
+      const pr = prioridadDelRepo(origenDe(p.repo), enCurso.length > 0);
       if (enCurso.length || pr.espera) bloqueos.push({ donde: p.donde, enCurso, ...pr });
       continue;
     }
@@ -583,7 +582,7 @@ async function revisarGitHub(pedidos) {
     if (!r.ok) {
       console.error(`[pr-uno-por-repo] no pude consultar los pedidos de ${p.donde} (${String(r.detail).slice(0, 80)}). No bloqueo, pero NO verifiqué.`);
       noPudeMirar = true;
-      const pr = prioridadDelRepo(origenDe(p.repo), null);
+      const pr = prioridadDelRepo(origenDe(p.repo), false);
       if (pr.espera) bloqueos.push({ donde: p.donde, enCurso: [], espera: pr.espera });
       continue;
     }
@@ -594,7 +593,7 @@ async function revisarGitHub(pedidos) {
       noPudeMirar = true;
     }
     const enCurso = otros.filter((x) => x.ciRunning === true).map((x) => ({ pullRequestId: x.number, title: x.title, sourceRefName: `refs/heads/${x.sourceBranch}` }));
-    const pr = prioridadDelRepo(origenDe(p.repo), construye(enCurso, sinVer.length > 0));
+    const pr = prioridadDelRepo(origenDe(p.repo), enCurso.length > 0);
     if (enCurso.length || pr.espera) bloqueos.push({ donde: p.donde, enCurso, ...pr });
   }
   if (bloqueos.length) bloquear(bloqueos);
@@ -637,14 +636,14 @@ for (const segCreate of creates) {
     console.error(`[pr-uno-por-repo] no pude consultar los pull requests de ${donde} (${(e.message || '').slice(0, 80)}). No bloqueo, pero NO verifiqué que no haya otro abierto.`);
     noPudeMirar = true;
     // las esperas con prioridad son archivos locales: se miran igual
-    const pr = prioridadDelRepo(origenDeAz(org, proyecto, repo, evCwd), null);
+    const pr = prioridadDelRepo(origenDeAz(org, proyecto, repo, evCwd), false);
     if (pr.espera) bloqueos.push({ donde, enCurso: [], espera: pr.espera });
     continue;
   }
   const { enCurso, sinMirar } = revisar(abiertos, org, rama, evCwd || process.cwd());
   if (sinMirar) noPudeMirar = true;
   // la espera con prioridad, con la clave del repo; sin reconocerla, el pedido va sin prioridad
-  const pr = prioridadDelRepo(origenDeAz(org, proyecto, repo, evCwd), construye(enCurso, sinMirar));
+  const pr = prioridadDelRepo(origenDeAz(org, proyecto, repo, evCwd), enCurso.length > 0);
   if (enCurso.length || pr.espera) bloqueos.push({ donde, enCurso, ...pr });
 }
 if (!bloqueos.length) {
@@ -657,9 +656,6 @@ if (!bloqueos.length) {
 }
 bloquear(bloqueos);
 }
-
-/** ¿Algo construye en el repo? true, false, o null si quedó algún pedido sin mirar y ninguno de los mirados construye. */
-function construye(enCurso, sinMirar) { return enCurso.length > 0 || (sinMirar ? null : false); }
 
 /** De los pedidos abiertos de otra rama: `{ enCurso, sinMirar }`, los que construyen y si alguno quedó sin mirar. */
 function revisar(abiertos, org, rama, cwd) {

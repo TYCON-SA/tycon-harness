@@ -25,6 +25,7 @@ cat > "$TMP/bin/az" <<'AZ'
 # dos respuestas: la lista de pull requests, y el estado de la politica de cada uno. Como el az de verdad, rechaza una
 # organizacion que no es una direccion
 case " $* " in *" --org http"*) ;; *" --org "*) echo "--organization must be specified" >&2; exit 1;; esac
+[ -n "${AZ_REPO_LIBRE:-}" ] && case " $* " in *" list "*" --repository ${AZ_REPO_LIBRE} "*) echo "[]"; exit 0;; esac
 for a in "$@"; do [ "$a" = "policy" ] && [ -n "${AZ_POLICY_FALLA:-}" ] && exit 1; [ "$a" = "policy" ] && { [ -f "$AZ_POLICY" ] && cat "$AZ_POLICY"; exit "${AZ_EXIT:-0}"; }; done
 [ -f "$AZ_SALIDA" ] && cat "$AZ_SALIDA"
 exit "${AZ_EXIT:-0}"
@@ -244,6 +245,13 @@ for que in politica lista; do
   [ "$(fake_home_count frenos.jsonl '"veredicto":"paso"')" = "$antes" ] && ok "T808 …y no anota «paso» de lo que no miró (${que})" || no "T808 🔴 anotó «paso» sin haber mirado (${que})"
   rm -f "$ESPERA"
 done
+# dos repos en la línea: el suyo libre y el otro construyendo. El comando se frena, así que la sesión no abrió nada
+# 🔴 Falla con: borrar la espera del repo libre aunque el comando no pase (la sesión pierde su lugar)
+AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio "$FE wt/prio" "$TMP/clon-ses-prio" >/dev/null
+rc=$(AZ_REPO_LIBRE=FrontEnd AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio "$FE wt/prio && az repos pr create --org https://dev.azure.com/acme --project Totora --repository BackEnd --source-branch wt/prio --target-branch main --title t" "$TMP/clon-ses-prio")
+{ [ "$rc" -eq 2 ] && grep -q "Totora/BackEnd YA TIENE" "$TMP/err.txt" && ! grep -q "Totora/FrontEnd YA TIENE" "$TMP/err.txt" && [ -f "$ESPERA" ]; } \
+  && ok "T808 con otro repo de la línea construyendo, conserva su espera en el libre" || no "T808 🔴 el comando se frenó y perdió su espera ($rc): $(ls "$ESPERAS") $(head -c 200 "$TMP/err.txt")"
+rm -f "$ESPERAS"/*-ses-prio.json
 # una de sesión muerta, una de 61 min y una de una sesión sin ficha de prioridad: se descartan al leerlas y no frenan
 sesion912 ses-muerta Muerta "$MUERTO"
 AHORA_ISO="$(node -e 'console.log(new Date().toISOString())')"
