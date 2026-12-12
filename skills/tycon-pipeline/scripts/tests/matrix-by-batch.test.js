@@ -884,6 +884,115 @@ test('T1 TandaFutura_ArchivoSinCrear_NoAnulaLosHumos @story-8.267 @ac-8 @ac-9 �
   assert.ok(JSON.parse(todas.stdout).warnings.some((w) => /No pude leer src\/futuro\.js/.test(w)), todas.stdout);
 });
 
+// Una tarea de la tanda medida escribe la ruta de otro archivo con el mismo nombre (`lib/futuro.js`, commiteado y no
+// declarado); el único declarado con ese nombre es src/futuro.js, de otra tanda y sin crear. Lo escrito nombra esa otra
+// ruta: no ata src/futuro.js a la tanda medida, y su evidencia cuenta. La ruta propia, o el nombre a secas, sí atan.
+test('NombreConRutaDeOtroArchivo_NoAtaALaTandaMedida — `lib/futuro.js` en la tarea de A no ata el src/futuro.js sin crear de B', () => {
+  const E = entorno();
+  const conTarea = (tarea) => historia({ archivos: ['  - src/futuro.js  # tanda B'] })
+    .replace('    acs: [1]', '    acs: [1]\n    tasks_pending: [1]')
+    .replace('## Acceptance Criteria', `## Tasks\n\n- [ ] Task 1: ${tarea} (AC: 1)\n\n## Acceptance Criteria`);
+  fs.mkdirSync(path.join(E.repo, 'lib'));
+  fs.writeFileSync(path.join(E.repo, 'lib', 'futuro.js'), 'module.exports = 0;\n');
+  fs.writeFileSync(E.story, conTarea('confirmar contra main la forma de `lib/futuro.js`'));
+  E.git('add', '.');
+  E.git('commit', '-qm', 'el homónimo en lib/ y la historia');
+  E.humo([1]);
+  const matriz = () => JSON.parse(E.correr('runtime-matrix.js', ['--story', E.story, '--no-write', '--batch', A, '--code-repo', E.repo, '--json'], 's-nombre').stdout);
+  const m = matriz();
+  assert.ok(!(m.warnings || []).some((w) => /No pude leer src\/futuro\.js/.test(w)), JSON.stringify(m.warnings));
+  assert.strictEqual(m.perAc[1].verdict, 'RUNTIME', JSON.stringify(m.perAc[1]));
+  // la ruta propia, una cola suya o el nombre a secas lo atan a A: es código de lo medido y, sin crear, anula
+  for (const tarea of ['crear `src/futuro.js`', 'crear `./src/futuro.js`', 'confirmar la forma de `futuro.js`']) {
+    fs.writeFileSync(E.story, conTarea(tarea));
+    assert.ok(matriz().warnings.some((w) => /No pude leer src\/futuro\.js/.test(w)), tarea);
+  }
+});
+
+// Lo que cambió la ejecución de A y la historia ata sólo a B devuelve los criterios de B. Una tarea de A que escribe la
+// ruta de otro archivo con el mismo nombre (`lib/b.js`) no lo hace de A: B vuelve. Con la ruta propia, es de las dos y no.
+test('CambioDeLaEjecucion_RutaDeOtroArchivo_DevuelveLaOtraTanda — `lib/b.js` en la tarea de A no frena la vuelta de B', () => {
+  const E = entorno();
+  const conTarea = (tarea) => historia({ archivos: ['  - src/b.js  # tanda B'] })
+    .replace('    acs: [1]', '    acs: [1]\n    tasks_pending: [1]')
+    .replace('## Acceptance Criteria', `## Tasks\n\n- [ ] Task 1: ${tarea} (AC: 1)\n\n## Acceptance Criteria`);
+  fs.mkdirSync(path.join(E.repo, 'lib'));
+  fs.writeFileSync(path.join(E.repo, 'lib', 'b.js'), 'module.exports = 0;\n');
+  fs.writeFileSync(path.join(E.repo, 'src', 'b.js'), 'module.exports = 2;\n');
+  fs.writeFileSync(E.story, conTarea('confirmar la forma de `lib/b.js`'));
+  E.git('add', '.');
+  E.git('commit', '-qm', 'el código de B y su homónimo');
+  E.humo([1]);
+  // la ejecución de A cambia src/b.js
+  fs.writeFileSync(path.join(E.repo, 'src', 'b.js'), 'module.exports = 3;\n');
+  const medidas = () => JSON.parse(E.correr('runtime-matrix.js', ['--story', E.story, '--no-write', '--batch', A, '--code-repo', E.repo, '--json'], 's-vuelve').stdout).measuredBatches || [];
+  assert.ok(medidas().includes(B), 'la ruta de otro archivo no hace a src/b.js de A: B vuelve');
+  fs.writeFileSync(E.story, conTarea('ajustar también `src/b.js`'));
+  assert.ok(!medidas().includes(B), 'con la ruta propia, src/b.js es también de A: B no vuelve');
+});
+
+// Lo mismo con una fila de la tabla de pruebas de la tanda medida: si nombra la ruta de otro archivo con el mismo nombre,
+// src/b.js no es compartido y B vuelve; si nombra src/b.js, es compartido y B no vuelve.
+test('CambioDeLaEjecucion_FilaConRutaDeOtroArchivo_DevuelveLaOtraTanda', () => {
+  const E = entorno();
+  const conFila = (fila) => historia({ archivos: ['  - src/b.js  # tanda B'] }).replace('| T1 | `a.caso1` |', `| T1 | ${fila} |`);
+  fs.mkdirSync(path.join(E.repo, 'lib'));
+  fs.writeFileSync(path.join(E.repo, 'lib', 'b.js'), 'module.exports = 0;\n');
+  fs.writeFileSync(path.join(E.repo, 'src', 'b.js'), 'module.exports = 2;\n');
+  fs.writeFileSync(E.story, conFila('lee `lib/b.js`'));
+  E.git('add', '.');
+  E.git('commit', '-qm', 'el código de B y su homónimo');
+  E.humo([1]);
+  fs.writeFileSync(path.join(E.repo, 'src', 'b.js'), 'module.exports = 3;\n');
+  const medidas = () => JSON.parse(E.correr('runtime-matrix.js', ['--story', E.story, '--no-write', '--batch', A, '--code-repo', E.repo, '--json'], 's-fila').stdout).measuredBatches || [];
+  assert.ok(medidas().includes(B), 'la fila nombra otro archivo: B vuelve');
+  fs.writeFileSync(E.story, conFila('lee `src/b.js`'));
+  assert.ok(!medidas().includes(B), 'la fila nombra el archivo: es compartido, B no vuelve');
+});
+
+test('TandasQueNombran_RutaEscrita — una ruta escrita nombra esa ruta; la propia, su cola o la de arriba atan, otra no', () => {
+  const scope = require(path.join(SCRIPTS, 'lib', 'batch-scope.js'));
+  const texto = (tarea, fila = '') => ['---', 'story: "9.9"', 'files_to_modify:', '  - scripts/site/tabs/w.js  # tanda B', 'pipelines:',
+    `  - name: ${A}`, '    status: pending', '    tasks_pending: [1]', '    tests_pending: ["T1"]', `  - name: ${B}`, '    status: pending',
+    '---', '', '### Tests', '', '| ID | Test |', '|---|---|', `| T1 | ${fila} |`, '', '## Tasks', '', `- [ ] Task 1: ${tarea}`, ''].join('\n');
+  const nombres = (t, f) => scope.tandasQueNombran(texto(t, f), 'scripts/site/tabs/w.js').map((x) => x.name).sort();
+  // la ruta de otro archivo con el mismo nombre: no ata
+  assert.deepStrictEqual(nombres('leer `scripts/lib/w.js`'), [B]);
+  assert.deepStrictEqual(nombres('leer lib/w.js y otras'), [B]);
+  assert.deepStrictEqual(nombres('nada', 'lee `scripts/lib/w.js`'), [B], 'una fila de pruebas, igual');
+  // la propia, con `./`, una cola suya, desde la carpeta de arriba o el nombre solo: atan
+  for (const t of ['crear `scripts/site/tabs/w.js`', 'crear `./scripts/site/tabs/w.js`', 'crear `tabs/w.js`', 'en `tycon-harness/scripts/site/tabs/w.js`', 'crear `w.js`']) {
+    assert.deepStrictEqual(nombres(t), [A, B], t);
+  }
+  // una mención ajena y otra propia en el mismo texto: ata
+  assert.deepStrictEqual(nombres('leer `scripts/lib/w.js` y crear `tabs/w.js`'), [A, B]);
+  assert.deepStrictEqual(nombres('nada', 'lee `tabs/w.js`'), [A, B]);
+  // la propia con `../`, `./`, comodín, elipsis, en negrita o entre comillas latinas: ata
+  for (const t of ['ver `../tabs/w.js`', 'ver `./tabs/w.js`', 'todos los `**/w.js`', 'en `scripts/.../tabs/w.js`',
+    'en `scripts/*/tabs/w.js`', 'crear **tabs/w.js**', 'crear «tabs/w.js»', 'crear “tabs/w.js”', 'crear ‘tabs/w.js’',
+    '¿tabs/w.js?', '¡tabs/w.js!', 'crear `Scripts/Site/Tabs/w.js`']) {
+    assert.deepStrictEqual(nombres(t), [A, B], t);
+  }
+  // un comodín o una cita no hacen propia una ruta ajena
+  for (const t of ['todos los `**/lib/w.js`', 'en `packages/*/lib/w.js`', 'leer “scripts/lib/w.js”', 'leer **scripts/lib/w.js**']) {
+    assert.deepStrictEqual(nombres(t), [B], t);
+  }
+  // una ruta absoluta, desde la casa, una variable o un disco suele ser la copia instalada: vale como el nombre a secas
+  for (const t of ['copiar a `/opt/tycon/w.js`', 'leer `~/.tycon/state/w.js`', 'en `$HOME/x/w.js`', 'en `%APPDATA%/x/w.js`',
+    'en `C:/x/w.js`', 'copiar a **/opt/tycon/w.js**']) assert.deepStrictEqual(nombres(t), [A, B], t);
+  // una carpeta ajena con guion o con otro prefijo no es la propia
+  assert.deepStrictEqual(nombres('leer `my-site/tabs/w.js`'), [B]);
+  // la ruta declarada escrita entera ata aunque una carpeta lleve `@`, acento o una barra final
+  const otra = (rel, tarea) => scope.tandasQueNombran(['---', 'story: "9.9"', 'files_to_modify:', `  - ${rel}  # tanda B`, 'pipelines:',
+    `  - name: ${A}`, '    status: pending', '    tasks_pending: [1]', `  - name: ${B}`, '    status: pending',
+    '---', '', '## Tasks', '', `- [ ] Task 1: ${tarea}`, ''].join('\n'), rel).map((x) => x.name).sort();
+  assert.deepStrictEqual(otra('app/@modal/page.tsx', 'crear `app/@modal/page.tsx`'), [A, B]);
+  assert.deepStrictEqual(otra('app/@modal/page.tsx', 'leer `app/@otro/page.tsx`'), [B]);
+  assert.deepStrictEqual(otra('docs/diseño/plan.md', 'escribir `docs/diseño/plan.md`'), [A, B]);
+  assert.deepStrictEqual(otra('src/db/', 'migrar `src/db/`'), [A, B]);
+  assert.deepStrictEqual(otra('src/db/', 'leer `otra/db/`'), [B]);
+});
+
 // ── 8.245: una tanda bloqueada no vuelve por un archivo que comparte ─────────────────────────────────────────────────
 
 test('T7 TandaBloqueada_ArchivoCompartido_NoVuelve_SuPantallaSi @story-8.245 @ac-7 — vuelve la hecha; la bloqueada, sólo por un archivo que nombra sólo ella', () => {
