@@ -18,6 +18,7 @@
 //
 // Sin registro, o sin fallas en las últimas 24 horas, no dice nada. Si el registro existe y no se puede leer, lo dice.
 // Nunca frena: sale 0 siempre.
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

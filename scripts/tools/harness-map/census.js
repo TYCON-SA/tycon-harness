@@ -56,6 +56,7 @@
  * Casos: scripts/tests/harness-map-census.test.sh (C-08 a C-12 son los del tipo)
  */
 'use strict';
+try { require('../../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

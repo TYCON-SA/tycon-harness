@@ -61,6 +61,35 @@
           }
         },
         {
+          "id": "block-heredoc-cerrado-antes-de-tiempo",
+          "type": "must-block",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "cat > casos.txt <<'EOF'\ncat <<EOF\nhola\nEOF\necho corre\nEOF"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "CMD-C2"
+            ]
+          }
+        },
+        {
+          "id": "pasa-heredoc-bien-cerrado-y-un-comando-despues",
+          "type": "must-not-block",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "cat > notas.txt <<'EOF'\nhola\nEOF\nwc -l notas.txt"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
           "id": "pasa-varios-renglones-sin-retorno-de-carro",
           "type": "must-not-block",
           "stdin": {

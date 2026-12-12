@@ -17,6 +17,7 @@ const HOOK = path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js');
 const FAKE_AZ = path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-az.sh');
 const FAKE_GH = path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-gh.js');
 const { stateDir } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+const { labHouse } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
 const HARNESS_URL = 'https://dev.azure.com/acme/Harness/_git/harness';
 const HACE_61 = () => new Date(Date.now() - 61 * 60000).toISOString();
 
@@ -810,7 +811,9 @@ const listo = (n, o = {}) => verde(n, {
 });
 const leidasDe = (...prs) => ({ 'acme/harness': { ok: true, value: prs } });
 // T-529: el re-encolado pide saber quién es del equipo (el autor de `verde` es `quien`) y una punta que sea un commit
-const reenc = (repos, leidas, intentos, ahora = Date.now()) => SPN().paraReencolar(repos, leidas, intentos, ahora, { equipo: { cuentas: ['quien'] } });
+// T-1002: el re-encolado pide además la lista de hallazgos de calidad de main; estas pruebas la dan en cero
+const EN_CERO = { 'acme/harness': { ok: true, value: [] }, 'acme/otro': { ok: true, value: [] } };
+const reenc = (repos, leidas, intentos, ahora = Date.now()) => SPN().paraReencolar(repos, leidas, intentos, ahora, { equipo: { cuentas: ['quien'] }, calidad: EN_CERO });
 const PUNTA = (n) => String(n).padStart(40, 'c');
 
 test('Requeue_DroppedThenPushed_OncePerHead — se cayó, se empujó y quedó listo: se re-encola una vez por punta', () => {
@@ -1021,7 +1024,7 @@ test('Requeue_FailsClosedOnItsRecord — con los intentos ilegibles no re-encola
   const run = () => { llamadas += 1; return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; };
   // ilegible: nada
   fs.writeFileSync(path.join(dir, 'requeued-prs.json'), '{roto');
-  SPN().reencolarLosListos(dir, [ghRepo], leidas, Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo: { cuentas: ['quien'] } });
+  SPN().reencolarLosListos(dir, [ghRepo], leidas, Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo: { cuentas: ['quien'] }, calidad: EN_CERO });
   assert.strictEqual(llamadas, 0, 'ilegible no es «nunca se intentó»');
   assert.strictEqual(fs.readFileSync(path.join(dir, 'requeued-prs.json'), 'utf8'), '{roto', 'y no lo pisa');
   // sin poder escribir el intento: tampoco llama
@@ -1029,13 +1032,13 @@ test('Requeue_FailsClosedOnItsRecord — con los intentos ilegibles no re-encola
   fs.chmodSync(soloLectura, 0o500);
   try {
     if (process.platform !== 'win32' && process.getuid?.() !== 0) {
-      SPN().reencolarLosListos(soloLectura, [ghRepo], leidas, Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo: { cuentas: ['quien'] } });
+      SPN().reencolarLosListos(soloLectura, [ghRepo], leidas, Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo: { cuentas: ['quien'] }, calidad: EN_CERO });
       assert.strictEqual(llamadas, 0, 'sin anotar el intento, no se encola');
     }
   } finally { fs.chmodSync(soloLectura, 0o700); }
   // legible: llama una vez y anota
   const bien = tmp('spn-ok-');
-  SPN().reencolarLosListos(bien, [ghRepo], leidas, Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo: { cuentas: ['quien'] } });
+  SPN().reencolarLosListos(bien, [ghRepo], leidas, Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo: { cuentas: ['quien'] }, calidad: EN_CERO });
   assert.strictEqual(llamadas, 1);
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(bien, 'requeued-prs.json'), 'utf8'))['acme/harness#1039'].ok, true);
 });
@@ -1498,13 +1501,13 @@ const OID = (n) => String(n).padStart(40, 'c');
 const equipo = { cuentas: ['quien'] };
 
 test('Requeue_NeverForOutsideAuthorOrFork @T-529 — de afuera o desde un fork no se re-encola, y se dice por qué', () => {
-  const deAfuera = SPN().paraReencolar([ghRepo], leidasDe(listo(41, { author: 'externo' })), {}, Date.now(), { equipo });
+  const deAfuera = SPN().paraReencolar([ghRepo], leidasDe(listo(41, { author: 'externo' })), {}, Date.now(), { equipo, calidad: EN_CERO });
   assert.deepStrictEqual(deAfuera.encolar, [], 'autor de afuera: no se encola');
   assert.match(deAfuera.esperan[0].linea, /pedido 41 .*no lo re-encolo porque es de externo, de afuera del equipo/);
-  const fork = SPN().paraReencolar([ghRepo], leidasDe(listo(42, { fromFork: true })), {}, Date.now(), { equipo });
+  const fork = SPN().paraReencolar([ghRepo], leidasDe(listo(42, { fromFork: true })), {}, Date.now(), { equipo, calidad: EN_CERO });
   assert.deepStrictEqual(fork.encolar, [], 'desde un fork: no se encola aunque el autor figure en el equipo');
   assert.match(fork.esperan[0].linea, /pedido 42 .*viene de una copia ajena del repo/);
-  const propio = SPN().paraReencolar([ghRepo], leidasDe(listo(43, { fromFork: false })), {}, Date.now(), { equipo });
+  const propio = SPN().paraReencolar([ghRepo], leidasDe(listo(43, { fromFork: false })), {}, Date.now(), { equipo, calidad: EN_CERO });
   assert.deepStrictEqual(propio.encolar.map((e) => e.number), [43], 'del equipo y del repo: sí');
 });
 
@@ -1529,9 +1532,9 @@ test('Requeue_Background_SkipsOutsideAuthor @T-529 — la lectura de fondo no ll
   const dir = tmp('spn-529-');
   let llamadas = 0;
   const run = () => { llamadas += 1; return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; };
-  SPN().reencolarLosListos(dir, [ghRepo], leidasDe(listo(47, { author: 'externo', sourceCommit: OID(47) })), Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo });
+  SPN().reencolarLosListos(dir, [ghRepo], leidasDe(listo(47, { author: 'externo', sourceCommit: OID(47) })), Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo, calidad: EN_CERO });
   assert.strictEqual(llamadas, 0);
-  SPN().reencolarLosListos(dir, [ghRepo], leidasDe(listo(48, { sourceCommit: OID(48) })), Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo });
+  SPN().reencolarLosListos(dir, [ghRepo], leidasDe(listo(48, { sourceCommit: OID(48) })), Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo, calidad: EN_CERO });
   assert.strictEqual(llamadas, 1, 'el del equipo sí');
 });
 
@@ -1623,14 +1626,14 @@ test('T19 StuckPr_ConPrioridad_RetieneLosDemas @story-9.12 @ac-19', () => {
   const leidas = (prio) => ({ 'acme/harness': { ok: true, value: [prio, listo(1039, { sourceCommit: OID(1039) })] }, 'acme/otro': { ok: true, value: [listo(1040, { sourceCommit: OID(1040) })] } });
   // afuera de la cola: el del mismo repo no se re-encola, el del otro repo sí
   const a = llamadasDe();
-  SPN().reencolarLosListos(dir, repos, leidas(conPrio()), ahora, { run: a.run, env: {}, equipo, home: w.home });
+  SPN().reencolarLosListos(dir, repos, leidas(conPrio()), ahora, { run: a.run, env: {}, equipo, home: w.home, calidad: EN_CERO });
   assert.ok(a.calls.some((c) => c.includes('PR_kw1040')), a.calls.join('\n'));
   assert.ok(!a.calls.some((c) => c.includes('PR_kw1039')), 'el del mismo repo espera al de prioridad');
-  const esperan = SPN().paraReencolar(repos, leidas(conPrio()), {}, ahora, { equipo, retenidos: SPN().retencion({ dir, casa: w.home, repos, leidas: leidas(conPrio()), ahora }).porRepo }).esperan;
+  const esperan = SPN().paraReencolar(repos, leidas(conPrio()), {}, ahora, { equipo, calidad: EN_CERO, retenidos: SPN().retencion({ dir, casa: w.home, repos, leidas: leidas(conPrio()), ahora }).porRepo }).esperan;
   assert.match(esperan.find((e) => /pedido 1039 /.test(e.linea)).linea, /esperá: primero el pedido 900 \(prioridad, modo Urgencia\); encolalo después/);
   // con el de prioridad adentro de la cola, todo como hoy
   const b = llamadasDe();
-  SPN().reencolarLosListos(dir, repos, leidas(conPrio({ inQueue: true })), ahora + 60000, { run: b.run, env: {}, equipo, home: w.home });
+  SPN().reencolarLosListos(dir, repos, leidas(conPrio({ inQueue: true })), ahora + 60000, { run: b.run, env: {}, equipo, home: w.home, calidad: EN_CERO });
   assert.ok(b.calls.some((c) => c.includes('PR_kw1039')), b.calls.join('\n'));
 });
 
@@ -1664,7 +1667,7 @@ test('T25 StuckPr_ConPrioridad_RetencionTermina @story-9.12 @ac-19', () => {
     const dir = stateDir(w.home);
     fs.mkdirSync(dir, { recursive: true });
     const a = llamadasDe();
-    SPN().reencolarLosListos(dir, [ghRepo], { 'acme/harness': { ok: true, value: [prio, listo(1039, { sourceCommit: OID(1039) })] } }, ahora, { run: a.run, env: {}, equipo, home: w.home });
+    SPN().reencolarLosListos(dir, [ghRepo], { 'acme/harness': { ok: true, value: [prio, listo(1039, { sourceCommit: OID(1039) })] } }, ahora, { run: a.run, env: {}, equipo, home: w.home, calidad: EN_CERO });
     assert.ok(a.calls.some((c) => c.includes('PR_kw1039')), `${que}: el del mismo repo vuelve a re-encolarse`);
   }
   // una hora listo sin entrar: se lo vio listo hace 61 min (la lectura de fondo lo anotó) y ya no retiene. La ficha es
@@ -1675,10 +1678,10 @@ test('T25 StuckPr_ConPrioridad_RetencionTermina @story-9.12 @ac-19', () => {
   fs.mkdirSync(dir, { recursive: true });
   const leidas = { 'acme/harness': { ok: true, value: [conPrio(), listo(1039, { sourceCommit: OID(1039) })] } };
   const antes = llamadasDe();
-  SPN().reencolarLosListos(dir, [ghRepo], leidas, ahora - 61 * 60000, { run: antes.run, env: {}, equipo, home: w.home });
+  SPN().reencolarLosListos(dir, [ghRepo], leidas, ahora - 61 * 60000, { run: antes.run, env: {}, equipo, home: w.home, calidad: EN_CERO });
   assert.deepStrictEqual(antes.calls, [], 'recién visto listo: retiene');
   const despues = llamadasDe();
-  SPN().reencolarLosListos(dir, [ghRepo], leidas, ahora, { run: despues.run, env: {}, equipo, home: w.home });
+  SPN().reencolarLosListos(dir, [ghRepo], leidas, ahora, { run: despues.run, env: {}, equipo, home: w.home, calidad: EN_CERO });
   assert.ok(despues.calls.some((c) => c.includes('PR_kw1039')), 'a la hora: el del mismo repo se re-encola');
   fotoDeLaCoordinadora(w, leidas, 1, ahora);
   const r = SPN().coordinatorLines({ home: w.home, tree: w.tree, now: ahora, enLaCola: () => null });
@@ -1758,7 +1761,7 @@ test('T20 StuckPr_ConPrioridad_NoSacaDeLaCola @story-9.12 @ac-20', () => {
   const ahora = Date.now();
   const leidas = { 'acme/harness': { ok: true, value: [conPrio(), listo(1039, { sourceCommit: OID(1039), inQueue: true })] } };
   const a = llamadasDe();
-  SPN().reencolarLosListos(dir, [ghRepo], leidas, ahora, { run: a.run, env: {}, equipo, home: w.home });
+  SPN().reencolarLosListos(dir, [ghRepo], leidas, ahora, { run: a.run, env: {}, equipo, home: w.home, calidad: EN_CERO });
   assert.ok(!a.calls.some((c) => /dequeue|PR_kw1039/i.test(c)), a.calls.join('\n'));
   fotoDeLaCoordinadora(w, leidas, 1, ahora);
   const r = SPN().coordinatorLines({ home: w.home, tree: w.tree, now: ahora, enLaCola: () => null });
@@ -1811,4 +1814,93 @@ test('GreenIdle_SoloDeEstaMaquina_YEsperaAProposito (T-805)', () => {
   // una espera escrita a mano con un plazo de más de un día no calla
   fs.writeFileSync(path.join(casa, 'ready-pr-holds.json'), JSON.stringify({ [k]: { motivo: 'a mano', at: new Date(ahora).toISOString(), hasta: '2099-01-01T00:00:00Z' } }));
   assert.deepStrictEqual(SPN().leerEsperas(casa, ahora), {}, 'plazo de más de un día escrito a mano');
+});
+
+// ── T-1002: con hallazgos de calidad abiertos en main, el re-encolado de fondo no encola ──────────────────────────────────
+// El 12/12, con #1039 y #1040 abiertos en main, la lectura de fondo del cuidador re-encoló sola el #2688. La regla dice que
+// un hallazgo abierto en main se arregla con un pedido antes de encolar el siguiente. La lista que no se puede leer es
+// «no sé», nunca «cero». 🔴 Falla con: re-encolar sin mirar `quality-findings.list` de la rama principal.
+const HALLAZGO = { number: 1040, rule: 'js/unused-local-variable', severity: 'note', path: 'scripts/tests/owner-window.test.js', line: 12, createdAt: '2026-12-12T14:30:00Z' };
+const calidadDe = (respuesta) => ({ 'acme/harness': respuesta });
+const conCalidad = (calidad, n = 60) => SPN().paraReencolar([ghRepo], leidasDe(listo(n, { sourceCommit: OID(n) })), {}, Date.now(), { equipo, calidad });
+
+test('Requeue_QualityFindingsOpenInMain_NotQueued @T-1002 — con un hallazgo de calidad abierto en main no se re-encola, y se dice por qué', () => {
+  const abierto = conCalidad(calidadDe({ ok: true, value: [{ ...HALLAZGO, number: 1039, createdAt: '2026-12-12T14:00:00Z' }, HALLAZGO] }));
+  assert.deepStrictEqual(abierto.encolar, [], 'con hallazgos abiertos, no se encola');
+  assert.strictEqual(abierto.esperan.length, 1, JSON.stringify(abierto.esperan));
+  assert.match(abierto.esperan[0].linea, /pedido 60 .*no lo re-encolo porque main de harness tiene 2 hallazgos de calidad abiertos .*#1040 js\/unused-local-variable.*se arregla con un pedido/);
+  assert.deepStrictEqual(conCalidad(calidadDe({ ok: true, value: [] })).encolar.map((e) => e.number), [60], 'main en cero: sí');
+  assert.deepStrictEqual(conCalidad(calidadDe({ ok: false, reason: 'no_soportado', detail: 'el repo no tiene la calidad de código prendida' })).encolar.map((e) => e.number), [60],
+    'sin la calidad prendida no hay nada que mirar');
+});
+
+test('Requeue_QualityUnreadable_IsUnknownNotZero @T-1002 — la lista que no se pudo leer es «no sé»: no se re-encola', () => {
+  const casos = {
+    'sin lectura': undefined,
+    'sin el repo en la lectura': {},
+    'la lectura falló': calidadDe({ ok: false, reason: 'red', detail: 'HTTP 502' }),
+    'sin credencial': calidadDe({ ok: false, reason: 'sin_credencial', detail: 'gh no tiene sesión' }),
+    'una respuesta sin lista': calidadDe({ ok: true, value: 'x' }),
+  };
+  for (const [caso, calidad] of Object.entries(casos)) {
+    const r = conCalidad(calidad);
+    assert.deepStrictEqual(r.encolar, [], `${caso}: no se encola`);
+    assert.match((r.esperan[0] || {}).linea || '', /no lo re-encolo porque no sé si main de harness tiene hallazgos de calidad abiertos/, caso);
+  }
+});
+
+test('Requeue_Background_QualityChecked @T-1002 — la lectura de fondo no llama a GitHub con hallazgos abiertos o sin saber', () => {
+  const casa = labHouse('t1002');
+  const ahora = Date.parse('2026-12-12T15:00:00Z');
+  let llamadas = 0;
+  const run = () => { llamadas += 1; return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; };
+  const leidas = (n) => leidasDe(listo(n, { sourceCommit: OID(n) }));
+  const opciones = (o) => ({ run, env: {}, equipo, home: casa, ...o });
+  const dirDe = (nombre) => { const d = path.join(casa, nombre); fs.mkdirSync(d); return d; };
+  SPN().reencolarLosListos(dirDe('abiertos'), [ghRepo], leidas(61), ahora, opciones({ calidad: calidadDe({ ok: true, value: [HALLAZGO] }) }));
+  assert.strictEqual(llamadas, 0, 'con hallazgos abiertos en main');
+  SPN().reencolarLosListos(dirDe('fallo'), [ghRepo], leidas(62), ahora, opciones({ calidad: calidadDe({ ok: false, reason: 'red', detail: 'x' }) }));
+  assert.strictEqual(llamadas, 0, 'con la lista ilegible');
+  // sin lectura propia, la foto de las alertas de main: sin foto, no se sabe
+  SPN().reencolarLosListos(dirDe('sin-foto'), [ghRepo], leidas(63), ahora, opciones());
+  assert.strictEqual(llamadas, 0, 'sin foto de la calidad de main');
+  const conFoto = dirDe('con-foto');
+  fs.writeFileSync(path.join(conFoto, 'main-security-alerts.json'), JSON.stringify({ at: new Date(ahora - 60000).toISOString(), lecturas: {}, calidad: calidadDe({ ok: true, value: [] }) }));
+  SPN().reencolarLosListos(conFoto, [ghRepo], leidas(64), ahora, opciones());
+  assert.strictEqual(llamadas, 1, 'con la foto de hoy y main en cero, sí');
+  SPN().reencolarLosListos(dirDe('cero'), [ghRepo], leidas(65), ahora, opciones({ calidad: calidadDe({ ok: true, value: [] }) }));
+  assert.strictEqual(llamadas, 2, 'con main en cero, sí');
+  // una foto en cero de hace más de un día, o una de antes de que se leyera la calidad, tampoco dicen «cero»
+  const vieja = dirDe('foto-vieja');
+  fs.writeFileSync(path.join(vieja, 'main-security-alerts.json'), JSON.stringify({ at: new Date(ahora - 25 * 3600000).toISOString(), lecturas: {}, calidad: calidadDe({ ok: true, value: [] }) }));
+  SPN().reencolarLosListos(vieja, [ghRepo], leidas(66), ahora, opciones());
+  assert.strictEqual(llamadas, 2, 'foto de más de un día');
+  const sinCalidad = dirDe('foto-sin-calidad');
+  fs.writeFileSync(path.join(sinCalidad, 'main-security-alerts.json'), JSON.stringify({ at: new Date(ahora - 60000).toISOString(), lecturas: {} }));
+  SPN().reencolarLosListos(sinCalidad, [ghRepo], leidas(67), ahora, opciones());
+  assert.strictEqual(llamadas, 2, 'foto sin la calidad');
+});
+
+// El camino del 12/12, de punta a punta: la lectura de fondo lee la calidad de main en la misma vuelta (no decide con la
+// foto anterior, aunque diga «cero») y el turno de la coordinadora dice por qué no lo re-encoló.
+test('Requeue_BackgroundRead_QualityOfTheSameRound @T-1002 — con un hallazgo abierto en main la lectura de fondo no encola y la coordinadora se entera', () => {
+  const w = mundo([]);
+  const dir = stateDir(w.home);
+  // la foto anterior decía main en cero
+  fs.writeFileSync(path.join(dir, 'main-security-alerts.json'), JSON.stringify({ at: HACE(5), lecturas: {}, calidad: { 'acme/harness': { ok: true, value: [] } } }));
+  const p = ghPull(1039, { node_id: 'PR_kw1039', ci_state: 'SUCCESS', committed_at: HACE(60),
+    queue_drop: { kind: 'removed', reason: 'failed_checks', at: HACE(30), before_sha: 'cola'.padStart(40, '0'),
+      before_parents: ['main'.padStart(40, '0'), 'vieja'.padStart(40, '0')] } });
+  const hallazgo = { number: 1040, state: 'open', rule: { id: 'js/unused-local-variable', severity: 'note' }, location: { path: 'scripts/tests/owner-window.test.js', start_line: 12 }, created_at: HACE(20) };
+  ponerGh(w, [p], { user: 'quien', code_quality: { 'acme/harness': { findings: [hallazgo] } } });
+  refrescarYa(w);
+  assert.strictEqual(ghEstado(w).enqueue_calls, undefined, 'con un hallazgo abierto en main no se encola');
+  const { lines } = SPN().coordinatorLines({ home: w.home, tree: w.tree, now: Date.now() });
+  assert.ok(lines.some((l) => /pedido 1039 \(harness\) quedó fuera de la cola .*no lo re-encolo porque main de harness tiene 1 hallazgo de calidad abierto \(el más nuevo, #1040 js\/unused-local-variable\)/.test(l)), lines.join('\n'));
+  // se arregla en main: la vuelta siguiente lo encola, y el aviso ya no dice que espera
+  ponerGh(w, [p], { user: 'quien', code_quality: { 'acme/harness': { findings: [{ ...hallazgo, state: 'fixed' }] } } });
+  refrescarYa(w);
+  assert.strictEqual(ghEstado(w).enqueue_calls, 1, 'con main en cero, sí');
+  const despues = SPN().coordinatorLines({ home: w.home, tree: w.tree, now: Date.now() }).lines;
+  assert.ok(!despues.some((l) => /no lo re-encolo porque main de harness/.test(l)), despues.join('\n'));
 });

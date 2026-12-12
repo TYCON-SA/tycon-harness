@@ -90,9 +90,11 @@ const rutaDelLaboratorio = () => path.join(SCRIPTS_DIR, 'hunter-lab.js').replace
 /**
  * `freeze-adversarial --adhoc`: los args del pase de un camino corto firmado: `{ repos: [{ repo, base }], laboratorio,
  * huella_del_carril }`. No congela ni sella: la huella de los archivos de código del carril hace las veces del sello, y
- * con ella se junta la repetición de una lente. Anota en el carril cuándo se lanzó (`paseLanzado`): lo que un cazador dejó
- * antes, de un pase sobre otro código, no cuenta. Pedido otra vez sobre el mismo cambio (para repetir una lente) conserva
- * la hora: lo que midieron las demás sigue valiendo.
+ * con ella se junta la repetición de una lente. Anota en el carril cuándo se lanzó y sobre qué (`paseLanzado`: la hora y
+ * la constancia del carril, huella y sello): lo que un cazador dejó antes, de un pase sobre otro código, no cuenta.
+ * Pedido otra vez sobre el mismo cambio (para repetir una lente) conserva la hora y devuelve la huella y las bases del lanzamiento:
+ * lo que midieron las demás sigue valiendo. «El mismo cambio» es el que la constancia del lanzamiento sigue cubriendo
+ * (`constanciaVigente`): un comentario, una prueba o main juntado limpio no tiran el pase en vuelo (T-947).
  */
 function argsDelPaseDelCarril(marker) {
   const salir = (t) => { console.error(`marker.js freeze-adversarial --adhoc: ${t}`); process.exit(2); };
@@ -106,8 +108,25 @@ function argsDelPaseDelCarril(marker) {
   const ft = require('./frozen-tree.js');
   const { raizDe } = require('./adhoc-list.js');
   const raices = [...new Set([...(a.files || []), ...(a.allowedFiles || [])].map(raizDe).filter(Boolean))].sort();
-  io.anotarPaseLanzado(STATE_DIR, estado.SID, huella, nowIso());
-  process.stdout.write(JSON.stringify({ repos: raices.map((repo) => ({ repo, ...ft.baseDelPase(repo) })), laboratorio: rutaDelLaboratorio(), huella_del_carril: huella }, null, 2) + '\n');
+  const enVuelo = paseEnVuelo(ab, a, huella);
+  // la base de cada repo también es la del lanzamiento: juntar exige la misma, y traer main y commitearlo la mueve
+  const mismosRepos = (r) => Array.isArray(r) && r.length === raices.length && raices.every((x) => r.some((y) => y && y.repo === x));
+  const repos = enVuelo && mismosRepos(enVuelo.repos) ? enVuelo.repos : raices.map((repo) => ({ repo, ...ft.baseDelPase(repo) }));
+  if (!enVuelo) {
+    const { sello } = ab.constanciaDelCarril(a);
+    io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), paseLanzado: { huella, ...(sello ? { sello } : {}), repos, at: nowIso() } });
+  }
+  process.stdout.write(JSON.stringify({ repos, laboratorio: rutaDelLaboratorio(), huella_del_carril: enVuelo ? enVuelo.huella : huella }, null, 2) + '\n');
+}
+
+/**
+ * El pase lanzado sobre el carril que sigue valiendo para lo de ahora, o null: el mismo cambio (la misma huella), o uno
+ * que su constancia perdona (adhoc-base.js `constanciaVigente`, T-872). `huella`: la de ahora, ya medida.
+ */
+function paseEnVuelo(ab, a, huella) {
+  const p = a && a.paseLanzado;
+  if (!p || typeof p !== 'object' || typeof p.huella !== 'string' || !p.at) return null;
+  return ab.constanciaVigente(p, a, undefined, { huella }) ? p : null;
 }
 
 /** El aviso de lo que las lentes medidas dijeron no cubrir, o null. */
@@ -422,18 +441,23 @@ function anotarPaseDelCarril({ confirmados, marker, flag }) {
   // la del resultado; si no la trae (args armados a mano), la que anotó el lanzamiento en el carril
   const huellaValida = (x) => (typeof x === 'string' && /^[0-9a-f]{16,}$/.test(x) ? x : null);
   const delPase = huellaValida(crudo && crudo.huella_del_carril) || huellaValida(a.paseLanzado && a.paseLanzado.huella);
-  if (confirmados === 0 && delPase && delPase !== huella) {
+  // lo lanzado cubre lo de ahora si lo de después es lo que su constancia perdona (un comentario, una prueba, main juntado
+  // limpio, T-947): la constancia queda con la del lanzamiento, la de lo que miraron los cazadores
+  const enVuelo = confirmados === 0 && delPase && delPase !== huella ? paseEnVuelo(ab, a, huella) : null;
+  const cubre = !!enVuelo && enVuelo.huella === delPase;
+  if (confirmados === 0 && delPase && delPase !== huella && !cubre) {
     const marcador = homeCommand(pipelineRel('scripts/marker.js'));
     salir('el código del carril cambió después del pase: lo que miraron los cazadores no es lo de ahora. Pedí los args de nuevo '
       + `(${marcador} freeze-adversarial --adhoc), relanzá el pase y anotá su resultado — no se anotó nada.`);
   }
+  const constancia = cubre ? { huella: enVuelo.huella, ...(enVuelo.sello ? { sello: enVuelo.sello } : {}) } : { huella, ...(sello ? { sello } : {}) };
   io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), pase: {
-    huella, ...(sello ? { sello } : {}), at: new Date().toISOString(), confirmados, pruebas, propias, diferidos, motivo: flag('--reason') || null,
+    ...constancia, at: new Date().toISOString(), confirmados, pruebas, propias, diferidos, motivo: flag('--reason') || null,
     modelo: flag('--model') || null, resultado: path.resolve(ruta),
     ...(medicion.no_cubierto ? { no_cubierto: medicion.no_cubierto } : {}),
   } });
   if (medicion.no_cubierto) console.error(`ℹ️  marker.js mark-adversarial-result --adhoc: ${textoNoCubierto(medicion.no_cubierto)}.`);
-  console.log(JSON.stringify({ ok: true, adhoc: true, confirmados, huella, ...(medicion.no_cubierto ? { no_cubierto: medicion.no_cubierto } : {}) }, null, 2));
+  console.log(JSON.stringify({ ok: true, adhoc: true, confirmados, huella: constancia.huella, ...(medicion.no_cubierto ? { no_cubierto: medicion.no_cubierto } : {}) }, null, 2));
 }
 
 function cmdMarkAdversarialResult(countRaw) {

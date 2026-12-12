@@ -292,13 +292,37 @@ its fake HOME by hand and in its own way, and some end up dirtying the real logs
   the real one resolved to); it can be called once per case, or inside a subshell so it does not leak out of there.
 - The check is **positive evidence**: `fake_home_count <registro> <texto>` counts what was left in the fake
   HOME. Never «the real log did not grow»: the dev's sessions write there at the same time.
-- In `node --test`, the same by hand: a temporary HOME BEFORE the `require` calls (some paths are fixed when
+- In `node --test`, the same with `ponerCarpetaPersonal` (tests/lib/fake-home.js) or `casaDePrueba()` (next
+  section), never by hand: a temporary HOME BEFORE the `require` calls (some paths are fixed when
   the module loads) and restored in `test.after`, with a positive assertion on the temporary one.
 - The lab folder is protected with `scripts/tests/lib/lab-guard.js`: in bash,
   `node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" <suite> || exit 1`; in `node --test`,
   `labGuard(BASE, '<suite>')`. It stops if the folder falls inside a harness clone, in agent-skills or in `.claude`, and takes
   the name of the place from `place.js`. Reason: copied by hand from an old suite, the guard had the name of the
   internal repo written in it, and the check on published content only stopped it at the pull request. `harness-place.test.js` stops the copy.
+
+## One test house
+
+A test that changes `HOME` by hand almost always forgets something: `USERPROFILE` (Windows reads that one), the moved
+homes (`TYCON_HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`), the repos folder, the global git configuration or the
+variables git passes to its hooks. That is how a test passed on one machine and failed on another or in CI. Why a
+single piece: with two (`lab-home.js` and `isolated-run.js`, with copied code) and every test building its own, the
+next one forgot something else.
+
+- The house is `casaDePrueba(name)` from `scripts/lib/lab-home.js`: a new folder outside the account home, with its
+  own HOME and USERPROFILE, an empty repos folder, its own global git configuration (fixed identity, no background
+  maintenance) and nothing from the machine or the parent repo. Launch with `{ env: c.env }` and remove it with
+  `c.limpiar()`. A smoke's isolated run (`isolated-run.js`) starts from the same base, `sinLaMaquina()`.
+- The home-folder helpers (previous section) still count: `fakeHomeEnv`, `conCarpetaPersonal`,
+  `ponerCarpetaPersonal` and `fake_home_create`.
+- The commit check (`scripts/ci/check-staged-ci-rules.js`, rule in `scripts/lib/test-house-rule.js`) stops a NEW or
+  touched test that changes `HOME` by hand. If it is really needed (a test of what happens without HOME), say so in a
+  `casa-de-prueba: <reason>` comment. The ones that already existed are in
+  `scripts/tests/fixtures/test-house-baseline.json`, a list that can only shrink; `scripts/tests/test-house.test.js`
+  guards it.
+- What it does not see: a test that does not touch `HOME` and calls code that reads the real home. For those, the suite
+  launcher gives every suite an empty repos folder and its own git configuration, and the portable ones an empty HOME.
+  Run alone, outside the launcher, there is no such net: this rule applies there.
 
 ## A test does not depend on a sha or a time
 
