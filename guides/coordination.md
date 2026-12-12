@@ -182,6 +182,15 @@ relanzada a mano con `claude --bg --resume` no queda anotada como abierta por la
 `claude rm <id>` piden el id que muestra `claude agents`: ni el nombre ni el ref que muestra ListAgents (los seis
 caracteres entre corchetes) sirven, y contestan que no la encuentran (medido el 2026-11-01 y el 2026-11-15).
 
+**Un cuadro abierto en una sesión de fondo.** Una sesión de fondo que abre un cuadro (una pregunta con
+opciones, o uno de Claude Code como «dialog open») queda esperando en una pestaña que nadie mira. `status`, el aviso de
+cada turno y `owner-wait` la cuentan entre las trabadas, «con un cuadro abierto en su pestaña», aunque los ganchos estén
+apagados: lo dice Claude Code mismo, en su archivo de sesión. La línea dice cómo entrar (`claude attach <nombre>`) y, si
+la ficha de fondo de Claude Code guarda el cuadro pendiente, qué dice. Relanzarla no lo cierra: Claude Code guarda el
+cuadro pendiente en su ficha, y una sesión relanzada puede volver con él (se vio tras un cambio de cuenta). Por eso
+`relaunch` mira cómo vuelve la sesión: si vuelve con un cuadro abierto, sale con 1 y dice que hace falta una sesión nueva,
+con el `stop` y el `open` en la misma carpeta, y la ruta de su conversación para que el encargo nuevo diga dónde quedó.
+
 `open` pasa el encargo tal cual al lanzador, sin revisarlo: lo que diga no firma nada (ver «Las firmas del dueño»).
 
 Con Codex, las sesiones las abre el dueño: Codex no tiene un lanzador de sesiones de fondo con nombre.
