@@ -1006,8 +1006,10 @@ function constanciaDelCarril(adhoc, medida) {
 }
 
 /**
- * Lo que cambió desde el sello de una constancia y la vence: `{ distintos: [{ repo, f }] }`, o `{ error }` si no se pudo
- * comparar (cuenta como vencida). Se compara lo sellado con lo de ahora con la regla de la corrida de historias
+ * Lo que cambió desde el sello de una constancia y la vence: `{ distintos: [{ repo, f }], choques: [{ repo, f, renglones }] }`,
+ * o `{ error }` si no se pudo comparar (cuenta como vencida). `choques`: los archivos que son lo revisado más main con un
+ * choque resuelto a mano y nada más (frozen-tree.js `choqueResuelto`), con los renglones de lo resuelto. También vencen,
+ * pero no piden la vuelta entera: basta que alguien mire esos renglones (`pipeline.js advisors --adhoc --conflict`, T-883). Se compara lo sellado con lo de ahora con la regla de la corrida de historias
  * (frozen-tree.js `changed`), y no vence:
  *   · lo que trajo main en un archivo que el carril no cambia (T19), y un archivo del carril que main también cambió,
  *     si lo de ahora es exactamente lo revisado juntado con main sin choque (`fusionLimpia`, T-872). Lo escrito a mano
@@ -1033,6 +1035,7 @@ function loQueVenceDesdeElSello(sello, adhoc, medida) {
   if (sinMedir) return { error: `${sinMedir} está en el sello y hoy no se mide` };
   const entrada = (repo, arbol, rel) => git(repo, ['--literal-pathspecs', 'ls-tree', arbol, '--', rel]).split('\t')[0];
   const distintos = [];
+  const choques = [];
   for (const repo of medidos) {
     const s = Object.keys(sello || {}).find((r) => mismoRepo(r, repo));
     if (!s || !sello[s] || !ES_SHA.test(String(sello[s].tree || ''))) return { error: `${repo} no tiene sello en la constancia` };
@@ -1054,9 +1057,11 @@ function loQueVenceDesdeElSello(sello, adhoc, medida) {
     const pm = ft.puntoComunConMain(repo);
     const c = ft.changed(repo, sello[s].tree, ahora.tree, { mainAntes: sello[s].main || null, mainAhora: pm.sha || null, comentarios: true });
     if (c.error) return { error: c.error };
+    const resueltos = new Map((c.choqueResuelto || []).map((x) => [x.f, x.renglones]));
     for (const f of c.files) {
       if ((c.mezclaLimpia || []).includes(f) || !cuentaParaLaHuella(repo, f) || pruebaQueNoVence(repo, f)) continue;
-      distintos.push({ repo, f });
+      if (resueltos.has(f)) choques.push({ repo, f, renglones: resueltos.get(f) });
+      else distintos.push({ repo, f });
     }
     // «igual a main» se perdona sólo si lo revisado tampoco lo cambiaba: si el carril lo había cambiado, volverlo a lo
     // de main (un choque resuelto con lo de main, `merge -X theirs`, deshacer o borrar lo revisado) es un cambio propio
@@ -1071,7 +1076,7 @@ function loQueVenceDesdeElSello(sello, adhoc, medida) {
       if (deMain === null || revisado !== deMain) distintos.push({ repo, f });
     }
   }
-  return { distintos };
+  return { distintos, choques };
 }
 
 /**
@@ -1080,14 +1085,31 @@ function loQueVenceDesdeElSello(sello, adhoc, medida) {
  * incompleta (git caído) no confirma nada. `huella`: la de esta vuelta, si ya se midió.
  */
 function constanciaVigente(c, adhoc, medida, { huella } = {}) {
-  if (!c || typeof c !== 'object') return false;
+  return estadoDeLaConstancia(c, adhoc, medida, { huella }).vigente;
+}
+
+/**
+ * Lo mismo que `constanciaVigente`, con el motivo cuando vence sólo por choques resueltos a mano: `{ vigente, choques }`.
+ * `choques` trae los archivos (`[{ repo, f, renglones }]`) sólo si son lo único que la vence; con cualquier otro motivo
+ * (un cambio propio, un error al comparar, sin constancia o sin sello) es null.
+ */
+function estadoDeLaConstancia(c, adhoc, medida, { huella } = {}) {
+  const no = { vigente: false, choques: null };
+  if (!c || typeof c !== 'object') return no;
   const m = medida || module.exports.medirLoPropio(adhoc);
   const h = huella !== undefined ? huella : module.exports.huellaDelCarril(adhoc, m);
-  if (!huellaCompleta(h)) return false;
-  if (c.huella === h) return true;
-  if (!c.sello || typeof c.sello !== 'object') return false;
-  const r = loQueVenceDesdeElSello(c.sello, adhoc, m);
-  return !r.error && r.distintos.length === 0;
+  if (!huellaCompleta(h)) return no;
+  if (c.huella === h) return { vigente: true, choques: null };
+  if (!c.sello || typeof c.sello !== 'object') return no;
+  const r = module.exports.loQueVenceDesdeElSello(c.sello, adhoc, m);
+  if (r.error || r.distintos.length) return no;
+  return r.choques.length ? { vigente: false, choques: r.choques } : { vigente: true, choques: null };
+}
+
+/** Los choques de una constancia en una línea: `<repo>/<archivo> (renglones 3-5, 9, borrado)`, separados por «; ». */
+function choquesEnTexto(choques) {
+  const tramo = (x) => (x.hasta >= x.desde ? `${x.desde}-${x.hasta}` : `${x.desde}, borrado`);
+  return (choques || []).map((c) => `${path.join(c.repo, c.f)}${Array.isArray(c.renglones) && c.renglones.length ? ` (renglones ${c.renglones.map(tramo).join(', ')})` : ''}`).join('; ');
 }
 
 /** ¿Dos raíces son el mismo repo? Por su ruta real. */
@@ -1101,4 +1123,4 @@ const huellaCompleta = (h) => typeof h === 'string' && !h.startsWith('incompleta
 
 module.exports = { traerBase, conBase, conBasesAlDia, mismoOrigen, formaDeLaRemota, repoConoce, medirLoPropio, rutasDe, reposQueSeMiden, marcaSinSustento,
   anotarGuardadoDelCarril, puntaConConstancia, reposDelCarril, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA,
-  selloDelCarril, constanciaDelCarril, constanciaVigente, loQueVenceDesdeElSello, pruebaQueNoVence };
+  selloDelCarril, constanciaDelCarril, constanciaVigente, estadoDeLaConstancia, choquesEnTexto, loQueVenceDesdeElSello, pruebaQueNoVence };
