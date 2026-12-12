@@ -239,6 +239,68 @@ frena "T4cp · producción con instancia que termina en .mdf" "sqlcmd -S '$PROD\
 pasa  "T4cq · archivo con otra extensión en una carpeta con punto" "dotnet ef database update --connection \"Data Source=MyApp.Data\\app.parquet\""
 pasa  "T4cr · archivo con espacio en una carpeta con punto, por cadena" "dotnet ef database update --connection \"Data Source=MyApp.Data\\my app.db;Database=a\""
 frena "T4cs · producción con una instancia con espacio, por cadena" "dotnet ef database update --connection \"Server=$PROD\\my inst.db;Database=a\""
+# T-894: una extensión rara no es un final de red (los de país son los reales), ni dos puntos con una extensión de base
+# adentro o un número al final
+pasa  "T4ct · archivo con una extensión de dos letras que no es un país" "dotnet ef database update --connection \"Data Source=data\\app.kv\""
+pasa  "T4cu · archivo con una extensión de base adentro" "dotnet ef database update --connection \"Data Source=data\\app.db.zip\""
+pasa  "T4cv · archivo que termina en un número" "dotnet ef database update --connection \"Data Source=data\\app.1.2\""
+pasa  "T4cw · archivo con una extensión que también es de país" "dotnet ef database update --connection \"Data Source=data\\notes.md\""
+frena "T4cx · servidor sin puntos con un dominio de país detrás de la barra" "sqlcmd -S 'sqlprod01\\db.contoso.in' -Q \"select 1\""
+# T-900: un archivo con espacio en una carpeta intermedia, por cadena
+pasa  "T4cy · archivo con espacio en una carpeta intermedia" "dotnet ef database update --connection \"Data Source=data\\Sub Dir\\app.db;Database=a\""
+frena "T4cz · producción con instancia y espacio, varias barras" "dotnet ef database update --connection \"Server=$PROD\\inst foo\\x.db;Database=a\""
+# T-902: sin comillas, el cliente recibe el servidor como lo deja el shell (la barra se come)
+pasa  "T4da · el de prueba escrito con la barra de escape, sin comillas" "sqlcmd -S acme\\-${STAGING#acme-} -Q \"select 1\""
+frena "T4db · el de prueba con la barra entre comillas es servidor con instancia" "sqlcmd -S 'acme-sql\\-${STAGING#acme-sql-}' -Q \"select 1\""
+frena "T4dc · producción con instancia y tres barras sin comillas" "sqlcmd -S $PROD\\\\\\inst -Q \"select 1\""
+# T-890: el --server de firewall-rule en una variable que el mismo comando define
+pasa  "T4dd · firewall-rule con el servidor de prueba en una variable" "X=acme-sql-staging; az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+pasa  "T4de · firewall-rule con el servidor de prueba en una variable entre comillas" "X=acme-sql-staging; az sql server firewall-rule delete --server \"\${X}\" -g r -n myrule"
+frena "T4df · firewall-rule con producción en una variable" "X=acme-sql; az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4dg · firewall-rule con una variable sin definir" "az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4dh · firewall-rule con una variable que sale de una sustitución" "X=acme-sql-staging; X=\$(cat f); az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+pasa  "T4di · firewall-rule con --server=\$X pegado" "X=acme-sql-staging; az sql server firewall-rule create --server=\$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4dj · firewall-rule con --server=\$X pegado y producción" "X=acme-sql; az sql server firewall-rule create --server=\$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+pasa  "T4dk · firewall-rule con -s \$X y la variable exportada" "export X=acme-sql-staging; az sql server firewall-rule create -s \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+# la variable sólo vale asignada antes del az, en este mismo shell: si no, az usa la del entorno
+frena "T4dl · firewall-rule con la variable asignada después del az" "az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4; X=acme-sql-staging"
+frena "T4dm · firewall-rule con la variable como prefijo del az" "X=acme-sql-staging az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4dn · firewall-rule con la variable asignada en un subshell" "(X=acme-sql-staging); az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4do · firewall-rule con la variable borrada antes" "X=acme-sql-staging; unset X; az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4dp · firewall-rule con la variable cambiada por una función" "X=acme-sql-staging; f() { X=acme-sql; }; f; az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4dq · firewall-rule con la variable leída de un archivo" "X=acme-sql-staging; read X < f; az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4dr · firewall-rule con un source antes" "X=acme-sql-staging; source f; az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4ds · servidor sin puntos con un dominio de país en mayúsculas detrás de la barra" "sqlcmd -S 'sqlprod01\\db.contoso.IN' -Q \"select 1\""
+# el servidor de la variable es el que tenía al correr el az, no la última asignación del comando
+frena "T4dt · firewall-rule con producción en la variable y otra asignación después del az" "X=acme-sql; az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4; X=acme-sql-staging"
+frena "T4du · firewall-rule con producción en la variable y otra como prefijo del az" "X=acme-sql; X=acme-sql-staging az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4dw · firewall-rule con IFS cambiado antes (el shell parte la variable)" "IFS=g; X=acme-sql-staging; az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+frena "T4dx · firewall-rule con una variable especial del shell (cambia sola)" "RANDOM=acme-sql-staging; az sql server firewall-rule create --server \$RANDOM -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
+# lo que el shell de afuera ya expandió (eval, bash -c) o una palabra con comillas no se lee como variable ni se des-escapa
+frena "T4dy · firewall-rule dentro de un eval con comillas dobles" "X=acme-sql; eval \"X=acme-sql-staging; az sql server firewall-rule delete --server \$X -g r -n m\""
+frena "T4dz · la misma palabra suelta en otro lado no des-escapa la del -S con comillas" "sqlcmd -S acme-sql\"\\\\\"-${STAGING#acme-sql-} -Q x acme-sql\\-${STAGING#acme-sql-}"
+frena "T4ea · otra asignación antes del az que puede fallar" "X=acme-sql; UID=5 && X=acme-sql-staging; az sql server firewall-rule delete --server \$X -g r -n m"
+frena "T4eb · una variable en minúsculas (puede ser especial de zsh)" "srv=acme-sql-staging; az sql server firewall-rule delete --server \$srv -g r -n m"
+frena "T4ec · servidor con un final de país que también es extensión, delante de la barra" "sqlcmd -S 'sql.acme.pl\\app.db' -Q \"select 1\""
+frena "T4ed · lo de detrás de la barra con un puerto no es archivo" "sqlcmd -S 'acme-sql\\x.kv,1433' -Q \"select 1\""
+# un blanco que el shell no toma como blanco (retorno de carro, espacio duro) pega dos asignaciones: la segunda no corre
+frena "T4ee · asignaciones separadas por un retorno de carro" $'X=acme-sql;\rX=acme-sql-staging; az sql server firewall-rule delete --server $X -g r -n m'
+frena "T4ef · export con un espacio duro" $'X=acme-sql; export\xc2\xa0X=acme-sql-staging; az sql server firewall-rule delete --server $X -g r -n m'
+frena "T4eg · la bandera escrita con comillas, con otro valor entre comillas" "sqlcmd -S acme-sql\\-${STAGING#acme-sql-} -\"S\" 'acme-sql\\-${STAGING#acme-sql-}' -Q \"select 1\""
+# un segundo -S escondido (con comillas, una barra, llaves o detrás de una redirección) hace que no se des-escape
+frena "T4eh · segundo -S escrito entre comillas y pegado a su valor" "sqlcmd -S acme-sql\\-staging,1433 \"-S\"'acme-sql\\-staging,1433' -Q x"
+frena "T4ei · segundo -S con una barra delante" "sqlcmd -S acme-sql\\-staging,1433 \\-S'acme-sql\\-staging,1433' -Q x"
+frena "T4ej · segundo -S detrás de una redirección" "sqlcmd -S acme-sql\\-staging,1433 -S 2>/dev/null 'acme-sql\\-staging,1433' -Q x"
+frena "T4ek · segundo -S armado con llaves" "sqlcmd -S acme-sql\\-staging,1433 {-S,'acme-sql\\-staging,1433'} -Q x"
+frena "T4el · firewall-rule con una variable entera de zsh" "LINES=acme-sql-staging; az sql server firewall-rule delete --server \$LINES -g r -n m"
+# el des-escape es sólo del shell POSIX: PowerShell, perl y ruby no se comen la barra y el programa recibe servidor\instancia
+frena "T4em · la barra de escape dentro de pwsh -c" "pwsh -c 'sqlcmd -S acme-sql\\-staging -Q x'"
+frena "T4en · la barra de escape dentro de perl -e" "perl -e 'system qw( sqlcmd -S acme-sql\\-staging,1433 -Q x )'"
+frena "T4eo · la barra de escape dentro de ruby -e" "ruby -e 'exec *%w( sqlcmd -S acme-sql\\-staging,1433 -Q x )'"
+# el des-escape es sólo del comando escrito: en un heredoc el que consume puede ser PowerShell por ssh o un guion de pwsh
+frena "T4ep · heredoc a PowerShell por ssh con la barra de escape" $'ssh winbox powershell -Command - <<\'EOF\'\nsqlcmd -S acme-sql\\-'"${STAGING#acme-sql-}"$' -Q x\nEOF'
+frena "T4eq · guion de pwsh escrito con un heredoc y corrido por ruta" $'cat > /tmp/x <<\'EOF\'\n#!/usr/bin/env pwsh\nsqlcmd -S acme-sql\\-'"${STAGING#acme-sql-}"$' -Q x\nEOF\nchmod +x /tmp/x; /tmp/x'
+pasa  "T4dv · firewall-rule con la variable reasignada a la de prueba antes del az" "X=acme-sql; X=acme-sql-staging; az sql server firewall-rule create --server \$X -g r -n myrule --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
 pasa  "T4ay · la IP en una variable entre comillas antes del -s no productivo" "az sql server firewall-rule create -g ACME --start-ip-address \"\$IP\" --end-ip-address \"\$IP\" -s acme-sql-staging -n abrir"
 # 6.3 · T11 y T12: el borrado de un servidor o de una base de producción ya frenaba; se fija. La sentencia de borrado se
 # arma por partes: escrita entera, el freno general corta el comando que corre esta suite.
