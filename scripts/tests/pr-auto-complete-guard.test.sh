@@ -597,13 +597,13 @@ EOF" "TYCON_PR_BY_HAND=1 watch $BORRA_DEV" "echo '$BORRA_DEV' | xargs echo" "ech
   rc=$(corre "$pasa")
   [ "$rc" -eq 0 ] && ok "U1c-ComoHoy_Pasa «${pasa:0:30}…»" || no "U1c-ComoHoy_Pasa «${pasa:0:90}» frenó ($rc): $(head -c 200 "$TMP/err.txt")"
 done
-# un texto que corre con una variable que no se sabe: el lector común no da la orden, y el freno lee lo escrito entre
-# comillas como hoy (se va con T-998). El mismo texto que sólo se muestra o se guarda no es una orden
-for frena in "echo \"$BORRA_DEV \$T\" | sh" "env -S \"$BORRA_DEV \$T\""; do
+# un texto que corre con una variable que no se sabe: el lector común no da la orden, y el freno suma lo que lee el
+# de hoy (se va con T-998). El mismo texto que sólo se muestra o se guarda no es una orden
+for frena in "echo \"$BORRA_DEV \$T\" | sh" "env -S \"$BORRA_DEV \$T\"" "echo '$BORRA_DEV '\"\$T\" | sh"; do
   rc=$(corre "$frena")
   [ "$rc" -eq 2 ] && ok "U1c-TextoConVariable_Frena «${frena:0:30}…»" || no "U1c-TextoConVariable_Frena «${frena:0:90}» pasó ($rc)"
 done
-for pasa in "echo \"$BORRA_DEV \$T\"" "echo \"$BORRA_DEV \$T\" > $TMP/nota.txt"; do
+for pasa in "echo \"$BORRA_DEV \$T\"" "echo \"$BORRA_DEV \$T\" > $TMP/nota.txt" "echo \"$BORRA_DEV \$T\"; \$X" "git commit -m \"$BORRA_DEV \$T\"; curl -s x | sh"; do
   rc=$(corre "$pasa")
   [ "$rc" -eq 0 ] && ok "U1c-TextoConVariable_Pasa «${pasa:0:30}…»" || no "U1c-TextoConVariable_Pasa «${pasa:0:90}» frenó ($rc): $(head -c 200 "$TMP/err.txt")"
 done

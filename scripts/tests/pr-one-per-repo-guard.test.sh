@@ -139,13 +139,21 @@ for pasa in "echo '$CREAR' | xargs echo" "echo '$CREAR' | xargs cat"; do
   rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$pasa")
   [ "$rc" -eq 0 ] && ok "U1c-ComoHoy_Pasa «${pasa:0:30}…»" || no "U1c-ComoHoy_Pasa «${pasa:0:80}» frenó ($rc)"
 done
-# un texto que corre con una variable que no se sabe: el lector común no da la orden, y el freno lee lo escrito entre
-# comillas como hoy (se va con T-998). El mismo texto que sólo se muestra o se guarda no es una orden
+# un texto que corre con una variable que no se sabe: el lector común no da la orden, y el freno suma lo que lee el
+# de hoy (se va con T-998). El mismo texto que sólo se muestra o se guarda no es una orden
 for frena in "echo \"$CREAR \$T\" | sh" "env -S \"$CREAR \$T\"" "bash -c \"$CREAR \$T\""; do
   rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$frena")
   { [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt"; } && ok "U1c-TextoConVariable_Frena «${frena:0:30}…»" || no "🔴 U1c-TextoConVariable_Frena «${frena:0:80}» pasó ($rc)"
 done
-for pasa in "echo \"$CREAR \$T\"" "echo \"$CREAR \$T\" > $TMP/nota.txt"; do
+# las formas de la cuarta vuelta de Fable: el lector común duda y el freno lee además lo que lee el de hoy
+for frena in "bash -c \"$CREAR --description \`echo d\`\"" "bash <<< \"$CREAR \$T\"" "bash -c '$CREAR '\"\$T\"" \
+             "echo '$CREAR '\"\$T\" | sh" "bash -c \"$CREAR --description \$(echo \"d\")\"" "bash -c \"$CREAR \$T \\
+ --draft\"" "C=\"$CREAR \$T\"; eval \"\$C\"" "C=\"$CREAR \$T\"; bash -c \"\$C\""; do
+  rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$frena")
+  { [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt"; } && ok "U1c-TextoConVariable_Frena «${frena:0:30}…»" || no "🔴 U1c-TextoConVariable_Frena «${frena:0:80}» pasó ($rc)"
+done
+# un texto que no corre no se juzga aunque otra parte del comando deje una duda
+for pasa in "echo \"$CREAR \$T\"" "echo \"$CREAR \$T\" > $TMP/nota.txt" "echo \"$CREAR \$T\"; \$X" "git commit -m \"$CREAR \$T\"; curl -s x | sh"; do
   rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$pasa")
   [ "$rc" -eq 0 ] && ok "U1c-TextoConVariable_Pasa «${pasa:0:30}…»" || no "U1c-TextoConVariable_Pasa «${pasa:0:80}» frenó ($rc)"
 done

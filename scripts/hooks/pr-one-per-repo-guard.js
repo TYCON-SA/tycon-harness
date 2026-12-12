@@ -228,22 +228,20 @@ function ordenesDeLaLectura(lectura) {
     const clave = JSON.stringify([texto, c.carpeta]);
     if (!out.has(clave)) out.set(clave, { texto, carpeta: c.carpeta || null });
   }
-  // Un texto que corre con una variable que no se sabe (`bash -c "… $T"`, `echo "… $T" | sh`, `env -S "… $T"`): el
-  // lector común dice que no sabe qué corre y no da la orden. El freno lee lo escrito entre comillas, con la variable
-  // como variable, como lo leía antes. Se va con T-998
-  if (Array.isArray(lectura.dudas) && lectura.dudas.length) {
-    for (const c of lectura.comandos) {
-      if (!Array.isArray(c.palabras) || !c.palabras.includes(null)) continue;
-      for (const w of Array.isArray(c.crudas) ? c.crudas : []) {
-        const m = /^"((?:[^"\\]|\\.)*)"$/.exec(String(w));
-        if (!m || !/\$/.test(m[1])) continue;
-        const texto = m[1].replace(/\\(["\\$`])/g, '$1');
-        const clave = JSON.stringify([texto, c.carpeta]);
-        if (!out.has(clave)) out.set(clave, { texto, carpeta: c.carpeta || null });
-      }
-    }
-  }
   return [...out.values()];
+}
+/**
+ * Lo que lee el lector de hoy (`comandosPorOtroPrograma` y `comandosAnidados`, del freno de escrituras). Se usa sólo
+ * cuando el lector común dice que no sabe qué texto corre: un texto con una variable que no se sabe
+ * (`bash -c "… $T"`, `echo "… $T" | sh`, `bash <<< "… $T"`, `C="…"; eval "$C"`). El de hoy lee lo que se sabe, con la
+ * variable como variable; el común no da la orden. Así esas formas deciden como hoy. Se va con T-998.
+ */
+function ordenesComoHoy(texto, cwd) {
+  try {
+    const g = require('../../skills/tycon-pipeline/scripts/on-bash-write-gate.js');
+    const textos = [texto, ...g.comandosPorOtroPrograma(texto, cwd)];
+    return [...new Set(textos.flatMap((t) => g.comandosAnidados(t)))].filter((t) => t !== texto);
+  } catch { return []; }
 }
 /**
  * El comando y las órdenes que corre adentro, `[{ texto, carpeta }]`: el cuerpo de un `bash -c '…'` o un `eval`, la orden
@@ -258,7 +256,9 @@ function ordenesDelComando(comando, cwd) {
   if (!/\b(create|new|open)\b/.test(comando)) return [escrito];
   let lectura;
   try { lectura = require('../lib/shell-parse.js').leerComando(comando, { cwd: escrito.carpeta }); } catch { return [escrito]; }
-  return [escrito, ...ordenesDeLaLectura(lectura)];
+  const dudoso = Array.isArray(lectura.dudas) && lectura.dudas.length
+    ? ordenesComoHoy(comando, escrito.carpeta).map((texto) => ({ texto, carpeta: escrito.carpeta })) : [];
+  return [escrito, ...ordenesDeLaLectura(lectura), ...dudoso];
 }
 
 /**
