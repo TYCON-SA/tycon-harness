@@ -860,6 +860,7 @@ test('T9d Seal_CleanMergeOfMainOverReviewed_IsNamed — lo revisado más una fus
   assert.deepStrictEqual([d.files, d.mezclaLimpia, d.deMain], [['a.js'], ['a.js'], []], 'fusión limpia');
   // lo mismo por rebase
   R = conMain();
+  antes = ft().seal(R.repo).tree;
   mainAntes = ft().puntoComunConMain(R.repo).sha;
   R.avanzarMain({ 'a.js': 'uno\ndos\ntres\ncuatro\ncinco de main\n' });
   R.git('rebase', '-q', 'origin/main');
@@ -1044,7 +1045,6 @@ test('T9h Seal_ConflictResolvedByHand_IsNamedWithItsLines (T-872) — un choque 
   assert.deepStrictEqual([d.files, d.choqueResuelto || []], [['a.js'], []]);
   // el choque en el último renglón, resuelto sin salto al final (hallazgo del pase): se nombra igual, con su renglón
   R = conMain();
-  antes = ft().seal(R.repo).tree;
   mainAntes = ft().puntoComunConMain(R.repo).sha;
   R.avanzarMain({ 'a.js': 'uno\ndos\ntres\ncuatro\ncinco de main\n' });
   fs.writeFileSync(path.join(R.repo, 'a.js'), 'uno\ndos\ntres\ncuatro\ncinco de la corrida\n');
