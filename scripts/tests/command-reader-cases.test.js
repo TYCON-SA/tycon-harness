@@ -51,30 +51,47 @@ function revisar(caso) {
     assert.ok(c, `no corre ${p}: ${mostrar()}`);
     assert.strictEqual(c.carpeta, carpeta, `la carpeta de ${p}`);
   }
+  for (const [p, carpeta] of Object.entries(caso.carpetaSiSale || {})) {
+    const c = r.comandos.find((x) => x.programa === p);
+    assert.ok(c, `no corre ${p}: ${mostrar()}`);
+    assert.strictEqual(c.carpetaSiSale, carpeta, `la carpeta de ${p} si cada cd salió`);
+  }
   const escritos = r.escrituras.map(lugar);
   for (const e of caso.escribe || []) assert.ok(escritos.includes(e), `tendría que escribir ${e}: ${mostrar()}`);
   for (const e of caso.noEscribe || []) assert.ok(!escritos.includes(e), `no escribe ${e}: ${mostrar()}`);
   const corridos = r.corridos.map(lugar);
   for (const e of caso.correArchivo || []) assert.ok(corridos.includes(e), `tendría que correr el archivo ${e}: ${mostrar()}`);
   for (const t of caso.texto || []) assert.ok(r.textos.includes(t), `«${t}» es texto: ${mostrar()}`);
+  // la marca interna de «no sé» no sale nunca como texto ni como lo escrito
+  assert.ok(!r.textos.some((t) => t.includes("\u0001")) && !r.escrituras.some((e) => typeof e.texto === "string" && e.texto.includes("\u0001")), `la marca de «no sé» salió como texto: ${mostrar()}`);
   for (const [desde, hasta] of caso.copias || []) {
     assert.ok(r.copias.some((c) => c.desde.some((d) => lugar(d) === desde) && lugar(c.hasta) === hasta), `copia de ${desde} a ${hasta}: ${JSON.stringify(r.copias)}`);
   }
   // siempre: lo escrito y corrido es exactamente lo de la tabla (sin el campo, nada)
   assert.deepStrictEqual(r.escritoYCorrido.map(lugar).sort(), [...(caso.escritoYCorrido || [])].sort(), `lo escrito y corrido: ${mostrar()}`);
+  if (caso.etapas) assert.deepStrictEqual(r.etapasPorTuberia.map((e) => e.texto.trim()), caso.etapas, "las etapas que reciben por la tubería");
   if (caso.duda === true) assert.ok(r.dudas.length > 0, `tendría que decir que no pudo leer algo: ${mostrar()}`);
   if (caso.duda === false) assert.deepStrictEqual(r.dudas, [], 'no tendría que dudar');
 }
 
-test('LectorComun_Tabla_TieneLasFichasAbiertas — la tabla trae T-972 y T-974, y los casos de T-962, T-967 y T-971', () => {
+test('LectorComun_Tabla_TieneLasFichasAbiertas — la tabla trae T-972 y T-974, y los casos de T-962, T-967, T-971 y T-998', () => {
   const fichas = new Set(TABLA.casos.flatMap((c) => c.fichas));
-  for (const f of ['T-972', 'T-974', 'T-962', 'T-967', 'T-971']) assert.ok(fichas.has(f), f);
+  for (const f of ['T-972', 'T-974', 'T-962', 'T-967', 'T-971', 'T-998']) assert.ok(fichas.has(f), f);
   assert.ok(TABLA.casos.length >= 60, `la tabla tiene ${TABLA.casos.length} casos`);
 });
 
 for (const [i, caso] of TABLA.casos.entries()) {
   test(`LectorComun_Tabla_${String(i + 1).padStart(2, '0')} — ${caso.fichas.join(', ')}: ${caso.que}`, () => revisar(caso));
 }
+
+test('LectorComun_TiposDePowerShell_TiempoAcotado — un texto que empieza con [ y repite .][ no hace retroceder la expresión (CodeQL)', () => {
+  // con la expresión de antes, 24 repeticiones tardaban 0,2 s y 28, 16 s: cada una de más duplica el tiempo
+  const text = `pwsh -Command '[${'.]['.repeat(27)}x'`;
+  const start = process.hrtime.bigint();
+  P.leerComando(text, { cwd: CARPETA, home: CASA });
+  const elapsedMs = Number(process.hrtime.bigint() - start) / 1e6;
+  assert.ok(elapsedMs < 1000, `tardó ${Math.round(elapsedMs)} ms`);
+});
 
 test('LectorComun_NoMiraElDisco — lee igual sin carpeta: una ruta relativa queda sin leer y el nombre se compara igual', () => {
   const r = P.leerComando('echo x > a.sh; bash a.sh', { cwd: null, home: CASA });
