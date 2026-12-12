@@ -665,9 +665,7 @@ const passIsStale = (since, now) => { const at = Date.parse(since); return !(Num
  * la fila y el turno que da la coordinadora lo usan para no decir «esperá al pase» de un pase que ya no frena.
  */
 function passBlockingTurn({ home, env, now }) {
-  try {
-    return heavyPassesInFlight({ home, env, now, includeOwn: true }).passes.find((p) => !p.stale && !p.uncertain) || null;
-  } catch (_) { return null; }
+  try { return require('./heavy-turn.js').turnView({ home, env, now }).pass; } catch (_) { return null; }
 }
 
 /**
@@ -1195,7 +1193,7 @@ function status(opts = {}) {
     // la hora quieta de una con prioridad cuenta sólo con el turno pesado libre para ella: esperar a otra no le cuenta
     const ocupadoPara = (sid) => suites.length > 0 || gates.length > 0
       || flights.some((a) => a.sid !== sid && !passIsStale(a.since, now))
-      || Boolean(turnReserve && turnReserve.inForce && (turnReserve.to || turnReserve.sid) !== sid)
+      || Boolean(turnReserve && turnReserve.inForce && !['for', 'own'].includes(require('./heavy-turn.js').reserveRelation(turnReserve, sid)))
       || Boolean(turnGrant && turnGrant.inForce && turnGrant.to !== sid);
     try { priorityQuietClock(home, now, passWaiting.filter((p) => priorities[p.sid]), ocupadoPara); } catch (e) { priorityProblems.push(`desde cuándo el turno está libre para las que esperan su pase (${label(e.code || e.message, 120)})`); }
   }
