@@ -831,9 +831,6 @@ function cmdSmartReloop(cmd, args) {
     return;
   }
   if (congelada.aviso) process.stderr.write(`⚠️  pipeline.js smart-reloop: ${congelada.aviso}.\n`);
-  // la vuelta cuenta como servida recién congelada: un control que frenó antes no gasta la vuelta ni su firma
-  const sinAnotar = anotarVueltaServida();
-  if (sinAnotar) { process.stderr.write(sinAnotar); process.exitCode = 2; return; }
   result.frozen = congelada.repos;
   // una vuelta sin revisores no deja foto: no hay ronda que mirar
   if ((result.rerun || []).length) fotoAlLanzar(args.iter, horaDelSello);
@@ -860,6 +857,10 @@ function cmdSmartReloop(cmd, args) {
     }
     for (const r of Object.keys(result.reviewer_models)) if (!(result.rerun || []).includes(r)) delete result.reviewer_models[r];
   }
+  // la vuelta cuenta como servida recién congelada, y sólo si lanza revisores (el set ya decidido, con el validador): un
+  // control que frenó antes no gasta la vuelta ni su firma, y una vuelta sin revisores no gasta la del tope (T-775)
+  const sinAnotar = anotarVueltaServida({ sinRevisores: !(result.rerun || []).length });
+  if (sinAnotar) { process.stderr.write(sinAnotar); process.exitCode = 2; return; }
   decirModelos(result, conModelos.orgModels, avisosModelos);
   // con modo de trabajo, lo que se le da a cada revisor que vuelve queda en la carpeta de la ejecución
   anotarLanzamientos(conModelos.modo, filasDeRevisores(result, conModelos.modo, result.rerun || []));

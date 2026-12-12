@@ -11,7 +11,7 @@
 //          con la prueba en una carpeta que se llama como una de instrucciones para un agente (`hooks`, `skills`)
 //   T-788  la foto de una vuelta tiene la hora de su sello (lo que leyeron los revisores), no la del disco al lanzar el
 //          último revisor: lo cambiado entre servirla y lanzarla entra en el delta de la vuelta siguiente
-//   T-775  pedir el set otra vez sin lanzar revisores no suma una vuelta
+//   T-775  pedir el set otra vez sin lanzar revisores no suma una vuelta, y una vuelta sin revisores que lanzar tampoco
 //   T-782  en «Preparar», lo suelto de otra sesión que estaba en el sello y se fue no cuenta como cambio
 //   T-842  al tope, con lo abierto sólo como deuda y un cambio después de la última vuelta, smart-reloop da la vuelta
 //          extra, como «Preparar»
@@ -365,6 +365,35 @@ test('T5 PedirElSetDosVecesSinLanzar_NoSumaVuelta (T-775) — la vuelta cuenta c
   assert.deepStrictEqual([...new Set(C.gates().filter((g) => g.name === 'review-served').map((g) => g.iter))], [1], 'pedir el set sin lanzarlo no suma');
 });
 
+// 🔴 Falla con: una vuelta sin revisores que lanzar (la vuelta sin código, que se cierra sola) quedaba anotada como
+// servida; la vuelta siguiente con código contaba como una más, y la última que el tope permite pedía la firma del dueño
+// (T-775, visto en un producto: con tope 3, la tercera vuelta real contó como la cuarta)
+test('T5b VueltaSinRevisores_NoSumaVuelta (T-775) — una vuelta que se cierra sola no gasta la vuelta del tope', () => {
+  const C = corrida('s-rrh-775b', { tope: 2 });
+  const a = path.join(C.codigo.repo, 'src', 'a.js');
+  assert.strictEqual(C.correr('marker.js', ['append-file', a]).status, 0);
+  fs.writeFileSync(a, CINCO.replace('const uno = 1;', 'const uno = 10;'));
+  C.codigo.git('commit', '-qam', 'la corrida');
+  const v1 = C.vuelta(1);
+  assert.strictEqual(v1.r.status, 0, salida(v1.r));
+  lanzarLaVuelta(C, v1.json, horaDelSello(C, 1) + 1);
+  assert.strictEqual(C.correr('marker.js', ['snapshot-iter', '1']).status, 0);
+  // sólo una prueba: la vuelta 2 se cierra sola, sin revisores
+  editar(C, 'test/a.test.js', "require('../src/a.js');\n// otro caso\n");
+  C.codigo.git('commit', '-qam', 'la prueba');
+  const vacia = C.vuelta(2);
+  assert.strictEqual(vacia.r.status, 0, salida(vacia.r));
+  assert.deepStrictEqual(vacia.json.rerun || [], [], salida(vacia.r));
+  assert.ok(!C.gates().some((g) => g.name === 'review-served' && g.iter === 2), 'una vuelta sin revisores no queda como servida');
+  // un arreglo de código: es la vuelta 2, la última que el tope permite, sin firma
+  editar(C, 'src/a.js', CINCO.replace('const uno = 1;', 'const uno = 11;'));
+  C.codigo.git('commit', '-qam', 'el arreglo');
+  const v2 = C.vuelta(2);
+  assert.strictEqual(v2.r.status, 0, salida(v2.r));
+  assert.doesNotMatch(salida(v2.r), /--extra-round/, salida(v2.r));
+  assert.ok((v2.json.rerun || []).length > 0, 'la vuelta 2 trae revisores');
+  assert.deepStrictEqual([...new Set(C.gates().filter((g) => g.name === 'review-served').map((g) => g.iter))], [1, 2]);
+});
 
 // 🔴 Falla con: en un clon compartido, la foto de lo revisado tomaba un archivo sin seguir de otra sesión; cuando esa
 // sesión se lo llevó, «Preparar» lo contaba como cambio posterior a la revisión y no dejaba cerrar (T-782)
