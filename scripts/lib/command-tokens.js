@@ -47,7 +47,7 @@ const FALSO = new Set(['false', 'f', 'no', 'n', '0']);
  *   · `parteLibre`: tiene algo fuera de comillas (`-F n="$n"` la tiene: `-F` no; `n=` sí).
  *   · `unaSola`: lo que arme la terminal llega como UNA palabra. No con una expansión sin comillas (`partida`), ni con
  *     un comodín sin comillas (`"$d"/*`), ni con las que adentro de comillas dobles se abren en varias: `"$@"`,
- *     `"${a[@]}"` y las de zsh, `"$a[@]"`, `"${=a}"`, `"${(f)a}"`, `"${${a}[@]}"`. Cualquier `${…}` con una `@`, una
+ *     `"${a[@]}"` y las de zsh, `"$a[@]"`, `"$=a"`, `"${=a}"`, `"${(f)a}"`, `"${${a}[@]}"`. Cualquier `${…}` con una `@`, una
  *     `(`, un `=` delante o otro `${` adentro cuenta como tal: de más, nunca de menos.
  * Son datos: ningún freno los usa todavía para dejar pasar algo.
  */
@@ -95,11 +95,19 @@ function fichas(cmd, opts = {}) {
     texto = ''; abierta = false; empezoLibre = false; expande = false; partida = false; escapada = false;
     libre = false; tipos = new Set(); seAbre = false; libreSinElPeso = null;
   };
-  // adentro de comillas dobles, lo que se abre en varias palabras: `$@`, `$a[@]` (zsh), y un `${…}` (hasta su llave de
-  // cierre, con las anidadas) con una `@`, una `(` (las banderas de zsh), un `=` delante (`${=a}`) u otro `${` adentro
+  // adentro de comillas dobles, lo que se abre en varias palabras, por LISTA CERRADA de lo que queda una sola: `$n`,
+  // `$1`, `$*`, `$#`, `$?`, `$$`, `$!`, `$-`, `$n[3]`, y entre llaves sólo `${n}`, `${n[3]}`, `${#n}`, `${1}`. Todo lo
+  // demás cuenta como que se abre: `$@`, `$a[@]`, las banderas de zsh (`$=n` se parte aun entre comillas, `$^n`,
+  // `$~n`), y cualquier otro `${…}` (`${a[@]}`, `${=a}`, `${(f)a}`, el «zip» de zsh `${n:^m}`): de más, nunca de menos
   const abreEnVarias = (i) => {
-    if (s[i + 1] === '@' || /^\$[A-Za-z_][A-Za-z0-9_]*\[[^\]]*@/.test(s.slice(i, i + 4096))) return true;
-    if (s[i + 1] !== '{') return false;
+    const resto = s.slice(i, i + 4096);
+    if (/^\$[A-Za-z_][A-Za-z0-9_]*\[/.test(resto)) return !/^\$[A-Za-z_][A-Za-z0-9_]*\[\d+\]/.test(resto);
+    // un parámetro suelto queda uno, salvo que lo siga un subíndice (`"$*[@]"` en zsh se abre en uno por parámetro)
+    const suelto = /^\$(?:[A-Za-z_][A-Za-z0-9_]*|[0-9*#?$!-])/.exec(resto);
+    if (suelto) return resto[suelto[0].length] === '[';
+    // `"$(…)"` y la comilla invertida entre comillas dobles quedan una sola palabra
+    if (s[i] === '`' || s[i + 1] === '(') return false;
+    if (s[i + 1] !== '{') return true;
     let hondo = 0;
     let k = i + 1;
     for (; k < s.length; k += 1) {
@@ -108,7 +116,7 @@ function fichas(cmd, opts = {}) {
     }
     const adentro = s.slice(i + 2, k);
     // sin cierre no se sabe: se abre
-    return k >= s.length || /[@(]/.test(adentro) || adentro.startsWith('=') || adentro.includes('${');
+    return k >= s.length || !/^(?:#?[A-Za-z_][A-Za-z0-9_]*(?:\[\d+\])?|#?\d+)$/.test(adentro);
   };
   // `$5`, `$@`, `$?` también se reemplazan (un parámetro de la terminal); un `$` suelto o al final, no
   // (`$[…]` es una cuenta en bash y zsh; `$=VAR`, `$~VAR`, `$^VAR`, `$+VAR` son de zsh, la terminal de una Mac)
