@@ -864,6 +864,9 @@ test('RepoDeLaEjecucionSinTanda_GanaAlClonEnMainAlDia @fix-T-925', () => {
   const r = f.calcular(op);
   assert.ok(!r.warnings.some((w) => /^No pude leer .*Nuevo\.cs/.test(w)), avisos(r));
   assert.notEqual(r.perAc[1].verdict, 'NOT-RUN', avisos(r));
+  // la matriz de la pantalla de la firma lee la misma copia
+  const firma = require(path.join(SCRIPTS, 'lib', 'waiver-display.js')).matrixForSignature(f.storyPath, { storyPath: f.storyPath, repoPath: copia });
+  assert.ok(!firma.warnings.some((w) => /^No pude leer .*Nuevo\.cs/.test(w)), avisos(firma));
   // el marcador de otra historia no entrega su repo
   const otra = rm.opcionesDeTandaDelMarcador({ storyPath: path.join(f.esp, 'specs', 'stories', 'otra.md'), repoPath: copia }, f.storyPath);
   assert.deepStrictEqual(otra, { batch: null });
