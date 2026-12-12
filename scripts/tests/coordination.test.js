@@ -12,9 +12,9 @@ const { spawnSync, spawn } = require('child_process'); // spawn: un proceso vivo
 const ROOT = path.join(__dirname, '..', '..');
 const COORD = path.join(ROOT, 'scripts', 'tools', 'coordination.js');
 const C = require(COORD);
-// pr-wait lee de la casa el estado del cuidador de pedidos (si corre y qué pedidos vio) y, por la capa de plataforma, el
-// arnés instalado: cada llamada de prueba lleva una casa propia y vacía, así el resultado no depende de la máquina de
-// quien la corre (T-957). La que necesita otra casa la pasa.
+// pr-wait lee de la casa el estado del cuidador de pedidos (si corre y qué pedidos vio): cada llamada de prueba lleva
+// una casa propia y vacía, así el resultado no depende del cuidador de la máquina de quien la corre (T-957). La que
+// necesita otra casa la pasa.
 const prWait = (f, o = {}) => C.prWait(f, { home: fs.mkdtempSync(path.join(os.tmpdir(), 'prwait-casa-')), ...o });
 const { stateDir, claudeDir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
 
