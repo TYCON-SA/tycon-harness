@@ -170,9 +170,9 @@ function tandasBloqueadasDe(content, rel) {
  * Las tandas que atan `rel`, si son todas otras que las medidas (`pedidas`) y ninguna está hecha; si no, null. Un archivo
  * que nombra la tanda medida, una hecha o ninguna sigue siendo código de lo que se mide.
  */
-function tandasNoMedidasDe(content, rel, pedidas) {
+function tandasNoMedidasDe(content, rel, pedidas, hechasEnLaCopia = new Set()) {
   const atadas = tandasQueNombran(content, rel);
-  if (!atadas.length || atadas.some((t) => pedidas.includes(t.name) || String(t.status || '').toLowerCase() === 'done')) return null;
+  if (!atadas.length || atadas.some((t) => pedidas.includes(t.name) || String(t.status || '').toLowerCase() === 'done' || hechasEnLaCopia.has(t.name))) return null;
   return atadas.map((t) => t.name);
 }
 
@@ -1771,6 +1771,14 @@ function compute(opts) {
   const deLaHistoria = repoRoot && !opts.paraDone && !opts.keyStoryPath
     ? companionLib.copiaDeLaHistoria(repoRoot, storyPath, { mismaHistoria: require(path.join(__dirname, 'lib', 'same-story.js')).mismaHistoria, codeRepo: opts.codeRepo, numero: keyInfo.repeated ? null : numeroDeLaHistoria }) : null;
   const copiaPropia = (deLaHistoria && deLaHistoria.copia) || null;
+  // una tanda que la ejecución ya cerró en la historia de su copia está hecha, aunque el clon todavía no lo diga
+  let hechasEnLaCopia = new Set();
+  try {
+    if (copiaPropia && deLaHistoria.historia) {
+      hechasEnLaCopia = new Set(sc.parsePipelinesBlock(fs.readFileSync(deLaHistoria.historia, 'utf8'))
+        .filter((t) => String(t.status || '').toLowerCase() === 'done').map((t) => t.name));
+    }
+  } catch (_) { /* sin leerla, vale lo que dice el clon */ }
   if (copiaPropia) {
     copiasDeLaEjecucion.push(`La evidencia y el código de ${path.basename(repoRoot)} se leen también de la copia de la historia ${copiaPropia}${deLaHistoria.atras > 0 ? `, ${deLaHistoria.atras} commits atrás de main` : ''}.`);
   } else if (deLaHistoria && deLaHistoria.distinta) {
@@ -2023,7 +2031,7 @@ function compute(opts) {
     if (!copias.size) {
       const tandas = tandasBloqueadasDe(content, rel);
       // las que la corrida devolvió a la matriz también se miden: su código sin crear anula como siempre
-      const deOtra = !tandas && midiendoTanda ? tandasNoMedidasDe(content, rel, [...pedidas, ...vuelven.keys()]) : null;
+      const deOtra = !tandas && midiendoTanda ? tandasNoMedidasDe(content, rel, [...pedidas, ...vuelven.keys()], hechasEnLaCopia) : null;
       if (tandas) deTandaBloqueada.push({ rel, tandas });
       else if (deOtra) deTandaNoMedida.push({ rel, tandas: deOtra });
       else noLeidos.push({ rel, lugares: buscada });
@@ -2050,13 +2058,37 @@ function compute(opts) {
   const declaradosCargados = [];
   const cargados = codigoQueCarganLasPruebas(codeFiles, sid, warnings, declaradosCargados);
   const cargadosDelClon = codigoQueCarganLasPruebas(delClon, sid, []);
+  // Lo que la copia trae de la base común con el clon viaja por git: es del clon aunque main lo haya borrado después
+  let baseComun;
+  const enLaBase = new Map();
+  const gitDeLaCopia = (args) => {
+    // sin las variables de un gancho de git (GIT_DIR y las suyas), que apuntan al repo de otro lado
+    const env = { ...process.env };
+    for (const k of Object.keys(env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|PREFIX)$/.test(k)) delete env[k];
+    const r = require('child_process').spawnSync('git', ['-C', copiaPropia, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, env });
+    return r.error || r.status !== 0 ? null : String(r.stdout || '');
+  };
+  const enLaBaseComun = (rel, linea) => {
+    if (baseComun === undefined) {
+      const delClon = companionLib.real(repoRoot) === companionLib.real(copiaPropia) ? null : gitDeLaCopia(['-C', repoRoot, 'rev-parse', 'HEAD']);
+      baseComun = delClon ? (gitDeLaCopia(['merge-base', 'HEAD', delClon.trim()]) || '').trim() || null : null;
+    }
+    // una lectura por archivo: cada humo guardado en la copia pregunta por el mismo registro
+    if (!enLaBase.has(rel)) enLaBase.set(rel, baseComun ? gitDeLaCopia(['show', `${baseComun}:./${rel.split(path.sep).join('/')}`]) : null);
+    const texto = enLaBase.get(rel);
+    return texto != null && (linea == null || texto.split(/\r?\n/).includes(linea));
+  };
   // ¿La evidencia la guardó la copia? La que también está en el clon no: viaja por git, y una copia abierta después la trae
   const esDeLaCopia = ({ ruta, linea }) => {
     if (!copiaPropia || !ruta || !dentroDe(companionLib.real(ruta), companionLib.real(copiaPropia))) return false;
     const enElClon = path.join(repoRoot, path.relative(companionLib.real(copiaPropia), companionLib.real(ruta)));
-    if (!fs.existsSync(enElClon)) return true;
+    const rel = path.relative(companionLib.real(copiaPropia), companionLib.real(ruta));
+    if (!fs.existsSync(enElClon)) return !enLaBaseComun(rel, linea);
     if (linea == null) return false;
-    try { return !fs.readFileSync(enElClon, 'utf8').split(/\r?\n/).includes(linea); } catch (_) { return false; }
+    let enElArchivo;
+    try { enElArchivo = fs.readFileSync(enElClon, 'utf8').split(/\r?\n/).includes(linea); } catch (_) { return false; }
+    // un renglón que main sacó del registro puede ser heredado igual
+    return !enElArchivo && !enLaBaseComun(rel, linea);
   };
   // dónde buscar lo que nombra una evidencia (un guion, un spec): primero donde está guardada
   const raicesDe = (evidencia) => (esDeLaCopia(evidencia) ? [copiaPropia, repoRoot, wsRoot] : [repoRoot, copiaPropia, wsRoot]);

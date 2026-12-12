@@ -264,6 +264,39 @@ function listaBajoUnTitulo(section) {
 
 const sangriaDe = (l) => /^[ \t]*/.exec(l)[0].replace(/\t/g, '    ').length;
 
+// La sangría de los criterios en la lista numerada. Un item es sub-item si, subiendo, el primer renglón con menos sangría
+// que sea de lista o título es un numerado. Una viñeta en el medio sigue subiendo desde su sangría; un renglón de texto
+// pegado es la continuación de su item, y uno después de un renglón en blanco es otro párrafo, y corta. Los que no son sub-items son los criterios; si quedan a varias sangrías
+// (una nota numerada suelta arriba de la lista), gana la que nombra más criterios, y si empatan, la de menos sangría.
+function sangriaDeLosCriterios(lines) {
+  let enCerco = false;
+  const items = [];
+  lines.forEach((l, i) => {
+    if (/^[ \t]*```/.test(l)) { enCerco = !enCerco; return; }
+    if (!enCerco && FORM.numerada.re.test(l)) items.push(i);
+  });
+  const esSubItem = (i) => {
+    let s = sangriaDe(lines[i]);
+    for (let j = i - 1; j >= 0; j--) {
+      const l = lines[j];
+      if (!l.trim() || sangriaDe(l) >= s) continue;
+      if (FORM.numerada.re.test(l)) return true;
+      if (/^#{1,6}[ \t]/.test(l) || (j > 0 && !lines[j - 1].trim() && !/^[ \t]*[-*+][ \t]/.test(l))) return false;
+      // una viñeta puede ser a su vez sub-item de un numerado: se sigue subiendo desde su sangría
+      if (/^[ \t]*[-*+][ \t]/.test(l)) s = sangriaDe(l);
+    }
+    return false;
+  };
+  const porSangria = new Map();
+  for (const i of items.filter((x) => !esSubItem(x))) {
+    const sangria = sangriaDe(lines[i]);
+    if (!porSangria.has(sangria)) porSangria.set(sangria, new Set());
+    porSangria.get(sangria).add(FORM.numerada.re.exec(lines[i])[1]);
+  }
+  const mejor = [...porSangria].sort((x, y) => y[1].size - x[1].size || x[0] - y[0])[0];
+  return mejor ? mejor[0] : Math.min(...items.map((i) => sangriaDe(lines[i])));
+}
+
 // AC → su TEXTO, para poder MOSTRARLE al usuario qué está aprobando.
 //
 // 🔴 Por qué existe: el prompt de `marker.js runtime-waiver` muestra la RAZÓN por la que un AC no se
@@ -293,21 +326,21 @@ function textosDeLaForma(section, forma, maxChars) {
   const out = {};
   const lines = section.split('\n');
   // Abre un criterio una sola forma, la que elige parseAcsFromSpec, y si no es ninguna de las viejas, la otra que use la
-  // story. En la lista, un item con más sangría es un sub-item del criterio que lo abre. El Gherkin vive dentro de los
-  // bloques ```: en esa forma el contenido del bloque se lee.
+  // story. En la lista abren los items a la sangría de los criterios; uno con más sangría es un sub-item del que lo abre.
+  // El Gherkin vive dentro de los bloques ```: en esa forma el contenido del bloque se lee.
   const nueva = forma ? null : newFormStarts(section);
   let enCerco = false;
   const deLaLista = forma !== 'numerada' ? [] : lines.filter((l) => {
     if (/^[ \t]*```/.test(l)) { enCerco = !enCerco; return false; }
     return !enCerco && FORM.numerada.re.test(l);
   });
-  const base = Math.min(...deLaLista.map(sangriaDe));
+  const base = forma === 'numerada' ? sangriaDeLosCriterios(lines) : Infinity;
   const nuevaPorLinea = new Map(nueva ? nueva.starts.map((s) => [s.line, s.n]) : []);
   const leerBloques = !!nueva && nueva.form === 'gherkin';
   const startOf = (line, i) => {
     if (nueva) return nuevaPorLinea.has(i) ? nuevaPorLinea.get(i) : null;
     const m = FORM[forma].re.exec(line);
-    return m && !(forma === 'numerada' && sangriaDe(line) > base) ? parseInt(m[1], 10) : null;
+    return m && !(forma === 'numerada' && sangriaDe(line) !== base) ? parseInt(m[1], 10) : null;
   };
   const nivelDe = (line) => (/^#{2,4}[ \t]+\S/.test(line) ? /^#+/.exec(line)[0].length : 0);
   let nivelCur = 0;

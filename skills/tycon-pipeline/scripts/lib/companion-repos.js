@@ -501,7 +501,7 @@ function copiaDeLaHistoria(repo, storyPath, { codeRepo = null, numero = null, mi
   const propio = real(repo);
   if (typeof mismaHistoria !== 'function' || ramaDe(propio) !== 'main') return null;
   const rel = path.relative(propio, real(storyPath));
-  const siEsLaMisma = (c) => (mismaHistoria(storyPath, path.join(c.copia, rel)) ? c : { distinta: path.join(c.copia, rel) });
+  const siEsLaMisma = (c) => (mismaHistoria(storyPath, path.join(c.copia, rel)) ? { ...c, historia: path.join(c.copia, rel) } : { distinta: path.join(c.copia, rel) });
   const deLaCorrida = codeRepo && esDir(codeRepo) ? copiaDeLaEjecucion(propio, path.resolve(codeRepo)) : null;
   if (deLaCorrida && deLaCorrida.copia && deLaCorrida.copia !== propio) return siEsLaMisma(deLaCorrida);
   if (!numero) return null;
