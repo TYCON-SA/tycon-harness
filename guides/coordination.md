@@ -832,7 +832,8 @@ tres vueltas seguidas sin coordinadora confirmada y viva. `pr-keeper.js status` 
   mire. Se borra cuando el pedido entra o se cierra.
 - **No encola ni mezcla.** Conserva el re-encolado de siempre: vuelve a la cola, una vez por punta, un pedido que ya
   había pedido entrar (se cayó de la cola o tenía auto-merge) y quedó afuera tras un empuje, si está aprobado, limpio y
-  en verde. Un pedido que nunca pidió entrar no se encola nunca: meterlo por primera vez es de la coordinadora.
+  en verde. Un pedido que nunca pidió entrar no se encola nunca: meterlo por primera vez es de la coordinadora. Con
+  hallazgos de calidad abiertos en main, o sin poder leerlos, no re-encola: el turno de la coordinadora dice por qué.
 - **Lo que arregla solo.** A un pedido que quedó atrás de su destino y no choca le trae el destino en la plataforma. Si
   el pedido lleva constancia de cambio de control, no lo trae: avisa, porque traerlo pide volver a firmar, y la firma
   es del dueño. Ante un rojo, lee por qué en el registro de la CI. Si falta la constancia, avisa con el comando que la pide.
