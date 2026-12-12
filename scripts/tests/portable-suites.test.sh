@@ -457,6 +457,8 @@ function fin() {
 siguiente();
 JS
 RC=$?
+# un corte ya borró la carpeta de la corrida: sin la foto de antes no hay nada que comparar, y sale con el código del corte
+[ -d "$T" ] || exit "$RC"
 skills_foto > "$T/skills-despues.txt"
 if ! cmp -s "$T/skills-antes.txt" "$T/skills-despues.txt"; then
   echo "❌ suites-portables: una suite cambió skills/ o scripts/controls-bench/.bench/ del árbol (lo que corre a la vez lo ve cambiar a mitad de camino). Tiene que trabajar en su propia carpeta, o correr el instalador con TYCON_THIRD_PARTY=0 y TYCON_PARITY_BENCH_DIR=<su carpeta>. Para saber cuál: TYCON_PORTABLE_ONLY=<ruta>, de a una."

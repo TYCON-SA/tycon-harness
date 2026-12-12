@@ -10,7 +10,8 @@
  * 🔴 REGLA DE ADMISIÓN: cada caso trae escrita la mutación que lo pone en rojo.
  *
  * stable-data: los casos esperan con el reloj porque miden procesos vivos; no leen fechas. Lo que hace el corredor (que
- * arranque, que termine) se espera mientras siga vivo, sin un plazo: preparar su PATH tarda según la máquina (T-963).
+ * arranque, que termine, que borre lo suyo) se espera mientras siga vivo y no con un plazo por paso: preparar y borrar
+ * su PATH tarda según la máquina (T-963). Cada espera tiene sólo un plazo de red, para un corredor colgado.
  */
 const { test } = require('node:test');
 const assert = require('node:assert');
@@ -37,19 +38,23 @@ async function esperar(cond, ms) {
 }
 
 /**
- * Espera `cond` mientras el corredor siga vivo: no hay un plazo que la máquina cargada pueda pasar, porque el corredor
- * termina siempre (con su trabajo o con su tope). Si termina sin cumplirla, devuelve lo que dé `cond` en ese momento.
- * El plazo de 10 minutos es sólo de red, para que un corredor colgado no deje la prueba esperando para siempre.
+ * Espera `cond` mientras `sigue()` diga que el proceso está vivo: no hay un plazo que la máquina cargada pueda pasar,
+ * porque el corredor termina siempre (con su trabajo o con su tope). Si termina sin cumplirla, devuelve lo que dé
+ * `cond` en ese momento. El plazo de 10 minutos es sólo de red, por espera: uno para el archivo entero volvía a ser un
+ * reloj, y con la máquina cargada el archivo tarda más de 15 minutos. Con un corredor colgado de verdad, el rojo lo da
+ * el tope de afuera.
  */
-async function mientrasCorra(c, cond) {
+async function mientrasViva(sigue, cond) {
   const hasta = Date.now() + 600000;
   while (Date.now() < hasta) {
     if (cond()) return true;
-    if (c.p.exitCode !== null || c.p.signalCode !== null) return cond();
+    if (!sigue()) return cond();
     await new Promise((r) => setTimeout(r, 100));
   }
   return cond();
 }
+const termino = (c) => c.p.exitCode !== null || c.p.signalCode !== null;
+const mientrasCorra = (c, cond) => mientrasViva(() => !termino(c), cond);
 
 /** Una raíz de juguete con la copia del corredor y una portable que anota sus pids y duerme. */
 function juguete(cuerpo) {
@@ -102,7 +107,11 @@ test('T1 CortarElBash_NoQuedaNiElQueReparteNiLaSuite — el corte del vigilante 
   // 🔴 mutación: sacar el vigía del bash que lo lanzó (el setInterval sobre el padre) o el corte de `enCurso`.
   const m = await enMarcha(t);
   process.kill(m.c.p.pid, 'SIGTERM');
-  const limpio = await esperar(() => !vivo(m.reparte) && !vivo(m.suite) && !vivo(m.hijo), 10000);
+  // la suite y su hijo, en segundos: matarlos es lo primero del corte. El que reparte sale después de borrar su PATH,
+  // que tarda según la máquina: se lo espera mientras viva (con la mutación no se corta la suite, y cae acá)
+  const cortadas = await esperar(() => !vivo(m.suite) && !vivo(m.hijo), 10000);
+  await mientrasViva(() => vivo(m.reparte), () => false);
+  const limpio = cortadas && !vivo(m.reparte);
   assert.ok(limpio, `quedaron vivos: reparte ${vivo(m.reparte)} · suite ${vivo(m.suite)} · hijo de la suite ${vivo(m.hijo)}\n${m.c.salida()}`);
 });
 
@@ -112,9 +121,13 @@ test('T2 CortarAlQueReparte_CortaSusSuitesYLoDice — una señal al que reparte 
   process.kill(m.reparte, 'SIGTERM');
   const limpio = await esperar(() => !vivo(m.suite) && !vivo(m.hijo), 10000);
   assert.ok(limpio, `quedaron vivos: suite ${vivo(m.suite)} · hijo de la suite ${vivo(m.hijo)}\n${m.c.salida()}`);
-  await esperar(() => m.c.p.exitCode !== null, 10000);
+  await mientrasCorra(m.c, () => false);
+  assert.ok(termino(m.c), `la corrida no terminó:\n${m.c.salida()}`);
   assert.notStrictEqual(m.c.p.exitCode, 0, 'una corrida cortada no es verde');
   assert.match(m.c.salida(), /me cortaron \(SIGTERM\): corté 1 suite\(s\) en curso/);
+  // el corte borró la carpeta de la corrida: el bash no compara la foto de skills/ con una que no existe
+  // 🔴 mutación: sacar el `[ -d "$T" ] || exit "$RC"` del corredor (sale 1 con «una suite cambió skills/»)
+  assert.doesNotMatch(m.c.salida(), /una suite cambió skills\//);
 });
 
 test('T3 SuiteTerminaConUnHijoVivo_SeNombraYNoEsperaElTope — la salida retenida por un hijo no deja la corrida esperando', { skip: SIN_GRUPOS }, async (t) => {
@@ -171,6 +184,7 @@ test('T5 CorteAnotaLoQueMidio — lo terminado y cuánto llevaba lo que no termi
   assert.ok(await mientrasCorra(c, () => pid('hijo') && pid('suite') && /✅ rapida\.test\.sh/.test(c.salida())), c.salida());
   // así corta el empuje: mata al bash de arriba, sin aviso, y borra la copia del repo en la que corría
   c.p.kill('SIGKILL');
+  await mientrasCorra(c, () => false);
   for (const d of ['scripts', 'skills']) fs.rmSync(path.join(j.root, d), { recursive: true, force: true });
   assert.ok(await esperar(() => fs.existsSync(registro), 15000), `no anotó nada:\n${c.salida()}`);
   const e = JSON.parse(fs.readFileSync(registro, 'utf8').trim());
@@ -178,6 +192,8 @@ test('T5 CorteAnotaLoQueMidio — lo terminado y cuánto llevaba lo que no termi
   assert.deepStrictEqual(e.suites.map((x) => [x.s, x.exit]), [['tests/rapida.test.sh', 0]]);
   assert.deepStrictEqual(e.unfinished.map((x) => x.s).sort(), ['tests/duerme.test.sh', 'tests/lee.test.sh'], 'la que murió por la copia borrada no terminó');
   assert.ok(e.unfinished.every((x) => x.ms > 0), JSON.stringify(e.unfinished));
+  // el que reparte borra su carpeta (con un enlace por programa del PATH) y recién ahí sale: se lo espera mientras viva
+  await mientrasViva(() => vivo(pid('reparte')), () => false);
   assert.ok(await esperar(() => !fs.existsSync(path.join(j.root, 'casa')) && fs.readdirSync(tmpdir).length === 0, 5000),
     `quedaron carpetas del corredor: ${fs.readdirSync(tmpdir).join(', ')}`);
 });
