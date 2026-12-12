@@ -2,6 +2,7 @@
 'use strict';
 // el piso de Node: con uno viejo, este guion se vuelve a lanzar con el Node del arnés o lo dice en una línea
 if (require.main === module) { try { require('./node-floor.js').guard(); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 /**
  * live-sessions.js — quién más vive en un checkout. Una sola pieza para el aviso de llegada y el freno de git
  * (scripts/hooks/session-collision-guard.js), el arranque de una historia (pipeline.js start) y el freno del stash ajeno

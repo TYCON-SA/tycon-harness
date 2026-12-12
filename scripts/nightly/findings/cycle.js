@@ -12,6 +12,7 @@
 // texto libre de afuera —lo que dijo una sesión, un comentario de un pedido— no entra, y la ficha que lo traiga no se
 // escribe.
 
+if (require.main === module) try { require('../../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
