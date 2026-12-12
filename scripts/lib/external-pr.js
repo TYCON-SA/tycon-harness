@@ -387,12 +387,22 @@ function salidaAOtroPrograma(cmd) {
   // la salida corrida sin tubería a la vista: una sustitución de proceso (`> >(bash)`, `bash <(…)`), `eval`, `source`,
   // `sh -c` (revisión de Fable de T-922). Mirado en el texto entero: de más, nunca de menos
   if (/[<>]\(|(?:^|[\s;&|(`])(?:eval|source|\.)\s|\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-\w*c\b/.test(cmd)) return true;
+  // un `<<` que una lectura toma por heredoc y la otra no (`: '<<EOF'`, `x=$((1<<EOF))`): los renglones de abajo pueden
+  // ser comandos o cuerpo; se juzgan las dos lecturas, como el freno de producción (revisión de Fable de U1c)
+  const lecturas = SP.lecturasCoinciden(cmd) ? ['operador'] : ['operador', 'comillas'];
+  return lecturas.some((lectura) => SP.conLectura(lectura, () => salidaAOtroProgramaCon(cmd)));
+}
+
+/** `salidaAOtroPrograma` con la lectura de heredocs en curso. */
+function salidaAOtroProgramaCon(cmd) {
   let l;
   try { l = SP.leerComando(cmd, { cwd: null }); } catch (_) { return true; }   // lo que no se pudo leer no se dio por leído
   // un comando que no se pudo partir o que va más hondo de lo que el lector sigue: puede tener tuberías que no se vieron
   if (l.dudas.some((d) => /no se pudo partir|niveles de comandos/.test(d))) return true;
   return l.comandos.some((c) => {
     if (!c.porTuberia) return false;
+    // una sustitución en una asignación de adelante (`| A=$(bash) cat`) corre con la misma entrada (revisión de Fable)
+    if ((c.asignaciones || []).some((a) => /\$\(|`|[<>]\(/.test(String(a.valor)))) return true;
     const prog = (c.crudas || [])[0];
     return !prog || !/^[A-Za-z0-9_./-]+$/.test(prog) || !LECTORES_DE_SALIDA.has(nombreDe(prog));
   });

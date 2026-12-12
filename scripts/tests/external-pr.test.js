@@ -692,3 +692,50 @@ test('T33 PatronDeUnCase_NoEsUnaTuberia_LaConsultaDeLecturaNoFrena — @fix-T-97
     assert.ok(l.length > 0 && l.every((x) => x.ilegible), `${cmd}: ${JSON.stringify(l)}`);
   }
 });
+
+// Caso (revisión de Fable de U1c): al pasar las tuberías al lector común, la salida de un `gh` que llega a una terminal
+// tiene que seguir frenando por cualquier camino que la base frenaba. Las que dependen del lector común (la etapa
+// compuesta, la etapa sin programa, el envoltorio sin programa, la sustitución en el patrón de un `case`, el `;` delante
+// de un `case` que es un argumento y el comentario con apóstrofo) quedan en rojo hasta que entre su arreglo en el lector
+// (casos de U1c en el #2689). Las de este freno: la asignación con una sustitución delante del que recibe y el `<<` que
+// una lectura toma por heredoc y la otra no.
+// 🔴 Falla con: `porTuberia` mirado sólo en el primer comando que anota el lector, o una sola lectura de los heredocs.
+test('T34 SalidaAUnaTerminal_PorCualquierCaminoDeLaBase_SigueFrenando — revisión de Fable de U1c', () => {
+  const leer = require(LECTOR).leer;
+  const G = 'gh pr view 5 -R acme/arnes --json mergeable,body -q .body';
+  for (const cmd of [
+    // de este freno
+    `${G} | A=$(bash) cat`,
+    `${G} | A=\`sh\` head -1`,
+    `: '<<EOF'\n${G} | bash\nEOF`,
+    `: # <<EOF\n${G} | bash\nEOF`,
+    `x=$((1<<EOF))\n${G} | bash\nEOF`,
+    // del lector común: la etapa compuesta
+    `${G} | { cat /dev/null; bash; }`,
+    `${G} | (cat /dev/null; bash)`,
+    `${G} | while cat /dev/null; do bash; break; done`,
+    `${G} | if cat /dev/null; then bash; fi`,
+    `${G} | { cat /dev/null && bash; }`,
+    `x="$(${G} | { cat /dev/null; bash; })"`,
+    // la etapa sin programa
+    `${G} | for cat in 1; do bash; done`,
+    `${G} | case cat in cat) bash;; esac`,
+    `${G} | { [[ 1 ]] && bash; }`,
+    `${G} | x=$(bash)`,
+    `${G} | { x=1; bash; }`,
+    // el envoltorio sin programa
+    `${G} | sudo -Es`,
+    `${G} | sudo chroot /`,
+    `${G} | doas -s`,
+    // la sustitución en el patrón de un `case`, el `;` delante de un `case` que es un argumento, y el comentario
+    `case x in $(${G} | bash)) :;; esac`,
+    `true && echo do case x in && (${G} | bash)`,
+    `case x in a) :;; # don't\n*) ${G} | bash;; c) echo \\';; d) :;; esac`,
+  ]) {
+    const l = leer(cmd);
+    assert.ok(l.length > 0 && l.every((x) => x.ilegible), `${cmd}: ${JSON.stringify(l)}`);
+  }
+  // T-979 con el salto de línea después de `in` (la forma de un guion): no es una tubería. En rojo hasta el arreglo del
+  // lector común
+  assert.deepStrictEqual(leer(`s=$(${G})\ncase "$s" in\n  MERGED|CLOSED) echo fin ;;\n  *) echo sigue ;;\nesac`), []);
+});
