@@ -20,7 +20,7 @@
  * comparar) lo dice como aviso, «NO MEDIDA», en vez de callarse: no medido no es limpio.
  *
  * LA BASE SE TRAE ANTES DE RENDIRSE. El paso del workflow la trae con un `git fetch` que no reintenta; un corte pasajero
- * de GitHub (un 403 en la cola, el 12/12) la dejaba afuera y el aviso daba «NO MEDIDA», y con él el trabajo `quality`
+ * de la plataforma (un 403 en la cola, el 12/12) la dejaba afuera y el aviso daba «NO MEDIDA», y con él el trabajo `quality`
  * tumbaba un pedido sano. Si la base no está, este guion la pide por su sha a `origin`, con reintentos espaciados; sin
  * `--base` (el padre del commit de mezcla no se pudo leer) trae `GITHUB_SHA` con su padre y usa ése. Sólo si después de
  * eso sigue sin estar, dice «NO MEDIDA».
@@ -32,7 +32,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const TOPE_DE_ANOTACIONES = 50;
-// los intentos de traer la base y la espera antes de cada reintento: un corte de GitHub suele durar segundos
+// los intentos de traer la base y la espera antes de cada reintento: un corte de la plataforma suele durar segundos
 const ESPERAS_PARA_TRAER = [5000, 15000];
 const TOPE_DEL_FETCH = 120000;
 // los títulos de las anotaciones: los buscan pr-quality-gate.js y change-requests.js, en el conector de la plataforma

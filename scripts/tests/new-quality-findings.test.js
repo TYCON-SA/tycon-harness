@@ -7,7 +7,7 @@
  *   T3 QualityNew_WarnsNeverRed — con hallazgos nuevos avisa (anotación y resumen) y sale 0; sin ellos lo dice
  *   T4 QualityNew_NotMeasured_Says — sin el resultado del análisis, o sin poder comparar con la base, dice «no medido»
  *      y sale 0: un aviso que no pudo medir no se calla
- *   T5 QualityNew_MissingBase_FetchedBySha — la base que no está en la copia (un fetch que GitHub cortó) se trae por su
+ *   T5 QualityNew_MissingBase_FetchedBySha — la base que no está en la copia (un fetch que la plataforma cortó) se trae por su
  *      sha de `origin` y se mide; sin `--base`, se usa el padre de `GITHUB_SHA`, traído si falta (T-1008)
  *   T6 QualityNew_FetchRetries_ThenGivesUp — reintenta traer la base tras cada espera, y recién sin ella dice «no medido»;
  *      sin `origin`, o con algo que no es un sha, no pide ni espera
