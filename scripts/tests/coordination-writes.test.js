@@ -504,3 +504,61 @@ test('T14b Coordinadora_ClickDelDueno_ConForDeCuenta_PasaUnaVez @A216', (t) => {
   assert.strictEqual(con(cmd), null, 'con el click del dueño, pasa una vez');
   assert.ok(fs.existsSync(path.join(toy.estado, 'owner-approvals', 'usadas', 'click-for')), 'el click quedó usado');
 });
+
+// 🔴 Falla con: un `sed -i` cuya expresión mete una comilla simple al estilo del shell (`'a'"'"'b'`) leído como tres
+//    palabras, con la comilla del medio tomada por un archivo de la carpeta donde corre: la coordinadora, parada en un
+//    repo, no podía editar su memoria. Y con un ` -f ` adentro del texto citado de la expresión, leído como una opción.
+test('T15 Coordinadora_SedConComillaMetida_EditaSuMemoria @T-967', (t) => {
+  const toy = casaNueva(t);
+  designar(toy);
+  const memo = path.join(toy.memoria, 'm.md');
+  fs.writeFileSync(memo, 'a\n');
+  fs.writeFileSync(path.join(toy.repo, 'r.md'), 'a\n');
+  const meter = `'"'"'`;
+  const expr = `'s|^a.*|b: x=${meter}q(\\$id){ y }${meter} -f id="$ID" y z|'`;
+  for (const cmd of [
+    `sed -i '' ${expr} ${memo} && tail -1 ${memo}`,
+    `sed -i '' 's|a|x${meter}y|' ${memo}`,
+  ]) assert.ok(!negada(consola(toy, cmd, COORD, toy.repo)), cmd);
+  // un archivo del repo sigue frenado, con la misma expresión y nombrado entero (sin la comilla suelta)
+  const r = consola(toy, `sed -i '' ${expr} r.md`, COORD, toy.repo);
+  assert.ok(negada(r), 'el archivo del repo se niega');
+  assert.ok(r.block.includes(path.join(toy.repo, 'r.md')), r.block);
+  assert.ok(!/\/'\n/.test(r.block), 'la negativa no nombra una comilla suelta');
+  // una ruta del repo armada con pedazos citados pegados es una sola ruta
+  const pegada = consola(toy, `sed -i '' 's/a/b/' 'acme/r'"".md`, COORD, toy.raiz);
+  assert.ok(negada(pegada) && pegada.block.includes(path.join(toy.repo, 'r.md')), pegada && pegada.block);
+});
+
+// 🔴 Falla con: las opciones leídas en el texto crudo y no en la palabra sin comillas (`\-e`, `''-e`, `-'e'`, `'-e'`,
+//    `'-i'`): el archivo se toma por la expresión, o el sed no se ve como edición en el lugar, y el archivo del repo pasa.
+//    O con `$'…'` (comillas ANSI-C) leído como una variable `$r.md`, o su `\'` abriendo una comilla que se come el archivo.
+test('T15b Coordinadora_SedConOpcionesCitadasYAnsiC_SeNiega @T-967', (t) => {
+  const toy = casaNueva(t);
+  designar(toy);
+  fs.writeFileSync(path.join(toy.repo, 'r.md'), 'a\n');
+  for (const cmd of [
+    "sed -i \\-e 's/a/b/' r.md",
+    "sed -i ''-e 's/a/b/' r.md",
+    "sed -i -'e' 's/a/b/' r.md",
+    "sed -i '-e' 's/a/b/' r.md",
+    "sed -i '' \\-e 's/a/b/' r.md",
+    "sed '-i' s/a/b/ r.md",
+    "sed -i 's/a/b/' $'r.md'",
+    "sed -i 's/a/b/' $'x\\'y' r.md 'z'",
+  ]) assert.ok(negada(consola(toy, cmd, COORD, toy.repo)), cmd);
+});
+
+// 🔴 Falla con: la barra suelta de una ruta de Windows borrada como un escape de bash (`C:\r\a.js` leído `C:ra.js`):
+//    por PowerShell la barra no escapa, y el archivo que el sed edita queda sin ver.
+test('T15c SedEnSitio_RutaDeWindowsConBarras_SeVe @T-967', () => {
+  const { destinosDelSedEnSitio } = require(path.join(PIPE, 'lib', 'bash-gate-words.js'));
+  for (const [cmd, ruta] of [
+    ["sed -i 's/a/b/' C:\\repo\\specs\\x.md", 'C:\\repo\\specs\\x.md'],
+    ["perl -pi -e 's/a/b/' src\\app.ts", 'src\\app.ts'],
+  ]) {
+    const out = new Set();
+    destinosDelSedEnSitio(cmd, cmd, () => true, out);
+    assert.ok(out.has(ruta), `${cmd} → ${[...out].join(', ')}`);
+  }
+});

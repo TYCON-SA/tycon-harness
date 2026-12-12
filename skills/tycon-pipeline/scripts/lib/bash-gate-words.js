@@ -515,36 +515,51 @@ function variantesSinJuntar(t) {
  * `head`: todo token con extensión de código, o que quien llama quiere mirar igual (`keep`). `raw`, el comando entero.
  */
 const sufijoVacioDe = { raw: null, hay: false };
+// una palabra entera del shell: `'…'`, `$'…'` (con sus `\'`), `"…"`, una barra con lo que sigue, o un pedazo suelto
+const PALABRA_DEL_SED = /(?:\$'(?:\\[\s\S]|[^'\\])*'|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|[^\s'"|;&<>\\])+/g;
+/**
+ * La palabra sin comillas, como la deja bash. Con `literal` (las rutas), la barra suelta queda: la lee el comodín
+ * (`[1\]]`), y por PowerShell no escapa (`C:\r\a.js`).
+ */
+const sinComillasDelSed = (w, literal) => w.replace(/\$'((?:\\[\s\S]|[^'\\])*)'|'([^']*)'|"((?:\\[\s\S]|[^"\\])*)"|\\([\s\S])/g,
+  (m, a, s, d, e) => (a != null ? a.replace(/\\([\s\S])/g, '$1') : s ?? (d != null ? d.replace(/\\(["\\$`])/g, '$1') : (literal ? m : e))));
 function destinosDelSedEnSitio(head, raw, keep, out) {
-  const isSedI = /^sed\b/.test(head) && /(^|\s)(-i\b|-[a-zA-Z]*i[a-zA-Z]*\b(?=\s)|--in-place)/.test(head);
+  if (!/^(?:sed|perl)\b/.test(head)) return;
+  // las palabras enteras, como las arma el shell: `'a'"'"'b'` es una sola (`a'b`), no tres con una comilla suelta. Las
+  // opciones se leen sin comillas (`'-i'`, `\-e`, `-'e'` son opciones), no en el texto citado de la expresión
+  const words = head.match(PALABRA_DEL_SED) || [];
+  const sin = words.map((w) => sinComillasDelSed(w));
+  const isSedI = /^sed\b/.test(head)
+    && (/(^|\s)(-i\b|-[a-zA-Z]*i[a-zA-Z]*\b(?=\s)|--in-place)/.test(head) || sin.some((t) => /^(-[a-zA-Z]*i|--in-place)/.test(t)));
   // (con el separador de registro en el mismo grupo: `-0pi`, `-0777pi`)
-  const isPerlI = /^perl\b/.test(head) && /(^|\s)-[a-zA-Z0-9]*i\S*(\s|$)/.test(head);
+  const isPerlI = /^perl\b/.test(head)
+    && (/(^|\s)-[a-zA-Z0-9]*i\S*(\s|$)/.test(head) || sin.some((t) => /^-[a-zA-Z0-9]*i/.test(t)));
   if (!isSedI && !isPerlI) return;
-  const words = head.match(new RegExp(Q, 'g')) || [];
   // el nombre del comando y, si no hay -e / -f, la expresión (el primer argumento) no son archivos: `keep` no los mira
-  const conExpresionAparte = /(^|\s)(-[a-zA-Z]*[ef]|--expression|--file)/.test(head) || isPerlI;
+  const conExpresionAparte = sin.some((t) => /^(-[a-zA-Z]*[ef]|--expression|--file)/.test(t)) || isPerlI;
   let args = 0;
   let esValorDeE = false;   // lo que sigue a -e / --expression es la expresión, no un archivo
   let anterior = null;
+  let finOpciones = false;  // después de `--`, todo es argumento
   // en el comando escrito, ¿hay un `-i ''` de verdad (el sufijo vacío de Mac) o es una expresión que se vació? (una vez
   // por comando: con miles de `sed -i` en uno, buscarlo en cada uno lo recorre entero cada vez)
   if (sufijoVacioDe.raw !== raw) { sufijoVacioDe.raw = raw; sufijoVacioDe.hay = /(^|\s)-i\s+(''|"")(\s|$)/.test(raw); }
   const sufijoVacio = sufijoVacioDe.hay;
-  for (const w of words.slice(1)) {
-    const mm = w.match(new RegExp(`^${Q}$`));
-    const t = mm ? tok(mm, 1) : null;
-    if (t == null) continue;
+  for (let k = 1; k < words.length; k++) {
+    const t = sin[k];
     const previo = anterior; anterior = t;
-    if (t.startsWith('-')) { esValorDeE = /^(-[a-zA-Z]*e|--expression)$/.test(t); continue; }
+    if (!finOpciones && t === '--') { finOpciones = true; continue; }
+    if (!finOpciones && t.startsWith('-')) { esValorDeE = /^(-[a-zA-Z]*e|--expression)$/.test(t); continue; }
     if (esValorDeE) { esValorDeE = false; continue; }
     // `sed -i ''` (Mac): el `''` es el sufijo de -i. Si no, una expresión con espacios llega vaciada y ocupa su lugar
     if (t === '') { if (!(isSedI && previo === '-i' && sufijoVacio)) args++; continue; }
     args++;
     const esExpresion = !conExpresionAparte && args === 1;
+    const x = sinComillasDelSed(words[k], true);
     // una ruta con variable (`$f`, `${D}/x.js`) también es un destino, que se resuelve o se dice que no. Una expresión
-    // de sed que quedó en otro lugar (`-i''` pegado corre la cuenta) no: lleva espacios o arranca con `s/`, `y/`
-    const rutaConVariable = /\$\{?[A-Za-z_]/.test(t) && !/\s/.test(t) && !/^[sy][^\w\s]/.test(t);
-    if (isCodeFile(t) || isManifestFile(t) || (keep && !esExpresion && keep(t)) || (!esExpresion && rutaConVariable)) out.add(t);
+    // de sed que quedó en otro lugar no: lleva espacios o arranca con `s/`, `y/`
+    const rutaConVariable = /\$\{?[A-Za-z_]/.test(x) && !/\s/.test(x) && !/^[sy][^\w\s]/.test(x);
+    if (isCodeFile(x) || isManifestFile(x) || (keep && !esExpresion && keep(x)) || (!esExpresion && rutaConVariable)) out.add(x);
   }
 }
 
