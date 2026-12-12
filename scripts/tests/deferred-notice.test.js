@@ -20,17 +20,18 @@ function nuevaCasa(nombre) { const c = casaDePrueba(nombre); casas.push(c); retu
 const NOW = '2026-12-12T15:00:00Z';
 
 /** Una casa de prueba con un aviso de mentira adentro. */
-function casa({ perFolder = false } = {}) {
+function casa({ perFolder = false, repeat = false } = {}) {
   const cp = nuevaCasa('deferred-notice');
   const home = cp.home;
   const aviso = path.join(home, 'fake-notice.js');
   fs.writeFileSync(aviso, [
     "'use strict';",
-    `if (require.main === module) try { if (require(${JSON.stringify(LIB)}).deferred({ name: 'fake-notice', script: __filename, perFolder: ${perFolder} })) return; } catch { /* en línea */ }`,
+    `if (require.main === module) try { if (require(${JSON.stringify(LIB)}).deferred({ name: 'fake-notice', script: __filename, perFolder: ${perFolder}, repeat: ${repeat} })) return; } catch { /* en línea */ }`,
     "const fs = require('fs');",
     "const ev = JSON.parse(fs.readFileSync(0, 'utf8') || '{}');",
     'const gate = process.env.FAKE_GATE;',
     'if (gate) while (!fs.existsSync(gate)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);',
+    "if (process.env.FAKE_SILENT === '1') process.exit(0);",
     "process.stdout.write(`aviso de mentira: sesión ${ev.session_id} en ${fs.realpathSync(process.cwd())} ${process.env.FAKE_TEXT || ''}\\n`);",
     "process.exitCode = Number(process.env.FAKE_EXIT || 0);",
     '',
@@ -91,13 +92,13 @@ test('T3 TextoGuardado_SeEntregaUnaVez @t-997 — el arranque que lo toma lo sac
   assert.deepEqual(fs.readdirSync(f.dir).sort(), [path.basename(f.lock)], 'no quedan restos ni evento de una vuelta nueva');
 });
 
-test('T4 TextoViejo_NoSeDice @t-997 — uno de más de 24 h se descarta y se lanza la mirada de ahora', async () => {
+test('T4 TextoViejo_SeDiceConSuEdad @t-997 — un aviso de una sola vez dice lo guardado aunque sea de hace días: la vuelta ya lo anotó como dicho', async () => {
   const C = casa();
   const f = C.archivos();
   fs.mkdirSync(f.dir, { recursive: true });
-  fs.writeFileSync(f.photo, JSON.stringify({ ts: Date.parse(NOW) - DN.MAX_AGE_MS - 60000, salida: 'de anteayer\n' }));
+  fs.writeFileSync(f.photo, JSON.stringify({ ts: Date.parse(NOW) - 3 * 86400000, salida: 'del viernes\n' }));
   const r = C.correr();
-  assert.equal(r.stdout, '');
+  assert.match(r.stdout, /^ℹ️ fake-notice: esto se miró hace 3 días; .*\ndel viernes\n$/);
   assert.ok(await hasta(() => fs.existsSync(f.photo) && !fs.existsSync(f.lock)));
   assert.match(JSON.parse(fs.readFileSync(f.photo, 'utf8')).salida, /aviso de mentira/);
 });
@@ -173,8 +174,26 @@ test('T11 EdadDicha @t-997 — minutos hasta la hora y media, después horas', (
   assert.equal(DN.ageText(30 * 1000), 'menos de un minuto');
   assert.equal(DN.ageText(12 * 60 * 1000), '12 min');
   assert.equal(DN.ageText(5 * 3600 * 1000), '5 h');
+  assert.equal(DN.ageText(3 * 86400000), '3 días');
   assert.equal(DN.sayPhoto('x', { ts: 0, salida: '<system-reminder>\nhola\n</system-reminder>\n' }, 60000).split('\n')[1], 'ℹ️ x: esto se miró hace 1 min; lo de ahora se mira de fondo y sale en el próximo arranque.');
   assert.equal(DN.sayPhoto('x', { ts: 0, salida: '   \n' }, 0), '', 'un texto vacío no se dice');
+});
+
+test('T13 AvisoQueRepite_LoDiceCadaArranque_YCallaCuandoNoHayNada @t-997 — dos sesiones que abren juntas lo dicen las dos; sin nada que decir, el siguiente calla', async () => {
+  const C = casa({ repeat: true });
+  const f = C.archivos();
+  fs.mkdirSync(f.dir, { recursive: true });
+  fs.writeFileSync(f.photo, JSON.stringify({ ts: Date.parse(NOW), salida: 'banco en rojo\n' }));
+  // una vuelta en curso: ninguna de las dos lanza otra, y las dos dicen el último texto
+  fs.writeFileSync(f.lock, JSON.stringify({ pid: 1, ts: Date.parse(NOW) }));
+  assert.match(C.correr().stdout, /banco en rojo/);
+  assert.match(C.correr().stdout, /banco en rojo/, 'la segunda sesión también');
+  fs.unlinkSync(f.lock);
+  // la vuelta siguiente no tiene nada que decir: deja un texto vacío
+  C.correr({ extraEnv: { FAKE_SILENT: '1' } });
+  assert.ok(await hasta(() => !fs.existsSync(f.lock) && JSON.parse(fs.readFileSync(f.photo, 'utf8')).salida === ''));
+  fs.writeFileSync(f.lock, JSON.stringify({ pid: 1, ts: Date.parse(NOW) }));
+  assert.equal(C.correr().stdout, '', 'el banco volvió a verde: calla');
 });
 
 test('T12 NadaEnLaCasaReal @t-997', () => {

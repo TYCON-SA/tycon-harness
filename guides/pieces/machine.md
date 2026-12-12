@@ -152,7 +152,7 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 ## scripts/lib/deferred-notice.js
 
-**Qué es:** Los avisos de arranque lentos (el del banco, el del freno de producción, el de dependencias, el de pedidos trabados, el de ejecuciones sin cerrar y el de pendientes fuera de la puerta) se miran de fondo: el arranque dice lo que dejó la mirada anterior, con su edad y una sola vez, y lanza la de ahora.
+**Qué es:** Los avisos de arranque lentos (el del banco, el del freno de producción, el de dependencias, el de pedidos trabados, el de ejecuciones sin cerrar y el de pendientes fuera de la puerta) se miran de fondo: el arranque dice lo que dejó la mirada anterior, con su edad, y lanza la de ahora. Lo que se dice una vez sigue saliendo una vez.
 
 **Por qué existe:** La sesión espera al gancho más lento. Con la máquina cargada, esos avisos tardaban de 4 a 9 s cada uno (T-997).
 

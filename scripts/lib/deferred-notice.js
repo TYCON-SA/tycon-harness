@@ -11,10 +11,13 @@
 // El aviso en sí no cambia: la vuelta de fondo corre el mismo programa con el mismo evento, en la carpeta de la sesión,
 // y guarda lo que imprimió.
 //
-// Cada texto guardado se entrega UNA vez: el arranque que lo toma lo saca del disco (con un renombre, así dos sesiones
-// que abren juntas no lo dicen las dos). Así un aviso que se dice una vez por día sigue saliendo una vez, un arranque
-// más tarde; y uno que se dice siempre (el banco en rojo) sale en cada arranque, porque cada arranque lanza una vuelta.
-// Un texto de más de 24 h no se dice: lo de ahora ya está en camino.
+// Dos formas de entregar el texto guardado, según el aviso:
+//   · `repeat: true`, para el que habla en cada arranque (el banco en rojo, las dependencias): todo arranque dice el
+//     último texto, también dos sesiones que abren juntas; la vuelta siguiente lo reemplaza, y si no tiene nada que
+//     decir deja un texto vacío, que calla.
+//   · sin `repeat`, para el que dice cada cosa una vez (las ejecuciones sin cerrar, los pendientes fuera de la puerta):
+//     el arranque que lo toma lo saca del disco con un renombre, así sale una sola vez, un arranque más tarde. Sale
+//     aunque sea viejo, con su edad: la vuelta ya anotó que lo dijo y no lo vuelve a decir.
 // Una vuelta a la vez por aviso (y por carpeta, en los que dependen de ella): el candado vence a los 3 min; la vuelta
 // tiene un tope de 2 min y, si se pasa o sale con error, lo deja dicho para el próximo arranque.
 //
@@ -29,7 +32,7 @@
 //
 // Uso, en la primera línea útil del aviso:
 //   if (require.main === module) try { if (require('../lib/deferred-notice.js').deferred({ name: 'bench-notice', script: __filename })) return; } catch { /* sin la pieza, en línea */ }
-// `perFolder: true` para un aviso que depende de la carpeta de la sesión: guarda un texto por carpeta.
+// `repeat: true` (arriba). `perFolder: true` para un aviso que depende de la carpeta de la sesión: guarda un texto por carpeta.
 // `backgroundEnv`: variables de más para la vuelta de fondo (un tope más largo: de fondo nadie espera).
 // Nunca rompe el arranque: lo que falla después de leer el evento cae a correr el aviso en línea con ese evento.
 const fs = require('fs');
@@ -38,7 +41,6 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 
-const MAX_AGE_MS = 24 * 3600 * 1000;
 const LOCK_STALE_MS = 3 * 60 * 1000;
 const RUN_TIMEOUT_MS = 2 * 60 * 1000;
 const HEALTH_SESSION = 'tycon-harness-health';
@@ -57,7 +59,8 @@ function nowOf(env) {
 function ageText(ms) {
   if (ms < 60 * 1000) return 'menos de un minuto';
   if (ms < 90 * 60 * 1000) return `${Math.round(ms / 60000)} min`;
-  return `${Math.round(ms / 3600000)} h`;
+  if (ms < 48 * 3600 * 1000) return `${Math.round(ms / 3600000)} h`;
+  return `${Math.round(ms / 86400000)} días`;
 }
 
 /** Los nombres de archivo de un aviso: el texto guardado, el candado y el evento de la vuelta. */
@@ -89,6 +92,11 @@ function takePhoto(photo) {
   try { return JSON.parse(fs.readFileSync(taken, 'utf8')); } catch (_) { return null; } finally { try { fs.unlinkSync(taken); } catch (_) { /* ya no está */ } }
 }
 
+/** El texto guardado, sin sacarlo del disco (los avisos que hablan en cada arranque). null si no hay o no se lee. */
+function readPhoto(photo) {
+  try { return JSON.parse(fs.readFileSync(photo, 'utf8')); } catch (_) { return null; }
+}
+
 /** El candado de la vuelta: true si lo tomó. Uno de más de LOCK_STALE_MS se pisa. */
 function takeLock(lock, now) {
   const write = () => { const fd = fs.openSync(lock, 'wx'); try { fs.writeSync(fd, JSON.stringify({ pid: process.pid, ts: now })); } finally { fs.closeSync(fd); } };
@@ -118,7 +126,7 @@ function sayPhoto(name, photo, now) {
  * La entrada de cada aviso. Devuelve false si el aviso tiene que seguir como siempre (no se leyó nada de la entrada) y
  * true si ya está resuelto (dijo lo guardado y lanzó la vuelta, o corrió en línea en un hijo): el aviso termina ahí.
  */
-function deferred({ name, script, perFolder = false, backgroundEnv = {}, env = process.env, argv = process.argv, home = os.homedir(), write = (t) => process.stdout.write(t) }) {
+function deferred({ name, script, perFolder = false, repeat = false, backgroundEnv = {}, env = process.env, argv = process.argv, home = os.homedir(), write = (t) => process.stdout.write(t) }) {
   if (!shouldDefer({ env, argv })) return false;
   let input = '';
   try { input = fs.readFileSync(0, 'utf8'); } catch (_) { input = ''; }
@@ -131,8 +139,8 @@ function deferred({ name, script, perFolder = false, backgroundEnv = {}, env = p
     const now = nowOf(env);
     const f = filesOf({ home, name, perFolder, cwd });
     fs.mkdirSync(f.dir, { recursive: true });
-    const photo = takePhoto(f.photo);
-    if (photo && Number.isFinite(Number(photo.ts)) && now - Number(photo.ts) <= MAX_AGE_MS) write(sayPhoto(name, photo, now));
+    const photo = repeat ? readPhoto(f.photo) : takePhoto(f.photo);
+    if (photo && Number.isFinite(Number(photo.ts))) write(sayPhoto(name, photo, now));
     if (takeLock(f.lock, now)) {
       try {
         writeWhole(f.event, input);
@@ -158,7 +166,8 @@ function runInBackground([name, script, photo, lock, eventFile], env = process.e
     if (r.error && r.error.code === 'ETIMEDOUT') salida += `🟠 ${name}: la mirada de fondo no terminó en ${RUN_TIMEOUT_MS / 60000} min y la corté; el próximo arranque la vuelve a lanzar.\n`;
     else if (r.error) salida += `🟠 ${name}: no pude correr la mirada de fondo (${r.error.code || r.error.message}).\n`;
     else if (r.status !== 0) salida += `🟠 ${name}: la mirada de fondo salió ${r.status === null ? r.signal : r.status}.\n`;
-    if (salida.trim()) writeWhole(photo, JSON.stringify({ ts: start, salida }));
+    // también vacío: un aviso que dejó de tener algo que decir calla en el próximo arranque
+    writeWhole(photo, JSON.stringify({ ts: start, salida }));
   } catch (_) { /* el próximo arranque lo vuelve a lanzar */ } finally {
     try { fs.unlinkSync(eventFile); } catch (_) { /* ya no está */ }
     try { fs.unlinkSync(lock); } catch (_) { /* ya no está */ }
@@ -167,4 +176,4 @@ function runInBackground([name, script, photo, lock, eventFile], env = process.e
 
 if (require.main === module && process.argv[2] === '--run') runInBackground(process.argv.slice(3));
 
-module.exports = { deferred, shouldDefer, sayPhoto, ageText, filesOf, folderOf, MAX_AGE_MS, LOCK_STALE_MS, RUN_TIMEOUT_MS };
+module.exports = { deferred, shouldDefer, sayPhoto, ageText, filesOf, folderOf, LOCK_STALE_MS, RUN_TIMEOUT_MS };

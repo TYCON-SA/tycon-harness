@@ -39,7 +39,7 @@
 'use strict';
 if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 // el arranque no espera este aviso: dice lo que dejó la mirada anterior y lanza la de ahora de fondo (scripts/lib/deferred-notice.js)
-if (require.main === module) try { if (require('../lib/deferred-notice.js').deferred({ name: 'production-notice', script: __filename, perFolder: true, backgroundEnv: { TYCON_PRODUCTION_NOTICE_TIMEOUT_MS: '55000' } })) return; } catch { /* sin la pieza, en línea */ }
+if (require.main === module) try { if (require('../lib/deferred-notice.js').deferred({ name: 'production-notice', script: __filename, perFolder: true, repeat: true, backgroundEnv: { TYCON_PRODUCTION_NOTICE_TIMEOUT_MS: '55000' } })) return; } catch { /* sin la pieza, en línea */ }
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

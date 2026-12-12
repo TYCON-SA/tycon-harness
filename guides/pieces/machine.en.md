@@ -152,7 +152,7 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 ## scripts/lib/deferred-notice.js
 
-**What it is:** The slow startup notices (the bench, the production guard, dependencies, stuck pull requests, unclosed runs and pending items outside the door) are looked at in the background: startup says what the previous look left, with its age and only once, and launches the current one.
+**What it is:** The slow startup notices (the bench, the production guard, dependencies, stuck pull requests, unclosed runs and pending items outside the door) are looked at in the background: startup says what the previous look left, with its age, and launches the current one. What is said once is still said once.
 
 **Why it exists:** The session waits for the slowest hook. With the machine loaded, those notices took 4 to 9 s each (T-997).
 
