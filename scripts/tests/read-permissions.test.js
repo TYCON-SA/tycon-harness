@@ -33,6 +33,15 @@ function maquina() {
   return { home, tree, claude, settings, env: { TYCON_SETTINGS_PATH: settings, TYCON_NO_COMMANDS_SYNC: '1' } };
 }
 const leer = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+// en Windows el perfil mínimo escribe además la variable de seguridad (y el `hooks: {}` que la acompaña): estas pruebas
+// miran las reglas de lectura, así que la sacan antes de comparar el archivo entero
+const sinLaDeWindows = (s) => {
+  if (process.platform !== 'win32' || !s || typeof s !== 'object') return s;
+  const o = { ...s };
+  if (o.env) { const e = { ...o.env }; delete e.NoDefaultCurrentDirectoryInExePath; if (Object.keys(e).length) o.env = e; else delete o.env; }
+  if (o.hooks && !Object.keys(o.hooks).length) delete o.hooks;
+  return o;
+};
 const NUESTRAS = ['Read(~/.tycon/harness/**)', 'Read(~/.claude/tycon-harness/**)', 'Read(~/.claude/agent-skills/**)', 'Read(~/.claude/skills/tycon-create-story/**)', 'Read(~/.claude/skills/tycon-pipeline/**)'];
 const aplicar = (m, extra = {}) => SH.applyShared({ home: m.home, env: m.env, tree: m.tree, backup: false, settings: false, ...extra });
 
@@ -143,7 +152,7 @@ test('T3 ReadRules_SumaSinPisarYSinDuplicar @story-8.66 @ac-2 — lo del dev que
     // una lista que no es lista, o permisos que no son objeto: no se toca nada y se dice
     fs.writeFileSync(m.settings, JSON.stringify({ permissions: { allow: 'Read(x)' } }));
     const roto = aplicar(m);
-    assert.deepStrictEqual(leer(m.settings), { permissions: { allow: 'Read(x)' } });
+    assert.deepStrictEqual(sinLaDeWindows(leer(m.settings)), { permissions: { allow: 'Read(x)' } });
     assert.ok(roto.notes.some((n) => /permissions\.allow/.test(n) && /no lo toco/.test(n)), JSON.stringify(roto.notes));
   } finally { fs.rmSync(m.home, { recursive: true, force: true }); }
 });
@@ -254,7 +263,7 @@ test('T7 ReadRules_DesinstalarSacaSoloLasPropias @story-8.66 @ac-5 — saca las 
     fs.writeFileSync(m.settings, JSON.stringify({ theme: 'dark' }, null, 2));
     const r2 = aplicar(m);
     RM.removePieces(r2.pieces.filter((p) => RP.isRuleId(p.id)), { home: m.home, env: m.env });
-    assert.deepStrictEqual(leer(m.settings), { theme: 'dark' });
+    assert.deepStrictEqual(sinLaDeWindows(leer(m.settings)), { theme: 'dark' });
     // una que ya no está: ausente, no error
     const otra = RM.removePieces(r2.pieces.filter((p) => RP.isRuleId(p.id)).slice(0, 1), { home: m.home, env: m.env });
     assert.strictEqual(otra.absent.length, 1);
