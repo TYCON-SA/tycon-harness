@@ -123,6 +123,18 @@ function profileLists({ env = process.env, home, arnes } = {}) {
 }
 
 /**
+ * ¿El perfil deja la firma `firma` sólo al dueño (`approvals.owner_only`, con sus grupos)? Si el perfil no se lee, sí: sin
+ * la lista que veta, lo que el perfil podría reservar no se da por libre.
+ */
+function soloDelDueno(firma, { env, home, arnes, perfil } = {}) {
+  let a;
+  try { a = perfil ? perfil() : profileLists({ env, home, arnes }).approvals; } catch (_) { return true; }
+  const v = (a || {}).owner_only;
+  const cat = require('./signatures.js');
+  return (Array.isArray(v) ? v : typeof v === 'string' ? [v] : []).flatMap((x) => cat.expand(x, { restringe: true })).includes(firma);
+}
+
+/**
  * ¿La firma `firma` corre sin ventana (AC 22-25)? `{ ok, motivo?, maquina? }`. Todas las llaves: el id en
  * `approvals.delegated_signing` (los grupos, expandidos) o en DELEGADAS_POR_DEFECTO del catálogo, y no en
  * `approvals.owner_only`; esta máquina en
@@ -251,6 +263,6 @@ function cli(argv) {
 // ventana no la dice. La que el perfil nombra sí la dice: el equipo quiso delegarla
 const callarSinCoordinadora = (r) => !!(r && !r.ok && r.deFabrica);
 
-module.exports = { callarSinCoordinadora, accountPaths, confirmationRecord, confirmaLaDesignacion, confirmedDesignation, delegaSinVentana, firmaPorElDueno, signerOf, NUNCA_DELEGABLES, profileLists };
+module.exports = { soloDelDueno, callarSinCoordinadora, accountPaths, confirmationRecord, confirmaLaDesignacion, confirmedDesignation, delegaSinVentana, firmaPorElDueno, signerOf, NUNCA_DELEGABLES, profileLists };
 
 if (require.main === module) process.exit(cli(process.argv.slice(2)));

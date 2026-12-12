@@ -405,8 +405,8 @@ const SIGNATURES = Object.freeze([
     // como el freno de los datos: sólo el click del dueño, en la pestaña que trabaja o en la de la coordinadora vigente, o su
     // terminal; nunca la delegación, un «aprobado» escrito ni la ventana de permiso
     clickDelDueno: true, descripciones: Object.freeze(['La sesión sigue con el arreglo. Pasa el tope de archivos del camino corto: lo elegís vos, en lugar de una historia.', 'No se abre el arreglo, y el trabajo va por una historia.']) },
-  // el arreglo del rojo de CI de un pedido abierto: el dueño en la ventana, su click o su terminal, o la coordinadora si el
-  // perfil lo delega
+  // el arreglo del rojo de CI de un pedido abierto: la sesión del pedido lo abre sin firma; para otra sesión, el dueño en la
+  // ventana, su click o su terminal, o la coordinadora si el perfil lo delega
   { id: CI_ROJO, approves: 'abrir el arreglo de un rojo de CI de un pull request abierto, sin plan ni revisores', command: 'marker.js adhoc set --ci-red <pedido> --check <control> --reason <motivo> --data sin-cambio --file <ruta>', otherSession: 'yes',
     terminal: 'marker.js adhoc set --ci-red <pedido> --check <control> --reason "<motivo>" --data sin-cambio --file <ruta> --terminal --for-session <id>' },
   // dejar pasar el freno de los datos: sólo el click del dueño, en la pestaña que trabaja o en la de la coordinadora vigente

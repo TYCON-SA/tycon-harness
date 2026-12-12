@@ -504,7 +504,7 @@ Esto no firma en Windows:
   se corta ahí. Por la pestaña no firma; en tu terminal, con `--terminal`, sí.
 
 **El cambio de controles se firma con tu click, por su entrada de node.** En Windows la firma de un cambio de controles
-(y la refirma tras traer main) se pide con `node <arnés instalado>/scripts/ci/run-base-controls-window.js approve …`, con
+se pide con `node <arnés instalado>/scripts/ci/run-base-controls-window.js approve …`, con
 los mismos argumentos que el guion de bash: es el mismo programa, lanzado directo por la consola Bash de Git, así que la
 cadena de procesos llega entera y tu click en el cuadro (o tu «aprobado») la firma como cualquier firma de `marker.js`.
 `run-base-controls.sh pending` ya da ese comando en Windows. Si el agente la pide con el guion de bash, el freno la
@@ -796,7 +796,7 @@ ventana.
 ## Lo delegado no está protegido
 
 La sesión de la coordinadora es un agente. Si decide aprobar una firma delegada por su cuenta,
-el arnés no lo distingue de un ok del dueño. Por eso a la lista de delegadas sólo va lo de bajo riesgo: aprobar planes y refirmar los controles tras traer `main`. La vuelta extra de
+el arnés no lo distingue de un ok del dueño. Por eso a la lista de delegadas sólo va lo de bajo riesgo: aprobar planes. La vuelta extra de
 revisores no va: pasado el tope, la firma el dueño.
 
 Tocar un freno es sólo del dueño: aprobar un cambio de los controles, los escapes que apagan un freno (salvo los dos de
@@ -973,8 +973,8 @@ quien lo propone. Ni la máquina ni una variable los cambian. Subir el máximo (
 
 Si falta algo, sale la ventana en la pestaña de la designada; si esa pestaña no pide permisos, el dueño lo aprueba ahí
 con un click o un «aprobado» (ver «Aprobar sin terminal»). El guion firma con `via: delegacion`. Un escape es siempre
-de la sesión que lo corre, así que nunca se delega. Refirmar los controles tras traer `main` se delega sólo cuando el
-clasificador comprueba que es eso; si no, es un cambio de control, que es sólo del dueño.
+de la sesión que lo corre, así que nunca se delega. Refirmar los controles tras traer `main` no se firma: si el
+clasificador comprueba que es eso, el guion lo hace solo; si no, es un cambio de control, que es sólo del dueño.
 
 Guardar se autoriza en la ventana de permiso, no con una firma: autorización siempre, firma nunca, y donde tiene
 consecuencias: la persona aprueba el pull request, no cada commit. El commit y el empuje de la rama de trabajo los hace el

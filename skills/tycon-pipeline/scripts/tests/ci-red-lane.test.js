@@ -109,9 +109,20 @@ test('CiRedLane_PropioSinFirma_OtraSesionConFirma (T15) @story-8.322 @ac-12 @T-9
   // el freno no le pide firma a la sesión para su propio rojo; para otra sesión, sí
   const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
   const cmd = `node ${MARKER} adhoc set --ci-red 6910 --check "Manifest check" --reason "saca la clave" --data sin-cambio --file plugin.json`;
-  assert.deepStrictEqual(ow.firmasDelComando(cmd), []);
-  assert.deepStrictEqual(ow.firmasDelComando(`${cmd} --for-session s1`), [firmas.CI_ROJO]);
-  assert.deepStrictEqual(ow.firmasDelComando(`${cmd} --terminal --for-session s1`), [firmas.CI_ROJO]);
+  const decide = (c, o = {}) => ow.decidir({ evento: { session_id: 's1', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: c } }, casa: m.home,
+    delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null, comprobar: () => null, ...o }).decision;
+  assert.deepStrictEqual(ow.firmasDelComando(cmd), [firmas.CI_ROJO], 'se lee como su firma');
+  assert.strictEqual(decide(cmd), 'none', 'la propia sesión, sin firma');
+  // 🔴 (Fable H1) la sesión en una variable delante del comando: se niega, no abre el carril de otra sin firma
+  for (const c of [`CLAUDE_CODE_SESSION_ID=s1 ${cmd}`, `env CLAUDE_CODE_SESSION_ID=s1 ${cmd}`, `export CLAUDE_CODE_SESSION_ID=s1; ${cmd}`]) {
+    assert.notStrictEqual(decide(c), 'none', c);
+  }
+  for (const c of [`${cmd} --for-session s1`, `${cmd} --terminal --for-session s1`, `cd ${m.repo} && ${cmd}`]) assert.notStrictEqual(decide(c), 'none', c);
+  // el perfil que la deja al dueño vuelve a pedir la firma
+  const DS = require(path.join(RAIZ, 'scripts', 'lib', 'delegated-signing.js'));
+  assert.strictEqual(DS.soloDelDueno(firmas.CI_ROJO, { perfil: () => ({ owner_only: [firmas.CI_ROJO] }) }), true);
+  assert.strictEqual(DS.soloDelDueno(firmas.CI_ROJO, { perfil: () => ({ owner_only: ['control-change'] }) }), false);
+  assert.strictEqual(DS.soloDelDueno(firmas.CI_ROJO, { perfil: () => { throw new Error('roto'); } }), true, 'sin perfil legible, al dueño');
   // pedido por otra sesión, sin persona ni delegación en la prueba: no abre, y da la forma de la terminal del rojo
   const otra = pedir('otra', ['--for-session', 's1', '--repo', m.repo]);
   assert.notStrictEqual(otra.status, 0, otra.stderr);
@@ -131,6 +142,23 @@ test('CiRedLane_PropioSinFirma_OtraSesionConFirma (T15) @story-8.322 @ac-12 @T-9
   assert.ok(io.adhocFirmado(m.state, 's1', c), 'el portón toma el carril del rojo como firmado');
   // el renglón de la apertura sin firma no vale para un carril común
   assert.strictEqual(io.adhocFirmado(m.state, 's1', { ...c, ciRojo: undefined }), null);
+});
+
+// 🔴 Falla con (Fable H2): una sesión que se arma sola «el pedido que vio en rojo» con una lista suya y la espera a mano.
+test('CiRedLane_EsperaConListaPropia_NoSeAcepta @T-949', (t) => {
+  const m = mundo(t);
+  const ESPERA = path.join(SCRIPTS, 'lib', 'pr-build-wait.js');
+  const lista = path.join(tmp(t, 'lista-'), 'lista.json');
+  const correr = (modo, archivo) => spawnSync(process.execPath, [ESPERA, modo, archivo], { encoding: 'utf8', timeout: 30000,
+    env: { ...process.env, HOME: m.home, USERPROFILE: m.home, TYCON_PR_BUILD_WAIT_MIN: '0', TYCON_PR_BUILD_WAIT_POLL_S: '0' } });
+  for (const [modo, cuerpo] of [['--file', { session: 'atk', pedidos: [{ repo: m.repo, nombre: 'backend', numero: 6910, rama: 'story/2.4', commit: m.commit }] }],
+    ['--branches', { session: 'atk', origen: 'adhoc', ramas: [{ repo: m.repo, nombre: 'backend', rama: 'story/2.4' }] }]]) {
+    fs.writeFileSync(lista, JSON.stringify(cuerpo));
+    const r = correr(modo, lista);
+    assert.strictEqual(r.status, 2, `${modo}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /sólo lee las listas que escribe el arnés/, modo);
+    assert.ok(!fs.readdirSync(path.join(m.state, 'pr-build-wait')).some((f) => f.startsWith('atk')), `${modo}: no escribe un resultado para atk`);
+  }
 });
 
 // 🔴 Falla con: un tope que no es el del arreglo, o un archivo fuera de la lista que guarda.

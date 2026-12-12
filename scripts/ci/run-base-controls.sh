@@ -91,9 +91,8 @@
 #        (de las rutas del archivo, las sensibles en <rev> con su motivo, en JSON: la prueba de paridad con save-ok.js)
 #
 # LA REFIRMA TRAS TRAER MAIN. Traer main a un pedido con un cambio de control firmado cambia el blob de lo firmado y pide
-# firmar otra vez. Si `scripts/lib/refresh-after-main.js` comprueba que es sólo eso (`approve --base`), la firma la puede
-# dar la sesión designada y queda como `via: delegacion` con `clase: refresh-after-main`. En la CI, toda otra aprobación
-# por delegación que el pedido agrega es rojo; la refirma vale sólo si el clasificador de la BASE la comprueba.
+# firmar otra vez. Si `scripts/lib/refresh-after-main.js` comprueba que es sólo eso (`approve --base`), el guion la escribe
+# sin pedir firma, con `clase: refresh-after-main`. En la CI, la refirma vale sólo si el clasificador de la BASE la comprueba.
 #
 # SALIDAS: 0 verde · 1 rojo (o `approve` sin la firma) · 2 uso (o `approve --terminal` sin terminal) · 9 no pude correr (la última línea dice por qué). «No pude
 # correr» nunca cae a los controles del pedido: eso es el hueco que esto cierra.
@@ -2020,8 +2019,8 @@ function cmdClassify() {
 
 // desde una sesión: vale sólo si el dueño dijo «Sí» en la ventana de permiso a este mismo comando
 // (scripts/lib/owner-window.js, del mismo árbol que este guion), o con su click en el cuadro; si no, no se firma.
-// La refirma tras traer main la puede dar la sesión designada (el freno la deja pasar sin ventana, con `via: delegacion`
-// en su registro): el guion la vuelve a clasificar y escribe la línea de la refirma sólo si da lo mismo que el registro
+// La refirma tras traer main no llega acá: `approve` la acepta sin firma antes. Una aprobación por delegación sólo
+// escribe la línea de la refirma si el guion la vuelve a clasificar igual que el registro
 function approveByWindow(root, out, entries, c) {
   // el comando entero de la terminal: lo dice la negativa sólo si el guion corre fuera de la herramienta (owner-window.js)
   const terminal = `${signCommand(root, entries, out, opt('--base'), { guion: selfPath(), conBash: true })} --terminal`;

@@ -925,7 +925,10 @@ function cmdAdhoc(sub, payloadJson) {
     // el arreglo del rojo de CI de su propio pedido lo abre la sesión sin firma (T-949): validarApertura ya lo ató al pedido
     // que ESTA sesión vio en rojo, al control que falló y al tope, y la CI lo vuelve a juzgar. Queda su renglón en
     // gates.log, que el portón lee como la firma del carril. Para otra sesión, o desde la terminal, la firma de siempre
-    if (!r && ciRojo && !deOtraSesion && !process.argv.includes('--terminal')) {
+    const soloDelDueno = () => require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'delegated-signing.js')).soloDelDueno(firmas.CI_ROJO);
+    if (!r && ciRojo && !deOtraSesion && !process.argv.includes('--terminal') && !soloDelDueno()) {
+      // en el chequeo antes de la ventana no se abre nada: sale como sale `exigir`
+      if (process.env[ow.PRECHEQUEO] === '1') { process.stdout.write(`${ow.PRECHEQUEO_OK}\n`); process.exit(0); }
       try {
         anotarFirma({ name: 'adhoc-lane:ci-rojo-open', status: 'ok', via: 'propia', sesion: estado.SID, destino, pedido: ciRojo.pedido, control: ciRojo.control });
       } catch (e) { console.error(`marker.js adhoc set: ${e.message}`); process.exit(1); }

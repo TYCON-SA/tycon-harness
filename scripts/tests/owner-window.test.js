@@ -944,6 +944,15 @@ test('OwnerWindow_Refirma_NoPideNada + OwnerWindow_RefirmaNoComprobada_PideVenta
   SRA.MODO = modoAntes;
   assert.strictEqual(pedidoAlClasificador.palabras[1], 'approve');
   assert.strictEqual(pedidoAlClasificador.cwd, '/r');
+  // 🔴 (Fable H3) la refirma se clasifica antes que Codex, la consola de fondo y el árbol: no se manda al dueño a firmar
+  // algo que no pide firma
+  for (const [caso, o] of [['codex', { evento: { ...DE_LA_COORD, cwd: '/r', turn_id: 'turn-1' } }],
+    ['sin la herramienta en el árbol', { arbol: [] }],
+    ['con una consola de fondo viva', { arbol: arbolDelFreno({ extra: [{ pid: 400, ppid: 100, inicio: INICIO, comando: envolver(casa, 'sleep 99', { deFondo: true }) }] }) }]]) {
+    casa = casaConDesignada(t);
+    const rc = pedir(casa, cmd, { evento: { ...DE_LA_COORD, cwd: '/r' }, delegacion: delegacionReal(), clasificar: refirma, ...o });
+    assert.deepStrictEqual([rc.decision, rc.firmas], ['none', []], `${caso}: ${rc.texto}`);
+  }
   let r;
   // el clasificador dice cambio de control, no contesta o se cae: la ventana del dueño, con control-change
   for (const clasificar of [() => ({ clase: 'control-change', motivo: 'no cuadra' }), () => null, () => { throw new Error('se cayó'); }]) {

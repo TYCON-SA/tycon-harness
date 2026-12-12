@@ -910,10 +910,8 @@ function firmaDeLlamado(guion, sub, args, llamada = null, topes = null, donde = 
     if (sub === 'adhoc' && a[0] === 'set') {
       const carpeta = donde ? carpetaDelPedido({ palabras: [guion, sub, ...a], cwd: donde.cwd || null, casa: donde.casa, sesion: donde.sesion }) : null;
       const f = firmaDelPedidoAdhoc(args.slice(1), (topes || topesDelCaminoCorto()).maximo, { cwd: carpeta });
-      // el arreglo del rojo de CI de su propio pedido lo abre la sesión sin firma (T-949): el guion lo valida contra el
-      // pedido que ESA sesión vio en rojo, su control y su tope, y la CI lo vuelve a juzgar. Para otra sesión (o con una
-      // bandera que no se lee hasta correr), la firma de siempre
-      if (f === CI_ROJO && !pide('--for-session') && !pide('--terminal')) return null;
+      // el arreglo del rojo de CI de su propio pedido no se firma, pero se lee como su firma: `decidir` lo suelta después
+      // de mirar la forma y la sesión del evento (`rojoPropio`)
       return f;
     }
     // dejar pasar el freno de los datos; recomendar la historia o descartar no firma nada
@@ -2377,6 +2375,13 @@ const envSwitches = () => require('./env-switches.js');
  * `aviso` y un renglón ESCAPE_NOTICE_PERIOD por sesión, variable y día; `antesDelCorte(variable, ahora)` se pasa en las
  * pruebas. Primero mira el período de aviso (`periodoDeAviso`), salvo que ya lo haya pasado y lo diga `sinAviso`.
  */
+/** ¿El pedido es el arreglo del rojo de CI de la propia sesión, sin firma? Ver `decidir`. */
+function rojoPropio({ pedidas, comando, can, casa, env }) {
+  if (pedidas.length !== 1 || pedidas[0] !== CI_ROJO || !can || can.id !== CI_ROJO) return false;
+  if (VARIABLES_DE_SESION.test(comando) || can.palabras.some((w) => w === '--for-session' || w === '--terminal' || /^--(for-session|terminal)=/.test(w))) return false;
+  return !require('./delegated-signing.js').soloDelDueno(CI_ROJO, { home: casa, env });
+}
+
 function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.pid, casa, ahora = Date.now(), delegacion, tramite, huellaDeLaMaquina, clasificar = clasificarConElGuion, comprobar = comprobarConElGuion, userInfo, aprobador = approverOf, aprobaciones, plataforma = process.platform, gitBash = buscarGitBash, lista, topes, sinAviso = [], env = process.env } = {}) {
   const arranque = Date.now();
   if (!sinAviso.length) { const p = periodoDeAviso(arguments[0] || {}); if (p) return p; }
@@ -2399,6 +2404,19 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   if (!pedidas.length) return { decision: 'none', firmas: [] };
   const desconocida = pedidas.find((id) => { const s = firmaDe(id); return !s || !['guion', 'freno'].includes(s.kind); });
   if (desconocida) return negar(`«${desconocida}» no es una firma que se pida por consola`, pedidas.filter((id) => firmaDe(id)));
+  // la refirma tras traer main no se firma: el guion la reconoce, dice que no hace falta y no escribe nada, y la revisión
+  // la acepta con la constancia del dueño que ya está. Se mira antes que la consola, Codex y el árbol de procesos, que
+  // sólo importan para una firma: no se le pide nada a nadie. Sólo en su forma exacta y sola
+  if (guiones.length === 1 && guiones[0] === CONTROL && !escapes.length) {
+    const c0 = canonicaDe(comando, topes, donde);
+    if (c0 && c0.id === CONTROL && c0.palabras.includes('--base') && !VARIABLES_DE_SESION.test(comando)) {
+      let c = null;
+      try { c = clasificar(c0.palabras, evento.cwd, env, ahora + (Date.now() - arranque)); } catch (_) { c = null; }
+      // sin saber si es un cambio de control o una refirma no se le pide nada a nadie: nada se gastó, y se repite
+      if (c && c.sinTiempo) return { decision: 'deny', firmas: pedidas, texto: SIN_CLASE_A_TIEMPO };
+      if (c && c.clase === REFIRMA && typeof c.refirma_de === 'string') return { decision: 'none', firmas: [] };
+    }
+  }
   // el Sí del dueño es de un comando de la consola: otra herramienta que corre la misma envoltura (Monitor) usaría el
   // registro de ese pedido sin que nadie lo apruebe
   const herramientaDelEvento = evento.tool_name == null ? 'Bash' : String(evento.tool_name);
@@ -2421,6 +2439,10 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     ? canAdhoc.palabras.filter((_, i) => i !== 3).join(' ') : comando;
   if (VARIABLES_DE_SESION.test(mirado)) return negar('la sesión destino va con --for-session, no con una variable de sesión en el comando', pedidas);
   if (!SESION.test(sesion)) return negar('el evento no dice de qué sesión es el pedido', pedidas);
+  // el arreglo del rojo de CI de su propio pedido lo abre la sesión sin firma: sólo en su forma exacta y sola, sin una
+  // variable de sesión, --for-session ni --terminal, y si el perfil no lo deja al dueño. El guion lo ata al pedido que
+  // ESA sesión vio en rojo, y la CI lo vuelve a juzgar
+  if (rojoPropio({ pedidas, comando: mirado, can: canonicaDe(comando, topes, donde), casa, env })) return { decision: 'none', firmas: [] };
   // el guion niega estas formas sin mirar la ventana: pedirla le haría aprobar al dueño algo que no firma
   if (guiones.length && /(^|\s)--(quote|relayed-by|ok)(\s|=|$)/.test(mirado)) return negar('la cita, el reenvío o el --ok ya no firman: el mismo comando sin --quote, --relayed-by ni --ok', pedidas);
   // la forma: una firma `guion` sólo en su forma canónica; un escape, en su forma de siempre
@@ -2571,15 +2593,6 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   let firmaGuion = guion;
   let refirmaDe = null;
   let aprobadaAntes = null;
-  if (guion === CONTROL && can.palabras.includes('--base')) {
-    let c = null;
-    try { c = clasificar(can.palabras, evento.cwd, env, ahora + (Date.now() - arranque)); } catch (_) { c = null; }
-    // sin saber si es un cambio de control o una refirma no se le pide nada a nadie: nada se gastó, y se repite
-    if (c && c.sinTiempo) return { decision: 'deny', firmas: pendientes, texto: SIN_CLASE_A_TIEMPO };
-    // la refirma tras traer main ya no se firma (T-949): el guion la reconoce, dice que no hace falta y no escribe nada, y
-    // la revisión la acepta con la constancia del dueño que ya está. No se le pide nada a nadie
-    if (c && c.clase === REFIRMA && typeof c.refirma_de === 'string') return { decision: 'none', firmas: [] };
-  }
   if (automatica.ok && destino !== sesion && SIN_TRAMITE_PARA_OTRA.has(firmaGuion)) automatica = { ok: false, motivo: null };
   // la constancia de esta firma la revisa la CI con el cuadro del dueño (signed-record-approval.js, con la regla en freno):
   // sin una persona (el trámite, la delegación, el desvío a la coordinadora) saldría sin cuadro, el portón la rechazaría y
