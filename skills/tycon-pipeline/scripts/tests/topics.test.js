@@ -695,6 +695,8 @@ test('T22 Topics_ListaDeControles_NuncaVieja @T-899', (t) => {
   const fecha = new Date('2026-01-02T03:04:05Z');
   fs.utimesSync(freno, fecha, fecha);
   assert.deepStrictEqual(lista(), ['lib/freno.js', 'lib/uno.js']);
+  // la fecha de cambio avanza por tics (hasta 16 ms según el sistema): sin esta espera, las dos escrituras caen en el mismo
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   escribir(d, 'lib/freno.js', "require('./dos.js');\nrequire('./falta');\n");
   fs.utimesSync(freno, fecha, fecha);
   assert.deepStrictEqual(lista(), ['lib/dos.js', 'lib/freno.js'], 'un guion que cambió');
