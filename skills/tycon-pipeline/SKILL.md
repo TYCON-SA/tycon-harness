@@ -97,7 +97,7 @@ uno de los tres motivos de `guides/workflow-orchestration.md` §2.2, tal cual: `
     `pipeline.js smart-reloop --iter N` (SPEED-1: delta por `marker.fileEvents` contra la
     `audited_surface` de cada advisor; anuncia `rerun` y `skipped` con razón). `--force-full-reloop`
     devuelve el set completo.
-  - **Foto**: el sello del lanzamiento de la vuelta (`smart-reloop`; detalle en step-07). No
+  - **Foto**: el sello del lanzamiento de la vuelta (`smart-reloop`; detalle en «Revisores»). No
     repetirla después de arreglar (`snapshot-iter` se niega o conserva). Sólo sin aviso, a mano ANTES de
     tocar código: `marker.js snapshot-iter <N>` (o `--date-at-last-reviewer`). Un `delta_files: []`
     en un re-loop = foto mal fechada; con `suspect_late_snapshot: true` el delta ya se recalculó.

@@ -2402,11 +2402,17 @@ test('BashWrite_RestoreStoryFromSeal_Blocks (T-857) — reponer la historia desd
   const antes = {};
   for (const k of Object.keys(vars)) { antes[k] = process.env[k]; if (vars[k] === undefined) delete process.env[k]; else process.env[k] = vars[k]; }
   try {
-    git('init', '-q');
     fs.writeFileSync(path.join(dir, 'specs', 'story-1.1.md'), '---\nstory: "1.1"\nepic: "1"\ntitle: "x"\nstatus: in-progress\n---\n\n# x\n');
-    git('add', '-A');
-    git('commit', '-qm', 'inicio');
-    const sello = git('write-tree');
+    // la máquina limpia corre esta suite sin git en el camino: ahí git no contesta y el freno frena igual, con un sello
+    // cualquiera. Con git, el sello es el de verdad
+    const hayGit = !require('child_process').spawnSync('git', ['--version'], { stdio: 'ignore' }).error;
+    let sello = '0'.repeat(40);
+    if (hayGit) {
+      git('init', '-q');
+      git('add', '-A');
+      git('commit', '-qm', 'inicio');
+      sello = git('write-tree');
+    }
     fs.writeFileSync(path.join(dir, 'specs', 'story-1.1.md'), '---\nstory: "1.1"\nepic: "1"\ntitle: "x"\nstatus: in-progress\n---\n\n# x cambiada\n');
     const command = `git -C ${dir} restore --source=${sello} --staged --worktree -- specs/story-1.1.md`;
     const r = bash.handle({ tool_name: 'Bash', session_id: 'sesion-repone-del-sello', cwd: dir, tool_input: { command } }, { stateDir: estado, installedRoots: [] });
