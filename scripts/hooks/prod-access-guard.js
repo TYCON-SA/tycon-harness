@@ -1232,7 +1232,7 @@ function soloLeeTexto(partes, tokens, PREFIJOS) {
 const INTERPRETES = { bash: ['-c'], sh: ['-c'], zsh: ['-c'], ksh: ['-c'], dash: ['-c'], python: ['-c'], python3: ['-c'], node: ['-e', '--eval', '-p', '--print'], perl: ['-e', '-E'], ruby: ['-e'], php: ['-r'], pwsh: ['-Command', '-c'], powershell: ['-Command', '-c'], osascript: ['-e'], security: ['-i'] };
 const CORRE_ARCHIVO = new Set(['bash', 'sh', 'zsh', 'ksh', 'dash', 'python', 'python3', 'node', 'perl', 'ruby', 'php', 'osascript', 'source', '.', 'pwsh', 'powershell']);
 const MAX_ESCONDIDO = 64 * 1024;
-const MAX_ANIDADOS = 32;
+const MAX_ANIDADOS = 32;                    // textos escondidos que se abren buscando otros adentro
 // Los shells que corren el texto de `-c`, también con otras letras juntas (`-lc`, `-ce`, `-lic`)
 const SHELLS_CON_C = new Set(['sh', 'bash', 'zsh', 'ksh', 'dash', 'ash', 'mksh', 'yash', 'fish', 'tcsh', 'csh']);
 /**
@@ -1265,8 +1265,19 @@ function comandoDeShell(t, i) {
 // (`pdsh -w h 'sqlcmd …'`, `ansible all -a 'sqlcmd …'`, `tmux new-session -d '…'`): cada una de esas palabras se lee
 const LANZADORES_DE_TEXTO = new Set(['pdsh', 'pssh', 'parallel-ssh', 'ansible', 'runas', 'psexec', 'psexec64', 'paexec',
   'parallel', 'tmux', 'screen', 'nohup', 'setsid', 'at', 'batch', 'chronic', 'unbuffer', 'expect']);
-// Una palabra que es sólo una variable o una sustitución: lo que corre no se ve
-const SOLO_EXPANSIONES = /^\s*(?:["']?(?:\$\{?[A-Za-z_]\w*\}?|\$\([^)]*\)|`[^`]*`)["']?\s*)+$/;                    // textos escondidos que se abren buscando otros adentro
+// ¿El texto es sólo variables o sustituciones (`$CMD`, `"$(cat x)"`)? Lo que corre no se ve. Se mira palabra por palabra
+// con el lector del shell, sin una expresión que pueda volver atrás sin fin
+function soloExpansiones(texto) {
+  const sp = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
+  let palabras;
+  try { palabras = sp.splitWords(String(texto)); } catch { return false; }
+  return palabras.length > 0 && palabras.every((w) => {
+    try {
+      const e = sp.expandWord(w, { budget: new sp.ExpansionBudget(16) });
+      return e.unknown && e.patterns.every((p) => /^\*+$/.test(p));
+    } catch { return false; }
+  });
+}
 
 // Las opciones de ssh que llevan un valor aparte (`-p 22`, `-i clave`, `-o Opcion=x`): lo que sigue a esas opciones es el
 // servidor, y lo de después, el comando que corre del otro lado
@@ -1442,7 +1453,7 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
     // puede no haber un shell que se la coma (`servidor\instancia` en Windows). No como comandos de esta máquina: sus
     // escrituras son de otro lado
     for (const pasado of comandosQuePasaAOtroPrograma(t)) {
-      if (SOLO_EXPANSIONES.test(pasado)) opaco = true;
+      if (soloExpansiones(pasado)) opaco = true;
       agregar(pasado, false);
       const e = out.find((y) => y.texto === String(pasado));
       if (e) e.pasado = true;
@@ -4444,7 +4455,7 @@ function empiezaConBandera(p, cliente, soloComodines = false) {
  * (`F=-S; … $F`) o que su texto escriba la bandera (`${x:--S}`, `$(echo -S)`): es el valor de otra bandera, y frenarla
  * frenaría el trabajo de todos los días. Una palabra que el shell no deja medir a tiempo (demasiadas llaves) cuenta.
  */
-const NOMBRA_CLIENTE = new RegExp(Object.keys(FORMAS_DE_SERVIDOR).map((c) => c.replace(/-/g, '\\-')).join('|'), 'i');
+const NOMBRA_CLIENTE = new RegExp(Object.keys(FORMAS_DE_SERVIDOR).map((c) => c.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')).join('|'), 'i');
 const MAX_PATRONES = 256;                   // patrones por palabra: las llaves crecen de a multiplicaciones
 function banderaDeServidorEscondida(texto, vars = {}, expandir = null) {
   if (!texto || !NOMBRA_CLIENTE.test(String(texto))) return null;     // sin un cliente no hay nada que partir
