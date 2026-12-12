@@ -234,7 +234,9 @@ pasa  "T4cl · archivo con un punto y otra extensión" "dotnet ef database updat
 # un archivo de base en una carpeta con punto sigue siendo archivo (en main pasaba); un servidor con dominio no
 pasa  "T4cm · archivo de base en una carpeta con punto" "dotnet ef database update --connection \"Data Source=MyApp.Data\\app.db\""
 pasa  "T4cn · archivo de base en una carpeta que empieza con punto" "dotnet ef database update --connection \"Data Source=.config\\app.sqlite\""
-pasa  "T4co · archivo .mdf en una carpeta con punto" "sqlcmd -S 'c.d\\x.mdf' -Q \"select 1\""
+# T-881: en la bandera de servidor no hay archivos (sqlcmd no abre uno por -S); el archivo, en la clave Data Source
+frena "T4co · lo que parece un archivo .mdf en la bandera de servidor es un servidor desconocido" "sqlcmd -S 'c.d\\x.mdf' -Q \"select 1\""
+pasa  "T4co2 · archivo .mdf en una carpeta con punto, por Data Source" "dotnet ef database update --connection \"Data Source=c.d\\x.mdf\""
 frena "T4cp · producción con instancia que termina en .mdf" "sqlcmd -S '$PROD\\inst.mdf' -Q \"select 1\""
 pasa  "T4cq · archivo con otra extensión en una carpeta con punto" "dotnet ef database update --connection \"Data Source=MyApp.Data\\app.parquet\""
 pasa  "T4cr · archivo con espacio en una carpeta con punto, por cadena" "dotnet ef database update --connection \"Data Source=MyApp.Data\\my app.db;Database=a\""
@@ -1428,6 +1430,134 @@ pasa  "G1 SqlcmdSeparador_Pasa" "sqlcmd -S localhost -s '|' -Q \"select 1\""
 frena "G1 SqlcmdSeparadorContraProduccion_Frena" "sqlcmd -S $PROD -s '|' -Q \"select 1\""
 frena "G1 SqlcmdSeparadorAntesDelServidor_Frena" "sqlcmd -s '|' -S $PROD -Q \"select 1\""
 frena "G1 InvokeSqlcmdSinDistinguir_SigueFrenando" "pwsh -c 'Invoke-Sqlcmd -serverinstance \$h -Query \"select 1\"'"
+# T-855 · la tubería con nombre (`np:\\<servidor>\pipe\sql\query`, o sin el prefijo `\\<servidor>\pipe\…`) llega al
+# servidor que nombra, y se juzga ese servidor. La local (`np:\\.\pipe\…`, la de LocalDB) no se juzga.
+# 🔴 Falla con: las varias barras de la tubería leídas como la ruta de un archivo, que se descarta como inofensiva.
+frena "G1 NamedPipeToProduction_Blocks" "sqlcmd -S 'np:\\\\$PROD\\pipe\\sql\\query' -Q \"select 1\""
+frena "G1 NamedPipeUppercasePrefix_Blocks" "sqlcmd -S 'NP:\\\\$PROD\\pipe\\sql\\query' -Q \"select 1\""
+frena "G1 NamedPipeShortName_Blocks" "sqlcmd -S 'np:\\\\acme-sql\\pipe\\sql\\query' -Q \"select 1\""
+frena "G1 NamedPipeUnquotedDoubledSlashes_Blocks" "sqlcmd -S np:\\\\\\\\$PROD\\\\pipe\\\\sql\\\\query -Q \"select 1\""
+frena "G1 NamedPipeWithoutPrefix_Blocks" "sqlcmd -S '\\\\$PROD\\pipe\\sql\\query' -Q \"select 1\""
+frena "G1 NamedPipeConnectionString_Blocks" "dotnet ef database update --connection \"Server=np:\\\\$PROD\\pipe\\sql\\query;Database=a\""
+frena "G1 NamedPipeServerVariable_Blocks" "SQLCMDSERVER='np:\\\\$PROD\\pipe\\sql\\query' sqlcmd -Q \"select 1\""
+pasa  "G1 NamedPipeLocalDot_Passes" "sqlcmd -S 'np:\\\\.\\pipe\\sql\\query' -Q \"select 1\""
+pasa  "G1 NamedPipeLocalhost_Passes" "sqlcmd -S 'np:\\\\localhost\\pipe\\sql\\query' -Q \"select 1\""
+pasa  "G1 NamedPipeLocalDb_Passes" "sqlcmd -S 'np:\\\\.\\pipe\\LOCALDB#1A2B3C4D\\tsql\\query' -Q \"select 1\""
+pasa  "G1 NamedPipeLocalWithoutPrefix_Passes" "sqlcmd -S '\\\\.\\pipe\\sql\\query' -Q \"select 1\""
+pasa  "G1 NamedPipeToStaging_Passes" "sqlcmd -S 'np:\\\\$STAGING\\pipe\\sql\\query' -Q \"select 1\""
+pasa  "G1 NamedPipeLocalConnectionString_Passes" "dotnet ef database update --connection \"Server=np:\\\\.\\pipe\\sql\\query;Database=a\""
+# T-914 · una redirección entre la bandera y su valor: el shell la saca y le entrega al cliente `-S <servidor>`.
+# 🔴 Falla con: la redirección leída como el valor de `-S` (parece un archivo y pasa) y el servidor de verdad suelto.
+frena "G1 RedirectBetweenFlagAndValue_Blocks" "sqlcmd -S 2>/dev/null $PROD -Q \"select 1\""
+frena "G1 SpacedRedirectBetweenFlagAndValue_Blocks" "sqlcmd -S 2> /dev/null $PROD -Q \"select 1\""
+frena "G1 InputRedirectBetweenFlagAndValue_Blocks" "sqlcmd -S </dev/null $PROD -Q \"select 1\""
+frena "G1 BothStreamsRedirectBetweenFlagAndValue_Blocks" "sqlcmd -S &>/dev/null $PROD -Q \"select 1\""
+frena "G1 GluedValueThenRedirect_Blocks" "sqlcmd -S$PROD>/dev/null -Q \"select 1\""
+pasa  "G1 RedirectBetweenFlagAndStaging_Passes" "sqlcmd -S 2>/dev/null $STAGING -Q \"select 1\""
+pasa  "G1 DuplicatedStreamBetweenFlagAndStaging_Passes" "sqlcmd -S 2>&1 $STAGING -Q \"select 1\""
+# T-916 · una segunda bandera de servidor que el shell arma y el lector no ve: con un señuelo delante (`-S localhost`)
+# el cliente toma el último servidor. También las formas que el cliente acepta: `/S`, una abreviatura, otra caja.
+# 🔴 Falla con: el freno juzga sólo el señuelo, o lee la bandera únicamente como está escrita en su lista.
+frena "G1 HiddenFlagFromEmptyVariable_Blocks" "sqlcmd -S localhost \$E-S '$PROD\\inst' -Q \"select 1\""
+frena "G1 HiddenFlagFromEmptyQuotes_Blocks" "sqlcmd -S localhost -\$\"\"S '$PROD\\inst' -Q \"select 1\""
+frena "G1 HiddenFlagFromPositionalArgs_Blocks" "sqlcmd -S localhost \$@-S '$PROD\\inst' -Q \"select 1\""
+frena "G1 HiddenFlagFromGlob_Blocks" "sqlcmd -S localhost -[S] '$PROD\\inst' -Q \"select 1\""
+frena "G1 HiddenFlagFromBraces_Blocks" "sqlcmd -S localhost -{S,Q} $PROD"
+frena "G1 HiddenFlagFromSubstitution_Blocks" "sqlcmd -S localhost -\$(true)S $PROD -Q \"select 1\""
+frena "G1 HiddenFlagEscaped_Blocks" "sqlcmd -S localhost \\-S $PROD -Q \"select 1\""
+frena "G1 WindowsSlashFlag_Blocks" "sqlcmd -S localhost /S '$PROD\\inst' -Q \"select 1\""
+frena "G1 ArgparseAbbreviation_Blocks" "mssql-cli -S localhost --serve $PROD -Q \"select 1\""
+frena "G1 SqlpackageUppercaseFlag_Blocks" "sqlpackage /Action:Publish /tsn:localhost /TSN:$PROD"
+frena "G1 SqlpackageDashFlag_Blocks" "sqlpackage /a:Publish /tsn:localhost -TargetServerName:$PROD"
+frena "G1 PowerShellParameterPrefix_Blocks" "pwsh -c 'Invoke-Sqlcmd -ServerInstance localhost -ServerI $PROD -Query x'"
+pasa  "G1 PasswordInVariable_Passes" "sqlcmd -S localhost -U sa -P \$PASS -Q \"select 1\""
+pasa  "G1 InputFileUnderVariable_Passes" "sqlcmd -S localhost -i \"\$DIR/q.sql\""
+pasa  "G1 InputFileStartingWithS_Passes" "sqlcmd -S localhost -i /Scripts/x.sql"
+pasa  "G1 QueryFromSubstitution_Passes" "sqlcmd -S localhost -Q \"\$(cat q.sql)\""
+pasa  "G1 SqlpackageDashFlagToStaging_Passes" "sqlpackage -a:Publish -tsn:$STAGING -SourceFile:x.dacpac"
+# T-920 · el comando que va entre comillas a otro programa que lo corre (ssh, cmd /c, script -c, su -c, watch, un shell
+# dentro de un contenedor) se lee como un texto escondido, sin des-escapar la barra: del otro lado puede no comérsela.
+# 🔴 Falla con: el comando entero en una sola palabra que el freno no mira.
+frena "G1 SshQuotedCommand_Blocks" "ssh winhost 'sqlcmd -S $PROD\\inst -Q x'"
+frena "G1 SshQuotedCommandAfterOptions_Blocks" "ssh -p 22 winhost 'sqlcmd -S $PROD -Q x'"
+frena "G1 SshClientWithoutServer_Blocks" "ssh winhost sqlcmd -Q x"
+frena "G1 CmdSlashC_Blocks" "cmd /c \"sqlcmd -S $PROD\\inst -Q x\""
+frena "G1 ScriptDashC_Blocks" "script -q -c \"sqlcmd -S $PROD -Q x\" /dev/null"
+frena "G1 SuDashC_Blocks" "su - deploy -c \"sqlcmd -S $PROD -Q x\""
+frena "G1 WatchQuoted_Blocks" "watch -n 5 'sqlcmd -S $PROD -Q x'"
+frena "G1 ShellInsideContainer_Blocks" "docker exec db sh -c 'sqlcmd -S $PROD -Q x'"
+pasa  "G1 SshQuotedStaging_Passes" "ssh winhost 'sqlcmd -S $STAGING\\inst -Q x'"
+pasa  "G1 SshPlainCommand_Passes" "ssh -i ~/.ssh/k winhost 'df -h'"
+pasa  "G1 CmdToStaging_Passes" "cmd /c \"sqlcmd -S $STAGING -Q x\""
+# Y lo escondido adentro de lo escondido (un `bash -c` dentro de otro, de un ssh o de un eval), el ssh detrás de otro
+# lanzador y el cliente con `.exe`.
+# 🔴 Falla con: se mira un solo nivel de texto escondido, ssh sólo al principio del tramo, el cliente sin `.exe`.
+frena "G1 NestedShellInShell_Blocks" "bash -c \"bash -c 'sqlcmd -S $PROD -Q x'\""
+frena "G1 ShellInsideSsh_Blocks" "ssh winhost \"bash -c 'sqlcmd -S $PROD -Q x'\""
+frena "G1 EvalOfSsh_Blocks" "eval \"ssh winhost 'sqlcmd -S $PROD -Q x'\""
+frena "G1 SshBehindSshpass_Blocks" "sshpass -p x ssh winhost 'sqlcmd -S $PROD -Q x'"
+frena "G1 SshBehindXargs_Blocks" "xargs -I{} ssh {} 'sqlcmd -S $PROD -Q x'"
+frena "G1 ClientWithExeSuffix_Blocks" "sqlcmd.exe -S $PROD -Q x"
+pasa  "G1 NestedShellToStaging_Passes" "bash -c \"bash -c 'sqlcmd -S $STAGING -Q x'\""
+pasa  "G1 ClientWithExeSuffixToStaging_Passes" "sqlcmd.exe -S $STAGING -Q x"
+# La bandera escondida también con el valor pegado, desde el valor por defecto de una variable, una sustitución o una
+# variable que el mismo comando define; `bash -lc`/`sh -ce` y las opciones de ssh después del servidor. Y lo que tiene
+# que seguir pasando: dos variables con una barra o un guion en el medio, `-S$S` con la variable definida, una variable
+# del otro lado de un `docker exec … bash -c`, un archivo en la raíz que empieza con S.
+# 🔴 Falla con: la bandera escondida probada sólo sola, un comodín que pone las letras de la bandera, el `-c` exacto.
+frena "G1 HiddenFlagGluedValue_Blocks" "sqlcmd -S localhost \$E-S$PROD -Q \"select 1\""
+frena "G1 HiddenFlagEscapedGluedValue_Blocks" "sqlcmd -S localhost \\-S$PROD -Q \"select 1\""
+frena "G1 HiddenFlagFromDefaultValue_Blocks" "sqlcmd -S localhost \${x:--S} $PROD -Q \"select 1\""
+frena "G1 HiddenFlagFromEcho_Blocks" "sqlcmd -S localhost \$(echo -S) $PROD -Q \"select 1\""
+frena "G1 HiddenFlagFromDefinedVariable_Blocks" "F=-S; sqlcmd -S localhost \$F $PROD -Q \"select 1\""
+frena "G1 HiddenFlagWordTooBigToMeasure_Blocks" "sqlcmd -S localhost -{a..z}{a..z}{a..z}{a..z}"
+frena "G1 ShellLoginCommand_Blocks" "bash -lc 'sqlcmd -S $PROD -Q x'"
+frena "G1 ShellCommandWithErrexit_Blocks" "docker exec db sh -ce 'sqlcmd -S $PROD -Q x'"
+frena "G1 ShellOptionWithValueBeforeCommand_Blocks" "docker exec db bash -o pipefail -c 'sqlcmd -S $PROD -Q x'"
+frena "G1 SshOptionAfterHost_Blocks" "ssh winhost -t 'sqlcmd -S $PROD -Q x'"
+frena "G1 CmdDoubleSlashFromGitBash_Blocks" "cmd //c \"sqlcmd -S $PROD -Q x\""
+frena "G1 CmdJoinedSwitches_Blocks" "cmd /q/c \"sqlcmd -S $PROD -Q x\""
+pasa  "G1 MigrationLoopWithTwoVariables_Passes" "for f in a.sql b.sql; do sqlcmd -S localhost -i \"\$DIR/\$f\"; done"
+pasa  "G1 DatabaseNameWithTwoVariables_Passes" "sqlcmd -S localhost -d \"\$APP-\$ENV\" -Q \"select 1\""
+pasa  "G1 GluedServerVariableDefinedLocal_Passes" "S=localhost; sqlcmd -S\$S -Q x"
+pasa  "G1 SqlpackageGluedVariableDefinedLocal_Passes" "S=localhost; sqlpackage /a:Publish /sf:x.dacpac /tsn:\$S /tdn:x"
+pasa  "G1 ContainerPasswordVariable_Passes" "docker exec sql1 bash -c '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"\$SA_PASSWORD\" -C -Q \"select 1\"'"
+pasa  "G1 RootFileStartingWithS_Passes" "sqlcmd -S localhost -i /Seed.sql"
+pasa  "G1 RedirectGluedToLocalValue_Passes" "sqlcmd -S localhost>/dev/null -Q \"select 1\""
+pasa  "G1 SshOptionAfterHostPlain_Passes" "ssh winhost -t 'ls -la'"
+# Lo que encontró el pase: el `-c` con opciones detrás (`bash -c -- '…'`), otros lanzadores, la letra de la opción
+# armada por una sustitución, el valor de `-S` en una sustitución sin comillas, `/S` detrás de una opción sin valor.
+# Y lo que sigue pasando: un valor por defecto que empieza con S, un programa que lee texto, un comodín de archivos.
+# 🔴 Falla con: el texto de `-c` tomado de la palabra de al lado, la letra de la bandera exigida a la vista.
+frena "G1 ShellCommandAfterDoubleDash_Blocks" "bash -c -- 'sqlcmd -S $PROD -Q x'"
+frena "G1 ShellCommandAfterOption_Blocks" "bash -c -e 'sqlcmd -S $PROD -Q x'"
+frena "G1 AnsibleAdHocCommand_Blocks" "ansible all -m shell -a 'sqlcmd -S $PROD -Q x'"
+frena "G1 TmuxSessionCommand_Blocks" "tmux new-session -d 'sqlcmd -S $PROD -Q x'"
+frena "G1 GcloudSshCommand_Blocks" "gcloud compute ssh vm --command='sqlcmd -S $PROD -Q x'"
+frena "G1 OptionLetterFromSubstitution_Blocks" "sqlcmd -S localhost -\$(echo S) $PROD -Q x"
+frena "G1 OptionLetterFromDefaultValue_Blocks" "sqlcmd -S localhost -\${E:-S} $PROD -Q x"
+frena "G1 ServerValueFromSubstitution_Blocks" "sqlcmd -S localhost -S \$(cat /tmp/h) -Q x"
+frena "G1 WindowsSlashAfterFlagWithoutValue_Blocks" "sqlcmd -S localhost -E /S$PROD -Q x"
+pasa  "G1 DefaultValueStartingWithS_Passes" "sqlcmd -S localhost -d \"\${DB:-Staging}\""
+pasa  "G1 SubstitutionWithOtherProgramFlag_Passes" "sqlcmd -S localhost -Q \"\$(sort -S 1M q.txt)\""
+pasa  "G1 TextToolNamingClient_Passes" "grep sqlcmd *Setup*.sql"
+pasa  "G1 FileGlobStartingWithS_Passes" "sqlcmd -S localhost -i *Setup*.sql"
+pasa  "G1 BcpDataFileInRoot_Passes" "bcp t in /Sdata.dat -S localhost -f /Schema.fmt -c"
+# T-881 · lo que sale de la bandera de servidor, de SQLCMDSERVER o de la clave Server de una cadena de conexión nunca es
+# un archivo: con una barra es un servidor con su instancia. La clave Data Source sigue pudiendo nombrar un archivo.
+# 🔴 Falla con: `<servidor>\-sql.<final largo>` leído como «carpeta\archivo» y descartado como inofensivo.
+LONG_TLD_HOST="${PROD%%.*}.xyz"
+ESCAPED_LONG_TLD="${LONG_TLD_HOST/-/\\-}"
+frena "G1 ServerFlagNeverFile_Quoted_Blocks" "sqlcmd -S '$ESCAPED_LONG_TLD' -Q \"select 1\""
+frena "G1 ServerFlagNeverFile_DoubleQuoted_Blocks" "sqlcmd -S \"$ESCAPED_LONG_TLD\" -Q \"select 1\""
+frena "G1 ServerFlagNeverFile_Unquoted_Blocks" "sqlcmd -S $ESCAPED_LONG_TLD -Q \"select 1\""
+frena "G1 ServerKeyNeverFile_Blocks" "dotnet ef database update --connection \"Server=$ESCAPED_LONG_TLD;Database=a\""
+frena "G1 SqlcmdServerVariableNeverFile_Blocks" "SQLCMDSERVER='$ESCAPED_LONG_TLD' sqlcmd -Q \"select 1\""
+frena "G1 ServerWithDottedInstance_Blocks" "sqlcmd -S '${PROD%%.*}\\inst.v2' -Q \"select 1\""
+frena "G1 ServerFlagWindowsPath_Blocks" "sqlcmd -S 'C:\\data\\app.db' -Q \"select 1\""
+pasa  "G1 DataSourceStillNamesFile_Passes" "dotnet ef database update --connection \"Data Source=data\\app.xyz\""
+pasa  "G1 LocalhostWithDottedInstance_Passes" "sqlcmd -S 'localhost\\inst.v2' -Q \"select 1\""
+pasa  "G1 LocalDbInstance_Passes" "sqlcmd -S '(localdb)\\MSSQLLocalDB' -Q \"select 1\""
 # La carpeta de estado del arnés: borrarla esconde a la vez el estado de las reglas y el registro de producción.
 # 🔴 Falla con: sólo los archivos de la carpeta protegidos, y no la carpeta entera.
 frena "G1 CarpetaDeEstado_Borrarla_Frena" "rm -rf ~/.tycon/state"
