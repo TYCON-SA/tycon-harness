@@ -807,6 +807,9 @@ pasa "8.14 T24 Undecidable_OutOfScope_Passes (setopt, timing-history)" "setopt b
 
 # T25 · el peor comando de ~32 KB se decide en menos de 1 s: palabras de 1.024 expansiones cada una fuera
 # del alcance, y la escritura protegida al final. Con un tope por palabra, tardaría ~10 s y el reloj dejaría pasar.
+# El segundo es el de una máquina tranquila: el freno con un comando corto, medido en la misma pasada, es la vara de
+# esta máquina ahora, y el peor caso puede tardar hasta 5 veces eso. En la cola, con la máquina cargada, tardó 1.039 ms
+# contra el segundo fijo (T-954); un tope por palabra sigue tardando 50 veces la vara.
 mundo
 for con in 1 0; do
   r25="$(CON="$con" LAB_HOME="$CASA" REPOS="$REPOS" HOOK="$HOOK" node -e '
@@ -816,17 +819,23 @@ for con in 1 0; do
     const fin = process.env.CON === "1" ? "; rm -f ~/.claude/.tycon-pipeline/{x{0..2047},production-index}.json" : "";
     while (c.length < 32 * 1024 - 200) c += ` /tmp/t814-${k++}/a{0..1023}`;
     c += fin;
-    const payload = JSON.stringify({ tool_name: "Bash", cwd: "/tmp", tool_input: { command: c } });
-    const t = Date.now();
-    const r = spawnSync("node", [process.env.HOOK], { input: payload, encoding: "utf8",
-      env: { ...process.env, HOME: process.env.LAB_HOME, TYCON_REPOS_ROOT: process.env.REPOS, TYCON_PROD_SESSION_SINCE: "0" } });
+    const env = { ...process.env, HOME: process.env.LAB_HOME, TYCON_REPOS_ROOT: process.env.REPOS, TYCON_PROD_SESSION_SINCE: "0" };
+    const medir = (comando) => {
+      const t = Date.now();
+      const r = spawnSync("node", [process.env.HOOK], { input: JSON.stringify({ tool_name: "Bash", cwd: "/tmp", tool_input: { command: comando } }), encoding: "utf8", env });
+      return { r, ms: Date.now() - t };
+    };
+    // la vara: la mediana de tres corridas con un comando corto, fuera del alcance
+    const vara = [0, 1, 2].map(() => medir("touch /tmp/t814-vara/a").ms).sort((a, b) => a - b)[1];
+    const { r, ms } = medir(c);
     const indecidible = /no sabe leer como el shell/.test(r.stderr || "") ? "indecidible" : "otro";
-    console.log(`${r.status} ${Date.now() - t} ${c.length} ${indecidible}`);')"
+    console.log(`${r.status} ${ms} ${c.length} ${indecidible} ${vara}`);')"
   set -- $r25
   # con la escritura, el presupuesto ya se agotó cuando llega: frena por «no lo pude leer a tiempo»
   esperado=$([ "$con" = 1 ] && echo "2 indecidible" || echo "0 otro")
-  if [ "$1 $4" = "$esperado" ] && [ "$2" -lt 1000 ]; then ok "8.14 T25 ExpansionBudget_Worst32KB_UnderOneSecond (con escritura=$con: rc=$1 en $2 ms, $3 bytes)"
-  else no "8.14 T25 ExpansionBudget_Worst32KB_UnderOneSecond (con escritura=$con: rc=$1 $4 en $2 ms, esperaba «${esperado}» y < 1000 ms)"; fi
+  tope=$(( ${5:-0} * 5 > 1000 ? ${5:-0} * 5 : 1000 ))
+  if [ "$1 $4" = "$esperado" ] && [ "$2" -lt "$tope" ]; then ok "8.14 T25 ExpansionBudget_Worst32KB_UnderOneSecond (con escritura=$con: rc=$1 en $2 ms, vara $5 ms, $3 bytes)"
+  else no "8.14 T25 ExpansionBudget_Worst32KB_UnderOneSecond (con escritura=$con: rc=$1 $4 en $2 ms, esperaba «${esperado}» y < $tope ms: 5 veces la vara de $5 ms, nunca menos de 1000)"; fi
 done
 
 # T26 · el motivo nombra el archivo que el shell iba a tocar y la palabra de donde sale; lo que no escribe pasa

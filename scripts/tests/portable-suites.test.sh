@@ -405,9 +405,17 @@ function siguiente() {
         const motivo = agotado ? `se agotó el tope de ${seg(TOPE_MS)}${retenida ? `; seguían vivos: ${retenida}` : ''}`
           : retenida !== null ? `terminó (exit ${salioCon}) pero ${seg(GRACIA_MS)} después su salida seguía abierta; la retenían: ${retenida}`
             : `exit ${code}`;
-        rojas.push(`${e.ruta} (${motivo})`);
-        const cola8 = salida.trim().split('\n').slice(-8).map((l) => `     ${l}`).join('\n');
-        console.log(`❌ ${b} — ${motivo} (${seg(Date.now() - t0)})\n${cola8}`);
+        // Los renglones de falla de la suite (los de sus casos rojos), además de la cola: en una suite de mil casos, las
+        // últimas ocho líneas son casos verdes y el conteo, y el registro de la CI decía sólo «exit 1» (T-954).
+        const renglones = salida.trim().split('\n');
+        const fallas = [...new Set(renglones.map((l) => l.trim()).filter((l) => /^(❌|✖|not ok\b)/.test(l) && !/^✖ failing tests:?$/.test(l)))];
+        const primera = fallas.length ? ` — ${fallas[0].slice(0, 200)}` : '';
+        rojas.push(`${e.ruta} (${motivo})${primera}`);
+        const cola8 = renglones.slice(-8).map((l) => `     ${l}`).join('\n');
+        const bloqueFallas = fallas.length
+          ? `     lo que falló (${fallas.length > 10 ? `los primeros 10 de ${fallas.length}` : fallas.length}):\n${fallas.slice(0, 10).map((l) => `       ${l.slice(0, 300)}`).join('\n')}\n     el final de su salida:\n`
+          : '';
+        console.log(`❌ ${b} — ${motivo} (${seg(Date.now() - t0)})\n${bloqueFallas}${cola8}`);
         // En la CI pública, la salida ENTERA de la suite roja queda como un .log más en la carpeta que el último paso del
         // workflow imprime cuando algo sale rojo: con las últimas ocho líneas, el caso que falló quedaba afuera (las dos
         // suites del instalador que fallan de a ratos, 2026-10-13, no se pudieron diagnosticar por eso).

@@ -7220,6 +7220,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-954: de una suite roja, el corredor de las portables dice qué caso falló, en el bloque de la suite y en el resumen final; sin un renglón de falla reconocible, salen sus últimas líneas como antes. Lanza el corredor sobre una raíz de juguete (~30 s).",
+      "raiz": "arnes",
+      "ruta": "tests/portable-suites-red.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "las sondas del arreglo rápido del ensayo de Windows (scripts/tests/windows/waiver-probe.js) traen lo que exige marker.js adhoc set y llegan a la firma; corre en cualquier máquina con el chequeo previo de la firma, sin firmar ni escribir.",
       "raiz": "arnes",
       "ruta": "tests/windows-probe-adhoc.test.js",
