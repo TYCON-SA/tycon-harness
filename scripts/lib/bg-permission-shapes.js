@@ -37,7 +37,8 @@ const FORMAS = {
 // a un shell por la entrada (`echo '…' | bash`, `bash <<< '…'`) y lo escrito y corrido por el mismo comando. Negar de
 // más le cuesta a la sesión reescribir el comando; dejar pasar la deja trabada. No se miran el texto de un `trap` (corre
 // al salir: `trap 'rm -rf "$T"' EXIT` es la forma común de limpiar), el de un `ssh` (borra en otra máquina, donde el
-// consejo de usar el TMPDIR no vale) ni el cuerpo de un heredoc (se saca antes de leer, abajo)
+// consejo de usar el TMPDIR no vale) ni el cuerpo de un heredoc (se saca antes de leer, abajo); del `trap` y del `ssh`
+// se miran sólo las formas armadas (TEXTO_DE_DESPUES)
 const VIAS_DEL_RM = new Set(['directo', 'sustitucion', 'xargs', 'find -exec', 'bash -c', 'eval', 'su -c', 'watch', 'entrada', 'escrito']);
 // por dónde llega a correr un shell que este freno mira para la forma `bash-c-armado`: las mismas, menos `xargs` (un
 // `sh -c` detrás de las opciones de xargs no cuenta, como antes; el pegado a `xargs` se mira aparte)
@@ -54,6 +55,25 @@ const sinCuerposDeHeredoc = (t) => t.replace(HEREDOC, (m) => m.slice(0, m.indexO
 const SHELLS_C = new Set(['bash', 'sh', 'zsh', 'dash']);
 // los que corren acá un texto como comandos, además de los shells con `-c`: su texto se vuelve a leer como queda escrito
 const TEXTO_QUE_CORRE = new Set(['watch', 'eval', 'su']);
+// los que corren su texto después (`trap`, al salir) o en otra máquina (`ssh`): de su `rm` se miran sólo las formas
+// armadas, las que arman el destino al correr (una sustitución escrita en el texto, o una variable con un comodín),
+// vaya o no el `rm` primero. La limpieza común, `trap 'rm -rf "$T"' EXIT`, pasa aunque `T` salga de un `$(mktemp -d)`,
+// y un comodín escrito tal cual también: negar la limpieza común trabaría a cada sesión que la usa
+const TEXTO_DE_DESPUES = new Set(['trap', 'ssh']);
+// las opciones de ssh que llevan un valor aparte (`-p 2222`, `-i k.pem`)
+const SSH_CON_VALOR = /^-[BbcDEeFIiJLlmOoPpQRSWw]$/;
+
+/** El texto que un `trap` o un `ssh` corre después o en otra máquina, como queda escrito, o null. */
+function textoDeDespues(w) {
+  let i = 1;
+  if (nombreEscrito(w[0]) === 'trap') {
+    while (i < w.length && w[i] !== null && /^-/.test(w[i])) { if (w[i++] === '--') break; }
+    return typeof w[i] === 'string' && !/^-/.test(w[i]) ? [w[i]] : null;
+  }
+  while (i < w.length && w[i] !== null && /^-/.test(w[i])) i += SSH_CON_VALOR.test(w[i]) ? 2 : 1;
+  const texto = w.slice(i + 1);
+  return texto.length && texto.every((x) => typeof x === 'string') ? texto : null;
+}
 
 /** El nombre de programa de una palabra escrita: sin comillas, sin barras de escape y sin su carpeta (`\\rm`, `/bin/rm`). */
 const nombreEscrito = (w) => (w === null ? null : String(w).replace(/\\(.)/g, '$1').replace(/['"]/g, '').replace(/^.*\//, ''));
@@ -89,7 +109,7 @@ function temporales(tmpdir) {
 const dentroDe = (p, dirs) => dirs.some((d) => p === d || p.startsWith(`${d.replace(/\/+$/, '')}/`));
 
 /** La forma de los `rm` leídos que hará pedir permiso, o null. `usaDeSustitucion`: si una palabra usa una variable armada con `$(…)`. */
-function formaDeLosRm(rms, usaDeSustitucion, { tmpdir, home }) {
+function formaDeLosRm(rms, usaDeSustitucion, { tmpdir, home }, soloArmadas = false) {
   for (const c of rms) {
     const args = crudasDe(c);
     if (!args) continue;
@@ -105,7 +125,7 @@ function formaDeLosRm(rms, usaDeSustitucion, { tmpdir, home }) {
       // un comodín sólo vale fuera de comillas
       const comodin = COMODIN.test(crudo.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, ''));
       if (vivo.includes('$') && comodin) return { forma: 'variable-con-comodin', que: FORMAS['variable-con-comodin'] };
-      if (!vivo.includes('$') && comodin && path.isAbsolute(ruta.replace(/^~(?=\/|$)/, home))) {
+      if (!soloArmadas && !vivo.includes('$') && comodin && path.isAbsolute(ruta.replace(/^~(?=\/|$)/, home))) {
         if (!dentroDe(path.resolve(ruta.replace(/^~(?=\/|$)/, home)), temporales(tmpdir))) return { forma: 'comodin-fuera-de-temporal', que: FORMAS['comodin-fuera-de-temporal'] };
       }
     }
@@ -130,7 +150,7 @@ function formaQuePidePermiso(cmd, { tmpdir = os.tmpdir(), home = os.homedir() } 
     // «un comando que borra»: un `rm` que corre acá y ahora, o uno donde empieza un comando adentro de un texto que el
     // lector no leyó
     const hayRm = lectura.comandos.some((c) => c.programa === 'rm' && VIAS_DEL_RM.has(c.via)) || RM.test(texto);
-    if (!hayRm && !lectura.comandos.some((c) => TEXTO_QUE_CORRE.has(c.programa) || SHELLS_C.has(c.programa))) return null;
+    if (!hayRm && !lectura.comandos.some((c) => TEXTO_QUE_CORRE.has(c.programa) || SHELLS_C.has(c.programa) || TEXTO_DE_DESPUES.has(c.programa))) return null;
     // las variables armadas con una sustitución: su valor no se conoce antes de correr
     const deSustitucion = new Set();
     for (const m of texto.matchAll(/(?:^|[\s;&|\n(])(?:export\s+|local\s+|readonly\s+)?([A-Za-z_][A-Za-z0-9_]*)=["']?[^\s;&|]*?(?:\$\(|`)/g)) deSustitucion.add(m[1]);
@@ -159,6 +179,20 @@ function formaQuePidePermiso(cmd, { tmpdir = os.tmpdir(), home = os.homedir() } 
     for (const l of lecturas) {
       const f = formaDeLosRm(l.comandos.filter((x) => x.programa === 'rm' && VIAS_DEL_RM.has(x.via)), usaDeSustitucion, { tmpdir, home });
       if (f) return f;
+    }
+    // el texto de un `trap` o de un `ssh` que corren acá: sin las comillas de afuera, sólo las formas armadas, y sin
+    // contar las variables armadas con una sustitución antes (`T=$(mktemp -d); trap 'rm -rf "$T"' EXIT` pasa)
+    const fuera = (x) => (/^(["'])[\s\S]*\1$/.test(x) ? x.slice(1, -1) : x.replace(/\\(.)/g, '$1'));
+    for (const l of lecturas) {
+      for (const c of l.comandos) {
+        if (!TEXTO_DE_DESPUES.has(c.programa) || !VIAS_DEL_RM.has(c.via)) continue;
+        const w = crudasDe(c);
+        const adentro = w && textoDeDespues(w);
+        if (!adentro || !/\brm\b/.test(adentro.join(' '))) continue;
+        const dentro = sp.leerComando(adentro.map(fuera).join(' '), { cwd: null, home });
+        const f = formaDeLosRm(dentro.comandos.filter((x) => x.programa === 'rm'), () => false, { tmpdir, home }, true);
+        if (f) return f;
+      }
     }
     if (!hayRm) return null;
     // los shells que corren acá, y el que va pegado a un `xargs` sin opciones (`xargs sh -c …`): un `sh -c` detrás de las

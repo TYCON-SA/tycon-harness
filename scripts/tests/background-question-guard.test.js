@@ -934,11 +934,9 @@ test('T40 Formas_LoQueEncontroFable_LectorComun @U1c', (t) => {
     ['bash -c \'cd x; bash -c "$y"; rm a\'', 'bash-c-armado'],
     ['eval cd x \\; rm -rf $S/*', 'variable-con-comodin'],
   ]) assert.strictEqual(forma(c), f, c);
-  // lo que no corre acá y ahora no se mira: el texto de un `trap` corre al salir (la forma común de limpiar), y el de un
-  // `ssh` borra en otra máquina, donde el consejo de usar el TMPDIR no vale. El freno de hoy negaba algunas de estas
-  // formas sólo cuando el `rm` no iba primero en el texto
-  for (const c of ['T=$(mktemp -d); trap \'rm -rf "$T"\' EXIT', 'T=$(mktemp -d); trap "rm -rf $T" EXIT', 'trap "cd /x; rm -rf $T/*" EXIT',
-    'ssh host "rm -rf /var/www/app/*"', 'ssh h "cd /x; rm -rf $(pwd)/y"', 'ssh h cd /x \\; rm -rf $S/*']) {
+  // el texto de un `trap` (corre al salir) y el de un `ssh` (borra en otra máquina) se miran sólo por las formas armadas
+  // (T42): la limpieza común y un comodín escrito pasan
+  for (const c of ['T=$(mktemp -d); trap \'rm -rf "$T"\' EXIT', 'T=$(mktemp -d); trap "rm -rf $T" EXIT', 'ssh host "rm -rf /var/www/app/*"']) {
     assert.strictEqual(forma(c), null, c);
   }
   for (const c of ['git rm a; bash -c "$x"', 'ssh h "ls $D"; rm -f a.txt']) assert.strictEqual(forma(c), null, c);
@@ -984,4 +982,33 @@ test('T41 Formas_AcaYAhora_LectorComun @U1c', () => {
   // el pase adversarial: las opciones pegadas al `-c` (`bash -lc`, `sh -ec`) también son un `bash -c`
   assert.strictEqual(forma(String.raw`bash -lc "cd $D && rm -rf build"`), 'bash-c-armado');
   assert.strictEqual(forma(String.raw`bash -xc "rm -rf $T/*"`), 'variable-con-comodin');
+});
+
+// U1c, decisión del dueño (12/12): en el texto de un `trap` o de un `ssh` se niegan sólo las formas armadas, las que
+// arman el destino al correr (una sustitución, o una variable con un comodín), vaya o no el `rm` primero. La limpieza
+// común (`trap 'rm -rf "$T"' EXIT`, aunque `T` salga de un `$(mktemp -d)`) y un comodín escrito tal cual siguen pasando.
+test('T42 Formas_TrapYSshArmados_LectorComun @U1c', () => {
+  const tmpdir = TMP;
+  const forma = (c) => (B.formaQuePidePermiso(c, { tmpdir }) || {}).forma || null;
+  for (const [c, f] of [
+    [String.raw`trap "cd /x; rm -rf $T/*" EXIT`, 'variable-con-comodin'],
+    [String.raw`trap 'rm -rf $T/*' EXIT`, 'variable-con-comodin'],
+    [String.raw`trap "echo fin; rm -rf $(pwd)" EXIT`, 'sustitucion'],
+    [String.raw`trap -- 'rm -rf "$(cat lista)"' EXIT INT`, 'sustitucion'],
+    [String.raw`ssh h "cd x; rm -rf $S/*"`, 'variable-con-comodin'],
+    [String.raw`ssh -t h "sudo rm -rf $T/*"`, 'variable-con-comodin'],
+    [String.raw`ssh -p 2222 -i k.pem u@h 'rm -rf $(ls -d /srv/old*)'`, 'sustitucion'],
+    [String.raw`ssh h "cd /x; rm -rf $(pwd)/y"`, 'sustitucion'],
+    [String.raw`ssh h cd /x \; rm -rf $S/*`, 'variable-con-comodin'],
+  ]) assert.strictEqual(forma(c), f, c);
+  for (const c of [
+    String.raw`T=$(mktemp -d); trap 'rm -rf "$T"' EXIT`,
+    String.raw`trap 'rm -rf "$T"' EXIT`,
+    String.raw`trap 'rm -f /tmp/a.lock' EXIT`,
+    String.raw`trap 'cd /x; rm -rf /Users/a/*' EXIT`,          // un comodín escrito, sin nada armado
+    String.raw`ssh localhost 'rm -rf /x/*'`,
+    String.raw`ssh h 'rm -rf "$HOME/cache"'`,
+    String.raw`trap - EXIT; ssh h ls`,
+    String.raw`echo trap rm $T/*`,
+  ]) assert.strictEqual(forma(c), null, c);
 });
