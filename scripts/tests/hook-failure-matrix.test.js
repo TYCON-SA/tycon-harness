@@ -44,7 +44,7 @@ test('T11 Matrix_FailClosedToday_EveryPathStillBlocks @story-8.159 @ac-0 — cad
     'error-propio-con-gh-o-push': () => [L.correr(L.evento(EN_TERRENO), { guion: L.sola }), L.correr(L.evento('git push origin main'), { guion: L.sola })],
     'error-en-la-salida-principal': () => [L.correr(L.evento(EN_TERRENO), { guion: L.roto('throw') }), L.correr(L.evento(FUERA), { guion: L.roto('throw') })],
     'sin-node-en-su-terreno': () => L.correr(L.evento(EN_TERRENO), { argv: ['/bin/bash', LAUNCHER, 'node-que-no-esta', GUARD] }),
-    'reloj-vencido-en-su-terreno': () => L.correr(L.evento(EN_TERRENO), { guion: L.roto('hang'), extra: { TYCON_PUBLIC_GUARD_CLOCK_MS: '400' } }),
+    'reloj-vencido-en-su-terreno': () => L.correr(L.evento(EN_TERRENO), { guion: L.roto('hang'), extra: { TYCON_PUBLIC_GUARD_TIMEOUT_S: '1' } }),
   };
   for (const c of [...fila.fail_closed_today, ...fila.fail_closed_new]) {
     assert.ok(casos[c.camino], `el camino «${c.camino}» tiene su caso en la matriz`);
@@ -60,7 +60,7 @@ test('Matrix_PublicPush_EveryModeInTerrainBlocks_OutsidePasses @story-8.159 @ac-
     'JSON sin el campo': (cmd) => L.correr(JSON.stringify({ tool_input: { otra: cmd } })),
     'sin sus bibliotecas': (cmd) => L.correr(L.evento(cmd), { guion: L.sola }),
     'sin node': (cmd) => L.correr(L.evento(cmd), { argv: ['/bin/bash', LAUNCHER, 'node-que-no-esta', GUARD] }),
-    'reloj vencido': (cmd) => L.correr(L.evento(cmd), { guion: L.roto('hang'), extra: { TYCON_PUBLIC_GUARD_CLOCK_MS: '400' } }),
+    'reloj vencido': (cmd) => L.correr(L.evento(cmd), { guion: L.roto('hang'), extra: { TYCON_PUBLIC_GUARD_TIMEOUT_S: '1' } }),
   };
   // la entrada vacía no puede traer un `gh`: sólo tiene su variante fuera del terreno
   const vacia = L.correr('');
