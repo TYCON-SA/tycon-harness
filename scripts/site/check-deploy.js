@@ -39,6 +39,7 @@
  *   Sólo https; http sólo contra la propia máquina (las pruebas). La gemela http de una dirección local se prueba sólo
  *   si `TYCON_CHECK_DEPLOY_HTTP_URL` la da (las pruebas).
  */
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const { SITE_HEADER: ENCABEZADO_DEL_SITIO } = require('../tools/office/fields.js');
 

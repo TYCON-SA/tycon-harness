@@ -112,46 +112,151 @@ test('T2b SalidaAUnArchivo_LlegaEntera @U10 — a un archivo, llega igual y con 
   assert.strictEqual(fs.statSync(destino).size, 200000);
 });
 
-// Los guiones que no pueden cargar otra pieza del arnés, con su motivo. Fuera de la regla, su salida queda como estaba.
+// Los guiones que quedan como estaban, con su motivo. Fuera de la regla, su salida queda como estaba.
 const FUERA_DE_LA_REGLA = {
   // se copia a la carpeta del freno de producción (/opt) sin scripts/lib: legacy-names.test.js T25
   'scripts/hooks/prod-firewall-close.js': 'copiado al freno de producción',
   // la forma de máquina sólo carga módulos de Node, igual que upload-runs: team-repos.test.js T23
   'scripts/lib/operations-config.js': 'sólo módulos de Node',
+  // una pieza nueva que carga la biblioteca del click del dueño pide decidir si firma: base-controls.test.sh T115c
+  'scripts/lib/owner-window.js': 'biblioteca del click del dueño',
+  // se copia al freno de producción (sources.json de guard-libs): cambiarla pide reinstalarlo
+  'scripts/lib/legacy-names.js': 'copiado al freno de producción',
+  // el lado skills del piso de Node: sin el árbol del arnés no hay pieza que cargar
+  'skills/tycon-pipeline/scripts/lib/node-floor.js': 'puente sin el árbol del arnés',
+  // cero `require` del árbol: corre desde la copia fija de la carpeta del estado (harness-bootstrap.test.sh)
+  'scripts/setup/harness/bootstrap.js': 'sin require del árbol',
+  // el puente de nombres viejos de la skill: sale en el proceso de cada guion que lo carga, que son decenas
+  'skills/tycon-pipeline/scripts/lib/legacy-names.js': 'biblioteca de muchos guiones',
+  // lee los argumentos de la ventana de firma al cargarse: es parte de la firma
+  'skills/tycon-pipeline/scripts/lib/window-args.js': 'argumentos de la ventana de firma',
 };
+// Los frenos (deciden si un comando o una edición pasa): los pasan al lector común otras sesiones (U1c), y tocarlos
+// ahora choca. Entran después, con su suite. T-993.
+const FRENOS_PARA_DESPUES = [
+  'scripts/hooks/pr-auto-complete-guard.js', 'scripts/hooks/pr-one-per-repo-guard.js', 'scripts/hooks/pre-push-ci-queue.js',
+  'scripts/hooks/prod-access-guard.js', 'scripts/hooks/retro-pending.js', 'scripts/hooks/unpushed-work-notice.js',
+  'scripts/lib/ci-bypass.js',
+  'skills/tycon-pipeline/scripts/dispatch.js', 'skills/tycon-pipeline/scripts/hook-pre-edit.js',
+  'skills/tycon-pipeline/scripts/on-adversarial-result-write.js', 'skills/tycon-pipeline/scripts/on-advisor-cap.js',
+  'skills/tycon-pipeline/scripts/on-bash-write-gate.js', 'skills/tycon-pipeline/scripts/on-deprecated-edit.js',
+  'skills/tycon-pipeline/scripts/on-dod-evidence-guard.js', 'skills/tycon-pipeline/scripts/on-frontmatter-write.js',
+  'skills/tycon-pipeline/scripts/on-planning-artifact.js', 'skills/tycon-pipeline/scripts/on-pre-commit.js',
+  'skills/tycon-pipeline/scripts/on-red-test-edit.js', 'skills/tycon-pipeline/scripts/on-stop-dod-gate.js',
+  'skills/tycon-pipeline/scripts/on-story-gate.js', 'skills/tycon-pipeline/scripts/on-story-skill-gate.js',
+  'skills/tycon-pipeline/scripts/on-write-collision.js',
+];
+// Lo que pide la constancia del dueño en cada cambio (`sign_on_change` en controls-from-base.json, o la lista de rutas
+// sensibles, scripts/lib/sensitive-paths.json): va con los frenos, en un pedido que ya pide esa firma. T-993.
+const FIRMADOS_PARA_DESPUES = [
+  'scripts/ci/run-base-controls-window.js', 'scripts/ci/windows-pr.js', 'scripts/lib/machine-id.js',
+  'skills/tycon-pipeline/scripts/lib/controls-off.js', 'skills/tycon-pipeline/scripts/lib/frozen-tree.js',
+  'skills/tycon-pipeline/scripts/lib/smoke-secrets.js', 'skills/tycon-pipeline/scripts/lib/suite-freshness.js',
+  'skills/tycon-pipeline/scripts/lib/test-gate-scope.js',
+  'scripts/ci/check-staged-ci-rules.js', 'scripts/ci/check-unreplaced-placeholders.js', 'scripts/ci/control-size.js',
+  'scripts/ci/queue-validation.js', 'scripts/ci/reviewer-rules.js', 'scripts/ci/suites-report.js',
+  'scripts/ci/test-setup/jest.live-handles.config.js', 'scripts/lib/pass-open-tests.js', 'scripts/lib/test-output-cut.js',
+  'scripts/nightly/dependencies/daily-summary.js', 'integrations/github/scripts/ci-fast-path.js',
+  'skills/tycon-pipeline/scripts/lib/adversarial-verdict.js', 'skills/tycon-pipeline/scripts/lib/pr-build-wait.js',
+  'skills/tycon-pipeline/scripts/lib/test-gate-report.js', 'skills/tycon-pipeline/scripts/lib/test-scope.js',
+  'skills/tycon-pipeline/scripts/marker.js', 'skills/tycon-pipeline/scripts/pipeline.js',
+  'skills/tycon-pipeline/scripts/runtime-matrix.js', 'skills/tycon-pipeline/scripts/on-advisor-done.js',
+  'skills/tycon-pipeline/scripts/on-edit.js', 'skills/tycon-pipeline/scripts/same-test.js',
+];
+const AFUERA = new Set([...Object.keys(FUERA_DE_LA_REGLA), ...FRENOS_PARA_DESPUES, ...FIRMADOS_PARA_DESPUES]);
 
-// T3 NingunGuionDeScripts_EscribeYSaleSinSalidaEntera
-// 🔴 Falla con: un guion de scripts/ que escribe a stdout y, a menos de tres renglones, sale con process.exit() sin
-// haber llamado antes a salidaEntera(). Fuera de la regla: las pruebas y scripts/production/ (la copia del freno de
-// producción: cambiarla pide reinstalarlo con la contraseña del dueño).
-test('T3 NingunGuionDeScripts_EscribeYSaleSinSalidaEntera @U10 — quien escribe y sale en el acto llama antes a salidaEntera()', () => {
-  const archivos = execFileSync('git', ['-C', ROOT, 'ls-files', 'scripts/*.js', 'scripts/**/*.js'], { encoding: 'utf8' })
-    .split('\n').filter(Boolean)
-    .filter((f) => !/^scripts\/tests\//.test(f) && !/^scripts\/production\//.test(f) && !/\.test\.js$/.test(f))
-    .filter((f) => !Object.prototype.hasOwnProperty.call(FUERA_DE_LA_REGLA, f))
-    .filter((f) => fs.existsSync(path.join(ROOT, f)));
-  assert.ok(archivos.length > 300, `scripts/ no se leyó: ${archivos.length} archivos`);
-  // renglón por renglón, sin comentarios: un `/*` dentro de un texto no abre un bloque que tape el resto
-  const sinComentarios = (texto) => {
-    let dentro = false;
-    return texto.split('\n').map((l) => {
-      if (dentro) { if (/\*\//.test(l)) dentro = false; return ''; }
-      if (/^\s*\/\//.test(l)) return '';
-      if (/^\s*\/\*/.test(l)) { if (!/\*\//.test(l)) dentro = true; return ''; }
-      return l;
-    });
-  };
+// renglón por renglón, sin comentarios: un `/*` dentro de un texto no abre un bloque que tape el resto
+function sinComentarios(texto) {
+  let dentro = false;
+  return texto.split('\n').map((l) => {
+    if (dentro) { if (/\*\//.test(l)) dentro = false; return ''; }
+    if (/^\s*\/\//.test(l)) return '';
+    if (/^\s*\/\*/.test(l)) { if (!/\*\//.test(l)) dentro = true; return ''; }
+    return l;
+  });
+}
+
+const ESCRIBE = /process\.(stdout|stderr)\.write\(|console\.(log|error|warn)\(/;
+
+// Las partes que sólo exportan y nunca corren solas (sin `require.main`): salen en el proceso de quien las carga, y la
+// llamada la lleva esa entrada. Una parte nueva que escribe y sale tiene que estar acá con sus entradas.
+const PARTE_A_ENTRADAS = [
+  [/^integrations\/solidtime\/scripts\/hook-event\.js$/, ['integrations/solidtime/scripts/on-activity.js', 'integrations/solidtime/scripts/on-prompt.js']],
+  [/^skills\/tycon-pipeline\/scripts\/lib\/same-test\.js$/, ['skills/tycon-pipeline/scripts/same-test.js']],
+  [/^skills\/tycon-pipeline\/scripts\/lib\/marker-[\w-]+\.js$/, ['skills/tycon-pipeline/scripts/marker.js']],
+  [/^skills\/tycon-pipeline\/scripts\/lib\/pipeline-[\w-]+\.js$/, ['skills/tycon-pipeline/scripts/pipeline.js']],
+  [/^scripts\/lib\/script-output\.js$/, []],
+];
+
+const llama = (rel) => sinComentarios(fs.readFileSync(path.join(ROOT, rel), 'utf8')).some((l) => /\.salidaEntera\(\)/.test(l));
+
+/**
+ * Los archivos que escriben (a la salida o a los errores) y, a menos de tres renglones, salen con process.exit() sin haber
+ * llamado antes a salidaEntera(). Una parte (sólo exporta, sin `require.main`) cumple si cada entrada que la carga llama
+ * a salidaEntera() o queda afuera con su motivo.
+ */
+function revisar(archivos) {
   const sinArreglo = [];
   const tarde = [];
   for (const rel of archivos) {
-    const lineas = sinComentarios(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+    const texto = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    const lineas = sinComentarios(texto);
     const primera = lineas.findIndex((l, i) => /process\.exit\(/.test(l)
-      && /process\.stdout\.write\(|console\.log\(/.test(lineas.slice(Math.max(0, i - 3), i + 1).join('\n')));
+      && ESCRIBE.test(lineas.slice(Math.max(0, i - 3), i + 1).join('\n')));
     if (primera < 0) continue;
+    if (/module\.exports/.test(texto) && !/require\.main/.test(texto)) {
+      const parte = PARTE_A_ENTRADAS.find(([re]) => re.test(rel));
+      if (!parte) { sinArreglo.push(`${rel}:${primera + 1} (parte sin entradas declaradas en PARTE_A_ENTRADAS)`); continue; }
+      for (const e of parte[1]) if (!AFUERA.has(e) && !llama(e)) sinArreglo.push(`${e} (carga ${rel})`);
+      continue;
+    }
     const arreglo = lineas.findIndex((l) => /\.salidaEntera\(\)/.test(l));
     if (arreglo < 0) sinArreglo.push(`${rel}:${primera + 1}`);
     else if (arreglo > primera) tarde.push(`${rel}:${arreglo + 1} (sale en ${primera + 1})`);
   }
+  return { sinArreglo, tarde };
+}
+
+const guiones = (patrones) => execFileSync('git', ['-C', ROOT, 'ls-files', ...patrones], { encoding: 'utf8' })
+  .split('\n').filter(Boolean)
+  .filter((f) => !/(^|\/)tests?\//.test(f) && !/^scripts\/production\//.test(f) && !/\.test\.js$/.test(f) && !/node_modules\//.test(f))
+  .filter((f) => !AFUERA.has(f))
+  .filter((f) => fs.existsSync(path.join(ROOT, f)));
+
+// T3 NingunGuionDeScripts_EscribeYSaleSinSalidaEntera
+// 🔴 Falla con: un guion de scripts/ que escribe a stdout o a stderr y, a menos de tres renglones, sale con
+// process.exit() sin haber llamado antes a salidaEntera(). Fuera de la regla: las pruebas, scripts/production/ (la copia
+// del freno de producción: cambiarla pide reinstalarlo con la contraseña del dueño) y las listas de arriba.
+test('T3 NingunGuionDeScripts_EscribeYSaleSinSalidaEntera @U10 @T-993 — quien escribe (salida o errores) y sale en el acto llama antes a salidaEntera()', () => {
+  const archivos = guiones(['scripts/*.js', 'scripts/**/*.js']);
+  assert.ok(archivos.length > 300, `scripts/ no se leyó: ${archivos.length} archivos`);
+  const { sinArreglo, tarde } = revisar(archivos);
   assert.deepStrictEqual(sinArreglo, [], `escriben y salen en el acto sin salidaEntera() (agregá require('…/lib/script-output.js').salidaEntera() al arrancar): ${sinArreglo.join(', ')}`);
   assert.deepStrictEqual(tarde, [], `llaman a salidaEntera() después de salir en el acto: ${tarde.join(', ')}`);
+});
+
+// T4 NingunGuionFueraDeScripts_EscribeYSaleSinSalidaEntera
+// 🔴 Falla con: un guion fuera de scripts/ (la skill del pipeline, las integraciones, build/) que escribe y sale en el
+// acto sin salidaEntera(). La skill la carga por su puente (skills/tycon-pipeline/scripts/lib/script-output.js), porque
+// puede vivir en un clon aparte del arnés.
+test('T4 NingunGuionFueraDeScripts_EscribeYSaleSinSalidaEntera @T-993 — skills, integraciones y build también llaman a salidaEntera()', () => {
+  const archivos = guiones(['*.js', '*.mjs', '*.cjs']).filter((f) => !/^scripts\//.test(f) && !/\/vendor\//.test(f));
+  assert.ok(archivos.length > 200, `fuera de scripts/ no se leyó: ${archivos.length} archivos`);
+  const { sinArreglo, tarde } = revisar(archivos);
+  assert.deepStrictEqual(sinArreglo, [], `escriben y salen en el acto sin salidaEntera(): ${sinArreglo.join(', ')}`);
+  assert.deepStrictEqual(tarde, [], `llaman a salidaEntera() después de salir en el acto: ${tarde.join(', ')}`);
+});
+
+// T5 LasListasDeAfuera_NombranArchivosQueExisten
+// 🔴 Falla con: un freno de la lista que se movió o se borró: la lista dejaría de decir qué falta.
+test('T5 LasListasDeAfuera_NombranArchivosQueExisten @T-993 — cada archivo que queda afuera existe', () => {
+  const faltan = [...AFUERA].filter((f) => !fs.existsSync(path.join(ROOT, f)));
+  assert.deepStrictEqual(faltan, []);
+});
+
+// T6 PuenteDeLaSkill_CargaLaPiezaDelArbol
+// 🔴 Falla con: un puente que no encuentra la pieza al lado y la skill queda con la salida como estaba sin decirlo.
+test('T6 PuenteDeLaSkill_CargaLaPiezaDelArbol @T-993 — en el árbol, el puente de la skill es la misma pieza', () => {
+  const puente = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'script-output.js'));
+  assert.strictEqual(puente.salidaEntera, require(MODULO).salidaEntera);
 });

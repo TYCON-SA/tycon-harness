@@ -16,6 +16,7 @@
  * `--forged`: el renglón queda afuera de la cadena, como uno agregado al archivo por fuera; después se escribe el
  * mensaje del agente que pide el comando, hijo del renglón anterior al forjado.
  */
+try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

@@ -22,6 +22,7 @@
  * `TYCON_QUICK_SUITE_CORES` existe sólo para las pruebas: hace de cuenta que la máquina tiene esos núcleos.
  */
 
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

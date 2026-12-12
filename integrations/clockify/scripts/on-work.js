@@ -12,6 +12,7 @@
 // Sale 0 siempre: la historia sigue aunque el estado no se pueda leer.
 // Casos: scripts/tests/time-tracking-config.test.js.
 
+try { require('../../../scripts/lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const lib = require('./lib.js');
 const path = require('path');
 // el estado lo escribe el comando de la integración: a mano, el freno de la carpeta del estado lo para

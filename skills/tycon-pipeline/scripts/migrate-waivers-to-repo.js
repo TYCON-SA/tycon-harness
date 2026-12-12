@@ -27,6 +27,7 @@
  * vía cómoda que `lib/runtime-waiver.js` existe para cerrar. Escribe sólo si hay `/dev/tty` y el dev confirma
  * ahí lo que se va a firmar. El dry-run sigue libre: no escribe nada.
  */
+if (require.main === module) try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const waiver = require(path.join(__dirname, 'lib', 'runtime-waiver.js'));

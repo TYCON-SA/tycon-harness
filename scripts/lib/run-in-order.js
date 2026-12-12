@@ -12,6 +12,7 @@
  * El programa se pasa, no se toma el Node de este proceso: es el mismo con que el instalador lanza todo lo demás. Si no
  * se encuentra por su nombre, corre con el Node de este proceso.
  */
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const { spawnSync } = require('child_process');
 
 /** Los comandos de la línea: `{ programa, comandos: [[args…], …] }`, o null si está mal llamada. */

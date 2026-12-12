@@ -12,6 +12,7 @@
  * La suite corre igual que sin medir: con su salida tal cual (la del medidor va al archivo, no a la pantalla) y con su
  * mismo código de salida; murió por una señal → 124, no arrancó → 127, como cuenta el corredor de suites.
  */
+try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const { test } = require('node:test');
 const { spawnSync } = require('child_process');
 

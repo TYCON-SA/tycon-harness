@@ -79,6 +79,7 @@
  *    no en el de llegada. 🔴 Cortado a mitad: se matan los grupos de proceso de las suites (no quedan
  *    nietos huérfanos) y el resumen dice `no_medido`.
  */
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

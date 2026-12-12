@@ -12,6 +12,7 @@
  * árbol del arnés): nunca de un archivo del repo que se prueba. Un repo clonado de afuera no puede hacer correr nada.
  */
 
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');

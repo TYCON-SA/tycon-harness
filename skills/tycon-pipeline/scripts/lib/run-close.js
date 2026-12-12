@@ -24,6 +24,7 @@
  *   suma un `detalle=<huella>` de su lista y su fecha, si están escritas tal cual. La delegación desde la sesión
  *   designada la decide la ventana de permiso. No lee la conversación: ninguna firma sale de ahí.
  */
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const { ORDER_REQUIRES, isPending } = require('./steps.js');

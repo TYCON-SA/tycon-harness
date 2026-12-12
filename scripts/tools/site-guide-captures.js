@@ -25,6 +25,7 @@
  * Si playwright-core no se encuentra, se instala una vez en ~/.cache/site-guide-captures/playwright (fuera del repo) con su
  * navegador; el repo no lo trae. Salida: 0 si sacó todas, 1 si alguna falló (dice cuál), 2 si falta algo de la máquina.
  */
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
