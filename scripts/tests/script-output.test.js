@@ -28,13 +28,15 @@ const MODULO = path.join(ROOT, 'scripts', 'lib', 'script-output.js');
 const TOPE_MS = 30000;
 const CARPETA = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'script-output-')));
 process.on('exit', () => fs.rmSync(CARPETA, { recursive: true, force: true }));
+// las rutas llegan a los guiones de prueba por el entorno, no escritas dentro de su código
+const ENV_HIJO = { ...process.env, SCRIPT_OUTPUT_MODULE: MODULO };
 
 /** Un guion que escribe `bytes` a stdout y sale en el acto, con o sin la salida entera. */
 function guion(nombre, { conArreglo, bytes }) {
   const f = path.join(CARPETA, nombre);
   fs.writeFileSync(f, [
     "'use strict';",
-    conArreglo ? `require(${JSON.stringify(MODULO)}).salidaEntera();` : '',
+    conArreglo ? 'require(process.env.SCRIPT_OUTPUT_MODULE).salidaEntera();' : '',
     `process.stdout.write('x'.repeat(${bytes}));`,
     'process.exit(3);',
   ].join('\n'));
@@ -47,7 +49,7 @@ function guion(nombre, { conArreglo, bytes }) {
  */
 function leerConLectorOcupado(f, ocupadoMs = 400) {
   return new Promise((resolve, reject) => {
-    const c = spawn(process.execPath, [f], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const c = spawn(process.execPath, [f], { env: ENV_HIJO, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     const tope = setTimeout(() => { c.kill('SIGKILL'); reject(new Error('el guion no terminó a tiempo')); }, TOPE_MS);
     let n = 0;
     let err = '';
@@ -78,15 +80,15 @@ test('T2 LectorQueCierraAntes_ElGuionTerminaSuTrabajo @U10 — con el caño cerr
   const f = path.join(CARPETA, 'cerrado.js');
   fs.writeFileSync(f, [
     "'use strict';",
-    `require(${JSON.stringify(MODULO)}).salidaEntera();`,
+    'require(process.env.SCRIPT_OUTPUT_MODULE).salidaEntera();',
     "process.stdout.write('a'.repeat(100));",
     'setTimeout(() => {',
     "  process.stdout.write('b'.repeat(1 << 20));",
-    `  setTimeout(() => { require('fs').writeFileSync(${JSON.stringify(marca)}, 'listo'); process.exitCode = 3; }, 100);`,
+    "  setTimeout(() => { require('fs').writeFileSync(process.env.SCRIPT_OUTPUT_MARK, 'listo'); process.exitCode = 3; }, 100);",
     '}, 300);',
   ].join('\n'));
   const r = await new Promise((resolve, reject) => {
-    const c = spawn(process.execPath, [f], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const c = spawn(process.execPath, [f], { env: { ...ENV_HIJO, SCRIPT_OUTPUT_MARK: marca }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     const tope = setTimeout(() => { c.kill('SIGKILL'); reject(new Error('el guion no terminó a tiempo')); }, TOPE_MS);
     let err = '';
     c.stdout.once('data', () => c.stdout.destroy());
@@ -104,7 +106,7 @@ test('T2b SalidaAUnArchivo_LlegaEntera @U10 — a un archivo, llega igual y con 
   const f = guion('archivo.js', { conArreglo: true, bytes: 200000 });
   const destino = path.join(CARPETA, 'salida.txt');
   const fd = fs.openSync(destino, 'w');
-  const r = spawnSync(process.execPath, [f], { stdio: ['ignore', fd, 'pipe'], encoding: 'utf8', timeout: TOPE_MS });
+  const r = spawnSync(process.execPath, [f], { env: ENV_HIJO, stdio: ['ignore', fd, 'pipe'], encoding: 'utf8', timeout: TOPE_MS });
   fs.closeSync(fd);
   assert.strictEqual(r.status, 3, r.stderr);
   assert.strictEqual(fs.statSync(destino).size, 200000);
