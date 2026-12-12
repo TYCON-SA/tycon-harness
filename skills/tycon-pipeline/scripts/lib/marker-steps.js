@@ -936,8 +936,9 @@ function cmdResumeAutonomy(argv) {
     writeMarker(fresco);
     syncSessionState(estado.SID);
     appendLog('gates.log', { name: 'autonomy-resume', status: 'ok', via, by, huella: d.huella, reason: ahora.reason, detenidaEn: ahora.at });
-    process.stdout.write(estado.SID === PROPIA ? `Una persona decidió seguir (por ${via}, ${ad.horaCorta(at)}): corré los controles de nuevo antes de cerrar el turno.\n`
-      : `Una persona decidió seguir (por ${via}, ${ad.horaCorta(at)}): la sesión ${estado.SID} volvió al modo autónomo. Avisale que siga: corre los controles de nuevo antes de cerrar el turno.\n`);
+    const quien = via === 'delegacion' ? 'La coordinadora decidió seguir' : 'Una persona decidió seguir';
+    process.stdout.write(estado.SID === PROPIA ? `${quien} (por ${via}, ${ad.horaCorta(at)}): corré los controles de nuevo antes de cerrar el turno.\n`
+      : `${quien} (por ${via}, ${ad.horaCorta(at)}): la sesión ${estado.SID} volvió al modo autónomo. Avisale que siga: corre los controles de nuevo antes de cerrar el turno.\n`);
     process.exit(0);
   };
   // pedida por la coordinadora para la sesión detenida: el permiso de la terminal es de esa sesión, que lo consume ella
@@ -955,16 +956,26 @@ function cmdResumeAutonomy(argv) {
       if (r) no(1, `Una persona dijo que no a esta detención (${ad.horaCorta(r.at)}): la sesión queda detenida hasta que la persona entre. Si entró y pide seguir: marker.js resume-autonomy --ask-again`);
     }
   }
+  // el «No» de una persona lo levanta sólo otra persona: la coordinadora no retoma una detención que una persona dejó
+  // detenida (T-949). Se mira antes de gastar el pedido, y --ask-again no lo salta: ése es de la persona en la sesión
+  const antes = paraOtra ? (via) => {
+    if (via !== 'delegacion') return null;
+    const no = ad.rechazoDe({ casa: os.homedir(), sesion: estado.SID, detencion: d });
+    if (no && no.ilegible) return { codigo: 1, motivo: `no pude leer si una persona ya dijo que no (${no.ilegible}): la coordinadora no la retoma` };
+    if (no) return { codigo: 1, motivo: `una persona dijo que no a esta detención (${ad.horaCorta(no.at)}): la coordinadora no la retoma; la decide una persona con su click` };
+    return null;
+  } : undefined;
   const r = ow.exigir({ firma: 'autonomy-resume', argv: process.argv.slice(1),
     resumen: `que la ejecución ${marker.storyId ? `de la historia ${marker.storyId} ` : ''}(sesión ${estado.SID}) vuelva al modo autónomo, con las vueltas en cero`,
-    propia: PROPIA, anotar: (renglon) => appendLog('gates.log', renglon) });
+    propia: PROPIA, antes, anotar: (renglon) => appendLog('gates.log', renglon) });
   if (r.codigo !== 0) {
     console.error(`🔒 marker.js resume-autonomy: la persona no decidió seguir — ${r.motivo}`);
     console.error('   Lo decide el click de una persona, en esta pestaña o en la de la coordinadora, o la coordinadora: mostrale el cuadro que da el freno.');
     process.exit(r.codigo === 2 ? 2 : 1);
   }
-  // la delegación vale sólo pedida por la coordinadora para otra sesión: la sesión detenida no se retoma sola
-  if (!['click', 'terminal'].includes(r.via) && !(r.via === 'delegacion' && paraOtra)) no(1, `esto lo decide el click de una persona, su terminal o la coordinadora para otra sesión, y volvió por ${r.via}; no toqué nada.`);
+  // la delegación vale sólo pedida por la coordinadora para otra sesión: la sesión detenida no se retoma sola, y la
+  // firma de trámite (que vuelve con via delegacion y automatica) nunca: lo decide una persona o la coordinadora
+  if (!['click', 'terminal'].includes(r.via) && !(r.via === 'delegacion' && paraOtra && !r.automatica)) no(1, `esto lo decide el click de una persona, su terminal o la coordinadora para otra sesión, y volvió por ${r.via}; no toqué nada.`);
   if (terminal) {
     // la terminal deja el permiso para la sesión detenida: su marcador es de sólo lectura desde acá, y lo consume ella
     const permiso = { huella: d.huella, via: 'terminal', by: process.env.USER || process.env.LOGNAME || process.env.USERNAME || 'terminal', at: nowIso() };

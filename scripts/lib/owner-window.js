@@ -45,7 +45,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 
-const { SIGNATURES, FIRMAS_DE_ARCHIVO, ONLY_IN_TERMINAL, SOBRE_CUPO, LOST_RUN_PARTICION, DELEGABLE_EXCEPTIONS, PARA_OTRA_SESION_SIN_DELEGAR, firmaDelPedidoAdhoc } = require('./signatures.js');
+const { SIGNATURES, FIRMAS_DE_ARCHIVO, ONLY_IN_TERMINAL, SOBRE_CUPO, LOST_RUN_PARTICION, DELEGABLE_EXCEPTIONS, DELEGADAS_POR_DEFECTO, PARA_OTRA_SESION_SIN_DELEGAR, firmaDelPedidoAdhoc } = require('./signatures.js');
 const { approverOf } = require('./approver.js');
 const { casaDeLaCuenta } = require('./real-home.js');
 
@@ -2632,7 +2632,9 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     const rs = pendientes.map((id) => delegacion({ firma: id, sesion, destino, home: casa, estado }));
     if (rs.every((r) => r && r.ok)) delegada = rs[0];
     // una firma que el perfil delega y no se delegó lleva su motivo a la ventana; la que no se delega, no (es lo normal)
-    else sinDelegar = rs.map((r) => r && !r.ok && r.motivo).find((m) => m && !/no delega|sólo del dueño|la sesión que implementa/.test(m)) || null;
+    // las que la coordinadora firma de fábrica, en un equipo sin coordinadora acá, tampoco (T-949)
+    else sinDelegar = rs.map((r) => r && !r.ok && r.motivo && !require('./delegated-signing.js').callarSinCoordinadora(r) && r.motivo)
+      .find((m) => m && !/no delega|sólo del dueño|la sesión que implementa/.test(m)) || null;
   } catch (e) { return negar(`no se pudo consultar la delegación del perfil (${e.message})`, pendientes); }
   // la lista pedida para otra sesión se mira con la carpeta de esa sesión, no con la de quien pide
   const fueraDelCupo = delegada && firmaGuion === 'adhoc-lane' ? adhocDeUnaPersona({ palabras: can && can.palabras, cwd: donde.cwd, casa, sesion, topes }) : null;
@@ -2741,7 +2743,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
       }
       if (enWindows || deFondo || !rutina.ok || haciaLaCoordinadora) {
         const donde = soloClick ? (firmaGuion === SOBRE_CUPO ? 'pasar el tope del camino corto no se aprueba en la ventana' : 'esto lo firma el dueño con un click en esta pestaña, no la ventana')
-          : clickDelDueno ? 'esto lo firma sólo el click del dueño, no la ventana ni la delegación' : enWindows ? 'en Windows la ventana de permiso no firma' : deFondo ? 'esta sesión corre de fondo: la ventana de permiso no le llega a nadie seguro'
+          : clickDelDueno ? (DELEGADAS_POR_DEFECTO.includes(pendientes[0]) ? 'esto lo firma el click del dueño, o la coordinadora pedida para esta sesión; no la ventana' : 'esto lo firma sólo el click del dueño, no la ventana ni la delegación') : enWindows ? 'en Windows la ventana de permiso no firma' : deFondo ? 'esta sesión corre de fondo: la ventana de permiso no le llega a nadie seguro'
           : haciaLaCoordinadora ? 'con la coordinadora viva, la firma no se pide en la ventana de esta pestaña: se la pasa ella al dueño'
           : `${laPestana}: la ventana se aprobaría sola, sin el Sí del dueño`;
         // lo que el guion iba a negar no se le manda a la coordinadora: el click del dueño se perdería

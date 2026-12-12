@@ -304,8 +304,8 @@ const SI_SALE_MAL = Object.freeze({
   'adhoc-lane:guardado-ajeno': 'se guarda una vez algo que no es del camino corto mientras el carril espera sus revisores; si en verdad era del carril, entra sin ellos y se revierte con otro commit',
   'autonomy-resume': 'la sesión vuelve a iterar sola sobre un rojo que quizá necesitaba otra mirada',
   save: 'se guarda en el repo y se abre el pedido; se revierte con otro commit',
-  'designation-confirm': 'esa sesión firma en tu nombre lo que el perfil delega, hasta que se designe otra',
-  'designation-set': 'una sesión que no querías ordena esta máquina (y, con el perfil, firma en tu nombre lo que el perfil le delega), hasta que la retires o nombres otra',
+  'designation-confirm': 'esa sesión firma en tu nombre lo que el perfil delega y las que firma de fábrica, hasta que se designe otra',
+  'designation-set': 'una sesión que no querías ordena esta máquina (y, con el perfil, firma en tu nombre lo que el perfil le delega y las que firma de fábrica), hasta que la retires o nombres otra',
   'designation-withdraw': 'las firmas que delegabas vuelven a vos hasta que nombres otra coordinadora',
 });
 

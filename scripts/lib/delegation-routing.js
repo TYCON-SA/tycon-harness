@@ -53,8 +53,6 @@ const RUTAS = Object.freeze({
   'escape:set-autonomous': Object.freeze({ rutas: [], conPunto: [] }),
   'escape:cerrar-como-deuda': Object.freeze({ rutas: [], conPunto: [] }),
   'escape:rojo-esperado-de-la-matriz': Object.freeze({ rutas: [], conPunto: [] }),
-  // volver al modo autónomo la sesión detenida: el guion escribe el marcador de la sesión destino, sin rutas
-  'autonomy-resume': Object.freeze({ rutas: [], conPunto: [] }),
 });
 
 const no = (motivo, callar = false) => ({ ok: false, motivo, callar });
@@ -223,6 +221,8 @@ function delegable({ firma, destino, casa, palabras, cwd, delegacion, plataforma
   if (!RUTAS[firma]) return no(`«${firma}» no va a la coordinadora: su efecto depende de quién la corre`, true);
   // una excepción (nivel 2) sin delegar es lo normal: no se dice, cualquiera sea el motivo
   if ((!r || !r.ok) && cat.delegatedLevel(firma) >= 2) return no(motivo, true);
+  // las que la coordinadora firma de fábrica, en un equipo sin coordinadora acá, tampoco (T-949)
+  if ((!r || !r.ok) && require('./delegated-signing.js').callarSinCoordinadora(r)) return no(motivo, true);
   if (sl().coordinadoraViva(casa, ses) !== coord) return no('no hay coordinadora confirmada y viva');
   if (!r || !r.ok) return no(motivo);
   // con el perfil de acuerdo, el plan de una historia delicada igual lo da una persona: no se le ofrece a la coordinadora

@@ -4208,7 +4208,9 @@ test('8.116 T29 SiteConfig_Aprobaciones_FirmasYMaquinas', async () => {
     assert.ok(sel, `la firma ${f.id} tiene su fila`);
     assert.strictEqual(sel.value || '', '', `${f.id}: de fábrica, a la ventana`);
     // se ofrece delegar sólo la rutina que se firma desde otra sesión
-    assert.deepStrictEqual(opciones(p, f.id), f.otherSession === 'yes' && SIG.delegatedLevel(f.id) === 1 ? ['', 'delegada', 'dueno'] : ['', 'dueno'], f.id);
+    // las que la coordinadora firma de fábrica (T-949) no ofrecen «delegada»: ya lo están sin elegir nada
+    const deFabrica = SIG.DELEGADAS_POR_DEFECTO.includes(f.id);
+    assert.deepStrictEqual(opciones(p, f.id), !deFabrica && f.otherSession === 'yes' && SIG.delegatedLevel(f.id) === 1 ? ['', 'delegada', 'dueno'] : ['', 'dueno'], f.id);
   }
   assert.match(p.textoDe('aprobaciones'), /Lo delegado no está protegido contra un agente/);
   assert.match(p.textoDe('aprobaciones'), /Ninguna máquina todavía\./);

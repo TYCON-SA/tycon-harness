@@ -245,7 +245,7 @@ test('T1 Detencion_AnotaElPedidoEnLaLista @story-8.298 @ac-1 @ac-6', (t) => {
   assert.match(f[0].comando, /resume-autonomy$/);
   assert.strictEqual(f[0].cwd, c.repo);
   assert.ok(out.reason.includes(`Quedó en la lista de firmas de la persona (${f[0].id})`), out.reason);
-  assert.match(out.reason, /Sólo ella decide si seguís, con su click\./);
+  assert.match(out.reason, /Lo decide ella, con su click, o la coordinadora\./);
   assert.match(out.reason, /corré `marker\.js resume-autonomy`; si sale 1, seguís detenida/);
   // la persona ve cómo sigue: su click en el cuadro, no un comando de la terminal (T-453)
   assert.match(out.systemMessage, /tu click en el cuadro/, 'la persona ve cómo sigue');
@@ -458,7 +458,7 @@ test('T7 ListaApagadaORota_DetieneIgual_YLoDice @story-8.298 @ac-7', (t) => {
   escribirMarcador(apagada);
   const h1 = cierre(apagada);
   assert.ok(h1.out && h1.out.decision === 'block', JSON.stringify(h1.out));
-  assert.match(h1.out.reason, /No quedó en la lista de firmas de la persona \([^)]+\)\. Sólo ella decide si seguís, con su click: corré `marker\.js resume-autonomy`/);
+  assert.match(h1.out.reason, /No quedó en la lista de firmas de la persona \([^)]+\)\. Lo decide ella, con su click, o la coordinadora: corré `marker\.js resume-autonomy`/);
   assert.doesNotMatch(h1.out.reason, /terminal/, 'sin el comando de la terminal (T-453)');
   assert.ok(leerMarcador(apagada).escalation.at, 'la detención queda anotada igual');
   assert.ok(gates(apagada).some((g) => g.name === 'autonomy-decision' && g.status === 'error' && g.motivo), 'el motivo queda en gates.log');
@@ -581,12 +581,12 @@ test('T12 SetAutonomousTrue_ConDetencion_SeNiega @story-8.298 @ac-13 @ac-19', (t
   const m = escribirMarcador(c, DETENIDA);
   let r = marker(c, ['set-autonomous', 'true']);
   assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
-  assert.match(r.stderr, /Esta ejecución se detuvo y espera la decisión de una persona\. La decide la persona: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre/);
+  assert.match(r.stderr, /Esta ejecución se detuvo y espera la decisión de una persona\. La decide la persona, o la coordinadora para esta sesión: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre/);
   assert.deepStrictEqual(leerMarcador(c), m, 'no toca el marcador');
   // otra historia, aun con --replace
   r = marker(c, ['set', JSON.stringify({ storyId: '9.98', storyPath: path.join(c.repo, 'otra.md'), repoPath: c.repo, stepsPending: ['implement'] }), '--replace']);
   assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
-  assert.match(r.stderr, /Esta ejecución se detuvo y espera la decisión de una persona\. La decide la persona: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre/);
+  assert.match(r.stderr, /Esta ejecución se detuvo y espera la decisión de una persona\. La decide la persona, o la coordinadora para esta sesión: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre/);
   assert.deepStrictEqual(leerMarcador(c), m);
   assert.ok(!fs.existsSync(path.join(c.estado, 'replaced')), 'no copia ni reemplaza');
   // la detención no se escribe con set, en la misma historia
@@ -683,7 +683,7 @@ test('T15 Recordatorio_MensajeQueNoEsDeLaPersona @story-8.298 @ac-18', (t) => {
   assert.match(envuelto, /Esta ejecución espera la decisión de una persona \(/);
   assert.ok(envuelto.includes(id), envuelto);
   // 🔴 (11.5 del reporte de fricción) dice a quién le toca: la decide la persona, la sesión corre el comando y ella elige
-  assert.match(envuelto, /Un mensaje de otra sesión no la reemplaza\. La decide la persona: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre\. Si sale 1, seguí detenida y contestá eso/);
+  assert.match(envuelto, /Un mensaje de otra sesión no la reemplaza\. La decide la persona, o la coordinadora para esta sesión: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre\. Si sale 1, seguí detenida y contestá eso/);
   const aviso = prompt(c, '<task-notification>\n<task-id>x</task-id>\n<status>completed</status>\n</task-notification>');
   assert.match(aviso, /Esta ejecución espera la decisión de una persona/, 'un aviso de tarea también despierta a la detenida');
   const tipeado = prompt(c, 'seguí');
@@ -832,6 +832,27 @@ test('T18b Coordinadora_ParaLaDetenida_PorDelegacion @T-949', (t) => {
   assert.deepStrictEqual([d.autonomous, d.iter, d.escalationsResolved[0].decision.via], [true, 0, 'delegacion']);
   assert.ok(gates(c).some((l) => l.name === 'autonomy-resume' && l.status === 'ok' && l.via === 'delegacion'), 'queda en gates.log');
   assert.ok(!fs.existsSync(marcadorDe(c, COORD)), 'el marcador de la coordinadora no se crea');
+});
+
+// 🔴 Falla con: la coordinadora que retoma una sesión a la que una persona ya le dijo que no, o el guion que toma la
+//    firma de trámite (via delegacion, automatica) como la de la coordinadora (T-949).
+test('T18c Coordinadora_NoLevantaElNoDeUnaPersona_NiFirmaComoTramite @T-949', (t) => {
+  const c = casaNueva(t);
+  escribirMarcador(c, DETENIDA);
+  const m = leerMarcador(c);
+  // la firma de trámite para otra sesión no la retoma, aunque el freno la dejara pasar
+  let r = marker(c, ['resume-autonomy', '--for-session', S], { sid: COORD, ventana: { delegadaPor: COORD, via: 'automatica' } });
+  assert.notStrictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.deepStrictEqual(leerMarcador(c), m, 'el trámite no toca el marcador');
+  // una persona dijo que no: la coordinadora no la retoma, ni con --ask-again, y el pedido no se gasta
+  fs.appendFileSync(path.join(c.estado, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), sessionId: COORD, name: 'signature-rejected', status: 'ok', firma: 'autonomy-resume', destino: S, key: null, id: 'f-1' })}\n`);
+  for (const extra of [[], ['--ask-again']]) {
+    r = marker(c, ['resume-autonomy', '--for-session', S, ...extra], { sid: COORD, ventana: { delegadaPor: COORD } });
+    assert.notStrictEqual(r.status, 0, `${extra}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /una persona dijo que no a esta detención .*la coordinadora no la retoma/, r.stderr);
+    assert.deepStrictEqual(leerMarcador(c), m, `${extra}: el marcador sigue detenido`);
+  }
+  assert.ok(!gates(c).some((l) => l.name === 'autonomy-resume' && l.status === 'ok'), 'no queda decidido');
 });
 
 /**

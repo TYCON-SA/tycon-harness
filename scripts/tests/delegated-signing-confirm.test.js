@@ -311,6 +311,14 @@ test('DelegadasPorDefecto_SinNombrarlas_LaCoordinadoraLasFirma (T-949)', (t) => 
   porClick(casa);
   const cat = require(path.join(LIB, 'signatures.js'));
   const tramite = require(path.join(LIB, 'automatic-signing.js'));
+  // en un equipo sin coordinadora acá, la ventana no dice por qué no se delegó: es lo normal para estas cinco
+  const DSL = require(path.join(LIB, 'delegated-signing.js'));
+  const otraMaquina = (perfil) => DSL.delegaSinVentana({ firma: 'lost-run', sesion: 'coord', destino: 'ses-a', home: casa, estado: paths(casa).state, perfil: () => perfil, huella: () => ({ huella: 'otra' }) });
+  const deFabrica = otraMaquina({ relay_session: 'coordinadora', delegated_machines: [{ id: 'm' }] });
+  assert.match(deFabrica.motivo, /approvals\.delegated_machines/);
+  assert.ok(DSL.callarSinCoordinadora(deFabrica), 'sin nombrarla: la ventana calla');
+  const nombrada = otraMaquina({ relay_session: 'coordinadora', delegated_machines: [{ id: 'm' }], delegated_signing: ['lost-run'] });
+  assert.ok(!DSL.callarSinCoordinadora(nombrada), 'nombrada en el perfil: la ventana lo dice');
   const base = { relay_session: 'coordinadora', delegated_machines: [{ id: 'm1' }] };
   const pide = (firma, perfil) => ds.delegaSinVentana({ firma, sesion: COORDINADORA, destino: 'ses-otra', home: casa, estado: paths(casa).state, perfil: () => perfil, huella: () => ({ huella: 'm1' }) });
   assert.deepStrictEqual([...cat.DELEGADAS_POR_DEFECTO].sort(), ['autonomy-resume', 'compare-waiver', 'lost-run', 'lost-run:particion', 'write-after-release']);

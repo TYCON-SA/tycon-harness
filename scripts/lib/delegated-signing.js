@@ -159,10 +159,13 @@ function delegaSinVentana({ firma, sesion, destino, home, estado, env, arnes, pe
   try { fp = (huella || (() => require('./machine-id.js').huella()))(); } catch (e) { return no(`no pude leer la huella de esta máquina (${e.message})`); }
   if (!fp || fp.error || !fp.huella) return no(`no pude leer la huella de esta máquina: ${(fp && fp.error) || 'sin huella'}`);
   const maquinas = Array.isArray(a.delegated_machines) ? a.delegated_machines : [];
-  if (!maquinas.some((m) => m && m.id === fp.huella)) return no('esta máquina no está en approvals.delegated_machines');
+  // la que el perfil no nombra y se delega sólo de fábrica lo dice en su negativa: sin coordinadora acá, la ventana calla
+  const deFabrica = !ids(a.delegated_signing).includes(firma);
+  const noAca = (motivo) => (deFabrica ? { ...no(motivo), deFabrica: true } : no(motivo));
+  if (!maquinas.some((m) => m && m.id === fp.huella)) return noAca('esta máquina no está en approvals.delegated_machines');
   const p = { state: estado, gates: path.join(estado, 'gates.log') };
   const d = confirmedDesignation(p, { clave: a.relay_session == null ? null : a.relay_session });
-  if (!d.ok) return no(d.reason);
+  if (!d.ok) return noAca(d.reason);
   if (d.designacion.sesion !== sesion) return no('la sesión del pedido no es la designada');
   // la story del destino no puede ser la de una ejecución abierta de la sesión del pedido
   const storyDe = (sid) => { try { const m = JSON.parse(fs.readFileSync(path.join(estado, 'active', `${safeSid(sid)}.json`), 'utf8')); return m.storyId || m.storyPath || null; } catch (e) { return e.code === 'ENOENT' ? null : undefined; } };
@@ -227,7 +230,7 @@ function cli(argv) {
     }
     if (!rw.hasTty()) { console.error('🔒 confirm-designation --terminal pide la terminal del dueño (/dev/tty).'); return 2; }
     console.error(`La sesión designada es la «${d.rol}» (${d.sesion}), desde ${d.ts}, ${d.cita ? `con la frase: «${d.cita}»` : 'por click'}.`);
-    console.error('Con esto, esa sesión firma sin ventana, en las otras sesiones, sólo las firmas que el perfil del equipo delega (approvals.delegated_signing), y sólo en las máquinas que nombra; las demás, y las de approvals.owner_only, las firmás vos.');
+    console.error('Con esto, esa sesión firma sin ventana, en las otras sesiones, las firmas que el perfil del equipo delega (approvals.delegated_signing) y las cinco que firma de fábrica (cerrar o rearmar una ejecución perdida, liberar la escritura, la comparación con la ejecución anterior y volver al modo autónomo), sólo en las máquinas que nombra; las demás, y las de approvals.owner_only, las firmás vos.');
     if (!rw.confirmarFrase()) { console.error('No coincide: no se confirmó nada.'); return 1; }
     appendGatesLine(p, confirmationRecord(d, new Date().toISOString()));
     console.error('✅ designación confirmada.');
@@ -237,6 +240,11 @@ function cli(argv) {
   return 2;
 }
 
-module.exports = { accountPaths, confirmationRecord, confirmaLaDesignacion, confirmedDesignation, delegaSinVentana, firmaPorElDueno, signerOf, NUNCA_DELEGABLES, profileLists };
+// la negativa de una firma que el perfil no nombra y se delega sólo de fábrica, porque acá no hay coordinadora (la
+// máquina fuera de la lista, ninguna sesión designada y confirmada): es lo normal en un equipo sin coordinadora, y la
+// ventana no la dice. La que el perfil nombra sí la dice: el equipo quiso delegarla
+const callarSinCoordinadora = (r) => !!(r && !r.ok && r.deFabrica);
+
+module.exports = { callarSinCoordinadora, accountPaths, confirmationRecord, confirmaLaDesignacion, confirmedDesignation, delegaSinVentana, firmaPorElDueno, signerOf, NUNCA_DELEGABLES, profileLists };
 
 if (require.main === module) process.exit(cli(process.argv.slice(2)));

@@ -158,7 +158,7 @@ delega nada.
 | Se delega, si el perfil la nombra | Cómo la firma la coordinadora |
 |---|---|
 | `save:sensible`: guardar cuando un commit toca algo de lo sensible | con `save` (`approve-save --for-session`), con la historia limpia y el aviso entregado al dueño |
-| `lost-run`, `write-after-release`, `autonomy-resume`: éstas sin que el perfil las nombre | con el comando de la firma y `--for-session <sesión>`; si la sesión la pide para sí, el freno la desvía a la coordinadora |
+| `lost-run`, `write-after-release`, `autonomy-resume`: éstas sin que el perfil las nombre | con el comando de la firma y `--for-session <sesión>`. Sólo `lost-run` se desvía: si la sesión la pide para sí (`restore`), el freno la manda a la coordinadora; las otras dos las pide siempre la coordinadora para otra sesión |
 | `manual-test`, `critical-waiver`, `escape:force-manual`, `escape:trust-ran` | con el comando de la firma y `--for-session <sesión>`; si la sesión la pide para sí, el freno la desvía a la coordinadora |
 | `escape:ALLOW_DOD_EVIDENCE_WRITE`, `escape:cambiar-el-estado`, `escape:red-control-test-edit` | `marker.js sign-file <firma> <archivo> --for-session <sesión>`: deja la constancia que usa el Edit o Write de esa sesión |
 | `adhoc-lane:guardado-ajeno` | `marker.js adhoc allow-foreign-save --for-session <sesión>` |
