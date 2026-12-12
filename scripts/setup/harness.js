@@ -405,7 +405,8 @@ function sharedPieces(ctx, tree, { log, snapshotDir, reads = true }) {
   // TYCON_NO_AUTOINSTALL=1 apaga al aplicador entero (sale sin escribir nada): tampoco se hacen por él
   if (ctx.env.TYCON_NO_AUTOINSTALL === '1') return null;
   try {
-    // los dos ajustes son de full: en minimal, o con el perfil sin saber, no se escriben.
+    // los dos ajustes son de full: en minimal, o con el perfil sin saber, no se escriben; la variable de seguridad de
+    // Windows (shared.js `envSafety`) va siempre, también con el perfil sin saber.
     // `reads: false`: las reglas de lectura las suma readPieces, después del aplicador. `previous` va siempre: con él las
     // reglas deny sacan la que el arnés anotó y ya no es suya (con `reads: false` no toca las de lectura)
     const r = mod('shared').applyShared({ home: ctx.home, env: ctx.env, tree, backup: !snapshotDir, log, settings: profileFull(profileOf(ctx, tree)), reads, previous: managedBefore(ctx, log) });
@@ -1016,13 +1017,14 @@ function sharedPlan(ctx, tree) {
     try { s = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch (_) { s = {}; }
     const env = s && typeof s.env === 'object' && s.env ? s.env : {};
     // los dos ajustes, sólo en full: en minimal no se escriben (si estaban, los saca el cambio de
-    // perfil: está en «quita:»), y con el perfil sin saber tampoco
+    // perfil: está en «quita:»), y con el perfil sin saber tampoco; la variable de seguridad de Windows va en los dos
     const withSettings = profileFull(profileOf(ctx, tree));
     for (const [k, v] of Object.entries(withSettings ? SH.TOP_CANONICAL : {})) {
       if (!(k in s)) out.push({ kind: 'setting', where: file, id: k, action: 'add' });
       else if (s[k] === v) out.push({ kind: 'setting', where: file, id: k, action: 'keep' });
     }
-    for (const [k, v] of Object.entries(withSettings ? SH.envCanonical(ctx.platform) : {})) {
+    // en minimal, sólo la variable de seguridad de Windows
+    for (const [k, v] of Object.entries(withSettings ? SH.envCanonical(ctx.platform) : (SH.envSafety ? SH.envSafety(ctx.platform) : {}))) {
       if (!(k in env)) out.push({ kind: 'setting', where: file, id: `env.${k}`, action: 'add' });
       else if (env[k] === v) out.push({ kind: 'setting', where: file, id: `env.${k}`, action: 'keep' });
     }

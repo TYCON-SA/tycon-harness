@@ -272,6 +272,44 @@ function abrirPedido(args, ctx) {
  * toda la organización: uno de otro repo no es éste. Uno que no existe es no_encontrado, nunca «entró».
  *   az repos pr show --id <n> --org <org> -o json
  */
+// los commits de un pedido, por página, y los mensajes enteros de a uno: la lista los da cortados
+const TOPE_COMMITS = 250;
+const TOPE_ENTEROS = 30;
+
+/**
+ * Los mensajes enteros de los commits de un pedido que entró (ya no cambian): ahí se lee qué fichas declara («Cierra:
+ * T-n»). La lista de Azure corta el mensaje de todo commit con cuerpo (`commentTruncated`): cada uno cortado se lee
+ * entero por su id. null si no se leyeron todos enteros (una llamada que falla, más de TOPE_COMMITS commits, más de
+ * TOPE_ENTEROS cortados, o sin tiempo): quien lee no lo toma por «no declara nada».
+ */
+function commitsDelPedido(ctx, org, repository, n, deadlineMs) {
+  const proyecto = repository && repository.project && repository.project.name;
+  const repoId = repository && repository.id;
+  if (!proyecto || !repoId) return null;
+  const queda = () => (Number.isFinite(deadlineMs) ? deadlineMs - Date.now() : 120000);
+  const invocar = (recurso, ruta, consulta = []) => {
+    const t = queda();
+    if (t <= 0) return null;
+    const r = correrAz(ctx, ['devops', 'invoke', '--area', 'git', '--resource', recurso, '--route-parameters', `project=${proyecto}`, `repositoryId=${repoId}`, ...ruta,
+      ...(consulta.length ? ['--query-parameters', ...consulta] : []), '--api-version', '7.1', '--org', org, '-o', 'json'], { timeout: t });
+    return r.problem ? null : r.value;
+  };
+  const l = invocar('pullRequestCommits', [`pullRequestId=${n}`], [`$top=${TOPE_COMMITS}`]);
+  const lista = l && Array.isArray(l.value) ? l.value : null;
+  // una página llena puede tener más detrás: no se sabe si se leyó entera
+  if (!lista || lista.length >= TOPE_COMMITS) return null;
+  if (lista.filter((x) => x && x.commentTruncated).length > TOPE_ENTEROS) return null;
+  const out = [];
+  for (const x of lista) {
+    if (!x || !x.commentTruncated) { out.push(String((x && x.comment) || '')); continue; }
+    if (!/^[0-9a-f]{40}$/i.test(String(x.commitId || ''))) return null;
+    const c = invocar('commits', [`commitId=${x.commitId}`]);
+    if (!c || typeof c.comment !== 'string' || c.commentTruncated) return null;
+    out.push(c.comment);
+  }
+  return out;
+}
+
 function leerPedido(args, ctx) {
   const repo = ctx.repo || {};
   // `byOrganization`: el pedido se lee por la organización y el número, sin repo. En Azure DevOps el número es de toda la
@@ -302,6 +340,7 @@ function leerPedido(args, ctx) {
   const entro = p.status === 'completed';
   // el commit que la fusión dejó en la rama destino; con el pedido abierto o abandonado, el de prueba no sirve
   const fusion = String((p.lastMergeCommit && p.lastMergeCommit.commitId) || '');
+  const commits = entro ? commitsDelPedido(ctx, o.value, p.repository, n, args.deadlineMs) : null;
   return {
     ok: true,
     value: {
@@ -312,6 +351,7 @@ function leerPedido(args, ctx) {
       mergedAt: entro && p.closedDate ? String(p.closedDate) : null,
       mergeCommit: entro && /^[0-9a-f]{40}$/i.test(fusion) ? fusion.toLowerCase() : null,
       title: String(p.title || ''),
+      commitMessages: commits,
       // la rama de origen sin `refs/heads/`; null si Azure no la dio (quien la lee no la toma por ninguna)
       sourceBranch: /^refs\/heads\/./.test(String(p.sourceRefName || '')) ? String(p.sourceRefName).slice('refs/heads/'.length) : null,
     },

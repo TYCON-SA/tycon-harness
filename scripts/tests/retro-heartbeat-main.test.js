@@ -821,3 +821,11 @@ test('T23 @fix-T-921 Latido_FichaQueNoSePuedeCerrar_NoFallaElMerge: el latido sa
   assert.match(r.stdout, /metrics-.*\.json/, 'el latido escribió su archivo');
   assert.match(r.stderr, /retro-latido: T-123456: no la cerré/, 'lo que no pudo cerrar lo dice');
 });
+
+test('T24 @fix-T-941 Closes_EsLaMismaMarca: «Closes: T-n» declara igual que «Cierra: T-n»; un título «fix(T-n): …» no declara', () => {
+  const CM = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'close-from-merge.js'));
+  assert.deepStrictEqual(CM.fichasDe(['feat: x\n\nCloses: T-21, T-22\n', 'otro\nCierra: T-23']), ['T-21', 'T-22', 'T-23']);
+  assert.deepStrictEqual(CM.fichasDe(['fix(T-24): el arreglo', 'Merge pull request #1 from x/wt/Sand-T24\n\nfix(T-24): el arreglo']), [], 'el título y la rama nombran la ficha, no la declaran');
+  assert.deepStrictEqual(CM.marcasRaras(['Closes: T-25.\nCloses T-26\nCloses: T-27']), ['Closes: T-25.', 'Closes T-26']);
+  assert.deepStrictEqual(CM.fichasDe(['cierra: t-941', 'CLOSES: T-0942']), ['T-941', 'T-942'], 'con la forma del tablero, sin importar mayúsculas ni ceros');
+});
