@@ -128,3 +128,124 @@ test('T5 RepoSinCommits_SeDiceYSigue — no corre los controles ni frena; sus co
   assert.deepEqual(r.salteados, [repo]);
   assert.equal(corridas, 0);
 });
+
+// T6 NombresDePlataforma_AntesDeRevisar
+// 🔴 Falla con: la prueba de la CI que frena nombres de plataforma nuevos en el núcleo corre recién en el pedido; los
+//    revisores aprueban el cambio y la CI lo frena después, con otra vuelta y otra firma.
+test('T6 NombresDePlataforma_AntesDeRevisar @T-755 — en el repo del arnés corre la prueba de la CI; si frena, no se lanza', () => {
+  const conPrueba = (cuerpo) => {
+    const repo = tmp('ccf-nombres-');
+    fs.mkdirSync(path.join(repo, 'scripts', 'tests'), { recursive: true });
+    fs.writeFileSync(path.join(repo, 'scripts', 'tests', 'nightly-sources.test.js'),
+      `const { test } = require('node:test');\nconst assert = require('node:assert');\ntest('T16 otra', () => { throw new Error('no corre'); });\ntest('T17 Nucleo_SinNombresNuevos', (t) => {\n${cuerpo}\n});\n`);
+    return repo;
+  };
+  // como la de verdad: un renglón por línea que suma un nombre
+  const frena = conPrueba("  assert.deepStrictEqual([1], [], ['scripts/lib/x.js: nombra la plataforma', 'guides/y.md: también'].join('\\n'));");
+  const r = ccf.nombresDePlataforma(frena, { ...process.env, NODE_TEST_CONTEXT: 'child-v8' });
+  assert.match(r.error || '', /suma nombres de plataforma al núcleo/);
+  assert.match(r.error, /: scripts\/lib\/x\.js: nombra la plataforma · guides\/y\.md: también$/, 'el motivo trae las líneas, sin la comparación');
+  const enUnaLinea = ccf.nombresDePlataforma(conPrueba("  assert.ok(false, 'scripts/lib/z.js: una sola');"), process.env);
+  assert.match(enUnaLinea.error || '', /: scripts\/lib\/z\.js: una sola$/, 'el mensaje de una línea también');
+  assert.deepEqual(ccf.nombresDePlataforma(conPrueba('  assert.ok(true);'), process.env), { ok: true }, 'sólo corre el caso de los nombres');
+  assert.deepEqual(ccf.nombresDePlataforma(conPrueba("  t.skip('no medido: sin base');"), process.env), { ok: true }, 'salteada (sin base): no frena, lo dice');
+  assert.deepEqual(ccf.nombresDePlataforma(tmp('ccf-producto-'), process.env), { ok: true, sinPrueba: true }, 'un repo sin la prueba no es el arnés');
+  // la prueba no carga: frena igual, pero no dice que el cambio suma nombres
+  const rota = tmp('ccf-rota-');
+  fs.mkdirSync(path.join(rota, 'scripts', 'tests'), { recursive: true });
+  fs.writeFileSync(path.join(rota, 'scripts', 'tests', 'nightly-sources.test.js'), "const { test } = require('node:test');\ntest('T17 x', () => { ;\n");
+  const noCarga = ccf.nombresDePlataforma(rota, process.env);
+  assert.match(noCarga.error || '', /^la prueba de los nombres de plataforma no pudo correr .*SyntaxError/, 'el motivo es el real');
+  // el caso cambió de nombre: la prueba sale 0 sin correr nada, y eso no es haber medido
+  const renombrada = tmp('ccf-renombrada-');
+  fs.mkdirSync(path.join(renombrada, 'scripts', 'tests'), { recursive: true });
+  fs.writeFileSync(path.join(renombrada, 'scripts', 'tests', 'nightly-sources.test.js'),
+    "const { test } = require('node:test');\ntest('T99 Nucleo_OtroNombre', () => {});\n");
+  assert.deepEqual(ccf.nombresDePlataforma(renombrada, process.env), { ok: true, sinMedir: true }, 'sin caso elegido: no midió');
+  // dentro de la vuelta: frena aunque los controles del commit pasen, y no anota el árbol
+  const state = tmp('ccf-state-');
+  const op = { repos: ['/r'], stateDir: state, sid: 's', quien: 'los revisores', env: {}, huella: () => ({ arbol: 'x' }), controles: () => ({ codigo: 0 }) };
+  const vuelta = ccf.antesDeRevisar({ ...op, neutralidad: () => ({ error: 'el cambio suma nombres de plataforma al núcleo' }) });
+  assert.match(vuelta.error || '', /^los revisores no se lanza: el cambio suma nombres de plataforma/);
+  assert.equal(ccf.antesDeRevisar({ ...op, neutralidad: () => ({ ok: true }) }).ok, true, 'arreglado, pasa');
+  assert.deepEqual(ccf.antesDeRevisar({ ...op, neutralidad: () => { throw new Error('no debería correr'); } }).salteados, ['/r'], 'el mismo árbol ya pasó: no la vuelve a correr');
+});
+
+// T7 CierreDeUnPaso_DiceQueNoCierra (T-822)
+// 🔴 Falla con: el cierre de «Correr las pruebas» o el camino corto diciendo «no se lanza», que no se entiende ahí.
+test('T7 CierreDeUnPaso_DiceQueNoCierra @T-822 — el motivo dice lo que no pasa en quien llama', () => {
+  const r = ccf.antesDeRevisar({ repos: ['/r'], stateDir: tmp('ccf-state-'), sid: 's', env: {}, quien: '«Correr las pruebas»', accion: 'no cierra',
+    huella: () => ({ arbol: 'x' }), controles: () => ({ codigo: 1, motivo: 'r: falta el comentario stable-data' }) });
+  assert.match(String(r.error), /^«Correr las pruebas» no cierra: r: falta el comentario stable-data/);
+  // sin `accion`, lo de siempre
+  const v = ccf.antesDeRevisar({ repos: ['/r'], stateDir: tmp('ccf-state-'), sid: 's', env: {}, quien: 'el pase adversarial',
+    huella: () => ({ arbol: 'x' }), controles: () => ({ codigo: 1, motivo: 'r: x' }) });
+  assert.match(String(v.error), /^el pase adversarial no se lanza: /);
+  // el control de los nombres de plataforma dice lo mismo que los del commit: en un cierre de paso, «no cierra»
+  const n = ccf.antesDeRevisar({ repos: ['/r'], stateDir: tmp('ccf-state-'), sid: 's', env: {}, quien: '«Correr las pruebas»', accion: 'no cierra',
+    huella: () => ({ arbol: 'x' }), controles: () => ({ codigo: 0 }), neutralidad: () => ({ error: 'el cambio suma nombres de plataforma al núcleo' }) });
+  assert.match(String(n.error), /^«Correr las pruebas» no cierra: el cambio suma nombres de plataforma/);
+});
+
+// 🔴 Falla con: el motivo de un cierre de paso diciendo «volvé a lanzar», cuando ahí no hay nada que lanzar.
+test('T8 CierreDeUnPaso_PasaQueHacerDespues @T-822 — `volver` llega a los controles; sin él, lo de siempre', () => {
+  let pedido = null;
+  ccf.antesDeRevisar({ repos: ['/r'], stateDir: tmp('ccf-state-'), sid: 's', env: {}, quien: '«Correr las pruebas»', accion: 'no cierra',
+    volver: 'volvé a cerrar el paso', huella: () => ({ arbol: 'x' }), controles: (o) => { pedido = o; return { codigo: 0 }; } });
+  assert.strictEqual(pedido.volver, 'volvé a cerrar el paso');
+  pedido = null;
+  ccf.antesDeRevisar({ repos: ['/r'], stateDir: tmp('ccf-state-'), sid: 's', env: {}, huella: () => ({ arbol: 'y' }), controles: (o) => { pedido = o; return { codigo: 0 }; } });
+  assert.ok(!('volver' in pedido), 'la vuelta de revisores y el pase siguen con «volvé a lanzar»');
+});
+
+// T9 SoloCambiaLaHistoria_LosControlesCorrenIgual
+// 🔴 Falla con: el atajo «árbol ya visto» comparando la huella sin el papeleo (la historia, los pendientes, la
+// evidencia), cuando el commit sí lo lleva: un cambio sólo en la historia daba verde sin correr el gancho, y el freno
+// salía recién al guardar.
+test('T9 SoloCambiaLaHistoria_LosControlesCorrenIgual @T-822 — el atajo mira el árbol del commit entero, papeleo incluido', () => {
+  const repo = repoConGancho();
+  const state = tmp('ccf-state-');
+  let corridas = 0;
+  const op = { repos: [repo], stateDir: state, sid: 's9', env: {}, controles: () => { corridas++; return { codigo: 0 }; } };
+  const viejoEnv = { ...process.env };
+  Object.assign(process.env, { GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' });
+  try {
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'a2\n');
+    assert.equal(ccf.antesDeRevisar(op).ok, true);
+    assert.equal(corridas, 1);
+    // el mismo árbol no paga dos veces
+    assert.deepEqual(ccf.antesDeRevisar(op).salteados, [repo]);
+    assert.equal(corridas, 1);
+    // sólo cambia la historia: el commit la lleva, así que los controles vuelven a correr
+    fs.mkdirSync(path.join(repo, 'specs'), { recursive: true });
+    fs.writeFileSync(path.join(repo, 'specs', 'story-1.md'), '# historia\n');
+    const r = ccf.antesDeRevisar(op);
+    assert.deepEqual(r.mirados, [repo]);
+    assert.equal(corridas, 2);
+  } finally {
+    for (const k of ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM']) { if (k in viejoEnv) process.env[k] = viejoEnv[k]; else delete process.env[k]; }
+  }
+});
+
+// T10 HuellaDeSiempre_SigueSinPapeleo
+// 🔴 Falla con: la opción del atajo filtrada a la huella de guardar: la historia y la evidencia cambian después del ok, y
+// con ellas adentro la huella de guardar vencería su propia firma.
+test('T10 HuellaDeSiempre_SigueSinPapeleo @T-822 — sin la opción, la historia no cambia la huella; con ella, sí', () => {
+  const so = require(path.join(LIB, 'save-ok.js'));
+  const repo = repoConGancho();
+  const viejoEnv = { ...process.env };
+  Object.assign(process.env, { GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' });
+  try {
+    const antes = so.huella(repo);
+    const antesEntera = so.huella(repo, { conPapeleo: true });
+    fs.mkdirSync(path.join(repo, 'specs'), { recursive: true });
+    fs.writeFileSync(path.join(repo, 'specs', 'story-1.md'), '# historia\n');
+    assert.ok(antes.arbol && antesEntera.arbol, 'las dos huellas tienen árbol');
+    assert.equal(so.huella(repo).arbol, antes.arbol, 'la huella de siempre deja afuera el papeleo');
+    assert.notEqual(so.huella(repo, { conPapeleo: true }).arbol, antesEntera.arbol, 'con la opción, la historia cuenta');
+    // `huellas` pasa el índice de map como segundo argumento: no activa la opción
+    assert.equal(so.huellas([repo, repo])[1].arbol, antes.arbol);
+  } finally {
+    for (const k of ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM']) { if (k in viejoEnv) process.env[k] = viejoEnv[k]; else delete process.env[k]; }
+  }
+});

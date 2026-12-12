@@ -154,6 +154,8 @@ const DIRECT_PIPELINE_OWN_SUITES = /^pipelines\/(operations\/|azure-pipelines(-(
 const runsAllDirect = (f) => DIRECT_RUNS_ALL.test(f) && !DIRECT_PIPELINE_OWN_SUITES.test(f);
 // el código de una suite que nombra la carpeta `pipelines` (`pipelines/…` o `'pipelines'` armado con path.join)
 const WALKS_PIPELINES = /(^|[^A-Za-z0-9_-])pipelines(\/|['"`])/;
+// el código que lee el contenido de una carpeta (en Node): lo que recorre sin nombrar cada archivo
+const READS_FOLDER = /\b(readdirSync|readdir|opendirSync|opendir|globSync)\s*\(/;
 
 /**
  * ¿El código de la suite (`text`, en `rel`) nombra el archivo `f`? Su ruta, su nombre con extensión, o su nombre sin
@@ -663,7 +665,7 @@ function main(argv) {
       process.stderr.write('ℹ️  corren las suites que recorren el repo: miran el contenido de cada archivo\n');
       const ambiguous = repeatedNames(repoRoot);
       if (!ambiguous) process.stderr.write('ℹ️  no pude listar el repo con git: un nombre de archivo repetido cuenta igual que uno único\n');
-      depsSel = { direct: true, files, measured: net.measured, texts: new Map(), structural, D: require('./suite-deps.js'), cache: new Map(), ambiguous };
+      depsSel = { direct: true, files, measured: net.measured, texts: new Map(), folders: new Map(), structural, D: require('./suite-deps.js'), cache: new Map(), ambiguous };
     }
   } else if (argv.includes('--deps') && listed.known && changed.known) {
     const files = listed.files.map((f) => f.replace(/\\/g, '/'));
@@ -739,8 +741,35 @@ function main(argv) {
       // sin nombrar cada archivo (la que arma los nombres por partes o lee la carpeta entera, como la que fija que
       // ningún pipeline sube a main desde otra rama)
       if (pipelineYaml && WALKS_PIPELINES.test(t)) return false;
+      if (depsSel.structural && walksTouchedFolder(t, rel, files)) return false;
     }
     return true;
+  }
+  // Una suite que lee una carpeta con `readdir` (la de las palabras, que barre los programas de scripts/lib y
+  // otras) mira cada archivo de adentro sin nombrarlo. Con un archivo cambiado dentro de una carpeta que su código nombra
+  // (desde la raíz del repo, o desde su propia carpeta: `path.join(__dirname, '..', 'site')`), corre. Las carpetas
+  // demasiado amplias (`scripts`, `skills`, la de las suites) no cuentan, como en suite-deps.js: son el comienzo de un
+  // `path.join` que sigue con variables.
+  function walksTouchedFolder(t, rel, files) {
+    if (!READS_FOLDER.test(t)) return false;
+    if (!depsSel.folders.has(rel)) {
+      const named = new Set();
+      for (const c of depsSel.D.candidates(t)) {
+        // la barra de adelante es la de una suma (`ROOT + '/scripts/hooks'`): la ruta sigue siendo del repo
+        const limpia = c.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '').replace(/\/+$/, '');
+        if (!limpia) continue;
+        for (const cand of [limpia, path.posix.join(path.posix.dirname(rel), limpia)]) {
+          const dirRel = path.posix.normalize(cand);
+          if (!dirRel || dirRel === '.' || dirRel.startsWith('..') || depsSel.D.TOO_BROAD.test(dirRel)) continue;
+          let dir = false;
+          try { dir = fs.statSync(path.join(repoRoot, dirRel)).isDirectory(); } catch (_) { dir = false; }
+          if (dir) named.add(dirRel);
+        }
+      }
+      depsSel.folders.set(rel, [...named]);
+    }
+    const named = depsSel.folders.get(rel);
+    return files.some((f) => named.some((d) => f.startsWith(`${d}/`)));
   }
   const pipelineYaml = depsSel && depsSel.direct && depsSel.files.some((f) => DIRECT_PIPELINE_OWN_SUITES.test(f));
   // Las pesadas que miran .md (`reads_md`) se eligen con la lista ENTERA (`--changed-with-docs`); las demás, y todo lo

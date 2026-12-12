@@ -11,7 +11,10 @@
 
 `pipeline.js advisors` y `smart-reloop` corren primero, en seco, los controles del commit sobre el cambio entero
 (`lib/commit-checks-first.js`). Si frenan, la vuelta no se lanza: se arregla antes de revisar, porque arreglarlo después
-cambia la huella y vence lo revisado.
+cambia la huella y vence lo revisado. En el repo del arnés corre además la prueba de la CI que frena nombres de
+plataforma nuevos en el núcleo: el gancho del commit no la corre, y sin esto el nombre salía recién en el pedido. La
+vuelta se cuenta como servida recién cuando los revisores se lanzan: un pedido frenado o rechazado (los controles del
+commit, la lista de archivos vacía) o el chequeo previo de la ventana de permiso no gastan una vuelta.
 
 **🔴 La AUTORIDAD del set de advisors es el script, no este markdown.** Antes de invocar,
 corré:
@@ -213,8 +216,9 @@ cierra la máquina de estados del pipeline.
 > `effort: reviewer_models[<revisor>].effort` a CADA `Agent()` junto con su `model`. Un `disponible` en la salida
 > («no disponible en Cursor») dice que la herramienta no deja fijarlos: los revisores se lanzan como siempre. En Codex,
 > el lanzador de los revisores ya pasa el modelo y el esfuerzo a cada proceso.
-> Requiere la FOTO de la iteración N-1, que el arnés toma SOLA al lanzar el último revisor de
-> esa vuelta (aviso `📸`) — no hay que llamarla. Si el JSON trae `suspect_late_snapshot: true`
+> Requiere la FOTO de la iteración N-1: el sello que tomó el lanzamiento de esa vuelta (`smart-reloop`, o `advisors`
+> en la primera), que el arnés copia solo (aviso `📸`) — no hay que llamarla. Lo editado después de lanzar la vuelta
+> no lo vio nadie: entra en ESTE delta. Si el JSON trae `suspect_late_snapshot: true`
 > (y su aviso por stderr), esa foto se fechó después del último revisor y tapó código: el delta ya
 > se recalculó cortando por el último lanzamiento, así que ESTA vuelta lo incluye.
 > Anunciá los `skipped` con razón (regla B verbosity) antes de invocar el set reducido.
@@ -561,8 +565,10 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js run-check ad
 node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js complete-step reviewers   # bloquea sin run-check advisors verde de esta iteración
 ```
 
-🔴 **La foto de la iteración NO va acá.** Se toma sola al lanzar el último revisor (aviso `📸`), que
-es el único momento correcto: entre ese lanzamiento y el primer arreglo no se toca código. **No la
+🔴 **La foto de la iteración NO va acá.** Lo revisado es el sello del lanzamiento de la vuelta (`smart-reloop`, o
+`advisors` en la primera): los revisores leen esa copia sellada. La foto del aviso `📸` lo copia sola, y su hora no
+pasa de la del sello. Lo que edites después de lanzar la vuelta, aunque falte lanzar el último revisor, va a la vuelta
+siguiente y «Preparar» lo cuenta como cambio sin revisar: no se arregla moviendo la foto. **No la
 repitas después de arreglar**: si la llamás con código editado, se niega o conserva la anterior y lo
 deja en `gates.log`. Sólo si el aviso no apareció (foto automática apagada) corré `snapshot-iter N`
 — antes de tocar código. Una llamada de más pisa las fotos automáticas de la corrida.
@@ -689,8 +695,11 @@ la segunda corrida completa hace falta igual, pero tarde y de casualidad. Cheque
 detección sin agregar corridas respecto de lo que ya pasaba, y el hash por contenido (index +
 working tree) hace que commitear la story NO dispare un stale falso.
 
-**La foto de cada iteración la toma el arnés solo**, al lanzar el último revisor de la vuelta (aviso
-`📸`) — es lo que habilita el smart-reloop de la iteración siguiente. **No la repitas después de
+**La foto de cada iteración es el sello del lanzamiento de la vuelta** (`smart-reloop`, o `advisors` en la primera),
+y el arnés la copia solo (aviso `📸`) — es lo que habilita el smart-reloop de la iteración siguiente. Lo editado
+después de lanzar la vuelta va a la siguiente. La foto del pedido y el ok de guardar no cuentan la historia de la
+corrida, su guía del tester ni su `sprint-status.yaml` (por su ruta exacta): en `specs/` o en una carpeta oculta
+(`.specs/`) es lo mismo, y un cambio de la historia después de «Preparar» no frena el commit. **No la repitas después de
 arreglar**: si la llamás con código editado, se niega o conserva la anterior y lo deja en `gates.log`.
 Sólo si el aviso no apareció (foto automática apagada) corré `snapshot-iter N` — antes de tocar código.
 

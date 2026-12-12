@@ -88,20 +88,49 @@ const CONCURRENCIA = /\b(BackgroundService|IHostedService|worker_threads|Semapho
 const CONCURRENCIA_BYTES = 1024 * 1024;
 
 /**
+ * El sello de un archivo en disco, o null si no está: cambia si se lo reescribe, aunque quede del mismo largo y le repongan
+ * la fecha, con la precisión de fechas del disco.
+ */
+function selloDe(abs) {
+  try { const e = fs.statSync(abs, { bigint: true }); return `${e.ino}:${e.size}:${e.mtimeNs}:${e.ctimeNs}`; } catch (_) { return null; }
+}
+// raíz → { lista, sellos }: la última lista de controles de cada repo, con el sello de cada archivo que se miró para
+// armarla (null: no estaba). Vive en el proceso y vale mientras los sellos no cambien
+const LISTAS_DE_CONTROLES = new Map();
+
+/**
  * Los archivos de la constancia de controles de un repo (scripts/ci/controls-from-base.json), o null si no la tiene: lo
  * que la lista nombra, los guiones que nombra el pre-commit y el código que cargan los guiones de control (sus `require`
  * relativos y sus `path.join(__dirname, …)`, sin las pruebas), como el cierre de `run-base-controls.sh`.
+ *
+ * El riesgo se pregunta archivo por archivo, y leer los cientos de guiones en cada pregunta corta el freno del commit por
+ * tiempo: se leen una vez, y mientras ninguno cambie se contesta lo mismo. Cada uno recibe su copia.
  */
 function archivosDeControles(raiz) {
-  const f = path.join(raiz, 'scripts', 'ci', 'controls-from-base.json');
+  const clave = path.resolve(raiz);
+  const previa = LISTAS_DE_CONTROLES.get(clave);
+  if (previa && [...previa.sellos].every(([abs, sello]) => selloDe(abs) === sello)) return new Set(previa.lista);
+  LISTAS_DE_CONTROLES.delete(clave);
+  const sellos = new Map();
+  const lista = leerArchivosDeControles(clave, sellos);
+  // con una lectura que falló por otra cosa que no estar, la lista puede venir incompleta: se contesta y no se recuerda
+  if (lista && !sellos.incierta) LISTAS_DE_CONTROLES.set(clave, { lista, sellos });
+  return lista && new Set(lista);
+}
+
+/** La lista leída del disco. Anota en `sellos` cada archivo que mira, antes de leerlo: si cambia en el medio, se relee. */
+function leerArchivosDeControles(raiz, sellos) {
+  const mirar = (rel) => { const abs = path.join(raiz, rel); if (!sellos.has(abs)) sellos.set(abs, selloDe(abs)); return abs; };
+  const noEsta = (e) => { if (!['ENOENT', 'ENOTDIR', 'EISDIR'].includes(e && e.code)) sellos.incierta = true; };
+  const f = mirar('scripts/ci/controls-from-base.json');
   if (!fs.existsSync(f)) return null;
   const inv = JSON.parse(fs.readFileSync(f, 'utf8'));
   if (!inv || !Array.isArray(inv.controls)) throw new Error(`${path.relative(raiz, f)} no tiene «controls»`);
   const ruta = (r) => (typeof r === 'string' ? r : r && r.path) || null;
   const todo = new Set(['scripts/ci/controls-from-base.json', inv.hook, ...inv.controls.flatMap((c) => [c.script, ...(c.rules || []).map(ruta)]),
     ...(inv.workflows || []).map(ruta)].filter(Boolean));
-  const leer = (rel) => { try { return fs.readFileSync(path.join(raiz, rel), 'utf8'); } catch (_) { return null; } };
-  const existe = (rel) => { try { return fs.statSync(path.join(raiz, rel)).isFile(); } catch (_) { return false; } };
+  const leer = (rel) => { try { return fs.readFileSync(mirar(rel), 'utf8'); } catch (e) { noEsta(e); return null; } };
+  const existe = (rel) => { try { return fs.statSync(mirar(rel)).isFile(); } catch (e) { noEsta(e); return false; } };
   const cola = inv.controls.map((c) => c.script).filter(Boolean);
   const hook = inv.hook ? leer(inv.hook) : null;
   if (hook) for (const m of hook.matchAll(/\$\{?(?:REPO_ROOT|TCG)\}?\/([\w.@/-]+?\.(?:c?js|mjs|sh))(?![\w.])/g)) { todo.add(m[1]); cola.push(m[1]); }
@@ -501,9 +530,17 @@ function detect({ files = [], lines = [], roots, catalog: cat, params = {} } = {
     const m = carpetaRota(regla);
     if (m) { avisos.push(`regla de carpeta rota: ${m}`); continue; }
     const d = { topic: 'folder', id: 'folder', source: NUCLEO, says: `la carpeta ${regla.glob} de ${regla.repo}` };
-    for (const f of files) if (f.repo === regla.repo && matchGlob(f.file, regla.glob)) sumar(d, f.repo, f.file, null, f.file);
+    // el nombre del repo sale de la carpeta del clon y la regla lo escribe una persona: en macOS las mayúsculas y la
+    // forma de los acentos no cambian la carpeta, así que tampoco cambian el repo que nombra la regla
+    const suRepo = mismoRepo(regla.repo);
+    for (const f of files) if (mismoRepo(f.repo) === suRepo && matchGlob(f.file, regla.glob)) sumar(d, f.repo, f.file, null, f.file);
   }
   return { hits, avisos };
+}
+
+/** El nombre de un repo como se compara: sin mayúsculas y con los acentos en una sola forma. */
+function mismoRepo(nombre) {
+  return String(nombre).normalize('NFC').toLowerCase();
 }
 
 /** Un cambio de un repo contra `base`, para `detect`: los archivos tocados, sus renglones `+` y `-`, y los nuevos sin seguir. */

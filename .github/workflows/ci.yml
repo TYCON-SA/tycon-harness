@@ -209,7 +209,9 @@ jobs:
         timeout-minutes: 5
         with:
           name: coverage-${{ matrix.part }}
-          path: ${{ runner.temp }}/coverage/${{ matrix.part }}.lcov
+          path: |
+            ${{ runner.temp }}/coverage/${{ matrix.part }}.lcov
+            ${{ runner.temp }}/coverage/${{ matrix.part }}.lcov.no-medida
           if-no-files-found: ignore
 
   # El piso del instalador: sólo las suites de lo que corre con el Node del sistema, con Node 22 (ver la cabecera).
@@ -352,6 +354,8 @@ jobs:
     needs: [checks]
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      xml: ${{ steps.xml.outputs.xml }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         continue-on-error: true
@@ -366,13 +370,27 @@ jobs:
           pattern: coverage-suites-*
           merge-multiple: true
           path: ${{ runner.temp }}/coverage
+      # Sin la cobertura de ninguna parte no hay archivo que subir, y se dice por qué: en un pedido que corre sólo
+      # lo que toca, las partes dejan la marca de «no medida a propósito» (un aviso, y con una sola marca no se sube la de
+      # las otras partes: una cobertura parcial se leería como una caída); sin marca ni medición, algo falló (una
+      # advertencia). `xml` dice a `public-ci` si hay archivo: sin él no lo baja ni lo sube.
       # con el Node de la máquina: el conversor sólo pide el piso del arnés
       - name: La cobertura de las partes suites, en Cobertura XML
+        id: xml
         continue-on-error: true
         timeout-minutes: 4
         run: |
-          cat "${RUNNER_TEMP}"/coverage/*.lcov > "${RUNNER_TEMP}/coverage.lcov"
-          node scripts/ci/lcov-to-xml.js "${RUNNER_TEMP}/coverage.lcov" --out coverage.xml --root .
+          set -- "${RUNNER_TEMP}"/coverage/*.lcov
+          if [ -n "$(find "${RUNNER_TEMP}/coverage" -name '*.no-medida' 2>/dev/null)" ]; then
+            echo "::notice::la cobertura no se mide en este pedido: corren sólo las suites de lo que toca, y una medición parcial se leería como una caída (la mide la cola de merge)"
+          elif [ -e "$1" ]; then
+            cat "$@" > "${RUNNER_TEMP}/coverage.lcov"
+            if node scripts/ci/lcov-to-xml.js "${RUNNER_TEMP}/coverage.lcov" --out coverage.xml --root .; then echo "xml=si" >> "${GITHUB_OUTPUT}"; exit 0; fi
+            echo "::warning::no pude armar coverage.xml con la cobertura de las partes: esta ejecución no sube su cobertura"
+          else
+            echo "::warning::ninguna parte de las suites dejó su cobertura: esta ejecución no la mide (el registro de cada parte dice por qué)"
+          fi
+          echo "xml=no" >> "${GITHUB_OUTPUT}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         continue-on-error: true
         timeout-minutes: 4
@@ -431,11 +449,13 @@ jobs:
             [ "${r}" = "success" ] || exit 1
           done
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.coverage-xml.outputs.xml == 'si'
         continue-on-error: true
         timeout-minutes: 3
         with:
           name: coverage-cobertura
       - uses: actions/upload-code-coverage@2b21a77928be8d5168c2b9581a67f2adbebacc52 # v1.4.4
+        if: needs.coverage-xml.outputs.xml == 'si'
         continue-on-error: true
         timeout-minutes: 5
         with:

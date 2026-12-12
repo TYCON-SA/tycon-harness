@@ -155,7 +155,8 @@ function escribirRoster({ logPath, repo, story, sessionId, transcriptPath }) {
       motivo = k && k.error ? `run dir no resuelto: sin clave de la story (${String(k.error).slice(0, 160)})` : 'run dir no resuelto';
     } else {
       const { parseJsonl } = require('./lib/advisor-ledger.js');
-      const lines = parseJsonl(fs.readFileSync(logPath, 'utf8'));
+      // la vuelta entera de la corrida: también lo que se lanzó en una sesión anterior (adoptada o relanzada)
+      const lines = parseJsonl(crudasDeLaCorrida(sessionId, logPath).join('\n'));
       let headSha = null;
       try {
         headSha = require('child_process')
@@ -281,6 +282,23 @@ function pasoDelModo(fileKey, advisor) {
   } catch (e) { return { paso_no_medido: String((e && e.message) || e).split('\n')[0] }; }
 }
 
+/**
+ * Los renglones crudos del registro de revisores de la corrida: con la corrida adoptada o relanzada con otro id, también
+ * los de sus sesiones anteriores, unidos por hora (lib/advisor-round.js `lineasDeLaEjecucion`, lo mismo que cuenta
+ * check-count). Sin cadena, o si un registro de la cadena no se puede leer, el de la sesión tal cual, como siempre: el
+ * gancho nunca rompe un lanzamiento. Sin el de la sesión, lanza su error, como `readFileSync`.
+ */
+function crudasDeLaCorrida(sessionId, logPath) {
+  const propias = () => fs.readFileSync(logPath, 'utf8').split('\n');
+  let r;
+  try {
+    const marker = require('./lib/repo-attrib.js').readMarkerFile(sessionId);
+    r = require('./lib/advisor-round.js').lineasDeLaEjecucion({ marker, sid: sessionId, dir: path.dirname(logPath) });
+  } catch { return propias(); }
+  if (r.sesiones.length < 2 || r.problemas.length) return propias();
+  return r.lineas.map((d) => JSON.stringify(d));
+}
+
 function recordLaunch(o) {
   const advisor = o.advisor;
   const model = o.model || null;
@@ -343,7 +361,7 @@ function recordLaunch(o) {
   // el cierre pedía una exención del dueño por un revisor que sí corrió. Un agente que no revisa código no está en la lista.
   if (!o.extra || o.extra.launcher !== 'pipeline') {
     try {
-      const parsed = fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } });
+      const parsed = crudasDeLaCorrida(sessionId, logPath).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } });
       const idx = require('./lib/advisor-round.js').inicioDeLaRonda(parsed);
       const expected = idx >= 0 && Array.isArray(parsed[idx].expected) ? parsed[idx].expected : [];
       // los chequeadores de la historia (el validador, el de cobertura de criterios…) no cuentan fuera del set: se lanzan
@@ -372,7 +390,7 @@ function recordLaunch(o) {
   // para no pisar lo que anotaron. Sin la marca, «Preparar» decide como antes.
   try {
     if (esRevisor(advisor) && !sinCorrida) {
-      const parsed = fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } });
+      const parsed = crudasDeLaCorrida(sessionId, logPath).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } });
       let desde = 0;
       parsed.forEach((d, i) => { if (d && d.event === 'run-start') desde = i + 1; });
       const deLaCorrida = parsed.slice(desde).some((d) => d && d.event === 'step5-start' && Array.isArray(d.expected) && d.expected.includes(advisor));
@@ -406,7 +424,7 @@ function recordLaunch(o) {
   // sin cobertura con sólo poner TYCON_AUTO_SNAPSHOT=0 (que es exactamente lo que hace el banco de controles).
   try {
     const { rondaCompleta } = require('./lib/advisor-round.js');
-    const r = rondaCompleta(fs.readFileSync(logPath, 'utf8').split('\n'));
+    const r = rondaCompleta(crudasDeLaCorrida(sessionId, logPath));
     if (r.completa && !r.yaFotografiada && r.iter !== null) {
       // 🔴 El registro de autoría va PRIMERO, y en su propio try: es EVIDENCIA (el portón la
       // exige), la foto es una optimización. Al revés, un fallo del snapshot (timeout de 10 s en un
@@ -439,7 +457,7 @@ function recordLaunch(o) {
       // queda sin sellar y el próximo spawn lo reintenta.
       fs.appendFileSync(
         logPath,
-        JSON.stringify({ ts: new Date().toISOString(), event: 'auto-snapshot', iter: r.iter, ...(rechazada ? { foto: 'rechazada' } : {}) }) + '\n',
+        JSON.stringify({ ts: new Date().toISOString(), event: 'auto-snapshot', iter: r.iter, story: story || null, ...(rechazada ? { foto: 'rechazada' } : {}) }) + '\n',
         'utf8',
       );
     } else if (r.completa && r.yaFotografiada && !ADHOC.has(advisor)) {
@@ -460,10 +478,10 @@ function recordLaunch(o) {
   if (process.env.TYCON_AUTO_SNAPSHOT !== '0') {
     try {
       const { vueltaManual } = require('./lib/advisor-round.js');
-      const v = vueltaManual(fs.readFileSync(logPath, 'utf8').split('\n'));
+      const v = vueltaManual(crudasDeLaCorrida(sessionId, logPath));
       if (v.abre) {
         // sin `advisor`: en el ledger «línea con advisor» ES un spawn para summarize/cost-report/contarRondas
-        fs.appendFileSync(logPath, JSON.stringify({ ts: new Date().toISOString(), event: 'manual-iter', iter: v.iter, abierta_por: advisor }) + '\n', 'utf8');
+        fs.appendFileSync(logPath, JSON.stringify({ ts: new Date().toISOString(), event: 'manual-iter', iter: v.iter, abierta_por: advisor, story: story || null }) + '\n', 'utf8');
         fs.appendFileSync(
           path.join(path.dirname(dir), 'gates.log'),
           JSON.stringify({ ts: new Date().toISOString(), sessionId, name: 'advisors-iter', storyId: story || null, iter: v.iter, manual: true, repoPath: repo || null, advisor }) + '\n',
@@ -490,13 +508,12 @@ function avisoFueraDeRonda({ logPath, repo, story, advisor, sessionId }) {
     const ronda = require('./lib/advisor-round.js');
     if (ronda.ADHOC.has(advisor) || ronda.NO_REVISORES.has(advisor)) return null;
     if (!require('./pipeline.js').codeReviewerNames(repo).includes(advisor)) return null;
-    const lineas = fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } });
+    const lineas = crudasDeLaCorrida(sessionIdFileKey(sessionId), logPath).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } });
     let desde = 0;
     let corte = 'inicio';
     lineas.forEach((d, i) => { if (d && d.event === 'run-start') { desde = i + 1; corte = String(d.ts || i); } });
     if (lineas.slice(desde).some((d) => d && (d.event === 'step5-start' || d.event === 'outside-round-notice'))) return null;
-    // una sesión que retoma la corrida también recibe el aviso: check-count lee el registro de la sesión que cuenta, y la
-    // ronda que pidió la anterior no está en el suyo
+    // la ronda que pidió una sesión anterior de la corrida (adoptada o relanzada) cuenta: check-count lee la cadena entera
     const m = require('./lib/repo-attrib.js').readMarkerFile(sessionIdFileKey(sessionId));
     // una vez por corrida, también con revisores lanzados a la vez: el primero que crea la marca avisa (crear con `wx` es
     // atómico; leer el registro y después escribirlo no lo es)

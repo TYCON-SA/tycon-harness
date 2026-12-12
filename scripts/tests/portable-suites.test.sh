@@ -204,6 +204,12 @@ const coberturaCuenta = { procesos: 0, ilegibles: 0, ms: 0, sinMedir: 0 };
 // cobertura de una parte de las suites se compararía con la de main, entera, y se leería como una caída que no es
 if (COBERTURA && process.env.TYCON_PORTABLE_EMPTY_OK === '1' && salteadas.length) {
   console.log('suites-portables: no mido la cobertura: en este pedido corren sólo las suites de lo que toca, y una medición parcial se leería como una caída');
+  // La marca de «no medida a propósito», al lado de donde iría la medición: quien junta la cobertura de las partes
+  // la distingue de una parte que debía medir y no dejó nada
+  try {
+    fs.mkdirSync(path.dirname(COBERTURA), { recursive: true });
+    fs.writeFileSync(`${COBERTURA}.no-medida`, 'en este pedido corren sólo las suites de lo que toca\n');
+  } catch (e) { console.log(`⚠️  suites-portables: no pude dejar la marca de cobertura no medida en ${COBERTURA}.no-medida (${e.message})`); }
 } else if (COBERTURA) {
   try { V8 = require(path.join(RAIZ, 'scripts', 'ci', 'v8-coverage.js')); } catch (e) { console.log(`⚠️  suites-portables: no pude cargar el lector de la cobertura (${e.message}): no la mido`); }
 }

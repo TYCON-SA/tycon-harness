@@ -1495,6 +1495,45 @@ test('8.242-EmpujeRamaDeTrabajo_CambioDespuesDePreparar_Frena (T4) @story-8.242 
   assert.match((decide(h, 'git push origin story/otra', b) || {}).texto || '', CAMBIO);
 });
 
+// Caso (T-866, R-14 de un cliente): la historia vive en `.specs/<tema>/stories/`. Pasarla a review después de preparar cambiaba
+// la foto del pedido, porque la carpeta oculta la sacaba del papeleo, y el commit frenaba con «el código cambió». La foto
+// saca la historia de la corrida y su guía por su ruta exacta; el resto de `.specs/` y el código siguen contando.
+// 🔴 Falla con: el estado de la historia, o los informes de su guía, que vencen la foto; o `.specs/x/otra.md` o el código
+// cambiados que no la vencen.
+test('PedidoPreparado_HistoriaEnCarpetaOculta_EstadoNoVenceLaFoto (T-866)', (t) => {
+  const so = require(SO_LIB);
+  const h = home(t);
+  const a = repoConOrigin(t);
+  const rel = '.specs/x/stories/R-1-algo.md';
+  escribir(a, rel, '---\nstory: "R-1"\nstatus: in-progress\n---\n# R-1\n\n## Acceptance Criteria\n\n1. algo\n');
+  escribir(a, '.specs/x/stories/sprint-status.yaml', 'development_status:\n  r-1-algo: in-progress\n');
+  sh(a, 'add', '-A');
+  sh(a, 'commit', '-q', '-m', 'la historia');
+  const m = corrida(a, { storyPath: path.join(a, rel) });
+  // la misma foto que toma el cierre de «Preparar» (save-ok.js fotoDelPedido), con la historia de la corrida
+  const fotos = so.huellas(so.reposDeLaCorrida({ marker: m }), { story: m.storyPath });
+  assert.ok(fotos.every((f) => !f.error), JSON.stringify(fotos));
+  assert.ok(fotos.some((f) => (f.sinLaHistoria || []).includes(rel)), JSON.stringify(fotos));
+  abrir(h, preparada(a, { storyPath: m.storyPath, prepareCommitHuellas: fotos }));
+  // update-story-status la pasa a review, y «Probar en vivo» deja la guía del tester al lado
+  escribir(a, rel, fs.readFileSync(path.join(a, rel), 'utf8').replace('status: in-progress', 'status: review'));
+  escribir(a, '.specs/x/stories/sprint-status.yaml', 'development_status:\n  r-1-algo: review\n');
+  escribir(a, '.specs/x/qa/R-1-pasos.md', '# pasos\n');
+  // no frena: pregunta con la evidencia, como un pedido preparado
+  const d0 = decide(h, 'gh pr create --fill', a) || {};
+  assert.ok(!d0.texto && d0.pregunta && ABRO.test(d0.pregunta), `el estado de la historia no es código: ${JSON.stringify(d0)}`);
+  sh(a, 'add', '-A');
+  sh(a, 'commit', '-q', '-m', 'la historia a review');
+  assert.strictEqual(((decide(h, `git push origin ${RAMA}`, a) || {}).texto || '').match(CAMBIO), null, 'commiteada, sigue siendo lo preparado');
+  // otro archivo de la carpeta oculta, o el código, sí la vencen
+  for (const [archivo, texto] of [['.specs/x/otra.md', 'otra\n'], ['app.js', 'module.exports = 9;\n']]) {
+    escribir(a, archivo, texto);
+    assert.match((decide(h, 'gh pr create --fill', a) || {}).texto || '', CAMBIO, archivo);
+    sh(a, 'checkout', '-q', '--', '.');
+    sh(a, 'clean', '-qfd', '--', '.specs/x/otra.md');
+  }
+});
+
 // 🔴 Falla con: un pedido preparado que no pregunta, que pregunta sin la evidencia o en otro orden, o un texto que
 // repite el comando (puede traer una credencial).
 test('8.242-Pedido_Preparado_PreguntaConLaEvidencia (T5) @story-8.242 @ac-3', (t) => {

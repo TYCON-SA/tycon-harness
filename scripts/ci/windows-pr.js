@@ -20,7 +20,9 @@
  *                     doctor y los ganchos de arranque
  *   edges             sqlite3 de verdad fuera del PATH del proceso (lo tiene que encontrar engram-upgrade.js), las
  *                     pruebas de la firma con `C:\…` firmada como `C:/…` (`@fix-T-389-T`), y las de la instalación de
- *                     las herramientas de lint (`@lint-install`: npm por su .cmd, el tope, dos a la vez), en Windows
+ *                     las herramientas de lint (`@lint-install`: npm por su .cmd, el tope, dos a la vez), en Windows, y
+ *                     si `NoDefaultCurrentDirectoryInExePath` hace que un `git` sin carpeta no corra el `git.exe` dejado
+ *                     en la carpeta de trabajo, con el Node del agente, el 22 del piso y el 24 del arnés (T-908)
  * Las versiones salen de un servidor de juguete (scripts/tests/fixtures/toy-release-server.js) que sirve un repo bare con
  * los commits que se ensayan, con el nombre del repo público: el instalador no sabe que no habla con el de verdad. Cada
  * escenario usa su propia carpeta de usuario (`USERPROFILE`, `HOME`) dentro de `--work`: nunca la de la máquina.
@@ -166,7 +168,7 @@ const STEP_IDS = Object.freeze({
   'install-pwsh': ['install-pwsh', 'doctor-pwsh', 'startup-hooks-pwsh'],
   'install-gitbash': ['install-gitbash', 'doctor-gitbash', 'startup-hooks-gitbash'],
   'update-published': ['install-published', 'startup-hooks-published', 'update', 'doctor-updated', 'startup-hooks-updated'],
-  edges: ['sqlite3-outside-path', 'waiver-key', 'lint-install'],
+  edges: ['sqlite3-outside-path', 'waiver-key', 'lint-install', 'git-in-workdir'],
 });
 // los pasos que cortan su escenario y que el pedido que los arregla pasa solo
 const NOT_ANNOTATED = Object.freeze(['install-pwsh', 'install-gitbash']);
@@ -630,6 +632,156 @@ function stepLintInstall(report) {
   return step(report, 'lint-install', v.status, v.status === 'finding' ? `${v.detail}\n${tail(r.out)}` : v.detail, r.ms);
 }
 
+// ── git en la carpeta de trabajo (T-908) ────────────────────────────────────────────────────────────────────
+//
+// En Windows, Node busca un programa sin carpeta (`git`) primero en la carpeta de trabajo y después en el PATH: un
+// `git.exe` dejado en un repo corre en lugar del real cuando el arnés lanza `git` parado ahí. La variable
+// `NoDefaultCurrentDirectoryInExePath` le pide a Windows que no mire la carpeta de trabajo; este paso mide si el Node de
+// cada versión que acepta el instalador la respeta. El `git.exe` falso es una copia del mismo node.exe: a
+// `git --version` contesta con la versión de Node (`v24.…`), y el real con `git version …`.
+
+// lo que corre el Node que se mide, parado en la carpeta con el git falso. Antes de poner la variable (los controles:
+// tienen que correr el falso, si no no hay agujero que medir): con la carpeta de trabajo heredada, escrita y por consola,
+// y con la variable sólo en el entorno del hijo. Con la variable en su propio entorno, como la pondría el arnés al
+// arrancar: heredada, escrita, con un entorno armado a mano para el hijo (sin la variable) y por consola. Y el nieto: un
+// node lanzado con un entorno limpio que lanza git (el límite del arreglo central: cada proceso que arranca la necesita).
+// Sin comillas dobles: viaja por `-e` en Windows.
+const GIT_PROBE = [
+  "const { spawnSync } = require('child_process');",
+  "const first = (r) => String((r.stdout || '') + (r.stderr || '')).trim().split(/\\r?\\n/)[0] || (r.error ? r.error.code || r.error.message : '');",
+  "const base = { encoding: 'utf8', windowsHide: true };",
+  "const git = (o) => first(spawnSync('git', ['--version'], Object.assign({}, base, o)));",
+  "const shell = () => first(spawnSync('git --version', Object.assign({ shell: true }, base)));",
+  "const inner = '(' + (() => { const x = require('child_process').spawnSync('git', ['--version'], { encoding: 'utf8', windowsHide: true }); process.stdout.write(String((x.stdout || '') + (x.stderr || '')).trim().split(/\\r?\\n/)[0] || (x.error ? x.error.code : '')); }).toString() + ')()';",
+  'const r = { node: process.version, uv: process.versions.uv };',
+  'r.without = git({});',
+  'r.withoutCwd = git({ cwd: process.cwd() });',
+  'r.shellWithout = shell();',
+  "r.childOnly = git({ env: Object.assign({}, process.env, { NoDefaultCurrentDirectoryInExePath: '1' }) });",
+  "process.env.NoDefaultCurrentDirectoryInExePath = '1';",
+  'r.withVar = git({});',
+  'r.withVarCwd = git({ cwd: process.cwd() });',
+  'r.parentVarChildEnv = git({ env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot } });',
+  'r.shellWithVar = shell();',
+  'const clean = Object.assign({}, process.env);',
+  'for (const k of Object.keys(clean)) if (/^nodefaultcurrentdirectoryinexepath$/i.test(k)) delete clean[k];',
+  "r.grandchildClean = first(spawnSync(process.execPath, ['-e', inner], Object.assign({ env: clean }, base)));",
+  'console.log(JSON.stringify(r));',
+].join('\n');
+// sin la variable tienen que correr el falso (si no, no se midió nada); con ella, el real; el resto se informa
+const GIT_PROBE_CONTROL = Object.freeze(['without', 'withoutCwd', 'shellWithout']);
+const GIT_PROBE_REQUIRED = Object.freeze(['withVar', 'withVarCwd', 'parentVarChildEnv', 'shellWithVar']);
+const GIT_PROBE_INFO = Object.freeze(['childOnly', 'grandchildClean']);
+const GIT_PROBE_CASES = Object.freeze([...GIT_PROBE_CONTROL, ...GIT_PROBE_REQUIRED, ...GIT_PROBE_INFO]);
+
+/** Qué git contestó: `real` (`git version …`), `fake` (la versión de Node del falso) u `other` (no corrió). */
+function whichGit(line) {
+  const s = String(line || '').trim();
+  if (/^git version /i.test(s)) return 'real';
+  if (/^v\d+\.\d+\.\d+/.test(s)) return 'fake';
+  return 'other';
+}
+
+/**
+ * El veredicto de la medición, con una fila por Node (los casos de GIT_PROBE, o `{ label, error }`): `{ status, detail }`
+ * o `{ blocked }`. Mide sólo si en los tres controles corre el falso. Hallazgo si con la variable en el entorno del
+ * proceso corre el falso en algún caso pedido; si alguno no corrió (`other`), no medido. Lo informativo (sólo en el
+ * entorno del hijo, el nieto con entorno limpio) se dice y no decide.
+ */
+function gitWorkdirVerdict(rows) {
+  if (!rows.length) return { blocked: 'no hubo ningún Node para medir' };
+  const lines = [];
+  let finding = false;
+  let notMeasured = false;
+  for (const r of rows) {
+    if (r.error) { notMeasured = true; lines.push(`· ${r.label}: no medido — ${r.error}`); continue; }
+    const k = Object.fromEntries(GIT_PROBE_CASES.map((c) => [c, whichGit(r[c])]));
+    lines.push(`· ${r.label} (Node ${r.node}, libuv ${r.uv}): ${GIT_PROBE_CASES.map((c) => `${c}=${k[c]}`).join(' ')}`);
+    const control = GIT_PROBE_CONTROL.filter((c) => k[c] !== 'fake');
+    if (control.length) { notMeasured = true; lines.push(`  sin la variable no corrió el falso en ${control.join(', ')}: el agujero no se reprodujo, la variable no se pudo medir`); continue; }
+    const fake = GIT_PROBE_REQUIRED.filter((c) => k[c] === 'fake');
+    const other = GIT_PROBE_REQUIRED.filter((c) => k[c] === 'other');
+    if (fake.length) { finding = true; lines.push(`  con la variable en el entorno del proceso corrió el falso en ${fake.join(', ')}`); }
+    if (other.length) { notMeasured = true; lines.push(`  git no corrió en ${other.join(', ')}: ${other.map((c) => r[c]).join(' · ')}`); }
+    lines.push(`  la variable se lee del ${k.childOnly === 'fake' ? 'proceso que lanza (sólo en el hijo no alcanza)' : 'entorno del hijo'}; un nieto con entorno limpio corre el ${k.grandchildClean === 'fake' ? 'falso: cada proceso que arranca tiene que ponerla' : k.grandchildClean}`);
+  }
+  const detail = lines.join('\n');
+  if (finding) return { status: 'finding', detail: `NoDefaultCurrentDirectoryInExePath no tapa el git de la carpeta de trabajo:\n${detail}` };
+  if (notMeasured) return { status: 'not_measured', detail };
+  return { status: 'ok', detail: `con NoDefaultCurrentDirectoryInExePath corre el git real en todos los casos pedidos:\n${detail}` };
+}
+
+/** Baja `url` a `file` comparando su sha256, con un reintento. Nunca tira: `null` si salió bien, o el motivo. */
+async function download(url, file, sha256) {
+  let why = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(CAP.git * 1000) });
+      if (!res.ok) { why = `${url} contestó ${res.status}`; continue; }
+      const buf = Buffer.from(await res.arrayBuffer());
+      const got = require('crypto').createHash('sha256').update(buf).digest('hex');
+      // una huella distinta no es la red: no se reintenta
+      if (got !== sha256) return `${url}: la huella no es la esperada (${got.slice(0, 12)}… en vez de ${sha256.slice(0, 12)}…)`;
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, buf);
+      return null;
+    } catch (e) { why = `${url}: ${e && e.message ? e.message : e}`; }
+  }
+  return why;
+}
+
+// el piso del instalador (Node >= 22: el 22.0.0, con libuv 1.48), fijo y con la huella oficial de su SHASUMS256.txt
+const NODE_FLOOR = Object.freeze({
+  version: 'v22.0.0',
+  'win-x64': 'db174445b3d28314772bc3918e39d8543cfbd18d542cf2a662f431f5cdc259ea',
+  'win-arm64': 'cfcdd81430a39b2bdab0f99017ba5c8c6b8ad6b30e175a7e060dc5b7cb54e797',
+});
+
+/**
+ * Los node.exe que se miden: el del agente (el Node del sistema), el piso del instalador (NODE_FLOOR) y el del arnés
+ * (el 24 fijo de node-official.json), los dos de nodejs.org con su huella fija en el repo. `[{ label, bin }]` o
+ * `[{ label, error }]`.
+ */
+async function nodesToProbe(work) {
+  const arch = process.arch === 'arm64' ? 'win-arm64' : 'win-x64';
+  const out = [{ label: 'el Node del agente', bin: process.execPath }];
+  let list;
+  try { list = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'production', 'node-official.json'), 'utf8')); } catch (e) { list = null; }
+  const base = (list && list.base_url) || 'https://nodejs.org/dist/';
+  const fetchNode = async (label, version, rel, sha256) => {
+    const file = path.join(work, 'nodes', version, 'node.exe');
+    const why = await download(`${base}${version}/${rel}`, file, sha256);
+    out.push(why ? { label, error: why } : { label, bin: file });
+  };
+  await fetchNode(`Node ${NODE_FLOOR.version} (piso del instalador)`, NODE_FLOOR.version, `${arch}/node.exe`, NODE_FLOOR[arch]);
+  const entry = list && list.files && list.files[arch];
+  if (!entry || !entry.exe || !entry.sha256) out.push({ label: 'Node del arnés', error: `node-official.json no trae ${arch}` });
+  else await fetchNode(`Node ${list.version} (el del arnés)`, list.version, entry.exe, entry.sha256);
+  return out;
+}
+
+/** En cada Node: una carpeta con un git.exe falso (la copia de ese node.exe) y la medición parada en ella. */
+async function stepGitWorkdir(report, work) {
+  if (!IS_WIN) return step(report, 'git-in-workdir', 'not_measured', 'buscar un programa primero en la carpeta de trabajo es de Windows');
+  if (!run('where.exe', ['git.exe'], { capS: 30 }).stdout.trim()) return blocked(report, 'no hay git en el PATH del agente: sin el real no hay con qué comparar');
+  const t0 = Date.now();
+  const rows = [];
+  for (const n of await nodesToProbe(work)) {
+    if (n.error) { rows.push({ label: n.label, error: n.error }); continue; }
+    const dir = fs.mkdtempSync(path.join(work, 'git-in-workdir-'));
+    try { fs.copyFileSync(n.bin, path.join(dir, 'git.exe')); } catch (e) { rows.push({ label: n.label, error: `no pude dejar el git.exe falso: ${e.message}` }); continue; }
+    const env = Object.assign({}, process.env);
+    for (const k of Object.keys(env)) if (k.toLowerCase() === 'nodefaultcurrentdirectoryinexepath') delete env[k];
+    const r = run(n.bin, ['-e', GIT_PROBE], { cwd: dir, env, capS: 60 });
+    let got = null;
+    try { got = JSON.parse(String(r.stdout).trim().split(/\r?\n/).pop()); } catch (_) { got = null; }
+    rows.push(got ? Object.assign({ label: n.label }, got) : { label: n.label, error: `la medición no contestó (salió ${r.code}): ${tail(r.out, 3)}` });
+  }
+  const v = gitWorkdirVerdict(rows);
+  if (v.blocked) return blocked(report, v.blocked);
+  return step(report, 'git-in-workdir', v.status, v.detail, Date.now() - t0);
+}
+
 // ── el reporte ──────────────────────────────────────────────────────────────────────────────────────────────
 
 const ICON = { ok: '✅', finding: '🔴', not_measured: '⚪' };
@@ -695,7 +847,12 @@ async function main(argv) {
     if (scenario === 'install-pwsh') await scenarioInstall(report, dir, 'pwsh');
     else if (scenario === 'install-gitbash') await scenarioInstall(report, dir, 'gitbash');
     else if (scenario === 'update-published') await scenarioUpdate(report, dir);
-    else { stepSqlite(report, dir); if (!report.blocked) stepWaiverKey(report); if (!report.blocked) stepLintInstall(report); }
+    else {
+      stepSqlite(report, dir);
+      if (!report.blocked) stepWaiverKey(report);
+      if (!report.blocked) stepLintInstall(report);
+      if (!report.blocked) await stepGitWorkdir(report, dir);
+    }
   } catch (e) {
     blocked(report, e && e.message ? e.message : String(e));
   }
@@ -720,4 +877,4 @@ function finish(report, dir, list) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, workProblem, main };
+module.exports = { T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, workProblem, main };

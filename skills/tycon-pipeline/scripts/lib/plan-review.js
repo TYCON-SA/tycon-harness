@@ -613,13 +613,27 @@ function cuartaVuelta({ estado, destino, marker }) {
   todos.forEach((j, k) => { if (deEsta(j)) { vueltas++; ultima = k; } });
   if (vueltas < VUELTAS_SIN_PREGUNTAR) return { vueltas, falta: false };
   // después de la última vuelta en el orden del registro, no por la hora
-  const respondio = todos.slice(ultima + 1).some((j) => (j.name === 'review-answer' && j.kind === 'plan' && j.sesion === destino && j.choice === 'review')
+  // la respuesta vale si la anotó la coordinadora para la sesión, o si la contestó una persona; la que la sesión se anotó
+  // sola, no
+  const deUnaPersona = (j) => String(j.quien || '').startsWith('coordinadora ') || VIAS_DE_PERSONA.includes(j.via);
+  const respondio = todos.slice(ultima + 1).some((j) => (j.name === 'review-answer' && j.kind === 'plan' && j.sesion === destino && j.choice === 'review' && deUnaPersona(j))
     || (j.name === 'extra-round-signed' && j.status === 'ok' && String(j.story) === storyId && VIAS_DE_PERSONA.includes(j.via)));
   return { vueltas, falta: !respondio };
 }
 
 // las vías de una firma que dio una persona: la delegación, el aviso y la de trámite no son su respuesta
 const VIAS_DE_PERSONA = ['ventana', 'terminal', 'click', 'mensaje'];
+
+/**
+ * ¿La respuesta «review» que la sesión `sesion` se anota a sí misma pide la firma del dueño? Sí con la 4.ª vuelta del plan
+ * pendiente, o si no se puede leer (ante la duda, la persona). Sin ejecución abierta no hay vuelta que contestar.
+ */
+function pideLaFirmaDeLaVuelta({ estado, sesion }) {
+  let marker;
+  try { marker = marcadorDe(estado, sesion); } catch (_) { return true; }
+  if (!marker) return false;
+  return cuartaVuelta({ estado, destino: sesion, marker }).falta === true;
+}
 
 /** El archivo de la historia de la corrida, sin su carpeta: la misma historia en otra copia es la misma. */
 const historiaDe = (marker) => { try { return path.basename(storyDe(marker)); } catch (_) { return null; } };
@@ -637,6 +651,16 @@ const VUELTA_PARA_PARTIR = 3;
 function vueltaParaPartir(marker) {
   const delModo = require('./run-mode.js').capOf(marker, 'plan-review');
   return delModo ? delModo.value : VUELTA_PARA_PARTIR;
+}
+/**
+ * La vuelta en que se propone partir para la sesión `sid`: la del modo, o la de siempre si el marcador no se puede leer.
+ * Ese caso se dice: sin el aviso, el tope del modo se ignoraría sin dejar rastro.
+ */
+function partirDe(estado, sid) {
+  try { return vueltaParaPartir(marcadorDe(estado, sid)); } catch (e) {
+    process.stderr.write(`⚠️  no pude leer el tope de «Revisar el plan» del modo (${String((e && e.message) || e).split('\n')[0]}): la propuesta de partir sale en la vuelta ${VUELTA_PARA_PARTIR}, la de siempre\n`);
+    return VUELTA_PARA_PARTIR;
+  }
 }
 /** Con un modo de trabajo sin «Revisar el plan», el motivo para no armar la revisión; si no, null. */
 function sinRevisionDelModo(marker) {
@@ -846,8 +870,7 @@ function anotar({ lanza, destino, estado, resultado, sinHerramienta, noVale = nu
       // el número que marcó el revisor (`previo`) sirve para numerar; en la constancia queda sólo el número
       const conPrevio = (fuente, lista) => lista.map((h, k) => ({ ...h, previo: fuente[k].previo }));
       // con modo de trabajo, la propuesta de partir sale al tope de «Revisar el plan» del modo (lib/run-mode.js)
-      let partirEn;
-      try { partirEn = vueltaParaPartir(marcadorDe(estado, dest)); } catch (_) { partirEn = VUELTA_PARA_PARTIR; }
+      const partirEn = partirDe(estado, dest);
       const r = convergenciaDe({ estado, storyId: pedido.storyId, historia: pedido.storyFile ? path.basename(pedido.storyFile) : null, pedido: pedido.numero,
         veredicto, hallazgos: conPrevio(frenan, hallazgos), notas: conPrevio(noFrenan, notas), ahora, partirEn });
       r.deHallazgos.forEach((n, k) => { hallazgos[k].numero = n; });
@@ -1514,12 +1537,13 @@ function guardarUso(estado, lanza, destino) {
 }
 
 module.exports = {
+  pideLaFirmaDeLaVuelta,
   modeloDeLaRevision,
   rutaResultado, resultadosGuardados, guardarResultado, rutaUso, guardarUso, configUsada, CARPETA, VEREDICTOS, APROBADOS, KINDS, CHOICES, configDeLaOrganizacion, veredictoDe, comandoLite, preparar, anotar, leerConstancia,
   ultimaDelDestino, antesDeAprobar, planParaDelegar, rutinaParaDelegar, rutinaDelDestino, antesDelPlan, planDe, rutaConstancia, anotarPregunta, anotarRespuesta, skipPorElPerfil, preguntasAbiertas,
   eligioSeguir, respuestaDe, rechazosSeguidos, hallazgosCorregidos, lineaDelCuadro, accionDelPlan, coordinadoraQueAtiende, anotarPedido, pedidosA, estadoDelPedido, revisionEnCurso, PEDIDO, huellaDe, designadaDeVerdad, sha,
   tieneRenglon, sesionesDeLaCorrida, ultimaDeLaCorrida, mismaCorrida, corridaDe, parteDe, problemaDelAprobador, textoPropioPorLaRevision, textoDeLaAprobacion, revisionEnContra, esProblemaDelAprobador, revisionesViejas, textoDeConstruccion, huellaDeConstruccion, cuartaVuelta, VUELTAS_SIN_PREGUNTAR,
-  textoDeConvergencia, previosDe, VUELTA_PARA_PARTIR, vueltaParaPartir, sinRevisionDelModo,
+  textoDeConvergencia, previosDe, VUELTA_PARA_PARTIR, vueltaParaPartir, partirDe, sinRevisionDelModo,
 };
 
 // el tope de rechazos, para sus pruebas (start-silences.test.js)

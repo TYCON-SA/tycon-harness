@@ -46,14 +46,35 @@ function followupSummary(raw) {
   const m = String(raw).match(/^- \[[ xX]\]\s\*\*\[[^\]]*\]\*\*\s.*? — .*? — (.*?)\s*<!--\s*fkey:/);
   return m ? m[1].trim() : '';
 }
+// La cerca de un bloque, con la regla de Markdown (T-903): abre con tres o más comillas invertidas sin otra después o con
+// tres o más tildes; cierra sólo con otra del mismo carácter, por lo menos igual de larga y sin nada después; ```x``` es
+// código en línea. Devuelve el bloque abierto (`{ car, largo }`), 'cierra' o null. La misma regla que frozen-tree.js
+// `cercaDelBloque` (copiada: este archivo no carga ese)
+function cercaDelBloque(linea, abierto) {
+  const m = /^\s*(`{3,}|~{3,})(.*)$/.exec(linea);
+  if (!m) return null;
+  const [, marca, resto] = m;
+  if (!abierto) return marca[0] === '`' && resto.includes('`') ? null : { car: marca[0], largo: marca.length };
+  return marca[0] === abierto.car && marca.length >= abierto.largo && !resto.trim() ? 'cierra' : null;
+}
 function parseFollowupsSection(content) {
   const lines = (content || '').split(/\r?\n/);
   const hIdx = lines.findIndex((l) => l.trim() === FOLLOWUPS_HEADING);
   if (hIdx === -1) return null;
   let end = lines.length;
+  // llega hasta el próximo título de su nivel o de uno mayor: un `# ` después no es de la sección (T-858). Un `#` dentro
+  // de un bloque de código no es un título. Un bloque que no cierra no se lleva el resto de la historia: la sección corta
+  // en el primer título, como si no hubiera bloque, y la reescritura no borra lo que sigue
+  let bloque = null;
+  let primerTitulo = lines.length;
   for (let i = hIdx + 1; i < lines.length; i++) {
-    if (/^##\s/.test(lines[i])) { end = i; break; }
+    const titulo = /^#{1,2}\s/.test(lines[i]);
+    if (titulo && primerTitulo === lines.length) primerTitulo = i;
+    const cerca = cercaDelBloque(lines[i], bloque);
+    if (cerca) { bloque = cerca === 'cierra' ? null : cerca; continue; }
+    if (!bloque && titulo) { end = i; break; }
   }
+  if (end === lines.length && bloque) end = primerTitulo;
   const items = [];
   for (let i = hIdx + 1; i < end; i++) {
     const m = lines[i].match(/^- \[([ xX])\]\s.*<!--\s*fkey:(.+?)\s*-->\s*$/);
@@ -344,14 +365,18 @@ function writeFollowups(args) {
   const banner = '<!-- tycon-pipeline: generado por el paso de hallazgos. Cada item = finding advisor no resuelto (CRITICAL waived o WARNING). Al resolver el finding en el código, marcá [x]. El Arranque y «Validar la historia» detectan los abiertos al retomar (pipeline.js followups-status). -->';
   const sectionLines = [FOLLOWUPS_HEADING, '', banner, '', ...merged, ''];
   const lines = content.split(/\r?\n/);
+  // el fin de renglón de la historia: pasarla de CRLF a LF la cambiaba entera (T-858)
+  const eol = content.includes('\r\n') ? '\r\n' : '\n';
   let out;
   if (parsed) {
     out = [...lines.slice(0, parsed.hIdx), ...sectionLines, ...lines.slice(parsed.end)];
   } else {
-    const tail = content.endsWith('\n') ? [] : [''];
-    out = [...lines, ...tail, '', ...sectionLines];
+    // un solo renglón en blanco antes del título: los renglones en blanco del final de la historia no se suman
+    const base = [...lines];
+    while (base.length && !base[base.length - 1].trim()) base.pop();
+    out = [...base, '', ...sectionLines];
   }
-  fs.writeFileSync(storyPath, out.join('\n'), 'utf8');
+  fs.writeFileSync(storyPath, out.join(eol), 'utf8');
   const open = merged.filter((l) => /^- \[ \]/.test(l)).length;
   return { wrote: true, story_path: storyPath, total: merged.length, open, resolved: merged.length - open };
 }

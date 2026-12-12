@@ -636,6 +636,195 @@ function guionesDelComando(cmd, base) {
   return out;
 }
 
+// Las funciones con que un guion de JavaScript lanza otro proceso: las que reciben un comando de consola entero y las
+// que reciben el programa y sus argumentos aparte. `fork` no está en ninguna: corre otro guion, y eso no es una prueba.
+const LANZA_CONSOLA = ['execSync', 'exec', 'execaCommandSync', 'execaCommand'];
+const LANZA_PROGRAMA = ['spawnSync', 'spawn', 'execFileSync', 'execFile', 'execaSync', 'execa'];
+const NOMBRE_DE_LANZADOR_RE = /\b(spawnSync|spawn|execSync|exec|execFileSync|execFile|fork|execaSync|execa|execaCommandSync|execaCommand)\b/g;
+// Lo que un guion importa para armar el proceso que lanza: con cualquier otra cosa (un ayudante, un cliente de red) el
+// guion puede hacer algo más que lanzar pruebas.
+const MODULO_DEL_LANZADOR_RE = /^(node:)?(child_process|path|fs|os|process|util|url)$|^execa$/;
+// Un carácter con el que la consola encadena, sustituye o redirige: un comando que lo trae puede correr otra cosa.
+const CONSOLA_RE = /[;&|`$<>(){}\n\r\\]/;
+// Un comando que sólo corre pruebas, desde su primera palabra.
+const COMANDO_DE_PRUEBAS_RE = /^(npx\s+)?(vitest|jest)(\s|$)|^node\s+--test(\s|$)|^(npm\s+(run\s+)?test|yarn\s+test|pnpm\s+test|dotnet\s+test|go\s+test|pytest)(\s|$)/;
+// Lo que corre el guion que nombra el comando de un humo.
+const EJECUTOR_DE_GUION_RE = /^(node|bun|deno|tsx|ts-node)$/;
+// Una opción con la que el corredor de pruebas carga código que no es una prueba: un archivo de configuración, una
+// preparación global, un módulo previo, un reportero propio o código escrito ahí.
+const OPCION_QUE_CARGA_RE = /^(-[cerp]|--(config|globalSetup|globalTeardown|setupFiles|setupFilesAfterEnv|testEnvironment|environment|require|import|loader|experimental-loader|test-reporter|reporters?|transform|preset|runner|testRunner|resolver|projects|workspace|pool|eval|print|env-file))(=|$)/i;
+// Una redirección de la salida (`2>&1`, `>archivo`, `>/dev/null`): no cambia lo que corre el comando.
+const REDIRECCION_DE_SALIDA_RE = /(^|\s)(\d*|&)>>?(&\d+|\s*[^\s&|;<>()$`]+)/g;
+
+/**
+ * Un argumento de una llamada, desde `i` en el texto tapado: un texto literal, una lista de textos literales o un nombre
+ * (`process.execPath`). → { tipo: 'texto' | 'lista' | 'nombre' | 'otro', valor, fin }
+ */
+function argumentoLiteral(original, tapado, i) {
+  while (i < tapado.length && /\s/.test(tapado[i])) i++;
+  const q = tapado[i];
+  if (q === '"' || q === "'" || q === '`') {
+    const j = tapado.indexOf(q, i + 1);
+    if (j < 0) return { tipo: 'otro', fin: tapado.length };
+    const valor = original.slice(i + 1, j);
+    if (q === '`' && valor.includes('${')) return { tipo: 'otro', fin: j + 1 };
+    return { tipo: 'texto', valor, fin: j + 1 };
+  }
+  if (q === '[') {
+    const valores = [];
+    let k = i + 1;
+    for (;;) {
+      while (k < tapado.length && /\s/.test(tapado[k])) k++;
+      if (tapado[k] === ']') return { tipo: 'lista', valor: valores, fin: k + 1 };
+      const a = argumentoLiteral(original, tapado, k);
+      if (a.tipo !== 'texto') return { tipo: 'otro', fin: a.fin };
+      valores.push(a.valor);
+      k = a.fin;
+      while (k < tapado.length && /\s/.test(tapado[k])) k++;
+      if (tapado[k] === ',') k++;
+      else if (tapado[k] !== ']') return { tipo: 'otro', fin: k };
+    }
+  }
+  const nombre = /^[A-Za-z_$][\w$.]*/.exec(tapado.slice(i));
+  if (nombre) return { tipo: 'nombre', valor: nombre[0], fin: i + nombre[0].length };
+  return { tipo: 'otro', fin: i };
+}
+
+/** ¿El programa y sus argumentos corren sólo pruebas? `node --test`, `npx vitest`, `npm test`, `dotnet test`… */
+function esProgramaDePruebas(programa, args) {
+  if (args.some((a) => CONSOLA_RE.test(a) || OPCION_QUE_CARGA_RE.test(a))) return false;
+  if (programa === 'node') return args[0] === '--test';
+  if (programa === 'npx') return args[0] === 'vitest' || args[0] === 'jest';
+  if (['npm', 'yarn', 'pnpm'].includes(programa)) return args[0] === 'test' || (args[0] === 'run' && args[1] === 'test');
+  if (programa === 'dotnet' || programa === 'go') return args[0] === 'test';
+  return ['vitest', 'jest', 'pytest'].includes(programa);
+}
+
+/**
+ * ¿Lo que queda de una llamada, desde `k` hasta su paréntesis de cierre en `cierra`, es nada o un objeto de opciones
+ * escrito ahí? Cualquier otra cosa (`+ '…'`, `.concat(…)`, otro argumento, una variable) puede cambiar el comando.
+ */
+function soloOpciones(tapado, k, cierra) {
+  const blancos = () => { while (k < cierra && /\s/.test(tapado[k])) k++; };
+  blancos();
+  if (k === cierra) return true;
+  if (tapado[k] !== ',') return false;
+  k++; blancos();
+  if (k === cierra) return true;
+  if (tapado[k] !== '{') return false;
+  for (let n = 0; k < cierra; k++) {
+    if (tapado[k] === '{') n++;
+    else if (tapado[k] === '}' && --n === 0) break;
+  }
+  k++; blancos();
+  if (tapado[k] === ',') { k++; blancos(); }
+  return k === cierra;
+}
+
+/**
+ * ¿Lo único que lanza este guion son pruebas automáticas? Sí sólo cuando se puede ver entero lo que lanza: al menos una
+ * llamada, cada una con el comando escrito ahí como texto literal y ese comando es sólo un corredor de pruebas, sin nada
+ * que la consola encadene; el guion importa sólo lo necesario para lanzarlo, no habla con la red por su cuenta y no usa
+ * las funciones que lanzan procesos con otro nombre ni de otra forma que llamándolas. Ante la duda no: el humo sigue
+ * contando como corrida de la app. La lectura es de texto, sin comentarios ni contenido de cadenas para buscar las
+ * llamadas.
+ */
+function soloLanzaPruebas(ruta) {
+  let original;
+  try { original = fs.readFileSync(ruta, 'utf8'); } catch (_e) { return false; }
+  const tapado = simulatedServer.tapar(original);
+  if (/\bfetch\s*\(|\bWebSocket\b|\bXMLHttpRequest\b|\beval\s*\(|\bFunction\s*\(|\]\s*\(/.test(tapado)) return false;
+  // la red nombrada de cualquier forma (un alias de fetch, `fetch.call`, el módulo http por getBuiltinModule, Deno o
+  // Bun, o los módulos internos): ante la duda, habla con la app
+  if (/\bfetch\b|\bgetBuiltinModule\b|\bprocess\s*\.\s*binding\b|\bDeno\b|\bBun\b/.test(tapado)) return false;
+  // NODE_OPTIONS en las variables del proceso lanzado le hace cargar a node otro código antes de las pruebas.
+  if (/NODE_OPTIONS/.test(original)) return false;
+  // Cada importación tiene que ser un texto literal de la lista; una con una variable podría cargar cualquier cosa.
+  const impRe = /\b(?:import\s*(?:\(\s*|[^'"`;()]*?\bfrom\s*)?|export\s[^'"`;()]*?\bfrom\s*|require\s*\(\s*)(['"`]?)/g;
+  let m;
+  while ((m = impRe.exec(tapado))) {
+    if (!m[1]) {
+      if (/^(import|require)\s*\(/.test(m[0])) return false;
+      continue;
+    }
+    const abre = m.index + m[0].length - 1;
+    const cierra = tapado.indexOf(m[1], abre + 1);
+    if (cierra < 0 || !MODULO_DEL_LANZADOR_RE.test(original.slice(abre + 1, cierra))) return false;
+  }
+  // Un nombre de lanzador en un comentario o una cadena puede ser una llamada que la lectura no ve.
+  const cuantos = (t) => (t.match(NOMBRE_DE_LANZADOR_RE) || []).length;
+  if (cuantos(original) !== cuantos(tapado)) return false;
+  // Lo que se importa sin cambiarle el nombre: `{ execSync }` vale, `{ execSync: sh }` y `execSync as sh` no.
+  const importados = [];
+  const desRe = /\{([^{}]*)\}\s*(?:=\s*require\s*\(|from\b)/g;
+  while ((m = desRe.exec(tapado))) importados.push([m.index, m.index + m[0].length]);
+  let lanzados = 0;
+  const nombreRe = new RegExp(NOMBRE_DE_LANZADOR_RE.source, 'g');
+  while ((m = nombreRe.exec(tapado))) {
+    let i = m.index + m[0].length;
+    while (i < tapado.length && /\s/.test(tapado[i])) i++;
+    if (tapado[i] !== '(') {
+      const listado = /[,}]/.test(tapado[i] || '') && importados.some(([a, b]) => m.index > a && m.index < b);
+      if (!listado) return false;
+      continue;
+    }
+    let cierra = tapado.length;
+    for (let j = i, n = 0; j < tapado.length; j++) {
+      if (tapado[j] === '(') n++;
+      else if (tapado[j] === ')' && --n === 0) { cierra = j; break; }
+    }
+    // Con `shell` los argumentos sueltos se vuelven a juntar en un comando de consola.
+    if (/\bshell\s*:/.test(tapado.slice(i, cierra + 1))) return false;
+    const primero = argumentoLiteral(original, tapado, i + 1);
+    let ok = false;
+    if (LANZA_CONSOLA.includes(m[1])) {
+      const t = primero.tipo === 'texto' ? primero.valor.trim() : '';
+      ok = !CONSOLA_RE.test(t) && !t.split(/\s+/).some((w) => OPCION_QUE_CARGA_RE.test(w)) &&
+        (COMANDO_DE_PRUEBAS_RE.test(t) || CMD_VSTEST_RE.test(t.split(/\s+/)[0])) && soloOpciones(tapado, primero.fin, cierra);
+    } else if (LANZA_PROGRAMA.includes(m[1])) {
+      const programa = primero.tipo === 'nombre' && primero.valor === 'process.execPath' ? 'node'
+        : primero.tipo === 'texto' ? primero.valor : null;
+      let k = primero.fin;
+      while (k < tapado.length && /\s/.test(tapado[k])) k++;
+      let args = [];
+      let resto = primero.fin;
+      if (tapado[k] === ',') {
+        const segundo = argumentoLiteral(original, tapado, k + 1);
+        if (segundo.tipo === 'lista') { args = segundo.valor; resto = segundo.fin; }
+      }
+      ok = programa !== null && esProgramaDePruebas(programa, args) && soloOpciones(tapado, resto, cierra);
+    }
+    if (!ok) return false;
+    lanzados++;
+  }
+  return lanzados > 0;
+}
+
+/**
+ * ¿El comando de un humo sólo corre guiones que sólo lanzan pruebas automáticas? Cada tramo (separado por `&&`, `||`,
+ * `;` o `|`) es un `cd` o corre con node (o bun, deno, tsx) guiones legibles que sólo lanzan pruebas; las redirecciones
+ * de la salida no cuentan. Un comando con otro renglón, un `&` suelto, una sustitución o NODE_OPTIONS, o con un tramo
+ * que hace otra cosa (un curl, una opción antes del guion, un guion que llama a la app, uno que no se puede leer), deja
+ * el humo como corrida de la app.
+ */
+function comandoSoloLanzaPruebas(cmd, base) {
+  const s = String(cmd || '').replace(REDIRECCION_DE_SALIDA_RE, ' ');
+  if (/[\n\r`]|\$\(|[<>]\(|(^|[^&])&(?!&)|NODE_OPTIONS/.test(s)) return false;
+  const tramos = s.split(/&&|\|\||;|\|/).map((t) => t.trim()).filter(Boolean);
+  return tramos.length > 0 && tramos.every((t) => {
+    const palabras = t.split(/\s+/);
+    let p = palabras.findIndex((w) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w));
+    if (palabras[p] === 'cd') return true;
+    if (!EJECUTOR_DE_GUION_RE.test(palabras[p] || '')) return false;
+    // El guion va enseguida del ejecutor (`deno run` y `bun run` también valen): una opción antes del guion (`-e`, `-r`,
+    // `--import`, `--loader`) le hace correr otro código.
+    if (/^(deno|bun)$/.test(palabras[p]) && palabras[p + 1] === 'run') p++;
+    if (guionesDelComando(palabras[p + 1] || '', base).length !== 1) return false;
+    const guiones = guionesDelComando(t, base);
+    return guiones.every((g) => soloLanzaPruebas(g.ruta));
+  });
+}
+
 function readTestsResults(paths, fePaths) {
   const out = [];
   for (const p of paths) {
@@ -2261,6 +2450,9 @@ function compute(opts) {
   // Un humo cuyo guion simula el servidor cambia de clase: no cuenta como corrida en vivo, ni por la acción ni por la
   // imagen, que piden `app-run`.
   for (const e of freshSmokes.filter((x) => x.evidenceKind === 'app-run')) {
+    // Un humo cuyos guiones sólo lanzan las pruebas automáticas es el código revisándose a sí mismo, como `node --test`
+    // escrito en el comando: cuenta como prueba de código y lo nombra el aviso de los humos que no ejercitan la app.
+    if (comandoSoloLanzaPruebas(e.cmd, repoRoot || path.dirname(storyPath))) { e.evidenceKind = 'unit-test'; continue; }
     const hallazgos = [];
     // con la evidencia en la copia de la historia, el guion puede estar sólo ahí: sin leerlo no se ve si simula
     const bases = copiaPropia ? raicesDe({ ruta: e.path, linea: e.linea }).slice(0, 2) : [repoRoot || path.dirname(storyPath)];

@@ -390,7 +390,10 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   (`heavy-turn.js besidePass`). Medido el 15/11: el pase pesa como una sesión más (~0,5 GB) y un portón de 4 a la vez
   otro tanto, y un portón de hasta 40 suites dura menos que un pase. Con más de 40 suites, con otro portón ya al lado, o
   con menos memoria libre, el portón espera al pase (sale 75 y dice por qué). La memoria se mira una vez, al arrancar; si
-  no se puede medir, no frena, y se dice.
+  no se puede medir, no frena, y se dice. Con el turno reservado para otra sesión vale lo mismo, aunque su pase todavía
+  no se haya anotado: el 11/12 un portón de 84 suites corrió al lado de un pase reservado, la carga llegó a 42 y el pase
+  se cortó (T-853). El portón de la sesión dueña de la reserva (la de `--to`) no tiene ese tope; el de la coordinadora que
+  la puso para otra sesión, sí.
 
 - **Dos ejecuciones grandes a la vez, con memoria libre.** Piden el turno (`scripts/tools/heavy-turn.js`) el corredor de
   las suites, cuando va a correr 100 suites o más, esté acotado o no, las portables enteras y la suite rápida del arranque.
@@ -437,7 +440,10 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   qué y hasta cuándo; se pisa sólo con `--replace`, y el mensaje dice a quién avisarle. El 8/12 la coordinadora reservó
   encima de la reserva de otra sesión sin enterarse. La del mismo dueño (y la propia de la coordinadora, sin `--to`) se
   cambia como siempre, y la de una sesión ya cerrada se reemplaza diciéndolo. Se suelta con `heavy-turn.js release --reserve`, vence a los 90 minutos (una tanda de revisores o un
-  pase; las tres horas son las de una suite) y, si la sesión de la coordinadora se cerró, a los 10. Con
+  pase; las tres horas son las de una suite) y, si se cerraron la sesión que la puso y la sesión para la que es, a los 10.
+  La reserva con `--to` sobrevive al relevo de la coordinadora: el 11/12 la saliente reservó para el pase de Moreno, se
+  cerró, y la reserva vencía con el pase en marcha (T-854). Mientras haya una reserva vigente para otra sesión, `grant`
+  no da el «arrancá»: la sesión no lo podría tomar (T-789). Con
   `--to <sesión>`, la reserva es de esa sesión: lanza lo reservado (su pase sin el pipeline, el punto que sigue) y su
   portón toma el turno sin otro «arrancá», aunque estuviera en la fila. Es para una cosa por vez: si su portón ya corre,
   el gancho del pase lo frena; con el pase en vuelo, nada frena a su portón, así que la sesión no lo corre hasta que el
@@ -571,11 +577,27 @@ una, la coordinadora:
 **Antes de pedir una firma, la coordinadora confirma que todavía falta.** Pedir una firma de algo ya firmado hace
 firmar dos veces. La de los controles se confirma comparando el contenido firmado con el de la rama.
 
-**Todo lo que pide otra sesión le llega a ella.** Con la coordinadora confirmada y viva, ninguna otra sesión le pregunta
-al dueño ni le abre la ventana de permiso en su pestaña, la haya abierto la coordinadora o no: la pregunta se la manda a
-ella, y la firma queda en la lista (que está prendida mientras haya coordinadora). La pregunta no vuelve a la pestaña de
-la sesión aunque tarde: sale en su aviso de cada turno durante una hora. Por qué: el cuadro de Hallazgos de una pestaña
-común quedó casi dos horas abierto ahí, y la coordinadora sólo veía «esperando un permiso».
+**Lo que pide una sesión de fondo le llega a ella.** Con la coordinadora confirmada y viva, una sesión de fondo (las que
+abre o relanza ella) no le pregunta al dueño ni le abre la ventana de permiso: la pregunta se la manda a ella, y la firma
+queda en la lista (que está prendida mientras haya coordinadora). La pregunta no vuelve a la pestaña de la sesión aunque
+tarde: sale en su aviso de cada turno durante una hora. Por qué: el cuadro de Hallazgos de una pestaña de fondo quedó
+casi dos horas abierto ahí, y la coordinadora sólo veía «esperando un permiso».
+
+**La sesión que abrió el dueño pregunta y firma en su pestaña.** Una sesión que el dueño abrió él (VS Code o la
+terminal) le pregunta ahí, con el cuadro y la pregunta impresa, aunque la coordinadora esté viva, también si salteó los
+permisos de esa pestaña. Su firma no queda en la lista. Por qué: el dueño está mirando esa pestaña, y mandar la pregunta a
+otra le suma una vuelta. La excepción es la aprobación del plan: abre la ventana y además deja su renglón, y vale el
+click que llegue primero. La coordinadora se entera del cuadro abierto por un
+renglón en su turno y por la oficina. Con la marca de ausente puesta, esa pestaña también le manda todo a ella. Lo que no
+se puede leer cuenta como dueño presente: si la marca no se lee, la sesión pregunta en su pestaña.
+
+**Las firmas que el perfil le delega a la coordinadora van a ella igual**, aunque salgan de la pestaña del dueño (la
+delegación de `approvals.delegated_machines`, en `guides/owner-signatures.md`). Por qué: son trámite que el dueño ya
+decidió no firmar, y mandarlas a su pestaña le sumaría un click por cada una.
+
+**Una sola vía por firma.** Cuando una firma quedó en la lista de la coordinadora, la sesión no muestra el cuadro, y un
+«aprobado» escrito en su pestaña no la firma, aunque traiga la pregunta: la da el dueño en el cuadro de la coordinadora,
+y el freno lo dice así.
 
 Después la pide por la vía que corresponde:
 
@@ -603,7 +625,9 @@ Después la pide por la vía que corresponde:
 
 Lo que pide contraseña va siempre por la terminal: la contraseña la escribe sólo el dueño. Cuando el dueño firmó,
 `coordination.js signature-done <id>` borra el archivo y el pendiente. Carpeta vacía y ningún pendiente quiere decir
-que no falta firmar nada.
+que no falta firmar nada. El mismo comando cierra el renglón de firma que anotó un freno y que ya no espera nada (un
+pedido repetido que ya se firmó): lo corre su sesión o la coordinadora, no anota un «No» de la persona y dice a qué sesión
+avisarle por si todavía necesita la firma.
 
 Una firma por la terminal que espera hace más de un día se le recuerda a la coordinadora: el primer turno del día con
 algo que decir, una línea dice cuántas esperan y cuál es la más vieja, con su fecha. Una vez por día, aunque el conteo
@@ -935,6 +959,11 @@ DEFAULT` de una clave foránea y con un `DROP … IF EXISTS`: es el costo acepta
 (`node --test`, vitest, jest, `dotnet test`, pytest o `go test`), dice «sin pruebas», sale 1 y guardar no pasa, también
 en un carril de varios repos. Si no reconoce el corredor, o lo guardado de la salida no alcanza para saberlo, anota el
 verde y lo dice: «no pude saber cuántas pruebas corrió». Una suite de otra carpeta que corre y pasa sigue contando.
+
+**Verde no es listo para guardar.** Con las pruebas en verde, `adhoc test` corre en seco los controles del commit sobre
+el cambio. Si frenan, anota el verde igual, dice «las pruebas pasaron, pero…» con el motivo y sale 1. Se arregla antes
+de pedir revisores, porque arreglarlo después cambia lo revisado. En el repo del arnés corre además la prueba de la CI
+que frena nombres de plataforma nuevos en el núcleo.
 
 **Un guardado ajeno, con el carril esperando sus revisores, pide el click.** Mientras un camino corto de riesgo alto espera
 sus revisores y el pase, la sesión no guarda nada, tampoco en otro repo u otro worktree. Si lo que guarda no es del carril

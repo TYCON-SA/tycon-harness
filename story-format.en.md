@@ -237,7 +237,8 @@ asks for all of them.
 table (`tests` / `tests_pending`) that names it, or a task of that batch (`tasks` / `tasks_pending`)
 that names it. If a batch's run changes a file tied ONLY to another batch, that other batch's criteria go back to
 the matrix: the run touched what that batch delivers, and its evidence is asked for. A file that also names the run's
-batch, or that names none, brings nothing back.
+batch, or that names none, brings nothing back. A path with folders names that path (`lib/x.js` does not tie
+`src/x.js`); the bare name ties the declared file with that name even if it means another one: write the path.
 
 ```yaml
 files_to_modify:

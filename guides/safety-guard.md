@@ -138,26 +138,26 @@ suyas (en Codex, su archivo). `TYCON_NO_DENY_RULES=1` no las suma, y en Codex sa
 
 ## Cuando un freno no alcanza a decidir
 
-La regla: un freno que no alcanzó a decidir no deja pasar. Hoy la cumplen cinco de los doce frenos de consola, los que
-protegen lo que no se deshace. Los otros siete no tienen reloj propio: si se cuelgan, Claude Code los corta al vencer
-el tope de la herramienta y el comando corre. El reloj cuesta un hilo por comando: unos 20 ms más en cada freno, medido
-en una Mac. El freno de producción va aparte, en la configuración administrada: tiene su reloj, y si su gancho falla el
+La regla: un freno que no alcanzó a decidir no deja pasar. La cumplen los doce frenos de consola: cada uno tiene su
+reloj y, si no alcanza a decidir antes de su tope, se corta solo y frena, en vez de esperar a que Claude Code lo corte a
+los 600 s y el comando corra. Los que corren en cada comando tienen 50 s, para no cortar de más con la máquina cargada.
+El reloj cuesta un hilo por comando: unos 20 ms más en cada freno, medido en una Mac. El freno de producción va aparte, en la configuración administrada: tiene su reloj, y si su gancho falla el
 comando no corre ([producción con permiso](production-with-permission.md)).
 
 | Freno | Reloj propio | Si se traba |
 |---|---|---|
 | `on-pre-commit.js` | 20 s (`TYCON_PRE_COMMIT_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
-| `pr-one-per-repo-guard.js` | No | Pasa a los 600 s |
+| `pr-one-per-repo-guard.js` | 50 s (`TYCON_PR_ONE_PER_REPO_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar. Sus consultas a la plataforma tienen el 80 % de ese tiempo entre todas: lo que no alcanza a mirar lo nombra y no frena por eso. Con un reloj de pocos segundos no llega a mirar nada: pasa siempre y lo dice |
 | `pr-auto-complete-guard.js` | 20 s (`TYCON_PR_AUTO_COMPLETE_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
-| `session-cap-guard.js` | No | Pasa a los 600 s |
+| `session-cap-guard.js` | 50 s (`TYCON_SESSION_CAP_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `public-push-guard.js` | 60 s | Frena en su terreno (un `gh` que publica o un `push`) y deja pasar fuera de él |
 | `on-bash-write-gate.js` | 50 s (`TYCON_BASH_GATE_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `safety-guard-pre.sh` | 50 s (`TYCON_SAFETY_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
-| `test-scope-guard-pre.sh` | No | Pasa a los 600 s |
-| `engram-pre-commit.sh` | No | Pasa a los 600 s |
-| `session-collision-guard.js` | No | Pasa a los 600 s |
-| `background-question-guard.js` | No | Pasa a los 600 s |
-| `on-bash-write-after.js` | No | Pasa a los 600 s, sin foto: en el modo que anota queda anotado; con el deshacer prendido, frena la sesión |
+| `test-scope-guard-pre.sh` | 50 s (`TYCON_TEST_SCOPE_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
+| `engram-pre-commit.sh` | 50 s (`TYCON_ENGRAM_HOOK_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
+| `session-collision-guard.js` | 50 s (`TYCON_SESSION_COLLISION_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
+| `background-question-guard.js` | 50 s (`TYCON_BACKGROUND_QUESTION_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
+| `on-bash-write-after.js` | 50 s (`TYCON_BASH_WRITE_AFTER_TIMEOUT_S`, de 1 a 50) | Frena la sesión: sale 2 y dice que lo que escribió el comando no se miró |
 
 Cada freno tiene una clase propuesta: **exigencia** (protege algo que no se deshace o que no es del agente: producción y
 datos, secretos, la rama compartida y lo público, las firmas del dueño, las historias y las constancias; no se apaga para
