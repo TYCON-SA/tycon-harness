@@ -13,7 +13,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *                            deja el archivo que el dueño abre con doble clic para firmar en su terminal; sin carpeta
  *                            de firmas en esta máquina, sólo imprime el comando. Sólo para la emergencia y lo que pide
  *                            la contraseña del Mac: cualquier otro comando lo niega y no escribe nada
- *   signature-done <id>      borra el archivo y su pendiente (un renglón de un freno, sin archivo: sólo el pendiente)
+ *   signature-done <id>      borra el archivo y su pendiente; el renglón de firma de un freno, sin archivo, lo saca de
+ *                            la lista (lo corre su sesión o la coordinadora) y nombra la sesión a avisar
  *   owner-next [--after <id>]
  *                            lo corre el agente: da lo que sigue de la lista de firmas (scripts/lib/signature-list.js), un
  *                            renglón por vez, con el cuadro para mostrarle a la persona. Siempre repite el comando la
@@ -3758,10 +3759,20 @@ function sameInFolder(dir, ext, body) {
   return null;
 }
 
-/** Borra el archivo de una firma ya hecha y su pendiente. Sólo borra un archivo de firma de la carpeta de firmas. */
+/**
+ * Cierra una firma ya hecha. La de la terminal: borra su archivo (sólo uno de la carpeta de firmas) y su pendiente. La que
+ * anotó un freno, sin archivo (T-877): la saca de la lista con las reglas de `owner-reject` (la sesión `opts.sesion` cierra
+ * las suyas; la coordinadora, cualquiera), sin anotar un «No».
+ */
 function signatureDone(id, opts = {}) {
   const home = opts.home || require('os').homedir();
   const env = opts.env || process.env;
+  let fila = null;
+  try { fila = readPending(home).find((x) => x && x.id === id) || null; } catch (_) { fila = null; }
+  if (fila && signatureList.tipoDe(fila) !== 'terminal') {
+    const r = signatureList.cerrarRepetida({ casa: home, id, sesion: opts.sesion || null });
+    return { ok: r.ok, message: r.mensaje, destino: r.destino, nombre: r.nombre };
+  }
   const folder = recipe({ home, arnes: opts.arnes, env }).owner_folder.value;
   try {
     return signatureList.conCandado(home, () => closeSignature({ home, id, folder }), { esperaMs: SIGNATURE_LOCK_WAIT_MS });
@@ -3772,12 +3783,6 @@ function closeSignature({ home, id, folder }) {
   const pending = readPending(home);
   const p = pending.find((x) => x && x.id === id);
   if (!p) return { ok: false, message: `no hay una firma pendiente «${id}»` };
-  // un renglón que anotó un freno (firma o permiso) no tiene archivo que borrar: se saca de la lista y deja de esperar.
-  // Si el pedido vuelve, el freno anota uno nuevo (T-877)
-  if (signatureList.tipoDe(p) !== 'terminal') {
-    signatureList.escribir(home, pending.filter((x) => !x || x.id !== id));
-    return { ok: true, message: `Firma «${id}» cerrada: la saqué de la lista (no tenía archivo que borrar).` };
-  }
   const file = path.resolve(String(p.file || ''));
   if (!folder || path.dirname(file) !== path.resolve(expandHome(String(folder), home)) || !/\.(command|cmd)$/.test(file)) {
     return { ok: false, message: `la firma «${id}» apunta a ${file}, que no es un archivo de la carpeta de firmas: no lo borré` };
@@ -5568,7 +5573,7 @@ function main(argv) {
     return r.wrote || r.printed ? 0 : 1;
   }
   if (cmd === 'signature-done') {
-    const r = signatureDone(f.rest[0], base);
+    const r = signatureDone(f.rest[0], { ...base, sesion: process.env.CLAUDE_CODE_SESSION_ID || null });
     process.stdout.write(`${r.message}\n`);
     return r.ok ? 0 : 1;
   }
