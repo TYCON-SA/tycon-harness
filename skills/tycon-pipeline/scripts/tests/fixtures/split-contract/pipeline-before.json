@@ -286,7 +286,7 @@
     "pipeline-deep-review-gate": {
       "status": 0,
       "signal": null,
-      "stdout": "{\n  \"run\": true,\n  \"risk\": \"NORMAL\",\n  \"model\": \"sonnet\",\n  \"model_reason\": \"default (recorta $ ~5x vs Opus)\",\n  \"early_launch\": true,\n  \"size\": \"large\",\n  \"decision\": \"run\",\n  \"delicate\": {\n    \"value\": false,\n    \"reason\": \"ninguna\"\n  },\n  \"verifiers\": \"per_lens\",\n  \"blocking_severity\": \"bug\",\n  \"reason\": \"risk-class NORMAL (sin-pipelines-multi-tanda) → grande (el riesgo lo marca por otro criterio que el tamaño): corre (deep_review.large_routine: run)\"\n}\n",
+      "stdout": "{\n  \"run\": true,\n  \"risk\": \"NORMAL\",\n  \"model\": \"sonnet\",\n  \"model_reason\": \"default (recorta $ ~5x vs Opus)\",\n  \"early_launch\": true,\n  \"hunters_window\": 4,\n  \"size\": \"large\",\n  \"decision\": \"run\",\n  \"delicate\": {\n    \"value\": false,\n    \"reason\": \"ninguna\"\n  },\n  \"verifiers\": \"per_lens\",\n  \"blocking_severity\": \"bug\",\n  \"reason\": \"risk-class NORMAL (sin-pipelines-multi-tanda) → grande (el riesgo lo marca por otro criterio que el tamaño): corre (deep_review.large_routine: run)\"\n}\n",
       "stderr": "deep-review-gate: team-repos.json: no pude leer la configuración de la organización (⚠️ tycon: no encuentro el arnés — busqué TYCON_GUIDES_DIR: sin definir · el enlace <RAIZ>/home/.claude/tycon-harness: falta. Corré scripts/install-tycon-hooks.sh del arnés (crea el lugar ~/.claude/tycon-harness) o definí TYCON_GUIDES_DIR=<ruta del clon>.): uso la de fábrica\n",
       "archivos": {}
     },
