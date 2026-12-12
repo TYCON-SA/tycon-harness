@@ -256,6 +256,10 @@ const FRENAN6 = {
 const PASAN6 = {
   'corrido antes de escribirlo': `bash ${D6}/a.sh; echo ${q}${P}${q} > ${D6}/a.sh`,
   'mv de otro archivo': `echo ${q}${P}${q} > ${D6}/notas.md; mv ${D6}/otro.md ${D6}/a.sh; bash ${D6}/a.sh`,
+  // los que la repetición del corpus encontró frenados de más: una edición en el lugar no es lo escrito, y lo escrito
+  // sin saber qué, hacia un programa que no se sabe ("$@"), no vuelve opaco al comando
+  'sed -i que nombra una base y corre el guion': `sed -i ${q}s/Data Source=a/Server=b/${q} ${D6}/run.sh && bash ${D6}/run.sh`,
+  'un envoltorio "$@" con algo escrito sin saber qué': `echo "$X" > ${D6}/salida.txt; echo ${q}echo doble${q} > ${D6}/bin/sqlcmd; f() { "$@"; }; f true`,
 };
 const malos6 = Object.entries(FRENAN6).map(([k, c]) => [k, corre(c)]).filter(([, r]) => r.rc !== 2);
 if (!malos6.length) ok(`T6 WrittenThenRun_OtherForms_Block (${Object.keys(FRENAN6).length} formas)`);

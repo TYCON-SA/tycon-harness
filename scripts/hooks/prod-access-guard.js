@@ -2452,10 +2452,13 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
       lectura = spEntrada.leerComando(String(textoX), { cwd: carpetaDelComando || process.cwd(), home: process.env.HOME || require('os').homedir(), env: {} });
     } catch { if (local) opaco = true; return; }
     for (const x of lectura.escritoYCorrido) {
+      // una edición en el lugar (`sed -i`, `perl -i`) cambia un archivo que no escribió este comando: no es lo escrito
+      if (/ -i$/.test(String(x.escritura.como || ''))) continue;
       const texto = x.escritura.texto;
       const porShell = !!x.corrido.porShell;
       if (typeof texto === 'string' && !soloExpansiones(texto)) { agregar(texto, local && porShell, false, false, !porShell); continue; }
-      if (local && porShell) opaco = true;
+      // un cruce dudoso (lo corrido no se sabe cuál es) lee lo que se sabe, pero no vuelve opaco al comando
+      if (local && porShell && !x.dudoso) opaco = true;
       // con una palabra que no se sabe, el texto aproximado del lector se lee igual: lo que sí se sabe puede nombrar
       // el servidor
       const aprox = x.escritura.aprox;
