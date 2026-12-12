@@ -268,7 +268,8 @@ test('T16 RenglonDeTextoQueLeeAlgoQuePuedeCorrerlo_EsDuda_YFrena', { skip: proce
   for (const c of ["bash -c 'bash' <<'EOF'" + B, "eval bash <<'EOF'" + B, "{ bash; } <<'EOF'" + B, "( bash ) <<'EOF'" + B,
     "source /dev/fd/0 <<'EOF'" + B, "tee >(bash) <<'EOF'" + B, "cat > >(bash) <<'EOF'" + B, "parallel <<'EOF'" + B,
     "op run -- bash <<'EOF'" + B, "make -f - <<'EOF'\nall:\n\tgit push -f origin main\nEOF",
-    "cat > nota.sh <<'EOF'" + B + "\nbash nota.sh", "cat > nota.md <<EOF" + B, "cat <<'EOF' | bash" + B]) {
+    "cat > nota.sh <<'EOF'" + B + "\nbash nota.sh", "cat > nota.md <<EOF" + B, "cat <<'EOF' | bash" + B,
+    "tee #x <<'EOF'" + B, "tee -a #x <<'EOF'" + B, "cat > #x <<'EOF'" + B]) {
     const d = decidir(c, { cwd: CWD, home: HOME });
     assert.ok(d.frena.includes('GIT-C1') || d.dudas.some((x) => /renglón de texto/.test(x)), c);
   }

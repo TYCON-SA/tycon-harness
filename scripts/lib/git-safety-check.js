@@ -166,8 +166,9 @@ function cleanBorraIgnorado(resto) {
  * Lo que frena el comando: `{ frena: ['GIT-C1', 'GIT-C2:no-verify', …], dudas: [...] }`, en el orden de las reglas del
  * freno y sin repetir.
  */
-// Un archivo de destino: una palabra sin nada que la shell expanda ni que abra otro comando (`>(…)`, `$(…)`, `|`).
-const DESTINO = '[^\\s|;&<>()`$\'"\\\\]+';
+// Un archivo de destino: una palabra sin nada que la shell expanda ni que abra otro comando (`>(…)`, `$(…)`, `|`), y
+// que no arranca con `#` (sería un comentario y el texto correría).
+const DESTINO = '(?!#)[^\\s|;&<>()`$\'"\\\\]+';
 // El comando es sólo un `cat` o un `tee` que escribe un heredoc entre comillas a un archivo, y nada más después.
 const HEREDOC_A_UN_ARCHIVO = new RegExp(String.raw`^\s*(?:cat\s+>>?\s*${DESTINO}\s+<<-?\s*(['"])(\w+)\1|cat\s+<<-?\s*(['"])(\w+)\3\s+>>?\s*${DESTINO}|tee\s+(?:-a\s+)?(?!-)${DESTINO}(?:\s+>\s*/dev/null)?\s+<<-?\s*(['"])(\w+)\5)\s*$`);
 function esHeredocAUnArchivo(cmd) {
