@@ -48,7 +48,10 @@ const sinLeer = async () => { throw new Error('no debía leer'); };
 // las operaciones con que arregla, de mentira: por defecto, una plataforma que no las tiene (avisa sin arreglar)
 const NO_SOPORTADO = async () => ({ ok: false, reason: 'no_soportado', detail: 'de prueba' });
 const sinArreglos = { files: NO_SOPORTADO, update: NO_SOPORTADO, why: NO_SOPORTADO, rerun: NO_SOPORTADO };
-const pasar = (o) => K.pass({ ops: sinArreglos, ...o });
+// si la rama del pedido está en el clon de esta máquina lo averigua `pass` mirando la raíz de repos real (los registros de
+// sesiones y un clon con el nombre del repo): sin decirlo, el resultado dependía de los repos de quien corre la prueba
+// (T-961). Por defecto «no se sabe», como en una máquina sin ese clon; la prueba de la rama de otra máquina pasa el suyo.
+const pasar = (o) => K.pass({ ops: sinArreglos, enEstaMaquina: () => null, ...o });
 
 /** Un cuidador vivo en la casa: este mismo proceso, latiendo recién. */
 function cuidadorVivo(w, extra = {}) {
