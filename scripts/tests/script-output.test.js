@@ -130,6 +130,12 @@ const FUERA_DE_LA_REGLA = {
   'skills/tycon-pipeline/scripts/lib/legacy-names.js': 'biblioteca de muchos guiones',
   // lee los argumentos de la ventana de firma al cargarse: es parte de la firma
   'skills/tycon-pipeline/scripts/lib/window-args.js': 'argumentos de la ventana de firma',
+  // el pipeline tiene su propia forma: sus comandos devuelven por salidaGrande (pipeline-shared.js, T-835, T-959) y el
+  // caño cerrado por el lector sale callado y con su código (json-output-pipe.test.js T5)
+  'skills/tycon-pipeline/scripts/pipeline.js': 'su propia forma: salidaGrande',
+  // el envoltorio de la cobertura: lo que carga cuenta como código medido de la suite, y una de bash que no lanza node
+  // dejaría de quedar «sin datos» (run-suites-json.test.js T5)
+  'skills/tycon-pipeline/scripts/lib/coverage-wrapper.js': 'envoltorio de la cobertura',
 };
 // Los frenos (deciden si un comando o una edición pasa): los pasan al lector común otras sesiones (U1c), y tocarlos
 // ahora choca. Entran con cada U1c, con su suite: T-1003.
