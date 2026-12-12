@@ -5657,3 +5657,25 @@ test('T-700 Windows_ClaseCambiaEntrePasadas_ElClickAlCambioDeControlFirmaElCambi
   assert.deepStrictEqual(r.firmas, ['control-change']);
   assert.strictEqual(registroVigente(home).firma, 'control-change');
 });
+
+// T-816: en la cuarta vuelta de revisión del plan, el «review» que la sesión se anota a sí misma (sin --for-session, o
+// con el suyo) es la vuelta extra y la firma el dueño; el que anota la coordinadora para otra sesión, no. Sin la cuarta
+// vuelta pendiente no pide nada.
+// 🔴 Falla con: `review-answer --kind plan --choice review` de la propia sesión sin firma en la cuarta vuelta, o una
+// firma pedida a la coordinadora que contesta por otra sesión.
+test('T-816 ReviewAnswerPlan_CuartaVueltaPropia_PideLaVueltaExtra @fix-T-816', (t) => {
+  const casa = casaNueva(t);
+  const estado = require('../../skills/tycon-pipeline/scripts/lib/state-dir.js').stateDir(casa);
+  fs.mkdirSync(path.join(estado, 'active'), { recursive: true });
+  fs.writeFileSync(path.join(estado, 'active', 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: '/r/specs/story-9.99.md' }));
+  const cmd = (extra = '') => `node ${MARKER} review-answer --kind plan --choice review${extra}`;
+  const donde = { casa, sesion: 'ses-a' };
+  assert.deepStrictEqual(ow.firmasDelComando(cmd(), null, donde), [], 'sin la cuarta vuelta pendiente no pide firma');
+  for (let i = 0; i < 3; i++) fs.appendFileSync(path.join(estado, 'gates.log'), `${JSON.stringify({ name: 'plan-review-launch', story: '9.99', historia: 'story-9.99.md' })}\n`);
+  assert.deepStrictEqual(ow.firmasDelComando(cmd(), null, donde), ['extra-round']);
+  assert.deepStrictEqual(ow.firmasDelComando(cmd(' --for-session ses-a'), null, donde), ['extra-round'], 'con su propio --for-session también');
+  assert.deepStrictEqual(ow.firmasDelComando(cmd(' --for-session ses-b'), null, donde), [], 'la coordinadora que contesta por otra sesión no firma');
+  // el cuadro del dueño dice que es la cuarta vuelta del plan, no una vuelta de revisores del código
+  const partes = require('../lib/signature-sources.js').partesDe({ firma: 'extra-round', palabras: ['marker', 'review-answer', '--kind', 'plan', '--choice', 'review'], marcador: null });
+  assert.match(partes.queHace[0], /cuarta vuelta de la revisión del plan/);
+});
