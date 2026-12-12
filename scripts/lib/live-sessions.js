@@ -24,7 +24,8 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  * 24 h, o una de las excepciones que se leen del disco (la corrida dejada a propósito, la historia en pausa, la espera
  * de turno anotada). Las otras excepciones de `pruneStale` (perdida, firmada después del corte, terminada con cambios
  * sin guardar) piden piezas de skills/, que esta lib no carga: pasadas las 24 h esa sesión no cuenta como viva.
- * «De quién es un archivo» es otra pregunta (`claims`): ahí cuenta todo marcador presente, con cualquier edad.
+ * «De quién es un archivo» es otra pregunta (`claims`): ahí cuenta todo marcador presente, con cualquier edad. Para
+ * dejar afuera de los controles del commit lo de otra ejecución (`claimedByOthers`) cuenta sólo el marcador vivo.
  *
  * Esta lib no carga nada de skills/ (la llaman ganchos de cada comando, y el banco la copia suelta con place.js y
  * tycon-home.js al lado). No poda ni escribe nada. Lo que no puede leer va a `problems`: no cuenta como vivo ni como
@@ -394,6 +395,37 @@ function claims({ root, home = os.homedir() } = {}) {
   return { markers: out, problems };
 }
 
+/**
+ * Los archivos que declaran como suyos las OTRAS sesiones vivas (con el corte de vida de `others`): los `filesTouched`
+ * de su marcador y su historia (`storyPath`, relativa al `repoPath` si no es absoluta), por ruta real, de cualquier repo.
+ * Lo que declara también la propia (`selfSessionId`) no sale: lo propio se revisa entero. Los controles del commit
+ * dejan afuera estos archivos (save-ok.js `controlesDelCommit`, T-870). `{ sessions: [{ sessionId, storyId, files }],
+ * files: Set, problems }`; un marcador ilegible va a `problems` y no declara nada.
+ */
+function claimedByOthers({ selfSessionId = '', home = os.homedir(), now = Date.now() } = {}) {
+  const problems = [];
+  const propia = sinBarras(selfSessionId);
+  const deCadaUna = (m) => {
+    const out = new Set((Array.isArray(m.filesTouched) ? m.filesTouched : []).filter((f) => typeof f === 'string' && path.isAbsolute(f)).map(real));
+    if (typeof m.storyPath === 'string' && m.storyPath) {
+      const sp = path.isAbsolute(m.storyPath) ? m.storyPath : typeof m.repoPath === 'string' && m.repoPath ? path.join(m.repoPath, m.storyPath) : null;
+      if (sp) out.add(real(sp));
+    }
+    return out;
+  };
+  const lista = marcadores(home, problems).list;
+  const propios = new Set();
+  const sessions = [];
+  for (const { sid, m } of lista) {
+    if (propia && sinBarras(sid) === propia) { for (const f of deCadaUna(m)) propios.add(f); continue; }
+    if (!marcadorVivo(sid, m, { home, now, problems })) continue;
+    sessions.push({ sessionId: sid, storyId: String(m.storyId), files: deCadaUna(m) });
+  }
+  for (const s of sessions) for (const f of propios) s.files.delete(f);
+  const files = new Set(sessions.flatMap((s) => [...s.files]));
+  return { sessions: sessions.filter((s) => s.files.size), files, problems };
+}
+
 // Los repos donde una copia está prohibida a propósito (guides/git-worktrees.md §1): los dos nombres del lugar del arnés
 // y agent-skills, como cualquier tramo de la ruta (también `<nombre>--wt-<x>`). Reconocedor declarado en
 // scripts/tests/fixtures/harness-place-names.json.
@@ -427,7 +459,7 @@ function noOwnCopy(root) {
 /** La sesión propia desde el entorno, en el orden de resolveSessionId (skills/tycon-pipeline/scripts/lib/session-id.js). */
 const selfFromEnv = (env = process.env) => env.CLAUDE_CODE_SESSION_ID || env.TYCON_SESSION_ID || env.CODEX_SESSION_ID || '';
 
-module.exports = { PLAZOS_GIT, others, soltaronElPuesto, mismaCarpeta, claims, noOwnCopy, storyPausedUntil, selfFromEnv, ventanaMs, rutasDe, raizDelRepo, copiasDelRepo, NOMBRES_SIN_COPIA };
+module.exports = { PLAZOS_GIT, others, soltaronElPuesto, mismaCarpeta, claims, claimedByOthers, noOwnCopy, storyPausedUntil, selfFromEnv, ventanaMs, rutasDe, raizDelRepo, copiasDelRepo, NOMBRES_SIN_COPIA };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

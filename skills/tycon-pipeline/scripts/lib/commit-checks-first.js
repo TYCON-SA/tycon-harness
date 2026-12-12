@@ -10,8 +10,8 @@
  *
  * QUÉ HACE. Por cada repo de la vuelta: el gancho pre-commit que git correría, sobre el commit de todo lo del disco, con
  * un índice aparte y en sólo lectura (`controlesDelCommit` de save-ok.js con `para: 'revision'`: es el mismo chequeo que
- * corre antes de la firma de guardar). Si frena, o no se puede correr, la vuelta de revisores o el pase no se lanzan y
- * el motivo dice qué dijeron. En el repo del arnés corre además la prueba de la CI que frena nombres de plataforma
+ * corre antes de la firma de guardar; lo que otra sesión viva declara suyo queda afuera, T-870). Si frena, o no se
+ * puede correr, la vuelta de revisores o el pase no se lanzan y el motivo dice qué dijeron. En el repo del arnés corre además la prueba de la CI que frena nombres de plataforma
  * nuevos en el núcleo (`nombresDePlataforma`): el gancho del commit no los cuenta. El gancho no corre dos veces sobre un
  * árbol que ya pasó en esta sesión: la huella del repo (el árbol que daría el commit de todo, con la historia y la
  * evidencia) se anota al pasar. Los nombres se miden en cada llamada, sin anotar nada: comparan con una base que puede
@@ -114,9 +114,9 @@ function nombresDePlataforma(repo, env = process.env) {
  * `repos`: rutas de los repos de la vuelta. `quien`: «los revisores»
  * o «el pase», para el motivo, y `accion` lo que no pasa («no se lanza»; en el cierre de un paso, «no cierra»), y
  * `volver` qué hacer después del arreglo (por defecto «volvé a lanzar»; en el cierre de un paso, «volvé a cerrar el paso»).
- * `controles`, `huella` y `neutralidad` se inyectan en las pruebas.
+ * `controles`, `huella`, `neutralidad` y `home` (el de los marcadores de las otras sesiones) se inyectan en las pruebas.
  */
-function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion = 'no se lanza', volver = null, story = null, env = process.env, controles = null, huella = null, neutralidad = null } = {}) {
+function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion = 'no se lanza', volver = null, story = null, env = process.env, controles = null, huella = null, neutralidad = null, home = null } = {}) {
   if (String(env.TYCON_COMMIT_CHECKS_FIRST || '') === '0') {
     process.stderr.write(`⚠️  commit-checks-first: apagado (TYCON_COMMIT_CHECKS_FIRST=0): ${quien} sigue sin correr antes los controles del commit; si frenan al commitear, vencen sus constancias.\n`);
     return { ok: true, mirados: [], salteados: [], apagado: true };
@@ -142,7 +142,8 @@ function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion =
     const arbol = h && !h.error && h.arbol ? h.arbol : null;
     if (arbol && vistos[repo] && vistos[repo].arbol === arbol) salteados.push(repo);
     else {
-      const r = correr({ repos: [repo], para: 'revision', story, ...(volver ? { volver } : {}) });
+      // lo que otra sesión viva declara suyo no entra (T-870): `sid` es la propia
+      const r = correr({ repos: [repo], para: 'revision', story, ...(volver ? { volver } : {}), ...(sid ? { sesion: sid } : {}), ...(home ? { casa: home } : {}) });
       if (!r || r.codigo !== 0) {
         return { error: `${quien} ${accion}: ${(r && r.motivo) || 'los controles del commit no contestaron'}. Arreglalo antes de revisar: después, el arreglo cambia la huella y vence lo revisado` };
       }

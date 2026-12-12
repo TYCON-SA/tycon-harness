@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 'use strict';
+// stable-data: la hora del marcador de la otra sesión es relativa al momento de la prueba (vivo con menos de 24 h,
+// muerto con 48); ningún resultado depende de la fecha.
 /**
  * commit-checks-first.test.js — los controles del commit corren ANTES de lanzar los revisores y el pase.
  *
@@ -308,4 +310,100 @@ test('T12 NoMedido_NoQuedaComoVisto @T-897 — lo que no se midió antes del com
   } finally {
     for (const k of ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM']) { if (k in viejoEnv) process.env[k] = viejoEnv[k]; else delete process.env[k]; }
   }
+});
+
+// Una casa de juguete con el marcador de la ejecución de otra sesión sobre `repo`: la historia `story`, `files` (rutas
+// del repo) como sus archivos, y `lastTouch` hace `horas` horas (vivo con menos de 24).
+function casaConOtraSesion(repo, { sid = 'otra', story = '9.26', files = [], horas = 0, storyPath = null } = {}) {
+  const home = tmp('ccf-home-');
+  const H = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const activos = path.join(H.stateDir(home), 'active');
+  fs.mkdirSync(activos, { recursive: true });
+  const marcador = (s, st, fs_, sp) => ({ sessionId: s, storyId: st, repoPath: repo, lastTouch: new Date(Date.now() - horas * 3600000).toISOString(),
+    filesTouched: fs_.map((f) => path.join(repo, f)), ...(sp ? { storyPath: sp } : {}) });
+  fs.writeFileSync(path.join(activos, `${sid}.json`), JSON.stringify(marcador(sid, story, files, storyPath)));
+  return { home, activos, marcador: (s, st, fs_, sp) => fs.writeFileSync(path.join(activos, `${s}.json`), JSON.stringify({ ...marcador(s, st, fs_, sp), lastTouch: new Date().toISOString() })) };
+}
+// Un repo cuyo gancho frena si lo que se guardaría dice «prohibido» en el nombre o en el contenido.
+function repoConGanchoDeContenido() {
+  const repo = repoConGancho();
+  fs.writeFileSync(path.join(repo, '.git', 'hooks', 'pre-commit'),
+    '#!/bin/sh\nif git diff --cached HEAD | grep -q prohibido; then echo "⛔ dice prohibido: $(git diff --cached --name-only HEAD | tr \'\\n\' \' \')" >&2; exit 1; fi\nexit 0\n', { mode: 0o755 });
+  return repo;
+}
+function conGitLimpio(fn) {
+  const viejoEnv = { ...process.env };
+  Object.assign(process.env, { GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' });
+  try { return fn(); } finally {
+    for (const k of ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM']) { if (k in viejoEnv) process.env[k] = viejoEnv[k]; else delete process.env[k]; }
+  }
+}
+
+// T13 ArchivosDeOtraSesionViva_NoFrenan
+// 🔴 Falla con: en un clon compartido, el gancho corría sobre lo sin seguir y lo modificado de otra ejecución, y una
+//    historia ajena frenaba la vuelta de revisores de la propia (T-870).
+test('T13 ArchivosDeOtraSesionViva_NoFrenan @T-870 — lo que otra sesión viva declara suyo no entra en los controles', () => {
+  const repo = repoConGanchoDeContenido();
+  // lo de la otra: un archivo nuevo sin seguir, un cambio a uno seguido y su historia (fuera de filesTouched)
+  fs.writeFileSync(path.join(repo, 'prohibido-de-la-otra.txt'), 'x\n');
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'a\nprohibido\n');
+  fs.writeFileSync(path.join(repo, 'historia-9.26.md'), 'status: done prohibido\n');
+  const casa = casaConOtraSesion(repo, { files: ['prohibido-de-la-otra.txt', 'a.txt'], storyPath: path.join(repo, 'historia-9.26.md') });
+  // lo propio, limpio
+  fs.writeFileSync(path.join(repo, 'mio.txt'), 'bien\n');
+  conGitLimpio(() => {
+    const r = ccf.antesDeRevisar({ repos: [repo], stateDir: tmp('ccf-state-'), sid: 's13', env: {}, home: casa.home, quien: 'la vuelta de revisores' });
+    assert.equal(r.ok, true, String(r.error));
+    assert.deepEqual(r.mirados, [repo]);
+    // el índice de la persona queda como estaba
+    assert.equal(execFileSync('git', ['-C', repo, 'diff', '--cached', '--name-only'], { env: ENV_GIT, encoding: 'utf8' }).trim(), '');
+  });
+});
+
+// T14 LoPropio_SeSigueRevisandoEntero
+// 🔴 Falla con: lo que declara otra sesión tapa también lo propio, lo de nadie o lo de una sesión que ya no está.
+test('T14 LoPropio_SeSigueRevisandoEntero @T-870 — lo propio, lo de nadie y lo de una sesión muerta siguen frenando', () => {
+  conGitLimpio(() => {
+    // lo de nadie
+    const r1 = repoConGanchoDeContenido();
+    fs.writeFileSync(path.join(r1, 'prohibido-suelto.txt'), 'x\n');
+    const c1 = casaConOtraSesion(r1, { files: ['otro.txt'] });
+    assert.match(String(ccf.antesDeRevisar({ repos: [r1], stateDir: tmp('ccf-state-'), sid: 's14', env: {}, home: c1.home }).error), /prohibido-suelto\.txt/);
+    // lo que declaran las dos: es propio, se revisa
+    const r2 = repoConGanchoDeContenido();
+    fs.writeFileSync(path.join(r2, 'prohibido-compartido.txt'), 'x\n');
+    const c2 = casaConOtraSesion(r2, { files: ['prohibido-compartido.txt'] });
+    c2.marcador('s14', '9.18', ['prohibido-compartido.txt']);
+    assert.match(String(ccf.antesDeRevisar({ repos: [r2], stateDir: tmp('ccf-state-'), sid: 's14', env: {}, home: c2.home }).error), /prohibido-compartido\.txt/);
+    // la otra sesión ya no vive (su marcador, de hace dos días): lo suyo vuelve a contar
+    const r3 = repoConGanchoDeContenido();
+    fs.writeFileSync(path.join(r3, 'prohibido-viejo.txt'), 'x\n');
+    const c3 = casaConOtraSesion(r3, { files: ['prohibido-viejo.txt'], horas: 48 });
+    assert.match(String(ccf.antesDeRevisar({ repos: [r3], stateDir: tmp('ccf-state-'), sid: 's14', env: {}, home: c3.home }).error), /prohibido-viejo\.txt/);
+  });
+});
+
+// T15 FirmaConLoPreparado_YLaOtraSigueEscribiendo
+// 🔴 Falla con: la firma de guardar mira lo que la otra sesión dejó preparado en el índice compartido, o lee como «los
+//    controles cambiaron el repo» lo que la otra escribe mientras corren.
+test('T15 FirmaConLoPreparado_YLaOtraSigueEscribiendo @T-870 — lo preparado de la otra no entra; su escritura no vence lo mirado', () => {
+  const so = require(path.join(LIB, 'save-ok.js'));
+  const repo = repoConGanchoDeContenido();
+  const g = (...a) => execFileSync('git', ['-C', repo, ...a], { env: ENV_GIT, encoding: 'utf8' });
+  fs.writeFileSync(path.join(repo, 'mio.txt'), 'bien\n');
+  fs.writeFileSync(path.join(repo, 'de-la-otra.txt'), 'prohibido\n');
+  g('add', 'mio.txt', 'de-la-otra.txt');
+  // el gancho, además, escribe en el archivo de la otra mientras corre (como la otra sesión trabajando)
+  const gancho = path.join(repo, '.git', 'hooks', 'pre-commit');
+  fs.writeFileSync(gancho, `${fs.readFileSync(gancho, 'utf8').replace(/exit 0\n$/, '')}echo más >> de-la-otra.txt\nexit 0\n`, { mode: 0o755 });
+  const casa = casaConOtraSesion(repo, { files: ['de-la-otra.txt'] });
+  conGitLimpio(() => {
+    const r = so.controlesDelCommit({ repos: [repo], para: 'firma', sesion: 's15', casa: casa.home });
+    assert.equal(r.codigo, 0, String(r.motivo));
+    // el índice de la persona sigue con lo que tenía preparado
+    assert.deepEqual(g('diff', '--cached', '--name-only').trim().split('\n').sort(), ['de-la-otra.txt', 'mio.txt']);
+    // sin la otra sesión, lo mismo frena
+    fs.rmSync(path.join(casa.activos, 'otra.json'));
+    assert.match(String(so.controlesDelCommit({ repos: [repo], para: 'firma', sesion: 's15', casa: casa.home }).motivo), /de-la-otra\.txt/);
+  });
 });

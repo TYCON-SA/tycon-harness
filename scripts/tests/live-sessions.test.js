@@ -326,3 +326,24 @@ test('LS9 Transcript_SubagentsOnlyUnderRecentMain @fix-T-814', () => {
   assert.match(r.sessions[0].why, /subagente/);
   assert.ok(!leidas.some((d) => d.includes('bbbb2222-de-ayer')), `no se recorren los subagentes de la vieja: ${leidas.join(', ')}`);
 });
+
+test('LS10 ClaimedByOthers_LivingOnlyAndOwnWins @T-870', () => {
+  // 🔴 mutación: contar el marcador muerto, la propia, o sacar de los controles un archivo que la propia también declara
+  const t = toy();
+  const checkout = repo(t, 'producto');
+  const specs = repo(t, 'specs');
+  const f = (d, n) => path.join(d, n);
+  const vieja = new Date(Date.now() - 30 * 3600 * 1000).toISOString();
+  // la otra: dos archivos, uno compartido con la propia, y su historia relativa a su repo, en otro repo
+  marker(t, 'bbbb2222-otra', { storyId: '9.26', repoPath: checkout, filesTouched: [f(checkout, 'a.js'), f(checkout, 'comun.js'), 'relativa.js'], storyPath: '../specs/story-9.26.md' });
+  marker(t, 'la-mia', { storyId: '9.18', repoPath: checkout, filesTouched: [f(checkout, 'comun.js')] });
+  marker(t, 'dddd4444-vieja', { storyId: '9.3', repoPath: checkout, lastTouch: vieja, startedAt: vieja, filesTouched: [f(checkout, 'viejo.js')] });
+  const r = LS.claimedByOthers({ selfSessionId: 'la-mia', home: t.home });
+  assert.deepStrictEqual([...r.files].sort(), [f(checkout, 'a.js'), f(specs, 'story-9.26.md')].sort(), JSON.stringify([...r.files]));
+  assert.deepStrictEqual(r.sessions.map((s) => s.storyId), ['9.26']);
+  // sin la propia, lo compartido es de la otra
+  assert.ok(LS.claimedByOthers({ selfSessionId: 'nadie', home: t.home }).files.has(f(checkout, 'comun.js')));
+  // un marcador ilegible no declara nada y se dice
+  marker(t, 'roto', '{', { name: 'roto.json' });
+  assert.ok(LS.claimedByOthers({ selfSessionId: 'la-mia', home: t.home }).problems.some((p) => /roto\.json/.test(p)));
+});
