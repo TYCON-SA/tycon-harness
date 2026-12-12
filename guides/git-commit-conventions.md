@@ -92,7 +92,8 @@ En los repos cuyo pipeline publica los mensajes de commit como notas de versión
 - Es la única forma de cerrar una ficha con un pedido. La oficina no la cierra porque entró el pedido de la sesión que la
   tiene, ni por un título `fix(T-12): …` o una rama `wt/…-T12`: sin el renglón, la deja «en riesgo» con la nota «entró #N
   sin declararla: cerrala o seguila». Las dos leen el renglón sólo en los commits, con la misma lectura: la descripción del
-  pedido no cuenta, ni cuando llega al mensaje del merge.
+  pedido no cuenta, ni cuando llega al mensaje de un merge. Un squash es la excepción: su único commit es el pedido
+  entero, y su mensaje cuenta.
 
 ### Malos vs buenos ejemplos
 

@@ -20,8 +20,9 @@ const CLOSES_MARK = /^(?:Cierra|Closes):[ \t]*(T-\d+(?:[ \t]*,[ \t]*T-\d+)*)[ \t
 const ALMOST_MARK = /^(?:Cierra|Closes)(?:[ \t]*:|[ \t]+T-\d).*$/gim;
 // las claves de la explicación de un cambio de control
 const EXPLAINS = [['cambia', /^cambia-control$/i], ['porque', /^por-qu[eé]$/i], ['riesgo', /^riesgo$/i]];
-// la clave de la marca de cierre: corta el valor de la explicación que venía arriba
-const CLOSES_KEY = /^(?:cierra|closes)$/i;
+// un renglón de cierre, bien o mal escrito («Cierra: T-12», «Closes: #4», «Cierra T-12»): corta el valor de la
+// explicación que venía arriba. El juez de la CI (scripts/ci/run-base-controls.sh, `declaraEn`) repite esta regla
+const CLOSES_LINE = /^(?:Cierra|Closes)(?:[ \t]*:|[ \t]+T-\d)/i;
 // un renglón «Clave: valor»
 const KEY_LINE = /^([\p{L}][\p{L}-]*):\s*(.*?)\s*$/u;
 
@@ -52,7 +53,7 @@ function oddMarksOf(messages) {
 /**
  * Lo que un mensaje declara del cambio de control: `{ cambia, porque, riesgo }`, cada uno una lista de valores (vacía si
  * no lo dice). Un renglón partido sigue en los de abajo: el valor va hasta el renglón en blanco, la próxima clave (de la
- * explicación o la marca de cierre), una nota al pie con guion («Co-Authored-By:», «Signed-off-by:») o el fin del
+ * explicación o un renglón de cierre), una nota al pie con guion («Co-Authored-By:», «Signed-off-by:») o el fin del
  * mensaje. Un renglón que sigue y empieza con «palabra:» (una dirección, «Nota:») es parte del valor. `noSeVe` dice si
  * un texto trae letras que no se ven: ése no se muestra, y lo dice.
  */
@@ -71,7 +72,7 @@ function explanationOf(message, { noSeVe = () => false } = {}) {
   for (const line of String(message == null ? '' : message).split(/\r?\n/)) {
     const m = KEY_LINE.exec(line);
     const key = m && EXPLAINS.find(([, re]) => re.test(m[1]));
-    const ends = m && !key && (m[1].includes('-') || CLOSES_KEY.test(m[1]));
+    const ends = (m && !key && m[1].includes('-')) || CLOSES_LINE.test(line);
     if (key || ends || !line.trim()) {
       close();
       if (key) open = { key: key[0], parts: m[2] ? [m[2]] : [] };

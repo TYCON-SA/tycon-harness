@@ -101,3 +101,66 @@ test('PrMessages_Explanation_AsToday @fix-U9: renglón partido, nota al pie y «
   assert.strictEqual(e.porque, 'cada corrida lanzaba muchos procesos. Ahora se saltean. Nota: los demás siguen igual.');
   assert.strictEqual(e.riesgo, 'bajo');
 });
+
+// Un merge con varios commits, uno sin salto final: cada uno se lee entero y por separado; el número sale del merge.
+test('PrMessages_MergeOfSeveralCommits @fix-U9: cada commit del pedido declara, aunque su mensaje no termine en salto', async () => {
+  const dir = repoConRama('primero\n\nCierra: T-70\n');
+  git(dir, ['checkout', '--quiet', 'rama']);
+  fs.writeFileSync(path.join(dir, 'b.txt'), 'b\n');
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '--quiet', '--cleanup=verbatim', '-m', 'segundo\n\nCloses: T-71']);
+  git(dir, ['checkout', '--quiet', 'main']);
+  git(dir, ['merge', '--quiet', '--no-ff', '-m', 'Merged PR 90: el pedido\n\nCierra T-72', 'rama']);
+  const merge = git(dir, ['rev-parse', 'HEAD']);
+  const t = CM.textosDelMerge(dir, merge);
+  assert.strictEqual(t.pedido, '90');
+  assert.deepStrictEqual(CM.fichasDe(t.textos), ['T-71', 'T-70']);
+  // una marca mal escrita en la descripción del merge tampoco se dice: la descripción no se lee
+  assert.deepStrictEqual(CM.marcasRaras(t.textos), []);
+});
+
+// El squash: el número del pedido sale de «título (#N)».
+test('PrMessages_Squash_NumberFromTitle @fix-U9', () => {
+  const dir = repoConRama('fix: algo (#81)\n\nCierra: T-63\n');
+  git(dir, ['merge', '--quiet', '--ff-only', 'rama']);
+  const t = CM.textosDelMerge(dir, git(dir, ['rev-parse', 'HEAD']));
+  assert.strictEqual(t.pedido, '81');
+  assert.deepStrictEqual(CM.fichasDe(t.textos), ['T-63']);
+});
+
+// El juez de la CI (run-base-controls.sh `declaraEn`) no carga código del árbol: repite la regla. Tiene que decir que un
+// commit declara un cambio de control exactamente cuando el lector común lee algo en «Cambia-control:».
+test('PrMessages_CiJudge_SameRule @fix-U9: el juez de la CI y el lector común leen igual la declaración', () => {
+  const sh = fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'run-base-controls.sh'), 'utf8');
+  const clave = /^const CLAVE_EXPLICA = .*$/m.exec(sh);
+  const cierre = /^const RENGLON_DE_CIERRE = .*$/m.exec(sh);
+  const fn = /^function declaraEn\(lineas\) \{[\s\S]*?\n\}\n/m.exec(sh);
+  assert.ok(clave && cierre && fn, 'el juez ya no tiene declaraEn con sus dos reglas: actualizá esta prueba');
+  // eslint-disable-next-line no-new-func
+  const declaraEn = new Function(`${clave[0]}\n${cierre[0]}\n${fn[0]}\nreturn declaraEn;`)();
+  const PR = require(path.join(ROOT, 'scripts', 'lib', 'pr-messages.js'));
+  const casos = [
+    'ctl\n\nCambia-control: deja pasar b\nPor-que: x\nRiesgo: bajo',
+    'ctl\n\nCambia-control:\nCierra: T-12\nRiesgo: bajo',
+    'ctl\n\nCambia-control:\nCierra T-12',
+    'ctl\n\nCambia-control:\nCloses: #4',
+    'ctl\n\nCambia-control:\nsigue abajo',
+    'ctl\n\nCambia-control:\nCo-Authored-By: alguien',
+    'ctl\n\nCambia-control:\n\nalgo suelto',
+    'ctl\n\nCambia-control: ---\nPor-que: x',
+    'ctl\n\nPor-que: x\nRiesgo: alto',
+    'ctl\r\n\r\nCambia-control:\r\nCierra: T-1\r\n',
+    'sin nada',
+  ];
+  for (const m of casos) {
+    const lineas = m.split(/\r?\n/);
+    assert.strictEqual(declaraEn(lineas), PR.explanationOf(m).cambia.length > 0, JSON.stringify(m));
+  }
+});
+
+// Un «Cierra T-62» sin dos puntos (mal escrito) también corta el riesgo: lo que no es explicación no se le pega.
+test('PrMessages_MalformedClosesMark_AlsoEndsTheExplanation @fix-U9', () => {
+  const PR = require(path.join(ROOT, 'scripts', 'lib', 'pr-messages.js'));
+  assert.deepStrictEqual(PR.explanationOf('ctl\n\nRiesgo: bajo\nCierra T-62').riesgo, ['bajo']);
+  assert.deepStrictEqual(PR.explanationOf('ctl\n\nRiesgo: bajo\nCierran los dos frenos igual').riesgo, ['bajo Cierran los dos frenos igual'], 'una oración que empieza parecido sigue siendo parte del valor');
+});
