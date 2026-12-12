@@ -247,7 +247,7 @@ async function pool(items, jobs, fn) {
   const out = new Array(items.length);
   let next = 0;
   const worker = async () => { while (next < items.length) { const k = next++; out[k] = await fn(items[k], k); } };
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(jobs, items.length)) }, worker));
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(jobs, items.length)) }, () => worker()));
   return out;
 }
 
