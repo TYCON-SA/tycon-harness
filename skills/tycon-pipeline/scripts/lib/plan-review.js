@@ -638,6 +638,16 @@ function vueltaParaPartir(marker) {
   const delModo = require('./run-mode.js').capOf(marker, 'plan-review');
   return delModo ? delModo.value : VUELTA_PARA_PARTIR;
 }
+/**
+ * La vuelta en que se propone partir para la sesión `sid`: la del modo, o la de siempre si el marcador no se puede leer.
+ * Ese caso se dice: sin el aviso, el tope del modo se ignoraría sin dejar rastro.
+ */
+function partirDe(estado, sid) {
+  try { return vueltaParaPartir(marcadorDe(estado, sid)); } catch (e) {
+    process.stderr.write(`⚠️  no pude leer el tope de «Revisar el plan» del modo (${String((e && e.message) || e).split('\n')[0]}): la propuesta de partir sale en la vuelta ${VUELTA_PARA_PARTIR}, la de siempre\n`);
+    return VUELTA_PARA_PARTIR;
+  }
+}
 /** Con un modo de trabajo sin «Revisar el plan», el motivo para no armar la revisión; si no, null. */
 function sinRevisionDelModo(marker) {
   const wm = marker && marker.workMode;
@@ -846,8 +856,7 @@ function anotar({ lanza, destino, estado, resultado, sinHerramienta, noVale = nu
       // el número que marcó el revisor (`previo`) sirve para numerar; en la constancia queda sólo el número
       const conPrevio = (fuente, lista) => lista.map((h, k) => ({ ...h, previo: fuente[k].previo }));
       // con modo de trabajo, la propuesta de partir sale al tope de «Revisar el plan» del modo (lib/run-mode.js)
-      let partirEn;
-      try { partirEn = vueltaParaPartir(marcadorDe(estado, dest)); } catch (_) { partirEn = VUELTA_PARA_PARTIR; }
+      const partirEn = partirDe(estado, dest);
       const r = convergenciaDe({ estado, storyId: pedido.storyId, historia: pedido.storyFile ? path.basename(pedido.storyFile) : null, pedido: pedido.numero,
         veredicto, hallazgos: conPrevio(frenan, hallazgos), notas: conPrevio(noFrenan, notas), ahora, partirEn });
       r.deHallazgos.forEach((n, k) => { hallazgos[k].numero = n; });
@@ -1519,7 +1528,7 @@ module.exports = {
   ultimaDelDestino, antesDeAprobar, planParaDelegar, rutinaParaDelegar, rutinaDelDestino, antesDelPlan, planDe, rutaConstancia, anotarPregunta, anotarRespuesta, skipPorElPerfil, preguntasAbiertas,
   eligioSeguir, respuestaDe, rechazosSeguidos, hallazgosCorregidos, lineaDelCuadro, accionDelPlan, coordinadoraQueAtiende, anotarPedido, pedidosA, estadoDelPedido, revisionEnCurso, PEDIDO, huellaDe, designadaDeVerdad, sha,
   tieneRenglon, sesionesDeLaCorrida, ultimaDeLaCorrida, mismaCorrida, corridaDe, parteDe, problemaDelAprobador, textoPropioPorLaRevision, textoDeLaAprobacion, revisionEnContra, esProblemaDelAprobador, revisionesViejas, textoDeConstruccion, huellaDeConstruccion, cuartaVuelta, VUELTAS_SIN_PREGUNTAR,
-  textoDeConvergencia, previosDe, VUELTA_PARA_PARTIR, vueltaParaPartir, sinRevisionDelModo,
+  textoDeConvergencia, previosDe, VUELTA_PARA_PARTIR, vueltaParaPartir, partirDe, sinRevisionDelModo,
 };
 
 // el tope de rechazos, para sus pruebas (start-silences.test.js)

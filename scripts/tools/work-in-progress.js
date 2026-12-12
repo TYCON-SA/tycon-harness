@@ -304,6 +304,17 @@ function isInternalAgent(cwd, nameSource, entrypoint) {
   return [tmp, '/var/folders', '/private/var/folders'].some((t) => real === t || real.startsWith(t + path.sep));
 }
 
+// Un proceso de reserva de Claude Code (`claude bg-spare`): deja su archivo de sesión de fondo antes de tener trabajo, sin
+// nombre, en la carpeta de la persona y sin conversación (T-787). Una interactiva recién abierta ahí no lo es. No es una sesión de trabajo: no está «quieta». Cuando Claude Code
+// lo usa para una sesión de verdad sigue llamándose igual en la lista de procesos, pero ya tiene nombre y conversación:
+// por eso se miran las tres señales y no el nombre del proceso. La conversación se busca junto a la carpeta de sesiones.
+function isSpareProcess(s, cwd, dir) {
+  if (s.kind !== 'bg' || (typeof s.name === 'string' && s.name.trim()) || s.nameSource || !cwd) return false;
+  const casas = [os.homedir(), path.resolve(dir, '..', '..')].map((c) => path.resolve(c));
+  if (!casas.includes(path.resolve(cwd))) return false;
+  return transcriptMs(path.join(path.dirname(path.resolve(dir)), 'projects'), cwd, s.sessionId) == null;
+}
+
 function sessionsBySid(dir, unreadable, projectsDir) {
   const out = new Map();
   for (const file of jsonFiles(dir, unreadable)) {
@@ -318,7 +329,7 @@ function sessionsBySid(dir, unreadable, projectsDir) {
     const cwd = typeof s.cwd === 'string' ? s.cwd : null;
     // el nombre es el del archivo de sesión, el que usan los mensajes; sin él, el último /rename de la conversación
     const name = (typeof s.name === 'string' && s.name.trim()) ? cut(oneLine(s.name), NAME_MAX) : sessionTitle(projectsDir, cwd, s.sessionId, unreadable);
-    const cur = { name: name || null, pid, alive, busy: s.status === 'busy' || s.status === 'shell', status: typeof s.status === 'string' ? s.status : null, waitingFor: typeof s.waitingFor === 'string' ? oneLine(s.waitingFor).slice(0, 80) : null, statusAt: Number(s.statusUpdatedAt) || null, nameSource: typeof s.nameSource === 'string' ? s.nameSource : null, kind: typeof s.kind === 'string' ? s.kind : null, jobId: typeof s.jobId === 'string' ? s.jobId : null, startedAt: Number(s.startedAt) || null, cwd, last: dates.length ? Math.max(...dates) : null, internal: isInternalAgent(cwd, s.nameSource, s.entrypoint) };
+    const cur = { name: name || null, pid, alive, busy: s.status === 'busy' || s.status === 'shell', status: typeof s.status === 'string' ? s.status : null, waitingFor: typeof s.waitingFor === 'string' ? oneLine(s.waitingFor).slice(0, 80) : null, statusAt: Number(s.statusUpdatedAt) || null, nameSource: typeof s.nameSource === 'string' ? s.nameSource : null, kind: typeof s.kind === 'string' ? s.kind : null, jobId: typeof s.jobId === 'string' ? s.jobId : null, startedAt: Number(s.startedAt) || null, cwd, last: dates.length ? Math.max(...dates) : null, internal: isInternalAgent(cwd, s.nameSource, s.entrypoint) || isSpareProcess(s, cwd, dir) };
     // Dos archivos con la misma sesión: manda el vivo, y la actividad es la más nueva de los dos.
     const prev = out.get(s.sessionId);
     if (!prev || (!prev.alive && alive)) out.set(s.sessionId, prev && prev.last > nn(cur.last, -1) ? { ...cur, last: prev.last } : cur);
@@ -1851,7 +1862,7 @@ function render(rows, free, noData, idle, halfway, unreadable, internal = 0, not
   const freeText = free.map((f) => (freeNotes.get(f) ? `${f} (${freeNotes.get(f)})` : noData.includes(f) ? `${f} (sin dato de actividad)` : f));
   lines.push('', `Libres: ${freeText.length ? freeText.join(', ') : 'ninguna'}`);
   if (idle.length) lines.push(`Sin uso hace más de ${IDLE_MS / 3600000} h: ${idle.join(', ')}`);
-  if (internal) lines.push(`${internal} agente(s) interno(s) de otras sesiones (sin fila: corren en la carpeta temporal sin nombre puesto, o son ejecuciones sueltas de claude -p)`);
+  if (internal) lines.push(`${internal} agente(s) interno(s) de otras sesiones (sin fila: corren en la carpeta temporal sin nombre puesto, o son ejecuciones sueltas de claude -p o procesos de reserva de Claude Code)`);
   if (halfway.length) lines.push('', `Quedaron a medio camino (sesión cerrada o sin rastro): ${halfway.length}`, ...halfway.map((h) => `- ${h}`));
   if (unreadable.length) lines.push('', 'No se pudo leer:', ...unreadable.map((u) => `- ${u}`));
   return lines.join('\n');

@@ -11,9 +11,10 @@
 
 `pipeline.js advisors` y `smart-reloop` corren primero, en seco, los controles del commit sobre el cambio entero
 (`lib/commit-checks-first.js`). Si frenan, la vuelta no se lanza: se arregla antes de revisar, porque arreglarlo después
-cambia la huella y vence lo revisado. La vuelta se cuenta como servida recién cuando los revisores se lanzan: un pedido
-frenado o rechazado (los controles del commit, la lista de archivos vacía) o el chequeo previo de la ventana de permiso
-no gastan una vuelta.
+cambia la huella y vence lo revisado. En el repo del arnés corre además la prueba de la CI que frena nombres de
+plataforma nuevos en el núcleo: el gancho del commit no la corre, y sin esto el nombre salía recién en el pedido. La
+vuelta se cuenta como servida recién cuando los revisores se lanzan: un pedido frenado o rechazado (los controles del
+commit, la lista de archivos vacía) o el chequeo previo de la ventana de permiso no gastan una vuelta.
 
 **🔴 La AUTORIDAD del set de advisors es el script, no este markdown.** Antes de invocar,
 corré:

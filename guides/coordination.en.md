@@ -641,8 +641,9 @@ The owner signs from the phone, with a click in the coordinator's box. For that 
   the queue, if there is something it can take; if not, the question goes to the owner right away.
 - **The background `owner-wait` does not take the click away from the owner**: the brake lets it through if it runs
   exactly as its notice asks (with the full path or with `~/`, also on Windows from the Git Bash console). There is no
-  need to stop it to sign: if the brake denies because of a background console, it says which one, and it names the pull
-  request keeper, which does stop it. Neither does the read-only watcher of a pull request
+  need to stop it to sign: if the brake denies because of a background console, it says which one. The pull request keeper does not need
+  stopping either: if it is the only console in the way, the brake asks it for a 10-minute pause and lets the signature through;
+  if it is in the middle of a pass, it asks to repeat in a minute. With any other console alive, it stops as always and names it. Neither does the read-only watcher of a pull request
   (`coordination.js pr-wait --repo <org/repo> --number <n>`, also with `--ci`), nor the wait for a story to open its pull request
   (`pr-wait --repo <org/repo> --story <story>`). Both also keep delegated signing possible
   (`guides/owner-signatures.md`, «Aprobar en nombre del dueño»). Any other live background console does stop it: close
@@ -949,7 +950,8 @@ passes still counts.
 
 **Green is not ready to save.** With the tests green, `adhoc test` dry-runs the commit checks on the change. If they
 stop it, it still records the green run, says «las pruebas pasaron, pero…» with the reason and exits 1. Fix it before
-asking for reviewers, because fixing it afterwards changes what was reviewed.
+asking for reviewers, because fixing it afterwards changes what was reviewed. In the harness repo it also runs the CI
+test that stops new platform names in the core.
 
 **A foreign save, while the lane waits for its reviewers, asks for the click.** While a high-risk short path waits for its
 reviewers and the pass, the session saves nothing, not in another repo or another worktree either. If what it saves is

@@ -1408,3 +1408,69 @@ test('Lista_MismoPedidoOtraEscritura_UnClickVencidoNoRetieneLaFila — @fix-T-38
   pedir(real, 10);
   assert.ok(filaDe(toy, fila.id).comando.includes(`'${real}'`), 'un click vencido retuvo la fila');
 });
+
+// 🔴 Falla con: owner-next ofreciéndole a la coordinadora, como delegada, un camino corto que el freno le niega (T-813).
+// owner-next lo mide como lo va a medir el freno cuando la coordinadora corra el comando delegado: con --for-session del
+// destino, la lista va contra la carpeta de la transcripción del destino, o contra --repo resuelto desde donde se pidió.
+test('OwnerNext_CaminoCortoDeRiesgoAlto_NoSeLeDelegaALaCoordinadora — @fix-T-813', (t) => {
+  const toy = casaNueva(t);
+  designar(toy.casa);
+  sesion(toy.casa, 'ses-coord');
+  sesion(toy.casa, 'ses-a');
+  sesion(toy.casa, 'ses-b');
+  const repo = path.join(toy.raiz, 'producto');
+  fs.mkdirSync(repo);
+  spawnSync('git', ['init', '-q', repo], { windowsHide: true });
+  const otra = path.join(toy.raiz, 'otra-carpeta');
+  fs.mkdirSync(otra);
+  // la transcripción de ses-a dice que trabaja en el repo; ses-b no tiene transcripción
+  const conv = path.join(toy.casa, '.claude', 'projects', 'producto');
+  fs.mkdirSync(conv, { recursive: true });
+  fs.writeFileSync(path.join(conv, 'ses-a.jsonl'), `${JSON.stringify({ type: 'user', cwd: repo, message: { role: 'user', content: 'x' } })}\n`);
+  const carril = (archivo, extra = '') => `node ${MARKER} adhoc set '${JSON.stringify({ reason: 'arreglo del combo de clientes', maxFiles: 1, datos: 'sin-cambio', allowedFiles: [archivo] })}'${extra}`;
+  const delegacion = (o) => ({ ok: o.sesion === 'ses-coord' && ['ses-a', 'ses-b'].includes(o.destino), maquina: 'm' });
+  const pedir = ({ archivo, cwd = repo, destino = 'ses-a', quien = destino, extra = '' }) => {
+    fs.rmSync(sl.archivo(toy.casa), { force: true });
+    const comando = carril(archivo, extra);
+    sl.anotarFirma({ casa: toy.casa, firma: 'adhoc-lane', titulo: 'abrir el arreglo rápido', sesion: quien, destino, comando, palabras: palabras(comando), cwd, ahora: antes(5) });
+    return sl.siguiente(opts(toy, { sesion: 'ses-coord', validar: () => ({ ok: false }), delegacion }));
+  };
+  const noDelegada = (r) => assert.notStrictEqual(r.delegada, true, JSON.stringify(r));
+  // una ruta de riesgo alto: el freno la niega por delegación, y owner-next no la da por delegada
+  noDelegada(pedir({ archivo: 'src/auth/login.js' }));
+  // sin riesgo alto, sigue delegada como antes
+  const comun = pedir({ archivo: 'src/combo/clientes.js' });
+  assert.deepStrictEqual([comun.tipo, comun.delegada, comun.destino], ['via', true, 'ses-a'], JSON.stringify(comun));
+  // pedido desde una carpeta que no es la de la transcripción: el freno mide desde la transcripción, y owner-next también
+  noDelegada(pedir({ archivo: 'src/auth/login.js', cwd: otra }));
+  // pedido por la coordinadora con --for-session, desde una carpeta que no es un repo: igual
+  noDelegada(pedir({ archivo: 'src/auth/login.js', cwd: otra, quien: 'ses-coord', extra: ' --for-session ses-a' }));
+  // un destino sin transcripción: no se sabe desde dónde se mide, y lo abre una persona
+  noDelegada(pedir({ archivo: 'src/combo/clientes.js', destino: 'ses-b' }));
+  // --repo relativo se resuelve desde donde se pidió; sin esa carpeta, lo abre una persona (no se mide desde owner-next)
+  noDelegada(pedir({ archivo: 'src/auth/login.js', cwd: toy.raiz, destino: 'ses-b', extra: ' --repo producto' }));
+  noDelegada(pedir({ archivo: 'src/combo/clientes.js', cwd: null, destino: 'ses-b', extra: ' --repo producto' }));
+  const conRepo = pedir({ archivo: 'src/combo/clientes.js', cwd: toy.raiz, destino: 'ses-b', extra: ' --repo producto' });
+  assert.strictEqual(conRepo.delegada, true, JSON.stringify(conRepo));
+  // la regla misma, sin owner-next: lo que no se puede leer o medir lo abre una persona, y los otros motivos del freno
+  // (más archivos que el cupo, motivo vago) también
+  const DR = require('../lib/delegation-routing.js');
+  const de = (comando, cwd = repo, destino = 'ses-a') => DR.deUnaPersona({ firma: 'adhoc-lane', casa: toy.casa, destino, palabras: comando ? palabras(comando) : null, cwd });
+  assert.match(String(de(null)), /lo abre una persona/);
+  assert.match(String(de(`${carril('src/combo/clientes.js')} --repo`)), /lo abre una persona/);
+  assert.strictEqual(de(carril('src/combo/clientes.js')), null);
+  // el --for-session que traía el pedido se reemplaza por el del destino: se mide desde la transcripción de ses-a
+  assert.strictEqual(de(`${carril('src/combo/clientes.js')} --for-session ses-b`), null);
+  assert.match(String(de(`${carril('src/auth/login.js')} --for-session ses-b`)), /riesgo alto/);
+  const muchos = `node ${MARKER} adhoc set '${JSON.stringify({ reason: 'arreglo del combo de clientes', maxFiles: 50, datos: 'sin-cambio', allowedFiles: ['src/combo/clientes.js'] })}'`;
+  assert.match(String(de(muchos)), /archivos/);
+  const vago = `node ${MARKER} adhoc set '${JSON.stringify({ reason: 'arreglos varios', datos: 'sin-cambio', allowedFiles: ['src/combo/clientes.js'] })}'`;
+  assert.notStrictEqual(de(vago), null);
+  // si medir falla con un error, lo abre una persona y el motivo lleva la causa: nunca «se delega»
+  const OW = require('../lib/owner-window.js');
+  const medir = OW.adhocDeUnaPersona;
+  OW.adhocDeUnaPersona = () => { throw new Error('medición rota de prueba'); };
+  try {
+    assert.match(String(de(carril('src/combo/clientes.js'))), /no pude medir el camino corto.*medición rota de prueba.*lo abre una persona/);
+  } finally { OW.adhocDeUnaPersona = medir; }
+});

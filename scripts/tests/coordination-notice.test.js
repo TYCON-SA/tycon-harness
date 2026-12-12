@@ -960,6 +960,9 @@ test('T4 Fila_EsperaViejaConTrabajoDespues_PideConfirmar @story-8.274 @ac-6: qui
   assert.match(n, /^Coordinación: no corre ninguna suite completa y hay 1 esperando turno: dale el «arrancá» a Beto: heavy-turn\.js grant --to [\w-]+\.$/m, n);
   assert.match(n, /^Coordinación: Moreno anotó a las \d\d:\d\d que espera turno y trabajó después: preguntale si sigue esperando\.$/m, n);
   assert.match(n, /^Coordinación: Pía anotó a las \d\d:\d\d que espera turno y trabajó después: preguntale si sigue esperando\.$/m, n);
+  // T-824: una vez por espera; el turno siguiente ya no lo repite
+  // 🔴 mutación: no anotar las dichas (sale en cada turno, durante horas)
+  assert.doesNotMatch(C.capNotice(t.opts) || '', /trabajó después: preguntale/, 'la misma espera no se pregunta dos veces');
   const text = C.statusText(C.status({ ...t.opts, noTranscripts: true }));
   assert.match(text, /Esperando turno de suite o portón: .*Moreno desde las \d\d:\d\d \(trabajó después: ¿sigue esperando\?\)/);
   assert.doesNotMatch(text, /Beto desde las \d\d:\d\d \(trabajó/);

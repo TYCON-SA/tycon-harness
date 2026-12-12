@@ -132,7 +132,7 @@ test('T1 FillGate_LugarMemoriaYTrabajo_Frena @story-8.307 @ac-1: el gancho real 
   assert.strictEqual(r.code, 0, r.err);
   assert.ok(r.decision && r.decision.decision === 'block', `frena: ${r.out} ${r.err}`);
   const reason = r.decision.reason;
-  assert.match(reason, /2 otras trabajando de un tope de 6/);
+  assert.match(reason, /2 otras trabajando de un tope de 6; vos no contás/);
   assert.match(reason, /memoria libre 48 %/);
   assert.ok(reason.indexOf('8.294') < reason.indexOf('8.232'), `la P1 antes que la P2: ${reason}`);
   assert.match(reason, /8\.294 «La primera» \(P1\)/);
@@ -144,18 +144,20 @@ test('T1 FillGate_LugarMemoriaYTrabajo_Frena @story-8.307 @ac-1: el gancho real 
   assert.match(reason, /Bloqueo 1\/3/);
 });
 
-test('T2 FillGate_CuentaComoOpen_NoFrenaEnElTopeReal @story-8.307 @ac-2: con 4 otras hay lugar; con 5 no, y no mide la memoria', () => {
+// T-809: la cuenta es la de open y el aviso, sin la coordinadora: con tope 6 hay lugar con 5 otras, no con 6
+// 🔴 mutación: volver a contar a la coordinadora (con 5 otras ya no hay lugar)
+test('T2 FillGate_CuentaComoOpen_NoFrenaEnElTopeReal @story-8.307 @ac-2 @T-809: con 5 otras hay lugar; con 6 no, y no mide la memoria', () => {
   const t = toy();
   snapshot(t, [proyecto([story('8.232')])]);
-  for (let i = 0; i < 4; i += 1) busy(t, `s-${i}`, `S${i}`);
+  for (let i = 0; i < 5; i += 1) busy(t, `s-${i}`, `S${i}`);
   let calls = 0;
   const counting = () => { calls += 1; return { pct: 48, why: null }; };
   const four = C.fillCheck(opts(t, { readMemory: counting }));
   assert.strictEqual(four.block, true, JSON.stringify(four));
-  assert.strictEqual(four.working, 4);
+  assert.strictEqual(four.working, 5);
   assert.strictEqual(four.cap, 6);
   assert.strictEqual(calls, 1);
-  busy(t, 's-4', 'S4');
+  busy(t, 's-5', 'S5');
   const five = C.fillCheck(opts(t, { readMemory: counting }));
   assert.strictEqual(five.block, false);
   assert.strictEqual(five.why, 'sin-lugar');
@@ -311,7 +313,7 @@ test('T8 FillGate_LecturaVencida_NoFrenaYRefresca @story-8.307 @ac-9: sin lectur
   assert.strictEqual(C.fillCheck(opts(t2)).why, 'sin-trabajo');
   // no room: the launcher does not run
   const t3 = toy();
-  for (let i = 0; i < 5; i += 1) busy(t3, `s-${i}`, `S${i}`);
+  for (let i = 0; i < 6; i += 1) busy(t3, `s-${i}`, `S${i}`);
   const l3 = [];
   assert.strictEqual(C.fillCheck(opts(t3, { refreshLauncher: () => l3.push(1) })).why, 'sin-lugar');
   assert.strictEqual(l3.length, 0);
@@ -391,7 +393,7 @@ test('T10 KeepFree_RechazaLoQueNoCorresponde @story-8.307 @ac-12: otra sesión, 
   assert.strictEqual(C.keepFree(opts(t, { reason: '<<<<<<<<<<<<<<<<' })).code, 2, 'un motivo de solo < y > queda vacío: se rechaza');
   nothing();
   const full = toy();
-  for (let i = 0; i < 5; i += 1) busy(full, `s-${i}`, `S${i}`);
+  for (let i = 0; i < 6; i += 1) busy(full, `s-${i}`, `S${i}`);
   snapshot(full, [proyecto([story('A')])]);
   const noRoom = C.keepFree(opts(full, { reason: 'un motivo bastante largo para contar' }));
   assert.strictEqual(noRoom.code, 1);
@@ -511,7 +513,7 @@ test('T15 FillGate_MismaFoto_DecideIgualQueStatus @story-8.307 @ac-1 @ac-2 @ac-6
   assert.strictEqual(f.cap, s.cap.value);
   const hook = runHook(t, stopEvent(t));
   assert.ok(hook.decision && hook.decision.decision === 'block', hook.err);
-  assert.match(hook.decision.reason, new RegExp(`${f.working} otras trabajando de un tope de ${f.cap}`));
+  assert.match(hook.decision.reason, new RegExp(`${f.working} otras trabajando de un tope de ${f.cap}; vos no contás`));
   const named = [...hook.decision.reason.matchAll(/historia lista: (\S+) «/g)].map((m) => `story:${m[1]}`).sort();
   assert.deepStrictEqual(named, keysOf(f), 'el gancho nombra las mismas historias que fillCheck');
   const k = C.keepFree(opts(t, { reason: 'espero el merge de la 8.288 antes de abrir otra' }));

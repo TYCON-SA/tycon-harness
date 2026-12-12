@@ -2093,6 +2093,23 @@ test('8.281 T3 Tope_SesionNoInteractiva_NoCuenta_ConMarcadorSi @story-8.281 @ac-
   assert.match(r.text, /1 agente\(s\) interno\(s\)[^\n]*claude -p/, 'el renglón también nombra las corridas sueltas');
 });
 
+// 🔴 Falla con (T-787): un proceso de reserva de Claude Code (`claude bg-spare`) deja su archivo de sesión sin nombre, en la
+// carpeta de la persona y sin conversación; contaba como sesión quieta y el freno de cierre de la coordinadora pedía darle
+// trabajo cada 30 minutos. Una sesión de verdad sin nombre (con conversación, o en un proyecto) sigue contando.
+test('T-787 Reserva_SinNombreEnLaCasaSinConversacion_NoEsSesion @T-787: el proceso de reserva es interno; con conversación, con nombre o en un proyecto, no', () => {
+  const m = toyMachine();
+  const casa = os.homedir();
+  session(m, process.pid, 'spare000-1', null, { cwd: casa, kind: 'bg', entrypoint: 'cli' });
+  session(m, process.pid, 'spare000-2', null, { cwd: casa, kind: 'bg', entrypoint: 'cli' });
+  const conv = path.join(m.root, 'projects', casa.replace(/[^A-Za-z0-9-]/g, '-'));
+  fs.mkdirSync(conv, { recursive: true });
+  fs.writeFileSync(path.join(conv, 'spare000-2.jsonl'), '{}\n');
+  session(m, process.pid, 'spare000-3', 'Con nombre', { cwd: casa, kind: 'bg', entrypoint: 'cli', nameSource: 'user' });
+  session(m, process.pid, 'spare000-4', null, { cwd: path.join(path.sep, 'opt', 'proyecto-787'), kind: 'bg', entrypoint: 'cli' });
+  const s = require(WIP).sessionsBySid(m.sessions, [], null);
+  assert.deepStrictEqual(['spare000-1', 'spare000-2', 'spare000-3', 'spare000-4'].map((sid) => s.get(sid).internal), [true, false, false, false]);
+});
+
 // La espera de turno que anotó una sesión cuya prueba pesada ya corre (un portón anotado o un lugar del turno): la nota y
 // el registro de turnos no coinciden, y gana el registro. La oficina toma la espera de esta tabla: deja de decir
 // «Esperando». Una espera de otra cosa (una firma) y la de quien no corre nada quedan como hoy.

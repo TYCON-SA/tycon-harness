@@ -11,8 +11,10 @@
  * QUÉ HACE. Por cada repo de la vuelta: el gancho pre-commit que git correría, sobre el commit de todo lo del disco, con
  * un índice aparte y en sólo lectura (`controlesDelCommit` de save-ok.js con `para: 'revision'`: es el mismo chequeo que
  * corre antes de la firma de guardar). Si frena, o no se puede correr, la vuelta de revisores o el pase no se lanzan y
- * el motivo dice qué dijeron. Un árbol que ya pasó en esta sesión no se vuelve a mirar: la huella del repo (el árbol que
- * daría el commit de todo, con la historia y la evidencia) se anota al pasar, y una vuelta sobre el mismo árbol no paga los controles dos veces.
+ * el motivo dice qué dijeron. En el repo del arnés corre además la prueba de la CI que frena nombres de plataforma
+ * nuevos en el núcleo (`nombresDePlataforma`): el gancho del commit no los cuenta. Un árbol que ya pasó en esta sesión
+ * no se vuelve a mirar: la huella del repo (el árbol que daría el commit de todo, con la historia y la evidencia) se
+ * anota al pasar, y una vuelta sobre el mismo árbol no paga los controles dos veces.
  *
  * Lo llaman `pipeline.js advisors` y `smart-reloop` (por `congelarVuelta`) y `marker.js freeze-adversarial` y
  * `mark-adversarial-launched` (por `congelarPase`), antes de sellar y copiar lo que se va a mirar. Y antes que ellos, el
@@ -50,13 +52,68 @@ function anotar(stateDir, sid, repo, arbol) {
   } catch (_) { /* sin anotar, la próxima vuelta los vuelve a correr: más caro, nunca menos seguro */ }
 }
 
+// En el repo del arnés, el núcleo no suma nombres de plataforma. Lo mide la CI de cada pedido con esta prueba,
+// distinto del gancho del commit (que cuenta comandos y direcciones, no nombres): corrida acá, el nombre nuevo sale
+// antes de la primera vuelta y no después de revisores y firmas. Un repo sin la prueba no es el arnés: no se mira.
+const PRUEBA_DE_NOMBRES = ['scripts', 'tests', 'nightly-sources.test.js'];
+const CASO_DE_NOMBRES = '^T17 ';
+
+/**
+ * `{ ok: true }` si el cambio del repo no suma nombres de plataforma al núcleo (o el repo no tiene la prueba), o
+ * `{ error }` con las líneas que los suman. La prueba compara con la base del cambio, lo commiteado y lo que no.
+ */
+function nombresDePlataforma(repo, env = process.env) {
+  const prueba = path.join(repo, ...PRUEBA_DE_NOMBRES);
+  if (!fs.existsSync(prueba)) return { ok: true, sinPrueba: true };
+  // sin las variables que git le pasa a un gancho (leería otro repo) ni la marca de un corredor de pruebas de afuera
+  const entorno = Object.fromEntries(Object.entries(env).filter(([k]) => !/^GIT_/.test(k) && k !== 'NODE_TEST_CONTEXT'));
+  const r = require('child_process').spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern', CASO_DE_NOMBRES, prueba],
+    { cwd: repo, env: entorno, encoding: 'utf8', timeout: 180000, maxBuffer: 32 * 1024 * 1024, windowsHide: true });
+  const salida = `${r.stdout || ''}`;
+  if (r.error || r.status === null) return { error: `no pude correr la prueba de los nombres de plataforma (${(r.error && r.error.code) || r.signal || 'sin salida'})` };
+  if (r.status === 0) {
+    // el renglón del caso: sin él no se eligió ninguno (el caso cambió de nombre), y salir 0 no es haber medido
+    const caso = salida.split('\n').find((l) => /^\s*ok \d+ - /.test(l) && l.replace(/^\s*ok \d+ - /, '').startsWith(CASO_DE_NOMBRES.slice(1)));
+    if (!caso) {
+      process.stderr.write(`⚠️  commit-checks-first: la prueba de los nombres de plataforma no midió: ningún caso de ${PRUEBA_DE_NOMBRES.join('/')} se llama «${CASO_DE_NOMBRES.slice(1).trim()}…»; lo mide la CI del pedido\n`);
+      return { ok: true, sinMedir: true };
+    }
+    const salteada = caso.match(/# SKIP (.+)/);
+    if (salteada) process.stderr.write(`ℹ️  commit-checks-first: la prueba de los nombres de plataforma no midió: ${salteada[1]}\n`);
+    return { ok: true };
+  }
+  const lineas = salida.split('\n');
+  // sin el renglón del caso en rojo, la prueba no llegó a medir (no carga o se cayó antes): frena igual, con ese motivo
+  const caso = lineas.findIndex((l) => /^\s*not ok \d+ - /.test(l) && l.replace(/^\s*not ok \d+ - /, '').startsWith(CASO_DE_NOMBRES.slice(1)));
+  if (caso < 0) {
+    const causa = lineas.map((l) => l.replace(/^#\s*/, '')).find((l) => /^\w*Error\b/.test(l));
+    return { error: `la prueba de los nombres de plataforma no pudo correr (no carga o se cayó antes de medir)${causa ? `: ${causa.trim()}` : ''}` };
+  }
+  // el mensaje de la prueba: cada línea que suma un nombre, «archivo: línea» (en TAP, el `error:` en una línea o en
+  // un bloque `|-` hasta la comparación de la aserción)
+  const desde = lineas.findIndex((l, i) => i > caso && /^\s+error: /.test(l));
+  let detalle = [];
+  if (desde >= 0) {
+    const [, sangria, valor] = lineas[desde].match(/^(\s+)error: (.*)$/);
+    if (valor !== '|-') detalle = [valor.replace(/^'(.*)'$/, '$1')];
+    else {
+      for (const l of lineas.slice(desde + 1)) {
+        if (!l.startsWith(`${sangria} `) || !l.trim() || /^\s*\+ actual - expected/.test(l)) break;
+        detalle.push(l.trim());
+      }
+    }
+    detalle = detalle.slice(0, 8);
+  }
+  return { error: `el cambio suma nombres de plataforma al núcleo (lo frenaría la CI del pedido)${detalle.length ? `: ${detalle.join(' · ')}` : ''}` };
+}
+
 /**
  * `{ ok: true, mirados, salteados }` o `{ error }`. `repos`: rutas de los repos de la vuelta. `quien`: «los revisores»
  * o «el pase», para el motivo, y `accion` lo que no pasa («no se lanza»; en el cierre de un paso, «no cierra»), y
  * `volver` qué hacer después del arreglo (por defecto «volvé a lanzar»; en el cierre de un paso, «volvé a cerrar el paso»).
- * `controles` y `huella` se inyectan en las pruebas.
+ * `controles`, `huella` y `neutralidad` se inyectan en las pruebas.
  */
-function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion = 'no se lanza', volver = null, story = null, env = process.env, controles = null, huella = null } = {}) {
+function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion = 'no se lanza', volver = null, story = null, env = process.env, controles = null, huella = null, neutralidad = null } = {}) {
   if (String(env.TYCON_COMMIT_CHECKS_FIRST || '') === '0') {
     process.stderr.write(`⚠️  commit-checks-first: apagado (TYCON_COMMIT_CHECKS_FIRST=0): ${quien} sigue sin correr antes los controles del commit; si frenan al commitear, vencen sus constancias.\n`);
     return { ok: true, mirados: [], salteados: [], apagado: true };
@@ -85,10 +142,12 @@ function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion =
     if (!r || r.codigo !== 0) {
       return { error: `${quien} ${accion}: ${(r && r.motivo) || 'los controles del commit no contestaron'}. Arreglalo antes de revisar: después, el arreglo cambia la huella y vence lo revisado` };
     }
+    const n = (neutralidad || nombresDePlataforma)(repo, env);
+    if (n && n.error) return { error: `${quien} ${accion}: ${n.error}. Arreglalo antes de revisar: después, el arreglo cambia la huella y vence lo revisado` };
     if (arbol) anotar(stateDir, sid, repo, arbol);
     mirados.push(repo);
   }
   return { ok: true, mirados, salteados };
 }
 
-module.exports = { antesDeRevisar, ARCHIVO };
+module.exports = { antesDeRevisar, nombresDePlataforma, ARCHIVO };
