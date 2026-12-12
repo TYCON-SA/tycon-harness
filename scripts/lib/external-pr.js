@@ -214,6 +214,9 @@ function consultaDeLectura(ps, c = {}) {
   // cortado por una sustitución sin comillas: lo que sigue al corte no se leyó. «Lo arma la terminal» (`gh.ARMADO`) sí
   // puede quedar: cada palabra armada tiene que ser el valor de un campo que se lee (`camposDeLectura`, T-922)
   if ((c.ilegible || []).some((m) => m !== gh.ARMADO)) return false;
+  // lo que va antes del grupo no está en las palabras: un repo que arma la terminal (`gh -R $r api …`) puede partirse y
+  // sumar opciones (`--input`) que nadie leyó (pase adversarial de T-922)
+  if (c.repoDesconocido) return false;
   const { valores, sueltas } = partesDeApi(ps);
   const ruta = sueltas[0];
   if (!ruta || !ruta.literal || !/^\/?graphql$/i.test(ruta.texto) || sueltas.length > 1) return false;
@@ -305,7 +308,8 @@ function leer(comando) {
     // salida corre otra terminal (`| bash`).
     // Una palabra de la terminal delante (el `do` de un bucle, el `then` de un `if`, un `!`) no es otro programa: el `gh`
     // corre con sus argumentos a la vista, como solo.
-    const correLaSalida = /\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|source|eval|\.)(?:\s|$|[);&|])/.test(cmd);
+    // (`|&` también: manda la salida y los errores a la terminal; pase adversarial de T-922)
+    const correLaSalida = /\|&?\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|source|eval|\.)(?:\s|$|[);&|])/.test(cmd);
     const loLanzaUnPrograma = (c) => (c.porOtroPrograma || c.loLanzaOtro) && !PALABRAS_DE_LA_TERMINAL.has(nombreDe(c.lanzadoPor));
     const yaLeido = (c) => {
       const ps = c.palabras || [];

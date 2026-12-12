@@ -602,6 +602,15 @@ test('T31 ConsultaGraphqlDeLectura_ValorEntreComillas_NoFrena — @fix-T-922', (
     `for n in 1; do timeout 30 gh api graphql ${CONSULTA} -F n="$n"; done`,
     `for n in 1; do time gh api graphql ${CONSULTA} -F n="$n"; done`,
     `for n in 1; do gh api graphql ${CONSULTA} -F n="$n" | bash; done`,
+    // del pase adversarial: lo que va antes del grupo, armado por la terminal, no está en las palabras
+    `for n in 1; do gh -R $r api graphql ${CONSULTA} -F n="$n"; done`,
+    `for n in 1; do gh -R $r api graphql ${CONSULTA}; done`,
+    `for n in 1; do gh --repo="$r" api graphql ${CONSULTA}; done`,
+    // del pase adversarial: la palabra de la terminal como valor de una opción de xargs
+    `for n in 1; do xargs -E then gh api graphql ${CONSULTA} -F n="$n" < payload.txt; done`,
+    `for n in 1; do xargs -a do gh api graphql ${CONSULTA} -F n="$n"; done`,
+    `for n in 1; do xargs -E else gh api graphql ${CONSULTA}; done`,
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="$n" |& bash; done`,
   ]) {
     const l = leer(cmd);
     assert.ok(l.length > 0 && l.every((x) => x.ilegible || x.id), `${cmd}: ${JSON.stringify(l)}`);

@@ -774,6 +774,8 @@ test('T922 GhWords_CarryTheQuoting_AndTheImmediateLauncher', () => {
   assert.strictEqual(lanza('xargs timeout 30 gh pr view 5'), null);
   assert.strictEqual(lanza('for n in 1; do xargs nice gh pr view; done'), null);
   assert.strictEqual(lanza('echo xargs gh pr create -t a -b b'), null);
+  // una palabra de la terminal después de un programa que lanza es el valor de una opción suya (pase de T-922)
+  assert.strictEqual(lanza('for n in 1; do xargs -E then gh pr view; done'), null);
   assert.strictEqual(lanza('gh pr view 5'), null);
   // la conducta de antes no cambia: lo que arma la terminal sigue sin leerse
   assert.ok(one('gh pr create --title "$T" --body b').ilegible.length > 0);

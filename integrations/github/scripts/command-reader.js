@@ -673,6 +673,9 @@ function lanzadorInmediato(seg, i, donde) {
     const t = String(f.texto);
     const base = path.basename(t).toLowerCase();
     if (LANZADORES.has(base)) {
+      // una palabra de la terminal sólo cuenta al principio de la cadena: después de un programa que lanza puede ser el
+      // valor de una opción suya (`xargs -E then gh`: el `then` es el fin de la entrada de xargs, que corre al gh)
+      if (AGRUPADORES.has(base) && queLanzan > 0) return null;
       inmediato = t;
       if (!AGRUPADORES.has(base)) queLanzan += 1;
       continue;
