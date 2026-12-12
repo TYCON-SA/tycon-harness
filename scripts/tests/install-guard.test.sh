@@ -1741,6 +1741,16 @@ rc_ref="$(chk34 refresh lib/repos-root.js)"; rc="$(chk34)"
 if [ "$rc_ref" = 0 ] && [ "$rc" = 0 ] && cmp -s "$COPIA34" "$COMP34" && grep -q "\"reviewed\": \"$(git hash-object "$COMP34")\"" "$LAB34/$GL34/sources.json"; then
   ok "T34g · «refresh»: la copia pasa a ser la compartida, se anota, y queda en verde"
 else no "T34g · refresh: rc=$rc_ref, después rc=$rc"; fi
+# lo que el freno empieza a usar y sólo exporta la compartida (U1c: leerComando): instalado, el freno lo llamaría y no
+# estaría. Frena aunque la copia no tenga esa pieza
+cp "$ORIG34" "$COMP34"; cp "$ORIG34" "$COPIA34"; node "$LAB34/scripts/production/guard-libs-check.js" --repo "$LAB34" keep lib/repos-root.js >/dev/null 2>&1
+node -e 'const f=require("fs"),p=process.argv[1];f.writeFileSync(p,f.readFileSync(p,"utf8").replace(/module\.exports\s*=\s*\{/,"function soloEnLaCompartida() { return 1; }\nmodule.exports = { soloEnLaCompartida,"))' "$COMP34"
+GUARD34="$LAB34/scripts/hooks/prod-access-guard.js"; cp "$GUARD34" "$TMP/guard-34.js"
+printf '\nvoid require("../lib/repos-root.js").soloEnLaCompartida;\n' >> "$GUARD34"
+rc="$(chk34)"
+if [ "$rc" = 1 ] && grep -q "soloEnLaCompartida (sólo lo exporta la compartida)" "$TMP/chk34"; then ok "T34i · el freno usa algo que sólo exporta la compartida: frena y lo nombra"
+else no "T34i · uso de algo que sólo exporta la compartida: rc=$rc — $(tr '\n' ' ' < "$TMP/chk34" | cut -c1-300)"; fi
+cp "$TMP/guard-34.js" "$GUARD34"; cp "$ORIG34" "$COMP34"
 # un archivo en la carpeta de la copia que sources.json no declara: frena nombrándolo
 printf '// suelto\n' > "$LAB34/$GL34/lib/suelto.js"
 rc="$(chk34)"

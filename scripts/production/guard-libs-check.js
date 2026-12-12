@@ -142,7 +142,8 @@ function compare(copyText, sourceText, outside) {
         if (es.get(name) === value) continue;
         (usedFromOutside(outside, name) ? inUse : notInUse).push(`${name} (${es.has(name) ? 'se exporta distinto' : 'la compartida ya no lo exporta'})`);
       }
-      for (const name of es.keys()) if (!ec.has(name)) notInUse.push(`${name} (sólo lo exporta la compartida)`);
+      // lo que el freno empieza a usar y sólo exporta la compartida: instalado, el freno lo llamaría y no estaría (U1c)
+      for (const name of es.keys()) if (!ec.has(name)) (usedFromOutside(outside, name) ? inUse : notInUse).push(`${name} (sólo lo exporta la compartida)`);
       continue;
     }
     const q = byKeyS.get(p.key);

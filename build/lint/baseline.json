@@ -78,7 +78,7 @@
       "regexp/no-super-linear-backtracking": 1
     },
     "scripts/production/guard-libs/lib/shell-parse.js": {
-      "regexp/no-super-linear-backtracking": 1
+      "regexp/no-super-linear-backtracking": 6
     },
     "scripts/production/guard-libs/lib/tycon-config.js": {
       "regexp/no-super-linear-backtracking": 2

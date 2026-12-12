@@ -130,6 +130,19 @@
     {"fichas": ["U1c"], "que": "sudo y env pasan asignaciones al programa: no son el programa", "cmd": "sudo -E A=b az repos pr create; env C=\"d e\" npm test", "corre": ["az", "npm"], "noCorre": ["A=b", "C=d e"], "asignaciones": {"az": [{"nombre": "A", "valor": "b"}], "npm": [{"nombre": "C", "valor": "\"d e\""}]}},
     {"fichas": ["U1c"], "que": "env --split-string= parte el texto en el programa y sus palabras", "cmd": "env --split-string=\"glab mr create --fill\"", "corre": ["glab"], "palabras": {"glab": ["glab", "mr", "create", "--fill"]}},
     {"fichas": ["U1c"], "que": "env -S pegado parte el texto", "cmd": "env -S\"glab mr create\"", "corre": ["glab"], "palabras": {"glab": ["glab", "mr", "create"]}},
-    {"fichas": ["U1c"], "que": "env -iS con el texto aparte; con un texto que no se sabe, duda", "cmd": "env -iS \"glab mr create\" --fill; env -S \"$CMD\"", "corre": ["glab"], "noCorre": ["glab mr create"], "palabras": {"glab": ["glab", "mr", "create", "--fill"]}, "duda": true}
+    {"fichas": ["U1c"], "que": "env -iS con el texto aparte; con un texto que no se sabe, duda", "cmd": "env -iS \"glab mr create\" --fill; env -S \"$CMD\"", "corre": ["glab"], "noCorre": ["glab mr create"], "palabras": {"glab": ["glab", "mr", "create", "--fill"]}, "duda": true},
+    {"fichas": ["U1c"], "que": "un grupo redirigido escribe lo que imprimen los de adentro", "cmd": "{ echo 'sqlcmd -S prod'; echo b; } > /tmp/x.sh; bash /tmp/x.sh", "escritoYCorrido": ["/tmp/x.sh"], "textoEscrito": {"/tmp/x.sh": "sqlcmd -S prod\nb"}},
+    {"fichas": ["U1c"], "que": "un subshell redirigido también", "cmd": "( echo a; printf 'sqlcmd -S prod' ) >> /tmp/x.sh; sh /tmp/x.sh", "escritoYCorrido": ["/tmp/x.sh"], "textoEscrito": {"/tmp/x.sh": "a\nsqlcmd -S prod"}},
+    {"fichas": ["U1c"], "que": "la misma ruta con otras mayúsculas es el mismo archivo (el disco de la Mac no las distingue)", "cmd": "echo x > /tmp/A.sh; bash /tmp/a.sh", "escritoYCorrido": ["/tmp/a.sh"]},
+    {"fichas": ["U1c"], "que": "un comodín en lo que se corre alcanza lo escrito", "cmd": "echo x > /tmp/x.sh; bash /tmp/*.sh", "escritoYCorrido": ["/tmp/*.sh"]},
+    {"fichas": ["U1c"], "que": "un comodín que no alcanza lo escrito no es lo escrito", "cmd": "echo x > /tmp/x.sh; bash /tmp/*.py"},
+    {"fichas": ["U1c"], "que": "una ruta con una sustitución adelante se compara por el resto", "cmd": "echo x > x.sh; bash $(pwd)/x.sh", "escritoYCorrido": ["$(pwd)/x.sh"]},
+    {"fichas": ["U1c"], "que": "lo corrido que no se sabe cuál es puede ser cualquiera de lo escrito antes", "cmd": "echo x > \"$D\"; echo y > /tmp/b.sh; bash \"$E\"", "escritoYCorrido": ["\"$E\"", "\"$E\""], "dudoso": true},
+    {"fichas": ["U1c"], "que": "un destino que no se sabe no es un guion de nombre legible", "cmd": "echo x > \"$NOTAS\" && node scripts/x.js"},
+    {"fichas": ["U1c"], "que": "dos escrituras al mismo guion: las dos pueden ser lo que corre", "cmd": "echo a > /tmp/x.sh; echo b >> /tmp/x.sh; bash /tmp/x.sh", "escritoYCorrido": ["/tmp/x.sh", "/tmp/x.sh"]},
+    {"fichas": ["U1c"], "que": "en un bucle, lo corrido antes de escribirlo corre lo escrito en la vuelta siguiente", "cmd": "for i in 1 2; do bash /tmp/a.sh; echo x > /tmp/a.sh; done", "escritoYCorrido": ["/tmp/a.sh"]},
+    {"fichas": ["U1c"], "que": "el cuerpo de una función corre cuando se la llama, después de lo escrito", "cmd": "f() { bash /tmp/a.sh; }; echo x > /tmp/a.sh; f", "escritoYCorrido": ["/tmp/a.sh"]},
+    {"fichas": ["U1c"], "que": "trap corre su texto al final, después de lo escrito", "cmd": "trap 'bash /tmp/a.sh' EXIT; echo x > /tmp/a.sh", "escritoYCorrido": ["/tmp/a.sh"]},
+    {"fichas": ["U1c"], "que": "un comando de fondo corre al mismo tiempo que lo que escribe el siguiente", "cmd": "bash /tmp/a.sh & echo x > /tmp/a.sh", "escritoYCorrido": ["/tmp/a.sh"]}
   ]
 }
