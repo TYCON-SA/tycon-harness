@@ -608,7 +608,7 @@ function escribirResultado(ruta, obj, { stateDir } = {}) {
  * Lo que anotó el arnés al lanzar el pase de la sesión que junta: `{ de, desde, huella, actual }`. En una corrida del
  * pipeline (`de: 'corrida'`), `desde` es la hora de su lanzamiento (`marker.adversarial.launchedAt`) y no hay huella
  * (manda el sello); en un camino corto firmado (`de: 'camino-corto'`), la hora y la huella de `paseLanzado`, y `actual`,
- * la huella del código de ahora (null si git no contestó). Sin nada anotado, o si no se pudo leer, `de: null`.
+ * la huella del código de ahora (null si git no contestó), o la del lanzamiento si su constancia cubre lo de ahora. Sin nada anotado, o si no se pudo leer, `de: null`.
  */
 function lanzamientoDelPase({ stateDir, sessionId } = {}) {
   const nada = { de: null, desde: NaN, huella: null };
@@ -623,7 +623,12 @@ function lanzamientoDelPase({ stateDir, sessionId } = {}) {
     if (!p) return nada;
     const ab = require('./adhoc-base.js');
     let actual = null;
-    try { const h = ab.huellaDelCarril(a); actual = ab.huellaCompleta(h) ? h : null; } catch (_) { actual = null; }
+    // lo de ahora que la constancia del lanzamiento perdona (un comentario, una prueba, main juntado limpio) es el código
+    // del pase: cuenta como su huella (T-947)
+    try {
+      const h = ab.huellaDelCarril(a);
+      actual = !ab.huellaCompleta(h) ? null : ab.constanciaVigente(p, a, undefined, { huella: h }) ? p.huella : h;
+    } catch (_) { actual = null; }
     return { de: 'camino-corto', desde: Date.parse(p.at), huella: huellaValida(p.huella), actual };
   } catch (_) { return nada; }
 }

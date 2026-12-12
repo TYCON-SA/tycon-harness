@@ -234,8 +234,12 @@ que crear una copia. Nada crea puestos si no se piden.
 ```
 
 - Están **bloqueados** (`git worktree lock`): el barrido del §7 no los toca.
-- Uno está **libre** si está sin rama, sobre main, y sin cambios sin commitear. Uno con rama, o con cambios, lo está
-  usando un trabajo.
+- Uno está **libre** si está sin rama, sobre main, sin cambios sin commitear y sin una toma anotada que no se soltó.
+  Uno con rama, con cambios, o tomado en el registro de puestos lo está usando un trabajo: `coordination.js relaunch`
+  vuelve a tomar el puesto de la sesión que relanza, aunque lo hubiera soltado, porque sigue trabajando en esa carpeta.
+- Si la rama pedida ya está en un puesto, `take` (y `open --slot`) toma ése, salvo que haya otra sesión viva adentro.
+  Una sesión sin proceso (parada con `claude stop`) no cuenta como viva adentro, aunque su transcripción se haya movido
+  hace poco. Para el puesto que ya tiene la rama, una sesión con su proceso vivo ahí cuenta aunque esté quieta esperando.
 - Si el tope sube, se crean los que faltan. Si baja, no se borra ninguno.
 - El clon de `agent-skills` no lleva puestos: su freno de staging mira la ruta literal.
 
@@ -244,6 +248,7 @@ El guion es `scripts/tools/work-slots.js` (node: anda igual en Windows); `tycon-
 ```bash
 node scripts/tools/work-slots.js take --branch <rama>   # toma el primero libre y cambia ahí a la rama; imprime su cd
 node scripts/tools/work-slots.js release                # desde el puesto: lo deja sobre main, libre; la rama queda
+                                                        # (también suelta un puesto que quedó tomado sobre main)
 node scripts/tools/work-slots.js list                   # libres y ocupados, cada uno con su cd
 node scripts/tools/work-slots.js pending-trust          # los que no tienen aprobación a la vista, con su cd
 ```

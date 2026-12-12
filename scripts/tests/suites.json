@@ -6522,6 +6522,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-991: el freno de seguridad frena un heredoc que se cerró antes de tiempo (CMD-C2): el texto trae un renglón igual a la palabra de cierre, la consola correría lo que sigue y el cierre que se quería queda suelto. Un heredoc bien cerrado, dos seguidos con la misma palabra, una cadena <<<, una cuenta con << y un heredoc que alimenta a un shell pasan.",
+      "raiz": "arnes",
+      "ruta": "tests/heredoc-early-close.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el reloj propio del freno de seguridad: con un jq que se queda esperando (y un nieto que deja la salida abierta), el freno frena a su tope en vez de dejar que venza el de la herramienta, que correría el comando sin mirar; un comando común no espera y un tope fuera de rango usa el de fábrica. Salteada en Windows: el jq de mentira no se lanza sin .exe.",
       "raiz": "arnes",
       "ruta": "tests/safety-guard-clock.test.js",
@@ -6543,6 +6549,18 @@
       "__nota": "la firma de controles por rango con la máquina cargada o lenta: el armado de la lista espera lo que le queda al freno de seguridad (menos la reserva para lo que sigue, entre un piso y un techo) y no un plazo fijo; la coordinadora que pasa la firma espera el techo y la oficina el piso; si igual no termina no hay lista, el freno entero niega con un solo motivo (repetir el comando, sin mandar a armar el pedido de nuevo) y no corre el chequeo; la clase de la firma espera sólo lo que le queda al freno, y sin clase a tiempo el freno niega sin pedirle nada al dueño. El guion lento se simula: la prueba no espera ni carga la máquina. Además, con el guion de verdad sobre un repo de juguete: una carpeta que el pedido no cambia se lee una vez y no una por versión (salteada en Windows: el git que cuenta es de bash); y la lista de ganchos le deja a cada freno con reloj propio más tiempo que su reloj.",
       "raiz": "arnes",
       "ruta": "tests/range-list-under-load.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la salida de los guiones de scripts/ llega entera aunque salgan en el acto: 1 MB por un caño que empieza a leer tarde llega entero con salidaEntera(), a un archivo también, y con el caño cerrado por el lector sale sin traza (salteado en Windows); la regla de texto exige salidaEntera() en cada guion de scripts/ que escribe y sale con process.exit() a menos de tres renglones (fuera: las pruebas y scripts/production/).",
+      "raiz": "arnes",
+      "ruta": "tests/script-output.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la tabla de frenos (hook-failure-policy.json) dice el reloj de cada freno de Node que corre con el reloj común (vigilar de gate-clock.js): el tope por defecto de su llamada, en milisegundos. Sólo lee archivos.",
+      "raiz": "arnes",
+      "ruta": "tests/brake-clock-declared.test.js",
       "requiere": []
     },
     {
