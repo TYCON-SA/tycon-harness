@@ -3473,7 +3473,16 @@ function escrituraProtegida(cmd, payload) {
    */
   const RAICES_TEMPORALES = ['/tmp/', '/private/tmp/', '/var/folders/', '/private/var/folders/'];
   const casas = [home, (() => { try { return fs.realpathSync(home); } catch { return null; } })()].filter(Boolean);
+  // Un comando que además crea enlaces, mueve o borra puede cambiar una carpeta del camino por un enlace a un repo o a la
+  // casa después de que el freno la miró (`rm -r lab/repo && ln -s <repo> lab/repo && cp … lab/repo/.tycon/…`): con
+  // uno así, ni la casa de prueba ni el laboratorio cuentan, y el nombre se juzga como en cualquier otro lado.
+  // `cp` con cualquier opción también: `-R` o `-a` copian un enlace como enlace
+  const CAMBIA_CARPETAS = /(?:^|[\s;&|(`{!])(?:[^\s/]*\/)*(?:(?:g?ln|g?mv|g?rm|rmdir|unlink|rsync|install|ditto)(?=\s|$|[;&|)])|g?cp\s+-)/;
+  const cambiaCarpetas = CAMBIA_CARPETAS.test(String(cmd));
   const enCasaDePrueba = (p, cwd) => {
+    if (cambiaCarpetas) return false;
+    // `a/../b` se normaliza como texto antes de mirar, y con un enlace en `a` el shell escribe en otro lado
+    if (/(^|\/)\.\.(\/|$)/.test(String(p))) return false;
     const i = partir(conHome(p), cwd);
     if (!i.ruta.startsWith('/') || !sp.patternIsLiteral(i.dir) || !sp.patternIsLiteral(i.base)) return false;
     const ruta = sp.patternToLiteral(i.ruta);
@@ -3485,7 +3494,68 @@ function escrituraProtegida(cmd, payload) {
     const k = comps.findIndex((c) => CARPETAS_PROTEGIDAS.includes(c.toLowerCase()));
     if (k <= 1) return false;
     const duenia = comps.slice(0, k).join('/');
-    try { fs.lstatSync(path.join(duenia, '.git')); return false; } catch (e) { return e && e.code === 'ENOENT'; }
+    // la carpeta dueña ya existe y no es un enlace: una que el mismo comando crea podría ser un enlace a un repo
+    try { const st = fs.lstatSync(duenia); if (!st.isDirectory() || st.isSymbolicLink()) return false; } catch { return false; }
+    // y su ruta real también es de prueba: un enlace más arriba en el camino (en la carpeta temporal, hacia la casa o un
+    // repo) la llevaría a otro lado
+    let real;
+    try { real = fs.realpathSync(duenia); } catch { return false; }
+    if (!RAICES_TEMPORALES.some((r) => `${real}/`.startsWith(r))) return false;
+    if (casas.some((h) => real === h || real.startsWith(`${h}/`))) return false;
+    try { fs.lstatSync(path.join(real, '.git')); return false; } catch (e) { return e && e.code === 'ENOENT'; }
+  };
+  /**
+   * ¿El nombre cae dentro del laboratorio de un cazador del pase (`hunter-lab.js new`)? Ahí arma su repo de prueba con
+   * un catálogo de juguete en `<carpeta temporal>/tycon-lab.<id>/repo/`. Su `repo/` tiene `.git`, así que la regla de la
+   * casa de prueba no lo cubre. Cuenta sólo una ruta escrita entera (sin comodines ni variables) dentro de una carpeta
+   * `tycon-lab.<id>` hija directa de la carpeta de los laboratorios (`/tmp` donde existe, si no la temporal del sistema,
+   * como `hunter-lab.js raizDeLaboratorios`), que es una carpeta propia (no un enlace) con la marca del laboratorio, sin
+   * `..` en lo escrito, con todas las carpetas del camino ya hechas y sin enlaces, y con un `repo/` sin remotos. Fuera de
+   * esa carpeta, el catálogo sigue frenado. Un comando que además crea enlaces, mueve o borra no cuenta
+   * (`CAMBIA_CARPETAS`): el cazador hace eso en un comando aparte.
+   */
+  const MARCA_DEL_LABORATORIO = '.tycon-lab.json';
+  const NOMBRE_DEL_LABORATORIO = /^tycon-lab\.[A-Za-z0-9_-]+$/;
+  const realOnada = (r) => { try { return fs.realpathSync(r); } catch { return null; } };
+  const raicesDeLaboratorios = [...new Set([os.tmpdir(), realOnada(os.tmpdir()), ...(process.platform !== 'win32' ? ['/tmp', realOnada('/tmp')] : [])]
+    .filter(Boolean).map((r) => sp.sinBarrasFinales(r.replace(/\\/g, '/'))))];
+  const enLaboratorioDelPase = (p, cwd) => {
+    if (cambiaCarpetas) return false;
+    // `a/../b` se normaliza como texto antes de mirar, y con un enlace en `a` el shell escribe en otro lado
+    if (/(^|\/)\.\.(\/|$)/.test(String(p))) return false;
+    const i = partir(conHome(p), cwd);
+    if (!i.ruta.startsWith('/') || !sp.patternIsLiteral(i.dir) || !sp.patternIsLiteral(i.base)) return false;
+    const ruta = sp.patternToLiteral(i.ruta);
+    if (!/^[\w/.@+-]+$/.test(ruta) || !/^[\w/.@+~-]+$/.test(String(p))) return false;
+    const raiz = raicesDeLaboratorios.find((r) => ruta.startsWith(`${r}/`));
+    if (!raiz) return false;
+    const resto = ruta.slice(raiz.length + 1).split('/');
+    if (resto.length < 2 || !NOMBRE_DEL_LABORATORIO.test(resto[0]) || resto.includes('..')) return false;
+    const lab = `${raiz}/${resto[0]}`;
+    try {
+      const st = fs.lstatSync(lab);
+      if (!st.isDirectory() || st.isSymbolicLink()) return false;
+      if (typeof process.getuid === 'function' && st.uid !== process.getuid()) return false;
+      if (!fs.lstatSync(path.join(lab, MARCA_DEL_LABORATORIO)).isFile()) return false;
+      if (JSON.parse(fs.readFileSync(path.join(lab, MARCA_DEL_LABORATORIO), 'utf8')).lab !== resto[0]) return false;
+    } catch { return false; }
+    // ningún enlace en el camino: cada carpeta, desde el laboratorio hasta la del nombre, ya existe y es una carpeta (una
+    // que el mismo comando crearía podría ser un enlace); el nombre, si existe, es un archivo
+    let camino = lab;
+    for (const [k, c] of resto.slice(1).entries()) {
+      camino = `${camino}/${c}`;
+      const ultimo = k === resto.length - 2;
+      try {
+        const st = fs.lstatSync(camino);
+        if (st.isSymbolicLink() || (ultimo ? st.isDirectory() : !st.isDirectory())) return false;
+      } catch (e) { if (!(ultimo && e && e.code === 'ENOENT')) return false; }
+    }
+    // el repo del laboratorio no tiene remotos (hunter-lab.js rechaza uno con remoto): un repo de verdad no pasa por acá
+    try {
+      // las secciones de git no distinguen mayúsculas, y un `[include]` puede traer un remoto de otro archivo
+      if (/^\s*\[\s*(?:remote|include|includeif)\b/im.test(fs.readFileSync(path.join(lab, 'repo', '.git', 'config'), 'utf8'))) return false;
+    } catch (e) { if (!(e && e.code === 'ENOENT')) return false; }
+    return true;
   };
   /**
    * El veredicto sobre UN nombre expandido: `archivo` (el catálogo, el índice o la memoria), `carpeta` (una de las dos
@@ -3493,7 +3563,7 @@ function escrituraProtegida(cmd, payload) {
    * `alcance` dice si está en alcance protegido (AC 2) y `literal` si no tiene comodines.
    */
   const veredicto = (p, cwd, indecidible) => {
-    if (!indecidible && enCasaDePrueba(p, cwd)) return null;
+    if (!indecidible && (enCasaDePrueba(p, cwd) || enLaboratorioDelPase(p, cwd))) return null;
     const i = partir(conHome(p), cwd);
     const baseTxt = sp.patternToLiteral(i.base);
     // ningún nombre protegido tiene blancos: un argumento con blancos es un programa o un mensaje, no un nombre
@@ -3630,7 +3700,7 @@ function escrituraProtegida(cmd, payload) {
       if (v.tipo === 'carpeta-indecidible' && BORRAN_O_MUEVEN.has(prog)) return motivoIndecidible(raw, r.reason);
     }
     for (const p of r.patterns) {
-      if (enCasaDePrueba(p, cwd)) continue;
+      if (enCasaDePrueba(p, cwd) || enLaboratorioDelPase(p, cwd)) continue;
       const texto = sp.patternToLiteral(p);
       const m = MENCION_PROTEGIDA.exec(texto);
       // el programa de python o node que sólo lee lo que nombra (sin abrir para escribir, borrar, mover ni correr otra
