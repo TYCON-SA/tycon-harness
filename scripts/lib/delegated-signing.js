@@ -192,13 +192,25 @@ function delegaSinVentana({ firma, sesion, destino, home, estado, env, arnes, pe
   const suya = propia ? storyDe(destino) : null;
   if (suya === undefined) return no('no pude leer el marcador de la sesión destino');
   if (propia && suya === propia) return no('la sesión destino trabaja la misma story que la ejecución abierta de la sesión del pedido');
-  // volver al modo autónomo: con el tope de retomas de esa historia hecho, la decide una persona (T-955)
+  // el marcador de la sesión destino: null si no hay, undefined si no se lee
+  const marcadorDe = (sid) => { try { return JSON.parse(fs.readFileSync(path.join(estado, 'active', `${safeSid(sid)}.json`), 'utf8')); } catch (e) { return e.code === 'ENOENT' ? null : undefined; } };
+  // volver al modo autónomo: con el tope de retomas de esa historia hecho, la decide una persona
   if (firma === 'autonomy-resume') {
-    // sin marcador no hay detención que retomar (el guion la niega); el marcador ilegible lo decide una persona
-    const historia = suya !== null ? suya : storyDe(destino);
-    if (historia === undefined) return no('no pude leer el marcador de la sesión detenida: volver al modo autónomo lo decide una persona');
-    const tope = historia ? topeDeRetomas({ estado, historia }) : null;
-    if (tope) return no(tope);
+    // sin marcador no hay detención que retomar (el guion la niega); el marcador ilegible o sin historia lo decide una persona
+    const m = marcadorDe(destino);
+    if (m === undefined) return no('no pude leer el marcador de la sesión detenida: volver al modo autónomo lo decide una persona');
+    if (m) {
+      const id = require(path.join(PIPELINE_LIB, 'autonomy-decision.js')).identidadDeLaCorrida(m, destino);
+      if (!id.historia) return no('no sé la historia de la sesión detenida: volver al modo autónomo lo decide una persona');
+      const tope = topeDeRetomas({ estado, id });
+      if (tope) return no(tope);
+    }
+  }
+  // una ejecución detenida la cierra una persona: cerrarla como perdida sin ella saltearía el tope de retomas
+  if (firma === 'lost-run' || firma === 'lost-run:particion') {
+    const m = marcadorDe(destino);
+    if (m === undefined) return no('no pude leer el marcador de la sesión: cerrarla lo decide una persona');
+    if (m && m.needs_human === true) return no('la ejecución está detenida: una ejecución detenida la cierra una persona');
   }
   return { ok: true, maquina: fp.huella };
 }
@@ -256,7 +268,7 @@ function cli(argv) {
     }
     if (!rw.hasTty()) { console.error('🔒 confirm-designation --terminal pide la terminal del dueño (/dev/tty).'); return 2; }
     console.error(`La sesión designada es la «${d.rol}» (${d.sesion}), desde ${d.ts}, ${d.cita ? `con la frase: «${d.cita}»` : 'por click'}.`);
-    console.error('Con esto, esa sesión firma sin ventana, en las otras sesiones, las firmas que el perfil del equipo delega (approvals.delegated_signing) y las cuatro que firma de fábrica (eximir de la comparación con main a un comando que la historia modifica, cerrar o rearmar una ejecución perdida, liberar el freno que sigue a una mirada fallida de lo que escribió un comando y volver al modo autónomo una ejecución detenida), sólo en las máquinas que nombra; las demás, y las de approvals.owner_only, las firmás vos.');
+    console.error('Con esto, esa sesión firma sin ventana, en las otras sesiones, las firmas que el perfil del equipo delega (approvals.delegated_signing) y las cuatro que firma de fábrica (eximir de la comparación con main a un comando que la historia modifica, cerrar o rearmar una ejecución perdida, liberar el freno que sigue a una mirada fallida de lo que escribió un comando y volver al modo autónomo una ejecución detenida, hasta 2 veces por historia), sólo en las máquinas que nombra; las demás, y las de approvals.owner_only, las firmás vos.');
     if (!rw.confirmarFrase()) { console.error('No coincide: no se confirmó nada.'); return 1; }
     appendGatesLine(p, confirmationRecord(d, new Date().toISOString()));
     console.error('✅ designación confirmada.');
@@ -275,10 +287,11 @@ const callarSinCoordinadora = (r) => !!(r && !r.ok && r.deFabrica);
  * Por qué la coordinadora ya no puede volver al modo autónomo la ejecución de `historia` (el tope de retomas por
  * delegación hecho, o el registro ilegible), o null si todavía puede (T-955).
  */
-function topeDeRetomas({ estado, historia }) {
+function topeDeRetomas({ estado, historia, id }) {
   let ad;
   try { ad = require(path.join(PIPELINE_LIB, 'autonomy-decision.js')); } catch (e) { return `no pude cargar el tope de retomas (${e.message}): la decide una persona`; }
-  const r = ad.retomasDelegadas(estado, historia);
+  if (id && id.historia) historia = id.historia;
+  const r = ad.retomasDelegadas(estado, id || historia);
   if (r.ilegible) return `no pude contar las retomas de la historia ${historia} (${r.ilegible}): la decide una persona`;
   if (r.n >= ad.TOPE_RETOMAS_DELEGADAS) return `la coordinadora ya retomó ${r.n} veces la historia ${historia} (el tope es ${ad.TOPE_RETOMAS_DELEGADAS}): la decide una persona`;
   return null;

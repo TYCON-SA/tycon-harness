@@ -145,7 +145,7 @@ function cmdSet(payloadJson) {
     const copia = path.join(STATE_DIR, 'replaced', `${estado.SID}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
     fs.mkdirSync(path.dirname(copia), { recursive: true });
     fs.writeFileSync(copia, JSON.stringify(existing, null, 2) + '\n', 'utf8');
-    appendLog('gates.log', { name: 'marker-renumber', from: existing.storyId, to: payload.storyId, copy: copia });
+    appendLog('gates.log', { name: 'marker-renumber', from: existing.storyId, to: payload.storyId, copy: copia, repoComun: require('./autonomy-decision.js').claveDelRepo(existing.repoPath) });
     console.error(`marker.js set: la corrida de la story ${existing.storyId} sigue como ${payload.storyId}, con sus pasos, controles y ediciones. La copia del marcador anterior quedó en ${copia}`);
     existing = { ...existing, storyId: payload.storyId };
   }
