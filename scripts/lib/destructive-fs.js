@@ -49,16 +49,16 @@ const path = require('path');
 const { leerComando } = require(path.join(__dirname, 'shell-parse.js'));
 
 const ORDEN = ['FS-C1', 'FS-C2', 'FS-C3', 'FS-C4', 'FS-C5'];
-// los programas que no corren sus palabras ni su entrada como comandos: un `rm` entre ellas es texto. `git` sólo con uno de
-// los subcomandos de GIT_CONFIABLES (`git bisect run`, `git submodule foreach` o un alias sí corren lo que siguen).
-const CONFIABLES = new Set(['echo', 'printf', 'print', 'git', 'grep', 'egrep', 'fgrep', 'zgrep', 'rg', 'ag', 'ack', 'man',
-  'which', 'whereis', 'type', 'apropos', 'tldr', 'info', 'cat', 'less', 'more', 'head', 'tail', 'ls', 'wc', 'sort', 'uniq',
-  'cut', 'tr', 'jq', 'yq', 'test', '[', 'cd', 'pwd', 'true', 'false', ':', 'mkdir', 'touch', 'cp', 'mv', 'ln', 'rm', 'chmod',
-  'chown', 'tee', 'diff', 'date', 'basename', 'dirname', 'realpath', 'readlink', 'stat', 'file', 'du', 'df', 'sleep']);
-const GIT_CONFIABLES = new Set(['rm', 'commit', 'grep', 'log', 'show', 'diff', 'status', 'add', 'mv', 'tag', 'notes', 'push',
-  'pull', 'fetch', 'checkout', 'switch', 'branch', 'merge', 'restore', 'reset', 'stash', 'clone', 'init', 'remote',
-  'rev-parse', 'ls-files', 'blame', 'describe', 'cherry-pick', 'revert', 'worktree', 'shortlog', 'reflog', 'rev-list',
-  'cat-file', 'apply']);
+// los programas que no corren sus palabras ni su entrada como comandos, ni tienen una opción que lo haga (`man -P`,
+// `rg --pre`, `sort --compress-program`, `less` con LESSOPEN no están): un `rm` entre sus palabras es texto. `git` sólo
+// con uno de los subcomandos de GIT_CONFIABLES (`git grep -O`, `git bisect run`, `git submodule foreach`, `git clone
+// --upload-pack` o un alias sí corren lo que siguen) y sin `-c` ni `--config-env`, que pueden poner un comando.
+const CONFIABLES = new Set(['echo', 'printf', 'print', 'cat', 'ls', 'cd', 'pwd', 'true', 'false', ':', 'mkdir', 'touch',
+  'cp', 'mv', 'ln', 'rm', 'chmod', 'chown', 'wc', 'head', 'tail', 'cut', 'tr', 'uniq', 'basename', 'dirname', 'date',
+  'sleep', 'test', '[', 'grep', 'egrep', 'fgrep', 'jq', 'tee', 'git']);
+const GIT_CONFIABLES = new Set(['rm', 'commit', 'add', 'status', 'log', 'show', 'diff', 'mv', 'tag', 'notes', 'branch',
+  'checkout', 'switch', 'restore', 'reset', 'stash', 'rev-parse', 'ls-files', 'blame', 'describe', 'shortlog', 'reflog',
+  'rev-list']);
 // las opciones de git que llevan su valor aparte, antes del subcomando
 const GIT_OPCION_CON_VALOR = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--config-env']);
 
@@ -84,11 +84,24 @@ function subcomandoDeGit(palabras) {
   return null;
 }
 
-/** ¿El lector puede dar fe de este comando? Un programa que no corre sus palabras ni su entrada. */
+/**
+ * ¿El lector puede dar fe de este comando? Un programa que no corre sus palabras ni su entrada, sin asignaciones delante
+ * (`PAGER=…`, `GIT_EDITOR=…`, `LESSOPEN=…` ponen un comando que el programa corre).
+ */
 function confiable(k) {
   const prog = typeof k.programa === 'string' ? k.programa.replace(/^.*\//, '') : null;
   if (!prog || !CONFIABLES.has(prog)) return false;
-  if (prog === 'git') return GIT_CONFIABLES.has(subcomandoDeGit(Array.isArray(k.palabras) ? k.palabras : []));
+  if (Array.isArray(k.asignaciones) && k.asignaciones.length) return false;
+  if (prog === 'git') {
+    const palabras = Array.isArray(k.palabras) ? k.palabras : [];
+    const sub = subcomandoDeGit(palabras);
+    const iSub = palabras.indexOf(sub);
+    // antes del subcomando: ni `-c`, ni `--config-env`, ni una palabra que no se sabe
+    if (iSub < 0 || palabras.slice(1, iSub).some((w) => typeof w !== 'string' || /^(-c|--config-env)/.test(w))) return false;
+    // `git grep -O<programa>` abre lo encontrado con ese programa
+    if (sub === 'grep') return !palabras.slice(iSub + 1).some((w) => typeof w !== 'string' || /^(-O|--open-files-in-pager)/.test(w));
+    return GIT_CONFIABLES.has(sub);
+  }
   return true;
 }
 

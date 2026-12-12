@@ -108,7 +108,7 @@ test('un lanzador que el lector no sigue: el rm que lanza se mira igual que ante
     assert.equal(ahora(cmd), regla, `el nuevo: ${JSON.stringify(cmd)}`);
   }
   // …y los que sólo nombran sus palabras no corren el rm (falla vieja: el de antes los frenaba)
-  for (const cmd of ['echo rm -rf .', 'grep rm -r .', 'git grep rm -rf .', 'man rm -rf /']) {
+  for (const cmd of ['echo rm -rf .', 'grep rm -r .', 'git grep rm -rf .']) {
     assert.notEqual(antes(cmd), null, `el de antes lo frenaba: ${JSON.stringify(cmd)}`);
     assert.equal(ahora(cmd), null, `el nuevo lo deja pasar: ${JSON.stringify(cmd)}`);
   }
@@ -129,6 +129,18 @@ test('lo que el lector no entiende entero lo decide el freno de antes (revisión
   ]) {
     assert.equal(antes(cmd), regla, `el de antes: ${JSON.stringify(cmd)}`);
     assert.equal(ahora(cmd), regla, `el nuevo: ${JSON.stringify(cmd)}`);
+  }
+});
+
+test('un programa que puede correr texto por una opción o una variable no es de fiar (revisión de Fable de U1c)', () => {
+  // la opción o la variable lleva un comando que corre: las expresiones de ANTES lo frenan por la palabra suelta, y el nuevo igual
+  for (const cmd of [
+    'man -P "x; rm -rf . " ls', 'git -c core.fsmonitor="x; rm -rf / " status', 'PAGER="x; rm -rf . " git log',
+    'rg --pre "x; chmod 777 y" z', 'git grep -O"x; rm -rf . " z', 'sort --compress-program="x; rm -rf . " f',
+    'GIT_EDITOR="x; rm -rf ~ " git commit', 'git -c alias.x="!x; rm -rf / " x', 'git -C r -c core.pager="x; rm -rf . " log',
+  ]) {
+    assert.notEqual(antes(cmd), null, `el de antes lo frenaba: ${JSON.stringify(cmd)}`);
+    assert.equal(ahora(cmd), antes(cmd), `el nuevo igual: ${JSON.stringify(cmd)}`);
   }
 });
 
