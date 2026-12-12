@@ -49,7 +49,7 @@ const OTRA = 'sesion-ajena-71900';
 // Variables de quien corre la suite que cambian un veredicto: fuera, siempre.
 const DEL_ENTORNO = ['TYCON_NO_DEEP_REVIEW', 'DOD_BYPASS', 'TYCON_5B_EARLY', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID',
   'CLAUDE_CODE_SESSION_ID', 'TYCON_DEEP_REVIEW_DENSE_LINES', 'STOP_AUTONOMY', 'TYCON_PROFILE', 'TCG', 'TYCON_GUIDES_DIR',
-  'TYCON_CLOCKIFY', 'TYCON_STATE_DIR', 'NODE_TEST_CONTEXT'];
+  'TYCON_CLOCKIFY', 'TYCON_STATE_DIR', 'NODE_TEST_CONTEXT', 'TYCON_HUNTERS_WINDOW'];
 
 function entorno(home, sid, extra) {
   const env = { ...process.env };
@@ -548,6 +548,20 @@ test('T14 Gate_SnapshotUnchangedWithoutKey — sin clave igual a la foto; con la
       assert.deepStrictEqual(correrFoto(con, c).salida, esperado.salida, `${c.nombre}: con ${v}, idéntica`);
     }
   }
+});
+
+test('Gate_VentanaDeCazadores (T-840) — el portón pasa TYCON_HUNTERS_WINDOW al pase; un valor malo cae a 4 y lo dice', () => {
+  const pesada = CASOS_FOTO.find((c) => c.nombre === 'pesada-always');
+  const con = (v) => correrFoto(casa(), { ...pesada, env: { TYCON_HUNTERS_WINDOW: v } });
+  const dos = con('2');
+  assert.strictEqual(dos.status, 0, dos.stderr);
+  assert.strictEqual(dos.salida.hunters_window, 2);
+  assert.strictEqual(dos.salida.hunters_window_problem, undefined);
+  const malo = con('9');
+  assert.strictEqual(malo.salida.hunters_window, 4);
+  assert.match(malo.salida.hunters_window_problem, /TYCON_HUNTERS_WINDOW tiene que ser un entero de 1 a 6 \(es "9"\)/);
+  assert.match(malo.stderr, /deep-review-gate: TYCON_HUNTERS_WINDOW tiene que ser un entero de 1 a 6/, 'y lo dice en la consola');
+  assert.doesNotMatch(dos.stderr, /TYCON_HUNTERS_WINDOW/);
 });
 
 // ------------------------------------------------------------------ T16 (el guion real bajo el otro corredor)

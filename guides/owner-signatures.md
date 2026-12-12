@@ -23,7 +23,7 @@ productos, y en cualquier máquina, sin lista de máquinas.
   firmante «arnés (firma de trámite)», quién la pidió, para qué sesión y qué se firmó. En la consola de la sesión queda un
   aviso de una línea. La carpeta del estado y el registro siguen protegidos: el agente no los escribe.
 - **Lo que la CI revisa con tu cuadro no sale solo.** Con la regla del cuadro en freno, una firma cuya constancia la CI
-  pide con tu cuadro (refirmar los controles tras traer main, un cambio de control, una exención) no la da el arnés ni la
+  pide con tu cuadro (un cambio de control, una exención) no la da el arnés ni la
   coordinadora por delegación, aunque el perfil la liste: saldría sin cuadro y el pedido no entraría. Te llega su cuadro,
   y con tu click la constancia del pedido que había salido sin él se reescribe en el mismo archivo.
 - **Las listas se cambian sólo en el perfil del equipo**, con un pedido a ese repo. Una organización que quiere devolverle
@@ -80,9 +80,9 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | `save` | 1 · rutina | dev y mantenimiento | guardar: commit, push y pull requests, si ningún commit toca algo de lo sensible | `save` |
 | `browser-test:prepare` | 1 · rutina | dev y mantenimiento | preparar la prueba con navegador | `browser-test` |
 | `adhoc-lane` | 1 · rutina | dev y mantenimiento | abrir un arreglo rápido sin historia, dentro del cupo | `adhoc-lane` |
-| `adhoc-lane:ci-rojo` | 1 · rutina | dev y mantenimiento | abrir el arreglo de un rojo de CI de un pull request abierto, sin plan ni revisores (hasta 3 archivos, pruebas incluidas; antes de guardar corren los controles de CI en local y las pruebas tocadas) | `adhoc-lane:ci-rojo` |
+| `adhoc-lane:ci-rojo` | 1 · rutina | dev y mantenimiento | abrir el arreglo de un rojo de CI de un pull request abierto, sin plan ni revisores (hasta 3 archivos, pruebas incluidas; antes de guardar corren los controles de CI en local y las pruebas tocadas; el de su propio pull request lo abre la sesión sin firma, y esta firma se pide sólo para otra sesión) | `adhoc-lane:ci-rojo` |
 | `compare-waiver` | 1 · rutina | dev y mantenimiento | eximir de la comparación con main a un comando que la historia modifica (la firma la coordinadora designada por defecto; el perfil la vuelve sólo del dueño con approvals.owner_only) | `compare-waiver` |
-| `refresh-after-main` | 1 · rutina | sólo mantenimiento | refirmar los controles tras traer main, sin cambio propio | `refresh-after-main` |
+| `refresh-after-main` | 1 · rutina | sólo mantenimiento | refirmar los controles tras traer main, sin cambio propio (ya no se pide: el guion comprueba que es lo que el dueño firmó más lo que trajo main, dice que no hace falta, y la revisión lo acepta con esa constancia) | `refresh-after-main` |
 | `lost-run:particion` | 1 · rutina | dev y mantenimiento | cerrar una ejecución perdida que la partición de su historia en tandas dejó sin objeto (la firma la coordinadora designada por defecto) | `lost-run:particion` |
 | `extra-round` | 2 · excepción | dev y mantenimiento | una vuelta más de revisores pasado el tope: la firma el dueño, con su click o su terminal; no es trámite ni la firma la coordinadora | `extra-round` |
 | `save:sensible` | 2 · excepción | dev y mantenimiento | guardar cuando un commit toca algo de lo sensible | `save` |
@@ -376,7 +376,10 @@ Lo que tiene que cumplir esa aprobación:
   cambia en el comportamiento del control (qué deja de frenar, qué empieza a frenar), por qué y el riesgo concreto de ese
   cambio. Lo escribe la sesión que hizo el cambio, en sus commits, con tres renglones: `Cambia-control: …`,
   `Por-que: …` y `Riesgo: …`. El freno los lee de los mismos commits que firma, y su texto entra en el código del sello:
-  si la explicación cambia, tu click ya no vale. Si el cambio no explica nada, el cuadro lo dice («el cambio no explica
+  si la explicación cambia, tu click ya no vale. La firma con la lista de archivos y sin base (la que pide el banco de
+  la base) los lee de los commits de la rama, desde donde salió de main, sin los que trajo al mezclar main. Y antes de
+  darte el cuadro, el freno compara esa lista con la punta del pedido: si no coinciden, no hay cuadro, y la sesión pide
+  el comando de nuevo (T-976). Antes, el guion la negaba recién después de tu click. Si el cambio no explica nada, el cuadro lo dice («el cambio no explica
   qué hace, por qué ni su riesgo») en vez de rellenar; si falta uno de los tres, dice «el cambio no lo dice». El cuadro
   muestra el estado final: de cada renglón, lo que dice el commit más nuevo que lo declara, en un renglón corto, sin
   nombres de archivo ni códigos de regla. Por eso la sesión reescribe la explicación ENTERA en cada vuelta (lo que el
@@ -501,7 +504,7 @@ Esto no firma en Windows:
   se corta ahí. Por la pestaña no firma; en tu terminal, con `--terminal`, sí.
 
 **El cambio de controles se firma con tu click, por su entrada de node.** En Windows la firma de un cambio de controles
-(y la refirma tras traer main) se pide con `node <arnés instalado>/scripts/ci/run-base-controls-window.js approve …`, con
+se pide con `node <arnés instalado>/scripts/ci/run-base-controls-window.js approve …`, con
 los mismos argumentos que el guion de bash: es el mismo programa, lanzado directo por la consola Bash de Git, así que la
 cadena de procesos llega entera y tu click en el cuadro (o tu «aprobado») la firma como cualquier firma de `marker.js`.
 `run-base-controls.sh pending` ya da ese comando en Windows. Si el agente la pide con el guion de bash, el freno la
@@ -761,8 +764,9 @@ Está en `freno`: las máquinas que firman ya escriben el cuadro. Volver a `avis
 cambia el valor de `MODO`, con su constancia de cambio de control. Ninguna variable, opción ni archivo lo cambia, y cada
 cambio de la biblioteca pide la firma del dueño.
 
-**Las constancias por delegación.** La refirma tras traer main (`refresh-after-main`) y la delegación clásica
-(`via: delegacion`) no son una aprobación del dueño. Van sin cuadro, y el comando lo dice al escribirlas. Con la regla en
+**Las constancias por delegación.** La delegación clásica (`via: delegacion`) y las refirmas viejas tras traer main
+(`refresh-after-main`) no son una aprobación del dueño. La refirma ya no se pide: el guion comprueba que es lo que el
+dueño firmó más lo que trajo `main`, dice que no hace falta, y la revisión lo acepta con esa constancia. Van sin cuadro, y el comando lo dice al escribirlas. Con la regla en
 `freno`, ese pedido no entra: el dueño vuelve a firmar con su cuadro, por su click, su «aprobado», su terminal o la
 ventana.
 
@@ -792,7 +796,7 @@ ventana.
 ## Lo delegado no está protegido
 
 La sesión de la coordinadora es un agente. Si decide aprobar una firma delegada por su cuenta,
-el arnés no lo distingue de un ok del dueño. Por eso a la lista de delegadas sólo va lo de bajo riesgo: aprobar planes y refirmar los controles tras traer `main`. La vuelta extra de
+el arnés no lo distingue de un ok del dueño. Por eso a la lista de delegadas sólo va lo de bajo riesgo: aprobar planes. La vuelta extra de
 revisores no va: pasado el tope, la firma el dueño.
 
 Tocar un freno es sólo del dueño: aprobar un cambio de los controles, los escapes que apagan un freno (salvo los dos de
@@ -969,8 +973,8 @@ quien lo propone. Ni la máquina ni una variable los cambian. Subir el máximo (
 
 Si falta algo, sale la ventana en la pestaña de la designada; si esa pestaña no pide permisos, el dueño lo aprueba ahí
 con un click o un «aprobado» (ver «Aprobar sin terminal»). El guion firma con `via: delegacion`. Un escape es siempre
-de la sesión que lo corre, así que nunca se delega. Refirmar los controles tras traer `main` se delega sólo cuando el
-clasificador comprueba que es eso; si no, es un cambio de control, que es sólo del dueño.
+de la sesión que lo corre, así que nunca se delega. Refirmar los controles tras traer `main` no se firma: si el
+clasificador comprueba que es eso, el guion lo hace solo; si no, es un cambio de control, que es sólo del dueño.
 
 Guardar se autoriza en la ventana de permiso, no con una firma: autorización siempre, firma nunca, y donde tiene
 consecuencias: la persona aprueba el pull request, no cada commit. El commit y el empuje de la rama de trabajo los hace el

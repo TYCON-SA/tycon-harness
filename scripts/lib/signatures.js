@@ -74,10 +74,10 @@ const LEVELS_EN = Object.freeze({
   'adhoc-lane': 'open a quick fix without a story, within the quota',
   'compare-waiver': 'exempt a command the story modifies from the comparison with main (the designated coordinator signs it by default; the profile makes it the owner\'s only with approvals.owner_only)',
   'write-after-release': 'release the brake that follows a failed look at what a command wrote (never the stopped session: the person, or the designated coordinator by default)',
-  'refresh-after-main': 're-sign the controls after pulling main, with no change of your own',
+  'refresh-after-main': 're-sign the controls after pulling main, with no change of your own (no longer asked: the script checks it is what the owner signed plus what main brought, says it is not needed, and the review accepts it with that record)',
   'save:sensible': 'save when a commit touches something sensitive',
   'adhoc-lane:sobre-cupo': 'open a quick fix that goes past the file limit of the short path, though a story is recommended (only implementation files count, not tests or guides)',
-  'adhoc-lane:ci-rojo': 'open the fix of a CI red on an open pull request, with no plan or reviewers (up to 3 implementation files; the failed control and the touched tests run before saving)',
+  'adhoc-lane:ci-rojo': 'open the fix of a CI red on an open pull request, with no plan or reviewers (up to 3 implementation files; the failed control and the touched tests run before saving; the session opens the one of its own pull request with no signature, and this signature is asked only for another session)',
   'adhoc-lane:datos': 'let a quick fix that changes where a piece of data comes from, or who can see it, go through without a story (only the owner\'s click)',
   'adhoc-lane:guardado-ajeno': 'let a save that is not part of a quick fix waiting for its reviewers go through once (a person\'s click or terminal, or the coordinator if the profile delegates it)',
   'autonomy-resume': 'put a run the closing control stopped back into autonomous mode, with the rounds reset (the click or terminal of the person, or the designated coordinator by default)',
@@ -121,9 +121,9 @@ const LEVELS = Object.freeze([
   ['save', 1, AMBOS, 'guardar: commit, push y pull requests, si ningún commit toca algo de lo sensible'],
   ['browser-test:prepare', 1, AMBOS, 'preparar la prueba con navegador'],
   ['adhoc-lane', 1, AMBOS, 'abrir un arreglo rápido sin historia, dentro del cupo'],
-  ['adhoc-lane:ci-rojo', 1, AMBOS, 'abrir el arreglo de un rojo de CI de un pull request abierto, sin plan ni revisores (hasta 3 archivos, pruebas incluidas; antes de guardar corren los controles de CI en local y las pruebas tocadas)'],
+  ['adhoc-lane:ci-rojo', 1, AMBOS, 'abrir el arreglo de un rojo de CI de un pull request abierto, sin plan ni revisores (hasta 3 archivos, pruebas incluidas; antes de guardar corren los controles de CI en local y las pruebas tocadas; el de su propio pull request lo abre la sesión sin firma, y esta firma se pide sólo para otra sesión)'],
   ['compare-waiver', 1, AMBOS, 'eximir de la comparación con main a un comando que la historia modifica (la firma la coordinadora designada por defecto; el perfil la vuelve sólo del dueño con approvals.owner_only)'],
-  ['refresh-after-main', 1, MANT, 'refirmar los controles tras traer main, sin cambio propio'],
+  ['refresh-after-main', 1, MANT, 'refirmar los controles tras traer main, sin cambio propio (ya no se pide: el guion comprueba que es lo que el dueño firmó más lo que trajo main, dice que no hace falta, y la revisión lo acepta con esa constancia)'],
   ['lost-run:particion', 1, AMBOS, 'cerrar una ejecución perdida que la partición de su historia en tandas dejó sin objeto (la firma la coordinadora designada por defecto)'],
   ['extra-round', 2, AMBOS, 'una vuelta más de revisores pasado el tope: la firma el dueño, con su click o su terminal; no es trámite ni la firma la coordinadora'],
   ['save:sensible', 2, AMBOS, 'guardar cuando un commit toca algo de lo sensible'],
@@ -405,8 +405,8 @@ const SIGNATURES = Object.freeze([
     // como el freno de los datos: sólo el click del dueño, en la pestaña que trabaja o en la de la coordinadora vigente, o su
     // terminal; nunca la delegación, un «aprobado» escrito ni la ventana de permiso
     clickDelDueno: true, descripciones: Object.freeze(['La sesión sigue con el arreglo. Pasa el tope de archivos del camino corto: lo elegís vos, en lugar de una historia.', 'No se abre el arreglo, y el trabajo va por una historia.']) },
-  // el arreglo del rojo de CI de un pedido abierto: el dueño en la ventana, su click o su terminal, o la coordinadora si el
-  // perfil lo delega
+  // el arreglo del rojo de CI de un pedido abierto: la sesión del pedido lo abre sin firma; para otra sesión, el dueño en la
+  // ventana, su click o su terminal, o la coordinadora si el perfil lo delega
   { id: CI_ROJO, approves: 'abrir el arreglo de un rojo de CI de un pull request abierto, sin plan ni revisores', command: 'marker.js adhoc set --ci-red <pedido> --check <control> --reason <motivo> --data sin-cambio --file <ruta>', otherSession: 'yes',
     terminal: 'marker.js adhoc set --ci-red <pedido> --check <control> --reason "<motivo>" --data sin-cambio --file <ruta> --terminal --for-session <id>' },
   // dejar pasar el freno de los datos: sólo el click del dueño, en la pestaña que trabaja o en la de la coordinadora vigente
