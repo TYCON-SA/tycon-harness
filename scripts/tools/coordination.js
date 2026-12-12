@@ -3830,14 +3830,18 @@ function turnIsFree({ home, env, now, s, pase }) {
   try { return !require('./heavy-turn.js').extrasInForce({ home, now }).length; } catch (e) { return false; }
 }
 
-// El pase extra vigente de `sid` (heavy-turn.js extraPass), con el piso de espera: `{ ...extra, waitFloor }` o null. No
-// poder mirarlo no lo da: el pase espera como siempre.
+// El pase extra vigente de `sid` (heavy-turn.js extraPass), con el piso de espera: `{ ...extra, waitFloor }` o null; null
+// también si ningún otro pase ni reserva de pase ocupa la máquina (lanza como primero). No poder mirarlo no lo da: el
+// pase espera como siempre.
 function ownExtra(home, env, now, sid) {
   if (!sid) return null;
   try {
     const HT = require('./heavy-turn.js');
     const e = HT.turnView({ home, env, now, sid }).extras.find((x) => x.rel === 'for');
-    return e ? { ...e, waitFloor: HT.passWaitFloor({ home, env }) } : null;
+    if (!e) return null;
+    // sin otro pase ni reserva de pase en la máquina, el extra no hace falta: la sesión lanza como primer pase
+    if (![...HT.passesInUse({ home, env, now }).sids].some((k) => k !== sid)) return null;
+    return { ...e, waitFloor: HT.passWaitFloor({ home, env }) };
   } catch (e) {
     process.stderr.write(`coordination: no pude ver el pase extra de esta sesión (${oneLine(e.message)}): espera como siempre\n`);
     return null;

@@ -375,3 +375,13 @@ test('HTP15 PassLimit_RoundsReportedMemory @T-977 — una máquina de 16 GB que 
   assert.strictEqual(HT.passLimit({ home: m.home, env: {}, arnes: m.arnes, totalMemory: 15.5 * GB }).value, 2);
   assert.strictEqual(TC.sesionesPorMemoria(62.8 * GB), 12);
 });
+
+// 🔴 mutación: mirar la memoria del extra sin ningún otro pase en la máquina (la sesión esperaría por nada).
+test('HTP16 PipelineTurn_ExtraAlone_LaunchesAsFirst @T-977 — si el otro pase ya terminó, el extra no espera por memoria: lanza como primer pase', () => {
+  const m = toy();
+  reservePassFor(m, 's-uma');
+  assert.strictEqual(extraTo(m, 's-otra').ok, true);
+  HT.releaseReserve({ home: m.home, arnes: m.arnes, env: coordEnv });
+  const t = C.adversarialTurn({ home: m.home, arnes: m.arnes, env: { TYCON_SUITE_TURN: '1' }, sessionId: 's-otra', readMemory: memory(25) });
+  assert.ok(!t || !t.waiting_turn, t && t.turn);
+});
