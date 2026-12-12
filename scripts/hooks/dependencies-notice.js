@@ -49,6 +49,8 @@
  * Fail-open total: sin snapshots, o ilegibles, sale mudo. Nunca rompe el arranque de una sesión.
  * Apagado: TYCON_DEPS_NOTICE=0
  */
+// el arranque no espera este aviso: dice lo que dejó la mirada anterior y lanza la de ahora de fondo (scripts/lib/deferred-notice.js)
+if (require.main === module) try { if (require('../lib/deferred-notice.js').deferred({ name: 'dependencies-notice', script: __filename, repeat: true })) return; } catch { /* sin la pieza, en línea */ }
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');

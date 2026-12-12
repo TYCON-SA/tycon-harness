@@ -4137,6 +4137,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-997: los avisos de arranque lentos se miran de fondo; el arranque dice lo que dejó la mirada anterior, con su edad, una sola vez, y no espera la de ahora. Fuera de un gancho, en la salud o apagado, corren en línea como siempre.",
+      "raiz": "arnes",
+      "ruta": "tests/deferred-notice.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-714: el gancho único de los avisos de arranque corre cada aviso en un hilo, entrega lo que terminó al arrancar y el resto con el próximo mensaje, dice lo que falla o vence y no queda colgado; el aplicador y el despliegue de Codex lo ponen con TYCON_STARTUP_DISPATCH=1 y apagado vuelven exactamente a como estaba.",
       "raiz": "arnes",
       "ruta": "tests/startup-notices.test.js",
