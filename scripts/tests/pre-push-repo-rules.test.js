@@ -28,7 +28,13 @@ const SUITES = [
   'scripts/tests/suites-coverage.test.js',
   'skills/tycon-pipeline/scripts/tests/test-skill-contract.js',
   'scripts/tests/site-server.test.js',
+  'skills/tycon-pipeline/scripts/tests/split-contract.test.js',
+  'scripts/tests/first-story.test.js',
+  'scripts/tests/tycon-home.test.js',
+  'scripts/tests/env-switches.test.js',
 ];
+const { CASES, casesInFile } = require(path.join(RAIZ, 'scripts', 'hooks', 'pre-push-repo-rules.js'));
+const TODAS_VERDES = `${SUITES.length} de ${SUITES.length} en verde`;
 const VERDE = 'console.log("todo en orden");\n';
 const ROJA = 'console.log("una línea antes");\nconsole.log("falta registrar scripts/tests/nueva.test.js");\nprocess.exit(1);\n';
 const CUELGA = 'setInterval(() => {}, 1000);\n';
@@ -62,8 +68,8 @@ function laboratorio(t, { suites = Object.fromEntries(SUITES.map((s) => [s, VERD
   git(repo, ['init', '-q', '-b', 'main']);
   if (marca) escribir(repo, 'scripts/install-tycon-hooks.sh', '#!/bin/sh\n');
   escribir(repo, 'README.md', 'un repo de juguete\n');
-  // la suite de la imagen corre con un filtro y tiene que mostrar su caso: su verde de juguete es un T6b que pasa
-  for (const [ruta, contenido] of Object.entries(suites)) escribir(repo, ruta, ruta === 'scripts/tests/site-server.test.js' && contenido === VERDE ? imagenDelSitio([]) : contenido);
+  // una suite de la que corren sólo sus casos tiene que mostrarlos: su verde de juguete son esos casos, que pasan
+  for (const [ruta, contenido] of Object.entries(suites)) escribir(repo, ruta, CASES[ruta] && contenido === VERDE ? casosDeJuguete(CASES[ruta]) : contenido);
   git(repo, ['add', '-A']);
   git(repo, ['commit', '-q', '-m', 'base']);
   git(repo, ['remote', 'add', 'origin', remoto]);
@@ -105,7 +111,7 @@ test('T1 PrePushRules_AllGreen_PushGoes — las cuatro verdes: el empuje sale, e
   assert.strictEqual(r.code, 0, r.err);
   assert.ok(r.ms < 60000, `tardó ${r.ms} ms`);
   assert.strictEqual(git(lab.remoto, ['rev-parse', 'main']), lab.head(), 'el commit no llegó al remoto');
-  assert.match(r.err, /5 de 5 en verde/);
+  assert.ok(r.err.includes(TODAS_VERDES), r.err);
 });
 
 test('T2 PrePushRules_OneRed_StopsAndNamesIt — una roja: frena con la suite, sus líneas y el comando', (t) => {
@@ -231,7 +237,7 @@ test('T15 PrePushRules_SameTree_MeasuredOnce — una marca y su rama sobre el mi
   const entrada = `refs/heads/main ${lab.head()} refs/heads/main ${CEROS}\nrefs/tags/v1 ${marca} refs/tags/v1 ${CEROS}\n`;
   const r = correr(lab, { input: entrada });
   assert.strictEqual(r.code, 0, r.err);
-  assert.strictEqual((r.err.match(/5 de 5 en verde/g) || []).length, 1, r.err);
+  assert.strictEqual((r.err.split(TODAS_VERDES).length - 1), 1, r.err);
 });
 
 test('T16 PrePushRules_InputUnreadable_HarnessStops — sin poder leer qué se empuja, un árbol del arnés frena', (t) => {
@@ -264,7 +270,7 @@ test('T17 PrePush_PruebasDeLoTocado_SoloRapidasConTope @story-10.3 @ac-16 — T1
   const lab = laboratorio(t, conComando(0));
   const r = correr(lab);
   assert.strictEqual(r.code, 0, r.err);
-  assert.match(r.err, /5 de 5 en verde/);
+  assert.ok(r.err.includes(TODAS_VERDES), r.err);
   const { argv, cwd } = JSON.parse(fs.readFileSync(path.join(lab.casa, 'test-changed-args.json'), 'utf8'));
   assert.ok(argv.includes('--pre-push'), argv.join(' '));
   const presupuesto = Number(argv[argv.indexOf('--budget') + 1]);
@@ -364,7 +370,7 @@ test('T21 PrePushRules_SiteImage_OnlyT6b_NamesMissingFile — la imagen del siti
   const verde = laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), 'scripts/tests/site-server.test.js': imagenDelSitio([]) } });
   const v = correr(verde);
   assert.strictEqual(v.code, 0, `corrió otro caso además de T6b: ${v.err}`);
-  assert.match(v.err, /5 de 5 en verde/);
+  assert.ok(v.err.includes(TODAS_VERDES), v.err);
   const lab = laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), 'scripts/tests/site-server.test.js': imagenDelSitio(['scripts/nightly/nuevo/lector.js']) } });
   const r = empujar(lab);
   assert.notStrictEqual(r.code, 0, 'el empuje salió con la imagen del sitio sin un archivo que carga');
@@ -372,9 +378,57 @@ test('T21 PrePushRules_SiteImage_OnlyT6b_NamesMissingFile — la imagen del siti
   assert.match(motivo.split('Sus últimas líneas')[0], /el Dockerfile no los copia: scripts\/nightly\/nuevo\/lector\.js/, 'el archivo que falta no va primero en el motivo');
   assert.match(r.err, /node --test "--test-name-pattern=\^T6b " scripts\/tests\/site-server\.test\.js/, 'no trae el comando para correr el caso solo');
   assert.throws(() => git(lab.remoto, ['rev-parse', '--verify', 'main']), 'el commit llegó al remoto igual');
-  // T6b renombrado: el filtro no encuentra el caso y node sale 0 sin correr nada; eso no es verde
+  // un commit cuya suite no trae T6b (anterior al caso, o renombrado): no lo corre, lo dice y deja salir
   const renombrado = laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), 'scripts/tests/site-server.test.js': imagenDelSitio([]).replace('T6b Imagen', 'T6c Imagen') } });
   const n = correr(renombrado);
-  assert.notStrictEqual(n.code, 0, `salió verde sin correr T6b: ${n.err}`);
-  assert.match(n.err, /sin correr su caso/);
+  assert.strictEqual(n.code, 0, n.err);
+  assert.match(n.err, /site-server\.test\.js: este commit no trae el caso «T6b», lo salteo/);
+});
+
+// los casos de juguete de una suite de la que corren sólo algunos: cada uno pasa salvo los de `rojos`; el otro caso,
+// siempre rojo, no tiene que correr
+const casosDeJuguete = (casos, { rojos = [] } = {}) => "const test = require('node:test'); const assert = require('node:assert');\n" +
+  casos.map((c) => `test(${JSON.stringify(`${c}Juguete`)}, () => { assert.ok(${JSON.stringify(!rojos.includes(c))}, ${JSON.stringify(`el contrato de ${c.trim()} no se cumple`)}); });\n`).join('') +
+  "test('Z9 OtroCaso_QueNoCorreAlEmpujar', () => { assert.fail('corrió un caso que no es una regla'); });\n";
+
+test('T22 PrePushRules_ContractCases_OnlyTheirCases_RedStops — los contratos de suites largas: corren sólo sus casos, un rojo frena y un caso renombrado no es verde', (t) => {
+  // cada suite con casos corre sólo esos (el «otro caso» de juguete fallaría)
+  const verde = laboratorio(t);
+  const v = correr(verde);
+  assert.strictEqual(v.code, 0, v.err);
+  assert.ok(v.err.includes(TODAS_VERDES), v.err);
+  for (const suite of ['skills/tycon-pipeline/scripts/tests/split-contract.test.js', 'scripts/tests/first-story.test.js', 'scripts/tests/tycon-home.test.js', 'scripts/tests/env-switches.test.js']) {
+    assert.ok(CASES[suite] && CASES[suite].length, `${suite} no declara sus casos`);
+  }
+  // un rojo en el segundo caso de una suite con tres frena el empuje y nombra la regla
+  const env = 'scripts/tests/env-switches.test.js';
+  const rojo = laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), [env]: casosDeJuguete(CASES[env], { rojos: [CASES[env][1]] }) } });
+  const r = empujar(rojo);
+  assert.notStrictEqual(r.code, 0, 'el empuje salió con un contrato en rojo');
+  assert.match(r.err, /la regla scripts\/tests\/env-switches\.test\.js salió en rojo/);
+  assert.match(r.err, /Para correrla sola, en la raíz del repo: node --test "--test-name-pattern=\^\(\?:T28 \|/);
+  assert.throws(() => git(rojo.remoto, ['rev-parse', '--verify', 'main']), 'el commit llegó al remoto igual');
+  // un commit anterior a uno de los tres: corren los otros dos, el que falta se dice y el empuje sale
+  const viejo = laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), [env]: casosDeJuguete(CASES[env].slice(0, 2)) } });
+  const o = correr(viejo);
+  assert.strictEqual(o.code, 0, o.err);
+  assert.ok(o.err.includes(`este commit no trae el caso «${CASES[env][2].trim()}», lo salteo`), o.err);
+  assert.ok(o.err.includes(TODAS_VERDES), o.err);
+  // el archivo nombra el caso pero no es una prueba: el filtro no lo encuentra y node sale 0; eso no es verde, y se nombra
+  const sinUno = laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), [env]: `${casosDeJuguete(CASES[env]).replace(CASES[env][2], 'Renombrado ')}const nombre = '${CASES[env][2]}';\n` } });
+  const n = correr(sinUno);
+  assert.notStrictEqual(n.code, 0, `salió verde sin correr un caso: ${n.err}`);
+  assert.ok(n.err.includes(`sin correr su caso «${CASES[env][2].trim()}»`), n.err);
+  // con la salida en colores, el caso que pasó se ve igual
+  const color = correr(laboratorio(t), { env: { FORCE_COLOR: '1' } });
+  assert.strictEqual(color.code, 0, color.err);
+  // cada caso de la lista existe con ese nombre en la suite real: renombrarlo apagaría la regla en silencio
+  for (const [suite, casos] of Object.entries(CASES)) {
+    assert.deepStrictEqual(casesInFile(suite, fs.readFileSync(path.join(RAIZ, suite), 'utf8')), casos, `${suite} ya no nombra alguno de sus casos de la regla`);
+  }
+  // un nombre con un punto se toma literal: la prueba «8x54 T20» no pasa por «8.54 T20», que el archivo nombra aparte
+  const fs20 = 'scripts/tests/first-story.test.js';
+  const parecido = laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), [fs20]: `${casosDeJuguete(CASES[fs20]).replace(CASES[fs20][0], CASES[fs20][0].replace('.', 'x'))}const nombre = '${CASES[fs20][0]}';\n` } });
+  const p = correr(parecido);
+  assert.notStrictEqual(p.code, 0, `tomó un caso parecido por el de la regla: ${p.err}`);
 });
