@@ -18,6 +18,7 @@
 //   · sin `repeat`, para el que dice cada cosa una vez (las ejecuciones sin cerrar, los pendientes fuera de la puerta):
 //     el arranque que lo toma lo saca del disco con un renombre, así sale una sola vez, un arranque más tarde. Sale
 //     aunque sea viejo, con su edad: la vuelta ya anotó que lo dijo y no lo vuelve a decir.
+//     Si nadie lo tomó todavía, la vuelta siguiente suma su texto al guardado, y una vacía no lo borra.
 // Una vuelta a la vez por aviso (y por carpeta, en los que dependen de ella): el candado vence a los 3 min; la vuelta
 // tiene un tope de 2 min y, si se pasa o sale con error, lo deja dicho para el próximo arranque.
 //
@@ -144,7 +145,7 @@ function deferred({ name, script, perFolder = false, repeat = false, backgroundE
     if (takeLock(f.lock, now)) {
       try {
         writeWhole(f.event, input);
-        const child = spawn(process.execPath, [__filename, '--run', name, script, f.photo, f.lock, f.event], { cwd, env: { ...env, ...backgroundEnv }, detached: true, stdio: 'ignore', windowsHide: true });
+        const child = spawn(process.execPath, [__filename, '--run', name, script, f.photo, f.lock, f.event, repeat ? 'repeat' : 'once'], { cwd, env: { ...env, ...backgroundEnv }, detached: true, stdio: 'ignore', windowsHide: true });
         child.on('error', () => { try { fs.unlinkSync(f.lock); } catch (_) { /* ya no está */ } });
         child.unref();
       } catch (_) { try { fs.unlinkSync(f.lock); } catch (_e) { /* ya no está */ } }
@@ -156,7 +157,7 @@ function deferred({ name, script, perFolder = false, repeat = false, backgroundE
 }
 
 /** La vuelta de fondo: corre el aviso con el evento guardado y deja lo que imprimió para el próximo arranque. */
-function runInBackground([name, script, photo, lock, eventFile], env = process.env) {
+function runInBackground([name, script, photo, lock, eventFile, mode], env = process.env) {
   const start = nowOf(env);
   try {
     let input = '';
@@ -166,8 +167,15 @@ function runInBackground([name, script, photo, lock, eventFile], env = process.e
     if (r.error && r.error.code === 'ETIMEDOUT') salida += `🟠 ${name}: la mirada de fondo no terminó en ${RUN_TIMEOUT_MS / 60000} min y la corté; el próximo arranque la vuelve a lanzar.\n`;
     else if (r.error) salida += `🟠 ${name}: no pude correr la mirada de fondo (${r.error.code || r.error.message}).\n`;
     else if (r.status !== 0) salida += `🟠 ${name}: la mirada de fondo salió ${r.status === null ? r.signal : r.status}.\n`;
-    // también vacío: un aviso que dejó de tener algo que decir calla en el próximo arranque
-    writeWhole(photo, JSON.stringify({ ts: start, salida }));
+    if (mode === 'repeat') {
+      // también vacío: un aviso que dejó de tener algo que decir calla en el próximo arranque
+      writeWhole(photo, JSON.stringify({ ts: start, salida }));
+    } else {
+      // lo de una vez que nadie tomó todavía no se pisa: se suma, con la edad de lo más viejo
+      const previo = readPhoto(photo);
+      const antes = previo && String(previo.salida || '').trim() ? previo : null;
+      if (antes || salida.trim()) writeWhole(photo, JSON.stringify(antes ? { ts: Number(antes.ts) || start, salida: String(antes.salida) + salida } : { ts: start, salida }));
+    }
   } catch (_) { /* el próximo arranque lo vuelve a lanzar */ } finally {
     try { fs.unlinkSync(eventFile); } catch (_) { /* ya no está */ }
     try { fs.unlinkSync(lock); } catch (_) { /* ya no está */ }

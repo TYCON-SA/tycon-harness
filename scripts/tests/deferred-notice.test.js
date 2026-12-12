@@ -149,7 +149,7 @@ test('T9 Apagado_CorreEnLinea @t-997 — con TYCON_DEFERRED_NOTICES=0 el aviso c
 });
 
 test('T10 LosAvisosLentos_Enganchados @t-997 — cada uno difiere dentro de un gancho y corre en línea fuera de él', async () => {
-  const avisos = { 'bench-notice': false, 'production-notice': true, 'dependencies-notice': false, 'stuck-pr-notice': true, 'unclosed-runs-notice': false, 'pending-outside-notice': true };
+  const avisos = { 'bench-notice': false, 'production-notice': false, 'dependencies-notice': false, 'stuck-pr-notice': true, 'unclosed-runs-notice': false, 'pending-outside-notice': true };
   for (const [nombre, porCarpeta] of Object.entries(avisos)) {
     const cp = nuevaCasa(`deferred-notice-${nombre}`);
     const home = cp.home;
@@ -194,6 +194,22 @@ test('T13 AvisoQueRepite_LoDiceCadaArranque_YCallaCuandoNoHayNada @t-997 — dos
   assert.ok(await hasta(() => !fs.existsSync(f.lock) && JSON.parse(fs.readFileSync(f.photo, 'utf8')).salida === ''));
   fs.writeFileSync(f.lock, JSON.stringify({ pid: 1, ts: Date.parse(NOW) }));
   assert.equal(C.correr().stdout, '', 'el banco volvió a verde: calla');
+});
+
+test('T14 UnaVez_LoNoEntregadoNoSePisa @t-997 — una vuelta nueva suma su texto al que nadie tomó, y una vacía no lo borra', async () => {
+  const C = casa();
+  const f = C.archivos();
+  fs.mkdirSync(f.dir, { recursive: true });
+  const viejo = Date.parse(NOW) - 2 * 3600000;
+  fs.writeFileSync(f.photo, JSON.stringify({ ts: viejo, salida: 'pendiente X\n' }));
+  // la vuelta corre sin que nadie tome el texto: se lanza a mano, como la lanza el arranque
+  const correrVuelta = (extra) => spawnSync(process.execPath, [LIB, '--run', 'fake-notice', C.aviso, f.photo, f.lock, f.event, 'once'], { encoding: 'utf8', cwd: C.home, env: C.env(extra), windowsHide: true, timeout: 30000 });
+  correrVuelta({ FAKE_SILENT: '1' });
+  assert.deepEqual(JSON.parse(fs.readFileSync(f.photo, 'utf8')), { ts: viejo, salida: 'pendiente X\n' }, 'la vacía no lo borra');
+  correrVuelta({ FAKE_TEXT: 'Y' });
+  const junto = JSON.parse(fs.readFileSync(f.photo, 'utf8'));
+  assert.equal(junto.ts, viejo, 'con la edad de lo más viejo');
+  assert.match(junto.salida, /^pendiente X\naviso de mentira: .* Y\n$/);
 });
 
 test('T12 NadaEnLaCasaReal @t-997', () => {
