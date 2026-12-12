@@ -4549,7 +4549,8 @@ test('T86b Relaunch_LoQueNoRelanza: otra sesión, un id incompleto, una viva, un
   assert.strictEqual(falla.ok, false);
   assert.match(falla.message, /no la pude relanzar \(no existe ese id\)/);
   assert.deepStrictEqual(closed(t), [`respawn ${ID}`], 'sólo el que falló llegó al lanzador');
-  assert.deepStrictEqual(C.launchedBy({ home: t.home, sid: 'sid-relanzada' }), { launched: false });
+  // sin archivo de sesión que la nombre: no anotada, y lo dice (el freno de preguntas lo toma como duda, T-807)
+  assert.deepStrictEqual(C.launchedBy({ home: t.home, sid: 'sid-relanzada' }), { launched: false, missing: true });
   // el lanzador volvió bien pero la sesión no apareció: lo dice y no anota nada
   const t2 = closeLab();
   const muda = C.relaunch({ ...t2.closeOpts, id: ID, waitMs: 300, launcher: relauncher(t2, { appear: false }) });

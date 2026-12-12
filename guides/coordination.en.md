@@ -469,7 +469,8 @@ The harness controls this, not anyone's memory:
 - **The reservation, for what asks for no turn.** What loads the machine takes a turn: the pipeline's round of
   reviewers, the adversarial pass, the bench and the suites. A lone Fable review does not: it is a single agent with a
   remote model and does not load the machine, so it is launched directly, with no reservation and without asking the
-  coordinator. The round of reviewers and the pass are launched by the coordinator and have no process that takes the
+  coordinator. It is launched with `subagent_type: tycon-single-review`, which starts without the `CLAUDE.md` (about
+  15 thousand tokens instead of 65 thousand). The round of reviewers and the pass are launched by the coordinator and have no process that takes the
   turn. Before launching them, `heavy-turn.js reserve --for "<what>"` takes the turn in that
   name: a gate that asks for it gets the «wait» with the reservation's name. With a large run going it does not reserve
   (it exits 77 and says who holds it). Nor with a reservation of another session, live or expired without release: it
@@ -621,19 +622,23 @@ the coordinator:
 already signed makes the owner sign twice. The control signature is confirmed by comparing the signed content with the
 branch's.
 
-**What a background session asks reaches her.** With the coordinator confirmed and alive, a background session (the
-ones she opens or relaunches) does not ask the owner or open the permission window: the question is sent to her, and the
-signature goes to the list (which is on while there is a coordinator). The question does not go back to the session's
-tab however long it takes: it shows in her notice on each turn for an hour. Why: a background tab's Findings box sat
-open there for almost two hours, and the coordinator only saw «waiting for a permission».
+**What a background session she opened asks reaches her.** With the coordinator confirmed and alive, a background
+session she opened or relaunched does not ask the owner or open the permission window: the question is sent to her, and
+the signature goes to the list (which is on while there is a coordinator). The question does not go back to the
+session's tab however long it takes: it shows in her notice on each turn for an hour. Why: a background tab's Findings
+box sat open there for almost two hours, and the coordinator only saw «waiting for a permission». It is recognized by its
+row in the record of the ones she opened; if Claude Code relaunched it with another process, by the time its job was
+created. If that record cannot be read, the question goes to her anyway.
 
-**A session the owner opened asks and signs in its own tab.** A session the owner opened themselves (VS Code or the
-terminal) asks there, with the box and the question printed, even with the coordinator alive, also when that tab skips
+**A session the owner opened asks and signs in its own tab.** A session the owner opened themselves (VS Code, the
+terminal or a background job of their own, for example from another project) asks there, with the box and the question printed, even with the coordinator alive, also when that tab skips
 permissions. Its signature does not go to the list. Why: the owner is looking at that tab, and sending the question to
 another one adds a round trip. The exception is the plan approval: it opens the window and also leaves its row, and the
 first click to arrive counts. The coordinator learns of the open box from a
 line on her turn and from the office. With the away mark set, that tab also sends everything to her. What cannot be read
-counts as the owner being present: if the mark cannot be read, the session asks in its own tab.
+counts as the owner being present: if the mark cannot be read, the session asks in its own tab. A background job of the
+owner's asks in its own tab, but its signatures still go to the coordinator's list: the permission window does not
+reliably reach a background session.
 
 **The signatures the profile delegates to the coordinator still go to her**, even when they come from the owner's tab
 (the delegation of `approvals.delegated_machines`, in `guides/owner-signatures.md`). Why: they are routine the owner
@@ -964,9 +969,9 @@ and asks for no reviewers; a high-risk path the branch changed still does.
 
 **The CI red of an already-reviewed pull request has its own short path.** When the build wait (`marker.js clear` launches
 it) reports "red", the fix does not open another run: the pull request's session runs `marker.js adhoc set --ci-red
-<request> --check "<the check that failed>" --reason "<what it fixes>" --data sin-cambio --file <path>`, with the
-signature `adhoc-lane:ci-rojo`. The owner approves it, or you do if the profile has it in `delegated_signing`; by
-delegation the owner gets one line with the request, the check and the files. It opens only on that session's red pull
+<request> --check "<the check that failed>" --reason "<what it fixes>" --data sin-cambio --file <path>`, with no
+signature: the CI judges it again. Asked for another session (`--for-session`), it asks for the `adhoc-lane:ci-rojo`
+signature: a person approves it, or you do if the profile has it in `delegated_signing`. It opens only on that session's red pull
 request, with the tip at the commit that went red, up to 3 files of the request's repo (tests included), without the
 sensitive files, without the repo's build or its `.tycon/` folder, without any high-risk path (the same list that stops the
 delegation: migrations and `.sql`, keys, authorization, payments, production, installer and hooks; not even with a
@@ -1173,7 +1178,7 @@ session's) or from their terminal (`marker.js resume-autonomy --terminal --for-s
 permit). The decision is taken by the stopped session itself with
 `marker.js resume-autonomy`: the message the coordinator sends it only wakes it up, and if the command exits 1 the
 session stays stopped. A "No" (`owner-reject`) is recorded and the session does not ask again on its own for that stop;
-only `resume-autonomy --ask-again` asks again. While it is stopped, neither `set-autonomous true`, nor `set` with another
+only `resume-autonomy --ask-again` asks again. After a «No», the coordinator no longer resumes it by delegation: a person decides, with their click or terminal. While it is stopped, neither `set-autonomous true`, nor `set` with another
 story, nor closing it without a signature, nor clearing it from another session are ways out. The panic button
 (`STOP_AUTONOMY`) leaves no row: a person lifts it by hand.
 

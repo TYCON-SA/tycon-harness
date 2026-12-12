@@ -113,12 +113,14 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
   const g = d.arranca();
   const r = d.reserva();
   const que = toolName === 'Workflow' ? 'un Workflow (un abanico de agentes)' : 'un pase adversarial';
-  if (g && g.to === sid) return { status: 'con-turno', message: null };
+  // de quién son el «arrancá» y la reserva lo dice la regla única del turno (heavy-turn.js reserveRelation)
+  const HT = turnModule();
+  if (HT.grantRelation(g, sid) === 'for') return { status: 'con-turno', message: null };
   // el turno que ya tiene esta sesión, tomado para un pase o un Workflow, es el de lo que lanza (se toma y después se
   // lanza), también con la reserva: se mira antes que ella, que si no frenaría a la sesión por su propio pase
   const propios = d.propios ? d.propios(sid) : [];
   if (propios.some((p) => PARA_UN_PASE.test(String(p.what || '')))) return { status: 'con-turno', message: null };
-  if (r && r.to === sid) {
+  if (HT.reserveRelation(r, sid) === 'for') {
     // la reserva es para una cosa por vez: si el portón de esta sesión ya tomó el turno con ella, el pase espera
     const propias = d.propias(sid);
     if (!propias.length) return { status: 'con-turno', message: null };
@@ -151,9 +153,14 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
   return { status: modo === 'block' ? 'freno' : 'aviso', message };
 }
 
-/** Lo que se lee de la máquina, para `decidir`. */
+// el módulo del turno, cargado cuando hay un pase que mirar: lo que no es pase sale antes, sin cargarlo
+const turnModule = () => require(path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'));
+
+/** Lo que se lee de la máquina, para `decidir`: el turno sale de una sola lectura (heavy-turn.js turnView). */
 function lectores(home, now) {
-  const HT = require(path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'));
+  const HT = turnModule();
+  let vista = null;
+  const turno = () => { if (!vista) vista = HT.turnView({ home, now }); return vista; };
   const { designacionVigente } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'critical-waivers.js'));
   const stateDir = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(home);
   return {
@@ -163,13 +170,17 @@ function lectores(home, now) {
       return v && !v.error && v.sesion ? v.sesion : null;
     },
     tieneCorrida: (sid) => fs.existsSync(path.join(stateDir, 'active', `${String(sid).replace(/[/\\]/g, '_')}.json`)),
-    arranca: () => HT.grantInForce({ home, now }),
-    reserva: () => HT.reserveInForce({ home, now }),
+    arranca: () => turno().grant,
+    reserva: () => turno().reserve,
     corriendo: () => HT.holders({ home, now }).map((h) => HT.describe(h)),
     propias: (sid) => HT.holders({ home, now }).filter((h) => h.sid === sid).map((h) => HT.describe(h)),
     propios: (sid) => HT.holders({ home, now }).filter((h) => h.sid === sid).map((h) => ({ texto: HT.describe(h), what: h.what })),
-    pases: () => require(path.join(ROOT, 'scripts', 'tools', 'coordination.js')).heavyPassesInFlight({ home, now })
-      .passes.filter((p) => !p.stale).map((p) => `el pase de ${p.storyId ? `la ${p.storyId}` : 'una sesión sin story'} (${p.session})`),
+    // no poder mirar los pases no frena: el error sube y el evento queda como no medido
+    pases: () => {
+      const t = turno();
+      if (t.passFailed) throw t.passFailed;
+      return t.passes.filter((p) => !p.stale).map((p) => `el pase de ${p.storyId ? `la ${p.storyId}` : 'una sesión sin story'} (${p.session})`);
+    },
     // anotarse en la fila no frena ni deja pasar: si no se puede escribir, el mensaje dice cómo pedir el turno a mano
     salirDeLaFila: (sid) => HT.dropWait(home, sid),
     anotarEspera: (sid, what) => { try { HT.noteWait(home, sid, what, now); return Boolean(HT.readWait(home, sid, now, { keep: true })); } catch { return false; } },
