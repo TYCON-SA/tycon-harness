@@ -189,4 +189,452 @@ function archivosDeMergeFile(args) {
   return archivos;
 }
 
-module.exports = { versionadoEnElArbolPropio, versionadoSinMemo, loteDelArbol, lotePropios, archivosDeMergeFile };
+// ── Lo que git escribe en la copia de trabajo (T-848) ─────────────────────────────────────────────────────────────
+// Lo que estas funciones toman del resto del freno, que carga este módulo: se pide al usarlo, no al cargar
+const partes = () => ({ expandirRuta: require('./command-vars.js').expandirRuta, palabras: require('./bash-gate-words.js').palabras, REDIRECCION: require('./bash-gate-expansions.js').REDIRECCION, TOPE_DE_CARPETAS_DE_CD: require('./bash-gate-expansions.js').TOPE_DE_CARPETAS_DE_CD, nombreDeComando: require('./bash-gate-expansions.js').nombreDeComando, palabraDelShell: require('./bash-gate-expansions.js').palabraDelShell, pelarEnv: require('./bash-gate-expansions.js').pelarEnv, posicionesFueraDeComillas: require('./bash-gate-expansions.js').posicionesFueraDeComillas, resolveTarget: require('./bash-gate-expansions.js').resolveTarget, sinCierreDeGrupo: require('./bash-gate-expansions.js').sinCierreDeGrupo, sinPalabrasDelShell: require('./bash-gate-expansions.js').sinPalabrasDelShell, quitarCuerposDeHeredoc: require('./bash-gate-targets.js').quitarCuerposDeHeredoc, tramos: require('./bash-gate-targets.js').tramos, comandosAnidados: require('./bash-gate-commands.js').comandosAnidados, comandosPorOtroPrograma: require('./bash-gate-commands.js').comandosPorOtroPrograma, cwdDelComando: require('./bash-gate-commands.js').cwdDelComando });
+/** La raíz del repo de `carpeta` (la primera carpeta hacia arriba con `.git`), o null. */
+function raizDelRepo(carpeta) {
+  let d = path.resolve(carpeta);
+  for (;;) {
+    try { if (fs.existsSync(path.join(d, '.git'))) return d; } catch (_) { return null; }
+    const arriba = path.dirname(d);
+    if (arriba === d) return null;
+    d = arriba;
+  }
+}
+
+/**
+ * Las carpetas donde puede correr el `git` que termina en la posición `hasta` del texto sin cuerpos de heredoc (sin
+ * `hasta`, cualquiera): la del `cd` del principio, la de cada `cd` o `pushd` (con sus opciones; desde el anterior y desde
+ * la sesión; `cd -` vuelve al de antes, y vale adentro de un paréntesis o de llaves), la de un `env -C` y la de
+ * GIT_WORK_TREE o GIT_DIR asignadas. Sólo lo que está antes del `git` y a nivel del shell: un `cd` posterior, o adentro
+ * de un texto entre comillas (el mensaje de un commit), de un comentario o del cuerpo de un heredoc, no mueve al `git`.
+ * `sinResolver`: las que no se pueden saber (una variable o una sustitución); `demasiadas`: más carpetas que el tope,
+ * que no se terminan de leer
+ */
+function carpetasDelGit(texto, sesion, hasta = Infinity) {
+  const { expandirRuta, TOPE_DE_CARPETAS_DE_CD, palabraDelShell, pelarEnv, posicionesFueraDeComillas, resolveTarget, quitarCuerposDeHeredoc, tramos, cwdDelComando } = partes();
+  const absoluta = (raw) => resolveTarget(raw, sesion, process.platform, { homeVariable: true });
+  const leido = quitarCuerposDeHeredoc(String(texto));
+  const fuera = posicionesFueraDeComillas(leido);
+  // la posición de la palabra que sigue al separador con que empieza la coincidencia
+  const palabraEn = (m) => m.index + (/^[\s;&|({]/.test(m[0]) ? 1 : 0);
+  const out = [cwdDelComando(texto, sesion)];
+  const sinResolver = [];
+  const visitadas = [sesion];
+  // la carpeta del cd: entre comillas, o una palabra suelta que puede llevar `$(…)` o acentos invertidos
+  for (const m of leido.matchAll(/(?:^|[\s;&|({])(?:cd|pushd)(?:[ \t]+(?:-[LPe@]+|--))*[ \t]+(?:'([^']*)'|"([^"]*)"|((?:\$\([^()]*\)|`[^`]*`|[^\s;&|()<>'"`])+))/g)) {
+    if (palabraEn(m) >= hasta) break;
+    if (!fuera(palabraEn(m))) continue;
+    const tok = m[1] ?? m[2] ?? m[3];
+    if (tok === '-') { if (visitadas.length > 1) visitadas.pop(); out.push(visitadas[visitadas.length - 1]); continue; }
+    if (!tok) continue;
+    // un comodín sin comillas lo expande el shell: no se sabe a qué carpeta va
+    if (m[3] !== undefined && /[*?[]|\{[^}]*,/.test(tok)) { sinResolver.push(`cd ${tok}`); continue; }
+    const ex = expandirRuta(leido.slice(0, m.index + m[0].length), tok);
+    if (ex.sinResolver.length) { sinResolver.push(`cd ${tok}`); continue; }
+    const encadenada = resolveTarget(ex.valor, visitadas[visitadas.length - 1], process.platform, { homeVariable: true });
+    out.push(encadenada, absoluta(ex.valor));
+    visitadas.push(encadenada);
+    if (new Set(out).size > TOPE_DE_CARPETAS_DE_CD) return { carpetas: [...new Set(out)], sinResolver, demasiadas: true };
+  }
+  let cursor = 0;
+  for (const t of tramos(String(texto))) {
+    const p = leido.indexOf(t, cursor);
+    if (p < 0) continue;
+    if (p >= hasta) break;
+    cursor = p + t.length;
+    for (const d of pelarEnv(t).carpetas) out.push(absoluta(d));
+  }
+  for (const m of leido.matchAll(/(?:^|[\s;&|({])(?:(?:export|local|declare|readonly|typeset)\s+(?:-\w+\s+)*)?(GIT_WORK_TREE|GIT_DIR)=((?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s'"\\;&|()])*)/g)) {
+    if (palabraEn(m) >= hasta) break;
+    if (!fuera(palabraEn(m))) continue;
+    const v = palabraDelShell(m[2]);
+    if (/[$`]/.test(v)) { sinResolver.push(`${m[1]}=${v}`); continue; }
+    const abs = absoluta(v);
+    out.push(m[1] === 'GIT_DIR' && path.basename(abs) === '.git' ? path.dirname(abs) : abs);
+  }
+  return { carpetas: [...new Set(out)], sinResolver, demasiadas: false };
+};
+
+/** Dos lecturas de carpetas juntas: la del texto anidado y la del comando que lo lleva. */
+const unirCarpetas = (a, b) => (b ? { carpetas: [...new Set([...a.carpetas, ...b.carpetas])], sinResolver: [...a.sinResolver, ...b.sinResolver], demasiadas: a.demasiadas || b.demasiadas } : a);
+
+/**
+ * Las rutas que escribe un parche, desde la raíz de su repo: las de `diff --git`, `---`/`+++` (sin `/dev/null`) y
+ * `rename to`/`copy to`, con los `strip` primeros nombres quitados como `-p` (las de `rename`/`copy` no llevan prefijo).
+ * Con las rutas que git escribe entre comillas y con escapes octales. Sin cabeceras, ninguna. Con `recount`
+ * (`git apply --recount`, que no lee los conteos de los bloques) toda línea `---`/`+++` cuenta como cabecera.
+ */
+function rutasDeParche(texto, strip = 1, { recount = false } = {}) {
+  const t = String(texto);
+  const quitar = (r) => String(r).split('/').slice(strip).join('/');
+  const rutas = new Set();
+  // adentro de un bloque de cambios (`@@ -a,b +c,d @@`) un renglón borrado `-- x` se ve como `--- x`: no es una cabecera.
+  // Se cuentan los renglones que quedan del bloque, como git. Un bloque se abre sólo después de la cabecera `+++` de su
+  // archivo: un `@@` suelto antes (en el mensaje de un `git am`) no esconde la cabecera que sigue
+  let viejos = 0;
+  let nuevos = 0;
+  let conCabecera = false;
+  for (const linea of t.split(/\r?\n/)) {
+    if (viejos > 0 || nuevos > 0) {
+      const c = linea[0];
+      if (c === ' ' || linea === '') { viejos--; nuevos--; } else if (c === '-') viejos--; else if (c === '+') nuevos--;
+      else if (c !== '\\') { viejos = 0; nuevos = 0; }
+      if (viejos > 0 || nuevos > 0 || c === '-' || c === '+' || c === ' ' || c === '\\' || linea === '') continue;
+    }
+    // cada correo de un mbox (`git am` con varios) empieza de cero: su mensaje no sigue al parche del anterior
+    // (git acepta cualquier palabra después de `From `, no sólo un hash)
+    if (/^From \S+ /.test(linea)) { conCabecera = false; continue; }
+    const bloque = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(linea);
+    if (bloque) {
+      if (conCabecera && !recount) { viejos = bloque[1] === undefined ? 1 : Number(bloque[1]); nuevos = bloque[2] === undefined ? 1 : Number(bloque[2]); }
+      continue;
+    }
+    const renglon = linea.replace(/\r$/, '');
+    if (renglon.startsWith('diff --git ')) {
+      conCabecera = false;
+      for (const r of rutasDeDiffGit(renglon.slice(11))) if (quitar(r)) rutas.add(quitar(r));
+      continue;
+    }
+    let m = /^(\+\+\+|---)\s+(.*)$/.exec(renglon);
+    if (m) {
+      conCabecera = m[1] === '+++';
+      // entre comillas, con sus escapes; si no, hasta el tabulador de la fecha (git lo pone tras un nombre con espacios)
+      const r = m[2].startsWith('"') ? (rutaCitada(m[2]) || {}).ruta : m[2].split('\t')[0];
+      if (r && r !== '/dev/null' && quitar(r)) rutas.add(quitar(r));
+      continue;
+    }
+    m = /^(?:rename|copy) (?:from|to) (.+)$/.exec(renglon);
+    if (m) { const r = m[1].startsWith('"') ? (rutaCitada(m[1]) || {}).ruta : m[1]; if (r) rutas.add(r); }
+  }
+  return [...rutas];
+}
+
+/**
+ * Una ruta como la cita git: entre comillas, con los escapes de C (`\"`, `\\`, `\t`, `\n`…) y los bytes de un nombre que
+ * no es ASCII en octal (`"\303\251.txt"` es `é.txt`, en UTF-8). `{ ruta, resto }` (lo que sigue a la comilla que cierra),
+ * o null si no cierra.
+ */
+function rutaCitada(s) {
+  const ESCAPES = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13 };
+  const bytes = [];
+  for (let i = 1; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '"') return { ruta: Buffer.from(bytes).toString('utf8'), resto: s.slice(i + 1) };
+    if (ch !== '\\') { bytes.push(...Buffer.from(ch, 'utf8')); continue; }
+    const sig = s[i + 1];
+    if (/^[0-7]{3}$/.test(s.slice(i + 1, i + 4))) { bytes.push(parseInt(s.slice(i + 1, i + 4), 8)); i += 3; continue; }
+    if (sig === undefined) return null;
+    bytes.push(ESCAPES[sig] !== undefined ? ESCAPES[sig] : sig.charCodeAt(0));
+    i++;
+  }
+  return null;
+}
+
+/**
+ * Las dos rutas de un renglón `diff --git <a> <b>`. Citadas, se leen con sus escapes. Sin comillas y con espacios en el
+ * nombre no se sabe dónde termina la primera: como git, vale el corte que deja el mismo nombre a los dos lados (sin el
+ * prefijo, `a/` y `b/`); si no hay uno así, el primer espacio.
+ */
+function rutasDeDiffGit(resto) {
+  if (resto.startsWith('"')) {
+    const a = rutaCitada(resto);
+    if (!a) return [];
+    const otro = a.resto.replace(/^ /, '');
+    return [a.ruta, otro.startsWith('"') ? (rutaCitada(otro) || {}).ruta : otro].filter(Boolean);
+  }
+  const k = resto.lastIndexOf(' "');
+  if (resto.endsWith('"') && k > 0) return [resto.slice(0, k), (rutaCitada(resto.slice(k + 1)) || {}).ruta].filter(Boolean);
+  const sinPrefijo = (x) => x.slice(x.indexOf('/') + 1);
+  for (let i = resto.indexOf(' '); i > 0; i = resto.indexOf(' ', i + 1)) {
+    if (sinPrefijo(resto.slice(0, i)) === sinPrefijo(resto.slice(i + 1))) return [resto.slice(0, i), resto.slice(i + 1)];
+  }
+  const i = resto.indexOf(' ');
+  return i > 0 ? [resto.slice(0, i), resto.slice(i + 1)] : [resto];
+}
+
+/** La raíz de la copia de trabajo de `dir` según git, o null. */
+function raizDeTrabajo(dir) {
+  const r = require('child_process').spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'],
+    { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+  return r.status === 0 && String(r.stdout).trim() ? path.resolve(String(r.stdout).trim()) : null;
+}
+
+/**
+ * Lo que escribe en la copia de trabajo `dir` un `git checkout|restore` de `rutas` desde `fuente` (sin fuente, el índice):
+ * los archivos que cambian, según `git diff --name-only`. Si git no contesta, las rutas escritas, y las que son una
+ * carpeta o llevan un comodín no se pueden ver.
+ */
+function archivosQueRepone(dir, fuente, rutas, tramo, { sinLoQueFalta = false } = {}) {
+  const { resolveTarget } = partes();
+  const destinos = [];
+  const ilegibles = [];
+  // una fuente que empieza con `-` la leería git como una opción (`--output=<archivo>` escribe ese archivo): no se le pasa
+  if (fuente && String(fuente).startsWith('-')) return { destinos, ilegibles: [`${tramo.trim()} (una fuente que empieza con «-»: ${String(fuente).slice(0, 60)})`] };
+  // `-z`: los nombres salen tal cual, sin comillas ni escapes octales (los que llevan acentos)
+  const r = require('child_process').spawnSync('git', ['-C', dir, 'diff', '--name-only', '-z', '--no-renames', ...(sinLoQueFalta ? ['--diff-filter=a'] : []), '--end-of-options', ...(fuente ? [fuente] : []), '--', ...rutas],
+    { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000, maxBuffer: 16 * 1024 * 1024 });
+  const raiz = r.status === 0 ? raizDeTrabajo(dir) : null;
+  if (raiz) {
+    for (const p of String(r.stdout).split('\0').filter(Boolean)) destinos.push(path.join(raiz, p));
+    return { destinos, ilegibles };
+  }
+  for (const ruta of rutas) {
+    const abs = resolveTarget(ruta, dir, process.platform, { homeVariable: true });
+    let carpeta = false;
+    try { carpeta = fs.statSync(abs).isDirectory(); } catch (_) { /* no existe: es un archivo que se crea */ }
+    if (carpeta || /[*?[]|^:/.test(ruta)) ilegibles.push(`${tramo.trim()} (no pude ver qué archivos repone en ${ruta})`);
+    else destinos.push(abs);
+  }
+  return { destinos, ilegibles };
+}
+
+/**
+ * Los archivos que escribe en la copia donde corre un `git apply`, `git am`, `git checkout [<fuente>] -- <rutas>` o
+ * `git restore <rutas>`: `{ destinos, ilegibles }`. La copia es la de `-C`, `--work-tree`, un `cd` o un `env -C`, como
+ * en `constanciasSinHuella`; así lo que se escribe en otra copia del mismo repo cuenta contra el carril de esa copia.
+ * Un parche se lee entero (de un archivo, de un heredoc o de `< archivo`) y valen sus cabeceras, con `-p` y
+ * `--directory`. `ilegibles`: lo que no se puede ver antes de que corra (un parche por la entrada estándar o que no se
+ * lee, una carpeta que no se resuelve, `--pathspec-from-file`, `am --continue`). Lo que no escribe la copia de trabajo
+ * no cuenta: `apply --check|--stat|--numstat|--summary` sin `--apply`, `apply --cached`, `restore --staged`, cambiar de
+ * rama.
+ */
+function escriturasDeGit(cmd, sesion) {
+  const { expandirRuta, palabras, REDIRECCION, nombreDeComando, pelarEnv, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, quitarCuerposDeHeredoc, tramos, comandosAnidados, comandosPorOtroPrograma } = partes();
+  const destinos = new Set();
+  const ilegibles = [];
+  const plano = String(cmd).replace(/\\\r?\n/g, ' ');
+  const textos = [...new Set([String(cmd), plano, ...comandosAnidados(String(cmd)).slice(1), ...comandosPorOtroPrograma(String(cmd), sesion)])];
+  const externo = quitarCuerposDeHeredoc(String(cmd));
+  const ESCRIBEN = new Set(['apply', 'am', 'checkout', 'restore']);
+  for (const texto of textos) {
+    const anidado = texto !== String(cmd) && texto !== plano;
+    const dondeAparece = anidado ? externo.indexOf(String(texto)) : -1;
+    const leido = quitarCuerposDeHeredoc(String(texto));
+    let cursor = 0;
+    // también lo que va de fondo con un `&` suelto: es otro comando, como después de un `;`
+    for (const tramo of tramos(texto).flatMap((x) => x.split(/(?<![&>|])&(?![&>])/))) {
+      const p = leido.indexOf(tramo, cursor);
+      const fin = p < 0 ? Infinity : p + tramo.length;
+      if (p >= 0) cursor = fin;
+      const enTramo = posicionesFueraDeComillas(String(tramo));
+      let corte = String(tramo).length;
+      if (typeof enTramo.esComentario === 'function') for (let k = 0; k < corte; k++) if (enTramo.esComentario(k)) corte = k;
+      const w = palabras(sinPalabrasDelShell(pelarEnv(String(tramo).slice(0, corte)).resto.replace(REDIRECCION, ' '))).map(sinCierreDeGrupo).filter((x, k, a) => x !== '' || a[k - 1] === '-C');
+      if (nombreDeComando(w[0]) !== 'git' || !w.some((x) => ESCRIBEN.has(x))) continue;
+      const lectura = unirCarpetas(carpetasDelGit(texto, sesion, fin), anidado ? carpetasDelGit(String(cmd), sesion, dondeAparece < 0 ? Infinity : dondeAparece) : null);
+      let dirs = lectura.carpetas;
+      let fija = false;
+      let trabajo = null;
+      let sinVer = null;
+      let i = 1;
+      while (i < w.length && /^-/.test(w[i])) {
+        const pegada = /^-C(.+)$/.exec(w[i]);
+        if ((w[i] === '-C' && w[i + 1] !== undefined) || pegada) {
+          const crudo = pegada ? pegada[1] : w[i + 1];
+          const ruta = expandirRuta(texto, crudo);
+          if (ruta.sinResolver.length) sinVer = `git -C ${crudo}`;
+          else { dirs = dirs.map((d) => resolveTarget(ruta.valor, d, process.platform, { homeVariable: true })); fija = fija || path.isAbsolute(String(ruta.valor)); }
+          i += pegada ? 1 : 2; continue;
+        }
+        const repoPor = /^--(work-tree|git-dir)(?:=(.*))?$/.exec(w[i]);
+        if (repoPor) {
+          const valor = repoPor[2] || w[i + 1];
+          if (repoPor[1] === 'work-tree' && valor !== undefined) {
+            const ruta = expandirRuta(texto, valor);
+            if (ruta.sinResolver.length) sinVer = `git --work-tree ${valor}`; else trabajo = ruta.valor;
+          }
+          i += repoPor[2] ? 1 : 2; continue;
+        }
+        if (w[i] === '-c' && /=$/.test(w[i + 1] || '') && w[i + 2] !== undefined && !ESCRIBEN.has(w[i + 2])) { i += 3; continue; }
+        if (/^(?:-c|--namespace|--super-prefix|--attr-source|--config-env|--exec-path)$/.test(w[i])) { i += 2; continue; }
+        i++;
+      }
+      const sub = w[i];
+      if (!ESCRIBEN.has(sub)) continue;
+      if (sinVer) { ilegibles.push(`${tramo.trim()} (no pude resolver la carpeta de \`${sinVer}\`)`); continue; }
+      if (!fija && !trabajo && (lectura.demasiadas || lectura.sinResolver.length)) { ilegibles.push(`${tramo.trim()} (no sé en qué carpeta corre)`); continue; }
+      if (trabajo) dirs = dirs.map((d) => resolveTarget(trabajo, d, process.platform, { homeVariable: true }));
+      const args = w.slice(i + 1);
+      for (const dir of [...new Set(dirs)]) {
+        const r = sub === 'apply' || sub === 'am' ? archivosDeParche(sub, args, dir, cmd, tramo, lectura.carpetas) : archivosDeReponer(sub, args, dir, tramo);
+        for (const d of r.destinos) destinos.add(d);
+        ilegibles.push(...r.ilegibles);
+      }
+    }
+  }
+  return { destinos: [...destinos], ilegibles: [...new Set(ilegibles)] };
+}
+
+/**
+ * Lo que escribe `git apply|am <args>` en la copia `dir` (ver `escriturasDeGit`). `carpetasDelShell`: las carpetas donde
+ * corre el comando antes de `-C`, de donde el shell abre un `< parche`.
+ */
+function archivosDeParche(sub, args, dir, cmd, tramo, carpetasDelShell = []) {
+  const { expandirRuta, resolveTarget } = partes();
+  const ilegibles = [];
+  const tiene = (re) => args.some((x) => re.test(x));
+  if (sub === 'apply') {
+    if (tiene(/^--cached$/) && !tiene(/^--index$/)) return { destinos: [], ilegibles };
+    if (tiene(/^--(?:check|stat|numstat|summary)$/) && !tiene(/^--apply$/)) return { destinos: [], ilegibles };
+  } else {
+    if (tiene(/^--(?:quit|show-current-patch(?:=.*)?)$/)) return { destinos: [], ilegibles };
+    if (tiene(/^(?:--abort|--skip|--continue|--resolved|-r|--retry|--allow-empty)$/)) {
+      return { destinos: [], ilegibles: [`${tramo.trim()} (sigue un parche a medias: no sé qué archivos escribe)`] };
+    }
+  }
+  // `--directory` (git acepta cualquier abreviatura única; repetida, vale la última) y `-p`
+  const OPCION = /^--d(?:i(?:r(?:e(?:c(?:t(?:o(?:r(?:y)?)?)?)?)?)?)?)?(?:=|$)/;
+  let directorio = null;
+  let strip = 1;
+  const parches = [];
+  for (let k = 0; k < args.length; k++) {
+    const x = args[k];
+    if (OPCION.test(x)) { directorio = x.includes('=') ? x.slice(x.indexOf('=') + 1) : (args[++k] || ''); continue; }
+    const p = /^-p(\d*)$/.exec(x);
+    if (p) { strip = Number(p[1] || args[++k]) || 0; continue; }
+    if (x === '-') { parches.push('-'); continue; }
+    if (x.startsWith('-') || x.startsWith('<')) continue;
+    parches.push(x);
+  }
+  const textos = [];
+  const heredoc = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1/.exec(tramo);
+  if (heredoc) {
+    const cuerpos = [...String(cmd).matchAll(new RegExp(`<<-?[ \\t]*(['"]?)${heredoc[2]}\\1[^\\n]*\\n([\\s\\S]*?)\\n[ \\t]*${heredoc[2]}[ \\t]*(?=\\n|$)`, 'g'))];
+    if (cuerpos.length) textos.push(...cuerpos.map((x) => x[2])); else ilegibles.push(`${tramo.trim()} (no encontré el final del texto del parche)`);
+  }
+  const entrada = /(?<!<)<(?!<)\s*([^\s<>;&|]+)/.exec(tramo);
+  const deArchivo = parches.filter((x) => x !== '' && x !== '-' && !(heredoc && x === heredoc[2]));
+  if (entrada) deArchivo.push(entrada[1]);
+  if (!heredoc && !entrada && (deArchivo.length === 0 || parches.includes('-'))) {
+    ilegibles.push(`${tramo.trim()} (un parche por la entrada estándar no se puede mirar antes)`);
+  }
+  // el parche de un argumento lo abre git, desde su carpeta (la de `-C`); el de `< archivo` lo abre el shell, desde la suya
+  const leer = (p, desde) => {
+    const ex = expandirRuta(cmd, p);
+    if (ex.sinResolver.length) { ilegibles.push(`${tramo.trim()} (no pude resolver la ruta del parche ${p})`); return; }
+    for (const d of desde) {
+      try { textos.push(fs.readFileSync(resolveTarget(ex.valor, d, process.platform, { homeVariable: true }), 'utf8')); } catch (e) { ilegibles.push(`${tramo.trim()} (no se pudo leer el parche ${p}: ${e.code || e.message})`); }
+    }
+  };
+  for (const p of deArchivo.filter((x) => !(entrada && x === entrada[1]))) leer(p, [dir]);
+  if (entrada) leer(entrada[1], carpetasDelShell.length ? carpetasDelShell : [dir]);
+  // la raíz de la copia, aunque git no conteste: si no, las rutas del parche se armarían desde una subcarpeta
+  const raiz = raizDeTrabajo(dir) || raizDelRepo(dir) || path.resolve(dir);
+  const destinos = [];
+  for (const t of textos) {
+    // (git acepta la opción abreviada mientras no sea ambigua: `--rec` ya es `--recount`)
+    const rutas = rutasDeParche(t, strip, { recount: sub === 'apply' && tiene(/^--rec(?:o(?:u(?:n(?:t)?)?)?)?$/) });
+    if (!rutas.length) { ilegibles.push(`${tramo.trim()} (un parche sin cabeceras que digan qué archivos cambia)`); continue; }
+    // una ruta absoluta (`apply --unsafe-paths -p0`) es ese archivo, no uno adentro de la copia
+    for (const r of rutas) destinos.push(path.isAbsolute(r) ? path.resolve(r) : path.join(raiz, directorio ? path.join(directorio, r) : r));
+  }
+  return { destinos, ilegibles };
+}
+
+/** Lo que escribe `git checkout|restore <args>` en la copia `dir` (ver `escriturasDeGit`). */
+function archivosDeReponer(sub, args, dir, tramo) {
+  const { resolveTarget } = partes();
+  const corte = args.indexOf('--');
+  const antes = corte < 0 ? args : args.slice(0, corte);
+  const despues = corte < 0 ? [] : args.slice(corte + 1);
+  if (antes.some((x) => /^--pathspec-from-file(?:=|$)/.test(x))) return { destinos: [], ilegibles: [`${tramo.trim()} (lee las rutas de un archivo)`] };
+  // `git checkout $(git rev-parse HEAD)` sin `--` es cambiar de rama, como lo lee main: la sustitución llega partida en
+  // palabras que no son rutas. Una ruta armada así después de `--`, o en un restore, no se puede ver
+  const armada = (x) => /\$\(|`/.test(x);
+  if (sub === 'checkout' && corte < 0 && antes.some(armada)) return { destinos: [], ilegibles: [] };
+  if (despues.some(armada) || (sub === 'restore' && antes.some(armada))) return { destinos: [], ilegibles: [`${tramo.trim()} (una ruta que arma el shell)`] };
+  const posicionales = [];
+  let fuente = null;
+  let staged = false;
+  let trabajo = false;
+  for (let k = 0; k < antes.length; k++) {
+    const x = antes[k];
+    if (sub === 'checkout' && /^(?:-b|-B|--orphan|--detach)$/.test(x)) return { destinos: [], ilegibles: [] };
+    if (sub === 'restore') {
+      const s = /^(?:--source=(.+)|-s(.+))$/.exec(x);
+      if (s) { fuente = s[1] || s[2]; continue; }
+      if (x === '--source' || x === '-s') { fuente = antes[++k] || null; continue; }
+      if (x === '--staged' || x === '-S') { staged = true; continue; }
+      if (x === '--worktree' || x === '-W') { trabajo = true; continue; }
+      if (/^-[A-Za-z]*S/.test(x) && !x.startsWith('--')) staged = true;
+      if (/^-[A-Za-z]*W/.test(x) && !x.startsWith('--')) trabajo = true;
+    }
+    if (x.startsWith('-')) continue;
+    posicionales.push(x);
+  }
+  if (sub === 'restore') {
+    if (staged && !trabajo) return { destinos: [], ilegibles: [] };
+    if (staged && trabajo && !fuente) fuente = 'HEAD';
+    const rutas = [...posicionales, ...despues];
+    return rutas.length ? archivosQueRepone(dir, fuente, rutas, tramo) : { destinos: [], ilegibles: [] };
+  }
+  // checkout: con `--`, lo de antes es la fuente; sin `--`, la primera palabra es la fuente si no es una ruta que existe
+  let rutas = despues;
+  if (corte >= 0) fuente = posicionales[0] || null;
+  else {
+    const existe = (x) => { try { return fs.existsSync(resolveTarget(x, dir, process.platform, { homeVariable: true })); } catch (_) { return false; } };
+    // una palabra sola que no existe es una rama si git la conoce como tal; si no, es un archivo borrado que se repone
+    // (también la que sólo existe en un remoto: `git checkout feature` crea la local desde `origin/feature`)
+    const esRama = (x) => {
+      // un comodín es una ruta para git (`git checkout '*.js'` repone lo que casa), y en el patrón de abajo casaría con
+      // cualquier rama
+      if (/[*?[\\]/.test(x)) return false;
+      const cp = require('child_process');
+      if (cp.spawnSync('git', ['-C', dir, 'rev-parse', '--verify', '-q', '--end-of-options', `${x}^{commit}`], { windowsHide: true, stdio: 'ignore', timeout: 5000 }).status === 0) return true;
+      const remota = cp.spawnSync('git', ['-C', dir, 'for-each-ref', '--count=1', '--format=%(refname)', `refs/remotes/*/${x}`],
+        { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+      return remota.status === 0 && String(remota.stdout).trim() !== '';
+    };
+    if (!posicionales.length) return { destinos: [], ilegibles: [] };
+    if (posicionales.length === 1) {
+      if (!existe(posicionales[0]) && esRama(posicionales[0])) return { destinos: [], ilegibles: [] };      // cambiar de rama
+      rutas = posicionales;
+    } else if (existe(posicionales[0])) rutas = posicionales;
+    else { fuente = posicionales[0]; rutas = posicionales.slice(1); }
+  }
+  // `git checkout <fuente> -- <rutas>` no borra lo que la fuente no tiene (`restore --source` sí): eso no se escribe
+  return rutas.length ? archivosQueRepone(dir, fuente, rutas, tramo, { sinLoQueFalta: true }) : { destinos: [], ilegibles: [] };
+}
+
+/** El mensaje del camino corto con lista cuando no se puede ver qué escribe un comando de git. */
+function mensajeGitSinVer(ilegibles, via) {
+  return [
+    '⛔ camino corto — NO PUEDO VER QUÉ ESCRIBE GIT',
+    `  (detectado en ${via})`,
+    ...ilegibles.slice(0, 5).map((x) => `  · ${String(x).slice(0, 200)}`),
+    '  Sin los archivos que escribe no sé si están en la lista de este camino corto, así que frena.',
+    '  Para seguir: pasale a git el parche en un archivo, con la carpeta escrita entera y sin variables.',
+  ].join('\n') + '\n';
+}
+
+/**
+ * Para el freno de escrituras de Bash: lo que escriben `git apply|am|checkout|restore` en la copia donde corren
+ * (`escriturasDeGit`), sin mirar si el comando no los nombra. Nunca lanza: una falla de la lectura queda en
+ * `registrarFalla` y cuenta como ilegible.
+ */
+function escriturasDeGitParaElFreno(cmd, sesion, registrarFalla) {
+  if (!/\bgit\b/.test(cmd) || !/\b(?:apply|am|checkout|restore)\b/.test(cmd)) return { destinos: [], ilegibles: [] };
+  try { return escriturasDeGit(cmd, sesion); } catch (e) {
+    registrarFalla(e);
+    return { destinos: [], ilegibles: [`${String(cmd).slice(0, 120)} (falló la lectura de lo que escribe git: ${e.message})`] };
+  }
+}
+
+/**
+ * Lo que git escribe y no se puede ver antes (un parche por la entrada estándar, una carpeta sin resolver): sin carril
+ * se juzga como un destino armado; con lista frena, porque no se sabe si está en ella; con un carril sin lista pasa y no
+ * suma al cupo, igual que un destino armado que no se lee. El freno que corresponde (`{ block }`) o null.
+ */
+function frenoDeGitIlegible({ deGit, io, cwd, sessionId, stateDir, installedRoots, via, conLista, registrarFalla }) {
+  if (!deGit.ilegibles.length) return null;
+  const r = io.evaluate({ filePath: path.join(cwd, 'destino-armado.js'), sessionId, cwd, stateDir, installedRoots,
+    via: `${via} (git escribe archivos que no se pueden ver antes: ${deGit.ilegibles.map((x) => String(x).slice(0, 60)).join(', ')})` });
+  if (r.verdict.action === 'block' && (r.verdict.kind === 'no-lane' || r.verdict.kind === 'ejecucion-perdida')) return { block: r.message + '\n' };
+  if (!conLista) return null;
+  try { io.appendLog(stateDir, 'gates.log', sessionId, { name: 'story-gate', status: 'blocked', kind: 'adhoc-path-unresolved', file: null, via, reason: deGit.ilegibles[0] }); } catch (e) { registrarFalla(e); }
+  return { block: mensajeGitSinVer(deGit.ilegibles, via) };
+}
+
+module.exports = { versionadoEnElArbolPropio, versionadoSinMemo, loteDelArbol, lotePropios, archivosDeMergeFile, carpetasDelGit, unirCarpetas, raizDelRepo, rutasDeParche, escriturasDeGit, escriturasDeGitParaElFreno, frenoDeGitIlegible, mensajeGitSinVer };
