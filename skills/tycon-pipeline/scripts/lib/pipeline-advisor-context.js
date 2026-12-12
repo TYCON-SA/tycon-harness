@@ -536,6 +536,7 @@ function congelarVuelta({ story, repo, iter }) {
     stateDir: stateDirOf(os.homedir()), sid: sessionIdFileKey(), etiqueta: `rev-iter${iter || 1}`, repos, tipo: 'revisores', story: storyId, noBorrar,
   });
   const pase = ft.reposDelPase({ story, repo });
+  for (const a of pase.avisos || []) process.stderr.write(`⚠ la vuelta de revisores: ${a}\n`);
   // los controles del commit, en seco y antes de sellar (lib/commit-checks-first.js): si frenan, la vuelta no se lanza
   const antes = require('./commit-checks-first.js').antesDeRevisar({
     repos: !pase.error && pase.repos.length ? pase.repos : base.repos, stateDir: stateDirOf(os.homedir()), sid: sessionIdFileKey(),

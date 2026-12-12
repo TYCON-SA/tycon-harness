@@ -751,3 +751,73 @@ test('T20 Guia_DiceQueSeReclamaYComoSeAnula', () => {
   assert.match(guia, /latido[^\n]*sólo acepta commits de la línea de main/i);
   assert.match(guia, /retro-heartbeat\.js --annul --sha/);
 });
+
+// ── las fichas que el pedido declara que resuelve (T-921) ─────────────────────────────────────────────────────────────
+
+test('T22 @fix-T-921 Cierra_SoloLoDeclarado: «Cierra: T-n» en un commit del pedido cierra la ficha; una mención suelta no', async () => {
+  const CM = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'close-from-merge.js'));
+  assert.deepStrictEqual(CM.fichasDe(['fix: algo (T-908)\n\nCierra: T-12, T-13\n', 'otro\nCierra: T-13\ncierra:T-14  ', 'mide T-15 pero no la cierra', 'un ejemplo con sangría:\n    Cierra: T-16\n']), ['T-12', 'T-13', 'T-14']);
+  // una marca mal escrita no cierra, pero se dice
+  assert.deepStrictEqual(CM.marcasRaras(['Cierra: T-12.\nCierra T-13\nCierra: T-14 y T-15\nCierra: T-16']), ['Cierra: T-12.', 'Cierra T-13', 'Cierra: T-14 y T-15']);
+  // un merge de verdad: el commit de la rama declara una ficha y nombra otra en el título
+  const base = tmp();
+  const dir = path.join(base, 'acme');
+  fs.mkdirSync(dir);
+  git(dir, ['init', '--quiet', '-b', 'main']);
+  commit(dir, 'base.txt');
+  git(dir, ['checkout', '--quiet', '-b', 'rama']);
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'a\n');
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '--quiet', '-m', 'fix: arregla lo de T-50 (mide T-51)\n\nCierra: T-50\n']);
+  git(dir, ['checkout', '--quiet', 'main']);
+  git(dir, ['merge', '--quiet', '--no-ff', '-m', 'Merge pull request #77 from acme/rama\n\nfix: arregla lo de T-50', 'rama']);
+  const merge = git(dir, ['rev-parse', 'HEAD']);
+  const pedidas = [];
+  const run = async (op, args) => { pedidas.push([op, args]); return args.id === 'T-50' ? { ok: true, value: { id: 'T-50', outcome: 'hecho' } } : { ok: false, reason: 'rechazado', detail: 'no existe' }; };
+  const home = tmp();
+  const r = await CM.cerrarDelMerge({ repo: dir, merge, home, run });
+  assert.deepStrictEqual(r.cerradas, ['T-50']);
+  assert.deepStrictEqual(r.notas, []);
+  assert.deepStrictEqual(pedidas.map(([op, a]) => [op, a.id, a.outcome]), [['pending.close', 'T-50', 'hecho']], 'T-51 sólo está nombrada: no se cierra');
+  assert.match(pedidas[0][1].reason, /entró a main con el pedido #77 \(/);
+  // una ficha que no existe o ya está cerrada: se anota y no tira
+  git(dir, ['checkout', '--quiet', '-b', 'otra']);
+  fs.writeFileSync(path.join(dir, 'b.txt'), 'b\n');
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '--quiet', '-m', 'otra\n\nCierra: T-99\n']);
+  git(dir, ['checkout', '--quiet', 'main']);
+  git(dir, ['merge', '--quiet', '--no-ff', '-m', 'Merge pull request #78 from acme/otra', 'otra']);
+  const r2 = await CM.cerrarDelMerge({ repo: dir, merge: git(dir, ['rev-parse', 'HEAD']), home, run });
+  assert.deepStrictEqual(r2.cerradas, []);
+  assert.match(r2.notas.join('\n'), /T-99: no la cerré \(rechazado: no existe\)/);
+  const log = fs.readFileSync(path.join(require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(home), 'close-from-merge.jsonl'), 'utf8');
+  assert.match(log, /"pedido":"77","id":"T-50","resultado":"cerrada"/, 'el número del pedido queda en el registro');
+  assert.match(log, /"id":"T-99","resultado":"no-cerrada"/);
+  // sin tiempo: lo que no entra en el tope se anota, no se espera
+  const lenta = await CM.cerrarDelMerge({ repo: dir, merge, home, run, topeMs: 0 });
+  assert.match(lenta.notas[0], /T-50: no la cerré \(sin tiempo/);
+  // una puerta que tira tampoco hace tirar
+  const r3 = await CM.cerrarDelMerge({ repo: dir, merge, home, run: async () => { throw new Error('se cayó'); } });
+  assert.match(r3.notas[0], /T-50: no la cerré \(falla: se cayó\)/);
+});
+
+test('T23 @fix-T-921 Latido_FichaQueNoSePuedeCerrar_NoFallaElMerge: el latido sale 0 y lo dice por la salida de error', () => {
+  const base = tmp();
+  const home = path.join(base, 'casa');
+  fs.mkdirSync(home);
+  const dir = path.join(base, 'acme');
+  fs.mkdirSync(dir);
+  git(dir, ['init', '--quiet', '-b', 'main']);
+  commit(dir, 'base.txt');
+  git(dir, ['checkout', '--quiet', '-b', 'rama']);
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'a\n');
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '--quiet', '-m', 'arreglo\n\nCierra: T-123456\n']);
+  git(dir, ['checkout', '--quiet', 'main']);
+  git(dir, ['merge', '--quiet', '--no-ff', '-m', 'Merge pull request #5 from acme/rama', 'rama']);
+  const out = path.join(base, 'latidos');
+  const r = spawnSync(process.execPath, [HEARTBEAT, '--repo', dir, '--merge', 'HEAD', '--out', out], { env: env(home), encoding: 'utf8', timeout: 60000 });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /metrics-.*\.json/, 'el latido escribió su archivo');
+  assert.match(r.stderr, /retro-latido: T-123456: no la cerré/, 'lo que no pudo cerrar lo dice');
+});

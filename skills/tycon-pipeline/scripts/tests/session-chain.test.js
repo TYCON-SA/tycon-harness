@@ -12,9 +12,13 @@
  *   T-756  el camino corto pedido con `--repo` de otra carpeta anota esa carpeta, no la de quien lo pidió
  *   T-891  el gancho de lanzamientos ve la vuelta partida (la sella y anota el lanzamiento en el registro de críticos), y
  *          el cruce de críticos cuenta todas las sesiones de la ejecución
+ *   T-891  el check-count del camino corto adoptado cuenta los revisores que lanzó la sesión vieja desde el pedido; sin
+ *          la cadena no cuentan, lo de antes del pedido tampoco, y un registro de la cadena ilegible falla cerrado
  *
  * Mutaciones que las ponen en rojo: leer sólo el registro de la sesión actual (T1, T2); no filtrar por la hora de
- * arranque (T3); aceptar sólo el renglón de firma de la sesión actual (T5); anotar `process.cwd()` en el carril (T8).
+ * arranque (T3); aceptar sólo el renglón de firma de la sesión actual (T5); anotar `process.cwd()` en el carril (T8); contar
+ * en el camino corto sólo el registro de la sesión actual (T11); no partir los registros por la hora de la adopción
+ * (T11e, T11f); leer sólo `adoptedFrom` (T11g).
  *
  * Todo corre con una HOME de laboratorio y carpetas temporales; nada toca la casa real.
  * Correr: node --test skills/tycon-pipeline/scripts/tests/session-chain.test.js < /dev/null
@@ -286,4 +290,107 @@ test('T9c Gancho_SelloSinHistoriaDeOtraSesion_NoCuenta (T-891) — la vuelta de 
 test('T10 CruceDeCriticos_TodasLasSesionesDeLaEjecucion (T-891)', () => {
   const { sessionKeys } = criticos.corridaDelMarcador({ sessionId: 'c', adoptedFrom: 'b', sesionesAnteriores: ['a'], restoredFrom: 'r', sesiones: [{ id: 'x' }, { id: 'c' }] }, null);
   assert.deepStrictEqual([...sessionKeys].sort(), ['a', 'b', 'c', 'r', 'x']);
+});
+
+// ── T-891: el check-count del camino corto adoptado ─────────────────────────────────────────────────────────────────
+// horas recientes: un camino corto sin tocar desde hace horas vence y no se lee
+// stable-data: el guion compara el carril con su propio reloj; una hora fija lo daría vencido al día siguiente
+const BASE_CAMINO = Date.now() - 40 * 60 * 1000;
+const R = (min) => new Date(BASE_CAMINO + min * 60 * 1000).toISOString();
+
+/** Un camino corto firmado por la sesión `vieja`, adoptado por `nueva`, con los revisores pedidos a `desde`. */
+function caminoAdoptado(vieja, nueva, { registros = {}, carril = {}, firma = vieja } = {}) {
+  const home = tmp('session-chain-adhoc-home-');
+  const repo = tmp('session-chain-adhoc-repo-');
+  execFileSync('git', ['init', '-q', repo], { windowsHide: true });
+  fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'src', 'a.js'), 'module.exports = 1;\n');
+  const estado = estadoDe(home);
+  fs.mkdirSync(path.join(estado, 'adhoc'), { recursive: true });
+  fs.mkdirSync(path.join(estado, 'advisor-runs'), { recursive: true });
+  fs.writeFileSync(path.join(estado, 'gates.log'), linea({ ts: R(5), name: 'adhoc-lane-signed', status: 'ok', destino: firma }));
+  fs.writeFileSync(path.join(estado, 'adhoc', `${nueva}.json`), JSON.stringify({
+    reason: 'arreglo de prueba del laboratorio', maxFiles: 5, declaredAt: R(5), firmadaEn: R(5), lastTouch: R(25),
+    rutas: [path.join(repo, 'src', 'a.js')], adoptedFrom: vieja, adoptedAt: R(25),
+    revisoresEsperados: { expected: REVISORES, desde: R(20), repo }, ...carril,
+  }));
+  for (const [s, lineas] of Object.entries(registros)) {
+    const f = path.join(estado, 'advisor-runs', `${s}.jsonl`);
+    if (lineas === 'carpeta') fs.mkdirSync(f);
+    else fs.writeFileSync(f, lineas.map(linea).join(''));
+  }
+  const contar = () => spawnSync(process.execPath, [PIPELINE, 'check-count', '--adhoc'], { cwd: repo, encoding: 'utf8', env: ambiente(home, nueva), input: '', timeout: 60000, windowsHide: true });
+  const leer = () => JSON.parse(fs.readFileSync(path.join(estado, 'adhoc', `${nueva}.json`), 'utf8'));
+  return { contar, leer };
+}
+const partidaDelCamino = (vieja, nueva) => ({
+  [vieja]: [{ ts: R(21), advisor: REVISORES[0] }, { ts: R(22), advisor: REVISORES[1] }],
+  [nueva]: [{ ts: R(30), advisor: REVISORES[2] }],
+});
+
+// 🔴 Falla con: check-count --adhoc leía sólo el registro de la sesión actual; después de `adhoc adopt`, los revisores
+// que lanzó la sesión vieja no contaban y faltaban (T-891)
+test('T11 CaminoCortoAdoptado_CheckCountCuentaLosDeLaSesionVieja (T-891)', () => {
+  const C = caminoAdoptado('s-891c-a', 's-891c-b', { registros: partidaDelCamino('s-891c-a', 's-891c-b') });
+  const r = C.contar();
+  assert.strictEqual(r.status, 0, salida(r));
+  assert.deepStrictEqual([...C.leer().revisores.ran].sort(), [...REVISORES].sort());
+});
+
+test('T11b CaminoCortoSinCadena_LosDeOtraSesionNoCuentan (T-891) — sin `adoptedFrom`, faltan', () => {
+  const C = caminoAdoptado('s-891d-a', 's-891d-b', { registros: partidaDelCamino('s-891d-a', 's-891d-b'), carril: { adoptedFrom: undefined }, firma: 's-891d-b' });
+  const r = C.contar();
+  assert.strictEqual(r.status, 2, salida(r));
+  assert.match(r.stderr, /faltan 2 de 3/);
+});
+
+// 🔴 Falla con: sin la hora del pedido como piso, lo que la sesión vieja lanzó antes de pedir estos revisores contaba
+test('T11c CaminoCortoAdoptado_LoDeAntesDelPedidoNoCuenta (T-891)', () => {
+  const registros = partidaDelCamino('s-891e-a', 's-891e-b');
+  registros['s-891e-a'] = registros['s-891e-a'].map((d) => ({ ...d, ts: R(15) }));
+  const C = caminoAdoptado('s-891e-a', 's-891e-b', { registros });
+  const r = C.contar();
+  assert.strictEqual(r.status, 2, salida(r));
+  assert.match(r.stderr, /faltan 2 de 3/);
+});
+
+// 🔴 Falla con: sin la hora de la adopción como tope, la sesión vieja retomada con su id abría otro carril, lanzaba
+// revisores para ése, y le daban verde a éste
+test('T11e CaminoCortoAdoptado_LoDeLaSesionViejaDespuesDeAdoptarNoCuenta (T-891)', () => {
+  const registros = partidaDelCamino('s-891g-a', 's-891g-b');
+  registros['s-891g-a'] = registros['s-891g-a'].map((d) => ({ ...d, ts: R(27) }));
+  const C = caminoAdoptado('s-891g-a', 's-891g-b', { registros });
+  const r = C.contar();
+  assert.strictEqual(r.status, 2, salida(r));
+  assert.match(r.stderr, /faltan 2 de 3/);
+});
+
+// 🔴 Falla con: sin la hora de la adopción como piso, lo que la sesión nueva lanzó para otro carril antes de adoptar
+// éste contaba
+test('T11f CaminoCortoAdoptado_LoDeLaSesionNuevaAntesDeAdoptarNoCuenta (T-891)', () => {
+  const registros = partidaDelCamino('s-891h-a', 's-891h-b');
+  registros['s-891h-b'] = [{ ts: R(23), advisor: REVISORES[2] }];
+  const C = caminoAdoptado('s-891h-a', 's-891h-b', { registros });
+  const r = C.contar();
+  assert.strictEqual(r.status, 2, salida(r));
+  assert.match(r.stderr, new RegExp(`faltan 1 de 3[^\\n]*${REVISORES[2]}`));
+});
+
+// 🔴 Falla con: leer sólo `adoptedFrom` y no las sesiones de antes en una cadena de adopciones (A → B → C)
+test('T11g CaminoCortoAdoptadoDosVeces_CuentaLaCadenaEntera (T-891)', () => {
+  const registros = { 's-891i-a': [{ ts: R(21), advisor: REVISORES[0] }], 's-891i-b': [{ ts: R(22), advisor: REVISORES[1] }], 's-891i-c': [{ ts: R(30), advisor: REVISORES[2] }] };
+  const C = caminoAdoptado('s-891i-a', 's-891i-c', { registros, carril: { adoptedFrom: 's-891i-b', sesionesAnteriores: ['s-891i-a'] } });
+  const r = C.contar();
+  assert.strictEqual(r.status, 0, salida(r));
+});
+
+// 🔴 Falla con: un registro de la cadena que no se puede leer se tomaba como vacío; faltar por eso no dice por qué
+test('T11d CaminoCortoAdoptado_RegistroIlegible_FallaCerradoYLoDice (T-891)', () => {
+  const registros = partidaDelCamino('s-891f-a', 's-891f-b');
+  registros['s-891f-a'] = 'carpeta';
+  const C = caminoAdoptado('s-891f-a', 's-891f-b', { registros });
+  const r = C.contar();
+  assert.strictEqual(r.status, 2, salida(r));
+  assert.match(r.stderr, /no pude leer el registro de revisores de la sesión s-891f-a/);
+  assert.strictEqual(C.leer().revisores, undefined);
 });

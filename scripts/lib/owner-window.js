@@ -805,6 +805,17 @@ function topesDelCaminoCorto(casa) {
  * prendido. Sin ejecución, no (el guion sale sin hacer nada). Sin `donde`, con la sesión que no se lee o con un marcador
  * que no se lee, cuenta como prendido: no poder mirar no es poder pasar.
  */
+// La 4.ª vuelta del plan de la propia sesión (sin --for-session, o con el suyo) la contesta una persona. La coordinadora
+// que contesta por otra sesión no pide firma: el guion comprueba que sea la designada. Sin poder leerla, se pide.
+function vueltaPropiaSinContestar(paraSesion, donde) {
+  if (!donde || !donde.sesion) return true;
+  if (paraSesion && paraSesion !== donde.sesion) return false;
+  try {
+    const pr = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'plan-review.js'));
+    return pr.pideLaFirmaDeLaVuelta({ estado: stateDir(donde.casa), sesion: donde.sesion });
+  } catch (_) { return true; }
+}
+
 function autonomoPrendido(args, donde) {
   if (!donde) return true;
   const i = args.indexOf('--for-session');
@@ -886,7 +897,8 @@ function firmaDeLlamado(guion, sub, args, llamada = null, topes = null, donde = 
     if (sub === 'review-answer') {
       if (opaca) return 'review-skip';
       const valor = (b) => { const i = a.indexOf(b); if (i >= 0) return a[i + 1]; const w = a.find((x) => x.startsWith(`${b}=`)); return w ? w.slice(b.length + 1) : undefined; };
-      return valor('--kind') === 'code' && valor('--choice') === 'skip' && !pide('--by-profile') ? 'review-skip' : null;
+      if (valor('--kind') === 'code' && valor('--choice') === 'skip' && !pide('--by-profile')) return 'review-skip';
+      return valor('--kind') === 'plan' && valor('--choice') === 'review' && vueltaPropiaSinContestar(valor('--for-session'), donde) ? 'extra-round' : null;
     }
     if (sub === 'approve-save') return 'save';
     if (sub === 'sign-atdd-skip') return 'atdd-skip';
@@ -2263,13 +2275,13 @@ function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cw
   // la lista: su código cuenta como el cupo pedido, y el motivo con varios temas o vago no se abre sin una persona
   const codigo = Array.isArray(pedido.allowedFiles) ? pedido.allowedFiles.filter((f) => typeof f === 'string' && L.esCodigoRel(f, { cwd })).length : 0;
   if (codigo > tope) return `la lista nombra ${codigo} archivos de código y sin una persona se abren hasta ${tope}`;
-  // una ruta de riesgo alto en la lista: sin una persona no se abre (con la carpeta del pedido; sin ella, lo dice el guion)
-  if (cwd) {
-    const n = L.normalizar(pedido.allowedFiles, { cwd });
-    if (!n || !n.lista) return sinMedir(`no pude normalizar la lista${n && n.problema ? `: ${n.problema}` : ''}`);
-    const riesgo = L.riesgoDeLaLista(n.lista);
-    if (riesgo) return `la lista nombra una ruta de ${L.textoDelRiesgo(riesgo, { cwd })}: un camino corto de riesgo alto lo abre una persona`;
-  }
+  // una ruta de riesgo alto en la lista: sin una persona no se abre. Sin la carpeta del pedido (una sesión pedida cuya
+  // carpeta no se sabe) el riesgo no se midió, y en el freno no hay otra red: lo abre una persona
+  if (!cwd) return sinMedir('sin la carpeta del pedido no sé de qué repo es la lista');
+  const n = L.normalizar(pedido.allowedFiles, { cwd });
+  if (!n || !n.lista) return sinMedir(`no pude normalizar la lista${n && n.problema ? `: ${n.problema}` : ''}`);
+  const riesgo = L.riesgoDeLaLista(n.lista);
+  if (riesgo) return `la lista nombra una ruta de ${L.textoDelRiesgo(riesgo, { cwd })}: un camino corto de riesgo alto lo abre una persona`;
   return L.sinUnaPersona({ reason: pedido.reason });
 }
 

@@ -530,9 +530,17 @@ function detect({ files = [], lines = [], roots, catalog: cat, params = {} } = {
     const m = carpetaRota(regla);
     if (m) { avisos.push(`regla de carpeta rota: ${m}`); continue; }
     const d = { topic: 'folder', id: 'folder', source: NUCLEO, says: `la carpeta ${regla.glob} de ${regla.repo}` };
-    for (const f of files) if (f.repo === regla.repo && matchGlob(f.file, regla.glob)) sumar(d, f.repo, f.file, null, f.file);
+    // el nombre del repo sale de la carpeta del clon y la regla lo escribe una persona: en macOS las mayúsculas y la
+    // forma de los acentos no cambian la carpeta, así que tampoco cambian el repo que nombra la regla
+    const suRepo = mismoRepo(regla.repo);
+    for (const f of files) if (mismoRepo(f.repo) === suRepo && matchGlob(f.file, regla.glob)) sumar(d, f.repo, f.file, null, f.file);
   }
   return { hits, avisos };
+}
+
+/** El nombre de un repo como se compara: sin mayúsculas y con los acentos en una sola forma. */
+function mismoRepo(nombre) {
+  return String(nombre).normalize('NFC').toLowerCase();
 }
 
 /** Un cambio de un repo contra `base`, para `detect`: los archivos tocados, sus renglones `+` y `-`, y los nuevos sin seguir. */
