@@ -1980,6 +1980,17 @@ withWaiverLog(() => {
       ['lanza las pruebas y usa un ayudante', 'vivo.js', ["const sonda = require('./sonda');", ...LANZA_NODE_TEST], 'node vivo.js'],
       ['sólo una sonda con fetch', 'sonda.mjs', ["const r = await fetch('http://app/pedidos');", 'if (!r.ok) process.exit(1);'], 'node sonda.mjs'],
       ['el guion de pruebas y después un curl', 'vivo.js', LANZA_NODE_TEST, 'node vivo.js && curl -sf http://app/pedidos'],
+      // El corte por tramos no ve otro renglón, un `&` suelto ni una sustitución: el comando entero cuenta en vivo.
+      ['un curl y en otro renglón el guion', 'run-tests.js', LANZA_NODE_TEST, 'curl -fsS http://localhost:3000/health\nnode run-tests.js'],
+      ['un curl y el guion separados por un & suelto', 'run-tests.js', LANZA_NODE_TEST, 'curl -fsS http://localhost:3000/health & node run-tests.js'],
+      ['el guion con un curl sustituido en sus argumentos', 'run-tests.js', LANZA_NODE_TEST, 'node run-tests.js $(curl -f http://x)'],
+      // La llamada tiene que ser sólo el corredor de pruebas, no un comando que además lo nombra.
+      ['un execSync que corre un curl y después npm test', 'run-tests.js',
+        ["const { execSync } = require('child_process');", "execSync('curl -fsS http://localhost:3000/health && npm test', { stdio: 'inherit' });"],
+        'node run-tests.js'],
+      ['execSync con otro nombre que corre un curl', 'run-tests.js',
+        ["const { execSync: sh } = require('child_process');", "sh('curl -fsS http://localhost:3000/health');", "sh('npm test');", ...LANZA_NODE_TEST.slice(1)],
+        'node run-tests.js'],
     ];
     for (const [nombre, rel, lineas, cmd] of enVivo) {
       const g = makeWorkspace();
