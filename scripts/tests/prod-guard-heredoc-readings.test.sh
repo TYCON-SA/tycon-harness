@@ -12,6 +12,13 @@
 #   T2 HeredocReadings_CommonForms_Pass    — las formas de siempre (el mensaje del commit con heredoc, una nota a un
 #                                            archivo, `<<` en una cuenta o en un texto) siguen saliendo 0
 #   T3 HeredocReadings_SecondReading_NoPassRecord — un comando que pasa con las dos lecturas anota un solo «pasó»
+#   T4 HeredocToFile_TextNamingAServer_Passes — (T-962) el texto de un heredoc a un archivo (la carpeta de la sesión,
+#                                            una temporal) con `cd` o `gh pr create` al lado es texto, y sale 0
+#   T4b HeredocToShellOrRun_StillBlocks    — el heredoc a un shell, escrito y corrido, a una carpeta oculta, con otro
+#                                            `gh` o con un destino relativo tras un `cd` sigue saliendo 2
+#   T4c SessionFolder_OnlyAJobFolder       — la carpeta de la sesión cuenta sólo si está en `jobs/` de Claude Code
+#   T5 EchoWrittenAndRun_Blocks            — (T-971) lo que un echo o un printf escribe y el mismo comando corre frena
+#   T5b EchoWrittenNotRun_Passes           — lo que escriben y nada corre sigue saliendo 0
 #
 # 🔴 HOME de laboratorio siempre, y los nombres protegidos se arman al correr: el freno vivo frena un comando que los
 #    lleva enteros. Con /opt/tycon presente las costuras no existen y la suite no mide; en una máquina con el freno se
@@ -44,12 +51,20 @@ fs.mkdirSync(REPOS, { recursive: true });
 fs.writeFileSync(path.join(PIPE, NI), '{}');
 fs.writeFileSync(path.join(CASA, '.claude', 'shell-snapshots', `snapshot-zsh-${Date.now()}-aaaaaa.sh`),
   '# Snapshot file\n# Functions\n# Aliases\nexport PATH=/usr/bin\n');
+// un repo con un servidor declarado como producción (T5), y la carpeta de trabajo de una sesión de fondo (T4)
+const PROD = 'x.database.windows.net';
+const R = path.join(REPOS, 'r');
+fs.mkdirSync(path.join(R, '.tycon'), { recursive: true });
+spawnSync('git', ['init', '-q', '.'], { cwd: R, windowsHide: true });
+fs.writeFileSync(path.join(R, '.tycon', 'production' + '.json'), JSON.stringify({ servers: [{ host: PROD, environment: 'produccion', keychain: 'tycon-prod-x' }] }));
+const JOB = path.join(CASA, '.claude', 'jobs', 'abc123');
+fs.mkdirSync(path.join(JOB, 'tmp'), { recursive: true });
 
-function corre(cmd) {
+function corre(cmd, entorno = {}) {
   const payload = JSON.stringify({ tool_name: 'Bash', hook_event_name: 'PreToolUse', cwd: '/tmp', tool_input: { command: cmd } });
   const r = spawnSync(process.execPath, [HOOK], {
     input: payload, encoding: 'utf8', timeout: 20000,
-    env: { ...process.env, HOME: CASA, TYCON_REPOS_ROOT: REPOS, TYCON_PROD_SESSION_SINCE: '0' },
+    env: { ...process.env, HOME: CASA, TYCON_REPOS_ROOT: REPOS, TYCON_PROD_SESSION_SINCE: '0', CLAUDE_JOB_DIR: JOB, ...entorno },
   });
   return { rc: r.status, motivo: ((r.stderr || '').match(/Motivo: (.*)/) || [])[1] || '' };
 }
@@ -98,6 +113,109 @@ const r3 = corre(`echo "x <<EOF"\necho hola\nEOF`);
 const despues = lineas();
 if (r3.rc === 0 && despues - antes <= 1) ok('T3 HeredocReadings_SecondReading_NoPassRecord');
 else no(`T3 HeredocReadings_SecondReading_NoPassRecord: rc=${r3.rc}, ${despues - antes} línea(s) nuevas en el registro ${r3.motivo}`);
+
+// T4 (T-962): el texto de un heredoc que va a un archivo es texto, aunque nombre un servidor en una variable. El caso
+// real: la descripción de un pedido escrita en la carpeta de la sesión y el pedido abierto en el mismo comando.
+// Lo que se lo pasa a un shell o a un intérprete sigue frenando (T4b).
+const REGLA = 'az sql server firewall-rule create -g rg -s "$SERVIDOR" -n regla --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4';
+const cuerpo = `El pedido: ${REGLA}\nfin`;
+const PASAN4 = {
+  'carpeta de la sesión y gh pr create': `cat > $CLAUDE_JOB_DIR/tmp/pr.md <<${q}EOF${q}\n${cuerpo}\nEOF\ncd /tmp && gh pr create --base main --title x --body-file $CLAUDE_JOB_DIR/tmp/pr.md`,
+  'carpeta de la sesión sola': `cat > "\${CLAUDE_JOB_DIR}/tmp/pr.md" <<${q}EOF${q}\n${cuerpo}\nEOF`,
+  'temporal y gh pr comment': `cat > /tmp/hr-t4/pr.md <<${q}EOF${q}\n${cuerpo}\nEOF\ngh pr comment 12 --body-file /tmp/hr-t4/pr.md`,
+  'temporal y cd': `cat > /tmp/hr-t4/pr.md <<${q}EOF${q}\n${cuerpo}\nEOF\ncd /tmp`,
+  'tee a la carpeta temporal': `tee "$TMPDIR/pr.md" <<${q}EOF${q}\n${cuerpo}\nEOF`,
+  // el título de los pedidos lleva paréntesis («tipo(alcance): …»): entre comillas es texto
+  'título con paréntesis': `cat > $CLAUDE_JOB_DIR/tmp/pr.md <<${q}EOF${q}\n${cuerpo}\nEOF\ncd /tmp && gh pr create --title "fix(freno): heredoc a archivo" --body-file $CLAUDE_JOB_DIR/tmp/pr.md`,
+  'título con llaves entre comillas simples': `cat > /tmp/hr-t4/pr.md <<${q}EOF${q}\n${cuerpo}\nEOF\ngh pr create --title ${q}fix{a,b}: x${q} --body-file /tmp/hr-t4/pr.md`,
+};
+const FRENAN4 = {
+  'bash con heredoc': `bash <<${q}EOF${q}\n${REGLA}\nEOF`,
+  'escrito y corrido': `cat > $CLAUDE_JOB_DIR/tmp/x.md <<${q}EOF${q}\n${REGLA}\nEOF\nbash $CLAUDE_JOB_DIR/tmp/x.md`,
+  'escrito y por la entrada de sh': `cat > /tmp/hr-t4/x.md <<${q}EOF${q}\n${REGLA}\nEOF\nsh < /tmp/hr-t4/x.md`,
+  'carpeta oculta adentro de la de la sesión': `cat > $CLAUDE_JOB_DIR/.git/hooks/pre-commit <<${q}EOF${q}\n${REGLA}\nEOF`,
+  'fuera de la carpeta de la sesión': `cat > $CLAUDE_JOB_DIR/../x.md <<${q}EOF${q}\n${REGLA}\nEOF`,
+  'gh con opción antes del subcomando': `cat > /tmp/hr-t4/pr.md <<${q}EOF${q}\n${REGLA}\nEOF\ngh -R o/r pr create --body-file /tmp/hr-t4/pr.md`,
+  'gh api': `cat > /tmp/hr-t4/pr.md <<${q}EOF${q}\n${REGLA}\nEOF\ngh api repos/o/r/pulls --input /tmp/hr-t4/pr.md`,
+  'cd y destino relativo': `cat > pr.md <<${q}EOF${q}\n${REGLA}\nEOF\ncd /tmp`,
+  'sin comillas y con sustitución': `cat > /tmp/hr-t4/pr.md <<EOF\n$(${REGLA})\nEOF`,
+  'sustitución entre comillas dobles en el título': `cat > /tmp/hr-t4/pr.md <<${q}EOF${q}\n${REGLA}\nEOF\ngh pr create --title "$(bash /tmp/hr-t4/pr.md)" --body-file /tmp/hr-t4/pr.md`,
+  'paréntesis fuera de comillas': `cat > /tmp/hr-t4/pr.md <<${q}EOF${q}\n${REGLA}\nEOF\n(cd /tmp && gh pr create --body-file /tmp/hr-t4/pr.md)`,
+};
+const malos4 = Object.entries(PASAN4).map(([k, c]) => [k, corre(c)]).filter(([, r]) => r.rc !== 0);
+if (!malos4.length) ok(`T4 HeredocToFile_TextNamingAServer_Passes (${Object.keys(PASAN4).length} formas)`);
+else no(`T4 HeredocToFile_TextNamingAServer_Passes: ${malos4.map(([k, r]) => `«${k}»=${r.rc} ${r.motivo}`).join(' · ')}`);
+const malos4b = Object.entries(FRENAN4).map(([k, c]) => [k, corre(c)]).filter(([, r]) => r.rc !== 2);
+if (!malos4b.length) ok(`T4b HeredocToShellOrRun_StillBlocks (${Object.keys(FRENAN4).length} formas)`);
+else no(`T4b HeredocToShellOrRun_StillBlocks: ${malos4b.map(([k, r]) => `«${k}»=${r.rc}`).join(' · ')}`);
+// la carpeta de la sesión vale sólo si de verdad está en `jobs/` de la carpeta de Claude Code de esta casa
+const r4c = corre(`cat > $CLAUDE_JOB_DIR/pr.md <<${q}EOF${q}\n${REGLA}\nEOF`, { CLAUDE_JOB_DIR: path.join(CASA, '.claude') });
+if (r4c.rc === 2) ok('T4c SessionFolder_OnlyAJobFolder');
+else no(`T4c SessionFolder_OnlyAJobFolder: rc=${r4c.rc}`);
+
+// T5 (T-971): lo que un echo o un printf escribe y el mismo comando corre son comandos, como el heredoc escrito y
+// corrido; lo escrito que nada corre sigue siendo texto
+const P = `sqlcmd -S ${PROD} -Q "select 1"`;
+const FRENAN5 = {
+  'echo a un guion y bash': `echo ${q}${P}${q} > /tmp/hr-t5/x.sh && bash /tmp/hr-t5/x.sh`,
+  'echo a una nota y sh por la entrada': `echo ${q}${P}${q} > /tmp/hr-t5/x.md && sh < /tmp/hr-t5/x.md`,
+  'printf y bash': `printf %s ${q}${P}${q} > /tmp/hr-t5/x.sh; bash /tmp/hr-t5/x.sh`,
+  'printf con escapes': `printf ${q}sqlcmd -S ${PROD}\\n${q} > /tmp/hr-t5/x.sh; sh /tmp/hr-t5/x.sh`,
+  'echo y source': `echo ${q}${P}${q} > /tmp/hr-t5/x.sh; source /tmp/hr-t5/x.sh`,
+  'echo y el guion por su ruta': `echo ${q}${P}${q} > x.sh && chmod +x x.sh && ./x.sh`,
+  'echo, tee y bash': `echo ${q}${P}${q} | tee /tmp/hr-t5/x.sh >/dev/null; bash /tmp/hr-t5/x.sh`,
+  'echo a una variable y bash de la misma': `echo ${q}${P}${q} > "$D/x.sh" && bash "$D/x.sh"`,
+  'echo a una variable y bash con el mismo nombre': `echo ${q}${P}${q} > "$D/x.sh" && bash /tmp/x.sh`,
+  'echo a $F y bash $F': `echo ${q}${P}${q} > "$F" && bash "$F"`,
+  'echo anexado y bash -e': `echo ${q}${P}${q} >> /tmp/hr-t5/x.sh && bash -e /tmp/hr-t5/x.sh`,
+  'echo de python y python3': `echo ${q}import os; os.system("sqlcmd -S ${PROD} -Q select1")${q} > /tmp/hr-t5/x.py && python3 /tmp/hr-t5/x.py`,
+  'adentro de bash -c': `bash -c ${q}echo "${P}" > /tmp/hr-t5/x.sh; bash /tmp/hr-t5/x.sh${q}`,
+  'cd y relativo': `cd /tmp/hr-t5 && echo ${q}${P}${q} > x.sh && bash x.sh`,
+  // lo que encontró la revisión de Fable: el heredoc a un intérprete, `cat x | bash`, un grupo, `<<<` y los lanzadores
+  'heredoc a un .py y python3': `cat > /tmp/hr-t5/r.py <<${q}EOF${q}\nimport os; os.system("sqlcmd -S ${PROD} -Q select1")\nEOF\npython3 /tmp/hr-t5/r.py`,
+  'heredoc a un .js y node': `cat > /tmp/hr-t5/r.js <<${q}EOF${q}\nrequire("child_process").execSync("sqlcmd -S ${PROD} -Q select1")\nEOF\nnode /tmp/hr-t5/r.js`,
+  'echo y cat | bash': `echo ${q}${P}${q} > /tmp/hr-t5/x.sh && cat /tmp/hr-t5/x.sh | bash`,
+  'grupo de echo y bash': `{ echo ${q}#!/bin/bash${q}; echo ${q}${P}${q}; } > /tmp/hr-t5/x.sh && bash /tmp/hr-t5/x.sh`,
+  'cat con <<< y bash': `cat > /tmp/hr-t5/x.sh <<< ${q}${P}${q} && bash /tmp/hr-t5/x.sh`,
+  'tee con <<< y bash': `tee /tmp/hr-t5/x.sh <<< ${q}${P}${q} >/dev/null && bash /tmp/hr-t5/x.sh`,
+  'echo y uv run': `echo ${q}import os; os.system("sqlcmd -S ${PROD} -Q select1")${q} > /tmp/hr-t5/x.py && uv run /tmp/hr-t5/x.py`,
+  'echo y npx tsx': `echo ${q}require("child_process").execSync("sqlcmd -S ${PROD} -Q select1")${q} > /tmp/hr-t5/x.ts && npx tsx /tmp/hr-t5/x.ts`,
+  'echo y deno run': `echo ${q}require("child_process").execSync("sqlcmd -S ${PROD} -Q select1")${q} > /tmp/hr-t5/x.js && deno run -A /tmp/hr-t5/x.js`,
+  // lo que confirmó el pase adversarial: el echo detrás de una palabra de control o de un prefijo, los lanzadores con el
+  // intérprete o con opciones, la ruta con una sustitución, el `cd` en un subshell, `>&` y el envoltorio con su ruta
+  'echo detrás de then': `if true; then echo ${q}${P}${q} > /tmp/hr-t5/x.sh; fi; bash /tmp/hr-t5/x.sh`,
+  'echo detrás de do': `for i in 1; do echo ${q}${P}${q} > /tmp/hr-t5/x.sh; done; bash /tmp/hr-t5/x.sh`,
+  'command echo': `command echo ${q}${P}${q} > /tmp/hr-t5/x.sh; bash /tmp/hr-t5/x.sh`,
+  'echo y bun run': `echo ${q}require("child_process").execSync("sqlcmd -S ${PROD} -Q select1")${q} > /tmp/hr-t5/x.ts && bun run /tmp/hr-t5/x.ts`,
+  'echo y uv run python': `echo ${q}import os; os.system("sqlcmd -S ${PROD} -Q select1")${q} > /tmp/hr-t5/x.py && uv run python /tmp/hr-t5/x.py`,
+  'echo y uv run --with': `echo ${q}import os; os.system("sqlcmd -S ${PROD} -Q select1")${q} > /tmp/hr-t5/x.py && uv run --with requests /tmp/hr-t5/x.py`,
+  'bash de una ruta con sustitución': `echo ${q}${P}${q} > /tmp/hr-t5/x.sh; bash $(pwd)/x.sh`,
+  'cd en un subshell': `echo ${q}${P}${q} > a.sh; (cd /usr && ls); bash a.sh`,
+  'echo con >&': `echo ${q}${P}${q} >& /tmp/hr-t5/x.sh && bash /tmp/hr-t5/x.sh`,
+  'envoltorio con su ruta': `echo ${q}${P}${q} > /tmp/hr-t5/x.sh && /usr/bin/env bash /tmp/hr-t5/x.sh`,
+};
+const PASAN5 = {
+  'echo a una nota sola': `echo ${q}${P}${q} > /tmp/hr-t5/notas.md`,
+  'echo a una nota y git add': `echo ${q}${P}${q} > /tmp/hr-t5/notas.md && git -C /tmp/hr-t5 add notas.md`,
+  'echo a una nota y bash de otro guion': `echo ${q}${P}${q} > /tmp/hr-t5/notas.md && bash /tmp/hr-t5/otro.sh`,
+  'echo a una variable y bash de otro nombre': `echo ${q}${P}${q} > "$D/notas.md" && bash "$D/arranque.sh"`,
+  'echo a una nota y node -e': `echo ${q}${P}${q} > /tmp/hr-t5/notas.md && node -e ${q}console.log(1)${q}`,
+  'echo sin servidor y bash': `echo ${q}ls -la${q} > /tmp/hr-t5/x.sh && bash /tmp/hr-t5/x.sh`,
+  // un destino que es una variable entera no se empareja con un guion de nombre legible, ni con un comodín que no le cuadra
+  'echo a $NOTAS y node de un guion': `echo ${q}${P}${q} >> "$NOTAS" && node scripts/x.js`,
+  'echo a $TMPFILE y una herramienta que lo lee': `echo ${q}${P}${q} > "$TMPFILE" && "$HARNESS/scripts/tools/x.js" "$TMPFILE"`,
+  'echo a una nota y bash de un comodín': `echo ${q}${P}${q} > /tmp/hr-t5/notas.md && bash scripts/*.sh`,
+  // revisar la sintaxis no corre el archivo
+  'echo y bash -n': `echo ${q}${P}${q} > /tmp/hr-t5/x.sh && bash -n /tmp/hr-t5/x.sh`,
+  'echo y sh -n': `echo ${q}${P}${q} > /tmp/hr-t5/x.sh && sh -n /tmp/hr-t5/x.sh`,
+  'echo y node --check': `echo ${q}require("child_process").execSync("sqlcmd -S ${PROD} -Q select1")${q} > /tmp/hr-t5/x.js && node --check /tmp/hr-t5/x.js`,
+};
+const malos5 = Object.entries(FRENAN5).map(([k, c]) => [k, corre(c)]).filter(([, r]) => r.rc !== 2);
+if (!malos5.length) ok(`T5 EchoWrittenAndRun_Blocks (${Object.keys(FRENAN5).length} formas)`);
+else no(`T5 EchoWrittenAndRun_Blocks: ${malos5.map(([k, r]) => `«${k}»=${r.rc}`).join(' · ')}`);
+const malos5b = Object.entries(PASAN5).map(([k, c]) => [k, corre(c)]).filter(([, r]) => r.rc !== 0);
+if (!malos5b.length) ok(`T5b EchoWrittenNotRun_Passes (${Object.keys(PASAN5).length} formas)`);
+else no(`T5b EchoWrittenNotRun_Passes: ${malos5b.map(([k, r]) => `«${k}»=${r.rc} ${r.motivo}`).join(' · ')}`);
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`heredoc-readings: ${pasaron} bien · ${fallos} mal`);

@@ -58,6 +58,8 @@ function guardarPruebaDeLente(runDir, key, texto = 'cd /tmp/lab && node --test p
   const d = carpetaDeLaLente(runDir, key);
   fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(d, 'COMO-SE-CORRIO.txt'), texto);
+  // la sonda que corrió el cazador: una lente limpia no cuenta con la nota sola
+  fs.writeFileSync(path.join(d, 'probe.js.txt'), 'assert.deepEqual(recorrer([]), []) // la sonda\n');
   return d;
 }
 
@@ -111,7 +113,7 @@ const suya = path.join(cfg.runDir, 'step-05b-probes', 'caza-' + lente.key);
 if (o.probe === 'vacia') resp.probe_dir = '';
 else if (o.probe === 'ajena') resp.probe_dir = path.join(cfg.runDir, 'step-05b-probes', 'caza-otra');
 else if (o.probe !== 'ausente') {
-  fs.mkdirSync(suya, { recursive: true }); fs.writeFileSync(path.join(suya, 'COMO-SE-CORRIO.txt'), 'cd /tmp/lab && node --test probe.test.js\\n✔ recorre las ramas anidadas (2 ms)\\n✔ ningún caso queda afuera (1 ms)\\n'); resp.probe_dir = suya;
+  fs.mkdirSync(suya, { recursive: true }); fs.writeFileSync(path.join(suya, 'COMO-SE-CORRIO.txt'), 'cd /tmp/lab && node --test probe.test.js\\n✔ recorre las ramas anidadas (2 ms)\\n✔ ningún caso queda afuera (1 ms)\\n'); fs.writeFileSync(path.join(suya, 'probe.js.txt'), 'assert.deepEqual(recorrer([]), []) // la sonda\\n'); resp.probe_dir = suya;
 }
 console.log(JSON.stringify(resp));
 `);
