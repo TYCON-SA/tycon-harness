@@ -167,6 +167,8 @@ function isDocOnly(text) {
     && ps.every((p) => isDocPath(p) || !/\.[A-Za-z0-9]{1,6}$/.test(p));
 }
 const looksLikePath = (text) => pathsOf(text).length > 0;
+/** ¿Una entrada de la lista de archivos puede ser pantalla si nombra una carpeta declarada? La cuenta, en un solo lugar. */
+const mayBeScreenEntry = (e) => !isDocOnly(e) && !isNotScreenOnly(e);
 /**
  * Lo que una entrada de lista NOMBRA como ubicación: el prefijo «(Repo/Carpeta)» y sus rutas. La prosa pegada a la
  * ruta («Api/X.cs — el frontend lo consume») no cuenta. Una entrada de una sola palabra cuenta entera (un nombre
@@ -269,7 +271,7 @@ function uiSignalParts(fm, body, repoRoot) {
   const lines = fmLines(f);
   const fileEntries = entriesUnder(lines, FILE_LIST_KEY_RE);
   if (fileEntries.some((e) => UI_EXT_RE.test(noComment(e)))) return verdict('extension');
-  if (fileEntries.some((e) => !isDocOnly(e) && !isNotScreenOnly(e) && hit(entryLocation(e)))) return verdict('lista');
+  if (fileEntries.some((e) => mayBeScreenEntry(e) && hit(entryLocation(e)))) return verdict('lista');
   // Una lista agrupada por repo (`files_to_modify:` → `frontend:` → rutas, o `- FrontEnd: x.ts`, o entre llaves):
   // la llave que cuelga de la lista también nombra la ubicación.
   const subKeys = lines.flatMap((l) => {
@@ -513,7 +515,16 @@ function fileTouchesUi(rel, repoRoot, rule = 'ui', repoName = null) {
   return applyScreenRule(`---\nfiles_to_modify:\n  - ${JSON.stringify(entry)}\n---\n`, repoRoot, rule).ui;
 }
 
+/**
+ * ¿Este archivo puede ser pantalla con alguna carpeta declarada (`evidence.fe_paths`)? Es la misma cuenta que hace la
+ * lista de archivos: lo que tiene la extensión de un componente sí; un documento o algo que no puede ser pantalla no,
+ * nombre la carpeta que nombre.
+ */
+function couldBeScreen(rel) {
+  return UI_EXT_RE.test(rel) || mayBeScreenEntry(rel);
+}
+
 module.exports = {
-  storyTouchesUi, touchesUiParts, uiSignalDetail, proseDropNotice, applyScreenRule, screenScope, changedFiles, blockedScreenTouched, fileTouchesUi,
+  storyTouchesUi, touchesUiParts, uiSignalDetail, proseDropNotice, applyScreenRule, screenScope, changedFiles, blockedScreenTouched, fileTouchesUi, couldBeScreen,
   UI_FM_FILES_RE, UI_FM_PATHS_RE, UI_BODY_RE,
 };

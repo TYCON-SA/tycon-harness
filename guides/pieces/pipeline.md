@@ -158,6 +158,36 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Dónde se prueba:** `scripts/tests/risk-vs-topics.test.js`
 
+## scripts/lib/rule-editor.js — el editor de reglas como dato
+
+**Qué es:** Lo que necesita quien arma una regla. `orgCatalog`: qué temas puede elegir la organización, repo por repo («no medido» si no se leyó su lista de archivos). `reviewRule`: los problemas de un borrador (un tema que no se elige, un repo ajeno, un modo archivado nuevo, un nombre repetido). `applyDraft`: el `team-repos.json` nuevo, que sólo cambia `work_rules` y su lista de fábrica. No escribe nada.
+
+**Por qué existe:** Para elegir un tema sólo donde un detector mira el contenido, decir qué marca sólo por la ruta o el nombre del archivo, y para que guardar una regla no apague las de fábrica.
+
+**Quién la usa:** Nadie todavía: la va a usar la pantalla de reglas del sitio.
+
+**Dónde se prueba:** `scripts/tests/rule-editor.test.js`
+
+## scripts/lib/rule-preview.js — la vista previa de una regla
+
+**Qué es:** A cuántas corridas de los últimos 30 días les habría sumado controles una regla. Lee el buzón con el lector de la vista de corridas y el cambio de git de cada una (o su resumen). Lo que no se pudo leer nunca cuenta como «no disparó»: va a «no se pudieron medir». `node scripts/lib/rule-preview.js --mailbox <carpeta> --rule <regla.json>` sale 0, 3 si no midió y 2 con un uso equivocado.
+
+**Por qué existe:** Para decidir una regla con un número de las corridas reales, sin guardar nada nuevo.
+
+**Quién la usa:** Nadie todavía: la va a usar la pantalla de reglas del sitio.
+
+**Dónde se prueba:** `scripts/tests/rule-preview.test.js`
+
+## scripts/lib/work-config-log.js — el registro de cambios de las reglas y los modos
+
+**Qué es:** Quién cambió qué en `work_rules` o `work_modes`, y cuándo. Compara la sección antes y después de cada commit de primer padre de `team-repos.json`. Quién lo pidió sale de la marca «— pedido por» del título del sitio, que sobrevive a cualquier forma de merge; sin ella, el autor de git («a mano»). `node scripts/lib/work-config-log.js --repo <copia> [--section] [--json]`.
+
+**Por qué existe:** El repo del perfil sólo admite su lista cerrada de archivos: el registro se lee de git.
+
+**Quién la usa:** Nadie todavía: la van a usar la pantalla de reglas del sitio y el editor de modos.
+
+**Dónde se prueba:** `scripts/tests/work-config-log.test.js`
+
 ## scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar
 
 **Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, y su registro: un archivo por elección en `.tycon/work-mode-choices/` del repo, con el modo, su huella y el click. Sin persona presente va el predeterminado. Desde Codex se elige con `harness.js sign work-mode`. **Apagado:** `LIVE` es `false`.

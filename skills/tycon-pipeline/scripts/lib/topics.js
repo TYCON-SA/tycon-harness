@@ -611,7 +611,7 @@ function main(argv, { out = (s) => process.stdout.write(`${s}\n`), err = (s) => 
 }
 
 module.exports = {
-  TOPICS, CORE_DETECTORS, esDePrueba, packDetectors, catalog, detect, changeFromGit, carpetaRota, main,
+  TOPICS, CORE_DETECTORS, esDePrueba, packDetectors, cargar, catalog, detect, changeFromGit, carpetaRota, main,
   RE_RUTA_SENSIBLE, RE_RUTA_PERMISOS, RE_RUTA_PAGOS, RE_MIGRACION_DEL_PORTON, RE_PORTON, RE_MIGRACION_SQL, RE_PRODUCCION, RE_PIPELINE_YML, RE_STAGE_PROD, CONCURRENCIA, CONCURRENCIA_BYTES,
   archivosDeControles, sensiblesDelArnes,
 };
