@@ -2219,7 +2219,7 @@ function comandosDePowerShell(texto, hondo = 0) {
   for (let i = 0; i <= t.length; i++) {
     if (i === t.length || ((t[i] === ';' || t[i] === '\n') && f(i))) { partes.push(t.slice(desde, i)); desde = i + 1; }
   }
-  const ASIGNA = /^\s*(?:\[[\w.[\]]+\]\s*)*\$[\w:]+(?:\.\w+|\[[^\]]*\])*(?:\s*,\s*\$[\w:]+(?:\.\w+|\[[^\]]*\])*)*\s*(?:[-+*/%]|\?\?)?=(?!=)\s*/;
+  const ASIGNA = /^\s*(?:\[[\w.]+(?:\[[\w.,\s]*\])?\]\s*)*\$[\w:]+(?:\.\w+|\[[^\]]*\])*(?:\s*,\s*\$[\w:]+(?:\.\w+|\[[^\]]*\])*)*\s*(?:[-+*/%]|\?\?)?=(?!=)\s*/;
   const EXPRESION = /^\s*(?:[[$('"@]|-?\d+(?:\.\d+)?(?![\w.]))/;
   const out = [];
   for (const p0 of partes) {
@@ -2514,9 +2514,9 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos, tuberia) {
   for (let k = 0; k < segs.length; k++) {
     const propia = k > 0 && segs[k - 1].sep === '|';
     if (propia) {
-      const m = /^__COMPUESTO__(\d+)__$/.exec(segs[k].texto.trim());
-      const escrito = m && compuestos.escritos ? compuestos.escritos[Number(m[1])] : undefined;
-      est.etapasPorTuberia.push({ texto: escrito !== undefined ? escrito : segs[k].texto, via });
+      const m = marcaDeCompuesto(segs[k].texto);
+      const escrito = m && compuestos.escritos ? compuestos.escritos[m.n] : undefined;
+      est.etapasPorTuberia.push({ texto: escrito !== undefined ? [escrito, m.resto].filter(Boolean).join(' ') : segs[k].texto, via });
     }
     const porTuberia = propia || !!tuberia;
     // lo que imprime la etapa de antes, o «no se sabe» (`curl … | bash`): nunca «nada»; adentro de un compuesto que
@@ -2525,12 +2525,14 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos, tuberia) {
     const ahora = segs[k].grupos || [];
     cerrarGrupos(ahora);
     for (const g of ahora) if (!grupos.some((x) => x.id === g.id)) grupos.push({ ...g, antes: est.carpetaSiSale });
-    const marca = /^__COMPUESTO__(\d+)__$/.exec(segs[k].texto.trim());
-    if (marca && compuestos[Number(marca[1])]) {
+    const marca = marcaDeCompuesto(segs[k].texto);
+    if (marca && compuestos[marca.n] !== undefined) {
       // lo que recibe una tubería corre en otro shell: su `cd` no le cambia la carpeta «si sale» a lo que sigue
       const siSale = est.carpetaSiSale;
-      leerSegmentos(compuestos[Number(marca[1])], via, hondo + 1, est, cuerpos, entrada || { texto: null });
+      leerSegmentos(compuestos[marca.n], via, hondo + 1, est, cuerpos, entrada || { texto: null });
       est.carpetaSiSale = siSale;
+      // sus redirecciones (`… done > x`) escriben como las de cualquier comando
+      if (marca.resto) leerSegmento({ ...segs[k], texto: marca.resto, grupos: [] }, { via, hondo, est, cuerpos, entrada: null, previo: '', hayGrupo, porTuberia: false, leidas });
       anterior = { imprime: null, corrioLaEntrada: true, pendientes: [] };
       continue;
     }
@@ -2551,6 +2553,18 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos, tuberia) {
   for (const x of sustitucionesQueCorren(sin)) {
     if (!leidas.has(x)) enOtroShell(est, () => leerTexto(x, 'sustitucion', hondo + 1, est, cuerpos));
   }
+}
+
+/**
+ * La marca de un compuesto que recibe una tubería (`__COMPUESTO__n__`), sola o con redirecciones detrás (`… 2>/dev/null`):
+ * `{ n, resto }`. null si el segmento no es eso.
+ */
+function marcaDeCompuesto(texto) {
+  const m = /^__COMPUESTO__(\d+)__(?=\s|$)([\s\S]*)$/.exec(String(texto).trim());
+  if (!m) return null;
+  const resto = m[2].trim();
+  if (resto && !/^(?:\d*(?:[<>]|>>|<<<?|>&|<&)|&>>?)/.test(resto)) return null;
+  return { n: Number(m[1]), resto };
 }
 
 const ABRE_COMPUESTO = { '{': '}', '(': ')', if: 'fi', while: 'done', until: 'done', for: 'done', select: 'done', case: 'esac' };

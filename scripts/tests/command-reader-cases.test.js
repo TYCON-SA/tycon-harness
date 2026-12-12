@@ -84,6 +84,15 @@ for (const [i, caso] of TABLA.casos.entries()) {
   test(`LectorComun_Tabla_${String(i + 1).padStart(2, '0')} — ${caso.fichas.join(', ')}: ${caso.que}`, () => revisar(caso));
 }
 
+test('LectorComun_TiposDePowerShell_TiempoAcotado — un texto que empieza con [ y repite .][ no hace retroceder la expresión (CodeQL)', () => {
+  // con la expresión de antes, 24 repeticiones tardaban 0,2 s y 28, 16 s: cada una de más duplica el tiempo
+  const text = `pwsh -Command '[${'.]['.repeat(27)}x'`;
+  const start = process.hrtime.bigint();
+  P.leerComando(text, { cwd: CARPETA, home: CASA });
+  const elapsedMs = Number(process.hrtime.bigint() - start) / 1e6;
+  assert.ok(elapsedMs < 1000, `tardó ${Math.round(elapsedMs)} ms`);
+});
+
 test('LectorComun_NoMiraElDisco — lee igual sin carpeta: una ruta relativa queda sin leer y el nombre se compara igual', () => {
   const r = P.leerComando('echo x > a.sh; bash a.sh', { cwd: null, home: CASA });
   assert.strictEqual(r.escrituras[0].ruta, null);
