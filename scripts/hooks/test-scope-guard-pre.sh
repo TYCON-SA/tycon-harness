@@ -419,7 +419,17 @@ if command -v perl >/dev/null 2>&1 && ! [[ "$CMD_SEG" =~ $_COMANDO_EN_TEXTO ]] &
     print join("\n", @out), "\n";' 2>/dev/null)" || SEGMENTS=""
 fi
 _SUELTAS=0
-if [[ -z "${SEGMENTS//[[:space:]]/}" ]]; then
+# En el bash de la Mac (3.2), un reemplazo global (`${X//…/}`) con muchas coincidencias crece más que con el cuadrado
+# del largo: sobre el comando entero, uno de 4.800 caracteres tardaba 8 s. Con una expresión, y los conteos de abajo
+# con `tr` cuando el segmento es largo.
+_ALGO_NO_BLANCO='[^[:space:]]'
+# _cuantas <carácter> <texto>: deja en _N cuántas veces aparece el carácter
+_cuantas() {
+  if (( ${#2} <= 256 )); then local _resto; _resto=${2//"$1"/}; _N=$(( ${#2} - ${#_resto} )); return 0; fi
+  _N="$(printf '%s' "$2" | LC_ALL=C tr -cd "$1" | wc -c)" || _N=0
+  _N=$(( _N + 0 ))
+}
+if ! [[ "$SEGMENTS" =~ $_ALGO_NO_BLANCO ]]; then
   # cortado como antes, y además en `$(`, `(` y comillas invertidas: lo de adentro de una sustitución corre; con
   # `bash -c`, `eval` y compañía, también en las comillas (lo de adentro es el comando)
   if [[ "$CMD_SEG" =~ $_COMANDO_EN_TEXTO ]]; then
@@ -434,14 +444,16 @@ for SEG in $SEGMENTS; do
   # cortado como antes: una comilla que quedó sola en un borde es de un `bash -c "…; dotnet test"` partido. Sólo si
   # quedó sola (cantidad impar): `pytest -m "not slow"` conserva las suyas
   if [[ "$_SUELTAS" == "1" ]]; then
-    _DOBLES="${SEG//[^\"]/}"; _SIMPLES="${SEG//[^\']/}"
-    if (( ${#_DOBLES} % 2 == 1 )); then SEG="${SEG#\"}"; SEG="${SEG%\"}"; fi
-    if (( ${#_SIMPLES} % 2 == 1 )); then SEG="${SEG#\'}"; SEG="${SEG%\'}"; fi
+    _cuantas '"' "$SEG"
+    if (( _N % 2 == 1 )); then SEG="${SEG#\"}"; SEG="${SEG%\"}"; fi
+    _cuantas "'" "$SEG"
+    if (( _N % 2 == 1 )); then SEG="${SEG#\'}"; SEG="${SEG%\'}"; fi
     # y lo que quedó de un `$(…; dotnet test)` o de comillas invertidas partidas
-    _INVERTIDAS="${SEG//[^\`]/}"
-    if (( ${#_INVERTIDAS} % 2 == 1 )); then SEG="${SEG#\`}"; SEG="${SEG%\`}"; fi
-    _ABRE="${SEG//[^(]/}"; _CIERRA="${SEG//[^)]/}"
-    while (( ${#_CIERRA} > ${#_ABRE} )) && [[ "$SEG" == *")" ]]; do SEG="${SEG%)}"; _CIERRA="${SEG//[^)]/}"; done
+    _cuantas '`' "$SEG"
+    if (( _N % 2 == 1 )); then SEG="${SEG#\`}"; SEG="${SEG%\`}"; fi
+    _cuantas '(' "$SEG"; _ABRE=$_N
+    _cuantas ')' "$SEG"; _CIERRA=$_N
+    while (( _CIERRA > _ABRE )) && [[ "$SEG" == *")" ]]; do SEG="${SEG%)}"; _CIERRA=$(( _CIERRA - 1 )); done
     SEG="${SEG#\$(}"
     SEG="$(echo "$SEG" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
   fi
