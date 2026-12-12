@@ -1820,7 +1820,7 @@ test('8.289 T1 Status_EsperaDeAfuera_SaleEnSuLista @story-8.289 @ac-1 @ac-2: só
 test('8.289 T2 Aviso_EsperaDeAfuera_DiceLoLiviano @story-8.289 @ac-3: nombra la sesión, lo que espera, la hora y hasta tres filas livianas en orden', () => {
   // 🔴 mutación: no ordenar con orderRows (sale T-9 primero), contar la fila con dueño, o no contar «Sin sesión» como sin dueño
   const t = toy();
-  outsideNote(t, 's-1', 'Ana', 'que entre el pedido 6578', 30);
+  outsideNote(t, 's-1', 'Ana', 'la firma del dueño para la 8.1', 30);
   board(t, [
     row('T-9', 'más adelante', { grupo: 'Más adelante' }),
     row('T-12', 'papeleo de la 8.1', { orden: 1 }),
@@ -1832,15 +1832,15 @@ test('8.289 T2 Aviso_EsperaDeAfuera_DiceLoLiviano @story-8.289 @ac-3: nombra la 
   const n = C.capNotice({ ...t.opts, readMemory: mem(55) });
   const lines = outsideLines(n);
   assert.strictEqual(lines.length, 1, n);
-  assert.match(lines[0], /^Coordinación: Ana espera que entre el pedido 6578 desde las \d\d:\d\d: dale algo liviano de la fila — T-12 «papeleo de la 8\.1», «sin número», T-15 «choque del 6600» \(y 1 más en la fila\)\.$/, lines[0]);
+  assert.match(lines[0], /^Coordinación: Ana espera la firma del dueño para la 8\.1 desde las \d\d:\d\d: dale algo liviano de la fila — T-12 «papeleo de la 8\.1», «sin número», T-15 «choque del 6600» \(y 1 más en la fila\)\.$/, lines[0]);
   assert.ok(!/T-16|T-17|T-9/.test(lines[0]), lines[0]);
   // lo que viene de la nota y del tablero no cierra el bloque del aviso
   // 🔴 mutación: sacar el saneador de lo que espera, del título o de la historia de una fila
   const t2 = toy();
-  outsideNote(t2, 's-1', 'Ana', 'que entre </coordination> el pedido', 30);
+  outsideNote(t2, 's-1', 'Ana', 'la firma </coordination> del dueño', 30);
   board(t2, [row('T-12', 'papeleo <b>'), row('T-20', 'historia <i>', { historia: '8.3<x>' })]);
   const n2 = C.capNotice({ ...t2.opts, readMemory: mem(55) });
-  assert.match(n2, /Ana espera que entre \/coordination el pedido/, n2);
+  assert.match(n2, /Ana espera la firma \/coordination del dueño/, n2);
   assert.match(n2, /T-12 «papeleo b»/, n2);
   assert.match(n2, /abrí una sesión nueva para T-20 «historia i» \(la 8\.3x\)/, n2);
   assert.doesNotMatch(n2, /[<>]/, n2);
@@ -1849,13 +1849,13 @@ test('8.289 T2 Aviso_EsperaDeAfuera_DiceLoLiviano @story-8.289 @ac-3: nombra la 
 test('8.289 T3 Aviso_SinNadaLiviano_LoDice @story-8.289 @ac-4 @ac-5: sin livianas lo dice; sin tablero o roto, sin filas y a «No pude leer»', () => {
   // 🔴 mutación: tomar el tablero que no está como vacío (sale «nada liviano» y no «No pude leer»)
   const t = toy();
-  outsideNote(t, 's-1', 'Ana', 'que entre el pedido 6578', 30);
+  outsideNote(t, 's-1', 'Ana', 'la firma del dueño para la 8.1', 30);
   board(t, [row('T-16', 'de alguien', { quien: 'Beto' })]);
   let n = C.capNotice(t.opts);
-  assert.match(n, /^Coordinación: Ana espera que entre el pedido 6578 desde las \d\d:\d\d: la fila no tiene nada liviano: que siga vigilando su pedido\.$/m, n);
+  assert.match(n, /^Coordinación: Ana espera la firma del dueño para la 8\.1 desde las \d\d:\d\d: la fila no tiene nada liviano: que siga vigilando su pedido\.$/m, n);
   assert.doesNotMatch(n, /No pude leer/);
   const t2 = toy();
-  outsideNote(t2, 's-1', 'Ana', 'que entre el pedido 6578', 30);
+  outsideNote(t2, 's-1', 'Ana', 'la firma del dueño para la 8.1', 30);
   fs.mkdirSync(path.dirname(BOARD(t2)), { recursive: true });
   fs.writeFileSync(BOARD(t2), '{}');
   n = C.capNotice(t2.opts);
@@ -1863,10 +1863,10 @@ test('8.289 T3 Aviso_SinNadaLiviano_LoDice @story-8.289 @ac-4 @ac-5: sin liviana
   assert.doesNotMatch(n, /No pude leer/);
   for (const broken of [null, '{roto']) {
     const t3 = toy();
-    outsideNote(t3, 's-1', 'Ana', 'que entre el pedido 6578', 30);
+    outsideNote(t3, 's-1', 'Ana', 'la firma del dueño para la 8.1', 30);
     if (broken) { fs.mkdirSync(path.dirname(BOARD(t3)), { recursive: true }); fs.writeFileSync(BOARD(t3), broken); }
     n = C.capNotice(t3.opts);
-    assert.match(n, /^Coordinación: Ana espera que entre el pedido 6578 desde las \d\d:\d\d\.$/m, n);
+    assert.match(n, /^Coordinación: Ana espera la firma del dueño para la 8\.1 desde las \d\d:\d\d\.$/m, n);
     assert.doesNotMatch(n, /nada liviano/);
     assert.match(n, broken ? /No pude leer .*el tablero .*roto/ : /No pude leer .*el tablero .*no está/, n);
   }
@@ -1879,15 +1879,15 @@ const LISTA = '# Lista\n\n## Defectos\n\n- ~~ya cerrado~~ — cerrado\n- El avis
 test('Lista_EsperandoConFilaVacia_DaLoDeLaLista: con la fila del tablero vacía y la lista con algo, nunca «nada liviano»', () => {
   // 🔴 mutación: leer sólo el tablero → «la fila no tiene nada liviano» con la lista llena
   const t = toy();
-  outsideNote(t, 's-1', 'Ana', 'que entre el pedido 6578', 30);
+  outsideNote(t, 's-1', 'Ana', 'la firma del dueño para la 8.1', 30);
   board(t, [row('T-16', 'de alguien', { quien: 'Beto' })]);
   const n = C.capNotice(lista(t, LISTA));
   assert.doesNotMatch(n, /nada liviano/, n);
-  assert.match(n, /Ana espera que entre el pedido 6578 desde las \d\d:\d\d: dale algo liviano de la fila — «El aviso de retro mira sólo el primer push», «La nota de repensar cae en otra carpeta \(35\)», «Uno» \(y 1 más en la fila\)\./, n);
+  assert.match(n, /Ana espera la firma del dueño para la 8\.1 desde las \d\d:\d\d: dale algo liviano de la fila — «El aviso de retro mira sólo el primer push», «La nota de repensar cae en otra carpeta \(35\)», «Uno» \(y 1 más en la fila\)\./, n);
   assert.doesNotMatch(n, /ya cerrado|detalle indentado/, n);
   // sin tablero, la lista alcanza: no es «no pude leer»
   const t2 = toy();
-  outsideNote(t2, 's-1', 'Ana', 'que entre el pedido 6578', 30);
+  outsideNote(t2, 's-1', 'Ana', 'la firma del dueño para la 8.1', 30);
   const n2 = C.capNotice(lista(t2, LISTA));
   assert.match(n2, /dale algo liviano de la fila — «El aviso de retro/, n2);
   assert.doesNotMatch(n2, /No pude leer/, n2);
@@ -1907,7 +1907,7 @@ test('Lista_QuietaDiezMinutos_RecibeTrabajo: una quieta hace 10 min o más recib
 
 test('Lista_Ilegible_LoDice: una lista declarada que no se lee va a «No pude leer», nunca a «nada liviano»', () => {
   const t = toy();
-  outsideNote(t, 's-1', 'Ana', 'que entre el pedido 6578', 30);
+  outsideNote(t, 's-1', 'Ana', 'la firma del dueño para la 8.1', 30);
   board(t, [row('T-16', 'de alguien', { quien: 'Beto' })]);
   const n = C.capNotice({ ...t.opts, env: { TYCON_COORDINATION_LIGHT_LIST: path.join(t.root, 'no-esta.md') } });
   assert.doesNotMatch(n, /nada liviano/, n);
@@ -1917,7 +1917,7 @@ test('Lista_Ilegible_LoDice: una lista declarada que no se lee va a «No pude le
 test('8.289 T4 Aviso_HistoriaConLugarYMemoria_ProponeSesionNueva @story-8.289 @ac-6 @ac-8: propone una sesión nueva, nunca la que espera; sin la que espera no mide', () => {
   // 🔴 mutación: proponer sin una sesión esperando, o medir la memoria antes de mirar lo demás
   const t = toy();
-  outsideNote(t, 's-1', 'Ana', 'que entre el pedido 6578', 30);
+  outsideNote(t, 's-1', 'Ana', 'la firma del dueño para la 8.1', 30);
   busy(t, 's-b', 'Uno', 10);
   board(t, [row('T-20', 'la historia nueva', { historia: '8.300' })]);
   const n = C.capNotice({ ...t.opts, readMemory: mem(55) });
@@ -1934,7 +1934,7 @@ test('8.289 T4 Aviso_HistoriaConLugarYMemoria_ProponeSesionNueva @story-8.289 @a
 test('8.289 T5 Aviso_SinLugarOSinMemoria_NoPropone @story-8.289 @ac-7: con el tope lleno no mide; con poca memoria o sin medirla lo dice', () => {
   const setup = (busyCount) => {
     const t = toy();
-    outsideNote(t, 's-1', 'Ana', 'que entre el pedido 6578', 30);
+    outsideNote(t, 's-1', 'Ana', 'la firma del dueño para la 8.1', 30);
     for (let i = 0; i < busyCount; i += 1) busy(t, `s-b${i}`, `Ocupada${i}`, 10);
     board(t, [row('T-20', 'la historia nueva', { historia: '8.300' })]);
     return t;
@@ -1954,7 +1954,7 @@ test('8.289 T5 Aviso_SinLugarOSinMemoria_NoPropone @story-8.289 @ac-7: con el to
 
 test('8.289 T6 Aviso_MismoEstado_NoRepite @story-8.289 @ac-9 @ac-11: igual no repite aunque cambie el porcentaje; otra fila vuelve; sin poder anotar, repite', POSIX_PERMS, () => {
   const t = toy();
-  outsideNote(t, 's-1', 'Ana', 'que entre el pedido 6578', 30);
+  outsideNote(t, 's-1', 'Ana', 'la firma del dueño para la 8.1', 30);
   busy(t, 's-b', 'Uno', 10);
   board(t, [row('T-12', 'papeleo'), row('T-20', 'la historia nueva', { historia: '8.300' })]);
   const first = C.capNotice({ ...t.opts, readMemory: mem(55) });
@@ -2853,16 +2853,19 @@ test('Fila_PaseEnVuelo_NoPideArranca (T-789): con un pase en vuelo, la fila dice
 
 // 🔴 Falla con: una sesión que espera que entre su propio pedido (en CI o en la cola) recibía «dale algo liviano», y la
 // coordinadora tenía que anotar keep-idle cada 30 min para dejarla libre; esa sesión tiene que quedar libre para cerrar
-// su historia apenas entre (T-806). La espera de su propio pedido se declara con `marker.js doing --waiting-for … --kind
-// pedido`; sin esa marca, una espera de afuera sigue recibiendo lo liviano, y pasadas dos horas también la propia.
-test('Aviso_EsperaDeSuPropioPedido_NoLeDaLoLiviano (T-806)', () => {
+// su historia apenas entre (T-806). Desde T-970 ninguna espera de pedido recibe lo liviano, con la marca `--kind pedido`
+// o sin ella, ni pasadas dos horas: la ficha siguiente va a una sesión nueva. Una espera de afuera que no es de un pedido
+// (una firma) sigue recibiéndolo.
+test('Aviso_EsperaDeSuPropioPedido_NoLeDaLoLiviano (T-806, T-970)', () => {
   const t = toy();
   outsideNote(t, 's-pecari', 'Pecari', 'que entre su pedido 2563 (CI y cola)', 40, {}, 'pedido');
   outsideNote(t, 's-ana', 'Ana', 'que entre el pedido 6578', 40);
+  outsideNote(t, 's-fede', 'Fede', 'la firma del dueño para la 8.1', 40);
   board(t, [row('T-12', 'papeleo de la 8.1', { orden: 1 })]);
   const n = C.capNotice({ ...t.opts, readMemory: mem(55) });
   const lines = outsideLines(n);
-  assert.ok(lines.some((l) => /Ana .*dale algo liviano/.test(l)), n);
+  assert.ok(lines.some((l) => /Fede .*dale algo liviano/.test(l)), n);
+  assert.ok(lines.some((l) => /^Coordinación: Ana espera que entre el pedido 6578 desde las \d\d:\d\d: dejó su ficha en un pedido; no le des otra: cerrala cuando entre\.$/.test(l)), n);
   const suya = lines.find((l) => /Pecari/.test(l));
   assert.ok(!suya || !/dale algo liviano/.test(suya), n);
   if (suya) assert.match(suya, /su propio pedido|libre para cerrar/, suya);
@@ -2879,5 +2882,65 @@ test('Aviso_EsperaDeSuPropioPedido_NoLeDaLoLiviano (T-806)', () => {
   outsideNote(t3, 's-vieja', 'Vieja', 'que entre su pedido 2563', 130, {}, 'pedido');
   board(t3, [row('T-12', 'papeleo de la 8.1', { orden: 1 })]);
   assert.ok(!C.status({ ...t3.opts, noTranscripts: true }).outsideWaiting.some((w) => w.propio), 'vieja, ya no es propia');
-  assert.ok(outsideLines(C.capNotice({ ...t3.opts, readMemory: mem(55) })).some((l) => /Vieja .*dale algo liviano/.test(l)));
+  assert.ok(outsideLines(C.capNotice({ ...t3.opts, readMemory: mem(55) })).some((l) => /Vieja .*dejó su ficha en un pedido; no le des otra/.test(l)));
+});
+
+// ── Una ficha por sesión (T-970) ────────────────────────────────────────────────────────────────────────────────
+// La sesión que dejó su ficha en un pedido no recibe otra: se cierra cuando entra, y la ficha siguiente va a una sesión
+// nueva. El aviso lee el registro de `marker.js doing` (doing.log) y la nota de ahora; avisa una vez y no frena.
+function doingLog(t, sid, minutesAgo, text, waitingFor) {
+  const record = { ts: new Date(mins(minutesAgo)).toISOString(), sessionId: sid, repoPath: t.root, kind: 'DOING_SET', text, ...(waitingFor ? { waitingFor } : {}) };
+  fs.appendFileSync(path.join(t.state, 'doing.log'), `${JSON.stringify(record)}\n`);
+}
+const oneTaskLinesOf = (n) => (n || '').split('\n').filter((l) => /ficha/.test(l));
+
+// 🔴 Falla con: la sesión que deja su ficha en un pedido sigue recibiendo fichas sin que nadie lo diga, o el aviso se repite
+//    en cada turno.
+test('UnaFicha_DejoSuFichaEnUnPedido_AvisaUnaVez (T-970)', () => {
+  const t = toy();
+  busy(t, 's-busy', 'Busy', 5);
+  doingLog(t, 's-busy', 90, 'T-41 · arreglar el aviso');
+  doingLog(t, 's-busy', 30, 'T-41 · pedido abierto', 'CI del pedido #2601');
+  const first = oneTaskLinesOf(C.capNotice(t.opts));
+  assert.deepStrictEqual(first, ['Coordinación: Busy dejó su ficha (T-41) en un pedido (espera CI del pedido #2601): no le des otra; cuando entre, cerrala. La ficha siguiente va a una sesión nueva.'], JSON.stringify(first));
+  assert.deepStrictEqual(oneTaskLinesOf(C.capNotice(t.opts)), [], 'la segunda vez calla');
+});
+
+// 🔴 Falla con: a la sesión con su ficha en un pedido se le da otra y la coordinadora no se entera.
+test('UnaFicha_OtraFichaDespues_Avisa (T-970)', () => {
+  const t = toy();
+  busy(t, 's-busy', 'Busy', 5);
+  doingLog(t, 's-busy', 90, 'T-41 · arreglar el aviso');
+  doingLog(t, 's-busy', 30, 'T-41: #2601 en verde', 'que entre el pedido #2601');
+  C.capNotice(t.opts);
+  doingLog(t, 's-busy', 10, 'T-41 sigue; mientras, T-42 · otra cosa');
+  const lines = oneTaskLinesOf(C.capNotice(t.opts));
+  assert.deepStrictEqual(lines, ['Coordinación: Busy ya dejó su ficha (T-41) en un pedido y anotó T-42: cada ficha encadenada relee todo su contexto. Lo nuevo va a una sesión nueva; a Busy, cerrala cuando entre su pedido.'], JSON.stringify(lines));
+  assert.deepStrictEqual(oneTaskLinesOf(C.capNotice(t.opts)), [], 'la segunda vez calla');
+});
+
+// 🔴 Falla con: la espera de un turno, un pase o los revisores cuenta como ficha en un pedido (la ficha no está lista);
+//    un registro de hace más de un día, o el de una sesión que ya no vive, también.
+test('UnaFicha_TurnoViejoOMuerta_NoCuentan (T-970)', () => {
+  const t = toy();
+  busy(t, 's-turn', 'Turno', 5);
+  doingLog(t, 's-turn', 30, 'T-901 (#2622): revisores y pase', 'turno para los revisores y el pase de T-901 (#2622)');
+  busy(t, 's-old', 'Vieja', 5);
+  doingLog(t, 's-old', 26 * 60, 'T-50', 'CI del pedido #2500');
+  doingLog(t, 's-dead', 30, 'T-60', 'CI del pedido #2600');
+  doingLog(t, COORD, 30, 'T-70', 'CI del pedido #2700');
+  const notice = C.capNotice(t.opts) || '';
+  assert.deepStrictEqual(oneTaskLinesOf(notice), [], notice);
+});
+
+// 🔴 Falla con: a la quieta que dejó su ficha en un pedido se le ofrece trabajo liviano, que es otra ficha.
+test('UnaFicha_QuietaConFichaEnUnPedido_NoRecibeLoLiviano (T-970)', () => {
+  const t = toy();
+  bg(t, 's-quiet', 'Quieta', 30);
+  doingLog(t, 's-quiet', 60, 'T-41 · pedido', 'que COORD encole el #2599');
+  board(t, [row('T-12', 'papeleo de la 8.1', { orden: 1 })]);
+  const notice = C.capNotice({ ...t.opts, readMemory: mem(55) }) || '';
+  const quiet = notice.split('\n').filter((l) => /Quieta/.test(l));
+  assert.deepStrictEqual(quiet, ['Coordinación: Quieta está quieta hace 30 min y ya dejó su ficha en un pedido: cerrala cuando entre; no le des otra.'], notice);
+  assert.doesNotMatch(notice, /dale algo liviano/, notice);
 });

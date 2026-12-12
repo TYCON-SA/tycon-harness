@@ -416,6 +416,89 @@ function outsideWaitOf(home, sid, now) {
   return { waitingFor: label(what, 160), since: Number.isFinite(since) ? since : null, ...(propio ? { propio: true } : {}) };
 }
 
+// ── Una ficha por sesión (T-970) ──
+// La sesión que dejó su ficha en un pedido no recibe otra: se cierra cuando el pedido entra, y la ficha siguiente va a una
+// sesión nueva. Cada ficha encadenada en la misma conversación relee en cada turno todo lo que la sesión ya leyó: en una
+// noche medida, cada sesión que encadenó fichas gastó entre el 3 y el 5 % de la suscripción.
+// Una espera de pedido: la CI, la cola, que entre o que se encole (o `--kind pedido`). La de un turno, un pase o los
+// revisores, no: la ficha todavía no está lista en su pedido.
+const PEDIDO_WAIT = /(?<![\p{L}\p{N}])(ci|colas?|pedidos?|merges?|encol\p{L}*|entr(?:e|en|a|ar|ó|o)|verde|pr)(?![\p{L}\p{N}])|#\d+/iu;
+const NOT_PEDIDO_WAIT = /(?<![\p{L}\p{N}])(turnos?|pases?|adversari\p{L}*|revisor\p{L}*)(?![\p{L}\p{N}])/iu;
+const TASK_ID = /(?<![\p{L}\p{N}])T-\d+(?![\p{L}\p{N}])/gu;
+// la cola del registro de lo que hace cada sesión: el registro entero pasa el mega, y la cola cubre más que un día
+const ONE_TASK_TAIL_BYTES = 512 * 1024;
+const ONE_TASK_WINDOW_MS = 24 * 3600000;
+const isPedidoWait = (what, kind) => kind === 'pedido' || (typeof what === 'string' && PEDIDO_WAIT.test(what) && !NOT_PEDIDO_WAIT.test(what));
+
+function doingLogTail(home, problems) {
+  const file = path.join(stateDir(home), 'doing.log');
+  let fd;
+  try { fd = fs.openSync(file, 'r'); } catch (e) {
+    if (e.code !== 'ENOENT') problems.push(`el registro de lo que hace cada sesión (${e.code || e.message})`);
+    return '';
+  }
+  try {
+    const size = fs.fstatSync(fd).size;
+    const len = Math.min(size, ONE_TASK_TAIL_BYTES);
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, size - len);
+    const text = buf.toString('utf8');
+    // cortado por la mitad, el primer renglón no se entiende: se descarta
+    return len < size ? text.slice(text.indexOf('\n') + 1) : text;
+  } catch (e) {
+    problems.push(`el registro de lo que hace cada sesión (${e.code || e.message})`);
+    return '';
+  } finally { try { fs.closeSync(fd); } catch { /* ya cerrado */ } }
+}
+
+/**
+ * Las sesiones vivas que ya dejaron su ficha en un pedido, del registro de `marker.js doing` del último día y de su nota de
+ * ahora: `Map<sid, { session, at, pedido, fichas, nuevas }>`. `fichas`: los números T-n que anotó hasta dejarla en el
+ * pedido; `nuevas`: los que anotó después, que son otra ficha en la misma sesión. Sólo mira: lo que no puede leer va a
+ * `problems` y esa sesión no sale.
+ */
+function leftInPr(home, live, now, problems) {
+  const out = new Map();
+  const names = new Map(live.filter((x) => x && x.sid).map((x) => [String(x.sid), x.session]));
+  if (!names.size) return out;
+  const recs = [];
+  for (const line of doingLogTail(home, problems).split('\n')) {
+    if (!line.trim()) continue;
+    let r;
+    try { r = JSON.parse(line); } catch { continue; }
+    if (!r || r.kind !== 'DOING_SET' || !names.has(String(r.sessionId))) continue;
+    const at = Date.parse(r.ts);
+    if (!Number.isFinite(at) || now - at > ONE_TASK_WINDOW_MS) continue;
+    recs.push({ sid: String(r.sessionId), at, text: r.text, waitingFor: r.waitingFor });
+  }
+  // la nota de ahora también: `--kind pedido` no queda en el registro, y el registro puede faltar. Casi nadie declara esa
+  // clase (en una medición, ninguna de 318 esperas), así que la espera cuenta por lo que dice
+  for (const sid of names.keys()) {
+    if (!SAFE_SID.test(sid)) continue;
+    let note = null;
+    try { note = readJson(path.join(stateDir(home), 'doing', `${sid}.json`), null); } catch (e) { problems.push(`la nota de ${names.get(sid)} (${label(e.message, 120)})`); }
+    if (note && typeof note === 'object' && typeof note.waitingFor === 'string') {
+      const at = Date.parse(note.waitingSince || note.at);
+      if (Number.isFinite(at) && now - at <= ONE_TASK_WINDOW_MS) recs.push({ sid, at, text: note.text, waitingFor: note.waitingFor, kind: note.waitingKind });
+    }
+  }
+  recs.sort((a, b) => a.at - b.at);
+  const bySid = new Map();
+  for (const r of recs) {
+    const ids = `${typeof r.text === 'string' ? r.text : ''} ${typeof r.waitingFor === 'string' ? r.waitingFor : ''}`.match(TASK_ID) || [];
+    const e = bySid.get(r.sid) || { fichas: [], left: null, nuevas: [] };
+    bySid.set(r.sid, e);
+    if (!e.left) {
+      for (const id of ids) if (!e.fichas.includes(id)) e.fichas.push(id);
+      if (isPedidoWait(r.waitingFor, r.kind)) e.left = { at: r.at, pedido: label(r.waitingFor || 'que entre su pedido', 120) };
+    } else for (const id of ids) if (!e.fichas.includes(id) && !e.nuevas.includes(id)) e.nuevas.push(id);
+  }
+  for (const [sid, e] of bySid) {
+    if (e.left) out.set(sid, { session: names.get(sid), at: e.left.at, pedido: e.left.pedido, fichas: e.fichas, nuevas: e.nuevas });
+  }
+  return out;
+}
+
 // Las corridas detenidas con su plan firmado, de la firma más vieja a la más nueva: los marcadores de `active/` cuya sesión
 // no vive (ni de Claude ni un hilo de Codex con actividad reciente) y los de `pruned/`. Los filtros van en orden y el primero que falla la descarta: plan firmado, pasos pendientes,
 // tocada hace menos de 24 h, ningún otro marcador de su historia en `active/`, y recién al final la historia en
@@ -2857,6 +2940,31 @@ function unsaid(opts, sid, field, keys, problems) {
   return new Set([...todas].filter((k) => !dichas.includes(k)));
 }
 
+/**
+ * Los renglones de una ficha por sesión (T-970), cada uno una vez: la sesión que dejó su ficha en un pedido (no se le da
+ * otra; cuando entra, se cierra) y la que anotó otra ficha después (lo nuevo va a una sesión nueva). Avisa; no frena.
+ */
+function oneTaskLines(opts, sid, s, problems) {
+  const left = s.left;
+  // la quieta y la que espera algo de afuera ya lo dicen en su propio renglón
+  const ownLine = new Set([...s.quiet, ...(s.outsideWaiting || [])].map((x) => String(x.sid)));
+  const mine = [...left].filter(([x]) => x !== sid);
+  const keys = [];
+  for (const [x, e] of mine) {
+    keys.push(`${x}@${e.at}`);
+    for (const n of e.nuevas) keys.push(`${x}:${n}`);
+  }
+  const nuevos = unsaid(opts, sid, 'una-ficha', keys, problems);
+  const lines = [];
+  for (const [x, e] of mine) {
+    const fichas = e.fichas.length ? ` (${e.fichas.join(', ')})` : '';
+    if (nuevos.has(`${x}@${e.at}`) && !ownLine.has(x)) lines.push(`Coordinación: ${e.session} dejó su ficha${fichas} en un pedido (espera ${e.pedido}): no le des otra; cuando entre, cerrala. La ficha siguiente va a una sesión nueva.`);
+    const otras = e.nuevas.filter((n) => nuevos.has(`${x}:${n}`));
+    if (otras.length) lines.push(`Coordinación: ${e.session} ya dejó su ficha${fichas} en un pedido y anotó ${otras.join(', ')}: cada ficha encadenada relee todo su contexto. Lo nuevo va a una sesión nueva; a ${e.session}, cerrala cuando entre su pedido.`);
+  }
+  return lines;
+}
+
 // La memoria libre, sólo cuando decide algo: `{ pct, why }`, con `pct` null si no se pudo medir.
 function measureMemory(opts) {
   try { return (opts.readMemory || require('./heavy-turn.js').freeMemory)() || { pct: null, why: 'sin respuesta' }; } catch (e) { return { pct: null, why: oneLine(e.message) }; }
@@ -2879,6 +2987,8 @@ function outsideWaitLines(opts, sid, s, working, cap, getBoard, problems) {
     const head = `Coordinación: ${w.session} ${require('../lib/owner-wait-card.js').waitPhrase(w.waitingFor)}${w.since == null ? '' : ` desde las ${hhmm(w.since)}`}`;
     // la que espera su propio pedido no recibe otra cosa: cierra su historia apenas entre
     if (w.propio) return `${head}: espera su propio pedido; la dejo libre para cerrar su historia apenas entre.`;
+    // la que dejó su ficha en un pedido tampoco (T-970): la ficha siguiente va a una sesión nueva
+    if (s.left && s.left.has(w.sid)) return `${head}: dejó su ficha en un pedido; no le des otra: cerrala cuando entre.`;
     // con algo liviano (del tablero o de la lista) se ofrece aunque el tablero no se lea: esperar no es estar ocupada
     if (light.length) return `${head}: dale algo liviano de la fila — ${lightText(b.light)}.`;
     if (b.problem || b.listProblem) return `${head}.`;
@@ -2989,6 +3099,8 @@ function capNotice(opts = {}) {
   if (!who) return null;
   const s = status({ ...opts, noTranscripts: true });
   const problems = who.problem ? [who.problem, ...s.problems] : [...s.problems];
+  // las que dejaron su ficha en un pedido (T-970): no reciben otra, ni de lo liviano
+  s.left = leftInPr(opts.home || require('os').homedir(), [...s.working, ...s.waiting], s.now, problems);
   // la coordinadora no ocupa lugar en el tope: la misma cuenta que `open` y el freno de cierre (occupied, T-809)
   const working = occupied(s, opts.home || require('os').homedir()).others.filter((w) => w.sid !== sid);
   const cap = s.cap.value;
@@ -3021,6 +3133,7 @@ function capNotice(opts = {}) {
   // el mismo archivo en dos trabajos vivos: una vez por cada cambio de los choques, no en cada turno
   // (también se anota cuando no queda ninguno: si el mismo choque vuelve, se avisa de nuevo)
   if (overlapsChanged(opts, sid, s.overlaps || [], problems) && (s.overlaps || []).length) lines.push(...s.overlaps.map((l) => `Coordinación: ${l}`));
+  lines.push(...oneTaskLines(opts, sid, s, problems));
   // el tablero (y la lista liviana) se lee una vez por turno, y sólo si algún renglón lo pide
   let boardCache = null;
   const getBoard = () => boardCache || (boardCache = boardRows(opts.home || require('os').homedir(), opts));
@@ -3030,6 +3143,7 @@ function capNotice(opts = {}) {
     let light = [];
     try { light = getBoard().light; } catch (e) { problems.push(`la fila liviana (${e.code || e.message})`); }
     for (const q of quietas) {
+      if (s.left.has(q.sid)) { lines.push(`Coordinación: ${q.session} está quieta hace ${q.minutes} min y ya dejó su ficha en un pedido: cerrala cuando entre; no le des otra.`); continue; }
       lines.push(light.length && q.minutes >= QUIET_LIGHT_MIN
         ? `Coordinación: ${q.session} está quieta hace ${q.minutes} min: dale algo liviano — ${lightText(light)}.`
         : `Coordinación: ${q.session} está quieta hace ${q.minutes} min: cerrala o dale trabajo.`);
@@ -3392,9 +3506,11 @@ function idleCheck(opts = {}) {
   if (!who) return { ...out, why: 'no-coordinadora' };
   const s = status({ ...opts, home, now, noTranscripts: true, readMemory: MUTE_MEMORY });
   if (who.problem || s.problems.length) return { ...out, why: 'estado-ilegible', problems: who.problem ? [who.problem, ...s.problems] : [...s.problems] };
-  const quietas = s.quiet.filter((q) => q.sid !== sid && q.minutes >= IDLE_GATE_MIN).map((q) => ({ sid: q.sid, session: q.session, what: `quieta hace ${q.minutes} min` }));
+  // la que dejó su ficha en un pedido no recibe otra (T-970): no se le pide trabajo liviano
+  const left = leftInPr(home, [...s.working, ...s.waiting], now, out.problems);
+  const quietas = s.quiet.filter((q) => q.sid !== sid && !left.has(q.sid) && q.minutes >= IDLE_GATE_MIN).map((q) => ({ sid: q.sid, session: q.session, what: `quieta hace ${q.minutes} min` }));
   // la que espera su propio pedido (`--kind pedido`, hasta PROPIO_MAX_MS) no cuenta: queda libre para cerrar su historia
-  const esperan = (s.outsideWaiting || []).filter((w) => w.sid !== sid && !w.propio && w.since != null && now - w.since >= IDLE_GATE_MIN * 60000)
+  const esperan = (s.outsideWaiting || []).filter((w) => w.sid !== sid && !w.propio && !left.has(w.sid) && w.since != null && now - w.since >= IDLE_GATE_MIN * 60000)
     .map((w) => ({ sid: w.sid, session: w.session, what: `${require('../lib/owner-wait-card.js').waitPhrase(w.waitingFor)} desde las ${hhmm(w.since)}` }));
   const seen = new Set();
   out.idle = [...quietas, ...esperan].filter((x) => (seen.has(x.sid) ? false : seen.add(x.sid)));
@@ -4464,7 +4580,9 @@ function openNow(opts) {
   const turno = rolDeCoordinar({ env, home, arnes: opts.arnes });
   const designada = turno.firma ? null : designacionVigente({ home });
   const rolTurno = turno.firma || (designada && !designada.error) ? turno.rol : null;
-  const heavyRule = rolTurno ? ` — Nada pesado sin turno de la ${rolTurno}: suite completa, banco, examen, portón, revisores, pase.` : '';
+  // una ficha por sesión y los mensajes sólo cuando hacen falta (T-970): cada mensaje despierta a la coordinadora y le hace
+  // releer todo su contexto, y cada ficha encadenada hace lo mismo con la sesión
+  const heavyRule = rolTurno ? ` — Nada pesado sin turno de la ${rolTurno}: suite completa, banco, examen, portón, revisores, pase. — Esta sesión es para esta ficha sola: cuando la dejes en un pedido en verde o encolado, se cierra. — A la ${rolTurno} le escribís sólo por un pedido listo para encolar, una firma, una traba o una decisión, o una falla nueva del arnés; nunca para dar el estado.` : '';
   const job = slot
     ? `${task}${heavyRule} — Trabajás en el puesto ${slot.path}, en la rama ${slot.branch}. Al terminar, con todo commiteado, soltalo: node "${path.join(__dirname, 'work-slots.js')}" release "${slot.path}"`
     : copy

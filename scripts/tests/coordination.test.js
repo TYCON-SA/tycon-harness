@@ -158,8 +158,10 @@ const MEASURES = {
   'Preguntarle a la sesión cuando el dueño pregunta cómo va': 'nadie',
   'Mirar la sesión que pasó el doble de lo que dijo': 'nadie',
   'Dimensionar antes de asignar': 'nadie',
-  'Una sesión que termina recibe trabajo o se cierra': 'aviso',
-  'Una sesión que espera recibe lo liviano': 'aviso',
+  'Una sesión que termina se cierra': 'aviso',
+  'Una ficha por sesión': 'aviso',
+  'Las sesiones le escriben a la coordinadora sólo en cuatro casos': 'nadie',
+  'Una sesión que espera una firma recibe lo liviano': 'aviso',
   'Ordenar los trabajos que tocan el mismo archivo': 'aviso',
   'Con lugar, memoria y trabajo listo, la coordinadora no cierra su turno': 'freno',
   'Un rojo no se deja': 'nadie',
@@ -528,7 +530,7 @@ test('T27 Open_BadOrTakenName_DoesNotOpen @story-8.122 @ac-27: un nombre en uso 
 test('T24b Open_TaskSaysNothingHeavyWithoutTurn: con coordinadora, el encargo dice que lo pesado pide turno; sin ella, queda tal cual', () => {
   const t = toy({ profile: { approvals: { relay_session: 'coordinadora' } } });
   assert.ok(open(t, { name: 'n1', task: 'implementá la 9.9', launcher: launcher(t) }).ok);
-  assert.match(launched(t).argv.at(-1), /^implementá la 9\.9 — Nada pesado sin turno de la coordinadora: suite completa, banco, examen, portón, revisores, pase\.$/);
+  assert.match(launched(t).argv.at(-1), /^implementá la 9\.9 — Nada pesado sin turno de la coordinadora: suite completa, banco, examen, portón, revisores, pase\. — Esta sesión es para esta ficha sola: cuando la dejes en un pedido en verde o encolado, se cierra\. — A la coordinadora le escribís sólo por un pedido listo para encolar, una firma, una traba o una decisión, o una falla nueva del arnés; nunca para dar el estado\.$/);
   const sin = toy();
   assert.ok(open(sin, { name: 'n2', task: 'implementá la 9.9', launcher: launcher(sin) }).ok);
   assert.strictEqual(launched(sin).argv.at(-1), 'implementá la 9.9');
@@ -2975,14 +2977,35 @@ test('8.289 T7 Guia_LaSesionQueEspera_EnLosDosIdiomas @story-8.289 @ac-10: la re
   const section = (f, from, to) => { const t = fs.readFileSync(f, 'utf8'); return (t.split(from)[1] || '').split(to)[0]; };
   const es = section(GUIDE, '## Las reglas del día a día', '## Qué mide cada regla');
   const en = section(GUIDE_EN, '## The everyday rules', '## What measures each rule');
-  assert.match(es, /\*\*Una sesión que espera \(la CI, la cola o una firma\) no queda quieta\.\*\* La coordinadora le da lo liviano de la fila:\s+papeleo, choques, borradores\. Una historia nueva con pipeline va en una sesión nueva, no en la que espera, que sólo\s+vigila su pedido y se cierra al entrar\. Con dos o más esperando el portón, la coordinadora para las últimas de la fila\s+y reabre una ejecución detenida con plan firmado\. Por qué:/);
-  assert.match(en, /\*\*A session that waits \(the CI, the queue or a signature\) does not sit idle\.\*\*[\s\S]*?a new session, not in the one that\s+waits[\s\S]*?reopens a stopped run with a signed plan\. Why:/);
+  // desde T-970 lo liviano es para la que espera una firma: la que dejó su ficha en un pedido no recibe nada
+  assert.match(es, /\*\*Una sesión que espera una firma no queda quieta\.\*\* La coordinadora le da lo liviano de la fila:[\s\S]*?La que dejó su ficha en un pedido \(espera la CI, la cola o que entre\) no recibe nada:[\s\S]*?Con dos o más esperando el portón, la coordinadora para las últimas de la fila\s+y reabre una ejecución detenida con plan firmado\. Por qué:/);
+  assert.match(en, /\*\*A session that waits for a signature does not sit idle\.\*\*[\s\S]*?The one that left its task in a pull request[\s\S]*?gets nothing[\s\S]*?reopens a stopped run with a signed plan\. Why:/);
   const fila = (f, regla) => fs.readFileSync(f, 'utf8').split('\n').find((l) => l.startsWith(`| ${regla} |`)) || '';
-  assert.match(fila(GUIDE, 'Una sesión que espera recibe lo liviano'), /\| aviso \| El aviso de cada turno de la coordinadora/);
-  assert.match(fila(GUIDE_EN, 'A waiting session gets the light work'), /\| aviso \| The coordinator's notice on each turn/);
+  assert.match(fila(GUIDE, 'Una sesión que espera una firma recibe lo liviano'), /\| aviso \| El aviso de cada turno de la coordinadora/);
+  assert.match(fila(GUIDE_EN, 'A session that waits for a signature gets the light work'), /\| aviso \| The coordinator's notice on each turn/);
   // el mismo archivo en dos trabajos vivos: /wip, status y el aviso de cada turno (scripts/lib/shared-files.js)
   assert.match(fila(GUIDE, 'Ordenar los trabajos que tocan el mismo archivo'), /\| aviso \| `\/wip`, `coordination\.js status`/);
   assert.match(fila(GUIDE_EN, 'Ordering the work that touches the same file'), /\| aviso \| `\/wip`, `coordination\.js status`/);
+});
+
+// 🔴 Falla con: la regla de una ficha por sesión o la de los cuatro casos de mensajes falta en una de las dos guías, sin su
+//    porqué medido o sin su renglón en qué mide cada regla (T-970).
+test('Guia_UnaFichaPorSesion_EnLosDosIdiomas (T-970)', () => {
+  const flat = (f) => fs.readFileSync(f, 'utf8').replace(/\s+/g, ' ');
+  const es = flat(GUIDE);
+  const en = flat(GUIDE_EN);
+  assert.ok(es.includes('**Una ficha por sesión.** La sesión que deja su ficha en un pedido en verde o encolado no recibe otra: se cierra cuando el pedido entra, y la ficha siguiente va a una sesión nueva.'), 'la regla en castellano');
+  assert.ok(es.includes('entre el 3 y el 5 % cada una'), 'su porqué medido');
+  assert.ok(es.includes('**Las sesiones le escriben a la coordinadora en cuatro casos y nada más**'), 'los mensajes en castellano');
+  assert.ok(en.includes('**One task per session.** The session that leaves its task in a pull request that is green or queued gets no other'), 'la regla en inglés');
+  assert.ok(en.includes('between 3 and 5 % each'), 'su porqué en inglés');
+  assert.ok(en.includes('**Sessions write to the coordinator in four cases and no more**'), 'los mensajes en inglés');
+  const fila = (f, regla) => fs.readFileSync(f, 'utf8').split('\n').find((l) => l.startsWith(`| ${regla} |`)) || '';
+  assert.match(fila(GUIDE, 'Una ficha por sesión'), /\| aviso \| El aviso de cada turno de la coordinadora/);
+  assert.match(fila(GUIDE_EN, 'One task per session'), /\| aviso \| The coordinator's notice on each turn/);
+  for (const [f, rule] of [['working-with-a-coordinator.md', 'Le escriben en cuatro casos y nada más'], ['working-with-a-coordinator.en.md', 'write to her in four cases and no more']]) {
+    assert.ok(flat(path.join(ROOT, 'guides', f)).includes(rule), f);
+  }
 });
 
 test('8.307 T16 Guia_MaquinaLlena_EnLosDosIdiomas @story-8.307 @ac-18: la regla, keep-free, los 30 minutos, los tres bloqueos y su renglón freno, en las dos guías', () => {

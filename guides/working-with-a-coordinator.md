@@ -66,11 +66,16 @@ de fondo no leen. Cuando lo volvés a correr y no falta nada, dice «lista».
    a la vez: si ya están, espera a que se libere un lugar y te lo dice. La primera vez en un repo puede pedirte que lo
    apruebes con un click.
 3. **Las sesiones le preguntan a ella**, no a vos. Ella resuelve los detalles con la opción más segura y anota cuál
-   eligió.
+   eligió. Le escriben en cuatro casos y nada más: un pedido listo para encolar, una firma, una traba o una decisión, y
+   una falla nueva del arnés. Nunca para dar el estado («recibido», «sigo esperando la CI»): cada mensaje la despierta y
+   le hace releer todo su contexto. El encargo de cada sesión que abre lo dice.
 4. **Te pasa sólo lo tuyo**, en su pestaña, con el contexto y una recomendación, para que decidas sin ir a buscar nada.
 5. **Si querés entrar a una sesión**, `claude attach <nombre>` en una terminal. También la ves desde claude.ai/code o
    desde el celular.
 6. **Al terminar, ella cierra la sesión**, si no le queda nada sin guardar. Una pestaña abierta por vos la cerrás vos.
+   Una sesión es para una ficha: cuando la deja en un pedido en verde o encolado, se cierra al entrar, y la ficha
+   siguiente va a una sesión nueva. Encadenar fichas en la misma sesión le hace releer todo el contexto de las
+   anteriores en cada turno, y es lo que más gasta de la suscripción.
 
 Si una ejecución queda esperando a una persona, a los 5 minutos le avisa a ella. Si a los 30 minutos sigue igual, te
 llega a vos por los canales de aviso de tu organización, si tiene alguno.
