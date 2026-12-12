@@ -70,7 +70,7 @@ function textosDelMerge(repo, merge, git = gitDe) {
     if (traidos === null) return { error: `no pude leer los commits que trajo ${String(merge).slice(0, 9)}` };
     textos.push(...traidos.split('\0'));
   }
-  // el número del pedido: el merge de GitHub («Merge pull request #N»), su squash («título (#N)») o Azure DevOps («Merged PR N:»)
+  // el número del pedido, en las tres formas que dejan las plataformas: «Merge pull request #N», un squash «título (#N)» y «Merged PR N:»
   const m = /^Merge pull request #(\d+)/m.exec(propio) || /\(#(\d+)\)\s*$/m.exec(propio.split('\n')[0]) || /^Merged PR (\d+):/m.exec(propio);
   return { textos, pedido: m ? m[1] : null };
 }
