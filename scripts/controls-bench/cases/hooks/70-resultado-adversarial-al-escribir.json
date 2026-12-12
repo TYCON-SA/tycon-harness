@@ -12,9 +12,13 @@
      "type": "must-block",
      "__nota": "Seis lentes medidas y cuatro carpetas: las dos sin carpeta no se escriben como medidas.",
      "files": {
+      "run/step-05b-probes/caza-determinism-ordering/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-determinism-ordering/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-false-positive-edge/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-false-positive-edge/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-algorithmic-correctness/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-algorithmic-correctness/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-integration-contracts/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-integration-contracts/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n"
      },
      "stdin": {
@@ -38,10 +42,15 @@
      "type": "must-block",
      "__nota": "Una lente con un hallazgo refutado también pide su carpeta: el hallazgo no reemplaza la búsqueda (A470).",
      "files": {
+      "run/step-05b-probes/caza-traversal-completeness/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-traversal-completeness/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-determinism-ordering/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-determinism-ordering/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-false-negative-classification/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-false-negative-classification/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-algorithmic-correctness/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-algorithmic-correctness/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-integration-contracts/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-integration-contracts/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n"
      },
      "stdin": {
@@ -63,11 +72,17 @@
      "type": "must-block",
      "__nota": "Un resultado con cinco de las seis lentes no revisó todo (A470).",
      "files": {
+      "run/step-05b-probes/caza-traversal-completeness/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-traversal-completeness/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-determinism-ordering/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-determinism-ordering/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-false-negative-classification/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-false-negative-classification/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-false-positive-edge/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-false-positive-edge/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-algorithmic-correctness/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-algorithmic-correctness/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-integration-contracts/probe.js.txt": "assert.deepEqual(recorrer([]), []) // la sonda que corrió el cazador\n",
       "run/step-05b-probes/caza-integration-contracts/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n"
      },
      "stdin": {
