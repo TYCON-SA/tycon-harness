@@ -208,7 +208,7 @@ al terminar, ves que quedó con sólo mirar el resultado y sus pruebas, sin una 
 
 | | Riesgo normal | Riesgo alto |
 |---|---|---|
-| **Camino rápido** | Lo abre la sesión coordinadora, con la lista de archivos, y te avisa. Hasta 5 archivos por defecto; lo configura cada organización | Lo abrís vos. Corren los revisores que aplican y el pase adversarial. Hasta 8 archivos por defecto; lo configura cada organización |
+| **Camino rápido** | Lo abre la sesión coordinadora, con la lista de archivos, y te avisa. Hasta 5 archivos por defecto; lo configura cada organización | Lo abrís vos. Si toca lo grave, corren los revisores que aplican y el pase adversarial. Hasta 8 archivos por defecto; lo configura cada organización |
 | **Historia** | El plan lo aprueba la sesión coordinadora, sólo si la revisión automática del plan dio «aprobado» | El plan lo aprobás vos |
 
 Sin sesión coordinadora, porque trabajás solo o tu equipo no la usa, lo de la sesión coordinadora lo aprobás vos. El plan
@@ -224,7 +224,12 @@ después de prepararlo.
 adversarial. El pase también corre en las partes chicas de una historia grande. No corre en una historia chica de
 riesgo bajo, de hasta 6 archivos, ni en un cambio que es sólo documentación o pruebas. En un camino rápido también
 hay pruebas: se escribe la prueba antes del código y se corren antes de guardar, porque para saber si quedó bien
-alcanza con mirar el resultado y sus pruebas. No hay revisores ni pase, salvo con riesgo alto. Las pruebas van antes del código: en una historia, el arnés frena el primer
+alcanza con mirar el resultado y sus pruebas. No hay revisores ni pase, salvo en lo grave: producción (su freno, su
+configuración, una migración, un pipeline con paso a producción), seguridad (las rutas de secretos y permisos, el freno de
+mano, lo que corre comandos de afuera), las firmas del dueño (la lista de firmas, su ventana, las aprobaciones delegadas,
+la constancia y los ganchos que las cobran), el portón y el instalador. Tocar otro freno o control del arnés, la
+coordinación o los avisos no los pide: sigue pidiendo la revisión de sólo lectura de la coordinadora, la CI entera y la
+constancia del dueño cuando cambia un control. La historia no cambia: ahí cualquier control es riesgo alto. Las pruebas van antes del código: en una historia, el arnés frena el primer
 archivo de código si antes no se tocó una prueba; en un camino rápido, avisa al guardar si fue al revés.
 
 **5. Si el cambio tiene pantalla.** En los dos caminos se aprueba una maqueta antes de construir: un archivo con los

@@ -1195,3 +1195,95 @@ test('T31 ConstanciasVigentes_RiesgoEnUnRepoQueElCarrilNoMide_Frena', () => {
   assert.ok(d && d.texto && /faltan los revisores/.test(d.texto), JSON.stringify(d));
   assert.ok(Object.keys(leerCarril(state, 's31').bases).includes(otro), 'el repo entra al carril con su base');
 });
+
+// ── T32 · T33 · T34: el riesgo proporcional del camino corto ──────────────────────────────────────────────────────────
+
+/** Un repo con su inventario de controles y los frenos que nombra, ya en `main`: lo que el carril toca después es propio. */
+function repoConControles(raiz, nombre) {
+  const dir = repoConOrigen(raiz, nombre);
+  const frenos = ['scripts/hooks/pr-one-per-repo-guard.js', 'scripts/hooks/prod-access-guard.js', 'scripts/hooks/safety-guard-pre.sh',
+    'scripts/ci/run-base-controls.sh', 'skills/tycon-pipeline/scripts/lib/extra-actions.js', 'scripts/tools/coordination.js'];
+  escribir(dir, 'scripts/ci/controls-from-base.json', JSON.stringify({ controls: frenos.map((script) => ({ name: path.basename(script), script, rules: [] })) }));
+  for (const f of [...frenos, 'scripts/lib/signatures.js', 'scripts/lib/owner-window.js', 'src/app.js']) escribir(dir, f, '// freno\n');
+  git(dir, 'add', '.');
+  commitear(dir, 'controles');
+  git(dir, 'push', '-q', 'origin', 'main');
+  return dir;
+}
+
+// 🔴 Falla con: el camino corto que toca un freno común (un archivo de control que no es de producción, de seguridad ni de
+// las firmas) pide los tres revisores y el pase entero, como una historia.
+test('T32 CaminoCorto_FrenoComun_NoPideRevisoresNiPase', () => {
+  const d = repoConControles(tmp('t32-'), 'arnes');
+  for (const rel of ['scripts/hooks/pr-one-per-repo-guard.js', 'scripts/tools/coordination.js']) {
+    // la historia no cambia: sigue siendo riesgo alto por los controles
+    assert.equal(riskPaths.riesgoDeArchivos([rel], { repo: d }).rule, 'controles', rel);
+    const corto = riskPaths.riesgoDeArchivos([rel], { repo: d, carril: 'corto' });
+    assert.equal(corto.value, false, `${rel}: ${corto.reason}`);
+  }
+  // por la herramienta no se marca, y al commitear guarda sin las constancias
+  const home = tmp('home-');
+  const state = conCarril(home, 's32', { bases: { [d]: adhocBase.traerBase(d) } });
+  escribir(d, 'scripts/hooks/pr-one-per-repo-guard.js', '// freno común, cambiado\n');
+  assert.equal(onEdit(home, 's32', path.join(d, 'scripts/hooks/pr-one-per-repo-guard.js')).status, 0);
+  assert.equal(leerCarril(state, 's32').riesgoAlto, undefined, 'el freno común no marca el carril');
+  git(d, 'add', '.');
+  const r = saveBrake.decidir({ command: 'git commit -m x', cwd: d, sid: 's32', home });
+  assert.ok(!r || !r.texto, JSON.stringify(r));
+  assert.equal(leerCarril(state, 's32').riesgoAlto, undefined);
+});
+
+// 🔴 Falla con: lo grave deja de pedir revisores y pase junto con lo común.
+test('T33 CaminoCorto_LoGrave_SigueFrenando', () => {
+  const d = repoConControles(tmp('t33-'), 'arnes');
+  const graves = {
+    'scripts/hooks/prod-access-guard.js': 'controles', 'scripts/hooks/safety-guard-pre.sh': 'controles',
+    'scripts/ci/run-base-controls.sh': 'controles', 'skills/tycon-pipeline/scripts/lib/extra-actions.js': 'controles',
+    'scripts/lib/signatures.js': 'controles', 'scripts/lib/owner-window.js': 'controles', 'scripts/ci/controls-from-base.json': 'controles',
+    '.tycon/production.json': 'produccion', 'scripts/production/install-guard.sh': 'produccion', 'src/auth/login.js': 'rutas-sensibles',
+    'db/migrations/001.sql': 'porton-instalador-migracion', 'scripts/setup/install.sh': 'porton-instalador-migracion',
+    'team-profile.json': 'controles', '.claude/settings.json': 'controles',
+  };
+  for (const [rel, regla] of Object.entries(graves)) {
+    const r = riskPaths.riesgoDeArchivos([rel], { repo: d, carril: 'corto' });
+    assert.deepStrictEqual([r.value, r.rule], [true, regla], `${rel}: ${r.reason}`);
+  }
+  // con el inventario y la lista sensible de este repo: los frenos de producción, la regla misma y el registro de los
+  // frenos siguen frenando; un freno común no
+  const arnes = path.join(SCRIPTS, '..', '..', '..');
+  for (const rel of ['scripts/hooks/prod-access-guard.js', 'scripts/hooks/prod-firewall-close.js', 'scripts/hooks/safety-guard-pre.sh',
+    'skills/tycon-pipeline/scripts/lib/risk-paths.js', 'skills/tycon-pipeline/scripts/lib/topics.js', 'scripts/lib/guard-record.js',
+    'skills/tycon-pipeline/scripts/dispatch.js', 'scripts/ci/run-base-controls.sh', 'scripts/lib/owner-window.js']) {
+    const r = riskPaths.riesgoDeArchivos([rel], { repo: arnes, superficie: () => null, carril: 'corto' });
+    assert.equal(r.value, true, `${rel} en el arnés: ${r.reason}`);
+  }
+  assert.equal(riskPaths.riesgoDeArchivos(['scripts/hooks/pr-one-per-repo-guard.js'], { repo: arnes, superficie: () => null, carril: 'corto' }).value, false);
+  // junto con un freno común, lo grave decide
+  const dos = riskPaths.riesgoDeArchivos(['scripts/hooks/pr-one-per-repo-guard.js', 'scripts/lib/signatures.js'], { repo: d, carril: 'corto' });
+  assert.equal(dos.file, 'scripts/lib/signatures.js');
+  // en duda sigue siendo riesgo alto: con el inventario ilegible, no pude saber
+  const roto = repoDeRiesgo({ controlesRotos: true });
+  assert.equal(riskPaths.riesgoDeArchivos(['src/app.js'], { repo: roto, carril: 'corto' }).rule, 'no-pude-saber');
+  // por la herramienta se marca, y al commitear frena con «faltan los revisores y el pase»
+  const home = tmp('home-');
+  const state = conCarril(home, 's33', { bases: { [d]: adhocBase.traerBase(d) } });
+  escribir(d, 'scripts/hooks/prod-access-guard.js', '// freno de producción, cambiado\n');
+  assert.equal(onEdit(home, 's33', path.join(d, 'scripts/hooks/prod-access-guard.js')).status, 0);
+  assert.equal(leerCarril(state, 's33').riesgoAlto.regla, 'controles');
+  git(d, 'add', '.');
+  const r = saveBrake.decidir({ command: 'git commit -m x', cwd: d, sid: 's33', home });
+  assert.ok(r && r.texto && /faltan los revisores y el pase/.test(r.texto), JSON.stringify(r));
+});
+
+// 🔴 Falla con: un carril sin marcar que commitea lo grave por la consola (la herramienta no lo vio) guarda sin revisores.
+test('T34 CaminoCorto_LoGravePorLaConsola_LoMarcaElFreno', () => {
+  const d = repoConControles(tmp('t34-'), 'arnes');
+  const home = tmp('home-');
+  const state = conCarril(home, 's34', { bases: { [d]: adhocBase.traerBase(d) } });
+  escribir(d, 'scripts/hooks/pr-one-per-repo-guard.js', '// común\n');
+  escribir(d, 'scripts/lib/signatures.js', '// firmas\n');
+  git(d, 'add', '.');
+  const r = saveBrake.decidir({ command: 'git commit -m x', cwd: d, sid: 's34', home });
+  assert.ok(r && r.texto && /faltan los revisores y el pase/.test(r.texto), JSON.stringify(r));
+  assert.equal(leerCarril(state, 's34').riesgoAlto.archivo, path.join(d, 'scripts/lib/signatures.js'));
+});
