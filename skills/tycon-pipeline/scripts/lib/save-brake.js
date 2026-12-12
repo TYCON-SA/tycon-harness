@@ -2455,7 +2455,8 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
     const porRepo = base.rutasDe(m, a, { como: 'todo' });
     let nueva = null;
     for (const repo of Object.keys(porRepo)) {
-      const r = require('./risk-paths.js').riesgoDeArchivos(porRepo[repo], { repo });
+      // en el camino corto, de los controles pide revisores y pase sólo lo grave (producción, seguridad, firmas)
+      const r = require('./risk-paths.js').riesgoDeArchivos(porRepo[repo], { repo, carril: 'corto' });
       if (r.value) { nueva = { repo, marca: { regla: r.rule, archivo: r.file ? path.join(repo, r.file) : repo, motivo: r.reason, ts: new Date().toISOString() } }; break; }
     }
     // una ruta de riesgo alto en un repo del comando que el carril no mide: la huella de las constancias no lo ve, y con
@@ -2465,7 +2466,7 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
     if (marca) {
       const delCarril = base.reposDelCarril(a);
       for (const repo of Object.keys(porRepo)) {
-        if (delCarril.includes(repo) || !require('./risk-paths.js').riesgoDeArchivos(porRepo[repo], { repo }).value) continue;
+        if (delCarril.includes(repo) || !require('./risk-paths.js').riesgoDeArchivos(porRepo[repo], { repo, carril: 'corto' }).value) continue;
         if (!registrar) return { frenaria: true };
         rutaPropia = true;
         a = base.conBase(a, repo).adhoc;

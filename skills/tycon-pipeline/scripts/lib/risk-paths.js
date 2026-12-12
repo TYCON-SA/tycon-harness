@@ -3,15 +3,17 @@
  * risk-paths.js — la regla de riesgo alto por ruta. La usan la historia (`computeDelicate` de pipeline.js) y el camino
  * rápido (el portón de carril, el registro de ediciones y el freno de guardar), para que las dos no se separen.
  *
- *   riesgoDeArchivos(files, { repo, raices, superficie, antesDeLosControles })
+ *   riesgoDeArchivos(files, { repo, raices, superficie, antesDeLosControles, carril })
  *       → { value: true, rule, file, reason } · { value: false, rule: null, file: null, reason: 'ninguna' }
  *         · { value: true, rule: 'no-pude-saber', file: null, reason } (una lectura que falla: en duda, riesgo alto)
- *   riesgoDeRuta(abs, { repo, superficie }) → lo mismo, para el conjunto de una ruta
+ *   riesgoDeRuta(abs, { repo, superficie, carril }) → lo mismo, para el conjunto de una ruta
  *
  * La precedencia es por regla sobre el conjunto, en este orden: rutas sensibles, superficie compartida, producción, un
  * pipeline con paso a producción, el portón/instalador/migración, lo sensible del arnés y los archivos de control. La
  * primera regla que se cumple en algún archivo decide. `antesDeLosControles` es un paso que pone el llamador entre el
- * portón y lo sensible del arnés (la historia pone ahí su `sensible:`).
+ * portón y lo sensible del arnés (la historia pone ahí su `sensible:`). `carril: 'corto'` lo pasa el camino corto (el
+ * freno de guardar y la marca al escribir): ahí, de lo sensible del arnés y los archivos de control cuenta sólo lo grave
+ * (`esControlGrave`: producción, seguridad y las firmas del dueño). Las otras reglas no cambian con él.
  *
  * También: lo que la historia declara en `riesgo_alto_por:` (`leerRiesgoAltoPor`) y los archivos de dependencias
  * (`esManifiesto`), que son reglas de la historia y no de una ruta.
@@ -65,6 +67,39 @@ function leerRiesgoAltoPor(fmTexto) {
   return { valores, invalidos: valores.filter((v) => !VALORES_RIESGO_ALTO_POR.includes(v)) };
 }
 
+// Lo grave de los controles: lo único de «lo sensible del arnés» y de los archivos de control que en un camino corto
+// (`carril: 'corto'`) sigue pidiendo los revisores y el pase. Lo demás (otros frenos de consola, la coordinación, el
+// turno, la matriz, los avisos) pide la CI entera y la constancia del dueño cuando cambia un control, no revisores. Se
+// compara en minúsculas, sobre la ruta relativa al repo.
+const RE_CONTROL_GRAVE = Object.freeze([
+  // esta regla misma: un camino corto que la achica no se revisa con la regla achicada
+  /(^|\/)skills\/tycon-pipeline\/scripts\/lib\/(risk-paths|topics)\.js$/,
+  // producción: sus frenos que viven entre los ganchos y el registro de lo que frenan
+  /^scripts\/hooks\/prod-[^/]*$/,
+  /(^|\/)guard-record\.js$/,
+  // seguridad: el freno de mano, lo que lee el comando, lo que apaga un control, los permisos, los ganchos que se
+  // instalan y lo que corre comandos de afuera
+  /(^|\/)safety-guard[^/]*$/,
+  /(^|\/)(ci-bypass|shell-parse|controls-off)\.js$/,
+  /(^|\/)(settings[^/]*|hooks)\.json$/,
+  /(^|\/)extra-actions\.js$/,
+  // las firmas del dueño: la lista y quién firma qué, su ventana, las aprobaciones delegadas, lo que saltea con firma, la
+  // marca de ausente, el registro del modo de trabajo, el perfil del equipo, la constancia y los ganchos que las cobran
+  /(^|\/)[^/]*(signature|signed-|-signed|signing|harness-sign|owner-|deleg|approv|save-ok|adversarial-skip|atdd-skip|work-mode-|profile-only)[^/]*$/,
+  /(^|\/)(run-mode|dispatch)\.js$/,
+  /(^|\/)sensitive-paths\.json$/,
+  /^scripts\/ci\/(run-base-controls[^/]*|controls-from-base\.json)$/,
+  /(^|\/)(team-profile|perfil-equipo)\.json$/,
+  /(^|\/)\.(github|tycon)\/control-changes/,
+  /(^|\/)\.github\/workflows\//,
+]);
+
+/** ¿Un archivo de control es de lo grave (producción, seguridad o las firmas del dueño)? */
+function esControlGrave(rel) {
+  const r = String(rel || '').replace(/\\/g, '/').toLowerCase();
+  return RE_CONTROL_GRAVE.some((re) => re.test(r));
+}
+
 /** La superficie compartida de pipeline.js, pedida recién cuando hace falta (es un archivo grande). */
 function superficiePorDefecto(repo, files) {
   return require('../pipeline.js').tocaSuperficieCompartida(repo, files);
@@ -85,7 +120,9 @@ function comparable(f, repo) {
   return { rel, abs: absoluta ? s : null, base: path.posix.basename(rel.replace(/\/$/, '')), fuera };
 }
 
-function riesgoDeArchivos(entrada, { repo = null, raices = null, superficie = superficiePorDefecto, antesDeLosControles = null } = {}) {
+function riesgoDeArchivos(entrada, { repo = null, raices = null, superficie = superficiePorDefecto, antesDeLosControles = null, carril = null } = {}) {
+  // en un camino corto, de los controles cuenta sólo lo grave; en la historia (sin `carril`), todos
+  const cuentaComoControl = (f) => carril !== 'corto' || esControlGrave(f.rel);
   const si = (rule, file, detalle) => ({ value: true, rule, file, reason: `${rule}: ${detalle || file}` });
   const noPude = (motivo) => ({ value: true, rule: 'no-pude-saber', file: null, reason: `no pude saber: ${motivo}` });
   // una ruta absoluta fuera del repo no es de este repo: sus carpetas de arriba (el home, la de la sesión) no dicen
@@ -118,7 +155,7 @@ function riesgoDeArchivos(entrada, { repo = null, raices = null, superficie = su
   // lo sensible del ok de guardar (SENSITIVE de signatures.js): las firmas, los frenos y el perfil
   let sensibles;
   try { sensibles = sensiblesDelArnes(); } catch (e) { return noPude(`no pude leer la lista de lo sensible (${e.message})`); }
-  const firmaOFreno = files.find((f) => sensibles.some((re) => re.test(f.rel.toLowerCase())));
+  const firmaOFreno = files.find((f) => cuentaComoControl(f) && sensibles.some((re) => re.test(f.rel.toLowerCase())));
   if (firmaOFreno) return si('controles', firmaOFreno.rel, `${firmaOFreno.rel} (firmas, frenos o perfil)`);
   for (const raiz of roots) {
     let ctl;
@@ -126,18 +163,18 @@ function riesgoDeArchivos(entrada, { repo = null, raices = null, superficie = su
     if (!ctl) continue;
     const bases = new Set([...ctl].map((c) => path.posix.basename(c)));
     // un nombre suelto (sin carpeta) cuenta si coincide con el de un archivo de control: en duda, riesgo alto
-    const toca = files.find((f) => ctl.has(f.rel) || (!f.rel.includes('/') && bases.has(f.base)));
+    const toca = files.find((f) => cuentaComoControl(f) && (ctl.has(f.rel) || (!f.rel.includes('/') && bases.has(f.base))));
     if (toca) return si('controles', toca.rel);
   }
   return { value: false, rule: null, file: null, reason: 'ninguna' };
 }
 
 /** La regla de una ruta absoluta en su repo (el conjunto de una). */
-function riesgoDeRuta(abs, { repo, superficie } = {}) {
-  return riesgoDeArchivos([abs], { repo, superficie: superficie || superficiePorDefecto });
+function riesgoDeRuta(abs, { repo, superficie, carril = null } = {}) {
+  return riesgoDeArchivos([abs], { repo, superficie: superficie || superficiePorDefecto, carril });
 }
 
 module.exports = {
-  riesgoDeArchivos, riesgoDeRuta, archivosDeControles, leerRiesgoAltoPor, esManifiesto,
+  riesgoDeArchivos, riesgoDeRuta, archivosDeControles, leerRiesgoAltoPor, esManifiesto, esControlGrave,
   VALORES_RIESGO_ALTO_POR, RE_RUTA_SENSIBLE, RE_PORTON, RE_PRODUCCION, RE_PIPELINE_YML, RE_STAGE_PROD,
 };
