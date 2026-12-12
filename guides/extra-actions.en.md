@@ -32,7 +32,8 @@ In the pack:
 
 - `id`: lowercase letters, digits and dashes, up to 40 characters. The mode names it `<pack>/<id>`.
 - `name`: what the person reads, up to 40 characters.
-- `run`: the command, word by word. `node` runs with the harness's node.
+- `run`: the command, word by word. `node` runs with the harness's node. Any other command without a folder (`git`,
+  `python`) is looked up only in the PATH, never in the repo: if it is not there, the action fails and says so.
 - `timeoutSeconds`: 1 to 600; without the key, 120.
 
 A badly written action does not break the pack: it is «not available», with its reason, and fails when its moment comes.

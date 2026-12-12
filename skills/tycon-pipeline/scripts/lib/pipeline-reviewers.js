@@ -7,7 +7,7 @@
  * se leen de `estadoPipeline`, en el módulo compartido, en el momento de usarlos.
  */
 const { estadoPipeline, MODELOS, PROPIA, STORY_GOLD, deriveStoryId, esCodex, fs, os, ownerWindow, packsLib, path, readSessionMarker, readText, sessionLogPath, stateDirOf } = require('./pipeline-shared.js');
-const { PRECHEQUEO, aplicarModelosDeRevisores, filasDeRevisores, lanzamientosDelSet, buildAdvisorContext, conLanzadorCodex, congelarVuelta, contextoConLaCopia, emptyWorkGate, logStep5Start, reglasRevisores, reloopHintsFor, resumenReglas, rethinkGate, salidaDelFreno, tierDe, validateFilesExist, fotoAlLanzar } = require('./pipeline-advisor-context.js');
+const { PRECHEQUEO, anotarVueltaServida, aplicarModelosDeRevisores, filasDeRevisores, lanzamientosDelSet, buildAdvisorContext, conLanzadorCodex, congelarVuelta, contextoConLaCopia, emptyWorkGate, logStep5Start, reglasRevisores, reloopHintsFor, resumenReglas, rethinkGate, salidaDelFreno, tierDe, validateFilesExist, fotoAlLanzar } = require('./pipeline-advisor-context.js');
 const { MECH_NUNCA_SACA, aplicarDecisionValidador, computeAdvisorSet, computeBase, computeCompletitud, computeConditional, computeMechDiscount, detectStack, lanzadorCodex, paquetesActivos, paquetesInstalados, resumenPaquetes, revisoresDelNucleo, revisoresPorConfirmar, salidaGrande, sumarPorConfirmar, unique } = require('./pipeline-advisor-set.js');
 const { anotarLanzamientos, conModelosDeLaCorrida, decirModelos, modoDeLaCorrida, orgModels, pedidosDeModelos } = require('./pipeline-models.js');
 const { computeRiskClass, computeRunSize, parseFrontmatterList, runSizeDelMarcador } = require('./pipeline-risk.js');
@@ -438,7 +438,9 @@ function cmdAdvisors(cmd, args) {
   if (filesErr) { process.stderr.write(filesErr); process.exit(2); }
   const emptyWork = emptyWorkGate(args);
   if (emptyWork) { process.stderr.write(emptyWork); process.exit(2); }
-  salidaDelFreno(rethinkGate(args));
+  // la vuelta se anota recién congelada (anotarVueltaServida, abajo): un pedido que frena un control, que se rechaza o que
+  // es el chequeo previo de la ventana no lanza revisores y no gasta la vuelta (T-822)
+  salidaDelFreno(rethinkGate(args, { anotarDespues: true }));
   if (process.env[PRECHEQUEO] === '1') process.exit(0);
   const set = computeAdvisorSet(args);
   // Descuento automático de advisors cubiertos por mech-check (coherente
@@ -494,6 +496,9 @@ function cmdAdvisors(cmd, args) {
     return;
   }
   if (congelada.aviso) process.stderr.write(`⚠️  pipeline.js advisors: ${congelada.aviso}.\n`);
+  // la vuelta cuenta como servida recién congelada, como en smart-reloop
+  const sinAnotar = anotarVueltaServida();
+  if (sinAnotar) { process.stderr.write(sinAnotar); process.exitCode = 2; return; }
   set.frozen = congelada.repos;
   fotoAlLanzar(args.iter, horaDelSello);
   const ctx = buildAdvisorContext({ repo: args.repo, story: args.story, files: args.files, iter: args.iter });
