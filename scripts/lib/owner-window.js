@@ -2421,6 +2421,15 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   // registro de ese pedido sin que nadie lo apruebe
   const herramientaDelEvento = evento.tool_name == null ? 'Bash' : String(evento.tool_name);
   if (!['Bash', 'PowerShell'].includes(herramientaDelEvento)) return negar(`las firmas se piden por la consola de la herramienta, no por ${una(herramientaDelEvento, 40)}`, pedidas);
+  // el motivo del arreglo rápido es texto libre y puede nombrar un flag o una variable: en la forma canónica, los
+  // controles de abajo miran el comando sin ese argumento (un flag o una variable de verdad siguen a la vista)
+  const canAdhoc = canonicaDe(comando, topes, donde);
+  const mirado = canAdhoc && (canAdhoc.id === 'adhoc-lane' || canAdhoc.id === SOBRE_CUPO) && canAdhoc.palabras[1] === 'adhoc' && canAdhoc.palabras[2] === 'set'
+    ? canAdhoc.palabras.filter((_, i) => i !== 3).join(' ') : comando;
+  // el arreglo del rojo de CI de su propio pedido lo abre la sesión sin firma: sólo en su forma exacta y sola, sin una
+  // variable de sesión, --for-session ni --terminal, y si el perfil no lo deja al dueño. El guion lo ata al pedido que
+  // ESA sesión vio en rojo, y la CI lo vuelve a juzgar. Va antes de Codex y de la consola PowerShell: no pide ventana
+  if (!VARIABLES_DE_SESION.test(mirado) && SESION.test(sesion) && rojoPropio({ pedidas, comando: mirado, can: canAdhoc, casa, env })) return { decision: 'none', firmas: [] };
   // Codex: sin ventana de permiso, y la aprobación explícita (owner-approvals.js) todavía no tiene su lado. El cuadro de
   // Codex (`request_user_input`) en el modo normal pide la bandera `features.default_mode_request_user_input`
   if (evento.turn_id) return negarCon('Codex no tiene ventana de permiso: pedirla deja correr el comando', pedidas, paraTerminal, { terminal: true });
@@ -2432,17 +2441,8 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     anotarEnWindows({ casa, sesion, comando, can: c, guion: guiones.length === 1 ? guiones[0] : null, pendientes: pedidas, cwd: evento.cwd, ahora, lista, marca: { consola: 'powershell' } });
     return negarCon(`la línea de la consola PowerShell no dice qué comando corre, así que no se puede comparar con lo aprobado: ${seguir}`, pedidas, paraTerminal, { terminal: true });
   }
-  // el motivo del arreglo rápido es texto libre y puede nombrar un flag o una variable: en la forma canónica, los dos
-  // controles de abajo miran el comando sin ese argumento (un flag o una variable de verdad siguen a la vista)
-  const canAdhoc = canonicaDe(comando, topes, donde);
-  const mirado = canAdhoc && (canAdhoc.id === 'adhoc-lane' || canAdhoc.id === SOBRE_CUPO) && canAdhoc.palabras[1] === 'adhoc' && canAdhoc.palabras[2] === 'set'
-    ? canAdhoc.palabras.filter((_, i) => i !== 3).join(' ') : comando;
   if (VARIABLES_DE_SESION.test(mirado)) return negar('la sesión destino va con --for-session, no con una variable de sesión en el comando', pedidas);
   if (!SESION.test(sesion)) return negar('el evento no dice de qué sesión es el pedido', pedidas);
-  // el arreglo del rojo de CI de su propio pedido lo abre la sesión sin firma: sólo en su forma exacta y sola, sin una
-  // variable de sesión, --for-session ni --terminal, y si el perfil no lo deja al dueño. El guion lo ata al pedido que
-  // ESA sesión vio en rojo, y la CI lo vuelve a juzgar
-  if (rojoPropio({ pedidas, comando: mirado, can: canonicaDe(comando, topes, donde), casa, env })) return { decision: 'none', firmas: [] };
   // el guion niega estas formas sin mirar la ventana: pedirla le haría aprobar al dueño algo que no firma
   if (guiones.length && /(^|\s)--(quote|relayed-by|ok)(\s|=|$)/.test(mirado)) return negar('la cita, el reenvío o el --ok ya no firman: el mismo comando sin --quote, --relayed-by ni --ok', pedidas);
   // la forma: una firma `guion` sólo en su forma canónica; un escape, en su forma de siempre

@@ -113,6 +113,8 @@ test('CiRedLane_PropioSinFirma_OtraSesionConFirma (T15) @story-8.322 @ac-12 @T-9
     delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null, comprobar: () => null, ...o }).decision;
   assert.deepStrictEqual(ow.firmasDelComando(cmd), [firmas.CI_ROJO], 'se lee como su firma');
   assert.strictEqual(decide(cmd), 'none', 'la propia sesión, sin firma');
+  // 🔴 en Codex (el evento trae turn_id) tampoco: la sesión no tiene ventana, y el rojo propio no la necesita
+  assert.strictEqual(decide(cmd, { evento: { session_id: 's1', turn_id: 't1', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd } } }), 'none', 'Codex, sin firma');
   // 🔴 (Fable H1) la sesión en una variable delante del comando: se niega, no abre el carril de otra sin firma
   for (const c of [`CLAUDE_CODE_SESSION_ID=s1 ${cmd}`, `env CLAUDE_CODE_SESSION_ID=s1 ${cmd}`, `export CLAUDE_CODE_SESSION_ID=s1; ${cmd}`]) {
     assert.notStrictEqual(decide(c), 'none', c);
