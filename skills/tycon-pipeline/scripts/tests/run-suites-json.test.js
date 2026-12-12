@@ -1267,16 +1267,20 @@ test('T19 RunSuites_PortableSuite_NoGlobalGitConfig — un gancho global de la m
 });
 
 // T-964: ninguna suite ve la configuración de git ni la carpeta de repos de quien corre, tampoco las que corren con la
-// HOME real porque piden herramientas. Un clon «harness» en la carpeta de repos de la máquina daba 7 rojas en
+// HOME real porque piden herramientas. La portable no recibe configuración global (su HOME vacía no tiene, como en la
+// CI): la que se arma su propio ~/.gitconfig lo sigue viendo. Un clon «harness» en la carpeta de repos de la máquina daba 7 rojas en
 // stuck-pr-notice; los ganchos globales de la máquina frenaban los commits de las que corren con la HOME real. Las que
 // declaran `red`, `ado` o `repos-del-equipo` conservan las de la máquina: miden esos repos o usan sus credenciales.
 // 🔴 mutación: aislar sólo a las portables → la que pide herramientas ve la carpeta de repos y el gancho la frena;
-//    aislar también a la de `red` → pierde la configuración de la máquina.
+//    aislar también a la de `red`, `ado` o `repos-del-equipo` → pierde la configuración de la máquina; darle la
+//    configuración propia a la portable → tapa la que se arma en su casa; dejar pasar la de las variables → el gancho llega.
 test('T19b RunSuites_AnySuite_WithoutTheMachinesGitAndRepos (T-964) — sin los ganchos ni la carpeta de repos de quien corre, salvo las que los piden', () => {
   const f = armar({ diarias: [
     { raiz: 'arnes', ruta: 'tests/portable.test.js', requiere: [] },
     { raiz: 'arnes', ruta: 'tests/con-az.test.js', requiere: ['az'] },
     { raiz: 'arnes', ruta: 'tests/con-red.test.js', requiere: ['red'] },
+    { raiz: 'arnes', ruta: 'tests/con-ado.test.js', requiere: ['ado'] },
+    { raiz: 'arnes', ruta: 'tests/con-repos.test.js', requiere: ['repos-del-equipo'] },
   ] });
   const casaReal = fs.mkdtempSync(path.join(os.tmpdir(), 'casa-real-'));
   const ganchos = path.join(casaReal, 'ganchos');
@@ -1290,24 +1294,30 @@ test('T19b RunSuites_AnySuite_WithoutTheMachinesGitAndRepos (T-964) — sin los 
   const informe = (nombre) => [
     "const { spawnSync } = require('child_process'); const fs = require('fs'), os = require('os'), path = require('path');",
     "const d = fs.mkdtempSync(path.join(os.tmpdir(), 'juguete-'));",
-    "const g = (...a) => spawnSync('git', ['-C', d, '-c', 'maintenance.auto=false', ...a], { encoding: 'utf8' });",
+    "const g = (...a) => spawnSync('git', ['-C', d, '-c', 'maintenance.auto=false', '-c', 'user.name=p', '-c', 'user.email=p@ejemplo.invalid', ...a], { encoding: 'utf8' });",
     "g('init', '-q', '-b', 'main'); fs.writeFileSync(path.join(d, 'a'), '1'); g('add', '-A');",
     "const c = g('commit', '-q', '-m', 'a');",
     `fs.writeFileSync(${JSON.stringify(path.join(f.root, nombre))}, JSON.stringify({ commit: c.status, raiz: process.env.TYCON_REPOS_ROOT || null, global: process.env.GIT_CONFIG_GLOBAL || null }));`,
   ].join('\n');
-  for (const n of ['portable', 'con-az', 'con-red']) f.escribir('arnes', `tests/${n}.test.js`, informe(`${n}.json`));
+  for (const n of ['portable', 'con-az', 'con-red', 'con-ado', 'con-repos']) f.escribir('arnes', `tests/${n}.test.js`, informe(`${n}.json`));
   const r = runWith(f, { env: { HOME: casaReal, USERPROFILE: casaReal, GIT_CONFIG_GLOBAL: global, TYCON_REPOS_ROOT: raizReal } });
   const leer = (n) => JSON.parse(fs.readFileSync(path.join(f.root, `${n}.json`), 'utf8'));
-  for (const n of ['portable', 'con-az']) {
-    const x = leer(n);
+  const p = leer('portable'), az = leer('con-az');
+  for (const [n, x] of [['portable', p], ['con-az', az]]) {
     assert.strictEqual(x.commit, 0, `${n}: el gancho de la máquina no frena su commit\n${r.stdout}${r.stderr}`);
     assert.ok(x.raiz && x.raiz !== raizReal && !fs.existsSync(path.join(x.raiz, 'harness')), `${n}: una carpeta de repos propia, vacía: ${x.raiz}`);
-    assert.notStrictEqual(x.global, global, `${n}: su propia configuración de git`);
   }
-  const red = leer('con-red');
-  assert.strictEqual(red.raiz, raizReal, 'la que pide red conserva la carpeta de repos de la máquina');
-  assert.strictEqual(red.global, global, 'y su configuración de git (sus credenciales viven ahí)');
-  assert.notStrictEqual(red.commit, 0, 'por eso el gancho de la máquina sí la alcanza');
+  assert.strictEqual(p.global, null, 'la portable no recibe configuración global: su HOME vacía, como en la CI');
+  assert.ok(az.global && az.global !== global, `la que corre con la HOME real recibe una propia: ${az.global}`);
+  for (const n of ['con-red', 'con-ado', 'con-repos']) {
+    const x = leer(n);
+    assert.strictEqual(x.raiz, raizReal, `${n} conserva la carpeta de repos de la máquina`);
+    assert.strictEqual(x.global, global, `${n} conserva su configuración de git (credenciales, repos que mide)`);
+    assert.notStrictEqual(x.commit, 0, `${n}: por eso el gancho de la máquina sí la alcanza`);
+  }
+  // la configuración también viaja en variables: la que corre con la HOME real tampoco la recibe
+  const r2 = runWith(f, { env: { HOME: casaReal, USERPROFILE: casaReal, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: ganchos } });
+  assert.strictEqual(leer('con-az').commit, 0, `con-az: el gancho que viaja en variables no la alcanza\n${r2.stdout}${r2.stderr}`);
 });
 
 // La portable recibe además lo que la CI le pone a cada una: sin navegador (Chrome sin perfil se cuelga), sin el perfil
