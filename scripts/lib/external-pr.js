@@ -356,7 +356,16 @@ function leer(comando) {
     };
     // si la salida corre en otro programa, cualquier pedido a la API o de pedidos cuenta, también el suelto (el de una
     // sustitución de proceso)
-    const nombra = gh.comandosGh(cmd, 0, {}).some((c) => !yaLeido(c) && !soloAyuda(c) && (c.grupo === null || c.enSustitucion || apiConRutaArmada(c)
+    // una consulta GraphQL que no se lee como de lectura y trae algo armado, o no muestra su consulta: otra palabra puede
+    // ser la consulta (`-fquery=mutation…` en una variable); cuenta también la suelta (última mirada de Fable de T-922)
+    const graphqlNoLeida = (c) => {
+      if (c.grupo !== 'api') return false;
+      const ps = c.palabras || [];
+      const { valores, sueltas } = partesDeApi(ps);
+      if (!sueltas[0] || !sueltas[0].literal || !/^\/?graphql$/i.test(sueltas[0].texto) || consultaDeLectura(ps, c)) return false;
+      return ps.slice(1).some((p) => !p.literal) || !valores.some((v) => v.literal && /^query=/.test(String(v.texto)));
+    };
+    const nombra = gh.comandosGh(cmd, 0, {}).some((c) => !yaLeido(c) && !soloAyuda(c) && (c.grupo === null || c.enSustitucion || apiConRutaArmada(c) || graphqlNoLeida(c)
       || (correLaSalida && (c.grupo === 'api' || c.grupo === 'pr')) || (c.porOtroPrograma && !SOLO_NOMBRA.has(nombreDe(c.lanzadoPor)))));
     if (nombra) out.push({ ilegible: 'el comando nombra un merge que este freno no lee entero: escribilo en su forma exacta, solo' });
   }

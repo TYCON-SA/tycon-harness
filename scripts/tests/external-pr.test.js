@@ -640,6 +640,9 @@ test('T31 ConsultaGraphqlDeLectura_ValorEntreComillas_NoFrena — @fix-T-922', (
     `for n in 1; do bash -c "$(gh api graphql ${CONSULTA} -F n="$n")"; done`,
     'gh api "$o" PUT repos/a/b/pulls/5/merge',
     'gh api "-$x" repos/a/b/pulls/5/merge',
+    // última mirada de Fable: un segundo pedido GraphQL en el bucle, con la consulta en una palabra armada
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="$n"; gh api graphql "$x"; done`,
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="$n"; gh api graphql ${CONSULTA} "$@"; done`,
   ]) {
     const l = leer(cmd);
     assert.ok(l.length > 0 && l.every((x) => x.ilegible || x.id), `${cmd}: ${JSON.stringify(l)}`);
