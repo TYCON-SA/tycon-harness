@@ -247,7 +247,7 @@ test('T1 Detencion_AnotaElPedidoEnLaLista @story-8.298 @ac-1 @ac-6', (t) => {
   assert.match(f[0].comando, /resume-autonomy$/);
   assert.strictEqual(f[0].cwd, c.repo);
   assert.ok(out.reason.includes(`Quedó en la lista de firmas de la persona (${f[0].id})`), out.reason);
-  assert.match(out.reason, /Lo decide ella, con su click, o la coordinadora \(hasta 2 retomas por historia\)\./);
+  assert.match(out.reason, /Lo decide ella, con su click, o la coordinadora \(hasta 2 retomas por historia o por sesión detenida\)\./);
   assert.match(out.reason, /corré `marker\.js resume-autonomy`; si sale 1, seguís detenida/);
   // la persona ve cómo sigue: su click en el cuadro, no un comando de la terminal (T-453)
   assert.match(out.systemMessage, /tu click en el cuadro/, 'la persona ve cómo sigue');
@@ -460,7 +460,7 @@ test('T7 ListaApagadaORota_DetieneIgual_YLoDice @story-8.298 @ac-7', (t) => {
   escribirMarcador(apagada);
   const h1 = cierre(apagada);
   assert.ok(h1.out && h1.out.decision === 'block', JSON.stringify(h1.out));
-  assert.match(h1.out.reason, /No quedó en la lista de firmas de la persona \([^)]+\)\. Lo decide ella, con su click, o la coordinadora \(hasta 2 retomas por historia\): corré `marker\.js resume-autonomy`/);
+  assert.match(h1.out.reason, /No quedó en la lista de firmas de la persona \([^)]+\)\. Lo decide ella, con su click, o la coordinadora \(hasta 2 retomas por historia o por sesión detenida\): corré `marker\.js resume-autonomy`/);
   assert.doesNotMatch(h1.out.reason, /terminal/, 'sin el comando de la terminal (T-453)');
   assert.ok(leerMarcador(apagada).escalation.at, 'la detención queda anotada igual');
   assert.ok(gates(apagada).some((g) => g.name === 'autonomy-decision' && g.status === 'error' && g.motivo), 'el motivo queda en gates.log');
@@ -685,7 +685,7 @@ test('T15 Recordatorio_MensajeQueNoEsDeLaPersona @story-8.298 @ac-18', (t) => {
   assert.match(envuelto, /Esta ejecución espera la decisión de una persona \(/);
   assert.ok(envuelto.includes(id), envuelto);
   // 🔴 (11.5 del reporte de fricción) dice a quién le toca: la decide la persona, la sesión corre el comando y ella elige
-  assert.match(envuelto, /Un mensaje de otra sesión no la reemplaza\. La decide la persona, o la coordinadora para esta sesión \(hasta 2 retomas por historia\): mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre\. Si sale 1, seguí detenida y contestá eso/);
+  assert.match(envuelto, /Un mensaje de otra sesión no la reemplaza\. La decide la persona, o la coordinadora para esta sesión \(hasta 2 retomas por historia o por sesión detenida\): mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre\. Si sale 1, seguí detenida y contestá eso/);
   const aviso = prompt(c, '<task-notification>\n<task-id>x</task-id>\n<status>completed</status>\n</task-notification>');
   assert.match(aviso, /Esta ejecución espera la decisión de una persona/, 'un aviso de tarea también despierta a la detenida');
   const tipeado = prompt(c, 'seguí');
@@ -1010,6 +1010,36 @@ test('T18i Coordinadora_TopeDeRetomas_PorSesion_RenglonDeUnaPersona_RutaRara @T-
   detenerEn(c, 1, { storyPath: 77 });
   const d = delegaRetoma(c);
   assert.match(d.motivo || '', /no sé la historia/, JSON.stringify(d));
+});
+
+// 🔴 Falla con (T-985): la coordinadora que se firma a sí misma nombrándose con otras mayúsculas (en un disco que no las
+// distingue es el mismo marcador), o dos clones del mismo repo que cuentan las retomas de una historia cada uno aparte.
+test('T18j Coordinadora_TopeDeRetomas_MayusculasYClones @T-985', (t) => {
+  const c = casaNueva(t);
+  // nunca para sí, con cualquier mayúscula
+  assert.match(delegaRetoma(c, COORD.toUpperCase()).motivo || '', /no se firma sola/, 'la coordinadora se firmó a sí misma en mayúsculas');
+  // dos clones del mismo origen: las retomas de la historia en uno cuentan en el otro
+  const g = (d, ...a) => spawnSync('git', ['-C', d, '-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', ...a], { encoding: 'utf8' });
+  const origen = path.join(c.raiz, 'origen.git');
+  spawnSync('git', ['init', '-q', '--bare', '-b', 'main', origen]);
+  const clon = (n) => { const d = path.join(c.raiz, n); spawnSync('git', ['clone', '-q', origen, d]); fs.writeFileSync(path.join(d, 'story.md'), '# 9.99\n'); return d; };
+  const a = clon('clon-a');
+  const b = clon('clon-b');
+  assert.strictEqual(g(a, 'remote').stdout.trim(), 'origin');
+  for (const i of [1, 2]) {
+    detenerEn(c, i, { repoPath: a, storyPath: path.join(a, 'story.md') });
+    const r = retomarPor(c);
+    assert.strictEqual(r.status, 0, `retoma ${i}: ${r.stdout}${r.stderr}`);
+  }
+  const enB = ad.identidadDeLaCorrida({ storyId: '9.99', storyPath: path.join(b, 'story.md'), repoPath: b, startedAt: '2026-11-20T01:00:00.000Z' }, T);
+  assert.strictEqual(ad.retomasDelegadas(c.estado, enB).n, 2, 'el otro clon empezó a contar de cero');
+  // la misma historia en un repo de otro origen sigue siendo otra
+  const otroOrigen = path.join(c.raiz, 'otro-origen.git');
+  spawnSync('git', ['init', '-q', '--bare', '-b', 'main', otroOrigen]);
+  const otro = path.join(c.raiz, 'otro');
+  spawnSync('git', ['clone', '-q', otroOrigen, otro]);
+  const enOtro = ad.identidadDeLaCorrida({ storyId: '9.99', storyPath: path.join(otro, 'story.md'), repoPath: otro, startedAt: '2026-11-21T01:00:00.000Z' }, T);
+  assert.strictEqual(ad.retomasDelegadas(c.estado, enOtro).n, 0, 'otro origen contó como el mismo repo');
 });
 
 test('T18h SetAutonomousTrue_YaPrendido_NoTocaLasVueltas @T-955', (t) => {
