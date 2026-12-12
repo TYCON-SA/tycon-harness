@@ -527,6 +527,20 @@ function closeStartPause(err) {
     detail: `${linea.slice('accion-extra-freno: '.length)}. El marcador y la apertura quedaron puestos; arreglá la acción y volvé a correr pipeline.js start, o pedí a quien mantiene los modos que la saque.` };
 }
 
+/**
+ * Cierra el Arranque (`marker.js complete-step <arranque>`). Si no cerró: `{ error }`, con `status`, `stderr` y
+ * `message` como el error de execFileSync, para `closeStartPause`. Si cerró: `{ avisos }`, los renglones de las acciones
+ * extra de después del Arranque que fallaron sin frenar, para que se vean al arrancar y no sólo en el registro.
+ */
+function closeStart(markerJs, paso) {
+  const r = spawnSync(process.execPath, [markerJs, 'complete-step', paso], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  if (r.error || r.status !== 0) {
+    const e = new Error(r.error ? r.error.message : `marker.js complete-step ${paso} salió ${r.status}: ${String(r.stderr || '').trim().split('\n')[0]}`);
+    return { error: Object.assign(e, { status: r.status, stderr: String(r.stderr || '') }) };
+  }
+  return { avisos: String(r.stderr || '').split('\n').filter((l) => /^⚠️\s+acción extra /.test(l)) };
+}
+
 /** Con el marcador escrito, lo de antes del Arranque pasa a la carpeta de la ejecución. Nunca tira. */
 function moveStart(carpeta, runDir) {
   if (!carpeta || !runDir || !fs.existsSync(carpeta)) return;
@@ -618,7 +632,7 @@ function main(argv) {
 
 module.exports = {
   VERSION, TOPE_S, MOMENTS, RESULTS, actionProblem, available, momentsOf, runMoment, forMarker, pendingStop, retry,
-  beforeStart, startBefore, moveStart, startStopPause, closeStartPause, carpetaDelArranque, textoDelFreno, avisos, stepName, cuando, lugarDe,
+  beforeStart, startBefore, moveStart, startStopPause, closeStart, closeStartPause, carpetaDelArranque, textoDelFreno, avisos, stepName, cuando, lugarDe,
   ramaDe, programaDe,
 };
 
