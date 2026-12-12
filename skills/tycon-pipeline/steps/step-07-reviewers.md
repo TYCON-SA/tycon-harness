@@ -695,7 +695,9 @@ working tree) hace que commitear la story NO dispare un stale falso.
 
 **La foto de cada iteración es el sello del lanzamiento de la vuelta** (`smart-reloop`, o `advisors` en la primera),
 y el arnés la copia solo (aviso `📸`) — es lo que habilita el smart-reloop de la iteración siguiente. Lo editado
-después de lanzar la vuelta va a la siguiente. **No la repitas después de
+después de lanzar la vuelta va a la siguiente. La foto del pedido y el ok de guardar no cuentan la historia de la
+corrida, su guía del tester ni su `sprint-status.yaml` (por su ruta exacta): en `specs/` o en una carpeta oculta
+(`.specs/`) es lo mismo, y un cambio de la historia después de «Preparar» no frena el commit. **No la repitas después de
 arreglar**: si la llamás con código editado, se niega o conserva la anterior y lo deja en `gates.log`.
 Sólo si el aviso no apareció (foto automática apagada) corré `snapshot-iter N` — antes de tocar código.
 

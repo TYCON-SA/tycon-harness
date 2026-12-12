@@ -143,8 +143,10 @@ test('FotoDeLaVuelta_EsElSelloDelLanzamiento (T-859)', () => {
       assert.ok(!sinSello, `${rel}: atribuye la foto al último revisor sin el sello:\n${p.slice(0, 300)}`);
     }
     assert.match(t, /sello del lanzamiento de la vuelta[^\n]{0,40}smart-reloop/, `${rel}: nombra el sello de smart-reloop`);
-    assert.match(t, /después de lanzar la vuelta[^.]*(siguiente|ESTE delta)/, `${rel}: lo editado después va a la vuelta siguiente`);
   }
+  // el detalle vive en step-07 (el SKILL tiene un tope de tamaño y remite ahí): lo editado después va a la vuelta siguiente
+  assert.match(leer('skills/tycon-pipeline/steps/step-07-reviewers.md'), /después de lanzar la vuelta[^.]*(siguiente|ESTE delta)/);
+  assert.match(leer('skills/tycon-pipeline/SKILL.md'), /\*\*Foto\*\*: el sello del lanzamiento de la vuelta[^\n]*step-07/);
   // el código dice lo mismo: la foto recorta su hora al sello de su vuelta
   assert.match(leer('skills/tycon-pipeline/scripts/lib/marker-steps.js'), /la hora de la foto no pasa de la del sello de su vuelta/);
 });
