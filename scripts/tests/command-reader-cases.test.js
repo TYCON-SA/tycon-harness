@@ -183,6 +183,15 @@ test('LectorComun_ParentesisEnUnComentario — el `)` de un comentario no cierra
   assert.ok(r.comandos.some((c) => c.programa === 'git' && c.via === 'sustitucion'), JSON.stringify(r.comandos.map((c) => [c.via, c.programa])));
 });
 
+test('LectorComun_HeredocEnUnaSustitucion — el apóstrofo del cuerpo no abre una comilla: se lee una vez, sin dudas', () => {
+  const r = P.leerComando("git commit -m \"$(cat <<'EOF'\nun \"mensaje\" que dice it's\nEOF\n)\" && git status", { cwd: CARPETA, home: CASA });
+  assert.deepStrictEqual(r.dudas, []);
+  assert.deepStrictEqual(r.comandos.map((c) => c.programa), ['cat', 'git', 'git']);
+  // `$((1<<2))` no es un heredoc: lo de abajo se lee
+  const s = P.leerComando('echo "$((1<<2))"\ngit status', { cwd: CARPETA, home: CASA });
+  assert.ok(s.comandos.some((c) => c.programa === 'git'), JSON.stringify(s.comandos.map((c) => c.programa)));
+});
+
 test('LectorComun_FlockConElTextoAntesDelCandado — `flock -c texto candado` corre el texto en un shell', () => {
   for (const cmd of ["flock -c 'git status' /tmp/l", "flock -n -c 'git status' /tmp/l", "flock -w 5 -c 'git status' /tmp/l",
     "flock --command='git status' /tmp/l", "flock /tmp/l -c 'git status'"]) {

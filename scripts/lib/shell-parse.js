@@ -413,6 +413,7 @@ function mapaDeCierres(s) {
   // dentro de esos, todo vuelve a contar (comillas incluidas) hasta su cierre
   const pila = [];
   const root = {};                                                   // el contexto de afuera de todo (para sus `case`)
+  const frame0 = () => (pila.length ? pila[pila.length - 1] : root);   // el contexto de ahora (sus heredocs pendientes)
   const cerrar = (tipo, j) => {
     for (let k = pila.length - 1; k >= 0; k--) {
       const e = pila[k];
@@ -439,6 +440,37 @@ function mapaDeCierres(s) {
       && /^(?:[A-Za-z_]\w*|\d+|[@*#?$!-])(?:\[[^\]]*\])?:?[-=+?]/.test(s.slice(arriba.i + 1, j)));
     if (!enParamDeDobles && (c === "'" || (c === '$' && s[j + 1] === "'"))) { j = finDeComillas(s, j) - 1; continue; }
     if (c === '"') { pila.push({ t: '"' }); continue; }
+    // un heredoc (`<<FIN`, `<<'FIN'`, `<<-FIN`): su cuerpo, desde el renglón siguiente hasta el de cierre, es texto. Sin
+    // esto, en `"$(cat <<'EOF'⏎it's⏎EOF⏎)"` la comilla del cuerpo abría una y la sustitución no cerraba. Sólo con un
+    // delimitador que empieza con letra y con su renglón de cierre escrito (`$((1<<2))` y `$((x<<y))` no son heredocs)
+    if (c === '<' && s[j + 1] === '<' && s[j + 2] !== '<' && s[j - 1] !== '<') {
+      const h = /^<<(-?)[ \t]*(?:'([A-Za-z_][\w.-]*)'|"([A-Za-z_][\w.-]*)"|\\?([A-Za-z_][\w.-]*))/.exec(s.slice(j, j + 80));
+      if (h) {
+        const delim = h[2] || h[3] || h[4];
+        const conTabs = h[1] === '-';
+        (frame0().heredocs = frame0().heredocs || []).push({ delim, conTabs });
+        j += h[0].length - 1;
+        continue;
+      }
+    }
+    if (c === '\n' && frame0().heredocs && frame0().heredocs.length) {
+      let k = j + 1;
+      const pendientes = frame0().heredocs;
+      frame0().heredocs = [];
+      let todos = true;
+      for (const { delim, conTabs } of pendientes) {
+        let hallado = false;
+        while (k <= s.length) {
+          const fin = s.indexOf('\n', k);
+          const renglon = s.slice(k, fin < 0 ? s.length : fin);
+          k = fin < 0 ? s.length + 1 : fin + 1;
+          if ((conTabs ? renglon.replace(/^\t+/, '') : renglon) === delim) { hallado = true; break; }
+        }
+        if (!hallado) { todos = false; break; }
+      }
+      if (todos) { j = Math.min(k, s.length) - 1; continue; }
+      continue;
+    }
     // un comentario (`#` al empezar una palabra) llega al fin del renglón: su `)` no cierra nada. Sin esto, en
     // `"$(# nota )⏎git push)"` la sustitución cerraba en el `)` del comentario y el empuje quedaba como texto
     if (c === '#' && tope !== '`' && !(arriba && arriba.param) && (j === 0 || /[\s;&|(]/.test(s[j - 1]))) {

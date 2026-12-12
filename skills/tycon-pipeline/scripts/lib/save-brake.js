@@ -246,7 +246,12 @@ function volver(ctx, previo) {
 // lo lee, como hoy
 const LANZAN = { xargs: 'xargs' };
 // (tampoco lo que un shell lee de su entrada: es una duda)
-const ADENTRO_DE_OTRO = new Set(['find -exec', 'watch', 'su -c', 'trap', 'entrada', 'heredoc']);
+const ADENTRO_DE_OTRO = new Set(['find -exec', 'watch', 'su -c', 'trap', 'entrada', 'heredoc',
+  // un alias del shell o de git: el freno lee el comando como se escribió y los alias por su cuenta, como hoy
+  'alias', 'git alias']);
+// el código de un programa (`node -e`, `python3 -c`, `perl -e`) que puede correr comandos: el freno lo mira por su cuenta
+// (opaco si dice guardar), como hoy; la duda del lector no cuenta
+const CORRE_COMANDOS_EN_SU_CODIGO = /^el código de \S+ puede correr comandos de shell$/;
 // los envoltorios que corren el programa en otra carpeta (`env -C dir`, `sudo -D dir`, `chroot dir`): como hoy, la carpeta
 // de lo que corre no es la del shell y el comando queda opaco
 const CAMBIAN_LA_CARPETA = { env: ['-C', '--chdir'], sudo: ['-D', '--chdir'], doas: [], chroot: null };
@@ -388,7 +393,7 @@ function porComando(command, cuerpo, depth = 0, ctx = nuevoCtx([process.cwd()], 
   }
   for (const d of siCuentan) noCuentan.delete(d);
   // las dudas del lector que quedan: las de un texto que corre `bash -c` o `eval` las saca el freno si lo lee como hoy
-  const pendientes = r.dudas.filter((d) => !noCuentan.has(d));
+  const pendientes = r.dudas.filter((d) => !noCuentan.has(d) && !CORRE_COMANDOS_EN_SU_CODIGO.test(d));
   const quitarDuda = (d) => { const i = pendientes.indexOf(d); if (i < 0) return false; pendientes.splice(i, 1); return true; };
   // la definición de una función: lo que corre al llamarla no se lee (tampoco la de zsh que cambia qué corre un nombre:
   // `functions[g]=…`, `commands[git]=…`, `aliases[g]=…`). También adentro de una sustitución; la de un texto que corre
