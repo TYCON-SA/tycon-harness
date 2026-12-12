@@ -669,6 +669,33 @@ test('T24b PrepareCommit_RealWriteFollowups_IsPaperwork (T-858) — después de 
 // Dev Notes): la historia contaba como cambio.
 // 🔴 Falla con: la historia con un Change Log agregado en el medio distinta de la de antes, o un blanco quitado de un
 // criterio que deja de contar como texto del criterio.
+// Caso (T-903): la cerca de un bloque se cierra sólo con otra del mismo tipo y por lo menos del mismo largo (regla de
+// Markdown). Un bloque de cuatro comillas con un ``` adentro, y un `## Change Log` también adentro, se tomaba como
+// cerrado antes del título: el título abría una sección de papeleo y el criterio que sigue al bloque dejaba de contar.
+// 🔴 Falla con: un criterio cambiado después de un bloque anidado que no cuenta como cambio; o una sección de
+// seguimientos que, reescrita, se lleva lo que sigue a un bloque así.
+test('StoryPaperwork_BloqueAnidado_ElCriterioQueSigueCuenta (T-903)', () => {
+  const B3 = '`'.repeat(3);
+  const B4 = '`'.repeat(4);
+  for (const [nombre, abre, adentro, cierra] of [['comillas', `${B4}md`, B3, B4], ['tildes', '~~~~', '~~~', '~~~~'], ['mezcla', B3, '~~~', B3]]) {
+    const antes = ['---', 'story: "9.9"', '---', '# h', '', '## Acceptance Criteria', '', abre, adentro, '## Change Log', adentro, cierra,
+      '1. algo', '', '## Dev Notes', '', 'notas', ''].join('\n');
+    assert.notStrictEqual(ft().sinPapeleoDeLaHistoria(antes.replace('1. algo', '1. algo distinto')), ft().sinPapeleoDeLaHistoria(antes), nombre);
+  }
+  // un bloque que nunca cierra no esconde lo que sigue: ni un criterio después de un Change Log con un bloque roto, ni el
+  // papeleo después de un ejemplo anidado del mismo largo en Dev Notes (revisión de Fable)
+  const roto = ['---', 'story: "9.9"', '---', '# h', '', '## Change Log', '', '- ejemplo:', `${B3}md`, `${B3}js`, 'x', B3, B3,
+    '## Acceptance Criteria', '', '1. algo', ''].join('\n');
+  assert.notStrictEqual(ft().sinPapeleoDeLaHistoria(roto.replace('1. algo', '1. algo distinto')), ft().sinPapeleoDeLaHistoria(roto), 'bloque roto en el Change Log');
+  const enNotas = ['---', 'story: "9.9"', '---', '# h', '', '## Dev Notes', '', `${B3}md`, `${B3}js`, 'x', B3, B3, '', '## Change Log', '', '- una', ''].join('\n');
+  assert.strictEqual(ft().sinPapeleoDeLaHistoria(`${enNotas}- otra\n`), ft().sinPapeleoDeLaHistoria(enNotas), 'el Change Log después de un ejemplo anidado sigue siendo papeleo');
+  // el escritor de seguimientos corta igual: con un bloque anidado en la sección, lo que sigue al bloque no es de ella
+  const { parseFollowupsSection } = require(path.join(SCRIPTS, 'lib', 'pipeline-findings.js'));
+  const texto = ['# h', '', '## Review Follow-ups (Advisors)', '', `${B4}md`, B3, '## no es un título', B3, B4, '', '## Change Log', '', '- entrada', ''].join('\n');
+  const sec = parseFollowupsSection(texto);
+  assert.strictEqual(texto.split('\n')[sec.end], '## Change Log', JSON.stringify(sec));
+});
+
 test('StoryPaperwork_SeccionAgregadaEnElMedio_EsPapeleo (pase del P8)', () => {
   const antes = ['---', 'story: "9.9"', '---', '# h', '', '## Acceptance Criteria', '', '1. algo', '', '## Dev Notes', '', 'notas', ''].join('\n');
   for (const seccion of ['## Change Log', '## Review Follow-ups (Advisors)']) {

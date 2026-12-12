@@ -46,6 +46,17 @@ function followupSummary(raw) {
   const m = String(raw).match(/^- \[[ xX]\]\s\*\*\[[^\]]*\]\*\*\s.*? — .*? — (.*?)\s*<!--\s*fkey:/);
   return m ? m[1].trim() : '';
 }
+// La cerca de un bloque, con la regla de Markdown (T-903): abre con tres o más comillas invertidas sin otra después o con
+// tres o más tildes; cierra sólo con otra del mismo carácter, por lo menos igual de larga y sin nada después; ```x``` es
+// código en línea. Devuelve el bloque abierto (`{ car, largo }`), 'cierra' o null. La misma regla que frozen-tree.js
+// `cercaDelBloque` (copiada: este archivo no carga ese)
+function cercaDelBloque(linea, abierto) {
+  const m = /^\s*(`{3,}|~{3,})(.*)$/.exec(linea);
+  if (!m) return null;
+  const [, marca, resto] = m;
+  if (!abierto) return marca[0] === '`' && resto.includes('`') ? null : { car: marca[0], largo: marca.length };
+  return marca[0] === abierto.car && marca.length >= abierto.largo && !resto.trim() ? 'cierra' : null;
+}
 function parseFollowupsSection(content) {
   const lines = (content || '').split(/\r?\n/);
   const hIdx = lines.findIndex((l) => l.trim() === FOLLOWUPS_HEADING);
@@ -54,16 +65,16 @@ function parseFollowupsSection(content) {
   // llega hasta el próximo título de su nivel o de uno mayor: un `# ` después no es de la sección (T-858). Un `#` dentro
   // de un bloque de código no es un título. Un bloque que no cierra no se lleva el resto de la historia: la sección corta
   // en el primer título, como si no hubiera bloque, y la reescritura no borra lo que sigue
-  let enBloque = false;
+  let bloque = null;
   let primerTitulo = lines.length;
   for (let i = hIdx + 1; i < lines.length; i++) {
     const titulo = /^#{1,2}\s/.test(lines[i]);
     if (titulo && primerTitulo === lines.length) primerTitulo = i;
-    // la cerca de un bloque: tres o más comillas invertidas sin otra después, o ~~~; ```x``` es código en línea
-    if (/^\s*(`{3,}[^`]*$|~~~)/.test(lines[i])) { enBloque = !enBloque; continue; }
-    if (!enBloque && titulo) { end = i; break; }
+    const cerca = cercaDelBloque(lines[i], bloque);
+    if (cerca) { bloque = cerca === 'cierra' ? null : cerca; continue; }
+    if (!bloque && titulo) { end = i; break; }
   }
-  if (end === lines.length && enBloque) end = primerTitulo;
+  if (end === lines.length && bloque) end = primerTitulo;
   const items = [];
   for (let i = hIdx + 1; i < end; i++) {
     const m = lines[i].match(/^- \[([ xX])\]\s.*<!--\s*fkey:(.+?)\s*-->\s*$/);
