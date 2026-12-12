@@ -113,12 +113,38 @@ function pedirPedidos(repo, rama, { env = process.env, topeMs = TOPE_MS } = {}) 
   return { prs: v.value.map((p) => p && p.number).filter(Number.isInteger) };
 }
 
+// cuánto después de lo último del carril puede ser el primer commit de la rama y seguir siendo suyo. Con guardados
+// anotados, el commit de un guardado sale segundos después de su constancia; sin ellos, lo último es la última edición, y
+// entre ella y el commit pueden correr las pruebas y los revisores
+const DESPUES_MS = 10 * 60000;
+const DESPUES_SIN_GUARDADOS_MS = 6 * 3600000;
+
+/**
+ * ¿La rama de la carpeta es de otra sesión (un puesto reusado)? Sí cuando el carril nunca guardó en ella y el primer
+ * commit propio de la rama (por fecha de autor, que un rebase no cambia) es posterior a lo último del carril (su último
+ * guardado o su último toque) por más de 10 minutos si guardó en otras ramas, o de 6 horas si no tiene guardados
+ * anotados. La rama anotada es la de antes del comando: un `git switch -c x && git commit` anota la de antes, y su
+ * commit sale segundos después. Sin commits propios (una rama que ya entró) o sin poder leerlos, no se afirma.
+ */
+function deOtraSesion(adhoc, repo, rama, guardados) {
+  if (guardados.ramas.has(rama)) return false;
+  const margen = guardados.ramas.size ? DESPUES_MS : DESPUES_SIN_GUARDADOS_MS;
+  const tocado = [adhoc && adhoc.lastTouch, adhoc && adhoc.declaredAt].map((v) => Date.parse(v || '')).filter(Number.isFinite);
+  const ultimo = Math.max(guardados.ultimo === null ? -Infinity : guardados.ultimo, ...tocado);
+  if (!Number.isFinite(ultimo)) return false;
+  const hayMain = git(repo, ['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main']).status === 0;
+  if (!hayMain) return false;
+  const propios = git(repo, ['log', '--format=%at', '--reverse', 'origin/main..HEAD']);
+  const primero = propios.status === 0 ? Number(propios.out.split('\n')[0]) : NaN;
+  return Number.isFinite(primero) && primero > 0 && primero * 1000 > ultimo + margen;
+}
+
 /**
  * Lo que dice un camino corto de sus repos: `{ pedido, entro }` si tiene un pedido abierto o su rama ya entró a main,
  * `{ error }` si no se pudo ver el pedido, o null si no hay nada de eso. `ctx`: { foto, now, env, until }.
  */
 function adhocState(adhoc, ctx) {
-  const { reposDelCarril } = require('./adhoc-base.js');
+  const { reposDelCarril, ramasDelCarril } = require('./adhoc-base.js');
   const bases = (adhoc && adhoc.bases) || {};
   // lo que no se pudo mirar se dice: nunca se lee como «nada abierto»
   let falla = null;
@@ -130,6 +156,7 @@ function adhocState(adhoc, ctx) {
     if (head.status !== 0) { anotar(`no pude leer la rama de ${repo}: ${head.err.split('\n')[0]}`); continue; }
     const rama = head.out;
     if (!rama || rama === 'HEAD' || RAMAS_PRINCIPALES.includes(rama)) continue;
+    if (deOtraSesion(adhoc, repo, rama, ramasDelCarril({ adhoc, repo, dir: ctx.sdir }))) continue;
     // ya entró: la punta está en origin/main (1 = no es ancestro; otra salida, falla), es distinta de la base del carril y
     // no está en la línea propia de main desde la base. Una rama que sólo trajo main tiene la punta en esa línea: no
     // entró; una que entró con su merge la tiene del otro lado del merge. Una que entró sin merge (por avance rápido) no
