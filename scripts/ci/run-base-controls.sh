@@ -1183,16 +1183,19 @@ function declaredControlChange(root, desde, hasta) {
 }
 // ¿Los renglones de un mensaje declaran un cambio de control? Como los lee el cuadro de la firma (explicacionDe, en
 // scripts/lib/signature-sources.js): el valor de «Cambia-control:» sigue en los renglones de abajo hasta uno en blanco,
-// otra clave de las tres (Cambia-control, Por-que, Riesgo) o una nota al pie con guion («Co-Authored-By:»). Declara si
-// el valor dice algo: una letra o un número
+// otra clave de las tres (Cambia-control, Por-que, Riesgo), una nota al pie con guion («Co-Authored-By:») o un renglón
+// de cierre («Cierra: T-12», «Closes: T-12», también mal escrito). Es la regla de scripts/lib/pr-messages.js, repetida
+// porque el juez no carga código del árbol; la paridad la vigila scripts/tests/pr-messages.test.js. Declara si el valor
+// dice algo: una letra o un número
 const CLAVE_EXPLICA = /^(cambia-control|por-qu[eé]|riesgo)$/i;
+const RENGLON_DE_CIERRE = /^(?:Cierra|Closes)(?:[ \t]*:|[ \t]+T-\d)/i;
 function declaraEn(lineas) {
   let abierto = null;
   const dice = () => abierto !== null && /[\p{L}\p{N}]/u.test(abierto.join(' '));
   for (const linea of lineas) {
     const m = /^([\p{L}][\p{L}-]*):\s*(.*?)\s*$/u.exec(linea);
     const clave = m && CLAVE_EXPLICA.test(m[1]);
-    if (clave || (m && m[1].includes('-')) || !linea.trim()) {
+    if (clave || (m && m[1].includes('-')) || RENGLON_DE_CIERRE.test(linea) || !linea.trim()) {
       if (dice()) return true;
       abierto = clave && /^cambia-control$/i.test(m[1]) ? [m[2]] : null;
       continue;

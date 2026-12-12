@@ -271,7 +271,11 @@ Workflow({
 `laboratorio`, `huella_del_carril` y la `base` de cada repo en `repos`, a los que se les suman sus `files`. No hay `sellos`
 ni `copias`: la huella del carril hace las veces del sello, vuelve en el resultado y con ella `juntar` acepta la
 repetición de una lente. Va a los args tal cual, en las dos rutas (la herramienta Workflow y `workflow-lite.js`). El
-comando anota también cuándo se lanzó el pase: lo corrido antes, sobre otro cambio, no cuenta. Se corre ANTES de lanzar:
+comando anota también en el carril cuándo se lanzó el pase y sobre qué huella: lo corrido antes, sobre otro cambio, no
+cuenta. `workflow-lite.js` lo anota igual al lanzar el guion del pase, cuando escribe el resultado del pase o el de la
+repetición. `juntar` compara con esa huella anotada, no con la que trae el resultado: un resultado sin huella toma la
+anotada, uno con otra no se junta, y sin un lanzamiento anotado no se junta aunque los dos archivos traigan la misma
+huella. Tampoco junta si el código de ahora no es el de la huella anotada: se piden los args otra vez y se relanza. Se corre ANTES de lanzar:
 pedido después de un pase lanzado con args armados a mano, la hora pasa a ser la de ahora y las lentes ya medidas salen «de
 un pase anterior». Para repetir una lente se piden los args otra vez con el mismo comando y se les suma `solo_lentes`:
 sobre el mismo cambio conserva la hora, y si el código cambió, trae la huella nueva y `juntar` no junta. Al anotar sin
@@ -422,11 +426,17 @@ su tope, un pase que no revisó nada salió «6 lentes limpias». Ahora:
   `DOD_BYPASS` no lo abre), `deep-review-gate` dice que corre (el salteo se niega) y `next` pide relanzarlo.
 - **Si el pase midió algunas lentes y lo congelado no cambió, se repiten sólo las que faltan**, no el pase entero:
   el mismo pase, sin relanzarlo (sin `mark-adversarial-launched`), con `solo_lentes: [<las sin medir>]` en sus args
-  (los mismos `sellos`, `copias` y `laboratorio`; en un camino corto, la misma `huella_del_carril`) y su resultado en `<RUN_DIR>/repeticion-del-pase.json`. Después
+  (los mismos `sellos`, `copias` y `laboratorio`; en un camino corto, los args pedidos otra vez a `freeze-adversarial
+  --adhoc`) y su resultado en `<RUN_DIR>/repeticion-del-pase.json`. Después
   `node <arnés>/skills/tycon-pipeline/scripts/lib/adversarial-verdict.js juntar <RUN_DIR>/step-05b-adversarial.json
   <RUN_DIR>/repeticion-del-pase.json --out <RUN_DIR>/step-05b-adversarial.json` suma las lentes repetidas a las que ya
   estaban medidas, y se anota como siempre con `--result`. `juntar` exige los mismos sellos y la misma base (una lente
-  medida sobre otro árbol no vale para éste) y no repite una lente ya medida. `mark-adversarial-result` imprime el
+  medida sobre otro árbol no vale para éste) y no repite una lente ya medida. Las pruebas se miden desde el lanzamiento
+  anotado, y la de una lente repetida tiene que ser posterior a cuándo se escribió el resultado del pase. Esa hora la
+  anota el arnés en su estado al escribir el resultado (`workflow-lite.js --out`, `comprobar` y `juntar`), así que un
+  retoque a la fecha del archivo no la mueve. Un resultado que el arnés no escribió, o que se editó después, se mide con
+  la fecha del archivo, que falla del lado seguro: por eso el resultado del pase se escribe con `comprobar` y ANTES de
+  lanzar la repetición. `mark-adversarial-result` imprime el
   comando con la lista exacta cuando anota un pase no medido que tiene lentes medidas.
 - Si cambió lo congelado, o no midió ninguna: borrar las carpetas `<RUN_DIR>/step-05b-probes/caza-*` (las pruebas
   del pase anterior no cuentan), relanzar (`mark-adversarial-launched <runId nuevo> 5b --relaunch`) y anotar el
