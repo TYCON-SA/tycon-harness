@@ -800,9 +800,27 @@ test('SignatureQuestion_ControlChange_EntriesWithoutBase_ReadsTheBranch (T-976)'
   assert.ok(!q.error, q.error);
   assert.ok(q.pregunta.startsWith('¿Aprobar un cambio de los controles del repo? Qué cambia: el control deja de frenar b=2. Por qué: b=2 frenaba una prueba legítima. Riesgo: bajo.'), q.pregunta);
   assert.ok(!q.pregunta.includes('lo de main') && !q.pregunta.includes('ALTO'), q.pregunta);
-  // en main mismo no hay rama: lee el commit de la punta, como antes
+  // una rama salida de dev que mezcla main: los commits de dev que no son de la rama tampoco entran (se dejan afuera
+  // todas las ramas compartidas, no una sola)
+  const base = git('merge-base', 'main', 'trabajo').stdout.trim();
+  // main ya avanzó (y su rama de dev la mezcla): la base de main y la de dev no se pueden ordenar
+  git('branch', '-f', 'main', deMain);
+  git('checkout', '-qb', 'dev', base);
+  fs.writeFileSync(path.join(c.repo, 'dev.txt'), 'd\n');
+  git('add', 'dev.txt');
+  git('commit', '-qm', ['de dev', '', 'Cambia-control: lo de dev', 'Por-que: otro pedido de dev', 'Riesgo: ALTO en dev'].join('\n'));
+  git('checkout', '-qb', 'desde-dev');
+  fs.writeFileSync(path.join(c.repo, 'scripts', 'ci', 'ctl.sh'), 'a=1\nc=3\n');
+  git('commit', '-qam', ['ctl: deja pasar c', '', 'Cambia-control: el control deja de frenar c=3', 'Por-que: lo pide la rama de dev', 'Riesgo: bajo'].join('\n'));
+  git('merge', '-q', '--no-edit', 'main');
+  const deDev = conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${c.repo} --entries '${entradas}'`);
+  assert.match(deDev.pregunta, /Qué cambia: el control deja de frenar c=3\./, deDev.pregunta);
+  assert.ok(!deDev.pregunta.includes('lo de dev') && !deDev.pregunta.includes('ALTO'), deDev.pregunta);
+  git('checkout', '-q', 'trabajo');
+  // en main mismo no hay rama: lee el commit de la punta, como antes, aunque dev esté atrasada
   git('checkout', '-q', 'main');
   git('merge', '-q', '--ff-only', deMain);
+  git('branch', '-f', 'dev', base);
   const enMain = conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${c.repo} --entries '${JSON.stringify([{ path: 'LEEME.md', blob: 'x' }])}'`);
   assert.match(enMain.pregunta, /Qué cambia: lo de main\./);
 });

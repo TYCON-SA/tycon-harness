@@ -211,7 +211,10 @@ function deLaMaqueta(palabras, m) {
 
 // sin programas externos: el cuadro se arma antes de la firma, y el repo lo nombra el comando. Las rutas van literales: un
 // comodín o un «:(glob)» de la sesión no le hace mostrar a la pregunta archivos que el guion no firma
-const git = (dir, args) => spawnSync('git', ['-c', 'core.fsmonitor=false', '--literal-pathspecs', '-C', dir, ...args], { windowsHide: true, encoding: 'utf8', timeout: 20000, maxBuffer: 32 * 1024 * 1024 });
+// Sin las variables que llevan git a otro repo (GIT_DIR, GIT_WORK_TREE…), como run-base-controls.sh: el cuadro y el
+// guion leen el mismo repo
+const GIT_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(DIR|INDEX_FILE|WORK_TREE|COMMON_DIR|PREFIX|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES)$/.test(k)));
+const git = (dir, args) => spawnSync('git', ['-c', 'core.fsmonitor=false', '--literal-pathspecs', '-C', dir, ...args], { windowsHide: true, encoding: 'utf8', timeout: 20000, maxBuffer: 32 * 1024 * 1024, env: GIT_ENV });
 
 /**
  * El commit de una revisión que escribió la sesión: `{ sha }`, o `{ motivo }` con por qué no. Lo que empieza con «-»
@@ -440,12 +443,14 @@ const EXPLICA = [['cambia', /^cambia-control$/i], ['porque', /^por-qu[eé]$/i], 
  * (ver `historialDeExplicaciones`). `reemplazadas` cuenta las vueltas con algo que el cuadro no muestra. Un riesgo ALTO no
  * se esconde: si una vuelta de antes lo declaró y el renglón final no, `altoAntes` lo dice.
  */
-function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) {
+function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false, fuera = null }) {
   // `primerPadre`: sólo los commits de la rama, sin los que trajo al mezclar main (la firma por huella con una base vieja
   // los vería, y el cuadro cambiaría sólo porque main avanzó)
   // cada commit: su hash y sus padres, un separador y su mensaje; del más nuevo al más viejo
   const formato = '--format=%H %P%x01%B%x00';
-  const r = rango ? git(raiz, ['log', ...(primerPadre ? ['--first-parent'] : []), formato, `${rango[0]}..${rango[1]}`]) : git(raiz, ['log', '-1', formato, uno]);
+  // `fuera`: los commits de la punta que no están en ninguna de esas ramas (los de la rama)
+  const desde = fuera ? ['HEAD', '--not', ...fuera] : rango ? [`${rango[0]}..${rango[1]}`] : null;
+  const r = desde ? git(raiz, ['log', ...(primerPadre ? ['--first-parent'] : []), formato, ...desde, '--']) : git(raiz, ['log', '-1', formato, uno]);
   if (r.status !== 0) return undefined;
   // cada commit que declara algo, del más nuevo al más viejo
   const vueltas = [];
@@ -597,28 +602,30 @@ function historialDeExplicaciones(explica, estado) {
 }
 
 /** El cambio de los controles: cuántas líneas, qué rutas y el diff completo en un archivo de la carpeta de estado. */
-// las ramas compartidas de donde sale una rama de trabajo: la principal del remoto y `dev`; sin remoto, las locales
-const COMPARTIDAS = Object.freeze([['origin/HEAD', 'origin/main', 'origin/master', 'origin/dev'], ['main', 'master', 'dev']]);
+// las ramas compartidas de donde sale una rama de trabajo: la principal del remoto y `dev`, y las mismas locales (una
+// local atrasada o adelantada respecto del remoto no le mete al cuadro commits de otro pedido). Con el nombre completo:
+// una etiqueta que se llame `main` no es la rama
+const COMPARTIDAS = Object.freeze([['origin/HEAD', 'origin/main', 'origin/master', 'origin/dev'].map((r) => `refs/remotes/${r}`), ['main', 'master', 'dev'].map((r) => `refs/heads/${r}`)]);
 
 /**
- * Desde dónde salió la rama de la punta: el ancestro común más cercano entre `HEAD` y las ramas compartidas que existen
- * (las del remoto o, sin ninguna, las locales). null si la punta es una de ellas o no se pudo leer: no hay commits de la
- * rama que mirar.
+ * Las ramas compartidas que existen (las del remoto y las locales), resueltas a su commit, para leer los
+ * commits de la rama: los de la punta que no están en NINGUNA de ellas. Se dejan afuera todas a la vez: elegir una sola
+ * leía, en una rama salida de dev que mezcló main, commits de dev de otro pedido. null si la punta ya está en una de
+ * ellas (no hay rama: se lee el commit de la punta, como antes), si no hay ninguna o si git no pudo contestar.
  */
-function baseDeLaRama(raiz) {
+function ramasCompartidas(raiz) {
   const punta = commitDe(raiz, 'HEAD').sha;
   if (!punta) return null;
-  const existentes = (refs) => refs.filter((r) => git(raiz, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${r}^{commit}`]).status === 0);
-  const refs = existentes(COMPARTIDAS[0]).length ? existentes(COMPARTIDAS[0]) : existentes(COMPARTIDAS[1]);
-  const bases = [];
-  for (const r of refs) {
-    const m = git(raiz, ['merge-base', '--end-of-options', r, punta]);
-    const b = m.status === 0 ? m.stdout.trim() : '';
-    if (b && b !== punta && !bases.includes(b)) bases.push(b);
+  const existentes = (refs) => refs.map((r) => git(raiz, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${r}^{commit}`])).filter((x) => x.status === 0).map((x) => x.stdout.trim());
+  const shas = [...new Set(existentes([...COMPARTIDAS[0], ...COMPARTIDAS[1]]))];
+  if (!shas.length) return null;
+  // la punta es una de ellas, o está adentro de una: lo que se ve es su último commit
+  for (const s of shas) {
+    const a = git(raiz, ['merge-base', '--is-ancestor', '--end-of-options', punta, s]);
+    if (a.status === 0) return null;
+    if (a.status !== 1) return null;
   }
-  const esAncestro = (a, b) => git(raiz, ['merge-base', '--is-ancestor', '--end-of-options', a, b]).status === 0;
-  // la más cercana: la que tiene a todas las demás como ancestros
-  return bases.find((b) => bases.every((o) => o === b || esAncestro(o, b))) || bases[0] || null;
+  return shas;
 }
 
 // la ruta que run-base-controls.sh lee del árbol de la punta tal cual (`rutaSimple`); las otras se las pregunta a git
@@ -697,10 +704,10 @@ function deControles(palabras, cwd, estado) {
     const sinBlob = (blobs || []).find((b) => b.gitFallo);
     if (sinBlob) return noPude(sinBlob.motivo);
     // lo completo son los archivos mismos, en el repo: sus rutas ya van en «Archivos», y juntas no entrarían enteras.
-    // Con --entries, la explicación sale de los commits de la rama (la firma del banco de la base no trae --base); con
-    // --file, del commit que se firma
-    const desde = conArchivo ? null : baseDeLaRama(raiz);
-    const explica = desde ? explicacionDe(raiz, { rango: [desde, 'HEAD'], primerPadre: true }) : explicacionDe(raiz, { uno: firmada || 'HEAD' });
+    // Con --entries, la explicación sale de los commits de la rama, los que no están en ninguna rama compartida (la firma
+    // del banco de la base no trae --base); con --file, del commit que se firma
+    const fuera = conArchivo ? null : ramasCompartidas(raiz);
+    const explica = fuera ? explicacionDe(raiz, { fuera, primerPadre: true }) : explicacionDe(raiz, { uno: firmada || 'HEAD' });
     return { queHace: [`Firma ${rutas.length} archivo(s) de control en su versión ${conArchivo ? `de ${firmada.slice(0, 12)}` : 'de la punta'} (sin base para comparar)`], archivos: rutas,
       completo: raiz, completoEnPalabras: `el repo ${path.basename(raiz)}`, explica, fuente: JSON.stringify({ entradas: entradas || rutas, blobs, explica: explica && explica.texto }) };
   }
@@ -1375,4 +1382,4 @@ function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, to
   return null;
 }
 
-module.exports = { RETIRAR_OTRA, partesDe, sobreQueActua, resumenDelGuardado, destinoDelPush, direccionDelCambioDeOrigin, cambioDeLaConfigGlobal, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango, plazoDeLaLista, esListaSinTerminar, LISTA_SIN_TERMINAR, sinRelojEncima, explicacionDe, riesgoQueCuenta, baseDeLaRama, entradasFueraDeLaPunta };
+module.exports = { RETIRAR_OTRA, partesDe, sobreQueActua, resumenDelGuardado, destinoDelPush, direccionDelCambioDeOrigin, cambioDeLaConfigGlobal, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango, plazoDeLaLista, esListaSinTerminar, LISTA_SIN_TERMINAR, sinRelojEncima, explicacionDe, riesgoQueCuenta, ramasCompartidas, entradasFueraDeLaPunta };
