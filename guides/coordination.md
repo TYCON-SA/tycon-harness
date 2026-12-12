@@ -736,6 +736,8 @@ tres vueltas seguidas sin coordinadora confirmada y viva. `pr-keeper.js status` 
   `node <arnés>/scripts/tools/coordination.js pr-wait --repo <org/repo> --number <n> --ci`, no un bucle propio con
   la consola de la plataforma y un `sleep`: termina con «ci verde» (0) o «ci rojo: <controles>» (1). La lectura es una para toda la
   máquina: otra sesión que espera el mismo pedido lee la guardada y no sale a la red. El intervalo va de 60 s para arriba.
+  Corrido desde una copia de trabajo del arnés (un puesto, un worktree), que no trae el perfil del equipo ni
+  `team-repos.json`, lee los del arnés instalado de la misma casa.
 - **La oficina no lee si el cuidador corre.** Con el cuidador vivo, la oficina usa su lectura en vez de renovarla cada 3
   minutos. El pedido de cada fila del tablero y los de «Tu firma» se leen una vez por máquina cada 5 minutos
   (`<estado>/office/pr-reads.json`); uno que entró, una sola vez.

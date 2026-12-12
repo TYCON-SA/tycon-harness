@@ -753,7 +753,8 @@ and what it sees on each request.
   `node <harness>/scripts/tools/coordination.js pr-wait --repo <org/repo> --number <n> --ci`, not a loop of your own
   with the platform's command line and a `sleep`: it ends with «ci verde» (0) or «ci rojo: <checks>» (1). The reading is one for the
   whole machine: another session waiting for the same request reads the saved one and does not go to the network. The
-  interval is 60 s or more.
+  interval is 60 s or more. Run from a working copy of the harness (a slot, a worktree), which does not bring the team
+  profile or `team-repos.json`, it reads the installed harness's ones from the same home.
 - **The office does not read while the keeper runs.** With the keeper alive, the office uses its reading instead of
   renewing it every 3 minutes. The request of each board row and those of «Tu firma» are read once per machine every
   5 minutes (`<state>/office/pr-reads.json`); one that was merged, only once.
