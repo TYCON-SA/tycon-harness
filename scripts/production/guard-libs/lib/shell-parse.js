@@ -3096,12 +3096,13 @@ function cruzarLoEscrito(est) {
     try { return new RegExp(`^${re}$`).test(String(ruta).toLowerCase()); } catch { return true; }
   };
   // `x{a,b}.sh` deja su patrón como las palabras que salen, separadas por un espacio: cada una es un archivo
-  const alternativas = (x) => String(x.patron).split(' ').filter(Boolean)
+  const alternativas = (x) => String(x.patron).split(' ').filter((p) => p && /[^*?]/.test(p))
     .map((p) => ({ ruta: p.startsWith('/') ? p : null, nombre: p, patron: comodin(p) ? p : null }));
+  const conLlaves = (x) => !x.ruta && x.patron && /\s/.test(x.patron) && /\{[^},]*,[^}]*\}/.test(String(x.nombre || ''));
   const nombreIlegible = (x) => !x.ruta && !x.patron && (!x.nombre || /[$`]/.test(String(x.nombre)));
   const mismo = (a, b) => {
-    if (!a.ruta && a.patron && /\s/.test(a.patron)) return alternativas(a).some((x) => mismo(x, b));
-    if (!b.ruta && b.patron && /\s/.test(b.patron)) return alternativas(b).some((x) => mismo(a, x));
+    if (conLlaves(a)) return alternativas(a).some((x) => mismo(x, b));
+    if (conLlaves(b)) return alternativas(b).some((x) => mismo(a, x));
     // un destino que no se sabe (`> "$F"`) y un comodín corrido (`bash /tmp/*.sh`): el comodín puede alcanzarlo
     if ((nombreIlegible(a) && b.ruta && comodin(b.ruta)) || (nombreIlegible(b) && a.ruta && comodin(a.ruta))) return true;
     if (a.ruta && b.ruta) {

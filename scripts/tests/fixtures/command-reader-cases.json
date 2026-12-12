@@ -179,6 +179,7 @@
     {"fichas": ["U1c"], "que": "tras un cd a una variable, $D/x.sh calza con el x.sh escrito ahí", "cmd": "D=$(mktemp -d) && cd $D && echo x > x.sh && bash \"$D/x.sh\"", "escritoYCorrido": ["\"$D/x.sh\""]},
     {"fichas": ["U1c"], "que": "tras un cd, un guion relativo con otro nombre no es lo escrito", "cmd": "cd /tmp/zz; echo x > notes.md; node scripts/x.js", "escritoYCorrido": []},
     {"fichas": ["U1c"], "que": "llaves en lo escrito: cada palabra que sale es un archivo", "cmd": "echo x > /tmp/pp/{x,y}.sh; bash /tmp/pp/x.sh", "escritoYCorrido": ["/tmp/pp/x.sh"]},
-    {"fichas": ["U1c"], "que": "un comodín corrido puede alcanzar un destino que no se sabe", "cmd": "echo x > \"$F\"; bash /tmp/pp/*.sh", "escritoYCorrido": ["/tmp/pp/*.sh"]}
+    {"fichas": ["U1c"], "que": "un comodín corrido puede alcanzar un destino que no se sabe", "cmd": "echo x > \"$F\"; bash /tmp/pp/*.sh", "escritoYCorrido": ["/tmp/pp/*.sh"]},
+    {"fichas": ["U1c"], "que": "un patrón con espacios que no viene de llaves no se parte en palabras (un * suelto calzaría con todo)", "cmd": "echo x > \"(V[k] === $U || m)\"; \"(m, $K)\"", "escritoYCorrido": []}
   ]
 }
