@@ -49,6 +49,19 @@ if (require.main === module) {
   });
 }
 // ── fin de la red de arranque
+
+// El reloj común (lib/gate-clock.js): el análisis corre en un hilo y, si no alcanza a decidir en su tope (50 s,
+// TYCON_ADVISOR_CAP_TIMEOUT_S, de 1 a 50), el revisor no se lanza. Sin el reloj, la herramienta lo cortaría a los 600 s
+// y el revisor se lanzaría sin mirar el tope. Si la biblioteca del reloj no carga, decide como antes, sin reloj.
+if (require.main === module && require('worker_threads').isMainThread) {
+  let reloj = null;
+  try { reloj = require('./lib/gate-clock.js'); } catch { reloj = null; }
+  if (reloj) {
+    reloj.vigilar({ archivo: __filename, segundos: reloj.segundosDelReloj(process.env.TYCON_ADVISOR_CAP_TIMEOUT_S, 50),
+      nombre: 'on-advisor-cap', que: 'el freno del tope de revisores', siCae: 'pasa' });
+    return;
+  }
+}
 const fs = require('fs');
 const { frenoDelTope, advisorDelEvento } = require('./on-advisor-run.js');
 

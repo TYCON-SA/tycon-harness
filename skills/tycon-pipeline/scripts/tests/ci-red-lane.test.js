@@ -131,7 +131,10 @@ test('CiRedLane_PropioSinFirma_OtraSesionConFirma (T15) @story-8.322 @ac-12 @T-9
   assert.match(otra.stderr, /la persona no lo aprobó/, otra.stderr);
   assert.match(otra.stderr, / adhoc set --ci-red 6910 --check "Manifest check" --reason "saca defaultSettings del manifiesto" --data sin-cambio --file plugin\.json --terminal --for-session s1 /, otra.stderr);
   assert.ok(!renglones().some((l) => l.name === 'ci-red-lane' || l.name === 'adhoc-lane:ci-rojo-open'), 'para otra sesión no abre sin firma');
-  // la sesión del pedido, para sí: abre sin firma, con su renglón, y el portón lo toma como firmado
+  // la sesión del pedido, para sí: el freno ve el comando y deja su constancia (T-985); el guion abre sin firma, con su
+  // renglón, y el portón lo toma como firmado
+  const exacto = `node ${MARKER} adhoc set --ci-red 6910 --check "Manifest check" --reason "saca defaultSettings del manifiesto" --data sin-cambio --file plugin.json`;
+  assert.strictEqual(decide(exacto, { evento: { session_id: 's1', cwd: m.repo, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: exacto } } }), 'none');
   const r = pedir('s1');
   assert.strictEqual(r.status, 0, r.stderr);
   const abierto = renglones().find((l) => l.name === 'adhoc-lane:ci-rojo-open');
@@ -144,6 +147,42 @@ test('CiRedLane_PropioSinFirma_OtraSesionConFirma (T15) @story-8.322 @ac-12 @T-9
   assert.ok(io.adhocFirmado(m.state, 's1', c), 'el portón toma el carril del rojo como firmado');
   // el renglón de la apertura sin firma no vale para un carril común
   assert.strictEqual(io.adhocFirmado(m.state, 's1', { ...c, ciRojo: undefined }), null);
+});
+
+// 🔴 Falla con (T-985): el guion abre el arreglo del rojo propio aunque el freno nunca vio el comando (escondido en un
+// guion de consola, con la sesión en una variable): el freno deja la constancia del rojo propio y el guion la exige.
+test('CiRedLane_RojoPropio_SinConstanciaDelFreno_NoAbre @T-985', (t) => {
+  const m = mundo(t);
+  const { fakeHomeEnv } = require(path.join(__dirname, 'lib', 'fake-home.js'));
+  const args = ['adhoc', 'set', '--ci-red', '6910', '--check', 'Manifest check', '--reason', 'saca defaultSettings del manifiesto', '--data', 'sin-cambio', '--file', 'plugin.json'];
+  const pedir = (sid) => spawnSync(process.execPath, [MARKER, ...args], { cwd: m.repo, encoding: 'utf8', env: { ...process.env, ...fakeHomeEnv(m.home), CLAUDE_CODE_SESSION_ID: sid } });
+  const firmaLog = path.join(m.state, 'gates.log');
+  const abiertos = () => (fs.existsSync(firmaLog) ? fs.readFileSync(firmaLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
+    .filter((l) => l.name === 'adhoc-lane:ci-rojo-open');
+  // sin que el freno lo haya visto: no abre sin firma, y lo dice
+  const escondido = pedir('s1');
+  assert.notStrictEqual(escondido.status, 0, escondido.stderr);
+  assert.match(escondido.stderr, /el freno no vio este comando/, escondido.stderr);
+  assert.deepStrictEqual(abiertos(), [], 'abrió sin que el freno lo viera');
+  assert.ok(!fs.existsSync(path.join(m.state, 'adhoc', 's1.json')), 'quedó el carril abierto');
+  // la constancia: de la sesión del evento, del comando exacto, en su carpeta, de un solo uso y por diez minutos
+  const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
+  const comando = `node ${MARKER} ${args.map((w) => (/\s/.test(w) ? `"${w}"` : w)).join(' ')}`;
+  const decide = (sid, cwd = m.repo) => ow.decidir({ evento: { session_id: sid, cwd, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: comando } }, casa: m.home,
+    delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null, comprobar: () => null }).decision;
+  assert.strictEqual(decide('s1'), 'none');
+  const argv = [MARKER, ...args];
+  const ahora = Date.now();
+  const consumir = (o) => ow.consumirRojoPropio({ dir: m.state, sesion: 's1', argv, cwd: m.repo, ahora, ...o });
+  assert.match(consumir({ sesion: 's2' }).motivo, /el freno no vio este comando/, 'la constancia de s1 no le sirve a s2');
+  assert.match(consumir({ argv: [...argv.slice(0, -1), 'otro.json'] }).motivo, /el freno no vio este comando/, 'otros argumentos');
+  assert.match(consumir({ cwd: m.home }).motivo, /el freno no vio este comando/, 'otra carpeta');
+  assert.match(consumir({ ahora: ahora + 11 * 60000 }).motivo, /vence a los 10 minutos/, 'vencida');
+  // con la constancia, el guion abre sin firma, y la constancia se gasta
+  const r = pedir('s1');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(abiertos().length, 1);
+  assert.match(consumir({ ahora: Date.now() }).motivo, /el freno no vio este comando/, 'la constancia se usó dos veces');
 });
 
 // 🔴 Falla con (Fable H2): una sesión que se arma sola «el pedido que vio en rojo» con una lista suya y la espera a mano.
