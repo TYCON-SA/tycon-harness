@@ -49,10 +49,12 @@ público lo publica, y no se borra.
 
 `gh pr merge <n> --disable-auto` no saca de la cola un pedido que ya está encolado (dice que ya está en la cola y sale
 con 0); a uno que todavía no entró le apaga la entrada automática, y por eso el freno de cómo entra un pedido la frena.
-Un pedido en choque se saca con la mutación escrita tal cual, un pedido por comando y con su id por una variable de
-GraphQL:
+Un pedido en choque se saca en dos pasos, un pedido por vez: se lee su id y se corre la mutación escrita tal cual, con
+ese id escrito a la vista:
 
-    ID=$(gh pr view <n> --json id --jq .id); gh api graphql -f query='mutation($id:ID!){ dequeuePullRequest(input:{id:$id}){ mergeQueueEntry{ state } } }' -f id="$ID"
+    gh pr view <n> --json id --jq .id
+    gh api graphql -f query='mutation($id:ID!){ dequeuePullRequest(input:{id:$id}){ mergeQueueEntry{ state } } }' -f id=<id>
 
-Con el id metido adentro de la consulta (`"…{id:\"$id\"}…"`), o en un bucle de varios pedidos, el freno de los merges
-no la puede leer y la frena a propósito. Después se confirma con `isInMergeQueue` por GraphQL (regla 1).
+Con el id armado por la terminal (`-f id="$ID"`, o metido adentro de la consulta: `"…{id:\"$id\"}…"`), o en un bucle
+de varios pedidos, el freno de los merges no lo puede leer y la frena a propósito. Después se confirma con
+`isInMergeQueue` por GraphQL (regla 1).

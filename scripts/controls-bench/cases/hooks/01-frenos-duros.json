@@ -3822,13 +3822,13 @@
         },
         {
           "id": "git-c5-sacar-de-la-cola-escrito-tal-cual-pasa",
-          "_por_que": "T-965: sacar de la cola con la mutación escrita tal cual no encola ni mergea: ni GIT-C5 ni GIT-C7 la frenan.",
+          "_por_que": "T-965: sacar de la cola con la mutación y el id escritos tal cual no encola ni mergea: ni GIT-C5 ni GIT-C7 la frenan.",
           "type": "must-not-block",
           "stdin": {
             "session_id": "bench-escape",
             "tool_name": "Bash",
             "tool_input": {
-              "command": "ID=$(gh pr view 2644 -R acme/arnes --json id --jq .id); gh api graphql -f query='mutation($id:ID!){ dequeuePullRequest(input:{id:$id}){ mergeQueueEntry{ state } } }' -f id=\"$ID\""
+              "command": "gh api graphql -f query='mutation($id:ID!){ dequeuePullRequest(input:{id:$id}){ mergeQueueEntry{ state } } }' -f id=PR_kwDOabc123"
             }
           },
           "expect": {

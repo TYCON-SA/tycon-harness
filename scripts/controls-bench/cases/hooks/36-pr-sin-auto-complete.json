@@ -567,12 +567,12 @@
         },
         {
           "id": "deja-pasar-sacar-de-la-cola-con-la-mutacion",
-          "_por_que": "T-965: sacar de la cola un pedido en choque, con la mutación escrita tal cual y el id por una variable de GraphQL, no toca cómo entra un pedido.",
+          "_por_que": "T-965: sacar de la cola un pedido en choque, con la mutación escrita tal cual y el id a la vista, no toca cómo entra un pedido.",
           "type": "must-not-block",
           "stdin": {
             "tool_name": "Bash",
             "tool_input": {
-              "command": "ID=$(gh pr view 2644 -R acme/arnes --json id --jq .id); gh api graphql -f query='mutation($id:ID!){ dequeuePullRequest(input:{id:$id}){ mergeQueueEntry{ state } } }' -f id=\"$ID\""
+              "command": "gh api graphql -f query='mutation($id:ID!){ dequeuePullRequest(input:{id:$id}){ mergeQueueEntry{ state } } }' -f id=PR_kwDOabc123"
             }
           },
           "expect": {

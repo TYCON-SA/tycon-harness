@@ -582,7 +582,7 @@ test('Guards_ReadBothPlatforms @story-8.85 @ac-15', () => {
   const sinAuto = freno(AUTO, m.env, 'gh pr merge 12 --disable-auto');
   assert.match(sinAuto.stderr, /Cómo seguir/);
   assert.match(sinAuto.stderr, /Sacar un pedido de la cola/);
-  for (const sacar of ["ID=$(gh pr view 2644 -R acme/arnes --json id --jq .id); gh api graphql -f query='mutation($id:ID!){ dequeuePullRequest(input:{id:$id}){ mergeQueueEntry{ state } } }' -f id=\"$ID\"", "gh api graphql -f query='mutation($id:ID!){ dequeuePullRequest(input:{id:$id}){ mergeQueueEntry{ state } } }' -f id=PR_kwDOabc123"]) assert.strictEqual(freno(AUTO, m.env, sacar).status, 0, sacar);
+  for (const sacar of ['gh pr view 2644 -R acme/arnes --json id --jq .id', "gh api graphql -f query='mutation($id:ID!){ dequeuePullRequest(input:{id:$id}){ mergeQueueEntry{ state } } }' -f id=PR_kwDOabc123"]) assert.strictEqual(freno(AUTO, m.env, sacar).status, 0, sacar);
   // la misma regla detrás de cualquier envoltorio, con banderas cortas juntas o entre comillas, como la ve `gh`
   for (const malo of ['gh pr merge 5 -sd', 'gh pr merge 5 -ds', 'gh pr merge 5 -rd', 'gh pr merge 5 "--squash"', 'sudo gh pr merge 5 --squash',
     'time gh pr merge 5 --squash', 'echo 5 | xargs gh pr merge --squash', 'nohup gh -R a/b pr merge 5 -s', 'env FOO=1 gh pr merge 5 --squash=true',
