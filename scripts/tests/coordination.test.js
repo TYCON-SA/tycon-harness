@@ -527,10 +527,10 @@ test('T27 Open_BadOrTakenName_DoesNotOpen @story-8.122 @ac-27: un nombre en uso 
   assert.strictEqual(launched(t), null);
 });
 
-test('T24b Open_TaskSaysNothingHeavyWithoutTurn: con coordinadora, el encargo dice que lo pesado pide turno; sin ella, queda tal cual', () => {
+test('T24b Open_TaskSaysNothingHeavyWithoutTurn: con coordinadora, el encargo dice que lo pesado pide turno y que el pedido se traspasa al cuidador (T-980); sin ella, queda tal cual', () => {
   const t = toy({ profile: { approvals: { relay_session: 'coordinadora' } } });
   assert.ok(open(t, { name: 'n1', task: 'implementá la 9.9', launcher: launcher(t) }).ok);
-  assert.match(launched(t).argv.at(-1), /^implementá la 9\.9 — Nada pesado sin turno de la coordinadora: suite completa, banco, examen, portón, la tanda de revisores del pipeline, pase adversarial \(una revisión suelta de Fable no lo pide\)\. — Esta sesión es para esta ficha sola: cuando la dejes en un pedido en verde o encolado, se cierra\. — A la coordinadora le escribís sólo por un pedido listo para encolar, una firma, una traba o una decisión \(pedir un turno es una\), o una falla nueva del arnés; nunca para dar el estado\.$/);
+  assert.match(launched(t).argv.at(-1), /^implementá la 9\.9 — Nada pesado sin turno de la coordinadora: suite completa, banco, examen, portón, la tanda de revisores del pipeline, pase adversarial \(una revisión suelta de Fable no lo pide\)\. — Esta sesión es para esta ficha sola: cuando abras su pedido y su CI arranque, sin una firma pendiente, traspasalo al cuidador de pedidos \(node "[^"]*pr-keeper\.js" hand-off --session n1 --repo <org\/repo> --number <n>\), avisale el número a la coordinadora y terminá; si el traspaso dice que nadie lo miraría, seguí vos hasta que quede en verde o encolado\. — A la coordinadora le escribís sólo por un pedido traspasado o listo para encolar, una firma, una traba o una decisión \(pedir un turno es una\), o una falla nueva del arnés; nunca para dar el estado\.$/);
   const sin = toy();
   assert.ok(open(sin, { name: 'n2', task: 'implementá la 9.9', launcher: launcher(sin) }).ok);
   assert.strictEqual(launched(sin).argv.at(-1), 'implementá la 9.9');
@@ -2990,14 +2990,19 @@ test('8.289 T7 Guia_LaSesionQueEspera_EnLosDosIdiomas @story-8.289 @ac-10: la re
 
 // 🔴 Falla con: la regla de una ficha por sesión o la de los cuatro casos de mensajes falta en una de las dos guías, sin su
 //    porqué medido o sin su renglón en qué mide cada regla (T-970).
-test('Guia_UnaFichaPorSesion_EnLosDosIdiomas (T-970)', () => {
+test('Guia_UnaFichaPorSesion_EnLosDosIdiomas (T-970, T-980)', () => {
   const flat = (f) => fs.readFileSync(f, 'utf8').replace(/\s+/g, ' ');
   const es = flat(GUIDE);
   const en = flat(GUIDE_EN);
-  assert.ok(es.includes('**Una ficha por sesión.** La sesión que deja su ficha en un pedido en verde o encolado no recibe otra: se cierra cuando el pedido entra, y la ficha siguiente va a una sesión nueva.'), 'la regla en castellano');
+  assert.ok(es.includes('**Una ficha por sesión.** La sesión que abre el pedido de su ficha no recibe otra: lo traspasa al cuidador de pedidos y se cierra (abajo, «El pedido se traspasa al abrirlo»), y la ficha siguiente va a una sesión nueva.'), 'la regla en castellano');
+  // el traspaso (T-980): el comando, su porqué medido y qué pasa si nadie miraría el pedido, en los dos idiomas
+  assert.ok(es.includes('**El pedido se traspasa al abrirlo.** Con el pedido abierto y su CI lanzada, la sesión corre `node <arnés>/scripts/tools/pr-keeper.js hand-off --session <su nombre> --repo <org/repo> --number <n>`'), 'el traspaso en castellano');
+  assert.ok(es.includes('gastaron 157 dólares en 12 horas después de abrir su último pedido'), 'el porqué del traspaso');
+  assert.ok(es.includes('Si no, sale 1 y la sesión sigue con su pedido hasta que quede en verde o encolado, como antes.'), 'sin cuidador, como antes');
+  assert.ok(en.includes('**The pull request is handed off when opened.** With the pull request open and its CI started, the session runs `node <harness>/scripts/tools/pr-keeper.js hand-off --session <its name> --repo <org/repo> --number <n>`'), 'el traspaso en inglés');
   assert.ok(es.includes('entre el 3 y el 5 % cada una'), 'su porqué medido');
   assert.ok(es.includes('**Las sesiones le escriben a la coordinadora en cuatro casos y nada más**'), 'los mensajes en castellano');
-  assert.ok(en.includes('**One task per session.** The session that leaves its task in a pull request that is green or queued gets no other'), 'la regla en inglés');
+  assert.ok(en.includes('**One task per session.** The session that opens its task\'s pull request gets no other: it hands the pull request to the keeper and is closed'), 'la regla en inglés');
   assert.ok(en.includes('between 3 and 5 % each'), 'su porqué en inglés');
   assert.ok(en.includes('**Sessions write to the coordinator in four cases and no more**'), 'los mensajes en inglés');
   const fila = (f, regla) => fs.readFileSync(f, 'utf8').split('\n').find((l) => l.startsWith(`| ${regla} |`)) || '';
