@@ -89,6 +89,12 @@
       ]
     },
     {
+      "why": "el que pone en rojo un pedido con hallazgos de calidad nuevos o sin medir (T-862): vive en el conector porque lee la API de la plataforma; aflojarlo deja entrar a main lo que el análisis anotó",
+      "paths": [
+        "integrations/github/scripts/pr-quality-gate.js"
+      ]
+    },
+    {
       "why": "los frenos",
       "paths": [
         "scripts/hooks/safety-guard*",

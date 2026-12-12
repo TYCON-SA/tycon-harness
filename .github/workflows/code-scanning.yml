@@ -13,6 +13,8 @@
 # Su forma exacta la lleva scripts/ci/check-public-workflow.js (`--code-scanning`): cambiar este archivo es cambiar
 # `SCANNING_SHAPE` en el mismo commit. Las pruebas: scripts/tests/code-scanning-workflow.test.js.
 name: code-scanning
+# el final del título dice de qué pedido y contra qué base es cada ejecución: lo lee pr-quality-gate.js
+run-name: ${{ github.event_name == 'pull_request' && format('{0} · pedido {1} → {2}', github.event.pull_request.title, github.event.pull_request.number, github.base_ref) || '' }}
 on:
   # un pedido en borrador no corre el análisis (ver la condición del job); sacarlo del borrador lo lanza
   pull_request:
@@ -50,17 +52,23 @@ jobs:
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
-      # Los hallazgos de calidad que el pedido agrega, como aviso: sólo en un pull request y en JavaScript, sobre la base
-      # de datos que ya armó el análisis. Nunca rojo (scripts/ci/new-quality-findings.js sale 0 y dice «NO MEDIDA» si no
+      # Los hallazgos de calidad que el pedido agrega, como aviso: en un pull request y en la cola, sólo en JavaScript,
+      # sobre la base de datos que ya armó el análisis. Nunca rojo (scripts/ci/new-quality-findings.js sale 0 y dice «NO MEDIDA» si no
       # pudo medir). Corre el guion del pedido, así que cambiarlo pide la firma del dueño (scripts/ci/controls-from-base.json,
       # `workflow-shape`), como cambiar este archivo. El análisis tiene su propio tope: colgado, el aviso dice «NO MEDIDA».
+      # Quien frena con ese aviso es el trabajo `quality` de ci.yml (T-862), que lee las anotaciones de este paso.
+      # La base es el primer padre del commit de mezcla, main en el momento de mezclar. La que trae el evento no se mueve con
+      # main: comparar con ella le cobraría a este pedido los renglones de los que entraron después.
+      # En la cola es la base del grupo.
       - name: Calidad nueva del pedido (aviso, no frena)
-        if: github.event_name == 'pull_request' && matrix.language == 'javascript-typescript'
+        if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && matrix.language == 'javascript-typescript'
         continue-on-error: true
         env:
           CODEQL: ${{ steps.init.outputs.codeql-path }}
-          BASE: ${{ github.event.pull_request.base.sha }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
-          git fetch --no-tags --depth=1 origin "${BASE}" || true
+          git fetch --no-tags --depth=2 origin "${GITHUB_SHA}" || true
+          if [ -n "${GROUP_BASE}" ]; then git fetch --no-tags --depth=1 origin "${GROUP_BASE}" || true; fi
+          BASE="$(git rev-parse --verify --quiet "${GROUP_BASE:-${GITHUB_SHA}^1}")" || BASE=""
           timeout 900 "${CODEQL}" database analyze "${RUNNER_TEMP}/codeql_databases/javascript" codeql/javascript-queries:codeql-suites/javascript-code-quality.qls --format=sarif-latest --output="${RUNNER_TEMP}/calidad.sarif" --threads=0 || true
           node scripts/ci/new-quality-findings.js --sarif "${RUNNER_TEMP}/calidad.sarif" --base "${BASE}"
