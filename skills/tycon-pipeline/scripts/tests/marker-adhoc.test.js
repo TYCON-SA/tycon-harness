@@ -111,3 +111,22 @@ test('T-822 AdhocTestVerde_SinNingunRepo_LoDiceYLoAnota @T-822', () => {
   const log = fs.readFileSync(path.join(E.home, '.claude', '.tycon-pipeline', 'adhoc.log'), 'utf8');
   assert.match(log, /"kind":"ADHOC_COMMIT_CHECKS"[^\n]*"sinRepos":true/, 'queda anotado');
 });
+
+// 🔴 Falla con: `--repo` ignorado al correr los controles: en un carril de dos repos, el verde de uno frena por lo que
+// falta en el otro.
+test('T-897 AdhocTestConRepo_CarrilDeDosRepos_MiraSoloElPedido @T-897', () => {
+  const E = escenario('s897repo');
+  const otro = escenario('s897otro');
+  fs.writeFileSync(path.join(otro.dir, 'src', 'prohibido.txt'), 'x\n');
+  const c = E.carril();
+  const b = path.join(otro.dir, 'src', 'a.js');
+  E.guardar({ ...c, files: [...c.files, b], allowedFiles: [...c.allowedFiles, b], bases: { ...c.bases, ...otro.carril().bases } });
+  const uno = E.correr(['adhoc', 'test', '--repo', path.basename(E.dir), '--', process.execPath, '-e', 'process.exit(0)']);
+  assert.equal(uno.status, 0, uno.stderr + uno.stdout);
+  assert.doesNotMatch(uno.stderr, /las pruebas pasaron, pero/);
+  assert.doesNotMatch(uno.stderr, /no se corrieron/, 'los controles corrieron en el repo pedido');
+  // sin `--repo`, los dos: frena lo del otro
+  const todos = E.correr(VERDE);
+  assert.equal(todos.status, 1, todos.stderr + todos.stdout);
+  assert.match(todos.stderr, /historia interna en un comentario de prohibido\.txt/);
+});

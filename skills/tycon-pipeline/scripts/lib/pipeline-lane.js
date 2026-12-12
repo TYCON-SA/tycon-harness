@@ -82,11 +82,30 @@ function cmdRevisoresDelCarril(cmd, args) {
     const esperado = a.revisoresEsperados;
     if (!esperado || !Array.isArray(esperado.expected)) salir('el camino rápido todavía no pidió sus revisores: corré `pipeline.js advisors --adhoc` y lanzá los que devuelve.');
     const desde = Date.parse(esperado.desde);
+    // el registro de cada sesión por la que pasó el carril: después de `adhoc adopt`, lo que lanzó la sesión vieja
+    // desde el pedido también cuenta. Uno de la cadena que no se puede leer falla cerrado, como en una corrida.
+    // La hora de la adopción parte los registros: de las sesiones de antes, sólo lo anterior (una sesión retomada con su
+    // id puede abrir otro carril y lanzar revisores que no son de éste); de la actual, sólo lo posterior (antes el carril
+    // no era suyo). El carril no lleva historia, así que el filtro por historia de la corrida no los separa
     let lineas = [];
     if (esperado.expected.length) {
-      try { lineas = fs.readFileSync(sessionLogPath(), 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch (e) {
-        salir(`no pude leer el registro de revisores de la sesión (${sessionLogPath()}: ${e.code || e.message}): no hay contra qué contar.`);
-      }
+      const runs = path.dirname(sessionLogPath());
+      const propio = path.join(runs, `${sid}.jsonl`);
+      const adoptado = Date.parse(a.adoptedAt);
+      const leer = (f) => {
+        const crudo = fs.readFileSync(f, 'utf8');
+        if (!Number.isFinite(adoptado)) return crudo;
+        const esPropio = path.resolve(f) === path.resolve(propio);
+        return crudo.split('\n').filter((l) => {
+          let d;
+          try { d = JSON.parse(l); } catch { return true; }
+          const t = Date.parse(d && d.ts);
+          return !Number.isFinite(t) || (esPropio ? t >= adoptado : t <= adoptado);
+        }).join('\n');
+      };
+      const ejecucion = require('./advisor-round.js').lineasDeLaEjecucion({ marker: { ...a, startedAt: esperado.desde }, sid, dir: runs, leer });
+      if (ejecucion.problemas.length) salir(`${ejecucion.problemas.join(' · ')}: no hay contra qué contar.`);
+      lineas = ejecucion.lineas;
     }
     const ran = [...new Set(lineas.filter((e) => e.advisor && Date.parse(e.ts) >= desde).map((e) => e.advisor))];
     const faltan = esperado.expected.filter((r) => !ran.includes(r));

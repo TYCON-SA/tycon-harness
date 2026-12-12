@@ -25,6 +25,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -139,8 +140,8 @@ test('T7 Workflows_OnlyTheFive @story-8.331 @ac-5', () => {
   assert.deepStrictEqual(hay.filter((f) => !WF.WORKFLOWS.includes(f)), [], 'un workflow fuera de la lista');
 });
 
-// 🔴 Falla con: el aviso de calidad nueva que se saca, que puede poner la CI en rojo, o que corre fuera de un pedido.
-test('T10 CodeScanning_QualityWarning_NeverRed — el aviso de calidad nueva está, sólo en un pedido y sin frenar', () => {
+// 🔴 Falla con: el aviso de calidad nueva que se saca, que puede poner la CI en rojo, o que no corre en la cola.
+test('T10 CodeScanning_QualityWarning_NeverRed — el aviso de calidad nueva está, en un pedido y en la cola, y sin frenar', () => {
   const t = text();
   assert.ok(t.includes('node scripts/ci/new-quality-findings.js --sarif'), 'el paso corre el aviso');
   // el guion que corre pide firma al cambiar, como el flujo
@@ -149,7 +150,8 @@ test('T10 CodeScanning_QualityWarning_NeverRed — el aviso de calidad nueva est
   assert.ok(forma.rules.some((r) => r.path === 'scripts/ci/new-quality-findings.js' && r.sign_on_change), 'new-quality-findings.js pide firma al cambiar');
   for (const [de, a] of [
     ['        continue-on-error: true\n', ''],
-    ["github.event_name == 'pull_request' && ", ''],
+    ["(github.event_name == 'pull_request' || github.event_name == 'merge_group') && matrix", 'matrix'],
+    [" || github.event_name == 'merge_group') && matrix", ') && matrix'],
     ['--format=sarif-latest --output="${RUNNER_TEMP}/calidad.sarif" --threads=0 || true', '--format=sarif-latest --output="${RUNNER_TEMP}/calidad.sarif" --threads=0'],
     ['timeout 900 "${CODEQL}"', '"${CODEQL}"'],
   ]) {
@@ -157,4 +159,52 @@ test('T10 CodeScanning_QualityWarning_NeverRed — el aviso de calidad nueva est
     const r = WF.check(t.replace(de, a), { scanning: true });
     assert.ok(r.length > 0, `sin «${de.trim()}» el control lo frena`);
   }
+});
+
+// 🔴 Falla con: una base que no es la del grupo en la cola, o que en un pedido no es el primer padre de la mezcla: cuenta
+//    renglones de otros, o no mide nada y saca a todos de la cola.
+test('T11 CodeScanning_QualityBase_RunsForReal — el paso del flujo, corrido sobre un repo con profundidad 1', { skip: process.platform === 'win32' && 'el paso corre en Linux' }, () => {
+  const lineas = text().split('\n');
+  const i = lineas.findIndex((l) => l.includes('Calidad nueva del pedido (aviso, no frena)'));
+  const run = lineas.findIndex((l, k) => k > i && l === '        run: |');
+  const paso = [];
+  for (let k = run + 1; k < lineas.length && lineas[k].startsWith('          '); k++) paso.push(lineas[k].slice(10));
+  const bases = paso.filter((l) => /GROUP_BASE|GITHUB_SHA/.test(l));
+  assert.strictEqual(bases.length, 3, paso.join('\n'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calidad-base-'));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
+  const corre = (cmd, args, cwd, mas = {}) => {
+    const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', env: { ...env, ...mas } });
+    assert.strictEqual(r.status, 0, `${cmd} ${args.join(' ')}\n${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const origen = path.join(dir, 'origen');
+  const FECHA = { GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
+  const git = (...a) => corre('git', ['-c', 'user.name=lab', '-c', 'user.email=lab@example.invalid', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...a], origen, FECHA);
+  try {
+    fs.mkdirSync(origen);
+    git('init', '-q', '-b', 'main');
+    git('config', 'uploadpack.allowAnySHA1InWant', 'true');
+    const commit = (f) => { fs.writeFileSync(path.join(origen, f), `${f}\n`); git('add', f); git('commit', '-q', '-m', f); return git('rev-parse', 'HEAD'); };
+    const vieja = commit('a');
+    git('checkout', '-q', '-b', 'pedido');
+    commit('delpedido');
+    git('checkout', '-q', 'main');
+    const base = commit('deotro');
+    git('merge', '-q', '--no-ff', '-m', 'mezcla', 'pedido');
+    const mezcla = git('rev-parse', 'HEAD');
+    const medir = (nombre, grupo) => {
+      const copia = path.join(dir, nombre);
+      fs.mkdirSync(copia);
+      corre('git', ['init', '-q'], copia);
+      corre('git', ['remote', 'add', 'origin', `file://${origen}`], copia);
+      corre('git', ['fetch', '-q', '--no-tags', '--depth=1', 'origin', mezcla], copia);
+      corre('git', ['checkout', '-q', 'FETCH_HEAD'], copia);
+      return corre('bash', ['-e', '-c', `${bases.join('\n')}\necho "\${BASE}"\ngit diff --name-only "\${BASE}" HEAD`], copia, { GITHUB_SHA: mezcla, GROUP_BASE: grupo }).split('\n');
+    };
+    assert.deepStrictEqual(medir('en-pedido', ''), [base, 'delpedido'], 'en un pedido: el primer padre de la mezcla');
+    assert.deepStrictEqual(medir('en-cola', base), [base, 'delpedido'], 'en la cola: la base del grupo');
+    // un grupo de varios commits: la base no es el primer padre, y hay que traerla
+    assert.deepStrictEqual(medir('grupo-largo', vieja), [vieja, 'delpedido', 'deotro']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

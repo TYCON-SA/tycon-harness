@@ -766,6 +766,11 @@ and what it sees on each request.
   whose CodeQL analysis is red (a security alert or a new code quality finding). Each notice says what to do and is reported once per request, cause
   and head. It reaches the coordinator's turn, 20 at a time; the rest come in the next turn. Queue drops and ready
   requests nobody queued are reported as before.
+- **A request whose branch is on another machine is reported by that machine.** If it belongs to the same person and its
+  branch is not in this machine's clone, it is neither reported nor fixed here (T-887). If two hours later its head has not moved, it is reported here, saying
+  that the branch is not on this machine: it may have been deleted, or the other machine may be off. When that cannot be known, it is
+  reported. With a keeper designated for the organization nobody else would say it: it reports it right away, with the
+  same remark.
 - **What it could not read is reported too.** A pass without a new reading does not mark any request as seen, and a
   repo that could not be read is named. Silence would read as «nothing to report».
 - **It does not queue or merge.** It keeps the existing requeue: once per head, a request that had already asked to go
