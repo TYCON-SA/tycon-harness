@@ -65,6 +65,14 @@ function corral() {
   fs.writeFileSync(path.join(repo, 'cd.sh'), '#!/bin/sh\ncd specs && echo x > story-1.1.md\n', ejecutable);
   fs.writeFileSync(path.join(repo, 'cd-renglon.sh'), '#!/bin/sh\ncd specs\necho hola\necho x > 1-2-algo.md\n', ejecutable);
   // el `cd` de un `( … )` no sigue afuera, y en otra carpeta un `.md` que no es una historia pasa
+  // la revisión de Fable: la variable propia de una función, la del `for` reusada después de su `done` y el `cd` de una
+  // función que no se llamó no son lo que parecen; `for f; do`, `${1:-x}` y un `cd` con su salida a otro lado, sí
+  fs.writeFileSync(path.join(repo, 'funcion.sh'), '#!/bin/sh\nemit() { echo "$2" > "$1"; }\ngrep -q done "$1" && emit build/rep.txt ok\n', ejecutable);
+  fs.writeFileSync(path.join(repo, 'for-reusa.sh'), '#!/bin/sh\nfor f in specs/*.md; do grep -c status "$f"; done\nf=build/resumen.txt\necho listo > "$f"\nfor f in $(find build -name "*.tmp"); do rm "$f"; done\n', ejecutable);
+  fs.writeFileSync(path.join(repo, 'cd-funcion.sh'), '#!/bin/sh\nentrar() {\n  cd specs\n}\necho x > 1-2-algo.md\n', ejecutable);
+  fs.writeFileSync(path.join(repo, 'for-args.sh'), '#!/bin/sh\nfor f; do\n  echo x > "$f"\ndone\n', ejecutable);
+  fs.writeFileSync(path.join(repo, 'defecto.sh'), '#!/bin/sh\necho x > "${1:-notas.txt}"\n', ejecutable);
+  fs.writeFileSync(path.join(repo, 'cd-callado.sh'), '#!/bin/sh\ncd specs >/dev/null\necho x > story-1.1.md\n', ejecutable);
   fs.writeFileSync(path.join(repo, 'cd-ok.sh'), '#!/bin/sh\n(cd specs && cat 1-2-algo.md)\necho x > 1-2-algo.md\ncd docs\necho x > notas.md\n', ejecutable);
   return { raiz, estado, repo, instalado };
 }
@@ -133,7 +141,10 @@ test('T5 GuionDeShellEnDisco_HistoriaPorArgumento_Frena — la ruta que el guion
     for (const cmd of ['bash arg.sh specs/story-1.1.md', './arg.sh specs/story-1.1.md', 'F=specs/story-1.1.md; bash arg.sh "$F"', 'bash todos.sh specs/notas.md specs/1-2-algo.md', 'bash llama.sh specs/story-1.1.md']) {
       assert.strictEqual(freno(cmd), HISTORIA, cmd);
     }
-    for (const cmd of ['bash arg.sh notas.txt', 'bash arg.sh specs/notas.md', 'bash todos.sh specs/notas.md', 'bash ok.sh specs/story-1.1.md']) assert.strictEqual(freno(cmd), '', cmd);
+    for (const cmd of ['bash for-args.sh specs/story-1.1.md', 'bash defecto.sh specs/story-1.1.md']) assert.strictEqual(freno(cmd), HISTORIA, cmd);
+    for (const cmd of ['bash arg.sh notas.txt', 'bash arg.sh specs/notas.md', 'bash todos.sh specs/notas.md', 'bash ok.sh specs/story-1.1.md', 'bash funcion.sh specs/story-1.1.md', 'bash defecto.sh']) {
+      assert.strictEqual(freno(cmd), '', cmd);
+    }
   } finally { fs.rmSync(c.raiz, { recursive: true, force: true }); }
 });
 
@@ -144,7 +155,9 @@ test('T6 GuionDeShellEnDisco_ForYCdPropio_Frena — el for con comodín y el cd 
   const c = corral();
   try {
     const freno = juzgador(c);
-    for (const cmd of ['bash for.sh', 'bash cd.sh', 'bash cd-renglon.sh']) assert.strictEqual(freno(cmd), HISTORIA, cmd);
+    for (const cmd of ['bash for.sh', 'bash cd.sh', 'bash cd-renglon.sh', 'bash cd-callado.sh']) assert.strictEqual(freno(cmd), HISTORIA, cmd);
     assert.strictEqual(freno('bash cd-ok.sh'), '', 'el cd de un ( … ) no sigue afuera, y en docs/ un .md que no es historia pasa');
+    assert.strictEqual(freno('bash for-reusa.sh'), '', 'la variable del for vale hasta su done');
+    assert.strictEqual(freno('bash cd-funcion.sh'), '', 'el cd de una función no sigue afuera de su cuerpo');
   } finally { fs.rmSync(c.raiz, { recursive: true, force: true }); }
 });

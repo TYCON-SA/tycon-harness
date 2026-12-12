@@ -136,26 +136,86 @@ function guionesDeShellQueCorre(cmd, cwd, sesion = cwd, instalados = []) {
 const PALABRA_LLANA = /^[\w./@%+,:=*?[\]-]+$/;
 const comoPalabra = (w) => (PALABRA_LLANA.test(w) ? w : `'${String(w).replace(/'/g, "'\\''")}'`);
 
+// la cabeza de una función: `nombre() {`, `function nombre {` (la llave puede ir en el renglón siguiente)
+const CABEZA_DE_FUNCION = /^[ \t]*(?:function[ \t]+[A-Za-z_][\w-]*[ \t]*(?:\(\))?|[A-Za-z_][\w-]*[ \t]*\(\))[ \t]*(?:\{|$)/;
+
+/** Las llaves de un renglón que abren y cierran (sin las de `${…}` ni las de adentro de comillas): + abre, − cierra. */
+function saldoDeLlaves(linea) {
+  let saldo = 0;
+  let q = null;
+  const t = String(linea).replace(/\$\{[^}]*\}/g, '');
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '\\' && q === '"') i++; else if (c === q) q = null; continue; }
+    if (c === "'" || c === '"') q = c;
+    else if (c === '#' && (i === 0 || /\s/.test(t[i - 1]))) break;
+    else if (c === '{') saldo++;
+    else if (c === '}') saldo--;
+  }
+  return saldo;
+}
+
+/** De cada renglón del texto, si está adentro del cuerpo de una función (la cabeza cuenta como adentro). */
+function renglonesDeFunciones(lineas) {
+  const adentro = [];
+  let hondo = 0;
+  let espera = false;
+  for (const l of lineas) {
+    if (hondo === 0 && !espera && CABEZA_DE_FUNCION.test(l)) {
+      hondo = saldoDeLlaves(l);
+      espera = hondo <= 0 && !/\}/.test(l);
+      if (hondo < 0) hondo = 0;
+      adentro.push(true);
+      continue;
+    }
+    if (espera && /^[ \t]*\{/.test(l)) { espera = false; hondo = Math.max(0, saldoDeLlaves(l)); adentro.push(true); continue; }
+    espera = false;
+    if (hondo > 0) { adentro.push(true); hondo = Math.max(0, hondo + saldoDeLlaves(l)); continue; }
+    adentro.push(false);
+  }
+  return adentro;
+}
+
 /**
- * El guion con sus argumentos donde los usa (`"$1"`, `${2}`, `"$@"`, `$*`): `bash g.sh <historia>` con `echo x > "$1"`
- * adentro se mira como `echo x > <historia>`. Uno que no le pasaron queda como estaba. Adentro de
- * otras comillas (`"$1/x"`) va sólo una palabra llana. Límite: no sigue un `shift` ni un `set --`.
+ * El guion con sus argumentos donde los usa (`"$1"`, `${2}`, `"${1:-x}"`, `"$@"`, `$*`, y el `for f; do` que recorre
+ * `"$@"`): `bash g.sh <historia>` con `echo x > "$1"` adentro se mira como `echo x > <historia>`. Uno que no le
+ * pasaron queda como estaba, y el cuerpo de una función también: su `$1` es el de quien la llama. Adentro de otras
+ * comillas (`"$1/x"`) va sólo una palabra llana. Límite: no sigue un `shift` ni un `set --`.
  */
 function conArgumentos(texto, argv) {
   if (!Array.isArray(argv) || !argv.length) return texto;
   const valor = (n) => (n === '@' || n === '*' ? argv : (argv[Number(n) - 1] === undefined ? null : [argv[Number(n) - 1]]));
-  return String(texto)
-    .replace(/"\$(?:\{([1-9@*])\}|([1-9@*]))"/g, (m, a, b) => { const v = valor(a || b); return v ? v.map(comoPalabra).join(' ') : m; })
-    .replace(/\$(?:\{([1-9@*])\}|([1-9@*]))(?![0-9])/g, (m, a, b) => { const v = valor(a || b); return v && v.every((w) => PALABRA_LLANA.test(w)) ? v.join(' ') : m; });
+  const POSICIONAL = String.raw`\$(?:\{([1-9@*])(?::?[-=][^}]*)?\}|([1-9@*]))`;
+  const entre = new RegExp(`"${POSICIONAL}"`, 'g');
+  const suelto = new RegExp(`${POSICIONAL}(?![0-9])`, 'g');
+  const lineas = String(texto).split('\n');
+  const enFuncion = renglonesDeFunciones(lineas);
+  return lineas.map((l, i) => (enFuncion[i] ? l : l
+    .replace(/(^|[\s;&|(])for([ \t]+[A-Za-z_]\w*)[ \t]*(?=;|$)/g, '$1for$2 in "$@"')
+    .replace(entre, (m, a, b) => { const v = valor(a || b); return v ? v.map(comoPalabra).join(' ') : m; })
+    .replace(suelto, (m, a, b) => { const v = valor(a || b); return v && v.every((w) => PALABRA_LLANA.test(w)) ? v.join(' ') : m; })))
+    .join('\n');
 }
 
 // la cabeza de un `for` con sus palabras escritas: `for f in specs/*.md; do`
 const CABEZA_DE_FOR = /(^|[\s;&|(])for[ \t]+([A-Za-z_]\w*)[ \t]+in[ \t]+([^;\n]*)/g;
 
+/** Dónde termina el cuerpo del `for` que empieza en `desde`: después de su `done`, contando los `do` anidados. */
+function finDelFor(texto, desde) {
+  const re = /(^|[\s;&|()])(do|done)(?=[\s;&|()]|$)/g;
+  re.lastIndex = desde;
+  let hondo = 0;
+  for (let m = re.exec(texto); m; m = re.exec(texto)) {
+    if (m[2] === 'do') hondo++;
+    else if (--hondo <= 0) return m.index + m[0].length;
+  }
+  return texto.length;
+}
+
 /**
- * El guion con las palabras de cada `for` puestas donde usa su variable, después de la cabeza: `for f in specs/*.md;
- * do sed -i … "$f"; done` se mira como `sed -i … specs/*.md`. Sólo las palabras escritas: una lista que sale de un
- * comando (`$(ls)`) o de otra variable queda como estaba.
+ * El guion con las palabras de cada `for` puestas donde usa su variable, adentro de su cuerpo (hasta su `done`): `for
+ * f in specs/*.md; do sed -i … "$f"; done` se mira como `sed -i … specs/*.md`. Sólo las palabras escritas: una lista
+ * que sale de un comando (`$(ls)`) o de otra variable queda como estaba.
  */
 function conPalabrasDeLosFor(texto) {
   let out = String(texto);
@@ -163,9 +223,10 @@ function conPalabrasDeLosFor(texto) {
     const palabras = m[3].trim();
     if (!palabras || /[$`\\]/.test(palabras)) continue;
     const desde = m.index + m[0].length;
+    const hasta = finDelFor(out, desde);
     const v = m[2];
     const usa = new RegExp(`"\\$(?:\\{${v}\\}|${v}(?!\\w))"|\\$(?:\\{${v}\\}|${v}(?!\\w))`, 'g');
-    out = out.slice(0, desde) + out.slice(desde).replace(usa, () => palabras);
+    out = out.slice(0, desde) + out.slice(desde, hasta).replace(usa, () => palabras) + out.slice(hasta);
   }
   return out;
 }
@@ -182,4 +243,4 @@ function renglonesQueLanzan(guiones) {
   return [...new Set(guiones.filter((g) => !g.grande).flatMap((g) => comandosAnidados(g.texto).flatMap((sub) => tramos(sub))).filter((t) => LANZA_GUION.test(t)))];
 }
 
-module.exports = { PRUEBA_DE_SHELL, pruebasQueSoloCorre, pruebaRevisadaDe, guionesDeShellQueCorre, renglonesQueLanzan, conArgumentos, conPalabrasDeLosFor };
+module.exports = { PRUEBA_DE_SHELL, pruebasQueSoloCorre, pruebaRevisadaDe, guionesDeShellQueCorre, renglonesQueLanzan, conArgumentos, conPalabrasDeLosFor, CABEZA_DE_FUNCION, saldoDeLlaves };
