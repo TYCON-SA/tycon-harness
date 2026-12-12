@@ -111,7 +111,8 @@ function pideOtraVuelta(file, { storyPath, repoPath } = {}) {
 //   · una carpeta de instrucciones para un agente (skills, agents, commands, steps, prompts, rules, hooks, integrations,
 //     packs, guides), en cualquier nivel. Una prueba del proyecto ahí adentro (`src/hooks/useX.test.ts` de una app
 //     React, `skills/<x>/tests/` del arnés) no es una instrucción: es una prueba, y no pide otra vuelta. Ahí adentro vale
-//     sólo la forma clara de una prueba (un nombre `.test.`/`.spec.`, una carpeta `tests`, `__tests__` o `X.Tests`): un
+//     sólo la forma clara de una prueba (un nombre `.test.`/`.spec.`, o cualquier archivo de una carpeta `tests`,
+//     `__tests__` o `X.Tests`, con sus datos y sus fotos de jest): un
 //     `RunTests.cs` suelto o una carpeta `spec` pueden ser un comando o un gancho de verdad, y siguen contando;
 //   · un archivo de instrucciones suelto (CLAUDE.md, CLAUDE.local.md, AGENTS.md, GEMINI.md);
 //   · una imagen en una ruta de pruebas o de referencias, que una prueba visual compara (cada herramienta usa su carpeta:
@@ -132,8 +133,10 @@ function cuentaSiempre(file) {
   const raiz = raizDelRepo(abs);
   const rel = (raiz ? path.relative(raiz, abs) : abs).split(path.sep).join('/');
   // sin raíz de repo no se sabe si la carpeta de pruebas es del proyecto: cuenta como siempre
-  const prueba = !!raiz && require('./atdd-order.js').isTestPath(rel)
-    && (NOMBRE_CLARO_DE_PRUEBA.test(rel) || CARPETA_CLARA_DE_PRUEBAS.test(rel));
+  // lo que vive en una carpeta clara de pruebas (también sus datos y sus fotos de jest) o un archivo con nombre claro de
+  // prueba; una imagen que compara una prueba visual sigue contando, abajo
+  const prueba = !!raiz && (CARPETA_CLARA_DE_PRUEBAS.test(rel)
+    || (NOMBRE_CLARO_DE_PRUEBA.test(rel) && require('./atdd-order.js').isTestPath(rel)));
   if ((DE_INSTRUCCIONES.test(rel) && !prueba) || INSTRUCCION_SUELTA.test(path.posix.basename(rel))) return true;
   if (IMAGENES.test(rel) && DE_PRUEBA_VISUAL.test(rel)) return true;
   try { return require('./save-ok.js').esSensible(rel); } catch (_) { return true; }

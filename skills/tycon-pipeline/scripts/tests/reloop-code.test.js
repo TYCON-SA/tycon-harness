@@ -268,10 +268,11 @@ test('CarpetasDelArnes_NoPiden', (t) => {
 test('CuentaSiempre_PruebaEnCarpetaDeInstrucciones_NoCuenta (T-790)', (t) => {
   const { cuentaSiempre } = require('../lib/reloop-code.js');
   const { dir } = repo(t, { git: true });
-  for (const rel of ['skills/x/scripts/tests/step-runners.test.js', 'src/hooks/useA.test.ts', 'Plugin.Tests/Commands/CrearTests.cs', 'hooks/__tests__/a.js']) {
+  for (const rel of ['skills/x/scripts/tests/step-runners.test.js', 'src/hooks/useA.test.ts', 'Plugin.Tests/Commands/CrearTests.cs', 'hooks/__tests__/a.js',
+    'src/hooks/__tests__/__snapshots__/useA.test.ts.snap', 'src/hooks/__tests__/fixtures/datos.json', 'skills/x/tests/LEEME.md']) {
     assert.equal(cuentaSiempre(path.join(dir, rel)), false, rel);
   }
-  for (const rel of ['skills/x/SKILL.md', 'src/hooks/useA.ts', 'agents/revisor.md', 'skills/x/tests/LEEME.md', 'CLAUDE.md',
+  for (const rel of ['skills/x/SKILL.md', 'src/hooks/useA.ts', 'agents/revisor.md', 'CLAUDE.md', 'src/hooks/__tests__/__screenshots__/a.png',
     'Plugin/Commands/RunTests.cs', 'integrations/x/specs/client.ts']) {
     assert.equal(cuentaSiempre(path.join(dir, rel)), true, rel);
   }
