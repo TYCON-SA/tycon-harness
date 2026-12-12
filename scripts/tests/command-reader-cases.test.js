@@ -150,3 +150,10 @@ test('LectorComun_ParaUnFreno_DestinoComoSeEscribio — una redirección trae su
   assert.strictEqual(red.cruda, '"$T/d.log"');
   assert.strictEqual(r.escrituras.find((e) => e.como === 'tee').cruda, undefined);
 });
+
+test('LectorComun_ComentarioEnComillasInvertidas — termina en la comilla que cierra: lo de después corre', () => {
+  const r = P.leerComando('echo `echo hi # x`; git status', { cwd: CARPETA, home: CASA });
+  assert.ok(r.comandos.some((c) => c.programa === 'git' && c.via === 'directo'), JSON.stringify(r.comandos.map((c) => c.programa)));
+  const s = P.leerComando('echo hi # `x`; git status', { cwd: CARPETA, home: CASA });
+  assert.ok(!s.comandos.some((c) => c.programa === 'git'), 'arriba, el comentario llega al fin del renglón');
+});

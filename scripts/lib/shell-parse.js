@@ -1966,6 +1966,7 @@ function posicionesFueraDeComillas(texto) {
   const fuera = new Array(s.length + 1).fill(true);
   const comentario = [];
   let q = null;
+  let invertidas = false;                                    // adentro de `…` (comillas invertidas) de este nivel
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (q) {
@@ -1976,9 +1977,11 @@ function posicionesFueraDeComillas(texto) {
       continue;
     }
     if (c === '\\') { fuera[i + 1] = false; i++; continue; }
-    // un comentario (`#` al empezar una palabra) llega hasta el fin del renglón: una comilla adentro no abre nada
-    if (c === '#' && (i === 0 || /[\s;&|()]/.test(s[i - 1]))) {
-      while (i < s.length && s[i] !== '\n') { fuera[i] = false; comentario[i] = true; i++; }
+    if (c === '`') { invertidas = !invertidas; continue; }
+    // un comentario (`#` al empezar una palabra) llega hasta el fin del renglón: una comilla adentro no abre nada. Adentro
+    // de comillas invertidas termina en la que cierra: `echo \`a # x\`; git commit` corre el commit
+    if (c === '#' && (i === 0 || /[\s;&|()`]/.test(s[i - 1]))) {
+      while (i < s.length && s[i] !== '\n' && !(invertidas && s[i] === '`')) { fuera[i] = false; comentario[i] = true; i++; }
       i--;
       continue;
     }

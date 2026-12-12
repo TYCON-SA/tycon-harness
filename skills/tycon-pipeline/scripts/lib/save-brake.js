@@ -347,6 +347,11 @@ function porComando(command, cuerpo, depth = 0, ctx = nuevoCtx([process.cwd()], 
   const siCuentan = new Set();
   // lo que corre PowerShell no lo lee el freno: tampoco un texto suyo que no se sabe
   noCuentan.add('el texto que corre pwsh no se sabe');
+  // un `<<` que puede no ser un heredoc: el lector lee las dos formas y da los comandos de las dos, así que no se pierde
+  // ninguno; los heredocs que el freno no puede emparejar los dice él (abajo), como hoy
+  noCuentan.add('un << que puede no ser un heredoc: el comando se leyó de las dos formas');
+  // una etapa de tubería sin palabras ni sustituciones (`… | x=1`): no corre ningún programa que pueda guardar
+  noCuentan.add('la etapa que recibe por la tubería no tiene programa');
   for (const c of r.comandos.slice(0, r.comandosDeArriba)) {
     const propias = comoSeEscribio(c, c.palabras.map((w) => (w === null ? NO_SE_SABE : w)));
     // el programa en una carpeta que sale de una variable (`$D/bin/git`): el lector pone un patrón en lugar de la
