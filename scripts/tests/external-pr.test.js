@@ -587,6 +587,8 @@ test('T31 ConsultaGraphqlDeLectura_ValorEntreComillas_NoFrena — @fix-T-922', (
     `while true; do gh api graphql ${CONSULTA} -F n=1320 --jq .data; sleep 60; done`,
     `if gh api graphql ${CONSULTA} -F n="$n" --jq .data.mergedAt; then :; fi`,
     `n=1320; s=$(gh api graphql ${CONSULTA} -F n="\${n}")`,
+    // a un lector de la lista, la salida no corre
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="$n" | jq -r .data | grep -q true; done`,
     // la consulta entre comillas dobles con el `$` escapado está escrita tal cual
     `for n in 1; do gh api graphql -f query="query(\\$n:Int!){ pullRequest(number:\\$n){ mergedAt } }" -F n="$n"; done`,
   ]) assert.deepStrictEqual(leer(cmd), [], cmd);
@@ -611,6 +613,33 @@ test('T31 ConsultaGraphqlDeLectura_ValorEntreComillas_NoFrena — @fix-T-922', (
     `for n in 1; do xargs -a do gh api graphql ${CONSULTA} -F n="$n"; done`,
     `for n in 1; do xargs -E else gh api graphql ${CONSULTA}; done`,
     `for n in 1; do gh api graphql ${CONSULTA} -F n="$n" |& bash; done`,
+    // de la revisión de Fable: zsh parte `"$=n"` aun entre comillas; un segundo gh con la ruta armada que escribe; la
+    // salida a una terminal con su ruta, detrás de env, o a otro intérprete
+    `while read n; do gh api graphql ${CONSULTA} -F n="$=n"; done < f`,
+    `while read n; do gh api graphql ${CONSULTA} -F n="$^=n"; done < f`,
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="\${~n}"; done`,
+    `until gh api graphql ${CONSULTA} -F n="$n" --jq .x; do sleep 5; done; gh api -X PUT "repos/a/b/pulls/$n/$m"`,
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="$n" && gh api "$@"; done`,
+    `if gh api graphql ${CONSULTA} -F n="$n"; then :; gh api -X PUT "repos/a/b/pulls/$n/$m"; fi`,
+    `while read n; do gh api graphql ${CONSULTA} -F n="$n" | /bin/bash; done < f`,
+    `while read n; do gh api graphql ${CONSULTA} -F n="$n" | env bash; done < f`,
+    `while read n; do gh api graphql ${CONSULTA} -F n="$n" | python3; done < f`,
+    // segunda mirada de Fable: el «zip» de zsh entre llaves, y la salida a una terminal por otros caminos
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="\${n:^m}"; done`,
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="\${n:-1}"; done`,
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="$n[(f)1]"; done`,
+    ...['nice bash', 'nohup bash', '"bash"', '\\bash', '$SHELL', '( bash )', '{ bash; }', 'xargs sh -c x', 'tee >(bash)', 'jq . | bash', 'while read l; do eval "$l"; done']
+      .map((t) => `for n in 1; do gh api graphql ${CONSULTA} -F n="$n" | ${t}; done`),
+    // tercera mirada de Fable: un subíndice detrás de un parámetro especial, la salida por una sustitución de proceso,
+    // eval o sh -c, y la ruta de merge con una palabra que arma la terminal
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="$*[@]"; done`,
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="$1[@]"; done`,
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="$n" | jq . > >(bash); done`,
+    `for n in 1; do bash <(gh api graphql ${CONSULTA} -F n="$n"); done`,
+    `for n in 1; do eval "$(gh api graphql ${CONSULTA} -F n="$n")"; done`,
+    `for n in 1; do bash -c "$(gh api graphql ${CONSULTA} -F n="$n")"; done`,
+    'gh api "$o" PUT repos/a/b/pulls/5/merge',
+    'gh api "-$x" repos/a/b/pulls/5/merge',
   ]) {
     const l = leer(cmd);
     assert.ok(l.length > 0 && l.every((x) => x.ilegible || x.id), `${cmd}: ${JSON.stringify(l)}`);
