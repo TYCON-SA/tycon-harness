@@ -294,7 +294,8 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
   // carpeta (`cd`, `pushd`, una función, `eval`, `source`, `CDPATH`…) ni nombra `PWD` de otro modo que `$PWD` o
   // `${PWD}` (`PWD+=`, `read PWD`, `for PWD in`): si no, queda sin resolver, como cualquier variable
   const pwdLegible = (() => {
-    const t = String(cmd);
+    // sin comillas ni barras, como lo junta el shell: `c\d` y `c''d` son `cd`
+    const t = String(cmd).replace(/['"\\]/g, '');
     if (/(?:^|[^\w$-])(?:cd|pushd|popd|chdir|eval|source|trap|exec|function|builtin|command)(?![\w-])|CDPATH|\bHOME\s*\+?=|(?:^|[\s;&|(])\.[ \t]|\w\s*\(\s*\)/.test(t)) return false;
     return !t.replace(/\$PWD(?!\w)|\$\{PWD\}/g, '').includes('PWD');
   })();

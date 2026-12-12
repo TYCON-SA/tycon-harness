@@ -195,7 +195,7 @@ test('T4 PwdDelanteDelGuion_EsLaCarpetaDondeCorre', () => {
   fs.mkdirSync(path.join(c.repo, 'sub'));
   fs.writeFileSync(path.join(c.repo, 'sub', 'x.js'), `require('fs').writeFileSync(${JSON.stringify(path.join(c.repo, 'specs', 'story-1.1.md'))}, 'x');\n`);
   assert.strictEqual(c.freno('node $PWD/x.js'), '', 'sin cambiar de carpeta, el de la sesión es el que corre');
-  for (const antes of ['cd sub\n', 'cd sub || true; ', 'pushd sub; ', 'PWD+=/sub; ', 'ir() { cd sub; }; ir; ', 'eval "cd sub"; ', 'for PWD in sub; do :; done; ']) {
+  for (const antes of ['cd sub\n', 'cd sub || true; ', 'c\\d sub && ', "c''d sub && ", 'pushd sub; ', 'PWD+=/sub; ', 'ir() { cd sub; }; ir; ', 'eval "cd sub"; ', 'for PWD in sub; do :; done; ']) {
     assert.strictEqual(c.freno(`${antes}node $PWD/x.js`), HISTORIA, JSON.stringify(antes));
   }
 });
