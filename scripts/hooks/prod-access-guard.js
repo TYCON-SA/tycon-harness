@@ -1261,6 +1261,15 @@ function comandoDeShell(t, i) {
   // con `-c`, el texto es la primera palabra que no es una opción (`bash -c -e '…'`, `bash -c -- '…'`)
   return conC && t[j] !== undefined ? String(t[j]) : null;
 }
+// El cliente de base que nombra una palabra, o null: como lo deja el shell, que se come la barra de escape (`s\qlcmd`
+// corre sqlcmd), o como una ruta de Windows con barras invertidas (`C:\Tools\SQLCMD.EXE`, desde PowerShell o cmd)
+function nombreDeClienteEn(w) {
+  // la tercera, las dos cosas: Git Bash deja `C:\\Tools\\s\qlcmd.exe` en `C:\Tools\sqlcmd.exe`
+  const formas = [basename(w), String(w).split(/[\\/]/).pop(), String(w).replace(/\\(.)/g, '$1').split(/[\\/]/).pop()]
+    .map((x) => String(x).toLowerCase().replace(/\.exe$/, ''));
+  return formas.find((x) => FORMAS_DE_SERVIDOR[x] || CLIENTES[x]) || null;
+}
+
 // Programas que corren, en otras máquinas o en otra sesión, el comando que reciben en una palabra con blancos
 // (`pdsh -w h 'sqlcmd …'`, `ansible all -a 'sqlcmd …'`, `tmux new-session -d '…'`): cada una de esas palabras se lee
 const LANZADORES_DE_TEXTO = new Set(['pdsh', 'pssh', 'parallel-ssh', 'ansible', 'runas', 'psexec', 'psexec64', 'paexec',
@@ -3918,7 +3927,7 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
     // 1. clientes de base, en cualquier posición del segmento (sudo/nice/env por delante, etc.)
     // el nombre del cliente también con `.exe` (`sqlcmd.exe`, en Windows o en WSL), que corre el mismo cliente
     // y con la ruta de Windows, de barras invertidas (`"C:\…\SQLCMD.EXE"`), que corre igual desde PowerShell o cmd
-    const nombreDeCliente = (w) => String(w).split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, '');
+    const nombreDeCliente = (w) => nombreDeClienteEn(w);
     const clientes = t.map((w, k) => (CLIENTES[nombreDeCliente(w)] ? k : -1)).filter((k) => k >= 0);
     for (const i of clientes) {
       const antesNombrados = out.length;
@@ -4458,7 +4467,8 @@ function empiezaConBandera(p, cliente, soloComodines = false) {
 const NOMBRA_CLIENTE = new RegExp(Object.keys(FORMAS_DE_SERVIDOR).map((c) => c.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')).join('|'), 'i');
 const MAX_PATRONES = 256;                   // patrones por palabra: las llaves crecen de a multiplicaciones
 function banderaDeServidorEscondida(texto, vars = {}, expandir = null) {
-  if (!texto || !NOMBRA_CLIENTE.test(String(texto))) return null;     // sin un cliente no hay nada que partir
+  // sin un cliente no hay nada que partir; el nombre se busca sin barras de escape (`s\qlcmd` es sqlcmd)
+  if (!texto || !NOMBRA_CLIENTE.test(String(texto).replace(/\\/g, ''))) return null;
   const sp = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
   for (const seg of sp.lex(String(texto), { keepSubst: true })) {
     const palabras = [];
@@ -4479,7 +4489,7 @@ function banderaDeServidorEscondida(texto, vars = {}, expandir = null) {
       try { e = sp.expandWord(raw, { budget: new sp.ExpansionBudget(MAX_PATRONES) }); } catch { e = null; }
       if (cliente === null) {
         if (e && e.patterns.length === 1 && !e.glob) {
-          const nombre = sp.patternToLiteral(e.patterns[0]).split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, '');
+          const nombre = nombreDeClienteEn(sp.patternToLiteral(e.patterns[0])) || '';
           if (FORMAS_DE_SERVIDOR[nombre]) cliente = nombre;
         }
         continue;
