@@ -134,12 +134,15 @@ function esEstaMaquina(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');
   // entre corchetes (IPv6), o lo que la forma scp corta en el corchete: cerrar en falla
   if (NOMBRES_DE_ESTA_MAQUINA.has(h) || h.startsWith('[') || h.endsWith('.localhost')) return true;
+  // un número solo, o con partes en octal o hexadecimal, como servidor: cerrar en falla (también uno de más de 32 bits)
+  if (/^(\d+|0x[0-9a-f]+)$/.test(h)) return true;
   const ip = ipv4(h);
   if (ip !== null && (ip === 0 || ip >>> 24 === 127)) return true;
-  // las direcciones de esta máquina en sus redes
+  // las direcciones de esta máquina en sus redes, comparadas como número (192.168.1.05 y 0xc0.168.1.5 son la misma)
   try {
     const propias = Object.values(require('os').networkInterfaces()).flat().filter(Boolean).map((i) => String(i.address).toLowerCase());
     if (propias.includes(h) || propias.includes(h.replace(/^\[|\]$/g, ''))) return true;
+    if (ip !== null && propias.some((a) => ipv4(a) === ip)) return true;
   } catch (_) { /* sin la lista, sigue por el nombre */ }
   let yo = '';
   try { yo = require('os').hostname().toLowerCase().replace(/\.$/, ''); } catch (_) { yo = ''; }
@@ -228,12 +231,20 @@ function motivoDeLaCarpetaDeLaMaquina(dir, { home = require('os').homedir(), sub
   if (local) return `el hook ${local} de la carpeta de la máquina corre al guardar y no es del arnés`;
   // places.sh lo cargan los hooks del arnés con `.`: sólo su forma, la que escribe el instalador (comentarios y la carpeta
   // entre comillas simples, sin nada que se expanda)
-  const places = nombres.find((f) => f.toLowerCase() === 'places.sh');
-  if (places) {
+  // todos los que se llamen así sin mirar mayúsculas (en un disco que las distingue, el hook carga el exacto). El valor
+  // también: el hook toma el último tramo de la carpeta y busca el arnés en la casa con ese nombre
+  for (const places of nombres.filter((f) => f.toLowerCase() === 'places.sh')) {
     let t;
     try { t = fs.readFileSync(path.join(dir, places), 'utf8'); } catch (e) { return `no pude leer ${places} de la carpeta de la máquina (${e.code || e.message})`; }
-    const bien = t.split('\n').every((l) => l === '' || /^#[^\r]*$/.test(l) || /^TYCON_P_CLAUDE_DIR='(?:[^'\n]|'\\'')*'$/.test(l));
-    if (!bien) return `${places} de la carpeta de la máquina no tiene la forma que escribe el instalador: los hooks del arnés lo cargan`;
+    const lineas = t.split('\n');
+    const forma = lineas.every((l) => l === '' || /^#[^\r]*$/.test(l) || /^TYCON_P_CLAUDE_DIR='(?:[^'\n]|'\\'')*'$/.test(l));
+    if (!forma) return `${places} de la carpeta de la máquina no tiene la forma que escribe el instalador: los hooks del arnés lo cargan`;
+    let esperado = null;
+    try { esperado = require('./state-dir.js').claudeDirName(); } catch (_) { esperado = null; }
+    const valores = lineas.filter((l) => l.startsWith('TYCON_P_CLAUDE_DIR=')).map((l) => l.slice('TYCON_P_CLAUDE_DIR='.length).replace(/'\\''/g, "'").replace(/^'|'$/g, ''));
+    if (!esperado || valores.some((v) => v.split(/[\\/]/).filter(Boolean).pop() !== esperado)) {
+      return `${places} de la carpeta de la máquina nombra otra carpeta que la de Claude Code (${esperado || 'sin saber cuál'}): los hooks del arnés buscan ahí el arnés`;
+    }
   }
   return null;
 }
@@ -302,7 +313,8 @@ function hooksDe(dir) {
   try { nombres = fs.readdirSync(dir).sort(); } catch (e) { if (e.code !== 'ENOENT') throw new Error(`no pude leer los hooks de ${dir} (${e.code || e.message})`); }
   for (const f of nombres) {
     const p = path.join(dir, f);
-    if (!HOOKS.has(f) || !fs.statSync(p).isFile()) continue;
+    // sin mirar mayúsculas: en un disco que no las distingue, git corre igual `Pre-Commit`
+    if (!HOOKS.has(f.toLowerCase()) || !fs.statSync(p).isFile()) continue;
     if (process.platform !== 'win32' && !(fs.statSync(p).mode & 0o111)) continue;
     hooks.push({ nombre: f, huella: sha(fs.readFileSync(p)) });
   }

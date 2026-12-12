@@ -1915,9 +1915,12 @@ function mismaRamaQueElCarril(otro, carril) {
       base = arriba;
     }
   };
+  // en un disco que no distingue mayúsculas (Mac, Windows), `refs/heads/WT/X` es la misma rama que `wt/x`
+  const igual = (x, y) => (['darwin', 'win32'].includes(process.platform) ? x.toLowerCase() === y.toLowerCase() : x === y);
   try {
     const a = dondeVive(otro);
-    return a !== null && a === dondeVive(carril);
+    const b = dondeVive(carril);
+    return a !== null && b !== null && igual(a, b);
   } catch (_) { return true; }
 }
 

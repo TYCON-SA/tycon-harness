@@ -816,7 +816,8 @@ function hooksInstalados(home) {
     fs.copyFileSync(path.join(RAIZ, 'scripts', 'hooks', f), path.join(dir, h));
     fs.chmodSync(path.join(dir, h), 0o755);
   }
-  fs.writeFileSync(path.join(dir, 'places.sh'), "TYCON_P_CLAUDE_DIR='x'\n");
+  const nombre = require(path.join(SCRIPTS, 'lib', 'state-dir.js')).claudeDirName();
+  fs.writeFileSync(path.join(dir, 'places.sh'), `# places.sh — lo escribe install-tycon-hooks.sh\nTYCON_P_CLAUDE_DIR='${path.join(home, nombre)}'\n`);
   return dir;
 }
 
@@ -858,6 +859,9 @@ test('T19 HooksDeLaMaquina_SoloLosInstaladosByteAByte @T-985', () => {
     // (Fable) places.sh, que los hooks del arnés cargan con `.`, con algo más que la carpeta
     fs.appendFileSync(path.join(dir, 'places.sh'), 'git -C x commit -qam y\n');
     frenaComoHoy(e, 'git commit -m constancia', { motivo: /places\.sh .*no tiene la forma/ });
+    // (Fable, 2.ª) con la forma bien y otra carpeta: el hook buscaría el arnés en otro lado
+    fs.writeFileSync(path.join(dir, 'places.sh'), `TYCON_P_CLAUDE_DIR='${path.join(e.home, 'SourceCode')}'\n`);
+    frenaComoHoy(e, 'git commit -m constancia', { motivo: /places\.sh .*nombra otra carpeta/ });
     hooksInstalados(e.home);
     e.reiniciar();
     assert.match(e.decidir('git commit -m constancia').texto, /adhoc allow-foreign-save/, 'reinstalada, se ofrece otra vez');
@@ -908,6 +912,12 @@ test('T19b RefsEnlazadas_SonDelCarril @T-985', () => {
   e.reiniciar();
   const d2 = e.decidir('git commit -m x', gemelo);
   assert.ok(d2 && d2.texto && !/allow-foreign-save/.test(d2.texto), `rama con barra empaquetada: ${JSON.stringify(d2)}`);
+  // (Fable, 2.ª) en un disco que no distingue mayúsculas, otra escritura de la misma rama es la misma
+  if (process.platform === 'darwin') {
+    fs.writeFileSync(path.join(gemelo, '.git', 'HEAD'), 'ref: refs/heads/WT/X\n');
+    assert.strictEqual(saveBrake.mismaRamaQueElCarril(gemelo, e.prod), true, 'WT/X contra wt/x');
+    fs.writeFileSync(path.join(gemelo, '.git', 'HEAD'), 'ref: refs/heads/wt/x\n');
+  }
   // un worktree del repo del carril en otra rama sigue siendo ajeno (T1)
   assert.strictEqual(saveBrake.mismaRamaQueElCarril(gemelo, e.prod), true);
   const wt = path.join(e.raiz, 'producto-wt');
@@ -931,6 +941,14 @@ test('T19c EmpujeAjenoComoFuera_YLosNombresDeEstaMaquina @T-985', () => {
     assert.strictEqual(fa.esRutaLocal(u), true, u);
   }
   for (const u of ['https://github.com/org/x.git', 'git@ssh.dev.azure.com:v3/org/p/x', 'ssh://8.8.8.8/x.git']) assert.strictEqual(fa.esRutaLocal(u), false, u);
+  // (Fable, 2.ª) un número de más de 32 bits, y la dirección propia escrita como número o con ceros
+  assert.strictEqual(fa.esRutaLocal('http://6425673729/x.git'), true);
+  const propia = Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal);
+  if (propia) {
+    const [a, b, c, d] = propia.address.split('.').map(Number);
+    assert.strictEqual(fa.esRutaLocal(`http://${((a * 256 + b) * 256 + c) * 256 + d}/x.git`), true, 'la propia como número');
+    assert.strictEqual(fa.esRutaLocal(`ssh://${a}.${b}.${c}.0${d.toString(8)}/x.git`), true, 'la propia con la última parte en octal');
+  }
   // (Fable) un commit y un empuje ajenos: sólo la pregunta, sin la regla en sombra de los commits fuera de una ejecución
   const ambos = e.decidir('git commit -m constancia && git push origin main');
   assert.deepStrictEqual(Object.keys(ambos || {}), ['pregunta'], JSON.stringify(ambos));
