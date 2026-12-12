@@ -33,6 +33,7 @@
  * Off: TYCON_PUSH_GHOST=0
  * Autotest: node scripts/hooks/push-phantom-ref-notice.js --selftest
  */
+try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const { execFileSync } = require('child_process');
 const constancia = require('../lib/guard-record.js');
 

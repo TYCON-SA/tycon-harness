@@ -27,6 +27,7 @@
  * y sólo apaga el «ausente», nunca firma. Desde la consola de un agente:
  * `node owner-away.js status [--json]` — una línea «ausente: …» o «presente: …».
  */
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 

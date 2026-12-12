@@ -69,7 +69,7 @@ it in a form background sessions do not read. When you run it again and nothing 
    once: if they are all busy, she waits for a free place and tells you. The first time in a repo, she may ask you to
    approve it with a click.
 3. **The sessions ask her**, not you. She settles details with the safest option and notes which one she chose. They
-   write to her in four cases and no more: a pull request ready to queue, a signature, a block or a decision (asking for a
+   write to her in four cases and no more: a pull request handed off or ready to queue, a signature, a block or a decision (asking for a
    turn is one), and a new harness failure. Never to give their status ("received", "still waiting for the CI"): each message wakes her and
    makes her reread all her context. The task of every session she opens says so.
 4. **She passes you only what is yours**, in her tab, with the context and a recommendation, so you can decide without
@@ -77,8 +77,9 @@ it in a form background sessions do not read. When you run it again and nothing 
 5. **If you want to enter a session**, `claude attach <name>` in a terminal. You can also see it from claude.ai/code or
    from your phone.
 6. **When it is done, she closes the session**, if it has nothing left unsaved. A tab you opened, you close. A session
-   is for one task: when it leaves it in a pull request that is green or queued, it is closed when it lands, and the
-   next task goes to a new session. Chaining tasks in the same session makes it reread all the context of the earlier
+   is for one task: when it opens its pull request, it hands it to the pull request keeper and is closed, and the next
+   task goes to a new session. If the CI comes out red or the pull request conflicts, the keeper tells her and the fix
+   goes to a new session in the same folder. Chaining tasks in the same session makes it reread all the context of the earlier
    ones on every turn, and it is what spends the most of the subscription.
 
 If a run is left waiting for a person, she is told after 5 minutes. If it is still waiting after 30 minutes, it reaches

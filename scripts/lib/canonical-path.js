@@ -62,6 +62,7 @@
  *        (la ruta del clon aparte de agent-skills si la máquina está en la transición, o nada; sale 0 siempre)
  *      node scripts/lib/canonical-path.js --selftest
  */
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

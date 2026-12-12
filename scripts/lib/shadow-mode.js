@@ -35,6 +35,7 @@
  *   node scripts/lib/shadow-mode.js forget <freno> <regla> borra la muestra local de una regla ya decidida
  * Salida: 0 · 2 uso.
  */
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
