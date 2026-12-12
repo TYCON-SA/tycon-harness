@@ -283,3 +283,12 @@ test('Reenvio T-839: la tanda ata el archivo con acento en su nombre, escrito en
   const alReves = ['---', 'files_to_create:', `  - src/${escrito}`, '---', `| T1 | cambia src/${nombre} |`].join('\n');
   assert.deepEqual(B.filasQueNombran(alReves, `src/${escrito}`), ['T1']);
 });
+
+test('Reenvio T-839: el comentario «# tanda» del renglón ata el archivo con el acento en la otra forma', () => {
+  const B = require(path.join(LIB, 'batch-scope.js'));
+  const historia = (ruta) => ['---', 'files_to_create:', `  - ${ruta}  # tanda B`, 'pipelines:', '  - name: A', '    status: open',
+    '  - name: B', '    status: open', '---', '# cuerpo'].join('\n');
+  const nombres = (ruta, rel) => B.tandasQueNombran(historia(ruta), rel).map((t) => t.name);
+  assert.deepEqual(nombres(`src/${NFD}.js`, `src/${NFC}.js`), ['B']);
+  assert.deepEqual(nombres(`src/${NFC}.js`, `src/${NFD}.js`), ['B']);
+});

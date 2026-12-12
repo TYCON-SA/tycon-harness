@@ -105,8 +105,10 @@ function tandasQueNombran(content, rel) {
   const nombra = nombrador(fm, rel);
   const atadas = new Set();
   // el comentario de su renglón en la lista que nombra la tanda, con la ruta como la lee la lista (entre comillas o no)
+  // la ruta del renglón y la pedida, con los acentos en una sola forma (como el nombrador)
+  const pedida = sinPunto(String(rel).normalize('NFC'));
   for (const it of items) {
-    if (it.ruta !== sinPunto(rel)) continue;
+    if (String(it.ruta).normalize('NFC') !== pedida) continue;
     for (const [, letra] of (it.resto.split('#')[1] || '').matchAll(/\btanda\s+([\w-]+)/gi)) {
       for (const t of tandas) if (t.name.toLowerCase() === letra.toLowerCase() || t.name.split('-')[0].toLowerCase() === letra.toLowerCase()) atadas.add(t);
     }
