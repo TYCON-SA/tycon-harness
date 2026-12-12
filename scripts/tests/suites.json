@@ -562,6 +562,12 @@
       "requiere": []
     },
     {
+      "__nota": "U1c (12/12): el freno del commit lee el comando con el lector común (leerComando): un commit que corre por eval, xargs, bash -lc, timeout o una sustitución cuenta; el texto de un heredoc, un printf o un comentario no; lo que corre por ssh tampoco. Con los casos de la repetición sobre los comandos reales.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/pre-commit-reader.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "censo de reglas sin control, recomendación 1 (6/12): fuera de una ejecución y de un camino rápido, git push pregunta en la ventana de permiso; dentro, el agente empuja su rama de trabajo solo; el commit local, el pedido y el empuje de prueba pasan afuera. Repo de git temporal con origin local, HOME temporal.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/save-brake-push-outside.test.js",
@@ -3630,6 +3636,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/background-dialog.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/session-names.test.js",
       "requiere": []
     },
@@ -6274,6 +6285,12 @@
       "requiere": []
     },
     {
+      "__nota": "U4 del plan de unificación (2026-12-12, sin story): la tabla de casos del resolvedor de ruta, repo y copia de trabajo (skills/tycon-pipeline/scripts/lib/path-resolver.js), una fila por falla que evita (T-843, T-865, T-839, T-837, T-389, T-792, T-793, T-847, T-925, T-919, T-836, T-851, T-932, T-765, T-483, T-943), y que las piezas que le reenvían (repos hermanos, grupo de repos, camino corto, tanda) contestan lo mismo. Las filas sin disco inyectan el sistema; las de git arman repos y un worktree en una carpeta temporal, con una casa temporal.",
+      "raiz": "arnes",
+      "ruta": "tests/path-resolver.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.17, tanda W1 (T19): el banco de controles con Windows inyectado — USERPROFILE en el aislamiento, la preparación y los hooks de bash por el bash de findGitBash() (con un testigo), «NO MEDIDO: falta Git for Windows» sin ningún verde, la línea de base sobre un banco de juguete, el marcador de live-fire.js en Node y missing-path-notice.js sin la variable HOME. Fuera de Windows fija que el entorno de un caso es, clave por clave, el de siempre.",
       "raiz": "arnes",
       "ruta": "tests/bench-portable.test.js",
@@ -6498,6 +6515,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-977 y T-978: varios pases adversariales a la vez según la memoria de cada máquina. El tope de pases (automático por la memoria total o el configurado), el piso de memoria del pase extra (40 % de fábrica), el pase extra que da sólo la coordinadora con lugar y memoria, el gancho del pase sin pipeline y el turno del pipeline que lo dejan lanzar (y esperar con menos de 30 %), el extra que frena las ejecuciones grandes ajenas, owner-wait que lo da a la primera de la fila, las claves nuevas con su variable, el tope de sesiones por memoria y la sección del sitio. Con HOME de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/heavy-turn-passes.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.17, tandas W3 y W4 (T33-T37 y los casos del pase adversarial): el aplicador de la lista única de hooks (scripts/setup/apply-hooks.js) — qué decide con cada integración, perfil y opt-in, que deja el mismo settings.json que el instalador de antes, las dos reglas de identidad (Mac/Linux por archivo, Windows por la ruta del repo), la marca de codificación, los permisos, los matchers repetidos, la sección de rutas que no se pueden registrar y la desinstalación de un bash entre comillas y de los enlaces duros anotados. Con HOME y settings.json de prueba; no usa bash ni pwsh.",
       "raiz": "arnes",
       "ruta": "tests/apply-hooks.test.js",
@@ -6670,6 +6693,12 @@
       "__nota": "story 8.38: una prueba nueva no depende de un sha ni de una hora que cambian. Las pruebas que crean commits fijan GIT_AUTHOR_DATE y GIT_COMMITTER_DATE y apagan el mantenimiento automático de git; las que leen el reloj inyectan la fecha o lo declaran con «stable-data: <motivo>». Las que ya existían están en fixtures/stable-test-data-baseline.json (y, en el repo del equipo, en …baseline.team.json), una lista que sólo puede achicarse. Mira las pruebas de scripts/ y skills/; viaja.",
       "raiz": "arnes",
       "ruta": "tests/stable-test-data.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Una sola casa de prueba (informe de unificación, 12/12/2026): isolated-run.js no tiene copias de lab-home.js; casaDePrueba() da HOME, repos y git sin la máquina; una prueba nueva que cambia HOME a mano frena antes del commit (scripts/lib/test-house-rule.js). Las que ya existían están en fixtures/test-house-baseline.json (y, en el repo del equipo, en …baseline.team.json), una lista que sólo puede achicarse. Mira las pruebas de scripts/ y skills/; viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/test-house.test.js",
       "requiere": []
     },
     {

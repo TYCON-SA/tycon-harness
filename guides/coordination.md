@@ -182,6 +182,15 @@ relanzada a mano con `claude --bg --resume` no queda anotada como abierta por la
 `claude rm <id>` piden el id que muestra `claude agents`: ni el nombre ni el ref que muestra ListAgents (los seis
 caracteres entre corchetes) sirven, y contestan que no la encuentran (medido el 2026-11-01 y el 2026-11-15).
 
+**Un cuadro abierto en una sesión de fondo.** Una sesión de fondo que abre un cuadro (una pregunta con
+opciones, o uno de Claude Code como «dialog open») queda esperando en una pestaña que nadie mira. `status`, el aviso de
+cada turno y `owner-wait` la cuentan entre las trabadas, «con un cuadro abierto en su pestaña», aunque los ganchos estén
+apagados: lo dice Claude Code mismo, en su archivo de sesión. La línea dice cómo entrar (`claude attach <nombre>`) y, si
+la ficha de fondo de Claude Code guarda el cuadro pendiente, qué dice. Relanzarla no lo cierra: Claude Code guarda el
+cuadro pendiente en su ficha, y una sesión relanzada puede volver con él (se vio tras un cambio de cuenta). Por eso
+`relaunch` mira cómo vuelve la sesión: si vuelve con un cuadro abierto, sale con 1 y dice que hace falta una sesión nueva,
+con el `stop` y el `open` en la misma carpeta, y la ruta de su conversación para que el encargo nuevo diga dónde quedó.
+
 `open` pasa el encargo tal cual al lanzador, sin revisarlo: lo que diga no firma nada (ver «Las firmas del dueño»).
 
 Con Codex, las sesiones las abre el dueño: Codex no tiene un lanzador de sesiones de fondo con nombre.
@@ -285,8 +294,9 @@ archivo.
 
 El tope es `coordination.max_working`, de 1 a 20. El perfil del equipo da el número de la organización (en el sitio,
 pestaña Configuración, «Las sesiones de cada máquina»), y cada máquina puede cambiarlo para sí, porque cuánto
-aguanta depende de ella. Sin valor en ningún lado, el tope es 3. `coordination.js status` muestra quién trabaja, quién
-espera y por qué, y el tope con su origen.
+aguanta depende de ella. Sin valor en ningún lado, el tope sale de la memoria de la máquina: una sesión cada 5 GB, 3
+como mínimo (una de 16 GB queda en 3, como siempre) y 20 como máximo (T-978). `coordination.js status` muestra quién
+trabaja, quién espera y por qué, y el tope con su origen (`auto` cuando sale de la memoria).
 
 El tope también vale para una sesión que el agente abre por otro camino que `open` (`claude --bg`, `claude -p … &`): la
 frena antes del comando el freno de sesiones de fondo. Los dos cuentan y anotan una apertura por vez, bajo el mismo
@@ -420,8 +430,8 @@ nombran sus historias.
 
 ## Lo pesado, con turno: la suite completa y los pases adversariales
 
-En la máquina corre **un pase adversarial por vez**, y nunca al lado de una ejecución grande de pruebas (el portón
-completo, de 100 suites o más, o las portables). De ejecuciones grandes corren hasta **dos ejecuciones grandes** a la vez,
+En la máquina corren **varios pases adversariales a la vez, según su memoria** (abajo, «Varios pases a la vez: el pase
+extra»), y nunca al lado de una ejecución grande de pruebas (el portón completo, de 100 suites o más, o las portables). De ejecuciones grandes corren hasta **dos ejecuciones grandes** a la vez,
 la segunda sólo con memoria libre (abajo). Los cazadores y verificadores del pase corren sus sondas en la máquina, no en la
 nube: un pase y una suite grande juntos agotaron la memoria y Claude Code cerró sesiones. Los revisores, el banco y el
 examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la memoria de nadie:
@@ -451,7 +461,23 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   la vez suman hasta ~2,4 GB de pico, y desde la mitad libre la máquina queda cerca de 35 %, lejos del 28 % en que se
   cerraron sesiones. El corredor usa el `heavy-turn.js` del repo que prueba: una copia de antes de este cambio sigue
   pidiendo un solo turno.
-- **El pase no se lanza con la máquina ocupada.** Con otro pase en vuelo, con una ejecución grande en curso, o con un
+- **Varios pases a la vez: el pase extra (T-977, T-978).** El primer pase lleva el turno: la reserva (el modo ágil) o su
+  marcador (el pipeline). Los demás corren con el **pase extra** que da la coordinadora: `heavy-turn.js extra-pass --to
+  <sesión>`. Se da sólo con otro pase ya ocupando la máquina (si no, va la reserva de siempre), sin una ejecución grande
+  corriendo, con lugar debajo del tope de pases y con la memoria libre del sistema en el piso o arriba, **40 %** si nadie
+  lo cambia; sin poder medirla no se da. El tope sale de la memoria total, un pase cada 8 GB y al menos uno (una de 16 GB
+  corre dos; una de 264 GB, 33), salvo que la máquina o el perfil digan otro número. Al lanzarlo, el pase extra espera
+  sólo si la memoria libre bajó de **30 %**: el piso ya se miró al darlo, y la memoria se mueve entre el aviso y el
+  lanzamiento. owner-wait lo da solo a la primera de la fila que espera un pase, cuando hay lugar; el aviso de la
+  coordinadora dice si hay lugar y con qué comando darlo. Vale como una reserva (90 minutos, o 10 con sus sesiones
+  cerradas), se termina cuando su pase del pipeline anota el resultado y se suelta con `heavy-turn.js release
+  --extra-pass`. Para las ejecuciones grandes y el «arrancá» de las demás sesiones frena como una reserva: su pase puede
+  estar arrancando. `heavy-turn.js passes` dice cuántos pases ocupan la máquina, el tope, el piso y la memoria libre. Las
+  dos perillas, con el orden de siempre (variable › máquina › perfil): `coordination.max_passes` (de 1 a 200; sin valor,
+  por la memoria) y `coordination.pass_min_free_pct` (de 1 a 100; sin valor, 40), también en el sitio, pestaña
+  Configuración, «Las sesiones de cada máquina». La medida del costo de un pase (de dónde sale el divisor de 8 GB) está
+  pendiente: con la máquina tranquila, la memoria libre antes y durante un pase real, en las dos máquinas.
+- **El pase no se lanza con la máquina ocupada.** Con otro pase en vuelo (salvo con su pase extra), con una ejecución grande en curso, o con un
   portón acotado que no puede ir a su lado (de más de 40 suites, dos portones, o la memoria libre debajo del 40 %), el
   portón del pase (`pipeline.js deep-review-gate`) sale 3, y `pipeline.js next` pide esperar en vez de lanzar. La
   respuesta trae `other_in_flight` (historia, sesión y hora), `heavy_run` (sesión, cuántas suites y desde cuándo) o
@@ -482,9 +508,9 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   que lo pide recibe el «esperá» con el nombre de la reserva. Con una ejecución grande corriendo no reserva (sale 77 y dice
   quién la tiene). Con una reserva de otra sesión tampoco, vigente o vencida sin soltar: sale 77 y dice de quién es, para
   qué y hasta cuándo; se pisa sólo con `--replace`, y el mensaje dice a quién avisarle. El 8/12 la coordinadora reservó
-  encima de la reserva de otra sesión sin enterarse. La reserva es una sola, porque va un pase por vez. El segundo
-  lugar del turno, el que se da con memoria libre, es sólo para ejecuciones grandes de pruebas: no sirve para un segundo
-  pase ni para reservar dos veces.
+  encima de la reserva de otra sesión sin enterarse. La reserva es una sola: el segundo pase y los que siguen van con
+  el pase extra (arriba), no con otra reserva. El segundo lugar del turno, el que se da con memoria libre, es sólo para
+  ejecuciones grandes de pruebas: no sirve para un segundo pase ni para reservar dos veces.
   El 12/12 la coordinadora creyó que la memoria daba para reservar a dos sesiones (T-975). La del mismo dueño (y la propia de la coordinadora, sin `--to`) se
   cambia como siempre, y la de una sesión ya cerrada se reemplaza diciéndolo. Se suelta con `heavy-turn.js release --reserve`, vence a los 90 minutos (una tanda de revisores o un
   pase; las tres horas son las de una suite) y, si se cerraron la sesión que la puso y la sesión para la que es, a los 10.
@@ -815,7 +841,8 @@ tres vueltas seguidas sin coordinadora confirmada y viva. `pr-keeper.js status` 
   mire. Se borra cuando el pedido entra o se cierra.
 - **No encola ni mezcla.** Conserva el re-encolado de siempre: vuelve a la cola, una vez por punta, un pedido que ya
   había pedido entrar (se cayó de la cola o tenía auto-merge) y quedó afuera tras un empuje, si está aprobado, limpio y
-  en verde. Un pedido que nunca pidió entrar no se encola nunca: meterlo por primera vez es de la coordinadora.
+  en verde. Un pedido que nunca pidió entrar no se encola nunca: meterlo por primera vez es de la coordinadora. Con
+  hallazgos de calidad abiertos en main, o sin poder leerlos, no re-encola: el turno de la coordinadora dice por qué.
 - **Lo que arregla solo.** A un pedido que quedó atrás de su destino y no choca le trae el destino en la plataforma. Si
   el pedido lleva constancia de cambio de control, no lo trae: avisa, porque traerlo pide volver a firmar, y la firma
   es del dueño. Ante un rojo, lee por qué en el registro de la CI. Si falta la constancia, avisa con el comando que la pide.

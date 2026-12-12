@@ -20,6 +20,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { fakeHomeEnv } = require('./lib/fake-home.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 const MARKER = path.join(SCRIPTS, 'marker.js');
@@ -34,7 +35,7 @@ const DEL_ENTORNO = ['TYCON_NO_DEEP_REVIEW', 'DOD_BYPASS', 'TYCON_5B_EARLY', 'TY
 const entorno = (home, extra) => {
   const env = { ...process.env };
   for (const k of DEL_ENTORNO) delete env[k];
-  return { ...env, HOME: home, ...(extra || {}) };
+  return { ...env, ...fakeHomeEnv(home), ...(extra || {}) };
 };
 // las lentes del guion, leídas de él: clave y el renglón «LENTE: …» con que el doble reconoce a cada cazador
 const LENTES = [...fs.readFileSync(GUION, 'utf8').matchAll(/key: '([a-z-]+)',\s*\n\s*prompt: `(LENTE: [^.]{8,40})/g)].map((m) => ({ key: m[1], marca: m[2] }));

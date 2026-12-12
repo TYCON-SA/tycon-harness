@@ -234,6 +234,8 @@ const { parseDeclaredFiles, parseFilesToDelete } = require(path.join(__dirname, 
 // (fuente única, compartida con los hooks on-pre-commit / on-frontmatter-write). Es donde vive
 // `.tycon/runtime-waivers.jsonl`, el log firmado que SÍ viaja con el código.
 const { discoverRepoRoot } = require(path.join(__dirname, 'lib', 'evidence-config.js'));
+// las preguntas de ruta y de nombre de repo: la misma ruta, adentro de una raíz, el mismo nombre
+const pathResolver = require(path.join(__dirname, 'lib', 'path-resolver.js'));
 
 function parseNotVerifiable(fm) {
   const out = [];
@@ -1534,7 +1536,7 @@ function arranqueDeLaStory({ startedAt, activeDir, storyPath, repoRoot, sid, fm 
   const ms = (v) => { const t = v instanceof Date ? v.getTime() : typeof v === 'number' ? v : Date.parse(String(v || '')); return Number.isFinite(t) ? t : null; };
   const problemas = [];
   if (startedAt !== undefined && startedAt !== null) return { ms: ms(startedAt), fuente: 'dada por quien llamó', problemas };
-  const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+  const real = pathResolver.realPath;
   const mia = real(storyPath);
   const delRepo = repoRoot ? real(repoRoot) : null;
   let dePath = null;
@@ -1546,9 +1548,9 @@ function arranqueDeLaStory({ startedAt, activeDir, storyPath, repoRoot, sid, fm 
     const t = ms(m.startedAt);
     // `pipeline.js start` guarda la ruta relativa al repo: se resuelve contra el repo del marcador.
     const coincidePath = typeof m.storyPath === 'string' && (path.isAbsolute(m.storyPath) || m.repoPath)
-      && real(path.isAbsolute(m.storyPath) ? m.storyPath : path.join(m.repoPath, m.storyPath)) === mia;
+      && pathResolver.samePath(real(path.isAbsolute(m.storyPath) ? m.storyPath : path.join(m.repoPath, m.storyPath)), mia);
     if (coincidePath && t !== null && (dePath === null || t < dePath)) dePath = t;
-    if (!coincidePath && m.storyId != null && String(m.storyId) === String(sid) && m.repoPath && delRepo && real(m.repoPath) === delRepo) delNumero.push(t);
+    if (!coincidePath && m.storyId != null && String(m.storyId) === String(sid) && m.repoPath && delRepo && pathResolver.samePath(real(m.repoPath), delRepo)) delNumero.push(t);
   }
   if (dePath !== null) return { ms: dePath, fuente: 'el marcador del pipeline', problemas };
   if (delNumero.length === 1 && delNumero[0] !== null) return { ms: delNumero[0], fuente: 'el marcador del pipeline (por el número de la story)', problemas };
@@ -1976,7 +1978,7 @@ function compute(opts) {
     return Boolean(suya && (mismaRama || companionLib.ramaNombraLaStory(suya, numeroDeLaHistoria)));
   };
   const sinCopia = evCfg.roots.map((r) => companionLib.real(r)).filter((r) => !copiaDe.has(r) && !enSuRama(r));
-  const dentroDe = (p, raiz) => p === raiz || p.startsWith(raiz.endsWith(path.sep) ? raiz : raiz + path.sep);
+  const dentroDe = (p, raiz) => pathResolver.isInside(p, raiz);
   const lugares = [...new Set([repoRoot, wsRoot, ...evCfg.roots.filter((r) => !copiaDe.has(companionLib.real(r))), ...enRama].filter(Boolean))];
   // Con copia de la historia, sus archivos tal como están en el clon. La evidencia que no está guardada en la copia pudo
   // probar cualquiera de los dos: vale sólo si vale para los dos. Con uno solo, una copia vieja la dejaría sin vencer
@@ -1997,7 +1999,7 @@ function compute(opts) {
   // un hermano que vive adentro de la carpeta del repo de la historia es suyo, no de la copia
   const deUnHermano = (p) => evCfg.roots.some((r) => dentroDe(p, companionLib.real(r)));
   const nombra = (primero, h) => primero === h.nombre
-    || (primero.toLowerCase() === h.nombre.toLowerCase() && fs.existsSync(path.join(path.dirname(h.raiz), primero)));
+    || (pathResolver.sameName(primero, h.nombre) && fs.existsSync(path.join(path.dirname(h.raiz), primero)));
   for (const rel of declared) {
     const copias = new Map();
     const intentos = lugares.map((desde) => ({ desde, relEn: rel }));
