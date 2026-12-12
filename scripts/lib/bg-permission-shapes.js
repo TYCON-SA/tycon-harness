@@ -179,6 +179,10 @@ function formaQuePidePermiso(cmd, { tmpdir = os.tmpdir(), home = os.homedir() } 
     // afuera y sin las barras de escape, como lo leía el freno
     const tal = (x) => (/^"[\s\S]*"$/.test(x) ? x.slice(1, -1) : /^'/.test(x) ? x : x.replace(/\\(.)/g, '$1'));
     const lecturas = [lectura];
+    // un compuesto que recibe una tubería con una redirección detrás (`ls | while …; done 2>/dev/null`, `| { …; } >x`,
+    // `| ( … ) 2>&1`): el lector común no entrega lo de adentro; se lee también sin la redirección (se va con T-998)
+    const sinRedireccion = texto.replace(/(\bdone|\bfi|\besac|[})])((?:[ \t]*(?:\d*>>?|&>>?|\d*<|\d*>&)[ \t]*[^\s;&|()]+)+)/g, '$1');
+    if (sinRedireccion !== texto) lecturas.push(sp.leerComando(sinRedireccion, { cwd: null, home }));
     for (const c of lectura.comandos) {
       if (!VIAS_DEL_RM.has(c.via)) continue;
       const w = crudasDe(c);

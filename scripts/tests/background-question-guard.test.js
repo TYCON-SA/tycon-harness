@@ -516,7 +516,7 @@ test('T16 Formas_LoQueEncontroElPase — sin comillas, guiones literales, heredo
 // U1c (12/12): el freno lee con el lector común. Lo que es texto (lo que imprime un echo, un argumento entre comillas, un
 // mensaje de commit, un comentario) no es un `rm`; el freno de antes lo leía como uno y negaba de más. Los dos primeros
 // son comandos reales de esta máquina, con las rutas cambiadas, que la repetición encontró.
-test('T39 Formas_ElTextoNoEsUnRm_LectorComun @U1c', () => {
+test('T45 Formas_ElTextoNoEsUnRm_LectorComun @U1c', () => {
   const tmpdir = TMP;
   for (const c of [
     'for m in a b; do echo "VACIO $m (rm launched): $(/x/run.sh /x/copia \'ls\')"; done',
@@ -980,7 +980,7 @@ test('T37 BgGuard_CuadroPropioSinRenglon_Pasa_ConRenglon_ALaCoordinadora @T-453'
 
 // U1c, la revisión de Fable sobre el lector común (12/12): lo que el freno de hoy negaba y la primera versión dejaba
 // pasar, lo que hace si el lector cambia de forma, y el tiempo con un heredoc largo.
-test('T40 Formas_LoQueEncontroFable_LectorComun @U1c', (t) => {
+test('T46 Formas_LoQueEncontroFable_LectorComun @U1c', (t) => {
   const tmpdir = TMP;
   const forma = (c) => (B.formaQuePidePermiso(c, { tmpdir }) || {}).forma || null;
   for (const [c, f] of [
@@ -1110,5 +1110,23 @@ test('T44 Formas_SextaRevision_LectorComun @U1c', () => {
     [String.raw`ssh -Jjump -tp 22 h "rm -rf $S/*"`, 'variable-con-comodin'],
     [String.raw`bash -c -- "cd x; rm -rf $S/*"`, 'variable-con-comodin'],
     [String.raw`bash -c -- "cd $D && make"; rm -f a`, 'bash-c-armado'],
+  ]) assert.strictEqual(forma(c), f, c);
+});
+
+test('T47 Formas_CompuestoConRedireccionYLanzadores_LectorComun @U1c', () => {
+  const tmpdir = TMP;
+  const forma = (c) => (B.formaQuePidePermiso(c, { tmpdir }) || {}).forma || null;
+  for (const [c, f] of [
+    // el bloque que recibe la tubería, con una redirección detrás: el `rm` de adentro corre igual (el lector común no
+    // lo entrega; se tapa acá hasta T-998)
+    [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done 2>/dev/null`, 'variable-con-comodin'],
+    [String.raw`ls | { read d; rm -rf "$HOME/cache/$d"/*; } >/dev/null`, 'variable-con-comodin'],
+    [String.raw`ls | ( read d; rm -rf "$HOME/cache/$d"/* ) 2>&1`, 'variable-con-comodin'],
+    [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done`, 'variable-con-comodin'],
+    // el guion literal de un shell detrás de parallel o script corre acá: el lector común lo sigue (el de hoy no lo veía)
+    [String.raw`parallel sh -c 'rm -rf "$1"/*' _ ::: a b`, 'variable-con-comodin'],
+    [String.raw`script -q /dev/null sh -lc 'rm -rf "$D"/*'`, 'variable-con-comodin'],
+    // la redirección sola no hace borrar nada
+    ['ls | while read d; do echo "$d"; done 2>/dev/null; rm -f "${TMPDIR:-/tmp}/x"', null],
   ]) assert.strictEqual(forma(c), f, c);
 });
