@@ -135,6 +135,13 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
   // darlo; al lanzar espera sólo si bajó del de espera. Sin poder medirla, lanza
   const extras = d.extras ? d.extras() : [];
   if (extras.some((e) => HT.reserveRelation(e, sid) === 'for')) {
+    // el extra es para el pase: si el portón de esta sesión ya tomó el turno, el pase espera, como con la reserva
+    const suyas = d.propias(sid);
+    if (suyas.length) {
+      const message = `Lanzás ${que} con el pase extra de la coordinadora, pero ya corre ${suyas.join(' y ')}, de esta sesión: una ejecución grande no va al lado de un pase. Lanzalo cuando termine.`
+        + (modo === 'block' ? '' : ' Hoy sólo se avisa.');
+      return { status: modo === 'block' ? 'freno' : 'aviso', message };
+    }
     let mem = null;
     try { mem = d.memoria ? d.memoria() : null; } catch { mem = null; }
     const piso = d.pisoDeEspera ? d.pisoDeEspera() : HT.PASS_WAIT_FREE_PCT;

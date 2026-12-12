@@ -222,7 +222,8 @@ function secondTurnFloor(opts = {}) {
 function passLimit({ totalMemory = require('os').totalmem(), ...opts } = {}) {
   const c = configured('max_passes', null, 'el tope de pases configurado', opts);
   if (c.value != null) return c;
-  const gb = Number(totalMemory) / (1024 ** 3);
+  // redondeada: una máquina de 16 GB informa un poco menos (Linux resta lo del núcleo), y cortada quedaría con un pase
+  const gb = Math.round(Number(totalMemory) / (1024 ** 3));
   return { value: Number.isFinite(gb) && gb > 0 ? Math.max(1, Math.floor(gb / PASS_MEMORY_GB)) : 1, origin: 'auto', problem: c.problem };
 }
 /** El piso de memoria libre para dar un pase extra: `{ value, origin, problem }` (`coordination.pass_min_free_pct`). */
@@ -737,11 +738,18 @@ function releaseReserve({ home = require('os').homedir(), env = process.env, arn
 const extrasDir = (home) => path.join(coordDir(home), 'pass-extra');
 const extraFile = (home, sid) => path.join(extrasDir(home), `${safeSid(sid)}.json`);
 
-// ¿Ya anotó su resultado el pase del pipeline de la sesión del extra, después de darse el extra? Sin marcador (el modo
-// ágil) no: ese extra vive hasta soltarse o vencer.
+// El marcador del pipeline de una sesión, o null.
+const markerOf = (home, sid) => { try { return JSON.parse(fs.readFileSync(path.join(stateDir(home), 'active', `${safeSid(sid)}.json`), 'utf8')); } catch { return null; } };
+
+// ¿Ya se usó el extra? El de una sesión del pipeline (`story`, la historia de su marcador al darlo) se termina cuando su
+// pase anota el resultado, cuando lo saltea o da por hecha la revisión (`deepReviewDone`), o cuando el marcador ya no es
+// el de esa historia (se cerró, o empezó otra): si no, volvería a valer y frenaría la máquina hasta vencer. El de una
+// sesión sin marcador al darlo (el modo ágil) vive hasta soltarse o vencer.
 function extraUsed(home, e) {
-  let m = null;
-  try { m = JSON.parse(fs.readFileSync(path.join(stateDir(home), 'active', `${safeSid(e.to)}.json`), 'utf8')); } catch { return false; }
+  const m = markerOf(home, e.to);
+  if (e.story) {
+    if (!m || String(m.storyId) !== String(e.story) || m.deepReviewDone === true) return true;
+  }
   const passes = m && Array.isArray(m.adversarialPasses) ? m.adversarialPasses : [];
   return passes.some((x) => x && x.tipo === '5b' && Date.parse(x.ts) >= e.at);
 }
@@ -822,7 +830,9 @@ function extraPass({ home = require('os').homedir(), env = process.env, arnes, t
   try { mem = readMemory() || { pct: null, why: 'sin motivo' }; } catch (e) { mem = { pct: null, why: oneLine(e.message) }; }
   if (mem.pct == null) return { ok: false, code: BUSY_EXIT, message: `No doy el pase extra: no pude medir la memoria libre: ${oneLine(mem.why) || 'sin motivo'}; sin medirla no se da.` };
   if (mem.pct < floor.value) return { ok: false, code: BUSY_EXIT, message: `No doy el pase extra: la memoria libre está en ${mem.pct} %, y el pase extra se da con ${floor.value} % o más (${floorText(floor)}). Esperá que termine uno de los pases.` };
-  writeWhole(extraFile(home, para.sid), { sid, session: sessionName(home, sid), what: oneLine(what) || 'pase adversarial', at: now, to: para.sid, toSession: name });
+  // la historia del marcador de la sesión, si tiene: el extra se termina con ella (`extraUsed`)
+  const mk = markerOf(home, para.sid);
+  writeWhole(extraFile(home, para.sid), { sid, session: sessionName(home, sid), what: oneLine(what) || 'pase adversarial', at: now, to: para.sid, toSession: name, ...(mk && mk.storyId ? { story: String(mk.storyId) } : {}) });
   // la sesión ya no espera: sale de la fila, o la próxima vuelta se lo daría de nuevo
   dropWait(home, para.sid);
   return { ok: true, code: 0, already: Boolean(had), message: `pase extra para ${name}${had ? ' (renovado)' : ''}: lanza su pase al lado de ${used.list.filter((_, i) => [...used.sids][i] !== para.sid).join(' · ')} (${inUse} de ${limit.value} pases, ${limitText(limit)}; memoria libre ${mem.pct} %, ${floorText(floor)}). Vale hasta que su pase anote el resultado, release --extra-pass, o ${RESERVE_MS / 60000} min; si al lanzarlo la memoria libre bajó de ${Math.min(PASS_WAIT_FREE_PCT, floor.value)} %, espera.` };

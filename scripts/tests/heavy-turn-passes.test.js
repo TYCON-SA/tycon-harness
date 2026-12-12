@@ -290,3 +290,88 @@ test('HTP9 Site_SessionsSection_NewKeys @T-978 — la sección del sitio trae la
   const malo = ORG.revisar({ seccion: 'coordinacion', texto: ORG.formatJson({ coordination: { max_working: 3 } }), borrador: { coordination: { max_working: 3, pass_min_free_pct: 0 } }, lectores: { 'harness-config': TC } });
   assert.ok(malo.problems.length > 0, 'un piso de 0 % no vale');
 });
+
+// ── Lo que encontró la revisión de Fable ──────────────────────────────────────────────────────────────────────────
+
+// 🔴 mutación: sin marcador, el extra de una sesión del pipeline vuelve a valer y frena la máquina hasta 90 minutos.
+test('HTP10 Extra_PipelineStoryClosed_Ends @T-977 — el extra dado a una sesión del pipeline se termina cuando su historia se cierra o saltea el pase', () => {
+  const m = toy();
+  passMarker(m, 's-ana', '7.7');
+  const dir = path.join(stateDir(m.home), 'active');
+  fs.writeFileSync(path.join(dir, 's-otra.json'), JSON.stringify({ sessionId: 's-otra', storyId: '8.8', stepsPending: ['adversarial-pass'] }));
+  assert.strictEqual(extraTo(m, 's-otra').ok, true);
+  assert.strictEqual(HT.extrasInForce({ home: m.home }).length, 1);
+  // la historia se cerró: el marcador ya no está
+  fs.unlinkSync(path.join(dir, 's-otra.json'));
+  assert.deepStrictEqual(HT.extrasInForce({ home: m.home }), [], 'sin su marcador, el extra del pipeline no vuelve a valer');
+  // otra historia en la misma sesión tampoco lo hereda
+  fs.writeFileSync(path.join(dir, 's-otra.json'), JSON.stringify({ sessionId: 's-otra', storyId: '9.9' }));
+  assert.deepStrictEqual(HT.extrasInForce({ home: m.home }), []);
+  // saltear el pase (deepReviewDone) también lo termina
+  fs.writeFileSync(path.join(dir, 's-uma.json'), JSON.stringify({ sessionId: 's-uma', storyId: '6.6' }));
+  assert.strictEqual(extraTo(m, 's-uma', { totalMemory: 64 * GB }).ok, true);
+  fs.writeFileSync(path.join(dir, 's-uma.json'), JSON.stringify({ sessionId: 's-uma', storyId: '6.6', deepReviewDone: true }));
+  assert.deepStrictEqual(HT.extrasInForce({ home: m.home }), []);
+});
+
+// 🔴 mutación: probar sólo la primera de la fila (la que ya tiene su extra lo renueva y las de atrás no reciben).
+test('HTP11 OwnerWait_SkipsWhoAlreadyHasExtra @T-977 — owner-wait no renueva el extra de la que ya lo tiene y se lo da a la siguiente', () => {
+  const m = toy();
+  passMarker(m, 's-ana', '7.7');
+  assert.strictEqual(extraTo(m, 's-otra', { totalMemory: 64 * GB }).ok, true);
+  const antes = HT.extrasInForce({ home: m.home })[0].at;
+  const s = { now: Date.now(), suites: [], gates: [], turnGrant: null, turnReserve: null, priorities: {}, passWaiting: [],
+    suiteWaiting: [{ sid: 's-otra', session: 'Otra', since: Date.now() - 120000, what: 'pase adversarial', worked: false }, { sid: 's-uma', session: 'Uma', since: Date.now() - 60000, what: 'pase adversarial', worked: false }] };
+  const lines = [];
+  C.extraPassTurn({ arnes: m.arnes, env: {}, readMemory: memory(50), totalMemory: 64 * GB }, lines, { home: m.home, me: COORD, now: Date.now() + 5000, s });
+  const ex = HT.extrasInForce({ home: m.home, now: Date.now() + 5000 });
+  assert.deepStrictEqual(ex.map((e) => e.to).sort(), ['s-otra', 's-uma']);
+  assert.strictEqual(ex.find((e) => e.to === 's-otra').at, antes, 'el de Otra no se renovó');
+  assert.match(lines.join('\n'), /Uma/);
+});
+
+// 🔴 mutación: con el extra, el gancho deja lanzar el pase encima del portón grande de la misma sesión.
+test('HTP12 AgileHook_ExtraWithOwnHeavyRun_Waits @T-977 — con el extra y una ejecución grande propia, el pase espera', (t) => {
+  const m = toy();
+  reservePassFor(m, 's-uma');
+  assert.strictEqual(extraTo(m, 's-otra').ok, true);
+  const { spawn } = require('child_process');
+  const child = spawn(process.execPath, ['-e', 'setTimeout(()=>{},60000)'], { stdio: 'ignore' });
+  t.after(() => child.kill());
+  fs.mkdirSync(path.dirname(HT.slotFiles(m.home)[0]), { recursive: true });
+  fs.writeFileSync(HT.slotFiles(m.home)[0], JSON.stringify({ pid: child.pid, sid: 's-otra', session: 'Otra', what: '204 suites de repo', at: Date.now() }));
+  const r = hook(m, 's-otra', 80);
+  assert.strictEqual(r.status, 'freno');
+  assert.match(r.message, /204 suites/);
+});
+
+// 🔴 mutación: que el turno libre de owner-wait no cuente los extras (reservaría otro pase sin mirar la memoria).
+test('HTP13 OwnerWait_ExtraIsNotAFreeTurn @T-977 — con un extra vigente y ningún otro pase, el turno no está libre para owner-wait', () => {
+  const m = toy();
+  reservePassFor(m, 's-uma');
+  assert.strictEqual(extraTo(m, 's-otra').ok, true);
+  HT.releaseReserve({ home: m.home, arnes: m.arnes, env: coordEnv });
+  assert.strictEqual(C.turnIsFree({ home: m.home, env: {}, now: Date.now(), s: { suites: [], gates: [], turnReserve: null, turnGrant: null } }), false);
+  const v = toy();
+  assert.strictEqual(C.turnIsFree({ home: v.home, env: {}, now: Date.now(), s: { suites: [], gates: [], turnReserve: null, turnGrant: null } }), true);
+});
+
+// 🔴 mutación: mirar la memoria del extra sólo si el otro pase es del pipeline (con el primero ágil, lanza con cualquiera).
+test('HTP14 PipelineTurn_ExtraBesideAgilePass_ChecksMemory @T-977 — con el primer pase ágil (reserva), el pase del pipeline con extra también espera con menos de 30 %', () => {
+  const m = toy();
+  reservePassFor(m, 's-uma');
+  assert.strictEqual(extraTo(m, 's-otra').ok, true);
+  const turnOf = (pct) => C.adversarialTurn({ home: m.home, arnes: m.arnes, env: { TYCON_SUITE_TURN: '1' }, sessionId: 's-otra', readMemory: memory(pct) });
+  const baja = turnOf(25);
+  assert.ok(baja && baja.waiting_turn, 'con 25 % espera');
+  assert.match(baja.turn, /30 %/);
+  const ok = turnOf(60);
+  assert.ok(!ok || !ok.waiting_turn);
+});
+
+// 🔴 mutación: cortar la memoria hacia abajo sin redondear (una de 16 GB que informa 15,5 quedaría con un pase).
+test('HTP15 PassLimit_RoundsReportedMemory @T-977 — una máquina de 16 GB que informa un poco menos corre dos', () => {
+  const m = toy();
+  assert.strictEqual(HT.passLimit({ home: m.home, env: {}, arnes: m.arnes, totalMemory: 15.5 * GB }).value, 2);
+  assert.strictEqual(TC.sesionesPorMemoria(62.8 * GB), 12);
+});

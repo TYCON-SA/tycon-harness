@@ -2088,10 +2088,9 @@ function heavyTurnTurn(opts, a, lines, { home, me, now, s }) {
     lines.push(`La reserva del turno ${reserveText(rv)}. Avisale a ${reserveWho(rv)} que ya no tiene el turno, y soltala o renovala.`);
   }
   a.reserva = rv ? { at: rv.at, what: rv.what, session: rv.session, to: rv.to, toSession: rv.toSession, avisada: !rv.inForce } : null;
-  const runs = s.suites || (s.suite ? [s.suite] : []);
   // un pase de una sesión cerrada o de más de una hora no ocupa el lugar, con el mismo criterio que el portón
   const pase = Boolean(passBlockingTurn({ home, env: opts.env || process.env, now }));
-  const libre = !runs.length && !(s.gates || []).length && !pase && !rv && !(s.turnGrant && s.turnGrant.inForce);
+  const libre = turnIsFree({ home, env: opts.env || process.env, now, s, pase });
   const queue = libre ? turnQueue(s, me, s.turnGrant) : [];
   if (queue.length) {
     const first = queue[0];
@@ -3772,7 +3771,8 @@ function adversarialTurn(opts = {}) {
   const gates = gateBesidePass(opts, env, home, now);
   // el pase extra de esta sesión (T-977): los otros pases no la frenan, la ejecución grande y el portón sí. El piso de
   // memoria se miró al darlo; al lanzar espera sólo si bajó del de espera. Sin poder medirla, lanza
-  const extra = !heavy_run && !gates.why && other_in_flight.length ? ownExtra(home, env, now, sessionOf({ ...opts, env })) : null;
+  // también con el primer pase ágil (su reserva no es un pase en vuelo): la memoria se mira igual
+  const extra = !heavy_run && !gates.why ? ownExtra(home, env, now, sessionOf({ ...opts, env })) : null;
   if (extra) {
     let mem;
     try { mem = (opts.readMemory || require('./heavy-turn.js').freeMemory)(); } catch (e) { mem = { pct: null, why: e.message }; }
@@ -3818,6 +3818,18 @@ function extraHint(opts, w, t) {
   } catch (e) { return 'avisale cuando termine.'; }
 }
 
+/**
+ * ¿El turno de tarea pesada está libre del todo para owner-wait? Sin ejecución grande, portón, pase en vuelo, reserva
+ * escrita, «arrancá» vigente ni pase extra vigente (T-977): un extra es un pase que corre o arranca. `pase` es el pase que
+ * frena, si quien llama ya lo miró. No poder mirar los extras no lo da por libre.
+ */
+function turnIsFree({ home, env, now, s, pase }) {
+  const runs = s.suites || (s.suite ? [s.suite] : []);
+  const enVuelo = pase === undefined ? Boolean(passBlockingTurn({ home, env, now })) : Boolean(pase);
+  if (runs.length || (s.gates || []).length || enVuelo || s.turnReserve || (s.turnGrant && s.turnGrant.inForce)) return false;
+  try { return !require('./heavy-turn.js').extrasInForce({ home, now }).length; } catch (e) { return false; }
+}
+
 // El pase extra vigente de `sid` (heavy-turn.js extraPass), con el piso de espera: `{ ...extra, waitFloor }` o null. No
 // poder mirarlo no lo da: el pase espera como siempre.
 function ownExtra(home, env, now, sid) {
@@ -3844,7 +3856,10 @@ function extraPassTurn(opts, lines, { home, me, now, s }) {
   const queue = turnQueue(s, me, s.turnGrant).filter((x) => x.pass || PARA_UN_PASE.test(String(x.what || '')));
   // las del pipeline que esperan su pase sin prioridad también: la fila de los portones no las trae
   for (const p of s.passWaiting || []) if (p.sid !== me && !queue.some((q) => q.sid === p.sid)) queue.push({ ...p, what: 'pase adversarial', pass: true });
-  const first = queue[0];
+  // la que ya tiene su extra no lo recibe de nuevo (se lo renovaría sin lanzarlo): sigue la próxima
+  let con = new Set();
+  try { con = new Set(HT.extrasInForce({ home, now }).map((e) => e.to)); } catch (e) { return false; }
+  const first = queue.find((x) => !con.has(x.sid));
   if (!first) return false;
   const env = { ...(opts.env || process.env), CLAUDE_CODE_SESSION_ID: me };
   const r = HT.extraPass({ home, env, arnes: opts.arnes, to: first.sid, what: first.what, now, readMemory: opts.readMemory, totalMemory: opts.totalMemory, priorityHead: null });
@@ -5931,7 +5946,7 @@ function main(argv) {
   return 2;
 }
 
-module.exports = { extraPassTurn, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, withOpenLock, fullSessionName, ownerReplyLines,
+module.exports = { extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, withOpenLock, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };
 

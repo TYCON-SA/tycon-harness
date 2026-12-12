@@ -1655,7 +1655,8 @@ function modelProvider(opts = {}) {
 // las 3 de fábrica ni más que el máximo de la clave (20). Una de 16 GB queda en 3, como siempre; una de 64 GB, en 12.
 const SESION_GB = 5;
 function sesionesPorMemoria(totalMemory) {
-  const gb = Number(totalMemory) / (1024 ** 3);
+  // redondeada: una máquina informa un poco menos de lo que dice su etiqueta (Linux resta lo del núcleo)
+  const gb = Math.round(Number(totalMemory) / (1024 ** 3));
   if (!Number.isFinite(gb) || gb <= 0) return 3;
   return Math.max(3, Math.min(20, Math.floor(gb / SESION_GB)));
 }
