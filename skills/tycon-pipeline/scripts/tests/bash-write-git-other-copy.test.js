@@ -435,8 +435,9 @@ test('T17 CheckoutFromARef_KeepsWhatTheRefLacks — checkout <rama> -- . no toca
 
 // T18 (T-889 y T-898) AmpersandInQuotes_AndOptionValues_ReadLikeGit
 // 🔴 Falla con: cortar el comando en un `&` que está entre comillas (la ruta `"docs/a&b.md"` se leía recortada y el
-// archivo real no se juzgaba), o tomar el valor de `--exclude`/`--include` aparte por el parche («no se pudo leer el
-// parche b.txt» frenaba de más). El parche de verdad que va después sigue juzgándose.
+// archivo real no se juzgaba), dejar de cortar en un `&` que una comilla mal leída hace parecer citado (el comando de
+// fondo no se juzgaba), o tomar el valor de `--exclude`/`--include` aparte por el parche («no se pudo leer el parche
+// b.txt» frenaba de más). El parche de verdad que va después sigue juzgándose.
 test('T18 AmpersandInQuotes_AndOptionValues_ReadLikeGit — & entre comillas y el valor aparte de --exclude', () => {
   const { root, own, other, otherPatch, listedPatch, gate } = setup();
   fs.mkdirSync(path.join(other, 'docs'));
@@ -448,6 +449,10 @@ test('T18 AmpersandInQuotes_AndOptionValues_ReadLikeGit — & entre comillas y e
   for (const command of [`git -C ${other} restore "docs/a&b.md"`, `git -C ${other} checkout -- 'docs/a&b.md'`]) {
     assert.ok(escriturasDeGit(command, root).destinos.includes(esperado), command);
     assert.match(gate(command), OUT_OF_LIST, command);
+  }
+  // una comilla suelta adentro de comillas invertidas no esconde el `&`: el comando de fondo se juzga igual
+  for (const command of [`echo \`echo "\` & git -C ${other} apply ${otherPatch}`, `echo "it's" & git -C ${other} apply ${otherPatch}`]) {
+    assert.ok(escriturasDeGit(command, root).destinos.includes(path.join(other, 'src', 'other.js')), command);
   }
   // el valor aparte de una opción no es un parche; el parche que sigue se lee igual
   for (const opcion of ['--exclude', '--include', '--whitespace']) {
