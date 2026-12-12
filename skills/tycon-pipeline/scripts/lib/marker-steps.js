@@ -940,7 +940,7 @@ function cmdResumeAutonomy(argv) {
     const id = ad.identidadDeLaCorrida(marker, estado.SID);
     try {
       appendLog('gates.log', { name: 'autonomy-resume', status: 'ok', via, by, huella: d.huella, reason: ahora.reason, detenidaEn: ahora.at,
-        historia: id.historia, detenida: estado.SID, corrida: id.corrida, repoComun: id.repo, ruta: id.ruta }, { estricto: via === 'delegacion' });
+        historia: id.historia, detenida: estado.SID, corrida: id.corrida, repoComun: id.repo, repoOrigen: id.origen, ruta: id.ruta }, { estricto: via === 'delegacion' });
     } catch (e) { no(1, `no pude anotar la retoma en gates.log (${(e && e.message) || e}): la coordinadora no retoma sin ese renglón. No retomé nada`); }
     writeMarker(fresco);
     syncSessionState(estado.SID);
@@ -985,7 +985,7 @@ function cmdResumeAutonomy(argv) {
     propia: PROPIA, antes, anotar: (renglon) => appendLog('gates.log', renglon) });
   if (r.codigo !== 0) {
     console.error(`🔒 marker.js resume-autonomy: la persona no decidió seguir — ${r.motivo}`);
-    console.error('   Lo decide el click de una persona, en esta pestaña o en la de la coordinadora; la coordinadora, sólo hasta 2 retomas por historia y si nadie dijo que no.');
+    console.error('   Lo decide el click de una persona, en esta pestaña o en la de la coordinadora; la coordinadora, sólo hasta 2 retomas por historia o por sesión detenida, y si nadie dijo que no.');
     process.exit(r.codigo === 2 ? 2 : 1);
   }
   // la delegación vale sólo pedida por la coordinadora para otra sesión: la sesión detenida no se retoma sola, y la

@@ -226,6 +226,7 @@ In [pieces/machine.en.md](pieces/machine.en.md):
 - [scripts/hooks/worktree-sweep.js](pieces/machine.en.md#scriptshooksworktree-sweepjs)
 - [scripts/hooks/dev-behind-main-notice.js](pieces/machine.en.md#scriptshooksdev-behind-main-noticejs)
 - [scripts/hooks/stuck-pr-notice.js](pieces/machine.en.md#scriptshooksstuck-pr-noticejs)
+- [scripts/lib/deferred-notice.js](pieces/machine.en.md#scriptslibdeferred-noticejs)
 - [scripts/tools/pr-keeper.js](pieces/machine.en.md#scriptstoolspr-keeperjs)
 - [scripts/lib/outside-contributions.js](pieces/machine.en.md#scriptsliboutside-contributionsjs)
 - [scripts/hooks/extension-notices.js](pieces/machine.en.md#scriptshooksextension-noticesjs)
