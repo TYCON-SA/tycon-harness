@@ -348,14 +348,14 @@ jobs:
   # si no la midió. El análisis corre en su propio flujo (code-scanning.yml) y sale en verde con un hallazgo: sin este
   # trabajo, un pedido entraba a main con él. Lee esa ejecución con integrations/github/scripts/pr-quality-gate.js sacado
   # de la BASE, y la espera si todavía corre. Va después de `checks`, que tarda casi lo mismo que el análisis: así no
-  # ocupa una máquina esperando. En la cola mira el análisis del grupo: GitHub le cambia la base a un pedido sin
+  # ocupa una máquina esperando. En la cola mira el análisis del grupo: la plataforma le cambia la base a un pedido sin
   # relanzar nada, y su verde puede ser de la medición contra otra rama. En un push a main sale verde sin mirar. Una base
   # que todavía no trae el guion también sale verde, y lo dice.
   # Corre donde corre `checks` y también si `checks` sale rojo (`!cancelled()`): el rojo de siempre es la firma que falta,
   # y así el commit que la trae hereda esta calidad (T-737) en vez de esperar otro análisis entero.
   quality:
     name: Calidad del pedido
-    if: github.event.pull_request.draft != true && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]') && !cancelled()
+    if: needs.checks.result != 'skipped' && !cancelled()
     needs: [checks]
     runs-on: ubuntu-latest
     timeout-minutes: 50

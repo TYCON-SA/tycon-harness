@@ -57,7 +57,7 @@
  *                        `installer-floor` y `windows` llevan otra: no corren en ningún pedido (no piden máquina para
  *                        terminar al instante), y en la cola y en el push a main corren enteros. `coverage-main` lleva
  *                        la opuesta: corre SÓLO en el push a main de la cola (sube la cobertura de main).
- *                        `quality` lleva la de los demás y `!cancelled()`: espera a `checks` y corre
+ *                        `quality` lleva la suya (`QUALITY_IF`): espera a `checks`, se saltea donde ella y corre
  *                        también si sale rojo. `coverage-xml` y `windows-pr` no llevan ninguna: esperan sólo a `checks` y se saltean donde
  *                        ella se saltea
  *   windows              el ensayo de Windows de la cola: los escenarios de windows-rehearsal.js, sólo en la cola
@@ -204,7 +204,7 @@ const FAST_PATH_BETWEEN = {
 };
 const QUALITY_JOB_NAME = 'Calidad del pedido';
 // corre donde corre `checks`, y también con `checks` en rojo: el commit que trae la firma que faltaba hereda su verde
-const QUALITY_IF = `${JOB_IF} && !cancelled()`;
+const QUALITY_IF = "needs.checks.result != 'skipped' && !cancelled()";
 const FAST_PATH_JOBS = { checks: 'Node ${{ matrix.node }} · ${{ matrix.part }}', 'windows-pr': 'Windows en cada pedido · ${{ matrix.scenario }}', quality: QUALITY_JOB_NAME };
 const FAST_PATH_IFS = { checks: FAST_PATH_IF_CHECKS, 'windows-pr': FAST_PATH_IF, quality: FAST_PATH_IF };
 const FAST_PATH_GUARDS = { checks: FAST_PATH_GUARD_BASH, 'windows-pr': FAST_PATH_GUARD_PWSH, quality: FAST_PATH_GUARD_BASH };
