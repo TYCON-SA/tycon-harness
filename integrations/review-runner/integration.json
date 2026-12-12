@@ -1,5 +1,5 @@
 {
-  "__doc": "Con qué corren la revisión del plan y la del código (workflow-lite.js). La organización elige la lista en team-repos.json → review_runner.order (de fábrica claude); si uno falla o llega a su tope, el agente se relanza con el siguiente. Cada corredor dice cómo se lanza, dónde deja la respuesta, de qué proveedor salen sus modelos, cómo se reconoce su tope y si corre confinado: en el modo código sólo corre uno confinado. Un corredor que lee el pedido de la entrada estándar sólo si se lo dice un argumento lo declara en `stdin_arg` (va al final de la línea): en Windows la línea de comando topa en unos 32.000 caracteres y el pedido de la revisión del plan pesa más. `bin_paths` dice, por sistema, dónde buscar su programa cuando no está en el PATH (una sesión de una extensión del editor no siempre lo tiene): con `~` y `*`, gana el más nuevo. Guía: guides/automatic-reviews.md.",
+  "__doc": "Con qué corren la revisión del plan y la del código (workflow-lite.js). La organización elige la lista en team-repos.json → review_runner.order (de fábrica claude); si uno falla o llega a su tope, el agente se relanza con el siguiente. Cada corredor dice cómo se lanza, dónde deja la respuesta, de qué proveedor salen sus modelos, cómo se reconoce su tope y si corre confinado: en el modo código sólo corre uno confinado. Un corredor que lee el pedido de la entrada estándar sólo si se lo dice un argumento lo declara en `stdin_arg` (va al final de la línea): en Windows la línea de comando topa en unos 32.000 caracteres y el pedido de la revisión del plan pesa más. `bin_paths` dice, por sistema, dónde buscar su programa cuando no está en el PATH (una sesión de una extensión del editor no siempre lo tiene): con `~` y `*`, gana el más nuevo. `effort_args` dice cómo recibe el esfuerzo del modo (`{effort}` se cambia por el pedido, traducido por `effort_map` si lo declara); el que no lo declara corre con su esfuerzo y se avisa. Guía: guides/automatic-reviews.md.",
   "name": "review-runner",
   "label": "Revisores automáticos",
   "kind": "reviewRunner",
@@ -17,6 +17,7 @@
       },
       "args": ["-p", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config"],
       "model_flag": "--model",
+      "effort_args": ["--effort", "{effort}"],
       "schema_flag": "--json-schema",
       "schema_inline": true,
       "prompt": "stdin",
@@ -37,6 +38,8 @@
       "bin": "codex",
       "args": ["exec", "--sandbox", "workspace-write", "--skip-git-repo-check"],
       "model_flag": "-m",
+      "effort_args": ["-c", "model_reasoning_effort={effort}"],
+      "effort_map": { "max": "xhigh" },
       "output_flag": "-o",
       "schema_flag": "--output-schema",
       "prompt": "stdin",
