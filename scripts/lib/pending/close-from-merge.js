@@ -4,8 +4,9 @@
  *
  * POR QUÉ EXISTE. Las fichas se cerraban a mano, y quedaban abiertas fichas ya resueltas. Cerrar por cualquier mención
  * de una ficha en el pedido cerraría también las que el pedido sólo toca a medias (una medición, un primer paso), así que
- * se cierra sólo lo que el pedido declara: un renglón «Cierra: T-12» (o «Cierra: T-12, T-13») en un commit del pedido o
- * en la descripción del merge.
+ * se cierra sólo lo que el pedido declara: un renglón «Cierra: T-12» (o «Cierra: T-12, T-13»; en inglés, «Closes: T-12»)
+ * en un commit del pedido o en la descripción del merge. Es la única regla: la oficina lee con `fichasDe` los commits de un
+ * pedido que entró, y un título «fix(T-12): …» no declara nada.
  *
  * QUÉ HACE. Con el commit de un merge que ya entró a main, lee los mensajes de los commits que trajo (del primer padre al
  * segundo; si el merge tiene un solo padre, el suyo) y cierra cada ficha declarada como hecha, por la puerta de los
@@ -18,15 +19,15 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-// «Cierra: T-12» o «Cierra: T-12, T-13», en un renglón propio y al principio (un ejemplo con sangría, en un bloque de
-// código, no cuenta)
-const MARCA = /^Cierra:[ \t]*(T-\d+(?:[ \t]*,[ \t]*T-\d+)*)[ \t]*$/gim;
+// «Cierra: T-12» o «Cierra: T-12, T-13» (o «Closes:»), en un renglón propio y al principio (un ejemplo con sangría, en un
+// bloque de código, no cuenta)
+const MARCA = /^(?:Cierra|Closes):[ \t]*(T-\d+(?:[ \t]*,[ \t]*T-\d+)*)[ \t]*$/gim;
 // un renglón que empieza como la marca y no tiene su forma: se dice, para que no quede abierta creyendo que se declaró
-const CASI = /^Cierra(?:[ \t]*:|[ \t]+T-\d).*$/gim;
+const CASI = /^(?:Cierra|Closes)(?:[ \t]*:|[ \t]+T-\d).*$/gim;
 // el tope de todo el cierre: sin red, la puerta tarda hasta ~30 s por ficha, y quien lanza el latido tiene su propio plazo
 const TOPE_MS = 40000;
 
-/** Los renglones que empiezan como la marca y no la cumplen («Cierra: T-12.», «Cierra T-12», «Cierra: T-12 y T-13»). */
+/** Los renglones que empiezan como la marca y no la cumplen («Cierra: T-12.», «Cierra T-12», «Closes: T-12 and T-13»). */
 function marcasRaras(textos) {
   const out = [];
   for (const t of textos || []) {
@@ -38,12 +39,13 @@ function marcasRaras(textos) {
   return out;
 }
 
-/** Las fichas que declaran los textos, sin repetir y en orden. */
+/** Las fichas que declaran los textos, sin repetir y en orden, con la forma del tablero («T-12»). */
 function fichasDe(textos) {
   const out = [];
   for (const t of textos || []) {
     for (const m of String(t || '').matchAll(MARCA)) {
-      for (const id of m[1].split(',').map((x) => x.trim())) if (!out.includes(id)) out.push(id);
+      // como la escribe el tablero: «cierra: t-012» es la T-12
+      for (const id of m[1].split(',').map((x) => `T-${Number(x.trim().slice(2))}`)) if (!out.includes(id)) out.push(id);
     }
   }
   return out;
@@ -95,7 +97,7 @@ async function cerrarDelMerge({ repo, merge, home = os.homedir(), run = null, gi
   try {
     const t = textosDelMerge(repo, merge, git);
     if (t.error) { notas.push(`las fichas del merge: ${t.error}`); return { cerradas, notas }; }
-    for (const l of marcasRaras(t.textos)) notas.push(`una marca que no entendí: «${l.slice(0, 80)}» (la forma es «Cierra: T-12» o «Cierra: T-12, T-13», sola en su renglón)`);
+    for (const l of marcasRaras(t.textos)) notas.push(`una marca que no entendí: «${l.slice(0, 80)}» (la forma es «Cierra: T-12» o «Cierra: T-12, T-13», sola en su renglón; en inglés, «Closes: T-12»)`);
     const ids = fichasDe(t.textos);
     if (!ids.length) return { cerradas, notas };
     const puerta = run || require(path.join(__dirname, 'pending.js')).run;

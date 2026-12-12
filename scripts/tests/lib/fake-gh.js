@@ -273,6 +273,12 @@ if (method === 'GET' && (m = base.match(/^repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/f
   if (!p) err(404, 'Not Found');
   out(pag((p.files || []).map((filename) => ({ filename }))));
 }
+// los commits de un pedido: `commits` del pull (una lista de mensajes)
+if (method === 'GET' && (m = base.match(/^repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/commits$/))) {
+  const p = pullsOf(m[1]).find((x) => x.number === Number(m[2]));
+  if (!p) err(404, 'Not Found');
+  out(pag((p.commits || []).map((message, i) => ({ sha: String(i + 1).repeat(40).slice(0, 40), commit: { message } }))));
+}
 if (method === 'PUT' && (m = base.match(/^repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/merge$/))) {
   const repo = m[1], n = Number(m[2]);
   const p = pullsOf(repo).find((x) => x.number === n);
