@@ -145,8 +145,11 @@ for frena in "echo \"$CREAR \$T\" | sh" "env -S \"$CREAR \$T\"" "bash -c \"$CREA
   rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$frena")
   { [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt"; } && ok "U1c-TextoConVariable_Frena «${frena:0:30}…»" || no "🔴 U1c-TextoConVariable_Frena «${frena:0:80}» pasó ($rc)"
 done
-# las formas de la cuarta vuelta de Fable: el lector común duda y el freno lee además lo que lee el de hoy
-for frena in "bash -c \"$CREAR --description \`echo d\`\"" "bash <<< \"$CREAR \$T\"" "bash -c '$CREAR '\"\$T\"" \
+# las formas de la cuarta y quinta vuelta de Fable: el lector común duda o no ve la orden, y el freno suma lo que lee
+# el de hoy (una palabra antes del -c, /dev/stdin, shells y lanzadores que el común no sigue)
+for frena in "bash -O extglob -c '$CREAR'" "bash \$F -c '$CREAR'" "bash /dev/stdin <<< '$CREAR'" "echo '$CREAR' | bash /dev/stdin" \
+             "script -q /dev/null bash -c '$CREAR'" "ash -c '$CREAR'" "mksh -c '$CREAR'" "toybox sh -c '$CREAR'" \
+             "bash -c \"$CREAR --description \`echo d\`\"" "bash <<< \"$CREAR \$T\"" "bash -c '$CREAR '\"\$T\"" \
              "echo '$CREAR '\"\$T\" | sh" "bash -c \"$CREAR --description \$(echo \"d\")\"" "bash -c \"$CREAR \$T \\
  --draft\"" "C=\"$CREAR \$T\"; eval \"\$C\"" "C=\"$CREAR \$T\"; bash -c \"\$C\""; do
   rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$frena")

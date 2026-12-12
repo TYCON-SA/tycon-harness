@@ -411,10 +411,11 @@ function ordenesDeLaLectura(lectura) {
   return [...out.values()];
 }
 /**
- * Lo que lee el lector de hoy (`comandosPorOtroPrograma` y `comandosAnidados`, del freno de escrituras). Se usa sólo
- * cuando el lector común dice que no sabe qué texto corre: un texto con una variable que no se sabe
- * (`bash -c "… $T"`, `echo "… $T" | sh`, `bash <<< "… $T"`, `C="…"; eval "$C"`). El de hoy lee lo que se sabe, con la
- * variable como variable; el común no da la orden. Así esas formas deciden como hoy. Se va con T-998.
+ * Lo que lee el lector de hoy (`comandosPorOtroPrograma` y `comandosAnidados`, del freno de escrituras), sumado a lo
+ * del lector común: es la red mientras el común no lea todas las formas que el de hoy sí lee. Un texto con una variable
+ * que no se sabe (`bash -c "… $T"`, `bash <<< "… $T"`, `C="…"; eval "$C"`), una palabra antes del `-c`
+ * (`bash -O extglob -c '…'`), `bash /dev/stdin`, y shells o lanzadores que el común no sigue (`ash`, `mksh`,
+ * `toybox sh`, `script … bash -c`). Con las dos lecturas el freno no deja pasar nada que hoy frena. Se va con T-998.
  */
 function ordenesComoHoy(texto, cwd) {
   try {
@@ -432,8 +433,7 @@ function ordenesDe(texto, cwd) {
   if (!/\b(create|update|merge)\b/.test(String(texto || ''))) return [texto];
   let lectura;
   try { lectura = require('../lib/shell-parse.js').leerComando(texto, { cwd: cwd || process.cwd() }); } catch { return [texto]; }
-  const dudoso = Array.isArray(lectura.dudas) && lectura.dudas.length ? ordenesComoHoy(texto, cwd || process.cwd()) : [];
-  return [...new Set([texto, ...ordenesDeLaLectura(lectura).map((o) => o.texto), ...dudoso])];
+  return [...new Set([texto, ...ordenesDeLaLectura(lectura).map((o) => o.texto), ...ordenesComoHoy(texto, cwd || process.cwd())])];
 }
 // el mismo tramo puede salir del comando escrito y de la lectura: se juzga una vez
 const tramos = [];

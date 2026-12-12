@@ -599,7 +599,8 @@ EOF" "TYCON_PR_BY_HAND=1 watch $BORRA_DEV" "echo '$BORRA_DEV' | xargs echo" "ech
 done
 # un texto que corre con una variable que no se sabe: el lector común no da la orden, y el freno suma lo que lee el
 # de hoy (se va con T-998). El mismo texto que sólo se muestra o se guarda no es una orden
-for frena in "echo \"$BORRA_DEV \$T\" | sh" "env -S \"$BORRA_DEV \$T\"" "echo '$BORRA_DEV '\"\$T\" | sh"; do
+for frena in "echo \"$BORRA_DEV \$T\" | sh" "env -S \"$BORRA_DEV \$T\"" "echo '$BORRA_DEV '\"\$T\" | sh" \
+             "echo '$BORRA_DEV' | bash /dev/stdin" "ash -c '$BORRA_DEV'" "mksh -c '$BORRA_DEV'"; do
   rc=$(corre "$frena")
   [ "$rc" -eq 2 ] && ok "U1c-TextoConVariable_Frena «${frena:0:30}…»" || no "U1c-TextoConVariable_Frena «${frena:0:90}» pasó ($rc)"
 done
