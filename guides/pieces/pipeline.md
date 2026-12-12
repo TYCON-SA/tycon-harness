@@ -170,9 +170,9 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/rule-preview.js — la vista previa de una regla
 
-**Qué es:** A cuántas corridas de los últimos 30 días les habría sumado controles una regla. Lee el buzón con el lector de la vista de corridas y el cambio de git de cada una (o su resumen). Lo que no se pudo leer nunca cuenta como «no disparó»: va a «no se pudieron medir». `node scripts/lib/rule-preview.js --mailbox <carpeta> --rule <regla.json>` sale 0, 3 si no midió y 2 con un uso equivocado.
+**Qué es:** A cuántas ejecuciones de los últimos 30 días les habría sumado controles una regla. Lee el buzón con el lector de la vista de ejecuciones y el cambio de git de cada una (o su resumen). Lo que no se pudo leer nunca cuenta como «no disparó»: va a «no se pudieron medir». `node scripts/lib/rule-preview.js --mailbox <carpeta> --rule <regla.json>` sale 0, 3 si no midió y 2 con un uso equivocado.
 
-**Por qué existe:** Para decidir una regla con un número de las corridas reales, sin guardar nada nuevo.
+**Por qué existe:** Para decidir una regla con un número de las ejecuciones reales, sin guardar nada nuevo.
 
 **Quién la usa:** Nadie todavía: la va a usar la pantalla de reglas del sitio.
 
