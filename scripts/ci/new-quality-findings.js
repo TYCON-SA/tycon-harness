@@ -123,12 +123,15 @@ function noMedida(motivo) {
 /** Una espera sin salir del hilo: este guion es sincrónico de punta a punta. */
 const dormir = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-/** Corre git en el repo; `true` si salió 0. */
+/** Corre git en el repo; `true` si salió 0. Un `fetch` que falla deja su motivo en el registro (un 403, un corte). */
 function gitOk(root, args) {
   try {
-    execFileSync('git', ['-C', root, ...args], { stdio: 'ignore', timeout: TOPE_DEL_FETCH, windowsHide: true });
+    execFileSync('git', ['-C', root, ...args], { stdio: ['ignore', 'ignore', 'pipe'], timeout: TOPE_DEL_FETCH, windowsHide: true });
     return true;
-  } catch { return false; }
+  } catch (e) {
+    if (args[0] === 'fetch') console.log(`no pude traer ${String(args[args.length - 1]).slice(0, 12)}: ${String(e.stderr || e.message).trim().split('\n').pop()}`);
+    return false;
+  }
 }
 
 /**
@@ -163,12 +166,14 @@ function main(argv, { env = process.env, ...opciones } = {}) {
   const arg = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
   const sarifFile = arg('--sarif');
   const root = arg('--root') || process.cwd();
-  const base = arg('--base') || baseDelCommit(root, env, opciones);
-  if (!sarifFile || !base) { noMedida('faltan --sarif o --base'); return; }
+  if (!sarifFile) { noMedida('falta --sarif'); return; }
   let sarif;
   try { sarif = JSON.parse(fs.readFileSync(sarifFile, 'utf8')); } catch (e) { noMedida(`el resultado del análisis (${path.basename(sarifFile)}) no se lee: ${e.code || e.message}`); return; }
   // un resultado vacío (sin `runs`) no es «sin hallazgos»: el análisis no dejó nada que leer
   if (!sarif || !Array.isArray(sarif.runs) || !sarif.runs.length) { noMedida('el resultado del análisis viene vacío'); return; }
+  // la base se busca recién con un resultado que leer: sin él, traerla sería esperar para nada
+  const base = arg('--base') || baseDelCommit(root, env, opciones);
+  if (!base) { noMedida(env.GITHUB_SHA ? `falta --base y no pude traer el padre de ${String(env.GITHUB_SHA).slice(0, 12)}` : 'falta --base'); return; }
   // una base que no está se trae por su sha antes de rendirse; si igual falta, el diff de abajo dice por qué
   traerBase(root, base, opciones);
   let diff;

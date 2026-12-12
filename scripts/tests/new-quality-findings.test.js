@@ -140,6 +140,8 @@ test('T4 QualityNew_NotMeasured_Says — sin análisis o sin base, «no medido»
   assert.match(falta.out, /^::warning title=Calidad de CodeQL NO MEDIDA::/m);
   assert.doesNotMatch(falta.out, /CodeQL medida/, 'sin medir no dice que midió');
   assert.match(falta.resumen, /no medid/i);
+  // sin el resultado del análisis no busca la base: con `--base` vacía y un `GITHUB_SHA`, sale enseguida
+  Q.main(['--sarif', path.join(d, 'no-esta.sarif'), '--base', '', '--root', d], { env: { GITHUB_SHA: 'c3a98e2c7ace2c45f344a879b01de09660f3a295' }, git: () => assert.fail('no busca la base sin análisis'), esperar: () => assert.fail('no espera sin análisis') });
   const f = path.join(d, 'q.sarif');
   fs.writeFileSync(f, JSON.stringify(sarif([resultado('a.js', 2)])));
   const sinBase = correr(d, ['--sarif', f, '--base', '0123456789abcdef0123456789abcdef01234567']);
@@ -207,7 +209,12 @@ test('T6 QualityNew_FetchRetries_ThenGivesUp — reintenta tras cada espera y re
     const git = (_root, args) => {
       llamadas.push(args[0]);
       if (args[0] === 'remote') return true;
-      if (args[0] === 'fetch') { fetches += 1; return false; }
+      if (args[0] === 'fetch') {
+        // pide justo ese sha, a `origin`, sin etiquetas y con la profundidad de una base
+        assert.deepEqual(args, ['fetch', '--no-tags', '--depth=1', 'origin', sha]);
+        fetches += 1;
+        return false;
+      }
       return fetches >= traeEnElFetch;   // cat-file: la base aparece después del fetch número `traeEnElFetch`
     };
     return { git, esperar: (ms) => esperas.push(ms), llamadas, esperas, fetches: () => fetches };
