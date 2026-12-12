@@ -39,7 +39,9 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const gh = require('./command-readers.js').lectorDe('gh');
+// el lector común de comandos (U1c): las palabras de cada `gh` y los tramos del comando con sus tuberías
+const SP = require('./shell-parse.js');
+const gh = SP.lectorDe('gh');
 
 const FIRMA = 'escape:external-pr';
 const MUTACION = /\b(enqueuePullRequest|enablePullRequestAutoMerge|mergePullRequest)\b/;
@@ -309,8 +311,10 @@ function leer(comando) {
     }
     out.push(f);
   }
-  // la forma está en el texto y el lector no la encontró: no se sabe qué pedido es
-  if (!out.length && !/^\s*(echo|printf|grep|rg|git)\b/.test(cmd)) {
+  // la forma está en el texto y el lector no la encontró: no se sabe qué pedido es. También detrás de un `echo`, un
+  // `grep` o un `git` del principio (`echo; <consulta> | bash`): lo que nombran va en sus palabras, y la red sólo
+  // cuenta los `gh` que el lector encuentra como comandos (T-990)
+  if (!out.length) {
     // un comando de pedidos con un verbo de lectura escrito tal cual (el número puede ir en una variable) ya se leyó: la
     // palabra «merge» en su --json o su --jq es un campo, no un merge. Sólo por lista y sólo esos verbos: una consulta a
     // la API acepta opciones pegadas (`-iX PUT`) que no se leen con certeza, y sigue en la red. Nunca cuenta lo lanzado
@@ -375,24 +379,152 @@ function leer(comando) {
 
 // Los programas que sólo leen lo que les llega por una tubería: no corren nada de ese texto
 const LECTORES_DE_SALIDA = new Set(['jq', 'grep', 'egrep', 'fgrep', 'rg', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'cat', 'column']);
-/** ¿Alguna tubería del comando (`|` o `|&`) manda la salida a algo que no es un lector de la lista, escrito tal cual? */
-function salidaAOtroPrograma(cmd, hondo = 0) {
-  if (hondo > 8) return true;
+const NOMBRES_DE_LECTORES = [...LECTORES_DE_SALIDA].join('|');
+// una palabra que no corta (para los nombres de una función de zsh, que puede definir varios a la vez)
+const PALABRA = '[^\\s;&|(){}]+';
+const LECTOR_REDEFINIDO = new RegExp([
+  // `cat() …`, `function cat …`, y en zsh varios nombres a la vez (`x cat() { …; }`, `function x cat { …; }`)
+  `(?:^|[\\s;&|({])(?:function\\s+)?(?:${NOMBRES_DE_LECTORES})\\s*\\(\\s*\\)`,
+  `\\bfunction\\s+(?:${PALABRA}\\s+)*(?:${NOMBRES_DE_LECTORES})\\b`,
+  `(?:^|[;&|\\n({])\\s*(?:${PALABRA}\\s+)*(?:${NOMBRES_DE_LECTORES})(?:\\s+${PALABRA})*\\s*\\(\\s*\\)\\s*\\{`,
+  `\\balias\\b[^\\n;&|]*?\\b(?:${NOMBRES_DE_LECTORES})=`,
+  // el PATH (también entre comillas, `export "PATH=…"`), y el arreglo `path` de zsh (no el `&path=` de una dirección)
+  `(?:^|[\\s;&|({])["']?(?:(?:export|typeset|declare)\\s+(?:-\\w+\\s+)*["']?)?(?:PATH(?:\\+?=|\\[)|path(?:\\+?=\\(|\\[))`,
+  `\\bhash\\s+-p\\b`,
+].join('|'));
+// Lo que el lector común anota cuando algo corre un texto o un programa que no se ve: la salida de un `gh` puede ir ahí
+// (`bash <<< "$(gh …)"`, `x=$(gh …); $x`; T-990)
+const DUDA_QUE_CORRE = /^un programa que no se sabe|^lo que le llega a .+ por la entrada no se sabe|^el texto (?:codificado )?que corre|^un archivo que se corre|^el guion que corre|lee comandos de la entrada|corre su propio guion|puede correr|^la etapa que recibe por la tubería no tiene programa/;
+/**
+ * ¿Alguna tubería del comando (`|` o `|&`) manda la salida a algo que no es un lector de la lista, escrito tal cual?
+ * Lo lee el lector común (`leerComando` de shell-parse.js, U1c): entrega cada etapa que recibe por la tubería la salida
+ * de la de antes (`etapasPorTuberia`), también adentro de una sustitución entre comillas (`x="$(gh … | bash)"`). El
+ * patrón de un `case` (`MERGED*|CLOSED*)`) no es una tubería (T-979). La etapa que recibe se mira por su primera palabra
+ * como está escrita: sin comillas, `$`, barras ni comodines, y de la lista; lo mismo que decidía el freno de antes.
+ */
+function salidaAOtroPrograma(cmd) {
+  // bash quita cada `\` de fin de renglón antes de armar los operadores (`|\⏎& bash` es `|& bash`), y el lector común no
+  // siempre lo hace: se mira también el comando con esos renglones juntos, como lo leía main. Las dos formas, porque
+  // juntarlos adentro de un heredoc con comillas lo cambia: frena si cualquiera frena (revisión de Fable de T-990)
+  // el mismo reemplazo que el de main (`fichas` de shell-parse.js): una `\\` escapada delante del salto no lo une
+  const unido = cmd.replace(/(?<!\\)((?:\\\\)*)\\\r?\n/g, '$1');
+  if (salidaAOtroProgramaEnElTexto(cmd)) return true;
+  return unido !== cmd && salidaAOtroProgramaEnElTexto(unido);
+}
+
+/** ¿El carácter de la posición `k` va escapado? (una cantidad impar de `\\` delante) */
+function escapadoEn(texto, k) {
+  let b = 0;
+  while (k - 1 - b >= 0 && texto[k - 1 - b] === '\\') b += 1;
+  return b % 2 === 1;
+}
+
+/**
+ * ¿Alguna tubería (`|` o `|&`) lleva a un `((`, con blancos, `\\` de fin de renglón o comentarios en el medio? Un `||` no
+ * es una tubería, salvo que su primer `|` vaya escapado (`a\\||((…`); un `|` va escapado con una cantidad impar de `\\`
+ * delante. Mira cada `|`, también el que va entre comillas (de más, nunca de menos). Lo que sigue a cada posición se
+ * saltea una sola vez y se recuerda: una regex con esos grupos tardaba n² con 64 KB de `|#` (miradas de Fable de T-990).
+ */
+function tuberiaACuenta(cmd) {
+  const n = cmd.length;
+  const finDelRenglon = new Int32Array(n + 1);
+  finDelRenglon[n] = n;
+  for (let k = n - 1; k >= 0; k -= 1) finDelRenglon[k] = cmd[k] === '\n' ? k : finDelRenglon[k + 1];
+  const hasta = new Int32Array(n + 1).fill(-1);   // dónde termina lo salteable desde cada posición ya vista
+  const blancos = (j) => {
+    const vistas = [];
+    let fin;
+    for (;;) {
+      if (hasta[j] >= 0) { fin = hasta[j]; break; }
+      vistas.push(j);
+      if (j < n && /\s/.test(cmd[j])) j += 1;
+      else if (cmd[j] === '\\' && cmd[j + 1] === '\n') j += 2;
+      else if (cmd[j] === '#') j = finDelRenglon[j];
+      else { fin = j; break; }
+    }
+    for (const v of vistas) hasta[v] = fin;
+    return fin;
+  };
+  const escapado = (k) => escapadoEn(cmd, k);
+  for (let i = 0; i < n; i += 1) {
+    if (cmd[i] !== '|' || escapado(i) || cmd[i + 1] === '|') continue;
+    if (i > 0 && cmd[i - 1] === '|' && !escapado(i - 1)) continue;   // la segunda mitad de un `||`
+    let j = i + 1;
+    while (cmd[j] === '\\' && cmd[j + 1] === '\n') j += 2;
+    if (cmd[j] === '&') j += 1;
+    j = blancos(j);
+    if (cmd[j] === '(' && cmd[j + 1] === '(') return true;
+  }
+  return false;
+}
+
+/** `salidaAOtroPrograma` sobre el texto tal cual lo recibe. */
+function salidaAOtroProgramaEnElTexto(cmd) {
   // la salida corrida sin tubería a la vista: una sustitución de proceso (`> >(bash)`, `bash <(…)`), `eval`, `source`,
   // `sh -c` (revisión de Fable de T-922). Mirado en el texto entero: de más, nunca de menos
   if (/[<>]\(|(?:^|[\s;&|(`])(?:eval|source|\.)\s|\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-\w*c\b/.test(cmd)) return true;
-  const f = require('./command-tokens.js').fichas(cmd);
-  // una sustitución entre comillas (`x="$(gh … | bash)"`) queda adentro de una palabra: se mira su texto también
-  if (f.some((x) => x.op === undefined && x.expande && /\$\(|`/.test(x.texto) && salidaAOtroPrograma(x.texto, hondo + 1))) return true;
-  for (let k = 0; k < f.length; k += 1) {
-    if (f[k].op !== '|') continue;
-    let j = k + 1;
-    if (f[j] && f[j].op === '&') j += 1;
-    const sig = f[j];
-    if (!sig || sig.op !== undefined || !sig.esBandera || sig.expande || sig.escapada) return true;
-    if (!LECTORES_DE_SALIDA.has(nombreDe(sig.texto))) return true;
-  }
-  return false;
+  // un lector de la lista que el mismo comando cambia por otra cosa: una función o un alias con su nombre (`cat() { bash;
+  // }`, `alias cat=bash`), o el PATH donde se busca (T-990). En el texto entero: de más, nunca de menos
+  if (LECTOR_REDEFINIDO.test(cmd)) return true;
+  // lo que recibe la tubería empieza con `((`: bash lo prueba como cuenta y, si no lo es, lo corre como dos subshells
+  // (`| ((cat /dev/null); bash)`). El lector común lo lee como cuenta; main lo frenaba por el `(`, y así sigue (revisión
+  // de Fable de T-990). Entre la tubería y el `((` puede haber blancos, una `\` al final del renglón o un comentario
+  // (pase adversarial de T-990); un `||` no es una tubería, salvo que su primer `|` vaya escapado (`a\||((…`)
+  if (tuberiaACuenta(cmd)) return true;
+  // un blanco o un operador escapado delante de un `#` (`: a\ #; … | bash`, `a\;#`): el `#` no abre un comentario, y el
+  // lector común lo toma por uno y no ve lo que sigue en el renglón. Hasta que el lector lo lea bien, frena (revisión y
+  // novena mirada de Fable de T-990). Lo mismo con un blanco que bash toma por letra (un salto de página, U+00A0, U+2028):
+  // el lector lo toma por blanco (décima mirada)
+  if (/\\[\s;&|()]#|[^\S \t\n]#/.test(cmd)) return true;
+  // un `<<` que una lectura toma por heredoc y la otra no (`: '<<EOF'`, `x=$((1<<EOF))`): los renglones de abajo pueden
+  // ser comandos o cuerpo. Se juzgan siempre las dos lecturas: que terminen en el mismo lugar no dice que lean lo mismo
+  // (una `\` al final del renglón del `<<`; revisión de Fable de U1c)
+  return ['operador', 'comillas'].some((lectura) => SP.conLectura(lectura, () => salidaAOtroProgramaCon(cmd)));
+}
+
+/**
+ * `salidaAOtroPrograma` con la lectura de heredocs en curso. Cada etapa que recibe una tubería (`etapasPorTuberia` del
+ * lector común, también la que no es un comando simple) tiene que empezar por su programa: la primera palabra escrita
+ * es un lector de la lista, sin nada delante. Una redirección (`| 2>"$(bash)" cat`, `| <<EOF cat`), una asignación
+ * (`| PATH=/tmp/e jq .`, `| A[$(bash)]=1 cat`), un grupo o una palabra reservada (`| { …; }`, `| for …`, `| case …`)
+ * delante del programa frena (pase adversarial y revisión de Fable de U1c).
+ */
+function salidaAOtroProgramaCon(cmd) {
+  let l;
+  try { l = SP.leerComando(cmd, { cwd: null }); } catch (_) { return true; }   // lo que no se pudo leer no se dio por leído
+  // el tapón del `((` también sin los cuerpos de los heredocs, con la lectura en curso: un cuerpo entre el `|` y el `((`
+  // lo esconde en el texto crudo, y el lector lo saca (quinta mirada de Fable de T-990)
+  try {
+    const sinCuerpos = SP.sinHeredocs(cmd);
+    if (tuberiaACuenta(sinCuerpos)) return true;
+    // una tubería al final de un renglón, fuera de comillas y de los cuerpos: entre ella y lo que la recibe puede ir el
+    // cuerpo de un heredoc que el lector cierra antes que bash (un renglón con la marca y blancos a los costados), y la
+    // etapa que ve es otra. Main la frenaba siempre (tras el `|` venía un salto); así sigue. Se llama también con los
+    // renglones partidos juntos (sexta a octava mirada de Fable de T-990)
+    const fuera = SP.posicionesFueraDeComillas(sinCuerpos);
+    const alFinal = /\|&?[ \t]*(?:#[^\n]*)?\n/g;
+    for (let m = alFinal.exec(sinCuerpos); m; m = alFinal.exec(sinCuerpos)) {
+      const k = m.index;
+      const otraMitad = sinCuerpos[k - 1] === '|' && !escapadoEn(sinCuerpos, k - 1);   // la segunda mitad de un `||`
+      if (fuera(k) && !fuera.esComentario(k) && !otraMitad && sinCuerpos[k + 1] !== '|') return true;
+    }
+  } catch (_) { return true; }
+  // un comando que no se pudo partir o que va más hondo de lo que el lector sigue: puede tener tuberías que no se vieron
+  if (l.dudas.some((d) => /no se pudo partir|niveles de comandos/.test(d))) return true;
+  // algo corre un texto o un programa que no se ve: puede ser la salida del `gh` (T-990)
+  if (l.dudas.some((d) => DUDA_QUE_CORRE.test(d))) return true;
+  // un comando que recibe y no tiene su etapa: el lector no la entregó, y no se da por leída
+  if (l.comandos.some((c) => c.porTuberia) && !(l.etapasPorTuberia || []).length) return true;
+  return (l.etapasPorTuberia || []).some((e) => {
+    let items;
+    try { items = SP.lexWords(String(e.texto || '')); } catch (_) { return true; }
+    const primera = items[0];
+    if (!primera || primera.type !== 'word') return true;
+    const prog = String(primera.raw);
+    if (!/^[A-Za-z0-9_./-]+$/.test(prog) || !LECTORES_DE_SALIDA.has(nombreDe(prog))) return true;
+    // una sustitución en una redirección de la misma etapa (`| cat >$(sh)`) corre con la misma entrada
+    return items.some((it, k) => it.type === 'redir' && items[k + 1] && /\$\(|`/.test(String(items[k + 1].raw)));
+  });
 }
 
 /** ¿El comando trae sus pedidos enteros a la vista? (la ventana de permiso no firma lo escondido) */
@@ -542,7 +674,8 @@ function decidir(comando, { cwd, home, env = process.env, arnes, run } = {}) {
   return firmas.length ? { firmas } : null;
 }
 
-module.exports = { FIRMA, leer, aLaVista, cuentaComparable, cuentasDelEquipo, datosDelPedido, archivosDelPedido, detalleDe, decidir };
+// `tuberiaACuenta` sale sólo para su prueba de velocidad
+module.exports = { FIRMA, leer, aLaVista, cuentaComparable, cuentasDelEquipo, datosDelPedido, archivosDelPedido, detalleDe, decidir, tuberiaACuenta };
 
 if (require.main === module) {
   const fs = require('fs');
