@@ -21,6 +21,8 @@
  */
 'use strict';
 const fs = require('fs');
+// el arranque no espera este aviso: dice lo que dejó la mirada anterior y lanza la de ahora de fondo (scripts/lib/deferred-notice.js)
+if (require.main === module) try { if (require('../lib/deferred-notice.js').deferred({ name: 'unclosed-runs-notice', script: __filename })) return; } catch { /* sin la pieza, en línea */ }
 const os = require('os');
 const path = require('path');
 

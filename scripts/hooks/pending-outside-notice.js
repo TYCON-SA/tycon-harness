@@ -18,6 +18,8 @@
  * Fail-open total: un error sale 0 y mudo. Un aviso nunca frena el arranque.
  * Apagado: TYCON_PENDING_OUTSIDE_NOTICE=0 · Para las pruebas: TYCON_PENDING_OUTSIDE_NOW (el reloj).
  */
+// el arranque no espera este aviso: dice lo que dejó la mirada anterior y lanza la de ahora de fondo (scripts/lib/deferred-notice.js)
+if (require.main === module) try { if (require('../lib/deferred-notice.js').deferred({ name: 'pending-outside-notice', script: __filename, perFolder: true })) return; } catch { /* sin la pieza, en línea */ }
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
