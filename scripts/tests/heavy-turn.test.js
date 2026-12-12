@@ -1190,9 +1190,11 @@ test('Turno_ReservaConSesion_LaTomaLaNombrada (fila 130)', () => {
   assert.strictEqual(uma.taken, true, uma.message);
   assert.ok(!fs.existsSync(waitFile(m, 's-uma')), 'sale de la fila');
   HT.release({ home: m.home, pid: process.pid });
-  // un «arrancá» vigente para otra sesión no le quita a Uma lo que le reservaron
+  // un «arrancá» vigente para otra sesión no le quita a Uma lo que le reservaron (dado antes de la reserva: con ella
+  // vigente, `grant` ya no lo da)
   addSession(m, 's-bea', 'Bea');
-  assert.strictEqual(grantAs(m, COORD, 's-bea').ok, true);
+  fs.writeFileSync(coordFile(m, 'suite-grant.json'), JSON.stringify({ to: 's-bea', by: COORD, at: Date.now() }));
+  assert.strictEqual(HT.grantInForce({ home: m.home }).to, 's-bea');
   const conArranca = asSid(m, 's-uma');
   assert.strictEqual(conArranca.taken, true, conArranca.message);
   HT.release({ home: m.home, pid: process.pid });
@@ -1502,4 +1504,101 @@ test('HT-T789 Grant_PassInFlight_NoArranca (T-789) — con un pase en vuelo no s
   const cerrada = toy();
   passMarker(cerrada, 's-cerrada', '9.8', 5);
   assert.strictEqual(grantAs(cerrada, COORD, 's-uma').ok, true, 'el pase de una sesión cerrada');
+});
+
+// ── La reserva manda: ni «arrancá» encima, ni el relevo la vence, ni un portón grande al lado (T-789, T-854, T-853) ──
+
+// 🔴 Falla con: con el turno reservado para el pase de otra sesión, `grant` daba el «arrancá» («el turno libre es suyo»), y
+// la sesión no lo podía tomar porque `take` frena con la reserva ajena (T-789).
+test('HT-T789b Grant_ReservaAjenaVigente_NoArranca (T-789) — con el turno reservado para otra sesión no se da el «arrancá»; para la dueña de la reserva, sí', () => {
+  const m = toy();
+  addSession(m, 's-ana', 'Ana');
+  const coord = { CLAUDE_CODE_SESSION_ID: COORD };
+  assert.strictEqual(HT.reserve({ home: m.home, arnes: m.arnes, env: coord, what: 'pase adversarial', to: 's-ana' }).ok, true);
+  const g = grantAs(m, COORD, 's-uma');
+  assert.deepStrictEqual([g.ok, g.code], [false, 2], g.message);
+  assert.match(g.message, /reservado para «pase adversarial» de Ana/);
+  assert.ok(!fs.existsSync(coordFile(m, 'suite-grant.json')), 'no escribió un «arrancá» que no se puede tomar');
+  // a la dueña de la reserva no le hace falta, pero no se le niega
+  assert.strictEqual(grantAs(m, COORD, 's-ana').ok, true);
+  fs.rmSync(coordFile(m, 'suite-grant.json'), { force: true });
+  // suelta la reserva, el «arrancá» se da como siempre
+  assert.strictEqual(HT.releaseReserve({ home: m.home, arnes: m.arnes, env: coord }), true);
+  assert.strictEqual(grantAs(m, COORD, 's-uma').ok, true);
+});
+
+// 🔴 Falla con: la coordinadora saliente reservó el turno para el pase de Moreno y se cerró; la reserva vencía a los 10
+// minutos «por sesión cerrada» con el pase de Moreno en marcha, y el turno quedaba libre para otra (T-854).
+test('HT-T854 Reserva_SobreviveAlRelevoDeLaCoordinadora (T-854) — la reserva con --to vive mientras viva su sesión, aunque se cierre la que la puso', () => {
+  const m = toy();
+  addSession(m, 's-mor', 'Moreno');
+  // la puso la coordinadora de antes (su sesión ya no tiene archivo: cerrada) hace 20 minutos
+  const at = Date.now() - 20 * 60000;
+  fs.mkdirSync(path.dirname(coordFile(m, 'suite-reserve.json')), { recursive: true });
+  fs.writeFileSync(coordFile(m, 'suite-reserve.json'), JSON.stringify({ sid: 's-vieja', session: 'Coordinadora vieja', what: 'pase T-845', at, to: 's-mor', toSession: 'Moreno' }));
+  const r = HT.reserveInForce({ home: m.home });
+  assert.ok(r, 'la reserva sigue vigente');
+  assert.strictEqual(r.to, 's-mor');
+  assert.deepStrictEqual([HT.lastReserve({ home: m.home }).inForce, HT.lastReserve({ home: m.home }).vencio], [true, null]);
+  // sigue frenando a las demás, nombrada por su dueña, y la toma Moreno
+  const otra = takeAs(m, 's-uma');
+  assert.strictEqual(otra.ok, false);
+  assert.match(otra.message, /reservado para «pase T-845» de Moreno/);
+  const moreno = takeAs(m, 's-mor');
+  assert.strictEqual(moreno.taken, true, moreno.message);
+  HT.release({ home: m.home, pid: process.pid });
+  // vale lo de siempre: a los 90 minutos vence por tiempo
+  assert.strictEqual(HT.lastReserve({ home: m.home, now: at + HT.RESERVE_MS + 1000 }).vencio, 'tiempo');
+  // la coordinadora nueva la puede soltar
+  assert.strictEqual(HT.releaseReserve({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD } }), true);
+  // con las dos sesiones cerradas, vence a los 10 minutos como antes, y dice que se cerró su sesión
+  fs.writeFileSync(coordFile(m, 'suite-reserve.json'), JSON.stringify({ sid: 's-vieja', session: 'Coordinadora vieja', what: 'pase T-845', at, to: 's-cerrada', toSession: 'Cerrada' }));
+  const vencida = HT.lastReserve({ home: m.home });
+  assert.deepStrictEqual([vencida.inForce, vencida.vencio], [false, 'sesion']);
+  assert.match(HT.describeReserve(m.home, vencida), /vencida porque se cerró su sesión sin soltarse/);
+  // sin --to es de quien la puso: con ella cerrada vence a los 10 minutos, aunque haya otra coordinadora designada y viva
+  fs.writeFileSync(coordFile(m, 'suite-reserve.json'), JSON.stringify({ sid: 's-vieja', session: 'Coordinadora vieja', what: 'revisores', at }));
+  assert.strictEqual(HT.reserveInForce({ home: m.home }), null);
+  assert.strictEqual(HT.lastReserve({ home: m.home }).vencio, 'sesion');
+});
+
+// 🔴 Falla con: con el turno reservado para el pase de Moreno (y su pase todavía sin anotar), un portón acotado de 84 suites
+// corrió al lado y llevó la carga de la máquina a 42: el pase se cortó (T-853).
+test('HT-T853 BesideReserve_PortonGrandeEspera_ChicoCorre (T-853) — con el turno reservado para otra sesión, un portón de más de 40 suites espera; uno chico corre', (t) => {
+  const m = toy();
+  addSession(m, 's-mor', 'Moreno');
+  assert.strictEqual(HT.reserve({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, what: 'pase T-845', to: 's-mor' }).ok, true);
+  const grande = besideAs(m, 84, memory(90));
+  assert.strictEqual(grande.ok, false, 'el de 84 suites espera');
+  assert.match(grande.message, /reservado para «pase T-845» de Moreno/);
+  assert.match(grande.message, /84 suites/);
+  assert.match(grande.message, /40 suites o menos/);
+  const chico = besideAs(m, 40, memory(90));
+  assert.strictEqual(chico.ok, true, chico.message);
+  assert.ok(chico.reserve, 'dice que corre al lado de una reserva: se vuelve a mirar después de anotarse');
+  // con poca memoria libre, el chico también espera
+  assert.strictEqual(besideAs(m, 10, memory(20)).ok, false);
+  // al lado de lo reservado va un solo portón: con otro ya anotado, el segundo espera y dice cuál
+  const otroPid = otherProcess(t);
+  gateOf(m, otroPid, { suites: 12 });
+  const segundo = besideAs(m, 10, memory(90));
+  assert.strictEqual(segundo.ok, false);
+  assert.match(segundo.message, /ya corre otro portón: Ana \(12 suites/);
+  fs.rmSync(path.join(stateDir(m.home), 'coordination', 'gates', `${otroPid}.json`));
+  // la coordinadora que la puso para Moreno no es la dueña: su portón grande espera igual
+  const coord = HT.besidePass({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, pid: process.pid, suites: 84, readMemory: memory(90) });
+  assert.strictEqual(coord.ok, false, 'el portón grande de la coordinadora que reservó para otra');
+  // la dueña de la reserva corre lo suyo sin tope
+  assert.strictEqual(HT.besidePass({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-mor' }, pid: process.pid, suites: 84, readMemory: memory(90) }).ok, true);
+  // con un pase en vuelo además de la reserva, manda el pase: el mensaje habla de él
+  addSession(m, 's-ana', 'Ana');
+  passMarker(m, 's-ana', '7.7', 5);
+  const ambos = besideAs(m, 84, memory(90));
+  assert.strictEqual(ambos.ok, false);
+  assert.match(ambos.message, /pase adversarial de la 7\.7/);
+  assert.strictEqual(ambos.reserve, null);
+  fs.rmSync(path.join(stateDir(m.home), 'active', 's-ana.json'));
+  // sin reserva, como siempre
+  assert.strictEqual(HT.releaseReserve({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD } }), true);
+  assert.strictEqual(besideAs(m, 84, memory(90)).ok, true);
 });
