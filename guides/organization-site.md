@@ -790,7 +790,7 @@ Las secciones, en el orden de la pantalla:
   approve-save`), y un cambio después del ok pide otro. Si el perfil no le delega la firma `save`, la da la persona en la
   ventana. El sitio no la propone a una capa que pide una versión del arnés que todavía no la lee.
   Debajo está **quién firma cada cosa**: una fila por cada firma del catálogo (`guides/owner-signatures.md`), con tres
-  opciones. «A la ventana del dueño» es lo de fábrica: el dueño contesta en la ventana de permiso; donde la ventana no
+  opciones. «A la ventana del dueño» es lo de fábrica, salvo para las cuatro que firma la coordinadora (`guides/owner-signatures.md`, «Lo que firma la coordinadora sin que el perfil lo diga»), que muestran «A la coordinadora (de fábrica)»: el dueño contesta en la ventana de permiso; donde la ventana no
   llega, aprueba con un click en el cuadro de opciones o un «aprobado» escrito; o firma en su terminal.
   «Delegada a la coordinadora» (`approvals.delegated_signing`) la vuelve de trámite: la da el arnés solo, en cualquier
   sesión, con o sin coordinadora (`guides/owner-signatures.md`, «Las firmas de trámite las da el arnés»), y su
@@ -1090,14 +1090,19 @@ base se saltean y las de navegador salen en rojo, y el portón lo cuenta como c�
   `short_path.max_files`; quién firma qué, en `guides/owner-signatures.md`.
 
 - **Las sesiones de cada máquina**: cuando una sesión coordina a las demás, cuántas pueden estar trabajando al
-  mismo tiempo en una máquina (de 1 a 20; sin valor, 3) antes de que la próxima espere su turno, y con qué nombres se
+  mismo tiempo en una máquina (de 1 a 20; sin valor, según la memoria de cada máquina: una cada 5 GB, 3 como mínimo)
+  antes de que la próxima espere su turno, y con qué nombres se
   abren las nuevas: como hoy (los pone quien abre), un tema de fábrica (animales, ríos, colores o árboles) o una
   **Lista propia**, con un ejemplo de los nombres que salen. La lista propia se escribe acá, un nombre por renglón:
   letras sin acento, números, guion y guion bajo, hasta 40 caracteres y 200 nombres, sin repetidos; los renglones vacíos
   no cuentan. La revisa el mismo lector de la máquina antes de proponerla. Cada máquina puede cambiar las dos cosas para
   sí, y su lista gana sobre la del perfil. La carpeta donde quedan las firmas del dueño es de cada máquina y no se pone acá.
-  Queda en `team-profile.json` → `coordination.max_working` y `coordination.session_names`; la receta entera está en
-  `guides/coordination.md`.
+  Debajo, **Pases adversariales a la vez**: cuántos como máximo (de 1 a 200; sin valor, según la memoria de cada máquina:
+  uno cada 8 GB) y con cuánta memoria libre la coordinadora da uno más, el pase extra (en %, de 1 a 100; sin valor, 40).
+  Al lanzarlo, un pase extra espera si la memoria libre bajó de 30 %. Cada máquina puede cambiar los dos para sí. Son
+  claves nuevas: el perfil tiene que pedir la versión del arnés que las lee, y la sección lo dice si falta.
+  Queda en `team-profile.json` → `coordination.max_working`, `coordination.session_names`, `coordination.max_passes` y
+  `coordination.pass_min_free_pct`; la receta entera está en `guides/coordination.md`.
 
 - **La oficina de /office**: cuántos minutos sin novedades tiene que pasar una sesión que trabaja para que la oficina diga
   «sin novedades desde las HH:MM» (de 1 a 1440; sin valor, 15). Lo mide la página con su propio reloj, sin preguntarle

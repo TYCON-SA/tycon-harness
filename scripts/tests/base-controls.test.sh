@@ -1442,11 +1442,28 @@ is "T26 approve sin --base: control-change" "control-change" "$(clase "${ENTRIES
 bash "${SCRIPT}" approve --root "${R}" --base main --out "${CARPETA}" --entries "${ENTRIES}" --relayed-by coordinadora --quote "dale" > "${T}/t26r.out" 2>&1; RC=$?
 is "T26 approve --relayed-by --quote: sale 1" "1" "${RC}"
 has "T26 …con el motivo" "${T}/t26r.out" "aprobar un control por delegación ya no vale: no se firmó nada"
+# 🔴 Falla con (T-949): la refirma comprobada que pide firma o escribe una constancia; o un approve que no es la refirma
+# (o sin el clasificador al lado) que pasa sin firma
+ls "${R}/${CARPETA}" > "${T}/t26-antes.ls"
+CLAUDE_CODE_SESSION_ID=t26 bash "${SCRIPT}" approve --root "${R}" --base main --out "${CARPETA}" --entries "${ENTRIES}" < /dev/null > "${T}/t26-sin.out" 2>&1; RC=$?
+is "T26 approve --base de la refirma real: sale 0 sin firmar" "0" "${RC}"
+has "T26 …y dice que no hace falta" "${T}/t26-sin.out" "no hace falta firmar"
+ls "${R}/${CARPETA}" > "${T}/t26-despues.ls"
+is "T26 …sin escribir ninguna constancia" "" "$(diff "${T}/t26-antes.ls" "${T}/t26-despues.ls")"
+mkdir -p "${T}/t26-solo/ci"; cp "${SCRIPT}" "${T}/t26-solo/ci/run-base-controls.sh"
+CLAUDE_CODE_SESSION_ID=t26 bash "${T}/t26-solo/ci/run-base-controls.sh" approve --root "${R}" --base main --out "${CARPETA}" --entries "${ENTRIES}" < /dev/null > "${T}/t26-solo.out" 2>&1; RC=$?
+is "T26 approve sin el clasificador al lado: pide la firma (sale 1)" "1" "${RC}"
+lacks "T26 …y no dice que no hace falta" "${T}/t26-solo.out" "no hace falta firmar"
 lab_git -C "${R}" checkout -q -b t26-cambio pedido
 regla "${R}" warn '"docs/permitido.txt", "docs/malo.txt"' dos; commit "${R}" "baja el modo"
 bash "${SCRIPT}" pending --root "${R}" --base main --range main...t26-cambio > "${T}/t26.p" 2>&1
 is "T26 approve --base de un cambio que no es traer main: control-change" "control-change" "$(clase "$(sed -n "s/^.* --entries '\(.*\)'\$/\1/p" "${T}/t26.p" | head -n 1)" --base main)"
 has "T26 pending imprime la firma con --base" "${T}/t26.p" "--base 'main'"
+CLAUDE_CODE_SESSION_ID=t26 bash "${SCRIPT}" approve --root "${R}" --base main --out "${CARPETA}" --entries "$(sed -n "s/^.* --entries '\(.*\)'\$/\1/p" "${T}/t26.p" | head -n 1)" < /dev/null > "${T}/t26-otro.out" 2>&1; RC=$?
+is "T26 approve --base de un cambio que no es traer main: pide la firma (sale 1)" "1" "${RC}"
+lacks "T26 …y no dice que no hace falta" "${T}/t26-otro.out" "no hace falta firmar"
+ls "${R}/${CARPETA}" > "${T}/t26-despues2.ls"
+is "T26 …sin escribir ninguna constancia" "" "$(diff "${T}/t26-antes.ls" "${T}/t26-despues2.ls")"
 # una base sin inventario legible no se lee como «sin constancias»: control-change, y el motivo lo dice
 lab_git -C "${R}" checkout -q -b t26-sin-inventario main; lab_git -C "${R}" rm -q scripts/ci/controls-from-base.json; commit "${R}" "sin inventario"
 lab_git -C "${R}" checkout -q pedido
@@ -1957,10 +1974,11 @@ DECIDEN_CLICK="skills/tycon-pipeline/scripts/lib/state-dir.js scripts/setup/harn
 # lo mismo: sólo deciden si la firma de un archivo que la coordinadora pide a su nombre se niega antes del click, y qué
 # sesión nombra el aviso; aflojarlas vuelve a la firma a su nombre, que no le sirve a nadie, y no deja pasar nada).
 SIN_MARCA_DECIDIDO="scripts/lib/signature-list.js scripts/hooks/background-question-guard.js"
-# Los lectores del comando de ci-bypass.js y external-pr.js: ellas no lo leen, se lo piden a command-readers.js, que carga
-# el lector de cada plataforma. Sin su marca, la de las dos no cubre nada (revisión de Fable de la F28, H2). Cambian 1 o 2
-# veces por mes: entran por el mismo criterio del dueño («las que menos cambian»). Par «quién carga:qué carga».
-LECTORES_DEL_CLICK="scripts/lib/ci-bypass.js:scripts/lib/command-readers.js scripts/lib/external-pr.js:scripts/lib/command-readers.js scripts/lib/command-readers.js:integrations/github/scripts/command-reader.js scripts/lib/command-readers.js:integrations/azure-devops/scripts/command-reader.js"
+# Los lectores del comando de ci-bypass.js y external-pr.js: ellas no lo leen, se lo piden a command-readers.js, que desde
+# la unificación U1b es un reenvío al lector común (shell-parse.js), y ése carga el lector de cada plataforma. Sin su
+# marca, la de las dos no cubre nada (revisión de Fable de la F28, H2). Cambian 1 o 2 veces por mes: entran por el mismo
+# criterio del dueño («las que menos cambian»). Par «quién carga:qué carga».
+LECTORES_DEL_CLICK="scripts/lib/ci-bypass.js:scripts/lib/command-readers.js scripts/lib/external-pr.js:scripts/lib/command-readers.js scripts/lib/command-readers.js:scripts/lib/shell-parse.js scripts/lib/shell-parse.js:integrations/github/scripts/command-reader.js scripts/lib/shell-parse.js:integrations/azure-devops/scripts/command-reader.js"
 for par in ${LECTORES_DEL_CLICK}; do
   quien="${par%%:*}"; que="${par#*:}"
   MARKED="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(j.controls.some(c=>(c.rules||[]).some(r=>r&&r.path===process.argv[2]&&r.sign_on_change===true))?"si":"no")' "${ROOT}/scripts/ci/controls-from-base.json" "${que}")"

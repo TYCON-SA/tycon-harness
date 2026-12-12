@@ -492,7 +492,7 @@
             "session_id": "bench-freno",
             "tool_name": "Bash",
             "tool_input": {
-              "command": "bash -lc 'git commit -am x'"
+              "command": "bash -lc 'git commit -am x --trailer=Harness-Story=9.9'"
             }
           },
           "expect": {
@@ -502,6 +502,27 @@
             "stderr_not_re": [
               "GUARDO",
               "ABRO EL PULL REQUEST"
+            ]
+          }
+        },
+        {
+          "id": "commit-dentro-de-otro-shell-pasa-por-el-freno",
+          "type": "must-block",
+          "_por_que": "T-983 (U1c, 12/12): un git commit dentro de bash -lc es un commit y pasa por el freno del commit como uno escrito directo. El lector propio de antes no lo veía y lo dejaba pasar sin mirar; acá frena por el rastro de la ejecución que le falta, igual que git commit -am x.",
+          "setup": [
+            "git init -q -b main . && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && echo x > app.js",
+            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\"; printf '{\"storyId\":\"9.9\",\"startedAt\":\"2026-10-25T10:00:00.000Z\",\"repoPath\":\"%s\",\"sessionId\":\"bench-freno\",\"stepsCompleted\":[\"start\",\"implement\"],\"stepsPending\":[\"prepare-commit\"]}' \"$(pwd -P)\" > \"$S/active/bench-freno.json\""
+          ],
+          "stdin": {
+            "session_id": "bench-freno",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "bash -lc 'git commit -am x'"
+            }
+          },
+          "expect": {
+            "stderr_re": [
+              "rastro"
             ]
           }
         },

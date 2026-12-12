@@ -32,6 +32,10 @@
  *                                               la coordinadora reserva el turno para revisores o un pase, de una sesión
  *                                               (77 = ya corre una, o hay una reserva de otra sesión viva, vigente o
  *                                               vencida sin soltar: se pisa sólo con --replace, y dice a quién avisarle)
+ *   extra-pass --to <sesión> [--for "<qué>"]   la coordinadora da un pase extra: el de esa sesión corre al lado de
+ *                                               otro pase (77 = no hay lugar ahora, y dice por qué)
+ *   release --extra-pass [--to <sesión>]        suelta el pase extra (el propio; el de otra, la coordinadora)
+ *   passes [--json]                             cuántos pases ocupan la máquina, el tope, el piso y la memoria libre
  *   holder [--json]                         la ejecución grande más vieja que corre, o nadie
  *   holders [--json]                        las que corren, de la más vieja a la más nueva, y la reserva escrita (de
  *                                               quién, para qué, hasta cuándo o cuándo venció); el --json, sólo las que
@@ -60,6 +64,12 @@
  * con el turno reservado para otra sesión: su pase puede estar arrancando sin anotarse todavía. Mirar y
  * anotarse no es un solo paso: después de anotarse, `besideRecheck` deja seguir sólo al primero de los anotados. La
  * memoria se mira una vez, al decidir; no poder medirla no frena, y se dice. Sin pase en vuelo ni reserva ajena, nada de esto se mira.
+ *
+ * Varios pases a la vez (T-977, T-978): el primero lleva la reserva o su marcador del pipeline; los demás, el «pase
+ * extra» que da la coordinadora (`extraPass`), hasta el tope de pases de la máquina (`passLimit`: uno cada
+ * `PASS_MEMORY_GB` de memoria total, o `coordination.max_passes`) y con la memoria libre en el piso al darlo
+ * (`passFloor`: `coordination.pass_min_free_pct`, 40 % de fábrica). Al lanzarlo, el pase espera sólo con menos de
+ * `PASS_WAIT_FREE_PCT` (30 %). Ninguna ejecución grande va al lado de un pase, extra o no.
  *
  * Sin coordinadora designada y viva (la nube, la CI, una máquina sin coordinar) no se toma nada y todo corre como
  * siempre: el mismo criterio que el turno del pase (`adversarialTurn` de coordination.js). Un turno cuyo proceso ya no
@@ -91,6 +101,14 @@ const BESIDE_PASS_MIN_FREE_PCT = 40;
 // de pico: en una máquina de 16 GB, dos juntos desde la mitad libre la dejan cerca de 35 %, por encima del punto en que
 // Claude Code empieza a cerrar sesiones. Cada máquina lo cambia con `coordination.second_heavy_min_free_pct`.
 const SECOND_HEAVY_MIN_FREE_PCT = 50;
+// Varios pases a la vez (T-977, T-978). Cuántos: uno cada PASS_MEMORY_GB de memoria total, al menos uno (una de 16 GB corre
+// dos; una de 264 GB, 33), salvo que la máquina o el perfil digan otro número (`coordination.max_passes`). El pase extra,
+// el segundo en adelante, lo da la coordinadora con la memoria libre en PASS_MIN_FREE_PCT o más
+// (`coordination.pass_min_free_pct`); al lanzarlo, espera sólo si bajó de PASS_WAIT_FREE_PCT: el piso ya se miró al darlo,
+// y la memoria se mueve entre el aviso y el lanzamiento.
+const PASS_MEMORY_GB = 8;
+const PASS_MIN_FREE_PCT = 40;
+const PASS_WAIT_FREE_PCT = 30;
 const turnFile = (home) => path.join(stateDir(home), 'coordination', 'suite-turn.json');
 // Los dos lugares del turno: el primero, el de siempre; el segundo, al lado. `slotFilesIn` los cuenta desde la carpeta de
 // estado, para quien ya la tiene.
@@ -161,12 +179,13 @@ const FLOOR_ORIGIN = { perfil: 'del perfil del equipo', maquina: 'de esta máqui
 const floorText = (f) => `piso ${f.value} %, ${FLOOR_ORIGIN[f.origin] || oneLine(f.origin)}`;
 
 /**
- * El piso de memoria libre del segundo turno: `{ value, origin, problem }`. Sale de la configuración con el orden de
- * siempre (variable › máquina › perfil), con el perfil resuelto como `roleOf`: el del árbol de este archivo y, si no trae,
- * el del arnés instalado. Un valor roto o el lector caído dan `SECOND_HEAVY_MIN_FREE_PCT` y el motivo en `problem`.
+ * Un valor de la receta de la coordinadora (`coordination.<clave>`): `{ value, origin, problem }`. Sale de la configuración
+ * con el orden de siempre (variable › máquina › perfil), con el perfil resuelto como `roleOf`: el del árbol de este archivo
+ * y, si no trae, el del arnés instalado. Un valor roto o el lector caído dan `factory` con origen `sin-valor` y el motivo
+ * en `problem`; `what` nombra el valor en ese motivo.
  */
-function secondTurnFloor({ home = require('os').homedir(), env = process.env, arnes } = {}) {
-  const factory = (problem) => ({ value: SECOND_HEAVY_MIN_FREE_PCT, origin: 'sin-valor', problem });
+function configured(clave, factory, what, { home = require('os').homedir(), env = process.env, arnes } = {}) {
+  const fallback = (problem) => ({ value: factory, origin: 'sin-valor', problem });
   try {
     const TC = require(path.join(__dirname, '..', 'lib', 'tycon-config.js'));
     const load = (a) => TC.cargar({ home, env, ...(a ? { arnes: a } : {}) });
@@ -174,18 +193,48 @@ function secondTurnFloor({ home = require('os').homedir(), env = process.env, ar
     if (!arnes && cfg.archivos && cfg.archivos.perfil && cfg.archivos.perfil.estado === 'ausente') {
       try { cfg = load(require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')).harnessDir(home)); } catch { /* sin arnés instalado: vale el de este árbol */ }
     }
-    const key = 'coordination.second_heavy_min_free_pct';
+    const key = `coordination.${clave}`;
     const errores = cfg.errores || [];
     // el error de un archivo trae la clave; el de la variable, el nombre de la variable
     const names = new Set([key, ...((TC.VARIABLES && TC.VARIABLES[key]) || [])]);
     const own = errores.find((e) => names.has(e.clave));
-    if (own) return factory(`el piso configurado no vale (${oneLine(own.clave)}: ${oneLine(own.motivo)})`);
-    const r = TC.coordinacion(cfg).second_heavy_min_free_pct;
+    if (own) return fallback(`${what} no vale (${oneLine(own.clave)}: ${oneLine(own.motivo)})`);
+    const r = TC.coordinacion(cfg)[clave];
     const broken = errores.find((e) => !e.clave);
-    if (broken && r.origin === 'sin-valor') return factory(`la configuración no se pudo leer entera (${oneLine(broken.archivo)}: ${oneLine(broken.motivo)})`);
-    return { value: r.value, origin: r.origin, problem: null };
-  } catch (e) { return factory(`el lector de configuración falló (${oneLine(e.message)})`); }
+    if (broken && r.origin === 'sin-valor') return fallback(`la configuración no se pudo leer entera (${oneLine(broken.archivo)}: ${oneLine(broken.motivo)})`);
+    return { value: r.value == null ? factory : r.value, origin: r.value == null ? 'sin-valor' : r.origin, problem: null };
+  } catch (e) { return fallback(`el lector de configuración falló (${oneLine(e.message)})`); }
 }
+
+/**
+ * El piso de memoria libre del segundo turno: `{ value, origin, problem }` (`coordination.second_heavy_min_free_pct`, con
+ * `configured`). Un valor roto o el lector caído dan `SECOND_HEAVY_MIN_FREE_PCT` y el motivo en `problem`.
+ */
+function secondTurnFloor(opts = {}) {
+  return configured('second_heavy_min_free_pct', SECOND_HEAVY_MIN_FREE_PCT, 'el piso configurado', opts);
+}
+
+/**
+ * Cuántos pases adversariales pueden correr a la vez en la máquina: `{ value, origin, problem }`. El configurado
+ * (`coordination.max_passes`, con `configured`) pisa lo automático; sin él, o roto, uno cada PASS_MEMORY_GB de la memoria
+ * total (`totalMemory`, en bytes), al menos uno, con origen `auto`.
+ */
+function passLimit({ totalMemory = require('os').totalmem(), ...opts } = {}) {
+  const c = configured('max_passes', null, 'el tope de pases configurado', opts);
+  if (c.value != null) return c;
+  // redondeada: una máquina de 16 GB informa un poco menos (Linux resta lo del núcleo), y cortada quedaría con un pase
+  const gb = Math.round(Number(totalMemory) / (1024 ** 3));
+  return { value: Number.isFinite(gb) && gb > 0 ? Math.max(1, Math.floor(gb / PASS_MEMORY_GB)) : 1, origin: 'auto', problem: c.problem };
+}
+/** El piso de memoria libre para dar un pase extra: `{ value, origin, problem }` (`coordination.pass_min_free_pct`). */
+function passFloor(opts = {}) {
+  return configured('pass_min_free_pct', PASS_MIN_FREE_PCT, 'el piso del pase extra configurado', opts);
+}
+/** Debajo de cuánta memoria libre espera un pase extra al lanzarse: PASS_WAIT_FREE_PCT, o el piso si es menor. */
+function passWaitFloor(opts = {}) {
+  return Math.min(PASS_WAIT_FREE_PCT, passFloor(opts).value);
+}
+const limitText = (l) => (l.origin === 'auto' ? `automático, por la memoria de la máquina (uno cada ${PASS_MEMORY_GB} GB)` : FLOOR_ORIGIN[l.origin] || oneLine(l.origin));
 
 function sessionName(home, sid) {
   if (!sid) return null;
@@ -247,7 +296,7 @@ const hhmmIso = (iso) => hhmm(Date.parse(iso));
 function passHolder({ home, env, now, sid }) {
   let r;
   try { r = require('./coordination.js').heavyPassesInFlight({ home, env, now, sessionId: sid, includeOwn: true }); } catch (e) {
-    return { pass: null, note: `no pude ver si hay un pase en vuelo: ${oneLine(e.message)}` };
+    return { pass: null, passes: [], failed: e, note: `no pude ver si hay un pase en vuelo: ${oneLine(e.message)}` };
   }
   // un pase cuya sesión no se sabe si vive (no se pudo leer todo) no frena: no poder mirar no frena, pero se dice
   const pass = r.passes.find((p) => !p.stale && !p.uncertain) || null;
@@ -257,7 +306,7 @@ function passHolder({ home, env, now, sid }) {
   if (r.problems.length) notes.push(`no pude ver si hay un pase en vuelo: ${oneLine(r.problems.join(' · '))}`);
   if (unsure.length) notes.push(`no sé si vive la sesión del pase de ${unsure.map((p) => `la ${oneLine(p.storyId) || 'sin story'} (${oneLine(p.session)})`).join(' · ')}: no frena`);
   if (!pass && stale.length) notes.push(`hay un pase adversarial anotado hace más de una hora (${stale.map((p) => `la ${oneLine(p.storyId) || 'sin story'}, ${oneLine(p.session)}`).join(' · ')}): puede estar terminado o colgado, así que no frena`);
-  return { pass, note: notes.length ? notes.join('; ') : null };
+  return { pass, passes: r.passes, failed: null, note: notes.length ? notes.join('; ') : null };
 }
 
 /**
@@ -274,22 +323,31 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
   const lined = queue && Boolean(sid) && designatedAlive(home);
   // todo «no» a un portón lo anota en la fila: desde ahí, el turno libre lo toma con el «arrancá» de la coordinadora
   const refuse = (r) => { if (lined) noteWait(home, sid, what, now); return r; };
-  const { pass, note } = passHolder({ home, env, now, sid });
+  const view = turnView({ home, env, now, sid });
+  const { pass, passNote: note } = view;
   if (note) process.stderr.write(`heavy-turn: ${note}\n`);
+  if (view.reserveNote) process.stderr.write(`heavy-turn: ${view.reserveNote}\n`);
   if (pass) {
     return refuse({ ok: false, taken: false, note, holder: { kind: 'pass', storyId: pass.storyId, session: pass.session, since: pass.since },
       message: `Hay un pase adversarial en vuelo en esta máquina: pase adversarial de la ${oneLine(pass.storyId) || 'sin story'} (${oneLine(pass.session)}, desde las ${hhmmIso(pass.since)}). Va una tarea pesada por vez (guides/coordination.md, «Lo pesado, con turno»): esperá que su sesión anote el resultado, o pedile turno a la ${role}.` });
   }
-  const reserved = reserveInForce({ home, now });
+  const reserved = view.reserve;
   // la reserva con `--to` es de esa sesión: la toma ella como la toma la coordinadora, sin «arrancá» aparte
-  const mineReserve = Boolean(reserved && sid && reserved.to === sid);
-  if (reserved && reserved.sid !== sid && !mineReserve) {
+  const mineReserve = view.reserveIs === 'for';
+  // frena la de otra sesión: la que puso esta sesión (para ella o para otra) no la frena
+  if (view.reserveIs === 'other') {
     return refuse({ ok: false, taken: false, note, holder: { kind: 'reserve', ...reserved },
       message: `El turno de tarea pesada está ${describeReserve(home, reserved)}: esperá que lo suelte, o pedile turno a la ${role} (guides/coordination.md, «Lo pesado, con turno»).` });
   }
+  // el pase extra de otra sesión frena como una reserva: su pase puede estar arrancando (T-977)
+  const extraOther = view.extras.find((e) => e.rel === 'other');
+  if (extraOther) {
+    return refuse({ ok: false, taken: false, note, holder: { kind: 'extra', ...extraOther },
+      message: `Hay un ${describeExtra(home, extraOther)}: una ejecución grande no va al lado de un pase. Esperá que se suelte, o pedile turno a la ${role} (guides/coordination.md, «Lo pesado, con turno»).` });
+  }
   // el «arrancá»: quien ya está en la fila toma el turno sólo con el suyo; quien no, no toma el que se le dio a otra
-  const grant = grantInForce({ home, now });
-  const mineGrant = Boolean(grant && sid && grant.to === sid);
+  const { grant } = view;
+  const mineGrant = view.grantIs === 'for';
   const waited = lined ? readWait(home, sid, now) : null;
   const notYours = waited && !mineGrant && !mineReserve
     ? `Esperá el «arrancá» de la ${role}: anotaste que esperabas turno a las ${hhmm(waited.at)}, y con coordinadora el turno libre no se toma solo. Avisale que estás lista; ella lo da con heavy-turn.js grant --to ${sid}.`
@@ -432,7 +490,7 @@ function lastGrant({ home = require('os').homedir(), now = Date.now() } = {}) {
 }
 function dropGrant(home, sid) {
   const g = readTurn(grantFile(home));
-  if (g && g.to === sid) { try { fs.unlinkSync(grantFile(home)); } catch { /* otro lo borró */ } }
+  if (grantRelation(g, sid) === 'for') { try { fs.unlinkSync(grantFile(home)); } catch { /* otro lo borró */ } }
 }
 
 // ¿Vive alguna sesión de la reserva? La que la puso o la sesión para la que es (`--to`): la de un pase vive con quien lo
@@ -476,6 +534,51 @@ function lastReserve({ home = require('os').homedir(), now = Date.now() } = {}) 
   const inForce = Boolean(reserveInForce({ home, now }));
   const vencio = inForce ? null : now - r.at >= RESERVE_MS ? 'tiempo' : 'sesion';
   return { ...r, inForce, venceAt: r.at + RESERVE_MS, vencio };
+}
+
+/**
+ * Para quién es la reserva `r`, vista desde la sesión `sid`: la única regla de a quién frena una reserva. `'for'`: se
+ * puso para esa sesión (`--to`). `'own'`: la puso esa sesión para lo suyo, sin `--to`. `'setter'`: la puso esa sesión
+ * para otra (la coordinadora que reservó el pase de una sesión). `'other'`: es de otra sesión. null: no hay reserva. Lo
+ * que hace cada puerta con cada respuesta lo dice la puerta: take y grant frenan sólo con `'other'`; el portón chico
+ * (`besidePass`) y la fila de la coordinadora cuentan también `'setter'` como ajena, porque lo reservado corre igual.
+ */
+function reserveRelation(r, sid) {
+  if (!r) return null;
+  if (r.to && r.to === sid) return 'for';
+  if (r.sid === sid) return r.to ? 'setter' : 'own';
+  return 'other';
+}
+/** ¿La reserva `r` es de `sid`: puesta para ella (`--to`) o puesta por ella para lo suyo? */
+const ownsReserve = (r, sid) => ['for', 'own'].includes(reserveRelation(r, sid));
+/** Para quién es el «arrancá» `g`, vista desde `sid`: `'for'` (es suyo), `'other'` o null (no hay). */
+const grantRelation = (g, sid) => (!g ? null : (sid && g.to === sid ? 'for' : 'other'));
+
+/**
+ * La única lectura del turno de tarea pesada para quien lo pide o lo mira: take, grant, besidePass, el gancho del pase sin
+ * pipeline (agile-pass-turn.js) y el estado de la coordinadora leen por acá el pase en vuelo, la reserva vigente y el
+ * «arrancá» vigente, vistos desde `sid`. Devuelve `{ pass, passNote, passes, passFailed, reserve, reserveIs, reserveNote,
+ * grant, grantIs, extras, extraIs }`. `pass` es el que frena: de una sesión viva, de menos de una hora, también el de `sid`. `passes` son
+ * todos los anotados y `passFailed`, el error si no se pudieron mirar. `reserveIs` y `grantIs` salen de `reserveRelation`
+ * y `grantRelation`. `extras` son los pases extra vigentes, cada uno con su `rel` (la misma regla); `extraIs` es `'for'` si
+ * alguno es de `sid`, si no `'other'`, `'setter'` o null. Las ejecuciones grandes que corren y los portones anotados no van acá: cada puerta los cuenta a su
+ * hora.
+ */
+function turnView({ home = require('os').homedir(), env = process.env, now = Date.now(), sid = null } = {}) {
+  const p = passHolder({ home, env, now, sid });
+  // no poder mirar la reserva o el «arrancá» no frena: queda sin ellos y se dice en `reserveNote`
+  let reserve = null;
+  let grant = null;
+  let reserveNote = null;
+  try { reserve = reserveInForce({ home, now }); } catch (e) { reserveNote = `no pude ver si el turno está reservado: ${oneLine(e.message)}`; }
+  try { grant = grantInForce({ home, now }); } catch (e) { reserveNote = [reserveNote, `no pude ver el «arrancá» dado: ${oneLine(e.message)}`].filter(Boolean).join('; '); }
+  // los pases extra (T-977), cada uno con su relación con `sid` en `rel`; un archivo que no se lee no cuenta, y se dice
+  const extraProblems = [];
+  const extras = extrasInForce({ home, now, problems: extraProblems }).map((e) => ({ ...e, rel: reserveRelation(e, sid) }));
+  if (extraProblems.length) reserveNote = [reserveNote, `no pude ver todos los pases extra: ${oneLine(extraProblems.join(' · '))}`].filter(Boolean).join('; ');
+  const rels = extras.map((e) => e.rel);
+  const extraIs = ['for', 'other', 'setter'].find((r) => rels.includes(r)) || null;
+  return { pass: p.pass, passNote: p.note, passes: p.passes, passFailed: p.failed, reserve, reserveIs: reserveRelation(reserve, sid), reserveNote, grant, grantIs: grantRelation(grant, sid), extras, extraIs };
 }
 
 // lo que se espera para un pase o un abanico de agentes: el turno se le da con la reserva, no con el «arrancá» (un pase no
@@ -543,7 +646,9 @@ function grant({ home = require('os').homedir(), env = process.env, arnes, to, n
   const r = resolveSession(home, to);
   if (r.error) return { ok: false, code: 2, message: r.error };
   // con un pase en vuelo, `take` frena toda tarea pesada: un «arrancá» dado ahora no se puede tomar (T-789)
-  const { pass } = passHolder({ home, env, now, sid: r.sid });
+  // lo que ve la sesión que recibiría el «arrancá»: con lo que la frena, no lo podría tomar
+  const view = turnView({ home, env, now, sid: r.sid });
+  const { pass } = view;
   if (pass) {
     return { ok: false, code: 2, message: `Hay un pase adversarial en vuelo en esta máquina: pase adversarial de la ${oneLine(pass.storyId) || 'sin story'} (${oneLine(pass.session)}, desde las ${hhmmIso(pass.since)}). Con el pase en vuelo no se puede tomar el turno: el «arrancá» para ${sessionName(home, r.sid)} se da cuando la sesión del pase anote su resultado.` };
   }
@@ -556,10 +661,13 @@ function grant({ home = require('os').homedir(), env = process.env, arnes, to, n
       : `${priorityText(p.head)}: el «arrancá» va primero para ella (heavy-turn.js grant --to ${p.head.sid})` };
   }
   // con el turno reservado para otra sesión, `take` también frena: el «arrancá» se da cuando la reserva se suelte (T-789)
-  const rv = reserveInForce({ home, now });
-  if (rv && rv.sid !== r.sid && rv.to !== r.sid) {
+  const rv = view.reserve;
+  if (view.reserveIs === 'other') {
     return { ok: false, code: 2, message: `No doy el «arrancá»: ya hay ${describeReserve(home, rv)}. Con el turno reservado, ${sessionName(home, r.sid)} no lo puede tomar: se lo das cuando la reserva se suelte.` };
   }
+  // con un pase extra de otra sesión, `take` también frena (T-977)
+  const ex = view.extras.find((e) => e.rel === 'other');
+  if (ex) return { ok: false, code: 2, message: `No doy el «arrancá»: hay un ${describeExtra(home, ex)}. Con un pase arrancando, ${sessionName(home, r.sid)} no puede tomar el turno: se lo das cuando se suelte.` };
   writeWhole(grantFile(home), { to: r.sid, by, at: now });
   return { ok: true, code: 0, message: `«arrancá» para ${sessionName(home, r.sid)}: el turno libre es suyo por ${GRANT_MS / 60000} min${p.problem ? ` (no pude mirar la prioridad de la fila: ${p.problem})` : ''}` };
 }
@@ -593,7 +701,7 @@ function reserve({ home = require('os').homedir(), env = process.env, arnes, wha
   const owner = para ? para.sid : sid;
   // la de esta misma sesión (o la propia de la coordinadora, sin --to) la cambia ella; la de una sesión cerrada ya no
   // tiene a quién avisarle
-  const own = Boolean(prev && (reserveOwner(prev) === owner || (!prev.to && prev.sid === sid)));
+  const own = Boolean(prev && (ownsReserve(prev, owner) || reserveRelation(prev, sid) === 'own'));
   const gone = Boolean(prev && !own && !sessionAlive(home, reserveOwner(prev)));
   const foreign = prev && !own ? prev : null;
   if (foreign && !gone && !replace) {
@@ -607,7 +715,7 @@ function reserve({ home = require('os').homedir(), env = process.env, arnes, wha
   if (para) dropWait(home, para.sid);
   const replaced = foreign
     ? `; reemplaza la de «${oneLine(foreign.what)}» de ${reserveWho(home, foreign)}${gone ? ', cuya sesión ya se cerró' : ': avisale que ya no tiene el turno'}`
-    : prev && reserveOwner(prev) !== owner ? `; reemplaza tu reserva para «${oneLine(prev.what)}»` : '';
+    : prev && !ownsReserve(prev, owner) ? `; reemplaza tu reserva para «${oneLine(prev.what)}»` : '';
   return { ok: true, code: 0, message: `turno reservado para «${oneLine(what)}»${para ? ` de ${sessionName(home, para.sid)}` : ''} hasta release --reserve, o ${RESERVE_MS / 60000} min${replaced}${pg.problem ? ` (no pude mirar la prioridad de la fila: ${pg.problem})` : ''}` };
 }
 
@@ -616,8 +724,141 @@ function releaseReserve({ home = require('os').homedir(), env = process.env, arn
   const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
   const r = readTurn(reserveFile(home));
   if (!r) return false;
-  if (r.sid !== sid && !(r.to && r.to === sid) && coordinatorSession({ home, env, arnes, sid }).why) return false;
+  if (reserveRelation(r, sid) === 'other' && coordinatorSession({ home, env, arnes, sid }).why) return false;
   try { fs.unlinkSync(reserveFile(home)); return true; } catch { return false; }
+}
+
+// ── El pase extra: varios pases a la vez (T-977, T-978) ─────────────────────────────────────────────────────────────
+// El primer pase lleva la reserva (el modo ágil) o su marcador (el pipeline). Los demás corren con el «pase extra» que da
+// la coordinadora (`extraPass`), uno por sesión en `pass-extra/<sesión>.json`: con lugar debajo del tope de pases
+// (`passLimit`), sin ejecución grande corriendo y con la memoria libre en el piso (`passFloor`), medida una vez al darlo.
+// Vale como una reserva (RESERVE_MS, o GRANT_MS con sus sesiones cerradas) y se termina antes cuando su pase del pipeline
+// anota el resultado, o con `release --extra-pass`. Para las ejecuciones grandes y el «arrancá» de las demás sesiones, un
+// pase extra frena como una reserva: su pase puede estar arrancando.
+const extrasDir = (home) => path.join(coordDir(home), 'pass-extra');
+const extraFile = (home, sid) => path.join(extrasDir(home), `${safeSid(sid)}.json`);
+
+// El marcador del pipeline de una sesión, o null.
+const markerOf = (home, sid) => { try { return JSON.parse(fs.readFileSync(path.join(stateDir(home), 'active', `${safeSid(sid)}.json`), 'utf8')); } catch { return null; } };
+
+// ¿Ya se usó el extra? El de una sesión del pipeline (`story`, la historia de su marcador al darlo) se termina cuando su
+// pase anota el resultado, cuando lo saltea o da por hecha la revisión (`deepReviewDone`), o cuando el marcador ya no es
+// el de esa historia (se cerró, o empezó otra): si no, volvería a valer y frenaría la máquina hasta vencer. El de una
+// sesión sin marcador al darlo (el modo ágil) vive hasta soltarse o vencer.
+function extraUsed(home, e) {
+  const m = markerOf(home, e.to);
+  if (e.story) {
+    if (!m || String(m.storyId) !== String(e.story) || m.deepReviewDone === true) return true;
+  }
+  const passes = m && Array.isArray(m.adversarialPasses) ? m.adversarialPasses : [];
+  return passes.some((x) => x && x.tipo === '5b' && Date.parse(x.ts) >= e.at);
+}
+
+/**
+ * Los pases extra vigentes: `[{ sid, session, what, at, to, toSession, extra: true }]`, del más viejo al más nuevo. Un
+ * archivo que no se lee no cuenta y va a `problems`.
+ */
+function extrasInForce({ home = require('os').homedir(), now = Date.now(), problems = null } = {}) {
+  let names = [];
+  try { names = fs.readdirSync(extrasDir(home)).filter((n) => n.endsWith('.json')); } catch (e) {
+    if (e.code !== 'ENOENT' && problems) problems.push(`los pases extra (${extrasDir(home)}) no se pueden leer (${e.code || oneLine(e.message)})`);
+    return [];
+  }
+  const out = [];
+  for (const n of names) {
+    const e = readTurn(path.join(extrasDir(home), n));
+    if (!e || !e.to || !Number.isFinite(e.at)) { if (problems) problems.push(`el pase extra ${n} no se puede leer`); continue; }
+    if (now - e.at >= RESERVE_MS || (now - e.at >= GRANT_MS && !reserveAlive(home, e)) || extraUsed(home, e)) continue;
+    out.push({ ...e, extra: true });
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+/** Un pase extra en palabras: de quién, quién lo dio, desde cuándo y hasta cuándo vale. */
+function describeExtra(home, e) {
+  const until = e.at + (reserveAlive(home, e) ? RESERVE_MS : GRANT_MS);
+  return `pase extra para «${oneLine(e.what) || 'pase adversarial'}» de ${oneLine(e.toSession) || sessionName(home, e.to)} (lo dio ${oneLine(e.session) || 'la coordinadora'}, desde las ${hhmm(e.at)}; vale hasta las ${hhmm(until)} o hasta release --extra-pass)`;
+}
+
+/**
+ * Los pases que ocupan la máquina, para el tope: `{ sids, list, view }`. Cuenta una vez cada sesión con un pase en vuelo
+ * (de menos de una hora), la dueña de una reserva para un pase y cada sesión con su pase extra. `list` los dice en
+ * palabras. `view` es la vista del turno (`turnView`) de la que salen.
+ */
+function passesInUse({ home = require('os').homedir(), env = process.env, now = Date.now() } = {}) {
+  const view = turnView({ home, env, now });
+  const sids = new Set();
+  const list = [];
+  const add = (k, text) => { if (sids.has(k)) return; sids.add(k); list.push(text); };
+  for (const p of view.passes.filter((x) => !x.stale)) add(p.sid || `${p.storyId}@${p.since}`, `el pase de ${p.storyId ? `la ${oneLine(p.storyId)}` : 'una sesión sin story'} (${oneLine(p.session)})`);
+  if (view.reserve && PARA_UN_PASE.test(String(view.reserve.what || ''))) add(reserveOwner(view.reserve), `la reserva para «${oneLine(view.reserve.what)}» de ${reserveWho(home, view.reserve)}`);
+  for (const e of view.extras) add(e.to, `el pase extra de ${oneLine(e.toSession) || sessionName(home, e.to)}`);
+  return { sids, list, view };
+}
+
+/**
+ * El pase extra de la coordinadora para `to`: `{ ok, code, message, already }` (code 2 = no se puede; 77 = no hay lugar
+ * ahora). Lo da sólo la coordinadora, con algún pase ya ocupando la máquina (si no, va la reserva de siempre), sin
+ * ejecución grande corriendo, con lugar debajo del tope (`passLimit`) y con la memoria libre en el piso (`passFloor`),
+ * medida una vez; sin poder medirla no se da. Darlo de nuevo a la misma sesión renueva el suyo, sin ocupar otro lugar.
+ */
+function extraPass({ home = require('os').homedir(), env = process.env, arnes, to, what, now = Date.now(), readMemory = freeMemory, totalMemory = require('os').totalmem(), priorityHead } = {}) {
+  const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
+  const c = coordinatorSession({ home, env, arnes, sid });
+  if (c.why) return { ok: false, code: 2, message: c.why.replace('da el «arrancá» o reserva el turno', 'da el pase extra') };
+  const para = resolveSession(home, to);
+  if (para.error) return { ok: false, code: 2, message: para.error };
+  const name = sessionName(home, para.sid);
+  const running = holders({ home, now });
+  if (running.length) return { ok: false, code: BUSY_EXIT, message: `No doy el pase extra: corre ${running.map(describe).join(' y ')}. El pase no va al lado de una ejecución grande: esperá que termine.` };
+  const used = passesInUse({ home, env, now });
+  const had = used.view.extras.find((e) => reserveRelation(e, para.sid) === 'for') || null;
+  const others = new Set([...used.sids].filter((k) => k !== para.sid));
+  if (!others.size) return { ok: false, code: 2, message: `No hay ningún pase en vuelo ni reservado: el primero va con la reserva de siempre (heavy-turn.js reserve --for "pase adversarial" --to ${para.sid}).` };
+  if (used.sids.has(para.sid) && !had) return { ok: false, code: 2, message: `${name} ya tiene su pase en vuelo o reservado: no necesita un pase extra.` };
+  const p = priorityGate({ home, env, arnes, now, priorityHead });
+  if (p.head && p.head.sid !== para.sid && p.head.pass) return { ok: false, code: 2, message: `${priorityText(p.head)}: el pase extra va primero para ella (heavy-turn.js extra-pass --to ${p.head.sid})` };
+  const limit = passLimit({ home, env, arnes, totalMemory });
+  if (limit.problem) process.stderr.write(`heavy-turn: ${limit.problem}: uso el tope automático, ${limit.value}\n`);
+  const inUse = others.size + 1;
+  if (inUse > limit.value) {
+    return { ok: false, code: BUSY_EXIT, message: `No doy el pase extra: ${limit.value === 1 ? 'va un pase por vez' : `van ${limit.value} pases a la vez como mucho`} (${limitText(limit)}) y ya ocupan la máquina ${others.size}: ${used.list.filter((_, i) => [...used.sids][i] !== para.sid).join(' · ')}. Esperá que termine uno.` };
+  }
+  const floor = passFloor({ home, env, arnes });
+  if (floor.problem) process.stderr.write(`heavy-turn: ${floor.problem}: uso el piso de fábrica, ${floor.value} %\n`);
+  let mem;
+  try { mem = readMemory() || { pct: null, why: 'sin motivo' }; } catch (e) { mem = { pct: null, why: oneLine(e.message) }; }
+  if (mem.pct == null) return { ok: false, code: BUSY_EXIT, message: `No doy el pase extra: no pude medir la memoria libre: ${oneLine(mem.why) || 'sin motivo'}; sin medirla no se da.` };
+  if (mem.pct < floor.value) return { ok: false, code: BUSY_EXIT, message: `No doy el pase extra: la memoria libre está en ${mem.pct} %, y el pase extra se da con ${floor.value} % o más (${floorText(floor)}). Esperá que termine uno de los pases.` };
+  // la historia del marcador de la sesión, si tiene: el extra se termina con ella (`extraUsed`)
+  const mk = markerOf(home, para.sid);
+  writeWhole(extraFile(home, para.sid), { sid, session: sessionName(home, sid), what: oneLine(what) || 'pase adversarial', at: now, to: para.sid, toSession: name, ...(mk && mk.storyId ? { story: String(mk.storyId) } : {}) });
+  // la sesión ya no espera: sale de la fila, o la próxima vuelta se lo daría de nuevo
+  dropWait(home, para.sid);
+  return { ok: true, code: 0, already: Boolean(had), message: `pase extra para ${name}${had ? ' (renovado)' : ''}: lanza su pase al lado de ${used.list.filter((_, i) => [...used.sids][i] !== para.sid).join(' · ')} (${inUse} de ${limit.value} pases, ${limitText(limit)}; memoria libre ${mem.pct} %, ${floorText(floor)}). Vale hasta que su pase anote el resultado, release --extra-pass, o ${RESERVE_MS / 60000} min; si al lanzarlo la memoria libre bajó de ${Math.min(PASS_WAIT_FREE_PCT, floor.value)} %, espera.` };
+}
+
+/** Suelta el pase extra de `to` (sin él, el propio): lo suelta su sesión, la que lo dio o la coordinadora. */
+function releaseExtra({ home = require('os').homedir(), env = process.env, arnes, to } = {}) {
+  const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
+  const target = to == null ? sid : (resolveSession(home, to).sid || String(to).trim());
+  if (!target) return false;
+  const file = extraFile(home, target);
+  const e = readTurn(file);
+  if (!e) return false;
+  if (reserveRelation(e, sid) === 'other' && coordinatorSession({ home, env, arnes, sid }).why) return false;
+  try { fs.unlinkSync(file); return true; } catch { return false; }
+}
+
+/**
+ * El lugar para pases, para quien mira (el estado de la coordinadora, el comando `passes`): `{ inUse, list, limit, floor,
+ * room }`. `room` es si cabe uno más por el tope; la memoria no se mide acá.
+ */
+function passRoom({ home = require('os').homedir(), env = process.env, arnes, now = Date.now(), totalMemory = require('os').totalmem() } = {}) {
+  const used = passesInUse({ home, env, now });
+  const limit = passLimit({ home, env, arnes, totalMemory });
+  const floor = passFloor({ home, env, arnes });
+  return { inUse: used.sids.size, list: used.list, limit, floor, room: used.sids.size < limit.value };
 }
 
 const gatesDirIn = (state) => path.join(state, 'coordination', 'gates');
@@ -919,20 +1160,19 @@ function besidePass({ home = require('os').homedir(), env = process.env, arnes, 
   const role = coordinator({ home, env, arnes });
   if (!role) return { ok: true, pass: null, reserve: null };
   const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
-  const { pass, note: passNote } = passHolder({ home, env, now, sid });
-  let rv = null;
-  let reserveNote = null;
+  const view = turnView({ home, env, now, sid });
+  const { pass, passNote } = view;
   // no poder mirar la reserva no frena, pero se dice, como con el pase
-  if (!pass) { try { rv = reserveInForce({ home, now }); } catch (e) { reserveNote = `no pude ver si el turno está reservado: ${oneLine(e.message)}`; } }
-  const note = [passNote, reserveNote].filter(Boolean).join('; ') || null;
+  const note = [passNote, !pass && view.reserveNote].filter(Boolean).join('; ') || null;
   if (note) process.stderr.write(`heavy-turn: ${note}\n`);
   // la reserva de esta sesión no la frena: es su turno. La dueña es la de `--to`; la coordinadora que la puso para otra
   // sesión no es la dueña, y su portón grande pesa igual al lado de lo reservado
-  const reserve = rv && reserveOwner(rv) !== sid ? rv : null;
+  // un pase extra de otra sesión (o dado por ésta para otra) cuenta igual: su pase puede estar arrancando (T-977)
+  const reserve = pass ? null : (view.reserveIs === 'setter' || view.reserveIs === 'other') ? view.reserve : (view.extras.find((e) => e.rel !== 'for') || null);
   if (!pass && !reserve) return { ok: true, pass: null, reserve: null, note };
   const what = pass
     ? `Hay un pase adversarial en vuelo en esta máquina: pase adversarial de la ${oneLine(pass.storyId) || 'sin story'} (${oneLine(pass.session)}, desde las ${hhmmIso(pass.since)})`
-    : `Hay ${describeReserve(home, reserve)}`;
+    : `Hay ${reserve.extra ? `un ${describeExtra(home, reserve)}` : describeReserve(home, reserve)}`;
   const beside = pass ? 'del pase' : 'de lo reservado';
   const tail = pass
     ? `Esperá su resultado, o pedile turno a la ${role} (guides/coordination.md, «Lo pesado, con turno»).`
@@ -987,7 +1227,7 @@ function main(argv) {
     process.stderr.write('heavy-turn.js take: falta --process <pid>, el proceso que corre lo pesado (en un guion, --process $$). Sin él, el turno quedaría atado a la consola de este comando, que termina enseguida, y se soltaría solo.\n');
     return 2;
   }
-  if (cmd === 'release' && !rest.includes('--reserve') && val('--process') === undefined) {
+  if (cmd === 'release' && !rest.includes('--reserve') && !rest.includes('--extra-pass') && val('--process') === undefined) {
     process.stderr.write('heavy-turn.js release: falta --process <pid>, el proceso que tomó el turno (el mismo de su take). Sin él no se suelta nada.\n');
     return 2;
   }
@@ -1001,6 +1241,24 @@ function main(argv) {
   if (cmd === 'release' && rest.includes('--reserve')) {
     const done = releaseReserve();
     process.stdout.write(done ? 'reserva suelta\n' : 'no había reserva tuya que soltar\n');
+    return 0;
+  }
+  if (cmd === 'release' && rest.includes('--extra-pass')) {
+    const done = releaseExtra({ to: rest.includes('--to') ? val('--to') : undefined });
+    process.stdout.write(done ? 'pase extra suelto\n' : 'no había pase extra que pudieras soltar\n');
+    return 0;
+  }
+  if (cmd === 'extra-pass') {
+    const r = extraPass({ to: val('--to'), what: val('--for') });
+    (r.ok ? process.stdout : process.stderr).write(`${r.message}\n`);
+    return r.code;
+  }
+  if (cmd === 'passes') {
+    const r = passRoom();
+    const mem = freeMemory();
+    if (rest.includes('--json')) { process.stdout.write(`${JSON.stringify({ ...r, freePct: mem.pct })}\n`); return 0; }
+    process.stdout.write(`pases a la vez: ${r.inUse} de ${r.limit.value} (${limitText(r.limit)})${r.list.length ? `: ${r.list.join(' · ')}` : ''}\n`
+      + `pase extra: se da con ${r.floor.value} % de memoria libre o más (${floorText(r.floor)}); al lanzarlo espera con menos de ${Math.min(PASS_WAIT_FREE_PCT, r.floor.value)} %; memoria libre ahora: ${mem.pct == null ? `no pude medirla (${oneLine(mem.why)})` : `${mem.pct} %`}\n`);
     return 0;
   }
   // la sesión que suelta no espera más turno: su espera sale de la fila, si quedó
@@ -1033,16 +1291,16 @@ function main(argv) {
     // la reserva también ocupa el turno (la vencida sin soltar, para owner-wait): sin ella, «nadie» invita a reservar encima
     const home = require('os').homedir();
     const rv = lastReserve({ home });
-    const lines = [...all.map(describe), ...(rv ? [describeReserve(home, rv)] : [])];
+    const lines = [...all.map(describe), ...(rv ? [describeReserve(home, rv)] : []), ...extrasInForce({ home }).map((e) => describeExtra(home, e))];
     process.stdout.write(`${lines.length ? lines.join('\n') : 'nadie'}\n`);
     return 0;
   }
-  process.stderr.write('uso: heavy-turn.js take --what <qué> --process <pid> | release --process <pid> | release --reserve | drop-wait [--session <sesión>] | grant --to <sesión> | reserve --for "<qué>" [--to <sesión>] [--replace] | holder [--json] | holders [--json]\n');
+  process.stderr.write('uso: heavy-turn.js take --what <qué> --process <pid> | release --process <pid> | release --reserve | drop-wait [--session <sesión>] | grant --to <sesión> | reserve --for "<qué>" [--to <sesión>] [--replace] | extra-pass --to <sesión> [--for "<qué>"] | release --extra-pass [--to <sesión>] | passes [--json] | holder [--json] | holders [--json]\n');
   return 2;
 }
 
 // las exportaciones van antes del comando: `grant` y `reserve` piden la fila a coordination.js, que carga este módulo de
 // vuelta; con el comando primero, recibiría un módulo vacío y la prioridad no frenaría desde la consola
-module.exports = { take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, lastGrant, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, lastGrant, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

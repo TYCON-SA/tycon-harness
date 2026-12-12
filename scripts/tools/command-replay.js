@@ -1,0 +1,365 @@
+#!/usr/bin/env node
+/**
+ * command-replay.js — pasa cada comando de un corpus real por la decisión del freno de hoy y por la del freno nuevo,
+ * sin ejecutar ningún comando, y dice dónde deciden distinto.
+ *
+ * ── POR QUÉ EXISTE ───────────────────────────────────────────────────────────────────────────────────────────────
+ * Varios frenos van a pasar a un lector común de comandos. Un freno pasa a decidir con el lector nuevo sólo si no decide
+ * peor que hoy en ningún comando real. Las pruebas de cada freno cubren los casos que alguien pensó; el corpus
+ * (command-corpus.js) trae los que de verdad se corrieron en la máquina. Esto los compara uno por uno.
+ *
+ * ── QUÉ HACE ─────────────────────────────────────────────────────────────────────────────────────────────────────
+ * Lee el corpus y le pregunta a los dos frenos por cada comando distinto. Cada freno se da de una de dos formas:
+ *   module:<archivo.js>  un módulo que exporta `decide(command, { cwd })` (puede ser asíncrona) y, si quiere, `name`.
+ *                        Devuelve 'pasa', 'pregunta' o 'frena' (o allow, ask, deny), o `{ verdict, rule }`. Es la forma
+ *                        de comparar el lector de hoy con el nuevo adentro de un mismo freno.
+ *   hook:<guion>         el guion de un freno de consola que sólo decide (los que consulta why-blocked.js check): recibe
+ *                        el evento que la herramienta le pasa antes de un comando, como al correr de verdad. Corre en una
+ *                        casa de juguete (una carpeta temporal como HOME, sin las variables de la sesión) que se borra al
+ *                        terminar. Un gancho que además hace trabajo (correr controles al commitear, exportar memoria) no
+ *                        se acepta: al ver un commit lo ejecutaría.
+ * Informa tres grupos: el nuevo frena donde el de hoy no; el nuevo deja pasar donde el de hoy frenaba; los dos igual.
+ * «Pregunta» cuenta entre «pasa» y «frena». Si uno de los dos no pudo decidir (un error, un plazo vencido), el comando
+ * va aparte: no se lo cuenta como igual. Cada diferencia sale con su comando, tapado lo que parezca un secreto (los
+ * valores de los secretos de esta máquina, las claves con forma de proveedor, lo que sigue a un nombre de credencial,
+ * el usuario y la clave de una dirección).
+ *
+ * 🔴 NO EJECUTA NINGÚN COMANDO DEL CORPUS. Sólo pregunta a los frenos qué harían.
+ *
+ * Uso:
+ *   node scripts/tools/command-replay.js --old <freno> --new <freno> [--corpus <archivo>] [--show N|all] [--limit N]
+ *                                        [--jobs N] [--timeout S] [--json]
+ *     --corpus  el corpus (por omisión, el que deja command-corpus.js en la carpeta del estado)
+ *     --show    cuántos comandos mostrar por grupo (20 por omisión; all, todos)
+ *     --limit   repetir sólo los primeros N comandos del corpus (para una prueba rápida)
+ *     --jobs    cuántos guiones de freno a la vez (4 por omisión; sólo con hook:)
+ *     --timeout cuántos segundos espera la respuesta de un freno a un comando (20 por omisión); vencido, «sin decidir»
+ * Un freno que se rompe (sale con otro código que 0 o 2 sin decidir) o que no contesta a tiempo va a «sin decidir»: una
+ * comparación que no comparó no sale verde. El freno de publicación, en hook:, mira los remotos reales de cada empuje
+ * del corpus (no empuja nada): es lento.
+ * Salida: 0 deciden igual en todo · 1 hay diferencias o comandos sin decidir · 2 no pude (uso, corpus vacío, freno).
+ * Red: scripts/tests/command-replay.test.js.
+ */
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+
+const ROOT = path.join(__dirname, '..', '..');
+const CORPUS = require(path.join(ROOT, 'scripts', 'tools', 'command-corpus.js'));
+const WHY = require(path.join(ROOT, 'scripts', 'tools', 'why-blocked.js'));
+const KS = require(path.join(ROOT, 'scripts', 'lib', 'known-secrets.js'));
+const { redactShapes } = require(path.join(ROOT, 'scripts', 'lib', 'provider-secret-shapes.js'));
+
+const DECIDE_TIMEOUT_MS = 20000;
+const OUTPUT_MAX = 256 * 1024;
+const DEFAULT_SHOW = 20;
+const DEFAULT_JOBS = 4;
+const COMMAND_MAX = 300;
+const HIDDEN = KS.COVERED;
+const RANK = { pasa: 0, pregunta: 1, frena: 2 };
+const SYNONYMS = { allow: 'pasa', ask: 'pregunta', deny: 'frena', block: 'frena' };
+
+function usage(msg) {
+  if (msg) process.stderr.write(`command-replay.js: ${msg}\n`);
+  process.stderr.write('uso: command-replay.js --old <module:archivo.js|hook:guion> --new <module:…|hook:…> [--corpus <archivo>] [--show N|all] [--limit N] [--jobs N] [--timeout S] [--json]\n');
+  return 2;
+}
+
+function parseArgs(argv) {
+  const o = {};
+  const withValue = ['--old', '--new', '--corpus', '--show', '--limit', '--jobs', '--timeout'];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (withValue.includes(a)) {
+      if (i + 1 >= argv.length) return { error: `${a} necesita un valor` };
+      o[a.slice(2)] = argv[++i];
+    } else if (a === '--json') o.json = true;
+    else if (a === '--help' || a === '-h') o.help = true;
+    else return { error: `no entiendo «${a}»` };
+  }
+  return o;
+}
+
+// ── tapar secretos ────────────────────────────────────────────────────────────────────────────────────────────────
+
+// los nombres que anuncian una credencial, al final del nombre: `DB_PASS`, `AZURE_PAT`, `client_secret`, `Cookie`…
+const CREDENTIAL_NAMES = '(?:[A-Za-z_][\\w-]*?)?(?:token|password|passwd|pass|pwd|secret|pat|apikey|api_key|api-key|key|sig|signature|credentials?|cookie|authorization|auth)';
+// lo que sigue a un nombre de credencial: `PASSWORD=…`, `export AZURE_PAT=…`, `"token": "…"`, `Cookie: session=…`
+const NAMED = new RegExp(`(["']?)\\b(${CREDENTIAL_NAMES})\\1(\\s*[=:]\\s*)('[^']*'|"[^"]*"|[^\\s&'";|]+)`, 'gi');
+// lo mismo adentro de un JSON con las comillas escapadas: `-d "{\"password\":\"…\"}"`
+const NAMED_ESCAPED = new RegExp(`(\\\\["'])(${CREDENTIAL_NAMES})\\1(\\s*:\\s*)(\\\\["'])(?:(?!\\4).)*\\4`, 'gi');
+// un parámetro de una dirección que es una clave de un solo uso: `?code=…`
+const URL_CODE = /([?&](?:code|state)=)[^\s&'"#]+/gi;
+// una opción que lleva la clave como valor: `--password x`, `--token=x`, y la `-P` de sqlcmd
+const FLAG = /(\s--(?:password|passwd|pass|token|secret|api-key|apikey|pat|client-secret)(?:=|\s+)|\s-P\s*)('[^']*'|"[^"]*"|[^\s;|&]+)/gi;
+// usuario y clave de curl: `-u admin:clave`, `--user=admin:clave` (el usuario queda)
+const USER_FLAG = /(\s(?:-u|--user)(?:=|\s+))(['"]?)([^\s:'"]+):([^\s'"]+)\2/g;
+// lo que hay antes de la arroba en una dirección: `usuario:clave@` o un permiso solo (`https://<permiso>@servidor`)
+const URL_USER = /(:\/\/)[^\s/@'"]+@/g;
+// una tira larga con letras Y números que no es parte de una ruta: un permiso suelto
+const LONG_RUN = /(?<![/.\w+-])(?=[A-Za-z0-9_+-]*\d)(?=[A-Za-z0-9_+-]*[A-Za-z])[A-Za-z0-9_+-]{32,}={0,2}(?![/.\w+=-])/g;
+// base64 con barras: 40 o más, con un `+` adentro o un `=` al final (una ruta no los tiene), que no empieza con barra
+const BASE64 = /(?<![\w/+.=-])(?=[A-Za-z0-9+/]*\d)(?=[A-Za-z0-9+/]*[A-Za-z])[A-Za-z0-9+][A-Za-z0-9+/]{39,}={0,2}(?![\w/+=.-])/g;
+// la huella de un commit o de un archivo (sha1, sha256): no es un secreto, y sirve para leer el comando
+const HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+const coverValue = (value) => (/^["']/.test(value) ? value[0] + HIDDEN + value[0] : HIDDEN);
+
+/** El texto con lo que parezca un secreto tapado. `known` son los secretos de esta máquina (known-secrets.js). */
+function maskSecrets(text, known = []) {
+  let t = String(text == null ? '' : text);
+  if (known.length) t = KS.coverIn(t, known).value;
+  t = t
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, HIDDEN)
+    .replace(URL_USER, `$1${HIDDEN}@`)
+    .replace(USER_FLAG, `$1$2$3:${HIDDEN}$2`)
+    .replace(/\b(Bearer|Basic)\s+[^\s'"]+/gi, `$1 ${HIDDEN}`)
+    .replace(/\beyJ[\w-]*\.[\w-]*\.[\w-]*/g, HIDDEN)
+    .replace(NAMED_ESCAPED, (m, q, name, sep, vq) => `${q}${name}${q}${sep}${vq}${HIDDEN}${vq}`)
+    .replace(NAMED, (m, q, name, sep, value) => (value.includes(HIDDEN) ? m : `${q}${name}${q}${sep}${coverValue(value)}`))
+    .replace(URL_CODE, `$1${HIDDEN}`)
+    .replace(FLAG, (m, flag, value) => (value.includes(HIDDEN) ? m : `${flag}${coverValue(value)}`))
+    .replace(LONG_RUN, (m) => (HASH.test(m) ? m : HIDDEN))
+    .replace(BASE64, (m) => (/\+|=$/.test(m) ? HIDDEN : m));
+  return redactShapes(t);
+}
+
+/** Un comando en una línea, tapado y cortado. */
+function shown(command, known) {
+  const t = maskSecrets(String(command).replace(/\s+/g, ' ').trim(), known);
+  return t.length > COMMAND_MAX ? `${t.slice(0, COMMAND_MAX - 1)}…` : t;
+}
+
+// ── los frenos ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** `{ verdict, rule }` de lo que devolvió un `decide`; `verdict: 'no-pude'` si no se entiende. */
+function normalize(answer) {
+  const raw = answer && typeof answer === 'object' ? answer.verdict : answer;
+  const v = SYNONYMS[String(raw)] || String(raw);
+  if (!(v in RANK)) return { verdict: 'no-pude', rule: null, problem: `respuesta que no entiendo: ${String(raw).slice(0, 40)}` };
+  return { verdict: v, rule: answer && typeof answer === 'object' && answer.rule ? String(answer.rule) : null };
+}
+
+/** El ambiente de la casa de juguete: nada de la sesión salvo el PATH y el idioma. */
+function toyEnv(home, env = process.env) {
+  const out = { PATH: env.PATH || '', HOME: home, TMPDIR: home, LANG: env.LANG || 'en_US.UTF-8' };
+  if (process.platform === 'win32') {
+    for (const k of ['SystemRoot', 'ComSpec', 'PATHEXT', 'windir']) if (env[k]) out[k] = env[k];
+    Object.assign(out, { USERPROFILE: home, APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'), TEMP: home, TMP: home });
+  }
+  return out;
+}
+
+/**
+ * Corre el guion de un freno con el evento por la entrada; `{ status, stdout, stderr, error }` como spawnSync. Corre en
+ * su propio grupo de procesos: al vencer el plazo se corta el grupo entero, no sólo el intérprete (un `sleep` o un `git`
+ * hijo que quedara vivo dejaría la herramienta esperando). La salida se guarda hasta un tope.
+ */
+function runHook(script, payload, cwd, env, timeoutMs) {
+  return new Promise((resolve) => {
+    const interpreter = script.endsWith('.sh') ? 'bash' : process.execPath;
+    const ownGroup = process.platform !== 'win32';
+    let child;
+    try { child = spawn(interpreter, [script], { cwd, env, detached: ownGroup, windowsHide: true }); } catch (error) { resolve({ status: null, stdout: '', stderr: '', error }); return; }
+    let stdout = '';
+    let stderr = '';
+    let done = false;
+    const keep = (acc, d) => (acc.length >= OUTPUT_MAX ? acc : acc + String(d).slice(0, OUTPUT_MAX - acc.length));
+    const finish = (r) => { if (!done) { done = true; clearTimeout(timer); resolve(r); } };
+    const timer = setTimeout(() => {
+      try { if (ownGroup) process.kill(-child.pid, 'SIGKILL'); else child.kill('SIGKILL'); } catch { /* ya terminó */ }
+      for (const s of [child.stdin, child.stdout, child.stderr]) { try { s.destroy(); } catch { /* cerrado */ } }
+      finish({ status: null, stdout, stderr, error: null, timedOut: true });
+    }, timeoutMs);
+    child.stdout.on('data', (d) => { stdout = keep(stdout, d); });
+    child.stderr.on('data', (d) => { stderr = keep(stderr, d); });
+    child.on('error', (error) => finish({ status: null, stdout, stderr, error }));
+    child.on('close', (status) => finish({ status, stdout, stderr, error: null }));
+    child.stdin.on('error', () => { /* el freno no leyó la entrada entera */ });
+    child.stdin.end(payload);
+  });
+}
+
+/** La respuesta de un guion de freno. Uno que sale con otro código que 0 o 2 sin decir nada se rompió: no «pasa». */
+function hookVerdict(r) {
+  if (r.timedOut) return { verdict: 'no-pude', rule: null, problem: 'no terminó a tiempo' };
+  const v = WHY.verdictOf(r);
+  if (v.verdict === 'no-pude') return { verdict: 'no-pude', rule: null, problem: v.message };
+  if (v.verdict === 'pasa' && r.status !== 0) return { verdict: 'no-pude', rule: null, problem: `el guion salió con ${r.status}: ${String(r.stderr || '').trim().split('\n')[0].slice(0, 120)}` };
+  return { verdict: v.verdict, rule: v.verdict === 'pasa' ? null : WHY.ruleOf(v.message) };
+}
+
+/** La promesa, o «no pude» si no contesta en el plazo. */
+function withTimeout(promise, timeoutMs) {
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve({ verdict: 'no-pude', rule: null, problem: 'no contestó a tiempo' }), timeoutMs); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Un freno de la línea de comandos: `{ name, decide(entry) → Promise<{ verdict, rule, problem? }>, close() }`.
+ * Tira con un motivo en castellano si no se puede usar.
+ */
+function loadDecider(spec, { env = process.env, timeoutMs = DECIDE_TIMEOUT_MS } = {}) {
+  const m = /^(module|hook):(.+)$/.exec(String(spec || ''));
+  if (!m) throw new Error(`«${spec}» no es un freno: va module:<archivo.js> o hook:<guion>`);
+  const file = path.resolve(m[2]);
+  if (!fs.existsSync(file)) throw new Error(`no existe ${file}`);
+  if (m[1] === 'module') {
+    let mod;
+    try { mod = require(file); } catch (e) { throw new Error(`no pude cargar ${file} (${e.code || e.message})`); }
+    if (!mod || typeof mod.decide !== 'function') throw new Error(`${file} no exporta decide(command, { cwd })`);
+    return {
+      name: typeof mod.name === 'string' && mod.name ? mod.name : path.basename(file),
+      async decide(entry) {
+        const asked = (async () => normalize(await mod.decide(entry.command, { cwd: entry.cwd })))()
+          .catch((e) => ({ verdict: 'no-pude', rule: null, problem: `falló: ${String(e && e.message).slice(0, 120)}` }));
+        return withTimeout(asked, timeoutMs);
+      },
+      close() {},
+    };
+  }
+  const base = path.basename(file);
+  if (!WHY.DECIDERS[base]) {
+    throw new Error(`${base} no es un freno que sólo decide (${Object.keys(WHY.DECIDERS).join(', ')}): repetirlo podría ejecutar trabajo. Para otro freno, escribí un module: con su decide`);
+  }
+  const toy = fs.mkdtempSync(path.join(os.tmpdir(), 'command-replay-'));
+  const toyRun = toyEnv(toy, env);
+  return {
+    name: `${WHY.DECIDERS[base]} (${file})`,
+    async decide(entry) {
+      let cwd = toy;
+      try { if (entry.cwd && fs.statSync(entry.cwd).isDirectory()) cwd = entry.cwd; } catch { /* la carpeta ya no existe */ }
+      const payload = JSON.stringify({
+        session_id: 'command-replay', transcript_path: '', cwd, hook_event_name: 'PreToolUse', permission_mode: 'default',
+        tool_name: 'Bash', tool_input: { command: entry.command, description: 'repetición de command-replay.js: no se corre' },
+      });
+      return hookVerdict(await runHook(file, payload, cwd, toyRun, timeoutMs));
+    },
+    close() { try { fs.rmSync(toy, { recursive: true, force: true }); } catch { /* temporal */ } },
+  };
+}
+
+async function pool(items, jobs, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  const worker = async () => { while (next < items.length) { const k = next++; out[k] = await fn(items[k]); } };
+  const workers = [];
+  for (let i = Math.max(1, Math.min(jobs, items.length)); i > 0; i--) workers.push(worker());
+  await Promise.all(workers);
+  return out;
+}
+
+// ── la comparación ────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Los tres grupos y los que no se pudieron decidir. Cada comando con sus dos respuestas. */
+async function replay(entries, oldDecider, newDecider, { jobs = DEFAULT_JOBS } = {}) {
+  const results = await pool(entries, jobs, async (e) => {
+    const [before, after] = await Promise.all([oldDecider.decide(e), newDecider.decide(e)]);
+    return { entry: e, before, after };
+  });
+  const groups = { stricter: [], looser: [], same: 0, failed: [] };
+  for (const r of results) {
+    if (r.before.verdict === 'no-pude' || r.after.verdict === 'no-pude') groups.failed.push(r);
+    else if (RANK[r.after.verdict] > RANK[r.before.verdict]) groups.stricter.push(r);
+    else if (RANK[r.after.verdict] < RANK[r.before.verdict]) groups.looser.push(r);
+    else groups.same += 1;
+  }
+  // primero los que más se repitieron: son los que más se notan
+  for (const g of [groups.stricter, groups.looser, groups.failed]) g.sort((a, b) => b.entry.count - a.entry.count);
+  return groups;
+}
+
+// el motivo de un «no pude» puede traer el comando crudo (un lector que dice qué no entendió): va tapado como el comando
+const side = (d, known) => ({ verdict: d.verdict, rule: d.rule || null, ...(d.problem ? { problem: maskSecrets(d.problem, known) } : {}) });
+
+function report(groups, { corpus, oldName, newName, total, requests, show, known }) {
+  const item = (r) => ({ command: shown(r.entry.command, known), cwd: maskSecrets(r.entry.cwd, known), count: r.entry.count, old: side(r.before, known), new: side(r.after, known) });
+  return {
+    corpus, old: oldName, new: newName, commands: total, requests,
+    stricter: groups.stricter.map(item), looser: groups.looser.map(item), same: groups.same, failed: groups.failed.map(item),
+    show,
+  };
+}
+
+function text(r) {
+  const L = [`Repetición de ${r.commands} comando(s) distinto(s) del corpus (${r.requests} pedido(s) en total). No se ejecutó ninguno.`,
+    `Freno de hoy: ${r.old}`, `Freno nuevo: ${r.new}`, '',
+    `· El nuevo frena donde el de hoy no: ${r.stricter.length}`,
+    `· El nuevo deja pasar donde el de hoy frenaba: ${r.looser.length}`,
+    `· Los dos igual: ${r.same}`];
+  if (r.failed.length) L.push(`· Sin decidir (uno de los dos falló; no cuentan como iguales): ${r.failed.length}`);
+  const block = (title, list) => {
+    if (!list.length) return;
+    L.push('', `${title} (${list.length}):`);
+    const cut = r.show === Infinity ? list : list.slice(0, r.show);
+    for (const x of cut) {
+      const rule = (d) => `${d.verdict}${d.rule ? ` [${d.rule}]` : ''}${d.problem ? ` (${d.problem})` : ''}`;
+      L.push(`  · ${rule(x.old)} → ${rule(x.new)}${x.count > 1 ? ` · ${x.count} veces` : ''}`, `    ${x.command}`);
+    }
+    if (cut.length < list.length) L.push(`  … y ${list.length - cut.length} más (--show all para verlos todos).`);
+  };
+  block('El nuevo frena donde el de hoy no', r.stricter);
+  block('El nuevo deja pasar donde el de hoy frenaba', r.looser);
+  block('Sin decidir', r.failed);
+  L.push('', r.stricter.length || r.looser.length || r.failed.length
+    ? 'Los comandos van tapados donde parecía haber un secreto. Cada diferencia es para mirar: puede ser un arreglo (una falla vieja que el nuevo acierta) o una regresión.'
+    : 'Deciden igual en todo el corpus.');
+  return `${L.join('\n')}\n`;
+}
+
+async function main(argv, { env = process.env, home = os.homedir(), out = process.stdout } = {}) {
+  const o = parseArgs(argv);
+  if (o.error) return usage(o.error);
+  if (o.help) { usage(); return 0; }
+  if (!o.old || !o.new) return usage('faltan los dos frenos: --old y --new');
+  let show = DEFAULT_SHOW;
+  if (o.show !== undefined) {
+    show = o.show === 'all' ? Infinity : Number(o.show);
+    if (show !== Infinity && (!Number.isInteger(show) || show < 0)) return usage('--show va con un número entero o all');
+  }
+  const limit = o.limit === undefined ? Infinity : Number(o.limit);
+  if (limit !== Infinity && (!Number.isInteger(limit) || limit < 1)) return usage('--limit va con un número entero mayor que 0');
+  const jobs = o.jobs === undefined ? DEFAULT_JOBS : Number(o.jobs);
+  if (!Number.isInteger(jobs) || jobs < 1) return usage('--jobs va con un número entero mayor que 0');
+  const timeoutMs = o.timeout === undefined ? DECIDE_TIMEOUT_MS : Number(o.timeout) * 1000;
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return usage('--timeout va con un número de segundos mayor que 0');
+  const corpus = path.resolve(o.corpus || CORPUS.defaultOut(home));
+  let entries;
+  try { entries = CORPUS.readCorpus(corpus); } catch (e) {
+    process.stderr.write(`command-replay.js: no pude leer el corpus ${corpus} (${e.code || e.message}). Sacalo con command-corpus.js.\n`);
+    return 2;
+  }
+  if (limit !== Infinity) entries = entries.slice(0, limit);
+  if (!entries.length) {
+    process.stderr.write(`command-replay.js: el corpus ${corpus} está vacío: no hay nada que comparar. Sacalo de nuevo con command-corpus.js (¿el período era el correcto?).\n`);
+    return 2;
+  }
+  const deciders = [];
+  try {
+    for (const spec of [o.old, o.new]) deciders.push(loadDecider(spec, { env, timeoutMs }));
+  } catch (e) {
+    for (const d of deciders) d.close();
+    process.stderr.write(`command-replay.js: ${e.message}\n`);
+    return 2;
+  }
+  let groups;
+  try { groups = await replay(entries, deciders[0], deciders[1], { jobs }); } finally { for (const d of deciders) d.close(); }
+  let known = [];
+  try { known = KS.readKnownSecrets({ home, env }).secrets; } catch { /* sin los de la máquina: quedan las formas */ }
+  const r = report(groups, { corpus, oldName: deciders[0].name, newName: deciders[1].name, total: entries.length, requests: entries.reduce((s, e) => s + e.count, 0), show, known });
+  out.write(o.json ? `${JSON.stringify({ ...r, show: undefined }, null, 2)}\n` : text(r));
+  return r.stricter.length || r.looser.length || r.failed.length ? 1 : 0;
+}
+
+module.exports = { maskSecrets, normalize, loadDecider, replay, main };
+
+if (require.main === module) {
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => {
+    process.stderr.write(`command-replay.js: no pude (${e && (e.code || e.message)})\n`);
+    process.exitCode = 2;
+  });
+}

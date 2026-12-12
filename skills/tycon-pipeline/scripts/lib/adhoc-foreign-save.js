@@ -102,8 +102,57 @@ function servidorYRuta(u) {
   return { host: m[1], ruta: m[2] };
 }
 
-/** ¿La URL es un repo de esta máquina? Al empujarle, sus hooks del lado que recibe corren acá. */
-const esRutaLocal = (url) => !servidorYRuta(String(url || '').trim());
+/**
+ * Una dirección IPv4 como la lee el sistema (inet_aton): de 1 a 4 partes, cada una en decimal, octal (con 0 delante) o
+ * hexadecimal (con 0x). El número de 32 bits, o null si no es una dirección.
+ */
+function ipv4(h) {
+  const partes = String(h).split('.');
+  if (partes.length < 1 || partes.length > 4) return null;
+  const nums = [];
+  for (const p of partes) {
+    let n;
+    if (/^0x[0-9a-f]*$/.test(p)) n = parseInt(p.slice(2) || '0', 16);
+    else if (/^0[0-7]*$/.test(p)) n = parseInt(p, 8);
+    else if (/^[1-9]\d*$/.test(p)) n = parseInt(p, 10);
+    else return null;
+    nums.push(n);
+  }
+  const ult = nums.pop();
+  if (nums.some((n) => n > 255) || ult >= 2 ** (8 * (4 - nums.length))) return null;
+  return (nums.reduce((a, n, i) => a + n * 2 ** (8 * (3 - i)), 0) + ult) >>> 0;
+}
+
+// los nombres de esta máquina que no son una ruta: los del bucle local y el comodín (T-985)
+const NOMBRES_DE_ESTA_MAQUINA = new Set(['localhost', 'localhost.localdomain', 'ip6-localhost', 'ip6-loopback', '0', '0.0.0.0', '::1', '[::1]']);
+/**
+ * ¿El servidor es esta máquina? Sus nombres del bucle local (`127.x`, también abreviado como `127.1`, y en número
+ * decimal u hexadecimal), el comodín, y el nombre del equipo (entero, corto o con `.local`). Un número solo como servidor
+ * se toma por esta máquina: cerrar en falla.
+ */
+function esEstaMaquina(host) {
+  const h = String(host || '').toLowerCase().replace(/\.$/, '');
+  // entre corchetes (IPv6), o lo que la forma scp corta en el corchete: cerrar en falla
+  if (NOMBRES_DE_ESTA_MAQUINA.has(h) || h.startsWith('[') || h.endsWith('.localhost')) return true;
+  // un número solo, o con partes en octal o hexadecimal, como servidor: cerrar en falla (también uno de más de 32 bits)
+  if (/^(\d+|0x[0-9a-f]+)$/.test(h)) return true;
+  const ip = ipv4(h);
+  if (ip !== null && (ip === 0 || ip >>> 24 === 127)) return true;
+  // las direcciones de esta máquina en sus redes, comparadas como número (192.168.1.05 y 0xc0.168.1.5 son la misma)
+  try {
+    const propias = Object.values(require('os').networkInterfaces()).flat().filter(Boolean).map((i) => String(i.address).toLowerCase());
+    if (propias.includes(h) || propias.includes(h.replace(/^\[|\]$/g, ''))) return true;
+    if (ip !== null && propias.some((a) => ipv4(a) === ip)) return true;
+  } catch (_) { /* sin la lista, sigue por el nombre */ }
+  let yo = '';
+  try { yo = require('os').hostname().toLowerCase().replace(/\.$/, ''); } catch (_) { yo = ''; }
+  if (!yo) return false;
+  const corto = yo.split('.')[0];
+  return h === yo || h === corto || h === `${corto}.local`;
+}
+
+/** ¿La URL es un repo de esta máquina (una ruta, o un servidor que es esta máquina)? Al empujarle, sus hooks del lado que recibe corren acá. */
+const esRutaLocal = (url) => { const s = servidorYRuta(String(url || '').trim()); return !s || esEstaMaquina(s.host); };
 
 /**
  * Azure DevOps nombra el mismo repo de varias formas: la https (`dev.azure.com/org/proy/_git/repo`), la vieja
@@ -145,8 +194,86 @@ function urlsDelCarril(repos) {
   return out;
 }
 
-/** Los hooks que corren al guardar en el repo: `{ hooks: [{ nombre, huella }], motivo }`. */
-function hooksDelRepo(repo) {
+// los hooks que instala install-tycon-hooks.sh en la carpeta de la máquina, y el guion del arnés de que es copia cada uno
+const FUENTES_DE_HOOKS = { 'pre-commit': 'git-pre-commit-global.sh', 'post-commit': 'git-post-commit-global.sh',
+  'prepare-commit-msg': 'git-prepare-commit-msg-global.sh', 'pre-push': 'git-pre-push-global.sh' };
+const HOOKS_DEL_ARNES = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'hooks');
+// los hooks que corre cada guardado: el del arnés corre antes su `.local` (el que la persona tenía), que nadie verifica
+const CORREN_AL = { commit: ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit'], push: ['pre-push'] };
+
+/**
+ * La carpeta de hooks de la configuración de la máquina pasa sólo si es la que instala install-tycon-hooks.sh (la de
+ * la casa, o la de TYCON_GIT_HOOKS_DIR) y cada hook es, byte a byte, la copia del guion del arnés (T-985): con dos
+ * comandos (poner otra carpeta global, o escribir en ésta un hook que falte) un hook correría al guardar en otro proyecto
+ * y podría guardar en la rama del carril. Tampoco pasa con el `.local` de un hook que este guardado corre. El motivo, o null.
+ */
+function motivoDeLaCarpetaDeLaMaquina(dir, { home = require('os').homedir(), subs = [] } = {}) {
+  const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
+  const instaladas = [path.join(home, '.git-hooks'), process.env.TYCON_GIT_HOOKS_DIR].filter(Boolean).map(real);
+  if (!instaladas.includes(real(dir))) return `la carpeta de hooks de la máquina (${dir}) no es la que instala el arnés`;
+  let nombres = [];
+  try { nombres = fs.readdirSync(dir).sort(); } catch (e) { return `no pude leer los hooks de ${dir} (${e.code || e.message})`; }
+  // los nombres sin mirar mayúsculas: en un disco que no las distingue, git y el hook encuentran igual `Pre-Commit`
+  for (const f of nombres) {
+    const p = path.join(dir, f);
+    const k = f.toLowerCase();
+    if (!HOOKS.has(k)) continue;
+    let st;
+    try { st = fs.statSync(p); } catch (e) { return `no pude leer el hook ${f} de ${dir} (${e.code || e.message})`; }
+    if (!st.isFile() || (process.platform !== 'win32' && !(st.mode & 0o111))) continue;
+    if (!FUENTES_DE_HOOKS[k]) return `un hook que no instala el arnés (${f}) en la carpeta de la máquina`;
+    let igual = false;
+    try { igual = fs.readFileSync(p).equals(fs.readFileSync(path.join(HOOKS_DEL_ARNES, FUENTES_DE_HOOKS[k]))); } catch (_) { igual = false; }
+    if (!igual) return `el hook ${f} no es el que instala el arnés (reinstalá los hooks: install-tycon-hooks.sh)`;
+  }
+  const corren = new Set(subs.flatMap((s) => CORREN_AL[s] || []));
+  const local = nombres.find((f) => [...corren].some((h) => f.toLowerCase() === `${h}.local`));
+  if (local) return `el hook ${local} de la carpeta de la máquina corre al guardar y no es del arnés`;
+  // places.sh lo cargan los hooks del arnés con `.`: sólo su forma, la que escribe el instalador (comentarios y la carpeta
+  // entre comillas simples, sin nada que se expanda)
+  // todos los que se llamen así sin mirar mayúsculas (en un disco que las distingue, el hook carga el exacto). El valor
+  // también: el hook toma el último tramo de la carpeta y busca el arnés en la casa con ese nombre
+  for (const places of nombres.filter((f) => f.toLowerCase() === 'places.sh')) {
+    let t;
+    try { t = fs.readFileSync(path.join(dir, places), 'utf8'); } catch (e) { return `no pude leer ${places} de la carpeta de la máquina (${e.code || e.message})`; }
+    const lineas = t.split('\n');
+    const forma = lineas.every((l) => l === '' || /^#[^\r]*$/.test(l) || /^TYCON_P_CLAUDE_DIR='(?:[^'\n]|'\\'')*'$/.test(l));
+    if (!forma) return `${places} de la carpeta de la máquina no tiene la forma que escribe el instalador: los hooks del arnés lo cargan`;
+    let esperado = null;
+    try { esperado = require('./state-dir.js').claudeDirName(); } catch (_) { esperado = null; }
+    const valores = lineas.filter((l) => l.startsWith('TYCON_P_CLAUDE_DIR=')).map((l) => l.slice('TYCON_P_CLAUDE_DIR='.length).replace(/'\\''/g, "'").replace(/^'|'$/g, ''));
+    // el último tramo como lo corta el hook (`${TYCON_P_CLAUDE_DIR##*/}`): sólo por «/»
+    if (!esperado || valores.some((v) => v.slice(v.lastIndexOf('/') + 1) !== esperado)) {
+      return `${places} de la carpeta de la máquina nombra otra carpeta que la de Claude Code (${esperado || 'sin saber cuál'}): los hooks del arnés buscan ahí el arnés`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Lo que corren además los hooks del arnés en el repo que guarda: su `.git/hooks/<hook>` y su `.githooks/<hook>`. Los de
+ * `.git/hooks` no se ofrecen (no se versionan); los de `.githooks`, sólo versionados y sin cambios contra HEAD, y entran
+ * en la lista. `{ hooks }` o `{ motivo }`.
+ */
+function hooksDelRepoQueCorreElArnes(repo) {
+  const comun = git(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']).salida.trim();
+  const dir = path.join(comun, 'hooks');
+  let hay = [];
+  try { hay = fs.readdirSync(dir).filter((f) => !f.toLowerCase().endsWith('.sample')); } catch (e) {
+    if (e.code !== 'ENOENT') return { motivo: `no pude leer los hooks de ${dir} (${e.code || e.message})` };
+  }
+  if (hay.length) return { motivo: `un hook que no es del repo (${path.join(dir, hay[0])}), y el del arnés lo corre` };
+  const rel = '.githooks';
+  if (!fs.existsSync(path.join(repo, rel))) return { hooks: [] };
+  if (!git(repo, ['ls-files', '-z', '--', rel]).salida) return { motivo: `${rel} no está versionada, y los hooks del arnés corren lo que tiene` };
+  if (git(repo, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored=matching', '--', rel]).salida) {
+    return { motivo: `los hooks de ${rel} tienen cambios o archivos nuevos contra HEAD, y los hooks del arnés los corren` };
+  }
+  return { hooks: hooksDe(path.join(repo, rel)).map((h) => ({ ...h, nombre: `${rel}/${h.nombre}` })) };
+}
+
+/** Los hooks que corren al guardar en el repo: `{ hooks: [{ nombre, huella }], motivo }`. `home` y `subs`: los de `motivoDeLaCarpetaDeLaMaquina`. */
+function hooksDelRepo(repo, { home, subs } = {}) {
   const hp = git(repo, ['config', '--get', 'core.hooksPath'], { sale: [0, 1] });
   if (hp.codigo === 1) {
     const dir = git(repo, ['rev-parse', '--path-format=absolute', '--git-path', 'hooks']).salida.trim();
@@ -163,7 +290,13 @@ function hooksDelRepo(repo) {
   // la carpeta de hooks de la configuración de la máquina (la que instala el arnés en cada una): como el resto de esa
   // configuración (decisión 7 bis), se muestra y su contenido entra en la huella
   const alcance = git(repo, ['config', '--show-scope', '--get', 'core.hooksPath'], { sale: [0, 1] }).salida.split('\t')[0].trim();
-  if (DE_LA_MAQUINA.has(alcance)) return { hooks: hooksDe(dir), carpeta: `${valor}, de la configuración de la máquina` };
+  if (DE_LA_MAQUINA.has(alcance)) {
+    const motivo = motivoDeLaCarpetaDeLaMaquina(dir, { home, subs });
+    if (motivo) return { motivo };
+    const delRepo = hooksDelRepoQueCorreElArnes(repo);
+    if (delRepo.motivo) return { motivo: delRepo.motivo };
+    return { hooks: [...hooksDe(dir), ...delRepo.hooks], carpeta: `${valor}, de la configuración de la máquina` };
+  }
   const rel = path.relative(repo, dir);
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return { motivo: `core.hooksPath apunta afuera del repo (${valor})` };
   if (!git(repo, ['ls-files', '-z', '--', rel]).salida) return { motivo: `core.hooksPath apunta a una carpeta que el repo no versiona (${rel})` };
@@ -181,7 +314,8 @@ function hooksDe(dir) {
   try { nombres = fs.readdirSync(dir).sort(); } catch (e) { if (e.code !== 'ENOENT') throw new Error(`no pude leer los hooks de ${dir} (${e.code || e.message})`); }
   for (const f of nombres) {
     const p = path.join(dir, f);
-    if (!HOOKS.has(f) || !fs.statSync(p).isFile()) continue;
+    // sin mirar mayúsculas: en un disco que no las distingue, git corre igual `Pre-Commit`
+    if (!HOOKS.has(f.toLowerCase()) || !fs.statSync(p).isFile()) continue;
     if (process.platform !== 'win32' && !(fs.statSync(p).mode & 0o111)) continue;
     hooks.push({ nombre: f, huella: sha(fs.readFileSync(p)) });
   }
@@ -394,8 +528,8 @@ function nombresDelEstado(z) {
  * El pedido de este guardado, con su huella: el comando, la carpeta real, el repo, la rama, el `HEAD`, el estado del repo,
  * los hooks y la configuración de la máquina que corre programas. `{ pedido }` o `{ motivo }` si no se ofrece.
  */
-function armarPedido({ command, cwd, repo, gits, escritos }) {
-  const hooks = hooksDelRepo(repo);
+function armarPedido({ command, cwd, repo, gits, escritos, home }) {
+  const hooks = hooksDelRepo(repo, { home, subs: (gits || []).map((g) => g.sub).filter(Boolean) });
   if (hooks.motivo) return { motivo: hooks.motivo };
   const conf = configuracionQueCorre(repo);
   if (conf.motivo) return { motivo: conf.motivo };
@@ -493,5 +627,5 @@ function textoDelPedido({ harness, motivoDelCarril, archivo, regla, pedido, mark
   ]).join('\n');
 }
 
-module.exports = { LARGO_MAXIMO, VIGENCIA_MS, normalizarUrl, urlsDelCarril, hooksDelRepo, configuracionQueCorre, motivoParaNoOfrecer, loQueGuarda,
+module.exports = { LARGO_MAXIMO, VIGENCIA_MS, esRutaLocal, esEstaMaquina, motivoDeLaCarpetaDeLaMaquina, normalizarUrl, urlsDelCarril, hooksDelRepo, configuracionQueCorre, motivoParaNoOfrecer, loQueGuarda,
   armarPedido, permisoPath, reclamarPermiso, borrarPermiso, lineasDe, textoDelPedido };

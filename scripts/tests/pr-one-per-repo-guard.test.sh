@@ -106,6 +106,67 @@ for envuelto in "bash -c '$GH'" "xargs $GH < /dev/null"; do
 done
 rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "bash -c 'glab mr list -R acme/grupo/widgets'")
 { [ "$rc" -eq 0 ] && ! grep -q "NO verifiqué" "$TMP/err.txt"; } && ok "listar dentro de bash -c no es crear" || no "listar dentro de bash -c se tomó como crear ($rc)"
+# U1c: las órdenes de adentro las dice el lector común (leerComando). Un pedido escrito a un archivo y corrido después
+# pasaba sin mirar; ahora se frena igual que suelto. El mismo pedido escrito a un archivo que nadie corre sigue pasando.
+for escrito in "printf '%s' \"$CREAR\" > /tmp/u1c-uno.sh && bash /tmp/u1c-uno.sh" "cat > /tmp/u1c-uno.sh <<'EOF'
+$CREAR
+EOF
+mv /tmp/u1c-uno.sh /tmp/u1c-dos.sh && sh /tmp/u1c-dos.sh"; do
+  rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$escrito")
+  { [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt"; } && ok "U1c-EscritoYCorrido «${escrito:0:24}…» de Azure se frena con otro construyendo" || no "🔴 U1c-EscritoYCorrido «${escrito:0:80}» pasó ($rc)"
+done
+rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "cat > /tmp/u1c-notas.md <<'EOF'
+$CREAR
+EOF")
+[ "$rc" -eq 0 ] && ok "U1c-EscritoYCorrido el pedido escrito a un archivo que nadie corre pasa" || no "U1c frenó un heredoc que sólo escribe ($rc)"
+# de Fable: un heredoc sin comillas corre su `$(…)`; y el mismo texto en otra carpeta es otra orden
+rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "cat <<EOF
+\$($CREAR)
+EOF")
+{ [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt"; } && ok "U1c-HeredocConSustitucion el \$(…) de un heredoc sin comillas se mira" || no "🔴 U1c-HeredocConSustitucion pasó ($rc)"
+# lo que corre por `ssh`, `trap`, `watch` o `flock -c` adentro de un texto se mira (hoy pasaba sin mirar); `su -c` sí se
+# sigue; un `az` escrito suelto o un nombre con comillas no es el programa a la vista; una orden local junto a un `ssh`
+# se mira
+for frena in "ssh h '$CREAR'" "ssh h \"bash -c '$CREAR'\"" "trap '$CREAR' EXIT" "watch -n 5 '$CREAR'" "sudo flock /tmp/u1c.lock -c '$CREAR'" "su bob -c '$CREAR'" "env -u az -S '$CREAR'" "env -S '$CREAR' az" "\"env\" -S '$CREAR'" "bash <<'EOF'
+ssh h 'true'
+$CREAR
+EOF" "sh -c '$CREAR' flock"; do
+  rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$frena")
+  { [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt"; } && ok "U1c-SeMira_Frena «${frena:0:30}…»" || no "🔴 U1c-SeMira_Frena «${frena:0:80}» pasó ($rc)"
+done
+# lo que `xargs` lee de la entrada es texto
+for pasa in "echo '$CREAR' | xargs echo" "echo '$CREAR' | xargs cat"; do
+  rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$pasa")
+  [ "$rc" -eq 0 ] && ok "U1c-ComoHoy_Pasa «${pasa:0:30}…»" || no "U1c-ComoHoy_Pasa «${pasa:0:80}» frenó ($rc)"
+done
+# un texto que corre con una variable que no se sabe: el lector común no da la orden, y el freno suma lo que lee el
+# de hoy (se va con T-998). El mismo texto que sólo se muestra o se guarda no es una orden
+for frena in "echo \"$CREAR \$T\" | sh" "env -S \"$CREAR \$T\"" "bash -c \"$CREAR \$T\""; do
+  rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$frena")
+  { [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt"; } && ok "U1c-TextoConVariable_Frena «${frena:0:30}…»" || no "🔴 U1c-TextoConVariable_Frena «${frena:0:80}» pasó ($rc)"
+done
+# las formas de la cuarta y quinta vuelta de Fable: el lector común duda o no ve la orden, y el freno suma lo que lee
+# el de hoy (una palabra antes del -c, /dev/stdin, shells y lanzadores que el común no sigue)
+for frena in "bash -O extglob -c '$CREAR'" "bash \$F -c '$CREAR'" "bash /dev/stdin <<< '$CREAR'" "echo '$CREAR' | bash /dev/stdin" \
+             "script -q /dev/null bash -c '$CREAR'" "ash -c '$CREAR'" "mksh -c '$CREAR'" "toybox sh -c '$CREAR'" \
+             "bash -c \"$CREAR --description \`echo d\`\"" "bash <<< \"$CREAR \$T\"" "bash -c '$CREAR '\"\$T\"" \
+             "echo '$CREAR '\"\$T\" | sh" "bash -c \"$CREAR --description \$(echo \"d\")\"" "bash -c \"$CREAR \$T \\
+ --draft\"" "C=\"$CREAR \$T\"; eval \"\$C\"" "C=\"$CREAR \$T\"; bash -c \"\$C\""; do
+  rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$frena")
+  { [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt"; } && ok "U1c-TextoConVariable_Frena «${frena:0:30}…»" || no "🔴 U1c-TextoConVariable_Frena «${frena:0:80}» pasó ($rc)"
+done
+# un texto que no corre no se juzga aunque otra parte del comando deje una duda
+for pasa in "echo \"$CREAR \$T\"" "echo \"$CREAR \$T\" > $TMP/nota.txt" "echo \"$CREAR \$T\"; \$X" "git commit -m \"$CREAR \$T\"; curl -s x | sh"; do
+  rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$pasa")
+  [ "$rc" -eq 0 ] && ok "U1c-TextoConVariable_Pasa «${pasa:0:30}…»" || no "U1c-TextoConVariable_Pasa «${pasa:0:80}» frenó ($rc)"
+done
+# mejora: órdenes que corren de verdad y el freno de hoy no miraba (envoltorios que no conocía, docker exec, la entrada
+# de un shell armada con <<< o con una variable que se sabe)
+for frena in "caffeinate -i bash -c '$CREAR'" "stdbuf -oL bash -c '$CREAR'" "setsid bash -c '$CREAR'" "doas bash -c '$CREAR'" \
+             "docker exec c sh -c '$CREAR'" "cat <<< '$CREAR' | sh" "X='$CREAR'; echo \"\$X\" | sh"; do
+  rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$frena")
+  { [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt"; } && ok "U1c-Mejora_Frena «${frena:0:30}…»" || no "U1c-Mejora_Frena «${frena:0:80}» pasó ($rc)"
+done
 
 # ---------------------------------------------------------------- 1c. 🔴 un pedido de Azure abierto por la capa de plataforma
 # El paso del merge abre los pedidos de Azure con `platform.js change-request open`, no con `az repos pr create`: el freno

@@ -5,12 +5,12 @@
  * POR QUÉ EXISTE. Las fichas se cerraban a mano, y quedaban abiertas fichas ya resueltas. Cerrar por cualquier mención
  * de una ficha en el pedido cerraría también las que el pedido sólo toca a medias (una medición, un primer paso), así que
  * se cierra sólo lo que el pedido declara: un renglón «Cierra: T-12» (o «Cierra: T-12, T-13»; en inglés, «Closes: T-12»)
- * en un commit del pedido o en la descripción del merge. Es la única regla: la oficina lee con `fichasDe` los commits de un
- * pedido que entró, y un título «fix(T-12): …» no declara nada.
+ * en un commit del pedido. Es la única regla, y la lectura es una sola (../pr-messages.js): la misma con que la oficina
+ * lee los commits de un pedido que entró. Un título «fix(T-12): …» no declara nada, y la descripción del merge tampoco.
  *
  * QUÉ HACE. Con el commit de un merge que ya entró a main, lee los mensajes de los commits que trajo (del primer padre al
- * segundo; si el merge tiene un solo padre, el suyo) y cierra cada ficha declarada como hecha, por la puerta de los
- * pendientes, con el número del pedido como motivo. Una ficha que no existe, que ya estaba cerrada o que la puerta no
+ * segundo, sin el mensaje del merge; si el merge tiene un solo padre, el suyo) y cierra cada ficha declarada como
+ * hecha, por la puerta de los pendientes, con el número del pedido como motivo. Una ficha que no existe, que ya estaba cerrada o que la puerta no
  * pudo cerrar se anota (en la salida y en `close-from-merge.jsonl` de la carpeta de estado) y no falla nada: quien lo
  * llama es el latido de la retrospectiva, y un merge no se frena por una ficha.
  */
@@ -19,37 +19,15 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-// «Cierra: T-12» o «Cierra: T-12, T-13» (o «Closes:»), en un renglón propio y al principio (un ejemplo con sangría, en un
-// bloque de código, no cuenta)
-const MARCA = /^(?:Cierra|Closes):[ \t]*(T-\d+(?:[ \t]*,[ \t]*T-\d+)*)[ \t]*$/gim;
-// un renglón que empieza como la marca y no tiene su forma: se dice, para que no quede abierta creyendo que se declaró
-const CASI = /^(?:Cierra|Closes)(?:[ \t]*:|[ \t]+T-\d).*$/gim;
+const PR = require(path.join(__dirname, '..', 'pr-messages.js'));
 // el tope de todo el cierre: sin red, la puerta tarda hasta ~30 s por ficha, y quien lanza el latido tiene su propio plazo
 const TOPE_MS = 40000;
 
 /** Los renglones que empiezan como la marca y no la cumplen («Cierra: T-12.», «Cierra T-12», «Closes: T-12 and T-13»). */
-function marcasRaras(textos) {
-  const out = [];
-  for (const t of textos || []) {
-    for (const m of String(t || '').matchAll(CASI)) {
-      const l = m[0].trim();
-      if (!new RegExp(MARCA.source, 'i').test(l) && !out.includes(l)) out.push(l);
-    }
-  }
-  return out;
-}
+const marcasRaras = (textos) => PR.oddMarksOf(textos);
 
 /** Las fichas que declaran los textos, sin repetir y en orden, con la forma del tablero («T-12»). */
-function fichasDe(textos) {
-  const out = [];
-  for (const t of textos || []) {
-    for (const m of String(t || '').matchAll(MARCA)) {
-      // como la escribe el tablero: «cierra: t-012» es la T-12
-      for (const id of m[1].split(',').map((x) => `T-${Number(x.trim().slice(2))}`)) if (!out.includes(id)) out.push(id);
-    }
-  }
-  return out;
-}
+const fichasDe = (textos) => PR.closesOf(textos);
 
 const gitDe = (repo, args) => {
   const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
@@ -57,24 +35,12 @@ const gitDe = (repo, args) => {
 };
 
 /**
- * Los mensajes del merge y de los commits que trajo: `{ textos, pedido }` (`pedido`, el número de «Merge pull request #N»,
- * o null), o `{ error }` si git no los dio.
+ * Los mensajes de los commits del pedido que entró con `merge`: `{ textos, pedido }` (`pedido`, el número de «Merge pull
+ * request #N», o null), o `{ error }` si git no los dio.
  */
 function textosDelMerge(repo, merge, git = gitDe) {
-  const padres = git(repo, ['rev-list', '--parents', '-n', '1', merge]);
-  if (padres === null) return { error: `no pude leer los padres de ${String(merge).slice(0, 9)}` };
-  const p = padres.trim().split(/\s+/).slice(1);
-  const propio = git(repo, ['log', '-1', '--format=%B', merge]);
-  if (propio === null) return { error: `no pude leer el mensaje de ${String(merge).slice(0, 9)}` };
-  const textos = [propio];
-  if (p.length >= 2) {
-    const traidos = git(repo, ['log', '--format=%B%x00', `${p[0]}..${p[1]}`]);
-    if (traidos === null) return { error: `no pude leer los commits que trajo ${String(merge).slice(0, 9)}` };
-    textos.push(...traidos.split('\0'));
-  }
-  // el número del pedido, en las tres formas que dejan las plataformas: «Merge pull request #N», un squash «título (#N)» y «Merged PR N:»
-  const m = /^Merge pull request #(\d+)/m.exec(propio) || /\(#(\d+)\)\s*$/m.exec(propio.split('\n')[0]) || /^Merged PR (\d+):/m.exec(propio);
-  return { textos, pedido: m ? m[1] : null };
+  const r = PR.mergeMessages(repo, merge, git);
+  return r.error ? { error: r.error } : { textos: r.messages, pedido: r.pedido };
 }
 
 /** Anota un resultado en la carpeta de estado. Nunca tira: sin anotar, el resultado igual sale por la salida. */
@@ -120,4 +86,4 @@ async function cerrarDelMerge({ repo, merge, home = os.homedir(), run = null, gi
   return { cerradas, notas };
 }
 
-module.exports = { MARCA, TOPE_MS, fichasDe, marcasRaras, textosDelMerge, cerrarDelMerge };
+module.exports = { MARCA: PR.CLOSES_MARK, TOPE_MS, fichasDe, marcasRaras, textosDelMerge, cerrarDelMerge };

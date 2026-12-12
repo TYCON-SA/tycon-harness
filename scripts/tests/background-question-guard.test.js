@@ -152,14 +152,15 @@ test('T27 BgGuard_SoloClickDeLaPropiaSesion_Pasa — el cuadro de nombrar la coo
   assert.doesNotMatch(r.texto, /terminal/);
 });
 
-// T-807 (criterio del dueño, 11/12): la sesión que abrió el dueño (no es de fondo) pregunta en su pestaña; sólo con la
-// marca de ausente va a la coordinadora. Las de fondo van a ella, las haya abierto o no (T-463: nadie mira su pestaña)
+// T-807 (criterio del dueño, 11/12 y 12/12): la sesión que abrió el dueño pregunta en su pestaña, sea de fondo o no; sólo
+// con la marca de ausente va a la coordinadora. Las de fondo que abrió la coordinadora van a ella (T-463: nadie mira su pestaña)
 test('T4 InteractivaEnSuPestana_DeFondoALaCoordinadora @story-8.211 @ac-4 @T-463 @fix-T-807', (t) => {
   const toy = maquina(t);
   sesion(toy, 'ses-interactiva', { nombre: 'Acme1', kind: 'interactive', startedAt: AT + 7000 });
   assert.strictEqual(decidir(toy, evento('ses-interactiva')), null, 'una pestaña del dueño pregunta en su pestaña');
   sesion(toy, 'ses-a-mano', { nombre: 'Acme2', kind: 'bg', startedAt: AT + 7000 });
-  assert.strictEqual(decidir(toy, evento('ses-a-mano')).decision, 'deny', 'una de fondo abierta a mano');
+  assert.strictEqual(decidir(toy, evento('ses-a-mano')), null, 'una de fondo que abrió el dueño pregunta en su pestaña (T-807)');
+  assert.strictEqual(decidir(toy, evento(LANZADA)).decision, 'deny', 'la de fondo que abrió la coordinadora va a ella');
   assert.strictEqual(decidir(toy, evento(COORD)), null, 'la coordinadora pregunta en su pestaña');
   // con la marca de ausente, la del dueño también va a la coordinadora (que le avisa), y el texto dice por qué
   const OA = require('../lib/owner-away.js');
@@ -231,19 +232,80 @@ test('T5 SinCoordinadoraViva_Pasa @story-8.211 @ac-5', (t) => {
   assert.strictEqual(decidir(ella, evento(LANZADA)), null, 'la que pregunta es la coordinadora');
 });
 
-test('T6 RenglonDeOtraSesion_TambienVaALaCoordinadora @story-8.211 @ac-6 @T-463', (t) => {
+test('T6 SinRenglonDeLaCoordinadora_PreguntaEnSuPestana @story-8.211 @ac-6 @T-807', (t) => {
+  // T-807: una de fondo sin su renglón en el registro de las lanzadas no la abrió la coordinadora: pregunta en su pestaña
   const otra = maquina(t, { conRenglon: false });
   lanzadas(otra, [{ name: 'Acme1', cwd: path.join(otra.raiz, 'otra-carpeta'), at: AT, por: COORD }]);
-  // T-463: la haya abierto la coordinadora o no, la pregunta va a ella
-  assert.strictEqual(decidir(otra, evento(LANZADA)).decision, 'deny', 'mismo nombre, otra carpeta');
+  assert.strictEqual(decidir(otra, evento(LANZADA)), null, 'mismo nombre, otra carpeta');
   const vieja = maquina(t, { startedAt: AT + 2 * 3600000 });
-  assert.strictEqual(decidir(vieja, evento(LANZADA)).decision, 'deny', 'mismo nombre y carpeta, arrancada dos horas después');
+  assert.strictEqual(decidir(vieja, evento(LANZADA)), null, 'mismo nombre y carpeta, arrancada dos horas después y sin trabajo que la ate');
   // un nombre de más de 40 letras: el archivo de sesión llega recortado, y el renglón se compara recortado igual
   const largo = 'Acme'.repeat(13);
   const larga = maquina(t, { conRenglon: false });
   sesion(larga, LANZADA, { nombre: largo, kind: 'bg', startedAt: AT + 7000 });
   lanzadas(larga, [{ name: largo, cwd: larga.carpeta, at: AT, por: COORD }]);
   assert.strictEqual(decidir(larga, evento(LANZADA)).decision, 'deny', 'un nombre largo se reconoce');
+});
+
+/** El archivo del trabajo de fondo como lo escribe Claude Code: `jobs/<jobId>/state.json`, con la hora en que se creó. */
+function trabajo(toy, jobId, creado) {
+  fs.mkdirSync(path.join(toy.casa, '.claude', 'jobs', jobId), { recursive: true });
+  fs.writeFileSync(path.join(toy.casa, '.claude', 'jobs', jobId, 'state.json'), JSON.stringify({ sessionId: LANZADA, createdAt: new Date(creado).toISOString() }));
+}
+
+test('T39 DeFondoQueRelanzoClaudeCode_SigueSiendoDeLaCoordinadora @T-807', (t) => {
+  // Claude Code relanza un trabajo de fondo con otro proceso: el archivo de sesión arranca horas después de `open`, pero el
+  // trabajo conserva la hora en que se creó. Sin este respaldo, la sesión que abrió la coordinadora le preguntaría en una
+  // pestaña que nadie mira (T-463)
+  // 🔴 mutación: comparar sólo la hora del archivo de sesión (la relanzada pregunta en su pestaña)
+  const relanzada = maquina(t, { startedAt: AT + 3 * 3600000 });
+  sesion(relanzada, LANZADA, { nombre: 'Acme1', kind: 'bg', startedAt: AT + 3 * 3600000, jobId: 'acme1job' });
+  trabajo(relanzada, 'acme1job', AT + 4000);
+  assert.strictEqual(decidir(relanzada, evento(LANZADA)).decision, 'deny', 'el trabajo se creó con `open`: va a la coordinadora');
+  // un trabajo creado a mano, horas después de un `open` con el mismo nombre y carpeta, no es de ella
+  const aMano = maquina(t, { startedAt: AT + 3 * 3600000 });
+  sesion(aMano, LANZADA, { nombre: 'Acme1', kind: 'bg', startedAt: AT + 3 * 3600000, jobId: 'acme1job' });
+  trabajo(aMano, 'acme1job', AT + 3 * 3600000 - 2000);
+  assert.strictEqual(decidir(aMano, evento(LANZADA)), null, 'creado a mano: en su pestaña');
+  // un id de trabajo que no es un nombre de carpeta no se sigue
+  const raro = maquina(t, { startedAt: AT + 3 * 3600000 });
+  sesion(raro, LANZADA, { nombre: 'Acme1', kind: 'bg', startedAt: AT + 3 * 3600000, jobId: '../../x' });
+  assert.strictEqual(decidir(raro, evento(LANZADA)), null);
+  // el renglón de una relanzada no se borra al día: sigue viva y atada a él
+  const vieja = maquina(t, { startedAt: AT + 30 * 3600000 });
+  sesion(vieja, LANZADA, { nombre: 'Acme1', kind: 'bg', startedAt: AT + 30 * 3600000, jobId: 'acme1job' });
+  trabajo(vieja, 'acme1job', AT + 4000);
+  C.pruneLaunched({ home: vieja.casa, now: AT + 31 * 3600000 });
+  assert.strictEqual(C.readLaunched(vieja.casa).length, 1, 'el renglón sigue');
+  // la que relanzó la coordinadora (`relaunch --id`): su renglón es de la hora del relanzamiento, su trabajo de la del primer
+  // `open`; si Claude Code la vuelve a levantar, la reconoce el id del trabajo que anotó `relaunch`
+  // 🔴 mutación: no comparar el id del trabajo (ninguna de las dos horas cae en la ventana)
+  const relanzadaPorElla = maquina(t, { startedAt: AT + 5 * 3600000, conRenglon: false });
+  sesion(relanzadaPorElla, LANZADA, { nombre: 'Acme1', kind: 'bg', startedAt: AT + 5 * 3600000, jobId: 'acme1job' });
+  trabajo(relanzadaPorElla, 'acme1job', AT - 10 * 3600000);
+  lanzadas(relanzadaPorElla, [{ name: 'Acme1', cwd: relanzadaPorElla.carpeta, at: AT, por: COORD, job: 'acme1job' }]);
+  assert.strictEqual(decidir(relanzadaPorElla, evento(LANZADA)).decision, 'deny', 'relanzada por la coordinadora: va a ella');
+  // el archivo del trabajo está y no se lee: ante la duda, va a la coordinadora, y queda anotado
+  const ilegible = maquina(t, { startedAt: AT + 3 * 3600000 });
+  sesion(ilegible, LANZADA, { nombre: 'Acme1', kind: 'bg', startedAt: AT + 3 * 3600000, jobId: 'acme1job' });
+  trabajo(ilegible, 'acme1job', AT + 4000);
+  fs.writeFileSync(path.join(ilegible.casa, '.claude', 'jobs', 'acme1job', 'state.json'), '{ a medio escribir');
+  const r = decidir(ilegible, evento(LANZADA));
+  assert.strictEqual(r.decision, 'deny', 'trabajo ilegible: a la coordinadora');
+  assert.match(r.reason, /No pude leer qué sesiones abrió la coordinadora/);
+  assert.match(fs.readFileSync(path.join(stateDir(ilegible.casa), 'hook-errors.log'), 'utf8'), /no pude leer el archivo del trabajo acme1job/);
+  // y la poda no borra su renglón viejo mientras el archivo no se lee
+  C.pruneLaunched({ home: ilegible.casa, now: AT + 31 * 3600000 });
+  assert.strictEqual(C.readLaunched(ilegible.casa).length, 1, 'ante la duda, el renglón sigue');
+});
+
+test('T40 Relaunch_AnotaElIdDelTrabajo @T-807', (t) => {
+  const toy = casaNueva(t);
+  C.noteLaunched({ home: toy.casa, now: AT, name: 'Acme1', cwd: toy.carpeta, por: COORD, job: 'acme1job' });
+  C.noteLaunched({ home: toy.casa, now: AT, name: 'Acme2', cwd: toy.carpeta, por: COORD });
+  const [a, b] = C.readLaunched(toy.casa);
+  assert.strictEqual(a.job, 'acme1job');
+  assert.ok(!('job' in b), 'sin id, el renglón queda como antes');
 });
 
 test('T7 SinDato_DeFondoFrenaYLaDelDuenoPregunta @story-8.211 @ac-7 @T-463 @fix-T-807', (t) => {
@@ -449,6 +511,32 @@ test('T16 Formas_LoQueEncontroElPase — sin comillas, guiones literales, heredo
   t0 = process.hrtime.bigint();
   assert.strictEqual(decidir(toy, evento(LANZADA, 'Bash', { command: largo })), null);
   assert.ok(Number(process.hrtime.bigint() - t0) / 1e6 < 100, 'sesión de fondo');
+});
+
+// U1c (12/12): el freno lee con el lector común. Lo que es texto (lo que imprime un echo, un argumento entre comillas, un
+// mensaje de commit, un comentario) no es un `rm`; el freno de antes lo leía como uno y negaba de más. Los dos primeros
+// son comandos reales de esta máquina, con las rutas cambiadas, que la repetición encontró.
+test('T45 Formas_ElTextoNoEsUnRm_LectorComun @U1c', () => {
+  const tmpdir = TMP;
+  for (const c of [
+    'for m in a b; do echo "VACIO $m (rm launched): $(/x/run.sh /x/copia \'ls\')"; done',
+    "node /x/probe.js 'sudo rm -rf \"$(pwd)\"/x{a,b} $S/*.log'",
+    'git commit -m "limpieza; rm -rf $(pwd)/dist"',
+    'ls # despues: rm -rf /srv/acme/*',
+  ]) {
+    assert.strictEqual(B.formaQuePidePermiso(c, { tmpdir }), null, c);
+  }
+  // lo que corre se mira: un `rm` adentro de una sustitución, detrás de un prefijo o de `xargs`. El de hoy no veía el de
+  // `sudo -u x` ni el de `xargs`: ahí el nuevo niega donde el de hoy pasaba (ninguno en la repetición)
+  for (const c of ['echo $(rm -rf $(pwd)/x)', 'sudo -u x rm -rf $(pwd)/x', 'ls | xargs rm -rf $(pwd)/x']) {
+    assert.strictEqual((B.formaQuePidePermiso(c, { tmpdir }) || {}).forma, 'sustitucion', c);
+  }
+  // el `sh -c` pegado a `xargs` cuenta como antes; detrás de las opciones de xargs, tampoco como antes, no
+  assert.strictEqual((B.formaQuePidePermiso('ls | xargs sh -c "echo $X"; rm a', { tmpdir }) || {}).forma, 'bash-c-armado');
+  // las palabras escritas del lector traen los envoltorios de adelante: se lee desde el programa
+  assert.strictEqual((B.formaQuePidePermiso('sudo bash -c "$x"; rm a', { tmpdir }) || {}).forma, 'bash-c-armado');
+  assert.strictEqual((B.formaQuePidePermiso('env A=1 rm -rf /srv/acme/x/*', { tmpdir }) || {}).forma, 'comodin-fuera-de-temporal');
+  assert.strictEqual(B.formaQuePidePermiso('seq 1 4 | xargs -P 4 -I{} sh -c "node $X"; rm -f a', { tmpdir }), null);
 });
 
 // ── los mensajes a una sesión de fondo: se mira el destino (`to`), no la sesión que llama ─────────────────────────────
@@ -888,4 +976,168 @@ test('T37 BgGuard_CuadroPropioSinRenglon_Pasa_ConRenglon_ALaCoordinadora @T-453'
   assert.ok(r && r.decision === 'deny', JSON.stringify(r));
   assert.match(r.reason, /SendMessage/);
   assert.doesNotMatch(r.reason, /terminal/i);
+});
+
+// U1c, la revisión de Fable sobre el lector común (12/12): lo que el freno de hoy negaba y la primera versión dejaba
+// pasar, lo que hace si el lector cambia de forma, y el tiempo con un heredoc largo.
+test('T46 Formas_LoQueEncontroFable_LectorComun @U1c', (t) => {
+  const tmpdir = TMP;
+  const forma = (c) => (B.formaQuePidePermiso(c, { tmpdir }) || {}).forma || null;
+  for (const [c, f] of [
+    ['bash -c "cd $D && rm -rf build"', 'bash-c-armado'],                  // el lector no lee el guion: igual borra
+    ["bash -c 'cd /x && rm -rf $(pwd)/y'", 'sustitucion'],
+    ['watch "cd /x; rm -rf $(pwd)/y"', 'sustitucion'],                      // texto entre comillas dobles con variable
+    ['eval "rm -rf $(pwd)/y"', 'sustitucion'],
+    ['find . -name x -exec rm -rf $(pwd)/y {} +', 'sustitucion'],
+    ['R=rm; $R a; rm -rf $(pwd)/x', 'sustitucion'],                          // un programa que no se sabe no corta el resto
+    ['$T/run.sh; bash -c "$x"; rm a', 'bash-c-armado'],
+    // la segunda revisión: el shell detrás de `find -exec`, un `bash -c` adentro de otro, el `\;` escrito tal cual
+    ['find . -name "*.x" -exec sh -c "cd $D && rm -f x" \\;', 'bash-c-armado'],
+    ['bash -c \'cd x; bash -c "$y"; rm a\'', 'bash-c-armado'],
+    ['eval cd x \\; rm -rf $S/*', 'variable-con-comodin'],
+  ]) assert.strictEqual(forma(c), f, c);
+  // el texto de un `trap` (corre al salir) y el de un `ssh` (borra en otra máquina) se miran sólo por las formas armadas
+  // (T42): la limpieza común y un comodín escrito pasan
+  for (const c of ['T=$(mktemp -d); trap \'rm -rf "$T"\' EXIT', 'T=$(mktemp -d); trap "rm -rf $T" EXIT', 'ssh host "rm -rf /var/www/app/*"']) {
+    assert.strictEqual(forma(c), null, c);
+  }
+  for (const c of ['git rm a; bash -c "$x"', 'ssh h "ls $D"; rm -f a.txt']) assert.strictEqual(forma(c), null, c);
+  // el heredoc largo con `$(…)` no se lee: el freno nunca miró los cuerpos
+  const largo = `cat <<EOF > /tmp/x\n${'linea con $(algo) y rm adentro\n'.repeat(20000)}EOF\nrm -rf /tmp/x`;
+  const t0 = Date.now();
+  assert.strictEqual(B.formaQuePidePermiso(largo, { tmpdir }), null);
+  assert.ok(Date.now() - t0 < 2000, `tardó ${Date.now() - t0} ms`);
+  // un lector que dejó de entregar las palabras escritas: no pasa callado, queda en hook-errors.log
+  const SP = require('../lib/shell-parse.js');
+  const antes = SP.leerComando;
+  SP.leerComando = (...a) => { const r = antes(...a); for (const c of r.comandos) delete c.crudas; return r; };
+  t.after(() => { SP.leerComando = antes; });
+  assert.throws(() => B.formaQuePidePermiso('rm -rf $(pwd)/x', { tmpdir }), /palabras escritas/);
+  const toy = maquina(t);
+  assert.strictEqual(decidir(toy, evento(LANZADA, 'Bash', { command: CASO_A })), null);
+  assert.match(erroresDe(toy), /no pude mirar el comando .*palabras escritas/);
+});
+
+// U1c, tercera revisión de Fable: lo que corre acá y ahora se mira también cuando el lector no puede leer el texto
+// (una variable entre comillas dobles, barras de escape) y lo que le llega a un shell por la entrada o escrito y corrido;
+// un `rm` de un `trap` o de un `ssh` no hace «comando que borra».
+test('T41 Formas_AcaYAhora_LectorComun @U1c', () => {
+  const tmpdir = TMP;
+  const forma = (c) => (B.formaQuePidePermiso(c, { tmpdir }) || {}).forma || null;
+  for (const c of [
+    String.raw`ls | xargs -I{} sh -c "cd {}; rm -rf $S/*"`,
+    String.raw`echo 'cd x; rm -rf $S/*' | bash`,
+    String.raw`bash <<< "cd x; rm -rf $S/*"`,
+    String.raw`echo 'cd x; rm -rf $S/*' > /tmp/s.sh; bash /tmp/s.sh`,
+    String.raw`eval cd x \&\& rm -rf $S/*`,
+    String.raw`eval cd x\; rm -rf $S/*`,
+  ]) assert.strictEqual(forma(c), 'variable-con-comodin', c);
+  for (const c of [
+    String.raw`T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; bash -c "cd $T && make"`,
+    String.raw`ssh h 'rm -f /tmp/x'; bash -c "echo $X"`,
+    String.raw`eval "git rm $x*"`,
+    String.raw`eval "$cmd"; rm -f a`,
+    String.raw`watch "docker ps; ls /srv/x/*"`,
+    String.raw`echo "rm -rf /srv/x/*" | grep rm`,
+    String.raw`grep sh <<< "cd x; rm -rf $S/*"`,              // `sh` es un argumento de grep: nada corre
+  ]) assert.strictEqual(forma(c), null, c);
+  // el pase adversarial: las opciones pegadas al `-c` (`bash -lc`, `sh -ec`) también son un `bash -c`
+  assert.strictEqual(forma(String.raw`bash -lc "cd $D && rm -rf build"`), 'bash-c-armado');
+  assert.strictEqual(forma(String.raw`bash -xc "rm -rf $T/*"`), 'variable-con-comodin');
+});
+
+// U1c, decisión del dueño (12/12): en el texto de un `trap` o de un `ssh` se niegan sólo las formas armadas, las que
+// arman el destino al correr (una sustitución, o una variable con un comodín), vaya o no el `rm` primero. La limpieza
+// común (`trap 'rm -rf "$T"' EXIT`, aunque `T` salga de un `$(mktemp -d)`) y un comodín escrito tal cual siguen pasando.
+test('T42 Formas_TrapYSshArmados_LectorComun @U1c', () => {
+  const tmpdir = TMP;
+  const forma = (c) => (B.formaQuePidePermiso(c, { tmpdir }) || {}).forma || null;
+  for (const [c, f] of [
+    [String.raw`trap "cd /x; rm -rf $T/*" EXIT`, 'variable-con-comodin'],
+    [String.raw`trap 'rm -rf $T/*' EXIT`, 'variable-con-comodin'],
+    [String.raw`trap "echo fin; rm -rf $(pwd)" EXIT`, 'sustitucion'],
+    [String.raw`trap -- 'rm -rf "$(cat lista)"' EXIT INT`, 'sustitucion'],
+    [String.raw`ssh h "cd x; rm -rf $S/*"`, 'variable-con-comodin'],
+    [String.raw`ssh -t h "sudo rm -rf $T/*"`, 'variable-con-comodin'],
+    [String.raw`ssh -p 2222 -i k.pem u@h 'rm -rf $(ls -d /srv/old*)'`, 'sustitucion'],
+    [String.raw`ssh h "cd /x; rm -rf $(pwd)/y"`, 'sustitucion'],
+    [String.raw`ssh h cd /x \; rm -rf $S/*`, 'variable-con-comodin'],
+  ]) assert.strictEqual(forma(c), f, c);
+  for (const c of [
+    String.raw`T=$(mktemp -d); trap 'rm -rf "$T"' EXIT`,
+    String.raw`trap 'rm -rf "$T"' EXIT`,
+    String.raw`trap 'rm -f /tmp/a.lock' EXIT`,
+    String.raw`trap 'cd /x; rm -rf /Users/a/*' EXIT`,          // un comodín escrito, sin nada armado
+    String.raw`ssh localhost 'rm -rf /x/*'`,
+    String.raw`ssh h 'rm -rf "$HOME/cache"'`,
+    String.raw`trap - EXIT; ssh h ls`,
+    String.raw`echo trap rm $T/*`,
+  ]) assert.strictEqual(forma(c), null, c);
+});
+
+// U1c, quinta revisión de Fable: el `-c` detrás de opciones con valor o largas, el shell de un `<<<` detrás de `sudo`,
+// `timeout` o `then`, las opciones de ssh después del host o juntas, y el `bash -c` de adentro del texto de un trap o
+// un ssh. Una variable con `${T:?}` o `${a[@]}` no es un comodín.
+test('T43 Formas_QuintaRevision_LectorComun @U1c', () => {
+  const tmpdir = TMP;
+  const forma = (c) => (B.formaQuePidePermiso(c, { tmpdir }) || {}).forma || null;
+  for (const [c, f] of [
+    [String.raw`bash -euo pipefail -c "cd $D && rm -rf $S/*"`, 'variable-con-comodin'],
+    [String.raw`bash --norc -c "cd $D && rm -rf build"`, 'bash-c-armado'],
+    [String.raw`sudo bash <<< "cd x; rm -rf $S/*"`, 'variable-con-comodin'],
+    [String.raw`timeout 5 bash <<< "cd x; rm -rf $S/*"`, 'variable-con-comodin'],
+    [String.raw`if true; then bash <<< "rm -rf $S/*"; fi`, 'variable-con-comodin'],
+    [String.raw`ssh h -t "rm -rf $S/*"`, 'variable-con-comodin'],
+    [String.raw`ssh -tp 2222 h "rm -rf $S/*"`, 'variable-con-comodin'],
+    [String.raw`trap 'bash -c "rm -rf $S/*"' EXIT`, 'variable-con-comodin'],
+    [String.raw`ssh h 'sudo bash -c "rm -rf $S/*"'`, 'variable-con-comodin'],
+  ]) assert.strictEqual(forma(c), f, c);
+  for (const c of [
+    "trap 'rm -rf ${T:?}' EXIT",
+    "trap 'rm -f ${files[@]}' EXIT",
+    String.raw`grep sh <<< "cd x; rm -rf $S/*"`,
+    String.raw`ssh h bash <<< "cd x; rm -rf $S/*"`,
+  ]) assert.strictEqual(forma(c), null, c);
+});
+
+// U1c, sexta revisión de Fable: una opción de ssh pegada a su valor (`-lbob`) no se come el host, y el `--` entre el `-c`
+// y el texto no corta la relectura.
+test('T44 Formas_SextaRevision_LectorComun @U1c', () => {
+  const tmpdir = TMP;
+  const forma = (c) => (B.formaQuePidePermiso(c, { tmpdir }) || {}).forma || null;
+  for (const [c, f] of [
+    [String.raw`ssh -lbob h "rm -rf $S/*"`, 'variable-con-comodin'],
+    [String.raw`ssh -Jjump -tp 22 h "rm -rf $S/*"`, 'variable-con-comodin'],
+    [String.raw`bash -c -- "cd x; rm -rf $S/*"`, 'variable-con-comodin'],
+    [String.raw`bash -c -- "cd $D && make"; rm -f a`, 'bash-c-armado'],
+  ]) assert.strictEqual(forma(c), f, c);
+});
+
+test('T47 Formas_CompuestoConRedireccionYLanzadores_LectorComun @U1c', () => {
+  const tmpdir = TMP;
+  const forma = (c) => (B.formaQuePidePermiso(c, { tmpdir }) || {}).forma || null;
+  for (const [c, f] of [
+    // el bloque que recibe la tubería, con una redirección detrás: el `rm` de adentro corre igual (el lector común no
+    // lo entrega; se tapa acá hasta T-998)
+    [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done 2>/dev/null`, 'variable-con-comodin'],
+    [String.raw`ls | { read d; rm -rf "$HOME/cache/$d"/*; } >/dev/null`, 'variable-con-comodin'],
+    [String.raw`ls | ( read d; rm -rf "$HOME/cache/$d"/* ) 2>&1`, 'variable-con-comodin'],
+    [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done`, 'variable-con-comodin'],
+    [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done >| /tmp/x.log`, 'variable-con-comodin'],
+    [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done > "$(pwd)/x.log"`, 'variable-con-comodin'],
+    [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done > >(tee /tmp/x.log)`, 'variable-con-comodin'],
+    [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done > "/tmp/mi log.txt"`, 'variable-con-comodin'],
+    [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done 2> /dev/null | tee x`, 'variable-con-comodin'],
+    [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done >> $(date +%F).log`, 'variable-con-comodin'],
+    [String.raw`bash -c "(make) 2>&1"; ls | while read d; do rm -rf "$HOME/cache/$d"/*; done 2>/dev/null; echo "fin"`, 'variable-con-comodin'],
+    // la redirección adentro del texto de un `bash -c` no se toca: el resto no se pega al guion
+    [String.raw`bash -c "(cd /tmp/w && make) >/dev/null"; rm -rf $D/build`, null],
+    [String.raw`bash -c "(cd /tmp/w && make) 2>&1"; rm -rf $D/build`, null],
+    [String.raw`bash -c "{ cd /tmp/w && make; } >x"; rm -rf $D/build`, null],
+    // el guion literal de un shell detrás de parallel o script corre acá: el lector común lo sigue (el de hoy no lo veía)
+    [String.raw`parallel sh -c 'rm -rf "$1"/*' _ ::: a b`, 'variable-con-comodin'],
+    [String.raw`script -q /dev/null sh -lc 'rm -rf "$D"/*'`, 'variable-con-comodin'],
+    // la redirección sola no hace borrar nada
+    ['ls | while read d; do echo "$d"; done 2>/dev/null; rm -f "${TMPDIR:-/tmp}/x"', null],
+  ]) assert.strictEqual(forma(c), f, c);
 });

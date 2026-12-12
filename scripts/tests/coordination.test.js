@@ -527,10 +527,10 @@ test('T27 Open_BadOrTakenName_DoesNotOpen @story-8.122 @ac-27: un nombre en uso 
   assert.strictEqual(launched(t), null);
 });
 
-test('T24b Open_TaskSaysNothingHeavyWithoutTurn: con coordinadora, el encargo dice que lo pesado pide turno; sin ella, queda tal cual', () => {
+test('T24b Open_TaskSaysNothingHeavyWithoutTurn: con coordinadora, el encargo dice que lo pesado pide turno y que el pedido se traspasa al cuidador (T-980); sin ella, queda tal cual', () => {
   const t = toy({ profile: { approvals: { relay_session: 'coordinadora' } } });
   assert.ok(open(t, { name: 'n1', task: 'implementá la 9.9', launcher: launcher(t) }).ok);
-  assert.match(launched(t).argv.at(-1), /^implementá la 9\.9 — Nada pesado sin turno de la coordinadora: suite completa, banco, examen, portón, la tanda de revisores del pipeline, pase adversarial \(una revisión suelta de Fable no lo pide\)\. — Esta sesión es para esta ficha sola: cuando la dejes en un pedido en verde o encolado, se cierra\. — A la coordinadora le escribís sólo por un pedido listo para encolar, una firma, una traba o una decisión \(pedir un turno es una\), o una falla nueva del arnés; nunca para dar el estado\.$/);
+  assert.match(launched(t).argv.at(-1), /^implementá la 9\.9 — Nada pesado sin turno de la coordinadora: suite completa, banco, examen, portón, la tanda de revisores del pipeline, pase adversarial \(una revisión suelta de Fable no lo pide\)\. — Esta sesión es para esta ficha sola: cuando abras su pedido y su CI arranque, sin una firma pendiente, traspasalo al cuidador de pedidos \(node "[^"]*pr-keeper\.js" hand-off --session n1 --repo <org\/repo> --number <n>\), avisale el número a la coordinadora y terminá; si el traspaso dice que nadie lo miraría, seguí vos hasta que quede en verde o encolado\. — A la coordinadora le escribís sólo por un pedido traspasado o listo para encolar, una firma, una traba o una decisión \(pedir un turno es una\), o una falla nueva del arnés; nunca para dar el estado\.$/);
   const sin = toy();
   assert.ok(open(sin, { name: 'n2', task: 'implementá la 9.9', launcher: launcher(sin) }).ok);
   assert.strictEqual(launched(sin).argv.at(-1), 'implementá la 9.9');
@@ -2990,14 +2990,19 @@ test('8.289 T7 Guia_LaSesionQueEspera_EnLosDosIdiomas @story-8.289 @ac-10: la re
 
 // 🔴 Falla con: la regla de una ficha por sesión o la de los cuatro casos de mensajes falta en una de las dos guías, sin su
 //    porqué medido o sin su renglón en qué mide cada regla (T-970).
-test('Guia_UnaFichaPorSesion_EnLosDosIdiomas (T-970)', () => {
+test('Guia_UnaFichaPorSesion_EnLosDosIdiomas (T-970, T-980)', () => {
   const flat = (f) => fs.readFileSync(f, 'utf8').replace(/\s+/g, ' ');
   const es = flat(GUIDE);
   const en = flat(GUIDE_EN);
-  assert.ok(es.includes('**Una ficha por sesión.** La sesión que deja su ficha en un pedido en verde o encolado no recibe otra: se cierra cuando el pedido entra, y la ficha siguiente va a una sesión nueva.'), 'la regla en castellano');
+  assert.ok(es.includes('**Una ficha por sesión.** La sesión que abre el pedido de su ficha no recibe otra: lo traspasa al cuidador de pedidos y se cierra (abajo, «El pedido se traspasa al abrirlo»), y la ficha siguiente va a una sesión nueva.'), 'la regla en castellano');
+  // el traspaso (T-980): el comando, su porqué medido y qué pasa si nadie miraría el pedido, en los dos idiomas
+  assert.ok(es.includes('**El pedido se traspasa al abrirlo.** Con el pedido abierto y su CI lanzada, la sesión corre `node <arnés>/scripts/tools/pr-keeper.js hand-off --session <su nombre> --repo <org/repo> --number <n>`'), 'el traspaso en castellano');
+  assert.ok(es.includes('gastaron 157 dólares en 12 horas después de abrir su último pedido'), 'el porqué del traspaso');
+  assert.ok(es.includes('Si no, sale 1 y la sesión sigue con su pedido hasta que quede en verde o encolado, como antes.'), 'sin cuidador, como antes');
+  assert.ok(en.includes('**The pull request is handed off when opened.** With the pull request open and its CI started, the session runs `node <harness>/scripts/tools/pr-keeper.js hand-off --session <its name> --repo <org/repo> --number <n>`'), 'el traspaso en inglés');
   assert.ok(es.includes('entre el 3 y el 5 % cada una'), 'su porqué medido');
   assert.ok(es.includes('**Las sesiones le escriben a la coordinadora en cuatro casos y nada más**'), 'los mensajes en castellano');
-  assert.ok(en.includes('**One task per session.** The session that leaves its task in a pull request that is green or queued gets no other'), 'la regla en inglés');
+  assert.ok(en.includes('**One task per session.** The session that opens its task\'s pull request gets no other: it hands the pull request to the keeper and is closed'), 'la regla en inglés');
   assert.ok(en.includes('between 3 and 5 % each'), 'su porqué en inglés');
   assert.ok(en.includes('**Sessions write to the coordinator in four cases and no more**'), 'los mensajes en inglés');
   const fila = (f, regla) => fs.readFileSync(f, 'utf8').split('\n').find((l) => l.startsWith(`| ${regla} |`)) || '';
@@ -4549,7 +4554,8 @@ test('T86b Relaunch_LoQueNoRelanza: otra sesión, un id incompleto, una viva, un
   assert.strictEqual(falla.ok, false);
   assert.match(falla.message, /no la pude relanzar \(no existe ese id\)/);
   assert.deepStrictEqual(closed(t), [`respawn ${ID}`], 'sólo el que falló llegó al lanzador');
-  assert.deepStrictEqual(C.launchedBy({ home: t.home, sid: 'sid-relanzada' }), { launched: false });
+  // sin archivo de sesión que la nombre: no anotada, y lo dice (el freno de preguntas lo toma como duda, T-807)
+  assert.deepStrictEqual(C.launchedBy({ home: t.home, sid: 'sid-relanzada' }), { launched: false, missing: true });
   // el lanzador volvió bien pero la sesión no apareció: lo dice y no anota nada
   const t2 = closeLab();
   const muda = C.relaunch({ ...t2.closeOpts, id: ID, waitMs: 300, launcher: relauncher(t2, { appear: false }) });
@@ -4841,4 +4847,157 @@ test('Stop_RecienAbierta_DejaDeContarParaElTope (T-791): parar una sesión la sa
   assert.strictEqual(rv.ok, true, rv.message);
   assert.match(rv.message, /paré rota .*Pero no pude leer las abiertas/, rv.message);
   assert.doesNotMatch(rv.message, /no la abrí/, rv.message);
+});
+
+// ── T-986: relanzar una sesión vuelve a tomar su puesto ─────────────────────────────────────────────────────────────
+
+// La ficha de fondo de una sesión como la deja Claude Code: con su nombre, su conversación y su carpeta.
+function jobState(t, id, { name, cwd, sessionId = `sid-${String(name).toLowerCase()}` }) {
+  const dir = path.join(t.home, '.claude', 'jobs', id);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ respawnFlags: ['-n', name], name, sessionId, cwd }));
+}
+// Hornero tomó el puesto 1, terminó y lo soltó, y siguió en esa carpeta; Claude Code la cerró y la coordinadora la relanza.
+function soltadoPorHornero(t) {
+  const a = WS.take({ ...t.opts, repo: t.repo, count: 1, branch: 'wt/hornero', owner: { name: 'Hornero' } });
+  assert.strictEqual(a.ok, true, a.message);
+  assert.strictEqual(WS.release({ ...t.opts, slot: a.path, owner: { name: 'Hornero' } }).ok, true);
+  jobState(t, ID, { name: 'Hornero', cwd: a.path });
+  return a.path;
+}
+const otraPide = (t) => WS.take({ ...t.opts, repo: t.repo, count: 1, branch: 'wt/halcon', owner: { name: 'Halcon' } });
+
+// 🔴 Falla con: relanzar sin volver a tomar el puesto. Queda libre en el registro y sobre main, y se lo dan a otra sesión
+// mientras la relanzada sigue trabajando ahí (slot-3: el «traer main» de Hornero cayó sobre la rama de Halcon).
+test('T-986 T5 Relaunch_RetakesItsSlot: la relanzada vuelve a tomar su puesto y no se lo dan a otra; si no relanzó, queda libre', () => {
+  const t = closeLab();
+  const slot = soltadoPorHornero(t);
+  const r = C.relaunch({ ...t.closeOpts, id: ID, launcher: relauncher(t, { name: 'Hornero', cwd: slot }) });
+  assert.strictEqual(r.ok, true, r.message);
+  assert.match(r.message, /Volví a tomar el puesto 1/);
+  assert.match(r.message, /work-slots\.js'? release/, 'dice cómo soltarlo al terminar');
+  const otra = otraPide(t);
+  assert.strictEqual(otra.ok, false, `le dio el puesto de la relanzada a otra sesión: ${otra.message}`);
+  assert.match(otra.message, /Hornero/);
+  assert.strictEqual(branchIn(slot), '', 'la otra no cambió de rama la carpeta de la relanzada');
+  // el lanzador falla: no relanzó, y el puesto no queda tomado a su nombre
+  const t2 = closeLab();
+  soltadoPorHornero(t2);
+  const falla = C.relaunch({ ...t2.closeOpts, id: ID, launcher: relauncher(t2, { fail: 'no existe ese id' }) });
+  assert.strictEqual(falla.ok, false);
+  assert.strictEqual(WS.list({ ...t2.opts, repo: t2.repo }).slots[0].free, true, falla.message);
+  // una sesión fuera de los puestos se relanza como siempre
+  const t3 = closeLab();
+  jobState(t3, ID, { name: 'Relanzada', cwd: t3.repo });
+  const fuera = C.relaunch({ ...t3.closeOpts, id: ID, launcher: relauncher(t3, { cwd: t3.repo }) });
+  assert.strictEqual(fuera.ok, true, fuera.message);
+  assert.doesNotMatch(fuera.message, /puesto/);
+});
+
+test('T-986 T6 Relaunch_SlotGivenToAnother_DoesNotRelaunch: si otra sesión ya tomó su puesto, no la relanza ahí y dice quién lo tiene', () => {
+  const t = closeLab();
+  const slot = soltadoPorHornero(t);
+  assert.strictEqual(otraPide(t).path, slot);
+  const r = C.relaunch({ ...t.closeOpts, id: ID, launcher: relauncher(t, { name: 'Hornero', cwd: slot }) });
+  assert.strictEqual(r.ok, false, r.message);
+  assert.match(r.message, /Halcon/);
+  assert.match(r.message, /wt\/halcon/);
+  assert.match(r.message, /no relancé nada/);
+  assert.deepStrictEqual(closed(t), [], 'no llamó al lanzador');
+  assert.strictEqual(branchIn(slot), 'wt/halcon');
+});
+
+// 🔴 Falla con: volver a tomar el puesto después de lanzar, o sin el candado de los puestos: la relanzada y la que pide un
+// puesto al mismo tiempo se quedan las dos con la misma carpeta.
+test('T-986 T7 Relaunch_RaceWithAnotherTake: relanzar mientras otra sesión pide puesto nunca deja el puesto a las dos', async () => {
+  const runner = (t) => {
+    const file = path.join(t.root, 'runner.js');
+    fs.writeFileSync(file, [
+      "const fs = require('fs');",
+      `const C = require(${JSON.stringify(COORD)});`,
+      `const WS = require(${JSON.stringify(path.join(ROOT, 'scripts', 'tools', 'work-slots.js'))});`,
+      'const [verb, json, go] = process.argv.slice(2);',
+      'while (!fs.existsSync(go)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);',
+      'const o = JSON.parse(json);',
+      "const r = verb === 'relaunch' ? C.relaunch(o) : WS.take(o);",
+      'process.stdout.write(JSON.stringify({ ok: r.ok, path: r.path || null, message: r.message }));',
+    ].join('\n'));
+    return file;
+  };
+  const correr = (file, verb, o, go) => new Promise((resolve) => {
+    const p = spawn(process.execPath, [file, verb, JSON.stringify(o), go], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let out = '';
+    let err = '';
+    p.stdout.on('data', (d) => { out += d; });
+    p.stderr.on('data', (d) => { err += d; });
+    p.on('close', () => resolve(out ? JSON.parse(out) : { ok: false, message: err }));
+  });
+  for (let ronda = 0; ronda < 3; ronda += 1) {
+    const t = closeLab();
+    const slot = soltadoPorHornero(t);
+    const file = runner(t);
+    const go = path.join(t.root, 'go');
+    const vuelve = correr(file, 'relaunch', { ...t.closeOpts, id: ID, waitMs: 5000, launcher: relauncher(t, { name: 'Hornero', cwd: slot }) }, go);
+    const pide = correr(file, 'take', { ...t.opts, repo: t.repo, count: 1, branch: 'wt/halcon', owner: { name: 'Halcon' } }, go);
+    fs.writeFileSync(go, '');
+    const [rl, tk] = await Promise.all([vuelve, pide]);
+    const halcon = tk.ok && tk.path === slot;
+    assert.ok(!(rl.ok && halcon), `ronda ${ronda}: las dos en el puesto: ${rl.message} / ${tk.message}`);
+    if (rl.ok) assert.strictEqual(branchIn(slot), '', `ronda ${ronda}: la otra cambió de rama la carpeta de la relanzada`);
+    if (halcon) assert.deepStrictEqual(closed(t), [], `ronda ${ronda}: relanzó en el puesto de otra`);
+  }
+});
+
+test('T-986 T8 Close_SlotStillTakenInTheLog_AsksToRelease: una sesión que dejó su puesto sobre main sin soltarlo no cierra hasta que lo suelte', () => {
+  const t = closeLab();
+  const s = WS.take({ ...t.opts, repo: t.repo, count: 1, branch: 'wt/puesto', owner: { name: 'puesto' } });
+  assert.strictEqual(s.ok, true, s.message);
+  git(s.path, 'checkout', '-q', '--detach', 'origin/main');
+  bg(t, 'puesto', s.path);
+  assert.match(closeIt(t, 'puesto').message, /el puesto .* sigue tomado a su nombre .*soltalo con work-slots\.js release/);
+  assert.deepStrictEqual(closed(t), []);
+  assert.strictEqual(WS.release({ ...t.opts, slot: s.path, owner: { name: 'puesto' } }).ok, true);
+  assert.strictEqual(closeIt(t, 'puesto').closed, true);
+});
+
+// ── T-987: open --slot con una rama que ya está en un puesto ─────────────────────────────────────────────────────────
+
+// 🔴 Falla con: tomar otro puesto libre para la rama y fallar en `git switch` porque la rama ya está en otra copia.
+test('T-987 T2 Open_Slot_BranchAlreadyInASlot_OpensThere: open --slot abre en el puesto que ya tiene la rama, sin --reuse', () => {
+  const t = toy({ profile: { coordination: { max_working: 2 } } });
+  const repo = toyRepo(t);
+  // la sesión anterior de este trabajo dejó su rama en el puesto 1, sin soltarlo
+  assert.strictEqual(WS.take({ ...t.opts, repo, branch: 'wt/n1', owner: { name: 'n1-antes' } }).ok, true);
+  const r = C.open({ ...t.opts, ...caller(t), repo, slot: true, name: 'n1', task: 'seguí con la 9.9', launcher: launcher(t) });
+  assert.strictEqual(r.ok, true, r.message);
+  assert.strictEqual(fs.realpathSync(launched(t).cwd), slotOf(repo, 1));
+  assert.strictEqual(branchIn(slotOf(repo, 1)), 'wt/n1');
+  assert.strictEqual(branchIn(slotOf(repo, 2)), '', 'el otro puesto sigue libre');
+  assert.strictEqual(WS.list({ ...t.opts, repo }).slots[1].free, true);
+});
+
+test('T-986 T12 Relaunch_NoNameInItsJob_ClaimsByItsConversation: sin nombre en su ficha, el puesto se toma por su conversación, que el cierre reconoce', () => {
+  const t = closeLab();
+  const a = WS.take({ ...t.opts, repo: t.repo, count: 1, branch: 'wt/sin-nombre', owner: { session: 'sid-sin-nombre' } });
+  assert.strictEqual(WS.release({ ...t.opts, slot: a.path, owner: { session: 'sid-sin-nombre' } }).ok, true);
+  const dir = path.join(t.home, '.claude', 'jobs', ID);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ respawnFlags: [], sessionId: 'sid-sin-nombre', cwd: a.path }));
+  const r = C.relaunch({ ...t.closeOpts, id: ID, launcher: relauncher(t, { cwd: a.path }) });
+  assert.strictEqual(r.ok, true, r.message);
+  const ultima = WS.slotLog(t.home, a.path).entries.pop();
+  assert.deepStrictEqual([ultima.action, ultima.session, ultima.name], ['take', 'sid-sin-nombre', null]);
+});
+
+// 🔴 Falla con: soltar, si el lanzador falla, el puesto que ya tenía la rama: era de la sesión de antes, y quedaba sin
+// su rama y anotado como suelto.
+test('T-987 T3 Open_Slot_ReusedSlot_LaunchFails_LeavesItAsItWas: si la apertura en el puesto que ya tenía la rama falla, el puesto queda en su rama', () => {
+  const t = toy({ profile: { coordination: { max_working: 2 } } });
+  const repo = toyRepo(t);
+  assert.strictEqual(WS.take({ ...t.opts, repo, branch: 'wt/n1', owner: { name: 'n1-antes' } }).ok, true);
+  const r = C.open({ ...t.opts, ...caller(t), repo, slot: true, name: 'n1', task: 'algo', launcher: launcher(t, 'error') });
+  assert.strictEqual(r.ok, false);
+  assert.match(r.message, /queda como estaba, en la rama wt\/n1/);
+  assert.strictEqual(branchIn(slotOf(repo, 1)), 'wt/n1', 'le sacó la rama al puesto de la sesión de antes');
+  assert.notStrictEqual(gitToy(repo, 'branch', '--list', 'wt/n1'), '', 'la rama queda');
 });

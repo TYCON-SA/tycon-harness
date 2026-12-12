@@ -15,6 +15,16 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  * dos carpetas posibles de esa casa, sin mirar `TYCON_HOME`. Ninguna de estas preguntas reconoce una prueba por un
  * nombre: la marca es la variable, que `smoke-run.sh` pone en todo comando que lanza.
  *
+ * Es la única casa de prueba del arnés: la corrida aislada de un humo (`isolated-run.js`) y las pruebas la toman de acá,
+ * no de una copia.
+ *   - `sinLaMaquina(env, home)`: el ambiente con `home` como HOME y USERPROFILE, sin las casas mudadas (`TYCON_HOME`,
+ *     `CODEX_HOME`, `CLAUDE_CONFIG_DIR`) y con `TYCON_TEST_RUN=1`. La base de las dos.
+ *   - `casaDePrueba(nombre)`: la casa de una prueba, que no ve la máquina: además de lo anterior, una carpeta de repos
+ *     vacía (`TYCON_REPOS_ROOT`), una configuración global de git propia (con una identidad fija y sin mantenimiento de
+ *     fondo) y ninguna del sistema ni de las variables, y ninguna variable de git del repo padre (las que git les pasa a
+ *     sus ganchos). Toda prueba nueva que cambia HOME la usa: lo frena el control del commit (scripts/lib/test-house-rule.js).
+ *   - `carpetasDelArnes(casa, env)`: las carpetas del arnés y de sus herramientas en una casa, las que la red vigila.
+ *
  * CLI (para un guion de shell):
  *   node lab-home.js check <nombre>   sale 3 con la casa real; 0 si sigue
  */
@@ -113,7 +123,67 @@ function pruebaSobreLoReal(dir, { env = process.env, userInfo } = {}) {
   }
 }
 
-module.exports = { refuseRealHome, labHouse, pruebaSobreLoReal, estadosDeLaCuenta, adentro, real };
+/** Las carpetas del arnés y de sus herramientas en la casa `casa` (la propia, la de Claude Code, la de Codex) y `TYCON_HOME` si es absoluta. */
+function carpetasDelArnes(casa, env = process.env) {
+  const th = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'));
+  const out = [path.join(casa, th.OWN_DIR_NAME), th.claudeDir(casa), path.join(casa, '.codex')];
+  const pedida = String(env.TYCON_HOME || '').trim();
+  if (pedida && path.isAbsolute(pedida)) out.push(pedida);
+  return out;
+}
+
+// las variables que mudan las casas de quien corre: con HOME nueva, una casa de prueba no las ve
+const CASAS_MUDADAS = ['TYCON_HOME', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR'];
+
+/** Copia de `env` con `home` como HOME y USERPROFILE, sin las casas mudadas y con la marca de prueba. */
+function sinLaMaquina(env, home) {
+  const out = { ...env };
+  for (const k of CASAS_MUDADAS) delete out[k];
+  return Object.assign(out, { HOME: home, USERPROFILE: home, TYCON_TEST_RUN: '1' });
+}
+
+// la configuración global de git de una casa de prueba: una identidad fija (sin ella, un commit en una casa vacía falla)
+// y sin mantenimiento de fondo, que queda corriendo desprendido y toca el `.git` del laboratorio
+const GITCONFIG = '[user]\n\tname = Casa de prueba\n\temail = casa-de-prueba@example.invalid\n[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n';
+// la configuración de git que no es la del archivo global: la que viaja en variables, la de XDG y la identidad de quien
+// corre (GIT_AUTHOR_* / GIT_COMMITTER_*, que ganan sobre la del archivo)
+const GIT_DE_AFUERA = (k) => k === 'XDG_CONFIG_HOME' || k === 'GIT_CONFIG_PARAMETERS' || /^GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+)$/.test(k)
+  || /^GIT_(AUTHOR|COMMITTER)_(NAME|EMAIL|DATE)$/.test(k);
+/**
+ * Las credenciales de Claude Code de quien corre, que nunca llegan a una casa aparte: toda ANTHROPIC_* (la llave, el
+ * token, la pasarela, las cabeceras, el perfil), el token de su ingreso, el proveedor de nube (con CLAUDE_CODE_USE_* deja
+ * de usar la llave) y el nombre del ítem del llavero. Las usan la corrida aislada de un humo y la casa de prueba.
+ */
+const credencialDeClaude = (k) => /^ANTHROPIC_/.test(k) || /^CLAUDE_CODE_USE_/.test(k)
+  || ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_SECURESTORAGE_CONFIG_DIR'].includes(k);
+
+/**
+ * La casa de una prueba, nueva y fuera de la casa de la cuenta: `{ dir, home, repos, gitconfig, env, limpiar }`. `env`
+ * es `env` sin la máquina: HOME y USERPROFILE en `home`, sin las casas mudadas, la carpeta de repos vacía, la
+ * configuración global de git propia y ninguna del sistema, ni de las variables, ni del repo padre, ni la identidad de
+ * git de quien corre, y sin sus credenciales de Claude Code. Los tokens de las plataformas sí llegan: el núcleo no las
+ * nombra (guides/constitution.md); la prueba que no debe usarlos los saca. Tira si no se puede
+ * armar (la carpeta temporal adentro de la casa de la cuenta): nunca cae en la casa real.
+ */
+function casaDePrueba(nombre, { env = process.env, userInfo } = {}) {
+  const dir = labHouse(nombre, { env, userInfo });
+  const home = path.join(dir, 'home');
+  const repos = path.join(dir, 'repos');
+  const gitconfig = path.join(dir, 'gitconfig');
+  fs.mkdirSync(home);
+  fs.mkdirSync(repos);
+  fs.writeFileSync(gitconfig, GITCONFIG);
+  const base = { ...env };
+  for (const k of require('./clean-git-env.js').DEL_PADRE) delete base[k];
+  for (const k of Object.keys(base)) if (GIT_DE_AFUERA(k) || credencialDeClaude(k)) delete base[k];
+  const out = Object.assign(sinLaMaquina(base, home), { TYCON_REPOS_ROOT: repos, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1' });
+  return { dir, home, repos, gitconfig, env: out, limpiar: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+
+module.exports = {
+  refuseRealHome, labHouse, pruebaSobreLoReal, estadosDeLaCuenta, adentro, real, fold, casaDeLaCuenta,
+  carpetasDelArnes, sinLaMaquina, casaDePrueba, credencialDeClaude,
+};
 
 if (require.main === module) {
   const [cmd, nombre] = process.argv.slice(2);

@@ -8,6 +8,7 @@
         "scripts/lib/owner-window.js",
         "scripts/lib/delegated-signing.js",
         "scripts/lib/signature-sources.js",
+        "scripts/lib/pr-messages.js",
         "scripts/lib/work-mode-gate.js",
         "scripts/lib/sensitive-paths.json"
       ]

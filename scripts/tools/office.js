@@ -54,7 +54,7 @@ const topics = require(path.join(__dirname, 'office', 'topics.js'));
 // las tablas y las filas del tablero viven aparte: la imagen del sitio las carga sin office.js (historia 8.342)
 const { buildTables, buildBoard, tocaDelTablero, boardView, workCards, quietLine, KANBAN_COLUMNS, NO_NUMBER } = require(path.join(__dirname, 'office', 'tables.js'));
 const boardTool = require(path.join(__dirname, 'office', 'board.js'));
-const { fichasDe } = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'close-from-merge.js'));
+const { closesOf } = require(path.join(ROOT, 'scripts', 'lib', 'pr-messages.js'));
 const PS = require(path.join(__dirname, 'office', 'project-stories.js'));
 const FLOW = require(path.join(__dirname, 'office', 'flow.js'));
 const FORECAST = require(path.join(__dirname, 'office', 'forecast.js'));
@@ -1121,15 +1121,15 @@ function ownerNeeds({ agents, kanban, board }) {
 }
 
 /**
- * Las fichas que declara un pedido que entró, con la regla del latido de la retro (close-from-merge.js `fichasDe`): un
- * renglón «Cierra: T-n» o «Closes: T-n» en uno de sus commits. Ni el título ni la descripción cuentan: el merge de la cola
- * lleva sólo el título, y así las dos puertas leen lo mismo. «fix(T-n): …» nombra la ficha, no dice que quedó hecha.
+ * Las fichas que declara un pedido que entró, con la lectura única de los commits de un pedido (pr-messages.js
+ * `closesOf`, la misma del latido de la retro): un renglón «Cierra: T-n» o «Closes: T-n» en uno de sus commits. Ni el
+ * título ni la descripción cuentan. «fix(T-n): …» nombra la ficha, no dice que quedó hecha.
  * `declara` es lo ya leído y recordado. null si no se sabe: la lectura no trajo los commits enteros.
  */
 function declaredList(pr) {
   if (!pr) return null;
   if (Array.isArray(pr.declara)) return pr.declara;
-  return Array.isArray(pr.commitMessages) ? fichasDe(pr.commitMessages) : null;
+  return Array.isArray(pr.commitMessages) ? closesOf(pr.commitMessages) : null;
 }
 
 /** ¿El pedido que entró declara la ficha `numero`? true, false, o null si no se sabe. */

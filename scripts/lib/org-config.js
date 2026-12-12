@@ -70,7 +70,7 @@ const SECCIONES = Object.freeze([
   // los frenos y medidores de todas las máquinas (switches): un freno sólo se enciende desde acá (apagarlo es de cada
   // máquina, con su variable); un medidor se enciende o se apaga. La variable puesta en una máquina gana
   Object.freeze({ id: 'interruptores', titulo: 'Frenos y medidores', archivo: 'team-profile.json', archivoViejo: 'perfil-equipo.json', repo: 'perfil', lector: 'harness-config', claves: ['switches'], idCorto: 'profile', necesita: ['switches'] }),
-  Object.freeze({ id: 'coordinacion', titulo: 'Las sesiones de cada máquina', archivo: 'team-profile.json', archivoViejo: 'perfil-equipo.json', repo: 'perfil', lector: 'harness-config', claves: ['coordination'], rutas: Object.freeze(['coordination.max_working', 'coordination.session_names']), idCorto: 'profile', necesita: ['coordination'] }),
+  Object.freeze({ id: 'coordinacion', titulo: 'Las sesiones de cada máquina', archivo: 'team-profile.json', archivoViejo: 'perfil-equipo.json', repo: 'perfil', lector: 'harness-config', claves: ['coordination'], rutas: Object.freeze(['coordination.max_working', 'coordination.session_names', 'coordination.max_passes', 'coordination.pass_min_free_pct']), idCorto: 'profile', necesita: ['coordination'] }),
   // los topes de archivos del camino corto (short_path; valen sólo desde el perfil, dentro de su máximo). `noSeAplicaSola`:
   // un cambio de esta sección nunca se completa solo con «los cambios de un mantenedor se aplican solos»: lo aprueba una
   // persona que no sea quien lo propone (scripts/site/tabs/config.js lo calcula en el servidor con esta lista)
@@ -439,6 +439,13 @@ const SITE_SINCE = '2026.10.31.99';
  */
 const SESSION_NAMES_SINCE = '2026.11.02.3';
 /**
+ * 🔴 La primera versión del arnés cuyo lector conoce `coordination.max_passes` y `coordination.pass_min_free_pct` (cuántos
+ * pases adversariales a la vez y con cuánta memoria libre se da uno más, T-977 y T-978). Provisoria hasta la etiqueta del
+ * merge que las trae, como ASSIGNED_SINCE: una versión que todavía no existe, para que el sitio frene de más en vez de
+ * dejar que una máquina anterior rechace el perfil entero.
+ */
+const PASSES_SINCE = '2026.12.12.99';
+/**
  * 🔴 La primera versión del arnés cuyo lector conoce `office` en el perfil del equipo (`office.quiet_minutes`, cuándo
  * la oficina de /office dice que una sesión está callada): la etiqueta del merge que la trae. Una máquina anterior ve
  * una clave desconocida y rechaza el perfil entero.
@@ -600,6 +607,11 @@ function pedidasDelPerfil({ doc, actual }) {
   const nombres = isObject(doc) && isObject(doc.coordination) ? doc.coordination.session_names : undefined;
   const nombresAntes = isObject(actual) && isObject(actual.coordination) ? actual.coordination.session_names : undefined;
   if (nombres !== undefined && (!isObject(actual) || canonico(nombres) !== canonico(nombresAntes))) pedidas.push(['coordination.session_names', SESSION_NAMES_SINCE, 'org.capaSinNombresDeSesion']);
+  for (const clave of ['max_passes', 'pass_min_free_pct']) {
+    const nuevo = isObject(doc) && isObject(doc.coordination) ? doc.coordination[clave] : undefined;
+    const antes = isObject(actual) && isObject(actual.coordination) ? actual.coordination[clave] : undefined;
+    if (nuevo !== undefined && (!isObject(actual) || canonico(nuevo) !== canonico(antes))) pedidas.push([`coordination.${clave}`, PASSES_SINCE, 'org.capaSinPases']);
+  }
   const maquinas = isObject(doc) && isObject(doc.approvals) ? doc.approvals.delegated_machines : undefined;
   const maquinasAntes = isObject(actual) && isObject(actual.approvals) ? actual.approvals.delegated_machines : undefined;
   if (maquinas !== undefined && (!isObject(actual) || canonico(maquinas) !== canonico(maquinasAntes))) pedidas.push(['approvals.delegated_machines', DELEGATED_LIST_SINCE, 'org.capaSinListaDeFirmas']);
@@ -2965,7 +2977,9 @@ ${trabajandoJs}
           var delegable = rutina && (estado === 'delegada' || (estado === '' && f.otherSession === 'yes'));
           // las que la coordinadora firma de fábrica (T-949): sin elegir nada van a ella; «Sólo del dueño» las devuelve, y
           // un nivel que el perfil sube también (lo mide la delegación con el nivel de la tabla)
-          var deFabrica = f.porDefecto === true && estado !== 'dueno' && nivelDelegado(f) === nivelDelegado(f, {});
+          // owner_only de la firma alcanza también a sus formas (lost-run veta lost-run:particion, como la delegación)
+          var madreSoloDueno = f.id.indexOf(':') > 0 && soloDueno.indexOf(f.id.split(':')[0]) >= 0;
+          var deFabrica = f.porDefecto === true && estado !== 'dueno' && !madreSoloDueno && nivelDelegado(f) === nivelDelegado(f, {});
           var opciones = (deFabrica ? [['', T('pantalla.firmaCoordinadoraDeFabrica')]].concat(estado === 'delegada' ? [['delegada', T('pantalla.firmaDelegadaOpcion')]] : [])
             : [['', T('pantalla.firmaVentana')]].concat(delegable ? [['delegada', T('pantalla.firmaDelegadaOpcion')]] : [])).concat([['dueno', T('pantalla.firmaSoloDueno')]]);
           var como = T(f.kind === 'freno' ? 'pantalla.firmaComoFrase' : 'pantalla.firmaComoGuion');
@@ -3192,6 +3206,11 @@ ${trabajandoJs}
     sub.appendChild(muestra);
     ejemplo(propia ? '__propia' : v);
     box.appendChild(sub);
+    // los pases adversariales a la vez (T-977, T-978): el tope (vacío, por la memoria de cada máquina) y el piso de memoria
+    // libre para dar uno más. Cada máquina los pisa con los suyos
+    box.appendChild(el('div', { class: 'sub' }, el('p', { class: 'sub-t', text: T('pantalla.pasesTitulo') }), el('p', { class: 'sub-d', text: T('pantalla.pasesAyuda') }),
+      campo(T('pantalla.pasesTope'), (d.coordination || {}).max_passes, function (x) { hoja(d, 'coordination', 'max_passes', x === '' ? '' : numOTexto(x)); }, 'coordination.max_passes', pr, { inputmode: 'numeric' }),
+      campo(T('pantalla.pasesPiso'), (d.coordination || {}).pass_min_free_pct, function (x) { hoja(d, 'coordination', 'pass_min_free_pct', x === '' ? '' : numOTexto(x)); }, 'coordination.pass_min_free_pct', pr, { inputmode: 'numeric' })));
     box.appendChild(el('p', { class: 'muted', text: T('pantalla.coordinacionAyuda') }));
     return box;
   }
@@ -5107,7 +5126,7 @@ ${trabajandoJs}
 
 module.exports = {
   extrasDeAprobaciones, nombreDeMaquina,
-  SECCIONES, seccionPorId, loadReader, PLATFORM_SINCE, lectorSabe, formatJson, remoteOf, TEAM_REPOS_SINCE, MERGE_SUITES_SINCE, MODELS_SINCE, MODEL_LEVELS_SINCE, CODEX_REVIEWERS_SINCE, MODEL_PROVIDERS_SINCE, NIGHTLY_ACCESS_SINCE, PIPELINE_SINCE, ESTIMATES_SINCE, CONTEXT_NOTICE_SINCE, DEEP_REVIEW_SINCE, REVIEW_RUNNER_SINCE, PLAN_REVIEW_SINCE, DEEP_REVIEW_MATRIX_SINCE, REVIEW_SEVERITY_SINCE, WEEKLY_REVIEW_SINCE, STORY_INDEX_SINCE, WORK_MODES_SINCE, WORK_RULES_SINCE, WAIT_NOTICE_SINCE, COVERAGE_SINCE, REVIEW_SINCE, STACK_SINCE, RESPONSE_SINCE, APPROVALS_SINCE, QA_SINCE, GUARD_SINCE, COORDINATION_SINCE, SWITCHES_SINCE, SITE_SINCE, SESSION_NAMES_SINCE, OFFICE_SINCE, SHORT_PATH_SINCE, ASSIGNED_SINCE, SIGNATURE_LIST_SINCE, LOCAL_COMMIT_SINCE, WAIT_NOTICE_ENABLED_SINCE, WAIT_NOTICE_OWNER_SINCE, WAIT_NOTICE_PEER_SINCE, DELEGATED_LIST_SINCE, OWNER_ONLY_SINCE, LEVELS_SINCE, TIME_TRACKING_SINCE, NOTIFY_SINCE, timeTrackingLayer, PACK_BLOCKS_SINCE, packBlocksLayer, capaQueSube, clavesQuePidenVersion, pedidasDelPerfil, direccionDelSitio, leerPerfil, estadoDelPerfil, origenDe, nombresDeLaLista, diferenciaDeJson, cambiaHoras, cambiaAvisos, cambiaLaCapa, rutasDeHoras, versionQuePide, versionAtLeast, profileGateProblem, packsListGateProblem, teamProfileGateProblem,
+  SECCIONES, seccionPorId, loadReader, PLATFORM_SINCE, lectorSabe, formatJson, remoteOf, TEAM_REPOS_SINCE, MERGE_SUITES_SINCE, MODELS_SINCE, MODEL_LEVELS_SINCE, CODEX_REVIEWERS_SINCE, MODEL_PROVIDERS_SINCE, NIGHTLY_ACCESS_SINCE, PIPELINE_SINCE, ESTIMATES_SINCE, CONTEXT_NOTICE_SINCE, DEEP_REVIEW_SINCE, REVIEW_RUNNER_SINCE, PLAN_REVIEW_SINCE, DEEP_REVIEW_MATRIX_SINCE, REVIEW_SEVERITY_SINCE, WEEKLY_REVIEW_SINCE, STORY_INDEX_SINCE, WORK_MODES_SINCE, WORK_RULES_SINCE, WAIT_NOTICE_SINCE, COVERAGE_SINCE, REVIEW_SINCE, STACK_SINCE, RESPONSE_SINCE, APPROVALS_SINCE, QA_SINCE, GUARD_SINCE, COORDINATION_SINCE, SWITCHES_SINCE, SITE_SINCE, SESSION_NAMES_SINCE, PASSES_SINCE, OFFICE_SINCE, SHORT_PATH_SINCE, ASSIGNED_SINCE, SIGNATURE_LIST_SINCE, LOCAL_COMMIT_SINCE, WAIT_NOTICE_ENABLED_SINCE, WAIT_NOTICE_OWNER_SINCE, WAIT_NOTICE_PEER_SINCE, DELEGATED_LIST_SINCE, OWNER_ONLY_SINCE, LEVELS_SINCE, TIME_TRACKING_SINCE, NOTIFY_SINCE, timeTrackingLayer, PACK_BLOCKS_SINCE, packBlocksLayer, capaQueSube, clavesQuePidenVersion, pedidasDelPerfil, direccionDelSitio, leerPerfil, estadoDelPerfil, origenDe, nombresDeLaLista, diferenciaDeJson, cambiaHoras, cambiaAvisos, cambiaLaCapa, rutasDeHoras, versionQuePide, versionAtLeast, profileGateProblem, packsListGateProblem, teamProfileGateProblem,
   problemasDeSeccion, problemasDelTope, sinPipelinePorRegla, queHacePorRegla, hojasAjenas, modelosDeHoy, motivoDeHoy, estimacionesDeHoy, modelosEnNiveles, equivalenciasDe, proveedoresDe,
   thresholdsParse, aplicarSeccion, revisar, versionesDeMaquinas, momentoEnElTexto, paridadPorProducto, ramaDePropuesta, tituloDePropuesta, cuerpoDePropuesta, pantalla, diferencia, reaplicar, versionDeTexto,
   SIN_NOTICIAS_DIAS, CLAVES_DEL_REPO, lectorDeClave, reemplazarBloque, revisarClaveDelRepo, idDeRepo, urlDeRepo,
