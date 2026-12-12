@@ -3,7 +3,7 @@
 // instinct-dirs.js — dónde viven las propuestas del grabador de aprendizajes: la única pieza que lo sabe.
 //
 // ── EL PORQUÉ ─────────────────────────────────────────────────────────────────────────────────────────────────────
-// El observador, el disparador del arranque y el comando de revisión no arman cada uno `<árbol>/inbox/instincts` ni
+// El observador y el comando de revisión no arman cada uno `<árbol>/inbox/instincts` ni
 // crean la carpeta antes de mirar nada, tampoco por listar o por ensayar. En un árbol que no la trae —una versión
 // bajada, la copia pública— crearla dejaría una carpeta que nadie le trajo: una prueba que mide «nadie escribe en el árbol»
 // fallaría sobre la copia, y en un arnés instalado lo escrito se pierde cuando la actualización reemplaza el árbol.
@@ -31,7 +31,7 @@
 //     `readNotes()` lo dice.
 //   · Con la configuración de la máquina ilegible no se sabe si declara el clon privado: se escribe en la casa, y
 //     `readNotes()` lo dice (frenar dejaría sin grabador a cualquier máquina con la configuración rota).
-//   · Nada de acá crea una carpeta por contestar. La única función que crea es `prepareLog()`, para el disparador.
+//   · Nada de acá crea una carpeta por contestar. La única función que crea es `prepareLog()`.
 //   · Si tycon-home.js no está o no carga y el árbol no trae buzón, se tira `InstinctDirsError`: nadie cae al árbol.
 //
 // Responde por SU árbol (dos niveles arriba de este archivo) y por la carpeta de usuario del proceso (`os.homedir()` y
@@ -279,7 +279,7 @@ module.exports = {
 
 if (require.main === module) {
   const args = process.argv.slice(2);
-  // la ruta que lee el disparador (un guion de bash): con «/» y un salto simple, también en Windows
+  // la ruta, para un guion de bash: con «/» y un salto simple, también en Windows
   const forShell = (p) => p.split(path.sep).join('/');
   try {
     if (args.includes('--prepare-log')) {

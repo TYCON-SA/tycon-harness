@@ -1,13 +1,14 @@
 'use strict';
 // stable-data: el reloj sólo mide cuánto tarda el empuje (el tope de 60 s); los commits fijan sus fechas y apagan el mantenimiento.
 /**
- * pre-push-repo-rules.test.js — las cuatro reglas que vigilan todo el repo del arnés corren antes de empujar.
+ * pre-push-repo-rules.test.js — las reglas que vigilan todo el repo del arnés corren antes de empujar.
  *
  * POR QUÉ. En la CI pública, cerca del 40 % de las suites rojas eran cuatro reglas que miran el repo entero y tardan
  * segundos; la sesión no las corre porque no nombran ningún archivo tocado. El empuje las corre sobre el commit que viaja.
  *
  * CÓMO. Cada caso arma en una carpeta temporal un repo de juguete con la marca del arnés y suites falsas con los cuatro
- * nombres, que salen verdes o rojas según su contenido. Corre `scripts/hooks/pre-push-repo-rules.js` como proceso, con la
+ * nombres, que salen verdes o rojas según su contenido; la quinta, el caso T6b de site-server.test.js (T-958), es una
+ * prueba de node:test de juguete, para ver que corre sólo ese caso y que el rojo nombra el archivo que falta. Corre `scripts/hooks/pre-push-repo-rules.js` como proceso, con la
  * entrada que da git; T1, T2 y T5 empujan de verdad a un remoto de carpeta, con el gancho global de git. T7 corre el
  * gancho sin Node.
  */
@@ -26,6 +27,7 @@ const SUITES = [
   'scripts/tests/suites-listed.test.js',
   'scripts/tests/suites-coverage.test.js',
   'skills/tycon-pipeline/scripts/tests/test-skill-contract.js',
+  'scripts/tests/site-server.test.js',
 ];
 const VERDE = 'console.log("todo en orden");\n';
 const ROJA = 'console.log("una línea antes");\nconsole.log("falta registrar scripts/tests/nueva.test.js");\nprocess.exit(1);\n';
@@ -60,7 +62,8 @@ function laboratorio(t, { suites = Object.fromEntries(SUITES.map((s) => [s, VERD
   git(repo, ['init', '-q', '-b', 'main']);
   if (marca) escribir(repo, 'scripts/install-tycon-hooks.sh', '#!/bin/sh\n');
   escribir(repo, 'README.md', 'un repo de juguete\n');
-  for (const [ruta, contenido] of Object.entries(suites)) escribir(repo, ruta, contenido);
+  // la suite de la imagen corre con un filtro y tiene que mostrar su caso: su verde de juguete es un T6b que pasa
+  for (const [ruta, contenido] of Object.entries(suites)) escribir(repo, ruta, ruta === 'scripts/tests/site-server.test.js' && contenido === VERDE ? imagenDelSitio([]) : contenido);
   git(repo, ['add', '-A']);
   git(repo, ['commit', '-q', '-m', 'base']);
   git(repo, ['remote', 'add', 'origin', remoto]);
@@ -102,7 +105,7 @@ test('T1 PrePushRules_AllGreen_PushGoes — las cuatro verdes: el empuje sale, e
   assert.strictEqual(r.code, 0, r.err);
   assert.ok(r.ms < 60000, `tardó ${r.ms} ms`);
   assert.strictEqual(git(lab.remoto, ['rev-parse', 'main']), lab.head(), 'el commit no llegó al remoto');
-  assert.match(r.err, /4 de 4 en verde/);
+  assert.match(r.err, /5 de 5 en verde/);
 });
 
 test('T2 PrePushRules_OneRed_StopsAndNamesIt — una roja: frena con la suite, sus líneas y el comando', (t) => {
@@ -228,7 +231,7 @@ test('T15 PrePushRules_SameTree_MeasuredOnce — una marca y su rama sobre el mi
   const entrada = `refs/heads/main ${lab.head()} refs/heads/main ${CEROS}\nrefs/tags/v1 ${marca} refs/tags/v1 ${CEROS}\n`;
   const r = correr(lab, { input: entrada });
   assert.strictEqual(r.code, 0, r.err);
-  assert.strictEqual((r.err.match(/4 de 4 en verde/g) || []).length, 1, r.err);
+  assert.strictEqual((r.err.match(/5 de 5 en verde/g) || []).length, 1, r.err);
 });
 
 test('T16 PrePushRules_InputUnreadable_HarnessStops — sin poder leer qué se empuja, un árbol del arnés frena', (t) => {
@@ -261,7 +264,7 @@ test('T17 PrePush_PruebasDeLoTocado_SoloRapidasConTope @story-10.3 @ac-16 — T1
   const lab = laboratorio(t, conComando(0));
   const r = correr(lab);
   assert.strictEqual(r.code, 0, r.err);
-  assert.match(r.err, /4 de 4 en verde/);
+  assert.match(r.err, /5 de 5 en verde/);
   const { argv, cwd } = JSON.parse(fs.readFileSync(path.join(lab.casa, 'test-changed-args.json'), 'utf8'));
   assert.ok(argv.includes('--pre-push'), argv.join(' '));
   const presupuesto = Number(argv[argv.indexOf('--budget') + 1]);
@@ -350,4 +353,28 @@ test('T20 PrePushRules_GitExecPath_LastInPath — las reglas y las pruebas de lo
   const { gitCoreLast } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
   const win = gitCoreLast({ GIT_EXEC_PATH: 'C:\\Git\\mingw64\\libexec\\git-core', Path: '"c:\\git\\mingw64\\libexec\\git-core\\";C:\\Windows' }, { platform: 'win32' });
   assert.strictEqual(win.Path, 'C:\\Windows;"c:\\git\\mingw64\\libexec\\git-core\\"');
+});
+
+// el T6b de juguete: el caso de la imagen sale verde o rojo; el otro caso, siempre rojo, no tiene que correr
+const imagenDelSitio = (falta) => "const test = require('node:test'); const assert = require('node:assert');\n" +
+  `test('T6b Imagen_TodoLoQueCargaElSitioEstaAdentro', () => { assert.deepStrictEqual(${JSON.stringify(falta)}, [], 'el sitio carga estos archivos y el Dockerfile no los copia: ' + ${JSON.stringify(falta.join(', '))}); });\n` +
+  "test('T7 OtroCaso_QueNoCorreAlEmpujar', () => { assert.fail('corrió un caso de site-server.test.js que no es T6b'); });\n";
+
+test('T21 PrePushRules_SiteImage_OnlyT6b_NamesMissingFile — la imagen del sitio: corre sólo T6b, y en rojo nombra el archivo y frena (T-958)', (t) => {
+  const verde = laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), 'scripts/tests/site-server.test.js': imagenDelSitio([]) } });
+  const v = correr(verde);
+  assert.strictEqual(v.code, 0, `corrió otro caso además de T6b: ${v.err}`);
+  assert.match(v.err, /5 de 5 en verde/);
+  const lab = laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), 'scripts/tests/site-server.test.js': imagenDelSitio(['scripts/nightly/nuevo/lector.js']) } });
+  const r = empujar(lab);
+  assert.notStrictEqual(r.code, 0, 'el empuje salió con la imagen del sitio sin un archivo que carga');
+  const motivo = r.err.slice(r.err.indexOf('site-server.test.js'));
+  assert.match(motivo.split('Sus últimas líneas')[0], /el Dockerfile no los copia: scripts\/nightly\/nuevo\/lector\.js/, 'el archivo que falta no va primero en el motivo');
+  assert.match(r.err, /node --test "--test-name-pattern=\^T6b " scripts\/tests\/site-server\.test\.js/, 'no trae el comando para correr el caso solo');
+  assert.throws(() => git(lab.remoto, ['rev-parse', '--verify', 'main']), 'el commit llegó al remoto igual');
+  // T6b renombrado: el filtro no encuentra el caso y node sale 0 sin correr nada; eso no es verde
+  const renombrado = laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), 'scripts/tests/site-server.test.js': imagenDelSitio([]).replace('T6b Imagen', 'T6c Imagen') } });
+  const n = correr(renombrado);
+  assert.notStrictEqual(n.code, 0, `salió verde sin correr T6b: ${n.err}`);
+  assert.match(n.err, /sin correr su caso/);
 });

@@ -11,6 +11,7 @@
  * T7 Pendientes_EnElSitio_SinDuplicarNiTomarOtroNumero    T8 Pendientes_Historias_UnaIlegible_NoMedido
  * T9 Pendientes_ListaSinEspera_LaMismaQueLaPuerta        T10 Pendientes_DeLaHistoria_PorCampoOClave
  * T11 Pendientes_Comando_CrearListarCerrar
+ * T18 a T21: tomar una ficha (T-956).
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -537,4 +538,277 @@ test('T17 Pendientes_HistoriaDeLaDescripcion @T-618: la historia sale del rengl�
   assert.strictEqual(h('<p>Historia: 9.4</p><p>&#160;</p>'), '9.4');
   // una palabra que termina en «historia:» no abre la historia
   assert.strictEqual(h('el detalle\n\nPrehistoria: 9.4'), null);
+});
+
+test('T18 Pendientes_TomarUnaFicha_DejaQuienYMaquina @T-956: tomar una ficha libre la deja en curso con la sesión y la máquina; otra sesión no la pisa y se entera de quién la tiene; la misma sesión puede repetirlo; una cerrada o de trabajo no se toma', async () => {
+  const m = maquina();
+  const a = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-take', title: 'Una deuda para tomar' }, m);
+  assert.strictEqual(a.ok, true, a.detail);
+  const id = a.value.id;
+  const t = await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, m);
+  assert.strictEqual(t.ok, true, t.detail);
+  assert.deepStrictEqual(t.value, { id, quien: 'Carpincho (macbook)', taken: true });
+  const B = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+  const fila = B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === id);
+  assert.deepStrictEqual([fila.estado, fila.quien], ['curso', 'Carpincho (macbook)']);
+  // la lista dice quién la tiene
+  const l = await PD.run('pending.list', {}, m);
+  assert.strictEqual(l.value.find((p) => p.id === id).quien, 'Carpincho (macbook)');
+  // la misma sesión en la misma máquina: ya era suya
+  assert.deepStrictEqual((await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, m)).value, { id, quien: 'Carpincho (macbook)', taken: false });
+  // otra sesión, u otra máquina: no la pisa, y dice quién la tiene.
+  // Límite conocido, sin caso: el sitio rechaza un cambio si la fila ya no está como la vio la máquina, pero la máquina
+  // arma lo que vio con la copia que relee justo antes de escribir, no con la lectura de la toma. Si dos sesiones
+  // escriben en ese medio segundo, las dos creen tenerla. Cerrarlo pide cambiar cómo escribe la máquina en el sitio.
+  for (const [session, machine] of [['Guanaco', 'macbook'], ['Carpincho', 'macmini']]) {
+    const o = await PD.run('pending.take', { id, session, machine }, m);
+    assert.strictEqual(o.ok, false, `${session} (${machine})`);
+    assert.strictEqual(o.reason, 'ocupada');
+    assert.match(o.detail, /ya la tiene Carpincho \(macbook\)/);
+  }
+  assert.strictEqual(B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === id).quien, 'Carpincho (macbook)', 'no la pisó');
+  // un `quien` viejo en una ficha sin empezar no es dueño; una en firma sin dueño se toma y sigue en firma
+  const vieja = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-vieja', title: 'Con un quien viejo' }, m);
+  assert.strictEqual(B.set(m.stateDir, vieja.value.id, ['quien=Guanaco'], { home: m.home }).code, 0);
+  assert.strictEqual((await PD.run('pending.take', { id: vieja.value.id, session: 'Carpincho', machine: 'macbook' }, m)).ok, true);
+  const enFirma = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-firma', title: 'Esperando firma' }, m);
+  assert.strictEqual(B.set(m.stateDir, enFirma.value.id, ['estado=firma'], { home: m.home }).code, 0);
+  assert.strictEqual((await PD.run('pending.take', { id: enFirma.value.id, session: 'Carpincho', machine: 'macbook' }, m)).ok, true);
+  assert.strictEqual(B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === enFirma.value.id).estado, 'firma');
+  // en firma o entrando con dueño, es de su dueño
+  for (const estado of ['firma', 'entrando']) {
+    assert.strictEqual(B.set(m.stateDir, enFirma.value.id, [`estado=${estado}`], { home: m.home }).code, 0);
+    assert.strictEqual((await PD.run('pending.take', { id: enFirma.value.id, session: 'Guanaco', machine: 'macbook' }, m)).reason, 'ocupada', estado);
+  }
+  // una cerrada, una que no está y una fila de trabajo no se toman
+  const c = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-cerrada', title: 'Ya cerrada' }, m);
+  await PD.run('pending.close', { id: c.value.id, outcome: 'hecho', reason: 'x' }, m);
+  assert.strictEqual(B.add(m.stateDir, ['corto=c', 'titulo=Trabajo común', 'estado=sin-empezar'], { home: m.home }).code, 0);
+  const trabajo = B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.titulo === 'Trabajo común').id;
+  for (const otro of [c.value.id, 'T-9999', trabajo]) {
+    const r = await PD.run('pending.take', { id: otro, session: 'Carpincho', machine: 'macbook' }, m);
+    assert.strictEqual(r.reason, 'no_encontrado', otro);
+    // el motivo no manda a correr un comando que cierra la fila
+    assert.doesNotMatch(r.detail, /board\.js|close/, otro);
+  }
+  // los argumentos: sesión y máquina de un renglón, sin paréntesis (los usa el «quien»)
+  for (const malo of [{ id }, { id, session: 'a(b)', machine: 'x' }, { id, session: 'a', machine: 'dos\nrenglones' }, { session: 'a', machine: 'x' }]) {
+    assert.strictEqual((await PD.run('pending.take', malo, m)).reason, 'rechazado', JSON.stringify(malo));
+  }
+});
+
+test('T19 Pendientes_TomarUnaFicha_FueraDelTablero_NoSoportado @T-956: con los pendientes en otra plataforma, tomar una ficha no se intenta', async () => {
+  const r = await PD.run('pending.take', { id: 'T-1', session: 'Carpincho', machine: 'macbook' }, { connector: 'github', place: { repo: 'a/b' } });
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.reason, 'no_soportado');
+  assert.match(r.detail, /tablero/);
+});
+
+test('T20 Pendientes_Comando_Tomar @T-956: el comando toma la ficha con el nombre de esta máquina, sale 1 si la tiene otra sesión y lo dice, y la lista en texto dice quién la tiene', () => {
+  const casa = tmp('casa-');
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_TEST_RUN: '1' };
+  for (const k of Object.keys(env)) if (/^TYCON_(HOME|TREE|PLATFORM|ADO_ORG|PROFILE)$/.test(k)) delete env[k];
+  const CLI = path.join(ROOT, 'scripts', 'tools', 'pending.js');
+  const correr = (...a) => require('child_process').spawnSync(process.execPath, [CLI, ...a], { env, encoding: 'utf8' });
+  const id = JSON.parse(correr('create', '--kind', 'deuda', '--key', 'DEF-cli-take', '--title', 'Para tomar', '--json').stdout).value.id;
+  const maq = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js')).machineName();
+  const t = correr('take', '--id', id, '--session', 'Carpincho');
+  assert.strictEqual(t.status, 0, t.stderr + t.stdout);
+  assert.match(t.stdout, new RegExp(`✅ ${id} es de Carpincho \\(${maq.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\)`));
+  const o = correr('take', '--id', id, '--session', 'Guanaco');
+  assert.strictEqual(o.status, 1);
+  assert.match(o.stdout + o.stderr, /ya la tiene Carpincho/);
+  assert.match(correr('list').stdout, new RegExp(`${id} .*· la tiene Carpincho`));
+  assert.strictEqual(correr('take', '--id', id).status, 2, 'sin --session es un uso malo');
+});
+
+test('T21 Pendientes_TomarUnaFicha_TableroIlegible_NuncaDiceTomada @T-956: sin poder leer el tablero, tomar sale con error y no escribe', async () => {
+  const m = maquina();
+  const a = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-ilegible', title: 'Para un tablero roto' }, m);
+  const archivo = path.join(m.stateDir, 'coordination', 'tablero.json');
+  fs.writeFileSync(archivo, '{ "pendientes": "no es una lista" }');
+  const r = await PD.run('pending.take', { id: a.value.id, session: 'Carpincho', machine: 'macbook' }, m);
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.reason, 'no_medido');
+  assert.strictEqual(fs.readFileSync(archivo, 'utf8'), '{ "pendientes": "no es una lista" }', 'no escribió nada');
+});
+
+test('T22 Pendientes_TomarUnaFicha_ConLaOficina @T-956: el nombre pelado que escribe la oficina es de la misma sesión (se le suma la máquina); la oficina no le saca la máquina; parar la sesión la suelta y otra la puede tomar', async () => {
+  const m = maquina();
+  const B = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+  const a = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-oficina', title: 'Con la oficina' }, m);
+  const id = a.value.id;
+  const fila = () => B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === id);
+  // la oficina la vio primero: «Carpincho», sin máquina
+  assert.strictEqual(B.set(m.stateDir, id, ['quien=Carpincho', 'estado=curso'], { home: m.home }).code, 0);
+  const t = await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, m);
+  assert.deepStrictEqual(t.value, { id, quien: 'Carpincho (macbook)', taken: false }, t.detail);
+  assert.strictEqual(fila().quien, 'Carpincho (macbook)');
+  // la foto siguiente de la oficina trae a Carpincho trabajando en la ficha: la máquina queda
+  const raw = B.readBoardRaw(m.stateDir).raw;
+  B.factsChange(raw, [{ tipo: 'curso', tarea: id, quien: 'Carpincho', clave: 'k1', at: Date.now() }]);
+  assert.strictEqual(raw.pendientes.find((r) => r.id === id).quien, 'Carpincho (macbook)');
+  // el aviso de la sesión que no dice su número en lo que hace sigue viendo a Carpincho
+  assert.match(B.quienWarnings([fila()], [{ nombre: 'Carpincho', texto: 'otra cosa' }]).join('\n'), /Carpincho no dice/);
+  // parar la sesión suelta la ficha, y otra la puede tomar
+  const C = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
+  const viejaHome = process.env.TYCON_HOME;
+  process.env.TYCON_HOME = path.join(m.home, '.tycon');
+  try {
+    const sdirReal = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(m.home);
+    fs.mkdirSync(path.dirname(path.join(sdirReal, 'coordination', 'x')), { recursive: true });
+    fs.cpSync(path.join(m.stateDir, 'coordination'), path.join(sdirReal, 'coordination'), { recursive: true });
+    assert.match(C.freeRows({ home: m.home, name: 'Carpincho' }), new RegExp(id));
+    const libre = B.readBoardRaw(sdirReal).raw.pendientes.find((r) => r.id === id);
+    assert.strictEqual(libre.quien, 'Sin sesión');
+    const g = await PD.run('pending.take', { id, session: 'Guanaco', machine: 'macmini' }, { stateDir: sdirReal, home: m.home, connector: 'site' });
+    assert.strictEqual(g.ok, true, g.detail);
+    const tomada = B.readBoardRaw(sdirReal).raw.pendientes.find((r) => r.id === id);
+    assert.deepStrictEqual([tomada.quien, tomada.estado, tomada.falta], ['Guanaco (macmini)', 'curso', undefined]);
+  } finally { if (viejaHome === undefined) delete process.env.TYCON_HOME; else process.env.TYCON_HOME = viejaHome; }
+});
+
+test('T23 Pendientes_TomarUnaFicha_SoloDiceTomadaSiLaRelee @T-956: con un tablero que no escribe, que falla o que escribe a otro, nunca dice tomada; y pide no dejarla en la cola', async () => {
+  const m = maquina();
+  const Real = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+  const a = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-relee', title: 'Para releer' }, m);
+  const id = a.value.id;
+  const pedidos = [];
+  const con = (set) => ({ ...Real, set: (sdir, i, pares, o) => { pedidos.push(o); return set(sdir, i, pares, o); } });
+  const tomar = (board) => PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, { ...m, board });
+  // dice que escribió y no escribió
+  let r = await tomar(con(() => ({ code: 0, lines: ['✅'] })));
+  assert.deepStrictEqual([r.ok, r.reason], [false, 'no_medido'], JSON.stringify(r));
+  assert.strictEqual(pedidos[0].sinCola, true, 'sin red no la deja en la cola');
+  // falla al escribir
+  r = await tomar(con(() => ({ code: 2, lines: ['⛔ sin red'] })));
+  assert.deepStrictEqual([r.ok, r.reason], [false, 'rechazado']);
+  // otra sesión escribió en el medio
+  r = await tomar(con((sdir, i, _p, o) => Real.set(sdir, i, ['quien=Guanaco (macmini)', 'estado=curso'], o)));
+  assert.deepStrictEqual([r.ok, r.reason], [false, 'ocupada']);
+  assert.match(r.detail, /Guanaco \(macmini\) al mismo tiempo/);
+});
+
+test('T24 Pendientes_TomarUnaFicha_EnElSitio @T-956: dos máquinas contra el sitio; la segunda se entera de quién la tiene; sin red no se toma y no queda nada en la cola', async () => {
+  const SL = require(path.join(ROOT, 'scripts', 'tools', 'office', 'site-link.js'));
+  const BR = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board-remote.js'));
+  const sitio = await sitioEnHilo();
+  try {
+    const b = path.join(sitio.dataDir, 'board');
+    fs.mkdirSync(b, { recursive: true });
+    fs.writeFileSync(path.join(b, 'tablero.json'), JSON.stringify({ pendientes: [{ id: 'T-1', titulo: 'DEF-1 · Una deuda', corto: 'Una deuda', tema: 'pendiente/deuda', estado: 'sin-empezar', grupo: 'Más adelante', alta: '2026-12-01' }, { id: 'T-2', titulo: 'DEF-2 · Otra deuda', corto: 'Otra deuda', tema: 'pendiente/deuda', estado: 'sin-empezar', grupo: 'Más adelante', alta: '2026-12-01' }] }));
+    fs.writeFileSync(path.join(b, 'tablero-numeros.json'), JSON.stringify({ ultimo: 2, dados: { 'T-1': 'DEF-1 · Una deuda', 'T-2': 'DEF-2 · Otra deuda' } }));
+    fs.writeFileSync(path.join(b, 'estado.json'), JSON.stringify({ hubo: true, ultimo: 2, hora: Date.now() - 60000 }));
+    const dos = [];
+    for (const nombre of ['maquina-a', 'maquina-b']) {
+      const sdir = tmp('maquina-');
+      const k = SL.ensureKey(sdir);
+      SL.writeLinkState(sdir, 'aprobada');
+      await sitio.registrar(k, { persona: `${nombre}@acme.example`, maquina: nombre });
+      assert.strictEqual(await BR.run(['check', '--state-dir', sdir], { site: sitio.base, out: () => {}, err: () => {}, pausa: async () => {} }), 0);
+      dos.push({ stateDir: sdir, home: tmp('casa-'), connector: 'site' });
+    }
+    const [a, bm] = dos;
+    const ta = await PD.run('pending.take', { id: 'T-1', session: 'Carpincho', machine: 'maquina-a' }, a);
+    assert.strictEqual(ta.ok, true, ta.detail);
+    const delSitio = () => JSON.parse(fs.readFileSync(path.join(b, 'tablero.json'), 'utf8')).pendientes;
+    assert.strictEqual(delSitio().find((r) => r.id === 'T-1').quien, 'Carpincho (maquina-a)');
+    const tb = await PD.run('pending.take', { id: 'T-1', session: 'Guanaco', machine: 'maquina-b' }, bm);
+    assert.deepStrictEqual([tb.ok, tb.reason], [false, 'ocupada']);
+    assert.match(tb.detail, /Carpincho \(maquina-a\)/);
+    // sin red: no la toma, no queda en la cola, y con la red de vuelta sigue libre
+    await sitio.caido(true);
+    const sinRed = await PD.run('pending.take', { id: 'T-2', session: 'Guanaco', machine: 'maquina-b' }, bm);
+    assert.strictEqual(sinRed.ok, false, JSON.stringify(sinRed));
+    await sitio.caido(false);
+    assert.match(BR.porElHijo(bm.stateDir, ['queue']).lines.join('\n'), /la cola está vacía/);
+    assert.strictEqual((await PD.run('pending.list', {}, bm)).value.find((p) => p.id === 'T-2').quien, undefined);
+  } finally { await sitio.cerrar(); }
+});
+
+test('T25 Pendientes_TomarUnaFicha_LoQueLaRevisionPidio @T-956: el nombre pelado de otra sesión no es propio; una espera de firma no le saca la máquina; la relectura con el nombre pelado no es tomada; una escritura que falló pero entró es tomada; una en espera con dueño no se pisa; soltar a Carpincho no suelta a Carpincho-2; la máquina sin paréntesis; --no-queue a mano en una máquina sin sitio escribe', async () => {
+  const m = maquina();
+  const B = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+  const nueva = async (key) => (await PD.run('pending.create', { kind: 'deuda', key, title: key }, m)).value.id;
+  const tomar = (id, session = 'Carpincho', machine = 'macbook', extra = {}) => PD.run('pending.take', { id, session, machine }, { ...m, ...extra });
+  const fila = (id) => B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === id);
+  // la oficina anotó a Guanaco, sin máquina: no es de Carpincho
+  const deGuanaco = await nueva('DEF-g');
+  assert.strictEqual(B.set(m.stateDir, deGuanaco, ['quien=Guanaco', 'estado=curso'], { home: m.home }).code, 0);
+  assert.strictEqual((await tomar(deGuanaco)).reason, 'ocupada');
+  // en espera con dueño tampoco se pisa
+  assert.strictEqual(B.set(m.stateDir, deGuanaco, ['estado=espera'], { home: m.home }).code, 0);
+  assert.strictEqual((await tomar(deGuanaco)).reason, 'ocupada');
+  // una espera de firma de la misma sesión no le saca la máquina
+  const propia = await nueva('DEF-p');
+  assert.strictEqual((await tomar(propia)).ok, true);
+  const raw = B.readBoardRaw(m.stateDir).raw;
+  B.factsChange(raw, [{ tipo: 'firma', tarea: propia, quien: 'Carpincho', clave: 'k2', at: Date.now() }]);
+  assert.deepStrictEqual(['estado', 'quien'].map((k) => raw.pendientes.find((r) => r.id === propia)[k]), ['firma', 'Carpincho (macbook)']);
+  // la relectura dice el nombre pelado (otro escribió sin máquina): no se da por tomada
+  const Real = B;
+  const pelada = await nueva('DEF-r');
+  const r1 = await tomar(pelada, 'Carpincho', 'macbook', { board: { ...Real, set: (sdir, i, _p, o) => Real.set(sdir, i, ['quien=Carpincho', 'estado=curso'], o) } });
+  assert.deepStrictEqual([r1.ok, r1.reason], [false, 'no_medido'], JSON.stringify(r1));
+  // la escritura contestó error pero entró (la respuesta se cortó): es tomada
+  const cortada = await nueva('DEF-c');
+  const r2 = await tomar(cortada, 'Carpincho', 'macbook', { board: { ...Real, set: (sdir, i, p, o) => { Real.set(sdir, i, p, o); return { code: 2, lines: ['⛔ no sé si el sitio lo aplicó'] }; } } });
+  assert.deepStrictEqual(r2.value, { id: cortada, quien: 'Carpincho (macbook)', taken: true }, JSON.stringify(r2));
+  // soltar a Carpincho no suelta lo de Carpincho-2
+  const otra = await nueva('DEF-o');
+  assert.strictEqual((await tomar(otra, 'Carpincho-2')).ok, true);
+  const C = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
+  C.freeRows({ home: m.home, name: 'Carpincho', board: { ...B, readBoardRaw: () => B.readBoardRaw(m.stateDir), set: (_s, i, p, o) => B.set(m.stateDir, i, p, o) } });
+  assert.strictEqual(fila(otra).quien, 'Carpincho-2 (macbook)');
+  assert.strictEqual(fila(propia).quien, 'Sin sesión', 'la propia sí');
+  // la máquina, sin los paréntesis que separan la sesión
+  const CLI = require(path.join(ROOT, 'scripts', 'tools', 'pending.js'));
+  assert.deepStrictEqual([CLI.maquina('Mac de casa (2)'), CLI.maquina('()'), CLI.maquina('macbook')], ['Mac de casa 2', 'esta máquina', 'macbook']);
+  // --no-queue a mano en una máquina sin sitio: el tablero local no tiene cola, y escribe
+  const casa = tmp('casa-');
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_TEST_RUN: '1' };
+  for (const k of Object.keys(env)) if (/^TYCON_(HOME|TREE|PLATFORM|ADO_ORG|PROFILE)$/.test(k)) delete env[k];
+  const BOARD = path.join(ROOT, 'scripts', 'tools', 'office', 'board.js');
+  const h = require('child_process').spawnSync(process.execPath, [BOARD, 'set', propia, 'nota=a mano', '--no-queue', '--state-dir', m.stateDir], { env, encoding: 'utf8' });
+  assert.strictEqual(h.status, 0, h.stdout + h.stderr);
+  assert.strictEqual(fila(propia).nota, 'a mano');
+  // una máquina aprobada en un sitio que no puede leer cae al tablero local: con --no-queue no escribe ahí
+  const SL = require(path.join(ROOT, 'scripts', 'tools', 'office', 'site-link.js'));
+  const aprobada = tmp('maquina-');
+  SL.ensureKey(aprobada);
+  SL.writeLinkState(aprobada, 'aprobada');
+  const sinSitio = require('child_process').spawnSync(process.execPath, [BOARD, 'set', 'T-1', 'nota=x', '--no-queue', '--state-dir', aprobada], { env, encoding: 'utf8' });
+  assert.strictEqual(sinSitio.status, 2, sinSitio.stdout + sinSitio.stderr);
+  assert.match(sinSitio.stdout + sinSitio.stderr, /no lo escribí en el tablero local/);
+});
+
+test('T26 Pendientes_TomarUnaFicha_TerceraRevision @T-956: sin respuesta del sitio y sin poder confirmarla, no medido; la dueña retoma la suya en espera y vuelve a curso; parar «Alonso (2)» suelta sus filas', async () => {
+  const m = maquina();
+  const B = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+  const id = (await PD.run('pending.create', { kind: 'deuda', key: 'DEF-t3', title: 'Tercera' }, m)).value.id;
+  const fila = () => B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === id);
+  // con el tablero en el sitio, una escritura fallada que la relectura no confirma no se sabe si entró (la relectura puede
+  // ser la copia de antes); con el tablero local, no la tomó
+  const falla = { ...B, set: () => ({ code: 2, lines: ['⛔ board.js no corrió (tardó demasiado)'] }) };
+  const r = await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, { ...m, board: falla, conSitio: true });
+  assert.deepStrictEqual([r.ok, r.reason], [false, 'no_medido'], JSON.stringify(r));
+  assert.match(r.detail, /no sé si el sitio la tomó/);
+  assert.strictEqual((await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, { ...m, board: falla })).reason, 'rechazado');
+  // la dueña retoma la suya en espera: vuelve a curso
+  assert.strictEqual((await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, m)).ok, true);
+  for (const estado of ['espera', 'riesgo']) {
+    assert.strictEqual(B.set(m.stateDir, id, [`estado=${estado}`], { home: m.home }).code, 0);
+    const t = await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, m);
+    assert.deepStrictEqual(t.value, { id, quien: 'Carpincho (macbook)', taken: false }, estado);
+    assert.strictEqual(fila().estado, 'curso', estado);
+  }
+  // la retoma con la escritura fallada no dice «ya lo era»
+  assert.strictEqual(B.set(m.stateDir, id, ['estado=espera'], { home: m.home }).code, 0);
+  assert.strictEqual((await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, { ...m, board: falla })).ok, false);
+  assert.strictEqual(fila().estado, 'espera');
+  // una sesión cuyo nombre termina en paréntesis suelta sus filas al pararse
+  assert.strictEqual(B.set(m.stateDir, id, ['quien=Alonso (2)'], { home: m.home }).code, 0);
+  const C = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
+  C.freeRows({ home: m.home, name: 'Alonso (2)', board: { ...B, readBoardRaw: () => B.readBoardRaw(m.stateDir), set: (_s, i, p, o) => B.set(m.stateDir, i, p, o) } });
+  assert.strictEqual(fila().quien, 'Sin sesión');
 });

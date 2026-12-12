@@ -722,6 +722,65 @@ test('AzReader_AHeredocOperatorInsideQuotes_DoesNotOpenABlock', () => {
   assert.deepStrictEqual(words('bash <<< hola\nls'), ['bash', '<<<', 'hola', 'ls']);
 });
 
+// ── T-922: qué iba entre comillas y si lo que arma la terminal llega como una sola palabra ─────────────────────────────
+// Un freno no podía distinguir `-F n="$n"` (una palabra) de `-F n=$n` (se parte y puede sumar otra opción). Son datos:
+// ningún freno cambia de conducta con ellos.
+test('T922 Tokens_SayTheQuotingAndWhetherTheWordStaysOne', () => {
+  const by = (cmd) => az.fichas(cmd).filter((f) => f.op === undefined);
+  const ver = (cmd) => by(cmd).map((f) => [f.texto, f.comillas, f.parteLibre, f.unaSola]);
+  assert.deepStrictEqual(ver('a "$n" \'x y\' $\'z\' "a"\'b\' "a""b" ""'), [
+    ['a', null, true, true],
+    ['$n', 'dobles', false, true],
+    ['x y', 'simples', false, true],
+    ['$z', 'ansi', false, true],
+    ['ab', 'varias', false, true],
+    ['ab', 'dobles', false, true],
+    ['', 'dobles', false, true],
+  ]);
+  // con una parte sin comillas: no va entera entre comillas, pero lo citado no se parte
+  assert.deepStrictEqual(ver('n="$n" x\\ y $"loc"'), [['n=$n', null, true, true], ['x y', null, true, true], ['$loc', 'dobles', false, true]]);
+  // lo que se parte al correr: la expansión sin comillas, las llaves, la sustitución sin comillas…
+  assert.deepStrictEqual(by('$n ${a} -s{x,dev} $$').map((f) => f.unaSola), [false, false, false, false]);
+  // …y las que se abren en varias adentro de comillas dobles; `"$*"` y `"${a[0]}"` quedan una
+  assert.deepStrictEqual(by('"$@" "${@}" "${a[@]}" "${(@)a}" "$*" "${a[0]}" "$(c)"').map((f) => [f.texto, f.unaSola]),
+    [['$@', false], ['${@}', false], ['${a[@]}', false], ['${(@)a}', false], ['$*', true], ['${a[0]}', true], ['$(c)', true]]);
+  // las de zsh que se abren sin `@` entre llaves, una anidada y una con el `@` lejos (revisión de Fable)
+  const largo = '"${a' + 'x'.repeat(300) + '[@]}"';
+  assert.deepStrictEqual(by('"$a[@]" "$argv[@]" "${=a}" "${(f)a}" "${(s: :)a}" "${${a}[@]}" ' + largo + ' "$a[1]"').map((f) => f.unaSola),
+    [false, false, false, false, false, false, false, true]);
+  // un comodín sin comillas pegado a algo citado se abre en un argumento por archivo
+  assert.deepStrictEqual(by('f="$d"/* "$d"/? x[ab] "a*"').map((f) => f.unaSola), [false, false, false, true]);
+  // lo de antes no cambia
+  assert.deepStrictEqual(by('a "$X" $Z').map((f) => [f.expande, f.partida, f.esBandera]), [[false, false, true], [true, false, false], [true, true, true]]);
+});
+
+test('T922 GhWords_CarryTheQuoting_AndTheImmediateLauncher', () => {
+  const c = one('gh api graphql -F n="$n" -F m=$m -f query=\'{ viewer { login } }\'');
+  const w = (t) => c.palabras.find((p) => p.texto === t);
+  assert.deepStrictEqual([w('n=$n').literal, w('n=$n').unaSola, w('n=$n').comillas], [false, true, null]);
+  assert.deepStrictEqual([w('m=$m').literal, w('m=$m').unaSola], [false, false]);
+  assert.deepStrictEqual([w('graphql').comillas, w('graphql').parteLibre, w('graphql').unaSola], [null, true, true]);
+  // el programa justo antes del `gh`: en un bucle, `do xargs gh` lo corre `xargs`, no `do`
+  const enBucle = gh.comandosGh('for n in 1 2; do xargs gh pr view; done').find((x) => x.porOtroPrograma);
+  assert.ok(enBucle, 'el gh del bucle se lee');
+  assert.deepStrictEqual([enBucle.lanzadoPor, enBucle.lanzadorInmediato], ['do', 'xargs']);
+  const lanza = (cmd) => gh.comandosGh(cmd).find((x) => x.grupo === 'pr').lanzadorInmediato;
+  assert.strictEqual(lanza('for n in 1 2; do gh pr view $n; done'), 'do');
+  // se saltan las opciones y los números del que lo corre; otra palabra en el medio no se sabe qué es
+  assert.strictEqual(lanza('timeout 30 gh pr view 5'), 'timeout');
+  assert.strictEqual(lanza('nice -n 5 gh pr view 5'), 'nice');
+  assert.strictEqual(lanza('f() { foo gh pr create -t a -b b; }'), null);
+  // la cadena entera tiene que ser de lanzadores, y con dos que lanzan no se nombra sólo el de adentro (revisión de Fable)
+  assert.strictEqual(lanza('xargs timeout 30 gh pr view 5'), null);
+  assert.strictEqual(lanza('for n in 1; do xargs nice gh pr view; done'), null);
+  assert.strictEqual(lanza('echo xargs gh pr create -t a -b b'), null);
+  // una palabra de la terminal después de un programa que lanza es el valor de una opción suya (pase de T-922)
+  assert.strictEqual(lanza('for n in 1; do xargs -E then gh pr view; done'), null);
+  assert.strictEqual(lanza('gh pr view 5'), null);
+  // la conducta de antes no cambia: lo que arma la terminal sigue sin leerse
+  assert.ok(one('gh pr create --title "$T" --body b').ilegible.length > 0);
+});
+
 // ── T60: un `gh pr create` dice su rama base, su rama de origen y si es un simulacro ────────────────────────────────
 // Lo necesita el aviso de retrospectiva pendiente: un pedido hacia la rama principal es una entrega; hacia otra, no.
 test('T60 GhPr_CreateExposesBaseAndHead', () => {

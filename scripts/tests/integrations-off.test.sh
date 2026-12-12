@@ -56,7 +56,7 @@ done
 # ── el ambiente «de afuera»: nada configurado, nada del ambiente de quien corre ────────────────────
 LOCAL_OFF=(TYCON_NO_CLAUDEMD_SYNC=1 TYCON_NO_COMMANDS_SYNC=1 TYCON_NO_GIT_HOOKS=1 TYCON_NO_GUI_ENV=1 TYCON_NO_SQLITE_CHECK=1
   TYCON_NO_NIGHTLY_EXAM=1 TYCON_NO_THREAD_RESCUE=1 TYCON_NO_COLLECT_FINDINGS=1 TYCON_STAGE_METRICS=0 TYCON_BENCH_DAILY=0
-  TYCON_NO_CANONICAL_PATH=1 TYCON_NO_BOOTSTRAP_HEAL=1 TYCON_MAILBOX_URL_BASE=http://127.0.0.1:9)
+  TYCON_NO_CANONICAL_PATH=1 TYCON_MAILBOX_URL_BASE=http://127.0.0.1:9)
 casa() { # <nombre> → crea una HOME temporal NUEVA con agent-skills enlazado e imprime su ruta
   # Siempre nueva y con `ln -n`: un `ln -s` sobre un enlace a carpeta que ya existe no lo reemplaza, crea el enlace
   # ADENTRO del agent-skills real: `casa rota` dos veces deja ~/.claude/agent-skills/agent-skills

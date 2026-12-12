@@ -347,8 +347,10 @@ function leerGh(propias, resto, corte, cuerpos, lugar) {
   }
   resto = resto.slice(ini);
   // las palabras de este `gh` desde el grupo, como las ve quien las tiene que leer entera (scripts/lib/ci-bypass.js):
-  // el texto (con el cuerpo de un bloque ya puesto) y si la terminal lo arma (`literal: false`)
-  const palabras = resto.map((f) => ({ texto: leer(f.texto), literal: !f.expande }));
+  // el texto (con el cuerpo de un bloque ya puesto) y si la terminal lo arma (`literal: false`); y qué iba entre comillas
+  // y si lo que arma la terminal llega como una sola palabra (`comillas`, `parteLibre`, `unaSola`: ver command-tokens.js)
+  const palabras = resto.map((f) => ({ texto: leer(f.texto), literal: !f.expande, comillas: f.comillas ?? null,
+    parteLibre: f.parteLibre !== false, unaSola: f.unaSola === true && !f.partida }));
 
   // grupo y verbo: los que vienen PEGADOS a `gh` (`gh pr create`). Buscar «el primer argumento que no es una opción»
   // dejaría elegir el verbo desde un valor: `gh pr create --title view …` se leía como `gh pr view`, de lectura. Si en
@@ -608,7 +610,7 @@ function leerGh(propias, resto, corte, cuerpos, lugar) {
     textos, archivos, ilegible, otros: lugar.otros || 0, resumen: ['gh', g, v].filter(Boolean).join(' '), empuja,
     base: ramas.base, head: ramas.head, baseDesconocida: ramas.baseDesconocida, headDesconocida: ramas.headDesconocida,
     simulacro: grupo === 'pr' && enSeco, cortado, verboTrasOpciones: verbo || verboTrasElRepo(grupo, llevaVerbo, resto),
-    porOtroPrograma: false, loLanzaOtro: false, lanzadoPor: null, enSustitucion: false, palabras };
+    porOtroPrograma: false, loLanzaOtro: false, lanzadoPor: null, lanzadorInmediato: null, enSustitucion: false, palabras };
 }
 
 /**
@@ -634,7 +636,7 @@ function oculto(lugar, motivo) {
     cds: [...lugar.cds], cdIncierto: lugar.cdIncierto, cwdDesconocido: lugar.cwdDesconocido,
     textos: [], archivos: [], ilegible: [motivo], otros: lugar.otros || 0, resumen: 'gh (no se puede leer)',
     base: null, head: null, baseDesconocida: false, headDesconocida: false, simulacro: false, cortado: false,
-    verboTrasOpciones: null, porOtroPrograma: false, loLanzaOtro: false, lanzadoPor: null, enSustitucion: false, palabras: [] };
+    verboTrasOpciones: null, porOtroPrograma: false, loLanzaOtro: false, lanzadoPor: null, lanzadorInmediato: null, enSustitucion: false, palabras: [] };
 }
 
 /** ¿Estas fichas tienen la forma de un `gh` que publica con grupo y verbo (`pr create …`, `issue comment …`)? */
@@ -652,6 +654,38 @@ function formaDeGhQuePublica(fichas) {
 }
 // los programas que corren el programa que se les nombra (además de los prefijos que `posicionDeComando` ya saltea)
 const CORRE_A_OTRO = new Set(['xargs', 'timeout', 'nice', 'stdbuf', 'caffeinate', 'watch', 'parallel', 'doas', 'su', 'then', 'do', 'else', '!']);
+// Los programas que corren el que les sigue, para `lanzadorInmediato`: los de arriba y los que sólo cambian el entorno
+const LANZADORES = new Set([...CORRE_A_OTRO, ...AGRUPADORES, 'env', 'command', 'exec', 'sudo', 'nohup', 'time', 'builtin', 'noglob', 'ionice', 'taskset']);
+/**
+ * El programa que corre al `gh` de la posición `donde` (T-922): en `do xargs gh …` es `xargs`, no `do`; en `timeout 30
+ * gh` es `timeout`. Todo lo que va desde el comando hasta el `gh` tiene que ser una cadena de lanzadores, con sus opciones
+ * (`-n`), números (`30`, `5m`) y asignaciones (`A=b`); si hay otra palabra (`echo xargs gh`, `do foo gh`, `env -C x gh`)
+ * o una que arma la terminal, es `null`: no se sabe quién lo corre. Con más de un lanzador que no sólo agrupa
+ * (`xargs timeout 30 gh`) también es `null`: el de afuera puede sumarle argumentos, y nombrar sólo el de adentro lo
+ * escondería. Es un dato: ningún freno lo usa todavía para dejar pasar algo.
+ */
+function lanzadorInmediato(seg, i, donde) {
+  let inmediato = null;
+  let queLanzan = 0;
+  for (let k = i; k < donde; k += 1) {
+    const f = seg[k];
+    if (!f || !f.esBandera || f.expande) return null;
+    const t = String(f.texto);
+    const base = path.basename(t).toLowerCase();
+    if (LANZADORES.has(base)) {
+      // una palabra de la terminal sólo cuenta al principio de la cadena: después de un programa que lanza puede ser el
+      // valor de una opción suya (`xargs -E then gh`: el `then` es el fin de la entrada de xargs, que corre al gh)
+      if (AGRUPADORES.has(base) && queLanzan > 0) return null;
+      inmediato = t;
+      if (!AGRUPADORES.has(base)) queLanzan += 1;
+      continue;
+    }
+    if (inmediato !== null && (/^-/.test(t) || /^\d+(\.\d+)?[smhd]?$/.test(t) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(t))) continue;
+    return null;
+  }
+  return queLanzan > 1 ? null : inmediato;
+}
+
 /** Las redirecciones no son argumentos del programa: `>/dev/null`, `2>&1`, `&> salida.txt`, `> archivo`, `< archivo`. */
 function sinRedirecciones(fichas) {
   const out = [];
@@ -971,6 +1005,7 @@ function comandosGh(cmd, nivel = 0, opts = {}) {
         c.porOtroPrograma = true;
         c.loLanzaOtro = CORRE_A_OTRO.has(String(nombre || '').toLowerCase()) || AGRUPADORES.has(nombre);
         c.lanzadoPor = nombre === null ? null : String(nombre);
+        c.lanzadorInmediato = lanzadorInmediato(seg, i, donde);
         // …y si no trae argumentos y le llega algo por una tubería, se los da ese otro (`echo "pr create …" | xargs gh`):
         // ahí un `gh` a secas no es la ayuda. Sin tubería sigue siendo sólo un nombre (`which gh`, `brew install gh`).
         if (seg.length === donde + 1 && antes.includes('|')) { c.lectura = false; c.ilegible.push('otro programa le pasa los argumentos al `gh` (por la entrada): no se sabe qué corre'); }

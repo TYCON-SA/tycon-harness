@@ -4,7 +4,7 @@
 // Cada dev puede tener escrita a mano una variante de la línea que hace `git pull` en los dos repos y llama al instalador
 // (variantes conocidas: con o sin `engram sync --import`, con o sin la llamada al instalador, con o sin `--ff-only
 // --autostash`, flags en cualquier orden, clon en la carpeta de Claude Code o en otra, `async` o no, y la forma que deja el
-// `harness-bootstrap-heal.sh` viejo cuando le pega la llamada al instalador a una línea nueva). La nueva llama a la copia
+// reparador viejo de la línea cuando le pegaba la llamada al instalador a una línea nueva). La nueva llama a la copia
 // fija de arranque (`~/.tycon/state/harness/bootstrap.js`) y, si no sale 0, al respaldo en shell.
 //
 // Reconoce por ESTRUCTURA, no por igualdad de texto: la línea se parte en pasos (`;`, `&&`, `||`, salto de línea) y cada
@@ -126,7 +126,7 @@ function refreshed(command, home, platform) {
   return out === command ? null : out;
 }
 
-/** ¿Es la línea nueva (llama a la copia fija)? Lo usa harness-bootstrap-heal.sh por grep con la misma marca. */
+/** ¿Es la línea nueva (llama a la copia fija)? */
 // la copia fija en la carpeta del estado de siempre o en la de la casa propia del arnés (`~/.tycon/state`, o la de
 // `TYCON_HOME` de esta casa): otra carpeta que se llame `state` es de la persona, no del arnés
 const BOOTSTRAP_RX = new RegExp(`[\\\\/]${literal(TH.OWN_DIR_NAME)}[\\\\/]state[\\\\/]harness[\\\\/]bootstrap\\.js`);
@@ -223,7 +223,7 @@ function classify(command) {
     // lo que deja el bootstrap-heal viejo: la nueva + la llamada al instalador pegada atrás
     return d.bootstrap === 2 && d.installer && d.platform === 'posix' && !d.engram && !Object.keys(d.pulls).length ? 'heal-appended' : null;
   }
-  // la que crea harness-bootstrap-heal.sh viejo cuando no había ninguna línea del arnés: sólo la llamada al instalador
+  // la que creaba el reparador viejo cuando no había ninguna línea del arnés: sólo la llamada al instalador
   if (d.installer && !d.engram && !Object.keys(d.pulls).length && d.platform === 'posix' && REPO_RX.test(d.installerDir || '')) return 'installer-only';
   if (!d.pulls.harness || !d.pulls.agent_skills) return null;
   if (d.platform === 'windows') return 'canonical-windows';

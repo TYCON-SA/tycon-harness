@@ -235,9 +235,10 @@ test('PrepareCommit_PassesStoryToThePhoto @story-8.309 @ac-2 — con la historia
   r = SO.fotoDelPedido({ repos: [q.priv], story: q.story });
   assert.strictEqual(r.codigo, 2, JSON.stringify(r));
   assert.strictEqual(q.uso(), q.instalado);
-  // el cierre de «Preparar» le pasa la historia, resuelta como en el resto de marker.js (también relativa al repo)
+  // el cierre de «Preparar» le pasa la historia, resuelta como en el resto de marker.js (también relativa al repo), y la
+  // sesión de la ejecución: lo que otra sesión viva declara suyo sale de los controles, lo de ésta no
   const marker = require('./lib/marker-source.js')(path.join(__dirname, '..'));
-  assert.match(marker, /so\.fotoDelPedido\(\{ repos, story: resolveStoryPath\(marker\.storyPath, marker\) \|\| null \}\)/);
+  assert.match(marker, /so\.fotoDelPedido\(\{ repos, story: resolveStoryPath\(marker\.storyPath, marker\) \|\| null, sesion: estado\.SID \|\| null \}\)/);
 });
 
 // 🔴 Falla con: un cierre que se cae, o que no toma la foto, cuando el marcador guarda la historia con una ruta relativa.

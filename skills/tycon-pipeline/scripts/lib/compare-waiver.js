@@ -4,8 +4,8 @@
  *
  * Un candidato de la comparación (un comando que la historia modifica y que existe en main) necesita un humo comparado
  * que lo cubra o esta constancia. La escribe sólo `marker.js compare-waiver --story <historia> --command <candidato>
- * --reason <motivo>`, con la firma `compare-waiver` (nivel 1): la da el dueño, o la coordinadora cuando el perfil del
- * equipo la suma a `approvals.delegated_signing`. Nunca es una línea del frontmatter.
+ * --reason <motivo>`, con la firma `compare-waiver` (nivel 1): la da la persona, o la coordinadora designada, por
+ * defecto (el perfil la vuelve sólo del dueño con `approvals.owner_only`). Nunca es una línea del frontmatter.
  *
  * Vive en `<carpeta de la corrida>/compare-waivers.jsonl`:
  *   { ts, story, command, reason, tipo: 'manual' | 'automatica', quien, delegacion?, via }

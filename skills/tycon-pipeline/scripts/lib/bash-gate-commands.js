@@ -1026,8 +1026,8 @@ const SHEBANG_DE_SHELL = /^#!\s*\S*?(?:\/|\benv\s+(?:-\S+\s+)*)(?:sh|bash|zsh|da
  * Los guiones de shell que ya están en el disco y el comando corre: con `sh`, `bash`, `zsh`, `dash`
  * o `ksh` (también detrás de `env`, `time`, `nice`, `nohup`, `command`, `exec` o `xargs`), con `.` o `source`, como
  * programa (`./g.sh`, si empieza con `#!` de un shell o termina en `.sh`) o por la entrada (`sh < g.sh`, `bash -s < g.sh`).
- * Devuelve [{ archivo, texto, grande }]: `grande` si pasa de `tope` (su texto, hasta `topeDuro`, sólo sirve para buscar un
- * nombre; vacío si pasa de ese tope). Los del árbol instalado del
+ * Devuelve [{ archivo, texto, grande, argv }]: `grande` si pasa de `tope` (su texto, hasta `topeDuro`, sólo sirve para buscar
+ * un nombre; vacío si pasa de ese tope); `argv`, las palabras que el comando le pasa, sin comillas. Los del árbol instalado del
  * arnés no cuentan. Los de un `-c` los lee `comandosAnidados`; los escritos en el mismo comando, `guionesDeShellEscritos`.
  */
 function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, topeDuro = 64 * 1024 * 1024) {
@@ -1042,9 +1042,11 @@ function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, t
     const desdeAca = palabraDelShell(raw).replace(/^\$(?:PWD\b|\{PWD\})(?=[\\/]|$)/, '.');
     return desdeAca === palabraDelShell(raw) ? [raw] : [raw, desdeAca];
   };
+  // las palabras detrás de la del guion, con las variables que el comando asigna antes (`F=…; bash g.sh "$F"`)
+  const argumentosDe = (words, i) => words.slice(i + 1).map((w) => String(expandirRuta(cmd, w).valor ?? w));
   // el que corre un shell que no es interactivo lee sus comentarios como comentarios; el de un `source` corre en el
   // shell de la consola, que se lee como siempre
-  const leer = (archivo, comentarios = true) => {
+  const leer = (archivo, comentarios = true, argv = []) => {
     if (vistos.has(archivo)) return;
     vistos.add(archivo);
     let st;
@@ -1064,7 +1066,7 @@ function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, t
         texto = buf.toString('utf8');
       } finally { fs.closeSync(fd); }
     } catch (_) { texto = ''; }
-    out.push({ archivo, texto: st.size > tope || !comentarios ? texto : require('./bash-gate-heredoc-shell.js').sinComentariosDeGuion(texto), grande: st.size > tope });
+    out.push({ archivo, texto: st.size > tope || !comentarios ? texto : require('./bash-gate-heredoc-shell.js').sinComentariosDeGuion(texto), grande: st.size > tope, argv });
   };
   for (const tramo of [String(cmd), ...anidadosHasta(cmd).leidos].flatMap((t) => tramosConSustituciones(t))) {
     // la entrada desde un archivo (`sh < g.sh`), antes de sacar las redirecciones
@@ -1098,13 +1100,15 @@ function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, t
           const a = resolver(forma, base);
           let cabeza = '';
           try { const fd = fs.openSync(a, 'r'); try { const b = Buffer.alloc(128); fs.readSync(fd, b, 0, 128, 0); cabeza = b.toString('utf8'); } finally { fs.closeSync(fd); } } catch (_) { continue; }
-          if (/\.sh$/i.test(a) || SHEBANG_DE_SHELL.test(cabeza)) { leer(a); break; }
+          if (/\.sh$/i.test(a) || SHEBANG_DE_SHELL.test(cabeza)) { leer(a, true, argumentosDe(words, 0)); break; }
         }
       }
       continue;
     }
     if (!guion || /^-/.test(guion)) continue;
-    for (const forma of formas(guion)) for (const base of bases) leer(resolver(forma, base), c !== 'source');
+    // lo que sigue al guion son sus argumentos; por la entrada (`sh < g.sh`) no lleva
+    const argv = words.indexOf(guion, 1) > 0 ? argumentosDe(words, words.indexOf(guion, 1)) : [];
+    for (const forma of formas(guion)) for (const base of bases) leer(resolver(forma, base), c !== 'source', argv);
   }
   return out;
 }

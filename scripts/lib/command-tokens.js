@@ -39,6 +39,17 @@ const FALSO = new Set(['false', 'f', 'no', 'n', '0']);
  *
  * `partida`: la expansión está FUERA de comillas. La terminal parte su resultado en palabras, así que puede meter una
  * bandera que el comando no muestra (`--title $T`). Adentro de comillas dobles (`--title "$T"`) queda una sola palabra.
+ *
+ * Qué iba entre comillas (T-922), para el freno que necesita saber si lo que arma la terminal llega como UNA palabra:
+ *   · `comillas`: `'dobles'`, `'simples'` o `'ansi'` (`$'…'`) si la ficha entera iba en un solo tipo de comillas
+ *     (`"$n"`, `'a b'`, también `"a""b"`); `'varias'` si iba toda entre comillas, de más de un tipo (`"a"'b'`); `null`
+ *     si tiene alguna parte sin comillas.
+ *   · `parteLibre`: tiene algo fuera de comillas (`-F n="$n"` la tiene: `-F` no; `n=` sí).
+ *   · `unaSola`: lo que arme la terminal llega como UNA palabra. No con una expansión sin comillas (`partida`), ni con
+ *     un comodín sin comillas (`"$d"/*`), ni con las que adentro de comillas dobles se abren en varias: `"$@"`,
+ *     `"${a[@]}"` y las de zsh, `"$a[@]"`, `"$=a"`, `"${=a}"`, `"${(f)a}"`, `"${${a}[@]}"`. Cualquier `${…}` con una `@`, una
+ *     `(`, un `=` delante o otro `${` adentro cuenta como tal: de más, nunca de menos.
+ * Son datos: ningún freno los usa todavía para dejar pasar algo.
  */
 const FIN_DE_LINEA = new Set(['\n', '\r', ' ', ' ']);
 
@@ -70,11 +81,42 @@ function fichas(cmd, opts = {}) {
   let expande = false;      // …y trae una expansión de la terminal
   let partida = false;      // …fuera de comillas
   let escapada = false;     // …y lleva un carácter escapado con barra (`\>` es texto, no una redirección)
+  let libre = false;        // …y tiene algo fuera de comillas
+  let tipos = new Set();    // …los tipos de comillas que abrió
+  let seAbre = false;       // …y trae algo que se abre en varias palabras (`"$@"` adentro de comillas, un comodín afuera)
+  let libreSinElPeso = null; // lo que valía `libre` antes del `$` de un `$"…"` (ese `$` es parte del citado)
   let q = null;
 
   const cerrar = () => {
-    if (abierta) out.push({ texto, esBandera: empezoLibre, expande, partida, escapada });
+    if (abierta) {
+      const comillas = libre ? null : tipos.size === 1 ? { '"': 'dobles', "'": 'simples', "$'": 'ansi' }[[...tipos][0]] : tipos.size ? 'varias' : null;
+      out.push({ texto, esBandera: empezoLibre, expande, partida, escapada, comillas, parteLibre: libre, unaSola: !partida && !seAbre });
+    }
     texto = ''; abierta = false; empezoLibre = false; expande = false; partida = false; escapada = false;
+    libre = false; tipos = new Set(); seAbre = false; libreSinElPeso = null;
+  };
+  // adentro de comillas dobles, lo que se abre en varias palabras, por LISTA CERRADA de lo que queda una sola: `$n`,
+  // `$1`, `$*`, `$#`, `$?`, `$$`, `$!`, `$-`, `$n[3]`, y entre llaves sólo `${n}`, `${n[3]}`, `${#n}`, `${1}`. Todo lo
+  // demás cuenta como que se abre: `$@`, `$a[@]`, las banderas de zsh (`$=n` se parte aun entre comillas, `$^n`,
+  // `$~n`), y cualquier otro `${…}` (`${a[@]}`, `${=a}`, `${(f)a}`, el «zip» de zsh `${n:^m}`): de más, nunca de menos
+  const abreEnVarias = (i) => {
+    const resto = s.slice(i, i + 4096);
+    if (/^\$[A-Za-z_][A-Za-z0-9_]*\[/.test(resto)) return !/^\$[A-Za-z_][A-Za-z0-9_]*\[\d+\]/.test(resto);
+    // un parámetro suelto queda uno, salvo que lo siga un subíndice (`"$*[@]"` en zsh se abre en uno por parámetro)
+    const suelto = /^\$(?:[A-Za-z_][A-Za-z0-9_]*|[0-9*#?$!-])/.exec(resto);
+    if (suelto) return resto[suelto[0].length] === '[';
+    // `"$(…)"` y la comilla invertida entre comillas dobles quedan una sola palabra
+    if (s[i] === '`' || s[i + 1] === '(') return false;
+    if (s[i + 1] !== '{') return true;
+    let hondo = 0;
+    let k = i + 1;
+    for (; k < s.length; k += 1) {
+      if (s[k] === '{') hondo += 1;
+      else if (s[k] === '}') { hondo -= 1; if (hondo === 0) break; }
+    }
+    const adentro = s.slice(i + 2, k);
+    // sin cierre no se sabe: se abre
+    return k >= s.length || !/^(?:#?[A-Za-z_][A-Za-z0-9_]*(?:\[\d+\])?|#?\d+)$/.test(adentro);
   };
   // `$5`, `$@`, `$?` también se reemplazan (un parámetro de la terminal); un `$` suelto o al final, no
   // (`$[…]` es una cuenta en bash y zsh; `$=VAR`, `$~VAR`, `$^VAR`, `$+VAR` son de zsh, la terminal de una Mac)
@@ -131,13 +173,17 @@ function fichas(cmd, opts = {}) {
       // todas esconde una ruta de máquina de Windows y deja ilegible la ruta de un archivo.
       if (c === '\\' && q === '"' && !ps && n !== undefined && /[$`"\\]/.test(n)) { texto += n; i++; continue; }
       if (c === q) { q = null; continue; }
-      if (q === '"' && abreExpansion(c, n)) expande = true;
+      if (q === '"' && abreExpansion(c, n)) { expande = true; if (abreEnVarias(i)) seAbre = true; }
       texto += c;
       continue;
     }
 
     if (c === '"' || c === "'") {
       if (!abierta) { abierta = true; empezoLibre = false; }
+      // `$"…"`: el `$` de delante es parte del citado, no una parte sin comillas
+      if (c === '"' && libreSinElPeso !== null) libre = libreSinElPeso;
+      libreSinElPeso = null;
+      tipos.add(c);
       q = c;
       continue;
     }
@@ -157,13 +203,18 @@ function fichas(cmd, opts = {}) {
     // Un comentario se descarta hasta el fin de línea. Sin esto, un `# don't …` deja una comilla
     // abierta que se traga el comando de la línea siguiente.
     if (c === '#' && !abierta) { while (i < s.length && s[i] !== '\n') i++; out.push({ op: '\n' }); continue; }
-    if (c === '\\' && n !== undefined && !ps) { if (!abierta) { abierta = true; empezoLibre = true; } escapada = true; texto += n; i++; continue; }
+    if (c === '\\' && n !== undefined && !ps) { if (!abierta) { abierta = true; empezoLibre = true; } escapada = true; libre = true; texto += n; i++; continue; }
 
     if (!abierta) { abierta = true; empezoLibre = true; }
+    const libreAntes = libre;
+    libre = true;
+    // un comodín sin comillas: la terminal lo abre en un argumento por archivo
+    if (c === '*' || c === '?' || c === '[') seAbre = true;
+    if (c === '$' && n === '"' && !ps) libreSinElPeso = libreAntes;
     // `$'…'` abre el citado ANSI-C, con sus escapes (arriba). En PowerShell `$'` no es eso: sigue siendo `$` y una comilla
     // `$$` es el número del proceso: el `$` de atrás no abre nada, y una comilla que lo siga es una comilla simple común
     if (c === '$' && n === '$') { expande = true; partida = true; texto += '$$'; i++; continue; }
-    if (c === '$' && n === "'" && !ps) { expande = true; texto += c; q = "$'"; i++; continue; }
+    if (c === '$' && n === "'" && !ps) { expande = true; libre = libreAntes; tipos.add("$'"); texto += c; q = "$'"; i++; continue; }
     // fuera de comillas también `$'…'` y `$"…"`: el citado ANSI-C arma el texto (`$'\x62'` es una letra)
     if (abreExpansion(c, n)) { expande = true; partida = true; } else if (c === '$' && (n === "'" || n === '"')) expande = true;
     // `{a,b}` y `{a..c}` sin comillas: la terminal los abre en varias palabras (`-s{x,dev}` es `-sx -sdev`), también

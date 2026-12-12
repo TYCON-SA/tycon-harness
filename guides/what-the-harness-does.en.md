@@ -295,7 +295,6 @@ As soon as the session starts, and before you write anything:
 | **re-registers the new controls**: what someone added yesterday is plugged into your machine today | `install-tycon-hooks.sh` |
 | updates the rules that must always be loaded (response style, communication) | `sync-claude-md-blocks.sh` |
 | matches the version of the persistent memory — not "to the latest": **to the same as the team** | `check-engram-version.sh` |
-| repairs the harness's own startup line | `harness-bootstrap-heal.sh` |
 
 **How it is told**: *"the harness spreads by itself. Nobody installs anything."*
 
@@ -326,9 +325,8 @@ turn: whether I ran long or left you waiting.
 *(`unpushed-work-notice.js` · `retro-pending.js` · `retro-staleness-notice.js` · `bench-notice.js` ·
 `sweep.js` · `lane-llm-notice.js`)*
 
-**They set the table.** The repo's index, the cleanup of orphaned bots, and every twelve hours the
-mining that looks at your repeated patterns and proposes new rules 🧠.
-*(`codegraph-session-hook.sh` · `telegram-zombie-sweep.sh` · `instinct-trigger.sh`)*
+**They set the table.** The repo's index and the cleanup of orphaned bots.
+*(`codegraph-session-hook.sh` · `telegram-zombie-sweep.sh`)*
 
 And they all share one discipline: **if everything is fine, they say nothing.** It is the car's oil
 warning light — if it is off, drive on. A dashboard that blinks all the time ends up covered with

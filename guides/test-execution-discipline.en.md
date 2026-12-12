@@ -145,7 +145,7 @@ The `TYCON_FULL_SUITE=1` escape hatch works when it goes with the test command: 
 
 - **Test what you touched, like CI does.** In a harness clone, `node scripts/tools/test-changed.js` picks the suites of
   what changed with the criterion of a public CI pull request, runs them through the portable runner (empty home, an
-  accepted TMPDIR), runs the bench of the touched hooks and the four repo rules, and exits with the real code (0 green ·
+  accepted TMPDIR), runs the bench of the touched hooks and the repo rules, and exits with the real code (0 green ·
   1 red · 3 green with suites left for CI · 77 not measured). `--budget <s>` sets how much suite time it runs (120 by
   default). A push of a harness branch runs it by itself with the suites under 15 s and a 90 s cap. If the cap cuts
   it, what finished counts (a red is red) and what is missing is named; how long each running suite had taken stays in the

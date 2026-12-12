@@ -74,6 +74,9 @@ function conCarril(home, sid, extra = {}) {
   return state;
 }
 const leerCarril = (h, sid) => JSON.parse(fs.readFileSync(path.join(estado(h), 'adhoc', `${sid}.json`), 'utf8'));
+/** El último renglón de apertura o cambio del carril en adhoc.log. */
+const ultimoLog = (h) => fs.readFileSync(path.join(estado(h), 'adhoc.log'), 'utf8').split('\n').filter(Boolean)
+  .map((l) => { try { return JSON.parse(l); } catch { return {}; } }).filter((o) => /^ADHOC_(SET|UPDATE)$/.test(o.kind)).pop() || {};
 function marker(h, sid, args, { cwd, ventana, delegadaPor, via } = {}) {
   const env = { ...process.env, HOME: h, USERPROFILE: h, CLAUDE_CODE_SESSION_ID: sid };
   delete env.NODE_OPTIONS;
@@ -1295,11 +1298,19 @@ test('T64 CarrilNuevoEnOtraCopia_NoArrastraLoDeLaAnterior', () => {
   assert.deepStrictEqual(nuevo.rutas || [], [], 'rutas no trae lo de la otra copia');
   assert.ok(!Object.keys(nuevo.bases || {}).includes(a), `bases no trae la otra copia: ${Object.keys(nuevo.bases || {})}`);
   for (const k of ['riesgoAlto', 'revisores', 'pase', 'pruebas', 'frenoDatos', 'datosPermitido']) assert.strictEqual(nuevo[k], undefined, `${k} es del carril de la otra copia`);
+  // una sesión, una copia a la vez (T-836): el cambio de copia se avisa antes de la firma, con lo que se pierde
+  assert.match(r.stderr, /cambiás de copia/, r.stderr);
+  assert.match(r.stderr, /1 archivo tocado/);
+  assert.match(r.stderr, /la constancia de los revisores, el pase, las pruebas/);
+  assert.ok(r.stderr.indexOf('cambiás de copia') > -1 && r.stderr.includes(a), 'nombra la copia que deja');
+  assert.deepStrictEqual(ultimoLog(h).otraCopia, [a], 'queda en adhoc.log');
   // en la misma copia, agrandar la lista conserva lo anotado (como hasta ahora)
   const deB = escribir(b, 'src/b.js');
   fs.writeFileSync(path.join(estado(h), 'adhoc', 's64.json'), JSON.stringify({ ...nuevo, files: [deB], rutas: [deB], revisores: { huella: 'de-b' } }));
   const r2 = marker(h, 's64', ['adhoc', 'set', pedido({ allowedFiles: ['src/b.js', 'src/c.js'] })], { cwd: b, ventana: true });
   assert.equal(r2.status, 0, r2.stderr);
+  assert.doesNotMatch(r2.stderr, /cambiás de copia/, 'en la misma copia no avisa');
+  assert.strictEqual(ultimoLog(h).otraCopia, undefined);
   const mismo = leerCarril(h, 's64');
   assert.deepStrictEqual(mismo.files, [deB]);
   assert.deepStrictEqual(mismo.rutas, [deB]);

@@ -14,6 +14,7 @@ const path = require('path');
 const { igualAMainDelArbolPropio, palabras } = require('./bash-gate-words.js');
 const { comandosAnidados, guionesDeShellEnDisco, tuberiasDelRenglon } = require('./bash-gate-commands.js');
 const { tramos } = require('./bash-gate-targets.js');
+const { resolveTarget } = require('./bash-gate-expansions.js');
 
 // una prueba de shell, por su nombre (`x.test.sh`): la que tiene los bytes de main no se lee renglón por renglón
 const PRUEBA_DE_SHELL = /\.test\.sh$/i;
@@ -120,13 +121,161 @@ function guionesDeShellQueCorre(cmd, cwd, sesion = cwd, instalados = []) {
   for (let hondo = 0; hondo < 3 && pendientes.length; hondo++) {
     const siguientes = [];
     for (const texto of pendientes) {
-      for (const g of guionesDeShellEnDisco(texto, [...new Set([cwd, sesion])], instalados)) {
+      for (const leido of guionesDeShellEnDisco(texto, [...new Set([cwd, sesion])], instalados)) {
+        // con sus argumentos y las palabras de sus `for` puestas donde se usan (T-946)
+        const g = leido.grande ? leido : { ...leido, texto: conPalabrasDeLosFor(conArgumentos(leido.texto, leido.argv)) };
         if (!revisada(g.archivo)) out.push(g);
         if (!g.grande) siguientes.push(g.texto);
       }
     }
     pendientes = siguientes;
   }
+  return out;
+}
+
+// una palabra que va tal cual en el renglón: sin espacios, comillas ni nada que el shell lea; un comodín, sí
+const PALABRA_LLANA = /^[\w./@%+,:=*?[\]-]+$/;
+const comoPalabra = (w) => (PALABRA_LLANA.test(w) ? w : `'${String(w).replace(/'/g, "'\\''")}'`);
+
+// la cabeza de una función: `nombre() {`, `function nombre {` (la llave puede ir en el renglón siguiente)
+const CABEZA_DE_FUNCION = /^[ \t]*(?:function[ \t]+[A-Za-z_][\w-]*[ \t]*(?:\(\))?|[A-Za-z_][\w-]*[ \t]*\(\))[ \t]*(?:\{|$)/;
+
+/** Las llaves de un renglón que abren y cierran (sin las de `${…}` ni las de adentro de comillas): + abre, − cierra. */
+function saldoDeLlaves(linea) {
+  let saldo = 0;
+  let q = null;
+  const t = String(linea).replace(/\$\{[^}]*\}/g, '');
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '\\' && q === '"') i++; else if (c === q) q = null; continue; }
+    if (c === "'" || c === '"') q = c;
+    else if (c === '#' && (i === 0 || /\s/.test(t[i - 1]))) break;
+    else if (c === '{') saldo++;
+    else if (c === '}') saldo--;
+  }
+  return saldo;
+}
+
+/** De cada renglón del texto, si está adentro del cuerpo de una función (la cabeza cuenta como adentro). */
+function renglonesDeFunciones(lineas) {
+  const adentro = [];
+  let hondo = 0;
+  let espera = false;
+  for (const l of lineas) {
+    if (hondo === 0 && !espera && CABEZA_DE_FUNCION.test(l)) {
+      hondo = saldoDeLlaves(l);
+      espera = hondo <= 0 && !/\}/.test(l);
+      if (hondo < 0) hondo = 0;
+      adentro.push(true);
+      continue;
+    }
+    if (espera && /^[ \t]*\{/.test(l)) { espera = false; hondo = Math.max(0, saldoDeLlaves(l)); adentro.push(true); continue; }
+    espera = false;
+    if (hondo > 0) { adentro.push(true); hondo = Math.max(0, hondo + saldoDeLlaves(l)); continue; }
+    adentro.push(false);
+  }
+  return adentro;
+}
+
+/**
+ * El guion con sus argumentos donde los usa (`"$1"`, `${2}`, `"${1:-x}"`, `"$@"`, `$*`, y el `for f; do` que recorre
+ * `"$@"`): `bash g.sh <historia>` con `echo x > "$1"` adentro se mira como `echo x > <historia>`. Uno que no le
+ * pasaron queda como estaba, y el cuerpo de una función también: su `$1` es el de quien la llama. Adentro de otras
+ * comillas (`"$1/x"`) va sólo una palabra llana. Límite: no sigue un `shift` ni un `set --`.
+ */
+function conArgumentos(texto, argv) {
+  if (!Array.isArray(argv) || !argv.length) return texto;
+  const valor = (n) => (n === '@' || n === '*' ? argv : (argv[Number(n) - 1] === undefined ? null : [argv[Number(n) - 1]]));
+  const POSICIONAL = String.raw`\$(?:\{([1-9@*])(?::?[-=][^}]*)?\}|([1-9@*]))`;
+  const entre = new RegExp(`"${POSICIONAL}"`, 'g');
+  const suelto = new RegExp(`${POSICIONAL}(?![0-9])`, 'g');
+  const lineas = String(texto).split('\n');
+  const enFuncion = renglonesDeFunciones(lineas);
+  return lineas.map((l, i) => (enFuncion[i] ? l : l
+    .replace(/(^|[\s;&|(])for([ \t]+[A-Za-z_]\w*)[ \t]*(?=;|$)/g, '$1for$2 in "$@"')
+    .replace(entre, (m, a, b) => { const v = valor(a || b); return v ? v.map(comoPalabra).join(' ') : m; })
+    .replace(suelto, (m, a, b) => { const v = valor(a || b); return v && v.every((w) => PALABRA_LLANA.test(w)) ? v.join(' ') : m; })))
+    .join('\n');
+}
+
+// la cabeza de un `for` con sus palabras escritas: `for f in specs/*.md; do`
+const CABEZA_DE_FOR = /(^|[\s;&|(])for[ \t]+([A-Za-z_]\w*)[ \t]+in[ \t]+([^;\n]*)/g;
+
+/** Dónde termina el cuerpo del `for` que empieza en `desde`: después de su `done`, contando los `do` anidados. */
+function finDelFor(texto, desde) {
+  const re = /(^|[\s;&|()])(do|done)(?=[\s;&|()]|$)/g;
+  re.lastIndex = desde;
+  let hondo = 0;
+  for (let m = re.exec(texto); m; m = re.exec(texto)) {
+    if (m[2] === 'do') hondo++;
+    else if (--hondo <= 0) return m.index + m[0].length;
+  }
+  return texto.length;
+}
+
+/**
+ * El guion con las palabras de cada `for` puestas donde usa su variable, adentro de su cuerpo (hasta su `done`): `for
+ * f in specs/*.md; do sed -i … "$f"; done` se mira como `sed -i … specs/*.md`. Sólo las palabras escritas: una lista
+ * que sale de un comando (`$(ls)`) o de otra variable queda como estaba.
+ */
+function conPalabrasDeLosFor(texto) {
+  let out = String(texto);
+  for (const m of [...out.matchAll(CABEZA_DE_FOR)].reverse()) {
+    const palabras = m[3].trim();
+    if (!palabras || /[$`\\]/.test(palabras)) continue;
+    const desde = m.index + m[0].length;
+    const hasta = finDelFor(out, desde);
+    const v = m[2];
+    const usa = new RegExp(`"\\$(?:\\{${v}\\}|${v}(?!\\w))"|\\$(?:\\{${v}\\}|${v}(?!\\w))`, 'g');
+    out = out.slice(0, desde) + out.slice(desde, hasta).replace(usa, () => palabras) + out.slice(hasta);
+  }
+  return out;
+}
+
+/**
+ * Los renglones de un guion de shell que escriben y nombran una historia, con la carpeta desde donde corren:
+ * [{ renglon, carpeta }], `carpeta` null si es la del comando. Después de un `cd` del guion a una carpeta escrita, el
+ * renglón corre desde ahí, y cuenta también si escribe un `.md` que no nombra una historia. Un `( … )` y el cuerpo de
+ * una función dejan la carpeta como estaba al cerrar: la función corre cuando la llaman, no donde se escribe. Después
+ * de un `cd` que no se resuelve, desde la del comando. Los de un `$( … )`, desde la del comando.
+ */
+function renglonesQueEscriben(texto, cwd, { escribe, nombra }) {
+  const out = [];
+  const [principal, ...anidados] = comandosAnidados(texto);
+  // la carpeta de cada renglón: la del comando hasta un `cd` del guion; null si el `cd` no se resuelve. Un `( … )` y
+  // el cuerpo de una función la dejan como estaba al cerrar: la función corre cuando la llaman, no donde se escribe
+  let carpeta = cwd;
+  const pila = [];
+  let funcion = null;
+  let esperaLlave = false;
+  for (const r of tramos(principal)) {
+    let s = r.trim();
+    if (!funcion && esperaLlave && s.startsWith('{')) funcion = { carpeta, hondo: 0 };
+    esperaLlave = false;
+    const cabeza = funcion ? null : CABEZA_DE_FUNCION.exec(s);
+    if (cabeza) {
+      if (!/\{\s*$/.test(cabeza[0])) { esperaLlave = true; continue; }
+      funcion = { carpeta, hondo: 0 };
+    }
+    if (funcion) {
+      funcion.hondo += saldoDeLlaves(s);
+      if (cabeza) s = s.slice(cabeza[0].length).trim();
+    }
+    s = s.replace(/^(?:(?:do|then|else|\{)\s+)+/, '');
+    if (s.startsWith('(')) pila.push(carpeta);
+    // la salida del `cd` a otro lado (`cd d >/dev/null`) no cambia a dónde va
+    const sinSalida = s.replace(/\s+(?:\d*>>?|&>>?)\s*(?:&\d|[^\s;&|()]+)/g, '');
+    const cd = /^\(?\s*(?:builtin\s+)?(?:cd|pushd)\s+(?:-[LPe@]+\s+)*(?:--\s+)?(['"]?)([^\s'"$`~;&|()\\]+)\1\s*\)?$/.exec(sinSalida);
+    if (cd) carpeta = carpeta === null ? null : resolveTarget(cd[2], carpeta, process.platform, { homeVariable: true });
+    else if (/^\(?\s*(?:builtin\s+)?(?:cd|pushd|popd)\b/.test(s)) carpeta = null;
+    else if (escribe(r)) {
+      const otra = carpeta !== null && carpeta !== cwd;
+      if (nombra(r) || (otra && /\.md\b/i.test(r))) out.push({ renglon: r, carpeta: otra ? carpeta : null });
+    }
+    if (/\)\s*$/.test(s) && pila.length) carpeta = pila.pop();
+    if (funcion && funcion.hondo <= 0) { carpeta = funcion.carpeta; funcion = null; }
+  }
+  for (const r of anidados.flatMap((sub) => tramos(sub))) if (nombra(r) && escribe(r)) out.push({ renglon: r, carpeta: null });
   return out;
 }
 
@@ -142,4 +291,4 @@ function renglonesQueLanzan(guiones) {
   return [...new Set(guiones.filter((g) => !g.grande).flatMap((g) => comandosAnidados(g.texto).flatMap((sub) => tramos(sub))).filter((t) => LANZA_GUION.test(t)))];
 }
 
-module.exports = { PRUEBA_DE_SHELL, pruebasQueSoloCorre, pruebaRevisadaDe, guionesDeShellQueCorre, renglonesQueLanzan };
+module.exports = { PRUEBA_DE_SHELL, pruebasQueSoloCorre, pruebaRevisadaDe, guionesDeShellQueCorre, renglonesQueLanzan, conArgumentos, conPalabrasDeLosFor, renglonesQueEscriben };

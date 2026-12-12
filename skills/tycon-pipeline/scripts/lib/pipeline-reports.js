@@ -8,6 +8,7 @@
  */
 const { estadoPipeline, deriveStoryId, evidenceDirForStory, evidenceKey, fs, os, path, readSessionMarker, readText, resolveRunDir, resolveSessionId, runDirKey, stateDirOf } = require('./pipeline-shared.js');
 const { isE2eSpecPath, relativeInsideRepo } = require('./path-forms.js');   // rutas de Windows sin verde falso
+const { salidaGrande } = require('./pipeline-shared.js');
 /**
  * PIPE-C2 · qué carpetas le faltan al `.gitignore` del repo, decidido carpeta por carpeta.
  *
@@ -563,8 +564,7 @@ function computeTimingReport() {
 
 function cmdTimingReport(cmd, args) {
   const result = computeTimingReport();
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  process.exit(result.error ? 1 : 0);
+  return salidaGrande(JSON.stringify(result, null, 2) + '\n', result.error ? 1 : 0);
 }
 
 function cmdCostReport(cmd, args) {
@@ -616,8 +616,7 @@ function cmdCostReport(cmd, args) {
     ? `${t.spawns} spawns en ${t.runs} runs · ${t.adhoc} de exploración libre (${Math.round((t.adhoc / t.spawns) * 100)}%) · ` +
       `${t.adhoc_pre_step5} de ésos ANTES de los advisors · referencia: ~60-100K tokens por spawn`
     : 'sin spawns registrados';
-  process.stdout.write(JSON.stringify(out, null, 2) + '\n');
-  process.exit(0);
+  return salidaGrande(JSON.stringify(out, null, 2) + '\n', 0);
 }
 
 function cmdEvidenceKey(cmd, args) {
@@ -626,9 +625,7 @@ function cmdEvidenceKey(cmd, args) {
   if (!args.story) { process.stderr.write('uso: pipeline.js evidence-key --story <spec.md> [--json]\n'); process.exit(2); }
   try {
     const k = evidenceKey(path.resolve(args.story));
-    if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(k, null, 2) + '\n');
-    else process.stdout.write(k.key + '\n');
-    process.exit(0);
+    return salidaGrande(process.argv.includes('--json') ? JSON.stringify(k, null, 2) + '\n' : k.key + '\n', 0);
   } catch (e) {
     process.stderr.write(`evidence-key: ${e.message}\n`);
     process.exit(2);
@@ -658,21 +655,21 @@ function cmdCompareCandidates(cmd, args) {
   const cpv = require('./compare-previous.js');
   const tanda = cpv.archivosDeLaTanda(m, storyAbs);
   const r = cpv.candidatos({ storyPath: storyAbs, repos, files: tanda.files });
-  if (process.argv.includes('--json')) { process.stdout.write(JSON.stringify({ repos, tanda, ...r }, null, 2) + '\n'); process.exit(0); }
+  if (process.argv.includes('--json')) return salidaGrande(JSON.stringify({ repos, tanda, ...r }, null, 2) + '\n', 0);
   if (tanda.tanda) process.stderr.write(tanda.files ? `ℹ️  sólo la tanda ${tanda.tanda}\n` : `⚠️  sin parte medible de la tanda ${tanda.tanda}: comparo la historia entera (${tanda.motivo})\n`);
   for (const a of r.avisos) process.stderr.write(`⚠️  ${a}\n`);
   // lo que no se pudo mirar no es «sin candidatos»
-  for (const n of r.noMedidos || []) process.stdout.write(`· ${n.archivo} (${path.basename(n.repo)}) — no medido: ${n.motivo}\n`);
+  const out = (r.noMedidos || []).map((n) => `· ${n.archivo} (${path.basename(n.repo)}) — no medido: ${n.motivo}\n`);
   if (!r.candidatos.length && !r.sinRepo.length) {
-    if (!(r.noMedidos || []).length) process.stdout.write('sin candidatos: la historia no modifica comandos que existen en main. No hay nada que comparar.\n');
-    process.exit(0);
+    if (!out.length) out.push('sin candidatos: la historia no modifica comandos que existen en main. No hay nada que comparar.\n');
+    return salidaGrande(out.join(''), 0);
   }
   for (const c of r.candidatos) {
     const que = c.sinSubcomando ? 'el cambio cae fuera de todo subcomando: cubre cualquier humo que corra el archivo' : `subcomandos o funciones que el cambio toca: ${c.subcomandos.join(', ')}`;
-    process.stdout.write(`· ${c.archivo} (${path.basename(c.repo)}) — ${que}\n`);
+    out.push(`· ${c.archivo} (${path.basename(c.repo)}) — ${que}\n`);
   }
-  for (const s of r.sinRepo) process.stdout.write(`· ${s.archivo} — no comparado: sin repo (no está en ningún repo de la corrida): pide exención\n`);
-  process.exit(0);
+  for (const s of r.sinRepo) out.push(`· ${s.archivo} — no comparado: sin repo (no está en ningún repo de la corrida): pide exención\n`);
+  return salidaGrande(out.join(''), 0);
 }
 
 function cmdRunDir(cmd, args) {
@@ -687,8 +684,7 @@ function cmdRunDir(cmd, args) {
   if (!k.key) { process.stderr.write(`run-dir: no pude calcular la clave de la carpeta: ${k.error}\n`); process.exit(2); }
   const dir = resolveRunDir(path.resolve(args.repo || process.cwd()), storyId, process.argv.includes('--create'), path.resolve(args.story));
   if (!dir) { process.stderr.write(`run-dir: todavía no hay carpeta de corrida para ${k.key} (pasá --create para crearla)\n`); process.exit(3); }
-  process.stdout.write(dir + '\n');
-  process.exit(0);
+  return salidaGrande(dir + '\n', 0);
 }
 
 function cmdEvidenceDir(cmd, args) {
@@ -698,7 +694,7 @@ function cmdEvidenceDir(cmd, args) {
   if (!args.story) { process.stderr.write('uso: pipeline.js evidence-dir --story <spec.md> [--repo <dir>] [--plain]\n'); process.exit(2); }
   const r = evidenceDirForStory(path.resolve(args.story), args.repo);
   if (!r.dir) { process.stderr.write(`evidence-dir: ${r.warning}\n`); process.exit(1); }
-  if (process.argv.includes('--plain')) { process.stdout.write(r.dir + '\n'); process.exit(0); }
+  if (process.argv.includes('--plain')) return salidaGrande(r.dir + '\n', 0);
   const out = {
     evidence_dir: r.dir, story_repo: r.storyRepo, repo: r.repo, cross_repo: r.crossRepo, source: r.source,
     ...(r.warning ? { warning: r.warning } : {}),
@@ -708,8 +704,7 @@ function cmdEvidenceDir(cmd, args) {
     const { notices } = computeGitignoreNeeds(gitIgnoraProbe(r.storyRepo || r.repo));
     if (notices.length) out.gitignore_notices = notices;
   } catch { /* sin git no hay aviso */ }
-  process.stdout.write(JSON.stringify(out, null, 2) + '\n');
-  process.exit(0);
+  return salidaGrande(JSON.stringify(out, null, 2) + '\n', 0);
 }
 
 function cmdE2eConfig(cmd, args) {
@@ -733,8 +728,7 @@ function cmdE2eConfig(cmd, args) {
         'sean del repo (absolutos o repo-relativos, ambos valen) antes de dar el gate por verde.';
     }
   }
-  process.stdout.write(JSON.stringify(cfg) + '\n');
-  process.exit(0);
+  return salidaGrande(JSON.stringify(cfg) + '\n', 0);
 }
 
 module.exports = { cmdTimingReport, cmdCostReport, cmdEvidenceKey, cmdRunDir, cmdEvidenceDir, cmdCompareCandidates, cmdE2eConfig, computeGitignoreNeeds, gitIgnoraProbe, GITIGNORE_ADVISORS, e2eConfig, selectE2eApps };

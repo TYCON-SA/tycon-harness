@@ -23,7 +23,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   4. El banco de controles de cada gancho tocado (`--only '<gancho>::'`), con una casa temporal. En el empuje, hasta un
  *      tercio del tope.
  *   5. Las suites, por el corredor portable (`TYCON_PORTABLE_ONLY`): casa vacía por suite, PATH sin herramientas de afuera.
- *   6. Las cuatro reglas del repo, con la lista del pre-push (no con una copia). Con `--pre-push`, no: ya las corrió él.
+ *   6. Las reglas del repo, con la lista del pre-push (no con una copia), y de una suite que no es entera una regla,
+ *      sólo su caso (`ONLY_CASE`). Con `--pre-push`, no: ya las corrió él.
  *   7. Con coordinadora: menos de 100 suites no piden turno y se anotan como portón mientras corren; al lado de un pase
  *      corren sólo si `besidePass` lo deja. Con 100 o más, piden el turno. Si no se puede, «no medido».
  *   8. Una línea al registro de portones con el resultado (sin nombres de archivos), y la salida real.
@@ -40,7 +41,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const REPO_RULES = require('../hooks/pre-push-repo-rules.js').SUITES;
+const { SUITES: REPO_RULES, ONLY_CASE: REPO_RULES_ONLY_CASE, CASE_RAN: REPO_RULES_CASE_RAN } = require('../hooks/pre-push-repo-rules.js');
 
 const USO = `Uso: node scripts/tools/test-changed.js [--base <ref>] [--budget <segundos>] [--repo <carpeta>] [--pre-push]
   --base      contra qué se compara lo tocado (origin/main si no se dice)
@@ -399,7 +400,10 @@ function runAll(opts, d) {
   cuenta.red = rojas.length;
   for (const r of rojas) {
     say(`❌ ${r.ruta}`);
-    for (const l of String(r.tail || '').split('\n').slice(-TAIL)) if (l.trim()) say(`     ${l.trim()}`);
+    // con el bloque de los casos rojos del corredor (T-954), desde ahí hasta el final; sin él, la cola de siempre
+    const cola = String(r.tail || '').split('\n');
+    const desde = cola.findIndex((l) => /^ {5}lo que falló \(/.test(l));
+    for (const l of (desde >= 0 ? cola.slice(desde) : cola.slice(-TAIL))) if (l.trim()) say(`     ${l.trim()}`);
     if (r.sola !== false) say(`   Para correrla sola: cd scripts && TYCON_PORTABLE_ONLY=${r.ruta} bash tests/portable-suites.test.sh < /dev/null`);
     else if (r.cmd) say(`   Para correrla sola: ${r.cmd}`);
   }
@@ -537,8 +541,10 @@ function realDeps(repo, env) {
       let ran = 0;
       for (const s of REPO_RULES) {
         if (!fs.existsSync(path.join(repo, s))) continue;
-        const r = spawnSync(process.execPath, [s], { cwd: repo, env: cleanEnv(env), encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+        const r = spawnSync(process.execPath, [...(REPO_RULES_ONLY_CASE[s] || []), s], { cwd: repo, env: cleanEnv(env), encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
         if (r.status !== 0) return { code: r.status === null ? 1 : r.status, failed: s, tail: lineas(String(r.stdout || '') + String(r.stderr || '')).slice(-TAIL).join('\n') };
+        // un filtro que no encuentra su caso sale 0 sin correr nada
+        if (REPO_RULES_CASE_RAN[s] && !REPO_RULES_CASE_RAN[s].test(String(r.stdout || '') + String(r.stderr || ''))) return { code: 1, failed: s, tail: 'salió 0 sin correr su caso: ¿se renombró?' };
         ran += 1;
       }
       return { code: 0, ran };

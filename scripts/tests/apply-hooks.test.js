@@ -247,6 +247,32 @@ test('T39 ApplyHooks_EngramHookRegisteredByHand_LeavesOnMacAndWindows_TcgStays @
   }
 });
 
+// 🔴 Falla con: un settings.json que sigue registrando los ganchos de arranque retirados (el reparador de la línea de
+// arranque y el disparador vacío de instintos) después de actualizar: la sesión arranca llamando a un archivo borrado
+// (T-666, T-926). Las rutas salen de legacy_fragments de la lista real; lo ajeno del dev queda.
+test('T40b ApplyHooks_GanchosDeArranqueRetirados_SalenDelSettings — T-666 y T-926', (t) => {
+  const legacy = JSON.parse(fs.readFileSync(LIST, 'utf8')).legacy_fragments;
+  assert.ok(legacy.includes('scripts/hooks/harness-bootstrap-heal.sh'), 'el reparador está en legacy_fragments');
+  assert.ok(legacy.includes('scripts/hooks/instinct-trigger.sh'), 'el disparador vacío está en legacy_fragments');
+  const viejos = [
+    'bash "/Users/dev/.claude/tycon-claude-guides/scripts/hooks/harness-bootstrap-heal.sh"',
+    'bash /Users/dev/.tycon/harness/scripts/hooks/harness-bootstrap-heal.sh',
+    '/Users/dev/.claude/tycon-claude-guides/scripts/hooks/instinct-trigger.sh',
+  ];
+  const ajeno = '/Users/dev/bin/mi-arranque.sh';
+  const list = LIST_OF([H('SessionStart', 'startup|resume|clear', '@tcg:a.js')], { legacy_fragments: legacy });
+  const L = lab(t, { list, files: ['@tcg:a.js'] });
+  fs.writeFileSync(L.settingsPath, JSON.stringify({
+    hooks: { SessionStart: [{ hooks: [...viejos, ajeno].map((command) => ({ type: 'command', command })) }] },
+  }, null, 2) + '\n');
+  const r = run(L, ['--platform', 'posix']);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const arranque = commandsOf(settingsOf(L), 'SessionStart');
+  for (const v of viejos) assert.ok(!arranque.includes(v), `se fue: ${v} (${JSON.stringify(arranque)})`);
+  assert.ok(arranque.includes(ajeno), 'el gancho propio del dev queda');
+  assert.ok(arranque.some((c) => c.includes('a.js')), 'el del arnés entra');
+});
+
 // ── T35 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 test('T35 ApplyHooks_NoChangeNoRewrite_AtomicWithBackup_CheckWritesNothing_ReportJson', (t) => {
   const list = LIST_OF([H('Stop', '', '@tcg:s.js'), H('PreToolUse', 'Bash', '@tcg:p.js')]);
@@ -1468,7 +1494,7 @@ test('T434 HooksList_AvisosDeArranque_NoCorrenAlCompactar — sólo los que sirv
 // corre en lugar del real cuando un gancho lanza git parado ahí. NoDefaultCurrentDirectoryInExePath en el entorno del
 // proceso que lanza lo tapa (medido en la CI de Windows con Node 22.0.0, 22 y 24): va en el `env` de settings.json, que
 // Claude Code le pasa a la sesión, a cada gancho y a cada comando. Sólo en Windows: en Mac y Linux no hace nada.
-test('T44 PiezasCompartidas_SinCarpetaDeTrabajo_EnElEnvDeWindows @fix-T-908 — las piezas compartidas la dejan en Windows, no en Mac ni el aplicador suelto; un valor propio no se pisa', (t) => {
+test('T44 PiezasCompartidas_SinCarpetaDeTrabajo_EnElEnvDeWindows @fix-T-908 — las piezas compartidas la dejan en Windows, también en el perfil mínimo, no en Mac ni el aplicador suelto; un valor propio no se pisa', (t) => {
   const KEY = 'NoDefaultCurrentDirectoryInExePath';
   const otra = 'CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR';
   // el aplicador suelto (Mac y Linux; en Windows las piezas compartidas las hace harness.js) no la escribe
@@ -1492,15 +1518,35 @@ test('T44 PiezasCompartidas_SinCarpetaDeTrabajo_EnElEnvDeWindows @fix-T-908 — 
     assert.strictEqual(JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8')).env[KEY], quiere, `piezas compartidas en ${platform}`);
     assert.strictEqual(o.pieces.some((p) => p.id === `env.${KEY}`), quiere === '1', `${platform}: se anota como pieza sólo si la escribió`);
   }
-  // el perfil mínimo no la escribe: ahí no va ningún ajuste de settings.json (decisión de perfiles; resto anotado en T-908)
-  {
+  // el perfil mínimo también la escribe en Windows: es de seguridad y sus ganchos también lanzan git. Es la única: ni la otra variable, ni las claves de raíz; en Mac, nada; y se anota como pieza
+  assert.deepStrictEqual(shared.envSafety('win32'), { [KEY]: '1' });
+  assert.deepStrictEqual(shared.envSafety('darwin'), {});
+  for (const [platform, quiere] of [['win32', '1'], ['darwin', undefined]]) {
     const home = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'apply-hooks-minimo-'));
     t.after(() => fs.rmSync(home, { recursive: true, force: true }));
     fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(home, '.claude', 'settings.json'), '{}\n');
-    const o = shared.applyShared({ home, env: { TYCON_NO_COMMANDS_SYNC: '1', TYCON_NO_READ_PERMISSIONS: '1' }, backup: false, platform: 'win32', settings: false, reads: false });
+    const o = shared.applyShared({ home, env: { TYCON_NO_COMMANDS_SYNC: '1', TYCON_NO_READ_PERMISSIONS: '1' }, backup: false, platform, settings: false, reads: false });
     assert.ok(o.ok, o.reason);
-    assert.strictEqual((JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8')).env || {})[KEY], undefined, 'perfil mínimo: no la escribe');
+    const s = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
+    assert.strictEqual((s.env || {})[KEY], quiere, `perfil mínimo en ${platform}`);
+    assert.strictEqual((s.env || {})[otra], undefined, `perfil mínimo en ${platform}: la otra variable no`);
+    assert.strictEqual(s.cleanupPeriodDays, undefined, `perfil mínimo en ${platform}: las claves de raíz no`);
+    assert.deepStrictEqual(o.pieces.map((p) => p.id), quiere ? [`env.${KEY}`] : [], `perfil mínimo en ${platform}: se anota sólo ella`);
+    // otra vuelta no reescribe nada y la sigue anotando (si no, el cambio de perfil la quitaría)
+    const o2 = shared.applyShared({ home, env: { TYCON_NO_COMMANDS_SYNC: '1', TYCON_NO_READ_PERMISSIONS: '1' }, backup: false, platform, settings: false, reads: false });
+    assert.deepStrictEqual(o2.changed, [], `perfil mínimo en ${platform}: idempotente`);
+    assert.deepStrictEqual(o2.pieces.map((p) => p.id), quiere ? [`env.${KEY}`] : []);
+  }
+  // en el mínimo, un valor propio tampoco se pisa ni se anota
+  {
+    const home = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'apply-hooks-minimo-'));
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ env: { [KEY]: '0' } }) + '\n');
+    const o = shared.applyShared({ home, env: { TYCON_NO_COMMANDS_SYNC: '1', TYCON_NO_READ_PERMISSIONS: '1' }, backup: false, platform: 'win32', settings: false, reads: false });
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8')).env[KEY], '0', 'perfil mínimo: un valor propio no se pisa');
+    assert.deepStrictEqual(o.pieces, [], 'ni se anota');
   }
   // si la persona ya la tiene con otro valor, gana ella, y no se anota
   const propia = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'apply-hooks-shared-'));

@@ -7,6 +7,7 @@
  * se leen de `estadoPipeline`, en el módulo compartido, en el momento de usarlos.
  */
 const { estadoPipeline, MODELOS, deriveStoryId, exists, fs, leerMarcadorDeLaCorrida, logGate, os, path, readSessionMarker, readText, resolveRunDir, runDirKey, sessionIdFileKey, stateDirOf } = require('./pipeline-shared.js');
+const { salidaGrande } = require('./pipeline-shared.js');
 
 // ── Review Follow-ups persistidos EN la story ────────
 // La mejor idea de bmad-dev-story: el ciclo dev↔review vive DENTRO del artefacto
@@ -1137,8 +1138,7 @@ function cmdReadabilityBrief(cmd, args) {
   if (args.scope !== undefined && args.scope !== 'ui') { process.stderr.write(`--scope sólo acepta «ui» (vino «${args.scope}»)\n`); process.exit(2); }
   const brief = readabilityBrief({ scope: args.scope === 'ui' ? 'ui' : 'guide' });
   for (const p of brief.problems) process.stderr.write(`⚠️  ${p}\n`);
-  process.stdout.write(brief.text + '\n');
-  process.exit(0);
+  return salidaGrande(brief.text + '\n', 0);
 }
 
 
@@ -1147,8 +1147,7 @@ function cmdReadabilityBrief(cmd, args) {
 // followups-status: el Arranque y «Validar la historia» detectan los abiertos al retomar.
 function cmdWriteFollowups(cmd, args) {
   const result = writeFollowups(args);
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  process.exit(result.error ? 1 : 0);
+  return salidaGrande(JSON.stringify(result, null, 2) + '\n', result.error ? 1 : 0);
 }
 
 // ── findings.json del paso de hallazgos ─────────────────────────────────
@@ -1156,28 +1155,24 @@ function cmdWriteFollowups(cmd, args) {
 // pre-condición de «Preparar el pull request» — exit 3 si falta (para que el orquestador lo escriba).
 function cmdWriteFindings(cmd, args) {
   const result = writeFindings(args);
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  process.exit(result.error ? 1 : 0);
+  return salidaGrande(JSON.stringify(result, null, 2) + '\n', result.error ? 1 : 0);
 }
 
 function cmdVerifyFinding(cmd, args) {
   verifyFinding(args).then((result) => {
-    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-    process.exit(result.error ? 1 : 0);
+    return salidaGrande(JSON.stringify(result, null, 2) + '\n', result.error ? 1 : 0);
   }, (e) => { process.stderr.write(`verify-finding: ${e.message}\n`); process.exit(1); });
   return;
 }
 
 function cmdRecordRefutation(cmd, args) {
   const result = recordRefutation(args);
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  process.exit(result.error ? 1 : 0);
+  return salidaGrande(JSON.stringify(result, null, 2) + '\n', result.error ? 1 : 0);
 }
 
 function cmdFindingsStatus(cmd, args) {
   const result = computeFindingsStatus(args);
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  process.exit(result.error ? 1 : (result.exists && result.valid ? 0 : 3));
+  return salidaGrande(JSON.stringify(result, null, 2) + '\n', result.error ? 1 : (result.exists && result.valid ? 0 : 3));
 }
 
 // ── Los helpers mecánicos del cierre recortado ──────────────────────────────
@@ -1186,16 +1181,14 @@ function cmdDodCheckerNeeded(cmd, args) {
   let r;
   try { r = computeDodCheckerNeeded(args); } catch (e) { r = { invoca: true, motivos: [`el helper falló (${e.message}): se invoca`], preguntas: {} }; }
   logGate({ name: 'dod-checker-decision', repoPath: args.repo ? path.resolve(args.repo) : null, storyId: r.story_id || null, invoca: r.invoca, motivos: r.motivos });
-  process.stdout.write(JSON.stringify(r, null, 2) + '\n');
-  process.exit(r.invoca ? 0 : 3);
+  return salidaGrande(JSON.stringify(r, null, 2) + '\n', r.invoca ? 0 : 3);
 }
 
 // Uso: pipeline.js deferrals-open --story <spec> --repo <repo>   exit 0 = sin deuda · 3 = con deuda (lista) · 1 = no pude mirar
 function cmdDeferralsOpen(cmd, args) {
   let r;
   try { r = computeDeferralsOpen(args); } catch (e) { r = { error: `el helper falló (${e.message}): no se puede afirmar que no haya deuda` }; }
-  process.stdout.write(JSON.stringify(r, null, 2) + '\n');
-  process.exit(r.error ? 1 : (r.open ? 3 : 0));
+  return salidaGrande(JSON.stringify(r, null, 2) + '\n', r.error ? 1 : (r.open ? 3 : 0));
 }
 
 // Uso: pipeline.js qa-readability --story <spec> --repo <repo> --marks <n> [--scope ui]   deja la marca de la capa 4
@@ -1210,14 +1203,12 @@ function cmdQaReadability(cmd, args) {
   if (!storyId) { process.stderr.write(`no pude leer la story (${leida.error || args.story}): no se anota nada\n`); process.exit(2); }
   const name = args.scope === 'ui' ? 'qa-legibilidad-ui' : 'qa-legibilidad';
   logGate({ name, repoPath: args.repo ? path.resolve(args.repo) : null, storyId, marcas: n });
-  process.stdout.write(JSON.stringify({ anotado: true, storyId, marcas: n, ...(args.scope ? { scope: args.scope } : {}) }) + '\n');
-  process.exit(0);
+  return salidaGrande(JSON.stringify({ anotado: true, storyId, marcas: n, ...(args.scope ? { scope: args.scope } : {}) }) + '\n', 0);
 }
 
 function cmdFollowupsStatus(cmd, args) {
   const result = computeFollowupsStatus(args);
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  process.exit(result.error ? 1 : (result.open > 0 ? 3 : 0));
+  return salidaGrande(JSON.stringify(result, null, 2) + '\n', result.error ? 1 : (result.open > 0 ? 3 : 0));
 }
 
 module.exports = { cmdWriteFollowups, cmdWriteFindings, cmdVerifyFinding, cmdRecordRefutation, cmdFindingsStatus, cmdFollowupsStatus, cmdDeferralsOpen, cmdDodCheckerNeeded, cmdQaReadability, cmdReadabilityBrief, projectRunToStoryRepo, aprobacionesEnElRepoDeLaStory, writeFollowups, computeFollowupsStatus, parseFollowupsSection, followupKey, writeFindings, computeFindingsStatus, normalizeFindingRecord, computeDodCheckerNeeded, computeDeferralsOpen };

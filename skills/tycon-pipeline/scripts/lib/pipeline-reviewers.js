@@ -443,7 +443,7 @@ function cmdAdvisors(cmd, args) {
   if (emptyWork) { process.stderr.write(emptyWork); process.exit(2); }
   // la vuelta se anota recién congelada (anotarVueltaServida, abajo): un pedido que frena un control, que se rechaza o que
   // es el chequeo previo de la ventana no lanza revisores y no gasta la vuelta (T-822)
-  salidaDelFreno(rethinkGate(args, { anotarDespues: true }));
+  if (salidaDelFreno(rethinkGate(args, { anotarDespues: true }))) return;
   if (process.env[PRECHEQUEO] === '1') process.exit(0);
   const set = computeAdvisorSet(args);
   // Descuento automático de advisors cubiertos por mech-check (coherente
@@ -553,8 +553,7 @@ function cmdSiblings(cmd, args) {
   try { repoEsDir = fs.statSync(args.repo).isDirectory(); } catch (_e) { repoEsDir = false; }
   if (!repoEsDir) { process.stderr.write(`🛑 siblings: --repo no es una carpeta: ${args.repo}\n`); process.exit(2); }
   const h = hermanosDelRepo(paquetesActivos(args.repo));
-  process.stdout.write(JSON.stringify({ repo: args.repo, raiz: h.raiz, ...(h.motivo ? { motivo: h.motivo } : {}), hermanos: h.lista, texto: h.texto }, null, 2) + '\n');
-  return;
+  return salidaGrande(JSON.stringify({ repo: args.repo, raiz: h.raiz, ...(h.motivo ? { motivo: h.motivo } : {}), hermanos: h.lista, texto: h.texto }, null, 2) + '\n', 0);
 }
 
 // reviewer-notes — las notas de los paquetes activos en el repo para UN revisor del núcleo, para pegar en el pedido de
@@ -569,8 +568,7 @@ function cmdReviewerNotes(cmd, args) {
   const notasLib = require('./reviewer-notes.js');
   const validos = notasLib.recibenNotas(revisoresDelNucleo());
   if (!validos.includes(args.agent)) { process.stderr.write(`🛑 reviewer-notes: «${args.agent}» no es un revisor del núcleo que reciba notas (son: ${validos.join(', ')})\n`); process.exit(2); }
-  process.stdout.write(notasLib.bloqueDeNotas(paquetesActivos(args.repo), { revisor: args.agent }));
-  return;
+  return salidaGrande(notasLib.bloqueDeNotas(paquetesActivos(args.repo), { revisor: args.agent }), 0);
 }
 
 function cmdValidators(cmd, args) {
@@ -593,8 +591,7 @@ function cmdValidators(cmd, args) {
 // lee `check-count`. Bajo Claude Code el paso no lo usa: lanza con Agent(...). Ver lib/codex-reviewers.js.
 function cmdReviewersRun(cmd, args) {
   require('./codex-reviewers.js').run({ repo: args.repo, story: args.story }).then((r) => {
-    process.stdout.write(JSON.stringify({ launched: r.launched, skipped: r.skipped, results: r.results, reports_dir: r.reports_dir || null, ...(r.error ? { error: r.error } : {}) }, null, 2) + '\n');
-    process.exitCode = r.code;
+    return salidaGrande(JSON.stringify({ launched: r.launched, skipped: r.skipped, results: r.results, reports_dir: r.reports_dir || null, ...(r.error ? { error: r.error } : {}) }, null, 2) + '\n', r.code);
   }, (e) => { process.stderr.write(`reviewers-run: ${(e && e.message) || e}\n`); process.exitCode = 2; });
   return;
 }
@@ -797,13 +794,10 @@ function cmdCheckCount(cmd, args) {
     );
     process.exit(2);
   }
-  process.stdout.write(
-    `✅ check-count OK — corrieron los ${expected.length} advisors esperados ` +
+  return salidaGrande(`✅ check-count OK — corrieron los ${expected.length} advisors esperados ` +
     `[corridos: ${source} | esperado: ${expectedSource}]` +
     (extra.length ? ` (+${extra.length} extra: ${extra.join(', ')})` : '') +
-    discrepancy + '\n',
-  );
-  process.exit(0);
+    discrepancy + '\n', 0);
 }
 
 
@@ -826,16 +820,13 @@ function cmdLintConfig(cmd, args) {
     txtCommiteado: ambas.hayHistoria ? (ambas.commiteado || '') : null,
   });
   if (args.json) {
-    process.stdout.write(JSON.stringify({ repo: raiz, ...r }, null, 2) + '\n');
-    process.exit(args.strict && !r.ok ? 1 : 0);
+    return salidaGrande(JSON.stringify({ repo: raiz, ...r }, null, 2) + '\n', args.strict && !r.ok ? 1 : 0);
   }
   if (r.sinConfig) {
-    process.stdout.write(`lint-config: ${raiz} no tiene .tycon/advisors.yaml — nada que revisar.\n`);
-    process.exit(0);
+    return salidaGrande(`lint-config: ${raiz} no tiene .tycon/advisors.yaml — nada que revisar.\n`, 0);
   }
   if (r.ok) {
-    process.stdout.write('✅ lint-config: la config del repo está limpia.\n');
-    process.exit(0);
+    return salidaGrande('✅ lint-config: la config del repo está limpia.\n', 0);
   }
   const ROTULO = {
     'llave-desconocida': 'LLAVE QUE NADIE LEE',
@@ -844,12 +835,9 @@ function cmdLintConfig(cmd, args) {
     'seam-invalida': 'PATRÓN INVÁLIDO',
     'cobertura-que-baja': 'BAJA DE COBERTURA',
   };
-  process.stdout.write(
-    `⚠ lint-config — ${r.hallazgos.length} cosa(s) para mirar en ${path.join(raiz, '.tycon/advisors.yaml')}:\n\n` +
+  return salidaGrande(`⚠ lint-config — ${r.hallazgos.length} cosa(s) para mirar en ${path.join(raiz, '.tycon/advisors.yaml')}:\n\n` +
     r.hallazgos.map((h) => `  · [${ROTULO[h.tipo] || h.tipo}] ${h.mensaje}`).join('\n') +
-    '\n\nNinguna de estas rompe el commit. Todas se leen como "está configurado" cuando no lo está.\n',
-  );
-  process.exit(args.strict ? 1 : 0);
+    '\n\nNinguna de estas rompe el commit. Todas se leen como "está configurado" cuando no lo está.\n', args.strict ? 1 : 0);
 }
 
 
@@ -868,8 +856,7 @@ function cmdAdvisorRuns(cmd, args) {
   const repoFiltro = process.argv.includes('--repo') ? args.repo : null;
   const r = ledger.query({ story: args.story, repo: repoFiltro, days: args.days });
   if (args.json) {
-    process.stdout.write(JSON.stringify(r, null, 2) + '\n');
-    process.exit(0);
+    return salidaGrande(JSON.stringify(r, null, 2) + '\n', 0);
   }
   const filtro = [
     args.story ? `story ${args.story}` : null,
@@ -878,20 +865,16 @@ function cmdAdvisorRuns(cmd, args) {
   ].filter(Boolean).join(' · ') || 'todo el registro';
 
   if (r.spawns === 0) {
-    process.stdout.write(
-      `❓ Sin corridas de revisores registradas para: ${filtro}\n\n` +
+    return salidaGrande(`❓ Sin corridas de revisores registradas para: ${filtro}\n\n` +
       '   🔴 "Sin registro" NO prueba que no corrieron: prueba que no quedó constancia.\n' +
       '   El detalle por spawn se guarda 7 días; después queda sólo el resumen durable\n' +
       `   (${ledger.summaryPath()}), que agrupa por sesión y no baja al spawn individual.\n` +
-      '   Una corrida anterior a que esto existiera (2026-08-25) tampoco tiene repo ni story.\n',
-    );
-    process.exit(0);
+      '   Una corrida anterior a que esto existiera (2026-08-25) tampoco tiene repo ni story.\n', 0);
   }
 
   const top = Object.entries(r.advisores).sort((a, b) => b[1] - a[1]);
   const ultimo = r.vivos.filter((v) => v.ts).sort((a, b) => (a.ts < b.ts ? 1 : -1))[0];
-  process.stdout.write(
-    `📋 Corridas de revisores automáticos — ${filtro}\n\n` +
+  return salidaGrande(`📋 Corridas de revisores automáticos — ${filtro}\n\n` +
     `   ${r.spawns} spawn(s) · ${r.sesiones.length} sesión(es) · ` +
     `${r.vivos.length} con detalle vivo, ${r.spawns - r.vivos.length} sólo en resumen durable\n` +
     (r.repos.length ? `   Repos: ${r.repos.join(', ')}\n` : '') +
@@ -899,17 +882,14 @@ function cmdAdvisorRuns(cmd, args) {
     (r.sinAtribuir ? `   ⚠ ${r.sinAtribuir} spawn(s) vivos sin repo atribuido (anteriores al 2026-08-25)\n` : '') +
     '\n   Revisores:\n' +
     top.map(([a, n]) => `     ${String(n).padStart(3)} × ${a}`).join('\n') + '\n' +
-    (ultimo ? `\n   Último spawn con detalle: ${ultimo.ts} (${ultimo.advisor}, sesión ${ultimo.sessionId})\n` : ''),
-  );
-  process.exit(0);
+    (ultimo ? `\n   Último spawn con detalle: ${ultimo.ts} (${ultimo.advisor}, sesión ${ultimo.sessionId})\n` : ''), 0);
 }
 
 function cmdStoryReviewGate(cmd, args) {
   // ¿Corre el revisor de historias? {run, record, riesgo, model, model_reason | motivo, criterios | linea}. exit 0
   // siempre (informativo); sin story legible, exit 2.
   if (!args.story || !fs.existsSync(args.story)) { process.stderr.write(`story-review-gate: --story inválido: ${args.story}\n`); process.exit(2); }
-  process.stdout.write(JSON.stringify(computeStoryReviewGate({ story: args.story }), null, 2) + '\n');
-  process.exit(0);
+  return salidaGrande(JSON.stringify(computeStoryReviewGate({ story: args.story }), null, 2) + '\n', 0);
 }
 
 function cmdStoryReviewRecord(cmd, args) {
@@ -926,8 +906,7 @@ function cmdStoryReviewRecord(cmd, args) {
       resultado: args.resultado, motivo: args.motivo, hallazgos, modelo: args.modelo, model_reason: args.modelReason,
       tokens: entero(args.tokens), duracion_ms: entero(args.duracionMs), riesgo: args.riesgo,
     });
-    process.stdout.write(JSON.stringify({ escrita: f, ...storyReviewRecord.readRecord(os.homedir(), args.story).record }, null, 2) + '\n');
-    process.exit(0);
+    return salidaGrande(JSON.stringify({ escrita: f, ...storyReviewRecord.readRecord(os.homedir(), args.story).record }, null, 2) + '\n', 0);
   } catch (e) {
     process.stderr.write(`story-review-record: no escribí la constancia:\n${e.message}\n`);
     process.exit(2);
@@ -940,8 +919,7 @@ function cmdValidationRecord(cmd, args) {
   const validadores = String(args.validadores || '').split(',').map((v) => v.trim()).filter(Boolean);
   try {
     const f = validationRecord.writeRecord(os.homedir(), args.story, { resultado: args.resultado, validadores });
-    process.stdout.write(JSON.stringify({ escrita: f, ...validationRecord.readRecord(os.homedir(), args.story).record }, null, 2) + '\n');
-    process.exit(0);
+    return salidaGrande(JSON.stringify({ escrita: f, ...validationRecord.readRecord(os.homedir(), args.story).record }, null, 2) + '\n', 0);
   } catch (e) {
     process.stderr.write(`validation-record: no escribí la constancia:\n${e.message}\n`);
     process.exit(2);
@@ -1119,8 +1097,9 @@ function cmdMoveStory(cmd, args) {
   // alguna constancia que quedó en la ruta vieja.
   if (!args.story || !args.to) { process.stderr.write('move-story: --story <ruta de hoy> y --to <ruta nueva> requeridos\n'); process.exit(2); }
   const r = moverHistoria({ home: os.homedir(), de: args.story, a: args.to });
-  for (const l of r.lineas) (r.codigo === 1 ? process.stderr : process.stdout).write(`${l}\n`);
-  process.exit(r.codigo);
+  const texto = r.lineas.map((l) => `${l}\n`).join('');
+  if (r.codigo === 1) { process.stderr.write(texto); process.exit(1); }
+  return salidaGrande(texto, r.codigo);
 }
 
 function cmdOrgRules(cmd, args) {
@@ -1165,8 +1144,7 @@ function cmdOrgRules(cmd, args) {
       r.problems.push(`no pude calcular el veredicto de pantalla de ${args.story} (${e && e.message ? e.message : e})`);
     }
   }
-  process.stdout.write(JSON.stringify(r, null, 2) + '\n');
-  process.exit(0);
+  return salidaGrande(JSON.stringify(r, null, 2) + '\n', 0);
 }
 
 
@@ -1203,8 +1181,7 @@ function cmdMechCheck(cmd, args) {
     ? ` ${result.ambiguous.length} ambiguo(s) → invocar SOLO: ${result.llm_escalation.join(', ') || 'ninguno'}.`
     : ` Sin ambiguos → en re-loops (iter≥2) ac-coverage y deferral-tracker quedan descontados del set (MECH-2); en iter 1 SÍ corren (juicio LLM completo). El revisor de cableado, si su paquete está activo, se invoca siempre (mech solo cubre WIRING-C1). ${MECH_NUNCA_SACA}`;
   if (sinEscalar.length) result.note += ` Sin escalar: ${sinEscalar.join('; ')} — el hallazgo queda en el reporte tal cual.`;
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  process.exit(result.findings.some((f) => f.severity === 'CRITICAL') ? 2 : 0);
+  return salidaGrande(JSON.stringify(result, null, 2) + '\n', result.findings.some((f) => f.severity === 'CRITICAL') ? 2 : 0);
 }
 
 module.exports = { cmdAdvisors, cmdSiblings, cmdReviewerNotes, cmdValidators, cmdCheckCount, cmdLintConfig, cmdAdvisorRuns, cmdReviewersRun, cmdMechCheck, cmdOrgRules, cmdStoryReviewGate, computeStoryReviewGate, cmdStoryReviewRecord, cmdValidationRecord, cmdMoveStory,advisorsRunSinceStart, CORE_REVIEWERS, coreReviewersDrift, coreReviewerNames, codeReviewerNames, computeValidadores, aplicarTamanoALosRevisores };

@@ -1806,7 +1806,8 @@ const PARTIAL = /(?<![\p{L}])tanda(?![\p{L}])|(?<![\p{L}])parte\s+\d|(?<![\p{L}]
 
 /**
  * Las fichas que un pedido declara como suyas: las de su rama, las del encabezado del título (hasta los dos puntos:
- * «fix(T-706,T-708)», «9.3 (T-609)») y las del paréntesis final («… (T-630)»). Lo que nombra en el medio («como pide T-694»)
+ * «fix(T-706,T-708)», «9.3 (T-609)») y las del paréntesis final («… (T-630)»); en un título de varios tramos separados
+ * por «;», cada uno con su paréntesis final, las de cada tramo. Lo que nombra en el medio («como pide T-694»)
  * es una mención, no la ficha que resuelve. Un pedido que se declara parte o tanda de su ficha no declara ninguna: la ficha
  * no se cierra cuando entra una tanda, sino con el pedido que no lo dice.
  */
@@ -1814,9 +1815,15 @@ function declaredTasks(title, branch) {
   const t = String(title || '');
   const i = t.indexOf(':');
   const head = i < 0 ? '' : t.slice(0, i);
-  const tail = (/\(([^()]*)\)\s*\.?\s*$/.exec(t) || [])[1] || '';
+  const tailOf = (x) => (/\(([^()]*)\)\s*\.?\s*$/.exec(x) || [])[1] || '';
   if (PARTIAL.test(t) || BRANCH_BATCH.test(String(branch || ''))) return [];
-  return [...new Set([...tasksInBranch(branch), ...tasksIn(head), ...tasksIn(tail)])];
+  // un título que junta varios trabajos, cada uno con su paréntesis final de sólo fichas («A (T-1); B (T-2); C (T-3)»):
+  // declara los de cada tramo. Si algún tramo no termina así («sigue a T-12», una mención), vale sólo el final del título
+  // entero (T-968)
+  const tramos = t.split(';').map((x) => x.trim()).filter(Boolean);
+  const soloFichas = (x) => /^\s*T-?\d+(?:\s*,\s*T-?\d+)*\s*$/.test(tailOf(x));
+  const tails = tramos.length > 1 && tramos.every(soloFichas) ? tramos.map(tailOf) : [tailOf(t)];
+  return [...new Set([...tasksInBranch(branch), ...tasksIn(head), ...tails.flatMap((x) => tasksIn(x))])];
 }
 
 /**

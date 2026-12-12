@@ -19,6 +19,8 @@ const PD = require('<arnés>/scripts/lib/pending/pending.js');
 await PD.run('pending.create', { kind, key, title, detail?, story?, short? }, opts); // → { id, created, warnings? }; lo que avisa el alta sale en `aviso`
 await PD.run('pending.list',   { kind? }, opts);                             // → [{ id, kind, key, title, state: 'abierto' }]; y, si los sabe, `story` y `detail`
 await PD.run('pending.close',  { id, outcome: 'hecho' | 'descartado', reason }, opts); // → { id, outcome }
+// sólo el tablero: deja la ficha en curso con «<sesión> (<máquina>)»; si la tiene otra sesión, `ocupada` y quién
+await PD.run('pending.take',   { id, session, machine }, opts);              // → { id, quien, taken }
 ```
 
 - `kind`: `deuda` o `propuesta-guia`. Cualquier otro, también los de instintos, vigilante y dependencias, es `rechazado`.
@@ -27,6 +29,16 @@ await PD.run('pending.close',  { id, outcome: 'hecho' | 'descartado', reason }, 
   duplicar.
 - `list` devuelve sólo los abiertos, y la lista entera o nada: una lectura cortada es `no_medido`, nunca `[]`. Cada
   pendiente trae además, si el conector los sabe, `story` (el id de su historia) y `detail`.
+- `take` lo atiende sólo el tablero (con otra plataforma, `no_soportado`): la ficha queda «en curso» con `quien` =
+  «<sesión> (<máquina>)», a la vista en el tablero y en `list` (campo `quien`). Si ya la tiene otra sesión, aunque sea
+  en otra máquina, no la pisa: contesta `ocupada` (un motivo propio de `take`, fuera de los de la capa), con quién la
+  tiene. El nombre pelado de la sesión, como lo escribe la oficina al verla trabajar, es de la misma sesión: se le suma
+  la máquina, y la oficina no se la saca. Sin red no la toma: el cambio no queda en la cola. Después de escribir
+  vuelve a leer; sin poder leer o escribir el tablero, nunca dice tomada. Parar o cerrar la sesión con su coordinadora
+  la suelta, como a las demás fichas de la sesión. Tiene dueño una ficha en curso, firma, entrando, espera o trabada,
+  salvo el «Sin sesión» que deja una sesión parada. Límites: dos tomas en el mismo medio segundo pueden quedar las dos
+  convencidas; dos sesiones del mismo nombre en dos máquinas se confunden; y sin red, con la copia vieja, la que ya la
+  tenía oye «ya lo era» aunque en el sitio la haya tomado otra.
 - Las respuestas son las de la capa de plataforma: `{ ok: true, value }` o `{ ok: false, reason, detail }`, con los
   motivos de `guides/integrations/platform-connectors.md`. La puerta valida los argumentos antes de llamar al conector
   y lo que devuelve después: lo que sale del contrato es `no_medido`.

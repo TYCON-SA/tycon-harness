@@ -6,7 +6,7 @@
  * Lo que cambia mientras corre (los avisos del portón, la sesión para la que se trabaja) y las rutas del despachador
  * se leen de `estadoPipeline`, en el módulo compartido, en el momento de usarlos.
  */
-const { estadoPipeline, MODELOS, PROPIA, RUNS_DIR, codeFiles, companionLib, deriveStoryId, esCodex, exists, fs, leerMarcadorDeLaCorrida, os, parseFrontmatterPipeline, path, readText, resolveRunDir, resolveSessionId, sessionIdFileKey, sessionLogPath, stackConfig, stateDirOf } = require('./pipeline-shared.js');
+const { salidaGrande, estadoPipeline, MODELOS, PROPIA, RUNS_DIR, codeFiles, companionLib, deriveStoryId, esCodex, exists, fs, leerMarcadorDeLaCorrida, os, parseFrontmatterPipeline, path, readText, resolveRunDir, resolveSessionId, sessionIdFileKey, sessionLogPath, stackConfig, stateDirOf } = require('./pipeline-shared.js');
 const { ADVISOR_COST_TIER, gitAddedLinesByFile, lanzadorCodex, readSessionMarkerStrict, revisorDePaquete, revisoresPorConfirmar } = require('./pipeline-advisor-set.js');
 const { detectarWordSplit } = require('./pipeline-deep-review.js');
 const BATCH_RULE_CODEX = 'Bajo Codex los revisores NO los lanza el modelo: correr el comando de `launch` (pipeline.js reviewers-run). ' +
@@ -727,8 +727,10 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
   const porConfirmar = !ab.length ? revisoresPorConfirmar({ ...args, iter }) : null;
   const nadaPorConfirmar = !!porConfirmar && !porConfirmar.error && !porConfirmar.agregar.length && !porConfirmar.fuera.length;
   // con algo cambiado desde la última vuelta revisada que «Preparar» frena, «nada abierto» no es «no hace falta otra
-  // vuelta»: frena con las salidas, y la vuelta extra del dueño es una de ellas
-  const cambiosSinRevisar = !estadoPipeline.paraOtra && !ab.length && nadaPorConfirmar ? cambiosDesdeLaVuelta() : null;
+  // vuelta»: frena con las salidas, y la vuelta extra del dueño es una de ellas. Lo mismo con lo abierto que es sólo
+  // deuda (nada de seguridad o de datos): la deuda no revisa el cambio posterior, y «Preparar» lo frena igual (T-842)
+  const soloDeuda = ab.length > 0 && !bloquean.length && !noMirado;
+  const cambiosSinRevisar = !estadoPipeline.paraOtra && ((!ab.length && nadaPorConfirmar) || soloDeuda) ? cambiosDesdeLaVuelta() : null;
   // sólo lo que se encontró: sin poder comparar, el tope sin nada abierto sigue como siempre (la vuelta sin código, no)
   const conCambios = !!cambiosSinRevisar && !cambiosSinRevisar.vacio && !cambiosSinRevisar.sinMedir;
   if (!estadoPipeline.paraOtra && !noMirado && h.existe && !ab.length && nadaPorConfirmar && !conCambios) {
@@ -774,7 +776,7 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
     renglones.push('   Una vuelta más lo confirma; si no, el cierre pide eximirlo. La vuelta, en este orden:');
     for (const p of pasosDeLaVueltaExtra({ iter, runDir, repoAbs, storyPath })) renglones.push(`     ${p}`);
   } else if (conCambios) {
-    renglones.push(`   No quedó nada abierto, pero ${cambiosSinRevisar.motivo}. «Preparar el pull request» lo frena: volvé a lo revisado (te da los`);
+    renglones.push(`   ${ab.length ? 'Lo abierto es sólo deuda' : 'No quedó nada abierto'}, pero ${cambiosSinRevisar.motivo}. «Preparar el pull request» lo frena: volvé a lo revisado (te da los`);
     renglones.push('   comandos), llevalo a una historia de arreglo, o pedí la vuelta extra, en este orden:');
     for (const p of pasosDeLaVueltaExtra({ iter, runDir, repoAbs, storyPath })) renglones.push(`     ${p}`);
   } else if (!ab.length) renglones.push('   No quedó nada abierto: seguí con «Probar en vivo» y «Preparar el pull request».');
@@ -793,7 +795,7 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
     renglones.push(terminal ? `       o en su terminal: ${terminal}` : `       (en su terminal: ${SIN_SESION_TERMINAL}; va con --terminal --for-session <sesión de la corrida>)`);
   }
   if (deuda.length) {
-    renglones.push(`   ${bloquean.length ? 'El resto' : 'Lo abierto'} queda como deuda visible (${deuda.length}) y el recorrido sigue sin otra vuelta:`);
+    renglones.push(`   ${bloquean.length ? 'El resto' : 'Lo abierto'} queda como deuda visible (${deuda.length})${conCambios ? '' : ' y el recorrido sigue sin otra vuelta'}:`);
     for (const l of rr.resumen(deuda)) renglones.push(`     · ${l}`);
     renglones.push('   Anotalo con pipeline.js write-findings, cada uno con "disposition": "deferred" y "deuda": "tope"');
     renglones.push('   (findings.json no se edita a mano: la próxima escritura lo pisa). Después, pipeline.js write-followups; el cierre');
@@ -906,15 +908,16 @@ function emptyWorkGate(args) {
     '   Causa típica: algo apartó los cambios mientras tanto (un `git stash` de fondo, un checkout). Recuperalos y volvé a pedir la vuelta.\n';
 }
 
-// Lo que devuelve el freno de abajo: el tope sin nada abierto (`{ sinAbiertos }`) no frena: sale 0, sin revisores, con
-// su aviso; un texto frena (sale 3).
+// Lo que devuelve el freno de abajo: el tope sin nada abierto (`{ sinAbiertos }`) no frena: responde, sin revisores, con
+// su aviso, y devuelve true: quien llama vuelve en el acto (`if (salidaDelFreno(...)) return;`). Un texto frena (sale 3).
 function salidaDelFreno(r) {
   if (r && r.sinAbiertos) {
     process.stderr.write(r.sinAbiertos);
-    process.stdout.write(`${JSON.stringify({ mode: 'cap-nothing-open', rerun: [], all: [], note: r.sinAbiertos.trim() }, null, 2)}\n`);
-    process.exit(0);
+    salidaGrande(`${JSON.stringify({ mode: 'cap-nothing-open', rerun: [], all: [], note: r.sinAbiertos.trim() }, null, 2)}\n`, 0);
+    return true;
   }
   if (r) { process.stderr.write(r); process.exit(3); }
+  return false;
 }
 
 /** Los revisores que el set de una vuelta puede traer: los del núcleo y los de los paquetes instalados (si cargan). */
