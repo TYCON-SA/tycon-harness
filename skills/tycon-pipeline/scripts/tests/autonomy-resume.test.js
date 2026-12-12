@@ -1067,6 +1067,23 @@ test('T18k Coordinadora_TopeDeRetomas_ClonesConVariosRemotos @T-1006', (t) => {
   spawnSync('git', ['init', '-q', '--bare', '-b', 'main', espejo]);
   assert.strictEqual(ad.retomasDelegadas(c.estado, clonCon('varios', [['arriba', origen], ['mio', espejo]])).n, 2, 'varios remotos sin origin contó aparte');
   assert.strictEqual(ad.retomasDelegadas(c.estado, clonCon('con-espejo', [['origin', espejo], ['arriba', origen]])).n, 2, 'origin en un espejo contó aparte');
+  // (Fable) la URL de empujar también cuenta, y un clon del clon de las retomas (su remoto es la carpeta del clon)
+  clonCon('solo-empuja', []);
+  const dSolo = path.join(c.raiz, 'solo-empuja');
+  g(dSolo, 'remote', 'add', 'origin', espejo);
+  g(dSolo, 'remote', 'set-url', '--push', 'origin', origen);
+  assert.strictEqual(ad.retomasDelegadas(c.estado, ad.identidadDeLaCorrida({ storyId: '9.99', storyPath: path.join(dSolo, 'story.md'), repoPath: dSolo, startedAt: '2026-11-22T01:00:00.000Z' }, T)).n, 2, 'la URL de empujar no contó');
+  assert.strictEqual(ad.retomasDelegadas(c.estado, clonCon('clon-del-clon', [['origin', a]])).n, 2, 'el clon del clon contó aparte');
+  // sin poder leer los remotos (la configuración del repo no se lee) no se sabe de qué repo es: cuenta, del lado seguro.
+  // Una carpeta que no es un repo se reconoce por su carpeta, como antes
+  const suelta = path.join(c.raiz, 'suelta');
+  spawnSync('git', ['init', '-q', '-b', 'main', suelta]);
+  fs.appendFileSync(path.join(suelta, '.git', 'config'), '\n[[[ rota\n');
+  assert.strictEqual(ad.origenesDelRepo(suelta), null);
+  const sinRepo = path.join(c.raiz, 'sin-repo');
+  fs.mkdirSync(sinRepo);
+  assert.deepStrictEqual(ad.origenesDelRepo(sinRepo), []);
+  assert.strictEqual(ad.retomasDelegadas(c.estado, ad.identidadDeLaCorrida({ storyId: '9.99', storyPath: path.join(suelta, 'story.md'), repoPath: suelta, startedAt: '2026-11-23T01:00:00.000Z' }, T)).n, 2, 'sin leer los remotos contó de cero');
   // sin ninguna URL en común sigue siendo otro repo
   assert.strictEqual(ad.retomasDelegadas(c.estado, clonCon('ajeno', [['origin', espejo]])).n, 0, 'un repo sin URLs en común contó como el mismo');
 });

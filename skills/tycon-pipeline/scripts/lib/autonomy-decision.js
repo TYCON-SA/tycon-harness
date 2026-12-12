@@ -218,21 +218,27 @@ function origenDelRepo(repo) {
 
 /**
  * Todas las URLs de los remotos de `repo` (las de traer y las de empujar de cada uno), normalizadas como la del guardado
- * ajeno y sin repetir (T-1006): un clon con varios remotos y ninguno `origin`, o con `origin` en un espejo y el repo de
- * siempre en otro remoto, cuenta junto con el clon que comparte alguna. [] sin repo, sin remotos o si git no contesta.
+ * ajeno y sin repetir (T-1006), más la carpeta del propio repo (como `urlsDelCarril`: un clon de este clon la tiene de
+ * remoto). Un clon con varios remotos y ninguno `origin`, o con `origin` en un espejo y el repo de siempre en otro remoto,
+ * cuenta junto con el clon que comparte alguna. [] sin repo o en una carpeta que no es un repo; null si git no contesta
+ * (no se sabe de qué repo es).
  */
 function origenesDelRepo(repo) {
   if (!repo) return [];
   try {
     const git = (...a) => require('child_process').spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8', timeout: 10000, windowsHide: true });
     const r = git('remote');
-    if (r.status !== 0) return [];
+    // una carpeta que no es un repo no tiene remotos: se reconoce por su carpeta, como antes
+    // (no un `.git` roto, que git dice «not a git repository: <ruta>», ni una configuración que no se lee)
+    if (r.status !== 0) return /not a git repository \(or any/i.test(String(r.stderr || '')) ? [] : null;
     const fa = require('./adhoc-foreign-save.js');
     const out = new Set();
+    const propia = fa.normalizarUrl(repo, repo);
+    if (propia) out.add(propia);
     for (const n of r.stdout.split('\n').map((x) => x.trim()).filter(Boolean)) {
       for (const extra of [[], ['--push']]) {
         const u = git('remote', 'get-url', '--all', ...extra, n);
-        if (u.status !== 0) continue;
+        if (u.status !== 0) return null;
         for (const url of u.stdout.split('\n').map((x) => x.trim()).filter(Boolean)) {
           const norm = fa.normalizarUrl(url, repo);
           if (norm) out.add(norm);
@@ -240,7 +246,7 @@ function origenesDelRepo(repo) {
       }
     }
     return [...out].sort();
-  } catch (_) { return []; }
+  } catch (_) { return null; }
 }
 
 /**
@@ -287,8 +293,10 @@ function retomasDelegadas(estado, id) {
   const mismaSesionQue = (d) => Boolean(yo.sesion) && String(d).toLowerCase() === String(yo.sesion).toLowerCase();
   // el mismo repo: la misma carpeta de git común, o el mismo origen (dos clones del mismo repo cuentan juntos). Con las
   // URLs de todos los remotos (T-1006), alguna en común: un clon con varios remotos o con `origin` en un espejo
+  // URLs que no se pudieron leer (null, de este repo o del renglón) no se sabe de qué repo son: cuentan, del lado seguro.
+  // Un renglón viejo, sin `repoOrigenes`, se compara como antes
   const mias = new Set([yo.origen, ...(Array.isArray(yo.origenes) ? yo.origenes : [])].filter((x) => typeof x === 'string' && x));
-  const mismoRepo = (r, o, os) => !yo.repo || !r || r === yo.repo
+  const mismoRepo = (r, o, os) => !yo.repo || !r || r === yo.repo || yo.origenes === null || os === null
     || [o, ...(Array.isArray(os) ? os : [])].some((x) => typeof x === 'string' && x && mias.has(x));
   // los nombres de la historia: el suyo y los de sus renumeraciones en el mismo repo, en las dos direcciones
   const nombres = new Set(yo.historia != null ? [String(yo.historia)] : []);
