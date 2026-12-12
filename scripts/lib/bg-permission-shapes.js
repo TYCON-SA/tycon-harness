@@ -53,6 +53,10 @@ const RM = new RegExp(`${INICIO.source}(?:\\\\|/bin/|/usr/bin/)?rm(?=\\s)`);
 const HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g;
 const sinCuerposDeHeredoc = (t) => t.replace(HEREDOC, (m) => m.slice(0, m.indexOf('\n')).replace(/<<-?[ \t]*(['"]?)[A-Za-z_][A-Za-z0-9_]*\1/, ''));
 const SHELLS_C = new Set(['bash', 'sh', 'zsh', 'dash']);
+// el cierre de un compuesto seguido de una o más redirecciones (`2>/dev/null`, `>| x`, `&>> x`, `> "$(pwd)/x"`,
+// `> >(tee x)`), para leerlo también sin ellas (se va con T-998)
+const DESTINO = String.raw`(?:"(?:[^"\\]|\\.)*"|'[^']*'|>\([^()]*\)|[^\s;&|()"'<>]+)+`;
+const REDIRECCION_TRAS_COMPUESTO = new RegExp(String.raw`(\bdone|\bfi|\besac|[})])((?:[ \t]*(?:\d*>[>|]?|&>>?|\d*<|\d*>&)[ \t]*${DESTINO})+)`, 'g');
 // los que corren acá un texto como comandos, además de los shells con `-c`: su texto se vuelve a leer como queda escrito
 const TEXTO_QUE_CORRE = new Set(['watch', 'eval', 'su']);
 // los que corren su texto después (`trap`, al salir) o en otra máquina (`ssh`): de su `rm` se miran sólo las formas
@@ -180,8 +184,13 @@ function formaQuePidePermiso(cmd, { tmpdir = os.tmpdir(), home = os.homedir() } 
     const tal = (x) => (/^"[\s\S]*"$/.test(x) ? x.slice(1, -1) : /^'/.test(x) ? x : x.replace(/\\(.)/g, '$1'));
     const lecturas = [lectura];
     // un compuesto que recibe una tubería con una redirección detrás (`ls | while …; done 2>/dev/null`, `| { …; } >x`,
-    // `| ( … ) 2>&1`): el lector común no entrega lo de adentro; se lee también sin la redirección (se va con T-998)
-    const sinRedireccion = texto.replace(/(\bdone|\bfi|\besac|[})])((?:[ \t]*(?:\d*>>?|&>>?|\d*<|\d*>&)[ \t]*[^\s;&|()]+)+)/g, '$1');
+    // `| ( … ) 2>&1`): el lector común no entrega lo de adentro; se lee también sin la redirección, sólo si el cierre y la
+    // redirección están fuera de comillas (se va con T-998)
+    const afuera = sp.posicionesFueraDeComillas(texto);
+    const sinRedireccion = texto.replace(REDIRECCION_TRAS_COMPUESTO, (m, cierre, resto, i) => {
+      const op = i + cierre.length + resto.search(/[\d&<>]/);
+      return afuera(i) && afuera(op) ? cierre : m;
+    });
     if (sinRedireccion !== texto) lecturas.push(sp.leerComando(sinRedireccion, { cwd: null, home }));
     for (const c of lectura.comandos) {
       if (!VIAS_DEL_RM.has(c.via)) continue;

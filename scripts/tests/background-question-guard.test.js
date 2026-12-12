@@ -1123,6 +1123,15 @@ test('T47 Formas_CompuestoConRedireccionYLanzadores_LectorComun @U1c', () => {
     [String.raw`ls | { read d; rm -rf "$HOME/cache/$d"/*; } >/dev/null`, 'variable-con-comodin'],
     [String.raw`ls | ( read d; rm -rf "$HOME/cache/$d"/* ) 2>&1`, 'variable-con-comodin'],
     [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done`, 'variable-con-comodin'],
+    [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done >| /tmp/x.log`, 'variable-con-comodin'],
+    [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done > "$(pwd)/x.log"`, 'variable-con-comodin'],
+    [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done > >(tee /tmp/x.log)`, 'variable-con-comodin'],
+    [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done > "/tmp/mi log.txt"`, 'variable-con-comodin'],
+    [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done 2> /dev/null | tee x`, 'variable-con-comodin'],
+    // la redirección adentro del texto de un `bash -c` no se toca: el resto no se pega al guion
+    [String.raw`bash -c "(cd /tmp/w && make) >/dev/null"; rm -rf $D/build`, null],
+    [String.raw`bash -c "(cd /tmp/w && make) 2>&1"; rm -rf $D/build`, null],
+    [String.raw`bash -c "{ cd /tmp/w && make; } >x"; rm -rf $D/build`, null],
     // el guion literal de un shell detrás de parallel o script corre acá: el lector común lo sigue (el de hoy no lo veía)
     [String.raw`parallel sh -c 'rm -rf "$1"/*' _ ::: a b`, 'variable-con-comodin'],
     [String.raw`script -q /dev/null sh -lc 'rm -rf "$D"/*'`, 'variable-con-comodin'],
