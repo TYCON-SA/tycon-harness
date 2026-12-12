@@ -860,7 +860,6 @@ test('T9d Seal_CleanMergeOfMainOverReviewed_IsNamed — lo revisado más una fus
   assert.deepStrictEqual([d.files, d.mezclaLimpia, d.deMain], [['a.js'], ['a.js'], []], 'fusión limpia');
   // lo mismo por rebase
   R = conMain();
-  antes = ft().seal(R.repo).tree;
   mainAntes = ft().puntoComunConMain(R.repo).sha;
   R.avanzarMain({ 'a.js': 'uno\ndos\ntres\ncuatro\ncinco de main\n' });
   R.git('rebase', '-q', 'origin/main');
