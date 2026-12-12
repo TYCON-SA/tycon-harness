@@ -1113,6 +1113,13 @@ test('T18l Coordinadora_TopeDeRetomas_WorktreeYClonDelPrincipal @T-1006', (t) =>
   spawnSync('git', ['clone', '-q', a, clon]);
   const enClon = ad.identidadDeLaCorrida({ storyId: '9.99', storyPath: path.join(clon, 'story.md'), repoPath: clon, startedAt: '2026-11-24T01:00:00.000Z' }, T);
   assert.strictEqual(ad.retomasDelegadas(c.estado, enClon).n, 2, 'el clon del principal contó aparte del worktree');
+  // (Fable, 3.ª) un clon hecho de otro worktree del mismo principal: su remoto es ese worktree
+  const wt2 = path.join(c.raiz, 'principal--slot-2');
+  g(a, 'worktree', 'add', '-q', '-b', 'otro', wt2);
+  const clon2 = path.join(c.raiz, 'clon-2');
+  spawnSync('git', ['clone', '-q', wt2, clon2]);
+  const enClon2 = ad.identidadDeLaCorrida({ storyId: '9.99', storyPath: path.join(clon2, 'story.md'), repoPath: clon2, startedAt: '2026-11-25T01:00:00.000Z' }, T);
+  assert.strictEqual(ad.retomasDelegadas(c.estado, enClon2).n, 2, 'el clon de otro worktree contó aparte');
 });
 
 test('T18h SetAutonomousTrue_YaPrendido_NoTocaLasVueltas @T-955', (t) => {

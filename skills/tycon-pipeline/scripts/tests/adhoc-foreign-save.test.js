@@ -961,7 +961,13 @@ test('T19d RamaDelCarril_ComoLaIgualaElDisco_YPorUnaReferenciaSimbolica @T-1006'
   // una carpeta sin letras (`2024/`) decide por el disco de más arriba, no por la plataforma
   const sinLetras = path.join(e.raiz, 'Arriba', '2024');
   fs.mkdirSync(sinLetras, { recursive: true });
-  assert.strictEqual(saveBrake.discoSinMayusculas(sinLetras), saveBrake.discoSinMayusculas(path.join(e.raiz, 'Arriba')));
+  const arriba = saveBrake.discoSinMayusculas(path.join(e.raiz, 'Arriba'));
+  const plataforma = Object.getOwnPropertyDescriptor(process, 'platform');
+  try {
+    // la plataforma al revés de lo que dice el disco: si decidiera ella, daría otra cosa
+    Object.defineProperty(process, 'platform', { value: arriba ? 'linux' : 'darwin' });
+    assert.strictEqual(saveBrake.discoSinMayusculas(sinLetras), arriba, 'la carpeta sin letras decidió por la plataforma');
+  } finally { Object.defineProperty(process, 'platform', plataforma); }
   // otra rama del gemelo, propia, que apunta por una referencia simbólica a la del carril enlazada
   const otro = path.join(e.raiz, 'otro');
   execFileSync('git', ['init', '-q', '-b', 'main', otro]);

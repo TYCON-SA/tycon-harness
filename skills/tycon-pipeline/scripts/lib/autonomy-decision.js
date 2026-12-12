@@ -235,12 +235,15 @@ function origenesDelRepo(repo) {
     if (r.status !== 0) return /not a git repository \(or any/i.test(String(r.stderr || '')) && !fs.existsSync(path.join(repo, '.git')) ? [] : null;
     const fa = require('./adhoc-foreign-save.js');
     const out = new Set();
-    // la carpeta propia y la del repo principal (en un worktree, un clon hecho del principal tiene ésa de remoto)
-    const comun = claveDelRepo(repo);
-    for (const carpeta of [repo, comun, comun && path.basename(comun) === '.git' ? path.dirname(comun) : null]) {
-      const u = carpeta ? fa.normalizarUrl(carpeta, repo) : null;
-      if (u) out.add(u);
-    }
+    // una carpeta, con la del repo principal (en un worktree, un clon hecho del principal tiene ésa de remoto)
+    const conSuPrincipal = (carpeta) => {
+      const comun = claveDelRepo(carpeta);
+      for (const c of [carpeta, comun, comun && path.basename(comun) === '.git' ? path.dirname(comun) : null]) {
+        const u = c ? fa.normalizarUrl(c, repo) : null;
+        if (u) out.add(u);
+      }
+    };
+    conSuPrincipal(repo);
     for (const n of r.stdout.split('\n').map((x) => x.trim()).filter(Boolean)) {
       for (const extra of [[], ['--push']]) {
         const u = git('remote', 'get-url', '--all', ...extra, n);
@@ -248,6 +251,9 @@ function origenesDelRepo(repo) {
         for (const url of u.stdout.split('\n').map((x) => x.trim()).filter(Boolean)) {
           const norm = fa.normalizarUrl(url, repo);
           if (norm) out.add(norm);
+          // un remoto que es una carpeta de esta máquina (un clon hecho de un worktree): también su principal
+          const local = path.resolve(repo, url.replace(/^file:\/\//, ''));
+          if (fa.esRutaLocal(url) && fs.existsSync(local)) conSuPrincipal(local);
         }
       }
     }
