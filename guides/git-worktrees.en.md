@@ -229,8 +229,14 @@ background session before rather than creating a copy. Nothing creates slots unl
 ```
 
 - They are **locked** (`git worktree lock`): the §7 sweep does not touch them.
-- One is **free** if it has no branch, is on main, and has no uncommitted changes. One with a branch, or with changes,
-  is being used by a job.
+- One is **free** if it has no branch, is on main, has no uncommitted changes and no recorded take that was not
+  released. One with a branch, with changes, or taken in the slot log is being used by a job: `coordination.js
+  relaunch` takes again the slot of the session it relaunches, even if it had released it, because it keeps working
+  in that folder.
+- If the requested branch is already in a slot, `take` (and `open --slot`) takes that one, unless another live
+  session is inside. A session without a process (stopped with `claude stop`) does not count as alive inside, even if
+  its transcript moved recently. For the slot that already has the branch, a session with its process alive there counts
+  even if it is quietly waiting.
 - If the cap goes up, the missing ones are created. If it goes down, none is deleted.
 - The `agent-skills` clone has no slots: its staging guard looks at the literal path.
 
@@ -240,6 +246,7 @@ shortcut.
 ```bash
 node scripts/tools/work-slots.js take --branch <branch>  # takes the first free one and switches there to the branch; prints its cd
 node scripts/tools/work-slots.js release                 # from the slot: leaves it on main, free; the branch stays
+                                                         # (it also releases a slot left taken on main)
 node scripts/tools/work-slots.js list                    # free and busy, each with its cd
 node scripts/tools/work-slots.js pending-trust           # the ones with no approval in sight, with their cd
 ```

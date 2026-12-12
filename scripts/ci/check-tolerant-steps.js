@@ -26,6 +26,7 @@
  * Salida: 0 sin hallazgos · 1 hay al menos uno · 2 no se pudo leer (ilegible NO es aprobado).
  * Uso: check-tolerant-steps.js <archivo.yml> [...]
  */
+try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 
 // Clases conocidas-inofensivas. Cada una con el motivo por el que su fallo NO decide nada.

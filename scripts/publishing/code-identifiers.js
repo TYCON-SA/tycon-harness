@@ -32,6 +32,7 @@
 //          imprime UNA línea: «✅|❌|⏭ <label> <mensaje>» y sale 0 (el veredicto va en el texto; ⏭ = NO MEDIDO, sin lista).
 //          Sin argumentos, con la lista rota o de otra forma, o con una copia que no existe: una línea ❌ con el motivo.
 
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 

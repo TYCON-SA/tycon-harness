@@ -28,6 +28,7 @@
 //
 // Casos: scripts/tests/stub-pipeline-steps.test.sh
 
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 // El traductor de las opciones viejas vive al lado y viaja con este archivo en el artefacto arnes-ci.
 const { aliasLegacyOptions, LegacyOptionsError } = (() => {

@@ -25,6 +25,7 @@
 //   Sin --repo: el agent-skills de scripts/lib/skills-dir.js (TYCON_SKILLS_DIR o las skills instaladas).
 //   --skip-content: sólo universos, declaraciones y enlaces (lo que corre el pre-commit, en milisegundos).
 
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
