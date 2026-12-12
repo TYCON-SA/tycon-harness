@@ -86,26 +86,50 @@ function correrAz(ctx, args, { timeout = 120000, cwd, vacio } = {}) {
 }
 
 /**
- * Lo mismo que correrAz, sin esperar a que termine: varias lecturas a la vez. Cada az tarda un par de segundos en
- * arrancar, y una tras otra no entran en el tope de quien lee.
+ * Mata un az lanzado sin esperar, con lo que lanzó: el az de Homebrew es un guion que corre Python sin reemplazarse, y
+ * matar sólo al guion deja vivo a Python con la salida abierta (Node no sale hasta que termina). En Windows, el árbol
+ * entero del `cmd` que lo lanzó.
  */
-function correrAzSinEsperar(ctx, args, { timeout = 120000 } = {}) {
+function matarAz(hijo) {
+  try { hijo.stdout.destroy(); hijo.stderr.destroy(); } catch (_) { /* ya cerradas */ }
+  if (process.platform === 'win32') {
+    try { spawnSync('taskkill', ['/pid', String(hijo.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); } catch (_) { /* ya salió */ }
+    return;
+  }
+  try { process.kill(-hijo.pid, 'SIGKILL'); } catch (_) { try { hijo.kill('SIGKILL'); } catch (__) { /* ya salió */ } }
+}
+
+/**
+ * Lo mismo que correrAz, sin esperar a que termine: varias lecturas a la vez. Cada az tarda un par de segundos en
+ * arrancar, y una tras otra no entran en el tope de quien lee. `vivos` (un Map) junta los que siguen corriendo, para
+ * cortarlos todos con `cortarAz` cuando uno falla.
+ */
+function correrAzSinEsperar(ctx, args, { timeout = 120000, vivos = null } = {}) {
   const cmd = ctx.env.TYCON_ADO_CMD || 'az';
   const llamada = llamadaAz(cmd, args);
   if (llamada.problem) return Promise.resolve({ problem: no('no_medido', llamada.problem) });
   return new Promise((resolve) => {
     let listo = false;
-    const fin = (r) => { if (!listo) { listo = true; clearTimeout(reloj); resolve(salidaDeAz(cmd, r)); } };
+    let hijo;
+    let reloj = null;
+    const fin = (r) => {
+      if (listo) return;
+      listo = true;
+      clearTimeout(reloj);
+      if (vivos && hijo) vivos.delete(hijo);
+      resolve(salidaDeAz(cmd, r));
+    };
     let stdout = '';
     let stderr = '';
-    let hijo;
     try {
-      hijo = spawn(llamada.file, llamada.args, { env: ctx.env, shell: llamada.shell, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      // en su propio grupo, para poder matar lo que lance
+      hijo = spawn(llamada.file, llamada.args, { env: ctx.env, shell: llamada.shell, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {
-      resolve(salidaDeAz(cmd, { error: e }));
+      fin({ error: e });
       return;
     }
-    const reloj = setTimeout(() => { try { hijo.kill('SIGKILL'); } catch (_) { /* ya salió */ } fin({ error: Object.assign(new Error('tope'), { code: 'ETIMEDOUT' }) }); }, Math.max(1, timeout));
+    if (vivos) vivos.set(hijo, fin);
+    reloj = setTimeout(() => { matarAz(hijo); fin({ error: Object.assign(new Error('tope'), { code: 'ETIMEDOUT' }) }); }, Math.max(1, Math.floor(timeout)));
     hijo.stdout.setEncoding('utf8');
     hijo.stderr.setEncoding('utf8');
     hijo.stdout.on('data', (d) => { stdout += d; });
@@ -113,6 +137,14 @@ function correrAzSinEsperar(ctx, args, { timeout = 120000 } = {}) {
     hijo.on('error', (e) => fin({ error: e }));
     hijo.on('close', (status, signal) => fin({ status, signal, stdout, stderr }));
   });
+}
+
+/** Corta los az que siguen corriendo en `vivos`: su lectura sale como un problema. */
+function cortarAz(vivos) {
+  for (const [hijo, fin] of [...vivos]) {
+    matarAz(hijo);
+    fin({ error: Object.assign(new Error('cortado: falló otra lectura del mismo pedido'), { code: 'CORTADO' }) });
+  }
 }
 
 /** La salida de un az ya corrido, en JSON: `{value}` o `{problem}`, como la devuelve correrAz. */
@@ -312,8 +344,9 @@ function abrirPedido(args, ctx) {
 const TOPE_COMMITS = 250;
 const TOPE_ENTEROS = 30;
 // cuántos enteros se leen a la vez: cada az tarda un par de segundos en arrancar, y ocho uno tras otro pasan los 15 s
-// que la oficina le da a la lectura de un pedido
-const A_LA_VEZ = 8;
+// que la oficina le da a la lectura de un pedido. Pocos, porque la oficina lee varios pedidos a la vez y cada az es un
+// Python entero
+const A_LA_VEZ = 4;
 
 /**
  * Los mensajes enteros de los commits de un pedido que entró (ya no cambian): ahí se lee qué fichas declara («Cierra:
@@ -341,18 +374,20 @@ async function commitsDelPedido(ctx, org, repository, n, deadlineMs) {
   const cortados = lista.filter((x) => x && x.commentTruncated);
   if (cortados.length > TOPE_ENTEROS) return null;
   if (cortados.some((x) => !/^[0-9a-f]{40}$/i.test(String(x.commitId || '')))) return null;
-  // los enteros, de a A_LA_VEZ: el primero que falla corta la lectura entera
+  // los enteros, de a A_LA_VEZ: el primero que falla corta la lectura entera, también los que están en vuelo
   const enteros = new Map();
   const pendientes = [...cortados];
+  const vivos = new Map();
   let fallo = false;
+  const fallar = () => { fallo = true; cortarAz(vivos); };
   const leerUno = async () => {
     while (pendientes.length && !fallo) {
       const x = pendientes.shift();
       const t = queda();
-      if (t <= 0) { fallo = true; return; }
-      const r = await correrAzSinEsperar(ctx, invocacion('commits', [`commitId=${x.commitId}`]), { timeout: t });
+      if (t <= 0) { fallar(); return; }
+      const r = await correrAzSinEsperar(ctx, invocacion('commits', [`commitId=${x.commitId}`]), { timeout: t, vivos });
       const c = r.problem ? null : r.value;
-      if (!c || typeof c.comment !== 'string' || c.commentTruncated) { fallo = true; return; }
+      if (!c || typeof c.comment !== 'string' || c.commentTruncated) { fallar(); return; }
       enteros.set(x.commitId, c.comment);
     }
   };
