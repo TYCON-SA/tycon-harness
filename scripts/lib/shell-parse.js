@@ -2124,8 +2124,16 @@ function sinEnvoltorios(palabras) {
     const prog = nombreDePrograma(w[0]);
     if (!ENVOLTORIOS.has(prog) || w[0] === null) return w;
     const conValor = ENVOLTORIOS.get(prog);
-    // `sudo -i` o `sudo -s` sin programa abren un shell que lee la entrada
-    if (prog === 'sudo' && w.slice(1).some((x) => x === '-i' || x === '-s') && !primerArgumento(w, 1, conValor)) return ['sh'];
+    // sin programa, abren un shell que lee la entrada: `sudo -s`, `sudo -Es`, `sudo --login`, `doas -s`, `pkexec`,
+    // `runuser -`, `unshare -r`, `chroot /`
+    if (prog === 'sudo' && w.slice(1).some((x) => x !== null && (/^-[A-Za-z]*[is][A-Za-z]*$/.test(x) || x === '--shell' || x === '--login'))
+      && !primerArgumento(w, 1, conValor)) return ['sh'];
+    if (['doas', 'pkexec', 'runuser', 'unshare'].includes(prog) && !primerArgumento(w, 1, conValor)) return ['sh'];
+    if (prog === 'runuser' && w.slice(1).every((x) => x === '-' || x === '-l' || x === '--login')) return ['sh'];
+    if (prog === 'chroot') {
+      const raiz = primerArgumento(w, 1, conValor);
+      if (raiz && !primerArgumento(w, raiz.n + 1, conValor)) return ['sh'];
+    }
     let i = 1;
     while (i < w.length && w[i] !== null && /^-/.test(w[i]) && w[i] !== '--') {
       if (prog === 'command' && /^-[a-zA-Z]*[vV]/.test(w[i])) return null;      // `command -v x` sólo dice dónde está
@@ -2207,6 +2215,15 @@ function leerTexto(texto, via, hondo, est, heredados) {
   if (heredados) { leerSegmentos(texto, via, hondo, est, heredados); return; }
   let hs = [];
   try { hs = heredocs(texto); } catch { hs = []; }
+  // un `<<` entre comillas, en un comentario o en una cuenta (`$((1<<2))`) puede no ser un heredoc: si se lo toma por uno,
+  // los renglones de abajo desaparecen. Se leen también sin él, y queda la duda
+  const dudosos = heredocsDudosos(texto, hs);
+  if (dudosos.length) {
+    est.dudas.push('un << que puede no ser un heredoc: el comando se leyó de las dos formas');
+    let sinEsos = texto;
+    for (const i of [...dudosos].sort((x, y) => y - x)) sinEsos = `${sinEsos.slice(0, i)}  ${sinEsos.slice(i + 2)}`;
+    leerTexto(sinEsos, via, hondo, est);
+  }
   // cada heredoc con marca propia; los que siguen a otro en su misma línea no la llevan: su `<<` queda escrito en esa
   // línea y se toman en orden, por ese operador (`cat <<A; cat <<B | bash`)
   const cuerpos = [];
@@ -2227,16 +2244,50 @@ function leerTexto(texto, via, hondo, est, heredados) {
   leerSegmentos(sin, via, hondo, est, cuerpos);
 }
 
+/** Dónde están los `<<` de los heredocs que pueden no serlo: entre comillas, en un comentario o adentro de `$((…))`. */
+function heredocsDudosos(texto, hs) {
+  if (!hs.length) return [];
+  const f = posicionesFueraDeComillas(texto);
+  const cuentas = [];
+  const sustituciones = [];                                          // adentro de `"$(…)"` un heredoc sí es heredoc
+  for (let i = texto.indexOf('$('); i >= 0; i = texto.indexOf('$(', i + 1)) {
+    const k = cierreDe(texto, i + 1);
+    if (k > 0) (texto[i + 2] === '(' ? cuentas : sustituciones).push([i, k]);
+  }
+  const adentro = (lista, i) => lista.some(([a, b]) => i > a && i < b);
+  return hs.map((h) => h.indice).filter((i) => (!f(i) && !adentro(sustituciones, i)) || adentro(cuentas, i));
+}
+
 /** Los comandos simples de un texto ya sin heredocs (con sus marcas), con la tubería de uno a otro. */
-function leerSegmentos(sin0, via, hondo, est, cuerpos) {
+function leerSegmentos(sin0, via, hondo, est, cuerpos, tuberia) {
+  // los comentarios en blanco (con su salto de renglón): un apóstrofo adentro (`# don't`) no abre nada, tampoco en el
+  // patrón de un `case`
+  const enCrudo = String(sin0);
+  const fc = posicionesFueraDeComillas(enCrudo);
+  let sinComentarios = '';
+  for (let i = 0; i < enCrudo.length; i++) sinComentarios += fc.esComentario(i) ? ' ' : enCrudo[i];
+  // `case x in⏎  a|b) …`: el partidor abre el `case` sólo si `in` sigue en el mismo renglón
+  const fi = posicionesFueraDeComillas(sinComentarios);
+  const conIn = sinComentarios.replace(/(\bcase[ \t]+(?:"[^"\n]*"|'[^'\n]*'|[^\s"';&|]+)[ \t]+in)[ \t]*\n/g,
+    (m, cabeza, i) => (fi(i) ? `${cabeza} ` : m));
   // `(( i++ ))` es una cuenta, no un subshell con un programa `i++`: queda como `:` (sus `$(…)` se leen igual abajo)
-  const conCuentas = String(sin0).replace(/(^|[;&|\n]\s*|\b(?:then|do|else)\s+)\(\(((?:[^()]|\([^()]*\))*)\)\)/g,
+  const conCuentas = conIn.replace(/(^|[;&|\n]\s*|\b(?:then|do|else)\s+)\(\(((?:[^()]|\([^()]*\))*)\)\)/g,
     (m, antes, adentro) => `${antes}: ${substitutions(adentro).map((x) => `"$(${x})"`).join(' ')}`);
   // un `case` detrás de `do`, `then` o `else` (`do case $s in a|b) …`): el partidor lo reconoce sólo al principio de un
   // comando, y si no, toma su patrón por una tubería. Se le pone un `;` delante, fuera de comillas (el partidor de los
   // frenos de hoy no se toca)
   const fuera = posicionesFueraDeComillas(conCuentas);
-  const sin = conCuentas.replace(/\b(do|then|else)([ \t]+)(?=case[ \t])/g, (m, palabra, blancos, i) => (fuera(i) && !fuera.esComentario(i) ? `${palabra};${blancos}` : m));
+  // sólo donde `do`/`then`/`else` son la palabra de control (en posición de comando), no un argumento (`echo do case`)
+  const conCase = conCuentas.replace(/\b(do|then|else)([ \t]+)(?=case[ \t])/g, (m, palabra, blancos, i) => {
+    const antes = conCuentas.slice(0, i).replace(/[ \t]+$/, '');
+    return fuera(i) && (antes === '' || /[;&|\n(){}]$/.test(antes)) ? `${palabra};${blancos}` : m;
+  });
+  // lo que recibe una tubería y es un grupo, un subshell, un bucle, un `if` o un `case`: todo lo de adentro lee la misma
+  // entrada. Se saca entero y se lee aparte, con la tubería heredada
+  const compuestos = [];
+  const sin = compuestosTrasTuberia(conCase, compuestos);
+  // las sustituciones del texto entero: las que no salen en ningún comando (la del patrón de un `case`) se leen al final
+  const leidas = new Set();
   let segs;
   try { segs = lex(sin, { keepSubst: true }); } catch { est.dudas.push('el comando no se pudo partir'); return; }
   // un subshell o un grupo (el partidor no deja su marca si el comando empieza con uno): se mira en el texto, sin lo citado
@@ -2247,11 +2298,19 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos) {
     || /(?:^|[;&|\n]|\b(?:then|do|else))\s*[({](?![(])/.test(afuera);
   let anterior = null;
   for (let k = 0; k < segs.length; k++) {
-    const porTuberia = k > 0 && segs[k - 1].sep === '|';
-    // lo que imprime la etapa de antes, o «no se sabe» (`curl … | bash`): nunca «nada»
-    const entrada = porTuberia ? (anterior && anterior.imprime) || { texto: null } : null;
+    const propia = k > 0 && segs[k - 1].sep === '|';
+    const porTuberia = propia || !!tuberia;
+    // lo que imprime la etapa de antes, o «no se sabe» (`curl … | bash`): nunca «nada»; adentro de un compuesto que
+    // recibe la tubería, la entrada de afuera
+    const entrada = propia ? (anterior && anterior.imprime) || { texto: null } : tuberia || null;
+    const marca = /^__COMPUESTO__(\d+)__$/.exec(segs[k].texto.trim());
+    if (marca && compuestos[Number(marca[1])]) {
+      leerSegmentos(compuestos[Number(marca[1])], via, hondo + 1, est, cuerpos, entrada || { texto: null });
+      anterior = { imprime: null, corrioLaEntrada: true, pendientes: [] };
+      continue;
+    }
     const trasCd = est.trasCdQuePuedeFallar;
-    const r = leerSegmento(segs[k], { via, hondo, est, cuerpos, entrada, previo: k ? segs[k - 1].sep : '', hayGrupo, porTuberia });
+    const r = leerSegmento(segs[k], { via, hondo, est, cuerpos, entrada, previo: k ? segs[k - 1].sep : '', hayGrupo, porTuberia, leidas });
     if (trasCd && trasCd === est.trasCdQuePuedeFallar) {
       // lo que corrió fue el `||` de un `cd`: si salió del shell, el resto corre en la carpeta nueva; si no, dudosa
       const ultimo = est.comandos[est.comandos.length - 1];
@@ -2263,6 +2322,76 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos) {
     anterior = r;
   }
   if (anterior && anterior.pendientes.length) est.textos.push(...anterior.pendientes);
+  for (const x of sustitucionesQueCorren(sin)) {
+    if (!leidas.has(x)) enOtroShell(est, () => leerTexto(x, 'sustitucion', hondo + 1, est, cuerpos));
+  }
+}
+
+const ABRE_COMPUESTO = { '{': '}', '(': ')', if: 'fi', while: 'done', until: 'done', for: 'done', select: 'done', case: 'esac' };
+
+/**
+ * Saca del texto lo que recibe una tubería y es compuesto (`| { …; }`, `| ( … )`, `| while …; done`, `| if …; fi`,
+ * `| case … esac`) y lo deja como `__COMPUESTO__n__`; el cuerpo va a `compuestos[n]`. Fuera de comillas y de
+ * sustituciones. Sin cierre, el texto queda como estaba.
+ */
+function compuestosTrasTuberia(texto, compuestos) {
+  const f = posicionesFueraDeComillas(texto);
+  let out = '';
+  let desde = 0;
+  for (let i = 0; i < texto.length; i++) {
+    if (!f(i)) continue;
+    if (texto[i] === '$' && texto[i + 1] === '(') { const k = cierreDe(texto, i + 1); if (k > 0) { i = k; continue; } }
+    if (texto[i] === '`') { const k = texto.indexOf('`', i + 1); if (k > 0) { i = k; continue; } }
+    if (texto[i] !== '|' || texto[i + 1] === '|' || texto[i - 1] === '|' || texto[i - 1] === '>') continue;
+    let j = i + 1;
+    if (texto[j] === '&') j++;
+    while (j < texto.length && /\s/.test(texto[j])) j++;
+    const abre = /^(?:\{(?=\s)|\((?!\()|(?:if|while|until|for|select|case)(?=[\s;]))/.exec(texto.slice(j, j + 8));
+    if (!abre) continue;
+    const fin = finDelCompuesto(texto, j, f);
+    if (fin < 0) continue;
+    const llave = abre[0] === '{' || abre[0] === '(';
+    compuestos.push(llave ? texto.slice(j + 1, fin - 1) : texto.slice(j, fin));
+    out += `${texto.slice(desde, j)}__COMPUESTO__${compuestos.length - 1}__`;
+    desde = fin;
+    i = fin - 1;
+  }
+  return out + texto.slice(desde);
+}
+
+/** Dónde termina el compuesto que abre en `j` (justo después de su cierre), o -1. Fuera de comillas y sustituciones. */
+function finDelCompuesto(texto, j, f) {
+  const pila = [];
+  const borde = (k) => k < 0 || k >= texto.length || /[\s;&|()]/.test(texto[k]);
+  for (let i = j; i < texto.length; i++) {
+    if (!f(i)) continue;
+    const c = texto[i];
+    if (c === '$' && texto[i + 1] === '(') { const k = cierreDe(texto, i + 1); if (k > 0) { i = k; continue; } }
+    if (c === '`') { const k = texto.indexOf('`', i + 1); if (k > 0) { i = k; continue; } }
+    const arriba = pila[pila.length - 1];
+    if (c === '(') { pila.push('('); continue; }
+    if (c === ')') {
+      if (arriba === 'case') continue;                                // el patrón de un `case`
+      if (arriba === '(') { pila.pop(); if (!pila.length) return i + 1; }
+      continue;
+    }
+    if ((c === '{' || c === '}') && borde(i - 1) && borde(i + 1)) {
+      if (c === '{') pila.push('{');
+      else if (arriba === '{') { pila.pop(); if (!pila.length) return i + 1; }
+      continue;
+    }
+    if (!/[a-z]/.test(c) || !borde(i - 1)) continue;
+    const m = /^[a-z]+/.exec(texto.slice(i, i + 8));
+    const palabra = m[0];
+    if (!borde(i + palabra.length)) { i += palabra.length - 1; continue; }
+    if (ABRE_COMPUESTO[palabra] && palabra !== '{' && palabra !== '(') pila.push(palabra);
+    else if (palabra === 'fi' || palabra === 'done' || palabra === 'esac') {
+      const k = pila.map((x) => ABRE_COMPUESTO[x]).lastIndexOf(palabra);
+      if (k >= 0) { pila.length = k; if (!pila.length) return i + palabra.length; }
+    }
+    i += palabra.length - 1;
+  }
+  return -1;
 }
 
 /**
@@ -2270,7 +2399,7 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos) {
  * que sigue en la tubería), si corrió como comandos lo que le llegó por la entrada, y los cuerpos de heredoc que pasó
  * por la tubería (son texto salvo que la etapa que sigue los corra).
  */
-function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo, porTuberia }) {
+function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo, porTuberia, leidas }) {
   const nada = { imprime: null, corrioLaEntrada: false, pendientes: [] };
   // `function f { …; }` (sin paréntesis): el partidor no abre el grupo, y su cuerpo queda pegado al nombre. Se lee lo
   // que sigue a la llave como comandos (puede correr después, si alguien llama a la función)
@@ -2280,8 +2409,17 @@ function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo
   try { parsed = parseSimpleCommand(seg.texto); } catch { est.dudas.push('un comando simple que no se pudo leer'); return nada; }
   try { applyAssignments(est.ctx, parsed, { previousSep: previo }); } catch { /* sin variables: quedan desconocidas */ }
   // lo que corre adentro: las sustituciones de las palabras, de las asignaciones y de las redirecciones (antes del comando)
+  // una etapa que recibe la tubería sin programa (`| x=$(bash)`): sus sustituciones leen esa entrada
+  const sinPrograma = !parsed.words.some((w) => !MARCA_DE_HEREDOC.test(w));
   for (const raw of [...parsed.words, ...parsed.assignments.map((a) => a.raw), ...parsed.redirections.map((r) => r.target || '')]) {
-    for (const s of sustitucionesQueCorren(raw)) enOtroShell(est, () => leerTexto(s, 'sustitucion', hondo + 1, est, cuerpos));
+    for (const s of sustitucionesQueCorren(raw)) {
+      if (leidas) leidas.add(s);
+      if (porTuberia && sinPrograma) enOtroShell(est, () => leerSegmentos(s, 'sustitucion', hondo + 1, est, cuerpos, entrada || { texto: null }));
+      else enOtroShell(est, () => leerTexto(s, 'sustitucion', hondo + 1, est, cuerpos));
+    }
+  }
+  if (porTuberia && sinPrograma && !parsed.words.length && !parsed.assignments.some((a) => sustitucionesQueCorren(a.raw).length)) {
+    est.dudas.push('la etapa que recibe por la tubería no tiene programa');
   }
   // los heredocs del comando (por su marca, y los que siguen en la línea por su `<<`): la entrada es el último
   const suyos = [];
@@ -2575,7 +2713,8 @@ function clasificar(palabras0, crudas0, ctx) {
     else nueva = rutaCanonica(destino, est.carpeta, est.home);
     // un `cd` puede fallar: con `&&` lo que sigue corre en la nueva; con `||`, lo que sigue corre sólo si falló (en la de
     // antes) y después queda dudosa, salvo que eso sea un `exit` o un `return`; con `;` o al final de un renglón, dudosa
-    if (ctx.sep === '&&' || nueva === null) est.carpeta = nueva;
+    if (ctx.previo === '||') est.carpeta = null;                     // `x || cd d && …`: el cd puede no haber corrido
+    else if (ctx.sep === '&&' || nueva === null) est.carpeta = nueva;
     else if (ctx.sep === '||') est.trasCdQuePuedeFallar = { nueva };
     else est.carpeta = null;
     return null;
