@@ -235,6 +235,8 @@ function retomasDelegadas(estado, id) {
     return { ilegible: `el registro gates.log no se pudo leer: ${(e && (e.code || e.message)) || e}` };
   }
   const lineas = texto.split('\n');
+  // el nombre de la sesión, sin mirar mayúsculas: en un disco que no las distingue, `SES-S` y `ses-s` son el mismo marcador
+  const mismaSesionQue = (d) => Boolean(yo.sesion) && String(d).toLowerCase() === String(yo.sesion).toLowerCase();
   const mismoRepo = (r) => !yo.repo || !r || r === yo.repo;
   // los nombres de la historia: el suyo y los de sus renumeraciones en el mismo repo, en las dos direcciones
   const nombres = new Set(yo.historia != null ? [String(yo.historia)] : []);
@@ -258,14 +260,18 @@ function retomasDelegadas(estado, id) {
     if (!l.includes('"autonomy-resume"')) continue;
     let r;
     try { r = JSON.parse(l); } catch (_) {
-      const v = /"via"\s*:\s*"([^"\\]*)"\s*[,}]/.exec(l);
-      if (v && v[1] !== 'delegacion') continue;
-      const h = /"historia"\s*:\s*"([^"\\]*)"\s*[,}]/.exec(l);
-      if (h && !nombres.has(h[1])) continue;
-      return { ilegible: 'un renglón de retoma de gates.log está roto' };
+      // un corte deja el renglón pegado al siguiente: se miran todas las vías, sesiones e historias, no la primera
+      const todas = (re) => [...l.matchAll(re)].map((x) => x[1]);
+      const vias = todas(/"via"\s*:\s*"([^"\\]*)"/g);
+      if (vias.length && !vias.includes('delegacion')) continue;
+      const roto = { ilegible: 'un renglón de retoma de gates.log está roto' };
+      if (yo.sesion && todas(/"detenida"\s*:\s*"([^"\\]*)"/g).some((d) => mismaSesionQue(d))) return roto;
+      const historias = todas(/"historia"\s*:\s*"([^"\\]*)"\s*[,}]/g);
+      if (historias.length && historias.every((h) => !nombres.has(h))) continue;
+      return roto;
     }
     if (!r || r.name !== 'autonomy-resume' || r.status !== 'ok' || r.via !== 'delegacion') continue;
-    const mismaSesion = Boolean(yo.sesion && r.detenida === yo.sesion);
+    const mismaSesion = r.detenida != null && mismaSesionQue(r.detenida);
     const enElRepo = mismoRepo(r.repoComun || null);
     const mismaHistoria = enElRepo && ((r.historia != null && nombres.has(String(r.historia))) || Boolean(yo.ruta && r.ruta && r.ruta === yo.ruta));
     if (mismaSesion || mismaHistoria) n += 1;

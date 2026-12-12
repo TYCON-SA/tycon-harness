@@ -990,6 +990,19 @@ test('T18i Coordinadora_TopeDeRetomas_PorSesion_RenglonDeUnaPersona_RutaRara @T-
   // sin poder leer la vía, sí cuenta como ilegible
   fs.writeFileSync(path.join(c.estado, 'gates.log'), '{"name":"autonomy-resume","status":"ok","cort\n');
   assert.ok(ad.retomasDelegadas(c.estado, '9.99').ilegible);
+  // un renglón cortado queda pegado al siguiente: se mira todo el renglón, no la primera vía ni la primera historia
+  const entera = (extra) => JSON.stringify({ name: 'autonomy-resume', status: 'ok', via: 'delegacion', historia: '9.99', detenida: S, ...extra });
+  for (const roto of [
+    `{"name":"autonomy-resume","status":"ok","via":"click","cort${entera()}`,
+    `{"name":"autonomy-resume","status":"ok","via":"delegacion","historia":"1.11","cort${entera()}`,
+    `{"name":"autonomy-resume","status":"ok","via":"delegacion","historia":"1.11","detenida":"${S}","cort`,
+  ]) {
+    fs.writeFileSync(path.join(c.estado, 'gates.log'), `${roto}\n`);
+    assert.ok(ad.retomasDelegadas(c.estado, { historia: '9.99', sesion: S }).ilegible, roto);
+  }
+  // la sesión nombrada con otras mayúsculas es la misma
+  fs.writeFileSync(path.join(c.estado, 'gates.log'), `${entera({ historia: '1.11' })}\n${entera({ historia: '1.12' })}\n`);
+  assert.strictEqual(ad.retomasDelegadas(c.estado, { historia: '9.99-b', sesion: S.toUpperCase() }).n, 2);
   // una ruta que no es texto no tira: sin historia legible, la decide una persona
   c = casaNueva(t);
   assert.doesNotThrow(() => ad.identidadDeLaCorrida({ storyId: '9.99', storyPath: 77, repoPath: c.repo }, S));
