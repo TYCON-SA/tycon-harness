@@ -58,13 +58,14 @@ function pickRunners({ order, mode, integration, customCommand }) {
 }
 
 /**
- * La línea de comando de un corredor: `{ bin, args, env, input, cwd, shell: false, answer, outFile }`. `input` dice
+ * La línea de comando de un corredor: `{ bin, args, env, input, cwd, shell: false, answer, outFile, effort }`. `input` dice
  * por dónde va el pedido: `stdin` (con su `stdin_arg` al final de `args`, si lo declara), `arg` (ya puesto al final de
  * `args` si se pasa `prompt`) o `env` (`TYCON_WFLITE_PROMPT`, que va siempre). Nunca por un shell: el comando propio
  * se parte en palabras. En Windows la línea topa en unos 32.000 caracteres y el pedido de la revisión del plan pesa
- * más: un corredor que puede leerlo de la entrada estándar lo recibe por ahí.
+ * más: un corredor que puede leerlo de la entrada estándar lo recibe por ahí. `effort` es el esfuerzo que va en la línea
+ * (`effortArgs`), o null si no se pidió o el corredor no lo recibe.
  */
-function commandFor(name, runner, { model, schema, schemaFile, outFile, cwd, customCommand, prompt } = {}) {
+function commandFor(name, runner, { model, effort, schema, schemaFile, outFile, cwd, customCommand, prompt } = {}) {
   let bin;
   let args;
   if (runner.from_profile) {
@@ -76,6 +77,8 @@ function commandFor(name, runner, { model, schema, schemaFile, outFile, cwd, cus
     args = Array.isArray(runner.args) ? runner.args.slice() : [];
   }
   if (model && runner.model_flag) args.push(runner.model_flag, model);
+  const esfuerzo = effortArgs(runner, effort);
+  args.push(...esfuerzo.args);
   if (runner.settings_flag && isObject(runner.settings)) args.push(runner.settings_flag, JSON.stringify(runner.settings));
   if (runner.tools_flag && Array.isArray(runner.tools) && runner.tools.length) args.push(runner.tools_flag, runner.tools.join(','));
   if (schema && runner.schema_flag) args.push(runner.schema_flag, runner.schema_inline ? JSON.stringify(schema) : schemaFile);
@@ -86,7 +89,20 @@ function commandFor(name, runner, { model, schema, schemaFile, outFile, cwd, cus
   if (runner.prompt === 'stdin' && typeof runner.stdin_arg === 'string' && runner.stdin_arg) args.push(runner.stdin_arg);
   const env = { ...(isObject(runner.env) ? runner.env : {}) };
   if (runner.answer === 'file-env' && outFile) env.TYCON_REVIEW_OUT = outFile;
-  return { name, label: runner.label || name, bin, args, env, input: runner.prompt, cwd, shell: false, answer: runner.answer, outFile };
+  return { name, label: runner.label || name, bin, args, env, input: runner.prompt, cwd, shell: false, answer: runner.answer, outFile, effort: esfuerzo.launched };
+}
+
+/**
+ * Los argumentos con que un corredor recibe el esfuerzo: los de su `effort_args`, con `{effort}` cambiado por el esfuerzo
+ * (traducido por su `effort_map`, si lo declara: un corredor que no tiene `max` lo recibe como su más alto). Sin esfuerzo
+ * pedido, o con un corredor que no declara cómo recibirlo, ninguno. → `{ args, launched }` (`launched`: el esfuerzo que
+ * va en la línea, o null).
+ */
+function effortArgs(runner, effort) {
+  if (!effort || !isObject(runner) || !Array.isArray(runner.effort_args) || !runner.effort_args.length) return { args: [], launched: null };
+  const map = isObject(runner.effort_map) ? runner.effort_map : {};
+  const launched = typeof map[effort] === 'string' && map[effort] ? map[effort] : String(effort);
+  return { args: runner.effort_args.map((a) => String(a).split('{effort}').join(launched)), launched };
 }
 
 const esArchivo = (p) => { try { return fs.statSync(p).isFile(); } catch (_) { return false; } };
@@ -303,4 +319,4 @@ function programaDelAtajo(f, ctx) {
   return { bin, pre: [...banderas, destino] };
 }
 
-module.exports = { DEFAULT_ORDER, LIMIT_RE, loadIntegration, runnerOrder, pickRunners, commandFor, resolveBin, launchable, readAnswer, isLimit, tokensOf, usageOf };
+module.exports = { DEFAULT_ORDER, LIMIT_RE, loadIntegration, runnerOrder, pickRunners, commandFor, effortArgs, resolveBin, launchable, readAnswer, isLimit, tokensOf, usageOf };
