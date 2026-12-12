@@ -23,6 +23,7 @@
  *   constanciaDelCarril(…)    `{ huella, sello }` para una constancia de revisores o del pase; `constanciaVigente` dice si
  *                             sigue valiendo: traer main sin choque, un comentario o una prueba no la vencen.
  *   anotarGuardadoDelCarril(…) la constancia de un guardado del carril que el freno dejó pasar.
+ *   ramasDelCarril(…)         las ramas en que el carril guardó en un repo, según esas constancias.
  *   puntaConConstancia(repo, M) el commit más nuevo de la rama con constancia (un guardado de otro carril o la foto de
  *                             una corrida cerrada completa): lo propio se mide desde ahí, no desde M. Con main traído
  *                             después de esa punta, desde la punta juntada con main (`puntaJuntadaConMain`).
@@ -459,6 +460,45 @@ function anotarGuardadoDelCarril({ adhoc, medida, repo, dir = estadoDelArnes(), 
   } catch (err) {
     return no((err && err.code) || primeraLinea(err));
   }
+}
+
+// cuántos guardados se miran para saber en qué ramas guardó un carril: más que los de las puntas, porque un carril viejo
+// (el que se adjudicaba el pedido ajeno) guardó hace días
+const RAMAS_MAX = 2000;
+// el archivo leído una vez por proceso mientras no cambie: /wip y la oficina preguntan por cada camino corto
+let ramasLeidas = null;
+
+/**
+ * Lo que el carril guardó en ese repo, según las constancias de sus guardados (las escribe el freno de la sesión dueña):
+ * `{ ramas, ultimo }`, las ramas que tenía la carpeta al guardar y la hora del último guardado (ms, null sin guardados).
+ * La rama es la de ANTES del comando: un `git switch -c x && git commit` deja anotada la de antes. Lo usa el aviso de
+ * terminados para no adjudicarle a un carril viejo el pedido de la rama de otra sesión (un puesto reusado).
+ */
+function ramasDelCarril({ adhoc, repo, dir = estadoDelArnes() } = {}) {
+  const vacio = { ramas: new Set(), ultimo: null };
+  const id = idDelCarril(adhoc);
+  if (!id) return vacio;
+  const archivo = path.join(dir, GUARDADOS);
+  let st = null;
+  try { st = fs.statSync(archivo); } catch (_) { return vacio; }
+  if (!ramasLeidas || ramasLeidas.archivo !== archivo || ramasLeidas.mtimeMs !== st.mtimeMs || ramasLeidas.size !== st.size) {
+    const porCarril = new Map();
+    let texto = '';
+    try { texto = fs.readFileSync(archivo, 'utf8'); } catch (_) { return vacio; }
+    for (const l of texto.split('\n').filter((x) => x.trim()).slice(-RAMAS_MAX)) {
+      let g;
+      try { g = JSON.parse(l); } catch (_) { continue; }
+      if (!g || typeof g.carril !== 'string' || typeof g.repo !== 'string' || typeof g.rama !== 'string' || !g.rama) continue;
+      const clave = `${g.carril}\0${g.repo}`;
+      const e = porCarril.get(clave) || { ramas: new Set(), ultimo: null };
+      e.ramas.add(g.rama);
+      const t = Date.parse(g.ts);
+      if (Number.isFinite(t) && (e.ultimo === null || t > e.ultimo)) e.ultimo = t;
+      porCarril.set(clave, e);
+    }
+    ramasLeidas = { archivo, mtimeMs: st.mtimeMs, size: st.size, porCarril };
+  }
+  return ramasLeidas.porCarril.get(`${id}\0${rutaReal(repo)}`) || vacio;
 }
 
 const esContenido = (x) => x === null || (typeof x === 'string' && ES_SHA.test(x));
@@ -1100,5 +1140,5 @@ function mismoRepo(a, b) {
 const huellaCompleta = (h) => typeof h === 'string' && !h.startsWith('incompleta:');
 
 module.exports = { traerBase, conBase, conBasesAlDia, mismoOrigen, formaDeLaRemota, repoConoce, medirLoPropio, rutasDe, reposQueSeMiden, marcaSinSustento,
-  anotarGuardadoDelCarril, puntaConConstancia, reposDelCarril, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA,
+  anotarGuardadoDelCarril, ramasDelCarril, idDelCarril, puntaConConstancia, reposDelCarril, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA,
   selloDelCarril, constanciaDelCarril, constanciaVigente, loQueVenceDesdeElSello, pruebaQueNoVence };

@@ -264,4 +264,4 @@ if (require.main === module) {
   process.stdout.write(`${JSON.stringify(out)}\n`);
 }
 
-module.exports = { touchedFiles, touches, isValidPattern, ownCommitsSince };
+module.exports = { touchedFiles, touches, isValidPattern, ownCommitsSince, branchCommits };

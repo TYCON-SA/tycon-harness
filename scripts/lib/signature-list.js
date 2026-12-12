@@ -458,7 +458,8 @@ function hayClickSinUsar(casa, fila, ahora = Date.now()) {
  * llave apagada, nada. Si tira, el freno sigue con su texto de hoy.
  */
 // con la coordinadora viva, el pedido de cualquier otra sesión se lo pasa ella, sea de fondo o no (T-463): la sesión no
-// muestra el cuadro en su pestaña. `deFondo` queda en la firma para los que lo pasan
+// muestra el cuadro en su pestaña. La pestaña del dueño presente no llega acá: pregunta y firma en la suya (T-807,
+// owner-window.js `anotarNegativa` con `enSuPestana`). `deFondo` queda en la firma para los que lo pasan
 function alNegar({ casa, deFondo: _deFondo, sesion, arnes, env, ...pedido }) {
   if (!encendida({ casa, arnes, env })) return false;
   const s = sesiones(casa);

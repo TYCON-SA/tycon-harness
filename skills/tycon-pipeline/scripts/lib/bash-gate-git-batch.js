@@ -413,8 +413,28 @@ function escriturasDeGit(cmd, sesion) {
     const dondeAparece = anidado ? externo.indexOf(String(texto)) : -1;
     const leido = quitarCuerposDeHeredoc(String(texto));
     let cursor = 0;
-    // también lo que va de fondo con un `&` suelto: es otro comando, como después de un `;`
-    for (const tramo of tramos(texto).flatMap((x) => x.split(/(?<![&>|])&(?![&>])/))) {
+    // también lo que va de fondo con un `&` suelto: es otro comando, como después de un `;`. Se juzgan dos lecturas: el
+    // corte en todo `&`, y si da otra cosa, el que deja entero un `&` entre comillas (`"docs/a&b.md"`: el corte en todo
+    // `&` recortaba la ruta y el archivo real no se juzgaba). Con las dos, una comilla mal leída (dentro de comillas
+    // invertidas, por ejemplo) no puede esconder un comando: el corte de siempre lo sigue viendo
+    const deFondo = (x) => {
+      const fueraDeComillas = posicionesFueraDeComillas(String(x));
+      const piezas = [];
+      let desde = 0;
+      for (const m of String(x).matchAll(/(?<![&>|])&(?![&>])/g)) {
+        if (!fueraDeComillas(m.index)) continue;
+        piezas.push(x.slice(desde, m.index));
+        desde = m.index + 1;
+      }
+      piezas.push(x.slice(desde));
+      return piezas;
+    };
+    const enTodoAmpersand = tramos(texto).flatMap((x) => x.split(/(?<![&>|])&(?![&>])/));
+    const conComillas = tramos(texto).flatMap(deFondo);
+    const pasadas = JSON.stringify(conComillas) === JSON.stringify(enTodoAmpersand) ? [enTodoAmpersand] : [enTodoAmpersand, conComillas];
+    // cada lectura busca sus tramos en el texto desde el principio
+    for (const [primero, tramo] of pasadas.flatMap((pasada) => pasada.map((t, j) => [j === 0, t]))) {
+      if (primero) cursor = 0;
       const p = leido.indexOf(tramo, cursor);
       const fin = p < 0 ? Infinity : p + tramo.length;
       if (p >= 0) cursor = fin;
@@ -489,8 +509,11 @@ function archivosDeParche(sub, args, dir, cmd, tramo, carpetasDelShell = []) {
   let directorio = null;
   let strip = 1;
   const parches = [];
+  // las opciones con el valor en la palabra siguiente (`--exclude b.txt`): ese valor no es un parche
+  const CON_VALOR_APARTE = new Set(['-C', '--exclude', '--include', '--whitespace', '--build-fake-ancestor', '--patch-format', '--quoted-cr', '--empty']);
   for (let k = 0; k < args.length; k++) {
     const x = args[k];
+    if (CON_VALOR_APARTE.has(x)) { k++; continue; }
     if (OPCION.test(x)) { directorio = x.includes('=') ? x.slice(x.indexOf('=') + 1) : (args[++k] || ''); continue; }
     const p = /^-p(\d*)$/.exec(x);
     if (p) { strip = Number(p[1] || args[++k]) || 0; continue; }
