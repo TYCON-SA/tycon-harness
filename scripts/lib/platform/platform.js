@@ -660,4 +660,4 @@ function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 
-module.exports = { choose, chosen, profileChoice, run, call, conformance, connector, identityFromRemote, identityOfRemoteUrl, identityByName, repoOf, nameOf, limpiar, summary, rawCommands, changeRequestSpecs, rawCommandOf, main, OPERATIONS, REASONS };
+module.exports = { teamTree: treeOf, choose, chosen, profileChoice, run, call, conformance, connector, identityFromRemote, identityOfRemoteUrl, identityByName, repoOf, nameOf, limpiar, summary, rawCommands, changeRequestSpecs, rawCommandOf, main, OPERATIONS, REASONS };

@@ -366,7 +366,7 @@ function takeLock(file, nowMs) {
  */
 async function classify(opts = {}) {
   const { sdir, env = process.env, fetchImpl = globalThis.fetch, nowMs = Date.now(), timeoutMs = DEFAULT_TIMEOUT_MS } = opts;
-  const tree = path.resolve(opts.tree || env.TYCON_TREE || ROOT);
+  const tree = opts.tree ? path.resolve(opts.tree) : require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).teamTree({ env });
   const orgConfig = opts.orgConfig || path.join(tree, 'team-repos.json');
   const lock = fileOf(sdir, 'topics.lock');
   if (!takeLock(lock, nowMs)) return { ran: false };

@@ -5476,7 +5476,7 @@ async function prWait(f, { leer, listar, leerCi, tree, home = require('os').home
   const platform = require('../lib/platform/platform.js');
   // el repo con su identidad entera si team-repos.json lo declara (Azure DevOps necesita el proyecto); si no, el texto
   // `org/repo`, que GitHub lee tal cual
-  const opciones = tree ? { tree } : {};
+  const opciones = tree ? { tree, home } : { home };
   let repo = null;
   let sinIdentidad = '';
   // con el proyecto escrito, la identidad entera sin mirar el perfil: Azure DevOps necesita el proyecto

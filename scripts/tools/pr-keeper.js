@@ -312,7 +312,7 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
  * Una vuelta: la lectura única, el estado de cada pedido y los avisos nuevos. `refresh` y `readOne` se pasan en las
  * pruebas. `{ ok, problems, open, closed, notices }`.
  */
-async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON_TREE || ROOT), now = Date.now(), refresh, readOne = leerUno, ops } = {}) {
+async function pass({ home = os.homedir(), tree = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).teamTree({ env: process.env, home }), now = Date.now(), refresh, readOne = leerUno, ops } = {}) {
   const SPN = require(path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js'));
   const problems = [];
   const declarados = SPN.reposDelArnes(tree);
