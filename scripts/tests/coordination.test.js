@@ -12,6 +12,10 @@ const { spawnSync, spawn } = require('child_process'); // spawn: un proceso vivo
 const ROOT = path.join(__dirname, '..', '..');
 const COORD = path.join(ROOT, 'scripts', 'tools', 'coordination.js');
 const C = require(COORD);
+// pr-wait lee de la casa el estado del cuidador de pedidos (si corre y qué pedidos vio): cada llamada de prueba lleva
+// una casa propia y vacía, así el resultado no depende del cuidador de la máquina de quien la corre (T-957). La que
+// necesita otra casa la pasa.
+const prWait = (f, o = {}) => C.prWait(f, { home: fs.mkdtempSync(path.join(os.tmpdir(), 'prwait-casa-')), ...o });
 const { stateDir, claudeDir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
 
 const NOW = Date.parse('2026-10-25T14:00:00.000Z');
@@ -3064,23 +3068,23 @@ test('PrWait_AdoRepoDeclared_ReadsWithItsProject @story-8.270 @ac-26 — a repo 
     profile: { platform: 'github', org: 'acme', repo: 'perfil' }, operations: { platform: 'azure', org: 'acme', project: 'Operaciones', repo: 'operaciones' } }));
   const vistos = [];
   const leer = async (number, repo) => { vistos.push(repo); return { ok: true, value: { number, state: 'merged' } }; };
-  const r = await C.prWait({ rest: [], repo: 'acme/operaciones', number: '6508' }, { leer, tree });
+  const r = await prWait({ rest: [], repo: 'acme/operaciones', number: '6508' }, { leer, tree });
   assert.deepStrictEqual(r, { code: 0, text: 'merged' });
   assert.deepStrictEqual(vistos[0], { platform: 'azure', org: 'acme', project: 'Operaciones', repo: 'operaciones' });
   // a repo the file does not declare keeps its `org/repo` text (GitHub reads it as is)
-  const r2 = await C.prWait({ rest: [], repo: 'acme/portal', number: '7' }, { leer, tree });
+  const r2 = await prWait({ rest: [], repo: 'acme/portal', number: '7' }, { leer, tree });
   assert.strictEqual(r2.code, 0);
   assert.strictEqual(vistos[1], 'acme/portal');
   // (vuelta 2 de revisores) un estado que no es open, merged ni closed no termina la espera: cuenta como lectura fallida
   const raro = async () => ({ ok: true, value: { state: 'draft' } });
-  const r3 = await C.prWait({ rest: [], repo: 'acme/portal', number: '7', interval: '1' }, { leer: raro, tree, sleep: async () => {} });
+  const r3 = await prWait({ rest: [], repo: 'acme/portal', number: '7', interval: '1' }, { leer: raro, tree, sleep: async () => {} });
   assert.strictEqual(r3.code, 2, JSON.stringify(r3));
   assert.match(r3.error, /estado que no conozco: draft/);
   // un team-repos.json que no se lee: la lectura sigue con org/repo, y si falla, el motivo lo dice
   const roto = fs.mkdtempSync(path.join(os.tmpdir(), 'coord-pr-roto-'));
   fs.writeFileSync(path.join(roto, 'team-repos.json'), '{ roto');
   const falla = async () => ({ ok: false, reason: 'rechazado', detail: 'falta el proyecto' });
-  const r4 = await C.prWait({ rest: [], repo: 'acme/operaciones', number: '7', interval: '1' }, { leer: falla, tree: roto, sleep: async () => {} });
+  const r4 = await prWait({ rest: [], repo: 'acme/operaciones', number: '7', interval: '1' }, { leer: falla, tree: roto, sleep: async () => {} });
   assert.strictEqual(r4.code, 2);
   assert.match(r4.error, /falta el proyecto/);
   assert.match(r4.error, /team-repos\.json/, `el motivo no dice que la identidad no se resolvió: ${r4.error}`);
@@ -3100,24 +3104,24 @@ test('PrWaitStory_EndsWhenTheStoryOpensItsPullRequest: termina con el número cu
   ];
   const vistos = [];
   const listar = async (args, repo) => { vistos.push([args, repo]); return respuestas[vistos.length - 1]; };
-  const r = await C.prWait({ rest: [], repo: 'acme/portal', story: '8.32', interval: '1' }, { listar, sleep: async () => {} });
+  const r = await prWait({ rest: [], repo: 'acme/portal', story: '8.32', interval: '1' }, { listar, sleep: async () => {} });
   assert.deepStrictEqual(r, { code: 0, text: 'open 43\n  43 «x»' });
   assert.strictEqual(vistos.length, 3);
   assert.deepStrictEqual(vistos[0][0], { checks: false });
   // el título que nombra la historia también cuenta, con el número entero (8.32 no es 8.325 ni 8.32.1)
   const porTitulo = async () => ({ ok: true, value: [pedidoDe(50, 'wt/x', 'feat: algo (8.325)'), pedidoDe(51, 'wt/y', 'fix: 8.32.1'), pedidoDe(52, 'wt/z', 'feat(freno): el tope (8.32 A)')] });
-  assert.deepStrictEqual(await C.prWait({ rest: [], repo: 'acme/portal', story: '8.32' }, { listar: porTitulo, sleep: async () => {} }), { code: 0, text: 'open 52\n  52 «feat(freno): el tope (8.32 A)»' });
+  assert.deepStrictEqual(await prWait({ rest: [], repo: 'acme/portal', story: '8.32' }, { listar: porTitulo, sleep: async () => {} }), { code: 0, text: 'open 52\n  52 «feat(freno): el tope (8.32 A)»' });
   // (el pase) el pedido de otra historia que cita ésta en el título, o el número pegado a una letra, no terminan la espera
   const citas = [{ ok: true, value: [pedidoDe(80, 'story/8.33', 'feat 8.33 (sigue a 8.32)'), pedidoDe(81, 'wt/x', 'v8.32 algo')] }, { ok: true, value: [pedidoDe(82, 'wt/y', 'fix (8.32 B)')] }];
   let k = 0;
-  assert.deepStrictEqual(await C.prWait({ rest: [], repo: 'acme/portal', story: '8.32' }, { listar: async () => citas[k++], sleep: async () => {} }), { code: 0, text: 'open 82\n  82 «fix (8.32 B)»' });
+  assert.deepStrictEqual(await prWait({ rest: [], repo: 'acme/portal', story: '8.32' }, { listar: async () => citas[k++], sleep: async () => {} }), { code: 0, text: 'open 82\n  82 «fix (8.32 B)»' });
   // dos de la misma historia: los dos números
   const dos = async () => ({ ok: true, value: [pedidoDe(60, 'story/8.32'), pedidoDe(61, 'story/8.32/b')] });
-  assert.deepStrictEqual(await C.prWait({ rest: [], repo: 'acme/portal', story: '8.32' }, { listar: dos, sleep: async () => {} }), { code: 0, text: 'open 60 61\n  60 «x»\n  61 «x»' });
+  assert.deepStrictEqual(await prWait({ rest: [], repo: 'acme/portal', story: '8.32' }, { listar: dos, sleep: async () => {} }), { code: 0, text: 'open 60 61\n  60 «x»\n  61 «x»' });
   // una historia sin punto sólo se busca por la rama: «25» en un título no dice nada
   const suelta = [{ ok: true, value: [pedidoDe(70, 'wt/x', 'arregla el #25')] }, { ok: true, value: [pedidoDe(71, 'story/25-demo')] }];
   let n = 0;
-  assert.deepStrictEqual(await C.prWait({ rest: [], repo: 'acme/portal', story: '25' }, { listar: async () => suelta[n++], sleep: async () => {} }), { code: 0, text: 'open 71\n  71 «x»' });
+  assert.deepStrictEqual(await prWait({ rest: [], repo: 'acme/portal', story: '25' }, { listar: async () => suelta[n++], sleep: async () => {} }), { code: 0, text: 'open 71\n  71 «x»' });
 });
 
 test('PrWaitStory_TitleOnlyInTheHarnessForms: por el título cuenta sólo la forma de los títulos del arnés, y nunca un bot', async () => {
@@ -3126,7 +3130,7 @@ test('PrWaitStory_TitleOnlyInTheHarnessForms: por el título cuenta sólo la for
   const juzgar = async (story, pedido) => {
     const lecturas = [{ ok: true, value: [pedido] }, { ok: true, value: [pedidoDe(999, `story/${story}`)] }];
     let k = 0;
-    return (await C.prWait({ rest: [], repo: 'acme/portal', story }, { listar: async () => lecturas[k++], sleep: async () => {} })).text.split('\n')[0];
+    return (await prWait({ rest: [], repo: 'acme/portal', story }, { listar: async () => lecturas[k++], sleep: async () => {} })).text.split('\n')[0];
   };
   // (el pase) un título que sólo cita el número no es de la historia
   assert.strictEqual(await juzgar('2.3', pedidoDe(7, 'dependabot/npm/x', 'Bump foo from 2.3 to 2.4')), 'open 999');
@@ -3157,7 +3161,7 @@ test('PrWaitStory_RevertsDoNotCount: un revert no es el pedido de la historia, a
   const juzgar = async (story, pedido) => {
     const lecturas = [{ ok: true, value: [pedido] }, { ok: true, value: [pedidoDe(999, `story/${story}`)] }];
     let k = 0;
-    return (await C.prWait({ rest: [], repo: 'acme/portal', story }, { listar: async () => lecturas[k++], sleep: async () => {} })).text.split('\n')[0];
+    return (await prWait({ rest: [], repo: 'acme/portal', story }, { listar: async () => lecturas[k++], sleep: async () => {} })).text.split('\n')[0];
   };
   // por el título: empieza con «Revert», sin importar mayúsculas
   assert.strictEqual(await juzgar('8.32', pedidoDe(1, 'wt/x', 'Revert (8.32)')), 'open 999');
@@ -3171,12 +3175,12 @@ test('PrWaitStory_RevertsDoNotCount: un revert no es el pedido de la historia, a
 test('PrWaitStory_SaysTheTitleOfWhatItFound: la salida trae el título de cada pedido encontrado, en un renglón y recortado', async () => {
   // el primer renglón sigue siendo `open <número…>`; debajo, un renglón por pedido con su número y su título
   const uno = async () => ({ ok: true, value: [pedidoDe(52, 'wt/z', 'feat(freno): el tope (8.32 A)')] });
-  assert.deepStrictEqual(await C.prWait({ rest: [], repo: 'acme/portal', story: '8.32' }, { listar: uno, sleep: async () => {} }),
+  assert.deepStrictEqual(await prWait({ rest: [], repo: 'acme/portal', story: '8.32' }, { listar: uno, sleep: async () => {} }),
     { code: 0, text: 'open 52\n  52 «feat(freno): el tope (8.32 A)»' });
   // un título con saltos de renglón y caracteres de control sale en un renglón, sin ellos, y recortado a 80
   const largo = `feat: algo\u001b[31m\nrojo\u0007 (8.32) ${'a'.repeat(200)}`;
   const raro = async () => ({ ok: true, value: [pedidoDe(53, 'wt/x', largo)] });
-  const r = await C.prWait({ rest: [], repo: 'acme/portal', story: '8.32' }, { listar: raro, sleep: async () => {} });
+  const r = await prWait({ rest: [], repo: 'acme/portal', story: '8.32' }, { listar: raro, sleep: async () => {} });
   const renglones = r.text.split('\n');
   assert.strictEqual(renglones.length, 2, JSON.stringify(r.text));
   assert.strictEqual(renglones[0], 'open 53');
@@ -3184,29 +3188,29 @@ test('PrWaitStory_SaysTheTitleOfWhatItFound: la salida trae el título de cada p
   assert.doesNotMatch(r.text, /[\u0000-\u0009\u000b-\u001f\u007f]/);
   // un pedido sin título lo dice
   const sin = async () => ({ ok: true, value: [{ number: 54, sourceBranch: 'story/8.32' }] });
-  assert.deepStrictEqual(await C.prWait({ rest: [], repo: 'acme/portal', story: '8.32' }, { listar: sin, sleep: async () => {} }),
+  assert.deepStrictEqual(await prWait({ rest: [], repo: 'acme/portal', story: '8.32' }, { listar: sin, sleep: async () => {} }),
     { code: 0, text: 'open 54\n  54 «sin título»' });
 });
 
 test('PrWaitStory_FailuresAndShapes: tres lecturas fallidas seguidas cortan con el motivo; otra forma no lee nada', async () => {
   const falla = async () => ({ ok: false, reason: 'no_medido', detail: 'sin conexión con la plataforma' });
-  const r = await C.prWait({ rest: [], repo: 'acme/portal', story: '8.32', interval: '1' }, { listar: falla, sleep: async () => {} });
+  const r = await prWait({ rest: [], repo: 'acme/portal', story: '8.32', interval: '1' }, { listar: falla, sleep: async () => {} });
   assert.strictEqual(r.code, 2);
   assert.match(r.error, /historia 8\.32/);
   assert.match(r.error, /sin conexión con la plataforma/);
   // una lista que no es una lista cuenta como falla
   const rara = async () => ({ ok: true, value: { nada: 1 } });
-  assert.strictEqual((await C.prWait({ rest: [], repo: 'acme/portal', story: '8.32' }, { listar: rara, sleep: async () => {} })).code, 2);
+  assert.strictEqual((await prWait({ rest: [], repo: 'acme/portal', story: '8.32' }, { listar: rara, sleep: async () => {} })).code, 2);
   // una falla entre lecturas buenas no suma
   const mezcla = [falla, async () => ({ ok: true, value: [] }), falla, falla, async () => ({ ok: true, value: [pedidoDe(9, 'story/8.32')] })];
   let i = 0;
-  assert.deepStrictEqual(await C.prWait({ rest: [], repo: 'acme/portal', story: '8.32' }, { listar: (...a) => mezcla[i++](...a), sleep: async () => {} }), { code: 0, text: 'open 9\n  9 «x»' });
+  assert.deepStrictEqual(await prWait({ rest: [], repo: 'acme/portal', story: '8.32' }, { listar: (...a) => mezcla[i++](...a), sleep: async () => {} }), { code: 0, text: 'open 9\n  9 «x»' });
   let leyo = false;
   const nunca = async () => { leyo = true; return { ok: true, value: [] }; };
   // (el pase) un intervalo de más de un día desborda el reloj de node y la espera leería sin pausa
   for (const f of [{ story: '8.32', number: '7' }, { story: 'x8' }, { story: '8.' }, { story: '8..3' }, { story: '' }, { story: '8.32', interval: '0' },
     { story: '8.32', interval: '86401' }, { story: '8.32', interval: '99999999999' }, { number: '7', interval: '99999999999' }]) {
-    const rr = await C.prWait({ rest: [], repo: 'acme/portal', ...f }, { listar: nunca, leer: nunca, sleep: async () => {} });
+    const rr = await prWait({ rest: [], repo: 'acme/portal', ...f }, { listar: nunca, leer: nunca, sleep: async () => {} });
     assert.strictEqual(rr.code, 2, JSON.stringify(f));
   }
   assert.strictEqual(leyo, false, 'leyó con una forma que no vale');
@@ -3249,26 +3253,26 @@ test('PrWait_OrgProjectRepo_ReadsWithoutTheProfile: --repo <org>/<proyecto>/<rep
     profile: { platform: 'github', org: 'acme', repo: 'perfil' }, operations: { platform: 'github', org: 'acme', repo: 'operaciones' } }));
   const vistos = [];
   const leer = async (number, repo) => { vistos.push(repo); return { ok: true, value: { number, state: 'merged' } }; };
-  assert.deepStrictEqual(await C.prWait({ rest: [], repo: 'acme/Seguimiento/seguimiento-backend', number: '7' }, { leer, tree }), { code: 0, text: 'merged' });
+  assert.deepStrictEqual(await prWait({ rest: [], repo: 'acme/Seguimiento/seguimiento-backend', number: '7' }, { leer, tree }), { code: 0, text: 'merged' });
   assert.deepStrictEqual(vistos[0], { platform: 'azure', org: 'acme', project: 'Seguimiento', repo: 'seguimiento-backend' });
   // un proyecto con espacios, como los de Azure DevOps
-  await C.prWait({ rest: [], repo: 'acme/Acme Formularios Propios/formularios-app', number: '7' }, { leer, tree });
+  await prWait({ rest: [], repo: 'acme/Acme Formularios Propios/formularios-app', number: '7' }, { leer, tree });
   assert.deepStrictEqual(vistos[1], { platform: 'azure', org: 'acme', project: 'Acme Formularios Propios', repo: 'formularios-app' });
   // también con --story
   const listados = [];
   const listar = async (args, repo) => { listados.push(repo); return { ok: true, value: [{ number: 3, sourceBranch: 'story/2.1', title: 'x' }] }; };
-  assert.deepStrictEqual(await C.prWait({ rest: [], repo: 'acme/Seguimiento/seguimiento-backend', story: '2.1' }, { listar, tree, sleep: async () => {} }), { code: 0, text: 'open 3\n  3 «x»' });
+  assert.deepStrictEqual(await prWait({ rest: [], repo: 'acme/Seguimiento/seguimiento-backend', story: '2.1' }, { listar, tree, sleep: async () => {} }), { code: 0, text: 'open 3\n  3 «x»' });
   assert.strictEqual(listados[0].project, 'Seguimiento');
   // otra forma no lee, y el error dice las dos formas
   for (const malo of ['a/b/c/d', 'a//c', '/b/c', 'a/b/']) {
-    const r = await C.prWait({ rest: [], repo: malo, number: '7' }, { leer, tree });
+    const r = await prWait({ rest: [], repo: malo, number: '7' }, { leer, tree });
     assert.strictEqual(r.code, 2, malo);
     assert.match(r.error, /<organización>\/<proyecto>\/<repo>/, malo);
   }
   assert.strictEqual(vistos.length, 2, 'con otra forma no leyó');
   // el repo sin identidad que falla dice la forma de Azure DevOps
   const falla = async () => ({ ok: false, reason: 'rechazado', detail: 'falta el proyecto' });
-  const r = await C.prWait({ rest: [], repo: 'acme/seguimiento-backend', number: '7', interval: '1' }, { leer: falla, tree, sleep: async () => {} });
+  const r = await prWait({ rest: [], repo: 'acme/seguimiento-backend', number: '7', interval: '1' }, { leer: falla, tree, sleep: async () => {} });
   assert.strictEqual(r.code, 2);
   assert.match(r.error, /<organización>\/<proyecto>\/<repo>/);
 });
@@ -3288,7 +3292,7 @@ test('A262 PrWait_ArnesActualizado_SeRelanzaSinLeerConElCodigoViejo', async () =
     };
     let vueltas = 0;
     const cambio = () => { vueltas += 1; return vueltas > 2; };
-    const r = await C.prWait({ rest: [], repo: 'acme/portal', interval: '1', ...f }, { leer: abierto, listar: abierto, codeChanged: cambio, sleep: async () => {} });
+    const r = await prWait({ rest: [], repo: 'acme/portal', interval: '1', ...f }, { leer: abierto, listar: abierto, codeChanged: cambio, sleep: async () => {} });
     assert.strictEqual(r.code, 3, JSON.stringify(f));
     assert.strictEqual(r.relaunch, true);
     assert.match(r.error, /el arnés se actualizó/);

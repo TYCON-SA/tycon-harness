@@ -5498,7 +5498,8 @@ async function prWait(f, { leer, listar, leerCi, tree, home = require('os').home
     const ci = leerCi || ((args, r) => platform.run('ci.read', args, { ...opciones, repo: r }));
     return prWaitCi({ n, repo, claveRepo, lectura, leerCi: ci, home, ahora, intervalo, sleep, cambio, sinIdentidad, repoTexto: f.repo });
   }
-  const delCuidador = cuidador || ((clave, numero) => require('./pr-keeper.js').prState({ repo: clave, number: numero }));
+  // el cuidador de la misma casa que esta espera (T-957): con otra, la espera tomaba la lectura del cuidador de la máquina
+  const delCuidador = cuidador || ((clave, numero) => require('./pr-keeper.js').prState({ home, repo: clave, number: numero }));
   let fallas = 0;
   for (;;) {
     if (cambio()) return PR_WAIT_UPDATED;

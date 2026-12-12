@@ -17,6 +17,10 @@ const KEEPER = path.join(ROOT, 'scripts', 'tools', 'pr-keeper.js');
 const FAKE_GH = path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-gh.js');
 const K = require(KEEPER);
 const C = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
+// pr-wait lee de la casa el estado del cuidador de pedidos (si corre y qué pedidos vio): cada llamada de prueba lleva
+// una casa propia y vacía, así el resultado no depende del cuidador de la máquina de quien la corre (T-957). La que
+// necesita otra casa la pasa.
+const prWait = (f, o = {}) => C.prWait(f, { home: fs.mkdtempSync(path.join(os.tmpdir(), 'prwait-casa-')), ...o });
 const { stateDir } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
@@ -298,7 +302,7 @@ test('T-831 PrKeeper_Run_PausaDeLaFirma_SalteaLaVuelta @T-831', async () => {
 
 test('PrKeeper_PrWait_UsesTheKeeperAndNeverTheNetwork', async () => {
   const vistos = ['open', 'merged'];
-  const r = await C.prWait({ rest: [], repo: REPO, number: '15', interval: '1' }, {
+  const r = await prWait({ rest: [], repo: REPO, number: '15', interval: '1' }, {
     cuidador: () => ({ state: vistos.shift() }), leer: async () => { throw new Error('no debía leer'); },
     codeChanged: () => false, sleep: async () => {} });
   assert.deepStrictEqual(r, { code: 0, text: 'merged' });
@@ -306,11 +310,25 @@ test('PrKeeper_PrWait_UsesTheKeeperAndNeverTheNetwork', async () => {
 
 test('PrKeeper_PrWait_WithoutKeeper_ReadsAsBefore', async () => {
   let lecturas = 0;
-  const r = await C.prWait({ rest: [], repo: REPO, number: '15', interval: '1' }, {
+  const r = await prWait({ rest: [], repo: REPO, number: '15', interval: '1' }, {
     cuidador: () => null, leer: async () => { lecturas += 1; return { ok: true, value: { state: 'closed' } }; },
     codeChanged: () => false, sleep: async () => {} });
   assert.deepStrictEqual(r, { code: 0, text: 'closed' });
   assert.strictEqual(lecturas, 1);
+});
+
+test('T957 PrKeeper_PrWait_ReadsTheKeeperOfItsOwnHome (T-957) — la espera toma la lectura del cuidador de la casa que recibe, no la de la máquina', async () => {
+  // 🔴 rojo si: prWait recibe una casa pero consulta al cuidador de la casa real; con uno vivo en la máquina, la espera
+  //    toma su lectura (o la ignora) según la máquina de quien la corre
+  const w = mundo();
+  const dir = path.join(stateDir(w.home), 'pr-keeper');
+  fs.mkdirSync(path.join(dir, 'prs'), { recursive: true });
+  const ahora = new Date().toISOString();
+  fs.writeFileSync(path.join(dir, 'keeper.json'), JSON.stringify({ pid: process.pid, interval: 3600, beatAt: ahora }));
+  fs.writeFileSync(path.join(dir, 'prs', `${encodeURIComponent(REPO)}#21.json`), JSON.stringify({ state: 'merged', seenAt: ahora, closedAt: ahora }));
+  const r = await C.prWait({ rest: [], repo: REPO, number: '21', interval: '1' }, {
+    home: w.home, tree: w.tree, leer: async () => { throw new Error('con el cuidador vivo en su casa no lee'); }, codeChanged: () => false, sleep: async () => {} });
+  assert.deepStrictEqual(r, { code: 0, text: 'merged' });
 });
 
 test('PrKeeper_CoordinatorTurn_NoticesOnceAndLaunchCommand', async () => {
