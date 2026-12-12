@@ -415,6 +415,7 @@ function sinComentariosDeGuion(texto) {
   let out = '';
   let inicioDePalabra = true;
   let continuado = false;
+  let renglonContinuado = false;
   let conBarra = false;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
@@ -443,6 +444,8 @@ function sinComentariosDeGuion(texto) {
         inicioDePalabra = true;
         continue;
       }
+      // si el renglón anterior siguió con `\`, este no empieza una palabra: vale para todo el renglón
+      renglonContinuado = continuado;
       const m = /^[ \t]*#[^\n]*/.exec(s.slice(i, i + 64 * 1024));
       if (m && !continuado && pila.length === 1) {
         out += ' '.repeat(m[0].length);
@@ -520,7 +523,7 @@ function sinComentariosDeGuion(texto) {
       // `;`, `&`, `|`, `(`, `)` o al principio de un renglón continuado, no se sabe
       const antes = s[i - 1] || '\n';
       const blanco = (antes === ' ' || antes === '\t') && !conBarraAntes;
-      if (!blanco && !(antes === '\n' && !continuado)) {
+      if (!blanco && !(antes === '\n' && !renglonContinuado)) {
         if (/[;&|()\n]/.test(antes)) return s;
         out += c; inicioDePalabra = false; continue;
       }

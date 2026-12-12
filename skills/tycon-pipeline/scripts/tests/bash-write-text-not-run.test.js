@@ -115,6 +115,8 @@ test('T2b FormasQueDesorientanAlLector_SigueFrenando', () => {
   const P = '# $(git rebase --exec true)';
   const c = corral({
     // tras `\` y salto, un `#` que empieza palabra es un comentario, y su comilla no abre nada
+    // y uno pegado al principio del renglón continuado sigue la palabra de antes (`a#b`): su comilla sí abre
+    'scripts/cont-pegado.sh': `#!/bin/bash\necho a\\\n#b "\n${P}\n"\n# "\n`,
     'scripts/cont-y-comentario.sh': `#!/bin/bash\necho a \\\n# dice "\nx="\n${P}\n" # "\n`,
     // después de un `)` de subshell o de un patrón de `case` empieza una palabra
     'scripts/tras-parentesis.sh': `#!/bin/bash\n(true)# dice "\nx="\n${P}\n" # "\n`,
@@ -138,7 +140,7 @@ test('T2b FormasQueDesorientanAlLector_SigueFrenando', () => {
     'scripts/extglob.sh': `#!/bin/bash\nshopt -s extglob\necho @(#a|b) "\n)\n${P}\n" # "\n`,
   });
   const shellDe = { 'cuenta-es-subshell-dash.sh': 'dash', 'ansi-en-llaves-dobles.sh': 'zsh', 'case-tras-continuacion.sh': 'zsh', 'case-continuado.sh': 'zsh' };
-  for (const g of ['cont-y-comentario.sh', 'tras-parentesis.sh', 'tras-patron-case.sh', 'heredoc-continuado.sh', 'corchetes-comilla.sh',
+  for (const g of ['cont-pegado.sh', 'cont-y-comentario.sh', 'tras-parentesis.sh', 'tras-patron-case.sh', 'heredoc-continuado.sh', 'corchetes-comilla.sh',
     'corchetes-argumento.sh', 'cuenta-es-subshell.sh', 'cuenta-es-subshell-dash.sh', 'sust-pegada-dobles.sh', 'patron-en-dobles.sh',
     'ansi-en-llaves-dobles.sh', 'case-tras-continuacion.sh', 'case-continuado.sh', 'extglob.sh']) {
     assert.strictEqual(c.freno(`${shellDe[g] || 'bash'} scripts/${g}`), CONSTANCIA, `${g} corre el rebase`);
