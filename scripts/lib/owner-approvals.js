@@ -1472,6 +1472,43 @@ function constanciaDeLaTerminal(a, { casa, cuadro }) {
   return { ok: true };
 }
 
+// el motivo de un «aprobado» escrito en una pestaña cuya firma ya espera en la lista de la coordinadora (T-864)
+const VA_POR_LA_COORDINADORA = 'esta firma ya está en la lista de la coordinadora y va por su cuadro: un «aprobado» escrito en esta pestaña no la firma';
+
+/**
+ * ¿La firma del cuadro espera en la lista de firmas, con la coordinadora confirmada y viva para pasársela al dueño? La
+ * firma y su sesión salen del sello (`firma <id> · sesión <destino> · …`). Cuenta un renglón abierto de esa firma y esa
+ * sesión, no uno desviado por delegación (ahí manda la aprobación de la persona, como siempre), y no en la pestaña del
+ * dueño presente (`coordinadoraDeLaSesion` da null: pregunta en la suya). La usan el freno y
+ * owner-next por `buscar`: los dos dicen lo mismo de un «aprobado» escrito (T-864). Lo que no se puede leer cuenta como
+ * que no, y queda en hook-errors.log.
+ */
+function firmaEnLaLista({ casa, cuadro, ahora = Date.now() }) {
+  const m = /^firma (\S+) · sesión (\S+) · /.exec(String((cuadro && cuadro.sello) || ''));
+  if (!m) return false;
+  const [, firma, destino] = m;
+  const anotarFalla = (porQue) => {
+    try { fs.appendFileSync(path.join(stateDir(casa), 'hook-errors.log'), `[${new Date().toISOString()}] owner-approvals: no pude ver si la firma ${una(firma, 80)} de ${una(destino, 80)} está en la lista de la coordinadora (${una(porQue, 200)}): el «aprobado» escrito se juzga como siempre\n\n`); } catch (_) { /* sin registro tampoco */ }
+  };
+  try {
+    const L = require('./signature-list.js');
+    const c = L.coordinadoraViva(casa);
+    if (!c || c === destino) return false;
+    // la pestaña del dueño presente pregunta y firma en la suya (T-807): un renglón de esa firma (el del plan, uno viejo)
+    // no le cambia la vía. El mismo criterio que el freno, así owner-next juzga igual. Sin el ambiente de quien pregunta:
+    // la sesión es otra
+    let rumbo;
+    try { rumbo = require('../hooks/background-question-guard.js').coordinadoraDeLaSesion({ home: casa, sid: destino, env: {}, ahora }); } catch (e) {
+      anotarFalla((e && e.message) || String(e));
+      rumbo = c;
+    }
+    if (!rumbo) return false;
+    const a = L.abiertos(casa, { ahora });
+    if (a.problemas && a.problemas.length) anotarFalla(a.problemas[0]);
+    return (a.filas || []).some((f) => f && f.tipo === 'firma' && !f.delegable && f.firma === firma && f.destino === destino);
+  } catch (e) { anotarFalla((e && e.message) || String(e)); return false; }
+}
+
 /**
  * La aprobación vigente para la firma `firma` pedida desde `sesion` sobre `destino` (por defecto, la misma): sin usar, de
  * los últimos 30 minutos, dada en `sesion` o en la coordinadora (`coordinadora`: su id, o null), contestando el cuadro
@@ -1481,13 +1518,16 @@ function constanciaDeLaTerminal(a, { casa, cuadro }) {
  * transcripción y los ganchos; se pasa en las pruebas. `cwd` y `casa` son los de la firma, nunca los del registro.
  * `plataformas`: en qué herramientas se acepta la aprobación (de fábrica, sólo `'claude'`); con `'codex'`, vale la
  * constancia de la terminal de esa misma sesión (`constanciaDeLaTerminal`), también para un cuadro de sólo click.
+ * `enLaLista`: si la firma espera en la lista de la coordinadora; sin darlo, lo mira `firmaEnLaLista`. Con la firma ahí,
+ * un «aprobado» escrito en la propia pestaña no la firma, valide o no, y el motivo lo dice con `VA_POR_LA_COORDINADORA`.
  * `{ ok, aprobacion, via, plataforma }` o `{ ok: false, motivo }`, con `noLeida: true` si no se pudo leer el registro,
  * o una aprobación que puede ser de esta firma no se pudo confirmar porque falló una lectura: no se sabe si está
  * aprobada.
  */
-function buscar({ casa, sesion, destino = sesion, cuadro, coordinadora = null, ahora = Date.now(), cwd, herramienta = null, validar, arbol, plataformas = ['claude'] } = {}) {
+function buscar({ casa, sesion, destino = sesion, cuadro, coordinadora = null, ahora = Date.now(), cwd, herramienta = null, validar, arbol, plataformas = ['claude'], enLaLista: dicho } = {}) {
   if (!SESION.test(String(sesion || ''))) return { ok: false, motivo: 'la firma no dice de qué sesión es' };
   if (!cuadro || !cuadro.pregunta || !cuadro.sello) return { ok: false, motivo: 'no pude armar el cuadro de esta firma' };
+  const enLaLista = dicho === undefined ? firmaEnLaLista({ casa, cuadro, ahora }) : !!dicho;
   // un cuadro de sólo click vale en la pestaña que hace el trabajo: ni la coordinadora ni un mensaje escrito lo contestan
   const soloClick = !!cuadro.soloClick;
   // un cuadro de «click del dueño» lo contesta su click, también en la pestaña de la coordinadora confirmada: no un mensaje
@@ -1508,9 +1548,17 @@ function buscar({ casa, sesion, destino = sesion, cuadro, coordinadora = null, a
     // `--resume` por un agente) no aprueba por ella
     return !herramienta || r.sesion !== sesion || ow().mismaHerramienta(r.herramienta, herramienta);
   }).sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
+  // con la firma en la lista de la coordinadora, su vía es el cuadro de ella: un «aprobado» escrito en la propia pestaña no
+  // la firma, valide o no (una sola vía, T-864)
+  // la propia coordinadora, cuando pide ella la firma de otra sesión, firma también con su «aprobado»
+  const escritoAca = (r) => r.tipo === 'mensaje' && r.sesion === sesion && r.sesion !== coordinadora;
+  const descartados = enLaLista ? candidatas.filter(escritoAca).length : 0;
+  if (descartados) candidatas = candidatas.filter((r) => !escritoAca(r));
+  if (!candidatas.length && descartados) return { ok: false, motivo: VA_POR_LA_COORDINADORA };
   if (!candidatas.length) return { ok: false, motivo: soloClick ? 'no hay un click en el cuadro de esta pestaña de los últimos 30 minutos sin usar'
     : sinMensaje ? 'no hay un click del dueño en el cuadro, en esta pestaña o en la de la coordinadora, de los últimos 30 minutos sin usar'
-      : 'no hay un click en el cuadro ni un «aprobado» tuyo de los últimos 30 minutos sin usar' };
+      : enLaLista ? 'no hay un click del dueño en el cuadro de la coordinadora de los últimos 30 minutos sin usar'
+        : 'no hay un click en el cuadro ni un «aprobado» tuyo de los últimos 30 minutos sin usar' };
   // un «Sí» a esta misma firma y sesión con otro código: la fuente (el plan, el diff, el hallazgo) cambió después del cuadro
   const mismaFirma = cuadro.sello.slice(0, cuadro.sello.lastIndexOf('código '));
   // de qué firma es cada candidato: el click lo dice el sello con que termina su pregunta (el que pone `cuadroDe`; la
@@ -1574,7 +1622,8 @@ function buscar({ casa, sesion, destino = sesion, cuadro, coordinadora = null, a
   // sin clicks, sólo constancias de Codex de otras firmas: su motivo, como hasta ahora
   const motivo = propio || (candidatas.some(deOtroCodigo) ? 'lo que se mostró cambió: pedí el cuadro de nuevo' : null) || sinPregunta
     || (clicks ? deOtras : ajeno);
-  return { ok: false, motivo: `la aprobación no vale: ${motivo || 'no se pudo confirmar'}`, ...(noLeida ? { noLeida: true } : {}) };
+  // el motivo propio de esta firma (un click suyo que no valió) va primero: el de la lista no lo tapa
+  return { ok: false, motivo: `la aprobación no vale: ${(descartados && !propio ? VA_POR_LA_COORDINADORA : motivo) || 'no se pudo confirmar'}`, ...(noLeida ? { noLeida: true } : {}) };
 }
 
 /**
@@ -1662,4 +1711,4 @@ function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, 
 
 module.exports = { esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, sinNombresTecnicos, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta, lanzadoPorLaMarca,
   anotar, leerSesion, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
-  escuchasDelCuadro, procesoQueLaAnoto, coordinadoraConfirmada, buscar, buscarPermiso, validarEnClaude, plataformaDe, constanciaDeLaTerminal };
+  escuchasDelCuadro, procesoQueLaAnoto, coordinadoraConfirmada, buscar, VA_POR_LA_COORDINADORA, buscarPermiso, validarEnClaude, plataformaDe, constanciaDeLaTerminal };

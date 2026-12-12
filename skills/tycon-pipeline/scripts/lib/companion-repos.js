@@ -389,6 +389,31 @@ function enLaMismaRama(declarado, rama, numero) {
 }
 
 /**
+ * La copia de `declarado` que es el repo del código de la ejecución (`codeRepo`, el del marcador), o null si `codeRepo`
+ * no es una copia del mismo repo git. Gana a la que elige el nombre de la rama: un clon en `main` al día y limpio se
+ * elegía aunque lo declarado viviera sólo en la copia de la ejecución, y ninguna evidencia contaba. Un hermano
+ * declarado como subcarpeta de su repo es esa subcarpeta también en la copia.
+ */
+function copiaDeLaEjecucion(declarado, codeRepo) {
+  if (!declarado || !codeRepo) return null;
+  const env = entornoDeGit();
+  const leer = (dir, args) => {
+    const r = spawnSync('git', ['-C', dir, 'rev-parse', ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, env });
+    return r.error || r.status !== 0 ? null : String(r.stdout || '').trim() || null;
+  };
+  const comunDe = (dir) => { const c = leer(dir, ['--path-format=absolute', '--git-common-dir']); return c ? real(c) : null; };
+  const comun = comunDe(codeRepo);
+  if (!comun || comun !== comunDe(declarado)) return null;
+  const topDeclarado = leer(declarado, ['--show-toplevel']);
+  const topCodigo = leer(codeRepo, ['--show-toplevel']);
+  if (!topDeclarado || !topCodigo) return null;
+  const wt = real(path.join(real(topCodigo), path.relative(real(topDeclarado), declarado)));
+  if (!esDir(wt)) return null;
+  if (wt !== declarado) DECLARADO.set(wt, declarado);
+  return wt;
+}
+
+/**
  * El worktree elegido por la rama de la story, salvo que esa rama ya haya entrado entera a `main` y quedado atrás: un
  * portón que mide contra ella da rojos ya arreglados en `main`. Entonces, si hay un worktree en `main` al día
  * (`mainAlDia`), se usa ése y se dice. Una rama atrás con commits que `main` no tiene es el código de la story sin
@@ -763,6 +788,7 @@ function anclasDeLaEvidencia(repo, historia) {
 }
 
 module.exports = {
+  copiaDeLaEjecucion,
   anclasDeLaEvidencia, nombreDelRepo,
   companionRoots, touchedRoots, hermanosDeLaStory, ramaDe, RAMA_DE_LA_CORRIDA, limpiarRamas, enLaMismaRama, mainAlDia, mainCambioDespues, ramaNombraLaStory, numeroDeLaStory, gitRootOf, label, ownerOf, groupByRepo, resolveDeclared, parseRepoPrefixed, resolveRepoRef,
   companionTargets, declaredHere, declaredIn, declaredFor, real,

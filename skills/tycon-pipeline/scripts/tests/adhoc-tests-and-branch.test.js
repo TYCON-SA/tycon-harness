@@ -375,3 +375,51 @@ test('P4 Guardar_CodigoEnUnoDeDos_PideLaDeEseRepo — @story-8.316 @ac-14', () =
   assert.equal(amp.status, 0, amp.stderr);
   assert.deepStrictEqual(leerCarril(h, 'p4').pruebasPorRepo, antes);
 });
+
+// T-846 (11/12): un camino corto con código en dos copias del repo de la sesión (`R--wt-a` y `R--wt-b`). `--repo R`
+// corría siempre en la primera copia de la lista, y la ruta o el nombre de la carpeta se negaban: la corrida de la otra
+// copia no se podía anotar. Ahora el nombre del repo frena y pide la ruta, y la ruta o la carpeta eligen la copia.
+test('T-846 Pruebas_DosCopiasDelRepoPropio_LaRutaEligeLaCopia — el nombre no adivina, la ruta y la carpeta sí', () => {
+  const h = tmp('home-');
+  const c = tresRepos('t846');
+  const WA = path.join(c.raiz, 'R--wt-a');
+  const WB = path.join(c.raiz, 'R--wt-b');
+  git(c.R, 'worktree', 'add', '-q', '-b', 'arreglo-a', WA);
+  git(c.R, 'worktree', 'add', '-q', '-b', 'arreglo-b', WB);
+  const a = fs.realpathSync(escribir(WA, 'src/a.js'));
+  const b = fs.realpathSync(escribir(WB, 'src/b.js'));
+  for (const d of [WA, WB]) git(d, 'add', '.');
+  const bases = Object.fromEntries([WA, WB].map((d) => [fs.realpathSync(d), { sha: git(d, 'rev-parse', 'HEAD'), traida: true }]));
+  conCarril(h, 't846', { allowedFiles: [a, b], files: [a, b], bases, cwd: c.R });
+  // el nombre del repo: frena, nombra las dos copias y pide la ruta, sin correr nada
+  const marca = path.join(c.raiz, 'corrio');
+  const mal = marker(h, 't846', ['adhoc', 'test', '--repo', 'R', '--', process.execPath, '-e', `require("fs").writeFileSync(${JSON.stringify(marca)}, "x")`], { cwd: c.R });
+  assert.equal(mal.status, 2, mal.stderr);
+  assert.match(mal.stderr, /más de una copia.*pasá la ruta/);
+  assert.ok(!fs.existsSync(marca));
+  // guardar pide la corrida de la primera copia que falta (a) con su ruta, no con el nombre del repo
+  const g = guardar(WB, 't846', h);
+  assert.ok(g && g.texto.includes(`--repo ${fs.realpathSync(WA)} --`), JSON.stringify(g));
+  // la ruta de b corre en b y se anota para b
+  const porRuta = marker(h, 't846', ['adhoc', 'test', '--repo', WB, '--', process.execPath, '-e', 'console.log(process.cwd())'], { cwd: c.R });
+  assert.equal(porRuta.status, 0, porRuta.stderr);
+  assert.equal(fs.realpathSync(porRuta.stdout.trim()), fs.realpathSync(WB));
+  // el nombre de la carpeta de a corre en a
+  const porCarpeta = marker(h, 't846', ['adhoc', 'test', '--repo', 'R--wt-a', '--', process.execPath, '-e', 'console.log(process.cwd())'], { cwd: c.R });
+  assert.equal(porCarpeta.status, 0, porCarpeta.stderr);
+  assert.equal(fs.realpathSync(porCarpeta.stdout.trim()), fs.realpathSync(WA));
+  const corridas = leerCarril(h, 't846').pruebasPorRepo || {};
+  assert.ok(corridas[fs.realpathSync(WA)] && corridas[fs.realpathSync(WB)], JSON.stringify(Object.keys(corridas)));
+  // una ruta que no es una copia de la lista: frena
+  const fuera = marker(h, 't846', ['adhoc', 'test', '--repo', c.B, '--', process.execPath, '-e', 'process.exit(0)'], { cwd: c.R });
+  assert.equal(fuera.status, 2);
+  assert.match(fuera.stderr, /no es la carpeta de un repo con archivos en la lista/);
+  // el checkout principal y una copia suya en la lista: el nombre del repo (que es también su carpeta) frena igual
+  const h2 = tmp('home-');
+  const p = fs.realpathSync(escribir(c.R, 'src/p.js'));
+  git(c.R, 'add', '.');
+  conCarril(h2, 't846b', { allowedFiles: [p, a], files: [p, a], bases: { [c.R]: { sha: git(c.R, 'rev-parse', 'HEAD'), traida: true }, [fs.realpathSync(WA)]: bases[fs.realpathSync(WA)] }, cwd: c.R });
+  const conPrincipal = marker(h2, 't846b', ['adhoc', 'test', '--repo', 'R', '--', process.execPath, '-e', 'process.exit(0)'], { cwd: c.R });
+  assert.equal(conPrincipal.status, 2, conPrincipal.stderr);
+  assert.match(conPrincipal.stderr, /más de una copia.*pasá la ruta/);
+});
