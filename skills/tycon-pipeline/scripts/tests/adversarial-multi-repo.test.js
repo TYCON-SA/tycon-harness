@@ -293,8 +293,7 @@ test('T4 AdversarialVerify_ArgsSueltos_ComoHoy: `repo`, `base` y `files` sueltos
     assert.ok(p.includes(`Repo: ${repo}`) && p.includes(`Devolvé base = "${base}"`), 'el pedido de siempre');
     assert.ok(!/Repos de la historia/.test(p), 'sin la lista de varios repos');
   }
-  // el corredor y la hora en que el arnés escribió el resultado (escrito_at) cambian de una corrida a otra
-  const sinCorredor = (o) => { const resto = { ...o }; delete resto.corredor; delete resto.escrito_at; return resto; };
+  const sinCorredor = (o) => { const { corredor, ...resto } = o; return resto; };
   assert.deepStrictEqual(sinCorredor(deUno.salida), sinCorredor(sueltos.salida), 'el mismo resultado');
   assert.strictEqual(sueltos.salida.medido, true, sueltos.salida.aviso);
   assert.deepStrictEqual(sueltos.salida.base_del_pase, { repo, base }, 'la base del pase de un repo, como hoy: un objeto');

@@ -14,7 +14,9 @@
  *   T4  la huella que viene en los args sale en el resultado: con la herramienta Workflow también se puede juntar
  *   T6  (T-867) una huella escrita a mano en el pase y en la repetición no alcanza: vale la que anotó el arnés al lanzar
  *   T7  (T-867) `juntar` por la línea de comandos toma la huella anotada en el carril y la pone en el resultado
- *   T8  (T-867) workflow-lite.js anota el lanzamiento en el carril, como `freeze-adversarial --adhoc`
+ *   T8  (T-867) workflow-lite.js anota el lanzamiento en el carril, como `freeze-adversarial --adhoc`, y cuándo escribió
+ *       el resultado
+ *   T9  (T-868) al juntar, lo que quedó de antes del lanzamiento anotado no cuenta
  *
  * Nunca toca la casa real: la HOME, el estado y los repos son temporales.
  *
@@ -30,7 +32,7 @@ const { execFileSync, spawnSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const MARKER = path.join(SCRIPTS, 'marker.js');
-const { juntarRepeticion, LENTES_DEL_PASE } = require(path.join(SCRIPTS, 'lib', 'adversarial-verdict.js'));
+const { juntarRepeticion, LENTES_DEL_PASE, horaDeEscrito } = require(path.join(SCRIPTS, 'lib', 'adversarial-verdict.js'));
 
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 const BASE = { repo: '/r', base: 'b'.repeat(40) };
@@ -279,6 +281,39 @@ test('T7 Cli_Juntar_CaminoCorto_LaHuellaLaPoneElArnes (T-867) — sin huella en 
   const ajena = juntar('s-sin-carril-867', paseDelCarril(run, [k], anotada), { ...sinHuella, huella_del_carril: anotada });
   assert.equal(ajena.status, 2, ajena.stderr);
   assert.match(ajena.stderr, /no anotó/);
+  // el código cambió después del lanzamiento y nadie pidió los args otra vez: la repetición no es sobre lo medido
+  fs.writeFileSync(path.join(dir, 'scripts', 'lib', 'plan-review.js'), 'module.exports = 2;\n');
+  const cambiado = juntar(sid, paseDelCarril(run, [k], null), sinHuella);
+  assert.equal(cambiado.status, 2, cambiado.stderr);
+  assert.match(cambiado.stderr, /cambió después del lanzamiento/);
+});
+
+// T9 Cli_Juntar_CaminoCorto_PruebaAnteriorAlLanzamiento
+// 🔴 Falla con: `juntar` en un camino corto que mide las pruebas desde la fecha del archivo del pase y no desde el
+// lanzamiento anotado: lo que dejó un pase anterior, sobre otro cambio, cuenta (T-868)
+test('T9 Cli_Juntar_CaminoCorto_PruebaAnteriorAlLanzamiento (T-868) — lo de antes del lanzamiento anotado no cuenta', () => {
+  const home = tmp('adhoc-home-');
+  const dir = repo();
+  const sid = 's-adhoc-868-a';
+  conCarril(home, sid, path.join(dir, 'scripts', 'lib', 'plan-review.js'));
+  const k = 'false-positive-edge';
+  // las pruebas de las lentes quedaron de antes; el pase se lanza (y se anota) después
+  const run = carpetaDelPase(LENTES_DEL_PASE);
+  // stable-data: la hora sólo sirve para fijar a mano la fecha de las pruebas una hora antes; ninguna prueba compara la hora
+  const antes = new Date(Date.now() - 3600 * 1000);
+  for (const lente of LENTES_DEL_PASE) {
+    for (const f of ['COMO-SE-CORRIO.txt', 'probe.js.txt']) fs.utimesSync(path.join(run, 'step-05b-probes', `caza-${lente}`, f), antes, antes);
+  }
+  const congelado = spawnSync(process.execPath, [MARKER, 'freeze-adversarial', '--adhoc'], { cwd: dir, env: entornoDe(home, sid), encoding: 'utf8', input: '', windowsHide: true });
+  assert.equal(congelado.status, 0, congelado.stderr);
+  const previo = path.join(run, 'step-05b-adversarial.json');
+  const rep = path.join(run, 'repeticion-del-pase.json');
+  fs.writeFileSync(previo, JSON.stringify(paseDelCarril(run, [k], null)));
+  fs.writeFileSync(rep, JSON.stringify({ lentes: [medida(run, k)], solo_lentes: [k], base_del_pase: BASE }));
+  const r = spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { cwd: run, env: entornoDe(home, sid), encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 3, r.stderr);
+  const juntado = JSON.parse(fs.readFileSync(previo, 'utf8'));
+  assert.match(juntado.lentes.find((l) => l.lens === 'determinism-ordering').motivo, /pase anterior/);
 });
 
 // T8 Guion_WorkflowLite_AnotaElLanzamiento
@@ -302,6 +337,8 @@ test('T8 Guion_WorkflowLite_AnotaElLanzamiento (T-867) — la huella del resulta
   assert.ok(lanzado, 'el carril anota el lanzamiento');
   assert.equal(lanzado.huella, huella);
   assert.ok(Number.isFinite(Date.parse(lanzado.at)));
+  // y anota cuándo escribió el resultado, contra lo que `juntar` mide la repetición (T-875)
+  assert.ok(Number.isFinite(horaDeEscrito(fs.readFileSync(out, 'utf8'), { stateDir: state })), 'el arnés anotó cuándo escribió el resultado');
   // otra salida del guion no toca el carril
   const otraCasa = tmp('adhoc-home-');
   const otroEstado = conCarril(otraCasa, sid, path.join(dir, 'scripts', 'lib', 'plan-review.js'));
