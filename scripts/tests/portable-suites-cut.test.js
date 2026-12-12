@@ -104,7 +104,9 @@ async function enMarcha(t) {
 }
 
 test('T1 CortarElBash_NoQuedaNiElQueReparteNiLaSuite — el corte del vigilante de memoria corta todo', { skip: SIN_GRUPOS }, async (t) => {
-  // 🔴 mutación: sacar el vigía del bash que lo lanzó (el setInterval sobre el padre) o el corte de `enCurso`.
+  // 🔴 mutación: sacar el vigía del bash que lo lanzó (el setInterval sobre el padre).
+  // Límite: sin el corte de `enCurso` sigue en verde, porque el guardián mata igual las suites cuando sale el que
+  // reparte. La conducta queda cuidada dos veces; esta prueba no distingue cuál de los dos la cuidó.
   const m = await enMarcha(t);
   process.kill(m.c.p.pid, 'SIGTERM');
   // la suite y su hijo, en segundos: matarlos es lo primero del corte. El que reparte sale después de borrar su PATH,
@@ -116,7 +118,9 @@ test('T1 CortarElBash_NoQuedaNiElQueReparteNiLaSuite — el corte del vigilante 
 });
 
 test('T2 CortarAlQueReparte_CortaSusSuitesYLoDice — una señal al que reparte mata cada suite en curso', { skip: SIN_GRUPOS }, async (t) => {
-  // 🔴 mutación: sacar los `process.on` de SIGTERM/SIGINT/SIGHUP, o matar sólo al bash de la suite (sin el grupo).
+  // 🔴 mutación: sacar los `process.on` de SIGTERM/SIGINT/SIGHUP.
+  // Límite: matando sólo al bash de la suite (sin el grupo) sigue en verde, porque el guardián mata el grupo cuando
+  // sale el que reparte. La conducta queda cuidada dos veces; esta prueba no distingue cuál de los dos la cuidó.
   const m = await enMarcha(t);
   process.kill(m.reparte, 'SIGTERM');
   const limpio = await esperar(() => !vivo(m.suite) && !vivo(m.hijo), 10000);
