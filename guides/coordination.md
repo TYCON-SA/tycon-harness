@@ -625,7 +625,9 @@ Después la pide por la vía que corresponde:
 
 Lo que pide contraseña va siempre por la terminal: la contraseña la escribe sólo el dueño. Cuando el dueño firmó,
 `coordination.js signature-done <id>` borra el archivo y el pendiente. Carpeta vacía y ningún pendiente quiere decir
-que no falta firmar nada.
+que no falta firmar nada. El mismo comando cierra el renglón de firma que anotó un freno y que ya no espera nada (un
+pedido repetido que ya se firmó): lo corre su sesión o la coordinadora, no anota un «No» de la persona y dice a qué sesión
+avisarle por si todavía necesita la firma.
 
 Una firma por la terminal que espera hace más de un día se le recuerda a la coordinadora: el primer turno del día con
 algo que decir, una línea dice cuántas esperan y cuál es la más vieja, con su fecha. Una vez por día, aunque el conteo

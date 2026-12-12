@@ -1488,3 +1488,63 @@ test('T434 HooksList_AvisosDeArranque_NoCorrenAlCompactar — sólo los que sirv
     assert.ok(deArranque.some((h) => h.spec === g), `${g} sigue en la lista`);
   }
 });
+
+// ── T44 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// En Windows, Node busca un programa sin carpeta (`git`) primero en la carpeta de trabajo: un git.exe dejado en un repo
+// corre en lugar del real cuando un gancho lanza git parado ahí. NoDefaultCurrentDirectoryInExePath en el entorno del
+// proceso que lanza lo tapa (medido en la CI de Windows con Node 22.0.0, 22 y 24): va en el `env` de settings.json, que
+// Claude Code le pasa a la sesión, a cada gancho y a cada comando. Sólo en Windows: en Mac y Linux no hace nada.
+test('T44 PiezasCompartidas_SinCarpetaDeTrabajo_EnElEnvDeWindows @fix-T-908 — las piezas compartidas la dejan en Windows, no en Mac ni el aplicador suelto; un valor propio no se pisa', (t) => {
+  const KEY = 'NoDefaultCurrentDirectoryInExePath';
+  const otra = 'CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR';
+  // el aplicador suelto (Mac y Linux; en Windows las piezas compartidas las hace harness.js) no la escribe
+  const L = lab(t, { list: LIST_OF([H('Stop', '', '@tcg:s.js')]), files: ['@tcg:s.js'], settings: { hooks: {} } });
+  const r = run(L, ['--platform', 'posix']);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual((settingsOf(L).env || {})[KEY], undefined, 'aplicador suelto: no la escribe');
+  assert.strictEqual((settingsOf(L).env || {})[otra], '1', 'aplicador suelto: la variable de siempre sigue');
+  // las piezas compartidas de harness.js
+  const shared = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'shared.js'));
+  assert.deepStrictEqual(shared.envCanonical('darwin'), { [otra]: '1' });
+  assert.deepStrictEqual(shared.envCanonical('win32'), { [otra]: '1', [KEY]: '1' });
+  assert.ok(shared.isShared({ kind: 'setting', id: `env.${KEY}` }), 'la pieza anotada en Windows es compartida');
+  for (const [platform, quiere] of [['win32', '1'], ['darwin', undefined]]) {
+    const home = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'apply-hooks-shared-'));
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.claude', 'settings.json'), '{}\n');
+    const o = shared.applyShared({ home, env: { TYCON_NO_COMMANDS_SYNC: '1', TYCON_NO_MODS: '1', TYCON_NO_READ_PERMISSIONS: '1', TYCON_NO_DENY_RULES: '1' }, backup: false, platform, reads: false });
+    assert.ok(o.ok, o.reason);
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8')).env[KEY], quiere, `piezas compartidas en ${platform}`);
+    assert.strictEqual(o.pieces.some((p) => p.id === `env.${KEY}`), quiere === '1', `${platform}: se anota como pieza sólo si la escribió`);
+  }
+  // el perfil mínimo no la escribe: ahí no va ningún ajuste de settings.json (decisión de perfiles; resto anotado en T-908)
+  {
+    const home = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'apply-hooks-minimo-'));
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.claude', 'settings.json'), '{}\n');
+    const o = shared.applyShared({ home, env: { TYCON_NO_COMMANDS_SYNC: '1', TYCON_NO_READ_PERMISSIONS: '1' }, backup: false, platform: 'win32', settings: false, reads: false });
+    assert.ok(o.ok, o.reason);
+    assert.strictEqual((JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8')).env || {})[KEY], undefined, 'perfil mínimo: no la escribe');
+  }
+  // si la persona ya la tiene con otro valor, gana ella, y no se anota
+  const propia = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'apply-hooks-shared-'));
+  t.after(() => fs.rmSync(propia, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(propia, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(propia, '.claude', 'settings.json'), JSON.stringify({ env: { [KEY]: '0' } }) + '\n');
+  const o = shared.applyShared({ home: propia, env: { TYCON_NO_COMMANDS_SYNC: '1', TYCON_NO_MODS: '1', TYCON_NO_READ_PERMISSIONS: '1', TYCON_NO_DENY_RULES: '1' }, backup: false, platform: 'win32', reads: false });
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(propia, '.claude', 'settings.json'), 'utf8')).env[KEY], '0', 'un valor propio no se pisa');
+  assert.ok(!o.pieces.some((p) => p.id === `env.${KEY}`), 'ni se anota');
+});
+
+test('T45 Instalador_PoneLaVariableAlCargar @fix-T-908 — harness.js corre desde una consola, antes de settings.json: la pone él; un valor propio queda', () => {
+  const HARNESS = path.join(ROOT, 'scripts', 'setup', 'harness.js');
+  const leer = `require(${JSON.stringify(HARNESS)}); process.stdout.write(String(process.env.NoDefaultCurrentDirectoryInExePath))`;
+  const sinVariable = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toLowerCase() !== 'nodefaultcurrentdirectoryinexepath'));
+  const puesta = spawnSync(process.execPath, ['-e', leer], { env: sinVariable, encoding: 'utf8', windowsHide: true });
+  assert.strictEqual(puesta.status, 0, puesta.stderr);
+  assert.strictEqual(puesta.stdout, '1', 'sin la variable, la pone');
+  const propia = spawnSync(process.execPath, ['-e', leer], { env: { ...sinVariable, NoDefaultCurrentDirectoryInExePath: 'x' }, encoding: 'utf8', windowsHide: true });
+  assert.strictEqual(propia.stdout, 'x', 'con un valor propio, queda el propio');
+});

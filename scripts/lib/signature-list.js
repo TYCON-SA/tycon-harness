@@ -892,8 +892,36 @@ function textoDeSaltados(saltados) {
 }
 
 /**
+ * Cierra un renglón de firma que anotó un freno y que ya no espera nada (el mismo pedido repetido y ya firmado, T-877):
+ * lo saca de la lista sin anotar un «No» de la persona. Las mismas reglas que `rechazar`: una sesión saca sólo los suyos,
+ * la coordinadora confirmada cualquiera, y con él los que reemplazaba. El permiso de un gancho no: se cierra solo cuando
+ * su gancho termina, y para negarlo está `owner-reject`. `{ ok, mensaje, destino?, nombre? }`.
+ */
+function cerrarRepetida({ casa, id, sesion }) {
+  if (!id) return { ok: false, mensaje: 'signature-done va con el id de un renglón' };
+  try {
+    return conCandado(casa, () => {
+      const lista = leer(casa);
+      const f = lista.find((x) => x && x.id === id);
+      if (!f) return { ok: false, mensaje: `no hay un renglón «${una(id).slice(0, 60)}»` };
+      if (tipoDe(f) !== 'firma') return { ok: false, mensaje: `«${una(id).slice(0, 60)}» es el permiso de una sesión: se cierra solo cuando su gancho termina; si la persona dijo que no, owner-reject` };
+      const roto = porQueNoSeEntiende(f);
+      if (roto) return { ok: false, mensaje: `no entiendo ese renglón (${roto}): no lo saqué` };
+      if (!sesion || (f.destino !== sesion && oa().coordinadoraConfirmada(casa) !== sesion)) return { ok: false, mensaje: `«${id}» es de otra sesión: lo cierra ella o la coordinadora` };
+      const pedido = pedidoDeLaFila(f);
+      const reemplazado = (x) => Boolean(pedido) && x !== f && tipoDe(x) === 'firma' && x.at < f.at && pedidoDeLaFila(x) === pedido;
+      escribir(casa, lista.filter((x) => x !== f && !reemplazado(x)));
+      const x = sesiones(casa).mapa.get(f.destino);
+      const nombre = (x && x.name) || String(f.destino).slice(0, 8);
+      return { ok: true, destino: f.destino, nombre, mensaje: `Cerré ${id}: ya no espera a la persona. Su destino es ${nombre} (${f.destino}): si todavía necesita esa firma, avisale que repita el comando y el freno la vuelve a anotar.` };
+    });
+  } catch (e) { return { ok: false, mensaje: `no cerré el renglón: ${e.message}` }; }
+}
+
+/**
  * Saca un renglón ante un «No». Una sesión saca sólo aquellos de los que es destino; la coordinadora confirmada, cualquiera.
- * Lo de la terminal se cierra con `signature-done`. `{ ok, mensaje, destino?, nombre? }`.
+ * Lo de la terminal se cierra con `signature-done`, y un renglón de firma que ya no espera nada, con `signature-done`
+ * también (`cerrarRepetida`). `{ ok, mensaje, destino?, nombre? }`.
  */
 function rechazar({ casa, id, sesion }) {
   if (!id) return { ok: false, mensaje: 'owner-reject va con el id de un renglón' };
@@ -988,4 +1016,4 @@ function renglonDelGancho(casa, id, { quitar = false } = {}) {
   });
 }
 
-module.exports = { raizNormalizada, RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, siguiente, textoDeSaltados, rechazar, esDeLaPersona };
+module.exports = { raizNormalizada, RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, siguiente, textoDeSaltados, rechazar, cerrarRepetida, esDeLaPersona };

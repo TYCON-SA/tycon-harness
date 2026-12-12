@@ -262,10 +262,10 @@ function main() {
 
   // ruta canónica: la base contra la carpeta fija de entonces; el nuevo contra el enlace, creado en un HOME
   // temporal exactamente como lo haría el instalador sobre el checkout real
-  const rcB = correr(process.execPath, [path.join(dirBase, enLaBase(dirBase, ['scripts/lib/canonical-path.js', 'scripts/lib/ruta-canonica.js'])), opcionParaLaBase('scripts/lib/canonical-path.js', 'clone'), clonReal], { env: { PATH: process.env.PATH, HOME: os.homedir() } }).stdout.trim();
+  const rcB = correr(process.execPath, [path.join(dirBase, enLaBase(dirBase, ['scripts/lib/canonical-path.js', 'scripts/lib/ruta-canonica.js'])), opcionParaLaBase('scripts/lib/canonical-path.js', 'clone'), clonReal], { env: { PATH: process.env.PATH, HOME: os.homedir(), NoDefaultCurrentDirectoryInExePath: '1' } }).stdout.trim();
   const homeEnlace = casa(skills);
   correr(process.execPath, [path.join(RAIZ, 'scripts', 'lib', 'canonical-path.js'), '--ensure-link', '--clone', clonReal, '--home', homeEnlace]);
-  const rcN = correr(process.execPath, [path.join(RAIZ, 'scripts', 'lib', 'canonical-path.js'), '--clone', clonReal, '--home', homeEnlace], { env: { PATH: process.env.PATH, HOME: homeEnlace } }).stdout.trim();
+  const rcN = correr(process.execPath, [path.join(RAIZ, 'scripts', 'lib', 'canonical-path.js'), '--clone', clonReal, '--home', homeEnlace], { env: { PATH: process.env.PATH, HOME: homeEnlace, NoDefaultCurrentDirectoryInExePath: '1' } }).stdout.trim();
   item('valores', `ruta canónica (canonical-path.js) sobre ${clonReal}: calla / avisa`, rcB ? 'avisa' : 'calla', rcN ? 'avisa' : 'calla', { nota: rcB || rcN ? `base: ${rcB.split('\n')[0] || 'calla'} · nuevo: ${rcN.split('\n')[0] || 'calla'}` : 'los dos callan' });
 
   const rootNuevo = raiz(rrN);

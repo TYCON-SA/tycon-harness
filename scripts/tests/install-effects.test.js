@@ -56,7 +56,7 @@ function blockNames(root) {
 }
 
 /**
- * Las claves de `TOP_CANONICAL` (tal cual) y de `ENV_CANONICAL` (con `env.` adelante). Las escribe el aplicador de
+ * Las claves de `TOP_CANONICAL` (tal cual) y de `ENV_CANONICAL` y `ENV_CANONICAL_WINDOWS` (con `env.` adelante). Las escribe el aplicador de
  * settings.json, scripts/setup/apply-hooks.js.
  */
 const APPLIER = 'scripts/setup/apply-hooks.js';
@@ -65,9 +65,13 @@ function canonicalSettings(root) {
   assert.ok(TOP_CANONICAL && ENV_CANONICAL, `${APPLIER}: no exporta TOP_CANONICAL y ENV_CANONICAL`);
   // más la carpeta de los mods, que el aplicador SUMA a CLAUDE_CODE_PLUGIN_DIRS (no es una clave canónica)
   const { PLUGIN_DIRS_ID } = require(path.join(root, PLUGIN_DIRS));
-  return [...Object.keys(TOP_CANONICAL), ...Object.keys(ENV_CANONICAL).map((k) => `env.${k}`), PLUGIN_DIRS_ID];
+  // más las de Windows, que sólo escriben las piezas compartidas de harness.js (en Windows el aplicador saltea las piezas compartidas)
+  // (un árbol de juguete que no trae shared.js no tiene ninguna)
+  const { ENV_CANONICAL_WINDOWS } = fs.existsSync(path.join(root, SHARED)) ? require(path.join(root, SHARED)) : {};
+  return [...Object.keys(TOP_CANONICAL), ...Object.keys(ENV_CANONICAL).map((k) => `env.${k}`), ...Object.keys(ENV_CANONICAL_WINDOWS || {}).map((k) => `env.${k}`), PLUGIN_DIRS_ID];
 }
 const PLUGIN_DIRS = 'scripts/setup/harness/plugin-dirs.js';
+const SHARED = 'scripts/setup/harness/shared.js';
 
 /**
  * Los lanzamientos de fondo del instalador: `[{ line, text }]`. Uno es: una orden con `nohup` o `setsid` (hasta el `&`

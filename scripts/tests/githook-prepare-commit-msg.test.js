@@ -120,3 +120,19 @@ test('T5 Gancho_DelegaEnElDelRepo', (t) => {
   assert.match(msg, /Repo-Hook: si/, msg);
   assert.match(msg, /^Harness-Story: 9\.9$/m, msg);
 });
+
+test('T9 @fix-T-908 los cuatro ganchos globales de git exportan NoDefaultCurrentDirectoryInExePath antes de lanzar nada; un valor propio queda', () => {
+  const linea = ': "${NoDefaultCurrentDirectoryInExePath:=1}"; export NoDefaultCurrentDirectoryInExePath';
+  for (const n of ['git-pre-commit-global.sh', 'git-pre-push-global.sh', 'git-post-commit-global.sh', 'git-prepare-commit-msg-global.sh']) {
+    const lineas = fs.readFileSync(path.join(RAIZ, 'scripts', 'hooks', n), 'utf8').split('\n');
+    const donde = lineas.indexOf(linea);
+    assert.ok(donde >= 0, `${n}: exporta la variable`);
+    const primeraQueLanza = lineas.findIndex((l) => !/^\s*#/.test(l) && /\b(node|HNODE|harness_dir|git)\b/.test(l));
+    assert.ok(primeraQueLanza === -1 || donde < primeraQueLanza, `${n}: la exporta antes de lanzar nada (renglón ${donde + 1} contra ${primeraQueLanza + 1})`);
+  }
+  // la línea, tal cual, en un bash: sin la variable la pone y la exporta al hijo; con un valor propio queda el propio
+  const sinVariable = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toLowerCase() !== 'nodefaultcurrentdirectoryinexepath'));
+  const hijo = `${linea}; node -e 'process.stdout.write(String(process.env.NoDefaultCurrentDirectoryInExePath))'`;
+  assert.strictEqual(spawnSync('bash', ['-c', hijo], { env: sinVariable, encoding: 'utf8', windowsHide: true }).stdout, '1');
+  assert.strictEqual(spawnSync('bash', ['-c', hijo], { env: { ...sinVariable, NoDefaultCurrentDirectoryInExePath: 'x' }, encoding: 'utf8', windowsHide: true }).stdout, 'x');
+});

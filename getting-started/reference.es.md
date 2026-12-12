@@ -511,9 +511,10 @@ vez cada 6 horas. Si la hay, avisa y espera: no la aplica sin que se lo pidas de
 
 **Qué escribe y qué guarda en disco**:
 
-- **Hooks en `~/.claude/settings.json`**, y dos ajustes que valen para todos tus proyectos: `cleanupPeriodDays: 365`
-  (Claude Code conserva las conversaciones un año) y `env.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR` (cada comando
-  arranca en la raíz del proyecto). Si ya tenías un valor, queda el tuyo.
+- **Hooks en `~/.claude/settings.json`**, y tres ajustes que valen para todos tus proyectos: `cleanupPeriodDays: 365`
+  (Claude Code conserva las conversaciones un año), `env.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR` (cada comando
+  arranca en la raíz del proyecto) y, donde hace falta, `env.NoDefaultCurrentDirectoryInExePath` (un programa sin
+  carpeta, como `git`, se busca sólo en el PATH y nunca en la carpeta del proyecto). Si ya tenías un valor, queda el tuyo.
 - **Enlaces** desde `~/.claude/tycon-harness`, `~/.claude/agent-skills`, `~/.claude/skills` y `~/.claude/agents`
   al clon. Si `~/.claude/skills` o `~/.claude/agents` ya son carpetas de verdad, crea adentro un enlace por entrada y
   nunca pisa nada tuyo.
