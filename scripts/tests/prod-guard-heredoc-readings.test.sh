@@ -181,6 +181,18 @@ const FRENAN5 = {
   'echo y uv run': `echo ${q}import os; os.system("sqlcmd -S ${PROD} -Q select1")${q} > /tmp/hr-t5/x.py && uv run /tmp/hr-t5/x.py`,
   'echo y npx tsx': `echo ${q}require("child_process").execSync("sqlcmd -S ${PROD} -Q select1")${q} > /tmp/hr-t5/x.ts && npx tsx /tmp/hr-t5/x.ts`,
   'echo y deno run': `echo ${q}require("child_process").execSync("sqlcmd -S ${PROD} -Q select1")${q} > /tmp/hr-t5/x.js && deno run -A /tmp/hr-t5/x.js`,
+  // lo que confirmó el pase adversarial: el echo detrás de una palabra de control o de un prefijo, los lanzadores con el
+  // intérprete o con opciones, la ruta con una sustitución, el `cd` en un subshell, `>&` y el envoltorio con su ruta
+  'echo detrás de then': `if true; then echo ${q}${P}${q} > /tmp/hr-t5/x.sh; fi; bash /tmp/hr-t5/x.sh`,
+  'echo detrás de do': `for i in 1; do echo ${q}${P}${q} > /tmp/hr-t5/x.sh; done; bash /tmp/hr-t5/x.sh`,
+  'command echo': `command echo ${q}${P}${q} > /tmp/hr-t5/x.sh; bash /tmp/hr-t5/x.sh`,
+  'echo y bun run': `echo ${q}require("child_process").execSync("sqlcmd -S ${PROD} -Q select1")${q} > /tmp/hr-t5/x.ts && bun run /tmp/hr-t5/x.ts`,
+  'echo y uv run python': `echo ${q}import os; os.system("sqlcmd -S ${PROD} -Q select1")${q} > /tmp/hr-t5/x.py && uv run python /tmp/hr-t5/x.py`,
+  'echo y uv run --with': `echo ${q}import os; os.system("sqlcmd -S ${PROD} -Q select1")${q} > /tmp/hr-t5/x.py && uv run --with requests /tmp/hr-t5/x.py`,
+  'bash de una ruta con sustitución': `echo ${q}${P}${q} > /tmp/hr-t5/x.sh; bash $(pwd)/x.sh`,
+  'cd en un subshell': `echo ${q}${P}${q} > a.sh; (cd /usr && ls); bash a.sh`,
+  'echo con >&': `echo ${q}${P}${q} >& /tmp/hr-t5/x.sh && bash /tmp/hr-t5/x.sh`,
+  'envoltorio con su ruta': `echo ${q}${P}${q} > /tmp/hr-t5/x.sh && /usr/bin/env bash /tmp/hr-t5/x.sh`,
 };
 const PASAN5 = {
   'echo a una nota sola': `echo ${q}${P}${q} > /tmp/hr-t5/notas.md`,
@@ -193,6 +205,10 @@ const PASAN5 = {
   'echo a $NOTAS y node de un guion': `echo ${q}${P}${q} >> "$NOTAS" && node scripts/x.js`,
   'echo a $TMPFILE y una herramienta que lo lee': `echo ${q}${P}${q} > "$TMPFILE" && "$HARNESS/scripts/tools/x.js" "$TMPFILE"`,
   'echo a una nota y bash de un comodín': `echo ${q}${P}${q} > /tmp/hr-t5/notas.md && bash scripts/*.sh`,
+  // revisar la sintaxis no corre el archivo
+  'echo y bash -n': `echo ${q}${P}${q} > /tmp/hr-t5/x.sh && bash -n /tmp/hr-t5/x.sh`,
+  'echo y sh -n': `echo ${q}${P}${q} > /tmp/hr-t5/x.sh && sh -n /tmp/hr-t5/x.sh`,
+  'echo y node --check': `echo ${q}require("child_process").execSync("sqlcmd -S ${PROD} -Q select1")${q} > /tmp/hr-t5/x.js && node --check /tmp/hr-t5/x.js`,
 };
 const malos5 = Object.entries(FRENAN5).map(([k, c]) => [k, corre(c)]).filter(([, r]) => r.rc !== 2);
 if (!malos5.length) ok(`T5 EchoWrittenAndRun_Blocks (${Object.keys(FRENAN5).length} formas)`);
