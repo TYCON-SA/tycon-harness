@@ -436,8 +436,8 @@ function cmdWaiveCritical(argv) {
 
 // `compare-waiver --story <historia> --command <candidato> --reason "<motivo>" [--terminal]`: la constancia de que una
 // persona eximió a un candidato de la comparación con main (historia 8.167, lib/compare-waiver.js). Pide la firma
-// `compare-waiver` (nivel 1): el dueño en la ventana o en su terminal, o la coordinadora si el perfil del equipo la
-// delega. Un comando que no es candidato de la historia se niega antes de pedir la firma.
+// `compare-waiver` (nivel 1): la persona en la ventana o en su terminal, o la coordinadora designada, por defecto (el
+// perfil la vuelve sólo del dueño con approvals.owner_only). Un comando que no es candidato de la historia se niega antes de pedir la firma.
 function cmdCompareWaiver(argv) {
   const cw = require('./compare-waiver.js');
   const { val, tiene } = opcionesDe(argv);
@@ -580,8 +580,8 @@ function cmdSignAtddSkip(argv) {
 
 // `release-write-after --for-session <S> --reason "<qué miró>" [--terminal]`: libera el freno que dejó en la sesión S una
 // mirada fallida de lo que escribió un comando (on-bash-write-after.js, lib/protected-photo.js). Pide la firma
-// `write-after-release`: la persona en la ventana o en su terminal, o la coordinadora por delegación si el perfil la
-// lista. Nunca la sesión frenada: rompería la mirada a propósito y se liberaría sola.
+// `write-after-release`: la persona en la ventana o en su terminal, o la coordinadora designada, por defecto (el perfil
+// la vuelve sólo del dueño con approvals.owner_only). Nunca la sesión frenada: rompería la mirada a propósito y se liberaría sola.
 function cmdReleaseWriteAfter(argv) {
   const photo = require('./protected-photo.js');
   const { val, tiene } = opcionesDe(argv);

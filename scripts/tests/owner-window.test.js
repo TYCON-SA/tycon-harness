@@ -5273,7 +5273,6 @@ test('SoloDelDueno_ParaOtraSesion_NuncaPorDelegacion', (t) => {
   const casos = [
     `node ${MARKER} sign-file dod_runtime_exempt /r/specs/story-9.99.md --for-session ses-a`,
     `node ${MARKER} sign-file story-skill-bypass /r/specs/story-9.99.md --for-session ses-a`,
-    `node ${MARKER} resume-autonomy --for-session ses-a`,
     `node ${MARKER} adhoc allow-data-change --changed "la fuente" --recommends pasar --why "es la misma tabla" --for-session ses-a`,
   ];
   let consultas = 0;
@@ -5287,7 +5286,8 @@ test('SoloDelDueno_ParaOtraSesion_NuncaPorDelegacion', (t) => {
     assert.strictEqual(registros(casa).length, 0, cmd);
   }
   assert.strictEqual(consultas, 0, 'la delegación no se consulta para ninguna');
-  // las cuatro dicen «sí» en el catálogo, y ninguna es delegable
+  // dicen «sí» en el catálogo, y ninguna es delegable (volver al modo autónomo salió de la lista con T-949: la firma la
+  // coordinadora por defecto, y la prueba de eso está en autonomy-resume.test.js T13 y T18b)
   const cat = require('../lib/signatures.js');
   for (const id of cat.PARA_OTRA_SESION_SIN_DELEGAR) {
     assert.strictEqual(cat.SIGNATURES.find((s) => s.id === id).otherSession, 'yes', id);

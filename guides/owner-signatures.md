@@ -81,15 +81,15 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | `browser-test:prepare` | 1 · rutina | dev y mantenimiento | preparar la prueba con navegador | `browser-test` |
 | `adhoc-lane` | 1 · rutina | dev y mantenimiento | abrir un arreglo rápido sin historia, dentro del cupo | `adhoc-lane` |
 | `adhoc-lane:ci-rojo` | 1 · rutina | dev y mantenimiento | abrir el arreglo de un rojo de CI de un pull request abierto, sin plan ni revisores (hasta 3 archivos, pruebas incluidas; antes de guardar corren los controles de CI en local y las pruebas tocadas) | `adhoc-lane:ci-rojo` |
-| `compare-waiver` | 1 · rutina | dev y mantenimiento | eximir de la comparación con main a un comando que la historia modifica (delegable sólo si el perfil la suma a approvals.delegated_signing) | `compare-waiver` |
+| `compare-waiver` | 1 · rutina | dev y mantenimiento | eximir de la comparación con main a un comando que la historia modifica (la firma la coordinadora designada por defecto; el perfil la vuelve sólo del dueño con approvals.owner_only) | `compare-waiver` |
 | `refresh-after-main` | 1 · rutina | sólo mantenimiento | refirmar los controles tras traer main, sin cambio propio | `refresh-after-main` |
-| `lost-run:particion` | 1 · rutina | dev y mantenimiento | cerrar una ejecución perdida que la partición de su historia en tandas dejó sin objeto (delegable sólo si el perfil la suma a approvals.delegated_signing) | `lost-run:particion` |
+| `lost-run:particion` | 1 · rutina | dev y mantenimiento | cerrar una ejecución perdida que la partición de su historia en tandas dejó sin objeto (la firma la coordinadora designada por defecto) | `lost-run:particion` |
 | `extra-round` | 2 · excepción | dev y mantenimiento | una vuelta más de revisores pasado el tope: la firma el dueño, con su click o su terminal; no es trámite ni la firma la coordinadora | `extra-round` |
 | `save:sensible` | 2 · excepción | dev y mantenimiento | guardar cuando un commit toca algo de lo sensible | `save` |
-| `write-after-release` | 2 · excepción | dev y mantenimiento | liberar el freno que sigue a una mirada fallida de lo que escribió un comando (nunca la sesión frenada: sólo la persona, o la coordinadora designada si el perfil la suma a approvals.delegated_signing) | `write-after-release` |
+| `write-after-release` | 2 · excepción | dev y mantenimiento | liberar el freno que sigue a una mirada fallida de lo que escribió un comando (nunca la sesión frenada: la persona, o la coordinadora designada por defecto) | `write-after-release` |
 | `adhoc-lane:datos` | 2 · excepción | dev y mantenimiento | dejar pasar un arreglo rápido que cambia de dónde sale un dato o quién lo ve, sin historia (sólo el click del dueño) | `adhoc-lane:datos` |
 | `adhoc-lane:guardado-ajeno` | 2 · excepción | dev y mantenimiento | dejar pasar una vez un guardado ajeno a un camino corto que espera sus revisores (el click o la terminal de una persona, o la coordinadora si el perfil se lo delega) | `adhoc-lane:guardado-ajeno` |
-| `autonomy-resume` | 2 · excepción | dev y mantenimiento | volver al modo autónomo una ejecución que el control de cierre detuvo, con las vueltas en cero (sólo el click o la terminal del dueño) | `autonomy-resume` |
+| `autonomy-resume` | 2 · excepción | dev y mantenimiento | volver al modo autónomo una ejecución que el control de cierre detuvo, con las vueltas en cero (el click o la terminal de la persona, o la coordinadora designada por defecto) | `autonomy-resume` |
 | `adhoc-lane:sobre-cupo` | 2 · excepción | dev y mantenimiento | abrir un arreglo rápido que pasa el tope de archivos del camino corto, aunque se recomienda una historia (cuentan sólo los archivos de implementación, sin pruebas ni guías) | `adhoc-lane:sobre-cupo` |
 | `escape:DOD_BYPASS` | 2 · excepción | dev y mantenimiento | saltear todos los controles del commit | `escape:DOD_BYPASS` |
 | `critical-waiver` | 2 · excepción | dev y mantenimiento | eximir un hallazgo crítico | `critical-waiver` |
@@ -99,7 +99,7 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | `adversarial-skip` | 2 · excepción | dev y mantenimiento | saltear el pase adversarial | `adversarial-skip`, `escape:TYCON_NO_DEEP_REVIEW`, `escape:no-deep-review` |
 | `atdd-skip` | 2 · excepción | dev y mantenimiento | saltear «pruebas primero» en una ejecución | `atdd-skip` |
 | `review-skip` | 2 · excepción | dev y mantenimiento | contestar «skip» a la pregunta de si correr el pase adversarial sobre el código (sólo el dueño: su ventana, su click o su «aprobado») | `review-skip` |
-| `lost-run` | 2 · excepción | dev y mantenimiento | dar por perdida una ejecución y cerrarla | `lost-run`, `escape:cerrar-la-ejecucion`, `escape:cerrar-como-deuda`, `escape:rojo-esperado-de-la-matriz` |
+| `lost-run` | 2 · excepción | dev y mantenimiento | dar por perdida una ejecución y cerrarla (la firma la coordinadora designada por defecto) | `lost-run`, `escape:cerrar-la-ejecucion`, `escape:cerrar-como-deuda`, `escape:rojo-esperado-de-la-matriz` |
 | `escape:force-manual` | 2 · excepción | dev y mantenimiento | marcar a mano el estado de un control | `escape:force-manual` |
 | `escape:trust-ran` | 2 · excepción | dev y mantenimiento | contar revisores sin constancia de que corrieron | `escape:trust-ran` |
 | `escape:TYCON_TEST_GATE` | 2 · excepción | dev y mantenimiento | saltear sólo el portón de pruebas del commit | `escape:TYCON_TEST_GATE` |
@@ -131,9 +131,21 @@ retiradas: ya no apagan nada (el freno anota la variable y la deja sin efecto), 
 frenos es la emergencia. Siguen en la tabla para que un perfil del equipo que las nombra en `approvals.owner_only` se
 siga leyendo entero; sacarlas del catálogo pide migrar ese perfil.
 
+### Lo que firma la coordinadora sin que el perfil lo diga
+
+Cuatro firmas dejaron de ser del dueño: **eximir un comando de la comparación con main** (`compare-waiver`), **dar por
+perdida una ejecución** (`lost-run` y su forma `lost-run:particion`), **liberar el freno que sigue a una mirada fallida**
+(`write-after-release`) y **volver al modo autónomo** (`autonomy-resume`). Las firma la coordinadora designada aunque
+el perfil no las nombre en `approvals.delegated_signing`. Sin coordinadora, las firma la persona que trabaja, con su
+click o su terminal. Lo que deja de firmar el dueño no vuelve a él.
+
+Siguen las otras llaves de la delegación: la máquina en `approvals.delegated_machines`, la coordinadora confirmada, y
+pedidas por ella para otra sesión, nunca para sí. Ninguna sale sola como trámite. Para que una vuelva a ser sólo del
+dueño, va con su id en `approvals.owner_only` del perfil, sin tocar el código.
+
 ### Qué excepciones se delegan
 
-Ninguna se delega sola: cada una va con su nombre en `approvals.delegated_signing` del perfil del equipo (un grupo de
+Fuera de esas cuatro, ninguna se delega sola: cada una va con su nombre en `approvals.delegated_signing` del perfil del equipo (un grupo de
 antes, como `escape-phrases`, no las trae), y vale con las mismas llaves que la rutina: la máquina en
 `approvals.delegated_machines`, la coordinadora confirmada por el dueño, y pedida por ella para otra sesión, nunca para
 sí. Queda en el registro con vía «delegación», como las de nivel 1. Lo que el perfil sube a 3 con `approvals.levels`
@@ -146,7 +158,8 @@ delega nada.
 | Se delega, si el perfil la nombra | Cómo la firma la coordinadora |
 |---|---|
 | `save:sensible`: guardar cuando un commit toca algo de lo sensible | con `save` (`approve-save --for-session`), con la historia limpia y el aviso entregado al dueño |
-| `manual-test`, `critical-waiver`, `lost-run`, `escape:force-manual`, `escape:trust-ran` | con el comando de la firma y `--for-session <sesión>`; si la sesión la pide para sí, el freno la desvía a la coordinadora |
+| `lost-run`, `write-after-release`, `autonomy-resume`: éstas sin que el perfil las nombre | con el comando de la firma y `--for-session <sesión>`; si la sesión la pide para sí, el freno la desvía a la coordinadora |
+| `manual-test`, `critical-waiver`, `escape:force-manual`, `escape:trust-ran` | con el comando de la firma y `--for-session <sesión>`; si la sesión la pide para sí, el freno la desvía a la coordinadora |
 | `escape:ALLOW_DOD_EVIDENCE_WRITE`, `escape:cambiar-el-estado`, `escape:red-control-test-edit` | `marker.js sign-file <firma> <archivo> --for-session <sesión>`: deja la constancia que usa el Edit o Write de esa sesión |
 | `adhoc-lane:guardado-ajeno` | `marker.js adhoc allow-foreign-save --for-session <sesión>` |
 | `escape:TYCON_STATUS_GATE`, `escape:set-autonomous`, `escape:cerrar-la-ejecucion`, `escape:cerrar-como-deuda`, `escape:rojo-esperado-de-la-matriz` | el perfil las acepta, pero su comando corre sólo en la sesión que trabaja y la coordinadora no tiene cómo firmarlas desde su pestaña: hasta que tengan esa vía, las sigue aprobando una persona. Una ejecución perdida la cierra la coordinadora con `lost-run` |
@@ -183,7 +196,7 @@ firmar, y en la columna tu situación:
 | 1 · rutina | **Abrir el pull request** (`save`): los pull requests y el push a una rama compartida; el commit y el push a tu rama de trabajo no se firman. Es rutina porque se deshace; si un commit toca algo sensible, pasa a `save:sensible`, de nivel 2. | vos | espera | la coordinadora \* | la coordinadora \* | no aplica |
 | 2 · excepción | **Pedir otra revisión pasado el tope** (`extra-round`). La firma el dueño: pasado el tope, la coordinadora no firma sola un cambio de código. Sin su firma, lo cambiado vuelve a lo revisado o va a una historia de arreglo, y una vuelta sin código se cierra sola. | vos | espera | vos (también en la pestaña de la coordinadora) | espera | no aplica |
 | 1 · rutina | **Aprobar el plan** (`plan-approval`) de una historia que no es delicada. Es rutina porque decide qué se construye antes de construirlo, y se cambia. | la revisión que lanza la propia sesión, si da aprobado \*\*; si no, vos | la revisión que lanza la propia sesión, si da aprobado \*\*; si no, espera | vos, o la coordinadora, sólo con el veredicto aprobado de la revisión que ella lanza \*\* | la coordinadora, sólo con el veredicto aprobado de la revisión que ella lanza \*\* | su «aprobado» es lo único con que se aprueba sin vos: con coordinadora la lanza ella; sin ella, la propia sesión. Con `plan_review.routine_approval: person`, aprobás vos siempre |
-| 1 · rutina | **Eximir un comando de la comparación con main** (`compare-waiver`): un comando que la historia modifica y que no se puede comparar con su versión de `main` (por ejemplo, porque usa la red). La firma es delegable sólo cuando el perfil del equipo la suma a `approvals.delegated_signing`, con un pedido al perfil que firma el dueño: amplía lo que firma la coordinadora. Hasta entonces, es tuya. | vos | espera | vos; la coordinadora \* sólo si el perfil la delega | espera; la coordinadora \* sólo si el perfil la delega | no aplica |
+| 1 · rutina | **Eximir un comando de la comparación con main** (`compare-waiver`): un comando que la historia modifica y que no se puede comparar con su versión de `main` (por ejemplo, porque usa la red). La firma la coordinadora, aunque el perfil no la nombre; sin coordinadora, la persona que trabaja. El perfil la vuelve tuya con `approvals.owner_only`. | vos | espera | la coordinadora \*, o vos | la coordinadora \* | no aplica |
 | 2 · excepción | **Aprobar el plan de una historia delicada** (`plan-approval` cuando `risk-class` dice `delicate`), con su maqueta | vos, con tu click o tu «aprobado» | espera | vos, con tu click o tu «aprobado» (también en la pestaña de la coordinadora); sin eso, nadie, aunque el perfil nombre `plan-approval:delicada` | espera | ataca el plan y avisa; su «aprobado» nunca aprueba un plan delicado |
 | 2 · excepción | **Saltear un control** o aceptar un problema grave sin arreglarlo (`critical-waiver`, `escape:…` y las demás de nivel 2) | vos | espera | vos; las de trámite, la coordinadora \* si el perfil las delega (ver «Qué excepciones se delegan») | espera; las de trámite, la coordinadora \* si el perfil las delega | no aplica |
 | 2 · excepción | **Aceptar un criterio imposible de probar en vivo** (`runtime-waiver`). Antes de la ventana, el arnés te muestra el criterio en pantalla: su texto, por qué no se puede probar en vivo y qué prueba lo cubre. | vos | espera | vos; la coordinadora \* sólo si el perfil la delega | espera; la coordinadora \* sólo si el perfil la delega | no aplica |
@@ -1083,7 +1096,8 @@ desde su pestaña:
 
 - si la ejecución no está perdida, `marker.js clear-session <sesión>` la cierra sin firma;
 - si quedó perdida (le falta el marcador o la copia de su apertura), `marker.js clear-session <sesión> --lost
-  --for-session <sesión>` pide la firma `lost-run`. Corre sin ventana si el perfil la delega, y si no, sale la ventana.
+  --for-session <sesión>` pide la firma `lost-run`. Corre sin ventana por la delegación, que la trae por defecto; con
+  `lost-run` en `approvals.owner_only`, sale la ventana.
 
 La ventana muestra la historia y la sesión que se cierran, que son las que nombra el comando. Donde la ventana no llega, se
 aprueba con un click o un «aprobado» (ver «Aprobar sin terminal»). Si `--for-session` nombra

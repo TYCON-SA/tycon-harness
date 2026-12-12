@@ -892,8 +892,8 @@ function cmdUpdatePipelineStatus(storyPath, which, newStatus) {
  * `resume-autonomy [--ask-again] [--terminal --for-session <sesión>]`: la decisión de seguir en autónomo, que toma la
  * sesión detenida (lib/autonomy-decision.js). Sin detención abierta, con el botón de pánico puesto o con un «No» del dueño
  * ya dado (y sin `--ask-again`) sale 1 sin pedir nada. Con un permiso de la terminal vigente y de esta detención, lo
- * consume. Si no, pide la firma `autonomy-resume`, que aprueba sólo el click del dueño (en esta pestaña o en la de la
- * coordinadora) o su terminal. Con `--terminal --for-session`, deja el permiso para esa sesión y no toca su marcador.
+ * consume. Si no, pide la firma `autonomy-resume`, que aprueba el click de una persona (en esta pestaña o en la de la
+ * coordinadora), su terminal, o la coordinadora designada para esta sesión (`--for-session`, delegada por defecto). Con `--terminal --for-session`, deja el permiso para esa sesión y no toca su marcador.
  * Con la decisión, relee el marcador, comprueba que la detención es la misma y vuelve a prender el modo con las vueltas
  * en cero; la detención resuelta queda en `escalationsResolved` y en gates.log.
  */
@@ -960,10 +960,11 @@ function cmdResumeAutonomy(argv) {
     propia: PROPIA, anotar: (renglon) => appendLog('gates.log', renglon) });
   if (r.codigo !== 0) {
     console.error(`🔒 marker.js resume-autonomy: la persona no decidió seguir — ${r.motivo}`);
-    console.error('   Lo decide sólo su click, en esta pestaña o en la de la coordinadora: mostrale el cuadro que da el freno.');
+    console.error('   Lo decide el click de una persona, en esta pestaña o en la de la coordinadora, o la coordinadora: mostrale el cuadro que da el freno.');
     process.exit(r.codigo === 2 ? 2 : 1);
   }
-  if (!['click', 'terminal'].includes(r.via)) no(1, `esto lo decide sólo el click de una persona o su terminal, y volvió por ${r.via}; no toqué nada.`);
+  // la delegación vale sólo pedida por la coordinadora para otra sesión: la sesión detenida no se retoma sola
+  if (!['click', 'terminal'].includes(r.via) && !(r.via === 'delegacion' && paraOtra)) no(1, `esto lo decide el click de una persona, su terminal o la coordinadora para otra sesión, y volvió por ${r.via}; no toqué nada.`);
   if (terminal) {
     // la terminal deja el permiso para la sesión detenida: su marcador es de sólo lectura desde acá, y lo consume ella
     const permiso = { huella: d.huella, via: 'terminal', by: process.env.USER || process.env.LOGNAME || process.env.USERNAME || 'terminal', at: nowIso() };

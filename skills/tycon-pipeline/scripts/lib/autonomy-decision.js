@@ -7,8 +7,8 @@
  * renglón con la firma `autonomy-resume` (scripts/lib/signature-list.js). El cuadro de esa firma sale de la detención
  * (`partes`), y su huella cambia si cambia la detención: un click dado a una detención anterior no toma la nueva.
  *
- * La decisión la toma siempre la sesión detenida, con `marker.js resume-autonomy`. El click del dueño lo pide la ventana
- * (scripts/lib/owner-window.js `exigir`). Su terminal (`--terminal --for-session <sesión>`) no escribe el marcador de
+ * La decisión la toma la sesión detenida, con `marker.js resume-autonomy`, o la coordinadora designada para ella
+ * (`--for-session`, delegada por defecto). El click de la persona lo pide la ventana (scripts/lib/owner-window.js `exigir`). Su terminal (`--terminal --for-session <sesión>`) no escribe el marcador de
  * esa sesión: deja un permiso en un archivo aparte (`permisoPath`), atado a la huella de la detención y con vencimiento,
  * que la sesión detenida consume la próxima vez que corre el comando. Un «No» del dueño (`owner-reject`) queda en
  * gates.log como `signature-rejected`, y la sesión no vuelve a preguntar sola por esa detención (`rechazoDe`).

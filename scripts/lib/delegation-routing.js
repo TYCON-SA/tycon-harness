@@ -53,6 +53,8 @@ const RUTAS = Object.freeze({
   'escape:set-autonomous': Object.freeze({ rutas: [], conPunto: [] }),
   'escape:cerrar-como-deuda': Object.freeze({ rutas: [], conPunto: [] }),
   'escape:rojo-esperado-de-la-matriz': Object.freeze({ rutas: [], conPunto: [] }),
+  // volver al modo autónomo la sesión detenida: el guion escribe el marcador de la sesión destino, sin rutas
+  'autonomy-resume': Object.freeze({ rutas: [], conPunto: [] }),
 });
 
 const no = (motivo, callar = false) => ({ ok: false, motivo, callar });
