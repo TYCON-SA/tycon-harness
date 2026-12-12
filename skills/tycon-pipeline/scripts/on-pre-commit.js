@@ -1481,13 +1481,14 @@ function main() {
     }
   }
 
+  paso('preparando el índice del commit');
   // `git add X && git commit` en una sola línea: el freno corre antes que el comando entero, así que lo
   // stageado todavía no tiene lo que traen esos `add`. Si se pueden reproducir igual que el shell, el resto del freno
   // evalúa una COPIA del índice con los `add` ya aplicados (GIT_INDEX_FILE: lo heredan todos los `git` de este hook);
   // si no, mira lo stageado hoy y, si frena, dice que corra el `add` aparte. Motivo y límites: lib/chained-add.js.
-  paso('mirando los secretos en la evidencia');
   prepararIndiceConLosAdd(command, event.cwd || process.cwd());
 
+  paso('mirando los secretos en la evidencia');
   // Secretos en la evidencia: va ANTES del `--no-verify`, que no lo saltea. Una contraseña commiteada llega al
   // remoto y a la historia; no hay apuro que lo justifique, y la salida es escribir `***` o una variable.
   frenoSecretosEnEvidencia(event);

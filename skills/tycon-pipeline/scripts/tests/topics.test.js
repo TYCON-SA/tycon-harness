@@ -690,12 +690,13 @@ test('T21 Topics_ListaDeControles_UnaVezPorCorrida @T-899', (t) => {
 test('T22 Topics_ListaDeControles_NuncaVieja @T-899', (t) => {
   const d = conConstancia(t);
   const lista = () => [...T().archivosDeControles(d)].filter((f) => f !== CONSTANCIA).sort();
-  assert.deepStrictEqual(lista(), ['lib/freno.js', 'lib/uno.js']);
-  // el mismo largo y la misma fecha: sólo cambia lo que dice
+  // el mismo largo y la misma fecha (un segundo entero, que se repone igual): sólo cambia lo que dice
   const freno = path.join(d, 'lib/freno.js');
-  const antes = fs.statSync(freno);
+  const fecha = new Date('2026-01-02T03:04:05Z');
+  fs.utimesSync(freno, fecha, fecha);
+  assert.deepStrictEqual(lista(), ['lib/freno.js', 'lib/uno.js']);
   escribir(d, 'lib/freno.js', "require('./dos.js');\nrequire('./falta');\n");
-  fs.utimesSync(freno, antes.atime, antes.mtime);
+  fs.utimesSync(freno, fecha, fecha);
   assert.deepStrictEqual(lista(), ['lib/dos.js', 'lib/freno.js'], 'un guion que cambió');
   escribir(d, 'lib/falta.js', "require('./uno.js');\n");
   assert.deepStrictEqual(lista(), ['lib/dos.js', 'lib/falta.js', 'lib/freno.js', 'lib/uno.js'], 'uno nombrado que no estaba');
@@ -707,6 +708,21 @@ test('T22 Topics_ListaDeControles_NuncaVieja @T-899', (t) => {
   assert.throws(lista, /no tiene «controls»/, 'una constancia rota no se tapa con lo recordado');
   fs.rmSync(path.join(d, CONSTANCIA));
   assert.strictEqual(T().archivosDeControles(d), null, 'sin constancia, null');
+});
+
+// 🔴 Falla con: una lista armada con una lectura que falló de pasada (sin descriptores libres) y recordada: le faltan los
+// guiones que carga ése, y un archivo de control saldría con riesgo bajo mientras viva el proceso.
+test('T24 Topics_ListaDeControles_UnaLecturaFallidaNoQueda @T-899', (t) => {
+  const d = conConstancia(t);
+  const leer = fs.readFileSync;
+  let falta = 1;
+  fs.readFileSync = function (f, ...r) {
+    if (falta && String(f) === path.join(d, 'lib/freno.js')) { falta -= 1; throw Object.assign(new Error('EMFILE'), { code: 'EMFILE' }); }
+    return leer.call(this, f, ...r);
+  };
+  try { T().archivosDeControles(d); } finally { fs.readFileSync = leer; }
+  assert.strictEqual(falta, 0, 'la lectura tiene que haber fallado');
+  assert.ok(T().archivosDeControles(d).has('lib/uno.js'));
 });
 
 // 🔴 Falla con: lo recordado compartido entre quienes preguntan: uno que saca un archivo de su lista se lo saca a todos.

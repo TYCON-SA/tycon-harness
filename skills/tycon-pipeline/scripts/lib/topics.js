@@ -87,7 +87,10 @@ const RE_STAGE_PROD = /^\s*-?\s*(stage|environment|deployment)\s*:\s*['"]?[\w.-]
 const CONCURRENCIA = /\b(BackgroundService|IHostedService|worker_threads|SemaphoreSlim|BlockingCollection|Mutex|flock)\b|\bnew Worker\(|\bInterlocked\.|\bConcurrent(Dictionary|Queue|Bag|Stack)\b|\bChannel<|\bParallel\.(For|ForEach|Invoke)\b|\bAtomics\.|(^|[^\w.])lock\s*\(/m;
 const CONCURRENCIA_BYTES = 1024 * 1024;
 
-/** El sello de un archivo en disco: cambia si cambia su contenido, aunque quede del mismo largo y con la misma fecha. null si no está. */
+/**
+ * El sello de un archivo en disco, o null si no está: cambia si se lo reescribe, aunque quede del mismo largo y le repongan
+ * la fecha, con la precisión de fechas del disco.
+ */
 function selloDe(abs) {
   try { const e = fs.statSync(abs, { bigint: true }); return `${e.ino}:${e.size}:${e.mtimeNs}:${e.ctimeNs}`; } catch (_) { return null; }
 }
@@ -110,13 +113,15 @@ function archivosDeControles(raiz) {
   LISTAS_DE_CONTROLES.delete(clave);
   const sellos = new Map();
   const lista = leerArchivosDeControles(clave, sellos);
-  if (lista) LISTAS_DE_CONTROLES.set(clave, { lista, sellos });
+  // con una lectura que falló por otra cosa que no estar, la lista puede venir incompleta: se contesta y no se recuerda
+  if (lista && !sellos.incierta) LISTAS_DE_CONTROLES.set(clave, { lista, sellos });
   return lista && new Set(lista);
 }
 
 /** La lista leída del disco. Anota en `sellos` cada archivo que mira, antes de leerlo: si cambia en el medio, se relee. */
 function leerArchivosDeControles(raiz, sellos) {
   const mirar = (rel) => { const abs = path.join(raiz, rel); if (!sellos.has(abs)) sellos.set(abs, selloDe(abs)); return abs; };
+  const noEsta = (e) => { if (!['ENOENT', 'ENOTDIR', 'EISDIR'].includes(e && e.code)) sellos.incierta = true; };
   const f = mirar('scripts/ci/controls-from-base.json');
   if (!fs.existsSync(f)) return null;
   const inv = JSON.parse(fs.readFileSync(f, 'utf8'));
@@ -124,8 +129,8 @@ function leerArchivosDeControles(raiz, sellos) {
   const ruta = (r) => (typeof r === 'string' ? r : r && r.path) || null;
   const todo = new Set(['scripts/ci/controls-from-base.json', inv.hook, ...inv.controls.flatMap((c) => [c.script, ...(c.rules || []).map(ruta)]),
     ...(inv.workflows || []).map(ruta)].filter(Boolean));
-  const leer = (rel) => { try { return fs.readFileSync(mirar(rel), 'utf8'); } catch (_) { return null; } };
-  const existe = (rel) => { try { return fs.statSync(mirar(rel)).isFile(); } catch (_) { return false; } };
+  const leer = (rel) => { try { return fs.readFileSync(mirar(rel), 'utf8'); } catch (e) { noEsta(e); return null; } };
+  const existe = (rel) => { try { return fs.statSync(mirar(rel)).isFile(); } catch (e) { noEsta(e); return false; } };
   const cola = inv.controls.map((c) => c.script).filter(Boolean);
   const hook = inv.hook ? leer(inv.hook) : null;
   if (hook) for (const m of hook.matchAll(/\$\{?(?:REPO_ROOT|TCG)\}?\/([\w.@/-]+?\.(?:c?js|mjs|sh))(?![\w.])/g)) { todo.add(m[1]); cola.push(m[1]); }

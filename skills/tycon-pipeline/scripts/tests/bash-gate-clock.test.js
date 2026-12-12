@@ -349,7 +349,9 @@ test('T7b BashGateClock_RealGate_SlowStepIsNamed — el freno de verdad dice en 
 
 /** El freno del commit de verdad sobre un repo de juguete, con un camino corto abierto si `carril`. */
 function frenoDelCommit(t, c, { carril = false } = {}) {
-  const git = (...a) => { const r = spawnSync('git', a, { cwd: repo, encoding: 'utf8' }); assert.strictEqual(r.status, 0, r.stderr); };
+  // el entorno limpio de git: dentro de un gancho, el índice heredado sería el del repo de afuera
+  const limpio = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).sinGitDelPadre();
+  const git = (...a) => { const r = spawnSync('git', a, { cwd: repo, encoding: 'utf8', env: limpio }); assert.strictEqual(r.status, 0, r.stderr); };
   const repo = path.join(fs.realpathSync(c.dir), 'repo');
   fs.mkdirSync(repo);
   git('init', '-q', '-b', 'main', '.');
@@ -367,8 +369,8 @@ function frenoDelCommit(t, c, { carril = false } = {}) {
       files: [path.join(repo, 'guia.md')], cwd: repo, declaredAt: ts, lastTouch: ts, firmadaEn: ts }));
     fs.writeFileSync(path.join(estado, 'gates.log'), `${JSON.stringify({ ts, name: 'adhoc-lane-signed', status: 'ok', destino: 'reloj' })}\n`);
   }
-  const env = { ...process.env, HOME: c.home, USERPROFILE: c.home, TYCON_HOME: '', TYCON_PACKS_DEFAULT: 'all', CLAUDE_CODE_SESSION_ID: 'reloj' };
-  delete env.NODE_TEST_CONTEXT; delete env.GIT_INDEX_FILE; delete env.TYCON_PRE_COMMIT_TIMEOUT_S;
+  const env = { ...limpio, HOME: c.home, USERPROFILE: c.home, TYCON_HOME: '', TYCON_PACKS_DEFAULT: 'all', CLAUDE_CODE_SESSION_ID: 'reloj' };
+  delete env.NODE_TEST_CONTEXT; delete env.TYCON_PRE_COMMIT_TIMEOUT_S;
   return (extra) => {
     fs.rmSync(c.log, { force: true });
     const pedido = JSON.stringify({ session_id: 'reloj', cwd: repo, tool_name: 'Bash', tool_input: { command: 'git commit -m "docs: una guía para probar el reloj"' } });
@@ -381,20 +383,13 @@ function frenoDelCommit(t, c, { carril = false } = {}) {
 // manda a mirar donde no es (11 cortes y 20 avisos así el 11/12, con el tiempo en la medida del camino corto).
 test('T7c BashGateClock_CommitGate_SlowStepIsNamed @T-899 — el freno del commit dice en qué paso se le fue el tiempo', (t) => {
   const lento = (paso) => new RegExp(`on-pre-commit LENTO: decidió en \\d+ ms, con un tope de 20 s; el paso más lento: ${paso} \\(\\d{5} ms\\)`);
-  const suelto = corral(t);
-  const sinCarril = frenoDelCommit(t, suelto);
-  for (const [pieza, paso] of [['batch-scope.js', 'mirando las piezas de la ejecución'],
-    ['atdd-commit-gate.js', 'mirando el orden de las pruebas y la evidencia']]) {
-    const r = sinCarril({ JUMP_ON: pieza, JUMP_MS: '12500' });
+  // una corrida por cada archivo que anota: on-pre-commit.js sin camino corto, y save-brake.js con uno
+  for (const [carril, pieza, paso] of [[false, 'batch-scope.js', 'mirando las piezas de la ejecución'],
+    [true, 'risk-paths.js', 'el camino corto: el riesgo']]) {
+    const c = corral(t);
+    const r = frenoDelCommit(t, c, { carril })({ JUMP_ON: pieza, JUMP_MS: '12500' });
     assert.strictEqual(r.status, 0, `${pieza}: ${r.stderr}`);
-    assert.match(suelto.registro(), lento(paso), pieza);
-  }
-  const abierto = corral(t);
-  const conCarril = frenoDelCommit(t, abierto, { carril: true });
-  for (const [pieza, paso] of [['adhoc-screen.js', 'el camino corto: la pantalla y los datos'], ['risk-paths.js', 'el camino corto: el riesgo']]) {
-    const r = conCarril({ JUMP_ON: pieza, JUMP_MS: '12500' });
-    assert.strictEqual(r.status, 0, `${pieza}: ${r.stderr}`);
-    assert.match(abierto.registro(), lento(paso), pieza);
+    assert.match(c.registro(), lento(paso), pieza);
   }
 });
 
