@@ -10,6 +10,8 @@
  *   T-880  `adopt-session` de una sesión que sólo tenía un camino corto lo adopta: la firma del dueño sigue valiendo y
  *          no pide otra; con la sesión vieja viva, o con un camino corto propio abierto, no adopta
  *   T-756  el camino corto pedido con `--repo` de otra carpeta anota esa carpeta, no la de quien lo pidió
+ *   T-891  el gancho de lanzamientos ve la vuelta partida (la sella y anota el lanzamiento en el registro de críticos), y
+ *          el cruce de críticos cuenta todas las sesiones de la ejecución
  *
  * Mutaciones que las ponen en rojo: leer sólo el registro de la sesión actual (T1, T2); no filtrar por la hora de
  * arranque (T3); aceptar sólo el renglón de firma de la sesión actual (T5); anotar `process.cwd()` en el carril (T8).
@@ -232,4 +234,56 @@ test('T8 AdhocSet_ConRepoDeOtraCarpeta_AnotaEsaCarpeta (T-756)', () => {
   const carril = JSON.parse(fs.readFileSync(path.join(estadoDe(home), 'adhoc', 's-756.json'), 'utf8'));
   assert.strictEqual(carril.cwd, repo);
   assert.deepStrictEqual(carril.allowedFiles, [path.join(repo, 'src', 'a.js')]);
+});
+
+// ── T-891: el gancho de lanzamientos y el registro de críticos ──────────────────────────────────────────────────────
+const ON_ADVISOR_RUN = path.join(SCRIPTS, 'on-advisor-run.js');
+const criticos = require(path.join(SCRIPTS, 'lib', 'reported-criticals.js'));
+// el gancho registra el lanzamiento del último revisor de la vuelta desde la sesión nueva; sin foto ni registro de autoría
+function lanzarDesde(L, sid, advisor) {
+  const codigo = `require(${JSON.stringify(ON_ADVISOR_RUN)}).recordLaunch({ sessionId: ${JSON.stringify(sid)}, advisor: ${JSON.stringify(advisor)}, cwd: ${JSON.stringify(L.repo)} })`;
+  const env = { ...ambiente(L.home, sid), TYCON_AUTO_SNAPSHOT: '0', TYCON_REVIEW_ROSTER: '0' };
+  return spawnSync(process.execPath, ['-e', codigo], { cwd: L.repo, encoding: 'utf8', env, input: '', timeout: 60000, windowsHide: true });
+}
+const lineasDe = (archivo) => { try { return fs.readFileSync(archivo, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+
+// 🔴 Falla con: el gancho leía sólo el registro de la sesión nueva; con la vuelta pedida en la adoptada no veía la ronda,
+// no la sellaba ni anotaba el lanzamiento en el registro de críticos, aunque check-count ya la cuenta (T-891)
+test('T9 Gancho_VueltaPartida_LaSellaYAnotaElLanzamiento (T-891)', () => {
+  const sesiones = vueltaPartida('s-891-a', 's-891-b');
+  const L = laboratorio('s-891-b', { marcador: { adoptedFrom: 's-891-a' }, registros: { 's-891-a': sesiones['s-891-a'] } });
+  const r = lanzarDesde(L, 's-891-b', REVISORES[2]);
+  assert.strictEqual(r.status, 0, salida(r));
+  const propias = lineasDe(path.join(L.estado, 'advisor-runs', 's-891-b.jsonl'));
+  assert.ok(propias.some((d) => d.advisor === REVISORES[2]), 'el lanzamiento queda en el registro de la sesión nueva');
+  assert.ok(propias.some((d) => d.event === 'auto-snapshot' && d.iter === 1), `la vuelta completa queda sellada: ${JSON.stringify(propias)}`);
+  const lanzados = lineasDe(path.join(L.estado, 'reported-criticals', 's-891-b.jsonl')).filter((d) => d.kind === 'launched');
+  assert.deepStrictEqual(lanzados.map((d) => d.advisor), [REVISORES[2]], 'el revisor del set queda como lanzado en el registro de críticos');
+});
+
+test('T9b Gancho_UnaSolaSesion_ComoSiempre (T-891) — sin cadena, el registro de la sesión', () => {
+  const L = laboratorio('s-891u', { registros: { 's-891u': [{ ts: H(20), event: 'step5-start', expected: [REVISORES[0]], iter: 1, story: '1.1' }] } });
+  const r = lanzarDesde(L, 's-891u', REVISORES[0]);
+  assert.strictEqual(r.status, 0, salida(r));
+  assert.ok(lineasDe(path.join(L.estado, 'advisor-runs', 's-891u.jsonl')).some((d) => d.event === 'auto-snapshot'));
+});
+
+// 🔴 Falla con: el sello sin historia de la sesión adoptada (que siguió con otra historia) caía después del pedido de la
+// vuelta de ésta y la daba por fotografiada: no se tomaba su foto y la vuelta siguiente corría el set completo (T-891)
+test('T9c Gancho_SelloSinHistoriaDeOtraSesion_NoCuenta (T-891) — la vuelta de ésta se sella, con su historia', () => {
+  const L = laboratorio('s-891s-b', { marcador: { adoptedFrom: 's-891s-a' }, registros: {
+    's-891s-b': [{ ts: H(20), event: 'step5-start', expected: [REVISORES[0], REVISORES[1]], iter: 1, story: '1.1' }, { ts: H(21), advisor: REVISORES[0], story: '1.1' }],
+    's-891s-a': [{ ts: H(25), event: 'auto-snapshot', iter: 1 }],
+  } });
+  const r = lanzarDesde(L, 's-891s-b', REVISORES[1]);
+  assert.strictEqual(r.status, 0, salida(r));
+  const sellos = lineasDe(path.join(L.estado, 'advisor-runs', 's-891s-b.jsonl')).filter((d) => d.event === 'auto-snapshot');
+  assert.deepStrictEqual(sellos.map((d) => [d.iter, d.story]), [[1, '1.1']]);
+});
+
+// 🔴 Falla con: el cruce de críticos sumaba la sesión del marcador, la adoptada y la restaurada, pero no las anteriores de
+// una cadena de adopciones ni la relanzada con otro id: sus renglones no eran de la corrida (T-891)
+test('T10 CruceDeCriticos_TodasLasSesionesDeLaEjecucion (T-891)', () => {
+  const { sessionKeys } = criticos.corridaDelMarcador({ sessionId: 'c', adoptedFrom: 'b', sesionesAnteriores: ['a'], restoredFrom: 'r', sesiones: [{ id: 'x' }, { id: 'c' }] }, null);
+  assert.deepStrictEqual([...sessionKeys].sort(), ['a', 'b', 'c', 'r', 'x']);
 });

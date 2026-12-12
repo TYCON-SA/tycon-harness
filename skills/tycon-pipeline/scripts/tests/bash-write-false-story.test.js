@@ -459,5 +459,11 @@ test('A467_ForDelShell_ConOSinOtroShell_Frena', () => {
     `cd ${c.lab} && python - <<'PY'\nimport io\nio.open("findings.json", "w").write(io.open("nuevos.json").read())\nPY`,
   ]) assert.ok(!frenaComoHistoria(juzgar(c, salida)), `la salida del cartel pasa: ${salida.slice(0, 60)}`);
   // …y escribir en la ruta que llega como argumento sigue frenando
-  assert.ok(frenaComoHistoria(juzgar(c, `cd ${c.lab} && python - "s9001.md" <<'PY'\nimport sys\nopen(sys.argv[1], "w").write("x")\nPY`)));
+  const abre = juzgar(c, `cd ${c.lab} && python - "s9001.md" <<'PY'\nimport sys\nopen(sys.argv[1], "w").write("x")\nPY`);
+  assert.ok(frenaComoHistoria(abre));
+  // T-860: el cartel dice que el argumento sirve sólo si la ruta es un dato: si el guion la abre para escribir, está
+  // escribiendo la historia, frena igual y va con Edit/Write
+  assert.match(abre.block, /sólo si la ruta es un dato/);
+  assert.match(abre.block, /open\(sys\.argv\[1\], *'w'\)/);
+  assert.match(abre.block, /frena igual[^\n]*\n?[^\n]*Edit\/Write/);
 });
