@@ -1412,3 +1412,42 @@ test('T10 Decide_NoReturning_AsToday @story-8.299 @ac-11 — sin suites que vuel
   d = decidir(j, { dir: g.dir, hash: ff299.redHash(g.dir) }, j.tocar('docs/z.md'));
   assert.deepEqual([d.mode, d.rerun, d.reactivadas], ['changed', ['tests/a.test.sh'], []]);
 });
+
+// 🔴 Falla con: el cierre de turno no puede distinguir «las rojas de la completa salieron verdes repetidas» de «el
+// resumen de la completa no se pudo leer»: las dos dejan la lista de las que fallaron vacía (T-876).
+test('T876g FullReds_RecordAndRepeat_Noted @T-876 — la completa anota sus rojas; la repetición verde las marca; sin resumen, ilegible', () => {
+  const l = lab({ a: 1, b: 0 });
+  puerta(l);
+  let reds = (marcador(l).testsFullReds || []).find((x) => x.repo === l.repo);
+  assert.ok(reds, 'la completa roja anota sus rojas');
+  assert.deepEqual([reds.legible, reds.rutas, reds.verdes], [true, [A], []]);
+  assert.strictEqual(reds.tests_at, marcador(l).checksAt.tests, 'la lista queda atada a la hora de su completa');
+  assert.strictEqual(reds.completa, true, 'la corrida entera queda anotada como completa');
+  estado(l, { a: 0 });
+  assert.equal(puerta(l, ['--suite', A]).status, 0);
+  reds = marcador(l).testsFullReds.find((x) => x.repo === l.repo);
+  assert.deepEqual(reds.verdes, [A], 'la repetición verde queda anotada');
+  // un resumen que no se puede leer deja la lista vacía y la marca ilegible
+  const r = marker(l, ['tests-failed', 'record', '--summary', path.join(l.state, 'no-existe.json'), '--repo', l.repo], { TYCON_TEST_GATE: '1' });
+  assert.equal(r.status, 0, r.out);
+  reds = marcador(l).testsFullReds.find((x) => x.repo === l.repo);
+  assert.deepEqual([reds.legible, reds.rutas], [false, []]);
+});
+
+// 🔴 Falla con: una roja de la completa que volvía a fallar sola seguía contando como verde, y otra suite sola en verde
+// tapaba la regresión (T-876).
+test('T876n FullReds_RepeatRedAfterGreen_BackToFailed @T-876 — la última repetición cuenta: roja, sale de las verdes y vuelve a la lista', () => {
+  const l = lab({ a: 1, b: 0 });
+  puerta(l);
+  estado(l, { a: 0 });
+  assert.equal(puerta(l, ['--suite', A]).status, 0);
+  assert.deepEqual(marcador(l).testsFullReds.find((x) => x.repo === l.repo).verdes, [A]);
+  estado(l, { a: 1 });
+  assert.notEqual(puerta(l, ['--suite', A]).status, 0);
+  const m = marcador(l);
+  assert.deepEqual(m.testsFullReds.find((x) => x.repo === l.repo).verdes, [], 'la repetición roja la saca de las verdes');
+  assert.deepEqual(lista(l), [A], 'y vuelve a la lista de las que fallaron');
+  // otra suite sola en verde no la tapa
+  assert.equal(puerta(l, ['--suite', B]).status, 0);
+  assert.deepEqual(lista(l), [A]);
+});

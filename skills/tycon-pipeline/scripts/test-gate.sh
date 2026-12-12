@@ -1149,6 +1149,12 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
     # lo que corrió sale de la espera a main; roja y con la suite en la espera, si main ya pasó y la rama no lo trae, lo dice
     [[ "$_tg_rc" == "1" ]] && _tg_branch_check
     [[ "$_tg_rc" == "0" || "$_tg_rc" == "1" ]] && _tg_borrar_espera_medida
+    # roja sola (no ocupada ni sin turno): si es de la lista de la completa, vuelve a la lista de las que fallaron y deja de
+    # contar como verde (marker.js tests-failed repeat-red; el cierre de turno lo lee)
+    if [[ "$_tg_rc" != "0" && "$_tg_rc" != "75" && "$_tg_rc" != "77" ]]; then
+      ( cd "$REPO" && TYCON_TEST_GATE=1 node "$MARKER_JS" tests-failed repeat-red --path "$SUITE_ONLY" --repo "$REPO_STORY" ) \
+        || echo "[test-gate] ⚠️  no pude anotar que $SUITE_ONLY volvió a fallar sola: el cierre de turno no va a dar por vieja la completa" >&2
+    fi
     if [[ "$_tg_rc" == "0" ]]; then
       # La copia que viaja de la constancia, donde la escribe el informe: la clave de la evidencia (o el id) en su carpeta.
       _TG_SEALED=""
