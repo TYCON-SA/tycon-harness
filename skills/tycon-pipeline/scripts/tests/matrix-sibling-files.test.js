@@ -840,3 +840,31 @@ test('RepoDeLaEjecucion_GanaAlClonEnMainAlDia @fix-T-792', () => {
   assert.ok(!r.warnings.some((w) => /^No pude leer .*Nuevo\.cs/.test(w)), avisos(r));
   assert.notEqual(r.perAc[1].verdict, 'NOT-RUN', avisos(r));
 });
+
+// T-925 RepoDeLaEjecucionSinTanda_GanaAlClonEnMainAlDia
+// Lo mismo que el caso anterior, en una ejecución sin tanda: el marcador no tenía tanda y no entregaba el repo del código,
+// así que el nombre de la rama volvía a elegir el clon en main. Ahora las opciones del marcador traen su repo aunque no
+// haya tanda (sin lista de cambios: se miden todas las tandas), y sólo si el marcador es de esta historia.
+// 🔴 Falla con: un marcador sin tanda que no entrega el repo del código → «no pude leer» lo declarado y ninguna evidencia
+//    cuenta; o el repo de un marcador de otra historia.
+test('RepoDeLaEjecucionSinTanda_GanaAlClonEnMainAlDia @fix-T-925', () => {
+  const f = lab({ declarados: ['src/Nuevo.cs'] });
+  const origen = path.join(f.ws, 'Back-origen.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origen]);
+  git(f.back, ['remote', 'add', 'origin', origen]);
+  git(f.back, ['push', '-q', 'origin', 'main']);
+  git(f.back, ['fetch', '-q', 'origin']);
+  const copia = path.join(f.ws, 'Back--wt-Coati');
+  git(f.back, ['worktree', 'add', '-q', '-b', 'wt/Coati-story-5.28', copia]);
+  escribir(copia, 'src/Nuevo.cs', '// lo de la historia\n');
+  commit(copia, 'lo de la historia', f.ahora - 500);
+  f.humo();
+  const op = rm.opcionesDeTandaDelMarcador({ storyPath: f.storyPath, repoPath: copia }, f.storyPath);
+  assert.deepStrictEqual(op, { batch: null, codeRepo: copia });
+  const r = f.calcular(op);
+  assert.ok(!r.warnings.some((w) => /^No pude leer .*Nuevo\.cs/.test(w)), avisos(r));
+  assert.notEqual(r.perAc[1].verdict, 'NOT-RUN', avisos(r));
+  // el marcador de otra historia no entrega su repo
+  const otra = rm.opcionesDeTandaDelMarcador({ storyPath: path.join(f.esp, 'specs', 'stories', 'otra.md'), repoPath: copia }, f.storyPath);
+  assert.deepStrictEqual(otra, { batch: null });
+});
