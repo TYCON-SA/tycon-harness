@@ -6679,6 +6679,12 @@
       "requiere": []
     },
     {
+      "__nota": "Una sola casa de prueba (informe de unificación, 12/12/2026): isolated-run.js no tiene copias de lab-home.js; casaDePrueba() da HOME, repos y git sin la máquina; una prueba nueva que cambia HOME a mano frena antes del commit (scripts/lib/test-house-rule.js). Las que ya existían están en fixtures/test-house-baseline.json (y, en el repo del equipo, en …baseline.team.json), una lista que sólo puede achicarse. Mira las pruebas de scripts/ y skills/; viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/test-house.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "El freno de antes del commit que mira las tres reglas que antes sólo veía la CI pública (2026-10-15): `| grep -q` con pipefail en un .sh, una prueba que depende de un sha o de una hora, y el conteo del catálogo de reglas si el commit toca agents/ o el catálogo. Mira el índice, con repos de juguete; la lógica es la de los módulos que usan grep-q-pipefail, stable-test-data y rules-catalog. Viaja.",
       "raiz": "arnes",
       "ruta": "tests/check-staged-ci-rules.test.js",
