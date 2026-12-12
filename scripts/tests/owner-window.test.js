@@ -5571,8 +5571,6 @@ test('Windows_RootWithTilde_DeniedBeforeTheBox', (t) => {
 
 // ── la refirma tras traer main y el cambio de control, con el mismo comando ─────────────────────────────────────────────────────────────────
 const T700_CMD = `bash ${CONTROLES} approve --root /r --base main --out .tycon/control-changes/ --for-session ses-a`;
-const T700_ARGV = [CONTROLES, 'approve', '--root', '/r', '--base', 'main', '--out', '.tycon/control-changes/', '--for-session', 'ses-a'];
-const T700_OTHER = `bash ${CONTROLES} approve --root /r --base otra --out .tycon/control-changes/ --for-session ses-a`;
 const T700_WIN = `node ${path.join(RAIZ, 'scripts', 'ci', 'run-base-controls-window.js')} approve --root /r --base main --out .tycon/control-changes/ --for-session ses-a`;
 const noClassT700 = () => null;
 const refreshT700 = () => ({ clase: 'refresh-after-main', refirma_de: 'h'.repeat(64) });
