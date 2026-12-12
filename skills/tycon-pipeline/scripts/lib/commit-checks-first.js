@@ -88,7 +88,7 @@ function huellaDeLista(env) {
 
 // La versión de los arneses que pueden correr los controles: éste y el que encuentra el gancho (la variable del arnés,
 // si está puesta, o su lugar). De cada uno, su version.json (la copia instalada trae su número y sus commits de origen)
-// y, en un clon, su commit y lo que tiene sin commitear. Null si de alguno no se sabe nada.
+// y, en un clon, su commit y lo que tiene sin commitear. Null si no se sabe nada del de esta pieza.
 function versionDelArnes(env) {
   let otro = null;
   try { otro = require('./harness-path.js').rutaArnesHook({ env }).dir || null; } catch (_) { otro = null; }
@@ -99,24 +99,17 @@ function versionDelArnes(env) {
     try { archivo = fs.readFileSync(path.join(d, 'version.json'), 'utf8'); } catch (_) { archivo = null; }
     const clon = fs.existsSync(path.join(d, '.git'));
     const commit = clon ? gitEn(d, ['rev-parse', 'HEAD']) : null;
-    if (archivo === null && !commit) return null;
+    // sin versión de éste no se sabe qué corre; el otro sin versión (una carpeta armada a mano) cuenta por su ruta
+    if (archivo === null && !commit && d === dirs[0]) return null;
     const sinCommitear = clon ? gitEn(d, ['status', '--porcelain', '--untracked-files=no', '--', 'scripts', 'skills', '.githooks']) : '';
     partes.push(`${d}|${archivo || ''}|${commit || ''}|${sinCommitear === null ? '?' : sha(sinCommitear)}`);
   }
   return sha(partes.join('\n'));
 }
 
-// La lista y el arnés no dependen del repo: se miden una vez por llamada. Si alguno no se lee, se dice una vez por proceso.
-let avisado = false;
-function deLaMaquina(env) {
-  const lista = huellaDeLista(env);
-  const arnes = versionDelArnes(env);
-  if ((lista === null || arnes === null) && !avisado) {
-    avisado = true;
-    process.stderr.write(`ℹ️  commit-checks-first: no pude leer ${lista === null ? 'la lista de términos de la máquina' : 'la versión del arnés'}: los controles del commit corren en cada vuelta, sin el atajo del árbol ya visto.\n`);
-  }
-  return { lista, arnes };
-}
+// La lista y el arnés no dependen del repo: se miden una vez por llamada. Si alguno no se lee no se dice nada: los
+// controles corren en cada vuelta, que es lo que pasaría sin el atajo, y quien llama espera la salida limpia.
+const deLaMaquina = (env) => ({ lista: huellaDeLista(env), arnes: versionDelArnes(env) });
 
 /**
  * Lo que el gancho lee fuera del árbol: `{ base, cabeza, lista, arnes }`, o null si la lista o el arnés no se pudieron
