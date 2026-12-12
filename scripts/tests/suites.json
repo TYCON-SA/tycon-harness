@@ -57,6 +57,18 @@
       "requiere": []
     },
     {
+      "__nota": "el corpus de comandos reales (scripts/tools/command-corpus.js): saca los comandos de consola de registros de sesiones de juguete, con los subagentes, y se niega a escribir adentro de un repo o en una carpeta que se sincroniza. Un segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/command-corpus.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la repetición de un corpus por el freno de hoy y el nuevo (scripts/tools/command-replay.js): los tres grupos, los sin decidir, el plazo y cada forma de tapar un secreto, sin ejecutar ningún comando. Unos segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/command-replay.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el censo de reglas escritas que nada hace cumplir (scripts/tools/unenforced-rules.js): cuenta los «nunca» y «siempre» de las guías y los CLAUDE.md, y ve sólo los controles que existen. Arneses de juguete y una pasada sobre el árbol; un segundo.",
       "raiz": "arnes",
       "ruta": "tests/unenforced-rules.test.js",
