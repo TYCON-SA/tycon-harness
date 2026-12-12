@@ -597,19 +597,23 @@ the coordinator:
 already signed makes the owner sign twice. The control signature is confirmed by comparing the signed content with the
 branch's.
 
-**What a background session asks reaches her.** With the coordinator confirmed and alive, a background session (the
-ones she opens or relaunches) does not ask the owner or open the permission window: the question is sent to her, and the
-signature goes to the list (which is on while there is a coordinator). The question does not go back to the session's
-tab however long it takes: it shows in her notice on each turn for an hour. Why: a background tab's Findings box sat
-open there for almost two hours, and the coordinator only saw «waiting for a permission».
+**What a background session she opened asks reaches her.** With the coordinator confirmed and alive, a background
+session she opened or relaunched does not ask the owner or open the permission window: the question is sent to her, and
+the signature goes to the list (which is on while there is a coordinator). The question does not go back to the
+session's tab however long it takes: it shows in her notice on each turn for an hour. Why: a background tab's Findings
+box sat open there for almost two hours, and the coordinator only saw «waiting for a permission». It is recognized by its
+row in the record of the ones she opened; if Claude Code relaunched it with another process, by the time its job was
+created. If that record cannot be read, the question goes to her anyway.
 
-**A session the owner opened asks and signs in its own tab.** A session the owner opened themselves (VS Code or the
-terminal) asks there, with the box and the question printed, even with the coordinator alive, also when that tab skips
+**A session the owner opened asks and signs in its own tab.** A session the owner opened themselves (VS Code, the
+terminal or a background job of their own, for example from another project) asks there, with the box and the question printed, even with the coordinator alive, also when that tab skips
 permissions. Its signature does not go to the list. Why: the owner is looking at that tab, and sending the question to
 another one adds a round trip. The exception is the plan approval: it opens the window and also leaves its row, and the
 first click to arrive counts. The coordinator learns of the open box from a
 line on her turn and from the office. With the away mark set, that tab also sends everything to her. What cannot be read
-counts as the owner being present: if the mark cannot be read, the session asks in its own tab.
+counts as the owner being present: if the mark cannot be read, the session asks in its own tab. A background job of the
+owner's asks in its own tab, but its signatures still go to the coordinator's list: the permission window does not
+reliably reach a background session.
 
 **The signatures the profile delegates to the coordinator still go to her**, even when they come from the owner's tab
 (the delegation of `approvals.delegated_machines`, in `guides/owner-signatures.md`). Why: they are routine the owner
