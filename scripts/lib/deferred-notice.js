@@ -46,10 +46,9 @@ const LOCK_STALE_MS = 3 * 60 * 1000;
 const RUN_TIMEOUT_MS = 2 * 60 * 1000;
 const HEALTH_SESSION = 'tycon-harness-health';
 
+/** La carpeta de los textos guardados, en la carpeta del estado (la sabe tycon-home.js; sin ella, tira y el aviso corre en línea). */
 function folderOf(home) {
-  let dir;
-  try { dir = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')).stateDir(home); } catch (_) { dir = path.join(home, '.tycon', 'state'); }
-  return path.join(dir, 'deferred-notices');
+  return path.join(require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')).stateDir(home), 'deferred-notices');
 }
 
 function nowOf(env) {
