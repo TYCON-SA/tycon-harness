@@ -46,6 +46,14 @@ function casaNueva(t) {
   const activos = path.join(casa, '.claude', '.tycon-pipeline', 'active');
   fs.mkdirSync(activos, { recursive: true });
   fs.writeFileSync(path.join(activos, 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: '/r/specs/story-9.99.md' }));
+  // la carpeta de trabajo de la sesión destino, en su transcripción: sin ella el riesgo de un camino corto pedido para
+  // ella no se mide y lo abre una persona (T-901)
+  const trabajo = path.join(casa, 'trabajo');
+  // la misma carpeta de proyecto que usan las pruebas que escriben la conversación: una sola transcripción por sesión
+  const conv = path.join(casa, '.claude', 'projects', '-r');
+  fs.mkdirSync(trabajo, { recursive: true });
+  fs.mkdirSync(conv, { recursive: true });
+  fs.writeFileSync(path.join(conv, 'ses-a.jsonl'), `${JSON.stringify({ type: 'user', cwd: trabajo, message: { role: 'user', content: 'x' } })}\n`);
   return casa;
 }
 
@@ -2753,6 +2761,20 @@ test('Adhoc_DentroDelCupo_SigueDelegando', (t) => {
   const casa = casaNueva(t);
   const r = pedirConDelegacion(casa, `node ${MARKER} adhoc set '{"reason":"arreglo del sp","allowedFiles":["src/sp.js"],"maxFiles":5}' --for-session ses-a`);
   assert.deepStrictEqual([r.decision, r.via], ['allow', 'delegacion'], r.texto);
+});
+
+// 🔴 Falla con: un camino corto pedido para una sesión cuya carpeta no se conoce (sin transcripción), delegado o hecho y
+// avisado sin medir si su lista es de riesgo alto (T-901): sin la carpeta lo abre una persona, por las dos vías.
+test('Adhoc_SesionPedidaSinCarpeta_LoAbreUnaPersona (T-901)', (t) => {
+  const casa = casaNueva(t);
+  fs.writeFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'active', 'ses-b.json'), JSON.stringify({ sessionId: 'ses-b', storyId: '9.99', storyPath: '/r/specs/story-9.99.md' }));
+  const cmd = `node ${MARKER} adhoc set '{"reason":"arreglo del sp","allowedFiles":["src/sp.js"],"maxFiles":3}' --for-session ses-b`;
+  const d = pedirConDelegacion(casa, cmd);
+  assert.notStrictEqual(d.via, 'delegacion', d.texto);
+  assert.match(d.texto, /sin la carpeta del pedido/);
+  const p = pedir(casa, cmd, { evento: { ...DE_LA_COORD, permission_mode: 'bypassPermissions' } });
+  assert.notStrictEqual(p.via, 'avisado', p.texto);
+  assert.match(p.texto, /sin la carpeta del pedido/);
 });
 
 test('Adhoc_ClickConElCuadroDelFreno_DejaElCupoPedido', (t) => {

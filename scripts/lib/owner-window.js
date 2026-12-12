@@ -2263,13 +2263,13 @@ function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cw
   // la lista: su código cuenta como el cupo pedido, y el motivo con varios temas o vago no se abre sin una persona
   const codigo = Array.isArray(pedido.allowedFiles) ? pedido.allowedFiles.filter((f) => typeof f === 'string' && L.esCodigoRel(f, { cwd })).length : 0;
   if (codigo > tope) return `la lista nombra ${codigo} archivos de código y sin una persona se abren hasta ${tope}`;
-  // una ruta de riesgo alto en la lista: sin una persona no se abre (con la carpeta del pedido; sin ella, lo dice el guion)
-  if (cwd) {
-    const n = L.normalizar(pedido.allowedFiles, { cwd });
-    if (!n || !n.lista) return sinMedir(`no pude normalizar la lista${n && n.problema ? `: ${n.problema}` : ''}`);
-    const riesgo = L.riesgoDeLaLista(n.lista);
-    if (riesgo) return `la lista nombra una ruta de ${L.textoDelRiesgo(riesgo, { cwd })}: un camino corto de riesgo alto lo abre una persona`;
-  }
+  // una ruta de riesgo alto en la lista: sin una persona no se abre. Sin la carpeta del pedido (una sesión pedida cuya
+  // carpeta no se sabe) el riesgo no se midió, y en el freno no hay otra red: lo abre una persona
+  if (!cwd) return sinMedir('sin la carpeta del pedido no sé de qué repo es la lista');
+  const n = L.normalizar(pedido.allowedFiles, { cwd });
+  if (!n || !n.lista) return sinMedir(`no pude normalizar la lista${n && n.problema ? `: ${n.problema}` : ''}`);
+  const riesgo = L.riesgoDeLaLista(n.lista);
+  if (riesgo) return `la lista nombra una ruta de ${L.textoDelRiesgo(riesgo, { cwd })}: un camino corto de riesgo alto lo abre una persona`;
   return L.sinUnaPersona({ reason: pedido.reason });
 }
 
