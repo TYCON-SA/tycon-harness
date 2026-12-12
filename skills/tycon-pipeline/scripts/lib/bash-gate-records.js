@@ -814,45 +814,8 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
         const t = [delante, carpeta ? `cd ${citarParaElShell(carpeta)}` : '', r].filter(Boolean).join('\n');
         return historiasPorConsola(t, cwd, extractWriteTargets(t, { keep: () => true }), sesion, [], hondo + 1, instalados);
       };
-      const [principal, ...anidados] = comandosAnidados(g.texto);
-      // la carpeta de cada renglón: la del comando hasta un `cd` del guion; null si el `cd` no se resuelve. Un `( … )` y
-      // el cuerpo de una función la dejan como estaba al cerrar: la función corre cuando la llaman, no donde se escribe
-      let carpeta = cwd;
-      const pila = [];
-      let funcion = null;
-      let esperaLlave = false;
-      for (const r of tramos(principal)) {
-        let s = r.trim();
-        if (!funcion && esperaLlave && s.startsWith('{')) funcion = { carpeta, hondo: 0 };
-        esperaLlave = false;
-        const cabeza = funcion ? null : SH_TEST.CABEZA_DE_FUNCION.exec(s);
-        if (cabeza) {
-          if (!/\{\s*$/.test(cabeza[0])) { esperaLlave = true; continue; }
-          funcion = { carpeta, hondo: 0 };
-        }
-        if (funcion) {
-          funcion.hondo += SH_TEST.saldoDeLlaves(s);
-          if (cabeza) s = s.slice(cabeza[0].length).trim();
-        }
-        s = s.replace(/^(?:(?:do|then|else|\{)\s+)+/, '');
-        if (s.startsWith('(')) pila.push(carpeta);
-        // la salida del `cd` a otro lado (`cd d >/dev/null`) no cambia a dónde va
-        const sinSalida = s.replace(/\s+(?:\d*>>?|&>>?)\s*(?:&\d|[^\s;&|()]+)/g, '');
-        const cd = /^\(?\s*(?:builtin\s+)?(?:cd|pushd)\s+(?:-[LPe@]+\s+)*(?:--\s+)?(['"]?)([^\s'"$`~;&|()\\]+)\1\s*\)?$/.exec(sinSalida);
-        if (cd) carpeta = carpeta === null ? null : resolveTarget(cd[2], carpeta, process.platform, { homeVariable: true });
-        else if (/^\(?\s*(?:builtin\s+)?(?:cd|pushd|popd)\b/.test(s)) carpeta = null;
-        else if (escribe(r)) {
-          const otra = carpeta !== null && carpeta !== cwd;
-          if (nombra(r) || (otra && /\.md\b/i.test(r))) {
-            const h = mirar(r, otra ? carpeta : null);
-            if (h.length) return h;
-          }
-        }
-        if (/\)\s*$/.test(s) && pila.length) carpeta = pila.pop();
-        if (funcion && funcion.hondo <= 0) { carpeta = funcion.carpeta; funcion = null; }
-      }
-      for (const r of anidados.flatMap((sub) => tramos(sub)).filter((t) => nombra(t) && escribe(t))) {
-        const h = mirar(r, null);
+      for (const { renglon, carpeta } of SH_TEST.renglonesQueEscriben(g.texto, cwd, { escribe, nombra })) {
+        const h = mirar(renglon, carpeta);
         if (h.length) return h;
       }
     }

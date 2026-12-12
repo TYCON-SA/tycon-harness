@@ -14,6 +14,7 @@ const path = require('path');
 const { igualAMainDelArbolPropio, palabras } = require('./bash-gate-words.js');
 const { comandosAnidados, guionesDeShellEnDisco, tuberiasDelRenglon } = require('./bash-gate-commands.js');
 const { tramos } = require('./bash-gate-targets.js');
+const { resolveTarget } = require('./bash-gate-expansions.js');
 
 // una prueba de shell, por su nombre (`x.test.sh`): la que tiene los bytes de main no se lee renglón por renglón
 const PRUEBA_DE_SHELL = /\.test\.sh$/i;
@@ -231,6 +232,53 @@ function conPalabrasDeLosFor(texto) {
   return out;
 }
 
+/**
+ * Los renglones de un guion de shell que escriben y nombran una historia, con la carpeta desde donde corren:
+ * [{ renglon, carpeta }], `carpeta` null si es la del comando. Después de un `cd` del guion a una carpeta escrita, el
+ * renglón corre desde ahí, y cuenta también si escribe un `.md` que no nombra una historia. Un `( … )` y el cuerpo de
+ * una función dejan la carpeta como estaba al cerrar: la función corre cuando la llaman, no donde se escribe. Después
+ * de un `cd` que no se resuelve, desde la del comando. Los de un `$( … )`, desde la del comando.
+ */
+function renglonesQueEscriben(texto, cwd, { escribe, nombra }) {
+  const out = [];
+  const [principal, ...anidados] = comandosAnidados(texto);
+  // la carpeta de cada renglón: la del comando hasta un `cd` del guion; null si el `cd` no se resuelve. Un `( … )` y
+  // el cuerpo de una función la dejan como estaba al cerrar: la función corre cuando la llaman, no donde se escribe
+  let carpeta = cwd;
+  const pila = [];
+  let funcion = null;
+  let esperaLlave = false;
+  for (const r of tramos(principal)) {
+    let s = r.trim();
+    if (!funcion && esperaLlave && s.startsWith('{')) funcion = { carpeta, hondo: 0 };
+    esperaLlave = false;
+    const cabeza = funcion ? null : CABEZA_DE_FUNCION.exec(s);
+    if (cabeza) {
+      if (!/\{\s*$/.test(cabeza[0])) { esperaLlave = true; continue; }
+      funcion = { carpeta, hondo: 0 };
+    }
+    if (funcion) {
+      funcion.hondo += saldoDeLlaves(s);
+      if (cabeza) s = s.slice(cabeza[0].length).trim();
+    }
+    s = s.replace(/^(?:(?:do|then|else|\{)\s+)+/, '');
+    if (s.startsWith('(')) pila.push(carpeta);
+    // la salida del `cd` a otro lado (`cd d >/dev/null`) no cambia a dónde va
+    const sinSalida = s.replace(/\s+(?:\d*>>?|&>>?)\s*(?:&\d|[^\s;&|()]+)/g, '');
+    const cd = /^\(?\s*(?:builtin\s+)?(?:cd|pushd)\s+(?:-[LPe@]+\s+)*(?:--\s+)?(['"]?)([^\s'"$`~;&|()\\]+)\1\s*\)?$/.exec(sinSalida);
+    if (cd) carpeta = carpeta === null ? null : resolveTarget(cd[2], carpeta, process.platform, { homeVariable: true });
+    else if (/^\(?\s*(?:builtin\s+)?(?:cd|pushd|popd)\b/.test(s)) carpeta = null;
+    else if (escribe(r)) {
+      const otra = carpeta !== null && carpeta !== cwd;
+      if (nombra(r) || (otra && /\.md\b/i.test(r))) out.push({ renglon: r, carpeta: otra ? carpeta : null });
+    }
+    if (/\)\s*$/.test(s) && pila.length) carpeta = pila.pop();
+    if (funcion && funcion.hondo <= 0) { carpeta = funcion.carpeta; funcion = null; }
+  }
+  for (const r of anidados.flatMap((sub) => tramos(sub))) if (nombra(r) && escribe(r)) out.push({ renglon: r, carpeta: null });
+  return out;
+}
+
 // el renglón que puede lanzar un guion de Node, Python, Perl o Ruby: por el intérprete o por la extensión
 const LANZA_GUION = /(?:^|[\s;&|(`$/])(?:node|nodejs|python[0-9.]*|perl|ruby|bun|deno|tsx|ts-node)(?=[\s;&|)`]|$)|\.(?:[cm]?[jt]s|py|rb|pl)\b/;
 
@@ -243,4 +291,4 @@ function renglonesQueLanzan(guiones) {
   return [...new Set(guiones.filter((g) => !g.grande).flatMap((g) => comandosAnidados(g.texto).flatMap((sub) => tramos(sub))).filter((t) => LANZA_GUION.test(t)))];
 }
 
-module.exports = { PRUEBA_DE_SHELL, pruebasQueSoloCorre, pruebaRevisadaDe, guionesDeShellQueCorre, renglonesQueLanzan, conArgumentos, conPalabrasDeLosFor, CABEZA_DE_FUNCION, saldoDeLlaves };
+module.exports = { PRUEBA_DE_SHELL, pruebasQueSoloCorre, pruebaRevisadaDe, guionesDeShellQueCorre, renglonesQueLanzan, conArgumentos, conPalabrasDeLosFor, renglonesQueEscriben };
