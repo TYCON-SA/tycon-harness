@@ -146,10 +146,14 @@ const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path
 const INFORMES_DE_LA_GUIA = ['pasos', 'legibilidad', 'legibilidad-ui'];
 const esArchivoComun = (modo) => modo === '100644' || modo === '100755';
 const INFORME_DE_LA_GUIA = /^(.+)-(pasos|legibilidad|legibilidad-ui)\.md$/;
-// `abs` relativa a la raíz real del repo, con `/`, o null si queda afuera. Resuelve la carpeta, no el archivo: un archivo
-// que no existe todavía no se resuelve, y en macOS /var es /private/var
+// `abs` relativa a la raíz real del repo, con `/`, o null si queda afuera. Resuelve la carpeta más cercana que existe y
+// le suma lo que falta: un archivo o una carpeta qa que no existen todavía no se resuelven, y con el repo nombrado por un
+// enlace (en macOS /var es /private/var) quedaban afuera (T-909)
 function relEnElRepo(raiz, abs) {
-  const r = path.relative(raiz, path.join(real(path.dirname(abs)), path.basename(abs)));
+  let dir = path.dirname(abs);
+  const resto = [path.basename(abs)];
+  while (!fs.existsSync(dir) && path.dirname(dir) !== dir) { resto.unshift(path.basename(dir)); dir = path.dirname(dir); }
+  const r = path.relative(raiz, path.join(real(dir), ...resto));
   return !r || r.startsWith('..') || path.isAbsolute(r) ? null : r.split(path.sep).join('/');
 }
 // ¿El archivo declara ser una historia (un encabezado con `story:`)? Del disco. Uno que no se puede leer no lo es: la
