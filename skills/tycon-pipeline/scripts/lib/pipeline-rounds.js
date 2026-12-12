@@ -831,6 +831,11 @@ function cmdSmartReloop(cmd, args) {
     return;
   }
   if (congelada.aviso) process.stderr.write(`⚠️  pipeline.js smart-reloop: ${congelada.aviso}.\n`);
+  // la vuelta cuenta como servida recién congelada: un control que frenó antes no gasta la vuelta ni su firma. La vuelta
+  // sin código y sin revisores que lanzar no gasta la del tope (T-775). El validador de stories se decide después y sólo
+  // puede salir del set: una vuelta sin código que se queda sin él cuenta igual, del lado seguro
+  const sinAnotar = anotarVueltaServida({ sinRevisores: !(result.rerun || []).length && result.no_code_delta === true });
+  if (sinAnotar) { process.stderr.write(sinAnotar); process.exitCode = 2; return; }
   result.frozen = congelada.repos;
   // una vuelta sin revisores no deja foto: no hay ronda que mirar
   if ((result.rerun || []).length) fotoAlLanzar(args.iter, horaDelSello);
@@ -857,11 +862,6 @@ function cmdSmartReloop(cmd, args) {
     }
     for (const r of Object.keys(result.reviewer_models)) if (!(result.rerun || []).includes(r)) delete result.reviewer_models[r];
   }
-  // la vuelta cuenta como servida recién congelada: un control que frenó antes no gasta la vuelta ni su firma. La vuelta
-  // sin código, que no lanza revisores, no gasta la del tope (T-775); una con código que quedó sin revisores (el validador
-  // salió del set) sí cuenta, para que repetirla no esquive el tope ni la nota de repensar
-  const sinAnotar = anotarVueltaServida({ sinRevisores: !(result.rerun || []).length && result.no_code_delta === true });
-  if (sinAnotar) { process.stderr.write(sinAnotar); process.exitCode = 2; return; }
   decirModelos(result, conModelos.orgModels, avisosModelos);
   // con modo de trabajo, lo que se le da a cada revisor que vuelve queda en la carpeta de la ejecución
   anotarLanzamientos(conModelos.modo, filasDeRevisores(result, conModelos.modo, result.rerun || []));
