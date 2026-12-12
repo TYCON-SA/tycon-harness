@@ -2242,7 +2242,14 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos) {
     const porTuberia = k > 0 && segs[k - 1].sep === '|';
     // lo que imprime la etapa de antes, o «no se sabe» (`curl … | bash`): nunca «nada»
     const entrada = porTuberia ? (anterior && anterior.imprime) || { texto: null } : null;
+    const trasCd = est.trasCdQuePuedeFallar;
     const r = leerSegmento(segs[k], { via, hondo, est, cuerpos, entrada, previo: k ? segs[k - 1].sep : '', hayGrupo, porTuberia });
+    if (trasCd && trasCd === est.trasCdQuePuedeFallar) {
+      // lo que corrió fue el `||` de un `cd`: si salió del shell, el resto corre en la carpeta nueva; si no, dudosa
+      const ultimo = est.comandos[est.comandos.length - 1];
+      est.carpeta = ultimo && (ultimo.programa === 'exit' || ultimo.programa === 'return') ? trasCd.nueva : null;
+      est.trasCdQuePuedeFallar = null;
+    }
     // el cuerpo que la etapa de antes pasó por la tubería es texto, salvo que esta etapa lo corra
     if (anterior && anterior.pendientes.length && !(porTuberia && r.corrioLaEntrada)) est.textos.push(...anterior.pendientes);
     anterior = r;
@@ -2534,9 +2541,15 @@ function clasificar(palabras0, crudas0, ctx) {
     // en segundo plano o en una tubería corre en otro shell: no le cambia la carpeta a lo que sigue
     if (ctx.sep === '&' || ctx.sep === '|' || ctx.previo === '|') return null;
     const destino = w.slice(1).find((x) => x === null || !/^-/.test(x));
-    if (ctx.hayGrupo || prog === 'popd' || destino === null || w.slice(1).includes('-')) est.carpeta = null;
-    else if (destino === undefined) est.carpeta = est.home;
-    else est.carpeta = rutaCanonica(destino, est.carpeta, est.home);
+    let nueva;
+    if (ctx.hayGrupo || prog === 'popd' || destino === null || w.slice(1).includes('-')) nueva = null;
+    else if (destino === undefined) nueva = est.home;
+    else nueva = rutaCanonica(destino, est.carpeta, est.home);
+    // un `cd` puede fallar: con `&&` lo que sigue corre en la nueva; con `||`, lo que sigue corre sólo si falló (en la de
+    // antes) y después queda dudosa, salvo que eso sea un `exit` o un `return`; con `;` o al final de un renglón, dudosa
+    if (ctx.sep === '&&' || nueva === null) est.carpeta = nueva;
+    else if (ctx.sep === '||') est.trasCdQuePuedeFallar = { nueva };
+    else est.carpeta = null;
     return null;
   }
   // lo que imprime: echo y printf (es texto, no corre), y cat (lo que recibe o los archivos que lee)
