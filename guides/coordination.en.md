@@ -453,7 +453,10 @@ The harness controls this, not anyone's memory:
   name: a gate that asks for it gets the «wait» with the reservation's name. With a large run going it does not reserve
   (it exits 77 and says who holds it). Nor with a reservation of another session, live or expired without release: it
   exits 77 and says whose it is, what for and until when; it is overwritten only with `--replace`, and the message says
-  whom to tell. On 8/12 the coordinator reserved over another session's reservation without noticing. One with the same
+  whom to tell. On 8/12 the coordinator reserved over another session's reservation without noticing. There is a single
+  reservation, because one pass runs at a time. The second place of the turn, given with free memory, is only for large
+  test runs: it does not serve for a second pass nor for reserving twice. On 12/12 the coordinator believed the memory allowed reserving for two sessions
+  (T-975). One with the same
   owner (and the coordinator's own, without `--to`) changes as always, and one of a closed session is replaced saying
   so. `heavy-turn.js release --reserve` frees it; it expires after 90 minutes (a round of
   reviewers or a pass; the three hours are a suite's) and, if both the session that set it and the session it is for
