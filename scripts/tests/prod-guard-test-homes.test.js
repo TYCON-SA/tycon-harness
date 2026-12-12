@@ -152,6 +152,32 @@ test('LaboratorioDelPase_FueraDeLaCarpeta_SigueFrenando @fix-T-882 — sin marca
   ]) assert.ok(decide(m, cmd).frena, `frena: ${cmd}`);
 });
 
+// 🔴 Lo que confirmó el pase de T-882: el mismo comando cambia una carpeta del camino por un enlace (`rm`/`mv` y `ln`), un
+// enlace más arriba en el camino lleva a la casa, y un remoto escrito con mayúscula o traído por `[include]`
+test('PaseT882_EnlaceEnElMismoComando_EnlaceArriba_Remotos_Frenan @fix-T-882', (t) => {
+  const m = mundo(t);
+  const lab = laboratorio(t);
+  const cat = path.join(lab, 'repo', T, CAT);
+  const casaCat = path.join(m.lab, 'casa-de-prueba', T, CAT);
+  for (const cmd of [
+    `rm -r ${path.join(lab, 'repo')} && ln -s ${m.repo} ${path.join(lab, 'repo')} && printf '{}' > ${cat}`,
+    `mv ${path.join(lab, 'repo')} ${path.join(lab, 'r0')}; ln -sfn ${m.repo} ${path.join(lab, 'repo')}; printf '{}' > ${cat}`,
+    `rm -r ${path.join(m.lab, 'casa-de-prueba')} && ln -s ${m.repo} ${path.join(m.lab, 'casa-de-prueba')} && cp README.md ${casaCat}`,
+  ]) assert.ok(decide(m, cmd).frena, `frena: ${cmd}`);
+  // un enlace ya hecho en la carpeta temporal hacia arriba de la casa: la ruta real de la dueña es la casa
+  fs.symlinkSync(m.raiz, path.join(m.lab, 'arriba'));
+  assert.ok(decide(m, `cp README.md ${path.join(m.lab, 'arriba', 'casa', T, CAT)}`).frena, 'frena: por el enlace, es la casa');
+  // los remotos: la sección con mayúscula, o traída por un include
+  for (const extra of ['[Remote "o"]\n\turl = https://example.invalid/x.git\n', '[include]\n\tpath = /otro/config\n']) {
+    const otro = laboratorio(t);
+    fs.appendFileSync(path.join(otro, 'repo', '.git', 'config'), extra);
+    assert.ok(decide(m, `cp README.md ${path.join(otro, 'repo', T, CAT)}`).frena, `frena con ${extra.split('\n')[0]}`);
+  }
+  // lo de siempre sigue pasando: crear la carpeta y escribir, en el laboratorio y en la casa de prueba
+  assert.ok(!decide(m, `mkdir -p ${path.join(lab, 'repo', T)} && printf '{}' > ${cat}`).frena, 'pasa: mkdir y escribir');
+  assert.ok(!decide(m, `cp README.md ${casaCat}`).frena, 'pasa: la casa de prueba');
+});
+
 // la casa de prueba tampoco acepta `..` (con un enlace delante, el shell escribe fuera de ella) ni una carpeta dueña que el
 // mismo comando crea (puede ser un enlace a un repo)
 test('CasaDePrueba_PuntoPuntoOEnlaceNuevo_Frena @fix-T-882', (t) => {

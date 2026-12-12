@@ -2971,7 +2971,14 @@ function escrituraProtegida(cmd, payload) {
    */
   const RAICES_TEMPORALES = ['/tmp/', '/private/tmp/', '/var/folders/', '/private/var/folders/'];
   const casas = [home, (() => { try { return fs.realpathSync(home); } catch { return null; } })()].filter(Boolean);
+  // Un comando que además crea enlaces, mueve o borra puede cambiar una carpeta del camino por un enlace a un repo o a la
+  // casa después de que el freno la miró (`rm -r lab/repo && ln -s <repo> lab/repo && cp … lab/repo/.tycon/…`): con
+  // uno así, ni la casa de prueba ni el laboratorio cuentan, y el nombre se juzga como en cualquier otro lado.
+  // `cp` con cualquier opción también: `-R` o `-a` copian un enlace como enlace
+  const CAMBIA_CARPETAS = /(?:^|[\s;&|(`{!])(?:[^\s/]*\/)*(?:g?ln|g?mv|g?rm|rmdir|unlink|rsync|install|ditto|g?cp\s+-)(?=\s|$|[;&|)-])/;
+  const cambiaCarpetas = CAMBIA_CARPETAS.test(String(cmd));
   const enCasaDePrueba = (p, cwd) => {
+    if (cambiaCarpetas) return false;
     // `a/../b` se normaliza como texto antes de mirar, y con un enlace en `a` el shell escribe en otro lado
     if (/(^|\/)\.\.(\/|$)/.test(String(p))) return false;
     const i = partir(conHome(p), cwd);
@@ -2987,7 +2994,13 @@ function escrituraProtegida(cmd, payload) {
     const duenia = comps.slice(0, k).join('/');
     // la carpeta dueña ya existe y no es un enlace: una que el mismo comando crea podría ser un enlace a un repo
     try { const st = fs.lstatSync(duenia); if (!st.isDirectory() || st.isSymbolicLink()) return false; } catch { return false; }
-    try { fs.lstatSync(path.join(duenia, '.git')); return false; } catch (e) { return e && e.code === 'ENOENT'; }
+    // y su ruta real también es de prueba: un enlace más arriba en el camino (en la carpeta temporal, hacia la casa o un
+    // repo) la llevaría a otro lado
+    let real;
+    try { real = fs.realpathSync(duenia); } catch { return false; }
+    if (!RAICES_TEMPORALES.some((r) => `${real}/`.startsWith(r))) return false;
+    if (casas.some((h) => real === h || real.startsWith(`${h}/`))) return false;
+    try { fs.lstatSync(path.join(real, '.git')); return false; } catch (e) { return e && e.code === 'ENOENT'; }
   };
   /**
    * ¿El nombre cae dentro del laboratorio de un cazador del pase (`hunter-lab.js new`)? Ahí arma su repo de prueba con
@@ -2996,8 +3009,8 @@ function escrituraProtegida(cmd, payload) {
    * `tycon-lab.<id>` hija directa de la carpeta de los laboratorios (`/tmp` donde existe, si no la temporal del sistema,
    * como `hunter-lab.js raizDeLaboratorios`), que es una carpeta propia (no un enlace) con la marca del laboratorio, sin
    * `..` en lo escrito, con todas las carpetas del camino ya hechas y sin enlaces, y con un `repo/` sin remotos. Fuera de
-   * esa carpeta, el catálogo sigue frenado. Lo que no cubre: un enlace que el mismo comando pone en lugar de una carpeta
-   * del camino después de que el freno la miró.
+   * esa carpeta, el catálogo sigue frenado. Un comando que además crea enlaces, mueve o borra no cuenta
+   * (`CAMBIA_CARPETAS`): el cazador hace eso en un comando aparte.
    */
   const MARCA_DEL_LABORATORIO = '.tycon-lab.json';
   const NOMBRE_DEL_LABORATORIO = /^tycon-lab\.[A-Za-z0-9_-]+$/;
@@ -3005,6 +3018,7 @@ function escrituraProtegida(cmd, payload) {
   const raicesDeLaboratorios = [...new Set([os.tmpdir(), realOnada(os.tmpdir()), ...(process.platform !== 'win32' ? ['/tmp', realOnada('/tmp')] : [])]
     .filter(Boolean).map((r) => sp.sinBarrasFinales(r.replace(/\\/g, '/'))))];
   const enLaboratorioDelPase = (p, cwd) => {
+    if (cambiaCarpetas) return false;
     // `a/../b` se normaliza como texto antes de mirar, y con un enlace en `a` el shell escribe en otro lado
     if (/(^|\/)\.\.(\/|$)/.test(String(p))) return false;
     const i = partir(conHome(p), cwd);
@@ -3036,7 +3050,8 @@ function escrituraProtegida(cmd, payload) {
     }
     // el repo del laboratorio no tiene remotos (hunter-lab.js rechaza uno con remoto): un repo de verdad no pasa por acá
     try {
-      if (/^\s*\[remote\b/m.test(fs.readFileSync(path.join(lab, 'repo', '.git', 'config'), 'utf8'))) return false;
+      // las secciones de git no distinguen mayúsculas, y un `[include]` puede traer un remoto de otro archivo
+      if (/^\s*\[\s*(?:remote|include|includeif)\b/im.test(fs.readFileSync(path.join(lab, 'repo', '.git', 'config'), 'utf8'))) return false;
     } catch (e) { if (!(e && e.code === 'ENOENT')) return false; }
     return true;
   };
