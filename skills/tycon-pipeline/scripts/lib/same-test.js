@@ -15,6 +15,12 @@
  *
  * `--from` y `--to` son los guiones que nombra el aviso (los primeros 12 caracteres alcanzan; `none` es «sin guion
  * registrado»).
+ *
+ * LÍMITE HONESTO. Esto apaga un aviso, no un portón: la decisión no cambia ningún veredicto ni la huella de la matriz,
+ * y por eso no es una firma del dueño. No hay sello: un agente puede escribir el archivo con su editor, o correr el
+ * comando con el id de sesión de la coordinadora en la variable, y el aviso se apaga igual. Lo que queda es el archivo
+ * en el repo, con quién dice que lo anotó y su motivo, a la vista en el pedido. En Windows, sin coordinadora viva, el dev
+ * no tiene cómo confirmarlo desde su terminal: el comando no abre la ventana de la firma.
  */
 const fs = require('fs');
 const path = require('path');
