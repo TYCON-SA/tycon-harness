@@ -104,7 +104,8 @@ function esPase(toolName, toolInput) {
  * La decisión, pura: `{ status, message }`. `status`: `fuera` (no se mira), `con-turno`, `aviso` o `freno`. `d` trae lo
  * que se lee de la máquina: `coordinadora()` (el id de la designada y viva, o null), `tieneCorrida(sid)`, `arranca()`
  * (el «arrancá» vigente, `{ to }`, o null), `reserva()` (`{ what, to, toSession }` vigente, o null), `extras()` (los pases
- * extra vigentes, `[{ to, toSession }]`), `memoria()` (`{ pct }`), `pisoDeEspera()` (el % debajo del cual el extra
+ * extra vigentes, `[{ to, toSession }]`), `otrosPases(sid)` (si otro pase o reserva de pase ocupa la máquina),
+ * `memoria()` (`{ pct }`), `pisoDeEspera()` (el % debajo del cual el extra
  * espera), `corriendo()` (textos
  * de las ejecuciones grandes), `propias(sid)` (las de esa sesión) y `pases()` (textos de los pases en vuelo de otras
  * sesiones).
@@ -142,6 +143,8 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
         + (modo === 'block' ? '' : ' Hoy sólo se avisa.');
       return { status: modo === 'block' ? 'freno' : 'aviso', message };
     }
+    // sin otro pase ni reserva de pase en la máquina, el extra no hace falta: lanza como primer pase, sin mirar la memoria
+    if (d.otrosPases && !d.otrosPases(sid)) return { status: 'con-turno', message: null };
     let mem = null;
     try { mem = d.memoria ? d.memoria() : null; } catch { mem = null; }
     const piso = d.pisoDeEspera ? d.pisoDeEspera() : HT.PASS_WAIT_FREE_PCT;
@@ -197,6 +200,7 @@ function lectores(home, now) {
     reserva: () => turno().reserve,
     extras: () => turno().extras,
     memoria: () => HT.freeMemory(),
+    otrosPases: (sid) => [...HT.passesInUse({ home, now }).sids].some((k) => k !== sid),
     pisoDeEspera: () => HT.passWaitFloor({ home }),
     corriendo: () => HT.holders({ home, now }).map((h) => HT.describe(h)),
     propias: (sid) => HT.holders({ home, now }).filter((h) => h.sid === sid).map((h) => HT.describe(h)),

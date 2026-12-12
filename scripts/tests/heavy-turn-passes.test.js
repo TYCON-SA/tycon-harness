@@ -385,3 +385,12 @@ test('HTP16 PipelineTurn_ExtraAlone_LaunchesAsFirst @T-977 — si el otro pase y
   const t = C.adversarialTurn({ home: m.home, arnes: m.arnes, env: { TYCON_SUITE_TURN: '1' }, sessionId: 's-otra', readMemory: memory(25) });
   assert.ok(!t || !t.waiting_turn, t && t.turn);
 });
+
+// 🔴 mutación: el gancho mira la memoria del extra sin ningún otro pase en la máquina (la sesión ágil esperaría por nada).
+test('HTP17 AgileHook_ExtraAlone_LaunchesAsFirst @T-977 — si el otro pase ya terminó, el pase ágil con extra no espera por memoria', () => {
+  const m = toy();
+  reservePassFor(m, 's-uma');
+  assert.strictEqual(extraTo(m, 's-otra').ok, true);
+  HT.releaseReserve({ home: m.home, arnes: m.arnes, env: coordEnv });
+  assert.strictEqual(hook(m, 's-otra', 25).status, 'con-turno');
+});
