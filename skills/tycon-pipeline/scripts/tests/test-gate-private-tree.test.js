@@ -1238,3 +1238,42 @@ test('T23 PrivateGate_NewCase_BaseUnreadable_Blocks @story-8.279 @ac-35 — sin 
   assert.equal(viejo.status, 1, viejo.stderr);
   assert.match(viejo.stderr, /mezcla dos repos/, viejo.stderr);
 });
+
+test('Arbol_PrivadoSoloPapeles_SeAcotaDesdeLaBifurcacion — la historia del privado sólo trae documentos commiteados antes de la base: lo tocado se sabe y el público se acota con su base propia (T-795)', () => {
+  // 🔴 rojo si: el privado con la historia commiteada antes de la base del marcador queda en «no se sabe» y arrastra al
+  //    árbol entero a «sin acotar» (salida 7, ninguna suite corre), aunque desde su bifurcación sólo hay documentos.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'arbol-papeles-'));
+  const g = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' } }).trim();
+  const repo = (nombre, archivos) => {
+    const dir = path.join(root, nombre);
+    fs.mkdirSync(dir, { recursive: true });
+    g(dir, 'init', '-q', '-b', 'main');
+    g(dir, 'config', 'user.email', 'lab@example.invalid');
+    g(dir, 'config', 'user.name', 'lab');
+    for (const [rel, txt] of Object.entries(archivos)) { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), txt); }
+    g(dir, 'add', '-A');
+    g(dir, 'commit', '-q', '-m', 'base');
+    g(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    g(dir, 'checkout', '-q', '-b', 'story');
+    return dir;
+  };
+  const priv = repo('Priv', { 'LEAME.md': 'a\n', 'scripts/x.js': 'module.exports = 1;\n' });
+  fs.mkdirSync(path.join(priv, 'specs'), { recursive: true });
+  const story = path.join(priv, 'specs', 's.md');
+  fs.writeFileSync(story, '# historia\n\nfiles_to_modify:\n  - (Pub) src/y.js\n');
+  g(priv, 'add', '-A');
+  g(priv, 'commit', '-q', '-m', 'la historia');
+  const base = g(priv, 'rev-parse', 'HEAD');
+  const pub = repo('Pub', { 'src/y.js': 'module.exports = 1;\n' });
+  fs.writeFileSync(path.join(pub, 'src', 'y.js'), 'module.exports = 2;\n');
+  g(pub, 'commit', '-q', '-am', 'el cambio');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'arbol-papeles-casa-'));
+  const salida = path.join(root, 'touched.json');
+  const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'lib', 'private-tree.js'), 'touched', priv, pub, story, salida],
+    { encoding: 'utf8', env: { ...entorno(home), TYCON_COVERAGE_BASE: base } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const t = JSON.parse(fs.readFileSync(salida, 'utf8'));
+  assert.strictEqual(t.known, true, `desde la bifurcación del privado sólo hay documentos: se sabe (${t.reason})`);
+  assert.deepStrictEqual([...t.files].sort(), ['specs/s.md', 'src/y.js']);
+  assert.ok(t.bases.some((b) => b.repo === priv && b.source === 'bifurcacion'), JSON.stringify(t.bases));
+});

@@ -338,7 +338,28 @@ function touchedIn(repo, story) {
     r = { known: false, files: [], sources: {}, reason: `touched-files falló en ${repo}: ${e.message}` };
   }
   if (sinBase) r.reason = r.reason ? `${sinBase}; ${r.reason}` : sinBase;
+  // Con la base del marcador no se sabe (la rama trae commits antes de ella): desde la bifurcación con main se ven todos
+  // los de la rama, que es más de lo que tocó la corrida, nunca menos. Un repo que sólo trajo documentos se acota igual,
+  // y no arrastra al otro repo del árbol a «sin acotar» (T-795).
+  if (!r.known && ref && source !== 'bifurcacion') {
+    const desde = desdeLaBifurcacion(repo, story, r.reason);
+    if (desde) return desde;
+  }
   return { ...r, base: { repo, ref, source } };
+}
+
+/** Lo tocado en `repo` desde su bifurcación con main, o null si no hay bifurcación o igual no se sabe. */
+function desdeLaBifurcacion(repo, story, motivo) {
+  let b;
+  try { b = require('./coverage-base.js').bifurcacion(repo); } catch (_) { return null; }
+  if (!b || !b.sha) return null;
+  let r;
+  try {
+    r = require('./touched-files.js').touchedFiles({ repo, storyPath: story || '', baseRef: b.sha, baseSource: 'bifurcacion', onlyCommitsBeforeBase: true });
+  } catch (_) { return null; }
+  if (!r.known) return null;
+  return { ...r, reason: `con la base de la corrida no se sabía (${motivo}): se cuenta desde la bifurcación con ${b.rama || 'main'}`,
+    base: { repo, ref: b.sha, source: 'bifurcacion' } };
 }
 
 function touchedBoth(repo, pub, story) {
