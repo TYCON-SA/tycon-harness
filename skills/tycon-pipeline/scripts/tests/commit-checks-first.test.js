@@ -453,3 +453,33 @@ test('T18 OtraSesionMuere_LosControlesVuelvenACorrer @T-870 — el atajo no salt
     assert.match(String(ccf.antesDeRevisar(op).error), /prohibido-de-la-otra\.txt/);
   });
 });
+
+// T19 UnaSolaLectura_ElAtajoYLosControlesDejanAfueraLoMismo
+// 🔴 Falla con: el atajo y los controles leen los marcadores por separado; lo que otra sesión declara entre las dos
+//    lecturas queda anotado como visto sin que los controles lo miren.
+test('T19 UnaSolaLectura_ElAtajoYLosControlesDejanAfueraLoMismo @T-870 — los controles usan lo que leyó el atajo', () => {
+  const so = require(path.join(LIB, 'save-ok.js'));
+  const repo = repoConGanchoDeContenido();
+  fs.writeFileSync(path.join(repo, 'prohibido-de-la-otra.txt'), 'x\n');
+  // en la casa no hay ningún marcador: sólo la primera lectura (la del atajo) ve a la otra sesión
+  const casa = tmp('ccf-home-');
+  const original = so.ajenosDe;
+  let lecturas = 0;
+  so.ajenosDe = (r, o) => (++lecturas === 1 ? { rels: ['prohibido-de-la-otra.txt'], quienes: ['la 9.26 de otra'] } : original(r, o));
+  try {
+    conGitLimpio(() => {
+      const r = ccf.antesDeRevisar({ repos: [repo], stateDir: tmp('ccf-state-'), sid: 's19', env: {}, home: casa });
+      assert.equal(r.ok, true, String(r.error));
+      assert.equal(lecturas, 1);
+    });
+  } finally { so.ajenosDe = original; }
+});
+
+// T20 LaFirmaYElPedido_PasanLaSesionDeLaEjecucion
+// 🔴 Falla con: approve-save o el cierre de «Preparar» sin la sesión de la ejecución: con la firma hecha desde otra
+//    sesión, lo propio sale del entorno de quien firma.
+test('T20 LaFirmaYElPedido_PasanLaSesionDeLaEjecucion @T-870 — approve-save y «Preparar» nombran la sesión de la ejecución', () => {
+  const marker = require('./lib/marker-source.js')(path.join(__dirname, '..'));
+  assert.match(marker, /so\.antesDeFirmar\(\{ via, marker: m, repos, sesion: estado\.SID \|\| null, \.\.\.datos \}\)/);
+  assert.match(marker, /so\.fotoDelPedido\(\{ repos, story: [^}]*, sesion: estado\.SID \|\| null \}\)/);
+});

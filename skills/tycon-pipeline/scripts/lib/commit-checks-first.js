@@ -126,8 +126,9 @@ function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion =
   // el atajo compara el árbol del commit entero, papeleo incluido: el gancho lo mira, y un cambio sólo en la historia
   // tiene que volver a correrlo
   // y sin lo que declara otra sesión viva, como los controles: si esa sesión muere, su parte vuelve a entrar, el árbol
-  // cambia y los controles corren de nuevo
-  const medir = huella || ((r) => so.huella(r, { conPapeleo: true, sinAjenos: so.ajenosDe(r, { sesion: sid, ...(home ? { casa: home } : {}) }).rels }));
+  // cambia y los controles corren de nuevo. Los marcadores se leen una vez por repo: el atajo y los controles dejan
+  // afuera lo mismo, aunque otra sesión declare algo entre medio
+  const medir = huella || ((r, ajenos) => so.huella(r, { conPapeleo: true, sinAjenos: ajenos ? ajenos.rels : [] }));
   const vistos = leer(stateDir, sid);
   const mirados = [];
   const salteados = [];
@@ -140,12 +141,13 @@ function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion =
       continue;
     }
     // sin huella los controles corren igual y no se anota nada: no saber el árbol sólo quita el atajo, nunca el control
-    const h = medir(repo);
+    const ajenos = huella && controles ? null : so.ajenosDe(repo, { sesion: sid, ...(home ? { casa: home } : {}) });
+    const h = medir(repo, ajenos);
     const arbol = h && !h.error && h.arbol ? h.arbol : null;
     if (arbol && vistos[repo] && vistos[repo].arbol === arbol) salteados.push(repo);
     else {
       // lo que otra sesión viva declara suyo no entra (T-870): `sid` es la propia
-      const r = correr({ repos: [repo], para: 'revision', story, ...(volver ? { volver } : {}), ...(sid ? { sesion: sid } : {}), ...(home ? { casa: home } : {}) });
+      const r = correr({ repos: [repo], para: 'revision', story, ...(volver ? { volver } : {}), ...(sid ? { sesion: sid } : {}), ...(home ? { casa: home } : {}), ...(ajenos ? { ajenos } : {}) });
       if (!r || r.codigo !== 0) {
         return { error: `${quien} ${accion}: ${(r && r.motivo) || 'los controles del commit no contestaron'}. Arreglalo antes de revisar: después, el arreglo cambia la huella y vence lo revisado` };
       }

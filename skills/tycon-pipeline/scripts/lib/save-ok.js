@@ -693,9 +693,10 @@ const ultimas = (texto, max = 1200) => {
  * Con 'revision', `volver` reemplaza el «volvé a lanzar» del motivo.
  * Lo que otra sesión viva declara suyo (`ajenosDe`: sus archivos y su historia) queda como en HEAD, en lo que se mira y
  * en las huellas de antes y después; lo dice en una línea. Lo propio y lo de nadie se mira entero (T-870). `sesion` (la
- * propia; por defecto, la del entorno) y `casa` (el HOME de los marcadores) se inyectan en las pruebas.
+ * propia; por defecto, la del entorno) y `casa` (el HOME de los marcadores) se inyectan en las pruebas. `ajenos`: lo que
+ * ya leyó quien llama con `ajenosDe` (con un solo repo), para dejar afuera lo mismo que su atajo.
  */
-function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', story = null, volver: volverPedido = null, sesion = null, casa = os.homedir() }) {
+function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', story = null, volver: volverPedido = null, sesion = null, casa = os.homedir(), ajenos: leidos = null }) {
   const pedido = para === 'pedido';
   // 'revision': antes de lanzar los revisores o el pase (lib/commit-checks-first.js). Mira todo el disco, como la foto
   // del pedido: lo que se revisa es el cambio entero, no lo preparado
@@ -713,7 +714,7 @@ function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', s
     const publico = publicoDeLaHistoria(repo, story);
     const gitDir = git(repo, ['rev-parse', '--absolute-git-dir']);
     if (!gitDir.ok) return no(`no pude correr los controles del commit (${gitDir.err || 'no es un repo de git'})`);
-    const ajenos = ajenosDe(repo, { sesion, casa });
+    const ajenos = leidos && repos.length === 1 && Array.isArray(leidos.rels) ? leidos : ajenosDe(repo, { sesion, casa });
     if (ajenos.rels.length) {
       const muestra = ajenos.rels.slice(0, 6).join(', ') + (ajenos.rels.length > 6 ? `, y ${ajenos.rels.length - 6} más` : '');
       process.stderr.write(`ℹ️  controles del commit (${nombre}): dejo afuera ${ajenos.rels.length === 1 ? 'un archivo' : `${ajenos.rels.length} archivos`} que declara otra sesión viva (${ajenos.quienes.join('; ')}): ${muestra}. Lo suyo lo miran sus controles y la CI de su pedido.\n`);
