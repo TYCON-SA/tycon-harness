@@ -68,7 +68,8 @@
 # · `commits-pr`: `devops invoke --area git --resource pullRequestCommits --route-parameters … pullRequestId=N`
 #   → `commits-pr-N.json` (sin fixture: ninguno, `{count:0,value:[]}`).
 # · `commit`: `devops invoke --area git --resource commits --route-parameters … commitId=C` → `commit-C.json`
-#   (sin fixture sale 1, como un commit que no existe).
+#   (sin fixture sale 1, como un commit que no existe). Con `commit-demora-ms.txt`, cada lectura espera esos
+#   milisegundos antes de contestar: lo que tarda en arrancar cada az de verdad.
 # · `timeline`: `devops invoke --area build --resource timeline --route-parameters project=P buildId=N`
 #   → `timeline-N.json` (sin fixture: `{records:[]}`, como una corrida que no llegó a correr nada).
 #
@@ -513,6 +514,8 @@ switch (paso) {
     break;
   }
   case 'commit': {
+    const demora = Number(leerFix('commit-demora-ms.txt')) || 0;
+    if (demora > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, demora);
     const f = fixJson(`commit-${kv('--route-parameters').commitId}.json`, null);
     if (f) out(f);
     falla(`el commit ${kv('--route-parameters').commitId} no existe`);

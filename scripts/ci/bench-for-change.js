@@ -47,6 +47,7 @@ const PRE_PUSH_SUITES = [
   'scripts/tests/node-floor.test.js',
   'scripts/tests/suites-listed.test.js',
   'scripts/tests/suites-coverage.test.js',
+  'scripts/tests/site-server.test.js',
 ];
 
 /** Carpetas de `scripts/tests/` que el código del banco lee: nada de adentro se saltea. */
