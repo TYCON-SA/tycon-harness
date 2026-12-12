@@ -34,6 +34,8 @@ function corrida(lentes) {
     const d = path.join(run, 'step-05b-probes', `caza-${k}`);
     fs.mkdirSync(d, { recursive: true });
     fs.writeFileSync(path.join(d, 'COMO-SE-CORRIO.txt'), `node probe.js desde el laboratorio de ${k}: corrió el caso límite y dio lo esperado, sin diferencias\n`);
+    // la sonda que corrió el cazador: una lente limpia no cuenta con la nota sola
+    fs.writeFileSync(path.join(d, 'probe.js.txt'), 'assert.deepEqual(recorrer([]), []) // la sonda\n');
   }
   return run;
 }
@@ -103,7 +105,7 @@ test('T5 Cli_Juntar — escribe el resultado y sale 0; con otro sello sale 2 sin
   fs.writeFileSync(rep, JSON.stringify({ lentes: [medida(run, k)], solo_lentes: [k], sellos: SELLOS, base_del_pase: BASE }));
   // la repetición escribió su prueba después del resultado del pase
   const despues = new Date(fs.statSync(previo).mtimeMs + 1000);
-  fs.utimesSync(path.join(run, 'step-05b-probes', `caza-${k}`, 'COMO-SE-CORRIO.txt'), despues, despues);
+  for (const f of ['COMO-SE-CORRIO.txt', 'probe.js.txt']) fs.utimesSync(path.join(run, 'step-05b-probes', `caza-${k}`, f), despues, despues);
   const r = spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(JSON.parse(fs.readFileSync(previo, 'utf8')).medido, true);
@@ -143,7 +145,7 @@ test('T7 Juntar_LaRepetidaNoValeConLaPruebaDelPrimerIntento — la prueba vieja 
   assert.deepEqual(vieja.obj.lentes_sin_medir, [k]);
   assert.match(vieja.obj.lentes.find((l) => l.lens === k).motivo, /primer intento/);
   // la repetición escribe su prueba: ahora vale
-  fs.utimesSync(caza, new Date(escrito + 1000), new Date(escrito + 1000));
+  for (const f of [caza, path.join(path.dirname(caza), 'probe.js.txt')]) fs.utimesSync(f, new Date(escrito + 1000), new Date(escrito + 1000));
   assert.equal(juntarRepeticion(pase(run, [k]), parte, opts).obj.medido, true);
   // por la línea de comandos, la hora sale del archivo del pase
   const previo = path.join(run, 'step-05b-adversarial.json');
