@@ -1514,6 +1514,11 @@ test('CaminoCorto_ConBanderasOIlegible_NoSeDaPorDelegable — @fix-T-852', (t) =
   assert.strictEqual(de(`node ${MARKER} adhoc set '{"reason":"arreglo del combo de clientes","maxFiles":1,"datos":"sin-cambio","allowedFiles":["src/combo/clientes.js"]}'`), null);
   // otro subcomando no es un camino corto: la regla no opina
   assert.strictEqual(OW.pasaDelCupoDelegado(palabras(`node ${MARKER} adhoc get`), 5, repo), null);
+  // 🔴 sin la carpeta del pedido (la sesión pedida sin carpeta conocida) no se midió el riesgo alto: lo abre una persona,
+  // no se delega (T-901)
+  const bueno = [MARKER, 'adhoc', 'set', '{"reason":"arreglo del combo de clientes","maxFiles":1,"datos":"sin-cambio","allowedFiles":["src/auth/login.js"]}'];
+  assert.match(String(OW.pasaDelCupoDelegado(bueno, 5, null)), /no pude leer el camino corto que se pide \(sin la carpeta del pedido/);
+  assert.match(String(OW.pasaDelCupoDelegado(palabras(conBanderas('src/combo/clientes.js')), 5, null)), /lo abre una persona/);
 });
 
 test('Lista_FirmaDelFreno_SeCierraConSignatureDone (T-877) — un renglón de firma sin archivo lo cierra su sesión o la coordinadora, y deja de esperar', (t) => {

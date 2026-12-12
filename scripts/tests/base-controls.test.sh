@@ -289,7 +289,15 @@ has "T8 approve --terminal sin terminal dice por qué" "${T}/t8-approve.out" "pi
 bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t8-pending.out" 2>&1
 has "T8 pending da el comando de la firma, con las entradas" "${T}/t8-pending.out" "approve --root"
 lacks "T8 pending no imprime la constancia lista para pegar" "${T}/t8-pending.out" '"by":"dueño"'
-lacks "T-631 sin explicaciones en los commits pending no pide reescribirla" "${T}/t8-pending.out" "Antes de pedir la firma, escribí en un commit vacío"
+lacks "T-631 sin explicaciones en los commits pending no pide reescribirla" "${T}/t8-pending.out" "Antes de pedir la firma, escribí en un commit vacío nuevo la explicación entera"
+# T-829 · sin ninguna explicación en los commits el cuadro de la firma sale vacío («el cambio no explica qué hace»):
+# `pending` y el rojo de la revisión se lo piden a la sesión ANTES de pedir la firma, no después del cuadro vacío
+# sin saber si la revisión va a pedir la firma, `pending` lo pide en condicional: escribir «Cambia-control:» en un pedido
+# que entra solo lo convertiría en uno que declara un cambio de control, que sí pide la firma
+has "T-829 sin explicaciones en los commits pending pide escribirlas si la revisión pide la firma" "${T}/t8-pending.out" \
+  "⚠️ base-controls: Si la revisión pide la firma (lo dice \`run\`), antes de pedirla, escribí en un commit vacío nuevo las líneas Cambia-control:, Por-que: y Riesgo:"
+lacks "T-829 …sin darlo por exigido" "${T}/t8-pending.out" "Antes de pedir la firma, escribí en un commit vacío nuevo las líneas"
+has "T-829 …y el rojo de la revisión también" "${T}/t8a.out" "Ojo: antes de pedir la firma, escribí en un commit vacío nuevo las líneas Cambia-control:, Por-que: y Riesgo:"
 # T-631 · dos controles explicados en dos commits con cambios: el cuadro muestra sólo el más nuevo, y `pending` se lo dice
 # a la sesión ANTES de pedir la firma (hasta ahora se enteraba sólo el dueño, en el cuadro)
 R2="${T}/t631"; make_base "${R2}"; pr "${R2}"

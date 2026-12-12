@@ -26,8 +26,8 @@ function isDir(d) { try { return fs.statSync(d).isDirectory(); } catch { return 
  * Un hermano declarado por ruta relativa o por nombre que no está al lado del repo, buscado por su nombre en las raíces
  * de repos de la máquina (`scripts/lib/repos-root.js`): `<raíz>/<nombre>` y `<raíz>/*\/<nombre>`, sin carpetas ocultas
  * ni `node_modules`. Desde una carpeta de `worktrees/`, `../<hermano>` no existe aunque el hermano esté clonado.
- * Sólo cuenta un repo principal (`.git` carpeta); con dos o más no se elige. Da `{ ruta, aviso }` o `{ aviso }`: nunca
- * tira, y el camino tomado siempre se dice. `opts.resolveReposRoot` reemplaza al de `repos-root.js` (pruebas).
+ * Sólo cuenta un repo principal (`.git` carpeta); con dos o más no se elige. Da `{ ruta, aviso }` o `{ aviso }`, con
+ * `ausente: true` sólo si se miró la raíz y no hay ninguno con ese nombre: nunca tira, y el camino tomado siempre se dice. `opts.resolveReposRoot` reemplaza al de `repos-root.js` (pruebas).
  */
 function hermanoEnRaices(entry, repoRoot, opts) {
   const nombre = path.basename(entry);
@@ -55,7 +55,7 @@ function hermanoEnRaices(entry, repoRoot, opts) {
   }
   if (candidatos.length === 1) return { ruta: candidatos[0], aviso: `${pre}: lo leí de la raíz de repos (${candidatos[0]})` };
   if (candidatos.length > 1) return { aviso: `${pre}, y en la raíz de repos hay más de uno con ese nombre (${candidatos.join(', ')}): no elijo` };
-  return { aviso: `${pre}, y tampoco está en la raíz de repos (${raices.join(', ')})` };
+  return { aviso: `${pre}, y tampoco está en la raíz de repos (${raices.join(', ')})`, ausente: true };
 }
 
 /** El bloque `evidence:` de un TEXTO de config. Separado del lector para que el modo-freno pueda
@@ -65,7 +65,9 @@ function parseEvidenceText(txt, repoRoot, opts) {
   // distinguir "no hay config" de "hay config y el parser no le sacó nada" (un formato YAML
   // válido que este parser mínimo no entienda no puede degradar la config en silencio:
   // companion perdido = rojo falso; fe_paths perdido = detector de UI diluido).
-  const out = { roots: [], missing: [], fePaths: [], blockPresent: false, warnings: [] };
+  // absent: los de `missing` que se sabe que no están en la máquina (ni en su ruta ni en la raíz de repos); los otros
+  // de `missing` pueden estar (dos clones con el mismo nombre, una raíz que no se pudo mirar)
+  const out = { roots: [], missing: [], absent: [], fePaths: [], blockPresent: false, warnings: [] };
   if (!repoRoot || !txt) return out;
   // El comentario inline se pela ANTES que las quotes (al revés, `- "X"  # c` dejaría `X"`).
   const clean = (s) => s.replace(/\s+#.*$/, '').replace(/^['"]|['"]$/g, '').trim();
@@ -86,7 +88,8 @@ function parseEvidenceText(txt, repoRoot, opts) {
       const h = hermanoEnRaices(entry, repoRoot, opts);
       out.warnings.push(h.aviso);
       if (h.ruta) { out.roots.push(h.ruta); return; }
-    }
+      if (h.ausente) out.absent.push(entry);
+    } else if (!fs.existsSync(resolved)) out.absent.push(entry);
     out.missing.push(entry);
   };
   let inEvidence = false; let evIndent = 0; let curList = null; let listIndent = 0;
@@ -165,6 +168,7 @@ function parseEvidenceConfig(repoRoot, opts) {
   return {
     roots: head.roots,
     missing: head.missing,
+    absent: head.absent,
     fePaths: [...new Set([...head.fePaths, ...work.fePaths])],
     blockPresent: head.blockPresent || work.blockPresent,
     warnings,

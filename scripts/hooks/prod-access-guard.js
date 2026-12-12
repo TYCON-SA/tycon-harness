@@ -3303,8 +3303,11 @@ const MENCION_PROTEGIDA = /(?<![\w-])(?:\.tycon\/(?:production|produccion)\.json
 // `basename` y `dirname` (revisión de la tanda A, T30): ni abren el archivo, sólo recortan el texto del nombre.
 // `[`, `[[` y `test` sólo PREGUNTAN; `gzcat`, `zcat`, `bzcat`, `xzcat` y `zless` sólo leen (medición T30 de la tanda A,
 // segunda corrida: 7 frenos falsos nuevos, uno en measure-guard con `[ -n "$f" ]`). Lo que redirigen sigue juzgándose.
+// Las sumas de control (`cksum`, `sum`, `md5sum`, `sha*sum`, `b2sum`) sólo leen, también con `-c`: ninguna opción suya
+// escribe (`find … -exec cksum {} \;` frenaba como escritura).
 const LECTORES = new Set(['cat', 'bat', 'less', 'more', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg', 'ag', 'jq', 'wc', 'stat', 'ls', 'file', 'diff', 'cmp', 'md5', 'shasum', 'awk', 'cut', 'column', 'open', 'code', 'man', 'echo', 'printf', 'print', 'basename', 'dirname',
-  '[', '[[', 'test', 'gzcat', 'zcat', 'bzcat', 'xzcat', 'zless']);
+  '[', '[[', 'test', 'gzcat', 'zcat', 'bzcat', 'xzcat', 'zless',
+  'cksum', 'sum', 'md5sum', 'sha1sum', 'sha224sum', 'sha256sum', 'sha384sum', 'sha512sum', 'b2sum']);
 // Intérpretes que corren un PROGRAMA: lo que reciben como argumento es dato del programa (ver `juzgarPalabra`). Los
 // shells no entran: lo que corren se lee como shell y se juzga entero.
 const INTERPRETE_DE_PROGRAMA = /^(?:python(?:\d+(?:\.\d+)*)?|node|perl|ruby|php)$/;

@@ -460,3 +460,54 @@ test('T30 DeQuienEs_SuSesionLaCoordinadoraOLaPersona @fix-T-911 — cada rengló
   // cada renglón trae su nombre, aunque el motivo tenga «: »
   assert.ok(m.items.filter((i) => i.sid).every((i) => typeof i.nombre === 'string' && /\(sesión /.test(i.nombre)), JSON.stringify(m.items));
 });
+// T33 CaminoCorto_PuestoReusadoConOtraRama_NoSeAdjudicaElPedido (T-932)
+// 🔴 Falla con: un camino corto viejo cuya carpeta (un puesto reusado) ahora tiene la rama de otra sesión se adjudica el
+// pedido de esa rama: «tiene su pedido 2608 abierto», y el 2608 era de otro. O con lo contrario: un carril que creó su
+// rama en el mismo comando que guardó (la constancia anota la rama de antes) pierde su propio pedido.
+test('T33 CaminoCorto_PuestoReusadoConOtraRama_NoSeAdjudicaElPedido — rama de otra sesión, horas después: no es suyo', () => {
+  const { idDelCarril } = require('../lib/adhoc-base.js');
+  const { repo, adhoc } = repoConRama();
+  const gitE = (fecha, ...a) => execFileSync('git', ['-c', 'maintenance.auto=false', '-C', repo, ...a], { encoding: 'utf8',
+    env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', ...(fecha ? { GIT_AUTHOR_DATE: fecha, GIT_COMMITTER_DATE: fecha } : {}) } }).trim();
+  // el guardado del carril: su constancia, segundos antes del commit, con la rama de ANTES del comando
+  // (`git switch -c fix/rapido && git commit`): queda anotada main
+  const delCommit = Number(gitE(null, 'log', '-1', '--format=%at')) * 1000;
+  const guardado = new Date(delCommit - 5000).toISOString();
+  const carril = { ...adhoc, lastTouch: guardado };
+  const guardo = (sdir, a, rama) => fs.appendFileSync(path.join(sdir, 'carril-guardados.jsonl'),
+    `${JSON.stringify({ ts: guardado, repo: fs.realpathSync(repo), rama, base: a.bases[repo].sha, carril: idDelCarril(a), marca: false, archivos: {} })}\n`);
+  const env = ghCon([
+    { number: 41, state: 'open', head: { ref: 'fix/rapido' }, base: { ref: 'main' }, title: 'x', user: { login: 'a' } },
+    { number: 2608, state: 'open', head: { ref: 'wt/otra' }, base: { ref: 'main' }, title: 'y', user: { login: 'b' } },
+  ]);
+  const ctx = (sdir) => ({ sdir, foto: {}, now: AHORA, env, until: Date.now() + F.TOPE_MS, ubicados: new Map() });
+  const C = casa();
+  guardo(C.sdir, carril, 'main');
+  C.carril('s-33', carril);
+  // su rama, creada en el mismo comando que guardó: su pedido
+  assert.deepEqual(F.adhocState(carril, ctx(C.sdir)), { pedido: 41 });
+  assert.match(F.stopLines({ sid: 's-33', home: C.home, stateDir: C.sdir, now: AHORA, env }).join('\n'), /su pedido 41 abierto/);
+  // el puesto se reusa: otra sesión, tres horas después, arma su rama con su pedido abierto
+  const despues = new Date(delCommit + 3 * 3600000).toISOString();
+  gitE(null, 'checkout', '-q', 'main');
+  gitE(null, 'checkout', '-qb', 'wt/otra');
+  fs.writeFileSync(path.join(repo, 'b.js'), '1\n');
+  gitE(null, 'add', '.');
+  gitE(despues, 'commit', '-qm', 'lo de otra sesión');
+  assert.equal(F.adhocState(carril, ctx(C.sdir)), null);
+  const C2 = casa();
+  guardo(C2.sdir, carril, 'main');
+  C2.carril('s-33', carril);
+  assert.deepEqual(F.stopLines({ sid: 's-33', home: C2.home, stateDir: C2.sdir, now: AHORA, env }), []);
+  // sin guardados anotados (un carril que nunca guardó, o de antes): sólo la fecha, con más margen. Tocado 3 h antes
+  // del primer commit de la rama puede ser suyo (pruebas y revisores en el medio); 8 h antes, no
+  assert.deepEqual(F.adhocState(carril, ctx(casa().sdir)), { pedido: 2608 });
+  assert.equal(F.adhocState({ ...carril, lastTouch: new Date(delCommit - 5 * 3600000).toISOString(), declaredAt: new Date(delCommit - 6 * 3600000).toISOString() }, ctx(casa().sdir)), null);
+  // un carril que también guardó en esa rama: es suyo
+  const C3 = casa();
+  guardo(C3.sdir, carril, 'main');
+  guardo(C3.sdir, carril, 'wt/otra');
+  assert.deepEqual(F.adhocState(carril, ctx(C3.sdir)), { pedido: 2608 });
+  // un carril tocado después del primer commit de la rama (la sesión dueña siguió trabajando ahí): es suyo
+  assert.deepEqual(F.adhocState({ ...carril, lastTouch: new Date(delCommit + 4 * 3600000).toISOString() }, ctx(C.sdir)), { pedido: 2608 });
+});

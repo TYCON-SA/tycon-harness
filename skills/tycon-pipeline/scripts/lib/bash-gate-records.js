@@ -667,9 +667,12 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       const directorios = [];
       if (c !== 'patch') {
         const OPCION = /^--d(?:i(?:r(?:e(?:c(?:t(?:o(?:r(?:y)?)?)?)?)?)?)?)?(?:=|$)/;
+        // las opciones con el valor en la palabra siguiente (`--exclude b.txt`): ese valor no es un parche
+        const CON_VALOR_APARTE = new Set(['-C', '--exclude', '--include', '--whitespace', '--build-fake-ancestor', '--patch-format', '--quoted-cr', '--empty']);
         const quedan = [];
         for (let k = 0; k < sinMarca.length; k++) {
           const w = sinMarca[k];
+          if (CON_VALOR_APARTE.has(w)) { k++; continue; }
           if (!OPCION.test(w)) { quedan.push(w); continue; }
           if (w.includes('=')) directorios.push(w.slice(w.indexOf('=') + 1));
           else { directorios.push(sinMarca[k + 1] || ''); k++; }
@@ -700,8 +703,11 @@ let leyendoConLaCarpeta = false;
 // no es un bucle del shell. Se saca sólo cuando no hay duda; si no, el comando se lee entero, como siempre:
 //   · el nombre del intérprete está en posición de comando (no dentro de un texto: `echo "usar node -e"; for …`);
 //   · el programa es un texto cerrado; entre comillas dobles, sin `$(…)` ni comillas invertidas, que el shell sí corre;
-//   · el heredoc es exactamente `<intérprete> [-] <<MARCA`, y se cierra con un renglón que es la marca (con la marca sin
-//     comillas, sin `$(…)` ni comillas invertidas adentro);
+//   · el heredoc es exactamente `<intérprete> [- [argumentos]] <<MARCA`, y se cierra con un renglón que es la marca (con
+//     la marca sin comillas, sin `$(…)` ni comillas invertidas adentro). Los argumentos van sólo detrás de `-`, que dice
+//     que el programa es el heredoc (con `-e`, `-c` o un guion nombrado, el heredoc es la entrada de otro programa, que
+//     puede pasársela a un shell). Cada uno es una palabra hecha de texto, comillas y variables (`"$S/x.sh"`): sin
+//     `$(…)`, comillas invertidas ni redirecciones, que correrían o cambiarían algo antes del programa;
 //   · el intérprete arranca un comando (al principio, o después de `|`, `;`, `&&` o un salto de renglón): no es el
 //     argumento de otro programa (`eval node -e …`);
 //   · el heredoc es el único del renglón que lo abre, y ese renglón no sigue al anterior con `\`;
@@ -710,7 +716,10 @@ let leyendoConLaCarpeta = false;
 //     no conoce esas formas.
 const INTERPRETE_NO_SHELL = String.raw`(?:[^\s;&|()'"]*\/)?(?:python[\d.]*|node|nodejs|ruby|perl|php)`;
 const CUERPO_POR_OPCION = new RegExp(String.raw`(^|[;&|(\n][ \t]*)(${INTERPRETE_NO_SHELL}(?:\s+-[A-Za-z]+)*\s+-[ceE]\s+)("(?:\\[\s\S]|[^"\\])*"|'[^']*')`, 'g');
-const CUERPO_POR_HEREDOC = new RegExp(String.raw`(^|[;&|(\n][ \t]*)(${INTERPRETE_NO_SHELL}(?:[ \t]+-)?[ \t]*<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\3[ \t]*\n)((?:[^\n]*\n)*?)([ \t]*\4[ \t]*)(?=\n|$)`, 'g');
+// (una variable se lee de una sola manera: `$A0` no es `$A` y `0`, si no la expresión tarda de más con muchas)
+const VARIABLE_SIMPLE = String.raw`\$(?:[A-Za-z_]\w*(?!\w)|\{[A-Za-z_]\w*\})`;
+const ARGUMENTO_SIMPLE = String.raw`(?:'[^'\n]*'|"(?:[^"\\$\`\n]|${VARIABLE_SIMPLE})*"|[^\s;&|()<>'"\`$\\#]|${VARIABLE_SIMPLE})+`;
+const CUERPO_POR_HEREDOC = new RegExp(String.raw`(^|[;&|(\n][ \t]*)(${INTERPRETE_NO_SHELL}(?:[ \t]+-(?:[ \t]+${ARGUMENTO_SIMPLE})*)?[ \t]*<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\3[ \t]*\n)((?:[^\n]*\n)*?)([ \t]*\4[ \t]*)(?=\n|$)`, 'g');
 const CORRE_EL_SHELL = /\$\(|`/;
 function forDelShell(cmd) {
   const s = String(cmd || '');
@@ -1179,4 +1188,4 @@ function constanciasSinHuella(event, opts = {}) {
 }
 
 
-module.exports = { constanciasTocadas, historiasPorConsola, coordinadoraPorConsola, constanciasSinHuella };
+module.exports = { constanciasTocadas, historiasPorConsola, coordinadoraPorConsola, constanciasSinHuella, forDelShell };

@@ -953,7 +953,7 @@ rm -rf "${T}"
 # 🔴 Falla con: `costo.iteraciones` cuenta las VECES QUE SE CALCULÓ EL SET de revisores (eventos step5-start),
 #    no las vueltas: no coincide con los revisores medidos (3 donde hubo 2 vueltas).
 #    La vista y el latido tienen que dar el mismo número: la última vuelta de `revisores.por_vuelta` (o de las
-#    fotos si falta), leída con LA MISMA función (`vueltaDeVolcado` de retro-heartbeat.js), no con una copia.
+#    fotos si falta), leída con LA MISMA función (`vueltaDeVolcado` de heartbeat-rounds.js, la que carga el latido), no con una copia.
 T=$(mktemp -d)
 volcado "${T}/r" "${S1}" "" '{"costo":{"iteraciones":3},"revisores":{"estado":"medido","por_vuelta":{"0":1,"1":6,"2":5}}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"

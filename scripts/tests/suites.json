@@ -1503,6 +1503,12 @@
       "requiere": []
     },
     {
+      "__nota": "pieza 2 de los frenos que leen texto: un comentario de un guion de shell, el programa de un heredoc de Python con argumentos y un módulo hondo igual a main no corren; `$PWD` delante de un guion es la carpeta donde corre.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-text-not-run.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.288: la edición en el lugar con sufijo sobre una historia se juzga como sin sufijo (frena si cambia el estado, pasa si sólo cambia el cuerpo).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-in-place-suffix.test.js",
@@ -4468,6 +4474,12 @@
       "__nota": "el mismo pedido de firma escrito de otra forma (el orden de las opciones, de --acs, la historia relativa o absoluta) da el mismo cuadro y el mismo click le sirve; lo que cambia lo que se firma da otro código. En proceso, con una casa temporal; un par de segundos.",
       "raiz": "arnes",
       "ruta": "tests/owner-window-canonical.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-886: nombrar una firma en el texto de una ficha, o redirigir la salida a un archivo con una variable, no la pide; la bandera a la vista, en un bash -c, en un \">\" entre comillas o en una lista de archivos de $(…) o xargs, sí. Sólo el lector de comandos, en proceso.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-window-text-args.test.js",
       "requiere": []
     },
     {
