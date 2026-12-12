@@ -809,7 +809,9 @@ pasa "8.14 T24 Undecidable_OutOfScope_Passes (setopt, timing-history)" "setopt b
 # del alcance, y la escritura protegida al final. Con un tope por palabra, tardaría ~10 s y el reloj dejaría pasar.
 # El segundo es el de una máquina tranquila: el freno con un comando corto, medido en la misma pasada, es la vara de
 # esta máquina ahora, y el peor caso puede tardar hasta 5 veces eso. En la cola, con la máquina cargada, tardó 1.039 ms
-# contra el segundo fijo (T-954); un tope por palabra sigue tardando 50 veces la vara.
+# contra el segundo fijo (T-954). El tope nunca pasa de 4,5 s: el reloj propio del freno corta a los 5 s, y un tope por
+# palabra no baja de ahí. El peor caso se mide hasta tres veces y vale la más rápida: un pico de carga sobre una sola
+# corrida no da rojo, y un freno lento sale lento las tres.
 mundo
 for con in 1 0; do
   r25="$(CON="$con" LAB_HOME="$CASA" REPOS="$REPOS" HOOK="$HOOK" node -e '
@@ -827,15 +829,17 @@ for con in 1 0; do
     };
     // la vara: la mediana de tres corridas con un comando corto, fuera del alcance
     const vara = [0, 1, 2].map(() => medir("touch /tmp/t814-vara/a").ms).sort((a, b) => a - b)[1];
-    const { r, ms } = medir(c);
-    const indecidible = /no sabe leer como el shell/.test(r.stderr || "") ? "indecidible" : "otro";
-    console.log(`${r.status} ${ms} ${c.length} ${indecidible} ${vara}`);')"
+    const tope = Math.min(Math.max(vara * 5, 1000), 4500);
+    let m = medir(c);
+    for (let i = 1; i < 3 && m.ms >= tope; i++) { const otra = medir(c); if (otra.ms < m.ms) m = otra; }
+    const indecidible = /no sabe leer como el shell/.test(m.r.stderr || "") ? "indecidible" : "otro";
+    console.log(`${m.r.status} ${m.ms} ${c.length} ${indecidible} ${vara} ${tope}`);')"
   set -- $r25
   # con la escritura, el presupuesto ya se agotó cuando llega: frena por «no lo pude leer a tiempo»
   esperado=$([ "$con" = 1 ] && echo "2 indecidible" || echo "0 otro")
-  tope=$(( ${5:-0} * 5 > 1000 ? ${5:-0} * 5 : 1000 ))
-  if [ "$1 $4" = "$esperado" ] && [ "$2" -lt "$tope" ]; then ok "8.14 T25 ExpansionBudget_Worst32KB_UnderOneSecond (con escritura=$con: rc=$1 en $2 ms, vara $5 ms, $3 bytes)"
-  else no "8.14 T25 ExpansionBudget_Worst32KB_UnderOneSecond (con escritura=$con: rc=$1 $4 en $2 ms, esperaba «${esperado}» y < $tope ms: 5 veces la vara de $5 ms, nunca menos de 1000)"; fi
+  tope="${6:-1000}"
+  if [ "$1 $4" = "$esperado" ] && [ "$2" -lt "$tope" ]; then ok "8.14 T25 ExpansionBudget_Worst32KB_UnderFiveTimesBaseline (con escritura=$con: rc=$1 en $2 ms, vara $5 ms, tope $tope ms, $3 bytes)"
+  else no "8.14 T25 ExpansionBudget_Worst32KB_UnderFiveTimesBaseline (con escritura=$con: rc=$1 $4 en $2 ms, esperaba «${esperado}» y < $tope ms: 5 veces la vara de $5 ms, entre 1000 y 4500)"; fi
 done
 
 # T26 · el motivo nombra el archivo que el shell iba a tocar y la palabra de donde sale; lo que no escribe pasa

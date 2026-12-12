@@ -20,7 +20,11 @@ const { spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..', '..');
 const PORTABLES = path.join(ROOT, 'scripts', 'tests', 'portable-suites.test.sh');
 
-/** Una raíz de juguete con la copia del corredor y las suites dadas ({ nombre: cuerpo }), todas portables. */
+/**
+ * Una raíz de juguete con la copia del corredor y las suites dadas ({ nombre: cuerpo }), todas portables. Sus nombres no
+ * terminan en «.test.sh»: si esta prueba falla, su mensaje lleva la salida del corredor de juguete, y el aviso de la cola
+ * lee del registro de la CI los renglones «· tests/<x>.test.sh (exit N)» como suites rojas de verdad.
+ */
 function juguete(suites) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-suites-red-')));
   const tests = path.join(root, 'scripts', 'tests');
@@ -54,15 +58,15 @@ const ROJA = [
 test('T1 SuiteRoja_DiceQueCasoFallo — el renglón de la falla sale en el bloque de la suite y en el resumen final', () => {
   // 🔴 mutación: imprimir sólo las últimas ocho líneas (el caso rojo queda afuera), o no sumar la primera falla al
   //    renglón de `rojas`.
-  const root = juguete({ 'roja.test.sh': ROJA, 'verde.test.sh': 'echo "✅ todo bien"\nexit 0\n' });
+  const root = juguete({ 'roja.sh': ROJA, 'verde.sh': 'echo "✅ todo bien"\nexit 0\n' });
   try {
     const r = correr(root);
     const salida = `${r.stdout}${r.stderr}`;
     assert.strictEqual(r.status, 1, salida);
-    const bloque = salida.slice(salida.indexOf('❌ roja.test.sh'));
+    const bloque = salida.slice(salida.indexOf('❌ roja.sh'));
     assert.match(bloque.split('suites-portables:')[0], /T25 PeorComando_MenosDeUnSegundo/, `el bloque de la suite roja no nombra el caso:\n${salida}`);
     const resumen = salida.slice(salida.lastIndexOf('NO dieron verde'));
-    assert.match(resumen, /· tests\/roja\.test\.sh \(exit 1\) — ❌ guarda: T25 PeorComando_MenosDeUnSegundo/, `el resumen final no nombra el caso:\n${salida}`);
+    assert.match(resumen, /· tests\/roja\.sh \(exit 1\) — ❌ guarda: T25 PeorComando_MenosDeUnSegundo/, `el resumen final no nombra el caso:\n${salida}`);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -70,14 +74,31 @@ test('T1 SuiteRoja_DiceQueCasoFallo — el renglón de la falla sale en el bloqu
 
 test('T2 SuiteRojaSinRenglonDeFalla_QuedaComoAntes — sin un renglón de falla reconocible, salen sus últimas líneas', () => {
   // 🔴 mutación: imprimir un bloque «lo que falló» vacío, o sacar la cola de la salida.
-  const root = juguete({ 'muda.test.sh': 'echo "preparando"\necho "algo se rompió adentro"\nexit 3\n' });
+  const root = juguete({ 'muda.sh': 'echo "preparando"\necho "algo se rompió adentro"\nexit 3\n' });
   try {
     const r = correr(root);
     const salida = `${r.stdout}${r.stderr}`;
     assert.strictEqual(r.status, 1, salida);
-    assert.match(salida, /❌ muda\.test\.sh — exit 3[^\n]*\n {5}preparando\n {5}algo se rompió adentro/, salida);
+    assert.match(salida, /❌ muda\.sh — exit 3[^\n]*\n {5}preparando\n {5}algo se rompió adentro/, salida);
     assert.doesNotMatch(salida, /lo que falló/, salida);
-    assert.match(salida, /· tests\/muda\.test\.sh \(exit 3\)\n/, salida);
+    assert.match(salida, /· tests\/muda\.sh \(exit 3\)\n/, salida);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('T3 SuiteDeBashConMAL_NombraElCasoYNoElConteo — «MAL  —» es una falla, y el conteo final ❌ no sube al resumen', () => {
+  // 66 suites de bash marcan cada caso rojo con «  MAL  — …» y cierran con «❌ <suite>: N fallo(s)».
+  // 🔴 mutación: sacar «MAL\s+—» de la expresión del corredor (el resumen nombra el conteo en vez del caso).
+  const cuerpo = ['echo "  ok   — caso uno"', 'echo "  MAL  — caso dos: esperaba 2, dio 3"',
+    'for i in $(seq 1 20); do echo "  ok   — caso $i"; done', 'echo "❌ mal-juguete: 1 fallo(s)"', 'exit 1', ''].join('\n');
+  const root = juguete({ 'mal.sh': cuerpo });
+  try {
+    const r = correr(root);
+    const salida = `${r.stdout}${r.stderr}`;
+    assert.strictEqual(r.status, 1, salida);
+    const resumen = salida.slice(salida.lastIndexOf('NO dieron verde'));
+    assert.match(resumen, /· tests\/mal\.sh \(exit 1\) — MAL {2}— caso dos: esperaba 2, dio 3/, salida);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

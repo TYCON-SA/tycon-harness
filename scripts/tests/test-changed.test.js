@@ -263,6 +263,17 @@ test('T9 TestChanged_Rojo_NombraLaSuiteYComoCorrerlaSola @story-10.3 @ac-8', () 
   assert.match(texto, /TYCON_PORTABLE_ONLY=tests\/a\.test\.js bash tests\/portable-suites\.test\.sh/);
 });
 
+test('T9d TestChanged_Rojo_MuestraLosCasosRojosDelCorredor (T-954)', () => {
+  // el corredor pone los casos rojos antes del final de la salida: cortar sólo las últimas 8 líneas los perdía
+  // 🔴 mutación: volver a `.slice(-TAIL)` sin buscar «lo que falló».
+  const cola = ['lo que falló (1):', '  ❌ guarda: T25 PeorComando', 'el final de su salida:']
+    .concat(Array.from({ length: 12 }, (_, i) => `✅ guarda: caso ${i}`)).join('\n');
+  const d = deps({ runPortables: (only) => ({ code: 1, green: [], red: [{ ruta: only[0], tail: cola }] }) });
+  const texto = tc.runAll(OPTS, d).lines.join('\n');
+  assert.match(texto, /❌ guarda: T25 PeorComando/);
+  assert.match(texto, /✅ guarda: caso 11/);
+});
+
 /**
  * El comando de verdad sobre un clon de juguete con tres suites: el corredor imprime `salida` y se cuelga, y el tope del
  * empuje lo corta. Devuelve la salida del proceso y la línea que dejó en el registro de portones.
