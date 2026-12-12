@@ -386,9 +386,13 @@ test('T21 PrePushRules_SiteImage_OnlyT6b_NamesMissingFile — la imagen del siti
 });
 
 // los casos de juguete de una suite de la que corren sólo algunos: cada uno pasa salvo los de `rojos`; el otro caso,
-// siempre rojo, no tiene que correr
+// siempre rojo, no tiene que correr. Los nombres van entre comillas simples tal cual: sólo letras, cifras, puntos,
+// guiones bajos y espacios
 const casosDeJuguete = (casos, { rojos = [] } = {}) => "const test = require('node:test'); const assert = require('node:assert');\n" +
-  casos.map((c) => `test(${JSON.stringify(`${c}Juguete`)}, () => { assert.ok(${JSON.stringify(!rojos.includes(c))}, ${JSON.stringify(`el contrato de ${c.trim()} no se cumple`)}); });\n`).join('') +
+  casos.map((c) => {
+    assert.match(c, /^[A-Za-z0-9_. ]+$/, `un nombre de caso que no se puede escribir tal cual: ${c}`);
+    return `test('${c}Juguete', () => { assert.ok(${rojos.includes(c) ? 'false' : 'true'}, 'el contrato de ${c.trim()} no se cumple'); });\n`;
+  }).join('') +
   "test('Z9 OtroCaso_QueNoCorreAlEmpujar', () => { assert.fail('corrió un caso que no es una regla'); });\n";
 
 test('T22 PrePushRules_ContractCases_OnlyTheirCases_RedStops — los contratos de suites largas: corren sólo sus casos, un rojo frena y un caso renombrado no es verde', (t) => {
