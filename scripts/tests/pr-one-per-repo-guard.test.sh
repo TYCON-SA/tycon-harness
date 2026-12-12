@@ -106,6 +106,19 @@ for envuelto in "bash -c '$GH'" "xargs $GH < /dev/null"; do
 done
 rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "bash -c 'glab mr list -R acme/grupo/widgets'")
 { [ "$rc" -eq 0 ] && ! grep -q "NO verifiqué" "$TMP/err.txt"; } && ok "listar dentro de bash -c no es crear" || no "listar dentro de bash -c se tomó como crear ($rc)"
+# U1c: las órdenes de adentro las dice el lector común (leerComando). Un pedido escrito a un archivo y corrido después
+# pasaba sin mirar; ahora se frena igual que suelto. El mismo pedido escrito a un archivo que nadie corre sigue pasando.
+for escrito in "printf '%s' \"$CREAR\" > /tmp/u1c-uno.sh && bash /tmp/u1c-uno.sh" "cat > /tmp/u1c-uno.sh <<'EOF'
+$CREAR
+EOF
+mv /tmp/u1c-uno.sh /tmp/u1c-dos.sh && sh /tmp/u1c-dos.sh"; do
+  rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$escrito")
+  { [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt"; } && ok "U1c-EscritoYCorrido «${escrito:0:24}…» de Azure se frena con otro construyendo" || no "🔴 U1c-EscritoYCorrido «${escrito:0:80}» pasó ($rc)"
+done
+rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "cat > /tmp/u1c-notas.md <<'EOF'
+$CREAR
+EOF")
+[ "$rc" -eq 0 ] && ok "U1c-EscritoYCorrido el pedido escrito a un archivo que nadie corre pasa" || no "U1c frenó un heredoc que sólo escribe ($rc)"
 
 # ---------------------------------------------------------------- 1c. 🔴 un pedido de Azure abierto por la capa de plataforma
 # El paso del merge abre los pedidos de Azure con `platform.js change-request open`, no con `az repos pr create`: el freno

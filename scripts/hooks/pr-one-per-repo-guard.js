@@ -175,7 +175,7 @@ let cwdDelEvento = ''; try { cwdDelEvento = String(JSON.parse(payload || '{}').c
 // se revisan después, igual que sin los otros.
 const ordenes = ordenesDelComando(cmd, cwdDelEvento);
 // el mismo pedido puede salir del comando y de su orden anidada (un `xargs` delante lo leen los dos lados): se mira una vez
-const pedidosGh = [...new Map(ordenes.flatMap((t) => [...pedidosDeGitHub(t, cwdDelEvento), ...pedidosDeOtrosConectores(t, cwdDelEvento)])
+const pedidosGh = [...new Map(ordenes.flatMap((o) => [...pedidosDeGitHub(o.texto, o.carpeta), ...pedidosDeOtrosConectores(o.texto, o.carpeta)])
   .map((p) => [JSON.stringify([p.repo, p.rama, p.donde]), p])).values()];
 if (pedidosGh.length) revisarGitHub(pedidosGh).then(() => revisarAzure(), (e) => {
   console.error(`[pr-uno-por-repo] no pude mirar los pedidos de GitHub (${String((e && e.message) || e).slice(0, 80)}). No bloqueo, pero NO verifiqué.`);
@@ -184,21 +184,53 @@ if (pedidosGh.length) revisarGitHub(pedidosGh).then(() => revisarAzure(), (e) =>
 else revisarAzure();
 
 /**
- * El comando y las órdenes que corre adentro: el cuerpo de un `bash -c '…'` o un `eval`, la orden de un `xargs` o un
- * `find -exec`, lo que una tubería le da a un shell. Las lee la misma lectura que el freno de escrituras, que no se
- * corre al cargarla. Si no carga, sólo el comando: como hasta ahora, el pedido de adentro pasa sin mirar.
+ * Una orden del lector común como texto, con las asignaciones de delante: `{ texto, comoEsta }`. Si sus palabras son
+ * las escritas (`comoEsta`), va tal cual, con comillas y variables: el lector de la plataforma sabe qué es literal. Si
+ * el programa va detrás de otro (`xargs`, `sudo`, `env -S "…"`), va desde el programa, con lo que se sabe entre comillas
+ * y lo que no como una variable: lo que no se pudo leer sigue sin leerse.
+ */
+function escritoDe(c) {
+  const asignaciones = (c.asignaciones || []).map((a) => `${a.nombre}=${a.valor}`);
+  // las escritas son las que corren si tienen el mismo largo y cada palabra sin comillas ni variables es la misma
+  // (lo que corre `xargs` suma la entrada al final y puede dar el mismo largo, pero corre desde el programa de adentro)
+  const simple = /^[\w@%+=:,./-]+$/;
+  if (Array.isArray(c.crudas) && Array.isArray(c.palabras) && c.crudas.length && c.crudas.length === c.palabras.length
+    && c.crudas.every((w, i) => !simple.test(w) || w === c.palabras[i])) {
+    return { texto: [...asignaciones, ...c.crudas].join(' '), comoEsta: true };
+  }
+  if (!Array.isArray(c.palabras) || !c.palabras.length) return null;
+  const citar = (p) => (p === null || p === undefined ? '"$NO_SE_LEE"' : simple.test(p) ? p : `'${String(p).replace(/'/g, "'\\''")}'`);
+  return { texto: [...asignaciones, ...c.palabras.map(citar)].join(' '), comoEsta: false };
+}
+/**
+ * El comando y las órdenes que corre adentro, `[{ texto, carpeta }]`: el cuerpo de un `bash -c '…'` o un `eval`, la orden
+ * de un `xargs` o un `find -exec`, lo que una tubería o un heredoc le da a un shell, lo escrito a un archivo y corrido.
+ * Las dice el lector común de comandos (`leerComando`, scripts/lib/shell-parse.js), con el texto de cada una tal como está
+ * escrita y la carpeta donde corre (null si no se sabe: su repo no se adivina). El comando escrito se lee entero, como
+ * siempre, en la carpeta del evento. Si el lector no carga, sólo el comando: el pedido de adentro pasa sin mirar.
  */
 function ordenesDelComando(comando, cwd) {
+  const escrito = { texto: comando, carpeta: cwd || process.cwd() };
   // sin la palabra de crear en ningún lado no hay pedido adentro: no hace falta cargar la lectura
-  if (!/\b(create|new|open)\b/.test(comando)) return [comando];
-  try {
-    const g = require('../../skills/tycon-pipeline/scripts/on-bash-write-gate.js');
-    const textos = [comando, ...g.comandosPorOtroPrograma(comando, cwd || process.cwd())];
-    return [...new Set([comando, ...textos.flatMap((t) => g.comandosAnidados(t))])];
-  } catch { return [comando]; }
+  if (!/\b(create|new|open)\b/.test(comando)) return [escrito];
+  let lectura;
+  try { lectura = require('../lib/shell-parse.js').leerComando(comando, { cwd: escrito.carpeta }); } catch { return [escrito]; }
+  // lo que corre directo ya está en el comando escrito; se suma lo que corre por otro camino o detrás
+  // de otro programa, una vez por texto y carpeta
+  const escritos = lectura.comandos.map((c) => ({ c, e: escritoDe(c) })).filter((x) => x.e);
+  const directos = new Set(escritos.filter((x) => x.c.via === 'directo' && x.e.comoEsta).map((x) => x.e.texto));
+  const adentro = new Map();
+  for (const { c, e } of escritos) {
+    if ((c.via === 'directo' && e.comoEsta) || directos.has(e.texto)) continue;
+    adentro.set(JSON.stringify([e.texto, c.carpeta]), { texto: e.texto, carpeta: c.carpeta || null });
+  }
+  return [escrito, ...adentro.values()];
 }
 
-/** Los pedidos que el comando abre en GitHub: `[{ repo, rama, donde }]` (repo null si no se sabe a qué repo va). */
+/**
+ * Los pedidos que el comando abre en GitHub: `[{ repo, rama, donde }]` (repo null si no se sabe a qué repo va). `cwd`
+ * null: no se sabe dónde corre, y el repo de la carpeta no se adivina.
+ */
 function pedidosDeGitHub(comando, cwd) {
   const out = [];
   if (/\bgh\b/.test(comando)) {
@@ -210,7 +242,7 @@ function pedidosDeGitHub(comando, cwd) {
     for (const c of lista) {
       if (c.grupo !== 'pr' || c.verbo !== 'create') continue;
       let repo = c.repo && !c.repoDesconocido ? c.repo : null;
-      if (!repo && !c.repoDesconocido && !c.cwdDesconocido) repo = repoDeLaCarpeta(c.cds.length ? require('path').resolve(cwd || process.cwd(), ...c.cds) : (cwd || process.cwd()));
+      if (!repo && !c.repoDesconocido && !c.cwdDesconocido && cwd !== null) repo = repoDeLaCarpeta(c.cds.length ? require('path').resolve(cwd || process.cwd(), ...c.cds) : (cwd || process.cwd()));
       const [org, nombre] = repo ? repo.split('/') : [];
       out.push({ repo: repo ? { platform: 'github', org, repo: nombre } : null, rama: c.head || null, donde: repo || '(el repo de la carpeta)' });
     }
@@ -246,7 +278,7 @@ function pedidosDeGitHub(comando, cwd) {
  * Los pedidos que el comando crea con el comando crudo de otro conector (los que declara en `changeRequestCommands` y
  * terminan en crear): `[{ repo, rama, donde }]`. Los de GitHub y los de Azure ya se leen arriba y en `revisarAzure`. El
  * repo sale de `-R`/`--repo` o, sin él, del remoto de la carpeta; sin ninguno, va sin repo y la revisión dice que no
- * verificó. Sin la lista de los conectores no se lee ninguno.
+ * verificó (también si `cwd` es null: no se sabe dónde corre). Sin la lista de los conectores no se lee ninguno.
  */
 function pedidosDeOtrosConectores(comando, cwd) {
   let P;
@@ -298,7 +330,7 @@ function pedidosDeOtrosConectores(comando, cwd) {
       if (crudo && !/[$`]/.test(crudo)) {
         const leido = P.repoOf(crudo);
         repo = leido && typeof leido === 'object' && typeof leido.repo === 'string' ? { platform: d.name, ...leido } : null;
-      } else if (!crudo) {
+      } else if (!crudo && cwd !== null) {
         try {
           const url = execFileSync('git', ['-C', cwd || process.cwd(), 'remote', 'get-url', 'origin'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 }).trim();
           repo = P.identityOfRemoteUrl(url) || null;
@@ -606,7 +638,7 @@ if (!az.pareceAzPr(cmd)) { borrarMisEsperas(); process.exit(0); }
 // 🔴 TODOS los `pr create` de la cadena, no el primero: con
 // `az … create -r R1 … && az … create -r R2 …` sólo se miraría R1. Es el patrón que ya usa
 // pr-auto-complete-guard.js.
-const creates = ordenes.flatMap((t) => az.segmentos(t)).filter((seg) => az.verboDePr(seg) === 'create');
+const creates = ordenes.flatMap((o) => az.segmentos(o.texto)).filter((seg) => az.verboDePr(seg) === 'create');
 if (!creates.length) { borrarMisEsperas(); process.exit(0); }
 let evCwd = ''; try { evCwd = String(JSON.parse(payload || '{}').cwd || ''); } catch { /* sin cwd */ }
 

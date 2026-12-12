@@ -543,6 +543,23 @@ rc=$(corre "$BIEN --description \"\$(cat /tmp/pr-body.md)\"")
 rc=$(corre "X=\`$BIEN\`")
 [ "$rc" -eq 0 ] && ok "8.225-OtroCamino_NoPasaSinMirar un pedido bien armado entre comillas invertidas sigue pasando" || no "8.225 frenó un pedido bien armado entre comillas invertidas ($rc)"
 
+# ---------------------------------------------------------------- U1c: lo que corre adentro lo dice el lector común
+# Las órdenes que corren adentro del comando las dice leerComando (scripts/lib/shell-parse.js). Antes las leía el freno
+# de escrituras, que no seguía un pedido escrito a un archivo y corrido después: pasaba sin mirar.
+for escrito in "printf '%s' \"$BORRA_DEV\" > /tmp/u1c-pr.sh && bash /tmp/u1c-pr.sh" "cat > /tmp/u1c-pr.sh <<'EOF'
+$BORRA_DEV
+EOF
+mv /tmp/u1c-pr.sh /tmp/u1c-pr2.sh && sh /tmp/u1c-pr2.sh"; do
+  rc=$(corre "$escrito")
+  [ "$rc" -eq 2 ] && ok "U1c-EscritoYCorrido_SeJuzga «${escrito:0:24}…» frena" || no "U1c-EscritoYCorrido_SeJuzga «${escrito:0:90}» pasó ($rc)"
+done
+rc=$(corre "printf '%s' \"$BIEN\" > /tmp/u1c-pr.sh && bash /tmp/u1c-pr.sh")
+[ "$rc" -eq 0 ] && ok "U1c-EscritoYCorrido_SeJuzga un pedido bien armado escrito y corrido pasa" || no "U1c-EscritoYCorrido_SeJuzga frenó el bien armado escrito y corrido ($rc): $(head -c 200 "$TMP/err.txt")"
+rc=$(corre "cat > /tmp/u1c-notas.md <<'EOF'
+$BORRA_DEV
+EOF")
+[ "$rc" -eq 0 ] && ok "U1c-EscritoYCorrido_SeJuzga el mismo pedido escrito a un archivo que nadie corre sigue pasando" || no "U1c frenó un heredoc que sólo escribe ($rc)"
+
 # ---------------------------------------------------------------- T-564: el repo que entra sólo con el sí del dueño
 # El repo de mantenimiento del perfil instalado (team-repos.json → maintainers), o uno que lo declara en su
 # .tycon/advisors.yaml (merge.owner_approval: true), entra sólo con el sí del dueño. Ahí el freno ofrecía «agregá
