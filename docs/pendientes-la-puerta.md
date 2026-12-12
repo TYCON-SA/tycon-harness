@@ -20,7 +20,11 @@ await PD.run('pending.create', { kind, key, title, detail?, story?, short? }, op
 await PD.run('pending.list',   { kind? }, opts);                             // → [{ id, kind, key, title, state: 'abierto' }]; y, si los sabe, `story` y `detail`
 await PD.run('pending.close',  { id, outcome: 'hecho' | 'descartado', reason }, opts); // → { id, outcome }
 // sólo el tablero: deja la ficha en curso con «<sesión> (<máquina>)»; si la tiene otra sesión, `ocupada` y quién
-await PD.run('pending.take',   { id, session, machine }, opts);              // → { id, quien, taken }
+await PD.run('pending.take',   { id, session, machine, replace? }, opts);    // → { id, quien, taken, antes? }
+// sólo el tablero: la suelta su dueña, o la coordinadora o una persona; otra sesión oye `ajena`
+await PD.run('pending.release', { id, session?, machine? }, opts);           // → { id, released, antes? }
+// sólo el tablero: una nota fechada y firmada, sin tocar el título ni el detalle
+await PD.run('pending.note',   { id, session, text }, opts);                 // → { id }
 ```
 
 - `kind`: `deuda` o `propuesta-guia`. Cualquier otro, también los de instintos, vigilante y dependencias, es `rechazado`.
@@ -39,6 +43,19 @@ await PD.run('pending.take',   { id, session, machine }, opts);              // 
   salvo el «Sin sesión» que deja una sesión parada. Límites: dos tomas en el mismo medio segundo pueden quedar las dos
   convencidas; dos sesiones del mismo nombre en dos máquinas se confunden; y sin red, con la copia vieja, la que ya la
   tenía oye «ya lo era» aunque en el sitio la haya tomado otra.
+- Que una sesión **nombre** una ficha de la puerta en lo que hace no se la da: la oficina mueve una ficha de la puerta
+  sólo si ya es de esa sesión. Antes, la primera ficha que una sesión citaba al pasar quedaba a su nombre y `take` se
+  la negaba a la que la iba a hacer (T-1010, T-1014).
+- `release` y `take` con `replace` siguen la regla de cerrar o parar otra sesión (`coordination.js`, `namedSession`):
+  la ficha de otra sesión la suelta o la pasa la coordinadora designada o una persona en su terminal (quien corre sin
+  `CLAUDE_CODE_SESSION_ID`). La dueña suelta la suya con su sesión y su máquina. Cuando no es la dueña, una nota en la
+  ficha dice quién la tenía. Soltarla la deja sin dueño y, si estaba en curso, en espera o trabada, sin empezar; una en
+  firma o entrando sigue así. Como `take`, sin red no la suelta, y sólo dice suelta si al volver a leerla no tiene dueño.
+  Límite: el nombre de la sesión dueña lo dice quien corre el comando, como en `take`.
+- `note` la puede sumar cualquier sesión, tenga o no la ficha. Va en la nota de la fila como «[nota dd/mm hh:mm,
+  <sesión>] <texto>», después del detalle y antes de la historia: el sitio no tiene otro campo para eso. `list` la
+  devuelve aparte, en `notas: [{ cuando, autor, texto }]`, y el detalle queda como se anotó. Una nota que no entra en
+  el tope de la nota (2000 letras) no se escribe, ni se corta. El texto es un renglón sin « · », que separa las notas.
 - Las respuestas son las de la capa de plataforma: `{ ok: true, value }` o `{ ok: false, reason, detail }`, con los
   motivos de `guides/integrations/platform-connectors.md`. La puerta valida los argumentos antes de llamar al conector
   y lo que devuelve después: lo que sale del contrato es `no_medido`.

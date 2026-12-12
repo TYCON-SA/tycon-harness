@@ -2,7 +2,7 @@
 'use strict';
 if (require.main === module) { try { require('../lib/node-floor.js').guard(); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
 /*
- * pending.js — los pendientes del equipo desde la terminal: crear, listar y cerrar por la puerta
+ * pending.js — los pendientes del equipo desde la terminal: crear, listar, cerrar, tomar, soltar y anotar por la puerta
  * (scripts/lib/pending/pending.js). Es el camino de una persona, de un agente y de un guion para anotar una deuda o una
  * propuesta: ninguno las escribe en un archivo propio (`tasks/todo.md` quedó congelado).
  *
@@ -10,7 +10,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   node pending.js create --kind <kind> --key <clave> --title <título> [--short <corto>] [--detail <texto> | --detail-file <archivo>]
  *                          [--story <id>] [--json]
  *   node pending.js close  --id <id> --outcome hecho|descartado --reason <texto> [--json]
- *   node pending.js take   --id <id> --session <nombre> [--json]
+ *   node pending.js take   --id <id> --session <nombre> [--replace] [--json]
+ *   node pending.js release --id <id> [--session <nombre>] [--json]
+ *   node pending.js note   --id <id> --session <nombre> --text <nota> [--json]
  *
  * `--short`: el pendiente en castellano llano, hasta 70 letras; es el que lee el dueño en su tabla. Sin él va el título, si
  * entra; si no, el tablero no lo anota y lo dice.
@@ -19,9 +21,15 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * ya está abierta devuelve el mismo pendiente: se puede correr dos veces.
  * `take`: la ficha pasa a «en curso» con la sesión y el nombre de esta máquina, a la vista en el tablero y en `list`. Si ya
  * la tiene otra sesión (aunque sea en otra máquina) no la pisa: sale 1 y dice quién. Repetirlo con la misma sesión no
- * cambia nada. Sólo con los pendientes en el tablero.
+ * cambia nada. Con `--replace` se la pasa a `--session` aunque la tenga otra: lo hace la coordinadora designada o una persona
+ * en su terminal (otra sesión sale 1), y una nota en la ficha dice de quién era.
+ * `release`: la ficha queda sin dueño. La suelta la sesión que la tiene (`--session`, con esta máquina) o, sin ser la
+ * dueña, la coordinadora o una persona en su terminal: entonces una nota dice quién la tenía. Otra sesión sale 1.
+ * `note`: suma una nota fechada y con el nombre de `--session` a una ficha abierta, la tenga o no; el título y el
+ * detalle no cambian. `list --json` la devuelve en `notas`, y `list` en texto dice cuántas tiene.
+ * take, release y note: sólo con los pendientes en el tablero.
  * Con `--json` imprime la respuesta de la puerta tal cual (`{ ok, value }` o `{ ok: false, reason, detail }`).
- * Salida: 0 hecho · 1 la puerta no pudo (no_medido, sin_plataforma, rechazado por el conector…) · 2 uso.
+ * Salida: 0 hecho · 1 la puerta no pudo (no_medido, sin_plataforma, ocupada, ajena, rechazado por el conector…) · 2 uso.
  */
 const fs = require('fs');
 const path = require('path');
@@ -29,18 +37,21 @@ const path = require('path');
 const PD = require(path.join(__dirname, '..', 'lib', 'pending', 'pending.js'));
 const USO = 'uso: pending.js list [--kind <kind>] [--story <id>] [--json] · create --kind <kind> --key <clave> --title <título> [--short <corto>] '
   + '[--detail <texto> | --detail-file <archivo>] [--story <id>] [--json] · close --id <id> --outcome hecho|descartado --reason <texto> [--json] '
-  + '· take --id <id> --session <nombre> [--json]';
-const CON_VALOR = new Set(['--kind', '--key', '--title', '--short', '--detail', '--detail-file', '--story', '--id', '--outcome', '--reason', '--session']);
+  + '· take --id <id> --session <nombre> [--replace] [--json] · release --id <id> [--session <nombre>] [--json] '
+  + '· note --id <id> --session <nombre> --text <nota> [--json]';
+const CON_VALOR = new Set(['--kind', '--key', '--title', '--short', '--detail', '--detail-file', '--story', '--id', '--outcome', '--reason', '--session', '--text']);
+const COMANDOS = ['list', 'create', 'close', 'take', 'release', 'note'];
 
 /** Los argumentos: `{ cmd, o, json }` o `{ error }`. */
 function leer(argv) {
   const [cmd, ...resto] = argv;
-  if (!['list', 'create', 'close', 'take'].includes(cmd)) return { error: cmd ? `comando desconocido: ${cmd}` : 'falta el comando' };
+  if (!COMANDOS.includes(cmd)) return { error: cmd ? `comando desconocido: ${cmd}` : 'falta el comando' };
   const o = {};
   let json = false;
   for (let i = 0; i < resto.length; i++) {
     const a = resto[i];
     if (a === '--json') { json = true; continue; }
+    if (a === '--replace') { o.replace = true; continue; }
     if (!CON_VALOR.has(a)) return { error: `opción desconocida: ${a}` };
     if (i + 1 >= resto.length) return { error: `${a} pide un valor` };
     o[a.slice(2)] = resto[++i];
@@ -55,9 +66,19 @@ const maquina = (n) => String(n || '').replace(/[()]/g, '').trim() || 'esta máq
 function pedido(cmd, o) {
   if (cmd === 'list') return { op: 'pending.list', args: o.kind ? { kind: o.kind } : {} };
   if (cmd === 'close') return { op: 'pending.close', args: { id: o.id, outcome: o.outcome, reason: o.reason } };
+  if (o.replace && cmd !== 'take') return { error: '--replace va sólo con take' };
+  const estaMaquina = () => maquina(require('./coordination.js').machineName());
   if (cmd === 'take') {
     if (!o.id || !o.session) return { error: 'take pide --id y --session' };
-    return { op: 'pending.take', args: { id: o.id, session: o.session, machine: maquina(require('./coordination.js').machineName()) } };
+    return { op: 'pending.take', args: { id: o.id, session: o.session, machine: estaMaquina(), ...(o.replace ? { replace: true } : {}) } };
+  }
+  if (cmd === 'release') {
+    if (!o.id) return { error: 'release pide --id' };
+    return { op: 'pending.release', args: { id: o.id, ...(o.session ? { session: o.session, machine: estaMaquina() } : {}) } };
+  }
+  if (cmd === 'note') {
+    if (!o.id || !o.session || !o.text) return { error: 'note pide --id, --session y --text' };
+    return { op: 'pending.note', args: { id: o.id, session: o.session, text: o.text } };
   }
   let detail = o.detail;
   if (o['detail-file']) {
@@ -83,9 +104,11 @@ function texto(cmd, r, o, ajenas) {
   const aviso = (r.aviso ? `\nℹ️ ${r.aviso}` : '') + (cmd === 'list' ? lasQueNoSalen(ajenas) : '');
   if (cmd === 'create') return `${r.value.created ? '✅ anotado' : 'ℹ️ ya estaba abierto'}: ${r.value.id}${aviso}`;
   if (cmd === 'close') return `✅ cerrado ${r.value.id} (${r.value.outcome})${aviso}`;
-  if (cmd === 'take') return `✅ ${r.value.id} es de ${r.value.quien}${r.value.taken ? '' : ' (ya lo era)'}${aviso}`;
+  if (cmd === 'take') return `✅ ${r.value.id} es de ${r.value.quien}${r.value.antes ? ` (era de ${r.value.antes})` : r.value.taken ? '' : ' (ya lo era)'}${aviso}`;
+  if (cmd === 'release') return `${r.value.released ? `✅ ${r.value.id} quedó libre (era de ${r.value.antes})` : `ℹ️ ${r.value.id} ya estaba libre`}${aviso}`;
+  if (cmd === 'note') return `✅ nota sumada a ${r.value.id}${aviso}`;
   if (!r.value.length) return `ningún pendiente abierto${o.kind ? ` de ${o.kind}` : ''}${o.story ? ` de la historia ${o.story}` : ''}${aviso}`;
-  return r.value.map((p) => `${p.id}  ${p.kind}  ${p.key} · ${p.title}${p.story ? `  (historia ${p.story})` : ''}${p.quien ? ` · la tiene ${p.quien}` : ''}`).join('\n') + aviso;
+  return r.value.map((p) => `${p.id}  ${p.kind}  ${p.key} · ${p.title}${p.story ? `  (historia ${p.story})` : ''}${p.quien ? ` · la tiene ${p.quien}` : ''}${p.notas && p.notas.length ? ` · ${p.notas.length} nota${p.notas.length === 1 ? '' : 's'}` : ''}`).join('\n') + aviso;
 }
 
 async function main(argv = process.argv.slice(2)) {
@@ -102,7 +125,7 @@ async function main(argv = process.argv.slice(2)) {
     if (r.ok && a.cmd === 'list' && r.connector === 'site') { try { ajenas = require(path.join(__dirname, '..', 'lib', 'pending', 'site-connector.js')).filasAjenasAbiertas({ home: require('os').homedir() }); } catch (_) { /* sin el número, la lista igual */ } }
     (r.ok ? console.log : console.error)(texto(a.cmd, r, a.o, ajenas));
   }
-  if (!r.ok && r.reason === 'rechazado' && /^(kind|key|title|detail|story|id|outcome|reason|session|machine|operación)/.test(String(r.detail))) return 2;
+  if (!r.ok && r.reason === 'rechazado' && /^(kind|key|title|detail|story|id|outcome|reason|session|machine|text|replace|operación)/.test(String(r.detail))) return 2;
   return r.ok ? 0 : 1;
 }
 
