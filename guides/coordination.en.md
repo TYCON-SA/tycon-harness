@@ -268,6 +268,10 @@ request, and closing too early loses the run.
   `marker.js clear-session <session>`, or `adhoc clear-orphan <session>` for a shortcut lane. If its run is lost, it gives
   `clear-session <session> --lost`, which the owner signs. If it cannot tell whether the session is alive (Codex leaves
   no session record), it says so and gives no command.
+- **A shortcut lane of a session that ran out of context** is not closed: another one carries it on, with the signature
+  the owner already gave. The coordinator names the successor (`marker.js adhoc successor '{"de":"<old>","a":"<new>"}'`)
+  and the successor adopts it (`marker.js adhoc adopt <old>`). With a live coordinator, only the named one adopts;
+  without one, the session adopts on its own. The successor's name stays in the lane and in the adoption record.
 - **At startup, also the work folders with uncommitted changes**: each worktree of the harness repos and of the repos
   root with uncommitted changes and no live session inside, with its branch, how many files and how long nobody has
   touched them. It changes nothing. `TYCON_UNSAVED_FOLDERS=0` turns it off.
