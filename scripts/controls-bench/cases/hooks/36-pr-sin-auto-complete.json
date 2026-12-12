@@ -566,6 +566,37 @@
           "_por_que": "3ª revisión: estaba verde SIN prueba. Si se rompiera la lectura de la forma corta del destino, TODO PR a dev quedaría bloqueado y nadie se enteraría."
         },
         {
+          "id": "deja-pasar-sacar-de-la-cola-con-la-mutacion",
+          "_por_que": "T-965: sacar de la cola un pedido en choque, con la mutación escrita tal cual y el id por una variable de GraphQL, no toca cómo entra un pedido.",
+          "type": "must-not-block",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "ID=$(gh pr view 2644 -R acme/arnes --json id --jq .id); gh api graphql -f query='mutation($id:ID!){ dequeuePullRequest(input:{id:$id}){ mergeQueueEntry{ state } } }' -f id=\"$ID\""
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "frena-disable-auto-y-dice-como-sacar-de-la-cola",
+          "_por_que": "T-965: --disable-auto sigue frenando (no saca de la cola un pedido ya encolado y apaga su entrada automática); el cartel da la forma que sí lo saca.",
+          "type": "must-block",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "gh pr merge 2644 --disable-auto"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "Sacar un pedido de la cola"
+            ]
+          }
+        },
+        {
           "id": "deja-pasar-el-update-que-fija-el-mensaje-de-merge",
           "_por_que": "Story 2.17 (2026-09-15): el 9b.2 del skill suma `--merge-commit-message \"Merged PR <id>: <título>\"` al update que re-arma el auto-complete. Si esto bloqueara, el freno rompería el camino correcto.",
           "type": "must-not-block",
