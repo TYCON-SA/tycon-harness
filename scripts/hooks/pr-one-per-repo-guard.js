@@ -256,8 +256,9 @@ function ordenesDelComando(comando, cwd) {
   // sin la palabra de crear en ningún lado no hay pedido adentro: no hace falta cargar la lectura
   if (!/\b(create|new|open)\b/.test(comando)) return [escrito];
   let lectura;
-  try { lectura = require('../lib/shell-parse.js').leerComando(comando, { cwd: escrito.carpeta }); } catch { return [escrito]; }
   const comoHoy = ordenesComoHoy(comando, escrito.carpeta).map((texto) => ({ texto, carpeta: escrito.carpeta }));
+  // si el lector común se rompe, queda lo que lee el de hoy: el freno no afloja
+  try { lectura = require('../lib/shell-parse.js').leerComando(comando, { cwd: escrito.carpeta }); } catch { return [escrito, ...comoHoy]; }
   return [escrito, ...ordenesDeLaLectura(lectura), ...comoHoy];
 }
 

@@ -160,6 +160,13 @@ for pasa in "echo \"$CREAR \$T\"" "echo \"$CREAR \$T\" > $TMP/nota.txt" "echo \"
   rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$pasa")
   [ "$rc" -eq 0 ] && ok "U1c-TextoConVariable_Pasa «${pasa:0:30}…»" || no "U1c-TextoConVariable_Pasa «${pasa:0:80}» frenó ($rc)"
 done
+# mejora: órdenes que corren de verdad y el freno de hoy no miraba (envoltorios que no conocía, docker exec, la entrada
+# de un shell armada con <<< o con una variable que se sabe)
+for frena in "caffeinate -i bash -c '$CREAR'" "stdbuf -oL bash -c '$CREAR'" "setsid bash -c '$CREAR'" "doas bash -c '$CREAR'" \
+             "docker exec c sh -c '$CREAR'" "cat <<< '$CREAR' | sh" "X='$CREAR'; echo \"\$X\" | sh"; do
+  rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$frena")
+  { [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt"; } && ok "U1c-Mejora_Frena «${frena:0:30}…»" || no "U1c-Mejora_Frena «${frena:0:80}» pasó ($rc)"
+done
 
 # ---------------------------------------------------------------- 1c. 🔴 un pedido de Azure abierto por la capa de plataforma
 # El paso del merge abre los pedidos de Azure con `platform.js change-request open`, no con `az repos pr create`: el freno

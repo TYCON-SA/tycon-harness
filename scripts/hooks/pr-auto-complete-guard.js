@@ -432,8 +432,10 @@ function ordenesComoHoy(texto, cwd) {
 function ordenesDe(texto, cwd) {
   if (!/\b(create|update|merge)\b/.test(String(texto || ''))) return [texto];
   let lectura;
-  try { lectura = require('../lib/shell-parse.js').leerComando(texto, { cwd: cwd || process.cwd() }); } catch { return [texto]; }
-  return [...new Set([texto, ...ordenesDeLaLectura(lectura).map((o) => o.texto), ...ordenesComoHoy(texto, cwd || process.cwd())])];
+  const comoHoy = ordenesComoHoy(texto, cwd || process.cwd());
+  // si el lector común se rompe, queda lo que lee el de hoy: el freno no afloja
+  try { lectura = require('../lib/shell-parse.js').leerComando(texto, { cwd: cwd || process.cwd() }); } catch { return [...new Set([texto, ...comoHoy])]; }
+  return [...new Set([texto, ...ordenesDeLaLectura(lectura).map((o) => o.texto), ...comoHoy])];
 }
 // el mismo tramo puede salir del comando escrito y de la lectura: se juzga una vez
 const tramos = [];

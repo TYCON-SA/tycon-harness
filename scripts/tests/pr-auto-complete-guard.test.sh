@@ -608,6 +608,11 @@ for pasa in "echo \"$BORRA_DEV \$T\"" "echo \"$BORRA_DEV \$T\" > $TMP/nota.txt" 
   rc=$(corre "$pasa")
   [ "$rc" -eq 0 ] && ok "U1c-TextoConVariable_Pasa «${pasa:0:30}…»" || no "U1c-TextoConVariable_Pasa «${pasa:0:90}» frenó ($rc): $(head -c 200 "$TMP/err.txt")"
 done
+# mejora: la entrada de un shell armada con <<< o con una variable que se sabe corre, y el freno de hoy no la miraba
+for frena in "cat <<< '$BORRA_DEV' | sh" "X='$BORRA_DEV'; echo \"\$X\" | sh"; do
+  rc=$(corre "$frena")
+  [ "$rc" -eq 2 ] && ok "U1c-Mejora_Frena «${frena:0:30}…»" || no "U1c-Mejora_Frena «${frena:0:90}» pasó ($rc)"
+done
 
 # ---------------------------------------------------------------- T-564: el repo que entra sólo con el sí del dueño
 # El repo de mantenimiento del perfil instalado (team-repos.json → maintainers), o uno que lo declara en su
