@@ -54,7 +54,7 @@ function pedido(cmd, o) {
   if (cmd === 'close') return { op: 'pending.close', args: { id: o.id, outcome: o.outcome, reason: o.reason } };
   if (cmd === 'take') {
     if (!o.id || !o.session) return { error: 'take pide --id y --session' };
-    return { op: 'pending.take', args: { id: o.id, session: o.session, machine: require('./coordination.js').machineName() } };
+    return { op: 'pending.take', args: { id: o.id, session: o.session, machine: require('./coordination.js').machineName().replace(/[()]/g, '').trim() || 'esta máquina' } };
   }
   let detail = o.detail;
   if (o['detail-file']) {

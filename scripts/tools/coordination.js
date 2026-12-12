@@ -5034,7 +5034,8 @@ function close(opts = {}) {
 /**
  * Las fichas abiertas de una sesión que se paró o se cerró quedan sin dueño y a la vista (T-731): `quien` pasa a «Sin
  * sesión», una en curso pasa a «espera» y su «qué falta» empieza por «Sin sesión: se paró <nombre>», sin perder lo que
- * decía. Es de la sesión la fila cuyo `quien` es su nombre entero, sin mayúsculas. Devuelve el texto que se suma al
+ * decía. Es de la sesión la fila cuyo `quien` es su nombre entero, sin mayúsculas, solo o con su máquina entre paréntesis
+ * (como lo deja `pending.js take`). Devuelve el texto que se suma al
  * mensaje de `stop` o `close`: vacío si no tenía fichas. Un tablero que no se lee lo dice: no se calla.
  */
 function freeRows({ home = require('os').homedir(), name, board = null } = {}) {
@@ -5045,7 +5046,7 @@ function freeRows({ home = require('os').homedir(), name, board = null } = {}) {
   let read;
   try { read = B.readBoardRaw(sdir); } catch (e) { return ` No pude leer el tablero para soltar sus fichas (${label(e.message, 120)}): soltalas con board.js set <T-n> quien="Sin sesión".`; }
   if (!read || read.text === null) return '';
-  const rows = (read.raw.pendientes || []).filter((r) => r && typeof r === 'object' && r.estado !== 'hecho' && r.id && typeof r.quien === 'string' && r.quien.trim().toLowerCase() === want);
+  const rows = (read.raw.pendientes || []).filter((r) => r && typeof r === 'object' && r.estado !== 'hecho' && r.id && typeof r.quien === 'string' && require('./office/board-core.js').sessionOfQuien(r.quien).toLowerCase() === want);
   if (!rows.length) return '';
   const done = [];
   const failed = [];

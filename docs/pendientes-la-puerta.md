@@ -31,8 +31,11 @@ await PD.run('pending.take',   { id, session, machine }, opts);              // 
   pendiente trae además, si el conector los sabe, `story` (el id de su historia) y `detail`.
 - `take` lo atiende sólo el tablero (con otra plataforma, `no_soportado`): la ficha queda «en curso» con `quien` =
   «<sesión> (<máquina>)», a la vista en el tablero y en `list` (campo `quien`). Si ya la tiene otra sesión, aunque sea
-  en otra máquina, no la pisa: `ocupada`, con quién la tiene. Después de escribir vuelve a leer; sin poder leer o
-  escribir el tablero, nunca dice tomada.
+  en otra máquina, no la pisa: contesta `ocupada` (un motivo propio de `take`, fuera de los de la capa), con quién la
+  tiene. El nombre pelado de la sesión, como lo escribe la oficina al verla trabajar, es de la misma sesión: se le suma
+  la máquina, y la oficina no se la saca. Sin red no la toma: el cambio no queda en la cola. Después de escribir
+  vuelve a leer; sin poder leer o escribir el tablero, nunca dice tomada. Parar o cerrar la sesión con su coordinadora
+  la suelta, como a las demás fichas de la sesión.
 - Las respuestas son las de la capa de plataforma: `{ ok: true, value }` o `{ ok: false, reason, detail }`, con los
   motivos de `guides/integrations/platform-connectors.md`. La puerta valida los argumentos antes de llamar al conector
   y lo que devuelve después: lo que sale del contrato es `no_medido`.

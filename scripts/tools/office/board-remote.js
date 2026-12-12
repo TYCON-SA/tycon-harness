@@ -532,8 +532,12 @@ function filaDeLaCopia(sdir, id) {
 async function escribirUno(ctx, base) {
   const { sdir, site, zona, now, decision } = ctx;
   if (decision.puede === false) return { code: 2, lines: [`⛔ ${decision.motivo}`] };
+  // `--no-queue`: lo que no se puede escribir ya no se deja para después
+  if (base.sinCola && (!decision.enLinea || base.enCola)) return { code: 2, lines: [`⛔ ${decision.motivo || 'sin conexión con el sitio'}: no lo escribí y no quedó en la cola (--no-queue)`] };
   if (!decision.enLinea || base.enCola) {
-    const { enCola: _e, ...resto } = base;
+    const resto = { ...base };
+    delete resto.enCola;
+    delete resto.sinCola;
     const r = await encolar(sdir, resto, { now });
     return { code: 0, lines: [`${SIN_RED}${r.pendiente ? ` (${r.pendiente})` : ''}`] };
   }
@@ -545,6 +549,7 @@ async function escribirUno(ctx, base) {
     const que = base.comando === 'add' ? `✅ ${c.id}: ${base.campos.campos.titulo}` : `✅ ${base.comando}${c.id ? ` ${c.id}` : ''}${c.codigo ? ` (${c.codigo})` : ''} en el tablero del sitio`;
     return { code: 0, lines: [que] };
   }
+  if ((res.clase === 'sin-red' || res.clase === 'demasiados') && base.sinCola) return { code: 2, lines: [`⛔ ${res.motivo}: no sé si el sitio lo aplicó, y no quedó en la cola (--no-queue)`] };
   if (res.clase === 'sin-red' || res.clase === 'demasiados') {
     // el renglón lleva el mismo id de pedido: si el sitio lo aplicó y sólo se cortó la respuesta, al mandar la cola lo
     // reconoce como repetido y no lo aplica dos veces
@@ -662,7 +667,7 @@ async function compartido(ctx, cmd, rest, flags) {
     let antes = null;
     if (actual && cmd === 'set') antes = Object.fromEntries(Object.keys(campos.campos).map((k) => [k, actual[k] === undefined ? null : actual[k]]));
     else if (actual) antes = { estado: actual.estado };
-    const hecho = await escribirUno(ctx, { comando: cmd, campos: { id, ...campos }, antes, fila: id, enCola: Boolean(r.pendiente) });
+    const hecho = await escribirUno(ctx, { comando: cmd, campos: { id, ...campos }, antes, fila: id, enCola: Boolean(r.pendiente), ...(flags.noQueue ? { sinCola: true } : {}) });
     return sacadosDelSet.length ? { ...hecho, lines: [...hecho.lines, avisoSacados(sacadosDelSet)] } : hecho;
   }
   if (cmd === 'due') {
@@ -860,7 +865,7 @@ async function run(argv, opts = {}) {
   const args = [...local];
   const take = (flag, withValue = true) => { const i = args.indexOf(flag); if (i < 0) return null; const v = withValue ? args[i + 1] : true; args.splice(i, withValue ? 2 : 1); return v; };
   const sdir = take('--state-dir') || stateDir(home);
-  const flags = { from: take('--from'), real: take('--real'), reason: take('--reason'), to: take('--to'), facts: take('--facts'), allowShrink: take('--allow-shrink', false) === true, fromCopy: take('--from-copy', false) === true };
+  const flags = { noQueue: take('--no-queue', false) === true, from: take('--from'), real: take('--real'), reason: take('--reason'), to: take('--to'), facts: take('--facts'), allowShrink: take('--allow-shrink', false) === true, fromCopy: take('--from-copy', false) === true };
   take('--complete', false);
   take('--force', false);
   // `--no-mark`: lo pone el proceso hijo de las funciones exportadas (la oficina, main-check): dice la caída sin gastar

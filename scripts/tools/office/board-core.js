@@ -437,12 +437,21 @@ function diceElNumero(texto, id) {
   return false;
 }
 
+/**
+ * La sesión de un `quien`: «Carpincho (macbook)», como lo deja `pending.js take`, es de la sesión Carpincho. Un nombre sin
+ * máquina va tal cual.
+ */
+function sessionOfQuien(q) {
+  return str(q).replace(/\s*\([^()]*\)\s*$/, '').trim();
+}
+const sameSession = (a, b) => !!str(a) && !!str(b) && sessionOfQuien(a).toLowerCase() === sessionOfQuien(b).toLowerCase();
+
 // Una fila en curso, firma o entrando cuyo `quien` es una sesión viva que no dice su número en lo que hace.
 function quienWarnings(rows, live) {
   const out = [];
   for (const r of rows) {
     if (!['curso', 'firma', 'entrando'].includes(r.estado) || !str(r.quien) || !r.id) continue;
-    const s = live.find((x) => x.nombre.toLowerCase() === str(r.quien).toLowerCase());
+    const s = live.find((x) => sameSession(x.nombre, r.quien));
     if (s && !diceElNumero(s.texto, r.id)) out.push(`⚠️  ${s.nombre} no dice ${r.id} en lo que hace: encargáselo con el número, o la fila se ve en Sin sesión`);
   }
   return out;
@@ -969,7 +978,9 @@ function reopens(r, f) {
 function applyFact(r, f, { tz = null, maquina = null } = {}) {
   // una sesión retomó la fila: lo que dejó freeRows («Sin sesión: …») ya no es lo que falta
   if ((f.tipo === 'curso' || f.tipo === 'firma') && /^Sin sesión:/.test(str(r.falta))) delete r.falta;
-  if (f.tipo === 'curso') { r.estado = 'curso'; if (f.quien) r.quien = f.quien; } else if (f.tipo === 'firma') { r.estado = 'firma'; if (f.quien) r.quien = f.quien; } else if (f.tipo === 'merge') { r.estado = 'hecho'; r.realIso = localIso(f.at, tz); } else if (f.tipo === 'abandonado') { r.estado = 'riesgo'; r.nota = `pedido abandonado a las ${hhmm(f.at, tz)}`; } else if (f.tipo === 'cortada') { r.estado = 'riesgo'; r.nota = `la ejecución se cortó a las ${hhmm(f.at, tz)}`; } else if (f.tipo === 'reabierta') {
+  // la misma sesión con su máquina («Carpincho (macbook)», de pending.js take) no pierde la máquina
+  const quien = f.quien && !sameSession(r.quien, f.quien) ? f.quien : null;
+  if (f.tipo === 'curso') { r.estado = 'curso'; if (quien) r.quien = quien; } else if (f.tipo === 'firma') { r.estado = 'firma'; if (quien) r.quien = quien; } else if (f.tipo === 'merge') { r.estado = 'hecho'; r.realIso = localIso(f.at, tz); } else if (f.tipo === 'abandonado') { r.estado = 'riesgo'; r.nota = `pedido abandonado a las ${hhmm(f.at, tz)}`; } else if (f.tipo === 'cortada') { r.estado = 'riesgo'; r.nota = `la ejecución se cortó a las ${hhmm(f.at, tz)}`; } else if (f.tipo === 'reabierta') {
     r.estado = 'curso';
     delete r.realIso;
     const marca = `reabierta: pedido ${f.pedido.numero}`;
@@ -1010,7 +1021,7 @@ function factsChange(raw, usable, { complete = false, maquina = null, now = Date
     if (row.ultimoHecho && row.ultimoHecho.clave === f.clave) continue;
     if (f.tipo === 'reabierta' ? !reopens(row, f) : row.estado === 'hecho') continue;
     // ya está como ese hecho la deja: no se reescribe
-    if ((f.tipo === 'curso' || f.tipo === 'firma') && row.estado === f.tipo && (!f.quien || row.quien === f.quien)) continue;
+    if ((f.tipo === 'curso' || f.tipo === 'firma') && row.estado === f.tipo && (!f.quien || sameSession(row.quien, f.quien))) continue;
     if (fromAbsence(f, row) && (maquina ? !(row.ultimoHecho && row.ultimoHecho.maquina === maquina) : !complete)) continue;
     if (applyFact(row, f, { tz, maquina })) {
       applied.push({ r: row, f });
@@ -1249,7 +1260,7 @@ function main(argv, { home = os.homedir(), out = (t) => process.stdout.write(`${
 }
 
 module.exports = {
-  paths, taskId, metaProblem, cortoProblem, ownerTable, whenOf, CORTO_MAX, FALTA_MAX, NEW_FIELDS, taskCount, leftOf, photo, orderRows, readNumbers, readBoardRaw, rowProblems, numberRows, quienWarnings, exportTo, save, backups, restore, add, set, close, drop, check, sync, tocaState, toca, tocaConfirm, tocaDrop, mergeFacts, readFacts, lastFactLine, printCheck, ESTADOS, ID, main,
+  paths, taskId, metaProblem, cortoProblem, ownerTable, whenOf, CORTO_MAX, FALTA_MAX, NEW_FIELDS, taskCount, leftOf, photo, orderRows, readNumbers, readBoardRaw, rowProblems, numberRows, quienWarnings, sessionOfQuien, sameSession, exportTo, save, backups, restore, add, set, close, drop, check, sync, tocaState, toca, tocaConfirm, tocaDrop, mergeFacts, readFacts, lastFactLine, printCheck, ESTADOS, ID, main,
   // el pronóstico de pendientes (historia 8.339): el lector de las fotos y la fecha de arranque
   photos, setMeta, movesOf,
   // lo que comparte con el tablero del sitio (historia 8.340)
