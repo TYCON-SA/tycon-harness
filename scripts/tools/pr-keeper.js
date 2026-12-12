@@ -321,10 +321,10 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
  * ni que la otra esté prendida: pasado CALLA_MS con la misma punta, se avisa y se arregla acá. Con un cuidador designado para la organización
  * (`designada`) no hay otro que lo avise: se avisa acá y se dice que la rama es de otra máquina.
  */
-async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON_TREE || ROOT), now = Date.now(), refresh, readOne = leerUno, ops, enEstaMaquina, designada } = {}) {
+async function pass({ home = os.homedir(), tree = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).teamTree({ env: process.env, home }), now = Date.now(), refresh, readOne = leerUno, ops, enEstaMaquina, designada } = {}) {
   const SPN = require(path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js'));
   const tieneLaRama = enEstaMaquina || SPN.ramaDeEstaMaquina({ reposRoot: SPN.raizDeLosRepos() });
-  const hayDesignada = designada === undefined ? Boolean(maquinaDelCuidador({ home }).designada) : designada;
+  const hayDesignada = designada === undefined ? Boolean(maquinaDelCuidador({ home, arnes: tree }).designada) : designada;
   const problems = [];
   const declarados = SPN.reposDelArnes(tree);
   if (declarados.problema) return { ok: false, problems: [declarados.problema], open: 0, closed: 0, notices: 0 };
@@ -518,7 +518,9 @@ function maquinaDelCuidador({ home = os.homedir(), env = process.env, arnes, nom
   let designada = null;
   try {
     const T = require(path.join(ROOT, 'scripts', 'lib', 'tycon-config.js'));
-    const v = T.coordinacion(T.cargar({ home, env, ...(arnes ? { arnes } : {}) })).pr_keeper_machine.value;
+    // el perfil del mismo árbol del que salen los repos (desde una copia de trabajo, el instalado: T-943)
+    const arbol = arnes || require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).teamTree({ env, home });
+    const v = T.coordinacion(T.cargar({ home, env, arnes: arbol })).pr_keeper_machine.value;
     designada = typeof v === 'string' && v.trim() ? v.trim() : null;
   } catch { designada = null; }
   // sin máquina designada, el nombre de ésta no cambia la respuesta y no se pregunta: en macOS sale de `scutil`, un

@@ -173,7 +173,8 @@ function escribirRoster({ logPath, repo, story, sessionId, transcriptPath }) {
       let treeSha = null;
       try {
         const ft = require('./lib/frozen-tree.js');
-        const v = ft.ultimaVuelta(require('./lib/state-dir.js').stateDir(require('os').homedir()), String(sessionId || '').replace(/[/\\]/g, '_'), 'revisores');
+        // la vuelta de la ejecución entera: con la vuelta partida, la congeló la sesión vieja
+        const v = ft.ultimaVueltaDelMarcador(require('./lib/state-dir.js').stateDir(require('os').homedir()), m, String(sessionId || '').replace(/[/\\]/g, '_'), 'revisores');
         const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
         const delRepo = v && (v.repos || []).find((r) => real(r.repo) === real(repo));
         if (delRepo) treeSha = delRepo.tree;
@@ -288,15 +289,25 @@ function pasoDelModo(fileKey, advisor) {
  * check-count). Sin cadena, o si un registro de la cadena no se puede leer, el de la sesión tal cual, como siempre: el
  * gancho nunca rompe un lanzamiento. Sin el de la sesión, lanza su error, como `readFileSync`.
  */
+// Un lanzamiento la pide hasta cinco veces (la foto, el cierre de la ronda, la vuelta manual, el registro de autoría, los
+// críticos): se guarda la última respuesta y se reusa mientras el registro de la sesión no cambie de tamaño ni de hora.
+// Lo que escribe el gancho mismo (el lanzamiento, un sello) cambia el registro, y ahí se vuelve a leer todo.
+let ultimaLectura = null;
 function crudasDeLaCorrida(sessionId, logPath) {
+  const st = fs.statSync(logPath);
+  const clave = `${sessionId}\0${logPath}\0${st.size}\0${st.mtimeMs}`;
+  if (ultimaLectura && ultimaLectura.clave === clave) return ultimaLectura.lineas.slice();
   const propias = () => fs.readFileSync(logPath, 'utf8').split('\n');
-  let r;
+  let lineas;
+  let r = null;
   try {
     const marker = require('./lib/repo-attrib.js').readMarkerFile(sessionId);
     r = require('./lib/advisor-round.js').lineasDeLaEjecucion({ marker, sid: sessionId, dir: path.dirname(logPath) });
-  } catch { return propias(); }
-  if (r.sesiones.length < 2 || r.problemas.length) return propias();
-  return r.lineas.map((d) => JSON.stringify(d));
+  } catch { r = null; }
+  if (!r || r.sesiones.length < 2 || r.problemas.length) lineas = propias();
+  else lineas = r.lineas.map((d) => JSON.stringify(d));
+  ultimaLectura = { clave, lineas };
+  return lineas.slice();
 }
 
 function recordLaunch(o) {

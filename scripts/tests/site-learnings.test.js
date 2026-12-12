@@ -229,6 +229,28 @@ test('T8 4.13-Tab_ListsPendingWithNumbersAndSuggestion @story-4.13 @ac-9 @ac-10 
   });
 });
 
+// T-658: la de una persona que el modelo vio buena va primero en su bloque, marcada «para revisar» con el porqué
+// 🔴 Falla con: no mostrar la marca, mostrarla en una sin marca, o dejarla detrás de las que no la tienen.
+test('T658c Tab_OnePerson_MarkedForReview_FirstWithReason @T-658', async () => {
+  const SIN = prop(H6, { veces: 9, maquinas: 1, personas: 1, alcance: 'persona', redaccion: REGLA('cuando se arma la imagen', 'usar la caché') });
+  const CON = prop(H7, { veces: 3, maquinas: 1, personas: 1, alcance: 'persona', redaccion: null, para_revisar: { porque: 'Es un error que se repite y se puede evitar', el: '2026-12-12' } });
+  await conSitio({ ops: { [`inbox/instincts/propuestas/${H6}.json`]: json(SIN), [`inbox/instincts/propuestas/${H7}.json`]: json(CON) } }, async ({ pagina, modelo, seccion }) => {
+    const m = cuerpo(await modelo());
+    const deUna = m.pendientes.filter((p) => p.alcance === 'persona').map((p) => [p.huella, p.paraRevisar]);
+    assert.deepStrictEqual(deUna, [[H7, 'Es un error que se repite y se puede evitar'], [H6, null]], 'la marcada primero, aunque tenga menos veces');
+    const s = seccion((await pagina()).texto);
+    assert.match(s, /Para revisar\. El modelo la vio buena aunque la repitió una sola persona:<\/b> Es un error que se repite y se puede evitar/);
+    assert.strictEqual((s.match(/class="a-para-revisar"/g) || []).length, 1, 'sólo en la marcada');
+  });
+  // una marca sin un porqué legible se muestra sola, y va primera igual
+  const SIN_PORQUE = { ...CON, para_revisar: { porque: null, el: '2026-12-12' } };
+  await conSitio({ ops: { [`inbox/instincts/propuestas/${H6}.json`]: json(SIN), [`inbox/instincts/propuestas/${H7}.json`]: json(SIN_PORQUE) } }, async ({ pagina, modelo, seccion }) => {
+    const m = cuerpo(await modelo());
+    assert.deepStrictEqual(m.pendientes.filter((p) => p.alcance === 'persona').map((p) => [p.huella, p.paraRevisar]), [[H7, ''], [H6, null]]);
+    assert.match(seccion((await pagina()).texto), /<p class="a-para-revisar"><b>Para revisar\. El modelo la vio buena aunque la repitió una sola persona:<\/b><\/p>/);
+  });
+});
+
 // A306: lo que se repitió en una sola persona va en su propio bloque, después de las del equipo, como «¿vale para todos?»
 // 🔴 Falla con: mezclarla con las del equipo, no preguntar si vale para todos, o contar máquinas donde la noche contó personas.
 test('A306d Tab_OnePersonListApart_AsksIfForEveryone', async () => {
@@ -1022,4 +1044,96 @@ test('T28 T-567-Approve_LoosensControl_AsksReason_DoesNotBlock — pide motivo y
     assert.strictEqual(JSON.parse(enRama(ops, rama, `inbox/instincts/propuestas/${H8}.json`)).decision.motivo, 'Lo pidió el equipo para los hotfix');
     assert.ok(!('motivo' in JSON.parse(enRama(ops, rama, `inbox/instincts/propuestas/${H1}.json`)).decision), 'una aprobación común no guarda motivo');
   });
+});
+
+// ── T-923: el cliente de la pestaña, ejecutado ───────────────────────────────────────────────────────────────────────
+
+/** Un DOM de prueba con lo que usa el cliente: selectores simples, el de descendiente, `closest` y eventos que suben. */
+function domDePrueba() {
+  const PARTE = /^([a-z]+)?((?:\.[\w-]+|\[[\w-]+(?:="[^"]*")?\])*)$/;
+  const cumple = (n, sel) => {
+    const m = PARTE.exec(sel);
+    if (!m) throw new Error(`selector que el DOM de prueba no lee: ${sel}`);
+    if (m[1] && n.tagName !== m[1].toUpperCase()) return false;
+    for (const p of m[2].match(/\.[\w-]+|\[[^\]]+\]/g) || []) {
+      if (p[0] === '.') { if (!n.classList.contains(p.slice(1))) return false; continue; }
+      const a = /^\[([\w-]+)(?:="([^"]*)")?\]$/.exec(p);
+      if (!n.hasAttribute(a[1]) || (a[2] !== undefined && n.getAttribute(a[1]) !== a[2])) return false;
+    }
+    return true;
+  };
+  const coincide = (n, sel) => {
+    const partes = sel.trim().split(/\s+/);
+    if (!cumple(n, partes.pop())) return false;
+    let x = n.parentNode;
+    while (partes.length && x) { if (cumple(x, partes[partes.length - 1])) partes.pop(); x = x.parentNode; }
+    return !partes.length;
+  };
+  const debajo = (n) => n.hijos.flatMap((h) => [h, ...debajo(h)]);
+  const el = (tag, attrs = {}, hijos = []) => {
+    const n = {
+      tagName: tag.toUpperCase(), attrs: { ...attrs }, hijos: [], parentNode: null, on: {}, textContent: '', value: '', disabled: false, hidden: false, checked: false,
+      getAttribute: (k) => (k in n.attrs ? n.attrs[k] : null), setAttribute: (k, v) => { n.attrs[k] = String(v); }, removeAttribute: (k) => { delete n.attrs[k]; }, hasAttribute: (k) => k in n.attrs,
+      appendChild: (c) => { c.parentNode = n; n.hijos.push(c); return c; },
+      removeChild: (c) => { n.hijos = n.hijos.filter((x) => x !== c); c.parentNode = null; return c; },
+      insertBefore: (c, ref) => { c.parentNode = n; const i = ref ? n.hijos.indexOf(ref) : -1; if (i < 0) n.hijos.push(c); else n.hijos.splice(i, 0, c); return c; },
+      get nextSibling() { const p = n.parentNode; return p ? p.hijos[p.hijos.indexOf(n) + 1] || null : null; },
+      classList: { contains: (c) => String(n.attrs.class || '').split(/\s+/).includes(c) },
+      addEventListener: (e, f) => { (n.on[e] = n.on[e] || []).push(f); },
+      querySelectorAll: (sel) => debajo(n).filter((x) => coincide(x, sel)),
+      querySelector: (sel) => n.querySelectorAll(sel)[0] || null,
+      closest: (sel) => { for (let x = n; x; x = x.parentNode) if (coincide(x, sel)) return x; return null; },
+      focus: () => {},
+    };
+    for (const h of hijos) n.appendChild(h);
+    return n;
+  };
+  const clic = (n) => { for (let x = n; x; x = x.parentNode) for (const f of x.on.click || []) f({ target: n }); };
+  return { el, clic };
+}
+
+/** Una tarjeta como la que dibuja la pestaña: los dos botones, la casilla «Elegir» y las cajas del texto y del motivo. */
+function tarjetaDePrueba(el, huella) {
+  return el('article', { 'data-huella': huella, 'data-recomendada': 'reject', 'data-regla': 'R1' }, [
+    el('div', { class: 'a-decidir' }, [el('div', { class: 'a-acciones' }, [el('button', { 'data-accion': 'approve' }), el('button', { 'data-accion': 'reject' })])]),
+    el('label', { class: 'a-casilla' }, [el('input', { class: 'a-elige' })]),
+    el('div', { class: 'a-texto-caja' }, [el('input', { class: 'a-texto' })]),
+    el('div', { class: 'a-motivo-caja' }, [el('input', { class: 'a-motivo' })]),
+  ]);
+}
+
+// T35 T-923-Client_NothingToSend_DropsOmittedMarks
+// 🔴 Falla con: el cliente que, con la respuesta «nada_que_enviar», deja marcadas las propuestas que el servidor
+// omitió (ya decididas): la cuenta las sigue contando y el botón de enviar vuelve a mandarlas. Las que no omitió quedan.
+test('T35 T-923-Client_NothingToSend_DropsOmittedMarks — con «nada que enviar», el cliente quita las marcas omitidas y deja las demás', async () => {
+  const { el, clic } = domDePrueba();
+  const H_OMITIDA = 'a'.repeat(16);
+  const H_QUEDA = 'b'.repeat(16);
+  const barra = el('div', { class: 'a-barra', 'data-tope': '200', 'data-t-error': 'No se envió: {motivo}', 'data-t-elegidas': '{n} elegidas' }, [
+    el('span', { class: 'a-cuenta' }), el('button', { class: 'btn prim a-enviar' }), el('button', { class: 'btn a-borrar' }), el('span', { class: 'a-estado' }),
+  ]);
+  const seccion = el('section', { id: 'aprendizajes' }, [tarjetaDePrueba(el, H_OMITIDA), tarjetaDePrueba(el, H_QUEDA), barra]);
+  const almacen = (inicial = {}) => { const m = new Map(Object.entries(inicial)); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
+  const marcas = { [H_OMITIDA]: { accion: 'reject', motivo: 'ya no aplica' }, [H_QUEDA]: { accion: 'reject', motivo: 'otro motivo' } };
+  const local = almacen({ 'aprend-marcas': JSON.stringify(marcas) });
+  const enviados = [];
+  const fetch = (ruta, o) => {
+    enviados.push({ ruta, cuerpo: JSON.parse(o.body) });
+    return Promise.resolve({ status: 200, json: () => Promise.resolve({ ok: false, codigo: 'nada_que_enviar', message: 'Nada que enviar', omitidas: [H_OMITIDA] }) });
+  };
+  const document = { getElementById: (id) => (id === 'aprendizajes' ? seccion : null), createElement: (tag) => el(tag) };
+  new Function('document', 'fetch', 'localStorage', 'sessionStorage', 'location', LEARN().CLIENTE)(document, fetch, local, almacen(), { reload: () => assert.fail('sin envío no se recarga') });
+  assert.strictEqual(barra.querySelector('.a-cuenta').textContent, '2 elegidas', 'arranca con las dos marcas guardadas');
+  clic(barra.querySelector('.a-enviar'));
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  assert.strictEqual(enviados.length, 1);
+  assert.deepStrictEqual(enviados[0].cuerpo.decisiones.map((d) => d.huella).sort(), [H_OMITIDA, H_QUEDA]);
+  const [omitida, queda] = seccion.querySelectorAll('article[data-huella]');
+  assert.strictEqual(omitida.querySelector('.a-acciones'), null, 'la omitida pierde sus botones');
+  assert.strictEqual(omitida.querySelector('.a-casilla'), null, 'y su casilla');
+  assert.strictEqual(omitida.getAttribute('data-recomendada'), null);
+  assert.ok(queda.querySelector('.a-acciones'), 'la que no se omitió los conserva');
+  assert.deepStrictEqual(Object.keys(JSON.parse(local.getItem('aprend-marcas'))), [H_QUEDA], 'la marca guardada de la omitida se va; la otra queda');
+  assert.strictEqual(barra.querySelector('.a-cuenta').textContent, '1 elegidas');
+  assert.strictEqual(barra.querySelector('.a-estado').textContent, 'No se envió: Nada que enviar');
 });

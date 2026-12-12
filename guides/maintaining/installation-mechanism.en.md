@@ -381,7 +381,8 @@ outside the clone and what runs by itself in the background without belonging to
   commands brake (`safety-guard-pre.sh`) is in both profiles and is only turned off with its variable at `0`;
   the two that are born on and belong to `full` (`test-scope-guard-pre.sh`,
   `telegram-zombie-sweep.sh`) only go in with their variable at `1`; it does not
-  write the two settings (nor `shared.js`), does not install the git hooks and does not launch the `full` background tasks. With
+  write the two settings (nor `shared.js`, except on Windows the safety variable
+  `env.NoDefaultCurrentDirectoryInExePath`, which goes in both profiles), does not install the git hooks and does not launch the `full` background tasks. With
   the configuration broken, what belongs to the profile stays as it is, and it is said; the exception is the two command brakes, which are
   registered anyway (a new machine is not left without brakes because of a badly written file). Its plan and its
   report speak according to the profile.

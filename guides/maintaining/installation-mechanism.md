@@ -392,7 +392,8 @@ fuera del clon y lo que corre solo de fondo sin ser de una integración. Lo de u
   destructivos (`safety-guard-pre.sh`) está en los dos perfiles y se apaga sólo con su variable en `0`;
   los dos que nacen prendidos y son de `full` (`test-scope-guard-pre.sh`,
   `telegram-zombie-sweep.sh`) entran sólo con su variable en `1`; no
-  escribe los dos ajustes (tampoco `shared.js`), no instala los hooks de git y no lanza las tareas de fondo de `full`. Con
+  escribe los dos ajustes (tampoco `shared.js`, salvo en Windows la variable de seguridad
+  `env.NoDefaultCurrentDirectoryInExePath`, que va en los dos perfiles), no instala los hooks de git y no lanza las tareas de fondo de `full`. Con
   la configuración rota, lo del perfil queda como está, y se dice; la excepción son los dos frenos de comandos, que se
   registran igual (una máquina nueva no queda sin frenos por un archivo mal escrito). Su plan y su
   reporte hablan según el perfil.

@@ -1032,6 +1032,8 @@ function shellLeeEntrada(tramo) {
     const i = words.findIndex((w, k) => k > 0 && (COMANDO_DE_POWERSHELL.test(w) || ARCHIVO_DE_POWERSHELL.test(w)));
     return i < 0 || words[i + 1] === '-';
   }
+  // un intérprete con su programa en la línea que lanza un shell le pasa su entrada (`perl -e 'exec "sh"' <<EOF`)
+  if (require('./bash-gate-inline-programs.js').programaLanzaUnShell(words)) return true;
   if (!SHELLS_QUE_LEEN_COMANDOS.has(programa)) return false;
   for (let i = 1; i < words.length; i++) {
     if (/^-[A-Za-z]*c/.test(words[i])) return false;
