@@ -1125,7 +1125,7 @@ function nightlyRan(dir, { ran, unmeasured = [], ageHours = 10, complete = false
     complete, failures: unmeasured.map((n) => `${n}(no-medida)`), unmeasured: unmeasured.map((n) => `${n}(no-medida)`), ran }));
 }
 // `addedRemoved`: lo que el cambio agrega o borra; null = la validación no pudo calcularlo (no pasa la lista).
-function directPlan(dir, changed, { photo = true, addedRemoved = [], queue = false } = {}) {
+function directPlan(dir, changed, { photo = true, addedRemoved = [], queue = false, env = process.env } = {}) {
   fs.writeFileSync(path.join(dir, 'changed.txt'), `${changed.join('\n')}\n`);
   const args = [path.join(dir, 'scripts', 'ci', 'suites-for-change.js'), '--suites', path.join(dir, 'scripts', 'tests', 'suites.json'),
     '--scripts', path.join(dir, 'scripts'), '--skills', SKILLS, '--heavy', path.join(dir, 'scripts', 'ci', 'heavy-suites.json'),
@@ -1136,7 +1136,7 @@ function directPlan(dir, changed, { photo = true, addedRemoved = [], queue = fal
     fs.writeFileSync(path.join(dir, 'added-removed.txt'), addedRemoved.length ? `${addedRemoved.join('\n')}\n` : '');
     args.push('--added-removed', path.join(dir, 'added-removed.txt'));
   }
-  const r = spawnSync(process.execPath, args, { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, args, { encoding: 'utf8', env });
   assert.strictEqual(r.status, 0, r.stderr);
   const lines = r.stdout.split('\n');
   return { run: lines.filter((l) => l.startsWith('RUN\t')).map((l) => path.basename(l.slice(4))), skip: lines.filter((l) => l.startsWith('SKIP\t')), err: r.stderr };
@@ -1390,6 +1390,24 @@ test('Direct_FolderWalker_RunsWhenTheChangeIsInsideTheFolderItReads @T-801 — u
   const fuera = directPlan(dir, ['scripts/lib/util.js']);
   assert.ok(!fuera.run.includes('w.test.js') && !fuera.run.includes('r.test.js'), `fuera de sus carpetas se saltea como siempre\n${fuera.err}`);
   assert.ok(fuera.skip.some((s) => s.startsWith('SKIP\tw.test.js\t')), 'y lo dice en el plan');
+});
+
+test('Direct_DoesNotAskTheDiskForEveryNamedPath — elegir no le pregunta al disco por cada ruta que nombran las suites (T-907)', { skip: NO_RULE }, () => {
+  // 🔴 mutación: volver a armar las dependencias enteras (`suiteDeps`) para saber si una suite recorre el repo, o mirar en
+  //    el disco cada carpeta nombrada antes de saber si el cambio cae adentro. Con el repo entero son cientos de miles de
+  //    preguntas: elegir tardaba 60 de los 90 s que tiene el empuje para correr las pruebas.
+  const dir = depsRepo({ whole: false });
+  const rutas = Array.from({ length: 400 }, (_, i) => `'scripts/carpeta${i}/hoja${i}'`);
+  fs.writeFileSync(path.join(dir, 'scripts/tests/d.test.js'), `for (const d of [${rutas.join(', ')}]) fs.readdirSync(d);\n`);
+  nightlyRan(dir, { ran: ALL4, complete: true });
+  const cuenta = path.join(dir, 'cuenta.js');
+  const salida = path.join(dir, 'cuenta.txt');
+  fs.writeFileSync(cuenta, `const fs = require('fs'); const de = fs.statSync; let n = 0;
+fs.statSync = function (f, ...o) { if (/carpeta\\d+/.test(String(f))) n += 1; return de.call(this, f, ...o); };
+process.on('exit', () => fs.writeFileSync(${JSON.stringify(salida)}, String(n)));\n`);
+  const p = directPlan(dir, ['scripts/lib/util.js'], { env: { ...process.env, NODE_OPTIONS: `--require ${JSON.stringify(cuenta)}` } });
+  assert.ok(!p.run.includes('d.test.js'), p.err);
+  assert.strictEqual(Number(fs.readFileSync(salida, 'utf8')), 0, 'preguntas al disco por carpetas donde no cae el cambio');
 });
 
 test('T11 GroupCriterion_Incluye @story-8.299 @ac-2 — incluye dice si una suite es del grupo; skips no cambia', () => {
