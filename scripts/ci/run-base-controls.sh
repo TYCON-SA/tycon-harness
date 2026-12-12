@@ -1140,13 +1140,23 @@ const shadowNote = (r) => (new Date().toISOString().slice(0, 10) > r.until
  * ejecución. La pasada de la base con lo del pedido tiene que dar verde igual, como con una constancia. Pasada la hora,
  * la vuelve a exigir sola. Sin la clave no aplica; mal escrita, no corre. Devuelve la hora si la pausa sigue, o null.
  */
+const PAUSE_FORMAT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$/;
 function pausedUntil(inv) {
   const until = inv && inv.control_change_paused_until;
   if (until === undefined) return null;
-  if (typeof until !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$/.test(until) || Number.isNaN(Date.parse(until))) {
+  if (typeof until !== 'string' || !PAUSE_FORMAT.test(until) || Number.isNaN(Date.parse(until))) {
     return notRun(`«control_change_paused_until» del inventario de la base no se entiende: va una hora UTC, como "2026-12-14T03:00Z"`);
   }
   return Date.now() < Date.parse(until) ? until : null;
+}
+// la pausa no cubre al pedido que la alarga: un inventario que no se lee, o una hora posterior a la de la base o que no
+// se entiende. Acortarla o sacarla sí entra.
+function extendsPause(tipRead, paused) {
+  if (!tipRead.inv) return true;
+  const until = tipRead.inv.control_change_paused_until;
+  if (until === undefined) return false;
+  const ms = typeof until === 'string' && PAUSE_FORMAT.test(until) ? Date.parse(until) : NaN;
+  return Number.isNaN(ms) || ms > Date.parse(paused);
 }
 
 /**
@@ -1311,6 +1321,8 @@ function cmdRun() {
     if (paused) console.log(`⚠️ base-controls: la exigencia de la constancia del dueño está APAGADA hasta ${paused} (UTC), por «control_change_paused_until» del inventario de la base: un cambio de control entra sin ella. Después de esa hora la vuelve a exigir sola.`);
     const baseProblems = inventoryProblems(a.root, a.base, a.inv);
     const tipRead = readInventory(a.root, a.tip);
+    const pauseCovers = !!paused && !extendsPause(tipRead, paused);
+    if (paused && !pauseCovers) console.log(`⚠️ base-controls: el pedido alarga la pausa de la constancia o deja el inventario sin leer: la pausa no lo cubre, y un cambio de control pide la constancia del dueño.`);
     // Un problema de la base que el pedido deja bien no frena: cuando el público suma un control que la copia propia del
     // hook del privado no llama, todo pedido del privado frenaría, también el que lo arregla. Se mira con el inventario
     // DE LA BASE sobre el árbol del pedido: sacar el control del inventario del pedido no lo arregla. Sin un inventario
@@ -1420,7 +1432,7 @@ function cmdRun() {
     const declarado = declara && reglaDeclarada.block;
     const firmaSiempre = a.changed.filter((p) => a.signOnChange.has(p));
     const mustSign = declarado ? a.changed.slice() : firmaSiempre;
-    if (declara && !declarado && !baseRed && !prRed && !firmaSiempre.length) {
+    if (declara && !declarado && !baseRed && !prRed && !firmaSiempre.length && !pauseCovers) {
       const signed = approvals.some((x) => x && x.hash === a.hash && Array.isArray(x.rules) && hashOf(x.rules) === a.hash && !unproven.includes(x));
       const viaMain = signed ? null : refreshedFrom(a, work, approvals.filter((x) => !unproven.includes(x)), inBase);
       if (!signed && !viaMain) console.log(`⚠️ base-controls: sombra (T-575) — habría frenado: el pedido declara un cambio de control (Cambia-control: en ${a.declara.join(', ')}) sin la constancia del dueño: ${a.changed.join(', ')}. ${shadowNote(reglaDeclarada)}`);
@@ -1439,7 +1451,7 @@ function cmdRun() {
         const viaMain = signed ? null : refreshedFrom(a, work, approvals.filter((x) => !unproven.includes(x)), inBase);
         if (viaMain) refreshedOf = viaMain;
         // la pausa hace lo que haría la constancia: sigue a la pasada de la base con lo del pedido, que tiene que dar verde
-        const byPause = !signed && !viaMain && !!paused;
+        const byPause = !signed && !viaMain && pauseCovers;
         if (!signed && !viaMain && !byPause && a.noFolder.length) {
           reasons.push(NO_FOLDER(a.noFolder, a.hayCarpeta));
         } else if (!signed && !viaMain && !byPause && declarado && !baseRed && !a.changed.some((p) => a.signOnChange.has(p))) {

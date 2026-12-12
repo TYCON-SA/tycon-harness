@@ -2711,6 +2711,21 @@ printf 'PROHIBIDO\n' > "${R}/docs/malo.txt"; commit "${R}"
 run "${R}" "${T}/pausa-pedido.out"
 is "PAUSA que trae el pedido: no apaga nada, rojo" "1" "${RC}"
 lacks "PAUSA que trae el pedido: no dice que está apagada" "${T}/pausa-pedido.out" "APAGADA"
+# durante la pausa, el pedido que la alarga no entra sin constancia; el que la acorta, sí
+pause_change() { # pause_change <carpeta> <valor JSON nuevo>
+  local r="$1"; make_base "${r}"
+  # el inventario firma en cada cambio, como el real
+  inv "${r}" 'j.control_change_paused_until = "2999-01-01T00:00Z"; j.controls.find((c) => c.name === "base-controls").rules = [{ path: "scripts/ci/controls-from-base.json", sign_on_change: true }]'
+  commit "${r}" "la pausa en la base"
+  pr "${r}"; inv "${r}" "j.control_change_paused_until = $2"; commit "${r}"
+}
+R="${T}/pausa-alarga"; pause_change "${R}" '"3999-01-01T00:00Z"'
+run "${R}" "${T}/pausa-alarga.out"
+is "PAUSA el pedido que la alarga: rojo sin constancia" "1" "${RC}"
+has "PAUSA el pedido que la alarga: dice que la pausa no lo cubre" "${T}/pausa-alarga.out" "la pausa no lo cubre"
+R="${T}/pausa-acorta"; pause_change "${R}" '"2000-01-01T00:00Z"'
+run "${R}" "${T}/pausa-acorta.out"
+is "PAUSA el pedido que la acorta: entra" "0" "${RC}"
 # el inventario real: sin la clave, o con una hora que se entiende
 REALPAUSE="$(node -e 'const u=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).control_change_paused_until;console.log(u===undefined||(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$/.test(u)&&!Number.isNaN(Date.parse(u)))?"ok":JSON.stringify(u))' "${ROOT}/scripts/ci/controls-from-base.json")"
 is "PAUSA el inventario real no la trae, o trae una hora UTC que se entiende" "ok" "${REALPAUSE}"
