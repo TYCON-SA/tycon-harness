@@ -1,5 +1,5 @@
 {
-  "tomada_de": "el commit anterior a la story 7.19 (103b45d); liviana-off y pesada-interruptor, de la story 8.116 (sin la firma del dueño, el pedido de saltear no apaga el pase; si el pase no corría igual, no se pide nada); con la matriz de la organización, la salida suma la celda (size, decision, delicate, verifiers, blocking_severity) y un cambio chico de rutina pregunta en vez de saltear: run y risk no cambian",
+  "tomada_de": "el commit anterior a la story 7.19 (103b45d); liviana-off y pesada-interruptor, de la story 8.116 (sin la firma del dueño, el pedido de saltear no apaga el pase; si el pase no corría igual, no se pide nada); con la matriz de la organización, la salida suma la celda (size, decision, delicate, verifiers, blocking_severity) y un cambio chico de rutina pregunta en vez de saltear: run y risk no cambian; con la ventana de cazadores (T-840), cada salida con early_launch suma hunters_window (4 sin TYCON_HUNTERS_WINDOW)",
   "casos": [
     {
       "nombre": "liviana-sin-config",
@@ -32,6 +32,7 @@
         "model": "sonnet",
         "model_reason": "default (recorta $ ~5x vs Opus)",
         "early_launch": true,
+        "hunters_window": 4,
         "reason": ".tycon/advisors.yaml deep_review: always"
       }
     },
@@ -66,6 +67,7 @@
         "model": "sonnet",
         "model_reason": "default (recorta $ ~5x vs Opus)",
         "early_launch": true,
+        "hunters_window": 4,
         "reason": "forzado ON (--deep-review)"
       }
     },
@@ -77,6 +79,7 @@
         "model": "opus",
         "model_reason": "story pesada (2 señales model-hint) → hunters escalan a Opus (anunciar)",
         "early_launch": true,
+        "hunters_window": 4,
         "reason": ".tycon/advisors.yaml deep_review: always"
       }
     },
@@ -89,6 +92,7 @@
         "model": "opus",
         "model_reason": "story pesada (2 señales model-hint) → hunters escalan a Opus (anunciar)",
         "early_launch": true,
+        "hunters_window": 4,
         "size": "large",
         "decision": "run",
         "delicate": {
@@ -108,6 +112,7 @@
         "model": "opus",
         "model_reason": "story pesada (2 señales model-hint) → hunters escalan a Opus (anunciar)",
         "early_launch": false,
+        "hunters_window": 4,
         "reason": ".tycon/advisors.yaml deep_review: always"
       }
     },
@@ -119,6 +124,7 @@
         "model": "fable",
         "model_reason": "--deep-review-fable (autorización explícita del user)",
         "early_launch": true,
+        "hunters_window": 4,
         "reason": ".tycon/advisors.yaml deep_review: always"
       }
     },
@@ -131,6 +137,7 @@
         "model": "opus",
         "model_reason": "story pesada (2 señales model-hint) → hunters escalan a Opus (anunciar)",
         "early_launch": true,
+        "hunters_window": 4,
         "size": "large",
         "decision": "run",
         "delicate": {

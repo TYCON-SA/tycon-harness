@@ -132,7 +132,16 @@ línea qué corre y cuánto tarda.
 
 **La gravedad que frena** (`review.blocking_severity`, de fábrica `bug`): `pipeline.js write-findings` marca cada
 confirmado del pase CRITICAL si su gravedad está en el corte o por encima, y WARNING si no. El portón devuelve el corte
-(`blocking_severity`) y cuántos verificadores (`verifiers`): pasáselos al pase en sus args.
+(`blocking_severity`), cuántos verificadores (`verifiers`) y cuántos cazadores corren a la vez (`hunters_window`):
+pasáselos al pase en sus args.
+
+**Cuántos cazadores a la vez** (`hunters_window`, de fábrica 4): la fase 1 caza las seis lentes en una ventana, como
+mucho ese número vivos y, apenas termina uno, entra el siguiente; un cazador que se relanza vuelve a la fila. Lo decide
+la máquina con `TYCON_HUNTERS_WINDOW` (de 1 a 6), porque lo que pesa son las pruebas de cada cazador. Un valor fuera de
+rango cae a 4 y el portón lo dice en `hunters_window_problem` y en la consola. Bajo Codex también topa
+`TYCON_WFLITE_JOBS` (4 de fábrica): corre el menor de los dos. Los cazadores del modo plan no pasan por esta ventana. Medido en 629 pases de una máquina de 10 núcleos: las seis
+juntas dejaban cuatro o más pruebas corriendo a la vez en uno de cada ocho pases (hasta diez), y con 4 la fase tarda una
+mediana de un minuto más (de 3,5 a 4,6).
 
 **Con qué revisor corre** (`review_runner`, de fábrica Claude): la lista de la organización, con respaldo automático
 cuando uno llega a su tope de uso o falla. En el modo código, sólo un revisor que corre confinado.
@@ -235,6 +244,7 @@ Workflow({
     decisions: "<las decisiones aprobadas, textual — ej: 'D3: escanea solo $attrs bizuit:*; R2: sidecar fail-loud; ...'>",
     model:     "<el `model` que devolvió deep-review-gate: sonnet|opus — o 'fable' SOLO con --deep-review-fable>",
     effort:    "<el `effort` que devolvió deep-review-gate, sólo si lo trae (corrida con modo de trabajo); si no, omitirlo>",
+    hunters_window: <el `hunters_window` que devolvió deep-review-gate, tal cual>,
     runDir:    "<abs RUN_DIR — .advisors/pipeline-runs/<clave>-<sello>/ de ESTA corrida>",
     agrupar:   <false SÓLO si TYCON_5B_GROUP vale 0 — leela con la biblioteca del arnés, que acepta también su nombre viejo:
                `. "${TYCON_GUIDES_DIR:-$HOME/.claude/tycon-harness}/scripts/lib/legacy-names.sh"; legacy_env TYCON_5B_GROUP; echo "${TYCON_5B_GROUP:-}"`; si no, omitirlo>,
@@ -652,7 +662,7 @@ workflow + el `confirmed` count en `.advisors/pipeline-runs/<clave>-<sello>/step
 
 ## Costo (honesto)
 
-En NORMAL con el nivel equilibrado (default), son ~6 hunters + M verifiers (M = nº de findings). Menos que una ejecución
+En NORMAL con el nivel equilibrado (default), son ~6 hunters (de a 4 vivos) + M verifiers (M = nº de findings). Menos que una ejecución
 en el potente, pero
 es una capa real de tokens. Escala con la cantidad de findings (más hallazgos → más skeptics). Saltear el pase en una
 corrida lo firma la persona (`marker.js sign-adversarial-skip`; `--no-deep-review` sólo lo pide): el costo no es motivo
