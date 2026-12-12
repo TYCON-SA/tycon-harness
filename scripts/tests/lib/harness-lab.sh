@@ -401,6 +401,10 @@ _harness_lab_machine() {
   # La carpeta de los mods no se suma a CLAUDE_CODE_PLUGIN_DIRS en el laboratorio (la prueba propia es
   # scripts/tests/harness-mods.test.js); así los settings.json esperados de las demás suites no cambian
   export TYCON_NO_MODS=1
+  # `startup` actualiza en la misma ejecución: con la actualización aparte, el arranque se va al empezar a aplicar una
+  # versión nueva y la suite vería el candado o la versión vieja. Una suite que prueba lo aparte lo prende en su comando
+  # (`TYCON_STARTUP_DETACH= harness startup`, como harness-update.test.sh T39L); una que ya lo fijó, lo conserva.
+  export TYCON_STARTUP_DETACH="${TYCON_STARTUP_DETACH-0}"
   # `install` enchufa las herramientas que DETECTA; la máquina de juguete de siempre es «con
   # Claude Code y sin Codex», dicho por sus llaves (el agente de la validación no tiene ninguna de las dos instalada).
   # Las suites que prueban la detección (harness-tools.test.sh) las sacan con `harness_lab_tools`.
