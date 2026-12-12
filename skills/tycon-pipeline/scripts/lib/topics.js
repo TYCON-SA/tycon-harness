@@ -87,21 +87,45 @@ const RE_STAGE_PROD = /^\s*-?\s*(stage|environment|deployment)\s*:\s*['"]?[\w.-]
 const CONCURRENCIA = /\b(BackgroundService|IHostedService|worker_threads|SemaphoreSlim|BlockingCollection|Mutex|flock)\b|\bnew Worker\(|\bInterlocked\.|\bConcurrent(Dictionary|Queue|Bag|Stack)\b|\bChannel<|\bParallel\.(For|ForEach|Invoke)\b|\bAtomics\.|(^|[^\w.])lock\s*\(/m;
 const CONCURRENCIA_BYTES = 1024 * 1024;
 
+/** El sello de un archivo en disco: cambia si cambia su contenido, aunque quede del mismo largo y con la misma fecha. null si no está. */
+function selloDe(abs) {
+  try { const e = fs.statSync(abs, { bigint: true }); return `${e.ino}:${e.size}:${e.mtimeNs}:${e.ctimeNs}`; } catch (_) { return null; }
+}
+// raíz → { lista, sellos }: la última lista de controles de cada repo, con el sello de cada archivo que se miró para
+// armarla (null: no estaba). Vive en el proceso y vale mientras los sellos no cambien
+const LISTAS_DE_CONTROLES = new Map();
+
 /**
  * Los archivos de la constancia de controles de un repo (scripts/ci/controls-from-base.json), o null si no la tiene: lo
  * que la lista nombra, los guiones que nombra el pre-commit y el código que cargan los guiones de control (sus `require`
  * relativos y sus `path.join(__dirname, …)`, sin las pruebas), como el cierre de `run-base-controls.sh`.
+ *
+ * El riesgo se pregunta archivo por archivo, y leer los cientos de guiones en cada pregunta corta el freno del commit por
+ * tiempo: se leen una vez, y mientras ninguno cambie se contesta lo mismo. Cada uno recibe su copia.
  */
 function archivosDeControles(raiz) {
-  const f = path.join(raiz, 'scripts', 'ci', 'controls-from-base.json');
+  const clave = path.resolve(raiz);
+  const previa = LISTAS_DE_CONTROLES.get(clave);
+  if (previa && [...previa.sellos].every(([abs, sello]) => selloDe(abs) === sello)) return new Set(previa.lista);
+  LISTAS_DE_CONTROLES.delete(clave);
+  const sellos = new Map();
+  const lista = leerArchivosDeControles(clave, sellos);
+  if (lista) LISTAS_DE_CONTROLES.set(clave, { lista, sellos });
+  return lista && new Set(lista);
+}
+
+/** La lista leída del disco. Anota en `sellos` cada archivo que mira, antes de leerlo: si cambia en el medio, se relee. */
+function leerArchivosDeControles(raiz, sellos) {
+  const mirar = (rel) => { const abs = path.join(raiz, rel); if (!sellos.has(abs)) sellos.set(abs, selloDe(abs)); return abs; };
+  const f = mirar('scripts/ci/controls-from-base.json');
   if (!fs.existsSync(f)) return null;
   const inv = JSON.parse(fs.readFileSync(f, 'utf8'));
   if (!inv || !Array.isArray(inv.controls)) throw new Error(`${path.relative(raiz, f)} no tiene «controls»`);
   const ruta = (r) => (typeof r === 'string' ? r : r && r.path) || null;
   const todo = new Set(['scripts/ci/controls-from-base.json', inv.hook, ...inv.controls.flatMap((c) => [c.script, ...(c.rules || []).map(ruta)]),
     ...(inv.workflows || []).map(ruta)].filter(Boolean));
-  const leer = (rel) => { try { return fs.readFileSync(path.join(raiz, rel), 'utf8'); } catch (_) { return null; } };
-  const existe = (rel) => { try { return fs.statSync(path.join(raiz, rel)).isFile(); } catch (_) { return false; } };
+  const leer = (rel) => { try { return fs.readFileSync(mirar(rel), 'utf8'); } catch (_) { return null; } };
+  const existe = (rel) => { try { return fs.statSync(mirar(rel)).isFile(); } catch (_) { return false; } };
   const cola = inv.controls.map((c) => c.script).filter(Boolean);
   const hook = inv.hook ? leer(inv.hook) : null;
   if (hook) for (const m of hook.matchAll(/\$\{?(?:REPO_ROOT|TCG)\}?\/([\w.@/-]+?\.(?:c?js|mjs|sh))(?![\w.])/g)) { todo.add(m[1]); cola.push(m[1]); }
