@@ -493,3 +493,77 @@ test('T25 Tope_UnTopeEnormeNoCortaAlInstante — --timeout-s 3000000 deja correr
   assert.equal(t.cortado, false);
   assert.match(t.salida, /listo/);
 });
+
+// T26 Clear_BorraElLaboratorioYNadaMas
+// 🔴 Falla con: un laboratorio que nadie borra (T-930: los del pase llenaron el disco), o un `clear` que sigue los
+// enlaces de `--deps` y se lleva los paquetes del repo de origen.
+test('T26 Clear_BorraElLaboratorioYNadaMas — por la carpeta o una ruta adentro; los paquetes de --deps quedan', () => {
+  const { src, ctx } = corral();
+  const r = lab.nuevo({ from: src, deps: src }, ctx);
+  assert.ok(!r.error, r.error);
+  assert.ok(fs.lstatSync(path.join(r.repo, 'node_modules', 'x.js')).isFile());
+  fs.mkdirSync(path.join(src, 'node_modules', 'paquete'));
+  fs.writeFileSync(path.join(src, 'node_modules', 'paquete', 'index.js'), '1\n');
+  const r2 = lab.nuevo({ from: src, deps: src }, ctx);
+  assert.ok(fs.lstatSync(path.join(r2.repo, 'node_modules', 'paquete')).isSymbolicLink());
+  // un archivo de sólo lectura en una carpeta de sólo lectura tampoco lo frena
+  fs.mkdirSync(path.join(r2.repo, 'congelada'));
+  fs.writeFileSync(path.join(r2.repo, 'congelada', 'f.txt'), 'x');
+  fs.chmodSync(path.join(r2.repo, 'congelada', 'f.txt'), 0o444);
+  fs.chmodSync(path.join(r2.repo, 'congelada'), 0o555);
+  assert.deepEqual(lab.borrar(r.lab, ctx), { borrado: r.lab });
+  assert.deepEqual(lab.borrar(path.join(r2.repo, 'congelada'), ctx), { borrado: r2.lab });
+  for (const d of [r.lab, r2.lab]) assert.equal(fs.existsSync(d), false, d);
+  assert.equal(fs.readFileSync(path.join(src, 'node_modules', 'paquete', 'index.js'), 'utf8'), '1\n', 'se llevó un paquete del origen');
+  assert.equal(fs.readFileSync(path.join(src, 'node_modules', 'x.js'), 'utf8'), '1\n');
+});
+
+// T27 Clear_NoEsUnHueco
+// 🔴 Falla con: `clear` sobre un repo de verdad, una carpeta suelta de la temporal, una sin marca o la raíz misma.
+test('T27 Clear_NoEsUnHueco — fuera de un laboratorio, sin marca o la raíz: error y nada borrado; la CLI sale 2', () => {
+  const { root, src, ctx } = corral();
+  const suelta = path.join(root, 'probe.aB3dEf');
+  fs.mkdirSync(suelta);
+  const sinMarca = path.join(root, 'tycon-lab.Ab3dEf');
+  fs.mkdirSync(sinMarca);
+  const otraMarca = lab.nuevo({ from: src }, ctx);
+  fs.writeFileSync(path.join(otraMarca.lab, lab.MARCA), JSON.stringify({ lab: 'tycon-lab.otro' }));
+  for (const [p, re] of [[src, /no está en un laboratorio/], [suelta, /no está en un laboratorio/], [root, /no está en un laboratorio/],
+    [sinMarca, /no tiene la marca/], [otraMarca.lab, /no es la suya/], [undefined, /falta el laboratorio/]]) {
+    assert.match(String(lab.borrar(p, ctx).error), re, String(p));
+  }
+  for (const d of [src, suelta, sinMarca, otraMarca.lab]) assert.ok(fs.existsSync(d), d);
+  const cli = spawnSync(process.execPath, [LAB_JS, 'clear', src], { encoding: 'utf8' });
+  assert.equal(cli.status, 2);
+  assert.ok(fs.existsSync(path.join(src, 'a.test.js')));
+});
+
+// T28 New_BarreLosViejos
+// 🔴 Falla con: laboratorios de cazadores que no corrieron `clear` acumulándose para siempre, o un barrido que se lleva
+// el laboratorio de un cazador que está trabajando, una carpeta sin la marca, o una con otro nombre.
+test('T28 New_BarreLosViejos — más de 12 h sin cambios se borra; el reciente, el sin marca y el de otro nombre quedan', () => {
+  const { root, src, ctx } = corral();
+  const viejo = lab.nuevo({ from: src }, ctx);
+  const reciente = lab.nuevo({ from: src }, ctx);
+  const sinMarca = path.join(root, 'tycon-lab.sinMarca');
+  fs.mkdirSync(sinMarca);
+  const otroNombre = path.join(root, 'probe.aB3dEf');
+  fs.mkdirSync(otroNombre);
+  const hace = (ms) => new Date(Date.now() - ms);
+  const dias = 3 * 24 * 3600 * 1000;
+  for (const p of [path.join(viejo.lab, lab.MARCA), viejo.repo, viejo.casa, viejo.lab, sinMarca, otroNombre]) fs.utimesSync(p, hace(dias), hace(dias));
+  fs.writeFileSync(path.join(viejo.lab, lab.MARCA), JSON.stringify({ lab: path.basename(viejo.lab), at: hace(dias).toISOString() }));
+  fs.utimesSync(path.join(viejo.lab, lab.MARCA), hace(dias), hace(dias));
+  // ctime no se puede atrasar: el reloj de la prueba se corre al futuro, y el reciente se toca justo antes
+  const ahora = Date.now() + 13 * 3600 * 1000;
+  fs.writeFileSync(path.join(reciente.repo, 'trabajando.txt'), 'x');
+  fs.utimesSync(reciente.repo, new Date(ahora), new Date(ahora));
+  const esperado = fs.realpathSync(viejo.lab);
+  const r = lab.barrerViejos({ ...ctx, ahora });
+  assert.deepEqual(r.fallas, []);
+  assert.deepEqual(r.borrados, [esperado]);
+  assert.equal(fs.existsSync(viejo.lab), false);
+  for (const d of [reciente.lab, sinMarca, otroNombre]) assert.ok(fs.existsSync(d), d);
+  // con el reloj de verdad, nada de lo recién armado es viejo
+  assert.deepEqual(lab.barrerViejos(ctx).borrados, []);
+});

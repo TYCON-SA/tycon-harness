@@ -119,7 +119,9 @@ Para correr pruebas (con su filtro, nunca la suite entera):
   ${LAB_CMD} test <laboratorio> --out <tu carpeta de prueba> -- <comando de pruebas>
 Guarda la salida entera y el conteo en <tu carpeta de prueba>/conteo-de-las-pruebas.json y lo repite en su última
 línea. CUÁNTAS PRUEBAS CORRIERON LO DICE ESE ARCHIVO, no lo que ves en la salida: un \`| tail\` o un \`| grep\` tuyo la
-recorta. Corta a los 100 s con la salida guardada (salida 124): partí la prueba antes que perderla.` : ''
+recorta. Corta a los 100 s con la salida guardada (salida 124): partí la prueba antes que perderla.
+Al terminar, con tu resultado ya escrito, borrá cada laboratorio que armaste (con dependencias ocupa gigas):
+  ${LAB_CMD} clear <laboratorio>` : ''
 
 // Agrupar los hallazgos por causa antes de verificarlos. Se apaga con la variable
 // TYCON_5B_GROUP=0 —como los demás recortes del arnés— o con `agrupar: false` en los args (que es

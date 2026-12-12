@@ -13,8 +13,9 @@ if (require.main === module) { try { require('./lib/node-floor.js').guard(); } c
  * el pase. Y un cazador que filtra la salida de sus pruebas (`| tail`, `| grep`) pierde la línea del conteo: no sabe
  * cuántas corrieron y su lente queda sin medir aunque las pruebas hayan corrido.
  *
- * QUÉ HACE. Tres comandos, y ninguno toca otra carpeta que la del laboratorio:
+ * QUÉ HACE. Cuatro comandos, y ninguno toca otra carpeta que la del laboratorio:
  *   new [--from <carpeta>] [--repo <repo> --rev <commit>] [--deps <repo>]
+ *       antes de armar, borra los laboratorios suyos que nadie toca hace más de 12 horas (abajo). Después
  *       arma <temporal>/tycon-lab.XXXXXX con `repo/` (un repo de git con un commit «base»: lo de la carpeta, o el árbol
  *       de ese commit de ese repo), `casa/` (la casa de prueba) y la marca del laboratorio. Con `--deps`, `repo/node_modules`
  *       es una carpeta propia con un enlace a cada paquete instalado de ese repo (no se copian, git no las ve, y las
@@ -30,6 +31,16 @@ if (require.main === module) { try { require('./lib/node-floor.js').guard(); } c
  *       primero). Una suite entera sin filtro se rechaza con 2, como la rechaza el freno de pruebas en la consola.
  *       `--out` va adentro del laboratorio o en una carpeta de prueba del pase
  *       (`<repo>/.advisors/pipeline-runs/<ejecución>/step-05b-probes/<carpeta>`, la de un cazador o un verificador).
+ *   clear <laboratorio>
+ *       borra el laboratorio entero. Cada cazador lo corre al terminar: el cazador no puede borrar con `rm` (Claude Code
+ *       frena el borrado que no puede resolver y espera el click de una persona), y un laboratorio con `--deps` y su casa
+ *       de prueba ocupa gigas. Los enlaces de `--deps` se borran como enlaces: los paquetes del repo de origen quedan.
+ *
+ * LOS LABORATORIOS VIEJOS (T-930). Un cazador que no corre `clear` (cortado, o de antes de que existiera) deja su
+ * laboratorio. `new` borra los que cumplen todo esto: hijos directos de la raíz de laboratorios, con el nombre y la marca
+ * de uno, carpetas propias del usuario (no enlaces), y ni la marca, ni la carpeta, ni `repo/`, ni `casa/` cambiaron en
+ * las últimas 12 horas. Un pase dura menos que eso. Lo que no puede borrar lo deja y lo dice en una línea; nunca frena
+ * el `new`. El barrido diario del arranque también los reconoce, a las 24 horas.
  *
  * POR QUÉ NO ES UN HUECO. Sólo opera sobre un laboratorio que armó él: una carpeta `tycon-lab.*` hija directa de la
  * carpeta temporal, con su marca, cuyo `repo/` (y su `.git`) es una carpeta propia, la raíz de su propio git y sin
@@ -40,7 +51,8 @@ if (require.main === module) { try { require('./lib/node-floor.js').guard(); } c
  * Windows: la carpeta temporal es la del sistema (`os.tmpdir()`), las rutas que imprime van con `/` (las entienden el bash
  * de Git y Node), y acepta las formas de Git Bash (`/c/Users/…`, `/tmp/…`).
  *
- * Salida: 0 bien · 1 las pruebas fallaron o no corrió ninguna · 2 uso, o no es un laboratorio · 124 pasó el tope.
+ * Salida: 0 bien · 1 las pruebas fallaron o no corrió ninguna · 2 uso, no es un laboratorio o no se pudo borrar ·
+ * 124 pasó el tope.
  * Guía: skills/tycon-pipeline/steps/step-08-adversarial-pass.md §«El laboratorio de los cazadores».
  */
 
@@ -52,6 +64,8 @@ const { spawnSync } = require('child_process');
 const MARCA = '.tycon-lab.json';
 const PREFIJO = 'tycon-lab.';
 const NOMBRE = /^tycon-lab\.[A-Za-z0-9_-]+$/;
+// un pase dura menos: un laboratorio que nadie toca hace más que esto quedó de un cazador que no corrió `clear`
+const VIEJO_MS = 12 * 3600 * 1000;
 const SALIDA = 'salida-de-las-pruebas.txt';
 const CONTEO = 'conteo-de-las-pruebas.json';
 // la variable con la que `probar` lanza al vigilante: sin ella, `__vigilar` no corre nada
@@ -104,12 +118,19 @@ function gitDelLaboratorio(lab, args, opts = {}) {
     '-c', 'user.email=laboratorio@tycon-lab.invalid', '-c', 'core.autocrlf=false', '-C', lab.repo, ...args], opts);
 }
 
+/** La marca de la carpeta `dir` si es la de un laboratorio con ese nombre, o null. */
+function marcaDe(dir) {
+  try {
+    const m = JSON.parse(fs.readFileSync(path.join(dir, MARCA), 'utf8'));
+    return m && m.lab === path.basename(dir) ? m : null;
+  } catch (_) { return null; }
+}
+
 /**
- * El laboratorio que nombra `p` (su carpeta o cualquier ruta adentro): `{ dir, repo, casa }` o `{ error }`. Sólo uno
- * armado por `new`: hijo directo de la raíz de laboratorios, con su marca, con `repo/` como raíz de su propio git y sin
- * remotos.
+ * La carpeta del laboratorio que nombra `p` (ella o cualquier ruta adentro): `{ dir }` o `{ error }`. Hija directa de
+ * la raíz de laboratorios, con el nombre y la marca de uno. Lo que mira `clear`; `laboratorio` mira además su git.
  */
-function laboratorio(p, ctx = {}) {
+function carpetaDelLaboratorio(p, ctx = {}) {
   const platform = ctx.platform || process.platform;
   if (!p) return { error: 'falta el laboratorio (la carpeta que imprimió `new`)' };
   const raiz = real(ctx.root || raizDeLaboratorios(ctx));
@@ -124,9 +145,21 @@ function laboratorio(p, ctx = {}) {
     actual = padre;
   }
   if (!NOMBRE.test(path.basename(actual))) return { error: `${p} no está en un laboratorio (${conBarras(raiz)}/${PREFIJO}…)` };
-  let marca;
-  try { marca = JSON.parse(fs.readFileSync(path.join(actual, MARCA), 'utf8')); } catch (_) { return { error: `${conBarras(actual)} no tiene la marca de un laboratorio: no lo armó hunter-lab.js new` }; }
-  if (!marca || marca.lab !== path.basename(actual)) return { error: `la marca de ${conBarras(actual)} no es la suya` };
+  if (!fs.existsSync(path.join(actual, MARCA))) return { error: `${conBarras(actual)} no tiene la marca de un laboratorio: no lo armó hunter-lab.js new` };
+  if (!marcaDe(actual)) return { error: `la marca de ${conBarras(actual)} no es la suya` };
+  return { dir: actual };
+}
+
+/**
+ * El laboratorio que nombra `p` (su carpeta o cualquier ruta adentro): `{ dir, repo, casa }` o `{ error }`. Sólo uno
+ * armado por `new`: hijo directo de la raíz de laboratorios, con su marca, con `repo/` como raíz de su propio git y sin
+ * remotos.
+ */
+function laboratorio(p, ctx = {}) {
+  const platform = ctx.platform || process.platform;
+  const carpeta = carpetaDelLaboratorio(p, ctx);
+  if (carpeta.error) return carpeta;
+  const actual = carpeta.dir;
   const repo = path.join(actual, 'repo');
   // `repo/` y su `.git` son carpetas propias, no enlaces: con un enlace, la raíz que dice git y `real(repo)` resuelven
   // las dos al destino, y la herramienta haría `add -A` y commit sin ganchos en otro repo
@@ -156,6 +189,66 @@ function escribible(dir) {
     fs.chmodSync(p, st.mode & 0o111 ? 0o755 : 0o644);
   };
   ir(dir);
+}
+
+/** Borra la carpeta `dir` entera, sin seguir enlaces. Si algo de adentro quedó sin permiso de escritura, se lo da y reintenta. */
+function borrarCarpeta(dir) {
+  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 2 }); return null; } catch (_) { /* reintenta abajo */ }
+  const abrir = (p) => {
+    let st;
+    try { st = fs.lstatSync(p); } catch (_) { return; }
+    if (!st.isDirectory()) return;
+    try { fs.chmodSync(p, 0o700); } catch (_) { /* lo dirá el borrado */ }
+    let hijos = [];
+    try { hijos = fs.readdirSync(p); } catch (_) { return; }
+    for (const h of hijos) abrir(path.join(p, h));
+  };
+  abrir(dir);
+  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 2 }); return null; } catch (e) { return e.message; }
+}
+
+/** `clear`: `{ borrado }` con la carpeta, o `{ error }`. Sólo un laboratorio (el nombre y la marca de uno). */
+function borrar(p, ctx = {}) {
+  const carpeta = carpetaDelLaboratorio(p, ctx);
+  if (carpeta.error) return carpeta;
+  const st = fs.lstatSync(carpeta.dir);
+  if (!st.isDirectory()) return { error: `${conBarras(carpeta.dir)} no es una carpeta` };
+  if (typeof process.getuid === 'function' && st.uid !== process.getuid()) return { error: `${conBarras(carpeta.dir)} no es tuyo` };
+  const falla = borrarCarpeta(carpeta.dir);
+  return falla ? { error: `no pude borrar ${conBarras(carpeta.dir)}: ${falla}` } : { borrado: carpeta.dir };
+}
+
+/**
+ * Los laboratorios viejos de la raíz: los que nadie toca hace más de `VIEJO_MS` (ver «LOS LABORATORIOS VIEJOS» arriba).
+ * `{ borrados, fallas }`; nunca tira. `ctx.ahora` (milisegundos) sólo para las pruebas.
+ */
+function barrerViejos(ctx = {}) {
+  const out = { borrados: [], fallas: [] };
+  const raiz = real(ctx.root || raizDeLaboratorios(ctx));
+  if (!raiz) return out;
+  const ahora = Number.isFinite(ctx.ahora) ? ctx.ahora : Date.now();
+  const uid = typeof process.getuid === 'function' ? process.getuid() : null;
+  let nombres = [];
+  try { nombres = fs.readdirSync(raiz); } catch (_) { return out; }
+  for (const n of nombres) {
+    if (!NOMBRE.test(n)) continue;
+    const dir = path.join(raiz, n);
+    try {
+      const st = fs.lstatSync(dir);
+      if (!st.isDirectory() || (uid !== null && st.uid !== uid)) continue;
+      const marca = marcaDe(dir);
+      if (!marca) continue;
+      // lo más nuevo entre la marca, la carpeta, `repo/` y `casa/`: una prueba que corre escribe en alguna de ellas
+      const fechas = [Date.parse(marca.at) || 0, st.mtimeMs, st.ctimeMs];
+      for (const hijo of [MARCA, 'repo', 'casa']) {
+        try { const h = fs.lstatSync(path.join(dir, hijo)); fechas.push(h.mtimeMs, h.ctimeMs); } catch (_) { /* no la tiene */ }
+      }
+      if (ahora - Math.max(...fechas) <= VIEJO_MS) continue;
+      const falla = borrarCarpeta(dir);
+      if (falla) out.fallas.push(`${conBarras(dir)}: ${falla}`); else out.borrados.push(dir);
+    } catch (e) { out.fallas.push(`${conBarras(dir)}: ${e.message}`); }
+  }
+  return out;
 }
 
 /** `new`: `{ lab, repo, casa }` con rutas nativas, o `{ error }`. */
@@ -426,6 +519,7 @@ function uso() {
     'uso: hunter-lab.js new [--from <carpeta>] [--repo <repo> --rev <commit>] [--deps <repo>]',
     '     hunter-lab.js commit <laboratorio> -m <mensaje>',
     '     hunter-lab.js test <laboratorio> --out <carpeta de la prueba> [--cwd <subcarpeta>] [--timeout-s N] -- <comando…>',
+    '     hunter-lab.js clear <laboratorio>',
   ].join('\n');
 }
 
@@ -436,6 +530,10 @@ function main(argv) {
   const valor = (k) => { const i = opciones.indexOf(k); return i >= 0 ? opciones[i + 1] : null; };
   const falla = (m) => { process.stderr.write(`hunter-lab: ${m}\n`); return 2; };
   if (sub === 'new') {
+    // los laboratorios que quedaron de otros cazadores: se barren antes de armar uno, sin frenar el `new`
+    const viejos = barrerViejos();
+    if (viejos.borrados.length) process.stderr.write(`hunter-lab: borré ${viejos.borrados.length} laboratorio(s) de más de 12 horas\n`);
+    if (viejos.fallas.length) process.stderr.write(`hunter-lab: no pude borrar ${viejos.fallas.length} laboratorio(s) viejo(s): ${viejos.fallas[0]}\n`);
     const r = nuevo({ from: valor('--from'), repo: valor('--repo'), rev: valor('--rev'), deps: valor('--deps') });
     if (r.error) return falla(r.error);
     process.stdout.write(JSON.stringify({ lab: conBarras(r.lab), repo: conBarras(r.repo), casa: conBarras(r.casa) }, null, 2) + '\n');
@@ -445,6 +543,12 @@ function main(argv) {
     const r = commitear(opciones[0], valor('-m'));
     if (r.error) return falla(r.error);
     process.stdout.write(`${r.commit}\n`);
+    return 0;
+  }
+  if (sub === 'clear') {
+    const r = borrar(opciones[0]);
+    if (r.error) return falla(r.error);
+    process.stdout.write(`hunter-lab: borré ${conBarras(r.borrado)}\n`);
     return 0;
   }
   if (sub === '__vigilar') { vigilar(argv.slice(1)); return undefined; }
@@ -461,7 +565,7 @@ function main(argv) {
   return 2;
 }
 
-module.exports = { raizDeLaboratorios, rutaNativa, laboratorio, nuevo, commitear, probar, conteoGuardado, SALIDA, CONTEO, MARCA };
+module.exports = { raizDeLaboratorios, rutaNativa, laboratorio, nuevo, commitear, probar, borrar, barrerViejos, conteoGuardado, SALIDA, CONTEO, MARCA };
 
 if (require.main === module) {
   const codigo = main(process.argv.slice(2));
