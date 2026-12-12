@@ -24,8 +24,9 @@ const {
 // ============================================================
 
 function listAllMarkers() {
-  if (!fs.existsSync(ACTIVE_DIR)) return [];
+  // la poda primero: sin la carpeta de los marcadores, igual barre las perdidas viejas
   pruneStale();
+  if (!fs.existsSync(ACTIVE_DIR)) return [];
   let files = [];
   try { files = fs.readdirSync(ACTIVE_DIR); } catch (_e) { return []; }
   const markers = [];
