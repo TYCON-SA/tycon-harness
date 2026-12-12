@@ -126,6 +126,7 @@
     {"fichas": ["T-979"], "que": "porTuberia: quién recibe la salida de la etapa anterior, también con |&", "cmd": "git log --oneline | head -5; npm test |& tail -3 && grep x f; echo a | xargs gh pr view", "porTuberia": {"git": false, "head": true, "npm": false, "tail": true, "grep": false, "echo": false, "xargs": true, "gh": true}},
     {"fichas": ["U1c"], "que": "cd x || cmd: cmd corre en la carpeta de antes; lo que sigue, dudoso", "cmd": "cd sub || npm test; ls", "carpeta": {"npm": "/w", "ls": null}},
     {"fichas": ["U1c"], "que": "cd x; cmd: el cd puede fallar, la carpeta queda dudosa", "cmd": "cd sub; npm test", "carpeta": {"npm": null}},
-    {"fichas": ["U1c"], "que": "cd x && cmd: la carpeta nueva", "cmd": "cd sub && npm test", "carpeta": {"npm": "/w/sub"}}
+    {"fichas": ["U1c"], "que": "cd x && cmd: la carpeta nueva", "cmd": "cd sub && npm test", "carpeta": {"npm": "/w/sub"}},
+    {"fichas": ["U1c"], "que": "sudo y env pasan asignaciones al programa: no son el programa", "cmd": "sudo -E A=b az repos pr create; env C=\"d e\" npm test", "corre": ["az", "npm"], "noCorre": ["A=b", "C=d e"], "asignaciones": {"az": [{"nombre": "A", "valor": "b"}], "npm": [{"nombre": "C", "valor": "\"d e\""}]}}
   ]
 }

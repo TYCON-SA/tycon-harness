@@ -2138,7 +2138,8 @@ function sinEnvoltorios(palabras) {
     }
     if (i < 0) continue;
     if (w[i] === '--') i++;
-    if (prog === 'env') while (i < w.length && w[i] !== null && /^[A-Za-z_]\w*=/.test(w[i])) i++;
+    // `env A=1 cmd` y `sudo A=1 cmd`: las asignaciones van antes del programa
+    if (prog === 'env' || prog === 'sudo' || prog === 'doas') while (i < w.length && w[i] !== null && /^[A-Za-z_]\w*=/.test(w[i])) i++;
     if ((prog === 'timeout' || prog === 'gtimeout' || prog === 'chroot') && i < w.length) i++;         // la duración, la carpeta nueva
     if (prog === 'flock' && i < w.length) {                                     // el candado, y `-c texto` va a un shell
       i++;
@@ -2399,6 +2400,15 @@ function clasificar(palabras0, crudas0, ctx) {
   const w = sinEnvoltorios(palabras0);
   if (w === null || !w.length) return null;
   const crudas = crudas0.slice(palabras0.length - w.length);
+  // las asignaciones que un envoltorio pasa al programa (`sudo -E A=b az`, `env A=1 cmd`) también son de adelante
+  const delEnvoltorio = palabras0.slice(0, palabras0.length - w.length)
+    .map((x, k) => ({ x, raw: crudas0[k] ? crudas0[k].raw : x }))
+    .filter(({ x }) => x !== null && /^[A-Za-z_]\w*=/.test(x))
+    .map(({ x, raw }) => ({ nombre: x.slice(0, x.indexOf('=')), valor: String(raw).slice(String(raw).indexOf('=') + 1) }));
+  if (delEnvoltorio.length) {
+    const e = ctx.escrito || { crudas: [], asignaciones: [] };
+    ctx = { ...ctx, escrito: { ...e, asignaciones: [...e.asignaciones, ...delEnvoltorio] } };
+  }
   if (w[0] === null) {
     est.dudas.push(`un programa que no se sabe (${crudas[0] ? crudas[0].raw : '?'})`);
     est.comandos.push({ programa: null, palabras: w, via, carpeta: est.carpeta, patrones: crudas.map((c) => (c ? c.patron : '*')), ...escritoDe(ctx) });
