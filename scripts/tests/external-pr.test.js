@@ -855,6 +855,8 @@ test('T37 SalidaAUnaTerminal_ComentarioEscapadoYDobleParentesis_Frena — revisi
     `: <<E; ${G} |\n E\ncat\nE\n((cat /dev/null); bash)`,
     // séptima mirada de Fable: el `|` con `\` y un renglón vacío, y un comentario que termina en `\` antes del `((`
     `: <<'E'; ${G} |\\\n\n E\ncat\nE\n# c \\\n((cat /dev/null); bash)`,
+    // octava mirada de Fable: lo mismo sin el `((`, con el programa solo en el último renglón
+    `: <<E; ${G} |\n E\ncat\nE\nbash`,
     `export "PATH=/tmp/e:$PATH"; ${G} | cat`,
     `cat x() { sh; }; ${G} | cat`,
     `function x cat { sh; }; ${G} | cat`,

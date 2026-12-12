@@ -408,13 +408,6 @@ function salidaAOtroPrograma(cmd) {
   // juntarlos adentro de un heredoc con comillas lo cambia: frena si cualquiera frena (revisión de Fable de T-990)
   // el mismo reemplazo que el de main (`fichas` de shell-parse.js): una `\\` escapada delante del salto no lo une
   const unido = cmd.replace(/(?<!\\)((?:\\\\)*)\\\r?\n/g, '$1');
-  // una tubería al final de un renglón y un renglón que empieza con `((`: entre los dos puede ir el cuerpo de un heredoc
-  // que el lector cierra antes que bash (un renglón con la marca y blancos a los costados). Sin seguir el heredoc, frena.
-  // Cada mitad en las dos formas, por separado: una puede verse sólo en el texto crudo y la otra sólo en el unido
-  // (sexta y séptima mirada de Fable de T-990)
-  const alFinal = /\|&?[ \t]*(?:#[^\n]*)?\n/;
-  const cuenta = /(?:^|\n)[ \t]*\(\(/;
-  if ((alFinal.test(cmd) || alFinal.test(unido)) && (cuenta.test(cmd) || cuenta.test(unido))) return true;
   if (salidaAOtroProgramaEnElTexto(cmd)) return true;
   return unido !== cmd && salidaAOtroProgramaEnElTexto(unido);
 }
@@ -492,7 +485,20 @@ function salidaAOtroProgramaCon(cmd) {
   try { l = SP.leerComando(cmd, { cwd: null }); } catch (_) { return true; }   // lo que no se pudo leer no se dio por leído
   // el tapón del `((` también sin los cuerpos de los heredocs, con la lectura en curso: un cuerpo entre el `|` y el `((`
   // lo esconde en el texto crudo, y el lector lo saca (quinta mirada de Fable de T-990)
-  try { if (tuberiaACuenta(SP.sinHeredocs(cmd))) return true; } catch (_) { return true; }
+  try {
+    const sinCuerpos = SP.sinHeredocs(cmd);
+    if (tuberiaACuenta(sinCuerpos)) return true;
+    // una tubería al final de un renglón, fuera de comillas y de los cuerpos: entre ella y lo que la recibe puede ir el
+    // cuerpo de un heredoc que el lector cierra antes que bash (un renglón con la marca y blancos a los costados), y la
+    // etapa que ve es otra. Main la frenaba siempre (tras el `|` venía un salto); así sigue. Se llama también con los
+    // renglones partidos juntos (sexta a octava mirada de Fable de T-990)
+    const fuera = SP.posicionesFueraDeComillas(sinCuerpos);
+    const alFinal = /\|&?[ \t]*(?:#[^\n]*)?\n/g;
+    for (let m = alFinal.exec(sinCuerpos); m; m = alFinal.exec(sinCuerpos)) {
+      const k = m.index;
+      if (fuera(k) && !fuera.esComentario(k) && sinCuerpos[k - 1] !== '|' && sinCuerpos[k + 1] !== '|') return true;
+    }
+  } catch (_) { return true; }
   // un comando que no se pudo partir o que va más hondo de lo que el lector sigue: puede tener tuberías que no se vieron
   if (l.dudas.some((d) => /no se pudo partir|niveles de comandos/.test(d))) return true;
   // algo corre un texto o un programa que no se ve: puede ser la salida del `gh` (T-990)
