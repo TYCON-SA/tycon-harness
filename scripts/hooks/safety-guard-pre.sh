@@ -2649,26 +2649,30 @@ _sql_c1_cliente_re='(^|[^[:alnum:]_-])(sqlcmd|osql|isql|psql|mysql|mariadb|sqlit
 # Un buscador de texto en un comando compuesto (`curl … -o s.go; grep -n "…" s.go | head`, T-413) también sólo lee:
 # lo decide scripts/lib/sql-text-search.js con el lector de comandos del arnés (comillas, tramos, heredocs). Se
 # consulta sólo cuando la regla ya iba a frenar, con un tope de 5 s; sin node, o si no contesta, frena como siempre.
-_sql_solo_busca_texto() {
-  tool_is_ps && return 1
-  local _raiz _lib _salida _pid _vigia _respuesta
+# `_sql_lector [opciones]` le pasa el comando al lector de SQL y escribe su respuesta (nada, si no contestó).
+_sql_lector() {
+  local _raiz _lib _salida _pid _vigia
   # la ruta escrita desde la raíz: así el inventario de controls (run-base-controls.sh) ve el lector como código del freno
-  _raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)" || return 1
+  _raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)" || return 0
   _lib="$_raiz/scripts/lib/sql-text-search.js"
-  [[ -f "$_lib" ]] && command -v "$HNODE" >/dev/null 2>&1 || return 1
+  [[ -f "$_lib" ]] && command -v "$HNODE" >/dev/null 2>&1 || return 0
   # la tubería entera de fondo (un programa solo de fondo lee de /dev/null en un shell que no es interactivo), con su
   # respuesta en un archivo de la carpeta temporal, como `_firma_solo_lee`
-  _salida="$(mktemp "${TMPDIR:-/tmp}/safety-guard-sql.XXXXXX" 2>/dev/null || env -u TMPDIR mktemp 2>/dev/null)" || return 1
-  printf '%s' "$CMD" | "$HNODE" "$_lib" >"$_salida" 2>/dev/null &
+  _salida="$(mktemp "${TMPDIR:-/tmp}/safety-guard-sql.XXXXXX" 2>/dev/null || env -u TMPDIR mktemp 2>/dev/null)" || return 0
+  printf '%s' "$CMD" | "$HNODE" "$_lib" "$@" >"$_salida" 2>/dev/null &
   _pid=$!
   # sin `sleep` (un PATH mínimo) no corta: matar al node antes de que conteste frenaría lo que sólo lee
   ( sleep 5 && kill -9 "$_pid" 2>/dev/null ) >/dev/null 2>&1 &
   _vigia=$!
   wait "$_pid" 2>/dev/null
   kill "$_vigia" 2>/dev/null
-  _respuesta="$(cat "$_salida" 2>/dev/null)"
+  cat "$_salida" 2>/dev/null
   rm -f "$_salida"
-  [[ "$_respuesta" == "busca=1" ]]
+  return 0
+}
+_sql_solo_busca_texto() {
+  tool_is_ps && return 1
+  [[ "$(_sql_lector)" == "busca=1" ]]
 }
 _sql_c1=0
 if [[ "$CMD" =~ DROP[[:space:]]+DATABASE ]]; then
@@ -2690,6 +2694,37 @@ if [[ "$CMD" =~ DROP[[:space:]]+TABLE ]] && [[ ! "$CMD" =~ \.sql ]] && ! _sql_so
   block "SQL-C2" \
     "DROP TABLE inline (no en una migration file). Las modificaciones de schema van por una migración numerada del repo." \
     "Creá una migration nueva con tycon-new-migration y dropéa la tabla ahí. Si es exploratorio en *_DEV, lo autoriza la persona (abajo)."
+fi
+
+# SQL-C1 y SQL-C2 donde corre SQL (U1c, 12/12): la regla de texto de arriba ve la sentencia en mayúsculas; el lector común
+# (scripts/lib/sql-text-search.js --runs) ve además la que le llega a un cliente de base que corre (sus palabras, su
+# entrada, un heredoc, un archivo que el comando escribe), en minúscula, partida por comillas o con un `.sql` en otra
+# parte del comando. Sólo pregunta si el comando trae «drop» y «table» o «database», con comillas o barras entre las
+# letras o sin ellas: el resto no paga el proceso. Con una expresión y no sacando las comillas con `${CMD//…/}`: en el
+# bash de la Mac ese reemplazo crece con el cuadrado del largo (un comando de 9.000 caracteres, más de un minuto).
+# Sin node o sin respuesta decide como la regla de texto (pasa) y lo deja en hook-errors.log.
+_sql_q='["'"'"'\\]*'
+_sql_re_drop="d${_sql_q}r${_sql_q}o${_sql_q}p"
+_sql_re_objeto="t${_sql_q}a${_sql_q}b${_sql_q}l${_sql_q}e|d${_sql_q}a${_sql_q}t${_sql_q}a${_sql_q}b${_sql_q}a${_sql_q}s${_sql_q}e"
+shopt -s nocasematch
+_sql_pregunta=0
+[[ "$CMD" =~ $_sql_re_drop && "$CMD" =~ $_sql_re_objeto ]] && _sql_pregunta=1
+shopt -u nocasematch
+if [[ "$_sql_pregunta" == 1 ]]; then
+  _sql_corre="$(_sql_lector --runs --cwd "$CWD")"
+  case "$_sql_corre" in
+    corre=SQL-C1)
+      block "SQL-C1" \
+        "DROP DATABASE que corre un cliente de base. Te llevás esquema + datos + historial." \
+        "Si hay que recrear la base (típicamente *_DEV), lo autoriza la persona (abajo); después se restaura el backup." ;;
+    corre=SQL-C2)
+      block "SQL-C2" \
+        "DROP TABLE que corre un cliente de base (no una migration file). Las modificaciones de schema van por una migración numerada del repo." \
+        "Creá una migration nueva con tycon-new-migration y dropéa la tabla ahí. Si es exploratorio en *_DEV, lo autoriza la persona (abajo)." ;;
+    corre=0) ;;
+    corre=0\ *) sg_registro sql-corre "${_sql_corre#corre=0 }" ;;
+    *) sg_registro sql-corre "el lector de SQL no contestó: decide la regla de texto" ;;
+  esac
 fi
 
 # --- El arnés no se apaga a sí mismo -----------------------------------------
