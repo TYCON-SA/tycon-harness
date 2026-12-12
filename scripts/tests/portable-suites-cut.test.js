@@ -132,15 +132,20 @@ test('T4 MatarAlQueRepartaConSIGKILL_NoDejaVivaLaSuite — el corte por memoria 
 
 test('T5 CorteAnotaLoQueMidio — lo terminado y cuánto llevaba lo que no terminó quedan en el registro de tiempos (T-907)', { skip: SIN_GRUPOS }, async (t) => {
   // Sin esto, una suite más larga que el tope del empuje nunca deja su tiempo: se estima corta, se elige y vuelve a cortar.
-  // 🔴 mutación: sacar `anotarTiempos(…)` de `cortar`, o no pasarle las suites en curso.
+  // 🔴 mutación: sacar `anotarTiempos(…)` de `cortar`, o no pasarle las suites en curso; sacar el `padreVivo()` del
+  //    `close` (la que falla porque le borraron la copia queda como terminada en rojo); no borrar las carpetas en `cortar`.
   const j = juguete();
   const tests = path.join(j.root, 'scripts', 'tests');
   fs.writeFileSync(path.join(tests, 'rapida.test.sh'), 'exit 0\n');
-  fs.writeFileSync(path.join(tests, 'suites.json'), JSON.stringify({ diarias: ['rapida', 'duerme'].map((n) => ({ raiz: 'arnes', ruta: `tests/${n}.test.sh`, requiere: [] })), semanales: [] }));
+  // usa la copia del repo: al borrarla, falla enseguida, antes de que el vigía vea que el bash ya no está
+  fs.writeFileSync(path.join(tests, 'lee.test.sh'), `while [ -f ${JSON.stringify(path.join(tests, 'suites.json'))} ]; do sleep 0.1; done\nexit 1\n`);
+  fs.writeFileSync(path.join(tests, 'suites.json'), JSON.stringify({ diarias: ['rapida', 'duerme', 'lee'].map((n) => ({ raiz: 'arnes', ruta: `tests/${n}.test.sh`, requiere: [] })), semanales: [] }));
   const lib = path.join('skills', 'tycon-pipeline', 'scripts', 'lib');
   fs.cpSync(path.join(ROOT, lib), path.join(j.root, lib), { recursive: true });
   const registro = path.join(j.root, 'tiempos.jsonl');
-  const c = lanzar(j, { TYCON_SUITE_TIMES: registro });
+  const tmpdir = path.join(j.root, 'tmp');
+  fs.mkdirSync(tmpdir);
+  const c = lanzar(j, { TYCON_SUITE_TIMES: registro, TMPDIR: tmpdir, TYCON_PORTABLE_PARALLEL: '3' });
   const pid = (n) => leerPid(path.join(j.pids, n));
   t.after(() => {
     for (const n of ['hijo', 'suite', 'reparte']) { const x = pid(n); if (x && vivo(x)) try { process.kill(x, 'SIGKILL'); } catch { /* ya murió */ } }
@@ -155,6 +160,8 @@ test('T5 CorteAnotaLoQueMidio — lo terminado y cuánto llevaba lo que no termi
   const e = JSON.parse(fs.readFileSync(registro, 'utf8').trim());
   assert.strictEqual(e.cortada, true);
   assert.deepStrictEqual(e.suites.map((x) => [x.s, x.exit]), [['tests/rapida.test.sh', 0]]);
-  assert.deepStrictEqual(e.unfinished.map((x) => x.s), ['tests/duerme.test.sh']);
-  assert.ok(e.unfinished[0].ms > 0, JSON.stringify(e.unfinished));
+  assert.deepStrictEqual(e.unfinished.map((x) => x.s).sort(), ['tests/duerme.test.sh', 'tests/lee.test.sh'], 'la que murió por la copia borrada no terminó');
+  assert.ok(e.unfinished.every((x) => x.ms > 0), JSON.stringify(e.unfinished));
+  assert.ok(await esperar(() => !fs.existsSync(path.join(j.root, 'casa')) && fs.readdirSync(tmpdir).length === 0, 5000),
+    `quedaron carpetas del corredor: ${fs.readdirSync(tmpdir).join(', ')}`);
 });

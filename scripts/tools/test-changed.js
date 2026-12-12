@@ -18,8 +18,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   2. Las suites: el selector de la CI (scripts/ci/suites-for-change.js) con los mismos argumentos que un pedido de la
  *      CI pública (`pr_skips` de scripts/ci/public-ci.sh), y las mismas reglas para pasar de su plan a las portables. Si
  *      el cambio toca cómo se eligen o corren las pruebas, o el plan no deja ninguna portable, la CI corre todas: lo dice.
- *   3. El presupuesto (`--budget`, 120 s): ordena por lo que tardó cada suite en esta máquina (y si nunca corrió, por el
- *      peso que usa la CI pública) y corre las que entran. Las demás quedan nombradas para la CI, nunca como verdes.
+ *   3. El presupuesto (`--budget`, 120 s): ordena por lo que tardó cada suite en esta máquina (o lo que llevaba cuando un
+ *      corte la agarró: `knownTimes`; y si nunca corrió, por el peso que usa la CI pública) y corre las que entran. Las demás quedan nombradas para la CI, nunca como verdes.
  *   4. El banco de controles de cada gancho tocado (`--only '<gancho>::'`), con una casa temporal. En el empuje, hasta un
  *      tercio del tope.
  *   5. Las suites, por el corredor portable (`TYCON_PORTABLE_ONLY`): casa vacía por suite, PATH sin herramientas de afuera.
@@ -32,7 +32,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *
  * Uso:   node scripts/tools/test-changed.js [--base <ref>] [--budget <segundos>] [--repo <carpeta>] [--pre-push]
  * Salida: 0 todo lo elegido en verde · 1 algo en rojo · 3 verde en lo que corrió, con suites que quedan para la CI ·
- *         77 no medido (no se pudo elegir, o no hubo lugar) · 2 mal llamado, o la carpeta no es el arnés.
+ *         77 no medido (no se pudo elegir, no hubo lugar, o el tope cortó antes de que terminara ninguna) · 2 mal llamado, o la carpeta no es el arnés.
  * Casos: scripts/tests/test-changed.test.js
  */
 const fs = require('fs');
@@ -151,7 +151,9 @@ function touchesRunner(files) {
 
 /**
  * Los ms de cada suite en el registro de tiempos, en orden. Una que se cortó en curso no tiene medida, pero se sabe que
- * tarda al menos lo que llevaba: si es más que su mediana, vale eso hasta que una corrida la termine.
+ * tarda al menos lo que llevaba: si es más que su mediana, vale eso hasta que una corrida la termine. Con la máquina
+ * cargada (más carga que núcleos) ese mínimo sólo vale para la que no tiene ninguna medida: una suite corta que el corte
+ * agarró en un mal momento no queda fuera del empuje, y nadie la volvería a medir.
  */
 function knownTimes(raw) {
   const out = {};
@@ -161,9 +163,16 @@ function knownTimes(raw) {
     let j;
     try { j = JSON.parse(l); } catch (_) { continue; }
     for (const x of ((j && j.suites) || []).filter(valid)) { (out[x.s] = out[x.s] || []).push(x.ms); delete atLeast[x.s]; }
-    for (const x of ((j && j.unfinished) || []).filter(valid)) atLeast[x.s] = Math.max(atLeast[x.s] || 0, x.ms);
+    const cargada = typeof j.carga === 'number' && typeof j.nucleos === 'number' && j.carga > j.nucleos;
+    for (const x of ((j && j.unfinished) || []).filter(valid)) {
+      const prev = atLeast[x.s] || { ms: 0, cargada: true };
+      atLeast[x.s] = { ms: Math.max(prev.ms, x.ms), cargada: prev.cargada && cargada };
+    }
   }
-  for (const s of Object.keys(atLeast)) if (!out[s] || estimateMs(s, out, {}) < atLeast[s]) out[s] = [atLeast[s]];
+  for (const [s, a] of Object.entries(atLeast)) {
+    if (!out[s]) out[s] = [a.ms];
+    else if (!a.cargada && estimateMs(s, out, {}) < a.ms) out[s] = [a.ms];
+  }
   return out;
 }
 
@@ -366,7 +375,7 @@ function runAll(opts, d) {
       // cortado por el tope: lo que terminó vale (un rojo es rojo) y lo demás queda para la CI. Si no terminó ninguna, no
       // hay nada medido
       const cortadas = res.unfinished || [];
-      cuenta.ran = n - cortadas.length;
+      cuenta.ran = n - cortadas.length - (cortadas.length ? (res.notMeasured || []).length : 0);
       if (cortadas.length) {
         cuenta.cut = true;
         cuenta.left += cortadas.length;
@@ -561,7 +570,7 @@ function main(argv, env) {
   let d = null;
   try {
     d = realDeps(repo, env);
-    // en el empuje el presupuesto es también un tope: lo que no terminó a tiempo se corta y queda sin medir
+    // en el empuje el presupuesto es también un tope: lo que no terminó a tiempo se corta y queda para la CI; lo terminado cuenta
     if (opts.prePush) opts.deadline = Date.now() + opts.budget * 1000;
     return runAll(opts, d).code;
   } catch (e) {

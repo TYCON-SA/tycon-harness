@@ -302,6 +302,9 @@ function cortar(motivo, codigo) {
   const sinTerminar = [...enCurso.values()].map((x) => ({ s: x.s, ms: Date.now() - x.t0 }));
   for (const p of enCurso.keys()) { try { process.kill(-p.pid, 'SIGKILL'); } catch (_) { try { p.kill('SIGKILL'); } catch (__) { /* ya murió */ } } }
   anotarTiempos(sinTerminar);
+  // el trap de salida del bash no corre si lo mataron con SIGKILL (el tope del empuje): sin esto, cada corte dejaba sus
+  // carpetas temporales
+  for (const d of [T, CASA]) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) { /* lo limpia la máquina */ } }
   console.log(`\n❌ suites-portables: ${motivo}: corté ${enCurso.size} suite(s) en curso y no lanzo más`);
   process.exit(codigo);
 }
@@ -330,11 +333,13 @@ if (process.platform !== 'win32') {
 }
 const avisarGuardian = (signo, pid) => { if (guardian && pid) try { guardian.stdin.write(`${signo}${pid}\n`); } catch (_) { /* sin guardián */ } };
 // En Git Bash el padre que ve node no es el bash de la corrida: ahí sólo valen las señales.
+const PADRE = process.ppid;
+function padreVivo() {
+  if (process.platform === 'win32') return true;
+  try { process.kill(PADRE, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
+}
 if (process.platform !== 'win32') {
-  const PADRE = process.ppid;
-  setInterval(() => {
-    try { process.kill(PADRE, 0); } catch (e) { if (e.code === 'ESRCH') cortar(`el bash que me lanzó (pid ${PADRE}) ya no está`, 143); }
-  }, 2000).unref();
+  setInterval(() => { if (!padreVivo()) cortar(`el bash que me lanzó (pid ${PADRE}) ya no está`, 143); }, 2000).unref();
 }
 // La espera por la carga (sólo cuando decide la máquina): con la carga sobre el doble de los núcleos y el piso de la regla
 // corriendo, no lanza la siguiente; vuelve a mirar cada 5 s, y la lanza cuando baja o cuando corren menos que el piso.
@@ -379,6 +384,9 @@ function siguiente() {
       gracia = setTimeout(() => { retenida = vivosDelGrupo(p.pid); matar(); }, GRACIA_MS);
     });
     p.on('close', (code) => {
+      // muerto el bash que lo lanzó (el tope del empuje), la suite pudo fallar sólo porque le borraron la copia: no es
+      // un resultado, y corta ya en vez de esperar al vigía
+      if (!padreVivo()) { cortar('el bash que me lanzó ya no está', 143); return; }
       clearTimeout(timer);
       clearTimeout(gracia);
       if (retenida !== null && !agotado) code = null;

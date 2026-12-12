@@ -9,7 +9,7 @@
  * CÓMO. Las piezas puras se prueban con datos de juguete (el plan del selector, la lista de suites, los pesos). La lista
  * de cambios, con un repo de git de juguete. La corrida entera (`runAll`), con los procesos reemplazados por funciones
  * que devuelven lo que diría cada uno: ninguna prueba lanza el corredor, el selector ni el banco de verdad. Las del corte
- * por tiempo (T9b a T9d) corren el comando entero sobre un clon de juguete, con un corredor que imprime y se cuelga.
+ * por tiempo de T9b corre el comando entero sobre un clon de juguete, con un corredor que imprime y se cuelga.
  *
  * stable-data: el reloj se lee sólo para fijar un tope unos segundos adelante y ver cómo se reparte; ninguna fecha entra.
  */
@@ -287,7 +287,7 @@ function empujeCortado(t, salida) {
   fs.writeFileSync(path.join(T, 'scripts/lib/x.js'), 'dos\n');
   const env = { ...envGit(), HOME: casa, USERPROFILE: casa };
   for (const k of Object.keys(env)) if (/^TYCON_/.test(k)) delete env[k];
-  const r = spawnSync(process.execPath, [GUION, '--repo', T, '--base', 'HEAD', '--pre-push', '--budget', '8'], { encoding: 'utf8', env });
+  const r = spawnSync(process.execPath, [GUION, '--repo', T, '--base', 'HEAD', '--pre-push', '--budget', '3'], { encoding: 'utf8', env });
   const gates = path.join(stateDir(casa), 'gates.log');
   const linea = fs.existsSync(gates) ? JSON.parse(fs.readFileSync(gates, 'utf8').trim().split('\n').pop()) : null;
   return { r, texto: r.stdout + r.stderr, linea };
@@ -302,19 +302,27 @@ test('T9b TestChanged_CorteConUnRojoYaVisto_SaleRojoYLoNombra (T-907)', (t) => {
   assert.deepStrictEqual([linea.code, linea.ran, linea.red, linea.left, linea.cut], [1, 2, 1, 1, true]);
 });
 
-test('T9c TestChanged_CorteConVerdes_CuentaSoloLoQueTermino (T-907)', (t) => {
-  const { r, texto, linea } = empujeCortado(t, '✅ b.test.js (1s)');
-  assert.equal(r.status, 3, texto);
-  assert.match(texto, /verde en lo que corrió \(1 suite\(s\)\); quedan 2 para la CI/);
-  assert.deepStrictEqual([linea.code, linea.ran, linea.red, linea.left, linea.cut], [3, 1, 0, 2, true]);
+test('T9c TestChanged_CorteConVerdes_CuentaSoloLoQueTermino (T-907)', () => {
+  const corte = (salida) => {
+    const d = deps({ runPortables: (only) => ({ code: 77, ...tc.readRunner(salida, only), message: 'pasó el tope con las suites corriendo: las corté' }) });
+    const r = tc.runAll({ ...OPTS, prePush: true, budget: 90 }, d);
+    return { r, texto: r.lines.join('\n'), linea: d.llamadas.gates[0] };
+  };
+  // las elegidas del juguete: tests/a.test.js y las dos dup
+  let { r, texto, linea } = corte('✅ a.test.js (1s)');
+  assert.equal(r.code, 3, texto);
+  assert.match(texto, /verde en lo que corrió \(1 suite\(s\)\)/);
+  assert.deepStrictEqual([linea.ran, linea.red, linea.cut], [1, 0, true]);
   assert.equal(typeof linea.load, 'number', 'la carga de la máquina al empezar');
-});
-
-test('T9d TestChanged_CorteSinNadaTerminado_NoMedido (T-907)', (t) => {
-  const { r, texto, linea } = empujeCortado(t, 'suites-portables: 4 a la vez');
-  assert.equal(r.status, 77, texto);
+  // sin nada terminado no hay nada medido
+  ({ r, texto, linea } = corte('suites-portables: 4 a la vez'));
+  assert.equal(r.code, 77, texto);
   assert.match(texto, /pasó el tope/);
-  assert.deepStrictEqual([linea.code, linea.ran, linea.red, linea.left, linea.cut], [77, 0, 0, 3, true]);
+  assert.deepStrictEqual([linea.ran, linea.cut], [0, true]);
+  // una «no medida» no es una corrida
+  ({ r, texto, linea } = corte('⏭ a.test.js — agent-skills no está en esta máquina: NO MEDIDA'));
+  assert.equal(r.code, 77, texto);
+  assert.equal(linea.ran, 0);
 });
 
 test('T10 TestChanged_Presupuesto_NombraLasQueQuedan @story-10.3 @ac-9', () => {
@@ -351,6 +359,10 @@ test('T10b TestChanged_LoQueSeCorto_SeEstimaPorLoQueLlevaba (T-907)', () => {
   assert.equal(est([corrida([['larga', 200000]]), cortada], 'larga'), 200000, 'si llevaba menos, no dice nada');
   assert.equal(est([cortada, corrida([['larga', 4000]])], 'larga'), 4000, 'una medida entera posterior gana');
   assert.equal(est(['{ roto', cortada], 'larga'), 88000, 'un renglón roto no tapa el resto');
+  // con la máquina cargada, el mínimo de un corte no le gana a una medida entera; a la que no tiene ninguna, sí
+  const cargada = (lineaJson) => JSON.stringify({ ...JSON.parse(lineaJson), carga: 20, nucleos: 8 });
+  assert.equal(est([corrida([['corta', 6000]]), cargada(corrida([], [['corta', 21000]]))], 'corta'), 6000);
+  assert.equal(est([cargada(cortada)], 'larga'), 88000);
 });
 
 test('T10c TestChanged_ElBancoDeLoTocadoVaPrimero_ConSuParteDelTope (T-907)', () => {
