@@ -979,3 +979,38 @@ test('T80 Medida_CarpetaPersonal_LoDice_YConoceNoRepite', (t) => {
   fs.rmSync(path.join(otro, '.git'), { recursive: true, force: true });
   assert.strictEqual(base().repoConoce(otro, 'conocido.js'), true, 'la respuesta se recuerda');
 });
+
+// T-844: en el camino corto no hay tests-result.json del portón, y el revisor de pruebas bloqueaba por eso aunque la
+// corrida anotada (`marker.js adhoc test`) estuviera en verde. `advisors --adhoc` le pasa esa corrida, con si sigue vigente.
+// 🔴 Falla con: la salida de `advisors --adhoc` sin `pruebas`, o sin la corrida anotada.
+test('T-844 Revisores_CaminoCorto_LeLlevanLaCorridaAnotada', (t) => {
+  const d = repoConOrigin(t);
+  const h = home(t);
+  commitDeArchivos(d, 'p', 2);
+  carril(h, { maxFiles: 5, bases: { [d]: baseDe(d) } });
+  decidir(h, d);
+  const env = { ...process.env, HOME: h, USERPROFILE: h, CLAUDE_CODE_SESSION_ID: SID };
+  const revisores = () => {
+    const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'pipeline.js'), 'advisors', '--adhoc'], { cwd: d, encoding: 'utf8', env, timeout: 120000 });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  // sin corrida: el repo va con `corrida: null`
+  let set = revisores();
+  assert.ok(Array.isArray(set.pruebas) && set.pruebas.length === 1 && set.pruebas[0].corrida === null, JSON.stringify(set.pruebas));
+  assert.equal(set.pruebas[0].conCodigo, true, JSON.stringify(set.pruebas));
+  // con una corrida en verde: va con su código, cuántas y vigente
+  const prueba = path.join(tmp(t, 'prueba-'), 'una.test.js');
+  fs.writeFileSync(prueba, "require('node:test')('una', () => {});\n");
+  const corrida = spawnSync(process.execPath, [path.join(SCRIPTS, 'marker.js'), 'adhoc', 'test', '--', process.execPath, '--test', prueba], { cwd: d, encoding: 'utf8', env, timeout: 120000 });
+  assert.strictEqual(corrida.status, 0, corrida.stderr);
+  set = revisores();
+  const c = set.pruebas[0].corrida;
+  assert.ok(c && c.codigo === 0 && c.cuantas !== 0 && c.vigente === true, JSON.stringify(set.pruebas));
+  assert.match(set.nota, /de pruebas pasale `pruebas`/);
+  // código nuevo después de correrla: deja de estar vigente
+  commitDeArchivos(d, 'q', 1);
+  decidir(h, d);
+  set = revisores();
+  assert.equal(set.pruebas[0].corrida.vigente, false, JSON.stringify(set.pruebas));
+});

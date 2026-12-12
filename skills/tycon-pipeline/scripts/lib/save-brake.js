@@ -2114,7 +2114,11 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida } = {}) {
       const clave = Object.keys(corridas).find((k) => base.mismoRepo(k, repo));
       const p = clave ? corridas[clave] : null;
       if (verde(p, huella)) continue;
-      const nombre = path.basename(require('./repo-group.js').checkoutPrincipal(repo) || repo);
+      // con dos copias del mismo repo en el carril, el nombre no dice cuál: va la ruta de la copia
+      const RG = require('./repo-group.js');
+      const principal = RG.checkoutPrincipal(repo) || repo;
+      const gemelas = delCarril.filter((r) => (RG.checkoutPrincipal(r) || r) === principal).length > 1;
+      const nombre = gemelas ? (/\s/.test(repo) ? `"${repo}"` : repo) : path.basename(principal);
       return frenar(porqueDe(p), archivos.filter((f) => f.startsWith(repo + path.sep)), p && p.comando, nombre);
     }
     return null;
