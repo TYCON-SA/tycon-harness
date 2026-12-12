@@ -153,9 +153,9 @@ function camposDeLectura(valores, ps) {
   // la ruta y nada más suelto, y ninguna opción corta en racimo (`-if` es `-i -f`: el campo que sigue no se leería)
   const { sueltas } = partesDeApi(ps);
   if (sueltas.length !== 1) return false;
-  // nada armado por la terminal: el lector no sabe si una palabra iba entre comillas, y una que se parte en varias puede
+  // nada armado por la terminal, salvo el valor de un campo (`valorQueSeLee`): una palabra que se parte en varias puede
   // sumar campos (otra consulta, operationName) que nadie leyó
-  if (ps.slice(1).some((p) => !p.literal)) return false;
+  for (let k = 1; k < ps.length; k += 1) if (!ps[k].literal && !valorQueSeLee(ps[k], ps[k - 1])) return false;
   if (ps.slice(1).some((p) => p.literal && /^-[A-Za-z]{2,}/.test(String(p.texto)) && !/^-[fF]./.test(String(p.texto)))) return false;
   return valores.every((v) => {
     const t = String(v.texto);
@@ -164,6 +164,24 @@ function camposDeLectura(valores, ps) {
     const clave = /^([A-Za-z_]\w*)=/.exec(t);
     return Boolean(clave) && clave[1] !== 'operationName';
   });
+}
+
+/**
+ * ¿La palabra `p`, que arma la terminal, es sólo el VALOR de un campo de la consulta (T-922)? `-F n="$n"`, `-F "n=$n"`,
+ * `-Fn="$n"`, `--field n="$n"`: la clave escrita tal cual (letras, sin `$` ni corchetes) y que no es `query` ni
+ * `operationName`, y la palabra entera llega como UNA sola (`unaSola` del lector: ni `$n` sin comillas, ni `"$@"`, ni un
+ * comodín). El valor de una variable de GraphQL no cambia qué operación corre; la clave o una palabra de más, sí.
+ */
+function valorQueSeLee(p, anterior) {
+  if (!p || p.unaSola !== true) return false;
+  const t = String(p.texto);
+  let campo = null;
+  if (anterior && anterior.literal && API_CAMPO.has(anterior.texto)) campo = t;
+  else if (/^-[fF]./.test(t)) campo = t.slice(2).replace(/^=/, '');
+  else if (/^--(raw-field|field)=/.test(t)) campo = t.replace(/^--(raw-field|field)=/, '');
+  if (campo === null) return false;
+  const clave = /^([A-Za-z_]\w*)=/.exec(campo);
+  return Boolean(clave) && clave[1] !== 'query' && clave[1] !== 'operationName';
 }
 
 /** Las partes de un pedido a la API: los campos (`-f`, `-F`, …), las palabras sueltas (la ruta primero) y el método. */
@@ -193,8 +211,9 @@ function partesDeApi(ps) {
  * (`camposDeLectura`). Para la red gruesa de `leer`: un pedido así, adentro de una sustitución, ya se leyó.
  */
 function consultaDeLectura(ps, c = {}) {
-  // cortado por una sustitución sin comillas: lo que sigue al corte no se leyó
-  if ((c.ilegible || []).length) return false;
+  // cortado por una sustitución sin comillas: lo que sigue al corte no se leyó. «Lo arma la terminal» (`gh.ARMADO`) sí
+  // puede quedar: cada palabra armada tiene que ser el valor de un campo que se lee (`camposDeLectura`, T-922)
+  if ((c.ilegible || []).some((m) => m !== gh.ARMADO)) return false;
   const { valores, sueltas } = partesDeApi(ps);
   const ruta = sueltas[0];
   if (!ruta || !ruta.literal || !/^\/?graphql$/i.test(ruta.texto) || sueltas.length > 1) return false;
@@ -291,10 +310,14 @@ function leer(comando) {
     const yaLeido = (c) => {
       const ps = c.palabras || [];
       if (correLaSalida || loLanzaUnPrograma(c) || ps.some((p) => /\{\}/.test(p.texto))) return false;
-      // una consulta GraphQL que sólo lee, escrita entera, en una sustitución (T-892). Lanzada por la palabra de un bucle o
-      // de un `if` no: el lector anota como lanzador la primera palabra del tramo, y un programa en el medio (`do xargs gh
-      // api …`) le sumaría argumentos que nadie leyó
-      if (c.grupo === 'api') return !c.porOtroPrograma && !c.loLanzaOtro && consultaDeLectura(ps, c);
+      // una consulta GraphQL que sólo lee, escrita entera, en una sustitución (T-892), o lanzada por la palabra de un
+      // bucle o de un `if` sin nada en el medio (T-922: el lector dice el lanzador inmediato; con un programa en el
+      // medio, `do xargs gh api …`, no es una palabra de la terminal, y le sumaría argumentos que nadie leyó)
+      if (c.grupo === 'api') {
+        const solo = !c.porOtroPrograma && !c.loLanzaOtro;
+        const porLaTerminal = PALABRAS_DE_LA_TERMINAL.has(nombreDe(c.lanzadoPor)) && PALABRAS_DE_LA_TERMINAL.has(nombreDe(c.lanzadorInmediato));
+        return (solo || porLaTerminal) && consultaDeLectura(ps, c);
+      }
       if (c.grupo !== 'pr') return false;
       return !!(ps[1] && ps[1].literal) && VERBOS_QUE_LEEN.has(c.verbo || c.verboTrasOpciones);
     };

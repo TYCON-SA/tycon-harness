@@ -526,8 +526,7 @@ test('T30 ConsultaGraphqlDeLectura_EscritaEntera_NoFrena — @fix-T-892', () => 
     q('{ repository(owner:\\"acme\\",name:\\"arnes\\"){ pullRequest(number:$n){ isInMergeQueue mergedAt } } }'),
     `for n in 1320 1322; do ${q('{ repository(owner:\\"acme\\",name:\\"arnes\\"){ pullRequest(number:$n){ isInMergeQueue } } }')}; done`,
     `for n in 1320 1322; do gh api graphql -F n=$n -f query='query($n:Int!){ repository(owner:"acme",name:"arnes"){ pullRequest(number:$n){ mergedAt } } }'; done`,
-    // adentro de un bucle o de un `if`, lanzado sin sustitución: un programa en el medio (xargs) sumaría argumentos
-    `for i in 1 2 3; do ${LEE}; sleep 60; done`,
+    // adentro de un bucle o de un `if`, con un programa en el medio (xargs) que sumaría argumentos
     "for i in 1; do xargs gh api graphql -f query='{ viewer{ login } mergedAt }' < args.txt; done",
     "if xargs gh api graphql -f query='{ viewer{ login } mergedAt }' < args.txt; then :; fi",
     // la tercera revisión: un `$(…)` sin comillas corta el comando y lo que sigue no se leería
@@ -566,6 +565,43 @@ test('T30 ConsultaGraphqlDeLectura_EscritaEntera_NoFrena — @fix-T-892', () => 
     `${DEF}gh api graphql -f query="query A{viewer{login}} $M" -f 'operationName[]=B'`,
     `${DEF}gh api graphql -f query="{ a(n:$n) mergedAt }" -f 'query[]=mutation B{x}'`,
     'gh api graphql -fquery="mutation{ enqueuePullRequest(input:{pullRequestId:\\"$ID\\"}){ clientMutationId } }"',
+  ]) {
+    const l = leer(cmd);
+    assert.ok(l.length > 0 && l.every((x) => x.ilegible || x.id), `${cmd}: ${JSON.stringify(l)}`);
+  }
+});
+
+// Caso (T-922, parte 2): la espera de un pedido por su número en un bucle, con el número como variable de GraphQL
+// (`-F n="$n"`) y la consulta escrita tal cual, la frenaba la red gruesa: el lector no sabía si la palabra iba entre
+// comillas. Ahora la palabra dice si llega como una sola: el valor de un campo con la clave escrita tal cual se lee, y el
+// `gh` que corre la palabra de un bucle o de un `if` (sin otro programa en el medio) también.
+// 🔴 Falla con: la red gruesa contando el `gh api graphql` de lectura con `-F n="$n"`, o el de un `do gh`.
+test('T31 ConsultaGraphqlDeLectura_ValorEntreComillas_NoFrena — @fix-T-922', () => {
+  const leer = require(LECTOR).leer;
+  const CONSULTA = '-f query=\'query($n:Int!){ repository(owner:"acme",name:"arnes"){ pullRequest(number:$n){ isInMergeQueue mergedAt } } }\'';
+  for (const cmd of [
+    `for n in 1320 1322; do gh api graphql ${CONSULTA} -F n="$n" --jq .data; done`,
+    `for n in 1320; do s=$(gh api graphql ${CONSULTA} -F "n=$n"); echo $s; done`,
+    `gh api graphql ${CONSULTA} -Fn="$n"`,
+    `gh api graphql ${CONSULTA} --field n="$n" -f owner="$OWNER"`,
+    `while true; do gh api graphql ${CONSULTA} -F n=1320 --jq .data; sleep 60; done`,
+    `if gh api graphql ${CONSULTA} -F n="$n" --jq .data.mergedAt; then :; fi`,
+    `n=1320; s=$(gh api graphql ${CONSULTA} -F n="\${n}")`,
+    // la consulta entre comillas dobles con el `$` escapado está escrita tal cual
+    `for n in 1; do gh api graphql -f query="query(\\$n:Int!){ pullRequest(number:\\$n){ mergedAt } }" -F n="$n"; done`,
+  ]) assert.deepStrictEqual(leer(cmd), [], cmd);
+  // sigue frenando en el bucle (lo que este cambio deja leer): la palabra que se parte, la clave que arma la terminal, la
+  // consulta o el operationName armados, otra opción armada, y un programa en el medio que suma argumentos
+  const malos = [
+    '-F n=$n', '-F "$K=1"', '-F "${K}=1"', '-F n="$@"', '-F n="${a[@]}"', '-F n="$d"/*', '-F query="$Q"',
+    '-F operationName="$O"', '-F n="$n" --jq "$J"', '-iF n="$n"', '-F n="$n" $X', '-F "n=$n" "$@"',
+  ];
+  for (const cmd of [
+    ...malos.map((m) => `for n in 1; do gh api graphql ${CONSULTA} ${m}; done`),
+    `for n in 1; do xargs gh api graphql ${CONSULTA} -F n="$n" < args.txt; done`,
+    `for n in 1; do timeout 30 gh api graphql ${CONSULTA} -F n="$n"; done`,
+    `for n in 1; do time gh api graphql ${CONSULTA} -F n="$n"; done`,
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="$n" | bash; done`,
   ]) {
     const l = leer(cmd);
     assert.ok(l.length > 0 && l.every((x) => x.ilegible || x.id), `${cmd}: ${JSON.stringify(l)}`);
