@@ -62,10 +62,12 @@ function congelarPase(marker, etiqueta, quien) {
 
 // `freeze-adversarial`: congela lo que va a mirar el pase ANTES de lanzarlo, para pasarle sus sellos (y sus copias) en
 // los args. `mark-adversarial-launched` usa estos mismos sellos; el resultado del pase los tiene que devolver.
+// Con `--adhoc`, los args del pase de un camino corto (`argsDelPaseDelCarril`).
 function cmdFreezeAdversarial() {
   const marker = readMarker();
+  if (process.argv.includes('--adhoc')) { argsDelPaseDelCarril(marker); return; }
   if (!marker) {
-    console.error('marker.js freeze-adversarial: no hay marker activo para esta sesión');
+    console.error('marker.js freeze-adversarial: no hay marker activo para esta sesión (en un camino corto: freeze-adversarial --adhoc)');
     process.exit(1);
   }
   const congelada = congelarPase(marker, `pase-${Date.now()}`, 'freeze-adversarial');
@@ -77,11 +79,40 @@ function cmdFreezeAdversarial() {
   // repo sin base sale igual, con el motivo: si tiene código en el diff, el paso no lanza el pase
   const ft = require('./frozen-tree.js');
   const repos = Object.keys(sellos).map((repo) => ({ repo, sello: sellos[repo], copia: copias[repo], ...ft.baseDelPase(repo) }));
-  // `laboratorio`: la herramienta con la que los cazadores arman su repo de prueba y corren sus pruebas (hunter-lab.js).
-  // Va a los args del pase tal cual: sin ella, el cazador arma el laboratorio a mano y los frenos de la sesión lo frenan
-  const laboratorio = path.join(SCRIPTS_DIR, 'hunter-lab.js').replace(/\\/g, '/');
-  process.stdout.write(JSON.stringify({ sellos, copias, repos, laboratorio }, null, 2) + '\n');
+  process.stdout.write(JSON.stringify({ sellos, copias, repos, laboratorio: rutaDelLaboratorio() }, null, 2) + '\n');
 }
+
+// La herramienta con la que los cazadores arman su repo de prueba y corren sus pruebas (hunter-lab.js). Va a los args del
+// pase tal cual: sin ella, el cazador arma el laboratorio a mano y los frenos de la sesión lo frenan
+const rutaDelLaboratorio = () => path.join(SCRIPTS_DIR, 'hunter-lab.js').replace(/\\/g, '/');
+
+/**
+ * `freeze-adversarial --adhoc`: los args del pase de un camino corto firmado: `{ repos: [{ repo, base }], laboratorio,
+ * huella_del_carril }`. No congela ni sella: la huella de los archivos de código del carril hace las veces del sello, y
+ * con ella se junta la repetición de una lente. Anota en el carril cuándo se lanzó (`paseLanzado`): lo que un cazador dejó
+ * antes, de un pase sobre otro código, no cuenta. Pedido otra vez sobre el mismo cambio (para repetir una lente) conserva
+ * la hora: lo que midieron las demás sigue valiendo.
+ */
+function argsDelPaseDelCarril(marker) {
+  const salir = (t) => { console.error(`marker.js freeze-adversarial --adhoc: ${t}`); process.exit(2); };
+  if (marker) salir('hay una corrida abierta en esta sesión: manda la corrida. Corrélo sin --adhoc.');
+  const io = require('./story-gate-io.js');
+  const a = io.adhocFirmado(STATE_DIR, estado.SID, io.readAdhoc(STATE_DIR, estado.SID));
+  if (!a) salir('esta sesión no tiene un camino rápido abierto con su firma (marker.js adhoc set).');
+  const ab = require('./adhoc-base.js');
+  const huella = ab.huellaDelCarril(a);
+  if (!ab.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no ata el pase a su cambio. Reintentá.');
+  const ft = require('./frozen-tree.js');
+  const { raizDe } = require('./adhoc-list.js');
+  const raices = [...new Set([...(a.files || []), ...(a.allowedFiles || [])].map(raizDe).filter(Boolean))].sort();
+  if (!a.paseLanzado || a.paseLanzado.huella !== huella) {
+    io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), paseLanzado: { huella, at: nowIso() } });
+  }
+  process.stdout.write(JSON.stringify({ repos: raices.map((repo) => ({ repo, ...ft.baseDelPase(repo) })), laboratorio: rutaDelLaboratorio(), huella_del_carril: huella }, null, 2) + '\n');
+}
+
+/** El aviso de lo que las lentes medidas dijeron no cubrir, o null. */
+const textoNoCubierto = (nc) => (nc ? `medida, sin cubrir — ${Object.entries(nc).map(([k, t]) => `${k}: ${t}`).join('; ')}` : null);
 
 function cmdMarkAdversarialLaunched(runId, stepRaw) {
   if (!runId) {
@@ -368,7 +399,7 @@ function anotarPaseDelCarril({ confirmados, marker, flag }) {
   let medicion;
   try {
     medicion = require('./adversarial-verdict.js').medicionDelResultado(JSON.parse(fs.readFileSync(path.resolve(ruta), 'utf8')),
-      { resultado: path.resolve(ruta), repo: process.cwd() });
+      { resultado: path.resolve(ruta), repo: process.cwd(), desde: a.paseLanzado ? Date.parse(a.paseLanzado.at) : NaN });
   } catch (e) {
     salir(`--result ${ruta}: no lo pude leer (${String(e.message).split('\n')[0]}) — no se anotó nada.`);
   }
@@ -388,8 +419,10 @@ function anotarPaseDelCarril({ confirmados, marker, flag }) {
   io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), pase: {
     huella, at: new Date().toISOString(), confirmados, pruebas, propias, diferidos, motivo: flag('--reason') || null,
     modelo: flag('--model') || null, resultado: path.resolve(ruta),
+    ...(medicion.no_cubierto ? { no_cubierto: medicion.no_cubierto } : {}),
   } });
-  console.log(JSON.stringify({ ok: true, adhoc: true, confirmados, huella }, null, 2));
+  if (medicion.no_cubierto) console.error(`ℹ️  marker.js mark-adversarial-result --adhoc: ${textoNoCubierto(medicion.no_cubierto)}.`);
+  console.log(JSON.stringify({ ok: true, adhoc: true, confirmados, huella, ...(medicion.no_cubierto ? { no_cubierto: medicion.no_cubierto } : {}) }, null, 2));
 }
 
 function cmdMarkAdversarialResult(countRaw) {
@@ -642,6 +675,8 @@ function cmdMarkAdversarialResult(countRaw) {
     ...(medicion && !medicion.medido ? {
       motivo_no_medido: medicion.motivo, lentes_sin_medir: medicion.lentes_sin_medir, hallazgos_sin_veredicto: medicion.hallazgos_sin_veredicto,
     } : {}),
+    // las lentes medidas en parte: cuentan, y el registro dice qué no cubrieron
+    ...(medicion && medicion.no_cubierto ? { no_cubierto: medicion.no_cubierto } : {}),
     runId: flag('--run') || null,
     modelo: flag('--model') || null,
     head,
@@ -661,6 +696,7 @@ function cmdMarkAdversarialResult(countRaw) {
     // Un pase que corrió y midió: si la ejecución no tiene un salteo firmado, el registro de autoría no puede decirlo.
     if (tipo === '5b' && corrida.deepReviewDone && !require('./adversarial-skip.js').firmasDelSalteo(corrida).length) quitarSalteoDelRegistro(corrida);
   }
+  if (pase.no_cubierto) console.error(`ℹ️  marker.js mark-adversarial-result: ${textoNoCubierto(pase.no_cubierto)}.`);
   // un pase con lentes medidas y otras sin medir se completa repitiendo sólo las que faltan, no el pase entero
   if (medicion && !medicion.medido && medicion.ruta && Array.isArray(medicion.lentes_sin_medir) && medicion.lentes_sin_medir.length
     && medicion.lentes_sin_medir.length < require('./adversarial-verdict.js').LENTES_DEL_PASE.length) {

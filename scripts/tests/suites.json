@@ -2624,6 +2624,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-820 y T-873: una lente del pase cuenta medida si dejó algo corrido en este pase, diga lo que diga su cazador; con la nota sola no. Al que no corrió nada se lo relanza una vez. Carpetas temporales y un cazador de juguete, sin red.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adversarial-verdict.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.217: un .js que sólo movió comentarios no pide otra vuelta de revisores; el lector de tokens ante la duda no decide. Textos de juguete y los .js de lib/ leídos, sin red.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/comment-only.test.js",

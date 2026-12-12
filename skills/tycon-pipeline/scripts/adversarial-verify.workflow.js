@@ -71,9 +71,13 @@ const REPO = REPOS.length ? REPOS[0].repo : ((A && A.repo) || '.')
 // Los sellos de lo que se congeló al lanzar el pase (marker.js mark-adversarial-launched): vuelven tal cual en el
 // resultado, y `mark-adversarial-result` los compara con los del lanzamiento, repo por repo.
 const SELLOS = (A && A.sellos && typeof A.sellos === 'object' && !Array.isArray(A.sellos)) ? A.sellos : null
+// La huella del cambio de un camino corto, que no congela (marker.js freeze-adversarial --adhoc la da en
+// `huella_del_carril`): vuelve tal cual en el resultado, y con ella la repetición de una lente se junta sólo sobre el mismo
+// cambio. Con sellos manda el sello.
+const HUELLA = (!SELLOS && A && typeof A.huella_del_carril === 'string' && /^[0-9a-f]{16,}$/.test(A.huella_del_carril)) ? { huella_del_carril: A.huella_del_carril } : {}
 // El resultado lleva además el repo y la base del pase: quien lo anota comprueba con git que la base está en el repo,
 // y sin ella ninguna lente cuenta, diga lo que diga su cazador. Con varios repos, una lista con la base de cada uno.
-const conSellos = (r) => ({ ...r, ...(SELLOS ? { sellos: SELLOS } : {}), ...(BASE_VALIDA ? { base_del_pase: BASE_DEL_PASE } : {}), ...PARCIAL })
+const conSellos = (r) => ({ ...r, ...(SELLOS ? { sellos: SELLOS } : {}), ...HUELLA, ...(BASE_VALIDA ? { base_del_pase: BASE_DEL_PASE } : {}), ...PARCIAL })
 const FILES = REPOS.length ? (VARIOS ? REPOS.flatMap((r) => r.files) : REPOS[0].files) : []
 const STORY = (A && A.storyPath) || '(no provista)'
 const DECISIONS = (A && A.decisions) || '(ninguna declarada — usá el criterio: no re-flaggees lo que el diff documenta como decisión intencional)'
@@ -117,7 +121,10 @@ esas rutas TAL CUAL en los comandos que siguen, sin guardarlas en variables. Par
   ${LAB_CMD} commit <laboratorio> -m "<mensaje>"
 Para correr pruebas (con su filtro, nunca la suite entera):
   ${LAB_CMD} test <laboratorio> --out <tu carpeta de prueba> -- <comando de pruebas>
-Guarda la salida entera y el conteo en <tu carpeta de prueba>/conteo-de-las-pruebas.json y lo repite en su última
+Para correr una sonda (un guion suelto tuyo, que no es un archivo de pruebas):
+  ${LAB_CMD} probe <laboratorio> --out <tu carpeta de prueba> -- <comando, que imprima lo que vio>
+Cada corrida suma su renglón a <tu carpeta de prueba>/runs.jsonl: es lo que prueba que corriste algo.
+\`test\` guarda la salida entera y el conteo en <tu carpeta de prueba>/conteo-de-las-pruebas.json y lo repite en su última
 línea. CUÁNTAS PRUEBAS CORRIERON LO DICE ESE ARCHIVO, no lo que ves en la salida: un \`| tail\` o un \`| grep\` tuyo la
 recorta. Corta a los 100 s con la salida guardada (salida 124): partí la prueba antes que perderla.` : ''
 
@@ -357,10 +364,11 @@ const FINDINGS_SCHEMA_PLAN = {
 // con hallazgos o sin ellos); las dos son requeridas: sin ellas, el corredor lo da por muerto. Y `base_existe`, lo que dijo
 // `git cat-file -e` de esa base: en `false`, la lente no cuenta. `git_rechazado`, el rechazo de la herramienta cuando no
 // dejó correr git (una sesión aislada en otra carpeta, un freno): la lente tampoco cuenta, pero con ese motivo y no con
-// «la base no existe». El modo plan sigue con FINDINGS_SCHEMA: sus cazadores leen y no corren nada.
+// «la base no existe». `no_cubierto`: lo que le quedó afuera a uno que sí corrió algo. `corridas`: cuántas veces corrió
+// algo; con 0 se lo relanza una vez. El modo plan sigue con FINDINGS_SCHEMA: sus cazadores leen y no corren nada.
 const HUNT_SCHEMA = {
   ...FINDINGS_SCHEMA,
-  properties: { ...FINDINGS_SCHEMA.properties, base: { type: 'string' }, base_existe: { type: 'boolean' }, git_rechazado: { type: 'string' }, probe_dir: { type: 'string' }, sin_medir: { type: 'string' } },
+  properties: { ...FINDINGS_SCHEMA.properties, base: { type: 'string' }, base_existe: { type: 'boolean' }, git_rechazado: { type: 'string' }, probe_dir: { type: 'string' }, sin_medir: { type: 'string' }, no_cubierto: { type: 'string' }, corridas: { type: 'integer' } },
   required: ['lens', 'base', 'probe_dir', 'findings'],
 }
 // Con varios repos, cada hallazgo dice en qué repo está (`repo`, la ruta tal cual figura en el pedido), y el cazador
@@ -378,6 +386,8 @@ const HUNT_SCHEMA_VARIOS = {
     git_rechazado: { type: 'string' },
     probe_dir: { type: 'string' },
     sin_medir: { type: 'string' },
+    no_cubierto: { type: 'string' },
+    corridas: { type: 'integer' },
   },
   required: ['lens', 'bases', 'probe_dir', 'findings'],
 }
@@ -459,20 +469,29 @@ ${pruebaDeLaCaza(dir)}`
 
 // La prueba de la caza se guarda siempre, con o sin hallazgos.
 function pruebaDeLaCaza(dir) {
-  return `LA PRUEBA QUE CORRISTE SE GUARDA SIEMPRE, CON HALLAZGOS O SIN ELLOS (obligatorio — sin ella tu lente no cuenta como revisada):
+  return `ANTES DE CONCLUIR, CORRÉ ALGO (obligatorio): leer el diff no mide tu lente. Al menos una prueba o una sonda tuya tiene
+que haber corrido sobre el código del cambio, y quedar en tu carpeta. Una lente limpia que sólo tiene su nota no cuenta:
+quien anota el pase mira en disco ${LAB_TOOL ? 'el registro del laboratorio y ' : ''}las sondas guardadas, no lo que digas.
+
+LA PRUEBA QUE CORRISTE SE GUARDA SIEMPRE, CON HALLAZGOS O SIN ELLOS (obligatorio — sin ella tu lente no cuenta como revisada):
 1. Creá la carpeta ${dir}
 2. Copiá ahí cada archivo que escribiste para probar (el guion, los datos de entrada), con ".txt" agregado al nombre
    (probe.js → probe.js.txt), para que ningún compilador ni corredor de pruebas lo levante.
 3. Escribí ${dir}/COMO-SE-CORRIO.txt con cada comando que corriste, desde qué carpeta${VARIOS ? ' y sobre qué repo' : ''}, y lo que mostró (unas líneas).${LAB_TOOL ? `
-   Las pruebas corrélas con  ${LAB_CMD} test <laboratorio> --out ${dir} -- <comando>: su conteo queda en
-   ${dir}/conteo-de-las-pruebas.json, y quien anota el pase lo lee de ahí.` : ''}
+   Las pruebas corrélas con  ${LAB_CMD} test <laboratorio> --out ${dir} -- <comando>, y las sondas, con
+   \`probe\` en lugar de \`test\`: cada corrida queda en ${dir}/runs.jsonl y el conteo en
+   ${dir}/conteo-de-las-pruebas.json, y quien anota el pase los lee de ahí.` : ''}
 4. Tapá credenciales en lo que guardás: cadenas de conexión, contraseñas, tokens, claves → <REDACTED>.
 5. Devolvé probe_dir = "${dir}", también si encontraste hallazgos: un hallazgo no reemplaza la prueba de que buscaste.
+6. Devolvé corridas = cuántas veces corriste algo para esta lente (pruebas y sondas); 0 si sólo leíste.
 
-SI NO PUDISTE BUSCAR DE VERDAD (no corriste nada, no alcanzó el tiempo, faltó una herramienta), devolvé
-sin_medir = el motivo, en una línea, y findings = []. «Sin medir, con su motivo» es un resultado válido y útil.
+SI PROBASTE AL MENOS UN CASO DE LA LENTE y algo te quedó sin cubrir, la lente cuenta: devolvé tus findings y lo que no
+alcanzaste a cubrir en no_cubierto, en una línea. NO es sin_medir. Si cubriste toda la lente, dejá no_cubierto vacío.
+SI NO ALCANZASTE A PROBAR NI UN CASO DE ESTA LENTE SOBRE EL CAMBIO (no corriste nada, no alcanzó el tiempo, faltó una
+herramienta, sólo miraste el diff), devolvé sin_medir = el motivo, en una línea, y findings = []. «Sin medir, con su
+motivo» es un resultado válido y útil; si mediste, dejá sin_medir vacío.
 Nunca devuelvas findings = [] para una lente que no buscaste: una lente limpia sin su carpeta ${dir} con
-COMO-SE-CORRIO.txt no se acepta, y el pase queda no medido igual.`
+COMO-SE-CORRIO.txt y algo corrido no se acepta, y el pase queda no medido igual.`
 }
 
 // ─── Lo que el cambio quitó ───────────────────────────────────────────────────────────────────────────────────────────
@@ -1089,6 +1108,25 @@ mismo repo (git -C ${REPO} merge-base): puede que hayas corrido git en tu propia
 Comprobalo de nuevo con -C, y corré cada git con -C ${REPO}:  git -C ${REPO} cat-file -e ${BASE}^{commit}
 Sólo si sale 0, base_existe = true y seguí. Si sale distinto de 0, devolvé base_existe = false y findings = []: no la
 des por buena sin verla salir 0 (quien anota el resultado la vuelve a comprobar con git).`)
+// 🔴 Copia LITERAL de `RELLENO` de lib/adversarial-verdict.js (la caja no tiene `require`): un relleno es un campo vacío.
+// tests/adversarial-verdict.test.js compara las dos: si una cambia, se cambia la otra.
+const RELLENO = /^(?:nada(?: m[aá]s)?|ning[uú]n[oa]?|no aplica|no corresponde|n\/?a|none|nothing|null|undefined|[-–—.·\s]*)[.!]?$/i;
+// Un texto del cazador en un renglón y hasta 200 caracteres; '' si está vacío o es un relleno.
+const textoDelCazador = (t) => {
+  const x = typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, 200) : ''
+  return RELLENO.test(x) ? '' : x
+}
+// Un cazador que dice que no corrió nada (sólo leyó el diff) se relanza una vez, a él solo: repetir el pase entero por eso
+// cuesta lo mismo que el pase. Uno que corrió algo no se relanza aunque diga `sin_medir`: lo que corrió lo mira en disco
+// quien anota el resultado. Con hallazgos tampoco: cada uno tiene su verificador, y otra vuelta los perdería.
+const soloLeyo = (h) => !!h && !gitRechazado(h) && !dijoSinBase(h) && Array.isArray(h.findings) && !h.findings.length
+  && (h.corridas === 0 || (!!textoDelCazador(h.sin_medir) && !(h.corridas > 0)))
+const otraVezSoloLeyo = (h) => `
+
+SEGUNDA VEZ: en tu vuelta anterior no corriste nada${textoDelCazador(h.sin_medir) ? ` («${textoDelCazador(h.sin_medir)}»)` : ''}. Leer no mide la lente. Elegí UN caso concreto de tu lente sobre
+el cambio, escribí la sonda más chica que lo ejercite, corréla y guardala en tu carpeta de prueba; después, los que te
+alcance el tiempo. Lo que no llegues a cubrir va en no_cubierto. Sólo si una herramienta no te deja correr nada, devolvé
+sin_medir con lo que dijo esa herramienta.`
 if (HAY_QUITADO) {
   const n = (k, mas) => REPOS.reduce((s, r) => s + (r[k] ? r[k].length : 0) + mas(r), 0)
   log(`adversarial-verify: la lente ${LENTE_DE_LO_QUITADO} recibe lo que el cambio quitó (${n('borrados', (r) => r.borrados_mas || 0)} archivo(s) borrado(s), ${n('quitado', (r) => (r.quitado_mas ? r.quitado_mas.archivos : 0))} con renglones quitados).`)
@@ -1102,9 +1140,12 @@ const cazar = (lens, extra = '') => agent(`${COMMON}\n\n${lens.prompt}${lens.key
 })
 const hunts = await parallel(
   LENTES.map((lens) => () =>
-    cazar(lens).then((h) => (dijoSinBase(h)
-      ? cazar(lens, otraVezSinBase(h)).then((h2) => ({ lens: lens.key, hunt: h2, otraVez: true }))
-      : { lens: lens.key, hunt: h }))
+    cazar(lens).then((h) => {
+      if (dijoSinBase(h)) return cazar(lens, otraVezSinBase(h)).then((h2) => ({ lens: lens.key, hunt: h2, otraVez: true }))
+      // si la segunda vuelta no contesta, queda lo que dijo la primera: sin medir, con su motivo
+      if (soloLeyo(h)) return cazar(lens, otraVezSoloLeyo(h)).then((h2) => ({ lens: lens.key, hunt: h2 || h, repitio: true }))
+      return { lens: lens.key, hunt: h }
+    })
   )
 )
 
@@ -1118,8 +1159,6 @@ const hunts = await parallel(
 function juzgarLente(key, r) {
   const h = r && r.hunt
   if (!h || !Array.isArray(h.findings) || typeof h.probe_dir !== 'string') return { motivo: 'su cazador no contestó' }
-  // «no medí, por esto» es un resultado válido: queda sin medir con su motivo, nunca limpia
-  if (typeof h.sin_medir === 'string' && h.sin_medir.trim()) return { motivo: `su cazador dijo que no midió: ${h.sin_medir.replace(/\s+/g, ' ').trim().slice(0, 200)}` }
   // la herramienta no dejó correr git: no se sabe si la base existe, y el motivo es ése
   if (gitRechazado(h)) {
     return { motivo: `git no pudo correr en esta sesión (${h.git_rechazado.replace(/\s+/g, ' ').trim().slice(0, 160)}): no hubo contra qué comparar` }
@@ -1143,7 +1182,13 @@ function juzgarLente(key, r) {
     }
   }
   // con hallazgos o sin ellos: un hallazgo, refutado o confirmado, no reemplaza la prueba de que buscó
-  if (String(h.probe_dir).replace(/\/+$/, '') !== carpetaDeCaza(key)) return { motivo: 'no guardó la prueba que corrió' }
+  const guardo = String(h.probe_dir).replace(/\/+$/, '') === carpetaDeCaza(key)
+  // «no medí, por esto» es un resultado válido: acá queda sin medir con su motivo, nunca limpia. Si en su carpeta hay algo
+  // corrido en este pase lo mira en disco quien anota el resultado, y entonces cuenta medida con ese motivo a la vista
+  // (`dijo`; lib/adversarial-verdict.js lenteSegunLoCorrido): la caja no lee archivos
+  const dijo = textoDelCazador(h.sin_medir)
+  if (dijo) return { motivo: `su cazador dijo${r.repitio ? ' dos veces' : ''} que no midió: ${dijo}`, ...(guardo ? { dijo } : {}) }
+  if (!guardo) return { motivo: 'no guardó la prueba que corrió' }
   return { ok: true }
 }
 const lentes = LENTES.map((lens, i) => {
@@ -1158,10 +1203,18 @@ const lentes = LENTES.map((lens, i) => {
   // por defecto, sin medir: sube a medida sólo con el juicio aprobado. Una limpia pasa después por la prueba en disco
   // (lib/adversarial-verdict.js comprobarLentes: workflow-lite antes de escribir, el control de antes de editar y el cierre)
   const lente = { lens: lens.key, estado: 'sin-medir', count: 0, base, ...bases, probe_dir: probeDir, motivo: j.motivo, ...otraVez, ...(j.sinBase ? { sin_base: j.sinBase } : {}) }
-  if (!j.ok) return lente
+  // lo que el cazador probó en parte: la lente cuenta medida y lleva lo que no cubrió. Que haya algo corrido en su carpeta
+  // lo comprueba lib/adversarial-verdict.js en disco; sin eso queda sin medir
+  const noCubierto = h ? textoDelCazador(h.no_cubierto) : ''
+  const sinCubrir = noCubierto ? { no_cubierto: noCubierto } : {}
+  if (!j.ok) return j.dijo ? { ...lente, count: h.findings.length, dijo_sin_medir: j.dijo, ...sinCubrir } : lente
   const { motivo: _m, ...medida } = lente
-  return { ...medida, estado: 'medida', count: h.findings.length }
+  return { ...medida, estado: 'medida', count: h.findings.length, ...sinCubrir }
 })
+// las lentes medidas con algo sin cubrir: un campo propio del resultado y su renglón en el registro
+const noCubiertas = Object.fromEntries(lentes.filter((l) => l.estado === 'medida' && l.no_cubierto).map((l) => [l.lens, l.no_cubierto]))
+const NO_CUBIERTO = Object.keys(noCubiertas).length ? { no_cubierto: noCubiertas } : {}
+if (NO_CUBIERTO.no_cubierto) log(`adversarial-verify: medida, sin cubrir — ${Object.entries(noCubiertas).map(([k, t]) => `${k}: ${t}`).join('; ')}`)
 const lentesSinMedir = lentes.filter((l) => l.estado === 'sin-medir').map((l) => l.lens)
 const motivosDeLentes = Object.fromEntries(lentes.filter((l) => l.motivo).map((l) => [l.lens, l.motivo]))
 
@@ -1184,11 +1237,11 @@ if (todos.length === 0) {
     const aviso = avisoNoMedido(lentesSinMedir, 0, motivosDeLentes)
     log(aviso)
     return conSellos({ confirmed: [], probes_dir: PROBES_DIR, all_lenses: [], lentes, lentes_sin_medir: lentesSinMedir, detalle: [], medido: false, aviso,
-      hallazgos: 0, clases: 0, agentes_ahorrados: 0, sin_veredicto: 0, hallazgos_sin_veredicto: 0, a_verificar_aparte: 0 })
+      hallazgos: 0, clases: 0, agentes_ahorrados: 0, sin_veredicto: 0, hallazgos_sin_veredicto: 0, a_verificar_aparte: 0, ...NO_CUBIERTO })
   }
   log(`adversarial-verify: ${LENTES.length} lentes medidas y limpias, nada que verificar.`)
   return conSellos({ confirmed: [], probes_dir: PROBES_DIR, all_lenses: lentes.map((l) => ({ lens: l.lens, count: 0 })), lentes, lentes_sin_medir: [], detalle: [], medido: true,
-    hallazgos: 0, clases: 0, agentes_ahorrados: 0, sin_veredicto: 0, hallazgos_sin_veredicto: 0, a_verificar_aparte: 0 })
+    hallazgos: 0, clases: 0, agentes_ahorrados: 0, sin_veredicto: 0, hallazgos_sin_veredicto: 0, a_verificar_aparte: 0, ...NO_CUBIERTO })
 }
 
 // Fase 1b — agrupar por causa. Con el agrupamiento apagado, cada hallazgo es su propia clase y el
@@ -1394,6 +1447,7 @@ return {
   // su verificador; `detalle` guarda el texto de cada hallazgo y la constancia del verificador.
   lentes,
   lentes_sin_medir: lentesSinMedir,
+  ...NO_CUBIERTO,
   detalle,
   medido,
   aviso,
@@ -1401,6 +1455,7 @@ return {
   verificadores: VERIFIERS,
   respuestas_descartadas: descartadas,
   ...(SELLOS ? { sellos: SELLOS } : {}),
+  ...HUELLA,
   base_del_pase: BASE_DEL_PASE,
   ...PARCIAL,
 }

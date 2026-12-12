@@ -68,6 +68,26 @@ function casosDe(rel, manifiesto) {
   return out.length ? out : ['otros'];
 }
 
+const DE_RENGLON = ['pattern', 'signal'];
+/**
+ * De estos archivos, los que algún tema que suma controles marca por un renglón: `Set` de rutas. Da lo mismo que pasarle
+ * los renglones a `detect`, que vuelve a decidir en cada uno si el detector mira ese archivo: en un commit que trae el
+ * árbol entero son millones de veces la misma pregunta. Acá se le pregunta a `detect` una vez por archivo, con un detector
+ * que marca cualquier renglón, y después se busca hasta el primero que marca.
+ */
+function marcadosPorRenglon(files, lines, cat) {
+  const detectores = cat.detectors.filter((d) => DE_RENGLON.includes(d.kind) && TEMAS.has(d.topic));
+  const porArchivo = new Map([...files].map((f) => [f, []]));
+  for (const l of lines) { const suyos = porArchivo.get(l.file); if (suyos) suyos.push(l); }
+  const out = new Set();
+  for (const [file, suyos] of porArchivo) {
+    if (!suyos.length) continue;
+    const miran = detectores.filter((d) => T.detect({ lines: [{ ...suyos[0], texto: '' }], catalog: { detectors: [{ ...d, re: /(?:)/ }] } }).hits.length);
+    if (miran.length && suyos.some((l) => miran.some((d) => d.re.test(l.texto)))) out.add(file);
+  }
+  return out;
+}
+
 /** Los archivos de un commit (`git show --name-status -z`), como los arma `changeFromGit`. */
 function archivosDelCommit(nombre, salida) {
   const t = salida.split('\0');
@@ -121,17 +141,20 @@ function medirRepo(dir, { days = DIAS, git = gitPorDefecto } = {}) {
       continue;
     }
     out.commits++;
-    const r = T.detect({ files, lines, roots: { [nombre]: ruta }, catalog: cat });
+    const r = T.detect({ files, roots: { [nombre]: ruta }, catalog: cat });
     // lo que un detector no pudo leer: marca en duda, así que el archivo saldría del conteo sin decirlo
     for (const a of r.avisos || []) {
       if (a.startsWith('no medido: ')) out.noMedidos.push({ repo: nombre, commit: sha, motivo: a.slice('no medido: '.length) });
     }
     const marcados = new Set(r.hits.filter((h) => TEMAS.has(h.topic) && h.file).map((h) => h.file));
-    for (const f of files) {
-      const rel = f.file;
+    const pide = (v) => v.r.rule !== 'no-pude-saber' && (v.r.value || v.manifiesto);
+    // los renglones se miran sólo en los archivos que la regla de hoy marca y ningún tema marcó todavía
+    const faltan = new Set(files.map((f) => f.file).filter((rel) => !marcados.has(rel) && pide(reglaDeHoy(rel))));
+    for (const rel of marcadosPorRenglon(faltan, lines, cat)) marcados.add(rel);
+    for (const { file: rel } of files) {
       const v = reglaDeHoy(rel);
       if (v.r.rule === 'no-pude-saber') { out.noMedidos.push({ repo: nombre, commit: sha, archivo: rel, motivo: v.r.reason }); continue; }
-      if (!(v.r.value || v.manifiesto) || marcados.has(rel)) continue;
+      if (!pide(v) || marcados.has(rel)) continue;
       for (const caso of casosDe(rel, v.manifiesto)) out.casos.push({ caso, repo: nombre, commit: sha, archivo: rel, regla: v.r.rule || 'dependencias' });
     }
   }

@@ -230,7 +230,7 @@ test('T12 ElPaseLeeElConteoDeLaEvidencia — cada lente lleva las pruebas que di
   const caza = path.join(run, 'step-05b-probes', 'caza-determinism-ordering');
   fs.mkdirSync(caza, { recursive: true });
   fs.writeFileSync(path.join(caza, 'COMO-SE-CORRIO.txt'), 'node hunter-lab.js test … -- node --test a.test.js desde el laboratorio: 3 pruebas en verde\n');
-  fs.writeFileSync(path.join(caza, lab.CONTEO), JSON.stringify({ comando: 'node --test a.test.js', codigo: 0, pruebas: 3, cortado: false }));
+  fs.writeFileSync(path.join(caza, lab.CONTEO), JSON.stringify({ comando: 'node --test a.test.js', codigo: 0, pruebas: 3, cortado: false, at: new Date().toISOString() }));
   const obj = { lentes: [{ lens: 'determinism-ordering', estado: 'medida', count: 0, probe_dir: caza }, { lens: 'false-positive-edge', estado: 'sin-medir', count: 0, motivo: 'no vio el conteo' }], detalle: [] };
   const { obj: out } = comprobarLentes(obj, { resultado, repo: run, desde: 0 });
   const medida = out.lentes.find((l) => l.lens === 'determinism-ordering');
@@ -492,4 +492,116 @@ test('T25 Tope_UnTopeEnormeNoCortaAlInstante — --timeout-s 3000000 deja correr
   assert.equal(t.codigo, 0);
   assert.equal(t.cortado, false);
   assert.match(t.salida, /listo/);
+});
+
+// T-819 Test_CortadoDiceComoSeguir
+// 🔴 Falla con: un cazador cortado a los 100 s que no sabe que puede filtrar por nombre de prueba ni pedir más tiempo, y
+// relanza el mismo archivo entero (la T-794, con save-ok.test.js).
+test('T-819 Test_CortadoDiceComoSeguir — la última línea de un corte trae la pista; sin corte, no', () => {
+  const { src } = corral();
+  const nuevo = spawnSync(process.execPath, [LAB_JS, 'new', '--from', src], { encoding: 'utf8' });
+  assert.equal(nuevo.status, 0, nuevo.stderr);
+  const dirLab = JSON.parse(nuevo.stdout).lab;
+  try {
+    const cortado = spawnSync(process.execPath, [LAB_JS, 'test', dirLab, '--out', cazaDir(), '--timeout-s', '1', '--',
+      process.execPath, '-e', 'setTimeout(()=>{}, 5000)'], { encoding: 'utf8' });
+    assert.equal(cortado.status, 124, cortado.stderr);
+    const ultima = cortado.stdout.trim().split('\n').pop();
+    assert.match(ultima, /cortado por el tope/);
+    assert.match(ultima, /filtrá por nombre de prueba \(en node, `--test-name-pattern`\)/);
+    assert.match(ultima, /`--timeout-s N` con el comando en segundo plano/);
+    const entero = spawnSync(process.execPath, [LAB_JS, 'test', dirLab, '--out', cazaDir(), '--', process.execPath, '--test', 'a.test.js'], { encoding: 'utf8' });
+    assert.equal(entero.status, 0, entero.stderr + entero.stdout);
+    assert.doesNotMatch(entero.stdout, /filtrá por nombre/);
+  } finally {
+    fs.rmSync(dirLab, { recursive: true, force: true });
+  }
+});
+
+// T-820 Registro_CadaCorridaSuma
+// 🔴 Falla con: la segunda corrida que borra el registro de la primera, y una lente que corrió cuatro archivos con el
+// conteo de uno.
+test('T-820 Registro_CadaCorridaSuma — dos corridas, dos renglones, y la salida de las dos', () => {
+  const { src, ctx } = corral();
+  const r = lab.nuevo({ from: src }, ctx);
+  const out = cazaDir();
+  fs.writeFileSync(path.join(r.repo, 'b.test.js'), "require('node:test').test('solo-b',()=>{});\n");
+  for (const f of ['a.test.js', 'b.test.js']) assert.ok(!lab.probar(r.lab, { out, comando: [process.execPath, '--test', '--test-reporter=tap', f] }, ctx).error);
+  const corridas = lab.corridasGuardadas(out);
+  assert.deepEqual(corridas.map((c) => [c.kind, c.pruebas, c.codigo, c.cortado]), [['test', 3, 0, false], ['test', 1, 0, false]]);
+  assert.ok(corridas.every((c) => Number.isFinite(Date.parse(c.at))));
+  // un renglón a medio escribir no tapa a los demás
+  fs.appendFileSync(path.join(out, lab.RUNS), '{"kind":"te');
+  assert.equal(lab.corridasGuardadas(out).length, 2);
+  const salida = fs.readFileSync(path.join(out, lab.SALIDA), 'utf8');
+  assert.match(salida, /tests 3/);
+  assert.match(salida, /solo-b/);
+});
+
+// T-820 Probe_UnaSondaTieneSuComando
+// 🔴 Falla con: un guion suelto corrido con `test`, que sale 1 por «ninguna prueba» y no deja registro de que corrió.
+test('T-820 Probe_UnaSondaTieneSuComando — sale con el código del guion y queda registrada; muda, lo dice', () => {
+  const { src } = corral();
+  const dirLab = JSON.parse(spawnSync(process.execPath, [LAB_JS, 'new', '--from', src], { encoding: 'utf8' }).stdout).lab;
+  try {
+    const out = cazaDir();
+    const correr = (...c) => spawnSync(process.execPath, [LAB_JS, 'probe', dirLab, '--out', out, '--', process.execPath, ...c], { encoding: 'utf8' });
+    const bien = correr('-e', 'console.log("entrada vacía → []")');
+    assert.equal(bien.status, 0, bien.stderr + bien.stdout);
+    assert.match(bien.stdout.trim().split('\n').pop(), /sonda registrada/);
+    // una sonda que encontró algo sale distinto de 0: corrió igual
+    assert.equal(correr('-e', 'console.log("falla"); process.exit(3)').status, 3);
+    const muda = correr('-e', '1');
+    assert.match(muda.stdout, /no mostró nada/);
+    assert.deepEqual(lab.corridasGuardadas(out).map((c) => [c.kind, c.codigo, c.mostro]), [['probe', 0, true], ['probe', 3, true], ['probe', 0, false]]);
+    // la suite entera tampoco entra por acá
+    const entera = correr('--test');
+    assert.equal(entera.status, 2);
+    assert.match(entera.stderr, /suite entera/);
+  } finally {
+    fs.rmSync(dirLab, { recursive: true, force: true });
+  }
+});
+
+// T-819 ElLaboratorioVeElArnes
+// 🔴 Falla con: una prueba que lee los paquetes de revisores y en el laboratorio corta con «no lo encuentro», porque la
+// casa está vacía; o que mide los paquetes de la sesión por la variable heredada; o una casa con un enlace al arnés de la
+// máquina, que el arreglo automático del arnés seguiría.
+test('T-819 ElLaboratorioVeElArnes — los temas se leen sin error de paquetes, y la carpeta de paquetes no se hereda', () => {
+  const { src, ctx } = corral();
+  const r = lab.nuevo({ from: src }, ctx);
+  const guion = `const T = require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'topics.js'))});
+    const c = T.catalog({ repo: process.cwd() });
+    console.log('temas ' + (c.topics.length > 0) + ' paquetes ' + (process.env.TYCON_PACKS_DIR || 'sin definir'));`;
+  const previas = {};
+  const ajenas = { TYCON_PACKS_DIR: path.join(src, 'no-existe'), TYCON_GUIDES_DIR: undefined, TCG: undefined, TYCON_PACKS_DEFAULT: undefined };
+  for (const [k, v] of Object.entries(ajenas)) { previas[k] = process.env[k]; if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  let t;
+  try { t = lab.probar(r.lab, { out: cazaDir(), sonda: true, comando: [process.execPath, '-e', guion] }, ctx); } finally {
+    for (const [k, v] of Object.entries(previas)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+  assert.ok(!t.error, t.error);
+  assert.equal(t.codigo, 0, t.salida);
+  assert.match(t.salida, /temas true paquetes sin definir/);
+  const HP = require(path.join(SCRIPTS, 'lib', 'harness-path.js'));
+  assert.ok(!fs.existsSync(HP.enlace(r.casa)), 'la casa no enlaza al arnés de la máquina');
+});
+
+// 🔴 Falla con: un laboratorio del propio arnés cuya casa apunta al arnés instalado: la prueba mide el código de la
+// máquina y no el que se revisa.
+test('T-819 Casa_DelArnesApuntaASuPropioRepo — si el laboratorio es una copia del arnés, el enlace va a ella', () => {
+  const { src, ctx } = corral();
+  fs.mkdirSync(path.join(src, 'scripts'));
+  fs.writeFileSync(path.join(src, 'scripts', 'install-tycon-hooks.sh'), '#!/bin/sh\n');
+  const r = lab.nuevo({ from: src }, ctx);
+  const HP = require(path.join(SCRIPTS, 'lib', 'harness-path.js'));
+  assert.equal(fs.realpathSync(HP.enlace(r.casa)), fs.realpathSync(r.repo));
+  // y la variable de la sesión no le gana al enlace
+  const previa = process.env.TYCON_GUIDES_DIR;
+  process.env.TYCON_GUIDES_DIR = path.join(SCRIPTS, '..', '..', '..');
+  let t;
+  try { t = lab.probar(r.lab, { out: cazaDir(), sonda: true, comando: [process.execPath, '-e', 'console.log("variable", process.env.TYCON_GUIDES_DIR || "sin definir")'] }, ctx); } finally {
+    if (previa === undefined) delete process.env.TYCON_GUIDES_DIR; else process.env.TYCON_GUIDES_DIR = previa;
+  }
+  assert.match(t.salida, /variable sin definir/);
 });

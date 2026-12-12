@@ -193,8 +193,13 @@ con el motivo «dijo que corrió y no dejó constancia», el control de antes de
 frena escribir con Write o Edit un resultado así, y `mark-adversarial-result` no anota un pase que no lo cumple. Si el
 control frena, el resultado se escribe con las lentes comprobadas:
 `node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/lib/adversarial-verdict.js comprobar <el JSON del pase> --out <RUN_DIR>/step-05b-adversarial.json`.
-**«Sin medir», con su motivo, es un resultado válido**: un cazador que no pudo buscar lo dice (`sin_medir`) y su lente
-queda así. Nunca se declara limpia una lente que no se buscó, ni se reparte una carpeta entre varias lentes.
+🔴 **Una lente limpia pide además algo corrido en este pase** (T-820): un renglón del registro del laboratorio
+(`runs.jsonl`: una corrida entera con una prueba o más, o una sonda que mostró algo) o una sonda guardada en su carpeta.
+Con la nota sola queda sin medir. Y al revés: un cazador que corrió algo y escribe `sin_medir` por lo que no alcanzó cuenta
+**«medida, sin cubrir»**, con su motivo en `no_cubierto` (en el resultado, en el registro del pase y en lo que dice
+`mark-adversarial-result`). Mirar esa lista es de quien anota el pase: la lente cuenta, pero no cubrió todo.
+**«Sin medir», con su motivo, es un resultado válido**: un cazador que no pudo buscar lo dice (`sin_medir`) y, sin nada
+corrido, su lente queda así. Nunca se declara limpia una lente que no se buscó, ni se reparte una carpeta entre varias lentes.
 
 🔴 **Quien lanzó el pase lee `medido` y `lentes_sin_medir` del archivo, no el resumen ni el aviso.** Con `medido: false`
 el pase falta, aunque el texto diga «limpio»: se relanza (§Pase no medido) o se anota como no medido.
@@ -245,6 +250,13 @@ Workflow({
 })
 ```
 
+**En un camino corto** (sin corrida), los args salen de `marker.js freeze-adversarial --adhoc`, con el carril firmado:
+`laboratorio`, `huella_del_carril` y la `base` de cada repo en `repos`, a los que se les suman sus `files`. No hay `sellos`
+ni `copias`: la huella del carril hace las veces del sello, vuelve en el resultado y con ella `juntar` acepta la
+repetición de una lente. Va a los args tal cual, en las dos rutas (la herramienta Workflow y `workflow-lite.js`). El
+comando anota también cuándo se lanzó el pase: lo corrido antes, sobre otro cambio, no cuenta. Para repetir una lente se usan
+los mismos args con `solo_lentes`.
+
 ### Antes de lanzar: los controles del commit
 
 `marker.js freeze-adversarial` (y `mark-adversarial-launched` si no se congeló antes) corre primero, en seco, los
@@ -278,9 +290,16 @@ entero. Con ella:
   prueba). Con `--deps`, las dependencias del repo se enlazan, no se copian.
 - `hunter-lab.js commit <laboratorio> -m <mensaje>` guarda en el laboratorio sin ganchos y con una identidad propia.
 - `hunter-lab.js test <laboratorio> --out <carpeta de la lente> -- <comando>` corre las pruebas con la casa de prueba y
-  guarda la salida entera y el conteo (`conteo-de-las-pruebas.json`). El conteo sale de la salida entera, no de lo que
+  guarda la salida entera, el conteo (`conteo-de-las-pruebas.json`) y un renglón en `runs.jsonl`: cada corrida suma, la
+  segunda no borra la primera. El conteo sale de la salida entera, no de lo que
   el cazador ve: un `| tail` suyo ya no deja una lente sin medir. Corta a los 100 s con la salida guardada, antes que la
-  herramienta de consola. Al escribir el resultado, cada lente lleva `pruebas` con lo que dice su carpeta.
+  herramienta de consola, y esa línea dice cómo seguir: filtrar por nombre de prueba o pedir más tiempo en segundo plano.
+  Al escribir el resultado, cada lente lleva `pruebas` con lo que dice su carpeta.
+- `hunter-lab.js probe <laboratorio> --out <carpeta de la lente> -- <comando>` corre una sonda (un guion suelto, sin
+  conteo de pruebas), sale con su código y la deja en `runs.jsonl`. Una que no imprime nada no cuenta como algo corrido.
+
+Las pruebas del laboratorio encuentran el arnés aunque la casa esté vacía: si el repo es una copia del arnés, el de esa
+copia; si no, el de la máquina, por `TYCON_GUIDES_DIR`. La carpeta de paquetes de la sesión no se hereda.
 
 No es un hueco: sólo opera sobre un laboratorio que armó ella (hijo de la carpeta temporal, con su marca, su propio git
 y sin remotos). Un repo de verdad o cualquier otra carpeta sale 2.
@@ -358,13 +377,15 @@ su tope, un pase que no revisó nada salió «6 lentes limpias». Ahora:
   el pase entero por una lente. Si lo repite, la lente queda sin medir y, al anotar, git busca la base en el repo del
   pase: el motivo dice si está (el cazador miró en otra carpeta: relanzar) o no (la base está mal: relanzar con la de
   `git merge-base`). Un rechazo de la herramienta a correr git no se relanza.
+- Un cazador que dice que no corrió nada (`corridas: 0`, o `sin_medir` sin ninguna corrida) y no trajo hallazgos también
+  se relanza una vez, solo, con el pedido de correr al menos una sonda. Si lo repite, la lente queda sin medir (T-873).
 - Al anotar, git busca también la base del pase entero (`base_del_pase` del resultado) en su repo: si no está, el pase
   sale no medido aunque todas las lentes digan que midieron. La palabra de un cazador no vuelve verde una base que no
   existe. Con varios repos, `base_del_pase` es una lista y cada base se busca en su repo. El motivo nombra el repo cuya
   base no está, y la lente sin base se comprueba en el repo que nombra. Si ese repo no es del pase, el cazador miró en
   otra carpeta.
 - Al anotar (`mark-adversarial-result --result`, también en el carril con `--adhoc` y con `--type revision`), cada
-  lente limpia tiene que tener su `COMO-SE-CORRIO.txt` no vacío en la carpeta de su lente, al lado del archivo de
+  lente limpia tiene que tener su `COMO-SE-CORRIO.txt` no vacío y algo corrido en la carpeta de su lente, al lado del archivo de
   resultado, y no anterior al lanzamiento del pase (sin lanzamiento conocido, no más de 12 h anterior al resultado). Una
   lente con hallazgos tiene que traerlos en `detalle`. Si no, cuenta sin medir. Se comprueba que la prueba exista y sea
   de este pase, no que diga la verdad.
@@ -375,7 +396,7 @@ su tope, un pase que no revisó nada salió «6 lentes limpias». Ahora:
   `DOD_BYPASS` no lo abre), `deep-review-gate` dice que corre (el salteo se niega) y `next` pide relanzarlo.
 - **Si el pase midió algunas lentes y lo congelado no cambió, se repiten sólo las que faltan**, no el pase entero:
   el mismo pase, sin relanzarlo (sin `mark-adversarial-launched`), con `solo_lentes: [<las sin medir>]` en sus args
-  (los mismos `sellos`, `copias` y `laboratorio`) y su resultado en `<RUN_DIR>/repeticion-del-pase.json`. Después
+  (los mismos `sellos`, `copias` y `laboratorio`; en un camino corto, la misma `huella_del_carril`) y su resultado en `<RUN_DIR>/repeticion-del-pase.json`. Después
   `node <arnés>/skills/tycon-pipeline/scripts/lib/adversarial-verdict.js juntar <RUN_DIR>/step-05b-adversarial.json
   <RUN_DIR>/repeticion-del-pase.json --out <RUN_DIR>/step-05b-adversarial.json` suma las lentes repetidas a las que ya
   estaban medidas, y se anota como siempre con `--result`. `juntar` exige los mismos sellos y la misma base (una lente
