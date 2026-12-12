@@ -175,7 +175,7 @@ corre `claude stop` con él. No borra nada, y la sesión se retoma con `coordina
 como abierta por la coordinadora. Desde la coordinadora, `relaunch` la vuelve a lanzar con el modo de ella: con el
 mismo modo corre `claude respawn <id>`, y con otro la retoma con `claude --bg --resume <conversación>` y las mismas
 opciones con que corría (su nombre, su modelo, sus carpetas extra), cambiando sólo `--permission-mode`, porque
-`respawn` repite el modo viejo. Retomada así, Claude Code le da otro id de fondo (medido el 2026-12-09 con la versión 2.1.340): `relaunch` la reconoce por su nombre y su carpeta. Si su carpeta ya no existe, no la relanza y lo dice. La coordinadora no elige otro modo
+`respawn` repite el modo viejo. Retomada así, Claude Code le da otro id de fondo (medido el 2026-12-09 con la versión 2.1.340): `relaunch` la reconoce por su nombre y su carpeta. Si su carpeta ya no existe, no la relanza y lo dice. Si su carpeta es un puesto, antes de lanzarla lo vuelve a tomar a su nombre: si lo había soltado, sigue trabajando ahí, y libre se lo darían a otra sesión. Si otra sesión ya lo tomó, no la relanza y dice quién lo tiene. La coordinadora no elige otro modo
 que el suyo. Desde la terminal de una persona, `--mode <modo>` lo elige, y sin `--mode` queda el que tenía. Una sesión
 relanzada a mano con `claude --bg --resume` no queda anotada como abierta por la coordinadora: por eso conviene
 `relaunch`. A mano, `claude stop <id>` y
@@ -1184,7 +1184,9 @@ otro, y lo contesta una persona con su click (en la pestaña de la coordinadora 
 terminal (`marker.js resume-autonomy --terminal --for-session <sesión>`, que deja un permiso). La decisión la toma la sesión detenida con `marker.js resume-autonomy`: el mensaje que la
 coordinadora le manda sólo la despierta, y si el comando sale 1 la sesión sigue detenida. Un «No» (`owner-reject`) queda
 anotado y la sesión no vuelve a preguntar sola por esa detención; sólo `resume-autonomy --ask-again` la pide de nuevo. Después
-de un «No», la coordinadora ya no la retoma por delegación: la decide una persona, con su click o su terminal.
+de un «No», la coordinadora ya no la retoma por delegación: la decide una persona, con su click o su terminal. La
+coordinadora retoma la misma historia hasta 2 veces; la tercera espera a una persona (las retomas de una persona no
+cuentan).
 Mientras está detenida, ni `set-autonomous true`, ni `set` con otra historia, ni cerrarla sin firma, ni borrarla desde
 otra sesión son salidas. El botón de pánico (`STOP_AUTONOMY`) no deja renglón: lo levanta una persona a mano.
 

@@ -180,7 +180,9 @@ recorded and runs `claude stop` with it. It removes nothing, and the session is 
 launches it again with the coordinator's mode: with the same mode it runs `claude respawn <id>`, and with another it
 resumes it with `claude --bg --resume <conversation>` and the same options it ran with (its name, its model, its extra
 folders), changing only `--permission-mode`, because `respawn` repeats the old mode. Resumed that way, Claude Code gives it another background id (measured on 2026-12-09 with version 2.1.340): `relaunch` recognizes it by its name and folder. If its folder no longer exists, it
-does not relaunch it and says so. The coordinator does not choose a mode other than its own. From a person's terminal,
+does not relaunch it and says so. If its folder is a slot, it takes it again in its name before launching
+it: if it had released it, it keeps working there, and free it would be given to another session. If another session
+already took it, it does not relaunch it and says who has it. The coordinator does not choose a mode other than its own. From a person's terminal,
 `--mode <mode>` chooses it, and without `--mode` it keeps the one it had. A session relaunched by hand with
 `claude --bg --resume` is not recorded as opened by the coordinator: that is why `relaunch` is better. By hand,
 `claude stop <id>` and `claude rm <id>` need the id that `claude agents` shows: neither the name nor the ref that
@@ -1199,7 +1201,7 @@ session's) or from their terminal (`marker.js resume-autonomy --terminal --for-s
 permit). The decision is taken by the stopped session itself with
 `marker.js resume-autonomy`: the message the coordinator sends it only wakes it up, and if the command exits 1 the
 session stays stopped. A "No" (`owner-reject`) is recorded and the session does not ask again on its own for that stop;
-only `resume-autonomy --ask-again` asks again. After a «No», the coordinator no longer resumes it by delegation: a person decides, with their click or terminal. While it is stopped, neither `set-autonomous true`, nor `set` with another
+only `resume-autonomy --ask-again` asks again. After a «No», the coordinator no longer resumes it by delegation: a person decides, with their click or terminal. The coordinator resumes the same story up to 2 times; the third waits for a person (a person's resumes do not count). While it is stopped, neither `set-autonomous true`, nor `set` with another
 story, nor closing it without a signature, nor clearing it from another session are ways out. The panic button
 (`STOP_AUTONOMY`) leaves no row: a person lifts it by hand.
 

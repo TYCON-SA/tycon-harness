@@ -25,6 +25,7 @@
 // arranque, y dicha. La deuda vencida nunca va en la foto: se dice en línea, porque su sello es de una vez por día.
 // Nunca rompe el arranque: sale 0 siempre. Off: TYCON_FINISHED_OPEN_NOTICE=0 (todo) o TYCON_UNSAVED_FOLDERS=0 (las carpetas).
 // Siempre en línea, sin foto: TYCON_FINISHED_OPEN_BACKGROUND=0. TYCON_FINISHED_OPEN_NOW fija la hora (pruebas).
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

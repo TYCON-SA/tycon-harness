@@ -24,6 +24,7 @@
  * Salida: 0 sin hallazgos · 1 hay al menos uno · 2 no se pudo leer algún archivo (ilegible NO es
  * aprobado). Uso: check-artifact-paths.js <archivo.yml> [<archivo.yml>...]
  */
+try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 
 const LEE = /\$\(\s*System\.ArtifactsDirectory\s*\)/;
