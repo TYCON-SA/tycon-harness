@@ -1905,25 +1905,74 @@ function mismaRamaQueElCarril(otro, carril) {
     if (h.status !== 0 || !h.stdout.trim()) throw new Error(`git symbolic-ref no contestó en ${repo}`);
     const r = sp('git', ['-C', repo, 'rev-parse', '--path-format=absolute', '--git-path', h.stdout.trim()], { encoding: 'utf8', timeout: 10000, windowsHide: true });
     if (r.status !== 0 || !r.stdout.trim()) throw new Error(`git rev-parse no contestó en ${repo}`);
-    // la ruta real del antepasado más cercano que existe: una rama con barra empaquetada no tiene su carpeta suelta
-    let base = r.stdout.trim();
-    const resto = [];
-    for (;;) {
-      try { return path.join(fs.realpathSync(base), ...resto.reverse()); } catch (_) { /* sube */ }
-      const arriba = path.dirname(base);
-      if (arriba === base) return path.join(base, ...resto.reverse());
-      resto.push(path.basename(base));
-      base = arriba;
-    }
+    return lugarEnElDisco(r.stdout.trim());
   };
-  // en un disco que no distingue mayúsculas, `refs/heads/WT/X` es la misma rama que `wt/x`: también en Linux (WSL sobre
-  // /mnt/c), así que se compara sin mayúsculas en todas (T-1006). En un disco que sí las distingue, sólo frena de más
-  const igual = (x, y) => x.toLowerCase() === y.toLowerCase();
   try {
     const a = dondeVive(otro);
     const b = dondeVive(carril);
-    return a !== null && b !== null && igual(a, b);
+    return a !== null && b !== null && mismoLugarEnElDisco(a, b);
   } catch (_) { return true; }
+}
+
+/**
+ * Dónde vive una ruta en el disco: el antepasado más cercano que existe (su ruta real y su identidad, dispositivo e
+ * inodo) y lo que falta debajo. Una rama con barra empaquetada no tiene su carpeta suelta. `{ base, ino, resto }`.
+ */
+function lugarEnElDisco(ruta) {
+  let base = ruta;
+  const resto = [];
+  for (;;) {
+    try {
+      const real = fs.realpathSync(base);
+      const st = fs.statSync(real);
+      return { base: real, ino: `${st.dev}:${st.ino}`, resto: resto.reverse() };
+    } catch (_) { /* sube */ }
+    const arriba = path.dirname(base);
+    if (arriba === base) return { base, ino: null, resto: resto.reverse() };
+    resto.push(path.basename(base));
+    base = arriba;
+  }
+}
+
+/** ¿El disco no distingue mayúsculas en la carpeta `dir`? Su nombre con otras mayúsculas lleva a la misma carpeta. */
+function discoSinMayusculas(dir) {
+  const nombre = path.basename(dir);
+  const otro = nombre === nombre.toUpperCase() ? nombre.toLowerCase() : nombre.toUpperCase();
+  if (otro === nombre) return ['darwin', 'win32'].includes(process.platform);
+  try {
+    const a = fs.statSync(dir);
+    const b = fs.statSync(path.join(path.dirname(dir), otro));
+    return a.dev === b.dev && a.ino === b.ino;
+  } catch (_) { return false; }
+}
+
+/**
+ * ¿Dos lugares de `lugarEnElDisco` son el mismo archivo? Si los dos existen, el mismo dispositivo e inodo: así se ven igual
+ * que el disco otras mayúsculas, la ſ larga o una letra compuesta de otra forma (T-1006). Si falta algo, se suben los dos
+ * al mismo nivel: la misma carpeta, y lo que falta igual; sin mayúsculas sólo donde el disco no las distingue (en uno que
+ * sí, `WT/X` y `wt/x` son dos ramas), y sin la forma de las letras compuestas en Mac.
+ */
+function mismoLugarEnElDisco(a, b, { insensible = discoSinMayusculas } = {}) {
+  if (!a.resto.length && !b.resto.length) return a.ino !== null ? a.ino === b.ino : a.base === b.base;
+  const subir = (x, n) => {
+    let { base } = x;
+    const resto = [...x.resto];
+    for (let k = 0; k < n; k++) { resto.unshift(path.basename(base)); base = path.dirname(base); }
+    let ino = x.ino;
+    if (n) { try { const st = fs.statSync(base); ino = `${st.dev}:${st.ino}`; } catch (_) { ino = null; } }
+    return { base, ino, resto };
+  };
+  const largo = Math.max(a.resto.length, b.resto.length);
+  const x = subir(a, largo - a.resto.length);
+  const y = subir(b, largo - b.resto.length);
+  const mismaCarpeta = x.ino !== null ? x.ino === y.ino : x.base === y.base;
+  if (!mismaCarpeta) return false;
+  const sin = insensible(x.base);
+  const forma = (t) => {
+    const n = sin || process.platform === 'darwin' ? t.normalize('NFC') : t;
+    return sin ? n.toUpperCase().toLowerCase() : n;
+  };
+  return x.resto.every((t, k) => forma(t) === forma(y.resto[k]));
 }
 
 /**
@@ -2628,4 +2677,4 @@ function configGlobal(comando) {
   return { firma: true, cambio: `git config${m[1].replace(/[ \t]+/g, ' ')}` };
 }
 
-module.exports = { mismaRamaQueElCarril, configGlobal, cargarEsSensible, tramosDelShell, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };
+module.exports = { mismaRamaQueElCarril, mismoLugarEnElDisco, configGlobal, cargarEsSensible, tramosDelShell, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };

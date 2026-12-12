@@ -929,22 +929,31 @@ test('T19b RefsEnlazadas_SonDelCarril @T-985', () => {
   assert.strictEqual(saveBrake.mismaRamaQueElCarril(wt, e.prod), false);
 });
 
-// 🔴 Falla con (T-1006): en Linux sobre un disco que no distingue mayúsculas (WSL en /mnt/c), `WT/X` contra `wt/x`
-// salía como otra rama. Se compara sin mayúsculas en todas las plataformas: en un disco que sí las distingue, eso sólo
-// frena de más. Y la rama de ahora que llega a la del carril por una referencia simbólica (otra rama enlazada) es el carril.
-test('T19d RamaDelCarril_SinMayusculasEnLinux_YPorUnaReferenciaSimbolica @T-1006', () => {
+// 🔴 Falla con (T-1006): la rama del carril escrita como el disco la iguala (otras mayúsculas en Linux sobre /mnt/c, la ſ
+// larga, la letra compuesta de otra forma) salía como otra rama. Se compara el archivo en el disco; lo que no existe, sin
+// mayúsculas sólo donde el disco no las distingue. Y la rama que llega a la del carril por una referencia simbólica.
+test('T19d RamaDelCarril_ComoLaIgualaElDisco_YPorUnaReferenciaSimbolica @T-1006', () => {
   const e = escenario('t19d');
   const gemelo = path.join(e.raiz, 'gemelo');
   execFileSync('git', ['init', '-q', '-b', 'main', gemelo]);
   git(e.prod, 'checkout', '-q', '-b', 'wt/x');
   fs.rmSync(path.join(gemelo, '.git', 'refs'), { recursive: true, force: true });
   fs.symlinkSync(path.join(e.prod, '.git', 'refs'), path.join(gemelo, '.git', 'refs'));
+  // (Fable) el disco pliega más que las mayúsculas: la ſ larga y la misma letra compuesta de otra forma (NFD). Donde el
+  // disco las iguala, el archivo es el mismo y es el carril
+  if (process.platform === 'darwin') {
+    git(e.prod, 'checkout', '-q', '-b', 'wt/restos-caf\u00e9');
+    fs.writeFileSync(path.join(gemelo, '.git', 'HEAD'), 'ref: refs/heads/wt/re\u017ftos-cafe\u0301\n');
+    assert.strictEqual(saveBrake.mismaRamaQueElCarril(gemelo, e.prod), true, 'ſ y NFD contra la rama del carril');
+    git(e.prod, 'checkout', '-q', 'wt/x');
+  }
+  // (Fable) en un disco que distingue mayúsculas, `WT/X` y `wt/x` son dos ramas: tomarla por el carril la sacaba de la
+  // pregunta del empuje de afuera. Sin mayúsculas, sólo donde el disco no las distingue
+  const fx = { base: path.join(e.raiz, 'refs'), ino: '1:1' };
+  assert.strictEqual(saveBrake.mismoLugarEnElDisco({ ...fx, resto: ['WT', 'X'] }, { ...fx, resto: ['wt', 'x'] }, { insensible: () => false }), false, 'en un disco que distingue');
+  assert.strictEqual(saveBrake.mismoLugarEnElDisco({ ...fx, resto: ['WT', 'X'] }, { ...fx, resto: ['wt', 'x'] }, { insensible: () => true }), true, 'en uno que no distingue');
   fs.writeFileSync(path.join(gemelo, '.git', 'HEAD'), 'ref: refs/heads/WT/X\n');
-  const real = Object.getOwnPropertyDescriptor(process, 'platform');
-  try {
-    Object.defineProperty(process, 'platform', { value: 'linux' });
-    assert.strictEqual(saveBrake.mismaRamaQueElCarril(gemelo, e.prod), true, 'WT/X contra wt/x en Linux');
-  } finally { Object.defineProperty(process, 'platform', real); }
+  assert.strictEqual(saveBrake.mismaRamaQueElCarril(gemelo, e.prod), process.platform === 'darwin' || process.platform === 'win32', 'WT/X contra wt/x según el disco');
   // otra rama del gemelo, propia, que apunta por una referencia simbólica a la del carril enlazada
   const otro = path.join(e.raiz, 'otro');
   execFileSync('git', ['init', '-q', '-b', 'main', otro]);
