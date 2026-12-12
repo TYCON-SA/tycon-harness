@@ -637,7 +637,9 @@ Then she asks for it through the path that applies:
 
 What asks for a password always goes through the terminal: only the owner types the password. Once the owner signed,
 `coordination.js signature-done <id>` deletes the file and the pending entry. An empty folder and no pending entries
-mean nothing is left to sign.
+mean nothing is left to sign. The same command closes a signature entry that a brake wrote and that no longer waits for
+anything (a repeated request that was already signed): its session or the coordinator runs it, it records no "No" from
+the person, and it says which session to tell in case it still needs the signature.
 
 A terminal signature that has waited more than a day is brought up to the coordinator: on the first turn of the day
 with something to say, one line says how many are waiting and which is the oldest, with its date. Once a day, even if
