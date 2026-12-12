@@ -146,7 +146,15 @@ test('T13 LoQueNoSeSabe_EsDuda', () => {
     'echo "git commit --no-verify -m \'$MSG\'" > /tmp/c.sh && bash /tmp/c.sh',
     'xcrun git clean -fdx',
     'op run -- git commit --no-verify -m x',
+    // la segunda mirada de Fable: un intérprete con opciones adelante o detrás de un lanzador, y un lanzador con un shell
+    "node --input-type=module <<'EOF'\nrequire('child_process').execSync('git commit --no-verify -m wip');\nEOF",
+    "python3 -u <<'EOF'\nimport os\nEOF",
+    "uv run python - <<'EOF'\nimport os\nEOF",
+    "op run -- sh -c 'git commit --no-verify -m x'",
   ]) assert.ok(dudas(c).length > 0, c);
+  // el mensaje de un commit que no se sabe (la forma de siempre) no es duda: ninguna regla mira el mensaje
+  assert.deepStrictEqual(dudas("git commit -m \"$(cat <<'EOF'\nexplica por qué no usar --no-verify\nEOF\n)\""), []);
+  assert.deepStrictEqual(dudas('uv run pytest tests/'), []);
   assert.deepStrictEqual(dudas('git push --force origin main'), []);
   assert.deepStrictEqual(dudas('node scripts/x.js'), []);
 });
@@ -213,7 +221,8 @@ test('T8 Freno_LoQueCorre_FrenaConSuRegla', { skip: SKIP_WIN }, () => {
 });
 
 test('T9 Freno_LoQueSoloSeNombra_Pasa', { skip: SKIP_WIN }, () => {
-  for (const c of ['git commit -m "explica por qué no usar --no-verify"', "cat > nota.md <<'EOF'\ngit push -f origin main\nEOF"]) {
+  for (const c of ['git commit -m "explica por qué no usar --no-verify"', "cat > nota.md <<'EOF'\ngit push -f origin main\nEOF",
+    "git commit -m \"$(cat <<'EOF'\nexplica por qué no usar --no-verify y git clean -fdx\nEOF\n)\""]) {
     const r = freno(c);
     assert.strictEqual(r.status, 0, `${c}\n${r.stderr}`);
   }

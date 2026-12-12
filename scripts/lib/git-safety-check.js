@@ -56,6 +56,12 @@ const HOOKSPATH_ENV = /git_config_(?:key_[0-9]+|parameters)\s*=[^;&|]*core\.hook
 // los intérpretes y la opción que les pasa el código en la palabra siguiente o pegada (para la duda de abajo)
 const INTERPRETE = /^(?:python[0-9.]*|node|nodejs|bun|deno|perl|ruby|php|pwsh|powershell|osascript|tsx|ts-node)$/;
 const CODIGO_EN_ARGUMENTO = /^(?:-[A-Za-z]*[ceE]|--eval|--print|-Command|-EncodedCommand)$/;
+const LANZADOR = /^(?:uv|uvx|poetry|pipenv|npx|bunx|pnpx|pnpm|yarn|pdm|hatch|rye|pixi|conda|mamba)$/;
+// los programas que sólo imprimen o buscan, y los que el lector común ya sigue (su texto ya se leyó como comando)
+const SIGUE_O_IMPRIME = new Set(['echo', 'printf', 'grep', 'egrep', 'fgrep', 'rg', 'ag', 'bash', 'sh', 'zsh', 'dash', 'ksh',
+  'eval', 'xargs', 'sudo', 'env', 'nohup', 'time', 'timeout', 'nice', 'command', 'exec', 'watch', 'ssh', 'su', 'find', 'trap']);
+// la opción de `git commit` cuyo valor es el mensaje (o el archivo del mensaje)
+const VALOR_DE_MENSAJE = new Set(['-m', '-F', '--message', '--file']);
 
 // `git push`: las opciones que llevan el valor aparte, y las letras cortas sin valor (con `o` el resto es su valor)
 const PUSH_CON_VALOR = new Set(['-o', '--push-option', '--repo', '--receive-pack', '--exec']);
@@ -168,11 +174,16 @@ function decidir(cmd, { cwd, home } = {}) {
   // El freno de hoy lo frenaba por el texto; mientras el lector no lo ofrezca, se juzga además lo de hoy (caso del
   // corpus: un guion de node escrito y corrido que hacía un commit con core.hooksPath=/dev/null).
   // También el que lee su código de la entrada: `python3 - <<EOF`, `python3 <<EOF`, `cat x.py | node`.
+  // Con opciones adelante (`node --input-type=module <<EOF`, `python3 -u <<EOF`) o detrás de un lanzador (`uv run python -`).
   const correCodigo = (lectura.escritoYCorrido || []).some((e) => e && e.corrido && e.corrido.porShell === false)
     || (lectura.comandos || []).some((c) => {
-      if (!INTERPRETE.test(SP.nombreDePrograma(c.programa))) return false;
       const p = c.palabras || [];
-      return p.length === 1 || p.includes('-') || c.porTuberia === true || p.some((w) => w !== null && CODIGO_EN_ARGUMENTO.test(w));
+      let i = INTERPRETE.test(SP.nombreDePrograma(c.programa)) ? 0 : -1;
+      if (i < 0 && LANZADOR.test(SP.nombreDePrograma(c.programa))) i = p.findIndex((w, k) => k > 0 && w !== null && INTERPRETE.test(SP.nombreDePrograma(w)));
+      if (i < 0) return false;
+      const resto = p.slice(i + 1);
+      return c.porTuberia === true || resto.includes('-') || resto.every((w) => w !== null && w.startsWith('-'))
+        || resto.some((w) => w !== null && CODIGO_EN_ARGUMENTO.test(w));
     });
   if (correCodigo) dudas.push('código de un intérprete que corre: el lector común no lo lee (se va con T-998)');
   // Se va con T-998. Un guion que el comando escribe con un texto que no se sabe entero (`echo "… $MSG" > c.sh && bash
@@ -184,12 +195,20 @@ function decidir(cmd, { cwd, home } = {}) {
     // Se va con T-998. Un lanzador que el lector no conoce (`xcrun git …`, `op run -- git …`) deja a git como palabra:
     // el freno de hoy lo frenaba por el texto
     const prog = SP.nombreDePrograma(c.programa).toLowerCase();
-    if (prog !== 'git' && (c.palabras || []).slice(1).some((w) => w !== null && SP.nombreDePrograma(w).toLowerCase() === 'git')) {
+    // (o dentro del texto que le pasa a un shell: `op run -- sh -c 'git commit …'`), salvo en los programas que sólo
+    // imprimen o buscan y en los que el lector ya sigue
+    const otras = (c.palabras || []).slice(1);
+    if (prog !== 'git' && otras.some((w) => w !== null && SP.nombreDePrograma(w).toLowerCase() === 'git')) {
       dudas.push(`git como palabra de ${prog}, un lanzador que el lector común no conoce (se va con T-998)`);
+    } else if (prog !== 'git' && !SIGUE_O_IMPRIME.has(prog) && otras.some((w) => w !== null && /(^|[\s;&|(`])git\s/i.test(w))) {
+      dudas.push(`un texto con git en una palabra de ${prog}, que el lector común no sigue (se va con T-998)`);
     }
     if (prog !== 'git' || !Array.isArray(c.palabras)) continue;
-    // una palabra del git que no se sabe (una variable, `$(…)`) puede ser la rama, la bandera o la carpeta: «no sé»
-    if (c.palabras.some((w) => w === null)) dudas.push('una palabra de git que no se sabe (una variable o una sustitución)');
+    // una palabra del git que no se sabe (una variable, `$(…)`) puede ser la rama, la bandera o la carpeta: «no sé». No
+    // el mensaje de un commit (`-m "$(cat <<'EOF' … EOF)"`, la forma de siempre): ninguna regla mira el mensaje
+    if (c.palabras.some((w, k) => w === null && !VALOR_DE_MENSAJE.has(c.palabras[k - 1]))) {
+      dudas.push('una palabra de git que no se sabe (una variable o una sustitución)');
+    }
     // `git -C C:\x\ commit …`: bash pega la palabra siguiente a la ruta, PowerShell no. Con las dos lecturas posibles,
     // juzga además lo que lee el de hoy (caso del banco gitopts-c2-dash-c-ruta-windows-con-barra-final)
     if ((c.crudas || []).some((w) => /\\ /.test(String(w)))) dudas.push('una barra invertida antes de un espacio: bash y PowerShell la leen distinto');
