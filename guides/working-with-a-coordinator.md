@@ -66,8 +66,8 @@ de fondo no leen. Cuando lo volvés a correr y no falta nada, dice «lista».
    a la vez: si ya están, espera a que se libere un lugar y te lo dice. La primera vez en un repo puede pedirte que lo
    apruebes con un click.
 3. **Las sesiones le preguntan a ella**, no a vos. Ella resuelve los detalles con la opción más segura y anota cuál
-   eligió. Le escriben en cuatro casos y nada más: un pedido listo para encolar, una firma, una traba o una decisión, y
-   una falla nueva del arnés. Nunca para dar el estado («recibido», «sigo esperando la CI»): cada mensaje la despierta y
+   eligió. Le escriben en cuatro casos y nada más: un pedido listo para encolar, una firma, una traba o una decisión
+   (pedir un turno es una), y una falla nueva del arnés. Nunca para dar el estado («recibido», «sigo esperando la CI»): cada mensaje la despierta y
    le hace releer todo su contexto. El encargo de cada sesión que abre lo dice.
 4. **Te pasa sólo lo tuyo**, en su pestaña, con el contexto y una recomendación, para que decidas sin ir a buscar nada.
 5. **Si querés entrar a una sesión**, `claude attach <nombre>` en una terminal. También la ves desde claude.ai/code o

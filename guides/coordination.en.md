@@ -342,12 +342,14 @@ Six rules for the coordinator, for any organization:
   reports it, not the coordinator's memory: when a session notes that it waits for its pull request (the CI, the queue,
   that it lands or that it gets queued), the notice of each turn says once «dejó su ficha en un pedido: no le des otra;
   cuando entre, cerrala». If that session later notes another task (another T-n number in `marker.js doing`), it says so
-  too. That session is not offered light work, and the nobody-idle brake does not count it. Waiting for a turn, a pass
-  or the reviewers does not count: the task is not ready yet. It warns, it does not brake. It reads the `marker.js
+  too. That session is not offered light work, and the nobody-idle brake does not count it. Waiting for a turn, a pass,
+  the reviewers, the draft or the push line does not count, because the task is not ready yet; neither does waiting for
+  a signature, the owner or a decision, even if it names the pull request. If the session later waits for a signature
+  or goes back to work (the CI came out red), it counts again like the others. It warns, it does not brake. It reads the `marker.js
   doing` log of the last day and the current note: a session that does not note what it does is not seen, and one that
   waits for another session's pull request is taken for its own.
 - **Sessions write to the coordinator in four cases and no more**: a pull request ready to queue, a signature, a block or
-  a decision, and a new harness failure. Never to give their status ("received", "still waiting for the CI"). Why: each
+  a decision (asking for a turn is one), and a new harness failure. Never to give their status ("received", "still waiting for the CI"). Why: each
   message wakes the coordinator and makes her reread all her context. `coordination.js open` puts it in the task of
   every session it opens, together with the one-task-per-session rule. It is a rule, not a brake.
 
@@ -914,8 +916,9 @@ one has. Tests go per repo, each in its folder:
 `marker.js adhoc test --repo <Name> -- <command>`. When saving, every repo that changed code needs its green run.
 
 **Declaring it again keeps everything.** With another quota or another reason, the lane keeps its list, its high-risk mark
-and its records, which hold while what they measured does not change. A new task in the same session goes on a new branch
-from `main`: on the previous task's branch, its commits count toward the quota.
+and its records, which hold while what they measured does not change. A new task goes to a new session (above, «One task per
+session»); if it still goes in the same one, on a new branch from `main`: on the previous task's branch, its commits
+count toward the quota.
 
 **One session, one copy at a time.** Each session has a single quick fix. Opening it in another copy (another worktree of
 the same repo, or another repo) replaces the previous one, and what was done there is lost: the files touched, the
@@ -1652,7 +1655,7 @@ product's. Each one, with its why.
 | Check the session that went past double what it said | nadie | The duration was said in a message, not in a piece of data. |
 | Size before assigning | nadie | It is the coordinator's judgment call. |
 | A session that finishes is closed | aviso | The notice about idle background sessions, after 15 minutes; to the one that left its task in a pull request it says to close it when it lands, without offering it work. |
-| One task per session | aviso | The coordinator's notice on each turn, once per session: the one that noted it waits for its pull request (the CI, the queue, the landing or the queuing; not a turn, a pass or the reviewers) «dejó su ficha en un pedido», and the one that later noted another T-n number, «anotó T-n». Those are not offered light work, and the nobody-idle brake does not count them. It reads the `marker.js doing` log of the last day and the current note; it does not brake. |
+| One task per session | aviso | The coordinator's notice on each turn, once per session: the one whose last note says it waits for its pull request (the CI, the queue, the landing or the queuing; not a turn, a pass, the reviewers, a signature or a decision) «dejó su ficha en un pedido», and the one that later noted another T-n number, «anotó T-n». Those are not offered light work, and the nobody-idle brake does not count them. It reads the `marker.js doing` log of the last day and the current note; it does not brake. |
 | Sessions write to the coordinator only in four cases | nadie | `coordination.js open` puts it in the task of every session it opens; no control looks at the messages. |
 | A session that waits for a signature gets the light work | aviso | The coordinator's notice on each turn: it names the background session that noted it waits for something outside, with up to three light rows from the board; not the one that left its task in a pull request, and proposes a new session for a story when there is a slot and memory. With two or more in the gate queue, it says which to stop and which stopped run with a signed plan to reopen. A session that did not note its wait is not seen. |
 | Ordering the work that touches the same file | aviso | `/wip`, `coordination.js status` and the coordinator's notice on each turn (once per change) say «Mismo archivo: A y B declaran X» (one line per set of jobs) when two live jobs on the machine declare the same file: their story's (`files_to_modify`, `files_to_create`) or their quick fix's list. It compares by the main repo, so two copies of the same repo match. The suites list, the sprint status and `todo.md` do not count. It neither stops nor orders: the coordinator decides the order. Another machine's work is not seen (`scripts/lib/shared-files.js`). |

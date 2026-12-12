@@ -69,8 +69,8 @@ it in a form background sessions do not read. When you run it again and nothing 
    once: if they are all busy, she waits for a free place and tells you. The first time in a repo, she may ask you to
    approve it with a click.
 3. **The sessions ask her**, not you. She settles details with the safest option and notes which one she chose. They
-   write to her in four cases and no more: a pull request ready to queue, a signature, a block or a decision, and a new
-   harness failure. Never to give their status ("received", "still waiting for the CI"): each message wakes her and
+   write to her in four cases and no more: a pull request ready to queue, a signature, a block or a decision (asking for a
+   turn is one), and a new harness failure. Never to give their status ("received", "still waiting for the CI"): each message wakes her and
    makes her reread all her context. The task of every session she opens says so.
 4. **She passes you only what is yours**, in her tab, with the context and a recommendation, so you can decide without
    going to look for anything.

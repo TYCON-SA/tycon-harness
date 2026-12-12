@@ -334,11 +334,13 @@ Seis reglas de la coordinadora, para cualquier organización:
   coordinadora: cuando una sesión anota que espera su pedido (la CI, la cola, que entre o que lo encolen), el aviso de
   cada turno dice una vez «dejó su ficha en un pedido: no le des otra; cuando entre, cerrala». Si esa sesión anota
   después otra ficha (otro número T-n en `marker.js doing`), lo dice también. A esa sesión no se le ofrece trabajo
-  liviano, y el freno de nadie quieto no la cuenta. La espera de un turno, de un pase o de los revisores no cuenta: la
-  ficha todavía no está lista. Avisa, no frena. Lo lee del registro de `marker.js doing` del último día y de la nota de
+  liviano, y el freno de nadie quieto no la cuenta. La espera de un turno, un pase, los revisores, el borrador o la fila
+  de empujes no cuenta, porque la ficha todavía no está lista; tampoco la de una firma, del dueño o de una decisión,
+  aunque nombre el pedido. Si después la sesión pasa a esperar una firma o vuelve a trabajar (la CI salió roja), cuenta
+  otra vez como las demás. Avisa, no frena. Lo lee del registro de `marker.js doing` del último día y de la nota de
   ahora: una sesión que no anota lo que hace no se ve, y una que espera el pedido de otra se confunde con la suya.
 - **Las sesiones le escriben a la coordinadora en cuatro casos y nada más**: un pedido listo para encolar, una firma, una
-  traba o una decisión, y una falla nueva del arnés. Nunca para dar el estado («recibido», «sigo esperando la CI»). Por
+  traba o una decisión (pedir un turno es una), y una falla nueva del arnés. Nunca para dar el estado («recibido», «sigo esperando la CI»). Por
   qué: cada mensaje despierta a la coordinadora y le hace releer todo su contexto. `coordination.js open` lo pone en el
   encargo de cada sesión que abre, junto con la regla de una ficha por sesión. Es una regla, no un freno.
 
@@ -893,8 +895,9 @@ carpeta: `marker.js adhoc test --repo <Nombre> -- <comando>`. Al guardar, cada r
 verde.
 
 **Declararlo de nuevo conserva todo.** Con otro cupo o con otro motivo, el carril sigue con su lista, su marca de riesgo
-y sus constancias, que valen mientras no cambie lo que miden. Una tarea nueva en la misma sesión va en una rama nueva desde
-`main`: en la rama de la anterior, sus commits cuentan para el cupo.
+y sus constancias, que valen mientras no cambie lo que miden. Una tarea nueva va en una sesión nueva (arriba, «Una
+ficha por sesión»); si igual va en la misma, en una rama nueva desde `main`: en la rama de la anterior, sus commits
+cuentan para el cupo.
 
 **Una sesión, una copia a la vez.** Cada sesión tiene un solo camino corto. Abrirlo en otra copia (otro worktree del
 mismo repo, u otro repo) reemplaza el de la anterior, y lo hecho allá se pierde: los archivos tocados, las pruebas, los
@@ -1623,7 +1626,7 @@ la de un producto. Cada una, con su porqué.
 | Mirar la sesión que pasó el doble de lo que dijo | nadie | La duración la dijo en un mensaje, no en un dato. |
 | Dimensionar antes de asignar | nadie | Es criterio de la coordinadora. |
 | Una sesión que termina se cierra | aviso | El aviso de las sesiones de fondo quietas, pasados 15 minutos; a la que dejó su ficha en un pedido le dice que la cierre cuando entre, sin ofrecerle trabajo. |
-| Una ficha por sesión | aviso | El aviso de cada turno de la coordinadora, una vez por sesión: la que anotó que espera su pedido (la CI, la cola, que entre o que lo encolen; no un turno, un pase ni los revisores) «dejó su ficha en un pedido», y la que después anotó otro número T-n, «anotó T-n». A ésas no les ofrece lo liviano, y el freno de nadie quieto no las cuenta. Lee el registro de `marker.js doing` del último día y la nota de ahora; no frena. |
+| Una ficha por sesión | aviso | El aviso de cada turno de la coordinadora, una vez por sesión: la que lo último que anotó es que espera su pedido (la CI, la cola, que entre o que lo encolen; no un turno, un pase, los revisores, una firma ni una decisión) «dejó su ficha en un pedido», y la que después anotó otro número T-n, «anotó T-n». A ésas no les ofrece lo liviano, y el freno de nadie quieto no las cuenta. Lee el registro de `marker.js doing` del último día y la nota de ahora; no frena. |
 | Las sesiones le escriben a la coordinadora sólo en cuatro casos | nadie | `coordination.js open` lo pone en el encargo de cada sesión que abre; ningún control mira los mensajes. |
 | Una sesión que espera una firma recibe lo liviano | aviso | El aviso de cada turno de la coordinadora: nombra a la sesión de fondo que anotó que espera algo de afuera, con hasta tres filas livianas del tablero; a la que dejó su ficha en un pedido, no, y propone una sesión nueva para una historia si hay lugar y memoria. Con dos o más en la fila del portón, dice a cuáles parar y qué ejecución detenida con plan firmado reabrir. Una sesión que no anotó su espera no se ve. |
 | Ordenar los trabajos que tocan el mismo archivo | aviso | `/wip`, `coordination.js status` y el aviso de cada turno de la coordinadora (una vez por cada cambio) dicen «Mismo archivo: A y B declaran X» (un renglón por cada juego de trabajos) cuando dos trabajos vivos de la máquina declaran el mismo archivo: los de su historia (`files_to_modify`, `files_to_create`) o la lista de su arreglo rápido. Se compara por el repo principal, así que dos copias del mismo repo coinciden. No cuentan la lista de suites, el estado del sprint ni `todo.md`. No frena ni ordena: el orden lo decide la coordinadora. Lo de otra máquina no se ve (`scripts/lib/shared-files.js`). |

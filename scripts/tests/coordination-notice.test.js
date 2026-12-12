@@ -2865,7 +2865,7 @@ test('Aviso_EsperaDeSuPropioPedido_NoLeDaLoLiviano (T-806, T-970)', () => {
   const n = C.capNotice({ ...t.opts, readMemory: mem(55) });
   const lines = outsideLines(n);
   assert.ok(lines.some((l) => /Fede .*dale algo liviano/.test(l)), n);
-  assert.ok(lines.some((l) => /^Coordinación: Ana espera que entre el pedido 6578 desde las \d\d:\d\d: dejó su ficha en un pedido; no le des otra: cerrala cuando entre\.$/.test(l)), n);
+  assert.ok(lines.some((l) => /^Coordinación: Ana espera que entre el pedido 6578 desde las \d\d:\d\d: dejó su ficha en un pedido; no le des otra: cerrala cuando entre, o ya si entró\.$/.test(l)), n);
   const suya = lines.find((l) => /Pecari/.test(l));
   assert.ok(!suya || !/dale algo liviano/.test(suya), n);
   if (suya) assert.match(suya, /su propio pedido|libre para cerrar/, suya);
@@ -2941,6 +2941,47 @@ test('UnaFicha_QuietaConFichaEnUnPedido_NoRecibeLoLiviano (T-970)', () => {
   board(t, [row('T-12', 'papeleo de la 8.1', { orden: 1 })]);
   const notice = C.capNotice({ ...t.opts, readMemory: mem(55) }) || '';
   const quiet = notice.split('\n').filter((l) => /Quieta/.test(l));
-  assert.deepStrictEqual(quiet, ['Coordinación: Quieta está quieta hace 30 min y ya dejó su ficha en un pedido: cerrala cuando entre; no le des otra.'], notice);
+  assert.deepStrictEqual(quiet, ['Coordinación: Quieta está quieta hace 30 min y ya dejó su ficha en un pedido: no le des otra; cerrala cuando entre, o ya si entró.'], notice);
   assert.doesNotMatch(notice, /dale algo liviano/, notice);
+});
+
+// 🔴 Falla con: la marca no sigue lo que la sesión espera ahora. La que pasa de la CI a la firma del dueño, o vuelve a
+//    trabajar porque la CI salió roja, queda sin lo liviano y fuera del freno por un día (revisión de T-970).
+test('UnaFicha_DeLaCiALaFirmaOAlTrabajo_VuelveAContar (T-970)', () => {
+  const t = toy();
+  bg(t, 's-sign', 'Firma', 30);
+  doingLog(t, 's-sign', 90, 'T-41: pedido abierto', 'CI del pedido #2601');
+  outsideNote(t, 's-sign', 'Firma', 'la firma de la constancia del pedido #2601', 20);
+  bg(t, 's-red', 'Roja', 30);
+  doingLog(t, 's-red', 90, 'T-42: pedido abierto', 'CI del pedido #2602');
+  doingLog(t, 's-red', 40, 'T-42: arreglo el rojo de la CI');
+  board(t, [row('T-12', 'papeleo de la 8.1', { orden: 1 })]);
+  const notice = C.capNotice({ ...t.opts, readMemory: mem(55) }) || '';
+  assert.match(notice, /Firma espera la firma de la constancia del pedido #2601 desde las \d\d:\d\d: dale algo liviano/, notice);
+  assert.match(notice, /Roja está quieta hace 30 min: dale algo liviano/, notice);
+  assert.doesNotMatch(notice, /dejó su ficha/, notice);
+});
+
+// 🔴 Falla con: una firma, una decisión o la preposición «entre» cuentan como espera de pedido; el aviso repite «espera
+//    espera»; el número de la propia ficha anotado recién después de la espera sale como otra ficha (revisión de T-970).
+test('UnaFicha_TextosQueNoSonDeUnPedido (T-970)', () => {
+  const t = toy();
+  for (const [sid, name, waitingFor] of [
+    ['s-a', 'Uno', 'la firma del dueño para el #2601'],
+    ['s-b', 'Dos', 'que el dueño elija entre A y B'],
+    ['s-c', 'Tres', 'lugar en la fila de empujes (3 pedidos con la CI en marcha)'],
+    ['s-d', 'Cuatro', 'la CI del borrador para ver si el arreglo anda'],
+  ]) {
+    busy(t, sid, name, 5);
+    doingLog(t, sid, 30, 'trabajo', waitingFor);
+  }
+  busy(t, 's-e', 'Cinco', 5);
+  doingLog(t, 's-e', 60, 'arreglo el aviso', 'espera que entre el pedido 12');
+  doingLog(t, 's-e', 30, 'T-41: el aviso, pedido 12 en la cola');
+  const lines = oneTaskLinesOf(C.capNotice(t.opts));
+  assert.deepStrictEqual(lines, [], JSON.stringify(lines));
+  const t2 = toy();
+  busy(t2, 's-e', 'Cinco', 5);
+  doingLog(t2, 's-e', 30, 'arreglo el aviso', 'espera que entre el pedido 12');
+  assert.deepStrictEqual(oneTaskLinesOf(C.capNotice(t2.opts)), ['Coordinación: Cinco dejó su ficha en un pedido (espera que entre el pedido 12): no le des otra; cuando entre, cerrala. La ficha siguiente va a una sesión nueva.']);
 });
