@@ -150,6 +150,40 @@ const AGRUPAR = (A && A.agrupar === false)
 // T8 de tests/adversarial-launch.test.js compara los dos: si uno cambia, se cambia el otro.
 const VERIFIERS = (A && A.verifiers === 'per_finding') ? 'per_finding' : 'per_lens'
 
+// Cuántos cazadores vivos a la vez en la fase 1. Cada uno abre consolas y corre pruebas en la máquina: con las seis
+// juntas, más los revisores que corren al lado, se pasaba el tope de subagentes de la máquina (en 629 pases medidos, uno
+// de cada ocho tuvo cuatro o más pruebas corriendo a la vez). Lo pasa el portón (`hunters_window`, de la variable
+// TYCON_HUNTERS_WINDOW de la máquina); sin el arg, la variable si la caja la ve; si no, 4, el de fábrica:
+// `HUNTERS_WINDOW.fabrica` de lib/review-policy.js, copiado acá porque la caja no tiene `require` (la prueba de
+// tests/adversarial-hunters-window.test.js compara los dos). Un valor fuera de 1 a 6 cae al de fábrica y se dice.
+const VENTANA_CAZA_FABRICA = 4
+// La lectura es la de `huntersWindow` de lib/review-policy.js: un número o un texto con un entero; en blanco, el de fábrica.
+const enBlanco = (v) => v === undefined || v === null || (typeof v === 'string' && !v.trim())
+const ventanaCazaPedida = !enBlanco(A && A.hunters_window)
+  ? A.hunters_window
+  : (typeof process !== 'undefined' && process && process.env ? process.env.TYCON_HUNTERS_WINDOW : undefined)
+const ventanaCazaNum = (typeof ventanaCazaPedida === 'number' || typeof ventanaCazaPedida === 'string') ? Number(String(ventanaCazaPedida).trim()) : NaN
+const ventanaCazaVale = Number.isInteger(ventanaCazaNum) && ventanaCazaNum >= 1 && ventanaCazaNum <= 6
+const VENTANA_CAZA = ventanaCazaVale ? ventanaCazaNum : VENTANA_CAZA_FABRICA
+if (!enBlanco(ventanaCazaPedida) && !ventanaCazaVale) {
+  log(`adversarial-verify: la ventana de cazadores ${JSON.stringify(ventanaCazaPedida)} no vale (de 1 a 6): uso ${VENTANA_CAZA_FABRICA}.`)
+}
+// La ventana de la fase 1: como mucho VENTANA_CAZA cazadores vivos; apenas termina uno, entra el que espera. Va sobre
+// cada llamada a `agent()` del cazador, así un cazador que se relanza vuelve a la fila en vez de sumarse por fuera.
+const filaDeCaza = { vivos: 0, esperan: [] }
+async function enVentanaDeCaza(lanzar) {
+  if (filaDeCaza.vivos >= VENTANA_CAZA) await new Promise((entra) => filaDeCaza.esperan.push(entra))
+  else filaDeCaza.vivos += 1
+  try {
+    return await lanzar()
+  } finally {
+    // el lugar pasa directo al que espera; si nadie espera, se libera
+    const siguiente = filaDeCaza.esperan.shift()
+    if (siguiente) siguiente()
+    else filaDeCaza.vivos -= 1
+  }
+}
+
 // En el modo plan con un verificador por hallazgo, cuántos se verifican como mucho (los de mayor gravedad): los demás
 // quedan sin veredicto, y entonces el plan no cuenta como medido. Sin tope, un revisor que reporta cien hallazgos
 // lanzaría cien agentes.
@@ -1081,7 +1115,7 @@ if (!BASE_VALIDA) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────
-// Fase 1 — los 6 cazadores, en paralelo.
+// Fase 1 — los cazadores de las 6 lentes, en una ventana de VENTANA_CAZA vivos (arriba, junto a VERIFIERS).
 //
 // 🔴 ACÁ HAY UNA BARRERA: los cazadores terminan antes de verificar. Con `pipeline(LENSES, cazar,
 // verificar)` cada lente empezaría a verificar apenas terminara de cazar, y la agrupación NO PUEDE
@@ -1093,6 +1127,7 @@ if (!BASE_VALIDA) {
 // repo (git -C REPO merge-base), y lo que se vio es un cazador que corrió git en su propia carpeta, otro repo. Sin esto,
 // una lente sin medir obliga a repetir el pase entero. Si la segunda vez lo repite, la lente queda sin medir y quien
 // anota el resultado comprueba la base con git en el repo (lib/adversarial-verdict.js).
+if (LENTES.length > VENTANA_CAZA) log(`adversarial-verify: ${LENTES.length} lentes, de a ${VENTANA_CAZA} cazadores vivos (TYCON_HUNTERS_WINDOW): las demás esperan su lugar.`)
 const gitRechazado = (h) => typeof h.git_rechazado === 'string' && !!h.git_rechazado.trim()
 // Con varios repos, los repos cuya base el cazador dijo que no está.
 const sinBaseDeVarios = (h) => REPOS.filter((r) => (Array.isArray(h.bases) ? h.bases : []).some((b) => b && b.repo === r.repo && b.base_existe === false))
@@ -1134,13 +1169,13 @@ if (HAY_QUITADO) {
   const n = (k, mas) => REPOS.reduce((s, r) => s + (r[k] ? r[k].length : 0) + mas(r), 0)
   log(`adversarial-verify: la lente ${LENTE_DE_LO_QUITADO} recibe lo que el cambio quitó (${n('borrados', (r) => r.borrados_mas || 0)} archivo(s) borrado(s), ${n('quitado', (r) => (r.quitado_mas ? r.quitado_mas.archivos : 0))} con renglones quitados).`)
 }
-const cazar = (lens, extra = '') => agent(`${COMMON}\n\n${lens.prompt}${lens.key === LENTE_DE_LO_QUITADO ? seccionDeLoQuitado() : ''}${pedidoCazador(lens.key)}${extra}`, {
+const cazar = (lens, extra = '') => enVentanaDeCaza(() => agent(`${COMMON}\n\n${lens.prompt}${lens.key === LENTE_DE_LO_QUITADO ? seccionDeLoQuitado() : ''}${pedidoCazador(lens.key)}${extra}`, {
   label: extra ? `hunt-otra-vez:${lens.key}` : `hunt:${lens.key}`,
   phase: 'Hunt',
   schema: VARIOS ? HUNT_SCHEMA_VARIOS : HUNT_SCHEMA,
   agentType: 'general-purpose',
   model: MODEL, ...ESFUERZO,
-})
+}))
 const hunts = await parallel(
   LENTES.map((lens) => () =>
     cazar(lens).then((h) => {
