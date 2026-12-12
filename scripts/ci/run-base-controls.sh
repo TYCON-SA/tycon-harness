@@ -1592,11 +1592,12 @@ function explicacionesTapadas(root, base, tip) {
 }
 
 // El aviso para la sesión que va a pedir la firma, o null si no hay nada que decirle. Empieza con «Antes» cuando le pide
-// algo (la explicación más nueva es de un commit con cambios y tapa otras: falta la explicación entera). Si la entera ya
+// algo (el pedido no explica nada, o la explicación más nueva es de un commit con cambios y tapa otras: falta la entera). Si la entera ya
 // está en un commit sin cambios, a lo sumo cuenta lo que el dueño va a leer: no pide otro commit, así no se repite sin fin
 function avisoDeTapadas(a) {
   const e = explicacionesTapadas(a.root, a.base, a.prHead || a.tip);
-  if (!e) return null;
+  // sin ninguna explicación el cuadro de la firma sale vacío («el cambio no explica qué hace»): se pide ahora (T-829)
+  if (!e) return 'Antes de pedir la firma, escribí en un commit vacío nuevo las líneas Cambia-control:, Por-que: y Riesgo: (qué cambia del control, por qué y cuánto arriesga): el cuadro de la firma las lee de los commits del pedido, no de otro archivo, y sin ellas le muestra al dueño un cuadro vacío';
   if (e.noMedido) return `no pude medir si el cuadro de la firma tapa explicaciones de commits anteriores (${e.noMedido}): miralo en el historial del pedido antes de pedir la firma`;
   if (!e.entera && e.reemplazadas > 0) {
     return `Antes de pedir la firma, escribí en un commit vacío nuevo la explicación entera del pedido (Cambia-control, Por-que y Riesgo), y en Riesgo repetí tal cual cada riesgo de antes que siga valiendo: el cuadro de la firma va a mostrar sólo la explicación del commit más nuevo, y hay ${e.reemplazadas} de antes que el dueño no ve${e.conCambios ? ` (${e.conCambios} de commits con cambios, que explican otra cosa)` : ''}`;
