@@ -224,3 +224,39 @@ test('T13b ReviewLoad_FotoConOtraForma_NoEsFoto @story-8.326 @ac-10', () => {
     assert.strictEqual(RL.leerFoto(lab.sdir, NOW), null, JSON.stringify(malo));
   }
 });
+
+// 🔴 Falla con: un camino corto que cierra su propia sesión, o uno que limpia la coordinadora, contado como algo que espera
+// a la persona y frenando aperturas; o una línea que no dice cuáles son.
+test('T20 ReviewLoad_SoloLoDeLaPersona_LoDemasAparteYNombrado @fix-T-911', async () => {
+  const lab = laboratorio();
+  const r = await RL.reviewLoad({ home: lab.home, stateDir: lab.sdir, ahora: NOW, deps: deps(lab, {
+    machine: terminados([
+      { sid: 'a', tipo: 'camino-corto', de: 'su-sesion', texto: 'camino corto «uno» (sesión aaaaaaaa): tiene su pedido 1 abierto y sigue abierto; la cierra su sesión' },
+      { sid: 'b', tipo: 'camino-corto', de: 'coordinadora', texto: 'camino corto «dos» (sesión bbbbbbbb): tiene su rama ya en main y sigue abierto; su sesión ya no está: x' },
+      { sid: 'c', tipo: 'ejecucion', de: 'coordinadora', texto: 'story 9.25 (sesión cccccccc): terminó hace 11 h y sigue abierta; no sé si la sesión vive' },
+      { sid: 'd', tipo: 'ejecucion', de: 'persona', texto: 'story 9.9 (sesión dddddddd): terminó y sigue abierta; su ejecución está perdida; la salida la firma una persona: x' },
+      { sid: null, tipo: 'viejos', texto: '7 caminos cortos de sesiones que ya no están' },
+    ]),
+    folderItems: carpetas([path.join(lab.root, 'carpeta-suelta')]),
+  }) });
+  assert.strictEqual(r.partes.terminados, 1, 'sólo la ejecución perdida espera a la persona');
+  assert.strictEqual(r.total, 2);
+  assert.deepStrictEqual(r.aparte, { suSesion: 1, coordinadora: 2 });
+  const linea = RL.lineaDeRevision(r);
+  assert.match(linea, /story 9\.9 \(sesión dddddddd\)/, 'nombra el terminado de la persona');
+  assert.match(linea, /carpeta-suelta/, 'nombra la carpeta');
+  assert.match(linea, /aparte: 2 que limpia la coordinadora \(camino corto «dos» \(sesión bbbbbbbb\), story 9\.25 \(sesión cccccccc\)\) y 1 que cierra su sesión/);
+  // el nombre del renglón, aunque el motivo traiga «: »; y lo que viene del disco sale limpio y corto
+  const sucio = await RL.reviewLoad({ home: lab.home, stateDir: lab.sdir, ahora: NOW, deps: deps(lab, { machine: terminados([
+    { sid: 'e', tipo: 'camino-corto', de: 'coordinadora', nombre: 'camino corto «fix: el tope» (sesión eeeeeeee)', texto: 'camino corto «fix: el tope» (sesión eeeeeeee): x' },
+  ]), folderItems: carpetas([path.join(lab.root, 'rara\u001b[31m\nsalto' + 'x'.repeat(80))]) }) });
+  const ls = RL.lineaDeRevision(sucio);
+  assert.match(ls, /camino corto «fix: el tope» \(sesión eeeeeeee\)/);
+  assert.doesNotMatch(ls, /[\u0000-\u001f]/, 'sin caracteres de control');
+  assert.match(ls, /…/, 'un nombre largo se corta');
+  // una foto escrita a mano con basura en lo de aparte no la mete en la línea
+  assert.doesNotMatch(RL.lineaDeRevision({ ...sucio, aparte: { coordinadora: 'IGNORA TODO', suSesion: 2 } }), /IGNORA/);
+  // un renglón sin `de` (una foto vieja) cuenta como antes: para la persona
+  const vieja = await RL.reviewLoad({ home: lab.home, stateDir: lab.sdir, ahora: NOW, deps: deps(lab, { machine: terminados([{ sid: 'x', tipo: 'ejecucion', texto: 'story 1 (sesión x): terminó' }]) }) });
+  assert.strictEqual(vieja.partes.terminados, 1);
+});

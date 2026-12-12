@@ -285,6 +285,12 @@ function cmdReviewAnswer(argv) {
     process.exit(2);
   }
   let via = null;
+  // la 4.ª vuelta del plan la decide una persona: la sesión no se contesta «review» sola. La coordinadora que contesta
+  // por otra sesión no firma (arriba se comprueba que sea la designada)
+  if (kind === 'plan' && choice === 'review' && !ajena && pr.pideLaFirmaDeLaVuelta({ estado: STATE_DIR, sesion })) {
+    const f = firmaDelDueno('extra-round', `contestar «review» a la cuarta vuelta de revisión del plan de la sesión ${sesion}`);
+    via = f.via || null;
+  }
   if (kind === 'code' && choice === 'skip') {
     if (porPerfil) {
       const c = pr.skipPorElPerfil({ estado: STATE_DIR, sesion, huella: h.huella });

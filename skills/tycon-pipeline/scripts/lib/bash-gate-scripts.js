@@ -225,11 +225,14 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
   // Lo que carga un módulo de afuera también queda afuera, hasta agotarlo (`vistos` termina el recorrido): cortar ahí
   // dejaría pasar al que escribe un nivel más abajo
   const modulos = { exentos: 0, revisados: 0 };
+  // uno con los bytes de main en la misma ruta es lo revisado: se lee como si el tope no lo hubiera dejado afuera (el
+  // grande no se lee entero, como en `agregar`); lo que importa sigue el mismo camino
   const afuera = (interprete, real, leido, argv) => {
     const pendientes = [];
     const anotar = (archivo, l) => {
       vistos.add(archivo);
-      if (!instalado(archivo)) out.push({ interprete, archivo, texto: l ? l.texto : '', argv, grande: true });
+      const igual = Boolean(l) && igualAMainDelArbolPropio(archivo, memo);
+      if (!instalado(archivo)) out.push({ interprete, archivo, texto: l ? l.texto : '', argv, grande: !igual, revisado: igual && Boolean(l.grande || ES_PRUEBA.test(archivo)) });
       if (l) pendientes.push([archivo, l]);
     };
     if (!vistos.has(real)) anotar(real, leido);
@@ -286,7 +289,24 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
   };
   // un guion nombrado: su archivo, la carpeta (`__main__.py`, `index.js`) o el heredoc que lo escribe
   // `carpetaDada`: la del `(cd X && …)` desde donde se buscó, cuando el guion llega con su ruta entera (un comodín)
+  // `$PWD` delante del guion es la carpeta desde donde corre: `node --test $PWD/x.test.js` se abre como `./x.test.js`,
+  // y la ruta tal cual también (una carpeta que se llame así). Sólo si el comando no tiene ninguna forma de cambiar de
+  // carpeta (`cd`, `pushd`, una función, `eval`, `source`, `CDPATH`…) ni nombra `PWD` de otro modo que `$PWD` o
+  // `${PWD}` (`PWD+=`, `read PWD`, `for PWD in`): si no, queda sin resolver, como cualquier variable
+  const pwdLegible = (() => {
+    // sin comillas ni barras, como lo junta el shell: `c\d` y `c''d` son `cd`
+    const t = String(cmd).replace(/['"\\]/g, '');
+    if (/(?:^|[^\w$-])(?:cd|pushd|popd|chdir|eval|source|trap|exec|function|builtin|command)(?![\w-])|CDPATH|\bHOME\s*\+?=|(?:^|[\s;&|(])\.[ \t]|\w\s*\(\s*\)/.test(t)) return false;
+    return !t.replace(/\$PWD(?!\w)|\$\{PWD\}/g, '').includes('PWD');
+  })();
+  const conPwd = (valor) => (pwdLegible ? String(valor).replace(/^\$(?:PWD\b|\{PWD\})(?=[\\/]|$)/, '.') : String(valor));
   const abrir = (interprete, valor, argv, carpetaDada = null) => {
+    const desdeAca = conPwd(valor);
+    if (desdeAca === String(valor)) return abrirUno(interprete, valor, argv, carpetaDada);
+    const a = abrirUno(interprete, desdeAca, argv, carpetaDada);
+    return abrirUno(interprete, valor, argv, carpetaDada) || a;
+  };
+  const abrirUno = (interprete, valor, argv, carpetaDada = null) => {
     for (const base of bases) {
       let real = rutaReal(valor, base);
       if (real && fs.statSync(real).isDirectory()) {
@@ -391,7 +411,7 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
         const w = lista[j];
         if (w === '-' || /^\/dev\/(?:stdin|fd\/0)$/.test(w) || /^(?:\d|&)?[<>]/.test(w)) { if (op.pruebas) continue; break; }
         const valor = palabraExpandida(cmd, w);
-        if (expandirRuta(cmd, w).sinResolver.length) {
+        if (expandirRuta(cmd, w).sinResolver.filter((v) => v !== 'PWD' || conPwd(w) === String(w)).length) {
           // con sus argumentos: `for f in tool; do node "$f.js" <historia>; done`
           const resto = op.pruebas ? [] : argumentos(words.slice(j + 1));
           porVariable.push({ ruta: String(valor), argv: resto });

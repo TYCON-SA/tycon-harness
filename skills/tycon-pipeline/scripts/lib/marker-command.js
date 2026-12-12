@@ -31,6 +31,8 @@ const TEXTO = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack', 'echo', 'pri
   'head', 'tail', 'wc', 'sed', 'awk', 'git', 'gh', 'diff', 'ls', 'stat', 'file', 'code', 'open', 'vim', 'nano', 'cp',
   'mv', 'touch', 'write-output', 'write-host', 'get-content', 'select-string', 'findstr', 'type']);
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'pwsh', 'powershell', 'iex', 'invoke-expression', 'cmd']);
+// la herramienta de fichas del arnés, por su ruta: guarda sus textos (`--title`, `--detail`), no los corre
+const HERRAMIENTA_DE_TEXTO = /(?:^|[\\/])scripts[\\/]tools[\\/]pending\.js$/;
 
 /** Dónde cierra el paréntesis que abre en `i` (el de `$(`), saltando comillas y paréntesis anidados; -1 si no cierra. */
 function cierreDeSub(cmd, i) {
@@ -81,10 +83,24 @@ function tramos(cmd, shell) {
   let separador = null;
   let conParentesis = false;
   const pendientes = []; // heredocs que empiezan al terminar el renglón: { fin, tabs, citado, tramo }
-  const empezar = () => { if (!palabra) palabra = { texto: '', literal: true }; };
-  const cerrarPalabra = () => { if (palabra) tramo.palabras.push(palabra); palabra = null; };
+  // `redir`: la palabra es una redirección (empieza con `>` o `<` sin comillas, con el número de un descriptor delante o
+  // no) o el destino de una que va sola (`> "$X/a.json"`): no es un argumento del programa. Un `">"` entre comillas, sí
+  let destinoPendiente = false;
+  const empezar = () => {
+    if (palabra) return;
+    palabra = { texto: '', literal: true };
+    if (destinoPendiente) { palabra.redir = true; destinoPendiente = false; }
+  };
+  const cerrarPalabra = () => {
+    if (!palabra) return;
+    tramo.palabras.push(palabra);
+    // el operador escrito tal cual, sin comillas ni barras (`>'>'` y `>\>` son un destino que se llama `>`)
+    destinoPendiente = Boolean(palabra.redir && /^\d*(?:>>?|<)$/.test(palabra.texto) && palabra.literal && !palabra.citada && !palabra.escapada);
+    palabra = null;
+  };
   const cerrarTramo = () => {
     cerrarPalabra();
+    destinoPendiente = false;
     if (tramo.palabras.length || tramo.heredocs.length) {
       tramo.tras = separador;
       separador = null;
@@ -150,6 +166,8 @@ function tramos(cmd, shell) {
     if (!ps && c === '`') { i = comillaInvertida(i); continue; }
     if (!ps && c === '<' && cmd[i + 1] === '<' && cmd[i + 2] !== '<') {
       cerrarPalabra();
+      // lo que sigue es la marca del heredoc, no el destino de una redirección
+      destinoPendiente = false;
       let j = i + 2;
       const tabs = cmd[j] === '-';
       if (tabs) j++;
@@ -175,7 +193,7 @@ function tramos(cmd, shell) {
       if (cmd[i + 1] === '\n') { i++; continue; }
       // la continuación de renglón con CRLF (un comando escrito en Windows)
       if (cmd[i + 1] === '\r' && cmd[i + 2] === '\n') { i += 2; continue; }
-      empezar(); palabra.texto += cmd[i + 1] || ''; i++; continue;
+      empezar(); palabra.escapada = true; palabra.texto += cmd[i + 1] || ''; i++; continue;
     }
     if (c === '`' && ps) { empezar(); palabra.texto += cmd[i + 1] || ''; i++; continue; }
     if (c === "'" || c === '"' || (c === '$' && !ps && (cmd[i + 1] === "'" || cmd[i + 1] === '"'))) {
@@ -183,6 +201,7 @@ function tramos(cmd, shell) {
       // `$'…'` interpreta escapes (`\x72` es una «r»): su texto no se puede leer tal cual
       if (c === '$' && comilla === "'") { empezar(); palabra.literal = false; }
       empezar();
+      palabra.citada = true;
       let j = i + 1;
       for (; j < cmd.length && cmd[j] !== comilla; j++) {
         if (comilla === '"') {
@@ -211,6 +230,9 @@ function tramos(cmd, shell) {
       i = j;
       continue;
     }
+    const enBlanco = !palabra || (/^\d+$/.test(palabra.texto) && palabra.literal && !palabra.citada);
+    // (`<<` y `<<<` no: el heredoc tiene su rama, y lo que va por la entrada no es el destino de nada)
+    if (!ps && (c === '>' || (c === '<' && cmd[i + 1] !== '<')) && enBlanco) { empezar(); palabra.redir = true; }
     empezar();
     if (c === '$' || c === '*' || c === '?') palabra.literal = false;
     // una variable sin comillas: el shell parte su valor en palabras
@@ -642,8 +664,8 @@ function llamadas(cmd, { shell = 'bash' } = {}, hondo = 0) {
   });
   for (const t of lista) {
     const p = programa(t.palabras);
-    const deTexto = TEXTO.has(p.nombre);
     const pal = t.palabras;
+    let deTexto = TEXTO.has(p.nombre);
     // el guion que corre `node`: la primera palabra después que no es una opción, ni el valor de una opción que lo
     // lleva aparte (`-r x`), ni el `run` de `bun run`
     let posGuion = -1;
@@ -660,6 +682,12 @@ function llamadas(cmd, { shell = 'bash' } = {}, hondo = 0) {
         break;
       }
     }
+    // las herramientas de fichas del arnés (`node …/scripts/tools/pending.js create --detail "…"`) guardan sus textos, no
+    // los corren: un texto que nombra una firma no la pide. Sólo si es el guion que node corre, sin código en línea y sin
+    // nada que cargue antes (`-r`, `--import`, `--loader`) ni `--test` (que corre cada archivo nombrado): con eso, lo que
+    // corre es otra cosa
+    if (NODES.has(p.nombre) && posGuion >= 0 && posCodigo < 0 && pal[posGuion].literal && HERRAMIENTA_DE_TEXTO.test(pal[posGuion].texto)
+      && !pal.slice(p.i + 1, posGuion).some((w) => /^(?:-r|--require|--import|--loader|--experimental-loader|--test)(?:=|$)/.test(w.texto))) deTexto = true;
     for (let m = 0; m < pal.length; m++) {
       const w = pal[m];
       // el guion con un nombre que el shell arma (una variable sola, `$'…'`, un comodín, llaves) y no se puede leer: puede
@@ -795,7 +823,8 @@ function lectorDeBanderas(llamada) {
     // el subcomando que no se ve y que el shell parte (`$(echo check-count --trust-ran)`, `read S; … $S`) trae lo que quiera
     if (sub === null && llamada.subPalabra && puedeTraerOtra(llamada.subPalabra)) return true;
     const fin = llamada.guion === 'marker' && sub === 'run-check' ? args.findIndex((a) => a.literal && a.texto === '--') : -1;
-    const propios = fin >= 0 ? args.slice(0, fin) : args;
+    // una redirección y su destino (`> "$X/a.json"`, `2>$E`) no son argumentos: no traen una bandera
+    const propios = (fin >= 0 ? args.slice(0, fin) : args).filter((a) => !a.redir);
     let enFiles = false;
     // la palabra que una opción con valor se come; una opción comida como valor (`--story --repo "$F"`) no se come la
     // siguiente, y lo que sigue queda suelto

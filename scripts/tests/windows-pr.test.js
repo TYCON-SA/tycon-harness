@@ -292,3 +292,50 @@ test('T12 @story-10.4 @ac-12 lint-install: las pruebas de la instalación corren
   const src = fs.readFileSync(path.join(__dirname, 'lint-baseline.test.js'), 'utf8');
   assert.strictEqual((src.match(/^test\('[^']*@lint-install /gm) || []).length, 4);
 });
+
+test('T13 @fix-T-908 git-in-workdir: qué git contestó, y el veredicto de la variable en cada Node', () => {
+  assert.ok(W.STEP_IDS.edges.includes('git-in-workdir'), 'el paso es del escenario edges');
+  assert.strictEqual(W.whichGit('git version 2.47.1.windows.1'), 'real');
+  assert.strictEqual(W.whichGit('v24.21.0'), 'fake');
+  assert.strictEqual(W.whichGit('ENOENT'), 'other');
+  const real = 'git version 2.47.1';
+  const fake = 'v24.21.0';
+  const row = (over = {}) => Object.assign({ label: 'n', node: 'v24.21.0', uv: '1.51.0', without: fake, withoutCwd: fake, shellWithout: fake,
+    childOnly: fake, withVar: real, withVarCwd: real, parentVarChildEnv: real, shellWithVar: real, grandchildClean: fake }, over);
+  // la variable tapa el falso en los dos Node: ok, y el detalle dice cada caso y lo informativo
+  let v = W.gitWorkdirVerdict([row(), row({ label: 'otro', node: 'v22.0.0' })]);
+  assert.strictEqual(v.status, 'ok', v.detail);
+  assert.match(v.detail, /withVar=real withVarCwd=real parentVarChildEnv=real shellWithVar=real/);
+  assert.match(v.detail, /se lee del proceso que lanza/);
+  assert.match(v.detail, /cada proceso que arranca tiene que ponerla/);
+  // corre el falso con la variable, también por consola o con el entorno del hijo armado a mano: hallazgo
+  for (const c of ['withVar', 'withVarCwd', 'parentVarChildEnv', 'shellWithVar']) {
+    v = W.gitWorkdirVerdict([row(), row({ [c]: fake })]);
+    assert.strictEqual(v.status, 'finding', c);
+    assert.match(v.detail, new RegExp(`corrió el falso en ${c}`));
+  }
+  // git no corrió con la variable: no medido, sin culpar a la variable
+  v = W.gitWorkdirVerdict([row({ shellWithVar: 'ETIMEDOUT' })]);
+  assert.strictEqual(v.status, 'not_measured');
+  assert.match(v.detail, /git no corrió en shellWithVar: ETIMEDOUT/);
+  // un control a medias (uno de los tres corrió el real): el agujero no se reprodujo entero, no medido
+  for (const c of ['without', 'withoutCwd', 'shellWithout']) assert.strictEqual(W.gitWorkdirVerdict([row({ [c]: real })]).status, 'not_measured', c);
+  // un Node que no se pudo bajar: no medido, nunca verde
+  v = W.gitWorkdirVerdict([row(), { label: 'Node 22', error: 'contestó 503' }]);
+  assert.strictEqual(v.status, 'not_measured');
+  assert.ok(W.gitWorkdirVerdict([]).blocked, 'sin ningún Node no hay ensayo');
+  // la medición viaja por `-e` en Windows: sin comillas dobles
+  assert.ok(!W.GIT_PROBE.includes('"'), 'GIT_PROBE sin comillas dobles');
+});
+
+test('T14 @fix-T-908 git-in-workdir: la medición corre en un Node y contesta todos los casos', () => {
+  const dir = tmp();
+  try {
+    const r = spawnSync(process.execPath, ['-e', W.GIT_PROBE], { cwd: dir, encoding: 'utf8', windowsHide: true });
+    assert.strictEqual(r.status, 0, r.stderr);
+    const got = JSON.parse(r.stdout.trim().split(/\r?\n/).pop());
+    assert.deepStrictEqual(Object.keys(got).sort(), ['node', 'uv', ...W.GIT_PROBE_CASES].sort());
+    // sin git falso en la carpeta, el del PATH, en todos los casos (el nieto incluido)
+    for (const c of W.GIT_PROBE_CASES) assert.strictEqual(W.whichGit(got[c]), 'real', `${c}: ${got[c]}`);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

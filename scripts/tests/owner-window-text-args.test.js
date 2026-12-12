@@ -1,0 +1,76 @@
+'use strict';
+/**
+ * owner-window-text-args.test.js — nombrar una firma en un texto, o redirigir la salida a un archivo con una variable,
+ * no la pide (T-886).
+ *
+ * Dos falsas alarmas del freno de firmas: el texto de una ficha (`pending.js create --detail "… smart-reloop
+ * --extra-round …"`) se leía como un comando que pedía la vuelta extra de revisores, y `pipeline.js advisors >
+ * "$CLAUDE_JOB_DIR/x.json"` también, porque el destino de la redirección, con una variable, contaba como un argumento que
+ * podía esconder la bandera. Lo que sí la pide sigue pidiéndola: la bandera a la vista, en un `bash -c`, en una lista de
+ * archivos que sale de un `$(…)` o de `xargs`, y un `">"` entre comillas, que es un argumento.
+ *
+ * Todo en proceso, sin casa ni red: sólo el lector de comandos.
+ */
+require('./lib/without-team-profile.js');
+const test = require('node:test');
+const assert = require('node:assert');
+const path = require('path');
+
+const ow = require('../lib/owner-window.js');
+
+const RAIZ = path.join(__dirname, '..', '..');
+const PIPELINE = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'pipeline.js');
+const PENDING = path.join(RAIZ, 'scripts', 'tools', 'pending.js');
+const VUELTA = ['extra-round'];
+
+// T1 TextoDeUnaFicha_QueNombraLaFirma_NoLaPide
+// 🔴 Falla con: leer el texto entre comillas de `--title` o `--detail` de una herramienta de fichas como un comando.
+test('T1 TextoDeUnaFicha_QueNombraLaFirma_NoLaPide', () => {
+  const texto = `"el freno pide pipeline.js smart-reloop --extra-round a un comando encadenado con ${PIPELINE} advisors"`;
+  for (const c of [
+    `node ${PENDING} create --kind deuda --key x --title ${texto} --detail ${texto}`,
+    `cd /tmp && node ~/.tycon/harness/scripts/tools/pending.js create --kind deuda --key x --detail ${texto} 2>&1 | tail -3`,
+  ]) assert.deepStrictEqual(ow.firmasDelComando(c), [], c);
+});
+
+// T2 RedireccionConVariable_NoEsUnArgumento
+// 🔴 Falla con: contar el destino de una redirección (`> "$X/a.json"`, `2>$E`) como un argumento de `advisors` que puede
+//    traer `--extra-round`.
+test('T2 RedireccionConVariable_NoEsUnArgumento', () => {
+  for (const c of [
+    `node ${PIPELINE} advisors --adhoc > "$CLAUDE_JOB_DIR/tmp/advisors.json"; echo rc=$?`,
+    `node ${PIPELINE} advisors --adhoc --repo . > $J/advisors.json 2>&1; echo rc=$?`,
+    `node ${PIPELINE} advisors --adhoc 2>$J/err.txt >>"$J/out.json"`,
+    `T=/tmp/x; tail -3 $T/a.txt; node ${PIPELINE} advisors --adhoc > $T/adv.json`,
+  ]) assert.deepStrictEqual(ow.firmasDelComando(c), [], c);
+});
+
+// T3 LoQueSiPideLaFirma_SiguePidiendola
+// 🔴 Falla con: sacar como texto o como redirección algo que el guion sí recibe como argumento.
+test('T3 LoQueSiPideLaFirma_SiguePidiendola', () => {
+  for (const c of [
+    `node ${PIPELINE} smart-reloop --extra-round --repo /tmp/r --story s.md`,
+    `node ${PIPELINE} advisors --extra-round > "$X/a.json"`,
+    `bash -c "node ${PIPELINE} smart-reloop --extra-round --repo /tmp/r"`,
+    // un `">"` entre comillas es un argumento, y lo que sigue también
+    `node ${PIPELINE} advisors ">" "$F"`,
+    `node ${PIPELINE} advisors >\\> "$F"`,
+    // la lista de archivos que sale de un comando o de un archivo puede traer la bandera
+    `node ${PIPELINE} advisors --repo . --files $(cat /tmp/files.txt) > /tmp/a.json`,
+    `xargs node ${PIPELINE} advisors --repo . --files < /tmp/files.txt`,
+    // otra herramienta, aunque se llame igual, no es la de fichas del arnés
+    `node ./pending.js "node ${PIPELINE} smart-reloop --extra-round"`,
+    // lo que va por la entrada (`<<<`) no es el destino de nada: lo que sigue es un argumento
+    `node ${PIPELINE} smart-reloop <<<x --extra-round`,
+    `node ${PIPELINE} advisors <<< "x" --extra-round`,
+    // un destino entre comillas o con barra pegado al operador es un archivo que se llama `>`: lo que sigue es un argumento
+    `node ${PIPELINE} smart-reloop >'>' --extra-round`,
+    `node ${PIPELINE} smart-reloop >\\> --extra-round`,
+    `node ${PIPELINE} smart-reloop 2>">" --extra-round`,
+    // la herramienta de fichas cargada antes del guion que corre no lo vuelve texto
+    `node -r ${PENDING} ${PIPELINE} smart-reloop --extra-round`,
+    `node --import=${PENDING} ${PIPELINE} smart-reloop --extra-round`,
+    // con `--test`, node corre cada archivo nombrado
+    `node --test ${PENDING} ${PIPELINE} smart-reloop --extra-round`,
+  ]) assert.deepStrictEqual(ow.firmasDelComando(c), VUELTA, c);
+});

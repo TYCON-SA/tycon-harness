@@ -136,7 +136,7 @@ test('PlanReview_RedaccionDelRegistro_NoTiraLaRevision_LoQueSeConstruyeSi', (t) 
   const historia = lab.stories[DESTINO];
   const original = fs.readFileSync(historia, 'utf8');
   // esta prueba lanza más de tres vueltas: la persona las responde (la cuarta vuelta la mide la prueba de abajo)
-  const responder = () => PR().anotarRespuesta({ estado: lab.estado, sesion: DESTINO, kind: 'plan', choice: 'review', quien: 'la persona de la prueba', ahora: Date.now() + 1 });
+  const responder = () => PR().anotarRespuesta({ estado: lab.estado, sesion: DESTINO, kind: 'plan', choice: 'review', quien: 'la persona de la prueba', via: 'click', ahora: Date.now() + 1 });
   const conRegistro = (s) => `${s.replace('status: in-progress', 'status: review')}\n## Acceptance Criteria\n\nAC 1. el README dice x.   \n\n\n## Dev Agent Record\n\n### Change Log\n\n- 2026-11-20: hallazgos de la vuelta anterior.\n`;
   const base = conRegistro(original);
   fs.writeFileSync(historia, base);
@@ -166,6 +166,34 @@ test('PlanReview_RedaccionDelRegistro_NoTiraLaRevision_LoQueSeConstruyeSi', (t) 
 
 // 🔴 Falla con: una cuarta vuelta de la revisión del plan de la misma historia que se lanza sola (por cualquier motivo,
 //    también con la persona ausente), o que sigue frenada después de su respuesta o de la vuelta extra firmada.
+// T-816: en la cuarta vuelta, la sesión de la historia se anotaba sola el «review» (con su propio --for-session o sin él)
+// y la vuelta salía sin que ninguna persona la decidiera. Ahora su respuesta pide la firma del dueño (la vuelta extra), y
+// un renglón que la sesión se anotó sin la vía de una persona no destraba la vuelta. La de la coordinadora sigue igual.
+// 🔴 Falla con: la sesión que se contesta sola y la cuarta vuelta que sale, o un «review» sin persona que cuenta.
+test('PlanReview_CuartaVuelta_LaSesionNoSeContestaSola @fix-T-816', (t) => {
+  const lab = laboratorio(t);
+  for (let i = 1; i <= 3; i++) {
+    fs.writeFileSync(lab.planFile, `${PLAN}${i + 1}. vuelta ${i}\n`);
+    assert.strictEqual(lab.revisar().veredicto, 'aprobado', `vuelta ${i}`);
+  }
+  fs.writeFileSync(lab.planFile, `${PLAN}9. otra versión\n`);
+  assert.strictEqual(lab.preparar().codigo, 2);
+  assert.strictEqual(lab.marker(DESTINO, ['review-ask', '--kind', 'plan']).status, 0);
+  // la propia sesión, sin --for-session y con el suyo: no anota sin la firma del dueño
+  for (const extra of [[], ['--for-session', DESTINO]]) {
+    const sola = lab.marker(DESTINO, ['review-answer', '--kind', 'plan', '--choice', 'review', ...extra]);
+    assert.notStrictEqual(sola.status, 0, `${extra.join(' ')}: ${sola.stdout}`);
+  }
+  assert.strictEqual(lab.preparar().codigo, 2, 'la cuarta sigue esperando a una persona');
+  // un renglón de la sesión sin la vía de una persona no cuenta; con la de una persona, sí
+  const gates = path.join(lab.estado, 'gates.log');
+  const respuesta = (extra) => fs.appendFileSync(gates, `${JSON.stringify({ ts: new Date().toISOString(), name: 'review-answer', status: 'ok', sesion: DESTINO, kind: 'plan', choice: 'review', quien: `sesión ${DESTINO}`, ...extra })}\n`);
+  respuesta({});
+  assert.strictEqual(lab.preparar().codigo, 2, 'sin la vía de una persona no destraba');
+  respuesta({ via: 'click' });
+  assert.strictEqual(lab.preparar().codigo, 0, 'con el click del dueño, sí');
+});
+
 test('PlanReview_CuartaVuelta_LaDecideUnaPersona', (t) => {
   const lab = laboratorio(t);
   const config = cfgCon({ plan_review: { routine: 'always' } });

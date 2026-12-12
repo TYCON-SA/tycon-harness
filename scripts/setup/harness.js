@@ -84,6 +84,11 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
+// En Windows, Node busca un programa sin carpeta (`git`) primero en la carpeta de trabajo: un git.exe dejado en la carpeta
+// desde la que se corre el instalador correría en lugar del real (T-908). El instalador corre desde una consola, antes de
+// que settings.json tenga la variable: la pone él, y lo que lance la hereda. Con un valor propio queda el propio. En Mac y
+// Linux no hace nada.
+if (!process.env.NoDefaultCurrentDirectoryInExePath) process.env.NoDefaultCurrentDirectoryInExePath = '1';
 
 const TREE = path.resolve(__dirname, '..', '..');   // el clon donde vive este archivo
 // el lugar del arnés y el nombre viejo: una sola definición, en harness/place.js (viaja con la copia fija)
@@ -1017,7 +1022,7 @@ function sharedPlan(ctx, tree) {
       if (!(k in s)) out.push({ kind: 'setting', where: file, id: k, action: 'add' });
       else if (s[k] === v) out.push({ kind: 'setting', where: file, id: k, action: 'keep' });
     }
-    for (const [k, v] of Object.entries(withSettings ? SH.ENV_CANONICAL : {})) {
+    for (const [k, v] of Object.entries(withSettings ? SH.envCanonical(ctx.platform) : {})) {
       if (!(k in env)) out.push({ kind: 'setting', where: file, id: `env.${k}`, action: 'add' });
       else if (env[k] === v) out.push({ kind: 'setting', where: file, id: `env.${k}`, action: 'keep' });
     }
