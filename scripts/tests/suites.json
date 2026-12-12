@@ -1503,6 +1503,12 @@
       "requiere": []
     },
     {
+      "__nota": "pieza 2 de los frenos que leen texto: un comentario de un guion de shell, el programa de un heredoc de Python con argumentos y un módulo hondo igual a main no corren; `$PWD` delante de un guion es la carpeta donde corre.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-text-not-run.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.288: la edición en el lugar con sufijo sobre una historia se juzga como sin sufijo (frena si cambia el estado, pasa si sólo cambia el cuerpo).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-in-place-suffix.test.js",

@@ -110,9 +110,14 @@ test('T1b ComandosRealesDeT728YT730_Pasan', () => {
   assert.equal(e.freno(`bash scripts/tests/prune.test.sh > ${path.join(tmp, 'v-prune.log')} 2>&1; echo "reductor=$?"`), '', 'T-730');
   // el `git rebase --exec` de la prueba frenaba como una constancia escrita a mano
   assert.equal(e.freno('bash scripts/tests/public-ci.test.sh'), '', 'public-ci.test.sh');
-  // y antes del arreglo, cada una frenaba: el escenario sí ve lo que la prueba nombra
-  fs.appendFileSync(path.join(e.copia, 'scripts', 'tests', 'public-ci.test.sh'), '# cambiada\n');
-  assert.match(e.freno('bash scripts/tests/public-ci.test.sh'), /⛔/, 'public-ci.test.sh cambiada frena');
+  // cambiada, se lee: el `git rebase --exec` que sólo nombra un comentario no corre (T-856), uno de verdad frena. Así el
+  // escenario sí ve lo que la prueba corre
+  const suite = path.join(e.copia, 'scripts', 'tests', 'public-ci.test.sh');
+  fs.appendFileSync(suite, '# cambiada, con un `git rebase --exec true` en el comentario\n');
+  assert.equal(e.freno('bash scripts/tests/public-ci.test.sh'), '', 'public-ci.test.sh cambiada sólo en un comentario pasa');
+  // (al principio: lo que va después de su `exit` final no corre)
+  fs.writeFileSync(suite, `git rebase --exec true\n${fs.readFileSync(suite, 'utf8')}`);
+  assert.match(e.freno('bash scripts/tests/public-ci.test.sh'), /⛔/, 'public-ci.test.sh cambiada con un rebase de verdad frena');
 });
 
 // T2 PruebaCambiada_Frena

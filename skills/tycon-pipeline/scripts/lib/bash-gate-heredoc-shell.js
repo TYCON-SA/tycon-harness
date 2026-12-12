@@ -398,4 +398,152 @@ function sinTextosQueSeBuscan(cmd, fuera) {
   }, String(cmd));
 }
 
-module.exports = { cuerposSinLeer, sinTextosQueSeBuscan };
+/**
+ * El texto de un guion de shell con los renglones enteros de comentario en blanco: lo que nombran (`` `…` ``, `$(…)`)
+ * no corre, y un apóstrofo suyo (`# it's`) no abre comillas que tapen lo que sigue. Sólo un renglón que empieza con `#` (tras espacios o tabuladores) donde el lector sabe que está
+ * en el nivel de arriba: fuera de comillas, de `$(…)`, `${…}`, `((…))`, `[[…]]`, del cuerpo de un heredoc y sin el
+ * renglón anterior continuado con `\`. Lo que no sabe leer deja el texto como está, y se lee entero como antes: `$'…'`,
+ * comillas invertidas que cruzan un renglón, un `case` adentro de `$(…)`, una marca de heredoc que no es una palabra
+ * simple, algo que no cierra.
+ */
+function sinComentariosDeGuion(texto) {
+  const s = String(texto);
+  if (!/^[ \t]*#/m.test(s)) return s;
+  const pila = ['arriba'];
+  const tope = () => pila[pila.length - 1];
+  const marcas = [];
+  let out = '';
+  let inicioDePalabra = true;
+  let continuado = false;
+  let conBarra = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    // la barra de escape vale sólo para el carácter que sigue
+    const conBarraAntes = conBarra;
+    conBarra = false;
+    const enCodigo = tope() === 'arriba' || tope() === 'sustitucion' || tope() === 'parentesis';
+    if (i === 0 || s[i - 1] === '\n') {
+      if (marcas.length) {
+        // el cuerpo de cada heredoc abierto en el renglón anterior, tal cual, hasta su marca
+        if (!enCodigo || continuado) return s;
+        for (const { marca, tabs, citada } of marcas.splice(0)) {
+          for (;;) {
+            if (i >= s.length) return s;
+            const fin = s.indexOf('\n', i);
+            const renglon = s.slice(i, fin < 0 ? s.length : fin);
+            // sin comillas en la marca, un `\` al final une el renglón con el que sigue (`a\` y `EOF` son `aEOF`)
+            if (!citada && /(?:^|[^\\])(?:\\\\)*\\$/.test(renglon)) return s;
+            out += renglon + (fin < 0 ? '' : '\n');
+            i = fin < 0 ? s.length : fin + 1;
+            if ((tabs ? renglon.replace(/^\t+/, '') : renglon) === marca) break;
+          }
+        }
+        i--;
+        continuado = false;
+        inicioDePalabra = true;
+        continue;
+      }
+      const m = /^[ \t]*#[^\n]*/.exec(s.slice(i, i + 64 * 1024));
+      if (m && !continuado && pila.length === 1) {
+        out += ' '.repeat(m[0].length);
+        i += m[0].length - 1;
+        continue;
+      }
+      continuado = false;
+    }
+    if (tope() === 'simples') { out += c; if (c === "'") pila.pop(); continue; }
+    if (c === '\\') {
+      // `\` y salto une los renglones: la palabra sigue como estaba antes de la barra
+      if (s[i + 1] === '\n') continuado = true;
+      else { inicioDePalabra = false; conBarra = true; }
+      out += c + (s[i + 1] || '');
+      i++;
+      continue;
+    }
+    if (tope() === 'invertidas') {
+      if (c === '\n') return s;
+      out += c;
+      if (c === '`') pila.pop();
+      continue;
+    }
+    const sig = s[i + 1];
+    // `$'…'` sin `\'` adentro termina en la misma comilla para bash, zsh y dash (que lo lee como `$` y `'…'`); con
+    // `\'`, no: no se sabe dónde termina. Entre comillas dobles es texto
+    // adentro de `"${…}"` cada shell lee distinto las comillas simples (`"${y%'…'}"`): no se sabe
+    if ((c === "'" || (c === '$' && sig === "'")) && tope() === 'parametro' && pila[pila.length - 2] === 'dobles') return s;
+    if (c === '$' && sig === "'" && tope() !== 'dobles') {
+      const cierre = s.indexOf("'", i + 2);
+      if (cierre < 0 || s.slice(i + 2, cierre + 1).includes("\\'")) return s;
+      out += s.slice(i, cierre + 1);
+      i = cierre;
+      inicioDePalabra = false;
+      continue;
+    }
+    if (c === '$' && sig === '(' && s[i + 2] === '(') { pila.push('cuenta'); out += '$(('; i += 2; inicioDePalabra = false; continue; }
+    if (c === '$' && sig === '(') { pila.push('sustitucion'); out += '$('; i++; inicioDePalabra = true; continue; }
+    if (c === '$' && sig === '{') { pila.push('parametro'); out += '${'; i++; inicioDePalabra = false; continue; }
+    if (c === '`') { pila.push('invertidas'); out += c; inicioDePalabra = false; continue; }
+    if (tope() === 'dobles') { out += c; if (c === '"') pila.pop(); continue; }
+    if (c === '"') { pila.push('dobles'); out += c; inicioDePalabra = false; continue; }
+    if (tope() === 'parametro') {
+      out += c;
+      if (c === "'") pila.push('simples');
+      else if (c === '}') pila.pop();
+      continue;
+    }
+    if (tope() === 'cuenta' || tope() === 'condicion') {
+      // lo que en una cuenta o en `[[…]]` no tiene un sentido solo (en dash `((…))` son dos subshells; `[[` puede ser un
+      // argumento): una comilla simple, un `<<`, un `#` que empieza palabra
+      if (c === "'" || (c === '<' && sig === '<') || (c === '#' && /[\s;&|(]/.test(s[i - 1] || ' '))) return s;
+      out += c;
+      if (tope() === 'cuenta' && c === '(') pila.push('cuenta');
+      else if (tope() === 'cuenta' && c === ')') {
+        pila.pop();
+        if (tope() !== 'cuenta') { if (sig !== ')') return s; out += ')'; i++; }
+      } else if (tope() === 'condicion' && c === ']' && sig === ']') { out += ']'; i++; pila.pop(); }
+      continue;
+    }
+    // en código: el de arriba o el de adentro de un `$(…)`
+    if (c === "'") { pila.push('simples'); out += c; inicioDePalabra = false; continue; }
+    if (inicioDePalabra && c === '(' && sig === '(') { pila.push('cuenta'); out += '(('; i++; continue; }
+    if (inicioDePalabra && c === '[' && sig === '[') { pila.push('condicion'); out += '[['; i++; continue; }
+    // un paréntesis de código (subshell, arreglo, `f()`) se cuenta para cerrar bien el `$(…)`; un `case` adentro, con
+    // sus patrones `a)` sin abrir, no se sabe contar
+    if ((tope() === 'sustitucion' || tope() === 'parentesis') && !/[\w.-]/.test(s[i - 1] || '') && /^case(?![\w.-])/.test(s.slice(i, i + 5))) return s;
+    // `@(…)`, `!(…)`, `*(…)`… de los comodines extendidos: lo de adentro no es código
+    if (c === '(' && /[?*+@!]/.test(s[i - 1] || '')) return s;
+    if (c === '(') { pila.push(inicioDePalabra ? 'parentesis' : 'sustitucion'); out += c; inicioDePalabra = true; continue; }
+    // después del `)` de un subshell empieza una palabra; después del de un `$(…)`, no
+    if ((tope() === 'sustitucion' || tope() === 'parentesis') && c === ')') { inicioDePalabra = pila.pop() === 'parentesis'; out += c; continue; }
+    if (c === '#') {
+      // un `#` es comentario sólo después de un blanco sin escapar (o al principio de un renglón no continuado); pegado a
+      // `;`, `&`, `|`, `(`, `)` o al principio de un renglón continuado, no se sabe
+      const antes = s[i - 1] || '\n';
+      const blanco = (antes === ' ' || antes === '\t') && !conBarraAntes;
+      if (!blanco && !(antes === '\n' && !continuado)) {
+        if (/[;&|()\n]/.test(antes)) return s;
+        out += c; inicioDePalabra = false; continue;
+      }
+      // un comentario en el medio del renglón: no se blanquea, pero tampoco se lee como código
+      const fin = s.indexOf('\n', i);
+      const hasta = fin < 0 ? s.length : fin;
+      out += s.slice(i, hasta);
+      i = hasta - 1;
+      continue;
+    }
+    if (c === '<' && sig === '<' && s[i + 2] !== '<' && s[i - 1] !== '<') {
+      const m = /^<<(-?)[ \t]*(?:'([^'\n]+)'|"([A-Za-z_]\w*)"|([A-Za-z_]\w*))(?=[ \t\n;&|)<>]|$)/.exec(s.slice(i, i + 256));
+      if (!m) return s;
+      marcas.push({ marca: m[2] || m[3] || m[4], tabs: m[1] === '-', citada: Boolean(m[2] || m[3]) });
+      out += m[0];
+      i += m[0].length - 1;
+      inicioDePalabra = false;
+      continue;
+    }
+    out += c;
+    inicioDePalabra = c === ' ' || c === '\t' || c === '\n' || c === ';' || c === '&' || c === '|' || c === '(' || c === ')';
+  }
+  return pila.length === 1 && !marcas.length ? out : s;
+}
+
+module.exports = { sinComentariosDeGuion, cuerposSinLeer, sinTextosQueSeBuscan };
