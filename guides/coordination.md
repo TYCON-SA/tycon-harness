@@ -285,8 +285,9 @@ archivo.
 
 El tope es `coordination.max_working`, de 1 a 20. El perfil del equipo da el número de la organización (en el sitio,
 pestaña Configuración, «Las sesiones de cada máquina»), y cada máquina puede cambiarlo para sí, porque cuánto
-aguanta depende de ella. Sin valor en ningún lado, el tope es 3. `coordination.js status` muestra quién trabaja, quién
-espera y por qué, y el tope con su origen.
+aguanta depende de ella. Sin valor en ningún lado, el tope sale de la memoria de la máquina: una sesión cada 5 GB, 3
+como mínimo (una de 16 GB queda en 3, como siempre) y 20 como máximo (T-978). `coordination.js status` muestra quién
+trabaja, quién espera y por qué, y el tope con su origen (`auto` cuando sale de la memoria).
 
 El tope también vale para una sesión que el agente abre por otro camino que `open` (`claude --bg`, `claude -p … &`): la
 frena antes del comando el freno de sesiones de fondo. Los dos cuentan y anotan una apertura por vez, bajo el mismo
@@ -420,8 +421,8 @@ nombran sus historias.
 
 ## Lo pesado, con turno: la suite completa y los pases adversariales
 
-En la máquina corre **un pase adversarial por vez**, y nunca al lado de una ejecución grande de pruebas (el portón
-completo, de 100 suites o más, o las portables). De ejecuciones grandes corren hasta **dos ejecuciones grandes** a la vez,
+En la máquina corren **varios pases adversariales a la vez, según su memoria** (abajo, «Varios pases a la vez: el pase
+extra»), y nunca al lado de una ejecución grande de pruebas (el portón completo, de 100 suites o más, o las portables). De ejecuciones grandes corren hasta **dos ejecuciones grandes** a la vez,
 la segunda sólo con memoria libre (abajo). Los cazadores y verificadores del pase corren sus sondas en la máquina, no en la
 nube: un pase y una suite grande juntos agotaron la memoria y Claude Code cerró sesiones. Los revisores, el banco y el
 examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la memoria de nadie:
@@ -451,7 +452,23 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   la vez suman hasta ~2,4 GB de pico, y desde la mitad libre la máquina queda cerca de 35 %, lejos del 28 % en que se
   cerraron sesiones. El corredor usa el `heavy-turn.js` del repo que prueba: una copia de antes de este cambio sigue
   pidiendo un solo turno.
-- **El pase no se lanza con la máquina ocupada.** Con otro pase en vuelo, con una ejecución grande en curso, o con un
+- **Varios pases a la vez: el pase extra (T-977, T-978).** El primer pase lleva el turno: la reserva (el modo ágil) o su
+  marcador (el pipeline). Los demás corren con el **pase extra** que da la coordinadora: `heavy-turn.js extra-pass --to
+  <sesión>`. Se da sólo con otro pase ya ocupando la máquina (si no, va la reserva de siempre), sin una ejecución grande
+  corriendo, con lugar debajo del tope de pases y con la memoria libre del sistema en el piso o arriba, **40 %** si nadie
+  lo cambia; sin poder medirla no se da. El tope sale de la memoria total, un pase cada 8 GB y al menos uno (una de 16 GB
+  corre dos; una de 264 GB, 33), salvo que la máquina o el perfil digan otro número. Al lanzarlo, el pase extra espera
+  sólo si la memoria libre bajó de **30 %**: el piso ya se miró al darlo, y la memoria se mueve entre el aviso y el
+  lanzamiento. owner-wait lo da solo a la primera de la fila que espera un pase, cuando hay lugar; el aviso de la
+  coordinadora dice si hay lugar y con qué comando darlo. Vale como una reserva (90 minutos, o 10 con sus sesiones
+  cerradas), se termina cuando su pase del pipeline anota el resultado y se suelta con `heavy-turn.js release
+  --extra-pass`. Para las ejecuciones grandes y el «arrancá» de las demás sesiones frena como una reserva: su pase puede
+  estar arrancando. `heavy-turn.js passes` dice cuántos pases ocupan la máquina, el tope, el piso y la memoria libre. Las
+  dos perillas, con el orden de siempre (variable › máquina › perfil): `coordination.max_passes` (de 1 a 200; sin valor,
+  por la memoria) y `coordination.pass_min_free_pct` (de 1 a 100; sin valor, 40), también en el sitio, pestaña
+  Configuración, «Las sesiones de cada máquina». La medida del costo de un pase (de dónde sale el divisor de 8 GB) está
+  pendiente: con la máquina tranquila, la memoria libre antes y durante un pase real, en las dos máquinas.
+- **El pase no se lanza con la máquina ocupada.** Con otro pase en vuelo (salvo con su pase extra), con una ejecución grande en curso, o con un
   portón acotado que no puede ir a su lado (de más de 40 suites, dos portones, o la memoria libre debajo del 40 %), el
   portón del pase (`pipeline.js deep-review-gate`) sale 3, y `pipeline.js next` pide esperar en vez de lanzar. La
   respuesta trae `other_in_flight` (historia, sesión y hora), `heavy_run` (sesión, cuántas suites y desde cuándo) o
@@ -482,9 +499,9 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   que lo pide recibe el «esperá» con el nombre de la reserva. Con una ejecución grande corriendo no reserva (sale 77 y dice
   quién la tiene). Con una reserva de otra sesión tampoco, vigente o vencida sin soltar: sale 77 y dice de quién es, para
   qué y hasta cuándo; se pisa sólo con `--replace`, y el mensaje dice a quién avisarle. El 8/12 la coordinadora reservó
-  encima de la reserva de otra sesión sin enterarse. La reserva es una sola, porque va un pase por vez. El segundo
-  lugar del turno, el que se da con memoria libre, es sólo para ejecuciones grandes de pruebas: no sirve para un segundo
-  pase ni para reservar dos veces.
+  encima de la reserva de otra sesión sin enterarse. La reserva es una sola: el segundo pase y los que siguen van con
+  el pase extra (arriba), no con otra reserva. El segundo lugar del turno, el que se da con memoria libre, es sólo para
+  ejecuciones grandes de pruebas: no sirve para un segundo pase ni para reservar dos veces.
   El 12/12 la coordinadora creyó que la memoria daba para reservar a dos sesiones (T-975). La del mismo dueño (y la propia de la coordinadora, sin `--to`) se
   cambia como siempre, y la de una sesión ya cerrada se reemplaza diciéndolo. Se suelta con `heavy-turn.js release --reserve`, vence a los 90 minutos (una tanda de revisores o un
   pase; las tres horas son las de una suite) y, si se cerraron la sesión que la puso y la sesión para la que es, a los 10.

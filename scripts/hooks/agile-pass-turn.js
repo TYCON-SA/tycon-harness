@@ -10,8 +10,9 @@
  * nada lo cuenta: con varios a la vez, la máquina se queda sin procesos y no arranca ningún comando. Cuenta como pase:
  *   - todo Workflow, sin mirar su nombre: es el abanico de agentes que llena la máquina;
  *   - un Agent cuya descripción o tipo de agente dice «adversarial» (los revisores chicos y las búsquedas no cuentan).
- * Tiene turno la sesión a la que la coordinadora se lo dio: su «arrancá» vigente (`heavy-turn.js grant --to <sesión>`) o
- * una reserva para ella (`heavy-turn.js reserve --for "<qué>" --to <sesión>`). No se mira nada sin una
+ * Tiene turno la sesión a la que la coordinadora se lo dio: su «arrancá» vigente (`heavy-turn.js grant --to <sesión>`),
+ * una reserva para ella (`heavy-turn.js reserve --for "<qué>" --to <sesión>`) o su pase extra, para correr al lado de
+ * otro pase (`heavy-turn.js extra-pass --to <sesión>`, T-977); con el extra y menos de 30 % de memoria libre, espera. No se mira nada sin una
  * coordinadora designada y viva, en la coordinadora misma, ni en una sesión con corrida del pipeline (su pase ya pasa por
  * su marcador). La coordinadora se reconoce igual que en `grant` y `reserve` (heavy-turn.js coordinator): si ella no
  * puede dar el turno (TYCON_SUITE_TURN=0, o el perfil sin el rol), no hay a quién mandar la sesión y el gancho calla.
@@ -102,7 +103,10 @@ function esPase(toolName, toolInput) {
 /**
  * La decisión, pura: `{ status, message }`. `status`: `fuera` (no se mira), `con-turno`, `aviso` o `freno`. `d` trae lo
  * que se lee de la máquina: `coordinadora()` (el id de la designada y viva, o null), `tieneCorrida(sid)`, `arranca()`
- * (el «arrancá» vigente, `{ to }`, o null), `reserva()` (`{ what, to, toSession }` vigente, o null), `corriendo()` (textos
+ * (el «arrancá» vigente, `{ to }`, o null), `reserva()` (`{ what, to, toSession }` vigente, o null), `extras()` (los pases
+ * extra vigentes, `[{ to, toSession }]`), `otrosPases(sid)` (si otro pase o reserva de pase ocupa la máquina),
+ * `memoria()` (`{ pct }`), `pisoDeEspera()` (el % debajo del cual el extra
+ * espera), `corriendo()` (textos
  * de las ejecuciones grandes), `propias(sid)` (las de esa sesión) y `pases()` (textos de los pases en vuelo de otras
  * sesiones).
  */
@@ -128,6 +132,27 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
       + (modo === 'block' ? '' : ' Hoy sólo se avisa.');
     return { status: modo === 'block' ? 'freno' : 'aviso', message };
   }
+  // el pase extra de la coordinadora para esta sesión (T-977): corre al lado de otro pase. El piso de memoria se miró al
+  // darlo; al lanzar espera sólo si bajó del de espera. Sin poder medirla, lanza
+  const extras = d.extras ? d.extras() : [];
+  if (extras.some((e) => HT.reserveRelation(e, sid) === 'for')) {
+    // el extra es para el pase: si el portón de esta sesión ya tomó el turno, el pase espera, como con la reserva
+    const suyas = d.propias(sid);
+    if (suyas.length) {
+      const message = `Lanzás ${que} con el pase extra de la coordinadora, pero ya corre ${suyas.join(' y ')}, de esta sesión: una ejecución grande no va al lado de un pase. Lanzalo cuando termine.`
+        + (modo === 'block' ? '' : ' Hoy sólo se avisa.');
+      return { status: modo === 'block' ? 'freno' : 'aviso', message };
+    }
+    // sin otro pase ni reserva de pase en la máquina, el extra no hace falta: lanza como primer pase, sin mirar la memoria
+    if (d.otrosPases && !d.otrosPases(sid)) return { status: 'con-turno', message: null };
+    let mem = null;
+    try { mem = d.memoria ? d.memoria() : null; } catch { mem = null; }
+    const piso = d.pisoDeEspera ? d.pisoDeEspera() : HT.PASS_WAIT_FREE_PCT;
+    if (!(mem && mem.pct != null && mem.pct < piso)) return { status: 'con-turno', message: null };
+    const message = `Tenés el pase extra de la coordinadora, pero la memoria libre está en ${mem.pct} %: con menos de ${piso} % el pase espera, para no dejar la máquina sin memoria. Lanzalo cuando suba (termina otro pase o se cierra algo), o avisale a la coordinadora.`
+      + (modo === 'block' ? '' : ' Hoy sólo se avisa.');
+    return { status: modo === 'block' ? 'freno' : 'aviso', message };
+  }
   // el turno que ya tiene esta sesión, tomado para otra cosa (su portón): lanzar el pase encima serían dos ejecuciones
   // grandes de una sesión
   if (propios.length) {
@@ -142,6 +167,7 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
     ...d.corriendo(),
     ...d.pases(),
     ...(r ? [`la reserva de la coordinadora para «${r.what}»${r.toSession ? ` de ${r.toSession}` : ''}`] : []),
+    ...extras.map((e) => `el pase extra de ${e.toSession || 'otra sesión'}`),
   ];
   // la sesión queda en la fila del turno (@T-580): cuando se libere, owner-wait se lo reserva y la coordinadora le avisa
   const enFila = Boolean(d.anotarEspera && d.anotarEspera(sid, toolName === 'Workflow' ? 'pase adversarial (Workflow)' : 'pase adversarial'));
@@ -172,6 +198,10 @@ function lectores(home, now) {
     tieneCorrida: (sid) => fs.existsSync(path.join(stateDir, 'active', `${String(sid).replace(/[/\\]/g, '_')}.json`)),
     arranca: () => turno().grant,
     reserva: () => turno().reserve,
+    extras: () => turno().extras,
+    memoria: () => HT.freeMemory(),
+    otrosPases: (sid) => [...HT.passesInUse({ home, now }).sids].some((k) => k !== sid),
+    pisoDeEspera: () => HT.passWaitFloor({ home }),
     corriendo: () => HT.holders({ home, now }).map((h) => HT.describe(h)),
     propias: (sid) => HT.holders({ home, now }).filter((h) => h.sid === sid).map((h) => HT.describe(h)),
     propios: (sid) => HT.holders({ home, now }).filter((h) => h.sid === sid).map((h) => ({ texto: HT.describe(h), what: h.what })),
