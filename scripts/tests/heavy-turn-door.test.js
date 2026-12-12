@@ -12,6 +12,7 @@
  *         lee la reserva, el «arrancá» o el pase por su lado, ni compara a mano para quién es la reserva.
  *   HTD2  lo que hace cada puerta no cambia: la misma reserva, vista por cada puerta y cada sesión, da lo de siempre.
  *   HTD3  la reserva de la coordinadora para lo suyo (sin --to): la frena a cualquier otra sesión, a ella no.
+ *   HTD4  heavy-turn.js y coordination.js exportan antes de correr su comando: se cargan uno al otro.
  * 🔴 Nada toca el HOME real: la máquina de juguete vive en una carpeta temporal.
  */
 const test = require('node:test');
@@ -58,9 +59,11 @@ function body(file, name) {
 }
 
 // lo que una puerta no lee por su lado: la reserva, el «arrancá» y el pase en vuelo
-const OWN_READS = /\b(reserveInForce|grantInForce|passHolder|heavyPassesInFlight)\(/;
-// ni decide a mano para quién es la reserva
-const HAND_OWNERSHIP = /\.to\s*===\s*sid|reserveOwner\(|\.to \|\| \w+\.sid\)/;
+const OWN_READS = /\b(reserveInForce|grantInForce|lastReserve|lastGrant|passHolder|heavyPassesInFlight)\(|readTurn\((reserveFile|grantFile)\(/;
+// ni decide a mano para quién es la reserva o el «arrancá»: comparar `.to` o armar el dueño con `.to || .sid`
+const HAND_OWNERSHIP = /\.to\b\s*[!=]==|[!=]==\s*[\w.]*\.to\b|\.to \|\| [\w.]*\.?sid\b|reserveOwner\([^)]*\)\s*[!=]==/;
+// las reglas mismas: el único lugar donde se compara `.to`
+const RULES = ['reserveRelation', 'grantRelation', 'reserveOwner'];
 
 test('HTD1 TurnDoor_OneReading — las puertas del turno leen con turnView y reparten la reserva con reserveRelation', () => {
   const doors = [
@@ -73,11 +76,20 @@ test('HTD1 TurnDoor_OneReading — las puertas del turno leen con turnView y rep
   ];
   const own = doors.filter(([f, n]) => OWN_READS.test(body(f, n)) || HAND_OWNERSHIP.test(body(f, n))).map(([f, n]) => `${path.basename(f)} ${n}`);
   assert.deepStrictEqual(own, [], `estas puertas leen el turno o reparten la reserva por su lado: ${own.join(' · ')}`);
+  // fuera de las reglas, ningún renglón de los tres archivos decide a mano de quién es la reserva o el «arrancá»: tampoco
+  // reserve, releaseReserve ni la fila y los avisos de la coordinadora
+  const hand = [];
+  for (const f of [HT_FILE, HOOK_FILE, COORD_FILE]) {
+    let src = fs.readFileSync(f, 'utf8');
+    // las reglas, fuera: su definición es el lugar de comparar `.to`
+    if (f === HT_FILE) for (const r of RULES) src = src.replace(new RegExp(`^(function ${r}\\(|const ${r} = )[\\s\\S]*?\\n(?=\\S)`, 'm'), '\n');
+    src.split('\n').forEach((line, i) => {
+      if (HAND_OWNERSHIP.test(line) && !/^\s*(\/\/|\*)/.test(line)) hand.push(`${path.basename(f)}: ${line.trim().slice(0, 80)}`);
+    });
+  }
+  assert.deepStrictEqual(hand, [], `estos renglones reparten la reserva o el «arrancá» a mano: ${hand.join(' · ')}`);
   assert.strictEqual(typeof HT.turnView, 'function', 'heavy-turn.js exporta turnView, la única lectura del turno');
   assert.strictEqual(typeof HT.reserveRelation, 'function', 'heavy-turn.js exporta reserveRelation, la única regla de para quién es la reserva');
-  // el estado de la coordinadora (lo que ocupa el turno para una sesión con prioridad) tampoco
-  const status = fs.readFileSync(COORD_FILE, 'utf8');
-  assert.doesNotMatch(status, /turnReserve\.to \|\| turnReserve\.sid\) !== sid/, 'coordination.js reparte la reserva a mano en ocupadoPara');
 });
 
 // cada puerta vista desde una sesión, sobre la misma máquina
@@ -122,6 +134,19 @@ test('HTD2 TurnDoor_SameAnswers — la reserva para el pase de Uma, vista por ca
   assert.deepStrictEqual(doors(m, COORD), { take: true, beside: true, besideOfReserve: true });
   assert.strictEqual(doors(m, COORD, { suites: 100 }).beside, false);
   assert.strictEqual(passHook(m, COORD), 'fuera');
+});
+
+test('HTD4 TurnDoor_ExportsBeforeCommand — heavy-turn.js y coordination.js exportan antes de correr su comando', () => {
+  // se cargan uno al otro: el que corre como programa con el comando antes de exportar le da al otro un módulo vacío, y
+  // la coordinadora en owner-wait no veía el pase en vuelo y daba el turno encima de él
+  for (const f of [HT_FILE, COORD_FILE]) {
+    const src = fs.readFileSync(f, 'utf8');
+    const exp = src.search(/^module\.exports = /m);
+    // el comando: la llamada a main con los argumentos (el control de la versión de Node del principio no es el comando)
+    const cmd = src.search(/main\(process\.argv\.slice\(2\)\)/);
+    assert.ok(exp >= 0 && cmd >= 0, `${path.basename(f)}: exportaciones y comando`);
+    assert.ok(exp < cmd, `${path.basename(f)} corre su comando antes de exportar`);
+  }
 });
 
 test('HTD3 TurnDoor_CoordinatorOwnReserve — la reserva de la coordinadora para lo suyo frena a las demás, a ella no', () => {

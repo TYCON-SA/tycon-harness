@@ -435,7 +435,7 @@ function lastGrant({ home = require('os').homedir(), now = Date.now() } = {}) {
 }
 function dropGrant(home, sid) {
   const g = readTurn(grantFile(home));
-  if (g && g.to === sid) { try { fs.unlinkSync(grantFile(home)); } catch { /* otro lo borró */ } }
+  if (grantRelation(g, sid) === 'for') { try { fs.unlinkSync(grantFile(home)); } catch { /* otro lo borró */ } }
 }
 
 // ¿Vive alguna sesión de la reserva? La que la puso o la sesión para la que es (`--to`): la de un pase vive con quien lo
@@ -494,6 +494,8 @@ function reserveRelation(r, sid) {
   if (r.sid === sid) return r.to ? 'setter' : 'own';
   return 'other';
 }
+/** ¿La reserva `r` es de `sid`: puesta para ella (`--to`) o puesta por ella para lo suyo? */
+const ownsReserve = (r, sid) => ['for', 'own'].includes(reserveRelation(r, sid));
 /** Para quién es el «arrancá» `g`, vista desde `sid`: `'for'` (es suyo), `'other'` o null (no hay). */
 const grantRelation = (g, sid) => (!g ? null : (sid && g.to === sid ? 'for' : 'other'));
 
@@ -634,7 +636,7 @@ function reserve({ home = require('os').homedir(), env = process.env, arnes, wha
   const owner = para ? para.sid : sid;
   // la de esta misma sesión (o la propia de la coordinadora, sin --to) la cambia ella; la de una sesión cerrada ya no
   // tiene a quién avisarle
-  const own = Boolean(prev && (reserveOwner(prev) === owner || (!prev.to && prev.sid === sid)));
+  const own = Boolean(prev && (ownsReserve(prev, owner) || reserveRelation(prev, sid) === 'own'));
   const gone = Boolean(prev && !own && !sessionAlive(home, reserveOwner(prev)));
   const foreign = prev && !own ? prev : null;
   if (foreign && !gone && !replace) {
@@ -648,7 +650,7 @@ function reserve({ home = require('os').homedir(), env = process.env, arnes, wha
   if (para) dropWait(home, para.sid);
   const replaced = foreign
     ? `; reemplaza la de «${oneLine(foreign.what)}» de ${reserveWho(home, foreign)}${gone ? ', cuya sesión ya se cerró' : ': avisale que ya no tiene el turno'}`
-    : prev && reserveOwner(prev) !== owner ? `; reemplaza tu reserva para «${oneLine(prev.what)}»` : '';
+    : prev && !ownsReserve(prev, owner) ? `; reemplaza tu reserva para «${oneLine(prev.what)}»` : '';
   return { ok: true, code: 0, message: `turno reservado para «${oneLine(what)}»${para ? ` de ${sessionName(home, para.sid)}` : ''} hasta release --reserve, o ${RESERVE_MS / 60000} min${replaced}${pg.problem ? ` (no pude mirar la prioridad de la fila: ${pg.problem})` : ''}` };
 }
 
@@ -657,7 +659,7 @@ function releaseReserve({ home = require('os').homedir(), env = process.env, arn
   const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
   const r = readTurn(reserveFile(home));
   if (!r) return false;
-  if (r.sid !== sid && !(r.to && r.to === sid) && coordinatorSession({ home, env, arnes, sid }).why) return false;
+  if (reserveRelation(r, sid) === 'other' && coordinatorSession({ home, env, arnes, sid }).why) return false;
   try { fs.unlinkSync(reserveFile(home)); return true; } catch { return false; }
 }
 
@@ -1082,6 +1084,6 @@ function main(argv) {
 
 // las exportaciones van antes del comando: `grant` y `reserve` piden la fila a coordination.js, que carga este módulo de
 // vuelta; con el comando primero, recibiría un módulo vacío y la prioridad no frenaría desde la consola
-module.exports = { turnView, reserveRelation, grantRelation, take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, lastGrant, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, lastGrant, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
