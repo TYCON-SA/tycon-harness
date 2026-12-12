@@ -412,6 +412,13 @@ function salidaAOtroPrograma(cmd) {
   return unido !== cmd && salidaAOtroProgramaEnElTexto(unido);
 }
 
+/** ¿El carácter de la posición `k` va escapado? (una cantidad impar de `\\` delante) */
+function escapadoEn(texto, k) {
+  let b = 0;
+  while (k - 1 - b >= 0 && texto[k - 1 - b] === '\\') b += 1;
+  return b % 2 === 1;
+}
+
 /**
  * ¿Alguna tubería (`|` o `|&`) lleva a un `((`, con blancos, `\\` de fin de renglón o comentarios en el medio? Un `||` no
  * es una tubería, salvo que su primer `|` vaya escapado (`a\\||((…`); un `|` va escapado con una cantidad impar de `\\`
@@ -438,7 +445,7 @@ function tuberiaACuenta(cmd) {
     for (const v of vistas) hasta[v] = fin;
     return fin;
   };
-  const escapado = (k) => { let b = 0; while (k - 1 - b >= 0 && cmd[k - 1 - b] === '\\') b += 1; return b % 2 === 1; };
+  const escapado = (k) => escapadoEn(cmd, k);
   for (let i = 0; i < n; i += 1) {
     if (cmd[i] !== '|' || escapado(i) || cmd[i + 1] === '|') continue;
     if (i > 0 && cmd[i - 1] === '|' && !escapado(i - 1)) continue;   // la segunda mitad de un `||`
@@ -464,9 +471,10 @@ function salidaAOtroProgramaEnElTexto(cmd) {
   // de Fable de T-990). Entre la tubería y el `((` puede haber blancos, una `\` al final del renglón o un comentario
   // (pase adversarial de T-990); un `||` no es una tubería, salvo que su primer `|` vaya escapado (`a\||((…`)
   if (tuberiaACuenta(cmd)) return true;
-  // un blanco escapado delante de un `#` (`: a\ #; … | bash`): el `#` no abre un comentario, y el lector común lo toma
-  // por uno y no ve lo que sigue en el renglón. Hasta que el lector lo lea bien, frena (revisión de Fable de T-990)
-  if (/\\[ \t]#/.test(cmd)) return true;
+  // un blanco o un operador escapado delante de un `#` (`: a\ #; … | bash`, `a\;#`): el `#` no abre un comentario, y el
+  // lector común lo toma por uno y no ve lo que sigue en el renglón. Hasta que el lector lo lea bien, frena (revisión y
+  // novena mirada de Fable de T-990)
+  if (/\\[\s;&|()]#/.test(cmd)) return true;
   // un `<<` que una lectura toma por heredoc y la otra no (`: '<<EOF'`, `x=$((1<<EOF))`): los renglones de abajo pueden
   // ser comandos o cuerpo. Se juzgan siempre las dos lecturas: que terminen en el mismo lugar no dice que lean lo mismo
   // (una `\` al final del renglón del `<<`; revisión de Fable de U1c)
@@ -496,7 +504,8 @@ function salidaAOtroProgramaCon(cmd) {
     const alFinal = /\|&?[ \t]*(?:#[^\n]*)?\n/g;
     for (let m = alFinal.exec(sinCuerpos); m; m = alFinal.exec(sinCuerpos)) {
       const k = m.index;
-      if (fuera(k) && !fuera.esComentario(k) && sinCuerpos[k - 1] !== '|' && sinCuerpos[k + 1] !== '|') return true;
+      const otraMitad = sinCuerpos[k - 1] === '|' && !escapadoEn(sinCuerpos, k - 1);   // la segunda mitad de un `||`
+      if (fuera(k) && !fuera.esComentario(k) && !otraMitad && sinCuerpos[k + 1] !== '|') return true;
     }
   } catch (_) { return true; }
   // un comando que no se pudo partir o que va más hondo de lo que el lector sigue: puede tener tuberías que no se vieron
