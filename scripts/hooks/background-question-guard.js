@@ -460,7 +460,7 @@ function decidirBash(d, { home, env }) {
   if (!sid || !/^[\w-]+$/.test(String(sid)) || !esDeFondo({ home, sid, env })) return null;
   let forma = null;
   try { forma = require('../lib/bg-permission-shapes.js').formaQuePidePermiso(cmd); } catch (e) {
-    logError(home, `no cargué lib/bg-permission-shapes.js (${(e && e.message) || e}): el comando pasó sin mirarlo`);
+    logError(home, `no pude mirar el comando con lib/bg-permission-shapes.js (${(e && e.message) || e}): pasó sin mirarlo`);
     return null;
   }
   if (!forma) return null;

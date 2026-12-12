@@ -1,6 +1,7 @@
 'use strict';
 /**
  * fake-home.js — la carpeta personal de juguete de las suites de Node (el par de scripts/tests/lib/fake-home.sh).
+ * casa-de-prueba: es una de las piezas de la casa de prueba (scripts/lib/test-house-rule.js); cambia HOME a propósito.
  *
  * En Windows `os.homedir()` lee `USERPROFILE`, no `HOME`: una prueba que cambia sólo `HOME` deja que el guion que
  * lanza escriba el marcador y los registros en la carpeta personal REAL de quien corre la suite. Las dos variables

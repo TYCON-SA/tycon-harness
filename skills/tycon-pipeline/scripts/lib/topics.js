@@ -538,9 +538,9 @@ function detect({ files = [], lines = [], roots, catalog: cat, params = {} } = {
   return { hits, avisos };
 }
 
-/** El nombre de un repo como se compara: sin mayúsculas y con los acentos en una sola forma. */
+/** El nombre de un repo como se compara (sin mayúsculas y con los acentos en una sola forma): el del resolvedor de rutas. */
 function mismoRepo(nombre) {
-  return String(nombre).normalize('NFC').toLowerCase();
+  return require('./path-resolver.js').nameKey(nombre);
 }
 
 /** Un cambio de un repo contra `base`, para `detect`: los archivos tocados, sus renglones `+` y `-`, y los nuevos sin seguir. */
