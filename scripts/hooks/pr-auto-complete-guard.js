@@ -363,18 +363,83 @@ let huboEscape = false;   // ¿ya se anotó el escape de este comando?
 let huboJuicio = false;
 const problemas = [];
 const problemasGh = [];
-// El comando y cada orden que corre adentro (una sustitución, un `bash -c` o un `eval`, un shell por tubería o heredoc,
-// un xargs, un find -exec): el pedido de adentro se juzga igual que uno suelto. Las lee la misma lectura que el freno de
-// escrituras, que no se corre al cargarla; sin la palabra de un pedido no se carga, y si no carga queda sólo el comando.
-function ordenesDe(texto, cwd) {
-  if (!/\b(create|update|merge)\b/.test(String(texto || ''))) return [texto];
+/**
+ * Las órdenes que da el lector común (`leerComando`), como texto para el lector de la plataforma: `[{ texto, carpeta }]`.
+ * · La que corre directo va como está escrita (palabras crudas, con comillas y variables, y las asignaciones de
+ *   delante): el lector de la plataforma sabe qué es literal y ve el prefijo TYCON_PR_BY_HAND=1.
+ * · La que corre adentro de otra (`bash -c`, `eval`, un heredoc o una tubería a un shell, lo escrito y corrido) va con
+ *   lo que el lector resolvió (las variables y los `$1` que se saben; lo que no, como una variable), con las
+ *   asignaciones que lleva pegadas.
+ * · La que corre detrás de otro programa (`xargs`, `find -exec`, `sudo`, `env -S "…"`) va desde su programa, sin las
+ *   asignaciones de afuera: el prefijo va pegado a la orden que se juzga.
+ * Lo que corre por `ssh`, `watch`, `trap` o `flock -c` adentro de un texto también se suma (antes no se seguía); con el
+ * programa a la vista, alcanza con el comando escrito. Un mismo texto en la misma carpeta va una vez.
+ */
+function ordenesDeLaLectura(lectura) {
+  const simple = /^[\w@%+=:,./-]+$/;
+  const citar = (p) => (p === null || p === undefined ? '"$NO_SE_LEE"' : simple.test(p) ? p : `'${String(p).replace(/'/g, "'\\''")}'`);
+  // una palabra escrita sin sus comillas ni sus barras (`"env"`, `\env` y `env` son el mismo programa)
+  const sinComillas = (w) => String(w).replace(/["'\\]/g, '');
+  const out = new Map();
+  let afuera = [];   // las palabras escritas del último comando que corre directo
+  for (const c of lectura.comandos) {
+    if (!Array.isArray(c.palabras) || !c.palabras.length) continue;
+    const crudas = Array.isArray(c.crudas) ? c.crudas : [];
+    if (c.via === 'directo' || c.via === 'sustitucion') afuera = crudas;
+    // sus palabras son las escritas si la primera escrita es el programa (o una variable que lo arma): una variable sin
+    // comillas puede dar varias palabras (`$F`). Detrás de `xargs`, `find -exec`, `sudo` o `env -S` la primera es otra
+    const pegada = crudas.length > 0 && (sinComillas(crudas[0]) === c.palabras[0] || /\$/.test(crudas[0]));
+    // dónde está escrito el programa entre las palabras, seguido de lo mismo que corre (`sudo prog sub`; no el `prog` de
+    // `env -u prog -S "prog …"`), o -1 si va adentro de un texto
+    const k = pegada ? 0 : crudas.findIndex((w, i) => sinComillas(w) === c.palabras[0]
+      && (c.palabras.length < 2 || (c.via === 'xargs' && i + 1 === crudas.length)
+        || (i + 1 < crudas.length && (sinComillas(crudas[i + 1]) === c.palabras[1] || /\$/.test(crudas[i + 1])))));
+    // con el programa a la vista detrás de un envoltorio (`command prog`, `sudo prog`, `watch prog`, `ssh h prog`), el comando
+    // escrito ya lo dice, con su prefijo: no se suma otra orden. Detrás de `xargs` o `find -exec` sí, como hoy
+    if (!pegada && k >= 0 && c.via === 'directo') continue;
+    if (['watch', 'ssh', 'trap'].includes(c.via) && afuera.includes(c.palabras[0])) continue;
+    // un envoltorio que corre un texto (`flock l -c '…'`) el lector lo lee como `sh -c '…'`: lo de adentro llega aparte
+    if (!pegada && c.via === 'directo' && /^(sh|bash|zsh|dash)$/.test(String(c.palabras[0])) && c.palabras[1] === '-c') continue;
+    // lo que `xargs` le pasa al programa es su entrada, no una orden: va sólo lo escrito
+    let palabras = c.palabras;
+    if (c.via === 'xargs' && k >= 0) palabras = c.palabras.slice(0, Math.max(1, crudas.length - k));
+    const asignaciones = pegada ? (c.asignaciones || []).map((a) => `${a.nombre}=${a.valor}`) : [];
+    const texto = [...asignaciones, ...(pegada && c.via === 'directo' ? crudas : palabras.map(citar))].join(' ');
+    const clave = JSON.stringify([texto, c.carpeta]);
+    if (!out.has(clave)) out.set(clave, { texto, carpeta: c.carpeta || null });
+  }
+  return [...out.values()];
+}
+/**
+ * Lo que lee el lector de hoy (`comandosPorOtroPrograma` y `comandosAnidados`, del freno de escrituras), sumado a lo
+ * del lector común: es la red mientras el común no lea todas las formas que el de hoy sí lee. Un texto con una variable
+ * que no se sabe (`bash -c "… $T"`, `bash <<< "… $T"`, `C="…"; eval "$C"`), una palabra antes del `-c`
+ * (`bash -O extglob -c '…'`), `bash /dev/stdin`, y shells o lanzadores que el común no sigue (`ash`, `mksh`,
+ * `toybox sh`, `script … bash -c`). Con las dos lecturas el freno no deja pasar nada que hoy frena. Se va con T-998.
+ */
+function ordenesComoHoy(texto, cwd) {
   try {
     const g = require('../../skills/tycon-pipeline/scripts/on-bash-write-gate.js');
-    const textos = [texto, ...g.comandosPorOtroPrograma(texto, cwd || process.cwd())];
-    return [...new Set([texto, ...textos.flatMap((t) => g.comandosAnidados(t))])];
-  } catch { return [texto]; }
+    const textos = [texto, ...g.comandosPorOtroPrograma(texto, cwd)];
+    return [...new Set(textos.flatMap((t) => g.comandosAnidados(t)))].filter((t) => t !== texto);
+  } catch { return []; }
 }
-const tramos = ordenesDe(cmd, carpeta).flatMap((t) => az.segmentos(t));
+// El comando y cada orden que corre adentro (una sustitución, un `bash -c` o un `eval`, un shell por tubería o heredoc,
+// un xargs, un find -exec, lo escrito a un archivo y corrido): el pedido de adentro se juzga igual que uno suelto. Las
+// dice el lector común de comandos (`leerComando`, scripts/lib/shell-parse.js), como las arma `ordenesDeLaLectura`; las
+// opciones de cada una las sigue leyendo el lector de su plataforma. El comando escrito se lee entero, como
+// siempre. Sin la palabra de un pedido no se mira adentro; si el lector no carga, queda sólo el comando.
+function ordenesDe(texto, cwd) {
+  if (!/\b(create|update|merge)\b/.test(String(texto || ''))) return [texto];
+  let lectura;
+  const comoHoy = ordenesComoHoy(texto, cwd || process.cwd());
+  // si el lector común se rompe, queda lo que lee el de hoy: el freno no afloja
+  try { lectura = require('../lib/shell-parse.js').leerComando(texto, { cwd: cwd || process.cwd() }); } catch { return [...new Set([texto, ...comoHoy])]; }
+  return [...new Set([texto, ...ordenesDeLaLectura(lectura).map((o) => o.texto), ...comoHoy])];
+}
+// el mismo tramo puede salir del comando escrito y de la lectura: se juzga una vez
+const tramos = [];
+{ const vistos = new Set(); for (const seg of ordenesDe(cmd, carpeta).flatMap((t) => az.segmentos(t))) { const k = JSON.stringify(seg); if (!vistos.has(k)) { vistos.add(k); tramos.push(seg); } } }
 for (const seg of tramos) {
   if (az.pideAyuda(seg)) continue;
 

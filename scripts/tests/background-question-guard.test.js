@@ -152,14 +152,15 @@ test('T27 BgGuard_SoloClickDeLaPropiaSesion_Pasa — el cuadro de nombrar la coo
   assert.doesNotMatch(r.texto, /terminal/);
 });
 
-// T-807 (criterio del dueño, 11/12): la sesión que abrió el dueño (no es de fondo) pregunta en su pestaña; sólo con la
-// marca de ausente va a la coordinadora. Las de fondo van a ella, las haya abierto o no (T-463: nadie mira su pestaña)
+// T-807 (criterio del dueño, 11/12 y 12/12): la sesión que abrió el dueño pregunta en su pestaña, sea de fondo o no; sólo
+// con la marca de ausente va a la coordinadora. Las de fondo que abrió la coordinadora van a ella (T-463: nadie mira su pestaña)
 test('T4 InteractivaEnSuPestana_DeFondoALaCoordinadora @story-8.211 @ac-4 @T-463 @fix-T-807', (t) => {
   const toy = maquina(t);
   sesion(toy, 'ses-interactiva', { nombre: 'Acme1', kind: 'interactive', startedAt: AT + 7000 });
   assert.strictEqual(decidir(toy, evento('ses-interactiva')), null, 'una pestaña del dueño pregunta en su pestaña');
   sesion(toy, 'ses-a-mano', { nombre: 'Acme2', kind: 'bg', startedAt: AT + 7000 });
-  assert.strictEqual(decidir(toy, evento('ses-a-mano')).decision, 'deny', 'una de fondo abierta a mano');
+  assert.strictEqual(decidir(toy, evento('ses-a-mano')), null, 'una de fondo que abrió el dueño pregunta en su pestaña (T-807)');
+  assert.strictEqual(decidir(toy, evento(LANZADA)).decision, 'deny', 'la de fondo que abrió la coordinadora va a ella');
   assert.strictEqual(decidir(toy, evento(COORD)), null, 'la coordinadora pregunta en su pestaña');
   // con la marca de ausente, la del dueño también va a la coordinadora (que le avisa), y el texto dice por qué
   const OA = require('../lib/owner-away.js');
@@ -231,19 +232,80 @@ test('T5 SinCoordinadoraViva_Pasa @story-8.211 @ac-5', (t) => {
   assert.strictEqual(decidir(ella, evento(LANZADA)), null, 'la que pregunta es la coordinadora');
 });
 
-test('T6 RenglonDeOtraSesion_TambienVaALaCoordinadora @story-8.211 @ac-6 @T-463', (t) => {
+test('T6 SinRenglonDeLaCoordinadora_PreguntaEnSuPestana @story-8.211 @ac-6 @T-807', (t) => {
+  // T-807: una de fondo sin su renglón en el registro de las lanzadas no la abrió la coordinadora: pregunta en su pestaña
   const otra = maquina(t, { conRenglon: false });
   lanzadas(otra, [{ name: 'Acme1', cwd: path.join(otra.raiz, 'otra-carpeta'), at: AT, por: COORD }]);
-  // T-463: la haya abierto la coordinadora o no, la pregunta va a ella
-  assert.strictEqual(decidir(otra, evento(LANZADA)).decision, 'deny', 'mismo nombre, otra carpeta');
+  assert.strictEqual(decidir(otra, evento(LANZADA)), null, 'mismo nombre, otra carpeta');
   const vieja = maquina(t, { startedAt: AT + 2 * 3600000 });
-  assert.strictEqual(decidir(vieja, evento(LANZADA)).decision, 'deny', 'mismo nombre y carpeta, arrancada dos horas después');
+  assert.strictEqual(decidir(vieja, evento(LANZADA)), null, 'mismo nombre y carpeta, arrancada dos horas después y sin trabajo que la ate');
   // un nombre de más de 40 letras: el archivo de sesión llega recortado, y el renglón se compara recortado igual
   const largo = 'Acme'.repeat(13);
   const larga = maquina(t, { conRenglon: false });
   sesion(larga, LANZADA, { nombre: largo, kind: 'bg', startedAt: AT + 7000 });
   lanzadas(larga, [{ name: largo, cwd: larga.carpeta, at: AT, por: COORD }]);
   assert.strictEqual(decidir(larga, evento(LANZADA)).decision, 'deny', 'un nombre largo se reconoce');
+});
+
+/** El archivo del trabajo de fondo como lo escribe Claude Code: `jobs/<jobId>/state.json`, con la hora en que se creó. */
+function trabajo(toy, jobId, creado) {
+  fs.mkdirSync(path.join(toy.casa, '.claude', 'jobs', jobId), { recursive: true });
+  fs.writeFileSync(path.join(toy.casa, '.claude', 'jobs', jobId, 'state.json'), JSON.stringify({ sessionId: LANZADA, createdAt: new Date(creado).toISOString() }));
+}
+
+test('T39 DeFondoQueRelanzoClaudeCode_SigueSiendoDeLaCoordinadora @T-807', (t) => {
+  // Claude Code relanza un trabajo de fondo con otro proceso: el archivo de sesión arranca horas después de `open`, pero el
+  // trabajo conserva la hora en que se creó. Sin este respaldo, la sesión que abrió la coordinadora le preguntaría en una
+  // pestaña que nadie mira (T-463)
+  // 🔴 mutación: comparar sólo la hora del archivo de sesión (la relanzada pregunta en su pestaña)
+  const relanzada = maquina(t, { startedAt: AT + 3 * 3600000 });
+  sesion(relanzada, LANZADA, { nombre: 'Acme1', kind: 'bg', startedAt: AT + 3 * 3600000, jobId: 'acme1job' });
+  trabajo(relanzada, 'acme1job', AT + 4000);
+  assert.strictEqual(decidir(relanzada, evento(LANZADA)).decision, 'deny', 'el trabajo se creó con `open`: va a la coordinadora');
+  // un trabajo creado a mano, horas después de un `open` con el mismo nombre y carpeta, no es de ella
+  const aMano = maquina(t, { startedAt: AT + 3 * 3600000 });
+  sesion(aMano, LANZADA, { nombre: 'Acme1', kind: 'bg', startedAt: AT + 3 * 3600000, jobId: 'acme1job' });
+  trabajo(aMano, 'acme1job', AT + 3 * 3600000 - 2000);
+  assert.strictEqual(decidir(aMano, evento(LANZADA)), null, 'creado a mano: en su pestaña');
+  // un id de trabajo que no es un nombre de carpeta no se sigue
+  const raro = maquina(t, { startedAt: AT + 3 * 3600000 });
+  sesion(raro, LANZADA, { nombre: 'Acme1', kind: 'bg', startedAt: AT + 3 * 3600000, jobId: '../../x' });
+  assert.strictEqual(decidir(raro, evento(LANZADA)), null);
+  // el renglón de una relanzada no se borra al día: sigue viva y atada a él
+  const vieja = maquina(t, { startedAt: AT + 30 * 3600000 });
+  sesion(vieja, LANZADA, { nombre: 'Acme1', kind: 'bg', startedAt: AT + 30 * 3600000, jobId: 'acme1job' });
+  trabajo(vieja, 'acme1job', AT + 4000);
+  C.pruneLaunched({ home: vieja.casa, now: AT + 31 * 3600000 });
+  assert.strictEqual(C.readLaunched(vieja.casa).length, 1, 'el renglón sigue');
+  // la que relanzó la coordinadora (`relaunch --id`): su renglón es de la hora del relanzamiento, su trabajo de la del primer
+  // `open`; si Claude Code la vuelve a levantar, la reconoce el id del trabajo que anotó `relaunch`
+  // 🔴 mutación: no comparar el id del trabajo (ninguna de las dos horas cae en la ventana)
+  const relanzadaPorElla = maquina(t, { startedAt: AT + 5 * 3600000, conRenglon: false });
+  sesion(relanzadaPorElla, LANZADA, { nombre: 'Acme1', kind: 'bg', startedAt: AT + 5 * 3600000, jobId: 'acme1job' });
+  trabajo(relanzadaPorElla, 'acme1job', AT - 10 * 3600000);
+  lanzadas(relanzadaPorElla, [{ name: 'Acme1', cwd: relanzadaPorElla.carpeta, at: AT, por: COORD, job: 'acme1job' }]);
+  assert.strictEqual(decidir(relanzadaPorElla, evento(LANZADA)).decision, 'deny', 'relanzada por la coordinadora: va a ella');
+  // el archivo del trabajo está y no se lee: ante la duda, va a la coordinadora, y queda anotado
+  const ilegible = maquina(t, { startedAt: AT + 3 * 3600000 });
+  sesion(ilegible, LANZADA, { nombre: 'Acme1', kind: 'bg', startedAt: AT + 3 * 3600000, jobId: 'acme1job' });
+  trabajo(ilegible, 'acme1job', AT + 4000);
+  fs.writeFileSync(path.join(ilegible.casa, '.claude', 'jobs', 'acme1job', 'state.json'), '{ a medio escribir');
+  const r = decidir(ilegible, evento(LANZADA));
+  assert.strictEqual(r.decision, 'deny', 'trabajo ilegible: a la coordinadora');
+  assert.match(r.reason, /No pude leer qué sesiones abrió la coordinadora/);
+  assert.match(fs.readFileSync(path.join(stateDir(ilegible.casa), 'hook-errors.log'), 'utf8'), /no pude leer el archivo del trabajo acme1job/);
+  // y la poda no borra su renglón viejo mientras el archivo no se lee
+  C.pruneLaunched({ home: ilegible.casa, now: AT + 31 * 3600000 });
+  assert.strictEqual(C.readLaunched(ilegible.casa).length, 1, 'ante la duda, el renglón sigue');
+});
+
+test('T40 Relaunch_AnotaElIdDelTrabajo @T-807', (t) => {
+  const toy = casaNueva(t);
+  C.noteLaunched({ home: toy.casa, now: AT, name: 'Acme1', cwd: toy.carpeta, por: COORD, job: 'acme1job' });
+  C.noteLaunched({ home: toy.casa, now: AT, name: 'Acme2', cwd: toy.carpeta, por: COORD });
+  const [a, b] = C.readLaunched(toy.casa);
+  assert.strictEqual(a.job, 'acme1job');
+  assert.ok(!('job' in b), 'sin id, el renglón queda como antes');
 });
 
 test('T7 SinDato_DeFondoFrenaYLaDelDuenoPregunta @story-8.211 @ac-7 @T-463 @fix-T-807', (t) => {

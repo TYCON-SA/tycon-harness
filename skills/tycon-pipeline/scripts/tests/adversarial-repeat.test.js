@@ -21,9 +21,23 @@ const { spawnSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const VERDICT = path.join(SCRIPTS, 'lib', 'adversarial-verdict.js');
-const { juntarRepeticion, LENTES_DEL_PASE } = require(VERDICT);
+const { juntarRepeticion, LENTES_DEL_PASE, anotarEscrito, horaDeEscrito } = require(VERDICT);
 
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
+/** `juntar` por la línea de comandos lee lo que anotó el arnés al lanzar: con una casa de prueba, nunca la real. */
+function entornoDePrueba() {
+  const home = tmp('adv-repeat-home-');
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 's-adv-repeat', TYCON_HOME: '' };
+  for (const k of ['NODE_TEST_CONTEXT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'TYCON_STATE_DIR']) delete env[k];
+  return env;
+}
+/** La carpeta del estado que ve un proceso con ese entorno: se le pregunta a él, no se arma con el entorno de la prueba. */
+function estadoDe(env) {
+  const r = spawnSync(process.execPath, ['-e', "process.stdout.write(require(process.argv[1]).stateDir(require('os').homedir()))", path.join(SCRIPTS, 'lib', 'state-dir.js')], { encoding: 'utf8', env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.stdout.startsWith(env.HOME), `el estado de la prueba queda en su casa: ${r.stdout}`);
+  return r.stdout;
+}
 const SELLOS = { '/r': 'a'.repeat(40) };
 const BASE = { repo: '/r', base: 'b'.repeat(40) };
 
@@ -34,6 +48,8 @@ function corrida(lentes) {
     const d = path.join(run, 'step-05b-probes', `caza-${k}`);
     fs.mkdirSync(d, { recursive: true });
     fs.writeFileSync(path.join(d, 'COMO-SE-CORRIO.txt'), `node probe.js desde el laboratorio de ${k}: corrió el caso límite y dio lo esperado, sin diferencias\n`);
+    // la sonda que corrió el cazador: una lente limpia no cuenta con la nota sola
+    fs.writeFileSync(path.join(d, 'probe.js.txt'), 'assert.deepEqual(recorrer([]), []) // la sonda\n');
   }
   return run;
 }
@@ -103,13 +119,13 @@ test('T5 Cli_Juntar — escribe el resultado y sale 0; con otro sello sale 2 sin
   fs.writeFileSync(rep, JSON.stringify({ lentes: [medida(run, k)], solo_lentes: [k], sellos: SELLOS, base_del_pase: BASE }));
   // la repetición escribió su prueba después del resultado del pase
   const despues = new Date(fs.statSync(previo).mtimeMs + 1000);
-  fs.utimesSync(path.join(run, 'step-05b-probes', `caza-${k}`, 'COMO-SE-CORRIO.txt'), despues, despues);
-  const r = spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run });
+  for (const f of ['COMO-SE-CORRIO.txt', 'probe.js.txt']) fs.utimesSync(path.join(run, 'step-05b-probes', `caza-${k}`, f), despues, despues);
+  const r = spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run, env: entornoDePrueba() });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(JSON.parse(fs.readFileSync(previo, 'utf8')).medido, true);
   fs.writeFileSync(rep, JSON.stringify({ lentes: [medida(run, k)], solo_lentes: [k], sellos: { '/r': 'e'.repeat(40) }, base_del_pase: BASE }));
   const antes = fs.readFileSync(previo, 'utf8');
-  const mal = spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run });
+  const mal = spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run, env: entornoDePrueba() });
   assert.equal(mal.status, 2);
   assert.equal(fs.readFileSync(previo, 'utf8'), antes);
 });
@@ -120,7 +136,7 @@ test('T6 Guion_CorreSoloLasLentesPedidas — un solo pedido de cazador, y el res
   const dir = tmp('adv-repeat-ag-');
   const args = path.join(dir, 'args.json');
   fs.writeFileSync(args, JSON.stringify({ repo: '/tmp/x', base: 'abcdef1234567', files: ['a.js'], storyPath: '/tmp/s.md', runDir: path.join(dir, 'run'), solo_lentes: ['determinism-ordering'] }));
-  const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'workflow-lite.js'), path.join(SCRIPTS, 'adversarial-verify.workflow.js'), '--args-file', args, '--agents-dir', path.join(dir, 'ag'), '--out', path.join(dir, 'out.json')], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'workflow-lite.js'), path.join(SCRIPTS, 'adversarial-verify.workflow.js'), '--args-file', args, '--agents-dir', path.join(dir, 'ag'), '--out', path.join(dir, 'out.json')], { encoding: 'utf8', env: entornoDePrueba() });
   const pedidos = fs.readdirSync(path.join(dir, 'ag')).filter((f) => f.endsWith('.prompt.txt'));
   assert.deepEqual(pedidos.map((f) => f.replace(/-[0-9a-f]+\.prompt\.txt$/, '')), ['hunt_determinism-ordering'], r.stderr);
 });
@@ -143,7 +159,7 @@ test('T7 Juntar_LaRepetidaNoValeConLaPruebaDelPrimerIntento — la prueba vieja 
   assert.deepEqual(vieja.obj.lentes_sin_medir, [k]);
   assert.match(vieja.obj.lentes.find((l) => l.lens === k).motivo, /primer intento/);
   // la repetición escribe su prueba: ahora vale
-  fs.utimesSync(caza, new Date(escrito + 1000), new Date(escrito + 1000));
+  for (const f of [caza, path.join(path.dirname(caza), 'probe.js.txt')]) fs.utimesSync(f, new Date(escrito + 1000), new Date(escrito + 1000));
   assert.equal(juntarRepeticion(pase(run, [k]), parte, opts).obj.medido, true);
   // por la línea de comandos, la hora sale del archivo del pase
   const previo = path.join(run, 'step-05b-adversarial.json');
@@ -152,7 +168,117 @@ test('T7 Juntar_LaRepetidaNoValeConLaPruebaDelPrimerIntento — la prueba vieja 
   fs.writeFileSync(rep, JSON.stringify(parte));
   const st = fs.statSync(previo);
   fs.utimesSync(caza, new Date(st.mtimeMs - 60000), new Date(st.mtimeMs - 60000));
-  const r = spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run });
+  const r = spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run, env: entornoDePrueba() });
   assert.equal(r.status, 3, r.stderr);
   assert.deepEqual(JSON.parse(fs.readFileSync(previo, 'utf8')).lentes_sin_medir, [k]);
+});
+
+// T8 Cli_Juntar_ElPisoEsElLanzamientoAnotado
+// 🔴 Falla con: `juntar` que toma como piso del pase la fecha del archivo del resultado (12 h antes de ella), sin la hora
+// del lanzamiento: un resultado tocado al día siguiente vence la prueba de todas las lentes (T-868)
+test('T8 Cli_Juntar_ElPisoEsElLanzamientoAnotado (T-868) — tocar el resultado después no vence las pruebas', () => {
+  const k = 'false-positive-edge';
+  const run = corrida(LENTES_DEL_PASE);
+  const previo = path.join(run, 'step-05b-adversarial.json');
+  const rep = path.join(run, 'repeticion-del-pase.json');
+  // stable-data: la hora sólo sirve de punto de partida para fijar a mano las fechas; ninguna prueba compara la hora
+  const ahora = Date.now();
+  const caza = (lente) => path.join(run, 'step-05b-probes', `caza-${lente}`);
+  const juntar = (env, pase) => {
+    fs.writeFileSync(previo, JSON.stringify(pase));
+    fs.writeFileSync(rep, JSON.stringify({ lentes: [medida(run, k)], solo_lentes: [k], sellos: SELLOS, base_del_pase: BASE }));
+    // el resultado del pase se tocó 13 h después de escrito; la repetición escribió su prueba después de eso
+    const tocado = new Date(ahora + 13 * 3600 * 1000);
+    fs.utimesSync(previo, tocado, tocado);
+    const despues = new Date(tocado.getTime() + 1000);
+    for (const f of ['COMO-SE-CORRIO.txt', 'probe.js.txt']) fs.utimesSync(path.join(caza(k), f), despues, despues);
+    return spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run, env });
+  };
+  // en una corrida, el lanzamiento que anotó el pipeline
+  const env = entornoDePrueba();
+  const estado = path.join(estadoDe(env), 'active');
+  fs.mkdirSync(estado, { recursive: true });
+  fs.writeFileSync(path.join(estado, `${env.CLAUDE_CODE_SESSION_ID}.json`), JSON.stringify({ storyId: '1.1', adversarial: { launchedAt: new Date(ahora - 60000).toISOString() } }));
+  const conCorrida = juntar(env, pase(run, [k]));
+  assert.equal(conCorrida.status, 0, conCorrida.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(previo, 'utf8')).medido, true);
+  // sin lanzamiento anotado, 12 h antes de la hora en que el arnés escribió el resultado (su registro, no el archivo)
+  const sinCorrida = entornoDePrueba();
+  fs.writeFileSync(previo, JSON.stringify(pase(run, [k])));
+  anotarEscrito(fs.readFileSync(previo, 'utf8'), { stateDir: estadoDe(sinCorrida), ahora: new Date(ahora).toISOString() });
+  const conHora = juntar(sinCorrida, pase(run, [k]));
+  assert.equal(conHora.status, 0, conHora.stderr);
+  // y con un lanzamiento posterior a las pruebas, no cuentan: son de un pase anterior
+  fs.writeFileSync(path.join(estado, `${env.CLAUDE_CODE_SESSION_ID}.json`), JSON.stringify({ storyId: '1.1', adversarial: { launchedAt: new Date(ahora + 3600 * 1000).toISOString() } }));
+  const anterior = juntar(env, pase(run, [k]));
+  assert.equal(anterior.status, 3, anterior.stderr);
+  assert.match(JSON.parse(fs.readFileSync(previo, 'utf8')).lentes.find((l) => l.lens === 'determinism-ordering').motivo, /pase anterior/);
+});
+
+// T9 Cli_Comprobar_AnotaLaHoraDelResultado
+// 🔴 Falla con: un resultado escrito por el arnés sin su hora anotada: `juntar` sólo tendría la fecha del archivo, que
+// cambia con cualquier retoque, o una hora dentro del resultado, que puede escribir la sesión (T-868)
+test('T9 Cli_Comprobar_AnotaLaHoraDelResultado (T-868) — la anota una vez; comprobar otra vez el mismo texto la conserva', () => {
+  const run = corrida(LENTES_DEL_PASE);
+  const crudo = path.join(run, 'crudo.json');
+  const out = path.join(run, 'step-05b-adversarial.json');
+  const env = entornoDePrueba();
+  fs.writeFileSync(crudo, JSON.stringify(pase(run, [])));
+  const r = spawnSync(process.execPath, [VERDICT, 'comprobar', crudo, '--out', out], { encoding: 'utf8', cwd: run, env });
+  assert.ok([0, 3].includes(r.status), r.stderr);
+  const texto = fs.readFileSync(out, 'utf8');
+  assert.equal(JSON.parse(texto).escrito_at, undefined, 'la hora no va dentro del resultado: la puede escribir la sesión');
+  const hora = horaDeEscrito(texto, { stateDir: estadoDe(env) });
+  assert.ok(Number.isFinite(hora), 'el arnés anotó cuándo escribió el resultado');
+  const otra = spawnSync(process.execPath, [VERDICT, 'comprobar', out, '--out', out], { encoding: 'utf8', cwd: run, env });
+  assert.ok([0, 3].includes(otra.status), otra.stderr);
+  assert.equal(fs.readFileSync(out, 'utf8'), texto);
+  assert.equal(horaDeEscrito(texto, { stateDir: estadoDe(env) }), hora, 'el mismo texto conserva su primera hora');
+  // otro nombre de salida no es el resultado del pase: no anota
+  const crudo2 = path.join(run, 'crudo2.json');
+  const suelto = path.join(run, 'suelto.json');
+  fs.writeFileSync(crudo2, JSON.stringify(pase(run, [LENTES_DEL_PASE[0]])));
+  spawnSync(process.execPath, [VERDICT, 'comprobar', crudo2, '--out', suelto], { encoding: 'utf8', cwd: run, env });
+  assert.ok(Number.isNaN(horaDeEscrito(fs.readFileSync(suelto, 'utf8'), { stateDir: estadoDe(env) })));
+});
+
+// T10 Cli_Juntar_LaRepeticionSeMideContraLaHoraEscrita
+// 🔴 Falla con: `juntar` que mide la prueba de una lente repetida contra la fecha del archivo del pase: si el archivo se
+// retocó después de la repetición, su prueba parece del primer intento y no cuenta (T-875)
+test('T10 Cli_Juntar_LaRepeticionSeMideContraLaHoraEscrita (T-875) — un retoque al resultado no vence la repetición', () => {
+  const k = 'false-positive-edge';
+  const run = corrida(LENTES_DEL_PASE);
+  const previo = path.join(run, 'step-05b-adversarial.json');
+  const rep = path.join(run, 'repeticion-del-pase.json');
+  const caza = path.join(run, 'step-05b-probes', `caza-${k}`);
+  // stable-data: la hora sólo sirve de punto de partida para fijar a mano las fechas; ninguna prueba compara la hora
+  const escrito = Date.now();
+  const env = entornoDePrueba();
+  const juntar = (prueba, { editado = false } = {}) => {
+    fs.writeFileSync(previo, JSON.stringify(pase(run, [k])));
+    // el arnés anotó cuándo escribió el resultado; si la sesión lo editó después, ese texto ya no es el anotado
+    anotarEscrito(fs.readFileSync(previo, 'utf8'), { stateDir: estadoDe(env), ahora: new Date(escrito).toISOString() });
+    if (editado) fs.writeFileSync(previo, JSON.stringify({ ...pase(run, [k]), nota: 'editado a mano' }));
+    fs.writeFileSync(rep, JSON.stringify({ lentes: [medida(run, k)], solo_lentes: [k], sellos: SELLOS, base_del_pase: BASE }));
+    // la sesión retocó el resultado del pase un minuto después de escrito
+    fs.utimesSync(previo, new Date(escrito + 60000), new Date(escrito + 60000));
+    for (const f of ['COMO-SE-CORRIO.txt', 'probe.js.txt']) fs.utimesSync(path.join(caza, f), new Date(prueba), new Date(prueba));
+    return spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run, env });
+  };
+  // la repetición escribió su prueba después del resultado y antes del retoque: vale
+  const bien = juntar(escrito + 30000);
+  assert.equal(bien.status, 0, bien.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(previo, 'utf8')).medido, true);
+  // la que dejó el cazador cortado, de antes del resultado, sigue sin valer
+  const vieja = juntar(escrito - 30000);
+  assert.equal(vieja.status, 3, vieja.stderr);
+  assert.match(JSON.parse(fs.readFileSync(previo, 'utf8')).lentes.find((l) => l.lens === k).motivo, /primer intento/);
+  // un resultado editado a mano no es el texto anotado: vale la fecha del archivo, que falla cerrado
+  const editado = juntar(escrito + 30000, { editado: true });
+  assert.equal(editado.status, 3, editado.stderr);
+  // y una hora escrita dentro del resultado no cuenta
+  fs.writeFileSync(previo, JSON.stringify({ ...pase(run, [k]), escrito_at: new Date(escrito - 3600 * 1000).toISOString() }));
+  fs.utimesSync(previo, new Date(escrito + 60000), new Date(escrito + 60000));
+  const aMano = spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run, env });
+  assert.equal(aMano.status, 3, aMano.stderr);
 });

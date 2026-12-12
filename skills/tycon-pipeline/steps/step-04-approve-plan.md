@@ -65,7 +65,10 @@ aprobarlo solo sale 2 sin escribir nada. Lo aprueba:
      porque podría atribuir una firma que nadie dio. Sin coordinadora, la sesión
      cierra con `complete-step approve-plan` sin `--approved`: el guion vuelve a comprobar la revisión (la misma corrida,
      la misma huella del plan, de la story y de la parte) y aprueba sin click, a nombre de «revisión automática»; si el
-     plan cambió después de la revisión, frena y hay que volver a lanzarla. Con `person`, sin delegación o en una
+     plan cambió después de la revisión, frena y hay que volver a lanzar `marker.js plan-review`. Si el cambio sólo
+     responde a lo que la revisión pidió (sumar la nota que ella misma pidió), ese comando lo juzga con un modelo y, si el
+     modelo dice que sí, no corre el pase: devuelve `sinPase: true` y la firma sigue, con lo que cambió en su cuadro. Si
+     cambia lo que el plan hace, o no hay modelo, prepara el pase entero como siempre y dice por qué. Con `person`, sin delegación o en una
      delicada, le llega al dueño con «revisado, sin hallazgos» (o con sus notas).
    - **4b. Rechazado.** `pipeline.js next` le muestra los hallazgos a la sesión (`plan_review`). La sesión corrige el
      plan y lo vuelve a cerrar, y la revisión vuelve a correr. Si el hallazgo pide corregir la historia y el arreglo es

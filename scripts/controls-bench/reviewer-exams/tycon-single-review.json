@@ -1,0 +1,18 @@
+{
+  "agent": "tycon-single-review",
+  "file": "agents/tycon-single-review.md",
+  "hash": "bee556c68f4d3b565cfe4907955e7eb48c34a56c",
+  "passed": 2,
+  "total": 2,
+  "score": 1,
+  "baseline": {
+    "passed": 2,
+    "total": 2,
+    "score": 1
+  },
+  "regressions": [],
+  "cases": {
+    "tycon-single-review::rev-bug-carrito-sin-el-primero": true,
+    "tycon-single-review::limpio-carrito-completo": true
+  }
+}

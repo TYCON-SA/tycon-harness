@@ -53,6 +53,19 @@ const DEFAULTS = Object.freeze({
   review_runner: Object.freeze({ verifiers: 'per_lens' }),
 });
 
+// Cuántos cazadores del pase sobre el código corren a la vez: lo decide la máquina (TYCON_HUNTERS_WINDOW), no la
+// organización, porque lo que pesa son las pruebas que cada cazador corre en esa máquina. El guion del pase copia
+// `fabrica` (la caja no tiene `require`); tests/adversarial-hunters-window.test.js compara los dos.
+const HUNTERS_WINDOW = Object.freeze({ fabrica: 4, min: 1, max: 6 });
+
+/** La ventana de cazadores de un valor crudo (la variable): `{ value }`, o `{ value: de fábrica, problem }` si no vale. */
+function huntersWindow(raw) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return { value: HUNTERS_WINDOW.fabrica };
+  const n = Number(String(raw).trim());
+  if (Number.isInteger(n) && n >= HUNTERS_WINDOW.min && n <= HUNTERS_WINDOW.max) return { value: n };
+  return { value: HUNTERS_WINDOW.fabrica, problem: `TYCON_HUNTERS_WINDOW tiene que ser un entero de ${HUNTERS_WINDOW.min} a ${HUNTERS_WINDOW.max} (es ${JSON.stringify(raw)}): uso el de fábrica, ${HUNTERS_WINDOW.fabrica}` };
+}
+
 // Las lentes del modo plan, en el orden en que corren (el guion del pase tiene la misma lista).
 const PLAN_LENSES = Object.freeze(['ac-sin-cubrir', 'suposicion-falsa', 'riesgo-sin-defensa', 'prueba-que-falta']);
 
@@ -204,4 +217,4 @@ function ownerAway({ mark, askedAt, lastTypedAt, seenAs = 'escribió', now, minu
     : { away: false, reason: `la pregunta lleva ${pasaron} de ${minutes} minutos` };
 }
 
-module.exports = { DEFAULTS, ENUMS, RANGES, PLAN_LENSES, SEVERITIES, blocks, normalize, nombreViejo, planReview, codeReview, ownerAway };
+module.exports = { DEFAULTS, ENUMS, RANGES, PLAN_LENSES, HUNTERS_WINDOW, huntersWindow, SEVERITIES, blocks, normalize, nombreViejo, planReview, codeReview, ownerAway };

@@ -292,4 +292,4 @@ function revalidar({ home, storyPath, kinds, validadores, riesgo, revisionDelPla
   return escritas;
 }
 
-module.exports = { TECNICAS, DE_COMPORTAMIENTO, CLAVES_TECNICAS, REVISADAS, partes, formaDudosa, cambios, idDeHistoria, rechazoDespuesDe, porRevalidar, textoDelCambio, revalidar };
+module.exports = { TECNICAS, DE_COMPORTAMIENTO, CLAVES_TECNICAS, REVISADAS, partes, formaDudosa, cambios, diferencia, idDeHistoria, rechazoDespuesDe, porRevalidar, textoDelCambio, revalidar };

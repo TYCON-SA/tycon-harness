@@ -89,55 +89,25 @@ test('AutomaticSigning_ReleaseWriteAfterForOtherSession_NotByTramite @story-8.32
   assert.ok(!vigentes(casa).some((f) => JSON.parse(fs.readFileSync(path.join(ow.carpeta(casa), f), 'utf8')).via === 'automatica'), 'sin registro de trámite');
 });
 
-// La refirma por trámite sale sola sólo con la regla del cuadro en aviso: en freno, su constancia sin cuadro no entra (T-583)
-test('AutomaticSigning_RefirmaTrasTraerMain_LlevaLaMaquinaYDeQueEsRefirma', (t) => {
+// 🔴 Falla con: la refirma tras traer main que todavía pide firma (por trámite, por la ventana o por el cuadro), o que
+//    deja una constancia. Ya no se firma (T-949): la revisión acepta la constancia del dueño más lo que trajo main.
+test('AutomaticSigning_RefirmaTrasTraerMain_NoPideNiEscribeNada @T-949', (t) => {
   const SRA = require('../lib/signed-record-approval.js');
   const antes = SRA.MODO;
-  SRA.MODO = 'aviso';
   t.after(() => { SRA.MODO = antes; });
-  const casa = casaNueva(t);
-  const CONTROLES = path.join(RAIZ, 'scripts', 'ci', 'run-base-controls.sh');
-  const r = pedir(casa, `bash ${CONTROLES} approve --base origin/main`, { tramite: (ids) => ({ ok: ids.every((x) => x === 'refresh-after-main') }),
-    clasificar: () => ({ clase: 'refresh-after-main', refirma_de: 'abc123' }) });
-  assert.strictEqual(r.decision, 'allow', r.texto);
-  assert.deepStrictEqual(r.firmas, ['refresh-after-main']);
-  const reg = JSON.parse(fs.readFileSync(path.join(ow.carpeta(casa), vigentes(casa)[0]), 'utf8'));
-  assert.strictEqual(reg.maquina, 'f'.repeat(16));
-  assert.strictEqual(reg.refirma_de, 'abc123');
-});
-
-// 🔴 Falla con (T-583): con la regla del cuadro en freno, la refirma tras traer main salía como trámite y escribía una
-// constancia sin el cuadro del dueño, que el portón rechaza. Repetir el comando volvía a salir como trámite y decía «ya
-// estaba firmado»: desde una pestaña no había camino al cuadro (el #2386 quedó trabado). Ahora no sale sin una persona:
-// el freno da su cuadro, en una pestaña común y en una sin permisos, y la delegación tampoco la firma.
-test('AutomaticSigning_RefirmaConLaReglaDelCuadroEnFreno_DaElCuadro — @T-583', (t) => {
-  const SRA = require('../lib/signed-record-approval.js');
-  assert.strictEqual(SRA.modo(), 'freno', 'la prueba mide la regla como está en el arnés');
   const CONTROLES = path.join(RAIZ, 'scripts', 'ci', 'run-base-controls.sh');
   const cmd = `bash ${CONTROLES} approve --base origin/main`;
   const refirma = () => ({ clase: 'refresh-after-main', refirma_de: 'abc123' });
-  for (const modo of ['default', 'bypassPermissions']) {
-    const casa = casaNueva(t);
-    const r = pedir(casa, cmd, { tramite: DE_TRAMITE, clasificar: refirma, evento: { permission_mode: modo } });
-    assert.notStrictEqual(r.via, 'automatica', `${modo}: ${r.texto}`);
-    assert.deepStrictEqual(r.firmas, ['refresh-after-main']);
-    assert.ok(!vigentes(casa).some((f) => JSON.parse(fs.readFileSync(path.join(ow.carpeta(casa), f), 'utf8')).via === 'automatica'), `${modo}: sin registro de trámite`);
-    if (modo === 'bypassPermissions') {
-      assert.strictEqual(r.decision, 'deny', r.texto);
-      assert.ok(r.cuadro && r.cuadro.pregunta, `${modo}: el freno da el cuadro: ${r.texto}`);
-      assert.match(r.texto, /mostrale AskUserQuestion/, r.texto);
-    } else assert.strictEqual(r.decision, 'ask', `${modo}: la ventana de permiso: ${r.texto}`);
+  for (const regla of ['aviso', 'freno']) {
+    SRA.MODO = regla;
+    for (const modo of ['default', 'bypassPermissions']) {
+      const casa = casaNueva(t);
+      const r = pedir(casa, cmd, { tramite: DE_TRAMITE, clasificar: refirma, evento: { permission_mode: modo } });
+      assert.strictEqual(r.decision, 'none', `${regla}/${modo}: ${r.texto}`);
+      assert.deepStrictEqual(r.firmas, []);
+      assert.deepStrictEqual(vigentes(casa), [], `${regla}/${modo}: sin registro`);
+    }
   }
-  // la delegación del perfil tampoco la firma: la escribiría igual sin cuadro
-  const casa = casaNueva(t);
-  const d = ow.decidir({
-    evento: { session_id: 'ses-a', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, permission_mode: 'bypassPermissions' },
-    escapes: [], arbol: arbolDelFreno(), pid: 201, casa, ahora: AHORA, delegacion: () => ({ ok: true }), tramite: NO_TRAMITE,
-    clasificar: refirma, comprobar: () => null, aprobador: () => ({ label: 'Arnés' }), huellaDeLaMaquina: () => ({ huella: 'f'.repeat(16) }),
-  });
-  assert.notStrictEqual(d.via, 'delegacion', d.texto);
-  // las demás firmas de trámite salen solas como siempre
-  assert.strictEqual(pedir(casaNueva(t), PLAN, { tramite: DE_TRAMITE }).via, 'automatica');
 });
 
 test('AutomaticSigning_ConsolaDeFondoOPestanaSinPermisos_SaleIgual', (t) => {

@@ -551,8 +551,8 @@ function ampliacionSinFirma({ actual, nueva, reason, maxFiles, datos, maqueta, s
   if (firmaVigente !== true) return no('la lista abierta no tiene su firma vigente');
   if (!actual || !Array.isArray(actual.allowedFiles) || !actual.allowedFiles.length) return no('no hay una lista firmada que ampliar');
   if (!VIAS_FIRMADAS.has(actual.via)) return no('la lista abierta no la firmó nadie');
-  // el arreglo de un rojo de CI tiene su propia firma y su tope: no se agranda por este camino
-  if (actual.ciRojo) return no('es el arreglo de un rojo de CI, que va con su firma');
+  // el arreglo de un rojo de CI tiene su propio tope: no se agranda por este camino
+  if (actual.ciRojo) return no('es el arreglo de un rojo de CI, que tiene su propio tope');
   if (!Array.isArray(nueva) || faltanEnLaNueva(actual.allowedFiles, nueva).length) return no('la lista nueva no contiene entera a la firmada');
   const firmada = new Set(actual.allowedFiles.map(unidadEnMayuscula));
   const agregados = nueva.filter((f) => !firmada.has(unidadEnMayuscula(f)));

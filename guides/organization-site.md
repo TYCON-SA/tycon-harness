@@ -790,7 +790,7 @@ Las secciones, en el orden de la pantalla:
   approve-save`), y un cambio después del ok pide otro. Si el perfil no le delega la firma `save`, la da la persona en la
   ventana. El sitio no la propone a una capa que pide una versión del arnés que todavía no la lee.
   Debajo está **quién firma cada cosa**: una fila por cada firma del catálogo (`guides/owner-signatures.md`), con tres
-  opciones. «A la ventana del dueño» es lo de fábrica: el dueño contesta en la ventana de permiso; donde la ventana no
+  opciones. «A la ventana del dueño» es lo de fábrica, salvo para las cuatro que firma la coordinadora (`guides/owner-signatures.md`, «Lo que firma la coordinadora sin que el perfil lo diga»), que muestran «A la coordinadora (de fábrica)»: el dueño contesta en la ventana de permiso; donde la ventana no
   llega, aprueba con un click en el cuadro de opciones o un «aprobado» escrito; o firma en su terminal.
   «Delegada a la coordinadora» (`approvals.delegated_signing`) la vuelve de trámite: la da el arnés solo, en cualquier
   sesión, con o sin coordinadora (`guides/owner-signatures.md`, «Las firmas de trámite las da el arnés»), y su

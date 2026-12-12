@@ -23,6 +23,7 @@
 // Nunca rompe el arranque: sale 0 siempre. Cada `git` lleva tope de 3 s, y la corrida entera, de 5 s: un repo que
 // contesta lento en cada llamada no demora el arranque más que eso. Pasado el tope, si el repo aplica, dice «no medido».
 // Variables: TYCON_DEV_BEHIND_STUCK_DAYS (7) · TYCON_DEV_BEHIND_STALE_HOURS (24). Off: TYCON_DEV_BEHIND_NOTICE=0.
+try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

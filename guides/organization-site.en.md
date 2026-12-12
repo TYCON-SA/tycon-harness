@@ -795,7 +795,7 @@ The sections, in the order of the screen:
   signature, the person gives it in the window. The site does not propose it to a layer that requires a harness version
   that cannot read it yet.
   Below it is **who signs each thing**: one row for each signature in the catalog
-  (`guides/owner-signatures.md`), with three choices. "In the owner's window" is the default: the owner answers in the
+  (`guides/owner-signatures.md`), with three choices. "In the owner's window" is the default, except for the four the coordinator signs (`guides/owner-signatures.md`), which show "To the coordinator (default)": the owner answers in the
   permission window; where the window does not reach, approves with a click in the options box or a written "aprobado";
   or signs at their terminal. "Delegated to the coordinator" (`approvals.delegated_signing`) makes it routine: the
   harness gives it on its own, in any session, with or without a coordinator (`guides/owner-signatures.md`, «Las firmas

@@ -130,7 +130,7 @@ const COMMENT = /^\s*(\/\/|\*|\/\*|#)/;
 // vive en esta prueba, su único usuario: en el guion contaría como código de un control.
 const READERS = {
   'scripts/controls-bench/runner.js': 'scripts/tests/windows/known-gaps.json',
-  'scripts/hooks/pre-push-repo-rules.js': 'las suites de PRE_PUSH_SUITES (y una de skills/)',
+  'scripts/hooks/pre-push-repo-rules.js': 'las suites de PRE_PUSH_SUITES (y dos de skills/)',
   'scripts/lib/codex-typed-verdict.js': 'scripts/tests/fixtures/codex-typed/',
   'scripts/lib/harness-audit.js': 'una prueba de skills/ (no de scripts/tests/)',
   'scripts/lib/stable-test-data.js': 'scripts/tests/fixtures/stable-test-data-baseline*.json (sueltos: disparan)',

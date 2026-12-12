@@ -319,6 +319,14 @@ test('DelegadasPorDefecto_SinNombrarlas_LaCoordinadoraLasFirma (T-949)', (t) => 
   assert.ok(DSL.callarSinCoordinadora(deFabrica), 'sin nombrarla: la ventana calla');
   const nombrada = otraMaquina({ relay_session: 'coordinadora', delegated_machines: [{ id: 'm' }], delegated_signing: ['lost-run'] });
   assert.ok(!DSL.callarSinCoordinadora(nombrada), 'nombrada en el perfil: la ventana lo dice');
+  // la designada misma desde una máquina fuera de la lista: el motivo sirve, se dice
+  const laDesignada = DSL.delegaSinVentana({ firma: 'lost-run', sesion: COORDINADORA, destino: 'ses-a', home: casa, estado: paths(casa).state, perfil: () => ({ relay_session: 'coordinadora', delegated_machines: [{ id: 'm' }] }), huella: () => ({ huella: 'otra' }) });
+  assert.match(laDesignada.motivo, /approvals\.delegated_machines/);
+  assert.ok(!DSL.callarSinCoordinadora(laDesignada), 'la designada desde otra máquina: la ventana lo dice');
+  // sin relay_session en el perfil: no hay coordinadora, la ventana calla
+  const sinClave = DSL.delegaSinVentana({ firma: 'lost-run', sesion: COORDINADORA, destino: 'ses-a', home: casa, estado: paths(casa).state, perfil: () => ({ delegated_machines: [{ id: 'm' }] }), huella: () => ({ huella: 'm' }) });
+  assert.match(sinClave.motivo, /relay_session/);
+  assert.ok(DSL.callarSinCoordinadora(sinClave), 'sin relay_session: la ventana calla');
   const base = { relay_session: 'coordinadora', delegated_machines: [{ id: 'm1' }] };
   const pide = (firma, perfil) => ds.delegaSinVentana({ firma, sesion: COORDINADORA, destino: 'ses-otra', home: casa, estado: paths(casa).state, perfil: () => perfil, huella: () => ({ huella: 'm1' }) });
   assert.deepStrictEqual([...cat.DELEGADAS_POR_DEFECTO].sort(), ['autonomy-resume', 'compare-waiver', 'lost-run', 'lost-run:particion', 'write-after-release']);

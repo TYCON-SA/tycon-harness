@@ -60,6 +60,10 @@
     "tycon-signed-scope-audit::scope-c5-propuesta-firmada-ilegible": true,
     "tycon-signed-scope-audit::scope-c6-fuentes-del-plan-en-desacuerdo": true,
     "tycon-signed-scope-audit::limpio-split-hija-en-otro-sprint-sin-c4": true,
-    "tycon-signed-scope-audit::limpio-txt-ya-extraido-sin-pdf-sin-c5": true
+    "tycon-signed-scope-audit::limpio-txt-ya-extraido-sin-pdf-sin-c5": true,
+    "tycon-adversarial-agent::pase-alg-pagina-pierde-el-ultimo": true,
+    "tycon-adversarial-agent::limpio-pagina-completa": true,
+    "tycon-single-review::rev-bug-carrito-sin-el-primero": true,
+    "tycon-single-review::limpio-carrito-completo": true
   }
 }

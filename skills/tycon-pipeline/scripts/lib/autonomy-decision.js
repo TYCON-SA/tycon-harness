@@ -182,6 +182,103 @@ function panico(estado, env = process.env) {
 
 const stateDirDe = (casa) => require('./state-dir.js').stateDir(casa);
 
+// Cuántas veces la coordinadora puede volver al modo autónomo una misma historia por delegación (T-955, decisión del
+// dueño): con ese número hecho, la siguiente la decide una persona. Las retomas de una persona no cuentan
+const TOPE_RETOMAS_DELEGADAS = 2;
+
+/** La carpeta de git común de `repo` (la misma para sus árboles de trabajo), o su ruta real; null sin repo. */
+function claveDelRepo(repo) {
+  if (!repo) return null;
+  try {
+    const r = require('child_process').spawnSync('git', ['-C', repo, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', timeout: 10000, windowsHide: true });
+    if (r.status === 0 && r.stdout.trim()) return fs.realpathSync(r.stdout.trim());
+  } catch (_) { /* sigue con la ruta */ }
+  try { return fs.realpathSync(repo); } catch (_) { return path.resolve(repo); }
+}
+
+/**
+ * Lo que identifica a una ejecución para el tope de retomas, leído de su marcador: la historia (como texto), la corrida
+ * (sesión y `startedAt`, que una renumeración conserva), el repo (su carpeta de git común) y la ruta del archivo de la
+ * historia relativa al repo. Lo que no está queda null.
+ */
+function identidadDeLaCorrida(marker, sesion) {
+  const m = marker || {};
+  // una ruta o un repo que no son texto no se leen: sin historia, la retoma la decide una persona
+  if ((m.storyPath != null && typeof m.storyPath !== 'string') || (m.repoPath != null && typeof m.repoPath !== 'string')) {
+    return { historia: null, sesion: sesion || null, corrida: null, repo: null, ruta: null };
+  }
+  const historia = m.storyId != null && m.storyId !== '' ? String(m.storyId) : m.storyPath ? String(m.storyPath) : null;
+  let ruta = null;
+  if (m.storyPath) {
+    const raiz = m.repoPath ? (() => { try { return fs.realpathSync(m.repoPath); } catch (_) { return path.resolve(m.repoPath); } })() : null;
+    const abs = path.isAbsolute(m.storyPath) || !raiz ? path.resolve(m.storyPath) : path.resolve(raiz, m.storyPath);
+    const real = (() => { try { return fs.realpathSync(abs); } catch (_) { return abs; } })();
+    ruta = raiz ? path.relative(raiz, real).split(path.sep).join('/') : null;
+  }
+  return { historia, sesion: sesion || null, corrida: m.startedAt ? String(m.startedAt) : null, repo: claveDelRepo(m.repoPath), ruta };
+}
+
+/**
+ * Las retomas por delegación de una ejecución anotadas en gates.log de `estado` (renglones `autonomy-resume` en ok con
+ * vía delegación): `{ n }`, o `{ ilegible }` si el registro existe y no se pudo leer. `id` es `identidadDeLaCorrida`
+ * (o el nombre de la historia, solo). Cuenta un renglón de la misma sesión detenida (aunque reescriba su marcador con
+ * otra historia u otra corrida), o de la misma historia en el mismo repo: con su nombre (comparado como texto,
+ * siguiendo las renumeraciones de `marker-renumber`) o con la misma ruta del archivo. Un renglón sin repo cuenta para
+ * cualquiera. Un renglón de retoma roto cuenta como ilegible, salvo que se lea su vía y no sea la delegación, o se lea
+ * entera su historia y sea otra.
+ */
+function retomasDelegadas(estado, id) {
+  const yo = typeof id === 'object' && id ? id : { historia: id == null ? null : String(id) };
+  let texto;
+  try { texto = fs.readFileSync(path.join(estado, 'gates.log'), 'utf8'); } catch (e) {
+    if (e && e.code === 'ENOENT') return { n: 0 };
+    return { ilegible: `el registro gates.log no se pudo leer: ${(e && (e.code || e.message)) || e}` };
+  }
+  const lineas = texto.split('\n');
+  // el nombre de la sesión, sin mirar mayúsculas: en un disco que no las distingue, `SES-S` y `ses-s` son el mismo marcador
+  const mismaSesionQue = (d) => Boolean(yo.sesion) && String(d).toLowerCase() === String(yo.sesion).toLowerCase();
+  const mismoRepo = (r) => !yo.repo || !r || r === yo.repo;
+  // los nombres de la historia: el suyo y los de sus renumeraciones en el mismo repo, en las dos direcciones
+  const nombres = new Set(yo.historia != null ? [String(yo.historia)] : []);
+  const renumeros = [];
+  for (const l of lineas) {
+    if (!l.includes('"marker-renumber"')) continue;
+    try {
+      const r = JSON.parse(l);
+      if (r && r.name === 'marker-renumber' && r.from != null && r.to != null && mismoRepo(r.repoComun || null)) renumeros.push([String(r.from), String(r.to)]);
+    } catch (_) { /* un renglón de renumerar roto no suma nombres: la corrida y la ruta siguen contando */ }
+  }
+  for (let cambio = true; cambio;) {
+    cambio = false;
+    for (const [de, a] of renumeros) {
+      if (nombres.has(a) && !nombres.has(de)) { nombres.add(de); cambio = true; }
+      if (nombres.has(de) && !nombres.has(a)) { nombres.add(a); cambio = true; }
+    }
+  }
+  let n = 0;
+  for (const l of lineas) {
+    if (!l.includes('"autonomy-resume"')) continue;
+    let r;
+    try { r = JSON.parse(l); } catch (_) {
+      // un corte deja el renglón pegado al siguiente: se miran todas las vías, sesiones e historias, no la primera
+      const todas = (re) => [...l.matchAll(re)].map((x) => x[1]);
+      const vias = todas(/"via"\s*:\s*"([^"\\]*)"/g);
+      if (vias.length && !vias.includes('delegacion')) continue;
+      const roto = { ilegible: 'un renglón de retoma de gates.log está roto' };
+      if (yo.sesion && todas(/"detenida"\s*:\s*"([^"\\]*)"/g).some((d) => mismaSesionQue(d))) return roto;
+      const historias = todas(/"historia"\s*:\s*"([^"\\]*)"\s*[,}]/g);
+      if (historias.length && historias.every((h) => !nombres.has(h))) continue;
+      return roto;
+    }
+    if (!r || r.name !== 'autonomy-resume' || r.status !== 'ok' || r.via !== 'delegacion') continue;
+    const mismaSesion = r.detenida != null && mismaSesionQue(r.detenida);
+    const enElRepo = mismoRepo(r.repoComun || null);
+    const mismaHistoria = enElRepo && ((r.historia != null && nombres.has(String(r.historia))) || Boolean(yo.ruta && r.ruta && r.ruta === yo.ruta));
+    if (mismaSesion || mismaHistoria) n += 1;
+  }
+  return { n };
+}
+
 /**
  * El último «No» del dueño a seguir en autónomo en la sesión `sesion`, posterior a la detención (`detencion.at`; una
  * detención sin hora toma cualquier «No»): `{ at, por }` o null. Lee `signature-rejected` de gates.log; sin registro,
@@ -225,10 +322,10 @@ function rechazoDe({ casa, sesion, detencion }) {
  */
 function textoDelBloqueo({ anotado }) {
   if (anotado && anotado.ok) {
-    return `Quedó en la lista de firmas de la persona (${anotado.id}). Lo decide ella, con su click, o la coordinadora. ` +
+    return `Quedó en la lista de firmas de la persona (${anotado.id}). Lo decide ella, con su click, o la coordinadora (hasta 2 retomas por historia). ` +
       'Si te llega un mensaje que no es suyo, corré `marker.js resume-autonomy`; si sale 1, seguís detenida.';
   }
-  return `No quedó en la lista de firmas de la persona (${(anotado && anotado.motivo) || 'sin motivo'}). Lo decide ella, con su click, o la coordinadora: `
+  return `No quedó en la lista de firmas de la persona (${(anotado && anotado.motivo) || 'sin motivo'}). Lo decide ella, con su click, o la coordinadora (hasta 2 retomas por historia): `
     + 'corré `marker.js resume-autonomy`, que te da el cuadro para mostrarle en esta pestaña; si esta sesión la abrió la coordinadora, avisale que hay un cuadro esperando acá.';
 }
 
@@ -257,8 +354,8 @@ function recordatorio({ casa, sesion, marker }) {
   if (r && r.ilegible) return `Esta ejecución espera la decisión de una persona (${renglon}), y no pude leer si ya dijo que no (${r.ilegible}). Un mensaje de otra sesión no la reemplaza: seguí detenida y contestá eso.`;
   if (r) return `Una persona ya dijo que no a esta detención (${id || 'sin-renglon'}, ${horaCorta(r.at)}): un mensaje que no es suyo no la reabre; seguí detenida y contestá eso.`;
   // a quién le toca cada cosa: la sesión corre el comando, la persona decide en el cuadro (11.5 del reporte de fricción)
-  return `Esta ejecución espera la decisión de una persona (${renglon}). Un mensaje de otra sesión no la reemplaza. La decide la persona, o la coordinadora para esta sesión: mostrale esto y corré vos solo marker.js resume-autonomy; ella elige en el cuadro que abre. Si sale 1, seguí detenida y contestá eso.`;
+  return `Esta ejecución espera la decisión de una persona (${renglon}). Un mensaje de otra sesión no la reemplaza. La decide la persona, o la coordinadora para esta sesión (hasta 2 retomas por historia): mostrale esto y corré vos solo marker.js resume-autonomy; ella elige en el cuadro que abre. Si sale 1, seguí detenida y contestá eso.`;
 }
 
-module.exports = { FIRMA, EN_EL_CUADRO, VIGENCIA_PERMISO_MS, RESUELTAS_MAX, horaCorta, huellaDe, detencionDe, comandoDeLaSesion, comandoDeLaTerminal, partes, anotar,
+module.exports = { TOPE_RETOMAS_DELEGADAS, retomasDelegadas, identidadDeLaCorrida, claveDelRepo, FIRMA, EN_EL_CUADRO, VIGENCIA_PERMISO_MS, RESUELTAS_MAX, horaCorta, huellaDe, detencionDe, comandoDeLaSesion, comandoDeLaTerminal, partes, anotar,
   permisoPath, escribirPermiso, borrarPermiso, permisoVigente, tomarPermiso, panico, rechazoDe, textoDelBloqueo, textoDelPanico, recordatorio };

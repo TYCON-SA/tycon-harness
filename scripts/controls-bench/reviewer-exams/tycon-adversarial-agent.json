@@ -1,0 +1,18 @@
+{
+  "agent": "tycon-adversarial-agent",
+  "file": "agents/tycon-adversarial-agent.md",
+  "hash": "ea4c954ca79b9dabba766311300adca225c1452d",
+  "passed": 2,
+  "total": 2,
+  "score": 1,
+  "baseline": {
+    "passed": 2,
+    "total": 2,
+    "score": 1
+  },
+  "regressions": [],
+  "cases": {
+    "tycon-adversarial-agent::pase-alg-pagina-pierde-el-ultimo": true,
+    "tycon-adversarial-agent::limpio-pagina-completa": true
+  }
+}

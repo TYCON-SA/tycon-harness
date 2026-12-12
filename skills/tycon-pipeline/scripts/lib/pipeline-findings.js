@@ -998,8 +998,8 @@ async function verifyFinding(args) {
   const id = require('./refutation.js').idOf(finding);
   return {
     // el primer renglón dice quién lo pide: el registro de lanzamientos no lo cuenta como un agente propio (on-advisor-run.js)
-    id, subagent_type: 'general-purpose', model: pedido.model, prompt: `${LO_PIDE_EL_VERIFICADOR}\n${pedido.prompt}`,
-    note: 'Lanzá UN agente general-purpose con este prompt y modelo (no lo hagas vos: el verificador tiene que ser otro agente que el que implementó). '
+    id, subagent_type: 'tycon-adversarial-agent', model: pedido.model, prompt: `${LO_PIDE_EL_VERIFICADOR}\n${pedido.prompt}`,
+    note: 'Lanzá UN agente tycon-adversarial-agent (si la sesión no lo tiene, general-purpose) con este prompt y modelo (no lo hagas vos: el verificador tiene que ser otro agente que el que implementó). '
       + `Con lo que devuelva: pipeline.js record-refutation --finding ${args.finding} --result <json con refuted, command, output> `
       + '--verifier <agente@ts de su lanzamiento en el registro de spawns> --verifier-model <modelo> --run-dir <corrida>.',
   };

@@ -297,3 +297,52 @@ test('T8 Choque_DestinoGitIrresuelto_SeAsumeElCheckout @story-8.159: un git que 
   assert.match(r.stderr, /jjjj1010/);
   assert.match(r.stderr, /no se pudo resolver desde el texto/);
 });
+
+// ── la sesión parada (T-995): sin proceso no trabaja, y no frena a la que recibe su puesto ──
+
+// El archivo de sesión que Claude Code deja mientras la sesión tiene proceso: `sessions/<pid>.json` con su id y su carpeta.
+function conProceso(t, id, cwd, pid = process.pid) {
+  const dir = path.join(t.home, '.claude', 'sessions');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${pid}-${id}.json`), JSON.stringify({ pid, sessionId: id, cwd, kind: 'bg' }));
+}
+// un pid que ya no vive: el de un proceso que terminó
+const pidMuerto = () => spawnSync(process.execPath, ['-e', '']).pid;
+
+test('T12 Choque_SesionParada_NoFrenaALaQueRecibeElPuesto @T-995: la parada deja su transcripción fresca pero no su proceso; dos vivas se siguen frenando', () => {
+  // 🔴 mutación: no mirar los procesos (la parada frena el commit de la que recibe el puesto hasta que vence la ventana),
+  // o dejar afuera a toda la que no está en `sessions/` (la de Codex deja de frenar)
+  const t = toy();
+  const puesto = repo(t, 'producto--wt-A');
+  transcript(t, puesto, 'kkkk1111-parada', puesto);         // A, recién parada: escribió hace segundos
+  conProceso(t, 'la-mia', puesto);                           // B, la que recibe el puesto
+  const parada = run(t, 'PreToolUse', puesto);
+  assert.strictEqual(parada.status, 0, parada.stderr);
+  // la que se cayó deja su archivo con un pid que ya no vive: tampoco cuenta
+  conProceso(t, 'kkkk1111-parada', puesto, pidMuerto());
+  assert.strictEqual(run(t, 'PreToolUse', puesto).status, 0, 'pid muerto');
+  // dos vivas de verdad: la otra con su proceso se sigue frenando
+  conProceso(t, 'kkkk1111-parada', puesto);
+  const viva = run(t, 'PreToolUse', puesto);
+  assert.strictEqual(viva.status, 2, viva.stderr);
+  assert.match(viva.stderr, /kkkk1111/);
+  // un archivo de sesión que no se lee: no se sabe quién tiene proceso, y cuentan todas, como antes
+  const t2 = toy();
+  const c2 = repo(t2, 'producto');
+  transcript(t2, c2, 'llll2222-parada', c2);
+  conProceso(t2, 'la-mia', c2);
+  fs.writeFileSync(path.join(t2.home, '.claude', 'sessions', 'roto.json'), '{ no es json');
+  assert.strictEqual(run(t2, 'PreToolUse', c2).status, 2, 'sin poder leer los procesos, frena como antes');
+  // la de Codex no se anota en `sessions/`: sigue frenando aunque la carpeta exista
+  const t3 = toy();
+  const c3 = repo(t3, 'producto');
+  conProceso(t3, 'la-mia', c3);
+  const mezcla = path.join(t3.root, 'codex-sessions');
+  fs.mkdirSync(mezcla);
+  const meta = `${JSON.stringify({ type: 'session_meta', payload: { cwd: c3 } })}\n`;
+  fs.writeFileSync(path.join(mezcla, 'la-mia.jsonl'), meta);
+  fs.writeFileSync(path.join(mezcla, 'mmmm3333-codex.jsonl'), meta);
+  const codex = run(t3, 'PreToolUse', c3, { transcript_path: path.join(mezcla, 'la-mia.jsonl') });
+  assert.strictEqual(codex.status, 2, codex.stderr);
+  assert.match(codex.stderr, /mmmm3333/);
+});

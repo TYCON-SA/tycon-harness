@@ -109,7 +109,11 @@ function pideOtraVuelta(file, { storyPath, repoPath } = {}) {
 // el portón de «Preparar» (marker-shared.js) y la vuelta sin código del re-loop: con uno de éstos, la vuelta no se cierra
 // sola y el portón frena.
 //   · una carpeta de instrucciones para un agente (skills, agents, commands, steps, prompts, rules, hooks, integrations,
-//     packs, guides), en cualquier nivel;
+//     packs, guides), en cualquier nivel. Una prueba del proyecto ahí adentro (`src/hooks/useX.test.ts` de una app
+//     React, `skills/<x>/tests/` del arnés) no es una instrucción: es una prueba, y no pide otra vuelta. Ahí adentro vale
+//     sólo la forma clara de una prueba (un nombre `.test.`/`.spec.`, o cualquier archivo de una carpeta `tests`,
+//     `__tests__` o `X.Tests`, con sus datos y sus fotos de jest): un
+//     `RunTests.cs` suelto o una carpeta `spec` pueden ser un comando o un gancho de verdad, y siguen contando;
 //   · un archivo de instrucciones suelto (CLAUDE.md, CLAUDE.local.md, AGENTS.md, GEMINI.md);
 //   · una imagen en una ruta de pruebas o de referencias, que una prueba visual compara (cada herramienta usa su carpeta:
 //     `*-snapshots`, `__screenshots__`, `backstop_data`, `baseline_images`, `.loki/reference`, `.reg/expected`);
@@ -118,6 +122,9 @@ const DE_INSTRUCCIONES = /(^|\/)(skills|agents|commands|steps|prompts|rules|hook
 const INSTRUCCION_SUELTA = /^(claude|agents|gemini)(\.[\w-]+)?\.md$/i;
 const IMAGENES = /\.(png|jpe?g|gif|webp)$/i;
 const DE_PRUEBA_VISUAL = /(^|\/)[^/]*(test|spec|e2e|cypress|playwright|snapshot|screenshot|baseline|reference|golden|expected|backstop|visual|\.loki|\.reg)[^/]*\//i;
+// la forma clara de una prueba, la que vale dentro de una carpeta de instrucciones (además de `isTestPath`)
+const NOMBRE_CLARO_DE_PRUEBA = /(\.(test|spec)\.[cm]?[jt]sx?|\.(test|spec)\.sh|_test\.(go|py|rb))$|(^|\/)test_[^/]*\.py$/i;
+const CARPETA_CLARA_DE_PRUEBAS = /(^|\/)(tests?|__tests__)\/|(^|[/.])Tests?\//;
 
 /** ¿`file` cuenta siempre para lo revisado, aunque no sea código? La ruta se mira desde la raíz de su repo. */
 function cuentaSiempre(file) {
@@ -125,7 +132,12 @@ function cuentaSiempre(file) {
   const abs = path.resolve(String(file));
   const raiz = raizDelRepo(abs);
   const rel = (raiz ? path.relative(raiz, abs) : abs).split(path.sep).join('/');
-  if (DE_INSTRUCCIONES.test(rel) || INSTRUCCION_SUELTA.test(path.posix.basename(rel))) return true;
+  // sin raíz de repo no se sabe si la carpeta de pruebas es del proyecto: cuenta como siempre
+  // lo que vive en una carpeta clara de pruebas (también sus datos y sus fotos de jest) o un archivo con nombre claro de
+  // prueba; una imagen que compara una prueba visual sigue contando, abajo
+  const prueba = !!raiz && (CARPETA_CLARA_DE_PRUEBAS.test(rel)
+    || (NOMBRE_CLARO_DE_PRUEBA.test(rel) && require('./atdd-order.js').isTestPath(rel)));
+  if ((DE_INSTRUCCIONES.test(rel) && !prueba) || INSTRUCCION_SUELTA.test(path.posix.basename(rel))) return true;
   if (IMAGENES.test(rel) && DE_PRUEBA_VISUAL.test(rel)) return true;
   try { return require('./save-ok.js').esSensible(rel); } catch (_) { return true; }
 }

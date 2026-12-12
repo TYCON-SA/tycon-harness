@@ -120,6 +120,18 @@ _(scripts/tests/lib/product-lab.js + scripts/tests/product-lab-known-gaps.json +
 
 **Dónde se prueba:** `scripts/tests/product-lab.test.js`, `compare-matrix.test.js`
 
+## scripts/tools/command-replay.js
+
+_(scripts/tools/command-replay.js + scripts/tools/command-corpus.js)_
+
+**Qué es:** La repetición de comandos reales. `command-corpus.js` saca los comandos de consola de las últimas dos semanas de los registros de sesiones, a un archivo local. `command-replay.js` pasa cada uno por el freno de hoy y por el nuevo, sin ejecutarlo, y dice dónde difieren.
+
+**Por qué existe:** Un freno pasa al lector común de comandos sólo si no decide peor que hoy en ningún comando real. Los comandos pueden traer secretos: el corpus nunca va a un repo ni a la nube, y las diferencias salen con los secretos tapados.
+
+**Quién la usa:** Quien pasa un freno al lector común, en cada máquina, antes de que deje la sombra.
+
+**Dónde se prueba:** `scripts/tests/command-corpus.test.js`, `command-replay.test.js`
+
 ## scripts/metrics/sdlc-stage-metrics.js
 
 _(scripts/metrics/sdlc-stage-metrics.js + scripts/nightly/dashboard/dashboard.js + scripts/nightly/projects/snapshot.js + scripts/nightly/projects/state-age.js + scripts/metrics/author-concentration.js)_

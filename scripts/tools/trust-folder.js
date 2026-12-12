@@ -22,6 +22,7 @@
  */
 'use strict';
 
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');

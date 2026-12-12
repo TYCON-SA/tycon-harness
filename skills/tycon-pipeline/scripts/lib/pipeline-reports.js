@@ -574,7 +574,7 @@ function cmdCostReport(cmd, args) {
   // fase. NO estima tokens — el dato de tokens por spawn no está en el log; la referencia
   // medida es ~60-100K por spawn, así que el conteo YA es el proxy de costo.
   // Uso: pipeline.js cost-report [--session <sid>] [--limit N]
-  const ADHOC_SET = new Set(['general-purpose', 'Explore', 'Plan', 'claude']);
+  const ADHOC_SET = new Set(['general-purpose', 'Explore', 'Plan', 'claude', 'tycon-adversarial-agent', 'tycon-single-review']);
   const runsDir = path.join(stateDirOf(os.homedir()), 'advisor-runs');
   const out = { sessions: [], totals: { runs: 0, spawns: 0, adhoc: 0, adhoc_pre_step5: 0, sin_model: 0 } };
   let archivos = [];

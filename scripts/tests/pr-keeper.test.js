@@ -874,3 +874,94 @@ test('T943 PrKeeper_DesdeUnaCopia_MaquinaDelMismoArbolQueLosRepos (T-943) — si
   const env = { HOME: w.home };
   assert.deepStrictEqual(K.maquinaDelCuidador({ home: w.home, env, nombre: () => 'macbook-2' }), { designada: 'Mac-Mini-1', esta: 'macbook-2', otra: true });
 });
+
+// El traspaso (T-980): la sesión de una ficha deja su pedido al cuidador y termina. Se anota sólo si alguien lo va a mirar.
+// La lectura del pedido en la plataforma se inyecta (`leer`).
+const leido = (o = {}) => async () => ({ ok: true, value: { number: 7, state: 'open', draft: false, ...o } });
+
+// 🔴 Falla con: el traspaso se anota sin cuidador vivo, con el cuidador en otra máquina, para un repo que no mira, para un
+//    borrador que el cuidador todavía no vio o para un pedido que no se pudo leer, y la sesión se cierra con su pedido sin
+//    que nadie lo mire (revisión de Fable de T-980).
+test('T980 PrKeeper_Handoff_OnlyWhenSomeoneWatches @T-980 — sin cuidador, en otra máquina, otro repo, un borrador o sin leer el pedido, no se anota y la sesión sigue', async () => {
+  const w = mundo();
+  const folder = tmp('prk-copia-');
+  const base = { home: w.home, arbol: w.tree, maquina: () => ({ otra: false }), folder, session: 'Ana', task: 'T-1', leer: leido() };
+  const malo = await K.handoff({ ...base, repo: 'acme', number: 7 });
+  assert.strictEqual(malo.code, 2);
+  assert.match(malo.text, /seguí vos con tu pedido/);
+  assert.strictEqual((await K.handoff({ ...base, repo: REPO, number: 'siete' })).code, 2);
+  const sinCuidador = await K.handoff({ ...base, repo: REPO, number: 7 });
+  assert.strictEqual(sinCuidador.code, 1);
+  assert.match(sinCuidador.text, /no corre en esta máquina: no lo traspasé: seguí vos .*pr-wait --repo "acme\/harness" --number 7 --ci/);
+  cuidadorVivo(w);
+  const enOtra = await K.handoff({ ...base, maquina: () => ({ otra: true, designada: 'mac-mini' }), repo: REPO, number: 7 });
+  assert.strictEqual(enOtra.code, 1);
+  assert.match(enOtra.text, /corre en la máquina mac-mini/);
+  const otroRepo = await K.handoff({ ...base, repo: 'acme/producto', number: 7 });
+  assert.strictEqual(otroRepo.code, 1);
+  assert.match(otroRepo.text, /no mira acme\/producto \(mira acme\/harness\)/);
+  // el borrador recién abierto, que el cuidador todavía no vio
+  assert.strictEqual((await K.handoff({ ...base, leer: leido({ draft: true }), repo: REPO, number: 7 })).code, 1);
+  assert.strictEqual((await K.handoff({ ...base, leer: async () => ({ ok: false, reason: 'no_medido', detail: 'sin red' }), repo: REPO, number: 7 })).code, 1);
+  const entro = await K.handoff({ ...base, leer: leido({ state: 'merged' }), repo: REPO, number: 7 });
+  assert.strictEqual(entro.code, 0);
+  assert.match(entro.text, /ya está adentro: no hay nada que traspasar/);
+  assert.deepStrictEqual(K.handoffs({ home: w.home }), []);
+  // la clave sin distinguir mayúsculas
+  const ok = await K.handoff({ ...base, repo: 'ACME/Harness', number: 7, sid: 's-ana' });
+  assert.strictEqual(ok.code, 0, ok.text);
+  assert.match(ok.text, /^traspaso anotado: el cuidador mira el pedido 7 de acme\/harness/);
+  const [t] = K.handoffs({ home: w.home });
+  assert.deepStrictEqual({ repo: t.repo, number: t.number, folder: t.folder, session: t.session, sid: t.sid, task: t.task },
+    { repo: REPO, number: 7, folder: path.resolve(folder), session: 'Ana', sid: 's-ana', task: 'T-1' });
+});
+
+// 🔴 Falla con: un repo de Azure DevOps (org/proyecto/repo, con espacios en el proyecto) no se puede traspasar, o
+//    <org>/<repo> no lo encuentra.
+test('T980e PrKeeper_Handoff_AzureKey @T-980 — la clave de tres partes con espacios, y <org>/<repo> si un solo repo declarado la tiene', async () => {
+  const w = mundo();
+  fs.writeFileSync(path.join(w.tree, 'team-repos.json'), JSON.stringify({ version: 1, ...Object.fromEntries(['public', 'profile', 'operations', 'maintainers'].map((k) => [k, { platform: 'azure', org: 'acme', project: 'Custom Forms', repo: 'harness' }])) }));
+  cuidadorVivo(w);
+  const base = { home: w.home, arbol: w.tree, maquina: () => ({ otra: false }), folder: tmp('prk-copia-'), leer: leido() };
+  const tres = await K.handoff({ ...base, repo: 'acme/Custom Forms/harness', number: 7 });
+  assert.strictEqual(tres.code, 0, tres.text);
+  const dos = await K.handoff({ ...base, repo: 'acme/harness', number: 8 });
+  assert.strictEqual(dos.code, 0, dos.text);
+  assert.deepStrictEqual(K.handoffs({ home: w.home }).map((t) => t.repo).sort(), ['acme/Custom Forms/harness', 'acme/Custom Forms/harness']);
+});
+
+// 🔴 Falla con: el rojo o el choque de un pedido traspasado llega a la coordinadora sin decir dónde arreglarlo, el aviso
+//    manda a una carpeta que ya tomó otra ficha, lo avisado antes del traspaso no se repite con él, el borrador traspasado
+//    calla, o el traspaso queda anotado después de que el pedido entró.
+test('T980b PrKeeper_HandedOffPr_NoticeSaysWhereToFixAndForgetsItWhenMerged @T-980 — el aviso dice quién lo dejó y cómo abrir la sesión que lo arregla', async () => {
+  const w = mundo();
+  const folder = tmp('prk-copia-');
+  cuidadorVivo(w);
+  const choca = [pr(7, { mergeState: 'conflict', ciState: 'FAILURE' }), pr(9, { mergeState: 'conflict' })];
+  // avisado antes del traspaso
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, choca), readOne: sinLeer, ramaDe: () => 'wt/7' });
+  assert.strictEqual(K.takeNotices({ home: w.home }).length, 3);
+  assert.strictEqual((await K.handoff({ home: w.home, arbol: w.tree, maquina: () => ({ otra: false }), leer: leido(), folder, session: 'Ana', task: 'T-1', repo: REPO, number: 7 })).code, 0);
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, choca), readOne: sinLeer, ramaDe: () => 'wt/7' });
+  const lineas = K.takeNotices({ home: w.home });
+  const del7 = lineas.filter((l) => /^pedido 7 /.test(l));
+  assert.strictEqual(del7.length, 2, lineas.join('\n'));
+  for (const l of del7) {
+    assert.ok(l.includes(` · wt/7 · lo traspasó Ana (T-1) al abrirlo: si ya cerró, el arreglo va a una sesión nueva en su carpeta — node "${path.join(ROOT, 'scripts', 'tools', 'coordination.js')}" open --cwd "${path.resolve(folder)}" -- <qué arreglar>`), l);
+  }
+  // el de otro pedido, ya avisado, no se repite
+  assert.strictEqual(lineas.some((l) => /^pedido 9 /.test(l)), false, lineas.join('\n'));
+  // la carpeta tomó otra ficha: el aviso no la ofrece
+  const t = K.handoffs({ home: w.home })[0];
+  fs.writeFileSync(path.join(K.dirDe(w.home), 'handoffs', `${encodeURIComponent(REPO)}#7.json`), JSON.stringify({ ...t, main: '/repos/harness' }));
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(7, { mergeState: 'conflict', sourceCommit: 'b'.repeat(40) })]), readOne: sinLeer, ramaDe: () => 'wt/otra' });
+  const [otra] = K.takeNotices({ home: w.home });
+  assert.ok(otra.endsWith('en una copia nueva de su rama (su carpeta ya no está en wt/7) — node "' + path.join(ROOT, 'scripts', 'tools', 'coordination.js') + '" open --repo "/repos/harness" --branch wt/7 -- <qué arreglar>'), otra);
+  // pasó a borrador: se avisa que nadie lo mira
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(7, { draft: true, sourceCommit: 'c'.repeat(40) })]), readOne: sinLeer, ramaDe: () => 'wt/7' });
+  const [borrador] = K.takeNotices({ home: w.home });
+  assert.match(borrador, /^pedido 7 \(harness\) está en borrador y su sesión lo traspasó: el cuidador no mira borradores/);
+  // entró: el traspaso se olvida
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, []), readOne: async () => ({ ok: true, value: { state: 'merged', mergeCommit: 'c'.repeat(40) } }) });
+  assert.deepStrictEqual(K.handoffs({ home: w.home }), []);
+});

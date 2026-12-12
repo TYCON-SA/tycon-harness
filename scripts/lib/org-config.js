@@ -2965,7 +2965,9 @@ ${trabajandoJs}
           var delegable = rutina && (estado === 'delegada' || (estado === '' && f.otherSession === 'yes'));
           // las que la coordinadora firma de fábrica (T-949): sin elegir nada van a ella; «Sólo del dueño» las devuelve, y
           // un nivel que el perfil sube también (lo mide la delegación con el nivel de la tabla)
-          var deFabrica = f.porDefecto === true && estado !== 'dueno' && nivelDelegado(f) === nivelDelegado(f, {});
+          // owner_only de la firma alcanza también a sus formas (lost-run veta lost-run:particion, como la delegación)
+          var madreSoloDueno = f.id.indexOf(':') > 0 && soloDueno.indexOf(f.id.split(':')[0]) >= 0;
+          var deFabrica = f.porDefecto === true && estado !== 'dueno' && !madreSoloDueno && nivelDelegado(f) === nivelDelegado(f, {});
           var opciones = (deFabrica ? [['', T('pantalla.firmaCoordinadoraDeFabrica')]].concat(estado === 'delegada' ? [['delegada', T('pantalla.firmaDelegadaOpcion')]] : [])
             : [['', T('pantalla.firmaVentana')]].concat(delegable ? [['delegada', T('pantalla.firmaDelegadaOpcion')]] : [])).concat([['dueno', T('pantalla.firmaSoloDueno')]]);
           var como = T(f.kind === 'freno' ? 'pantalla.firmaComoFrase' : 'pantalla.firmaComoGuion');

@@ -61,7 +61,7 @@ function primerRenglon(prompt) {
 }
 
 // Subagents de exploración libre: no tienen contexto curado ni superficie declarada.
-const ADHOC = new Set(['general-purpose', 'Explore', 'Plan', 'claude']);
+const ADHOC = new Set(['general-purpose', 'Explore', 'Plan', 'claude', 'tycon-adversarial-agent', 'tycon-single-review']);
 
 // Sin corrida abierta ni ronda de revisores en el registro, la fase es la última hora.
 const NO_RUN_WINDOW_MS = 60 * 60 * 1000;
