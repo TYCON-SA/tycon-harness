@@ -66,11 +66,14 @@ test('T44 TeamStoriesTemplates_PreCommitHook_CatchesRenamedAccentedAndSpacedStor
     git('init', '-q', '-b', 'main');
     story('.specs/story-1.1.md', '1.1', 'draft');
     git('add', '-A'); git('commit', '-q', '-m', 'inicio');
+    // la rotura: un `status:` vacío, que el lint ve siempre (los colectores no lo pueden leer); un `[draft` sólo lo ve la
+    // lectura YAML, que sin PyYAML (el python del sistema de macOS) se saltea y la prueba daba rojo en una casa vacía
+    const ROTO = '';
     const cases = [
-      ['control: la misma story rota, sin renombrar', () => story('.specs/story-1.1.md', '1.1', '[draft')],
-      ['renombrada y rota', () => { git('mv', '.specs/story-1.1.md', '.specs/story-1.3.md'); story('.specs/story-1.3.md', '1.3', '[draft'); }],
-      ['con tildes en el nombre', () => story('.specs/story-1.4-migración.md', '1.4', '[draft')],
-      ['con espacios en el nombre', () => story('.specs/story 1.5.md', '1.5', '[draft')],
+      ['control: la misma story rota, sin renombrar', () => story('.specs/story-1.1.md', '1.1', ROTO)],
+      ['renombrada y rota', () => { git('mv', '.specs/story-1.1.md', '.specs/story-1.3.md'); story('.specs/story-1.3.md', '1.3', ROTO); }],
+      ['con tildes en el nombre', () => story('.specs/story-1.4-migración.md', '1.4', ROTO)],
+      ['con espacios en el nombre', () => story('.specs/story 1.5.md', '1.5', ROTO)],
     ];
     for (const [what, make] of cases) {
       git('reset', '-q', '--hard'); git('clean', '-qfd');
