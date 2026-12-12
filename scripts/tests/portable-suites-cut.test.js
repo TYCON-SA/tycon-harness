@@ -184,7 +184,9 @@ test('T5 CorteAnotaLoQueMidio — lo terminado y cuánto llevaba lo que no termi
   assert.ok(await mientrasCorra(c, () => pid('hijo') && pid('suite') && /✅ rapida\.test\.sh/.test(c.salida())), c.salida());
   // así corta el empuje: mata al bash de arriba, sin aviso, y borra la copia del repo en la que corría
   c.p.kill('SIGKILL');
-  await mientrasCorra(c, () => false);
+  // el aviso de salida del bash, no una vuelta de 100 ms: lo que tarde de más le da tiempo al vigía de 2 s del corredor
+  // a ganarle al cierre de `lee`, y entonces la mutación del `padreVivo()` pasaría en verde
+  if (!termino(c)) await new Promise((r) => c.p.once('exit', r));
   for (const d of ['scripts', 'skills']) fs.rmSync(path.join(j.root, d), { recursive: true, force: true });
   assert.ok(await esperar(() => fs.existsSync(registro), 15000), `no anotó nada:\n${c.salida()}`);
   const e = JSON.parse(fs.readFileSync(registro, 'utf8').trim());
