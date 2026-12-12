@@ -229,7 +229,7 @@ test('T8 Freno_LoQueCorre_FrenaConSuRegla', { skip: SKIP_WIN }, () => {
 });
 
 test('T9 Freno_LoQueSoloSeNombra_Pasa', { skip: SKIP_WIN }, () => {
-  for (const c of ['git commit -m "explica por qué no usar --no-verify"', "cat > nota.md <<'EOF'\ngit push -f origin main\nEOF",
+  for (const c of ['git commit -m "explica por qué no usar --no-verify"', "cat > nota.md <<'EOF'\nno usar git push -f origin main\nEOF",
     "git commit -m \"$(cat <<'EOF'\nexplica por qué no usar --no-verify y git clean -fdx\nEOF\n)\""]) {
     const r = freno(c);
     assert.strictEqual(r.status, 0, `${c}\n${r.stderr}`);
@@ -245,4 +245,18 @@ test('T10 Freno_PowerShellYLaDuda_JuzganLoDeHoy', { skip: SKIP_WIN }, () => {
   const d = freno('git -C C:\\Users\\dev\\acme\\ commit --no-verify -m x');
   assert.strictEqual(d.status, 2, d.stderr);
   assert.match(d.stderr, /\[GIT-C2\]/);
+});
+
+// Límite conocido, parche local: el renglón de texto que ARRANCA con un git que frena sigue frenando como hoy (caso del
+// banco block-heredoc-cuya-linea-arranca-con-un-force-push). Falso positivo sabido; se afloja con firma del dueño.
+test('T15 RenglonDeTextoQueArrancaConUnGitQueFrena_FrenaComoHoy_HastaLaFirma', { skip: process.platform === 'win32' && 'el freno es un guion de bash' }, () => {
+  const c = "cat > nota.md <<'EOF'\ngit push -f origin main\nEOF";
+  assert.deepStrictEqual(reglas(c), []);
+  assert.ok(decidir(c, { cwd: CWD, home: HOME }).dudas.some((d) => /firma del dueño/.test(d)));
+  const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command: c }, session_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', cwd: CWD });
+  const r = spawnSync('bash', [GUARD], { input, encoding: 'utf8', timeout: 60000, env: casa.env });
+  assert.strictEqual(r.status, 2, r.stderr);
+  assert.match(r.stderr, /\[GIT-C1\]/);
+  // a mitad de renglón no es comando para ninguna de las dos lecturas
+  assert.deepStrictEqual(decidir("cat > nota.md <<'EOF'\nno usar git push -f origin main\nEOF", { cwd: CWD, home: HOME }).dudas, []);
 });
