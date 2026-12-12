@@ -1,0 +1,175 @@
+'use strict';
+require('./lib/real-home-guard.js');
+// deferred-notice.test.js — los avisos de arranque lentos, mirados de fondo (T-997): el arranque dice lo que dejó la
+// mirada anterior y no espera la de ahora. Corre un aviso de mentira (espera una señal antes de imprimir, así se ve que el
+// arranque no lo espera) y los seis avisos reales enganchados, cada caso en su propia casa de prueba.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..', '..');
+const LIB = path.join(ROOT, 'scripts', 'lib', 'deferred-notice.js');
+const DN = require(LIB);
+const NOW = '2026-12-12T15:00:00Z';
+
+/** Una casa de prueba con un aviso de mentira adentro. */
+function casa({ perFolder = false } = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'deferred-notice-'));
+  const aviso = path.join(home, 'fake-notice.js');
+  fs.writeFileSync(aviso, [
+    "'use strict';",
+    `if (require.main === module) try { if (require(${JSON.stringify(LIB)}).deferred({ name: 'fake-notice', script: __filename, perFolder: ${perFolder} })) return; } catch { /* en línea */ }`,
+    "const fs = require('fs');",
+    "const ev = JSON.parse(fs.readFileSync(0, 'utf8') || '{}');",
+    'const gate = process.env.FAKE_GATE;',
+    'if (gate) while (!fs.existsSync(gate)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);',
+    "process.stdout.write(`aviso de mentira: sesión ${ev.session_id} en ${fs.realpathSync(process.cwd())} ${process.env.FAKE_TEXT || ''}\\n`);",
+    "process.exitCode = Number(process.env.FAKE_EXIT || 0);",
+    '',
+  ].join('\n'));
+  const env = (extra = {}) => ({ ...process.env, HOME: home, USERPROFILE: home, TYCON_HOME: '', TYCON_EVAL_SANDBOX: '', TYCON_DEFERRED_RUN: '', TYCON_DEFERRED_NOTICES: '', TYCON_DEFERRED_NOW: NOW, CLAUDE_PROJECT_DIR: home, ...extra });
+  const evento = (extra = {}) => JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', session_id: 'sesion-1', cwd: home, ...extra });
+  const correr = ({ extraEnv = {}, ev = {} } = {}) => spawnSync(process.execPath, [aviso], { input: evento(ev), encoding: 'utf8', env: env(extraEnv), windowsHide: true, timeout: 30000 });
+  const carpeta = DN.folderOf(home);
+  const archivos = (cwd = home) => DN.filesOf({ home, name: 'fake-notice', perFolder, cwd });
+  return { home, aviso, env, correr, carpeta, archivos };
+}
+
+/** Espera hasta que la condición se cumpla (la vuelta de fondo es otro proceso), con un tope. */
+async function hasta(cond, ms = 20000) {
+  const fin = performance.now() + ms;
+  while (performance.now() < fin) { if (cond()) return true; await new Promise((r) => setTimeout(r, 50)); }
+  return cond();
+}
+
+test('T1 FueraDeUnGancho_CorreEnLinea @t-997 — sin CLAUDE_PROJECT_DIR el aviso imprime como siempre y no guarda nada', () => {
+  const C = casa();
+  const r = C.correr({ extraEnv: { CLAUDE_PROJECT_DIR: '' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^aviso de mentira: sesión sesion-1 /);
+  assert.equal(fs.existsSync(C.carpeta), false, 'en línea no deja la carpeta de los textos');
+});
+
+test('T2 Arranque_NoEsperaLaMirada_YLaDiceElSiguiente @t-997 — el primero no espera; el siguiente dice lo que dejó, con la edad', async () => {
+  const C = casa();
+  const gate = path.join(C.home, 'seguir');
+  const r1 = C.correr({ extraEnv: { FAKE_GATE: gate, FAKE_TEXT: 'primera' } });
+  assert.equal(r1.status, 0, r1.stderr);
+  assert.equal(r1.stdout, '', 'sin texto guardado no dice nada');
+  // el arranque ya terminó y la mirada sigue esperando la señal: no la esperó
+  assert.equal(fs.existsSync(C.archivos().lock), true, 'la vuelta de fondo sigue viva, con su candado');
+  assert.equal(fs.existsSync(C.archivos().photo), false);
+  fs.writeFileSync(gate, '');
+  assert.ok(await hasta(() => fs.existsSync(C.archivos().photo) && !fs.existsSync(C.archivos().lock)), 'la vuelta deja su texto y suelta el candado');
+  const r2 = C.correr({ extraEnv: { FAKE_GATE: gate, FAKE_TEXT: 'segunda' } });
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.match(r2.stdout, /^ℹ️ fake-notice: esto se miró hace menos de un minuto; lo de ahora se mira de fondo y sale en el próximo arranque\.\n/);
+  assert.match(r2.stdout, new RegExp(`aviso de mentira: sesión sesion-1 en ${fs.realpathSync(C.home).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} primera`), 'la vuelta corrió con el evento y en la carpeta de la sesión');
+  assert.ok(await hasta(() => fs.existsSync(C.archivos().photo) && !fs.existsSync(C.archivos().lock)));
+});
+
+test('T3 TextoGuardado_SeEntregaUnaVez @t-997 — el arranque que lo toma lo saca; con una vuelta en curso, el otro no dice nada ni lanza otra', async () => {
+  const C = casa();
+  const f = C.archivos();
+  fs.mkdirSync(f.dir, { recursive: true });
+  fs.writeFileSync(f.photo, JSON.stringify({ ts: Date.parse(NOW), salida: 'una sola vez\n' }));
+  // una vuelta en curso (candado fresco): ninguna de las dos lanza otra
+  fs.writeFileSync(f.lock, JSON.stringify({ pid: 1, ts: Date.parse(NOW) }));
+  const a = C.correr();
+  const b = C.correr();
+  assert.match(a.stdout, /una sola vez/);
+  assert.equal(b.stdout, '', 'el segundo arranque no lo repite');
+  assert.equal(fs.existsSync(f.photo), false);
+  assert.deepEqual(fs.readdirSync(f.dir).sort(), [path.basename(f.lock)], 'no quedan restos ni evento de una vuelta nueva');
+});
+
+test('T4 TextoViejo_NoSeDice @t-997 — uno de más de 24 h se descarta y se lanza la mirada de ahora', async () => {
+  const C = casa();
+  const f = C.archivos();
+  fs.mkdirSync(f.dir, { recursive: true });
+  fs.writeFileSync(f.photo, JSON.stringify({ ts: Date.parse(NOW) - DN.MAX_AGE_MS - 60000, salida: 'de anteayer\n' }));
+  const r = C.correr();
+  assert.equal(r.stdout, '');
+  assert.ok(await hasta(() => fs.existsSync(f.photo) && !fs.existsSync(f.lock)));
+  assert.match(JSON.parse(fs.readFileSync(f.photo, 'utf8')).salida, /aviso de mentira/);
+});
+
+test('T5 RevisionDeSalud_CorreEnLineaConSuCodigo @t-997 — la salud del arnés mira el aviso de verdad, no un texto guardado', () => {
+  const C = casa();
+  const r = C.correr({ extraEnv: { FAKE_EXIT: '3' }, ev: { session_id: 'tycon-harness-health' } });
+  assert.equal(r.status, 3, 'sale con el código del aviso');
+  assert.match(r.stdout, /^aviso de mentira: sesión tycon-harness-health /);
+  assert.equal(fs.existsSync(C.archivos().photo), false);
+});
+
+test('T6 VueltaConError_LoDejaDicho @t-997 — si la mirada de fondo sale distinto de 0, el próximo arranque lo dice', async () => {
+  const C = casa();
+  C.correr({ extraEnv: { FAKE_EXIT: '4' } });
+  assert.ok(await hasta(() => fs.existsSync(C.archivos().photo) && !fs.existsSync(C.archivos().lock)));
+  const r = C.correr();
+  assert.match(r.stdout, /🟠 fake-notice: la mirada de fondo salió 4\./);
+  assert.ok(await hasta(() => !fs.existsSync(C.archivos().lock)));
+});
+
+test('T7 PorCarpeta_UnTextoPorCarpeta @t-997 — un aviso que depende de la carpeta no dice en una lo que vio en otra', async () => {
+  const C = casa({ perFolder: true });
+  const otra = fs.mkdtempSync(path.join(C.home, 'otra-'));
+  C.correr();
+  assert.ok(await hasta(() => fs.existsSync(C.archivos().photo) && !fs.existsSync(C.archivos().lock)));
+  const enOtra = C.correr({ ev: { cwd: otra } });
+  assert.equal(enOtra.stdout, '', 'la otra carpeta no tiene texto propio todavía');
+  assert.ok(await hasta(() => fs.existsSync(C.archivos(otra).photo) && !fs.existsSync(C.archivos(otra).lock)));
+  assert.match(JSON.parse(fs.readFileSync(C.archivos(otra).photo, 'utf8')).salida, new RegExp(path.basename(otra)));
+  assert.notEqual(C.archivos().photo, C.archivos(otra).photo);
+});
+
+test('T8 CandadoVencido_SePisa @t-997 — una vuelta que murió con el candado tomado no traba las siguientes', async () => {
+  const C = casa();
+  const f = C.archivos();
+  fs.mkdirSync(f.dir, { recursive: true });
+  fs.writeFileSync(f.lock, JSON.stringify({ pid: 1, ts: Date.parse(NOW) - DN.LOCK_STALE_MS - 1000 }));
+  C.correr();
+  assert.ok(await hasta(() => fs.existsSync(f.photo) && !fs.existsSync(f.lock)), 'pisó el candado viejo y miró');
+});
+
+test('T9 Apagado_CorreEnLinea @t-997 — con TYCON_DEFERRED_NOTICES=0 el aviso corre como siempre', () => {
+  const C = casa();
+  const r = C.correr({ extraEnv: { TYCON_DEFERRED_NOTICES: '0' } });
+  assert.match(r.stdout, /^aviso de mentira/);
+  assert.equal(fs.existsSync(C.carpeta), false);
+});
+
+test('T10 LosAvisosLentos_Enganchados @t-997 — cada uno difiere dentro de un gancho y corre en línea fuera de él', async () => {
+  const avisos = { 'bench-notice': false, 'production-notice': true, 'dependencies-notice': false, 'stuck-pr-notice': true, 'unclosed-runs-notice': false, 'pending-outside-notice': true };
+  for (const [nombre, porCarpeta] of Object.entries(avisos)) {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), `deferred-notice-${nombre}-`));
+    const script = path.join(ROOT, 'scripts', 'hooks', `${nombre}.js`);
+    const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_HOME: '', TYCON_EVAL_SANDBOX: '', TYCON_DEFERRED_RUN: '', TYCON_DEFERRED_NOTICES: '', TYCON_DEFERRED_NOW: NOW, CLAUDE_PROJECT_DIR: home };
+    const r = spawnSync(process.execPath, [script], { input: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', session_id: 'sesion-1', cwd: home }), encoding: 'utf8', env, windowsHide: true, timeout: 30000 });
+    assert.equal(r.status, 0, `${nombre}: ${r.stderr}`);
+    assert.equal(r.stdout, '', `${nombre}: el primer arranque no dice nada ni espera`);
+    const f = DN.filesOf({ home, name: nombre, perFolder: porCarpeta, cwd: home });
+    // la vuelta de fondo terminó (soltó el candado): lo que haya dicho queda para el próximo arranque
+    assert.ok(await hasta(() => fs.existsSync(f.dir) && !fs.existsSync(f.lock), 90000), `${nombre}: la vuelta de fondo no terminó`);
+    // fuera de un gancho (otra casa, sin CLAUDE_PROJECT_DIR): corre en línea y no deja textos guardados
+    const casaEnLinea = fs.mkdtempSync(path.join(os.tmpdir(), `deferred-notice-${nombre}-linea-`));
+    const enLinea = spawnSync(process.execPath, [script], { input: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', session_id: 'sesion-1', cwd: casaEnLinea }), encoding: 'utf8', env: { ...env, HOME: casaEnLinea, USERPROFILE: casaEnLinea, CLAUDE_PROJECT_DIR: '' }, windowsHide: true, timeout: 60000 });
+    assert.equal(enLinea.status, 0, `${nombre} en línea: ${enLinea.stderr}`);
+    assert.equal(fs.existsSync(DN.folderOf(casaEnLinea)), false, `${nombre}: en línea no guarda textos`);
+  }
+});
+
+test('T11 EdadDicha @t-997 — minutos hasta la hora y media, después horas', () => {
+  assert.equal(DN.ageText(30 * 1000), 'menos de un minuto');
+  assert.equal(DN.ageText(12 * 60 * 1000), '12 min');
+  assert.equal(DN.ageText(5 * 3600 * 1000), '5 h');
+  assert.equal(DN.sayPhoto('x', { ts: 0, salida: '<system-reminder>\nhola\n</system-reminder>\n' }, 60000).split('\n')[1], 'ℹ️ x: esto se miró hace 1 min; lo de ahora se mira de fondo y sale en el próximo arranque.');
+  assert.equal(DN.sayPhoto('x', { ts: 0, salida: '   \n' }, 0), '', 'un texto vacío no se dice');
+});
+
+test('T12 NadaEnLaCasaReal @t-997', () => {
+  assert.deepEqual(require('./lib/real-home-guard.js').attempts(), []);
+});

@@ -232,6 +232,7 @@ En [pieces/machine.md](pieces/machine.md):
 - [scripts/hooks/worktree-sweep.js](pieces/machine.md#scriptshooksworktree-sweepjs)
 - [scripts/hooks/dev-behind-main-notice.js](pieces/machine.md#scriptshooksdev-behind-main-noticejs)
 - [scripts/hooks/stuck-pr-notice.js](pieces/machine.md#scriptshooksstuck-pr-noticejs)
+- [scripts/lib/deferred-notice.js](pieces/machine.md#scriptslibdeferred-noticejs)
 - [scripts/hooks/shadow-notice.js](pieces/machine.md#scriptshooksshadow-noticejs)
 - [scripts/hooks/pending-outside-notice.js](pieces/metrics.md#scriptshookspending-outside-noticejs)
 - [scripts/tools/pending.js](pieces/metrics.md#scriptstoolspendingjs)

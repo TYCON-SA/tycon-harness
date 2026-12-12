@@ -13,6 +13,8 @@
  */
 'use strict';
 try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
+// el arranque no espera este aviso: dice lo que dejó la mirada anterior y lanza la de ahora de fondo (scripts/lib/deferred-notice.js)
+if (require.main === module) try { if (require('../lib/deferred-notice.js').deferred({ name: 'bench-notice', script: __filename })) return; } catch { /* sin la pieza, en línea */ }
 const fs = require('fs');
 const path = require('path');
 // La carpeta del estado la sabe scripts/setup/harness/tycon-home.js. Se carga SI ESTÁ, por su ruta: este

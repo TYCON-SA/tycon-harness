@@ -78,6 +78,8 @@
 // Nunca rompe el arranque: sale 0 siempre.
 // Variables: TYCON_STUCK_PR_HOURS (1), TYCON_GREEN_IDLE_MIN (10). Off: TYCON_STUCK_PR_NOTICE=0.
 if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
+// el arranque no espera este aviso: dice lo que dejó la mirada anterior y lanza la de ahora de fondo (scripts/lib/deferred-notice.js)
+if (require.main === module) try { if (require('../lib/deferred-notice.js').deferred({ name: 'stuck-pr-notice', script: __filename, perFolder: true })) return; } catch { /* sin la pieza, en línea */ }
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

@@ -150,6 +150,16 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Where it is tested:** `scripts/tests/stuck-pr-notice.test.js`, `scripts/tests/outside-contributions.test.js`
 
+## scripts/lib/deferred-notice.js
+
+**What it is:** The slow startup notices (the bench, the production guard, dependencies, stuck pull requests, unclosed runs and pending items outside the door) are looked at in the background: startup says what the previous look left, with its age and only once, and launches the current one.
+
+**Why it exists:** The session waits for the slowest hook. With the machine loaded, those notices took 4 to 9 s each (T-997).
+
+**Who uses it:** Those six notices, only as a Claude Code hook. It is turned off with `TYCON_DEFERRED_NOTICES=0`.
+
+**Where it is tested:** `scripts/tests/deferred-notice.test.js`
+
 ## scripts/tools/pr-keeper.js
 
 **What it is:** The machine's pull request keeper: one process that every 9 minutes reads the open requests of the harness repos, keeps one state per request, and tells the coordinator when one conflicts, is behind its target, or has red checks or a red security analysis. It fixes the mechanical part on its own, with caps: it brings the target into a request that is behind and has no control change record, and reruns once a red the CI does not explain.

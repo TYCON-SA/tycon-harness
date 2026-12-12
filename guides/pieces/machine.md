@@ -150,6 +150,16 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Dónde se prueba:** `scripts/tests/stuck-pr-notice.test.js`, `scripts/tests/outside-contributions.test.js`
 
+## scripts/lib/deferred-notice.js
+
+**Qué es:** Los avisos de arranque lentos (el del banco, el del freno de producción, el de dependencias, el de pedidos trabados, el de ejecuciones sin cerrar y el de pendientes fuera de la puerta) se miran de fondo: el arranque dice lo que dejó la mirada anterior, con su edad y una sola vez, y lanza la de ahora.
+
+**Por qué existe:** La sesión espera al gancho más lento. Con la máquina cargada, esos avisos tardaban de 4 a 9 s cada uno (T-997).
+
+**Quién la usa:** Esos seis avisos, sólo como gancho de Claude Code. Se apaga con `TYCON_DEFERRED_NOTICES=0`.
+
+**Dónde se prueba:** `scripts/tests/deferred-notice.test.js`
+
 ## scripts/hooks/shadow-notice.js
 
 **Qué es:** Avisa al abrir la sesión qué reglas en sombra (`scripts/lib/shadow-mode.js`) vencieron o vencen en 3 días o menos, con cuántas veces habrían frenado, en cuántas sesiones, desde cuándo y quién decide.
