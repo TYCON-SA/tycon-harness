@@ -66,7 +66,8 @@ Sin coordinadora, el «aprobado» de la revisión que lanza la propia sesión ap
   revisión vale para el plan de ahora, no hay pase que correr, y el cuadro de la firma muestra lo que cambió y el motivo
   del modelo. Si dice que cambia lo que el plan hace, si no hay modelo que conteste, o si también cambiaron la historia, la
   parte o lo delicado, se repite la revisión entera. Cada cambio se juzga contra el plan que revisó el pase, sin tope de
-  renglones. No cuenta como otra vuelta. Después de un rechazo no aplica: la corrección vuelve a revisarse entera.
+  renglones. No cuenta como otra vuelta. Después de un rechazo no aplica: la corrección vuelve a revisarse entera. Un «cambia»
+  del modelo queda anotado en gates.log: desde ahí no se le vuelve a preguntar, ni con el plan retocado, hasta otra revisión entera.
 - **Sin veredicto o rechazado, el plan espera a una persona**, como con la coordinadora.
 - **Queda anotada**: en gates.log (`plan-review` y `plan-approval-signed`), en el marcador (`planApproval.revision`) y en
   `approvals.jsonl` de la ejecución, a nombre de «revisión automática (<modelo>)». Viaja en el commit del pedido y la

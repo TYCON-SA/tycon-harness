@@ -2253,3 +2253,23 @@ test('PlanCambiado_ElComando_SinModeloQueJuzgue_PreparaElPaseEnteroYDicePorQue @
   assert.ok(!salida.sinPase && salida.args && salida.args.modo === 'plan', r.stdout);
   assert.match(r.stderr, /corredor de prueba.*se repite la revisión entera/s);
 });
+
+test('PlanCambiado_UnaVezQueElJuezDijoQueCambia_NoSeLePreguntaDeNuevo @T-821', (t) => {
+  const lab = laboratorio(t, { designada: null });
+  informativa(lab, CON_NOTAS);
+  fs.appendFileSync(lab.planFile, `${PASO_DE_LA_NOTA}\n`);
+  const pedidos = [];
+  const p = PR().preparar({ lanza: DESTINO, estado: lab.estado, home: lab.home, config: cfgCon(), juez: juezQue(CAMBIA, pedidos) });
+  assert.ok(!p.sinPase && p.args, JSON.stringify(p));
+  // el «cambia» queda anotado: ni el mismo plan ni otro retocado vuelven a preguntarle hasta que diga que sí
+  for (const extra of ['', '5. Un retoque para preguntar otra vez.\n']) {
+    if (extra) fs.appendFileSync(lab.planFile, extra);
+    lab.siLaPersonaLoPide();
+    const q = PR().preparar({ lanza: DESTINO, estado: lab.estado, home: lab.home, config: cfgCon(), juez: juezQue(SOLO_RESPONDE, pedidos) });
+    assert.ok(!q.sinPase && q.args, JSON.stringify(q));
+    assert.match(String(q.juez), /ya juzgó que un cambio.*se repite la revisión entera/);
+  }
+  assert.strictEqual(pedidos.length, 1);
+  assert.strictEqual(renglonesDe(lab, 'plan-change-judge').length, 1);
+  assert.strictEqual(renglonesDe(lab, 'plan-change-judge')[0].veredicto, 'cambia-el-plan');
+});

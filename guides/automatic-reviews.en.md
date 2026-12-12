@@ -68,7 +68,8 @@ guarantees:
   holds for the current plan, there is no pass to run, and the signature box shows what changed and the model's reason.
   If it says the change alters what the plan does, if no model answers, or if the story, the part or the delicate class
   changed too, the whole review runs again. Each change is judged against the plan the pass reviewed, with no line cap.
-  It does not count as another round. It does not apply after a rejection: the fix is reviewed in full.
+  It does not count as another round. It does not apply after a rejection: the fix is reviewed in full. A «changes» from
+  the model is recorded in gates.log: from then on it is not asked again, not even with a retouched plan, until another full review.
 - **With no verdict or rejected, the plan waits for a person**, as with the coordinator.
 - **It is recorded**: in gates.log (`plan-review` and `plan-approval-signed`), in the marker (`planApproval.revision`)
   and in the run's `approvals.jsonl`, under «automatic review (<model>)». It travels in the request's commit and the CI

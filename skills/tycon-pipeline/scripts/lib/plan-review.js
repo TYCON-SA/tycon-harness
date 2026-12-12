@@ -469,15 +469,6 @@ function preparar({ lanza, destino, estado, designada, config, juez = null, home
   if (sinRevision) return no(sinRevision);
   // la revisión es del plan cerrado: con «Armar el plan» abierto, el plan todavía cambia y la revisión se pierde
   if (!require('./steps.js').isDone(marker, 'plan')) return no(`el plan de la sesión ${dest} no está cerrado: se lanza la revisión después de cerrar «Armar el plan» (complete-step plan)`);
-  // el plan cambió después de una revisión aprobada: un modelo juzga si el cambio sólo responde a lo que ella pidió. Si
-  // dice que sí, la revisión sigue valiendo para el plan de ahora y no se lanza otra vuelta; si no, o sin modelo, la
-  // revisión se repite entera y se dice por qué (`juez` en lo que devuelve)
-  let delJuez = null;
-  if (juez) {
-    const j = cambioQueSoloResponde({ lanza, destino: dest, estado, marker, juez });
-    if (j.constancia) return { codigo: 0, sinPase: true, constancia: j.constancia, destino: dest };
-    delJuez = j.motivo || null;
-  }
   // una pregunta a la persona sin contestar sobre la revisión de este plan: primero su respuesta, salvo que cuente como ausente
   {
     const sinRegistro = [];
@@ -490,6 +481,16 @@ function preparar({ lanza, destino, estado, designada, config, juez = null, home
       const away = policy().ownerAway({ mark: marca, askedAt: Date.parse(pregunta.ts), now: Date.now(), minutes: cfgPregunta.plan_review.owner_away_minutes });
       if (!away.away) return no(`hay una pregunta abierta a la persona sobre la revisión de este plan (desde ${pregunta.ts}): se lanza con su respuesta (review-answer) o cuando cuente como ausente`);
     }
+  }
+  // el plan cambió después de una revisión aprobada: un modelo juzga si el cambio sólo responde a lo que ella pidió. Si
+  // dice que sí, la revisión sigue valiendo para el plan de ahora y no se lanza otra vuelta; si no, o sin modelo, la
+  // revisión se repite entera y se dice por qué (`juez` en lo que devuelve). Va después de la pregunta abierta a la persona
+  // y antes de la cuarta vuelta: no es otra vuelta
+  let delJuez = null;
+  if (juez) {
+    const j = cambioQueSoloResponde({ lanza, destino: dest, estado, marker, juez });
+    if (j.constancia) return { codigo: 0, sinPase: true, constancia: j.constancia, destino: dest };
+    delJuez = j.motivo || null;
   }
   // la cuarta vuelta de la misma historia no se lanza sola: la decide una persona, aunque esté ausente
   {
@@ -1012,6 +1013,10 @@ function cambioQueSoloResponde({ lanza, destino, estado, marker, juez }) {
   let delicate;
   try { delicate = pipeline().computeDelicate({ story: storyDe(marker), repo: marker.repoPath, planText: plan.texto, batch: batchDe(parte) }); } catch (_) { delicate = { value: true }; }
   if (delicate.value !== c.delicate.value) return fallo('el cambio vuelve delicada a la historia');
+  // el juicio es contra la revisión que hizo el pase: un «cambia» anotado no se vuelve a preguntar, ni con el plan retocado
+  const base = c.cambio && c.cambio.base ? c.cambio.base : c.id;
+  const nego = juezYaNego({ estado, lanza, destino, corrida, base });
+  if (nego) return fallo(nego);
   const { quitadas, sumadas } = cambioDelPlan(revisado, plan.texto);
   let j;
   try {
@@ -1022,7 +1027,9 @@ function cambioQueSoloResponde({ lanza, destino, estado, marker, juez }) {
   if (!j || j.sinModelo || !VEREDICTOS_DEL_JUEZ.includes(j.veredicto)) {
     return fallo(`no hubo un modelo que lo juzgara (${(j && j.sinModelo) || 'sin veredicto que se pueda leer'})`);
   }
-  if (j.veredicto !== 'solo-responde') return fallo(`un modelo juzgó que cambia lo que el plan hace (${j.motivo || 'sin motivo'})`);
+  const motivoDelJuez = String(j.motivo || 'sin motivo').replace(/\s+/g, ' ').trim().slice(0, 500);
+  anotarRenglon(estado, { name: JUICIO, status: 'ok', sesion: lanza, destino, corrida, base, huellaPlan: sha(plan.texto), veredicto: j.veredicto, motivo: motivoDelJuez });
+  if (j.veredicto !== 'solo-responde') return fallo(`un modelo juzgó que cambia lo que el plan hace (${motivoDelJuez})`);
   const ahora = Date.now();
   const id = sha(`${lanza}|${destino}|${ahora}|cambio`).slice(0, 12);
   const constancia = {
@@ -1031,8 +1038,8 @@ function cambioQueSoloResponde({ lanza, destino, estado, marker, juez }) {
     hora: new Date(ahora).toISOString(),
     huellas: { ...c.huellas, plan: sha(plan.texto) },
     plan_revisado: revisado,
-    cambio: { revisado: huellaRevisada, de: c.id, quitadas, sumadas,
-      juez: { veredicto: j.veredicto, motivo: String(j.motivo || '').slice(0, 500), modelo: j.modelo || null, corredor: j.corredor || null } },
+    cambio: { revisado: huellaRevisada, de: c.id, base, quitadas, sumadas,
+      juez: { veredicto: j.veredicto, motivo: motivoDelJuez, modelo: j.modelo || null, corredor: j.corredor || null } },
   };
   const texto = `${JSON.stringify(constancia, null, 2)}\n`;
   escribirDeUnaVez(rutaConstancia(estado, lanza, destino), texto);
@@ -1042,6 +1049,20 @@ function cambioQueSoloResponde({ lanza, destino, estado, marker, juez }) {
     cambio: true, sumadas: sumadas.length, quitadas: quitadas.length,
   }, ahora);
   return { constancia };
+}
+
+const JUICIO = 'plan-change-judge';
+
+/**
+ * Si un modelo ya juzgó que un cambio al plan revisado por `base` cambia lo que el plan hace, el motivo; si no, null.
+ * Con el registro ilegible no se sabe: cuenta como que sí.
+ */
+function juezYaNego({ estado, lanza, destino, corrida, base }) {
+  const problemas = [];
+  const n = renglones(estado, problemas).filter((j) => j.name === JUICIO && j.sesion === lanza && j.destino === destino && j.base === base
+    && mismaCorrida(j.corrida, corrida) && j.veredicto !== 'solo-responde').pop();
+  if (problemas.length) return `no pude leer los juicios anteriores (${problemas[0]})`;
+  return n ? `un modelo ya juzgó que un cambio a este plan cambia lo que hace (${n.motivo || 'sin motivo'})` : null;
 }
 
 /** ¿La constancia informativa tiene su renglón en gates.log? `tieneRenglon` cuenta sólo las que firman. */
@@ -1617,7 +1638,8 @@ function accionDelPlan({ estado, sesion, marker, config, home, ahora = Date.now(
     if (cambios === 1) out.reintento = true;
     // un plan cambiado después de una revisión aprobada va primero al juez del cambio, que no es otra vuelta: si el
     // juez no lo deja pasar, `plan-review` pide la respuesta de la cuarta vuelta antes de lanzar el pase entero
-    const alJuez = deOtraVersion && APROBADOS.includes(c.veredicto) && typeof c.plan_revisado === 'string';
+    const alJuez = deOtraVersion && APROBADOS.includes(c.veredicto) && typeof c.plan_revisado === 'string'
+      && !juezYaNego({ estado, lanza: c.lanzo, destino: c.destino, corrida: corridaDe(marker), base: c.cambio && c.cambio.base ? c.cambio.base : c.id });
     const v = alJuez ? { falta: false } : cuartaVuelta({ estado, destino: sesion, marker });
     if (v.falta) {
       out.cuartaVuelta = { vueltas: v.vueltas };
