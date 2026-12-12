@@ -1158,7 +1158,8 @@ defecto, y el perfil la vuelve sólo del dueño con `approvals.owner_only`. Si n
 otro, y lo contesta una persona con su click (en la pestaña de la coordinadora o en la de la sesión) o desde su
 terminal (`marker.js resume-autonomy --terminal --for-session <sesión>`, que deja un permiso). La decisión la toma la sesión detenida con `marker.js resume-autonomy`: el mensaje que la
 coordinadora le manda sólo la despierta, y si el comando sale 1 la sesión sigue detenida. Un «No» (`owner-reject`) queda
-anotado y la sesión no vuelve a preguntar sola por esa detención; sólo `resume-autonomy --ask-again` la pide de nuevo.
+anotado y la sesión no vuelve a preguntar sola por esa detención; sólo `resume-autonomy --ask-again` la pide de nuevo. Después
+de un «No», la coordinadora ya no la retoma por delegación: la decide una persona, con su click o su terminal.
 Mientras está detenida, ni `set-autonomous true`, ni `set` con otra historia, ni cerrarla sin firma, ni borrarla desde
 otra sesión son salidas. El botón de pánico (`STOP_AUTONOMY`) no deja renglón: lo levanta una persona a mano.
 
