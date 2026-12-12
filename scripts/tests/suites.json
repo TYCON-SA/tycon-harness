@@ -1467,7 +1467,7 @@
       "requiere": []
     },
     {
-      "__nota": "Un guion de shell que ya está en el disco y escribe una historia frena como si el renglón se escribiera en la consola (bash, sh, source, el punto y como programa), también el guion de Node o Python que lanza; el que no toca historias, la prueba que las arma en su carpeta temporal y el del arnés instalado pasan (T-940).",
+      "__nota": "Un guion de shell que ya está en el disco y escribe una historia frena como si el renglón se escribiera en la consola (bash, sh, source, el punto y como programa), también el guion de Node o Python que lanza, la historia que recibe como argumento, la de un for y la que escribe después de un cd propio; el que no toca historias, la prueba que las arma en su carpeta temporal y el del arnés instalado pasan (T-940, T-946).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-shell-script-on-disk.test.js",
       "requiere": []

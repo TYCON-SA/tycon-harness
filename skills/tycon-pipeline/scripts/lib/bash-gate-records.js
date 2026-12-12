@@ -30,7 +30,7 @@ const { CD_DEL_TRAMO, NOMBRA_UNA_CONSTANCIA, copiaFueraDeLosRepos, comandosSimpl
 const AR = require('./bash-gate-archives.js');
 const { guionesDeShellQueCorre, pruebaRevisadaDe } = require('./bash-gate-shell-test.js');
 const { partesDelCd } = require('./bash-gate-cd-parts.js');
-const { ESCRIBE, HEREDOC_ENTERO, archivoDeTar, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
+const { ESCRIBE, HEREDOC_ENTERO, archivoDeTar, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, citarParaElShell, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { carpetasDelGit, raizDelRepo, unirCarpetas } = require('./bash-gate-git-batch.js');
 const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, quitarCuerposDeHeredoc, scriptsInline, tramos } = require('./bash-gate-targets.js');
 const { FOR_IN, anidadosHasta, carpetasDelComando, cdInicial, comandosAnidados, comandosPorOtroPrograma, destinosBorrados, destinosDeCopia, destinosDeGuionDeSed, editaEnSitio, guionesDeShellEscritos, guionesDeShellEnDisco, movidosFueraDeMd, palabrasDelEditor, sedsLiterales, sinCuerposDeTexto } = require('./bash-gate-commands.js');
@@ -794,9 +794,11 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
     // un guion de shell que ya está en el disco corre lo que dice (T-940): cada renglón suyo que escribe, borra o edita en
     // el lugar y nombra la ruta de una historia, o una variable que el guion asigna a una, se mira como otro comando desde
     // la carpeta del comando, con esas asignaciones delante. Sólo esos: el guion entero tarda minutos, y la prueba que
-    // arma historias en su carpeta temporal (`cd "$T"`) frenaría por la carpeta que no se resuelve. Límites: no sigue un
-    // `cd` del guion ni la ruta que recibe como argumento o de un `for`. Uno que no se lee entero cuenta si nombra una
-    // historia y escribe o borra
+    // arma historias en su carpeta temporal (`cd "$T"`) frenaría por la carpeta que no se resuelve. Los argumentos que
+    // recibe y las palabras de un `for` ya vienen puestas donde se usan (bash-gate-shell-test.js), y después de un `cd`
+    // del guion a una carpeta escrita, el renglón se mira desde esa carpeta, también si escribe un `.md` que no nombra
+    // una historia (T-946). Después de un `cd` que no se resuelve, desde la del comando, como antes. Uno que no se lee
+    // entero cuenta si nombra una historia y escribe o borra
     const escribe = (t) => ESCRIBE.test(t) || BORRA_O_MUEVE.test(t) || Boolean(editaEnSitio(t));
     const enDisco = guionesDeShellQueCorre(cmd, cwd, sesion, instalados);
     const grande = enDisco.find((g) => g.grande && NOMBRA_RUTA_DE_HISTORIA.test(g.texto) && escribe(g.texto));
@@ -806,9 +808,32 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
         .filter((m) => NOMBRA_RUTA_DE_HISTORIA.test(m[2]));
       const nombra = (t) => NOMBRA_RUTA_DE_HISTORIA.test(t) || asignadas.some((m) => new RegExp(`\\$\\{?${m[1]}\\b`).test(t));
       const delante = asignadas.map((m) => `${m[1]}=${m[2]}`).join('\n');
-      for (const r of comandosAnidados(g.texto).flatMap((sub) => tramos(sub)).filter((t) => nombra(t) && escribe(t))) {
-        const t = delante ? `${delante}\n${r}` : r;
-        const h = historiasPorConsola(t, cwd, extractWriteTargets(t, { keep: () => true }), sesion, [], hondo + 1, instalados);
+      const mirar = (r, carpeta) => {
+        const t = [delante, carpeta ? `cd ${citarParaElShell(carpeta)}` : '', r].filter(Boolean).join('\n');
+        return historiasPorConsola(t, cwd, extractWriteTargets(t, { keep: () => true }), sesion, [], hondo + 1, instalados);
+      };
+      const [principal, ...anidados] = comandosAnidados(g.texto);
+      // la carpeta de cada renglón: la del comando hasta un `cd` del guion; null si el `cd` no se resuelve. Un `( … )` la
+      // deja como estaba al cerrar
+      let carpeta = cwd;
+      const pila = [];
+      for (const r of tramos(principal)) {
+        const s = r.trim().replace(/^(?:(?:do|then|else|\{)\s+)+/, '');
+        if (s.startsWith('(')) pila.push(carpeta);
+        const cd = /^\(?\s*(?:builtin\s+)?(?:cd|pushd)\s+(?:-[LPe@]+\s+)*(?:--\s+)?(['"]?)([^\s'"$`~;&|()\\]+)\1\s*\)?$/.exec(s);
+        if (cd) carpeta = carpeta === null ? null : resolveTarget(cd[2], carpeta, process.platform, { homeVariable: true });
+        else if (/^\(?\s*(?:builtin\s+)?(?:cd|pushd|popd)\b/.test(s)) carpeta = null;
+        else if (escribe(r)) {
+          const otra = carpeta !== null && carpeta !== cwd;
+          if (nombra(r) || (otra && /\.md\b/i.test(r))) {
+            const h = mirar(r, otra ? carpeta : null);
+            if (h.length) return h;
+          }
+        }
+        if (/\)\s*$/.test(s) && pila.length) carpeta = pila.pop();
+      }
+      for (const r of anidados.flatMap((sub) => tramos(sub)).filter((t) => nombra(t) && escribe(t))) {
+        const h = mirar(r, null);
         if (h.length) return h;
       }
     }

@@ -120,12 +120,52 @@ function guionesDeShellQueCorre(cmd, cwd, sesion = cwd, instalados = []) {
   for (let hondo = 0; hondo < 3 && pendientes.length; hondo++) {
     const siguientes = [];
     for (const texto of pendientes) {
-      for (const g of guionesDeShellEnDisco(texto, [...new Set([cwd, sesion])], instalados)) {
+      for (const leido of guionesDeShellEnDisco(texto, [...new Set([cwd, sesion])], instalados)) {
+        // con sus argumentos y las palabras de sus `for` puestas donde se usan (T-946)
+        const g = leido.grande ? leido : { ...leido, texto: conPalabrasDeLosFor(conArgumentos(leido.texto, leido.argv)) };
         if (!revisada(g.archivo)) out.push(g);
         if (!g.grande) siguientes.push(g.texto);
       }
     }
     pendientes = siguientes;
+  }
+  return out;
+}
+
+// una palabra que va tal cual en el renglón: sin espacios, comillas ni nada que el shell lea; un comodín, sí
+const PALABRA_LLANA = /^[\w./@%+,:=*?[\]-]+$/;
+const comoPalabra = (w) => (PALABRA_LLANA.test(w) ? w : `'${String(w).replace(/'/g, "'\\''")}'`);
+
+/**
+ * El guion con sus argumentos donde los usa (`"$1"`, `${2}`, `"$@"`, `$*`): `bash g.sh <historia>` con `echo x > "$1"`
+ * adentro se mira como `echo x > <historia>`. Uno que no le pasaron queda como estaba. Adentro de
+ * otras comillas (`"$1/x"`) va sólo una palabra llana. Límite: no sigue un `shift` ni un `set --`.
+ */
+function conArgumentos(texto, argv) {
+  if (!Array.isArray(argv) || !argv.length) return texto;
+  const valor = (n) => (n === '@' || n === '*' ? argv : (argv[Number(n) - 1] === undefined ? null : [argv[Number(n) - 1]]));
+  return String(texto)
+    .replace(/"\$(?:\{([1-9@*])\}|([1-9@*]))"/g, (m, a, b) => { const v = valor(a || b); return v ? v.map(comoPalabra).join(' ') : m; })
+    .replace(/\$(?:\{([1-9@*])\}|([1-9@*]))(?![0-9])/g, (m, a, b) => { const v = valor(a || b); return v && v.every((w) => PALABRA_LLANA.test(w)) ? v.join(' ') : m; });
+}
+
+// la cabeza de un `for` con sus palabras escritas: `for f in specs/*.md; do`
+const CABEZA_DE_FOR = /(^|[\s;&|(])for[ \t]+([A-Za-z_]\w*)[ \t]+in[ \t]+([^;\n]*)/g;
+
+/**
+ * El guion con las palabras de cada `for` puestas donde usa su variable, después de la cabeza: `for f in specs/*.md;
+ * do sed -i … "$f"; done` se mira como `sed -i … specs/*.md`. Sólo las palabras escritas: una lista que sale de un
+ * comando (`$(ls)`) o de otra variable queda como estaba.
+ */
+function conPalabrasDeLosFor(texto) {
+  let out = String(texto);
+  for (const m of [...out.matchAll(CABEZA_DE_FOR)].reverse()) {
+    const palabras = m[3].trim();
+    if (!palabras || /[$`\\]/.test(palabras)) continue;
+    const desde = m.index + m[0].length;
+    const v = m[2];
+    const usa = new RegExp(`"\\$(?:\\{${v}\\}|${v}(?!\\w))"|\\$(?:\\{${v}\\}|${v}(?!\\w))`, 'g');
+    out = out.slice(0, desde) + out.slice(desde).replace(usa, () => palabras);
   }
   return out;
 }
@@ -142,4 +182,4 @@ function renglonesQueLanzan(guiones) {
   return [...new Set(guiones.filter((g) => !g.grande).flatMap((g) => comandosAnidados(g.texto).flatMap((sub) => tramos(sub))).filter((t) => LANZA_GUION.test(t)))];
 }
 
-module.exports = { PRUEBA_DE_SHELL, pruebasQueSoloCorre, pruebaRevisadaDe, guionesDeShellQueCorre, renglonesQueLanzan };
+module.exports = { PRUEBA_DE_SHELL, pruebasQueSoloCorre, pruebaRevisadaDe, guionesDeShellQueCorre, renglonesQueLanzan, conArgumentos, conPalabrasDeLosFor };

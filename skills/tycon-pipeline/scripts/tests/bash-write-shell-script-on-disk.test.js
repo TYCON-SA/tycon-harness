@@ -1,7 +1,8 @@
 'use strict';
 // T-940: el freno de historias lee los guiones de shell que ya están en el disco y el comando corre (`bash g.sh`,
 // `sh ./g.sh`, `source g.sh`, `. g.sh`, `./g.sh`), y los guiones de Node o Python que esos guiones lanzan. Antes pasaban
-// aunque escribieran la historia, mientras `node w.js` frenaba.
+// aunque escribieran la historia, mientras `node w.js` frenaba. T-946: también la historia que el guion recibe como
+// argumento, la de un `for` y la que escribe después de un `cd` propio.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -53,6 +54,18 @@ function corral() {
   const relleno = `# ${'x'.repeat(200)}\n`;
   fs.writeFileSync(path.join(repo, 'grande.sh'), `#!/bin/sh\n${relleno.repeat(Math.ceil(MAS_QUE_EL_TOPE / relleno.length))}echo x > specs/story-1.1.md\n`, ejecutable);
   fs.writeFileSync(path.join(instalado, 'arnes.sh'), '#!/bin/sh\necho x > specs/story-1.1.md\n', ejecutable);
+  // T-946: la historia que llega como argumento, la de un `for` y la que se escribe después de un `cd` del guion
+  fs.writeFileSync(path.join(repo, 'specs', '1-2-algo.md'), '---\nstory: "1.2"\nepic: "1"\ntitle: "y"\nstatus: in-progress\n---\n\n# y\n');
+  fs.writeFileSync(path.join(repo, 'specs', 'notas.md'), '# notas\n');
+  fs.mkdirSync(path.join(repo, 'docs'));
+  fs.writeFileSync(path.join(repo, 'arg.sh'), '#!/bin/sh\necho x > "$1"\n', ejecutable);
+  fs.writeFileSync(path.join(repo, 'todos.sh'), '#!/bin/sh\nfor f in "$@"; do\n  sed -i \'\' \'s/a/b/\' "$f"\ndone\n', ejecutable);
+  fs.writeFileSync(path.join(repo, 'llama.sh'), '#!/bin/sh\nbash arg.sh "$1"\n', ejecutable);
+  fs.writeFileSync(path.join(repo, 'for.sh'), "#!/bin/sh\nfor f in specs/*.md; do sed -i '' 's/a/b/' \"$f\"; done\n", ejecutable);
+  fs.writeFileSync(path.join(repo, 'cd.sh'), '#!/bin/sh\ncd specs && echo x > story-1.1.md\n', ejecutable);
+  fs.writeFileSync(path.join(repo, 'cd-renglon.sh'), '#!/bin/sh\ncd specs\necho hola\necho x > 1-2-algo.md\n', ejecutable);
+  // el `cd` de un `( … )` no sigue afuera, y en otra carpeta un `.md` que no es una historia pasa
+  fs.writeFileSync(path.join(repo, 'cd-ok.sh'), '#!/bin/sh\n(cd specs && cat 1-2-algo.md)\necho x > 1-2-algo.md\ncd docs\necho x > notas.md\n', ejecutable);
   return { raiz, estado, repo, instalado };
 }
 
@@ -107,5 +120,31 @@ test('T4 GuionDeShellGrande_NombraHistoriaYEscribe_Frena — el que no se lee en
   const c = corral();
   try {
     assert.strictEqual(juzgador(c)('bash grande.sh'), HISTORIA);
+  } finally { fs.rmSync(c.raiz, { recursive: true, force: true }); }
+});
+
+// T5 GuionDeShellEnDisco_HistoriaPorArgumento_Frena
+// 🔴 Falla con: el guion de shell que escribe lo que recibe como argumento (`"$1"`, `"$@"` en un `for`, o pasado a otro
+// guion) sin mirar qué le pasó el comando (T-946).
+test('T5 GuionDeShellEnDisco_HistoriaPorArgumento_Frena — la ruta que el guion recibe', () => {
+  const c = corral();
+  try {
+    const freno = juzgador(c);
+    for (const cmd of ['bash arg.sh specs/story-1.1.md', './arg.sh specs/story-1.1.md', 'F=specs/story-1.1.md; bash arg.sh "$F"', 'bash todos.sh specs/notas.md specs/1-2-algo.md', 'bash llama.sh specs/story-1.1.md']) {
+      assert.strictEqual(freno(cmd), HISTORIA, cmd);
+    }
+    for (const cmd of ['bash arg.sh notas.txt', 'bash arg.sh specs/notas.md', 'bash todos.sh specs/notas.md', 'bash ok.sh specs/story-1.1.md']) assert.strictEqual(freno(cmd), '', cmd);
+  } finally { fs.rmSync(c.raiz, { recursive: true, force: true }); }
+});
+
+// T6 GuionDeShellEnDisco_ForYCdPropio_Frena
+// 🔴 Falla con: no poner las palabras de un `for` donde el guion usa su variable, o mirar desde la carpeta del comando el
+// renglón que viene después de un `cd` del guion (T-946).
+test('T6 GuionDeShellEnDisco_ForYCdPropio_Frena — el for con comodín y el cd del guion', () => {
+  const c = corral();
+  try {
+    const freno = juzgador(c);
+    for (const cmd of ['bash for.sh', 'bash cd.sh', 'bash cd-renglon.sh']) assert.strictEqual(freno(cmd), HISTORIA, cmd);
+    assert.strictEqual(freno('bash cd-ok.sh'), '', 'el cd de un ( … ) no sigue afuera, y en docs/ un .md que no es historia pasa');
   } finally { fs.rmSync(c.raiz, { recursive: true, force: true }); }
 });
