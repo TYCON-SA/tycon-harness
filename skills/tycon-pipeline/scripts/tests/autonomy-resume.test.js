@@ -927,18 +927,31 @@ test('T449e TareaDeFondoDeMasDeUnaHora_NoCuenta @T-449', (t) => {
 // que sólo se va con otra completa (un turno pesado). El cierre lo contaba como una vuelta sin progreso y, con el tope
 // en una, detenía la autonomía y pedía la firma del dueño.
 // 🔴 Falla con: «AUTONOMÍA DETENIDA — la vuelta no resolvió ninguno de los fallos de la anterior» con sólo la completa
-// vieja en rojo y ninguna roja pendiente de repetir.
-const COMPLETA_VIEJA = (extra = {}) => ({
+// vieja en rojo y cada roja de la completa ya verde repetida sola.
+const SUITE_A = 'tests/a.test.js';
+const COMPLETA_VIEJA = (c, extra = {}) => ({
   iter: 1, noProgressStreak: 0, lastFailures: FALLOS, testsFailed: [],
+  testsFullReds: [{ repo: c.repo, legible: true, rutas: [SUITE_A], verdes: [SUITE_A], at: '2026-12-11T10:00:00.000Z' }],
   checks: { tests: 'red:exit=1', 'tests-suite': 'green' },
   checksAt: { tests: '2026-12-11T10:00:00.000Z', 'tests-suite': '2026-12-11T10:20:00.000Z' },
   ...extra,
 });
+/** La espera del turno pesado de la sesión S, anotada en la fila. */
+function esperaDeTurno(c) {
+  const fila = path.join(c.estado, 'coordination', 'suite-waits');
+  fs.mkdirSync(fila, { recursive: true });
+  fs.writeFileSync(path.join(fila, `${S}.json`), JSON.stringify({ sid: S, what: 'portón', at: Date.now() - 60000 }));
+}
+/** El cierre con un marcador; `detenida` y `orden` (lo que el freno le devuelve al agente). */
+function cierreConMarcador(t, extra, { fondo = [], turno = false } = {}) {
+  const c = casaNueva(t);
+  escribirMarcador(c, typeof extra === 'function' ? extra(c) : COMPLETA_VIEJA(c, extra));
+  if (turno) esperaDeTurno(c);
+  return { c, ...cierreCon(c, conversacion(c, fondo)) };
+}
 
 test('T876a SoloFaltaLaCompleta_NoDetieneNiPideFirma @T-876', (t) => {
-  const c = casaNueva(t);
-  escribirMarcador(c, COMPLETA_VIEJA());
-  const x = cierreCon(c, conversacion(c, []));
+  const { c, ...x } = cierreConMarcador(t, {});
   assert.ok(!x.detenida, `sólo la completa vieja en rojo no detiene: ${x.r.stdout}`);
   const m = leerMarcador(c);
   assert.strictEqual(m.autonomous, true);
@@ -952,32 +965,58 @@ test('T876a SoloFaltaLaCompleta_NoDetieneNiPideFirma @T-876', (t) => {
 });
 
 test('T876b SoloFaltaLaCompleta_ConEsperaDeTurno_DejaCerrar @T-876', (t) => {
-  const c = casaNueva(t);
-  escribirMarcador(c, COMPLETA_VIEJA());
-  const fila = path.join(c.estado, 'coordination', 'suite-waits');
-  fs.mkdirSync(fila, { recursive: true });
-  fs.writeFileSync(path.join(fila, `${S}.json`), JSON.stringify({ sid: S, what: 'portón', at: Date.now() - 60000 }));
-  const x = cierreCon(c, conversacion(c, []));
+  const { c, ...x } = cierreConMarcador(t, {}, { turno: true });
   assert.ok(!x.detenida, x.r.stdout);
   assert.notStrictEqual((x.out || {}).decision, 'block', `esperando el turno, el cierre pasa: ${x.r.stdout}`);
   assert.strictEqual(leerMarcador(c).autonomous, true);
 });
 
 test('T876c OtroRojo_SigueDeteniendo @T-876', (t) => {
-  // una roja propia pendiente de repetir: el rojo es del agente, como siempre
-  let c = casaNueva(t);
-  escribirMarcador(c, COMPLETA_VIEJA({ testsFailed: [{ repo: c.repo, ruta: 'tests/a.test.js' }] }));
+  const casos = {
+    'una roja propia por repetir': (c) => COMPLETA_VIEJA(c, { testsFailed: [{ repo: c.repo, ruta: SUITE_A }] }),
+    'el build en rojo además': (c) => COMPLETA_VIEJA(c, { checks: { tests: 'red:exit=1', 'tests-suite': 'green', build: 'red:exit=1' }, lastFailures: ['tests → red:exit=1', 'build → red:exit=1'] }),
+    'la completa más nueva que la repetición': (c) => COMPLETA_VIEJA(c, { checksAt: { tests: '2026-12-11T10:30:00.000Z', 'tests-suite': '2026-12-11T10:20:00.000Z' } }),
+    'sin la hora de la completa': (c) => COMPLETA_VIEJA(c, { checksAt: { 'tests-suite': '2026-12-11T10:20:00.000Z' } }),
+    'con la hora de la repetición ilegible': (c) => COMPLETA_VIEJA(c, { checksAt: { tests: '2026-12-11T10:00:00.000Z', 'tests-suite': 'ayer' } }),
+  };
+  for (const [caso, marcador] of Object.entries(casos)) {
+    const x = cierreConMarcador(t, marcador);
+    assert.ok(x.detenida, `${caso}: detiene como siempre: ${x.r.stdout}`);
+    assert.match(x.r.stdout, /la vuelta no resolvió ninguno de los fallos/, caso);
+  }
+});
+
+test('T876d TareaDeFondoAjena_NoEsLaEsperaDeLaCompleta @T-876', (t) => {
+  // un vigilante de la CI de fondo, sin turno pedido: el cierre no pasa, le pide al agente la completa
+  const x = cierreConMarcador(t, {}, { fondo: [{ id: 'toolu_vigilante', at: haceSeg(30) }] });
+  assert.ok(!x.detenida, x.r.stdout);
+  assert.strictEqual((x.out || {}).decision, 'block', `una tarea de fondo ajena no deja cerrar: ${x.r.stdout}`);
+  assert.match(x.out.reason, /Corré la completa/);
+});
+
+test('T876e MismaCompletaVieja_UnaSolaVez @T-876', (t) => {
+  const c = casaNueva(t);
+  escribirMarcador(c, COMPLETA_VIEJA(c));
   let x = cierreCon(c, conversacion(c, []));
-  assert.ok(x.detenida, `con una roja por repetir detiene: ${x.r.stdout}`);
+  assert.ok(!x.detenida, x.r.stdout);
+  // el agente repite otra suite verde (medición nueva) con la misma completa vieja: ya no vale, escala como siempre
+  const m = leerMarcador(c);
+  m.checksAt = { ...m.checksAt, 'tests-suite': '2026-12-11T10:40:00.000Z' };
+  fs.writeFileSync(marcadorDe(c), JSON.stringify(m));
+  x = cierreCon(c, conversacion(c, []));
+  assert.ok(x.detenida, `la segunda vez con la misma completa detiene: ${x.r.stdout}`);
   assert.match(x.r.stdout, /la vuelta no resolvió ninguno de los fallos/);
-  // otro control en rojo además de la completa
-  c = casaNueva(t);
-  escribirMarcador(c, COMPLETA_VIEJA({ checks: { tests: 'red:exit=1', 'tests-suite': 'green', build: 'red:exit=1' }, lastFailures: ['tests → red:exit=1', 'build → red:exit=1'] }));
-  x = cierreCon(c, conversacion(c, []));
-  assert.ok(x.detenida, `con el build en rojo detiene: ${x.r.stdout}`);
-  // la completa en rojo sin una repetición verde posterior: es la completa nueva, no la vieja
-  c = casaNueva(t);
-  escribirMarcador(c, COMPLETA_VIEJA({ checksAt: { tests: '2026-12-11T10:30:00.000Z', 'tests-suite': '2026-12-11T10:20:00.000Z' } }));
-  x = cierreCon(c, conversacion(c, []));
-  assert.ok(x.detenida, `con la completa más nueva que la repetición detiene: ${x.r.stdout}`);
+});
+
+test('T876f RojasDeLaCompletaSinLeerOSinRepetir_SigueDeteniendo @T-876', (t) => {
+  const casos = {
+    'el resumen de la completa ilegible': (c) => COMPLETA_VIEJA(c, { testsFullReds: [{ repo: c.repo, legible: false, rutas: [], verdes: [] }] }),
+    'sin las rojas de la completa anotadas': (c) => COMPLETA_VIEJA(c, { testsFullReds: undefined }),
+    'la lista de la completa vacía': (c) => COMPLETA_VIEJA(c, { testsFullReds: [{ repo: c.repo, legible: true, rutas: [], verdes: [] }] }),
+    'una roja de la completa sin repetir verde': (c) => COMPLETA_VIEJA(c, { testsFullReds: [{ repo: c.repo, legible: true, rutas: [SUITE_A, 'tests/b.test.js'], verdes: [SUITE_A] }] }),
+  };
+  for (const [caso, marcador] of Object.entries(casos)) {
+    const x = cierreConMarcador(t, marcador);
+    assert.ok(x.detenida, `${caso}: detiene como siempre: ${x.r.stdout}`);
+  }
 });

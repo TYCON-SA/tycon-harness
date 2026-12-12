@@ -1061,7 +1061,8 @@ function avisarBajaDePantalla(marker) {
  * no saca ni pide las de éste.
  *   · `record --summary <resumen> --repo <repo>`: reemplaza las de ese repo con las fallas del resumen de
  *     run-suites-json.js (sin resumen legible, ninguna) y borra `checks['tests-suite']`, para que no quede en pie el rojo
- *     de una suite sola anterior;
+ *     de una suite sola anterior; anota además las rojas propias de esa completa en `testsFullReds` (`legible: false` sin
+ *     resumen), y `clear` suma ahí cada repetición verde que no fue perdonada por heredada (on-stop-dod-gate.js);
  *   · `clear --path <ruta> --repo <repo> [--summary <resumen> --tree <árbol> [--coverage-file <lcov>]]`: saca esa ruta (la suite
  *     sola salió verde); con el resumen de la suite sola y la foto de su carpeta, la suma a lo guardado de la completa
  *     roja, con su cobertura; con `--result <tests-result.json> [--story-id <id>] [--sealed <copia>] [--inherited]`,

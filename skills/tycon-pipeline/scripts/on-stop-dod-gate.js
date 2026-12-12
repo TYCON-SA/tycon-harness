@@ -305,20 +305,47 @@ function computeGate(marker) {
 }
 
 /**
- * ¿El único rojo es el de la suite completa vieja? (T-876) Todo esto junto: el único fallo es `tests` en rojo, la última
- * repetición de una suite sola (`tests-suite`) salió verde después de esa completa, y no queda ninguna roja propia por
- * repetir (`testsFailed`; las de main no cuentan, esperan a main). Lo que falta es otra completa, no un arreglo.
+ * ¿El único rojo es el de la suite completa vieja? (T-876) Todo esto junto: el único fallo es `tests` en rojo; la última
+ * repetición de una suite sola (`tests-suite`) salió verde después de esa completa, con las dos horas legibles; las rojas
+ * de la completa se pudieron leer y hay al menos una (`testsFullReds`, que anota `marker.js tests-failed record`), y cada
+ * una salió verde repetida sola (no perdonada por heredada); y no queda ninguna roja propia por repetir (`testsFailed`;
+ * las de main no cuentan, esperan a main). Devuelve la hora de esa completa, o null: lo que falta es otra completa, no un
+ * arreglo.
  */
 function soloFaltaLaCompleta(marker, failures) {
-  if (failures.length !== 1 || !/^tests → red\b/.test(failures[0])) return false;
+  if (failures.length !== 1 || !/^tests → red\b/.test(failures[0])) return null;
   const checks = marker.checks || {};
   const at = marker.checksAt || {};
-  if (checks['tests-suite'] !== 'green') return false;
+  if (checks['tests-suite'] !== 'green') return null;
   const completa = Date.parse(at.tests);
   const repeticion = Date.parse(at['tests-suite']);
-  if (!Number.isFinite(completa) || !Number.isFinite(repeticion) || repeticion < completa) return false;
+  if (!Number.isFinite(completa) || !Number.isFinite(repeticion) || repeticion < completa) return null;
+  const completas = Array.isArray(marker.testsFullReds) ? marker.testsFullReds : [];
+  if (!completas.length || !completas.some((x) => x && Array.isArray(x.rutas) && x.rutas.length)) return null;
+  const todasVerdes = completas.every((x) => x && x.legible === true && Array.isArray(x.rutas)
+    && x.rutas.every((r) => Array.isArray(x.verdes) && x.verdes.includes(r)));
+  if (!todasVerdes) return null;
   const rojas = Array.isArray(marker.testsFailed) ? marker.testsFailed : [];
-  return rojas.every((x) => x && x.main && x.main.sha);
+  return rojas.every((x) => x && x.main && x.main.sha) ? String(at.tests) : null;
+}
+
+/**
+ * La espera real de la suite completa de esta sesión, o null: el turno pesado pedido (su espera en la fila, heavy-turn.js
+ * `readWait`), el turno tomado (la sesión está entre las ejecuciones grandes que corren) o la completa corriendo (el
+ * candado de `run-check tests`). Otra tarea de fondo no cuenta. `{ what, since }`.
+ */
+function esperaDeLaCompleta(sessionId, now = Date.now()) {
+  const fresh = (ms) => Number.isFinite(ms) && now - ms <= RUN_IN_FLIGHT_MAX_MS;
+  try {
+    const ht = require(path.join(__dirname, '..', '..', '..', 'scripts', 'tools', 'heavy-turn.js'));
+    const w = ht.readWait(os.homedir(), sessionId, now, { keep: true });
+    if (w && fresh(w.at)) return { what: `la espera del turno (${w.what || 'ejecución grande'})`, since: new Date(w.at).toISOString() };
+    const corre = ht.holders({ home: os.homedir(), now }).find((h) => h && h.sid === sessionId);
+    if (corre) return { what: `la ejecución grande con el turno (${corre.what || 'suite completa'})`, since: new Date(Number(corre.at)).toISOString() };
+  } catch (_) { /* sin el turno (un árbol sin el arnés) no se sabe: se mira el candado */ }
+  const enCurso = runInFlight(sessionId, now);
+  if (enCurso && enCurso.check === 'tests') return { what: 'la suite completa', since: enCurso.since };
+  return null;
 }
 
 // Un mensaje que da algo por terminado. Con límites de letra y no `\b`: `\b` no ve las tildes («terminé»).
@@ -504,10 +531,10 @@ function main() {
   const gate = computeGate(marker);
   if (gate.green) {                     // objetivo cumplido → deja cerrar
     // Un verde cierra el lazo: el próximo rojo es un primer rojo, aunque repita uno de antes.
-    if (last.length || marker.noProgressStreak || 'lastTestsFailed' in marker || marker.lastMeasure || marker.sameMeasureStreak || marker.waitedRun || marker.waitedWork) {
+    if (last.length || marker.noProgressStreak || 'lastTestsFailed' in marker || marker.lastMeasure || marker.sameMeasureStreak || marker.waitedRun || marker.waitedWork || marker.waitedFullSuite) {
       marker.lastFailures = []; marker.noProgressStreak = 0; delete marker.lastTestsFailed;
       delete marker.lastMeasure; delete marker.sameMeasureStreak; delete marker.waitedRun;
-      delete marker.waitedWork; delete marker.forgivenSameMeasure;
+      delete marker.waitedWork; delete marker.forgivenSameMeasure; delete marker.waitedFullSuite;
       writeMarker(sessionId, marker);
     }
     if ((marker.checks || {}).tests === 'sin-turno') {
@@ -582,20 +609,19 @@ function main() {
   delete marker.waitedWork; delete marker.forgivenSameMeasure;
   // Sólo falta la suite completa (T-876): las rojas salieron verdes repetidas solas y queda el rojo de la completa vieja,
   // que se va sólo con otra completa, en el turno pesado. No es una vuelta sin progreso ni gasta una vuelta: con la
-  // espera del turno anotada (o la completa corriendo de fondo) el cierre pasa; sin ella, el agente corre la completa,
-  // que pide el turno. Una medición igual después cae en el tope de cierres con la misma medición, como siempre.
-  if (soloFaltaLaCompleta(marker, gate.failures)) {
+  // espera real de la completa (el turno pedido o tomado, o la completa corriendo) el cierre pasa; sin ella, el agente
+  // corre la completa, que pide el turno. Vale una vez por completa vieja: con la misma, la segunda entrada cuenta como
+  // una vuelta más y escala como siempre. Una medición igual después cae en el tope de cierres con la misma medición.
+  const completaVieja = soloFaltaLaCompleta(marker, gate.failures);
+  if (completaVieja && marker.waitedFullSuite !== completaVieja) {
+    marker.waitedFullSuite = completaVieja;
     marker.lastFailures = gate.failures;
     marker.noProgressStreak = 0;
     if (failedNow !== null) marker.lastTestsFailed = failedNow; else delete marker.lastTestsFailed;
-    const work = workInFlight(event, sessionId);
-    if (work) {
-      marker.waitedWork = work.key;
-      marker.forgivenSameMeasure = 1;
-    }
     writeMarker(sessionId, marker);
-    if (work) {
-      toPerson = [toPerson, `Sólo falta la suite completa: ${work.what} sigue en marcha (desde ${work.since}). No es un rojo que arregle la vuelta.`].filter(Boolean).join('\n');
+    const espera = esperaDeLaCompleta(sessionId);
+    if (espera) {
+      toPerson = [toPerson, `Sólo falta la suite completa: ${espera.what} sigue en marcha (desde ${espera.since}). No es un rojo que arregle la vuelta.`].filter(Boolean).join('\n');
       return allowStop();
     }
     const gateCmd = `bash "${path.join(__dirname, 'test-gate.sh')}"${marker.repoPath ? ` "${marker.repoPath}"` : ''}`;

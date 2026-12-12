@@ -261,10 +261,14 @@ function cmdTestsFailed(argv) {
     const mainSha = resumen && resumen.main_check && resumen.main_check.sha ? resumen.main_check.sha : null;
     marker.testsFailed = [...ajenas, ...ff.fromSummary(resumen, repo, undefined, opt('--full-ts')).map((x) => (deMain.has(x.ruta) ? { ...x, main: { sha: mainSha } } : x))];
     for (const campo of ['checks', 'checksAt', 'checksProvenance']) if (marker[campo]) delete marker[campo]['tests-suite'];
-    marker.lastTouch = nowIso();
-    writeMarker(marker);
     const nuevas = marker.testsFailed.filter((x) => x.repo === repo);
     const propias = nuevas.filter((x) => !(x.main && x.main.sha));
+    // las rojas propias de esta completa y cuáles salieron verdes repetidas (`testsFullReds`): el cierre de turno sabe así
+    // que sólo falta otra completa. Sin resumen legible no hay lista que valga: `legible: false`
+    const otrasCompletas = Array.isArray(marker.testsFullReds) ? marker.testsFullReds.filter((x) => x && x.repo !== repo) : [];
+    marker.testsFullReds = [...otrasCompletas, { repo, legible: resumen !== null, rutas: propias.map((x) => x.ruta), verdes: [], at: nowIso() }];
+    marker.lastTouch = nowIso();
+    writeMarker(marker);
     if (propias.length) process.stderr.write(`[test-gate] suites que fallaron, anotadas para repetir primero: ${propias.map((x) => x.ruta).join(', ')}\n`);
     if (nuevas.length > propias.length) process.stderr.write(`[test-gate] de main (no hace falta repetirlas): ${nuevas.filter((x) => x.main && x.main.sha).map((x) => x.ruta).join(', ')}\n`);
     return;
@@ -392,6 +396,11 @@ function cmdTestsFailed(argv) {
       } catch (e) { process.stderr.write(`[test-gate] ⚠️  no pude sumar la repetición a lo guardado (${e.message}): la completa va a correr entera\n`); }
     }
     marker.testsFailed = [...ajenas, ...quedan];
+    // la repetición verde de verdad (no la perdonada por heredada) queda en las rojas de la completa
+    const completa = Array.isArray(marker.testsFullReds) ? marker.testsFullReds.find((x) => x && x.repo === repo) : null;
+    if (completa && !argv.includes('--inherited') && Array.isArray(completa.rutas) && completa.rutas.includes(ruta)) {
+      completa.verdes = [...new Set([...(Array.isArray(completa.verdes) ? completa.verdes : []), ruta])];
+    }
     marker.lastTouch = nowIso();
     const rojoAntes = porRepeticiones ? marker.checks.tests : null;
     if (porRepeticiones) {
