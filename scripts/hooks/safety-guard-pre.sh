@@ -80,7 +80,7 @@ set -u
 # pasó a otro, no lo toca.
 # Límites conocidos: el corte de lo lanzado usa `pgrep`; donde no está (el Git Bash de Windows), el freno sale 2 recién
 # cuando termina lo que espera. Sin `ps -o` el freno se reconoce sólo por /proc/<pid>/cmdline, y sin ninguno de los
-# dos el reloj no actúa.
+# dos el reloj no actúa. Sin `sleep` (un PATH mínimo) tampoco: el vigía sale sin cortar.
 # ── Cuánto tarda cada paso (TYCON_SAFETY_TRACE) ──────────────────────────────────────────────────────────────────────
 # Para encontrar el paso que se vuelve lento con la máquina cargada: con `TYCON_SAFETY_TRACE=1` (o la ruta de un archivo),
 # cada node que lanza el freno, y lo que lanzan ellos, anota cuándo arranca y cuánto tardó (scripts/lib/safety-trace.js,
@@ -184,7 +184,7 @@ _sg_pid=$$
 ( (
   _sg_id="$(sg_identity "$_sg_pid")"
   [[ "$_sg_id" == *safety-guard-pre.sh* ]] || exit 0
-  sleep "$SG_CLOCK_S"
+  sleep "$SG_CLOCK_S" || exit 0
   # el número del proceso pudo pasar a otro: sólo se corta si sigue siendo este freno
   _sg_now="$(sg_identity "$_sg_pid")"
   [[ -n "$_sg_now" && "$_sg_now" == "$_sg_id" && "$_sg_now" == *safety-guard-pre.sh* ]] || exit 0
@@ -773,7 +773,8 @@ _firma_solo_lee() {
   _salida="$(mktemp "${TMPDIR:-/tmp}/safety-guard-firma.XXXXXX" 2>/dev/null || env -u TMPDIR mktemp 2>/dev/null)" || return 1
   printf '%s' "$CMD" | "$HNODE" "$_lib" --sign-gate >"$_salida" 2>/dev/null &
   _pid=$!
-  ( sleep 5; kill -9 "$_pid" 2>/dev/null ) >/dev/null 2>&1 &
+  # sin `sleep` (un PATH mínimo) no corta: matar al node antes de que conteste frenaría lo que sólo lee
+  ( sleep 5 && kill -9 "$_pid" 2>/dev/null ) >/dev/null 2>&1 &
   _vigia=$!
   wait "$_pid" 2>/dev/null
   kill "$_vigia" 2>/dev/null
@@ -2543,7 +2544,8 @@ _sql_solo_busca_texto() {
   _salida="$(mktemp "${TMPDIR:-/tmp}/safety-guard-sql.XXXXXX" 2>/dev/null || env -u TMPDIR mktemp 2>/dev/null)" || return 1
   printf '%s' "$CMD" | "$HNODE" "$_lib" >"$_salida" 2>/dev/null &
   _pid=$!
-  ( sleep 5; kill -9 "$_pid" 2>/dev/null ) >/dev/null 2>&1 &
+  # sin `sleep` (un PATH mínimo) no corta: matar al node antes de que conteste frenaría lo que sólo lee
+  ( sleep 5 && kill -9 "$_pid" 2>/dev/null ) >/dev/null 2>&1 &
   _vigia=$!
   wait "$_pid" 2>/dev/null
   kill "$_vigia" 2>/dev/null

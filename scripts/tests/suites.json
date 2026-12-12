@@ -2606,6 +2606,24 @@
       "requiere": []
     },
     {
+      "__nota": "T-822: el cierre de «Correr las pruebas» corre antes los controles del commit y no cierra si frenan; el chequeo previo de la ventana no los corre y un hermano ausente no frena.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/marker-complete-step.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-822 y T-834: un pedido de revisores que no lanza (controles del commit, chequeo previo de la ventana, lista vacía) no gasta la vuelta.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/pipeline-reviewers.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-822: `adhoc test` en verde avisa y sale 1 si los controles del commit frenan.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/marker-adhoc.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "un pase con lentes sin medir se completa repitiendo sólo esas lentes (solo_lentes) y juntándolas con adversarial-verdict.js juntar, sólo sobre lo mismo congelado. Carpetas temporales, sin red.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adversarial-repeat.test.js",

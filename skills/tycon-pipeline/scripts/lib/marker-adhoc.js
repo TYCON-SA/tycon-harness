@@ -448,6 +448,25 @@ function cmdAdhoc(sub, payloadJson) {
     console.error(codigo !== 0 ? `marker.js adhoc test: salió con ${codigo}; anotado: así no guarda.`
       : cuantas === null ? 'marker.js adhoc test: en verde; anotado en el camino corto (no pude saber cuántas pruebas corrió).'
         : 'marker.js adhoc test: en verde; anotado en el camino corto.');
+    // con las pruebas en verde, los controles del commit sobre lo del disco (T-822): lo que frenarían se arregla ahora,
+    // antes de pedir revisores y pase; después, el arreglo vence lo revisado. Las pruebas quedan anotadas como corrieron.
+    // Un repo del carril que ya no está en disco (una copia retirada) no tiene nada que mirar: se dice y se sigue. Sin
+    // ningún repo, los controles no corren, y también se dice: no haber mirado no es haber pasado
+    if (codigo === 0) {
+      const delCarril = repo ? [repo] : adhocBase.reposDelCarril(ahora);
+      const repos = delCarril.filter((r) => adhocBase.sigueElRepo(r));
+      for (const r of delCarril.filter((x) => !repos.includes(x))) console.error(`⚠️  marker.js adhoc test: ${r} ya no es un repo (no está en disco o perdió su .git): sus controles del commit no se corrieron.`);
+      if (!repos.length) {
+        appendLog('adhoc.log', { kind: 'ADHOC_COMMIT_CHECKS', codigo: 0, sinRepos: true, ...(repo ? { repo } : {}) });
+        console.error('⚠️  marker.js adhoc test: el carril no tiene ningún repo en disco: los controles del commit no se corrieron.');
+      }
+      const antes = require('./commit-checks-first.js').antesDeRevisar({ repos, stateDir: STATE_DIR, sid: estado.SID, quien: 'el camino corto', accion: 'no está listo para revisar', volver: 'volvé a correr `adhoc test`' });
+      if (antes.error) {
+        appendLog('adhoc.log', { kind: 'ADHOC_COMMIT_CHECKS', codigo: 1, motivo: antes.error.slice(0, 600), ...(repo ? { repo } : {}) });
+        console.error(`marker.js adhoc test: las pruebas pasaron, pero ${antes.error}.`);
+        process.exit(1);
+      }
+    }
     process.exit(codigo);
   }
   // `adhoc capture <imagen>`: la captura de la pantalla construida. No pide firma: no aprueba nada, y el freno de guardar

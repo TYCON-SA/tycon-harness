@@ -394,6 +394,9 @@ The harness controls this, not anyone's memory:
   running 4 at a time about the same, and a gate of up to 40 suites takes less time than a pass. With more than 40
   suites, with another gate already beside it, or with less free memory, the gate waits for the pass (it exits 75 and
   says why). Memory is checked once, at the start; if it cannot be measured, it does not stop the gate, and that is said.
+  The same holds with the turn reserved for another session, even before its pass is recorded: on 11/12 a gate of 84
+  suites ran beside a reserved pass, the load reached 42 and the pass was cut (T-853). The gate of the session that owns
+  the reservation (the `--to` one) has no such cap; the gate of the coordinator that set it for another session does.
 
 - **Two large runs at once, with free memory.** The turn (`scripts/tools/heavy-turn.js`) is requested by the suite runner,
   when it is about to run 100 suites or more, scoped or not, by the whole portable run and by the quick suite at startup.
@@ -441,7 +444,10 @@ The harness controls this, not anyone's memory:
   whom to tell. On 8/12 the coordinator reserved over another session's reservation without noticing. One with the same
   owner (and the coordinator's own, without `--to`) changes as always, and one of a closed session is replaced saying
   so. `heavy-turn.js release --reserve` frees it; it expires after 90 minutes (a round of
-  reviewers or a pass; the three hours are a suite's) and, if the coordinator's session closed, after 10. With
+  reviewers or a pass; the three hours are a suite's) and, if both the session that set it and the session it is for
+  closed, after 10. A reservation with `--to` survives the coordinator's relay: on 11/12 the outgoing one reserved for
+  Moreno's pass, closed, and the reservation expired with the pass running (T-854). While a reservation for another
+  session is in force, `grant` gives no «go»: the session could not take it (T-789). With
   `--to <session>`, the reservation belongs to that session: it launches what was reserved (its pass without the
   pipeline, the next point) and its gate takes the turn with no separate «go», even if it was in the queue. It is for
   one thing at a time: if its gate is already running, the pass hook blocks; with the pass in flight nothing stops its
@@ -947,6 +953,11 @@ UPDATE SET DEFAULT` and with a `DROP … IF EXISTS`: that is the accepted cost, 
 through, in a multi-repo lane too. If it does not recognize the runner, or the saved output is not enough to tell, it
 writes down the green run and says so: «no pude saber cuántas pruebas corrió». A suite from another folder that runs and
 passes still counts.
+
+**Green is not ready to save.** With the tests green, `adhoc test` dry-runs the commit checks on the change. If they
+stop it, it still records the green run, says «las pruebas pasaron, pero…» with the reason and exits 1. Fix it before
+asking for reviewers, because fixing it afterwards changes what was reviewed. In the harness repo it also runs the CI
+test that stops new platform names in the core.
 
 **A foreign save, while the lane waits for its reviewers, asks for the click.** While a high-risk short path waits for its
 reviewers and the pass, the session saves nothing, not in another repo or another worktree either. If what it saves is

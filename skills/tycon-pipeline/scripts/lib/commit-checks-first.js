@@ -13,11 +13,14 @@
  * corre antes de la firma de guardar). Si frena, o no se puede correr, la vuelta de revisores o el pase no se lanzan y
  * el motivo dice qué dijeron. En el repo del arnés corre además la prueba de la CI que frena nombres de plataforma
  * nuevos en el núcleo (`nombresDePlataforma`): el gancho del commit no los cuenta. Un árbol que ya pasó en esta sesión
- * no se vuelve a mirar: la huella del repo (el árbol que daría el commit de todo) se anota al pasar, y una vuelta sobre
- * el mismo árbol no paga los controles dos veces.
+ * no se vuelve a mirar: la huella del repo (el árbol que daría el commit de todo, con la historia y la evidencia) se
+ * anota al pasar, y una vuelta sobre el mismo árbol no paga los controles dos veces.
  *
  * Lo llaman `pipeline.js advisors` y `smart-reloop` (por `congelarVuelta`) y `marker.js freeze-adversarial` y
- * `mark-adversarial-launched` (por `congelarPase`), antes de sellar y copiar lo que se va a mirar.
+ * `mark-adversarial-launched` (por `congelarPase`), antes de sellar y copiar lo que se va a mirar. Y antes que ellos, el
+ * cierre de «Correr las pruebas» (`complete-step run-tests`) y cada verde de `adhoc test` en el camino corto (T-822): el
+ * arreglo que piden (un comentario «stable-data», un nombre real) entra antes de pedir los revisores, y el pedido llega
+ * con el árbol ya pasado, sin gastar la vuelta.
  *
  * Apagado: TYCON_COMMIT_CHECKS_FIRST=0 (lo dice en cada vuelta). `TYCON_PRECOMMIT_READ_ONLY` lo pone el chequeo, nunca
  * quien llama.
@@ -106,16 +109,20 @@ function nombresDePlataforma(repo, env = process.env) {
 
 /**
  * `{ ok: true, mirados, salteados }` o `{ error }`. `repos`: rutas de los repos de la vuelta. `quien`: «los revisores»
- * o «el pase», para el motivo. `controles` y `huella` se inyectan en las pruebas.
+ * o «el pase», para el motivo, y `accion` lo que no pasa («no se lanza»; en el cierre de un paso, «no cierra»), y
+ * `volver` qué hacer después del arreglo (por defecto «volvé a lanzar»; en el cierre de un paso, «volvé a cerrar el paso»).
+ * `controles`, `huella` y `neutralidad` se inyectan en las pruebas.
  */
-function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', story = null, env = process.env, controles = null, huella = null, neutralidad = null } = {}) {
+function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion = 'no se lanza', volver = null, story = null, env = process.env, controles = null, huella = null, neutralidad = null } = {}) {
   if (String(env.TYCON_COMMIT_CHECKS_FIRST || '') === '0') {
-    process.stderr.write(`⚠️  commit-checks-first: apagado (TYCON_COMMIT_CHECKS_FIRST=0): ${quien} se lanza sin correr antes los controles del commit; si frenan al commitear, vencen sus constancias.\n`);
+    process.stderr.write(`⚠️  commit-checks-first: apagado (TYCON_COMMIT_CHECKS_FIRST=0): ${quien} sigue sin correr antes los controles del commit; si frenan al commitear, vencen sus constancias.\n`);
     return { ok: true, mirados: [], salteados: [], apagado: true };
   }
   const so = require('./save-ok.js');
   const correr = controles || ((o) => so.controlesDelCommit(o));
-  const medir = huella || ((r) => so.huella(r));
+  // el atajo compara el árbol del commit entero, papeleo incluido: el gancho lo mira, y un cambio sólo en la historia
+  // tiene que volver a correrlo
+  const medir = huella || ((r) => so.huella(r, { conPapeleo: true }));
   const vistos = leer(stateDir, sid);
   const mirados = [];
   const salteados = [];
@@ -131,12 +138,12 @@ function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', story = 
     const h = medir(repo);
     const arbol = h && !h.error && h.arbol ? h.arbol : null;
     if (arbol && vistos[repo] && vistos[repo].arbol === arbol) { salteados.push(repo); continue; }
-    const r = correr({ repos: [repo], para: 'revision', story });
+    const r = correr({ repos: [repo], para: 'revision', story, ...(volver ? { volver } : {}) });
     if (!r || r.codigo !== 0) {
-      return { error: `${quien} no se lanza: ${(r && r.motivo) || 'los controles del commit no contestaron'}. Arreglalo antes de revisar: después, el arreglo cambia la huella y vence lo revisado` };
+      return { error: `${quien} ${accion}: ${(r && r.motivo) || 'los controles del commit no contestaron'}. Arreglalo antes de revisar: después, el arreglo cambia la huella y vence lo revisado` };
     }
     const n = (neutralidad || nombresDePlataforma)(repo, env);
-    if (n && n.error) return { error: `${quien} no se lanza: ${n.error}. Arreglalo antes de revisar: después, el arreglo cambia la huella y vence lo revisado` };
+    if (n && n.error) return { error: `${quien} ${accion}: ${n.error}. Arreglalo antes de revisar: después, el arreglo cambia la huella y vence lo revisado` };
     if (arbol) anotar(stateDir, sid, repo, arbol);
     mirados.push(repo);
   }
