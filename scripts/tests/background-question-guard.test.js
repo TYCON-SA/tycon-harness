@@ -957,3 +957,27 @@ test('T40 Formas_LoQueEncontroFable_LectorComun @U1c', (t) => {
   assert.strictEqual(decidir(toy, evento(LANZADA, 'Bash', { command: CASO_A })), null);
   assert.match(erroresDe(toy), /no pude mirar el comando .*palabras escritas/);
 });
+
+// U1c, tercera revisión de Fable: lo que corre acá y ahora se mira también cuando el lector no puede leer el texto
+// (una variable entre comillas dobles, barras de escape) y lo que le llega a un shell por la entrada o escrito y corrido;
+// un `rm` de un `trap` o de un `ssh` no hace «comando que borra».
+test('T41 Formas_AcaYAhora_LectorComun @U1c', () => {
+  const tmpdir = TMP;
+  const forma = (c) => (B.formaQuePidePermiso(c, { tmpdir }) || {}).forma || null;
+  for (const c of [
+    String.raw`ls | xargs -I{} sh -c "cd {}; rm -rf $S/*"`,
+    String.raw`echo 'cd x; rm -rf $S/*' | bash`,
+    String.raw`bash <<< "cd x; rm -rf $S/*"`,
+    String.raw`echo 'cd x; rm -rf $S/*' > /tmp/s.sh; bash /tmp/s.sh`,
+    String.raw`eval cd x \&\& rm -rf $S/*`,
+    String.raw`eval cd x\; rm -rf $S/*`,
+  ]) assert.strictEqual(forma(c), 'variable-con-comodin', c);
+  for (const c of [
+    String.raw`T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; bash -c "cd $T && make"`,
+    String.raw`ssh h 'rm -f /tmp/x'; bash -c "echo $X"`,
+    String.raw`eval "git rm $x*"`,
+    String.raw`eval "$cmd"; rm -f a`,
+    String.raw`watch "docker ps; ls /srv/x/*"`,
+    String.raw`echo "rm -rf /srv/x/*" | grep rm`,
+  ]) assert.strictEqual(forma(c), null, c);
+});

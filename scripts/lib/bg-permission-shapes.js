@@ -33,12 +33,12 @@ const FORMAS = {
 };
 
 // por dónde llega a correr un `rm` que este freno mira: lo que corre acá y ahora. Escrito en el comando, adentro de una
-// sustitución, detrás de `xargs` o de `find -exec`, y en el texto de un `bash -c`, `eval`, `su -c` o `watch`. Negar de
+// sustitución, detrás de `xargs` o de `find -exec`, en el texto de un `bash -c`, `eval`, `su -c` o `watch`, lo que le llega
+// a un shell por la entrada (`echo '…' | bash`, `bash <<< '…'`) y lo escrito y corrido por el mismo comando. Negar de
 // más le cuesta a la sesión reescribir el comando; dejar pasar la deja trabada. No se miran el texto de un `trap` (corre
 // al salir: `trap 'rm -rf "$T"' EXIT` es la forma común de limpiar), el de un `ssh` (borra en otra máquina, donde el
-// consejo de usar el TMPDIR no vale), el cuerpo de un heredoc ni lo que le llega a un shell por la entrada (los heredocs
-// se sacan antes de leer, abajo)
-const VIAS_DEL_RM = new Set(['directo', 'sustitucion', 'xargs', 'find -exec', 'bash -c', 'eval', 'su -c', 'watch']);
+// consejo de usar el TMPDIR no vale) ni el cuerpo de un heredoc (se saca antes de leer, abajo)
+const VIAS_DEL_RM = new Set(['directo', 'sustitucion', 'xargs', 'find -exec', 'bash -c', 'eval', 'su -c', 'watch', 'entrada', 'escrito']);
 // por dónde llega a correr un shell que este freno mira para la forma `bash-c-armado`: las mismas, menos `xargs` (un
 // `sh -c` detrás de las opciones de xargs no cuenta, como antes; el pegado a `xargs` se mira aparte)
 const VIAS_DEL_SHELL = new Set([...VIAS_DEL_RM].filter((v) => v !== 'xargs'));
@@ -118,23 +118,34 @@ function formaQuePidePermiso(cmd, { tmpdir = os.tmpdir(), home = os.homedir() } 
     if (lectura.comandos.some((c) => c.programa && !Array.isArray(c.crudas))) {
       throw Object.assign(new Error('el lector común (shell-parse.js) no entrega las palabras escritas de cada comando'), { contrato: true });
     }
-    const rms = lectura.comandos.filter((c) => c.programa === 'rm');
-    // «un comando que borra»: un `rm` leído, o uno donde empieza un comando adentro de un texto que el lector no leyó
-    const hayRm = rms.length > 0 || RM.test(texto);
-    if (!hayRm && !lectura.comandos.some((c) => TEXTO_QUE_CORRE.has(c.programa))) return null;
+    // «un comando que borra»: un `rm` que corre acá y ahora, o uno donde empieza un comando adentro de un texto que el
+    // lector no leyó
+    const hayRm = lectura.comandos.some((c) => c.programa === 'rm' && VIAS_DEL_RM.has(c.via)) || RM.test(texto);
+    if (!hayRm && !lectura.comandos.some((c) => TEXTO_QUE_CORRE.has(c.programa) || SHELLS_C.has(c.programa))) return null;
     // las variables armadas con una sustitución: su valor no se conoce antes de correr
     const deSustitucion = new Set();
     for (const m of texto.matchAll(/(?:^|[\s;&|\n(])(?:export\s+|local\s+|readonly\s+)?([A-Za-z_][A-Za-z0-9_]*)=["']?[^\s;&|]*?(?:\$\(|`)/g)) deSustitucion.add(m[1]);
     const usaDeSustitucion = (a) => [...a.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].some((x) => deSustitucion.has(x[1]));
-    // el texto que corre acá un `eval`, `watch` o `su` y que el lector no pudo leer (una variable entre comillas dobles,
-    // un `\;` sin comillas) se vuelve a leer como queda escrito, sin las comillas dobles de afuera, como lo leía el freno
+    // el texto que corre acá un `eval`, `watch`, `su` o un shell con `-c` y que el lector no pudo leer (una variable entre
+    // comillas dobles, un `\;` o un `\&\&` sin comillas) se vuelve a leer como queda escrito: sin las comillas dobles de
+    // afuera y sin las barras de escape, como lo leía el freno
+    const tal = (x) => (/^"[\s\S]*"$/.test(x) ? x.slice(1, -1) : /^'/.test(x) ? x : x.replace(/\\(.)/g, '$1'));
     const lecturas = [lectura];
     for (const c of lectura.comandos) {
-      if (!TEXTO_QUE_CORRE.has(c.programa) || !VIAS_DEL_SHELL.has(c.via)) continue;
+      if (!VIAS_DEL_RM.has(c.via)) continue;
       const w = crudasDe(c);
       if (!w) continue;
-      const adentro = w.slice(1).filter((x) => x !== null).map((x) => (/^"[\s\S]*"$/.test(x) ? x.slice(1, -1) : x === '\\;' ? ';' : x));
-      if (adentro.length) lecturas.push(sp.leerComando(adentro.join(' '), { cwd: null, home }));
+      let adentro = null;
+      if (TEXTO_QUE_CORRE.has(c.programa)) adentro = w.slice(1).filter((x) => x !== null).map(tal);
+      else if (SHELLS_C.has(c.programa)) {
+        const i = w.indexOf('-c');
+        if (i > 0 && typeof w[i + 1] === 'string' && /^"[\s\S]*"$/.test(w[i + 1])) adentro = [tal(w[i + 1])];
+      }
+      if (adentro && adentro.length) lecturas.push(sp.leerComando(adentro.join(' '), { cwd: null, home }));
+    }
+    // el texto entre comillas dobles que un shell recibe por `<<<` (`bash <<< "cd x; rm -rf $S/*"`), lo mismo
+    for (const m of texto.matchAll(/(?:^|[\s;&|(/])(?:bash|sh|zsh|dash)(?:\s+-[A-Za-z]+)*\s*<<<\s*"((?:[^"\\]|\\.)*)"/g)) {
+      lecturas.push(sp.leerComando(m[1], { cwd: null, home }));
     }
     for (const l of lecturas) {
       const f = formaDeLosRm(l.comandos.filter((x) => x.programa === 'rm' && VIAS_DEL_RM.has(x.via)), usaDeSustitucion, { tmpdir, home });
