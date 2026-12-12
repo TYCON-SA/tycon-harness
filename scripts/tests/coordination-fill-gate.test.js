@@ -753,12 +753,33 @@ test('NadieQuieto_EsperaConLaPalabra_NoLaRepite: una espera anotada «espera que
   session(t, 's-w', 'Wanda');
   const since = new Date(t.nowMs - 15 * 60000).toISOString();
   fs.mkdirSync(path.join(t.state, 'doing'), { recursive: true });
-  fs.writeFileSync(path.join(t.state, 'doing', 's-w.json'), JSON.stringify({ text: 'vigilar el pedido', at: since, waitingFor: 'espera que entre el pedido 12', waitingSince: since }));
+  fs.writeFileSync(path.join(t.state, 'doing', 's-w.json'), JSON.stringify({ text: 'vigilar la firma', at: since, waitingFor: 'espera la firma del dueño para la 8.1', waitingSince: since }));
   const r = idleRun(t, { transcript: transcript(t) });
   const d = r.stdout ? JSON.parse(r.stdout) : null;
   assert.strictEqual(d && d.decision, 'block', r.stderr);
-  assert.match(d.reason, /Wanda \(espera que entre el pedido 12 desde las \d\d:\d\d\)/);
+  assert.match(d.reason, /Wanda \(espera la firma del dueño para la 8\.1 desde las \d\d:\d\d\)/);
   assert.doesNotMatch(d.reason, /espera espera/);
+});
+
+// 🔴 Falla con: el freno de nadie quieto le exige a la coordinadora darle trabajo liviano (otra ficha) a la sesión que dejó
+//    su ficha en un pedido, quieta o esperando la CI (T-970). Esa sesión se cierra cuando el pedido entra.
+test('NadieQuieto_FichaEnUnPedido_NoLaCuenta (T-970)', () => {
+  const t = toy();
+  session(t, 's-w', 'Wanda');
+  session(t, 's-q', 'Quique');
+  const since = new Date(t.nowMs - 15 * 60000).toISOString();
+  fs.mkdirSync(path.join(t.state, 'doing'), { recursive: true });
+  fs.writeFileSync(path.join(t.state, 'doing', 's-w.json'), JSON.stringify({ text: 'vigilar el pedido', at: since, waitingFor: 'espera que entre el pedido 12', waitingSince: since }));
+  fs.appendFileSync(path.join(t.state, 'doing.log'), `${JSON.stringify({ ts: since, sessionId: 's-q', kind: 'DOING_SET', text: 'T-41: pedido abierto', waitingFor: 'CI del pedido #2601' })}\n`);
+  const r = idleRun(t, { transcript: transcript(t) });
+  assert.strictEqual(r.stdout ? JSON.parse(r.stdout).decision : null, null, r.stdout);
+  // sin el pedido, Quique sí cuenta: el freno sigue andando
+  fs.writeFileSync(path.join(t.state, 'doing.log'), '');
+  const blocked = idleRun(t, { transcript: transcript(t) });
+  const d = blocked.stdout ? JSON.parse(blocked.stdout) : null;
+  assert.strictEqual(d && d.decision, 'block', blocked.stderr);
+  assert.match(d.reason, /Quique/);
+  assert.doesNotMatch(d.reason, /Wanda/);
 });
 
 // 🔴 Falla con: el freno de la coordinadora empuja a abrir lo que nadie va a revisar, o una foto escrita a mano lo afloja.

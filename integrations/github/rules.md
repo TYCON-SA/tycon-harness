@@ -44,3 +44,17 @@ resuelve cambiando el renglón, o lo decide el dueño.
 Una copia de laboratorio que hace commits usa una identidad de prueba (`lab@example.invalid`) o la noreply de GitHub
 (`<usuario>@users.noreply.github.com`), nunca el correo de la persona: un commit con el correo real que llega a un repo
 público lo publica, y no se borra.
+
+## 5. Sacar un pedido de la cola
+
+`gh pr merge <n> --disable-auto` no saca de la cola un pedido que ya está encolado (dice que ya está en la cola y sale
+con 0); a uno que todavía no entró le apaga la entrada automática, y por eso el freno de cómo entra un pedido la frena.
+Un pedido en choque se saca en dos pasos, un pedido por vez: se lee su id y se corre la mutación escrita tal cual, con
+ese id escrito a la vista:
+
+    gh pr view <n> --json id --jq .id
+    gh api graphql -f query='mutation($id:ID!){ dequeuePullRequest(input:{id:$id}){ mergeQueueEntry{ state } } }' -f id=<id>
+
+Con el id armado por la terminal (`-f id="$ID"`, o metido adentro de la consulta: `"…{id:\"$id\"}…"`), o en un bucle
+de varios pedidos, el freno de los merges no lo puede leer y la frena a propósito. Después se confirma con
+`isInMergeQueue` por GraphQL (regla 1).
