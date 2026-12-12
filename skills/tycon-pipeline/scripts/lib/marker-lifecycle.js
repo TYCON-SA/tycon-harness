@@ -1269,7 +1269,7 @@ function cmdClear(rest = []) {
       // el timing dump, para que no dependa de que alguien se acuerde de correr
       // `pipeline.js cost-report`. Vara del historial (58 runs): ~14 spawns por run, 22% de
       // exploración libre, 2,6 de ésos antes de los advisors.
-      const ADHOC = new Set(['general-purpose', 'Explore', 'Plan', 'claude']);
+      const ADHOC = new Set(['general-purpose', 'Explore', 'Plan', 'claude', 'tycon-adversarial-agent', 'tycon-single-review']);
       const costo = { spawns: 0, adhoc: 0, adhoc_pre_step5: 0, iteraciones: 0, por_tipo: {}, sin_hora: 0 };
       try {
         const runLog = path.join(STATE_DIR, 'advisor-runs', `${estado.SID}.jsonl`);

@@ -275,7 +275,7 @@ function makeDirAgent(opts, corredor) {
     fs.writeFileSync(promptFile, String(prompt));
     const schemaFile = aopts.schema ? path.join(dir, `${clave}.schema.json`) : null;
     if (schemaFile) fs.writeFileSync(schemaFile, JSON.stringify(aopts.schema, null, 1));
-    pendientes.push({ clave, label, phase: aopts.phase || null, model: aopts.model || null, prompt_file: promptFile, schema_file: schemaFile, answer_file: respuesta });
+    pendientes.push({ clave, label, phase: aopts.phase || null, model: aopts.model || null, agent_type: aopts.agentType || null, prompt_file: promptFile, schema_file: schemaFile, answer_file: respuesta });
     return muerto(`sin respuesta todavía: pedido en ${promptFile}`);
   };
   agent.cerrar = () => {
