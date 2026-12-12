@@ -72,6 +72,8 @@ const { execFileSync } = require('child_process');
 const { SCHEMA_VERSION, validate } = require(path.join(__dirname, '..', 'lib', 'dashboard-metrics.js'));
 const { nombreDeRepo, esRepoDelArnes } = require(path.join(__dirname, '..', 'lib', 'harness-repo.js'));
 const { readEnv } = require(path.join(__dirname, '..', 'lib', 'legacy-names.js'));
+// La cuenta de vueltas vive aparte: la carga también la vista de corridas, sin arrastrar el latido entero.
+const { vueltaDeVolcado, ultimaVuelta } = require(path.join(__dirname, 'heartbeat-rounds.js'));
 const WHERE = 'scripts/metrics/retro-heartbeat.js';
 
 const ARNES = path.resolve(__dirname, '..', '..');
@@ -231,12 +233,6 @@ function claveDeFecha(texto) {
   return dig.length >= 12 ? dig.slice(0, 12) : null;
 }
 
-function ultimaVuelta(obj) {
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { max: null, vueltas: [] };
-  const vueltas = Object.keys(obj).filter((k) => /^\d+$/.test(k)).map(Number).filter((n) => n >= 1).sort((a, b) => a - b);
-  return { max: vueltas.length ? vueltas[vueltas.length - 1] : null, vueltas };
-}
-
 function nulo(motivo) { return { value: null, unavailable_reason: motivo }; }
 
 // 🔴 La fila del punto ciego no queda ciega. La métrica
@@ -332,21 +328,6 @@ function metricaDeVueltas({ repo, repoReal, merge, story }) {
     ? `según los revisores por vuelta (vueltas ${v.vueltas.join(', ')})`
     : `según las fotos de iteración, marker.iterations (vueltas ${v.vueltas.join(', ')}; sin revisores por vuelta)`;
   return { value: v.value, fuente: v.fuente, vueltas: v.vueltas, detail: `última vuelta ${v.value} ${como}${desde}` };
-}
-
-// LA cuenta de vueltas de una corrida, sobre su volcado ya leído: la clave numérica ≥ 1 más alta de
-// `revisores.por_vuelta` (la vuelta de cada lanzamiento según el registro) y, si no hay,
-// la de `marker.iterations` (las fotos). Null si no registra ninguna. La usan este script y la vista
-// de corridas (scripts/nightly/dashboard/runs.js): una sola función, para que las dos páginas digan lo mismo.
-// Nota: `costo.iteraciones` del volcado NO son vueltas — cuenta las veces que se calculó el set de
-// revisores (eventos step5-start): acertó 17 de 43 contra los revisores medidos.
-function vueltaDeVolcado(d) {
-  if (!d || typeof d !== 'object') return null;
-  const porVuelta = ultimaVuelta(d.revisores && d.revisores.por_vuelta);
-  if (porVuelta.max !== null) return { value: porVuelta.max, fuente: 'revisores.por_vuelta', vueltas: porVuelta.vueltas };
-  const fotos = ultimaVuelta(d.marker && d.marker.iterations);
-  if (fotos.max !== null) return { value: fotos.max, fuente: 'marker.iterations', vueltas: fotos.vueltas };
-  return null;
 }
 
 // La regla de la nota (los mínimos, qué es válida) vive en lib/rethink.js del pipeline: se usa ESA, no una copia. Se busca
