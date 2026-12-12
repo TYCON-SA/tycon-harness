@@ -335,10 +335,10 @@ function guiaApagadaPorElModo(storyAbs, repoRoot) {
   const RM = require(path.join(__dirname, 'lib', 'run-mode.js'));
   if (!vivo || RM.checkOn(vivo, 'tester_guide') === null) return false;
   // `qa_guide` del repo, de lo commiteado (como el gancho del commit): borrar `always` sin commitear no afloja el freno.
-  // Si no se puede leer, la guía se pide: ante la duda, no se apaga
+  // Si no se puede leer, o git no contestó qué está commiteado, la guía se pide: ante la duda, no se apaga
   const { qaGuideMode } = require(path.join(__dirname, 'lib', 'atdd-commit-gate.js'));
   let texto = null;
-  try { texto = require(path.join(__dirname, 'lib', 'config-source.js')).textoParaFreno(vivo.repoPath || repoRoot); } catch (_) { return false; }
+  try { texto = require(path.join(__dirname, 'lib', 'config-source.js')).textoParaFreno(vivo.repoPath || repoRoot, { ifGitSilent: 'throw' }); } catch (_) { return false; }
   return RM.qaGuideModeFor(vivo, qaGuideMode(texto || '')) === 'off';
 }
 
