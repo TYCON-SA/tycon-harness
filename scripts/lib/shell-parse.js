@@ -2010,19 +2010,26 @@ function posicionesFueraDeComillas(texto) {
 //     el mismo comando corre después). `carpeta`: donde corre, si se sabe (`cd` escrito tal cual), o null.
 //     `crudas`: las palabras del comando simple tal como están escritas, sin expandir (con sus comillas, sin las
 //     redirecciones ni las asignaciones de adelante); `asignaciones`: las de adelante (`A=1 B=2 cmd`), `{ nombre, valor }`
-//     con el valor escrito. `porTuberia`: recibe por `|` o `|&` la salida de la etapa anterior. Un comando que sale de
+//     con el valor escrito. `porTuberia`: recibe por `|` o `|&` la salida de la etapa anterior. `heredoc`: el cuerpo del
+//     heredoc que recibe por la entrada, si recibe uno. `crudaDe`: lo escrito de cada palabra, al lado de `palabras`
+//     (una llave que da varias palabras repite su escrita), o null si un envoltorio armó palabras nuevas. `hondo`: cuántos
+//     textos hay entre el comando de arriba y éste (0 arriba; uno más por cada sustitución, `bash -c`, `eval`…). `paso`: su orden entre los comandos, las escrituras y lo
+//     corrido (una redirección del comando va después de él y antes del comando siguiente). Un comando que sale de
 //     otro (`xargs`, `find -exec`, `docker exec`) lleva las tres del que lo lanza.
 //   · `textos`: lo que NO corre aunque parezca un comando: el cuerpo de un heredoc que va a un archivo o a un programa
 //     que no es un shell, lo que imprimen echo y printf, y el código de un intérprete (`python3 -c '…'`).
 //   · `escrituras`: los archivos que escribe, `{ ruta, nombre, patron, como, texto }`: `ruta` absoluta y canónica
 //     (`/private/tmp` es `/tmp`) o null si no se sabe, `nombre` como está escrito, `como` el operador o el programa
-//     (`>`, `>>`, `tee`, `cp`, `mv`, `sed -i`…) y `texto` lo escrito si se sabe (un heredoc, un echo, un printf).
+//     (`>`, `>>`, `tee`, `cp`, `mv`, `sed -i`…) y `texto` lo escrito si se sabe (un heredoc, un echo, un printf). Una
+//     redirección trae además `cruda`: su destino tal como se escribió, con comillas y variables.
 //   · `corridos`: los archivos que corre como programa, `{ ruta, nombre, patron, como, porShell }`.
 //   · `copias`: `cp`, `mv`, `install` y `ln`, `{ desde: [...], hasta, como }`, con sus rutas como en `escrituras`.
 //   · `escritoYCorrido`: los archivos que el comando escribe y después corre, siguiendo un `mv` o un `cp` del medio y
 //     la misma carpeta nombrada como `/tmp` o `/private/tmp`: `{ ruta, nombre, escritura, corrido }`.
 //   · `dudas`: lo que no se pudo leer (una variable que el comando no define donde va un programa o un texto que corre).
-//     Un freno trata una duda como «no sé», nunca como «nada».
+//     Un freno trata una duda como «no sé», nunca como «nada». `dudasDeLoEscrito`: las que salen sólo de leer lo escrito
+//     y corrido (un freno que no lo lee no las cuenta). `comandosDeArriba`: cuántos de `comandos` salen del comando mismo;
+//     los que siguen salen de leer lo escrito y corrido (también lo que corren sus sustituciones).
 // No ejecuta nada ni mira el disco.
 
 const LECTURA_MAX_HONDO = 6;
@@ -2117,9 +2124,17 @@ function archivosDeUnaSustitucion(raw, est) {
   return null;
 }
 
-/** Las palabras sin los envoltorios de adelante (`sudo -u x`, `env A=1`, `timeout 5`, `nice -n 5`). null: no corre nada. */
-function sinEnvoltorios(palabras) {
+/**
+ * Las palabras sin los envoltorios de adelante (`sudo -u x`, `env A=1`, `timeout 5`, `nice -n 5`). null: no corre nada.
+ * `crudas` (las de `palabraDelShell`, una por palabra): una asignación con un valor que no se sabe (`env PATH="$PATH" cmd`)
+ * sigue siendo una asignación, no el programa.
+ */
+function sinEnvoltorios(palabras, crudas) {
   let w = palabras;
+  // cuántas palabras de adelante ya se sacaron: la cruda de `w[i]` es `crudas[base + i]` (null si se rearmaron)
+  let base = 0;
+  const asignacion = (i) => (w[i] !== null ? /^[A-Za-z_]\w*=/.test(w[i])
+    : !!(crudas && crudas[base + i] && /^[A-Za-z_]\w*=/.test(crudas[base + i].raw)));
   for (let vueltas = 0; vueltas < 16 && w.length; vueltas++) {
     const prog = nombreDePrograma(w[0]);
     if (!ENVOLTORIOS.has(prog) || w[0] === null) return w;
@@ -2138,6 +2153,7 @@ function sinEnvoltorios(palabras) {
         const siguen = pegado !== undefined && pegado !== '' ? w.slice(i + 1) : w.slice(i + 2);
         if (texto === null || texto === undefined) return [null, ...siguen];
         w = [...tokens(texto), ...siguen];
+        crudas = null;
         i = -1;
         break;
       }
@@ -2146,13 +2162,14 @@ function sinEnvoltorios(palabras) {
     if (i < 0) continue;
     if (w[i] === '--') i++;
     // `env A=1 cmd` y `sudo A=1 cmd`: las asignaciones van antes del programa
-    if (prog === 'env' || prog === 'sudo' || prog === 'doas') while (i < w.length && w[i] !== null && /^[A-Za-z_]\w*=/.test(w[i])) i++;
+    if (prog === 'env' || prog === 'sudo' || prog === 'doas') while (i < w.length && asignacion(i)) i++;
     if ((prog === 'timeout' || prog === 'gtimeout' || prog === 'chroot') && i < w.length) i++;         // la duración, la carpeta nueva
     if (prog === 'flock' && i < w.length) {                                     // el candado, y `-c texto` va a un shell
       i++;
-      if (w[i] === '-c' || w[i] === '--command') { w = ['sh', '-c', ...w.slice(i + 1)]; continue; }
+      if (w[i] === '-c' || w[i] === '--command') { w = ['sh', '-c', ...w.slice(i + 1)]; crudas = null; continue; }
     }
     w = w.slice(i);
+    base += i;
   }
   return w;
 }
@@ -2190,12 +2207,17 @@ function leerComando(cmd, opciones) {
   };
   leerTexto(String(cmd || ''), 'directo', 0, est);
   const escritoYCorrido = cruzarLoEscrito(est);
+  const dudasDeArriba = new Set(est.dudas);
+  const comandosDeArriba = est.comandos.length;
   // lo escrito que corre un shell se lee también como comandos: es lo que va a correr
   for (const x of escritoYCorrido) {
     if (x.corrido.porShell && typeof x.escritura.texto === 'string') leerTexto(x.escritura.texto, 'escrito', 1, est);
   }
   const { comandos, escrituras, corridos, copias } = est;
-  return { comandos, textos: [...new Set(est.textos)].filter((t) => !est.yaCorrio.has(t)), escrituras, corridos, copias, escritoYCorrido, dudas: [...new Set(est.dudas)] };
+  return {
+    comandos, textos: [...new Set(est.textos)].filter((t) => !est.yaCorrio.has(t)), escrituras, corridos, copias, escritoYCorrido,
+    dudas: [...new Set(est.dudas)], dudasDeLoEscrito: [...new Set(est.dudas)].filter((d) => !dudasDeArriba.has(d)), comandosDeArriba,
+  };
 }
 
 /**
@@ -2330,7 +2352,7 @@ function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo
       escritas.push(it.raw);
     }
   }
-  const escrito = { crudas: escritas, asignaciones: parsed.assignments.filter((a) => !a.builtin).map((a) => ({ nombre: a.name, valor: a.raw })) };
+  const escrito = { crudas: escritas, asignaciones: parsed.assignments.filter((a) => !a.builtin).map((a) => ({ nombre: a.name, valor: a.raw })), heredoc: heredoc ? heredoc.cuerpo : null };
   const r = clasificar(palabras, crudasDe, { via, hondo, est, alEntrar, hayGrupo, sep: seg.sep, previo, cuerpos, escrito, porTuberia: !!porTuberia }) || {};
   const imprime = r.imprime || null;
   // lo que el comando escribe a un archivo por sus redirecciones (con lo que imprime, si se sabe)
@@ -2377,7 +2399,8 @@ const NO_SON_ARCHIVOS = /^\/dev\/(?:null|stdout|stderr|tty|fd\/\d+)$/;
 function escribir(nombreCrudo, como, texto, est, yaLeido) {
   const lugar = yaLeido || anotarRuta(nombreCrudo, est);
   if (lugar.nombre && NO_SON_ARCHIVOS.test(lugar.nombre)) return;
-  est.escrituras.push({ ...lugar, como, texto, paso: est.paso++ });
+  // `cruda`: el destino de una redirección como se escribió (con sus comillas y sus variables), para quien lo lee así
+  est.escrituras.push({ ...lugar, como, texto, paso: est.paso++, ...(nombreCrudo !== null && nombreCrudo !== undefined ? { cruda: String(nombreCrudo) } : {}) });
 }
 
 function correr(nombreCrudo, como, porShell, est, yaLeido) {
@@ -2395,7 +2418,8 @@ function lugarDe(texto, est) {
 /** Las palabras como están escritas y las asignaciones de adelante del comando simple (copias: nadie las toca). */
 function escritoDe(ctx) {
   const e = ctx.escrito || { crudas: [], asignaciones: [] };
-  return { crudas: [...e.crudas], asignaciones: e.asignaciones.map((a) => ({ ...a })), porTuberia: !!ctx.porTuberia };
+  return { crudas: [...e.crudas], asignaciones: e.asignaciones.map((a) => ({ ...a })), porTuberia: !!ctx.porTuberia,
+    ...(typeof e.heredoc === 'string' ? { heredoc: e.heredoc } : {}) };
 }
 
 /**
@@ -2404,27 +2428,31 @@ function escritoDe(ctx) {
  */
 function clasificar(palabras0, crudas0, ctx) {
   const { via, hondo, est, alEntrar } = ctx;
-  const w = sinEnvoltorios(palabras0);
+  const w = sinEnvoltorios(palabras0, crudas0);
   if (w === null || !w.length) return null;
   const crudas = crudas0.slice(palabras0.length - w.length);
+  // lo escrito de cada palabra, si las palabras son las del final de lo escrito (un envoltorio que parte un texto,
+  // `env -S '…'`, arma palabras nuevas: no tienen una escrita cada una)
+  const deLoEscrito = w.every((x, n) => x === palabras0[palabras0.length - w.length + n]);
+  const crudaDe = deLoEscrito ? w.map((_, n) => (crudas[n] ? crudas[n].raw : null)) : null;
   // las asignaciones que un envoltorio pasa al programa (`sudo -E A=b az`, `env A=1 cmd`) también son de adelante
   const delEnvoltorio = palabras0.slice(0, palabras0.length - w.length)
     .map((x, k) => ({ x, raw: crudas0[k] ? crudas0[k].raw : x }))
-    .filter(({ x }) => x !== null && /^[A-Za-z_]\w*=/.test(x))
-    .map(({ x, raw }) => ({ nombre: x.slice(0, x.indexOf('=')), valor: String(raw).slice(String(raw).indexOf('=') + 1) }));
+    .filter(({ x, raw }) => /^[A-Za-z_]\w*=/.test(x !== null ? x : raw))
+    .map(({ raw }) => ({ nombre: String(raw).slice(0, String(raw).indexOf('=')), valor: String(raw).slice(String(raw).indexOf('=') + 1) }));
   if (delEnvoltorio.length) {
     const e = ctx.escrito || { crudas: [], asignaciones: [] };
     ctx = { ...ctx, escrito: { ...e, asignaciones: [...e.asignaciones, ...delEnvoltorio] } };
   }
   if (w[0] === null) {
     est.dudas.push(`un programa que no se sabe (${crudas[0] ? crudas[0].raw : '?'})`);
-    est.comandos.push({ programa: null, palabras: w, via, carpeta: est.carpeta, patrones: crudas.map((c) => (c ? c.patron : '*')), ...escritoDe(ctx) });
+    est.comandos.push({ programa: null, palabras: w, via, carpeta: est.carpeta, paso: est.paso++, patrones: crudas.map((c) => (c ? c.patron : '*')), crudaDe, hondo, ...escritoDe(ctx) });
     return null;
   }
   const prog = nombreDePrograma(w[0]);
   // `for x in a b`, `case $x in`, `done`, `fi`: no son programas, y sus palabras no corren
   if (NO_SON_PROGRAMAS.has(prog)) return null;
-  est.comandos.push({ programa: prog, palabras: w, via, carpeta: est.carpeta, ...escritoDe(ctx) });
+  est.comandos.push({ programa: prog, palabras: w, via, carpeta: est.carpeta, paso: est.paso++, crudaDe, hondo, ...escritoDe(ctx) });
   // dónde queda el archivo de la palabra `n` (una que no se sabe, por su patrón)
   const lugarN = (n) => (w[n] !== null && w[n] !== undefined
     ? lugarDe(w[n], est)
