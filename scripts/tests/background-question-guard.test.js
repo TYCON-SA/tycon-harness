@@ -979,5 +979,9 @@ test('T41 Formas_AcaYAhora_LectorComun @U1c', () => {
     String.raw`eval "$cmd"; rm -f a`,
     String.raw`watch "docker ps; ls /srv/x/*"`,
     String.raw`echo "rm -rf /srv/x/*" | grep rm`,
+    String.raw`grep sh <<< "cd x; rm -rf $S/*"`,              // `sh` es un argumento de grep: nada corre
   ]) assert.strictEqual(forma(c), null, c);
+  // el pase adversarial: las opciones pegadas al `-c` (`bash -lc`, `sh -ec`) también son un `bash -c`
+  assert.strictEqual(forma(String.raw`bash -lc "cd $D && rm -rf build"`), 'bash-c-armado');
+  assert.strictEqual(forma(String.raw`bash -xc "rm -rf $T/*"`), 'variable-con-comodin');
 });

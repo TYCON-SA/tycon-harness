@@ -59,6 +59,15 @@ const TEXTO_QUE_CORRE = new Set(['watch', 'eval', 'su']);
 const nombreEscrito = (w) => (w === null ? null : String(w).replace(/\\(.)/g, '$1').replace(/['"]/g, '').replace(/^.*\//, ''));
 
 /**
+ * Dónde está el `-c` de un shell, también pegado a otras opciones (`bash -lc`, `sh -ec`), entre las opciones de adelante;
+ * -1 si no lo lleva.
+ */
+function indiceDelC(w) {
+  for (let i = 1; i < w.length && w[i] !== null && /^-[a-zA-Z]+$/.test(w[i]); i++) if (/c/.test(w[i])) return i;
+  return -1;
+}
+
+/**
  * Las palabras de un comando leído, como están escritas (con comillas), desde su programa: las crudas del lector traen
  * también los envoltorios de adelante (`sudo -u x`, `env A=1`, `nice`). Sin ellas, null: el freno no decide.
  */
@@ -138,13 +147,13 @@ function formaQuePidePermiso(cmd, { tmpdir = os.tmpdir(), home = os.homedir() } 
       let adentro = null;
       if (TEXTO_QUE_CORRE.has(c.programa)) adentro = w.slice(1).filter((x) => x !== null).map(tal);
       else if (SHELLS_C.has(c.programa)) {
-        const i = w.indexOf('-c');
+        const i = indiceDelC(w);
         if (i > 0 && typeof w[i + 1] === 'string' && /^"[\s\S]*"$/.test(w[i + 1])) adentro = [tal(w[i + 1])];
       }
       if (adentro && adentro.length) lecturas.push(sp.leerComando(adentro.join(' '), { cwd: null, home }));
     }
     // el texto entre comillas dobles que un shell recibe por `<<<` (`bash <<< "cd x; rm -rf $S/*"`), lo mismo
-    for (const m of texto.matchAll(/(?:^|[\s;&|(/])(?:bash|sh|zsh|dash)(?:\s+-[A-Za-z]+)*\s*<<<\s*"((?:[^"\\]|\\.)*)"/g)) {
+    for (const m of texto.matchAll(/(?:^|[;&|(\n])\s*(?:\S*\/)?(?:bash|sh|zsh|dash)(?:\s+-[A-Za-z]+)*\s*<<<\s*"((?:[^"\\]|\\.)*)"/g)) {
       lecturas.push(sp.leerComando(m[1], { cwd: null, home }));
     }
     for (const l of lecturas) {
@@ -166,10 +175,9 @@ function formaQuePidePermiso(cmd, { tmpdir = os.tmpdir(), home = os.homedir() } 
       }
     }
     for (const w of shells) {
-      // `bash -c guion`, con opciones sueltas antes del `-c`
-      let i = 1;
-      while (i < w.length && w[i] !== null && /^-[a-zA-Z]+$/.test(w[i]) && w[i] !== '-c') i++;
-      if (w[i] !== '-c') continue;
+      // `bash -c guion`, con opciones antes del `-c` o pegadas a él (`bash -lc`)
+      const i = indiceDelC(w);
+      if (i < 0) continue;
       const guion = w[i + 1] || '';
       // un guion entre comillas simples es literal; uno entre dobles o sin comillas, con `$` o comillas invertidas, no
       if (!guion.startsWith('\'') && /[$`]/.test(guion)) return { forma: 'bash-c-armado', que: FORMAS['bash-c-armado'] };
