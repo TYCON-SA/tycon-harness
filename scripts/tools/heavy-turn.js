@@ -190,7 +190,7 @@ function secondTurnFloor({ home = require('os').homedir(), env = process.env, ar
 function sessionName(home, sid) {
   if (!sid) return null;
   const s = sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null).get(sid);
-  return (s && s.name && oneLine(s.name)) || String(sid).slice(0, 8);
+  return (s && s.name && oneLine(s.name)) || oneLine(String(sid).slice(0, 8));
 }
 
 // Lo que dice el registro se sanea al leerlo: el archivo queda en la carpeta del estado y su texto llega al contexto de un agente.
@@ -919,11 +919,15 @@ function besidePass({ home = require('os').homedir(), env = process.env, arnes, 
   const role = coordinator({ home, env, arnes });
   if (!role) return { ok: true, pass: null, reserve: null };
   const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
-  const { pass, note } = passHolder({ home, env, now, sid });
+  const { pass, note: passNote } = passHolder({ home, env, now, sid });
+  let rv = null;
+  let reserveNote = null;
+  // no poder mirar la reserva no frena, pero se dice, como con el pase
+  if (!pass) { try { rv = reserveInForce({ home, now }); } catch (e) { reserveNote = `no pude ver si el turno está reservado: ${oneLine(e.message)}`; } }
+  const note = [passNote, reserveNote].filter(Boolean).join('; ') || null;
   if (note) process.stderr.write(`heavy-turn: ${note}\n`);
   // la reserva de esta sesión no la frena: es su turno. La dueña es la de `--to`; la coordinadora que la puso para otra
   // sesión no es la dueña, y su portón grande pesa igual al lado de lo reservado
-  const rv = pass ? null : reserveInForce({ home, now });
   const reserve = rv && reserveOwner(rv) !== sid ? rv : null;
   if (!pass && !reserve) return { ok: true, pass: null, reserve: null, note };
   const what = pass

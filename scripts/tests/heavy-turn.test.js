@@ -1590,6 +1590,14 @@ test('HT-T853 BesideReserve_PortonGrandeEspera_ChicoCorre (T-853) — con el tur
   assert.strictEqual(coord.ok, false, 'el portón grande de la coordinadora que reservó para otra');
   // la dueña de la reserva corre lo suyo sin tope
   assert.strictEqual(HT.besidePass({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-mor' }, pid: process.pid, suites: 84, readMemory: memory(90) }).ok, true);
+  // con un pase en vuelo además de la reserva, manda el pase: el mensaje habla de él
+  addSession(m, 's-ana', 'Ana');
+  passMarker(m, 's-ana', '7.7', 5);
+  const ambos = besideAs(m, 84, memory(90));
+  assert.strictEqual(ambos.ok, false);
+  assert.match(ambos.message, /pase adversarial de la 7\.7/);
+  assert.strictEqual(ambos.reserve, null);
+  fs.rmSync(path.join(stateDir(m.home), 'active', 's-ana.json'));
   // sin reserva, como siempre
   assert.strictEqual(HT.releaseReserve({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD } }), true);
   assert.strictEqual(besideAs(m, 84, memory(90)).ok, true);
