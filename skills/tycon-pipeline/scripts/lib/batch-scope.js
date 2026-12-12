@@ -41,20 +41,22 @@ const esRegistroDeCorrida = (ruta) => String(ruta).split(/[\\/]/).includes('.adv
  * `[id]/`, `(grupo)/`), una URL o un tachado (`~~x~~`) se corta en el signo, se lee como absoluta y ata.
  */
 function nombrador(fm, rel) {
-  const items = renglonesDeLista(fm);
+  // los acentos en una sola forma en los tres lados (la ruta, la lista y el texto): Mac guarda una y se escribe la otra
+  rel = String(rel).normalize('NFC');
+  const items = renglonesDeLista(fm).map((it) => ({ ...it, ruta: String(it.ruta).normalize('NFC') }));
   const gemelos = items.filter((it) => path.basename(it.ruta) === path.basename(rel) && it.ruta !== sinPunto(rel)).length;
   const buscado = (gemelos ? sinPunto(rel) : path.basename(rel)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // con la ruta entera, tampoco vale como cola de otra ruta más larga (`lib/src/a/x.js` no nombra a `src/a/x.js`)
   const antes = gemelos ? '[^\\w./-]' : '[^\\w.-]';
   const patron = `(^|${antes})${buscado}(?=$|[^\\w.-]|\\.(?![\\w-]))`;
-  if (gemelos) return (texto) => new RegExp(patron).test(texto);
+  if (gemelos) return (texto) => new RegExp(patron).test(String(texto).normalize('NFC'));
   // si la ruta escrita nombra la declarada lo decide el resolvedor de rutas (writtenNamesPath): sin tramos vacíos, `.`
   // ni `..`, sin mayúsculas y con los acentos en una sola forma; un tramo de elipsis o comodín deja la cola que sigue
   const R = require('./path-resolver.js');
   const propia = sinPunto(rel);
   const literal = sinPunto(rel).replace(/\\/g, '/').replace(/\/+$/, '');
   return (texto) => {
-    const t = String(texto);
+    const t = String(texto).normalize('NFC');
     for (const m of t.matchAll(new RegExp(patron, 'g'))) {
       const fin = m.index + m[0].length;
       // la ruta declarada, escrita entera: la nombra, tenga los caracteres que tenga (`@`, acentos, espacios)

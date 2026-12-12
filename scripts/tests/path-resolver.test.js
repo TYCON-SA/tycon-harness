@@ -273,3 +273,13 @@ test('Reenvio T-839: en Mac, el camino corto reconoce la copia escrita con otra 
   const A = require(path.join(LIB, 'adhoc-base.js'));
   assert.equal(A.mismoRepo(path.join(BASE, 'REPO'), REPO), true);
 });
+
+test('Reenvio T-839: la tanda ata el archivo con acento en su nombre, escrito en la otra forma', () => {
+  const B = require(path.join(LIB, 'batch-scope.js'));
+  const nombre = `${NFC}.js`;
+  const escrito = `${NFD}.js`;
+  const historia = ['---', 'files_to_create:', `  - src/${nombre}`, '---', `| T1 | cambia ${escrito} |`].join('\n');
+  assert.deepEqual(B.filasQueNombran(historia, `src/${nombre}`), ['T1']);
+  const alReves = ['---', 'files_to_create:', `  - src/${escrito}`, '---', `| T1 | cambia src/${nombre} |`].join('\n');
+  assert.deepEqual(B.filasQueNombran(alReves, `src/${escrito}`), ['T1']);
+});
