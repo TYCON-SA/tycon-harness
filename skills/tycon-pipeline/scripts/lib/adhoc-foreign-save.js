@@ -242,7 +242,8 @@ function motivoDeLaCarpetaDeLaMaquina(dir, { home = require('os').homedir(), sub
     let esperado = null;
     try { esperado = require('./state-dir.js').claudeDirName(); } catch (_) { esperado = null; }
     const valores = lineas.filter((l) => l.startsWith('TYCON_P_CLAUDE_DIR=')).map((l) => l.slice('TYCON_P_CLAUDE_DIR='.length).replace(/'\\''/g, "'").replace(/^'|'$/g, ''));
-    if (!esperado || valores.some((v) => v.split(/[\\/]/).filter(Boolean).pop() !== esperado)) {
+    // el último tramo como lo corta el hook (`${TYCON_P_CLAUDE_DIR##*/}`): sólo por «/»
+    if (!esperado || valores.some((v) => v.slice(v.lastIndexOf('/') + 1) !== esperado)) {
       return `${places} de la carpeta de la máquina nombra otra carpeta que la de Claude Code (${esperado || 'sin saber cuál'}): los hooks del arnés buscan ahí el arnés`;
     }
   }

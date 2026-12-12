@@ -817,7 +817,8 @@ function hooksInstalados(home) {
     fs.chmodSync(path.join(dir, h), 0o755);
   }
   const nombre = require(path.join(SCRIPTS, 'lib', 'state-dir.js')).claudeDirName();
-  fs.writeFileSync(path.join(dir, 'places.sh'), `# places.sh — lo escribe install-tycon-hooks.sh\nTYCON_P_CLAUDE_DIR='${path.join(home, nombre)}'\n`);
+  // con «/», como lo escribe el instalador (el de Windows pasa «\\» a «/»)
+  fs.writeFileSync(path.join(dir, 'places.sh'), `# places.sh — lo escribe install-tycon-hooks.sh\nTYCON_P_CLAUDE_DIR='${home.split(path.sep).join('/')}/${nombre}'\n`);
   return dir;
 }
 
@@ -861,6 +862,9 @@ test('T19 HooksDeLaMaquina_SoloLosInstaladosByteAByte @T-985', () => {
     frenaComoHoy(e, 'git commit -m constancia', { motivo: /places\.sh .*no tiene la forma/ });
     // (Fable, 2.ª) con la forma bien y otra carpeta: el hook buscaría el arnés en otro lado
     fs.writeFileSync(path.join(dir, 'places.sh'), `TYCON_P_CLAUDE_DIR='${path.join(e.home, 'SourceCode')}'\n`);
+    frenaComoHoy(e, 'git commit -m constancia', { motivo: /places\.sh .*nombra otra carpeta/ });
+    // (Fable, 3.ª) el hook corta sólo por «/»: «x\.claude» es otra carpeta
+    fs.writeFileSync(path.join(dir, 'places.sh'), "TYCON_P_CLAUDE_DIR='x\\.claude'\n");
     frenaComoHoy(e, 'git commit -m constancia', { motivo: /places\.sh .*nombra otra carpeta/ });
     hooksInstalados(e.home);
     e.reiniciar();
