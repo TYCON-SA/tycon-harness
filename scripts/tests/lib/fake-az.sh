@@ -3,6 +3,7 @@
 #
 # Vive en `lib/` para que las suites lo reusen en vez de copiarlo: dos dobles del mismo CLI se separan solos, igual que dos copias de un guion.
 # La suite lo elige con `TYCON_ADO_CMD`. NUNCA habla con la red.
+# stable-data: no crea commits ni lee el reloj; «commit» es el paso que contesta la lectura de un commit de Azure.
 #
 # ── QUÉ HACE ─────────────────────────────────────────────────────────────────────────────────────
 # · Decide qué le pidieron por los ARGUMENTOS (no por el orden de las llamadas) y contesta desde
@@ -64,6 +65,10 @@
 # · `builds`: `pipelines runs list --pipeline-ids ID --project P [--top N]` → `builds-ID.json`, cortada en N. El orden
 #   del fixture es el que llega: el guion no puede confiar en él.
 # · `corrida`: `pipelines runs show --id N --project P` → `corrida-N.json` (sin fixture sale 1).
+# · `commits-pr`: `devops invoke --area git --resource pullRequestCommits --route-parameters … pullRequestId=N`
+#   → `commits-pr-N.json` (sin fixture: ninguno, `{count:0,value:[]}`).
+# · `commit`: `devops invoke --area git --resource commits --route-parameters … commitId=C` → `commit-C.json`
+#   (sin fixture sale 1, como un commit que no existe).
 # · `timeline`: `devops invoke --area build --resource timeline --route-parameters project=P buildId=N`
 #   → `timeline-N.json` (sin fixture: `{records:[]}`, como una corrida que no llegó a correr nada).
 #
@@ -147,6 +152,8 @@ else if (tiene('devops', 'invoke') && String(arg('--area')).toLowerCase() === 'w
 else if (tiene('devops', 'invoke') && String(arg('--area')).toLowerCase() === 'wit' && String(arg('--resource')).toLowerCase() === 'workitemtypecategories') paso = 'categorias';
 else if (tiene('devops', 'invoke') && String(arg('--area')).toLowerCase() === 'wit' && String(arg('--resource')).toLowerCase() === 'workitemtypesfield') paso = 'campos';
 else if (tiene('devops', 'invoke') && String(arg('--area')).toLowerCase() === 'git' && String(arg('--resource')).toLowerCase() === 'pullrequests') paso = 'prs';
+else if (tiene('devops', 'invoke') && String(arg('--area')).toLowerCase() === 'git' && String(arg('--resource')).toLowerCase() === 'pullrequestcommits') paso = 'commits-pr';
+else if (tiene('devops', 'invoke') && String(arg('--area')).toLowerCase() === 'git' && String(arg('--resource')).toLowerCase() === 'commits') paso = 'commit';
 else if (tiene('devops', 'invoke') && String(arg('--area')).toLowerCase() === 'wit' && String(arg('--resource')).toLowerCase() === 'workitemsbatch') paso = 'lote';
 else if (tiene('devops', 'invoke') && String(arg('--area')).toLowerCase() === 'build' && String(arg('--resource')).toLowerCase() === 'timeline') paso = 'timeline';
 else if (tiene('devops', 'invoke') && String(arg('--area')).toLowerCase() === 'distributedtask' && String(arg('--resource')).toLowerCase() === 'pools') paso = 'grupos-agentes';
@@ -499,6 +506,16 @@ switch (paso) {
     const f = fixJson(`corrida-${arg('--id')}.json`, null);
     if (f) out(f);
     falla(`la corrida ${arg('--id')} no existe`);
+    break;
+  }
+  case 'commits-pr': {
+    out(fixJson(`commits-pr-${kv('--route-parameters').pullRequestId}.json`, { count: 0, value: [] }));
+    break;
+  }
+  case 'commit': {
+    const f = fixJson(`commit-${kv('--route-parameters').commitId}.json`, null);
+    if (f) out(f);
+    falla(`el commit ${kv('--route-parameters').commitId} no existe`);
     break;
   }
   case 'timeline': {

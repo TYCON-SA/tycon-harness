@@ -209,6 +209,7 @@ const TEXTOS = {
   'aprend.titulo': { es: 'Propuestas para decidir ({n})', en: 'Proposals to decide ({n})' },
   'aprend.tituloDeUna': { es: '¿Vale para todos? Repetidas por una sola persona ({n})', en: 'Good for everyone? Repeated by a single person ({n})' },
   'aprend.deUnaNota': { es: 'Se repitieron 3 veces o más, pero en una sola persona. Si la aprobás, pasa a ser una regla del equipo.', en: 'Repeated 3 times or more, but by a single person. If you approve it, it becomes a team rule.' },
+  'aprend.paraRevisar': { es: 'Para revisar. El modelo la vio buena aunque la repitió una sola persona:', en: 'To review. The model found it good although a single person repeated it:' },
   'aprend.vacio': { es: 'No hay propuestas esperando decisión.', en: 'No proposals are waiting for a decision.' },
   'aprend.aprobada': { es: 'Aprobada', en: 'Approved' },
   'aprend.rechazada': { es: 'Rechazada', en: 'Rejected' },
