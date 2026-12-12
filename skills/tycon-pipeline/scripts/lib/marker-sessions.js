@@ -252,6 +252,9 @@ function cmdSalidaPerdida(modo, sesion) {
   // por la delegación: el cierre por partición, sólo con una historia de rutina; cerrar como perdida o restaurar, con
   // `lost-run` delegado en el perfil
   const antesDelCierre = (via) => {
+    if (via !== 'delegacion' && via !== 'automatica') return null;
+    // una ejecución detenida la cierra una persona: cerrarla como perdida sin ella saltearía el tope de retomas
+    if (modo === 'lost' && detenida(sesion)) return { codigo: 1, motivo: 'la ejecución está detenida: una ejecución detenida la cierra una persona' };
     if (via !== 'delegacion') return null;
     // cerrar como perdida o restaurar: la coordinadora, si el perfil le delega `lost-run` (lo miró el freno de la firma)
     if (!porParticion) return null;
@@ -669,6 +672,13 @@ function conservarModo(m) {
   const s = require('./run-mode.js').sync(m).marker;
   if (!s.workMode) delete m.workMode;
   return s;
+}
+
+/** ¿El marcador de `sesion` está detenido (`needs_human`)? Uno que existe y no se lee cuenta como detenido. */
+function detenida(sesion) {
+  let m;
+  try { m = JSON.parse(fs.readFileSync(markerFilePath(sesion), 'utf8')); } catch (e) { return !(e && e.code === 'ENOENT'); }
+  return Boolean(m && m.needs_human === true);
 }
 
 module.exports = {

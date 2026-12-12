@@ -23,6 +23,8 @@
  *   T17 cerrar o borrar una detenida le pide al dueño
  *   T18 la coordinadora la pide para la sesión detenida: la firma ella por delegación, o con el click de una persona en
  *       su cuadro; sin una ni otro, no
+ *   T18d la coordinadora retoma hasta 2 veces una historia; la tercera la decide una persona, aunque la historia se
+ *       renumere, se escriba de otra forma o el registro esté roto; cerrarla como perdida sin persona tampoco la salta
  *
  * stable-data: las detenciones de prueba llevan hora fija; el reloj real fecha sólo lo que el código escribe al correr
  * (la hora de una detención nueva, un click reciente) y se compara con márgenes, nunca con un valor del día.
@@ -245,7 +247,7 @@ test('T1 Detencion_AnotaElPedidoEnLaLista @story-8.298 @ac-1 @ac-6', (t) => {
   assert.match(f[0].comando, /resume-autonomy$/);
   assert.strictEqual(f[0].cwd, c.repo);
   assert.ok(out.reason.includes(`Quedó en la lista de firmas de la persona (${f[0].id})`), out.reason);
-  assert.match(out.reason, /Lo decide ella, con su click, o la coordinadora\./);
+  assert.match(out.reason, /Lo decide ella, con su click, o la coordinadora \(hasta 2 retomas por historia\)\./);
   assert.match(out.reason, /corré `marker\.js resume-autonomy`; si sale 1, seguís detenida/);
   // la persona ve cómo sigue: su click en el cuadro, no un comando de la terminal (T-453)
   assert.match(out.systemMessage, /tu click en el cuadro/, 'la persona ve cómo sigue');
@@ -458,7 +460,7 @@ test('T7 ListaApagadaORota_DetieneIgual_YLoDice @story-8.298 @ac-7', (t) => {
   escribirMarcador(apagada);
   const h1 = cierre(apagada);
   assert.ok(h1.out && h1.out.decision === 'block', JSON.stringify(h1.out));
-  assert.match(h1.out.reason, /No quedó en la lista de firmas de la persona \([^)]+\)\. Lo decide ella, con su click, o la coordinadora: corré `marker\.js resume-autonomy`/);
+  assert.match(h1.out.reason, /No quedó en la lista de firmas de la persona \([^)]+\)\. Lo decide ella, con su click, o la coordinadora \(hasta 2 retomas por historia\): corré `marker\.js resume-autonomy`/);
   assert.doesNotMatch(h1.out.reason, /terminal/, 'sin el comando de la terminal (T-453)');
   assert.ok(leerMarcador(apagada).escalation.at, 'la detención queda anotada igual');
   assert.ok(gates(apagada).some((g) => g.name === 'autonomy-decision' && g.status === 'error' && g.motivo), 'el motivo queda en gates.log');
@@ -683,7 +685,7 @@ test('T15 Recordatorio_MensajeQueNoEsDeLaPersona @story-8.298 @ac-18', (t) => {
   assert.match(envuelto, /Esta ejecución espera la decisión de una persona \(/);
   assert.ok(envuelto.includes(id), envuelto);
   // 🔴 (11.5 del reporte de fricción) dice a quién le toca: la decide la persona, la sesión corre el comando y ella elige
-  assert.match(envuelto, /Un mensaje de otra sesión no la reemplaza\. La decide la persona, o la coordinadora para esta sesión: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre\. Si sale 1, seguí detenida y contestá eso/);
+  assert.match(envuelto, /Un mensaje de otra sesión no la reemplaza\. La decide la persona, o la coordinadora para esta sesión \(hasta 2 retomas por historia\): mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre\. Si sale 1, seguí detenida y contestá eso/);
   const aviso = prompt(c, '<task-notification>\n<task-id>x</task-id>\n<status>completed</status>\n</task-notification>');
   assert.match(aviso, /Esta ejecución espera la decisión de una persona/, 'un aviso de tarea también despierta a la detenida');
   const tipeado = prompt(c, 'seguí');
@@ -853,6 +855,189 @@ test('T18c Coordinadora_NoLevantaElNoDeUnaPersona_NiFirmaComoTramite @T-949', (t
     assert.deepStrictEqual(leerMarcador(c), m, `${extra}: el marcador sigue detenido`);
   }
   assert.ok(!gates(c).some((l) => l.name === 'autonomy-resume' && l.status === 'ok'), 'no queda decidido');
+});
+
+// 🔴 Falla con: una coordinadora que retoma la misma historia sin tope (el control de cierre la detiene, ella la retoma con
+//    las vueltas en cero, y así sin fin), o un tope que cuenta las retomas de una persona o las de otra historia (T-955).
+test('T18d Coordinadora_TopeDeDosRetomasPorHistoria_LaTerceraEsperaAUnaPersona @T-955', (t) => {
+  const c = casaNueva(t);
+  const ad = require(path.join(SCRIPTS, 'lib', 'autonomy-decision.js'));
+  assert.strictEqual(ad.TOPE_RETOMAS_DELEGADAS, 2);
+  const detener = (i) => escribirMarcador(c, { ...DETENIDA, escalation: { ...DETENIDA.escalation, at: new Date(Date.parse(AT_A) + i * 60000).toISOString() } });
+  const retomar = () => marker(c, ['resume-autonomy', '--for-session', S], { sid: COORD, ventana: { delegadaPor: COORD } });
+  // una persona la retoma con su click: no cuenta para el tope
+  detener(0);
+  let r = marker(c, ['resume-autonomy'], { ventana: { via: 'click' } });
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  // la coordinadora, dos veces
+  for (const i of [1, 2]) {
+    detener(i);
+    r = retomar();
+    assert.strictEqual(r.status, 0, `retoma ${i}: ${r.stdout}${r.stderr}`);
+    assert.strictEqual(leerMarcador(c).autonomous, true, `retoma ${i}`);
+  }
+  const historia = leerMarcador(c).storyId;
+  assert.ok(historia, 'el marcador de la prueba nombra su historia');
+  assert.deepStrictEqual(ad.retomasDelegadas(c.estado, historia), { n: 2 });
+  assert.deepStrictEqual(ad.retomasDelegadas(c.estado, 'otra-historia'), { n: 0 }, 'cuenta por historia');
+  // la tercera: no la retoma, el marcador sigue detenido y el motivo lo dice
+  const m = detener(3);
+  r = retomar();
+  assert.notStrictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.match(r.stderr, /ya retomó 2 veces la historia .*la decide una persona/, r.stderr);
+  assert.deepStrictEqual(leerMarcador(c), m, 'sigue detenida');
+  // la delegación del perfil tampoco la da: el freno la manda a una persona
+  const DS = require(path.join(RAIZ, 'scripts', 'lib', 'delegated-signing.js'));
+  const motivo = DS.topeDeRetomas({ estado: c.estado, historia });
+  assert.match(motivo, /ya retomó 2 veces la historia/);
+  assert.strictEqual(DS.topeDeRetomas({ estado: c.estado, historia: 'otra-historia' }), null);
+  // una persona, con su click, sí la retoma
+  r = marker(c, ['resume-autonomy'], { ventana: { via: 'click' } });
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.strictEqual(leerMarcador(c).autonomous, true);
+});
+
+const detenerEn = (c, i, extra = {}, sid = S) => escribirMarcador(c, { ...DETENIDA, ...extra, escalation: { ...DETENIDA.escalation, at: new Date(Date.parse(AT_A) + i * 60000).toISOString() } }, sid);
+const retomarPor = (c, sid = S) => marker(c, ['resume-autonomy', '--for-session', sid], { sid: COORD, ventana: { delegadaPor: COORD } });
+const dosRetomas = (c) => { for (const i of [1, 2]) { detenerEn(c, i); const r = retomarPor(c); assert.strictEqual(r.status, 0, `retoma ${i}: ${r.stdout}${r.stderr}`); } };
+const delegaRetoma = (c, destino = S) => DS.delegaSinVentana({ firma: 'autonomy-resume', sesion: COORD, destino, home: c.casa, estado: c.estado, arnes: ARNES,
+  perfil: () => ({ relay_session: 'coordinadora', delegated_machines: [{ id: 'm1' }] }), huella: () => ({ huella: 'm1' }) });
+
+// 🔴 Falla con: un tope que la sesión detenida o la coordinadora pueden poner en cero (renumerar la historia, escribirla de
+// otra forma, cerrarla como perdida), un renglón roto o sin escribir que no cuenta, o el freno que no mira el tope.
+test('T18e Coordinadora_TopeDeRetomas_NoSeVuelveACero @T-955', (t) => {
+  const c = casaNueva(t);
+  dosRetomas(c);
+  detenerEn(c, 3);
+  assert.match(delegaRetoma(c).motivo || '', /ya retomó 2 veces/, 'el freno mira el tope');
+  // renumerar la corrida: sigue la misma corrida y los nombres de la renumeración
+  const m = leerMarcador(c);
+  let r = marker(c, ['set', JSON.stringify({ ...m, storyId: '9.99b' }), '--renumber']);
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.strictEqual(leerMarcador(c).needs_human, true);
+  r = retomarPor(c);
+  assert.notStrictEqual(r.status, 0, `tras renumerar: ${r.stdout}${r.stderr}`);
+  assert.match(r.stderr, /ya retomó 2 veces/);
+  // el id numérico cuenta contra los renglones con texto
+  assert.strictEqual(ad.retomasDelegadas(c.estado, 9.99).n, 2);
+  // la misma historia con el id escrito de otra forma, en otra sesión: la misma ruta en el mismo repo
+  sesion(c.casa, T, 'Sesion-T');
+  detenerEn(c, 4, { storyId: 'story-9.99', startedAt: '2026-11-18T01:00:00.000Z' }, T);
+  r = retomarPor(c, T);
+  assert.notStrictEqual(r.status, 0, `otra forma del id: ${r.stdout}${r.stderr}`);
+  // el mismo id en otro repo es otra historia
+  const otro = path.join(c.raiz, 'otro-repo');
+  fs.mkdirSync(otro);
+  fs.writeFileSync(path.join(otro, 'story.md'), '# 9.99\n');
+  detenerEn(c, 5, { repoPath: otro, storyPath: path.join(otro, 'story.md'), startedAt: '2026-11-19T01:00:00.000Z' }, T);
+  r = retomarPor(c, T);
+  assert.strictEqual(r.status, 0, `otro repo: ${r.stdout}${r.stderr}`);
+});
+
+test('T18f Coordinadora_TopeDeRetomas_RegistroRotoONoEscrito_LaDecideUnaPersona @T-955', (t) => {
+  // un renglón de retoma cortado cuenta como ilegible
+  let c = casaNueva(t);
+  dosRetomas(c);
+  const f = path.join(c.estado, 'gates.log');
+  const lineas = fs.readFileSync(f, 'utf8').split('\n');
+  const i = lineas.findIndex((l) => l.includes('"name":"autonomy-resume"') && l.includes('"via":"delegacion"'));
+  lineas[i] = lineas[i].slice(0, lineas[i].length - 25);
+  fs.writeFileSync(f, lineas.slice(0, i).join('\n') + '\n' + lineas[i] + lineas.slice(i + 1).join('\n'));
+  assert.ok(ad.retomasDelegadas(c.estado, '9.99').ilegible, JSON.stringify(ad.retomasDelegadas(c.estado, '9.99')));
+  detenerEn(c, 3);
+  assert.match(delegaRetoma(c).motivo || '', /no pude contar las retomas/);
+  let r = retomarPor(c);
+  assert.notStrictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  // un renglón roto de OTRA historia, con su historia entera, no cuenta
+  c = casaNueva(t);
+  fs.writeFileSync(path.join(c.estado, 'gates.log'), '{"name":"autonomy-resume","status":"ok","via":"delegacion","historia":"1.11", "cort\n');
+  assert.deepStrictEqual(ad.retomasDelegadas(c.estado, '9.99'), { n: 0 });
+  // sin poder escribir el renglón, la coordinadora no retoma
+  c = casaNueva(t);
+  const g = path.join(c.estado, 'gates.log');
+  fs.writeFileSync(g, '');
+  detenerEn(c, 1);
+  fs.chmodSync(g, 0o444);
+  t.after(() => { try { fs.chmodSync(g, 0o644); } catch (_) { /* ya no está */ } });
+  r = retomarPor(c);
+  fs.chmodSync(g, 0o644);
+  assert.notStrictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.strictEqual(leerMarcador(c).needs_human, true, 'sigue detenida');
+  // un marcador sin historia: el freno tampoco la delega
+  c = casaNueva(t);
+  detenerEn(c, 1, { storyId: undefined, storyPath: undefined });
+  assert.match(delegaRetoma(c).motivo || '', /no sé la historia/);
+});
+
+// 🔴 Falla con: prender otra vez el modo autónomo ya prendido pone las vueltas en cero, sin firma: la sesión nunca llega a
+// detenerse y el tope de retomas no entra en juego.
+// 🔴 Falla con: la sesión retomada que reescribe su marcador (otra historia, otra ruta, otra corrida) y vuelve a contar
+// desde cero; un renglón roto de una persona que deja a todas las historias sin delegación; un marcador con una ruta
+// que no es texto que tira el freno.
+test('T18i Coordinadora_TopeDeRetomas_PorSesion_RenglonDeUnaPersona_RutaRara @T-955', (t) => {
+  let c = casaNueva(t);
+  dosRetomas(c);
+  // la misma sesión, con el marcador reescrito como si fuera otra corrida de otra historia
+  detenerEn(c, 3, { storyId: '9.99-b', storyPath: 'otra/historia.md', startedAt: new Date(Date.parse(AT_A) + 3600000).toISOString() });
+  assert.match(delegaRetoma(c).motivo || '', /ya retomó 2 veces/, 'el freno cuenta por la sesión');
+  const r = retomarPor(c);
+  assert.notStrictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.strictEqual(leerMarcador(c).needs_human, true, 'sigue detenida');
+  // un renglón roto de una retoma por una persona no cuenta: no frena la delegación de nadie
+  c = casaNueva(t);
+  fs.writeFileSync(path.join(c.estado, 'gates.log'), '{"name":"autonomy-resume","status":"ok","via":"terminal","by":"terminal","cort\n');
+  assert.deepStrictEqual(ad.retomasDelegadas(c.estado, '9.99'), { n: 0 });
+  // sin poder leer la vía, sí cuenta como ilegible
+  fs.writeFileSync(path.join(c.estado, 'gates.log'), '{"name":"autonomy-resume","status":"ok","cort\n');
+  assert.ok(ad.retomasDelegadas(c.estado, '9.99').ilegible);
+  // un renglón cortado queda pegado al siguiente: se mira todo el renglón, no la primera vía ni la primera historia
+  const entera = (extra) => JSON.stringify({ name: 'autonomy-resume', status: 'ok', via: 'delegacion', historia: '9.99', detenida: S, ...extra });
+  for (const roto of [
+    `{"name":"autonomy-resume","status":"ok","via":"click","cort${entera()}`,
+    `{"name":"autonomy-resume","status":"ok","via":"delegacion","historia":"1.11","cort${entera()}`,
+    `{"name":"autonomy-resume","status":"ok","via":"delegacion","historia":"1.11","detenida":"${S}","cort`,
+  ]) {
+    fs.writeFileSync(path.join(c.estado, 'gates.log'), `${roto}\n`);
+    assert.ok(ad.retomasDelegadas(c.estado, { historia: '9.99', sesion: S }).ilegible, roto);
+  }
+  // la sesión nombrada con otras mayúsculas es la misma
+  fs.writeFileSync(path.join(c.estado, 'gates.log'), `${entera({ historia: '1.11' })}\n${entera({ historia: '1.12' })}\n`);
+  assert.strictEqual(ad.retomasDelegadas(c.estado, { historia: '9.99-b', sesion: S.toUpperCase() }).n, 2);
+  // una ruta que no es texto no tira: sin historia legible, la decide una persona
+  c = casaNueva(t);
+  assert.doesNotThrow(() => ad.identidadDeLaCorrida({ storyId: '9.99', storyPath: 77, repoPath: c.repo }, S));
+  assert.strictEqual(ad.identidadDeLaCorrida({ storyId: '9.99', storyPath: 77, repoPath: c.repo }, S).historia, null);
+  detenerEn(c, 1, { storyPath: 77 });
+  const d = delegaRetoma(c);
+  assert.match(d.motivo || '', /no sé la historia/, JSON.stringify(d));
+});
+
+test('T18h SetAutonomousTrue_YaPrendido_NoTocaLasVueltas @T-955', (t) => {
+  const c = casaNueva(t);
+  const m = escribirMarcador(c, { autonomous: true, iter: 5, noProgressStreak: 2 });
+  const r = marker(c, ['set-autonomous', 'true']);
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.match(r.stdout, /ya estaba prendido/);
+  const despues = leerMarcador(c);
+  assert.deepStrictEqual([despues.iter, despues.noProgressStreak, despues.lastFailures], [m.iter, m.noProgressStreak, m.lastFailures]);
+  // apagado, prenderlo arranca las vueltas de cero
+  escribirMarcador(c, { autonomous: false, iter: 5 });
+  assert.strictEqual(marker(c, ['set-autonomous', 'true']).status, 0);
+  assert.strictEqual(leerMarcador(c).iter, 0);
+});
+
+test('T18g Coordinadora_NoCierraComoPerdidaUnaDetenida @T-955', (t) => {
+  const c = casaNueva(t);
+  const or = require(path.join(SCRIPTS, 'lib', 'open-runs.js'));
+  const runDir = path.join(c.repo, '.tycon', 'runs', '9.99');
+  or.abrir({ sid: S, story: '9.99', storyPath: path.join(c.repo, 'story.md'), repo: c.repo, runDir, home: c.casa, ahora: '2026-11-17T01:00:00.000Z' });
+  detenerEn(c, 1, { runDir });
+  const d = DS.delegaSinVentana({ firma: 'lost-run', sesion: COORD, destino: S, home: c.casa, estado: c.estado, arnes: ARNES,
+    perfil: () => ({ relay_session: 'coordinadora', delegated_machines: [{ id: 'm1' }] }), huella: () => ({ huella: 'm1' }) });
+  assert.match(d.motivo || '', /detenida la cierra una persona/, JSON.stringify(d));
+  const r = marker(c, ['clear-session', S, '--lost'], { sid: COORD, ventana: { delegadaPor: COORD } });
+  assert.notStrictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.ok(fs.existsSync(marcadorDe(c)), 'la detenida sigue');
 });
 
 /**

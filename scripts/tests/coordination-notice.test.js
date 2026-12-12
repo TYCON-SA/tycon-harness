@@ -830,8 +830,10 @@ test('Q6 Notice_WaitingForPassTurn_WakeHerUp: quien debe su pase no sale como qu
   marker(t, 'bg-debe', { storyId: '9.8', adversarialGate: { run: true, files: ['a.js'] } });
   session(t, 'otra-2', 'Vecina', { status: 'busy' });
   inFlight(t, 'otra-2', '9.2', 12);
-  const n = C.capNotice(t.opts);
-  assert.match(n, /Coordinación: Rita espera su turno de pase adversarial \(lo tiene Vecina\): avisale cuando termine\./);
+  // T-977: en una máquina de 8 GB va un pase por vez y se avisa cuando termine; en una de 16 GB hay lugar para el pase extra
+  const n = C.capNotice({ ...t.opts, totalMemory: 8 * 1024 ** 3 });
+  assert.match(n, /Coordinación: Rita espera su turno de pase adversarial \(lo tiene Vecina\): en esta máquina va un pase por vez y ya hay 1: avisale cuando termine uno\./);
+  assert.match(C.capNotice({ ...t.opts, totalMemory: 16 * 1024 ** 3 }), /Rita espera su turno de pase adversarial \(lo tiene Vecina\): hay lugar para un pase más \(1 de 2\): dale el pase extra con heavy-turn\.js extra-pass --to bg-debe/);
   assert.ok(!/Rita está quieta/.test(n), n);
   fs.unlinkSync(path.join(t.state, 'active', 'otra-2.json'));
   assert.match(C.capNotice(t.opts), /Coordinación: Rita puede lanzar su pase adversarial, no hay otro en vuelo: avisale\./);
@@ -2984,4 +2986,59 @@ test('UnaFicha_TextosQueNoSonDeUnPedido (T-970)', () => {
   busy(t2, 's-e', 'Cinco', 5);
   doingLog(t2, 's-e', 30, 'arreglo el aviso', 'espera que entre el pedido 12');
   assert.deepStrictEqual(oneTaskLinesOf(C.capNotice(t2.opts)), ['Coordinación: Cinco dejó su ficha en un pedido (espera que entre el pedido 12): no le des otra; cuando entre, cerrala. La ficha siguiente va a una sesión nueva.']);
+});
+
+// El traspaso (T-980): la sesión que traspasó su pedido al cuidador de pedidos se cierra ya; un rojo o un choque lo avisa el
+// cuidador. Sólo con el cuidador vivo: sin él, nadie mira el pedido y todo sigue como en T-970.
+function handedOffTo(t, sid, number, session, { keeper = true } = {}) {
+  const dir = path.join(t.state, 'pr-keeper');
+  fs.mkdirSync(path.join(dir, 'handoffs'), { recursive: true });
+  if (keeper) fs.writeFileSync(path.join(dir, 'keeper.json'), JSON.stringify({ pid: process.pid, interval: 540, beatAt: new Date(NOW).toISOString() }));
+  fs.writeFileSync(path.join(dir, 'handoffs', `${encodeURIComponent('acme/harness')}#${number}.json`),
+    JSON.stringify({ repo: 'acme/harness', number, folder: t.root, session, sid, task: 'T-41', at: new Date(mins(10)).toISOString() }));
+}
+
+// 🔴 Falla con: la que traspasó su pedido sigue abierta esperando que entre, o el aviso se repite en cada turno.
+test('T980c UnaFicha_TraspasoAlCuidador_CerralaYa @T-980 — la que traspasó su pedido se cierra ya, una vez; sin cuidador vivo, como antes', () => {
+  const t = toy();
+  busy(t, 's-busy', 'Busy', 5);
+  doingLog(t, 's-busy', 30, 'T-41 · pedido abierto', 'CI del pedido #2601');
+  handedOffTo(t, 's-busy', 2601, 'Busy');
+  const first = oneTaskLinesOf(C.capNotice(t.opts));
+  assert.deepStrictEqual(first, ['Coordinación: Busy traspasó su pedido 2601 (harness) al cuidador: cerrala ya (close --name Busy). Un rojo o un choque te lo avisa el cuidador, con su carpeta. La ficha siguiente va a una sesión nueva.'], JSON.stringify(first));
+  assert.deepStrictEqual(oneTaskLinesOf(C.capNotice(t.opts)), []);
+  // el cuidador murió: la sesión vuelve a contar como la que espera su pedido, y el renglón de siempre sale entonces
+  fs.rmSync(path.join(t.state, 'pr-keeper', 'keeper.json'));
+  assert.deepStrictEqual(oneTaskLinesOf(C.capNotice(t.opts)), ['Coordinación: Busy dejó su ficha (T-41) en un pedido (espera CI del pedido #2601): no le des otra; cuando entre, cerrala. La ficha siguiente va a una sesión nueva.']);
+  const sin = toy();
+  busy(sin, 's-busy', 'Busy', 5);
+  doingLog(sin, 's-busy', 30, 'T-41 · pedido abierto', 'CI del pedido #2601');
+  handedOffTo(sin, 's-busy', 2601, 'Busy', { keeper: false });
+  assert.deepStrictEqual(oneTaskLinesOf(C.capNotice(sin.opts)), ['Coordinación: Busy dejó su ficha (T-41) en un pedido (espera CI del pedido #2601): no le des otra; cuando entre, cerrala. La ficha siguiente va a una sesión nueva.']);
+});
+
+// 🔴 Falla con: a la quieta que traspasó su pedido se le ofrece trabajo liviano, o el freno de nadie quieto la cuenta.
+test('T980d UnaFicha_QuietaQueTraspaso_NoRecibeLoLivianoNiCuentaEnElFreno @T-980', () => {
+  const t = toy();
+  bg(t, 's-quiet', 'Quieta', 30);
+  handedOffTo(t, 's-quiet', 2599, 'Quieta');
+  board(t, [row('T-12', 'papeleo de la 8.1', { orden: 1 })]);
+  const notice = C.capNotice({ ...t.opts, readMemory: mem(55) }) || '';
+  const quiet = notice.split('\n').filter((l) => /Quieta/.test(l));
+  assert.deepStrictEqual(quiet, ['Coordinación: Quieta está quieta hace 30 min y traspasó su pedido 2599 (harness) al cuidador: no le des otra; cerrala ya.'], notice);
+  assert.doesNotMatch(notice, /dale algo liviano/, notice);
+  const r = C.idleCheck({ ...t.opts, readMemory: mem(55) });
+  assert.strictEqual(r.block, false, JSON.stringify(r));
+  assert.deepStrictEqual(r.idle, [], JSON.stringify(r));
+});
+
+// 🔴 Falla con: el cuidador deja de correr con pedidos traspasados y el turno sólo dice «lanzalo», sin decir que esos
+//    pedidos no los mira nadie (revisión de Fable de T-980).
+test('T980f Cuidador_NoCorreConPedidosTraspasados_LoDice @T-980', () => {
+  const t = toy();
+  fs.writeFileSync(path.join(t.arnes, 'team-repos.json'), JSON.stringify({ version: 1 }));
+  handedOffTo(t, 's-x', 2601, 'Ana', { keeper: false });
+  const lines = C.keeperLines({ ...t.opts, keeperMachine: () => ({ otra: false }) }, []);
+  assert.strictEqual(lines.length, 1, JSON.stringify(lines));
+  assert.match(lines[0], /^Coordinación: el cuidador de pedidos no corre y hay 1 pedido traspasado que nadie mira \(2601\): lanzalo de fondo ya con node ".*pr-keeper\.js" run$/);
 });

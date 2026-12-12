@@ -936,9 +936,14 @@ function cmdResumeAutonomy(argv) {
     const resueltas = Array.isArray(fresco.escalationsResolved) ? fresco.escalationsResolved : [];
     fresco.escalationsResolved = [...resueltas, { reason: ahora.reason, failures: ahora.failures, iter: ahora.iter, at: ahora.at, decision: { via, by, at } }].slice(-ad.RESUELTAS_MAX);
     fresco.lastTouch = nowIso();
+    // el renglón va antes que el marcador. Por delegación, sin él no se retoma: es lo que cuenta el tope de retomas
+    const id = ad.identidadDeLaCorrida(marker, estado.SID);
+    try {
+      appendLog('gates.log', { name: 'autonomy-resume', status: 'ok', via, by, huella: d.huella, reason: ahora.reason, detenidaEn: ahora.at,
+        historia: id.historia, detenida: estado.SID, corrida: id.corrida, repoComun: id.repo, ruta: id.ruta }, { estricto: via === 'delegacion' });
+    } catch (e) { no(1, `no pude anotar la retoma en gates.log (${(e && e.message) || e}): la coordinadora no retoma sin ese renglón. No retomé nada`); }
     writeMarker(fresco);
     syncSessionState(estado.SID);
-    appendLog('gates.log', { name: 'autonomy-resume', status: 'ok', via, by, huella: d.huella, reason: ahora.reason, detenidaEn: ahora.at });
     const quien = via === 'delegacion' ? 'La coordinadora decidió seguir' : 'Una persona decidió seguir';
     process.stdout.write(estado.SID === PROPIA ? `${quien} (por ${via}, ${ad.horaCorta(at)}): corré los controles de nuevo antes de cerrar el turno.\n`
       : `${quien} (por ${via}, ${ad.horaCorta(at)}): la sesión ${estado.SID} volvió al modo autónomo. Avisale que siga: corre los controles de nuevo antes de cerrar el turno.\n`);
@@ -961,8 +966,15 @@ function cmdResumeAutonomy(argv) {
   }
   // el «No» de una persona lo levanta sólo otra persona: la coordinadora no retoma una detención que una persona dejó
   // detenida (T-949). Se mira antes de gastar el pedido, y --ask-again no lo salta: ése es de la persona en la sesión
-  const antes = paraOtra ? (via) => {
+  const antes = paraOtra ? (via, reg) => {
+    // la firma de trámite o «hecho y avisado» no retoma a nadie: se niega antes de gastar el pedido
+    if (reg && ['automatica', 'avisado'].includes(reg.via)) return { codigo: 1, motivo: `la firma volvió por ${reg.via}: volver al modo autónomo lo decide una persona o la coordinadora` };
     if (via !== 'delegacion') return null;
+    // el tope de retomas por delegación de esta historia (T-955): lo mira también la delegación del perfil
+    const id = ad.identidadDeLaCorrida(marker, estado.SID);
+    if (!id.historia) return { codigo: 1, motivo: 'no sé la historia de la sesión detenida: volver al modo autónomo lo decide una persona' };
+    const tope = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'delegated-signing.js')).topeDeRetomas({ estado: STATE_DIR, id });
+    if (tope) return { codigo: 1, motivo: tope };
     const no = ad.rechazoDe({ casa: os.homedir(), sesion: estado.SID, detencion: d });
     if (no && no.ilegible) return { codigo: 1, motivo: `no pude leer si una persona ya dijo que no (${no.ilegible}): la coordinadora no la retoma` };
     if (no) return { codigo: 1, motivo: `una persona dijo que no a esta detención (${ad.horaCorta(no.at)}): la coordinadora no la retoma; la decide una persona con su click` };
@@ -973,7 +985,7 @@ function cmdResumeAutonomy(argv) {
     propia: PROPIA, antes, anotar: (renglon) => appendLog('gates.log', renglon) });
   if (r.codigo !== 0) {
     console.error(`🔒 marker.js resume-autonomy: la persona no decidió seguir — ${r.motivo}`);
-    console.error('   Lo decide el click de una persona, en esta pestaña o en la de la coordinadora, o la coordinadora: mostrale el cuadro que da el freno.');
+    console.error('   Lo decide el click de una persona, en esta pestaña o en la de la coordinadora; la coordinadora, sólo hasta 2 retomas por historia y si nadie dijo que no.');
     process.exit(r.codigo === 2 ? 2 : 1);
   }
   // la delegación vale sólo pedida por la coordinadora para otra sesión: la sesión detenida no se retoma sola, y la

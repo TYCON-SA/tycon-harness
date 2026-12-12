@@ -7,22 +7,29 @@
  * esté registrada, que `suites.json` y el disco digan lo mismo, y que el SKILL.md del pipeline conserve su contrato.
  * Tardan unos segundos, pero la sesión no las corre: la puerta de pruebas sólo elige las suites que nombran o leen un
  * archivo tocado, y éstas no nombran ninguno. El rojo se veía recién en la CI.
- * La quinta es un solo caso, T6b de `site-server.test.js` (T-958): que la imagen del sitio copie cada archivo que el
- * sitio carga. Un `require` nuevo desde un módulo que carga el sitio cae fuera de la imagen, y sólo lo veía la CI de la
- * cola: el 12/12 sacó tres pedidos de la cola. Corre siempre (unos 0,3 s) y, en rojo, nombra el archivo que falta.
- * Frena desde el primer día, sin pasar por la sombra de los frenos nuevos (lib/shadow-mode.js): es el mismo caso que
- * ya frena la cola, así que no suma ninguna falsa alarma; sólo adelanta el rojo (lo decidió la coordinadora, 12/12).
+ * Las demás son casos sueltos de suites largas (`CASES`): el contrato que la CI mide sobre el repo entero. La puerta de
+ * pruebas del empuje no los corre nunca, porque la suite entera tarda de 20 a 90 s y ella sólo corre las de menos de
+ * 15 s; los casos de una suite tardan 5 s como mucho. Son:
+ *   · T6b de `site-server.test.js`: la imagen del sitio copia cada archivo que el sitio carga. Un `require` nuevo desde
+ *     un módulo que carga el sitio cae fuera de la imagen. En rojo nombra el archivo que falta;
+ *   · T16 de `split-contract.test.js`: lo que el despachador partido carga (marker.js, pipeline.js) es sensible;
+ *   · T20 de `first-story.test.js`: marker.js corre con las skills en un clon aparte, sin el árbol del arnés al lado;
+ *   · T3 de `tycon-home.test.js`: el techo de rutas escritas a mano de la carpeta de configuración del agente no sube;
+ *   · tres de `env-switches.test.js`: cada variable que el código lee está en la lista única, con cada archivo que la lee.
+ * Un commit cuya suite todavía no trae un caso (una rama sin main al día) no lo corre y lo dice: no es un rojo.
+ * Frenan desde el primer día, sin pasar por la sombra de los frenos nuevos (lib/shadow-mode.js): la CI del pedido o la
+ * de la cola ya frena el mismo caso, así que no suman una falsa alarma; sólo adelantan el rojo.
  *
  * QUÉ HACE. Lo llama `git-pre-push-global.sh` después del freno de publicación, parado en el repo, con los argumentos y
  * la entrada que git le da al gancho. Si el empuje es del arnés (la misma respuesta del freno, `concernsHarness`, a
- * cualquier remoto), corre las cinco sobre cada commit que viaja: en el árbol si está limpio y su HEAD es ese commit;
+ * cualquier remoto), corre las reglas sobre cada commit que viaja: en el árbol si está limpio y su HEAD es ese commit;
  * si no, en una copia temporal (`git worktree add --detach`) que se borra al terminar. Una suite que no viaja en ese
  * commit se saltea y lo dice. Tope total de 60 s.
  *
  * Salida: 0 deja salir · 1 frena (una regla en rojo, el tope, o no se pudo medir: lo que no se midió no es verde).
  * No hay variable para saltearlo; `TYCON_PRE_PUSH_RULES_CAP_MS` sólo baja el tope, para las pruebas.
  *
- * LAS PRUEBAS DE LO TOCADO. Con las cinco en verde, en la misma copia corre `scripts/tools/test-changed.js --pre-push`
+ * LAS PRUEBAS DE LO TOCADO. Con las reglas en verde, en la misma copia corre `scripts/tools/test-changed.js --pre-push`
  * del commit que viaja (si lo trae): las suites de lo tocado que tardan menos de 15 s, con un tope propio de 90 s, aparte
  * del de las reglas (la misma variable sólo lo baja). Por ahora INFORMA y no frena nada: un rojo, un «no medido», un
  * turno ocupado o el tope se dicen en una línea y el empuje sale. El comando anota su resultado en el registro de
@@ -42,11 +49,37 @@ const SUITES = [
   'scripts/tests/suites-coverage.test.js',
   'skills/tycon-pipeline/scripts/tests/test-skill-contract.js',
   'scripts/tests/site-server.test.js',
+  'skills/tycon-pipeline/scripts/tests/split-contract.test.js',
+  'scripts/tests/first-story.test.js',
+  'scripts/tests/tycon-home.test.js',
+  'scripts/tests/env-switches.test.js',
 ];
-// de una suite que no es entera una regla, sólo su caso: lo que va delante de la ruta al correrla con node, y cómo se ve
-// en la salida que corrió. Un filtro que no encuentra el caso sale 0 sin correr nada: eso no es verde
-const ONLY_CASE = { 'scripts/tests/site-server.test.js': ['--test', '--test-name-pattern=^T6b '] };
-const CASE_RAN = { 'scripts/tests/site-server.test.js': /^(?:✔ |ok \d+ - )T6b /m };
+// de una suite que no es entera una regla, sólo sus casos: cómo empieza el nombre de cada uno
+const CASES = {
+  'scripts/tests/site-server.test.js': ['T6b '],
+  'skills/tycon-pipeline/scripts/tests/split-contract.test.js': ['T16 Split_', 'T16 Pipeline_'],
+  'scripts/tests/first-story.test.js': ['8.54 T20 '],
+  'scripts/tests/tycon-home.test.js': ['T3 '],
+  'scripts/tests/env-switches.test.js': ['T28 ', 'EnvSwitches_EveryNameExplained ', 'EnvSwitches_DeclaredReadersMatchTheTree '],
+};
+const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// lo que va delante de la ruta al correr la suite con node: el filtro de esos casos
+const onlyCaseArgs = (casos) => ['--test', `--test-name-pattern=^${casos.length === 1 ? literal(casos[0]) : `(?:${casos.map(literal).join('|')})`}`];
+const ONLY_CASE = Object.fromEntries(Object.entries(CASES).map(([suite, casos]) => [suite, onlyCaseArgs(casos)]));
+// el color que node le pone a su salida con FORCE_COLOR: delante del ✔ taparía el caso que pasó
+const COLOR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
+/**
+ * Los casos de `casos` (todos los de la suite, si no se dice) que no se ven pasar en su salida. Un filtro que no
+ * encuentra un caso sale 0 sin correrlo: eso no es verde. Sirve para el formato de consola, con o sin color, y para TAP.
+ */
+function casesNotRun(suite, salida, casos = CASES[suite] || []) {
+  const limpia = String(salida || '').replace(COLOR, '');
+  return casos.filter((c) => !new RegExp(`^[ \\t]*(?:✔ |ok \\d+ - )${literal(c)}`, 'm').test(limpia));
+}
+/** Los casos de la suite que el archivo de este commit nombra entre comillas: uno que todavía no existe no se corre. */
+function casesInFile(suite, texto) {
+  return (CASES[suite] || []).filter((c) => ["'", '"', '`'].some((q) => String(texto || '').includes(`${q}${c}`)));
+}
 // lo que la suite dice del rojo y va primero en el motivo: el archivo que la imagen no copia
 const NAMES_FILE = /no los copia: |no los deja entrar: /;
 const CAP_MS = Number(process.env.TYCON_PRE_PUSH_RULES_CAP_MS) > 0 ? Number(process.env.TYCON_PRE_PUSH_RULES_CAP_MS) : 60000;
@@ -118,7 +151,16 @@ function correrReglas(dir, deadline) {
     if (!fs.existsSync(path.join(dir, suite))) { decir(`${suite}: no viaja en este commit, la salteo.`); continue; }
     const queda = deadline - Date.now();
     if (queda <= 0) return `pasó el tope de ${CAP_MS / 1000} s antes de correr ${suite}.`;
-    const previos = ONLY_CASE[suite] || [];
+    let casos = null;
+    if (CASES[suite]) {
+      let texto = '';
+      try { texto = fs.readFileSync(path.join(dir, suite), 'utf8'); } catch (e) { return `no pude leer ${suite}: ${e.message}`; }
+      casos = casesInFile(suite, texto);
+      const faltan = CASES[suite].filter((c) => !casos.includes(c));
+      if (faltan.length) decir(`${suite}: este commit no trae el caso «${faltan.map((c) => c.trim()).join('», «')}», lo salteo (lo corre la CI con main).`);
+      if (!casos.length) continue;
+    }
+    const previos = casos ? onlyCaseArgs(casos) : [];
     const r = spawnSync(process.execPath, [...previos, suite], { windowsHide: true, cwd: dir, env, encoding: 'utf8', timeout: queda, killSignal: 'SIGKILL' });
     if (r.error && r.error.code === 'ETIMEDOUT') return `pasó el tope de ${CAP_MS / 1000} s con ${suite} corriendo.`;
     if (r.error) return `no pude correr ${suite}: ${r.error.message}`;
@@ -132,8 +174,9 @@ function correrReglas(dir, deadline) {
       return `la regla ${suite} salió en rojo (código ${r.status}).\n${primero}Sus últimas líneas:\n${lineas}\n` +
         `   Para correrla sola, en la raíz del repo: node ${[...previos.map((a) => (/\s/.test(a) ? `"${a}"` : a)), suite].join(' ')}`;
     }
-    if (CASE_RAN[suite] && !CASE_RAN[suite].test(`${r.stdout || ''}${r.stderr || ''}`)) {
-      return `la regla ${suite} salió 0 sin correr su caso (${previos.join(' ')}): ¿se renombró? Para mirarla, en la raíz del repo: ` +
+    const sinCorrer = casos ? casesNotRun(suite, `${r.stdout || ''}${r.stderr || ''}`, casos) : [];
+    if (sinCorrer.length) {
+      return `la regla ${suite} salió 0 sin correr su caso «${sinCorrer.map((c) => c.trim()).join('», «')}» (${previos.join(' ')}): ¿se renombró? Para mirarla, en la raíz del repo: ` +
         `node ${[...previos.map((a) => (/\s/.test(a) ? `"${a}"` : a)), suite].join(' ')}`;
     }
     corridas += 1;
@@ -220,7 +263,7 @@ function main(argv) {
   const deadline = Date.now() + CAP_MS;
   let deadlineProbar = null;
   for (const sha of shas) {
-    // un commit que no trae ninguna de las cinco ni el comando no tiene nada que correr: sale callado, sin armar la copia
+    // un commit que no trae ninguna de las reglas ni el comando no tiene nada que correr: sale callado, sin armar la copia
     if (![...SUITES, TEST_CHANGED].some((s) => git(repo, ['cat-file', '-e', `${sha}:${s}`]).status === 0)) continue;
     let lugar;
     try { lugar = lugarPara(repo, sha); } catch (e) { return frenar(e.message); }
@@ -239,4 +282,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
-module.exports = { SUITES, ONLY_CASE, CASE_RAN, main, entornoDeLaCopia };
+module.exports = { SUITES, CASES, ONLY_CASE, casesNotRun, casesInFile, main, entornoDeLaCopia };

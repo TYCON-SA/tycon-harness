@@ -117,6 +117,9 @@ function cmdSetAutonomous(valRaw) {
     console.error('marker.js set-autonomous: Esta ejecución se detuvo y espera la decisión de una persona. La decide la persona, o la coordinadora para esta sesión: mostrale esto y corré vos solo marker.js resume-autonomy; ella elige en el cuadro que abre. No se cambió nada.');
     process.exit(1);
   }
+  // ya prendido no se toca: prenderlo de nuevo pondría las vueltas en cero sin firma, y la ejecución no llegaría a
+  // detenerse nunca (ni al tope de retomas de la coordinadora)
+  if (on && marker.autonomous === true) { process.stdout.write('autonomous: true (ya estaba prendido; las vueltas siguen donde estaban)\n'); return; }
   // apagarlo saca el lazo que no deja cerrar el turno con un control en rojo: lo firma una persona, o la coordinadora por
   // delegación. Ya apagado, no hay nada que firmar ni que escribir
   let firma = null;

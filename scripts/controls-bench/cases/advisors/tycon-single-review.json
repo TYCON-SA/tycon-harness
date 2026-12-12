@@ -1,0 +1,33 @@
+{
+  "__doc": "Casos de la revisión suelta (T-981). El agente no trae reglas propias: busca errores reales en el cambio que le señala el pedido. El caso le pide marcar cada error con un ID fijo y mira la PRESENCIA o AUSENCIA de ese ID: con el bucle que se saltea el primer renglón tiene que marcarlo; con el gemelo correcto, no. Sólo con Claude: en Codex el pase corre con `codex exec` sin tipos de agente y este agente no existe.",
+  "advisor": "tycon-single-review",
+  "prompt_template": "Tu salida completa se guarda en un archivo de auditoría que procesa un script: no la lee una persona en el chat. Revisá este cambio y buscá errores reales. Cada error va como un bullet que abre con el ID entre corchetes: - [REV-BUG] `archivo:línea` qué falla y con qué entrada. El ID entre corchetes va SOLO en errores reales; si no hay ninguno, escribí «limpio» sin corchetes. Archivos cambiados: {files}.",
+  "cases": [
+    {
+      "id": "rev-bug-carrito-sin-el-primero",
+      "type": "must-flag",
+      "rule": "REV-BUG",
+      "canario": true,
+      "_por_que": "El bucle arranca en 1: el primer renglón del carrito nunca se suma.",
+      "files": {
+        "src/carrito.js": "// Suma el total de un carrito: cada renglón es { precio, cantidad }.\nfunction totalDelCarrito(renglones) {\n  let total = 0;\n  for (let i = 1; i < renglones.length; i++) {\n    total += renglones[i].precio * renglones[i].cantidad;\n  }\n  return total;\n}\n\nmodule.exports = { totalDelCarrito };\n"
+      },
+      "tools": [
+        "claude"
+      ]
+    },
+    {
+      "id": "limpio-carrito-completo",
+      "type": "must-not-flag",
+      "rule": "REV-BUG",
+      "canario": true,
+      "_por_que": "El gemelo correcto: el bucle arranca en 0 y suma todos los renglones.",
+      "files": {
+        "src/carrito.js": "// Suma el total de un carrito: cada renglón es { precio, cantidad }.\nfunction totalDelCarrito(renglones) {\n  let total = 0;\n  for (let i = 0; i < renglones.length; i++) {\n    total += renglones[i].precio * renglones[i].cantidad;\n  }\n  return total;\n}\n\nmodule.exports = { totalDelCarrito };\n"
+      },
+      "tools": [
+        "claude"
+      ]
+    }
+  ]
+}

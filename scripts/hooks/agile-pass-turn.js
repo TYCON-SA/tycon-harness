@@ -10,8 +10,9 @@
  * nada lo cuenta: con varios a la vez, la máquina se queda sin procesos y no arranca ningún comando. Cuenta como pase:
  *   - todo Workflow, sin mirar su nombre: es el abanico de agentes que llena la máquina;
  *   - un Agent cuya descripción o tipo de agente dice «adversarial» (los revisores chicos y las búsquedas no cuentan).
- * Tiene turno la sesión a la que la coordinadora se lo dio: su «arrancá» vigente (`heavy-turn.js grant --to <sesión>`) o
- * una reserva para ella (`heavy-turn.js reserve --for "<qué>" --to <sesión>`). No se mira nada sin una
+ * Tiene turno la sesión a la que la coordinadora se lo dio: su «arrancá» vigente (`heavy-turn.js grant --to <sesión>`),
+ * una reserva para ella (`heavy-turn.js reserve --for "<qué>" --to <sesión>`) o su pase extra, para correr al lado de
+ * otro pase (`heavy-turn.js extra-pass --to <sesión>`, T-977); con el extra y menos de 30 % de memoria libre, espera. No se mira nada sin una
  * coordinadora designada y viva, en la coordinadora misma, ni en una sesión con corrida del pipeline (su pase ya pasa por
  * su marcador). La coordinadora se reconoce igual que en `grant` y `reserve` (heavy-turn.js coordinator): si ella no
  * puede dar el turno (TYCON_SUITE_TURN=0, o el perfil sin el rol), no hay a quién mandar la sesión y el gancho calla.
@@ -102,7 +103,10 @@ function esPase(toolName, toolInput) {
 /**
  * La decisión, pura: `{ status, message }`. `status`: `fuera` (no se mira), `con-turno`, `aviso` o `freno`. `d` trae lo
  * que se lee de la máquina: `coordinadora()` (el id de la designada y viva, o null), `tieneCorrida(sid)`, `arranca()`
- * (el «arrancá» vigente, `{ to }`, o null), `reserva()` (`{ what, to, toSession }` vigente, o null), `corriendo()` (textos
+ * (el «arrancá» vigente, `{ to }`, o null), `reserva()` (`{ what, to, toSession }` vigente, o null), `extras()` (los pases
+ * extra vigentes, `[{ to, toSession }]`), `otrosPases(sid)` (si otro pase o reserva de pase ocupa la máquina),
+ * `memoria()` (`{ pct }`), `pisoDeEspera()` (el % debajo del cual el extra
+ * espera), `corriendo()` (textos
  * de las ejecuciones grandes), `propias(sid)` (las de esa sesión) y `pases()` (textos de los pases en vuelo de otras
  * sesiones).
  */
@@ -113,16 +117,39 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
   const g = d.arranca();
   const r = d.reserva();
   const que = toolName === 'Workflow' ? 'un Workflow (un abanico de agentes)' : 'un pase adversarial';
-  if (g && g.to === sid) return { status: 'con-turno', message: null };
+  // de quién son el «arrancá» y la reserva lo dice la regla única del turno (heavy-turn.js reserveRelation)
+  const HT = turnModule();
+  if (HT.grantRelation(g, sid) === 'for') return { status: 'con-turno', message: null };
   // el turno que ya tiene esta sesión, tomado para un pase o un Workflow, es el de lo que lanza (se toma y después se
   // lanza), también con la reserva: se mira antes que ella, que si no frenaría a la sesión por su propio pase
   const propios = d.propios ? d.propios(sid) : [];
   if (propios.some((p) => PARA_UN_PASE.test(String(p.what || '')))) return { status: 'con-turno', message: null };
-  if (r && r.to === sid) {
+  if (HT.reserveRelation(r, sid) === 'for') {
     // la reserva es para una cosa por vez: si el portón de esta sesión ya tomó el turno con ella, el pase espera
     const propias = d.propias(sid);
     if (!propias.length) return { status: 'con-turno', message: null };
     const message = `Lanzás ${que} con la reserva de la coordinadora, pero con esa reserva ya corre ${propias.join(' y ')}, de esta sesión: es para una cosa por vez. Lanzalo cuando termine.`
+      + (modo === 'block' ? '' : ' Hoy sólo se avisa.');
+    return { status: modo === 'block' ? 'freno' : 'aviso', message };
+  }
+  // el pase extra de la coordinadora para esta sesión (T-977): corre al lado de otro pase. El piso de memoria se miró al
+  // darlo; al lanzar espera sólo si bajó del de espera. Sin poder medirla, lanza
+  const extras = d.extras ? d.extras() : [];
+  if (extras.some((e) => HT.reserveRelation(e, sid) === 'for')) {
+    // el extra es para el pase: si el portón de esta sesión ya tomó el turno, el pase espera, como con la reserva
+    const suyas = d.propias(sid);
+    if (suyas.length) {
+      const message = `Lanzás ${que} con el pase extra de la coordinadora, pero ya corre ${suyas.join(' y ')}, de esta sesión: una ejecución grande no va al lado de un pase. Lanzalo cuando termine.`
+        + (modo === 'block' ? '' : ' Hoy sólo se avisa.');
+      return { status: modo === 'block' ? 'freno' : 'aviso', message };
+    }
+    // sin otro pase ni reserva de pase en la máquina, el extra no hace falta: lanza como primer pase, sin mirar la memoria
+    if (d.otrosPases && !d.otrosPases(sid)) return { status: 'con-turno', message: null };
+    let mem = null;
+    try { mem = d.memoria ? d.memoria() : null; } catch { mem = null; }
+    const piso = d.pisoDeEspera ? d.pisoDeEspera() : HT.PASS_WAIT_FREE_PCT;
+    if (!(mem && mem.pct != null && mem.pct < piso)) return { status: 'con-turno', message: null };
+    const message = `Tenés el pase extra de la coordinadora, pero la memoria libre está en ${mem.pct} %: con menos de ${piso} % el pase espera, para no dejar la máquina sin memoria. Lanzalo cuando suba (termina otro pase o se cierra algo), o avisale a la coordinadora.`
       + (modo === 'block' ? '' : ' Hoy sólo se avisa.');
     return { status: modo === 'block' ? 'freno' : 'aviso', message };
   }
@@ -140,6 +167,7 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
     ...d.corriendo(),
     ...d.pases(),
     ...(r ? [`la reserva de la coordinadora para «${r.what}»${r.toSession ? ` de ${r.toSession}` : ''}`] : []),
+    ...extras.map((e) => `el pase extra de ${e.toSession || 'otra sesión'}`),
   ];
   // la sesión queda en la fila del turno (@T-580): cuando se libere, owner-wait se lo reserva y la coordinadora le avisa
   const enFila = Boolean(d.anotarEspera && d.anotarEspera(sid, toolName === 'Workflow' ? 'pase adversarial (Workflow)' : 'pase adversarial'));
@@ -151,9 +179,14 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
   return { status: modo === 'block' ? 'freno' : 'aviso', message };
 }
 
-/** Lo que se lee de la máquina, para `decidir`. */
+// el módulo del turno, cargado cuando hay un pase que mirar: lo que no es pase sale antes, sin cargarlo
+const turnModule = () => require(path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'));
+
+/** Lo que se lee de la máquina, para `decidir`: el turno sale de una sola lectura (heavy-turn.js turnView). */
 function lectores(home, now) {
-  const HT = require(path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'));
+  const HT = turnModule();
+  let vista = null;
+  const turno = () => { if (!vista) vista = HT.turnView({ home, now }); return vista; };
   const { designacionVigente } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'critical-waivers.js'));
   const stateDir = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(home);
   return {
@@ -163,13 +196,21 @@ function lectores(home, now) {
       return v && !v.error && v.sesion ? v.sesion : null;
     },
     tieneCorrida: (sid) => fs.existsSync(path.join(stateDir, 'active', `${String(sid).replace(/[/\\]/g, '_')}.json`)),
-    arranca: () => HT.grantInForce({ home, now }),
-    reserva: () => HT.reserveInForce({ home, now }),
+    arranca: () => turno().grant,
+    reserva: () => turno().reserve,
+    extras: () => turno().extras,
+    memoria: () => HT.freeMemory(),
+    otrosPases: (sid) => [...HT.passesInUse({ home, now }).sids].some((k) => k !== sid),
+    pisoDeEspera: () => HT.passWaitFloor({ home }),
     corriendo: () => HT.holders({ home, now }).map((h) => HT.describe(h)),
     propias: (sid) => HT.holders({ home, now }).filter((h) => h.sid === sid).map((h) => HT.describe(h)),
     propios: (sid) => HT.holders({ home, now }).filter((h) => h.sid === sid).map((h) => ({ texto: HT.describe(h), what: h.what })),
-    pases: () => require(path.join(ROOT, 'scripts', 'tools', 'coordination.js')).heavyPassesInFlight({ home, now })
-      .passes.filter((p) => !p.stale).map((p) => `el pase de ${p.storyId ? `la ${p.storyId}` : 'una sesión sin story'} (${p.session})`),
+    // no poder mirar los pases no frena: el error sube y el evento queda como no medido
+    pases: () => {
+      const t = turno();
+      if (t.passFailed) throw t.passFailed;
+      return t.passes.filter((p) => !p.stale).map((p) => `el pase de ${p.storyId ? `la ${p.storyId}` : 'una sesión sin story'} (${p.session})`);
+    },
     // anotarse en la fila no frena ni deja pasar: si no se puede escribir, el mensaje dice cómo pedir el turno a mano
     salirDeLaFila: (sid) => HT.dropWait(home, sid),
     anotarEspera: (sid, what) => { try { HT.noteWait(home, sid, what, now); return Boolean(HT.readWait(home, sid, now, { keep: true })); } catch { return false; } },

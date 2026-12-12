@@ -18,6 +18,7 @@
 // Sin un turno del asistente que contar no dice nada. Lo que no puede medir (un transcript que no se lee, turnos sin
 // `usage`, una línea rota al final) lo dice una vez, sin inventar un número. Sale 0 siempre.
 // Off: TYCON_CONTEXT_NOTICE=0. Red: scripts/tests/context-size-notice.test.js.
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

@@ -11,11 +11,14 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *
  * QUÉ ES UN PUESTO. Un worktree hermano del checkout principal, `<repo>--slot-<n>`, con n de 1 al tope de sesiones de
  * la organización (`coordination.max_working`, el mismo que usa la coordinadora; 3 sin valor). Está bloqueado con
- * `git worktree lock`, así el barrido de worktrees no lo borra. Está LIBRE si está sin rama (sobre main) y sin cambios
- * sin commitear; un puesto con rama, o con cambios, lo está usando un trabajo. `take` además saltea un puesto libre con
- * otra sesión viva adentro (una que trabaja sobre main): la señal es la del freno de git de esa copia (`others` de
- * lib/live-sessions.js, con su ventana), que si no frenaría el commit de quien lo tomó. La que lo soltó con `release` y
- * sigue viva en otro puesto no cuenta: el registro de puestos dice que se fue, aunque arrancó ahí.
+ * `git worktree lock`, así el barrido de worktrees no lo borra. Está LIBRE si está sin rama (sobre main), sin cambios
+ * sin commitear y sin una toma anotada que no se soltó; un puesto con rama, con cambios, o tomado en el registro lo está
+ * usando un trabajo (la sesión que `coordination.js relaunch` relanza en su puesto lo vuelve a tomar con `claim`, aunque
+ * esté sobre main). `take` además saltea un puesto libre con otra sesión viva adentro (una que trabaja sobre main): la
+ * señal es la del freno de git de esa copia (`others` de lib/live-sessions.js, con su ventana), que si no frenaría el
+ * commit de quien lo tomó, sin las que ya no tienen proceso (paradas con `claude stop`). La que lo soltó con `release`
+ * y sigue viva en otro puesto no cuenta: el registro de puestos dice que se fue, aunque arrancó ahí. Si la rama pedida ya
+ * está en un puesto, `take` toma ése.
  *
  *   ensure [--repo <r>]                         crea los puestos que falten hasta el tope; nunca borra uno
  *   list [--repo <r>] [--json]                  los puestos, libres u ocupados, cada uno con su cd
@@ -60,12 +63,27 @@ const DEFAULT_CAP = 3;
 const no = (message) => ({ ok: false, message });
 
 /**
- * Las otras sesiones vivas en un puesto, con la misma lectura que el freno de git (session-collision-guard.js): sólo las
- * transcripciones, sin subagentes ni marcadores, y su ventana. `self` es la sesión que toma: no se cuenta a sí misma.
+ * Las otras sesiones vivas en un puesto. Las de la transcripción, con la misma lectura que el freno de git
+ * (session-collision-guard.js): sin subagentes ni marcadores, y su ventana; menos las que ya no tienen proceso (paradas
+ * con `claude stop`). Con `quietas`, también las que tienen proceso con su carpeta en el puesto aunque estén quietas más
+ * que la ventana (una que espera una firma no escribe), salvo la que lo soltó y tiene otro puesto tomado, como en el
+ * freno: lo usa el reuso de un puesto que ya tiene la rama, que es de otra sesión. Un puesto libre no las mira: la que lo
+ * soltó y sigue abierta sin trabajar lo trabaría hasta que la cierren. `self` es la sesión que toma: no se cuenta.
  */
-function vivasEn(dir, { self, home }) {
+function vivasEn(dir, { self, home, quietas: conQuietas = false }) {
   const live = require(path.join(__dirname, '..', 'lib', 'live-sessions.js'));
-  return live.others({ root: dir, selfSessionId: self, home, now: Date.now(), sources: { subagents: false, markers: false } }).sessions;
+  // las sin proceso las deja afuera la misma lectura del freno (`stopped: false`, live-sessions.js §«SIN PROCESO»)
+  const out = live.others({ root: dir, selfSessionId: self, home, now: Date.now(), sources: { subagents: false, markers: false, stopped: false } }).sessions;
+  if (!conQuietas) return out;
+  const pr = live.procesos(home);
+  if (!pr) return out;
+  const aca = fs.existsSync(dir) ? fs.realpathSync(dir) : path.resolve(dir);
+  const quietas = (pr.enCarpeta.get(aca) || []).filter((id) => id !== self && !out.some((v) => v.id === id));
+  if (quietas.length) {
+    const soltaron = live.soltaronElPuesto(aca, home, []);
+    for (const id of quietas) if (!soltaron.has(id)) out.push({ id, why: 'tiene su proceso vivo en esta carpeta' });
+  }
+  return out;
 }
 
 function git(cwd, args) {
@@ -125,27 +143,44 @@ function remember(home, main) {
   fs.renameSync(tmp, file);
 }
 
-/** Los puestos que hay del repo, en orden: `[{ n, path, branch, dirty, free }]`. */
-function present(main) {
+/**
+ * Los puestos que hay del repo, en orden: `{ slots: [{ n, path, branch, dirty, holder, free }], branches, logProblem }`.
+ * `holder` es la última toma anotada del puesto si después no se soltó (`{ name, session, branch, at }`), o null: un
+ * puesto tomado en el registro está ocupado aunque esté sobre main y sin cambios (T-986: la sesión relanzada lo vuelve a
+ * tomar). `branches` dice en qué carpeta está cada rama, de todos los worktrees del repo. `logProblem`, si el registro de
+ * puestos no se pudo leer: entonces no se sabe quién tiene cada uno, y ninguno cuenta como libre.
+ */
+function present(main, home) {
   const out = git(main, ['worktree', 'list', '--porcelain']);
   if (out.problem) return out;
+  // en el orden en que se anotó: la hora de cada renglón la pone quien anota, y no siempre es la del reloj
+  const { entries, problem: logProblem } = slotLog(home, null, { fileOrder: true });
+  const ultima = new Map();
+  for (const e of entries) ultima.set(fs.existsSync(e.slot) ? fs.realpathSync(e.slot) : path.resolve(e.slot), e);
   const prefix = `${path.basename(main)}${TAG}`;
   const slots = [];
+  const branches = new Map();
   for (const block of out.out.split(/\n\n+/)) {
     const m = block.match(/^worktree (.+)$/m);
     if (!m) continue;
     // la ruta real: git y la carpeta del repo pueden escribir la misma con otro enlace adelante
     const p = fs.existsSync(m[1]) ? fs.realpathSync(m[1]) : path.resolve(m[1]);
+    const b = block.match(/^branch refs\/heads\/(.+)$/m);
+    if (b) branches.set(b[1], p);
     const name = path.basename(p);
     if (path.dirname(p) !== path.dirname(main) || !name.startsWith(prefix) || !/^\d+$/.test(name.slice(prefix.length))) continue;
     const n = Number(name.slice(prefix.length));
-    const b = block.match(/^branch refs\/heads\/(.+)$/m);
     const st = fs.existsSync(p) ? git(p, ['status', '--porcelain']) : { problem: 'la carpeta no está' };
     const dirty = st.problem ? null : st.out !== '';
-    slots.push({ n, path: p, branch: b ? b[1] : null, dirty, locked: /^locked/m.test(block), free: !b && dirty === false });
+    const e = ultima.get(p);
+    const holder = e && e.action === 'take' ? { name: e.name, session: e.session, branch: e.branch, at: e.at } : null;
+    slots.push({ n, path: p, branch: b ? b[1] : null, dirty, locked: /^locked/m.test(block), holder, free: !b && dirty === false && !holder && !logProblem });
   }
-  return { slots: slots.sort((a, c) => a.n - c.n) };
+  return { slots: slots.sort((a, c) => a.n - c.n), branches, ...(logProblem ? { logProblem } : {}) };
 }
+
+// quién tiene un puesto, como se lee en un mensaje
+const holderName = (h) => (h ? (h.name || (h.session ? `la sesión ${h.session}` : 'una sesión sin nombre')) : '');
 
 /** Crea los puestos que falten hasta el tope. Nunca borra uno: si el tope bajó, lo dice. */
 function ensure(opts = {}) {
@@ -154,7 +189,7 @@ function ensure(opts = {}) {
   if (r.problem) return no(`No hay puestos: ${r.problem}.`);
   const want = cap(opts);
   if (!Number.isInteger(want) || want < 1) return no(`El tope de puestos tiene que ser un entero desde 1 (vino ${opts.count}).`);
-  let p = present(r.main);
+  let p = present(r.main, home);
   if (p.problem) return no(`No pude listar los worktrees de ${r.main} (${p.problem}).`);
   const have = new Set(p.slots.map((s) => s.n));
   const missing = [];
@@ -174,7 +209,7 @@ function ensure(opts = {}) {
   }
   for (const s of p.slots) if (!s.locked) git(r.main, ['worktree', 'lock', '--reason', LOCK_REASON, s.path]);
   try { remember(home, r.main); } catch { /* la lista es para pending-trust; sin ella el puesto igual sirve */ }
-  p = present(r.main);
+  p = present(r.main, home);
   if (p.problem) return no(`No pude listar los worktrees de ${r.main} (${p.problem}).`);
   const parts = [missing.length ? `Creé ${missing.length} puesto(s)` : 'No faltaba ninguno', `${r.main} tiene ${p.slots.length}`];
   if (p.slots.length > want) parts.push(`el tope es ${want}: los de más no los borro`);
@@ -184,9 +219,9 @@ function ensure(opts = {}) {
 function list(opts = {}) {
   const r = mainCheckout(opts.repo || process.cwd(), opts.home);
   if (r.problem) return no(`No hay puestos: ${r.problem}.`);
-  const p = present(r.main);
+  const p = present(r.main, opts.home);
   if (p.problem) return no(`No pude listar los worktrees de ${r.main} (${p.problem}).`);
-  return { ok: true, main: r.main, cap: cap(opts), slots: p.slots };
+  return { ok: true, main: r.main, cap: cap(opts), slots: p.slots, ...(p.logProblem ? { logProblem: p.logProblem } : {}) };
 }
 
 // Quién tomó y quién soltó cada puesto, un renglón por vez. Una sesión toma un puesto desde la carpeta donde arrancó,
@@ -223,9 +258,9 @@ function noteSlot(opts, action, slot, branch) {
 
 /**
  * Lo anotado de un puesto, del más viejo al más nuevo: `[{ at, action, slot, branch, session, name }]`. Sin `slot`, lo de
- * todos los puestos. Sin archivo, ninguno.
+ * todos los puestos. Sin archivo, ninguno. Con `fileOrder`, en el orden en que se anotó en vez del de su hora.
  */
-function slotLog(home, slot) {
+function slotLog(home, slot, { fileOrder = false } = {}) {
   let raw = '';
   try { raw = fs.readFileSync(slotLogFile(home), 'utf8'); } catch (e) {
     if (e.code === 'ENOENT') return { entries: [] };
@@ -239,28 +274,34 @@ function slotLog(home, slot) {
     if (!e || typeof e.slot !== 'string' || (slot && e.slot !== slot) || !Number.isFinite(e.at) || !['take', 'release'].includes(e.action)) continue;
     entries.push({ at: e.at, action: e.action, slot: e.slot, branch: typeof e.branch === 'string' ? e.branch : null, session: typeof e.session === 'string' ? e.session : null, name: typeof e.name === 'string' ? e.name : null });
   }
-  return { entries: entries.sort((a, b) => a.at - b.at) };
+  return { entries: fileOrder ? entries : entries.sort((a, b) => a.at - b.at) };
 }
 
-// Un candado por repo, para que dos sesiones no tomen el mismo puesto a la vez.
-function withLock(common, fn) {
+// Un candado por repo, para que dos sesiones no tomen el mismo puesto a la vez. Con `waitMs`, espera ese tiempo a que se
+// suelte antes de decir que está tomado.
+function withLock(common, fn, waitMs = 0) {
   const lock = path.join(common, 'tycon-slots.lock');
-  for (let i = 0; i < 2; i += 1) {
+  const until = Date.now() + waitMs;
+  let stale = false;
+  for (;;) {
     try { fs.mkdirSync(lock); break; } catch (e) {
       if (e.code !== 'EEXIST') return no(`No pude tomar el candado de los puestos (${e.code}).`);
       let age = 0;
       try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { /* se soltó recién */ }
-      if (i === 0 && age > STALE_LOCK_MS) { try { fs.rmdirSync(lock); } catch { /* otro lo soltó */ } continue; }
-      return no('Otra sesión está tomando un puesto de este repo en este momento: probá de nuevo en unos segundos.');
+      if (!stale && age > STALE_LOCK_MS) { stale = true; try { fs.rmdirSync(lock); } catch { /* otro lo soltó */ } continue; }
+      if (Date.now() >= until) return no('Otra sesión está tomando un puesto de este repo en este momento: probá de nuevo en unos segundos.');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
     }
   }
   try { return fn(); } finally { try { fs.rmdirSync(lock); } catch { /* ya no está */ } }
 }
 
 /**
- * Toma el primer puesto libre y cambia ahí a la rama. `{ ok, path, n, branch, created }` o `{ ok: false, message }`. Con
- * `trusted` (una función que dice si Claude Code ya aceptó una carpeta) sólo toma un puesto que ya está y que ya fue
- * aceptado, sin crear los que falten; si no hay ninguno libre así, `{ ok: false, none: true, message }`.
+ * Toma el primer puesto libre y cambia ahí a la rama. `{ ok, path, n, branch, created, reused }` o `{ ok: false, message }`.
+ * Si la rama ya está en un puesto, toma ése (`reused`), salvo con otra sesión viva adentro (T-987: si no, elegía otro y
+ * `git switch` fallaba porque la rama ya estaba en otra copia); si está en una carpeta que no es un puesto, no toma
+ * ninguno. Con `trusted` (una función que dice si Claude Code ya aceptó una carpeta) sólo toma un puesto que ya está y
+ * que ya fue aceptado, sin crear los que falten; si no hay ninguno libre así, `{ ok: false, none: true, message }`.
  */
 function take(opts = {}) {
   const branch = String(opts.branch || '');
@@ -279,19 +320,36 @@ function take(opts = {}) {
   }
   const r = mainCheckout(main, opts.home);
   return withLock(r.common, () => {
-    const p = present(r.main);
+    const home = opts.home || os.homedir();
+    const p = present(r.main, home);
     if (p.problem) return no(`No pude listar los worktrees de ${r.main} (${p.problem}).`);
     const self = opts.sessionId !== undefined ? opts.sessionId : require(path.join(__dirname, '..', 'lib', 'live-sessions.js')).selfFromEnv();
+    const ninguno = (message) => (opts.trusted ? { ok: false, none: true, message } : no(message));
+    // la rama ya está en una carpeta: si es un puesto se toma ése; si no, no hay puesto que la pueda tener
+    const donde = p.branches.get(branch);
+    if (donde) {
+      const ya = p.slots.find((x) => x.path === donde);
+      if (!ya) return ninguno(`La rama ${branch} ya está en ${donde}, que no es un puesto: no tomé ninguno. Abrí la sesión ahí, o sacá la rama de esa carpeta.`);
+      if (opts.trusted && !opts.trusted(ya.path)) return ninguno(`La rama ${branch} ya está en el puesto ${ya.n}, que Claude Code no tiene aceptado: no tomé ninguno.`);
+      const vivas = vivasEn(ya.path, { self, home, quietas: true });
+      if (vivas.length) return no(`La rama ${branch} ya está en el puesto ${ya.n} (${ya.path}), con otra sesión viva adentro (${vivas.map((v) => v.id).join(', ')}): no tomé ninguno.`);
+      const sinAnotar = noteSlot(opts, 'take', ya.path, branch);
+      const cambios = ya.dirty ? ' Tiene cambios sin commitear de antes.' : '';
+      return { ok: true, path: ya.path, n: ya.n, branch, created: false, reused: true, message: `La rama ${branch} ya estaba en el puesto ${ya.n} de ${r.main}: lo tomé ahí.${cambios}${sinAnotar}` };
+    }
+    if (p.logProblem) return no(`No pude leer el registro de puestos (${p.logProblem}): no sé cuál está tomado, no tomé ninguno.`);
     const conVida = [];
     const s = p.slots.find((x) => {
       if (!x.free || (opts.trusted && !opts.trusted(x.path))) return false;
-      const vivas = vivasEn(x.path, { self, home: opts.home || os.homedir() });
+      const vivas = vivasEn(x.path, { self, home });
       if (vivas.length) conVida.push(`${x.n} (sesión ${vivas.map((v) => v.id).join(', ')})`);
       return !vivas.length;
     });
     const porVida = conVida.length ? ` Libres pero con otra sesión viva adentro: ${conVida.join('; ')}.` : '';
-    if (!s && opts.trusted) return { ok: false, none: true, message: `En ${r.main} no hay un puesto libre que Claude Code ya haya aceptado: no tomé ninguno.${porVida}` };
-    if (!s) return no(`En ${r.main} no hay puesto libre (${p.slots.length - p.slots.filter((x) => x.free).length} de ${p.slots.length} ocupados): no tomé ninguno.${porVida}`);
+    const anotados = p.slots.filter((x) => !x.branch && x.holder);
+    const porRegistro = anotados.length ? ` Sobre main pero tomados en el registro de puestos: ${anotados.map((x) => `${x.n} (${holderName(x.holder)})`).join('; ')}; si ya no lo usa, soltalo con work-slots.js release <puesto>.` : '';
+    if (!s && opts.trusted) return { ok: false, none: true, message: `En ${r.main} no hay un puesto libre que Claude Code ya haya aceptado: no tomé ninguno.${porVida}${porRegistro}` };
+    if (!s) return no(`En ${r.main} no hay puesto libre (${p.slots.length - p.slots.filter((x) => x.free).length} de ${p.slots.length} ocupados): no tomé ninguno.${porVida}${porRegistro}`);
     const exists = !git(r.main, ['rev-parse', '--verify', '-q', `refs/heads/${branch}`]).problem;
     if (!exists) git(r.main, ['fetch', '-q', 'origin', 'main']);
     const from = opts.from || (git(r.main, ['rev-parse', '--verify', '-q', BASE]).problem ? 'HEAD' : BASE);
@@ -302,12 +360,19 @@ function take(opts = {}) {
   });
 }
 
-/** Deja el puesto sobre main, sin rama y libre. La rama queda. Con cambios sin commitear no lo suelta. */
+/**
+ * Deja el puesto sobre main, sin rama y libre. La rama queda. Con cambios sin commitear no lo suelta. Va bajo el candado
+ * de los puestos: si no, una suelta anotada después de una toma de `claim` dejaría libre el puesto de la relanzada.
+ */
 function release(opts = {}) {
   const dir = path.resolve(opts.slot || process.cwd());
   const r = mainCheckout(dir, opts.home);
   if (r.problem) return no(`No solté nada: ${r.problem}.`);
-  const p = present(r.main);
+  return withLock(r.common, () => releaseLocked(opts, dir, r), RELEASE_LOCK_WAIT_MS);
+}
+const RELEASE_LOCK_WAIT_MS = 5000;
+function releaseLocked(opts, dir, r) {
+  const p = present(r.main, opts.home);
   if (p.problem) return no(`No pude listar los worktrees de ${r.main} (${p.problem}).`);
   const real = fs.realpathSync(dir);
   const s = p.slots.find((x) => fs.realpathSync(x.path) === real);
@@ -320,6 +385,56 @@ function release(opts = {}) {
   if (sw.problem) return no(`No pude dejar el puesto ${s.path} sobre main (${sw.problem}).`);
   const sinAnotar = noteSlot(opts, 'release', s.path, s.branch);
   return { ok: true, path: s.path, branch: s.branch, message: `Solté el puesto ${s.n}: quedó sobre main y libre${s.branch ? `; la rama ${s.branch} queda` : ''}.${sinAnotar}` };
+}
+
+/**
+ * Vuelve a tomar, a nombre de `owner`, el puesto donde está `folder`, sin tocar git: lo usa `coordination.js relaunch`
+ * antes de relanzar una sesión en su carpeta (T-986). Una sesión que soltó su puesto y se relanzó ahí sigue trabajando
+ * en esa carpeta; sin volver a tomarlo, queda libre y se lo dan a otra. Va bajo el candado de los puestos, el mismo de
+ * `take`: entre las dos, una sola se queda con el puesto. `mine(e)` dice si una toma anotada es de la misma sesión (por
+ * defecto, el mismo nombre o la misma sesión que `owner`); `waitMs`, cuánto espera el candado.
+ * `{ ok: true, slot: null }` si la carpeta no es un puesto; `{ ok: true, slot, n, claimed }` si lo tomó (`claimed`) o ya
+ * era suyo (`already`); `{ ok: false, taken: true, holder, message }` si lo tomó otra sesión; `{ ok: false, message }`
+ * si no se pudo saber.
+ */
+function claim(opts = {}) {
+  const home = opts.home || os.homedir();
+  const folder = opts.folder ? path.resolve(opts.folder) : null;
+  if (!folder || !fs.existsSync(folder)) return { ok: true, slot: null };
+  const r = mainCheckout(folder, home);
+  if (r.problem) return { ok: true, slot: null };
+  const top = git(folder, ['rev-parse', '--show-toplevel']);
+  if (top.problem) return { ok: true, slot: null };
+  const here = fs.realpathSync(top.out);
+  const owner = opts.owner && typeof opts.owner === 'object' ? opts.owner : {};
+  const mine = typeof opts.mine === 'function' ? opts.mine : (e) => Boolean((owner.name && e.name === owner.name) || (owner.session && e.session === owner.session));
+  return withLock(r.common, () => {
+    const p = present(r.main, home);
+    if (p.problem) return no(`No pude listar los worktrees de ${r.main} (${p.problem}).`);
+    const s = p.slots.find((x) => x.path === here);
+    if (!s) return { ok: true, slot: null };
+    if (p.logProblem) return no(`No pude leer el registro de puestos (${p.logProblem}): no sé si otra sesión tomó el puesto ${s.n} (${s.path})`);
+    if (s.holder && mine(s.holder)) {
+      // ya es suyo, pero anotado con otra identidad (su conversación de antes de retomarla, o sin nombre): se anota de
+      // nuevo con la de ahora, así el próximo relanzamiento y el cierre la reconocen
+      const otraForma = (owner.name && s.holder.name !== owner.name) || (!owner.name && owner.session && s.holder.session !== owner.session);
+      if (otraForma) noteSlot({ ...opts, home }, 'take', s.path, s.branch || s.holder.branch);
+      return { ok: true, slot: s.path, n: s.n, claimed: false, already: true };
+    }
+    if (s.holder) {
+      const rama = s.branch || s.holder.branch;
+      return { ok: false, taken: true, holder: s.holder, slot: s.path, n: s.n, message: `El puesto ${s.n} (${s.path}) lo tomó ${holderName(s.holder)}${rama ? ` para la rama ${rama}` : ''} después de que se soltara` };
+    }
+    const sinAnotar = noteSlot({ ...opts, home }, 'take', s.path, s.branch);
+    if (sinAnotar) return no(`No pude volver a tomar el puesto ${s.n} (${s.path}):${sinAnotar.replace(/:.*$/, '')}`);
+    return { ok: true, slot: s.path, n: s.n, claimed: true };
+  }, Number.isFinite(opts.waitMs) ? opts.waitMs : 0);
+}
+
+/** Deshace una toma de `claim` que no se usó (la sesión no se relanzó): anota que el puesto se soltó, sin tocar git. */
+function unclaim(opts = {}) {
+  const sinAnotar = noteSlot(opts, 'release', opts.slot, null);
+  return sinAnotar ? no(sinAnotar.trim()) : { ok: true };
 }
 
 const claudeConfigFile = (home, env) => (env && env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(home, '.claude.json'));
@@ -424,7 +539,7 @@ function main(argv) {
     const r = list(base);
     if (r.ok && f.json) { process.stdout.write(`${JSON.stringify(r, null, 2)}\n`); return 0; }
     if (!r.ok) return say(r);
-    const rows = r.slots.map((s) => `  ${s.n}  ${s.free ? 'libre  ' : 'ocupado'}  ${s.branch || (s.dirty ? 'sin rama, con cambios' : 'sobre main')}  ${cdLine(s.path)}`);
+    const rows = r.slots.map((s) => `  ${s.n}  ${s.free ? 'libre  ' : 'ocupado'}  ${s.branch || (s.dirty ? 'sin rama, con cambios' : s.holder ? `sin rama, tomado por ${holderName(s.holder)}` : 'sobre main')}  ${cdLine(s.path)}`);
     return say({ ok: true, message: r.slots.length ? `Puestos de ${r.main} (tope ${r.cap}):` : `${r.main} todavía no tiene puestos: los crea «ensure» o el primer «take».` }, rows);
   }
   if (cmd === 'take') {
@@ -442,4 +557,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { ensure, list, take, release, pendingTrust, slotPath, trustCheck, noteAccepted, acceptedFile, slotLog, slotLogFile };
+module.exports = { ensure, list, take, release, claim, unclaim, pendingTrust, slotPath, trustCheck, noteAccepted, acceptedFile, slotLog, slotLogFile };

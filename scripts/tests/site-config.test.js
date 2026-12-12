@@ -3787,7 +3787,7 @@ test('org-site · Config_DireccionSitio_SeccionYPedido — la sección, sus text
 test('8.122 T9 · Config_CoordinationCap_SectionAndRequest @story-8.122 @ac-9', async () => {
   const s = ORG.seccionPorId('coordinacion');
   assert.ok(s, 'la sección existe');
-  assert.deepStrictEqual([s.archivo, s.repo, s.lector, s.claves, s.rutas, s.necesita], ['team-profile.json', 'perfil', 'harness-config', ['coordination'], ['coordination.max_working', 'coordination.session_names'], ['coordination']]);
+  assert.deepStrictEqual([s.archivo, s.repo, s.lector, s.claves, s.rutas, s.necesita], ['team-profile.json', 'perfil', 'harness-config', ['coordination'], ['coordination.max_working', 'coordination.session_names', 'coordination.max_passes', 'coordination.pass_min_free_pct'], ['coordination']]);
   const rev = (borrador) => ORG.revisar({ seccion: 'coordinacion', texto: ORG.formatJson(PERFIL_TYCON), borrador, lectores: { 'harness-config': TC } });
   const ok = rev({ coordination: { max_working: 5 } });
   assert.strictEqual(ok.ok, true, JSON.stringify(ok.problems));
@@ -3806,7 +3806,8 @@ test('8.122 T9 · Config_CoordinationCap_SectionAndRequest @story-8.122 @ac-9', 
   const p = await pantallaFalsa([seccionPerfil('coordinacion', {})]);
   assert.strictEqual(p.error, null);
   const campos = p.todo(p.sec('coordinacion')).filter((n) => n.tag === 'input');
-  assert.strictEqual(campos.length, 1, 'un solo campo: el tope');
+  // T-977/T-978: además del tope de sesiones, el tope de pases a la vez y el piso de memoria para dar uno más
+  assert.strictEqual(campos.length, 3, 'tres campos: el tope de sesiones, el de pases y el piso de memoria');
   assert.doesNotMatch(p.textoDe('coordinacion'), /owner_folder/);
   const CON = { ...PERFIL_TYCON, coordination: { max_working: 5 } };
   const bajo = ORG.teamProfileGateProblem({ layerText: JSON.stringify(capa(ORG.QA_SINCE)), versionImagen: '2026.10.15.48', doc: CON });
@@ -3972,7 +3973,7 @@ test('T11b Sitio_SeccionQueEspera_ConElNombreViejoDelPerfil @story-8.182 @ac-12'
 // El sitio elige para la organización «como hoy» o un tema de fábrica; la lista propia de cada dev va en su máquina y la
 // arma su sesión. Una lista escrita a mano en el perfil se muestra y no se pisa.
 test('Config_SessionNames_ThemeFromTheSite', async () => {
-  assert.deepStrictEqual(ORG.seccionPorId('coordinacion').rutas, ['coordination.max_working', 'coordination.session_names']);
+  assert.deepStrictEqual(ORG.seccionPorId('coordinacion').rutas, ['coordination.max_working', 'coordination.session_names', 'coordination.max_passes', 'coordination.pass_min_free_pct']);
   const rev = (borrador) => ORG.revisar({ seccion: 'coordinacion', texto: ORG.formatJson(PERFIL_TYCON), borrador, lectores: { 'harness-config': TC } });
   const ok = rev({ coordination: { session_names: 'rivers' } });
   assert.strictEqual(ok.ok, true, JSON.stringify(ok.problems));
@@ -4109,7 +4110,7 @@ test('8.88 T51 · Site_Approvals_DelegatedSigningSelector_DefaultOff @story-8.88
   const rev = ORG.revisar({ seccion: 'aprobaciones', texto: ORG.formatJson(PERFIL_TYCON), borrador: { approvals: { relay_session: 'coordinadora', delegated_signing: 'refresh-after-main' } }, lectores: { 'harness-config': TC } });
   assert.strictEqual(rev.ok, true, JSON.stringify(rev.problems));
   const prendida = await pantallaFalsa([seccionPerfil('aprobaciones', { approvals: { relay_session: 'coordinadora', delegated_signing: 'refresh-after-main' } })]);
-  assert.match(prendida.textoDe('aprobaciones'), /vuelve a firmar en nombre del dueño un pull request que él ya firmó, cuando lo único nuevo es que se trajo main/);
+  assert.match(prendida.textoDe('aprobaciones'), /Refirmar un pull request después de traer main ya no se firma: si es lo que el dueño firmó más lo que trajo main/);
   assert.match(prendida.textoDe('aprobaciones'), /Aflojar un control siempre lo aprueba una persona/);
 });
 
@@ -4130,7 +4131,7 @@ test('8.116 T36 SiteConfig_SelectorDe888_LeeLaLista', async () => {
     const p = await pantallaFalsa([seccionPerfil('aprobaciones', { approvals: { relay_session: 'coordinadora', ...(firma === undefined ? {} : { delegated_signing: firma }) } })]);
     assert.strictEqual(p.error, null);
     assert.strictEqual(selectorDeFirma(p).value || '', prendida ? 'delegada' : '', JSON.stringify(firma));
-    assert.strictEqual(/vuelve a firmar en nombre del dueño un pull request que él ya firmó/.test(p.textoDe('aprobaciones')), prendida, JSON.stringify(firma));
+    assert.strictEqual(/Refirmar un pull request después de traer main ya no se firma/.test(p.textoDe('aprobaciones')), prendida, JSON.stringify(firma));
   }
 });
 
@@ -4206,12 +4207,20 @@ test('8.116 T29 SiteConfig_Aprobaciones_FirmasYMaquinas', async () => {
   for (const f of SIG.SIGNATURES.filter((x) => !esRetirada(x.id))) {
     const sel = selectorDeFirma(p, f.id);
     assert.ok(sel, `la firma ${f.id} tiene su fila`);
-    assert.strictEqual(sel.value || '', '', `${f.id}: de fábrica, a la ventana`);
+    assert.strictEqual(sel.value || '', '', `${f.id}: sin elegir nada`);
     // se ofrece delegar sólo la rutina que se firma desde otra sesión
     // las que la coordinadora firma de fábrica (T-949) no ofrecen «delegada»: ya lo están sin elegir nada
     const deFabrica = SIG.DELEGADAS_POR_DEFECTO.includes(f.id);
     assert.deepStrictEqual(opciones(p, f.id), !deFabrica && f.otherSession === 'yes' && SIG.delegatedLevel(f.id) === 1 ? ['', 'delegada', 'dueno'] : ['', 'dueno'], f.id);
   }
+  // la etiqueta de lo de fábrica: la coordinadora para las cuatro de T-949, la ventana para las demás
+  const deFabricaTexto = (q, id) => p.todo(selectorDeFirma(q, id)).find((n) => n.tag === 'option' && n.attrs.value === '').textContent;
+  assert.match(deFabricaTexto(p, 'compare-waiver'), /A la coordinadora \(de fábrica\)/);
+  assert.match(deFabricaTexto(p, 'lost-run:particion'), /A la coordinadora \(de fábrica\)/);
+  assert.match(deFabricaTexto(p, 'plan-approval'), /A la ventana del dueño \(de fábrica\)/);
+  // owner_only de la firma madre alcanza a su forma: lost-run:particion vuelve a la ventana
+  const soloLost = await pantallaFalsa([seccionPerfil('aprobaciones', { approvals: { owner_only: ['lost-run'] } })]);
+  assert.match(deFabricaTexto(soloLost, 'lost-run:particion'), /A la ventana del dueño \(de fábrica\)/);
   assert.match(p.textoDe('aprobaciones'), /Lo delegado no está protegido contra un agente/);
   assert.match(p.textoDe('aprobaciones'), /Ninguna máquina todavía\./);
   // con una firma sólo del dueño: no se ofrece delegarla

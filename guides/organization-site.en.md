@@ -795,7 +795,7 @@ The sections, in the order of the screen:
   signature, the person gives it in the window. The site does not propose it to a layer that requires a harness version
   that cannot read it yet.
   Below it is **who signs each thing**: one row for each signature in the catalog
-  (`guides/owner-signatures.md`), with three choices. "In the owner's window" is the default: the owner answers in the
+  (`guides/owner-signatures.md`), with three choices. "In the owner's window" is the default, except for the four the coordinator signs (`guides/owner-signatures.md`), which show "To the coordinator (default)": the owner answers in the
   permission window; where the window does not reach, approves with a click in the options box or a written "aprobado";
   or signs at their terminal. "Delegated to the coordinator" (`approvals.delegated_signing`) makes it routine: the
   harness gives it on its own, in any session, with or without a coordinator (`guides/owner-signatures.md`, «Las firmas
@@ -1111,14 +1111,20 @@ tests fail, and the test gate counts that as broken code. Every story rediscover
   `short_path.coordinator_max_files` and `short_path.max_files`; who signs what is in `guides/owner-signatures.md`.
 
 - **The sessions on each machine**: when one session coordinates the others,
-  how many can be working at the same time on one machine (1 to 20; empty means 3) before the next one waits its turn,
+  how many can be working at the same time on one machine (1 to 20; empty means by each machine's memory: one per 5 GB,
+  at least 3) before the next one waits its turn,
   and what names new ones get: as today (whoever opens names it) or a built-in theme (animals, rivers, colors or
   trees) or an **Own list**, with an example of the names that come out. The own list is written here, one name per
   line: letters without accents, digits, hyphen and underscore, up to 40 characters and 200 names, no repeats; empty
   lines do not count. The machine's own reader checks it before it is proposed. Each machine can change both for
   itself, and its list wins over the profile's. The folder where the owner's signatures are left belongs to each
-  machine and is not set here. It lives in `team-profile.json` → `coordination.max_working` and
-  `coordination.session_names`; the whole recipe is in `guides/coordination.en.md`.
+  machine and is not set here. Below, **Adversarial passes at once**: how many at most (1 to 200; empty means by each
+  machine's memory: one per 8 GB) and with how much free memory the coordinator gives one more, the extra pass (in %, 1
+  to 100; empty means 40). When it launches, an extra pass waits if free memory dropped under 30 %. Each machine can
+  change both for itself. They are new keys: the profile has to require the harness version that reads them, and the
+  section says so if it is missing. It lives in `team-profile.json` → `coordination.max_working`,
+  `coordination.session_names`, `coordination.max_passes` and `coordination.pass_min_free_pct`; the whole recipe is in
+  `guides/coordination.en.md`.
 
 - **The /office office**: how many minutes without news a working session has to go before the office says «no news
   since HH:MM» (1 to 1440; empty means 15). The page measures it with its own clock, without asking the machine

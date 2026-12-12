@@ -180,7 +180,9 @@ recorded and runs `claude stop` with it. It removes nothing, and the session is 
 launches it again with the coordinator's mode: with the same mode it runs `claude respawn <id>`, and with another it
 resumes it with `claude --bg --resume <conversation>` and the same options it ran with (its name, its model, its extra
 folders), changing only `--permission-mode`, because `respawn` repeats the old mode. Resumed that way, Claude Code gives it another background id (measured on 2026-12-09 with version 2.1.340): `relaunch` recognizes it by its name and folder. If its folder no longer exists, it
-does not relaunch it and says so. The coordinator does not choose a mode other than its own. From a person's terminal,
+does not relaunch it and says so. If its folder is a slot, it takes it again in its name before launching
+it: if it had released it, it keeps working there, and free it would be given to another session. If another session
+already took it, it does not relaunch it and says who has it. The coordinator does not choose a mode other than its own. From a person's terminal,
 `--mode <mode>` chooses it, and without `--mode` it keeps the one it had. A session relaunched by hand with
 `claude --bg --resume` is not recorded as opened by the coordinator: that is why `relaunch` is better. By hand,
 `claude stop <id>` and `claude rm <id>` need the id that `claude agents` shows: neither the name nor the ref that
@@ -293,8 +295,9 @@ last 5 minutes. A session that `open` opened less than 10 minutes ago counts eve
 
 The cap is `coordination.max_working`, from 1 to 20. The team profile gives the organization's number (on the site,
 Configuration tab, "The sessions on each machine"), and each machine can change it for itself, because how much it
-can take depends on the machine. With no value anywhere, the cap is 3. `coordination.js status` shows who is working,
-who is waiting and why, and the cap with where it comes from.
+can take depends on the machine. With no value anywhere, the cap comes from the machine's memory: one session per 5 GB,
+at least 3 (a 16 GB machine stays at 3, as always) and at most 20 (T-978). `coordination.js status` shows who is
+working, who is waiting and why, and the cap with where it comes from (`auto` when it comes from the memory).
 
 The cap also holds for a session the agent opens some other way than `open` (`claude --bg`, `claude -p … &`): the
 background-session brake stops it before the command runs. Both count and record one opening at a time, under the same
@@ -334,8 +337,9 @@ Six rules for the coordinator, for any organization:
   same use, the coordinator assigns them all in the same session, not the main one now and the minor ones later. Only
   what affects other people or teams stays out, such as another product's pipeline: that goes to the owner as a separate
   decision.
-- **One task per session.** The session that leaves its task in a pull request that is green or queued gets no other: it
-  is closed when the pull request lands, and the next task goes to a new session. The machine's session cap does not
+- **One task per session.** The session that opens its task's pull request gets no other: it hands the pull request to
+  the keeper and is closed (below, «The pull request is handed off when opened»), and the next task goes to a new
+  session. The machine's session cap does not
   go down: what changes is that no session carries the context of another task. Why: each turn of a session rereads
   everything it already read. On one measured night 67 % of the subscription was spent, almost all of it rereading
   context, and the most expensive were the sessions that chained several tasks: between 3 and 5 % each. Coordination
@@ -348,10 +352,22 @@ Six rules for the coordinator, for any organization:
   or goes back to work (the CI came out red), it counts again like the others. It warns, it does not brake. It reads the `marker.js
   doing` log of the last day and the current note: a session that does not note what it does is not seen, and one that
   waits for another session's pull request is taken for its own.
-- **Sessions write to the coordinator in four cases and no more**: a pull request ready to queue, a signature, a block or
-  a decision (asking for a turn is one), and a new harness failure. Never to give their status ("received", "still waiting for the CI"). Why: each
+- **The pull request is handed off when opened.** With the pull request open and its CI started, the session runs
+  `node <harness>/scripts/tools/pr-keeper.js hand-off --session <its name> --repo <org/repo> --number <n>`, tells the
+  coordinator the number and ends. Waiting for the CI and the queue does not happen in the task's conversation: the
+  keeper already watches the pull request. Why: measured on 12/12, the task sessions spent 157 dollars in 12 hours after
+  opening their last pull request, rereading between 200,000 and 700,000 tokens of context on every waiting step
+  (T-980). If a red, a conflict or a missing record shows up, the keeper's notice says so with the task's folder and
+  the command to open a new session there, which starts with a small context. The handoff is recorded only if someone
+  will watch the pull request: with the keeper alive on this machine, the repo among the ones it watches and the pull
+  request open and not a draft, read from the platform at that moment. Otherwise it exits 1 and the session keeps its pull request until it is green or queued, as
+  before. A pull request that waits for a signature is handed off after committing the record. The coordinator's turn
+  says once «traspasó su pedido al cuidador: cerrala ya», and that session is not offered light work.
+- **Sessions write to the coordinator in four cases and no more**: a pull request handed off or ready to queue, a
+  signature, a block or a decision (asking for a turn is one), and a new harness failure. Never to give their status ("received", "still waiting for the CI"). Why: each
   message wakes the coordinator and makes her reread all her context. `coordination.js open` puts it in the task of
-  every session it opens, together with the one-task-per-session rule. It is a rule, not a brake.
+  every session it opens, together with the one-task-per-session rule and the handoff command. It is a rule, not a
+  brake.
 
 The cap brakes on every path the agent takes, not only through `open`. Before each command, a brake checks whether the
 command opens a background Claude session: `claude --bg`, or `claude` running in the background (`&`, `nohup`, `setsid`,
@@ -412,7 +428,8 @@ until the line is removed; with a date, it stops counting the day after. While i
 
 ## Heavy work takes turns: the full suite and adversarial passes
 
-The machine runs **one adversarial pass at a time**, and never beside a large test run (the full gate, of 100 suites or
+The machine runs **several adversarial passes at once, by its memory** (below, "Several passes at once: the extra
+pass"), and never beside a large test run (the full gate, of 100 suites or
 more, or the portable run). Up to **two large runs** go at once, the second only with free memory (below). The pass's
 hunters and verifiers run their probes on the machine, not in the cloud: a pass and a large suite together used up the
 memory and Claude Code closed sessions. The reviewers, the bench and the exam are calls to the model and ask for no turn.
@@ -443,7 +460,23 @@ The harness controls this, not anyone's memory:
   at a time add up to ~2.4 GB at peak, and from half free the machine stays near 35 %, far from the 28 % at which
   sessions were closed. The runner uses the `heavy-turn.js` of the repo it tests: a copy from before this change still
   asks for a single turn.
-- **The pass is not launched with the machine busy.** With another pass in flight, a large run going, or a scoped gate
+- **Several passes at once: the extra pass (T-977, T-978).** The first pass holds the turn: the reservation (agile mode)
+  or its marker (the pipeline). The rest run with the **extra pass** the coordinator gives: `heavy-turn.js extra-pass
+  --to <session>`. It is given only with another pass already on the machine (otherwise the usual reservation goes),
+  with no large run going, with room under the pass cap and with the system's free memory at the floor or above,
+  **40 %** unless changed; if it cannot be measured, it is not given. The cap comes from total memory, one pass per 8 GB
+  and at least one (a 16 GB machine runs two; a 264 GB one, 33), unless the machine or the profile says another number.
+  When it launches, the extra pass waits only if free memory dropped under **30 %**: the floor was checked when it was
+  given, and memory moves between the notice and the launch. owner-wait gives it by itself to the first in the queue
+  waiting for a pass, when there is room; the coordinator's notice says whether there is room and the command to give
+  it. It lasts like a reservation (90 minutes, or 10 with its sessions closed), ends when its pipeline pass records the
+  result, and is released with `heavy-turn.js release --extra-pass`. For the other sessions' large runs and «arrancá» it
+  stops them like a reservation: its pass may be starting. `heavy-turn.js passes` says how many passes are on the
+  machine, the cap, the floor and the free memory. The two knobs, in the usual order (variable › machine › profile):
+  `coordination.max_passes` (1 to 200; empty, by memory) and `coordination.pass_min_free_pct` (1 to 100; empty, 40), also
+  on the site, Configuration tab, "The sessions on each machine". Measuring a pass's cost (where the 8 GB divisor comes
+  from) is pending: with the machine quiet, the free memory before and during a real pass, on both machines.
+- **The pass is not launched with the machine busy.** With another pass in flight (unless it has its extra pass), a large run going, or a scoped gate
   that cannot go beside it (more than 40 suites, two gates, or free memory under 40 %), the pass's gate
   (`pipeline.js deep-review-gate`) exits 3, and `pipeline.js next` asks to wait instead of launching. The answer carries
   `other_in_flight` (story, session and time), `heavy_run` (session, how many suites and since when) or `gates_running`
@@ -469,12 +502,16 @@ The harness controls this, not anyone's memory:
 - **The reservation, for what asks for no turn.** What loads the machine takes a turn: the pipeline's round of
   reviewers, the adversarial pass, the bench and the suites. A lone Fable review does not: it is a single agent with a
   remote model and does not load the machine, so it is launched directly, with no reservation and without asking the
-  coordinator. The round of reviewers and the pass are launched by the coordinator and have no process that takes the
+  coordinator. It is launched with `subagent_type: tycon-single-review`, which starts without the `CLAUDE.md` (about
+  15 thousand tokens instead of 65 thousand). The round of reviewers and the pass are launched by the coordinator and have no process that takes the
   turn. Before launching them, `heavy-turn.js reserve --for "<what>"` takes the turn in that
   name: a gate that asks for it gets the «wait» with the reservation's name. With a large run going it does not reserve
   (it exits 77 and says who holds it). Nor with a reservation of another session, live or expired without release: it
   exits 77 and says whose it is, what for and until when; it is overwritten only with `--replace`, and the message says
-  whom to tell. On 8/12 the coordinator reserved over another session's reservation without noticing. One with the same
+  whom to tell. On 8/12 the coordinator reserved over another session's reservation without noticing. There is a single
+  reservation: the second pass and the ones after it go with the extra pass (above), not with another reservation. The second place of the turn, given with free memory, is only for large
+  test runs: it does not serve for a second pass nor for reserving twice. On 12/12 the coordinator believed the memory allowed reserving for two sessions
+  (T-975). One with the same
   owner (and the coordinator's own, without `--to`) changes as always, and one of a closed session is replaced saying
   so. `heavy-turn.js release --reserve` frees it; it expires after 90 minutes (a round of
   reviewers or a pass; the three hours are a suite's) and, if both the session that set it and the session it is for
@@ -618,19 +655,23 @@ the coordinator:
 already signed makes the owner sign twice. The control signature is confirmed by comparing the signed content with the
 branch's.
 
-**What a background session asks reaches her.** With the coordinator confirmed and alive, a background session (the
-ones she opens or relaunches) does not ask the owner or open the permission window: the question is sent to her, and the
-signature goes to the list (which is on while there is a coordinator). The question does not go back to the session's
-tab however long it takes: it shows in her notice on each turn for an hour. Why: a background tab's Findings box sat
-open there for almost two hours, and the coordinator only saw «waiting for a permission».
+**What a background session she opened asks reaches her.** With the coordinator confirmed and alive, a background
+session she opened or relaunched does not ask the owner or open the permission window: the question is sent to her, and
+the signature goes to the list (which is on while there is a coordinator). The question does not go back to the
+session's tab however long it takes: it shows in her notice on each turn for an hour. Why: a background tab's Findings
+box sat open there for almost two hours, and the coordinator only saw «waiting for a permission». It is recognized by its
+row in the record of the ones she opened; if Claude Code relaunched it with another process, by the time its job was
+created. If that record cannot be read, the question goes to her anyway.
 
-**A session the owner opened asks and signs in its own tab.** A session the owner opened themselves (VS Code or the
-terminal) asks there, with the box and the question printed, even with the coordinator alive, also when that tab skips
+**A session the owner opened asks and signs in its own tab.** A session the owner opened themselves (VS Code, the
+terminal or a background job of their own, for example from another project) asks there, with the box and the question printed, even with the coordinator alive, also when that tab skips
 permissions. Its signature does not go to the list. Why: the owner is looking at that tab, and sending the question to
 another one adds a round trip. The exception is the plan approval: it opens the window and also leaves its row, and the
 first click to arrive counts. The coordinator learns of the open box from a
 line on her turn and from the office. With the away mark set, that tab also sends everything to her. What cannot be read
-counts as the owner being present: if the mark cannot be read, the session asks in its own tab.
+counts as the owner being present: if the mark cannot be read, the session asks in its own tab. A background job of the
+owner's asks in its own tab, but its signatures still go to the coordinator's list: the permission window does not
+reliably reach a background session.
 
 **The signatures the profile delegates to the coordinator still go to her**, even when they come from the owner's tab
 (the delegation of `approvals.delegated_machines`, in `guides/owner-signatures.md`). Why: they are routine the owner
@@ -806,6 +847,14 @@ and what it sees on each request.
   same remark.
 - **What it could not read is reported too.** A pass without a new reading does not mark any request as seen, and a
   repo that could not be read is named. Silence would read as «nothing to report».
+- **The handoff.** `pr-keeper.js hand-off` records the pull request that a task's session leaves when it closes (above,
+  «The pull request is handed off when opened»), in `~/.tycon/state/pr-keeper/handoffs/`. Every notice about that pull
+  request adds who left it and the command to open a new session: in its folder (`coordination.js open --cwd
+  <folder>`) if it is still on the pull request's branch, or in a new copy of that branch (`open --repo <main repo>
+  --branch <branch>`) if the folder already took another task. A handed-off pull request that turns into a draft is
+  reported, because the keeper does not watch drafts. If the keeper stops running, the coordinator's turn says how many
+  handed-off pull requests are left with nobody watching them. The record is removed when the pull request lands or is
+  closed.
 - **It does not queue or merge.** It keeps the existing requeue: once per head, a request that had already asked to go
   in (it dropped out of the queue or had auto-merge) and was left out after a push goes back into the queue if it is
   approved, clean and green. A request that never asked to go in is never queued: queuing it for the first time is the
@@ -961,9 +1010,9 @@ and asks for no reviewers; a high-risk path the branch changed still does.
 
 **The CI red of an already-reviewed pull request has its own short path.** When the build wait (`marker.js clear` launches
 it) reports "red", the fix does not open another run: the pull request's session runs `marker.js adhoc set --ci-red
-<request> --check "<the check that failed>" --reason "<what it fixes>" --data sin-cambio --file <path>`, with the
-signature `adhoc-lane:ci-rojo`. The owner approves it, or you do if the profile has it in `delegated_signing`; by
-delegation the owner gets one line with the request, the check and the files. It opens only on that session's red pull
+<request> --check "<the check that failed>" --reason "<what it fixes>" --data sin-cambio --file <path>`, with no
+signature: the CI judges it again. Asked for another session (`--for-session`), it asks for the `adhoc-lane:ci-rojo`
+signature: a person approves it, or you do if the profile has it in `delegated_signing`. It opens only on that session's red pull
 request, with the tip at the commit that went red, up to 3 files of the request's repo (tests included), without the
 sensitive files, without the repo's build or its `.tycon/` folder, without any high-risk path (the same list that stops the
 delegation: migrations and `.sql`, keys, authorization, payments, production, installer and hooks; not even with a
@@ -1170,7 +1219,7 @@ session's) or from their terminal (`marker.js resume-autonomy --terminal --for-s
 permit). The decision is taken by the stopped session itself with
 `marker.js resume-autonomy`: the message the coordinator sends it only wakes it up, and if the command exits 1 the
 session stays stopped. A "No" (`owner-reject`) is recorded and the session does not ask again on its own for that stop;
-only `resume-autonomy --ask-again` asks again. While it is stopped, neither `set-autonomous true`, nor `set` with another
+only `resume-autonomy --ask-again` asks again. After a «No», the coordinator no longer resumes it by delegation: a person decides, with their click or terminal. The coordinator resumes the same story up to 2 times; the third waits for a person (a person's resumes do not count). While it is stopped, neither `set-autonomous true`, nor `set` with another
 story, nor closing it without a signature, nor clearing it from another session are ways out. The panic button
 (`STOP_AUTONOMY`) leaves no row: a person lifts it by hand.
 
@@ -1535,7 +1584,8 @@ They come from a whole day of coordinating several sessions. Each says what to d
   chained task rereads all the context of the previous one (above, «One task per session»).
 - **A session that waits for a signature does not sit idle.** The coordinator gives it the light work from the board:
   paperwork, conflicts, drafts. The one that left its task in a pull request (it waits for the CI, the queue or the
-  landing) gets nothing: it watches its pull request and is closed when it gets in. A new story with a pipeline always
+  landing) gets nothing: it hands it to the keeper and is closed; if the handoff was not recorded, it watches its pull
+  request and is closed when it gets in. A new story with a pipeline always
   goes in a new session. With two or more waiting for the gate, the
   coordinator stops the last ones in the queue and reopens a stopped run with a signed plan. Why: a waiting session
   holds a slot doing nothing, and a story that lands on it gets tied to someone else's pull request.
@@ -1657,8 +1707,8 @@ product's. Each one, with its why.
 | Ask the session when the owner asks how it is going | nadie | It is the coordinator's judgment call. |
 | Check the session that went past double what it said | nadie | The duration was said in a message, not in a piece of data. |
 | Size before assigning | nadie | It is the coordinator's judgment call. |
-| A session that finishes is closed | aviso | The notice about idle background sessions, after 15 minutes; to the one that left its task in a pull request it says to close it when it lands, without offering it work. |
-| One task per session | aviso | The coordinator's notice on each turn, once per session: the one whose last note says it waits for its pull request (the CI, the queue, the landing or the queuing; not a turn, a pass, the reviewers, a signature or a decision) «dejó su ficha en un pedido», and the one that later noted another T-n number, «anotó T-n». Those are not offered light work, and the nobody-idle brake does not count them. It reads the `marker.js doing` log of the last day and the current note; it does not brake. |
+| A session that finishes is closed | aviso | The notice about idle background sessions, after 15 minutes; to the one that left its task in a pull request it says to close it when it lands, and to the one that handed it to the keeper, to close it now, without offering it work. |
+| One task per session | aviso | The coordinator's notice on each turn, once per session: the one whose last note says it waits for its pull request (the CI, the queue, the landing or the queuing; not a turn, a pass, the reviewers, a signature or a decision) «dejó su ficha en un pedido», and the one that later noted another T-n number, «anotó T-n». The one that handed off its pull request (`pr-keeper.js hand-off`, with the keeper alive): «cerrala ya». Those are not offered light work, and the nobody-idle brake does not count them. It reads the `marker.js doing` log of the last day, the current note and the keeper's handoffs; it does not brake. The handoff is not recorded if nobody would watch the pull request (no live keeper, another repo or a draft). |
 | Sessions write to the coordinator only in four cases | nadie | `coordination.js open` puts it in the task of every session it opens; no control looks at the messages. |
 | A session that waits for a signature gets the light work | aviso | The coordinator's notice on each turn: it names the background session that noted it waits for something outside, with up to three light rows from the board; not the one that left its task in a pull request, and proposes a new session for a story when there is a slot and memory. With two or more in the gate queue, it says which to stop and which stopped run with a signed plan to reopen. A session that did not note its wait is not seen. |
 | Ordering the work that touches the same file | aviso | `/wip`, `coordination.js status` and the coordinator's notice on each turn (once per change) say «Mismo archivo: A y B declaran X» (one line per set of jobs) when two live jobs on the machine declare the same file: their story's (`files_to_modify`, `files_to_create`) or their quick fix's list. It compares by the main repo, so two copies of the same repo match. The suites list, the sprint status and `todo.md` do not count. It neither stops nor orders: the coordinator decides the order. Another machine's work is not seen (`scripts/lib/shared-files.js`). |
