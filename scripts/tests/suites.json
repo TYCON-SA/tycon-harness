@@ -6957,6 +6957,12 @@
       "requiere": []
     },
     {
+      "__nota": "scripts/lib/git-safety-check.js y su llamada desde safety-guard-pre.sh (U1c): GIT-C1, GIT-C2 y GIT-C3 con el lector común. Lo que hoy frena sigue frenando; lo que sólo se nombra (echo, mensaje de commit, heredoc a un archivo) pasa; lo que corre y hoy no se seguía (xargs, eval, la rama entre comillas o con refs/heads/, +HEAD:main, -uf, --no-verif, clean -X y -q) frena; PowerShell, la duda del lector y el código de un intérprete que corre (se va con T-998) juzgan lo de hoy. El freno entero con una casa de prueba. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/git-safety-check.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "scripts/hooks/bmad-notice.js (F18, pedido 4): el arranque avisa el respaldo de la limpieza de BMAD 6 en el repo, una carpeta real bmad* en ~/.claude/skills y entradas de BMAD en ~/.agents/.skill-lock.json; calla con todo en orden o apagado; el gancho sale 0 con la entrada rota. Casas de juguete.",
       "raiz": "arnes",
       "ruta": "tests/bmad-notice.test.js",
