@@ -691,6 +691,28 @@ test('T122 PrRead_ContractAndConnectors @story-2.81 @ac-65', async () => {
   assert.strictEqual(r.ok, true, JSON.stringify(r));
 });
 
+
+// T-952: Azure corta el mensaje de cada commit con cuerpo y cada entero es un az aparte, que tarda en arrancar. Uno tras
+// otro, ocho no entraban en el tope de quien lee (la oficina: 15 s) y el pedido quedaba sin decidir
+test('T122b PrRead_AzureManyTruncatedCommits_ReadTogether — ocho commits cortados entran en un tope que uno tras otro no alcanza (T-952)', async () => {
+  const MERGED = '2026-11-01T18:30:00Z';
+  const w = mundoAzure([[]]);
+  fs.writeFileSync(path.join(w.fix, 'repos-pr.json'), JSON.stringify([prAzure(24, { status: 'completed', closedDate: MERGED, repository: { id: 'r-1', name: 'Backend', project: { name: 'Producto' } } })]));
+  const ids = Array.from({ length: 8 }, (_, i) => String(i + 1).repeat(40));
+  const enteros = ids.map((_, i) => `fix: ${i}\n\nel cuerpo\n\nCierra: T-${i + 1}`);
+  fs.writeFileSync(path.join(w.fix, 'commits-pr-24.json'), JSON.stringify({ count: 9, value: [{ commitId: 'a'.repeat(40), comment: 'chore: sin cuerpo' }, ...ids.map((id) => ({ commitId: id, comment: 'fix: …', commentTruncated: true }))] }));
+  ids.forEach((id, i) => fs.writeFileSync(path.join(w.fix, `commit-${id}.json`), JSON.stringify({ commitId: id, comment: enteros[i] })));
+  // cada lectura tarda 800 ms: uno tras otro son más de 6 s, y el tope es de 4
+  fs.writeFileSync(path.join(w.fix, 'commit-demora-ms.txt'), '800');
+  const ahora = () => performance.timeOrigin + performance.now();
+  const r = await P().run('change-request.read', { number: 24, deadlineMs: ahora() + 4000 }, { env: w.env, repo: AZ });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.deepStrictEqual(r.value.commitMessages, ['chore: sin cuerpo', ...enteros], 'los enteros, en el orden del pedido');
+  // si uno no se lee, no hay commits: quien lee no lo toma por «no declara nada»
+  fs.unlinkSync(path.join(w.fix, `commit-${ids[5]}.json`));
+  fs.writeFileSync(path.join(w.fix, 'commit-demora-ms.txt'), '0');
+  assert.strictEqual((await P().run('change-request.read', { number: 24 }, { env: w.env, repo: AZ })).value.commitMessages, null);
+});
 test('T22 Conector_LeerPedido_DevuelveMergeCommit @story-8.205 @ac-3', async () => {
   const FUSION = 'abcdef1234567890abcdef1234567890abcdef12';
   const PRUEBA = '1111111111111111111111111111111111111111';

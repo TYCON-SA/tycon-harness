@@ -41,7 +41,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
 const POR_PAGINA = 100;
 const MAX_PAGINAS = 50;
@@ -82,6 +82,41 @@ function correrAz(ctx, args, { timeout = 120000, cwd, vacio } = {}) {
   const llamada = llamadaAz(cmd, args);
   if (llamada.problem) return { problem: no('no_medido', llamada.problem) };
   const r = spawnSync(llamada.file, llamada.args, { env: ctx.env, cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout, killSignal: 'SIGKILL', shell: llamada.shell, windowsHide: true });
+  return salidaDeAz(cmd, r, { cwd, vacio });
+}
+
+/**
+ * Lo mismo que correrAz, sin esperar a que termine: varias lecturas a la vez. Cada az tarda un par de segundos en
+ * arrancar, y una tras otra no entran en el tope de quien lee.
+ */
+function correrAzSinEsperar(ctx, args, { timeout = 120000 } = {}) {
+  const cmd = ctx.env.TYCON_ADO_CMD || 'az';
+  const llamada = llamadaAz(cmd, args);
+  if (llamada.problem) return Promise.resolve({ problem: no('no_medido', llamada.problem) });
+  return new Promise((resolve) => {
+    let listo = false;
+    const fin = (r) => { if (!listo) { listo = true; clearTimeout(reloj); resolve(salidaDeAz(cmd, r)); } };
+    let stdout = '';
+    let stderr = '';
+    let hijo;
+    try {
+      hijo = spawn(llamada.file, llamada.args, { env: ctx.env, shell: llamada.shell, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e) {
+      resolve(salidaDeAz(cmd, { error: e }));
+      return;
+    }
+    const reloj = setTimeout(() => { try { hijo.kill('SIGKILL'); } catch (_) { /* ya salió */ } fin({ error: Object.assign(new Error('tope'), { code: 'ETIMEDOUT' }) }); }, Math.max(1, timeout));
+    hijo.stdout.setEncoding('utf8');
+    hijo.stderr.setEncoding('utf8');
+    hijo.stdout.on('data', (d) => { stdout += d; });
+    hijo.stderr.on('data', (d) => { stderr += d; });
+    hijo.on('error', (e) => fin({ error: e }));
+    hijo.on('close', (status, signal) => fin({ status, signal, stdout, stderr }));
+  });
+}
+
+/** La salida de un az ya corrido, en JSON: `{value}` o `{problem}`, como la devuelve correrAz. */
+function salidaDeAz(cmd, r, { cwd, vacio } = {}) {
   if (r.error && r.error.code === 'ETIMEDOUT') return { problem: no('no_medido', `tope: ${cmd} tardó más de lo que había`) };
   // una carpeta del repo que no existe también da ENOENT, y no es que falte az
   if (r.error && r.error.code === 'ENOENT' && cwd && !fs.existsSync(cwd)) return { problem: no('no_medido', `la carpeta del repo no existe: ${cwd}`) };
@@ -272,45 +307,61 @@ function abrirPedido(args, ctx) {
  * toda la organización: uno de otro repo no es éste. Uno que no existe es no_encontrado, nunca «entró».
  *   az repos pr show --id <n> --org <org> -o json
  */
-// los commits de un pedido, por página, y los mensajes enteros de a uno: la lista los da cortados
+// los commits de un pedido, por página, y los mensajes enteros de a uno: la lista los da cortados. Azure no tiene una
+// llamada que los dé enteros todos juntos (la de lotes, `commitsBatch`, también los corta)
 const TOPE_COMMITS = 250;
 const TOPE_ENTEROS = 30;
+// cuántos enteros se leen a la vez: cada az tarda un par de segundos en arrancar, y ocho uno tras otro pasan los 15 s
+// que la oficina le da a la lectura de un pedido
+const A_LA_VEZ = 8;
 
 /**
  * Los mensajes enteros de los commits de un pedido que entró (ya no cambian): ahí se lee qué fichas declara («Cierra:
  * T-n»). La lista de Azure corta el mensaje de todo commit con cuerpo (`commentTruncated`): cada uno cortado se lee
- * entero por su id. null si no se leyeron todos enteros (una llamada que falla, más de TOPE_COMMITS commits, más de
- * TOPE_ENTEROS cortados, o sin tiempo): quien lee no lo toma por «no declara nada».
+ * entero por su id, hasta A_LA_VEZ a la vez. null si no se leyeron todos enteros (una llamada que falla, más de
+ * TOPE_COMMITS commits, más de TOPE_ENTEROS cortados, o sin tiempo): quien lee no lo toma por «no declara nada».
  */
-function commitsDelPedido(ctx, org, repository, n, deadlineMs) {
+async function commitsDelPedido(ctx, org, repository, n, deadlineMs) {
   const proyecto = repository && repository.project && repository.project.name;
   const repoId = repository && repository.id;
   if (!proyecto || !repoId) return null;
-  const queda = () => (Number.isFinite(deadlineMs) ? deadlineMs - Date.now() : 120000);
+  const queda = () => (Number.isFinite(deadlineMs) ? Math.floor(deadlineMs - Date.now()) : 120000);
+  const invocacion = (recurso, ruta, consulta = []) => ['devops', 'invoke', '--area', 'git', '--resource', recurso, '--route-parameters', `project=${proyecto}`, `repositoryId=${repoId}`, ...ruta,
+    ...(consulta.length ? ['--query-parameters', ...consulta] : []), '--api-version', '7.1', '--org', org, '-o', 'json'];
   const invocar = (recurso, ruta, consulta = []) => {
     const t = queda();
     if (t <= 0) return null;
-    const r = correrAz(ctx, ['devops', 'invoke', '--area', 'git', '--resource', recurso, '--route-parameters', `project=${proyecto}`, `repositoryId=${repoId}`, ...ruta,
-      ...(consulta.length ? ['--query-parameters', ...consulta] : []), '--api-version', '7.1', '--org', org, '-o', 'json'], { timeout: t });
+    const r = correrAz(ctx, invocacion(recurso, ruta, consulta), { timeout: t });
     return r.problem ? null : r.value;
   };
   const l = invocar('pullRequestCommits', [`pullRequestId=${n}`], [`$top=${TOPE_COMMITS}`]);
   const lista = l && Array.isArray(l.value) ? l.value : null;
   // una página llena puede tener más detrás: no se sabe si se leyó entera
   if (!lista || lista.length >= TOPE_COMMITS) return null;
-  if (lista.filter((x) => x && x.commentTruncated).length > TOPE_ENTEROS) return null;
-  const out = [];
-  for (const x of lista) {
-    if (!x || !x.commentTruncated) { out.push(String((x && x.comment) || '')); continue; }
-    if (!/^[0-9a-f]{40}$/i.test(String(x.commitId || ''))) return null;
-    const c = invocar('commits', [`commitId=${x.commitId}`]);
-    if (!c || typeof c.comment !== 'string' || c.commentTruncated) return null;
-    out.push(c.comment);
-  }
-  return out;
+  const cortados = lista.filter((x) => x && x.commentTruncated);
+  if (cortados.length > TOPE_ENTEROS) return null;
+  if (cortados.some((x) => !/^[0-9a-f]{40}$/i.test(String(x.commitId || '')))) return null;
+  // los enteros, de a A_LA_VEZ: el primero que falla corta la lectura entera
+  const enteros = new Map();
+  const pendientes = [...cortados];
+  let fallo = false;
+  const leerUno = async () => {
+    while (pendientes.length && !fallo) {
+      const x = pendientes.shift();
+      const t = queda();
+      if (t <= 0) { fallo = true; return; }
+      const r = await correrAzSinEsperar(ctx, invocacion('commits', [`commitId=${x.commitId}`]), { timeout: t });
+      const c = r.problem ? null : r.value;
+      if (!c || typeof c.comment !== 'string' || c.commentTruncated) { fallo = true; return; }
+      enteros.set(x.commitId, c.comment);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(A_LA_VEZ, cortados.length) }, leerUno));
+  if (fallo) return null;
+  return lista.map((x) => (x && x.commentTruncated ? enteros.get(x.commitId) : String((x && x.comment) || '')));
 }
 
-function leerPedido(args, ctx) {
+async function leerPedido(args, ctx) {
   const repo = ctx.repo || {};
   // `byOrganization`: el pedido se lee por la organización y el número, sin repo. En Azure DevOps el número es de toda la
   // organización: nombra un solo pedido, el mismo que toca un comando que lo nombra por número con esa organización escrita.
@@ -325,7 +376,8 @@ function leerPedido(args, ctx) {
   if (o.problem) return o.problem;
   const n = Number(args && args.number);
   if (!Number.isInteger(n) || n <= 0) return no('rechazado', `el número del pedido no se puede leer: ${JSON.stringify(args && args.number)}`);
-  const timeout = Number.isFinite(args.deadlineMs) ? args.deadlineMs - Date.now() : 120000;
+  // en milisegundos enteros: una hora límite con fracción (performance.now) no la acepta spawnSync
+  const timeout = Number.isFinite(args.deadlineMs) ? Math.floor(args.deadlineMs - Date.now()) : 120000;
   if (timeout <= 0) return no('no_medido', 'tope: se acabó el tiempo antes de leer el pedido');
   const r = correrAz(ctx, ['repos', 'pr', 'show', '--id', String(n), '--org', o.value, '-o', 'json'], { timeout });
   if (r.problem) return /TF401180|was not found|could not be found/i.test(r.problem.detail) ? no('no_encontrado', `el pedido !${n} no existe`) : r.problem;
@@ -340,7 +392,7 @@ function leerPedido(args, ctx) {
   const entro = p.status === 'completed';
   // el commit que la fusión dejó en la rama destino; con el pedido abierto o abandonado, el de prueba no sirve
   const fusion = String((p.lastMergeCommit && p.lastMergeCommit.commitId) || '');
-  const commits = entro ? commitsDelPedido(ctx, o.value, p.repository, n, args.deadlineMs) : null;
+  const commits = entro ? await commitsDelPedido(ctx, o.value, p.repository, n, args.deadlineMs) : null;
   return {
     ok: true,
     value: {
