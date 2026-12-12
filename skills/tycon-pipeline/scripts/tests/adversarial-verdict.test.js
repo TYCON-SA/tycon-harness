@@ -319,3 +319,108 @@ test('T-820 ElRellenoEsElMismoEnLasDosCopias @T-820', () => {
   assert.ok(copia(GUION) && copia(VERDICT));
   assert.equal(copia(GUION)[1], copia(VERDICT)[1]);
 });
+
+// ─────────────────────────────── La revisión de Fable (H1, H2, H6, H7, H10, H12) ───────────────────────────────
+
+// 🔴 Falla con (H1): un cazador que dice dos veces que no corrió nada, pero guardó el guion que no pudo correr, deja su
+// lente medida y el pase en verde: un archivo guardado prueba que se escribió, no que corrió.
+test('T-873 DijoQueNoCorrio_ConElGuionGuardado_SinMedir @T-873', () => {
+  const k = LENTES[2].key;
+  const r = correrPase(tmp('advF-h1a-'), { [k]: { sonda: true, corridas: 0, sin_medir: 'la herramienta no me dejó correr node' } });
+  assert.deepEqual(vueltasDe(r, k), ['1', '2']);
+  assert.equal(lente(r, k).estado, 'sin-medir', JSON.stringify(lente(r, k)));
+  assert.equal(r.result.medido, false);
+  assert.equal(r.status, 3);
+  // limpia, con el guion guardado y diciendo que no corrió nada: tampoco
+  const limpia = correrPase(tmp('advF-h1b-'), { [k]: { sonda: true, corridas: 0 } });
+  assert.equal(lente(limpia, k).estado, 'sin-medir', JSON.stringify(lente(limpia, k)));
+  // lo que registró el laboratorio sí vale, diga lo que diga
+  const conRegistro = correrPase(tmp('advF-h1c-'), { [k]: { corridas: 0, registro: [{ pruebas: 3 }] } });
+  assert.equal(lente(conRegistro, k).estado, 'medida', JSON.stringify(lente(conRegistro, k)));
+});
+
+/** Mide la lente 0 de un pase armado con `medidoEnParte`, después de dejar en su carpeta lo que diga `poner`. */
+function medirLaPrimera(prefijo, poner, { quitarNoCubierto = true } = {}) {
+  const { medicionDelResultado } = require(VERDICT);
+  const dir = tmp(prefijo);
+  const obj = medidoEnParte(dir, { sonda: false });
+  if (quitarNoCubierto) delete obj.lentes[0].no_cubierto;
+  poner(carpetaDeLaLente(dir, LENTES[0].key), dir, obj);
+  return medicionDelResultado(obj, { resultado: path.join(dir, 'step-05b-adversarial.json'), repo: dir, desde: Date.now() - 60000 });
+}
+const renglon = (x) => `${JSON.stringify({ kind: 'test', comando: 'bash x.test.sh', codigo: 0, cortado: false, at: new Date().toISOString(), ...x })}\n`;
+
+// 🔴 Falla con (H2): una suite de shell corrida con el laboratorio, cuyo conteo el contador no reconoce, no cuenta como
+// algo corrido; la que corrió cero pruebas sigue sin contar.
+test('T-820 SuiteSinConteoConocido_CuentaComoSonda @T-820', () => {
+  const k = LENTES[0].key;
+  const con = (x) => medirLaPrimera('advF-h2-', (d) => fs.writeFileSync(path.join(d, 'runs.jsonl'), renglon(x))).lentes_sin_medir;
+  assert.deepEqual(con({ pruebas: null, mostro: true }), []);
+  assert.deepEqual(con({ pruebas: null, mostro: false }), [k]);
+  assert.deepEqual(con({ pruebas: 0, mostro: true }), [k]);
+  assert.deepEqual(con({ pruebas: null, mostro: true, codigo: 127 }), [k]);
+});
+
+// 🔴 Falla con (H6): una segunda nota, o el .DS_Store que deja Finder, contados como sonda guardada; y una sonda de
+// verdad, corta, que no cuenta.
+test('T-820 SondaGuardada_EsUnArchivoConSuFormaDeSonda @T-820', () => {
+  const k = LENTES[0].key;
+  const con = (nombre, texto) => medirLaPrimera('advF-h6-', (d) => fs.writeFileSync(path.join(d, nombre), texto)).lentes_sin_medir;
+  assert.deepEqual(con('notas.txt', 'leí el diff con cuidado y no vi nada raro en esta lente\n'), [k]);
+  assert.deepEqual(con('hallazgos.md', '# Sin hallazgos en esta lente, revisado el diff entero\n'), [k]);
+  assert.deepEqual(con('.DS_Store', 'Bud1'.repeat(40)), [k]);
+  assert.deepEqual(con('probe.js.txt', 'assert(f([]))\n'), []);
+  assert.deepEqual(con('probe.sh.txt', '  \n'), [k]);
+});
+
+// 🔴 Falla con (H10): el registro de otra lente, enlazado, contado como lo que corrió ésta.
+test('T-820 ElRegistroEnlazado_NoCuenta @T-820', () => {
+  const k = LENTES[0].key;
+  for (const como of ['simbolico', 'duro']) {
+    const m = medirLaPrimera('advF-h10-', (d, dir) => {
+      const otra = path.join(carpetaDeLaLente(dir, LENTES[1].key), 'runs.jsonl');
+      fs.writeFileSync(otra, renglon({ pruebas: 4 }));
+      if (como === 'simbolico') fs.symlinkSync(otra, path.join(d, 'runs.jsonl')); else fs.linkSync(otra, path.join(d, 'runs.jsonl'));
+    });
+    assert.deepEqual(m.lentes_sin_medir, [k], como);
+  }
+});
+
+// 🔴 Falla con (H7): con hallazgos, avisar qué no se cubrió bajaba la lente y callarlo la dejaba medida; y «no» o
+// «todo cubierto» salían como algo sin cubrir.
+test('T-820 LoNoCubierto_NoCastigaAlQueAvisa @T-820', () => {
+  const { RELLENO } = require(VERDICT);
+  for (const t of ['no', 'No.', 'todo cubierto', 'cubrí todo', 'cubierto']) assert.ok(RELLENO.test(t), t);
+  const m = medirLaPrimera('advF-h7-', (_d, _dir, obj) => {
+    obj.lentes[0].count = 1;
+    obj.lentes[0].no_cubierto = 'no llegué a mirar el segundo módulo';
+    obj.detalle = [{ lens: LENTES[0].key, estado: 'refutado', texto: 'un hallazgo' }];
+  }, { quitarNoCubierto: false });
+  assert.deepEqual(m.lentes_sin_medir, []);
+  assert.deepEqual(m.no_cubierto, { [LENTES[0].key]: 'no llegué a mirar el segundo módulo' });
+});
+
+// 🔴 Falla con (H12): el resultado crudo de la herramienta Workflow, que trae «sin medir» la lente que corrió algo y lo
+// dijo, contado sin medir al cerrar (o subido sin que ninguna prueba lo vea).
+test('T-820 ElCierreSubeLaLenteDelResultadoCrudo @T-820', () => {
+  const k = LENTES[0].key;
+  const m = medirLaPrimera('advF-h12-', (d, _dir, obj) => {
+    fs.writeFileSync(path.join(d, 'runs.jsonl'), renglon({ pruebas: 4 }));
+    Object.assign(obj.lentes[0], { estado: 'sin-medir', motivo: 'su cazador dijo que no midió: me faltó un repo', dijo_sin_medir: 'me faltó un repo' });
+    Object.assign(obj, { medido: false, lentes_sin_medir: [k], aviso: 'pase NO MEDIDO: 1 lente(s) sin medir' });
+  });
+  assert.equal(m.medido, true, m.motivo);
+  assert.deepEqual(m.lentes_sin_medir, []);
+  assert.deepEqual(m.no_cubierto, { [k]: 'me faltó un repo' });
+  // sin nada corrido, sigue sin medir con lo que dijo
+  const sin = medirLaPrimera('advF-h12b-', (_d, _dir, obj) => {
+    Object.assign(obj.lentes[0], { estado: 'sin-medir', motivo: 'su cazador dijo que no midió: me faltó un repo', dijo_sin_medir: 'me faltó un repo' });
+  });
+  assert.deepEqual(sin.lentes_sin_medir, [k]);
+});
+
+// El relleno de la caja y el del disco siguen siendo el mismo
+test('T-820 ElRellenoSigueIgualEnLasDosCopias @T-820', () => {
+  const copia = (f) => /^const RELLENO = (.+);$/m.exec(fs.readFileSync(f, 'utf8'))[1];
+  assert.equal(copia(GUION), copia(VERDICT));
+});

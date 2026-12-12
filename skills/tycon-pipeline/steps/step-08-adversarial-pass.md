@@ -178,8 +178,11 @@ invocar la tool `Workflow`:
 > Sale 3 si el pase quedó **no medido** (§Pase no medido); el archivo de `--out` se escribe igual.
 
 🔴 **El resultado se guarda en `<RUN_DIR>/step-05b-adversarial.json` en las dos rutas**: bajo Codex lo
-escribe `workflow-lite.js --out`; con la herramienta Workflow, el orquestador escribe ahí, tal cual, el JSON que devolvió
-la herramienta, ANTES de procesarlo. Es el archivo que se anota con `mark-adversarial-result --result`: trae el texto de
+escribe `workflow-lite.js --out`; con la herramienta Workflow, el orquestador guarda el JSON que devolvió la herramienta
+en otro archivo, tal cual, y lo escribe ahí ANTES de procesarlo con
+`node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/lib/adversarial-verdict.js comprobar <ese archivo> --out <RUN_DIR>/step-05b-adversarial.json`,
+no con Write: el guion no ve el disco, y una lente que corrió algo y dijo «sin medir» le sale sin medir; `comprobar` la
+sube, y así lo que dice el archivo (`medido`) es lo mismo que dirá el cierre. Es el archivo que se anota con `mark-adversarial-result --result`: trae el texto de
 cada hallazgo (`detalle`), el estado de cada lente (`lentes`) y si el pase revisó todo (`medido`).
 
 🔴 **Toda lente medida vale sólo con su constancia en disco** (`<RUN_DIR>/step-05b-probes/caza-<lente>/COMO-SE-CORRIO.txt`),
@@ -194,8 +197,12 @@ frena escribir con Write o Edit un resultado así, y `mark-adversarial-result` n
 control frena, el resultado se escribe con las lentes comprobadas:
 `node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/lib/adversarial-verdict.js comprobar <el JSON del pase> --out <RUN_DIR>/step-05b-adversarial.json`.
 🔴 **Una lente limpia pide además algo corrido en este pase** (T-820): un renglón del registro del laboratorio
-(`runs.jsonl`: una corrida entera con una prueba o más, o una sonda que mostró algo) o una sonda guardada en su carpeta.
-Con la nota sola queda sin medir. Y al revés: un cazador que corrió algo y escribe `sin_medir` por lo que no alcanzó cuenta
+(`runs.jsonl`: una corrida entera con una prueba o más, una suite cuyo conteo no se reconoce que mostró algo, o una sonda
+que mostró algo) o una sonda guardada en su carpeta con la forma que pide el pedido (`probe.js.txt`: el nombre con `.txt`
+agregado). Con la nota sola, o con otras notas, queda sin medir. El cazador que dice `corridas: 0` no corrió nada: a él
+le vale sólo el registro del laboratorio, no un guion que dejó guardado. Qué dice lo corrido no se juzga: una sonda que
+se rompió antes de ejercitar el cambio cuenta igual, y eso lo ve quien lee su salida. Una lente con hallazgos sigue la
+regla de siempre (su constancia y sus hallazgos en `detalle`): decir qué no cubrió no la baja. Y al revés: un cazador que corrió algo y escribe `sin_medir` por lo que no alcanzó cuenta
 **«medida, sin cubrir»**, con su motivo en `no_cubierto` (en el resultado, en el registro del pase y en lo que dice
 `mark-adversarial-result`). Mirar esa lista es de quien anota el pase: la lente cuenta, pero no cubrió todo.
 **«Sin medir», con su motivo, es un resultado válido**: un cazador que no pudo buscar lo dice (`sin_medir`) y, sin nada
@@ -254,8 +261,11 @@ Workflow({
 `laboratorio`, `huella_del_carril` y la `base` de cada repo en `repos`, a los que se les suman sus `files`. No hay `sellos`
 ni `copias`: la huella del carril hace las veces del sello, vuelve en el resultado y con ella `juntar` acepta la
 repetición de una lente. Va a los args tal cual, en las dos rutas (la herramienta Workflow y `workflow-lite.js`). El
-comando anota también cuándo se lanzó el pase: lo corrido antes, sobre otro cambio, no cuenta. Para repetir una lente se usan
-los mismos args con `solo_lentes`.
+comando anota también cuándo se lanzó el pase: lo corrido antes, sobre otro cambio, no cuenta. Se corre ANTES de lanzar:
+pedido después de un pase lanzado con args armados a mano, la hora pasa a ser la de ahora y las lentes ya medidas salen «de
+un pase anterior». Para repetir una lente se piden los args otra vez con el mismo comando y se les suma `solo_lentes`:
+sobre el mismo cambio conserva la hora, y si el código cambió, trae la huella nueva y `juntar` no junta. Al anotar sin
+hallazgos, si la huella del resultado no es la del código de ahora, no se anota: el código cambió después del pase.
 
 ### Antes de lanzar: los controles del commit
 

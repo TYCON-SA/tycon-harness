@@ -163,7 +163,7 @@ test('T3 Congelar_CaminoCorto_DaElLaboratorioYLaHuella (T-753) — sin ejecució
 
 // T4 Guion_LaHuellaDeLosArgsSaleEnElResultado
 // 🔴 Falla con: un camino corto lanzado con la herramienta Workflow, cuyo resultado sale sin huella y `juntar` rechaza
-test('T4 Guion_LaHuellaDeLosArgsSaleEnElResultado (T-753) — y `juntar` junta su repetición', () => {
+test('T4 Guion_LaHuellaDeLosArgsSaleEnElResultado (T-753) — la que juntar compara (T1)', () => {
   const run = tmp('adhoc-guion-');
   const stub = path.join(run, 'stub.js');
   // ningún cazador contesta: alcanza para ver qué lleva el resultado
@@ -179,4 +179,35 @@ test('T4 Guion_LaHuellaDeLosArgsSaleEnElResultado (T-753) — y `juntar` junta s
   assert.equal(correr({ ...args, huella_del_carril: 'cualquier cosa' }).huella_del_carril, undefined, 'lo que no es una huella no pasa');
   // con sellos manda el sello: la huella no entra
   assert.equal(correr({ ...args, sellos: { [run]: 'a'.repeat(40) } }).huella_del_carril, undefined);
+});
+
+// T5 Anotar_CaminoCorto_ElCodigoCambioDespuesDelPase
+// 🔴 Falla con (revisión de Fable, H4): un pase limpio sobre un cambio, anotado después de editar el carril, deja la
+// constancia con la huella nueva: el freno de guardar deja pasar código que ningún cazador miró.
+test('T5 Anotar_CaminoCorto_ElCodigoCambioDespuesDelPase (T-753) — sin hallazgos, otra huella no se anota; la misma, sí', () => {
+  const home = tmp('adhoc-home-');
+  const dir = repo();
+  const sid = 's-adhoc-753-e';
+  const archivo = path.join(dir, 'scripts', 'lib', 'plan-review.js');
+  conCarril(home, sid, archivo);
+  const correr = (...a) => spawnSync(process.execPath, [MARKER, ...a], { cwd: dir, env: entornoDe(home, sid), encoding: 'utf8', input: '', windowsHide: true });
+  const args = JSON.parse(correr('freeze-adversarial', '--adhoc').stdout);
+  // un pase entero: sus pruebas guardadas y su resultado; devuelve la ruta del resultado
+  const escribir = (huella) => {
+    const run = carpetaDelPase(LENTES_DEL_PASE);
+    const resultado = path.join(run, 'step-05b-adversarial.json');
+    fs.writeFileSync(resultado, JSON.stringify({ confirmed: [], hallazgos: 0, hallazgos_sin_veredicto: 0, detalle: [],
+      lentes: LENTES_DEL_PASE.map((k) => medida(run, k)), lentes_sin_medir: [], medido: true, huella_del_carril: huella }));
+    return resultado;
+  };
+  // el código cambió entre el pase y la anotación
+  fs.writeFileSync(archivo, 'module.exports = 2;\n');
+  const tarde = correr('mark-adversarial-result', '0', '--adhoc', '--result', escribir(args.huella_del_carril));
+  assert.equal(tarde.status, 2, tarde.stdout + tarde.stderr);
+  assert.match(tarde.stderr, /cambió después del pase/);
+  // sobre el código de ahora, con el pase corrido otra vez, se anota
+  const ahora = JSON.parse(correr('freeze-adversarial', '--adhoc').stdout).huella_del_carril;
+  assert.notEqual(ahora, args.huella_del_carril);
+  const bien = correr('mark-adversarial-result', '0', '--adhoc', '--result', escribir(ahora));
+  assert.equal(bien.status, 0, bien.stdout + bien.stderr);
 });

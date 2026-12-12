@@ -31,12 +31,13 @@ if (require.main === module) { try { require('./lib/node-floor.js').guard(); } c
  *       para que la salida quede guardada; al vencer mata el grupo entero de procesos de las pruebas, no sólo el
  *       primero). Una suite entera sin filtro se rechaza con 2, como la rechaza el freno de pruebas en la consola.
  *       Cada corrida suma su renglón a <out>/runs.jsonl y su salida al archivo: la segunda no borra la primera. De ahí sale
- *       que la lente corrió algo (lib/adversarial-verdict.js).
+ *       que la lente corrió algo (lib/adversarial-verdict.js). `--out` va adentro del laboratorio o en una carpeta de prueba
+ *       del pase (`<repo>/.advisors/pipeline-runs/<ejecución>/step-05b-probes/<carpeta>`, la de un cazador o un
+ *       verificador); la del cazador va a la del pase, porque `clear` borra el laboratorio con lo que tenga adentro.
  *   probe <laboratorio> --out <carpeta de la prueba> [--cwd <subcarpeta>] [--timeout-s N] -- <comando…>
  *       lo mismo para una sonda (un guion suelto, que no es un archivo de pruebas): no cuenta pruebas, sale con el código
  *       del comando y queda registrada. Una que no mostró nada se registra y lo dice, pero no cuenta como algo corrido.
- *       `--out` va adentro del laboratorio o en una carpeta de prueba del pase
- *       (`<repo>/.advisors/pipeline-runs/<ejecución>/step-05b-probes/<carpeta>`, la de un cazador o un verificador).
+ *       `--out`, como en `test`.
  *   clear <laboratorio>
  *       borra el laboratorio entero (se nombra por su carpeta; una ruta de adentro se rechaza). Cada cazador lo corre al terminar: el cazador no puede borrar con `rm` (Claude Code
  *       frena el borrado que no puede resolver y espera el click de una persona), y un laboratorio con `--deps` y su casa

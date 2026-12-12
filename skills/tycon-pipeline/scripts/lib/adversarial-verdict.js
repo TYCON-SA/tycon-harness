@@ -214,7 +214,10 @@ function motivoDeLente(l, { detalle, resultado, repo, desde }) {
   // posterior al resultado de ese intento, o vale la que dejó el cazador que se cortó
   const repetida = Date.parse(l.prueba_desde);
   if (Number.isFinite(repetida) && st.mtimeMs < repetida) return 'la prueba es del primer intento, no de la repetición';
-  if ((n === 0 || textoNoCubierto(l)) && !corrioAlgo(esperada, pisoDeLaLente(l, piso))) {
+  // sólo la lente limpia: una con hallazgos los trae en `detalle`, cada uno con su verificador, y decir qué no cubrió no
+  // la baja (si no, el que avisa pierde y el que calla gana). Con `corridas: 0` el cazador dice que no corrió nada: vale
+  // sólo lo que registró el laboratorio, no un archivo que dejó guardado (prueba que se escribió, no que corrió)
+  if (n === 0 && !corrioAlgo(esperada, pisoDeLaLente(l, piso), { soloRegistro: l.corridas === 0 })) {
     return 'en la carpeta hay sólo su nota: ninguna corrida del laboratorio de este pase ni una sonda guardada';
   }
   return null;
@@ -235,7 +238,7 @@ const desdeElPiso = (ms, piso) => Number.isFinite(ms) && (!Number.isFinite(piso)
 // Un relleno es un campo vacío: el corredor estricto obliga a contestar todos los campos, y el cazador que no tiene qué
 // decir escribe «nada». 🔴 El guion del pase lleva una copia LITERAL (corre en una caja sin `require`):
 // tests/adversarial-verdict.test.js compara las dos.
-const RELLENO = /^(?:nada(?: m[aá]s)?|ning[uú]n[oa]?|no aplica|no corresponde|n\/?a|none|nothing|null|undefined|[-–—.·\s]*)[.!]?$/i;
+const RELLENO = /^(?:nada(?: m[aá]s)?|ning[uú]n[oa]?|no aplica|no corresponde|n\/?a|none|nothing|null|undefined|no|(?:todo )?cubierto|cubr[ií] todo|[-–—.·\s]*)[.!]?$/i;
 /** Un texto del cazador en un renglón y hasta 200 caracteres, o null si está vacío o es un relleno. */
 function textoDelCazador(t) {
   const s = typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
@@ -244,36 +247,53 @@ function textoDelCazador(t) {
 /** Lo que la lente dice que no cubrió, o null. */
 const textoNoCubierto = (l) => textoDelCazador(l && l.no_cubierto);
 
-// Lo mínimo que ocupa una sonda guardada, sin contar blancos: un archivo con «nada» no es una sonda.
-const SONDA_MINIMA_BYTES = 16;
+// Lo mínimo que ocupa una sonda guardada, sin contar blancos: un archivo vacío o con «nada» no es una sonda; una
+// aserción de una línea (`assert(f([]))`) sí.
+const SONDA_MINIMA_BYTES = 8;
 const NOMBRE_DEL_LABORATORIO = (() => {
   try { const h = require('../hunter-lab.js'); return { conteo: h.CONTEO, salida: h.SALIDA, runs: h.RUNS, corridas: h.corridasGuardadas }; } catch (_) { return null; }
 })();
 
-/** ¿Una corrida del registro prueba que se corrió algo? Entera, de este pase, con una prueba o más, o una sonda que mostró algo. */
+/**
+ * ¿Una corrida del registro prueba que se corrió algo? Entera, de este pase, con una prueba o más, o una sonda que mostró
+ * algo. Una de `test` cuyo conteo no se reconoce (`pruebas: null`, una suite de shell) vale como una sonda; la de cero
+ * pruebas, no. El 127 es «el comando no existe».
+ */
 function corridaQueCuenta(c, piso) {
   if (c.cortado || !desdeElPiso(Date.parse(c.at), piso)) return false;
-  return c.kind === 'probe' ? c.mostro && c.codigo !== 127 : Number.isInteger(c.pruebas) && c.pruebas >= 1;
+  if (c.kind === 'test' && Number.isInteger(c.pruebas)) return c.pruebas >= 1;
+  return !!c.mostro && c.codigo !== 127;
 }
+
+/** ¿El archivo es propio de la carpeta (no un enlace ni otro nombre de un archivo de otra lente)? */
+function propio(f) {
+  try { const st = fs.lstatSync(f); return st.isFile() && st.nlink === 1; } catch (_) { return false; }
+}
+// la forma de una sonda guardada, como la pide el pedido del cazador: el nombre del archivo con `.txt` agregado
+// (`probe.js.txt`), sin el punto adelante de los ocultos (`.DS_Store`)
+const FORMA_DE_SONDA = /^[^.][^/\\]*\.[A-Za-z0-9]+\.txt$/;
 
 /**
  * ¿Quedó en la carpeta de la lente algo corrido en este pase? Una corrida del laboratorio (runs.jsonl o, de una versión
  * anterior, su conteo), o una sonda guardada: un archivo propio, con algo escrito y de este pase, que no sea la nota ni
- * lo que escribe el laboratorio. La sonda guardada alcanza porque un cazador puede correrla sin el laboratorio.
+ * lo que escribe el laboratorio, con la forma de una sonda (`probe.js.txt`). La sonda guardada alcanza porque un cazador
+ * puede correrla sin el laboratorio. `soloRegistro`: el cazador dijo que no corrió nada, y vale sólo lo que registró el
+ * laboratorio. El registro y el conteo tienen que ser archivos propios: el de otra lente, enlazado, no cuenta.
  */
-function corrioAlgo(carpeta, piso) {
+function corrioAlgo(carpeta, piso, { soloRegistro = false } = {}) {
   const lab = NOMBRE_DEL_LABORATORIO;
   if (lab) {
-    if (lab.corridas(carpeta).some((c) => corridaQueCuenta(c, piso))) return true;
+    if (propio(path.join(carpeta, lab.runs)) && lab.corridas(carpeta).some((c) => corridaQueCuenta(c, piso))) return true;
     let conteo = null;
-    try { conteo = JSON.parse(fs.readFileSync(path.join(carpeta, lab.conteo), 'utf8')); } catch (_) { conteo = null; }
+    try { conteo = propio(path.join(carpeta, lab.conteo)) ? JSON.parse(fs.readFileSync(path.join(carpeta, lab.conteo), 'utf8')) : null; } catch (_) { conteo = null; }
     if (conteo && typeof conteo === 'object' && corridaQueCuenta({ ...conteo, kind: 'test' }, piso)) return true;
   }
+  if (soloRegistro) return false;
   let nombres = [];
   try { nombres = fs.readdirSync(carpeta); } catch (_) { return false; }
   const deLaHerramienta = lab ? [lab.conteo, lab.salida, lab.runs] : [];
   return nombres.some((n) => {
-    if (n === 'COMO-SE-CORRIO.txt' || deLaHerramienta.includes(n)) return false;
+    if (n === 'COMO-SE-CORRIO.txt' || deLaHerramienta.includes(n) || !FORMA_DE_SONDA.test(n)) return false;
     const f = path.join(carpeta, n);
     let st;
     try { st = fs.lstatSync(f); } catch (_) { return false; }
@@ -308,7 +328,7 @@ function conteoDeLaLente(lens, resultado, piso = NaN) {
   let c;
   try {
     const lab = require('../hunter-lab.js');
-    const valen = lab.corridasGuardadas(carpeta).filter((x) => x.kind === 'test' && corridaQueCuenta(x, piso));
+    const valen = lab.corridasGuardadas(carpeta).filter((x) => x.kind === 'test' && Number.isInteger(x.pruebas) && corridaQueCuenta(x, piso));
     if (valen.length) {
       const ultima = valen[valen.length - 1];
       return { n: valen.reduce((s, x) => s + x.pruebas, 0), codigo: ultima.codigo, cortado: false, comando: ultima.comando, corridas: valen.length };

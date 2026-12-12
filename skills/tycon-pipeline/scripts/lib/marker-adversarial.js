@@ -398,8 +398,10 @@ function anotarPaseDelCarril({ confirmados, marker, flag }) {
   const ruta = flag('--result');
   if (!ruta) salir('el pase se anota con --result <archivo>: el JSON que devolvió. El número sale de ahí, no del que anota.');
   let medicion;
+  let crudo;
   try {
-    medicion = require('./adversarial-verdict.js').medicionDelResultado(JSON.parse(fs.readFileSync(path.resolve(ruta), 'utf8')),
+    crudo = JSON.parse(fs.readFileSync(path.resolve(ruta), 'utf8'));
+    medicion = require('./adversarial-verdict.js').medicionDelResultado(crudo,
       { resultado: path.resolve(ruta), repo: process.cwd(), desde: a.paseLanzado ? Date.parse(a.paseLanzado.at) : NaN });
   } catch (e) {
     salir(`--result ${ruta}: no lo pude leer (${String(e.message).split('\n')[0]}) — no se anotó nada.`);
@@ -417,6 +419,13 @@ function anotarPaseDelCarril({ confirmados, marker, flag }) {
   const ab = require('./adhoc-base.js');
   const { huella, sello } = ab.constanciaDelCarril(a);
   if (!ab.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no sirve de constancia. Reintentá.');
+  // el pase miró el código con la huella que trae su resultado: sin hallazgos, si el código cambió después, la constancia
+  // diría «revisado» de algo que ningún cazador miró. Con hallazgos el cambio es el arreglo, y se anota como siempre
+  const delPase = crudo && typeof crudo.huella_del_carril === 'string' && /^[0-9a-f]{16,}$/.test(crudo.huella_del_carril) ? crudo.huella_del_carril : null;
+  if (confirmados === 0 && delPase && delPase !== huella) {
+    salir('el código del carril cambió después del pase: lo que miraron los cazadores no es lo de ahora. Pedí los args de nuevo '
+      + `(${homeCommand(pipelineRel('scripts/marker.js'))} freeze-adversarial --adhoc), relanzá el pase y anotá su resultado — no se anotó nada.`);
+  }
   io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), pase: {
     huella, ...(sello ? { sello } : {}), at: new Date().toISOString(), confirmados, pruebas, propias, diferidos, motivo: flag('--reason') || null,
     modelo: flag('--model') || null, resultado: path.resolve(ruta),

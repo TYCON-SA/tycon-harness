@@ -1112,7 +1112,7 @@ Sólo si sale 0, base_existe = true y seguí. Si sale distinto de 0, devolvé ba
 des por buena sin verla salir 0 (quien anota el resultado la vuelve a comprobar con git).`)
 // 🔴 Copia LITERAL de `RELLENO` de lib/adversarial-verdict.js (la caja no tiene `require`): un relleno es un campo vacío.
 // tests/adversarial-verdict.test.js compara las dos: si una cambia, se cambia la otra.
-const RELLENO = /^(?:nada(?: m[aá]s)?|ning[uú]n[oa]?|no aplica|no corresponde|n\/?a|none|nothing|null|undefined|[-–—.·\s]*)[.!]?$/i;
+const RELLENO = /^(?:nada(?: m[aá]s)?|ning[uú]n[oa]?|no aplica|no corresponde|n\/?a|none|nothing|null|undefined|no|(?:todo )?cubierto|cubr[ií] todo|[-–—.·\s]*)[.!]?$/i;
 // Un texto del cazador en un renglón y hasta 200 caracteres; '' si está vacío o es un relleno.
 const textoDelCazador = (t) => {
   const x = typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, 200) : ''
@@ -1208,7 +1208,9 @@ const lentes = LENTES.map((lens, i) => {
   // lo que el cazador probó en parte: la lente cuenta medida y lleva lo que no cubrió. Que haya algo corrido en su carpeta
   // lo comprueba lib/adversarial-verdict.js en disco; sin eso queda sin medir
   const noCubierto = h ? textoDelCazador(h.no_cubierto) : ''
-  const sinCubrir = noCubierto ? { no_cubierto: noCubierto } : {}
+  // cuántas veces dijo que corrió algo: con 0, quien mira el disco no le acepta un archivo guardado, sólo el registro del
+  // laboratorio (un guion guardado prueba que se escribió, no que corrió)
+  const sinCubrir = { ...(noCubierto ? { no_cubierto: noCubierto } : {}), ...(h && Number.isInteger(h.corridas) ? { corridas: h.corridas } : {}) }
   if (!j.ok) return j.dijo ? { ...lente, count: h.findings.length, dijo_sin_medir: j.dijo, ...sinCubrir } : lente
   const { motivo: _m, ...medida } = lente
   return { ...medida, estado: 'medida', count: h.findings.length, ...sinCubrir }
