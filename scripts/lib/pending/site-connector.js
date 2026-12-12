@@ -219,7 +219,8 @@ function tomar(a, opts) {
   // con el sitio, una escritura fallada puede haber entrado (sin respuesta, lento, cortado), y la relectura puede ser la
   // copia de antes: no se sabe
   let conSitio = false;
-  try { conSitio = require(path.join(__dirname, '..', '..', 'tools', 'office', 'board-remote.js')).usaElSitio(sdir); } catch { conSitio = true; }
+  // `opts.conSitio`: sólo las pruebas
+  try { conSitio = typeof opts.conSitio === 'boolean' ? opts.conSitio : require(path.join(__dirname, '..', '..', 'tools', 'office', 'board-remote.js')).usaElSitio(sdir); } catch { conSitio = true; }
   if (!escrita && conSitio) return no('no_medido', `no sé si el sitio la tomó (${primera(r)}): repetí el take, y si sigue, mirá la ficha en el tablero`);
   if (!escrita) return no('rechazado', `el tablero no la tomó: ${primera(r)}`);
   return no('no_medido', `la escribí pero al volver a leerla ${ahora ? 'no dice que sea tuya' : 'ya no está abierta'}`);

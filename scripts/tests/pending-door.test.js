@@ -789,13 +789,10 @@ test('T26 Pendientes_TomarUnaFicha_TerceraRevision @T-956: sin respuesta del sit
   const fila = () => B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === id);
   // con el tablero en el sitio, una escritura fallada que la relectura no confirma no se sabe si entró (la relectura puede
   // ser la copia de antes); con el tablero local, no la tomó
-  const BR = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board-remote.js'));
   const falla = { ...B, set: () => ({ code: 2, lines: ['⛔ board.js no corrió (tardó demasiado)'] }) };
-  const enElSitio = BR.usaElSitio;
-  BR.usaElSitio = () => true;
-  let r;
-  try { r = await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, { ...m, board: falla }); } finally { BR.usaElSitio = enElSitio; }
+  const r = await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, { ...m, board: falla, conSitio: true });
   assert.deepStrictEqual([r.ok, r.reason], [false, 'no_medido'], JSON.stringify(r));
+  assert.match(r.detail, /no sé si el sitio la tomó/);
   assert.strictEqual((await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, { ...m, board: falla })).reason, 'rechazado');
   // la dueña retoma la suya en espera: vuelve a curso
   assert.strictEqual((await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, m)).ok, true);
