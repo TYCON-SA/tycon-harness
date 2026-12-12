@@ -31,8 +31,9 @@
  * coordinación ilegible, y lo que este freno cuida (no llenar la máquina de procesos) no justifica eso. Si Node mismo
  * falla (o es más viejo que el piso y la máquina no tiene el Node del arnés), el aplicador lo lanza como freno
  * (`effect: blocks` en scripts/setup/hooks-list.json) y falla cerrado como los demás frenos: ahí frena todo Agent, Task
- * y Workflow hasta arreglar Node. Sin tiempo máximo: un freno que se agota deja pasar, y se agotaría justo con la máquina
- * cargada, que es lo que cuida.
+ * y Workflow hasta arreglar Node. Sin `timeout` en la lista de ganchos: un freno que la herramienta corta deja pasar, y se
+ * agotaría justo con la máquina cargada, que es lo que cuida. Corre con el reloj común de los frenos (50 s): si no
+ * alcanza a decidir, el lanzamiento no corre.
  * `MODO = 'warn'` vuelve al aviso de antes.
  */
 // ── red de arranque (8.159): un error que se le escapa a este freno (una pieza que falta, un módulo roto) no deja pasar
@@ -71,6 +72,20 @@ if (require.main === module) {
   });
 }
 // ── fin de la red de arranque
+
+// El reloj común (skills/tycon-pipeline/scripts/lib/gate-clock.js): el análisis corre en un hilo y, si no alcanza a
+// decidir en su tope (50 s, TYCON_AGILE_PASS_TURN_TIMEOUT_S, de 1 a 50), el lanzamiento no corre. Sin el reloj, la
+// herramienta lo cortaría a los 600 s y el pase se lanzaría sin turno, justo con la máquina cargada. Si la biblioteca del
+// reloj no carga, decide como antes, sin reloj.
+if (require.main === module && require('worker_threads').isMainThread) {
+  let reloj = null;
+  try { reloj = require('../../skills/tycon-pipeline/scripts/lib/gate-clock.js'); } catch { reloj = null; }
+  if (reloj) {
+    reloj.vigilar({ archivo: __filename, segundos: reloj.segundosDelReloj(process.env.TYCON_AGILE_PASS_TURN_TIMEOUT_S, 50),
+      nombre: 'agile-pass-turn', que: 'el freno del turno del pase', siCae: 'pasa' });
+    return;
+  }
+}
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

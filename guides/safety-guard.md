@@ -151,7 +151,7 @@ comando no corre ([producción con permiso](production-with-permission.md)).
 | `pr-one-per-repo-guard.js` | 50 s (`TYCON_PR_ONE_PER_REPO_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar. Sus consultas a la plataforma tienen el 80 % de ese tiempo entre todas: lo que no alcanza a mirar lo nombra y no frena por eso. Con un reloj de pocos segundos no llega a mirar nada: pasa siempre y lo dice |
 | `pr-auto-complete-guard.js` | 20 s (`TYCON_PR_AUTO_COMPLETE_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `session-cap-guard.js` | 50 s (`TYCON_SESSION_CAP_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
-| `public-push-guard.js` | 60 s | Frena en su terreno (un `gh` que publica o un `push`) y deja pasar fuera de él |
+| `public-push-guard.js` | 50 s (`TYCON_PUBLIC_GUARD_TIMEOUT_S`, de 1 a 50) | Frena en su terreno (un `gh` que publica o un `push`) y deja pasar fuera de él |
 | `on-bash-write-gate.js` | 50 s (`TYCON_BASH_GATE_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `safety-guard-pre.sh` | 50 s (`TYCON_SAFETY_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `test-scope-guard-pre.sh` | 50 s (`TYCON_TEST_SCOPE_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |

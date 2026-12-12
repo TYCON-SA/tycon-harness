@@ -25,10 +25,14 @@ function lab(t) {
   fs.mkdirSync(path.dirname(sola), { recursive: true });
   fs.copyFileSync(GUARD, sola);
   // una copia con la revisión cambiada: `throw` (se escapa a la salida principal) o `hang` (no contesta). Falla antes de
-  // cargar ninguna biblioteca, así que vive sola en la carpeta temporal
+  // cargar ninguna biblioteca, así que vive en la carpeta temporal sólo con el reloj común de los frenos, que corre la
+  // revisión en su hilo
   const roto = (como) => {
     const f = path.join(dir, `rota-${como}`, 'scripts', 'hooks', 'public-push-guard.js');
     fs.mkdirSync(path.dirname(f), { recursive: true });
+    const reloj = path.join(dir, `rota-${como}`, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'gate-clock.js');
+    fs.mkdirSync(path.dirname(reloj), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'gate-clock.js'), reloj);
     const cuerpo = como === 'throw' ? "throw new Error('roto a propósito');" : 'for (;;) { /* colgado a propósito */ }';
     const src = fs.readFileSync(GUARD, 'utf8').replace('function hookMode(payloadText, env = process.env) {', (m) => `${m}\n  ${cuerpo}`);
     if (src === fs.readFileSync(GUARD, 'utf8')) throw new Error('no encontré hookMode para romperlo');

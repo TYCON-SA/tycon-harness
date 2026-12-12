@@ -1,6 +1,7 @@
 'use strict';
-// El reloj de los frenos de consola que protegen lo que no se deshace: el de escrituras, el del commit (on-pre-commit) y
-// el de auto-completar (pr-auto-complete-guard). El análisis corre en un hilo, y este hilo sólo mira el tiempo: si el
+// El reloj común de los frenos de antes de la herramienta: el de escrituras, el del commit (on-pre-commit), el de
+// auto-completar (pr-auto-complete-guard), el de publicación (public-push-guard), el de antes de editar (hook-pre-edit),
+// los de revisores y pases (on-advisor-cap, agile-pass-turn) y los demás que llaman a `vigilar`. El análisis corre en un hilo, y este hilo sólo mira el tiempo: si el
 // análisis se traba, acá nada se traba con él y el comando no corre. No lee el comando con ninguna expresión: una
 // que no termine dejaría al reloj sin quien lo atienda. No lanza procesos (el freno corre en cada comando), salvo al vencer.
 const { Worker } = require('worker_threads');
@@ -137,11 +138,12 @@ function cortarLoLanzado() {
   } catch { /* sin poder cortarlo, frena igual */ }
 }
 
+// Sale con `codigo` (2, o 0 si el freno decide dejar pasar al vencer su reloj: `alVencer`).
 // Un hilo trabado en una llamada del sistema no deja terminar a `process.exit`, que lo espera. Reemplazar el proceso
 // termina todos sus hilos. En Windows no existe: ahí un hilo trabado en JavaScript se corta igual, uno que espera a un
 // programa lanzado se destraba al cortarlo (arriba), y uno trabado en otra llamada del sistema deja al freno esperando,
 // como antes de tener reloj.
-function salirConDos(hilos = []) {
+function salirConDos(hilos = [], codigo = 2) {
   // Primero se para el análisis: cortar el programa que lo tenía trabado lo destraba, y sin esto lanza el siguiente justo
   // después de la última pasada del corte, que queda vivo; o el corte lo persigue hasta su tope y demora la salida
   // (bash-gate-clock T1c; pr-gates-clock T1 en la CI del #2150, 2/12). Un hilo trabado en una llamada del sistema para
@@ -149,9 +151,9 @@ function salirConDos(hilos = []) {
   for (const h of hilos) { try { h.terminate(); } catch { /* ya terminó */ } }
   cortarLoLanzado();
   if (process.platform !== 'win32' && typeof process.execve === 'function') {
-    try { process.execve('/bin/sh', ['sh', '-c', 'exit 2'], {}); } catch { /* sigue con la salida común */ }
+    try { process.execve('/bin/sh', ['sh', '-c', `exit ${codigo === 0 ? 0 : 2}`], {}); } catch { /* sigue con la salida común */ }
   }
-  process.exit(2);
+  process.exit(codigo === 0 ? 0 : 2);
 }
 
 /**
@@ -166,15 +168,19 @@ function entregarEntrada(puerto, datos, entrada) {
 /**
  * Corre `archivo` en un hilo y sale con su veredicto (0 o 2). Si termina de otra forma, otro hilo lee el comando con la
  * red de fallas (`modo: 'net'`); si tampoco contesta, o si se acaba el tiempo, el comando no corre.
+ * `entrada`: el texto que el freno ya leyó de la entrada estándar; los hilos lo reciben (`workerData.entrada`) y no la
+ * leen. `alVencer(motivo)`: lo que decide el freno cuando vence su reloj, `{ codigo: 0 | 2, texto }`; sin ella, o si no
+ * devuelve eso, el comando no corre. No lee el comando con expresiones que puedan no terminar: corre en este hilo.
  */
 function vigilar({
   archivo, archivoRed = archivo, segundos = segundosDelFrenoDeEscrituras(),
   nombre = 'on-bash-write-gate', que = 'el freno de escrituras', siCae = 'red', despuesDelComando = false,
+  entrada: entradaLeida = null, alVencer = null,
 }) {
   let cerrado = false;
   // los hilos del análisis y de la red: al vencer el reloj se paran antes de cortar lo que lanzaron (salirConDos)
   const hilos = new Set();
-  let entrada = null;
+  let entrada = typeof entradaLeida === 'string' ? entradaLeida : null;
   // los pasos que anota el análisis, con cuánto duró cada uno: lo cortado dice en cuál estaba, y lo lento, en cuál se
   // le fue el tiempo. Antes del primero, el arranque: cargar el freno en el hilo y leer la entrada
   const inicio = Date.now();
@@ -187,9 +193,20 @@ function vigilar({
     desde = ahora;
   };
   const enQuePaso = () => `; el último paso: ${paso || 'el arranque (cargar el freno y leer la entrada)'}`;
-  const noDecidio = (motivo) => {
+  const noDecidio = (motivo, { porReloj = false } = {}) => {
     if (cerrado) return;
     cerrado = true;
+    let propio = null;
+    if (porReloj && typeof alVencer === 'function') {
+      try { propio = alVencer(motivo); } catch { propio = null; }
+      if (!propio || (propio.codigo !== 0 && propio.codigo !== 2) || typeof propio.texto !== 'string') propio = null;
+    }
+    if (propio) {
+      try { fs.writeSync(2, `${propio.texto}\n`); } catch { /* sin dónde decirlo, decide igual */ }
+      anotar(`${motivo}${enQuePaso()}; ${cargaDeLaMaquina()}`, propio.codigo === 0 ? 'FAILED OPEN' : 'FRENÓ POR FALLA', nombre);
+      salirConDos(hilos, propio.codigo);
+      return;
+    }
     try {
       // un control que corre DESPUÉS del comando (`despuesDelComando`) no puede decir que no corrió: el agente lo repetiría,
       // y repetir un empuje o un commit no es inocuo
@@ -200,7 +217,7 @@ function vigilar({
     anotar(`${motivo}${enQuePaso()}; ${cargaDeLaMaquina()}`, 'FRENÓ POR FALLA', nombre);
     salirConDos(hilos);
   };
-  const reloj = setTimeout(() => noDecidio(`no contestó en ${segundos} s`), segundos * 1000);
+  const reloj = setTimeout(() => noDecidio(`no contestó en ${segundos} s`, { porReloj: true }), segundos * 1000);
   const lanzar = (destino, modo, alCaer, extra = {}) => {
     let visto = false;
     const caer = (e) => { if (!visto) { visto = true; alCaer(e); } };
