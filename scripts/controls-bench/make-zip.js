@@ -7,6 +7,7 @@
  * El agente de Windows no trae `zip`, y la preparación de un caso no puede depender de un programa que la máquina no
  * tiene: node sí está en todas. Los nombres van relativos a la carpeta, con barras hacia adelante, como los deja `zip`.
  */
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 

@@ -23,6 +23,7 @@
  * stderr). Un error propio deja pasar y lo dice: este freno cuida la máquina, no la seguridad.
  * Apagado: TYCON_TEST_OUTPUT_CUT=0.
  */
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

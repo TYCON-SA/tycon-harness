@@ -5,6 +5,7 @@
 // línea por la salida de errores. Sale 0 siempre: la historia sigue aunque la herramienta falle.
 // `TYCON_SOLIDTIME_TIMEOUT_MS` acorta el tope de cada pedido (las pruebas); sin ella, 10 s.
 
+try { require('../../../scripts/lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const { handle, DEFAULT_TIMEOUT_MS } = require('./solidtime.js');
 
 let raw = '';

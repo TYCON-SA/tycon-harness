@@ -25,6 +25,7 @@
  * cualquier falla al decidir el pedido sale sin `decision`: nunca deja a un subagente sin poder terminar por un error suyo.
  */
 
+if (require.main === module) try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 

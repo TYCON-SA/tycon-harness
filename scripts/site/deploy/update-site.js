@@ -41,6 +41,7 @@
  *   SALIDA: 0 al_dia, aviso, actualizado o pedido · 1 no_pudo o vuelto_atras · 2 uso. `TYCON_AZ_CMD` y `TYCON_DOCKER_CMD`
  *   cambian los ejecutables y `TYCON_SITE_REGISTRY_URL` el registro (las pruebas usan dobles).
  */
+if (require.main === module) try { require('../../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');

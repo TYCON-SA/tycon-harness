@@ -38,6 +38,7 @@
  *      node lib/harness-path.js --shell-idiom → el fragmento para shell
  */
 
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

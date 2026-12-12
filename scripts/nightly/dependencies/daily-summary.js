@@ -76,6 +76,7 @@
  * entregó (el motivo queda en el snapshot y en stderr). El 3 es a propósito: el paso del pipeline
  * lleva `continueOnError`, así que un resumen no entregado deja la corrida naranja, nunca verde.
  */
+if (require.main === module) try { require('../../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');

@@ -44,6 +44,7 @@
  * decidirla (exit 2). `pipeline.js evidence-key --story <ruta>` es el mismo cálculo.
  */
 
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const discovery = require(path.join(__dirname, 'story-discovery.js'));

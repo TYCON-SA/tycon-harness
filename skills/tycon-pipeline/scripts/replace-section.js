@@ -30,6 +30,7 @@
  * stderr dice por qué) · 3 escribió, pero la cadena posterior al Edit falló (el registro puede no haberlo visto).
  */
 
+try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
