@@ -157,7 +157,7 @@ the rule and does not comply carries `role_waiver: "<motivo>"` (reason), which `
 | `git-post-commit-global.sh` | warns | in English since before the rule |
 | `retro-pending.js` | warns | in English since before the rule |
 | `instinct-observe.sh` · `instinct-observe.py` | they measure | in English since before the rule |
-| `artifact-archive.js` · `engram-pre-commit.sh` · `harness-bootstrap-heal.sh` · `harness-maintain.sh` · `harness-startup.js` · `instinct-trigger.sh` · `rebuild-before-verify.js` · `telegram-zombie-sweep.sh` | none (`none`) | they do not stop, warn or measure: they copy, sync, repair or trigger something else |
+| `artifact-archive.js` · `engram-pre-commit.sh` · `harness-maintain.sh` · `harness-startup.js` · `instinct-trigger.sh` · `rebuild-before-verify.js` · `telegram-zombie-sweep.sh` | none (`none`) | they do not stop, warn or measure: they copy, sync, repair or trigger something else |
 | `codegraph-session-hook.sh` · `codegraph-session-hook.ps1` | none (`none`) | they came into `scripts/hooks/` with their name; they configure CodeGraph |
 
 ## The glossary

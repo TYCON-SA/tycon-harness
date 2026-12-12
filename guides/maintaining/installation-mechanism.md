@@ -294,9 +294,8 @@ Nadie hace nada. La línea de arranque vieja hace el `git pull` y llama al aplic
 y el agent-skills que ya están, copia el arranque fijo y **reemplaza la línea vieja por la nueva una sola vez** (con copia de
 seguridad de `settings.json`) — sólo si el `node` de la sesión alcanza el piso; si no, la vieja queda y avisa. Las formas
 conocidas de la línea viven en `scripts/tests/fixtures/startup-lines.json`; una forma que no reconoce no se toca (se avisa con
-la línea entera y el texto de la nueva). Desde la sesión siguiente arranca `bootstrap.js`. Los tres reparadores de antes se
-hacen a un lado cuando hay estado (`guides-heal.js` registra `delegated`; `harness-bootstrap-heal.sh` considera sana la línea
-nueva); se retiran cuando la copia fija, la salud y la retención lleven un nocturno verde.
+la línea entera y el texto de la nueva). Desde la sesión siguiente arranca `bootstrap.js`. Los reparadores de antes ya se
+borraron (T-666): con todas las máquinas en este mecanismo, no hacían nada.
 
 ## Lo que la instalación cambia, declarado
 

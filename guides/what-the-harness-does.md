@@ -294,7 +294,6 @@ Apenas arranca la sesión, y antes de que escribas nada:
 | **re-registra los controles nuevos**: lo que alguien agregó ayer, hoy ya está enchufado en tu máquina | `install-tycon-hooks.sh` |
 | actualiza las reglas que tienen que estar siempre cargadas (estilo de respuesta, comunicación) | `sync-claude-md-blocks.sh` |
 | iguala la versión de la memoria persistente — no "a la última": **a la misma que el equipo** | `check-engram-version.sh` |
-| repara la línea de arranque del propio arnés | `harness-bootstrap-heal.sh` |
 
 **Cómo se cuenta**: *"el arnés se propaga solo. Nadie instala nada."*
 

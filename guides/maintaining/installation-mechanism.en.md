@@ -284,8 +284,8 @@ Nobody does anything. The old startup line does the `git pull` and calls the app
 and the agent-skills that are already there, copies the fixed startup and **replaces the old line with the new one only once** (with a
 backup of `settings.json`) — only if the session's `node` reaches the floor; if not, the old one stays and it warns. The known forms
 of the line live in `scripts/tests/fixtures/startup-lines.json`; a form it does not recognize is not touched (it warns with
-the whole line and the text of the new one). From the next session `bootstrap.js` starts. The three earlier repairers
-step aside when there is state (`guides-heal.js` records `delegated`; `harness-bootstrap-heal.sh` considers the new line healthy); they are retired when the fixed copy, the health and the hold have had a green nightly.
+the whole line and the text of the new one). From the next session `bootstrap.js` starts. The earlier repairers were
+already deleted (T-666): with every machine on this mechanism, they did nothing.
 
 ## What the installation changes, declared
 

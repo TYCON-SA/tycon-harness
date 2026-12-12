@@ -428,7 +428,7 @@ observador_de_mentira() { cat > "$1/scripts/instincts/instinct-observer.js" <<'E
 require('fs').writeFileSync(require('path').join(__dirname, '..', '..', 'corrio.txt'), process.argv.slice(2).join(' '));
 EOF
 }
-disparar() { con_limite env -i HOME="$2" PATH="$LAB/bin:/usr/bin:/bin" TMPDIR="$LAB/tmp" TYCON_INSTINCT_OBSERVER=1 TYCON_NO_BOOTSTRAP_HEAL=1 bash "$1/scripts/hooks/instinct-trigger.sh" < /dev/null > /dev/null 2>&1; RC=$?; }
+disparar() { con_limite env -i HOME="$2" PATH="$LAB/bin:/usr/bin:/bin" TMPDIR="$LAB/tmp" TYCON_INSTINCT_OBSERVER=1 bash "$1/scripts/hooks/instinct-trigger.sh" < /dev/null > /dev/null 2>&1; RC=$?; }
 for forma in sin-buzon buzon; do
   if [ "$forma" = buzon ]; then A=$(arbol t14-buzon buzon); else A=$(arbol t14); fi
   casa "casa-t14-$forma"; observador_de_mentira "$A"; ANTES=$(primer_nivel "$A")

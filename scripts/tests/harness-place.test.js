@@ -301,7 +301,7 @@ test('T13 Recognizers_BothNamesAsSegments_LegacyOnlyDeclared', () => {
     const code = codeOnly(read(e.path));
     assert.ok(code.includes(PLACE.LEGACY_PLACE_NAME), `${e.path}: ya no nombra el viejo; sacalo de legacy_only`);
   }
-  for (const f of ['scripts/setup/harness/startup-line.js', 'scripts/hooks/harness-bootstrap-heal.sh']) {
+  for (const f of ['scripts/setup/harness/startup-line.js']) {
     assert.ok(!codeOnly(read(f)).includes(PLACE.PLACE_NAME), `${f}: reconoce lo viejo de las máquinas; no lleva el nombre nuevo`);
   }
   fs.rmSync(home, { recursive: true, force: true });

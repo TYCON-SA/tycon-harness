@@ -111,7 +111,7 @@ test('T94 WindowsSupport_ExcludedWithReasons_AgentMeasured — lo que queda afue
   assert.ok(!s.measured.some((m) => m.how === 'real-machine'), 'ninguna máquina real midió todavía: si aparece una, esta prueba y `recommended` se revisan juntas');
   // los controles que el instalador de Windows NO registra: cada uno, un hook con su motivo escrito (no una palabra suelta)
   const hooks = s.excluded.filter((e) => e.kind === 'hook');
-  for (const id of ['harness-bootstrap-heal.sh', 'pr-one-per-repo-guard.js', 'telegram-zombie-sweep.sh']) {
+  for (const id of ['pr-one-per-repo-guard.js', 'telegram-zombie-sweep.sh']) {
     const e = hooks.find((x) => x.id === id);
     assert.ok(e, `«${id}» queda afuera en Windows y no está en excluded`);
     assert.ok(e.reason.trim().length >= 40, `«${id}»: el motivo tiene que decir qué le falta en Windows, no «${e.reason}»`);

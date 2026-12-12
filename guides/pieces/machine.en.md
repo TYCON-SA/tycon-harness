@@ -316,18 +316,6 @@ _(claude-md-blocks/budget.json + scripts/ci/check-claude-md-blocks.js)_
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#claude-md-blocksbudgetjson)
 
-## scripts/hooks/harness-bootstrap-heal.sh
-
-**What it is:** It repairs the old startup line in `settings.json` that does the pulls but does not call the installer.
-
-**Why it exists:** That machine downloads all the new code and plugs nothing in, without any error. The fix cannot travel through the broken path, so it comes in through the already registered hooks that live in this repo. It repairs by appending, with a backup.
-
-**Who uses it:** The already registered hooks of machines with the old line. It is turned off with `TYCON_NO_BOOTSTRAP_HEAL=1`.
-
-**Where it is tested:** no suite of its own
-
-**Detail:** [see](../maintaining/pieces-in-detail.md#scriptshooksharness-bootstrap-healsh)
-
 ## tycon-pipeline/scripts/lib/guides-heal.js
 
 _(tycon-pipeline/scripts/lib/guides-heal.js (in agent-skills) + scripts/hooks/branch-guard-notice.js)_

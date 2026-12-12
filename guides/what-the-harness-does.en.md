@@ -295,7 +295,6 @@ As soon as the session starts, and before you write anything:
 | **re-registers the new controls**: what someone added yesterday is plugged into your machine today | `install-tycon-hooks.sh` |
 | updates the rules that must always be loaded (response style, communication) | `sync-claude-md-blocks.sh` |
 | matches the version of the persistent memory — not "to the latest": **to the same as the team** | `check-engram-version.sh` |
-| repairs the harness's own startup line | `harness-bootstrap-heal.sh` |
 
 **How it is told**: *"the harness spreads by itself. Nobody installs anything."*
 

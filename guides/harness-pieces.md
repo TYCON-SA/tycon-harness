@@ -248,7 +248,6 @@ En [pieces/machine.md](pieces/machine.md):
 - [scripts/hooks/wait-notice.js](pieces/machine.md#scriptshookswait-noticejs)
 - [scripts/hooks/prod-access-guard.js](pieces/machine.md#scriptshooksprod-access-guardjs) _(scripts/hooks/prod-access-guard.js + scripts/production/ + guides/production-with-permission.md)_
 - [claude-md-blocks/budget.json](pieces/machine.md#claude-md-blocksbudgetjson) _(claude-md-blocks/budget.json + scripts/ci/check-claude-md-blocks.js)_
-- [scripts/hooks/harness-bootstrap-heal.sh](pieces/machine.md#scriptshooksharness-bootstrap-healsh)
 - [tycon-pipeline/scripts/lib/guides-heal.js](pieces/machine.md#tycon-pipelinescriptslibguides-healjs) _(tycon-pipeline/scripts/lib/guides-heal.js (en agent-skills) + scripts/hooks/branch-guard-notice.js)_
 - [mods/harness-mods/](pieces/machine.md#modsharness-mods) _(mods/harness-mods/ + scripts/setup/harness/plugin-dirs.js)_
 - [claude-md-blocks/](pieces/machine.md#claude-md-blocks) _(claude-md-blocks/ + scripts/setup/sync-claude-md-blocks.sh / `scripts/setup/sync-claude-md-blocks.ps1`)_

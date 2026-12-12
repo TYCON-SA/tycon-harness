@@ -624,7 +624,7 @@ cat > "$H/scripts/instincts/instinct-observer.js" <<'EOF'
 require('fs').writeFileSync(require('path').join(__dirname, '..', '..', 'corrio.txt'), process.argv.slice(2).join(' '));
 console.log('LINEA-DEL-OBSERVADOR');
 EOF
-con_limite env -i HOME="$H/home" PATH="$LAB/bin:/usr/bin:/bin" TYCON_INSTINCT_OBSERVER=1 TYCON_NO_BOOTSTRAP_HEAL=1 \
+con_limite env -i HOME="$H/home" PATH="$LAB/bin:/usr/bin:/bin" TYCON_INSTINCT_OBSERVER=1 \
   bash "$H/scripts/hooks/instinct-trigger.sh" < /dev/null > /dev/null 2>&1; RC=$?
 sleep 1
 if [ "$RC" = 0 ] && [ ! -e "$H/corrio.txt" ] && [ ! -e "$H/inbox/instincts/observer.log" ] && [ ! -e "$H/instincts" ]; then

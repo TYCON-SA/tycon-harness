@@ -6,10 +6,6 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ${TCG}/scripts/hooks/harness-bootstrap-heal.sh"
-          },
-          {
-            "type": "command",
             "command": "bash ${TCG}/scripts/hooks/codegraph-session-hook.sh"
           },
           {
