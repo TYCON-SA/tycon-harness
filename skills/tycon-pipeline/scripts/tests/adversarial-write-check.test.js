@@ -113,7 +113,8 @@ test('T4 AdversarialWrite_Comprobar_EscribeElComprobado — el comando escribe e
   const { run, resultado, obj } = corrida(t);
   const entrada = path.join(run, 'del-pase.json');
   fs.writeFileSync(entrada, JSON.stringify(obj));
-  const c = spawnSync(process.execPath, [path.join(SCRIPTS, 'lib', 'adversarial-verdict.js'), 'comprobar', entrada, '--out', resultado], { cwd: run, encoding: 'utf8' });
+  // con una casa de prueba: `comprobar` anota en el estado cuándo escribió el resultado
+  const c = spawnSync(process.execPath, [path.join(SCRIPTS, 'lib', 'adversarial-verdict.js'), 'comprobar', entrada, '--out', resultado], { cwd: run, encoding: 'utf8', env: { ...process.env, HOME: run, USERPROFILE: run, TYCON_HOME: '' } });
   assert.strictEqual(c.status, 3, c.stderr);
   const escrito = JSON.parse(fs.readFileSync(resultado, 'utf8'));
   assert.strictEqual(escrito.medido, false);
