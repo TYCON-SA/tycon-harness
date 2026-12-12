@@ -2360,12 +2360,17 @@ const sinDistinguirMayusculas = (() => {
   return fs.existsSync(path.join(d, 'A'));
 })();
 
-test('Pase_HermanoAusenteQueLaHistoriaNoNombra_AvisaYSigue — un hermano declarado que no está clonado no frena el pase si la historia no lo nombra; si lo nombra, frena (T-837)', () => {
+test('Pase_HermanoAusenteQueLaHistoriaNoNombra_AvisaYSigue — un hermano declarado que no está clonado no frena el pase si la historia no lo nombra; si lo nombra, frena (T-837)', (t) => {
   // 🔴 rojo si: el congelado frena todo el pase por un repo hermano que no está en la máquina y que la historia no toca.
   const { front, priv, story } = conHermano();
   const ausente = path.join(path.dirname(front.repo), 'UtilesAusenteBackend');
   fs.writeFileSync(path.join(priv.repo, '.tycon', 'advisors.yaml'),
     `evidence:\n  companion_repos:\n    - ${path.relative(priv.repo, front.repo)}\n    - ${path.relative(priv.repo, ausente)}\n`);
+  // «no está en la máquina» se sabe mirando la raíz de repos: la de la prueba, vacía (sin ella, en una casa vacía no se
+  // puede mirar y el ausente frena, con razón)
+  const antes = process.env.TYCON_REPOS_ROOT;
+  process.env.TYCON_REPOS_ROOT = tmp('ft-raiz-vacia-');
+  t.after(() => { if (antes === undefined) delete process.env.TYCON_REPOS_ROOT; else process.env.TYCON_REPOS_ROOT = antes; });
   const r = ft().reposDelPase({ story, repo: priv.repo });
   assert.ok(!r.error, `un hermano ausente que la historia no nombra no frena: ${JSON.stringify(r)}`);
   assert.deepStrictEqual(r.repos, [priv.repo, front.repo]);

@@ -1139,9 +1139,12 @@ test('T5 8.229-Companion_ReposRootUnknown_StaysMissingAndSays @story-8.229 @ac-5
   const { hm } = labRaiz(['../tycon-harness']);
   const sinRaiz = parseEvidenceConfig(hm, { resolveReposRoot: () => ({ root: null, roots: [], fuente: 'sin-raiz', motivo: 'sin rutas.repos' }) });
   assert.deepEqual(sinRaiz.missing, ['../tycon-harness']);
+  // sin mirar no se sabe si falta o está en otro lado: no cuenta como ausente, y el pase lo frena (T-837)
+  assert.deepEqual(sinRaiz.absent, []);
   assert.ok(sinRaiz.warnings.some((w) => w.includes('no pude mirar la raíz de repos (sin rutas.repos)')), sinRaiz.warnings.join('\n'));
   const tira = parseEvidenceConfig(hm, { resolveReposRoot: () => { throw new Error('tycon.json roto'); } });
   assert.deepEqual(tira.missing, ['../tycon-harness']);
+  assert.deepEqual(tira.absent, []);
   assert.ok(tira.warnings.some((w) => w.includes('no pude mirar la raíz de repos (tycon.json roto)')), tira.warnings.join('\n'));
 });
 
