@@ -1201,7 +1201,7 @@ session's) or from their terminal (`marker.js resume-autonomy --terminal --for-s
 permit). The decision is taken by the stopped session itself with
 `marker.js resume-autonomy`: the message the coordinator sends it only wakes it up, and if the command exits 1 the
 session stays stopped. A "No" (`owner-reject`) is recorded and the session does not ask again on its own for that stop;
-only `resume-autonomy --ask-again` asks again. After a «No», the coordinator no longer resumes it by delegation: a person decides, with their click or terminal. While it is stopped, neither `set-autonomous true`, nor `set` with another
+only `resume-autonomy --ask-again` asks again. After a «No», the coordinator no longer resumes it by delegation: a person decides, with their click or terminal. The coordinator resumes the same story up to 2 times; the third waits for a person (a person's resumes do not count). While it is stopped, neither `set-autonomous true`, nor `set` with another
 story, nor closing it without a signature, nor clearing it from another session are ways out. The panic button
 (`STOP_AUTONOMY`) leaves no row: a person lifts it by hand.
 
