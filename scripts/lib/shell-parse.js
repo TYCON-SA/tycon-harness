@@ -1411,7 +1411,12 @@ const normOpcion = (o) => String(o).toLowerCase().replace(/_/g, '').replace(/^no
 // `zsh -o braceccl -c '…'`, `zsh --braceccl -c '…'`, `bash -O extglob -c '…'`: el texto de `-c` se lee con otras reglas.
 // Banderas de una letra que no tocan cómo se leen los nombres (`-c`, `-l`, `-e`, `-x`, `-f` —en zsh sin rc, en bash sin
 // comodines: menos nombres, nunca más—…) y opciones largas de arranque (`--login`, `--norc`…). Todo lo demás cuenta.
-const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh']);
+const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'ash', 'mksh', 'yash', 'tcsh', 'csh']);
+/** Los archivos que son la entrada del proceso: un shell que los corre como guion corre lo que le llega por la entrada. */
+const ARCHIVOS_DE_LA_ENTRADA = new Set(['/dev/stdin', '/dev/fd/0', '/proc/self/fd/0']);
+/** Los programas que corren otro programa que se les nombra y le pasan su entrada (`docker run -i img bash < x`). */
+const CORREN_OTRO_PROGRAMA = new Set(['docker', 'podman', 'nerdctl', 'kubectl', 'oc', 'lxc', 'incus', 'nsenter', 'chroot',
+  'unshare', 'firejail', 'flatpak-spawn', 'distrobox', 'toolbox', 'wsl']);
 const HARMLESS_FLAGS = /^[-+][bcefilnprsuvx]+$/;
 const HARMLESS_LONG_OPTIONS = new Set(['login', 'rc', 'rcs', 'globalrcs', 'profile', 'rcfile', 'initfile', 'verbose', 'editing', 'restricted',
   'debugger', 'help', 'version', 'interactive', 'posix', 'xtrace', 'errexit', 'unset', 'pipefail', 'clobber']);
@@ -2045,7 +2050,7 @@ const ENVOLTORIOS = new Map([
 ].map(([p, o]) => [p, new Set(o)]));
 // las palabras de control que el lector de comandos simples deja como programa
 const NO_SON_PROGRAMAS = new Set(['for', 'select', 'case', 'esac', 'fi', 'done', 'in', 'function', '{', '}', 'then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '[[', ']]']);
-const INTERPRETES = /^(?:python(?:\d+(?:\.\d+)*)?|pypy\d*|node|nodejs|bun|deno|perl|ruby|php|osascript|pwsh|powershell|tsx|ts-node|Rscript|lua|tclsh|awk|gawk)$/;
+const INTERPRETES = /^(?:python(?:\d+(?:\.\d+)*)?|pypy\d*|node|nodejs|bun|deno|perl|ruby|php|osascript|pwsh|powershell|tsx|ts-node|Rscript|lua|luajit|tclsh|awk|gawk|julia|raku|elixir)$/;
 // las opciones de un intérprete que llevan su valor aparte (`python3 -X dev`, `node -r x`); las de un lanzador, aparte
 // (`uv run --with pkg`): `-w` y `-p` de un lanzador no son los de perl o ruby
 const OPCIONES_CON_VALOR_DE_INTERPRETE = new Set(['-W', '-X', '-r', '--require', '--import', '--loader',
@@ -2500,18 +2505,20 @@ function clasificar(palabras0, crudas0, ctx) {
       const a = w[n];
       if (a === null) break;
       if (a === '--' || a === '-') { n++; break; }
-      if (/^[-+]o$/.test(a)) { if (w[n + 1] === 'noexec') soloRevisa = true; n++; continue; }
+      if (/^[-+][oO]$/.test(a)) { if (w[n + 1] === 'noexec') soloRevisa = true; n++; continue; }
       if (/^--(?:rcfile|init-file)$/.test(a)) { n++; continue; }
       if (/^--/.test(a)) continue;
       if (/^[-+][A-Za-z]+$/.test(a)) {
         if (a[0] === '-' && a.includes('c')) c = true;
         if (a[0] === '-' && a.includes('n')) soloRevisa = true;
-        if (/o/.test(a.slice(1))) { if (w[n + 1] === 'noexec') soloRevisa = true; n++; }
+        if (/[oO]/.test(a.slice(1))) { if (w[n + 1] === 'noexec') soloRevisa = true; n++; }
         continue;
       }
       break;
     }
     if (c) { if (n < w.length) textoDeArgumento(n, 'bash -c'); return null; }
+    // `bash /dev/stdin < x`: el guion es la entrada
+    if (n < w.length && ARCHIVOS_DE_LA_ENTRADA.has(w[n])) return soloRevisa ? null : { corrioLaEntrada: leeLaEntrada('entrada') };
     if (n < w.length && !w.slice(1, n).includes('-s')) {
       const archivos = crudas[n] ? archivosDeUnaSustitucion(crudas[n].raw, est, true) : null;
       if (archivos) correrLoQueLee(archivos, 'shell');
@@ -2555,6 +2562,12 @@ function clasificar(palabras0, crudas0, ctx) {
     else return { corrioLaEntrada: leeLaEntrada('su') };              // `su - <<E`: el shell del otro usuario lee la entrada
     return null;
   }
+  if (CORREN_OTRO_PROGRAMA.has(prog) && alEntrar && !(['docker', 'podman'].includes(prog) && w[1] === 'exec')) {
+    for (let k = w.length - 1; k > 0; k--) {
+      if (w[k] === null || !SHELLS.has(nombreDePrograma(w[k]))) continue;
+      return clasificar(w.slice(k), crudas.slice(k), { ...ctx, via: prog });
+    }
+  }
   if ((prog === 'docker' || prog === 'podman') && w[1] === 'exec') {
     // `docker exec -i c sh <<E`: el comando corre en el contenedor, con la misma entrada
     const p = primerArgumento(w, 2, new Set(['-u', '-e', '-w', '--user', '--env', '--env-file']));
@@ -2566,7 +2579,9 @@ function clasificar(palabras0, crudas0, ctx) {
     const host = primerArgumento(w, 1, conValor);
     const remoto = host ? w.slice(host.n + 1) : [];
     // sin comando, o con un shell solo (`ssh h bash`, `ssh h 'bash -s'`), el shell de allá lee la entrada
-    if (host && (!remoto.length || (remoto.length === 1 && remoto[0] !== null && /^(?:ba|z|da|k)?sh(?:\s+-s)?$/.test(remoto[0])))) {
+    // sin comando, o con un shell solo que lee la entrada (`ssh h bash`, `ssh h bash -s`, `ssh h 'sudo sh -s'`)
+    const shellRemoto = remoto.every((x) => x !== null) ? /^(?:(?:sudo|exec|env) )?(?:ba|z|da|k|a|mk|tc|c)?sh(?: (-[A-Za-z]+))?$/.exec(remoto.join(' ').trim().replace(/\s+/g, ' ')) : null;
+    if (host && (!remoto.length || (shellRemoto && (!shellRemoto[1] || shellRemoto[1].includes('s'))))) {
       return { corrioLaEntrada: enOtroShell(est, () => leeLaEntrada('ssh'), null) };
     }
     if (host && remoto.length) {
@@ -2892,7 +2907,15 @@ function cruzarLoEscrito(est) {
     }
     try { return new RegExp(`^${re}$`).test(String(ruta).toLowerCase()); } catch { return true; }
   };
+  // `x{a,b}.sh` deja su patrón como las palabras que salen, separadas por un espacio: cada una es un archivo
+  const alternativas = (x) => String(x.patron).split(' ').filter(Boolean)
+    .map((p) => ({ ruta: p.startsWith('/') ? p : null, nombre: p, patron: comodin(p) ? p : null }));
+  const nombreIlegible = (x) => !x.ruta && !x.patron && (!x.nombre || /[$`]/.test(String(x.nombre)));
   const mismo = (a, b) => {
+    if (!a.ruta && a.patron && /\s/.test(a.patron)) return alternativas(a).some((x) => mismo(x, b));
+    if (!b.ruta && b.patron && /\s/.test(b.patron)) return alternativas(b).some((x) => mismo(a, x));
+    // un destino que no se sabe (`> "$F"`) y un comodín corrido (`bash /tmp/*.sh`): el comodín puede alcanzarlo
+    if ((nombreIlegible(a) && b.ruta && comodin(b.ruta)) || (nombreIlegible(b) && a.ruta && comodin(a.ruta))) return true;
     if (a.ruta && b.ruta) {
       if (comodin(b.ruta) !== comodin(a.ruta)) return comodin(b.ruta) ? calza(b.ruta, a.ruta, false) : calza(a.ruta, b.ruta, false);
       return igual(a.ruta, b.ruta);
@@ -2902,6 +2925,11 @@ function cruzarLoEscrito(est) {
     if (b.patron && a.ruta) return calza(b.patron, a.ruta, true);
     if (a.patron && b.ruta) return calza(a.patron, b.ruta, true);
     const na = base(a); const nb = base(b);
+    // un patrón (`$D/x.sh`) contra un nombre cuya carpeta no se sabe (`x.sh` tras un `cd $D`): por el último tramo,
+    // si ese tramo dice algo (un `*` solo, de una variable entera, no empareja con un nombre legible)
+    const ultimo = (p) => String(p).replace(/^.*\//, '');
+    if (b.patron && !a.ruta && !a.patron && na && /[^*?]/.test(ultimo(b.patron))) return calza(ultimo(b.patron), na, false);
+    if (a.patron && !b.ruta && !b.patron && nb && /[^*?]/.test(ultimo(a.patron))) return calza(ultimo(a.patron), nb, false);
     return !!(na && nb && igual(na, nb) && !a.patron && !b.patron);
   };
   const out = [];
@@ -2931,7 +2959,7 @@ function cruzarLoEscrito(est) {
       }
       // lo corrido que no se sabe cuál archivo es (`bash "$F"`) puede ser cualquiera de lo escrito antes: va con
       // `dudoso`, y cada freno decide qué hace con la duda
-      if (!ev.c.ruta && !ev.c.patron) {
+      if (!ev.c.ruta && !ev.c.patron && (!ev.c.nombre || /[$`]/.test(String(ev.c.nombre)))) {
         for (const x of escritos) {
           if (vistas.has(x.escritura)) continue;
           vistas.add(x.escritura);

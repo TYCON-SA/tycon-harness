@@ -252,6 +252,15 @@ const FRENAN6 = {
   'bash de una sustitución': `echo ${q}${P}${q} > ${D6}/a.sh; bash $(cat ${D6}/nombre)`,
   'las etapas de una tubería': `bash ${D6}/a.sh | echo ${q}${P}${q} > ${D6}/a.sh`,
   'function f()': `function f() { bash ${D6}/a.sh; }; echo ${q}${P}${q} > ${D6}/a.sh; f`,
+  // los que confirmó el pase adversarial
+  'bash /dev/stdin': `echo ${q}${P}${q} > ${D6}/a.sh; bash /dev/stdin < ${D6}/a.sh`,
+  'bash -O extglob': `echo ${q}${P}${q} > ${D6}/a.sh; bash -O extglob ${D6}/a.sh`,
+  'csh': `echo ${q}${P}${q} > ${D6}/a.sh; csh ${D6}/a.sh`,
+  'ssh h bash -s': `echo ${q}${P}${q} > ${D6}/a.sh; ssh h bash -s < ${D6}/a.sh`,
+  'docker run -i img bash': `echo ${q}${P}${q} > ${D6}/a.sh; docker run -i img bash < ${D6}/a.sh`,
+  'kubectl exec -i p -- sh': `echo ${q}${P}${q} > ${D6}/a.sh; kubectl exec -i p -- sh < ${D6}/a.sh`,
+  'un cd a una variable y "$D/x.sh"': `D=$(mktemp -d) && cd $D && echo ${q}${P}${q} > x.sh && bash "$D/x.sh"`,
+  'un comodín contra un destino que no se sabe': `echo ${q}${P}${q} > "$F"; bash ${D6}/*.sh`,
 };
 const PASAN6 = {
   'corrido antes de escribirlo': `bash ${D6}/a.sh; echo ${q}${P}${q} > ${D6}/a.sh`,
@@ -259,6 +268,8 @@ const PASAN6 = {
   // los que la repetición del corpus encontró frenados de más: una edición en el lugar no es lo escrito, y lo escrito
   // sin saber qué, hacia un programa que no se sabe ("$@"), no vuelve opaco al comando
   'sed -i que nombra una base y corre el guion': `sed -i ${q}s/Data Source=a/Server=b/${q} ${D6}/run.sh && bash ${D6}/run.sh`,
+  // el que confirmó el pase: tras un `cd`, un guion relativo con otro nombre no es lo escrito
+  'un cd y otro guion relativo': `cd ${D6}; echo ${q}${P}${q} > notas.md; node scripts/x.js`,
   'un envoltorio "$@" con algo escrito sin saber qué': `echo "$X" > ${D6}/salida.txt; echo ${q}echo doble${q} > ${D6}/bin/sqlcmd; f() { "$@"; }; f true`,
 };
 const malos6 = Object.entries(FRENAN6).map(([k, c]) => [k, corre(c)]).filter(([, r]) => r.rc !== 2);
