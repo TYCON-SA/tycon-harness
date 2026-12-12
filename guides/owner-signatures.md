@@ -376,7 +376,10 @@ Lo que tiene que cumplir esa aprobación:
   cambia en el comportamiento del control (qué deja de frenar, qué empieza a frenar), por qué y el riesgo concreto de ese
   cambio. Lo escribe la sesión que hizo el cambio, en sus commits, con tres renglones: `Cambia-control: …`,
   `Por-que: …` y `Riesgo: …`. El freno los lee de los mismos commits que firma, y su texto entra en el código del sello:
-  si la explicación cambia, tu click ya no vale. Si el cambio no explica nada, el cuadro lo dice («el cambio no explica
+  si la explicación cambia, tu click ya no vale. La firma con la lista de archivos y sin base (la que pide el banco de
+  la base) los lee de los commits de la rama, desde donde salió de main, sin los que trajo al mezclar main. Y antes de
+  darte el cuadro, el freno compara esa lista con la punta del pedido: si no coinciden, no hay cuadro, y la sesión pide
+  el comando de nuevo (T-976). Antes, el guion la negaba recién después de tu click. Si el cambio no explica nada, el cuadro lo dice («el cambio no explica
   qué hace, por qué ni su riesgo») en vez de rellenar; si falta uno de los tres, dice «el cambio no lo dice». El cuadro
   muestra el estado final: de cada renglón, lo que dice el commit más nuevo que lo declara, en un renglón corto, sin
   nombres de archivo ni códigos de regla. Por eso la sesión reescribe la explicación ENTERA en cada vuelta (lo que el

@@ -143,9 +143,14 @@ function criterioDelPase(args) {
   // anti-full-suite — y la primera corrida NORMAL ES la medición del cap). El switch queda
   // MECÁNICO acá (mismo patrón que TYCON_NO_DEEP_REVIEW), no en prosa que nadie lee:
   // export TYCON_5B_EARLY=0 → lanzamiento clásico en su paso; sin la env → temprano al cerrar «Correr las pruebas».
+  // Cuántos cazadores vivos a la vez en la fase 1 del pase: la máquina lo dice con TYCON_HUNTERS_WINDOW (de 1 a 6; de
+  // fábrica 4). Va a los args del pase como `hunters_window`, porque la herramienta Workflow no le pasa el entorno.
+  const ventanaCaza = require('./review-policy.js').huntersWindow(process.env.TYCON_HUNTERS_WINDOW);
   const extras = {
     model_reason: modelReason,
     early_launch: process.env.TYCON_5B_EARLY !== '0',
+    hunters_window: ventanaCaza.value,
+    ...(ventanaCaza.problem ? { hunters_window_problem: ventanaCaza.problem } : {}),
     ...delModo,
   };
   // los avisos del techo los dice la línea de comandos (una vez por corrida): se dejan a mano, sin tocar la salida
@@ -524,6 +529,7 @@ function cmdDeepReviewGate(cmd, args) {
   if (textoDelPedido) process.stderr.write(textoDelPedido);
   if (conModelos.orgDeepReviewProblem) process.stderr.write(`deep-review-gate: ${conModelos.orgDeepReviewProblem}\n`);
   for (const p of conModelos.reviewConfigProblems || []) process.stderr.write(`deep-review-gate: ${p.path}: ${p.message}\n`);
+  if (result && result.hunters_window_problem) process.stderr.write(`deep-review-gate: ${result.hunters_window_problem}\n`);
   if (result && result.decision === 'ask' && result.question) process.stderr.write(`deep-review-gate: ${result.question}\n`);
   if (result) decirModelos(result, conModelos.orgModels, estadoPipeline.avisosDelPorton);
   // con modo de trabajo y el pase decidido, lo que se le da al flujo queda en la carpeta de la ejecución
