@@ -4132,6 +4132,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1004: con una versión nueva del arnés, el gancho de arranque se va cuando la actualización aparte empieza lo largo (bajar y aplicar), en vez de esperar 20 s; un arranque corto y un error temprano siguen saliendo con su código.",
+      "raiz": "arnes",
+      "ruta": "tests/startup-detach-long.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-714: el gancho único de los avisos de arranque corre cada aviso en un hilo, entrega lo que terminó al arrancar y el resto con el próximo mensaje, dice lo que falla o vence y no queda colgado; el aplicador y el despliegue de Codex lo ponen con TYCON_STARTUP_DISPATCH=1 y apagado vuelven exactamente a como estaba.",
       "raiz": "arnes",
       "ruta": "tests/startup-notices.test.js",

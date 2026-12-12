@@ -1147,6 +1147,9 @@ SH
   [ -d "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock" ] && ok "T39L cortada a mitad, quedó el candado del muerto (el caso de la máquina trabada)" || mal "T39L el corte no dejó el candado: la prueba no reproduce el caso"
   rm -f "$LENTO"
   PATH="$BASE/t39l/bin:$PATH" TYCON_STARTUP_DETACH= TYCON_STARTUP_WAIT_MS=60000 harness startup > "$BASE/t39l/s2.out" 2>&1; RC=$?
+  # con la versión nueva el hook se va al empezar lo largo (T-1004): la actualización termina aparte, se la espera
+  for _ in $(seq 1 240); do [ "$(head_de "$LAB_TREE")" = "$NUEVO" ] && [ ! -d "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock" ] && break; sleep 0.5; done
+  grep -q "sigue aparte del hook" "$BASE/t39l/s2.out" "$(LOG)" && [ "$(grep -c "sigue aparte del hook" "$(LOG)")" -ge 2 ] && ok "T39L con la versión nueva el hook no esperó los 60 s: se fue al empezar lo largo" || mal "T39L el hook esperó a la actualización: $(tail -4 "$(LOG)")"
   [ "$RC" = 0 ] && [ "$(head_de "$LAB_TREE")" = "$NUEVO" ] && ok "T39L el arranque siguiente actualiza enseguida (no espera los 10 minutos)" || mal "T39L no actualizó: rc $RC, $(head_de "$LAB_TREE") vs $NUEVO: $(tail -4 "$(LOG)")"
   grep -q "era del pid $HIJO, que ya no existe" "$(LOG)" && ok "T39L el registro dice que pisó el candado del pid $HIJO" || mal "T39L el registro no dice qué candado pisó: $(tail -4 "$(LOG)")"
   [ ! -d "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock" ] && ok "T39L y lo soltó al terminar" || mal "T39L quedó el candado"

@@ -11,7 +11,8 @@
 // Windows) y espera hasta `waitMs` a que termine:
 //   · si termina a tiempo, devuelve su código y sus líneas — así un error temprano (una versión rota) sigue saliendo ≠ 0 y
 //     la línea de arranque cae al respaldo en shell;
-//   · si no, vuelve con `detached: true` y código 0: el hook termina y la actualización sigue sola, con su candado y su
+//   · si el hijo avisa que empezó lo largo (`markLong`: bajar y aplicar una versión nueva, casi un minuto), o si no
+//     termina a tiempo, vuelve con `detached: true` y código 0: el hook termina y la actualización sigue sola, con su candado y su
 //     registro (startup.log). Si después la cortan igual, el candado queda con un PID muerto y el arranque siguiente lo
 //     pisa en el acto (lock.js).
 // El hijo anota su resultado en `resultFile` (escritura atómica) con `writeResult`, o al salir por cualquier motivo con el
@@ -37,6 +38,7 @@ const WORKER_VAR = 'TYCON_STARTUP_WORKER';       // marca al que trabaja detrás
 const SHIM_VAR = 'TYCON_STARTUP_SHIM';
 const GONE_SUFFIX = '.gone';                     // el hook ya se fue: nadie lo va a leer
 const STARTED_SUFFIX = '.started';               // el hijo arrancó (lo primero que hace)
+const LONG_SUFFIX = '.long';                     // el hijo empezó lo largo (bajar y aplicar una versión nueva)
 
 function sleep(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 function readResult(file) {
@@ -48,7 +50,7 @@ function readResult(file) {
  *   llamador corre en el lugar, como antes).
  */
 function runDetached({ script, args = [], env = process.env, resultFile, waitMs = 20000, pollMs = 100, startWaitMs = 10000 }) {
-  try { for (const s of ['', GONE_SUFFIX, STARTED_SUFFIX]) fs.rmSync(resultFile + s, { force: true }); } catch (_) { /* nada */ }
+  try { for (const s of ['', GONE_SUFFIX, STARTED_SUFFIX, LONG_SUFFIX]) fs.rmSync(resultFile + s, { force: true }); } catch (_) { /* nada */ }
   let child;
   try {
     child = spawn(process.execPath, [script, ...args], {
@@ -64,7 +66,7 @@ function runDetached({ script, args = [], env = process.env, resultFile, waitMs 
   for (;;) {
     const r = readResult(resultFile);
     if (r) {
-      try { fs.rmSync(resultFile, { force: true }); fs.rmSync(resultFile + STARTED_SUFFIX, { force: true }); } catch (_) { /* nada */ }
+      try { for (const s of ['', STARTED_SUFFIX, LONG_SUFFIX]) fs.rmSync(resultFile + s, { force: true }); } catch (_) { /* nada */ }
       return { detached: false, code: r.code, lines: Array.isArray(r.lines) ? r.lines.map(String) : [], pid: child.pid };
     }
     // sin la marca de arranque a los pocos segundos, el hijo no arrancó (el programa no está, Node no lo carga): no es
@@ -75,10 +77,13 @@ function runDetached({ script, args = [], env = process.env, resultFile, waitMs 
       try { fs.writeFileSync(resultFile + GONE_SUFFIX, `${child.pid}\n`); } catch (_) { /* nada */ }
       return { detached: false, notStarted: true, code: 1, lines: [`la actualización aparte no arrancó en ${startWaitMs / 1000} s (pid ${child.pid}, ${script})`], pid: child.pid };
     }
+    // empezó lo largo: una versión nueva tarda casi un minuto en bajar, aplicarse y pasar la salud, y esperar no sirve
+    if (fs.existsSync(resultFile + LONG_SUFFIX)) break;
     if (Date.now() >= deadline) break;
     sleep(Math.min(pollMs, Math.max(1, deadline - Date.now())));
   }
   try { fs.writeFileSync(resultFile + GONE_SUFFIX, `${child.pid}\n`); } catch (_) { /* el hijo deja su resultado y queda */ }
+  try { fs.rmSync(resultFile + LONG_SUFFIX, { force: true }); } catch (_) { /* nada */ }
   return { detached: true, code: 0, lines: [], pid: child.pid };
 }
 
@@ -110,6 +115,15 @@ function adoptDetachedRun() {
   return true;
 }
 function isDetachedRun() { return adopted; }
+/**
+ * En el hijo, al empezar lo largo (bajar y aplicar una versión nueva): el hook deja de esperar y la actualización sigue
+ * sola. Lo de antes (que el programa arranque, que la versión que corre no esté rota) ya lo vio el hook. Fuera de la
+ * corrida desprendida no hace nada.
+ */
+function markLong() {
+  if (!resultFile || written) return;
+  try { fs.writeFileSync(resultFile + LONG_SUFFIX, `${process.pid}\n`); } catch (_) { /* el hook espera hasta su tope, como antes */ }
+}
 /** Si la corrida desprendida pasa por el relevo: en Windows siempre (salvo SHIM=0); en los demás, sólo con SHIM=1. */
 function wantsShim(env = process.env) { return env[SHIM_VAR] === '1' || (env[SHIM_VAR] !== '0' && process.platform === 'win32'); }
 /** El hijo anota su resultado (una vez). Si el hook ya se fue, no deja nada. */
@@ -118,7 +132,7 @@ function writeResult(code, lines = []) {
   if (!file || written) return;
   written = true;
   try {
-    if (fs.existsSync(file + GONE_SUFFIX)) { for (const s of [GONE_SUFFIX, STARTED_SUFFIX]) fs.rmSync(file + s, { force: true }); return; }
+    if (fs.existsSync(file + GONE_SUFFIX)) { for (const s of [GONE_SUFFIX, STARTED_SUFFIX, LONG_SUFFIX]) fs.rmSync(file + s, { force: true }); return; }
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify({ code, lines }));
     fs.renameSync(tmp, file);
@@ -128,11 +142,11 @@ function writeResult(code, lines = []) {
 /** Barre los resultados que nadie leyó (de hooks que se fueron) con más de una hora. */
 function sweep(dir, now = Date.now()) {
   let names = [];
-  try { names = fs.readdirSync(dir).filter((n) => /^startup-result\.\d+\.json(?:\.gone|\.started|\.\d+\.tmp)?$/.test(n)); } catch (_) { return; }
+  try { names = fs.readdirSync(dir).filter((n) => /^startup-result\.\d+\.json(?:\.gone|\.started|\.long|\.\d+\.tmp)?$/.test(n)); } catch (_) { return; }
   for (const n of names) {
     const p = path.join(dir, n);
     try { if (now - fs.statSync(p).mtimeMs > 60 * 60 * 1000) fs.rmSync(p, { force: true }); } catch (_) { /* nada */ }
   }
 }
 
-module.exports = { DETACHED_VAR, RESULT_VAR, WORKER_VAR, SHIM_VAR, runDetached, adoptDetachedRun, isDetachedRun, wantsShim, writeResult, sweep };
+module.exports = { DETACHED_VAR, RESULT_VAR, WORKER_VAR, SHIM_VAR, runDetached, adoptDetachedRun, isDetachedRun, markLong, wantsShim, writeResult, sweep };
