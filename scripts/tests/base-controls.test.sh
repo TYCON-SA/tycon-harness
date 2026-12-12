@@ -2779,6 +2779,16 @@ printf '%s\n' '// otro' 'process.exit(0);' > "${R}/scripts/hooks/toy-hook.js"; c
 bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t948b.out" 2>&1
 has "T-948 sin archivos de control: no hay nada que firmar de control" "${T}/t948b.out" "no hay nada que firmar"
 has "T-948 …pero el banco puede pedir la suya" "${T}/t948b.out" "la firma del banco (todos los archivos del pedido"
+# la constancia de ese comando firmada por la coordinadora no cuenta (el banco pide la del dueño); la del dueño, sí
+ENTRADAS948="$(node -e 'const m=/--entries (.+)$/.exec(require("fs").readFileSync(process.argv[1],"utf8").split("\n").find((l)=>l.startsWith("la firma del banco"))||"");console.log(m?m[1].replace(/^'"'"'|'"'"'$/g,""):"[]")' "${T}/t948b.out")"
+mkdir -p "${R}/.tycon"
+node -e 'const [e,h]=process.argv.slice(1);console.log(JSON.stringify({hash:h,rules:JSON.parse(e),at:"2026-10-17",by:"coordinadora"}))' "${ENTRADAS948}" "$(hash_de "${ENTRADAS948}")" > "${R}/.tycon/control-changes.jsonl"
+commit "${R}" "constancia de la coordinadora"
+bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t948d.out" 2>&1
+has "T-948 la constancia de la coordinadora no cubre al banco" "${T}/t948d.out" "la firma del banco (todos los archivos del pedido"
+firma "${ENTRADAS948}" > "${R}/.tycon/control-changes.jsonl"; commit "${R}" "constancia del dueño"
+bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t948e.out" 2>&1
+has "T-948 con la del dueño, el banco no pide otra" "${T}/t948e.out" "el dueño ya firmó todo lo que cambia el pedido"
 # un pedido que no toca ningún gancho del banco: sin aviso
 R="${T}/t948c"; banco_base "${R}"; pr "${R}"
 printf '%s\n' '{ "mode": "block", "allow": [] }' > "${R}/scripts/ci/toy-rules.json"; commit "${R}"

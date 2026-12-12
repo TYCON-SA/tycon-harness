@@ -1565,7 +1565,9 @@ function avisoDelBanco(a) {
   const { ganchos, problemas } = ganchosDelBanco(a.root, a.base);
   if (problemas.length) console.log(`ℹ️ base-controls: no pude leer ${problemas.length === 1 ? 'un caso' : `${problemas.length} casos`} del banco de la base (${problemas.slice(0, 3).map(safe).join(', ')}): sus ganchos no entran en el aviso del banco`);
   if (!ganchos.size) return;
-  const files = approvalFiles(a.inv);
+  // dónde lee las constancias el banco: las del inventario de la base, o su carpeta de siempre si no declara ninguna
+  const declaradas = approvalFiles(a.inv);
+  const files = declaradas.length ? declaradas : ['.github/control-changes/'];
   const esConstancia = (p) => files.some((f) => (isApprovalDir(f) ? p.startsWith(f) && /^[^/]+\.json$/.test(p.slice(f.length)) : p === f));
   const cambia = [...new Set(git(a.root, ['diff', '--name-only', '--no-renames', '-z', `${a.base}...${rev}`]).stdout.split('\0').filter(Boolean))]
     .filter((p) => !esConstancia(p)).sort();
@@ -1573,12 +1575,12 @@ function avisoDelBanco(a) {
   if (!tocados.length) return;
   const entries = cambia.map((p) => ({ path: p, blob: blobOf(a.root, rev, p) || 'borrado' }));
   const hash = hashOf(entries);
-  const yaEsta = files.some((f) => readApprovals(a.root, rev, [f]).some((x) => x.via === undefined && x.hash === hash && Array.isArray(x.rules) && hashOf(x.rules) === hash));
+  const yaEsta = files.some((f) => readApprovals(a.root, rev, [f]).some((x) => x.via === undefined && x.clase === undefined && x.by === 'dueño' && x.hash === hash && Array.isArray(x.rules) && hashOf(x.rules) === hash));
   const nombres = `${tocados.slice(0, 3).map(safe).join(', ')}${tocados.length > 3 ? ` y ${tocados.length - 3} más` : ''}`;
   if (yaEsta) { console.log(`base-controls: el pedido toca un gancho con casos en el banco de la base (${nombres}), y el dueño ya firmó todo lo que cambia el pedido: el banco no pide otra firma por eso`); return; }
   console.log(`⚠️ base-controls: el pedido toca un gancho con casos en el banco de la base (${nombres}): el banco puede pedir una firma sobre todos los archivos del pedido (${entries.length}), además de la de los archivos de control. Si la CI la pide («banco de la base»), es ésta, y se puede pedir junto con la otra`);
   if (entries.some((e) => /::|##|[\x00-\x1f\x7f]/.test(e.path))) { console.log(`base-controls: una ruta del pedido no se puede mostrar tal cual en un comando: la firma del banco se arma a mano con ${entries.length} archivo(s) (${hash})`); return; }
-  const out = files.find(isApprovalDir) || files[0] || a.approvalsOut;
+  const out = files.find(isApprovalDir) || files[0];
   console.log(`la firma del banco (todos los archivos del pedido, huella ${hash.slice(0, 12)}): ${signCommand(a.root, entries, out, a.baseArg, { guion: guionParaFirmar() })}`);
 }
 
