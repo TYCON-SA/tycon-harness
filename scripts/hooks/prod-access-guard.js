@@ -2972,6 +2972,8 @@ function escrituraProtegida(cmd, payload) {
   const RAICES_TEMPORALES = ['/tmp/', '/private/tmp/', '/var/folders/', '/private/var/folders/'];
   const casas = [home, (() => { try { return fs.realpathSync(home); } catch { return null; } })()].filter(Boolean);
   const enCasaDePrueba = (p, cwd) => {
+    // `a/../b` se normaliza como texto antes de mirar, y con un enlace en `a` el shell escribe en otro lado
+    if (/(^|\/)\.\.(\/|$)/.test(String(p))) return false;
     const i = partir(conHome(p), cwd);
     if (!i.ruta.startsWith('/') || !sp.patternIsLiteral(i.dir) || !sp.patternIsLiteral(i.base)) return false;
     const ruta = sp.patternToLiteral(i.ruta);
@@ -2983,21 +2985,28 @@ function escrituraProtegida(cmd, payload) {
     const k = comps.findIndex((c) => CARPETAS_PROTEGIDAS.includes(c.toLowerCase()));
     if (k <= 1) return false;
     const duenia = comps.slice(0, k).join('/');
+    // la carpeta dueña ya existe y no es un enlace: una que el mismo comando crea podría ser un enlace a un repo
+    try { const st = fs.lstatSync(duenia); if (!st.isDirectory() || st.isSymbolicLink()) return false; } catch { return false; }
     try { fs.lstatSync(path.join(duenia, '.git')); return false; } catch (e) { return e && e.code === 'ENOENT'; }
   };
   /**
    * ¿El nombre cae dentro del laboratorio de un cazador del pase (`hunter-lab.js new`)? Ahí arma su repo de prueba con
    * un catálogo de juguete en `<carpeta temporal>/tycon-lab.<id>/repo/`. Su `repo/` tiene `.git`, así que la regla de la
    * casa de prueba no lo cubre. Cuenta sólo una ruta escrita entera (sin comodines ni variables) dentro de una carpeta
-   * `tycon-lab.<id>` hija directa de la carpeta temporal del sistema, que es una carpeta propia (no un enlace) con la
-   * marca del laboratorio, sin enlaces en el camino hasta el nombre y con un `repo/` sin remotos. Fuera de esa carpeta,
-   * el catálogo sigue frenado.
+   * `tycon-lab.<id>` hija directa de la carpeta de los laboratorios (`/tmp` donde existe, si no la temporal del sistema,
+   * como `hunter-lab.js raizDeLaboratorios`), que es una carpeta propia (no un enlace) con la marca del laboratorio, sin
+   * `..` en lo escrito, con todas las carpetas del camino ya hechas y sin enlaces, y con un `repo/` sin remotos. Fuera de
+   * esa carpeta, el catálogo sigue frenado. Lo que no cubre: un enlace que el mismo comando pone en lugar de una carpeta
+   * del camino después de que el freno la miró.
    */
   const MARCA_DEL_LABORATORIO = '.tycon-lab.json';
   const NOMBRE_DEL_LABORATORIO = /^tycon-lab\.[A-Za-z0-9_-]+$/;
-  const raicesDeLaboratorios = [...new Set([os.tmpdir(), (() => { try { return fs.realpathSync(os.tmpdir()); } catch { return null; } })()]
+  const realOnada = (r) => { try { return fs.realpathSync(r); } catch { return null; } };
+  const raicesDeLaboratorios = [...new Set([os.tmpdir(), realOnada(os.tmpdir()), ...(process.platform !== 'win32' ? ['/tmp', realOnada('/tmp')] : [])]
     .filter(Boolean).map((r) => sp.sinBarrasFinales(r.replace(/\\/g, '/'))))];
   const enLaboratorioDelPase = (p, cwd) => {
+    // `a/../b` se normaliza como texto antes de mirar, y con un enlace en `a` el shell escribe en otro lado
+    if (/(^|\/)\.\.(\/|$)/.test(String(p))) return false;
     const i = partir(conHome(p), cwd);
     if (!i.ruta.startsWith('/') || !sp.patternIsLiteral(i.dir) || !sp.patternIsLiteral(i.base)) return false;
     const ruta = sp.patternToLiteral(i.ruta);
@@ -3014,11 +3023,16 @@ function escrituraProtegida(cmd, payload) {
       if (!fs.lstatSync(path.join(lab, MARCA_DEL_LABORATORIO)).isFile()) return false;
       if (JSON.parse(fs.readFileSync(path.join(lab, MARCA_DEL_LABORATORIO), 'utf8')).lab !== resto[0]) return false;
     } catch { return false; }
-    // ningún enlace en el camino: lo que existe, desde el laboratorio hasta el nombre, es una carpeta o un archivo
+    // ningún enlace en el camino: cada carpeta, desde el laboratorio hasta la del nombre, ya existe y es una carpeta (una
+    // que el mismo comando crearía podría ser un enlace); el nombre, si existe, es un archivo
     let camino = lab;
-    for (const c of resto.slice(1)) {
+    for (const [k, c] of resto.slice(1).entries()) {
       camino = `${camino}/${c}`;
-      try { if (fs.lstatSync(camino).isSymbolicLink()) return false; } catch (e) { if (e && e.code === 'ENOENT') break; return false; }
+      const ultimo = k === resto.length - 2;
+      try {
+        const st = fs.lstatSync(camino);
+        if (st.isSymbolicLink() || (ultimo ? st.isDirectory() : !st.isDirectory())) return false;
+      } catch (e) { if (!(ultimo && e && e.code === 'ENOENT')) return false; }
     }
     // el repo del laboratorio no tiene remotos (hunter-lab.js rechaza uno con remoto): un repo de verdad no pasa por acá
     try {

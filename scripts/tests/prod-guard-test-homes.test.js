@@ -87,8 +87,8 @@ test('ProgramaQueLee_ElIndice_NoEsEscritura — python o node que sólo leen; lo
 
 // El laboratorio de un cazador del pase (hunter-lab.js new): `<carpeta temporal>/tycon-lab.<id>/` con su marca y un
 // `repo/` con `.git` y sin remotos. Ahí el cazador arma su catálogo de juguete.
-function laboratorio(t, { marca = true, remoto = false, id = `t882${process.pid}${Math.random().toString(36).slice(2, 8)}` } = {}) {
-  const dir = path.join(fs.realpathSync(os.tmpdir()), `tycon-lab.${id}`);
+function laboratorio(t, { marca = true, remoto = false, raiz = os.tmpdir(), id = `t882${process.pid}${Math.random().toString(36).slice(2, 8)}` } = {}) {
+  const dir = path.join(fs.realpathSync(raiz), `tycon-lab.${id}`);
   fs.mkdirSync(path.join(dir, 'repo', T), { recursive: true });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   spawnSync('git', ['init', '-q', path.join(dir, 'repo')], { encoding: 'utf8', windowsHide: true });
@@ -110,6 +110,14 @@ test('LaboratorioDelPase_CatalogoDeJuguete_NoEsProduccion @fix-T-882', (t) => {
   ]) {
     const r = decide(m, cmd);
     assert.ok(!r.frena, `pasa: ${cmd}\n${r.err.split('\n').slice(0, 3).join('\n')}`);
+  }
+  // donde los arma hunter-lab.js en Mac y Linux: `/tmp`, escrito así o por su ruta real
+  if (process.platform !== 'win32' && fs.existsSync('/tmp')) {
+    const enTmp = laboratorio(t, { raiz: '/tmp' });
+    const corto = path.join('/tmp', path.basename(enTmp), 'repo', T, CAT);
+    for (const cmd of [`printf '{}' > ${corto}`, `printf '{}' > ${path.join(enTmp, 'repo', T, CAT)}`]) {
+      assert.ok(!decide(m, cmd).frena, `pasa: ${cmd}`);
+    }
   }
   // un programa que lo escribe frena, como en una casa de prueba: su texto no es una ruta, y el freno no lo lee como una
   assert.ok(decide(m, `node -e "require('fs').writeFileSync('${cat}', '{}')"`).frena, 'un programa que escribe el catálogo sigue frenando');
@@ -135,5 +143,20 @@ test('LaboratorioDelPase_FueraDeLaCarpeta_SigueFrenando @fix-T-882 — sin marca
     `cp README.md ${path.join(bueno, 'repo', T)}/*`,
     `cp README.md ${path.join(m.repo, T, CAT)}`,
     `cp README.md ~/${T}/${CAT}`,
+    // `..` detrás de un enlace: el texto se normaliza a la carpeta del laboratorio, el shell escribe en el repo
+    `cp README.md ${path.join(bueno, 'otro')}/../${T}/${CAT}`,
+    `cp README.md ${path.join(bueno, 'otro')}/../repo/${T}/${CAT}`,
+    // un enlace que el mismo comando crea, o una carpeta que todavía no existe
+    `ln -s ${m.repo} ${path.join(bueno, 'h')} && cp README.md ${path.join(bueno, 'h', T, CAT)}`,
+    `mkdir -p ${path.join(bueno, 'nueva', T)} && cp README.md ${path.join(bueno, 'nueva', T, CAT)}`,
   ]) assert.ok(decide(m, cmd).frena, `frena: ${cmd}`);
+});
+
+// la casa de prueba tampoco acepta `..` (con un enlace delante, el shell escribe fuera de ella) ni una carpeta dueña que el
+// mismo comando crea (puede ser un enlace a un repo)
+test('CasaDePrueba_PuntoPuntoOEnlaceNuevo_Frena @fix-T-882', (t) => {
+  const m = mundo(t);
+  fs.symlinkSync(m.repo, path.join(m.lab, 'enlace'));
+  assert.ok(decide(m, `cp README.md ${path.join(m.lab, 'enlace', 'sub')}/../${T}/${CAT}`).frena, 'frena: el enlace lleva al repo');
+  assert.ok(decide(m, `ln -s ${m.repo} ${path.join(m.lab, 'nuevo')} && cp README.md ${path.join(m.lab, 'nuevo', T, CAT)}`).frena, 'frena: el enlace lo crea el mismo comando');
 });
