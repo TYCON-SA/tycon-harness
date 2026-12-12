@@ -129,7 +129,9 @@ const transcriptPath = payload.transcript_path ? String(payload.transcript_path)
 // ── dónde están las otras sesiones ───────────────────────────────────────────────────────────────
 // 🔴 EL CRITERIO VIVE EN scripts/lib/live-sessions.js: las transcripciones, sus subagentes y los marcadores
 // del pipeline. El aviso usa las tres fuentes; el freno, sólo la transcripción principal en su ventana (su criterio de
-// siempre: con los marcadores, una corrida de horas frenaría git por horas).
+// siempre: con los marcadores, una corrida de horas frenaría git por horas), y sin las sesiones de Claude Code que ya no
+// tienen proceso: una parada (`claude stop`, `coordination.js stop`) deja su transcripción fresca, y frenaría los
+// primeros commits de la que recibe su puesto hasta que pase la ventana (T-995). Si no se puede saber, cuentan todas.
 const live = require(path.join(__dirname, '..', 'lib', 'live-sessions.js'));
 const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
 const raizDelRepo = live.raizDelRepo;
@@ -150,7 +152,7 @@ function sesionesVivas(raiz, ahora, extras = [], { aviso = false } = {}) {
   const r = live.others({
     root: raiz, selfSessionId: sessionId, selfTranscript: transcriptPath, now: ahora, home: os.homedir(),
     extras: esElRepoDeLaSesion(raiz) ? [...extras, cwd] : extras,
-    sources: aviso ? {} : { subagents: false, markers: false },
+    sources: aviso ? {} : { subagents: false, markers: false, stopped: false },
   });
   return r;
 }
