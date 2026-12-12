@@ -19,6 +19,8 @@ const PD = require('<arnés>/scripts/lib/pending/pending.js');
 await PD.run('pending.create', { kind, key, title, detail?, story?, short? }, opts); // → { id, created, warnings? }; lo que avisa el alta sale en `aviso`
 await PD.run('pending.list',   { kind? }, opts);                             // → [{ id, kind, key, title, state: 'abierto' }]; y, si los sabe, `story` y `detail`
 await PD.run('pending.close',  { id, outcome: 'hecho' | 'descartado', reason }, opts); // → { id, outcome }
+// sólo el tablero: deja la ficha en curso con «<sesión> (<máquina>)»; si la tiene otra sesión, `ocupada` y quién
+await PD.run('pending.take',   { id, session, machine }, opts);              // → { id, quien, taken }
 ```
 
 - `kind`: `deuda` o `propuesta-guia`. Cualquier otro, también los de instintos, vigilante y dependencias, es `rechazado`.
@@ -27,6 +29,10 @@ await PD.run('pending.close',  { id, outcome: 'hecho' | 'descartado', reason }, 
   duplicar.
 - `list` devuelve sólo los abiertos, y la lista entera o nada: una lectura cortada es `no_medido`, nunca `[]`. Cada
   pendiente trae además, si el conector los sabe, `story` (el id de su historia) y `detail`.
+- `take` lo atiende sólo el tablero (con otra plataforma, `no_soportado`): la ficha queda «en curso» con `quien` =
+  «<sesión> (<máquina>)», a la vista en el tablero y en `list` (campo `quien`). Si ya la tiene otra sesión, aunque sea
+  en otra máquina, no la pisa: `ocupada`, con quién la tiene. Después de escribir vuelve a leer; sin poder leer o
+  escribir el tablero, nunca dice tomada.
 - Las respuestas son las de la capa de plataforma: `{ ok: true, value }` o `{ ok: false, reason, detail }`, con los
   motivos de `guides/integrations/platform-connectors.md`. La puerta valida los argumentos antes de llamar al conector
   y lo que devuelve después: lo que sale del contrato es `no_medido`.

@@ -15,6 +15,11 @@
  * está hecha no cuenta como abierta (por si el cierre se hizo con un tablero que todavía no la cerraba). Si la fila no
  * está, la deuda sigue abierta: no se adivina.
  * Cerrar con `hecho` es `close` (pasa por «hecho»); con `descartado` es `drop`, con el motivo en el registro de hechos.
+ * Tomar una ficha la pasa a «en curso» con `quien` = «<sesión> (<máquina>)»: así el tablero y la lista dicen de quién es
+ * desde que se toma, no desde que hay un pedido. Una que ya tiene otro `quien` en curso, firma o entrando no se pisa.
+ * Después de escribir se vuelve a leer: si dos la tomaron a la vez, la que lee otro nombre se entera de que la perdió.
+ * Límite: el sitio no escribe «sólo si sigue libre», así que si las dos escriben entre la lectura y la relectura de la
+ * otra, las dos creen tenerla (pending-door.test.js T18 lo dice). Sin poder leer o escribir el tablero, nunca dice tomada.
  * Una fila del tablero que no tiene la forma de un pendiente (trabajo, o cargada sin pasar por la puerta) no se cierra
  * por acá: cerrarla dice que la fila está y que se cierra con board.js. `filasAjenasAbiertas` cuenta las de ésas que
  * siguen abiertas, para que el comando lo diga al listar (la respuesta de la puerta no lo lleva: la lee también la
@@ -32,6 +37,8 @@ const NOTA_MAX = 2000;
 const ENLACE = /^enlazada a (T-\d+)(?![\w-])/;
 // la historia al final de la nota, como la escribe `crear`
 const HISTORIA = /(?:^|\s·\s)historia (\S+)$/;
+// los estados en que una fila tiene dueño
+const TOMADA = ['curso', 'firma', 'entrando'];
 
 const no = (reason, detail) => ({ ok: false, reason, detail });
 const board = () => require(path.join(__dirname, '..', '..', 'tools', 'office', 'board.js'));
@@ -69,6 +76,8 @@ function comoPendiente(r) {
   const i = t.indexOf(SEP);
   if (i <= 0 || typeof r.id !== 'string') return null;
   const p = { id: r.id, kind, key: t.slice(0, i), title: t.slice(i + SEP.length), state: r.estado === 'hecho' ? 'hecho' : 'abierto' };
+  // quién la tiene: sólo mientras está en curso, en firma o entrando; un `quien` de antes en una fila sin empezar no cuenta
+  if (TOMADA.includes(r.estado) && typeof r.quien === 'string' && r.quien.trim()) p.quien = r.quien.trim();
   // la nota es «<detalle> · historia <id>» (crear): los lectores que buscan las deudas de una historia la necesitan
   const nota = typeof r.nota === 'string' ? r.nota : '';
   const h = nota.match(HISTORIA);
@@ -163,7 +172,31 @@ function cerrar(a, opts) {
   return r.code === 0 ? { ok: true, value: { id, outcome: a.outcome } } : no('rechazado', `el tablero no lo cerró: ${primera(r)}`);
 }
 
+function tomar(a, opts) {
+  const sdir = sdirDe(opts);
+  const B = board();
+  const id = B.taskId(a.id) || a.id;
+  const quien = `${a.session.trim()} (${a.machine.trim()})`;
+  const leer = () => abiertos(sdir, { fresco: true, todas: true });
+  const hay = leer();
+  if (!hay.ok) return hay;
+  const p = hay.value.find((x) => x.id === id);
+  if (!p) return no('no_encontrado', porQueNoEsta(sdir, id, 'hecho').replace(/se cierra con/, 'se toma con'));
+  if (p.quien === quien) return { ok: true, value: { id, quien, taken: false } };
+  if (p.quien) return no('ocupada', `${id} ya la tiene ${p.quien}: no la pisé; hablalo con quien la tiene o con su coordinadora`);
+  const r = B.set(sdir, id, [`quien=${quien}`, 'estado=curso'], { home: opts.home });
+  if (r.code !== 0) return no('rechazado', `el tablero no la tomó: ${primera(r)}`);
+  // se vuelve a leer: otra sesión pudo tomarla entre la lectura y la escritura
+  const otra = leer();
+  if (!otra.ok) return no('no_medido', `la escribí pero no pude volver a leerla, así que no sé si es tuya: ${otra.detail}`);
+  const ahora = otra.value.find((x) => x.id === id);
+  if (ahora && ahora.quien === quien) return { ok: true, value: { id, quien, taken: true } };
+  if (ahora && ahora.quien) return no('ocupada', `${id} la tomó ${ahora.quien} al mismo tiempo: es suya`);
+  return no('no_medido', `la escribí pero al volver a leerla ${ahora ? 'no tiene dueño' : 'ya no está abierta'}`);
+}
+
 function run(op, args, opts = {}) {
+  if (op === 'pending.take') return tomar(args, opts);
   if (op === 'pending.create') return crear(args, opts);
   if (op === 'pending.list') {
     const r = abiertos(sdirDe(opts), { fresco: true });

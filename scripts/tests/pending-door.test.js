@@ -11,6 +11,7 @@
  * T7 Pendientes_EnElSitio_SinDuplicarNiTomarOtroNumero    T8 Pendientes_Historias_UnaIlegible_NoMedido
  * T9 Pendientes_ListaSinEspera_LaMismaQueLaPuerta        T10 Pendientes_DeLaHistoria_PorCampoOClave
  * T11 Pendientes_Comando_CrearListarCerrar
+ * T18 a T21: tomar una ficha (T-956).
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -537,4 +538,82 @@ test('T17 Pendientes_HistoriaDeLaDescripcion @T-618: la historia sale del rengl�
   assert.strictEqual(h('<p>Historia: 9.4</p><p>&#160;</p>'), '9.4');
   // una palabra que termina en «historia:» no abre la historia
   assert.strictEqual(h('el detalle\n\nPrehistoria: 9.4'), null);
+});
+
+test('T18 Pendientes_TomarUnaFicha_DejaQuienYMaquina @T-956: tomar una ficha libre la deja en curso con la sesión y la máquina; otra sesión no la pisa y se entera de quién la tiene; la misma sesión puede repetirlo; una cerrada o de trabajo no se toma', async () => {
+  const m = maquina();
+  const a = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-take', title: 'Una deuda para tomar' }, m);
+  assert.strictEqual(a.ok, true, a.detail);
+  const id = a.value.id;
+  const t = await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, m);
+  assert.strictEqual(t.ok, true, t.detail);
+  assert.deepStrictEqual(t.value, { id, quien: 'Carpincho (macbook)', taken: true });
+  const B = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+  const fila = B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === id);
+  assert.deepStrictEqual([fila.estado, fila.quien], ['curso', 'Carpincho (macbook)']);
+  // la lista dice quién la tiene
+  const l = await PD.run('pending.list', {}, m);
+  assert.strictEqual(l.value.find((p) => p.id === id).quien, 'Carpincho (macbook)');
+  // la misma sesión en la misma máquina: ya era suya
+  assert.deepStrictEqual((await PD.run('pending.take', { id, session: 'Carpincho', machine: 'macbook' }, m)).value, { id, quien: 'Carpincho (macbook)', taken: false });
+  // otra sesión, u otra máquina: no la pisa, y dice quién la tiene.
+  // Límite conocido, sin caso: el sitio no escribe «sólo si sigue libre». Si dos sesiones leen la ficha libre y las dos
+  // escriben antes de que la primera vuelva a leer, la segunda escritura gana y la primera se entera al releer (ocupada);
+  // pero si la primera ya releyó antes de que escriba la segunda, las dos creen tenerla. Cerrarlo pide cambiar el sitio.
+  for (const [session, machine] of [['Guanaco', 'macbook'], ['Carpincho', 'macmini']]) {
+    const o = await PD.run('pending.take', { id, session, machine }, m);
+    assert.strictEqual(o.ok, false, `${session} (${machine})`);
+    assert.strictEqual(o.reason, 'ocupada');
+    assert.match(o.detail, /ya la tiene Carpincho \(macbook\)/);
+  }
+  assert.strictEqual(B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === id).quien, 'Carpincho (macbook)', 'no la pisó');
+  // una cerrada, una que no está y una fila de trabajo no se toman
+  const c = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-cerrada', title: 'Ya cerrada' }, m);
+  await PD.run('pending.close', { id: c.value.id, outcome: 'hecho', reason: 'x' }, m);
+  assert.strictEqual(B.add(m.stateDir, ['corto=c', 'titulo=Trabajo común', 'estado=sin-empezar'], { home: m.home }).code, 0);
+  const trabajo = B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.titulo === 'Trabajo común').id;
+  for (const otro of [c.value.id, 'T-9999', trabajo]) {
+    const r = await PD.run('pending.take', { id: otro, session: 'Carpincho', machine: 'macbook' }, m);
+    assert.strictEqual(r.reason, 'no_encontrado', otro);
+  }
+  // los argumentos: sesión y máquina de un renglón, sin paréntesis (los usa el «quien»)
+  for (const malo of [{ id }, { id, session: 'a(b)', machine: 'x' }, { id, session: 'a', machine: 'dos\nrenglones' }, { session: 'a', machine: 'x' }]) {
+    assert.strictEqual((await PD.run('pending.take', malo, m)).reason, 'rechazado', JSON.stringify(malo));
+  }
+});
+
+test('T19 Pendientes_TomarUnaFicha_FueraDelTablero_NoSoportado @T-956: con los pendientes en otra plataforma, tomar una ficha no se intenta', async () => {
+  const r = await PD.run('pending.take', { id: 'T-1', session: 'Carpincho', machine: 'macbook' }, { connector: 'github', place: { repo: 'a/b' } });
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.reason, 'no_soportado');
+  assert.match(r.detail, /tablero/);
+});
+
+test('T20 Pendientes_Comando_Tomar @T-956: el comando toma la ficha con el nombre de esta máquina, sale 1 si la tiene otra sesión y lo dice, y la lista en texto dice quién la tiene', () => {
+  const casa = tmp('casa-');
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_TEST_RUN: '1' };
+  for (const k of Object.keys(env)) if (/^TYCON_(HOME|TREE|PLATFORM|ADO_ORG|PROFILE)$/.test(k)) delete env[k];
+  const CLI = path.join(ROOT, 'scripts', 'tools', 'pending.js');
+  const correr = (...a) => require('child_process').spawnSync(process.execPath, [CLI, ...a], { env, encoding: 'utf8' });
+  const id = JSON.parse(correr('create', '--kind', 'deuda', '--key', 'DEF-cli-take', '--title', 'Para tomar', '--json').stdout).value.id;
+  const maq = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js')).machineName();
+  const t = correr('take', '--id', id, '--session', 'Carpincho');
+  assert.strictEqual(t.status, 0, t.stderr + t.stdout);
+  assert.match(t.stdout, new RegExp(`✅ ${id} es de Carpincho \\(${maq.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\)`));
+  const o = correr('take', '--id', id, '--session', 'Guanaco');
+  assert.strictEqual(o.status, 1);
+  assert.match(o.stdout + o.stderr, /ya la tiene Carpincho/);
+  assert.match(correr('list').stdout, new RegExp(`${id} .*· la tiene Carpincho`));
+  assert.strictEqual(correr('take', '--id', id).status, 2, 'sin --session es un uso malo');
+});
+
+test('T21 Pendientes_TomarUnaFicha_TableroIlegible_NuncaDiceTomada @T-956: sin poder leer el tablero, tomar sale con error y no escribe', async () => {
+  const m = maquina();
+  const a = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-ilegible', title: 'Para un tablero roto' }, m);
+  const archivo = path.join(m.stateDir, 'coordination', 'tablero.json');
+  fs.writeFileSync(archivo, '{ "pendientes": "no es una lista" }');
+  const r = await PD.run('pending.take', { id: a.value.id, session: 'Carpincho', machine: 'macbook' }, m);
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.reason, 'no_medido');
+  assert.strictEqual(fs.readFileSync(archivo, 'utf8'), '{ "pendientes": "no es una lista" }', 'no escribió nada');
 });
