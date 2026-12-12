@@ -286,6 +286,9 @@ copia de trabajo del equipo):
    ensucia el registro que mide los frenos. Armá la casa adentro del laboratorio y pasala en cada comando:
    \`mkdir -p "$LAB/casa" && HOME="$LAB/casa" USERPROFILE="$LAB/casa" TYCON_HOME= node …\` (o exportalas al comienzo del
    guion). Un guion que necesita algo de la casa real lo copia a la de prueba.
+7. Un archivo con comandos que no deben correr (los casos de un freno, de un lector de comandos) se escribe con la
+   herramienta de escribir archivos (Write), nunca con un heredoc, \`echo\` ni \`printf\` en la terminal: si un caso trae
+   un renglón igual a la palabra de cierre del heredoc, la terminal corre como comandos los renglones que siguen.
 ${LABORATORIO}
 
 HERRAMIENTAS DE CÓDIGO (usá la mejor disponible, en este orden): (1) si el harness expone tools
