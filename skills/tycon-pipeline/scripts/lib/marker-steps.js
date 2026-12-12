@@ -961,7 +961,9 @@ function cmdResumeAutonomy(argv) {
   }
   // el «No» de una persona lo levanta sólo otra persona: la coordinadora no retoma una detención que una persona dejó
   // detenida (T-949). Se mira antes de gastar el pedido, y --ask-again no lo salta: ése es de la persona en la sesión
-  const antes = paraOtra ? (via) => {
+  const antes = paraOtra ? (via, reg) => {
+    // la firma de trámite o «hecho y avisado» no retoma a nadie: se niega antes de gastar el pedido
+    if (reg && ['automatica', 'avisado'].includes(reg.via)) return { codigo: 1, motivo: `la firma volvió por ${reg.via}: volver al modo autónomo lo decide una persona o la coordinadora` };
     if (via !== 'delegacion') return null;
     const no = ad.rechazoDe({ casa: os.homedir(), sesion: estado.SID, detencion: d });
     if (no && no.ilegible) return { codigo: 1, motivo: `no pude leer si una persona ya dijo que no (${no.ilegible}): la coordinadora no la retoma` };

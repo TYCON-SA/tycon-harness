@@ -14,7 +14,7 @@ const { spawnSync } = require('child_process');
 
 const RAIZ = path.join(__dirname, '..', '..');
 const PIEZAS = ['scripts/hooks/public-push-guard.js', 'scripts/hooks/pre-push-repo-rules.js', 'scripts/hooks/pre-push-signature-notice.js',
-  'scripts/lib/command-tokens.js', 'scripts/lib/command-readers.js', 'integrations/github/scripts/command-reader.js', 'scripts/lib/harness-repo.js',
+  'scripts/lib/command-tokens.js', 'scripts/lib/command-readers.js', 'scripts/lib/shell-parse.js', 'integrations/github/scripts/command-reader.js', 'scripts/lib/harness-repo.js',
   'scripts/lib/legacy-names.js', 'scripts/lib/guard-record.js', 'scripts/publishing/detector.js', 'scripts/setup/harness/tycon-home.js',
   'scripts/lib/clean-git-env.js', 'scripts/publishing/internal-history.js'];
 const QUIEN = ['-c', 'user.name=Prueba', '-c', 'user.email=4242+prueba@users.noreply.github.com', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0'];

@@ -831,8 +831,10 @@ function cmdSmartReloop(cmd, args) {
     return;
   }
   if (congelada.aviso) process.stderr.write(`⚠️  pipeline.js smart-reloop: ${congelada.aviso}.\n`);
-  // la vuelta cuenta como servida recién congelada: un control que frenó antes no gasta la vuelta ni su firma
-  const sinAnotar = anotarVueltaServida();
+  // la vuelta cuenta como servida recién congelada: un control que frenó antes no gasta la vuelta ni su firma. La vuelta
+  // sin código y sin revisores que lanzar no gasta la del tope (T-775). El validador de stories se decide después y sólo
+  // puede salir del set: una vuelta sin código que se queda sin él cuenta igual, del lado seguro
+  const sinAnotar = anotarVueltaServida({ sinRevisores: !(result.rerun || []).length && result.no_code_delta === true });
   if (sinAnotar) { process.stderr.write(sinAnotar); process.exitCode = 2; return; }
   result.frozen = congelada.repos;
   // una vuelta sin revisores no deja foto: no hay ronda que mirar
