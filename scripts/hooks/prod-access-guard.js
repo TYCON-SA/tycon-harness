@@ -1063,7 +1063,15 @@ function decidir(entrada) {
   }
 
   // ── 4. servidores nombrados por cualquiera de los gatillos (AC 6, 7, 8) ─────────────────────
-  const candidatos = ejecutados.flatMap((x) => servidoresNombrados(x.partes, tokens, PREFIJOS, vars, expandir));
+  // el texto crudo va sólo para el comando tal cual se escribió: en lo que corre un `eval` o un `bash -c`, el shell de
+  // afuera ya expandió las variables, y una asignación de adentro no dice qué recibe az
+  // y el des-escape de la barra (comoLoDejaElShell) también sólo para el comando escrito, que lo corre el shell de la
+  // sesión: en un heredoc, un guion o lo que corre otro programa (PowerShell por ssh, un guion de pwsh, perl, ruby) la
+  // barra puede no comerse, y el programa recibe `servidor\instancia`. Con la herramienta PowerShell el comando escrito
+  // es PowerShell: no se come la barra y `X=…` no asigna nada, así que no va ninguna de las dos lecturas
+  const escritoPorUnShell = payload.tool_name !== 'PowerShell';
+  const candidatos = ejecutados.flatMap((x) => servidoresNombrados(x.partes, tokens, PREFIJOS, vars, expandir,
+    x === textos[0] && escritoPorUnShell ? x.texto : '', x === textos[0] && escritoPorUnShell));
   let clasificados = false;   // ¿se llegó a clasificar algún servidor? (story 2.6)
   const nombrados = candidatos.filter((c) => !c.benigno);
   if (!nombrados.length) {
@@ -3406,10 +3414,25 @@ const PARECE_ARCHIVO = /[\\/]|\.(db|db3|sqlite|sqlite3|mdf|sdf|accdb|mdb|csv|jso
 // Detrás de `algo\`, lo que termina en una extensión de archivo de base es un archivo, tenga los puntos que tenga
 // (`app.Development.db`, `app.db.bak`, `app.duckdb`). Ninguna es un final de red.
 const EXT_DE_ARCHIVO = /\.(?:db|db3|sqlite|sqlite3|mdf|ldf|ndf|sdf|accdb|mdb|duckdb|litedb|bak|dat|fdb|gdb|realm|json|csv|xml|udl)$/i;
-// Con un solo punto y otra extensión, es archivo salvo que termine en un final de red: uno de dos letras (los países;
-// `.db` no es uno) o uno de esta lista, con un puerto o un punto final opcionales (`acme\-sql.net,1433`). Con dos o más
-// puntos y sin extensión de base es un dominio (`acme\-sql.database.chinacloudapi.cn`) y se juzga.
-const FIN_DE_DOMINIO = /\.(?:[a-ce-z][a-z]|d[ac-z]|com|net|org|edu|gov|mil|int|info|biz|local|localdomain|internal|intranet|corp|lan|home|cloud|dev|app)\.?(?:,\d+)?$/i;
+// Con un solo punto y otra extensión, es archivo salvo que termine en un final de red: el de un país o uno de esta
+// lista, con un puerto o un punto final opcionales (`acme\-sql.net,1433`). Los de país son los reales: `.kv`, `.sq` o
+// `.ds` no lo son, y quedan afuera los que también son extensiones de archivo comunes (`.md`, `.sh`, `.py`, `.pl`,
+// `.ps`, `.rs`, `.so`, `.mk`, `.ml`, `.cc`). Con dos o más puntos y sin extensión de base es un dominio
+// (`acme\-sql.database.chinacloudapi.cn`) y se juzga, salvo que adentro lleve una extensión de base (`app.db.zip`,
+// `app.sqlite.tmp`) o termine en un número (`app.1.2`): eso es un archivo.
+const FINALES_DE_PAIS = 'ac ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bm bn bo br bs bt bw by '
+  + 'bz ca cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg er es et eu fi fj fk fm fo fr ga gd '
+  + 'ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir is it je jm jo jp ke kg kh ki '
+  + 'km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc me mg mh mm mn mo mp mq mr ms mt mu mv mw mx my mz na nc ne '
+  + 'nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pm pn pr pt pw qa re ro ru rw sa sb sc sd se sg si sk sl sm sn sr ss st '
+  + 'su sv sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ua ug uk us uy uz va vc ve vg vi vn vu wf ws ye yt za zm zw';
+const FIN_DE_RED = (paises) => new RegExp(`\\.(?:${paises.split(' ').join('|')}|com|net|org|edu|gov|mil|int|info|biz|local|`
+  + 'localdomain|internal|intranet|corp|lan|home|cloud|dev|app)\\.?(?:,\\d+)?$', 'i');
+// detrás de la barra (¿es un archivo?): sin los finales de país que también son extensiones comunes
+const FIN_DE_DOMINIO = FIN_DE_RED(FINALES_DE_PAIS);
+// delante de la barra (¿es un servidor?): todos, también esos (`sql.acme.pl\app.db` es un servidor con instancia)
+const FIN_DE_SERVIDOR = FIN_DE_RED(`${FINALES_DE_PAIS} md sh py pl ps rs so mk ml cc`);
+const EXT_DE_BASE_ADENTRO = /\.(?:db|db3|sqlite|sqlite3|mdf|sdf|duckdb|litedb)\./i;
 // Lo que el shell resuelve y el freno no puede: `-S "$(cat host.txt)"` no es literal ni es variable
 // conocida — caía en una grieta y se descartaba en silencio.
 const NO_LITERAL = /\$\(|`|\$\{?[A-Za-z_]/;
@@ -3615,7 +3638,7 @@ function borradoDeAzure(partes, tokens, PREFIJOS) {
 }
 
 /** @returns {{host:string|null, crudo:string, via:string}[]} los servidores que el comando nombra */
-function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir) {
+function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '', posix = false) {
   const out = [];
   const { normalizar, esLocal } = require(require('path').join(__dirname, '..', 'production', 'production-index.js'));
   const agregar = (crudo, via) => {
@@ -3651,9 +3674,11 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir) {
     // archivos; `acme-sql.database.windows.net\inst.db` es un servidor con instancia
     const afterSlash = oneSlash.slice(oneSlash.indexOf('\\') + 1);
     const dots = (afterSlash.match(/\./g) || []).length;
-    const fileName = /\s/.test(afterSlash) || EXT_DE_ARCHIVO.test(afterSlash)
-      || (dots === 1 && !FIN_DE_DOMINIO.test(afterSlash));
-    const baseFile = fileName && !FIN_DE_DOMINIO.test(beforeSlash);
+    // con un puerto detrás (`x.kv,1433`) es un servidor, no un archivo
+    const fileName = !/,\d+$/.test(afterSlash) && (/\s/.test(afterSlash) || EXT_DE_ARCHIVO.test(afterSlash))
+      || (dots >= 1 && !FIN_DE_DOMINIO.test(afterSlash)
+        && (dots === 1 || EXT_DE_BASE_ADENTRO.test(afterSlash) || /\.\d+$/.test(afterSlash)) && !/,\d+$/.test(afterSlash));
+    const baseFile = fileName && !FIN_DE_SERVIDOR.test(beforeSlash);
     const withInstance = (via === 'cliente' || via === 'cadena' || via === 'variable-de-entorno')
       && /^[^\\/]+\\[^\\/]*$/.test(oneSlash) && !/^[a-z]:\\/i.test(oneSlash) && !baseFile;
     if (withInstance) {
@@ -3690,9 +3715,12 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir) {
         for (const b of banderas) {
           const igualBandera = t[j] === b
             || (!BANDERAS_EXACTAS.has(cliente) && b.startsWith('-') && !b.startsWith('--') && t[j].toLowerCase() === b.toLowerCase());
-          if (igualBandera && t[j + 1] !== undefined) agregar(crudoDe(texto, t[j + 1]), 'cliente');
+          // cuántas veces ve el lector esta bandera (sola o pegada a su valor): el texto crudo tiene que ver las mismas
+          const vecesDeLaBandera = (x) => t.filter((w) => w === x || (String(w).startsWith(x) && String(w).length > x.length)).length;
+          const desescapado = (v, bandera) => (posix ? comoLoDejaElShell(texto, v, bandera, vecesDeLaBandera(bandera)) : v);
+          if (igualBandera && t[j + 1] !== undefined) agregar(desescapado(crudoDe(texto, t[j + 1]), t[j]), 'cliente');
           const pegado = new RegExp(`^${b.replace(/[/\\-]/g, '\\$&')}[:=]?(.+)$`).exec(t[j]);
-          if (pegado && pegado[1]) agregar(crudoDe(texto, pegado[1]), 'cliente');
+          if (pegado && pegado[1]) agregar(desescapado(crudoDe(texto, pegado[1]), b), 'cliente');
         }
         const url = URL_SQL.exec(t[j]);
         if (url) agregar(url[1], 'url');
@@ -3807,6 +3835,49 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir) {
           quotedAllowed.add(`${flag}\u0000${value.slice(1, -1)}`);
           return `${before}${flag}${gap}X`;
         });
+        // El `--server` en UNA variable (`$X`, `${X}`, entre comillas dobles o sin comillas) que el mismo comando define con
+        // un nombre simple (`X=acme-sql-staging; az …`) se lee como ese nombre: el comando sigue siendo legible y `-n` es
+        // el nombre de la regla. Vale sólo si lo de antes del az son asignaciones simples de ESA variable que corren en
+        // este mismo shell, unidas con `;` o `&&`, sin paréntesis, llaves, `$`, comillas invertidas, tuberías ni
+        // redirecciones, y sólo en el comando tal cual se escribió (no en lo que corre un `eval` o un `bash -c`): una
+        // asignación después del az, en un subshell, como prefijo del az (`X=a az …`: el shell expande `$X` antes), o
+        // cambiada por `unset`, `read`, `source` o una función deja que az use la del entorno, y ahí el comando es ilegible
+        const NOMBRE_SIMPLE = /^[A-Za-z0-9][A-Za-z0-9-]*(?:\.database\.windows\.net)?$/;
+        // El nombre de la variable: en mayúsculas (las especiales de zsh van en minúsculas: `status`, `path`, `argv`…) y no
+        // una especial de bash o de zsh, que cambian solas, no se dejan asignar o cambian otra cosa al asignarlas
+        // (`IFS`, `RANDOM`, `SECONDS`, `LINENO`, `UID`, `GROUPS`…): su valor escrito no es el que recibe az
+        const NOMBRE_DE_VARIABLE = /^[A-Z][A-Z0-9_]*$/;
+        const ESPECIALES = /^(?:IFS|RANDOM|SRANDOM|SECONDS|LINENO|UID|EUID|GID|EGID|PPID|BASHPID|EPOCHSECONDS|EPOCHREALTIME|HISTCMD|OPTIND|OPTARG|OPTERR|PWD|OLDPWD|SHLVL|GROUPS|SHELLOPTS|BASHOPTS|FUNCNAME|DIRSTACK|PIPESTATUS|ARGC|ERRNO|TTY|TTYIDLE|USERNAME|HOST|PATH|CDPATH|FPATH|MAILPATH|MANPATH|PROMPT[0-9]?|PS[0-9]|BASH|BASH_[A-Z0-9_]*|ZSH_[A-Z0-9_]*|COMP_[A-Z0-9_]*|READLINE_[A-Z0-9_]*|HIST[A-Z0-9_]*|LINES|COLUMNS|SAVEHIST|KEYTIMEOUT|LISTMAX|FUNCNEST|MAILCHECK|PERIOD|TMOUT|REPORTTIME|REPORTMEMORY|DIRSTACKSIZE|BAUD|LOGCHECK|WATCH|ZLE_[A-Z0-9_]*|POSTEDIT|PROMPT_EOL_MARK|SPROMPT|RPROMPT[0-9]?|RPS[0-9]|TERM|TERMINFO|LANG|LC_[A-Z_]*|NULLCMD|READNULLCMD|SHELL)$/;
+        const asignadaAntes = (nombre) => {
+          if (iParte === 0 || !crudo || !NOMBRE_DE_VARIABLE.test(nombre) || ESPECIALES.test(nombre)) return null;
+          const k = String(crudo).indexOf(texto);
+          const antes = k > 0 ? String(crudo).slice(0, k) : null;
+          // sólo letras, números, `_=.-`, espacio, tab, salto de línea, `;` y `&`: un retorno de carro, un espacio duro u otro
+          // blanco que el shell no toma como blanco pega dos asignaciones en una palabra y la segunda no corre
+          if (antes === null || /[^A-Za-z0-9_=.\- \t\n;&]/.test(antes)) return null;
+          let valor = null;
+          for (let q = 0; q < iParte; q++) {
+            if (!(partes[q].sep === ';' || partes[q].sep === '&&')) return null;
+            const a = /^[ \t\n]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)=([A-Za-z0-9][A-Za-z0-9.-]*)[ \t\n]*$/.exec(partes[q].texto);
+            // sólo la misma variable: otra asignación puede fallar (una de sólo lectura) y cortar el `&&`, o cambiar cómo
+            // el shell parte `$X` (`IFS=Q; X=acme-sqlQ` le da a az `acme-sql`)
+            if (!a || a[1] !== nombre) return null;
+            valor = a[2];
+          }
+          return valor;
+        };
+        const serverVars = new Map();
+        for (let i = 1; i < t.length; i++) {
+          const w = String(t[i]);
+          const pegada = /^(--server|-s)=(.+)$/.exec(w);
+          const valor = pegada ? pegada[2] : ((w === '--server' || w === '-s') ? String(t[i + 1] || '') : null);
+          const ref = valor === null ? null : /^\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})$/.exec(valor);
+          if (!ref) continue;
+          if (String(texto).includes(`'${valor}'`)) continue;
+          const resuelto = asignadaAntes(ref[1] || ref[2]);
+          if (resuelto !== null && NOMBRE_SIMPLE.test(String(resuelto))) serverVars.set(valor, String(resuelto));
+        }
+        const textForCheck = [...serverVars.keys()].reduce((acc, v) => acc.split(`"${v}"`).join('X').split(v).join('X'), textWithoutQuoted);
         const legible = (() => {
           // un solo `az`, y es la primera palabra del tramo (sin `eval`, `find`, `ssh` ni `watch` delante)
           if (!esAz(t[0]) || t.filter(esAz).length !== 1) return false;
@@ -3816,7 +3887,7 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir) {
           if (!SEP_LLANO.has(sep) || (iParte > 0 && !SEP_LLANO.has(partes[iParte - 1].sep))) return false;
           // lo que el shell cambia (sustituciones, variables, barras, llaves) o az lee de un archivo, mirado en el texto
           // crudo del tramo: las palabras ya vienen sin las sustituciones
-          if (/[\\$`{}]/.test(textWithoutQuoted) || /(?:^|[\s=])@/.test(texto)) return false;
+          if (/[\\$`{}]/.test(textForCheck) || /(?:^|[\s=])@/.test(texto)) return false;
           let servidores = 0;
           let sueltas = 0;            // las palabras que no son bandera ni su valor: sql, server, el subgrupo y el verbo
           let esperaValor = false;
@@ -3828,7 +3899,9 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir) {
             // un valor entre comillas de los de arriba, como valor de su bandera (aparte o pegado con `=`)
             const gluedFlag = w.startsWith('--') && w.includes('=') ? w.slice(0, w.indexOf('=')) : null;
             const isQuotedValue = quotedAllowed.has(`${t[i - 1]}\u0000${w}`)
-              || (gluedFlag !== null && quotedAllowed.has(`${gluedFlag}\u0000${w.slice(w.indexOf('=') + 1)}`));
+              || (gluedFlag !== null && quotedAllowed.has(`${gluedFlag}\u0000${w.slice(w.indexOf('=') + 1)}`))
+              || ((t[i - 1] === '--server' || t[i - 1] === '-s') && serverVars.has(w))
+              || (/^(--server|-s)=/.test(w) && serverVars.has(w.slice(w.indexOf('=') + 1)));
             // lo que el shell cambia o az lee de un archivo no se puede leer acá
             if ((!isQuotedValue && /[\\$`{}]/.test(w)) || /(?:^|=)@/.test(w)) return false;
             if (/[<>]/.test(w)) {
@@ -3855,8 +3928,9 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir) {
             if (bandera === '--server' || bandera === '-s') {
               servidores++;
               // el servidor, un nombre simple: lo que tiene barras o extensión el freno lo toma por archivo
-              const valor = w.includes('=') ? w.slice(w.indexOf('=') + 1) : t[i + 1];
-              if (!/^[A-Za-z0-9][A-Za-z0-9-]*(?:\.database\.windows\.net)?$/.test(String(valor || ''))) return false;
+              const escrito = String((w.includes('=') ? w.slice(w.indexOf('=') + 1) : t[i + 1]) || '');
+              const valor = serverVars.has(escrito) ? serverVars.get(escrito) : escrito;
+              if (!NOMBRE_SIMPLE.test(valor)) return false;
             }
             ultimaBandera = i;
           }
@@ -3871,13 +3945,15 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir) {
           const esSqlServer = t.includes('sql') && t.includes('server') && !nombreEsObjeto && i > iDelAz;
           const esFlagServidor = (esBanderaServidor(t[i]) || (t[i] === '-s' && t.includes('sql') && !sinFlagS) ||
                                   (esSqlServer && (t[i] === '-n' || t[i] === '--name' || t[i] === '--nam' || t[i] === '--na')));
-          if (esFlagServidor && t[i + 1] !== undefined) agregar(crudoDe(texto, t[i + 1]), 'az');
+          // una variable leída arriba (`serverVars`) vale lo que tenía al correr el az, no su última asignación del comando
+          const delServidor = (v) => (serverVars.has(String(v)) ? serverVars.get(String(v)) : crudoDe(texto, v));
+          if (esFlagServidor && t[i + 1] !== undefined) agregar(delServidor(t[i + 1]), 'az');
           const igual = /^--server[=:](.+)$/.exec(t[i]);
-          if (igual) agregar(crudoDe(texto, igual[1]), 'az');
+          if (igual) agregar(delServidor(igual[1]), 'az');
           // las formas pegadas: `-sX`, `-s=X`, la abreviada con `=`, `--original-server=X`; y, donde `-n` es el servidor, `-nX`,
           // `-n=X`, `--name=X`
           const pegado = pegadoServidor(t[i]);
-          if (pegado) agregar(crudoDe(texto, pegado), 'az');
+          if (pegado) agregar(delServidor(pegado), 'az');
           const nombrePegado = esSqlServer ? /^(?:-n=?|--name[=:]|--nam[=:]|--na[=:])(.+)$/.exec(t[i]) : null;
           if (nombrePegado) agregar(crudoDe(texto, nombrePegado[1]), 'az');
           const rec = RECURSO_SQL.exec(t[i]);
@@ -3919,9 +3995,9 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir) {
           // y sólo si el shell lo entrega en UNA palabra (entre comillas): sin comillas, lo de después del espacio es otro
           // argumento (`Server=srv\SQLEXPRESS out.sql`) y el servidor es el del valor cortado
           const oneWord = t.some((w) => String(w).includes(whole));
-          const fileWithSpace = oneWord && parts.length === 2 && !parts[0].includes('/') && !FIN_DE_DOMINIO.test(parts[0])
-            && !parts[1].includes('/')
-            && /\s/.test(parts[1]) && /\.[a-z0-9]+$/i.test(parts[1]);
+          const last = parts[parts.length - 1];
+          const fileWithSpace = oneWord && parts.length >= 2 && !parts.some((x) => x.includes('/'))
+            && !FIN_DE_SERVIDOR.test(parts[0]) && parts.slice(1).some((x) => /\s/.test(x)) && /\.[a-z0-9]+$/i.test(last);
           if (whole !== valor && fileWithSpace) valor = whole;
         }
         if (!valor || LLAMADA_DE_CODIGO.test(valor)) continue;
@@ -3947,6 +4023,59 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir) {
  * lector lo armó (`$'acme\x2dsql…'`, una línea partida con barra), es el que recibe el programa: se juzga él, no una
  * variable de otra palabra. Sólo sin valor, la primera variable del texto: algo que no es literal, del lado seguro.
  */
+// El valor de un cliente escrito SIN comillas llega al programa como lo deja el shell: cada barra se come y deja el
+// carácter de al lado (`acme\-sql-staging…` es `acme-sql-staging…`; `srv\\inst` es `srv\inst`; `srv\\\inst` también).
+// Entre comillas la barra queda, y ahí separa una instancia. Se mira la palabra CRUDA que sigue a la bandera (`-S`, o
+// pegada a ella): se des-escapa sólo si en todas las veces que aparece la bandera esa palabra no trae comillas ni `$`
+// ni comillas invertidas, y es el valor leído. Una ocurrencia del mismo texto en otro lado (dentro de otras comillas o
+// como argumento suelto) no cuenta
+function palabrasCrudas(texto) {
+  const out = [];
+  let w = '';
+  let simple = false;
+  let doble = false;
+  const s = String(texto);
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (!simple && c === '\\' && i + 1 < s.length) { w += c + s[i + 1]; i++; continue; }
+    if (!doble && c === "'") simple = !simple;
+    else if (!simple && c === '"') doble = !doble;
+    if (!simple && !doble && /[\s;&|()]/.test(c)) { if (w) out.push(w); w = ''; continue; }
+    w += c;
+  }
+  if (w) out.push(w);
+  return out;
+}
+function comoLoDejaElShell(texto, valor, bandera, vecesQueLaVeElLector) {
+  const v = String(valor);
+  if (!v.includes('\\') || !bandera) return v;
+  // lo que el shell expande o redirige y este recorrido no sigue (llaves, `$'…'`, comillas invertidas, `<` y `>`) puede
+  // armar otra bandera con otro valor: no se des-escapa
+  if (/[{}`<>]|\$'/.test(String(texto))) return v;
+  const b = String(bandera);
+  let visto = false;
+  // un blanco que no es espacio, tab ni salto de línea (un retorno de carro, un espacio duro) cambia cómo se parten las
+  // palabras: no se des-escapa
+  if (/[^\x20-\x7e\t\n]/.test(String(texto))) return v;
+  const palabras = palabrasCrudas(texto);
+  // la bandera escrita con comillas o barras, sola o pegada a su valor (`-"S"`, `\-S'…'`, `"-S"'…'`), es la misma para
+  // el programa: no se sabe cuál valor usa
+  const comoLaVeElPrograma = (w) => w.replace(/\\(.)/g, '$1').replace(/["']/g, '');
+  if (palabras.some((w) => !w.startsWith(b) && comoLaVeElPrograma(w).startsWith(b))) return v;
+  // el texto crudo tiene que ver la bandera tantas veces como el lector: si no, una está escondida
+  const vecesEnElCrudo = palabras.filter((w) => w === b || (w.startsWith(b) && w.length > b.length)).length;
+  if (vecesQueLaVeElLector !== undefined && vecesEnElCrudo !== vecesQueLaVeElLector) return v;
+  for (let k = 0; k < palabras.length; k++) {
+    let crudo = null;
+    if (palabras[k] === b && k + 1 < palabras.length) crudo = palabras[k + 1];
+    else if (palabras[k].startsWith(b) && palabras[k].length > b.length) crudo = palabras[k].slice(b.length).replace(/^[:=]/, '');
+    if (crudo === null) continue;
+    if (/['"$`]/.test(crudo)) return v;
+    if (crudo === v) visto = true;
+  }
+  return visto ? v.replace(/\\(.)/g, '$1') : v;
+}
+
 function crudoDe(texto, tokenDesEntrecomillado) {
   const written = String(texto);
   const token = String(tokenDesEntrecomillado);

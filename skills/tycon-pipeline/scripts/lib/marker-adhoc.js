@@ -288,8 +288,91 @@ function cmdAdhocAllowForeignSave(io) {
   process.exit(0);
 }
 
+/**
+ * `adhoc adopt <sesión>` (y `adopt-session <sesión>` cuando esa sesión dejó un camino corto y no una historia): el camino
+ * corto de una sesión que ya no está pasa a ésta, entero, con su firma (T-880). Sin esto, la sesión que retomaba el
+ * trabajo (la vieja se quedó sin contexto, o se relanzó con otro id) tenía que declarar un camino corto nuevo, y el dueño
+ * daba otro click por lo mismo que ya había aprobado.
+ *
+ * Sólo lo adopta la propia sesión, sin un camino corto propio abierto, y sólo si la sesión vieja no está viva: un camino
+ * corto de una sesión que sigue trabajando no se le saca. La firma del dueño sigue valiendo: el renglón de la firma
+ * nombra a la sesión vieja, y el carril adoptado lo dice en `adoptedFrom` (story-gate-io.js `firmaDelAdhoc`). Se escribe
+ * el carril nuevo antes de borrar el viejo; si el viejo no se puede borrar, se deshace y no adopta: dos sesiones con el
+ * mismo carril se pisarían las cuentas.
+ *
+ * @returns {{ codigo: number, motivo?: string, carril?: object }}
+ */
+function adoptarCamino(sid) {
+  const io = require('./story-gate-io.js');
+  const viejo = String(sid || '').replace(/[/\\]/g, '_');
+  const propio = String(estado.SID).replace(/[/\\]/g, '_');
+  if (!viejo) return { codigo: 2, motivo: 'falta el id de la sesión: uso adhoc adopt <sessionId>' };
+  if (viejo === propio) return { codigo: 2, motivo: 'ese camino corto ya es de esta sesión' };
+  if (estado.SID !== PROPIA || estado.SID === '_nosession') return { codigo: 2, motivo: 'un camino corto lo adopta la sesión que lo va a usar, desde su pestaña (sin --for-session)' };
+  if (io.readAdhoc(STATE_DIR, propio)) return { codigo: 1, motivo: 'esta sesión ya tiene un camino corto abierto: cerralo con `adhoc clear` antes de adoptar otro' };
+  const archivo = io.adhocPath(STATE_DIR, viejo);
+  let carril;
+  try { carril = JSON.parse(fs.readFileSync(archivo, 'utf8')); } catch (e) {
+    return { codigo: 1, motivo: e && e.code === 'ENOENT' ? `la sesión ${viejo} no tiene un camino corto` : `no pude leer el camino corto de ${viejo} (${(e && e.message) || e})` };
+  }
+  if (!carril || typeof carril !== 'object') return { codigo: 1, motivo: `el camino corto de ${viejo} está roto` };
+  // uno vencido no se revive: adoptarlo le daría un día más a una firma vieja, sin un click nuevo
+  // (`readAdhoc` no da el vencido, ni uno sin motivo: los dos son un camino corto que no abre el portón)
+  if (!io.readAdhoc(STATE_DIR, viejo)) return { codigo: 1, motivo: `el camino corto de ${viejo} venció (lleva horas sin tocarse) o no trae motivo: pedí uno nuevo` };
+  const vive = sessionLiveness(viejo);
+  if (vive.unknown) return { codigo: 1, motivo: `no pude saber si la sesión ${viejo} sigue viva (${vive.unknown}): no le saco su camino corto` };
+  if (vive.alive) return { codigo: 1, motivo: `la sesión ${viejo} está viva (pid ${vive.pid}): que cierre ella su camino corto, o esperá a que termine` };
+  // sin registro de sesión puede ser una de Claude que terminó o una de Codex que sigue (Codex no deja registro): sólo se
+  // adopta la de Claude, que se reconoce por su conversación
+  if (vive.sinRegistro && !conversacionDeClaude(viejo)) {
+    return { codigo: 1, motivo: `la sesión ${viejo} no tiene registro ni conversación de Claude en esta máquina (puede ser de Codex, y seguir viva): no le saco su camino corto` };
+  }
+  const anteriores = [...new Set([...(Array.isArray(carril.sesionesAnteriores) ? carril.sesionesAnteriores : []), ...(carril.adoptedFrom ? [carril.adoptedFrom] : [])]
+    .map(String).filter((s) => s && s !== viejo && s !== propio))];
+  const ahora = nowIso();
+  const nuevo = { ...carril, adoptedFrom: viejo, adoptedAt: ahora, lastTouch: ahora, ...(anteriores.length ? { sesionesAnteriores: anteriores } : {}) };
+  if (!anteriores.length) delete nuevo.sesionesAnteriores;
+  io.writeAdhoc(STATE_DIR, propio, nuevo);
+  try { fs.unlinkSync(archivo); } catch (e) {
+    try { fs.unlinkSync(io.adhocPath(STATE_DIR, propio)); } catch (_) { /* queda dicho abajo */ }
+    return { codigo: 1, motivo: `no pude sacarle el camino corto a ${viejo} (${(e && e.message) || e}): no lo adopté` };
+  }
+  // el permiso de un guardado ajeno era de la sesión vieja y de su carril: no pasa
+  try { require('./adhoc-foreign-save.js').borrarPermiso(STATE_DIR, viejo); } catch (_) { /* sin permiso que borrar */ }
+  appendLog('adhoc.log', { kind: 'ADHOC_ADOPT', reason: carril.reason || null, desde: viejo, a: propio, files: (carril.files || []).length });
+  appendLog('gates.log', { name: 'adopt-session', status: 'ok', via: 'adhoc', desde: viejo, a: propio });
+  syncSessionState(viejo);
+  syncSessionState(propio);
+  avisarOficina(viejo);
+  avisarOficina(propio);
+  return { codigo: 0, carril: nuevo };
+}
+
+/**
+ * ¿Hay una conversación de Claude de la sesión `sid` en esta casa (`projects/<carpeta>/<sid>.jsonl` de su carpeta de
+ * Claude)? Con la carpeta de Claude en otro lugar no la encuentra, y no adopta: falla cerrado.
+ */
+function conversacionDeClaude(sid) {
+  const raiz = path.join(os.homedir(), '.claude', 'projects');
+  let dirs = [];
+  try { dirs = fs.readdirSync(raiz, { withFileTypes: true }); } catch (_) { return false; }
+  return dirs.some((d) => d.isDirectory() && fs.existsSync(path.join(raiz, d.name, `${sid}.jsonl`)));
+}
+
+function cmdAdhocAdopt(sid) {
+  const r = adoptarCamino(sid);
+  if (r.codigo !== 0) {
+    console.error(`marker.js adhoc adopt: no adopté — ${r.motivo}`);
+    process.exit(r.codigo);
+  }
+  process.stdout.write(`${JSON.stringify(r.carril, null, 2)}\n`);
+  console.error(`adhoc: esta sesión adoptó el camino corto de ${String(sid)} («${r.carril.reason || ''}»), con su firma.`);
+  process.exit(0);
+}
+
 function cmdAdhoc(sub, payloadJson) {
   if (sub === 'clear-orphan') return cmdAdhocClearOrphan(payloadJson);
+  if (sub === 'adopt') return cmdAdhocAdopt(payloadJson);
   const io = require('./story-gate-io.js');
   if (sub === 'get') {
     const existing = io.readAdhoc(STATE_DIR, estado.SID);
@@ -797,7 +880,9 @@ function cmdAdhoc(sub, payloadJson) {
       files: existing ? (existing.files || []) : [],
       declaredAt: existing ? existing.declaredAt : nowIso(),
       lastTouch: nowIso(),
-      cwd: process.cwd(),
+      // la carpeta de la lista (la de --repo, o la de la sesión destino), no la de quien lo pidió: `adhoc test --repo` y la
+      // base del carril la leen (T-756). Quién lo pidió queda en adhoc.log
+      cwd: carpetaDeLaLista,
       via, by,
       ...sobreCupo,
       // la hora de la firma: el portón acepta la declaración sólo con el renglón `-signed` de su firma, de esta hora.
@@ -888,5 +973,5 @@ function modoAlAbrir({ WMC, repo, quienLlama, destino }) {
 }
 
 module.exports = {
-  cmdAdhocClearOrphan, cmdAdhocAllowDataChange, cmdAdhocAllowForeignSave, cmdAdhoc, modoAlAbrir,
+  cmdAdhocClearOrphan, cmdAdhocAllowDataChange, cmdAdhocAllowForeignSave, cmdAdhoc, cmdAdhocAdopt, adoptarCamino, modoAlAbrir,
 };
