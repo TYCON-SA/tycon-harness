@@ -1751,6 +1751,27 @@ if [ "$rc" = 1 ] && grep -q "leerDeLaRaiz (sólo lo exporta la compartida, y el 
   ok "T34i · el freno usa algo que sólo exporta la compartida: frena, lo nombra y dice que la copia no lo tiene"
 else no "T34i · uso de algo que la copia no exporta: rc=$rc — $(tr '\n' ' ' < "$TMP/chk34" | cut -c1-400)"; fi
 cp "$TMP/comp-34i.js" "$COMP34"; cp "$TMP/idx-34i.js" "$IDX34"
+# T34j · lo que exporta la compartida se lee aunque el bloque lleve comentarios al final de un renglón, esté repartido en
+# dos bloques o no tenga llaves: en los tres, un nombre nuevo que el freno usa frena igual.
+salida="$(node - "$CHECK34" <<'JS' 2>&1
+const { compare } = require(process.argv[2]);
+const freno = "const { a, nuevo } = require('./lib/x.js');";
+const casos = [
+  ['comentario al final', 'module.exports = {\n  a, // uno\n};\n', 'module.exports = {\n  a, // uno\n  nuevo, // dos\n};\n', freno],
+  ['dos bloques', 'module.exports = { a };\n', 'module.exports = { a };\nmodule.exports = { a, nuevo };\n', freno],
+  ['sin llaves', 'function a() {}\n', 'function a() {}\nmodule.exports = a;\n', "const a = require('./lib/x.js');"],
+];
+const fallas = [];
+for (const [nombre, copia, compartida, afuera] of casos) {
+  const r = compare(copia, compartida, afuera);
+  if (!r.inUse.length) fallas.push(`${nombre}: no frena (${JSON.stringify(r)})`);
+}
+console.log(fallas.join(' · '));
+process.exit(fallas.length ? 1 : 0);
+JS
+)"
+if [ $? -eq 0 ]; then ok "T34j · un export nuevo que el freno usa frena con comentarios al final del renglón, en dos bloques o sin llaves"
+else no "T34j · $(printf '%s' "$salida" | tr '\n' ' ' | cut -c1-400)"; fi
 # un archivo en la carpeta de la copia que sources.json no declara: frena nombrándolo
 printf '// suelto\n' > "$LAB34/$GL34/lib/suelto.js"
 rc="$(chk34)"

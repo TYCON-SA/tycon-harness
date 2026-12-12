@@ -104,7 +104,8 @@ const exportedNames = (code) => {
   const body = /\{([\s\S]*)\}/.exec(code);
   const map = new Map();
   if (!body) return map;
-  for (const part of body[1].split(',')) {
+  // un comentario al final de un renglón se comería el nombre que lo sigue
+  for (const part of body[1].replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').split(',')) {
     const m = /^\s*([\w$]+)\s*(?::\s*([\s\S]+?))?\s*$/.exec(part);
     if (m) map.set(m[1], (m[2] || m[1]).trim());
   }
@@ -135,9 +136,16 @@ function compare(copyText, sourceText, outside) {
   const byKeyS = new Map(s.map((p) => [p.key, p]));
   const byKeyC = new Map(c.map((p) => [p.key, p]));
   const inUse = []; const notInUse = [];
-  // lo que exporta cada una, aunque una de las dos no tenga el bloque que exporta
-  const ec = byKeyC.has('module.exports') ? exportedNames(byKeyC.get('module.exports').code) : new Map();
-  const es = byKeyS.has('module.exports') ? exportedNames(byKeyS.get('module.exports').code) : new Map();
+  // lo que exporta cada una, juntando todos sus bloques que exportan, aunque una de las dos no tenga ninguno
+  const exportsOf = (list) => {
+    const map = new Map();
+    for (const p of list) if (p.kind === 'exports') for (const [k, v] of exportedNames(p.code)) map.set(k, v);
+    return map;
+  };
+  const ec = exportsOf(c); const es = exportsOf(s);
+  // un bloque que exporta sin llaves (`module.exports = algo;`) no dice nombres: si difiere, se toma por usado
+  for (const p of c) if (p.kind === 'exports' && !exportedNames(p.code).size && byKeyS.get(p.key)?.code !== p.code) inUse.push(`${p.key} (${byKeyS.has(p.key) ? 'cambió' : 'ya no está en la compartida'})`);
+  for (const q of s) if (q.kind === 'exports' && !exportedNames(q.code).size && !byKeyC.has(q.key)) inUse.push(`${q.key} (sólo en la compartida)`);
   for (const [name, value] of ec) {
     if (es.get(name) === value) continue;
     (usedFromOutside(outside, name) ? inUse : notInUse).push(`${name} (${es.has(name) ? 'se exporta distinto' : 'la compartida ya no lo exporta'})`);
