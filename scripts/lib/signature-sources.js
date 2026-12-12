@@ -723,6 +723,12 @@ function delCritico(palabras, m) {
  * corrida (cada hallazgo por su resumen, y si bloquea) y la nota de repensar de ESA vuelta (la de otra vuelta habla de lo anterior, y no
  * se muestra). Lo abierto y la nota van en la fuente: si cambian después del cuadro, el click no vale.
  */
+/** La cuarta vuelta de la revisión del plan, que decide una persona: lo que hace contestar «review». */
+function deLaCuartaVueltaDelPlan(m) {
+  const dir = carpetaDeLaCorrida(m);
+  return { queHace: ['La cuarta vuelta de la revisión del plan: la revisión corre una vez más sobre el plan de esta historia'], completo: dir || null, completoEnPalabras: dir ? LA_CARPETA : null, fuente: '' };
+}
+
 function deLaVuelta(palabras, m) {
   const iter = valor(palabras, '--iter');
   const dir = carpetaDeLaCorrida(m);
@@ -1290,6 +1296,7 @@ function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, to
   if (firma === 'control-change' || firma === 'refresh-after-main') return deControles(palabras, cwd, estado);
   if (firma === 'manual-test') return deLaPruebaAMano(palabras, marcador);
   if (firma === 'critical-waiver') return delCritico(palabras, marcador);
+  if (firma === 'extra-round' && palabras[1] === 'review-answer') return deLaCuartaVueltaDelPlan(marcador);
   if (firma === 'extra-round') return deLaVuelta(palabras, marcador);
   if (firma === 'adhoc-lane' || firma === 'adhoc-lane:sobre-cupo') return delArreglo(palabras, topes, { cwd, casa });
   if (firma === 'adhoc-lane:datos' && estado && destino) return delFrenoDeDatos(palabras, estado, destino);

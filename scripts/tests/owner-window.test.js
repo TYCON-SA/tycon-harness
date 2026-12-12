@@ -5653,4 +5653,7 @@ test('T-816 ReviewAnswerPlan_CuartaVueltaPropia_PideLaVueltaExtra @fix-T-816', (
   assert.deepStrictEqual(ow.firmasDelComando(cmd(), null, donde), ['extra-round']);
   assert.deepStrictEqual(ow.firmasDelComando(cmd(' --for-session ses-a'), null, donde), ['extra-round'], 'con su propio --for-session también');
   assert.deepStrictEqual(ow.firmasDelComando(cmd(' --for-session ses-b'), null, donde), [], 'la coordinadora que contesta por otra sesión no firma');
+  // el cuadro del dueño dice que es la cuarta vuelta del plan, no una vuelta de revisores del código
+  const partes = require('../lib/signature-sources.js').partesDe({ firma: 'extra-round', palabras: ['marker', 'review-answer', '--kind', 'plan', '--choice', 'review'], marcador: null });
+  assert.match(partes.queHace[0], /cuarta vuelta de la revisión del plan/);
 });
