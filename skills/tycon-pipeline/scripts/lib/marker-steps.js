@@ -938,7 +938,7 @@ function cmdResumeAutonomy(argv) {
     fresco.lastTouch = nowIso();
     writeMarker(fresco);
     syncSessionState(estado.SID);
-    appendLog('gates.log', { name: 'autonomy-resume', status: 'ok', via, by, huella: d.huella, reason: ahora.reason, detenidaEn: ahora.at });
+    appendLog('gates.log', { name: 'autonomy-resume', status: 'ok', via, by, huella: d.huella, reason: ahora.reason, detenidaEn: ahora.at, historia: marker.storyId || marker.storyPath || null });
     const quien = via === 'delegacion' ? 'La coordinadora decidió seguir' : 'Una persona decidió seguir';
     process.stdout.write(estado.SID === PROPIA ? `${quien} (por ${via}, ${ad.horaCorta(at)}): corré los controles de nuevo antes de cerrar el turno.\n`
       : `${quien} (por ${via}, ${ad.horaCorta(at)}): la sesión ${estado.SID} volvió al modo autónomo. Avisale que siga: corre los controles de nuevo antes de cerrar el turno.\n`);
@@ -965,6 +965,11 @@ function cmdResumeAutonomy(argv) {
     // la firma de trámite o «hecho y avisado» no retoma a nadie: se niega antes de gastar el pedido
     if (reg && ['automatica', 'avisado'].includes(reg.via)) return { codigo: 1, motivo: `la firma volvió por ${reg.via}: volver al modo autónomo lo decide una persona o la coordinadora` };
     if (via !== 'delegacion') return null;
+    // el tope de retomas por delegación de esta historia (T-955): lo mira también la delegación del perfil
+    const historia = marker.storyId || marker.storyPath || null;
+    if (!historia) return { codigo: 1, motivo: 'no sé la historia de la sesión detenida: volver al modo autónomo lo decide una persona' };
+    const tope = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'delegated-signing.js')).topeDeRetomas({ estado: STATE_DIR, historia });
+    if (tope) return { codigo: 1, motivo: tope };
     const no = ad.rechazoDe({ casa: os.homedir(), sesion: estado.SID, detencion: d });
     if (no && no.ilegible) return { codigo: 1, motivo: `no pude leer si una persona ya dijo que no (${no.ilegible}): la coordinadora no la retoma` };
     if (no) return { codigo: 1, motivo: `una persona dijo que no a esta detención (${ad.horaCorta(no.at)}): la coordinadora no la retoma; la decide una persona con su click` };

@@ -192,6 +192,14 @@ function delegaSinVentana({ firma, sesion, destino, home, estado, env, arnes, pe
   const suya = propia ? storyDe(destino) : null;
   if (suya === undefined) return no('no pude leer el marcador de la sesión destino');
   if (propia && suya === propia) return no('la sesión destino trabaja la misma story que la ejecución abierta de la sesión del pedido');
+  // volver al modo autónomo: con el tope de retomas de esa historia hecho, la decide una persona (T-955)
+  if (firma === 'autonomy-resume') {
+    // sin marcador no hay detención que retomar (el guion la niega); el marcador ilegible lo decide una persona
+    const historia = suya !== null ? suya : storyDe(destino);
+    if (historia === undefined) return no('no pude leer el marcador de la sesión detenida: volver al modo autónomo lo decide una persona');
+    const tope = historia ? topeDeRetomas({ estado, historia }) : null;
+    if (tope) return no(tope);
+  }
   return { ok: true, maquina: fp.huella };
 }
 
@@ -263,6 +271,19 @@ function cli(argv) {
 // ventana no la dice. La que el perfil nombra sí la dice: el equipo quiso delegarla
 const callarSinCoordinadora = (r) => !!(r && !r.ok && r.deFabrica);
 
-module.exports = { soloDelDueno, callarSinCoordinadora, accountPaths, confirmationRecord, confirmaLaDesignacion, confirmedDesignation, delegaSinVentana, firmaPorElDueno, signerOf, NUNCA_DELEGABLES, profileLists };
+/**
+ * Por qué la coordinadora ya no puede volver al modo autónomo la ejecución de `historia` (el tope de retomas por
+ * delegación hecho, o el registro ilegible), o null si todavía puede (T-955).
+ */
+function topeDeRetomas({ estado, historia }) {
+  let ad;
+  try { ad = require(path.join(PIPELINE_LIB, 'autonomy-decision.js')); } catch (e) { return `no pude cargar el tope de retomas (${e.message}): la decide una persona`; }
+  const r = ad.retomasDelegadas(estado, historia);
+  if (r.ilegible) return `no pude contar las retomas de la historia ${historia} (${r.ilegible}): la decide una persona`;
+  if (r.n >= ad.TOPE_RETOMAS_DELEGADAS) return `la coordinadora ya retomó ${r.n} veces la historia ${historia} (el tope es ${ad.TOPE_RETOMAS_DELEGADAS}): la decide una persona`;
+  return null;
+}
+
+module.exports = { topeDeRetomas, soloDelDueno, callarSinCoordinadora, accountPaths, confirmationRecord, confirmaLaDesignacion, confirmedDesignation, delegaSinVentana, firmaPorElDueno, signerOf, NUNCA_DELEGABLES, profileLists };
 
 if (require.main === module) process.exit(cli(process.argv.slice(2)));

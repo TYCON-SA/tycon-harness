@@ -855,6 +855,46 @@ test('T18c Coordinadora_NoLevantaElNoDeUnaPersona_NiFirmaComoTramite @T-949', (t
   assert.ok(!gates(c).some((l) => l.name === 'autonomy-resume' && l.status === 'ok'), 'no queda decidido');
 });
 
+// 🔴 Falla con: una coordinadora que retoma la misma historia sin tope (el control de cierre la detiene, ella la retoma con
+//    las vueltas en cero, y así sin fin), o un tope que cuenta las retomas de una persona o las de otra historia (T-955).
+test('T18d Coordinadora_TopeDeDosRetomasPorHistoria_LaTerceraEsperaAUnaPersona @T-955', (t) => {
+  const c = casaNueva(t);
+  const ad = require(path.join(SCRIPTS, 'lib', 'autonomy-decision.js'));
+  assert.strictEqual(ad.TOPE_RETOMAS_DELEGADAS, 2);
+  const detener = (i) => escribirMarcador(c, { ...DETENIDA, escalation: { ...DETENIDA.escalation, at: new Date(Date.parse(AT_A) + i * 60000).toISOString() } });
+  const retomar = () => marker(c, ['resume-autonomy', '--for-session', S], { sid: COORD, ventana: { delegadaPor: COORD } });
+  // una persona la retoma con su click: no cuenta para el tope
+  detener(0);
+  let r = marker(c, ['resume-autonomy'], { ventana: { via: 'click' } });
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  // la coordinadora, dos veces
+  for (const i of [1, 2]) {
+    detener(i);
+    r = retomar();
+    assert.strictEqual(r.status, 0, `retoma ${i}: ${r.stdout}${r.stderr}`);
+    assert.strictEqual(leerMarcador(c).autonomous, true, `retoma ${i}`);
+  }
+  const historia = leerMarcador(c).storyId;
+  assert.ok(historia, 'el marcador de la prueba nombra su historia');
+  assert.deepStrictEqual(ad.retomasDelegadas(c.estado, historia), { n: 2 });
+  assert.deepStrictEqual(ad.retomasDelegadas(c.estado, 'otra-historia'), { n: 0 }, 'cuenta por historia');
+  // la tercera: no la retoma, el marcador sigue detenido y el motivo lo dice
+  const m = detener(3);
+  r = retomar();
+  assert.notStrictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.match(r.stderr, /ya retomó 2 veces la historia .*la decide una persona/, r.stderr);
+  assert.deepStrictEqual(leerMarcador(c), m, 'sigue detenida');
+  // la delegación del perfil tampoco la da: el freno la manda a una persona
+  const DS = require(path.join(RAIZ, 'scripts', 'lib', 'delegated-signing.js'));
+  const motivo = DS.topeDeRetomas({ estado: c.estado, historia });
+  assert.match(motivo, /ya retomó 2 veces la historia/);
+  assert.strictEqual(DS.topeDeRetomas({ estado: c.estado, historia: 'otra-historia' }), null);
+  // una persona, con su click, sí la retoma
+  r = marker(c, ['resume-autonomy'], { ventana: { via: 'click' } });
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.strictEqual(leerMarcador(c).autonomous, true);
+});
+
 /**
  * Un módulo que envuelve `exigir` de la ventana y, después de la firma, cierra la ejecución: con `AFTER_SIGN=borrar`
  * borra el marcador de `AFTER_SIGN_MARKER`. El texto es fijo: la ruta viaja por el ambiente.

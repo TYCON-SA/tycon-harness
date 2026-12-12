@@ -89,7 +89,7 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | `write-after-release` | 2 · excepción | dev y mantenimiento | liberar el freno que sigue a una mirada fallida de lo que escribió un comando (nunca la sesión frenada: la persona, o la coordinadora designada por defecto) | `write-after-release` |
 | `adhoc-lane:datos` | 2 · excepción | dev y mantenimiento | dejar pasar un arreglo rápido que cambia de dónde sale un dato o quién lo ve, sin historia (sólo el click del dueño) | `adhoc-lane:datos` |
 | `adhoc-lane:guardado-ajeno` | 2 · excepción | dev y mantenimiento | dejar pasar una vez un guardado ajeno a un camino corto que espera sus revisores (el click o la terminal de una persona, o la coordinadora si el perfil se lo delega) | `adhoc-lane:guardado-ajeno` |
-| `autonomy-resume` | 2 · excepción | dev y mantenimiento | volver al modo autónomo una ejecución que el control de cierre detuvo, con las vueltas en cero (el click o la terminal de la persona, o la coordinadora designada por defecto) | `autonomy-resume` |
+| `autonomy-resume` | 2 · excepción | dev y mantenimiento | volver al modo autónomo una ejecución que el control de cierre detuvo, con las vueltas en cero (el click o la terminal de la persona, o la coordinadora designada por defecto, hasta 2 veces por historia) | `autonomy-resume` |
 | `adhoc-lane:sobre-cupo` | 2 · excepción | dev y mantenimiento | abrir un arreglo rápido que pasa el tope de archivos del camino corto, aunque se recomienda una historia (cuentan sólo los archivos de implementación, sin pruebas ni guías) | `adhoc-lane:sobre-cupo` |
 | `escape:DOD_BYPASS` | 2 · excepción | dev y mantenimiento | saltear todos los controles del commit | `escape:DOD_BYPASS` |
 | `critical-waiver` | 2 · excepción | dev y mantenimiento | eximir un hallazgo crítico | `critical-waiver` |
@@ -137,7 +137,8 @@ Cuatro firmas dejaron de ser del dueño: **eximir un comando de la comparación 
 perdida una ejecución** (`lost-run` y su forma `lost-run:particion`), **liberar el freno que sigue a una mirada fallida**
 (`write-after-release`) y **volver al modo autónomo** (`autonomy-resume`). Las firma la coordinadora designada aunque
 el perfil no las nombre en `approvals.delegated_signing`. Sin coordinadora, las firma la persona que trabaja, con su
-click o su terminal. Lo que deja de firmar el dueño no vuelve a él.
+click o su terminal. Volver al modo autónomo la coordinadora lo hace hasta 2 veces por historia: la tercera espera a
+una persona, para que el tope de vueltas siga frenando. Lo que deja de firmar el dueño no vuelve a él.
 
 Siguen las otras llaves de la delegación: la máquina en `approvals.delegated_machines`, la coordinadora confirmada, y
 pedidas por ella para otra sesión, nunca para sí. Ninguna sale sola como trámite. Para que una vuelva a ser sólo del

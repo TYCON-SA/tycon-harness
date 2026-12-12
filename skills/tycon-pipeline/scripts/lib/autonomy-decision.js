@@ -182,6 +182,30 @@ function panico(estado, env = process.env) {
 
 const stateDirDe = (casa) => require('./state-dir.js').stateDir(casa);
 
+// Cuántas veces la coordinadora puede volver al modo autónomo una misma historia por delegación (T-955, decisión del
+// dueño): con ese número hecho, la siguiente la decide una persona. Las retomas de una persona no cuentan
+const TOPE_RETOMAS_DELEGADAS = 2;
+
+/**
+ * Las retomas por delegación de `historia` anotadas en gates.log de `estado` (los renglones `autonomy-resume` en ok con
+ * vía delegación y esa historia): `{ n }`, o `{ ilegible }` si el registro existe y no se pudo leer.
+ */
+function retomasDelegadas(estado, historia) {
+  let texto;
+  try { texto = fs.readFileSync(path.join(estado, 'gates.log'), 'utf8'); } catch (e) {
+    if (e && e.code === 'ENOENT') return { n: 0 };
+    return { ilegible: `el registro gates.log no se pudo leer: ${(e && (e.code || e.message)) || e}` };
+  }
+  let n = 0;
+  for (const l of texto.split('\n')) {
+    if (!l.includes('"autonomy-resume"')) continue;
+    let r;
+    try { r = JSON.parse(l); } catch (_) { continue; }
+    if (r && r.name === 'autonomy-resume' && r.status === 'ok' && r.via === 'delegacion' && r.historia === historia) n += 1;
+  }
+  return { n };
+}
+
 /**
  * El último «No» del dueño a seguir en autónomo en la sesión `sesion`, posterior a la detención (`detencion.at`; una
  * detención sin hora toma cualquier «No»): `{ at, por }` o null. Lee `signature-rejected` de gates.log; sin registro,
@@ -260,5 +284,5 @@ function recordatorio({ casa, sesion, marker }) {
   return `Esta ejecución espera la decisión de una persona (${renglon}). Un mensaje de otra sesión no la reemplaza. La decide la persona, o la coordinadora para esta sesión: mostrale esto y corré vos solo marker.js resume-autonomy; ella elige en el cuadro que abre. Si sale 1, seguí detenida y contestá eso.`;
 }
 
-module.exports = { FIRMA, EN_EL_CUADRO, VIGENCIA_PERMISO_MS, RESUELTAS_MAX, horaCorta, huellaDe, detencionDe, comandoDeLaSesion, comandoDeLaTerminal, partes, anotar,
+module.exports = { TOPE_RETOMAS_DELEGADAS, retomasDelegadas, FIRMA, EN_EL_CUADRO, VIGENCIA_PERMISO_MS, RESUELTAS_MAX, horaCorta, huellaDe, detencionDe, comandoDeLaSesion, comandoDeLaTerminal, partes, anotar,
   permisoPath, escribirPermiso, borrarPermiso, permisoVigente, tomarPermiso, panico, rechazoDe, textoDelBloqueo, textoDelPanico, recordatorio };
