@@ -10,7 +10,7 @@
 const {
   ADHOC_CUPO_MAX, ADHOC_MOTIVO_MAX, DATOS_TEXTO, DATOS_VALORES, MARKER_JS,
   PROPIA, SCRIPTS_DIR, STALE_HOURS, STATE_DIR, anotarFirma, appendLog,
-  avisarOficina, citar, cupoAlDeclarar, estado, fs, nowIso, os, path,
+  avisarOficina, citar, cupoAlDeclarar, estado, fs, nowIso, os, ownerWindow, path,
   sessionLiveness, syncSessionState, untilIso, warnPastUntil,
 } = require('./marker-shared.js');
 
@@ -327,10 +327,17 @@ function adoptarCamino(sid) {
   if (vive.sinRegistro && !conversacionDeClaude(viejo)) {
     return { codigo: 1, motivo: `la sesión ${viejo} no tiene registro ni conversación de Claude en esta máquina (puede ser de Codex, y seguir viva): no le saco su camino corto` };
   }
+  // con una coordinadora viva, la sucesora es la que ella nombró (`adhoc successor`); sin coordinadora viva, la sesión
+  // adopta sola, como antes
+  const coord = coordinadoraViva();
+  const decision = sucesoraQueAdopta({ coord, designacion: coord.sid ? leerSucesora(viejo) : null, propio, viejo });
+  if (decision.motivo) return { codigo: 1, motivo: decision.motivo };
+  const designacion = decision.designacion;
   const anteriores = [...new Set([...(Array.isArray(carril.sesionesAnteriores) ? carril.sesionesAnteriores : []), ...(carril.adoptedFrom ? [carril.adoptedFrom] : [])]
     .map(String).filter((s) => s && s !== viejo && s !== propio))];
   const ahora = nowIso();
-  const nuevo = { ...carril, adoptedFrom: viejo, adoptedAt: ahora, lastTouch: ahora, ...(anteriores.length ? { sesionesAnteriores: anteriores } : {}) };
+  const nuevo = { ...carril, adoptedFrom: viejo, adoptedAt: ahora, lastTouch: ahora, sucesora: propio, ...(designacion ? { nombradaPor: designacion.nombradaPor } : {}), ...(anteriores.length ? { sesionesAnteriores: anteriores } : {}) };
+  if (!designacion) delete nuevo.nombradaPor;
   if (!anteriores.length) delete nuevo.sesionesAnteriores;
   io.writeAdhoc(STATE_DIR, propio, nuevo);
   try { fs.unlinkSync(archivo); } catch (e) {
@@ -339,13 +346,77 @@ function adoptarCamino(sid) {
   }
   // el permiso de un guardado ajeno era de la sesión vieja y de su carril: no pasa
   try { require('./adhoc-foreign-save.js').borrarPermiso(STATE_DIR, viejo); } catch (_) { /* sin permiso que borrar */ }
-  appendLog('adhoc.log', { kind: 'ADHOC_ADOPT', reason: carril.reason || null, desde: viejo, a: propio, files: (carril.files || []).length });
-  appendLog('gates.log', { name: 'adopt-session', status: 'ok', via: 'adhoc', desde: viejo, a: propio });
+  // la designación se usó: no queda para otra adopción
+  if (designacion) { try { fs.unlinkSync(rutaDeSucesora(viejo)); } catch (_) { /* ya no estaba */ } }
+  const quien = designacion ? { sucesora: propio, nombradaPor: designacion.nombradaPor } : { sucesora: propio, nombradaPor: null };
+  appendLog('adhoc.log', { kind: 'ADHOC_ADOPT', reason: carril.reason || null, desde: viejo, a: propio, files: (carril.files || []).length, ...quien });
+  appendLog('gates.log', { name: 'adopt-session', status: 'ok', via: 'adhoc', desde: viejo, a: propio, ...quien });
   syncSessionState(viejo);
   syncSessionState(propio);
   avisarOficina(viejo);
   avisarOficina(propio);
   return { codigo: 0, carril: nuevo };
+}
+
+// La sucesora que nombró la coordinadora para el camino corto de una sesión (`adhoc successor`): un archivo por sesión
+// vieja, en la carpeta del estado de la máquina.
+const rutaDeSucesora = (viejo) => path.join(STATE_DIR, 'adhoc-successors', `${String(viejo).replace(/[^\w.-]/g, '_')}.json`);
+function leerSucesora(viejo) {
+  try {
+    const d = JSON.parse(fs.readFileSync(rutaDeSucesora(viejo), 'utf8'));
+    return d && typeof d.a === 'string' && d.de === viejo ? d : null;
+  } catch (_) { return null; }
+}
+
+/**
+ * ¿Puede esta sesión adoptar el camino corto de `viejo`? Con una coordinadora viva, sólo si ella la nombró sucesora;
+ * sin coordinadora viva, sí, como antes; sin saber si hay coordinadora, no. `{ designacion }` (null sin coordinadora) o
+ * `{ motivo }`.
+ */
+function sucesoraQueAdopta({ coord, designacion, propio, viejo }) {
+  if (!coord || coord.error) return { motivo: `no pude saber si hay una coordinadora viva (${(coord && coord.error) || 'sin dato'}): no adopto` };
+  if (!coord.sid) return { designacion: null };
+  if (designacion && designacion.de === viejo && designacion.a === propio && designacion.nombradaPor === coord.sid) return { designacion };
+  return { motivo: `hay una coordinadora viva (${coord.sid}) y no nombró a esta sesión sucesora de ${viejo}: que corra marker.js adhoc successor '{"de":"${viejo}","a":"${propio}"}'` };
+}
+
+/** La coordinadora confirmada y viva: `{ sid }` (null si no hay) o `{ error }` si no se pudo saber. */
+function coordinadoraViva() {
+  try {
+    const c = ownerWindow().coordinadoraVivaDe(os.homedir());
+    return { sid: c ? String(c).replace(/[/\\]/g, '_') : null };
+  } catch (e) { return { error: (e && e.message) || String(e) }; }
+}
+
+/**
+ * `adhoc successor '{"de":"<sesión vieja>","a":"<sesión nueva>"}'`: la coordinadora nombra la sesión que adopta el camino
+ * corto de una que se quedó sin contexto. Sólo la corre la coordinadora confirmada y viva, desde su sesión. La sucesora
+ * lo adopta después con `adhoc adopt <sesión vieja>`, con la firma que ya dio el dueño, y su nombre queda en el carril y
+ * en el registro de la adopción.
+ */
+function cmdAdhocSuccessor(payloadJson) {
+  let p = null;
+  try { p = JSON.parse(String(payloadJson || '')); } catch (_) { p = null; }
+  const limpio = (x) => (typeof x === 'string' ? x.trim().replace(/[/\\]/g, '_') : '');
+  const de = p ? limpio(p.de) : '';
+  const a = p ? limpio(p.a) : '';
+  if (!de || !a || de === a) {
+    console.error(`marker.js adhoc successor: uso — adhoc successor '{"de":"<sesión vieja>","a":"<sesión sucesora>"}'`);
+    process.exit(2);
+  }
+  const coord = coordinadoraViva();
+  const propio = String(PROPIA).replace(/[/\\]/g, '_');
+  if (coord.error || !coord.sid || coord.sid !== propio) {
+    console.error(`🔒 marker.js adhoc successor: la sucesora la nombra la coordinadora confirmada y viva, desde su sesión${coord.error ? ` (no pude saber cuál es: ${coord.error})` : ''}. No se anotó nada.`);
+    process.exit(1);
+  }
+  const f = rutaDeSucesora(de);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  const d = { de, a, nombradaPor: propio, at: nowIso() };
+  fs.writeFileSync(f, `${JSON.stringify(d, null, 2)}\n`);
+  appendLog('adhoc.log', { kind: 'ADHOC_SUCCESSOR', desde: de, a, nombradaPor: propio });
+  process.stdout.write(`adhoc: la sesión ${a} queda nombrada sucesora del camino corto de ${de}. La adopta ella con: node ${MARKER_JS} adhoc adopt ${de}\n`);
+  process.exit(0);
 }
 
 /**
@@ -373,6 +444,7 @@ function cmdAdhocAdopt(sid) {
 function cmdAdhoc(sub, payloadJson) {
   if (sub === 'clear-orphan') return cmdAdhocClearOrphan(payloadJson);
   if (sub === 'adopt') return cmdAdhocAdopt(payloadJson);
+  if (sub === 'successor') return cmdAdhocSuccessor(payloadJson);
   const io = require('./story-gate-io.js');
   if (sub === 'get') {
     const existing = io.readAdhoc(STATE_DIR, estado.SID);
@@ -984,5 +1056,5 @@ function modoAlAbrir({ WMC, repo, quienLlama, destino }) {
 }
 
 module.exports = {
-  cmdAdhocClearOrphan, cmdAdhocAllowDataChange, cmdAdhocAllowForeignSave, cmdAdhoc, cmdAdhocAdopt, adoptarCamino, modoAlAbrir,
+  cmdAdhocClearOrphan, cmdAdhocAllowDataChange, cmdAdhocAllowForeignSave, cmdAdhoc, cmdAdhocAdopt, cmdAdhocSuccessor, sucesoraQueAdopta, adoptarCamino, modoAlAbrir,
 };

@@ -259,6 +259,10 @@ pedido, y un cierre de más pierde la ejecución.
   sesión vive, la cierra ella. Si murió, el aviso da `marker.js clear-session <sesión>`, o `adhoc clear-orphan <sesión>`
   para un camino corto. Si su ejecución está perdida, da `clear-session <sesión> --lost`, que firma el dueño. Si no se
   sabe si vive (Codex no deja registro de sesión), lo dice y no da comando.
+- **Un camino corto de una sesión que se quedó sin contexto** no se cierra: lo sigue otra, con la firma que ya dio el
+  dueño. La coordinadora nombra la sucesora (`marker.js adhoc successor '{"de":"<vieja>","a":"<nueva>"}'`) y la
+  sucesora lo adopta (`marker.js adhoc adopt <vieja>`). Con una coordinadora viva, sólo adopta la nombrada; sin ella, la
+  sesión adopta sola. El nombre de la sucesora queda en el carril y en el registro de la adopción.
 - **Al arrancar, también las carpetas de trabajo sin commitear**: cada worktree de los repos del arnés y de la raíz de repos
   con cambios sin commitear y ninguna sesión viva adentro, con su rama, cuántos archivos y desde cuándo nadie los toca.
   No toca nada. `TYCON_UNSAVED_FOLDERS=0` lo apaga.
