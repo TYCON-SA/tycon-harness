@@ -6468,6 +6468,12 @@
       "requiere": []
     },
     {
+      "__nota": "informe de unificación, punto 6: una sola puerta para pedir o mirar el turno de tarea pesada. take, grant, besidePass, el gancho del pase sin pipeline y el estado de la coordinadora leen el turno con turnView y reparten la reserva con reserveRelation (heavy-turn.js), y la misma reserva vista por cada puerta y cada sesión da lo de siempre. Con HOME de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/heavy-turn-door.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.17, tandas W3 y W4 (T33-T37 y los casos del pase adversarial): el aplicador de la lista única de hooks (scripts/setup/apply-hooks.js) — qué decide con cada integración, perfil y opt-in, que deja el mismo settings.json que el instalador de antes, las dos reglas de identidad (Mac/Linux por archivo, Windows por la ruta del repo), la marca de codificación, los permisos, los matchers repetidos, la sección de rutas que no se pueden registrar y la desinstalación de un bash entre comillas y de los enlaces duros anotados. Con HOME y settings.json de prueba; no usa bash ni pwsh.",
       "raiz": "arnes",
       "ruta": "tests/apply-hooks.test.js",
