@@ -1138,8 +1138,7 @@ function cmdReadabilityBrief(cmd, args) {
   if (args.scope !== undefined && args.scope !== 'ui') { process.stderr.write(`--scope sólo acepta «ui» (vino «${args.scope}»)\n`); process.exit(2); }
   const brief = readabilityBrief({ scope: args.scope === 'ui' ? 'ui' : 'guide' });
   for (const p of brief.problems) process.stderr.write(`⚠️  ${p}\n`);
-  process.stdout.write(brief.text + '\n');
-  process.exit(0);
+  return salidaGrande(brief.text + '\n', 0);
 }
 
 

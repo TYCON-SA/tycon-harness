@@ -294,6 +294,23 @@ test('acTextsFromSpec: una sola forma abre criterios, la misma de parseAcsFromSp
   const vinetas = S('- **AC1**: uno', '- **AC2**: dos', '```', '1. un ejemplo', '2. otro', '```');
   assert.match(textos(vinetas)[1], /uno/);
   assert.match(textos(vinetas)[2], /dos/);
+  // 🔴 Falla con: la sangría de los criterios es la menor de la sección. Una nota numerada sin sangría arriba de la lista
+  // hacía de la lista entera el detalle del criterio 1.
+  const conNota = S('Notas:', '1. esto es una nota', '', '- Criterios:', '   1. **Given** uno, **Then** uno.', '   2. **Given** dos, **Then** dos.', '   3. **Given** tres, **Then** tres.');
+  assert.deepEqual(checks.parseAcsFromSpec(conNota), [1, 2, 3]);
+  assert.match(textos(conNota)[1], /Given uno/);
+  assert.doesNotMatch(textos(conNota)[1], /nota|dos/);
+  assert.match(textos(conNota)[2], /Given dos/);
+  // los sub-items de un criterio siguen siendo suyos aunque sean más que los criterios
+  const subMasLargos = S('1. el listado muestra', 'en dos renglones', '   1. el nombre', '   2. la fecha', '   3. el monto', '2. Guardar crea el registro');
+  assert.match(textos(subMasLargos)[1], /el listado muestra.*el nombre.*el monto/);
+  assert.match(textos(subMasLargos)[2], /Guardar crea el registro/);
+  // Límite: una lista numerada más larga que la de criterios, con sangría después de un párrafo o en un bloque de código
+  // con sangría, gana como lista de criterios. No se separa sin adivinar; esas historias ya cuentan un criterio de más.
+  // pasos numerados bajo una viñeta de un criterio son suyos, aunque sean más que los criterios
+  const pasos = S('1. **Given** el listado, **Then** se crea el registro.', '   - Casos:', '     1. sin nombre', '     2. con nombre repetido', '     3. con nombre válido', '2. **Given** el detalle, **Then** muestra la fecha.');
+  assert.match(textos(pasos)[1], /el listado.*sin nombre/);
+  assert.match(textos(pasos)[2], /el detalle/);
   // un subtítulo más profundo es del criterio; uno de su nivel lo cierra
   const sub = S('### AC-1 — uno', 'Texto uno.', '#### Detalle', 'hace click en Guardar', '### Notas', 'nada de esto', '### AC-2 — dos', 'Texto dos.');
   assert.match(textos(sub)[1], /Texto uno.*hace click en Guardar/);

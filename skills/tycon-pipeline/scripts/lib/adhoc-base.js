@@ -1158,9 +1158,24 @@ function mismoRepo(a, b) {
   return r(a) === r(b);
 }
 
+/**
+ * Las copias del carril anterior de la sesión que un carril nuevo reemplaza, o null si lo conserva: sin carril anterior,
+ * con alguno de sus repos en la lista nueva, o si de alguna de las dos listas no se sabe la copia. Una copia es la raíz
+ * de git de cada archivo (un worktree es otra copia del mismo repo). Lo medido en una copia no pasa a la otra: el
+ * carril nuevo empieza sin los archivos tocados ni las constancias del anterior.
+ */
+function copiasQueSeReemplazan(existing, allowedFiles) {
+  if (!existing) return null;
+  const nuevos = [...new Set((allowedFiles || []).map(raizDe).filter(Boolean))];
+  const viejos = [...new Set([...(existing.allowedFiles || []), ...(existing.files || []), ...(existing.rutas || [])]
+    .map(raizDe).filter(Boolean).concat(Object.keys(existing.bases || {})))];
+  if (!nuevos.length || !viejos.length) return null;
+  return viejos.some((v) => nuevos.some((n) => mismoRepo(v, n))) ? null : viejos;
+}
+
 /** ¿La huella sirve para una constancia? Una incompleta, no. */
 const huellaCompleta = (h) => typeof h === 'string' && !h.startsWith('incompleta:');
 
 module.exports = { traerBase, conBase, conBasesAlDia, mismoOrigen, formaDeLaRemota, repoConoce, medirLoPropio, rutasDe, reposQueSeMiden, marcaSinSustento,
-  anotarGuardadoDelCarril, ramasDelCarril, idDelCarril, puntaConConstancia, reposDelCarril, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA,
+  anotarGuardadoDelCarril, ramasDelCarril, idDelCarril, puntaConConstancia, reposDelCarril, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA, copiasQueSeReemplazan,
   selloDelCarril, constanciaDelCarril, constanciaVigente, estadoDeLaConstancia, choquesEnTexto, loQueVenceDesdeElSello, pruebaQueNoVence };

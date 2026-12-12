@@ -526,8 +526,7 @@ test('T30 ConsultaGraphqlDeLectura_EscritaEntera_NoFrena — @fix-T-892', () => 
     q('{ repository(owner:\\"acme\\",name:\\"arnes\\"){ pullRequest(number:$n){ isInMergeQueue mergedAt } } }'),
     `for n in 1320 1322; do ${q('{ repository(owner:\\"acme\\",name:\\"arnes\\"){ pullRequest(number:$n){ isInMergeQueue } } }')}; done`,
     `for n in 1320 1322; do gh api graphql -F n=$n -f query='query($n:Int!){ repository(owner:"acme",name:"arnes"){ pullRequest(number:$n){ mergedAt } } }'; done`,
-    // adentro de un bucle o de un `if`, lanzado sin sustitución: un programa en el medio (xargs) sumaría argumentos
-    `for i in 1 2 3; do ${LEE}; sleep 60; done`,
+    // adentro de un bucle o de un `if`, con un programa en el medio (xargs) que sumaría argumentos
     "for i in 1; do xargs gh api graphql -f query='{ viewer{ login } mergedAt }' < args.txt; done",
     "if xargs gh api graphql -f query='{ viewer{ login } mergedAt }' < args.txt; then :; fi",
     // la tercera revisión: un `$(…)` sin comillas corta el comando y lo que sigue no se leería
@@ -566,6 +565,84 @@ test('T30 ConsultaGraphqlDeLectura_EscritaEntera_NoFrena — @fix-T-892', () => 
     `${DEF}gh api graphql -f query="query A{viewer{login}} $M" -f 'operationName[]=B'`,
     `${DEF}gh api graphql -f query="{ a(n:$n) mergedAt }" -f 'query[]=mutation B{x}'`,
     'gh api graphql -fquery="mutation{ enqueuePullRequest(input:{pullRequestId:\\"$ID\\"}){ clientMutationId } }"',
+  ]) {
+    const l = leer(cmd);
+    assert.ok(l.length > 0 && l.every((x) => x.ilegible || x.id), `${cmd}: ${JSON.stringify(l)}`);
+  }
+});
+
+// Caso (T-922, parte 2): la espera de un pedido por su número en un bucle, con el número como variable de GraphQL
+// (`-F n="$n"`) y la consulta escrita tal cual, la frenaba la red gruesa: el lector no sabía si la palabra iba entre
+// comillas. Ahora la palabra dice si llega como una sola: el valor de un campo con la clave escrita tal cual se lee, y el
+// `gh` que corre la palabra de un bucle o de un `if` (sin otro programa en el medio) también.
+// 🔴 Falla con: la red gruesa contando el `gh api graphql` de lectura con `-F n="$n"`, o el de un `do gh`.
+test('T31 ConsultaGraphqlDeLectura_ValorEntreComillas_NoFrena — @fix-T-922', () => {
+  const leer = require(LECTOR).leer;
+  const CONSULTA = '-f query=\'query($n:Int!){ repository(owner:"acme",name:"arnes"){ pullRequest(number:$n){ isInMergeQueue mergedAt } } }\'';
+  for (const cmd of [
+    `for n in 1320 1322; do gh api graphql ${CONSULTA} -F n="$n" --jq .data; done`,
+    `for n in 1320; do s=$(gh api graphql ${CONSULTA} -F "n=$n"); echo $s; done`,
+    `gh api graphql ${CONSULTA} -Fn="$n"`,
+    `gh api graphql ${CONSULTA} --field n="$n" -f owner="$OWNER"`,
+    `while true; do gh api graphql ${CONSULTA} -F n=1320 --jq .data; sleep 60; done`,
+    `if gh api graphql ${CONSULTA} -F n="$n" --jq .data.mergedAt; then :; fi`,
+    `n=1320; s=$(gh api graphql ${CONSULTA} -F n="\${n}")`,
+    // a un lector de la lista, la salida no corre
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="$n" | jq -r .data | grep -q true; done`,
+    // la consulta entre comillas dobles con el `$` escapado está escrita tal cual
+    `for n in 1; do gh api graphql -f query="query(\\$n:Int!){ pullRequest(number:\\$n){ mergedAt } }" -F n="$n"; done`,
+  ]) assert.deepStrictEqual(leer(cmd), [], cmd);
+  // sigue frenando en el bucle (lo que este cambio deja leer): la palabra que se parte, la clave que arma la terminal, la
+  // consulta o el operationName armados, otra opción armada, y un programa en el medio que suma argumentos
+  const malos = [
+    '-F n=$n', '-F "$K=1"', '-F "${K}=1"', '-F n="$@"', '-F n="${a[@]}"', '-F n="$d"/*', '-F query="$Q"',
+    '-F operationName="$O"', '-F n="$n" --jq "$J"', '-iF n="$n"', '-F n="$n" $X', '-F "n=$n" "$@"',
+  ];
+  for (const cmd of [
+    ...malos.map((m) => `for n in 1; do gh api graphql ${CONSULTA} ${m}; done`),
+    `for n in 1; do xargs gh api graphql ${CONSULTA} -F n="$n" < args.txt; done`,
+    `for n in 1; do timeout 30 gh api graphql ${CONSULTA} -F n="$n"; done`,
+    `for n in 1; do time gh api graphql ${CONSULTA} -F n="$n"; done`,
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="$n" | bash; done`,
+    // del pase adversarial: lo que va antes del grupo, armado por la terminal, no está en las palabras
+    `for n in 1; do gh -R $r api graphql ${CONSULTA} -F n="$n"; done`,
+    `for n in 1; do gh -R $r api graphql ${CONSULTA}; done`,
+    `for n in 1; do gh --repo="$r" api graphql ${CONSULTA}; done`,
+    // del pase adversarial: la palabra de la terminal como valor de una opción de xargs
+    `for n in 1; do xargs -E then gh api graphql ${CONSULTA} -F n="$n" < payload.txt; done`,
+    `for n in 1; do xargs -a do gh api graphql ${CONSULTA} -F n="$n"; done`,
+    `for n in 1; do xargs -E else gh api graphql ${CONSULTA}; done`,
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="$n" |& bash; done`,
+    // de la revisión de Fable: zsh parte `"$=n"` aun entre comillas; un segundo gh con la ruta armada que escribe; la
+    // salida a una terminal con su ruta, detrás de env, o a otro intérprete
+    `while read n; do gh api graphql ${CONSULTA} -F n="$=n"; done < f`,
+    `while read n; do gh api graphql ${CONSULTA} -F n="$^=n"; done < f`,
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="\${~n}"; done`,
+    `until gh api graphql ${CONSULTA} -F n="$n" --jq .x; do sleep 5; done; gh api -X PUT "repos/a/b/pulls/$n/$m"`,
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="$n" && gh api "$@"; done`,
+    `if gh api graphql ${CONSULTA} -F n="$n"; then :; gh api -X PUT "repos/a/b/pulls/$n/$m"; fi`,
+    `while read n; do gh api graphql ${CONSULTA} -F n="$n" | /bin/bash; done < f`,
+    `while read n; do gh api graphql ${CONSULTA} -F n="$n" | env bash; done < f`,
+    `while read n; do gh api graphql ${CONSULTA} -F n="$n" | python3; done < f`,
+    // segunda mirada de Fable: el «zip» de zsh entre llaves, y la salida a una terminal por otros caminos
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="\${n:^m}"; done`,
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="\${n:-1}"; done`,
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="$n[(f)1]"; done`,
+    ...['nice bash', 'nohup bash', '"bash"', '\\bash', '$SHELL', '( bash )', '{ bash; }', 'xargs sh -c x', 'tee >(bash)', 'jq . | bash', 'while read l; do eval "$l"; done']
+      .map((t) => `for n in 1; do gh api graphql ${CONSULTA} -F n="$n" | ${t}; done`),
+    // tercera mirada de Fable: un subíndice detrás de un parámetro especial, la salida por una sustitución de proceso,
+    // eval o sh -c, y la ruta de merge con una palabra que arma la terminal
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="$*[@]"; done`,
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="$1[@]"; done`,
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="$n" | jq . > >(bash); done`,
+    `for n in 1; do bash <(gh api graphql ${CONSULTA} -F n="$n"); done`,
+    `for n in 1; do eval "$(gh api graphql ${CONSULTA} -F n="$n")"; done`,
+    `for n in 1; do bash -c "$(gh api graphql ${CONSULTA} -F n="$n")"; done`,
+    'gh api "$o" PUT repos/a/b/pulls/5/merge',
+    'gh api "-$x" repos/a/b/pulls/5/merge',
+    // última mirada de Fable: un segundo pedido GraphQL en el bucle, con la consulta en una palabra armada
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="$n"; gh api graphql "$x"; done`,
+    `for n in 1; do gh api graphql ${CONSULTA} -F n="$n"; gh api graphql ${CONSULTA} "$@"; done`,
   ]) {
     const l = leer(cmd);
     assert.ok(l.length > 0 && l.every((x) => x.ilegible || x.id), `${cmd}: ${JSON.stringify(l)}`);

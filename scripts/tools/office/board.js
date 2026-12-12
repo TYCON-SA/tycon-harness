@@ -64,7 +64,9 @@ const porSitio = (nombre, local, argvDe) => function porSitioOLocal(sdir, ...arg
 const hijo = (sdir, argv) => BR().porElHijo(sdir, argv);
 
 const add = porSitio('add', core.add, (sdir, pairs) => hijo(sdir, ['add', ...pairs]));
-const set = porSitio('set', core.set, (sdir, id, pairs) => hijo(sdir, ['set', id, ...pairs]));
+// `sinCola`: con el tablero en el sitio y sin red, no lo deja en la cola; sale con error (tomar una ficha: una toma
+// diferida no sirve)
+const set = porSitio('set', core.set, (sdir, id, pairs, { sinCola = false } = {}) => hijo(sdir, ['set', id, ...pairs, ...(sinCola ? ['--no-queue'] : [])]));
 const close = porSitio('close', core.close, (sdir, id, { real = null } = {}) => hijo(sdir, ['close', id, ...(real ? ['--real', real] : [])]));
 const drop = porSitio('drop', core.drop, (sdir, id, motivo) => hijo(sdir, ['drop', id, '--reason', String(motivo || '')]));
 const tocaConfirm = porSitio('tocaConfirm', core.tocaConfirm, (sdir, id) => hijo(sdir, ['due', 'confirm', id]));

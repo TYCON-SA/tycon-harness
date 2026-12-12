@@ -268,6 +268,10 @@ request, and closing too early loses the run.
   `marker.js clear-session <session>`, or `adhoc clear-orphan <session>` for a shortcut lane. If its run is lost, it gives
   `clear-session <session> --lost`, which the owner signs. If it cannot tell whether the session is alive (Codex leaves
   no session record), it says so and gives no command.
+- **A shortcut lane of a session that ran out of context** is not closed: another one carries it on, with the signature
+  the owner already gave. The coordinator names the successor (`marker.js adhoc successor '{"de":"<old>","a":"<new>"}'`)
+  and the successor adopts it (`marker.js adhoc adopt <old>`). With a live coordinator, only the named one adopts;
+  without one, the session adopts on its own. The successor's name stays in the lane and in the adoption record.
 - **At startup, also the work folders with uncommitted changes**: each worktree of the harness repos and of the repos
   root with uncommitted changes and no live session inside, with its branch, how many files and how long nobody has
   touched them. It changes nothing. `TYCON_UNSAVED_FOLDERS=0` turns it off.
@@ -896,6 +900,12 @@ one has. Tests go per repo, each in its folder:
 **Declaring it again keeps everything.** With another quota or another reason, the lane keeps its list, its high-risk mark
 and its records, which hold while what they measured does not change. A new task in the same session goes on a new branch
 from `main`: on the previous task's branch, its commits count toward the quota.
+
+**One session, one copy at a time.** Each session has a single quick fix. Opening it in another copy (another worktree of
+the same repo, or another repo) replaces the previous one, and what was done there is lost: the files touched, the
+tests, the reviewers and the pass. So a second fix goes to another session, or waits until the first one is saved and
+closed. One after the other works fine; interleaving them means redoing everything. `adhoc set` warns before the
+signature when it changes copy, with what is lost.
 
 - **On the same machine.** The designated session declares it for the tab it gave the work to, with
   `marker.js adhoc set '<json>' --for-session <session>`. It runs with no window only if the profile delegates

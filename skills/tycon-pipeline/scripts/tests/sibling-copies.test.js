@@ -723,3 +723,182 @@ test('E26 un guion que sólo lanza las pruebas no cuenta en vivo aunque esté s�
   // el guion de verdad, en la copia, sigue contando
   assert.strictEqual(armar(SOLO_PRUEBAS, DE_VERDAD).perAc[1].verdict, 'RUNTIME');
 });
+
+// 🔴 Falla con: la comparación de la historia mira cómo reparte cada tanda sus criterios entre `acs` y `acs_pending`. Pasarlos
+// de una lista a la otra, como hace el cierre de una tanda, hacía otra historia y nada contaba.
+// Límite: una clave del bloque de tandas que el lector no conoce no se compara. La matriz la lee sólo para saber si una
+// tanda bloqueada nombra una pantalla.
+test('E27 pasar los criterios de una tanda de pendientes a hechos no hace otra historia', () => {
+  const lib = require(path.join(SCRIPTS, 'lib', 'companion-repos.js'));
+  const P = conEvidencia({ declarados: ['Back/src/viejo.js'], frontmatter: ['pipelines:', '  - name: A', '    status: ready-for-dev', '    acs_pending: [1]', '  - name: B', '    status: blocked', '    acs_pending: [2]'] });
+  const c = path.join(P.raiz, 'Prod--wt-x');
+  git(P.prod, 'worktree', 'add', '-q', '-b', 'wt/x-story-1.1', c);
+  const suya = path.join(c, 'stories', 'story-fixture.md');
+  const original = fs.readFileSync(suya, 'utf8');
+  const con = (t) => { fs.writeFileSync(suya, t); return lib.copiaDeLaHistoria(P.prod, P.storyPath, { numero: '1.1', mismaHistoria }); };
+  const cerrada = con(original.replace('    status: ready-for-dev\n    acs_pending: [1]', '    status: done\n    acs: [1]'));
+  assert.ok(cerrada && cerrada.copia, JSON.stringify(cerrada));
+  // el cierre entero de una tanda: también sus pruebas y sus tareas pasan a hechas
+  const conTareas = original.replace('    acs_pending: [1]', '    acs_pending: [1]\n    tasks_pending: [T1]\n    tests_pending: [E1]');
+  fs.writeFileSync(P.storyPath, conTareas);
+  P.enFecha(P.prod, 'tareas de la tanda', P.ahora - 800);
+  const entera = con(conTareas.replace('    status: ready-for-dev\n    acs_pending: [1]\n    tasks_pending: [T1]\n    tests_pending: [E1]', '    status: done\n    acs: [1]\n    tasks: [T1]\n    tests: [E1]'));
+  assert.ok(entera && entera.copia, JSON.stringify(entera));
+  // la matriz saca los pendientes sólo con `blocked` en minúsculas: otra forma de escribirlo es otra historia
+  assert.ok(con(conTareas.replace('    status: blocked', '    status: Blocked')).distinta);
+  // los pendientes de una tanda bloqueada salen de la matriz: moverlos sí es otra historia
+  assert.ok(con(conTareas.replace('    acs_pending: [2]', '    acs: [2]')).distinta);
+  // y un criterio que cambia de tanda, también
+  assert.ok(con(conTareas.replace('    acs_pending: [1]', '    acs_pending: []').replace('    acs_pending: [2]', '    acs_pending: [1, 2]')).distinta);
+});
+
+// 🔴 Falla con: la evidencia que la copia heredó por git cuenta como suya si el clon ya no la tiene. Con el registro borrado de
+// main y el código del clon cambiado después, se juzgaba sólo con el código de la copia y salía verde.
+test('E28 la evidencia heredada sigue siendo del clon aunque main la haya borrado o recortado', () => {
+  const armar = (despues, { borrar = true, desdeUnGancho = false } = {}) => {
+    const P = conEvidencia({ declarados: ['src/propio.js'] });
+    escribir(P.prod, { 'src/propio.js': 'v1\n' });
+    P.enFecha(P.prod, 'código', P.ahora - 600);
+    P.fechar(path.join(P.prod, 'src/propio.js'), P.ahora - 600);
+    P.humo();
+    const c = path.join(P.raiz, 'Prod--wt-y');
+    git(P.prod, 'worktree', 'add', '-q', '-b', 'wt/y-story-1.1', c);
+    P.fechar(path.join(c, 'src/propio.js'), P.ahora - 600);
+    escribir(c, { 'suelto.txt': 'x\n' });
+    if (borrar) {
+      git(P.prod, 'rm', '-r', '-q', '.advisors/dod-runtime');
+      P.enFecha(P.prod, 'limpia la evidencia', P.ahora - 20);
+    }
+    despues(P);
+    // un gancho de git corre con GIT_DIR puesto, el del repo donde se commitea
+    if (desdeUnGancho) process.env.GIT_DIR = path.join(P.prod, '.git');
+    try { return P.calcular(); } finally { if (desdeUnGancho) delete process.env.GIT_DIR; }
+  };
+  const igual = armar(() => {});
+  assert.ok(igual.warnings.some((w) => /copia de la historia/.test(w)), JSON.stringify(igual.warnings));
+  assert.strictEqual(igual.perAc[1].verdict, 'RUNTIME', JSON.stringify(igual.warnings));
+  const cambiado = armar((P) => {
+    escribir(P.prod, { 'src/propio.js': 'v2\n' });
+    P.enFecha(P.prod, 'cambio posterior a la evidencia', P.ahora + 100);
+  });
+  assert.notStrictEqual(cambiado.perAc[1].verdict, 'RUNTIME', JSON.stringify(cambiado.warnings));
+  // lo mismo si main conserva el registro sin el renglón heredado
+  const recortado = armar((P) => {
+    const dod = path.join(P.prod, '.advisors', 'dod-runtime');
+    const registro = path.join(dod, fs.readdirSync(dod).find((n) => /smoke-ledger\.jsonl$/.test(n)));
+    fs.writeFileSync(registro, fs.readFileSync(registro, 'utf8').split('\n').slice(1).join('\n'));
+    P.enFecha(P.prod, 'recorta la evidencia', P.ahora - 10);
+    escribir(P.prod, { 'src/propio.js': 'v2\n' });
+    P.enFecha(P.prod, 'cambio posterior a la evidencia', P.ahora + 100);
+  }, { borrar: false });
+  assert.notStrictEqual(recortado.perAc[1].verdict, 'RUNTIME', JSON.stringify(recortado.warnings));
+  // y desde un gancho de git
+  const desdeUnGancho = armar((P) => {
+    escribir(P.prod, { 'src/propio.js': 'v2\n' });
+    P.enFecha(P.prod, 'cambio posterior a la evidencia', P.ahora + 100);
+  }, { desdeUnGancho: true });
+  assert.notStrictEqual(desdeUnGancho.perAc[1].verdict, 'RUNTIME', JSON.stringify(desdeUnGancho.warnings));
+});
+
+// 🔴 Falla con: el estado de las tandas se lee sólo de la historia del clon. Una tanda hecha en la copia seguía como «otra
+// tanda que no se mide», y su archivo declarado que falta no anulaba la evidencia de la tanda medida.
+test('E29 una tanda hecha en la copia de la historia cuenta como hecha', () => {
+  const armar = (estadoEnLaCopia) => {
+    const P = conEvidencia({ declarados: ['src/propio.js  # tanda B', 'src/falta.js  # tanda A'], frontmatter: ['pipelines:', '  - name: A', '    status: ready-for-dev', '    acs: []', '  - name: B', '    status: ready-for-dev', '    acs: [1]'] });
+    escribir(P.prod, { 'src/propio.js': 'v1\n' });
+    P.enFecha(P.prod, 'código', P.ahora - 600);
+    P.fechar(path.join(P.prod, 'src/propio.js'), P.ahora - 600);
+    const c = path.join(P.raiz, 'Prod--wt-y');
+    git(P.prod, 'worktree', 'add', '-q', '-b', 'wt/y-story-1.1', c);
+    P.fechar(path.join(c, 'src/propio.js'), P.ahora - 600);
+    const suya = path.join(c, 'stories', 'story-fixture.md');
+    fs.writeFileSync(suya, fs.readFileSync(suya, 'utf8').replace('status: ready-for-dev', `status: ${estadoEnLaCopia}`));
+    escribir(c, { 'suelto.txt': 'x\n' });
+    P.humo();
+    return P.calcular({ batch: 'B', changed: ['src/propio.js'] });
+  };
+  const pendiente = armar('ready-for-dev');
+  assert.ok(pendiente.warnings.some((w) => /copia de la historia/.test(w)), JSON.stringify(pendiente.warnings));
+  assert.strictEqual(pendiente.perAc[1].verdict, 'RUNTIME', JSON.stringify(pendiente.warnings));
+  const hecha = armar('done');
+  assert.notStrictEqual(hecha.perAc[1].verdict, 'RUNTIME', JSON.stringify(hecha.warnings));
+});
+
+// Cubre lo que nadie cubría: un portón e2e heredado (el mismo archivo en los dos lados) se juzga también con el código del clon.
+test('E30 un portón e2e heredado por la copia vence si el clon cambia el código después', () => {
+  const armar = (cambia) => {
+    const P = conEvidencia({ declarados: ['src/propio.js'] });
+    fs.writeFileSync(P.storyPath, fs.readFileSync(P.storyPath, 'utf8').replace('`curl la pantalla`', '`pantalla.spec.ts`'));
+    const archivos = { 'src/propio.js': 'v1\n', 'fe/pantalla.spec.ts': "await page.goto('/');\n" };
+    escribir(P.prod, archivos);
+    P.enFecha(P.prod, 'código', P.ahora - 600);
+    const sello = new Date((P.ahora - 50) * 1000).toISOString().replace(/[-:]|\.\d+/g, '');
+    escribir(P.prod, { [`.advisors/dod-runtime/1.1-e2e-gate-${sello}.md`]: ['# gate', '**Spec filter**: pantalla.spec.ts', '- frontend_dir: fe', '```', 'verdict=PASS', 'total=1', 'passed=1', '```', '- skipped: 0', ''].join('\n') });
+    fs.writeFileSync(P.gatesLog, `${JSON.stringify({ ts: new Date().toISOString(), check: 'dod', status: 'green', provenance: 'run-check', cmd: 'bash e2e-gate.sh /fe 1.1 /dir pantalla.spec.ts', exit: 0 })}\n`);
+    P.enFecha(P.prod, 'evidencia', P.ahora - 45);
+    const c = path.join(P.raiz, 'Prod--wt-y');
+    git(P.prod, 'worktree', 'add', '-q', '-b', 'wt/y-story-1.1', c);
+    for (const d of [P.prod, c]) for (const f of Object.keys(archivos)) P.fechar(path.join(d, f), P.ahora - 600);
+    escribir(c, { 'suelto.txt': 'x\n' });
+    if (cambia) {
+      escribir(P.prod, { 'src/propio.js': 'v2\n' });
+      P.enFecha(P.prod, 'cambio posterior a la evidencia', P.ahora + 100);
+    }
+    return P.calcular();
+  };
+  const igual = armar(false);
+  assert.ok(igual.warnings.some((w) => /copia de la historia/.test(w)), JSON.stringify(igual.warnings));
+  assert.strictEqual(igual.perAc[1].verdict, 'RUNTIME', JSON.stringify(igual.warnings));
+  const cambiado = armar(true);
+  assert.notStrictEqual(cambiado.perAc[1].verdict, 'RUNTIME', JSON.stringify(cambiado.warnings));
+});
+
+// Cubre lo que nadie cubría: la segunda pasada (la evidencia que cuenta por cómo entró la historia a main) mira el código
+// del clon cuando la evidencia es del clon. Mirando sólo la copia, un retoque del clon sin empujar quedaba tapado por la
+// entrada de la copia, igual a lo probado.
+test('E31 la segunda pasada juzga la evidencia del clon también con el código del clon', () => {
+  const armar = (retoque) => {
+    const P = conEvidencia({ declarados: ['src/propio.js'] });
+    escribir(P.prod, { 'src/propio.js': 'v1\n' });
+    P.enFecha(P.prod, 'código', P.ahora - 850);
+    // la historia entra a main con la evidencia, después de la corrida
+    escribir(P.prod, { 'src/propio.js': 'v2: lo de la historia\n' });
+    P.fechar(path.join(P.prod, 'src/propio.js'), P.ahora - 300);
+    P.humo();
+    git(P.prod, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    // la copia se abre después, con su trabajo propio
+    const c = path.join(P.raiz, 'Prod--wt-y');
+    git(P.prod, 'worktree', 'add', '-q', '-b', 'wt/y-story-1.1', c);
+    P.fechar(path.join(c, 'src/propio.js'), P.ahora - 300);
+    escribir(c, { 'suelto.txt': 'x\n' });
+    if (retoque) {
+      escribir(P.prod, { 'src/propio.js': 'v3: cambio local del clon\n' });
+      P.enFecha(P.prod, 'retoque sin empujar', P.ahora + 100);
+    }
+    return P.calcular();
+  };
+  const igual = armar(false);
+  assert.ok(igual.warnings.some((w) => /copia de la historia/.test(w)), JSON.stringify(igual.warnings));
+  assert.strictEqual(igual.perAc[1].verdict, 'RUNTIME', JSON.stringify(igual.warnings));
+  const retocado = armar(true);
+  assert.notStrictEqual(retocado.perAc[1].verdict, 'RUNTIME', JSON.stringify(retocado.warnings));
+});
+
+// Cubre lo que nadie cubría: la evidencia que guardó la copia se juzga con el código de la copia, aunque el clon cambie el
+// suyo después.
+test('E32 la evidencia que guardó la copia no vence porque cambie el código del clon', () => {
+  const P = conEvidencia({ declarados: ['src/propio.js'] });
+  escribir(P.prod, { 'src/propio.js': 'v1\n' });
+  P.enFecha(P.prod, 'código', P.ahora - 600);
+  const c = path.join(P.raiz, 'Prod--wt-y');
+  git(P.prod, 'worktree', 'add', '-q', '-b', 'wt/y-story-1.1', c);
+  escribir(c, { 'src/propio.js': 'v2 de la copia\n' });
+  P.enFecha(c, 'feat(1.1): sigue', P.ahora - 300);
+  P.fechar(path.join(c, 'src/propio.js'), P.ahora - 300);
+  P.humo(null, c);
+  escribir(P.prod, { 'src/propio.js': 'v2 del clon\n' });
+  P.enFecha(P.prod, 'otro cambio en main', P.ahora + 100);
+  const m = P.calcular();
+  assert.ok(m.warnings.some((w) => /copia de la historia/.test(w)), JSON.stringify(m.warnings));
+  assert.strictEqual(m.perAc[1].verdict, 'RUNTIME', JSON.stringify(m.warnings));
+});

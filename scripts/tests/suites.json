@@ -1841,6 +1841,12 @@
       "requiere": []
     },
     {
+      "__nota": "la decisión «es la misma prueba» cuando cambia el guion de la evidencia en vivo: quién la anota (la coordinadora viva o, sin ella, el dev en su terminal), qué cuenta y el comando que se niega a otra sesión. HOME temporal",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/same-test.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "un criterio con un número se mide: la marca @measure del criterio (las dos formas, operadores, unidades, citada como ejemplo, Gherkin), la comparación con la cota y la lectura de los renglones TYCON_MEASURE",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/smoke-measures.test.js",
@@ -7233,6 +7239,12 @@
       "__nota": "cortar el corredor de las portables (scripts/tests/portable-suites.test.sh) corta también sus suites: ni el que reparte ni una suite con sus hijos quedan vivos reteniendo memoria. Lanza el corredor sobre una raíz de juguete con una suite que duerme (~5 s).",
       "raiz": "arnes",
       "ruta": "tests/portable-suites-cut.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-954: de una suite roja, el corredor de las portables dice qué caso falló, en el bloque de la suite y en el resumen final; sin un renglón de falla reconocible, salen sus últimas líneas como antes. Lanza el corredor sobre una raíz de juguete (~30 s).",
+      "raiz": "arnes",
+      "ruta": "tests/portable-suites-red.test.js",
       "requiere": []
     },
     {
