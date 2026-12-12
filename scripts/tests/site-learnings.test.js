@@ -242,6 +242,13 @@ test('T658c Tab_OnePerson_MarkedForReview_FirstWithReason @T-658', async () => {
     assert.match(s, /Para revisar\. El modelo la vio buena aunque la repitió una sola persona:<\/b> Es un error que se repite y se puede evitar/);
     assert.strictEqual((s.match(/class="a-para-revisar"/g) || []).length, 1, 'sólo en la marcada');
   });
+  // una marca sin un porqué legible se muestra sola, y va primera igual
+  const SIN_PORQUE = { ...CON, para_revisar: { porque: null, el: '2026-12-12' } };
+  await conSitio({ ops: { [`inbox/instincts/propuestas/${H6}.json`]: json(SIN), [`inbox/instincts/propuestas/${H7}.json`]: json(SIN_PORQUE) } }, async ({ pagina, modelo, seccion }) => {
+    const m = cuerpo(await modelo());
+    assert.deepStrictEqual(m.pendientes.filter((p) => p.alcance === 'persona').map((p) => [p.huella, p.paraRevisar]), [[H7, ''], [H6, null]]);
+    assert.match(seccion((await pagina()).texto), /<p class="a-para-revisar"><b>Para revisar\. El modelo la vio buena aunque la repitió una sola persona:<\/b><\/p>/);
+  });
 });
 
 // A306: lo que se repitió en una sola persona va en su propio bloque, después de las del equipo, como «¿vale para todos?»

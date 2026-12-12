@@ -233,9 +233,13 @@ const esDeOtroProyecto = (redaccion, repo, proyectos) => Boolean(proyectos.clave
 
 /** La regla por la que la noche recomienda rechazar una pendiente, o null. El orden es el de la historia: la primera que cae. */
 function reglaDePendiente(p, proyectos) {
+  // la que el modelo vio buena aunque la repitió una persona (T-658) no se recomienda rechazar porque la redacción del
+  // equipo no la convenció: eso ya lo sabía, y la decide una persona
+  const deLaRedaccion = p.rechazo_sugerido && Object.hasOwn(POR_QUE_REGLA, p.rechazo_sugerido.motivo)
+    && !(p.para_revisar && ['sin_propuesta', 'confianza'].includes(p.rechazo_sugerido.motivo));
   return motivoDeRuido({ repo: p.repo, summary: p.patron })
     || (esDeOtroProyecto(p.redaccion, p.repo, proyectos) ? 'un_solo_proyecto' : null)
-    || (p.rechazo_sugerido && Object.hasOwn(POR_QUE_REGLA, p.rechazo_sugerido.motivo) ? p.rechazo_sugerido.motivo : null);
+    || (deLaRedaccion ? p.rechazo_sugerido.motivo : null);
 }
 
 /** El pedido de recomendación: una llamada aparte de la que redacta, porque pedirle a quien propone que se censure lo apaga. */
@@ -286,7 +290,7 @@ Contestá SÓLO con una lista YAML, una entrada por propuesta, sin nada antes ni
 
 - p: <número de la entrada>
   recommend: review | drop
-  why: <una sola frase en castellano, sin rutas, enlaces ni comillas>`;
+  why: <una sola frase en castellano, con letras, números y puntuación simple: sin rutas, nombres de archivo, comandos, enlaces ni comillas>`;
 }
 
 /**
@@ -313,8 +317,9 @@ async function revisarDeUnaPersona({ candidatos, noche, listo, sinModelo, llamar
     tanda.forEach((c, j) => {
       const v = respuestas.get(j + 1);
       const tipo = v && v.recommend === 'review' ? 'para_revisar' : v && v.recommend === 'drop' ? 'descartada' : null;
-      if (!tipo || !razonSegura(v.why)) { sinRevisar.fallo++; return; }
-      out.set(c.huella, { tipo, porque: limpio(v.why) });
+      if (!tipo) { sinRevisar.fallo++; return; }
+      // un porqué que no pasa el filtro de frases no tira el veredicto: sin él, se vuelve a pedir cada noche y ocupa el tope
+      out.set(c.huella, { tipo, porque: razonSegura(v.why) ? limpio(v.why) : null });
     });
   }
   return { out, sinRevisar };
@@ -681,6 +686,9 @@ async function correrNoche(opts) {
   // los candidatos que se repiten en 2 o más máquinas, contados aparte para ver en qué filtro se pierden
   const deDos = { candidatos: 0, ya_propuestas: 0, ruido: Object.fromEntries(ORDEN_DEL_RUIDO.map((k) => [k, 0])), nuevos: 0 };
   for (const c of candidatos) {
+    // lo que el modelo descartó por ser de una persona vuelve a proponerse si ahora lo repite el equipo (T-658): no lo
+    // decidió una persona, y ya no es de una sola
+    if (existentes.has(c.huella) && c.alcance === 'equipo' && existentes.get(c.huella).p.estado === 'descartada' && existentes.get(c.huella).p.motivo_corto === 'una_persona') existentes.delete(c.huella);
     const e = existentes.get(c.huella);
     const enDos = c.maquinas >= 2;
     if (enDos) deDos.candidatos++;
@@ -694,12 +702,13 @@ async function correrNoche(opts) {
     }
     yaPropuestas++;
     if (enDos) deDos.ya_propuestas++;
-    if (e.p.estado === 'pendiente' && e.p.redaccion == null && !ruido && !e.p.rechazo_sugerido) aCompletar.push(c);
+    if (e.p.estado === 'pendiente' && e.p.redaccion == null && !ruido && !e.p.rechazo_sugerido) aCompletar.push({ c, marcada: Boolean(e.p.para_revisar) });
   }
-  // primero lo que ya espera una decisión sin redacción y después lo nuevo del equipo; lo nuevo de una persona va a su
-  // revisión propia (T-658), con su tope, y se redacta una noche siguiente si quedó para revisar
+  // primero lo que ya espera una decisión sin redacción, después lo nuevo del equipo y al final lo de una persona que quedó
+  // para revisar (T-658): son hasta 30 por noche y no le quitan el cupo de redacción al equipo. Lo nuevo de una persona va
+  // a su revisión propia, con su tope
   const nuevosDeUna = nuevos.filter((c) => c.alcance === 'persona');
-  const elegibles = [...aCompletar, ...nuevos.filter((c) => c.alcance !== 'persona')];
+  const elegibles = [...aCompletar.filter((x) => !x.marcada).map((x) => x.c), ...nuevos.filter((c) => c.alcance !== 'persona'), ...aCompletar.filter((x) => x.marcada).map((x) => x.c)];
 
   // el modelo de la noche, o ninguno
   let noche;
@@ -817,7 +826,7 @@ async function correrNoche(opts) {
       modelo: { provider: noche.provider, model: noche.model },
       decision: null,
       // la marca de la revisión de una persona sigue mientras la propuesta espera a alguien
-      ...(previa && previa.p.para_revisar ? { para_revisar: previa.p.para_revisar } : {}),
+      ...(previa && previa.p.para_revisar && c.alcance === 'persona' ? { para_revisar: previa.p.para_revisar } : {}),
     };
     if (descartada) {
       p.motivo_corto = r.motivo;
@@ -844,7 +853,7 @@ async function correrNoche(opts) {
       huella: c.huella, estado: marcada ? 'pendiente' : 'descartada', herramienta: c.tool, repo: limpio(c.repo),
       patron: limpio(c.summary), veces: c.veces, maquinas: c.maquinas, personas: c.personas, alcance: c.alcance, desde: c.desde, hasta: c.hasta,
       propuesta_el: today, redaccion: null, sin_redaccion: null, modelo: { provider: noche.provider, model: noche.model }, decision: null,
-      ...(marcada ? { para_revisar: { porque: r.porque, el: today } } : { motivo_corto: 'una_persona', cita: r.porque }),
+      ...(marcada ? { para_revisar: { porque: r.porque, el: today } } : { motivo_corto: 'una_persona', porque: r.porque }),
     };
     if (marcada) deUnaParaRevisar++; else { deUnaDescartadas++; descartadas++; }
     nuevasEscritas++;

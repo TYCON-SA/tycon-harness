@@ -376,7 +376,8 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       // T-567: lo que cuesta el patrón (de la noche) y si la regla afloja un control (se mira acá, sobre lo que se aprueba)
       costo: med ? conteo(med.costo) : null, afloja: aflojaDe(p),
       // T-658: la de una persona que el modelo vio buena, con su porqué
-      paraRevisar: isObject(p.para_revisar) && unaLinea(p.para_revisar.porque) ? corto(p.para_revisar.porque) : null,
+      // (sin un porqué legible, la marca sola)
+      paraRevisar: !isObject(p.para_revisar) ? null : unaLinea(p.para_revisar.porque) ? corto(p.para_revisar.porque) : '',
     };
   }
 
@@ -456,7 +457,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       return `<p class="a-recomienda">${titulo} <span lang="es">${esc(r.porque)}</span>${idioma === 'es' ? '' : ` ${esc(t('aprend.razonEnCastellano'))}`} <span class="a-meta">${esc(t('aprend.propusoModelo'))}</span></p>`;
     };
     const enlace = (texto, url) => (url && ENLACE.test(url) ? `<a href="${esc(url)}" rel="noopener noreferrer" target="_blank">${esc(texto)}</a>` : esc(texto));
-    const paraRevisar = (p) => (p.paraRevisar ? `<p class="a-para-revisar"><b>${esc(t('aprend.paraRevisar'))}</b> ${esc(p.paraRevisar)}</p>` : '');
+    const paraRevisar = (p) => (p.paraRevisar === null ? '' : `<p class="a-para-revisar"><b>${esc(t('aprend.paraRevisar'))}</b>${p.paraRevisar ? ` ${esc(p.paraRevisar)}` : ''}</p>`);
     const carta = (p) => {
       const numeros = p.personas === null
         ? t('aprend.numeros', { maquinas: p.maquinas === null ? '?' : p.maquinas, veces: p.veces === null ? '?' : p.veces, desde: dia(p.desde, idioma), hasta: dia(p.hasta, idioma) })
