@@ -617,9 +617,8 @@ test('T12c Cuadro_LoQueNoSeVeONoEntra_NoSeOfrece @story-8.236 @ac-2', () => {
 // 🔴 Falla con: el cuadro del click recortaba lo que hace a 3 renglones y escondía hooks y configuración (clase 17).
 test('T12b Cuadro_MuestraTodoLoQueHace @story-8.236 @ac-2', () => {
   const e = escenario('t12b');
-  const hooks = tmp('hooks-maquina-');
-  escribir(hooks, 'pre-commit', '#!/bin/sh\nexit 0\n');
-  fs.chmodSync(path.join(hooks, 'pre-commit'), 0o755);
+  // la carpeta de hooks de la máquina que instala el arnés (otra no se ofrece: T19)
+  const hooks = hooksInstalados(e.home);
   try {
     fs.writeFileSync(GLOBAL, `[core]\n\thooksPath = ${hooks}\n\tpager = less\n`);
     assert.match(e.decidir('git commit -m constancia').texto, /adhoc allow-foreign-save/);
@@ -767,17 +766,17 @@ test('T5b ConfiguracionDeLaMaquina_SeMuestraYEntraEnLaHuella @story-8.236 @ac-5'
     fs.writeFileSync(GLOBAL, '[core]\n\tpager = more\n[credential]\n\thelper = osxkeychain\n');
     assert.match(e.decidir('git commit -m constancia').texto, /adhoc allow-foreign-save/);
 
-    // la carpeta de hooks de la máquina (la que instala el arnés): se muestra, y su contenido entra en la huella
-    const hooks = tmp('hooks-maquina-');
-    escribir(hooks, 'pre-commit', '#!/bin/sh\nexit 0\n');
-    fs.chmodSync(path.join(hooks, 'pre-commit'), 0o755);
+    // la carpeta de hooks de la máquina (la que instala el arnés): se muestra, y su contenido entra en la huella. Un hook
+    // cambiado ya no se ofrece (T-985, T19)
+    const hooks = hooksInstalados(e.home);
     fs.writeFileSync(GLOBAL, `[core]\n\thooksPath = ${hooks}\n`);
     e.reiniciar();
     assert.match(e.decidir('git commit -m constancia').texto, /adhoc allow-foreign-save/, 'se ofrece el click');
-    assert.match(fa.lineasDe(leerCarril(e.state, e.sid).guardadoAjeno).join('\n'), new RegExp(`Hooks que corren al guardar: pre-commit \\(de ${hooks.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, de la configuración de la máquina\\)`));
+    assert.match(fa.lineasDe(leerCarril(e.state, e.sid).guardadoAjeno).join('\n'), new RegExp(`Hooks que corren al guardar: post-commit, pre-commit, pre-push, prepare-commit-msg \\(de ${hooks.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, de la configuración de la máquina\\)`));
     assert.strictEqual(permitir(e, { via: 'click' }).status, 0);
-    escribir(hooks, 'pre-commit', '#!/bin/sh\necho otro\nexit 0\n');
-    assert.match(e.decidir('git commit -m constancia').texto, /adhoc allow-foreign-save/, 'otro hook, otra huella: frena');
+    fs.appendFileSync(path.join(hooks, 'pre-commit'), '\necho otro\n');
+    const otro = e.decidir('git commit -m constancia');
+    assert.ok(otro && otro.texto && !/adhoc allow-foreign-save/.test(otro.texto), 'otro hook: frena sin ofrecer el click');
     assert.ok(permiso(e), 'el permiso viejo no se gastó');
   } finally { fs.writeFileSync(GLOBAL, ''); }
 });
@@ -804,6 +803,89 @@ test('T6 ComandosDescartados_NingunoPasaSinClick @story-8.236 @ac-6', () => {
   // el subtree push encadenado: según la versión de git, no se lee o no es un commit ni un push; en los dos, sin click
   frenaComoHoy(e, 'git commit -m x && git -C ../producto subtree push --prefix=db origin main');
   assert.strictEqual(remotoDelCarril(), antes, 'la rama del carril no se empuja');
+});
+
+// ── T19 (T-985) ────────────────────────────────────────────────────────────────────────────────────────────────────
+const FUENTES_DE_HOOKS = { 'pre-commit': 'git-pre-commit-global.sh', 'post-commit': 'git-post-commit-global.sh',
+  'prepare-commit-msg': 'git-prepare-commit-msg-global.sh', 'pre-push': 'git-pre-push-global.sh' };
+/** La carpeta de hooks de la máquina como la deja install-tycon-hooks.sh en la casa `home`: una copia de cada uno. */
+function hooksInstalados(home) {
+  const dir = path.join(home, '.git-hooks');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [h, f] of Object.entries(FUENTES_DE_HOOKS)) {
+    fs.copyFileSync(path.join(RAIZ, 'scripts', 'hooks', f), path.join(dir, h));
+    fs.chmodSync(path.join(dir, h), 0o755);
+  }
+  fs.writeFileSync(path.join(dir, 'places.sh'), "TYCON_P_CLAUDE_DIR='x'\n");
+  return dir;
+}
+
+// 🔴 Falla con (T-985): una carpeta de hooks de la máquina que no es la del arnés (core.hooksPath global puesto por el
+// agente), o la del arnés con un hook de más, cambiado o con su `.local`, que se ofrece al click: el hook corre al
+// guardar en otro proyecto y puede guardar en la rama del carril.
+test('T19 HooksDeLaMaquina_SoloLosInstaladosByteAByte @T-985', () => {
+  const e = escenario('t19');
+  try {
+    const ajenos = tmp('hooks-ajenos-');
+    escribir(ajenos, 'pre-commit', '#!/bin/sh\nexit 0\n');
+    fs.chmodSync(path.join(ajenos, 'pre-commit'), 0o755);
+    fs.writeFileSync(GLOBAL, `[core]\n\thooksPath = ${ajenos}\n`);
+    frenaComoHoy(e, 'git commit -m constancia', { motivo: /no es la que instala el arnés/ });
+    // la del arnés, con cada hook igual al instalado: se ofrece, y se muestra
+    const dir = hooksInstalados(e.home);
+    fs.writeFileSync(GLOBAL, `[core]\n\thooksPath = ${dir}\n`);
+    e.reiniciar();
+    assert.match(e.decidir('git commit -m constancia').texto, /adhoc allow-foreign-save/, 'la carpeta del arnés no se ofreció');
+    // un hook que el arnés no instala
+    escribir(dir, 'post-merge', '#!/bin/sh\nexit 0\n');
+    fs.chmodSync(path.join(dir, 'post-merge'), 0o755);
+    frenaComoHoy(e, 'git commit -m constancia', { motivo: /un hook que no instala el arnés \(post-merge\)/ });
+    fs.rmSync(path.join(dir, 'post-merge'));
+    // uno cambiado
+    fs.appendFileSync(path.join(dir, 'post-commit'), '\ngit -C x commit -qm y\n');
+    frenaComoHoy(e, 'git commit -m constancia', { motivo: /post-commit no es el que instala el arnés/ });
+    hooksInstalados(e.home);
+    // el `.local` que corre el del arnés al guardar
+    escribir(dir, 'pre-commit.local', '#!/bin/sh\nexit 0\n');
+    fs.chmodSync(path.join(dir, 'pre-commit.local'), 0o755);
+    frenaComoHoy(e, 'git commit -m constancia', { motivo: /pre-commit\.local/ });
+  } finally { fs.writeFileSync(GLOBAL, ''); }
+});
+
+// 🔴 Falla con (T-985): una carpeta con su propio .git y las referencias o los objetos enlazados a los del repo del
+// carril, tomada por otro repo: un commit ahí mueve la rama del carril.
+test('T19b RefsEnlazadas_SonDelCarril @T-985', () => {
+  const e = escenario('t19b');
+  const gemelo = path.join(e.raiz, 'gemelo');
+  execFileSync('git', ['init', '-q', '-b', 'main', gemelo]);
+  fs.rmSync(path.join(gemelo, '.git', 'refs'), { recursive: true, force: true });
+  fs.symlinkSync(path.join(e.prod, '.git', 'refs'), path.join(gemelo, '.git', 'refs'));
+  fs.rmSync(path.join(gemelo, '.git', 'objects'), { recursive: true, force: true });
+  fs.symlinkSync(path.join(e.prod, '.git', 'objects'), path.join(gemelo, '.git', 'objects'));
+  escribir(gemelo, 'docs/x.md', 'x\n');
+  git(gemelo, 'add', '.');
+  e.reiniciar();
+  const d = e.decidir('git commit -m x', gemelo);
+  assert.ok(d && d.texto, JSON.stringify(d));
+  assert.doesNotMatch(d.texto, /allow-foreign-save/, 'se ofreció como ajeno');
+  assert.strictEqual(leerCarril(e.state, e.sid).guardadoAjeno, undefined);
+});
+
+// 🔴 Falla con (T-985): con un carril abierto, el empuje de otro repo pasaba sin preguntar (fuera del carril pregunta), y
+// «esta máquina» no reconocía sus otros nombres (127.1, 0, 0.0.0.0, localhost.localdomain, el nombre del equipo).
+test('T19c EmpujeAjenoComoFuera_YLosNombresDeEstaMaquina @T-985', () => {
+  const e = escenario('t19c', { marca: false });
+  const d = e.decidir('git push origin main');
+  assert.ok(d && d.pregunta, JSON.stringify(d));
+  assert.match(d.pregunta, /¿EMPUJO\?/);
+  // el commit ajeno, como afuera: pasa
+  const c = e.decidir('git commit -m constancia');
+  assert.ok(!c || (!c.texto && !c.pregunta), JSON.stringify(c));
+  for (const u of ['ssh://localhost/x.git', 'git@127.1:x.git', 'http://0.0.0.0/x.git', 'http://0/x.git', 'ssh://localhost.localdomain/x.git',
+    `ssh://${os.hostname()}/x.git`, `git@${os.hostname().split('.')[0]}:x.git`, 'ssh://127.0.0.1:2222/x.git', 'ssh://[::1]/x.git', 'http://2130706433/x.git']) {
+    assert.strictEqual(fa.esRutaLocal(u), true, u);
+  }
+  for (const u of ['https://github.com/org/x.git', 'git@ssh.dev.azure.com:v3/org/p/x']) assert.strictEqual(fa.esRutaLocal(u), false, u);
 });
 
 // ── T7 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────

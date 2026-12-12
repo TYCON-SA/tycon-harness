@@ -27,7 +27,10 @@
         "T6 ComandosDescartados_NingunoPasaSinClick @story-8.236 @ac-6": 18.9,
         "T7 ConConstanciasOSinMarca_PasaComoHoy @story-8.236 @ac-7": 3.6,
         "T8 ChequeoEnSeco_NoTraeLaBase @story-8.236 @ac-8": 6.3,
-        "T9 GuardadoAjeno_DosPerfiles @story-8.236 @ac-9": 0.1
+        "T9 GuardadoAjeno_DosPerfiles @story-8.236 @ac-9": 0.1,
+        "T19 HooksDeLaMaquina_SoloLosInstaladosByteAByte @T-985": 12.0,
+        "T19b RefsEnlazadas_SonDelCarril @T-985": 4.0,
+        "T19c EmpujeAjenoComoFuera_YLosNombresDeEstaMaquina @T-985": 4.0
       }
     },
     "test-gate-green-saved.test.js": {

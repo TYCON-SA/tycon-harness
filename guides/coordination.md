@@ -1048,8 +1048,12 @@ ni un «aprobado» escrito. Pasa una vez ese mismo comando, en esa carpeta y con
 el click; cualquier cambio vuelve a frenar. No se ofrece el click, y frena como siempre, para lo que no se ve entero o
 puede tocar la rama del carril: un guardado del carril, un pedido, su propia ruta de riesgo alto, más de un repo,
 `--amend`, un push a un remoto del carril, a una ruta o con `--force` y sus parientes, opciones de git que corren
-programas, un hook que no es del repo, una clave de la configuración del repo que corre un programa, o un comando de más
-de 160 caracteres o con caracteres que no se ven. Ahí, corré los revisores y el pase del carril.
+programas, un hook que no es del repo, una carpeta de hooks de la máquina que no es la que instala el arnés (o con un hook
+de más, cambiado, o con el `.local` de un hook que ese guardado corre), un push a un servidor que es esta máquina, una
+clave de la configuración del repo que corre un programa, o un comando de más de 160 caracteres o con caracteres que no se
+ven. Ahí, corré los revisores y el pase del carril. Otra carpeta cuyo commit movería la rama del carril (las referencias
+enlazadas, o un worktree forzado sobre la misma rama) es el carril. Lo ajeno que el carril deja pasar se decide como fuera
+del carril: el commit pasa y el empuje pregunta.
 
 **Con la maqueta y la captura, lo construido se compara con la maqueta.** Compara textos, no el dibujo: si un texto de la
 maqueta no está en las pantallas del carril ni en las demás de sus repos, no guarda. Un texto que ya existe en otra pantalla

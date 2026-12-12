@@ -1066,9 +1066,12 @@ delegation, «hecho y avisado» and a written «aprobado» do not count. It lets
 folder and with the repo as it was, for 30 minutes from the click; any change stops it again. The click is not offered,
 and it stops as always, for what cannot be seen whole or can touch the lane's branch: a save of the lane, a pull request,
 its own high-risk path, more than one repo, `--amend`, a push to a remote of the lane, to a path or with `--force` and its
-relatives, git options that run programs, a hook that is not the repo's, a key of the repo's configuration that runs a
-program, or a command longer than 160 characters or with characters that cannot be seen. There, run the lane's reviewers
-and pass.
+relatives, git options that run programs, a hook that is not the repo's, a machine hooks folder that is not the one the
+harness installs (or with an extra hook, a changed one, or the `.local` of a hook that save runs), a push to a server that
+is this machine, a key of the repo's configuration that runs a program, or a command longer than 160 characters or with
+characters that cannot be seen. There, run the lane's reviewers and pass. Another folder whose commit would move the
+lane's branch (linked references, or a worktree forced onto the same branch) is the lane. A foreign save the lane lets
+through is decided as outside the lane: the commit passes and the push asks.
 
 **With the mockup and the screenshot, what was built is compared with the mockup.** It compares texts, not the drawing: if a
 text of the mockup is not in the fix's screens or in the other screens of its repos, it does not save. A text that already
