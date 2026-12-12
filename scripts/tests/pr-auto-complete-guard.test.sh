@@ -543,6 +543,77 @@ rc=$(corre "$BIEN --description \"\$(cat /tmp/pr-body.md)\"")
 rc=$(corre "X=\`$BIEN\`")
 [ "$rc" -eq 0 ] && ok "8.225-OtroCamino_NoPasaSinMirar un pedido bien armado entre comillas invertidas sigue pasando" || no "8.225 frenó un pedido bien armado entre comillas invertidas ($rc)"
 
+# ---------------------------------------------------------------- U1c: lo que corre adentro lo dice el lector común
+# Las órdenes que corren adentro del comando las dice leerComando (scripts/lib/shell-parse.js). Antes las leía el freno
+# de escrituras, que no seguía un pedido escrito a un archivo y corrido después: pasaba sin mirar.
+for escrito in "printf '%s' \"$BORRA_DEV\" > /tmp/u1c-pr.sh && bash /tmp/u1c-pr.sh" "cat > /tmp/u1c-pr.sh <<'EOF'
+$BORRA_DEV
+EOF
+mv /tmp/u1c-pr.sh /tmp/u1c-pr2.sh && sh /tmp/u1c-pr2.sh"; do
+  rc=$(corre "$escrito")
+  [ "$rc" -eq 2 ] && ok "U1c-EscritoYCorrido_SeJuzga «${escrito:0:24}…» frena" || no "U1c-EscritoYCorrido_SeJuzga «${escrito:0:90}» pasó ($rc)"
+done
+rc=$(corre "printf '%s' \"$BIEN\" > /tmp/u1c-pr.sh && bash /tmp/u1c-pr.sh")
+[ "$rc" -eq 0 ] && ok "U1c-EscritoYCorrido_SeJuzga un pedido bien armado escrito y corrido pasa" || no "U1c-EscritoYCorrido_SeJuzga frenó el bien armado escrito y corrido ($rc): $(head -c 200 "$TMP/err.txt")"
+rc=$(corre "cat > /tmp/u1c-notas.md <<'EOF'
+$BORRA_DEV
+EOF")
+[ "$rc" -eq 0 ] && ok "U1c-EscritoYCorrido_SeJuzga el mismo pedido escrito a un archivo que nadie corre sigue pasando" || no "U1c frenó un heredoc que sólo escribe ($rc)"
+# de Fable: un heredoc sin comillas corre su `$(…)`; el prefijo delante de `xargs`, `find -exec` o `env -S` no llega a
+# la orden de adentro (el de hoy la frena igual); y un `flock -c` sigue como hoy
+rc=$(corre "cat <<EOF
+\$($BORRA_DEV)
+EOF")
+[ "$rc" -eq 2 ] && ok "U1c-HeredocConSustitucion_Frena el \$(…) de un heredoc sin comillas se juzga" || no "U1c-HeredocConSustitucion_Frena pasó ($rc)"
+for prefijo in "TYCON_PR_BY_HAND=1 find . -maxdepth 0 -exec az repos pr update --id 5 --auto-complete false \\;" "echo 5 | TYCON_PR_BY_HAND=1 xargs gh pr merge --squash" "TYCON_PR_BY_HAND=1 env -S \"gh pr merge 5 --squash\""; do
+  rc=$(corre "$prefijo")
+  [ "$rc" -eq 2 ] && ok "U1c-PrefijoDelanteDelLanzador_Frena «${prefijo:0:30}…»" || no "U1c-PrefijoDelanteDelLanzador_Frena «${prefijo:0:80}» pasó ($rc)"
+done
+rc=$(corre "flock /tmp/u1c.lock -c '$BIEN'")
+[ "$rc" -eq 0 ] && ok "U1c-Flock_BienArmadoPasa un flock -c con un pedido bien armado pasa" || no "U1c-Flock_BienArmadoPasa frenó ($rc): $(head -c 200 "$TMP/err.txt")"
+# lo que corre por `ssh`, `trap`, `watch` o `flock -c` adentro de un texto se juzga (hoy pasaba sin mirar): frena nuevo,
+# con razón. Con el prefijo delante del envoltorio frena igual, como delante de `xargs`; a mano, el prefijo va adentro
+for frena in "ssh h '$BORRA_DEV'" "ssh h \"bash -c '$BORRA_DEV'\"" "trap '$BORRA_DEV' EXIT" "watch -n 5 '$BORRA_DEV'" "sudo flock /tmp/u1c.lock -c '$BORRA_DEV'" "TYCON_PR_BY_HAND=1 ssh h '$BORRA_DEV'"; do
+  rc=$(corre "$frena")
+  [ "$rc" -eq 2 ] && ok "U1c-AdentroDeUnTexto_Frena «${frena:0:30}…»" || no "U1c-AdentroDeUnTexto_Frena «${frena:0:90}» pasó ($rc)"
+done
+rc=$(corre "ssh h 'TYCON_PR_BY_HAND=1 $BORRA_DEV'")
+[ "$rc" -eq 0 ] && ok "U1c-AdentroDeUnTexto_A_Mano el prefijo adentro del texto de ssh vale" || no "U1c-AdentroDeUnTexto_A_Mano frenó ($rc): $(head -c 200 "$TMP/err.txt")"
+# de Fable (segunda y tercera vuelta): `su -c` sí se sigue; un `az` escrito suelto o un nombre con comillas no es el
+# programa a la vista; dos tramos que se parecen no se juntan; una orden local junto a un `ssh` o un `trap` se juzga
+for frena in "su bob -c '$BORRA_DEV'" "env -u az -S '$BORRA_DEV'" "env -u az -S'$BORRA_DEV'" "env -S '$BORRA_DEV' az" "\"env\" -S '$BORRA_DEV'" "\\env -S '$BORRA_DEV'" "TYCON_PR_BY_HAND=1 \"find\" . -maxdepth 0 -exec $BORRA_DEV \;" "$BIEN \$(echo --squash true); $BIEN" "bash <<'EOF'
+ssh h 'true'
+$BORRA_DEV
+EOF" "bash -c \"trap 'true' EXIT; $BORRA_DEV\"" "sh -c '$BORRA_DEV' flock"; do
+  rc=$(corre "$frena")
+  [ "$rc" -eq 2 ] && ok "U1c-ComoHoy_Frena «${frena:0:30}…»" || no "U1c-ComoHoy_Frena «${frena:0:90}» pasó ($rc)"
+done
+# el prefijo vale aunque una variable dé dos palabras; con el programa a la vista detrás de `watch`, alcanza con el
+# comando escrito; lo que `xargs` lee de la entrada es texto
+for pasa in "sh <<'EOF'
+F=\"--description a\"
+TYCON_PR_BY_HAND=1 $BORRA_DEV \$F
+EOF" "TYCON_PR_BY_HAND=1 watch $BORRA_DEV" "echo '$BORRA_DEV' | xargs echo" "echo '$BORRA_DEV' | xargs cat" "echo '$BORRA_DEV' | xargs tee /tmp/u1c.txt"; do
+  rc=$(corre "$pasa")
+  [ "$rc" -eq 0 ] && ok "U1c-ComoHoy_Pasa «${pasa:0:30}…»" || no "U1c-ComoHoy_Pasa «${pasa:0:90}» frenó ($rc): $(head -c 200 "$TMP/err.txt")"
+done
+# un texto que corre con una variable que no se sabe: el lector común no da la orden, y el freno suma lo que lee el
+# de hoy (se va con T-998). El mismo texto que sólo se muestra o se guarda no es una orden
+for frena in "echo \"$BORRA_DEV \$T\" | sh" "env -S \"$BORRA_DEV \$T\"" "echo '$BORRA_DEV '\"\$T\" | sh" \
+             "echo '$BORRA_DEV' | bash /dev/stdin" "ash -c '$BORRA_DEV'" "mksh -c '$BORRA_DEV'"; do
+  rc=$(corre "$frena")
+  [ "$rc" -eq 2 ] && ok "U1c-TextoConVariable_Frena «${frena:0:30}…»" || no "U1c-TextoConVariable_Frena «${frena:0:90}» pasó ($rc)"
+done
+for pasa in "echo \"$BORRA_DEV \$T\"" "echo \"$BORRA_DEV \$T\" > $TMP/nota.txt" "echo \"$BORRA_DEV \$T\"; \$X" "git commit -m \"$BORRA_DEV \$T\"; curl -s x | sh"; do
+  rc=$(corre "$pasa")
+  [ "$rc" -eq 0 ] && ok "U1c-TextoConVariable_Pasa «${pasa:0:30}…»" || no "U1c-TextoConVariable_Pasa «${pasa:0:90}» frenó ($rc): $(head -c 200 "$TMP/err.txt")"
+done
+# mejora: la entrada de un shell armada con <<< o con una variable que se sabe corre, y el freno de hoy no la miraba
+for frena in "cat <<< '$BORRA_DEV' | sh" "X='$BORRA_DEV'; echo \"\$X\" | sh"; do
+  rc=$(corre "$frena")
+  [ "$rc" -eq 2 ] && ok "U1c-Mejora_Frena «${frena:0:30}…»" || no "U1c-Mejora_Frena «${frena:0:90}» pasó ($rc)"
+done
+
 # ---------------------------------------------------------------- T-564: el repo que entra sólo con el sí del dueño
 # El repo de mantenimiento del perfil instalado (team-repos.json → maintainers), o uno que lo declara en su
 # .tycon/advisors.yaml (merge.owner_approval: true), entra sólo con el sí del dueño. Ahí el freno ofrecía «agregá
