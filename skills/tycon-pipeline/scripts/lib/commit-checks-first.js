@@ -125,7 +125,9 @@ function antesDeRevisar({ repos, stateDir, sid, quien = 'la revisión', accion =
   const correr = controles || ((o) => so.controlesDelCommit(o));
   // el atajo compara el árbol del commit entero, papeleo incluido: el gancho lo mira, y un cambio sólo en la historia
   // tiene que volver a correrlo
-  const medir = huella || ((r) => so.huella(r, { conPapeleo: true }));
+  // y sin lo que declara otra sesión viva, como los controles: si esa sesión muere, su parte vuelve a entrar, el árbol
+  // cambia y los controles corren de nuevo
+  const medir = huella || ((r) => so.huella(r, { conPapeleo: true, sinAjenos: so.ajenosDe(r, { sesion: sid, ...(home ? { casa: home } : {}) }).rels }));
   const vistos = leer(stateDir, sid);
   const mirados = [];
   const salteados = [];

@@ -398,7 +398,8 @@ function claims({ root, home = os.homedir() } = {}) {
 /**
  * Los archivos que declaran como suyos las OTRAS sesiones vivas (con el corte de vida de `others`): los `filesTouched`
  * de su marcador y su historia (`storyPath`, relativa al `repoPath` si no es absoluta), por ruta real, de cualquier repo.
- * Lo que declara también la propia (`selfSessionId`) no sale: lo propio se revisa entero. Los controles del commit
+ * Lo que declara también la propia (`selfSessionId`) no sale: lo propio se revisa entero. Un marcador sin `lastTouch`
+ * legible no cuenta como vivo (en `others`, sí). Los controles del commit
  * dejan afuera estos archivos (save-ok.js `controlesDelCommit`, T-870). `{ sessions: [{ sessionId, storyId, files }],
  * files: Set, problems }`; un marcador ilegible va a `problems` y no declara nada.
  */
@@ -418,7 +419,8 @@ function claimedByOthers({ selfSessionId = '', home = os.homedir(), now = Date.n
   const sessions = [];
   for (const { sid, m } of lista) {
     if (propia && sinBarras(sid) === propia) { for (const f of deCadaUna(m)) propios.add(f); continue; }
-    if (!marcadorVivo(sid, m, { home, now, problems })) continue;
+    // sin una fecha legible no se sabe si vive: para aflojar un control, la duda no cuenta como viva
+    if (!Number.isFinite(Date.parse(m.lastTouch)) || !marcadorVivo(sid, m, { home, now, problems })) continue;
     sessions.push({ sessionId: sid, storyId: String(m.storyId), files: deCadaUna(m) });
   }
   for (const s of sessions) for (const f of propios) s.files.delete(f);

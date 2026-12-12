@@ -763,7 +763,7 @@ function cmdApproveSave(argv) {
       } catch (e) { sensibleDelegado = false; }
       datos = { findings, firmasDeLaCorrida: firmas, canales: () => notify.canalesDeLaSesion(), mandar: (o) => notify.avisar(o), sensibleDelegado };
     }
-    const r = so.antesDeFirmar({ via, marker: m, repos, ...datos });
+    const r = so.antesDeFirmar({ via, marker: m, repos, sesion: estado.SID || null, ...datos });
     if (r.codigo) return r;
     previo = r;
     return null;

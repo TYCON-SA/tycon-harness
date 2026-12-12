@@ -442,10 +442,21 @@ function ajenosDe(repo, { sesion = null, casa = os.homedir() } = {}) {
   return { rels: [...rels].sort(), quienes };
 }
 // Saca del índice aparte `env` los archivos `rels`: quedan como en HEAD (o fuera, si HEAD no los tiene o no hay HEAD).
-// Rutas literales, por la entrada: sin comodines ni el tope de la línea de comandos
+// Sólo una ruta que es un archivo del índice o de HEAD, tal cual: una carpeta declarada no se lleva lo que tiene adentro
+// (lo propio y lo de nadie). Rutas literales, por la entrada: sin comodines ni el tope de la línea de comandos
 function sacarAjenos(repo, env, tieneHead, rels) {
   if (!rels || !rels.length) return { ok: true };
-  const entrada = rels.map((f) => `${f}\0`).join('');
+  const enIndice = git(repo, ['ls-files', '-z'], env);
+  if (!enIndice.ok) return { ok: false, err: enIndice.err };
+  const archivos = new Set(enIndice.crudo.split('\0').filter(Boolean));
+  if (tieneHead) {
+    const enHead = git(repo, ['ls-tree', '-r', '-z', '--name-only', 'HEAD']);
+    if (!enHead.ok) return { ok: false, err: enHead.err };
+    for (const f of enHead.crudo.split('\0')) if (f) archivos.add(f);
+  }
+  const exactos = rels.filter((f) => archivos.has(f));
+  if (!exactos.length) return { ok: true };
+  const entrada = exactos.map((f) => `${f}\0`).join('');
   const r = tieneHead
     ? git(repo, ['reset', '-q', '--pathspec-from-file=-', '--pathspec-file-nul', 'HEAD'], { ...env, GIT_LITERAL_PATHSPECS: '1' }, entrada)
     : git(repo, ['update-index', '--force-remove', '-z', '--stdin'], env, entrada);
@@ -1040,7 +1051,7 @@ function avisar({ texto, canales, mandar }) {
  * avisar ni escribir. Por delegación: limpia (2), nada sensible salvo con `save:sensible` delegado (2) y el aviso entregado (1). Por la ventana o la
  * terminal, sólo las huellas: el dueño decide.
  */
-function antesDeFirmar({ via, marker, repos, findings = [], firmasDeLaCorrida = [], canales, mandar, controles = controlesDelCommit, sensibleDelegado = false }) {
+function antesDeFirmar({ via, marker, repos, findings = [], firmasDeLaCorrida = [], canales, mandar, controles = controlesDelCommit, sensibleDelegado = false, sesion = null }) {
   // sin la historia de la corrida ni su guía, como la foto del pedido: pasarla a review después del ok no lo vence
   // la ruta relativa se toma desde el repo de la corrida, como la foto del pedido (marker-shared.js resolveStoryPath): desde
   // la carpeta del comando, el ok se tomaba con la historia adentro y vencía al pasarla a review
@@ -1052,7 +1063,9 @@ function antesDeFirmar({ via, marker, repos, findings = [], firmasDeLaCorrida = 
   if (sinMedir) return { codigo: 2, motivo: `${sinMedir.repo}: no pude medirlo (${sinMedir.error}): no se firma un ok que después no se puede comprobar` };
   // en toda vía: un control del commit que lo frenaría vence el ok al arreglarlo (el examen de un revisor tocado, los
   // datos estables, la versión pública del mapa): se ve antes de firmar
-  const c = controles({ repos, story: (marker && marker.storyPath) || null });
+  // lo propio es lo de la sesión de la ejecución que se firma (`sesion`, o la del marcador), no lo de quien firma: con la
+  // firma hecha para otra sesión o por la coordinadora, la del entorno es otra y lo firmado saldría de los controles
+  const c = controles({ repos, story: (marker && marker.storyPath) || null, sesion: sesion || (marker && marker.sessionId) || null });
   if (c.codigo) return c;
   if (via !== 'delegacion') return { codigo: 0, huellas: hs };
   // lo sensible primero: el motivo nombra el archivo aunque además falte algo para estar limpia
@@ -1081,8 +1094,8 @@ function constancia({ marker, via, por = null, previo, ahora }) {
  * Antes de la foto corren los controles del commit en sólo lectura: un pre-commit que regeneraría un archivo y lo sumaría
  * al commit vencería la foto después del commit, sin que nadie tocara nada.
  */
-function fotoDelPedido({ repos, timeoutMs = CONTROLES_MS, story = null }) {
-  const c = controlesDelCommit({ repos, timeoutMs, para: 'pedido', story });
+function fotoDelPedido({ repos, timeoutMs = CONTROLES_MS, story = null, sesion = null }) {
+  const c = controlesDelCommit({ repos, timeoutMs, para: 'pedido', story, sesion });
   if (c.codigo) return c;
   // sin la historia y su guía, por su ruta exacta: pasarla a review o escribir la guía del tester después de preparar no es
   // cambiar el código (T-866). Lo que cambie de la historia lo cuida la foto de la vuelta (frozen-tree.js)
@@ -1140,4 +1153,4 @@ function evidenciaDelPedido({ marker = {}, findings = null } = {}) {
   return `Pruebas: ${pruebas} · Revisores: ${revisores} · Pase: ${pase} · Hallazgos: ${hallazgos} · Riesgo: ${riesgo}`;
 }
 
-module.exports = { FIRMA: 'save', raizDe, tieneCambios, esPapeleoDeLaHuella, papeleoDeLaHistoria, sinLaHistoriaEn, comoLaFoto, declaraHistoriaElTexto, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, arbolDelCommit, sinSeguirQueSeparan, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };
+module.exports = { FIRMA: 'save', ajenosDe, raizDe, tieneCambios, esPapeleoDeLaHuella, papeleoDeLaHistoria, sinLaHistoriaEn, comoLaFoto, declaraHistoriaElTexto, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, arbolDelCommit, sinSeguirQueSeparan, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };

@@ -407,3 +407,49 @@ test('T15 FirmaConLoPreparado_YLaOtraSigueEscribiendo @T-870 — lo preparado de
     assert.match(String(so.controlesDelCommit({ repos: [repo], para: 'firma', sesion: 's15', casa: casa.home }).motivo), /de-la-otra\.txt/);
   });
 });
+
+// T16 FirmaParaOtraSesion_LoFirmadoSeMira
+// 🔴 Falla con: la firma de guardar hecha desde otra sesión (o por la coordinadora) toma lo propio del entorno; la
+//    ejecución que se firma queda como «otra sesión viva» y lo que se firma sale de los controles.
+test('T16 FirmaParaOtraSesion_LoFirmadoSeMira @T-870 — lo propio es lo de la ejecución que se firma, no lo de quien firma', () => {
+  const so = require(path.join(LIB, 'save-ok.js'));
+  const repo = repoConGanchoDeContenido();
+  fs.writeFileSync(path.join(repo, 'prohibido-de-la-firmada.txt'), 'x\n');
+  const casa = casaConOtraSesion(repo, { sid: 'firmada', story: '9.18', files: ['prohibido-de-la-firmada.txt'] });
+  const controles = (o) => so.controlesDelCommit({ ...o, casa: casa.home });
+  conGitLimpio(() => {
+    const viaMarcador = so.antesDeFirmar({ via: 'terminal', marker: { sessionId: 'firmada', repoPath: repo }, repos: [repo], controles });
+    assert.match(String(viaMarcador.motivo), /prohibido-de-la-firmada\.txt/);
+    const viaSesion = so.antesDeFirmar({ via: 'terminal', marker: { repoPath: repo }, repos: [repo], controles, sesion: 'firmada' });
+    assert.match(String(viaSesion.motivo), /prohibido-de-la-firmada\.txt/);
+  });
+});
+
+// T17 CarpetaDeclarada_NoTapaLoDeAdentro
+// 🔴 Falla con: una carpeta en los archivos de la otra sesión vuelve a HEAD todo lo que tiene adentro, lo propio también.
+test('T17 CarpetaDeclarada_NoTapaLoDeAdentro @T-870 — sólo salen archivos declarados tal cual', () => {
+  const repo = repoConGanchoDeContenido();
+  fs.mkdirSync(path.join(repo, 'carpeta'));
+  fs.writeFileSync(path.join(repo, 'carpeta', 'prohibido-mio.txt'), 'x\n');
+  const casa = casaConOtraSesion(repo, { files: ['carpeta'] });
+  conGitLimpio(() => {
+    const r = ccf.antesDeRevisar({ repos: [repo], stateDir: tmp('ccf-state-'), sid: 's17', env: {}, home: casa.home });
+    assert.match(String(r.error), /prohibido-mio\.txt/);
+  });
+});
+
+// T18 OtraSesionMuere_LosControlesVuelvenACorrer
+// 🔴 Falla con: el atajo anota el árbol con lo de la otra sesión adentro; cuando la otra muere sin tocar el disco, el
+//    árbol es el mismo y los controles no vuelven a correr antes de revisar.
+test('T18 OtraSesionMuere_LosControlesVuelvenACorrer @T-870 — el atajo no salta lo que ya no es de nadie vivo', () => {
+  const repo = repoConGanchoDeContenido();
+  fs.writeFileSync(path.join(repo, 'prohibido-de-la-otra.txt'), 'x\n');
+  const casa = casaConOtraSesion(repo, { files: ['prohibido-de-la-otra.txt'] });
+  const state = tmp('ccf-state-');
+  conGitLimpio(() => {
+    const op = { repos: [repo], stateDir: state, sid: 's18', env: {}, home: casa.home };
+    assert.equal(ccf.antesDeRevisar(op).ok, true);
+    fs.rmSync(path.join(casa.activos, 'otra.json'));
+    assert.match(String(ccf.antesDeRevisar(op).error), /prohibido-de-la-otra\.txt/);
+  });
+});

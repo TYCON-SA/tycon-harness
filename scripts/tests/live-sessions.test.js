@@ -347,3 +347,12 @@ test('LS10 ClaimedByOthers_LivingOnlyAndOwnWins @T-870', () => {
   marker(t, 'roto', '{', { name: 'roto.json' });
   assert.ok(LS.claimedByOthers({ selfSessionId: 'la-mia', home: t.home }).problems.some((p) => /roto\.json/.test(p)));
 });
+
+test('LS11 ClaimedByOthers_NoDateIsNotAlive @T-870', () => {
+  // 🔴 mutación: un marcador sin fecha legible cuenta como vivo para siempre y tapa sus archivos a todas las sesiones
+  const t = toy();
+  const checkout = repo(t, 'producto');
+  marker(t, 'ffff6666-sin-fecha', { storyId: '9.5', repoPath: checkout, lastTouch: undefined, filesTouched: [path.join(checkout, 'b.js')] });
+  marker(t, 'gggg7777-fecha-rota', { storyId: '9.6', repoPath: checkout, lastTouch: 'ayer', filesTouched: [path.join(checkout, 'c.js')] });
+  assert.strictEqual(LS.claimedByOthers({ selfSessionId: 'la-mia', home: t.home }).files.size, 0);
+});
