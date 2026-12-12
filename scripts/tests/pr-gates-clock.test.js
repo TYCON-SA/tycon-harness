@@ -184,7 +184,7 @@ test('T6 OnePerRepo_FoundBuildingBeforeTimeRunsOut_StillBlocks @T-808 — lo que
   const pedidos = Array.from({ length: 12 }, (_, i) => 301 + i);
   const r = L.correr(ONE_PER_REPO, crearAz('r1'), conFreno(binLento(L.dir, { pedidos, construyen: [301] })));
   assert.strictEqual(r.code, 2, r.err.slice(0, 300));
-  assert.match(r.err, /YA TIENE 1 pull request CONSTRUYENDO:\s+· PR 301/, r.err);
+  assert.match(r.err, new RegExp(`YA TIENE 1 pull request CONSTRUYENDO:\\s+· PR ${pedidos[0]}`), r.err);
   assert.doesNotMatch(r.err, SIN_RELOJ);
 });
 
