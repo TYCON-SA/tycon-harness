@@ -89,6 +89,14 @@ test('FrenoLectorComun_LoQueHoyDuda — sigue siendo una duda, y lo de adentro n
     assert.deepStrictEqual(leer(cmd).cs.filter((c) => !c.opaco), [], `«${cmd}»: lo de adentro no se lee, como hoy`);
   }
   assert.ok(leer('echo commit | xargs git').dudas.length, 'lo que xargs recibe por la entrada no se ve');
+  // un texto que el lector lee aunque no lo sepa entero: el freno lo lee como hoy, una vez, y sin la marca de «no sé»
+  const env = leer('env -S "git push $R"');
+  assert.ok(env.dudas.length, 'env -S con algo que no se sabe es una duda');
+  assert.deepStrictEqual(env.cs, [], 'y no se lee, como hoy');
+  const bc = leer('bash -c "cd $T && git push"');
+  assert.strictEqual(bc.segura, false, 'el cd del texto no asegura la carpeta');
+  assert.ok(bc.cs.every((c) => !String(c.dir).includes('\u0001')), JSON.stringify(bc.cs));
+  assert.strictEqual(leer('eval "git push $R"').cs.filter((c) => c.tipo === 'push').length, 1, 'el empuje se lee una vez');
   assert.ok(leer('watch git commit -m x').cs.some((c) => c.opaco), 'watch corre git por su cuenta');
   assert.deepStrictEqual(leer('watch git commit -m x').cs.filter((c) => c.tipo === 'commit'), [], 'lo de adentro de watch no se lee');
 });

@@ -402,13 +402,25 @@ function porComando(command, cuerpo, depth = 0, ctx = nuevoCtx([process.cwd()], 
   // lo que corre en otro shell (una sustitución, `bash -c`, lo que un shell lee de la entrada): sus cambios de carpeta
   // valen para lo que sigue en ese mismo shell, no para el de afuera. Uno por tanda de comandos seguidos de otro shell
   let otro = null;
+  // los comandos que el lector leyó de un texto de `bash -c` o `eval` que no sabe entero: ese texto lo lee el freno como
+  // hoy (lo escrito, abajo), y no se lee dos veces
+  const saltar = new Set();
+  const saltarLoDeAdentro = (k) => {
+    const h = r.comandos[k].hondo || 0;
+    for (let j = k + 1; j < r.comandosDeArriba && (r.comandos[j].hondo || 0) > h; j++) saltar.add(j);
+  };
+  // la marca del lector para lo que no sabe de un texto que leyó igual (`env -S "git push $R"`)
+  const conMarcaDeNoSe = (x) => typeof x === 'string' && x.includes(SP().DESCONOCIDO || '\u0001');
   for (let k = 0; k < r.comandos.length; k++) {
     const c = r.comandos[k];
+    if (saltar.has(k)) continue;
     // lo que corre en otra máquina lo mira el que lo lanza (`ssh`); el código de PowerShell no es de bash; un guion que el
     // mismo comando escribe y corre (`cat > x.sh <<EOF … EOF; bash x.sh`) el freno no lo lee: leerlo cambiaría lo que decide
     if (c.via === 'ssh' || c.via === 'pwsh' || c.via === 'escrito' || ADENTRO_DE_OTRO.has(c.via) || k >= r.comandosDeArriba) continue;
     // más de cuatro niveles de textos uno dentro de otro: como hoy, una duda que el freno no lee
     if (depth + (c.hondo || 0) > 4) { dudar(); continue; }
+    // un comando armado con lo que el lector no sabe de un texto (`env -S "git push $R"`): como hoy, no se lee
+    if ((c.crudaDe || []).some(conMarcaDeNoSe) || (c.palabras || []).some(conMarcaDeNoSe)) { dudar(); continue; }
     // el shell de este comando: el de afuera (también `eval`, que corre en el mismo), con sus subshells, u otro
     let sh = ctx;
     if (c.via === 'directo' || c.via === 'eval') {
@@ -448,7 +460,8 @@ function porComando(command, cuerpo, depth = 0, ctx = nuevoCtx([process.cwd()], 
     const hasta = k + 1 < pasos.length ? pasos[k + 1] : Infinity;
     const archivos = r.escrituras.filter((e) => e.paso > c.paso && e.paso < hasta && POR_REDIRECCION.test(e.como) && e.nombre).map((e) => (e.cruda !== undefined ? sinComillas(e.cruda) : e.nombre));
     const asign = (c.asignaciones || []).map((a) => `${a.nombre}=${palabrasDelShell(a.valor).join('')}`);
-    if (c.via !== 'directo' && MUEVEN.has(cmd) && ctx.movidas) ctx.movidas.push(depth + 1);
+    // un cd en otro shell, o en un texto que el freno lee él mismo (bash -c, eval): no asegura la carpeta
+    if ((c.via !== 'directo' || depth > 0) && MUEVEN.has(cmd) && ctx.movidas) ctx.movidas.push(depth + 1);
     if (cmd === 'pushd') { sh.pila = [...(sh.pila || []), [...sh.dirs]]; moverCarpeta(sh, ps); continue; }
     // `chdir` es el `cd` de zsh
     if (cmd === 'cd' || cmd === 'chdir') { moverCarpeta(sh, ps); continue; }
@@ -470,6 +483,7 @@ function porComando(command, cuerpo, depth = 0, ctx = nuevoCtx([process.cwd()], 
       // (aunque el lector no lo diga como duda: un texto que sale de `$(cat x)` lo lee él, el freno no)
       if (todas.slice(1).includes(NO_SE_SABE)) {
         quitarDuda('el texto que corre eval no se sabe');
+        saltarLoDeAdentro(k);
         const escritas = comoSeEscribio(c, todas);
         if (escritas && depth < 4) porComando(escritas.slice(1).join(' '), cuerpo, depth + 1, sh); else dudar();
       }
@@ -477,6 +491,7 @@ function porComando(command, cuerpo, depth = 0, ctx = nuevoCtx([process.cwd()], 
     }
     if (SHELLS.test(cmd) && scriptDelShell(todas) === NO_SE_SABE) {
       quitarDuda('el texto que corre bash -c no se sabe');
+      saltarLoDeAdentro(k);
       const escritas = comoSeEscribio(c, todas);
       const script = escritas && scriptDelShell(escritas);
       if (script && depth < 4) porComando(script, cuerpo, depth + 1, copiar(sh)); else dudar();
@@ -1852,7 +1867,10 @@ function decidirCarril({ command, cwd, sid, home }) {
   // `GH_REPO` en el comando cambia el repo sin que lo diga el pedido; sin palabras leídas, tampoco se sabe
   const nombraDestino = (c) => c.tipo === 'pr' && (!Array.isArray(c.palabras) || /(^|[^A-Za-z0-9_])GH_(REPO|HOST)=/.test(command)
     || c.palabras.some((w) => PEDIDO_CON_DESTINO.test(w)));
-  const esDelCarril = !repos.length || dudas.length || conRaiz < cs.length || cs.some((c) => c.opaco || nombraDestino(c)) || delComando.some((r) => repos.includes(r));
+  // otro repo cuyo commit movería la rama de un repo del carril (las referencias enlazadas, un árbol de trabajo forzado
+  // sobre la misma rama) es el carril (T-985). Lo que no se puede comparar, también
+  const esDelCarril = !repos.length || dudas.length || conRaiz < cs.length || cs.some((c) => c.opaco || nombraDestino(c)) || delComando.some((r) => repos.includes(r))
+    || delComando.some((r) => repos.some((l) => mismaRamaQueElCarril(r, l)));
   // lo que git todavía no sigue puede subir en un solo comando que empuja después de hacer otra cosa, y este freno corre antes:
   // no hay un guardado siguiente que lo cuente. Sin empujar, el siguiente sí lo cuenta. No se busca el `git add` en el texto:
   // tiene sinónimos y atajos, y la palabra puede estar en un mensaje
@@ -1893,6 +1911,10 @@ function decidirCarril({ command, cwd, sid, home }) {
   // ofrece el click de la persona (una vez, para eso que se vio); lo que no se puede ver entero frena como siempre
   if (v.freno && !esDelCarril && v.freno.faltanRevisores) return guardadoAjeno({ freno: v.freno, a, sid, home, command, cwd: donde, cs, dudas, raiz });
   if (v.freno) return v.freno;
+  // lo ajeno que el carril deja pasar se decide como fuera del carril: el empuje pregunta (T-985). El commit pasa como
+  // pasaba con el carril abierto, sin la regla en sombra de los commits fuera de una ejecución. El pedido pregunta como
+  // siempre con el carril abierto (abajo)
+  if (!esDelCarril && !cs.some((c) => c.tipo === 'pr')) { const f = decidirFuera({ command, cwd: donde, home }); return f && f.pregunta ? { pregunta: f.pregunta } : null; }
   const { pantalla, datos } = v;
   const de = `del camino rápido «${String(a.reason).slice(0, 160)}»`;
   const como = [pantalla && pantalla.mostrar, datos && datos.mostrar, COMO_SE_AUTORIZA].filter(Boolean).join(' ');
@@ -1925,6 +1947,40 @@ function decidirCarril({ command, cwd, sid, home }) {
   }
   const mostrar = [...(guarda ? [pantalla && pantalla.mostrar, datos && datos.mostrar].filter(Boolean) : []), ...sinAnotar];
   return mostrar.length ? { aviso: mostrar.join(' ') } : null;
+}
+
+/**
+ * ¿Un commit en `otro` movería la rama actual de `carril`? Compara dónde vive de verdad la referencia de la rama de cada
+ * uno (la ruta real de su carpeta y su nombre): una carpeta con su propio .git y las referencias enlazadas a las del
+ * carril, o un árbol de trabajo forzado sobre la misma rama, es el carril (T-985). Uno en otra rama, o sin rama, no. Si
+ * git no contesta, se toma por el carril (cerrar en falla).
+ */
+function mismaRamaQueElCarril(otro, carril) {
+  const dondeVive = (repo) => {
+    const sp = require('child_process').spawnSync;
+    const h = sp('git', ['-C', repo, 'symbolic-ref', '-q', 'HEAD'], { encoding: 'utf8', timeout: 10000, windowsHide: true });
+    if (h.status === 1) return null;
+    if (h.status !== 0 || !h.stdout.trim()) throw new Error(`git symbolic-ref no contestó en ${repo}`);
+    const r = sp('git', ['-C', repo, 'rev-parse', '--path-format=absolute', '--git-path', h.stdout.trim()], { encoding: 'utf8', timeout: 10000, windowsHide: true });
+    if (r.status !== 0 || !r.stdout.trim()) throw new Error(`git rev-parse no contestó en ${repo}`);
+    // la ruta real del antepasado más cercano que existe: una rama con barra empaquetada no tiene su carpeta suelta
+    let base = r.stdout.trim();
+    const resto = [];
+    for (;;) {
+      try { return path.join(fs.realpathSync(base), ...resto.reverse()); } catch (_) { /* sube */ }
+      const arriba = path.dirname(base);
+      if (arriba === base) return path.join(base, ...resto.reverse());
+      resto.push(path.basename(base));
+      base = arriba;
+    }
+  };
+  // en un disco que no distingue mayúsculas (Mac, Windows), `refs/heads/WT/X` es la misma rama que `wt/x`
+  const igual = (x, y) => (['darwin', 'win32'].includes(process.platform) ? x.toLowerCase() === y.toLowerCase() : x === y);
+  try {
+    const a = dondeVive(otro);
+    const b = dondeVive(carril);
+    return a !== null && b !== null && igual(a, b);
+  } catch (_) { return true; }
 }
 
 /**
@@ -1973,7 +2029,7 @@ function guardadoAjeno({ freno, a, sid, home, command, cwd, cs, dudas, raiz }) {
     const gits = gitsDelShell(command, cwd, home);
     const motivo = fa.motivoParaNoOfrecer({ command, cs, dudas, gits, repos, rutaPropia: freno.rutaPropia, urls: fa.urlsDelCarril(base.reposDelCarril(a)), raiz });
     if (motivo) return no(motivo);
-    const r = fa.armarPedido({ command, cwd, repo: repos[0], gits, escritos: cs.some((c) => c.escritos && c.escritos.length) });
+    const r = fa.armarPedido({ command, cwd, repo: repos[0], gits, escritos: cs.some((c) => c.escritos && c.escritos.length), home });
     if (r.motivo) return no(r.motivo);
     pedido = r.pedido;
   } catch (e) { return no(`no pude leer lo que guarda (${e.message})`); }
@@ -2626,4 +2682,4 @@ function configGlobal(comando) {
   return { firma: true, cambio: `git config${m[1].replace(/[ \t]+/g, ' ')}` };
 }
 
-module.exports = { configGlobal, cargarEsSensible, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };
+module.exports = { mismaRamaQueElCarril, configGlobal, cargarEsSensible, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };

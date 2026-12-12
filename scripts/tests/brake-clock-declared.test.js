@@ -60,3 +60,167 @@ test('T1 FrenoConElRelojComun_DeclaraSuReloj @U10 — la tabla dice el reloj de 
   assert.ok(vistos.length >= 8, `pocos frenos con el reloj común: ${vistos.join(', ')}`);
   assert.deepStrictEqual(mal, [], `la tabla de frenos no dice su reloj:\n${mal.join('\n')}`);
 });
+
+// ── T-994: los frenos que quedaban fuera del reloj común ────────────────────────────────────────────────────────────
+// U10 dejó afuera cuatro frenos de Node sin el reloj común (hook-pre-edit, on-advisor-cap, agile-pass-turn) o con uno
+// propio de 60 s (public-push-guard), y dos de shell que corren con el reloj de 50 s pero figuraban sin reloj
+// (engram-pre-commit.sh, test-scope-guard-pre.sh). Un freno sin reloj que se traba lo corta la herramienta a los 600 s,
+// y entonces el comando corre sin mirar.
+
+// Los de Node que quedan con su reloj propio, con su motivo. Uno nuevo sin reloj común no entra acá sin una razón.
+const CON_RELOJ_PROPIO = {
+  // la copia del freno de producción: cambiarla pide reinstalarlo con la contraseña del dueño (scripts/production/)
+  'prod-access-guard.js': 'el freno de producción, instalado aparte',
+};
+
+// T2 FrenoDeNodeAntesDeLaHerramienta_CorreConElRelojComun
+// 🔴 Falla con: un freno de Node de PreToolUse sin `vigilar(` (sin reloj, o con un reloj propio).
+test('T2 FrenoDeNodeAntesDeLaHerramienta_CorreConElRelojComun @T-994 — todo freno de Node antes de la herramienta corre con el reloj común', () => {
+  const sin = [];
+  for (const freno of POLICY.frenos) {
+    if (freno.evento !== 'PreToolUse' || CON_RELOJ_PROPIO[freno.guion]) continue;
+    const f = guionDe(freno);
+    if (!f) continue;
+    if (relojDelGuion(fs.readFileSync(f, 'utf8')) === null) sin.push(`${freno.guion} (${freno.matcher})`);
+  }
+  assert.deepStrictEqual(sin, [], `frenos de Node sin el reloj común:\n${sin.join('\n')}`);
+});
+
+// T3 FrenoDeShell_DeclaraSuReloj
+// 🔴 Falla con: un freno de shell que arma su reloj (`X_CLOCK_S="${TYCON_…_TIMEOUT_S:-50}"`) y figura en la tabla sin
+// reloj, o con otro; o un freno de shell de PreToolUse sin reloj.
+// test-scope-guard-pre.sh queda fuera: lo lleva el pedido del lector común de ese freno (U1c), que lo cambia entero.
+const SHELL_EN_OTRO_PEDIDO = new Set(['test-scope-guard-pre.sh']);
+test('T3 FrenoDeShell_DeclaraSuReloj @T-994 — la tabla dice el reloj de cada freno de shell', () => {
+  const mal = [];
+  let vistos = 0;
+  for (const freno of POLICY.frenos) {
+    if (!/\.sh$/.test(freno.guion) || SHELL_EN_OTRO_PEDIDO.has(freno.guion)) continue;
+    const f = path.join(ROOT, 'scripts', 'hooks', freno.guion);
+    if (!fs.existsSync(f)) continue;
+    const m = /^[A-Z_]+_CLOCK_S="\$\{TYCON_[A-Z_]+_TIMEOUT_S:-(\d+)\}"$/m.exec(fs.readFileSync(f, 'utf8'));
+    if (!m) { if (freno.evento === 'PreToolUse') mal.push(`${freno.guion}: sin reloj`); continue; }
+    vistos += 1;
+    if (freno.reloj_propio_ms !== Number(m[1]) * 1000) mal.push(`${freno.guion}: la tabla dice ${freno.reloj_propio_ms}, corre con ${Number(m[1]) * 1000}`);
+  }
+  assert.ok(vistos >= 2, 'pocos frenos de shell con reloj');
+  assert.deepStrictEqual(mal, [], `la tabla de frenos no dice el reloj de los de shell:\n${mal.join('\n')}`);
+});
+
+// ── T-994: lo que el reloj común hace con los frenos que pasaron a él ─────────────────────────────────────────────
+const { spawnSync } = require('child_process');
+const { casaDePrueba } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
+const CLOCK_SRC = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'gate-clock.js');
+
+/**
+ * Una casa de prueba con una carpeta de guiones: `archivos` ({ ruta: texto }) y el reloj común en lib/. Se borra al
+ * terminar la prueba. Devuelve `{ dir, env }`.
+ */
+function carpeta(t, archivos) {
+  const casa = casaDePrueba('t994');
+  t.after(casa.limpiar);
+  const dir = path.join(casa.dir, 'guiones');
+  fs.mkdirSync(path.join(dir, 'lib'), { recursive: true });
+  fs.copyFileSync(CLOCK_SRC, path.join(dir, 'lib', 'gate-clock.js'));
+  for (const [ruta, texto] of Object.entries(archivos)) fs.writeFileSync(path.join(dir, ruta), texto);
+  return { dir, env: casa.env };
+}
+const correr = ({ dir, env }, guion, input, extra = {}) => {
+  const r = spawnSync(process.execPath, [path.join(dir, guion)], { input, encoding: 'utf8', timeout: 30000, env: { ...env, ...extra } });
+  return { code: r.status, err: r.stderr || '' };
+};
+
+// T4 RelojComun_AlVencer_DecideElFreno
+// 🔴 Falla con: un `alVencer` que el reloj no consulta (frena siempre) o una entrada leída que el hilo no recibe.
+test('T4 RelojComun_AlVencer_DecideElFreno @T-994 — al vencer, el freno decide; la entrada leída llega al hilo', (t) => {
+  const guion = `const { isMainThread, workerData } = require('worker_threads');
+if (isMainThread) {
+  const raw = require('fs').readFileSync(0, 'utf8');
+  require('./lib/gate-clock.js').vigilar({ archivo: __filename, entrada: raw, segundos: 1, nombre: 'prueba', que: 'la prueba',
+    alVencer: () => (raw.includes('pasa') ? { codigo: 0, texto: 'pasó al vencer' } : null) });
+  return;
+}
+if (workerData.entrada.includes('colgado')) for (;;) { /* colgado a propósito */ }
+require('fs').writeSync(2, 'leí: ' + workerData.entrada + '\\n');
+process.exit(workerData.entrada.includes('frena') ? 2 : 0);
+`;
+  const dir = carpeta(t, { 'g.js': guion });
+  // stable-data: mide cuánto tarda en vencer el reloj del freno, no una fecha
+  const t0 = Date.now();
+  const pasa = correr(dir, 'g.js', 'colgado y pasa');
+  assert.strictEqual(pasa.code, 0, pasa.err);
+  assert.match(pasa.err, /pasó al vencer/);
+  const frena = correr(dir, 'g.js', 'colgado');
+  assert.strictEqual(frena.code, 2, frena.err);
+  assert.match(frena.err, /no alcanzó a decidir/);
+  assert.ok(Date.now() - t0 < 20000, 'vence a tiempo');
+  const decide = correr(dir, 'g.js', 'frena');
+  assert.strictEqual(decide.code, 2);
+  assert.match(decide.err, /leí: frena/, 'el hilo recibe la entrada que leyó el freno');
+});
+
+// T5 AntesDeEditar_HiloCaidoOTrabado_LaEdicionNoPasa
+// 🔴 Falla con: hook-pre-edit sin reloj (el despachador trabado lo corta la herramienta a los 600 s y la edición pasa), o
+// con un hilo que se cae sin decidir y deja pasar.
+test('T5 AntesDeEditar_HiloCaidoOTrabado_LaEdicionNoPasa @T-994 — los controles de antes de editar, trabados o caídos, frenan', (t) => {
+  const pre = fs.readFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'hook-pre-edit.js'), 'utf8');
+  const con = (cuerpo) => carpeta(t, { 'hook-pre-edit.js': pre, 'dispatch.js': `module.exports = { dispatch() { ${cuerpo} }, logDispatchFailure() {}, cerrarConsumos() {} };` });
+  const evento = JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: '/tmp/x' } });
+  const trabado = correr(con('for (;;) { /* trabado */ }'), 'hook-pre-edit.js', evento, { TYCON_PRE_EDIT_TIMEOUT_S: '1' });
+  assert.strictEqual(trabado.code, 2, trabado.err);
+  assert.match(trabado.err, /los controles de antes de editar no alcanzó a decidir|no alcanzó a decidir/);
+  const caido = correr(con('process.exit(7);'), 'hook-pre-edit.js', evento);
+  assert.strictEqual(caido.code, 2, caido.err);
+  assert.match(caido.err, /se cayeron sin decidir/);
+  const pasa = correr(con("require('fs').readFileSync(0); process.exit(0);"), 'hook-pre-edit.js', evento);
+  assert.strictEqual(pasa.code, 0, pasa.err);
+});
+
+// T6 AntesDeEditar_AlVencer_DevuelveLaFirmaReservada
+// 🔴 Falla con: el reloj que corta el despachador con una firma del dueño reservada y no la devuelve: el reintento dice
+// «se perdió, firmala de nuevo». La firma y su reserva son las de verdad (owner-window.js), en una casa de prueba.
+test('T6 AntesDeEditar_AlVencer_DevuelveLaFirmaReservada @T-994 — al vencer el reloj de antes de editar, la firma reservada vuelve', (t) => {
+  const casa = casaDePrueba('t994-firma');
+  t.after(casa.limpiar);
+  // la forma del arnés: skills/tycon-pipeline/scripts con el freno, el reloj y un despachador de juguete, y scripts/lib
+  const scripts = path.join(casa.dir, 'arnes', 'skills', 'tycon-pipeline', 'scripts');
+  fs.mkdirSync(path.join(scripts, 'lib'), { recursive: true });
+  fs.mkdirSync(path.join(casa.dir, 'arnes', 'scripts'), { recursive: true });
+  fs.symlinkSync(path.join(ROOT, 'scripts', 'lib'), path.join(casa.dir, 'arnes', 'scripts', 'lib'));
+  fs.copyFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'hook-pre-edit.js'), path.join(scripts, 'hook-pre-edit.js'));
+  fs.copyFileSync(CLOCK_SRC, path.join(scripts, 'lib', 'gate-clock.js'));
+  const ow = require(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'));
+  const firma = ow.FIRMAS_DE_ARCHIVO ? ow.FIRMAS_DE_ARCHIVO[0] : 'ALLOW_DOD_EVIDENCE_WRITE';
+  const archivo = path.join(casa.dir, 'evidencia.md');
+  const constancia = ow.firmarArchivo({ firma, via: 'prueba', sesion: 'sesion-t994', archivo, casa: casa.home });
+  // el despachador: abre los consumos como el de verdad, reserva la firma con owner-window y se traba
+  fs.writeFileSync(path.join(scripts, 'dispatch.js'), `module.exports = { dispatch() {
+  globalThis[Symbol.for('tycon.consumos-diferidos')] = [];
+  const ow = require(${JSON.stringify(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'))});
+  const r = ow.consumirArchivo({ firma: ${JSON.stringify(firma)}, sesion: 'sesion-t994', archivo: ${JSON.stringify(archivo)}, casa: ${JSON.stringify(casa.home)} });
+  if (!r.ok) { require('fs').writeSync(2, 'no reservó: ' + r.motivo + '\\n'); process.exit(0); }
+  for (;;) { /* trabado con la firma reservada */ }
+}, logDispatchFailure() {}, cerrarConsumos() {} };`);
+  const r = spawnSync(process.execPath, [path.join(scripts, 'hook-pre-edit.js')], { input: JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: archivo } }),
+    encoding: 'utf8', timeout: 30000, env: { ...casa.env, TYCON_PRE_EDIT_TIMEOUT_S: '1' } });
+  assert.strictEqual(r.status, 2, r.stderr);
+  assert.doesNotMatch(r.stderr, /no reservó/);
+  assert.match(r.stderr, /no alcanzó a decidir/);
+  assert.ok(fs.existsSync(constancia), `la firma volvió a su lugar (${r.stderr})`);
+  assert.deepStrictEqual(fs.readdirSync(path.dirname(constancia)).filter((n) => n.includes('.reservado-')), [], 'no queda reservada');
+});
+
+// T7 Publicacion_SinElRelojComun_FrenaEnSuTerreno
+// 🔴 Falla con: public-push-guard sin el reloj común al lado que revisa sin reloj un `gh` que publica: colgado, la
+// herramienta lo corta a los 600 s y el `gh` corre sin mirar.
+test('T7 Publicacion_SinElRelojComun_FrenaEnSuTerreno @T-994 — sin el reloj común, el freno de publicación no revisa sin reloj lo que publica', (t) => {
+  const { lab } = require('./lib/public-guard-lab.js');
+  const L = lab(t);
+  const colgado = L.roto('hang');
+  fs.rmSync(path.join(path.dirname(colgado), '..', '..', 'skills'), { recursive: true, force: true });
+  const dentro = L.correr(L.evento('gh pr create -R TYCON-SA/tycon-harness --title t --body b'), { guion: colgado, timeout: 15000 });
+  assert.strictEqual(dentro.code, 2, dentro.err);
+  assert.match(dentro.err, /falta el reloj común/);
+  const fuera = L.correr(L.evento('ls'), { guion: L.sola });
+  assert.strictEqual(fuera.code, 0, fuera.err);
+});
