@@ -1972,6 +1972,17 @@ withWaiverLog(() => {
       rV.perAc[1].verdict !== 'RUNTIME' && rV.warnings.some((w) => /NO ejercita la app \(unit-test\)/.test(w)),
       JSON.stringify({ v: rV.perAc[1].verdict, w: rV.warnings }));
 
+    // Una redirección de la salida no cambia lo que corre el comando.
+    for (const cmd of ['node lanza.js 2>&1', 'node lanza.js > salida.txt', 'node lanza.js >/dev/null']) {
+      const d = makeWorkspace();
+      guion(d, 'lanza.js', LANZA_NODE_TEST);
+      writeMirroredSmoke(d.dodDir, d.gatesLog, '9.9', [1], cmd);
+      const rD = calc(d);
+      check(`T-904 con una redirección sigue siendo prueba de código: ${cmd}`,
+        rD.perAc[1].verdict !== 'RUNTIME' && rD.warnings.some((w) => /NO ejercita la app \(unit-test\)/.test(w)),
+        JSON.stringify({ v: rD.perAc[1].verdict, w: rD.warnings }));
+    }
+
     // Lo que sigue contando en vivo: el guion que además habla con la app, el que lanza otra cosa, el que importa un
     // ayudante, la sonda sin comandos del arnés (fetch) y el comando que además corre un curl.
     const enVivo = [
@@ -1991,6 +2002,27 @@ withWaiverLog(() => {
       ['execSync con otro nombre que corre un curl', 'run-tests.js',
         ["const { execSync: sh } = require('child_process');", "sh('curl -fsS http://localhost:3000/health');", "sh('npm test');", ...LANZA_NODE_TEST.slice(1)],
         'node run-tests.js'],
+      // Un comando armado en la llamada (con `+`, `.concat` o una plantilla) no se puede ver entero.
+      ['un execSync con el comando armado con +', 'run-tests.js',
+        ["const { execSync } = require('child_process');", "execSync('npm test' + ' && curl -f http://localhost:3000/health');"], 'node run-tests.js'],
+      ['un spawnSync con la lista armada con concat', 'run-tests.js',
+        ["const { spawnSync } = require('child_process');", "spawnSync('node', ['--test'].concat(['-e', 'require(\"net\").connect(3000)']));"], 'node run-tests.js'],
+      ['un execSync con una plantilla', 'run-tests.js',
+        ["const { execSync } = require('child_process');", 'const extra = process.argv[2];', 'execSync(`npm test ${extra}`);'], 'node run-tests.js'],
+      // Una opción del ejecutor antes del guion, o NODE_OPTIONS, le hace correr otro código.
+      ['node -e antes del guion', 'lanza.js', LANZA_NODE_TEST, 'node -e "require(\'net\').connect(3000)" lanza.js'],
+      ['node -r antes del guion', 'lanza.js', LANZA_NODE_TEST, 'node -r ./hit lanza.js'],
+      ['NODE_OPTIONS en el comando', 'lanza.js', LANZA_NODE_TEST, 'NODE_OPTIONS=--require=./hit node lanza.js'],
+      ['NODE_OPTIONS en el env de la llamada', 'lanza.js',
+        ["const { spawnSync } = require('child_process');",
+          "spawnSync(process.execPath, ['--test', 'tests/a.test.js'], { env: { ...process.env, NODE_OPTIONS: '--require=./hit' } });"], 'node lanza.js'],
+      // Opciones del corredor que cargan código que no es una prueba.
+      ['jest con --globalSetup', 'lanza.js',
+        ["const { execSync } = require('child_process');", "execSync('npx jest --globalSetup ./hit.js');"], 'node lanza.js'],
+      ['jest con --setupFiles en la lista', 'lanza.js',
+        ["const { spawnSync } = require('child_process');", "spawnSync('npx', ['jest', '--setupFiles', './hit.js']);"], 'node lanza.js'],
+      ['jest con --config', 'lanza.js',
+        ["const { execSync } = require('child_process');", "execSync('npx jest --config jest.hit.config.js');"], 'node lanza.js'],
     ];
     for (const [nombre, rel, lineas, cmd] of enVivo) {
       const g = makeWorkspace();
