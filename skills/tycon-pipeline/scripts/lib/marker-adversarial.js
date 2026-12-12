@@ -425,8 +425,9 @@ function anotarPaseDelCarril({ confirmados, marker, flag }) {
   const huellaValida = (x) => (typeof x === 'string' && /^[0-9a-f]{16,}$/.test(x) ? x : null);
   const delPase = huellaValida(crudo && crudo.huella_del_carril) || huellaValida(a.paseLanzado && a.paseLanzado.huella);
   if (confirmados === 0 && delPase && delPase !== huella) {
+    const marcador = homeCommand(pipelineRel('scripts/marker.js'));
     salir('el código del carril cambió después del pase: lo que miraron los cazadores no es lo de ahora. Pedí los args de nuevo '
-      + `(${homeCommand(pipelineRel('scripts/marker.js'))} freeze-adversarial --adhoc), relanzá el pase y anotá su resultado — no se anotó nada.`);
+      + `(${marcador} freeze-adversarial --adhoc), relanzá el pase y anotá su resultado — no se anotó nada.`);
   }
   io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), pase: {
     huella, ...(sello ? { sello } : {}), at: new Date().toISOString(), confirmados, pruebas, propias, diferidos, motivo: flag('--reason') || null,

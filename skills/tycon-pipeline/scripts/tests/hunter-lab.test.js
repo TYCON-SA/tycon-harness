@@ -567,12 +567,13 @@ test('T-820 Probe_UnaSondaTieneSuComando — sale con el código del guion y que
 // 🔴 Falla con: una prueba que lee los paquetes de revisores y en el laboratorio corta con «no lo encuentro», porque la
 // casa está vacía; o que mide los paquetes de la sesión por la variable heredada; o una casa con un enlace al arnés de la
 // máquina, que el arreglo automático del arnés seguiría.
-test('T-819 ElLaboratorioVeElArnes — los temas se leen sin error de paquetes, y la carpeta de paquetes no se hereda', () => {
+test('T-819 ElLaboratorioVeElArnes — los paquetes se leen sin error, y la carpeta de paquetes no se hereda', () => {
   const { src, ctx } = corral();
   const r = lab.nuevo({ from: src }, ctx);
-  const guion = `const T = require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'topics.js'))});
-    const c = T.catalog({ repo: process.cwd() });
-    console.log('temas ' + (c.topics.length > 0) + ' paquetes ' + (process.env.TYCON_PACKS_DIR || 'sin definir'));`;
+  // el lector de los paquetes: con la casa vacía y sin arnés, corta con «no encuentro el arnés» (PackError)
+  const guion = `const P = require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'packs.js'))});
+    const d = P.packsDefault();
+    console.log('default ' + (d && d.value ? 'leido' : 'vacio') + ' paquetes ' + (process.env.TYCON_PACKS_DIR || 'sin definir'));`;
   const previas = {};
   const ajenas = { TYCON_PACKS_DIR: path.join(src, 'no-existe'), TYCON_GUIDES_DIR: undefined, TCG: undefined, TYCON_PACKS_DEFAULT: undefined };
   for (const [k, v] of Object.entries(ajenas)) { previas[k] = process.env[k]; if (v === undefined) delete process.env[k]; else process.env[k] = v; }
@@ -582,7 +583,7 @@ test('T-819 ElLaboratorioVeElArnes — los temas se leen sin error de paquetes, 
   }
   assert.ok(!t.error, t.error);
   assert.equal(t.codigo, 0, t.salida);
-  assert.match(t.salida, /temas true paquetes sin definir/);
+  assert.match(t.salida, /default leido paquetes sin definir/);
   const HP = require(path.join(SCRIPTS, 'lib', 'harness-path.js'));
   assert.ok(!fs.existsSync(HP.enlace(r.casa)), 'la casa no enlaza al arnés de la máquina');
 });
