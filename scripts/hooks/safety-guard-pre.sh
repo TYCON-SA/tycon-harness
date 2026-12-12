@@ -1465,15 +1465,21 @@ fi
 # FS-C1 a FS-C5 (sudo rm; rm sobre la raíz, la carpeta del usuario, la actual o la de arriba; chmod 777) las lee el lector
 # común de comandos: lib/destructive-fs.js sobre lib/shell-parse.js. Así no frena lo que sólo es texto (el mensaje de un
 # commit que dice «rm -rf .», un heredoc a un archivo, un echo) y ve lo que sí corre (`bash -c "rm -rf ~"`, `(rm -rf .)`,
-# `rm -rf "$HOME"`, `rm -v -rf /`, el programa en una variable). Lo que decide cada regla no cambió (U1c, 12/12).
+# `rm -rf "$HOME"`, `rm -v -rf /`, el programa en una variable). Lo que decide cada regla no cambió (U1c, 12/12). Donde el
+# lector no puede dar fe del comando entero (un programa que corre sus palabras o su entrada, una duda, PowerShell),
+# deciden también las expresiones de antes, que viven en el lector: el nuevo nunca deja pasar lo que el de antes frenaba,
+# salvo el texto de los programas que no corren nada (echo, cat, grep, git commit…).
 # Sólo va al lector un comando que nombra `rm` o `chmod` como palabra, o que trae una palabra `$'…'` (que puede armar el
 # nombre). Lo que el lector no pudo leer frena: el `rm -rf /` es justo lo que no se deja pasar sin mirar.
 _fs_reglas=""
 if [[ "$_esc_cmd" =~ (^|[^A-Za-z0-9_-])(rm|chmod)([^A-Za-z0-9_-]|$) || "$CMD" == *"\$'"* ]]; then
-  _fs_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/destructive-fs.js" || _fs_lib=""
+  # la carpeta del guion ya está en _SG_DIR: sin `dirname`, que en una máquina con lo justo en el PATH no está
+  _fs_lib="$_SG_DIR/../lib/destructive-fs.js"
   _fs_out=""; _fs_ok=0
-  if [[ -n "$_fs_lib" && -f "$_fs_lib" ]] && command -v "$HNODE" >/dev/null 2>&1; then
-    if _fs_out="$(printf '%s' "$CMD" | "$HNODE" "$_fs_lib" --command-stdin --cwd "${CWD:-$PWD}" 2>/dev/null)"; then _fs_ok=1; fi
+  # con PowerShell decide también el freno de antes: el lector común lee el shell, no PowerShell
+  _fs_ps=""; if tool_is_ps; then _fs_ps="--windows-shell"; fi
+  if [[ -f "$_fs_lib" ]] && command -v "$HNODE" >/dev/null 2>&1; then
+    if _fs_out="$(printf '%s' "$CMD" | "$HNODE" "$_fs_lib" --command-stdin --cwd "${CWD:-$PWD}" $_fs_ps 2>/dev/null)"; then _fs_ok=1; fi
   fi
   if [[ "$_fs_ok" != "1" || "$_fs_out" != *"leido=1"* ]]; then
     block "FS-C2" \

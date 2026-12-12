@@ -66,7 +66,6 @@ test('el texto que no corre ya no frena (falla vieja: el de antes leía el texto
     "git commit -m \"$(cat <<'EOF'\nfix: el guion ya no hace rm -rf ~\nEOF\n)\"",
     'cat > notas.md <<EOF\nrm -rf /\nEOF',
     'echo sudo rm x',
-    "python3 -c 'print(\"chmod 777 x\")'",
     'grep -n "chmod 777 " guia.md',
     '# rm -rf ~',
   ]) {
@@ -115,6 +114,50 @@ test('un lanzador que el lector no sigue: el rm que lanza se mira igual que ante
   }
 });
 
+test('lo que el lector no entiende entero lo decide el freno de antes (revisión de Fable de U1c)', () => {
+  // Un texto que corre y que el lector no sigue (un -c con una variable que no se sabe, un heredoc o una tubería a un
+  // programa que no es un shell conocido, el código de un intérprete, un lanzador desconocido): el de antes lo frenaba
+  // por la palabra suelta, y el nuevo no puede dejarlo pasar.
+  for (const [cmd, regla] of [
+    ['sh -c "chmod -R 777 $D"', 'FS-C5'], ['ssh host "cd $D && sudo rm -rf x"', 'FS-C1'],
+    ['bash -c "if [ -d $D ]; then rm -rf . ; fi"', 'FS-C4'], ['git bisect run rm -rf /', 'FS-C2'],
+    ['git bisect run sudo rm x', 'FS-C1'], ['kubectl exec p -- sh -c "chmod 777 /x"', 'FS-C5'],
+    ['bash -O extglob -c "chmod 777 y"', 'FS-C5'], ['$SHELL -c "chmod 777 y"', 'FS-C5'],
+    ["python3 -c \"import os; os.system('chmod 777 x')\"", 'FS-C5'], ['ssh h sudo bash <<EOF\nchmod -R 777 /\nEOF', 'FS-C5'],
+    ['at now <<EOF\nsudo rm -rf x\nEOF', 'FS-C1'], ['echo rm -rf / | at now', 'FS-C2'], ['echo rm -rf . | tr a a | bash', 'FS-C4'],
+    ['bash <(echo rm -rf . )', 'FS-C4'], ['gchmod 777 x', 'FS-C5'],
+  ]) {
+    assert.equal(antes(cmd), regla, `el de antes: ${JSON.stringify(cmd)}`);
+    assert.equal(ahora(cmd), regla, `el nuevo: ${JSON.stringify(cmd)}`);
+  }
+});
+
+test('una asignación delante no cambia el $HOME que ya expandió el shell', () => {
+  // bash expande `$HOME` antes de asignar: `HOME=/tmp/x rm -rf $HOME` borra la carpeta real
+  assert.equal(ahora('HOME=/tmp/x rm -rf $HOME'), 'FS-C3');
+  assert.equal(ahora('HOME=/tmp/x rm -rf ~'), 'FS-C3');
+});
+
+test('un sudo detrás de una palabra con variable sigue siendo sudo rm', () => {
+  for (const cmd of ['timeout $T sudo rm x', 'nice -n $N sudo rm x']) {
+    assert.equal(antes(cmd), 'FS-C1', cmd);
+    assert.equal(ahora(cmd), 'FS-C1', cmd);
+  }
+});
+
+test('copiar el programa rm no es borrar', () => {
+  assert.equal(ahora('cp /bin/rm .'), null);
+  assert.equal(ahora('ln -s /bin/rm ..'), null);
+});
+
+test('con PowerShell decide también el freno de antes (el lector común lee el shell, no PowerShell)', () => {
+  for (const [cmd, regla] of [['Write-Output "a`nb"; chmod 777 x', 'FS-C5'], ['Write-Output "don`t"; sudo rm x', 'FS-C1']]) {
+    assert.equal(antes(cmd), regla, cmd);
+    const h = FS.leer(cmd, { cwd: '/repo', home: HOME, powershell: true });
+    assert.equal(h.length ? h[0].regla : null, regla, cmd);
+  }
+});
+
 test('el /* entre comillas es un archivo que se llama *, no la raíz', () => {
   for (const cmd of ['rm -rf "/*"', "rm -rf '/*'", 'rm -rf /"*"']) assert.equal(ahora(cmd), null, cmd);
   for (const cmd of ['rm -rf /*', 'bash -c "rm -rf /*"', 'kubectl exec p -- rm -rf /*']) assert.equal(ahora(cmd), 'FS-C2', cmd);
@@ -134,13 +177,13 @@ test('el lector de los borrados es un control: cambiarlo pide la constancia, com
 });
 
 // ── el freno de verdad, con una casa de juguete ────────────────────────────────────────────────────────────────────
-function freno(cmd, { hook = HOOK } = {}) {
+function freno(cmd, { hook = HOOK, tool = 'Bash' } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fs-guard-'));
   try {
     fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
     const env = { PATH: process.env.PATH, HOME: home, TMPDIR: os.tmpdir() };
     const r = spawnSync('bash', [hook], {
-      input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: cmd }, cwd: home }), env, encoding: 'utf8', timeout: 60000,
+      input: JSON.stringify({ tool_name: tool, tool_input: { command: cmd }, cwd: home }), env, encoding: 'utf8', timeout: 60000,
     });
     return { status: r.status, stderr: r.stderr || '' };
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
@@ -156,6 +199,15 @@ test('el freno de verdad frena con la regla del lector y deja pasar el texto', (
   for (const cmd of ['rm -rf /tmp/foo-build', 'echo "nunca uses rm -rf . en un guion"', 'git rm -r --cached x', 'chmod 755 x']) {
     const r = freno(cmd);
     assert.equal(r.status, 0, `pasa: ${cmd} (${r.stderr.slice(0, 300)})`);
+  }
+});
+
+test('el freno de verdad: con PowerShell, y con un texto que corre en un programa que el lector no sigue', () => {
+  for (const [cmd, regla, tool] of [['Write-Output "a`nb"; chmod 777 x', 'FS-C5', 'PowerShell'],
+    ['sh -c "chmod -R 777 $D"', 'FS-C5', 'Bash'], ['echo rm -rf / | at now', 'FS-C2', 'Bash']]) {
+    const r = freno(cmd, { tool });
+    assert.equal(r.status, 2, `frena: ${cmd} (${r.stderr.slice(0, 300)})`);
+    assert.match(r.stderr, new RegExp(regla), `con ${regla}: ${cmd}`);
   }
 });
 
