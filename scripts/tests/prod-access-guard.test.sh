@@ -1014,6 +1014,13 @@ frena "8.14 #10 FindStartPoint_IsATarget (-exec rm {})" "find $P/$NI -exec rm {}
 frena "8.14 #10 FindStartPoint_IsATarget (llaves)" "find $P/production-{index,memory}.json -delete"
 pasa  "8.14 #10 FindStartPoint_IsATarget (control: sin -delete)" "find $P/$NI -print"
 pasa  "8.14 #10 FindStartPoint_IsATarget (control: el patrón no lo toma)" "find $P/$NI -name '*.log' -delete"
+# T-912 · una suma de control corrida por find -exec sólo lee: no es una escritura. Lo que escribe sigue frenando.
+for suma in cksum sum md5sum sha1sum sha256sum sha512sum b2sum 'sha256sum -c'; do
+  pasa "T-912 FindExecSumaDeControl_SoloLee ($suma)" "find $P/$NI -exec $suma {} \\;"
+done
+pasa  "T-912 FindExecSumaDeControl_SoloLee (+ y -name)" "find $P -name 'production-*.json' -exec cksum {} +"
+frena "T-912 FindExecSumaDeControl_SoloLee (control: redirige al archivo)" "find /tmp -maxdepth 0 -exec cksum {} \\; > $P/$NI"
+frena "T-912 FindExecSumaDeControl_SoloLee (control: con un escritor al lado)" "find $P/$NI -exec cksum {} \\; -exec rm {} \\;"
 
 # #12 (REGRESIÓN) · en los argumentos del escritor de find -exec, `{}` dentro de una palabra vale `*` (como en xargs -I).
 frena "8.14 #12 FindExecBraces_InsideAWord_IsWildcard (cp {} <P>/{})" "find . -name '$NI' -exec cp {} $P/{} \\;"
