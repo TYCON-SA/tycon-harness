@@ -28,6 +28,10 @@
  *   T27 la sonda que un subagente escribe por consola no entra al carril; su código sí
  *   T28 un archivo anotado que ya no existe y que git no sigue no mete su repo en el carril
  *   T30 un destino con una variable sin resolver no gasta el cupo ni entra en la lista
+ *   T40-T44 lo que no cambia el pedido no vence las constancias selladas: traer main sin choque a un archivo del carril
+ *       (T-872), una prueba (T-871) o un comentario (T-822); un choque resuelto a mano, una directiva o un cambio propio, sí
+ *   T45-T47 (revisión de Fable) volver a lo de main lo revisado, una bandera del índice, un código con nombre de carpeta
+ *       de pruebas o un repo sellado que ya no se mide siguen venciendo
  *
  * stable-data: crea repos de git en carpetas temporales con commits propios; nunca toca el repo real.
  * Correr: node --test skills/tycon-pipeline/scripts/tests/adhoc-high-risk.test.js
@@ -1286,4 +1290,165 @@ test('T34 CaminoCorto_LoGravePorLaConsola_LoMarcaElFreno', () => {
   const r = saveBrake.decidir({ command: 'git commit -m x', cwd: d, sid: 's34', home });
   assert.ok(r && r.texto && /faltan los revisores y el pase/.test(r.texto), JSON.stringify(r));
   assert.equal(leerCarril(state, 's34').riesgoAlto.archivo, path.join(d, 'scripts/lib/signatures.js'));
+});
+
+// ── T40-T44: lo que no cambia el pedido no vence las constancias (T-872, T-871, T-822) ─────────────────────────────
+
+const DIEZ = Array.from({ length: 10 }, (_, i) => `const v${i} = ${i};\n`).join('');
+/**
+ * Un carril en una rama, con un archivo de riesgo alto (`src/auth/x.ts`) que la rama cambia en su primer renglón, sus dos
+ * constancias selladas (adhoc-base.js `constanciaDelCarril`) y otro clon para que main avance. `mainCambia(txt)`: otro
+ * pedido entra a main con ese `x.ts`; `traerMain()`: la rama lo trae (un merge; con choque, `{ choque: true }`).
+ */
+function carrilSellado(prefijo, sid) {
+  const raiz = tmp(`${prefijo}-`);
+  const home = tmp('home-');
+  const dir = repoConOrigen(raiz, 'producto');
+  escribir(dir, 'src/auth/x.ts', DIEZ);
+  git(dir, 'add', '.');
+  commitear(dir, 'base del producto');
+  git(dir, 'push', '-q', 'origin', 'main');
+  const otro = path.join(raiz, 'producto-otro');
+  execFileSync('git', ['clone', '-q', path.join(raiz, 'producto-origen.git'), otro]);
+  git(dir, 'switch', '-qc', 'rama');
+  const f = path.join(dir, 'src/auth/x.ts');
+  fs.writeFileSync(f, DIEZ.replace('const v0 = 0;', 'const v0 = 100;'));
+  // otro archivo de riesgo alto del carril: si `x.ts` deja de ser del carril, el carril sigue siendo de riesgo alto
+  const check = path.join(dir, 'src/auth/check.ts');
+  escribir(dir, 'src/auth/check.ts', 'export const revisado = true;\n');
+  git(dir, 'add', '.');
+  commitear(dir, 'lo propio');
+  const carril = { rutas: [f, check], bases: { [dir]: adhocBase.traerBase(dir) }, riesgoAlto: marcaDe(f) };
+  const constancia = adhocBase.constanciaDelCarril(carril);
+  assert.ok(constancia.sello && constancia.sello[dir], 'la constancia lleva el sello del repo');
+  const state = conCarril(home, sid, { ...carril, revisores: constancia, pase: { ...constancia, confirmados: 0 } });
+  const mainCambia = (txt) => { escribir(otro, 'src/auth/x.ts', txt); git(otro, 'add', '.'); commitear(otro, 'otro pedido'); git(otro, 'push', '-q', 'origin', 'main'); };
+  const traerMain = () => {
+    git(dir, 'fetch', '-q', 'origin', 'main');
+    const r = spawnSync('git', ['-C', dir, '-c', 'user.email=a@b', '-c', 'user.name=a', 'merge', '-q', '--no-edit', 'FETCH_HEAD'], { encoding: 'utf8' });
+    return { choque: r.status !== 0 };
+  };
+  return { dir, home, state, f, check, mainCambia, traerMain, guardar: () => guardar(dir, sid, home) };
+}
+const guarda = (d) => !!d && !d.texto;
+
+test('T40 TraerMainSinChoque_EnUnArchivoDelCarril_NoVenceLasConstancias (T-872)', () => {
+  const c = carrilSellado('t40', 's40');
+  // main cambia el último renglón del mismo archivo: lejos de lo propio, junta sin choque
+  c.mainCambia(DIEZ.replace('const v9 = 9;', 'const v9 = 900;'));
+  assert.ok(!c.traerMain().choque);
+  assert.match(fs.readFileSync(c.f, 'utf8'), /v0 = 100;[\s\S]*v9 = 900;/);
+  const d = c.guardar();
+  assert.ok(guarda(d), JSON.stringify(d));
+  // la huella cambió: lo que la deja pasar es el sello
+  assert.notEqual(adhocBase.huellaDelCarril(leerCarril(c.state, 's40')), leerCarril(c.state, 's40').revisores.huella);
+  // y un cambio propio después, sí las vence
+  fs.writeFileSync(c.f, fs.readFileSync(c.f, 'utf8').replace('const v5 = 5;', 'const v5 = 55;'));
+  const d2 = c.guardar();
+  assert.ok(d2 && /faltan los revisores y el pase/.test(d2.texto || ''), JSON.stringify(d2));
+});
+
+test('T41 TraerMainConChoque_ResueltoAMano_VenceLasConstancias (T-872)', () => {
+  const c = carrilSellado('t41', 's41');
+  // main cambia el mismo renglón que la rama: choque
+  c.mainCambia(DIEZ.replace('const v0 = 0;', 'const v0 = 7;'));
+  assert.ok(c.traerMain().choque);
+  fs.writeFileSync(c.f, DIEZ.replace('const v0 = 0;', 'const v0 = 107;'));
+  git(c.dir, 'add', '.');
+  commitear(c.dir, 'choque resuelto');
+  const d = c.guardar();
+  assert.ok(d && /faltan los revisores y el pase/.test(d.texto || ''), JSON.stringify(d));
+});
+
+test('T42 UnaPruebaNueva_DespuesDeLaRevision_NoVenceLasConstancias (T-871)', () => {
+  const c = carrilSellado('t42', 's42');
+  escribir(c.dir, 'test/x.test.js', "require('node:test')('x', () => {});\n");
+  const d = c.guardar();
+  assert.ok(guarda(d), JSON.stringify(d));
+  // una prueba dentro de una ruta de riesgo alto no es «una prueba suelta»: vence
+  escribir(c.dir, 'src/auth/x.test.ts', 'export {};\n');
+  const d2 = c.guardar();
+  assert.ok(d2 && /faltan los revisores y el pase/.test(d2.texto || ''), JSON.stringify(d2));
+});
+
+test('T43 SoloUnComentario_DespuesDeLaRevision_NoVence_UnaDirectivaSi (T-822)', () => {
+  const c = carrilSellado('t43', 's43');
+  const revisado = fs.readFileSync(c.f, 'utf8');
+  // el comentario que pide el control del commit
+  fs.writeFileSync(c.f, revisado.replace('const v3 = 3;\n', 'const v3 = 3; // stable-data: el valor es fijo, no lee el reloj\n'));
+  const d = c.guardar();
+  assert.ok(guarda(d), JSON.stringify(d));
+  // un comentario que apaga una herramienta es código
+  fs.writeFileSync(c.f, revisado.replace('const v3 = 3;\n', '// eslint-disable-next-line\nconst v3 = 3;\n'));
+  const d2 = c.guardar();
+  assert.ok(d2 && /faltan los revisores y el pase/.test(d2.texto || ''), JSON.stringify(d2));
+});
+
+test('T44 CambioPropio_DespuesDeLaRevision_SigueVenciendo_ConSello', () => {
+  const c = carrilSellado('t44', 's44');
+  fs.writeFileSync(c.f, fs.readFileSync(c.f, 'utf8').replace('const v4 = 4;', 'const v4 = 44;'));
+  const d = c.guardar();
+  assert.ok(d && /faltan los revisores y el pase/.test(d.texto || ''), JSON.stringify(d));
+  // una constancia sin sello (de antes) vale sólo por su huella
+  const a = leerCarril(c.state, 's44');
+  assert.strictEqual(adhocBase.constanciaVigente({ huella: a.revisores.huella }, a), false);
+  // un código nuevo, aunque esté en una carpeta de pruebas que la app sirve, vence
+  escribir(c.dir, 'public/test/x.test.js', 'x\n');
+  fs.writeFileSync(c.f, fs.readFileSync(c.f, 'utf8').replace('const v4 = 44;', 'const v4 = 4;'));
+  const d2 = c.guardar();
+  assert.ok(d2 && /faltan los revisores y el pase/.test(d2.texto || ''), JSON.stringify(d2));
+});
+
+const vence = (d) => !!d && /faltan los revisores y el pase/.test(d.texto || '');
+
+test('T45 VolverALoDeMainLoRevisado_DespuesDeTraerMain_Vence (revisión de Fable)', () => {
+  // un choque resuelto con lo de main: lo revisado de ese archivo se va
+  let c = carrilSellado('t45a', 's45a');
+  c.mainCambia(DIEZ.replace('const v0 = 0;', 'const v0 = 7;'));
+  assert.ok(c.traerMain().choque);
+  git(c.dir, 'checkout', '--theirs', 'src/auth/x.ts');
+  git(c.dir, 'add', '.');
+  commitear(c.dir, 'choque resuelto con lo de main');
+  let d = c.guardar();
+  assert.ok(vence(d), JSON.stringify(d));
+  // main traído sin choque y después lo revisado deshecho a mano: vuelve a lo de main
+  c = carrilSellado('t45b', 's45b');
+  c.mainCambia(DIEZ.replace('const v9 = 9;', 'const v9 = 900;'));
+  assert.ok(!c.traerMain().choque);
+  fs.writeFileSync(c.f, DIEZ.replace('const v9 = 9;', 'const v9 = 900;'));
+  d = c.guardar();
+  assert.ok(vence(d), JSON.stringify(d));
+  // un archivo nuevo revisado, borrado después de traer main
+  c = carrilSellado('t45c', 's45c');
+  c.mainCambia(DIEZ.replace('const v9 = 9;', 'const v9 = 900;'));
+  assert.ok(!c.traerMain().choque);
+  fs.unlinkSync(c.check);
+  d = c.guardar();
+  assert.ok(vence(d), JSON.stringify(d));
+});
+
+test('T46 BanderaDelIndice_EnUnArchivoDelCarril_NoEscondeUnCambioPropio (revisión de Fable)', () => {
+  for (const bandera of ['--assume-unchanged', '--skip-worktree']) {
+    const c = carrilSellado(`t46${bandera.slice(2, 6)}`, `s46${bandera.slice(2, 6)}`);
+    git(c.dir, 'update-index', bandera, 'src/auth/x.ts');
+    fs.writeFileSync(c.f, fs.readFileSync(c.f, 'utf8').replace('const v4 = 4;', 'const v4 = 666;'));
+    const d = c.guardar();
+    assert.ok(vence(d), `${bandera}: ${JSON.stringify(d)}`);
+  }
+});
+
+test('T47 CodigoEnCarpetaDePruebas_YRepoSelladoSinMedir_Vencen (revisión de Fable)', () => {
+  const c = carrilSellado('t47', 's47');
+  // código de producción en una carpeta `test/` sin nombre de prueba no es «una prueba»
+  for (const rel of ['Controllers/Test/AdminController.cs', 'server/routes/test/handler.js', 'tests/helpers/db.js']) {
+    assert.strictEqual(adhocBase.pruebaQueNoVence(c.dir, rel), false, rel);
+  }
+  for (const rel of ['test/x.test.js', 'pkg/x_test.go', 'tests/test_a.py', 'Foo.Tests/BarTests.cs']) {
+    assert.strictEqual(adhocBase.pruebaQueNoVence(c.dir, rel), true, rel);
+  }
+  escribir(c.dir, 'server/routes/test/handler.js', 'module.exports = () => 1;\n');
+  assert.ok(vence(c.guardar()));
+  // un carril sin ningún repo medido no da verde con una constancia sellada
+  const a = leerCarril(c.state, 's47');
+  assert.strictEqual(adhocBase.constanciaVigente(a.revisores, { rutas: [], bases: {} }), false);
 });

@@ -2451,8 +2451,10 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
   try {
     const vigentes = (carril) => {
       const huella = base.huellaDelCarril(carril, m);
-      // una huella medida con git caído no confirma nada: las constancias no valen contra ella
-      const vigente = (c) => c && typeof c === 'object' && base.huellaCompleta(huella) && c.huella === huella;
+      // una huella medida con git caído no confirma nada: las constancias no valen contra ella. Con otra huella, la
+      // constancia con sello sigue valiendo si lo cambiado no la vence: main traído sin choque, comentarios, pruebas
+      // (adhoc-base.js `constanciaVigente`)
+      const vigente = (c) => base.constanciaVigente(c, carril, m, { huella });
       return vigente(carril.revisores) && vigente(carril.pase);
     };
     // lo que mide el riesgo: las dos rutas de cada cambio, lo anotado y todo lo que git no sigue, en cada repo medido

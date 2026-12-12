@@ -661,12 +661,12 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
     process.stderr.write(`🛑 La corrida de la sesión ${estadoPipeline.paraOtra.pedida} es de la story ${estadoPipeline.paraOtra.storyId}, y --story nombra la ${storyId}. No escribí nada.\n`);
     process.exit(2);
   }
-  // la vuelta de main (sólo lo que trajo una mezcla limpia de main en archivos de la rama) no cuenta para el tope ni pide
-  // firma: se anota, y las vueltas de main anteriores tampoco cuentan para las que siguen
+  // la vuelta de main (sólo lo que trajo una mezcla de main en archivos de la rama, limpia o con el choque resuelto a mano)
+  // no cuenta para el tope ni pide firma: se anota, y las vueltas de main anteriores tampoco cuentan para las que siguen
   if (vueltaDeMain && !estadoPipeline.paraOtra) {
-    if (args.extraRound) return `🛑 La vuelta ${iter} es una vuelta de main (sólo lo que trajo una mezcla limpia de main): no cuenta para el tope ni pide firma. Pedí el set sin --extra-round.\n`;
+    if (args.extraRound) return `🛑 La vuelta ${iter} es una vuelta de main (sólo lo que trajo una mezcla de main): no cuenta para el tope ni pide firma. Pedí el set sin --extra-round.\n`;
     anotar({ name: 'main-merge-round', status: 'ok', tope: tope.value });
-    process.stderr.write(`ℹ️  La vuelta ${iter} es una vuelta de main: revisa sólo lo que trajo una mezcla limpia de main en archivos de la rama. No cuenta para el tope de ${tope.value} ni pide firma.\n`);
+    process.stderr.write(`ℹ️  La vuelta ${iter} es una vuelta de main: revisa sólo lo que trajo una mezcla de main en archivos de la rama (limpia, o lo resuelto de un choque). No cuenta para el tope de ${tope.value} ni pide firma.\n`);
     return null;
   }
   // sólo las de esta corrida: sin la hora de arranque del marcador, ninguna cuenta
@@ -854,9 +854,12 @@ function cambiosDesdeLoRevisado({ storyId, repoAbs, args, etiqueta = null, sello
     if (!c.distintos.length) return { vacio: true };
     const lista = c.distintos.map((d) => d.f);
     // todo lo distinto es lo revisado más una mezcla limpia de main: la vuelta de main (topeDeVueltas)
-    const mezcla = c.mezclaLimpia || [];
+    // o un choque con main resuelto a mano sin nada propio fuera del choque (T-872): la vuelta de main revisa lo resuelto
+    const choques = c.choqueResuelto || [];
+    const mezcla = [...(c.mezclaLimpia || []), ...choques];
     if (mezcla.length === c.distintos.length && !c.adentro.length) {
-      return { vacio: false, soloMezcla: true, archivos: mezcla.map((d) => ({ repo: d.repo, f: d.f })), motivo: `lo que trajo una mezcla limpia de main en ${lista.slice(0, 5).join(', ')}${lista.length > 5 ? '…' : ''}` };
+      return { vacio: false, soloMezcla: true, archivos: mezcla.map((d) => ({ repo: d.repo, f: d.f, ...(d.renglones ? { renglones: d.renglones } : {}) })),
+        motivo: `lo que trajo ${choques.length ? 'una mezcla de main (con un choque resuelto a mano)' : 'una mezcla limpia de main'} en ${lista.slice(0, 5).join(', ')}${lista.length > 5 ? '…' : ''}` };
     }
     return { vacio: false, motivo: `cambió después de la última vuelta revisada ${lista.slice(0, 5).join(', ')}${lista.length > 5 ? '…' : ''}` };
   } catch (e) { return { vacio: false, sinMedir: true, motivo: `no pude comparar con lo revisado (${(e && e.message) || e})` }; }
