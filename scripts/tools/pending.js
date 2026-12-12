@@ -48,13 +48,16 @@ function leer(argv) {
   return { cmd, o, json };
 }
 
+/** El nombre de esta máquina para el «quien» de una ficha: sin los paréntesis que separan la sesión de la máquina. */
+const maquina = (n) => String(n || '').replace(/[()]/g, '').trim() || 'esta máquina';
+
 /** Los argumentos de la puerta para el comando, o `{ error }`. */
 function pedido(cmd, o) {
   if (cmd === 'list') return { op: 'pending.list', args: o.kind ? { kind: o.kind } : {} };
   if (cmd === 'close') return { op: 'pending.close', args: { id: o.id, outcome: o.outcome, reason: o.reason } };
   if (cmd === 'take') {
     if (!o.id || !o.session) return { error: 'take pide --id y --session' };
-    return { op: 'pending.take', args: { id: o.id, session: o.session, machine: require('./coordination.js').machineName().replace(/[()]/g, '').trim() || 'esta máquina' } };
+    return { op: 'pending.take', args: { id: o.id, session: o.session, machine: maquina(require('./coordination.js').machineName()) } };
   }
   let detail = o.detail;
   if (o['detail-file']) {
@@ -104,4 +107,4 @@ async function main(argv = process.argv.slice(2)) {
 }
 
 if (require.main === module) main().then((c) => { process.exitCode = c; }, (e) => { console.error(`pending.js: ${(e && e.message) || e}`); process.exitCode = 1; });
-module.exports = { leer, pedido, texto, main };
+module.exports = { leer, pedido, texto, main, maquina };

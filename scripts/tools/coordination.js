@@ -5046,7 +5046,7 @@ function freeRows({ home = require('os').homedir(), name, board = null } = {}) {
   let read;
   try { read = B.readBoardRaw(sdir); } catch (e) { return ` No pude leer el tablero para soltar sus fichas (${label(e.message, 120)}): soltalas con board.js set <T-n> quien="Sin sesión".`; }
   if (!read || read.text === null) return '';
-  const rows = (read.raw.pendientes || []).filter((r) => r && typeof r === 'object' && r.estado !== 'hecho' && r.id && typeof r.quien === 'string' && require('./office/board-core.js').sessionOfQuien(r.quien).toLowerCase() === want);
+  const rows = (read.raw.pendientes || []).filter((r) => r && typeof r === 'object' && r.estado !== 'hecho' && r.id && typeof r.quien === 'string' && (r.quien.trim().toLowerCase() === want || require('./office/board-core.js').sessionOfQuien(r.quien).toLowerCase() === want));
   if (!rows.length) return '';
   const done = [];
   const failed = [];

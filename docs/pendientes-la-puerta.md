@@ -35,7 +35,10 @@ await PD.run('pending.take',   { id, session, machine }, opts);              // 
   tiene. El nombre pelado de la sesión, como lo escribe la oficina al verla trabajar, es de la misma sesión: se le suma
   la máquina, y la oficina no se la saca. Sin red no la toma: el cambio no queda en la cola. Después de escribir
   vuelve a leer; sin poder leer o escribir el tablero, nunca dice tomada. Parar o cerrar la sesión con su coordinadora
-  la suelta, como a las demás fichas de la sesión.
+  la suelta, como a las demás fichas de la sesión. Tiene dueño una ficha en curso, firma, entrando, espera o trabada,
+  salvo el «Sin sesión» que deja una sesión parada. Límites: dos tomas en el mismo medio segundo pueden quedar las dos
+  convencidas; dos sesiones del mismo nombre en dos máquinas se confunden; y sin red, con la copia vieja, la que ya la
+  tenía oye «ya lo era» aunque en el sitio la haya tomado otra.
 - Las respuestas son las de la capa de plataforma: `{ ok: true, value }` o `{ ok: false, reason, detail }`, con los
   motivos de `guides/integrations/platform-connectors.md`. La puerta valida los argumentos antes de llamar al conector
   y lo que devuelve después: lo que sale del contrato es `no_medido`.

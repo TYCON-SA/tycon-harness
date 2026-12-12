@@ -16,14 +16,17 @@
  * está, la deuda sigue abierta: no se adivina.
  * Cerrar con `hecho` es `close` (pasa por «hecho»); con `descartado` es `drop`, con el motivo en el registro de hechos.
  * Tomar una ficha la pasa a «en curso» con `quien` = «<sesión> (<máquina>)»: así el tablero y la lista dicen de quién es
- * desde que se toma, no desde que hay un pedido. Una que ya tiene otro `quien` en curso, firma o entrando no se pisa.
+ * desde que se toma, no desde que hay un pedido. Una que ya tiene otro `quien` (en curso, firma, entrando, espera o
+ * trabada, salvo el «Sin sesión» de una sesión parada) no se pisa.
  * Es suya también si `quien` es el nombre pelado de la sesión (lo escribe la oficina al verla trabajar): se le suma la
  * máquina. Una en firma o entrando no baja a «en curso». Sin red no se toma: el cambio no queda en la cola (`sinCola`).
  * Después de escribir se vuelve a leer: si dos la tomaron a la vez, la que lee otro nombre se entera de que la perdió.
  * Límite: el sitio rechaza un cambio si la fila ya no está como la vio la máquina, pero la máquina arma lo que vio con
  * la copia que relee justo antes de escribir, no con la lectura de `tomar`: si las dos sesiones escriben en ese medio
- * segundo, las dos creen tenerla (pending-door.test.js T18 lo dice). Sin poder leer o escribir el tablero, nunca dice
- * tomada.
+ * segundo, las dos creen tenerla (pending-door.test.js T18 lo dice). Otro límite: el nombre pelado es de cualquier
+ * máquina, así que dos sesiones del mismo nombre en dos máquinas se confunden (la toma se la lleva). Sin red, con la
+ * copia vieja, la que ya la tenía oye «ya lo era» aunque en el sitio la haya tomado otra. Sin poder leer el tablero o
+ * sin confirmar la escritura, nunca dice tomada.
  * Una fila del tablero que no tiene la forma de un pendiente (trabajo, o cargada sin pasar por la puerta) no se cierra
  * por acá: cerrarla dice que la fila está y que se cierra con board.js. `filasAjenasAbiertas` cuenta las de ésas que
  * siguen abiertas, para que el comando lo diga al listar (la respuesta de la puerta no lo lleva: la lee también la
@@ -41,8 +44,10 @@ const NOTA_MAX = 2000;
 const ENLACE = /^enlazada a (T-\d+)(?![\w-])/;
 // la historia al final de la nota, como la escribe `crear`
 const HISTORIA = /(?:^|\s·\s)historia (\S+)$/;
-// los estados en que una fila tiene dueño
-const TOMADA = ['curso', 'firma', 'entrando'];
+// los estados en que una fila tiene dueño, si su `quien` no es el «Sin sesión» que deja una sesión parada
+const TOMADA = ['curso', 'firma', 'entrando', 'espera', 'riesgo'];
+// los que tomarla no cambia: siguen esperando lo mismo, ahora con dueño
+const SIGUE = ['firma', 'entrando'];
 
 const no = (reason, detail) => ({ ok: false, reason, detail });
 const board = () => require(path.join(__dirname, '..', '..', 'tools', 'office', 'board.js'));
@@ -81,7 +86,7 @@ function comoPendiente(r) {
   if (i <= 0 || typeof r.id !== 'string') return null;
   const p = { id: r.id, kind, key: t.slice(0, i), title: t.slice(i + SEP.length), state: r.estado === 'hecho' ? 'hecho' : 'abierto' };
   // quién la tiene: sólo mientras está en curso, en firma o entrando; un `quien` de antes en una fila sin empezar no cuenta
-  if (TOMADA.includes(r.estado) && typeof r.quien === 'string' && r.quien.trim()) p.quien = r.quien.trim();
+  if (TOMADA.includes(r.estado) && typeof r.quien === 'string' && r.quien.trim() && !/^sin sesión$/i.test(r.quien.trim())) p.quien = r.quien.trim();
   // la nota es «<detalle> · historia <id>» (crear): los lectores que buscan las deudas de una historia la necesitan
   const nota = typeof r.nota === 'string' ? r.nota : '';
   const h = nota.match(HISTORIA);
@@ -196,17 +201,19 @@ function tomar(a, opts) {
   const fila = ((B.readBoardRaw(sdir).raw || {}).pendientes || []).find((r) => r && r.id === id) || {};
   const pares = [`quien=${quien}`];
   // una en firma o entrando sigue así: tomarla no la baja a «en curso»
-  if (!TOMADA.includes(fila.estado)) pares.push('estado=curso');
+  if (!SIGUE.includes(fila.estado)) pares.push('estado=curso');
   // lo que dejó una sesión que se paró («Sin sesión: …») ya no es lo que falta
   if (/^Sin sesión:/.test(String(fila.falta || ''))) pares.push('falta=');
   const r = B.set(sdir, id, pares, { home: opts.home, sinCola: true });
-  if (!r || r.code !== 0) return no('rechazado', `el tablero no la tomó: ${primera(r)}`);
-  // se vuelve a leer: otra sesión pudo tomarla entre la lectura y la escritura
+  const escrita = !!r && r.code === 0;
+  // se vuelve a leer: otra sesión pudo tomarla entre la lectura y la escritura; y con la escritura fallada también,
+  // porque el sitio pudo aplicarla y cortarse la respuesta
   const otra = leer();
-  if (!otra.ok) return no('no_medido', `la escribí pero no pude volver a leerla, así que no sé si es tuya: ${otra.detail}`);
+  if (!otra.ok) return no('no_medido', `${escrita ? 'la escribí' : `el tablero contestó con error (${primera(r)})`} y no pude volver a leerla, así que no sé si es tuya: ${otra.detail}`);
   const ahora = otra.value.find((x) => x.id === id);
   if (ahora && ahora.quien === quien) return { ok: true, value: { id, quien, taken: !p.quien } };
   if (ahora && ahora.quien && !suya(ahora.quien)) return no('ocupada', `${id} la tomó ${ahora.quien} al mismo tiempo: es suya`);
+  if (!escrita) return no('rechazado', `el tablero no la tomó: ${primera(r)}`);
   return no('no_medido', `la escribí pero al volver a leerla ${ahora ? 'no dice que sea tuya' : 'ya no está abierta'}`);
 }
 

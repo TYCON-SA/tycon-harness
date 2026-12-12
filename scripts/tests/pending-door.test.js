@@ -725,3 +725,59 @@ test('T24 Pendientes_TomarUnaFicha_EnElSitio @T-956: dos máquinas contra el sit
     assert.strictEqual((await PD.run('pending.list', {}, bm)).value.find((p) => p.id === 'T-2').quien, undefined);
   } finally { await sitio.cerrar(); }
 });
+
+test('T25 Pendientes_TomarUnaFicha_LoQueLaRevisionPidio @T-956: el nombre pelado de otra sesión no es propio; una espera de firma no le saca la máquina; la relectura con el nombre pelado no es tomada; una escritura que falló pero entró es tomada; una en espera con dueño no se pisa; soltar a Carpincho no suelta a Carpincho-2; la máquina sin paréntesis; --no-queue a mano en una máquina sin sitio escribe', async () => {
+  const m = maquina();
+  const B = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+  const nueva = async (key) => (await PD.run('pending.create', { kind: 'deuda', key, title: key }, m)).value.id;
+  const tomar = (id, session = 'Carpincho', machine = 'macbook', extra = {}) => PD.run('pending.take', { id, session, machine }, { ...m, ...extra });
+  const fila = (id) => B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === id);
+  // la oficina anotó a Guanaco, sin máquina: no es de Carpincho
+  const deGuanaco = await nueva('DEF-g');
+  assert.strictEqual(B.set(m.stateDir, deGuanaco, ['quien=Guanaco', 'estado=curso'], { home: m.home }).code, 0);
+  assert.strictEqual((await tomar(deGuanaco)).reason, 'ocupada');
+  // en espera con dueño tampoco se pisa
+  assert.strictEqual(B.set(m.stateDir, deGuanaco, ['estado=espera'], { home: m.home }).code, 0);
+  assert.strictEqual((await tomar(deGuanaco)).reason, 'ocupada');
+  // una espera de firma de la misma sesión no le saca la máquina
+  const propia = await nueva('DEF-p');
+  assert.strictEqual((await tomar(propia)).ok, true);
+  const raw = B.readBoardRaw(m.stateDir).raw;
+  B.factsChange(raw, [{ tipo: 'firma', tarea: propia, quien: 'Carpincho', clave: 'k2', at: Date.now() }]);
+  assert.deepStrictEqual(['estado', 'quien'].map((k) => raw.pendientes.find((r) => r.id === propia)[k]), ['firma', 'Carpincho (macbook)']);
+  // la relectura dice el nombre pelado (otro escribió sin máquina): no se da por tomada
+  const Real = B;
+  const pelada = await nueva('DEF-r');
+  const r1 = await tomar(pelada, 'Carpincho', 'macbook', { board: { ...Real, set: (sdir, i, _p, o) => Real.set(sdir, i, ['quien=Carpincho', 'estado=curso'], o) } });
+  assert.deepStrictEqual([r1.ok, r1.reason], [false, 'no_medido'], JSON.stringify(r1));
+  // la escritura contestó error pero entró (la respuesta se cortó): es tomada
+  const cortada = await nueva('DEF-c');
+  const r2 = await tomar(cortada, 'Carpincho', 'macbook', { board: { ...Real, set: (sdir, i, p, o) => { Real.set(sdir, i, p, o); return { code: 2, lines: ['⛔ no sé si el sitio lo aplicó'] }; } } });
+  assert.deepStrictEqual(r2.value, { id: cortada, quien: 'Carpincho (macbook)', taken: true }, JSON.stringify(r2));
+  // soltar a Carpincho no suelta lo de Carpincho-2
+  const otra = await nueva('DEF-o');
+  assert.strictEqual((await tomar(otra, 'Carpincho-2')).ok, true);
+  const C = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
+  C.freeRows({ home: m.home, name: 'Carpincho', board: { ...B, readBoardRaw: () => B.readBoardRaw(m.stateDir), set: (_s, i, p, o) => B.set(m.stateDir, i, p, o) } });
+  assert.strictEqual(fila(otra).quien, 'Carpincho-2 (macbook)');
+  assert.strictEqual(fila(propia).quien, 'Sin sesión', 'la propia sí');
+  // la máquina, sin los paréntesis que separan la sesión
+  const CLI = require(path.join(ROOT, 'scripts', 'tools', 'pending.js'));
+  assert.deepStrictEqual([CLI.maquina('Mac de casa (2)'), CLI.maquina('()'), CLI.maquina('macbook')], ['Mac de casa 2', 'esta máquina', 'macbook']);
+  // --no-queue a mano en una máquina sin sitio: el tablero local no tiene cola, y escribe
+  const casa = tmp('casa-');
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_TEST_RUN: '1' };
+  for (const k of Object.keys(env)) if (/^TYCON_(HOME|TREE|PLATFORM|ADO_ORG|PROFILE)$/.test(k)) delete env[k];
+  const BOARD = path.join(ROOT, 'scripts', 'tools', 'office', 'board.js');
+  const h = require('child_process').spawnSync(process.execPath, [BOARD, 'set', propia, 'nota=a mano', '--no-queue', '--state-dir', m.stateDir], { env, encoding: 'utf8' });
+  assert.strictEqual(h.status, 0, h.stdout + h.stderr);
+  assert.strictEqual(fila(propia).nota, 'a mano');
+  // una máquina aprobada en un sitio que no puede leer cae al tablero local: con --no-queue no escribe ahí
+  const SL = require(path.join(ROOT, 'scripts', 'tools', 'office', 'site-link.js'));
+  const aprobada = tmp('maquina-');
+  SL.ensureKey(aprobada);
+  SL.writeLinkState(aprobada, 'aprobada');
+  const sinSitio = require('child_process').spawnSync(process.execPath, [BOARD, 'set', 'T-1', 'nota=x', '--no-queue', '--state-dir', aprobada], { env, encoding: 'utf8' });
+  assert.strictEqual(sinSitio.status, 2, sinSitio.stdout + sinSitio.stderr);
+  assert.match(sinSitio.stdout + sinSitio.stderr, /no lo escribí en el tablero local/);
+});
