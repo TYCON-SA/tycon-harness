@@ -51,6 +51,11 @@ function revisar(caso) {
     assert.ok(c, `no corre ${p}: ${mostrar()}`);
     assert.strictEqual(c.carpeta, carpeta, `la carpeta de ${p}`);
   }
+  for (const [p, carpeta] of Object.entries(caso.carpetaSiSale || {})) {
+    const c = r.comandos.find((x) => x.programa === p);
+    assert.ok(c, `no corre ${p}: ${mostrar()}`);
+    assert.strictEqual(c.carpetaSiSale, carpeta, `la carpeta de ${p} si cada cd salió`);
+  }
   const escritos = r.escrituras.map(lugar);
   for (const e of caso.escribe || []) assert.ok(escritos.includes(e), `tendría que escribir ${e}: ${mostrar()}`);
   for (const e of caso.noEscribe || []) assert.ok(!escritos.includes(e), `no escribe ${e}: ${mostrar()}`);
@@ -66,9 +71,9 @@ function revisar(caso) {
   if (caso.duda === false) assert.deepStrictEqual(r.dudas, [], 'no tendría que dudar');
 }
 
-test('LectorComun_Tabla_TieneLasFichasAbiertas — la tabla trae T-972 y T-974, y los casos de T-962, T-967 y T-971', () => {
+test('LectorComun_Tabla_TieneLasFichasAbiertas — la tabla trae T-972 y T-974, y los casos de T-962, T-967, T-971 y T-998', () => {
   const fichas = new Set(TABLA.casos.flatMap((c) => c.fichas));
-  for (const f of ['T-972', 'T-974', 'T-962', 'T-967', 'T-971']) assert.ok(fichas.has(f), f);
+  for (const f of ['T-972', 'T-974', 'T-962', 'T-967', 'T-971', 'T-998']) assert.ok(fichas.has(f), f);
   assert.ok(TABLA.casos.length >= 60, `la tabla tiene ${TABLA.casos.length} casos`);
 });
 
