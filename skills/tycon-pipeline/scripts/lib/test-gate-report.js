@@ -29,6 +29,7 @@
  *   - `cls.iter("line")` cuenta TODAS las `<line>` de la clase, también las de `<methods>` (`descendientes()`);
  *   - `max()` se queda con el primero salvo que el segundo sea mayor (`pyMax()`).
  */
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

@@ -15,6 +15,7 @@
  *        → imprime «OK <ruta relativa> <sha256>» (exit 0) o «ERR <motivo como JSON>» (exit 1); la copia queda en
  *          <carpeta>/<clave>-smoke-captures/<ts compacto>-<6 hex>.<ext>
  */
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');

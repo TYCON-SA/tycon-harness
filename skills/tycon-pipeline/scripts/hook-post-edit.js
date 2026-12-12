@@ -6,6 +6,7 @@
 // Si el despachador no carga o tira, la edición ya ocurrió y no se puede frenar: sale 0 y lo dice (y lo anota, si
 // dispatch.js cargó).
 const unaLinea = (e) => String((e && e.message) || e).split('\n')[0].slice(0, 200);
+try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 
 let d;
 try {

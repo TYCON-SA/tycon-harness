@@ -1042,6 +1042,86 @@ test('T18j Coordinadora_TopeDeRetomas_MayusculasYClones @T-985', (t) => {
   assert.strictEqual(ad.retomasDelegadas(c.estado, enOtro).n, 0, 'otro origen contó como el mismo repo');
 });
 
+// 🔴 Falla con: un clon con varios remotos y ninguno `origin`, o con `origin` en un espejo y el repo de siempre en otro
+// remoto, empezaba a contar las retomas de cero (T-1006). Cuenta junto si comparte alguna URL con el clon de las retomas.
+test('T18k Coordinadora_TopeDeRetomas_ClonesConVariosRemotos @T-1006', (t) => {
+  const c = casaNueva(t);
+  const g = (d, ...a) => spawnSync('git', ['-C', d, ...a], { encoding: 'utf8' });
+  const origen = path.join(c.raiz, 'origen.git');
+  spawnSync('git', ['init', '-q', '--bare', '-b', 'main', origen]);
+  const a = path.join(c.raiz, 'clon-a');
+  spawnSync('git', ['clone', '-q', origen, a]);
+  fs.writeFileSync(path.join(a, 'story.md'), '# 9.99\n');
+  for (const i of [1, 2]) {
+    detenerEn(c, i, { repoPath: a, storyPath: path.join(a, 'story.md') });
+    const r = retomarPor(c);
+    assert.strictEqual(r.status, 0, `retoma ${i}: ${r.stdout}${r.stderr}`);
+  }
+  const clonCon = (n, remotos) => {
+    const d = path.join(c.raiz, n);
+    spawnSync('git', ['init', '-q', '-b', 'main', d]);
+    for (const [nombre, url] of remotos) g(d, 'remote', 'add', nombre, url);
+    return ad.identidadDeLaCorrida({ storyId: '9.99', storyPath: path.join(d, 'story.md'), repoPath: d, startedAt: '2026-11-22T01:00:00.000Z' }, T);
+  };
+  const espejo = path.join(c.raiz, 'espejo.git');
+  spawnSync('git', ['init', '-q', '--bare', '-b', 'main', espejo]);
+  assert.strictEqual(ad.retomasDelegadas(c.estado, clonCon('varios', [['arriba', origen], ['mio', espejo]])).n, 2, 'varios remotos sin origin contó aparte');
+  assert.strictEqual(ad.retomasDelegadas(c.estado, clonCon('con-espejo', [['origin', espejo], ['arriba', origen]])).n, 2, 'origin en un espejo contó aparte');
+  // (Fable) la URL de empujar también cuenta, y un clon del clon de las retomas (su remoto es la carpeta del clon)
+  clonCon('solo-empuja', []);
+  const dSolo = path.join(c.raiz, 'solo-empuja');
+  g(dSolo, 'remote', 'add', 'origin', espejo);
+  g(dSolo, 'remote', 'set-url', '--push', 'origin', origen);
+  assert.strictEqual(ad.retomasDelegadas(c.estado, ad.identidadDeLaCorrida({ storyId: '9.99', storyPath: path.join(dSolo, 'story.md'), repoPath: dSolo, startedAt: '2026-11-22T01:00:00.000Z' }, T)).n, 2, 'la URL de empujar no contó');
+  assert.strictEqual(ad.retomasDelegadas(c.estado, clonCon('clon-del-clon', [['origin', a]])).n, 2, 'el clon del clon contó aparte');
+  // sin poder leer los remotos (la configuración del repo no se lee) no se sabe de qué repo es: cuenta, del lado seguro.
+  // Una carpeta que no es un repo se reconoce por su carpeta, como antes
+  const suelta = path.join(c.raiz, 'suelta');
+  spawnSync('git', ['init', '-q', '-b', 'main', suelta]);
+  fs.appendFileSync(path.join(suelta, '.git', 'config'), '\n[[[ rota\n');
+  assert.strictEqual(ad.origenesDelRepo(suelta), null);
+  const sinRepo = path.join(c.raiz, 'sin-repo');
+  fs.mkdirSync(sinRepo);
+  assert.deepStrictEqual(ad.origenesDelRepo(sinRepo), []);
+  // (Fable, 2.ª) una carpeta `.git` rota (sin HEAD): git dice lo mismo que fuera de un repo, y no se sabe de qué repo es
+  const rota = path.join(c.raiz, 'rota');
+  spawnSync('git', ['init', '-q', '-b', 'main', rota]);
+  fs.rmSync(path.join(rota, '.git', 'HEAD'));
+  assert.strictEqual(ad.origenesDelRepo(rota), null);
+  assert.strictEqual(ad.retomasDelegadas(c.estado, ad.identidadDeLaCorrida({ storyId: '9.99', storyPath: path.join(suelta, 'story.md'), repoPath: suelta, startedAt: '2026-11-23T01:00:00.000Z' }, T)).n, 2, 'sin leer los remotos contó de cero');
+  // sin ninguna URL en común sigue siendo otro repo
+  assert.strictEqual(ad.retomasDelegadas(c.estado, clonCon('ajeno', [['origin', espejo]])).n, 0, 'un repo sin URLs en común contó como el mismo');
+});
+
+// 🔴 Falla con (T-1006, Fable 2.ª): las retomas en un worktree (los puestos --slot-N), y un clon hecho del checkout
+// principal: su remoto es la carpeta principal, no la del worktree, y contaba aparte.
+test('T18l Coordinadora_TopeDeRetomas_WorktreeYClonDelPrincipal @T-1006', (t) => {
+  const c = casaNueva(t);
+  const g = (d, ...a) => spawnSync('git', ['-C', d, '-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', ...a], { encoding: 'utf8' });
+  const a = path.join(c.raiz, 'principal');
+  spawnSync('git', ['init', '-q', '-b', 'main', a]);
+  g(a, 'commit', '-q', '--allow-empty', '-m', 'uno');
+  const wt = path.join(c.raiz, 'principal--slot-1');
+  g(a, 'worktree', 'add', '-q', '-b', 'trabajo', wt);
+  fs.writeFileSync(path.join(wt, 'story.md'), '# 9.99\n');
+  for (const i of [1, 2]) {
+    detenerEn(c, i, { repoPath: wt, storyPath: path.join(wt, 'story.md') });
+    const r = retomarPor(c);
+    assert.strictEqual(r.status, 0, `retoma ${i}: ${r.stdout}${r.stderr}`);
+  }
+  const clon = path.join(c.raiz, 'clon');
+  spawnSync('git', ['clone', '-q', a, clon]);
+  const enClon = ad.identidadDeLaCorrida({ storyId: '9.99', storyPath: path.join(clon, 'story.md'), repoPath: clon, startedAt: '2026-11-24T01:00:00.000Z' }, T);
+  assert.strictEqual(ad.retomasDelegadas(c.estado, enClon).n, 2, 'el clon del principal contó aparte del worktree');
+  // (Fable, 3.ª) un clon hecho de otro worktree del mismo principal: su remoto es ese worktree
+  const wt2 = path.join(c.raiz, 'principal--slot-2');
+  g(a, 'worktree', 'add', '-q', '-b', 'otro', wt2);
+  const clon2 = path.join(c.raiz, 'clon-2');
+  spawnSync('git', ['clone', '-q', wt2, clon2]);
+  const enClon2 = ad.identidadDeLaCorrida({ storyId: '9.99', storyPath: path.join(clon2, 'story.md'), repoPath: clon2, startedAt: '2026-11-25T01:00:00.000Z' }, T);
+  assert.strictEqual(ad.retomasDelegadas(c.estado, enClon2).n, 2, 'el clon de otro worktree contó aparte');
+});
+
 test('T18h SetAutonomousTrue_YaPrendido_NoTocaLasVueltas @T-955', (t) => {
   const c = casaNueva(t);
   const m = escribirMarcador(c, { autonomous: true, iter: 5, noProgressStreak: 2 });

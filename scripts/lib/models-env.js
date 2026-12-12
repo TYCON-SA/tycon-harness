@@ -19,6 +19,7 @@
  * Sale 0 (también sin variables que imprimir, con el motivo), 2 con un argumento o una configuración que no se lee.
  */
 
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 

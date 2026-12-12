@@ -62,6 +62,7 @@
 // SITE_DEMO=1: el freno de red, de procesos y de escrituras se pone ANTES de cargar nada más (demo-guard.js). Un módulo que guardara
 // una referencia a `fetch` o a `spawn` antes de ese momento lo esquivaría
 const FRENO_DEMO = require.main === module && process.env.SITE_DEMO === '1' ? require('./demo-guard.js').frenoTemprano() : null;
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const http = require('http');
 const os = require('os');

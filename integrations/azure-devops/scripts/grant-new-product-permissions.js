@@ -67,6 +67,7 @@
  * nombre viejo y el nuevo a la vez).
  */
 
+try { require('../../../scripts/lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const NS_REPOS_GIT = '2e9eb7ed-3c0a-47d4-87c1-0ffdd275fd87'; // espacio de nombres "Git Repositories"
 const LECTURA = 2;                 // GenericRead
 const CONTRIBUIR = 4;              // GenericContribute

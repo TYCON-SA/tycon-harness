@@ -34,6 +34,7 @@
  *
  * Topes: TYCON_PR_BUILD_WAIT_MIN (90 minutos) y TYCON_PR_BUILD_WAIT_POLL_S (60 s entre lecturas).
  */
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 

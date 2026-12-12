@@ -29,6 +29,7 @@
 // Exit: 0 when it could write its output (a failed probe does not change it) · 2 with invalid arguments · 1 on an
 // unexpected crash or when the report cannot be written (the result still goes to stdout first).
 
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

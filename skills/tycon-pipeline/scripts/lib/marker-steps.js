@@ -940,7 +940,7 @@ function cmdResumeAutonomy(argv) {
     const id = ad.identidadDeLaCorrida(marker, estado.SID);
     try {
       appendLog('gates.log', { name: 'autonomy-resume', status: 'ok', via, by, huella: d.huella, reason: ahora.reason, detenidaEn: ahora.at,
-        historia: id.historia, detenida: estado.SID, corrida: id.corrida, repoComun: id.repo, repoOrigen: id.origen, ruta: id.ruta }, { estricto: via === 'delegacion' });
+        historia: id.historia, detenida: estado.SID, corrida: id.corrida, repoComun: id.repo, repoOrigen: id.origen, repoOrigenes: id.origenes, ruta: id.ruta }, { estricto: via === 'delegacion' });
     } catch (e) { no(1, `no pude anotar la retoma en gates.log (${(e && e.message) || e}): la coordinadora no retoma sin ese renglón. No retomé nada`); }
     writeMarker(fresco);
     syncSessionState(estado.SID);

@@ -41,6 +41,7 @@
  *
  * Uso:  node operations-copy.js subir --repo <clon de main> --account <c> --container <k> [--wake <url>] [--dry-run]
  */
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
