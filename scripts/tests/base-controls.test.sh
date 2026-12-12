@@ -1974,10 +1974,11 @@ DECIDEN_CLICK="skills/tycon-pipeline/scripts/lib/state-dir.js scripts/setup/harn
 # lo mismo: sólo deciden si la firma de un archivo que la coordinadora pide a su nombre se niega antes del click, y qué
 # sesión nombra el aviso; aflojarlas vuelve a la firma a su nombre, que no le sirve a nadie, y no deja pasar nada).
 SIN_MARCA_DECIDIDO="scripts/lib/signature-list.js scripts/hooks/background-question-guard.js"
-# Los lectores del comando de ci-bypass.js y external-pr.js: ellas no lo leen, se lo piden a command-readers.js, que carga
-# el lector de cada plataforma. Sin su marca, la de las dos no cubre nada (revisión de Fable de la F28, H2). Cambian 1 o 2
-# veces por mes: entran por el mismo criterio del dueño («las que menos cambian»). Par «quién carga:qué carga».
-LECTORES_DEL_CLICK="scripts/lib/ci-bypass.js:scripts/lib/command-readers.js scripts/lib/external-pr.js:scripts/lib/command-readers.js scripts/lib/command-readers.js:integrations/github/scripts/command-reader.js scripts/lib/command-readers.js:integrations/azure-devops/scripts/command-reader.js"
+# Los lectores del comando de ci-bypass.js y external-pr.js: ellas no lo leen, se lo piden a command-readers.js, que desde
+# la unificación U1b es un reenvío al lector común (shell-parse.js), y ése carga el lector de cada plataforma. Sin su
+# marca, la de las dos no cubre nada (revisión de Fable de la F28, H2). Cambian 1 o 2 veces por mes: entran por el mismo
+# criterio del dueño («las que menos cambian»). Par «quién carga:qué carga».
+LECTORES_DEL_CLICK="scripts/lib/ci-bypass.js:scripts/lib/command-readers.js scripts/lib/external-pr.js:scripts/lib/command-readers.js scripts/lib/command-readers.js:scripts/lib/shell-parse.js scripts/lib/shell-parse.js:integrations/github/scripts/command-reader.js scripts/lib/shell-parse.js:integrations/azure-devops/scripts/command-reader.js"
 for par in ${LECTORES_DEL_CLICK}; do
   quien="${par%%:*}"; que="${par#*:}"
   MARKED="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(j.controls.some(c=>(c.rules||[]).some(r=>r&&r.path===process.argv[2]&&r.sign_on_change===true))?"si":"no")' "${ROOT}/scripts/ci/controls-from-base.json" "${que}")"

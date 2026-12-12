@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * background-question-guard.js — con una coordinadora confirmada y viva, ninguna otra sesión le pregunta a la persona:
- * la pregunta va a la coordinadora, que es quien se la muestra.
+ * background-question-guard.js — con una coordinadora confirmada y viva, una sesión de fondo que abrió ella no le
+ * pregunta a la persona: la pregunta va a la coordinadora, que es quien se la muestra.
  *
  *   Claude: PreToolUse de AskUserQuestion y del dictado (mcp__spokenly__ask_user_dictation). Niega si hay una
- *           coordinadora confirmada por el dueño y viva que no es esta sesión, la haya abierto ella o no (T-463). El
- *           texto dice qué mandarle y a quién. La pregunta queda anotada (coordination.js questionRelay) y sale en el
- *           aviso de cada turno de la coordinadora mientras no la resuelve; no vuelve a la pestaña de la sesión.
+ *           coordinadora confirmada por el dueño y viva que no es esta sesión, y esta sesión es de fondo y la abrió la
+ *           coordinadora (T-463), o el dueño marcó que no está. La que abrió el dueño, de fondo o no, pregunta en su
+ *           pestaña (T-807). El texto dice qué mandarle y a quién. La pregunta queda anotada (coordination.js
+ *           questionRelay) y sale en el aviso de cada turno de la coordinadora mientras no la resuelve; no vuelve a la
+ *           pestaña de la sesión.
  *
  * Claude: PreToolUse de Bash. En una sesión de fondo (su archivo de Claude Code dice `kind: bg`), niega el comando que
  *           haría que Claude Code le pida permiso a una persona aun sin permisos (lib/bg-permission-shapes.js: un `rm`
@@ -236,13 +238,14 @@ function coordinadoraDeLaLanzada({ home = os.homedir(), sid, env, arnes }) {
 }
 
 /**
- * A quién va una pregunta de la sesión `sid`: `{ name, sid, duda: false }` de la coordinadora confirmada y viva, o null si
- * la sesión pregunta y firma en su propia pestaña. Criterio del dueño (T-807): la sesión que abrió él (no es de fondo:
- * VS Code o la terminal) pregunta en su pestaña; va a la coordinadora sólo con la marca de ausente puesta, y ella le
- * avisa. Las de fondo (las que abre o relanza la coordinadora; `open` y `relaunch` lanzan siempre de fondo) van a
- * ella: nadie mira su pestaña (T-463). Sin coordinadora, o si `sid` es ella, null. Lo que no se pudo leer queda en
- * hook-errors.log: la marca ilegible cuenta como que no está, y sin el archivo de la sesión ni `CLAUDE_JOB_DIR`, pregunta
- * en su pestaña. Con la marca, `ausente: true`. La usan este freno y el de firmas (owner-window.js): una sola vía por pregunta y por firma (T-864).
+ * A quién va una pregunta de la sesión `sid`: `{ name, sid, duda }` de la coordinadora confirmada y viva, o null si la
+ * sesión pregunta y firma en su propia pestaña. Criterio del dueño (T-807): la sesión que abrió él (VS Code, la terminal o
+ * un trabajo de fondo suyo) pregunta en su pestaña; va a la coordinadora sólo con la marca de ausente puesta, y ella le
+ * avisa. Las de fondo que abrió o relanzó la coordinadora (su renglón en el registro de las lanzadas) van a ella: nadie
+ * mira su pestaña (T-463). Sin coordinadora, o si `sid` es ella, null. Lo que no se pudo leer queda en hook-errors.log: la
+ * marca ilegible cuenta como que no está; sin el archivo de la sesión ni `CLAUDE_JOB_DIR`, pregunta en su pestaña; de
+ * fondo y sin poder leer el registro, va a la coordinadora con `duda: true`. Con la marca, `ausente: true`. La usan este
+ * freno y el de firmas (owner-window.js): una sola vía por pregunta y por firma (T-864).
  */
 function coordinadoraDeLaSesion({ home = os.homedir(), sid, env, arnes, ahora = Date.now() }) {
   try {
@@ -259,11 +262,22 @@ function coordinadoraDeLaSesion({ home = os.homedir(), sid, env, arnes, ahora = 
       logError(home, `no sé si ${sid} es de fondo (no encontré su archivo de sesión ni CLAUDE_JOB_DIR): pregunta en su pestaña`);
       fondo = false;
     }
+    // de fondo: va a la coordinadora sólo si la abrió ella; una que abrió el dueño es como su pestaña (T-807). Sin poder
+    // leer el registro, ante la duda va a ella: nadie mira la pestaña de una de fondo (T-463)
+    let duda = false;
+    if (fondo) {
+      let lanzada;
+      try { lanzada = require('../tools/coordination.js').launchedBy({ home, sid }); } catch (e) { lanzada = { problem: unRenglon((e && e.message) || e) }; }
+      if (lanzada.problem || lanzada.missing) {
+        logError(home, `no pude saber si ${sid} la abrió la coordinadora (${lanzada.problem ? unRenglon(lanzada.problem) : 'sin su archivo de sesión'}): es de fondo, la pregunta va a ella`);
+        duda = true;
+      } else if (!lanzada.launched) fondo = false;
+    }
     // la que abrió el dueño pregunta en su pestaña, salvo con la marca de ausente
     const ausente = !fondo && marcaDeAusente(home, ahora);
     if (!fondo && !ausente) return null;
     const c = s.mapa.get(coord);
-    return { name: (c && c.name) || 'la coordinadora', sid: coord, duda: false, ...(ausente ? { ausente: true } : {}) };
+    return { name: (c && c.name) || 'la coordinadora', sid: coord, duda, ...(ausente ? { ausente: true } : {}) };
   } catch (e) {
     logError(home, `${(e && e.message) || e}: dejé preguntar a ${sid}`);
     return null;

@@ -190,6 +190,7 @@ En [pieces/metrics.md](pieces/metrics.md):
 - [scripts/ci/suites-shard.js](pieces/metrics.md#scriptscisuites-shardjs) _(scripts/ci/suites-shard.js + scripts/ci/suites-weights.json)_
 - [scripts/ci/suites-over-limit.json](pieces/metrics.md#scriptscisuites-over-limitjson) _(scripts/ci/suites-over-limit.json + scripts/tests/lib/suite-parts.js + scripts/tests/lib/suite-parts.sh)_
 - [scripts/tests/lib/product-lab.js](pieces/metrics.md#scriptstestslibproduct-labjs) _(scripts/tests/lib/product-lab.js + scripts/tests/product-lab-known-gaps.json + scripts/tools/compare-matrix.js)_
+- [scripts/tools/command-replay.js](pieces/metrics.md#scriptstoolscommand-replayjs) _(scripts/tools/command-replay.js + scripts/tools/command-corpus.js)_
 - [scripts/metrics/sdlc-stage-metrics.js](pieces/metrics.md#scriptsmetricssdlc-stage-metricsjs) _(scripts/metrics/sdlc-stage-metrics.js + scripts/nightly/dashboard/dashboard.js + scripts/nightly/projects/snapshot.js + scripts/nightly/projects/state-age.js + scripts/metrics/author-concentration.js)_
 - [scripts/metrics/tokens-digest.js](pieces/metrics.md#scriptsmetricstokens-digestjs)
 - [scripts/metrics/reviewers-cost.js](pieces/metrics.md#scriptsmetricsreviewers-costjs)

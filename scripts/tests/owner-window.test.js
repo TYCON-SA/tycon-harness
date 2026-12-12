@@ -4603,8 +4603,10 @@ test('FirmaDeClick_PestanaDelDueno_ConCoordinadoraViva_ElCuadroVaAca — @fix-T-
 // `aprobacionExplicita` sin `lista`, que deja el «mostrale» del lector.
 test('UnaSolaVia_FirmaEnLaLista_ElAprobadoEscritoDiceLaCoordinadora — @fix-T-864', (t) => {
   const casa = casaDeLista(t);
-  // una sesión de fondo (las que abre la coordinadora): su firma va por la lista
-  fs.writeFileSync(path.join(casa, '.claude', 'sessions', 'ses-a.json'), JSON.stringify({ pid: process.pid, sessionId: 'ses-a', name: 'ses-a', status: 'idle', cwd: '/r', kind: 'bg' }));
+  // una sesión de fondo que abrió la coordinadora (su renglón en el registro de las lanzadas): su firma va por la lista
+  fs.writeFileSync(path.join(casa, '.claude', 'sessions', 'ses-a.json'), JSON.stringify({ pid: process.pid, sessionId: 'ses-a', name: 'ses-a', status: 'idle', cwd: '/r', kind: 'bg', startedAt: 1796000003000 }));
+  fs.mkdirSync(path.dirname(require('../tools/coordination.js').launchedFile(casa)), { recursive: true });
+  fs.writeFileSync(require('../tools/coordination.js').launchedFile(casa), JSON.stringify([{ name: 'ses-a', cwd: '/r', at: 1796000000000, por: 'ses-coord' }]));
   const neg = pedirConLista(casa, MANUAL_T, { arbol: CON_COORD });
   assert.strictEqual(neg.decision, 'deny', neg.texto);
   assert.strictEqual(renglones(casa).length, 1);
@@ -5569,8 +5571,6 @@ test('Windows_RootWithTilde_DeniedBeforeTheBox', (t) => {
 
 // ── la refirma tras traer main y el cambio de control, con el mismo comando ─────────────────────────────────────────────────────────────────
 const T700_CMD = `bash ${CONTROLES} approve --root /r --base main --out .tycon/control-changes/ --for-session ses-a`;
-const T700_ARGV = [CONTROLES, 'approve', '--root', '/r', '--base', 'main', '--out', '.tycon/control-changes/', '--for-session', 'ses-a'];
-const T700_OTHER = `bash ${CONTROLES} approve --root /r --base otra --out .tycon/control-changes/ --for-session ses-a`;
 const T700_WIN = `node ${path.join(RAIZ, 'scripts', 'ci', 'run-base-controls-window.js')} approve --root /r --base main --out .tycon/control-changes/ --for-session ses-a`;
 const noClassT700 = () => null;
 const refreshT700 = () => ({ clase: 'refresh-after-main', refirma_de: 'h'.repeat(64) });

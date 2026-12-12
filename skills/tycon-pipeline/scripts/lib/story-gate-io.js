@@ -173,6 +173,21 @@ function writeAdhoc(stateDir, sessionId, obj) {
   return obj;
 }
 
+/**
+ * Anota en el carril de la sesión que se lanzó un pase sobre el cambio de `huella` (`paseLanzado: { huella, at }`) y
+ * devuelve lo anotado, o null sin carril. Sobre la misma huella conserva la hora: pedir los args otra vez para repetir
+ * una lente no vence lo que midieron las demás. Lo anotan los dos lanzadores (`marker.js freeze-adversarial --adhoc` y
+ * workflow-lite.js); `juntar` (adversarial-verdict.js) compara contra esto, no contra la huella que trae un resultado.
+ */
+function anotarPaseLanzado(stateDir, sessionId, huella, ahora = new Date().toISOString()) {
+  const a = readAdhoc(stateDir, sessionId);
+  if (!a) return null;
+  if (a.paseLanzado && a.paseLanzado.huella === huella) return a.paseLanzado;
+  const paseLanzado = { huella, at: ahora };
+  writeAdhoc(stateDir, sessionId, { ...a, paseLanzado });
+  return paseLanzado;
+}
+
 /** Registra un archivo editado bajo el ad-hoc de la sesión (lo llama on-edit.js en PostToolUse). */
 function recordAdhocFile(stateDir, sessionId, filePath) {
   const a = readAdhoc(stateDir, sessionId);
@@ -811,7 +826,7 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
 
 module.exports = {
   DEFAULT_STATE_DIR, STALE_HOURS, WAIT_TURN_MAX_MS,
-  waitingTurn, savePruned, readPruned, readMarker, readAdhoc, adhocFirmado, writeAdhoc, recordAdhocFile, anotarRutaDelCarril, archivosQueSuman, adhocPath, listOtherMarkers,
+  waitingTurn, savePruned, readPruned, readMarker, readAdhoc, adhocFirmado, writeAdhoc, anotarPaseLanzado, recordAdhocFile, anotarRutaDelCarril, archivosQueSuman, adhocPath, listOtherMarkers,
   repoContext, gateEnabledForRepo, appendLog, evaluate, grupoDelArchivo, isHarnessRepo, defaultInstalledRoots, topesDelCaminoCorto,
   listaDelPlanDelegado, constanciaDelMismoArchivo,
 };

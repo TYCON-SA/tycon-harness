@@ -57,6 +57,18 @@
       "requiere": []
     },
     {
+      "__nota": "el corpus de comandos reales (scripts/tools/command-corpus.js): saca los comandos de consola de registros de sesiones de juguete, con los subagentes, y se niega a escribir adentro de un repo o en una carpeta que se sincroniza. Un segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/command-corpus.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la repetición de un corpus por el freno de hoy y el nuevo (scripts/tools/command-replay.js): los tres grupos, los sin decidir, el plazo y cada forma de tapar un secreto, sin ejecutar ningún comando. Unos segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/command-replay.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el censo de reglas escritas que nada hace cumplir (scripts/tools/unenforced-rules.js): cuenta los «nunca» y «siempre» de las guías y los CLAUDE.md, y ve sólo los controles que existen. Arneses de juguete y una pasada sobre el árbol; un segundo.",
       "raiz": "arnes",
       "ruta": "tests/unenforced-rules.test.js",
@@ -6480,6 +6492,12 @@
       "requiere": []
     },
     {
+      "__nota": "informe de unificación, punto 6: una sola puerta para pedir o mirar el turno de tarea pesada. take, grant, besidePass, el gancho del pase sin pipeline y el estado de la coordinadora leen el turno con turnView y reparten la reserva con reserveRelation (heavy-turn.js), y la misma reserva vista por cada puerta y cada sesión da lo de siempre. Con HOME de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/heavy-turn-door.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.17, tandas W3 y W4 (T33-T37 y los casos del pase adversarial): el aplicador de la lista única de hooks (scripts/setup/apply-hooks.js) — qué decide con cada integración, perfil y opt-in, que deja el mismo settings.json que el instalador de antes, las dos reglas de identidad (Mac/Linux por archivo, Windows por la ruta del repo), la marca de codificación, los permisos, los matchers repetidos, la sección de rutas que no se pueden registrar y la desinstalación de un bash entre comillas y de los enlaces duros anotados. Con HOME y settings.json de prueba; no usa bash ni pwsh.",
       "raiz": "arnes",
       "ruta": "tests/apply-hooks.test.js",
@@ -6501,6 +6519,12 @@
       "__nota": "story 8.115 (T12): los tres frenos de shell que leen la entrada (safety-guard-pre.sh, test-scope-guard-pre.sh, engram-pre-commit.sh) con un jq que imita al de Windows (escribe \\r\\n salvo con -b), uno que no conoce -b y el respaldo con node: los comandos de varios renglones frenan como en la Mac, todo \\r en el comando (y en PowerShell los separadores raros) frena por CMD-C1 en los tres, también con el freno de seguridad apagado, y el freno no se relanza a sí mismo. Cada llamada con tope de 60 s.",
       "raiz": "arnes",
       "ruta": "tests/jq-carriage-return.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-991: el freno de seguridad frena un heredoc que se cerró antes de tiempo (CMD-C2): el texto trae un renglón igual a la palabra de cierre, la consola correría lo que sigue y el cierre que se quería queda suelto. Un heredoc bien cerrado, dos seguidos con la misma palabra, una cadena <<<, una cuenta con << y un heredoc que alimenta a un shell pasan.",
+      "raiz": "arnes",
+      "ruta": "tests/heredoc-early-close.test.js",
       "requiere": []
     },
     {
@@ -6703,6 +6727,12 @@
       "__nota": "DEF-8.85-G: el lector de los comandos de una plataforma vive en su conector y el núcleo lo pide por el programa (scripts/lib/command-readers.js)",
       "raiz": "arnes",
       "ruta": "tests/command-readers.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "U1b: la tabla de casos del lector común de comandos (scripts/lib/shell-parse.js, leerComando) sacada de las fichas de la familia «lector de comandos» — qué corre y qué es texto, qué se escribe y después se corre (mv o cp del medio, /tmp y /private/tmp), heredoc, printf o echo a un archivo, bash -c, eval, xargs, variables, $'…', comillas escapadas; las filas vienen de fixtures/command-reader-cases.json. Y que los nombres viejos (command-tokens.js, command-readers.js) reenvían al lector común. Sólo lee texto.",
+      "raiz": "arnes",
+      "ruta": "tests/command-reader-cases.test.js",
       "requiere": []
     },
     {
@@ -6991,6 +7021,12 @@
       "__nota": "un latido de retrospectiva es sólo de un commit que entró a main, y uno falso se anula sin borrarlo: el pedido abierto que espera, entra o se abandona (scripts/hooks/retro-pending.js), la línea de main y --annul (scripts/metrics/retro-heartbeat.js) y lo que no cuenta (retro-coverage.js, weekly-review.js, dashboard-metrics.js, sdlc-stage-metrics.js). Repos de juguete con git de verdad, az y gh de mentira en el PATH y un buzón de mentira en el mismo proceso. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/retro-heartbeat-main.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "una sola lectura de los commits de un pedido (scripts/lib/pr-messages.js): qué fichas cierra y la explicación de un cambio de control. El latido de la retro, la oficina y la firma leen lo mismo: la descripción del merge no declara, y un «Cierra: T-n» debajo de «Riesgo:» no es parte del riesgo. Repos de juguete con git de verdad. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/pr-messages.test.js",
       "requiere": []
     },
     {
