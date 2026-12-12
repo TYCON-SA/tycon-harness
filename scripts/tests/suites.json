@@ -4733,6 +4733,24 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.17, tanda a: el editor de reglas como dato (scripts/lib/rule-editor.js): qué temas puede elegir la organización con todos sus repos (uno sin leer sale «no medido»), la revisión de un borrador y el cambio a la sección work_rules (sólo esa sección y su lista de fábrica). Paquetes y perfiles en temporales. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/rule-editor.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.17, tanda a: la vista previa de una regla (scripts/lib/rule-preview.js) sobre un buzón de prueba: la ventana de 30 días, los modos (la regla de la 9.9 para qué se sumaría), carpeta y tamaño, el resumen del sitio, el cambio en otra copia de la corrida, y lo que no se leyó (un repo sin medir o sin reflog, un parche cortado, un pipeline o una pantalla sin la carpeta del repo) que nunca cuenta como «no disparó»; la línea de comandos. Un repo de git en una temporal. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/rule-preview.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.17, tanda a: el registro de cambios de work_rules y work_modes (scripts/lib/work-config-log.js) desde la historia de primer padre de team-repos.json, con cada forma de merge de Azure DevOps y de GitHub y el completado del sitio reproducidos en un repo local (sin plataformas reales); un JSON roto deja «no se pudo leer este cambio». Unos 15 s con la máquina libre: cada commit de prueba lanza varios git, así que con la máquina cargada tarda más (38 s medidos con carga 10).",
+      "raiz": "arnes",
+      "ruta": "tests/work-config-log.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "«Corrió con» (scripts/lib/ran-with.js, T-565): la versión del arnés, el perfil, la huella de la configuración local y los modos con que arranca cada ejecución; marker.js set la anota al nacer; la vista de Ejecuciones la muestra por lista blanca con la marca «cambió desde». HOME temporal. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/ran-with.test.js",

@@ -23,7 +23,7 @@
  * los leen sus pruebas, esta línea de comandos y «Corrió con» (scripts/lib/ran-with.js), que sólo anota cuáles estaban
  * activos al arrancar una ejecución.
  *
- *   readModes({ tree }) → { all, active, default, defaultSource, problems }
+ *   readModes({ tree, text }) → { all, active, default, defaultSource, problems }   (`text`: el documento, sin carpeta)
  *   validateMode(mode, { key }) → [<problema>, …]
  *   stepsOf(mode) → los ids de `steps.js` que corren en ese modo, en su orden
  *
@@ -274,12 +274,13 @@ const factoryResult = (problems) => {
 };
 
 /** La sección `work_modes` del `team-repos.json` de `tree`, leída con el lector del arnés. */
-function readSection(tree) {
-  const file = path.join(tree, 'team-repos.json');
-  let text;
-  try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
-    if (e && e.code === 'ENOENT') return { section: undefined, problems: [] };
-    return { section: undefined, problems: [`team-repos.json no se pudo leer (${e.code || e.message}): quedan los cuatro de fábrica`] };
+function readSection(tree, given) {
+  let text = given;
+  if (typeof text !== 'string') {
+    try { text = fs.readFileSync(path.join(tree, 'team-repos.json'), 'utf8'); } catch (e) {
+      if (e && e.code === 'ENOENT') return { section: undefined, problems: [] };
+      return { section: undefined, problems: [`team-repos.json no se pudo leer (${e.code || e.message}): quedan los cuatro de fábrica`] };
+    }
   }
   // el que lee el perfil es el del arnés: nunca se ejecuta código de la carpeta del perfil
   const TR = require('./team-repos.js');
@@ -298,9 +299,11 @@ function readSection(tree) {
 /**
  * Los modos de la organización de `tree` (por defecto, el árbol de este arnés): `all` con los archivados, `active` sin
  * ellos, el predeterminado y los problemas. Nunca tira y nunca deja a la organización sin modos ni sin predeterminado.
+ * `text`: el contenido de un `team-repos.json` que todavía no está en ninguna carpeta (el que arma el editor de reglas);
+ * se lee igual que el archivo.
  */
-function readModes({ tree = ROOT } = {}) {
-  const { section, problems } = readSection(tree);
+function readModes({ tree = ROOT, text } = {}) {
+  const { section, problems } = readSection(tree, text);
   if (!isObject(section) || !Object.keys(section).some((k) => !isComment(k))) return factoryResult(problems);
 
   const byId = new Map(FACTORY_MODES.map((m) => [m.id, withSource(m, 'factory')]));

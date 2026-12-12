@@ -247,22 +247,29 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // los modos los leen el registro de la elección (work-mode-choice.js) y la corrida (run-mode.js); el registro lo
   // llaman las entradas del encargo, todas detrás de su LIVE (apagado hasta que salgan los modos), y run-mode.js. Los
   // frenos de la corrida leen el modo sólo a través de run-mode.js, que responde sólo con un registro aceptado
-  const SKIP = new Set(['.git', 'node_modules', '.claude']);
+  // `.advisors` guarda la evidencia de las corridas (las pruebas sueltas de un revisor también): no es código del arnés
+  const SKIP = new Set(['.git', 'node_modules', '.claude', '.advisors']);
   const tests = [path.join(ROOT, 'scripts', 'tests'), path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests')];
   // los que sólo ANOTAN los modos, sin que cambie nada de lo que se hace: «Corrió con» guarda cuáles estaban activos al
   // arrancar una ejecución
   // y los que sólo VALIDAN contra los modos: las reglas que suman controles (9.9) leen los ids de los modos para decir
   // si una regla nombra uno que existe, y la versión que pide la capa; no deciden nada por el modo de una corrida
-  const soloAnotan = new Set([path.join(ROOT, 'scripts', 'lib', 'ran-with.js'), path.join(ROOT, 'scripts', 'lib', 'work-rules.js')]);
+  // y el editor de reglas del sitio (9.17), que los lee para mostrar y medir: el editor valida la regla guardada con los
+  // modos del documento, la vista previa cuenta corridas pasadas por su modo y el registro de cambios muestra qué cambió
+  // en un modo; ninguno decide los controles de una corrida
+  const soloAnotan = new Set([path.join(ROOT, 'scripts', 'lib', 'ran-with.js'), path.join(ROOT, 'scripts', 'lib', 'work-rules.js'),
+    ...['rule-editor.js', 'rule-preview.js', 'work-config-log.js'].map((f) => path.join(ROOT, 'scripts', 'lib', f))]);
   const found = { 'work-modes': [], 'work-mode-choice': [] };
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, e.name);
       if (e.isDirectory()) { if (!SKIP.has(e.name) && !tests.includes(p)) walk(p); continue; }
-      if (!/\.(c|m)?js$/.test(e.name) || soloAnotan.has(p)) continue;
+      if (!/\.(c|m)?js$/.test(e.name)) continue;
       const src = fs.readFileSync(p, 'utf8');
       for (const mod of Object.keys(found)) {
         if (p === path.join(ROOT, 'scripts', 'lib', `${mod}.js`)) continue;
+        // la excepción vale sólo para leer los modos: el registro de la elección de una corrida se sigue mirando
+        if (mod === 'work-modes' && soloAnotan.has(p)) continue;
         if (new RegExp(`(require\\s*\\(|import\\s*\\(|from\\s+)[^;\\n]*${mod}(\\.js)?['"\`]`).test(src)) found[mod].push(path.relative(ROOT, p).split(path.sep).join('/'));
       }
     }
@@ -315,7 +322,8 @@ test('T19 ValidateMode_CasillasQueNecesitan @story-9.8 @ac-17', () => {
 test('T20 WorkModes_CasillasDetrasDeRunMode @story-9.8 @ac-18', () => {
   // las casillas de un modo las leen sólo los modos, el registro de la elección y la corrida; los frenos preguntan a
   // run-mode.js (`checkOn`, `checkOnStamp`, `qaGuideModeFor`, `flagCheck`)
-  const SKIP = new Set(['.git', 'node_modules', '.claude']);
+  // `.advisors` guarda la evidencia de las corridas (las pruebas sueltas de un revisor también): no es código del arnés
+  const SKIP = new Set(['.git', 'node_modules', '.claude', '.advisors']);
   const tests = [path.join(ROOT, 'scripts', 'tests'), path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests')];
   const LEE = /workMode\s*\.\s*checks\b|workMode\s*\[\s*['"]checks['"]|\.steps\b[^;\n]{0,80}?\.checks\b|\bsteps\s*\[[^\]\n]+\]\s*\.\s*checks\b/;
   const quienes = [];
@@ -474,7 +482,8 @@ test('T4 WorkModes_Actions_SoloNombre @story-9.14 @ac-4', () => {
 
 test('T28 WorkModes_LectoresDeLasAcciones @story-9.14 @ac-28', () => {
   // fuera de pruebas, sólo extra-actions.js lee `actions` de un modo, y lo lee de la copia que da run-mode.js
-  const SKIP = new Set(['.git', 'node_modules', '.claude', 'tests', 'examples', 'controls-bench']);
+  // `.advisors` guarda la evidencia de las corridas (las pruebas sueltas de un revisor también): no es código del arnés
+  const SKIP = new Set(['.git', 'node_modules', '.claude', '.advisors', 'tests', 'examples', 'controls-bench']);
   const EA = 'skills/tycon-pipeline/scripts/lib/extra-actions.js';
   const lectores = [];
   const walk = (dir) => {
