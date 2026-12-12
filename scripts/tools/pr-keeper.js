@@ -741,7 +741,7 @@ function main(argv) {
     const valor = (k) => { const i = resto.indexOf(k); return i >= 0 ? resto[i + 1] : undefined; };
     return handoff({
       repo: valor('--repo'), number: valor('--number'), folder: valor('--folder') || process.cwd(), session: valor('--session') || null,
-      task: valor('--task') || null, sid: process.env.CLAUDE_CODE_SESSION_ID || process.env.TYCON_SESSION_ID || process.env.CODEX_SESSION_ID || null,
+      task: valor('--task') || null, sid: require(path.join(ROOT, 'scripts', 'lib', 'live-sessions.js')).selfFromEnv() || null,
     }).then((r) => {
       (r.code === 2 ? process.stderr : process.stdout).write(`${r.code === 2 ? 'pr-keeper: ' : ''}${r.text}\n`);
       return r.code;
