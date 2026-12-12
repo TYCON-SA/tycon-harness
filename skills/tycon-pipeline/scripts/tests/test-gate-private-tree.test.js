@@ -1276,4 +1276,13 @@ test('Arbol_PrivadoSoloPapeles_SeAcotaDesdeLaBifurcacion — la historia del pri
   assert.strictEqual(t.known, true, `desde la bifurcación del privado sólo hay documentos: se sabe (${t.reason})`);
   assert.deepStrictEqual([...t.files].sort(), ['specs/s.md', 'src/y.js']);
   assert.ok(t.bases.some((b) => b.repo === priv && b.source === 'bifurcacion'), JSON.stringify(t.bases));
+  // con `origin/HEAD` en otra rama que ya trae la historia, la bifurcación se mide contra la misma rama que contó los
+  // commits (origin/main): contra `origin/HEAD` caería en la historia y no la vería
+  g(priv, 'update-ref', 'refs/remotes/origin/dev', 'HEAD');
+  g(priv, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/dev');
+  const r2 = spawnSync(process.execPath, [path.join(SCRIPTS, 'lib', 'private-tree.js'), 'touched', priv, pub, story, salida],
+    { encoding: 'utf8', env: { ...entorno(home), TYCON_COVERAGE_BASE: base } });
+  assert.strictEqual(r2.status, 0, r2.stderr);
+  const t2 = JSON.parse(fs.readFileSync(salida, 'utf8'));
+  assert.ok(!t2.known || t2.files.includes('specs/s.md'), `nunca menos: con origin/HEAD en otra rama la historia sigue contando (${JSON.stringify(t2)})`);
 });

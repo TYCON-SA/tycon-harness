@@ -2215,6 +2215,34 @@ test('Pase_HermanoAusenteQueLaHistoriaNoNombra_AvisaYSigue — un hermano declar
   assert.ok(sinHistoria.error, `sin historia, el ausente frena: ${JSON.stringify(sinHistoria)}`);
 });
 
+test('Pase_HermanoAusente_UnicoODudoso — el único hermano ausente no frena; uno con dos clones del mismo nombre, o escrito con «\\» y nombrado, frena (T-837)', () => {
+  // 🔴 rojo si: con un solo hermano declarado y ausente cae en «no pude leer el bloque»; o si se perdona a un hermano que
+  //    sí está en la máquina pero no se pudo elegir (sus cambios quedarían sin sellar); o si la entrada con «\\» no se
+  //    reconoce en la historia que la nombra.
+  const { priv, story } = conHermano();
+  const yaml = (lista) => fs.writeFileSync(path.join(priv.repo, '.tycon', 'advisors.yaml'), `evidence:\n  companion_repos:\n${lista.map((e) => `    - ${e}\n`).join('')}`);
+  const raiz = tmp('ft-raiz-');
+  const antes = process.env.TYCON_REPOS_ROOT;
+  process.env.TYCON_REPOS_ROOT = raiz;
+  try {
+    yaml(['NoEstaEnNingunLado']);
+    const unico = ft().reposDelPase({ story, repo: priv.repo });
+    assert.ok(!unico.error, `el único hermano, ausente y sin nombrar, no frena: ${JSON.stringify(unico)}`);
+    assert.deepStrictEqual(unico.repos, [priv.repo]);
+    for (const d of ['A', 'B']) { fs.mkdirSync(path.join(raiz, d, 'Dudoso', '.git'), { recursive: true }); }
+    yaml(['Dudoso']);
+    const dudoso = ft().reposDelPase({ story, repo: priv.repo });
+    assert.ok(dudoso.error, `dos clones con su nombre: puede tener cambios de la corrida, frena: ${JSON.stringify(dudoso)}`);
+    assert.match(dudoso.error, /Dudoso/);
+    yaml(['..\\FrontWin']);
+    fs.writeFileSync(story, '# historia\n\nfiles_to_modify:\n  - (FrontWin) src/x.js\n');
+    const win = ft().reposDelPase({ story, repo: priv.repo });
+    assert.ok(win.error, `la historia nombra al ausente escrito con «\\»: frena: ${JSON.stringify(win)}`);
+  } finally {
+    if (antes === undefined) delete process.env.TYCON_REPOS_ROOT; else process.env.TYCON_REPOS_ROOT = antes;
+  }
+});
+
 test('Pase_HermanoSinGit_FallaCerrado — un hermano declarado que está en disco pero no es un repo git frena el congelado y nombra la carpeta', () => {
   // 🔴 rojo si: la carpeta sin git se descarta con un aviso → su código queda sin sello y el cierre no lo mira.
   const { front, priv, story } = conHermano();

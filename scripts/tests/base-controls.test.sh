@@ -292,8 +292,11 @@ lacks "T8 pending no imprime la constancia lista para pegar" "${T}/t8-pending.ou
 lacks "T-631 sin explicaciones en los commits pending no pide reescribirla" "${T}/t8-pending.out" "Antes de pedir la firma, escribí en un commit vacío nuevo la explicación entera"
 # T-829 · sin ninguna explicación en los commits el cuadro de la firma sale vacío («el cambio no explica qué hace»):
 # `pending` y el rojo de la revisión se lo piden a la sesión ANTES de pedir la firma, no después del cuadro vacío
-has "T-829 sin explicaciones en los commits pending pide escribirlas antes de la firma" "${T}/t8-pending.out" \
-  "⚠️ base-controls: Antes de pedir la firma, escribí en un commit vacío nuevo las líneas Cambia-control:, Por-que: y Riesgo:"
+# sin saber si la revisión va a pedir la firma, `pending` lo pide en condicional: escribir «Cambia-control:» en un pedido
+# que entra solo lo convertiría en uno que declara un cambio de control, que sí pide la firma
+has "T-829 sin explicaciones en los commits pending pide escribirlas si la revisión pide la firma" "${T}/t8-pending.out" \
+  "⚠️ base-controls: Si la revisión pide la firma (lo dice \`run\`), antes de pedirla, escribí en un commit vacío nuevo las líneas Cambia-control:, Por-que: y Riesgo:"
+lacks "T-829 …sin darlo por exigido" "${T}/t8-pending.out" "Antes de pedir la firma, escribí en un commit vacío nuevo las líneas"
 has "T-829 …y el rojo de la revisión también" "${T}/t8a.out" "Ojo: antes de pedir la firma, escribí en un commit vacío nuevo las líneas Cambia-control:, Por-que: y Riesgo:"
 # T-631 · dos controles explicados en dos commits con cambios: el cuadro muestra sólo el más nuevo, y `pending` se lo dice
 # a la sesión ANTES de pedir la firma (hasta ahora se enteraba sólo el dueño, en el cuadro)

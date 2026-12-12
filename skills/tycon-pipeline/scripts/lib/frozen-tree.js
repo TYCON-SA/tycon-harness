@@ -532,10 +532,14 @@ function reposDelPase({ story, repo }) {
     for (const r of base.repos) {
       const cfg = parseEvidenceConfig(r);
       // uno que la historia no nombra no tiene código de la corrida que sellar: se avisa y el pase sigue sin él
-      const frenan = cfg.missing.filter((m) => !ausenteQueLaHistoriaNoNombra(m, story));
+      // Sólo el que se sabe que no está en la máquina: uno ambiguo (dos clones con su nombre) o que no se pudo buscar
+      // puede tener cambios de la corrida, y frena.
+      const ausentes = new Set(cfg.absent || []);
+      const frenan = cfg.missing.filter((m) => !ausentes.has(m) || !ausenteQueLaHistoriaNoNombra(m, story));
       if (frenan.length) return { error: `${r} declara repos hermanos que no están en disco: ${frenan.join(', ')}` };
       for (const m of cfg.missing) avisos.push(`el repo hermano ${m} que declara ${r} no está en disco y la historia no lo nombra: el pase sigue sin él`);
-      if (cfg.blockPresent && !cfg.roots.length && !cfg.fePaths.length && !evidenciaSinHermanos(r)) return { error: `${r} tiene el bloque evidence: y no pude leer de él ningún repo hermano` };
+      // un ausente perdonado cuenta como leído: el bloque dijo un hermano, no está vacío ni roto
+      if (cfg.blockPresent && !cfg.roots.length && !cfg.missing.length && !cfg.fePaths.length && !evidenciaSinHermanos(r)) return { error: `${r} tiene el bloque evidence: y no pude leer de él ningún repo hermano` };
     }
     // sólo los hermanos que la historia toca (con archivos declarados): uno declarado y sin tocar no se sella ni se copia
     hermanos = require('./companion-repos.js').touchedRoots(repo, story || null);
@@ -563,7 +567,8 @@ function ausenteQueLaHistoriaNoNombra(entrada, story) {
   if (!story) return false;
   let texto;
   try { texto = fs.readFileSync(story, 'utf8'); } catch (_) { return false; }
-  const nombre = path.basename(String(entrada).replace(/[\\/]+$/, '')).normalize('NFC').toLowerCase();
+  // el último tramo, con «/» o «\\»: una entrada escrita en Windows se lee igual en Mac y en Linux
+  const nombre = (String(entrada).split(/[\\/]+/).filter(Boolean).pop() || '').normalize('NFC').toLowerCase();
   return !!nombre && !texto.normalize('NFC').toLowerCase().includes(nombre);
 }
 

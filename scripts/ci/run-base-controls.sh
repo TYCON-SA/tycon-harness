@@ -1565,8 +1565,10 @@ function cmdPending() {
     : 'base-controls: la revisión exige la constancia sólo si los controles de la base dan rojo con el pedido (lo mide `run`); con las dos pasadas en verde no la pide, salvo otro rojo (el inventario, una delegación sin probar)');
   // el cuadro de la firma muestra sólo la explicación del commit más nuevo: si hay de antes que el dueño no va a ver, la
   // sesión se entera ACÁ, antes de pedir la firma, y reescribe la explicación entera (sin esto se enteraba sólo el dueño)
-  const aviso = avisoDeTapadas(a);
-  if (aviso) console.log(`${aviso.startsWith('Antes') ? '⚠️' : 'ℹ️'} base-controls: ${aviso}`);
+  // sin saber si la revisión va a pedir la firma, la explicación se pide en condicional: escribir «Cambia-control:» en un
+  // pedido que entra solo lo vuelve un pedido que declara un cambio de control, y eso sí pide la firma
+  const aviso = avisoDeTapadas(a, { exigida: !!((regla && regla.block) || siempre.length) });
+  if (aviso) console.log(`${/^(Antes|Si la revisión)/.test(aviso) ? '⚠️' : 'ℹ️'} base-controls: ${aviso}`);
   const guion = guionParaFirmar();
   if (guion && guion !== selfPath()) console.log(`base-controls: la firma va con el guion del arnés instalado (${guion}): con el de esta copia el freno de las constancias la frena`);
   if (EN_WINDOWS) console.log(`base-controls: en Windows la firma desde una pestaña entra por node (${ENTRADA_DE_NODE}, al lado del guion): con bash el click en el cuadro no se puede comprobar`);
@@ -1594,10 +1596,11 @@ function explicacionesTapadas(root, base, tip) {
 // El aviso para la sesión que va a pedir la firma, o null si no hay nada que decirle. Empieza con «Antes» cuando le pide
 // algo (el pedido no explica nada, o la explicación más nueva es de un commit con cambios y tapa otras: falta la entera). Si la entera ya
 // está en un commit sin cambios, a lo sumo cuenta lo que el dueño va a leer: no pide otro commit, así no se repite sin fin
-function avisoDeTapadas(a) {
+function avisoDeTapadas(a, { exigida = true } = {}) {
   const e = explicacionesTapadas(a.root, a.base, a.prHead || a.tip);
-  // sin ninguna explicación el cuadro de la firma sale vacío («el cambio no explica qué hace»): se pide ahora (T-829)
-  if (!e) return 'Antes de pedir la firma, escribí en un commit vacío nuevo las líneas Cambia-control:, Por-que: y Riesgo: (qué cambia del control, por qué y cuánto arriesga): el cuadro de la firma las lee de los commits del pedido, no de otro archivo, y sin ellas le muestra al dueño un cuadro vacío';
+  // sin ninguna explicación el cuadro de la firma sale vacío («el cambio no explica qué hace»): se pide ahora (T-829);
+  // en condicional si todavía no se sabe si la revisión va a pedir la firma
+  if (!e) return `${exigida ? 'Antes de pedir la firma' : 'Si la revisión pide la firma (lo dice `run`), antes de pedirla'}, escribí en un commit vacío nuevo las líneas Cambia-control:, Por-que: y Riesgo: (qué cambia del control, por qué y cuánto arriesga): el cuadro de la firma las lee de los commits del pedido, no de otro archivo, y sin ellas le muestra al dueño un cuadro vacío`;
   if (e.noMedido) return `no pude medir si el cuadro de la firma tapa explicaciones de commits anteriores (${e.noMedido}): miralo en el historial del pedido antes de pedir la firma`;
   if (!e.entera && e.reemplazadas > 0) {
     return `Antes de pedir la firma, escribí en un commit vacío nuevo la explicación entera del pedido (Cambia-control, Por-que y Riesgo), y en Riesgo repetí tal cual cada riesgo de antes que siga valiendo: el cuadro de la firma va a mostrar sólo la explicación del commit más nuevo, y hay ${e.reemplazadas} de antes que el dueño no ve${e.conCambios ? ` (${e.conCambios} de commits con cambios, que explican otra cosa)` : ''}`;
