@@ -23,6 +23,10 @@
  * y con él se pierde el caso donde sí servía. Lo que no puede hacer es callarse: cuando no pudo
  * mirar, lo dice.
  *
+ * EL TIEMPO SE REPARTE. Todas las consultas juntas tienen un tope, menor que el reloj del freno (`quedaMs`): con la
+ * plataforma lenta y muchos pedidos abiertos, lo que no alcanzó a mirar se nombra y pasa, y lo que ya encontró
+ * construyendo frena igual. Sin ese tope decide el reloj, que frena siempre, y reintentar da lo mismo.
+ *
  * Salida: exit 2 bloquea (el comando no corre) · exit 0 deja pasar.
  * Encender (para una tanda de cambios en varios repos): TYCON_PR_ONE_PER_REPO=1 en una máquina, o
  * `switches.pr_one_per_repo: "on"` en el perfil del equipo para todas (la variable puesta gana).
@@ -79,6 +83,22 @@ if (require.main === module && require('worker_threads').isMainThread) {
 }
 const { execFileSync } = require('child_process');
 const fs = require('fs');
+
+// El tope de todas las consultas: el 80 % del reloj, contado desde que arrancó el proceso. El resto queda para decidir.
+const TOPE_DE_CONSULTAS_MS = (() => {
+  let s = 50;
+  try { s = require('../../skills/tycon-pipeline/scripts/lib/gate-clock.js').segundosDelReloj(process.env.TYCON_PR_ONE_PER_REPO_TIMEOUT_S, 50); } catch { /* sin reloj, el mismo tope */ }
+  return s * 800;
+})();
+const POR_CONSULTA_MS = 30000;
+/** Lo que queda del tope, en milisegundos; cero o menos, no se pregunta más. */
+function quedaMs() { return Math.floor(TOPE_DE_CONSULTAS_MS - process.uptime() * 1000); }
+/** Una consulta con `az`, cortada en su plazo o en lo que queda del tope. Sin tiempo no sale: el error trae `sinTiempo`. */
+function consultarAz(args, cwd) {
+  const queda = quedaMs();
+  if (queda <= 0) throw Object.assign(new Error('se acabó el tiempo de las consultas'), { sinTiempo: true });
+  return JSON.parse(execFileSync('az', args, { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: Math.min(POR_CONSULTA_MS, queda), ...(cwd ? { cwd } : {}) }) || '[]');
+}
 
 // 🔴 SE LEE LA ENTRADA ANTES DE DECIDIR NADA, incluso para apagarse. Salir sin drenar stdin le
 // deja una tubería rota a quien escribe, y su comando falla por una razón que no tiene nada que ver
@@ -347,7 +367,7 @@ function nombreDeSesion(sid) {
 /**
  * Lo que la prioridad cambia para un pedido al repo `origen` (la clave de `originOf`; null si no se sabe): `{ espera,
  * linea }`. `espera` es la sesión con prioridad que va primero (`{ nombre, desde }`) si no es ésta: frena aunque nada
- * construya. `linea` es la que suma el freno a una sesión con prioridad que frena una construcción. Anota y borra la
+ * construya. `linea` es la que suma el freno a una sesión con prioridad que frena una construcción. Anota la
  * espera de esta sesión, y descarta las que ya no valen.
  */
 function prioridadDelRepo(origen, construye) {
@@ -387,6 +407,7 @@ function prioridadDelRepo(origen, construye) {
   const primera = validas[0];
   const yo = prioridadMia(origen);
   const mia = me ? path.join(dir, `${h}-${me}.json`) : null;
+  if (mia) (prioridadDelRepo.mias = prioridadDelRepo.mias || []).push(mia);
   const antes = primera && primera.sid !== me ? primera : null;
   // la sesión con prioridad frenada (por una construcción o por la espera de otra más vieja) anota la suya, que conserva
   // el `desde` de la primera vez: así queda delante de las sin prioridad y detrás de la más vieja
@@ -396,15 +417,16 @@ function prioridadDelRepo(origen, construye) {
       const tmp = `${mia}.${process.pid}.tmp`;
       fs.writeFileSync(tmp, `${JSON.stringify({ sid: me, origen, desde: new Date(ahora).toISOString() })}\n`);
       fs.renameSync(tmp, mia);
-      (prioridadDelRepo.anotadas = prioridadDelRepo.anotadas || []).push(mia);
     } catch (e) { console.error(`[pr-uno-por-repo] no pude anotar la espera con prioridad (${e.code || e.message}): los demás no la ven.`); }
   }
   const linea = yo && construye ? `tu tarea tiene prioridad (modo ${String(yo.nombre || yo.modo).slice(0, 40)}): reintentá cuando termine esa construcción; mientras tanto este freno no deja abrir otro pedido sin prioridad en este repo` : null;
   if (antes) return { espera: { nombre: nombreDeSesion(antes.sid), desde: antes.desde }, linea };
   if (linea) return { espera: null, linea };
-  // sin saber si algo construye (la consulta falló), la espera propia queda como está
-  if (construye === false && mia) { try { fs.rmSync(mia, { force: true }); } catch { /* vence sola a la hora */ } }
   return nada;
+}
+/** El comando pasa y la sesión abre su pedido: sus esperas en esos repos no tienen que frenar a las demás. */
+function borrarMisEsperas() {
+  for (const f of prioridadDelRepo.mias || []) { try { fs.rmSync(f, { force: true }); } catch { /* vence sola a la hora */ } }
 }
 /**
  * ¿Hay alguna ficha con prioridad en la máquina? Sin ninguna, el freno no arma la clave del repo: ni lee el origin ni la
@@ -541,29 +563,32 @@ async function revisarGitHub(pedidos) {
       const org = `https://dev.azure.com/${p.repo.org}`;
       let abiertos;
       try {
-        abiertos = JSON.parse(execFileSync('az', ['repos', 'pr', 'list', '--status', 'active', '-o', 'json', '--org', org, '--project', p.repo.project, '--repository', p.repo.repo], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 30000 }) || '[]');
+        abiertos = consultarAz(['repos', 'pr', 'list', '--status', 'active', '-o', 'json', '--org', org, '--project', p.repo.project, '--repository', p.repo.repo]);
       } catch (e) {
         console.error(`[pr-uno-por-repo] no pude consultar los pull requests de ${p.donde} (${String((e && e.message) || e).slice(0, 80)}). No bloqueo, pero NO verifiqué.`);
         noPudeMirar = true;
-        const pr = prioridadDelRepo(origenDe(p.repo), null);
+        const pr = prioridadDelRepo(origenDe(p.repo), false);
         if (pr.espera) bloqueos.push({ donde: p.donde, enCurso: [], espera: pr.espera });
         continue;
       }
-      const enCurso = revisar(abiertos, org, p.rama);
+      const { enCurso, sinMirar } = revisar(abiertos, org, p.rama);
+      if (sinMirar) noPudeMirar = true;
       const pr = prioridadDelRepo(origenDe(p.repo), enCurso.length > 0);
       if (enCurso.length || pr.espera) bloqueos.push({ donde: p.donde, enCurso, ...pr });
       continue;
     }
-    const r = await platform.run('change-request.list', {}, { env: process.env, repo: p.repo });
+    const hasta = Date.now() + quedaMs();
+    const r = await platform.run('change-request.list', { deadlineMs: hasta }, { env: process.env, repo: p.repo, deadlineMs: hasta });
     if (!r.ok) {
       console.error(`[pr-uno-por-repo] no pude consultar los pedidos de ${p.donde} (${String(r.detail).slice(0, 80)}). No bloqueo, pero NO verifiqué.`);
       noPudeMirar = true;
-      const pr = prioridadDelRepo(origenDe(p.repo), null);
+      const pr = prioridadDelRepo(origenDe(p.repo), false);
       if (pr.espera) bloqueos.push({ donde: p.donde, enCurso: [], espera: pr.espera });
       continue;
     }
     const otros = r.value.filter((x) => !p.rama || x.sourceBranch !== p.rama);
-    for (const x of otros.filter((o) => o.ciRunning === null)) {
+    const sinVer = otros.filter((o) => o.ciRunning === null);
+    for (const x of sinVer) {
       console.error(`[pr-uno-por-repo] no pude ver los controles del PR ${x.number} de ${p.donde}: no sé si construye, no lo cuento.`);
       noPudeMirar = true;
     }
@@ -577,12 +602,12 @@ async function revisarGitHub(pedidos) {
 }
 
 function revisarAzure() {
-if (!az.pareceAzPr(cmd)) process.exit(0);
+if (!az.pareceAzPr(cmd)) { borrarMisEsperas(); process.exit(0); }
 // 🔴 TODOS los `pr create` de la cadena, no el primero: con
 // `az … create -r R1 … && az … create -r R2 …` sólo se miraría R1. Es el patrón que ya usa
 // pr-auto-complete-guard.js.
 const creates = ordenes.flatMap((t) => az.segmentos(t)).filter((seg) => az.verboDePr(seg) === 'create');
-if (!creates.length) process.exit(0);
+if (!creates.length) { borrarMisEsperas(); process.exit(0); }
 let evCwd = ''; try { evCwd = String(JSON.parse(payload || '{}').cwd || ''); } catch { /* sin cwd */ }
 
 // 🔴 Sin org/proyecto/repo en el comando NO se renuncia a preguntar: más de la mitad
@@ -605,23 +630,24 @@ for (const segCreate of creates) {
 
   let abiertos;
   try {
-    const salida = execFileSync('az', args, { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 30000, cwd: evCwd || process.cwd() });
-    abiertos = JSON.parse(salida || '[]');
+    abiertos = consultarAz(args, evCwd || process.cwd());
   } catch (e) {
     // No pudo preguntar: NO bloquea, pero lo dice — "no miré" no puede parecer "está bien".
     console.error(`[pr-uno-por-repo] no pude consultar los pull requests de ${donde} (${(e.message || '').slice(0, 80)}). No bloqueo, pero NO verifiqué que no haya otro abierto.`);
     noPudeMirar = true;
     // las esperas con prioridad son archivos locales: se miran igual
-    const pr = prioridadDelRepo(origenDeAz(org, proyecto, repo, evCwd), null);
+    const pr = prioridadDelRepo(origenDeAz(org, proyecto, repo, evCwd), false);
     if (pr.espera) bloqueos.push({ donde, enCurso: [], espera: pr.espera });
     continue;
   }
-  const enCurso = revisar(abiertos, org, rama);
+  const { enCurso, sinMirar } = revisar(abiertos, org, rama, evCwd || process.cwd());
+  if (sinMirar) noPudeMirar = true;
   // la espera con prioridad, con la clave del repo; sin reconocerla, el pedido va sin prioridad
   const pr = prioridadDelRepo(origenDeAz(org, proyecto, repo, evCwd), enCurso.length > 0);
   if (enCurso.length || pr.espera) bloqueos.push({ donde, enCurso, ...pr });
 }
 if (!bloqueos.length) {
+  borrarMisEsperas();
   // Creaba un pull request y no había otro abierto: `paso`.
   // 🔴 Pero si NO se pudo preguntar, eso no es «verifiqué y está bien»: es «no miré», y anotarlo
   //    como paso mezcla las dos cosas. Sin decisión, no hay línea.
@@ -631,11 +657,12 @@ if (!bloqueos.length) {
 bloquear(bloqueos);
 }
 
-function revisar(abiertos, org, rama) {
+/** De los pedidos abiertos de otra rama: `{ enCurso, sinMirar }`, los que construyen y si alguno quedó sin mirar. */
+function revisar(abiertos, org, rama, cwd) {
 
 // Uno de la MISMA rama es este mismo pull request re-creado: no es el caso que este freno cuida.
 const otros = (abiertos || []).filter((p) => !rama || p.sourceRefName !== `refs/heads/${rama}`);
-if (!otros.length) return [];
+if (!otros.length) return { enCurso: [], sinMirar: false };
 
 // 🔴 LO QUE MOLESTA NO SON DOS PULL REQUESTS: SON DOS CORRIDAS A LA VEZ. Bloquear ante
 // CUALQUIER pull request abierto en el repo le impediría a dos personas trabajar en cosas
@@ -646,13 +673,17 @@ if (!otros.length) return [];
 // request que ya está abierto tiene su construcción terminada, abrir otro no le molesta a nadie.
 // Entonces: se bloquea sólo si alguno de los abiertos tiene una construcción EN CURSO.
 const enCurso = [];
+const sinTiempo = [];
+let sinMirar = false;
 for (const pr of otros) {
   let ev;
   try {
-    ev = JSON.parse(execFileSync('az', [
-      'repos', 'pr', 'policy', 'list', '--org', org, '--id', String(pr.pullRequestId), '-o', 'json',
-    ], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 30000 }) || '[]');
+    // sin organización en el comando, `az` la resuelve igual que para la lista: por sus valores por defecto o la carpeta
+    ev = consultarAz(['repos', 'pr', 'policy', 'list', ...(org ? ['--org', org] : []), '--id', String(pr.pullRequestId), '-o', 'json'], cwd);
   } catch (e) {
+    sinMirar = true;
+    // la que se cortó al acabarse el tiempo tampoco se alcanzó a mirar
+    if (e.sinTiempo || quedaMs() <= 0) { sinTiempo.push(pr.pullRequestId); continue; }
     // No pudo mirar ESTE: no se cuenta como en curso, y se dice. Falla hacia dejar trabajar.
     console.error(`[pr-uno-por-repo] no pude ver el estado del PR ${pr.pullRequestId}: no lo cuento.`);
     continue;
@@ -663,7 +694,11 @@ for (const pr of otros) {
   });
   if (corriendo) enCurso.push(pr);
 }
-return enCurso;
+if (sinTiempo.length) {
+  const nombrados = sinTiempo.slice(0, 20).join(', ') + (sinTiempo.length > 20 ? ` y ${sinTiempo.length - 20} más` : '');
+  console.error(`[pr-uno-por-repo] no alcancé a mirar ${sinTiempo.length} de ${otros.length} pedidos abiertos (PR ${nombrados}): la plataforma está lenta y se acabó el tiempo. No bloqueo por ellos, pero NO verifiqué si construyen.`);
+}
+return { enCurso, sinMirar };
 }
 
 function bloquear(bloqueos) {
@@ -675,8 +710,7 @@ try { perfil = require(require('path').join(__dirname, '..', 'lib', 'control-pro
 if (perfil.aviso) console.error(`[pr-uno-por-repo] ${perfil.aviso}`);
 if (!perfil.on) {
   console.error(`[pr-uno-por-repo] no freno: ${perfil.motivo}.`);
-  // la sesión abre su pedido: la espera que anotó esta vez no tiene que frenar a las demás
-  for (const f of prioridadDelRepo.anotadas || []) { try { fs.rmSync(f, { force: true }); } catch { /* vence sola a la hora */ } }
+  borrarMisEsperas();
   constancia.anotar({ freno: 'pr-uno-por-repo', regla: 'pr-duplicado', veredicto: 'paso-por-perfil', cmd, sesion });
   process.exit(0);
 }
