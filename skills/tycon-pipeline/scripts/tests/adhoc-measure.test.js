@@ -1013,4 +1013,11 @@ test('T-844 Revisores_CaminoCorto_LeLlevanLaCorridaAnotada', (t) => {
   decidir(h, d);
   set = revisores();
   assert.equal(set.pruebas[0].corrida.vigente, false, JSON.stringify(set.pruebas));
+  // con un solo repo manda la última corrida, con `--repo` o sin él, como al guardar: una con --repo en rojo y después
+  // la general en verde dan verde
+  const marcador = (args) => spawnSync(process.execPath, [path.join(SCRIPTS, 'marker.js'), 'adhoc', 'test', ...args], { cwd: d, encoding: 'utf8', env, timeout: 120000 });
+  assert.notStrictEqual(marcador(['--repo', d, '--', process.execPath, '-e', 'process.exit(1)']).status, 0);
+  assert.strictEqual(marcador(['--', process.execPath, '--test', prueba]).status, 0);
+  set = revisores();
+  assert.ok(set.pruebas[0].corrida.codigo === 0 && set.pruebas[0].corrida.vigente === true, JSON.stringify(set.pruebas));
 });
