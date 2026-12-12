@@ -52,7 +52,10 @@ const sinLeer = async () => { throw new Error('no debía leer'); };
 // las operaciones con que arregla, de mentira: por defecto, una plataforma que no las tiene (avisa sin arreglar)
 const NO_SOPORTADO = async () => ({ ok: false, reason: 'no_soportado', detail: 'de prueba' });
 const sinArreglos = { files: NO_SOPORTADO, update: NO_SOPORTADO, why: NO_SOPORTADO, rerun: NO_SOPORTADO };
-const pasar = (o) => K.pass({ ops: sinArreglos, ...o });
+// si la rama del pedido está en el clon de esta máquina lo averigua `pass` mirando la raíz de repos real (los registros de
+// sesiones y un clon con el nombre del repo): sin decirlo, el resultado dependía de los repos de quien corre la prueba
+// (T-961). Por defecto «no se sabe», como en una máquina sin ese clon; la prueba de la rama de otra máquina pasa el suyo.
+const pasar = (o) => K.pass({ ops: sinArreglos, enEstaMaquina: () => null, ...o });
 
 /** Un cuidador vivo en la casa: este mismo proceso, latiendo recién. */
 function cuidadorVivo(w, extra = {}) {
@@ -561,6 +564,27 @@ test('T887 PrKeeper_BranchOfAnotherMachine_SilentHere @T-887 — un pedido de la
   avisos = K.takeNotices({ home: w.home });
   assert.ok(avisos.some((a) => /pedido 70 /.test(a)) && avisos.some((a) => /pedido 73 /.test(a)), avisos.join('\n'));
   assert.ok(!avisos.some((a) => /pedido 71 /.test(a)), 'el ya avisado no se repite');
+});
+
+test('T961 PrKeeper_Pass_SinDecirlo_MiraElClonDeLaRaizDeRepos (T-961) — sin `enEstaMaquina`, la vuelta mira el clon del repo en la raíz de repos: sin la rama, calla; con ella, avisa', async (t) => {
+  // las demás pruebas le dicen «no se sabe» (el ayudante `pasar`): ésta mira el valor de verdad, con una raíz de juguete
+  // 🔴 mutación: que el valor por defecto calle siempre, o que nunca mire el clon
+  const raiz = tmp('prk-raiz-');
+  const clon = path.join(raiz, 'harness');
+  fs.mkdirSync(clon);
+  const g = (...a) => require('child_process').execFileSync('git', ['-C', clon, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { stdio: 'ignore' });
+  g('init', '-q', '-b', 'main');
+  g('commit', '-q', '--allow-empty', '-m', 'x');
+  g('branch', 'wt/81');
+  const antes = process.env.TYCON_REPOS_ROOT;
+  process.env.TYCON_REPOS_ROOT = raiz;
+  t.after(() => { if (antes === undefined) delete process.env.TYCON_REPOS_ROOT; else process.env.TYCON_REPOS_ROOT = antes; });
+  const w = mundo();
+  await K.pass({ ops: sinArreglos, home: w.home, tree: w.tree, refresh: conFoto(w, [pr(80, { ciState: 'FAILURE' })]), readOne: sinLeer, designada: false });
+  assert.doesNotMatch(K.takeNotices({ home: w.home }).join('\n'), /pedido 80 /, 'la rama no está en el clon de esta máquina: la avisa la máquina que la tiene');
+  const w2 = mundo();
+  await K.pass({ ops: sinArreglos, home: w2.home, tree: w2.tree, refresh: conFoto(w2, [pr(81, { ciState: 'FAILURE' })]), readOne: sinLeer, designada: false });
+  assert.match(K.takeNotices({ home: w2.home }).join('\n'), /pedido 81 /, 'la rama está acá: avisa');
 });
 
 test('T887b PrKeeper_BranchUnknownOrOfAnotherPerson_StillNotices @T-887 — sin saber dónde está la rama, o si es de otra persona, se avisa', async () => {

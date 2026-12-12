@@ -10,6 +10,13 @@ const path = require('path');
 const { spawnSync, spawn } = require('child_process'); // spawn: un proceso vivo ajeno (T47)
 
 const ROOT = path.join(__dirname, '..', '..');
+// Nor the real git configuration: the git commands of these cases (the helpers and the ones coordination.js runs) read
+// an empty global config of their own, with a fixed identity. The machine's hooks (core.hooksPath: whatever harness is
+// installed there) and its user.name changed the result: with hooks that stop a commit, 62 of 226 went red (T-961).
+const GIT_GLOBAL = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'coord-gitconfig-')), 'gitconfig');
+fs.writeFileSync(GIT_GLOBAL, '[user]\n\tname = t\n\temail = t@example.invalid\n[maintenance]\n\tauto = false\n');
+process.env.GIT_CONFIG_GLOBAL = GIT_GLOBAL;
+process.env.GIT_CONFIG_NOSYSTEM = '1';
 const COORD = path.join(ROOT, 'scripts', 'tools', 'coordination.js');
 const C = require(COORD);
 // pr-wait lee de la casa el estado del cuidador de pedidos (si corre y qué pedidos vio): cada llamada de prueba lleva
