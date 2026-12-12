@@ -305,6 +305,12 @@ test('acTextsFromSpec: una sola forma abre criterios, la misma de parseAcsFromSp
   const subMasLargos = S('1. el listado muestra', 'en dos renglones', '   1. el nombre', '   2. la fecha', '   3. el monto', '2. Guardar crea el registro');
   assert.match(textos(subMasLargos)[1], /el listado muestra.*el nombre.*el monto/);
   assert.match(textos(subMasLargos)[2], /Guardar crea el registro/);
+  // Límite: una lista numerada más larga que la de criterios, con sangría después de un párrafo o en un bloque de código
+  // con sangría, gana como lista de criterios. No se separa sin adivinar; esas historias ya cuentan un criterio de más.
+  // pasos numerados bajo una viñeta de un criterio son suyos, aunque sean más que los criterios
+  const pasos = S('1. **Given** el listado, **Then** se crea el registro.', '   - Casos:', '     1. sin nombre', '     2. con nombre repetido', '     3. con nombre válido', '2. **Given** el detalle, **Then** muestra la fecha.');
+  assert.match(textos(pasos)[1], /el listado.*sin nombre/);
+  assert.match(textos(pasos)[2], /el detalle/);
   // un subtítulo más profundo es del criterio; uno de su nivel lo cierra
   const sub = S('### AC-1 — uno', 'Texto uno.', '#### Detalle', 'hace click en Guardar', '### Notas', 'nada de esto', '### AC-2 — dos', 'Texto dos.');
   assert.match(textos(sub)[1], /Texto uno.*hace click en Guardar/);

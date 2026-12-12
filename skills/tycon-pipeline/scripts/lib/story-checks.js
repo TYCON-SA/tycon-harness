@@ -265,8 +265,8 @@ function listaBajoUnTitulo(section) {
 const sangriaDe = (l) => /^[ \t]*/.exec(l)[0].replace(/\t/g, '    ').length;
 
 // La sangría de los criterios en la lista numerada. Un item es sub-item si, subiendo, el primer renglón con menos sangría
-// que sea de lista o título es un numerado (un renglón de texto pegado es la continuación de su item; uno después de un
-// renglón en blanco es otro párrafo, y corta). Los que no son sub-items son los criterios; si quedan a varias sangrías
+// que sea de lista o título es un numerado. Una viñeta en el medio sigue subiendo desde su sangría; un renglón de texto
+// pegado es la continuación de su item, y uno después de un renglón en blanco es otro párrafo, y corta. Los que no son sub-items son los criterios; si quedan a varias sangrías
 // (una nota numerada suelta arriba de la lista), gana la que nombra más criterios, y si empatan, la de menos sangría.
 function sangriaDeLosCriterios(lines) {
   let enCerco = false;
@@ -276,12 +276,14 @@ function sangriaDeLosCriterios(lines) {
     if (!enCerco && FORM.numerada.re.test(l)) items.push(i);
   });
   const esSubItem = (i) => {
-    const s = sangriaDe(lines[i]);
+    let s = sangriaDe(lines[i]);
     for (let j = i - 1; j >= 0; j--) {
       const l = lines[j];
       if (!l.trim() || sangriaDe(l) >= s) continue;
       if (FORM.numerada.re.test(l)) return true;
-      if (/^[ \t]*[-*+][ \t]/.test(l) || /^#{1,6}[ \t]/.test(l) || (j > 0 && !lines[j - 1].trim())) return false;
+      if (/^#{1,6}[ \t]/.test(l) || (j > 0 && !lines[j - 1].trim() && !/^[ \t]*[-*+][ \t]/.test(l))) return false;
+      // una viñeta puede ser a su vez sub-item de un numerado: se sigue subiendo desde su sangría
+      if (/^[ \t]*[-*+][ \t]/.test(l)) s = sangriaDe(l);
     }
     return false;
   };

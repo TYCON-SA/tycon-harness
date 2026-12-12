@@ -2060,8 +2060,12 @@ function compute(opts) {
   const cargadosDelClon = codigoQueCarganLasPruebas(delClon, sid, []);
   // Lo que la copia trae de la base común con el clon viaja por git: es del clon aunque main lo haya borrado después
   let baseComun;
+  const enLaBase = new Map();
   const gitDeLaCopia = (args) => {
-    const r = require('child_process').spawnSync('git', ['-C', copiaPropia, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000 });
+    // sin las variables de un gancho de git (GIT_DIR y las suyas), que apuntan al repo de otro lado
+    const env = { ...process.env };
+    for (const k of Object.keys(env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|PREFIX)$/.test(k)) delete env[k];
+    const r = require('child_process').spawnSync('git', ['-C', copiaPropia, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, env });
     return r.error || r.status !== 0 ? null : String(r.stdout || '');
   };
   const enLaBaseComun = (rel, linea) => {
@@ -2069,16 +2073,22 @@ function compute(opts) {
       const delClon = companionLib.real(repoRoot) === companionLib.real(copiaPropia) ? null : gitDeLaCopia(['-C', repoRoot, 'rev-parse', 'HEAD']);
       baseComun = delClon ? (gitDeLaCopia(['merge-base', 'HEAD', delClon.trim()]) || '').trim() || null : null;
     }
-    const texto = baseComun ? gitDeLaCopia(['show', `${baseComun}:./${rel.split(path.sep).join('/')}`]) : null;
+    // una lectura por archivo: cada humo guardado en la copia pregunta por el mismo registro
+    if (!enLaBase.has(rel)) enLaBase.set(rel, baseComun ? gitDeLaCopia(['show', `${baseComun}:./${rel.split(path.sep).join('/')}`]) : null);
+    const texto = enLaBase.get(rel);
     return texto != null && (linea == null || texto.split(/\r?\n/).includes(linea));
   };
   // ¿La evidencia la guardó la copia? La que también está en el clon no: viaja por git, y una copia abierta después la trae
   const esDeLaCopia = ({ ruta, linea }) => {
     if (!copiaPropia || !ruta || !dentroDe(companionLib.real(ruta), companionLib.real(copiaPropia))) return false;
     const enElClon = path.join(repoRoot, path.relative(companionLib.real(copiaPropia), companionLib.real(ruta)));
-    if (!fs.existsSync(enElClon)) return !enLaBaseComun(path.relative(companionLib.real(copiaPropia), companionLib.real(ruta)), linea);
+    const rel = path.relative(companionLib.real(copiaPropia), companionLib.real(ruta));
+    if (!fs.existsSync(enElClon)) return !enLaBaseComun(rel, linea);
     if (linea == null) return false;
-    try { return !fs.readFileSync(enElClon, 'utf8').split(/\r?\n/).includes(linea); } catch (_) { return false; }
+    let enElArchivo;
+    try { enElArchivo = fs.readFileSync(enElClon, 'utf8').split(/\r?\n/).includes(linea); } catch (_) { return false; }
+    // un renglón que main sacó del registro puede ser heredado igual
+    return !enElArchivo && !enLaBaseComun(rel, linea);
   };
   // dónde buscar lo que nombra una evidencia (un guion, un spec): primero donde está guardada
   const raicesDe = (evidencia) => (esDeLaCopia(evidencia) ? [copiaPropia, repoRoot, wsRoot] : [repoRoot, copiaPropia, wsRoot]);

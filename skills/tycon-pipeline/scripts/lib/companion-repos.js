@@ -523,11 +523,16 @@ function copiaDeLaHistoria(repo, storyPath, { codeRepo = null, numero = null } =
 function mismaHistoria(a, b) {
   const { textoDeHuella } = require('./story-review-record.js');
   const { parsePipelinesBlock } = require('./story-checks.js');
-  // De cada tanda cuenta lo que lee la matriz: sus criterios, sin mirar si están en `acs` o en `acs_pending` (pasarlos de
-  // una lista a la otra es su avance), y si está bloqueada, cuáles siguen pendientes, que salen de la matriz.
-  const tandas = (texto) => parsePipelinesBlock(texto).map(({ status, statusRepeated, acs, acsPending, ...resto }) => {
-    const bloqueada = String(status || '').toLowerCase() === 'blocked';
-    return { ...resto, bloqueada, acs: [...new Set([...acs, ...acsPending])].sort((x, y) => x - y), pendientes: bloqueada ? acsPending : [] };
+  // De cada tanda cuenta lo que lee la matriz: sus criterios, pruebas y tareas, sin mirar si están hechos o pendientes
+  // (pasarlos de una lista a la otra es su avance), y si está bloqueada, cómo lo escribe y qué sigue pendiente: sus
+  // criterios pendientes salen de la matriz.
+  const unir = (x, y) => [...new Set([...x, ...y].map(String))].sort();
+  const tandas = (texto) => parsePipelinesBlock(texto).map(({ status, statusRepeated, acs, acsPending, tasks, tasksPending, tests, testsPending, ...resto }) => {
+    const bloqueada = /^blocked$/i.test(String(status || '')) ? status : false;
+    return {
+      ...resto, bloqueada, acs: unir(acs, acsPending), tasks: unir(tasks, tasksPending), tests: unir(tests, testsPending),
+      pendientes: bloqueada ? [acsPending, tasksPending, testsPending] : [],
+    };
   });
   const leer = (p) => {
     const texto = fs.readFileSync(p, 'utf8');
