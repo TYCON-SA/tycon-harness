@@ -25,6 +25,9 @@
  *                                                             trae además, si el conector los sabe, `story` y `detail`;
  *                                                             los de plataforma leen `story` con historiaDeLaDescripcion)
  *   pending.close  { id, outcome: 'hecho'|'descartado', reason } → { id, outcome }
+ * Y una que sólo atiende el tablero, porque escribe en la fila quién la tiene (otra plataforma contesta no_soportado):
+ *   pending.take   { id, session, machine }               → { id, quien, taken }   (quien: «<sesión> (<máquina>)»; taken:false si ya
+ *                                                             era de esa sesión en esa máquina; si la tiene otra, `ocupada` y quién)
  * Respuestas: `{ ok:true, value }` o `{ ok:false, reason, detail }` con los motivos de la capa. Una lista que no se pudo
  * leer entera es `no_medido`, nunca una lista vacía.
  *
@@ -36,6 +39,10 @@ const path = require('path');
 const KINDS = Object.freeze(['deuda', 'propuesta-guia']);
 const OUTCOMES = Object.freeze(['hecho', 'descartado']);
 const OPS = Object.freeze(['pending.create', 'pending.list', 'pending.close']);
+// las que sólo atiende el tablero: no son del contrato de la capa de plataforma
+const BOARD_OPS = Object.freeze(['pending.take']);
+// el nombre de una sesión o de una máquina en el «quien» de una ficha: un renglón, sin los paréntesis que los separan
+const NAME = /^[^\r\n()]{1,40}$/;
 // la clave identifica el pendiente en su origen (DEF-12, el id de un hallazgo): sin espacios ni separadores del título
 const KEY = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/;
 const TEXT_MAX = 2000;
@@ -45,7 +52,7 @@ const texto = (v, max = TEXT_MAX) => typeof v === 'string' && v.trim() !== '' &&
 
 /** Si los argumentos de una operación tienen la forma del contrato. El problema en texto, o null. */
 function argsProblem(op, a) {
-  if (!OPS.includes(op)) return `operación desconocida: ${op} (van ${OPS.join(', ')})`;
+  if (!OPS.includes(op) && !BOARD_OPS.includes(op)) return `operación desconocida: ${op} (van ${OPS.concat(BOARD_OPS).join(', ')})`;
   if (a === null || typeof a !== 'object' || Array.isArray(a)) return 'los argumentos no son un objeto';
   // el lugar lo pone la puerta desde el perfil: uno que llega de quien llama escribiría donde el equipo no eligió
   if (Object.prototype.hasOwnProperty.call(a, 'place')) return 'place no se pasa: lo pone la puerta desde integrations.platform.pending_place del perfil';
@@ -56,6 +63,11 @@ function argsProblem(op, a) {
     if (a.detail != null && !texto(a.detail)) return `detail, si viene, es un texto de hasta ${TEXT_MAX} caracteres`;
     if (a.story != null && (!texto(a.story, 80) || /\s/.test(a.story))) return 'story, si viene, es el id de la historia, sin espacios (al listar se lee del último renglón y un espacio lo corta)';
     if (a.short != null && (!texto(a.short, 70) || /[\r\n]/.test(a.short))) return 'short, si viene, es el pendiente en castellano llano: un renglón de hasta 70 caracteres';
+    return null;
+  }
+  if (op === 'pending.take') {
+    if (!(typeof a.id === 'string' && a.id.trim())) return 'id es el de la ficha, como lo dio pending.create o pending.list';
+    for (const k of ['session', 'machine']) if (!(typeof a[k] === 'string' && a[k].trim() && NAME.test(a[k]))) return `${k} es un nombre de un renglón, de hasta 40 caracteres y sin paréntesis`;
     return null;
   }
   if (op === 'pending.list') return a.kind == null || KINDS.includes(a.kind) ? null : `kind, si viene, es uno de ${KINDS.join(', ')}`;
@@ -71,6 +83,7 @@ function valueProblem(op, v) {
     return v.warnings === undefined || (Array.isArray(v.warnings) && v.warnings.every((x) => typeof x === 'string')) ? null : 'los warnings de create son una lista de textos';
   }
   if (op === 'pending.close') return v && typeof v.id === 'string' && OUTCOMES.includes(v.outcome) ? null : 'close devuelve { id, outcome }';
+  if (op === 'pending.take') return v && typeof v.id === 'string' && typeof v.quien === 'string' && typeof v.taken === 'boolean' ? null : 'take devuelve { id, quien, taken }';
   if (!Array.isArray(v)) return 'list devuelve una lista';
   const mala = v.find((x) => !(x && typeof x.id === 'string' && KINDS.includes(x.kind) && typeof x.key === 'string' && typeof x.title === 'string' && x.state === 'abierto'));
   return mala ? `list trae un pendiente sin la forma { id, kind, key, title, state: 'abierto' }: ${JSON.stringify(mala).slice(0, 120)}` : null;
@@ -118,6 +131,7 @@ async function run(op, args = {}, opts = {}) {
   if (p) return no('rechazado', p);
   const w = where(opts);
   if (w.problem) return no('sin_plataforma', `no sé dónde viven los pendientes: ${w.problem}. No escribí ni leí nada`);
+  if (BOARD_OPS.includes(op) && w.connector !== 'site') return no('no_soportado', `tomar una ficha lo hace sólo el tablero, y los pendientes viven en ${w.connector}: no escribí nada`);
   let r;
   try {
     r = w.connector === 'site'
@@ -145,7 +159,8 @@ function listSync(args = {}, opts = {}) {
     else {
       const cli = path.join(__dirname, '..', '..', 'tools', 'pending.js');
       const sal = require('child_process').spawnSync(process.execPath, [cli, 'list', '--json', ...(args.kind ? ['--kind', args.kind] : [])],
-        { env: opts.env || process.env, encoding: 'utf8', windowsHide: true, timeout: 120000 });
+        // el tope de Node para leer es 1 MB: una lista más larga cae en falla; 16 MB, como sus vecinos
+        { env: opts.env || process.env, encoding: 'utf8', windowsHide: true, timeout: 120000, maxBuffer: 16 * 1024 * 1024 });
       if (sal.error) throw sal.error;
       try { r = JSON.parse(sal.stdout); } catch (_) { return no('no_medido', `el comando de los pendientes no contestó JSON (salió ${sal.status})`); }
       // el comando ya pasó por la puerta: su conector es el de su respuesta
@@ -219,4 +234,4 @@ function readSignatures(home, opts = {}) {
   }
 }
 
-module.exports = { KINDS, OUTCOMES, OPS, KEY, argsProblem, valueProblem, where, run, listSync, deLaHistoria, readStories, readOpenRequests, readSignatures, historiaDeLaDescripcion };
+module.exports = { KINDS, OUTCOMES, OPS, BOARD_OPS, KEY, argsProblem, valueProblem, where, run, listSync, deLaHistoria, readStories, readOpenRequests, readSignatures, historiaDeLaDescripcion };

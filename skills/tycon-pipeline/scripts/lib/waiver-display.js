@@ -102,8 +102,7 @@ function matrixForSignature(storyPath, marker, { batch = null, acs = null, gates
     ? { ...marker, storyPath: path.isAbsolute(marker.storyPath) ? marker.storyPath : path.join(marker.repoPath || process.cwd(), marker.storyPath) }
     : null;
   const op = rm.opcionesDeTandaDelMarcador(delMarcador, storyPath);
-  // sin tanda, igual el repo del código de la ejecución: dice qué copia de un hermano se lee, como al cerrar el paso
-  return rm.compute({ storyPath, ...(op.batch ? op : (op.codeRepo ? { codeRepo: op.codeRepo } : {})), ...solo });
+  return rm.compute({ storyPath, ...(op.batch ? op : op.codeRepo ? { codeRepo: op.codeRepo } : {}), ...solo });
 }
 
 /**

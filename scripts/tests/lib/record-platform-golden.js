@@ -133,7 +133,9 @@ function llamadasDe(suite) {
   const file = path.join(ROOT, 'scripts', 'tests', suite);
   const cmd = suite.endsWith('.sh') ? ['bash', [file]] : [process.execPath, ['--test', file]];
   return new Promise((resolve) => {
-    const hijo = spawn(cmd[0], cmd[1], { cwd: ROOT, env: { ...process.env, TYCON_AZ_SNAPSHOT: foto }, stdio: 'ignore' });
+    // el árbol del equipo, el del repo: sin nombrarlo, corrida desde una copia leería el arnés instalado de la máquina
+    // (T-943) y la foto dependería del perfil de quien la saca
+    const hijo = spawn(cmd[0], cmd[1], { cwd: ROOT, env: { ...process.env, TYCON_AZ_SNAPSHOT: foto, TYCON_TREE: process.env.TYCON_TREE || ROOT }, stdio: 'ignore' });
     hijo.on('error', (e) => resolve({ error: `la suite ${suite} no arrancó (${e.message})` }));
     hijo.on('close', (status) => {
       if (status !== 0) return resolve({ error: `la suite ${suite} salió ${status}: la foto de una suite roja no sirve de vara` });

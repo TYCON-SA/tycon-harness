@@ -153,9 +153,9 @@ function camposDeLectura(valores, ps) {
   // la ruta y nada más suelto, y ninguna opción corta en racimo (`-if` es `-i -f`: el campo que sigue no se leería)
   const { sueltas } = partesDeApi(ps);
   if (sueltas.length !== 1) return false;
-  // nada armado por la terminal: el lector no sabe si una palabra iba entre comillas, y una que se parte en varias puede
+  // nada armado por la terminal, salvo el valor de un campo (`valorQueSeLee`): una palabra que se parte en varias puede
   // sumar campos (otra consulta, operationName) que nadie leyó
-  if (ps.slice(1).some((p) => !p.literal)) return false;
+  for (let k = 1; k < ps.length; k += 1) if (!ps[k].literal && !valorQueSeLee(ps[k], ps[k - 1])) return false;
   if (ps.slice(1).some((p) => p.literal && /^-[A-Za-z]{2,}/.test(String(p.texto)) && !/^-[fF]./.test(String(p.texto)))) return false;
   return valores.every((v) => {
     const t = String(v.texto);
@@ -164,6 +164,24 @@ function camposDeLectura(valores, ps) {
     const clave = /^([A-Za-z_]\w*)=/.exec(t);
     return Boolean(clave) && clave[1] !== 'operationName';
   });
+}
+
+/**
+ * ¿La palabra `p`, que arma la terminal, es sólo el VALOR de un campo de la consulta (T-922)? `-F n="$n"`, `-F "n=$n"`,
+ * `-Fn="$n"`, `--field n="$n"`: la clave escrita tal cual (letras, sin `$` ni corchetes) y que no es `query` ni
+ * `operationName`, y la palabra entera llega como UNA sola (`unaSola` del lector: ni `$n` sin comillas, ni `"$@"`, ni un
+ * comodín). El valor de una variable de GraphQL no cambia qué operación corre; la clave o una palabra de más, sí.
+ */
+function valorQueSeLee(p, anterior) {
+  if (!p || p.unaSola !== true) return false;
+  const t = String(p.texto);
+  let campo = null;
+  if (anterior && anterior.literal && API_CAMPO.has(anterior.texto)) campo = t;
+  else if (/^-[fF]./.test(t)) campo = t.slice(2).replace(/^=/, '');
+  else if (/^--(raw-field|field)=/.test(t)) campo = t.replace(/^--(raw-field|field)=/, '');
+  if (campo === null) return false;
+  const clave = /^([A-Za-z_]\w*)=/.exec(campo);
+  return Boolean(clave) && clave[1] !== 'query' && clave[1] !== 'operationName';
 }
 
 /** Las partes de un pedido a la API: los campos (`-f`, `-F`, …), las palabras sueltas (la ruta primero) y el método. */
@@ -179,8 +197,12 @@ function partesDeApi(ps) {
     if (/^(-f|-F)./.test(t)) { valores.push({ texto: t.slice(2).replace(/^=/, ''), literal: p.literal }); continue; }
     if (/^--(raw-field|field)=/.test(t)) { valores.push({ texto: t.replace(/^--(raw-field|field)=/, ''), literal: p.literal }); continue; }
     if (p.literal && (t === '-X' || t === '--method')) { const v = ps[k + 1]; k += 1; metodo = v && v.literal ? v.texto : '?'; continue; }
-    if (p.literal && /^-i*X./.test(t)) { metodo = t.replace(/^-i*X=?/, ''); continue; }
+    // el método pegado y armado por la terminal (`-X"$m"`) no se sabe: no es una palabra suelta que ocupe el lugar de
+    // la ruta (revisión de Fable de T-922)
+    if (/^-i*X./.test(t)) { metodo = p.literal ? t.replace(/^-i*X=?/, '') : '?'; continue; }
     if (/^--method=/.test(t)) { metodo = p.literal ? t.slice(9) : '?'; continue; }
+    // otra opción armada por la terminal (`-H"$h"`): tampoco es la ruta
+    if (!p.literal && /^-/.test(t)) continue;
     if (p.literal && /^-/.test(t)) { if (['-H', '--header', '-q', '--jq', '-t', '--template', '--hostname', '--input', '-p', '--preview', '--cache'].includes(t)) k += 1; continue; }
     sueltas.push(p);
   }
@@ -193,8 +215,12 @@ function partesDeApi(ps) {
  * (`camposDeLectura`). Para la red gruesa de `leer`: un pedido así, adentro de una sustitución, ya se leyó.
  */
 function consultaDeLectura(ps, c = {}) {
-  // cortado por una sustitución sin comillas: lo que sigue al corte no se leyó
-  if ((c.ilegible || []).length) return false;
+  // cortado por una sustitución sin comillas: lo que sigue al corte no se leyó. «Lo arma la terminal» (`gh.ARMADO`) sí
+  // puede quedar: cada palabra armada tiene que ser el valor de un campo que se lee (`camposDeLectura`, T-922)
+  if ((c.ilegible || []).some((m) => m !== gh.ARMADO)) return false;
+  // lo que va antes del grupo no está en las palabras: un repo que arma la terminal (`gh -R $r api …`) puede partirse y
+  // sumar opciones (`--input`) que nadie leyó (pase adversarial de T-922)
+  if (c.repoDesconocido) return false;
   const { valores, sueltas } = partesDeApi(ps);
   const ruta = sueltas[0];
   if (!ruta || !ruta.literal || !/^\/?graphql$/i.test(ruta.texto) || sueltas.length > 1) return false;
@@ -237,6 +263,11 @@ function deApi(ps, c, cmd) {
     const mutaciones = (consulta.texto.match(new RegExp(MUTACION.source, 'g')) || []).length;
     if (!pedidos.length || pedidos.length < mutaciones) return { ilegible: 'no se lee qué pedido encola cada mutación de la consulta: escribí sus ids tal cual' };
     return pedidos;
+  }
+  // la ruta de merge escrita tal cual en cualquier lugar, con una palabra que arma la terminal (puede traer el método o
+  // correr la ruta, con el método en una variable delante de la ruta): no se sabe qué corre (revisión de Fable de T-922)
+  if (sueltas.some((x) => x.literal && RUTA_MERGE.test(x.texto)) && ps.slice(1).some((p) => !p.literal)) {
+    return { ilegible: 'la ruta de merge va con una palabra que arma la terminal: escribí el comando en su forma exacta, solo' };
   }
   if (!ruta.literal) return EN_TEXTO.test(ruta.texto) ? { ilegible: 'la ruta de `gh api` la arma la terminal: escribila tal cual' } : null;
   const m = RUTA_MERGE.exec(ruta.texto);
@@ -286,15 +317,22 @@ function leer(comando) {
     // salida corre otra terminal (`| bash`).
     // Una palabra de la terminal delante (el `do` de un bucle, el `then` de un `if`, un `!`) no es otro programa: el `gh`
     // corre con sus argumentos a la vista, como solo.
-    const correLaSalida = /\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|source|eval|\.)(?:\s|$|[);&|])/.test(cmd);
+    // (`|&` también: manda la salida y los errores a la terminal; pase adversarial de T-922)
+    // Por LISTA CERRADA de lo que sólo lee la salida (revisión de Fable de T-922): una lista de terminales siempre deja
+    // fugas (`| nice bash`, `| "bash"`, `| { bash; }`, `| tee >(bash)`, `| while read l; do eval …`)
+    const correLaSalida = salidaAOtroPrograma(cmd);
     const loLanzaUnPrograma = (c) => (c.porOtroPrograma || c.loLanzaOtro) && !PALABRAS_DE_LA_TERMINAL.has(nombreDe(c.lanzadoPor));
     const yaLeido = (c) => {
       const ps = c.palabras || [];
       if (correLaSalida || loLanzaUnPrograma(c) || ps.some((p) => /\{\}/.test(p.texto))) return false;
-      // una consulta GraphQL que sólo lee, escrita entera, en una sustitución (T-892). Lanzada por la palabra de un bucle o
-      // de un `if` no: el lector anota como lanzador la primera palabra del tramo, y un programa en el medio (`do xargs gh
-      // api …`) le sumaría argumentos que nadie leyó
-      if (c.grupo === 'api') return !c.porOtroPrograma && !c.loLanzaOtro && consultaDeLectura(ps, c);
+      // una consulta GraphQL que sólo lee, escrita entera, en una sustitución (T-892), o lanzada por la palabra de un
+      // bucle o de un `if` sin nada en el medio (T-922: el lector dice el lanzador inmediato; con un programa en el
+      // medio, como xargs detrás del `do`, no es una palabra de la terminal, y le sumaría argumentos que nadie leyó)
+      if (c.grupo === 'api') {
+        const solo = !c.porOtroPrograma && !c.loLanzaOtro;
+        const porLaTerminal = PALABRAS_DE_LA_TERMINAL.has(nombreDe(c.lanzadoPor)) && PALABRAS_DE_LA_TERMINAL.has(nombreDe(c.lanzadorInmediato));
+        return (solo || porLaTerminal) && consultaDeLectura(ps, c);
+      }
       if (c.grupo !== 'pr') return false;
       return !!(ps[1] && ps[1].literal) && VERBOS_QUE_LEEN.has(c.verbo || c.verboTrasOpciones);
     };
@@ -305,10 +343,55 @@ function leer(comando) {
       return c.grupo === null && !(c.ilegible || []).length && !c.enSustitucion && !c.porOtroPrograma && !c.loLanzaOtro
         && ps.every((p) => p.literal && SOLO_AYUDA.has(p.texto));
     };
-    const nombra = gh.comandosGh(cmd, 0, {}).some((c) => !yaLeido(c) && !soloAyuda(c) && (c.grupo === null || c.enSustitucion || (c.porOtroPrograma && !SOLO_NOMBRA.has(nombreDe(c.lanzadoPor)))));
+    // un pedido a la API con la ruta armada por la terminal que puede escribir (con método, campos, --input u otra palabra armada,
+    // o una ruta que se parte) tampoco se leyó: la ruta puede ser la del merge (revisión de Fable de T-922)
+    const apiConRutaArmada = (c) => {
+      if (c.grupo !== 'api') return false;
+      const ps = c.palabras || [];
+      const { valores, sueltas, metodo } = partesDeApi(ps);
+      const ruta = sueltas[0];
+      if (!ruta || ruta.literal) return false;
+      return ruta.unaSola !== true || valores.length > 0 || (metodo !== null && !/^get$/i.test(metodo))
+        || ps.some((p) => /^--input/.test(String(p.texto))) || ps.slice(1).some((p) => !p.literal && p !== ruta);
+    };
+    // si la salida corre en otro programa, cualquier pedido a la API o de pedidos cuenta, también el suelto (el de una
+    // sustitución de proceso)
+    // una consulta GraphQL que no se lee como de lectura y trae algo armado, o no muestra su consulta: otra palabra puede
+    // ser la consulta (`-fquery=mutation…` en una variable); cuenta también la suelta (última mirada de Fable de T-922)
+    const graphqlNoLeida = (c) => {
+      if (c.grupo !== 'api') return false;
+      const ps = c.palabras || [];
+      const { valores, sueltas } = partesDeApi(ps);
+      if (!sueltas[0] || !sueltas[0].literal || !/^\/?graphql$/i.test(sueltas[0].texto) || consultaDeLectura(ps, c)) return false;
+      return ps.slice(1).some((p) => !p.literal) || !valores.some((v) => v.literal && /^query=/.test(String(v.texto)));
+    };
+    const nombra = gh.comandosGh(cmd, 0, {}).some((c) => !yaLeido(c) && !soloAyuda(c) && (c.grupo === null || c.enSustitucion || apiConRutaArmada(c) || graphqlNoLeida(c)
+      || (correLaSalida && (c.grupo === 'api' || c.grupo === 'pr')) || (c.porOtroPrograma && !SOLO_NOMBRA.has(nombreDe(c.lanzadoPor)))));
     if (nombra) out.push({ ilegible: 'el comando nombra un merge que este freno no lee entero: escribilo en su forma exacta, solo' });
   }
   return out;
+}
+
+// Los programas que sólo leen lo que les llega por una tubería: no corren nada de ese texto
+const LECTORES_DE_SALIDA = new Set(['jq', 'grep', 'egrep', 'fgrep', 'rg', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'cat', 'column']);
+/** ¿Alguna tubería del comando (`|` o `|&`) manda la salida a algo que no es un lector de la lista, escrito tal cual? */
+function salidaAOtroPrograma(cmd, hondo = 0) {
+  if (hondo > 8) return true;
+  // la salida corrida sin tubería a la vista: una sustitución de proceso (`> >(bash)`, `bash <(…)`), `eval`, `source`,
+  // `sh -c` (revisión de Fable de T-922). Mirado en el texto entero: de más, nunca de menos
+  if (/[<>]\(|(?:^|[\s;&|(`])(?:eval|source|\.)\s|\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-\w*c\b/.test(cmd)) return true;
+  const f = require('./command-tokens.js').fichas(cmd);
+  // una sustitución entre comillas (`x="$(gh … | bash)"`) queda adentro de una palabra: se mira su texto también
+  if (f.some((x) => x.op === undefined && x.expande && /\$\(|`/.test(x.texto) && salidaAOtroPrograma(x.texto, hondo + 1))) return true;
+  for (let k = 0; k < f.length; k += 1) {
+    if (f[k].op !== '|') continue;
+    let j = k + 1;
+    if (f[j] && f[j].op === '&') j += 1;
+    const sig = f[j];
+    if (!sig || sig.op !== undefined || !sig.esBandera || sig.expande || sig.escapada) return true;
+    if (!LECTORES_DE_SALIDA.has(nombreDe(sig.texto))) return true;
+  }
+  return false;
 }
 
 /** ¿El comando trae sus pedidos enteros a la vista? (la ventana de permiso no firma lo escondido) */

@@ -3,11 +3,10 @@
  * large-output.test.js — el contrato de `pipeline.js advisors` y `smart-reloop`:
  * **emiten su JSON por stdout Y salen 0**, sin texto de uso pegado abajo.
  *
- * 🔴 POR QUÉ EXISTE: para no truncar salidas grandes se emite con
- * `process.stdout.write(texto, () => process.exit(code))` en vez de `process.exit()`. El callback de `write` es
- * ASÍNCRONO: si `salidaGrande` retorna en el acto, el despachador sigue de largo, no
- * matchea ningún otro comando y cae al texto de uso con `exit(1)` — que le gana la
- * carrera al callback. Resultado: JSON correcto, uso pegado abajo, salida 1.
+ * 🔴 POR QUÉ EXISTE: para no truncar salidas grandes se emite con `salidaGrande` (pipeline-shared.js) en vez de
+ * `process.exit()`: escribe, deja `process.exitCode` y el proceso termina solo cuando vació la salida. El comando
+ * tiene que hacer `return` en el acto: si sigue de largo, puede pegar otra salida debajo del JSON o cambiar el código
+ * con un `exit(1)` posterior. Resultado: JSON correcto, uso pegado abajo, salida 1.
  *
  * Pasa inadvertido porque el orquestador parsea stdout e ignora el
  * código de salida. Lo delata `smart-reloop-blindness.test.js`. Este archivo

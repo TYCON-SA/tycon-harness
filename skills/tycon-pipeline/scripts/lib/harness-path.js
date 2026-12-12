@@ -27,9 +27,9 @@
  * Una variable que apunta a algo que NO es un clon (sin `scripts/`) no vale, y se dice: no se degrada
  * en silencio a «sin arnés».
  *
- * `soloEnlace()` ignora la variable a propósito: es para `guides-heal.js`, que repara el clon del
- * arnés bajo el HOME de la sesión — bajo el banco la variable apunta al repo REAL, y un merge
- * automático contra ése desde un caso sería un efecto colateral (conserva `TYCON_GUIDES_HEAL_REPO`).
+ * `soloEnlace()` ignora la variable a propósito: busca el arnés instalado bajo el HOME de la sesión,
+ * no el que nombra la variable (bajo el banco, la variable apunta al repo REAL). Lo usa el lector de
+ * los interruptores apagados cuando no encuentra la lista en su propio árbol.
  *
  * Para shell (los scripts `.sh` y los fragmentos bash de los pasos) el mismo orden se escribe así:
  *   ${TYCON_GUIDES_DIR:-$HOME/<el lugar>}   (el lugar, relativo a la carpeta de la persona)
@@ -152,7 +152,7 @@ function resolver(opts = {}) {
 function rutaArnes(opts) { return resolver(Object.assign({}, opts, { modo: 'comando' })).dir; }
 /** Modo hook: nunca tira. */
 function rutaArnesHook(opts) { return resolver(Object.assign({}, opts, { modo: 'hook' })); }
-/** Sólo el enlace bajo el HOME, nunca la variable (guides-heal). */
+/** Sólo el enlace bajo el HOME, nunca la variable. */
 function soloEnlace(opts = {}) {
   const n = byName(opts.home);
   if (n.dir) return { dir: n.dir, fuente: 'enlace' };

@@ -430,7 +430,7 @@ test('T28 Candidatos_HumoQueNoNombraElSubcomando_NoCubre @story-8.167 @ac-22 —
   assert.match(j.cubiertos[0].como, /cubre el archivo, sin subcomando/);
 });
 
-test('T31 CompareWaiver_EnElCatalogo_SinPerfilFirmaElDueno @story-8.167 @ac-24 — nivel 1, con su forma; sin el perfil, la coordinadora no firma', () => {
+test('T31 CompareWaiver_EnElCatalogo_LaCoordinadoraPorDefecto @story-8.167 @ac-24 @T-949 — nivel 1, con su forma; sin nombrarla en el perfil la firma la coordinadora, y owner_only la vuelve al dueño', () => {
   const sig = require(path.join(RAIZ, 'scripts', 'lib', 'signatures.js'));
   const s = sig.SIGNATURES.find((x) => x.id === 'compare-waiver');
   assert.ok(s, 'compare-waiver está en el catálogo');
@@ -441,9 +441,13 @@ test('T31 CompareWaiver_EnElCatalogo_SinPerfilFirmaElDueno @story-8.167 @ac-24 �
   const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
   assert.deepStrictEqual(ow.firmasDelComando('node /h/skills/tycon-pipeline/scripts/marker.js compare-waiver --story s.md --command cli.js --reason x'), ['compare-waiver']);
   const ds = require(path.join(RAIZ, 'scripts', 'lib', 'delegated-signing.js'));
-  const sinPerfil = ds.delegaSinVentana({ firma: 'compare-waiver', sesion: 'coord', destino: 'otra', estado: tmp('cpg-ds-'), perfil: () => ({ delegated_signing: ['critical-waiver'], delegated_machines: [] }) });
-  assert.strictEqual(sinPerfil.ok, false);
-  assert.match(sinPerfil.motivo, /no delega «compare-waiver»/);
+  // T-949: sin nombrarla, la delegación sigue a sus otras llaves (acá, la máquina); con owner_only, es del dueño
+  const sinNombrarla = ds.delegaSinVentana({ firma: 'compare-waiver', sesion: 'coord', destino: 'otra', estado: tmp('cpg-ds-'), perfil: () => ({ delegated_signing: ['critical-waiver'], delegated_machines: [] }), huella: () => ({ huella: 'x' }) });
+  assert.strictEqual(sinNombrarla.ok, false);
+  assert.doesNotMatch(sinNombrarla.motivo || '', /no delega/);
+  const reservada = ds.delegaSinVentana({ firma: 'compare-waiver', sesion: 'coord', destino: 'otra', estado: tmp('cpg-ds-'), perfil: () => ({ owner_only: ['compare-waiver'], delegated_machines: [] }) });
+  assert.strictEqual(reservada.ok, false);
+  assert.match(reservada.motivo, /approvals\.owner_only/);
   const conPerfil = ds.delegaSinVentana({ firma: 'compare-waiver', sesion: 'coord', destino: 'otra', estado: tmp('cpg-ds-'), perfil: () => ({ delegated_signing: ['compare-waiver'], delegated_machines: [] }), huella: () => ({ huella: 'm1' }) });
   assert.doesNotMatch(conPerfil.motivo || '', /no delega/, 'con el renglón del perfil, la delegación sigue a sus otras llaves');
 });
