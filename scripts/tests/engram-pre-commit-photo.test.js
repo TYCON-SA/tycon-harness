@@ -23,8 +23,9 @@ const ARCHIVOS = 120;
 const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'engram-photo-')));
 test.after(() => fs.rmSync(BASE, { recursive: true, force: true }));
 
+// sin la configuración de git de quien la corre: con la firma de commits prendida, el commit de prueba fallaría
 const GIT_ENV = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/.test(k))),
-  GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
+  GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
 function git(cwd, ...args) {
   const r = spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-c', 'core.hooksPath=/dev/null', '-c', 'core.quotePath=false', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
     { cwd, encoding: 'utf8', env: GIT_ENV });
