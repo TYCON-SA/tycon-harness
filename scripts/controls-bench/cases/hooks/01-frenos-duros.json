@@ -100,6 +100,54 @@
           }
         },
         {
+          "id": "fs-lector-block-bash-c-rm-home",
+          "type": "must-block",
+          "_por_que": "U1c (12/12): el freno de los borrados lee el comando con el lector común (lib/destructive-fs.js). Lo que corre adentro de bash -c es un comando: el de antes no lo veía (la comilla le tapaba el rm).",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "bash -c \"rm -rf ~\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "FS-C3"
+            ]
+          }
+        },
+        {
+          "id": "fs-lector-block-subshell-rm-punto",
+          "type": "must-block",
+          "_por_que": "U1c (12/12): el freno de los borrados lee el comando con el lector común (lib/destructive-fs.js). Un rm en una subshell corre igual: el de antes no lo veía (el paréntesis pegado al rm).",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "(rm -rf .)"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "FS-C4"
+            ]
+          }
+        },
+        {
+          "id": "fs-lector-pass-echo-que-nombra-rm-rf-punto",
+          "type": "must-not-block",
+          "_por_que": "U1c (12/12): el freno de los borrados lee el comando con el lector común (lib/destructive-fs.js). Lo que imprime un echo es texto, no corre: el de antes lo frenaba como FS-C4.",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "echo \"nunca uses rm -rf . en un guion\""
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
           "id": "pass-force-with-lease",
           "type": "must-not-block",
           "stdin": {
@@ -6758,6 +6806,26 @@
                 "path": "${SANDBOX_HOME}/.claude/safety-guard.log",
                 "re": "BLOCK rule=FS-C2"
               }
+            ]
+          }
+        },
+        {
+          "id": "sin-jq-fs-lector-block-bash-c-rm-home",
+          "type": "must-block",
+          "_por_que": "U1c (12/12): el freno de los borrados lee el comando con el lector común (lib/destructive-fs.js). Sin jq y con lo justo en el PATH (sin sed ni tr) el lector lee y el freno frena igual.",
+          "setup": [
+            "mkdir -p lab && for t in bash node cat date mkdir dirname grep; do ln -s \"$(command -v $t)\" lab/$t || exit 1; done"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "bash -c \"rm -rf ~\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "FS-C3"
             ]
           }
         },

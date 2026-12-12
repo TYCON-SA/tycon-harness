@@ -66,6 +66,8 @@ The installer detects the explicit `=0` and **removes the hook**:
 
 Each rule has a stable rule ID (quoted in the block message).
 
+FS-C1 to FS-C5 read the command with the common command reader (`scripts/lib/destructive-fs.js`): what is only text does not block (what an `echo` prints, a heredoc that goes to a file, a commit message), and what runs does, even through `bash -c`, a subshell, `eval` or with the program in a variable. If the reader cannot read a command that names `rm` or `chmod`, the guard blocks.
+
 | Rule ID | Pattern | Why |
 |---|---|---|
 | **FS-C1** | `sudo rm ...` | sudo rm cannot be undone + points to a misdiagnosed permission issue |

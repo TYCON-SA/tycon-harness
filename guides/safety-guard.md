@@ -66,6 +66,8 @@ El installer detecta el `=0` explícito y **remueve el hook**:
 
 Cada regla tiene un rule ID estable (citado en el mensaje de bloqueo).
 
+Las FS-C1 a FS-C5 leen el comando con el lector común de comandos (`scripts/lib/destructive-fs.js`): lo que sólo es texto no frena (lo que imprime un `echo`, un heredoc que va a un archivo, el mensaje de un commit), y lo que corre sí, aunque vaya por `bash -c`, una subshell, `eval` o con el programa en una variable. Si el lector no puede leer un comando que nombra `rm` o `chmod`, el freno frena.
+
 | Rule ID | Patrón | Por qué |
 |---|---|---|
 | **FS-C1** | `sudo rm ...` | sudo rm es irrecuperable + indica permission issue mal diagnosticado |

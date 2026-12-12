@@ -1462,16 +1462,40 @@ fi
 
 # --- Filesystem destructivo --------------------------------------------------
 
-# rm -rf de raíz / home / cwd / parent. Bloqueamos cualquier `rm -rf` con
-# targets críticos. Detección con regex tolerante a espacios y flags mezclados.
-if [[ "$CMD" =~ (^|[[:space:]])sudo[[:space:]]+rm[[:space:]] ]]; then
+# FS-C1 a FS-C5 (sudo rm; rm sobre la raíz, la carpeta del usuario, la actual o la de arriba; chmod 777) las lee el lector
+# común de comandos: lib/destructive-fs.js sobre lib/shell-parse.js. Así no frena lo que sólo es texto (el mensaje de un
+# commit que dice «rm -rf .», un heredoc a un archivo, un echo) y ve lo que sí corre (`bash -c "rm -rf ~"`, `(rm -rf .)`,
+# `rm -rf "$HOME"`, `rm -v -rf /`, el programa en una variable). Lo que decide cada regla no cambió (U1c, 12/12).
+# Sólo va al lector un comando que nombra `rm` o `chmod` como palabra, o que trae una palabra `$'…'` (que puede armar el
+# nombre). Lo que el lector no pudo leer frena: el `rm -rf /` es justo lo que no se deja pasar sin mirar.
+_fs_reglas=""
+if [[ "$_esc_cmd" =~ (^|[^A-Za-z0-9_-])(rm|chmod)([^A-Za-z0-9_-]|$) || "$CMD" == *"\$'"* ]]; then
+  _fs_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/destructive-fs.js" || _fs_lib=""
+  _fs_out=""; _fs_ok=0
+  if [[ -n "$_fs_lib" && -f "$_fs_lib" ]] && command -v "$HNODE" >/dev/null 2>&1; then
+    if _fs_out="$(printf '%s' "$CMD" | "$HNODE" "$_fs_lib" --command-stdin --cwd "${CWD:-$PWD}" 2>/dev/null)"; then _fs_ok=1; fi
+  fi
+  if [[ "$_fs_ok" != "1" || "$_fs_out" != *"leido=1"* ]]; then
+    block "FS-C2" \
+      "No pude leer este comando: el lector de los borrados (lib/destructive-fs.js) no está o se cayó. Un rm puede ir sobre la raíz, la carpeta del usuario o la actual." \
+      "Revisá el intérprete del arnés (el comando del arnés que muestra su versión dice si está bien instalado). Lo que no se leyó no pasa."
+  fi
+  # con lo que trae bash: en una máquina sin sed ni tr (el banco lo prueba sin jq, con lo justo en el PATH) una tubería
+  # daría vacío, y vacío es «no pega ninguna regla»
+  _fs_reglas=" "
+  while IFS= read -r _fs_l; do
+    [[ "$_fs_l" == regla=* ]] && _fs_reglas+="${_fs_l#regla=} "
+  done < <(printf '%s\n' "$_fs_out")
+fi
+
+if [[ "$_fs_reglas" == *" FS-C1 "* ]]; then
   block "FS-C1" \
     "sudo rm es irrecuperable y suele indicar workaround a un permission issue real." \
     "Diagnosticá el permiso o pediendo elevación puntual, no borres con sudo."
 fi
 
 # `rm -rf /` o variantes con paths críticos absolutos
-if [[ "$CMD" =~ (^|[[:space:]])rm[[:space:]]+(-[rRfF]+[[:space:]]+|-[-rfRF]*[[:space:]]+)*/([[:space:]]|$|\*) ]]; then
+if [[ "$_fs_reglas" == *" FS-C2 "* ]]; then
   block "FS-C2" \
     "rm -rf sobre raíz '/'. Irreversible y catastrófico." \
     "Si querés borrar algo, especificá el path completo (ej: /tmp/foo, ~/Downloads/bar)."
@@ -1483,11 +1507,8 @@ if ps_match "${_PS_DEL}"'(/|\\|[a-z]:[\\/]?|\$env:SystemDrive[\\/]?|\$\{env:Syst
     "Si querés borrar algo, especificá la ruta completa (ej: C:\\Users\\vos\\proyecto\\bin)."
 fi
 
-# `rm -rf ~` / `rm -rf $HOME` (raíz del home).
-# El target debe ser EXACTAMENTE `~` / `~/` / `$HOME` / `$HOME/` (la raíz del home, nada después):
-# `/?([[:space:]]|$)` exige que tras `~`/`$HOME` venga fin-de-token, no un path. Sin esto, un
-# `rm -f ~/.cache/foo` (archivo puntual bajo $HOME) daría falso positivo.
-if [[ "$CMD" =~ (^|[[:space:]])rm[[:space:]]+(-[rRfF]+[[:space:]]+)*(\~|\$HOME)/?([[:space:]]|$) ]]; then
+# `rm -rf ~` / `rm -rf $HOME` (la raíz del home, nada después: `rm -f ~/.cache/foo` pasa).
+if [[ "$_fs_reglas" == *" FS-C3 "* ]]; then
   block "FS-C3" \
     "rm -rf sobre \$HOME. Te borra todo el laburo, ssh keys, .zshrc, etc." \
     "Si querés limpiar algo específico bajo \$HOME, nombralo (ej: ~/.cache/foo)."
@@ -1500,7 +1521,7 @@ if ps_match "${_PS_DEL}"'(~|\$home|\$env:userprofile|\$env:home|\$\{env:userprof
 fi
 
 # `rm -rf .` o `rm -rf ./` o `rm -rf ..` (cwd o parent wipe)
-if [[ "$CMD" =~ (^|[[:space:]])rm[[:space:]]+(-[rRfF]+[[:space:]]+)*(\.|\.\/|\.\.|\.\.\/)([[:space:]]|$) ]]; then
+if [[ "$_fs_reglas" == *" FS-C4 "* ]]; then
   block "FS-C4" \
     "rm -rf sobre . o .. Borra el cwd completo (típicamente un repo entero)." \
     "Especificá qué borrar (ej: rm -rf node_modules, rm -rf bin obj)."
@@ -1513,7 +1534,7 @@ if ps_match "${_PS_DEL}"'(\.|\.\.)[\\/]?'"${_PS_END}"; then
 fi
 
 # `chmod -R 777` o `chmod 777 /`
-if [[ "$CMD" =~ chmod[[:space:]]+(-R[[:space:]]+)?777([[:space:]]+/|[[:space:]]+\~|[[:space:]]+\$HOME)?([[:space:]]|$) ]]; then
+if [[ "$_fs_reglas" == *" FS-C5 "* ]]; then
   block "FS-C5" \
     "chmod 777 abre todos los permisos. Es señal de workaround a un permission issue mal diagnosticado." \
     "Diagnosticá quién falla con permisos y dale solo lo necesario (chmod u+x, chown deva, etc.)."
