@@ -12,7 +12,8 @@
 // USA. Parte cada archivo en sus piezas de primer nivel (funciones, constantes, el bloque que exporta), toma como usadas
 // las que nombran el freno, la puerta, el índice o las otras copias (y lo que esas piezas nombran adentro del archivo), y
 // compara pieza por pieza sin los comentarios. Una diferencia en lo que el freno no usa se dice y no frena; una en lo que
-// usa frena hasta que alguien decide, y dice qué difiere. La decisión queda en sources.json (`reviewed`: el blob de la
+// usa frena hasta que alguien decide, y dice qué difiere; también algo que el freno nombra y sólo exporta la compartida,
+// porque la copia no lo tiene. La decisión queda en sources.json (`reviewed`: el blob de la
 // compartida cuando se decidió), así que no vuelve a frenar hasta que la compartida cambie otra vez.
 // Es una lectura de texto, no un intérprete: ante la duda, una pieza se toma por usada (avisa de más, nunca de menos).
 //
@@ -103,7 +104,8 @@ const exportedNames = (code) => {
   const body = /\{([\s\S]*)\}/.exec(code);
   const map = new Map();
   if (!body) return map;
-  for (const part of body[1].split(',')) {
+  // un comentario al final de un renglón se comería el nombre que lo sigue
+  for (const part of body[1].replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').split(',')) {
     const m = /^\s*([\w$]+)\s*(?::\s*([\s\S]+?))?\s*$/.exec(part);
     if (m) map.set(m[1], (m[2] || m[1]).trim());
   }
@@ -134,23 +136,41 @@ function compare(copyText, sourceText, outside) {
   const byKeyS = new Map(s.map((p) => [p.key, p]));
   const byKeyC = new Map(c.map((p) => [p.key, p]));
   const inUse = []; const notInUse = [];
+  // lo que exporta cada una, juntando todos sus bloques que exportan, aunque una de las dos no tenga ninguno
+  const exportsOf = (list) => {
+    const map = new Map();
+    for (const p of list) if (p.kind === 'exports') for (const [k, v] of exportedNames(p.code)) map.set(k, v);
+    return map;
+  };
+  const ec = exportsOf(c); const es = exportsOf(s);
+  // un bloque que exporta sin llaves (`module.exports = algo;`) no dice nombres: si difiere, se toma por usado
+  for (const p of c) if (p.kind === 'exports' && !exportedNames(p.code).size && byKeyS.get(p.key)?.code !== p.code) inUse.push(`${p.key} (${byKeyS.has(p.key) ? 'cambió' : 'ya no está en la compartida'})`);
+  for (const q of s) if (q.kind === 'exports' && !exportedNames(q.code).size && !byKeyC.has(q.key)) inUse.push(`${q.key} (sólo en la compartida)`);
+  for (const [name, value] of ec) {
+    if (es.get(name) === value) continue;
+    (usedFromOutside(outside, name) ? inUse : notInUse).push(`${name} (${es.has(name) ? 'se exporta distinto' : 'la compartida ya no lo exporta'})`);
+  }
+  // Lo que sólo exporta la compartida y el freno nombra es lo más grave: instalado, el freno lo llamaría en la copia, no
+  // existe, y lo que dependía de eso se apaga sin decir nada.
+  const missing = new Set();
+  for (const name of es.keys()) {
+    if (ec.has(name)) continue;
+    if (usedFromOutside(outside, name)) { missing.add(name); inUse.push(`${name} (sólo lo exporta la compartida, y el freno lo usa: la copia no lo tiene)`); }
+    else notInUse.push(`${name} (sólo lo exporta la compartida)`);
+  }
   for (const p of c) {
-    if (p.kind === 'exports') {
-      const q = byKeyS.get(p.key);
-      const ec = exportedNames(p.code); const es = q ? exportedNames(q.code) : new Map();
-      for (const [name, value] of ec) {
-        if (es.get(name) === value) continue;
-        (usedFromOutside(outside, name) ? inUse : notInUse).push(`${name} (${es.has(name) ? 'se exporta distinto' : 'la compartida ya no lo exporta'})`);
-      }
-      for (const name of es.keys()) if (!ec.has(name)) notInUse.push(`${name} (sólo lo exporta la compartida)`);
-      continue;
-    }
+    if (p.kind === 'exports') continue;
     const q = byKeyS.get(p.key);
     const where = used.has(p.key) ? inUse : notInUse;
     if (!q) where.push(`${p.key} (ya no está en la compartida)`);
     else if (q.code !== p.code) where.push(`${p.key} (cambió)`);
   }
-  for (const q of s) if (!byKeyC.has(q.key)) notInUse.push(`${q.key} (sólo en la compartida)`);
+  for (const q of s) {
+    if (byKeyC.has(q.key) || q.kind === 'exports') continue;
+    // `exports.nombre = …` es una pieza suelta: si el freno la nombra, la copia no la tiene (lo de module.exports ya se dijo)
+    const usedHere = q.kind === 'decl' && q.names.some((n) => !missing.has(n) && /^(?:module\.)?exports\./.test(q.code) && usedFromOutside(outside, n));
+    (usedHere ? inUse : notInUse).push(usedHere ? `${q.key} (sólo en la compartida, y el freno lo usa: la copia no lo tiene)` : `${q.key} (sólo en la compartida)`);
+  }
   return { inUse, notInUse };
 }
 

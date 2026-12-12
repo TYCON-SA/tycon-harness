@@ -36,6 +36,8 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
+// las preguntas de ruta, repo y copia (la misma ruta, adentro de una raíz, la carpeta con `.git` más cercana)
+const R = require('./path-resolver.js');
 
 const RAMA = 'main';
 const RAMA_DE_TRABAJO = 'dev';
@@ -62,12 +64,7 @@ const primeraLinea = (e) => String((e && (e.stderr || e.message)) || e).split('\
 // como git: una carpeta que es un enlace y pasa a apuntar a otro repo también vuelve a preguntar
 const RECORDADAS = new Map();
 function gitMasCercano(d) {
-  let real = d;
-  try { real = fs.realpathSync(d); } catch (_) { /* se mira la ruta escrita */ }
-  for (let x = real; ; x = path.dirname(x)) {
-    if (fs.existsSync(path.join(x, '.git'))) return x;
-    if (path.dirname(x) === x) return null;
-  }
+  return R.nearestGitFolder(d);
 }
 
 /**
@@ -221,10 +218,8 @@ function rutaResuelta(f) {
     }
   }
 }
-const relDe = (repo, abs) => {
-  const rel = path.relative(repo, abs).replace(/\\/g, '/');
-  return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : null;
-};
+// la ruta de `abs` desde la raíz `repo`, con `/`; null si está afuera o es la raíz misma
+const relDe = (repo, abs) => R.relativeInside(repo, abs) || null;
 
 /**
  * ¿El repo conoció esta ruta? Está en el índice, o un commit de alguna rama la tocó. Una ruta que ya no está en el disco es
@@ -912,7 +907,7 @@ function temporalesDelSistema() {
   const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return null; } };
   return [...new Set([real(require('os').tmpdir()), real('/tmp'), real('/private/tmp'), real('/private/var/folders')].filter(Boolean))];
 }
-const dentroDe = (dir, p) => p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
+const dentroDe = (dir, p) => R.isInside(p, dir);
 
 /**
  * El juez de los laboratorios del camino corto: `(raiz) → bool`, si un repo es un laboratorio que no suma al tope. Lo es
@@ -930,7 +925,7 @@ function juezDeLaboratorios(adhoc, { temporales = null } = {}) {
   const juzgados = new Map();
   return (raiz) => {
     const r = real(raiz);
-    if (!r || r === carril || !tmps.some((t) => dentroDe(t, r))) return false;
+    if (!r || R.samePath(r, carril) || !tmps.some((t) => dentroDe(t, r))) return false;
     if (!juzgados.has(r)) {
       let lab = false;
       try { lab = fs.statSync(path.join(r, '.git')).isDirectory() && git(r, ['remote']).trim() === ''; } catch (_) { lab = false; }
@@ -955,7 +950,7 @@ function cuentaDelCarril(adhoc, { repos = [], sinSeguir = false, medida, tempora
       const abs = path.join(repo, rel);
       if (isImplPath(rel) && isCodeFile(rel) && !anotadas.has(rutaReal(abs))) {
         // Mac y Windows tampoco distinguen mayúsculas: es el mismo archivo con otra grafía
-        const clave = process.platform === 'linux' ? abs.normalize('NFC') : abs.normalize('NFC').toLowerCase();
+        const clave = R.pathKey(abs);
         if (!archivos.has(clave)) archivos.set(clave, abs);
       }
     }
@@ -1152,10 +1147,9 @@ function choquesEnTexto(choques) {
   return (choques || []).map((c) => `${path.join(c.repo, c.f)}${Array.isArray(c.renglones) && c.renglones.length ? ` (renglones ${c.renglones.map(tramo).join(', ')})` : ''}`).join('; ');
 }
 
-/** ¿Dos raíces son el mismo repo? Por su ruta real. */
+/** ¿Dos raíces son la misma copia? Por su ruta real (el nombre viene de antes: un worktree es otra copia del repo). */
 function mismoRepo(a, b) {
-  const r = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
-  return r(a) === r(b);
+  return R.sameFile(a, b);
 }
 
 /**

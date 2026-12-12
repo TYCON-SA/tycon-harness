@@ -40,7 +40,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *                            relanza una sesión de fondo parada y la anota como abierta por la coordinadora, como open:
  *                            relanzada a mano no cuenta como suya. Desde la coordinadora va con el modo de permisos de
  *                            ella (con otro modo, Claude Code les retiene los mensajes); desde una terminal, con --mode o,
- *                            sin él, con el que tenía. Con el mismo modo, claude respawn <id>; con otro, claude --bg --resume
+ *                            sin él, con el que tenía. Con el mismo modo, claude respawn <id>; con otro, claude --bg --resume.
+ *                            Si vuelve con un cuadro abierto, sale 1 y dice que hace falta una sesión nueva y cómo (T-1001)
  *   owner-wait               lo lanza la coordinadora confirmada, de fondo: mira cada 2 s y termina, con una línea por
  *                            novedad, cuando otra sesión queda frenada en un permiso, cuando una frenada se cierra,
  *                            cuando Claude Code cierra una sesión de fondo, o cuando el permiso de una sesión de
@@ -728,6 +729,32 @@ function stateFiles(home, problems) {
 // herramienta pedida borra el permiso, y el de otra lo anota en `movedAt` (hooks/session-state.js, una vez por minuto).
 // El plazo pasa el tope de un comando de consola en primer plano (10 minutos): uno aprobado que todavía corre no sale.
 const QUIETA_MS = 11 * 60 * 1000;
+// Un cuadro abierto en una sesión de fondo (T-996): Claude Code la da `waiting` con un `waitingFor` que no es un permiso
+// («input needed» para AskUserQuestion, «dialog open», «goal proposal», «sandbox request»). De fondo nadie mira su
+// pestaña, y con los ganchos apagados el archivo de estado no lo anota: lo que dice Claude Code alcanza. Devuelve lo que
+// dice Claude Code, o null. Sin decir qué espera no es un cuadro: puede ser un permiso ya resuelto que Claude Code todavía
+// da esperando (lo mira la regla de los permisos). Una sesión con persona delante no entra: el cuadro es de ella.
+function dialogOf(s) {
+  if (!s || s.status !== 'waiting' || !/^(bg|background)$/.test(String(s.kind))) return null;
+  const w = String(s.waitingFor || '').trim();
+  return w && !/permission/i.test(w) ? label(w, 60) : null;
+}
+// Lo que guarda la ficha de fondo de Claude Code como cuadro pendiente (`needsOverlay`), en una línea, o null. Queda en
+// la ficha parada, y sesiones relanzadas volvieron con el cuadro (T-1001). No es una interfaz documentada: sólo se cuenta.
+function overlayOf(dir, jobId) {
+  if (!RELAUNCH_ID_RE.test(String(jobId || ''))) return null;
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(dir, 'jobs', String(jobId), 'state.json'), 'utf8'));
+    const o = j && typeof j.needsOverlay === 'string' ? shownMode(j.needsOverlay, 160) : '';
+    return o || null;
+  } catch { return null; }
+}
+const overlayText = (o) => (o ? `; Claude Code anota: «${o}»` : '');
+// Qué hacer con un cuadro de fondo que nadie puede contestar: relanzarla no lo cierra (Claude Code lo repone).
+const newSessionHint = (name, cwd, sid, home) => {
+  const charla = cwd && sid && SAFE_SID.test(String(sid)) ? path.join(claudeDir(home), 'projects', cwd.replace(/[^A-Za-z0-9-]/g, '-'), `${sid}.jsonl`) : null;
+  return `hace falta una sesión nueva: coordination.js stop --name ${name} y después coordination.js open --name <otro nombre> --cwd ${cwd ? pasteQuote(cwd) : '<su carpeta>'} -- <encargo>${charla ? `. Su conversación no pasa a la nueva: que el encargo le diga que lea dónde quedó en ${charla}` : ''}`;
+};
 function porUnAgente(s, p, now) {
   if (!p || s.status !== 'busy') return false;
   const pSince = Date.parse(p.since);
@@ -740,6 +767,11 @@ function stalledOf(s, f, now) {
   const waits = s.status === 'waiting';
   const known = typeof s.status === 'string' && s.status !== '';
   const agente = porUnAgente(s, p, now);
+  const cuadro = !p ? dialogOf(s) : null;
+  if (cuadro) {
+    const since = Number.isFinite(s.statusAt) ? s.statusAt : now;
+    return { tool: null, detail: null, since, key: `c:${since}`, confirmed: true, cuadro };
+  }
   if (!((waits && (/permission/i.test(String(s.waitingFor || '')) || p)) || (p && !known) || agente)) return null;
   const pSince = p ? Date.parse(p.since) : NaN;
   const since = Number.isFinite(pSince) ? pSince : (Number.isFinite(s.statusAt) ? s.statusAt : now);
@@ -970,7 +1002,8 @@ function modeMismatchLines(opts, sid, problems) {
 
 // La línea de una sesión trabada para la coordinadora, y la de una que cerró Claude Code. Con el modo de la coordinadora,
 // la que tiene retenido un mensaje de otra sesión lo dice así, no como un permiso.
-const stalledLine = (x, coordMode) => (retainedMessage(x, coordMode) ? `${x.session} ${retainedText(x, coordMode)}` : `${x.session} ${x.agente ? `espera un permiso desde las ${hhmm(x.since)} que pidió un agente suyo (la sesión figura ocupada y no se movió desde entonces)` : x.confirmed === false ? `tiene un permiso anotado desde las ${hhmm(x.since)}, sin confirmar que siga abierto` : `espera un permiso desde las ${hhmm(x.since)}`}: ${permissionText(x)}.${x.forma ? ` Lo pidió el chequeo de borrados de Claude Code: ${x.forma}.` : ''}${x.relay ? ` No te llegó como cuadro: ${x.relay}.` : ''} Para entrar: claude attach ${x.session}`);
+const cuadroLine = (x) => `${x.session} tiene un cuadro abierto en su pestaña desde las ${hhmm(x.since)} («${x.cuadro}»), y es de fondo: si nadie la mira, nadie lo ve${overlayText(x.overlay)}. Para contestarlo: claude attach ${x.session}. Si nadie puede contestarlo (por ejemplo, tras un cambio de cuenta), relaunch no lo cierra: ${x.hint || 'hace falta una sesión nueva'}`;
+const stalledLine = (x, coordMode) => (x.cuadro ? cuadroLine(x) : retainedMessage(x, coordMode) ? `${x.session} ${retainedText(x, coordMode)}` : `${x.session} ${x.agente ? `espera un permiso desde las ${hhmm(x.since)} que pidió un agente suyo (la sesión figura ocupada y no se movió desde entonces)` : x.confirmed === false ? `tiene un permiso anotado desde las ${hhmm(x.since)}, sin confirmar que siga abierto` : `espera un permiso desde las ${hhmm(x.since)}`}: ${permissionText(x)}.${x.forma ? ` Lo pidió el chequeo de borrados de Claude Code: ${x.forma}.` : ''}${x.relay ? ` No te llegó como cuadro: ${x.relay}.` : ''} Para entrar: claude attach ${x.session}`);
 
 // Por qué el permiso de la sesión no le llegó a la coordinadora como cuadro, o dejó de esperarlo: lo anota el gancho de
 // permisos (scripts/hooks/permission-relay.js) en `coordination/permission-relay/<sesión>.json`, con la hora en que llegó
@@ -1060,9 +1093,16 @@ function status(opts = {}) {
       let relay = null;
       try { relay = relayNoteOf(home, sid, st.since); } catch { relay = null; }
       if (relay) Object.defineProperty(row, 'relay', { value: relay });
-      // sin herramienta anotada, el modo con que corre (de su ficha de fondo): con otro que el de la coordinadora, lo que
-      // espera es un mensaje retenido de otra sesión (T-719). Como la clave, no sale en --json
-      if (!row.tool && /^(bg|background)$/.test(String(s.kind))) {
+      // un cuadro de fondo (T-996): lo que guarda su ficha y lo que hace falta para una sesión nueva, sólo para la línea
+      if (row.cuadro) {
+        Object.defineProperties(row, { overlay: { value: overlayOf(claudeDir(home), s.jobId) }, hint: { value: newSessionHint(nameOf(sid), s.cwd, sid, home) } });
+        // la pregunta que anotó el gancho sigue saliendo también como pregunta directa: la coordinadora sin confirmar no
+        // recibe el aviso de las trabadas de owner-wait, y la de las preguntas sí
+        const q = askingOf(s, files.get(String(sid)), now);
+        if (q) asking.push(Object.defineProperty({ session: nameOf(sid), sid, since: q.since }, 'key', { value: q.key }));
+      } else if (!row.tool && /^(bg|background)$/.test(String(s.kind))) {
+        // sin herramienta anotada, el modo con que corre (de su ficha de fondo): con otro que el de la coordinadora, lo que
+        // espera es un mensaje retenido de otra sesión (T-719). Como la clave, no sale en --json
         let j = null;
         try { j = jobInfo(claudeDir(home), s.jobId); } catch { j = null; }
         if (j && j.mode) Object.defineProperties(row, { mode: { value: j.mode }, jobId: { value: String(s.jobId) } });
@@ -1359,7 +1399,7 @@ function statusText(s) {
   // lo que espera revisión, de la foto del arranque, con su edad
   if (s.review) lines.push(`Lo que espera tu revisión: ${RL.lineaDeRevision(s.review.cuenta, { origen: ORIGIN[s.review.cuenta.tope.origin] || s.review.cuenta.tope.origin })} (foto ${edadDeFoto(s.review.edadMs)})`);
   else if (s.reviewCap) lines.push(`Lo que espera tu revisión: sin foto todavía (la deja el arranque de una sesión); tope ${s.reviewCap.value}`);
-  if (s.stalled && s.stalled.length) lines.push(`Trabadas: ${s.stalled.map((x) => `${x.session}: esperando un permiso${x.tool ? ` (${permissionText(x)})` : ''}, hace ${Math.max(0, Math.floor((s.now - x.since) / 60000))} min${x.relay ? `; no te llegó como cuadro: ${x.relay}` : ''}`).join(' · ')}`);
+  if (s.stalled && s.stalled.length) lines.push(`Trabadas: ${s.stalled.map((x) => (x.cuadro ? `${x.session}: con un cuadro abierto en su pestaña («${x.cuadro}»), hace ${Math.max(0, Math.floor((s.now - x.since) / 60000))} min` : `${x.session}: esperando un permiso${x.tool ? ` (${permissionText(x)})` : ''}, hace ${Math.max(0, Math.floor((s.now - x.since) / 60000))} min${x.relay ? `; no te llegó como cuadro: ${x.relay}` : ''}`)).join(' · ')}`);
   lines.push(`Esperando: ${s.waiting.length}`);
   for (const w of s.waiting) lines.push(`  · ${w.session} — ${w.why}`);
   for (const l of s.overlaps || []) lines.push(l);
@@ -2031,7 +2071,7 @@ function ownerWaitOnce(opts = {}) {
     const prev = a.waits[x.sid];
     if (prev && !(String(prev.key).startsWith('p:') && String(x.key).startsWith('p:') && prev.key !== x.key)) continue;
     lines.push(stalledLine(x, x.mode ? coordMode() : null));
-    a.waits[x.sid] = { since: x.since, session: x.session, key: x.key };
+    a.waits[x.sid] = { since: x.since, session: x.session, key: x.key, ...(x.cuadro ? { cuadro: true } : {}) };
   }
   for (const [sid, prev] of Object.entries(a.waits)) {
     if (now.has(sid)) continue;
@@ -2039,10 +2079,10 @@ function ownerWaitOnce(opts = {}) {
     if (unread.length) continue;
     const live = sessions.get(sid);
     if (live && live.alive) {
-      const siguio = `${prev.session} siguió: el permiso ya no está abierto`;
+      const siguio = `${prev.session} siguió: ${prev.cuadro ? 'el cuadro' : 'el permiso'} ya no está abierto`;
       lines.push(siguio);
       quiet.add(siguio);
-    } else lines.push(`${prev.session} se cerró con un permiso abierto`);
+    } else lines.push(`${prev.session} se cerró con ${prev.cuadro ? 'un cuadro' : 'un permiso'} abierto`);
     delete a.waits[sid];
   }
   const otherRetired = retiredNotCoordinated(home, s.retired.filter((y) => y.sid !== me));
@@ -2266,7 +2306,7 @@ function ownerWaitLines(opts, sid, s) {
   for (const x of pending) {
     if (others.has(String(x.sid))) continue;
     out.push(`Coordinación: ${stalledLine(x, x.mode ? coordMode() : null)}`);
-    a.waits[x.sid] = { since: x.since, session: x.session, key: x.key };
+    a.waits[x.sid] = { since: x.since, session: x.session, key: x.key, ...(x.cuadro ? { cuadro: true } : {}) };
     said = true;
   }
   const mine = s.retired.filter((y) => y.sid !== sid && !a.retired[`${y.short}@${y.at}`]);
@@ -5411,6 +5451,9 @@ function stop(opts = {}) {
  */
 // cuánto espera `relaunch` el candado de los puestos, si otra sesión está tomando uno en ese momento
 const SLOT_CLAIM_WAIT_MS = 10000;
+// cuánto mira `relaunch` cómo vuelve una sesión cuya ficha guardaba un cuadro pendiente (T-1001): puede volver con él, y
+// figurar quieta un momento antes de mostrarlo
+const DIALOG_SETTLE_MS = 10000;
 function relaunch(opts = {}) {
   const home = opts.home || require('os').homedir();
   const env = opts.env || process.env;
@@ -5449,6 +5492,8 @@ function relaunch(opts = {}) {
   // otra ya lo tomó, no se la relanza ahí. Sin su carpeta en la ficha, se lo toma cuando aparece viva.
   const puesto = slotFor({ home, env, arnes: opts.arnes, id });
   if (puesto.error) return no(`${puesto.error}: ${nada}`);
+  // el cuadro que su ficha guarda pendiente (T-1001), antes de lanzarla: puede volver con él
+  const pendiente = overlayOf(claudeDir(home), id);
   // la hora antes de lanzar, como en `open`: la sesión nueva arranca después, dentro de la ventana de su anotación
   const now = Date.now();
   const failed = plan.resume ? resumeWithMode(opts, plan, nada) : job.run('respawn');
@@ -5470,6 +5515,19 @@ function relaunch(opts = {}) {
   if (!found && unsure) return { ok: false, message: oneLine(`El lanzador no volvió a tiempo y no la vi viva: no sé si la relanzó (${id}). Mirá con /wip; no la anoté como abierta por la coordinadora.${puesto.claimed ? ` El puesto queda tomado a su nombre, por si abrió: si no, soltalo con node ${pasteQuote(path.join(__dirname, 'work-slots.js'))} release ${pasteQuote(puesto.slot)}.` : ''}`) };
   if (!found) return { ok: true, message: oneLine(`Relancé ${id}, pero no la vi viva en ${Math.round(waitMs / 1000)} s: no la anoté como abierta por la coordinadora. Mirá con /wip; sus firmas de rutina van a la lista del dueño.${puesto.said}`) };
   const [sid, x] = found;
+  // ¿volvió con un cuadro abierto? Lo que dice Claude Code de la sesión manda; con un cuadro pendiente en su ficha se
+  // mira un rato, hasta que trabaje o muestre el cuadro. Sin cuadro pendiente, sólo cómo apareció
+  let cuadro = dialogOf(x);
+  const settleMs = Number.isFinite(opts.dialogWaitMs) ? opts.dialogWaitMs : DIALOG_SETTLE_MS;
+  for (const until = Date.now() + (pendiente ? settleMs : 0); !cuadro && Date.now() < until;) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+    const r = read();
+    const y = r.m.get(sid);
+    // un archivo que no se lee justo mientras Claude Code lo reescribe no es una sesión muerta: se vuelve a mirar
+    if (!y && r.unreadable.length) continue;
+    if (!y || !y.alive || y.status === 'busy' || y.status === 'shell') break;
+    cuadro = dialogOf(y);
+  }
   if (puesto.unknown && x.cwd) Object.assign(puesto, slotFor({ home, env, arnes: opts.arnes, id, cwd: x.cwd, name: x.name, sessionId: sid, late: true }));
   // el nombre como lo lista /wip, que es con lo que se reconoce en el registro
   const name = x.name;
@@ -5483,6 +5541,14 @@ function relaunch(opts = {}) {
   // retomada, su id de fondo es otro: el que vale para pararla de nuevo es el nuevo
   const ids = x.jobId && x.jobId !== id ? `${x.jobId}, antes ${id}` : id;
   const enPuesto = puesto.said || '';
+  if (cuadro) {
+    // la carpeta y la conversación de su ficha: las de antes de relanzarla, donde está su historia
+    const ficha = jobInfo(claudeDir(home), id);
+    const cwd = (!ficha.problem && ficha.cwd) || x.cwd;
+    const charla = (!ficha.problem && ficha.sessionId) || sid;
+    const anotada = noted ? ` No la anoté como abierta por la coordinadora (${noted.message}).` : '';
+    return { ok: false, cuadro, message: oneLine(`Relancé «${name}» (${ids})${plan.said}, pero volvió con un cuadro abierto en su pestaña («${cuadro}»): relanzarla no lo cierra, y de fondo nadie lo ve${overlayText(pendiente)}. Si alguien puede contestarlo: claude attach ${name}. Si nadie puede (por ejemplo, tras un cambio de cuenta), ${newSessionHint(name, cwd, charla, home)}.${anotada}${enPuesto}`) };
+  }
   if (noted) return { ok: true, message: oneLine(`Relancé «${name}» (${ids})${plan.said}, pero ${noted.message}: no la anoté como abierta por la coordinadora, y sus firmas de rutina van a la lista del dueño.${enPuesto}`) };
   return { ok: true, message: oneLine(`relancé «${name}» (${ids})${plan.said}; queda como abierta por la coordinadora${enPuesto ? `.${enPuesto}` : ''}`) };
 }
