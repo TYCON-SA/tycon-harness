@@ -112,7 +112,8 @@ test('T3 SuiteTerminaConUnHijoVivo_SeNombraYNoEsperaElTope — la salida retenid
     try { c.p.kill('SIGKILL'); } catch { /* ya murió */ }
     fs.rmSync(j.root, { recursive: true, force: true });
   });
-  const termino = await esperar(() => c.p.exitCode !== null, 20000);
+  // lejos del tope de 60 s de la suite, y con margen: sólo preparar el corredor tarda 10 a 15 s en una máquina cargada
+  const termino = await esperar(() => c.p.exitCode !== null, 45000);
   assert.ok(termino, `la corrida siguió esperando con la salida retenida:\n${c.salida()}`);
   assert.notStrictEqual(c.p.exitCode, 0, 'una suite que deja su salida retenida no es verde');
   assert.match(c.salida(), /terminó \(exit 0\) pero 1s después su salida seguía abierta; la retenían: [^\n]*sleep \(pid \d+\)/);
@@ -127,4 +128,40 @@ test('T4 MatarAlQueRepartaConSIGKILL_NoDejaVivaLaSuite — el corte por memoria 
   process.kill(m.reparte, 'SIGKILL');
   const limpio = await esperar(() => !vivo(m.suite) && !vivo(m.hijo), 10000);
   assert.ok(limpio, `quedaron vivos: suite ${vivo(m.suite)} · hijo de la suite ${vivo(m.hijo)}\n${m.c.salida()}`);
+});
+
+test('T5 CorteAnotaLoQueMidio — lo terminado y cuánto llevaba lo que no terminó quedan en el registro de tiempos (T-907)', { skip: SIN_GRUPOS }, async (t) => {
+  // Sin esto, una suite más larga que el tope del empuje nunca deja su tiempo: se estima corta, se elige y vuelve a cortar.
+  // 🔴 mutación: sacar `anotarTiempos(…)` de `cortar`, o no pasarle las suites en curso; sacar el `padreVivo()` del
+  //    `close` (la que falla porque le borraron la copia queda como terminada en rojo); no borrar las carpetas en `cortar`.
+  const j = juguete();
+  const tests = path.join(j.root, 'scripts', 'tests');
+  fs.writeFileSync(path.join(tests, 'rapida.test.sh'), 'exit 0\n');
+  // usa la copia del repo: al borrarla, falla enseguida, antes de que el vigía vea que el bash ya no está
+  fs.writeFileSync(path.join(tests, 'lee.test.sh'), `while [ -f ${JSON.stringify(path.join(tests, 'suites.json'))} ]; do sleep 0.1; done\nexit 1\n`);
+  fs.writeFileSync(path.join(tests, 'suites.json'), JSON.stringify({ diarias: ['rapida', 'duerme', 'lee'].map((n) => ({ raiz: 'arnes', ruta: `tests/${n}.test.sh`, requiere: [] })), semanales: [] }));
+  const lib = path.join('skills', 'tycon-pipeline', 'scripts', 'lib');
+  fs.cpSync(path.join(ROOT, lib), path.join(j.root, lib), { recursive: true });
+  const registro = path.join(j.root, 'tiempos.jsonl');
+  const tmpdir = path.join(j.root, 'tmp');
+  fs.mkdirSync(tmpdir);
+  const c = lanzar(j, { TYCON_SUITE_TIMES: registro, TMPDIR: tmpdir, TYCON_PORTABLE_PARALLEL: '3' });
+  const pid = (n) => leerPid(path.join(j.pids, n));
+  t.after(() => {
+    for (const n of ['hijo', 'suite', 'reparte']) { const x = pid(n); if (x && vivo(x)) try { process.kill(x, 'SIGKILL'); } catch { /* ya murió */ } }
+    try { c.p.kill('SIGKILL'); } catch { /* ya murió */ }
+    fs.rmSync(j.root, { recursive: true, force: true });
+  });
+  assert.ok(await esperar(() => pid('hijo') && pid('suite') && /✅ rapida\.test\.sh/.test(c.salida()), 30000), c.salida());
+  // así corta el empuje: mata al bash de arriba, sin aviso, y borra la copia del repo en la que corría
+  c.p.kill('SIGKILL');
+  for (const d of ['scripts', 'skills']) fs.rmSync(path.join(j.root, d), { recursive: true, force: true });
+  assert.ok(await esperar(() => fs.existsSync(registro), 15000), `no anotó nada:\n${c.salida()}`);
+  const e = JSON.parse(fs.readFileSync(registro, 'utf8').trim());
+  assert.strictEqual(e.cortada, true);
+  assert.deepStrictEqual(e.suites.map((x) => [x.s, x.exit]), [['tests/rapida.test.sh', 0]]);
+  assert.deepStrictEqual(e.unfinished.map((x) => x.s).sort(), ['tests/duerme.test.sh', 'tests/lee.test.sh'], 'la que murió por la copia borrada no terminó');
+  assert.ok(e.unfinished.every((x) => x.ms > 0), JSON.stringify(e.unfinished));
+  assert.ok(await esperar(() => !fs.existsSync(path.join(j.root, 'casa')) && fs.readdirSync(tmpdir).length === 0, 5000),
+    `quedaron carpetas del corredor: ${fs.readdirSync(tmpdir).join(', ')}`);
 });

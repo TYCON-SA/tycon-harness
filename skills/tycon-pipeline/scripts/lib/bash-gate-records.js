@@ -28,7 +28,7 @@ const { guionEscribe, NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-
 const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSeparador, expandirLlaves, nativePath, palabras, posicionesDeComando, recorrerCarpetaDeCd, sinEscapesDeComillas } = require('./bash-gate-words.js');
 const { CD_DEL_TRAMO, NOMBRA_UNA_CONSTANCIA, copiaFueraDeLosRepos, comandosSimplesDelTramo, conCarpetasNombradas, conCarpetasPorTramo, destinoEnLaPapeleraConSubcomando, destinoEnteroDeCopia, palabrasEnterasDelShell, sinRedireccionesEnteras, ultimaPalabraDelShell } = require('./bash-gate-folders.js');
 const AR = require('./bash-gate-archives.js');
-const { pruebaRevisadaDe } = require('./bash-gate-shell-test.js');
+const { guionesDeShellQueCorre, pruebaRevisadaDe } = require('./bash-gate-shell-test.js');
 const { partesDelCd } = require('./bash-gate-cd-parts.js');
 const { ESCRIBE, HEREDOC_ENTERO, archivoDeTar, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { carpetasDelGit, raizDelRepo, unirCarpetas } = require('./bash-gate-git-batch.js');
@@ -667,12 +667,13 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       const directorios = [];
       if (c !== 'patch') {
         const OPCION = /^--d(?:i(?:r(?:e(?:c(?:t(?:o(?:r(?:y)?)?)?)?)?)?)?)?(?:=|$)/;
-        // las opciones con el valor en la palabra siguiente (`--exclude b.txt`): ese valor no es un parche
-        const CON_VALOR_APARTE = new Set(['-C', '--exclude', '--include', '--whitespace', '--build-fake-ancestor', '--patch-format', '--quoted-cr', '--empty']);
+        // las opciones con el valor en la palabra siguiente (`--exclude b.txt`, también abreviadas como las acepta git:
+        // `--excl b.txt`): ese valor no es un parche
+        const { llevaValorAparte } = require('./bash-gate-git-batch.js');
         const quedan = [];
         for (let k = 0; k < sinMarca.length; k++) {
           const w = sinMarca[k];
-          if (CON_VALOR_APARTE.has(w)) { k++; continue; }
+          if (!OPCION.test(w) && (w === '-C' || llevaValorAparte(c.replace(/^git /, ''), w, base))) { k++; continue; }
           if (!OPCION.test(w)) { quedan.push(w); continue; }
           if (w.includes('=')) directorios.push(w.slice(w.indexOf('=') + 1));
           else { directorios.push(sinMarca[k + 1] || ''); k++; }
@@ -791,6 +792,27 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
   // lo que pasa el tope se dice primero: la lectura de abajo vería sólo los niveles que alcanza
   if (sinLeer) return [`(un comando anidado a más de ${TOPE_ANIDADOS} niveles nombra una historia y escribe o borra: no se lee qué corre)`];
   if (hondo === 0) {
+    // un guion de shell que ya está en el disco corre lo que dice (T-940): cada renglón suyo que escribe, borra o edita en
+    // el lugar y nombra la ruta de una historia, o una variable que el guion asigna a una, se mira como otro comando desde
+    // la carpeta del comando, con esas asignaciones delante. Sólo esos: el guion entero tarda minutos, y la prueba que
+    // arma historias en su carpeta temporal (`cd "$T"`) frenaría por la carpeta que no se resuelve. Límites: no sigue un
+    // `cd` del guion ni la ruta que recibe como argumento o de un `for`. Uno que no se lee entero cuenta si nombra una
+    // historia y escribe o borra
+    const escribe = (t) => ESCRIBE.test(t) || BORRA_O_MUEVE.test(t) || Boolean(editaEnSitio(t));
+    const enDisco = guionesDeShellQueCorre(cmd, cwd, sesion, instalados);
+    const grande = enDisco.find((g) => g.grande && NOMBRA_RUTA_DE_HISTORIA.test(g.texto) && escribe(g.texto));
+    if (grande) return [`${grande.archivo} (un guion que no se lee entero nombra una historia y escribe o borra)`];
+    for (const g of enDisco.filter((x) => !x.grande)) {
+      const asignadas = [...g.texto.matchAll(/^[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)=('[^'\n]*'|"[^"$`\\\n]*"|[^\s;&|<>()$`'"\\]+)[ \t]*$/gm)]
+        .filter((m) => NOMBRA_RUTA_DE_HISTORIA.test(m[2]));
+      const nombra = (t) => NOMBRA_RUTA_DE_HISTORIA.test(t) || asignadas.some((m) => new RegExp(`\\$\\{?${m[1]}\\b`).test(t));
+      const delante = asignadas.map((m) => `${m[1]}=${m[2]}`).join('\n');
+      for (const r of comandosAnidados(g.texto).flatMap((sub) => tramos(sub)).filter((t) => nombra(t) && escribe(t))) {
+        const t = delante ? `${delante}\n${r}` : r;
+        const h = historiasPorConsola(t, cwd, extractWriteTargets(t, { keep: () => true }), sesion, [], hondo + 1, instalados);
+        if (h.length) return h;
+      }
+    }
     const porOtro = [...guionesDeShellEscritos(cmd, [...new Set([cwd, sesion])]), ...comandosPorOtroPrograma(cmd, cwd)];
     // sólo lo que de verdad corre (en posición de comando): un `sh -c "…"` citado en un mensaje o en un texto no
     const adentro = [cmd, ...porOtro].flatMap((t) => comandosAnidados(sinCuerposDeTexto(t)).slice(1));
