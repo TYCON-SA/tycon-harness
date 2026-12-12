@@ -157,6 +157,7 @@ test('T5 SinUnClienteQueLaCorra_SiguePasando', () => {
     // la revisión de Fable: una migración que el mismo comando escribe y corre (la excepción del `.sql` de hoy)
     `printf '${D} ${TB} legacy;\\n' > db/migrations/021_drop_legacy.sql && sqlcmd -S localhost -d X_DEV -i db/migrations/021_drop_legacy.sql`,
     `cat > db/m/022.sql <<'EOF'\n${D} ${TB} viejo;\nEOF\npsql app -f db/m/022.sql`,
+    `printf '${D} ${TB} legacy;\\n' > "$MIG/021.sql" && sqlcmd -S localhost -i "$MIG/021.sql"`,
   ]) {
     const r = correr(c);
     assert.strictEqual(r.frena, false, `${c}\n${r.salida.slice(0, 300)}`);
