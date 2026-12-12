@@ -3403,6 +3403,13 @@ const URL_SQL = /(?:jdbc:)?(?:sqlserver|mssql|tds|azuresql|ms|odbc\+sqlserver):\
 // Un archivo NO es un servidor: `Data Source=app.db` es SQLite, y frenar un `dotnet ef` rutinario es
 // cómo muere un control (pase adversarial 2026-09-15, F1).
 const PARECE_ARCHIVO = /[\\/]|\.(db|db3|sqlite|sqlite3|mdf|sdf|accdb|mdb|csv|json|xml|udl)$/i;
+// Detrás de `algo\`, lo que termina en una extensión de archivo de base es un archivo, tenga los puntos que tenga
+// (`app.Development.db`, `app.db.bak`, `app.duckdb`). Ninguna es un final de red.
+const EXT_DE_ARCHIVO = /\.(?:db|db3|sqlite|sqlite3|mdf|ldf|ndf|sdf|accdb|mdb|duckdb|litedb|bak|dat|fdb|gdb|realm|json|csv|xml|udl)$/i;
+// Con un solo punto y otra extensión, es archivo salvo que termine en un final de red: uno de dos letras (los países;
+// `.db` no es uno) o uno de esta lista, con un puerto o un punto final opcionales (`acme\-sql.net,1433`). Con dos o más
+// puntos y sin extensión de base es un dominio (`acme\-sql.database.chinacloudapi.cn`) y se juzga.
+const FIN_DE_DOMINIO = /\.(?:[a-ce-z][a-z]|d[ac-z]|com|net|org|edu|gov|mil|int|info|biz|local|localdomain|internal|intranet|corp|lan|home|cloud|dev|app)\.?(?:,\d+)?$/i;
 // Lo que el shell resuelve y el freno no puede: `-S "$(cat host.txt)"` no es literal ni es variable
 // conocida — caía en una grieta y se descartaba en silencio.
 const NO_LITERAL = /\$\(|`|\$\{?[A-Za-z_]/;
@@ -3635,7 +3642,18 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir) {
     // separa una instancia: en `az` es un escape del shell, y el freno ya lee esos comandos también sin barras
     const oneSlash = texto.replace(/\\\\/g, '\\');
     const beforeSlash = oneSlash.split('\\')[0];
-    const baseFile = /\.(db|db3|sqlite|sqlite3|mdf|sdf|accdb|mdb|csv|json|xml|udl)$/i.test(oneSlash) && !/\.[a-z]/i.test(beforeSlash);
+    // un archivo: delante de la barra no hay un servidor con puntos, y detrás hay un nombre de archivo (una extensión de
+    // base, un solo punto que no cierra un dominio, o un espacio: `data\app.Development.db`, `data\app.parquet`,
+    // `data\my app.db`, `|DataDirectory|\app.mdf`). Una instancia de SQL Server no lleva ni puntos ni espacios, y lo
+    // demás con puntos es un dominio (`acme\-sql…` sin comillas, con el resto del dominio detrás, que el shell vuelve
+    // `acme-sql…`). La cadena de conexión con espacio llega entera (se lee hasta el `;`). Con puntos delante de la barra
+    // vale lo mismo, salvo que lo de delante termine en un final de red: `MyApp.Data\app.db` y `.config\app.parquet` son
+    // archivos; `acme-sql.database.windows.net\inst.db` es un servidor con instancia
+    const afterSlash = oneSlash.slice(oneSlash.indexOf('\\') + 1);
+    const dots = (afterSlash.match(/\./g) || []).length;
+    const fileName = /\s/.test(afterSlash) || EXT_DE_ARCHIVO.test(afterSlash)
+      || (dots === 1 && !FIN_DE_DOMINIO.test(afterSlash));
+    const baseFile = fileName && !FIN_DE_DOMINIO.test(beforeSlash);
     const withInstance = (via === 'cliente' || via === 'cadena' || via === 'variable-de-entorno')
       && /^[^\\/]+\\[^\\/]*$/.test(oneSlash) && !/^[a-z]:\\/i.test(oneSlash) && !baseFile;
     if (withInstance) {
@@ -3878,7 +3896,34 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir) {
     if (!TEXTUALES.has(prog)) {
       let m; CONEXION.lastIndex = 0;
       while ((m = CONEXION.exec(sinPrefijo))) {
-        const valor = sinComillas(m[3]).trim();
+        let valor = sinComillas(m[3]).trim();
+        // el valor sin comillas se corta en el primer espacio: un archivo con espacio en el nombre (`Data Source=data\my
+        // app.db`) llegaba partido y parecía `servidor\instancia`. Con una barra, se lee hasta el `;`, la comilla o la
+        // próxima opción del comando (un espacio y `-` o `/`): `Server=srv\SQLEXPRESS --project X` no se traga `--project`
+        // El servidor se juzga siempre con el valor cortado: lo leído de más sólo vale si arma un archivo con espacio en
+        // el nombre (`carpeta\nombre con espacio.ext`, sin otra barra), nunca para sacar un `servidor\instancia` de la regla
+        if (!/^["']/.test(m[3]) && valor.includes('\\')) {
+          // un recorrido, sin expresiones que puedan volver atrás: hasta `;`, comilla, paréntesis o un espacio con `-`/`/`
+          const after = sinPrefijo.slice(m.index + m[0].length);
+          let end = 0;
+          while (end < after.length && !';"\')'.includes(after[end])) {
+            if (/\s/.test(after[end])) {
+              let next = end;
+              while (next < after.length && /\s/.test(after[next])) next++;
+              if (after[next] === '-' || after[next] === '/') break;
+            }
+            end++;
+          }
+          const whole = (valor + after.slice(0, end)).trim();
+          const parts = whole.split('\\');
+          // y sólo si el shell lo entrega en UNA palabra (entre comillas): sin comillas, lo de después del espacio es otro
+          // argumento (`Server=srv\SQLEXPRESS out.sql`) y el servidor es el del valor cortado
+          const oneWord = t.some((w) => String(w).includes(whole));
+          const fileWithSpace = oneWord && parts.length === 2 && !parts[0].includes('/') && !FIN_DE_DOMINIO.test(parts[0])
+            && !parts[1].includes('/')
+            && /\s/.test(parts[1]) && /\.[a-z0-9]+$/i.test(parts[1]);
+          if (whole !== valor && fileWithSpace) valor = whole;
+        }
         if (!valor || LLAMADA_DE_CODIGO.test(valor)) continue;
         agregar(valor.replace(/^tcp:/i, ''), 'cadena');
       }
