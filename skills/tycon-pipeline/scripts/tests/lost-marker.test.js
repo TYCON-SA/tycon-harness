@@ -649,12 +649,14 @@ test('T14 NoRegresion_CerradaSinEjecucionYPrimeraCapa @story-8.121 @ac-12 — si
   }
 });
 
-// stable-data: T14b mide cuánto tarda leer el registro; ninguna fecha entra en lo que se compara.
-test('T14b NoRegresion_RegistroGrandeNoSubeElCosto @story-8.121 @ac-12 — el registro de megas se lee sin partirlo en renglones', () => {
+// stable-data: T14b cuenta lo que hace la lectura del registro (renglones parseados, texto convertido); no mide tiempos
+// ni compara fechas.
+test('T14b NoRegresion_RegistroGrandeNoSubeElCosto @story-8.121 @ac-12 — el registro de megas se lee sin partirlo en renglones', (t) => {
   const or = require(path.join(SCRIPTS, 'lib', 'open-runs.js'));
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lost-marker-t14b-'));
-  const g = or.gatesPath(home);
-  fs.mkdirSync(path.dirname(g), { recursive: true });
+  // el registro va por `archivo`: la lectura no toca ninguna HOME
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lost-marker-t14b-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const g = path.join(dir, 'gates.log');
   const ruido = JSON.stringify({ ts: '2026-10-25T00:00:00Z', name: 'story-gate', status: 'ok', via: 'Bash: ls' });
   const partes = [];
   for (let i = 0; i < 40000; i++) partes.push(ruido);
@@ -663,18 +665,33 @@ test('T14b NoRegresion_RegistroGrandeNoSubeElCosto @story-8.121 @ac-12 — el re
   partes.splice(30000, 0, '{"name":"run-open", roto');
   partes.push(JSON.stringify({ ts: 't3', name: 'run-close', sesion: 's-a', runDir: '/r/a' }));
   fs.writeFileSync(g, partes.join('\n'));   // el último renglón sin salto
-  const r = or.leerEventos(home);
+  // la lectura corre en cada comando de consola: su costo tiene que seguir a los renglones que nombran una apertura o un
+  // cierre, no al tamaño del registro. En vez de medir tiempos (la carga de la máquina los mueve), se cuenta lo que hace:
+  // cuántos renglones parsea, cuánto texto convierte de una vez y si parte algún texto grande
+  const MAYOR_RENGLON = Math.max(...partes.map((p) => Buffer.byteLength(p)));
+  const cuenta = { parseos: 0, mayorTexto: 0, mayorPartido: 0 };
+  const { parse } = JSON;
+  const { toString } = Buffer.prototype;
+  const { split } = String.prototype;
+  JSON.parse = function (...a) { cuenta.parseos += 1; return parse.apply(this, a); };
+  Buffer.prototype.toString = function (...a) {
+    const s = toString.apply(this, a);
+    cuenta.mayorTexto = Math.max(cuenta.mayorTexto, s.length);
+    return s;
+  };
+  String.prototype.split = function (...a) { cuenta.mayorPartido = Math.max(cuenta.mayorPartido, String(this).length); return split.apply(this, a); };
+  let r;
+  try { r = or.leerEventos(null, { archivo: g }); } finally {
+    JSON.parse = parse;
+    Buffer.prototype.toString = toString;
+    String.prototype.split = split;
+  }
   assert.ok(r.ok);
   assert.deepStrictEqual(r.eventos.map((e) => `${e.name}:${e.ts}`), ['run-open:t1', 'run-close:t3'], 'sólo las aperturas y los cierres, en orden');
-  // alternadas, para que la carga de la máquina pese igual: leer los eventos cuesta menos de la mitad que partir el
-  // registro en renglones, que corría en cada comando de consola y le sumaba más de un tercio
-  const vuelta = (f) => { const t0 = process.hrtime.bigint(); f(); return Number(process.hrtime.bigint() - t0) / 1e6; };
-  const mediana = (xs) => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
-  const partir = () => fs.readFileSync(g, 'utf8').split('\n').filter((l) => l.includes('"run-open"') || l.includes('"run-close"'));
-  const renglones = [], eventos = [];
-  for (let i = 0; i < 15; i++) { renglones.push(vuelta(partir)); eventos.push(vuelta(() => or.leerEventos(home))); }
-  const [a, b] = [mediana(renglones), mediana(eventos)];
-  assert.ok(b <= a / 2, `partir en renglones ${a.toFixed(1)} ms, leer los eventos ${b.toFixed(1)} ms (más de la mitad)`);
+  // cuatro renglones nombran un evento (la apertura, el comando que la menciona, el roto y el cierre): ésos y no más
+  assert.ok(cuenta.parseos <= 4, `parseó ${cuenta.parseos} renglones de ${partes.length}: el costo sigue al tamaño del registro`);
+  assert.ok(cuenta.mayorTexto <= MAYOR_RENGLON, `convirtió ${cuenta.mayorTexto} caracteres de una vez (el renglón más largo tiene ${MAYOR_RENGLON}): leyó el registro entero como texto`);
+  assert.ok(cuenta.mayorPartido <= MAYOR_RENGLON, `partió un texto de ${cuenta.mayorPartido} caracteres: partió el registro en renglones`);
 });
 
 // ── La poda mira la última firma de la sesión (@story-8.270, AC 1-3, 18, 22) ─────────────────────────────────────────
