@@ -66,6 +66,10 @@ function revisar(caso) {
   for (const [donde, texto] of Object.entries(caso.textoEscrito || {})) {
     assert.ok(r.escritoYCorrido.some((x) => lugar(x) === donde && x.escritura.texto === texto), `lo escrito en ${donde} tendría que ser ${JSON.stringify(texto)}: ${mostrar()}`);
   }
+  // lo escrito con una palabra que no se sabe: el texto exacto es null y queda el aproximado
+  for (const [donde, aprox] of Object.entries(caso.aprox || {})) {
+    assert.ok(r.escritoYCorrido.some((x) => lugar(x) === donde && x.escritura.texto === null && x.escritura.aprox === aprox), `lo escrito en ${donde} tendría que ser aproximadamente ${JSON.stringify(aprox)}: ${mostrar()}`);
+  }
   if (caso.dudoso !== undefined) assert.ok(r.escritoYCorrido.every((x) => !!x.dudoso === caso.dudoso), `el cruce tendría que ser dudoso=${caso.dudoso}: ${mostrar()}`);
   if (caso.duda === true) assert.ok(r.dudas.length > 0, `tendría que decir que no pudo leer algo: ${mostrar()}`);
   if (caso.duda === false) assert.deepStrictEqual(r.dudas, [], 'no tendría que dudar');

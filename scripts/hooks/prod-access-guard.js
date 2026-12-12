@@ -2454,8 +2454,12 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
     for (const x of lectura.escritoYCorrido) {
       const texto = x.escritura.texto;
       const porShell = !!x.corrido.porShell;
-      if (typeof texto !== 'string' || soloExpansiones(texto)) { if (local && porShell) opaco = true; continue; }
-      agregar(texto, local && porShell, false, false, !porShell);
+      if (typeof texto === 'string' && !soloExpansiones(texto)) { agregar(texto, local && porShell, false, false, !porShell); continue; }
+      if (local && porShell) opaco = true;
+      // con una palabra que no se sabe, el texto aproximado del lector se lee igual: lo que sí se sabe puede nombrar
+      // el servidor
+      const aprox = x.escritura.aprox;
+      if (typeof aprox === 'string' && !soloExpansiones(aprox)) agregar(aprox, local && porShell, false, false, !porShell);
     }
   };
   entradas(partes, true);

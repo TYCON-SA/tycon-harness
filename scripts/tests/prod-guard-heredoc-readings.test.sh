@@ -243,6 +243,15 @@ const FRENAN6 = {
   'en una función': `f() { bash ${D6}/a.sh; }; echo ${q}${P}${q} > ${D6}/a.sh; f`,
   'en un trap': `trap ${q}bash ${D6}/a.sh${q} EXIT; echo ${q}${P}${q} > ${D6}/a.sh`,
   'de fondo': `bash ${D6}/a.sh & echo ${q}${P}${q} > ${D6}/a.sh`,
+  // los que encontró la revisión: lo que el freno de antes frenaba y el lector común no leía
+  'printf con una palabra que no se sabe, a python': `printf ${q}%s %s\\n${q} ${q}${P}${q} "$X" > ${D6}/a.py; python3 ${D6}/a.py`,
+  'un grupo con una palabra que no se sabe': `{ echo ${q}${P}${q}; echo "$X"; } > ${D6}/a.sh; bash ${D6}/a.sh`,
+  'el programa es una variable': `F=$(mktemp); echo ${q}${P}${q} > "$F"; chmod +x "$F"; "$F"`,
+  'una entrada que no se sabe': `echo ${q}${P}${q} > ${D6}/a.sh; bash < "$G"`,
+  'cat de una variable a bash': `echo ${q}${P}${q} > ${D6}/a.sh; cat "$G" | bash`,
+  'bash de una sustitución': `echo ${q}${P}${q} > ${D6}/a.sh; bash $(cat ${D6}/nombre)`,
+  'las etapas de una tubería': `bash ${D6}/a.sh | echo ${q}${P}${q} > ${D6}/a.sh`,
+  'function f()': `function f() { bash ${D6}/a.sh; }; echo ${q}${P}${q} > ${D6}/a.sh; f`,
 };
 const PASAN6 = {
   'corrido antes de escribirlo': `bash ${D6}/a.sh; echo ${q}${P}${q} > ${D6}/a.sh`,

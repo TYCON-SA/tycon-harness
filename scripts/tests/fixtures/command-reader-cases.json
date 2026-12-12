@@ -143,6 +143,18 @@
     {"fichas": ["U1c"], "que": "en un bucle, lo corrido antes de escribirlo corre lo escrito en la vuelta siguiente", "cmd": "for i in 1 2; do bash /tmp/a.sh; echo x > /tmp/a.sh; done", "escritoYCorrido": ["/tmp/a.sh"]},
     {"fichas": ["U1c"], "que": "el cuerpo de una función corre cuando se la llama, después de lo escrito", "cmd": "f() { bash /tmp/a.sh; }; echo x > /tmp/a.sh; f", "escritoYCorrido": ["/tmp/a.sh"]},
     {"fichas": ["U1c"], "que": "trap corre su texto al final, después de lo escrito", "cmd": "trap 'bash /tmp/a.sh' EXIT; echo x > /tmp/a.sh", "escritoYCorrido": ["/tmp/a.sh"]},
-    {"fichas": ["U1c"], "que": "un comando de fondo corre al mismo tiempo que lo que escribe el siguiente", "cmd": "bash /tmp/a.sh & echo x > /tmp/a.sh", "escritoYCorrido": ["/tmp/a.sh"]}
+    {"fichas": ["U1c"], "que": "un comando de fondo corre al mismo tiempo que lo que escribe el siguiente", "cmd": "bash /tmp/a.sh & echo x > /tmp/a.sh", "escritoYCorrido": ["/tmp/a.sh"]},
+    {"fichas": ["U1c"], "que": "un programa que es una variable: cruza con lo escrito en la misma variable", "cmd": "F=$(mktemp); echo x > \"$F\"; chmod +x \"$F\"; \"$F\"", "dudoso": false, "duda": true, "escritoYCorrido": ["\"$F\""]},
+    {"fichas": ["U1c"], "que": "lo que un shell lee por una entrada que no se sabe puede ser lo escrito antes (dudoso)", "cmd": "echo x > /tmp/a.sh; bash < \"$G\"", "dudoso": true, "duda": true, "escritoYCorrido": [null]},
+    {"fichas": ["U1c"], "que": "bash $(cat name) corre la ruta que imprime cat, no el archivo name", "cmd": "echo x > /tmp/a.sh; bash $(cat name)", "dudoso": true, "escritoYCorrido": ["$(cat name)"]},
+    {"fichas": ["U1c"], "que": "echo con una palabra que no se sabe: queda el texto aproximado", "cmd": "echo \"x $X\" > /tmp/a.py; python3 /tmp/a.py", "escritoYCorrido": ["/tmp/a.py"], "aprox": {"/tmp/a.py": "x $X"}},
+    {"fichas": ["U1c"], "que": "el grupo con una palabra que no se sabe: el texto aproximado junta las dos", "cmd": "{ echo \"x $X\"; echo b; } > /tmp/a.sh; bash /tmp/a.sh", "escritoYCorrido": ["/tmp/a.sh"], "aprox": {"/tmp/a.sh": "x $X\nb"}},
+    {"fichas": ["U1c"], "que": "function f() también es una función: corre después de lo escrito", "cmd": "function f() { bash /tmp/a.sh; }; echo x > /tmp/a.sh; f", "escritoYCorrido": ["/tmp/a.sh"]},
+    {"fichas": ["U1c"], "que": "un fondo adentro de un subshell corre al mismo tiempo que lo que sigue", "cmd": "(bash /tmp/a.sh &); echo x > /tmp/a.sh", "escritoYCorrido": ["/tmp/a.sh"]},
+    {"fichas": ["U1c"], "que": "coproc corre al mismo tiempo que lo que sigue", "cmd": "coproc { sleep 1; bash /tmp/a.sh; }; echo x > /tmp/a.sh", "escritoYCorrido": ["/tmp/a.sh"]},
+    {"fichas": ["U1c"], "que": "las etapas de una tubería corren a la vez", "cmd": "bash /tmp/a.sh | echo x > /tmp/a.sh", "escritoYCorrido": ["/tmp/a.sh"]},
+    {"fichas": ["U1c"], "que": "dos patrones: lo escrito en $D/x.sh calza con lo corrido $D/*.sh", "cmd": "echo x > $D/x.sh; bash $D/*.sh", "escritoYCorrido": ["$D/*.sh"]},
+    {"fichas": ["U1c"], "que": "ruby -I lleva la carpeta aparte: el guion es el que sigue", "cmd": "echo x > /tmp/a.rb; ruby -I lib /tmp/a.rb", "escritoYCorrido": ["/tmp/a.rb"]},
+    {"fichas": ["U1c"], "que": "un nombre con otra variable no es el archivo escrito", "cmd": "echo x > /tmp/x.sh; bash /tmp/x-$USER.sh", "escritoYCorrido": []}
   ]
 }
