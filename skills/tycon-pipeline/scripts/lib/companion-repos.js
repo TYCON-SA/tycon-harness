@@ -31,47 +31,14 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const { parseEvidenceConfig, discoverRepoRoot } = require('./evidence-config.js');
 
-// El entorno de cada git que pregunta por un hermano: sin el GIT_DIR, el GIT_WORK_TREE y compañía que llegan adentro de
-// un gancho de git o de un guion de otro repo (con ellos, `git -C <hermano>` contesta por ese otro repo), y con el idioma
-// fijo, porque los errores se leen por su texto.
-// Con las skills instaladas aparte del arnés no está scripts/lib: se sacan igual las variables que apuntan a otro repo
-// (lo que se le pregunta a git acá, rutas y nombres de rama, no depende del idioma).
-const entornoDeGit = () => {
-  let cge;
-  try { cge = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')); } catch (_) { cge = null; }
-  if (cge) return cge.idiomaFijo(cge.sinGitDelPadre());
-  const env = { ...process.env };
-  for (const k of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_PREFIX', 'GIT_OBJECT_DIRECTORY',
-    'GIT_ALTERNATE_OBJECT_DIRECTORIES']) delete env[k];
-  return env;
-};
-
-/**
- * La ruta real (enlaces resueltos; en macOS /tmp ↔ /private/tmp). Si no existe (un archivo borrado en el diff, o uno
- * que la story todavía va a crear), la real del ancestro que sí existe más el resto tal cual — la misma regla que
- * `verificarPruebasPropias` de marker.js. Sin esto, la ruta quedaría sin resolver: bajo un enlace, un archivo borrado del
- * repo saldría «de otro repo» con una ruta `../../../../tmp/…`.
- */
-function real(p) {
-  let actual = path.resolve(p);
-  const resto = [];
-  for (;;) {
-    try { return path.join(fs.realpathSync.native(actual), ...resto); } catch (e) {
-      // Sólo «no existe» sube al ancestro; otro error (permisos) usa la ruta tal cual.
-      if (!e || (e.code !== 'ENOENT' && e.code !== 'ENOTDIR')) return path.join(actual, ...resto);
-    }
-    const padre = path.dirname(actual);
-    if (padre === actual) return path.join(actual, ...resto);
-    resto.unshift(path.basename(actual));
-    actual = padre;
-  }
-}
-const mismo = (a, b) => real(a) === real(b);
-function adentro(p, raiz) {
-  const r = real(raiz);
-  const x = real(p);
-  return x === r || x.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
-}
+// Las preguntas de ruta, repo y copia las contesta el resolvedor de rutas: el entorno limpio de cada git (sin el GIT_DIR
+// de un gancho o de otro repo, con el idioma fijo), la ruta real (la del ancestro que existe más el resto, si todavía no
+// existe), la misma ruta y si una ruta está adentro de una raíz. Estos nombres quedan como reenvío.
+const R = require('./path-resolver.js');
+const entornoDeGit = R.gitEnv;
+const real = R.realPath;
+const mismo = (a, b) => R.samePath(real(a), real(b));
+const adentro = (p, raiz) => R.isInside(real(p), real(raiz));
 function esDir(p) { try { return fs.statSync(p).isDirectory(); } catch { return false; } }
 function esArchivo(p) { try { return fs.statSync(p).isFile(); } catch { return false; } }
 
@@ -435,12 +402,8 @@ function copiaDeLaEjecucion(declarado, codeRepo) {
 
 /** `{ comun, raiz }`: la carpeta de git compartida por un repo y sus copias, y la raíz de `dir`. `null` si no es un repo. */
 function gitDe(dir) {
-  const r = spawnSync('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir', '--show-toplevel'],
-    { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000, env: entornoDeGit() });
-  if (r.error || r.status !== 0) return null;
-  const [comun, raiz] = String(r.stdout || '').trim().split('\n');
-  // un git que no conoce `--path-format` la repite como texto y sale 0: eso no es una ruta, y dos repos parecerían uno
-  return comun && raiz && path.isAbsolute(comun) && path.isAbsolute(raiz) ? { comun: real(comun), raiz: real(raiz) } : null;
+  const g = R.gitIdentity(dir);
+  return g ? { comun: g.common, raiz: g.root } : null;
 }
 
 /**
@@ -600,7 +563,7 @@ function mainCambioDespues(abs) {
 
 /** La raíz git que contiene un archivo o carpeta (la carpeta con `.git`), o null. */
 function gitRootOf(p) {
-  const r = discoverRepoRoot(p);
+  const r = R.nearestGitFolder(p, { real: false, levels: 12 });
   return r ? real(r) : null;
 }
 
@@ -613,14 +576,7 @@ function label(root) { const r = real(root); return path.basename(DECLARADO.get(
  * raíz es la del repo git que lo contiene; sin ninguno, `root: null`.
  */
 function ownerOf(file, repo) {
-  const abs = path.isAbsolute(file) ? file : path.resolve(repo, file);
-  const raizRepo = gitRootOf(repo) || real(repo);
-  if (adentro(abs, raizRepo)) {
-    return { root: raizRepo, rel: path.relative(raizRepo, real(abs)).split(path.sep).join('/'), abs, propio: true };
-  }
-  const root = gitRootOf(abs);
-  if (!root) return { root: null, rel: file, abs, propio: false };
-  return { root, rel: path.relative(root, real(abs)).split(path.sep).join('/'), abs, propio: false };
+  return R.ownerOf(file, repo);
 }
 
 /** Agrupa una lista de archivos por repo dueño, el de `--repo` primero. `[{ root, propio, files: [{rel, abs, original}] }]`. */
@@ -783,10 +739,7 @@ function declaredFor(storyRepo, storyPath, targetRepo) {
   const contenido = leerStory(storyPath);
   const propio = real(storyRepo);
   const objetivo = real(targetRepo);
-  const comunDe = (dir) => {
-    const r = spawnSync('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000, env: entornoDeGit() });
-    return r.status === 0 ? real(r.stdout.trim()) : null;
-  };
+  const comunDe = (dir) => R.gitCommonDir(dir);
   const comunObjetivo = objetivo === propio ? null : comunDe(objetivo);
   // otra copia (un worktree) del repo de la story: se mide con lo del repo de la story
   if (comunObjetivo && comunObjetivo === comunDe(propio)) return declaredFor(storyRepo, storyPath, storyRepo);
@@ -840,10 +793,7 @@ const TOPE_DE_HUELLAS = 50;
  * porque el ancla viaja con la evidencia.
  */
 function nombreDelRepo(dir) {
-  const r = spawnSync('git', ['-C', dir, 'rev-parse', '--git-common-dir'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, env: entornoDeGit() });
-  if (r.error || r.status !== 0) return null;
-  const comun = path.resolve(dir, String(r.stdout).trim());
-  return path.basename(path.basename(comun) === '.git' ? path.dirname(comun) : comun);
+  return R.repoName(dir);
 }
 
 // Lo que el hermano tiene sin commitear, con la huella que tendría en git; `null` si el archivo se borró. Las rutas van desde la

@@ -82,8 +82,21 @@ const tyconHome = () => require('../setup/harness/tycon-home.js');
 const RAIZ = path.resolve(__dirname, '..', '..');
 
 function real(p) { try { return fs.realpathSync(p); } catch (_) { return null; } }
-/** Dos rutas reales son la misma. En Windows y en Mac el disco no distingue mayúsculas (`c:\…` y `C:\…`). */
+/**
+ * Dos rutas reales son la misma: la regla del resolvedor de rutas de la skill del pipeline (en Windows y en Mac sin
+ * mayúsculas, los acentos en una sola forma, en Windows las dos barras). Se carga al preguntar. En un árbol sin la skill
+ * (un clon de antes del corte, o el laboratorio que copia scripts/lib/ suelta) queda la regla de antes: en Windows y en
+ * Mac, sin mayúsculas.
+ */
+let resolvedor;
 function samePath(a, b) {
+  if (resolvedor === undefined) {
+    try { resolvedor = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js')); } catch (e) {
+      if (!e || e.code !== 'MODULE_NOT_FOUND') throw e;
+      resolvedor = null;
+    }
+  }
+  if (resolvedor) return resolvedor.samePath(a, b);
   return !!a && !!b && (a === b || ((process.platform === 'win32' || process.platform === 'darwin') && a.toLowerCase() === b.toLowerCase()));
 }
 function rutaEnlace(home) { return PLACE().placePath(home); }
@@ -2366,6 +2379,6 @@ if (require.main === module) {
   aliasArgv('scripts/lib/canonical-path.js', { exitCode: 2 });   // los nombres viejos siguen andando
   cli(process.argv.slice(2));
 }
-module.exports = { avisosDelRetiro, aviso, asegurarEnlace, estadoEnlace, rutaEnlace, esClonDelArnes, ensurePlace, placePieces, placePlan, nameState, pointName, removeName, takePlaceLock, LEGACY_FOR_NEW_MACHINES, ensureRepoLinks, isSingleRepo, REPO_LINKS, separateSkillsClone, ignoreSyncedSkills, ownHardLink, forgetHardLink, hardLinksFile, packEntries, oldPlacesPlan, retireOldPlaces, restoreOldPlaces, rewriteOldStateMentions, REWRITABLE, guardReadsNewConfig, readOldPlacesNote, noteOldPlaceRetired, OLD_PLACES_NOTE, cli };
+module.exports = { samePath, avisosDelRetiro, aviso, asegurarEnlace, estadoEnlace, rutaEnlace, esClonDelArnes, ensurePlace, placePieces, placePlan, nameState, pointName, removeName, takePlaceLock, LEGACY_FOR_NEW_MACHINES, ensureRepoLinks, isSingleRepo, REPO_LINKS, separateSkillsClone, ignoreSyncedSkills, ownHardLink, forgetHardLink, hardLinksFile, packEntries, oldPlacesPlan, retireOldPlaces, restoreOldPlaces, rewriteOldStateMentions, REWRITABLE, guardReadsNewConfig, readOldPlacesNote, noteOldPlaceRetired, OLD_PLACES_NOTE, cli };
 // el nombre del lugar, que sale de place.js, cargada al pedirlo
 Object.defineProperty(module.exports, 'NOMBRE_ENLACE', { enumerable: true, get: () => PLACE().PLACE_NAME });
