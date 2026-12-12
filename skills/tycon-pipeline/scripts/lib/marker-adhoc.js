@@ -903,6 +903,10 @@ function cmdAdhoc(sub, payloadJson) {
       console.error(`marker.js adhoc set: esta sesión tiene abierto el arreglo del rojo de CI del pedido #${actual.ciRojo.pedido}, sin revisores; un arreglo común no se le suma. Cerralo (marker.js adhoc clear) y abrí el que necesites.`);
       process.exit(2);
     }
+    // una sesión, una copia a la vez (T-836): abrir el camino corto en otra copia reemplaza el de la anterior y pierde lo
+    // hecho allá. Se avisa antes de la firma; no frena, porque uno detrás del otro es el uso normal
+    const copiasViejas = require('./adhoc-base.js').copiasQueSeReemplazan(actual, allowedFiles);
+    if (copiasViejas) console.error(`⚠ ${avisoDeOtraCopia({ destino, copias: copiasViejas, carril: actual, tocados })}`);
     const enLaLista = `${allowedFiles.length} archivo${allowedFiles.length === 1 ? '' : 's'} (${relLista.slice(0, 2).join(', ')}${relLista.length > 2 ? ', …' : ''})`;
     const delRojo = ciRojo ? `arreglo del rojo de CI del pedido #${ciRojo.pedido} (${ciRojo.nombre}${ciRojo.etapa ? `, falló «${ciRojo.etapa}»` : ''}), control «${ciRojo.control}», sin plan ni revisores, de la sesión ${destino}` : null;
     // ampliar la lista firmada sin otra firma: con las condiciones de `ampliacionSinFirma` y el aviso a la persona
@@ -957,15 +961,8 @@ function cmdAdhoc(sub, payloadJson) {
     const existing = io.readAdhoc(STATE_DIR, destino);
     // el carril anterior de la sesión en otra copia (ninguno de sus repos está en la lista nueva): lo que mide una copia
     // (los archivos tocados, las rutas, las bases, la marca de riesgo, las constancias y la maqueta) no pasa a la otra
-    const delMismoRepo = (() => {
-      if (!existing) return null;
-      const baseLib = require('./adhoc-base.js');
-      const nuevos = [...new Set(allowedFiles.map(baseLib.raizDe).filter(Boolean))];
-      const viejos = [...new Set([...(existing.allowedFiles || []), ...(existing.files || []), ...(existing.rutas || [])]
-        .map(baseLib.raizDe).filter(Boolean).concat(Object.keys(existing.bases || {})))];
-      if (!nuevos.length || !viejos.length) return existing;
-      return viejos.some((v) => nuevos.some((n) => baseLib.mismoRepo(v, n))) ? existing : null;
-    })();
+    const copiasReemplazadas = require('./adhoc-base.js').copiasQueSeReemplazan(existing, allowedFiles);
+    const delMismoRepo = existing && !copiasReemplazadas ? existing : null;
     const pedido = payload.maxFiles !== undefined ? payload.maxFiles : (existing ? existing.maxFiles : topes.maximo);
     const maxFiles = ciRojo ? firmas.TOPE_CI_ROJO : cupoAlDeclarar({ pedido: payload.maxFiles, existing, via, topes, sobreCupo: firmaDelPedido === firmas.SOBRE_CUPO });
     // la marca del sobre cupo: la pone la firma nueva y se conserva mientras el cupo siga por encima del tope. Un carril
@@ -1032,7 +1029,8 @@ function cmdAdhoc(sub, payloadJson) {
     appendLog('adhoc.log', { kind: existing ? 'ADHOC_UPDATE' : 'ADHOC_SET', reason, maxFiles, prevMaxFiles: existing ? existing.maxFiles : null,
       files: obj.files.length, cwd: process.cwd(), via, by, destino, ...sobreCupo, ...(r.sinFirma ? { sinFirma: true, agregados: r.agregados } : {}), ...(maquina ? { maquina } : {}), ...(gateOn ? {} : { gate: 'off' }),
       ...(maqueta ? { mockup: maqueta.file, mockupApproved: maqueta.approval } : {}), ...(obj.datos ? { datos: obj.datos } : {}), allowedFiles,
-      ...(ciRojo ? { ciRojo: { pedido: ciRojo.pedido, control: ciRojo.control, repo: ciRojo.nombre } } : {}) });
+      ...(ciRojo ? { ciRojo: { pedido: ciRojo.pedido, control: ciRojo.control, repo: ciRojo.nombre } } : {}),
+      ...(copiasReemplazadas ? { otraCopia: copiasReemplazadas } : {}) });
     // el arreglo de un rojo de CI queda también entre las firmas, con su pedido, su control y sus archivos
     if (ciRojo) appendLog('gates.log', { name: 'ci-red-lane', status: 'open', pedido: ciRojo.pedido, control: ciRojo.control, repo: ciRojo.nombre, via, files: relLista });
     if (!gateOn) appendLog('bypass.log', { kind: 'STORY_GATE_OFF_ADHOC', reason, cwd: process.cwd() });
@@ -1057,6 +1055,24 @@ function cmdAdhoc(sub, payloadJson) {
   }
   console.error('marker.js adhoc: uso — adhoc set \'{"reason":"…","maxFiles":N,"mockup":"<ruta>","mockupApproved":"<quién y por qué vía>"}\' [--for-session <id>] [--terminal] | adhoc capture <imagen> | adhoc allow-data-change --changed "…" --recommends pasar|historia|descartar --why "…" | adhoc allow-foreign-save | adhoc until HH:MM | adhoc get | adhoc clear | adhoc clear-orphan <sessionId>');
   process.exit(2);
+}
+
+/**
+ * El aviso de abrir el camino corto en otra copia: qué copia deja y qué se pierde de allá (los archivos tocados, las
+ * constancias, la maqueta). La salida que propone es la de la regla: una sesión, una copia a la vez.
+ */
+function avisoDeOtraCopia({ destino, copias, carril, tocados }) {
+  const pierde = [];
+  if (tocados > 0) pierde.push(`${tocados} archivo${tocados === 1 ? '' : 's'} tocado${tocados === 1 ? '' : 's'}`);
+  const constancias = [['revisores', 'los revisores'], ['pase', 'el pase'], ['pruebas', 'las pruebas']]
+    .filter(([k]) => carril[k] !== undefined || (k === 'pruebas' && carril.pruebasPorRepo !== undefined)).map(([, t]) => t);
+  if (constancias.length) pierde.push(`la constancia de ${constancias.join(', ')}`);
+  if (carril.mockup) pierde.push('la maqueta aprobada');
+  const loQue = pierde.length ? ` y se pierde lo hecho allá (${pierde.join(', ')})` : '';
+  // las rutas, en un renglón: un nombre de carpeta con saltos o escapes no arma renglones falsos en lo que lee quien firma
+  const { enUnRenglon } = require('./adhoc-screen.js');
+  return `marker.js adhoc set: cambiás de copia. El camino corto de la sesión ${destino} en ${copias.map(enUnRenglon).join(', ')} se reemplaza por éste${loQue}. `
+    + 'Una sesión lleva una copia a la vez: guardá y cerrá aquel antes (adhoc clear), o pasale este arreglo a otra sesión.';
 }
 
 /**
