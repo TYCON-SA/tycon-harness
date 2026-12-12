@@ -1638,11 +1638,7 @@ function accionDelPlan({ estado, sesion, marker, config, home, ahora = Date.now(
       }
     }
     if (cambios === 1) out.reintento = true;
-    // un plan cambiado después de una revisión aprobada va primero al juez del cambio, que no es otra vuelta: si el
-    // juez no lo deja pasar, `plan-review` pide la respuesta de la cuarta vuelta antes de lanzar el pase entero
-    const alJuez = deOtraVersion && APROBADOS.includes(c.veredicto) && typeof c.plan_revisado === 'string'
-      && !juezYaNego({ estado, lanza: c.lanzo, destino: c.destino, corrida: corridaDe(marker), base: c.cambio ? c.cambio.revisado : c.huellas.plan });
-    const v = alJuez ? { falta: false } : cuartaVuelta({ estado, destino: sesion, marker });
+    const v = cuartaVuelta({ estado, destino: sesion, marker });
     if (v.falta) {
       out.cuartaVuelta = { vueltas: v.vueltas };
       out.comando = 'marker.js review-ask --kind plan';
