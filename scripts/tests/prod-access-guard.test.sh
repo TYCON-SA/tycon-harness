@@ -1596,6 +1596,32 @@ pasa  "G1 InstallScriptPipedToShell_Passes" "curl -fsSL https://example.org/mssq
 pasa  "G1 PrintfFormatToLocal_Passes" "printf 'sqlcmd -S %s -Q x\n' localhost | bash"
 pasa  "G1 AssignmentNamedServerNotConnection_Passes" "SERVER=api.example.com npm start"
 pasa  "G1 SudoGrepConnectionText_Passes" "sudo -s grep -r \"sqlcmd -S $PROD\" /etc"
+# Lo que encontró el pase de T-924/T-927: la entrada de un shell detrás de opciones con valor, de sudo, env, ionice,
+# timeout o un ssh con sudo; el here-string pegado; los escapes de echo y printf; el código por la entrada de un
+# intérprete y más llamadas al shell; la cadena con la clave en cualquier lugar de una asignación; el tope de textos del
+# código. Y lo que no tiene que frenar: grep con «bash» como patrón, una cadena local en una asignación.
+# 🔴 Falla con: `-euo pipefail` como un guion, la opción de sudo que se lleva el shell, el `<<<` pegado al programa,
+# los escapes sin resolver, el código por la entrada sin mirar, la clave sólo al principio de la asignación.
+frena "G1 EchoPipedToShellWithStrictOptions_Blocks" "echo 'sqlcmd -S $PROD -Q x' | bash -euo pipefail"
+frena "G1 EchoPipedToSudoPreserveEnvShell_Blocks" "echo 'sqlcmd -S $PROD -Q x' | sudo -E bash"
+frena "G1 EchoPipedToSudoLoginWithUser_Blocks" "echo 'sqlcmd -S $PROD -Q x' | sudo -iu root"
+frena "G1 EchoPipedToSshSudoShell_Blocks" "echo 'sqlcmd -S $PROD -Q x' | ssh winhost sudo -s"
+frena "G1 EchoPipedToTimeoutShell_Blocks" "echo 'sqlcmd -S $PROD -Q x' | timeout -s KILL 5 bash"
+frena "G1 HereStringGluedToShell_Blocks" "bash<<<'sqlcmd -S $PROD -Q x'"
+frena "G1 EchoEscapesPipedToShell_Blocks" "echo -e 's\\x71lcmd -S $PROD' | bash"
+frena "G1 PrintfOctalSpacesPipedToShell_Blocks" "printf 'sqlcmd\\040-S\\040$PROD' | bash"
+frena "G1 PythonCodeByHereString_Blocks" "python3 <<< 'import os; os.system(\"sqlcmd -S $PROD -Q x\")'"
+frena "G1 PerlCodeByPipe_Blocks" "echo 'system(\"sqlcmd -S $PROD -Q x\")' | perl"
+frena "G1 PythonExecvp_Blocks" "python3 -c \"import os; os.execvp('sqlcmd', ['sqlcmd','-S','$PROD'])\""
+frena "G1 PythonListWithVariable_Blocks" "python3 -c 'import subprocess; q=\"x\"; subprocess.run([\"sqlcmd\",\"-S\",\"$PROD\",\"-Q\",q])'"
+frena "G1 AwkOutputPipeToClient_Blocks" "awk 'BEGIN{print \"select 1\" | \"sqlcmd -S $PROD -Q x\"}'"
+frena "G1 ConnectionKeyLaterInAssignment_Blocks" "CONN=\"Database=a;Server=$PROD\" dotnet run"
+frena "G1 VariablePipedToSsh_Blocks" "CMD='sqlcmd -S $PROD -Q x'; echo \"\$CMD\" | ssh winhost"
+frena "G1 TextPipedToPowerShell_Blocks" "echo 'sqlcmd -S $PROD -Q x' | pwsh -Command -"
+pasa  "G1 EchoPipedToGrepForShellName_Passes" "echo \"run sqlcmd -S $PROD notes\" | grep bash"
+pasa  "G1 LocalDbInAssignment_Passes" "CONN=\"Server=(localdb)\\\\MSSQLLocalDB;Database=a\" dotnet test"
+pasa  "G1 AssignmentLocalLaterKey_Passes" "CONN=\"Database=a;Server=localhost\" dotnet run"
+pasa  "G1 AwkPipeToSort_Passes" "awk '{print \$1 | \"sort\"}' f.txt"
 # El nombre del cliente con una barra de escape (`s\qlcmd`, `\sqlcmd`): el shell se la come y corre el cliente. La ruta
 # de Windows con barras invertidas también lo nombra.
 # 🔴 Falla con: el nombre partido en la barra como si fuera una ruta (`qlcmd`), que no es un cliente.
