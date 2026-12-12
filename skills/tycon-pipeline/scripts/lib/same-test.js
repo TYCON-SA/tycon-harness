@@ -132,7 +132,6 @@ function cmd(argv = []) {
   try { coordinadora = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-list.js')).coordinadoraViva(os.homedir()); } catch (_) { coordinadora = null; }
   const waiver = require('./runtime-waiver.js');
   const sesion = process.env.CLAUDE_CODE_SESSION_ID || process.env.CODEX_SESSION_ID || null;
-  const terminal = !sesion && waiver.hasTty();
   // Windows: el dev confirma en una ventana nueva que abre el mismo comando. Una sesión de agente no la abre: sin
   // coordinadora viva, la decisión es del dev.
   if (!coordinadora && !sesion && waiver.esWindows() && process.env[waiver.MARCA_VENTANA] !== '1') {
@@ -141,7 +140,9 @@ function cmd(argv = []) {
     if (v.estado === 'vencida' || v.estado === 'no-abrio') { console.error(`🔒 same-test: ${waiver.porQueNoFirmoLaVentana(v)}. No se anotó nada.`); process.exit(1); }
     process.exit(v.codigo === 0 ? 0 : (v.codigo || 1));
   }
+  // dentro de la ventana, anotarse antes de preguntarle a Windows por la consola: si el plazo vence, el de afuera la cierra
   if (waiver.esWindows() && process.env[waiver.MARCA_VENTANA] === '1') waiver.dentroDeLaVentana();
+  const terminal = !sesion && waiver.hasTty();
   const q = quienAnota({ sesion, coordinadora, terminal });
   if (q.error) { console.error(`🔒 same-test: ${q.error}. No se anotó nada.`); process.exit(1); }
   if (q.by === 'dev') {

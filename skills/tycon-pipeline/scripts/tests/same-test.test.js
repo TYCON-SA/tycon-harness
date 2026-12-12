@@ -81,6 +81,7 @@ test('T4 Comando_DesdeUnaSesionSinCoordinadora_NoAnota @fix-T-906', (t) => {
 });
 
 test('T5 Comando_EnWindowsSinCoordinadora_ElDevConfirmaEnUnaVentana @fix-T-960', (t) => {
+  if (process.platform === 'win32') return;   // en Windows de verdad se abriría: eso lo mide el ensayo de Windows
   // La rama de Windows se ejercita en cualquier sistema con TYCON_WAIVER_PLATFORM=win32. Acá no hay
   // C:\Windows\System32\cmd.exe: que intentó abrir la ventana se ve en que dice que no pudo, y no escribe nada.
   const home = tmp(t, 'same-test-home-');
