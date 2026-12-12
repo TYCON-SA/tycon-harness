@@ -468,7 +468,10 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   que lo pide recibe el «esperá» con el nombre de la reserva. Con una ejecución grande corriendo no reserva (sale 77 y dice
   quién la tiene). Con una reserva de otra sesión tampoco, vigente o vencida sin soltar: sale 77 y dice de quién es, para
   qué y hasta cuándo; se pisa sólo con `--replace`, y el mensaje dice a quién avisarle. El 8/12 la coordinadora reservó
-  encima de la reserva de otra sesión sin enterarse. La del mismo dueño (y la propia de la coordinadora, sin `--to`) se
+  encima de la reserva de otra sesión sin enterarse. La reserva es una sola, porque va un pase por vez. El segundo
+  lugar del turno, el que se da con memoria libre, es sólo para ejecuciones grandes de pruebas: no sirve para un segundo
+  pase ni para reservar dos veces.
+  El 12/12 la coordinadora creyó que la memoria daba para reservar a dos sesiones (T-975). La del mismo dueño (y la propia de la coordinadora, sin `--to`) se
   cambia como siempre, y la de una sesión ya cerrada se reemplaza diciéndolo. Se suelta con `heavy-turn.js release --reserve`, vence a los 90 minutos (una tanda de revisores o un
   pase; las tres horas son las de una suite) y, si se cerraron la sesión que la puso y la sesión para la que es, a los 10.
   La reserva con `--to` sobrevive al relevo de la coordinadora: el 11/12 la saliente reservó para el pase de Moreno, se
