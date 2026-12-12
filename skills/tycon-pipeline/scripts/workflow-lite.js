@@ -599,9 +599,13 @@ async function main() {
   if (ri >= 0 && !(runners && runners.length)) { console.error('workflow-lite: --runners sin lista'); return 1; }
   const cwd = (argsValue && argsValue.repo) || process.cwd();
   const usoFile = oi >= 0 && argv[oi + 1] ? usoDe(argv[oi + 1]) : null;
-  // un pase sin sellos (el del camino corto, que no congela) lleva la huella del carril de la sesión al lanzarlo: con
-  // ella, la repetición de sus lentes sin medir se junta sólo sobre el mismo cambio (adversarial-verdict.js juntar)
-  const huellaDelCarril = argsValue && typeof argsValue === 'object' && !argsValue.sellos ? huellaDelCaminoCorto() : null;
+  // un pase sin sellos (el del camino corto, que no congela) lleva la huella del carril de la sesión al lanzarlo, y la
+  // deja anotada en el carril con su hora: `juntar` (adversarial-verdict.js) junta la repetición de sus lentes sin medir
+  // sólo sobre el cambio que anotó el arnés, no sobre la huella que trae el resultado. La anota sólo el lanzamiento que
+  // escribe el resultado del pase o el de su repetición (los nombres del paso del pase): otra corrida del guion, como la
+  // de una prueba, no escribe en el carril de la sesión
+  const salidaDelPase = oi >= 0 && argv[oi + 1] ? ['step-05b-adversarial.json', 'repeticion-del-pase.json'].includes(path.basename(argv[oi + 1]).toLowerCase()) : false;
+  const huellaDelCarril = argsValue && typeof argsValue === 'object' && !argsValue.sellos ? huellaDelCaminoCorto({ anotar: salidaDelPase }) : null;
   const crudo = await runWorkflow(scriptPath, argsValue, { cwd, timeoutMs: 20 * 60 * 1000, agentsDir, runners, usoFile });
   if (huellaDelCarril && crudo && typeof crudo === 'object' && !Array.isArray(crudo) && Array.isArray(crudo.lentes)) crudo.huella_del_carril = huellaDelCarril;
   // Una lente limpia vale sólo con su prueba en disco, junto al resultado del pase (`step-05b-adversarial.json`, el
@@ -631,9 +635,10 @@ async function main() {
 
 /**
  * La huella del camino corto firmado de esta sesión (lib/adhoc-base.js huellaDelCarril), o null: sin camino corto, sin
- * firma o sin una huella completa no hay con qué atar el pase, y la repetición de sus lentes no se podrá juntar.
+ * firma o sin una huella completa no hay con qué atar el pase, y la repetición de sus lentes no se podrá juntar. Con
+ * `anotar`, la deja anotada en el carril como el lanzamiento del pase (story-gate-io.js anotarPaseLanzado).
  */
-function huellaDelCaminoCorto() {
+function huellaDelCaminoCorto({ anotar = false } = {}) {
   try {
     const io = require('./lib/story-gate-io.js');
     const { stateDir } = require('./lib/state-dir.js');
@@ -644,7 +649,9 @@ function huellaDelCaminoCorto() {
     if (!a) return null;
     const ab = require('./lib/adhoc-base.js');
     const h = ab.huellaDelCarril(a);
-    return ab.huellaCompleta(h) ? h : null;
+    if (!ab.huellaCompleta(h)) return null;
+    if (anotar) io.anotarPaseLanzado(casa, sid, h);
+    return h;
   } catch (_) { return null; }
 }
 

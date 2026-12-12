@@ -548,6 +548,27 @@ function medicionDelResultado(obj, opts = {}) {
 }
 
 const mismo = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+// la huella del carril es el texto que da adhoc-base.js huellaDelCarril; una incompleta (git no contestó) no sirve
+const huellaValida = (h) => (typeof h === 'string' && /^[0-9a-f]{16,}$/.test(h) ? h : null);
+
+/**
+ * Lo que anotó el arnés al lanzar el pase de esta sesión: `{ desde, huella }`. En una corrida del pipeline, `desde` es
+ * la hora de su lanzamiento (`marker.adversarial.launchedAt`) y no hay huella (manda el sello); en un camino corto
+ * firmado, la hora y la huella de `paseLanzado`. Sin nada anotado, o si no se pudo leer, `{ desde: NaN, huella: null }`.
+ */
+function lanzamientoDelPase({ stateDir, sessionId } = {}) {
+  const nada = { desde: NaN, huella: null };
+  try {
+    const io = require('./story-gate-io.js');
+    const casa = stateDir || io.DEFAULT_STATE_DIR;
+    const sid = sessionId || require('./session-id.js').sessionIdFileKey();
+    const m = io.readMarker(casa, sid);
+    if (m) return { desde: m.adversarial && m.adversarial.launchedAt ? Date.parse(m.adversarial.launchedAt) : NaN, huella: null };
+    const a = io.adhocFirmado(casa, sid, io.readAdhoc(casa, sid));
+    const p = a && a.paseLanzado;
+    return p ? { desde: Date.parse(p.at), huella: huellaValida(p.huella) } : nada;
+  } catch (_) { return nada; }
+}
 const sumar = (a, b, k) => (Number(a[k]) || 0) + (Number(b[k]) || 0);
 
 /**
@@ -559,21 +580,26 @@ const sumar = (a, b, k) => (Number(a[k]) || 0) + (Number(b[k]) || 0);
  * `previoEscrito` (ms): cuándo se escribió el resultado del pase. La repetición no relanza el pase, así que el piso del
  * lanzamiento (`desde`) no separa las dos vueltas: cada lente repetida lleva `prueba_desde` con esa hora, y su prueba
  * tiene que ser posterior. Si no, valdría el `COMO-SE-CORRIO.txt` que dejó el cazador cortado del primer intento.
+ * `lanzamiento`: lo que anotó el arnés al lanzar el pase de un camino corto (`lanzamientoDelPase`), `{ huella }`. Sin
+ * sellos, la huella que vale es ésa: la que trae un resultado la puede haber escrito la sesión.
  */
-function juntarRepeticion(previo, parte, { resultado, repo, desde, previoEscrito } = {}) {
+function juntarRepeticion(previo, parte, { resultado, repo, desde, previoEscrito, lanzamiento } = {}) {
   const esObj = (o) => o && typeof o === 'object' && !Array.isArray(o);
   if (!esObj(previo) || !Array.isArray(previo.lentes)) return { error: 'el pase anterior no trae `lentes`' };
   if (!esObj(parte) || !Array.isArray(parte.lentes)) return { error: 'la repetición no trae `lentes`' };
   const solo = Array.isArray(parte.solo_lentes) ? parte.solo_lentes.filter((k) => LENTES_DEL_PASE.includes(k)) : [];
   if (!solo.length) return { error: 'la repetición no dice qué lentes repitió (`solo_lentes`): es un pase entero, se anota solo' };
   // el camino corto no congela: sin sellos en ninguno de los dos, la huella del carril (los archivos de código del cambio
-  // con su contenido) dice que es el mismo cambio. Sin sellos ni huella no se sabe, y no se junta
+  // con su contenido) dice que es el mismo cambio. Vale la que anotó el arnés al lanzar el pase (`freeze-adversarial
+  // --adhoc` o workflow-lite.js), no la que trae el resultado: ésa la puede haber escrito la sesión. Un resultado sin
+  // huella (el de la herramienta Workflow con args armados a mano) toma la anotada; uno con otra es de otro cambio
   const sinSellos = !previo.sellos && !parte.sellos;
-  // la huella es el texto que da adhoc-base.js huellaDelCarril; una incompleta (git no contestó) no sirve
-  const huella = (o) => (typeof o.huella_del_carril === 'string' && /^[0-9a-f]{16,}$/.test(o.huella_del_carril) ? o.huella_del_carril : null);
+  const anotada = sinSellos ? huellaValida(lanzamiento && lanzamiento.huella) : null;
   if (sinSellos) {
-    if (!huella(previo) || !huella(parte)) return { error: 'la repetición no trae `sellos` ni la huella del carril: no se sabe si es sobre lo mismo; relanzá el pase entero' };
-    if (!mismo(previo.huella_del_carril, parte.huella_del_carril)) return { error: 'la repetición no es sobre el mismo cambio (otra huella del carril): relanzá el pase entero' };
+    if (!anotada) return { error: 'el arnés no anotó el lanzamiento de este pase sobre el cambio del carril (lo anotan `marker.js freeze-adversarial --adhoc` y workflow-lite.js al lanzarlo): una huella escrita en el resultado no alcanza; relanzá el pase entero con los args de `freeze-adversarial --adhoc`' };
+    for (const [quien, o] of [['el pase', previo], ['la repetición', parte]]) {
+      if (o.huella_del_carril !== undefined && o.huella_del_carril !== anotada) return { error: `${quien} es de otro cambio (otra huella del carril que la del lanzamiento anotado): relanzá el pase entero` };
+    }
   } else if (!previo.sellos || !mismo(previo.sellos, parte.sellos)) return { error: 'la repetición no es sobre lo mismo congelado (otros `sellos`): relanzá el pase entero' };
   if (!mismo(previo.base_del_pase, parte.base_del_pase)) return { error: 'la repetición no es contra la misma base: relanzá el pase entero' };
   const yaMedidas = solo.filter((k) => previo.lentes.some((l) => l && l.lens === k && l.estado === 'medida'));
@@ -608,6 +634,7 @@ function juntarRepeticion(previo, parte, { resultado, repo, desde, previoEscrito
     medido,
     aviso: medido ? null : `pase NO MEDIDO después de repetir ${solo.join(', ')}: ${sinMedir.length ? `sin medir ${sinMedir.join(', ')}` : ''}${sinVeredicto ? ` · ${sinVeredicto} hallazgo(s) sin veredicto` : ''}`.trim(),
     repeticion: { lentes: solo },
+    ...(anotada ? { huella_del_carril: anotada } : {}),
   };
   delete obj.solo_lentes;
   return { obj: comprobarLentes(obj, { resultado, repo, desde }).obj };
@@ -615,7 +642,7 @@ function juntarRepeticion(previo, parte, { resultado, repo, desde, previoEscrito
 
 module.exports = {
   SALIDA_APROBADA, LENTES_DEL_PASE, RELLENO, medicionDelResultado, comprobarLentes, comandosDeRelanzar, juntarRepeticion,
-  veredictoPaseAdversarial, paseAtendido, reglaPaseAjeno, minutosDesdeElHilo, horaCorta,
+  lanzamientoDelPase, veredictoPaseAdversarial, paseAtendido, reglaPaseAjeno, minutosDesdeElHilo, horaCorta,
   ESPERA_MAX_MIN, HILO_VIVO_MIN, REGLA_PASE_AJENO,
 };
 
@@ -637,7 +664,8 @@ if (require.main === module && process.argv[2] === 'juntar') {
   // la hora del resultado del pase, antes de escribir encima (`--out` suele ser el mismo archivo)
   let previoEscrito;
   try { previoEscrito = fs.statSync(path.resolve(argv[1])).mtimeMs; } catch (_) { previoEscrito = undefined; }
-  const r = juntarRepeticion(leer(argv[1]), leer(argv[2]), { resultado: out, repo: process.cwd(), previoEscrito });
+  const lanzamiento = lanzamientoDelPase();
+  const r = juntarRepeticion(leer(argv[1]), leer(argv[2]), { resultado: out, repo: process.cwd(), previoEscrito, lanzamiento });
   if (r.error) { process.stderr.write(`adversarial-verdict: ${r.error} — no escribí nada\n`); process.exit(2); }
   try { fs.writeFileSync(out, `${JSON.stringify(r.obj, null, 1)}\n`); } catch (e) {
     process.stderr.write(`adversarial-verdict: no pude escribir ${out} (${e.code || e.message})\n`);

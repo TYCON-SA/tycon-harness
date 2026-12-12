@@ -12,6 +12,9 @@
  *   T2  `mark-adversarial-skipped` en un camino corto da el salteo que firma el dueño, no «no hay corrida»
  *   T3  `freeze-adversarial --adhoc` da los args del pase de un camino corto: el laboratorio, la base y la huella
  *   T4  la huella que viene en los args sale en el resultado: con la herramienta Workflow también se puede juntar
+ *   T6  (T-867) una huella escrita a mano en el pase y en la repetición no alcanza: vale la que anotó el arnés al lanzar
+ *   T7  (T-867) `juntar` por la línea de comandos toma la huella anotada en el carril y la pone en el resultado
+ *   T8  (T-867) workflow-lite.js anota el lanzamiento en el carril, como `freeze-adversarial --adhoc`
  *
  * Nunca toca la casa real: la HOME, el estado y los repos son temporales.
  *
@@ -60,10 +63,11 @@ function paseDelCarril(run, sinMedir, huella = HUELLA) {
 // T1 Juntar_CaminoCorto_MismaHuella
 // 🔴 Falla con: la repetición de sólo las lentes sin medir de un camino corto rechazada por no traer sellos; la única
 // salida era firmar el abandono del pase (T-753)
-test('T1 Juntar_CaminoCorto_MismaHuella (T-753) — sin sellos, la misma huella del carril junta; otra o ninguna, no', () => {
+test('T1 Juntar_CaminoCorto_MismaHuella (T-753) — sin sellos, la huella anotada junta; otra, o sin anotar, no', () => {
   const k = 'false-positive-edge';
   const run = carpetaDelPase(LENTES_DEL_PASE);
-  const opciones = { resultado: path.join(run, 'step-05b-adversarial.json'), repo: run, desde: 0 };
+  // la huella que anotó el arnés al lanzar el pase (T-867): es contra la que se junta
+  const opciones = { resultado: path.join(run, 'step-05b-adversarial.json'), repo: run, desde: 0, lanzamiento: { huella: HUELLA } };
   const parte = (huella) => ({ lentes: [medida(run, k)], solo_lentes: [k], base_del_pase: BASE, confirmed: [], hallazgos: 0, hallazgos_sin_veredicto: 0, ...(huella ? { huella_del_carril: huella } : {}) });
   const r = juntarRepeticion(paseDelCarril(run, [k]), parte(HUELLA), opciones);
   assert.ok(!r.error, r.error);
@@ -72,8 +76,12 @@ test('T1 Juntar_CaminoCorto_MismaHuella (T-753) — sin sellos, la misma huella 
   // otro cambio entre el pase y la repetición: no junta
   const otra = 'd'.repeat(64);
   assert.ok(juntarRepeticion(paseDelCarril(run, [k]), parte(otra), opciones).error, 'otra huella del carril no junta');
-  // sin sellos y sin huella no hay con qué saber que es el mismo cambio
-  assert.ok(juntarRepeticion(paseDelCarril(run, [k], null), parte(null), opciones).error, 'sin sellos ni huella no junta');
+  // sin huella en los resultados, la anotada dice que es el mismo cambio, y el resultado la lleva (T-867)
+  const sinHuella = juntarRepeticion(paseDelCarril(run, [k], null), parte(null), opciones);
+  assert.ok(!sinHuella.error, sinHuella.error);
+  assert.equal(sinHuella.obj.huella_del_carril, HUELLA);
+  // sin sellos y sin lanzamiento anotado no hay con qué saber que es el mismo cambio
+  assert.ok(juntarRepeticion(paseDelCarril(run, [k], null), parte(null), { ...opciones, lanzamiento: undefined }).error, 'sin sellos ni lanzamiento anotado no junta');
   // una huella incompleta (git no contestó al medir) no sirve
   assert.ok(juntarRepeticion(paseDelCarril(run, [k], `incompleta:${HUELLA}`), parte(`incompleta:${HUELLA}`), opciones).error, 'huella incompleta no junta');
 });
@@ -214,4 +222,90 @@ test('T5 Anotar_CaminoCorto_ElCodigoCambioDespuesDelPase (T-753) — sin hallazg
   assert.notEqual(ahora, args.huella_del_carril);
   const bien = correr('mark-adversarial-result', '0', '--adhoc', '--result', escribir(ahora));
   assert.equal(bien.status, 0, bien.stdout + bien.stderr);
+});
+
+// ── T6 a T8: la huella del carril la pone el arnés, no la sesión (T-867) ──────────────────────────────────────────
+
+const VERDICT = path.join(SCRIPTS, 'lib', 'adversarial-verdict.js');
+/** El estado del carril de la sesión `sid`, como lo dejó el arnés. */
+const carrilDe = (state, sid) => JSON.parse(fs.readFileSync(path.join(state, 'adhoc', `${sid}.json`), 'utf8'));
+
+// T6 Juntar_CaminoCorto_HuellaAManoNoVale
+// 🔴 Falla con: la sesión que escribe la misma huella en el pase y en la repetición, a mano, y `juntar` las junta aunque
+// el arnés nunca anotó el lanzamiento de ese pase: la huella dice el cambio que la sesión quiso, no el que se midió (T-867)
+test('T6 Juntar_CaminoCorto_HuellaAManoNoVale (T-867) — sin el lanzamiento anotado por el arnés, no junta', () => {
+  const k = 'false-positive-edge';
+  const run = carpetaDelPase(LENTES_DEL_PASE);
+  const parte = { lentes: [medida(run, k)], solo_lentes: [k], base_del_pase: BASE, huella_del_carril: HUELLA };
+  const r = juntarRepeticion(paseDelCarril(run, [k]), parte, { resultado: path.join(run, 'step-05b-adversarial.json'), repo: run, desde: 0 });
+  assert.ok(r.error, 'una huella escrita en los dos archivos no alcanza');
+  assert.match(r.error, /no anotó/);
+});
+
+// T7 Cli_Juntar_CaminoCorto_LaHuellaLaPoneElArnes
+// 🔴 Falla con: un pase lanzado con la herramienta Workflow cuyo resultado no trae la huella, y `juntar` lo rechaza
+// aunque el arnés anotó su lanzamiento sobre ese cambio; la sesión tenía que escribirla a mano (T-867)
+test('T7 Cli_Juntar_CaminoCorto_LaHuellaLaPoneElArnes (T-867) — sin huella en los archivos junta con la anotada; otra, no', () => {
+  const home = tmp('adhoc-home-');
+  const dir = repo();
+  const sid = 's-adhoc-867-a';
+  const state = conCarril(home, sid, path.join(dir, 'scripts', 'lib', 'plan-review.js'));
+  const congelado = spawnSync(process.execPath, [MARKER, 'freeze-adversarial', '--adhoc'], { cwd: dir, env: entornoDe(home, sid), encoding: 'utf8', input: '', windowsHide: true });
+  assert.equal(congelado.status, 0, congelado.stderr);
+  const anotada = carrilDe(state, sid).paseLanzado.huella;
+  const k = 'false-positive-edge';
+  const run = carpetaDelPase(LENTES_DEL_PASE);
+  const previo = path.join(run, 'step-05b-adversarial.json');
+  const rep = path.join(run, 'repeticion-del-pase.json');
+  const juntar = (s, pase, repeticion) => {
+    fs.writeFileSync(previo, JSON.stringify(pase));
+    fs.writeFileSync(rep, JSON.stringify(repeticion));
+    // la repetición escribió su prueba después del resultado del pase
+    const despues = new Date(fs.statSync(previo).mtimeMs + 1000);
+    for (const f of ['COMO-SE-CORRIO.txt', 'probe.js.txt']) fs.utimesSync(path.join(run, 'step-05b-probes', `caza-${k}`, f), despues, despues);
+    return spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { cwd: run, env: entornoDe(home, s), encoding: 'utf8', windowsHide: true });
+  };
+  const sinHuella = { lentes: [medida(run, k)], solo_lentes: [k], base_del_pase: BASE };
+  const bien = juntar(sid, paseDelCarril(run, [k], null), sinHuella);
+  assert.equal(bien.status, 0, bien.stderr);
+  const juntado = JSON.parse(fs.readFileSync(previo, 'utf8'));
+  assert.equal(juntado.medido, true);
+  assert.equal(juntado.huella_del_carril, anotada, 'el resultado juntado lleva la huella que anotó el arnés');
+  // un archivo con otra huella es de otro cambio
+  const otra = juntar(sid, paseDelCarril(run, [k], 'd'.repeat(64)), sinHuella);
+  assert.equal(otra.status, 2, otra.stderr);
+  assert.match(otra.stderr, /otra huella/);
+  // otra sesión, sin carril: la misma huella escrita a mano en los dos no junta
+  const ajena = juntar('s-sin-carril-867', paseDelCarril(run, [k], anotada), { ...sinHuella, huella_del_carril: anotada });
+  assert.equal(ajena.status, 2, ajena.stderr);
+  assert.match(ajena.stderr, /no anotó/);
+});
+
+// T8 Guion_WorkflowLite_AnotaElLanzamiento
+// 🔴 Falla con: un pase de camino corto lanzado con workflow-lite que lleva la huella en su resultado pero no la deja
+// anotada en el carril: `juntar` no tendría con qué compararla (T-867)
+test('T8 Guion_WorkflowLite_AnotaElLanzamiento (T-867) — la huella del resultado es la anotada en el carril', () => {
+  const home = tmp('adhoc-home-');
+  const dir = repo();
+  const sid = 's-adhoc-867-b';
+  const state = conCarril(home, sid, path.join(dir, 'scripts', 'lib', 'plan-review.js'));
+  const stub = path.join(home, 'stub.js');
+  fs.writeFileSync(stub, 'process.exit(1);\n');
+  // el resultado del pase, con su nombre: otra salida del guion (la de una prueba) no anota nada en el carril
+  const out = path.join(home, 'step-05b-adversarial.json');
+  const args = { repo: dir, files: ['scripts/lib/plan-review.js'], runDir: home, model: 'sonnet', base: BASE.base };
+  spawnSync(process.execPath, [path.join(SCRIPTS, 'workflow-lite.js'), path.join(SCRIPTS, 'adversarial-verify.workflow.js'), '--args', JSON.stringify(args), '--out', out],
+    { cwd: dir, env: entornoDe(home, sid, { TYCON_WFLITE_AGENT_CMD: `${process.execPath} ${stub}` }), encoding: 'utf8', timeout: 60000, windowsHide: true });
+  const huella = JSON.parse(fs.readFileSync(out, 'utf8')).huella_del_carril;
+  assert.match(String(huella), /^[0-9a-f]{16,}$/);
+  const lanzado = carrilDe(state, sid).paseLanzado;
+  assert.ok(lanzado, 'el carril anota el lanzamiento');
+  assert.equal(lanzado.huella, huella);
+  assert.ok(Number.isFinite(Date.parse(lanzado.at)));
+  // otra salida del guion no toca el carril
+  const otraCasa = tmp('adhoc-home-');
+  const otroEstado = conCarril(otraCasa, sid, path.join(dir, 'scripts', 'lib', 'plan-review.js'));
+  spawnSync(process.execPath, [path.join(SCRIPTS, 'workflow-lite.js'), path.join(SCRIPTS, 'adversarial-verify.workflow.js'), '--args', JSON.stringify(args), '--out', path.join(otraCasa, 'salida.json')],
+    { cwd: dir, env: entornoDe(otraCasa, sid, { TYCON_WFLITE_AGENT_CMD: `${process.execPath} ${stub}` }), encoding: 'utf8', timeout: 60000, windowsHide: true });
+  assert.equal(carrilDe(otroEstado, sid).paseLanzado, undefined);
 });

@@ -24,6 +24,13 @@ const VERDICT = path.join(SCRIPTS, 'lib', 'adversarial-verdict.js');
 const { juntarRepeticion, LENTES_DEL_PASE } = require(VERDICT);
 
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
+/** `juntar` por la línea de comandos lee lo que anotó el arnés al lanzar: con una casa de prueba, nunca la real. */
+function entornoDePrueba() {
+  const home = tmp('adv-repeat-home-');
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 's-adv-repeat', TYCON_HOME: '' };
+  for (const k of ['NODE_TEST_CONTEXT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'TYCON_STATE_DIR']) delete env[k];
+  return env;
+}
 const SELLOS = { '/r': 'a'.repeat(40) };
 const BASE = { repo: '/r', base: 'b'.repeat(40) };
 
@@ -106,12 +113,12 @@ test('T5 Cli_Juntar — escribe el resultado y sale 0; con otro sello sale 2 sin
   // la repetición escribió su prueba después del resultado del pase
   const despues = new Date(fs.statSync(previo).mtimeMs + 1000);
   for (const f of ['COMO-SE-CORRIO.txt', 'probe.js.txt']) fs.utimesSync(path.join(run, 'step-05b-probes', `caza-${k}`, f), despues, despues);
-  const r = spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run });
+  const r = spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run, env: entornoDePrueba() });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(JSON.parse(fs.readFileSync(previo, 'utf8')).medido, true);
   fs.writeFileSync(rep, JSON.stringify({ lentes: [medida(run, k)], solo_lentes: [k], sellos: { '/r': 'e'.repeat(40) }, base_del_pase: BASE }));
   const antes = fs.readFileSync(previo, 'utf8');
-  const mal = spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run });
+  const mal = spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run, env: entornoDePrueba() });
   assert.equal(mal.status, 2);
   assert.equal(fs.readFileSync(previo, 'utf8'), antes);
 });
@@ -122,7 +129,7 @@ test('T6 Guion_CorreSoloLasLentesPedidas — un solo pedido de cazador, y el res
   const dir = tmp('adv-repeat-ag-');
   const args = path.join(dir, 'args.json');
   fs.writeFileSync(args, JSON.stringify({ repo: '/tmp/x', base: 'abcdef1234567', files: ['a.js'], storyPath: '/tmp/s.md', runDir: path.join(dir, 'run'), solo_lentes: ['determinism-ordering'] }));
-  const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'workflow-lite.js'), path.join(SCRIPTS, 'adversarial-verify.workflow.js'), '--args-file', args, '--agents-dir', path.join(dir, 'ag'), '--out', path.join(dir, 'out.json')], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'workflow-lite.js'), path.join(SCRIPTS, 'adversarial-verify.workflow.js'), '--args-file', args, '--agents-dir', path.join(dir, 'ag'), '--out', path.join(dir, 'out.json')], { encoding: 'utf8', env: entornoDePrueba() });
   const pedidos = fs.readdirSync(path.join(dir, 'ag')).filter((f) => f.endsWith('.prompt.txt'));
   assert.deepEqual(pedidos.map((f) => f.replace(/-[0-9a-f]+\.prompt\.txt$/, '')), ['hunt_determinism-ordering'], r.stderr);
 });
@@ -154,7 +161,7 @@ test('T7 Juntar_LaRepetidaNoValeConLaPruebaDelPrimerIntento — la prueba vieja 
   fs.writeFileSync(rep, JSON.stringify(parte));
   const st = fs.statSync(previo);
   fs.utimesSync(caza, new Date(st.mtimeMs - 60000), new Date(st.mtimeMs - 60000));
-  const r = spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run });
+  const r = spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run, env: entornoDePrueba() });
   assert.equal(r.status, 3, r.stderr);
   assert.deepEqual(JSON.parse(fs.readFileSync(previo, 'utf8')).lentes_sin_medir, [k]);
 });
