@@ -350,7 +350,7 @@ function leerGh(propias, resto, corte, cuerpos, lugar) {
   // el texto (con el cuerpo de un bloque ya puesto) y si la terminal lo arma (`literal: false`); y qué iba entre comillas
   // y si lo que arma la terminal llega como una sola palabra (`comillas`, `parteLibre`, `unaSola`: ver command-tokens.js)
   const palabras = resto.map((f) => ({ texto: leer(f.texto), literal: !f.expande, comillas: f.comillas ?? null,
-    parteLibre: f.parteLibre !== false, unaSola: f.unaSola !== false && !f.partida }));
+    parteLibre: f.parteLibre !== false, unaSola: f.unaSola === true && !f.partida }));
 
   // grupo y verbo: los que vienen PEGADOS a `gh` (`gh pr create`). Buscar «el primer argumento que no es una opción»
   // dejaría elegir el verbo desde un valor: `gh pr create --title view …` se leía como `gh pr view`, de lectura. Si en
@@ -658,20 +658,29 @@ const CORRE_A_OTRO = new Set(['xargs', 'timeout', 'nice', 'stdbuf', 'caffeinate'
 const LANZADORES = new Set([...CORRE_A_OTRO, ...AGRUPADORES, 'env', 'command', 'exec', 'sudo', 'nohup', 'time', 'builtin', 'noglob', 'ionice', 'taskset']);
 /**
  * El programa que corre al `gh` de la posición `donde` (T-922): en `do xargs gh …` es `xargs`, no `do`; en `timeout 30
- * gh` es `timeout`. Se busca hacia atrás desde el `gh`, saltando sólo opciones (`-n`), números (`30`, `5m`) y
- * asignaciones (`A=b`); cualquier otra palabra en el medio, o una que arma la terminal, es `null`: no se sabe quién lo
- * corre (`do foo gh`, `env -C x gh`). Es un dato: ningún freno lo usa todavía para dejar pasar algo.
+ * gh` es `timeout`. Todo lo que va desde el comando hasta el `gh` tiene que ser una cadena de lanzadores, con sus opciones
+ * (`-n`), números (`30`, `5m`) y asignaciones (`A=b`); si hay otra palabra (`echo xargs gh`, `do foo gh`, `env -C x gh`)
+ * o una que arma la terminal, es `null`: no se sabe quién lo corre. Con más de un lanzador que no sólo agrupa
+ * (`xargs timeout 30 gh`) también es `null`: el de afuera puede sumarle argumentos, y nombrar sólo el de adentro lo
+ * escondería. Es un dato: ningún freno lo usa todavía para dejar pasar algo.
  */
 function lanzadorInmediato(seg, i, donde) {
-  for (let k = donde - 1; k >= i; k -= 1) {
+  let inmediato = null;
+  let queLanzan = 0;
+  for (let k = i; k < donde; k += 1) {
     const f = seg[k];
     if (!f || !f.esBandera || f.expande) return null;
     const t = String(f.texto);
-    if (LANZADORES.has(path.basename(t).toLowerCase())) return t;
-    if (/^-/.test(t) || /^\d+(\.\d+)?[smhd]?$/.test(t) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(t)) continue;
+    const base = path.basename(t).toLowerCase();
+    if (LANZADORES.has(base)) {
+      inmediato = t;
+      if (!AGRUPADORES.has(base)) queLanzan += 1;
+      continue;
+    }
+    if (inmediato !== null && (/^-/.test(t) || /^\d+(\.\d+)?[smhd]?$/.test(t) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(t))) continue;
     return null;
   }
-  return null;
+  return queLanzan > 1 ? null : inmediato;
 }
 
 /** Las redirecciones no son argumentos del programa: `>/dev/null`, `2>&1`, `&> salida.txt`, `> archivo`, `< archivo`. */

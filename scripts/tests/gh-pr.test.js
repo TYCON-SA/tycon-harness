@@ -744,6 +744,12 @@ test('T922 Tokens_SayTheQuotingAndWhetherTheWordStaysOne', () => {
   // …y las que se abren en varias adentro de comillas dobles; `"$*"` y `"${a[0]}"` quedan una
   assert.deepStrictEqual(by('"$@" "${@}" "${a[@]}" "${(@)a}" "$*" "${a[0]}" "$(c)"').map((f) => [f.texto, f.unaSola]),
     [['$@', false], ['${@}', false], ['${a[@]}', false], ['${(@)a}', false], ['$*', true], ['${a[0]}', true], ['$(c)', true]]);
+  // las de zsh que se abren sin `@` entre llaves, una anidada y una con el `@` lejos (revisión de Fable)
+  const largo = '"${a' + 'x'.repeat(300) + '[@]}"';
+  assert.deepStrictEqual(by('"$a[@]" "$argv[@]" "${=a}" "${(f)a}" "${(s: :)a}" "${${a}[@]}" ' + largo + ' "$a[1]"').map((f) => f.unaSola),
+    [false, false, false, false, false, false, false, true]);
+  // un comodín sin comillas pegado a algo citado se abre en un argumento por archivo
+  assert.deepStrictEqual(by('f="$d"/* "$d"/? x[ab] "a*"').map((f) => f.unaSola), [false, false, false, true]);
   // lo de antes no cambia
   assert.deepStrictEqual(by('a "$X" $Z').map((f) => [f.expande, f.partida, f.esBandera]), [[false, false, true], [true, false, false], [true, true, true]]);
 });
@@ -764,6 +770,10 @@ test('T922 GhWords_CarryTheQuoting_AndTheImmediateLauncher', () => {
   assert.strictEqual(lanza('timeout 30 gh pr view 5'), 'timeout');
   assert.strictEqual(lanza('nice -n 5 gh pr view 5'), 'nice');
   assert.strictEqual(lanza('f() { foo gh pr create -t a -b b; }'), null);
+  // la cadena entera tiene que ser de lanzadores, y con dos que lanzan no se nombra sólo el de adentro (revisión de Fable)
+  assert.strictEqual(lanza('xargs timeout 30 gh pr view 5'), null);
+  assert.strictEqual(lanza('for n in 1; do xargs nice gh pr view; done'), null);
+  assert.strictEqual(lanza('echo xargs gh pr create -t a -b b'), null);
   assert.strictEqual(lanza('gh pr view 5'), null);
   // la conducta de antes no cambia: lo que arma la terminal sigue sin leerse
   assert.ok(one('gh pr create --title "$T" --body b').ilegible.length > 0);
