@@ -96,8 +96,9 @@ function cmdRevisoresDelCarril(cmd, args) {
         if (!Number.isFinite(adoptado)) return crudo;
         const esPropio = path.resolve(f) === path.resolve(propio);
         return crudo.split('\n').filter((l) => {
-          let t = NaN;
-          try { t = Date.parse(JSON.parse(l).ts); } catch { return true; }
+          let d;
+          try { d = JSON.parse(l); } catch { return true; }
+          const t = Date.parse(d && d.ts);
           return !Number.isFinite(t) || (esPropio ? t >= adoptado : t <= adoptado);
         }).join('\n');
       };
