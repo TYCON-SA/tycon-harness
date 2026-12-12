@@ -2618,6 +2618,12 @@
       "requiere": []
     },
     {
+      "__nota": "lo que hizo una ejecución sigue valiendo en otra sesión: check-count lee el registro de todas sus sesiones (adoptada o relanzada) desde que arrancó, adopt-session adopta un camino corto con su firma, y el carril anota la carpeta de su lista. Una HOME de laboratorio y carpetas temporales, sin red.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/session-chain.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el pase de un camino corto que queda sin medir tiene salida: juntar la repetición de sus lentes sobre la misma huella del carril, o pedir el salteo firmado. Carpetas temporales y un repo de juguete, sin red.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adhoc-adversarial-unmeasured.test.js",
@@ -4552,6 +4558,12 @@
       "__nota": "la lista de lo que espera a la persona (scripts/lib/signature-list.js): el registro, lo que lo cierra, la pasada de a una y la llave.",
       "raiz": "arnes",
       "ruta": "tests/signature-list.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "owner-next le da a la coordinadora el comando delegado entero y listo, con su --repo y --for-session, y la forma de la terminal conserva el --repo del pedido: el cuadro y la repetición de la sesión son del mismo pedido (T-879).",
+      "raiz": "arnes",
+      "ruta": "tests/owner-next-whole-command.test.js",
       "requiere": []
     },
     {

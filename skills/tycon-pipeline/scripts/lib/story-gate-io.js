@@ -145,12 +145,15 @@ function firmaDelAdhoc(stateDir, sessionId, adhoc) {
       txt = buf.toString('utf8');
     } finally { fs.closeSync(fd); }
   } catch (e) { return { ok: false, motivo: `no pude leer el registro de firmas (${e.code || e.message})` }; }
-  const sid = String(sessionId);
+  // un carril adoptado (`adhoc adopt`, T-880) conserva la firma que dio el dueño: su renglón nombra a la sesión que lo
+  // pidió, y el carril dice de qué sesiones viene. Sólo `adhoc adopt` escribe esos campos, y sólo de una sesión que no vive
+  const sesiones = new Set([String(sessionId), ...[adhoc.adoptedFrom, ...(Array.isArray(adhoc.sesionesAnteriores) ? adhoc.sesionesAnteriores : [])]
+    .filter((s) => typeof s === 'string' && s).map((s) => s.replace(/[/\\]/g, '_'))]);
   for (const linea of txt.split('\n')) {
     if (!linea.includes('adhoc-lane')) continue;
     let o;
     try { o = JSON.parse(linea); } catch { continue; }
-    if (!['adhoc-lane-signed', 'adhoc-lane:sobre-cupo-signed'].includes(o.name) || o.status !== 'ok' || String(o.destino) !== sid) continue;
+    if (!['adhoc-lane-signed', 'adhoc-lane:sobre-cupo-signed'].includes(o.name) || o.status !== 'ok' || !sesiones.has(String(o.destino))) continue;
     const t = Date.parse(o.ts || '');
     if (!Number.isNaN(t) && t <= hasta && t >= hasta - FIRMA_ADHOC_MARGEN_MS) return { ok: true };
   }

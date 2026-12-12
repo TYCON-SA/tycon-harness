@@ -6,7 +6,7 @@
  * Lo que cambia mientras corre (los avisos del portón, la sesión para la que se trabaja) y las rutas del despachador
  * se leen de `estadoPipeline`, en el módulo compartido, en el momento de usarlos.
  */
-const { estadoPipeline, MODELOS, PROPIA, STORY_GOLD, deriveStoryId, esCodex, fs, os, ownerWindow, packsLib, path, readSessionMarker, readText, sessionLogPath, stateDirOf } = require('./pipeline-shared.js');
+const { estadoPipeline, MODELOS, PROPIA, RUNS_DIR, STORY_GOLD, deriveStoryId, esCodex, fs, os, ownerWindow, packsLib, path, readSessionMarker, readText, sessionIdFileKey, stateDirOf } = require('./pipeline-shared.js');
 const { PRECHEQUEO, aplicarModelosDeRevisores, filasDeRevisores, lanzamientosDelSet, buildAdvisorContext, conLanzadorCodex, congelarVuelta, contextoConLaCopia, emptyWorkGate, logStep5Start, reglasRevisores, reloopHintsFor, resumenReglas, rethinkGate, salidaDelFreno, tierDe, validateFilesExist, fotoAlLanzar } = require('./pipeline-advisor-context.js');
 const { MECH_NUNCA_SACA, aplicarDecisionValidador, computeAdvisorSet, computeBase, computeCompletitud, computeConditional, computeMechDiscount, detectStack, lanzadorCodex, paquetesActivos, paquetesInstalados, resumenPaquetes, revisoresDelNucleo, revisoresPorConfirmar, salidaGrande, sumarPorConfirmar, unique } = require('./pipeline-advisor-set.js');
 const { anotarLanzamientos, conModelosDeLaCorrida, decirModelos, modoDeLaCorrida, orgModels, pedidosDeModelos } = require('./pipeline-models.js');
@@ -18,10 +18,13 @@ const { computeRiskClass, computeRunSize, parseFrontmatterList, runSizeDelMarcad
 //   spawn: o no se corrieron los advisors o la registración está rota. El caller
 //   (check-count) FALLA CERRADO en este caso: caer en silencio al --ran del LLM
 //   dejaría pasar un paso de revisores sin ningún spawn registrado.
+// — la ejecución que pasó por varias sesiones (adoptada, relanzada con otro id) se lee entera: el registro de cada una
+//   de sus sesiones (advisor-round.js `lineasDeLaEjecucion`). Uno que no se puede leer va a `problemas` y no se cuenta.
 function advisorsRunSinceStart() {
-  let raw;
-  try { raw = fs.readFileSync(sessionLogPath(), 'utf8'); } catch { return { sawStart: false, expected: null, ran: [] }; }
-  const lines = raw.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  const { lineasDeLaEjecucion } = require('./advisor-round.js');
+  const ejecucion = lineasDeLaEjecucion({ marker: readSessionMarker(), sid: sessionIdFileKey(), dir: RUNS_DIR });
+  if (ejecucion.problemas.length) return { sawStart: false, expected: null, ran: [], problemas: ejecucion.problemas };
+  const lines = ejecucion.lineas;
   if (lines.length === 0) return { sawStart: false, expected: null, ran: [] };
   const startIdx = require('./advisor-round.js').inicioDeLaRonda(lines);
   // `nuevaCorrida`: el registro tiene una ronda, pero de la corrida anterior; ésta todavía no corrió `advisors`
@@ -642,7 +645,7 @@ function sinRondaQueHacer() {
 
 function cmdCheckCount(cmd, args) {
   // contar sin la constancia de que corrieron lo firma el dueño, siempre y antes de contar: con la firma, el registro
-  // de revisores que se lee es el de la sesión destino (sessionLogPath lee la variable que fija fijarDestino)
+  // de revisores que se lee es el de la sesión destino (sessionIdFileKey lee la variable que fija fijarDestino)
   if (args.trustRan) {
     const ow = ownerWindow();
     const stateDir = stateDirOf(os.homedir());
@@ -719,7 +722,9 @@ function cmdCheckCount(cmd, args) {
       source = '⚠️⚠️ --trust-ran EXPLÍCITO sin step5-start: el caller pidió confiar en --ran (sin verificación real)';
     } else {
       process.stderr.write(
-        '🛑 check-count FALLÓ CERRADO — no hay step5-start en el registro: `pipeline.js advisors` no corrió en esta corrida.\n' +
+        (state.problemas && state.problemas.length
+          ? `🛑 check-count FALLÓ CERRADO — ${state.problemas.join('; ')}: sin ese registro la vuelta de la ejecución no se cuenta entera.\n`
+          : '🛑 check-count FALLÓ CERRADO — no hay step5-start en el registro: `pipeline.js advisors` no corrió en esta corrida.\n') +
         'Sin ese registro no hay set esperado ni spawns contra qué contar, y un OK sería un verde sobre nada.\n' +
         sinRondaQueHacer() +
         'Confiar en una lista de revisores dada por vos lo decide la persona, no el agente: si quiere, lo firma en la ventana de permiso o en su terminal.\n',
