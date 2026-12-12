@@ -506,6 +506,23 @@ function leftInPr(home, live, now, problems) {
   return out;
 }
 
+/**
+ * Las sesiones vivas que traspasaron su pedido al cuidador (T-980, `pr-keeper.js hand-off`): `Map<sid, traspaso>`. Sólo con
+ * el cuidador vivo: sin él, nadie mira el pedido y la sesión no se cierra. Lo que no puede leer va a `problems`.
+ */
+function handedOff(home, live, now, problems) {
+  const out = new Map();
+  const sids = new Set(live.filter((x) => x && x.sid).map((x) => String(x.sid)));
+  if (!sids.size) return out;
+  try {
+    const K = require('./pr-keeper.js');
+    if (!K.alive({ home, now })) return out;
+    for (const t of K.handoffs({ home, now })) if (t.sid && sids.has(String(t.sid)) && !out.has(String(t.sid))) out.set(String(t.sid), t);
+  } catch (e) { problems.push(`los traspasos al cuidador de pedidos (${label(e.message, 120)})`); }
+  return out;
+}
+const handoffText = (t) => `pedido ${t.number} (${label(String(t.repo).split('/').pop(), 60)})`;
+
 // Las corridas detenidas con su plan firmado, de la firma más vieja a la más nueva: los marcadores de `active/` cuya sesión
 // no vive (ni de Claude ni un hilo de Codex con actividad reciente) y los de `pruned/`. Los filtros van en orden y el primero que falla la descarta: plan firmado, pasos pendientes,
 // tocada hace menos de 24 h, ningún otro marcador de su historia en `active/`, y recién al final la historia en
@@ -1628,8 +1645,12 @@ function keeperLines(opts, problems) {
     const enOtra = () => {
       try { return (opts.keeperMachine || (() => K.maquinaDelCuidador({ home, env: opts.env || process.env, arnes: tree })))().otra === true; } catch { return false; }
     };
-    if (!K.alive({ home, ...(opts.now == null ? {} : { now: Number(opts.now) }) }) && fs.existsSync(path.join(tree, 'team-repos.json')) && !enOtra()) {
-      lines.push(`Coordinación: el cuidador de pedidos no corre: lanzalo de fondo con node "${path.join(__dirname, 'pr-keeper.js')}" run`);
+    const reloj = opts.now == null ? {} : { now: Number(opts.now) };
+    if (!K.alive({ home, ...reloj }) && fs.existsSync(path.join(tree, 'team-repos.json')) && !enOtra()) {
+      // los pedidos traspasados (T-980) no los mira nadie más: su sesión ya terminó
+      const traspasados = K.handoffs({ home, ...reloj });
+      const nadie = traspasados.length ? ` y ${traspasados.length === 1 ? 'hay 1 pedido traspasado' : `hay ${traspasados.length} pedidos traspasados`} que nadie mira (${traspasados.map((t) => t.number).join(', ')})` : '';
+      lines.push(`Coordinación: el cuidador de pedidos no corre${nadie}: lanzalo de fondo${nadie ? ' ya' : ''} con node "${path.join(__dirname, 'pr-keeper.js')}" run`);
     }
     // se borran recién con los renglones ya armados para el turno
     avisos.ack();
@@ -2956,16 +2977,26 @@ function oneTaskLines(opts, sid, s, problems) {
   // la quieta y la que espera algo de afuera ya lo dicen en su propio renglón
   const ownLine = new Set([...s.quiet, ...(s.outsideWaiting || [])].map((x) => String(x.sid)));
   const mine = [...left].filter(([x]) => x !== sid);
+  const handed = [...(s.handedOff || new Map())].filter(([x]) => x !== sid);
   const keys = [];
   for (const [x, e] of mine) {
-    keys.push(`${x}@${e.at}`);
+    // traspasada no se dice: si el cuidador muere, la línea de siempre sale entonces
+    if (!(s.handedOff && s.handedOff.has(x))) keys.push(`${x}@${e.at}`);
     for (const n of e.nuevas) keys.push(`${x}:${n}`);
   }
+  for (const [x, t] of handed) keys.push(`${x}>${t.repo}#${t.number}`);
   const nuevos = unsaid(opts, sid, 'una-ficha', keys, problems);
   const lines = [];
+  const names = new Map([...s.working, ...s.waiting, ...s.quiet].map((w) => [String(w.sid), w.session]));
+  // la que traspasó su pedido al cuidador (T-980) se cierra ya: un rojo o un choque lo avisa el cuidador, con su carpeta
+  for (const [x, t] of handed) {
+    if (!nuevos.has(`${x}>${t.repo}#${t.number}`) || ownLine.has(x)) continue;
+    const name = names.get(x) || t.session || x;
+    lines.push(`Coordinación: ${name} traspasó su ${handoffText(t)} al cuidador: cerrala ya (close --name ${name}). Un rojo o un choque te lo avisa el cuidador, con su carpeta. La ficha siguiente va a una sesión nueva.`);
+  }
   for (const [x, e] of mine) {
     const fichas = e.fichas.length ? ` (${e.fichas.join(', ')})` : '';
-    if (e.now && nuevos.has(`${x}@${e.at}`) && !ownLine.has(x)) lines.push(`Coordinación: ${e.session} dejó su ficha${fichas} en un pedido (${require('../lib/owner-wait-card.js').waitPhrase(e.pedido)}): no le des otra; cuando entre, cerrala. La ficha siguiente va a una sesión nueva.`);
+    if (e.now && nuevos.has(`${x}@${e.at}`) && !ownLine.has(x) && !(s.handedOff && s.handedOff.has(x))) lines.push(`Coordinación: ${e.session} dejó su ficha${fichas} en un pedido (${require('../lib/owner-wait-card.js').waitPhrase(e.pedido)}): no le des otra; cuando entre, cerrala. La ficha siguiente va a una sesión nueva.`);
     const otras = e.nuevas.filter((n) => nuevos.has(`${x}:${n}`));
     if (otras.length) lines.push(`Coordinación: ${e.session} ya dejó su ficha${fichas} en un pedido y anotó ${otras.join(', ')}: cada ficha encadenada relee todo su contexto. Lo nuevo va a una sesión nueva; a ${e.session}, cerrala cuando entre su pedido.`);
   }
@@ -2992,6 +3023,9 @@ function outsideWaitLines(opts, sid, s, working, cap, getBoard, problems) {
   const light = b.light.slice(0, 3);
   const lines = waiting.map((w) => {
     const head = `Coordinación: ${w.session} ${require('../lib/owner-wait-card.js').waitPhrase(w.waitingFor)}${w.since == null ? '' : ` desde las ${hhmm(w.since)}`}`;
+    // la que traspasó su pedido al cuidador se cierra ya (T-980), aunque haya anotado que espera su propio pedido
+    const t = s.handedOff && s.handedOff.get(String(w.sid));
+    if (t) return `${head}: traspasó su ${handoffText(t)} al cuidador; no le des otra: cerrala ya.`;
     // la que espera su propio pedido no recibe otra cosa: cierra su historia apenas entre
     if (w.propio) return `${head}: espera su propio pedido; la dejo libre para cerrar su historia apenas entre.`;
     // la que dejó su ficha en un pedido tampoco (T-970): la ficha siguiente va a una sesión nueva
@@ -3108,6 +3142,8 @@ function capNotice(opts = {}) {
   const problems = who.problem ? [who.problem, ...s.problems] : [...s.problems];
   // las que dejaron su ficha en un pedido (T-970): no reciben otra, ni de lo liviano
   s.left = leftInPr(opts.home || require('os').homedir(), [...s.working, ...s.waiting], s.now, problems);
+  // las que traspasaron su pedido al cuidador (T-980): se cierran ya
+  s.handedOff = handedOff(opts.home || require('os').homedir(), [...s.working, ...s.waiting, ...s.quiet], s.now, problems);
   // la coordinadora no ocupa lugar en el tope: la misma cuenta que `open` y el freno de cierre (occupied, T-809)
   const working = occupied(s, opts.home || require('os').homedir()).others.filter((w) => w.sid !== sid);
   const cap = s.cap.value;
@@ -3150,6 +3186,8 @@ function capNotice(opts = {}) {
     let light = [];
     try { light = getBoard().light; } catch (e) { problems.push(`la fila liviana (${e.code || e.message})`); }
     for (const q of quietas) {
+      const t = s.handedOff.get(String(q.sid));
+      if (t) { lines.push(`Coordinación: ${q.session} está quieta hace ${q.minutes} min y traspasó su ${handoffText(t)} al cuidador: no le des otra; cerrala ya.`); continue; }
       if ((s.left.get(q.sid) || {}).now) { lines.push(`Coordinación: ${q.session} está quieta hace ${q.minutes} min y ya dejó su ficha en un pedido: no le des otra; cerrala cuando entre, o ya si entró.`); continue; }
       lines.push(light.length && q.minutes >= QUIET_LIGHT_MIN
         ? `Coordinación: ${q.session} está quieta hace ${q.minutes} min: dale algo liviano — ${lightText(light)}.`
@@ -3515,7 +3553,9 @@ function idleCheck(opts = {}) {
   if (who.problem || s.problems.length) return { ...out, why: 'estado-ilegible', problems: who.problem ? [who.problem, ...s.problems] : [...s.problems] };
   // la que dejó su ficha en un pedido no recibe otra (T-970): no se le pide trabajo liviano
   const left = leftInPr(home, [...s.working, ...s.waiting], now, out.problems);
-  const inPr = (x) => Boolean((left.get(x) || {}).now);
+  // ni la que traspasó su pedido al cuidador (T-980): se cierra
+  const handed = handedOff(home, [...s.working, ...s.waiting, ...s.quiet], now, out.problems);
+  const inPr = (x) => Boolean((left.get(x) || {}).now) || handed.has(String(x));
   const quietas = s.quiet.filter((q) => q.sid !== sid && !inPr(q.sid) && q.minutes >= IDLE_GATE_MIN).map((q) => ({ sid: q.sid, session: q.session, what: `quieta hace ${q.minutes} min` }));
   // la que espera su propio pedido (`--kind pedido`, hasta PROPIO_MAX_MS) no cuenta: queda libre para cerrar su historia
   const esperan = (s.outsideWaiting || []).filter((w) => w.sid !== sid && !w.propio && !inPr(w.sid) && w.since != null && now - w.since >= IDLE_GATE_MIN * 60000)
@@ -4590,7 +4630,10 @@ function openNow(opts) {
   const rolTurno = turno.firma || (designada && !designada.error) ? turno.rol : null;
   // una ficha por sesión y los mensajes sólo cuando hacen falta (T-970): cada mensaje despierta a la coordinadora y le hace
   // releer todo su contexto, y cada ficha encadenada hace lo mismo con la sesión
-  const heavyRule = rolTurno ? ` — Nada pesado sin turno de la ${rolTurno}: suite completa, banco, examen, portón, la tanda de revisores del pipeline, pase adversarial (una revisión suelta de Fable no lo pide). — Esta sesión es para esta ficha sola: cuando la dejes en un pedido en verde o encolado, se cierra. — A la ${rolTurno} le escribís sólo por un pedido listo para encolar, una firma, una traba o una decisión (pedir un turno es una), o una falla nueva del arnés; nunca para dar el estado.` : '';
+  // la espera de la CI y de la cola no va en la sesión de la ficha (T-980): al abrir su pedido lo traspasa al cuidador y
+  // termina, y un rojo o un choque lo arregla una sesión nueva con el contexto chico
+  const handoffCmd = `node "${path.join(__dirname, 'pr-keeper.js')}" hand-off --session ${name} --repo <org/repo> --number <n>`;
+  const heavyRule = rolTurno ? ` — Nada pesado sin turno de la ${rolTurno}: suite completa, banco, examen, portón, la tanda de revisores del pipeline, pase adversarial (una revisión suelta de Fable no lo pide). — Esta sesión es para esta ficha sola: cuando abras su pedido y su CI arranque, sin una firma pendiente, traspasalo al cuidador de pedidos (${handoffCmd}), avisale el número a la ${rolTurno} y terminá; si el traspaso dice que nadie lo miraría, seguí vos hasta que quede en verde o encolado. — A la ${rolTurno} le escribís sólo por un pedido traspasado o listo para encolar, una firma, una traba o una decisión (pedir un turno es una), o una falla nueva del arnés; nunca para dar el estado.` : '';
   const job = slot
     ? `${task}${heavyRule} — Trabajás en el puesto ${slot.path}, en la rama ${slot.branch}. Al terminar, con todo commiteado, soltalo: node "${path.join(__dirname, 'work-slots.js')}" release "${slot.path}"`
     : copy
