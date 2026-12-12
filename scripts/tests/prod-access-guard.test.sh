@@ -805,7 +805,7 @@ pasa "8.14 T24 Undecidable_OutOfScope_Passes (timing-history)" "rm -f $P/timing-
 pasa "8.14 T24 Undecidable_OutOfScope_Passes (setopt, /tmp)" "setopt extendedglob; rm -f /tmp/^foo"
 pasa "8.14 T24 Undecidable_OutOfScope_Passes (setopt, timing-history)" "setopt braceccl; rm -f $P/timing-history/foo-{i}ndex.json"
 
-# T25 · el peor comando de ~32 KB se decide en menos de 1 s: palabras de 1.024 expansiones cada una fuera
+# T25 · el peor comando de ~32 KB se decide rápido: palabras de 1.024 expansiones cada una fuera
 # del alcance, y la escritura protegida al final. Con un tope por palabra, tardaría ~10 s y el reloj dejaría pasar.
 # El segundo es el de una máquina tranquila: el freno con un comando corto, medido en la misma pasada, es la vara de
 # esta máquina ahora, y el peor caso puede tardar hasta 5 veces eso. En la cola, con la máquina cargada, tardó 1.039 ms

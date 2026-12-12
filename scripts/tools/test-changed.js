@@ -401,7 +401,7 @@ function runAll(opts, d) {
     say(`❌ ${r.ruta}`);
     // con el bloque de los casos rojos del corredor (T-954), desde ahí hasta el final; sin él, la cola de siempre
     const cola = String(r.tail || '').split('\n');
-    const desde = cola.findIndex((l) => /^\s*lo que falló \(/.test(l));
+    const desde = cola.findIndex((l) => /^ {5}lo que falló \(/.test(l));
     for (const l of (desde >= 0 ? cola.slice(desde) : cola.slice(-TAIL))) if (l.trim()) say(`     ${l.trim()}`);
     if (r.sola !== false) say(`   Para correrla sola: cd scripts && TYCON_PORTABLE_ONLY=${r.ruta} bash tests/portable-suites.test.sh < /dev/null`);
     else if (r.cmd) say(`   Para correrla sola: ${r.cmd}`);

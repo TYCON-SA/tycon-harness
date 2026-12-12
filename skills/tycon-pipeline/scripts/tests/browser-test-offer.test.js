@@ -371,16 +371,21 @@ test('Rutas_SiempreDentroDelRepo @story-8.67 @ac-4', { timeout: 180000 }, async 
   let errores = '';
   hijo.stderr.on('data', (c) => { errores += c; });
   let salio = null;
-  hijo.on('exit', (code, signal) => { salio = signal || code; });
+  // `close` y no `exit`: llega con su stderr ya entero
+  hijo.on('close', (code, signal) => { salio = signal || code; });
   try {
     const pedir = (ruta) => new Promise((ok, mal) => {
-      http.get({ host: '127.0.0.1', port: puerto, path: ruta }, (res) => { let b = ''; res.on('data', (c) => { b += c; }); res.on('end', () => ok({ code: res.statusCode, body: b })); })
-        .on('error', mal);
+      // cada pedido tiene su límite: un puerto que acepta y no contesta no deja la espera colgada
+      const req = http.get({ host: '127.0.0.1', port: puerto, path: ruta, timeout: 2000 }, (res) => { let b = ''; res.on('data', (c) => { b += c; }); res.on('end', () => ok({ code: res.statusCode, body: b })); });
+      req.on('timeout', () => req.destroy(new Error('sin respuesta en 2 s'))).on('error', mal);
     });
-    // se espera a que el servidor atienda mientras siga vivo, sin un número de intentos: en una CI cargada tardó más de
-    // 15 s en arrancar (T-954). Si se muere antes, la prueba lo dice con su error; el tope es el de la prueba.
+    // se espera a que el servidor atienda mientras siga vivo: en una CI cargada tardó más de 15 s en arrancar (T-954).
+    // Si se muere antes, la prueba lo dice con su error. El plazo de 170 s queda por debajo del tope de la prueba, para
+    // que el rojo salga de acá y el `finally` mate al servidor.
+    const plazo = Date.now() + 170000;
     for (;;) {
       if (salio !== null) assert.fail(`el servidor de la página terminó (${salio}) antes de atender:\n${errores}`);
+      if (Date.now() > plazo) assert.fail(`el servidor de la página siguió vivo 170 s sin atender:\n${errores}`);
       try { await pedir('/__listo'); break; } catch (e) { await new Promise((r) => setTimeout(r, 100)); }
     }
     assert.equal((await pedir('/')).body, 'hola');

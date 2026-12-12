@@ -20,11 +20,7 @@ const { spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..', '..');
 const PORTABLES = path.join(ROOT, 'scripts', 'tests', 'portable-suites.test.sh');
 
-/**
- * Una raíz de juguete con la copia del corredor y las suites dadas ({ nombre: cuerpo }), todas portables. Sus nombres no
- * terminan en «.test.sh»: si esta prueba falla, su mensaje lleva la salida del corredor de juguete, y el aviso de la cola
- * lee del registro de la CI los renglones «· tests/<x>.test.sh (exit N)» como suites rojas de verdad.
- */
+/** Una raíz de juguete con la copia del corredor y las suites dadas ({ nombre: cuerpo }), todas portables. */
 function juguete(suites) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-suites-red-')));
   const tests = path.join(root, 'scripts', 'tests');
@@ -36,6 +32,13 @@ function juguete(suites) {
   for (const [n, cuerpo] of Object.entries(suites)) fs.writeFileSync(path.join(tests, n), cuerpo);
   return root;
 }
+
+/**
+ * La salida del corredor de juguete, para el mensaje de un assert: cada renglón con «| » adelante. Si esta prueba falla,
+ * el aviso de la cola lee del registro de la CI los renglones «· tests/<x> (exit N)» como suites rojas de verdad.
+ */
+const citar = (s) => s.replace(/^/gm, '| ');
+// por eso los textos se comparan con assert.ok: assert.match, al fallar, imprime además el texto entero sin citar
 
 function correr(root) {
   const env = { ...process.env };
@@ -62,11 +65,12 @@ test('T1 SuiteRoja_DiceQueCasoFallo — el renglón de la falla sale en el bloqu
   try {
     const r = correr(root);
     const salida = `${r.stdout}${r.stderr}`;
-    assert.strictEqual(r.status, 1, salida);
+    const aviso = citar(salida);
+    assert.strictEqual(r.status, 1, aviso);
     const bloque = salida.slice(salida.indexOf('❌ roja.sh'));
-    assert.match(bloque.split('suites-portables:')[0], /T25 PeorComando_MenosDeUnSegundo/, `el bloque de la suite roja no nombra el caso:\n${salida}`);
+    assert.ok(/T25 PeorComando_MenosDeUnSegundo/.test(bloque.split('suites-portables:')[0]), `el bloque de la suite roja no nombra el caso:\n${aviso}`);
     const resumen = salida.slice(salida.lastIndexOf('NO dieron verde'));
-    assert.match(resumen, /· tests\/roja\.sh \(exit 1\) — ❌ guarda: T25 PeorComando_MenosDeUnSegundo/, `el resumen final no nombra el caso:\n${salida}`);
+    assert.ok(/· tests\/roja\.sh \(exit 1\) — ❌ guarda: T25 PeorComando_MenosDeUnSegundo/.test(resumen), `el resumen final no nombra el caso:\n${aviso}`);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -78,10 +82,11 @@ test('T2 SuiteRojaSinRenglonDeFalla_QuedaComoAntes — sin un renglón de falla 
   try {
     const r = correr(root);
     const salida = `${r.stdout}${r.stderr}`;
-    assert.strictEqual(r.status, 1, salida);
-    assert.match(salida, /❌ muda\.sh — exit 3[^\n]*\n {5}preparando\n {5}algo se rompió adentro/, salida);
-    assert.doesNotMatch(salida, /lo que falló/, salida);
-    assert.match(salida, /· tests\/muda\.sh \(exit 3\)\n/, salida);
+    const aviso = citar(salida);
+    assert.strictEqual(r.status, 1, aviso);
+    assert.ok(/❌ muda\.sh — exit 3[^\n]*\n {5}preparando\n {5}algo se rompió adentro/.test(salida), aviso);
+    assert.ok(!/lo que falló/.test(salida), aviso);
+    assert.ok(/· tests\/muda\.sh \(exit 3\)\n/.test(salida), aviso);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -96,9 +101,10 @@ test('T3 SuiteDeBashConMAL_NombraElCasoYNoElConteo — «MAL  —» es una falla
   try {
     const r = correr(root);
     const salida = `${r.stdout}${r.stderr}`;
-    assert.strictEqual(r.status, 1, salida);
+    const aviso = citar(salida);
+    assert.strictEqual(r.status, 1, aviso);
     const resumen = salida.slice(salida.lastIndexOf('NO dieron verde'));
-    assert.match(resumen, /· tests\/mal\.sh \(exit 1\) — MAL {2}— caso dos: esperaba 2, dio 3/, salida);
+    assert.ok(/· tests\/mal\.sh \(exit 1\) — MAL {2}— caso dos: esperaba 2, dio 3/.test(resumen), aviso);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

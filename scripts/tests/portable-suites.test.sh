@@ -410,7 +410,7 @@ function siguiente() {
         // marcas: ❌ y «MAL  —» de las suites de bash, ✖ y ✗ de las de node, «not ok» de TAP (sin los # TODO ni # SKIP).
         // El conteo final de las de bash («❌ suite: 1 fallo(s)») queda último: el primer renglón es un caso.
         const renglones = salida.trim().split('\n');
-        const corte = (l, n) => Array.from(l).slice(0, n).join('');
+        const corte = (l, n) => Array.from(l.slice(0, 2 * n)).slice(0, n).join('');
         const fallas = [...new Set(renglones.map((l) => l.trim()).filter((l) => /^(❌|✖|✗|MAL\s+—|not ok\b)/.test(l)
           && !/^✖ failing tests:?$/.test(l) && !/^not ok\b.*#\s*(TODO|SKIP)\b/i.test(l)))];
         const primera = fallas.length ? ` — ${corte(fallas[0], 200)}` : '';
