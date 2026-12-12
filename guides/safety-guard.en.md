@@ -154,7 +154,7 @@ permission).
 | `pr-one-per-repo-guard.js` | 50 s (`TYCON_PR_ONE_PER_REPO_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry. All its queries to the platform share 80% of that time: it names what it could not look at and does not stop because of it. With a clock of a few seconds it cannot look at anything: it always lets the command through, and says so |
 | `pr-auto-complete-guard.js` | 20 s (`TYCON_PR_AUTO_COMPLETE_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `session-cap-guard.js` | 50 s (`TYCON_SESSION_CAP_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
-| `public-push-guard.js` | 60 s | Stops on its own ground (a `gh` that publishes, or a `push`) and lets through outside it |
+| `public-push-guard.js` | 50 s (`TYCON_PUBLIC_GUARD_TIMEOUT_S`, from 1 to 50) | Stops on its own ground (a `gh` that publishes, or a `push`) and lets through outside it |
 | `on-bash-write-gate.js` | 50 s (`TYCON_BASH_GATE_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `safety-guard-pre.sh` | 50 s (`TYCON_SAFETY_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `test-scope-guard-pre.sh` | 50 s (`TYCON_TEST_SCOPE_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
