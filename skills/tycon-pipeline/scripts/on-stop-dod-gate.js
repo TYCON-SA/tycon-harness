@@ -335,23 +335,22 @@ function soloFaltaLaCompleta(marker, failures) {
 
 /**
  * La espera real de la suite completa de esta sesión, o null: el turno pesado pedido (su espera en la fila, heavy-turn.js
- * `readWait`), el turno tomado (la sesión está entre las ejecuciones grandes que corren) o la completa corriendo (el
- * candado de `run-check tests`). El turno vale sólo si es el de las suites: «N suites de …», como lo nombra
- * run-suites-json.js (heavy-turn.js `suitesOf`), y nunca el de un pase (`PARA_UN_PASE`). Otra tarea de fondo no cuenta.
- * `{ what, since }`.
+ * `readWait`) o el turno tomado (la sesión está entre las ejecuciones grandes que corren).
+ * El turno vale sólo si es el de la suite completa: «N suites de … (completa)», como lo nombra run-suites-json.js (una
+ * acotada grande pide el mismo turno sin esa marca), y nunca el de un pase (`PARA_UN_PASE`). El candado de
+ * `run-check tests` no cuenta: lo toma también un portón acotado (la corrida en marcha la deja pasar `runInFlight`, una
+ * vez). Otra tarea de fondo tampoco. `{ what, since }`.
  */
 function esperaDeLaCompleta(sessionId, now = Date.now()) {
   const fresh = (ms) => Number.isFinite(ms) && now - ms <= RUN_IN_FLIGHT_MAX_MS;
   try {
     const ht = require(path.join(__dirname, '..', '..', '..', 'scripts', 'tools', 'heavy-turn.js'));
-    const deLaCompleta = (x) => !!x && ht.suitesOf(x) !== null && !ht.PARA_UN_PASE.test(String(x.what || ''));
+    const deLaCompleta = (x) => !!x && ht.suitesOf(x) !== null && /\(completa\)$/.test(String(x.what || '')) && !ht.PARA_UN_PASE.test(String(x.what || ''));
     const w = ht.readWait(os.homedir(), sessionId, now, { keep: true });
     if (w && fresh(w.at) && deLaCompleta(w)) return { what: `la espera del turno (${w.what || 'ejecución grande'})`, since: new Date(w.at).toISOString() };
     const corre = ht.holders({ home: os.homedir(), now }).find((h) => h && h.sid === sessionId && deLaCompleta(h));
     if (corre) return { what: `la ejecución grande con el turno (${corre.what || 'suite completa'})`, since: new Date(Number(corre.at)).toISOString() };
-  } catch (_) { /* sin el turno (un árbol sin el arnés) no se sabe: se mira el candado */ }
-  const enCurso = runInFlight(sessionId, now);
-  if (enCurso && enCurso.check === 'tests') return { what: 'la suite completa', since: enCurso.since };
+  } catch (_) { /* sin el turno (un árbol sin el arnés) no se sabe: no hay espera */ }
   return null;
 }
 
@@ -544,8 +543,12 @@ function main() {
       delete marker.waitedWork; delete marker.forgivenSameMeasure; delete marker.waitedFullSuite;
       writeMarker(sessionId, marker);
     }
-    // el tope de las esperas de la completa se reinicia sólo con la completa en verde (no con un «sin turno» ni sin medir)
-    if ((marker.checks || {}).tests === 'green' && marker.fullSuiteWaits) {
+    // el tope de las esperas de la completa se reinicia sólo con la suite completa en verde: la corrida que dejó el check
+    // anotó su lista atada a esa hora y dijo que fue completa. Una acotada, un «sin turno» o un run-check a mano, no
+    const at = (marker.checksAt || {}).tests;
+    const completaVerde = (marker.checks || {}).tests === 'green' && (Array.isArray(marker.testsFullReds) ? marker.testsFullReds : [])
+      .some((x) => x && x.completa === true && x.tests_at === at && Array.isArray(x.rutas) && !x.rutas.length);
+    if (completaVerde && marker.fullSuiteWaits) {
       delete marker.fullSuiteWaits;
       writeMarker(sessionId, marker);
     }

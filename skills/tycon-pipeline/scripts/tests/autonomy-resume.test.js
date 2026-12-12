@@ -937,7 +937,7 @@ const COMPLETA_VIEJA = (c, extra = {}) => ({
   ...extra,
 });
 /** La espera del turno pesado de la sesión S, anotada en la fila; `what` como lo nombra run-suites-json.js. */
-function esperaDeTurno(c, what = '190 suites de repo') {
+function esperaDeTurno(c, what = '190 suites de repo (completa)') {
   const fila = path.join(c.estado, 'coordination', 'suite-waits');
   fs.mkdirSync(fila, { recursive: true });
   fs.writeFileSync(path.join(fila, `${S}.json`), JSON.stringify({ sid: S, what, at: Date.now() - 60000 }));
@@ -1047,7 +1047,9 @@ test('T876h CicloDeCompletasRojas_TieneTopePorHistoria @T-876', (t) => {
   assert.match(x.r.stdout, /la vuelta no resolvió ninguno de los fallos/);
   // una completa verde reinicia el tope
   const d = casaNueva(t);
-  escribirMarcador(d, COMPLETA_VIEJA(d, { fullSuiteWaits: { story: '9.99', n: 2 }, checks: { tests: 'green' }, lastFailures: [] }));
+  const VERDE = '2026-12-11T13:00:00.000Z';
+  escribirMarcador(d, COMPLETA_VIEJA(d, { fullSuiteWaits: { story: '9.99', n: 2 }, checks: { tests: 'green' }, checksAt: { tests: VERDE }, lastFailures: [],
+    testsFullReds: [{ repo: d.repo, legible: true, rutas: [], verdes: [], tests_at: VERDE, completa: true }] }));
   cierreCon(d, conversacion(d, []));
   assert.ok(!leerMarcador(d).fullSuiteWaits, 'la completa verde reinicia el tope');
 });
@@ -1072,4 +1074,28 @@ test('T876j ListaDeOtraCompleta_SigueDeteniendo @T-876', (t) => {
     const x = cierreConMarcador(t, marcador);
     assert.ok(x.detenida, `${caso}: detiene como siempre: ${x.r.stdout}`);
   }
+});
+
+// 🔴 Falla con: cualquier `tests` verde (una acotada, un run-check a mano) reiniciaba el tope y daba dos esperas más.
+test('T876k TopeDeEsperas_SoloLoReiniciaLaCompletaVerde @T-876', (t) => {
+  const VERDE = '2026-12-11T13:00:00.000Z';
+  const casos = {
+    'una acotada verde': (c) => [{ repo: c.repo, legible: true, rutas: [], verdes: [], tests_at: VERDE, completa: false }],
+    'un run-check a mano (sin lista de su corrida)': (c) => [{ repo: c.repo, legible: true, rutas: [], verdes: [], tests_at: '2026-12-11T12:00:00.000Z', completa: true }],
+  };
+  for (const [caso, lista] of Object.entries(casos)) {
+    const c = casaNueva(t);
+    escribirMarcador(c, COMPLETA_VIEJA(c, { fullSuiteWaits: { story: '9.99', n: 2 }, checks: { tests: 'green' }, checksAt: { tests: VERDE }, lastFailures: [], testsFullReds: lista(c) }));
+    cierreCon(c, conversacion(c, []));
+    assert.deepStrictEqual(leerMarcador(c).fullSuiteWaits, { story: '9.99', n: 2 }, `${caso}: no reinicia el tope`);
+  }
+});
+
+// 🔴 Falla con: un portón acotado grande pide el mismo turno («N suites de …») y su espera dejaba cerrar sin una
+// completa pedida.
+test('T876l EsperaDeUnaAcotada_NoEsLaDeLaCompleta @T-876', (t) => {
+  const x = cierreConMarcador(t, {}, { turno: '120 suites de repo' });
+  assert.ok(!x.detenida, x.r.stdout);
+  assert.strictEqual((x.out || {}).decision, 'block', `la espera de una acotada no deja cerrar: ${x.r.stdout}`);
+  assert.match(x.out.reason, /Corré la completa/);
 });

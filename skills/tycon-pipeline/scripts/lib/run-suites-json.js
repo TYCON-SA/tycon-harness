@@ -635,7 +635,9 @@ function main(argv, env = process.env) {
 
   const resumen = { corridas: 0, verdes: 0, fallas: [], ausentes: [], suites: [], workers, nucleos: maquina.nucleos, carga: maquina.carga, esperas: { veces: 0, ms: 0 }, wall_ms: 0, deferred_suites: [], unmeasured_suites: [], skills_root: skillsRoot, ...(light ? { light: true } : {}),
     // la corrida de una sola suite (`--suite`): quien juzga el rojo sabe que ya se midió sola
-    ...(suiteOnly ? { suite_only: suiteOnly } : {}) };
+    ...(suiteOnly ? { suite_only: suiteOnly } : {}),
+    // la suite completa: ni acotada a lo tocado, ni liviana, ni una suite sola (el cierre de turno, on-stop-dod-gate.js)
+    completa: !onlyTouched && !light && !suiteOnly };
   const results = new Array(plan.length).fill(null);
   const parallel = [];
   const exclusives = [];
@@ -839,7 +841,9 @@ function main(argv, env = process.env) {
     let t = { ok: true };
     // no poder mirar el turno no frena la suite: se dice y corre, como antes de que hubiera turno. El nombre sale de la
     // carpeta desde donde se lanza: en el árbol armado, `repo` es una carpeta temporal
-    try { if (turn) t = turn.take({ env, what: `${count} suites de ${path.basename(process.cwd())}` }); } catch (e) { console.error(`[suites.json] ⚠️  no pude mirar el turno de las ejecuciones grandes (${e.message}): corro igual`); }
+    // «(completa)» al final distingue el turno de la suite completa del de una acotada grande (on-stop-dod-gate.js); el
+    // número sigue al principio, como lo lee heavy-turn.js `suitesOf`
+    try { if (turn) t = turn.take({ env, what: `${count} suites de ${path.basename(process.cwd())}${resumen.completa ? ' (completa)' : ''}` }); } catch (e) { console.error(`[suites.json] ⚠️  no pude mirar el turno de las ejecuciones grandes (${e.message}): corro igual`); }
     if (!t.ok) {
       console.error(`[suites.json] ${t.message}`);
       escribir(out, { ...resumen, no_medido: t.message });

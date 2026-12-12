@@ -1422,6 +1422,7 @@ test('T876g FullReds_RecordAndRepeat_Noted @T-876 — la completa anota sus roja
   assert.ok(reds, 'la completa roja anota sus rojas');
   assert.deepEqual([reds.legible, reds.rutas, reds.verdes], [true, [A], []]);
   assert.strictEqual(reds.tests_at, marcador(l).checksAt.tests, 'la lista queda atada a la hora de su completa');
+  assert.strictEqual(reds.completa, true, 'la corrida entera queda anotada como completa');
   estado(l, { a: 0 });
   assert.equal(puerta(l, ['--suite', A]).status, 0);
   reds = marcador(l).testsFullReds.find((x) => x.repo === l.repo);
