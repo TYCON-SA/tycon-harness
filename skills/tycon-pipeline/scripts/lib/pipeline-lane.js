@@ -161,8 +161,7 @@ function cmdRevisoresDelCarril(cmd, args) {
     const conPase = !!estadoPase && (estadoPase.vigente || !!estadoPase.choques);
     escribir({ revisores: { ...vista, at, ran, expected: esperado.expected, ...(choque ? { vueltaDeChoque: choque } : {}) },
       ...(conPase ? { pase: { ...carril.pase, ...vista, vueltaDeChoque: choque } } : {}) });
-    process.stdout.write(`${JSON.stringify({ ok: true, ran: ran.length, expected: esperado.expected.length, huella, ...(choque ? { conflictRound: true, renewsDeepReview: !!conPase } : {}) }, null, 2)}\n`);
-    return;
+    return salidaGrande(`${JSON.stringify({ ok: true, ran: ran.length, expected: esperado.expected.length, huella, ...(choque ? { conflictRound: true, renewsDeepReview: !!conPase } : {}) }, null, 2)}\n`, 0);
   }
   // deep-review-gate: se decide en CADA repo del carril con sus propios archivos y su configuración, y manda el más
   // estricto (si en uno corre, corre). Sin historia, el tamaño (liviana: sólo documentación) se mide sobre esos
@@ -193,7 +192,7 @@ function cmdRevisoresDelCarril(cmd, args) {
     if (!base.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no sirve de constancia. Reintentá.');
     escribir({ pase: { huella, ...(sello ? { sello } : {}), at: new Date().toISOString(), salteado: true, motivo: decisiones.map((d) => `${d.repo}: ${d.res.reason}`).join(' · ') } });
   }
-  process.stdout.write(`${JSON.stringify({ ...result, adhoc: true, files, por_repo: decisiones.map((d) => ({ repo: d.repo, run: d.res.run, reason: d.res.reason })) }, null, 2)}\n`);
+  return salidaGrande(`${JSON.stringify({ ...result, adhoc: true, files, por_repo: decisiones.map((d) => ({ repo: d.repo, run: d.res.run, reason: d.res.reason })) }, null, 2)}\n`, 0);
 }
 
 module.exports = { cmdRevisoresDelCarril };
