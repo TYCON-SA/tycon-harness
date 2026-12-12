@@ -1565,14 +1565,15 @@ function avisoDelBanco(a) {
   const { ganchos, problemas } = ganchosDelBanco(a.root, a.base);
   if (problemas.length) console.log(`ℹ️ base-controls: no pude leer ${problemas.length === 1 ? 'un caso' : `${problemas.length} casos`} del banco de la base (${problemas.slice(0, 3).map(safe).join(', ')}): sus ganchos no entran en el aviso del banco`);
   if (!ganchos.size) return;
-  // dónde lee las constancias el banco: las del inventario de la base, o su carpeta de siempre si no declara ninguna
-  const declaradas = approvalFiles(a.inv);
-  const files = declaradas.length ? declaradas : ['.github/control-changes/'];
+  // dónde lee las constancias el banco: las del inventario de la base. Sin ninguna declarada el banco usa su carpeta de
+  // siempre, que este guion no repite: ahí no se arma el comando
+  const files = approvalFiles(a.inv);
   const esConstancia = (p) => files.some((f) => (isApprovalDir(f) ? p.startsWith(f) && /^[^/]+\.json$/.test(p.slice(f.length)) : p === f));
   const cambia = [...new Set(git(a.root, ['diff', '--name-only', '--no-renames', '-z', `${a.base}...${rev}`]).stdout.split('\0').filter(Boolean))]
     .filter((p) => !esConstancia(p)).sort();
   const tocados = cambia.filter((p) => ganchos.has(p));
   if (!tocados.length) return;
+  if (!files.length) { console.log('ℹ️ base-controls: el pedido toca un gancho con casos en el banco de la base, pero el inventario de la base no declara dónde van las constancias: si el banco pide su firma, el comando lo da él'); return; }
   const entries = cambia.map((p) => ({ path: p, blob: blobOf(a.root, rev, p) || 'borrado' }));
   const hash = hashOf(entries);
   const yaEsta = files.some((f) => readApprovals(a.root, rev, [f]).some((x) => x.via === undefined && x.clase === undefined && x.by === 'dueño' && x.hash === hash && Array.isArray(x.rules) && hashOf(x.rules) === hash));
