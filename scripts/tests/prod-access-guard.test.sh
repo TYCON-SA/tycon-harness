@@ -1622,6 +1622,60 @@ pasa  "G1 EchoPipedToGrepForShellName_Passes" "echo \"run sqlcmd -S $PROD notes\
 pasa  "G1 LocalDbInAssignment_Passes" "CONN=\"Server=(localdb)\\\\MSSQLLocalDB;Database=a\" dotnet test"
 pasa  "G1 AssignmentLocalLaterKey_Passes" "CONN=\"Database=a;Server=localhost\" dotnet run"
 pasa  "G1 AwkPipeToSort_Passes" "awk '{print \$1 | \"sort\"}' f.txt"
+# T-937 · lo que quedó afuera de T-927: la bandera que llega por un arreglo o por las posiciones (`set --`, los
+# argumentos de una función); `xargs` delante del cliente cuando la entrada no se ve; expect (`-c` sin blancos, su
+# programa por la entrada, lo que escribe con `send`); el alias de git con `!`, `trap` y `alias`; el comando guardado en
+# una variable del código (también en un objeto de opciones, en una lista de R y entre comillas invertidas);
+# los intérpretes Rscript, lua, julia, deno y bun; `getline` de awk desde una variable (también de `-v`); un comodín
+# que arma `-S` con el nombre de un archivo; la sustitución de proceso que un shell corre como guion; y la palabra con
+# blancos escapados. Y lo que no tiene que frenar: lo mismo hacia un servidor de prueba o hacia nada de bases.
+# 🔴 Falla con: el arreglo sin mirar porque hay un `-S localhost` delante, la entrada de xargs dada por vista, el texto
+# de trap, alias o del alias de git sin leer, la variable del código sin resolver, el intérprete fuera de la lista,
+# el comodín leído como un texto fijo, el `<( … )` leído sólo como su comando de adentro.
+frena "G1 ArrayHiddenServerFlag_Blocks" "a=(-S $PROD); sqlcmd -S localhost \"\${a[@]}\" -Q x"
+frena "G1 SetPositionalHiddenServerFlag_Blocks" "set -- -S $PROD; sqlcmd -S localhost \"\$@\" -Q x"
+frena "G1 FunctionArgsHiddenServerFlag_Blocks" "f() { sqlcmd -S localhost \"\$@\"; }; f -S $PROD"
+frena "G1 XargsUnseenInputToClient_Blocks" "cat lista.txt | xargs sqlcmd -Q x"
+frena "G1 XargsArgFileToClient_Blocks" "xargs -a lista.txt sqlcmd -Q x"
+frena "G1 XargsUnseenInputNextToStaging_Blocks" "cat lista.txt | xargs sqlcmd -S $STAGING -Q x"
+frena "G1 EchoFlagThroughXargs_Blocks" "echo -S $PROD | xargs sqlcmd -Q x"
+frena "G1 ParallelUnseenInputToClient_Blocks" "cat lista.txt | parallel sqlcmd -Q x"
+frena "G1 ExpectEscapedSpaces_Blocks" "expect -c spawn\\ sqlcmd\\ -S\\ $PROD"
+frena "G1 ExpectProgramByPipe_Blocks" "echo 'spawn sqlcmd -S $PROD' | expect"
+frena "G1 ExpectSendToShell_Blocks" "expect -c 'spawn ssh h; send \"sqlcmd -S $PROD\\r\"; interact'"
+frena "G1 GitBangAlias_Blocks" "git -c alias.x='!sqlcmd -S $PROD -Q x' x"
+frena "G1 GitBangAliasQuotedWhole_Blocks" "git -c 'alias.x=!sqlcmd -S $PROD' x"
+frena "G1 TrapCommand_Blocks" "trap 'sqlcmd -S $PROD -Q x' EXIT; echo hola"
+frena "G1 ShellAlias_Blocks" "alias x='sqlcmd -S $PROD'; x -Q y"
+frena "G1 PythonCommandInVariable_Blocks" "python3 -c \"import os; cmd = 'sqlcmd -S $PROD -Q x'; os.system(cmd)\""
+frena "G1 PythonListInVariable_Blocks" "python3 -c \"import subprocess; c = ['sqlcmd', '-S', '$PROD']; subprocess.run(c)\""
+frena "G1 NodeArgsInVariable_Blocks" "node -e \"const a = ['-S', '$PROD']; require('child_process').execFileSync('sqlcmd', a)\""
+frena "G1 RscriptSystem_Blocks" "Rscript -e 'system(\"sqlcmd -S $PROD -Q x\")'"
+frena "G1 RscriptSystem2Vector_Blocks" "Rscript -e 'system2(\"sqlcmd\", c(\"-S\", \"$PROD\"))'"
+frena "G1 LuaOsExecute_Blocks" "lua -e 'os.execute(\"sqlcmd -S $PROD -Q x\")'"
+frena "G1 JuliaRunBackticks_Blocks" "julia -e 'run(\`sqlcmd -S $PROD -Q x\`)'"
+frena "G1 DenoCommandArgs_Blocks" "deno eval 'new Deno.Command(\"sqlcmd\", { args: [\"-S\", \"$PROD\"] }).outputSync()'"
+frena "G1 BunSpawnCmd_Blocks" "bun -e 'Bun.spawn({ cmd: [\"sqlcmd\", \"-S\", \"$PROD\"] })'"
+frena "G1 AwkGetlineFromVariable_Blocks" "awk 'BEGIN { c = \"sqlcmd -S $PROD -Q x\"; while ((c | getline l) > 0) print l }'"
+frena "G1 AwkGetlineFromAssignOption_Blocks" "awk -v c='sqlcmd -S $PROD' 'BEGIN { c | getline l; print l }'"
+frena "G1 GlobBuildsServerFlag_Blocks" "sqlcmd -S localhost -? $PROD"
+frena "G1 ProcessSubstitutionToShell_Blocks" "bash <(echo 'sqlcmd -S $PROD -Q x')"
+frena "G1 ProcessSubstitutionSourced_Blocks" "source <(echo 'sqlcmd -S $PROD')"
+frena "G1 ProcessSubstitutionRedirected_Blocks" "bash < <(echo 'sqlcmd -S $PROD')"
+frena "G1 ShellCommandEscapedSpaces_Blocks" "bash -c sqlcmd\\ -S\\ $PROD"
+pasa  "G1 ArrayWithoutServerFlag_Passes" "files=(a.txt b.txt); for f in \"\${files[@]}\"; do echo \$f; done"
+pasa  "G1 EchoFlagThroughXargsToStaging_Passes" "echo -S $STAGING | xargs sqlcmd -Q x"
+pasa  "G1 XargsReplaceToStaging_Passes" "ls *.sql | xargs -I{} sqlcmd -S $STAGING -i {}"
+pasa  "G1 XargsWithoutClient_Passes" "find . -name '*.log' -print0 | xargs -0 rm -f"
+pasa  "G1 ExpectToStaging_Passes" "expect -c 'spawn sqlcmd -S $STAGING'"
+pasa  "G1 GitAliasPlain_Passes" "git -c alias.l='!git log --oneline' l"
+pasa  "G1 TrapCleanup_Passes" "trap 'rm -rf \"\$TMP\"' EXIT; TMP=\$(mktemp -d)"
+pasa  "G1 AliasPlain_Passes" "alias gs='git status'; gs"
+pasa  "G1 PythonCommandInVariableToStaging_Passes" "python3 -c \"import os; cmd = 'sqlcmd -S $STAGING -Q x'; os.system(cmd)\""
+pasa  "G1 LuaPlain_Passes" "lua -e 'print(os.time())'"
+pasa  "G1 HelpFlagAlone_Passes" "sqlcmd -S localhost -?"
+pasa  "G1 ProcessSubstitutionDiff_Passes" "diff <(git show HEAD:a.txt) a.txt"
+pasa  "G1 ProcessSubstitutionToStaging_Passes" "bash <(echo 'sqlcmd -S $STAGING')"
 # El nombre del cliente con una barra de escape (`s\qlcmd`, `\sqlcmd`): el shell se la come y corre el cliente. La ruta
 # de Windows con barras invertidas también lo nombra.
 # 🔴 Falla con: el nombre partido en la barra como si fuera una ruta (`qlcmd`), que no es un cliente.
