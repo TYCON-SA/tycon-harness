@@ -2010,7 +2010,8 @@ function posicionesFueraDeComillas(texto) {
 //     el mismo comando corre después). `carpeta`: donde corre, si se sabe (`cd` escrito tal cual), o null.
 //     `crudas`: las palabras del comando simple tal como están escritas, sin expandir (con sus comillas, sin las
 //     redirecciones ni las asignaciones de adelante); `asignaciones`: las de adelante (`A=1 B=2 cmd`), `{ nombre, valor }`
-//     con el valor escrito. Un comando que sale de otro (`xargs`, `find -exec`, `docker exec`) lleva las del que lo lanza.
+//     con el valor escrito. `porTuberia`: recibe por `|` o `|&` la salida de la etapa anterior. Un comando que sale de
+//     otro (`xargs`, `find -exec`, `docker exec`) lleva las tres del que lo lanza.
 //   · `textos`: lo que NO corre aunque parezca un comando: el cuerpo de un heredoc que va a un archivo o a un programa
 //     que no es un shell, lo que imprimen echo y printf, y el código de un intérprete (`python3 -c '…'`).
 //   · `escrituras`: los archivos que escribe, `{ ruta, nombre, patron, como, texto }`: `ruta` absoluta y canónica
@@ -2241,7 +2242,7 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos) {
     const porTuberia = k > 0 && segs[k - 1].sep === '|';
     // lo que imprime la etapa de antes, o «no se sabe» (`curl … | bash`): nunca «nada»
     const entrada = porTuberia ? (anterior && anterior.imprime) || { texto: null } : null;
-    const r = leerSegmento(segs[k], { via, hondo, est, cuerpos, entrada, previo: k ? segs[k - 1].sep : '', hayGrupo });
+    const r = leerSegmento(segs[k], { via, hondo, est, cuerpos, entrada, previo: k ? segs[k - 1].sep : '', hayGrupo, porTuberia });
     // el cuerpo que la etapa de antes pasó por la tubería es texto, salvo que esta etapa lo corra
     if (anterior && anterior.pendientes.length && !(porTuberia && r.corrioLaEntrada)) est.textos.push(...anterior.pendientes);
     anterior = r;
@@ -2254,7 +2255,7 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos) {
  * que sigue en la tubería), si corrió como comandos lo que le llegó por la entrada, y los cuerpos de heredoc que pasó
  * por la tubería (son texto salvo que la etapa que sigue los corra).
  */
-function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo }) {
+function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo, porTuberia }) {
   const nada = { imprime: null, corrioLaEntrada: false, pendientes: [] };
   // `function f { …; }` (sin paréntesis): el partidor no abre el grupo, y su cuerpo queda pegado al nombre. Se lee lo
   // que sigue a la llave como comandos (puede correr después, si alguien llama a la función)
@@ -2315,7 +2316,7 @@ function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo
     }
   }
   const escrito = { crudas: escritas, asignaciones: parsed.assignments.filter((a) => !a.builtin).map((a) => ({ nombre: a.name, valor: a.raw })) };
-  const r = clasificar(palabras, crudasDe, { via, hondo, est, alEntrar, hayGrupo, sep: seg.sep, previo, cuerpos, escrito }) || {};
+  const r = clasificar(palabras, crudasDe, { via, hondo, est, alEntrar, hayGrupo, sep: seg.sep, previo, cuerpos, escrito, porTuberia: !!porTuberia }) || {};
   const imprime = r.imprime || null;
   // lo que el comando escribe a un archivo por sus redirecciones (con lo que imprime, si se sabe)
   for (const x of parsed.redirections) {
@@ -2379,7 +2380,7 @@ function lugarDe(texto, est) {
 /** Las palabras como están escritas y las asignaciones de adelante del comando simple (copias: nadie las toca). */
 function escritoDe(ctx) {
   const e = ctx.escrito || { crudas: [], asignaciones: [] };
-  return { crudas: [...e.crudas], asignaciones: e.asignaciones.map((a) => ({ ...a })) };
+  return { crudas: [...e.crudas], asignaciones: e.asignaciones.map((a) => ({ ...a })), porTuberia: !!ctx.porTuberia };
 }
 
 /**

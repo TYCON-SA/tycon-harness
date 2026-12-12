@@ -41,6 +41,11 @@ function revisar(caso) {
     assert.ok(c, `no corre ${p}: ${mostrar()}`);
     assert.deepStrictEqual(c.asignaciones, asignaciones, `las asignaciones de adelante de ${p}`);
   }
+  for (const [p, valor] of Object.entries(caso.porTuberia || {})) {
+    const c = r.comandos.find((x) => x.programa === p);
+    assert.ok(c, `no corre ${p}: ${mostrar()}`);
+    assert.strictEqual(c.porTuberia, valor, `${p} recibe por la tubería`);
+  }
   for (const [p, carpeta] of Object.entries(caso.carpeta || {})) {
     const c = r.comandos.find((x) => x.programa === p);
     assert.ok(c, `no corre ${p}: ${mostrar()}`);
