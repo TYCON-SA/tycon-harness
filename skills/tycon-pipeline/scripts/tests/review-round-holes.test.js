@@ -12,6 +12,8 @@
 //          último revisor: lo cambiado entre servirla y lanzarla entra en el delta de la vuelta siguiente
 //   T-775  pedir el set otra vez sin lanzar revisores no suma una vuelta
 //   T-782  en «Preparar», lo suelto de otra sesión que estaba en el sello y se fue no cuenta como cambio
+//   T-842  al tope, con lo abierto sólo como deuda y un cambio después de la última vuelta, smart-reloop da la vuelta
+//          extra, como «Preparar»
 //
 // Todo corre con una HOME de laboratorio y repos temporales; nada toca la casa real. Las horas salen del reloj de los
 // archivos y del sello, nunca de leer el reloj en la prueba.
@@ -399,4 +401,44 @@ test('T3 FotoDeLaVuelta_ConLaHoraDelSello (T-788) — lo cambiado entre servir l
   assert.strictEqual(v2.r.status, 0, salida(v2.r));
   assert.ok(!v2.json.suspect_empty_delta, salida(v2.r));
   assert.ok((v2.json.delta_files || []).some((f) => String(f).endsWith(path.join('src', 'a.js'))), `src/a.js entra en el delta: ${salida(v2.r)}`);
+});
+
+// 🔴 Falla con: al tope, con una deuda «tope» ya anotada en findings.json y un arreglo propio después de la última vuelta,
+// smart-reloop decía «el recorrido sigue sin otra vuelta» y no daba el comando de la vuelta extra, pero «Preparar» la
+// pedía por los archivos cambiados: había que armarla a mano y la firma se negaba sin el aviso del tope (T-842)
+test('T9 DeudaTope_ConCambiosDespuesDeLaVuelta_DaLaVueltaExtra (T-842) — smart-reloop y «Preparar» usan la misma regla', () => {
+  const C = vueltasHechas('s-rrh-842', 1);
+  const deuda = path.join(C.codigo.repo, '..', 'deuda.json');
+  fs.writeFileSync(deuda, JSON.stringify([{ rule_id: 'TEST-W2', severity: 'WARNING', advisor: 'orquestador', file: 'src/a.js',
+    disposition: 'deferred', deuda: 'tope', reason: 'falta una prueba del borde' }]));
+  const w = C.correr('pipeline.js', ['write-findings', '--story', C.story, '--repo', C.codigo.repo, '--findings', deuda]);
+  assert.strictEqual(w.status, 0, salida(w));
+  // un arreglo propio después de la vuelta 1: «Preparar» lo frena porque nadie lo revisó
+  editar(C, 'src/a.js', CINCO.replace('const uno = 1;', 'const uno = 11;'));
+  C.codigo.git('commit', '-qam', 'el arreglo');
+  const prep = C.correr('marker.js', ['complete-step', 'prepare-commit', '--out-of-order']);
+  assert.strictEqual(prep.status, 2, salida(prep));
+  // la vuelta 2 pasa el tope de 1: frena, y da los pasos de la vuelta extra (no «sigue sin otra vuelta» a secas)
+  const v2 = C.vuelta(2);
+  assert.strictEqual(v2.r.status, 3, salida(v2.r));
+  assert.match(salida(v2.r), /--extra-round/, salida(v2.r));
+  assert.match(salida(v2.r), /cambió después de la última vuelta revisada/, salida(v2.r));
+  // la deuda sigue nombrada como deuda
+  assert.match(salida(v2.r), /TEST-W2/, salida(v2.r));
+  // con el aviso del tope ya dado, la firma de la vuelta extra no se niega por «todavía no se avisó el tope»
+  assert.ok(C.gates().some((g) => g.name === 'review-cap-shown' && g.iter === 2), 'el aviso del tope de la vuelta 2 quedó anotado');
+});
+
+// Sin cambios después de la última vuelta, la deuda «tope» sigue sin pedir otra vuelta (lo de siempre)
+test('T9b DeudaTope_SinCambios_SigueSinOtraVuelta (T-842)', () => {
+  const C = vueltasHechas('s-rrh-842b', 1);
+  const deuda = path.join(C.codigo.repo, '..', 'deuda.json');
+  fs.writeFileSync(deuda, JSON.stringify([{ rule_id: 'TEST-W2', severity: 'WARNING', advisor: 'orquestador', file: 'src/a.js',
+    disposition: 'deferred', deuda: 'tope', reason: 'falta una prueba del borde' }]));
+  const w = C.correr('pipeline.js', ['write-findings', '--story', C.story, '--repo', C.codigo.repo, '--findings', deuda]);
+  assert.strictEqual(w.status, 0, salida(w));
+  const v2 = C.vuelta(2);
+  assert.strictEqual(v2.r.status, 3, salida(v2.r));
+  assert.match(salida(v2.r), /sigue sin otra vuelta/, salida(v2.r));
+  assert.doesNotMatch(salida(v2.r), /--extra-round/, salida(v2.r));
 });

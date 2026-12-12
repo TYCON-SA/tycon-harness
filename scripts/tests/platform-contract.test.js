@@ -913,3 +913,32 @@ test('T14 Conformance_ClickUp_DeclaredOps @story-1.9 @ac-13 — sin token, cada 
   }
   assert.deepStrictEqual(api.llamadas, [], 'ninguna llamada a la API');
 });
+
+test('Platform_DesdeUnaCopiaDeTrabajo_LeeElPerfilYTeamReposDelArbolInstalado (T-943) — una copia del arnés (un puesto, un worktree) no trae los archivos del equipo: valen los del arbol instalado', (t) => {
+  // 🔴 rojo si: corrida desde una copia sin team-profile.json ni team-repos.json, la capa de plataforma lee la copia y
+  //    queda «sin plataforma» aunque el arnés instalado de la misma casa los tenga
+  const tienePropios = ['team-repos.json', 'team-profile.json', 'perfil-equipo.json'].some((n) => fs.existsSync(path.join(ROOT, n)));
+  if (tienePropios) { t.skip('este árbol trae sus propios archivos del equipo: no es una copia de trabajo'); return; }
+  const m = mundo({ platform: { default: 'github' } });
+  // el árbol del mundo es el instalado: el lugar del arnés de la casa apunta a él, y es un clon (trae el instalador)
+  fs.mkdirSync(path.join(m.tree, 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(m.tree, 'scripts', 'install-tycon-hooks.sh'), '#!/bin/sh\n');
+  fs.mkdirSync(path.join(m.home, '.claude'), { recursive: true });
+  fs.symlinkSync(m.tree, path.join(m.home, '.claude', 'tycon-harness'));
+  const env = { ...m.env };
+  delete env.TYCON_TREE;
+  const r = P().chosen({ env, home: m.home });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepStrictEqual(r.value, ['github'], 'la plataforma que eligió el perfil instalado y la de los repos de su team-repos.json');
+  assert.strictEqual(P().profileChoice({ env, home: m.home }).value.default, 'github');
+  // el mismo árbol para las herramientas que lo calculan por su cuenta (el cuidador, la oficina, la aprobación de ramas)
+  assert.strictEqual(P().teamTree({ env, home: m.home }), fs.realpathSync(m.tree));
+  assert.strictEqual(P().teamTree({ env, home: tmp('casa-sin-arnes-') }), ROOT, 'sin arnés instalado, la copia');
+  // quien nombra el árbol lo lee tal cual: un árbol sin archivos sigue sin ellos
+  const vacio = tmp('arbol-vacio-');
+  const nombrado = P().chosen({ env: { ...env, TYCON_TREE: vacio }, home: m.home });
+  assert.deepStrictEqual(nombrado.value, [], JSON.stringify(nombrado));
+  // una casa sin arnés instalado: la copia, como antes
+  const sinLugar = P().chosen({ env: { ...env, HOME: tmp('casa-sin-arnes-') }, home: tmp('casa-sin-arnes-') });
+  assert.deepStrictEqual(sinLugar.value, [], JSON.stringify(sinLugar));
+});

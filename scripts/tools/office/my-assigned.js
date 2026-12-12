@@ -52,7 +52,8 @@ const LINK = 500;
 const WORK_DAYS = 7;
 
 const fileOf = (sdir) => path.join(sdir, 'office', 'my-assigned.json');
-const treeOf = (env, tree) => path.resolve(tree || (env && env.TYCON_TREE) || ROOT);
+// el árbol del equipo: el nombrado, o el de la capa de plataforma (desde una copia de trabajo, el instalado: T-943)
+const treeOf = (env, tree) => (tree ? path.resolve(tree) : require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).teamTree({ env: env || process.env }));
 const config = () => require(path.join(ROOT, 'scripts', 'lib', 'tycon-config.js'));
 
 /** Prendida o apagada: `{ on, porque }`. Un perfil que no se lee no deja saber si la organización la apagó: apagada. */

@@ -1526,7 +1526,8 @@ function greenPrLines(opts, problems) {
 function keeperLines(opts, problems) {
   try {
     const home = opts.home || require('os').homedir();
-    const tree = opts.arnes || path.resolve((opts.env || process.env).TYCON_TREE || path.join(__dirname, '..', '..'));
+    // el árbol del equipo, el de la capa de plataforma: desde una copia de trabajo, el instalado (T-943)
+    const tree = opts.arnes || require(path.join(__dirname, '..', 'lib', 'platform', 'platform.js')).teamTree({ env: opts.env || process.env, home });
     const K = require('./pr-keeper.js');
     const avisos = K.peekNotices({ home });
     const lines = avisos.lines.map((l) => `Coordinación: ${l}`);
@@ -5477,7 +5478,7 @@ async function prWait(f, { leer, listar, leerCi, tree, home = require('os').home
   const platform = require('../lib/platform/platform.js');
   // el repo con su identidad entera si team-repos.json lo declara (Azure DevOps necesita el proyecto); si no, el texto
   // `org/repo`, que GitHub lee tal cual
-  const opciones = tree ? { tree } : {};
+  const opciones = tree ? { tree, home } : { home };
   let repo = null;
   let sinIdentidad = '';
   // con el proyecto escrito, la identidad entera sin mirar el perfil: Azure DevOps necesita el proyecto
