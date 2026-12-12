@@ -1828,10 +1828,12 @@ function terrainText(raw) {
   } catch (_) { /* no es JSON: el texto crudo */ }
   return String(raw || '').replace(/\\[nrt]/g, ' ');
 }
-// el reloj propio del modo freno: en uso normal la revisión tarda menos de medio segundo y sus esperas internas están
-// acotadas (8, 10 y 20 s); el tope por defecto de un gancho es de 600 s en Claude Code y en Codex, y uno vencido deja
-// correr la herramienta. Al vencer el reloj, el freno decide por el terreno
-const HOOK_CLOCK_MS = 60000;
+// el reloj del modo freno: el común de los frenos (skills/tycon-pipeline/scripts/lib/gate-clock.js), 50 s
+// (TYCON_PUBLIC_GUARD_TIMEOUT_S, de 1 a 50). En uso normal la revisión tarda menos de medio segundo y sus esperas internas
+// están acotadas (8, 10 y 20 s); el tope por defecto de un gancho es de 600 s en Claude Code y en Codex, y uno vencido
+// deja correr la herramienta. Al vencer el reloj, el freno decide por el terreno (`alVencer`)
+const HOOK_CLOCK_MS = 50000;
+const GATE_CLOCK = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'gate-clock.js');
 
 /**
  * El modo freno: la entrada es el evento de la herramienta (JSON; null si no se pudo leer). Sale 2 para que el comando no
@@ -1868,46 +1870,47 @@ function hookMode(payloadText, env = process.env) {
   }
 }
 
+/** Lo que decide el freno cuando vence su reloj: frena en su terreno y deja pasar avisando fuera de él. */
+function onClockExpired(raw, seconds) {
+  return raw !== null && inTerrain(terrainText(raw))
+    ? { codigo: 2, texto: `⛔ FRENADO — el freno de publicación no alcanzó a revisar este comando en ${seconds} s, y puede publicar: lo que no se pudo mirar no sale.\n   Cómo seguir: volvé a intentarlo; si sigue, avisale a quien mantiene el arnés.` }
+    : { codigo: 0, texto: `[public-push-guard] no alcancé a revisar este comando en ${seconds} s: no publica, así que pasa.` };
+}
+
+/** La revisión de un hilo que se cayó sin contestar (`modo: 'net'` del reloj común): frena, como un error propio. */
+function fallenLines(falla) {
+  const kind = (String(falla || '').match(/^(\w*Error|\w+)/) || ['', 'error'])[1] || 'error';
+  return [`⛔ FRENADO — el freno de publicación falló por dentro (${kind}): lo que no pude mirar no sale.`, `   ${RETRY_LINE}`];
+}
+
 /**
- * El modo freno con su reloj: la revisión corre en un hilo aparte y, si no contesta en `HOOK_CLOCK_MS`
- * (`TYCON_PUBLIC_GUARD_CLOCK_MS` en las pruebas), frena en su terreno y deja pasar avisando fuera de él. Sin hilos
- * (un Node sin `worker_threads`), revisa como siempre, sin reloj. Devuelve el código; los mensajes van a la salida de
- * errores.
+ * El modo freno con su reloj: la revisión corre en un hilo del reloj común (`vigilar`) y, si no contesta en su tope,
+ * frena en su terreno y deja pasar avisando fuera de él. Sin el reloj (la biblioteca no carga, un Node sin
+ * `worker_threads`), frena en su terreno y revisa sin reloj fuera de él. `raw`: la entrada ya leída (null si no se pudo
+ * leer: se dice en el acto).
  */
 function hookWithClock(raw, env = process.env) {
-  const emit = (r) => { for (const l of r.lines) process.stderr.write(`${l}\n`); return r.code; };
-  const fallen = (e) => ({ code: 2, lines: [`⛔ FRENADO — el freno de publicación falló por dentro (${(e && (e.code || e.name)) || 'error'}): lo que no pude mirar no sale.`, `   ${RETRY_LINE}`] });
-  let Worker;
-  try { ({ Worker } = require('worker_threads')); } catch (_) { Worker = null; }
-  if (!Worker) {
-    let r;
-    try { r = hookMode(raw, env); } catch (e) { r = fallen(e); }
-    return Promise.resolve(emit(r));
+  let reloj = null;
+  try { reloj = require(GATE_CLOCK); require('worker_threads'); } catch (_) { reloj = null; }
+  // sin el reloj común (un arnés roto) no se revisa sin reloj lo que puede publicar: colgado, la herramienta lo cortaría a
+  // los 600 s y el `gh` correría sin mirar. Fuera del terreno, revisa como siempre
+  if (!reloj && raw !== null && inTerrain(terrainText(raw))) {
+    process.stderr.write(`⛔ FRENADO — falta el reloj común de los frenos (${path.relative(ROOT, GATE_CLOCK)}) y este comando puede publicar: no lo reviso sin reloj.\n   Cómo seguir: reparalo con /tycon-harness, que dice si el arnés quedó bien instalado; después volvé a correr el comando.\n`);
+    process.exitCode = 2;
+    return;
   }
-  const n = Number(env.TYCON_PUBLIC_GUARD_CLOCK_MS);
-  const limit = Number.isFinite(n) && n > 0 ? n : HOOK_CLOCK_MS;
-  return new Promise((resolve) => {
-    let done = false;
-    let worker;
-    let timer;
-    const finish = (r) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      try { worker.terminate(); } catch (_) { /* ya terminó */ }
-      resolve(emit(r));
-    };
-    try { worker = new Worker(__filename, { workerData: { publicGuardHook: true, raw } }); } catch (e) { finish(fallen(e)); return; }
-    worker.on('message', (r) => finish(r && Number.isInteger(r.code) && Array.isArray(r.lines) ? r : fallen(new Error('respuesta rota'))));
-    worker.on('error', (e) => finish(fallen(e)));
-    worker.on('exit', (c) => finish(fallen(new Error(`el hilo terminó sin contestar (${c})`))));
-    timer = setTimeout(() => {
-      const s = Math.round(limit / 1000);
-      finish(raw !== null && inTerrain(terrainText(raw))
-        ? { code: 2, lines: [`⛔ FRENADO — el freno de publicación no alcanzó a revisar este comando en ${s} s, y puede publicar: lo que no se pudo mirar no sale.`, '   Cómo seguir: volvé a intentarlo; si sigue, avisale a quien mantiene el arnés.'] }
-        : { code: 0, lines: [`[public-push-guard] no alcancé a revisar este comando en ${s} s: no publica, así que pasa.`] });
-    }, limit);
-  });
+  // una entrada que no se pudo leer no se revisa: se dice en el acto, sin hilo
+  if (!reloj || raw === null) {
+    let r;
+    try { r = hookMode(raw, env); } catch (e) { r = { code: 2, lines: fallenLines((e && (e.code || e.name)) || 'error') }; }
+    for (const l of r.lines) process.stderr.write(`${l}\n`);
+    process.exitCode = r.code;
+    return;
+  }
+  const seconds = reloj.segundosDelReloj(env.TYCON_PUBLIC_GUARD_TIMEOUT_S, 50);
+  const alVencer = () => onClockExpired(raw, seconds);
+  reloj.vigilar({ archivo: __filename, entrada: raw, segundos: reloj.segundosDelReloj(env.TYCON_PUBLIC_GUARD_TIMEOUT_S, 50),
+    nombre: 'public-push-guard', que: 'el freno de publicación', alVencer });
 }
 
 function main(argv) {
@@ -1989,10 +1992,18 @@ module.exports = {
   listFreshness, freshnessText, freshnessLines, gitElsewhere, HOOK_MARK, LIST_PATH, LIST_STALE_DAYS, LIST_REMOTE_ANSWER_MS,
 };
 
-// el hilo de la revisión con reloj (hookWithClock): revisa y contesta; un error que se le escapa lo ve el hilo principal
+// el hilo de la revisión con reloj (hookWithClock, por el reloj común): revisa, escribe y sale con su código. Si el
+// hilo se cae, el reloj lanza la red
+// (`modo: 'net'`): frena, como un error propio. Sólo cuando este guion es el del hilo: otro freno que lo carga como
+// biblioteca en su propio hilo no entra acá
 const WT = (() => { try { return require('worker_threads'); } catch (_) { return null; } })();
-if (WT && !WT.isMainThread && WT.workerData && WT.workerData.publicGuardHook) {
-  WT.parentPort.postMessage(hookMode(WT.workerData.raw));
+if (require.main === module && WT && !WT.isMainThread && WT.workerData) {
+  const wd = WT.workerData;
+  const r = wd.modo === 'net'
+    ? { code: 2, lines: fallenLines(wd.falla) }
+    : hookMode(typeof wd.entrada === 'string' ? wd.entrada : null);
+  for (const l of r.lines) fs.writeSync(2, `${l}\n`);
+  process.exit(r.code);
 } else if (require.main === module) {
   const argv = process.argv.slice(2);
   if (argv[0] === undefined) {
@@ -2000,6 +2011,6 @@ if (WT && !WT.isMainThread && WT.workerData && WT.workerData.publicGuardHook) {
     // no se pudo leer es null, nunca ''
     let raw;
     try { raw = fs.readFileSync(0, 'utf8'); } catch (_) { raw = null; }
-    hookWithClock(raw).then((code) => { process.exitCode = code; process.exit(code); }, () => { process.exit(2); });
+    hookWithClock(raw);
   } else process.exitCode = main(argv);
 }
