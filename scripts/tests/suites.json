@@ -4471,6 +4471,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-886: nombrar una firma en el texto de una ficha, o redirigir la salida a un archivo con una variable, no la pide; la bandera a la vista, en un bash -c, en un \">\" entre comillas o en una lista de archivos de $(…) o xargs, sí. Sólo el lector de comandos, en proceso.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-window-text-args.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el click del dueño vuelve a valer si el comando que lo gastó no llegó a ejecutarse (sale 126 o 127 con el pedido de la ventana sin consumir), una sola vez; si corrió, salió con otro código o es de otro comando, queda gastado. Y el detalle del cuadro dice el comando con su intérprete y su ruta entera (F27). En proceso, con una casa temporal; milisegundos.",
       "raiz": "arnes",
       "ruta": "tests/owner-window-give-back.test.js",
