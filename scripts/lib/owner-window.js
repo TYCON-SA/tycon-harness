@@ -3647,6 +3647,7 @@ module.exports = { mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 
 if (require.main === module) {
+  try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
   const argv = process.argv.slice(2);
   const sub = argv[0];
   const lineas = (o) => process.stdout.write(Object.entries(o).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => `${k}=${k === 'json' ? v : una(v, 4000)}\n`).join(''));

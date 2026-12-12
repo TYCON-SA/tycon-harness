@@ -6522,6 +6522,18 @@
       "requiere": []
     },
     {
+      "__nota": "la salida de los guiones de scripts/ llega entera aunque salgan en el acto: 1 MB por un caño que empieza a leer tarde llega entero con salidaEntera(), a un archivo también, y con el caño cerrado por el lector sale sin traza (salteado en Windows); la regla de texto exige salidaEntera() en cada guion de scripts/ que escribe y sale con process.exit() a menos de tres renglones (fuera: las pruebas y scripts/production/).",
+      "raiz": "arnes",
+      "ruta": "tests/script-output.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la tabla de frenos (hook-failure-policy.json) dice el reloj de cada freno de Node que corre con el reloj común (vigilar de gate-clock.js): el tope por defecto de su llamada, en milisegundos. Sólo lee archivos.",
+      "raiz": "arnes",
+      "ruta": "tests/brake-clock-declared.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la trampa de errores del freno de comandos deja su línea en hook-errors.log (renglón y texto del guion, con sello y renglón en blanco; nunca el comando) cuando lo hace dejar pasar; la salida normal no escribe. Corre una copia del freno con un renglón que falla.",
       "raiz": "arnes",
       "ruta": "tests/safety-guard-err-trap.test.js",

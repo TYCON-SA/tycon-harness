@@ -23,6 +23,7 @@
 
 'use strict';
 
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const path = require('path');
 const { METRICS, loadAll, loadMany } = require('./dashboard-metrics.js');
 
