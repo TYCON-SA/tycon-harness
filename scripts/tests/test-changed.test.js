@@ -20,6 +20,7 @@ const { spawnSync } = require('child_process');
 const RAIZ = path.resolve(__dirname, '..', '..');
 const tc = require(path.join(RAIZ, 'scripts', 'tools', 'test-changed.js'));
 const GUION = path.join(RAIZ, 'scripts', 'tools', 'test-changed.js');
+const { stateDir } = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
 
 const QUIEN = ['-c', 'user.name=Mantenedor De Prueba', '-c', 'user.email=4242+mantenedor@users.noreply.github.com', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false'];
 const envGit = () => {
@@ -257,6 +258,60 @@ test('T9 TestChanged_Rojo_NombraLaSuiteYComoCorrerlaSola @story-10.3 @ac-8', () 
   assert.match(texto, /tests\/a\.test\.js/);
   assert.match(texto, /AssertionError: esperaba 2/);
   assert.match(texto, /TYCON_PORTABLE_ONLY=tests\/a\.test\.js bash tests\/portable-suites\.test\.sh/);
+});
+
+/**
+ * El comando de verdad sobre un clon de juguete con tres suites: el corredor imprime `salida` y se cuelga, y el tope del
+ * empuje lo corta. Devuelve la salida del proceso y la línea que dejó en el registro de portones.
+ */
+function empujeCortado(t, salida) {
+  const T = tmpDir(t, 'tc-corte-');
+  const casa = tmpDir(t, 'tc-casa-');
+  git(T, ['init', '-q', '-b', 'main']);
+  const suites = ['a', 'b', 'c'].map((n) => ({ raiz: 'arnes', ruta: `tests/${n}.test.js`, requiere: [] }));
+  for (const [f, txt] of [
+    ['scripts/ci/suites-for-change.js', "for (const n of ['a', 'b', 'c']) console.log(`RUN\\t${process.cwd()}/scripts/tests/${n}.test.js`);\n"],
+    ['scripts/ci/suites-weights.json', '{ "default": 0.5, "weights": {} }'],
+    ['scripts/tests/suites.json', JSON.stringify({ diarias: suites, semanales: [] })],
+    ['scripts/tests/portable-suites.test.sh', `cat <<'FIN'\n${salida}\nFIN\nexec sleep 60\n`],
+    ['scripts/lib/x.js', 'uno\n'],
+  ]) {
+    fs.mkdirSync(path.dirname(path.join(T, f)), { recursive: true });
+    fs.writeFileSync(path.join(T, f), txt);
+  }
+  git(T, ['add', '-A']);
+  git(T, ['commit', '-q', '-m', 'base']);
+  fs.writeFileSync(path.join(T, 'scripts/lib/x.js'), 'dos\n');
+  const env = { ...envGit(), HOME: casa, USERPROFILE: casa };
+  for (const k of Object.keys(env)) if (/^TYCON_/.test(k)) delete env[k];
+  const r = spawnSync(process.execPath, [GUION, '--repo', T, '--base', 'HEAD', '--pre-push', '--budget', '8'], { encoding: 'utf8', env });
+  const gates = path.join(stateDir(casa), 'gates.log');
+  const linea = fs.existsSync(gates) ? JSON.parse(fs.readFileSync(gates, 'utf8').trim().split('\n').pop()) : null;
+  return { r, texto: r.stdout + r.stderr, linea };
+}
+
+test('T9b TestChanged_CorteConUnRojoYaVisto_SaleRojoYLoNombra (T-907)', (t) => {
+  const { r, texto, linea } = empujeCortado(t, '✅ b.test.js (1s)\n❌ a.test.js — exit 1 (2s)\n     AssertionError: esperaba 2');
+  assert.equal(r.status, 1, texto);
+  assert.match(texto, /❌ tests\/a\.test\.js/);
+  assert.match(texto, /AssertionError: esperaba 2/);
+  assert.match(texto, /pasó el tope.*tests\/c\.test\.js/, 'dice qué quedó sin terminar');
+  assert.deepStrictEqual([linea.code, linea.ran, linea.red, linea.left, linea.cut], [1, 2, 1, 1, true]);
+});
+
+test('T9c TestChanged_CorteConVerdes_CuentaSoloLoQueTermino (T-907)', (t) => {
+  const { r, texto, linea } = empujeCortado(t, '✅ b.test.js (1s)');
+  assert.equal(r.status, 3, texto);
+  assert.match(texto, /verde en lo que corrió \(1 suite\(s\)\); quedan 2 para la CI/);
+  assert.deepStrictEqual([linea.code, linea.ran, linea.red, linea.left, linea.cut], [3, 1, 0, 2, true]);
+  assert.equal(typeof linea.load, 'number', 'la carga de la máquina al empezar');
+});
+
+test('T9d TestChanged_CorteSinNadaTerminado_NoMedido (T-907)', (t) => {
+  const { r, texto, linea } = empujeCortado(t, 'suites-portables: 4 a la vez');
+  assert.equal(r.status, 77, texto);
+  assert.match(texto, /pasó el tope/);
+  assert.deepStrictEqual([linea.code, linea.ran, linea.red, linea.left, linea.cut], [77, 0, 0, 3, true]);
 });
 
 test('T10 TestChanged_Presupuesto_NombraLasQueQuedan @story-10.3 @ac-9', () => {

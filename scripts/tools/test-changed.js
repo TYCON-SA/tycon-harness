@@ -235,6 +235,29 @@ function exitCode({ red, left, notMeasured }) {
 }
 
 /**
+ * Lo que dice la salida del corredor portable: las rojas con el final de su salida, las que no pudo medir y las que no
+ * llegaron a terminar (las que nadie nombró; sólo importan si lo cortaron).
+ */
+function readRunner(stdout, only) {
+  const out = String(stdout || '').split('\n');
+  const red = [];
+  const notMeasured = [];
+  const unfinished = only.slice();
+  for (let i = 0; i < out.length; i++) {
+    const m = /^(✅|❌|⏭) (\S+) (?:— |\()/.exec(out[i]);
+    if (!m) continue;
+    const at = unfinished.findIndex((o) => path.posix.basename(o) === m[2]);
+    const ruta = at >= 0 ? unfinished.splice(at, 1)[0] : (only.find((o) => path.posix.basename(o) === m[2]) || m[2]);
+    if (m[1] === '⏭') notMeasured.push(m[2]);
+    if (m[1] !== '❌') continue;
+    const tail = [];
+    for (let j = i + 1; j < out.length && /^ {5}/.test(out[j]); j++) tail.push(out[j]);
+    red.push({ ruta, tail: [out[i].replace(/^❌ \S+ — /, '')].concat(tail).join('\n') });
+  }
+  return { red, notMeasured, unfinished };
+}
+
+/**
  * La corrida entera. `d` trae cada cosa que toca afuera (git, el selector, el corredor, el banco, las reglas, el turno,
  * el registro), para poder probarla sin lanzar nada. Devuelve `{ code, lines }`.
  */
@@ -242,10 +265,10 @@ function runAll(opts, d) {
   const lines = [];
   const say = (l) => { lines.push(l); d.out(l); };
   const mode = opts.prePush ? 'pre-push' : 'manual';
-  const cuenta = { files: 0, ran: 0, red: 0, left: 0, bench: 0 };
+  const cuenta = { files: 0, ran: 0, red: 0, left: 0, bench: 0, cut: false, load: Math.round(os.loadavg()[0] * 100) / 100 };
   const terminar = (code, last) => {
     say(last);
-    try { d.gates({ ts: new Date().toISOString(), name: 'test-changed', mode, code, files: cuenta.files, ran: cuenta.ran, red: cuenta.red, left: cuenta.left, bench: cuenta.bench }); } catch (_) { /* anotar no cambia el resultado */ }
+    try { d.gates({ ts: new Date().toISOString(), name: 'test-changed', mode, code, files: cuenta.files, ran: cuenta.ran, red: cuenta.red, left: cuenta.left, bench: cuenta.bench, cut: cuenta.cut, load: cuenta.load }); } catch (_) { /* anotar no cambia el resultado */ }
     return { code, lines };
   };
   const noMedido = (why) => terminar(77, `⏸ test-changed: no medido — ${why}. No cuenta como verde.`);
@@ -307,9 +330,17 @@ function runAll(opts, d) {
   try {
     if (n > 0) {
       const res = d.runPortables(elegidas.run, queda());
-      cuenta.ran = n;
       for (const r of res.red || []) rojas.push(r);
-      if (res.code !== 0 && !(res.red || []).length) {
+      // cortado por el tope: lo que terminó vale (un rojo es rojo) y lo demás queda para la CI. Si no terminó ninguna, no
+      // hay nada medido
+      const cortadas = res.unfinished || [];
+      cuenta.ran = n - cortadas.length;
+      if (cortadas.length) {
+        cuenta.cut = true;
+        cuenta.left += cortadas.length;
+        say(`🟡 test-changed: ${res.message}; sin terminar, para la CI: ${cortadas.slice(0, LEFT_SHOWN).join(', ')}${cortadas.length > LEFT_SHOWN ? ` y ${cortadas.length - LEFT_SHOWN} más` : ''}`);
+      }
+      if (res.code !== 0 && !(res.red || []).length && !(cortadas.length && cuenta.ran > 0)) {
         if (res.code === 77) sinMedir = res.message || 'el corredor no pudo medir';
         else rojas.push({ ruta: 'el corredor portable', tail: res.message || `salió ${res.code}`, sola: false });
       }
@@ -463,22 +494,10 @@ function realDeps(repo, env) {
       // con un tope (el empuje), SIGKILL al bash: el vigía del corredor ve que su bash ya no está y corta las suites
       const r = spawnSync(bash, [path.join(repo, 'scripts', 'tests', 'portable-suites.test.sh')],
         { cwd: path.join(repo, 'scripts'), env: runnerEnv(env, { only }), encoding: 'utf8', windowsHide: true, input: '', maxBuffer: 256 * 1024 * 1024, ...tope(ms) });
-      if (r.error && r.error.code === 'ETIMEDOUT') return { code: 77, message: 'pasó el tope con las suites corriendo: las corté' };
-      if (r.error) return { code: 77, message: `no pude lanzar el corredor portable: ${r.error.message}` };
-      const out = String(r.stdout || '').split('\n');
-      const red = [];
-      const notMeasured = [];
-      for (let i = 0; i < out.length; i++) {
-        const m = /^❌ (\S+) — /.exec(out[i]);
-        if (m) {
-          const ruta = only.find((o) => path.posix.basename(o) === m[1]) || m[1];
-          const tail = [];
-          for (let j = i + 1; j < out.length && /^ {5}/.test(out[j]); j++) tail.push(out[j]);
-          red.push({ ruta, tail: [out[i].replace(/^❌ \S+ — /, '')].concat(tail).join('\n') });
-        }
-        const s = /^⏭ (\S+) — /.exec(out[i]);
-        if (s) notMeasured.push(s[1]);
-      }
+      const cut = Boolean(r.error && r.error.code === 'ETIMEDOUT');
+      if (r.error && !cut) return { code: 77, message: `no pude lanzar el corredor portable: ${r.error.message}` };
+      const { red, notMeasured, unfinished } = readRunner(r.stdout, only);
+      if (cut) return { code: 77, red, notMeasured, unfinished, message: 'pasó el tope con las suites corriendo: las corté' };
       const last = lineas(r.stdout).concat(lineas(r.stderr)).slice(-3).join(' · ');
       return { code: r.status === null ? 1 : r.status, red, notMeasured, message: last };
     },
@@ -545,5 +564,5 @@ if (require.main === module) process.exitCode = main(process.argv.slice(2), proc
 module.exports = {
   REPO_RULES, TURN_FROM_SUITES, PRE_PUSH_MAX_EACH_MS, parseArgs, changedFiles, splitLists, selectorArgs, portablesToRun,
   touchesRunner, estimateMs, pickByBudget, runnerEnv, safeTmp, upstreamWarning, touchedHooks, benchArgs, exitCode, runAll,
-  isHarness, main,
+  readRunner, isHarness, main,
 };
