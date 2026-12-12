@@ -163,6 +163,9 @@ test('PaseT882_EnlaceEnElMismoComando_EnlaceArriba_Remotos_Frenan @fix-T-882', (
     `rm -r ${path.join(lab, 'repo')} && ln -s ${m.repo} ${path.join(lab, 'repo')} && printf '{}' > ${cat}`,
     `mv ${path.join(lab, 'repo')} ${path.join(lab, 'r0')}; ln -sfn ${m.repo} ${path.join(lab, 'repo')}; printf '{}' > ${cat}`,
     `rm -r ${path.join(m.lab, 'casa-de-prueba')} && ln -s ${m.repo} ${path.join(m.lab, 'casa-de-prueba')} && cp README.md ${casaCat}`,
+    // `cp -R` copia un enlace como enlace
+    `cp -R ${path.join(m.raiz, 'enlaces')} ${path.join(lab, 'repo')} && printf '{}' > ${cat}`,
+    `/bin/ln -s ${m.repo} ${path.join(lab, 'x')}; printf '{}' > ${cat}`,
   ]) assert.ok(decide(m, cmd).frena, `frena: ${cmd}`);
   // un enlace ya hecho en la carpeta temporal hacia arriba de la casa: la ruta real de la dueña es la casa
   fs.symlinkSync(m.raiz, path.join(m.lab, 'arriba'));

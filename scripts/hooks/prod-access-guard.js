@@ -2975,7 +2975,7 @@ function escrituraProtegida(cmd, payload) {
   // casa después de que el freno la miró (`rm -r lab/repo && ln -s <repo> lab/repo && cp … lab/repo/.tycon/…`): con
   // uno así, ni la casa de prueba ni el laboratorio cuentan, y el nombre se juzga como en cualquier otro lado.
   // `cp` con cualquier opción también: `-R` o `-a` copian un enlace como enlace
-  const CAMBIA_CARPETAS = /(?:^|[\s;&|(`{!])(?:[^\s/]*\/)*(?:g?ln|g?mv|g?rm|rmdir|unlink|rsync|install|ditto|g?cp\s+-)(?=\s|$|[;&|)-])/;
+  const CAMBIA_CARPETAS = /(?:^|[\s;&|(`{!])(?:[^\s/]*\/)*(?:(?:g?ln|g?mv|g?rm|rmdir|unlink|rsync|install|ditto)(?=\s|$|[;&|)])|g?cp\s+-)/;
   const cambiaCarpetas = CAMBIA_CARPETAS.test(String(cmd));
   const enCasaDePrueba = (p, cwd) => {
     if (cambiaCarpetas) return false;
