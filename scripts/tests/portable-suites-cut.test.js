@@ -9,7 +9,8 @@
  *
  * 🔴 REGLA DE ADMISIÓN: cada caso trae escrita la mutación que lo pone en rojo.
  *
- * stable-data: los casos esperan con el reloj porque miden procesos vivos; no leen fechas.
+ * stable-data: los casos esperan con el reloj porque miden procesos vivos; no leen fechas. Lo que hace el corredor (que
+ * arranque, que termine) se espera mientras siga vivo, sin un plazo: preparar su PATH tarda según la máquina (T-963).
  */
 const { test } = require('node:test');
 const assert = require('node:assert');
@@ -30,6 +31,21 @@ async function esperar(cond, ms) {
   const hasta = Date.now() + ms;
   while (Date.now() < hasta) {
     if (cond()) return true;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return cond();
+}
+
+/**
+ * Espera `cond` mientras el corredor siga vivo: no hay un plazo que la máquina cargada pueda pasar, porque el corredor
+ * termina siempre (con su trabajo o con su tope). Si termina sin cumplirla, devuelve lo que dé `cond` en ese momento.
+ * El plazo de 10 minutos es sólo de red, para que un corredor colgado no deje la prueba esperando para siempre.
+ */
+async function mientrasCorra(c, cond) {
+  const hasta = Date.now() + 600000;
+  while (Date.now() < hasta) {
+    if (cond()) return true;
+    if (c.p.exitCode !== null || c.p.signalCode !== null) return cond();
     await new Promise((r) => setTimeout(r, 100));
   }
   return cond();
@@ -77,7 +93,7 @@ async function enMarcha(t) {
     try { c.p.kill('SIGKILL'); } catch { /* ya murió */ }
     fs.rmSync(j.root, { recursive: true, force: true });
   });
-  const arranco = await esperar(() => pid('reparte') && pid('hijo') && pid('suite'), 30000);
+  const arranco = await mientrasCorra(c, () => pid('reparte') && pid('hijo') && pid('suite'));
   assert.ok(arranco, `la suite de juguete no arrancó:\n${c.salida()}`);
   return { c, reparte: pid('reparte'), suite: pid('suite'), hijo: pid('hijo') };
 }
@@ -112,9 +128,9 @@ test('T3 SuiteTerminaConUnHijoVivo_SeNombraYNoEsperaElTope — la salida retenid
     try { c.p.kill('SIGKILL'); } catch { /* ya murió */ }
     fs.rmSync(j.root, { recursive: true, force: true });
   });
-  // lejos del tope de 60 s de la suite, y con margen: sólo preparar el corredor tarda 10 a 15 s en una máquina cargada
-  const termino = await esperar(() => c.p.exitCode !== null, 45000);
-  assert.ok(termino, `la corrida siguió esperando con la salida retenida:\n${c.salida()}`);
+  // hasta que termine: si esperara el tope de 60 s de la suite, terminaría con el aviso del tope y no con el de abajo
+  await mientrasCorra(c, () => false);
+  assert.ok(c.p.exitCode !== null || c.p.signalCode !== null, `la corrida siguió esperando con la salida retenida:\n${c.salida()}`);
   assert.notStrictEqual(c.p.exitCode, 0, 'una suite que deja su salida retenida no es verde');
   assert.match(c.salida(), /terminó \(exit 0\) pero 1s después su salida seguía abierta; la retenían: [^\n]*sleep \(pid \d+\)/);
   assert.ok(!vivo(hijo()), 'el hijo que retenía la salida quedó vivo');
@@ -152,7 +168,7 @@ test('T5 CorteAnotaLoQueMidio — lo terminado y cuánto llevaba lo que no termi
     try { c.p.kill('SIGKILL'); } catch { /* ya murió */ }
     fs.rmSync(j.root, { recursive: true, force: true });
   });
-  assert.ok(await esperar(() => pid('hijo') && pid('suite') && /✅ rapida\.test\.sh/.test(c.salida()), 30000), c.salida());
+  assert.ok(await mientrasCorra(c, () => pid('hijo') && pid('suite') && /✅ rapida\.test\.sh/.test(c.salida())), c.salida());
   // así corta el empuje: mata al bash de arriba, sin aviso, y borra la copia del repo en la que corría
   c.p.kill('SIGKILL');
   for (const d of ['scripts', 'skills']) fs.rmSync(path.join(j.root, d), { recursive: true, force: true });
