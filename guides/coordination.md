@@ -577,11 +577,27 @@ una, la coordinadora:
 **Antes de pedir una firma, la coordinadora confirma que todavía falta.** Pedir una firma de algo ya firmado hace
 firmar dos veces. La de los controles se confirma comparando el contenido firmado con el de la rama.
 
-**Todo lo que pide otra sesión le llega a ella.** Con la coordinadora confirmada y viva, ninguna otra sesión le pregunta
-al dueño ni le abre la ventana de permiso en su pestaña, la haya abierto la coordinadora o no: la pregunta se la manda a
-ella, y la firma queda en la lista (que está prendida mientras haya coordinadora). La pregunta no vuelve a la pestaña de
-la sesión aunque tarde: sale en su aviso de cada turno durante una hora. Por qué: el cuadro de Hallazgos de una pestaña
-común quedó casi dos horas abierto ahí, y la coordinadora sólo veía «esperando un permiso».
+**Lo que pide una sesión de fondo le llega a ella.** Con la coordinadora confirmada y viva, una sesión de fondo (las que
+abre o relanza ella) no le pregunta al dueño ni le abre la ventana de permiso: la pregunta se la manda a ella, y la firma
+queda en la lista (que está prendida mientras haya coordinadora). La pregunta no vuelve a la pestaña de la sesión aunque
+tarde: sale en su aviso de cada turno durante una hora. Por qué: el cuadro de Hallazgos de una pestaña de fondo quedó
+casi dos horas abierto ahí, y la coordinadora sólo veía «esperando un permiso».
+
+**La sesión que abrió el dueño pregunta y firma en su pestaña.** Una sesión que el dueño abrió él (VS Code o la
+terminal) le pregunta ahí, con el cuadro y la pregunta impresa, aunque la coordinadora esté viva, también si salteó los
+permisos de esa pestaña. Su firma no queda en la lista. Por qué: el dueño está mirando esa pestaña, y mandar la pregunta a
+otra le suma una vuelta. La excepción es la aprobación del plan: abre la ventana y además deja su renglón, y vale el
+click que llegue primero. La coordinadora se entera del cuadro abierto por un
+renglón en su turno y por la oficina. Con la marca de ausente puesta, esa pestaña también le manda todo a ella. Lo que no
+se puede leer cuenta como dueño presente: si la marca no se lee, la sesión pregunta en su pestaña.
+
+**Las firmas que el perfil le delega a la coordinadora van a ella igual**, aunque salgan de la pestaña del dueño (la
+delegación de `approvals.delegated_machines`, en `guides/owner-signatures.md`). Por qué: son trámite que el dueño ya
+decidió no firmar, y mandarlas a su pestaña le sumaría un click por cada una.
+
+**Una sola vía por firma.** Cuando una firma quedó en la lista de la coordinadora, la sesión no muestra el cuadro, y un
+«aprobado» escrito en su pestaña no la firma, aunque traiga la pregunta: la da el dueño en el cuadro de la coordinadora,
+y el freno lo dice así.
 
 Después la pide por la vía que corresponde:
 
@@ -609,7 +625,9 @@ Después la pide por la vía que corresponde:
 
 Lo que pide contraseña va siempre por la terminal: la contraseña la escribe sólo el dueño. Cuando el dueño firmó,
 `coordination.js signature-done <id>` borra el archivo y el pendiente. Carpeta vacía y ningún pendiente quiere decir
-que no falta firmar nada.
+que no falta firmar nada. El mismo comando cierra el renglón de firma que anotó un freno y que ya no espera nada (un
+pedido repetido que ya se firmó): lo corre su sesión o la coordinadora, no anota un «No» de la persona y dice a qué sesión
+avisarle por si todavía necesita la firma.
 
 Una firma por la terminal que espera hace más de un día se le recuerda a la coordinadora: el primer turno del día con
 algo que decir, una línea dice cuántas esperan y cuál es la más vieja, con su fecha. Una vez por día, aunque el conteo

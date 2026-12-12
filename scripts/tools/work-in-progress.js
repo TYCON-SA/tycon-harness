@@ -308,10 +308,12 @@ function isInternalAgent(cwd, nameSource, entrypoint) {
 // nombre, en la carpeta de la persona y sin conversación (T-787). Una interactiva recién abierta ahí no lo es. No es una sesión de trabajo: no está «quieta». Cuando Claude Code
 // lo usa para una sesión de verdad sigue llamándose igual en la lista de procesos, pero ya tiene nombre y conversación:
 // por eso se miran las tres señales y no el nombre del proceso. La conversación se busca junto a la carpeta de sesiones.
-function isSpareProcess(s, cwd, dir) {
-  if (s.kind !== 'bg' || (typeof s.name === 'string' && s.name.trim()) || s.nameSource || !cwd) return false;
-  const casas = [os.homedir(), path.resolve(dir, '..', '..')].map((c) => path.resolve(c));
-  if (!casas.includes(path.resolve(cwd))) return false;
+function isSpareProcess(s, cwd, dir, plataforma = process.platform) {
+  if (!['bg', 'background'].includes(s.kind) || (typeof s.name === 'string' && s.name.trim()) || s.nameSource || !cwd) return false;
+  // en Windows la carpeta no distingue mayúsculas: `c:\Users\x` y `C:\Users\X` son la misma casa
+  const comparable = (c) => (plataforma === 'win32' ? path.resolve(c).toLowerCase() : path.resolve(c));
+  const casas = [os.homedir(), path.resolve(dir, '..', '..')].map(comparable);
+  if (!casas.includes(comparable(cwd))) return false;
   return transcriptMs(path.join(path.dirname(path.resolve(dir)), 'projects'), cwd, s.sessionId) == null;
 }
 
@@ -1981,4 +1983,4 @@ if (require.main === module) {
 // el nombre de una sesión como lo deja `sessionsBySid`: quien lo compara con uno guardado lo recorta igual
 const listedName = (s) => cut(s, NAME_MAX);
 
-module.exports = { PR_READ_TTL_MS, renderWaits, waitsOf, touchedField, SAVE_WAIT, SAVE_ASK, SAVE_WAITS, SAVE_OK, listedName, buildWip, wipNow, renderRetired, retiredNow, renderFreeSlots, freeSlotsNow, createMemory, reviseHalfway, git, stepMedians, enteredMain, OVERDUE_HOUR, stagesOf, jsonOf, sessionsBySid, storyEntering, median, queryAll, readPrs, parseRemote, offQueueOf, identityOf, remoteOfFolder, endOf, hourForStep, hourVerdict, realState, replacedByNewer, storyPausedUntil, unsavedChanges, codexNames, sessionTitle, NAME_MAX, PER_QUERY_MS, ALL_QUERIES_MS, SAFE_SID, LOOSE_STALE_MS };
+module.exports = { PR_READ_TTL_MS, isSpareProcess, renderWaits, waitsOf, touchedField, SAVE_WAIT, SAVE_ASK, SAVE_WAITS, SAVE_OK, listedName, buildWip, wipNow, renderRetired, retiredNow, renderFreeSlots, freeSlotsNow, createMemory, reviseHalfway, git, stepMedians, enteredMain, OVERDUE_HOUR, stagesOf, jsonOf, sessionsBySid, storyEntering, median, queryAll, readPrs, parseRemote, offQueueOf, identityOf, remoteOfFolder, endOf, hourForStep, hourVerdict, realState, replacedByNewer, storyPausedUntil, unsavedChanges, codexNames, sessionTitle, NAME_MAX, PER_QUERY_MS, ALL_QUERIES_MS, SAFE_SID, LOOSE_STALE_MS };

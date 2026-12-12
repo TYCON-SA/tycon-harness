@@ -99,7 +99,7 @@ test('todo agente del pase recibe que no borra con rm y que una carpeta vacía s
     assert.match(p, /comodines/, `${quien}: nombra el comodín`);
     assert.match(p, /rutas relativas después de un\s+`cd`/, `${quien}: nombra la ruta relativa después de un cd`);
     assert.match(p, /armá OTRA con `mktemp -d \/tmp\/probe\.XXXXXX`/, `${quien}: la carpeta vacía se arma nueva`);
-    assert.match(p, /no se limpia/, `${quien}: lo de /tmp se deja`);
+    assert.match(p, /se borra recién al otro día/, `${quien}: lo de /tmp queda hasta el barrido del otro día`);
   }
   assert.match(skeptics[0], /cada archivo por su ruta absoluta, sin comodines ni -r/, 'la prueba del repo se borra archivo por archivo');
   assert.doesNotMatch(skeptics[0], /borrá la prueba del repo \(/, 'ya no dice sólo «borrá la prueba» sin cómo');

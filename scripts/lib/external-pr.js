@@ -141,8 +141,33 @@ function deMerge(ps, c, cmd) {
   return r.ilegible ? r : { repo: r.repo, cds: r.cds, numero: Number(sel.replace(/^#/, '')) };
 }
 
-/** `gh api`: el pedido de una mutación o de la ruta de merge, o null si no es una forma. */
-function deApi(ps, c, cmd) {
+/**
+ * ¿Los campos de una consulta GraphQL a la API dejan ver qué operación corre? Una sola consulta (el programa se queda con la última: una
+ * segunda la pisa), sin `operationName` (con varias operaciones en el texto, elige cuál corre), sin `--input` (el cuerpo
+ * sale de un archivo y la consulta que se ve no es la que corre), y cada otro campo con su clave escrita tal cual: una
+ * clave que arma la terminal puede ser `operationName`.
+ */
+function camposDeLectura(valores, ps) {
+  if (valores.filter((v) => /^query=/.test(String(v.texto))).length !== 1) return false;
+  if (ps.some((p) => /^--input(=|$)/.test(String(p.texto)))) return false;
+  // la ruta y nada más suelto, y ninguna opción corta en racimo (`-if` es `-i -f`: el campo que sigue no se leería)
+  const { sueltas } = partesDeApi(ps);
+  if (sueltas.length !== 1) return false;
+  // nada armado por la terminal: el lector no sabe si una palabra iba entre comillas, y una que se parte en varias puede
+  // sumar campos (otra consulta, operationName) que nadie leyó
+  if (ps.slice(1).some((p) => !p.literal)) return false;
+  if (ps.slice(1).some((p) => p.literal && /^-[A-Za-z]{2,}/.test(String(p.texto)) && !/^-[fF]./.test(String(p.texto)))) return false;
+  return valores.every((v) => {
+    const t = String(v.texto);
+    if (/^query=/.test(t)) return true;
+    // la clave escrita tal cual, sin corchetes (`operationName[]`, `operationNam[e]` también la nombran)
+    const clave = /^([A-Za-z_]\w*)=/.exec(t);
+    return Boolean(clave) && clave[1] !== 'operationName';
+  });
+}
+
+/** Las partes de un pedido a la API: los campos (`-f`, `-F`, …), las palabras sueltas (la ruta primero) y el método. */
+function partesDeApi(ps) {
   const valores = [];
   const sueltas = [];
   let metodo = null;
@@ -150,7 +175,8 @@ function deApi(ps, c, cmd) {
     const p = ps[k];
     const t = p.texto;
     if (p.literal && API_CAMPO.has(t)) { const v = ps[k + 1]; k += 1; if (v) valores.push(v); continue; }
-    if (p.literal && /^(-f|-F)./.test(t)) { valores.push({ texto: t.slice(2), literal: true }); continue; }
+    // pegado a la opción, con o sin `=` (`-fquery=…`, `-f=query=…`), también si la terminal arma el resto
+    if (/^(-f|-F)./.test(t)) { valores.push({ texto: t.slice(2).replace(/^=/, ''), literal: p.literal }); continue; }
     if (/^--(raw-field|field)=/.test(t)) { valores.push({ texto: t.replace(/^--(raw-field|field)=/, ''), literal: p.literal }); continue; }
     if (p.literal && (t === '-X' || t === '--method')) { const v = ps[k + 1]; k += 1; metodo = v && v.literal ? v.texto : '?'; continue; }
     if (p.literal && /^-i*X./.test(t)) { metodo = t.replace(/^-i*X=?/, ''); continue; }
@@ -158,14 +184,45 @@ function deApi(ps, c, cmd) {
     if (p.literal && /^-/.test(t)) { if (['-H', '--header', '-q', '--jq', '-t', '--template', '--hostname', '--input', '-p', '--preview', '--cache'].includes(t)) k += 1; continue; }
     sueltas.push(p);
   }
+  return { valores, sueltas, metodo };
+}
+
+/**
+ * ¿Este pedido a la API es una consulta GraphQL que sólo lee (T-892)? Escrito entero tal cual (nada que arme la terminal, ni
+ * cortado por una sustitución), la ruta `graphql`, una sola consulta en su campo, sin mutación y con campos que se leen
+ * (`camposDeLectura`). Para la red gruesa de `leer`: un pedido así, adentro de una sustitución, ya se leyó.
+ */
+function consultaDeLectura(ps, c = {}) {
+  // cortado por una sustitución sin comillas: lo que sigue al corte no se leyó
+  if ((c.ilegible || []).length) return false;
+  const { valores, sueltas } = partesDeApi(ps);
+  const ruta = sueltas[0];
+  if (!ruta || !ruta.literal || !/^\/?graphql$/i.test(ruta.texto) || sueltas.length > 1) return false;
+  const consulta = valores.find((v) => /^query=/.test(String(v.texto)));
+  if (!consulta || /^query=(@|-$)/.test(String(consulta.texto))) return false;
+  if (!consulta.literal) return false;
+  const t = String(consulta.texto).slice('query='.length);
+  return !MUTACION.test(t) && !/\bmutation\b/i.test(t) && camposDeLectura(valores, ps);
+}
+
+/** `gh api`: el pedido de una mutación o de la ruta de merge, o null si no es una forma. */
+function deApi(ps, c, cmd) {
+  const { valores, sueltas, metodo } = partesDeApi(ps);
   const ruta = sueltas[0];
   if (!ruta) return null;
   if (ruta.literal && /^\/?graphql$/i.test(ruta.texto)) {
+    // cortado por una sustitución sin comillas, dos consultas (la segunda pisa a la primera) o el cuerpo desde un archivo
+    // (`--input`): no se ve qué corre
+    if (c && (c.ilegible || []).some((m) => m !== gh.ARMADO)) return { ilegible: 'la consulta GraphQL sigue en una sustitución sin comillas, que no se lee: poné la sustitución entre comillas (`-f id="$(…)"`) o escribilo en su forma exacta, solo' };
+    if (valores.filter((v) => /^query=/.test(String(v.texto))).length > 1) return { ilegible: 'la consulta GraphQL trae dos consultas: escribí una sola, tal cual' };
+    if (ps.some((p) => /^--input(=|$)/.test(String(p.texto)))) return { ilegible: 'el cuerpo de la consulta GraphQL sale de un archivo (--input): escribí la consulta tal cual' };
     const consulta = valores.find((v) => /^query=/.test(v.texto));
-    // una consulta que arma la terminal, en un comando que nombra la forma: no se sabe qué pedido encola
-    if (consulta && !consulta.literal) return { ilegible: 'la consulta de `gh api graphql` la arma la terminal: escribila tal cual' };
+    // una consulta que arma la terminal, en un comando que nombra la forma: no se sabe qué corre (el lector no sabe qué
+    // iba entre comillas). Para leer un pedido por su número en un bucle, el comando que muestra el pedido ya se lee (T-892)
+    if (consulta && !consulta.literal) return { ilegible: 'la consulta GraphQL la arma la terminal: escribila tal cual (para mirar un pedido por número en un bucle, usá el comando que muestra el pedido con --json)' };
+    // la que sale de un archivo o de la entrada (`query=@archivo`, `query=-`) no se ve: puede traer una mutación
+    if (consulta && /^query=(@|-$)/.test(consulta.texto)) return { ilegible: 'la consulta de `gh api graphql` sale de un archivo: escribila tal cual' };
     if (!consulta || !MUTACION.test(consulta.texto)) return null;
-    if (/@|^query=-$/.test(consulta.texto.slice(6, 7))) return { ilegible: 'la consulta de `gh api graphql` sale de un archivo: escribila tal cual' };
     const pedidos = [];
     for (const m of consulta.texto.matchAll(/pullRequestId\s*:\s*(?:"([^"\\]+)"|\$([A-Za-z_]\w*)|([^\s,})]+))/g)) {
       if (m[1]) { pedidos.push({ id: m[1] }); continue; }
@@ -233,7 +290,12 @@ function leer(comando) {
     const loLanzaUnPrograma = (c) => (c.porOtroPrograma || c.loLanzaOtro) && !PALABRAS_DE_LA_TERMINAL.has(nombreDe(c.lanzadoPor));
     const yaLeido = (c) => {
       const ps = c.palabras || [];
-      if (correLaSalida || c.grupo !== 'pr' || loLanzaUnPrograma(c) || ps.some((p) => /\{\}/.test(p.texto))) return false;
+      if (correLaSalida || loLanzaUnPrograma(c) || ps.some((p) => /\{\}/.test(p.texto))) return false;
+      // una consulta GraphQL que sólo lee, escrita entera, en una sustitución (T-892). Lanzada por la palabra de un bucle o
+      // de un `if` no: el lector anota como lanzador la primera palabra del tramo, y un programa en el medio (`do xargs gh
+      // api …`) le sumaría argumentos que nadie leyó
+      if (c.grupo === 'api') return !c.porOtroPrograma && !c.loLanzaOtro && consultaDeLectura(ps, c);
+      if (c.grupo !== 'pr') return false;
       return !!(ps[1] && ps[1].literal) && VERBOS_QUE_LEEN.has(c.verbo || c.verboTrasOpciones);
     };
     // un `gh` suelto, o con sólo --version o --help, muestra su ayuda o su versión: no corre ningún pedido. Escrito tal

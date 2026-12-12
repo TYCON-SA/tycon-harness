@@ -214,6 +214,54 @@ function cabezaDe(repo) {
 // están, y la acción las lee del ambiente
 const CARPETA_RE = /^\$?TYCON_(HARNESS|REPO|PACK)_DIR(?=$|[\\/])/;
 
+/** Una variable del entorno; en Windows sin distinguir mayúsculas (`Path`, `PATH`). */
+function variable(env, nombre, windows) {
+  if (!windows) return env[nombre];
+  const k = Object.keys(env).find((x) => x.toLowerCase() === nombre.toLowerCase() && env[x]);
+  return k === undefined ? undefined : env[k];
+}
+
+/**
+ * El programa que lanza una acción: `{ programa }`, o `{ motivo }` si no se lanza. `node` es el node de este proceso. Un
+ * nombre con carpeta queda como está: lo escribió el paquete. Un nombre sin carpeta (`git`, `python`) se busca sólo en
+ * las carpetas absolutas del PATH, y se lanza con la ruta entera: lanzado por su nombre, en Windows Node lo busca
+ * primero en la carpeta de trabajo (la raíz del repo), y un `git.exe` dejado en el repo correría en lugar del real; en
+ * Mac y Linux, una entrada vacía o relativa del PATH (`::`, `.`) hace lo mismo. `ctx` (platform, env, existe) es para
+ * las pruebas.
+ */
+function programaDe(cmd, ctx = {}) {
+  const windows = (ctx.platform || process.platform) === 'win32';
+  if (windows ? /^node(\.exe)?$/i.test(cmd) : cmd === 'node') return { programa: process.execPath };
+  const env = ctx.env || process.env;
+  // en Windows, `C:git.exe` también trae carpeta (la actual de la unidad): como `./git.exe`, lo eligió el paquete
+  if (windows ? /[\\/:]/.test(cmd) : cmd.includes('/')) return { programa: cmd };
+  // sin PATH en el entorno, Mac y Linux lanzan con el de fábrica, y así se busca acá; un PATH vacío no tiene carpetas
+  const crudo = variable(env, 'PATH', windows);
+  const lista = crudo === undefined && !windows ? '/usr/bin:/bin' : String(crudo || '');
+  // en Windows, sólo con unidad (`C:\…`) o de red (`\\…`): `\tools` se resuelve contra la unidad de la carpeta de trabajo
+  const absoluta = windows ? (d) => /^[a-zA-Z]:[\\/]/.test(d) || /^\\\\/.test(d) : (d) => path.posix.isAbsolute(d);
+  const carpetas = lista.split(windows ? ';' : ':').map((d) => (windows ? d.trim().replace(/^"(.*)"$/, '$1') : d)).filter(absoluta);
+  const noEsta = { motivo: `«${cmd}» no está en el PATH (un comando sin ruta no se busca en el repo)` };
+  if (windows) {
+    const pathext = variable(env, 'PATHEXT', true);
+    // los alias de la Tienda (`WindowsApps\python.exe`) son puntos de reanálisis que `stat` a veces no abre: con `lstat` existen
+    const exists = ctx.existe || ((p) => {
+      try { return fs.statSync(p).isFile(); } catch (_) { try { return !fs.lstatSync(p).isDirectory(); } catch (__) { return false; } }
+    });
+    const buscar = (ext) => require('./portable-tools.js').windowsLookup(cmd, { env: { PATH: carpetas.join(';'), ...(ext ? { PATHEXT: ext } : {}) }, exists });
+    const h = buscar(pathext);
+    if (h.exe) return { programa: h.exe };
+    // un `.bat` antes en el PATH no tapa al `.exe` de más atrás: Node, por su nombre, también lo saltea
+    const soloExe = h.script ? buscar('.COM;.EXE') : h;
+    if (soloExe.exe) return { programa: soloExe.exe };
+    if (h.script) return { motivo: `«${cmd}» en el PATH es ${h.script}, que sin consola no se lanza: nombrá el programa que corre` };
+    return noEsta;
+  }
+  const existe = ctx.existe || ((p) => { try { return fs.statSync(p).isFile() && (fs.accessSync(p, fs.constants.X_OK), true); } catch (_) { return false; } });
+  const hallado = carpetas.map((d) => path.posix.join(d, cmd)).find(existe);
+  return hallado ? { programa: hallado } : noEsta;
+}
+
 /** Corre una acción ya disponible. `{ resultado: 'ok'|'falla', motivo? }`. */
 function correrUna({ accion, repo, out, logFile, contexto }) {
   fs.mkdirSync(out, { recursive: true });
@@ -225,7 +273,12 @@ function correrUna({ accion, repo, out, logFile, contexto }) {
   const cabezaAntes = cabezaDe(repo);
   const reemplazar = (w) => w.replace(CARPETA_RE, (_m, k) => ({ HARNESS: RAIZ_DEL_ARNES, REPO: repo, PACK: accion.dir }[k]));
   const [cmd, ...args] = accion.argv.map(reemplazar);
-  const r = spawnSync(cmd === 'node' ? process.execPath : cmd, args, {
+  const { programa, motivo } = programaDe(cmd);
+  if (!programa) {
+    try { fs.writeFileSync(logFile, [`# ${accion.ref} — ${cuando(contexto.paso, contexto.momento)}`, `$ ${[cmd, ...args].join(' ')}`, `# no corrió: ${motivo}`].join('\n')); } catch (_) { /* el resultado igual queda */ }
+    return { resultado: 'falla', motivo };
+  }
+  const r = spawnSync(programa, args, {
     cwd: repo, encoding: 'utf8', windowsHide: true, timeout: accion.topeS * 1000, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, TYCON_HARNESS_DIR: RAIZ_DEL_ARNES, TYCON_REPO_DIR: repo, TYCON_PACK_DIR: accion.dir, TYCON_ACTION_OUT: out, TYCON_ACTION_CONTEXT: ctxFile },
   });
@@ -474,6 +527,20 @@ function closeStartPause(err) {
     detail: `${linea.slice('accion-extra-freno: '.length)}. El marcador y la apertura quedaron puestos; arreglá la acción y volvé a correr pipeline.js start, o pedí a quien mantiene los modos que la saque.` };
 }
 
+/**
+ * Cierra el Arranque (`marker.js complete-step <arranque>`). Si no cerró: `{ error }`, con `status`, `stderr` y
+ * `message` como el error de execFileSync, para `closeStartPause`. Si cerró: `{ avisos }`, los renglones de las acciones
+ * extra de después del Arranque que fallaron sin frenar, para que se vean al arrancar y no sólo en el registro.
+ */
+function closeStart(markerJs, paso) {
+  const r = spawnSync(process.execPath, [markerJs, 'complete-step', paso], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  if (r.error || r.status !== 0) {
+    const e = new Error(r.error ? r.error.message : `marker.js complete-step ${paso} salió ${r.status}: ${String(r.stderr || '').trim().split('\n')[0]}`);
+    return { error: Object.assign(e, { status: r.status, stderr: String(r.stderr || '') }) };
+  }
+  return { avisos: String(r.stderr || '').split('\n').filter((l) => /^⚠️\s+acción extra /.test(l)) };
+}
+
 /** Con el marcador escrito, lo de antes del Arranque pasa a la carpeta de la ejecución. Nunca tira. */
 function moveStart(carpeta, runDir) {
   if (!carpeta || !runDir || !fs.existsSync(carpeta)) return;
@@ -565,8 +632,8 @@ function main(argv) {
 
 module.exports = {
   VERSION, TOPE_S, MOMENTS, RESULTS, actionProblem, available, momentsOf, runMoment, forMarker, pendingStop, retry,
-  beforeStart, startBefore, moveStart, startStopPause, closeStartPause, carpetaDelArranque, textoDelFreno, avisos, stepName, cuando, lugarDe,
-  ramaDe,
+  beforeStart, startBefore, moveStart, startStopPause, closeStart, closeStartPause, carpetaDelArranque, textoDelFreno, avisos, stepName, cuando, lugarDe,
+  ramaDe, programaDe,
 };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

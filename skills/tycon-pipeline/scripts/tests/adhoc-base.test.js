@@ -101,12 +101,13 @@ function guardarPorElCarril(h, d, rutas, contenido = 'v1') {
   return r;
 }
 /** El cierre archivado de una corrida, como lo deja `marker.js clear`, con la foto de «Preparar el pull request». */
-function corridaArchivada(h, d, { estadoDelCierre = 'completa', arbol } = {}) {
+function corridaArchivada(h, d, { estadoDelCierre = 'completa', arbol, sinLaHistoria } = {}) {
   const dir = path.join(estado(h), 'timing-history');
   fs.mkdirSync(dir, { recursive: true });
   const foto = arbol || saveOk().arbolDelCommit(d, 'HEAD').arbol;
   const marker = { storyId: '9.99', cierre: { estado: estadoDelCierre, at: new Date().toISOString() },
-    prepareCommitHuellas: [{ repo: d, rama: RAMA, base: sh(d, 'rev-parse', 'origin/main'), arbol: foto, cabeza: sh(d, 'rev-parse', 'HEAD') }] };
+    prepareCommitHuellas: [{ repo: d, rama: RAMA, base: sh(d, 'rev-parse', 'origin/main'), arbol: foto, cabeza: sh(d, 'rev-parse', 'HEAD'),
+      ...(sinLaHistoria ? { sinLaHistoria } : {}) }] };
   fs.writeFileSync(path.join(dir, `9.99-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`), JSON.stringify({ archivedAt: new Date().toISOString(), marker }));
 }
 function medida(h, d) {
@@ -147,6 +148,29 @@ test('T11 AdhocBase_FollowupOnBranchWithConstancy_MeasuresFromThatTip @story-8.2
     const e = medida(h, d);
     assert.deepStrictEqual(e.base, { sha: P, de: 'constancia' });
     assert.deepStrictEqual(rutasDe(e), ['src/b3.js']);
+  });
+  // T-866: la foto del cierre sacó la historia (en una carpeta oculta), y después se commiteó su paso a review. Ese commit
+  // sigue siendo lo preparado: se mide con la misma regla que la foto
+  await t.test('desde el cierre, con la historia en una carpeta oculta pasada a review después (T-866)', (tt) => {
+    const d = repoConOrigin(tt);
+    const h = home(tt);
+    const rel = '.specs/x/stories/R-1-algo.md';
+    escribir(d, rel, '---\nstory: "R-1"\nstatus: in-progress\n---\n# R-1\n');
+    for (const r of archivos('c', 5)) escribir(d, r, `// ${r}\n`);
+    sh(d, 'add', '-A');
+    sh(d, 'commit', '-q', '-m', 'la corrida');
+    const sinLaHistoria = saveOk().sinLaHistoriaEn(d, path.join(d, rel));
+    assert.deepStrictEqual(sinLaHistoria[0], rel);
+    corridaArchivada(h, d, { arbol: saveOk().arbolDelCommit(d, 'HEAD', { sinLaHistoria }).arbol, sinLaHistoria });
+    escribir(d, rel, '---\nstory: "R-1"\nstatus: review\n---\n# R-1\n');
+    sh(d, 'add', '-A');
+    sh(d, 'commit', '-q', '-m', 'la historia a review');
+    const P = sh(d, 'rev-parse', 'HEAD');
+    carril(h, d);
+    escribir(d, 'src/c3.js', '// el arreglo de seguimiento\n');
+    const e = medida(h, d);
+    assert.deepStrictEqual(e.base, { sha: P, de: 'constancia' });
+    assert.deepStrictEqual(rutasDe(e), ['src/c3.js']);
   });
 });
 

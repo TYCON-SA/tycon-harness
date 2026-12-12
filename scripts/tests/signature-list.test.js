@@ -1474,3 +1474,95 @@ test('OwnerNext_CaminoCortoDeRiesgoAlto_NoSeLeDelegaALaCoordinadora — @fix-T-8
     assert.match(String(de(carril('src/combo/clientes.js'))), /no pude medir el camino corto.*medición rota de prueba.*lo abre una persona/);
   } finally { OW.adhocDeUnaPersona = medir; }
 });
+
+// 🔴 Falla con: el freno y owner-next dando «se delega» a un camino corto que no midieron: con banderas o ilegible (T-852).
+test('CaminoCorto_ConBanderasOIlegible_NoSeDaPorDelegable — @fix-T-852', (t) => {
+  const toy = casaNueva(t);
+  sesion(toy.casa, 'ses-a');
+  const repo = path.join(toy.raiz, 'producto');
+  fs.mkdirSync(repo);
+  spawnSync('git', ['init', '-q', repo], { windowsHide: true });
+  const conv = path.join(toy.casa, '.claude', 'projects', 'producto');
+  fs.mkdirSync(conv, { recursive: true });
+  fs.writeFileSync(path.join(conv, 'ses-a.jsonl'), `${JSON.stringify({ type: 'user', cwd: repo, message: { role: 'user', content: 'x' } })}\n`);
+  const OW = require('../lib/owner-window.js');
+  const DR = require('../lib/delegation-routing.js');
+  const de = (comando) => DR.deUnaPersona({ firma: 'adhoc-lane', casa: toy.casa, destino: 'ses-a', palabras: palabras(comando), cwd: repo });
+  const conBanderas = (archivo, extra = '') => `node ${MARKER} adhoc set --reason "arreglo del combo de clientes" --max-files 1 --data sin-cambio --file ${archivo} --terminal${extra}`;
+  // con banderas se mide igual que en JSON: una ruta de riesgo alto lo abre una persona, en el freno y en owner-next
+  assert.match(String(OW.pasaDelCupoDelegado(palabras(conBanderas('src/auth/login.js')), 5, repo)), /riesgo alto \(regla/);
+  assert.match(String(de(conBanderas('src/auth/login.js'))), /riesgo alto \(regla/);
+  // con banderas y sin riesgo, sigue delegable; un cupo de más, no
+  assert.strictEqual(de(conBanderas('src/combo/clientes.js')), null);
+  assert.match(String(OW.pasaDelCupoDelegado(palabras(`node ${MARKER} adhoc set --reason "arreglo del combo de clientes" --max-files 9 --data sin-cambio --file src/combo/clientes.js --terminal`), 5, repo)), /supera/);
+  // banderas que no se entienden, sin --terminal, o un JSON ilegible: no se midió, y lo abre una persona
+  assert.match(String(OW.pasaDelCupoDelegado(palabras(`node ${MARKER} adhoc set --reason "arreglo del combo de clientes" --data sin-cambio --file src/combo/clientes.js`), 5, repo)), /no pude leer el camino corto/);
+  assert.match(String(OW.pasaDelCupoDelegado(palabras(`node ${MARKER} adhoc set --reason "arreglo del combo" --whatever x --terminal`), 5, repo)), /no pude leer el camino corto/);
+  assert.match(String(OW.pasaDelCupoDelegado([MARKER, 'adhoc', 'set', '{no es json'], 5, repo)), /no pude leer el camino corto/);
+  assert.match(String(de(null)), /lo abre una persona/);
+  // el JSON roto también en owner-next, y un JSON que no es un pedido (un número): no se midió
+  assert.match(String(DR.deUnaPersona({ firma: 'adhoc-lane', casa: toy.casa, destino: 'ses-a', palabras: [MARKER, 'adhoc', 'set', '{no es json'], cwd: repo })), /lo abre una persona/);
+  assert.match(String(OW.pasaDelCupoDelegado([MARKER, 'adhoc', 'set', '42'], 5, repo)), /no pude leer el camino corto que se pide \(no es un pedido\)/);
+  // un tope que no es un número, o una lista que no se puede normalizar (una ruta absoluta): tampoco se midió
+  assert.match(String(OW.pasaDelCupoDelegado([MARKER, 'adhoc', 'set', '{"reason":"arreglo del combo de clientes","maxFiles":"muchos","datos":"sin-cambio","allowedFiles":["src/combo/clientes.js"]}'], 5, repo)), /no pude leer el camino corto que se pide \(el tope de archivos no es un número entero\)/);
+  assert.match(String(OW.pasaDelCupoDelegado([MARKER, 'adhoc', 'set', '{"reason":"arreglo del combo de clientes","maxFiles":1,"datos":"sin-cambio","allowedFiles":["/etc/passwd"]}'], 5, repo)), /no pude normalizar la lista/);
+  // estricto como el clasificador: null, "" o "5" no son un tope medido
+  for (const raro of ['null', '""', '"5"', 'false']) {
+    assert.match(String(OW.pasaDelCupoDelegado([MARKER, 'adhoc', 'set', `{"reason":"arreglo del combo de clientes","maxFiles":${raro},"datos":"sin-cambio","allowedFiles":["src/combo/clientes.js"]}`], 5, repo)), /el tope de archivos no es un número entero/, raro);
+  }
+  // el JSON bueno y sin riesgo sigue delegable, igual que con banderas
+  assert.strictEqual(de(`node ${MARKER} adhoc set '{"reason":"arreglo del combo de clientes","maxFiles":1,"datos":"sin-cambio","allowedFiles":["src/combo/clientes.js"]}'`), null);
+  // otro subcomando no es un camino corto: la regla no opina
+  assert.strictEqual(OW.pasaDelCupoDelegado(palabras(`node ${MARKER} adhoc get`), 5, repo), null);
+  // 🔴 sin la carpeta del pedido (la sesión pedida sin carpeta conocida) no se midió el riesgo alto: lo abre una persona,
+  // no se delega (T-901)
+  const bueno = [MARKER, 'adhoc', 'set', '{"reason":"arreglo del combo de clientes","maxFiles":1,"datos":"sin-cambio","allowedFiles":["src/auth/login.js"]}'];
+  assert.match(String(OW.pasaDelCupoDelegado(bueno, 5, null)), /no pude leer el camino corto que se pide \(sin la carpeta del pedido/);
+  assert.match(String(OW.pasaDelCupoDelegado(palabras(conBanderas('src/combo/clientes.js')), 5, null)), /lo abre una persona/);
+});
+
+test('Lista_FirmaDelFreno_SeCierraConSignatureDone (T-877) — un renglón de firma sin archivo lo cierra su sesión o la coordinadora, y deja de esperar', (t) => {
+  // 🔴 rojo si: signature-done le busca al renglón de un freno un archivo que no tiene («apunta a <carpeta>, que no es un
+  //    archivo de la carpeta de firmas») y owner-next lo sigue ofreciendo; o si lo cierra cualquier sesión, sin nombrar a
+  //    quién avisar; o si cierra el permiso de un gancho; o si deja abierto el renglón viejo que el cerrado reemplazaba.
+  const toy = casaNueva(t);
+  const carpeta = path.join(toy.raiz, 'firmas');
+  fs.mkdirSync(carpeta);
+  fs.writeFileSync(path.join(toy.casa, '.claude', 'tycon.json'), JSON.stringify({ approvals: { signature_list: 'on' }, coordination: { owner_folder: carpeta } }));
+  sesion(toy.casa, 'ses-a', { nombre: 'Moreno' });
+  sesion(toy.casa, 'ses-b');
+  const perfil = (ses) => ({ home: toy.casa, arnes: toy.arnes, env: {}, sesion: ses });
+  const abiertas = () => sl.abiertos(toy.casa, { arnes: toy.arnes, env: {} }).filas.map((x) => x.id);
+  // el mismo pedido escrito de otra forma (otra carpeta): el nuevo reemplaza al viejo, que vuelve si queda en el archivo
+  // la aprobación del plan: un pedido que se reconoce aunque venga escrito de otra forma
+  const f = firma(toy, { firmaId: 'plan-approval', comando: APRUEBA, titulo: 'aprobar el plan', ahora: Date.now() - 60000 });
+  assert.ok(f.ok && f.id);
+  const nuevo = crudas(toy).find((x) => x.id === f.id);
+  const vieja = { ...nuevo, id: 'firma-vieja1', key: `${nuevo.key}-otra-forma`, at: nuevo.at - 60000 };
+  fs.writeFileSync(sl.archivo(toy.casa), JSON.stringify([vieja, ...crudas(toy)]));
+  assert.ok(!abiertas().includes(vieja.id), 'el nuevo reemplaza al viejo mientras exista');
+  const otra = C.signatureDone(f.id, perfil('ses-b'));
+  assert.strictEqual(otra.ok, false, 'otra sesión no cierra un renglón ajeno');
+  assert.match(otra.message, /es de otra sesión/);
+  assert.strictEqual(C.signatureDone(f.id, perfil(null)).ok, false, 'sin saber quién la pide, no cierra');
+  const r = C.signatureDone(f.id, perfil('ses-a'));
+  assert.ok(r.ok, r.message);
+  assert.match(r.message, /Moreno \(ses-a\)/, 'dice a qué sesión avisarle');
+  assert.ok(!abiertas().includes(f.id), 'ya no espera a la persona');
+  assert.ok(!abiertas().includes(vieja.id) && !crudas(toy).some((x) => x.id === vieja.id), 'el viejo que reemplazaba no vuelve');
+  // no anota un «No» de la persona
+  const log = path.join(estado(toy.casa), 'gates.log');
+  assert.ok(!fs.existsSync(log) || !fs.readFileSync(log, 'utf8').includes('signature-rejected'));
+  // el mismo pedido otra vez suma un renglón nuevo: cerrar no se traga lo que llega después
+  const nueva = firma(toy, { firmaId: 'plan-approval', comando: APRUEBA, titulo: 'aprobar el plan', ahora: Date.now() });
+  assert.ok(nueva.ok && nueva.nuevo, JSON.stringify(nueva));
+  // el permiso de un gancho no se cierra por acá
+  const p = sl.anotarPermiso({ casa: toy.casa, herramienta: 'Bash', pedido: 'ls', carpeta: '/r', sesion: 'ses-a', pid: process.pid, relay: true });
+  const rp = C.signatureDone(p.id, perfil('ses-a'));
+  assert.strictEqual(rp.ok, false, rp.message);
+  assert.ok(crudas(toy).some((x) => x.id === p.id), 'el permiso sigue en la lista');
+  // un renglón de la terminal que apunta fuera de la carpeta de firmas sigue sin borrarse, y sigue en la lista
+  fs.writeFileSync(sl.archivo(toy.casa), JSON.stringify([...crudas(toy), { id: 'fuera', key: 'k2', file: path.join(toy.raiz, 'otro.command'), kind: 'tema', title: 't', at: Date.now() }]));
+  assert.strictEqual(C.signatureDone('fuera', perfil('ses-a')).ok, false);
+  assert.ok(crudas(toy).some((x) => x.id === 'fuera'));
+});

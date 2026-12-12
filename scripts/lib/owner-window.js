@@ -805,6 +805,17 @@ function topesDelCaminoCorto(casa) {
  * prendido. Sin ejecución, no (el guion sale sin hacer nada). Sin `donde`, con la sesión que no se lee o con un marcador
  * que no se lee, cuenta como prendido: no poder mirar no es poder pasar.
  */
+// La 4.ª vuelta del plan de la propia sesión (sin --for-session, o con el suyo) la contesta una persona. La coordinadora
+// que contesta por otra sesión no pide firma: el guion comprueba que sea la designada. Sin poder leerla, se pide.
+function vueltaPropiaSinContestar(paraSesion, donde) {
+  if (!donde || !donde.sesion) return true;
+  if (paraSesion && paraSesion !== donde.sesion) return false;
+  try {
+    const pr = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'plan-review.js'));
+    return pr.pideLaFirmaDeLaVuelta({ estado: stateDir(donde.casa), sesion: donde.sesion });
+  } catch (_) { return true; }
+}
+
 function autonomoPrendido(args, donde) {
   if (!donde) return true;
   const i = args.indexOf('--for-session');
@@ -886,7 +897,8 @@ function firmaDeLlamado(guion, sub, args, llamada = null, topes = null, donde = 
     if (sub === 'review-answer') {
       if (opaca) return 'review-skip';
       const valor = (b) => { const i = a.indexOf(b); if (i >= 0) return a[i + 1]; const w = a.find((x) => x.startsWith(`${b}=`)); return w ? w.slice(b.length + 1) : undefined; };
-      return valor('--kind') === 'code' && valor('--choice') === 'skip' && !pide('--by-profile') ? 'review-skip' : null;
+      if (valor('--kind') === 'code' && valor('--choice') === 'skip' && !pide('--by-profile')) return 'review-skip';
+      return valor('--kind') === 'plan' && valor('--choice') === 'review' && vueltaPropiaSinContestar(valor('--for-session'), donde) ? 'extra-round' : null;
     }
     if (sub === 'approve-save') return 'save';
     if (sub === 'sign-atdd-skip') return 'atdd-skip';
@@ -1580,13 +1592,15 @@ function hayAprobacionesAnotadas({ aprobaciones, casa, sesion, ahora = Date.now(
  * La aprobación explícita de la persona para la firma pedida (owner-approvals.js): `{ ok, aprobacion, via }` o
  * `{ ok: false, motivo }`. Una por firma: un comando que pide dos no la usa. Lo irreversible no la acepta.
  */
-function aprobacionExplicita({ pendientes, sesion, destino, casa, ahora, cwd, aprobaciones, herramienta, cuadro, arbol }) {
+function aprobacionExplicita({ pendientes, sesion, destino, casa, ahora, cwd, aprobaciones, herramienta, cuadro, arbol, enLaLista }) {
   if (vaATerminal(pendientes)) return { ok: false, motivo: 'esto es irreversible y se firma en la terminal' };
   if (pendientes.length !== 1) return { ok: false, motivo: 'un click o un «aprobado» sirve para una sola firma, y este comando pide más de una' };
   if (cuadro.error) return { ok: false, motivo: cuadro.error };
   try {
     const oa = aprobaciones || require('./owner-approvals.js');
-    return oa.buscar({ casa, sesion, destino, cuadro, coordinadora: oa.coordinadoraConfirmada(casa), ahora, cwd, herramienta, arbol });
+    // si la firma espera en la lista de la coordinadora lo mira el lector, igual que para owner-next (T-864); `enLaLista`
+    // lo fija quien llama: false en la pestaña del dueño presente (un renglón viejo no cuenta), true recién anotada
+    return oa.buscar({ casa, sesion, destino, cuadro, coordinadora: oa.coordinadoraConfirmada(casa), ahora, cwd, herramienta, arbol, ...(enLaLista !== undefined ? { enLaLista } : {}) });
   } catch (e) { return { ok: false, motivo: `no pude leer las aprobaciones (${e.message})` }; }
 }
 
@@ -1644,7 +1658,8 @@ function negarConElCuadro(motivo, ids, sesion, cuadro = null, deFondo = false, a
       + `Con su click, repetí el mismo comando. Un mensaje escrito no vale, ni un click en otra pestaña.${deFondo ? ' Si nadie mira esta sesión de fondo, el dueño la contesta por control remoto: avisale a la coordinadora que hay un cuadro esperando acá.' : ''}` };
   }
   if (!cuadro || cuadro.error || ids.length !== 1) return { decision: 'deny', firmas: ids, texto: `${motivo}. Esto lo aprueba la persona: corré cada firma sola, en su forma exacta, y este freno te da el cuadro de opciones para mostrarle.` };
-  if (anotado) return { decision: 'deny', firmas: ids, cuadro, texto: `${motivo}. Esto lo aprueba la persona y ya quedó anotado en su lista: no muestres el cuadro ni mandes un mensaje. No repitas el comando hasta que te avisen: repetirlo antes no usa ninguna firma. Cuando te avisen, repetí el mismo comando.` };
+  // una sola vía (T-864): la firma la da el dueño en el cuadro de la coordinadora, y un «aprobado» escrito acá no la firma
+  if (anotado) return { decision: 'deny', firmas: ids, cuadro, texto: `${motivo}. Esto lo aprueba la persona con el cuadro de la coordinadora, y ya quedó anotado en su lista: un «aprobado» escrito en esta pestaña no lo firma. No muestres el cuadro ni mandes un mensaje. No repitas el comando hasta que te avisen: repetirlo antes no usa ninguna firma. Cuando te avisen, repetí el mismo comando.` };
   return { decision: 'deny', firmas: ids, cuadro, texto: `${motivo}. Esto lo aprueba la persona con el cuadro de opciones: mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra: «${cuadro.pregunta}», y las opciones «${cuadro.opciones[0]}» y «${cuadro.opciones[1]}». `
     + `Con su click, repetí el mismo comando. ${deFondo ? 'Si esta sesión corre de fondo, pasale el texto y el comando a la coordinadora: lo muestra en su pestaña, y con el click repetís el comando acá. ' : ''}`
     + `No se lo pidas por el chat salvo que el cuadro no se pueda mostrar: en ese caso, tu último mensaje trae «${cuadro.sello}» y ella contesta «aprobado».` };
@@ -1727,7 +1742,18 @@ function porQueSinLista({ casa, arnes, env, pendientes = null, destino = null, s
   return 'la lista está prendida, pero este pedido no quedó anotado en ella';
 }
 
-function anotarNegativa({ casa, sesion, destino, guion, pendientes, comando, palabras, cuadro, cwd, ahora, deFondo, lista = {} }) {
+function anotarNegativa({ casa, sesion, destino, guion, pendientes, comando, palabras, cuadro, cwd, ahora, deFondo, lista = {}, enSuPestana = false }) {
+  // la pestaña del dueño presente pregunta y firma en la suya (T-807): con la coordinadora viva, su firma no va a la
+  // lista, que se la mostraría también a ella (dos vías). Sin coordinadora, el renglón de siempre
+  if (enSuPestana) {
+    try {
+      const c = require('./signature-list.js').coordinadoraViva(casa);
+      if (c && c !== sesion) return false;
+    } catch (e) {
+      // sin poder leerla, como siempre (el renglón se anota), y queda dicho: puede dejar la firma en dos vías
+      try { fs.appendFileSync(path.join(stateDir(casa), 'hook-errors.log'), `[${new Date().toISOString()}] owner-window: no pude leer si la coordinadora vive (${una(e && e.message, 200)}): la firma de la pestaña de ${sesion} quedó en la lista\n\n`); } catch (_) { /* sin registro tampoco */ }
+    }
+  }
   // el cambio de origin no es un guion: su renglón lleva las palabras del comando a la vista, y owner-next las rearma
   // igual (signature-list.js `aprobacionDe`, T-546). El cierre de una ejecución sí es un guion, sin firma propia: lleva su
   // forma canónica (T-577)
@@ -2227,9 +2253,21 @@ function carpetaDelPedido({ palabras, cwd, casa, sesion }) {
  */
 function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cwd = null) {
   if (!palabras || palabras[1] !== 'adhoc' || palabras[2] !== 'set') return null;
+  // lo que no se pudo leer no se midió: sin saber si es de riesgo alto, lo abre una persona (T-852)
+  const sinMedir = (porQue) => `no pude leer el camino corto que se pide${porQue ? ` (${porQue})` : ''}, y sin saber si es de riesgo alto lo abre una persona`;
   let pedido;
-  try { pedido = JSON.parse(palabras[3]); } catch (_) { return null; }
-  if (!pedido || typeof pedido !== 'object') return null;
+  // con banderas (la forma de la terminal) se lee con el mismo lector que marker.js
+  if (String(palabras[3] || '').startsWith('--')) {
+    let p;
+    try { p = require(path.join(LIB, 'adhoc-screen.js')).pedidoPorBanderas(palabras.slice(3)); } catch (e) { return sinMedir(e.message); }
+    if (!p || p.problema || !p.payload) return sinMedir(p && p.problema);
+    pedido = p.payload;
+  } else {
+    try { pedido = JSON.parse(palabras[3]); } catch (_) { return sinMedir('no es JSON'); }
+  }
+  if (!pedido || typeof pedido !== 'object') return sinMedir('no es un pedido');
+  // estricto, como el que lo clasifica (signatures.js): `null`, `""` o `"5"` no son un tope medido
+  if (pedido.maxFiles !== undefined && !(typeof pedido.maxFiles === 'number' && Number.isInteger(pedido.maxFiles))) return sinMedir('el tope de archivos no es un número entero');
   if (Number(pedido.maxFiles) > tope) return `pedir ${Number(pedido.maxFiles)} archivos supera los ${tope} archivos que se abren sin una persona`;
   const L = require(path.join(LIB, 'adhoc-list.js'));
   // sin lista no se abre: `adhoc set` la niega igual, y sin una persona no se delega un pedido que se va a negar
@@ -2237,12 +2275,13 @@ function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cw
   // la lista: su código cuenta como el cupo pedido, y el motivo con varios temas o vago no se abre sin una persona
   const codigo = Array.isArray(pedido.allowedFiles) ? pedido.allowedFiles.filter((f) => typeof f === 'string' && L.esCodigoRel(f, { cwd })).length : 0;
   if (codigo > tope) return `la lista nombra ${codigo} archivos de código y sin una persona se abren hasta ${tope}`;
-  // una ruta de riesgo alto en la lista: sin una persona no se abre (con la carpeta del pedido; sin ella, lo dice el guion)
-  if (cwd) {
-    const n = L.normalizar(pedido.allowedFiles, { cwd });
-    const riesgo = n.lista ? L.riesgoDeLaLista(n.lista) : null;
-    if (riesgo) return `la lista nombra una ruta de ${L.textoDelRiesgo(riesgo, { cwd })}: un camino corto de riesgo alto lo abre una persona`;
-  }
+  // una ruta de riesgo alto en la lista: sin una persona no se abre. Sin la carpeta del pedido (una sesión pedida cuya
+  // carpeta no se sabe) el riesgo no se midió, y en el freno no hay otra red: lo abre una persona
+  if (!cwd) return sinMedir('sin la carpeta del pedido no sé de qué repo es la lista');
+  const n = L.normalizar(pedido.allowedFiles, { cwd });
+  if (!n || !n.lista) return sinMedir(`no pude normalizar la lista${n && n.problema ? `: ${n.problema}` : ''}`);
+  const riesgo = L.riesgoDeLaLista(n.lista);
+  if (riesgo) return `la lista nombra una ruta de ${L.textoDelRiesgo(riesgo, { cwd })}: un camino corto de riesgo alto lo abre una persona`;
   return L.sinUnaPersona({ reason: pedido.reason });
 }
 
@@ -2667,16 +2706,26 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     try { permiso = require(path.join(LIB, 'autonomy-decision.js')).permisoVigente(stateDir(casa), destino); } catch (_) { permiso = null; }
     if (permiso) return { decision: 'none', firmas: [] };
   }
-  // con una coordinadora confirmada y viva que no es esta sesión, la firma no se pide en la ventana de esta pestaña: queda
-  // en la lista del dueño y se la pasa la coordinadora con su cuadro (T-463). Lo que no se pudo leer queda como siempre
+  // a quién va lo que pide esta sesión, con el criterio del freno de preguntas (T-807): con la marca de ausente, la firma
+  // no se pide en la ventana de esta pestaña y queda en la lista del dueño; sin ella, la pestaña del dueño pregunta y firma
+  // en la suya (`enSuPestana`), también sin ventana, y su firma no va a la lista. Lo que no se pudo leer queda como siempre
   let haciaLaCoordinadora = null;
-  if (!sinVentana && !deFondo && !enWindows) {
-    try { haciaLaCoordinadora = require('../hooks/background-question-guard.js').coordinadoraDeLaSesion({ home: casa, sid: sesion, ...(lista && lista.env ? { env: lista.env } : {}) }); } catch (_) { haciaLaCoordinadora = null; }
+  let enSuPestana = false;
+  if (!deFondo && !enWindows) {
+    try {
+      const rumbo = require('../hooks/background-question-guard.js').coordinadoraDeLaSesion({ home: casa, sid: sesion, ahora, ...(lista && lista.env ? { env: lista.env } : {}) });
+      enSuPestana = !rumbo;
+      if (!sinVentana) haciaLaCoordinadora = rumbo;
+    } catch (e) {
+      haciaLaCoordinadora = null;
+      enSuPestana = false;
+      try { fs.appendFileSync(path.join(stateDir(casa), 'hook-errors.log'), `[${new Date().toISOString()}] owner-window: no cargué el freno de preguntas (${una(e && e.message, 200)}): la firma de ${sesion} va como siempre, sin el criterio de su pestaña\n\n`); } catch (_) { /* sin registro tampoco */ }
+    }
   }
   if (aprobadaAntes || delegada || sinVentana || deFondo || enWindows || soloClick || clickDelDueno || haciaLaCoordinadora) {
     const cuadro = pendientes.length === 1 ? cuadroPara({ firma: pendientes[0], comando, palabras: can && can.palabras, destino, cwd: evento.cwd, casa, sesion, memo: criterios }) : null;
     // la que ganó a la firma de trámite ya se buscó con este mismo cuadro
-    const a = aprobadaAntes || aprobacionExplicita({ pendientes, sesion, destino, casa, ahora, cwd: evento.cwd, aprobaciones, herramienta: { pid: tool.pid, inicio: tool.inicio }, cuadro: cuadro || {}, arbol });
+    const a = aprobadaAntes || aprobacionExplicita({ pendientes, sesion, destino, casa, ahora, cwd: evento.cwd, aprobaciones, herramienta: { pid: tool.pid, inicio: tool.inicio }, cuadro: cuadro || {}, arbol, ...(enSuPestana ? { enLaLista: false } : {}) });
     if (a.ok) { aprobada = a; delegada = null; }
     else if (delegada) sinAprobacion = a.motivo;
     else {
@@ -2701,18 +2750,24 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
           try { c = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: null }); } catch (_) { c = null; }
           if (c && c.niega) return { decision: 'deny', firmas: pendientes, texto: `No se la mandé a la coordinadora: el comando se iba a negar antes de usar la firma, y el click se perdería. Lo que dijo: ${una(c.niega, 800)}. Arreglá eso y volvé a pedirla` };
         }
-        const anotado = anotarNegativa({ casa, sesion, destino, guion, pendientes, comando, palabras: can && can.palabras, cuadro, cwd: evento.cwd, ahora, deFondo, lista });
+        const anotado = anotarNegativa({ casa, sesion, destino, guion, pendientes, comando, palabras: can && can.palabras, cuadro, cwd: evento.cwd, ahora, deFondo, lista, enSuPestana });
+        // recién anotada, el motivo se lee con la firma en la lista: una sola vía también en la primera negativa (T-864)
+        let motivoDeLaAprobacion = a.motivo;
+        if (anotado && !aprobadaAntes) {
+          const b = aprobacionExplicita({ pendientes, sesion, destino, casa, ahora, cwd: evento.cwd, aprobaciones, herramienta: { pid: tool.pid, inicio: tool.inicio }, cuadro: cuadro || {}, arbol, enLaLista: true });
+          if (b && !b.ok && b.motivo) motivoDeLaAprobacion = b.motivo;
+        }
         // la sesión que abrió la coordinadora le manda el cuadro a ella; lo que no se pudo leer lo anota la función, y sin
         // poder cargarla, el texto de siempre
         let coordinadora = haciaLaCoordinadora;
         if (deFondo) {
-          try { coordinadora = require('../hooks/background-question-guard.js').coordinadoraDeLaSesion({ home: casa, sid: sesion, ...(lista && lista.env ? { env: lista.env } : {}) }); } catch (e) {
+          try { coordinadora = require('../hooks/background-question-guard.js').coordinadoraDeLaSesion({ home: casa, sid: sesion, ahora, ...(lista && lista.env ? { env: lista.env } : {}) }); } catch (e) {
             try { fs.appendFileSync(path.join(stateDir(casa), 'hook-errors.log'), `[${new Date().toISOString()}] owner-window: no cargué el freno de preguntas (${e.message}): el texto de siempre\n\n`); } catch (_) { /* sin registro tampoco */ }
           }
         }
         // sin la lista, la negativa dice por qué el pedido no le llega a la coordinadora
         const sinLista = coordinadora && !anotado ? porQueSinLista({ casa, pendientes, destino, sesion, cuadro }) : null;
-        const r = negarSinVentana(`${donde}${rutina.motivo && !enWindows ? `, y ${rutina.motivo}` : ''}; ${a.motivo}${noSeDesvio ? `. ${noSeDesvio}` : ''}`, pendientes, paraTerminal, cuadro, deFondo, anotado, coordinadora, sinLista);
+        const r = negarSinVentana(`${donde}${rutina.motivo && !enWindows ? `, y ${rutina.motivo}` : ''}; ${motivoDeLaAprobacion}${noSeDesvio ? `. ${noSeDesvio}` : ''}`, pendientes, paraTerminal, cuadro, deFondo, anotado, coordinadora, sinLista);
         // en Windows el click no siempre se puede comprobar (sin Git Bash, o por PowerShell): ahí la terminal sigue a mano
         // (la lista que no terminó en su plazo no habla de ningún click: se repite el comando)
         return enWindows && !/terminal/.test(r.texto) && !listaSinTerminar(cuadro && cuadro.error) ? { ...r, texto: `${r.texto} Si el click no se puede comprobar en esta máquina, va en la terminal: ${terminalDe(pendientes, paraTerminal) || 'el mismo comando con --terminal'}.` } : r;
@@ -2725,7 +2780,8 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   let comprobado = false;
   if (firmaGuion === 'plan-approval' && !delegada && !aprobada && !sinVentana && !deFondo && !enWindows && !soloClick && !clickDelDueno && pendientes.length === 1) {
     const cuadro = cuadroPara({ firma: pendientes[0], comando, palabras: can && can.palabras, destino, cwd: evento.cwd, casa, sesion, memo: criterios });
-    const a = aprobacionExplicita({ pendientes, sesion, destino, casa, ahora, cwd: evento.cwd, aprobaciones, herramienta: { pid: tool.pid, inicio: tool.inicio }, cuadro: cuadro || {}, arbol });
+    // en la pestaña del dueño presente, el renglón que deja este mismo plan no le quita su «aprobado» (del pase de T-864)
+    const a = aprobacionExplicita({ pendientes, sesion, destino, casa, ahora, cwd: evento.cwd, aprobaciones, herramienta: { pid: tool.pid, inicio: tool.inicio }, cuadro: cuadro || {}, arbol, ...(enSuPestana ? { enLaLista: false } : {}) });
     if (a.ok) aprobada = a;
     else {
       let c = null;
@@ -2756,7 +2812,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     if (c && c.niega && avisado) { try { conPersona = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: null }); } catch (_) { conPersona = null; } }
     if (c && c.niega && conPersona && conPersona.ok) {
       const cuadro = pendientes.length === 1 ? cuadroPara({ firma: pendientes[0], comando, palabras: can.palabras, destino, cwd: evento.cwd, casa, sesion, memo: criterios }) : null;
-      const anotado = anotarNegativa({ casa, sesion, destino, guion, pendientes, comando, palabras: can.palabras, cuadro, cwd: evento.cwd, ahora, deFondo, lista });
+      const anotado = anotarNegativa({ casa, sesion, destino, guion, pendientes, comando, palabras: can.palabras, cuadro, cwd: evento.cwd, ahora, deFondo, lista, enSuPestana });
       return negarSinVentana(`${laPestana}, y sin persona el control previo de la firma la niega: ${una(c.niega, 600)}; ${sinAprobacion || 'no hay un click'}`, pendientes, paraTerminal, cuadro, deFondo, anotado);
     }
     if (c && c.niega) {
