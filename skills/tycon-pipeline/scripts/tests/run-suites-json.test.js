@@ -1636,6 +1636,33 @@ test('T-8.286b RunSuites_GateBesidePass_Exit77NoResult @story-8.286 @ac-1 @ac-2:
   assert.equal(anotados[0].suites, 20);
 });
 
+test('T-853 RunSuites_GateBesideReserve_Exit77 (T-853): con el turno reservado para otra sesión, 41 suites no corren y dicen de quién es la reserva', () => {
+  // 🔴 mutación: que el corredor mire sólo el pase y deje correr un portón grande al lado de lo reservado
+  const { stateDir } = require('../lib/state-dir.js');
+  const preparar = (n) => {
+    const f = armar({ diarias: Array.from({ length: n }, (_, i) => ({ raiz: 'arnes', ruta: `tests/s${i}.test.js` })) });
+    const home = path.join(f.root, 'home');
+    for (let i = 0; i < n; i += 1) f.escribir('arnes', `tests/s${i}.test.js`, 'process.exit(0)');
+    fs.mkdirSync(path.join(home, '.claude', 'sessions'), { recursive: true });
+    // la reserva para el pase de Moreno, viva, que puso otra sesión
+    fs.writeFileSync(path.join(home, '.claude', 'sessions', 's-mor.json'), JSON.stringify({ pid: process.pid, sessionId: 's-mor', name: 'Moreno', nameSource: 'user', status: 'busy', statusUpdatedAt: Date.now() }));
+    const coord = path.join(stateDir(home), 'coordination');
+    fs.mkdirSync(coord, { recursive: true });
+    fs.writeFileSync(path.join(coord, 'suite-reserve.json'), JSON.stringify({ sid: 's-coord', session: 'Coordinadora', what: 'pase T-845', at: Date.now(), to: 's-mor', toSession: 'Moreno' }));
+    const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 's-uma', TYCON_SUITE_TURN: '1', TYCON_GATE_PROCESS: String(process.pid) };
+    delete env.TYCON_HOME;
+    delete env.CODEX_SESSION_ID;
+    return { f, env };
+  };
+  const grande = preparar(41);
+  const out = path.join(grande.f.root, 'out.json');
+  const r = spawnSync('node', [RUNNER, grande.f.repo, out, '--skills', grande.f.skills], { encoding: 'utf8', env: grande.env });
+  assert.equal(r.status, 77, r.stderr);
+  assert.match(JSON.parse(fs.readFileSync(out, 'utf8')).no_medido, /reservado para «pase T-845» de Moreno/);
+  // el portón chico al lado de lo reservado depende de la memoria libre de la máquina: lo prueba heavy-turn.test.js
+  // (HT-T853), con la memoria medida a mano
+});
+
 // ── 8.302: la pieza central ─────────────────────────────────────────────────────────────────────────────────────────
 // Repo git de juguete: `scripts/lib/pieza.js` en la base, `n` suites de una línea que la nombran (s1 y s2 nombran además
 // `cambiada`; la primera se llama `pieza-x`) y un cambio sin commitear: dentro de `cambiada`, o en un renglón que no
