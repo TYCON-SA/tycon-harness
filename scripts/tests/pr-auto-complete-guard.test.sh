@@ -597,10 +597,15 @@ EOF" "TYCON_PR_BY_HAND=1 watch $BORRA_DEV" "echo '$BORRA_DEV' | xargs echo" "ech
   rc=$(corre "$pasa")
   [ "$rc" -eq 0 ] && ok "U1c-ComoHoy_Pasa «${pasa:0:30}…»" || no "U1c-ComoHoy_Pasa «${pasa:0:90}» frenó ($rc): $(head -c 200 "$TMP/err.txt")"
 done
-# en rojo hasta que el lector común lea lo que se sabe de un texto con una variable que no se sabe (U1b)
+# un texto que corre con una variable que no se sabe: el lector común no da la orden, y el freno lee lo escrito entre
+# comillas como hoy (se va con T-998). El mismo texto que sólo se muestra o se guarda no es una orden
 for frena in "echo \"$BORRA_DEV \$T\" | sh" "env -S \"$BORRA_DEV \$T\""; do
   rc=$(corre "$frena")
-  [ "$rc" -eq 2 ] && ok "U1c-TextoConVariable_Frena «${frena:0:30}…»" || no "U1c-TextoConVariable_Frena «${frena:0:90}» pasó ($rc) — espera al lector común (U1b)"
+  [ "$rc" -eq 2 ] && ok "U1c-TextoConVariable_Frena «${frena:0:30}…»" || no "U1c-TextoConVariable_Frena «${frena:0:90}» pasó ($rc)"
+done
+for pasa in "echo \"$BORRA_DEV \$T\"" "echo \"$BORRA_DEV \$T\" > $TMP/nota.txt"; do
+  rc=$(corre "$pasa")
+  [ "$rc" -eq 0 ] && ok "U1c-TextoConVariable_Pasa «${pasa:0:30}…»" || no "U1c-TextoConVariable_Pasa «${pasa:0:90}» frenó ($rc): $(head -c 200 "$TMP/err.txt")"
 done
 
 # ---------------------------------------------------------------- T-564: el repo que entra sólo con el sí del dueño

@@ -139,10 +139,15 @@ for pasa in "echo '$CREAR' | xargs echo" "echo '$CREAR' | xargs cat"; do
   rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$pasa")
   [ "$rc" -eq 0 ] && ok "U1c-ComoHoy_Pasa «${pasa:0:30}…»" || no "U1c-ComoHoy_Pasa «${pasa:0:80}» frenó ($rc)"
 done
-# en rojo hasta que el lector común lea lo que se sabe de un texto con una variable que no se sabe (U1b)
+# un texto que corre con una variable que no se sabe: el lector común no da la orden, y el freno lee lo escrito entre
+# comillas como hoy (se va con T-998). El mismo texto que sólo se muestra o se guarda no es una orden
 for frena in "echo \"$CREAR \$T\" | sh" "env -S \"$CREAR \$T\"" "bash -c \"$CREAR \$T\""; do
   rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$frena")
-  { [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt"; } && ok "U1c-TextoConVariable_Frena «${frena:0:30}…»" || no "🔴 U1c-TextoConVariable_Frena «${frena:0:80}» pasó ($rc) — espera al lector común (U1b)"
+  { [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt"; } && ok "U1c-TextoConVariable_Frena «${frena:0:30}…»" || no "🔴 U1c-TextoConVariable_Frena «${frena:0:80}» pasó ($rc)"
+done
+for pasa in "echo \"$CREAR \$T\"" "echo \"$CREAR \$T\" > $TMP/nota.txt"; do
+  rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre "$pasa")
+  [ "$rc" -eq 0 ] && ok "U1c-TextoConVariable_Pasa «${pasa:0:30}…»" || no "U1c-TextoConVariable_Pasa «${pasa:0:80}» frenó ($rc)"
 done
 
 # ---------------------------------------------------------------- 1c. 🔴 un pedido de Azure abierto por la capa de plataforma
