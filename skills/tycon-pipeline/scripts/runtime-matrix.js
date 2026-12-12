@@ -2546,7 +2546,10 @@ function compute(opts) {
   if (pedidosLeidos) {
     for (const archivo of new Set(pedidosLeidos.ilegibles.map((i) => path.basename(i.archivo)))) warnings.push(`Registro de pedidos ${archivo}: tiene renglones ilegibles → se ignoran.`);
   }
-  // Dos humos verdes del mismo criterio con otro guion: si la prueba sigue siendo la misma lo decide una persona.
+  // Dos humos verdes del mismo criterio con otro guion: si la prueba sigue siendo la misma lo decide una persona. La
+  // decisión anotada con su motivo (same-test.js) apaga el aviso de ese cambio de guion.
+  const mismaPrueba = require(path.join(__dirname, 'lib', 'same-test.js'));
+  const decididas = mismaPrueba.decisiones(repoRoot, sid);
   const guionDe = (e) => e.script_sha || e.script || null;
   const rotuloDeGuion = (g) => (g ? String(g).slice(0, 12) : 'sin guion registrado');
   const guionesAvisados = new Set();
@@ -2555,7 +2558,11 @@ function compute(opts) {
     humos.forEach((e, i) => {
       const antes = i ? humos[i - 1] : null;
       if (!antes || guionDe(antes) === guionDe(e)) return;
-      const aviso = `AC#${n}: dos humos verdes con guion distinto (${rotuloDeGuion(guionDe(antes))} → ${rotuloDeGuion(guionDe(e))}): una persona tiene que decidir si la prueba sigue siendo la misma.`;
+      if (mismaPrueba.decidida(decididas, n, guionDe(antes), guionDe(e))) return;
+      const de = guionDe(antes) ? rotuloDeGuion(guionDe(antes)) : mismaPrueba.SIN_GUION;
+      const a = guionDe(e) ? rotuloDeGuion(guionDe(e)) : mismaPrueba.SIN_GUION;
+      const aviso = `AC#${n}: dos humos verdes con guion distinto (${rotuloDeGuion(guionDe(antes))} → ${rotuloDeGuion(guionDe(e))}): una persona tiene que decidir si la prueba sigue siendo la misma. `
+        + `Si lo es, la coordinadora (o, sin ella, el dev en su terminal) lo anota con su motivo: node ${mismaPrueba.COMANDO} ${storyPath} --ac ${n} --from ${de} --to ${a} --reason '<por qué es la misma>'.`;
       if (!guionesAvisados.has(aviso)) { guionesAvisados.add(aviso); warnings.push(aviso); }
     });
   }
