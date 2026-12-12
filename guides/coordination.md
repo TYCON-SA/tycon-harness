@@ -461,8 +461,10 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   toma el turno libre como siempre. La espera anotada vale tres horas; una sesión que ya no va a correr sale de la fila con `heavy-turn.js drop-wait` (o al soltar con `release --process`), y a otra la saca sólo la coordinadora, con `drop-wait --session <sesión>`. La suite rápida del arranque no es un portón: no
   se anota ni gasta el «arrancá» de su sesión. Si la coordinadora se cierra o deja de estar designada, todo vuelve a lo
   de siempre: el portón en espera toma el turno libre.
-- **La reserva, para lo que no pide turno.** Los revisores y el pase los lanza la coordinadora y no tienen un proceso
-  que tome el turno. Antes de lanzarlos, `heavy-turn.js reserve --for "<qué>"` toma el turno a nombre de eso: un portón
+- **La reserva, para lo que no pide turno.** Llevan turno las cosas que cargan la máquina: la tanda de revisores del
+  pipeline, el pase adversarial, el banco y las suites. Una revisión suelta de Fable no lo lleva: es un solo agente con
+  un modelo remoto y no carga la máquina, así que se lanza directo, sin reserva y sin pedírselo a la coordinadora. La
+  tanda de revisores y el pase los lanza la coordinadora y no tienen un proceso que tome el turno. Antes de lanzarlos, `heavy-turn.js reserve --for "<qué>"` toma el turno a nombre de eso: un portón
   que lo pide recibe el «esperá» con el nombre de la reserva. Con una ejecución grande corriendo no reserva (sale 77 y dice
   quién la tiene). Con una reserva de otra sesión tampoco, vigente o vencida sin soltar: sale 77 y dice de quién es, para
   qué y hasta cuándo; se pisa sólo con `--replace`, y el mensaje dice a quién avisarle. El 8/12 la coordinadora reservó

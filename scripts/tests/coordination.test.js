@@ -530,7 +530,7 @@ test('T27 Open_BadOrTakenName_DoesNotOpen @story-8.122 @ac-27: un nombre en uso 
 test('T24b Open_TaskSaysNothingHeavyWithoutTurn: con coordinadora, el encargo dice que lo pesado pide turno; sin ella, queda tal cual', () => {
   const t = toy({ profile: { approvals: { relay_session: 'coordinadora' } } });
   assert.ok(open(t, { name: 'n1', task: 'implementá la 9.9', launcher: launcher(t) }).ok);
-  assert.match(launched(t).argv.at(-1), /^implementá la 9\.9 — Nada pesado sin turno de la coordinadora: suite completa, banco, examen, portón, revisores, pase\. — Esta sesión es para esta ficha sola: cuando la dejes en un pedido en verde o encolado, se cierra\. — A la coordinadora le escribís sólo por un pedido listo para encolar, una firma, una traba o una decisión \(pedir un turno es una\), o una falla nueva del arnés; nunca para dar el estado\.$/);
+  assert.match(launched(t).argv.at(-1), /^implementá la 9\.9 — Nada pesado sin turno de la coordinadora: suite completa, banco, examen, portón, la tanda de revisores del pipeline, pase adversarial \(una revisión suelta de Fable no lo pide\)\. — Esta sesión es para esta ficha sola: cuando la dejes en un pedido en verde o encolado, se cierra\. — A la coordinadora le escribís sólo por un pedido listo para encolar, una firma, una traba o una decisión \(pedir un turno es una\), o una falla nueva del arnés; nunca para dar el estado\.$/);
   const sin = toy();
   assert.ok(open(sin, { name: 'n2', task: 'implementá la 9.9', launcher: launcher(sin) }).ok);
   assert.strictEqual(launched(sin).argv.at(-1), 'implementá la 9.9');

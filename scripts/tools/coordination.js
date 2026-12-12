@@ -4590,7 +4590,7 @@ function openNow(opts) {
   const rolTurno = turno.firma || (designada && !designada.error) ? turno.rol : null;
   // una ficha por sesión y los mensajes sólo cuando hacen falta (T-970): cada mensaje despierta a la coordinadora y le hace
   // releer todo su contexto, y cada ficha encadenada hace lo mismo con la sesión
-  const heavyRule = rolTurno ? ` — Nada pesado sin turno de la ${rolTurno}: suite completa, banco, examen, portón, revisores, pase. — Esta sesión es para esta ficha sola: cuando la dejes en un pedido en verde o encolado, se cierra. — A la ${rolTurno} le escribís sólo por un pedido listo para encolar, una firma, una traba o una decisión (pedir un turno es una), o una falla nueva del arnés; nunca para dar el estado.` : '';
+  const heavyRule = rolTurno ? ` — Nada pesado sin turno de la ${rolTurno}: suite completa, banco, examen, portón, la tanda de revisores del pipeline, pase adversarial (una revisión suelta de Fable no lo pide). — Esta sesión es para esta ficha sola: cuando la dejes en un pedido en verde o encolado, se cierra. — A la ${rolTurno} le escribís sólo por un pedido listo para encolar, una firma, una traba o una decisión (pedir un turno es una), o una falla nueva del arnés; nunca para dar el estado.` : '';
   const job = slot
     ? `${task}${heavyRule} — Trabajás en el puesto ${slot.path}, en la rama ${slot.branch}. Al terminar, con todo commiteado, soltalo: node "${path.join(__dirname, 'work-slots.js')}" release "${slot.path}"`
     : copy

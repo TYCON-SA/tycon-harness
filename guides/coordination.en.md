@@ -466,8 +466,11 @@ The harness controls this, not anyone's memory:
   one. A session that never got a «wait» takes a free turn as always. A noted wait lasts three hours; a session that will not run anymore leaves the queue with `heavy-turn.js drop-wait` (or when it lets go with `release --process`), and only the coordinator removes another one, with `drop-wait --session <session>`. The startup quick
   suite is not a gate: it is not noted and does not spend its session's «arrancá». If the coordinator closes or stops
   being designated, everything goes back to as always: the waiting gate takes the free turn.
-- **The reservation, for what asks for no turn.** Reviewers and the pass are launched by the coordinator and have no
-  process that takes the turn. Before launching them, `heavy-turn.js reserve --for "<what>"` takes the turn in that
+- **The reservation, for what asks for no turn.** What loads the machine takes a turn: the pipeline's round of
+  reviewers, the adversarial pass, the bench and the suites. A lone Fable review does not: it is a single agent with a
+  remote model and does not load the machine, so it is launched directly, with no reservation and without asking the
+  coordinator. The round of reviewers and the pass are launched by the coordinator and have no process that takes the
+  turn. Before launching them, `heavy-turn.js reserve --for "<what>"` takes the turn in that
   name: a gate that asks for it gets the «wait» with the reservation's name. With a large run going it does not reserve
   (it exits 77 and says who holds it). Nor with a reservation of another session, live or expired without release: it
   exits 77 and says whose it is, what for and until when; it is overwritten only with `--replace`, and the message says
