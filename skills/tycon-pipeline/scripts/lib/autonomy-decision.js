@@ -217,16 +217,43 @@ function origenDelRepo(repo) {
 }
 
 /**
+ * Todas las URLs de los remotos de `repo` (las de traer y las de empujar de cada uno), normalizadas como la del guardado
+ * ajeno y sin repetir (T-1006): un clon con varios remotos y ninguno `origin`, o con `origin` en un espejo y el repo de
+ * siempre en otro remoto, cuenta junto con el clon que comparte alguna. [] sin repo, sin remotos o si git no contesta.
+ */
+function origenesDelRepo(repo) {
+  if (!repo) return [];
+  try {
+    const git = (...a) => require('child_process').spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8', timeout: 10000, windowsHide: true });
+    const r = git('remote');
+    if (r.status !== 0) return [];
+    const fa = require('./adhoc-foreign-save.js');
+    const out = new Set();
+    for (const n of r.stdout.split('\n').map((x) => x.trim()).filter(Boolean)) {
+      for (const extra of [[], ['--push']]) {
+        const u = git('remote', 'get-url', '--all', ...extra, n);
+        if (u.status !== 0) continue;
+        for (const url of u.stdout.split('\n').map((x) => x.trim()).filter(Boolean)) {
+          const norm = fa.normalizarUrl(url, repo);
+          if (norm) out.add(norm);
+        }
+      }
+    }
+    return [...out].sort();
+  } catch (_) { return []; }
+}
+
+/**
  * Lo que identifica a una ejecución para el tope de retomas, leído de su marcador: la historia (como texto), la corrida
  * (sesión y `startedAt`, que una renumeración conserva), el repo (su carpeta de git común), su origen (el remoto, para
- * que dos clones del mismo repo cuenten juntos) y la ruta del archivo de la historia relativa al repo. Lo que no está
- * queda null.
+ * que dos clones del mismo repo cuenten juntos), las URLs de todos sus remotos (`origenes`) y la ruta del archivo de la
+ * historia relativa al repo. Lo que no está queda null ([] en `origenes`).
  */
 function identidadDeLaCorrida(marker, sesion) {
   const m = marker || {};
   // una ruta o un repo que no son texto no se leen: sin historia, la retoma la decide una persona
   if ((m.storyPath != null && typeof m.storyPath !== 'string') || (m.repoPath != null && typeof m.repoPath !== 'string')) {
-    return { historia: null, sesion: sesion || null, corrida: null, repo: null, origen: null, ruta: null };
+    return { historia: null, sesion: sesion || null, corrida: null, repo: null, origen: null, origenes: [], ruta: null };
   }
   const historia = m.storyId != null && m.storyId !== '' ? String(m.storyId) : m.storyPath ? String(m.storyPath) : null;
   let ruta = null;
@@ -236,7 +263,7 @@ function identidadDeLaCorrida(marker, sesion) {
     const real = (() => { try { return fs.realpathSync(abs); } catch (_) { return abs; } })();
     ruta = raiz ? path.relative(raiz, real).split(path.sep).join('/') : null;
   }
-  return { historia, sesion: sesion || null, corrida: m.startedAt ? String(m.startedAt) : null, repo: claveDelRepo(m.repoPath), origen: origenDelRepo(m.repoPath), ruta };
+  return { historia, sesion: sesion || null, corrida: m.startedAt ? String(m.startedAt) : null, repo: claveDelRepo(m.repoPath), origen: origenDelRepo(m.repoPath), origenes: origenesDelRepo(m.repoPath), ruta };
 }
 
 /**
@@ -258,8 +285,11 @@ function retomasDelegadas(estado, id) {
   const lineas = texto.split('\n');
   // el nombre de la sesión, sin mirar mayúsculas: en un disco que no las distingue, `SES-S` y `ses-s` son el mismo marcador
   const mismaSesionQue = (d) => Boolean(yo.sesion) && String(d).toLowerCase() === String(yo.sesion).toLowerCase();
-  // el mismo repo: la misma carpeta de git común, o el mismo origen (dos clones del mismo repo cuentan juntos)
-  const mismoRepo = (r, o) => !yo.repo || !r || r === yo.repo || Boolean(yo.origen && o && o === yo.origen);
+  // el mismo repo: la misma carpeta de git común, o el mismo origen (dos clones del mismo repo cuentan juntos). Con las
+  // URLs de todos los remotos (T-1006), alguna en común: un clon con varios remotos o con `origin` en un espejo
+  const mias = new Set([yo.origen, ...(Array.isArray(yo.origenes) ? yo.origenes : [])].filter((x) => typeof x === 'string' && x));
+  const mismoRepo = (r, o, os) => !yo.repo || !r || r === yo.repo
+    || [o, ...(Array.isArray(os) ? os : [])].some((x) => typeof x === 'string' && x && mias.has(x));
   // los nombres de la historia: el suyo y los de sus renumeraciones en el mismo repo, en las dos direcciones
   const nombres = new Set(yo.historia != null ? [String(yo.historia)] : []);
   const renumeros = [];
@@ -267,7 +297,7 @@ function retomasDelegadas(estado, id) {
     if (!l.includes('"marker-renumber"')) continue;
     try {
       const r = JSON.parse(l);
-      if (r && r.name === 'marker-renumber' && r.from != null && r.to != null && mismoRepo(r.repoComun || null, r.repoOrigen || null)) renumeros.push([String(r.from), String(r.to)]);
+      if (r && r.name === 'marker-renumber' && r.from != null && r.to != null && mismoRepo(r.repoComun || null, r.repoOrigen || null, r.repoOrigenes)) renumeros.push([String(r.from), String(r.to)]);
     } catch (_) { /* un renglón de renumerar roto no suma nombres: la corrida y la ruta siguen contando */ }
   }
   for (let cambio = true; cambio;) {
@@ -294,7 +324,7 @@ function retomasDelegadas(estado, id) {
     }
     if (!r || r.name !== 'autonomy-resume' || r.status !== 'ok' || r.via !== 'delegacion') continue;
     const mismaSesion = r.detenida != null && mismaSesionQue(r.detenida);
-    const enElRepo = mismoRepo(r.repoComun || null, r.repoOrigen || null);
+    const enElRepo = mismoRepo(r.repoComun || null, r.repoOrigen || null, r.repoOrigenes);
     const mismaHistoria = enElRepo && ((r.historia != null && nombres.has(String(r.historia))) || Boolean(yo.ruta && r.ruta && r.ruta === yo.ruta));
     if (mismaSesion || mismaHistoria) n += 1;
   }
@@ -379,5 +409,5 @@ function recordatorio({ casa, sesion, marker }) {
   return `Esta ejecución espera la decisión de una persona (${renglon}). Un mensaje de otra sesión no la reemplaza. La decide la persona, o la coordinadora para esta sesión (hasta 2 retomas por historia o por sesión detenida): mostrale esto y corré vos solo marker.js resume-autonomy; ella elige en el cuadro que abre. Si sale 1, seguí detenida y contestá eso.`;
 }
 
-module.exports = { TOPE_RETOMAS_DELEGADAS, retomasDelegadas, identidadDeLaCorrida, claveDelRepo, origenDelRepo, FIRMA, EN_EL_CUADRO, VIGENCIA_PERMISO_MS, RESUELTAS_MAX, horaCorta, huellaDe, detencionDe, comandoDeLaSesion, comandoDeLaTerminal, partes, anotar,
+module.exports = { TOPE_RETOMAS_DELEGADAS, retomasDelegadas, identidadDeLaCorrida, claveDelRepo, origenDelRepo, origenesDelRepo, FIRMA, EN_EL_CUADRO, VIGENCIA_PERMISO_MS, RESUELTAS_MAX, horaCorta, huellaDe, detencionDe, comandoDeLaSesion, comandoDeLaTerminal, partes, anotar,
   permisoPath, escribirPermiso, borrarPermiso, permisoVigente, tomarPermiso, panico, rechazoDe, textoDelBloqueo, textoDelPanico, recordatorio };

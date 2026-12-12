@@ -1042,6 +1042,35 @@ test('T18j Coordinadora_TopeDeRetomas_MayusculasYClones @T-985', (t) => {
   assert.strictEqual(ad.retomasDelegadas(c.estado, enOtro).n, 0, 'otro origen contó como el mismo repo');
 });
 
+// 🔴 Falla con: un clon con varios remotos y ninguno `origin`, o con `origin` en un espejo y el repo de siempre en otro
+// remoto, empezaba a contar las retomas de cero (T-1006). Cuenta junto si comparte alguna URL con el clon de las retomas.
+test('T18k Coordinadora_TopeDeRetomas_ClonesConVariosRemotos @T-1006', (t) => {
+  const c = casaNueva(t);
+  const g = (d, ...a) => spawnSync('git', ['-C', d, ...a], { encoding: 'utf8' });
+  const origen = path.join(c.raiz, 'origen.git');
+  spawnSync('git', ['init', '-q', '--bare', '-b', 'main', origen]);
+  const a = path.join(c.raiz, 'clon-a');
+  spawnSync('git', ['clone', '-q', origen, a]);
+  fs.writeFileSync(path.join(a, 'story.md'), '# 9.99\n');
+  for (const i of [1, 2]) {
+    detenerEn(c, i, { repoPath: a, storyPath: path.join(a, 'story.md') });
+    const r = retomarPor(c);
+    assert.strictEqual(r.status, 0, `retoma ${i}: ${r.stdout}${r.stderr}`);
+  }
+  const clonCon = (n, remotos) => {
+    const d = path.join(c.raiz, n);
+    spawnSync('git', ['init', '-q', '-b', 'main', d]);
+    for (const [nombre, url] of remotos) g(d, 'remote', 'add', nombre, url);
+    return ad.identidadDeLaCorrida({ storyId: '9.99', storyPath: path.join(d, 'story.md'), repoPath: d, startedAt: '2026-11-22T01:00:00.000Z' }, T);
+  };
+  const espejo = path.join(c.raiz, 'espejo.git');
+  spawnSync('git', ['init', '-q', '--bare', '-b', 'main', espejo]);
+  assert.strictEqual(ad.retomasDelegadas(c.estado, clonCon('varios', [['arriba', origen], ['mio', espejo]])).n, 2, 'varios remotos sin origin contó aparte');
+  assert.strictEqual(ad.retomasDelegadas(c.estado, clonCon('con-espejo', [['origin', espejo], ['arriba', origen]])).n, 2, 'origin en un espejo contó aparte');
+  // sin ninguna URL en común sigue siendo otro repo
+  assert.strictEqual(ad.retomasDelegadas(c.estado, clonCon('ajeno', [['origin', espejo]])).n, 0, 'un repo sin URLs en común contó como el mismo');
+});
+
 test('T18h SetAutonomousTrue_YaPrendido_NoTocaLasVueltas @T-955', (t) => {
   const c = casaNueva(t);
   const m = escribirMarcador(c, { autonomous: true, iter: 5, noProgressStreak: 2 });
