@@ -1575,7 +1575,7 @@
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-gate-clock.test.js",
       "requiere": [],
-      "no_coverage": "su T9 espera que el freno decida antes de su tope de 20 s con 1 MB de entrada, y con la medición de la cobertura no llegó en la CI (#2395)"
+      "no_coverage": "su T9 analiza 1 MB de entrada sin el cierre: con la medición de la cobertura tarda unos 30 s, cerca del máximo de 50 del reloj, y con el tope fijo de 20 no llegaba en la CI (#2395)"
     },
     {
       "__nota": "marker.js partido por responsabilidad (8.163 B): cada subcomando contra la foto de antes de partir, el despachador bajo el tope y cada parte con su responsabilidad y su prueba, la parte que falta, las exportaciones, lo nuevo sensible, lo publicado y el recorrido del freno de guiones (que lee entero lo partido y no corta callado). Carpetas fijas en el temporal; sin red.",
