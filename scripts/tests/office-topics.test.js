@@ -1239,13 +1239,13 @@ const t941Sync = (pendientes, steps) => {
   const raw = () => JSON.parse(fs.readFileSync(path.join(sdir, 'coordination', 'tablero.json'), 'utf8'));
   let mem = { filas: {}, sesiones: {}, nombrados: {} };
   const out = [];
-  steps.forEach(({ openPrs = [], sessions = [], answers }, i) => {
+  steps.forEach(({ openPrs = [], sessions = [], answers, agents = [] }, i) => {
     const now = Date.parse('2026-12-12T11:00:00Z') + i * 180000;
     const b = buildBoard(raw());
     mem = rowPrsNow({ filas: b.filas, memory: mem, openPrs, sessions });
     applyRowPrs(b, mem);
     mem = settleRowPrs(b, answers, mem);
-    const f = boardFacts({ agents: [], storyOfAgent: new Map(), sidOf: new Map(), board: b, prAnswers: answers, halfwayCards: [], nowMs: now, openPrs });
+    const f = boardFacts({ agents, storyOfAgent: new Map(), sidOf: new Map(), board: b, prAnswers: answers, halfwayCards: [], nowMs: now, openPrs });
     BOARD.sync(sdir, f.list, { now, complete: f.complete });
     out.push(f);
   });
@@ -1344,10 +1344,13 @@ test('T-941A7 AskBoardPrs_LoRecordadoConLoQueDeclara_NoSaleALaRed @t-941 — lo 
 test('T-941A8 SinDeclarar_LeGanaALaSesionViva @t-941 — con la sesión todavía sobre la fila, la deja en riesgo y no va y viene entre fotos', () => {
   const entro = new Map([['repo-a#70', { pr: { state: 'merged', mergedAt: '2026-12-12T10:50:00Z', description: '', commitMessages: ['fix: otra cosa'] } }]]);
   const s = [sesion('Sand', 'wt/Sand-4')];
+  // la sesión sigue viva y dice que trabaja en la T-1: cada foto trae su hecho «curso» sobre la misma fila
+  const agents = [{ tipo: 'claude', estado: 'trabajando', nombre: 'Sand', titulo: 'T-1: lo que sigue' }];
   const r = t941Sync([{ titulo: 'La ficha', corto: 'A', estado: 'curso', grupo: 'Hoy', quien: 'Sand' }], [
-    { openPrs: [{ repoName: 'repo-a', number: 70, branch: 'wt/Sand-4', title: 'x', fullTitle: 'fix: x' }], sessions: s, answers: new Map([['repo-a#70', { pr: { state: 'open' } }]]) },
-    { sessions: s, answers: entro },
-    { sessions: s, answers: entro },
+    { openPrs: [{ repoName: 'repo-a', number: 70, branch: 'wt/Sand-4', title: 'x', fullTitle: 'fix: x' }], sessions: s, agents, answers: new Map([['repo-a#70', { pr: { state: 'open' } }]]) },
+    { sessions: s, agents, answers: entro },
+    { sessions: s, agents, answers: entro },
   ]);
-  assert.deepStrictEqual([r.rows[0].estado, r.rows[0].ultimoHecho.clave], ['riesgo', 'sin-declarar:repo-a#70']);
+  for (const f of r.facts.slice(1)) assert.deepStrictEqual(f.list.map((x) => x.tipo).sort(), ['curso', 'sin-declarar'], 'los dos hechos compiten en cada foto');
+  assert.deepStrictEqual([r.rows[0].estado, r.rows[0].ultimoHecho.clave], ['riesgo', 'sin-declarar:repo-a#70'], 'gana sin-declarar y no va y viene');
 });
