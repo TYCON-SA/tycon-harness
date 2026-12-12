@@ -3236,6 +3236,33 @@ withWaiverLog(() => {
       avisa(dis) && avisa(sinUno) && !/guion distinto/.test(avisos(sinDos)) && [dis, sinUno, sinDos].every((r) => veredicto(r, 1) === 'RUNTIME'), `${avisos(dis)} | ${avisos(sinUno)}`);
   }
 
+  // T11c (T-906): la decisión «es la misma prueba» anotada con su motivo apaga el aviso de ESE cambio de guion; otro
+  // criterio, u otro par de guiones, sigue avisando. El aviso dice con qué comando se anota
+  {
+    const same = require(path.join(__dirname, '..', 'lib', 'same-test.js'));
+    const a = { script: '.advisors/dod-runtime/9.9-x.js', script_sha: 'a'.repeat(64) };
+    const b = { script: '.advisors/dod-runtime/9.9-x.js', script_sha: 'b'.repeat(64) };
+    const caso = (decidir) => {
+      const L = labEntrada(SIMPLE);
+      L.humo([1, 2], BASE + 100, a);
+      L.humo([1, 2], BASE + 200, b);
+      L.guardar('evidencia', BASE + 300);
+      L.git(['update-ref', 'refs/remotes/origin/main', 'refs/heads/main']);
+      if (decidir) decidir(L.repo);
+      return L.calc();
+    };
+    const sinDecidir = caso(null);
+    const decidido = caso((repo) => same.anotar(repo, { story: '9.9', ac: 1, from: 'a'.repeat(12), to: 'b'.repeat(12), reason: 'el guion sólo cambió un comentario', by: 'coordinadora' }));
+    const alReves = caso((repo) => same.anotar(repo, { story: '9.9', ac: 1, from: 'b'.repeat(12), to: 'a'.repeat(12), reason: 'x', by: 'dev' }));
+    const otraHistoria = caso((repo) => same.anotar(repo, { story: '9.8', ac: 1, from: 'a'.repeat(12), to: 'b'.repeat(12), reason: 'x', by: 'dev' }));
+    const ac1 = (r) => /AC#1: dos humos verdes con guion distinto/.test(avisos(r));
+    const ac2 = (r) => /AC#2: dos humos verdes con guion distinto/.test(avisos(r));
+    check('Matriz_GuionDistinto_DecisionAnotada_ApagaElAviso @fix-T-906',
+      ac1(sinDecidir) && /same-test\.js .* --ac 1 --from a{12} --to b{12} --reason/.test(avisos(sinDecidir))
+        && !ac1(decidido) && ac2(decidido) && ac1(alReves) && ac1(otraHistoria) && veredicto(decidido, 1) === 'RUNTIME',
+      `${avisos(sinDecidir)} | ${avisos(decidido)}`);
+  }
+
   // T11b: un humo corrido después de la entrada no usa la regla
   {
     const L = labEntrada(SIMPLE);

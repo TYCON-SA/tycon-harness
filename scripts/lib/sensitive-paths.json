@@ -269,6 +269,13 @@
       ]
     },
     {
+      "why": "la decisión «es la misma prueba» cuando cambia el guion de la evidencia en vivo y el comando que la anota: apaga un aviso de la matriz, que la lee (runtime-matrix.js)",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/same-test.js",
+        "skills/tycon-pipeline/scripts/same-test.js"
+      ]
+    },
+    {
       "why": "el puntaje de riesgo del cambio (T-566): el cierre de «Preparar el pull request» lo carga y la ventana del pedido lo muestra",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/risk-score.js"
