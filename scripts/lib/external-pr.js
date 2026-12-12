@@ -380,8 +380,18 @@ function leer(comando) {
 // Los programas que sólo leen lo que les llega por una tubería: no corren nada de ese texto
 const LECTORES_DE_SALIDA = new Set(['jq', 'grep', 'egrep', 'fgrep', 'rg', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'cat', 'column']);
 const NOMBRES_DE_LECTORES = [...LECTORES_DE_SALIDA].join('|');
-const LECTOR_REDEFINIDO = new RegExp(`(?:^|[\\s;&|({])(?:function\\s+)?(?:${NOMBRES_DE_LECTORES})\\s*\\(\\s*\\)|\\bfunction\\s+(?:${NOMBRES_DE_LECTORES})\\b`
-  + `|\\balias\\b[^\\n;&|]*?\\b(?:${NOMBRES_DE_LECTORES})=|(?:^|[\\s;&|({])(?:export\\s+|typeset\\s+|declare\\s+(?:-\\w+\\s+)*)?(?:PATH|path)(?:\\+?=|\\[)|\\bhash\\s+-p\\b`);
+// una palabra que no corta (para los nombres de una función de zsh, que puede definir varios a la vez)
+const PALABRA = '[^\\s;&|(){}]+';
+const LECTOR_REDEFINIDO = new RegExp([
+  // `cat() …`, `function cat …`, y en zsh varios nombres a la vez (`x cat() { …; }`, `function x cat { …; }`)
+  `(?:^|[\\s;&|({])(?:function\\s+)?(?:${NOMBRES_DE_LECTORES})\\s*\\(\\s*\\)`,
+  `\\bfunction\\s+(?:${PALABRA}\\s+)*(?:${NOMBRES_DE_LECTORES})\\b`,
+  `(?:^|[;&|\\n({])\\s*(?:${PALABRA}\\s+)*(?:${NOMBRES_DE_LECTORES})(?:\\s+${PALABRA})*\\s*\\(\\s*\\)\\s*\\{`,
+  `\\balias\\b[^\\n;&|]*?\\b(?:${NOMBRES_DE_LECTORES})=`,
+  // el PATH (también entre comillas, `export "PATH=…"`), y el arreglo `path` de zsh (no el `&path=` de una dirección)
+  `(?:^|[\\s;&|({])["']?(?:(?:export|typeset|declare)\\s+(?:-\\w+\\s+)*["']?)?(?:PATH(?:\\+?=|\\[)|path(?:\\+?=\\(|\\[))`,
+  `\\bhash\\s+-p\\b`,
+].join('|'));
 // Lo que el lector común anota cuando algo corre un texto o un programa que no se ve: la salida de un `gh` puede ir ahí
 // (`bash <<< "$(gh …)"`, `x=$(gh …); $x`; T-990)
 const DUDA_QUE_CORRE = /^un programa que no se sabe|^lo que le llega a .+ por la entrada no se sabe|^el texto (?:codificado )?que corre|^un archivo que se corre|^el guion que corre|lee comandos de la entrada|corre su propio guion|puede correr|^la etapa que recibe por la tubería no tiene programa/;
@@ -399,6 +409,13 @@ function salidaAOtroPrograma(cmd) {
   // un lector de la lista que el mismo comando cambia por otra cosa: una función o un alias con su nombre (`cat() { bash;
   // }`, `alias cat=bash`), o el PATH donde se busca (T-990). En el texto entero: de más, nunca de menos
   if (LECTOR_REDEFINIDO.test(cmd)) return true;
+  // lo que recibe la tubería empieza con `((`: bash lo prueba como cuenta y, si no lo es, lo corre como dos subshells
+  // (`| ((cat /dev/null); bash)`). El lector común lo lee como cuenta; main lo frenaba por el `(`, y así sigue (revisión
+  // de Fable de T-990)
+  if (/\|&?\s*\(\(/.test(cmd)) return true;
+  // un blanco escapado delante de un `#` (`: a\ #; … | bash`): el `#` no abre un comentario, y el lector común lo toma
+  // por uno y no ve lo que sigue en el renglón. Hasta que el lector lo lea bien, frena (revisión de Fable de T-990)
+  if (/\\[ \t]#/.test(cmd)) return true;
   // un `<<` que una lectura toma por heredoc y la otra no (`: '<<EOF'`, `x=$((1<<EOF))`): los renglones de abajo pueden
   // ser comandos o cuerpo. Se juzgan siempre las dos lecturas: que terminen en el mismo lugar no dice que lean lo mismo
   // (una `\` al final del renglón del `<<`; revisión de Fable de U1c)

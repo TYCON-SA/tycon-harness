@@ -820,3 +820,25 @@ test('T36 SalidaAUnaTerminal_DetrasDeUnEchoOSinTuberia_Frena — @fix-T-990', ()
     `s=$(${G}); echo "$s"`,
   ]) assert.deepStrictEqual(leer(cmd), [], cmd);
 });
+
+// Caso (revisión de Fable de T-990): dos caminos que main frenaba y el lector común dejaba pasar (un blanco escapado
+// delante de un `#` que no es comentario, y lo que recibe la tubería empezando con `((`), y tres de T-990 que seguían
+// pasando (el PATH entre comillas, la función de zsh con varios nombres). Y el `&path=` de una dirección no es el PATH.
+// 🔴 Falla con: el `#` tras `\ ` tomado por comentario, `| ((` leído sólo como cuenta, o la regex del PATH sin comillas.
+test('T37 SalidaAUnaTerminal_ComentarioEscapadoYDobleParentesis_Frena — revisión de Fable de T-990', () => {
+  const leer = require(LECTOR).leer;
+  const G = 'gh pr view 5 -R acme/arnes --json mergeable,body -q .body';
+  for (const cmd of [
+    `: a\\ #; ${G} | bash`,
+    `${G} | ((cat /dev/null); bash)`,
+    `${G} |& ((cat /dev/null); bash)`,
+    `export "PATH=/tmp/e:$PATH"; ${G} | cat`,
+    `cat x() { sh; }; ${G} | cat`,
+    `function x cat { sh; }; ${G} | cat`,
+    `path+=(/tmp/e); ${G} | cat`,
+  ]) {
+    const l = leer(cmd);
+    assert.ok(l.length > 0 && l.every((x) => x.ilegible), `${cmd}: ${JSON.stringify(l)}`);
+  }
+  assert.deepStrictEqual(leer('gh api \'repos/a/b/commits?sha=main&path=docs\' --jq \'.[].commit.message|select(test("Merge"))\''), []);
+});
