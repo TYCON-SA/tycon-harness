@@ -98,8 +98,8 @@ function main() {
   // sólo si va solo: un `--help` metido entre otros argumentos no convierte a un comando en un verde que no midió nada
   if (['--help', '-h', 'help'].includes(cmd) || (crudos.length === 1 && ['--help', '-h'].includes(crudos[0]))) {
     const propio = cmd && !cmd.startsWith('-') && cmd !== 'help' ? usoDe(cmd) : '';
-    process.stdout.write(propio || textoDeUso());
-    process.exit(0);
+    const { salidaGrande } = require('./lib/pipeline-shared.js');
+    return salidaGrande(propio || textoDeUso(), 0);
   }
   // Los comandos de los hallazgos no hacen nada sin `--story`: sin él, el mismo mensaje en todos, con su forma. Sólo
   // éstos: otros sacan la historia del marcador o tienen un modo sin ella (--adhoc), aunque su uso la nombre.

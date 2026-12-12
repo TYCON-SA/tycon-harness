@@ -808,7 +808,7 @@ function cmdSmartReloop(cmd, args) {
   // El tope de vueltas, con el set ya decidido: una vuelta chica (sólo textos) lo pasa sin firma, y una vuelta sin código
   // (sin revisores que lanzar, ni uno que vuelva a confirmar un crítico) se cierra sola, sin tope, sin firma ni nota
   const sinCodigo = !!result.no_code_delta && !(result.rerun || []).length && result.ronda_base_vista === true;
-  salidaDelFreno(rethinkGate(args, { vueltaChica: result.mode === 'small-round', sinCodigo, baseIter: result.base_iter, vueltaDeMain, anotarDespues: true }));
+  if (salidaDelFreno(rethinkGate(args, { vueltaChica: result.mode === 'small-round', sinCodigo, baseIter: result.base_iter, vueltaDeMain, anotarDespues: true }))) return;
   // el chequeo antes de la ventana termina en la firma (owner-window.js): si llegó acá sin pasar por ella, no dice que sí
   if (process.env[PRECHEQUEO] === '1') process.exit(0);
   // una vuelta extra que firmó el dueño no sale sin revisores: si el set quedó vacío (lo cambiado no es código por su
@@ -942,8 +942,7 @@ function cmdReviewerAgents(cmd, args) {
   for (const n of nombres) {
     for (const x of r.revisores[n]) out.push(`  ${n} · vuelta ${x.iter ?? '?'} · agente ${x.agent_id || '(sin dato)'} · ${x.reporte}`);
   }
-  process.stdout.write(`${out.join('\n')}\n`);
-  process.exit(0);
+  return salidaGrande(`${out.join('\n')}\n`, 0);
 }
 
 module.exports = { cmdReviewRounds, cmdSmartReloop, computeSmartReloop, gitArchivosDelWorkingTree, cmdReviewerAgents, agentesDeLaCorrida };
