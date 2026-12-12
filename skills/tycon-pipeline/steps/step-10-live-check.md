@@ -765,7 +765,8 @@ el commit» mide lo mismo. Pasar la historia a review las pide todas.
 
 Sin marcador (otra sesión, la terminal), `--batch <tanda> --code-repo <repo del código> [--base <sha>]` da la tanda y
 la lista de cambios; `--batch` solo, sin lista, mide todas las tandas y lo dice. `--all-batches` mide todas aunque el
-marcador tenga tanda.
+marcador tenga tanda. Si `--code-repo` (o el repo del marcador) es una copia de un repo hermano declarado y tiene trabajo
+propio, ese hermano se lee ahí; los otros, en su copia `--wt-` del mismo sufijo, si la hay. La matriz lo dice.
 
 Un criterio de la propia tanda declarado imposible de probar se firma como cualquier otro: la firma mide la misma
 tanda que «Preparar el pull request». Por terminal, con `--for-session <la sesión de la corrida>`.

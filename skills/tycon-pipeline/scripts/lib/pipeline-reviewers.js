@@ -826,8 +826,7 @@ function cmdLintConfig(cmd, args) {
     txtCommiteado: ambas.hayHistoria ? (ambas.commiteado || '') : null,
   });
   if (args.json) {
-    process.stdout.write(JSON.stringify({ repo: raiz, ...r }, null, 2) + '\n');
-    process.exit(args.strict && !r.ok ? 1 : 0);
+    return salidaGrande(JSON.stringify({ repo: raiz, ...r }, null, 2) + '\n', args.strict && !r.ok ? 1 : 0);
   }
   if (r.sinConfig) {
     process.stdout.write(`lint-config: ${raiz} no tiene .tycon/advisors.yaml — nada que revisar.\n`);
@@ -868,8 +867,7 @@ function cmdAdvisorRuns(cmd, args) {
   const repoFiltro = process.argv.includes('--repo') ? args.repo : null;
   const r = ledger.query({ story: args.story, repo: repoFiltro, days: args.days });
   if (args.json) {
-    process.stdout.write(JSON.stringify(r, null, 2) + '\n');
-    process.exit(0);
+    return salidaGrande(JSON.stringify(r, null, 2) + '\n', 0);
   }
   const filtro = [
     args.story ? `story ${args.story}` : null,
@@ -908,8 +906,7 @@ function cmdStoryReviewGate(cmd, args) {
   // ¿Corre el revisor de historias? {run, record, riesgo, model, model_reason | motivo, criterios | linea}. exit 0
   // siempre (informativo); sin story legible, exit 2.
   if (!args.story || !fs.existsSync(args.story)) { process.stderr.write(`story-review-gate: --story inválido: ${args.story}\n`); process.exit(2); }
-  process.stdout.write(JSON.stringify(computeStoryReviewGate({ story: args.story }), null, 2) + '\n');
-  process.exit(0);
+  return salidaGrande(JSON.stringify(computeStoryReviewGate({ story: args.story }), null, 2) + '\n', 0);
 }
 
 function cmdStoryReviewRecord(cmd, args) {
@@ -926,8 +923,7 @@ function cmdStoryReviewRecord(cmd, args) {
       resultado: args.resultado, motivo: args.motivo, hallazgos, modelo: args.modelo, model_reason: args.modelReason,
       tokens: entero(args.tokens), duracion_ms: entero(args.duracionMs), riesgo: args.riesgo,
     });
-    process.stdout.write(JSON.stringify({ escrita: f, ...storyReviewRecord.readRecord(os.homedir(), args.story).record }, null, 2) + '\n');
-    process.exit(0);
+    return salidaGrande(JSON.stringify({ escrita: f, ...storyReviewRecord.readRecord(os.homedir(), args.story).record }, null, 2) + '\n', 0);
   } catch (e) {
     process.stderr.write(`story-review-record: no escribí la constancia:\n${e.message}\n`);
     process.exit(2);
@@ -940,8 +936,7 @@ function cmdValidationRecord(cmd, args) {
   const validadores = String(args.validadores || '').split(',').map((v) => v.trim()).filter(Boolean);
   try {
     const f = validationRecord.writeRecord(os.homedir(), args.story, { resultado: args.resultado, validadores });
-    process.stdout.write(JSON.stringify({ escrita: f, ...validationRecord.readRecord(os.homedir(), args.story).record }, null, 2) + '\n');
-    process.exit(0);
+    return salidaGrande(JSON.stringify({ escrita: f, ...validationRecord.readRecord(os.homedir(), args.story).record }, null, 2) + '\n', 0);
   } catch (e) {
     process.stderr.write(`validation-record: no escribí la constancia:\n${e.message}\n`);
     process.exit(2);
@@ -1165,8 +1160,7 @@ function cmdOrgRules(cmd, args) {
       r.problems.push(`no pude calcular el veredicto de pantalla de ${args.story} (${e && e.message ? e.message : e})`);
     }
   }
-  process.stdout.write(JSON.stringify(r, null, 2) + '\n');
-  process.exit(0);
+  return salidaGrande(JSON.stringify(r, null, 2) + '\n', 0);
 }
 
 
@@ -1203,8 +1197,7 @@ function cmdMechCheck(cmd, args) {
     ? ` ${result.ambiguous.length} ambiguo(s) → invocar SOLO: ${result.llm_escalation.join(', ') || 'ninguno'}.`
     : ` Sin ambiguos → en re-loops (iter≥2) ac-coverage y deferral-tracker quedan descontados del set (MECH-2); en iter 1 SÍ corren (juicio LLM completo). El revisor de cableado, si su paquete está activo, se invoca siempre (mech solo cubre WIRING-C1). ${MECH_NUNCA_SACA}`;
   if (sinEscalar.length) result.note += ` Sin escalar: ${sinEscalar.join('; ')} — el hallazgo queda en el reporte tal cual.`;
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  process.exit(result.findings.some((f) => f.severity === 'CRITICAL') ? 2 : 0);
+  return salidaGrande(JSON.stringify(result, null, 2) + '\n', result.findings.some((f) => f.severity === 'CRITICAL') ? 2 : 0);
 }
 
 module.exports = { cmdAdvisors, cmdSiblings, cmdReviewerNotes, cmdValidators, cmdCheckCount, cmdLintConfig, cmdAdvisorRuns, cmdReviewersRun, cmdMechCheck, cmdOrgRules, cmdStoryReviewGate, computeStoryReviewGate, cmdStoryReviewRecord, cmdValidationRecord, cmdMoveStory,advisorsRunSinceStart, CORE_REVIEWERS, coreReviewersDrift, coreReviewerNames, codeReviewerNames, computeValidadores, aplicarTamanoALosRevisores };

@@ -1634,6 +1634,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-835: el JSON de cada comando llega entero por un caño y el comando termina con tope; el caño lento (node -r) da el rojo también en Linux.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/json-output-pipe.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/marker-run-check.test.js",
       "requiere": []

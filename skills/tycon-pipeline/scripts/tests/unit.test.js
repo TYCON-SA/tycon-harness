@@ -247,6 +247,63 @@ const x = 1;
   assert.deepEqual(checks.acTextsFromSpec(''), {});
 });
 
+// 🔴 Falla con: el «2.» de adentro del AC-1 se leía como el criterio 2. La marca del título del AC-2 no se veía, y al dueño se le
+// mostraba para firmar el texto de otro criterio.
+test('acTextsFromSpec: con títulos AC-N, los ítems numerados son de su título', () => {
+  const s = ['## Acceptance Criteria', '', '### AC-1 — el alta', '', '1. crea la fila', '2. avisa al operador', '',
+    '### AC-2 — el aviso @sin-pantalla', '', '1. manda el correo', '2. lo registra', ''].join('\n');
+  assert.deepEqual(checks.parseAcsFromSpec(s), [1, 2]);
+  const t = checks.acTextsFromSpec(s, { maxChars: Infinity });
+  assert.match(t[1], /el alta.*crea la fila.*avisa al operador/);
+  assert.match(t[2], /el aviso @sin-pantalla.*manda el correo.*lo registra/);
+  assert.doesNotMatch(t[2], /operador/);
+  // títulos de grupo con la lista corrida que los pasa: los criterios siguen siendo los numerados
+  const grupo = ['## Acceptance Criteria', '', '### AC-1 — alta', '', '1. uno', '2. dos', '', '### AC-2 — baja', '', '3. tres', ''].join('\n');
+  assert.deepEqual(checks.parseAcsFromSpec(grupo), [1, 2, 3]);
+  assert.match(checks.acTextsFromSpec(grupo)[3], /tres/);
+});
+
+// 🔴 Falla con: las tres formas abrían criterio a la vez y sin mirar la sangría. El sub-ítem 2 del criterio 1 se mostraba como el
+// criterio 2, y su marca pasaba de criterio.
+test('acTextsFromSpec: una sola forma abre criterios, la misma de parseAcsFromSpec', () => {
+  const S = (...r) => ['## Acceptance Criteria', '', ...r, ''].join('\n');
+  const textos = (s) => checks.acTextsFromSpec(s, { maxChars: Infinity });
+  const lista = S('1. el listado muestra:', '   1. el nombre', '   2. la fecha @sin-pantalla', '2. Guardar crea el registro', '3. tres');
+  assert.match(textos(lista)[1], /el listado muestra.*el nombre.*la fecha @sin-pantalla/);
+  assert.match(textos(lista)[2], /Guardar crea el registro/);
+  assert.doesNotMatch(textos(lista)[2], /fecha|@sin-pantalla/);
+  // manda la lista: el título de grupo no es el texto del criterio
+  const grupo = S('### AC-1 a AC-2 — Grupo de listado', '1. uno', '2. dos', '### AC-3 a AC-4 — Grupo de guardado', '3. tres', '4. cuatro');
+  assert.deepEqual(checks.parseAcsFromSpec(grupo), [1, 2, 3, 4]);
+  assert.match(textos(grupo)[1], /uno/);
+  assert.match(textos(grupo)[3], /tres/);
+  for (const n of [1, 2, 3, 4]) assert.doesNotMatch(textos(grupo)[n], /Grupo/);
+  // la lista entera bajo un solo título es el detalle de ese criterio, aunque pase el último título: cada título muestra lo suyo
+  const bajoUno = S('### AC-1 — el esquema', 'crea la tabla', '### AC-2 — las pruebas', '1. alta', '2. baja', '3. vencido', '4. repetido', '### AC-3 — la carrera', 'dos a la vez');
+  assert.deepEqual(checks.parseAcsFromSpec(bajoUno), [1, 2, 3, 4]);
+  assert.match(textos(bajoUno)[1], /el esquema.*crea la tabla/);
+  assert.match(textos(bajoUno)[2], /las pruebas.*alta.*repetido/);
+  assert.match(textos(bajoUno)[3], /la carrera/);
+  assert.match(textos(bajoUno)[4], /repetido/);
+  // con un solo título, la lista de abajo son los criterios, no el detalle de uno
+  const unTitulo = S('### AC-1 — Criterios', '1. uno', '2. dos @sin-pantalla', '3. tres');
+  assert.match(textos(unTitulo)[1], /uno/);
+  assert.doesNotMatch(textos(unTitulo)[1], /dos|@sin-pantalla/);
+  assert.match(textos(unTitulo)[2], /dos @sin-pantalla/);
+  // una lista numerada sólo adentro de un bloque de código no deja sin texto a las viñetas
+  const vinetas = S('- **AC1**: uno', '- **AC2**: dos', '```', '1. un ejemplo', '2. otro', '```');
+  assert.match(textos(vinetas)[1], /uno/);
+  assert.match(textos(vinetas)[2], /dos/);
+  // un subtítulo más profundo es del criterio; uno de su nivel lo cierra
+  const sub = S('### AC-1 — uno', 'Texto uno.', '#### Detalle', 'hace click en Guardar', '### Notas', 'nada de esto', '### AC-2 — dos', 'Texto dos.');
+  assert.match(textos(sub)[1], /Texto uno.*hace click en Guardar/);
+  assert.doesNotMatch(textos(sub)[1], /nada de esto/);
+  // un número que sólo aparece en un sub-ítem sigue siendo un criterio para parseAcsFromSpec: se muestra ese renglón
+  const hondo = S('1. uno', '   1. a', '   2. be', '   3. ce', '2. dos');
+  assert.deepEqual(checks.parseAcsFromSpec(hondo), [1, 2, 3]);
+  assert.match(textos(hondo)[3], /ce/);
+});
+
 test('parseAcsFromSpec: headings ### AC-N autoritativos, sin fantasmas de sub-items (caso R-9 FRESNO)', () => {
   const headingStory = `## Acceptance Criteria
 

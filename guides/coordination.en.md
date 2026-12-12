@@ -1123,9 +1123,11 @@ top would show the story paused. Leaving the story for other work is another ses
 **A stopped autonomous mode arrives as a row.** When the closing control stops an autonomous session (the round cap, or
 a round with no progress), it writes the time into its marker and leaves a request in the owner's list with the
 `autonomy-resume` signature: "does this session go back to autonomous mode?", with the reason, the time and the failures
-as they stood. The coordinator passes it with `owner-next` like any other; only the owner answers it, with their click
-(in the coordinator's tab or in the session's) or from their terminal (`marker.js resume-autonomy --terminal
---for-session <session>`, which leaves a permit). The decision is taken by the stopped session itself with
+as they stood. The coordinator decides it herself with `marker.js resume-autonomy --for-session <session>`: the signature is
+delegated to her by default, and the profile makes it the owner's only with `approvals.owner_only`. Otherwise she passes
+it with `owner-next` like any other, and a person answers it with their click (in the coordinator's tab or in the
+session's) or from their terminal (`marker.js resume-autonomy --terminal --for-session <session>`, which leaves a
+permit). The decision is taken by the stopped session itself with
 `marker.js resume-autonomy`: the message the coordinator sends it only wakes it up, and if the command exits 1 the
 session stays stopped. A "No" (`owner-reject`) is recorded and the session does not ask again on its own for that stop;
 only `resume-autonomy --ask-again` asks again. While it is stopped, neither `set-autonomous true`, nor `set` with another

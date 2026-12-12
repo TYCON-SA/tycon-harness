@@ -866,7 +866,7 @@ function extrasDeAprobaciones(informados, { lector, approvals } = {}) {
     // que suba el perfil
     // `grupo`: las formas que cubren lo mismo (el guion y su frase de escape) son una sola firma y van en una fila;
     // `kind` dice cómo se pide cada una
-    firmas = SIG.SIGNATURES.map((f) => ({ id: f.id, kind: f.kind, grupo: f.covers.join(','), approves: f.approves, otherSession: f.otherSession, covers: f.covers.filter((c) => !SIG.NOT_DELEGATED.includes(c)) }));
+    firmas = SIG.SIGNATURES.map((f) => ({ id: f.id, kind: f.kind, grupo: f.covers.join(','), approves: f.approves, otherSession: f.otherSession, porDefecto: (SIG.DELEGADAS_POR_DEFECTO || []).includes(f.id), covers: f.covers.filter((c) => !SIG.NOT_DELEGATED.includes(c)) }));
     niveles = SIG.LEVELS.map((l) => ({ id: l.id, level: l.level, approves: l.approves }));
     grupos = Object.fromEntries(Object.entries(SIG.GROUPS).map(([g, ids]) => [g, [...ids]]));
   } catch (e) { firmasMotivo = (e && (e.code || e.message)) || 'error'; }
@@ -2963,7 +2963,11 @@ ${trabajandoJs}
           // una delegada que ya no es rutina el lector la saca de la delegación: se muestra a la ventana, con su nivel
           var estado = soloDueno.indexOf(f.id) >= 0 ? 'dueno' : (delegadas.indexOf(f.id) >= 0 && rutina ? 'delegada' : '');
           var delegable = rutina && (estado === 'delegada' || (estado === '' && f.otherSession === 'yes'));
-          var opciones = [['', T('pantalla.firmaVentana')]].concat(delegable ? [['delegada', T('pantalla.firmaDelegadaOpcion')]] : []).concat([['dueno', T('pantalla.firmaSoloDueno')]]);
+          // las que la coordinadora firma de fábrica (T-949): sin elegir nada van a ella; «Sólo del dueño» las devuelve, y
+          // un nivel que el perfil sube también (lo mide la delegación con el nivel de la tabla)
+          var deFabrica = f.porDefecto === true && estado !== 'dueno' && nivelDelegado(f) === nivelDelegado(f, {});
+          var opciones = (deFabrica ? [['', T('pantalla.firmaCoordinadoraDeFabrica')]].concat(estado === 'delegada' ? [['delegada', T('pantalla.firmaDelegadaOpcion')]] : [])
+            : [['', T('pantalla.firmaVentana')]].concat(delegable ? [['delegada', T('pantalla.firmaDelegadaOpcion')]] : [])).concat([['dueno', T('pantalla.firmaSoloDueno')]]);
           var como = T(f.kind === 'freno' ? 'pantalla.firmaComoFrase' : 'pantalla.firmaComoGuion');
           // dos formas del mismo tipo en la misma firma se distinguen por lo que aprueba cada una, sin el paréntesis del
           // final, que a veces nombra otra firma por su id (nunca un id a la vista)
@@ -2977,6 +2981,7 @@ ${trabajandoJs}
           // una delegada que no se corre desde otra sesión no dice «no se puede delegar» al lado de «Delegada»: dice que no rinde.
           // «Pasala a la ventana para delegarla» sólo en la rutina, y el nivel sólo si no es el de su bloque
           var nota = estado === 'dueno' ? (rutina ? T('pantalla.firmaSoloDuenoNoSeDelega') : '') : (!rutina ? (nivelDelegado(f) !== g.nivel ? T('pantalla.firmaNoRutina', { nivel: nivelDelegado(f) }) : '') : (f.otherSession !== 'yes' ? T(estado === 'delegada' ? 'pantalla.firmaDelegadaNoDesdeOtraSesion' : 'pantalla.firmaNoDesdeOtraSesion') : ''));
+          if (deFabrica) nota = '';
           formas.appendChild(el('div', { class: 'forma' }, el('span', { class: 'muted', text: como + (nota ? ' · ' + nota : '') }), c.sel));
         });
         var cn = celdaDeNivel(g.clave.split(','), queDe(cabeza));

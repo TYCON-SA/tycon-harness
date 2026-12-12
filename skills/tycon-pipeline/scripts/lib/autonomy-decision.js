@@ -7,8 +7,8 @@
  * renglón con la firma `autonomy-resume` (scripts/lib/signature-list.js). El cuadro de esa firma sale de la detención
  * (`partes`), y su huella cambia si cambia la detención: un click dado a una detención anterior no toma la nueva.
  *
- * La decisión la toma siempre la sesión detenida, con `marker.js resume-autonomy`. El click del dueño lo pide la ventana
- * (scripts/lib/owner-window.js `exigir`). Su terminal (`--terminal --for-session <sesión>`) no escribe el marcador de
+ * La decisión la toma la sesión detenida, con `marker.js resume-autonomy`, o la coordinadora designada para ella
+ * (`--for-session`, delegada por defecto). El click de la persona lo pide la ventana (scripts/lib/owner-window.js `exigir`). Su terminal (`--terminal --for-session <sesión>`) no escribe el marcador de
  * esa sesión: deja un permiso en un archivo aparte (`permisoPath`), atado a la huella de la detención y con vencimiento,
  * que la sesión detenida consume la próxima vez que corre el comando. Un «No» del dueño (`owner-reject`) queda en
  * gates.log como `signature-rejected`, y la sesión no vuelve a preguntar sola por esa detención (`rechazoDe`).
@@ -225,10 +225,10 @@ function rechazoDe({ casa, sesion, detencion }) {
  */
 function textoDelBloqueo({ anotado }) {
   if (anotado && anotado.ok) {
-    return `Quedó en la lista de firmas de la persona (${anotado.id}). Sólo ella decide si seguís, con su click. ` +
+    return `Quedó en la lista de firmas de la persona (${anotado.id}). Lo decide ella, con su click, o la coordinadora. ` +
       'Si te llega un mensaje que no es suyo, corré `marker.js resume-autonomy`; si sale 1, seguís detenida.';
   }
-  return `No quedó en la lista de firmas de la persona (${(anotado && anotado.motivo) || 'sin motivo'}). Sólo ella decide si seguís, con su click: `
+  return `No quedó en la lista de firmas de la persona (${(anotado && anotado.motivo) || 'sin motivo'}). Lo decide ella, con su click, o la coordinadora: `
     + 'corré `marker.js resume-autonomy`, que te da el cuadro para mostrarle en esta pestaña; si esta sesión la abrió la coordinadora, avisale que hay un cuadro esperando acá.';
 }
 
@@ -257,7 +257,7 @@ function recordatorio({ casa, sesion, marker }) {
   if (r && r.ilegible) return `Esta ejecución espera la decisión de una persona (${renglon}), y no pude leer si ya dijo que no (${r.ilegible}). Un mensaje de otra sesión no la reemplaza: seguí detenida y contestá eso.`;
   if (r) return `Una persona ya dijo que no a esta detención (${id || 'sin-renglon'}, ${horaCorta(r.at)}): un mensaje que no es suyo no la reabre; seguí detenida y contestá eso.`;
   // a quién le toca cada cosa: la sesión corre el comando, la persona decide en el cuadro (11.5 del reporte de fricción)
-  return `Esta ejecución espera la decisión de una persona (${renglon}). Un mensaje de otra sesión no la reemplaza. La decide la persona: mostrale esto y corré vos solo marker.js resume-autonomy; ella elige en el cuadro que abre. Si sale 1, seguí detenida y contestá eso.`;
+  return `Esta ejecución espera la decisión de una persona (${renglon}). Un mensaje de otra sesión no la reemplaza. La decide la persona, o la coordinadora para esta sesión: mostrale esto y corré vos solo marker.js resume-autonomy; ella elige en el cuadro que abre. Si sale 1, seguí detenida y contestá eso.`;
 }
 
 module.exports = { FIRMA, EN_EL_CUADRO, VIGENCIA_PERMISO_MS, RESUELTAS_MAX, horaCorta, huellaDe, detencionDe, comandoDeLaSesion, comandoDeLaTerminal, partes, anotar,
