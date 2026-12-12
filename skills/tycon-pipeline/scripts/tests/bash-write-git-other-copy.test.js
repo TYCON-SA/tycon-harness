@@ -455,8 +455,8 @@ test('T18 AmpersandInQuotes_AndOptionValues_ReadLikeGit — & entre comillas y e
     assert.ok(escriturasDeGit(command, root).destinos.includes(path.join(other, 'src', 'other.js')), command);
   }
   // el valor aparte de una opción no es un parche; el parche que sigue se lee igual
-  for (const opcion of ['--exclude', '--include', '--whitespace']) {
-    const valor = opcion === '--whitespace' ? 'nowarn' : 'b.txt';
+  for (const opcion of ['--exclude', '--include', '--whitespace', '-C']) {
+    const valor = opcion === '--whitespace' ? 'nowarn' : opcion === '-C' ? '1' : 'b.txt';
     const r = escriturasDeGit(`git apply ${opcion} ${valor} ${listedPatch}`, own);
     assert.deepEqual(r.ilegibles, [], opcion);
     assert.ok(r.destinos.includes(path.join(own, 'src', 'listed.js')), opcion);

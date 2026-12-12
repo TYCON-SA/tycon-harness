@@ -510,7 +510,7 @@ function archivosDeParche(sub, args, dir, cmd, tramo, carpetasDelShell = []) {
   let strip = 1;
   const parches = [];
   // las opciones con el valor en la palabra siguiente (`--exclude b.txt`): ese valor no es un parche
-  const CON_VALOR_APARTE = new Set(['--exclude', '--include', '--whitespace', '--build-fake-ancestor', '--patch-format', '--quoted-cr', '--empty']);
+  const CON_VALOR_APARTE = new Set(['-C', '--exclude', '--include', '--whitespace', '--build-fake-ancestor', '--patch-format', '--quoted-cr', '--empty']);
   for (let k = 0; k < args.length; k++) {
     const x = args[k];
     if (CON_VALOR_APARTE.has(x)) { k++; continue; }

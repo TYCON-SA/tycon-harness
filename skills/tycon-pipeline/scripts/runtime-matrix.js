@@ -734,6 +734,9 @@ function soloLanzaPruebas(ruta) {
   try { original = fs.readFileSync(ruta, 'utf8'); } catch (_e) { return false; }
   const tapado = simulatedServer.tapar(original);
   if (/\bfetch\s*\(|\bWebSocket\b|\bXMLHttpRequest\b|\beval\s*\(|\bFunction\s*\(|\]\s*\(/.test(tapado)) return false;
+  // la red nombrada de cualquier forma (un alias de fetch, `fetch.call`, el módulo http por getBuiltinModule, Deno o
+  // Bun, o los módulos internos): ante la duda, habla con la app
+  if (/\bfetch\b|\bgetBuiltinModule\b|\bprocess\s*\.\s*binding\b|\bDeno\b|\bBun\b/.test(tapado)) return false;
   // NODE_OPTIONS en las variables del proceso lanzado le hace cargar a node otro código antes de las pruebas.
   if (/NODE_OPTIONS/.test(original)) return false;
   // Cada importación tiene que ser un texto literal de la lista; una con una variable podría cargar cualquier cosa.

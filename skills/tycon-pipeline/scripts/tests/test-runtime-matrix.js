@@ -2023,6 +2023,10 @@ withWaiverLog(() => {
         ["const { spawnSync } = require('child_process');", "spawnSync('npx', ['jest', '--setupFiles', './hit.js']);"], 'node lanza.js'],
       ['jest con --config', 'lanza.js',
         ["const { execSync } = require('child_process');", "execSync('npx jest --config jest.hit.config.js');"], 'node lanza.js'],
+      // La red nombrada de otra forma que `fetch(` (un alias, fetch.call, el módulo http por getBuiltinModule).
+      ['un alias de fetch', 'lanza.js', ['const f = fetch;', "f('http://localhost:3000/health');", ...LANZA_NODE_TEST], 'node lanza.js'],
+      ['fetch.call', 'lanza.js', ["fetch.call(null, 'http://localhost:3000/health');", ...LANZA_NODE_TEST], 'node lanza.js'],
+      ['http por getBuiltinModule', 'lanza.js', ["process.getBuiltinModule('http').get('http://localhost:3000/health');", ...LANZA_NODE_TEST], 'node lanza.js'],
     ];
     for (const [nombre, rel, lineas, cmd] of enVivo) {
       const g = makeWorkspace();
