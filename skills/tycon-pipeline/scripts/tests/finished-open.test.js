@@ -430,3 +430,33 @@ test('T20 FinishedOpen_UnsavedFoldersAceptaTope @story-8.326 @ac-3', async () =>
   assert.match(lineas.join('\n'), /1 sin mirar: se acabó el tope de 0\.2 s/);
   assert.equal(F.TOPE_MS, 5000, 'sin topeMs el tope sigue siendo 5 s');
 });
+
+test('T30 DeQuienEs_SuSesionLaCoordinadoraOLaPersona @fix-T-911 — cada renglón dice quién lo cierra: viva, su sesión; muerta o sin registro, la coordinadora', () => {
+  const C = casa();
+  const { adhoc } = repoConRama({ entro: true });
+  C.carril('aaaaaaaa-viva', adhoc);
+  C.sesion('aaaaaaaa-viva', true);
+  C.carril('bbbbbbbb-muerta', adhoc);
+  C.sesion('bbbbbbbb-muerta', false);
+  C.carril('cccccccc-sinregistro', adhoc);
+  C.marcador('dddddddd-viva', terminada());
+  C.sesion('dddddddd-viva', true);
+  C.marcador('eeeeeeee-muerta', terminada());
+  C.sesion('eeeeeeee-muerta', false);
+  // código cambiado después de los revisores: con la sesión viva, su sesión; muerta, una persona (cerrarla lo tiraría)
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'finished-open-r30-'));
+  fs.mkdirSync(path.join(repo, '.git'));
+  const sinRevisar = terminada({ repoPath: repo, fileEvents: [{ path: path.join(repo, 'src', 'a.js'), ts: HACE(60), code: true }] });
+  C.marcador('ffffffff-viva', sinRevisar);
+  C.sesion('ffffffff-viva', true);
+  C.marcador('11111111-muerta', sinRevisar);
+  C.sesion('11111111-muerta', false);
+  const m = F.machine({ home: C.home, stateDir: C.sdir, now: AHORA, env: ghCon([]) });
+  const de = Object.fromEntries(m.items.filter((i) => i.sid).map((i) => [i.sid, i.de]));
+  assert.deepStrictEqual(de, {
+    'aaaaaaaa-viva': 'su-sesion', 'bbbbbbbb-muerta': 'coordinadora', 'cccccccc-sinregistro': 'coordinadora',
+    'dddddddd-viva': 'su-sesion', 'eeeeeeee-muerta': 'coordinadora', 'ffffffff-viva': 'su-sesion', '11111111-muerta': 'persona',
+  });
+  // cada renglón trae su nombre, aunque el motivo tenga «: »
+  assert.ok(m.items.filter((i) => i.sid).every((i) => typeof i.nombre === 'string' && /\(sesión /.test(i.nombre)), JSON.stringify(m.items));
+});
