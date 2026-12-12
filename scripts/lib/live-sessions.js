@@ -28,9 +28,15 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
  * «De quién es un archivo» es otra pregunta (`claims`): ahí cuenta todo marcador presente, con cualquier edad. Para
  * dejar afuera de los controles del commit lo de otra ejecución (`claimedByOthers`) cuenta sólo el marcador vivo.
  *
+ * ── SIN PROCESO ───────────────────────────────────────────────────────────────────────────────────────────────────
+ * Una sesión parada (`claude stop`, `coordination.js stop`) deja su transcripción movida hace poco, y por la fecha sola
+ * cuenta viva hasta que pasa su ventana. Con `sources.stopped: false` no cuenta la sesión de Claude Code que ya no tiene
+ * proceso: Claude Code anota cada una en `sessions/<pid>.json`, y la parada no deja el suyo (`procesos`). Si esa carpeta
+ * no se puede leer, cuentan todas, como antes: no saber no es «está parada».
+ *
  * Esta lib no carga nada de skills/ (la llaman ganchos de cada comando, y el banco la copia suelta con place.js y
  * tycon-home.js al lado). No poda ni escribe nada. Lo que no puede leer va a `problems`: no cuenta como vivo ni como
- * muerto en silencio. No lista procesos: la señal es el disco.
+ * muerto en silencio. No lista procesos: la señal es el disco (y, para un pid anotado ahí, si sigue vivo).
  *
  * CLI: `node live-sessions.js --root <repo> [--self <sesión>] [--repo-wide] [--json]`. Sin `--self`, la propia sale del
  * entorno (como `resolveSessionId`). Sale 0 siempre que pudo mirar; imprime las otras sesiones.
@@ -192,8 +198,38 @@ function masNuevoBajo(dir, depth) {
 }
 
 /** Las sesiones vivas por transcripción. `subagents: false` mira sólo la principal (el criterio del freno de git). */
-function porTranscripcion({ raiz, extras, home, now, windowMs, selfSessionId, selfTranscript, subagents, problems }) {
+/**
+ * Las sesiones de Claude Code con proceso, de sus archivos de sesión (`sessions/<pid>.json`, con su `sessionId` y su
+ * carpeta): `{ conProceso: Set<id>, enCarpeta: Map<carpeta real, [id]> }`. Una parada con `claude stop` no deja su
+ * archivo; una que se cayó lo deja con un pid que ya no vive. Sin la carpeta, o con un archivo que no se lee (puede ser
+ * el de la viva), null: no se sabe. Lo usan el freno de git (con `sources.stopped: false`) y los puestos (work-slots.js).
+ */
+function procesos(home) {
+  const dir = path.join(H.claudeDir(home), 'sessions');
+  let files;
+  try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { return null; }
+  const conProceso = new Set();
+  const enCarpeta = new Map();
+  for (const f of files) {
+    let s;
+    try { s = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { return null; }
+    const pid = Number(s && s.pid);
+    if (!s || typeof s.sessionId !== 'string' || !Number.isInteger(pid) || pid <= 0) continue;
+    try { process.kill(pid, 0); } catch (e) { if (e.code !== 'EPERM') continue; }
+    conProceso.add(s.sessionId);
+    if (typeof s.cwd === 'string' && s.cwd) {
+      // una carpeta que no se deja resolver (sin permiso, o borrada en el medio) no tira: queda escrita como vino
+      let cwd; try { cwd = fs.realpathSync(s.cwd); } catch { cwd = path.resolve(s.cwd); }
+      enCarpeta.set(cwd, [...(enCarpeta.get(cwd) || []), s.sessionId]);
+    }
+  }
+  return { conProceso, enCarpeta };
+}
+
+function porTranscripcion({ raiz, extras, home, now, windowMs, selfSessionId, selfTranscript, subagents, problems, conProceso = null }) {
   const { dirs, problem } = carpetasDeSesiones(raiz, extras, home, selfTranscript);
+  // las de Claude Code son las de su carpeta de transcripciones: las de Codex no se anotan en `sessions/` y siempre cuentan
+  const deClaude = path.join(H.claudeDir(home), 'projects') + path.sep;
   if (problem) problems.push(problem);
   const rutas = rutasDe(raiz, extras);
   const out = [];
@@ -217,6 +253,7 @@ function porTranscripcion({ raiz, extras, home, now, windowMs, selfSessionId, se
       const edadMs = now - ultima;
       if (edadMs > windowMs) continue;
       if (!esDeEsteRepo(p, rutas)) continue;
+      if (conProceso && p.startsWith(deClaude) && !conProceso.has(id)) continue;   // parada: sin proceso no trabaja
       const min = Math.max(0, Math.round(edadMs / 60000));
       out.push({ id, min, lastPrompt: ultimoPedido(p), why: porSub ? `un subagente suyo escribió hace ${min} min` : `su transcripción se movió hace ${min} min` });
     }
@@ -297,7 +334,8 @@ function copiasDelRepo(raiz) {
 /**
  * Las otras sesiones vivas de un checkout: `{ sessions: [{ id, why, story, lastPrompt, min }], problems, seen }`.
  * `seen.transcripts` / `seen.markers` dicen si se pudo mirar cada fuente. `scope: 'repo'` une todas las copias del repo.
- * `sources: { subagents, markers }` (default los dos en true); el freno de git usa sólo la transcripción principal.
+ * `sources: { subagents, markers, stopped }` (default los tres en true); el freno de git usa sólo la transcripción principal
+ * y deja afuera las paradas (`stopped: false`, ver «SIN PROCESO»).
  */
 // la misma carpeta, escrita como la anota git en Windows (C:/x) o como la devuelve realpath (C:\x), con otras mayúsculas
 const mismaCarpeta = (a, b, plataforma = process.platform) => {
@@ -351,12 +389,13 @@ function others({ root, selfSessionId = '', selfTranscript = '', now = Date.now(
   const propias = new Set([selfSessionId, selfTranscript ? path.basename(selfTranscript, '.jsonl') : ''].filter(Boolean));
   const subagents = sources.subagents !== false;
   const conMarcadores = sources.markers !== false;
+  const conProceso = sources.stopped === false ? (procesos(home) || { conProceso: null }).conProceso : null;
   const raiz = raizDelRepo(root) || root;
   const raices = scope === 'repo' ? copiasDelRepo(raiz) : [raiz];
   const byId = new Map();
   for (const r of raices) {
     const antes = problems.length;
-    const vivas = porTranscripcion({ raiz: r, extras: r === raiz ? extras : [], home, now, windowMs: ventanaMs(env), selfSessionId, selfTranscript, subagents, problems });
+    const vivas = porTranscripcion({ raiz: r, extras: r === raiz ? extras : [], home, now, windowMs: ventanaMs(env), selfSessionId, selfTranscript, subagents, problems, conProceso });
     if (problems.slice(antes).some((p) => /no pude leer las transcripciones/.test(p))) seen.transcripts = false;
     // en un checkout, la que soltó este puesto ya no está acá aunque su transcripción lo diga; en todo el repo sigue viva
     const soltaron = scope === 'repo' || !vivas.length ? new Set() : soltaronElPuesto(r, home, problems, plataforma);
@@ -462,7 +501,7 @@ function noOwnCopy(root) {
 /** La sesión propia desde el entorno, en el orden de resolveSessionId (skills/tycon-pipeline/scripts/lib/session-id.js). */
 const selfFromEnv = (env = process.env) => env.CLAUDE_CODE_SESSION_ID || env.TYCON_SESSION_ID || env.CODEX_SESSION_ID || '';
 
-module.exports = { PLAZOS_GIT, others, soltaronElPuesto, mismaCarpeta, claims, claimedByOthers, noOwnCopy, storyPausedUntil, selfFromEnv, ventanaMs, rutasDe, raizDelRepo, copiasDelRepo, NOMBRES_SIN_COPIA };
+module.exports = { PLAZOS_GIT, others, procesos, soltaronElPuesto, mismaCarpeta, claims, claimedByOthers, noOwnCopy, storyPausedUntil, selfFromEnv, ventanaMs, rutasDe, raizDelRepo, copiasDelRepo, NOMBRES_SIN_COPIA };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

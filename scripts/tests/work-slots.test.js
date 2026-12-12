@@ -8,7 +8,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnSync, spawn } = require('child_process'); // spawn: dos procesos que piden el mismo puesto a la vez (T-986)
 
 const ROOT = path.join(__dirname, '..', '..');
 const SLOTS = path.join(ROOT, 'scripts', 'tools', 'work-slots.js');
@@ -325,4 +325,238 @@ test('S20 SlotLog_SessionFromAnyHarnessVariable @fix-T-595: el registro anota la
   }
   const renglones = fs.readFileSync(S.slotLogFile(t.home), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepStrictEqual(renglones.map((r) => `${r.action} ${r.session}`), ['take ses-arnes', 'release ses-arnes', 'take ses-codex', 'release ses-codex']);
+});
+
+// ── T-986: un puesto anotado como tomado no se da, aunque esté sobre main y sin cambios ─────────────────────────────
+
+const logRows = (t) => { try { return fs.readFileSync(S.slotLogFile(t.home), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+
+// 🔴 Falla con: dar por libre un puesto sobre main y sin cambios cuyo último renglón del registro es una toma. La sesión
+// que lo soltó, se cerró y se relanzó ahí (el «traer main» de una cayó sobre la rama de la otra en slot-3) lo vuelve a
+// tomar con `claim`, y la señal de vida del freno no alcanza: una sesión quieta más que su ventana no cuenta.
+test('T-986 T1 Claim_ReleasedSlot_NotGivenUntilReleased: un puesto vuelto a tomar no se da a otra sesión hasta que se suelte', () => {
+  const t = toy({ cap: 1 });
+  const a = S.take({ ...t.opts, branch: 'wt/hornero', owner: { name: 'Hornero' } });
+  assert.strictEqual(a.ok, true, a.message);
+  assert.strictEqual(S.release({ ...t.opts, slot: a.path, owner: { name: 'Hornero' } }).ok, true);
+  const c = S.claim({ ...t.opts, folder: a.path, owner: { name: 'Hornero' } });
+  assert.strictEqual(c.ok, true, c.message);
+  assert.strictEqual(c.claimed, true);
+  assert.strictEqual(c.n, 1);
+  const l = S.list(t.opts).slots[0];
+  assert.strictEqual(l.free, false, 'sobre main y sin cambios, pero tomado en el registro');
+  assert.strictEqual(l.holder && l.holder.name, 'Hornero');
+  const otra = S.take({ ...t.opts, branch: 'wt/halcon', owner: { name: 'Halcon' } });
+  assert.strictEqual(otra.ok, false, 'le dio el puesto de Hornero a otra sesión');
+  assert.match(otra.message, /no hay puesto libre/);
+  assert.match(otra.message, /Hornero/);
+  assert.match(otra.message, /release/, 'dice cómo soltarlo si ya no se usa');
+  assert.strictEqual(branchOf(a.path), '');
+  assert.strictEqual(g(t.repo, 'branch', '--list', 'wt/halcon'), '', 'no creó la rama');
+  // la línea de comandos lo muestra ocupado, con quién lo tiene
+  const cli = run(t, 'list');
+  assert.match(cli.stdout, /ocupado {2}sin rama, tomado por Hornero/);
+  // suelto, se da
+  assert.strictEqual(S.release({ ...t.opts, slot: a.path, owner: { name: 'Hornero' } }).ok, true);
+  assert.strictEqual(S.take({ ...t.opts, branch: 'wt/halcon', owner: { name: 'Halcon' } }).path, a.path);
+});
+
+test('T-986 T2 Claim_WhatItRefusesAndWhatItSkips: el puesto de otra no se vuelve a tomar; el propio no se anota dos veces; una carpeta que no es un puesto no se toca; deshacer lo deja libre', () => {
+  const t = toy({ cap: 1 });
+  const a = S.take({ ...t.opts, branch: 'wt/hornero', owner: { name: 'Hornero' } });
+  S.release({ ...t.opts, slot: a.path, owner: { name: 'Hornero' } });
+  assert.strictEqual(S.take({ ...t.opts, branch: 'wt/halcon', owner: { name: 'Halcon' } }).ok, true);
+  const antes = logRows(t).length;
+  const otra = S.claim({ ...t.opts, folder: a.path, owner: { name: 'Hornero' } });
+  assert.strictEqual(otra.ok, false);
+  assert.strictEqual(otra.taken, true);
+  assert.match(otra.message, /Halcon/);
+  assert.match(otra.message, /wt\/halcon/);
+  assert.strictEqual(logRows(t).length, antes, 'no anotó nada');
+  // el propio: ya es suyo, no lo anota otra vez (por nombre o con la predicada del que llama)
+  const suyo = S.claim({ ...t.opts, folder: a.path, owner: { name: 'Halcon' } });
+  assert.strictEqual(suyo.ok, true, suyo.message);
+  assert.strictEqual(suyo.claimed, false);
+  assert.strictEqual(suyo.already, true);
+  assert.strictEqual(S.claim({ ...t.opts, folder: a.path, owner: { name: 'Halcon' }, mine: (e) => e.branch === 'wt/halcon' }).already, true);
+  assert.strictEqual(logRows(t).length, antes);
+  // una carpeta que no es un puesto: nada que tomar
+  const fuera = S.claim({ ...t.opts, folder: t.repo, owner: { name: 'Hornero' } });
+  assert.strictEqual(fuera.ok, true);
+  assert.strictEqual(fuera.slot, null);
+  assert.strictEqual(S.claim({ ...t.opts, folder: path.join(t.root, 'no-existe'), owner: { name: 'Hornero' } }).slot, null);
+  // deshacer una toma que no se usó: libre otra vez, sin tocar git
+  g(a.path, 'switch', '-q', '--detach');
+  S.release({ ...t.opts, slot: a.path, owner: { name: 'Halcon' } });
+  const c = S.claim({ ...t.opts, folder: a.path, owner: { name: 'Hornero' } });
+  assert.strictEqual(c.claimed, true, c.message);
+  const head = g(a.path, 'rev-parse', 'HEAD');
+  assert.strictEqual(S.unclaim({ ...t.opts, slot: c.slot, owner: { name: 'Hornero' } }).ok, true);
+  assert.strictEqual(S.list(t.opts).slots[0].free, true);
+  assert.strictEqual(g(a.path, 'rev-parse', 'HEAD'), head, 'deshacer no mueve el puesto');
+});
+
+test('T-986 T3 Claim_LockBusyOrLogUnreadable_DoesNotGuess: con el candado tomado espera y, si no se suelta, no anota; sin poder leer el registro ni toma ni da', () => {
+  const t = toy({ cap: 1 });
+  const a = S.take({ ...t.opts, branch: 'wt/hornero', owner: { name: 'Hornero' } });
+  S.release({ ...t.opts, slot: a.path, owner: { name: 'Hornero' } });
+  const lock = path.join(g(t.repo, 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'tycon-slots.lock');
+  fs.mkdirSync(lock);
+  const antes = logRows(t).length;
+  const ocupado = S.claim({ ...t.opts, folder: a.path, owner: { name: 'Hornero' }, waitMs: 300 });
+  assert.strictEqual(ocupado.ok, false);
+  assert.match(ocupado.message, /Otra sesión está tomando un puesto/);
+  assert.strictEqual(logRows(t).length, antes);
+  fs.rmdirSync(lock);
+  // un registro que no se lee: no se sabe quién tiene el puesto
+  const file = S.slotLogFile(t.home);
+  fs.rmSync(file);
+  fs.mkdirSync(file);
+  const ciego = S.take({ ...t.opts, branch: 'wt/halcon', owner: { name: 'Halcon' } });
+  assert.strictEqual(ciego.ok, false);
+  assert.match(ciego.message, /registro de puestos/);
+  assert.strictEqual(branchOf(a.path), '');
+  const sinVer = S.claim({ ...t.opts, folder: a.path, owner: { name: 'Hornero' } });
+  assert.strictEqual(sinVer.ok, false);
+  assert.match(sinVer.message, /registro de puestos/);
+});
+
+// 🔴 Falla con: tomar el puesto sin el candado, o volver a tomarlo sin mirar lo anotado bajo el mismo candado: dos
+// procesos a la vez (una relanzada que vuelve a tomar su puesto y otra sesión que pide uno) se quedan los dos con él.
+test('T-986 T4 Claim_RaceWithTake_OnlyOneGetsTheSlot: volver a tomar y tomar a la vez nunca dejan el puesto a las dos', async () => {
+  for (let ronda = 0; ronda < 4; ronda += 1) {
+    const t = toy({ cap: 1 });
+    const a = S.take({ ...t.opts, branch: 'wt/hornero', owner: { name: 'Hornero' } });
+    S.release({ ...t.opts, slot: a.path, owner: { name: 'Hornero' } });
+    const go = path.join(t.root, 'go');
+    const runner = path.join(t.root, 'runner.js');
+    fs.writeFileSync(runner, [
+      "const fs = require('fs');",
+      `const S = require(${JSON.stringify(SLOTS)});`,
+      'const [verb, json, go] = process.argv.slice(2);',
+      'while (!fs.existsSync(go)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);',
+      'const o = JSON.parse(json);',
+      "const r = verb === 'claim' ? S.claim(o) : S.take(o);",
+      'process.stdout.write(JSON.stringify({ ok: r.ok, path: r.path || r.slot || null, claimed: r.claimed, message: r.message }));',
+    ].join('\n'));
+    const correr = (verb, o) => new Promise((resolve) => {
+      const p = spawn(process.execPath, [runner, verb, JSON.stringify(o), go], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      let out = '';
+      let err = '';
+      p.stdout.on('data', (d) => { out += d; });
+      p.stderr.on('data', (d) => { err += d; });
+      p.on('close', () => resolve(out ? JSON.parse(out) : { ok: false, message: err }));
+    });
+    const vuelve = correr('claim', { ...t.opts, folder: a.path, owner: { name: 'Hornero' }, waitMs: 10000 });
+    const pide = correr('take', { ...t.opts, branch: 'wt/halcon', owner: { name: 'Halcon' } });
+    fs.writeFileSync(go, '');
+    const [c, k] = await Promise.all([vuelve, pide]);
+    const dela = k.ok && k.path === a.path;
+    assert.ok(!(c.ok && c.claimed && dela), `ronda ${ronda}: las dos se quedaron con el puesto: ${c.message} / ${k.message}`);
+    assert.ok(c.ok || dela, `ronda ${ronda}: ninguna lo tiene: ${c.message} / ${k.message}`);
+    if (c.ok) assert.strictEqual(branchOf(a.path), '', `ronda ${ronda}: lo cambió de rama la otra`);
+  }
+});
+
+// ── T-987: pedir un puesto para una rama que ya está en un puesto ───────────────────────────────────────────────────
+
+// 🔴 Falla con: elegir otro puesto libre para una rama que ya está en un puesto: `git switch` falla porque la rama ya
+// está en otra copia, y la apertura no anda sin --reuse.
+test('T-987 T1 Take_BranchAlreadyInASlot_ReusesThatSlot: la rama que ya está en un puesto se toma ahí; con una sesión viva adentro, o en una copia que no es puesto, no se toma ninguno', () => {
+  const t = toy({ cap: 2 });
+  const a = S.take({ ...t.opts, branch: 'wt/x', owner: { name: 'primera' } });
+  assert.strictEqual(a.path, slot(t, 1));
+  const r = S.take({ ...t.opts, branch: 'wt/x', owner: { name: 'segunda' } });
+  assert.strictEqual(r.ok, true, r.message);
+  assert.strictEqual(r.path, slot(t, 1), 'eligió otro puesto para una rama que ya está en el 1');
+  assert.strictEqual(r.reused, true);
+  assert.strictEqual(r.created, false);
+  assert.match(r.message, /ya estaba en el puesto 1/);
+  assert.strictEqual(branchOf(slot(t, 2)), '', 'el otro sigue libre');
+  assert.strictEqual(S.list(t.opts).slots[1].free, true);
+  const ultima = logRows(t).pop();
+  assert.deepStrictEqual([ultima.action, ultima.name, ultima.branch], ['take', 'segunda', 'wt/x'], 'anotado a nombre de la que lo toma ahora');
+  // con la sesión de antes viva adentro, no se lo saca
+  sessionIn(t, slot(t, 1), 'la-de-antes');
+  const viva = S.take({ ...t.opts, branch: 'wt/x', sessionId: 'la-mia' });
+  assert.strictEqual(viva.ok, false);
+  assert.match(viva.message, /puesto 1/);
+  assert.match(viva.message, /la-de-antes/);
+  assert.strictEqual(branchOf(slot(t, 2)), '');
+  // con trusted, el puesto con la rama tiene que estar aceptado: si no, ninguno
+  assert.strictEqual(S.take({ ...t.opts, branch: 'wt/x', sessionId: 'la-de-antes', trusted: (p) => p === slot(t, 2) }).none, true);
+  // la rama en una copia que no es un puesto: no la cambia de carpeta ni toma otro puesto, y dice dónde está
+  g(t.repo, 'switch', '-q', '-c', 'feat/aca');
+  const fuera = S.take({ ...t.opts, branch: 'feat/aca' });
+  assert.strictEqual(fuera.ok, false);
+  assert.match(fuera.message, /ya está en .*proyecto, que no es un puesto/);
+  assert.strictEqual(branchOf(slot(t, 2)), '');
+});
+
+// ── Una sesión sin proceso no ocupa un puesto ───────────────────────────────────────────────────────────────────────
+
+// El archivo de sesión de Claude Code (`sessions/<pid>.json`) de la sesión `id`, con ese pid.
+function sessionFile(t, id, pid) {
+  const dir = path.join(t.home, '.claude', 'sessions');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${pid}.json`), JSON.stringify({ pid, sessionId: id, cwd: t.repo, kind: 'bg' }));
+}
+
+// 🔴 Falla con: contar como «viva adentro» una sesión parada con `claude stop`: su transcripción se movió hace poco,
+// pero ya no tiene proceso (en la MacBook, el puesto 5 no se daba por una sesión que ya no figuraba en `claude agents`).
+test('T-986 T9 Take_StoppedSessionWithoutProcess_DoesNotHoldTheSlot: una sesión sin proceso no ocupa un puesto; con proceso, o sin poder saberlo, sí', () => {
+  const muerto = spawnSync(process.execPath, ['-e', ''], { windowsHide: true }).pid;
+  // parada: su archivo de sesión con un pid que ya no existe
+  const t = toy({ cap: 1 });
+  assert.strictEqual(S.ensure(t.opts).ok, true);
+  sessionIn(t, slot(t, 1), 'parada');
+  sessionFile(t, 'parada', muerto);
+  const a = S.take({ ...t.opts, branch: 'feat/a', sessionId: 'la-mia' });
+  assert.strictEqual(a.ok, true, `la sesión parada ocupa el puesto: ${a.message}`);
+  assert.strictEqual(a.path, slot(t, 1));
+  // parada y sin archivo de sesión, con los de otras sesiones a la vista
+  const u = toy({ cap: 1 });
+  assert.strictEqual(S.ensure(u.opts).ok, true);
+  sessionIn(u, slot(u, 1), 'sin-archivo');
+  sessionFile(u, 'otra-cualquiera', process.pid);
+  assert.strictEqual(S.take({ ...u.opts, branch: 'feat/b', sessionId: 'la-mia' }).path, slot(u, 1));
+  // con su proceso vivo, sigue ocupándolo
+  const v = toy({ cap: 1 });
+  assert.strictEqual(S.ensure(v.opts).ok, true);
+  sessionIn(v, slot(v, 1), 'viva');
+  sessionFile(v, 'viva', process.pid);
+  const ocupado = S.take({ ...v.opts, branch: 'feat/c', sessionId: 'la-mia' });
+  assert.strictEqual(ocupado.ok, false);
+  assert.match(ocupado.message, /otra sesión viva/);
+  // un archivo de sesión que no se lee puede ser el de la viva: sigue contando
+  fs.writeFileSync(path.join(v.home, '.claude', 'sessions', '1.json'), '{ roto');
+  fs.rmSync(path.join(v.home, '.claude', 'sessions', `${process.pid}.json`));
+  assert.strictEqual(S.take({ ...v.opts, branch: 'feat/c', sessionId: 'la-mia' }).ok, false);
+});
+
+// 🔴 Falla con: reusar el puesto con la rama, o dar uno libre, mirando sólo la transcripción: una sesión con su proceso
+// vivo en el puesto, quieta más que la ventana del freno (espera una firma), queda con otra en la misma carpeta.
+test('T-986 T10 Take_QuietSessionWithItsProcessInTheSlot_HoldsIt: una sesión con proceso vivo en el puesto lo ocupa aunque su transcripción esté quieta', () => {
+  const t = toy({ cap: 2 });
+  const a = S.take({ ...t.opts, branch: 'wt/x', owner: { name: 'primera' } });
+  const dir = path.join(t.home, '.claude', 'sessions');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: 'quieta', cwd: a.path, kind: 'bg' }));
+  sessionIn(t, a.path, 'quieta', { ageMs: 60 * 60 * 1000 });
+  const r = S.take({ ...t.opts, branch: 'wt/x', sessionId: 'la-mia' });
+  assert.strictEqual(r.ok, false, `se la sacó a una sesión con proceso: ${r.message}`);
+  assert.match(r.message, /quieta/);
+  // ella misma sí lo retoma
+  assert.strictEqual(S.take({ ...t.opts, branch: 'wt/x', sessionId: 'quieta' }).path, a.path);
+});
+
+test('T-986 T11 Claim_SameSessionOtherIdentity_NotesItAgain: un puesto suyo anotado con su conversación de antes se anota de nuevo con su nombre', () => {
+  const t = toy({ cap: 1 });
+  const a = S.take({ ...t.opts, branch: 'wt/h', owner: { session: 'conversacion-vieja' } });
+  const c = S.claim({ ...t.opts, folder: a.path, owner: { name: 'Hornero' }, mine: (e) => e.session === 'conversacion-vieja' || e.name === 'Hornero' });
+  assert.strictEqual(c.already, true, c.message);
+  const ultima = logRows(t).pop();
+  assert.deepStrictEqual([ultima.action, ultima.name, ultima.branch], ['take', 'Hornero', 'wt/h']);
+  // la próxima vez la reconoce por su nombre, aunque ya no tenga la conversación de antes
+  assert.strictEqual(S.claim({ ...t.opts, folder: a.path, owner: { name: 'Hornero' } }).already, true);
 });

@@ -59,8 +59,11 @@
  *   run [--interval <s>]   una vuelta cada <s> segundos (540) hasta que no haya coordinadora
  *   once                   una vuelta y termina
  *   status [--json]        si corre, su última vuelta y lo que ve de cada pedido
+ *   hand-off --repo <org/repo> --number <n> [--session <nombre>] [--task <T-n>] [--folder <carpeta>]
+ *                          el traspaso (T-980, `handoff` abajo): la sesión de una ficha deja su pedido al cuidador y
+ *                          termina; sale 1 si nadie lo miraría, y entonces la sesión sigue con su pedido
  *
- * Variables: TYCON_PR_KEEPER_INTERVAL_S (540). Sale 0 salvo argumentos mal escritos (2).
+ * Variables: TYCON_PR_KEEPER_INTERVAL_S (540). Sale 0 salvo argumentos mal escritos (2) y el traspaso que no se anotó (1).
  */
 if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
@@ -105,6 +108,9 @@ const fotoDe = (home) => path.join(stateDir(home), 'stuck-prs-photo.json');
 const claveDe = (repo) => [repo.org, repo.project, repo.repo].filter((v) => v != null && v !== '').join('/');
 // un archivo por pedido: la clave del repo sin barras ni espacios, y el número
 const archivoDe = (home, clave, n) => path.join(prsDe(home), `${encodeURIComponent(clave)}#${Number(n)}.json`);
+// el traspaso de un pedido (T-980): uno por pedido, con el mismo nombre que su estado
+const traspasosDe = (home) => path.join(dirDe(home), 'handoffs');
+const traspasoArchivo = (home, clave, n) => path.join(traspasosDe(home), `${encodeURIComponent(clave)}#${Number(n)}.json`);
 // lo que llega de la plataforma va al contexto de un agente: en una línea, sin invisibles ni `<>`
 /** «a», «a y b», «a, b y c». */
 const asList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`);
@@ -322,7 +328,7 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
  * ni que la otra esté prendida: pasado CALLA_MS con la misma punta, se avisa y se arregla acá. Con un cuidador designado para la organización
  * (`designada`) no hay otro que lo avise: se avisa acá y se dice que la rama es de otra máquina.
  */
-async function pass({ home = os.homedir(), tree = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).teamTree({ env: process.env, home }), now = Date.now(), refresh, readOne = leerUno, ops, enEstaMaquina, designada } = {}) {
+async function pass({ home = os.homedir(), tree = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).teamTree({ env: process.env, home }), now = Date.now(), refresh, readOne = leerUno, ops, enEstaMaquina, designada, ramaDe = ramaDeLaCarpeta } = {}) {
   const SPN = require(path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js'));
   const tieneLaRama = enEstaMaquina || SPN.ramaDeEstaMaquina({ reposRoot: SPN.raizDeLosRepos() });
   const hayDesignada = designada === undefined ? Boolean(maquinaDelCuidador({ home, arnes: tree }).designada) : designada;
@@ -428,13 +434,20 @@ async function pass({ home = os.homedir(), tree = require(path.join(ROOT, 'scrip
         try { hecho = await arreglar({ repo, clave, p, e, now, ops: conQue, arreglos, cupo, esMio, constancias }); } catch (err) { problems.push(`pedido ${e.number}: el arreglo se cayó (${limpio(err.message, 120)})`); }
         if (JSON.stringify(arreglos) !== antes) guardarArreglos();
       }
+      // un pedido traspasado (T-980): su sesión ya no está, y el aviso dice dónde abrir la que lo arregla
+      const traspaso = traspasoDe(home, clave, e.number);
+      const tras = traspaso ? textoDelTraspaso(traspaso, p.sourceBranch, ramaDe) : '';
+      // un pedido traspasado que pasó a borrador ya no lo mira nadie: se avisa una vez por punta
+      if (traspaso && e.draft) {
+        try { avisar(`${clave}#${e.number}:traspaso-borrador@${e.head}`, `pedido ${e.number} (${limpio(repo.repo, 60)}) está en borrador y su sesión lo traspasó: el cuidador no mira borradores, que lo vigile una sesión · ${limpio(p.sourceBranch, 120)}${tras}`); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
+      }
       for (const causa of e.causes) {
         const linea = Object.prototype.hasOwnProperty.call(hecho.lineas, causa) ? hecho.lineas[causa] : lineaDe(repo, p, causa);
         if (linea === null) { vigentes.add(`${clave}#${e.number}:${causa}@${e.head}`); continue; }
-        try { avisar(`${clave}#${e.number}:${causa}@${e.head}`, `${linea}${deOtra}`); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
+        try { avisar(`${clave}#${e.number}:${causa}@${e.head}`, `${linea}${deOtra}${tras}`); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
       }
       for (const [k, linea] of hecho.extras) {
-        try { avisar(k, `${linea}${deOtra}`); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
+        try { avisar(k, `${linea}${deOtra}${tras}`); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
       }
     }
     // los arreglos anotados de los que ya no están abiertos se olvidan
@@ -446,6 +459,7 @@ async function pass({ home = os.homedir(), tree = require(path.join(ROOT, 'scrip
       if (vistos.has(Number(n))) continue;
       if (e.state !== 'open') {
         if (now - Date.parse(e.closedAt || e.seenAt) > CERRADO_DIAS * DIA_MS) { try { fs.rmSync(archivoDe(home, clave, n), { force: true }); } catch { /* la próxima */ } }
+        try { fs.rmSync(traspasoArchivo(home, clave, n), { force: true }); } catch { /* lo borra la vuelta siguiente */ }
         continue;
       }
       // con tope por vuelta: el resto sigue abierto y se lee en la siguiente
@@ -456,6 +470,7 @@ async function pass({ home = os.homedir(), tree = require(path.join(ROOT, 'scrip
       const estado = x && x.ok && x.value ? x.value.state : null;
       if (estado === 'merged' || estado === 'closed') {
         escribirJson(archivoDe(home, clave, n), { ...e, state: estado, closedAt: new Date(now).toISOString(), mergeCommit: x.value.mergeCommit || null, causes: [] });
+        try { fs.rmSync(traspasoArchivo(home, clave, n), { force: true }); } catch { /* lo borra la vuelta siguiente */ }
         cerrados += 1;
       } else if (estado !== 'open') problems.push(`pedido ${Number(n)} (${limpio(repo.repo, 60)}): no pude leer si entró (${limpio((x && (x.detail || x.reason)) || 'sin estado', 120)})`);
     }
@@ -502,6 +517,117 @@ function prState({ home = os.homedir(), repo, number, now = Date.now(), vivo } =
   const visto = Date.parse(e.state === 'open' ? e.seenAt : e.closedAt || e.seenAt);
   if (e.state === 'open' && !(now - visto <= vencidoMs(k.interval))) return null;
   return { state: e.state, seenAt: e.seenAt };
+}
+
+/**
+ * EL TRASPASO (T-980). La sesión de una ficha, con su pedido abierto y la CI lanzada, anota el pedido y su carpeta y
+ * termina: esperar la CI y la cola en la misma conversación relee en cada paso todo lo que la ficha ya leyó. Desde ahí
+ * lo mira el cuidador, y cada aviso suyo de ese pedido (un rojo, un choque, la constancia que falta) dice dónde abrir la
+ * sesión nueva que lo arregla. Lo anota sólo si alguien lo va a mirar: con el cuidador vivo en esta máquina, el repo
+ * entre los que mira y el pedido abierto y no borrador, leído en la plataforma en ese momento (el cuidador puede no
+ * haberlo visto todavía). Si no, sale 1 y la sesión sigue con su pedido como antes. `{ code, text }`; 2 con argumentos
+ * mal escritos. `maquina`, `vivo`, `arbol` y `leer` se pasan en las pruebas.
+ */
+async function handoff({ home = os.homedir(), repo, number, folder = process.cwd(), session = null, sid = null, task = null, now = Date.now(), vivo, maquina, arbol, leer } = {}) {
+  const pedida = limpio(repo, 300);
+  const n = Number(number);
+  const seguirSin = 'no lo traspasé: seguí vos con tu pedido hasta que quede en verde o encolado';
+  if (!pedida || !pedida.includes('/')) return { code: 2, text: `--repo va con la clave del repo como la muestra pr-keeper.js status (<org>/<repo>, o <org>/<proyecto>/<repo>): ${seguirSin}` };
+  if (!Number.isInteger(n) || n <= 0) return { code: 2, text: `--number va con el número del pedido: ${seguirSin}` };
+  const carpeta = path.resolve(String(folder));
+  if (!fs.existsSync(carpeta)) return { code: 2, text: `la carpeta ${carpeta} no existe: ${seguirSin}` };
+  const seguirCon = (k) => `${seguirSin} (la CI, de fondo: node "${path.join(__dirname, 'coordination.js')}" pr-wait --repo "${k}" --number ${n} --ci)`;
+  let seguir = seguirCon(pedida);
+  let tree = arbol;
+  try { if (!tree) tree = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).teamTree({ env: process.env, home }); } catch { tree = null; }
+  let m = null;
+  try { m = (maquina || (() => maquinaDelCuidador({ home, arnes: tree })))(); } catch { m = null; }
+  if (m && m.otra) return { code: 1, text: `el cuidador de pedidos corre en la máquina ${m.designada}, no en ésta: ${seguir}` };
+  if (!alive({ home, now, ...(vivo ? { vivo } : {}) })) return { code: 1, text: `el cuidador de pedidos no corre en esta máquina: ${seguir}` };
+  // mira sólo los repos del arnés: un pedido de otro repo no le llega. La clave se compara sin mayúsculas, y <org>/<repo>
+  // vale para uno de Azure DevOps si un solo repo declarado tiene esa organización y ese nombre
+  let declarados = null;
+  try {
+    const d = require(path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js')).reposDelArnes(tree);
+    declarados = d.problema ? null : d.repos;
+  } catch { declarados = null; }
+  if (!declarados) return { code: 1, text: `no pude leer qué repos mira el cuidador: ${seguir}` };
+  const baja = pedida.toLowerCase();
+  let elegidos = declarados.filter((r) => claveDe(r).toLowerCase() === baja);
+  if (!elegidos.length) elegidos = declarados.filter((r) => `${r.org}/${r.repo}`.toLowerCase() === baja);
+  if (elegidos.length !== 1) return { code: 1, text: `el cuidador no mira ${pedida} (mira ${asList(declarados.map(claveDe))}): ${seguir}` };
+  const elegido = elegidos[0];
+  const clave = claveDe(elegido);
+  seguir = seguirCon(clave);
+  // el pedido, leído ahora: el estado guardado por el cuidador puede no existir todavía o ser de antes
+  let x;
+  try { x = await (leer || ((r, num) => leerUno(r, num, tree)))(elegido, n); } catch (err) { x = { ok: false, detail: (err && err.message) || String(err) }; }
+  if (!x || !x.ok || !x.value) return { code: 1, text: `no pude leer el pedido ${n} de ${clave} (${limpio((x && (x.detail || x.reason)) || 'sin respuesta', 160)}): ${seguir}` };
+  if (x.value.state === 'merged' || x.value.state === 'closed') return { code: 0, text: `el pedido ${n} ya está ${x.value.state === 'merged' ? 'adentro' : 'cerrado'}: no hay nada que traspasar; terminá` };
+  if (x.value.state !== 'open') return { code: 1, text: `no sé si el pedido ${n} de ${clave} está abierto: ${seguir}` };
+  if (x.value.draft === true) return { code: 1, text: `el pedido ${n} es borrador y el cuidador no mira borradores: ${seguir}` };
+  // el repo principal de la carpeta: si la carpeta cambia de rama (un puesto que se soltó), el aviso ofrece una copia nueva
+  let principal = null;
+  try { principal = require(path.join(ROOT, 'scripts', 'lib', 'sibling-copy.js')).mainOf(carpeta) || null; } catch { principal = null; }
+  escribirJson(traspasoArchivo(home, clave, n), {
+    repo: clave, number: n, folder: carpeta, main: principal, session: session ? limpio(session, 80) : null, sid: sid ? limpio(sid, 80) : null,
+    task: task ? limpio(task, 40) : null, at: new Date(now).toISOString(),
+  });
+  // lo ya avisado de este pedido se vuelve a avisar, ahora con el traspaso: la coordinadora lo leyó creyendo que la
+  // sesión seguía
+  try {
+    const enviados = leerJson(enviadosDe(home));
+    if (enviados && typeof enviados === 'object' && !Array.isArray(enviados)) {
+      const pre = `${clave}#${n}:`;
+      if (Object.keys(enviados).some((k) => k.startsWith(pre))) escribirJson(enviadosDe(home), Object.fromEntries(Object.entries(enviados).filter(([k]) => !k.startsWith(pre))));
+    }
+  } catch { /* queda lo avisado: el próximo aviso de otra punta lleva el traspaso */ }
+  return { code: 0, text: `traspaso anotado: el cuidador mira el pedido ${n} de ${clave} y le avisa a la coordinadora un rojo o un choque, con esta carpeta para arreglarlo. Avisale el número a la coordinadora y terminá.` };
+}
+
+/** El traspaso anotado de un pedido, o null. */
+function traspasoDe(home, clave, n) {
+  const t = leerJson(traspasoArchivo(home, clave, n));
+  return t && typeof t === 'object' && typeof t.folder === 'string' && Number.isInteger(t.number) ? t : null;
+}
+
+/** Los traspasos anotados de la máquina, sin los de más de una semana (los de un pedido que nadie volvió a ver). */
+function handoffs({ home = os.homedir(), now = Date.now() } = {}) {
+  let nombres = [];
+  try { nombres = fs.readdirSync(traspasosDe(home)).filter((f) => f.endsWith('.json')); } catch { return []; }
+  const out = [];
+  for (const f of nombres) {
+    const t = leerJson(path.join(traspasosDe(home), f));
+    if (!t || typeof t.folder !== 'string' || !Number.isInteger(t.number)) continue;
+    if (now - Date.parse(t.at) > CERRADO_DIAS * DIA_MS) { try { fs.rmSync(path.join(traspasosDe(home), f), { force: true }); } catch { /* la próxima */ } continue; }
+    out.push(t);
+  }
+  return out;
+}
+
+/** La rama en que está ahora una carpeta, o null. */
+function ramaDeLaCarpeta(carpeta) {
+  try {
+    const r = require(path.join(ROOT, 'scripts', 'lib', 'sibling-copy.js')).gitIn(carpeta, ['symbolic-ref', '-q', '--short', 'HEAD']);
+    return r.code === 0 && r.out ? String(r.out).trim() : null;
+  } catch { return null; }
+}
+
+/**
+ * Lo que agrega un traspaso al aviso de su pedido: quién lo dejó y cómo abrir la sesión nueva. En su carpeta si sigue en
+ * la rama del pedido; si cambió (un puesto que se soltó y tomó otra ficha), una copia nueva de la rama desde su repo.
+ */
+function textoDelTraspaso(t, rama, ramaDe = ramaDeLaCarpeta) {
+  if (!t) return '';
+  const quien = t.session ? limpio(t.session, 80) : 'la sesión de su ficha';
+  const ficha = t.task ? ` (${limpio(t.task, 40)})` : '';
+  const coord = `node "${path.join(__dirname, 'coordination.js')}" open`;
+  const r = limpio(rama, 200);
+  let como;
+  if (r && ramaDe(t.folder) === r) como = `en su carpeta — ${coord} --cwd "${limpio(t.folder, 300)}" -- <qué arreglar>`;
+  else if (r && t.main) como = `en una copia nueva de su rama (su carpeta ya no está en ${r}) — ${coord} --repo "${limpio(t.main, 300)}" --branch ${r} -- <qué arreglar>`;
+  else como = `en una copia de su rama${r ? ` ${r}` : ''} (su carpeta ${limpio(t.folder, 300)} ya no está en ella)`;
+  return ` · lo traspasó ${quien}${ficha} al abrirlo: si ya cerró, el arreglo va a una sesión nueva ${como}`;
 }
 
 function latir(home, intervalo, extra = {}) {
@@ -612,9 +738,19 @@ function main(argv) {
     if (!/^[1-9]\d*$/.test(String(crudo)) || Number(crudo) > 86400) { process.stderr.write('pr-keeper: --interval va en segundos, un entero de 1 a 86400\n'); return Promise.resolve(2); }
     return run({ intervalo: Number(crudo) }).then((r) => { process.stdout.write(`${r.text}\n`); return r.code; });
   }
-  process.stderr.write('uso: pr-keeper.js run [--interval <s>] | once | status [--json]\n');
+  if (cmd === 'hand-off') {
+    const valor = (k) => { const i = resto.indexOf(k); return i >= 0 ? resto[i + 1] : undefined; };
+    return handoff({
+      repo: valor('--repo'), number: valor('--number'), folder: valor('--folder') || process.cwd(), session: valor('--session') || null,
+      task: valor('--task') || null, sid: require(path.join(ROOT, 'scripts', 'lib', 'live-sessions.js')).selfFromEnv() || null,
+    }).then((r) => {
+      (r.code === 2 ? process.stderr : process.stdout).write(`${r.code === 2 ? 'pr-keeper: ' : ''}${r.text}\n`);
+      return r.code;
+    });
+  }
+  process.stderr.write('uso: pr-keeper.js run [--interval <s>] | once | status [--json] | hand-off --repo <org/repo> --number <n> [--session <nombre>] [--task <T-n>] [--folder <carpeta>]\n');
   return Promise.resolve(2);
 }
 
-module.exports = { CALLA_MS, reserve, alive, maquinaDelCuidador, causesOf, lineaDe, pass, peekNotices, takeNotices, prState, run, status, statusText, dirDe, archivoDe, INTERVALO_S };
+module.exports = { CALLA_MS, reserve, alive, maquinaDelCuidador, causesOf, lineaDe, pass, peekNotices, takeNotices, prState, run, status, statusText, dirDe, archivoDe, handoff, handoffs, INTERVALO_S };
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { process.stderr.write(`pr-keeper: ${(e && e.message) || e}\n`); process.exit(1); });

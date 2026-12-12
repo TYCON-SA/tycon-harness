@@ -91,7 +91,7 @@ function contarRondas(lines, story, esAdhoc) {
 }
 
 /** Exploración libre: no son revisores (mismo set que on-advisor-run.js). */
-const ADHOC = new Set(['general-purpose', 'Explore', 'Plan', 'claude']);
+const ADHOC = new Set(['general-purpose', 'Explore', 'Plan', 'claude', 'tycon-adversarial-agent', 'tycon-single-review']);
 
 /**
  * Fuentes de hallazgos que NUNCA son un spawn: las escribe el propio pipeline. Exigirles asiento

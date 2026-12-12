@@ -123,6 +123,18 @@ function profileLists({ env = process.env, home, arnes } = {}) {
 }
 
 /**
+ * ¿El perfil deja la firma `firma` sólo al dueño (`approvals.owner_only`, con sus grupos)? Si el perfil no se lee, sí: sin
+ * la lista que veta, lo que el perfil podría reservar no se da por libre.
+ */
+function soloDelDueno(firma, { env, home, arnes, perfil } = {}) {
+  let a;
+  try { a = perfil ? perfil() : profileLists({ env, home, arnes }).approvals; } catch (_) { return true; }
+  const v = (a || {}).owner_only;
+  const cat = require('./signatures.js');
+  return (Array.isArray(v) ? v : typeof v === 'string' ? [v] : []).flatMap((x) => cat.expand(x, { restringe: true })).includes(firma);
+}
+
+/**
  * ¿La firma `firma` corre sin ventana (AC 22-25)? `{ ok, motivo?, maquina? }`. Todas las llaves: el id en
  * `approvals.delegated_signing` (los grupos, expandidos) o en DELEGADAS_POR_DEFECTO del catálogo, y no en
  * `approvals.owner_only`; esta máquina en
@@ -159,13 +171,19 @@ function delegaSinVentana({ firma, sesion, destino, home, estado, env, arnes, pe
   try { fp = (huella || (() => require('./machine-id.js').huella()))(); } catch (e) { return no(`no pude leer la huella de esta máquina (${e.message})`); }
   if (!fp || fp.error || !fp.huella) return no(`no pude leer la huella de esta máquina: ${(fp && fp.error) || 'sin huella'}`);
   const maquinas = Array.isArray(a.delegated_machines) ? a.delegated_machines : [];
-  // la que el perfil no nombra y se delega sólo de fábrica lo dice en su negativa: sin coordinadora acá, la ventana calla
+  // la que el perfil no nombra y se delega sólo de fábrica marca su negativa cuando acá no hay coordinadora (sin
+  // relay_session, ninguna sesión designada, o la máquina fuera de la lista y quien pide no es la designada): la ventana
+  // calla. Una designación sin confirmar, un registro ilegible o la designada desde otra máquina sí se dicen
   const deFabrica = !ids(a.delegated_signing).includes(firma);
   const noAca = (motivo) => (deFabrica ? { ...no(motivo), deFabrica: true } : no(motivo));
-  if (!maquinas.some((m) => m && m.id === fp.huella)) return noAca('esta máquina no está en approvals.delegated_machines');
   const p = { state: estado, gates: path.join(estado, 'gates.log') };
   const d = confirmedDesignation(p, { clave: a.relay_session == null ? null : a.relay_session });
-  if (!d.ok) return noAca(d.reason);
+  const sinCoordinadora = !d.ok && !d.error && /relay_session|ninguna sesión de esta máquina está designada/.test(String(d.reason || ''));
+  if (!maquinas.some((m) => m && m.id === fp.huella)) {
+    const motivo = 'esta máquina no está en approvals.delegated_machines';
+    return sinCoordinadora || (d.ok && d.designacion.sesion !== sesion) ? noAca(motivo) : no(motivo);
+  }
+  if (!d.ok) return sinCoordinadora ? noAca(d.reason) : no(d.reason);
   if (d.designacion.sesion !== sesion) return no('la sesión del pedido no es la designada');
   // la story del destino no puede ser la de una ejecución abierta de la sesión del pedido
   const storyDe = (sid) => { try { const m = JSON.parse(fs.readFileSync(path.join(estado, 'active', `${safeSid(sid)}.json`), 'utf8')); return m.storyId || m.storyPath || null; } catch (e) { return e.code === 'ENOENT' ? null : undefined; } };
@@ -174,6 +192,26 @@ function delegaSinVentana({ firma, sesion, destino, home, estado, env, arnes, pe
   const suya = propia ? storyDe(destino) : null;
   if (suya === undefined) return no('no pude leer el marcador de la sesión destino');
   if (propia && suya === propia) return no('la sesión destino trabaja la misma story que la ejecución abierta de la sesión del pedido');
+  // el marcador de la sesión destino: null si no hay, undefined si no se lee
+  const marcadorDe = (sid) => { try { return JSON.parse(fs.readFileSync(path.join(estado, 'active', `${safeSid(sid)}.json`), 'utf8')); } catch (e) { return e.code === 'ENOENT' ? null : undefined; } };
+  // volver al modo autónomo: con el tope de retomas de esa historia hecho, la decide una persona
+  if (firma === 'autonomy-resume') {
+    // sin marcador no hay detención que retomar (el guion la niega); el marcador ilegible o sin historia lo decide una persona
+    const m = marcadorDe(destino);
+    if (m === undefined) return no('no pude leer el marcador de la sesión detenida: volver al modo autónomo lo decide una persona');
+    if (m) {
+      const id = require(path.join(PIPELINE_LIB, 'autonomy-decision.js')).identidadDeLaCorrida(m, destino);
+      if (!id.historia) return no('no sé la historia de la sesión detenida: volver al modo autónomo lo decide una persona');
+      const tope = topeDeRetomas({ estado, id });
+      if (tope) return no(tope);
+    }
+  }
+  // una ejecución detenida la cierra una persona: cerrarla como perdida sin ella saltearía el tope de retomas
+  if (firma === 'lost-run' || firma === 'lost-run:particion') {
+    const m = marcadorDe(destino);
+    if (m === undefined) return no('no pude leer el marcador de la sesión: cerrarla lo decide una persona');
+    if (m && m.needs_human === true) return no('la ejecución está detenida: una ejecución detenida la cierra una persona');
+  }
   return { ok: true, maquina: fp.huella };
 }
 
@@ -230,7 +268,7 @@ function cli(argv) {
     }
     if (!rw.hasTty()) { console.error('🔒 confirm-designation --terminal pide la terminal del dueño (/dev/tty).'); return 2; }
     console.error(`La sesión designada es la «${d.rol}» (${d.sesion}), desde ${d.ts}, ${d.cita ? `con la frase: «${d.cita}»` : 'por click'}.`);
-    console.error('Con esto, esa sesión firma sin ventana, en las otras sesiones, las firmas que el perfil del equipo delega (approvals.delegated_signing) y las cinco que firma de fábrica (cerrar o rearmar una ejecución perdida, liberar la escritura, la comparación con la ejecución anterior y volver al modo autónomo), sólo en las máquinas que nombra; las demás, y las de approvals.owner_only, las firmás vos.');
+    console.error('Con esto, esa sesión firma sin ventana, en las otras sesiones, las firmas que el perfil del equipo delega (approvals.delegated_signing) y las cuatro que firma de fábrica (eximir de la comparación con main a un comando que la historia modifica, cerrar o rearmar una ejecución perdida, liberar el freno que sigue a una mirada fallida de lo que escribió un comando y volver al modo autónomo una ejecución detenida, hasta 2 veces por historia), sólo en las máquinas que nombra; las demás, y las de approvals.owner_only, las firmás vos.');
     if (!rw.confirmarFrase()) { console.error('No coincide: no se confirmó nada.'); return 1; }
     appendGatesLine(p, confirmationRecord(d, new Date().toISOString()));
     console.error('✅ designación confirmada.');
@@ -245,6 +283,20 @@ function cli(argv) {
 // ventana no la dice. La que el perfil nombra sí la dice: el equipo quiso delegarla
 const callarSinCoordinadora = (r) => !!(r && !r.ok && r.deFabrica);
 
-module.exports = { callarSinCoordinadora, accountPaths, confirmationRecord, confirmaLaDesignacion, confirmedDesignation, delegaSinVentana, firmaPorElDueno, signerOf, NUNCA_DELEGABLES, profileLists };
+/**
+ * Por qué la coordinadora ya no puede volver al modo autónomo la ejecución de `historia` (el tope de retomas por
+ * delegación hecho, o el registro ilegible), o null si todavía puede (T-955).
+ */
+function topeDeRetomas({ estado, historia, id }) {
+  let ad;
+  try { ad = require(path.join(PIPELINE_LIB, 'autonomy-decision.js')); } catch (e) { return `no pude cargar el tope de retomas (${e.message}): la decide una persona`; }
+  if (id && id.historia) historia = id.historia;
+  const r = ad.retomasDelegadas(estado, id || historia);
+  if (r.ilegible) return `no pude contar las retomas de la historia ${historia} (${r.ilegible}): la decide una persona`;
+  if (r.n >= ad.TOPE_RETOMAS_DELEGADAS) return `la coordinadora ya retomó ${r.n} veces la historia ${historia} o esta sesión (se cuentan también los números anteriores de la historia; el tope es ${ad.TOPE_RETOMAS_DELEGADAS}): la decide una persona`;
+  return null;
+}
+
+module.exports = { topeDeRetomas, soloDelDueno, callarSinCoordinadora, accountPaths, confirmationRecord, confirmaLaDesignacion, confirmedDesignation, delegaSinVentana, firmaPorElDueno, signerOf, NUNCA_DELEGABLES, profileLists };
 
 if (require.main === module) process.exit(cli(process.argv.slice(2)));
