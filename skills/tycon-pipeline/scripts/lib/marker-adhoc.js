@@ -348,9 +348,12 @@ function adoptarCamino(sid) {
   return { codigo: 0, carril: nuevo };
 }
 
-/** ¿Hay una conversación de Claude de la sesión `sid` en esta casa (`<carpeta de Claude>/projects/<carpeta>/<sid>.jsonl`)? */
+/**
+ * ¿Hay una conversación de Claude de la sesión `sid` en esta casa (`projects/<carpeta>/<sid>.jsonl` de su carpeta de
+ * Claude)? Con la carpeta de Claude en otro lugar no la encuentra, y no adopta: falla cerrado.
+ */
 function conversacionDeClaude(sid) {
-  const raiz = path.join(require('./state-dir.js').claudeDir(os.homedir()), 'projects');
+  const raiz = path.join(os.homedir(), '.claude', 'projects');
   let dirs = [];
   try { dirs = fs.readdirSync(raiz, { withFileTypes: true }); } catch (_) { return false; }
   return dirs.some((d) => d.isDirectory() && fs.existsSync(path.join(raiz, d.name, `${sid}.jsonl`)));
