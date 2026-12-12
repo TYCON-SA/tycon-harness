@@ -993,7 +993,8 @@ and asks for no reviewers; a high-risk path the branch changed still does.
 **The CI red of an already-reviewed pull request has its own short path.** When the build wait (`marker.js clear` launches
 it) reports "red", the fix does not open another run: the pull request's session runs `marker.js adhoc set --ci-red
 <request> --check "<the check that failed>" --reason "<what it fixes>" --data sin-cambio --file <path>`, with no
-signature: the CI judges it again. Asked for another session (`--for-session`), it asks for the `adhoc-lane:ci-rojo`
+signature: the CI judges it again. It runs alone and in plain view: the brake leaves a record that it saw it, and without
+that record (the command inside a shell script, the session in a variable) it asks for the usual signature. Asked for another session (`--for-session`), it asks for the `adhoc-lane:ci-rojo`
 signature: a person approves it, or you do if the profile has it in `delegated_signing`. It opens only on that session's red pull
 request, with the tip at the commit that went red, up to 3 files of the request's repo (tests included), without the
 sensitive files, without the repo's build or its `.tycon/` folder, without any high-risk path (the same list that stops the

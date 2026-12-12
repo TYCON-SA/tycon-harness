@@ -966,7 +966,8 @@ propio pedido y no pide revisores; lo de riesgo alto que la rama cambió, sí.
 **El rojo de CI de un pedido ya revisado tiene su propio camino corto.** Cuando la espera de la compilación (la lanza
 `marker.js clear`) avisa «en rojo», el arreglo no abre otra ejecución: la sesión del pedido corre `marker.js adhoc set
 --ci-red <pedido> --check "<el control que falló>" --reason "<qué se arregla>" --data sin-cambio --file <ruta>`, sin
-firma: la CI lo vuelve a juzgar. Pedido para otra sesión (`--for-session`), pide la firma `adhoc-lane:ci-rojo`: la
+firma: la CI lo vuelve a juzgar. Va solo y a la vista: el freno deja una constancia de que lo vio, y sin ella (el comando
+dentro de un guion de consola, la sesión en una variable) pide la firma de siempre. Pedido para otra sesión (`--for-session`), pide la firma `adhoc-lane:ci-rojo`: la
 aprueba una persona, o vos si el perfil la tiene en `delegated_signing`. Abre sólo sobre el pedido en rojo de esa sesión, con
 la punta en el commit que dio rojo, hasta 3 archivos del repo del pedido (pruebas incluidas), sin lo sensible, sin la
 compilación ni la carpeta `.tycon/` del repo, sin ninguna ruta de riesgo alto (la misma lista que frena la delegación:
