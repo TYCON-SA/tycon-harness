@@ -303,13 +303,16 @@ function parseStory(text, archivo) {
   return { story, dependsOn: dependsList(fm), abierta, epic: scalar(fm, 'epic') };
 }
 
-// la descripción de las épicas, en la misma carpeta que las historias (la lee también scripts/tools/story-index.js)
+// la descripción de las épicas: en la carpeta de las historias o, si no está ahí (un repo con BMAD guarda las historias
+// en una subcarpeta), en `specs/`, donde la escribe scripts/tools/story-index.js
 const EPICS_INTRO = 'epics-intro.md';
+const SPECS_INTRO = `specs/${EPICS_INTRO}`;
 
 /**
  * Las épicas congeladas de `epics-intro.md`: Map épica → `{ motivo, hasta? }`. Una épica está congelada si su sección
- * (`## Épica <n>` o `## Épica <n> — <título>`) tiene un renglón que empieza con «Congelada:» (también en negrita); lo que
- * sigue es el motivo, y un «hasta AAAA-MM-DD» en él pone la fecha en que deja de valer. Congelar una épica es una decisión
+ * (`## Épica <n>` o `## Épica <n> — <título>`) tiene un renglón que empieza con «Congelada:» o «Congelada hasta
+ * AAAA-MM-DD:» (también en negrita); lo que sigue es el motivo, y un «hasta AAAA-MM-DD» (o «hasta el AAAA-MM-DD») pone la
+ * fecha en que deja de valer. Congelar una épica es una decisión
  * del dueño y queda escrita donde el equipo la lee: el arnés deja de ofrecer sus historias listas a la coordinadora.
  */
 function frozenEpics(text) {
@@ -320,10 +323,10 @@ function frozenEpics(text) {
     if (h) { cur = h[1]; continue; }
     if (/^#{1,2} /.test(line)) { cur = null; continue; }
     if (cur == null || out.has(cur)) continue;
-    const m = /^\s*(?:\*\*)?Congelada(?:\*\*)?\s*:(?:\*\*)?\s*(.*)$/i.exec(line);
+    const m = /^\s*(?:\*\*)?Congelada((?:\s+hasta(?:\s+el)?\s+\d{4}-\d\d-\d\d)?)(?:\*\*)?\s*:(?:\*\*)?\s*(.*)$/i.exec(line);
     if (!m) continue;
-    const motivo = m[1].trim();
-    const hasta = /\bhasta\s+(\d{4}-\d\d-\d\d)\b/i.exec(motivo);
+    const motivo = m[2].trim();
+    const hasta = /\bhasta(?:\s+el)?\s+(\d{4}-\d\d-\d\d)\b/i.exec(`${m[1]} ${motivo}`);
     out.set(cur, { motivo: motivo || 'sin motivo escrito', ...(hasta ? { hasta: hasta[1] } : {}) });
   }
   return out;
@@ -434,8 +437,10 @@ function readPlace(place, run, now = Date.now()) {
   // las historias con su épica y el texto de la descripción de las épicas: se cruzan al final, en cualquier orden
   const porEpica = [];
   let intro = null;
-  const add = (text, archivo) => {
-    if (archivo === EPICS_INTRO) { intro = text; return; }
+  // la de la carpeta misma, no la de una subcarpeta
+  const introRel = rel ? `${rel}/${EPICS_INTRO}` : EPICS_INTRO;
+  const add = (text, archivo, ruta) => {
+    if (ruta === introRel) { intro = text; return; }
     const s = parseStory(text, archivo);
     if (!s) return;
     if (s.unread) { sinLeer += 1; return; }
@@ -456,7 +461,7 @@ function readPlace(place, run, now = Date.now()) {
     // con -z git no pone comillas ni escapes a los nombres con tildes o ñ; la raíz del repo se pide como «.»
     const ls = run(place.repo, ['ls-tree', '-r', '-z', ref, '--', rel ? `${rel}/` : '.']);
     if (!ls.ok) return { problem: ls.timedOut ? 'git no contestó a tiempo' : `git ls-tree: ${ls.err}` };
-    const blobs = ls.out.split('\0').map((l) => /^\d+ blob ([0-9a-f]+)\t(.+)$/s.exec(l)).filter((m) => m && m[2].endsWith('.md')).map((m) => ({ sha: m[1], archivo: path.posix.basename(m[2]) }));
+    const blobs = ls.out.split('\0').map((l) => /^\d+ blob ([0-9a-f]+)\t(.+)$/s.exec(l)).filter((m) => m && m[2].endsWith('.md')).map((m) => ({ sha: m[1], archivo: path.posix.basename(m[2]), ruta: m[2] }));
     if (blobs.length) {
       const cat = run(place.repo, ['cat-file', '--batch'], { input: `${blobs.map((b) => b.sha).join('\n')}\n`, buffer: true });
       if (!cat.ok) return { problem: cat.timedOut ? 'git no contestó a tiempo' : `git cat-file: ${cat.err}` };
@@ -466,17 +471,21 @@ function readPlace(place, run, now = Date.now()) {
         const nl = buf.indexOf(10, i);
         if (nl < 0) break;
         const size = Number(buf.slice(i, nl).toString('utf8').split(' ')[2]);
-        add(buf.slice(nl + 1, nl + 1 + size).toString('utf8'), b.archivo);
+        add(buf.slice(nl + 1, nl + 1 + size).toString('utf8'), b.archivo, b.ruta);
         i = nl + 1 + size + 1;
       }
     }
   } else {
-    for (const f of workingMarkdown(place.dir)) { try { add(fs.readFileSync(f, 'utf8'), path.basename(f)); } catch { sinLeer += 1; } }
+    for (const f of workingMarkdown(place.dir)) { try { add(fs.readFileSync(f, 'utf8'), path.basename(f), path.relative(place.repo, f).split(path.sep).join('/')); } catch { sinLeer += 1; } }
   }
   // sin rama principal traída, lo leído es de la copia y no confirma nada en main: toda dependencia declarada queda pendiente
   for (const [story, deps] of declared) {
     const pendientes = ref ? deps.filter((d) => !RESOLVED.has(estados.get(String(d)))) : deps.slice();
     if (pendientes.length) story.pendientes = pendientes;
+  }
+  // sin descripción en la carpeta, la de `specs/` (sólo si hay historias con épica que cruzar)
+  if (intro == null && introRel !== SPECS_INTRO && porEpica.length) {
+    if (ref) { const c = run(place.repo, ['cat-file', '-p', `${ref}:${SPECS_INTRO}`]); if (c.ok) intro = String(c.out); } else { try { intro = fs.readFileSync(path.join(place.repo, SPECS_INTRO), 'utf8'); } catch { /* sin descripción */ } }
   }
   // una historia de una épica congelada lo trae en `congelada`: el freno del cierre de la coordinadora no la ofrece
   const congeladas = frozenEpics(intro);

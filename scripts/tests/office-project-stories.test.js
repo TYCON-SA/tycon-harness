@@ -1089,4 +1089,24 @@ test('ProjectStories_EpicaCongelada_SeMarcaEnSusHistorias @T-826', () => {
   // sin archivo de épicas, ninguna está congelada
   assert.strictEqual(PS.frozenEpics(null).size, 0);
   assert.strictEqual(PS.frozenEpics('## Épica 3\nCongelada\n').size, 0, 'sin los dos puntos no es la marca');
+  // la fecha escrita de otras formas: «hasta el …» en el motivo, y «Congelada hasta …:» antes de los dos puntos
+  const formas = PS.frozenEpics('## Épica 1\nCongelada: se retoma hasta el 2027-02-01\n## Épica 2\n**Congelada hasta 2027-03-01:** cierre de año\n## Épica 3\nCongelada hasta el 2027-04-01: otro\n');
+  assert.deepStrictEqual(formas.get('1'), { motivo: 'se retoma hasta el 2027-02-01', hasta: '2027-02-01' });
+  assert.deepStrictEqual(formas.get('2'), { motivo: 'cierre de año', hasta: '2027-03-01' });
+  assert.deepStrictEqual(formas.get('3'), { motivo: 'otro', hasta: '2027-04-01' });
+  // con las historias en una subcarpeta (como en un repo con BMAD), la descripción de specs/; la de una subcarpeta de
+  // las historias no cuenta
+  const bmad = repo(raiz, 'bmad', { remoto: 'https://github.com/acme/bmad.git', archivos: {
+    'specs/epics-intro.md': '## Épica 4\n\nCongelada: sin fecha\n',
+    'specs/implementation-artifacts/a.md': historia('4.1', 'ready-for-dev', { epic: '4' }),
+    'specs/implementation-artifacts/b.md': historia('5.1', 'ready-for-dev', { epic: '5' }),
+    'specs/implementation-artifacts/viejo/epics-intro.md': '## Épica 5\n\nCongelada: de una subcarpeta\n',
+  } });
+  for (const traida of [true, false]) {
+    if (!traida) spawnSync('git', ['-C', bmad, 'update-ref', '-d', 'refs/remotes/origin/main']);
+    const leido = PS.readPlace({ repo: bmad, dir: path.join(bmad, 'specs', 'implementation-artifacts') }, PS.gitRunner());
+    const porId = Object.fromEntries(leido.historias.map((h) => [h.id, h]));
+    assert.deepStrictEqual(porId['4.1'].congelada, { motivo: 'sin fecha' }, `${traida}: la de specs/`);
+    assert.strictEqual(porId['5.1'].congelada, undefined, `${traida}: la de una subcarpeta no cuenta`);
+  }
 });
