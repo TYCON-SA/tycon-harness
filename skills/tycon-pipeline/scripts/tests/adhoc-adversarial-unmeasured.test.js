@@ -277,6 +277,7 @@ test('T7 PaseEnVuelo_CambioQueNoVence_NoLoTira (T-947) — un comentario conserv
   const otra = JSON.parse(correr('freeze-adversarial', '--adhoc').stdout);
   assert.equal(otra.huella_del_carril, args.huella_del_carril, 'un comentario no cambia el pase en vuelo');
   assert.equal(JSON.parse(fs.readFileSync(ruta, 'utf8')).paseLanzado.at, lanzado.at, 'la hora del lanzamiento se conserva');
+  assert.deepStrictEqual(otra.repos, args.repos, 'y la base: juntar exige la misma');
   const j = juntarRepeticion(previo, repeticion(otra.huella_del_carril));
   assert.ok(!j.error, j.error);
   // anotar el pase sin hallazgos sobre lo lanzado: vale, porque lo de ahora sólo suma un comentario
@@ -284,6 +285,11 @@ test('T7 PaseEnVuelo_CambioQueNoVence_NoLoTira (T-947) — un comentario conserv
   fs.writeFileSync(resultado, JSON.stringify({ ...previo, lentes: LENTES_DEL_PASE.map((k) => medida(run, k)), lentes_sin_medir: [], medido: true }));
   const anotado = correr('mark-adversarial-result', '0', '--adhoc', '--result', resultado);
   assert.equal(anotado.status, 0, anotado.stdout + anotado.stderr);
+  // la constancia es la de lo que miraron los cazadores: la huella y el sello del lanzamiento, y sigue valiendo
+  const pase = JSON.parse(fs.readFileSync(ruta, 'utf8')).pase;
+  assert.equal(pase.huella, lanzado.huella);
+  assert.deepStrictEqual(pase.sello, lanzado.sello);
+  assert.ok(lanzado.sello, 'el lanzamiento guardó su sello');
   // un cambio de código sí lo tira: otra huella, otra hora, y anotar el pase viejo frena
   fs.writeFileSync(archivo, 'module.exports = 4; // el porqué del 3\n');
   const nueva = JSON.parse(correr('freeze-adversarial', '--adhoc').stdout);
@@ -293,4 +299,12 @@ test('T7 PaseEnVuelo_CambioQueNoVence_NoLoTira (T-947) — un comentario conserv
   // frena: las pruebas son de antes del lanzamiento nuevo, y lo lanzado ya no cubre lo de ahora
   assert.equal(tarde.status, 2, tarde.stdout + tarde.stderr);
   assert.match(tarde.stderr, /cambió después del pase|pase anterior/);
+  // con pruebas de después del lanzamiento nuevo, un resultado con la huella vieja tampoco se anota: lo lanzado ahora no
+  // es lo que miró ese pase
+  const run2 = carpetaDelPase(LENTES_DEL_PASE);
+  const viejo = path.join(run2, 'step-05b-adversarial.json');
+  fs.writeFileSync(viejo, JSON.stringify({ ...previo, lentes: LENTES_DEL_PASE.map((k) => medida(run2, k)), lentes_sin_medir: [], medido: true }));
+  const otraHuella = correr('mark-adversarial-result', '0', '--adhoc', '--result', viejo);
+  assert.equal(otraHuella.status, 2, otraHuella.stdout + otraHuella.stderr);
+  assert.match(otraHuella.stderr, /cambió después del pase/);
 });

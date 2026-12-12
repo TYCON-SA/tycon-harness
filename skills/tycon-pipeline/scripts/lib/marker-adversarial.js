@@ -92,7 +92,7 @@ const rutaDelLaboratorio = () => path.join(SCRIPTS_DIR, 'hunter-lab.js').replace
  * huella_del_carril }`. No congela ni sella: la huella de los archivos de código del carril hace las veces del sello, y
  * con ella se junta la repetición de una lente. Anota en el carril cuándo se lanzó y sobre qué (`paseLanzado`: la hora y
  * la constancia del carril, huella y sello): lo que un cazador dejó antes, de un pase sobre otro código, no cuenta.
- * Pedido otra vez sobre el mismo cambio (para repetir una lente) conserva la hora y devuelve la huella del lanzamiento:
+ * Pedido otra vez sobre el mismo cambio (para repetir una lente) conserva la hora y devuelve la huella y las bases del lanzamiento:
  * lo que midieron las demás sigue valiendo. «El mismo cambio» es el que la constancia del lanzamiento sigue cubriendo
  * (`constanciaVigente`): un comentario, una prueba o main juntado limpio no tiran el pase en vuelo (T-947).
  */
@@ -109,11 +109,14 @@ function argsDelPaseDelCarril(marker) {
   const { raizDe } = require('./adhoc-list.js');
   const raices = [...new Set([...(a.files || []), ...(a.allowedFiles || [])].map(raizDe).filter(Boolean))].sort();
   const enVuelo = paseEnVuelo(ab, a, huella);
+  // la base de cada repo también es la del lanzamiento: juntar exige la misma, y traer main y commitearlo la mueve
+  const mismosRepos = (r) => Array.isArray(r) && r.length === raices.length && raices.every((x) => r.some((y) => y && y.repo === x));
+  const repos = enVuelo && mismosRepos(enVuelo.repos) ? enVuelo.repos : raices.map((repo) => ({ repo, ...ft.baseDelPase(repo) }));
   if (!enVuelo) {
     const { sello } = ab.constanciaDelCarril(a);
-    io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), paseLanzado: { huella, ...(sello ? { sello } : {}), at: nowIso() } });
+    io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), paseLanzado: { huella, ...(sello ? { sello } : {}), repos, at: nowIso() } });
   }
-  process.stdout.write(JSON.stringify({ repos: raices.map((repo) => ({ repo, ...ft.baseDelPase(repo) })), laboratorio: rutaDelLaboratorio(), huella_del_carril: enVuelo ? enVuelo.huella : huella }, null, 2) + '\n');
+  process.stdout.write(JSON.stringify({ repos, laboratorio: rutaDelLaboratorio(), huella_del_carril: enVuelo ? enVuelo.huella : huella }, null, 2) + '\n');
 }
 
 /**
