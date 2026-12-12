@@ -971,6 +971,34 @@ test('T18f Coordinadora_TopeDeRetomas_RegistroRotoONoEscrito_LaDecideUnaPersona 
 
 // 🔴 Falla con: prender otra vez el modo autónomo ya prendido pone las vueltas en cero, sin firma: la sesión nunca llega a
 // detenerse y el tope de retomas no entra en juego.
+// 🔴 Falla con: la sesión retomada que reescribe su marcador (otra historia, otra ruta, otra corrida) y vuelve a contar
+// desde cero; un renglón roto de una persona que deja a todas las historias sin delegación; un marcador con una ruta
+// que no es texto que tira el freno.
+test('T18i Coordinadora_TopeDeRetomas_PorSesion_RenglonDeUnaPersona_RutaRara @T-955', (t) => {
+  let c = casaNueva(t);
+  dosRetomas(c);
+  // la misma sesión, con el marcador reescrito como si fuera otra corrida de otra historia
+  detenerEn(c, 3, { storyId: '9.99-b', storyPath: 'otra/historia.md', startedAt: new Date(Date.parse(AT_A) + 3600000).toISOString() });
+  assert.match(delegaRetoma(c).motivo || '', /ya retomó 2 veces/, 'el freno cuenta por la sesión');
+  const r = retomarPor(c);
+  assert.notStrictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.strictEqual(leerMarcador(c).needs_human, true, 'sigue detenida');
+  // un renglón roto de una retoma por una persona no cuenta: no frena la delegación de nadie
+  c = casaNueva(t);
+  fs.writeFileSync(path.join(c.estado, 'gates.log'), '{"name":"autonomy-resume","status":"ok","via":"terminal","by":"terminal","cort\n');
+  assert.deepStrictEqual(ad.retomasDelegadas(c.estado, '9.99'), { n: 0 });
+  // sin poder leer la vía, sí cuenta como ilegible
+  fs.writeFileSync(path.join(c.estado, 'gates.log'), '{"name":"autonomy-resume","status":"ok","cort\n');
+  assert.ok(ad.retomasDelegadas(c.estado, '9.99').ilegible);
+  // una ruta que no es texto no tira: sin historia legible, la decide una persona
+  c = casaNueva(t);
+  assert.doesNotThrow(() => ad.identidadDeLaCorrida({ storyId: '9.99', storyPath: 77, repoPath: c.repo }, S));
+  assert.strictEqual(ad.identidadDeLaCorrida({ storyId: '9.99', storyPath: 77, repoPath: c.repo }, S).historia, null);
+  detenerEn(c, 1, { storyPath: 77 });
+  const d = delegaRetoma(c);
+  assert.match(d.motivo || '', /no sé la historia/, JSON.stringify(d));
+});
+
 test('T18h SetAutonomousTrue_YaPrendido_NoTocaLasVueltas @T-955', (t) => {
   const c = casaNueva(t);
   const m = escribirMarcador(c, { autonomous: true, iter: 5, noProgressStreak: 2 });

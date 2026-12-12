@@ -293,7 +293,7 @@ function topeDeRetomas({ estado, historia, id }) {
   if (id && id.historia) historia = id.historia;
   const r = ad.retomasDelegadas(estado, id || historia);
   if (r.ilegible) return `no pude contar las retomas de la historia ${historia} (${r.ilegible}): la decide una persona`;
-  if (r.n >= ad.TOPE_RETOMAS_DELEGADAS) return `la coordinadora ya retomó ${r.n} veces la historia ${historia} (el tope es ${ad.TOPE_RETOMAS_DELEGADAS}): la decide una persona`;
+  if (r.n >= ad.TOPE_RETOMAS_DELEGADAS) return `la coordinadora ya retomó ${r.n} veces la historia ${historia} o esta sesión (se cuentan también los números anteriores de la historia; el tope es ${ad.TOPE_RETOMAS_DELEGADAS}): la decide una persona`;
   return null;
 }
 

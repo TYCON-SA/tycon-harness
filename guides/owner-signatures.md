@@ -137,8 +137,10 @@ Cuatro firmas dejaron de ser del dueño: **eximir un comando de la comparación 
 perdida una ejecución** (`lost-run` y su forma `lost-run:particion`), **liberar el freno que sigue a una mirada fallida**
 (`write-after-release`) y **volver al modo autónomo** (`autonomy-resume`). Las firma la coordinadora designada aunque
 el perfil no las nombre en `approvals.delegated_signing`. Sin coordinadora, las firma la persona que trabaja, con su
-click o su terminal. Volver al modo autónomo la coordinadora lo hace hasta 2 veces por historia: la tercera espera a
-una persona, para que el tope de vueltas siga frenando. Lo que deja de firmar el dueño no vuelve a él.
+click o su terminal. Volver al modo autónomo la coordinadora lo hace hasta 2 veces por historia, y también por sesión
+(aunque la sesión cambie de historia): la tercera espera a una persona, para que el tope de vueltas siga frenando.
+Una sesión nueva que abre la misma historia con otro número y otra ruta arranca su cuenta de cero, pero también su
+corrida, con los controles y el pase. Lo que deja de firmar el dueño no vuelve a él.
 
 Siguen las otras llaves de la delegación: la máquina en `approvals.delegated_machines`, la coordinadora confirmada, y
 pedidas por ella para otra sesión, nunca para sí. Ninguna sale sola como trámite. Para que una vuelva a ser sólo del

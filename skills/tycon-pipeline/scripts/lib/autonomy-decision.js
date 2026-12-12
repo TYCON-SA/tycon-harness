@@ -203,6 +203,10 @@ function claveDelRepo(repo) {
  */
 function identidadDeLaCorrida(marker, sesion) {
   const m = marker || {};
+  // una ruta o un repo que no son texto no se leen: sin historia, la retoma la decide una persona
+  if ((m.storyPath != null && typeof m.storyPath !== 'string') || (m.repoPath != null && typeof m.repoPath !== 'string')) {
+    return { historia: null, sesion: sesion || null, corrida: null, repo: null, ruta: null };
+  }
   const historia = m.storyId != null && m.storyId !== '' ? String(m.storyId) : m.storyPath ? String(m.storyPath) : null;
   let ruta = null;
   if (m.storyPath) {
@@ -217,10 +221,11 @@ function identidadDeLaCorrida(marker, sesion) {
 /**
  * Las retomas por delegación de una ejecución anotadas en gates.log de `estado` (renglones `autonomy-resume` en ok con
  * vía delegación): `{ n }`, o `{ ilegible }` si el registro existe y no se pudo leer. `id` es `identidadDeLaCorrida`
- * (o el nombre de la historia, solo). Cuenta un renglón de la misma corrida, o de la misma historia en el mismo repo: con
- * su nombre (comparado como texto, siguiendo las renumeraciones de `marker-renumber`) o con la misma ruta del archivo.
- * Un renglón sin repo cuenta para cualquiera. Un renglón de retoma roto cuenta como ilegible, salvo que se lea entera su
- * historia y sea otra.
+ * (o el nombre de la historia, solo). Cuenta un renglón de la misma sesión detenida (aunque reescriba su marcador con
+ * otra historia u otra corrida), o de la misma historia en el mismo repo: con su nombre (comparado como texto,
+ * siguiendo las renumeraciones de `marker-renumber`) o con la misma ruta del archivo. Un renglón sin repo cuenta para
+ * cualquiera. Un renglón de retoma roto cuenta como ilegible, salvo que se lea su vía y no sea la delegación, o se lea
+ * entera su historia y sea otra.
  */
 function retomasDelegadas(estado, id) {
   const yo = typeof id === 'object' && id ? id : { historia: id == null ? null : String(id) };
@@ -253,15 +258,17 @@ function retomasDelegadas(estado, id) {
     if (!l.includes('"autonomy-resume"')) continue;
     let r;
     try { r = JSON.parse(l); } catch (_) {
+      const v = /"via"\s*:\s*"([^"\\]*)"\s*[,}]/.exec(l);
+      if (v && v[1] !== 'delegacion') continue;
       const h = /"historia"\s*:\s*"([^"\\]*)"\s*[,}]/.exec(l);
       if (h && !nombres.has(h[1])) continue;
       return { ilegible: 'un renglón de retoma de gates.log está roto' };
     }
     if (!r || r.name !== 'autonomy-resume' || r.status !== 'ok' || r.via !== 'delegacion') continue;
-    const mismaCorrida = Boolean(yo.sesion && yo.corrida && r.detenida === yo.sesion && r.corrida === yo.corrida);
+    const mismaSesion = Boolean(yo.sesion && r.detenida === yo.sesion);
     const enElRepo = mismoRepo(r.repoComun || null);
     const mismaHistoria = enElRepo && ((r.historia != null && nombres.has(String(r.historia))) || Boolean(yo.ruta && r.ruta && r.ruta === yo.ruta));
-    if (mismaCorrida || mismaHistoria) n += 1;
+    if (mismaSesion || mismaHistoria) n += 1;
   }
   return { n };
 }
