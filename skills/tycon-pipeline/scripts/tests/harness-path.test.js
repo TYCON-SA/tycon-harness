@@ -13,8 +13,7 @@
  *   · sin ninguno: un COMANDO frena nombrando las dos cosas que buscó; un HOOK lo dice y sigue (fail-open,
  *     como `hook-io.js` y `.githooks/pre-commit`: la CI nocturna no exporta la variable ni tiene el
  *     enlace, y una máquina antes del primer instalador tampoco);
- *   · el modo «sólo el enlace» ignora la variable (para `guides-heal.js`: bajo el banco la variable
- *     apunta al repo REAL y un merge desde un caso sería un efecto colateral).
+ *   · el modo «sólo el enlace» ignora la variable (bajo el banco la variable apunta al repo REAL).
  *
  * 🔴 Sin `lib/harness-path.js` todo falla; un último recurso a mano caería a `~/SourceCode`.
  * 🔴 Nada acá toca el HOME real: cada caso arma su HOME en el temporal.
@@ -110,7 +109,7 @@ test('T5 — una variable que apunta a algo que NO es un clon no vale en silenci
   assert.match(solo.aviso, /no es un clon|no existe/);
 });
 
-test('T5 — el modo «sólo enlace» ignora la variable (guides-heal)', () => {
+test('T5 — el modo «sólo enlace» ignora la variable', () => {
   const home = casa(); const c = clon(); const otro = clon();
   enlaceEn(home, c);
   assert.equal(lib().soloEnlace({ env: { TYCON_GUIDES_DIR: otro }, home }).dir, c);

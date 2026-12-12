@@ -114,7 +114,7 @@ function cmdSetAutonomous(valRaw) {
   }
   // una ejecución que el control de cierre detuvo espera la decisión del dueño: prenderla sola no es una salida
   if (on && marker.needs_human === true) {
-    console.error('marker.js set-autonomous: Esta ejecución se detuvo y espera la decisión de una persona. La decide la persona: mostrale esto y corré vos solo marker.js resume-autonomy; ella elige en el cuadro que abre. No se cambió nada.');
+    console.error('marker.js set-autonomous: Esta ejecución se detuvo y espera la decisión de una persona. La decide la persona, o la coordinadora para esta sesión: mostrale esto y corré vos solo marker.js resume-autonomy; ella elige en el cuadro que abre. No se cambió nada.');
     process.exit(1);
   }
   // apagarlo saca el lazo que no deja cerrar el turno con un control en rojo: lo firma una persona, o la coordinadora por

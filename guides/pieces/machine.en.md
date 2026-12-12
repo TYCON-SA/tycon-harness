@@ -328,20 +328,6 @@ _(claude-md-blocks/budget.json + scripts/ci/check-claude-md-blocks.js)_
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptshooksharness-bootstrap-healsh)
 
-## tycon-pipeline/scripts/lib/guides-heal.js
-
-_(tycon-pipeline/scripts/lib/guides-heal.js (in agent-skills) + scripts/hooks/branch-guard-notice.js)_
-
-**What it is:** It is the healer that brings a stuck harness clone up to date.
-
-**Why it exists:** The startup pull refuses to advance if a locally modified file also changed in origin, and the old installer keeps running without warning. The fix cannot travel through the broken path. It cleans only the conflicting files and never does `reset --hard`.
-
-**Who uses it:** `on-prompt.js` (in agent-skills), once per session; `branch-guard-notice.js` warns. It is turned off with `TYCON_GUIDES_HEAL=0`.
-
-**Where it is tested:** `controls-bench/cases/hooks/37-guides-heal.json`
-
-**Detail:** [see](../maintaining/pieces-in-detail.md#tycon-pipelinescriptslibguides-healjs)
-
 ## mods/harness-mods/
 
 _(mods/harness-mods/ + scripts/setup/harness/plugin-dirs.js)_

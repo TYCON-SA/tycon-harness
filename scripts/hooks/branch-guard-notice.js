@@ -29,7 +29,7 @@
 // sobre lo nuevo git guarda lo local en el stash pero deja el archivo con marcadores de
 // conflicto (`UU`) — y desde ahí ningún pull entra ("unmerged files"), con behind = 0. El
 // consejo `git stash` en ese estado git lo rechaza. Acá se detecta y se da el consejo que sí
-// funciona. Repararlo es tarea de lib/guides-heal.js del pipeline (al primer prompt); avisar
+// funciona. Repararlo es tarea de la puesta al día del arnés; avisar
 //
 // COMPORTAMIENTO: en cada arranque de sesión, por cada repo: rama actual; si está en main,
 // conflicto abierto por autostash, y cuántos commits está atrás de origin/main (si lo tiene).
@@ -145,7 +145,7 @@ function sh(s) {
   return /^[\w./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
-/** ¿El stash de arriba es un autostash (del arranque, o de guides-heal)? `null` si no se pudo mirar el stash. */
+/** ¿El stash de arriba es un autostash (del arranque, o el que dejaba el reparador viejo del clon)? `null` si no se pudo mirar el stash. */
 function topStashIsAutostash(dir) {
   try { return /autostash|tycon-guides-heal/i.test(lines(git(dir, ['stash', 'list']))[0] || ''); } catch { return null; }
 }
@@ -644,8 +644,7 @@ try {
     }
     out.push(
       'El arranque intenta actualizarlas y no puede — sin error, porque el error se descarta a propósito.',
-      'Esta sesión corre con guías, instalador y controles VIEJOS. Se repara sola al primer prompt',
-      '(guides-heal del pipeline). Si este aviso vuelve en la próxima sesión, a mano:',
+      'Esta sesión corre con guías, instalador y controles VIEJOS. A mano:',
     );
     // una fuente que se reescribe no se arregla con un merge (su rama no desciende de la anterior): la mueve `update`
     for (const s of stale) {

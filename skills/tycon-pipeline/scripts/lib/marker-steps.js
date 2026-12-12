@@ -57,14 +57,17 @@ function cmdSnapshotIter(nRaw, flags) {
   } else {
     try {
       const ft = require('./late-snapshot.js');
-      let lineas = [];
-      try {
-        lineas = fs.readFileSync(path.join(STATE_DIR, 'advisor-runs', `${estado.SID}.jsonl`), 'utf8').split('\n');
-      } catch (_e) { lineas = []; }
-      g = ft.codigoDespuesDelUltimoRevisor({
-        ledgerLineas: lineas, marker, repoRoot: marker.repoPath || null, iter: n,
-      });
-      if (!g.medible) { motivoSinMedir = g.motivo; g = null; }
+      // el registro de la ejecución entera: con la vuelta partida entre dos sesiones (`adopt-session`, una sesión
+      // relanzada), `step5-start` y los primeros revisores están en el de la sesión vieja; lo mismo que cuenta check-count
+      const ej = require('./advisor-round.js').lineasDeLaEjecucion({ marker, sid: estado.SID, dir: path.join(STATE_DIR, 'advisor-runs') });
+      if (ej.problemas.length) {
+        motivoSinMedir = ej.problemas.join('; ');
+      } else {
+        g = ft.codigoDespuesDelUltimoRevisor({
+          ledgerLineas: ej.lineas.map((d) => JSON.stringify(d)), marker, repoRoot: marker.repoPath || null, iter: n,
+        });
+        if (!g.medible) { motivoSinMedir = g.motivo; g = null; }
+      }
     } catch (e) {
       motivoSinMedir = `la guarda de foto tardía no pudo correr: ${e && e.message}`;
       g = null;
@@ -892,8 +895,8 @@ function cmdUpdatePipelineStatus(storyPath, which, newStatus) {
  * `resume-autonomy [--ask-again] [--terminal --for-session <sesión>]`: la decisión de seguir en autónomo, que toma la
  * sesión detenida (lib/autonomy-decision.js). Sin detención abierta, con el botón de pánico puesto o con un «No» del dueño
  * ya dado (y sin `--ask-again`) sale 1 sin pedir nada. Con un permiso de la terminal vigente y de esta detención, lo
- * consume. Si no, pide la firma `autonomy-resume`, que aprueba sólo el click del dueño (en esta pestaña o en la de la
- * coordinadora) o su terminal. Con `--terminal --for-session`, deja el permiso para esa sesión y no toca su marcador.
+ * consume. Si no, pide la firma `autonomy-resume`, que aprueba el click de una persona (en esta pestaña o en la de la
+ * coordinadora), su terminal, o la coordinadora designada para esta sesión (`--for-session`, delegada por defecto). Con `--terminal --for-session`, deja el permiso para esa sesión y no toca su marcador.
  * Con la decisión, relee el marcador, comprueba que la detención es la misma y vuelve a prender el modo con las vueltas
  * en cero; la detención resuelta queda en `escalationsResolved` y en gates.log.
  */
@@ -936,8 +939,9 @@ function cmdResumeAutonomy(argv) {
     writeMarker(fresco);
     syncSessionState(estado.SID);
     appendLog('gates.log', { name: 'autonomy-resume', status: 'ok', via, by, huella: d.huella, reason: ahora.reason, detenidaEn: ahora.at });
-    process.stdout.write(estado.SID === PROPIA ? `Una persona decidió seguir (por ${via}, ${ad.horaCorta(at)}): corré los controles de nuevo antes de cerrar el turno.\n`
-      : `Una persona decidió seguir (por ${via}, ${ad.horaCorta(at)}): la sesión ${estado.SID} volvió al modo autónomo. Avisale que siga: corre los controles de nuevo antes de cerrar el turno.\n`);
+    const quien = via === 'delegacion' ? 'La coordinadora decidió seguir' : 'Una persona decidió seguir';
+    process.stdout.write(estado.SID === PROPIA ? `${quien} (por ${via}, ${ad.horaCorta(at)}): corré los controles de nuevo antes de cerrar el turno.\n`
+      : `${quien} (por ${via}, ${ad.horaCorta(at)}): la sesión ${estado.SID} volvió al modo autónomo. Avisale que siga: corre los controles de nuevo antes de cerrar el turno.\n`);
     process.exit(0);
   };
   // pedida por la coordinadora para la sesión detenida: el permiso de la terminal es de esa sesión, que lo consume ella
@@ -955,15 +959,26 @@ function cmdResumeAutonomy(argv) {
       if (r) no(1, `Una persona dijo que no a esta detención (${ad.horaCorta(r.at)}): la sesión queda detenida hasta que la persona entre. Si entró y pide seguir: marker.js resume-autonomy --ask-again`);
     }
   }
+  // el «No» de una persona lo levanta sólo otra persona: la coordinadora no retoma una detención que una persona dejó
+  // detenida (T-949). Se mira antes de gastar el pedido, y --ask-again no lo salta: ése es de la persona en la sesión
+  const antes = paraOtra ? (via) => {
+    if (via !== 'delegacion') return null;
+    const no = ad.rechazoDe({ casa: os.homedir(), sesion: estado.SID, detencion: d });
+    if (no && no.ilegible) return { codigo: 1, motivo: `no pude leer si una persona ya dijo que no (${no.ilegible}): la coordinadora no la retoma` };
+    if (no) return { codigo: 1, motivo: `una persona dijo que no a esta detención (${ad.horaCorta(no.at)}): la coordinadora no la retoma; la decide una persona con su click` };
+    return null;
+  } : undefined;
   const r = ow.exigir({ firma: 'autonomy-resume', argv: process.argv.slice(1),
     resumen: `que la ejecución ${marker.storyId ? `de la historia ${marker.storyId} ` : ''}(sesión ${estado.SID}) vuelva al modo autónomo, con las vueltas en cero`,
-    propia: PROPIA, anotar: (renglon) => appendLog('gates.log', renglon) });
+    propia: PROPIA, antes, anotar: (renglon) => appendLog('gates.log', renglon) });
   if (r.codigo !== 0) {
     console.error(`🔒 marker.js resume-autonomy: la persona no decidió seguir — ${r.motivo}`);
-    console.error('   Lo decide sólo su click, en esta pestaña o en la de la coordinadora: mostrale el cuadro que da el freno.');
+    console.error('   Lo decide el click de una persona, en esta pestaña o en la de la coordinadora, o la coordinadora: mostrale el cuadro que da el freno.');
     process.exit(r.codigo === 2 ? 2 : 1);
   }
-  if (!['click', 'terminal'].includes(r.via)) no(1, `esto lo decide sólo el click de una persona o su terminal, y volvió por ${r.via}; no toqué nada.`);
+  // la delegación vale sólo pedida por la coordinadora para otra sesión: la sesión detenida no se retoma sola, y la
+  // firma de trámite (que vuelve con via delegacion y automatica) nunca: lo decide una persona o la coordinadora
+  if (!['click', 'terminal'].includes(r.via) && !(r.via === 'delegacion' && paraOtra && !r.automatica)) no(1, `esto lo decide el click de una persona, su terminal o la coordinadora para otra sesión, y volvió por ${r.via}; no toqué nada.`);
   if (terminal) {
     // la terminal deja el permiso para la sesión detenida: su marcador es de sólo lectura desde acá, y lo consume ella
     const permiso = { huella: d.huella, via: 'terminal', by: process.env.USER || process.env.LOGNAME || process.env.USERNAME || 'terminal', at: nowIso() };

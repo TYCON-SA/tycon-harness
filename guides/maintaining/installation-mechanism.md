@@ -223,8 +223,7 @@ otro programa (lo corriente en Windows).
 
 **La guarda: nadie queda sin skills.** Una versión cuyo árbol no trae `skills/tycon-pipeline` no se aplica a la fuente
 de la que esa máquina saca las skills —el clon re-apuntado, o el único árbol—: se avisa y la máquina sigue con lo que
-tiene. Vale en los tres actualizadores: `harness.js update`, el respaldo en shell del arranque y la sanadora del
-pipeline (`guides-heal.js`). En la máquina de dos clones sin re-apuntar el arnés sí sigue a `main` aunque `main` vuelva
+tiene. Vale en los dos actualizadores: `harness.js update` y el respaldo en shell del arranque. En la máquina de dos clones sin re-apuntar el arnés sí sigue a `main` aunque `main` vuelva
 a un árbol de antes de la unión: ahí las skills salen del otro clon.
 
 ### Cómo se vuelve
@@ -294,9 +293,9 @@ Nadie hace nada. La línea de arranque vieja hace el `git pull` y llama al aplic
 y el agent-skills que ya están, copia el arranque fijo y **reemplaza la línea vieja por la nueva una sola vez** (con copia de
 seguridad de `settings.json`) — sólo si el `node` de la sesión alcanza el piso; si no, la vieja queda y avisa. Las formas
 conocidas de la línea viven en `scripts/tests/fixtures/startup-lines.json`; una forma que no reconoce no se toca (se avisa con
-la línea entera y el texto de la nueva). Desde la sesión siguiente arranca `bootstrap.js`. Los tres reparadores de antes se
-hacen a un lado cuando hay estado (`guides-heal.js` registra `delegated`; `harness-bootstrap-heal.sh` considera sana la línea
-nueva); se retiran cuando la copia fija, la salud y la retención lleven un nocturno verde.
+la línea entera y el texto de la nueva). Desde la sesión siguiente arranca `bootstrap.js`. Los reparadores de antes se
+hacen a un lado cuando hay estado (`harness-bootstrap-heal.sh` considera sana la línea nueva) y se retiran: la sanadora del
+clon del pipeline ya se borró (T-666), con todas las máquinas en este mecanismo.
 
 ## Lo que la instalación cambia, declarado
 
@@ -392,7 +391,8 @@ fuera del clon y lo que corre solo de fondo sin ser de una integración. Lo de u
   destructivos (`safety-guard-pre.sh`) está en los dos perfiles y se apaga sólo con su variable en `0`;
   los dos que nacen prendidos y son de `full` (`test-scope-guard-pre.sh`,
   `telegram-zombie-sweep.sh`) entran sólo con su variable en `1`; no
-  escribe los dos ajustes (tampoco `shared.js`), no instala los hooks de git y no lanza las tareas de fondo de `full`. Con
+  escribe los dos ajustes (tampoco `shared.js`, salvo en Windows la variable de seguridad
+  `env.NoDefaultCurrentDirectoryInExePath`, que va en los dos perfiles), no instala los hooks de git y no lanza las tareas de fondo de `full`. Con
   la configuración rota, lo del perfil queda como está, y se dice; la excepción son los dos frenos de comandos, que se
   registran igual (una máquina nueva no queda sin frenos por un archivo mal escrito). Su plan y su
   reporte hablan según el perfil.
@@ -583,7 +583,7 @@ como archivos** (`kind: release`). La usan las máquinas nuevas que instalan con
   permiso, 404, el tope con su hora), `rollback` (el cambio al revés, sin bajar nada; sin `previous/` manda a `install --version`),
   `doctor` (cada archivo contra su manifiesto `.tycon-release.json`; sin git; red sólo con `--fetch`), `uninstall` (quita
   además las carpetas de versiones y los enlaces; deja el permiso y la caché de terceros, y lo dice).
-- **Los avisos** que miran el repo (`dependencias`, `tablero`, `producción`, `guides-heal`, `branch-guard`) no corren git
+- **Los avisos** que miran el repo (`dependencias`, `tablero`, `producción`, `branch-guard`) no corren git
   sobre `~/.tycon`: leen el clon que la máquina declara mantener (`config set paths.maintained`) o callan.
 - **El repo interno** no puede traer lo que rompería la verificación: `scripts/ci/check-publishable-tree.js` (pre-commit y
   validación de cada rama) frena `export-ignore`/`export-subst`, enlaces y submódulos en rutas publicadas.

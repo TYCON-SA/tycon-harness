@@ -104,7 +104,7 @@ la fila aplica.
 | Apareció «el arnés corre desde X, no desde la ruta canónica» al arrancar · un dev tiene el arnés o los proyectos en otra carpeta y pregunta si eso rompe algo | `node ~/.claude/tycon-harness/scripts/lib/canonical-path.js` (callado si el arnés está donde debe; si no, dice dónde corre) + `INSTALL.md` (el arnés y los proyectos pueden vivir en cualquier carpeta) |
 | La matriz da un criterio por corrido con evidencia de otra story · evidencia huérfana | `skills/tycon-pipeline/scripts/pipeline.js evidence-key --story <ruta>` |
 | Una auditoría del arnés dice «0 repos» · un revisor dice «no encontré hermanos» · querés saber dónde cree el arnés que están tus repos, o decírselo | `node ~/.claude/tycon-harness/scripts/lib/repos-root.js` (imprime la raíz y de dónde salió) · `TYCON_REPOS_ROOT` es la única variable, para auditorías y revisores |
-| Apareció "ARNÉS ATRASADO" al arrancar, o "tu copia del arnés estaba N commits atrás" al primer prompt · un dev choca contra un freno cuyo habilitador "no está registrado" · un control nuevo no llega a una máquina aunque el clon "se actualiza solo" | `skills/tycon-pipeline/scripts/lib/guides-heal.js` |
+| Apareció "ARNÉS ATRASADO" al arrancar · un dev choca contra un freno cuyo habilitador "no está registrado" · un control nuevo no llega a una máquina aunque el clon "se actualiza solo" | `scripts/hooks/branch-guard-notice.js` (cabecera) · el comando `/tycon-harness` dice la versión y si hay una nueva |
 | Mantener el arnés: publicar, el banco de controles, el catálogo de reglas, la auditoría, el costo del pipeline, el lado Codex, los procesos de la noche | `guides/maintaining/maintaining-the-harness.md` |
 
 
