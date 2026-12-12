@@ -358,7 +358,7 @@ test('T15 ShellFormsAroundGit_ReadLikeMain — & suelto, checkout de una sustitu
 // 🔴 Falla con: un veredicto distinto del de main en un comando que no está en la lista de cambios buscados (un falso
 // freno nuevo, como `git checkout $(git rev-parse HEAD)` o `git apply <de la lista> & wait`), o uno buscado que no cambió.
 test('T16 GitVerdicts_OnlyTheWantedOnesChangeFromMain — sólo cambian los veredictos buscados', () => {
-  const { root, own, other, otherPatch, listedPatch, gate } = setup();
+  const { root, other, otherPatch, listedPatch, gate } = setup();
   const body = (f) => fs.readFileSync(f, 'utf8');
   const mail = (sep, subject, patch) => `${sep}\nFrom: Lab <lab@example.invalid>\nDate: Mon, 17 Sep 2001 00:00:00 +0000\nSubject: [PATCH] ${subject}\n\n@@ -1,99 +1,99 @@\n---\n${body(patch)}`;
   const mboxHash = path.join(root, 'hash.mbox');
