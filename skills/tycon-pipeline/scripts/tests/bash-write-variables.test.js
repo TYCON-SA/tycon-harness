@@ -466,6 +466,8 @@ test('T34 GuionPorEntradaQueEscribeSusArgumentos_Frena', () => {
       `python3 - specs/story-x.md <<< "import sys; open(sys.argv[1],'w').write('x')"`,
       `/usr/bin/env python3 - specs/story-x.md <<'EOF'\n${escribePy}\nEOF`,
       `python3 - specs/story-x.md <<'EOF'\nimport os, sys\nopen('/tmp/t', 'w').write('x')\nos.replace('/tmp/t', sys.argv[1])\nEOF`,
+      // el `cd` y la variable separados con `;`, y la ruta del argumento abierta para escribir: escribe la historia
+      `cd ${repo}; S=specs/story-x.md; python3 - "$S" <<'EOF'\n${escribePy}\nEOF`,
     ]) assert.equal(freno(c), HISTORIA, c);
     for (const c of [
       `f=specs/story-x.md; python3 - "$f" <<'EOF'\n${leePy}\nEOF`,

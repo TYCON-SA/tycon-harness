@@ -268,8 +268,12 @@ function lineasDeLaEjecucion({ marker, sid, dir, leer = (f) => require('fs').rea
   // varias: sólo lo que tiene hora y es de esta ejecución, en el orden de su hora (a igual hora, el de su registro). De
   // las otras sesiones, además, lo que no nombra otra historia: una sesión vieja que siguió con otra historia después de
   // dejar ésta no le suma su vuelta (un verde falso) ni la corta con su `run-start` (un rojo falso)
+  // Un sello de otra sesión sin historia (`auto-snapshot` o `manual-iter` de antes de que llevaran la suya) no se sabe de
+  // qué historia es: queda afuera, porque el de otra historia daría la vuelta de ésta por fotografiada. Un `step5-start`
+  // sin historia sí entra: su historia puede no haberse podido leer, y sin él la vuelta partida no se cuenta
   const story = marker && marker.storyId != null ? String(marker.storyId) : null;
-  const deOtraHistoria = (d) => story !== null && d.story != null && String(d.story) !== story;
+  const SELLOS = new Set(['auto-snapshot', 'manual-iter']);
+  const deOtraHistoria = (d) => story !== null && (d.story != null ? String(d.story) !== story : SELLOS.has(d.event));
   const lineas = [];
   porSesion.forEach((parsed, k) => parsed.forEach((d, i) => {
     const t = Date.parse(d.ts);

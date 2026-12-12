@@ -2058,8 +2058,10 @@ test('T7 OwnerWait_UnaVezCadaDosMinutosYEntreProcesos @story-8.219 @ac-7: owner-
     // una lectura fallida no despierta a la coordinadora (owner-wait terminaría): se reintenta, y a la tercera se dice
     assert.deepStrictEqual(vuelta(600), [], 'la primera falla no termina la espera');
     assert.deepStrictEqual(vuelta(720), [], 'la segunda tampoco');
-    // «ya no espera» no despertó a la coordinadora: quedó guardado y sale delante de la novedad siguiente
-    assert.deepStrictEqual(vuelta(840), ['«Ana» ya no espera a la persona', 'no pude mirar lo de Tu firma (3 veces seguidas): «la oficina salió con 1»']);
+    // a la tercera se dice, sin despertar (despertar termina owner-wait): queda guardado detrás de «ya no espera», que
+    // tampoco despertó, y los dos salen delante de la novedad siguiente
+    assert.deepStrictEqual(vuelta(840), ['no pude mirar lo de Tu firma (3 veces seguidas): «la oficina salió con 1»']);
+    assert.deepStrictEqual(C.readAnnounced(t.home).guardadas, ['«Ana» ya no espera a la persona', 'no pude mirar lo de Tu firma (3 veces seguidas): «la oficina salió con 1»']);
     assert.deepStrictEqual(vuelta(960), [], 'el mismo motivo, una vez');
     assert.ok(owner().esperas['s-b'], 'la lectura fallida no retira');
     // una lectura buena vuelve a contar desde cero
@@ -2080,6 +2082,47 @@ test('T7 OwnerWait_UnaVezCadaDosMinutosYEntreProcesos @story-8.219 @ac-7: owner-
     assert.ok(final.waits['s-perm'], 'las trabadas siguen en waits');
     assert.deepStrictEqual(final.retired, {});
   } finally { OA.coordinadoraConfirmada = confirmada; }
+});
+
+// 🔴 Falla con: que la oficina lenta (más de 30 s, tres veces seguidas) despierte a la coordinadora: despertar termina
+//    owner-wait, y la coordinadora quedaba sin vigía hasta relanzarlo a mano (T-934). Sigue vigilando, el aviso de cada
+//    turno de la coordinadora dice que no pudo mirar mientras dure, y una lectura buena lo apaga.
+test('T-934 OwnerWait_OficinaLentaTresVeces_SigueVigilandoYLoDiceElTurno @T-934', () => {
+  const { t, restore } = ownerWaitLab();
+  const pid = path.join(C.coordinationDir(t.home), 'owner-wait.pid');
+  try {
+    let lectura = { error: 'la oficina tardó más de 30 s' };
+    const vuelta = (seg) => C.ownerWaitOnce({ ...t.opts, sessionId: 's-coord', now: NOW + seg * 1000, ownerWaits: () => lectura, signatureDestinos: () => [] });
+    const turno = (seg) => C.capNotice({ ...t.opts, now: NOW + seg * 1000, env: { CLAUDE_CODE_SESSION_ID: 's-coord' } });
+    fs.mkdirSync(path.dirname(pid), { recursive: true });
+    fs.writeFileSync(pid, String(process.pid));
+    for (const seg of [0, 120, 240, 360, 480]) {
+      const r = vuelta(seg);
+      assert.strictEqual(r.wake, false, `la falla de los ${seg} s no despierta: ${r.lines.join(' | ')}`);
+      assert.strictEqual(r.stop, false);
+    }
+    assert.match(JSON.stringify(turno(500)), /owner-wait sigue vigilando, pero no pudo mirar lo de Tu firma \(5 veces seguidas: «la oficina tardó más de 30 s»\)/);
+    // lo guardado sale delante de la próxima novedad que despierta (una sesión con un permiso abierto)
+    session(t, 's-perm', 'Perm', { ...perm, cwd: path.join(t.root, 'no-existe') });
+    const despierta = vuelta(540);
+    assert.strictEqual(despierta.wake, true);
+    assert.strictEqual(despierta.lines[0], 'no pude mirar lo de Tu firma (3 veces seguidas): «la oficina tardó más de 30 s»');
+    // y con la oficina de vuelta, lo guardado de que no se pudo mirar se descarta (otro motivo: cada uno se dice una vez)
+    lectura = { error: 'la oficina salió con 1' };
+    for (const seg of [660, 780, 900]) vuelta(seg);
+    assert.ok(C.readAnnounced(t.home).guardadas.some((l) => /no pude mirar/.test(l)));
+    lectura = { esperas: [], problemas: [] };
+    vuelta(1020);
+    assert.ok(!C.readAnnounced(t.home).guardadas.some((l) => /no pude mirar/.test(l)), 'la lectura buena descarta lo guardado');
+    assert.doesNotMatch(JSON.stringify(turno(1040)), /no pudo mirar lo de Tu firma/, 'una lectura buena lo apaga');
+    // sin owner-wait vivo, el turno pide lanzarlo y no habla de lo que no pudo mirar
+    lectura = { error: 'la oficina salió con 1' };
+    for (const seg of [1140, 1260, 1380]) vuelta(seg);
+    fs.rmSync(pid);
+    const sinVigia = JSON.stringify(turno(1400));
+    assert.match(sinVigia, /owner-wait no está corriendo/);
+    assert.doesNotMatch(sinVigia, /no pudo mirar lo de Tu firma/);
+  } finally { restore(); }
 });
 
 // 🔴 Falla con (T-823): una espera ya anunciada que pasaba un rato a la lista de firmas o a un permiso (el que la persona
