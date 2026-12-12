@@ -1326,13 +1326,23 @@ const CORREN_OTRO_PROGRAMA = new Set(['docker', 'podman', 'nerdctl', 'kubectl', 
   'nsenter', 'chroot', 'unshare', 'firejail', 'flatpak-spawn', 'distrobox', 'toolbox', 'wsl', 'env', 'nice', 'nohup',
   'setsid', 'stdbuf', 'timeout', 'time']);
 // ¿Este tramo es un intérprete que lee su programa de la entrada (`python3`, `python3 -`, `perl`, `node -`)?
-const INTERPRETES_DE_LA_ENTRADA = new Set(['python', 'python3', 'perl', 'ruby', 'node', 'php', 'lua', 'luajit', 'julia', 'raku', 'rscript']);
+const INTERPRETES_DE_LA_ENTRADA = new Set(['python', 'python3', 'perl', 'ruby', 'node', 'php', 'lua', 'luajit', 'julia', 'raku', 'rscript',
+  'r', 'elixir', 'bun']);
 function interpreteQueLeeLaEntrada(t) {
   const prog = nombreDePrograma(t[0]);
-  // `deno run -`
-  if (prog === 'deno') {
+  // `deno run -`, `bun run -` (con opciones delante, también con su valor aparte: `--ext ts`)
+  if (prog === 'deno' || prog === 'bun') {
     const k = t.findIndex((w) => String(w) === 'run');
-    return k > 0 && t.slice(k + 1).map(String).find((w) => w === '-' || !w.startsWith('-')) === '-';
+    if (k > 0) {
+      for (let n = k + 1; n < t.length; n++) {
+        const w = String(t[n]);
+        if (w === '-') return true;
+        if (!w.startsWith('-')) return false;
+        if (DENO_CON_VALOR.has(w)) n++;
+      }
+      return false;
+    }
+    if (prog === 'deno') return false;
   }
   if (!INTERPRETES_DE_LA_ENTRADA.has(prog)) return false;
   for (let k = trasLasRedirecciones(t, 1); k < t.length; k = trasLasRedirecciones(t, k + 1)) {
@@ -1507,7 +1517,7 @@ function listaDelCodigo(c, i) {
 // Una lista de R (`c('-S', 'x')`), un texto o una lista desde `i`, o null: { texto, fin }
 function valorDelCodigo(c, i) {
   if (c[i] === 'c' && c[i + 1] === '(') return listaDelCodigo(c, i + 1);
-  return listaDelCodigo(c, i) || textoDelCodigo(c, i);
+  return listaDelCodigo(c, i) || textoDelCodigo(c, i) || objetoDelCodigo(c, i);
 }
 // Los valores que el código le asigna a una variable (`cmd = '…'`, `const args = [ … ]`, `my $cmd = "…"`,
 // `cmd <- "…"`, `c := "…"`, `const c: string = '…'`): el primer texto o la primera lista de cada asignación. Una suma de
@@ -1730,9 +1740,11 @@ function comandosDelCodigoSinTope(codigo) {
         const t2 = textoDelCodigo(c, k2);
         const variable2 = variableDelCodigo(c, k2);
         if (variable2) {
+          // lo que resuelve la variable se lee además, aparte: el programa solo se sigue juzgando como siempre, porque
+          // el nombre pudo ligarse a otro valor (un parámetro de función, un `for … of`) que este recorrido no sigue
           const valores = valoresDeVariableDelCodigo(c, variable2);
           if (valores.incompleto) out.incompleto = true;
-          palabrasJuntas.push(...valores);
+          for (const v of valores) out.push(`${palabrasJuntas.join(' ')} ${v}`);
           break;
         }
         if (!t2) break;
@@ -1906,17 +1918,21 @@ const GIT_CLAVES_QUE_CORREN = new Set(['core.pager', 'core.editor', 'core.sshcom
   'sequence.editor', 'diff.external', 'gpg.program', 'gpg.ssh.program', 'gpg.x509.program', 'credential.helper',
   'sendemail.sendmailcmd', 'sendemail.smtpserver', 'web.browser', 'merge.tool', 'mergetool.cmd', 'difftool.cmd',
   'uploadpack.packobjectshook']);
+// Las opciones de `git config` que llevan su valor aparte (el archivo, el blob, el tipo…)
+const GIT_CONFIG_CON_VALOR = new Set(['-f', '--file', '--blob', '--type', '--default', '--comment', '--value', '--url']);
+// La última parte de una clave de git cuyo valor es un comando o un programa (`credential.<url>.helper`,
+// `gpg.<formato>.program`, `mergetool.<x>.path`, `browser.<x>.cmd`, `filter.<x>.clean`, `submodule.<x>.update`)
+const GIT_ULTIMAS_QUE_CORREN = new Set(['helper', 'program', 'path', 'cmd', 'command', 'update', 'clean', 'smudge',
+  'process', 'textconv', 'driver', 'gitproxy', 'sshcommand', 'pager', 'editor', 'askpass', 'fsmonitor', 'external',
+  'browser', 'receivepack', 'uploadpack', 'proxycommand']);
 /** El comando que corre una clave de la configuración de git con ese valor, o null si no corre ninguno. */
 function comandoDeConfiguracionDeGit(clave, valor) {
   const k = String(clave).toLowerCase();
   const v = String(valor).trimStart();
   if (k.startsWith('alias.')) return v[0] === '!' ? v.slice(1) : null;
-  if (k === 'credential.helper') return v[0] === '!' ? v.slice(1) : v;
-  if (GIT_CLAVES_QUE_CORREN.has(k) || k.startsWith('pager.')) return v;
-  // `filter.<x>.clean`, `diff.<x>.textconv`, `merge.<x>.driver`, `mergetool.<x>.cmd`, `difftool.<x>.cmd`
+  if (GIT_CLAVES_QUE_CORREN.has(k) || k.startsWith('pager.')) return v[0] === '!' ? v.slice(1) : v;
   const partes = k.split('.');
-  const ultima = partes[partes.length - 1];
-  if (partes.length >= 3 && (['clean', 'smudge', 'process', 'textconv', 'driver', 'cmd', 'command'].includes(ultima))) return v;
+  if (partes.length >= 2 && GIT_ULTIMAS_QUE_CORREN.has(partes[partes.length - 1])) return v[0] === '!' ? v.slice(1) : v;
   return null;
 }
 
@@ -1996,7 +2012,7 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
     const tl = tokensDeSegmento(linea.split(/[;&|]/).pop() || '', tokens, PREFIJOS);
     const progH = tl.length ? basename(tl[0]).toLowerCase().replace(/\.exe$/, '') : '';
     agregar(h.cuerpo, shell, !shell && heredocSoloAArchivo(cmd, h.indice, partes, tokens, PREFIJOS, vars, expandir), false,
-      !shell && (Boolean(INTERPRETES[progH]) || CORRE_ARCHIVO.has(progH)));
+      !shell && (Boolean(INTERPRETES[progH]) || CORRE_ARCHIVO.has(progH) || (tl.length > 0 && interpreteQueLeeLaEntrada(tl))));
     if (progH === 'osascript') { const e = out.find((y) => y.texto === h.cuerpo); if (e) e.osascript = true; }
   }
 
@@ -2009,6 +2025,28 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
     agregar(limpio, false, false, false, codigo);
     const e = out.find((y) => y.texto === limpio);
     if (e && !codigo) e.pasado = true;
+  };
+  // `alias x='<comando>'`: el shell corre ese texto donde el mismo comando escribe `x`, con lo que le sigue. Se lee ahí,
+  // con sus argumentos (`alias s=sqlcmd; s -S <servidor>`); un alias que no se usa no corre nada
+  const porAlias = (partesX, local) => {
+    const alias = new Map();
+    for (const { texto } of partesX) {
+      const t = tokensDeSegmento(texto, tokens, PREFIJOS);
+      if (!t.length) continue;
+      if (nombreDePrograma(t[0]) === 'alias') {
+        for (const w of t.slice(1)) {
+          const k = String(w).indexOf('=');
+          if (k > 0) alias.set(String(w).slice(0, k), String(w).slice(k + 1));
+        }
+        continue;
+      }
+      if (!alias.has(String(t[0]))) continue;
+      const v = alias.get(String(t[0]));
+      if (soloExpansiones(v)) continue;
+      const usado = [v, ...t.slice(1).map(citarParaShell)].join(' ');
+      agregar(usado, local);
+      agregarSinBarras(usado);
+    }
   };
   // Lo que un tramo corre escondido en un argumento. `local`: el tramo corre en esta máquina (no del otro lado de un ssh
   // ni en un contenedor), y entonces lo que le pasa a un shell son comandos de esta máquina. Devuelve true para `eval`
@@ -2099,15 +2137,6 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
         if (!soloExpansiones(t[i])) { agregar(t[i], local); agregarSinBarras(t[i]); }
       }
     }
-    // `alias x='<comando>'`: el shell corre ese texto cada vez que el comando escribe `x`
-    if (progN === 'alias') {
-      for (const w of t.slice(1)) {
-        const k = String(w).indexOf('=');
-        if (k <= 0) continue;
-        const v = String(w).slice(k + 1);
-        if (!soloExpansiones(v)) { agregar(v, local); agregarSinBarras(v); }
-      }
-    }
     // la configuración de git que corre un comando en esta máquina: el alias que empieza con `!`
     // (`git -c alias.x='!<comando>' x`), el paginador, el editor, el comando de ssh, los filtros y los programas de diff.
     // Con `-c` vale para ese comando; con `git config <clave> <valor>`, para los que siguen
@@ -2131,7 +2160,12 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
       }
       const iConfig = t.findIndex((x, n) => n > 0 && String(x) === 'config');
       if (iConfig > 0) {
-        const resto = t.slice(iConfig + 1).map(String).filter((x) => !x.startsWith('-'));
+        const resto = [];
+        const palabras = t.slice(iConfig + 1).map(String);
+        for (let n = 0; n < palabras.length; n++) {
+          if (GIT_CONFIG_CON_VALOR.has(palabras[n])) { n++; continue; }
+          if (!palabras[n].startsWith('-')) resto.push(palabras[n]);
+        }
         if (resto.length >= 2) juzgar(resto[0], resto.slice(1).join(' '));
       }
     }
@@ -2387,7 +2421,7 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
         if (sustitucion !== null) { guion = sustitucion; break; }
         // con `-c` (o `-e`) el programa va en línea, y la sustitución es un argumento suyo
         const enLinea = SHELLS_CON_C.has(prog) ? /^-[A-Za-z]*c/.test(leida) : /^-[A-Za-z]*[ce]$/.test(leida);
-        if (enLinea || !leida.startsWith('-')) break;
+        if (enLinea || !/^[-+]/.test(leida)) break;
         if (/^[-+][oO]$/.test(leida)) saltar = true;
       }
       if (!guion || prog === null) continue;
@@ -2398,6 +2432,7 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
   };
   entradas(partes, true);
   porSustitucionDeProceso(cmd, true);
+  porAlias(partes, true);
   // (c3) lo escondido adentro de lo escondido: `bash -c "bash -c '…'"`, `ssh <host> "bash -c '…'"`, `eval "ssh …"`,
   // un heredoc a un shell con un `bash -c` adentro. Sin esto, el segundo nivel pasa sin leerse. La lista
   // crece mientras se recorre; con más de MAX_ANIDADOS textos, lo que queda es opaco
@@ -2421,6 +2456,7 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
     }
     entradas(partesEscondidas, x.shell);
     porSustitucionDeProceso(x.texto, x.shell);
+    porAlias(partesEscondidas, x.shell);
   }
   // (e) lo que el comando corre y ya vivía en el disco: guiones, `npm run`, `make`; también desde `bash -c`, `eval` o un
   // heredoc que alimenta un shell
@@ -2456,7 +2492,7 @@ const MAX_INCLUDES_DE_MAKE = 256;           // nombres distintos de `include` qu
 
 /** El nombre con que se reconoce un programa: sin ruta ni `.exe`, y sin la versión de `python3.12` o `node22`. */
 const nombreDePrograma = (tok) => basename(sinComillas(tok)).toLowerCase().replace(/\.exe$/, '')
-  .replace(/^python[\d.]*$/, 'python3').replace(/^(ruby|perl|php|node|lua)[\d.]+$/, '$1');
+  .replace(/^python[\d.]*$/, 'python3').replace(/^(ruby|perl|php|node)[\d.]+$/, '$1').replace(/^(lua|luajit)-?[\d.]+$/, '$1');
 
 /** Las palabras desde el programa de verdad: saltea asignaciones y envoltorios (`/usr/bin/env`, `caffeinate -i`, `xargs`). */
 function sinEnvoltorios(palabras) {
@@ -5425,7 +5461,8 @@ function banderaDeServidorEscondida(texto, vars = {}, expandir = null) {
       if (e.patterns.length === 1 && !e.unknown && !e.glob && sp.patternToLiteral(e.patterns[0]) === comoLaLee) continue;
       const soloComodines = !/[$`]/.test(raw);
       if (e.patterns.some((p) => empiezaConBandera(p, cliente, soloComodines))) return raw;
-      if (soloComodines && e.glob && e.patterns.some((p) => comodinArmaBandera(p, cliente, palabras[n + 1]))) return raw;
+      const deArchivo = (OPCIONES_CON_ARCHIVO[cliente] || []).includes(String(sp.tokens(palabras[n - 1] || '')[0] || ''));
+      if (soloComodines && e.glob && !deArchivo && e.patterns.some((p) => comodinArmaBandera(p, cliente, palabras[n + 1]))) return raw;
       if (!e.unknown) continue;
       // un arreglo o las posiciones (`"${a[@]}"`, `$a` de zsh, `"$@"`, `$1`) con una bandera de servidor en otro tramo
       // (`a=(-S <servidor>)`, `set -- -S <servidor>`, los argumentos de una función)
@@ -5465,7 +5502,8 @@ function comodinArmaBandera(p, cliente, siguiente) {
   try { re = new RegExp(`^${cuerpo}$`, FORMAS_DE_SERVIDOR[cliente].caja ? 'i' : ''); } catch { return true; }
   const conValor = siguiente !== undefined && !String(siguiente).startsWith('-');
   // la bandera pegada a su valor (`-?<servidor>` con un archivo `-S<servidor>`): un comodín donde va la letra
-  const letra = piezas[1] && (piezas[1].comodin !== undefined || piezas[1].clase !== undefined) && piezas.length > 2;
+  const letra = piezas[0].fija === '-' && piezas[1] && (piezas[1].comodin !== undefined || piezas[1].clase !== undefined)
+    && piezas.length > 2;
   return letra || formasSolas(cliente).some((f) => (f.startsWith('/') ? piezas[0].fija === '/' : piezas[0].fija === '-')
     && ((conValor && re.test(f)) || re.test(`${f}x`)));
 }
@@ -5562,6 +5600,10 @@ function arregloConBandera(fuentes, raw, cliente) {
  * no se ven, la palabra del lanzador; si no, null. Se ven sólo con un echo o un printf justo delante en la tubería (esas
  * las lee `textosEscondidos`); con un marcador (`-I {}`) las palabras van en su lugar, y eso se lee como siempre
  */
+// Las opciones de los clientes de base que llevan su valor aparte (`-Q {}`, `-i {}`): ahí el marcador de xargs es un valor;
+// detrás de cualquier otra (`-E {}`) puede llegar una bandera de servidor
+const OPCIONES_CON_VALOR_DE_CLIENTE = new Set(['-Q', '-q', '-i', '-o', '-d', '-D', '-U', '-P', '-v', '-s', '-w', '-h', '-c',
+  '-f', '-t', '-l', '-a', '-y', '-Y', '-m', '-K', '-z', '-Z', '-A', '-H', '-F', '-e', '-T', '-r', '-n']);
 function entradaDeXargsOculta(antes, despues, previo, sp, conEntrada) {
   const leidas = antes.map((x) => String(sp.tokens(x)[0] || ''));
   let i = -1;
@@ -5574,7 +5616,7 @@ function entradaDeXargsOculta(antes, despues, previo, sp, conEntrada) {
     // el marcador como palabra suelta, no como valor de una opción (`-Q {}`, `-i {}`): ahí puede llegar una bandera
     const suelta = despues.map((x) => String(sp.tokens(x)[0] || '')).some((w, n, ws) => {
       const esMarcador = nombreDePrograma(leidas[i]) === 'parallel' ? /^\{[^\s{}]*\}/.test(w) : w.startsWith(marcador);
-      return esMarcador && (n === 0 || !String(ws[n - 1]).startsWith('-'));
+      return esMarcador && (n === 0 || !OPCIONES_CON_VALOR_DE_CLIENTE.has(String(ws[n - 1])));
     });
     return suelta ? antes[i] : null;
   }

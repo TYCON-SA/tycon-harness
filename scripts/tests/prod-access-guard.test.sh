@@ -1722,6 +1722,27 @@ pasa  "G1 PositionalsWithoutSource_Passes" "sqlcmd -S localhost -Q \"\$1\"; sqlc
 pasa  "G1 TrapWithVariableOnly_Passes" "trap \"\$LIMPIAR\" EXIT; sqlcmd -S localhost -Q x"
 pasa  "G1 PythonVariableSplitToStaging_Passes" "python3 -c \"import subprocess; cmd='sqlcmd -S $STAGING -Q x'; subprocess.run(cmd.split())\""
 pasa  "G1 FunctionArgsWithoutServerFlag_Passes" "f() { sqlcmd -S localhost \"\$@\"; }; f -Q x"
+# T-937, el pase adversarial: un nombre del código que se vuelve a ligar (un parámetro de función) no se resuelve a otro
+# valor; `bash +x <(…)`; el marcador de xargs detrás de una opción sin valor; las claves de git con subsección
+# (`credential.<url>.helper`) y `git config --file`; el alias se lee donde se usa; deno y R con el programa por la
+# entrada; el objeto de opciones guardado en una variable. Y lo que no tiene que frenar: un comodín como valor de una
+# opción de archivo, un alias definido que no se usa.
+# 🔴 Falla con: el valor de la asignación tomado para un parámetro que recibe otro, las opciones con `+` cortando la
+# lectura del guion, el marcador dado por valor detrás de cualquier opción, la clave de git sólo por su nombre
+# entero, el archivo de `--file` tomado por la clave, el alias leído al definirlo.
+frena "G1 CodeNameRebound_Blocks" "node -e 'var a=[\"-S\",\"$STAGING\"]; function f(a){require(\"child_process\").spawn(\"sqlcmd\",a)}; f([\"-S\",\"$PROD\"])'"
+frena "G1 ShellPlusOptionProcessSubstitution_Blocks" "bash +x <(echo 'sqlcmd -S $PROD -Q x')"
+frena "G1 XargsMarkerAfterFlag_Blocks" "echo -S$PROD | xargs -I{} sqlcmd -E {}"
+frena "G1 GitCredentialUrlHelper_Blocks" "git -c 'credential.https://x.example.helper=!sqlcmd -S $PROD -Q x' fetch"
+frena "G1 GitConfigFileOption_Blocks" "git config --file x.cfg core.pager 'sqlcmd -S $PROD -Q x'"
+frena "G1 AliasUsedWithServer_Blocks" "alias sq=sqlcmd; sq -S $PROD -Q x"
+frena "G1 DenoProgramByHeredoc_Blocks" "deno run - <<'EOF'
+Deno.run({cmd:['sqlcmd','-S','$PROD']})
+EOF"
+frena "G1 RProgramByPipe_Blocks" "echo 'system(\"sqlcmd -S $PROD\")' | R --no-save"
+frena "G1 CodeObjectInVariable_Blocks" "node -e 'const o={cmd:\"sqlcmd -S $PROD\"}; require(\"child_process\").exec(o.cmd)'"
+pasa  "G1 GlobAsFileOptionValue_Passes" "sqlcmd -S $STAGING -i /*/q.sql"
+pasa  "G1 AliasDefinedNotUsed_Passes" "alias sq=sqlcmd"
 # El código armado para que cada llamada lo recorra entero otra vez se corta a tiempo, y lo que no se leyó frena.
 # 🔴 Falla con: la lectura de listas y objetos anidados sin tope (el freno se cuelga más de 20 s).
 NESTED_CODE="$(printf 'run({cmd:[(%.0s' $(seq 1 2700))"
