@@ -153,7 +153,10 @@ function firmaDelAdhoc(stateDir, sessionId, adhoc) {
     if (!linea.includes('adhoc-lane')) continue;
     let o;
     try { o = JSON.parse(linea); } catch { continue; }
-    if (!['adhoc-lane-signed', 'adhoc-lane:sobre-cupo-signed'].includes(o.name) || o.status !== 'ok' || !sesiones.has(String(o.destino))) continue;
+    // el arreglo del rojo de CI: su firma (pedido para otra sesión) o el renglón de su apertura sin firma (T-949), sólo
+    // para un carril que es de un rojo de CI
+    const delRojo = adhoc.ciRojo && ['adhoc-lane:ci-rojo-signed', 'adhoc-lane:ci-rojo-open'].includes(o.name);
+    if (!(['adhoc-lane-signed', 'adhoc-lane:sobre-cupo-signed'].includes(o.name) || delRojo) || o.status !== 'ok' || !sesiones.has(String(o.destino))) continue;
     const t = Date.parse(o.ts || '');
     if (!Number.isNaN(t) && t <= hasta && t >= hasta - FIRMA_ADHOC_MARGEN_MS) return { ok: true };
   }

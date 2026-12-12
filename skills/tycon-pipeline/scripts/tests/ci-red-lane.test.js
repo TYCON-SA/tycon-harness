@@ -98,20 +98,39 @@ test('CiRedLane_Signature_OwnerOrDelegated (T14) @story-8.322 @ac-12', () => {
   assert.match(screen.pedidoPorBanderas(['--ci-red', 'x', '--check', 'M', '--reason', 'saca la clave']).problema, /número del pedido/);
 });
 
-// 🔴 Falla con: un cuadro que no dice el pedido, el control o los archivos, o que la variante cae en el arreglo común.
-test('CiRedLane_Box_ShowsPrCheckFiles (T15) @story-8.322 @ac-12', (t) => {
+// 🔴 Falla con: la sesión que no puede arreglar el rojo de su propio pedido sin el click del dueño, un carril abierto
+// sin firma que el portón no reconoce, o el pedido para otra sesión que abre sin firma (T-949).
+test('CiRedLane_PropioSinFirma_OtraSesionConFirma (T15) @story-8.322 @ac-12 @T-949', (t) => {
   const m = mundo(t);
-  const r = spawnSync(process.execPath, [MARKER, 'adhoc', 'set', '--ci-red', '6910', '--check', 'Manifest check', '--reason', 'saca defaultSettings del manifiesto', '--data', 'sin-cambio', '--file', 'plugin.json'],
-    { cwd: m.repo, encoding: 'utf8', env: { ...process.env, HOME: m.home, USERPROFILE: m.home, CLAUDE_CODE_SESSION_ID: 's1' } });
-  // sin persona ni delegación en la prueba, no se aprueba; el pedido llegó a la firma con lo que se firma
-  assert.notStrictEqual(r.status, 0, r.stderr);
-  assert.match(r.stderr, /la persona no lo aprobó/, r.stderr);
-  assert.doesNotMatch(r.stderr, /marker\.js adhoc set: (el pedido #|la compilación del pedido|la lista nombra)/, r.stderr);
+  const pedir = (sid, extra = []) => spawnSync(process.execPath, [MARKER, 'adhoc', 'set', '--ci-red', '6910', '--check', 'Manifest check', '--reason', 'saca defaultSettings del manifiesto', '--data', 'sin-cambio', '--file', 'plugin.json', ...extra],
+    { cwd: m.repo, encoding: 'utf8', env: { ...process.env, HOME: m.home, USERPROFILE: m.home, CLAUDE_CODE_SESSION_ID: sid } });
   const firmaLog = path.join(m.state, 'gates.log');
-  const pedidos = fs.existsSync(firmaLog) ? fs.readFileSync(firmaLog, 'utf8') : '';
-  assert.doesNotMatch(pedidos, /"name":"ci-red-lane","status":"open"/, 'se abrió sin firma');
-  // la forma de la terminal es la del arreglo de un rojo, con el pedido y el control: la común abriría otra cosa
-  assert.match(r.stderr, / adhoc set --ci-red 6910 --check "Manifest check" --reason "saca defaultSettings del manifiesto" --data sin-cambio --file plugin\.json --terminal --for-session s1 /, r.stderr);
+  const renglones = () => (fs.existsSync(firmaLog) ? fs.readFileSync(firmaLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  // el freno no le pide firma a la sesión para su propio rojo; para otra sesión, sí
+  const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
+  const cmd = `node ${MARKER} adhoc set --ci-red 6910 --check "Manifest check" --reason "saca la clave" --data sin-cambio --file plugin.json`;
+  assert.deepStrictEqual(ow.firmasDelComando(cmd), []);
+  assert.deepStrictEqual(ow.firmasDelComando(`${cmd} --for-session s1`), [firmas.CI_ROJO]);
+  assert.deepStrictEqual(ow.firmasDelComando(`${cmd} --terminal --for-session s1`), [firmas.CI_ROJO]);
+  // pedido por otra sesión, sin persona ni delegación en la prueba: no abre, y da la forma de la terminal del rojo
+  const otra = pedir('otra', ['--for-session', 's1', '--repo', m.repo]);
+  assert.notStrictEqual(otra.status, 0, otra.stderr);
+  assert.match(otra.stderr, /la persona no lo aprobó/, otra.stderr);
+  assert.match(otra.stderr, / adhoc set --ci-red 6910 --check "Manifest check" --reason "saca defaultSettings del manifiesto" --data sin-cambio --file plugin\.json --terminal --for-session s1 /, otra.stderr);
+  assert.ok(!renglones().some((l) => l.name === 'ci-red-lane' || l.name === 'adhoc-lane:ci-rojo-open'), 'para otra sesión no abre sin firma');
+  // la sesión del pedido, para sí: abre sin firma, con su renglón, y el portón lo toma como firmado
+  const r = pedir('s1');
+  assert.strictEqual(r.status, 0, r.stderr);
+  const abierto = renglones().find((l) => l.name === 'adhoc-lane:ci-rojo-open');
+  assert.ok(abierto, JSON.stringify(renglones()));
+  assert.deepStrictEqual([abierto.status, abierto.via, abierto.destino, abierto.pedido, abierto.control], ['ok', 'propia', 's1', 6910, 'Manifest check']);
+  assert.ok(renglones().some((l) => l.name === 'ci-red-lane' && l.status === 'open' && l.via === 'propia'));
+  const io = require(path.join(SCRIPTS, 'lib', 'story-gate-io.js'));
+  const c = io.readAdhoc(m.state, 's1');
+  assert.deepStrictEqual([c.via, c.maxFiles, c.ciRojo.pedido], ['propia', firmas.TOPE_CI_ROJO, 6910]);
+  assert.ok(io.adhocFirmado(m.state, 's1', c), 'el portón toma el carril del rojo como firmado');
+  // el renglón de la apertura sin firma no vale para un carril común
+  assert.strictEqual(io.adhocFirmado(m.state, 's1', { ...c, ciRojo: undefined }), null);
 });
 
 // 🔴 Falla con: un tope que no es el del arreglo, o un archivo fuera de la lista que guarda.

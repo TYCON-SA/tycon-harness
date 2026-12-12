@@ -922,6 +922,15 @@ function cmdAdhoc(sub, payloadJson) {
       if (a.ok) r = { codigo: 0, via: actual.via, sinFirma: true, agregados: agregadosRel };
       else console.error(`marker.js adhoc set: la ampliación cumple para ir sin firma, pero el aviso a la persona no salió (${a.motivo}): sigue la firma de siempre.`);
     }
+    // el arreglo del rojo de CI de su propio pedido lo abre la sesión sin firma (T-949): validarApertura ya lo ató al pedido
+    // que ESTA sesión vio en rojo, al control que falló y al tope, y la CI lo vuelve a juzgar. Queda su renglón en
+    // gates.log, que el portón lee como la firma del carril. Para otra sesión, o desde la terminal, la firma de siempre
+    if (!r && ciRojo && !deOtraSesion && !process.argv.includes('--terminal')) {
+      try {
+        anotarFirma({ name: 'adhoc-lane:ci-rojo-open', status: 'ok', via: 'propia', sesion: estado.SID, destino, pedido: ciRojo.pedido, control: ciRojo.control });
+      } catch (e) { console.error(`marker.js adhoc set: ${e.message}`); process.exit(1); }
+      r = { codigo: 0, via: 'propia', sesion: estado.SID };
+    }
     if (!r) {
       r = ow.exigir({ firma: firmaDelPedido, argv: process.argv.slice(1), resumen: enUnRenglon(delRojo ? `${conRiesgo}${delRojo}: «${reason}» · ${enLaLista} · hasta ${firmas.TOPE_CI_ROJO} archivos, pruebas incluidas`
         : `${conRiesgo}arreglo rápido de la sesión ${destino}${enRepos}${conMaqueta}: «${reason}» · ${enLaLista} · ${cupoPedido}`),
@@ -947,7 +956,7 @@ function cmdAdhoc(sub, payloadJson) {
       process.exit(r.codigo === 2 ? 2 : 1);
     }
     // una vía que este guion no conoce no se cuenta como ventana: no se declara
-    if (!['delegacion', 'avisado', 'terminal', 'ventana', 'click', 'mensaje'].includes(r.via)) {
+    if (!['delegacion', 'avisado', 'terminal', 'ventana', 'click', 'mensaje', 'propia'].includes(r.via) || (r.via === 'propia' && !ciRojo)) {
       console.error(`🔒 marker.js adhoc set: la firma volvió por una vía que no conozco (${r.via}); no declaré nada.`);
       process.exit(1);
     }

@@ -23,7 +23,7 @@ productos, y en cualquier máquina, sin lista de máquinas.
   firmante «arnés (firma de trámite)», quién la pidió, para qué sesión y qué se firmó. En la consola de la sesión queda un
   aviso de una línea. La carpeta del estado y el registro siguen protegidos: el agente no los escribe.
 - **Lo que la CI revisa con tu cuadro no sale solo.** Con la regla del cuadro en freno, una firma cuya constancia la CI
-  pide con tu cuadro (refirmar los controles tras traer main, un cambio de control, una exención) no la da el arnés ni la
+  pide con tu cuadro (un cambio de control, una exención) no la da el arnés ni la
   coordinadora por delegación, aunque el perfil la liste: saldría sin cuadro y el pedido no entraría. Te llega su cuadro,
   y con tu click la constancia del pedido que había salido sin él se reescribe en el mismo archivo.
 - **Las listas se cambian sólo en el perfil del equipo**, con un pedido a ese repo. Una organización que quiere devolverle
@@ -80,9 +80,9 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | `save` | 1 · rutina | dev y mantenimiento | guardar: commit, push y pull requests, si ningún commit toca algo de lo sensible | `save` |
 | `browser-test:prepare` | 1 · rutina | dev y mantenimiento | preparar la prueba con navegador | `browser-test` |
 | `adhoc-lane` | 1 · rutina | dev y mantenimiento | abrir un arreglo rápido sin historia, dentro del cupo | `adhoc-lane` |
-| `adhoc-lane:ci-rojo` | 1 · rutina | dev y mantenimiento | abrir el arreglo de un rojo de CI de un pull request abierto, sin plan ni revisores (hasta 3 archivos, pruebas incluidas; antes de guardar corren los controles de CI en local y las pruebas tocadas) | `adhoc-lane:ci-rojo` |
+| `adhoc-lane:ci-rojo` | 1 · rutina | dev y mantenimiento | abrir el arreglo de un rojo de CI de un pull request abierto, sin plan ni revisores (hasta 3 archivos, pruebas incluidas; antes de guardar corren los controles de CI en local y las pruebas tocadas; el de su propio pedido lo abre la sesión sin firma, y esta firma se pide sólo para otra sesión) | `adhoc-lane:ci-rojo` |
 | `compare-waiver` | 1 · rutina | dev y mantenimiento | eximir de la comparación con main a un comando que la historia modifica (la firma la coordinadora designada por defecto; el perfil la vuelve sólo del dueño con approvals.owner_only) | `compare-waiver` |
-| `refresh-after-main` | 1 · rutina | sólo mantenimiento | refirmar los controles tras traer main, sin cambio propio | `refresh-after-main` |
+| `refresh-after-main` | 1 · rutina | sólo mantenimiento | refirmar los controles tras traer main, sin cambio propio (ya no se pide: el guion comprueba que es lo que el dueño firmó más lo que trajo main, dice que no hace falta, y la revisión lo acepta con esa constancia) | `refresh-after-main` |
 | `lost-run:particion` | 1 · rutina | dev y mantenimiento | cerrar una ejecución perdida que la partición de su historia en tandas dejó sin objeto (la firma la coordinadora designada por defecto) | `lost-run:particion` |
 | `extra-round` | 2 · excepción | dev y mantenimiento | una vuelta más de revisores pasado el tope: la firma el dueño, con su click o su terminal; no es trámite ni la firma la coordinadora | `extra-round` |
 | `save:sensible` | 2 · excepción | dev y mantenimiento | guardar cuando un commit toca algo de lo sensible | `save` |
@@ -764,8 +764,9 @@ Está en `freno`: las máquinas que firman ya escriben el cuadro. Volver a `avis
 cambia el valor de `MODO`, con su constancia de cambio de control. Ninguna variable, opción ni archivo lo cambia, y cada
 cambio de la biblioteca pide la firma del dueño.
 
-**Las constancias por delegación.** La refirma tras traer main (`refresh-after-main`) y la delegación clásica
-(`via: delegacion`) no son una aprobación del dueño. Van sin cuadro, y el comando lo dice al escribirlas. Con la regla en
+**Las constancias por delegación.** La delegación clásica (`via: delegacion`) y las refirmas viejas tras traer main
+(`refresh-after-main`) no son una aprobación del dueño. La refirma ya no se pide: el guion comprueba que es lo que el
+dueño firmó más lo que trajo `main`, dice que no hace falta, y la revisión lo acepta con esa constancia. Van sin cuadro, y el comando lo dice al escribirlas. Con la regla en
 `freno`, ese pedido no entra: el dueño vuelve a firmar con su cuadro, por su click, su «aprobado», su terminal o la
 ventana.
 

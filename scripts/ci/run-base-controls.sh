@@ -1843,7 +1843,14 @@ function cmdApprove() {
     console.error(`run-base-controls approve: la firma de lo que el pedido saca de ${safe(out)} va en una carpeta de constancias (--out <carpeta>/), nunca en ese mismo registro: no se firmó nada.`);
     process.exit(1);
   }
-  if (!enTerminal) { approveByWindow(root, out, entries, classifyApprove(root, entries, read.inv)); return; }
+  // la refirma tras traer main ya no se firma (T-949): si el clasificador comprueba que es lo que el dueño firmó más lo que
+  // trajo main, con fusión limpia, la revisión lo acepta con la constancia que ya está. No se pide ni se escribe nada
+  const clase = classifyApprove(root, entries, read.inv);
+  if (clase && clase.clase === REFRESH && typeof clase.refirma_de === 'string') {
+    console.log(`base-controls: no hace falta firmar: es lo que el dueño firmó (${clase.refirma_de.slice(0, 12)}) más lo que trajo main, con fusión limpia; la revisión lo acepta sin firma nueva`);
+    return;
+  }
+  if (!enTerminal) { approveByWindow(root, out, entries, clase); return; }
   const rw = waiverLib();
   if (rw && rw.esWindows()) { approveInNewWindow(rw, root, out, entries, () => classifyApprove(root, entries, read.inv)); return; }
   if (process.env.BASE_CONTROLS_STDIN_INTERACTIVE !== '1') {
