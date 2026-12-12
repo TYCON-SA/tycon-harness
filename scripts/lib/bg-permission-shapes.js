@@ -55,7 +55,7 @@ const sinCuerposDeHeredoc = (t) => t.replace(HEREDOC, (m) => m.slice(0, m.indexO
 const SHELLS_C = new Set(['bash', 'sh', 'zsh', 'dash']);
 // el cierre de un compuesto seguido de una o más redirecciones (`2>/dev/null`, `>| x`, `&>> x`, `> "$(pwd)/x"`,
 // `> >(tee x)`), para leerlo también sin ellas (se va con T-998)
-const DESTINO = String.raw`(?:"(?:[^"\\]|\\.)*"|'[^']*'|>\([^()]*\)|[^\s;&|()"'<>]+)+`;
+const DESTINO = String.raw`(?:"(?:[^"\\]|\\.)*"|'[^']*'|[<>$]\([^()]*\)|[^\s;&|()"'<>]+)+`;
 const REDIRECCION_TRAS_COMPUESTO = new RegExp(String.raw`(\bdone|\bfi|\besac|[})])((?:[ \t]*(?:\d*>[>|]?|&>>?|\d*<|\d*>&)[ \t]*${DESTINO})+)`, 'g');
 // los que corren acá un texto como comandos, además de los shells con `-c`: su texto se vuelve a leer como queda escrito
 const TEXTO_QUE_CORRE = new Set(['watch', 'eval', 'su']);
@@ -187,10 +187,20 @@ function formaQuePidePermiso(cmd, { tmpdir = os.tmpdir(), home = os.homedir() } 
     // `| ( … ) 2>&1`): el lector común no entrega lo de adentro; se lee también sin la redirección, sólo si el cierre y la
     // redirección están fuera de comillas (se va con T-998)
     const afuera = sp.posicionesFueraDeComillas(texto);
-    const sinRedireccion = texto.replace(REDIRECCION_TRAS_COMPUESTO, (m, cierre, resto, i) => {
-      const op = i + cierre.length + resto.search(/[\d&<>]/);
-      return afuera(i) && afuera(op) ? cierre : m;
-    });
+    // una coincidencia adentro de comillas se descarta y se sigue buscando justo después de su cierre: su destino puede
+    // tapar el cierre real de afuera
+    let sinRedireccion = '';
+    let desde = 0;
+    REDIRECCION_TRAS_COMPUESTO.lastIndex = 0;
+    for (let m; (m = REDIRECCION_TRAS_COMPUESTO.exec(texto));) {
+      const [todo, cierre, resto] = m;
+      const op = m.index + cierre.length + resto.search(/[\d&<>]/);
+      if (afuera(m.index) && afuera(op)) {
+        sinRedireccion += texto.slice(desde, m.index) + cierre;
+        desde = m.index + todo.length;
+      } else REDIRECCION_TRAS_COMPUESTO.lastIndex = m.index + cierre.length;
+    }
+    sinRedireccion += texto.slice(desde);
     if (sinRedireccion !== texto) lecturas.push(sp.leerComando(sinRedireccion, { cwd: null, home }));
     for (const c of lectura.comandos) {
       if (!VIAS_DEL_RM.has(c.via)) continue;

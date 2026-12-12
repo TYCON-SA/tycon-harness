@@ -1128,6 +1128,8 @@ test('T47 Formas_CompuestoConRedireccionYLanzadores_LectorComun @U1c', () => {
     [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done > >(tee /tmp/x.log)`, 'variable-con-comodin'],
     [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done > "/tmp/mi log.txt"`, 'variable-con-comodin'],
     [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done 2> /dev/null | tee x`, 'variable-con-comodin'],
+    [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done >> $(date +%F).log`, 'variable-con-comodin'],
+    [String.raw`bash -c "(make) 2>&1"; ls | while read d; do rm -rf "$HOME/cache/$d"/*; done 2>/dev/null; echo "fin"`, 'variable-con-comodin'],
     // la redirección adentro del texto de un `bash -c` no se toca: el resto no se pega al guion
     [String.raw`bash -c "(cd /tmp/w && make) >/dev/null"; rm -rf $D/build`, null],
     [String.raw`bash -c "(cd /tmp/w && make) 2>&1"; rm -rf $D/build`, null],
