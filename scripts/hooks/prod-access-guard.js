@@ -691,7 +691,7 @@ function decidir(entrada) {
   // contraseña de producción del Llavero sin que nada frenara (revisores, 2026-09-15).
   const escondidos = textosEscondidos(cmd, partes, tokens, PREFIJOS, vars, expandir);
   const textos = [{ texto: cmd, partes, shell: true },
-    ...escondidos.map((t) => ({ texto: t.texto, partes: segmentos(t.texto), shell: t.shell, contenido: t.contenido, ps: t.ps, codigo: t.codigo, osascript: t.osascript }))];
+    ...escondidos.map((t) => ({ texto: t.texto, partes: segmentos(t.texto), shell: t.shell, contenido: t.contenido, ps: t.ps, codigo: t.codigo, osascript: t.osascript, pasado: t.pasado }))];
   // lo que se juzga como algo que corre: el contenido de un archivo que el comando no ejecuta queda afuera
   const ejecutados = textos.filter((x) => !x.contenido);
 
@@ -1067,8 +1067,13 @@ function decidir(entrada) {
   // barra puede no comerse, y el programa recibe `servidor\instancia`. Con la herramienta PowerShell el comando escrito
   // es PowerShell: no se come la barra y `X=…` no asigna nada, así que no va ninguna de las dos lecturas
   const escritoPorUnShell = payload.tool_name !== 'PowerShell';
+  // En el código de un intérprete (`node -e`, `python -c`) un nombre de cliente suelto es texto del programa (una
+  // expresión, una lista), no un cliente que corre sin servidor: lo que el código le pasa al shell ya se lee aparte, como
+  // comando. Las cadenas de conexión y las banderas de servidor del código se siguen juzgando
+  const soloCodigo = (x) => x.codigo && !x.shell && !x.ps && !x.pasado;
   const candidatos = ejecutados.flatMap((x) => servidoresNombrados(x.partes, tokens, PREFIJOS, vars, expandir,
-    x === textos[0] && escritoPorUnShell ? x.texto : '', x === textos[0] && escritoPorUnShell, x.texto));
+    x === textos[0] && escritoPorUnShell ? x.texto : '', x === textos[0] && escritoPorUnShell, x.texto)
+    .filter((c) => !(soloCodigo(x) && c.via === 'sin-servidor')));
   let clasificados = false;   // ¿se llegó a clasificar algún servidor? (story 2.6)
   const nombrados = candidatos.filter((c) => !c.benigno);
   if (!nombrados.length) {
