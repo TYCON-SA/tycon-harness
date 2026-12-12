@@ -954,6 +954,14 @@ test('T19d RamaDelCarril_ComoLaIgualaElDisco_YPorUnaReferenciaSimbolica @T-1006'
   assert.strictEqual(saveBrake.mismoLugarEnElDisco({ ...fx, resto: ['WT', 'X'] }, { ...fx, resto: ['wt', 'x'] }, { insensible: () => true }), true, 'en uno que no distingue');
   fs.writeFileSync(path.join(gemelo, '.git', 'HEAD'), 'ref: refs/heads/WT/X\n');
   assert.strictEqual(saveBrake.mismaRamaQueElCarril(gemelo, e.prod), process.platform === 'darwin' || process.platform === 'win32', 'WT/X contra wt/x según el disco');
+  // (Fable, 2.ª) empaquetada, sin el archivo suelto: se compara la carpeta y lo que falta, como el disco
+  git(e.prod, 'pack-refs', '--all');
+  assert.ok(!fs.existsSync(path.join(e.prod, '.git', 'refs', 'heads', 'wt', 'x')), 'quedó el archivo suelto');
+  assert.strictEqual(saveBrake.mismaRamaQueElCarril(gemelo, e.prod), process.platform === 'darwin' || process.platform === 'win32', 'WT/X empaquetada según el disco');
+  // una carpeta sin letras (`2024/`) decide por el disco de más arriba, no por la plataforma
+  const sinLetras = path.join(e.raiz, 'Arriba', '2024');
+  fs.mkdirSync(sinLetras, { recursive: true });
+  assert.strictEqual(saveBrake.discoSinMayusculas(sinLetras), saveBrake.discoSinMayusculas(path.join(e.raiz, 'Arriba')));
   // otra rama del gemelo, propia, que apunta por una referencia simbólica a la del carril enlazada
   const otro = path.join(e.raiz, 'otro');
   execFileSync('git', ['init', '-q', '-b', 'main', otro]);

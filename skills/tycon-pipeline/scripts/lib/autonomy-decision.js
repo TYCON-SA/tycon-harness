@@ -218,23 +218,29 @@ function origenDelRepo(repo) {
 
 /**
  * Todas las URLs de los remotos de `repo` (las de traer y las de empujar de cada uno), normalizadas como la del guardado
- * ajeno y sin repetir (T-1006), más la carpeta del propio repo (como `urlsDelCarril`: un clon de este clon la tiene de
- * remoto). Un clon con varios remotos y ninguno `origin`, o con `origin` en un espejo y el repo de siempre en otro remoto,
+ * ajeno y sin repetir (T-1006), más la carpeta del propio repo y la del principal (como `urlsDelCarril`: un clon de
+ * este clon la tiene de remoto). Un clon con varios remotos y ninguno `origin`, o con `origin` en un espejo y el repo de siempre en otro remoto,
  * cuenta junto con el clon que comparte alguna. [] sin repo o en una carpeta que no es un repo; null si git no contesta
  * (no se sabe de qué repo es).
  */
 function origenesDelRepo(repo) {
   if (!repo) return [];
   try {
-    const git = (...a) => require('child_process').spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8', timeout: 10000, windowsHide: true });
+    // el error se lee por su texto: git con el idioma fijo (clean-git-env.js)
+    const env = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).idiomaFijo();
+    const git = (...a) => require('child_process').spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8', timeout: 10000, windowsHide: true, env });
     const r = git('remote');
-    // una carpeta que no es un repo no tiene remotos: se reconoce por su carpeta, como antes
-    // (no un `.git` roto, que git dice «not a git repository: <ruta>», ni una configuración que no se lee)
-    if (r.status !== 0) return /not a git repository \(or any/i.test(String(r.stderr || '')) ? [] : null;
+    // una carpeta que no es un repo no tiene remotos: se reconoce por su carpeta, como antes. Con un `.git` adentro (roto,
+    // sin HEAD, o un archivo que apunta a otro lado) o una configuración que no se lee, no se sabe de qué repo es
+    if (r.status !== 0) return /not a git repository \(or any/i.test(String(r.stderr || '')) && !fs.existsSync(path.join(repo, '.git')) ? [] : null;
     const fa = require('./adhoc-foreign-save.js');
     const out = new Set();
-    const propia = fa.normalizarUrl(repo, repo);
-    if (propia) out.add(propia);
+    // la carpeta propia y la del repo principal (en un worktree, un clon hecho del principal tiene ésa de remoto)
+    const comun = claveDelRepo(repo);
+    for (const carpeta of [repo, comun, comun && path.basename(comun) === '.git' ? path.dirname(comun) : null]) {
+      const u = carpeta ? fa.normalizarUrl(carpeta, repo) : null;
+      if (u) out.add(u);
+    }
     for (const n of r.stdout.split('\n').map((x) => x.trim()).filter(Boolean)) {
       for (const extra of [[], ['--push']]) {
         const u = git('remote', 'get-url', '--all', ...extra, n);

@@ -1934,16 +1934,23 @@ function lugarEnElDisco(ruta) {
   }
 }
 
-/** ¿El disco no distingue mayúsculas en la carpeta `dir`? Su nombre con otras mayúsculas lleva a la misma carpeta. */
+/**
+ * ¿El disco no distingue mayúsculas en la carpeta `dir`? Su nombre con otras mayúsculas lleva a la misma carpeta. Una
+ * carpeta sin letras (`2024/`) lo pregunta a la de más arriba que las tenga; sin ninguna, decide la plataforma.
+ */
 function discoSinMayusculas(dir) {
-  const nombre = path.basename(dir);
-  const otro = nombre === nombre.toUpperCase() ? nombre.toLowerCase() : nombre.toUpperCase();
-  if (otro === nombre) return ['darwin', 'win32'].includes(process.platform);
-  try {
-    const a = fs.statSync(dir);
-    const b = fs.statSync(path.join(path.dirname(dir), otro));
-    return a.dev === b.dev && a.ino === b.ino;
-  } catch (_) { return false; }
+  for (let d = dir; ; d = path.dirname(d)) {
+    const nombre = path.basename(d);
+    const otro = nombre === nombre.toUpperCase() ? nombre.toLowerCase() : nombre.toUpperCase();
+    if (otro !== nombre) {
+      try {
+        const a = fs.statSync(d);
+        const b = fs.statSync(path.join(path.dirname(d), otro));
+        return a.dev === b.dev && a.ino === b.ino;
+      } catch (_) { return false; }
+    }
+    if (path.dirname(d) === d) return ['darwin', 'win32'].includes(process.platform);
+  }
 }
 
 /**
@@ -2677,4 +2684,4 @@ function configGlobal(comando) {
   return { firma: true, cambio: `git config${m[1].replace(/[ \t]+/g, ' ')}` };
 }
 
-module.exports = { mismaRamaQueElCarril, mismoLugarEnElDisco, configGlobal, cargarEsSensible, tramosDelShell, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };
+module.exports = { mismaRamaQueElCarril, mismoLugarEnElDisco, discoSinMayusculas, configGlobal, cargarEsSensible, tramosDelShell, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };
