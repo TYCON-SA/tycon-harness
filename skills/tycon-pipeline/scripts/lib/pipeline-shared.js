@@ -472,4 +472,28 @@ function parseArgs(argv) {
   return a;
 }
 
-module.exports = { estadoPipeline, isNil, nn, at, parseCodexSession, fs, path, stateDirOf, homeCommand, os, companionLib, codeFiles, stackConfig, RUNS_DIR, sessionLogPath, esCodex, readText, evidenceDirForStory, evidenceKey, evidenceKeyOr, exists, STORY_GOLD, MODELOS, packsLib, anotarEnMarker, matchGlob, readSessionMarker, logGate, parseFrontmatterPipeline, storyRequiresRuntimeEvidenceCheck, storyIsExemptCheck, STEPS_TABLE, harnessWorkSignal, deepReviewConfig, pedidoDeSalteo, storyDelMarcador, esLaStoryDelMarcador, ejecucionDeLaCorrida, resolveSessionId, sessionIdFileKey, leerMarcadorDeLaCorrida, deriveStoryId, runDirKey, resolveRunDir, PROPIA, ownerWindow, paraOtraSesion, parseArgs };
+/**
+ * La respuesta de un comando por stdout, sin cortarla, con su código de salida. `process.exit()` en el acto mata el
+ * proceso con parte de lo escrito todavía en el aire: en macOS el caño es asíncrono para Node, y quien lee recibe 64 KB
+ * del JSON, cortado, con salida 0. Acá se escribe, se deja `process.exitCode` y Node termina solo cuando vació la salida.
+ * El que llama hace `return` en el acto: el comando termina ahí. Lo que el comando deje abierto (un temporizador, un
+ * proceso hijo sin esperar) lo haría esperar: los comandos que la usan corren con tope en `json-output-pipe.test.js`.
+ *
+ * Si quien lee cierra el caño antes (`| head`), ya tiene lo que quería: se sale callado y con el código de la respuesta.
+ * Cualquier otra falla al escribir no se tapa: sale 1 y lo dice.
+ */
+let salidaAtenta = false;
+function salidaGrande(texto, code) {
+  if (!salidaAtenta) {
+    salidaAtenta = true;
+    process.stdout.on('error', (e) => {
+      if (e && e.code === 'EPIPE') process.exit(process.exitCode || 0);
+      process.stderr.write(`no pude escribir la salida (${(e && (e.code || e.message)) || e}): lo que se ve no está completo\n`);
+      process.exit(1);
+    });
+  }
+  process.stdout.write(texto);
+  process.exitCode = code;
+}
+
+module.exports = { salidaGrande, estadoPipeline, isNil, nn, at, parseCodexSession, fs, path, stateDirOf, homeCommand, os, companionLib, codeFiles, stackConfig, RUNS_DIR, sessionLogPath, esCodex, readText, evidenceDirForStory, evidenceKey, evidenceKeyOr, exists, STORY_GOLD, MODELOS, packsLib, anotarEnMarker, matchGlob, readSessionMarker, logGate, parseFrontmatterPipeline, storyRequiresRuntimeEvidenceCheck, storyIsExemptCheck, STEPS_TABLE, harnessWorkSignal, deepReviewConfig, pedidoDeSalteo, storyDelMarcador, esLaStoryDelMarcador, ejecucionDeLaCorrida, resolveSessionId, sessionIdFileKey, leerMarcadorDeLaCorrida, deriveStoryId, runDirKey, resolveRunDir, PROPIA, ownerWindow, paraOtraSesion, parseArgs };

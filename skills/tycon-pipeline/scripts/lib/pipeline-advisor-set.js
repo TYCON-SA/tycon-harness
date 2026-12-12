@@ -938,30 +938,8 @@ function advisorAffectedByDelta(advisorName, deltaFiles) {
   return { affected: false, reason: `audited surface [${includes}]${excludes} no tocada en iter delta` };
 }
 
-/**
- * Escribe una salida GRANDE por stdout y recién después sale.
- * `process.exit()` inmediato trunca lo que todavía no se volcó al pipe: el `--json` de la vista de
- * corridas (~1 MB) se cortaría en 64 KB. El callback del write se dispara cuando ese chunk salió,
- * y como los writes a stdout son ordenados, todo lo anterior ya salió también.
- */
-function salidaGrande(texto, code) {
-  // 🔴 `process.exitCode` + terminación natural, NUNCA `process.exit()` ni su callback.
-  //
-  // Dos riesgos en uno, los dos al intentar no truncar la salida:
-  //   · `process.exit()` a secas TRUNCA una salida grande por pipe (el `--json` real pesa ~1 MB) —
-  //     por eso no se vuelve a `exit()`.
-  //   · El callback de `write()` es ASÍNCRONO: si `salidaGrande` retornara en el acto, el flujo del
-  //     despachador seguiría de largo, no matchearía ningún otro comando y caería al texto de uso con
-  //     `exit(1)` — que le ganaría la carrera al callback. O sea: JSON correcto, uso pegado abajo y
-  //     salida 1. El orquestador parsea stdout e ignora el código, así que nadie lo vería; lo
-  //     caza `tests/smart-reloop-blindness.test.js`.
-  //
-  // Con `exitCode` node termina solo cuando drena stdout: ni trunca ni miente el código.
-  // 🔴 El llamador DEBE hacer `return` inmediatamente después — sin eso el flujo se vuelve a
-  //    derramar al final del despachador. `tests/large-output.test.js` cubre las dos mitades.
-  process.stdout.write(texto);
-  process.exitCode = code;
-}
+// la salida grande vive en pipeline-shared.js: acá se reexporta para quien ya la importaba de este archivo
+const { salidaGrande } = require('./pipeline-shared.js');
 
 // El marcador de la sesión, con su estado: `ausente` (no existe), `ilegible` (existe y no se puede leer como objeto) u `ok`.
 // 🔴 «no existe» y «no se puede leer» no son lo mismo: lo primero lo cubre la carpeta de la corrida, lo segundo frena.
