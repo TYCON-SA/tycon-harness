@@ -134,6 +134,26 @@ test('LectorComun_CopiaConT — `-t carpeta`, `-tcarpeta` y `--target-directory`
   assert.strictEqual(P.leerComando('cp a.ts src/', { cwd: CARPETA, home: CASA }).copias[0].conT, undefined);
 });
 
+// 🔴 Falla con: tomar `<(…)` o `>(…)` entre comillas dobles por una sustitución de proceso: lo de después del `)` se leía
+//    fuera de sus comillas, y `echo "<a>(b)</a>" && ls` escribía en un archivo llamado «"».
+test('LectorComun_SustitucionDeProceso_EntreComillasEsTexto — `"<a>(b)</a>"` no escribe; `>(…)` sin comillas, sí', () => {
+  for (const cmd of ['echo "<a>(b)</a>" && ls', `python3 -c "x=r'<s>(.*?)</s>'" && ls`]) {
+    assert.deepStrictEqual(P.leerComando(cmd, { cwd: CARPETA, home: CASA }).escrituras, [], cmd);
+  }
+  assert.ok(P.leerComando('echo x | tee >(cat > a.cs)', { cwd: CARPETA, home: CASA }).escrituras.map(lugar).includes('/w/a.cs'));
+  assert.deepStrictEqual(P.leerComando('echo "$(cat > b.cs)"', { cwd: CARPETA, home: CASA }).escrituras.map(lugar), ['/w/b.cs']);
+});
+
+// 🔴 Falla con: tomar por comentario un `#` detrás de un blanco escapado, o dejar que uno adentro de comillas invertidas
+//    siga después de la que las cierra: lo que venía después en el renglón no corría para el lector, y sí para el shell.
+test('LectorComun_Comentario_DondeElShellNoVeUno — tras un blanco escapado, en `${…}`, comillas invertidas, pegado a `)`: lo de después corre', () => {
+  for (const cmd of ['echo a\\ #; cp a.ts b.cs', 'echo `true #x`; cp a.ts b.cs', 'echo ${H:-a #b}; cp a.ts b.cs',
+    'echo $(date)#b; cp a.ts b.cs', 'cat <(echo a)#b; cp a.ts b.cs', 'echo "$(echo "a #b")"; cp a.ts b.cs']) {
+    assert.ok(P.leerComando(cmd, { cwd: CARPETA, home: CASA }).comandos.some((c) => c.programa === 'cp'), cmd);
+  }
+  assert.ok(!P.leerComando('echo a #; cp a.ts b.cs', { cwd: CARPETA, home: CASA }).comandos.some((c) => c.programa === 'cp'));
+});
+
 // 🔴 Falla con: no dejar a un freno leer sin seguir lo escrito, o dejar de nombrarlo en `escritoYCorrido`.
 test('LectorComun_SeguirLoEscrito — con false, lo escrito no se lee como comandos pero se sigue nombrando', () => {
   const cmd = "cat > a.sh <<'EOF'\necho x > b.cs\nEOF\nbash a.sh";

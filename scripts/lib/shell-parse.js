@@ -660,8 +660,9 @@ function lex(texto, opciones) {
     }
     if (/\s/.test(ch)) {
       T.llaves = 0; cur += ch;
-      // (primero lo barato: que termine en ` in `; la expresión entera sobre una tirada larga de blancos tarda)
-      if ((T.k !== 'case' || T.st === 'cuerpo') && /\sin\s$/.test(cur.slice(-5)) && ABRE_CASE.test(cur)) { corte(';'); pila.push({ k: 'case', st: 'patron', w: [], llaves: 0 }); }
+      // (primero lo barato, mirado en el texto: que termine en ` in `. La expresión entera, o recortar `cur`, sobre una
+      // tirada larga de blancos copia `cur` en cada blanco)
+      if ((T.k !== 'case' || T.st === 'cuerpo') && s[i - 1] === 'n' && s[i - 2] === 'i' && /\s/.test(s[i - 3] || '') && ABRE_CASE.test(cur)) { corte(';'); pila.push({ k: 'case', st: 'patron', w: [], llaves: 0 }); }
       continue;
     }
     cur += ch;
@@ -908,7 +909,8 @@ function substitutions(texto) {
     if (c === '"') { dobles = !dobles; continue; }
     if (!dobles && (c === "'" || (c === '$' && s[i + 1] === "'"))) { i = finDeComillas(s, i) - 1; continue; }
     if (c === '`') { const f = finDeSustitucion(s, i); out.push(s.slice(i + 1, s[f - 1] === '`' ? f - 1 : f)); i = f - 1; continue; }
-    if ((c === '$' || c === '<' || c === '>') && s[i + 1] === '(') {
+    // (en `"…"` sólo `$(…)`: `"<a>(b)</a>"` es texto, no una sustitución de proceso)
+    if ((c === '$' || (!dobles && (c === '<' || c === '>'))) && s[i + 1] === '(') {
       const k = cierreDe(s, i + 1);
       out.push(s.slice(i + 2, k < 0 ? s.length : k)); i = k < 0 ? s.length : k; continue;
     }
@@ -1971,20 +1973,32 @@ function posicionesFueraDeComillas(texto) {
   const fuera = new Array(s.length + 1).fill(true);
   const comentario = [];
   let q = null;
+  let invertida = false;
+  // adentro de `${…}` un `#` no es comentario; entre comillas dobles, `$(…)`, `${…}` y las comillas invertidas se
+  // saltean enteros (sus comillas abren otro texto, no cierran el de afuera)
+  const cierres = /\$[({]/.test(s) ? mapaDeCierres(s) : null;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (q) {
       fuera[i] = false;
       if (q === "'") { if (c === "'") q = null; continue; }
       if (c === '\\') { fuera[i + 1] = false; i++; continue; }
+      if (q === '"') {
+        const k = c === '$' && cierres && cierres.get(i + 1) > i ? cierres.get(i + 1) : c === '`' ? finDeSustitucion(s, i) - 1 : -1;
+        if (k > i) { for (let j = i; j <= k; j++) fuera[j] = false; i = k; continue; }
+      }
       if (c === (q === "$'" ? "'" : '"')) q = null;
       continue;
     }
     if (c === '\\') { fuera[i + 1] = false; i++; continue; }
     // un comentario (`#` al empezar una palabra) llega hasta el fin del renglón: una comilla adentro no abre nada
-    // (después de un blanco del shell: espacio, tab o salto; no de un `\r`)
-    if (c === '#' && (i === 0 || /[ \t\n;&|()]/.test(s[i - 1]))) {
-      while (i < s.length && s[i] !== '\n') { fuera[i] = false; comentario[i] = true; i++; }
+    // (después de un blanco del shell: espacio, tab o salto, no escapado ni un `\r`; pegado a un paréntesis es parte de
+    // la palabra: `$(date)#b`, `<(echo a)#b`, `@(a)#b`). Adentro de comillas invertidas termina en la que las cierra:
+    // `echo \`true #x\`; cp a b` corre el `cp`
+    if (c === '`') { invertida = !invertida; continue; }
+    if (c === '$' && s[i + 1] === '{' && cierres && cierres.get(i + 1) > i) { i = cierres.get(i + 1); continue; }
+    if (c === '#' && (i === 0 || (/[ \t\n;&|`]/.test(s[i - 1]) && !isEscaped(s, i - 1)))) {
+      while (i < s.length && s[i] !== '\n' && !(invertida && s[i] === '`')) { fuera[i] = false; comentario[i] = true; i++; }
       i--;
       continue;
     }
@@ -2396,11 +2410,14 @@ const ABRE_COMPUESTO = { '{': '}', '(': ')', if: 'fi', while: 'done', until: 'do
  */
 function compuestosTrasTuberia(texto, compuestos) {
   const f = posicionesFueraDeComillas(texto);
+  // (el mapa de cierres una vez: buscarlo por cada `$(` compara el texto entero con la clave de la caché)
+  const cierres = mapaDeCierres(texto);
+  const cierre = (k) => (cierres.has(k) ? cierres.get(k) : -1);
   let out = '';
   let desde = 0;
   for (let i = 0; i < texto.length; i++) {
     if (!f(i)) continue;
-    if (texto[i] === '$' && texto[i + 1] === '(') { const k = cierreDe(texto, i + 1); if (k > 0) { i = k; continue; } }
+    if (texto[i] === '$' && texto[i + 1] === '(') { const k = cierre(i + 1); if (k > 0) { i = k; continue; } }
     if (texto[i] === '`') { const k = texto.indexOf('`', i + 1); if (k > 0) { i = k; continue; } }
     if (texto[i] !== '|' || texto[i + 1] === '|' || texto[i - 1] === '|' || texto[i - 1] === '>') continue;
     let j = i + 1;
@@ -2408,7 +2425,7 @@ function compuestosTrasTuberia(texto, compuestos) {
     while (j < texto.length && /\s/.test(texto[j])) j++;
     const abre = /^(?:\{(?=\s)|\((?!\()|(?:if|while|until|for|select|case)(?=[\s;]))/.exec(texto.slice(j, j + 8));
     if (!abre) continue;
-    const fin = finDelCompuesto(texto, j, f);
+    const fin = finDelCompuesto(texto, j, f, cierre);
     if (fin < 0) continue;
     const llave = abre[0] === '{' || abre[0] === '(';
     compuestos.push(llave ? texto.slice(j + 1, fin - 1) : texto.slice(j, fin));
@@ -2420,13 +2437,13 @@ function compuestosTrasTuberia(texto, compuestos) {
 }
 
 /** Dónde termina el compuesto que abre en `j` (justo después de su cierre), o -1. Fuera de comillas y sustituciones. */
-function finDelCompuesto(texto, j, f) {
+function finDelCompuesto(texto, j, f, cierre) {
   const pila = [];
   const borde = (k) => k < 0 || k >= texto.length || /[\s;&|()]/.test(texto[k]);
   for (let i = j; i < texto.length; i++) {
     if (!f(i)) continue;
     const c = texto[i];
-    if (c === '$' && texto[i + 1] === '(') { const k = cierreDe(texto, i + 1); if (k > 0) { i = k; continue; } }
+    if (c === '$' && texto[i + 1] === '(') { const k = cierre(i + 1); if (k > 0) { i = k; continue; } }
     if (c === '`') { const k = texto.indexOf('`', i + 1); if (k > 0) { i = k; continue; } }
     const arriba = pila[pila.length - 1];
     if (c === '(') { pila.push('('); continue; }
