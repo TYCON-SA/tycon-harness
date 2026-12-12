@@ -90,8 +90,8 @@ const RE_CONTROL_GRAVE = Object.freeze([
   /(^|\/)sensitive-paths\.json$/,
   /^scripts\/ci\/(run-base-controls[^/]*|controls-from-base\.json)$/,
   /(^|\/)(team-profile|perfil-equipo)\.json$/,
-  /(^|\/)\.(github|tycon)\/control-changes/,
-  /(^|\/)\.github\/workflows\//,
+  // lo que lanza la revisión de la CI: entre los archivos de control, los YAML son los de la plataforma
+  /\.ya?ml$/,
 ]);
 
 /** ¿Un archivo de control es de lo grave (producción, seguridad o las firmas del dueño)? */
