@@ -1058,3 +1058,55 @@ test('WorkInMain_FinesDeLineaDeWindows — @T-577', () => {
   const m = PS.workInMain({ repos: [{ root: 'C:\\r\\codigo', common: 'C:\\r\\codigo\\.git' }], ids: ['9.1'], storyCommon: 'C:\\r\\specs\\.git', storyDir: 'specs', run });
   assert.strictEqual(m.get('9.1') && m.get('9.1').commit, SHA.slice(0, 12), JSON.stringify([...m]));
 });
+
+// 🔴 Falla con: no leer la descripción de las épicas. Una épica congelada seguía ofreciendo sus historias listas a la
+//    coordinadora, y ella tenía que anotar el mismo motivo en cada cierre de turno (T-826).
+test('ProjectStories_EpicaCongelada_SeMarcaEnSusHistorias @T-826', () => {
+  const raiz = tmp('congelada');
+  const intro = [
+    '# Las épicas', '',
+    '## Épica 9 — Modos de trabajo', '', 'Una épica viva. La palabra Congelada: en medio de un renglón no cuenta.', '',
+    '## Épica 10 — Los errores de un agente', '', '**Congelada:** por decisión del dueño, hasta 2027-01-05', '', 'Prosa de la épica.', '',
+    '## Épica 11', '', 'Congelada: sin fecha', '',
+  ].join('\n');
+  const archivos = {
+    'specs/epics-intro.md': intro,
+    'specs/a.md': historia('9.1', 'ready-for-dev', { epic: '9' }),
+    'specs/b.md': historia('10.5', 'ready-for-dev', { epic: '10' }),
+    'specs/c.md': historia('11.1', 'ready-for-dev', { epic: '"11"' }),
+    'specs/d.md': historia('11.2', 'in-progress', { epic: '11' }),
+  };
+  for (const traida of [true, false]) {
+    const r = repo(raiz, `r-${traida}`, { remoto: `https://github.com/acme/r-${traida}.git`, archivos, traida });
+    const p = PS.collect(base({ home: casa([{ cwd: r }]) })).proyectos[0];
+    const by = Object.fromEntries(p.historias.map((h) => [h.id, h]));
+    assert.strictEqual(by['9.1'].congelada, undefined, `${traida}: la épica 9 no está congelada`);
+    assert.deepStrictEqual(by['10.5'].congelada, { motivo: 'por decisión del dueño, hasta 2027-01-05', hasta: '2027-01-05' }, `${traida}: la 10 con fecha`);
+    assert.deepStrictEqual(by['11.1'].congelada, { motivo: 'sin fecha' }, `${traida}: la 11 sin fecha`);
+    assert.deepStrictEqual(by['11.2'].congelada, { motivo: 'sin fecha' }, `${traida}: también la que está en curso`);
+    assert.ok(!p.historias.some((h) => h.archivo === 'epics-intro.md'), 'la descripción de las épicas no es una historia');
+  }
+  // sin archivo de épicas, ninguna está congelada
+  assert.strictEqual(PS.frozenEpics(null).size, 0);
+  assert.strictEqual(PS.frozenEpics('## Épica 3\nCongelada\n').size, 0, 'sin los dos puntos no es la marca');
+  // la fecha escrita de otras formas: «hasta el …» en el motivo, y «Congelada hasta …:» antes de los dos puntos
+  const formas = PS.frozenEpics('## Épica 1\nCongelada: se retoma hasta el 2027-02-01\n## Épica 2\n**Congelada hasta 2027-03-01:** cierre de año\n## Épica 3\nCongelada hasta el 2027-04-01: otro\n');
+  assert.deepStrictEqual(formas.get('1'), { motivo: 'se retoma hasta el 2027-02-01', hasta: '2027-02-01' });
+  assert.deepStrictEqual(formas.get('2'), { motivo: 'cierre de año', hasta: '2027-03-01' });
+  assert.deepStrictEqual(formas.get('3'), { motivo: 'otro', hasta: '2027-04-01' });
+  // con las historias en una subcarpeta (como en un repo con BMAD), la descripción de specs/; la de una subcarpeta de
+  // las historias no cuenta
+  const bmad = repo(raiz, 'bmad', { remoto: 'https://github.com/acme/bmad.git', archivos: {
+    'specs/epics-intro.md': '## Épica 4\n\nCongelada: sin fecha\n',
+    'specs/implementation-artifacts/a.md': historia('4.1', 'ready-for-dev', { epic: '4' }),
+    'specs/implementation-artifacts/b.md': historia('5.1', 'ready-for-dev', { epic: '5' }),
+    'specs/implementation-artifacts/viejo/epics-intro.md': '## Épica 5\n\nCongelada: de una subcarpeta\n',
+  } });
+  for (const traida of [true, false]) {
+    if (!traida) spawnSync('git', ['-C', bmad, 'update-ref', '-d', 'refs/remotes/origin/main']);
+    const leido = PS.readPlace({ repo: bmad, dir: path.join(bmad, 'specs', 'implementation-artifacts') }, PS.gitRunner());
+    const porId = Object.fromEntries(leido.historias.map((h) => [h.id, h]));
+    assert.deepStrictEqual(porId['4.1'].congelada, { motivo: 'sin fecha' }, `${traida}: la de specs/`);
+    assert.strictEqual(porId['5.1'].congelada, undefined, `${traida}: la de una subcarpeta no cuenta`);
+  }
+});

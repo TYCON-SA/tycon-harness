@@ -372,13 +372,21 @@ The same notice carries two more things:
 (`coordination-fill-gate.js`), only for the designated coordinator: if there is a free slot (the others working plus the
 coordinator, below the cap: the same count as `open`), free memory is at 40 % or more and there is at least one ready
 story without a session from her project (`ready-for-dev` in the office's project reading, with no open dependencies, no
-pause and no run on this machine), the turn does not close: the brake says what there is and asks to open a session or
+pause, no frozen epic and no run on this machine), the turn does not close: the brake says what there is and asks to open a session or
 to write down why not, with `coordination.js keep-free --reason "<why>"`. The reason lasts 30 min and covers only the
 ready work it saw: a new story voids it; three blocks in a row and on the fourth close the brake lets the turn end and
 notes it as «cerró sin abrir ni motivo», which counts and shows like a reason (in `/wip`, «Lugares libres a propósito»,
 and in the office). With the project reading stale the brake does not block for stories and sends it to refresh in the
 background; unable to read the machine's state or to measure memory, it does not block either. Stopped runs are not
 included: the long-queue notice keeps proposing them. It has no switch: the way out is the reason, which stays written.
+With ready work, `keep-free` always writes it down: if at that moment the brake would not block (memory, a full review
+load or the sessions just opened), it says so and writes it anyway.
+
+**A frozen epic does not offer its stories.** Freezing an epic is decided by whoever sets priorities and is written in
+its description, in `epics-intro.md` (the same folder as the stories): a line that starts with `Congelada:` followed by
+the reason, for example `Congelada: se retoma después del cierre de año, hasta 2027-01-05`. Without «hasta» it lasts
+until the line is removed; with a date, it stops counting the day after. While it lasts, neither the brake nor
+`keep-free` names its stories.
 
 ## Heavy work takes turns: the full suite and adversarial passes
 
