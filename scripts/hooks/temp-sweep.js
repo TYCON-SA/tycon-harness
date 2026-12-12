@@ -26,8 +26,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * tanto se callan. El candado vence a los 15 minutos, por si quien lo tenía murió.
  *
  * ── LO QUE NUNCA TOCA ────────────────────────────────────────────────────────────────────────────────────────────
- *   · un nombre sin sufijo al azar. Con punto, el prefijo no lleva otro punto (`archivo.tar.Ab12cD` no) y el sufijo
- *     son seis caracteres, como con guion. El sufijo tiene que mezclar al menos dos de minúsculas, mayúsculas y dígitos,
+ *   · un nombre sin sufijo al azar. Con punto, el prefijo no lleva otro punto (`archivo.tar.Ab12cD` no), el sufijo
+ *     son seis caracteres, como con guion, y salvo en `tycon-lab.` y `probe.` mezcla minúsculas y mayúsculas: una
+ *     extensión de seis (`checksums.sha256`, `bundle.es2015`) no las mezcla. El sufijo tiene que mezclar al menos dos de minúsculas, mayúsculas y dígitos,
  *     con dos letras o más, y no ser una palabra con mayúscula inicial: `mi-server`, `log-261117`, `x-Backup` y
  *     `rel-v12345` también terminan en seis caracteres, y de los sufijos al azar menos de dos en cien quedan afuera.
  *     El nombre de mktemp tiene que traer las tres clases: `tmp.screenshot` y `tmp.2024backup` tienen su misma forma;
@@ -116,8 +117,11 @@ const PROBE_SUFFIX = '.tycon-sweep';
 const WIN = process.platform === 'win32';
 
 const MKDTEMP_SUFFIX = /-([A-Za-z0-9]{6})$/;
-// `mktemp -d /tmp/probe.XXXXXX` y `hunter-lab.js new` (`tycon-lab.XXXXXX`): un prefijo sin puntos, un punto y seis al azar
-const MKTEMP_DIR_SUFFIX = /^[A-Za-z0-9_-]+\.([A-Za-z0-9]{6})$/;
+// `mktemp -d algo.XXXXXX`: un prefijo sin puntos, un punto y seis al azar. Los laboratorios del pase (`tycon-lab.`) y los
+// de los cazadores (`probe.`) con la regla de siempre; otro prefijo, además, con minúsculas y mayúsculas: una extensión
+// de seis caracteres (`checksums.sha256`, `bundle.es2015`, `Dockerfile.node18`) no las mezcla
+const MKTEMP_DIR_SUFFIX = /^([A-Za-z0-9_-]+)\.([A-Za-z0-9]{6})$/;
+const KNOWN_LABS = new Set(['tycon-lab', 'probe']);
 const MKTEMP_NAME = /^tmp\.([A-Za-z0-9]{10})$/;
 const FOREIGN = /^(\.|com\.|mcp-|vscode|claude|cc-|engram-)/i;
 // la carpeta de una sesión del agente se llama como la sesión: un identificador al azar
@@ -143,8 +147,11 @@ function looksRandom(name) {
   // en diez caracteres al azar casi siempre hay minúsculas, mayúsculas y dígitos; en un nombre escrito a mano, no
   const whole = MKTEMP_NAME.exec(name);
   if (whole) return kinds(whole[1]) === 3;
-  const m = MKDTEMP_SUFFIX.exec(name) || MKTEMP_DIR_SUFFIX.exec(name);
-  return !!m && mixed(m[1]);
+  const m = MKDTEMP_SUFFIX.exec(name);
+  if (m) return mixed(m[1]);
+  const d = MKTEMP_DIR_SUFFIX.exec(name);
+  if (!d || !mixed(d[2])) return false;
+  return KNOWN_LABS.has(d[1]) || (/[a-z]/.test(d[2]) && /[A-Z]/.test(d[2]));
 }
 
 function real(p) { try { return fs.realpathSync.native(p); } catch (_) { return null; } }

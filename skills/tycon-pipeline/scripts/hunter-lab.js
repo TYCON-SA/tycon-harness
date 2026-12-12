@@ -32,14 +32,14 @@ if (require.main === module) { try { require('./lib/node-floor.js').guard(); } c
  *       `--out` va adentro del laboratorio o en una carpeta de prueba del pase
  *       (`<repo>/.advisors/pipeline-runs/<ejecución>/step-05b-probes/<carpeta>`, la de un cazador o un verificador).
  *   clear <laboratorio>
- *       borra el laboratorio entero. Cada cazador lo corre al terminar: el cazador no puede borrar con `rm` (Claude Code
+ *       borra el laboratorio entero (se nombra por su carpeta; una ruta de adentro se rechaza). Cada cazador lo corre al terminar: el cazador no puede borrar con `rm` (Claude Code
  *       frena el borrado que no puede resolver y espera el click de una persona), y un laboratorio con `--deps` y su casa
  *       de prueba ocupa gigas. Los enlaces de `--deps` se borran como enlaces: los paquetes del repo de origen quedan.
  *
  * LOS LABORATORIOS VIEJOS (T-930). Un cazador que no corre `clear` (cortado, o de antes de que existiera) deja su
  * laboratorio. `new` borra los que cumplen todo esto: hijos directos de la raíz de laboratorios, con el nombre y la marca
- * de uno, carpetas propias del usuario (no enlaces), y ni la marca, ni la carpeta, ni `repo/`, ni `casa/` cambiaron en
- * las últimas 12 horas. Un pase dura menos que eso. Lo que no puede borrar lo deja y lo dice en una línea; nunca frena
+ * de uno, carpetas propias del usuario (no enlaces), armados hace más de 12 horas y sin nada de adentro (recorrido entero,
+ * sin seguir enlaces) cambiado en ese plazo. Un pase dura menos que eso. Lo que no puede borrar lo deja y lo dice en una línea; nunca frena
  * el `new`. El barrido diario del arranque también los reconoce, a las 24 horas.
  *
  * POR QUÉ NO ES UN HUECO. Sólo opera sobre un laboratorio que armó él: una carpeta `tycon-lab.*` hija directa de la
@@ -207,15 +207,41 @@ function borrarCarpeta(dir) {
   try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 2 }); return null; } catch (e) { return e.message; }
 }
 
-/** `clear`: `{ borrado }` con la carpeta, o `{ error }`. Sólo un laboratorio (el nombre y la marca de uno). */
+/**
+ * `clear`: `{ borrado }` con la carpeta, o `{ error }`. Sólo un laboratorio (el nombre y la marca de uno), nombrado por
+ * su carpeta: una ruta de adentro se rechaza, porque borra el laboratorio entero y no sólo esa subcarpeta.
+ */
 function borrar(p, ctx = {}) {
   const carpeta = carpetaDelLaboratorio(p, ctx);
   if (carpeta.error) return carpeta;
+  if (!mismaRuta(real(path.resolve(rutaNativa(p, ctx))), carpeta.dir, ctx.platform || process.platform)) {
+    return { error: `clear va con la carpeta del laboratorio (${conBarras(carpeta.dir)}), no con una de adentro: borra el laboratorio entero` };
+  }
   const st = fs.lstatSync(carpeta.dir);
   if (!st.isDirectory()) return { error: `${conBarras(carpeta.dir)} no es una carpeta` };
   if (typeof process.getuid === 'function' && st.uid !== process.getuid()) return { error: `${conBarras(carpeta.dir)} no es tuyo` };
   const falla = borrarCarpeta(carpeta.dir);
   return falla ? { error: `no pude borrar ${conBarras(carpeta.dir)}: ${falla}` } : { borrado: carpeta.dir };
+}
+
+/**
+ * ¿Algo del laboratorio cambió después de `desde`? Recorre todo lo de adentro sin seguir enlaces y corta en lo primero
+ * nuevo: un `commit` escribe en `repo/.git` y una prueba en cualquier subcarpeta, sin tocar las fechas de arriba.
+ */
+function cambioDespues(dir, desde) {
+  const pendientes = [dir];
+  while (pendientes.length) {
+    const actual = pendientes.pop();
+    let st;
+    try { st = fs.lstatSync(actual); } catch (_) { continue; }
+    if (Math.max(st.mtimeMs, st.ctimeMs) > desde) return true;
+    if (!st.isDirectory()) continue;
+    let hijos = [];
+    // una carpeta que no se deja leer no se sabe si cambió: cuenta como en uso
+    try { hijos = fs.readdirSync(actual); } catch (_) { return true; }
+    for (const h of hijos) pendientes.push(path.join(actual, h));
+  }
+  return false;
 }
 
 /**
@@ -238,12 +264,8 @@ function barrerViejos(ctx = {}) {
       if (!st.isDirectory() || (uid !== null && st.uid !== uid)) continue;
       const marca = marcaDe(dir);
       if (!marca) continue;
-      // lo más nuevo entre la marca, la carpeta, `repo/` y `casa/`: una prueba que corre escribe en alguna de ellas
-      const fechas = [Date.parse(marca.at) || 0, st.mtimeMs, st.ctimeMs];
-      for (const hijo of [MARCA, 'repo', 'casa']) {
-        try { const h = fs.lstatSync(path.join(dir, hijo)); fechas.push(h.mtimeMs, h.ctimeMs); } catch (_) { /* no la tiene */ }
-      }
-      if (ahora - Math.max(...fechas) <= VIEJO_MS) continue;
+      // armado hace menos del plazo, o con algo de adentro tocado en el plazo (un cazador que trabaja): queda
+      if (ahora - (Date.parse(marca.at) || 0) <= VIEJO_MS || cambioDespues(dir, ahora - VIEJO_MS)) continue;
       const falla = borrarCarpeta(dir);
       if (falla) out.fallas.push(`${conBarras(dir)}: ${falla}`); else out.borrados.push(dir);
     } catch (e) { out.fallas.push(`${conBarras(dir)}: ${e.message}`); }

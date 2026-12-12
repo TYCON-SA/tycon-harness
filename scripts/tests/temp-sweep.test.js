@@ -99,12 +99,14 @@ function vivo(code, cwd, args = []) {
 test('T1 el nombre: sólo el sufijo al azar de mkdtemp o de mktemp, y nunca lo de otra aplicación', () => {
   for (const n of ['coord-aB3dEf', 'packs-dir-9zzzzz', 'equiv-home-XYZabc', 'suite-tmps-Q7w2Lp', 'tmp.Ab3dEfGh1j',
     // `mktemp -d /tmp/probe.XXXXXX` y los laboratorios del pase (`hunter-lab.js new`): no se barrían nunca (T-930)
-    'coord.aB3dEf', 'probe.aB3dEf', 'tycon-lab.Ab3dEf', 'tycon-lab.x7Yk2p', 'enlace.Q7w2Lp']) assert.ok(looksRandom(n), n);
+    'coord.aB3dEf', 'probe.aB3dEf', 'tycon-lab.Ab3dEf', 'tycon-lab.x7Yk2p', 'enlace.Q7w2Lp', 'probe.ab3def', 'tycon-lab.AB3DEF']) assert.ok(looksRandom(n), n);
   for (const n of [
     // sin sufijo de seis, o con otro separador
     'notas.txt', 'coord-abc', 'coord-aB3dEfg', 'coord_aB3dEf', 'tmp.Ab3dEfGh1', 'tycon-lab.AbC123xY', 'probe.aB3d',
     // con punto: seis caracteres que escribe una persona, o un prefijo con otro punto (un archivo con dos extensiones)
     'mi.server', 'notas.backup', 'x.Backup', 'x.BACKUP', 'rel.v12345', 'log.261117', 'copia.tar.Ab12cD', '.probe.aB3dEf',
+    // una extensión de seis caracteres: con otro prefijo, sin minúsculas y mayúsculas mezcladas no es un sufijo al azar
+    'checksums.sha256', 'instalador.sha512', 'bundle.es2015', 'Dockerfile.node18', 'informe.final2', 'foto.HEIC12', 'enlace.ab3def',
     // con la forma del nombre de mktemp, pero escritos a mano: sin las tres clases de caracteres
     'tmp.screenshot', 'tmp.production', 'tmp.2024backup', 'tmp.TestOutput', 'tmp.abcdefghij',
     // seis caracteres que escribe una persona: una palabra, una fecha, una versión, una palabra con mayúscula
