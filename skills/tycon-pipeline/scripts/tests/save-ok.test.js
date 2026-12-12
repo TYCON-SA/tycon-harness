@@ -1197,3 +1197,75 @@ test('ApproveSave_HistoriaRelativa_DesdeOtraCarpeta_ComoLaFoto (pase del P8)', (
   const v = SO.vigente({ saveOk: ok });
   assert.ok(v.ok, v.motivo);
 });
+
+// Caso (T-909): la ruta del repo pasa por un enlace (en macOS, /var es /private/var) y la carpeta qa de la historia
+// todavía no existe. La ruta de un informe no se resolvía contra la raíz real del repo, quedaba afuera, y la foto no
+// sacaba los informes: escribirlos después de «Preparar» contaba como cambio.
+// 🔴 Falla con: `papeleoDeLaHistoria` sin los tres informes cuando el repo se nombra por un enlace.
+test('PapeleoDeLaHistoria_RepoPorUnEnlace_QaSinCrear_TraeLosInformes (T-909)', { skip: process.platform === 'win32' }, (t) => {
+  const a = repo(t, { 'LEEME.md': 'hola\n', [HISTORIA_OCULTA]: TEXTO_DE_LA_HISTORIA });
+  const enlace = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'save-ok-enlace-'))), 'repo');
+  t.after(() => fs.rmSync(path.dirname(enlace), { recursive: true, force: true }));
+  fs.symlinkSync(a, enlace);
+  assert.strictEqual(fs.existsSync(path.join(a, '.specs', 'x', 'qa')), false);
+  const p = SO.papeleoDeLaHistoria(enlace, path.join(enlace, HISTORIA_OCULTA));
+  assert.strictEqual(p.historia, HISTORIA_OCULTA);
+  assert.deepStrictEqual(p.qa, ['pasos', 'legibilidad', 'legibilidad-ui'].map((n) => `.specs/x/qa/R-1-${n}.md`));
+  assert.deepStrictEqual(SO.comoLaFoto({ repo: enlace, sinLaHistoria: SO.sinLaHistoriaEn(enlace, path.join(enlace, HISTORIA_OCULTA)) }).sinLaHistoria,
+    [HISTORIA_OCULTA, ...p.qa]);
+});
+
+// Caso (T-885): lo que valida la lista de la foto descarta también una ruta sensible, aunque tenga el nombre y el lugar
+// de un informe de la guía.
+// 🔴 Falla con: un informe con nombre de la lista de lo sensible que pasa como papeleo.
+test('ComoLaFoto_InformeSensible_SeDescarta (T-885)', (t) => {
+  const a = repo(t, { 'LEEME.md': 'hola\n', [HISTORIA_OCULTA]: TEXTO_DE_LA_HISTORIA });
+  const lista = SO.sinLaHistoriaEn(a, path.join(a, HISTORIA_OCULTA));
+  assert.ok(lista.length >= 4, JSON.stringify(lista));
+  const sensible = lista[1];
+  // con los patrones de fábrica la carpeta qa de una historia que no es sensible nunca lo es: la comprobación cuida los
+  // que suma la organización. Se prueba con una lista que la incluye, sólo durante la prueba
+  const sig = require(path.join(RAIZ, 'scripts', 'lib', 'signatures.js'));
+  const deFabrica = sig.SENSITIVE;
+  sig.SENSITIVE = [...deFabrica, sensible];
+  t.after(() => { sig.SENSITIVE = deFabrica; });
+  assert.ok(SO.esSensible(sensible), 'la ruta quedó en la lista de lo sensible');
+  assert.deepStrictEqual(SO.comoLaFoto({ repo: a, sinLaHistoria: lista }).sinLaHistoria, lista.filter((r) => r !== sensible));
+});
+
+// Caso (T-885): sin la ruta de la historia en el marcador, el ok de guardar se toma como antes: sin `sinLaHistoria`.
+// 🔴 Falla con: un ok con `sinLaHistoria` inventada, o que no se puede tomar, cuando el marcador no dice la historia.
+test('ApproveSave_SinStoryPath_HuellaComoAntes (T-885)', (t) => {
+  const a = repo(t, { 'LEEME.md': 'hola\n', [HISTORIA_OCULTA]: TEXTO_DE_LA_HISTORIA });
+  const marker = corridaLimpia([a], { storyPath: undefined });
+  const r = SO.antesDeFirmar({ via: 'ventana', marker, repos: [a] });
+  assert.strictEqual(r.codigo, 0, r.motivo);
+  assert.strictEqual(r.huellas[0].sinLaHistoria, undefined);
+  assert.strictEqual(r.huellas[0].arbol, SO.huella(a).arbol);
+});
+
+// Caso (T-885): si la huella con la regla de la foto no se puede tomar, el ok por delegación no sale, y el motivo dice
+// que no se pudo medir (no «cambió»). Se fuerza con la carpeta de objetos de git sin permiso de escritura: la huella
+// sin la historia es un árbol nuevo que git no puede guardar.
+// 🔴 Falla con: el ok por delegación que sale, o un motivo que dice «cambió» cuando lo que falló fue la medición.
+test('Delegada_HuellaDeLaFotoSinMedir_NoFirmaYLoDice (T-885)', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, (t) => {
+  const a = repo(t, { 'LEEME.md': 'hola\n', [HISTORIA_OCULTA]: TEXTO_DE_LA_HISTORIA });
+  const story = path.join(a, HISTORIA_OCULTA);
+  const marker = corridaLimpia([a], { storyPath: story, prepareCommitHuellas: SO.huellas([a], { story }) });
+  // lo de ahora, tomado con otra regla (sin sacar la historia): limpia tiene que volver a medir con la de la foto
+  const ahora = SO.huellas([a]);
+  const objetos = path.join(a, '.git', 'objects');
+  const carpetas = [objetos, ...fs.readdirSync(objetos).map((d) => path.join(objetos, d)).filter((d) => fs.statSync(d).isDirectory())];
+  // un archivo nuevo obliga a git a escribir un árbol que no existe
+  escribir(a, 'otro.md', 'nuevo\n');
+  let l;
+  // los permisos vuelven antes de que la limpieza del repo lo borre
+  try {
+    for (const d of carpetas) fs.chmodSync(d, 0o555);
+    l = SO.limpia({ marker, repos: [a], ahora });
+  } finally {
+    for (const d of carpetas) fs.chmodSync(d, 0o755);
+  }
+  assert.ok(l.falta, JSON.stringify(l));
+  assert.match(l.falta, /no pude medirlo con la regla de la foto del pedido/);
+});

@@ -634,3 +634,50 @@ test('61 Detector_InsideAnEmbeddedFile_IsNotAName — una sigla corta adentro de
   // un nombre largo no aparece por azar: adentro de la tira también es un hallazgo
   assert.strictEqual(hits(`data:image/png;base64,${tira}Globexcorp${tira}`), 1, 'un nombre de 10 letras entero adentro');
 });
+
+// 🔴 Falla con: una excepción de un nombre neutro (`acme-sql`) que deja de valer cuando el texto trae la barra que el shell
+// quita delante del guion (`acme\-sql`): el detector marca «host-interno» un nombre que no es real (T-895).
+test('62 Detector_ExcepcionConBarraDeEscape_SigueValiendo', () => {
+  const cfg = {
+    ...CFG,
+    patrones: [{ nombre: 'host-sql-de-laboratorio', categoria: 'host-interno', regex: '[A-Za-z0-9-]+\\.ejemplo\\.invalid', pistas: ['ejemplo.invalid'] }],
+    permitidos: [{ archivo: 'tests/**', patron: 'acme-sql\\.ejemplo', motivo: 'el nombre neutro de la guía' }],
+  };
+  const { dir, cfgPath } = sandbox({
+    'tests/a.sh': ['sqlcmd -S acme-sql.ejemplo.invalid', 'sqlcmd -S acme\\-sql.ejemplo.invalid', 'sqlcmd -S ac\\me-sql.ejemplo.invalid', ''].join('\n'),
+    'tests/b.sh': 'sqlcmd -S otro\\-sql.ejemplo.invalid\n',
+  }, cfg);
+  const r = correrJson(dir, cfgPath);
+  assert.deepStrictEqual(r.json.hallazgos.map((h) => `${h.archivo}:${h.linea}:${h.regla}`), ['tests/b.sh:1:host-sql-de-laboratorio'],
+    'el neutro con o sin barra es la excepción; otro nombre con barra sigue frenando, con su regla');
+  assert.strictEqual(r.json.permitidos, 3);
+});
+
+// 🔴 Falla con: el freno de nombres que frena sin decir qué regla coincidió (T-895), o que lo dice también para un
+// término de la lista, cuyo nombre es el nombre real.
+test('63 FrenoDeNombres_DiceLaReglaDeUnPatron_NuncaLaDeUnTermino', () => {
+  const nn = require(path.join(__dirname, '..', 'publishing', 'new-names.js'));
+  const cfg = { ...CFG, patrones: [{ nombre: 'host-sql-de-laboratorio', categoria: 'host-interno', regex: '[A-Za-z0-9-]+\\.ejemplo\\.invalid' }] };
+  const { cfgPath } = sandbox({}, cfg);
+  const det = require(DETECTOR).cargarConfig(cfgPath, fs.readFileSync(cfgPath, 'utf8'));
+  assert.strictEqual(nn.reglaQueSeDice(det, 'host-sql-de-laboratorio'), 'host-sql-de-laboratorio');
+  assert.strictEqual(nn.reglaQueSeDice(det, 'host-sql-de-laboratorio (partido con comillas)'), 'host-sql-de-laboratorio');
+  assert.strictEqual(nn.reglaQueSeDice(det, 'Acmecorp'), null, 'el nombre de un término es el nombre real: no se dice');
+  assert.strictEqual(nn.reglaQueSeDice(det, 'Pepe (pegada a una palabra)'), null);
+  assert.strictEqual(nn.reglaQueSeDice(null, 'host-sql-de-laboratorio'), null);
+});
+
+// 🔴 Falla con: un nombre real escondido detrás de un nombre neutro y una barra (`acme-sql\Globexcorp`,
+// `acme-sql\-real.ejemplo.invalid`): la excepción del neutro no cubre lo que sigue a la barra (T-895, revisión de Fable).
+test('62b Detector_BarraDeEscape_NoEscondeUnNombreRealDetrasDelNeutro', () => {
+  const cfg = {
+    ...CFG,
+    terminos: [...CFG.terminos, { patron: 'Globexcorp', categoria: 'cliente' }],
+    patrones: [{ nombre: 'host-sql-de-laboratorio', categoria: 'host-interno', regex: '[A-Za-z0-9-]+\\.ejemplo\\.invalid', pistas: ['ejemplo.invalid'] }],
+    // una excepción floja (sin anclar), como las que puede tener una lista real
+    permitidos: [{ archivo: 'tests/**', patron: 'acme-sql', motivo: 'el nombre neutro de la guía' }],
+  };
+  const { dir, cfgPath } = sandbox({ 'tests/c.sh': ['x acme-sql\\Globexcorp', 'x acme\\-sqlGlobexcorp', ''].join('\n') }, cfg);
+  const r = correrJson(dir, cfgPath);
+  assert.deepStrictEqual(r.json.hallazgos.map((h) => `${h.linea}:${h.categoria}`), ['1:cliente', '2:cliente']);
+});

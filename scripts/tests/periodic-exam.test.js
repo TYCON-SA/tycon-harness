@@ -2464,3 +2464,13 @@ test('T99 los ejecutables falsos compartidos siguen como se escribieron: ningún
     assert.strictEqual(fs.statSync(fuente).mode & 0o777, 0o555, `${fuente}: alguien le cambió los permisos`);
   }
 });
+
+test('T100 @fix-T-908 el examen pone NoDefaultCurrentDirectoryInExePath al arrancar: corre fuera de la sesión y sus hijos la heredan', () => {
+  const leer = `require(${JSON.stringify(EXAMEN)}); process.stdout.write(String(process.env.NoDefaultCurrentDirectoryInExePath))`;
+  const sinVariable = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toLowerCase() !== 'nodefaultcurrentdirectoryinexepath'));
+  const puesta = spawnSync(process.execPath, ['-e', leer], { env: sinVariable, encoding: 'utf8', windowsHide: true });
+  assert.strictEqual(puesta.status, 0, puesta.stderr);
+  assert.strictEqual(puesta.stdout, '1', 'sin la variable, la pone');
+  const propia = spawnSync(process.execPath, ['-e', leer], { env: { ...sinVariable, NoDefaultCurrentDirectoryInExePath: 'x' }, encoding: 'utf8', windowsHide: true });
+  assert.strictEqual(propia.stdout, 'x', 'con un valor propio, queda el propio');
+});

@@ -867,6 +867,17 @@ function cmdAdhoc(sub, payloadJson) {
     const via = r.via;
     const by = r.sesion || estado.SID;
     const existing = io.readAdhoc(STATE_DIR, destino);
+    // el carril anterior de la sesión en otra copia (ninguno de sus repos está en la lista nueva): lo que mide una copia
+    // (los archivos tocados, las rutas, las bases, la marca de riesgo, las constancias y la maqueta) no pasa a la otra
+    const delMismoRepo = (() => {
+      if (!existing) return null;
+      const baseLib = require('./adhoc-base.js');
+      const nuevos = [...new Set(allowedFiles.map(baseLib.raizDe).filter(Boolean))];
+      const viejos = [...new Set([...(existing.allowedFiles || []), ...(existing.files || []), ...(existing.rutas || [])]
+        .map(baseLib.raizDe).filter(Boolean).concat(Object.keys(existing.bases || {})))];
+      if (!nuevos.length || !viejos.length) return existing;
+      return viejos.some((v) => nuevos.some((n) => baseLib.mismoRepo(v, n))) ? existing : null;
+    })();
     const pedido = payload.maxFiles !== undefined ? payload.maxFiles : (existing ? existing.maxFiles : topes.maximo);
     const maxFiles = ciRojo ? firmas.TOPE_CI_ROJO : cupoAlDeclarar({ pedido: payload.maxFiles, existing, via, topes, sobreCupo: firmaDelPedido === firmas.SOBRE_CUPO });
     // la marca del sobre cupo: la pone la firma nueva y se conserva mientras el cupo siga por encima del tope. Un carril
@@ -877,7 +888,7 @@ function cmdAdhoc(sub, payloadJson) {
       reason, maxFiles,
       // la lista cerrada de archivos: el portón y el freno de guardar no dejan pasar lo que no nombra
       allowedFiles,
-      files: existing ? (existing.files || []) : [],
+      files: delMismoRepo ? (delMismoRepo.files || []) : [],
       declaredAt: existing ? existing.declaredAt : nowIso(),
       lastTouch: nowIso(),
       // la carpeta de la lista (la de --repo, o la de la sesión destino), no la de quien lo pidió: `adhoc test --repo` y la
@@ -891,21 +902,21 @@ function cmdAdhoc(sub, payloadJson) {
       // la hora de fin que declaró la sesión con `adhoc until` sigue valiendo al agrandar el carril
       ...(existing && existing.until ? { until: existing.until } : {}),
       // la maqueta aprobada y la captura también: el freno de guardar mide si siguen valiendo
-      ...(maqueta ? { mockup: { ...maqueta, at: nowIso() } } : (existing && existing.mockup ? { mockup: existing.mockup } : {})),
-      ...(existing && existing.capture ? { capture: existing.capture } : {}),
+      ...(maqueta ? { mockup: { ...maqueta, at: nowIso() } } : (delMismoRepo && delMismoRepo.mockup ? { mockup: delMismoRepo.mockup } : {})),
+      ...(delMismoRepo && delMismoRepo.capture ? { capture: delMismoRepo.capture } : {}),
       // y la base: anotar la maqueta no achica lo que se mide de la rama
-      ...(existing && existing.bases ? { bases: existing.bases } : {}),
+      ...(delMismoRepo && delMismoRepo.bases ? { bases: delMismoRepo.bases } : {}),
       // la respuesta sobre los datos, y lo que anotó el freno de los datos y el click del dueño que lo dejó pasar
       ...(payload.datos ? { datos: payload.datos } : existing && existing.datos ? { datos: existing.datos } : {}),
-      ...(existing && existing.frenoDatos ? { frenoDatos: existing.frenoDatos } : {}),
-      ...(existing && existing.datosPermitido ? { datosPermitido: existing.datosPermitido } : {}),
+      ...(delMismoRepo && delMismoRepo.frenoDatos ? { frenoDatos: delMismoRepo.frenoDatos } : {}),
+      ...(delMismoRepo && delMismoRepo.datosPermitido ? { datosPermitido: delMismoRepo.datosPermitido } : {}),
       ...(existing && existing.untilAt ? { untilAt: existing.untilAt } : {}),
       // el arreglo de un rojo de CI: el pedido, el control que falló y la punta desde la que se mide
       ...(ciRojo ? { ciRojo } : {}),
       // las rutas anotadas, la marca de riesgo y las constancias, con el motivo que sea: valen por su huella, y declarar
       // el carril de nuevo no las vence
-      ...(existing ? Object.fromEntries(['rutas', 'riesgoAlto', 'revisoresEsperados', 'revisores', 'pase', 'pruebas', 'pruebasPorRepo']
-        .filter((k) => existing[k] !== undefined).map((k) => [k, existing[k]])) : {}),
+      ...(delMismoRepo ? Object.fromEntries(['rutas', 'riesgoAlto', 'revisoresEsperados', 'revisores', 'pase', 'pruebas', 'pruebasPorRepo']
+        .filter((k) => delMismoRepo[k] !== undefined).map((k) => [k, delMismoRepo[k]])) : {}),
     };
     // abrir trae la base de cada repo de la lista, como el primer toque: sin red abre igual, con la base «sin traer» y el
     // aviso. Un repo que ya tiene la suya la conserva. La base se anota con la raíz de git, la misma con que la busca la

@@ -773,9 +773,38 @@ const MARCA = /\s*`?@runtime-exempt\(.*$/;
 const MARCA_DE_PANTALLA = /\s+`?@sin-pantalla`?(?=\s|$|[.,;:)])/gi;
 // las claves de un renglón del enlace `followed_up_by:` (story-format.md §1.2)
 const CLAVE_DEL_ENLACE = /^\s*(?:-\s+)?(?:id|date|type|summary|reason)\s*:/;
-// la cerca de un bloque, con la regla de Markdown: tres o más comillas invertidas sin otra después (```js, ``````), o
-// ~~~. Un renglón que abre y cierra (```x```) es código en línea. La misma regla que write-followups
-const BLOQUE = /^\s*(`{3,}[^`]*$|~~~)/;
+// La cerca de un bloque, con la regla de Markdown (T-903): abre con tres o más comillas invertidas sin otra después
+// (```js, ``````) o con tres o más tildes; cierra sólo con otra del mismo carácter, por lo menos igual de larga y sin
+// nada después. Un ``` adentro de un bloque de cuatro no lo cierra, y ```x``` es código en línea. Devuelve el bloque
+// abierto (`{ car, largo }`), 'cierra', o null si el renglón no es una cerca que cambie algo. La misma regla que
+// pipeline-findings.js `parseFollowupsSection`
+const CERCA = /^\s*(`{3,}|~{3,})(.*)$/;
+function cercaDelBloque(linea, abierto) {
+  const m = CERCA.exec(linea);
+  if (!m) return null;
+  const [, marca, resto] = m;
+  if (!abierto) return marca[0] === '`' && resto.includes('`') ? null : { car: marca[0], largo: marca.length };
+  return marca[0] === abierto.car && marca.length >= abierto.largo && !resto.trim() ? 'cierra' : null;
+}
+// Los renglones de cerca que abren un bloque que nunca se cierra: no cuentan como cerca. Un bloque roto (un ``` suelto
+// en el Change Log, o anidado del mismo largo) dejaría todo lo que sigue adentro, y un criterio cambiado después no
+// contaría. Se ignora la cerca que abre el que no cierra y se vuelve a emparejar, hasta que no quede ninguno abierto
+function cercasQueNoCierran(lineas) {
+  const ignorar = new Set();
+  for (let vuelta = 0; vuelta <= lineas.length; vuelta++) {
+    let abierto = null;
+    let desde = -1;
+    for (const [i, l] of lineas.entries()) {
+      if (ignorar.has(i)) continue;
+      const c = cercaDelBloque(l, abierto);
+      if (c === 'cierra') abierto = null;
+      else if (c) { abierto = c; desde = i; }
+    }
+    if (!abierto) return ignorar;
+    ignorar.add(desde);
+  }
+  return ignorar;
+}
 // lo que corta el motivo partido de una marca: un renglón en blanco, sin sangría, otro criterio o elemento, un bloque
 const CORTA_EL_MOTIVO = /^\s*$|^\S|^\s*(\d+\.|[-*+])\s|^\s*(```|~~~)/;
 function sinPapeleoDeLaHistoria(txt) {
@@ -783,9 +812,11 @@ function sinPapeleoDeLaHistoria(txt) {
   let nivel = 0;
   let criterios = false;
   let enBloque = false;
+  let bloque = null;           // el bloque de código abierto: su cerca (cercaDelBloque)
   let motivoAbierto = false;   // la marca ocupó su renglón: los renglones con sangría que siguen son su motivo
   // el fin de renglón no es contenido: write-followups puede escribir con el de la historia o con `\n` (T-858)
   const lineas = String(txt).replace(/\r\n/g, '\n').split('\n');
+  const noSonCerca = cercasQueNoCierran(lineas);
   // los renglones en blanco antes de un título y los del final de la historia no son contenido: write-followups agrega uno
   // antes de su título (T-858). Se sacan antes de cada título que queda, no al entrar a una sección de papeleo: así una
   // sección de papeleo agregada en el medio de la historia no se lleva el blanco que separa la anterior de la siguiente
@@ -831,7 +862,10 @@ function sinPapeleoDeLaHistoria(txt) {
       if (!nivel && n === 2 && (SECCION_DE_PAPELEO.test(nombre) || SECCION_DE_SEGUIMIENTOS.test(nombre))) nivel = n;
       if (n <= 2) criterios = n === 2 && SECCION_DE_CRITERIOS.test(nombre);
     }
-    if (BLOQUE.test(l)) enBloque = !enBloque;
+    const cerca = noSonCerca.has(i) ? null : cercaDelBloque(l, bloque);
+    if (cerca === 'cierra') bloque = null;
+    else if (cerca) bloque = cerca;
+    enBloque = !!bloque;
     if (nivel) continue;
     if (/^\**status\**\s*:/i.test(l)) continue;
     let sinMarca = l;
