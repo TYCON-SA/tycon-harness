@@ -38,7 +38,9 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const gh = require('./command-readers.js').lectorDe('gh');
+// el lector común de comandos (U1c): las palabras de cada `gh` y los tramos del comando con sus tuberías
+const SP = require('./shell-parse.js');
+const gh = SP.lectorDe('gh');
 
 const FIRMA = 'escape:external-pr';
 const MUTACION = /\b(enqueuePullRequest|enablePullRequestAutoMerge|mergePullRequest)\b/;
@@ -374,24 +376,26 @@ function leer(comando) {
 
 // Los programas que sólo leen lo que les llega por una tubería: no corren nada de ese texto
 const LECTORES_DE_SALIDA = new Set(['jq', 'grep', 'egrep', 'fgrep', 'rg', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'cat', 'column']);
-/** ¿Alguna tubería del comando (`|` o `|&`) manda la salida a algo que no es un lector de la lista, escrito tal cual? */
-function salidaAOtroPrograma(cmd, hondo = 0) {
-  if (hondo > 8) return true;
+/**
+ * ¿Alguna tubería del comando (`|` o `|&`) manda la salida a algo que no es un lector de la lista, escrito tal cual?
+ * Lo lee el lector común (`leerComando` de shell-parse.js, U1c): cada comando que corre dice si recibe por la tubería la
+ * salida de la etapa de antes (`porTuberia`), también adentro de una sustitución entre comillas (`x="$(gh … | bash)"`),
+ * de un grupo o de una subshell (`| { bash; }`). El patrón de un `case` (`MERGED*|CLOSED*)`) no es una tubería (T-979).
+ * El que recibe se mira por su primera palabra como está escrita: sin comillas, `$`, barras ni comodines, y de la lista.
+ */
+function salidaAOtroPrograma(cmd) {
   // la salida corrida sin tubería a la vista: una sustitución de proceso (`> >(bash)`, `bash <(…)`), `eval`, `source`,
   // `sh -c` (revisión de Fable de T-922). Mirado en el texto entero: de más, nunca de menos
   if (/[<>]\(|(?:^|[\s;&|(`])(?:eval|source|\.)\s|\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-\w*c\b/.test(cmd)) return true;
-  const f = require('./command-tokens.js').fichas(cmd);
-  // una sustitución entre comillas (`x="$(gh … | bash)"`) queda adentro de una palabra: se mira su texto también
-  if (f.some((x) => x.op === undefined && x.expande && /\$\(|`/.test(x.texto) && salidaAOtroPrograma(x.texto, hondo + 1))) return true;
-  for (let k = 0; k < f.length; k += 1) {
-    if (f[k].op !== '|') continue;
-    let j = k + 1;
-    if (f[j] && f[j].op === '&') j += 1;
-    const sig = f[j];
-    if (!sig || sig.op !== undefined || !sig.esBandera || sig.expande || sig.escapada) return true;
-    if (!LECTORES_DE_SALIDA.has(nombreDe(sig.texto))) return true;
-  }
-  return false;
+  let l;
+  try { l = SP.leerComando(cmd, { cwd: null }); } catch (_) { return true; }   // lo que no se pudo leer no se dio por leído
+  // un comando que no se pudo partir o que va más hondo de lo que el lector sigue: puede tener tuberías que no se vieron
+  if (l.dudas.some((d) => /no se pudo partir|niveles de comandos/.test(d))) return true;
+  return l.comandos.some((c) => {
+    if (!c.porTuberia) return false;
+    const prog = (c.crudas || [])[0];
+    return !prog || !/^[A-Za-z0-9_./-]+$/.test(prog) || !LECTORES_DE_SALIDA.has(nombreDe(prog));
+  });
 }
 
 /** ¿El comando trae sus pedidos enteros a la vista? (la ventana de permiso no firma lo escondido) */

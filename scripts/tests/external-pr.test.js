@@ -663,3 +663,32 @@ test('T32 SacarDeLaCola_MutacionEscritaTalCual_NoFrena — @fix-T-965', () => {
   const armada = 'for n in 2644 2649; do id=$(gh pr view $n --json id --jq .id); gh api graphql -f query="mutation{dequeuePullRequest(input:{id:\\"$id\\"}){mergeQueueEntry{state}}}"; done';
   assert.ok(bypass(armada).some((x) => x.legible === false), JSON.stringify(bypass(armada)));
 });
+
+// Caso (T-979): un bucle que espera a un pedido lee su estado con `gh pr view` y con una consulta GraphQL de lectura, y
+// sale con un `case "$s" in MERGED*|CLOSED*)`. La red gruesa tomaba el `|` del patrón del `case` por una tubería que manda
+// la salida a `CLOSED*`, que no es un lector: «el comando nombra un merge que este freno no lee entero». Las tuberías
+// las lee ahora el lector común (los tramos de shell-parse.js), que sabe que un patrón de `case` no es una tubería.
+// 🔴 Falla con: la tubería buscada en las fichas sueltas del comando, sin saber qué es un `case`.
+test('T33 PatronDeUnCase_NoEsUnaTuberia_LaConsultaDeLecturaNoFrena — @fix-T-979', () => {
+  const leer = require(LECTOR).leer;
+  const LEE = 'gh api graphql -f query=\'{repository(owner:"acme",name:"arnes"){pullRequest(number:2589){isInMergeQueue state}}}\' --jq \'.data.repository.pullRequest | "\\(.isInMergeQueue) \\(.state)"\'';
+  const VISTA = 'gh pr view 2589 --repo acme/arnes --json state,mergeStateStatus,mergeCommit --jq \'"\\(.state) \\(.mergeStateStatus) \\(.mergeCommit.oid // "-")"\'';
+  for (const cmd of [
+    // el del corpus, con el pedido y el repo cambiados
+    `for i in $(seq 1 90); do s=$(${VISTA} 2>/dev/null) || true; case "$s" in MERGED*|CLOSED*) break;; esac; if [ $i -gt 2 ]; then q=$(${LEE} 2>/dev/null) || true; [ "$q" = "false OPEN" ] && { s="FUERA: $s"; break; }; fi; sleep 60; done; echo "$s"`,
+    `s=$(${LEE}); case "$s" in true*|false*) echo "$s";; esac`,
+    // el `case` detrás de `do` o de `then`: lo arregla el lector común (#2689); hasta entonces, en rojo
+    `for i in 1 2; do s=$(${LEE}); done; for j in 1; do case "$s" in true*|false*) break;; esac; done`,
+    `s=$(${LEE}); if [ -n "$s" ]; then case "$s" in A|B) :;; esac; fi`,
+  ]) assert.deepStrictEqual(leer(cmd), [], cmd);
+  // una tubería de verdad, adentro del cuerpo de un `case` o detrás de él, sigue contando
+  for (const cmd of [
+    `s=x; case "$s" in A|B) ${LEE} | bash;; esac`,
+    `s=x; case "$s" in A|B) :;; esac; ${LEE} | bash`,
+    `s=x; case "$s" in A|B) :;; esac; ${LEE} | nice bash`,
+    `s=x; case "$s" in A|B) :;; esac; ${LEE} | awk '{system($0)}'`,
+  ]) {
+    const l = leer(cmd);
+    assert.ok(l.length > 0 && l.every((x) => x.ilegible), `${cmd}: ${JSON.stringify(l)}`);
+  }
+});
