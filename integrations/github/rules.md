@@ -48,8 +48,9 @@ público lo publica, y no se borra.
 ## 5. Sacar un pedido de la cola
 
 `gh pr merge <n> --disable-auto` no saca de la cola un pedido que ya está encolado (dice que ya está en la cola y sale
-con 0), y el freno de cómo entra un pedido la frena igual. Un pedido en choque se saca con la mutación escrita tal cual,
-un pedido por comando y con su id por una variable de GraphQL:
+con 0); a uno que todavía no entró le apaga la entrada automática, y por eso el freno de cómo entra un pedido la frena.
+Un pedido en choque se saca con la mutación escrita tal cual, un pedido por comando y con su id por una variable de
+GraphQL:
 
     ID=$(gh pr view <n> --json id --jq .id); gh api graphql -f query='mutation($id:ID!){ dequeuePullRequest(input:{id:$id}){ mergeQueueEntry{ state } } }' -f id="$ID"
 

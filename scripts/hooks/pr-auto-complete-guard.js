@@ -492,7 +492,7 @@ retrospectiva y las notas de versión los identifican uno por uno. Lo abre y lo 
   Skill(skill="tycon-merge-to-main", args="source=<rama> target=main")
 
 Cómo seguir: a mano, \`gh pr merge <n> --merge\` (o \`--merge --auto\`). Para sacar de la cola un pedido en choque
-(esa opción no lo saca): la regla «Sacar un pedido de la cola» de las reglas de la plataforma (rules.md de su
+(\`--disable-auto\` no lo saca): la regla «Sacar un pedido de la cola» de las reglas de la plataforma (rules.md de su
 integración). Para saltear este freno una sola vez, a propósito, el prefijo va PEGADO al comando:
 TYCON_PR_BY_HAND=1 gh pr merge …`);
 }

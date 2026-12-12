@@ -581,7 +581,7 @@
         },
         {
           "id": "frena-disable-auto-y-dice-como-sacar-de-la-cola",
-          "_por_que": "T-965: --disable-auto sigue frenando (no saca de la cola un pedido ya encolado y apaga su entrada automática); el cartel da la forma que sí lo saca.",
+          "_por_que": "T-965: --disable-auto sigue frenando: a un pedido ya encolado no lo saca de la cola, y a uno que todavía no entró le apaga la entrada automática. El cartel nombra la regla que sí lo saca.",
           "type": "must-block",
           "stdin": {
             "tool_name": "Bash",
