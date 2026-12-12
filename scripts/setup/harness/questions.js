@@ -43,14 +43,9 @@ const ASK_INTEGRATIONS = 'Nombres separados por coma, o Enter: ';
 const MAX_TRIES = 3;
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-// las variables de `env` que el arnés escribe sólo en Windows (shared.js `ENV_CANONICAL_WINDOWS`): fuera de Windows no
-// cuentan como ajuste
-const SOLO_WINDOWS = (() => { try { return Object.keys(require('./shared.js').ENV_CANONICAL_WINDOWS || {}).map((k) => `env.${k}`); } catch (_) { return []; } })();
-const esWindows = (platform) => platform === 'win32' || platform === 'windows';
-const ajusteDelSistema = (e, platform) => e.kind === 'setting' && (esWindows(platform) || !SOLO_WINDOWS.includes(e.id));
 
 /** Lo que trae un perfil, contado desde la lista de efectos (sin las integraciones ni lo que nace apagado). */
-function profileCounts(effects, profile, platform = process.platform) {
+function profileCounts(effects, profile) {
   const inP = (e) => e && Array.isArray(e.profiles) && e.profiles.includes(profile);
   const always = (e) => e.when === 'always';
   const list = (Array.isArray(effects) ? effects : []).filter(inP);
@@ -59,7 +54,7 @@ function profileCounts(effects, profile, platform = process.platform) {
     hooks: hooks.length,
     brakes: hooks.filter((e) => e.blocks && e.blocks !== 'no').length,
     blocks: list.filter((e) => e.kind === 'block' && always(e)).length,
-    settings: list.filter((e) => ajusteDelSistema(e, platform)).length,
+    settings: list.filter((e) => e.kind === 'setting').length,
     gitHooks: list.filter((e) => e.kind === 'git-hook' && always(e)).length,
     tasks: list.filter((e) => e.kind === 'task' && always(e)).length,
   };
@@ -284,14 +279,14 @@ function homeRelative(dir, home) {
  * `tools`: las herramientas a enchufar (`claude`, `codex`); `integrations`: los nombres prendidos; `packs`: el valor de
  * `packs.default`.
  */
-function shortPlan({ effects, profile, version, tree, home = null, tools = [], team = null, integrations = [], packs = 'none', platform = process.platform }) {
+function shortPlan({ effects, profile, version, tree, home = null, tools = [], team = null, integrations = [], packs = 'none' }) {
   const inP = (e) => e && Array.isArray(e.profiles) && e.profiles.includes(profile);
   const list = (Array.isArray(effects) ? effects : []).filter(inP);
   const always = (e) => e.when === 'always';
   const noPacks = packsText(packs) === 'none';
   const blocks = list.filter((e) => e.kind === 'block' && always(e) && !(noPacks && /packs/.test(String(e.id_pattern || e.id || '')))).length;
   const gitHooks = list.some((e) => e.kind === 'git-hook' && always(e));
-  const settings = list.filter((e) => ajusteDelSistema(e, platform)).length;
+  const settings = list.filter((e) => e.kind === 'setting').length;
   const reads = list.some((e) => e.kind === 'import');
   const adds = [
     blocks ? `${plural(blocks, 'bloque de reglas', 'bloques de reglas')} que cambian cómo te contesta tu agente en todos tus proyectos` : null,
