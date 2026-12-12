@@ -1886,11 +1886,19 @@ function fallenLines(falla) {
 /**
  * El modo freno con su reloj: la revisión corre en un hilo del reloj común (`vigilar`) y, si no contesta en su tope,
  * frena en su terreno y deja pasar avisando fuera de él. Sin el reloj (la biblioteca no carga, un Node sin
- * `worker_threads`), revisa como siempre, sin reloj. `raw`: la entrada ya leída (null si no se pudo leer).
+ * `worker_threads`), frena en su terreno y revisa sin reloj fuera de él. `raw`: la entrada ya leída (null si no se pudo
+ * leer: se dice en el acto).
  */
 function hookWithClock(raw, env = process.env) {
   let reloj = null;
   try { reloj = require(GATE_CLOCK); require('worker_threads'); } catch (_) { reloj = null; }
+  // sin el reloj común (un arnés roto) no se revisa sin reloj lo que puede publicar: colgado, la herramienta lo cortaría a
+  // los 600 s y el `gh` correría sin mirar. Fuera del terreno, revisa como siempre
+  if (!reloj && raw !== null && inTerrain(terrainText(raw))) {
+    process.stderr.write(`⛔ FRENADO — falta el reloj común de los frenos (${path.relative(ROOT, GATE_CLOCK)}) y este comando puede publicar: no lo reviso sin reloj.\n   Cómo seguir: reparalo con /tycon-harness, que dice si el arnés quedó bien instalado; después volvé a correr el comando.\n`);
+    process.exitCode = 2;
+    return;
+  }
   // una entrada que no se pudo leer no se revisa: se dice en el acto, sin hilo
   if (!reloj || raw === null) {
     let r;

@@ -11,13 +11,25 @@ const unaLinea = (e) => String((e && e.message) || e).split('\n')[0].slice(0, 20
 // TYCON_PRE_EDIT_TIMEOUT_S, de 1 a 50), la edición no pasa. Sin el reloj, la herramienta los cortaría a los 600 s y la
 // edición pasaría sin mirar. Si el hilo se cae sin decidir, la red de abajo (`modo: 'net'`) frena la edición, como frena
 // un despachador que tira. Si la biblioteca del reloj no carga, decide como antes, sin reloj.
+// Al vencer, las firmas del dueño que un control reservó y el despachador no alcanzó a cerrar vuelven a su lugar: la
+// edición no pasó, y sin esto la firma quedaría perdida (el hilo avisa cada una al reservarla, owner-window.js).
 const { isMainThread, workerData } = require('worker_threads');
 if (isMainThread) {
   let reloj = null;
   try { reloj = require('./lib/gate-clock.js'); } catch { reloj = null; }
   if (reloj) {
+    const devolverFirmas = (motivo, notas) => {
+      const lista = (notas || []).map((n) => n && n.reserva).filter((r) => r && require('fs').existsSync(r.reservado));
+      if (!lista.length) return null;
+      try {
+        const ow = require(require('path').join(__dirname, '..', '..', '..', 'scripts', 'lib', 'owner-window.js'));
+        // ENOENT: el despachador la cerró justo antes de parar; no hay qué devolver
+        for (const { f, error } of ow.confirmarConsumos(lista, { paso: false })) if (error !== 'ENOENT') require('fs').writeSync(2, `⚠ la firma ${require('path').basename(f)} no se pudo devolver (${error}): queda reservada, no se reusa\n`);
+      } catch (e) { try { require('fs').writeSync(2, `⚠ las firmas reservadas no se pudieron devolver (${unaLinea(e)}): quedan reservadas\n`); } catch { /* sin dónde decirlo */ } }
+      return null;
+    };
     reloj.vigilar({ archivo: __filename, segundos: reloj.segundosDelReloj(process.env.TYCON_PRE_EDIT_TIMEOUT_S, 50),
-      nombre: 'hook-pre-edit', que: 'los controles de antes de editar' });
+      nombre: 'hook-pre-edit', que: 'los controles de antes de editar', alVencer: devolverFirmas });
     return;
   }
 } else if (workerData && workerData.modo === 'net') {

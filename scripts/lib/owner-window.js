@@ -3314,7 +3314,15 @@ function consumirArchivo({ firma, sesion, archivo, cwd, casa, ahora = Date.now()
   try { fs.renameSync(f, destino); } catch (e) {
     return { ok: false, motivo: e.code === 'ENOENT' ? 'la firma de la ventana ya se usó' : `la firma de la ventana no se pudo reservar (${e.code || e.message})` };
   }
-  if (Array.isArray(espera)) espera.push({ f, reservado: destino, ahora });
+  if (Array.isArray(espera)) {
+    espera.push({ f, reservado: destino, ahora });
+    // en el hilo de un freno con el reloj común, el hilo principal también la conoce: si el reloj corta el despachador
+    // antes de cerrarla, la devuelve (hook-pre-edit). El mensaje va sin la constancia: sólo las rutas y la hora
+    try {
+      const wt = require('worker_threads');
+      if (!wt.isMainThread && wt.parentPort) wt.parentPort.postMessage({ nota: { reserva: { f, reservado: destino, ahora } } });
+    } catch (_) { /* sin hilo principal a quien decírselo, queda como antes */ }
+  }
   avisarOficina(sesion, casa);
   return { ok: true, constancia: c };
 }

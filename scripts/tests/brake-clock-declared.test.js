@@ -175,3 +175,52 @@ test('T5 AntesDeEditar_HiloCaidoOTrabado_LaEdicionNoPasa @T-994 — los controle
   const pasa = correr(con("require('fs').readFileSync(0); process.exit(0);"), 'hook-pre-edit.js', evento);
   assert.strictEqual(pasa.code, 0, pasa.err);
 });
+
+// T6 AntesDeEditar_AlVencer_DevuelveLaFirmaReservada
+// 🔴 Falla con: el reloj que corta el despachador con una firma del dueño reservada y no la devuelve: el reintento dice
+// «se perdió, firmala de nuevo». La firma y su reserva son las de verdad (owner-window.js), en una casa de prueba.
+test('T6 AntesDeEditar_AlVencer_DevuelveLaFirmaReservada @T-994 — al vencer el reloj de antes de editar, la firma reservada vuelve', (t) => {
+  const casa = casaDePrueba('t994-firma');
+  t.after(casa.limpiar);
+  // la forma del arnés: skills/tycon-pipeline/scripts con el freno, el reloj y un despachador de juguete, y scripts/lib
+  const scripts = path.join(casa.dir, 'arnes', 'skills', 'tycon-pipeline', 'scripts');
+  fs.mkdirSync(path.join(scripts, 'lib'), { recursive: true });
+  fs.mkdirSync(path.join(casa.dir, 'arnes', 'scripts'), { recursive: true });
+  fs.symlinkSync(path.join(ROOT, 'scripts', 'lib'), path.join(casa.dir, 'arnes', 'scripts', 'lib'));
+  fs.copyFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'hook-pre-edit.js'), path.join(scripts, 'hook-pre-edit.js'));
+  fs.copyFileSync(CLOCK_SRC, path.join(scripts, 'lib', 'gate-clock.js'));
+  const ow = require(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'));
+  const firma = ow.FIRMAS_DE_ARCHIVO ? ow.FIRMAS_DE_ARCHIVO[0] : 'ALLOW_DOD_EVIDENCE_WRITE';
+  const archivo = path.join(casa.dir, 'evidencia.md');
+  const constancia = ow.firmarArchivo({ firma, via: 'prueba', sesion: 'sesion-t994', archivo, casa: casa.home });
+  // el despachador: abre los consumos como el de verdad, reserva la firma con owner-window y se traba
+  fs.writeFileSync(path.join(scripts, 'dispatch.js'), `module.exports = { dispatch() {
+  globalThis[Symbol.for('tycon.consumos-diferidos')] = [];
+  const ow = require(${JSON.stringify(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'))});
+  const r = ow.consumirArchivo({ firma: ${JSON.stringify(firma)}, sesion: 'sesion-t994', archivo: ${JSON.stringify(archivo)}, casa: ${JSON.stringify(casa.home)} });
+  if (!r.ok) { require('fs').writeSync(2, 'no reservó: ' + r.motivo + '\\n'); process.exit(0); }
+  for (;;) { /* trabado con la firma reservada */ }
+}, logDispatchFailure() {}, cerrarConsumos() {} };`);
+  const r = spawnSync(process.execPath, [path.join(scripts, 'hook-pre-edit.js')], { input: JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: archivo } }),
+    encoding: 'utf8', timeout: 30000, env: { ...casa.env, TYCON_PRE_EDIT_TIMEOUT_S: '1' } });
+  assert.strictEqual(r.status, 2, r.stderr);
+  assert.doesNotMatch(r.stderr, /no reservó/);
+  assert.match(r.stderr, /no alcanzó a decidir/);
+  assert.ok(fs.existsSync(constancia), `la firma volvió a su lugar (${r.stderr})`);
+  assert.deepStrictEqual(fs.readdirSync(path.dirname(constancia)).filter((n) => n.includes('.reservado-')), [], 'no queda reservada');
+});
+
+// T7 Publicacion_SinElRelojComun_FrenaEnSuTerreno
+// 🔴 Falla con: public-push-guard sin el reloj común al lado que revisa sin reloj un `gh` que publica: colgado, la
+// herramienta lo corta a los 600 s y el `gh` corre sin mirar.
+test('T7 Publicacion_SinElRelojComun_FrenaEnSuTerreno @T-994 — sin el reloj común, el freno de publicación no revisa sin reloj lo que publica', (t) => {
+  const { lab } = require('./lib/public-guard-lab.js');
+  const L = lab(t);
+  const colgado = L.roto('hang');
+  fs.rmSync(path.join(path.dirname(colgado), '..', '..', 'skills'), { recursive: true, force: true });
+  const dentro = L.correr(L.evento('gh pr create -R TYCON-SA/tycon-harness --title t --body b'), { guion: colgado, timeout: 15000 });
+  assert.strictEqual(dentro.code, 2, dentro.err);
+  assert.match(dentro.err, /falta el reloj común/);
+  const fuera = L.correr(L.evento('ls'), { guion: L.sola });
+  assert.strictEqual(fuera.code, 0, fuera.err);
+});

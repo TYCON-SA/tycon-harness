@@ -157,6 +157,16 @@ function salirConDos(hilos = [], codigo = 2) {
 }
 
 /**
+ * Desde el hilo del análisis, algo que el hilo principal tiene que saber si vence el reloj: le llega a `alVencer` en su
+ * segundo argumento, en orden. En el hilo principal no hace nada.
+ */
+function dejarNota(nota) {
+  const { isMainThread, parentPort } = require('worker_threads');
+  if (isMainThread || !parentPort) return;
+  try { parentPort.postMessage({ nota }); } catch { /* sin a quién decírselo, sigue */ }
+}
+
+/**
  * Le pasa al hilo principal el texto leído y espera que llegue. La entrada estándar no se puede leer dos veces, y un
  * mensaje de un hilo que se cae enseguida puede perderse: sin el texto, la segunda lectura no vería el comando.
  */
@@ -169,8 +179,10 @@ function entregarEntrada(puerto, datos, entrada) {
  * Corre `archivo` en un hilo y sale con su veredicto (0 o 2). Si termina de otra forma, otro hilo lee el comando con la
  * red de fallas (`modo: 'net'`); si tampoco contesta, o si se acaba el tiempo, el comando no corre.
  * `entrada`: el texto que el freno ya leyó de la entrada estándar; los hilos lo reciben (`workerData.entrada`) y no la
- * leen. `alVencer(motivo)`: lo que decide el freno cuando vence su reloj, `{ codigo: 0 | 2, texto }`; sin ella, o si no
- * devuelve eso, el comando no corre. No lee el comando con expresiones que puedan no terminar: corre en este hilo.
+ * leen. `alVencer(motivo, notas)`: lo que decide el freno cuando vence su reloj, `{ codigo: 0 | 2, texto }`; sin ella, o
+ * si no devuelve eso, el comando no corre. `notas`: lo que dejó el análisis con `dejarNota` y llegó antes de vencer (una nota del último instante puede no
+ * llegar); a los hilos ya se les pidió parar, y un hilo trabado en JavaScript para enseguida.
+ * No lee el comando con expresiones que puedan no terminar: corre en este hilo.
  */
 function vigilar({
   archivo, archivoRed = archivo, segundos = segundosDelFrenoDeEscrituras(),
@@ -181,6 +193,7 @@ function vigilar({
   // los hilos del análisis y de la red: al vencer el reloj se paran antes de cortar lo que lanzaron (salirConDos)
   const hilos = new Set();
   let entrada = typeof entradaLeida === 'string' ? entradaLeida : null;
+  const notas = [];
   // los pasos que anota el análisis, con cuánto duró cada uno: lo cortado dice en cuál estaba, y lo lento, en cuál se
   // le fue el tiempo. Antes del primero, el arranque: cargar el freno en el hilo y leer la entrada
   const inicio = Date.now();
@@ -198,7 +211,9 @@ function vigilar({
     cerrado = true;
     let propio = null;
     if (porReloj && typeof alVencer === 'function') {
-      try { propio = alVencer(motivo); } catch { propio = null; }
+      // primero se les pide parar a los hilos: lo que `alVencer` arregla con las notas no lo tiene que cambiar el análisis
+      for (const h of hilos) { try { h.terminate(); } catch { /* ya terminó */ } }
+      try { propio = alVencer(motivo, notas.slice()); } catch { propio = null; }
       if (!propio || (propio.codigo !== 0 && propio.codigo !== 2) || typeof propio.texto !== 'string') propio = null;
     }
     if (propio) {
@@ -229,6 +244,7 @@ function vigilar({
     hilos.add(hilo);
     hilo.on('message', (m) => {
       if (m && typeof m.paso === 'string') { cerrarPaso(); paso = m.paso; return; }
+      if (m && Object.prototype.hasOwnProperty.call(m, 'nota')) { notas.push(m.nota); return; }
       if (m && typeof m.entrada === 'string') entrada = m.entrada;
       Atomics.store(recibido, 0, 1);
       Atomics.notify(recibido, 0);
@@ -266,4 +282,4 @@ function vigilar({
   });
 }
 
-module.exports = { vigilar, segundosDelReloj, segundosDelFrenoDeEscrituras, entregarEntrada, anotarPaso, cargaDeLaMaquina };
+module.exports = { vigilar, segundosDelReloj, segundosDelFrenoDeEscrituras, entregarEntrada, anotarPaso, dejarNota, cargaDeLaMaquina };
