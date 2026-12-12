@@ -253,9 +253,11 @@ function formaDeLosCriterios(section) {
   return ['numerada', 'vineta-ac'].find((form) => new RegExp(FORM[form].re.source, 'm').test(section)) || null;
 }
 
-// ¿La lista numerada está entera bajo un solo título `### AC-N`? Ahí es el detalle de ese criterio, no la lista de todos.
+// ¿La lista numerada está entera bajo uno de varios títulos `### AC-N`? Ahí es el detalle de ese criterio, no la lista de
+// todos. Con un solo título en la sección, la lista son los criterios.
 function listaBajoUnTitulo(section) {
   const tramos = section.split(new RegExp(`(?=${FORM['titulo-ac'].re.source})`, 'm'));
+  if (tramos.filter((t) => FORM['titulo-ac'].re.test(t)).length < 2) return false;
   const conLista = tramos.filter((t) => new RegExp(FORM.numerada.re.source, 'm').test(t));
   return conLista.length === 1 && FORM['titulo-ac'].re.test(conLista[0]);
 }
@@ -281,7 +283,10 @@ function acTextsFromSpec(specContent, { maxChars = 600, crudo = false } = {}) {
   if (crudo) return textosCrudos(section);
   const forma = formaDeLosCriterios(section);
   const textos = textosDeLaForma(section, forma, maxChars);
-  return forma === 'numerada' && listaBajoUnTitulo(section) ? { ...textos, ...textosDeLaForma(section, 'titulo-ac', maxChars) } : textos;
+  if (forma !== 'numerada') return textos;
+  // una lista que está sólo adentro de un bloque de código es un ejemplo: los criterios están en las viñetas
+  if (!Object.keys(textos).length) return textosDeLaForma(section, 'vineta-ac', maxChars);
+  return listaBajoUnTitulo(section) ? { ...textos, ...textosDeLaForma(section, 'titulo-ac', maxChars) } : textos;
 }
 
 function textosDeLaForma(section, forma, maxChars) {

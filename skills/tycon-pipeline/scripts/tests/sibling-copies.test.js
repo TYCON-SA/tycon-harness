@@ -551,9 +551,24 @@ test('E19 si la historia es distinta en su copia, la copia no cuenta y se dice d
   const otra = armar((t) => t.replace('### Tests', '2. **Given** más, **When** pasa, **Then** otra cosa.\n\n### Tests'));
   assert.notStrictEqual(otra.m.perAc[1].verdict, 'RUNTIME', JSON.stringify(otra.m.warnings));
   assert.ok(otra.m.warnings.some((w) => w.includes(otra.suya) && /distinta/.test(w)), JSON.stringify(otra.m.warnings));
-  // el estado y los fines de línea no hacen otra historia
-  const misma = armar((t) => t.replace('status: in-progress', 'status: review').replace(/\n/g, '\r\n'));
+  // lo que escribe la ejecución mientras avanza no hace otra historia: el estado, el registro del agente y el de cambios
+  const misma = armar((t) => `${t.replace('status: in-progress', 'status: review')}\n## Dev Agent Record\n\n### File List\n\n- src/nuevo.js\n\n## Change Log\n\n- hecho\n`.replace(/\n/g, '\r\n'));
   assert.strictEqual(misma.m.perAc[1].verdict, 'RUNTIME', JSON.stringify(misma.m.warnings));
+});
+
+test('E23 el avance de las tareas y de las tandas no hace otra historia; una tanda bloqueada de un solo lado, sí', () => {
+  const lib = require(path.join(SCRIPTS, 'lib', 'companion-repos.js'));
+  const P = conEvidencia({ declarados: ['Back/src/viejo.js'], frontmatter: ['pipelines:', '  - name: A', '    status: ready-for-dev', '    acs: [1]'] });
+  fs.writeFileSync(P.storyPath, fs.readFileSync(P.storyPath, 'utf8').replace('### Tests', '### Tareas\n\n- [ ] una\n\n### Tests'));
+  P.enFecha(P.prod, 'tareas', P.ahora - 800);
+  const c = path.join(P.raiz, 'Prod--wt-x');
+  git(P.prod, 'worktree', 'add', '-q', '-b', 'wt/x-story-1.1', c);
+  const suya = path.join(c, 'stories', 'story-fixture.md');
+  const original = fs.readFileSync(suya, 'utf8');
+  const con = (t) => { fs.writeFileSync(suya, t); return lib.copiaDeLaHistoria(P.prod, P.storyPath, { numero: '1.1' }); };
+  assert.ok(con(original.replace('- [ ] una', '- [x] una')).copia);
+  assert.ok(con(original.replace('status: ready-for-dev', 'status: done')).copia);
+  assert.ok(con(original.replace('status: ready-for-dev', 'status: blocked')).distinta);
 });
 
 // 🔴 Falla con: la evidencia del clon se compara sólo con el código de la copia. En una copia vieja todo es anterior a la
@@ -575,11 +590,74 @@ test('E20 la evidencia del clon se juzga también con el código del clon', () =
   const igual = armar(() => {});
   assert.ok(igual.warnings.some((w) => /copia de la historia/.test(w)), JSON.stringify(igual.warnings));
   assert.strictEqual(igual.perAc[1].verdict, 'RUNTIME', JSON.stringify(igual.warnings));
-  const cambiado = armar((P) => {
+  const cambiar = (P) => {
     escribir(P.prod, { 'src/propio.js': 'v2\n' });
+    P.enFecha(P.prod, 'cambio posterior a la evidencia', P.ahora + 100);
+  };
+  const cambiado = armar(cambiar);
+  assert.notStrictEqual(cambiado.perAc[1].verdict, 'RUNTIME', JSON.stringify(cambiado.warnings));
+  // una copia abierta después de guardar la evidencia la trae por git: sigue siendo la del clon
+  const heredada = armar((P) => {
+    const c = path.join(P.raiz, 'Prod--wt-y');
+    git(P.prod, 'worktree', 'remove', '--force', c);
+    git(P.prod, 'branch', '-D', 'wt/y-story-1.1');
+    git(P.prod, 'worktree', 'add', '-q', '-b', 'wt/y-story-1.1', c);
+    escribir(c, { 'suelto.txt': 'x\n' });
+    cambiar(P);
+  });
+  assert.ok(heredada.warnings.some((w) => /copia de la historia/.test(w)), JSON.stringify(heredada.warnings));
+  assert.notStrictEqual(heredada.perAc[1].verdict, 'RUNTIME', JSON.stringify(heredada.warnings));
+});
+
+test('E24 lo que carga una prueba del clon también vence la evidencia del clon', () => {
+  const armar = (despues) => {
+    const P = conEvidencia({ declarados: ['pruebas/pantalla.test.js'] });
+    escribir(P.prod, { 'pruebas/pantalla.test.js': "// @story-1.1 @ac-1\nrequire('./ayuda.js');\n", 'pruebas/ayuda.js': 'v1\n' });
+    P.enFecha(P.prod, 'prueba', P.ahora - 600);
+    const vieja = path.join(P.raiz, 'Prod--wt-y');
+    git(P.prod, 'worktree', 'add', '-q', '-b', 'wt/y-story-1.1', vieja);
+    for (const d of [P.prod, vieja]) for (const f of ['pantalla.test.js', 'ayuda.js']) P.fechar(path.join(d, 'pruebas', f), P.ahora - 600);
+    escribir(vieja, { 'suelto.txt': 'x\n' });
+    P.humo();
+    despues(P);
+    return P.calcular();
+  };
+  const igual = armar(() => {});
+  assert.strictEqual(igual.perAc[1].verdict, 'RUNTIME', JSON.stringify(igual.warnings));
+  const cambiado = armar((P) => {
+    escribir(P.prod, { 'pruebas/ayuda.js': 'v2\n' });
     P.enFecha(P.prod, 'cambio posterior a la evidencia', P.ahora + 100);
   });
   assert.notStrictEqual(cambiado.perAc[1].verdict, 'RUNTIME', JSON.stringify(cambiado.warnings));
+});
+
+test('E25 los specs de un portón se leen del lado donde está guardado, y si ahí no están, del otro', () => {
+  const SIMULA = "await page.route('**/api/**', (route) => route.fulfill({ status: 200, body: '{}' }));\n";
+  const armar = (enElClon, enLaCopia) => {
+    const P = conEvidencia({ declarados: ['Back/src/nuevo.js'] });
+    const back = P.copiaConCodigo('src/nuevo.js');
+    fs.writeFileSync(P.storyPath, fs.readFileSync(P.storyPath, 'utf8').replace('`curl la pantalla`', '`pantalla.spec.ts`'));
+    escribir(P.prod, { 'fe/otro.txt': 'x\n', ...(enElClon ? { 'fe/pantalla.spec.ts': enElClon } : {}) });
+    P.enFecha(P.prod, 'specs', P.ahora - 600);
+    const historias = path.join(P.raiz, 'Prod--wt-x');
+    git(P.prod, 'worktree', 'add', '-q', '-b', 'wt/x-story-1.1', historias);
+    escribir(historias, { 'fe/pantalla.spec.ts': enLaCopia });
+    const sello = new Date((P.ahora - 50) * 1000).toISOString().replace(/[-:]|\.\d+/g, '');
+    escribir(P.prod, { [`.advisors/dod-runtime/1.1-e2e-gate-${sello}.md`]: ['# gate', '**Spec filter**: pantalla.spec.ts', '- frontend_dir: fe', '```', 'verdict=PASS', 'total=1', 'passed=1', '```', '- skipped: 0', ''].join('\n') });
+    fs.writeFileSync(P.gatesLog, `${JSON.stringify({ ts: new Date().toISOString(), check: 'dod', status: 'green', provenance: 'run-check', cmd: 'bash e2e-gate.sh /fe 1.1 /dir pantalla.spec.ts', exit: 0 })}\n`);
+    P.enFecha(P.prod, 'evidencia', P.ahora - 45);
+    const m = P.calcular({ codeRepo: back });
+    return { v: m.perAc[1].verdict, simulan: m.simulados.map((x) => x.archivo), avisos: m.warnings.join('\n') };
+  };
+  const REAL = "await page.goto('/');\n";
+  const clonSimula = armar(SIMULA, REAL);
+  assert.notStrictEqual(clonSimula.v, 'RUNTIME', JSON.stringify(clonSimula));
+  assert.strictEqual(clonSimula.simulan.length, 1, JSON.stringify(clonSimula));
+  const clonReal = armar(REAL, SIMULA);
+  assert.strictEqual(clonReal.v, 'RUNTIME', JSON.stringify(clonReal));
+  const soloEnLaCopia = armar(null, SIMULA);
+  assert.strictEqual(soloEnLaCopia.simulan.length, 1, JSON.stringify(soloEnLaCopia));
+  assert.doesNotMatch(soloEnLaCopia.avisos, /no pude leer pantalla/);
 });
 
 // 🔴 Falla con: el guion se lee de la copia aunque el humo se haya guardado en el clon, donde ese guion simula el servidor.

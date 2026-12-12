@@ -515,10 +515,18 @@ function copiaDeLaHistoria(repo, storyPath, { codeRepo = null, numero = null } =
   return candidatas.length ? siEsLaMisma(candidatas[0]) : null;
 }
 
-/** ¿Dos archivos de historia dicen lo mismo? Sin contar el `status:` del encabezado ni los fines de línea. */
+/**
+ * ¿Dos archivos de historia dicen lo mismo? Sin contar lo que la ejecución escribe mientras avanza: los estados, las
+ * tildes, el registro del agente y el de cambios (textoDeHuella). Las tandas bloqueadas sí cuentan: con una bloqueada
+ * de un solo lado, lo que a ese lado le falta crear no vence la evidencia.
+ */
 function mismaHistoria(a, b) {
-  const leer = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n')
-    .replace(/^---\n[\s\S]*?\n---/, (fm) => fm.replace(/^status:.*$/m, 'status:')).trimEnd();
+  const { textoDeHuella } = require('./story-review-record.js');
+  const { parsePipelinesBlock } = require('./story-checks.js');
+  const leer = (p) => {
+    const texto = fs.readFileSync(p, 'utf8');
+    return JSON.stringify([textoDeHuella(texto), parsePipelinesBlock(texto).filter((t) => t.status === 'blocked').map((t) => t.name)]);
+  };
   try { return leer(a) === leer(b); } catch (_) { return false; }
 }
 

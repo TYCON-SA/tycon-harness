@@ -285,6 +285,15 @@ test('acTextsFromSpec: una sola forma abre criterios, la misma de parseAcsFromSp
   assert.match(textos(bajoUno)[2], /las pruebas.*alta.*repetido/);
   assert.match(textos(bajoUno)[3], /la carrera/);
   assert.match(textos(bajoUno)[4], /repetido/);
+  // con un solo título, la lista de abajo son los criterios, no el detalle de uno
+  const unTitulo = S('### AC-1 — Criterios', '1. uno', '2. dos @sin-pantalla', '3. tres');
+  assert.match(textos(unTitulo)[1], /uno/);
+  assert.doesNotMatch(textos(unTitulo)[1], /dos|@sin-pantalla/);
+  assert.match(textos(unTitulo)[2], /dos @sin-pantalla/);
+  // una lista numerada sólo adentro de un bloque de código no deja sin texto a las viñetas
+  const vinetas = S('- **AC1**: uno', '- **AC2**: dos', '```', '1. un ejemplo', '2. otro', '```');
+  assert.match(textos(vinetas)[1], /uno/);
+  assert.match(textos(vinetas)[2], /dos/);
   // un subtítulo más profundo es del criterio; uno de su nivel lo cierra
   const sub = S('### AC-1 — uno', 'Texto uno.', '#### Detalle', 'hace click en Guardar', '### Notas', 'nada de esto', '### AC-2 — dos', 'Texto dos.');
   assert.match(textos(sub)[1], /Texto uno.*hace click en Guardar/);

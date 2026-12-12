@@ -1861,11 +1861,27 @@ function compute(opts) {
   const declaradosCargados = [];
   const cargados = codigoQueCarganLasPruebas(codeFiles, sid, warnings, declaradosCargados);
   const cargadosDelClon = codigoQueCarganLasPruebas(delClon, sid, []);
-  const enLaCopia = (ruta) => Boolean(copiaPropia && ruta && dentroDe(companionLib.real(ruta), companionLib.real(copiaPropia)));
+  // ¿La evidencia la guardó la copia? La que también está en el clon no: viaja por git, y una copia abierta después la trae
+  const esDeLaCopia = ({ ruta, linea }) => {
+    if (!copiaPropia || !ruta || !dentroDe(companionLib.real(ruta), companionLib.real(copiaPropia))) return false;
+    const enElClon = path.join(repoRoot, path.relative(companionLib.real(copiaPropia), companionLib.real(ruta)));
+    if (!fs.existsSync(enElClon)) return true;
+    if (linea == null) return false;
+    try { return !fs.readFileSync(enElClon, 'utf8').split(/\r?\n/).includes(linea); } catch (_) { return false; }
+  };
   // dónde buscar lo que nombra una evidencia (un guion, un spec): primero donde está guardada
-  const raicesDe = (ruta) => (enLaCopia(ruta) ? [copiaPropia, repoRoot, wsRoot] : [repoRoot, copiaPropia, wsRoot]);
+  const raicesDe = (evidencia) => (esDeLaCopia(evidencia) ? [copiaPropia, repoRoot, wsRoot] : [repoRoot, copiaPropia, wsRoot]);
+  const specsDelPorton = (g, filtro) => {
+    const raices = raicesDe({ ruta: g.path });
+    const primero = specsDelFiltro(g.frontendDir, filtro, raices);
+    if (primero.archivos.length || !copiaPropia) return primero;
+    const otro = specsDelFiltro(g.frontendDir, filtro, [raices[1]]);
+    return otro.archivos.length ? otro : primero;
+  };
   const todoElCodigo = [...codeFiles, ...delClon];
   const todoLoCargado = [...cargados, ...cargadosDelClon];
+  // el código con que se juzga una evidencia
+  const loQueMira = (evidencia) => (esDeLaCopia(evidencia) ? { codigo: codeFiles, cargado: cargados } : { codigo: todoElCodigo, cargado: todoLoCargado });
   if (deTandaBloqueada.length) {
     warnings.push(`Todavía sin crear, de una tanda bloqueada: ${deTandaBloqueada.map((d) => `${d.rel} (${d.tandas.join(', ')})`).join(' · ')}. ` +
       'No anulan la evidencia; vuelven a contar cuando su tanda deje de estar bloqueada.');
@@ -2001,7 +2017,7 @@ function compute(opts) {
    * `criterios`: los que pueden contar por su entrada (todos los de la evidencia, o sólo los que hoy vencieron). A ésos, y
    * sólo a ésos, se les pide la prueba de noche: `porEntrada` dice cuáles cuentan así.
    */
-  const porSuEntrada = (evidencia, criterios) => {
+  const porSuEntrada = (evidencia, criterios, { codigo, cargado }) => {
     const fuera = deOtrasTandas(evidencia.acs);
     const contadas = [];
     const vencidos = new Map();
@@ -2012,7 +2028,7 @@ function compute(opts) {
       for (const n of criterios) if (!vencidos.has(n)) vencidos.set(n, { ...p, criterios });
       return true;
     };
-    for (const f of enLaCopia(evidencia.ruta) ? codeFiles : todoElCodigo) {
+    for (const f of codigo) {
       if (fuera.has(sinPunto(f.declarado))) continue;
       const esPrueba = esPruebaDeclarada(f);
       if (esPrueba) pruebasDelAlcance.add(f.rel);
@@ -2028,7 +2044,7 @@ function compute(opts) {
       const criterios = e ? juez.criteriosDe({ archivo: f.abs, desde: e.desde }) : (hoy.regla === 6 ? hoy.criterios : null);
       if (!venceSusCriterios(criterios, { rel: f.rel })) return null;
     }
-    for (const c of enLaCopia(evidencia.ruta) ? cargados : todoLoCargado) {
+    for (const c of cargado) {
       if (!pruebasDelAlcance.has(c.prueba)) continue;
       const e = juez.entrada({ archivo: c.abs, evidencia });
       if (e && e.cuenta) { contadas.push({ ...e, rel: c.rel, carga: c.prueba }); continue; }
@@ -2065,7 +2081,8 @@ function compute(opts) {
         if (repo) contadas.push({ regla: 'repo-no-ejercitado', rel: f.rel, repo, ejercita: [...ejercita] });
         return Boolean(repo);
       };
-      for (const f of enLaCopia(evidencia.ruta) ? codeFiles : todoElCodigo) {
+      const mira = loQueMira(evidencia);
+      for (const f of mira.codigo) {
         const r = juez.vigencia({ archivo: f.abs, mtimeMs: f.mt, evidencia });
         if (deOtroRepo(r, f)) continue;
         // el código declarado que cambió vence sólo los criterios cuyas pruebas lo ejercitan (columna Archivos de la
@@ -2082,7 +2099,7 @@ function compute(opts) {
       // lo que cargan las pruebas de la historia vence los criterios de la prueba que lo carga, como la regla 6. Un ayudante
       // de pruebas que sólo cambió otra historia la regla 6 lo da por vigente: para lo que carga una prueba, cambió igual
       if (v.cuenta) {
-        for (const c of enLaCopia(evidencia.ruta) ? cargados : todoLoCargado) {
+        for (const c of mira.cargado) {
           const r = juez.vigencia({ archivo: c.abs, mtimeMs: c.mt, evidencia });
           if (r.cuenta && !(r.regla === 6 && r.historia)) continue;
           if (!c.criterios) {
@@ -2098,7 +2115,7 @@ function compute(opts) {
       if (v.cuenta ? vencidos.size > 0 : MOTIVOS_DE_LA_ENTRADA.has(v.motivo)) {
         // Si hoy cuenta, la entrada sólo puede devolver los criterios que vencieron: los demás siguen como hoy.
         const deLaEvidencia = (evidencia.acs || acs).filter((n) => acs.includes(n));
-        const e = porSuEntrada(evidencia, v.cuenta ? [...vencidos.keys()] : deLaEvidencia);
+        const e = porSuEntrada(evidencia, v.cuenta ? [...vencidos.keys()] : deLaEvidencia, mira);
         if (e && e.cuenta && v.cuenta) {
           const siguen = new Map([...vencidos].filter(([n]) => e.vencidos.has(n)).map(([n, p]) => [n, e.vencidos.get(n).sinNoche ? e.vencidos.get(n) : p]));
           resultado = { ...resultado, contadas: [...contadas, ...e.contadas], vencidos: siguen, porEntrada: e.porEntrada, riesgo: e.riesgo, regla: 'entrada' };
@@ -2175,7 +2192,7 @@ function compute(opts) {
     const porArchivo = new Map();
     // Sin filtro, el portón corrió todos los specs: se miran todos.
     for (const filtro of (g.specFilters.length ? g.specFilters : [''])) {
-      const { archivos, motivo, problemas } = specsDelFiltro(g.frontendDir, filtro, raicesDe(g.path));
+      const { archivos, motivo, problemas } = specsDelPorton(g, filtro);
       if (!archivos.length) {
         warnings.push(`Gate E2E ${path.basename(g.path)}: no pude leer ${filtro || 'sus specs'} (${motivo}): no sé si simuló el servidor.`);
         continue;
@@ -2246,7 +2263,7 @@ function compute(opts) {
   for (const e of freshSmokes.filter((x) => x.evidenceKind === 'app-run')) {
     const hallazgos = [];
     // con la evidencia en la copia de la historia, el guion puede estar sólo ahí: sin leerlo no se ve si simula
-    const bases = copiaPropia ? raicesDe(e.path).slice(0, 2) : [repoRoot || path.dirname(storyPath)];
+    const bases = copiaPropia ? raicesDe({ ruta: e.path, linea: e.linea }).slice(0, 2) : [repoRoot || path.dirname(storyPath)];
     const guiones = guionesDelComando(e.cmd, bases[0]).map((g) => bases.map((b) => ({ token: g.token, ruta: path.resolve(b, g.token) })).find((x) => isFile(x.ruta)) || g);
     if (!guiones.length && !soloRed(e.cmd)) {
       warnings.push(`Smoke ${e.ts}: \`${smokeSecrets.truncate(smokeSecrets.redact(e.cmd).text, 90)}\` corre un guion que no nombra: no sé si simuló el servidor.`);
@@ -2782,7 +2799,7 @@ function compute(opts) {
     const nombres = [];
     for (const p of ps) {
       for (const filtro of (p.gate.specFilters.length ? p.gate.specFilters : [''])) {
-        const { archivos, problemas } = specsDelFiltro(p.gate.frontendDir, filtro, raicesDe(p.gate.path));
+        const { archivos, problemas } = specsDelPorton(p.gate, filtro);
         if (!archivos.length || (problemas && problemas.length)) return null;
         for (const x of archivos) {
           let t;
