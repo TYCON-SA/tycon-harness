@@ -888,6 +888,12 @@ one has. Tests go per repo, each in its folder:
 and its records, which hold while what they measured does not change. A new task in the same session goes on a new branch
 from `main`: on the previous task's branch, its commits count toward the quota.
 
+**One session, one copy at a time.** Each session has a single quick fix. Opening it in another copy (another worktree of
+the same repo, or another repo) replaces the previous one, and what was done there is lost: the files touched, the
+tests, the reviewers and the pass. So a second fix goes to another session, or waits until the first one is saved and
+closed. One after the other works fine; interleaving them means redoing everything. `adhoc set` warns before the
+signature when it changes copy, with what is lost.
+
 - **On the same machine.** The designated session declares it for the tab it gave the work to, with
   `marker.js adhoc set '<json>' --for-session <session>`. It runs with no window only if the profile delegates
   `adhoc-lane` (it is in no group: it has to be named), the machine is on the list and the owner confirmed the

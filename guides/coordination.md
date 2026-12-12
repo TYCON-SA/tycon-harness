@@ -868,6 +868,12 @@ verde.
 y sus constancias, que valen mientras no cambie lo que miden. Una tarea nueva en la misma sesión va en una rama nueva desde
 `main`: en la rama de la anterior, sus commits cuentan para el cupo.
 
+**Una sesión, una copia a la vez.** Cada sesión tiene un solo camino corto. Abrirlo en otra copia (otro worktree del
+mismo repo, u otro repo) reemplaza el de la anterior, y lo hecho allá se pierde: los archivos tocados, las pruebas, los
+revisores y el pase. Por eso un segundo arreglo va a otra sesión, o espera a que el primero se guarde y se cierre. Uno
+detrás del otro anda bien; intercalarlos obliga a repetir todo. `adhoc set` avisa antes de la firma cuando cambia de
+copia, con lo que se pierde.
+
 - **En la misma máquina.** La sesión designada lo declara por la pestaña a la que le dio el trabajo, con
   `marker.js adhoc set '<json>' --for-session <sesión>`. Corre sin ventana sólo si el perfil delega `adhoc-lane` (no
   entra en ningún grupo: hay que nombrarla), la máquina está en la lista y el dueño confirmó la designación; si no, sale
