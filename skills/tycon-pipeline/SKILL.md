@@ -97,7 +97,10 @@ uno de los tres motivos de `guides/workflow-orchestration.md` §2.2, tal cual: `
     `pipeline.js smart-reloop --iter N` (SPEED-1: delta por `marker.fileEvents` contra la
     `audited_surface` de cada advisor; anuncia `rerun` y `skipped` con razón). `--force-full-reloop`
     devuelve el set completo.
-  - **Foto de la iteración**: la toma el arnés sola al lanzar el último revisor (aviso `📸`). No
+  - **Foto de la iteración**: lo revisado es el sello del lanzamiento de la vuelta (`pipeline.js smart-reloop`, o
+    `advisors` en la primera). Los revisores leen esa copia sellada: lo que se edita después de lanzar la vuelta, aunque
+    falte lanzar el último revisor, va a la vuelta siguiente, y «Preparar» lo cuenta como cambio sin revisar. La foto
+    del aviso `📸` copia ese sello y su hora no pasa de la del sello: no se arregla moviéndola. No
     repetirla después de arreglar (`snapshot-iter` se niega o conserva). Sólo sin aviso, a mano ANTES de
     tocar código: `marker.js snapshot-iter <N>` (o `--date-at-last-reviewer`). Un `delta_files: []`
     en un re-loop = foto mal fechada; con `suspect_late_snapshot: true` el delta ya se recalculó.
@@ -271,6 +274,7 @@ Estado por sesión en `active/<sessionId>.json` de la carpeta del estado (`marke
 - Recovery: `marker.js adopt-session <sid-viejo>` · `list-all` · `find-by-story <id>` ·
   `clear-session <sid>` · `update-story-status <spec> <estado>`.
 - Preparar el pull request: la persona aprueba el pull request, no el commit; termina con `marker.js clear` + `marker.js update-story-status <spec> review` (las horas NO se cierran).
+- La foto del pedido y el ok de guardar no cuentan la historia de la corrida, su guía del tester ni su `sprint-status.yaml` (por su ruta exacta): en `specs/` o en una carpeta oculta (`.specs/`) es lo mismo, y un cambio de la historia después de «Preparar» no frena el commit.
 
 Hooks: `on-prompt.js` (intención de story, conflicto cross-sesión, "listo" con pasos pendientes),
 `on-edit.js` (registra ediciones), `on-write-collision.js`, `on-story-gate.js` + `on-bash-write-gate.js`

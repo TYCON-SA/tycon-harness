@@ -127,3 +127,24 @@ test('DocsMatch_SinFechaNoMide (T11) @story-8.261 @ac-11', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// Caso (T-859, R-14 de un cliente): el SKILL y step-07 decían que la foto de la vuelta «la toma el arnés sola al lanzar el último
+// revisor». Lo que se compara es el sello del lanzamiento de la vuelta (pipeline.js smart-reloop o advisors,
+// frozen-tree.js sealAndFreeze), y la foto del aviso lo copia con su hora recortada a la del sello. Con el texto viejo, un
+// cambio hecho con la vuelta en curso parecía revisado, y el arreglo tentador era mover la foto (el defecto de T-788).
+// 🔴 Falla con: un párrafo que atribuye la foto al último revisor sin nombrar el sello, o una guía que no nombra el sello
+// de `smart-reloop`.
+test('FotoDeLaVuelta_EsElSelloDelLanzamiento (T-859)', () => {
+  for (const rel of ['skills/tycon-pipeline/SKILL.md', 'skills/tycon-pipeline/steps/step-07-reviewers.md']) {
+    const t = leer(rel);
+    const parrafos = t.split(/\n\s*\n|\n(?=\s*- \*\*)/);
+    for (const p of parrafos) {
+      const sinSello = /foto/i.test(p) && /(se toma|la toma|toma sola|toma SOLA)[^.]*al lanzar el último revisor/i.test(p) && !/sello/i.test(p);
+      assert.ok(!sinSello, `${rel}: atribuye la foto al último revisor sin el sello:\n${p.slice(0, 300)}`);
+    }
+    assert.match(t, /sello del lanzamiento de la vuelta[^\n]{0,40}smart-reloop/, `${rel}: nombra el sello de smart-reloop`);
+    assert.match(t, /después de lanzar la vuelta[^.]*(siguiente|ESTE delta)/, `${rel}: lo editado después va a la vuelta siguiente`);
+  }
+  // el código dice lo mismo: la foto recorta su hora al sello de su vuelta
+  assert.match(leer('skills/tycon-pipeline/scripts/lib/marker-steps.js'), /la hora de la foto no pasa de la del sello de su vuelta/);
+});

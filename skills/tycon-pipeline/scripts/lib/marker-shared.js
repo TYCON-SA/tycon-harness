@@ -572,8 +572,38 @@ function comprobarLoRevisado(marker, quien) {
       const porRepo = new Map();
       for (const d of distintos) { if (!porRepo.has(d.repo)) porRepo.set(d.repo, []); porRepo.get(d.repo).push(d.f); }
       const { spawnSync } = require('child_process');
-      for (const [repo, archivos] of porRepo) {
+      // una historia (la de la corrida, u otro archivo que se declara historia) no se vuelve por consola: el freno de
+      // escritura frena `restore` sobre ella (T-857). Se muestra lo revisado y se vuelve con Edit/Write
+      const real = (p) => { try { return fs.realpathSync(p); } catch (_e) { return path.resolve(p); } };
+      // un archivo borrado se juzga por cómo estaba en lo revisado. Ante la duda, historia: el texto lo dice y no se sugiere
+      // un comando que el freno frenaría
+      const esHistoria = (repo, sello, f) => {
+        const abs = path.join(repo, f);
+        if (storyAbs && real(abs) === real(storyAbs)) return true;
+        try {
+          if (fs.existsSync(abs)) return require('./bash-gate-expansions.js').estadoDeHistoria(abs) !== null;
+          if (!sello) return false;
+          const blob = spawnSync('git', ['-C', repo, 'show', `${sello}:${f}`], { windowsHide: true, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+          return blob.status === 0 && require('./save-ok.js').declaraHistoriaElTexto(blob.stdout);
+        } catch (e) {
+          console.error(`  (no pude saber si ${f} es una historia: ${(e && e.message) || e}; la trato como historia)`);
+          return true;
+        }
+      };
+      for (const [repo, todos] of porRepo) {
         const sello = ((v.repos || []).find((r) => r.repo === repo) || {}).tree;
+        const historias = todos.filter((f) => esHistoria(repo, sello, f));
+        const archivos = todos.filter((f) => !historias.includes(f));
+        for (const f of historias) {
+          const enElSello = !!sello && spawnSync('git', ['-C', repo, 'cat-file', '-e', `${sello}:${f}`], { windowsHide: true }).status === 0;
+          if (enElSello) {
+            console.error(`     git -C ${citar(repo)} show ${citar(`${sello}:${f}`)}`);
+            console.error(`       (sólo lee) y volvé ${f} a ese texto con Edit/Write: una historia no se repone por consola.`);
+          } else {
+            console.error(`     ${f} no estaba en lo revisado: sacá lo agregado con Edit/Write; una historia no se toca por consola.`);
+          }
+        }
+        if (!archivos.length) continue;
         // lo que git no sigue (un archivo nuevo sin agregar) no lo vuelve `restore`: lo saca el stash
         const conocido = (f) => spawnSync('git', ['-C', repo, 'ls-files', '--error-unmatch', '--', f], { windowsHide: true }).status === 0
           || (!!sello && spawnSync('git', ['-C', repo, 'cat-file', '-e', `${sello}:${f}`], { windowsHide: true }).status === 0);
