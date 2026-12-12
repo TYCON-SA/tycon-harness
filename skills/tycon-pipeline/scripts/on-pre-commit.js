@@ -140,16 +140,22 @@ function avisosDeConfigFreno(cwd) {
 }
 
 /**
- * El texto de `.tycon/advisors.yaml` que debe leer un FRENO: el COMMITEADO. Sin historia git
- * todavía, la carpeta (no hay commit contra el cual contrastar). Ver lib/config-source.js.
+ * El `qa_guide` del repo como lo lee un FRENO: de `.tycon/advisors.yaml` COMMITEADO. Sin historia git todavía, la
+ * carpeta (no hay commit contra el cual contrastar). Ver lib/config-source.js. Si git no contestó qué está commiteado,
+ * `always`: la carpeta podría haber borrado un `always` commiteado, y ante la duda la guía se pide. Si no se puede leer
+ * por otra razón, el default (`auto`), como siempre.
  */
-function configFreno(cwd) {
+function qaGuideDelRepoFreno(cwd) {
+  const { qaGuideMode } = require('./lib/atdd-commit-gate.js');
+  let txt;
   try {
     const ec = require('./lib/evidence-config.js');
     const root = ec.discoverRepoRoot(cwd) || cwd;
-    const txt = require('./lib/config-source.js').textoParaFreno(root);
-    return txt === null ? undefined : txt;
-  } catch (_e) { return undefined; }
+    txt = require('./lib/config-source.js').textoParaFreno(root, { ifGitSilent: 'throw' });
+  } catch (e) {
+    return e && e.code === 'GIT_NO_ANSWER' ? 'always' : qaGuideMode(undefined);
+  }
+  return qaGuideMode(txt === null ? undefined : txt);
 }
 
 // La sesión que trae el evento del gancho: el marcador se busca por ella, no por la del ambiente (que el proceso del
@@ -1638,9 +1644,8 @@ function main() {
           // fail-open: si el archivo no está o no se puede leer, se usa el default.
           // 🔴 Modo FRENO: `qa_guide: off` APAGA un aviso, así que se lee
           // de lo COMMITEADO. Escribirlo en la carpeta no alcanza — apagar es aflojar.
-          const advisorsYaml = configFreno(cwd);
           // con la corrida de esta historia en un modo de trabajo, la casilla de la guía manda (el repo sólo suma con always)
-          const mode = modoDeLaGuia(storyAbs, atddCommit.qaGuideMode(advisorsYaml));
+          const mode = modoDeLaGuia(storyAbs, qaGuideDelRepoFreno(cwd));
           const handOperable = atddCommit.storyIsHandOperable(content, cwd);
           const status = atddCommit.computeQaGuideStatus({
             hasAcs: true,
@@ -1723,9 +1728,8 @@ function main() {
           // el MISMO criterio que usa el generador de la guía unos renglones más arriba. Sin esto,
           // la escotilla `qa_guide: off` (y el `auto` que mira si hay algo operable a mano) apagaría
           // el generador pero no este aviso: media escotilla, que es peor que ninguna.
-          const advisorsYamlEv = configFreno(cwd);   // modo FRENO — ver arriba
           const pidePasos = evGate.pidePasosDeTester({
-            qaGuideMode: modoDeLaGuia(storyAbs, atddCommit.qaGuideMode(advisorsYamlEv)),
+            qaGuideMode: modoDeLaGuia(storyAbs, qaGuideDelRepoFreno(cwd)),   // modo FRENO — ver arriba
             handOperable: atddCommit.storyIsHandOperable(content, cwd),
           });
 
@@ -2464,7 +2468,7 @@ function main() {
 // Exports para la suite de tests de la capa determinista.
 // require() desde tests NO ejecuta main() (gate require.main).
 module.exports = {
-  prepararIndiceConLosAdd, contenidosDelIndice,
+  prepararIndiceConLosAdd, contenidosDelIndice, qaGuideDelRepoFreno,
   isGitCommit, commitsDelComando, usaNoVerify, mensajeGenerico, MENSAJES_GENERICOS, parseAcsFromSpec, parseAcsFromEvidence, findDodEvidence, evidenciaDeclaraFail, findAdvisorsEvidence,
   parseFrontmatter, looksLikeStorySpec, selectStorySpecs, storiesOutsidePattern, revisarRosterLocal, checkSelfAudit, REGLA_DE_MOTIVO, storyIsUiStory, getStagedDiff, limpiarStaged,
   marcadorDeLaHistoria, fijarSesionDelEvento: (sid) => { sesionDelEvento = sid || null; },
