@@ -22,6 +22,7 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
 const GUARD = path.join(ROOT, 'scripts', 'hooks', 'safety-guard-pre.sh');
+const { fakeHomeEnv } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'fake-home.js'));
 
 const LAB = fs.mkdtempSync(path.join(os.tmpdir(), 'heredoc-early-close-'));
 process.on('exit', () => fs.rmSync(LAB, { recursive: true, force: true }));
@@ -29,7 +30,7 @@ process.on('exit', () => fs.rmSync(LAB, { recursive: true, force: true }));
 /** Corre el freno con un comando, con una casa de prueba y tope de tiempo: { status, stderr }. */
 function runGuard(command, tool = 'Bash') {
   const home = fs.mkdtempSync(path.join(LAB, 'home-'));
-  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const env = { ...process.env, ...fakeHomeEnv(home) };
   for (const k of Object.keys(env)) if (/^TYCON_/.test(k)) delete env[k];
   const result = spawnSync('bash', [GUARD], {
     input: JSON.stringify({ session_id: 's-heredoc', tool_use_id: 'u-heredoc', tool_name: tool, tool_input: { command }, cwd: home }),

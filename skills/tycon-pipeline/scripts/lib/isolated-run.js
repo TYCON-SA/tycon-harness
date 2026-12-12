@@ -28,8 +28,10 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  * Las raíces admitidas son la del repo del comando y, para un guion suelto, su carpeta; no se admite una que sea la
  * casa, que contenga una carpeta vigilada o que sea el arnés instalado.
  *
- * Un humo común (sin `--compare` y sin programa de laboratorio) no pasa por acá: `decide` lo dice sin cargar nada de
- * `scripts/` ni crear nada. Lo que no se puede armar falla cerrado: nunca cae en la casa real.
+ * Un humo común (sin `--compare` y sin programa de laboratorio) no pasa por acá: `decide` lo dice sin crear nada. La
+ * casa de la cuenta, cómo se mira una ruta, las carpetas vigiladas y la base del ambiente de la casa aparte son las de la
+ * única casa de prueba (scripts/lib/lab-home.js), que se carga recién cuando hace falta mirar una ruta. Lo que no se puede
+ * armar falla cerrado: nunca cae en la casa real.
  *
  * CLI (lo llama smoke-run.sh):
  *   isolated-run.js decide [--compare] [--covers a,b] [--root <r>] -- <comando…>
@@ -54,36 +56,20 @@ const TYCON_HOME_LIB = path.join(RAIZ, 'scripts', 'setup', 'harness', 'tycon-hom
 const ROOTS_VAR = 'TYCON_REAL_HOME_GUARD_ROOTS';
 const LOG_VAR = 'TYCON_REAL_HOME_GUARD_LOG';
 const ALLOW_VAR = 'TYCON_REAL_HOME_GUARD_ALLOW';
-// la llave de prueba de Anthropic que quien lanza el humo pasa sólo para esa corrida, y las variables con que Claude Code
-// toma una credencial que nunca llegan a la casa aparte: toda ANTHROPIC_* (la llave, el token, la pasarela, las cabeceras,
-// el perfil), el token de su ingreso, el proveedor de nube (con CLAUDE_CODE_USE_* deja de usar la llave) y el nombre del
-// ítem del llavero
+// la llave de prueba de Anthropic que quien lanza el humo pasa sólo para esa corrida; las credenciales de Claude Code de
+// quien lo lanza no llegan a la casa aparte (cuáles son: `credencialDeClaude` de lab-home.js)
 const TEST_KEY_VAR = 'TYCON_TEST_ANTHROPIC_API_KEY';
-const credencialDeAfuera = (k) => /^ANTHROPIC_/.test(k) || /^CLAUDE_CODE_USE_/.test(k)
-  || ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_SECURESTORAGE_CONFIG_DIR'].includes(k);
 
 const INTERPRETE = /^(node|bash|sh|zsh|python3?|ruby|perl|deno|bun|npx|tsx)$/;
 const SHELL = /^(bash|sh|zsh)$/;
-const FOLD = process.platform === 'darwin' || process.platform === 'win32';
-const fold = (p) => (FOLD ? p.toLowerCase() : p);
 
 const cp = () => require('./compare-previous.js');
-const casaDe = (userInfo) => require(path.join(RAIZ, 'scripts', 'lib', 'real-home.js')).casaDeLaCuenta(userInfo ? { userInfo } : {});
-function real(p) {
-  let base = path.resolve(String(p));
-  const resto = [];
-  for (;;) {
-    try { return path.join(fs.realpathSync(base), ...resto); } catch (_) { /* sube un tramo */ }
-    const arriba = path.dirname(base);
-    if (arriba === base) return path.join(base, ...resto);
-    resto.unshift(path.basename(base));
-    base = arriba;
-  }
-}
-const dentroDe = (p, base) => { const a = fold(real(p)); const b = fold(real(base)); return a === b || a.startsWith(b.endsWith(path.sep) ? b : b + path.sep); };
+// la única casa de prueba: de ahí salen la casa de la cuenta, la ruta real, «está adentro», las carpetas vigiladas y la base
+// del ambiente. Se carga al primer uso
+const lh = () => require(LAB_HOME);
 /** La raíz del repo de git de `p` (una carpeta con `.git`, carpeta o archivo), o null. Sin llamar a git. */
 function repoDe(p) {
-  let dir = real(p);
+  let dir = lh().real(p);
   for (let i = 0; i < 200; i++) {
     if (fs.existsSync(path.join(dir, '.git'))) return dir;
     const arriba = path.dirname(dir);
@@ -208,27 +194,20 @@ function programas(argv, { cwd, raiz, env, profundidad = 0 }) {
 
 /** ¿Es un guion de laboratorio? En `.advisors/dod-runtime/` de un repo, o fuera de todo repo en una carpeta temporal. */
 function esLaboratorio(archivo, env) {
-  const f = real(archivo);
-  if (fold(f).includes(fold(`${path.sep}.advisors${path.sep}dod-runtime${path.sep}`))) return true;
-  return temporales(env).some((t) => dentroDe(f, t)) && !repoDe(path.dirname(f));
+  const f = lh().real(archivo);
+  if (lh().fold(f).includes(lh().fold(`${path.sep}.advisors${path.sep}dod-runtime${path.sep}`))) return true;
+  return temporales(env).some((t) => lh().adentro(f, t)) && !repoDe(path.dirname(f));
 }
 
 // ── Lo que se puede escribir ────────────────────────────────────────────────────────────────────────────────────────
 
-function vigiladas(casa, env) {
-  const th = require(TYCON_HOME_LIB);
-  const out = [path.join(casa, th.OWN_DIR_NAME), th.claudeDir(casa), path.join(casa, '.codex')];
-  const pedida = String(env.TYCON_HOME || '').trim();
-  if (pedida && path.isAbsolute(pedida)) out.push(pedida);
-  return out;
-}
 /** Por qué una raíz no se admite, o null. */
 function noSeAdmite(r, casa, env) {
-  if (dentroDe(casa, r)) return 'es la casa de la cuenta o la contiene';
-  if (vigiladas(casa, env).some((v) => dentroDe(v, r))) return 'contiene una carpeta del arnés';
+  if (lh().adentro(casa, r)) return 'es la casa de la cuenta o la contiene';
+  if (lh().carpetasDelArnes(casa, env).some((v) => lh().adentro(v, r))) return 'contiene una carpeta del arnés';
   let instalado = [];
   try { instalado = require('./installed-tree.js').roots({ home: casa }); } catch (e) { return `no pude saber si es el arnés instalado (${e.message})`; }
-  if (instalado.some((i) => dentroDe(r, i))) return 'es el arnés instalado';
+  if (instalado.some((i) => lh().adentro(r, i))) return 'es el arnés instalado';
   return null;
 }
 
@@ -236,13 +215,15 @@ function noSeAdmite(r, casa, env) {
 
 /**
  * Si el humo corre aislado: `{ modo: 'comun' }`, `{ modo: 'aislada', raices, avisos }` o `{ codigo: 2, motivo }` (no se
- * corre). Un humo común no carga nada de `scripts/`.
+ * corre). Un humo común sin ningún guion entre sus programas no carga nada de `scripts/`; con un guion, carga
+ * scripts/lib/lab-home.js para mirar su ruta. Sin ella (una skill copiada sin `scripts/` al lado) `decide` se corta, y
+ * smoke-run.sh corre el humo con la casa de siempre si no nombra una carpeta de laboratorio, o no lo corre.
  */
 function decide({ argv, compare = false, covers = [], root = null, cwd = process.cwd(), env = process.env, userInfo } = {}) {
   const no = (motivo) => ({ codigo: 2, motivo });
   let casa = null;
   if (compare) {
-    try { casa = casaDe(userInfo); } catch (e) { return no(`no pude saber cuál es la casa de la cuenta (${e.message})`); }
+    try { casa = lh().casaDeLaCuenta({ userInfo }); } catch (e) { return no(`no pude saber cuál es la casa de la cuenta (${e.message})`); }
     const a = argv.map(String);
     // la ruta del intérprete no cuenta: un node instalado bajo la casa no es escribir en ella. Es la primera palabra
     // después de los prefijos (`env VAR=…`, `timeout N`); los prefijos y sus valores sí cuentan
@@ -254,11 +235,11 @@ function decide({ argv, compare = false, covers = [], root = null, cwd = process
   const { archivos, dudoso } = programas(argv, { cwd, raiz: root, env });
   const labs = archivos.filter((f) => esLaboratorio(f, env));
   if (!compare && !labs.length && !dudoso) return { modo: 'comun' };
-  try { casa = casa || casaDe(userInfo); } catch (e) { return no(`no pude saber cuál es la casa de la cuenta (${e.message})`); }
+  try { casa = casa || lh().casaDeLaCuenta({ userInfo }); } catch (e) { return no(`no pude saber cuál es la casa de la cuenta (${e.message})`); }
   if (!fs.existsSync(GUARD)) return no(`falta la red de escritura (${GUARD}): sin ella el humo podría escribir en la casa real`);
-  let lh;
-  try { lh = require(LAB_HOME); } catch (e) { return no(`no pude cargar lab-home.js (${e.message})`); }
-  try { fs.rmSync(lh.labHouse('prueba', { env, userInfo }), { recursive: true, force: true }); } catch (e) { return no(`no puedo crear la casa aparte: ${e.message}`); }
+  let casaUnica;
+  try { casaUnica = lh(); } catch (e) { return no(`no pude cargar lab-home.js (${e.message})`); }
+  try { fs.rmSync(casaUnica.labHouse('prueba', { env, userInfo }), { recursive: true, force: true }); } catch (e) { return no(`no puedo crear la casa aparte: ${e.message}`); }
   const candidatas = [];
   if (root) candidatas.push(root);
   if (compare && !root) {
@@ -272,7 +253,7 @@ function decide({ argv, compare = false, covers = [], root = null, cwd = process
   for (const f of labs) candidatas.push(repoDe(path.dirname(f)) || path.dirname(f));
   const raices = [];
   const avisos = [];
-  for (const r of [...new Set(candidatas.map((x) => real(x)))]) {
+  for (const r of [...new Set(candidatas.map((x) => lh().real(x)))]) {
     const motivo = noSeAdmite(r, casa, env);
     if (motivo) avisos.push(`[aislada] ⚠️ ${r} no se puede escribir en esta corrida: ${motivo}`);
     else raices.push(r);
@@ -360,7 +341,7 @@ function marcarCierre(base, marca) {
   const dir = path.join(base, 'cierre');
   fs.mkdirSync(dir, { recursive: true });
   const q = (s) => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
-  const perfil = `(version 1)(allow default)(deny file-write* (subpath ${q(dir)}) (subpath ${q(real(dir))}) (with send-signal SIGKILL) (with message ${q(cierreDe(marca))}))`;
+  const perfil = `(version 1)(allow default)(deny file-write* (subpath ${q(dir)}) (subpath ${q(lh().real(dir))}) (with send-signal SIGKILL) (with message ${q(cierreDe(marca))}))`;
   spawnSync('/usr/bin/sandbox-exec', ['-p', perfil, process.execPath, '-e', "require('fs').writeFileSync(process.argv[1], '')", path.join(dir, 'x')],
     { windowsHide: true, stdio: 'ignore', timeout: 5000, env: { PATH: process.env.PATH || '' } });
 }
@@ -401,8 +382,8 @@ function exec({ argv, raices = [], env = process.env, userInfo, cwd = process.cw
     if (!argv.length) { err('[aislada] ⛔ falta el comando\n'); fin(2); return; }
     let casa;
     try {
-      casa = casaDe(userInfo);
-      base = require(LAB_HOME).labHouse('aislada', { env, userInfo });
+      casa = lh().casaDeLaCuenta({ userInfo });
+      base = lh().labHouse('aislada', { env, userInfo });
     } catch (e) { err(`[aislada] ⛔ no puedo crear la casa aparte (${e.message}): no corro el comando\n`); fin(2); return; }
     if (!fs.existsSync(GUARD)) { err(`[aislada] ⛔ falta la red de escritura (${GUARD}): no corro el comando\n`); fin(2); return; }
     const home = path.join(base, 'home');
@@ -416,15 +397,16 @@ function exec({ argv, raices = [], env = process.env, userInfo, cwd = process.cw
     // variable: se suma, para que el nieto no quede con menos que el hijo
     const deAfuera = process[CARRIED_KEY];
     if (deAfuera && Array.isArray(deAfuera.roots)) previas = [...(Array.isArray(previas) ? previas : []), ...deAfuera.roots.map(String)];
-    const raicesVigiladas = [...new Set([...previas, ...vigiladas(casa, env).flatMap((p) => [path.resolve(p), real(p)])])];
-    const admitidas = [...new Set(raices.flatMap((r) => [path.resolve(r), real(r)]))];
-    const nuevo = { ...env };
-    for (const k of ['TYCON_HOME', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME']) delete nuevo[k];
+    const raicesVigiladas = [...new Set([...previas, ...lh().carpetasDelArnes(casa, env).flatMap((p) => [path.resolve(p), lh().real(p)])])];
+    const admitidas = [...new Set(raices.flatMap((r) => [path.resolve(r), lh().real(r)]))];
+    // la base, la de la única casa de prueba: HOME y USERPROFILE en la casa aparte, sin TYCON_HOME, CODEX_HOME ni
+    // CLAUDE_CONFIG_DIR, y con TYCON_TEST_RUN=1
+    const nuevo = lh().sinLaMaquina(env, home);
     // la credencial de Anthropic de quien lanza el humo no llega a la casa aparte. Una prueba en vivo que necesita Claude
     // Code lleva una llave de prueba propia, que se pasa sólo para esa corrida en TYCON_TEST_ANTHROPIC_API_KEY y adentro
     // es ANTHROPIC_API_KEY. La llave no se muestra
     const llaveDePrueba = env.TYCON_TEST_ANTHROPIC_API_KEY;
-    for (const k of Object.keys(nuevo)) if (credencialDeAfuera(k) || k === TEST_KEY_VAR) delete nuevo[k];
+    for (const k of Object.keys(nuevo)) if (lh().credencialDeClaude(k) || k === TEST_KEY_VAR) delete nuevo[k];
     // la carpeta de Claude Code es la de la casa aparte, dicha: con CLAUDE_CONFIG_DIR puesta, el ítem del llavero de macOS
     // lleva otro nombre y no es el de la sesión de quien lanza (borrada, `claude` pedía el mismo)
     nuevo.CLAUDE_CONFIG_DIR = require(TYCON_HOME_LIB).claudeDir(home);
@@ -433,7 +415,7 @@ function exec({ argv, raices = [], env = process.env, userInfo, cwd = process.cw
       err(`[aislada] la casa aparte lleva la llave de prueba (${TEST_KEY_VAR}) como ANTHROPIC_API_KEY; la credencial de afuera no llega\n`);
     }
     // el navegador apagado (TYCON_CHROME=0), como en las suites: un humo en la casa aparte no abre una ventana
-    Object.assign(nuevo, { HOME: home, USERPROFILE: home, TMPDIR: tmp, TMP: tmp, TEMP: tmp, TYCON_TEST_RUN: '1', TYCON_CHROME: '0',
+    Object.assign(nuevo, { TMPDIR: tmp, TMP: tmp, TEMP: tmp, TYCON_CHROME: '0',
       // la cobertura de quien llama queda fuera del encierro: su aviso, distinto en cada corrida, ensuciaría la salida
       NODE_V8_COVERAGE: '',
       [ROOTS_VAR]: JSON.stringify(raicesVigiladas), [LOG_VAR]: log, [ALLOW_VAR]: JSON.stringify(admitidas) });
