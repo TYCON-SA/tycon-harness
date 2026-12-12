@@ -213,8 +213,7 @@ another program (the usual thing on Windows).
 
 **The guard: nobody is left without skills.** A version whose tree does not bring `skills/tycon-pipeline` is not applied to the source
 from which that machine takes the skills —the re-pointed clone, or the single tree—: it warns and the machine keeps what it
-has. It holds in the three updaters: `harness.js update`, the startup's shell fallback and the pipeline's
-healer (`guides-heal.js`). On the two-clone machine without re-pointing the harness does follow `main` even if `main` goes back
+has. It holds in the two updaters: `harness.js update` and the startup's shell fallback. On the two-clone machine without re-pointing the harness does follow `main` even if `main` goes back
 to a tree from before the union: there the skills come from the other clone.
 
 ### How to go back
@@ -284,8 +283,9 @@ Nobody does anything. The old startup line does the `git pull` and calls the app
 and the agent-skills that are already there, copies the fixed startup and **replaces the old line with the new one only once** (with a
 backup of `settings.json`) — only if the session's `node` reaches the floor; if not, the old one stays and it warns. The known forms
 of the line live in `scripts/tests/fixtures/startup-lines.json`; a form it does not recognize is not touched (it warns with
-the whole line and the text of the new one). From the next session `bootstrap.js` starts. The three earlier repairers
-step aside when there is state (`guides-heal.js` records `delegated`; `harness-bootstrap-heal.sh` considers the new line healthy); they are retired when the fixed copy, the health and the hold have had a green nightly.
+the whole line and the text of the new one). From the next session `bootstrap.js` starts. The earlier repairers
+step aside when there is state (`harness-bootstrap-heal.sh` considers the new line healthy) and are being retired: the
+pipeline's clone healer was already deleted (T-666), with every machine on this mechanism.
 
 ## What the installation changes, declared
 
@@ -573,7 +573,7 @@ as files** (`kind: release`). It is used by the new machines that install with `
   permission, 404, the cap with its time), `rollback` (the swap the other way round, downloading nothing; without `previous/` it sends you to `install --version`),
   `doctor` (each file against its manifest `.tycon-release.json`; without git; network only with `--fetch`), `uninstall` (it also removes
   the version folders and the links; it leaves the permission and the third-party cache, and says so).
-- **The notices** that look at the repo (`dependencias` (dependencies), `tablero` (dashboard), `producción` (production), `guides-heal`, `branch-guard`) do not run git
+- **The notices** that look at the repo (`dependencias` (dependencies), `tablero` (dashboard), `producción` (production), `branch-guard`) do not run git
   on `~/.tycon`: they read the clone the machine declares it maintains (`config set paths.maintained`) or keep quiet.
 - **The internal repo** cannot bring what would break the verification: `scripts/ci/check-publishable-tree.js` (pre-commit and
   validation of each branch) stops `export-ignore`/`export-subst`, links and submodules in published paths.

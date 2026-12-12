@@ -293,18 +293,6 @@ try {
   }
 } catch { /* fail-open */ }
 
-// Reparación del clon atrasado del arnés — ver lib/guides-heal.js.
-// Vive ACÁ y no en un hook propio porque este hook está enchufado en TODAS las máquinas
-// y viaja por agent-skills, la carpeta que sí se actualiza; un hook nuevo lo registraría el
-// instalador, que es justamente lo que esas máquinas no pueden bajar. Una vez por sesión; todo local (merge --ff-only contra el origin/main
-// que el arranque ya trajo — sale a la red sólo si nadie hizo fetch en 3 días, con timeout de 15 s);
-// el instalador corre detached — respeta lo anterior (nada pesado ni reescrituras de settings por prompt).
-// Fail-open. Off: TYCON_GUIDES_HEAL=0.
-try {
-  const notice = require('./lib/guides-heal.js').heal({ sessionId, stateDir: STATE_DIR });
-  if (notice) emit(notice);
-} catch { /* fail-open */ }
-
 // Marker de ESTA sesión. Si otra sesión corre un pipeline distinto, su marker
 // vive bajo su propio sessionId y no interfiere con la detección de acá.
 const marker = readMarker(sessionId);

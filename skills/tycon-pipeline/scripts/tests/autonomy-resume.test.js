@@ -116,7 +116,7 @@ function escribirMarcador(c, extra = {}, sid = S) {
 const leerMarcador = (c, sid = S) => JSON.parse(fs.readFileSync(marcadorDe(c, sid), 'utf8'));
 
 function ambiente(c, sid, env = {}) {
-  const e = { ...process.env, HOME: c.casa, USERPROFILE: c.casa, CLAUDE_CODE_SESSION_ID: sid, TYCON_GUIDES_HEAL: '0', ...env };
+  const e = { ...process.env, HOME: c.casa, USERPROFILE: c.casa, CLAUDE_CODE_SESSION_ID: sid, ...env };
   for (const k of ['TYCON_HOME', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'STOP_AUTONOMY']) if (!(k in env)) delete e[k];
   return e;
 }

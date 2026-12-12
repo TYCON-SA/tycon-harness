@@ -500,14 +500,6 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.5.1 (pase adversarial): la sanadora del clon del arnés (lib/guides-heal.js) destraba un DU + UU de autostash y su consejo a mano se CORRE y funciona; hasta entonces no tenía pruebas propias.",
-      "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/guides-heal.test.js",
-      "requiere": [
-        "agent-skills"
-      ]
-    },
-    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/unit.test.js",
       "requiere": [
@@ -5189,7 +5181,7 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.3 (tanda A): dónde está el arnés visto desde agent-skills — TYCON_GUIDES_DIR o el enlace; comando frena nombrando los dos, hook avisa y sigue; modo «sólo enlace» para guides-heal.",
+      "__nota": "story 8.3 (tanda A): dónde está el arnés visto desde agent-skills — TYCON_GUIDES_DIR o el enlace; comando frena nombrando los dos, hook avisa y sigue; modo «sólo enlace» para el lector de los interruptores apagados.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/harness-path.test.js",
       "requiere": []
