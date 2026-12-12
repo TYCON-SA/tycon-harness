@@ -650,6 +650,90 @@ test('T15c Topics_ArchivoNuevoBinario_NoSeLeeComoTexto @story-9.4 @ac-14', (t) =
   assert.ok(cambio.files.some((f) => f.file === 'img.png' && !f.error), 'el archivo cuenta como tocado');
 });
 
+// ── la lista de controles, una vez por corrida (T-899) ──────────────────────────────────────────────────────────────
+
+const CONSTANCIA = 'scripts/ci/controls-from-base.json';
+function conConstancia(t) {
+  const d = tmp(t, 'controles-');
+  escribir(d, CONSTANCIA, JSON.stringify({ controls: [{ script: 'lib/freno.js' }] }));
+  escribir(d, 'lib/freno.js', "require('./uno.js');\nrequire('./falta');\n");
+  escribir(d, 'lib/uno.js', '1;\n');
+  escribir(d, 'lib/dos.js', '2;\n');
+  return d;
+}
+/** Cuántas veces se lee cada archivo de `d` mientras corre `hacer`. */
+function lecturasDe(d, hacer) {
+  const veces = {};
+  const leer = fs.readFileSync;
+  fs.readFileSync = function (f, ...r) {
+    const rel = path.relative(d, String(f)).split(path.sep).join('/');
+    if (!rel.startsWith('..')) veces[rel] = (veces[rel] || 0) + 1;
+    return leer.call(this, f, ...r);
+  };
+  try { hacer(); } finally { fs.readFileSync = leer; }
+  return veces;
+}
+
+// 🔴 Falla con: la lista de controles calculada de nuevo para cada archivo del cambio. El freno del commit pregunta el
+// riesgo archivo por archivo: con 35 archivos leía 99 veces los 448 archivos de control, y el reloj lo cortaba.
+test('T21 Topics_ListaDeControles_UnaVezPorCorrida @T-899', (t) => {
+  const d = conConstancia(t);
+  const { riesgoDeArchivos } = require(path.join(SCRIPTS, 'lib', 'risk-paths.js'));
+  const veces = lecturasDe(d, () => {
+    for (let i = 0; i < 20; i++) assert.strictEqual(riesgoDeArchivos([`guias/${i}.md`], { repo: d }).value, false);
+  });
+  assert.deepStrictEqual([veces[CONSTANCIA], veces['lib/freno.js'], veces['lib/uno.js']], [1, 1, 1], JSON.stringify(veces));
+});
+
+// 🔴 Falla con: una lista recordada que queda vieja: un proceso que sigue vivo (la oficina, una prueba) no vería el
+// control nuevo, y un archivo de control pasaría por riesgo bajo.
+test('T22 Topics_ListaDeControles_NuncaVieja @T-899', (t) => {
+  const d = conConstancia(t);
+  const lista = () => [...T().archivosDeControles(d)].filter((f) => f !== CONSTANCIA).sort();
+  // el mismo largo y la misma fecha (un segundo entero, que se repone igual): sólo cambia lo que dice
+  const freno = path.join(d, 'lib/freno.js');
+  const fecha = new Date('2026-01-02T03:04:05Z');
+  fs.utimesSync(freno, fecha, fecha);
+  assert.deepStrictEqual(lista(), ['lib/freno.js', 'lib/uno.js']);
+  // la fecha de cambio avanza por tics (hasta 16 ms según el sistema): sin esta espera, las dos escrituras caen en el mismo
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  escribir(d, 'lib/freno.js', "require('./dos.js');\nrequire('./falta');\n");
+  fs.utimesSync(freno, fecha, fecha);
+  assert.deepStrictEqual(lista(), ['lib/dos.js', 'lib/freno.js'], 'un guion que cambió');
+  escribir(d, 'lib/falta.js', "require('./uno.js');\n");
+  assert.deepStrictEqual(lista(), ['lib/dos.js', 'lib/falta.js', 'lib/freno.js', 'lib/uno.js'], 'uno nombrado que no estaba');
+  fs.rmSync(path.join(d, 'lib/dos.js'));
+  assert.deepStrictEqual(lista(), ['lib/falta.js', 'lib/freno.js', 'lib/uno.js'], 'uno que se borró');
+  escribir(d, CONSTANCIA, JSON.stringify({ controls: [{ script: 'lib/uno.js' }] }));
+  assert.deepStrictEqual(lista(), ['lib/uno.js'], 'la constancia cambió');
+  escribir(d, CONSTANCIA, '{"x":1}');
+  assert.throws(lista, /no tiene «controls»/, 'una constancia rota no se tapa con lo recordado');
+  fs.rmSync(path.join(d, CONSTANCIA));
+  assert.strictEqual(T().archivosDeControles(d), null, 'sin constancia, null');
+});
+
+// 🔴 Falla con: una lista armada con una lectura que falló de pasada (sin descriptores libres) y recordada: le faltan los
+// guiones que carga ése, y un archivo de control saldría con riesgo bajo mientras viva el proceso.
+test('T24 Topics_ListaDeControles_UnaLecturaFallidaNoQueda @T-899', (t) => {
+  const d = conConstancia(t);
+  const leer = fs.readFileSync;
+  let falta = 1;
+  fs.readFileSync = function (f, ...r) {
+    if (falta && String(f) === path.join(d, 'lib/freno.js')) { falta -= 1; throw Object.assign(new Error('EMFILE'), { code: 'EMFILE' }); }
+    return leer.call(this, f, ...r);
+  };
+  try { T().archivosDeControles(d); } finally { fs.readFileSync = leer; }
+  assert.strictEqual(falta, 0, 'la lectura tiene que haber fallado');
+  assert.ok(T().archivosDeControles(d).has('lib/uno.js'));
+});
+
+// 🔴 Falla con: lo recordado compartido entre quienes preguntan: uno que saca un archivo de su lista se lo saca a todos.
+test('T23 Topics_ListaDeControles_CadaUnoLaSuya @T-899', (t) => {
+  const d = conConstancia(t);
+  T().archivosDeControles(d).clear();
+  assert.ok(T().archivosDeControles(d).has('lib/freno.js'));
+});
+
 // ── no-regresión ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 // 🔴 Falla con: algo de la corrida, del camino corto o de los ganchos que carga topics.js (lo nuevo entra apagado). Lo

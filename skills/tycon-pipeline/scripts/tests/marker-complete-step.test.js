@@ -1,0 +1,122 @@
+#!/usr/bin/env node
+'use strict';
+/**
+ * marker-complete-step.test.js — el cierre de «Correr las pruebas» corre los controles del commit (T-822).
+ *
+ * Un control del commit que frena (en la T-794, una prueba que lee el reloj y pide el comentario «stable-data») se veía
+ * recién al commitear, después de revisores y pase: el arreglo cambiaba el archivo y vencían sus constancias, que se
+ * repetían enteras. Ahora el cierre del paso de pruebas los corre sobre lo que hay en el disco (lib/commit-checks-first.js)
+ * y frena con lo que dijeron: el arreglo entra antes de revisar.
+ *
+ * Nunca toca la casa real: una casa y un repo de juguete, con el arnés enlazado, y git sin la configuración de la persona.
+ *
+ * Correr: node --test skills/tycon-pipeline/scripts/tests/marker-complete-step.test.js
+ */
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync, spawnSync } = require('child_process');
+
+const SCRIPTS = path.join(__dirname, '..');
+const RAIZ = path.join(SCRIPTS, '..', '..', '..');
+const FECHA = '2026-01-01T10:00:00';
+// git sin la configuración de la persona (sus ganchos globales no son de la prueba), con fechas fijas
+const ENV_GIT = { GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA };
+
+/** Una casa con el arnés enlazado y un repo con una historia y un gancho pre-commit que frena `prohibido.txt`. */
+function entorno() {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-cierre-pruebas-')));
+  const home = path.join(base, 'home');
+  const repo = path.join(base, 'repo');
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  fs.symlinkSync(RAIZ, path.join(home, '.claude', 'agent-skills'));
+  fs.symlinkSync(RAIZ, path.join(home, '.claude', 'tycon-harness'));
+  fs.mkdirSync(path.join(repo, 'specs'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'src'));
+  const git = (...a) => execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', repo, ...a], { stdio: 'ignore', env: { ...process.env, ...ENV_GIT } });
+  git('init', '-q', '--template=', '-b', 'feat/x');
+  git('config', 'user.email', 't@t');
+  git('config', 'user.name', 't');
+  const story = path.join(repo, 'specs', 'story-9.9-pruebas.md');
+  fs.writeFileSync(story, ['---', 'story: "9.9"', 'title: "pruebas"', 'status: ready-for-dev', 'files_to_modify:', '  - src/a.js', '---', '# Story 9.9', '',
+    '### Tests', '', '| # | Test |', '|---|---|', '| T1 | a |', '', '## Dev Agent Record', ''].join('\n'));
+  fs.writeFileSync(path.join(repo, 'src', 'a.js'), 'module.exports = 1;\n');
+  git('add', '.');
+  git('commit', '-qm', 'inicio');
+  fs.mkdirSync(path.join(repo, '.git', 'hooks'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.git', 'hooks', 'pre-commit'),
+    '#!/bin/sh\nif git diff --cached --name-only | grep prohibido >/dev/null; then echo "⛔ falta el comentario stable-data en prohibido.txt" >&2; exit 1; fi\nexit 0\n', { mode: 0o755 });
+  const env = (sid) => ({ ...process.env, ...ENV_GIT, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_LANE_LLM: '0', TYCON_HOME: '',
+    TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '', TYCON_PROFILE: '0', TYCON_COMMIT_CHECKS_FIRST: '' });
+  const correr = (script, args, sid, extra = {}) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env: { ...env(sid), ...extra }, input: '', cwd: repo });
+  const dir = () => [path.join(home, '.tycon', 'state'), path.join(home, '.claude', '.tycon-pipeline')].find((d) => fs.existsSync(path.join(d, 'active')));
+  const activo = (sid) => path.join(dir(), 'active', `${sid}.json`);
+  const leer = (sid) => JSON.parse(fs.readFileSync(activo(sid), 'utf8'));
+  const escribir = (sid, m) => fs.writeFileSync(activo(sid), JSON.stringify(m));
+  const arrancar = (sid) => {
+    const r = correr('pipeline.js', ['start', '--story', story, '--repo', repo, '--brief'], sid);
+    assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  };
+  return { home, repo, story, correr, leer, escribir, arrancar, dir };
+}
+
+test('T-822 CierreDePruebas_ControlDelCommitFrena_NoCierra @T-822', () => {
+  const E = entorno();
+  E.arrancar('s-822a');
+  E.escribir('s-822a', { ...E.leer('s-822a'), checks: { tests: 'green', build: 'green' }, checksProvenance: { tests: 'test-gate' } });
+  // lo que el commit frenaría está en el disco y sin preparar, como en el paso de pruebas
+  fs.writeFileSync(path.join(E.repo, 'src', 'prohibido.txt'), 'x\n');
+  const r = E.correr('marker.js', ['complete-step', 'run-tests', '--out-of-order'], 's-822a');
+  assert.strictEqual(r.status, 1, r.stderr);
+  assert.match(r.stderr, /«Correr las pruebas» no cierra/);
+  assert.match(r.stderr, /falta el comentario stable-data en prohibido\.txt/, 'dice qué dijo el control');
+  assert.match(r.stderr, /volvé a cerrar el paso/, 'dice qué hacer después: en el cierre de un paso no hay nada que lanzar');
+  assert.doesNotMatch(r.stderr, /volvé a lanzar/);
+  assert.strictEqual(execFileSync('git', ['-C', E.repo, 'diff', '--cached', '--name-only'], { encoding: 'utf8', env: { ...process.env, ...ENV_GIT } }).trim(), '', 'el índice de la persona queda como estaba');
+  // arreglado, cierra
+  fs.rmSync(path.join(E.repo, 'src', 'prohibido.txt'));
+  const ok = E.correr('marker.js', ['complete-step', 'run-tests', '--out-of-order'], 's-822a');
+  assert.strictEqual(ok.status, 0, ok.stderr);
+  assert.doesNotMatch(ok.stderr, /no cierra/);
+});
+
+// 🔴 Falla con: el chequeo previo de la ventana de permiso (plazo corto) corriendo el gancho entero, o un repo hermano
+// declarado que no está en disco frenando el cierre, cuando la vuelta de revisores sigue con los repos de la corrida.
+test('T-822 CierreDePruebas_ChequeoPrevioYHermanoAusente: no corre los controles en el chequeo y no frena por el hermano @T-822', () => {
+  const E = entorno();
+  E.arrancar('s-822b');
+  E.escribir('s-822b', { ...E.leer('s-822b'), checks: { tests: 'green', build: 'green' }, checksProvenance: { tests: 'test-gate' } });
+  fs.writeFileSync(path.join(E.repo, 'src', 'prohibido.txt'), 'x\n');
+  // el chequeo previo sale 0 sin correr el gancho: lo prohibido sigue ahí y no frena
+  const previo = E.correr('marker.js', ['complete-step', 'run-tests', '--out-of-order'], 's-822b', { TYCON_SIGN_PRECHECK: '1' });
+  assert.strictEqual(previo.status, 0, previo.stderr);
+  assert.doesNotMatch(previo.stderr, /no cierra|stable-data/, 'el chequeo previo no corre los controles del commit');
+  // con un hermano declarado que no está en disco, los controles corren sobre los repos de la corrida: lo prohibido frena
+  fs.mkdirSync(path.join(E.repo, '.tycon'), { recursive: true });
+  fs.writeFileSync(path.join(E.repo, '.tycon', 'advisors.yaml'), 'evidence:\n  companion_repos:\n    - ../NoExiste\n');
+  const frena = E.correr('marker.js', ['complete-step', 'run-tests', '--out-of-order'], 's-822b');
+  assert.strictEqual(frena.status, 1, frena.stderr);
+  assert.match(frena.stderr, /los repos hermanos no se miraron/);
+  assert.match(frena.stderr, /falta el comentario stable-data en prohibido\.txt/, 'los controles corrieron sobre el repo de la corrida');
+  fs.rmSync(path.join(E.repo, 'src', 'prohibido.txt'));
+  const r = E.correr('marker.js', ['complete-step', 'run-tests', '--out-of-order'], 's-822b');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /los repos hermanos no se miraron/);
+});
+
+// 🔴 Falla con: el cierre de una corrida sin ningún repo de git dando el paso por cerrado sin decir que los controles del
+// commit no corrieron.
+test('T-822 CierreDePruebas_SinNingunRepo_LoDiceYLoAnota @T-822', () => {
+  const E = entorno();
+  E.arrancar('s-822c');
+  E.escribir('s-822c', { ...E.leer('s-822c'), checks: { tests: 'green', build: 'green' }, checksProvenance: { tests: 'test-gate' } });
+  fs.rmSync(path.join(E.repo, '.git'), { recursive: true, force: true });
+  const r = E.correr('marker.js', ['complete-step', 'run-tests', '--out-of-order'], 's-822c');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /la corrida no tiene ningún repo de git: los controles del commit no se corrieron/);
+  const gates = fs.readFileSync(path.join(E.dir(), 'gates.log'), 'utf8');
+  assert.match(gates, /"name":"commit-checks-first","status":"not-measured"/, 'queda anotado');
+});

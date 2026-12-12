@@ -946,6 +946,11 @@ DEFAULT` de una clave foránea y con un `DROP … IF EXISTS`: es el costo acepta
 en un carril de varios repos. Si no reconoce el corredor, o lo guardado de la salida no alcanza para saberlo, anota el
 verde y lo dice: «no pude saber cuántas pruebas corrió». Una suite de otra carpeta que corre y pasa sigue contando.
 
+**Verde no es listo para guardar.** Con las pruebas en verde, `adhoc test` corre en seco los controles del commit sobre
+el cambio. Si frenan, anota el verde igual, dice «las pruebas pasaron, pero…» con el motivo y sale 1. Se arregla antes
+de pedir revisores, porque arreglarlo después cambia lo revisado. En el repo del arnés corre además la prueba de la CI
+que frena nombres de plataforma nuevos en el núcleo.
+
 **Un guardado ajeno, con el carril esperando sus revisores, pide el click.** Mientras un camino corto de riesgo alto espera
 sus revisores y el pase, la sesión no guarda nada, tampoco en otro repo u otro worktree. Si lo que guarda no es del carril
 y se puede ver entero, el freno anota el pedido y le da a la sesión `marker.js adhoc allow-foreign-save`. Ese comando
