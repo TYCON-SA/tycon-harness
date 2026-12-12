@@ -95,3 +95,51 @@ test('LectorComun_NombresViejos_Reenvian — command-tokens y command-readers de
   assert.strictEqual(typeof lectores.buscarLector('programa-que-no-existe'), 'object');
   assert.strictEqual(path.basename(require.resolve('../lib/command-tokens.js')), 'command-tokens.js');
 });
+
+// 🔴 Falla con: entregar sólo la palabra expandida por el lector. Un freno que expande las variables a su manera
+//    (command-vars.js, que ante una asignación que puede no haber pasado dice «no sé») no tiene de dónde leerla.
+test('LectorComun_Crudo_LaPalabraComoEstaEscrita — redirección, tee, copia, sed -i, dd y curl -o', () => {
+  const crudoDe = (cmd, de = 'escrituras') => {
+    const r = P.leerComando(cmd, { cwd: CARPETA, home: CASA, env: {} });
+    return de === 'copias' ? r.copias.map((c) => c.hasta.crudo) : r.escrituras.map((e) => e.crudo);
+  };
+  assert.deepStrictEqual(crudoDe('true && D=/x; echo > "$D"/a.cs'), ['"$D"/a.cs'], 'la redirección');
+  assert.deepStrictEqual(crudoDe('echo x | tee $OUT/b.cs'), ['$OUT/b.cs'], 'tee');
+  assert.deepStrictEqual(crudoDe("sed -i 's/a/b/' \"$F\""), ['"$F"'], 'sed -i');
+  assert.deepStrictEqual(crudoDe('dd if=/dev/zero of=$D/c.bin'), ['$D/c.bin'], 'dd of=');
+  assert.deepStrictEqual(crudoDe('curl -s --output="$D/d.json" https://x'), ['"$D/d.json"'], 'curl --output=');
+  assert.deepStrictEqual(crudoDe('cp a $DEST', 'copias'), ['$DEST'], 'cp: un destino que no se sabe trae su palabra');
+  assert.deepStrictEqual(crudoDe('cp -t "$D" a b', 'copias'), ['"$D"'], 'cp -t');
+  assert.deepStrictEqual(crudoDe('mv a b c/', 'copias'), ['c/'], 'mv a una carpeta');
+  const r = P.leerComando('X=/x; cp $X/a ~/b', { cwd: CARPETA, home: CASA, env: {} });
+  assert.deepStrictEqual(r.copias[0].desde.map((d) => d.crudo), ['$X/a'], 'los orígenes también');
+  assert.strictEqual(r.copias[0].hasta.nombre, '/h/b', 'el nombre sigue expandido como antes');
+});
+
+// 🔴 Falla con: leer `-o -` como un archivo llamado «-»: es la salida estándar, y el freno de escrituras frenaría por él.
+test('LectorComun_SalidaEstandar_NoEsArchivo — curl y wget con `-o -`, `-o-` y `--output=-` no escriben', () => {
+  for (const cmd of ['wget -O - http://x', 'curl -o - http://x', 'curl -so- http://x', 'curl --output=- http://x', 'wget --output-document - http://x']) {
+    assert.deepStrictEqual(P.leerComando(cmd, { cwd: CARPETA, home: CASA }).escrituras, [], cmd);
+  }
+  assert.deepStrictEqual(P.leerComando('curl -o a.js http://x', { cwd: CARPETA, home: CASA }).escrituras.map(lugar), ['/w/a.js']);
+});
+
+// 🔴 Falla con: no marcar la carpeta que vino por `-t`: el freno de escrituras no puede contar cada archivo que llega a ella.
+test('LectorComun_CopiaConT — `-t carpeta`, `-tcarpeta` y `--target-directory` marcan conT; la carpeta al final no', () => {
+  for (const cmd of ['cp -t src a.ts b.md', 'cp a.cs -tsrc b.cs', 'mv --target-directory=src a.ts', 'install -t src a.sh']) {
+    const [c] = P.leerComando(cmd, { cwd: CARPETA, home: CASA }).copias;
+    assert.strictEqual(c && c.conT, true, cmd);
+    assert.strictEqual(lugar(c.hasta), '/w/src', cmd);
+  }
+  assert.strictEqual(P.leerComando('cp a.ts src/', { cwd: CARPETA, home: CASA }).copias[0].conT, undefined);
+});
+
+// 🔴 Falla con: no dejar a un freno leer sin seguir lo escrito, o dejar de nombrarlo en `escritoYCorrido`.
+test('LectorComun_SeguirLoEscrito — con false, lo escrito no se lee como comandos pero se sigue nombrando', () => {
+  const cmd = "cat > a.sh <<'EOF'\necho x > b.cs\nEOF\nbash a.sh";
+  const siguiendo = P.leerComando(cmd, { cwd: CARPETA, home: CASA });
+  const sin = P.leerComando(cmd, { cwd: CARPETA, home: CASA, seguirLoEscrito: false });
+  assert.deepStrictEqual(siguiendo.escrituras.map(lugar), ['/w/a.sh', '/w/b.cs']);
+  assert.deepStrictEqual(sin.escrituras.map(lugar), ['/w/a.sh']);
+  assert.deepStrictEqual(sin.escritoYCorrido.map(lugar), ['/w/a.sh']);
+});
