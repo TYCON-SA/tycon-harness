@@ -172,7 +172,7 @@ function claveDe(firma, destino, palabras, donde = {}) {
   let canon = null;
   try {
     const ow = require('./owner-window.js');
-    canon = ow.formaCanonica(sin, { historia: ow.historiaDelPedido(sin, { cwd: donde.cwd, casa: donde.casa, destino }) });
+    canon = ow.formaCanonica(sin, { historia: ow.historiaDelPedido(sin, { cwd: donde.cwd, casa: donde.casa, destino }), ruta: (v) => ow.rutaDelPedido(v, { cwd: donde.cwd, casa: donde.casa, destino }) });
   } catch (e) {
     // sin la forma canónica, la fila se anota con las palabras tal cual: el mismo pedido escrito de otra forma puede
     // quedar en dos filas, y eso se dice

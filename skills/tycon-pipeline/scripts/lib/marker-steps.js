@@ -57,14 +57,17 @@ function cmdSnapshotIter(nRaw, flags) {
   } else {
     try {
       const ft = require('./late-snapshot.js');
-      let lineas = [];
-      try {
-        lineas = fs.readFileSync(path.join(STATE_DIR, 'advisor-runs', `${estado.SID}.jsonl`), 'utf8').split('\n');
-      } catch (_e) { lineas = []; }
-      g = ft.codigoDespuesDelUltimoRevisor({
-        ledgerLineas: lineas, marker, repoRoot: marker.repoPath || null, iter: n,
-      });
-      if (!g.medible) { motivoSinMedir = g.motivo; g = null; }
+      // el registro de la ejecución entera: con la vuelta partida entre dos sesiones (`adopt-session`, una sesión
+      // relanzada), `step5-start` y los primeros revisores están en el de la sesión vieja; lo mismo que cuenta check-count
+      const ej = require('./advisor-round.js').lineasDeLaEjecucion({ marker, sid: estado.SID, dir: path.join(STATE_DIR, 'advisor-runs') });
+      if (ej.problemas.length) {
+        motivoSinMedir = ej.problemas.join('; ');
+      } else {
+        g = ft.codigoDespuesDelUltimoRevisor({
+          ledgerLineas: ej.lineas.map((d) => JSON.stringify(d)), marker, repoRoot: marker.repoPath || null, iter: n,
+        });
+        if (!g.medible) { motivoSinMedir = g.motivo; g = null; }
+      }
     } catch (e) {
       motivoSinMedir = `la guarda de foto tardía no pudo correr: ${e && e.message}`;
       g = null;

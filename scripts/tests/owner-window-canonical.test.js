@@ -305,3 +305,20 @@ test('T21 NoRegresion_FormaExactaYUnRepo @story-8.316 @ac-16', (t) => {
   assert.strictEqual(d.decision, 'deny', JSON.stringify(d));
   assert.match(d.texto, /forma exacta/);
 });
+
+// 🔴 Falla con: `--repo` relativo y absoluto daban dos formas canónicas distintas del mismo pedido: dos filas en la lista
+// de la persona y dos cuadros, y el click de uno no servía para el otro (T-933)
+test('T40 RepoRelativoYAbsoluto_MismaFormaCanonica (T-933) — la carpeta va por su ruta real', (t) => {
+  const casa = casaNueva(t);
+  const padre = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ow-canon-repo-')));
+  t.after(() => fs.rmSync(padre, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(padre, 'repo-x'));
+  const abs = cuadroDe(casa, 'browser-test', `node ${E2E} prepare --repo ${path.join(padre, 'repo-x')} --story s.md`, padre);
+  const rel = cuadroDe(casa, 'browser-test', `node ${E2E} prepare --repo repo-x --story s.md`, padre);
+  assert.ok(!abs.error && !rel.error, abs.error || rel.error);
+  assert.strictEqual(rel.sello, abs.sello);
+  assert.strictEqual(rel.pregunta, abs.pregunta);
+  // sin con qué resolverla, una carpeta relativa no tiene forma canónica; la absoluta sí, por su ruta real
+  assert.strictEqual(ow.formaCanonica(ow.canonica(`node ${E2E} prepare --repo repo-x --story s.md`)), null);
+  assert.ok(ow.formaCanonica(ow.canonica(`node ${E2E} prepare --repo ${path.join(padre, 'repo-x')} --story s.md`)).includes(path.join(padre, 'repo-x')));
+});

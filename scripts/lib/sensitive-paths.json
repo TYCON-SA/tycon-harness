@@ -263,6 +263,12 @@
       ]
     },
     {
+      "why": "el registro de revisores de la ejecución entera, con el que se cuenta la vuelta y se verifica su foto: lo carga marker.js (snapshot-iter)",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/advisor-round.js"
+      ]
+    },
+    {
       "why": "el puntaje de riesgo del cambio (T-566): el cierre de «Preparar el pull request» lo carga y la ventana del pedido lo muestra",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/risk-score.js"

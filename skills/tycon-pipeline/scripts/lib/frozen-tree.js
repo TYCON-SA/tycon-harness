@@ -693,6 +693,33 @@ function ultimaVuelta(stateDir, sid, tipo) {
 }
 
 /**
+ * La última vuelta congelada de un tipo en toda la ejecución, o null. Con la vuelta partida entre dos sesiones
+ * (`adopt-session`, una sesión relanzada) la congeló la sesión vieja: su registro está en la carpeta de ésa. `sesiones`
+ * va con la actual primero (advisor-round.js `sesionesDeLaEjecucion`). De la actual cuenta todo, como `ultimaVuelta`; de
+ * las otras, sólo lo congelado desde que arrancó la ejecución (`desde`) y con su historia (`story`): una sesión vieja
+ * pudo congelar después la vuelta de otra historia, y una sin historia no se sabe de quién es. Sin `desde` o sin
+ * `story`, sólo la sesión actual. Gana la de hora más tarde; a igual hora, la de la sesión actual.
+ */
+function ultimaVueltaDeLaEjecucion(stateDir, sesiones, tipo, { desde = null, story = null } = {}) {
+  const lista = (Array.isArray(sesiones) ? sesiones : []).filter(Boolean);
+  if (!lista.length) return null;
+  const t0 = Date.parse(desde);
+  const conCadena = Number.isFinite(t0) && story != null;
+  let mejor = null;
+  let mejorT = -Infinity;
+  (conCadena ? lista : lista.slice(0, 1)).forEach((sid, k) => {
+    for (const v of vueltas(stateDir, sid)) {
+      if (v.tipo !== tipo) continue;
+      const t = Date.parse(v.ts);
+      if (k > 0 && !(Number.isFinite(t) && t >= t0 && v.story != null && String(v.story) === String(story))) continue;
+      const tt = Number.isFinite(t) ? t : -Infinity;
+      if (mejor === null || tt > mejorT || (k === 0 && tt === mejorT)) { mejor = v; mejorT = tt; }
+    }
+  });
+  return mejor;
+}
+
+/**
  * Una copia de esta sesión, de cualquier vuelta, del mismo repo y el mismo sello, que sigue en disco y pasa `verify`
  * (nadie la tocó): `{ copy, etiqueta }` con la vuelta que la armó, o null. De la más nueva a la más vieja.
  */
@@ -1321,7 +1348,7 @@ function procedencia(repo, { env = process.env, home = os.homedir(), proceso = '
 module.exports = {
   choqueResuelto,
   encabezadoDeLaIntencion,
-  seal, puntoComunConMain, baseDelPase, archivosDeCodigo, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, seccionDelContexto, sinPapeleoDeLaHistoria, procedencia,
+  seal, puntoComunConMain, baseDelPase, archivosDeCodigo, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, ultimaVueltaDeLaEjecucion, seccionDelContexto, sinPapeleoDeLaHistoria, procedencia,
   contenidoDelSello, tipoContraElSello, vueltaCerradaDeLosRevisores, tiposDesdeLaVuelta,
 };
 
