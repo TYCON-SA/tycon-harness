@@ -19,8 +19,10 @@
  * LÍMITE HONESTO. Esto apaga un aviso, no un portón: la decisión no cambia ningún veredicto ni la huella de la matriz,
  * y por eso no es una firma del dueño. No hay sello: un agente puede escribir el archivo con su editor, o correr el
  * comando con el id de sesión de la coordinadora en la variable, y el aviso se apaga igual. Lo que queda es el archivo
- * en el repo, con quién dice que lo anotó y su motivo, a la vista en el pedido. En Windows, sin coordinadora viva, el dev
- * no tiene cómo confirmarlo desde su terminal: el comando no abre la ventana de la firma.
+ * en el repo, con quién dice que lo anotó y su motivo, a la vista en el pedido.
+ *
+ * En Windows no hay terminal que leer: sin coordinadora viva, el comando corrido por el dev (sin sesión de agente) se
+ * vuelve a lanzar en una ventana nueva, como las firmas (lib/runtime-waiver.js, «WINDOWS»), y el dev confirma ahí.
  */
 const fs = require('fs');
 const path = require('path');
@@ -131,6 +133,15 @@ function cmd(argv = []) {
   const waiver = require('./runtime-waiver.js');
   const sesion = process.env.CLAUDE_CODE_SESSION_ID || process.env.CODEX_SESSION_ID || null;
   const terminal = !sesion && waiver.hasTty();
+  // Windows: el dev confirma en una ventana nueva que abre el mismo comando. Una sesión de agente no la abre: sin
+  // coordinadora viva, la decisión es del dev.
+  if (!coordinadora && !sesion && waiver.esWindows() && process.env[waiver.MARCA_VENTANA] !== '1') {
+    console.error('🪟 Abro una ventana nueva para confirmar que es la misma prueba: seguí ahí.');
+    const v = waiver.abrirVentana({ script: COMANDO, args: [storyPath, ...resto], titulo: 'Es la misma prueba' });
+    if (v.estado === 'vencida' || v.estado === 'no-abrio') { console.error(`🔒 same-test: ${waiver.porQueNoFirmoLaVentana(v)}. No se anotó nada.`); process.exit(1); }
+    process.exit(v.codigo === 0 ? 0 : (v.codigo || 1));
+  }
+  if (waiver.esWindows() && process.env[waiver.MARCA_VENTANA] === '1') waiver.dentroDeLaVentana();
   const q = quienAnota({ sesion, coordinadora, terminal });
   if (q.error) { console.error(`🔒 same-test: ${q.error}. No se anotó nada.`); process.exit(1); }
   if (q.by === 'dev') {

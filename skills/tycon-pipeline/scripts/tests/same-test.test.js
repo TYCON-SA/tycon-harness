@@ -8,7 +8,8 @@
  *   · el comando, desde una sesión que no es la coordinadora, no anota nada
  *
  * Mutaciones que las ponen en rojo: dejar anotar a una sesión cualquiera (T1, T4); comparar los guiones sin mirar el
- * comienzo mínimo (T2); contar una decisión sin motivo (T3).
+ * comienzo mínimo (T2); contar una decisión sin motivo (T3); en Windows, no abrir la ventana para el dev o abrirla
+ * para una sesión de agente (T5, T-960).
  *
  * Todo corre con una HOME de laboratorio y carpetas temporales; nada toca la casa real.
  * Correr: node --test skills/tycon-pipeline/scripts/tests/same-test.test.js < /dev/null
@@ -77,4 +78,32 @@ test('T4 Comando_DesdeUnaSesionSinCoordinadora_NoAnota @fix-T-906', (t) => {
   assert.match(sinMotivo.stderr, /--reason/);
   const corto = correr(['--ac', '1', '--from', 'abc', '--to', 'b'.repeat(12), '--reason', 'x']);
   assert.strictEqual(corto.status, 2, corto.stderr);
+});
+
+test('T5 Comando_EnWindowsSinCoordinadora_ElDevConfirmaEnUnaVentana @fix-T-960', (t) => {
+  // La rama de Windows se ejercita en cualquier sistema con TYCON_WAIVER_PLATFORM=win32. Acá no hay
+  // C:\Windows\System32\cmd.exe: que intentó abrir la ventana se ve en que dice que no pudo, y no escribe nada.
+  const home = tmp(t, 'same-test-home-');
+  const repo = tmp(t, 'same-test-repo-');
+  fs.mkdirSync(path.join(repo, '.git'));
+  fs.mkdirSync(path.join(repo, 'specs'));
+  const story = path.join(repo, 'specs', 'story-9.9.md');
+  fs.writeFileSync(story, '---\nstory: "9.9"\ntitle: "x"\n---\n# 9.9\n');
+  const base = { ...process.env, HOME: home, USERPROFILE: home, TYCON_PACKS_DEFAULT: 'none' };
+  for (const k of Object.keys(base)) if (/^TYCON_(?!PACKS_DEFAULT)/.test(k) || k === 'CLAUDE_CODE_SESSION_ID' || k === 'CODEX_SESSION_ID' || /^(CI|TF_BUILD|GITHUB_ACTIONS)$/.test(k)) delete base[k];
+  const correr = (extra) => spawnSync(process.execPath, [COMANDO, story, '--ac', '1', '--from', 'a'.repeat(12), '--to', 'b'.repeat(12), '--reason', 'x'], { cwd: repo, encoding: 'utf8', env: { ...base, TYCON_WAIVER_PLATFORM: 'win32', ...extra }, input: '', timeout: 60000, windowsHide: true });
+  // el dev, sin sesión: el comando abre la ventana (acá no puede) y no anota nada
+  const dev = correr({});
+  assert.strictEqual(dev.status, 1, `${dev.stdout}\n${dev.stderr}`);
+  assert.match(dev.stderr, /Abro una ventana nueva/);
+  assert.match(dev.stderr, /no pude abrir la ventana/);
+  // una sesión de agente no abre la ventana: el no de siempre
+  const agente = correr({ CLAUDE_CODE_SESSION_ID: 'agente-1' });
+  assert.strictEqual(agente.status, 1, agente.stderr);
+  assert.doesNotMatch(agente.stderr, /ventana/);
+  // con la marca de la ventana pero la entrada redirigida no es la ventana: no anota
+  const marca = correr({ TYCON_WAIVER_IN_WINDOW: '1' });
+  assert.strictEqual(marca.status, 1, marca.stderr);
+  assert.doesNotMatch(marca.stderr, /Abro una ventana nueva/);
+  assert.ok(!fs.existsSync(path.join(repo, '.tycon', 'same-test')), 'no escribió nada');
 });
