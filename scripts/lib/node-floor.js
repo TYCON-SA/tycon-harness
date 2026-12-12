@@ -24,6 +24,7 @@
  * sólo puede volver a lanzar con el Node del arnés o negarse; no abre nada.
  */
 
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 var fs = require('fs');
 var os = require('os');
 var path = require('path');

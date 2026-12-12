@@ -71,6 +71,7 @@
 const NODE_FLOOR = 20;
 // con el Node propio del arnés presente, un Node viejo vuelve a lanzar con él; sin él, sigue la línea de abajo
 if (require.main === module) { try { require('../lib/node-floor.js').guard({ onlyReexec: true }); } catch (_) { /* un árbol sin el piso: la línea de abajo */ } }
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 {
   const major = parseInt(String(process.versions.node).split('.')[0], 10);
   if (!(major >= NODE_FLOOR)) {

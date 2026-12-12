@@ -31,6 +31,7 @@
 //
 // Sin dependencias: `http`, `https`, `net`, `tls`, `url`, `child_process`.
 
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const http = require('http');
 const https = require('https');
 const net = require('net');

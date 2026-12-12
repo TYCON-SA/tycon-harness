@@ -41,6 +41,7 @@
  * Uso: node scripts/nightly/findings/propose.js --operations <clon de operaciones> --team-repos <team-repos.json> [--today AAAA-MM-DD]
  */
 
+if (require.main === module) try { require('../../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const CYCLE = require('./cycle.js');

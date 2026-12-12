@@ -18,6 +18,7 @@
  *   node latest-release.js stable-decision --image <registro/repo> --version <número> [--registry-url <base>]
  *   Imprime `decision=crear|mover|queda` y el motivo. Sale 1 si no pudo leer stable (no se mueve a ciegas), 2 de uso.
  */
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const { compare: compararVersiones } = require('../setup/harness/version-order.js');
 
 const ACEPTA = [

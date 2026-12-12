@@ -66,6 +66,7 @@
  *
  * Variables: TYCON_PR_KEEPER_INTERVAL_S (540). Sale 0 salvo argumentos mal escritos (2) y el traspaso que no se anotó (1).
  */
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

@@ -72,6 +72,7 @@
  *                          [--selftest-retro] [--check-apps-off] [--pack <carpeta de un paquete>]
  */
 'use strict';
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

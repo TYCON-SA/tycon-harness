@@ -25,6 +25,7 @@
  * `--since` incluye su día; `--until` no incluye el suyo: el período es [desde, hasta).
  * Sale 0 si armó la tabla; 2 si no pudo escribir `--out` o un argumento no se entiende.
  */
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

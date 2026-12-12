@@ -32,6 +32,7 @@
  * CLI (sólo lee): node state-age.js --photos <dir> [--products <repos.json>] [--sources <sources.json>] [--today AAAA-MM-DD]
  */
 'use strict';
+if (require.main === module) try { require('../../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const { readEnv } = require(path.join(__dirname, '..', '..', 'lib', 'legacy-names.js'));

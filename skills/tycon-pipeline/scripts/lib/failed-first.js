@@ -17,6 +17,7 @@
  *
  * Casos: skills/tycon-pipeline/scripts/tests/test-gate-failed-first.test.js
  */
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 
 /** Las entradas de `diarias` y `semanales`; lanza si el archivo no se deja leer. */

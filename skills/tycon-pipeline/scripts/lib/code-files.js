@@ -14,6 +14,7 @@
  * pregunta las pasa como `{ extra }`. No puede sacar las del núcleo.
  */
 
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const path = require('path');
 
 const SOURCE_EXTS = Object.freeze([

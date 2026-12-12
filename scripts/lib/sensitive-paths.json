@@ -203,6 +203,13 @@
       ]
     },
     {
+      "why": "la salida entera (T-993): el marcador y el pipeline la cargan al arrancar y corre dentro de ellos; decide si lo que escriben llega y con qué código salen cuando el lector cierra el caño",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/script-output.js",
+        "scripts/lib/script-output.js"
+      ]
+    },
+    {
       "why": "lo que el cierre y write-findings cargan para decir, junto con la firma que ofrecen, qué más frena",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/closure-blocks.js",

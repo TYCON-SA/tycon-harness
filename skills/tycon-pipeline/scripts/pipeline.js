@@ -25,6 +25,7 @@
 
 // el piso de Node: con uno viejo, este guion se vuelve a lanzar con el Node del arnés o lo dice en una línea
 if (require.main === module) { try { require('./lib/node-floor.js').guard(); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
+if (require.main === module) try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 
 // cada parte vive en lib/, con la ruta escrita entera (el freno de guiones y control-size.js siguen sólo una ruta
 // literal). Se carga cuando hace falta: si falta o no carga, lo dice en una línea y sale 2, nunca sigue como si el

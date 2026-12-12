@@ -44,6 +44,7 @@
  * token del paso. No corre nada del pedido.
  */
 
+if (require.main === module) try { require('../../../scripts/lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 
