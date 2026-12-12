@@ -102,6 +102,27 @@ function servidorYRuta(u) {
   return { host: m[1], ruta: m[2] };
 }
 
+/**
+ * Una dirección IPv4 como la lee el sistema (inet_aton): de 1 a 4 partes, cada una en decimal, octal (con 0 delante) o
+ * hexadecimal (con 0x). El número de 32 bits, o null si no es una dirección.
+ */
+function ipv4(h) {
+  const partes = String(h).split('.');
+  if (partes.length < 1 || partes.length > 4) return null;
+  const nums = [];
+  for (const p of partes) {
+    let n;
+    if (/^0x[0-9a-f]*$/.test(p)) n = parseInt(p.slice(2) || '0', 16);
+    else if (/^0[0-7]*$/.test(p)) n = parseInt(p, 8);
+    else if (/^[1-9]\d*$/.test(p)) n = parseInt(p, 10);
+    else return null;
+    nums.push(n);
+  }
+  const ult = nums.pop();
+  if (nums.some((n) => n > 255) || ult >= 2 ** (8 * (4 - nums.length))) return null;
+  return (nums.reduce((a, n, i) => a + n * 2 ** (8 * (3 - i)), 0) + ult) >>> 0;
+}
+
 // los nombres de esta máquina que no son una ruta: los del bucle local y el comodín (T-985)
 const NOMBRES_DE_ESTA_MAQUINA = new Set(['localhost', 'localhost.localdomain', 'ip6-localhost', 'ip6-loopback', '0', '0.0.0.0', '::1', '[::1]']);
 /**
@@ -111,7 +132,15 @@ const NOMBRES_DE_ESTA_MAQUINA = new Set(['localhost', 'localhost.localdomain', '
  */
 function esEstaMaquina(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');
-  if (NOMBRES_DE_ESTA_MAQUINA.has(h) || /^127(\.\d+){0,3}$/.test(h) || /^(\d+|0x[0-9a-f]+)$/.test(h)) return true;
+  // entre corchetes (IPv6), o lo que la forma scp corta en el corchete: cerrar en falla
+  if (NOMBRES_DE_ESTA_MAQUINA.has(h) || h.startsWith('[') || h.endsWith('.localhost')) return true;
+  const ip = ipv4(h);
+  if (ip !== null && (ip === 0 || ip >>> 24 === 127)) return true;
+  // las direcciones de esta máquina en sus redes
+  try {
+    const propias = Object.values(require('os').networkInterfaces()).flat().filter(Boolean).map((i) => String(i.address).toLowerCase());
+    if (propias.includes(h) || propias.includes(h.replace(/^\[|\]$/g, ''))) return true;
+  } catch (_) { /* sin la lista, sigue por el nombre */ }
   let yo = '';
   try { yo = require('os').hostname().toLowerCase().replace(/\.$/, ''); } catch (_) { yo = ''; }
   if (!yo) return false;
@@ -181,21 +210,54 @@ function motivoDeLaCarpetaDeLaMaquina(dir, { home = require('os').homedir(), sub
   if (!instaladas.includes(real(dir))) return `la carpeta de hooks de la máquina (${dir}) no es la que instala el arnés`;
   let nombres = [];
   try { nombres = fs.readdirSync(dir).sort(); } catch (e) { return `no pude leer los hooks de ${dir} (${e.code || e.message})`; }
+  // los nombres sin mirar mayúsculas: en un disco que no las distingue, git y el hook encuentran igual `Pre-Commit`
   for (const f of nombres) {
     const p = path.join(dir, f);
-    if (!HOOKS.has(f)) continue;
+    const k = f.toLowerCase();
+    if (!HOOKS.has(k)) continue;
     let st;
     try { st = fs.statSync(p); } catch (e) { return `no pude leer el hook ${f} de ${dir} (${e.code || e.message})`; }
     if (!st.isFile() || (process.platform !== 'win32' && !(st.mode & 0o111))) continue;
-    if (!FUENTES_DE_HOOKS[f]) return `un hook que no instala el arnés (${f}) en la carpeta de la máquina`;
+    if (!FUENTES_DE_HOOKS[k]) return `un hook que no instala el arnés (${f}) en la carpeta de la máquina`;
     let igual = false;
-    try { igual = fs.readFileSync(p).equals(fs.readFileSync(path.join(HOOKS_DEL_ARNES, FUENTES_DE_HOOKS[f]))); } catch (_) { igual = false; }
+    try { igual = fs.readFileSync(p).equals(fs.readFileSync(path.join(HOOKS_DEL_ARNES, FUENTES_DE_HOOKS[k]))); } catch (_) { igual = false; }
     if (!igual) return `el hook ${f} no es el que instala el arnés (reinstalá los hooks: install-tycon-hooks.sh)`;
   }
   const corren = new Set(subs.flatMap((s) => CORREN_AL[s] || []));
-  const local = [...corren].map((h) => `${h}.local`).find((f) => nombres.includes(f));
+  const local = nombres.find((f) => [...corren].some((h) => f.toLowerCase() === `${h}.local`));
   if (local) return `el hook ${local} de la carpeta de la máquina corre al guardar y no es del arnés`;
+  // places.sh lo cargan los hooks del arnés con `.`: sólo su forma, la que escribe el instalador (comentarios y la carpeta
+  // entre comillas simples, sin nada que se expanda)
+  const places = nombres.find((f) => f.toLowerCase() === 'places.sh');
+  if (places) {
+    let t;
+    try { t = fs.readFileSync(path.join(dir, places), 'utf8'); } catch (e) { return `no pude leer ${places} de la carpeta de la máquina (${e.code || e.message})`; }
+    const bien = t.split('\n').every((l) => l === '' || /^#[^\r]*$/.test(l) || /^TYCON_P_CLAUDE_DIR='(?:[^'\n]|'\\'')*'$/.test(l));
+    if (!bien) return `${places} de la carpeta de la máquina no tiene la forma que escribe el instalador: los hooks del arnés lo cargan`;
+  }
   return null;
+}
+
+/**
+ * Lo que corren además los hooks del arnés en el repo que guarda: su `.git/hooks/<hook>` y su `.githooks/<hook>`. Los de
+ * `.git/hooks` no se ofrecen (no se versionan); los de `.githooks`, sólo versionados y sin cambios contra HEAD, y entran
+ * en la lista. `{ hooks }` o `{ motivo }`.
+ */
+function hooksDelRepoQueCorreElArnes(repo) {
+  const comun = git(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']).salida.trim();
+  const dir = path.join(comun, 'hooks');
+  let hay = [];
+  try { hay = fs.readdirSync(dir).filter((f) => !f.toLowerCase().endsWith('.sample')); } catch (e) {
+    if (e.code !== 'ENOENT') return { motivo: `no pude leer los hooks de ${dir} (${e.code || e.message})` };
+  }
+  if (hay.length) return { motivo: `un hook que no es del repo (${path.join(dir, hay[0])}), y el del arnés lo corre` };
+  const rel = '.githooks';
+  if (!fs.existsSync(path.join(repo, rel))) return { hooks: [] };
+  if (!git(repo, ['ls-files', '-z', '--', rel]).salida) return { motivo: `${rel} no está versionada, y los hooks del arnés corren lo que tiene` };
+  if (git(repo, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored=matching', '--', rel]).salida) {
+    return { motivo: `los hooks de ${rel} tienen cambios o archivos nuevos contra HEAD, y los hooks del arnés los corren` };
+  }
+  return { hooks: hooksDe(path.join(repo, rel)).map((h) => ({ ...h, nombre: `${rel}/${h.nombre}` })) };
 }
 
 /** Los hooks que corren al guardar en el repo: `{ hooks: [{ nombre, huella }], motivo }`. `home` y `subs`: los de `motivoDeLaCarpetaDeLaMaquina`. */
@@ -219,7 +281,9 @@ function hooksDelRepo(repo, { home, subs } = {}) {
   if (DE_LA_MAQUINA.has(alcance)) {
     const motivo = motivoDeLaCarpetaDeLaMaquina(dir, { home, subs });
     if (motivo) return { motivo };
-    return { hooks: hooksDe(dir), carpeta: `${valor}, de la configuración de la máquina` };
+    const delRepo = hooksDelRepoQueCorreElArnes(repo);
+    if (delRepo.motivo) return { motivo: delRepo.motivo };
+    return { hooks: [...hooksDe(dir), ...delRepo.hooks], carpeta: `${valor}, de la configuración de la máquina` };
   }
   const rel = path.relative(repo, dir);
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return { motivo: `core.hooksPath apunta afuera del repo (${valor})` };

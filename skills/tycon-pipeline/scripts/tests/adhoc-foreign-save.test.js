@@ -849,6 +849,37 @@ test('T19 HooksDeLaMaquina_SoloLosInstaladosByteAByte @T-985', () => {
     escribir(dir, 'pre-commit.local', '#!/bin/sh\nexit 0\n');
     fs.chmodSync(path.join(dir, 'pre-commit.local'), 0o755);
     frenaComoHoy(e, 'git commit -m constancia', { motivo: /pre-commit\.local/ });
+    fs.rmSync(path.join(dir, 'pre-commit.local'));
+    // (Fable) con otras mayúsculas, en un disco que no las distingue, git lo encuentra igual
+    escribir(dir, 'Pre-Commit.LOCAL', '#!/bin/sh\nexit 0\n');
+    fs.chmodSync(path.join(dir, 'Pre-Commit.LOCAL'), 0o755);
+    frenaComoHoy(e, 'git commit -m constancia', { motivo: /Pre-Commit\.LOCAL/ });
+    fs.rmSync(path.join(dir, 'Pre-Commit.LOCAL'));
+    // (Fable) places.sh, que los hooks del arnés cargan con `.`, con algo más que la carpeta
+    fs.appendFileSync(path.join(dir, 'places.sh'), 'git -C x commit -qam y\n');
+    frenaComoHoy(e, 'git commit -m constancia', { motivo: /places\.sh .*no tiene la forma/ });
+    hooksInstalados(e.home);
+    e.reiniciar();
+    assert.match(e.decidir('git commit -m constancia').texto, /adhoc allow-foreign-save/, 'reinstalada, se ofrece otra vez');
+    // (Fable) el .git/hooks del repo ajeno, que el hook del arnés también corre
+    escribir(e.ajeno, '.git/hooks/pre-commit', '#!/bin/sh\nexit 0\n');
+    fs.chmodSync(path.join(e.ajeno, '.git/hooks/pre-commit'), 0o755);
+    frenaComoHoy(e, 'git commit -m constancia', { motivo: /hook que no es del repo .*el del arnés lo corre/ });
+    fs.rmSync(path.join(e.ajeno, '.git/hooks/pre-commit'));
+    // y su .githooks sin versionar (también es una ruta de riesgo alto del propio guardado: la que salga primero)
+    escribir(e.ajeno, '.githooks/pre-commit', '#!/bin/sh\nexit 0\n');
+    fs.chmodSync(path.join(e.ajeno, '.githooks/pre-commit'), 0o755);
+    frenaComoHoy(e, 'git commit -m constancia', { motivo: /\.githooks no está versionada|propia ruta de riesgo alto/ });
+    fs.rmSync(path.join(e.ajeno, '.githooks'), { recursive: true });
+    // versionada y sin cambios: corre, se muestra y entra en la huella
+    // sin la carpeta de la máquina mientras se versionan: el commit de la prueba no corre los hooks del arnés
+    fs.writeFileSync(GLOBAL, '');
+    conHooksVersionados(e.ajeno);
+    git(e.ajeno, 'config', '--unset', 'core.hooksPath');
+    fs.writeFileSync(GLOBAL, `[core]\n\thooksPath = ${dir}\n`);
+    e.reiniciar();
+    assert.match(e.decidir('git commit -m constancia').texto, /adhoc allow-foreign-save/);
+    assert.match(fa.lineasDe(leerCarril(e.state, e.sid).guardadoAjeno).join('\n'), /Hooks que corren al guardar: .*\.githooks\/pre-commit/);
   } finally { fs.writeFileSync(GLOBAL, ''); }
 });
 
@@ -869,6 +900,19 @@ test('T19b RefsEnlazadas_SonDelCarril @T-985', () => {
   assert.ok(d && d.texto, JSON.stringify(d));
   assert.doesNotMatch(d.texto, /allow-foreign-save/, 'se ofreció como ajeno');
   assert.strictEqual(leerCarril(e.state, e.sid).guardadoAjeno, undefined);
+  // (Fable) la rama del carril con barra y empaquetada: su carpeta suelta no existe, y es la misma rama igual
+  git(e.prod, 'checkout', '-q', '-b', 'wt/x');
+  git(e.prod, 'pack-refs', '--all');
+  assert.ok(!fs.existsSync(path.join(e.prod, '.git', 'refs', 'heads', 'wt')), 'la rama quedó suelta');
+  fs.writeFileSync(path.join(gemelo, '.git', 'HEAD'), 'ref: refs/heads/wt/x\n');
+  e.reiniciar();
+  const d2 = e.decidir('git commit -m x', gemelo);
+  assert.ok(d2 && d2.texto && !/allow-foreign-save/.test(d2.texto), `rama con barra empaquetada: ${JSON.stringify(d2)}`);
+  // un worktree del repo del carril en otra rama sigue siendo ajeno (T1)
+  assert.strictEqual(saveBrake.mismaRamaQueElCarril(gemelo, e.prod), true);
+  const wt = path.join(e.raiz, 'producto-wt');
+  git(e.prod, 'worktree', 'add', '-q', '-b', 'otra', wt);
+  assert.strictEqual(saveBrake.mismaRamaQueElCarril(wt, e.prod), false);
 });
 
 // 🔴 Falla con (T-985): con un carril abierto, el empuje de otro repo pasaba sin preguntar (fuera del carril pregunta), y
@@ -882,10 +926,14 @@ test('T19c EmpujeAjenoComoFuera_YLosNombresDeEstaMaquina @T-985', () => {
   const c = e.decidir('git commit -m constancia');
   assert.ok(!c || (!c.texto && !c.pregunta), JSON.stringify(c));
   for (const u of ['ssh://localhost/x.git', 'git@127.1:x.git', 'http://0.0.0.0/x.git', 'http://0/x.git', 'ssh://localhost.localdomain/x.git',
-    `ssh://${os.hostname()}/x.git`, `git@${os.hostname().split('.')[0]}:x.git`, 'ssh://127.0.0.1:2222/x.git', 'ssh://[::1]/x.git', 'http://2130706433/x.git']) {
+    `ssh://${os.hostname()}/x.git`, `git@${os.hostname().split('.')[0]}:x.git`, 'ssh://127.0.0.1:2222/x.git', 'ssh://[::1]/x.git', 'http://2130706433/x.git',
+    'git@[::1]:x.git', 'ssh://0x7f.0.0.1/x.git', 'ssh://0177.0.0.1/x.git', 'ssh://x.localhost/x.git']) {
     assert.strictEqual(fa.esRutaLocal(u), true, u);
   }
-  for (const u of ['https://github.com/org/x.git', 'git@ssh.dev.azure.com:v3/org/p/x']) assert.strictEqual(fa.esRutaLocal(u), false, u);
+  for (const u of ['https://github.com/org/x.git', 'git@ssh.dev.azure.com:v3/org/p/x', 'ssh://8.8.8.8/x.git']) assert.strictEqual(fa.esRutaLocal(u), false, u);
+  // (Fable) un commit y un empuje ajenos: sólo la pregunta, sin la regla en sombra de los commits fuera de una ejecución
+  const ambos = e.decidir('git commit -m constancia && git push origin main');
+  assert.deepStrictEqual(Object.keys(ambos || {}), ['pregunta'], JSON.stringify(ambos));
 });
 
 // ── T7 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────

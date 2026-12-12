@@ -1855,7 +1855,7 @@ function decidirCarril({ command, cwd, sid, home }) {
   // lo ajeno que el carril deja pasar se decide como fuera del carril: el empuje pregunta (T-985). El commit pasa como
   // pasaba con el carril abierto, sin la regla en sombra de los commits fuera de una ejecución. El pedido pregunta como
   // siempre con el carril abierto (abajo)
-  if (!esDelCarril && !cs.some((c) => c.tipo === 'pr')) { const f = decidirFuera({ command, cwd: donde, home }); return f && f.pregunta ? f : null; }
+  if (!esDelCarril && !cs.some((c) => c.tipo === 'pr')) { const f = decidirFuera({ command, cwd: donde, home }); return f && f.pregunta ? { pregunta: f.pregunta } : null; }
   const { pantalla, datos } = v;
   const de = `del camino rápido «${String(a.reason).slice(0, 160)}»`;
   const como = [pantalla && pantalla.mostrar, datos && datos.mostrar, COMO_SE_AUTORIZA].filter(Boolean).join(' ');
@@ -1904,10 +1904,16 @@ function mismaRamaQueElCarril(otro, carril) {
     if (h.status !== 0 || !h.stdout.trim()) throw new Error(`git symbolic-ref no contestó en ${repo}`);
     const r = sp('git', ['-C', repo, 'rev-parse', '--path-format=absolute', '--git-path', h.stdout.trim()], { encoding: 'utf8', timeout: 10000, windowsHide: true });
     if (r.status !== 0 || !r.stdout.trim()) throw new Error(`git rev-parse no contestó en ${repo}`);
-    const f = r.stdout.trim();
-    let dir = path.dirname(f);
-    try { dir = fs.realpathSync(dir); } catch (_) { /* la carpeta tal como vino */ }
-    return path.join(dir, path.basename(f));
+    // la ruta real del antepasado más cercano que existe: una rama con barra empaquetada no tiene su carpeta suelta
+    let base = r.stdout.trim();
+    const resto = [];
+    for (;;) {
+      try { return path.join(fs.realpathSync(base), ...resto.reverse()); } catch (_) { /* sube */ }
+      const arriba = path.dirname(base);
+      if (arriba === base) return path.join(base, ...resto.reverse());
+      resto.push(path.basename(base));
+      base = arriba;
+    }
   };
   try {
     const a = dondeVive(otro);
@@ -2617,4 +2623,4 @@ function configGlobal(comando) {
   return { firma: true, cambio: `git config${m[1].replace(/[ \t]+/g, ' ')}` };
 }
 
-module.exports = { configGlobal, cargarEsSensible, tramosDelShell, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };
+module.exports = { mismaRamaQueElCarril, configGlobal, cargarEsSensible, tramosDelShell, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };
