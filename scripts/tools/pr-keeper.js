@@ -85,6 +85,8 @@ const CERRADOS_POR_VUELTA = 10;
 // los arreglos: tres por vuelta, uno por pedido por hora
 const ARREGLOS_POR_VUELTA = 3;
 const ARREGLO_CADA_MS = 3600000;
+// cuánto calla un pedido con la rama en otra máquina: pasado esto sin que cambie su punta, lo avisa y lo arregla ésta
+const CALLA_MS = 2 * 3600000;
 // dónde dicen los controles que viven las constancias de cambio de control (la lista `approvals` de su inventario)
 const INVENTARIO = path.join('scripts', 'ci', 'controls-from-base.json');
 const PENDING = 'bash scripts/ci/run-base-controls.sh pending --root . --base origin/main --range origin/main...HEAD';
@@ -269,6 +271,7 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
       anotar('update');
       let r;
       try { r = await ops.update(repo, { number: e.number, expectedHead: e.head }); } catch (err) { r = { ok: false, detail: err.message }; }
+      if (r && r.ok) reg.updated = e.head;
       lineas.behind = r && r.ok
         ? `${nombre} le faltaba lo último de su destino: lo traje a su rama (lo hizo el cuidador; corre su CI de nuevo) · ${rama}`
         : `${nombre} le falta lo último de su destino y no pude traerlo (${detalleDe(r)}): traelo a mano · ${rama}`;
@@ -311,9 +314,17 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
 /**
  * Una vuelta: la lectura única, el estado de cada pedido y los avisos nuevos. `refresh` y `readOne` se pasan en las
  * pruebas. `{ ok, problems, open, closed, notices }`.
+ *
+ * LA RAMA DE OTRA MÁQUINA: un pedido de la misma persona cuya rama no está en el clon de esta máquina lo avisa y
+ * lo arregla el cuidador de la máquina que la tiene: acá no se puede hacer lo que el aviso pide. `enEstaMaquina(repo, p)`
+ * lo contesta (true, false, o null si no se sabe: entonces se avisa). Que la rama no esté acá no prueba que esté en otra,
+ * ni que la otra esté prendida: pasado CALLA_MS con la misma punta, se avisa y se arregla acá. Con un cuidador designado para la organización
+ * (`designada`) no hay otro que lo avise: se avisa acá y se dice que la rama es de otra máquina.
  */
-async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON_TREE || ROOT), now = Date.now(), refresh, readOne = leerUno, ops } = {}) {
+async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON_TREE || ROOT), now = Date.now(), refresh, readOne = leerUno, ops, enEstaMaquina, designada } = {}) {
   const SPN = require(path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js'));
+  const tieneLaRama = enEstaMaquina || SPN.ramaDeEstaMaquina({ reposRoot: SPN.raizDeLosRepos() });
+  const hayDesignada = designada === undefined ? Boolean(maquinaDelCuidador({ home }).designada) : designada;
   const problems = [];
   const declarados = SPN.reposDelArnes(tree);
   if (declarados.problema) return { ok: false, problems: [declarados.problema], open: 0, closed: 0, notices: 0 };
@@ -391,22 +402,38 @@ async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON
       if (!p || !Number.isInteger(Number(p.number))) continue;
       vistos.add(Number(p.number));
       const e = estadoAbierto(clave, p, now);
+      const esMio = esMioDe(clave, e.number);
+      const ajeno = e.causes.length > 0 && esMio === true && tieneLaRama(repo, p) === false;
+      const antesDe = guardados[e.number];
+      // desde cuándo calla: una punta nueva es que alguien la está trabajando, salvo la que trajo este cuidador. Mientras
+      // la CI corre de nuevo el plazo sigue; en verde y sin causas se resolvió, y se olvida
+      const traida = (arreglos[`${clave}#${e.number}`] || {}).updated;
+      const sigue = antesDe && (antesDe.head === e.head || antesDe.head === traida) && Date.parse(antesDe.quietSince) <= now;
+      const corriendo = ['PENDING', 'EXPECTED'].includes(String(e.ciState || '').toUpperCase());
+      if (sigue && (ajeno || corriendo)) e.quietSince = antesDe.quietSince;
+      else if (ajeno) e.quietSince = new Date(now).toISOString();
       escribirJson(archivoDe(home, clave, p.number), e);
       abiertos += 1;
+      if (ajeno && !hayDesignada && now - Date.parse(e.quietSince) < CALLA_MS) {
+        // lo ya avisado de esta punta sigue vigente: si la rama vuelve a esta máquina no se repite
+        for (const k of Object.keys(enviados)) if (k.startsWith(`${clave}#${e.number}:`) && k.endsWith(`@${e.head}`)) vigentes.add(k);
+        continue;
+      }
+      const deOtra = ajeno ? ' · su rama no está en esta máquina' : '';
       let hecho = { lineas: {}, extras: [] };
       // también sin causas, si tiene un arreglo anotado: así ve que lo relanzado volvió a correr
       if (!e.draft && !esBot(p.author) && (e.causes.length || arreglos[`${clave}#${e.number}`])) {
         const antes = JSON.stringify(arreglos);
-        try { hecho = await arreglar({ repo, clave, p, e, now, ops: conQue, arreglos, cupo, esMio: esMioDe(clave, e.number), constancias }); } catch (err) { problems.push(`pedido ${e.number}: el arreglo se cayó (${limpio(err.message, 120)})`); }
+        try { hecho = await arreglar({ repo, clave, p, e, now, ops: conQue, arreglos, cupo, esMio, constancias }); } catch (err) { problems.push(`pedido ${e.number}: el arreglo se cayó (${limpio(err.message, 120)})`); }
         if (JSON.stringify(arreglos) !== antes) guardarArreglos();
       }
       for (const causa of e.causes) {
         const linea = Object.prototype.hasOwnProperty.call(hecho.lineas, causa) ? hecho.lineas[causa] : lineaDe(repo, p, causa);
         if (linea === null) { vigentes.add(`${clave}#${e.number}:${causa}@${e.head}`); continue; }
-        try { avisar(`${clave}#${e.number}:${causa}@${e.head}`, linea); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
+        try { avisar(`${clave}#${e.number}:${causa}@${e.head}`, `${linea}${deOtra}`); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
       }
       for (const [k, linea] of hecho.extras) {
-        try { avisar(k, linea); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
+        try { avisar(k, `${linea}${deOtra}`); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
       }
     }
     // los arreglos anotados de los que ya no están abiertos se olvidan
@@ -586,5 +613,5 @@ function main(argv) {
   return Promise.resolve(2);
 }
 
-module.exports = { reserve, alive, maquinaDelCuidador, causesOf, lineaDe, pass, peekNotices, takeNotices, prState, run, status, statusText, dirDe, archivoDe, INTERVALO_S };
+module.exports = { CALLA_MS, reserve, alive, maquinaDelCuidador, causesOf, lineaDe, pass, peekNotices, takeNotices, prState, run, status, statusText, dirDe, archivoDe, INTERVALO_S };
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { process.stderr.write(`pr-keeper: ${(e && e.message) || e}\n`); process.exit(1); });

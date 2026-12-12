@@ -46,13 +46,16 @@
 #     que SÍ corre en cada pedido que no es borrador, en la cola y en el push a main (después de `checks`), y el veredicto
 #     lo exige en verde.
 #     Su modo (`TYCON_WINDOWS_PR_MODE`) lo decidió el dueño: `block`. Lo exige la regla `windows-pr` del control;
+#   · la calidad del pedido (`quality`, T-862): rojo si el análisis de CodeQL anotó un hallazgo de calidad en un renglón
+#     del pedido, o si no la midió (integrations/github/scripts/pr-quality-gate.js, sacado de la base). El veredicto la
+#     exige en verde en un pedido. Lo exige la regla `quality` del control;
 #   · el job `public-ci` es el ÚNICO chequeo que las reglas de la rama exigen. Tiene nombre estable a
 #     propósito: cambiárselo deja los merges esperando un chequeo que no llega nunca;
 #   · la cobertura de código (T-588) la arma `coverage-xml`, sin permisos, y la sube `public-ci` sin correr código del
 #     repo. Main la recibe de `coverage-main`, el único trabajo que corre en el push a main que hace la cola;
 #   · el commit que sólo suma la firma del dueño (T-737): en un pedido, cuando lo único nuevo desde la punta anterior es
-#     una constancia del dueño, las partes que no leen las constancias (las suites, el banco y Windows
-#     en cada pedido) heredan el verde de la ejecución de ESA punta, si lo tenía (integrations/github/scripts/ci-fast-path.js, sacado de
+#     una constancia del dueño, las partes que no leen las constancias (las suites, el banco, la calidad y
+#     Windows en cada pedido) heredan el verde de la ejecución de ESA punta, si lo tenía (integrations/github/scripts/ci-fast-path.js, sacado de
 #     la base). `checks` (la firma, el portón) y `controls-bench-base` corren siempre, y la cola corre todo. Para leer
 #     la ejecución anterior esos trabajos llevan `actions: read`, y el token se le pasa sólo al paso que decide, que
 #     corre antes que nada del pedido. El título de cada ejecución termina en «· pedido <n> → <base>» (`run-name`):
@@ -341,6 +344,62 @@ jobs:
           node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode "$env:TYCON_WINDOWS_PR_MODE"
           exit $LASTEXITCODE
 
+  # La calidad del pedido (T-862): rojo si el análisis de CodeQL anotó un hallazgo de calidad en un renglón del pedido, o
+  # si no la midió. El análisis corre en su propio flujo (code-scanning.yml) y sale en verde con un hallazgo: sin este
+  # trabajo, un pedido entraba a main con él. Lee esa ejecución con integrations/github/scripts/pr-quality-gate.js sacado
+  # de la BASE, y la espera si todavía corre. Va después de `checks`, que tarda casi lo mismo que el análisis: así no
+  # ocupa una máquina esperando. En la cola mira el análisis del grupo: la plataforma le cambia la base a un pedido sin
+  # relanzar nada, y su verde puede ser de la medición contra otra rama. En un push a main sale verde sin mirar. Una base
+  # que todavía no trae el guion también sale verde, y lo dice.
+  # Corre donde corre `checks` y también si `checks` sale rojo (`!cancelled()`): el rojo de siempre es la firma que falta,
+  # y así el commit que la trae hereda esta calidad (T-737) en vez de esperar otro análisis entero.
+  quality:
+    name: Calidad del pedido
+    if: needs.checks.result != 'skipped' && !cancelled()
+    needs: [checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    # leer la ejecución de la punta anterior (T-737) y las anotaciones del análisis
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # T-737: el mismo paso que en `checks`. Una constancia no cambia el código: vale la calidad ya medida
+      - name: El verde de la punta anterior, si este commit sólo suma una constancia
+        id: heredar
+        if: github.event_name == 'pull_request' && github.event.action == 'synchronize'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TYCON_CI_JOB: Calidad del pedido
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          BASE="$(git rev-parse --verify "origin/${BASE_REF}^{commit}")" || { echo "corre entera: no encuentro la base"; exit 0; }
+          git cat-file -e "${BASE}:integrations/github/scripts/ci-fast-path.js" || { echo "corre entera: la base no trae integrations/github/scripts/ci-fast-path.js"; exit 0; }
+          git show "${BASE}:integrations/github/scripts/ci-fast-path.js" > "${RUNNER_TEMP}/ci-fast-path.js" || { echo "corre entera: no pude sacar el guion de la base"; exit 0; }
+          DECISION="$(cd "${RUNNER_TEMP}" && node ci-fast-path.js --root "${GITHUB_WORKSPACE}")" && SALIO=0 || SALIO=$?
+          MOSTRAR="${DECISION:-corre entera, el guion no contestó}"
+          echo "${MOSTRAR//[#:]/ }"
+          if [ "${SALIO}" = 0 ] && [ "${DECISION%% *}" = "hereda" ]; then echo "hereda=si" >> "${GITHUB_OUTPUT}"; fi
+      - name: Los hallazgos de calidad que agrega el pedido
+        env:
+          INHERIT: ${{ steps.heredar.outputs.hereda }}
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          if [ "${INHERIT:-}" = "si" ]; then echo "verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)"; exit 0; fi
+          if [ "${GITHUB_EVENT_NAME}" != "pull_request" ] && [ "${GITHUB_EVENT_NAME}" != "merge_group" ]; then echo "fuera de un pedido y de la cola no hay nada que mirar"; exit 0; fi
+          BASE="$(git rev-parse --verify "${BASE_SHA:-origin/${BASE_REF}}^{commit}")" || { echo "::error::no pude correr: no encuentro la base"; exit 1; }
+          git cat-file -e "${BASE}:integrations/github/scripts/pr-quality-gate.js" || { echo "::notice::la base todavía no trae integrations/github/scripts/pr-quality-gate.js: la calidad de este pedido no se exige"; exit 0; }
+          git show "${BASE}:integrations/github/scripts/pr-quality-gate.js" > "${RUNNER_TEMP}/pr-quality-gate.js" || exit 1
+          cd "${RUNNER_TEMP}" && node pr-quality-gate.js
+
   # La cobertura en Cobertura XML (T-588): junta la que midieron las partes suites y la pasa con scripts/ci/lcov-to-xml.js.
   # Corre con el permiso de sólo lectura: el código del repo (el del pedido, o el del grupo en la cola) corre acá, y
   # nunca donde está el permiso de subir. Corre sólo con `checks` en verde, a la par del piso del instalador y de
@@ -417,7 +476,7 @@ jobs:
   # acción de subida lo detecta y no sube; en la cola tampoco sube nada: main la recibe de `coverage-main`.
   public-ci:
     if: always() && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
-    needs: [checks, installer-floor, windows, windows-pr, coverage-xml]
+    needs: [checks, installer-floor, windows, windows-pr, quality, coverage-xml]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -429,17 +488,19 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           CHECKS: ${{ needs.checks.result }}
           WINDOWS_PR: ${{ needs.windows-pr.result }}
+          QUALITY: ${{ needs.quality.result }}
           DRAFT: ${{ github.event.pull_request.draft == true }}
         run: |
           if [ "${DRAFT}" = "true" ]; then echo "::error::pedido en borrador: la CI no corrió; corre entera al sacarlo del borrador"; exit 1; fi
           echo "resultados: ${RESULTS}"
           [ -n "${RESULTS}" ] || exit 1
           # en un pedido el piso del instalador y el ensayo de Windows no piden máquina (su `if:`): salen salteados. Ahí
-          # cada resultado tiene que ser verde o salteado, y checks y Windows en cada pedido, verdes; sólo esos dos
+          # cada resultado tiene que ser verde o salteado, y checks, Windows en cada pedido y la calidad, verdes; sólo esos dos
           # pueden saltearse en un pedido que no es borrador (la regla after-queue del control fija la condición de cada job)
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
             [ "${CHECKS}" = "success" ] || exit 1
             [ "${WINDOWS_PR}" = "success" ] || exit 1
+            [ "${QUALITY}" = "success" ] || exit 1
             for r in ${RESULTS}; do
               [ "${r}" = "success" ] || [ "${r}" = "skipped" ] || exit 1
             done
