@@ -2375,6 +2375,45 @@ const envSwitches = () => require('./env-switches.js');
  * `aviso` y un renglón ESCAPE_NOTICE_PERIOD por sesión, variable y día; `antesDelCorte(variable, ahora)` se pasa en las
  * pruebas. Primero mira el período de aviso (`periodoDeAviso`), salvo que ya lo haya pasado y lo diga `sinAviso`.
  */
+/**
+ * La constancia del arreglo del rojo de CI propio (T-985): el freno la deja al soltar el comando sin firma, y el guion la
+ * exige antes de abrir el carril. Sin ella, un comando que el freno no vio (escondido en un guion de consola, con la
+ * sesión en una variable) abriría el carril de esa sesión sin firma. Ata lo mismo que el pedido de un click: la sesión
+ * del evento, el comando exacto (sus palabras) y la carpeta donde lo vio, de un solo uso y por 10 minutos. Vive en la
+ * carpeta del estado (`owner-window/rojo-propio/<sesión>.json`); el guion la lee en la suya, la de la casa con que corre:
+ * con la casa cambiada, el carril que abriera tampoco sería el de la máquina.
+ */
+const ROJO_PROPIO_DIR = 'rojo-propio';
+const NO_LO_VIO = 'el freno no vio este comando (sin su constancia, el arreglo del rojo propio no se abre sin firma: corré el comando solo y a la vista, sin un guion de consola ni la sesión en una variable)';
+
+function anotarRojoPropio(dir, { sesion, comando, palabras, cwd, ahora = Date.now() }) {
+  const d = path.join(dir, 'owner-window', ROJO_PROPIO_DIR);
+  fs.mkdirSync(d, { recursive: true });
+  const destino = path.join(d, `${sesion}.json`);
+  const tmp = `${destino}.tmp-${process.pid}`;
+  let real = cwd;
+  try { real = fs.realpathSync(cwd); } catch (_) { /* la carpeta tal como vino */ }
+  fs.writeFileSync(tmp, JSON.stringify({ firma: CI_ROJO, sesion, comando, sha256: sha256(comando), palabras, cwd: real, ts: new Date(ahora).toISOString() }), { mode: 0o600 });
+  fs.renameSync(tmp, destino);
+  return destino;
+}
+
+/** El guion: ¿hay una constancia vigente del freno para esta sesión, estos argumentos y esta carpeta? La gasta. `{ ok }` o `{ ok: false, motivo }`. */
+function consumirRojoPropio({ dir, sesion, argv = process.argv.slice(1), cwd = process.cwd(), ahora = Date.now(), casa = os.homedir(), plataforma = process.platform } = {}) {
+  if (!dir || !SESION.test(String(sesion || '')) || sesion === SIN_SESION) return { ok: false, motivo: NO_LO_VIO };
+  const f = path.join(dir, 'owner-window', ROJO_PROPIO_DIR, `${sesion}.json`);
+  let reg;
+  try { reg = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return { ok: false, motivo: NO_LO_VIO }; }
+  let aca = cwd;
+  try { aca = fs.realpathSync(cwd); } catch (_) { /* tal como vino */ }
+  if (!reg || reg.firma !== CI_ROJO || reg.sesion !== sesion || typeof reg.comando !== 'string' || reg.sha256 !== sha256(reg.comando)
+    || reg.cwd !== aca || !mismosArgumentos(reg.palabras, argv, casa, plataforma === 'win32')) return { ok: false, motivo: NO_LO_VIO };
+  const edad = ahora - Date.parse(reg.ts);
+  if (!(edad >= 0) || edad > VENCE_CLICK_MS) return { ok: false, motivo: `la constancia del freno vence a los ${VENCE_CLICK_MS / 60000} minutos: repetí el comando` };
+  try { fs.renameSync(f, `${f}.consumido-${ahora}`); } catch (_) { return { ok: false, motivo: NO_LO_VIO }; }
+  return { ok: true, registro: reg };
+}
+
 /** ¿El pedido es el arreglo del rojo de CI de la propia sesión, sin firma? Ver `decidir`. */
 function rojoPropio({ pedidas, comando, can, casa, env }) {
   if (pedidas.length !== 1 || pedidas[0] !== CI_ROJO || !can || can.id !== CI_ROJO) return false;
@@ -2429,7 +2468,14 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   // el arreglo del rojo de CI de su propio pedido lo abre la sesión sin firma: sólo en su forma exacta y sola, sin una
   // variable de sesión, --for-session ni --terminal, y si el perfil no lo deja al dueño. El guion lo ata al pedido que
   // ESA sesión vio en rojo, y la CI lo vuelve a juzgar. Va antes de Codex y de la consola PowerShell: no pide ventana
-  if (!VARIABLES_DE_SESION.test(mirado) && SESION.test(sesion) && rojoPropio({ pedidas, comando: mirado, can: canAdhoc, casa, env })) return { decision: 'none', firmas: [] };
+  if (!VARIABLES_DE_SESION.test(mirado) && SESION.test(sesion) && sesion !== SIN_SESION && rojoPropio({ pedidas, comando: mirado, can: canAdhoc, casa, env })) {
+    // la constancia que el guion exige (T-985): sin ella no abre sin firma. Si no se puede escribir, se niega acá
+    try {
+      const casaDelEstado = casa === undefined ? casaDeLaCuenta(userInfo ? { userInfo } : undefined) : casa;
+      anotarRojoPropio(stateDir(casaDelEstado), { sesion, comando, palabras: canAdhoc.palabras, cwd: donde.cwd, ahora });
+    } catch (e) { return negar(`no pude anotar la constancia del arreglo del rojo propio (${e.code || e.message})`, pedidas); }
+    return { decision: 'none', firmas: [] };
+  }
   // Codex: sin ventana de permiso, y la aprobación explícita (owner-approvals.js) todavía no tiene su lado. El cuadro de
   // Codex (`request_user_input`) en el modo normal pide la bandera `features.default_mode_request_user_input`
   if (evento.turn_id) return negarCon('Codex no tiene ventana de permiso: pedirla deja correr el comando', pedidas, paraTerminal, { terminal: true });
@@ -3657,7 +3703,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
+module.exports = { anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 

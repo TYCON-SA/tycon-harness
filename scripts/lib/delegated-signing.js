@@ -152,7 +152,8 @@ function delegaSinVentana({ firma, sesion, destino, home, estado, env, arnes, pe
   // del nivel 2 se delegan sólo las excepciones de trámite; lo demás, y todo el nivel 3, es sólo del dueño aunque un
   // perfil lo liste (el lector del perfil ya lo saca: esto cubre a quien lee la lista sin ese lector)
   if (!cat.delegable(firma)) return no(`«${firma}» es sólo del dueño: no se delega`);
-  if (destino === sesion) return no('la sesión que implementa no se firma sola sin ventana');
+  // el nombre de una sesión sin mirar mayúsculas: en un disco que no las distingue, `SES` y `ses` son el mismo marcador
+  if (String(destino).toLowerCase() === String(sesion).toLowerCase()) return no('la sesión que implementa no se firma sola sin ventana');
   let a;
   try {
     a = perfil ? perfil() : profileLists({ env, home, arnes }).approvals;
