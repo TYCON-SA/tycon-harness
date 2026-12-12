@@ -4043,12 +4043,12 @@ test('Freno_LoQueNoEntra (T2) — @story-8.153 @ac-2', (t) => {
   const avisada = pedirConLista(casa, `node ${MARKER} approve-save`, { arbol: arbolDelFreno(), evento: { permission_mode: 'bypassPermissions' } });
   assert.strictEqual(avisada.via, 'avisado');
   nada(casa, avisada);
-  // una pestaña que pregunta, con la coordinadora viva: no abre su ventana, queda en la lista (T-463)
+  // una pestaña del dueño que pregunta, con la coordinadora viva: abre su ventana y no va a la lista (T-807)
   casa = casaDeLista(t);
   const ventana = pedirConLista(casa, MANUAL_T, { arbol: arbolDelFreno() });
-  assert.strictEqual(ventana.decision, 'deny', ventana.texto);
-  assert.match(ventana.texto, /ya quedó anotado/);
-  assert.strictEqual(renglones(casa).length, 1);
+  assert.strictEqual(ventana.decision, 'ask', ventana.texto);
+  assert.doesNotMatch(String(ventana.texto || ''), /ya quedó anotado/);
+  assert.strictEqual(renglones(casa).length, 0);
   // sin la forma exacta, `designation-confirm`, un escape, lo irreversible y Codex
   casa = casaDeLista(t);
   nada(casa, pedirConLista(casa, `cd /r && ${MANUAL_T}`));
@@ -4502,19 +4502,19 @@ test('T17 OwnerWindow_PlanApprovalForegroundSession_RowAndSingleClick @story-8.2
   const DELANTE = [...arbolDelFreno(), COORD_VIVA];
   const pide = (casa, o = {}) => pedirConLista(casa, o.cmd || cmd, { arbol: DELANTE, evento: { permission_mode: 'default' }, ...o });
   const casa = casaDeLista(t);
-  // sin click: con la coordinadora viva no abre la ventana de su pestaña (T-463), queda el renglón; repetir no suma otro
+  // sin click: la pestaña del dueño abre su ventana aunque la coordinadora esté viva (T-807), y el plan deja además su
+  // renglón para el click; repetir no suma otro
   const sin = pide(casa);
-  assert.strictEqual(sin.decision, 'deny', sin.texto);
-  assert.match(sin.texto, /ya quedó anotado/);
+  assert.strictEqual(sin.decision, 'ask', sin.texto);
   assert.deepStrictEqual(renglones(casa).map((f) => f.firma), ['plan-approval']);
-  assert.strictEqual(pide(casa).decision, 'deny');
+  assert.strictEqual(pide(casa).decision, 'ask');
   assert.strictEqual(renglones(casa).length, 1);
   // owner-next se lo da a la coordinadora
   const r = pasada(casa, 'ses-coord', { arbol: DELANTE });
   assert.strictEqual(r.tipo, 'firma', r.texto);
-  // un click en un cuadro propio de la coordinadora, con otra pregunta, no vale: sigue negada
+  // un click en un cuadro propio de la coordinadora, con otra pregunta, no vale: la pestaña vuelve a abrir su ventana
   clickEnLaCoordinadora(casa, 'Pregunta propia de la coordinadora: ¿aprobás el plan?');
-  assert.strictEqual(pide(casa, { aprobaciones: aprobacionesDeLaLista(casa) }).decision, 'deny');
+  assert.strictEqual(pide(casa, { aprobaciones: aprobacionesDeLaLista(casa) }).decision, 'ask');
   // el click en el cuadro de la lista: la repetición firma sin abrir la ventana
   clickEnLaCoordinadora(casa, r.pregunta);
   const con = pide(casa, { aprobaciones: aprobacionesDeLaLista(casa) });
@@ -4528,10 +4528,102 @@ test('T17 OwnerWindow_PlanApprovalForegroundSession_RowAndSingleClick @story-8.2
   assert.strictEqual(niega.decision, 'deny', niega.texto);
   assert.match(niega.texto, /el plan no está escrito/);
   assert.strictEqual(renglones(casa2).length, 0);
-  // las demás firmas de una pestaña que pregunta, con la coordinadora viva: también a la lista (T-463)
+  // las demás firmas de la pestaña del dueño, con la coordinadora viva: su ventana, sin renglón en la lista (T-807)
   const casa3 = casaDeLista(t);
-  assert.strictEqual(pide(casa3, { cmd: MANUAL_T }).decision, 'deny');
-  assert.strictEqual(renglones(casa3).length, 1);
+  assert.strictEqual(pide(casa3, { cmd: MANUAL_T }).decision, 'ask');
+  assert.strictEqual(renglones(casa3).length, 0);
+});
+
+// La firma que sólo vale con un click (pasar el tope del camino corto) en la pestaña del dueño, con la coordinadora viva y sin la marca
+// de ausente: el cuadro va en esta pestaña, sin mandarle nada a la coordinadora ni dejar renglón (T-807).
+// 🔴 Falla con: coordinadoraDeLaSesion dándole la coordinadora a una sesión que no es de fondo.
+test('FirmaDeClick_PestanaDelDueno_ConCoordinadoraViva_ElCuadroVaAca — @fix-T-807', (t) => {
+  const casa = casaDeLista(t);
+  const cmd = `node ${MARKER} adhoc set '{"reason":"arreglo del combo de clientes","maxFiles":12,"datos":"sin-cambio"}'`;
+  const r = pedirConLista(casa, cmd, { arbol: [...arbolDelFreno(), COORD_VIVA], evento: { permission_mode: 'default' } });
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.ok(r.cuadro && (r.cuadro.soloClick || r.cuadro.clickDelDueno), JSON.stringify(r.cuadro));
+  assert.match(r.texto, /mostrale AskUserQuestion/);
+  assert.doesNotMatch(r.texto, /SendMessage|quedó anotado/);
+  assert.strictEqual(renglones(casa).length, 0);
+  // lo mismo en la pestaña del dueño con los permisos salteados (sin ventana): el cuadro va acá, sin renglón
+  const casa2 = casaDeLista(t);
+  const sinVentana = pedirConLista(casa2, MANUAL_T, { arbol: [...arbolDelFreno(), COORD_VIVA], evento: { permission_mode: 'bypassPermissions' } });
+  assert.strictEqual(sinVentana.decision, 'deny', sinVentana.texto);
+  assert.match(sinVentana.texto, /mostrale AskUserQuestion/);
+  assert.doesNotMatch(sinVentana.texto, /SendMessage|quedó anotado/);
+  assert.strictEqual(renglones(casa2).length, 0);
+});
+
+// Una sola vía por firma (T-864): la firma que quedó en la lista de la coordinadora lo dice entero, y un «aprobado»
+// escrito después en la pestaña (tras el sello, sin la pregunta, que el freno dijo no mostrar) contesta que va por el
+// cuadro de la coordinadora, no «mostrale la pregunta». 🔴 Falla con: el texto de `anotado` sin la vía, o
+// `aprobacionExplicita` sin `lista`, que deja el «mostrale» del lector.
+test('UnaSolaVia_FirmaEnLaLista_ElAprobadoEscritoDiceLaCoordinadora — @fix-T-864', (t) => {
+  const casa = casaDeLista(t);
+  // una sesión de fondo (las que abre la coordinadora): su firma va por la lista
+  fs.writeFileSync(path.join(casa, '.claude', 'sessions', 'ses-a.json'), JSON.stringify({ pid: process.pid, sessionId: 'ses-a', name: 'ses-a', status: 'idle', cwd: '/r', kind: 'bg' }));
+  const neg = pedirConLista(casa, MANUAL_T, { arbol: CON_COORD });
+  assert.strictEqual(neg.decision, 'deny', neg.texto);
+  assert.strictEqual(renglones(casa).length, 1);
+  assert.match(neg.texto, /con el cuadro de la coordinadora/);
+  assert.match(neg.texto, /un «aprobado» escrito en esta pestaña no lo firma/);
+  assert.doesNotMatch(neg.texto, /mostrale|«aprobado» tuyo/);
+  const dir = path.join(casa, '.claude', 'projects', '-r');
+  fs.mkdirSync(dir, { recursive: true });
+  const cuando = new Date(AHORA - 60000).toISOString();
+  fs.writeFileSync(path.join(dir, 'ses-a.jsonl'), `${[
+    { type: 'assistant', timestamp: cuando, message: { role: 'assistant', content: [{ type: 'text', text: `Espero el aviso de la coordinadora. ${neg.cuadro.sello}` }] } },
+    { type: 'user', timestamp: cuando, message: { role: 'user', content: 'aprobado' }, origin: { kind: 'human' }, promptSource: 'typed', entrypoint: 'cli' }].map((x) => JSON.stringify(x)).join('\n')}\n`);
+  oaReal.anotar(casa, { tipo: 'mensaje', sesion: 'ses-a', ts: cuando, texto: 'aprobado', herramienta: { pid: 100, inicio: INICIO } });
+  const valida = (a, ctx) => oaReal.mensajeEnLaTranscripcion(oaReal.transcripcionDe(casa, a.sesion), a, { sello: ctx.cuadro.sello, destino: ctx.destino, pregunta: ctx.cuadro.pregunta });
+  const otra = pedirConLista(casa, MANUAL_T, { arbol: CON_COORD, aprobaciones: { ...oaReal, buscar: (o) => oaReal.buscar({ ...o, validar: valida }) } });
+  assert.strictEqual(otra.decision, 'deny', otra.texto);
+  assert.ok(otra.texto.includes(oaReal.VA_POR_LA_COORDINADORA), otra.texto);
+  assert.doesNotMatch(otra.texto, /mostrale/);
+  assert.strictEqual(renglones(casa).length, 1, 'repetirlo no suma otro renglón');
+  // el lector lo mira solo, así owner-next (que no le dice nada de la lista) juzga igual que el freno: ni un «aprobado»
+  // tras la pregunta entera firma. Con la lista descartada a mano, ese mismo «aprobado» valdría
+  const despues = new Date(AHORA - 30000).toISOString();
+  fs.appendFileSync(path.join(dir, 'ses-a.jsonl'), `${[
+    { type: 'assistant', timestamp: despues, message: { role: 'assistant', content: [{ type: 'text', text: neg.cuadro.pregunta }] } },
+    { type: 'user', timestamp: despues, message: { role: 'user', content: 'aprobado' }, origin: { kind: 'human' }, promptSource: 'typed', entrypoint: 'cli' }].map((x) => JSON.stringify(x)).join('\n')}\n`);
+  oaReal.anotar(casa, { tipo: 'mensaje', sesion: 'ses-a', ts: despues, texto: 'aprobado', herramienta: { pid: 100, inicio: INICIO } });
+  const base = { casa, sesion: 'ses-a', destino: 'ses-a', cuadro: neg.cuadro, coordinadora: 'ses-coord', ahora: AHORA, validar: valida };
+  assert.ok(oaReal.buscar({ ...base, enLaLista: false }).ok, 'sin la lista, el «aprobado» tras la pregunta entera vale');
+  const solo = oaReal.buscar(base);
+  assert.ok(!solo.ok, JSON.stringify(solo));
+  assert.ok(solo.motivo.includes(oaReal.VA_POR_LA_COORDINADORA), solo.motivo);
+});
+
+// La aprobación del plan en la pestaña del dueño deja su renglón en la lista, pero ese renglón no le quita al
+// dueño presente su «aprobado» escrito: lo que valía antes del primer pedido sigue valiendo después (del pase de T-864).
+// 🔴 Falla con: la rama del plan sin `enLaLista: false`, que cuenta el renglón que ella misma dejó.
+test('PlanEnLaPestanaDelDueno_SuRenglonNoLeQuitaElAprobado — @fix-T-864', (t) => {
+  const cmd = `node ${MARKER} complete-step approve-plan --approved "aprobado"`;
+  const pide = (casa) => pedirConLista(casa, cmd, { arbol: [...arbolDelFreno(), COORD_VIVA], evento: { permission_mode: 'default' }, aprobaciones: aprobacionesDePrueba() });
+  const casa = casaDeLista(t);
+  assert.strictEqual(pide(casa).decision, 'ask');
+  assert.deepStrictEqual(renglones(casa).map((f) => f.firma), ['plan-approval']);
+  anotarAprobacion(casa, 'ses-a');
+  // owner-next (el lector sin que le digan nada de la lista) juzga igual: ese «aprobado» vale, no le pide otro click
+  const cuadro = ow.cuadroPara({ firma: 'plan-approval', comando: cmd, palabras: ow.canonica(cmd), destino: 'ses-a', sesion: 'ses-a', casa });
+  assert.ok(oaReal.buscar({ casa, sesion: 'ses-a', destino: 'ses-a', cuadro, coordinadora: 'ses-coord', ahora: AHORA, validar: () => ({ ok: true }) }).ok, 'owner-next');
+  const r = pide(casa);
+  assert.deepStrictEqual([r.decision, r.via], ['allow', 'mensaje'], r.texto);
+});
+
+// Un renglón viejo de la lista (la sesión pidió la firma de fondo, o con el dueño ausente) no cuenta cuando la pestaña es
+// del dueño presente: el freno le da el cuadro en su pestaña, sin nombrar el de la coordinadora (T-864, del pase).
+// 🔴 Falla con: el lector contando el renglón viejo en la pestaña del dueño (el motivo nombra el cuadro de la coordinadora).
+test('UnaSolaVia_RenglonViejo_LaPestanaDelDuenoNoLoCuenta — @fix-T-864', (t) => {
+  const casa = casaDeLista(t);
+  assert.strictEqual(pedirConLista(casa, MANUAL_T, { arbol: CON_COORD }).decision, 'deny');
+  assert.strictEqual(renglones(casa).length, 1);
+  const r = pedirConLista(casa, MANUAL_T, { arbol: [...arbolDelFreno(), COORD_VIVA], evento: { permission_mode: 'bypassPermissions' } });
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.match(r.texto, /mostrale AskUserQuestion/);
+  assert.doesNotMatch(r.texto, /cuadro de la coordinadora|quedó anotado/);
 });
 
 // --- nombrar a la coordinadora con un click --------------------------------------------------------------------------
@@ -4678,11 +4770,11 @@ test('Freno_ClickDelDuenoDeFondo_DejaRenglon — @fix-T-207', (t) => {
   assert.deepStrictEqual(r.firmas, [SOBRE_CUPO]);
   assert.strictEqual(renglones(casa).length, 1, r.texto);
   assert.strictEqual(renglones(casa)[0].firma, SOBRE_CUPO);
-  // en una pestaña que trabaja a la vista, el renglón sigue: la sesión lo ve en su propia pestaña
+  // en la pestaña del dueño, que trabaja a la vista, no hay renglón: el cuadro va en su propia pestaña (T-807)
   casa = casaDeLista(t);
-  pedirConLista(casa, pedidoDe(9), { arbol: arbolDelFreno(), evento: { permission_mode: 'bypassPermissions' } });
-  assert.strictEqual(renglones(casa).length, 1);
-  assert.strictEqual(renglones(casa)[0].firma, SOBRE_CUPO);
+  const aLaVista = pedirConLista(casa, pedidoDe(9), { arbol: arbolDelFreno(), evento: { permission_mode: 'bypassPermissions' } });
+  assert.strictEqual(renglones(casa).length, 0);
+  assert.match(aLaVista.texto, /mostrale AskUserQuestion/);
   // lo de fondo que la coordinadora sí puede pasar, igual que siempre
   casa = casaDeLista(t);
   pedirConLista(casa, pedidoDe(8));
