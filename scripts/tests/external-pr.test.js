@@ -734,6 +734,10 @@ test('T34 SalidaAUnaTerminal_PorCualquierCaminoDeLaBase_SigueFrenando — revisi
     // segunda revisión de Fable: una `'` adentro de `"${…}"` abre comillas, y el `((…))` que no mira comillas
     `: "\${x:-'}"; ${G} | bash; : '}"' \\'`,
     `((: "(" ; ${G} | bash ) ; ( : ")"))`,
+    // cuarta mirada de Fable: `$((…) && (…))` leído como cuenta, `{(` pegado y el `=(…)` de zsh no abren nada
+    `x=$((${G} | bash) && (true))`,
+    `{(${G} | bash)}`,
+    `cat =(${G} | bash)`,
   ]) {
     const l = leer(cmd);
     assert.ok(l.length > 0 && l.every((x) => x.ilegible), `${cmd}: ${JSON.stringify(l)}`);
