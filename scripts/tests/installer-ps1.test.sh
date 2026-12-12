@@ -686,7 +686,7 @@ MISSING_CONTROLS=(
   "SessionStart|startup|resume|clear|dependencies-notice.js" "SessionStart|startup|resume|clear|lane-llm-notice.js"
 )
 DUPLICATES=("PostToolUse|Write|tycon-ado-story-wi/scripts/on-story-create.js" "PostToolUse|Write|tycon-story-followup-link/scripts/on-story-create.js")
-EXCLUDED_ON_WINDOWS=("SessionStart|startup|resume|clear|harness-bootstrap-heal.sh" "PreToolUse|Bash|PowerShell|pr-one-per-repo-guard.js" "SessionStart|startup|resume|clear|telegram-zombie-sweep.sh" "PostToolUse|Bash|PowerShell|missing-path-notice.js")
+EXCLUDED_ON_WINDOWS=("PreToolUse|Bash|PowerShell|pr-one-per-repo-guard.js" "SessionStart|startup|resume|clear|telegram-zombie-sweep.sh" "PostToolUse|Bash|PowerShell|missing-path-notice.js")
 # sólo el freno: el aviso de llegada (SessionStart del mismo guion) va siempre
 OFF_BY_DEFAULT=("PreToolUse|Bash|PowerShell|session-collision-guard.js")
 # lanzado por un harness.js actual: el candado tomado Y el aviso de que la salud que lo va a juzgar

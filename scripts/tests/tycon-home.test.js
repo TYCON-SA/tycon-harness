@@ -602,7 +602,7 @@ it('T3e DotClaudeCeiling_PrivateOwnFile_NotCompared @story-8.128 @ac-6 — en el
 const B1_DONE = ['scripts/setup/harness/bootstrap.js', 'scripts/setup/harness/bootstrap-fallback.sh', 'scripts/hooks/git-pre-commit-global.sh',
   'scripts/setup/harness/team-stories/githooks-pre-commit', 'scripts/hooks/test-scope-guard-pre.sh',
   'scripts/setup/harness/bootstrap-fallback.ps1', 'scripts/setup/harness/import-line.js',
-  'scripts/install-tycon-hooks.ps1', 'scripts/setup/ensure-sqlite3.ps1', 'scripts/ci/nightly-dod-notice.sh', 'scripts/hooks/harness-bootstrap-heal.sh',
+  'scripts/install-tycon-hooks.ps1', 'scripts/setup/ensure-sqlite3.ps1', 'scripts/ci/nightly-dod-notice.sh',
   'integrations/azure-devops/scripts/on-story-create.js', 'skills/tycon-story-followup-link/scripts/on-story-create.js',
   // B1d: el freno de producción (los lee de los places que escribe su instalador, o de tycon-home.js de al lado)
   'scripts/production/install-guard.sh', 'scripts/production/node-shim.sh', 'scripts/production/tycon-prod-sql',

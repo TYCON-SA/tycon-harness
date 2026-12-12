@@ -13,18 +13,6 @@
 
 set +e
 
-# ── Reparación de la línea de arranque del arnés ────────────────────────────────────
-# Este hook es uno de los POCOS que una instalación vieja del arnés sí tiene registrados, y su
-# código sí se actualiza con el `git pull` que esas máquinas sí hacen. Por eso entra por acá el
-# reparador: el arreglo de "tu línea de arranque no llama al instalador" no puede viajar por el
-# instalador que no se llama. Sale en silencio y en un grep si ya está sano.
-# Off: TYCON_NO_BOOTSTRAP_HEAL=1
-_heal="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
-for _c in "$_heal/hooks/harness-bootstrap-heal.sh" "$_heal/harness-bootstrap-heal.sh"; do
-  [ -f "$_c" ] && { bash "$_c" || true; break; }
-done
-unset _heal _c
-
 
 CWD="$PWD"
 

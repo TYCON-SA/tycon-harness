@@ -239,7 +239,6 @@ In [pieces/machine.en.md](pieces/machine.en.md):
 - [scripts/hooks/wait-notice.js](pieces/machine.en.md#scriptshookswait-noticejs)
 - [scripts/hooks/prod-access-guard.js](pieces/machine.en.md#scriptshooksprod-access-guardjs) _(scripts/hooks/prod-access-guard.js + scripts/production/ + guides/production-with-permission.md)_
 - [claude-md-blocks/budget.json](pieces/machine.en.md#claude-md-blocksbudgetjson) _(claude-md-blocks/budget.json + scripts/ci/check-claude-md-blocks.js)_
-- [scripts/hooks/harness-bootstrap-heal.sh](pieces/machine.en.md#scriptshooksharness-bootstrap-healsh)
 - [mods/harness-mods/](pieces/machine.en.md#modsharness-mods) _(mods/harness-mods/ + scripts/setup/harness/plugin-dirs.js)_
 - [claude-md-blocks/](pieces/machine.en.md#claude-md-blocks) _(claude-md-blocks/ + scripts/setup/sync-claude-md-blocks.sh / `scripts/setup/sync-claude-md-blocks.ps1`)_
 - [scripts/setup/harness/tools.js](pieces/machine.en.md#scriptssetupharnesstoolsjs) _(scripts/setup/harness/tools.js + `scripts/setup/harness/tool-change.js` + `scripts/setup/agents-md-blocks.js` + `scripts/hooks/harness-startup.js`)_
