@@ -366,14 +366,14 @@ function raizDeTrabajo(dir) {
  * los archivos que cambian, según `git diff --name-only`. Si git no contesta, las rutas escritas, y las que son una
  * carpeta o llevan un comodín no se pueden ver.
  */
-function archivosQueRepone(dir, fuente, rutas, tramo) {
+function archivosQueRepone(dir, fuente, rutas, tramo, { sinLoQueFalta = false } = {}) {
   const { resolveTarget } = partes();
   const destinos = [];
   const ilegibles = [];
   // una fuente que empieza con `-` la leería git como una opción (`--output=<archivo>` escribe ese archivo): no se le pasa
   if (fuente && String(fuente).startsWith('-')) return { destinos, ilegibles: [`${tramo.trim()} (una fuente que empieza con «-»: ${String(fuente).slice(0, 60)})`] };
   // `-z`: los nombres salen tal cual, sin comillas ni escapes octales (los que llevan acentos)
-  const r = require('child_process').spawnSync('git', ['-C', dir, 'diff', '--name-only', '-z', '--no-renames', '--end-of-options', ...(fuente ? [fuente] : []), '--', ...rutas],
+  const r = require('child_process').spawnSync('git', ['-C', dir, 'diff', '--name-only', '-z', '--no-renames', ...(sinLoQueFalta ? ['--diff-filter=a'] : []), '--end-of-options', ...(fuente ? [fuente] : []), '--', ...rutas],
     { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000, maxBuffer: 16 * 1024 * 1024 });
   const raiz = r.status === 0 ? raizDeTrabajo(dir) : null;
   if (raiz) {
@@ -594,7 +594,8 @@ function archivosDeReponer(sub, args, dir, tramo) {
     } else if (existe(posicionales[0])) rutas = posicionales;
     else { fuente = posicionales[0]; rutas = posicionales.slice(1); }
   }
-  return rutas.length ? archivosQueRepone(dir, fuente, rutas, tramo) : { destinos: [], ilegibles: [] };
+  // `git checkout <fuente> -- <rutas>` no borra lo que la fuente no tiene (`restore --source` sí): eso no se escribe
+  return rutas.length ? archivosQueRepone(dir, fuente, rutas, tramo, { sinLoQueFalta: true }) : { destinos: [], ilegibles: [] };
 }
 
 /** El mensaje del camino corto con lista cuando no se puede ver qué escribe un comando de git. */

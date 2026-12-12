@@ -403,3 +403,31 @@ test('T16 GitVerdicts_OnlyTheWantedOnesChangeFromMain — sólo cambian los vere
   const wrong = table.map(([command, , now]) => [command, now, verdict(gate(command))]).filter(([, now, got]) => now !== got);
   assert.deepEqual(wrong, [], 'cada comando da el veredicto de la tabla');
 });
+
+// T17 CheckoutFromARef_KeepsWhatTheRefLacks
+// 🔴 Falla con: lo que la fuente no tiene contado como escrito por `git checkout <fuente> -- .` (git no lo borra): una
+// constancia que sólo está en HEAD frenaba como escrita a mano (el caso del banco
+// control-approvals-consola-checkout-de-rama-sin-la-constancia-pasa). `restore --source` sí la borra, y frena.
+test('T17 CheckoutFromARef_KeepsWhatTheRefLacks — checkout <rama> -- . no toca lo que la rama no tiene', () => {
+  const repo = tmp('git-copy-ref-');
+  execFileSync('git', ['init', '-q', '-b', 'main', repo], { windowsHide: true });
+  fs.mkdirSync(path.join(repo, 'src'));
+  fs.writeFileSync(path.join(repo, 'src', 'a.txt'), 'a\n');
+  git(repo, 'add', 'src');
+  git(repo, '-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', 'commit', '-qm', 'base');
+  git(repo, 'branch', 'sin');
+  fs.mkdirSync(path.join(repo, '.github', 'control-changes'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.github', 'control-changes', 'abc.json'), '{}');
+  git(repo, 'add', '.github');
+  git(repo, '-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', 'commit', '-qm', 'firma');
+  const state = path.join(tmp('git-copy-ref-home-'), '.claude', '.tycon-pipeline');
+  fs.mkdirSync(path.join(state, 'adhoc'), { recursive: true });
+  const gateHere = (command) => {
+    const r = bash.handle({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: 'session-ref', cwd: repo, tool_input: { command } },
+      { stateDir: state, installedRoots: [] });
+    return r && r.block ? r.block : '';
+  };
+  assert.deepEqual(escriturasDeGit('git checkout sin -- .', repo).destinos, []);
+  assert.equal(gateHere('git checkout sin -- .'), '');
+  assert.ok(escriturasDeGit('git restore --source=sin .', repo).destinos.includes(path.join(repo, '.github', 'control-changes', 'abc.json')));
+});
