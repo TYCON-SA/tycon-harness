@@ -6,18 +6,23 @@ require('./lib/real-home-guard.js');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
 const LIB = path.join(ROOT, 'scripts', 'lib', 'deferred-notice.js');
 const DN = require(LIB);
+const { casaDePrueba } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
+const casas = [];
+process.on('exit', () => { for (const c of casas) c.limpiar(); });
+/** Una casa de prueba nueva (scripts/lib/lab-home.js): HOME, repos y git sin la máquina. */
+function nuevaCasa(nombre) { const c = casaDePrueba(nombre); casas.push(c); return c; }
 const NOW = '2026-12-12T15:00:00Z';
 
 /** Una casa de prueba con un aviso de mentira adentro. */
 function casa({ perFolder = false } = {}) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'deferred-notice-'));
+  const cp = nuevaCasa('deferred-notice');
+  const home = cp.home;
   const aviso = path.join(home, 'fake-notice.js');
   fs.writeFileSync(aviso, [
     "'use strict';",
@@ -30,7 +35,7 @@ function casa({ perFolder = false } = {}) {
     "process.exitCode = Number(process.env.FAKE_EXIT || 0);",
     '',
   ].join('\n'));
-  const env = (extra = {}) => ({ ...process.env, HOME: home, USERPROFILE: home, TYCON_HOME: '', TYCON_EVAL_SANDBOX: '', TYCON_DEFERRED_RUN: '', TYCON_DEFERRED_NOTICES: '', TYCON_DEFERRED_NOW: NOW, CLAUDE_PROJECT_DIR: home, ...extra });
+  const env = (extra = {}) => ({ ...cp.env, TYCON_EVAL_SANDBOX: '', TYCON_DEFERRED_RUN: '', TYCON_DEFERRED_NOTICES: '', TYCON_DEFERRED_NOW: NOW, CLAUDE_PROJECT_DIR: home, ...extra });
   const evento = (extra = {}) => JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', session_id: 'sesion-1', cwd: home, ...extra });
   const correr = ({ extraEnv = {}, ev = {} } = {}) => spawnSync(process.execPath, [aviso], { input: evento(ev), encoding: 'utf8', env: env(extraEnv), windowsHide: true, timeout: 30000 });
   const carpeta = DN.folderOf(home);
@@ -145,9 +150,10 @@ test('T9 Apagado_CorreEnLinea @t-997 — con TYCON_DEFERRED_NOTICES=0 el aviso c
 test('T10 LosAvisosLentos_Enganchados @t-997 — cada uno difiere dentro de un gancho y corre en línea fuera de él', async () => {
   const avisos = { 'bench-notice': false, 'production-notice': true, 'dependencies-notice': false, 'stuck-pr-notice': true, 'unclosed-runs-notice': false, 'pending-outside-notice': true };
   for (const [nombre, porCarpeta] of Object.entries(avisos)) {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), `deferred-notice-${nombre}-`));
+    const cp = nuevaCasa(`deferred-notice-${nombre}`);
+    const home = cp.home;
     const script = path.join(ROOT, 'scripts', 'hooks', `${nombre}.js`);
-    const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_HOME: '', TYCON_EVAL_SANDBOX: '', TYCON_DEFERRED_RUN: '', TYCON_DEFERRED_NOTICES: '', TYCON_DEFERRED_NOW: NOW, CLAUDE_PROJECT_DIR: home };
+    const env = { ...cp.env, TYCON_EVAL_SANDBOX: '', TYCON_DEFERRED_RUN: '', TYCON_DEFERRED_NOTICES: '', TYCON_DEFERRED_NOW: NOW, CLAUDE_PROJECT_DIR: home };
     const r = spawnSync(process.execPath, [script], { input: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', session_id: 'sesion-1', cwd: home }), encoding: 'utf8', env, windowsHide: true, timeout: 30000 });
     assert.equal(r.status, 0, `${nombre}: ${r.stderr}`);
     assert.equal(r.stdout, '', `${nombre}: el primer arranque no dice nada ni espera`);
@@ -155,8 +161,9 @@ test('T10 LosAvisosLentos_Enganchados @t-997 — cada uno difiere dentro de un g
     // la vuelta de fondo terminó (soltó el candado): lo que haya dicho queda para el próximo arranque
     assert.ok(await hasta(() => fs.existsSync(f.dir) && !fs.existsSync(f.lock), 90000), `${nombre}: la vuelta de fondo no terminó`);
     // fuera de un gancho (otra casa, sin CLAUDE_PROJECT_DIR): corre en línea y no deja textos guardados
-    const casaEnLinea = fs.mkdtempSync(path.join(os.tmpdir(), `deferred-notice-${nombre}-linea-`));
-    const enLinea = spawnSync(process.execPath, [script], { input: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', session_id: 'sesion-1', cwd: casaEnLinea }), encoding: 'utf8', env: { ...env, HOME: casaEnLinea, USERPROFILE: casaEnLinea, CLAUDE_PROJECT_DIR: '' }, windowsHide: true, timeout: 60000 });
+    const otraCasa = nuevaCasa(`deferred-notice-${nombre}-linea`);
+    const casaEnLinea = otraCasa.home;
+    const enLinea = spawnSync(process.execPath, [script], { input: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', session_id: 'sesion-1', cwd: casaEnLinea }), encoding: 'utf8', env: { ...otraCasa.env, TYCON_DEFERRED_NOW: NOW, CLAUDE_PROJECT_DIR: '' }, windowsHide: true, timeout: 60000 });
     assert.equal(enLinea.status, 0, `${nombre} en línea: ${enLinea.stderr}`);
     assert.equal(fs.existsSync(DN.folderOf(casaEnLinea)), false, `${nombre}: en línea no guarda textos`);
   }
