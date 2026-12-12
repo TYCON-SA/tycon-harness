@@ -102,7 +102,7 @@ function clockLab(t) {
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, 'jq'), '#!/bin/sh\nsleep 60 &\nwait\n', { mode: 0o755 });
   const env = (extra) => {
-    const e = { ...process.env, HOME: home, USERPROFILE: home, TYCON_GUIDES_HEAL: '0', ENGRAM_HOOK_LOG: path.join(dir, 'engram.log'), ...extra };
+    const e = { ...process.env, HOME: home, USERPROFILE: home, ENGRAM_HOOK_LOG: path.join(dir, 'engram.log'), ...extra };
     for (const k of ['TYCON_HOME', 'CLAUDE_CODE_SESSION_ID', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'NODE_TEST_CONTEXT']) delete e[k];
     return e;
   };
@@ -191,7 +191,7 @@ function noSleepLab(t) {
     if (found) fs.symlinkSync(found, path.join(lab, tool));
   }
   assert.ok(!fs.existsSync(path.join(lab, 'sleep')), 'el laboratorio no tiene sleep');
-  const env = { ...process.env, PATH: lab, HOME: home, USERPROFILE: home, TYCON_GUIDES_HEAL: '0', ENGRAM_HOOK_LOG: path.join(dir, 'engram.log') };
+  const env = { ...process.env, PATH: lab, HOME: home, USERPROFILE: home, ENGRAM_HOOK_LOG: path.join(dir, 'engram.log') };
   for (const k of ['TYCON_HOME', 'CLAUDE_CODE_SESSION_ID', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'NODE_TEST_CONTEXT']) delete env[k];
   const run = (file, command) => {
     const input = JSON.stringify({ tool_name: 'Bash', session_id: 'sin-sleep', cwd: dir, tool_input: { command } });
