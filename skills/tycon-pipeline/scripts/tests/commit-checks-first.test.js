@@ -25,7 +25,9 @@ const ccf = require(path.join(LIB, 'commit-checks-first.js'));
 
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 // git sin la configuración de la persona (sus ganchos globales no son de la prueba)
-const ENV_GIT = { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1',
+// ni el repo de un gancho que la lance: con GIT_DIR heredado, git escribiría en el repo de verdad
+const ENV_GIT = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR'].includes(k))),
+  GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1',
   GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
 
 /**
@@ -278,10 +280,12 @@ test('T11 CambiaLaBase_LosNombresSeMidenDeNuevo @T-897 — el mismo árbol con o
 });
 
 // T12 NoMedido_NoQuedaComoVisto
-// 🔴 Falla con: un «no medido» anotado como visto. La prueba de los nombres no mide un cambio de sólo archivos nuevos hasta
-//    su commit; el commit deja el mismo árbol, y la vuelta siguiente ya no lo miraba.
-// El límite que queda, T-917: antes de ese commit, un cambio así sigue pasando sin medirse (la primera aserción).
-test('T12 NoMedido_NoQuedaComoVisto @T-897 — lo que no se midió antes del commit se mide después, con el mismo árbol', () => {
+// 🔴 Falla con: un «no medido» anotado como visto. Sin el pedido de contar los archivos nuevos, la prueba de los nombres
+//    no mide un cambio de sólo archivos nuevos hasta su commit; el commit deja el mismo árbol, y la vuelta siguiente ya
+//    no lo miraba (T-897).
+// 🔴 Y con: los controles sin pedirle a la prueba que cuente los archivos nuevos: antes del commit, pasaba sin medirse
+//    (T-917). Con esta prueba de juguete sólo se ve que el pedido viaja; la de verdad la ejerce T13.
+test('T12 NoMedido_NoQuedaComoVisto @T-897 @T-917 — un cambio de sólo archivos nuevos se mide antes y después del commit', () => {
   const repo = repoConGancho();
   const g = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.name=x', '-c', 'user.email=x@x', '-c', 'maintenance.auto=false', ...a], { env: ENV_GIT, encoding: 'utf8' });
   fs.mkdirSync(path.join(repo, 'scripts', 'tests'), { recursive: true });
@@ -290,7 +294,7 @@ test('T12 NoMedido_NoQuedaComoVisto @T-897 — lo que no se midió antes del com
     "const { test } = require('node:test');\nconst assert = require('node:assert');\nconst fs = require('fs');\nconst path = require('path');\n"
     + "test('T17 Nucleo_SinNombresNuevos', (t) => {\n"
     + "  const commits = fs.readFileSync(path.join(__dirname, '..', '..', '.git', 'logs', 'HEAD'), 'utf8').trim().split('\\n').length;\n"
-    + "  if (commits < 3) { t.skip('no medido: la base del diff es la punta'); return; }\n"
+    + "  if (commits < 3 && process.env.TYCON_DIFF_UNTRACKED !== '1') { t.skip('no medido: la base del diff es la punta'); return; }\n"
     + "  assert.ok(false, 'nuevo.js: nombra la plataforma');\n});\n");
   g('add', '-A');
   g('commit', '-qm', 'la prueba');
@@ -300,7 +304,7 @@ test('T12 NoMedido_NoQuedaComoVisto @T-897 — lo que no se midió antes del com
     let corridas = 0;
     const op = { repos: [repo], stateDir: tmp('ccf-state-'), sid: 's12', env: {}, controles: () => { corridas++; return { codigo: 0 }; } };
     fs.writeFileSync(path.join(repo, 'nuevo.js'), '// nombra la plataforma\n');
-    assert.equal(ccf.antesDeRevisar(op).ok, true, 'sólo archivos nuevos, sin commit: no se mide, y pasa (el límite)');
+    assert.match(String(ccf.antesDeRevisar(op).error), /nuevo\.js: nombra la plataforma/, 'sólo archivos nuevos, sin commit: se mide y frena');
     g('add', '-A');
     g('commit', '-qm', 'nuevo');
     assert.match(String(ccf.antesDeRevisar(op).error), /nuevo\.js: nombra la plataforma/);
@@ -309,3 +313,47 @@ test('T12 NoMedido_NoQuedaComoVisto @T-897 — lo que no se midió antes del com
     for (const k of ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM']) { if (k in viejoEnv) process.env[k] = viejoEnv[k]; else delete process.env[k]; }
   }
 });
+
+// T13 ArchivoNuevo_LaPruebaDeVerdadLoMide
+// 🔴 Falla con: un cambio de sólo archivos nuevos, con la rama en su base, que pasa sin medirse con la prueba de los
+//    nombres de verdad (T-917). T11 y T12 usan una de juguete: si el pedido de contar los archivos nuevos cambiara de
+//    nombre de un lado, o la prueba dejara de leerlo, las dos seguirían en verde. Ésta corre la de este repo.
+test('T13 ArchivoNuevo_LaPruebaDeVerdadLoMide @T-917 — un archivo nuevo que nombra una plataforma frena antes del commit', (t) => {
+  const raiz = path.join(__dirname, '..', '..', '..', '..');
+  const enGit = (...a) => require('child_process').spawnSync('git', a, { cwd: raiz, env: ENV_GIT, encoding: 'utf8' });
+  const punta = enGit('rev-parse', 'HEAD');
+  if (punta.status !== 0) { t.skip(`no medido: no pude leer el repo de esta copia (${String(punta.stderr || punta.error || '').trim().split('\n')[0]})`); return; }
+  // el clon pesa unos 100 MB: se borra al terminar
+  const carpeta = tmp('ccf-t13-');
+  t.after(() => fs.rmSync(carpeta, { recursive: true, force: true }));
+  const clon = path.join(carpeta, 'clon');
+  const c = enGit('clone', '-q', '--shared', '--no-checkout', raiz, clon);
+  if (c.status !== 0) { t.skip(`no medido: no pude clonar esta copia (${c.stderr.trim().split('\n')[0]})`); return; }
+  const g = (...a) => execFileSync('git', ['-C', clon, '-c', 'user.name=x', '-c', 'user.email=x@x', ...a], { env: ENV_GIT, encoding: 'utf8' });
+  g('checkout', '-q', '--detach', punta.stdout.trim());
+  // la prueba de los nombres como está en el disco, commiteada: sin commit, el cambio en lo seguido la haría medir sola
+  const prueba = path.join('scripts', 'tests', 'nightly-sources.test.js');
+  fs.copyFileSync(path.join(raiz, prueba), path.join(clon, prueba));
+  if (spawnSyncGit(clon, ['diff', '--quiet', 'HEAD']) !== 0) g('commit', '-qam', 'la prueba del disco');
+  // la rama en su base: lo que tiene quien empieza un arreglo y todavía no commiteó nada
+  g('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const env = { ...process.env };
+  for (const k of ['TYCON_DIFF_BASE', 'TYCON_DIFF_UNTRACKED', 'NODE_TEST_CONTEXT']) delete env[k];
+  const antes = process.env.TYCON_DIFF_UNTRACKED;
+  assert.equal(ccf.nombresDePlataforma(clon, env).ok, true, 'sin cambios, no hay qué medir');
+  fs.writeFileSync(path.join(clon, 'scripts', 'lib', 'zz-t917.js'), "const p = 'github';\n");
+  const r = ccf.nombresDePlataforma(clon, env);
+  assert.match(String(r.error), /scripts\/lib\/zz-t917\.js/, JSON.stringify(r));
+  assert.equal(process.env.TYCON_DIFF_UNTRACKED, antes, 'el pedido va sólo al proceso de la prueba');
+  // 🔴 y sin el pedido, la T17 de verdad no cuenta ese archivo nuevo: es lo que corre de noche, sobre un árbol armado que
+  //    puede traer sueltos que no son de nadie. Si T17 los contara siempre, acá saldría roja
+  const sinPedido = Object.fromEntries(Object.entries(env).filter(([k]) => !/^GIT_/.test(k)));
+  const noche = require('child_process').spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern', '^T17 ', path.join(clon, prueba)],
+    { cwd: clon, env: sinPedido, encoding: 'utf8', timeout: 180000 });
+  assert.equal(noche.status, 0, noche.stdout.slice(-1500));
+  assert.match(noche.stdout, /# SKIP no medido: la base del diff es la punta/, noche.stdout.slice(-1500));
+});
+
+function spawnSyncGit(cwd, args) {
+  return require('child_process').spawnSync('git', ['-C', cwd, ...args], { env: ENV_GIT }).status;
+}

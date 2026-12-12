@@ -15,8 +15,10 @@
  * nuevos en el núcleo (`nombresDePlataforma`): el gancho del commit no los cuenta. El gancho no corre dos veces sobre un
  * árbol que ya pasó en esta sesión: la huella del repo (el árbol que daría el commit de todo, con la historia y la
  * evidencia) se anota al pasar. Los nombres se miden en cada llamada, sin anotar nada: comparan con una base que puede
- * cambiar con el mismo árbol, y tardan unos segundos. Límite: un cambio de sólo archivos nuevos no se mide hasta su
- * commit, porque la prueba no cuenta lo que git todavía no sigue (T-917).
+ * cambiar con el mismo árbol, y tardan unos segundos. La prueba recibe el pedido de contar los archivos nuevos sin
+ * seguimiento (TYCON_DIFF_UNTRACKED=1, sólo en el entorno de su proceso): sin él, un cambio de sólo archivos nuevos no se
+ * medía hasta su commit (T-917). Con él, cualquier archivo suelto del núcleo cuenta, también una nota que nunca se va a
+ * commitear; lo ignorado por git, no.
  *
  * Lo llaman `pipeline.js advisors` y `smart-reloop` (por `congelarVuelta`) y `marker.js freeze-adversarial` y
  * `mark-adversarial-launched` (por `congelarPase`), antes de sellar y copiar lo que se va a mirar. Y antes que ellos, el
@@ -68,7 +70,8 @@ function nombresDePlataforma(repo, env = process.env) {
   const prueba = path.join(repo, ...PRUEBA_DE_NOMBRES);
   if (!fs.existsSync(prueba)) return { ok: true, sinPrueba: true };
   // sin las variables que git le pasa a un gancho (leería otro repo) ni la marca de un corredor de pruebas de afuera
-  const entorno = Object.fromEntries(Object.entries(env).filter(([k]) => !/^GIT_/.test(k) && k !== 'NODE_TEST_CONTEXT'));
+  // y con el pedido de contar los archivos nuevos: antes del commit, un arreglo que sólo agrega archivos es eso (T-917)
+  const entorno = { ...Object.fromEntries(Object.entries(env).filter(([k]) => !/^GIT_/.test(k) && k !== 'NODE_TEST_CONTEXT')), TYCON_DIFF_UNTRACKED: '1' };
   const r = require('child_process').spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern', CASO_DE_NOMBRES, prueba],
     { cwd: repo, env: entorno, encoding: 'utf8', timeout: 180000, maxBuffer: 32 * 1024 * 1024, windowsHide: true });
   const salida = `${r.stdout || ''}`;

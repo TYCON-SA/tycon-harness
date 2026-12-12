@@ -693,6 +693,43 @@ function ultimaVuelta(stateDir, sid, tipo) {
 }
 
 /**
+ * La última vuelta congelada de un tipo en toda la ejecución, o null. Con la vuelta partida entre dos sesiones
+ * (`adopt-session`, una sesión relanzada) la congeló la sesión vieja: su registro está en la carpeta de ésa. `sesiones`
+ * va con la actual primero (advisor-round.js `sesionesDeLaEjecucion`). De la actual cuenta todo, como `ultimaVuelta`; de
+ * las otras, sólo lo congelado desde que arrancó la ejecución (`desde`) y con su historia (`story`): una sesión vieja
+ * pudo congelar después la vuelta de otra historia, y una sin historia no se sabe de quién es. Sin `desde` o sin
+ * `story`, sólo la sesión actual. Gana la de hora más tarde; a igual hora, la de la sesión actual.
+ */
+function ultimaVueltaDeLaEjecucion(stateDir, sesiones, tipo, { desde = null, story = null } = {}) {
+  const lista = (Array.isArray(sesiones) ? sesiones : []).filter(Boolean);
+  if (!lista.length) return null;
+  const t0 = Date.parse(desde);
+  const conCadena = Number.isFinite(t0) && story != null;
+  let mejor = null;
+  let mejorT = -Infinity;
+  (conCadena ? lista : lista.slice(0, 1)).forEach((sid, k) => {
+    for (const v of vueltas(stateDir, sid)) {
+      if (v.tipo !== tipo) continue;
+      const t = Date.parse(v.ts);
+      if (k > 0 && !(Number.isFinite(t) && t >= t0 && v.story != null && String(v.story) === String(story))) continue;
+      const tt = Number.isFinite(t) ? t : -Infinity;
+      if (mejor === null || tt > mejorT || (k === 0 && tt === mejorT)) { mejor = v; mejorT = tt; }
+    }
+  });
+  return mejor;
+}
+
+/**
+ * La última vuelta congelada de un tipo en la ejecución del marcador: la sesión `sid` y las que pasaron antes por la
+ * ejecución (advisor-round.js `sesionesDeLaEjecucion`), desde su arranque y de su historia. Sin marcador, la de `sid`.
+ */
+function ultimaVueltaDelMarcador(stateDir, marker, sid, tipo) {
+  if (!marker || typeof marker !== 'object') return ultimaVuelta(stateDir, sid, tipo);
+  const sesiones = require('./advisor-round.js').sesionesDeLaEjecucion(marker, sid);
+  return ultimaVueltaDeLaEjecucion(stateDir, sesiones, tipo, { desde: marker.startedAt, story: marker.storyId != null ? marker.storyId : null });
+}
+
+/**
  * Una copia de esta sesión, de cualquier vuelta, del mismo repo y el mismo sello, que sigue en disco y pasa `verify`
  * (nadie la tocó): `{ copy, etiqueta }` con la vuelta que la armó, o null. De la más nueva a la más vieja.
  */
@@ -1220,14 +1257,14 @@ function tipoContraElSello(repo, tree, abs, { timeout, topeBytes = TOPE_DEL_LECT
 }
 
 /**
- * La última vuelta de revisores de la sesión del marcador, si ya cerró (su sello es de antes del cierre) y es de esta
+ * La última vuelta de revisores de la ejecución del marcador (también la de una sesión anterior), si ya cerró (su sello es de antes del cierre) y es de esta
  * historia; si no, null. Una vuelta lanzada y sin cerrar ya incluye un arreglo que nadie terminó de revisar, y una sin
  * historia (`story: null`, no se pudo leer al sellarla) no se sabe de quién es: ninguna de las dos perdona nada.
  */
 function vueltaCerradaDeLosRevisores(marker, cierre, { stateDir } = {}) {
   if (!marker || !marker.sessionId || !marker.storyId || typeof cierre !== 'number' || !Number.isFinite(cierre)) return null;
   const dir = stateDir || require('./state-dir.js').stateDir(os.homedir());
-  const v = ultimaVuelta(dir, String(marker.sessionId).replace(/[/\\]/g, '_'), 'revisores');
+  const v = ultimaVueltaDelMarcador(dir, marker, String(marker.sessionId).replace(/[/\\]/g, '_'), 'revisores');
   if (!v || !(Date.parse(v.ts) <= cierre)) return null;
   if (v.story === null || v.story === undefined || String(v.story) !== String(marker.storyId)) return null;
   return v;
@@ -1321,7 +1358,7 @@ function procedencia(repo, { env = process.env, home = os.homedir(), proceso = '
 module.exports = {
   choqueResuelto,
   encabezadoDeLaIntencion,
-  seal, puntoComunConMain, baseDelPase, archivosDeCodigo, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, seccionDelContexto, sinPapeleoDeLaHistoria, procedencia,
+  seal, puntoComunConMain, baseDelPase, archivosDeCodigo, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, ultimaVueltaDeLaEjecucion, ultimaVueltaDelMarcador, seccionDelContexto, sinPapeleoDeLaHistoria, procedencia,
   contenidoDelSello, tipoContraElSello, vueltaCerradaDeLosRevisores, tiposDesdeLaVuelta,
 };
 

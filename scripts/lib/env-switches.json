@@ -627,6 +627,7 @@
   {"nombre":"TYCON_CONSTANCIA_CIERRE","por":"nombre viejo de TYCON_CLOSURE_RECORD: lo lee readEnv con el nombre nuevo (legacy-names.js)"},
   {"nombre":"TYCON_COVERAGE_OUT","por":"la pone la CI pública (ci.yml) en las partes suites, para que la prueba de las suites portables deje la cobertura de código que midió; no es una configuración de la persona"},
   {"nombre":"TYCON_DEP_REAL","por":"la pone el arnés para un proceso hijo (el ejecutable envuelto de la auditoría de dependencias); no es una configuración de la persona"},
+  {"nombre":"TYCON_DIFF_UNTRACKED","por":"la pone el arnés para un proceso hijo (la prueba de los nombres de plataforma que corre antes de revisar, para que cuente los archivos nuevos); no es una configuración de la persona"},
   {"nombre":"TYCON_FOTO_GUARD","por":"nombre viejo de TYCON_SNAPSHOT_GUARD: lo lee readEnv con el nombre nuevo (legacy-names.js)"},
   {"nombre":"TYCON_HARNESS_DIR","por":"la pone el arnés para un proceso hijo (el comando de un control local del repo); no es una configuración de la persona"},
   {"nombre":"TYCON_HOME_LIB","por":"el nombre de una constante del código, no una variable"},
