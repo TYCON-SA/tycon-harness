@@ -28,6 +28,7 @@ const { execFileSync, spawnSync } = require('child_process');
 const SCRIPTS = path.join(__dirname, '..');
 const cp = () => require(path.join(SCRIPTS, 'lib', 'compare-previous.js'));
 const rm = () => require(path.join(SCRIPTS, 'runtime-matrix.js'));
+const { mismaHistoria } = require(path.join(SCRIPTS, 'lib', 'same-story.js'));
 
 const tmpDirs = [];
 function tmp(prefix) {
@@ -565,7 +566,7 @@ test('E23 el avance de las tareas y de las tandas no hace otra historia; una tan
   git(P.prod, 'worktree', 'add', '-q', '-b', 'wt/x-story-1.1', c);
   const suya = path.join(c, 'stories', 'story-fixture.md');
   const original = fs.readFileSync(suya, 'utf8');
-  const con = (t) => { fs.writeFileSync(suya, t); return lib.copiaDeLaHistoria(P.prod, P.storyPath, { numero: '1.1' }); };
+  const con = (t) => { fs.writeFileSync(suya, t); return lib.copiaDeLaHistoria(P.prod, P.storyPath, { numero: '1.1', mismaHistoria }); };
   assert.ok(con(original.replace('- [ ] una', '- [x] una')).copia);
   assert.ok(con(original.replace('status: ready-for-dev', 'status: done')).copia);
   assert.ok(con(original.replace('status: ready-for-dev', 'status: blocked')).distinta);
@@ -681,7 +682,7 @@ test('E22 cada condición de la copia de la historia, por separado', () => {
     const P = conEvidencia({ declarados: ['Back/src/viejo.js'] });
     const c = path.join(P.raiz, 'Prod--wt-x');
     git(P.prod, 'worktree', 'add', '-q', '-b', 'wt/x-story-1.1', c);
-    return { P, c, elegida: () => lib.copiaDeLaHistoria(P.prod, P.storyPath, { numero: '1.1' }) };
+    return { P, c, elegida: () => lib.copiaDeLaHistoria(P.prod, P.storyPath, { numero: '1.1', mismaHistoria }) };
   };
   const a = armar();
   assert.strictEqual(a.elegida(), null, 'sin trabajo propio');

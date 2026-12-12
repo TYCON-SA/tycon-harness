@@ -490,14 +490,16 @@ function enLaEjecucion(declarados, elegidas, codeRepo, { rama = null, numero = n
  * La copia del repo de la historia donde se trabaja en ella, cuando la historia se lee del clon compartido, en `main`
  * (ahí no se la toca hasta el pedido): la de la ejecución (`codeRepo`), si es de ese mismo repo; si no, el único worktree
  * cuya rama nombra la historia (`numero`) y que la trae en la misma ruta. Las dos, sólo con trabajo propio, y sólo si la
- * historia es la misma que se lee acá (`mismaHistoria`): con un criterio o un archivo de más en la copia, se mediría un
- * texto con la evidencia de otro. `{ copia, atras }`; `{ distinta }`, la ruta de la historia en la copia, si no es la
- * misma; `{ varias }` con más de una candidata: no se adivina; null si no hay.
+ * historia es la misma que se lee acá (`mismaHistoria`, de lib/same-story.js): con un criterio o un archivo de más en la
+ * copia, se mediría un texto con la evidencia de otro. `{ copia, atras }`; `{ distinta }`, la ruta de la historia en la
+ * copia, si no es la misma; `{ varias }` con más de una candidata: no se adivina; null si no hay, o sin con qué comparar.
  * Una sesión viva en ella no la descarta: acá sólo se lee, y la evidencia nombra a la historia.
+ * La comparación la trae quien llama: este archivo lo carga el sitio, y la lectura de historias arrastra media caja de
+ * herramientas que la imagen del sitio no lleva.
  */
-function copiaDeLaHistoria(repo, storyPath, { codeRepo = null, numero = null } = {}) {
+function copiaDeLaHistoria(repo, storyPath, { codeRepo = null, numero = null, mismaHistoria = null } = {}) {
   const propio = real(repo);
-  if (ramaDe(propio) !== 'main') return null;
+  if (typeof mismaHistoria !== 'function' || ramaDe(propio) !== 'main') return null;
   const rel = path.relative(propio, real(storyPath));
   const siEsLaMisma = (c) => (mismaHistoria(storyPath, path.join(c.copia, rel)) ? c : { distinta: path.join(c.copia, rel) });
   const deLaCorrida = codeRepo && esDir(codeRepo) ? copiaDeLaEjecucion(propio, path.resolve(codeRepo)) : null;
@@ -513,21 +515,6 @@ function copiaDeLaHistoria(repo, storyPath, { codeRepo = null, numero = null } =
     .map((w) => copiaDeLaEjecucion(propio, w.ruta)).filter((c) => c && c.copia);
   if (candidatas.length > 1) return { varias: candidatas.map((c) => c.copia) };
   return candidatas.length ? siEsLaMisma(candidatas[0]) : null;
-}
-
-/**
- * ¿Dos archivos de historia dicen lo mismo? Sin contar lo que la ejecución escribe mientras avanza: los estados, las
- * tildes, el registro del agente y el de cambios (textoDeHuella). Las tandas bloqueadas sí cuentan: con una bloqueada
- * de un solo lado, lo que a ese lado le falta crear no vence la evidencia.
- */
-function mismaHistoria(a, b) {
-  const { textoDeHuella } = require('./story-review-record.js');
-  const { parsePipelinesBlock } = require('./story-checks.js');
-  const leer = (p) => {
-    const texto = fs.readFileSync(p, 'utf8');
-    return JSON.stringify([textoDeHuella(texto), parsePipelinesBlock(texto).filter((t) => t.status === 'blocked').map((t) => t.name)]);
-  };
-  try { return leer(a) === leer(b); } catch (_) { return false; }
 }
 
 /** El checkout principal del repo de `dir` (la carpeta que tiene `.git`), o null: sin repo, o con un repo sin carpeta. */

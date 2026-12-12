@@ -1769,7 +1769,7 @@ function compute(opts) {
   // done y el control del commit miden el repo de la historia tal como está. Con el número repetido en el repo, la rama
   // no dice de cuál es
   const deLaHistoria = repoRoot && !opts.paraDone && !opts.keyStoryPath
-    ? companionLib.copiaDeLaHistoria(repoRoot, storyPath, { codeRepo: opts.codeRepo, numero: keyInfo.repeated ? null : numeroDeLaHistoria }) : null;
+    ? companionLib.copiaDeLaHistoria(repoRoot, storyPath, { mismaHistoria: require(path.join(__dirname, 'lib', 'same-story.js')).mismaHistoria, codeRepo: opts.codeRepo, numero: keyInfo.repeated ? null : numeroDeLaHistoria }) : null;
   const copiaPropia = (deLaHistoria && deLaHistoria.copia) || null;
   if (copiaPropia) {
     copiasDeLaEjecucion.push(`La evidencia y el código de ${path.basename(repoRoot)} se leen también de la copia de la historia ${copiaPropia}${deLaHistoria.atras > 0 ? `, ${deLaHistoria.atras} commits atrás de main` : ''}.`);
