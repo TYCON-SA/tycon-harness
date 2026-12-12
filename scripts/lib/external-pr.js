@@ -388,10 +388,15 @@ function salidaAOtroPrograma(cmd) {
   // `sh -c` (revisión de Fable de T-922). Mirado en el texto entero: de más, nunca de menos
   if (/[<>]\(|(?:^|[\s;&|(`])(?:eval|source|\.)\s|\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-\w*c\b/.test(cmd)) return true;
   // un `<<` que una lectura toma por heredoc y la otra no (`: '<<EOF'`, `x=$((1<<EOF))`): los renglones de abajo pueden
-  // ser comandos o cuerpo; se juzgan las dos lecturas, como el freno de producción (revisión de Fable de U1c)
-  const lecturas = SP.lecturasCoinciden(cmd) ? ['operador'] : ['operador', 'comillas'];
-  return lecturas.some((lectura) => SP.conLectura(lectura, () => salidaAOtroProgramaCon(cmd)));
+  // ser comandos o cuerpo. Se juzgan siempre las dos lecturas: que terminen en el mismo lugar no dice que lean lo mismo
+  // (una `\` al final del renglón del `<<`; revisión de Fable de U1c)
+  return ['operador', 'comillas'].some((lectura) => SP.conLectura(lectura, () => salidaAOtroProgramaCon(cmd)));
 }
+
+// Una sustitución en una redirección (`2>$(bash)`) o en el subíndice de una asignación (`A[$(bash)]=1`): si va en la
+// etapa que recibe la tubería, corre con la misma entrada, y el lector común no dice a qué etapa pertenece. Se mira en el
+// texto entero cuando hay una tubería: de más, nunca de menos (revisión de Fable de U1c)
+const SUSTITUCION_FUERA_DEL_PROGRAMA = /[<>]&?\s*(?:\$\(|`)|\[[^\]]*(?:\$\(|`)/;
 
 /** `salidaAOtroPrograma` con la lectura de heredocs en curso. */
 function salidaAOtroProgramaCon(cmd) {
@@ -399,6 +404,7 @@ function salidaAOtroProgramaCon(cmd) {
   try { l = SP.leerComando(cmd, { cwd: null }); } catch (_) { return true; }   // lo que no se pudo leer no se dio por leído
   // un comando que no se pudo partir o que va más hondo de lo que el lector sigue: puede tener tuberías que no se vieron
   if (l.dudas.some((d) => /no se pudo partir|niveles de comandos/.test(d))) return true;
+  if (l.comandos.some((c) => c.porTuberia) && SUSTITUCION_FUERA_DEL_PROGRAMA.test(cmd)) return true;
   return l.comandos.some((c) => {
     if (!c.porTuberia) return false;
     // una sustitución en una asignación de adelante (`| A=$(bash) cat`) corre con la misma entrada (revisión de Fable)
