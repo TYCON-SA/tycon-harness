@@ -338,7 +338,7 @@ test('T14 Lock_OneAtATime_AtomicWrite @story-8.184 @ac-24: no corre con un canda
 
 // Las tablas se arman en office.js: de acá para abajo se prueban con él, con resultados de /wip de juguete.
 const OFFICE = path.join(__dirname, '..', 'tools', 'office.js');
-const { buildOffice, buildBoard, buildTables, page, askWaitingPrs, rowPrsNow, namedPrsNow, declaredTasks, boardFacts, applyRowPrs, settleRowPrs, workCards } = require(OFFICE);
+const { buildOffice, buildBoard, buildTables, page, askWaitingPrs, rowPrsNow, namedPrsNow, declaredTasks, boardFacts, applyRowPrs, settleRowPrs, askBoardPrs, workCards } = require(OFFICE);
 const SUNDAY = Date.parse('2026-10-18T14:00:00.000Z');
 function wip(entries, more = {}) {
   return {
@@ -1107,7 +1107,7 @@ test('T26 OfficeTopics_CutReplyMayHaveSpent @story-4.15 @ac-21', async () => {
   assert.strictEqual(dia.fallidas, 1);
 });
 
-test('T-731A1 PedidoQueNombraLaFicha_SeUneYCierraAlEntrarTodos @t-731 — por el título («fix(T-7):») o la rama («wt/Sand-T7», sin guion), aunque nadie la tenga a su nombre', () => {
+test('T-731A1 PedidoQueNombraLaFicha_SeUneYCierraAlEntrarTodos @t-731 @t-941 — por el título («fix(T-7):») o la rama («wt/Sand-T7», sin guion), aunque nadie la tenga a su nombre; cierra si uno la declara', () => {
   const pendientes = [
     { id: 'T-7', titulo: 'Ficha con dos pedidos', estado: 'curso' },
     { id: 'T-8', titulo: 'Ficha sin pedido', estado: 'espera' },
@@ -1127,16 +1127,17 @@ test('T-731A1 PedidoQueNombraLaFicha_SeUneYCierraAlEntrarTodos @t-731 — por el
   // entró uno solo: la ficha sigue abierta
   const one = boardNow();
   applyRowPrs(one, mem);
-  const half = new Map([['repo-a#901', { pr: { state: 'merged', mergedAt: '2026-12-09T12:00:00Z' } }]]);
+  const half = new Map([['repo-a#901', { pr: { state: 'merged', mergedAt: '2026-12-09T12:00:00Z', description: '', commitMessages: ['fix(T-7): el aviso'] } }]]);
   const f1 = boardFacts({ agents: [], storyOfAgent: new Map(), sidOf: new Map(), board: one, prAnswers: half, halfwayCards: [], nowMs: Date.parse('2026-12-09T13:00:00Z') });
   assert.deepStrictEqual(f1.list.filter((f) => f.tipo === 'merge'), [], 'con un pedido abierto todavía no se cierra');
   const settled = settleRowPrs(one, half, mem);
   assert.strictEqual(settled.nombrados['T-7'][0].mergedAt, '2026-12-09T12:00:00Z', 'el que entró guarda su hora');
+  assert.deepStrictEqual(settled.nombrados['T-7'][0].declara, [], 'y lo que declara (nada: el título no cuenta)');
   // ya no están abiertos (entraron): se recuerdan sin la lectura, y con los dos adentro se cierra
   const later = rowPrsNow({ filas: boardNow().filas, memory: settled, openPrs: [], sessions: [] });
   const two = boardNow();
   applyRowPrs(two, later);
-  const all = new Map([['repo-b#77', { pr: { state: 'merged', mergedAt: '2026-12-09T14:00:00Z' } }]]);
+  const all = new Map([['repo-b#77', { pr: { state: 'merged', mergedAt: '2026-12-09T14:00:00Z', commitMessages: ['El arreglo.\n\nCierra: T-7'] } }]]);
   const f2 = boardFacts({ agents: [], storyOfAgent: new Map(), sidOf: new Map(), board: two, prAnswers: all, halfwayCards: [], nowMs: Date.parse('2026-12-09T15:00:00Z') });
   const merge = f2.list.filter((f) => f.tipo === 'merge');
   assert.strictEqual(merge.length, 1);
@@ -1150,7 +1151,7 @@ test('T-731A2 PedidoNombradoCerradoSinEntrar_NoCuenta @t-731 — el que se cerr�
   const b = buildBoard({ pendientes });
   const mem = { filas: {}, sesiones: {}, nombrados: { 'T-7': [{ repo: 'repo-a', numero: 901 }, { repo: 'repo-a', numero: 905 }] } };
   applyRowPrs(b, mem);
-  const answers = new Map([['repo-a#901', { pr: { state: 'closed' } }], ['repo-a#905', { pr: { state: 'merged', mergedAt: '2026-12-09T12:00:00Z' } }]]);
+  const answers = new Map([['repo-a#901', { pr: { state: 'closed' } }], ['repo-a#905', { pr: { state: 'merged', mergedAt: '2026-12-09T12:00:00Z', description: '', commitMessages: ['fix: x\n\nCierra: T-7'] } }]]);
   const settled = settleRowPrs(b, answers, mem);
   assert.deepStrictEqual(settled.nombrados['T-7'].map((p) => p.numero), [905]);
   const b2 = buildBoard({ pendientes });
@@ -1219,7 +1220,7 @@ test('T-731A6 Reapertura_FotoAtrasadaYPedidoAnotado_SinBucle @t-731 — boardFac
     const b = buildBoard(raw());
     mem = rowPrsNow({ filas: b.filas, memory: mem, openPrs, sessions: [] });
     applyRowPrs(b, mem);
-    const answers = new Map([['repo-a#901', { pr: { state: 'merged', mergedAt: '2026-12-09T10:59:00Z' } }], ['repo-a#50', { pr: { state: 'merged', mergedAt: '2026-12-09T10:30:00Z' } }]]);
+    const answers = new Map([['repo-a#901', { pr: { state: 'merged', mergedAt: '2026-12-09T10:59:00Z', commitMessages: ['fix(T-1): x\n\nCierra: T-1'] } }], ['repo-a#50', { pr: { state: 'merged', mergedAt: '2026-12-09T10:30:00Z' } }]]);
     mem = settleRowPrs(b, answers, mem);
     const f = boardFacts({ agents: [], storyOfAgent: new Map(), sidOf: new Map(), board: b, prAnswers: answers, halfwayCards: [], nowMs: now, openPrs });
     BOARD.sync(sdir, f.list, { now, complete: f.complete });
@@ -1227,4 +1228,126 @@ test('T-731A6 Reapertura_FotoAtrasadaYPedidoAnotado_SinBucle @t-731 — boardFac
   const rows = raw().pendientes;
   assert.deepStrictEqual(rows.map((r) => [r.id, r.estado]), [['T-1', 'hecho'], ['T-2', 'hecho']], 'cerradas y quietas, sin ir y venir');
   assert.ok(!/reabierta/.test(rows[0].nota || '') && !/reabierta/.test(rows[1].nota || ''), 'nadie las reabrió');
+});
+
+// ── T-941: una ficha se cierra sólo si el pedido que entra la declara con «Cierra: T-n» o «Closes: T-n» ────────────────
+const t941Sync = (pendientes, steps) => {
+  const BOARD = require(path.join(__dirname, '..', 'tools', 'office', 'board.js'));
+  const sdir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-t941-'));
+  fs.mkdirSync(path.join(sdir, 'coordination'));
+  BOARD.save(sdir, { pendientes }, { now: Date.parse('2026-12-12T10:00:00Z') });
+  const raw = () => JSON.parse(fs.readFileSync(path.join(sdir, 'coordination', 'tablero.json'), 'utf8'));
+  let mem = { filas: {}, sesiones: {}, nombrados: {} };
+  const out = [];
+  steps.forEach(({ openPrs = [], sessions = [], answers }, i) => {
+    const now = Date.parse('2026-12-12T11:00:00Z') + i * 180000;
+    const b = buildBoard(raw());
+    mem = rowPrsNow({ filas: b.filas, memory: mem, openPrs, sessions });
+    applyRowPrs(b, mem);
+    mem = settleRowPrs(b, answers, mem);
+    const f = boardFacts({ agents: [], storyOfAgent: new Map(), sidOf: new Map(), board: b, prAnswers: answers, halfwayCards: [], nowMs: now, openPrs });
+    BOARD.sync(sdir, f.list, { now, complete: f.complete });
+    out.push(f);
+  });
+  return { rows: raw().pendientes, facts: out, mem };
+};
+const sesion = (nombre, branch) => ({ nombre, sid: `sid-${nombre}`, repo: 'repo-a', identity: null, branch });
+
+test('T-941A1 PedidoDeLaSesion_SinDeclararla_QuedaEnRiesgo @t-941 — el caso T-937 con el #2626: entra el pedido de quien la tiene, sin «Cierra:», y no se cierra', () => {
+  const abierto = [{ repoName: 'repo-a', number: 2626, branch: 'wt/Sand-4', title: 'otra cosa', fullTitle: 'fix(pipeline): otra cosa' }];
+  const entro = new Map([['repo-a#2626', { pr: { state: 'merged', mergedAt: '2026-12-12T10:50:00Z', description: 'Arregla otra cosa.', commitMessages: ['fix(pipeline): otra cosa'] } }]]);
+  const r = t941Sync([{ titulo: 'La ficha', corto: 'A', estado: 'curso', grupo: 'Hoy', quien: 'Sand' }], [
+    { openPrs: abierto, sessions: [sesion('Sand', 'wt/Sand-4')], answers: new Map([['repo-a#2626', { pr: { state: 'open' } }]]) },
+    { openPrs: [], sessions: [sesion('Sand', 'wt/Sand-4')], answers: entro },
+    { openPrs: [], sessions: [sesion('Sand', 'wt/Sand-4')], answers: entro },
+  ]);
+  assert.deepStrictEqual(r.facts[1].list.map((x) => [x.tipo, x.tarea, x.clave]), [['sin-declarar', 'T-1', 'sin-declarar:repo-a#2626']]);
+  assert.strictEqual(r.rows[0].estado, 'riesgo', 'no se cierra');
+  assert.strictEqual(r.rows[0].nota, 'entró #2626 sin declararla: cerrala o seguila');
+  assert.ok(!r.rows[0].realIso, 'sin hora de cierre');
+  const key = Object.keys(r.mem.filas)[0];
+  assert.deepStrictEqual(r.mem.filas[key].declara, [], 'se recuerda lo que declaró, sin volver a leerlo');
+});
+
+test('T-941A2 Cierra_Y_Closes_LaCierran @t-941 — «Cierra: T-n» o «Closes: T-n» en un commit, en un renglón propio; en la descripción sola no cuenta', () => {
+  const sessions = [sesion('Sand', 'wt/Sand-4'), sesion('Paz', 'wt/Paz-4')];
+  const abiertos = [{ repoName: 'repo-a', number: 10, branch: 'wt/Sand-4', title: 'a', fullTitle: 'fix(x): a' }, { repoName: 'repo-a', number: 11, branch: 'wt/Paz-4', title: 'b', fullTitle: 'fix(x): b' }];
+  const entraron = new Map([
+    ['repo-a#10', { pr: { state: 'merged', mergedAt: '2026-12-12T10:50:00Z', commitMessages: ['fix(x): a\n\nCierra: T-1'] } }],
+    ['repo-a#11', { pr: { state: 'merged', mergedAt: '2026-12-12T10:51:00Z', commitMessages: ['fix(x): b\n\nCloses: T-2'] } }],
+    ['repo-a#12', { pr: { state: 'merged', mergedAt: '2026-12-12T10:52:00Z', description: 'Lo que hace.\n\nCierra: T-3', commitMessages: ['fix(x): c'] } }],
+  ]);
+  const abiertos3 = [...abiertos, { repoName: 'repo-a', number: 12, branch: 'wt/Lua-4', title: 'c', fullTitle: 'fix(x): c' }];
+  const sessions3 = [...sessions, sesion('Lua', 'wt/Lua-4')];
+  const r = t941Sync([{ titulo: 'Uno', corto: 'A', estado: 'curso', grupo: 'Hoy', quien: 'Sand' }, { titulo: 'Dos', corto: 'B', estado: 'curso', grupo: 'Hoy', quien: 'Paz' }, { titulo: 'Tres', corto: 'C', estado: 'curso', grupo: 'Hoy', quien: 'Lua' }], [
+    { openPrs: abiertos3, sessions: sessions3, answers: new Map([['repo-a#10', { pr: { state: 'open' } }], ['repo-a#11', { pr: { state: 'open' } }], ['repo-a#12', { pr: { state: 'open' } }]]) },
+    { openPrs: [], sessions: sessions3, answers: entraron },
+  ]);
+  assert.deepStrictEqual(r.rows.map((x) => [x.id, x.estado]), [['T-1', 'hecho'], ['T-2', 'hecho'], ['T-3', 'riesgo']], 'la descripción no llega al merge de la cola: no cuenta');
+});
+
+test('T-941A3 TituloConElNumero_NoCierra @t-941 — un pedido «fix(T-1): …» con la rama «wt/Sand-T1» se une a la ficha, pero sin declararla no la cierra', () => {
+  const abierto = [{ repoName: 'repo-a', number: 20, branch: 'wt/Sand-T1', title: 'x', fullTitle: 'fix(T-1): x' }];
+  const r = t941Sync([{ titulo: 'Uno', corto: 'A', estado: 'curso', grupo: 'Hoy' }], [
+    { openPrs: abierto, answers: new Map() },
+    { openPrs: [], answers: new Map([['repo-a#20', { pr: { state: 'merged', mergedAt: '2026-12-12T10:50:00Z', description: 'fix(T-1): x', commitMessages: ['fix(T-1): x'] } }]]) },
+  ]);
+  assert.deepStrictEqual(r.facts[1].list.map((x) => x.tipo), ['sin-declarar']);
+  assert.strictEqual(r.rows[0].estado, 'riesgo');
+});
+
+test('T-941A4 SinLosCommits_NoSeDecide @t-941 — sin los commits enteros ni se cierra ni se frena, y la foto no está completa, aunque la descripción tenga la marca', () => {
+  const pendientes = [{ id: 'T-7', titulo: 'Ficha', estado: 'curso' }];
+  for (const pr of [{ state: 'merged', mergedAt: '2026-12-12T10:00:00Z' }, { state: 'merged', mergedAt: '2026-12-12T10:00:00Z', description: 'Closes: T-7', commitMessages: null }]) {
+    const b = buildBoard({ pendientes });
+    applyRowPrs(b, { filas: {}, sesiones: {}, nombrados: { 'T-7': [{ repo: 'repo-a', numero: 30 }] } });
+    const f = boardFacts({ agents: [], storyOfAgent: new Map(), sidOf: new Map(), board: b, prAnswers: new Map([['repo-a#30', { pr }]]), halfwayCards: [], nowMs: Date.parse('2026-12-12T11:00:00Z') });
+    assert.deepStrictEqual(f.list, []);
+    assert.strictEqual(f.complete, false);
+  }
+});
+
+test('T-941A5 PedidoAnotadoEnLaFila_CierraComoSiempre @t-941 — el pedido que alguien anotó en la fila no necesita la marca', () => {
+  const r = t941Sync([{ titulo: 'Con pedido', corto: 'B', estado: 'curso', grupo: 'Hoy', pedido: { repo: 'repo-a', numero: 50 } }], [
+    { answers: new Map([['repo-a#50', { pr: { state: 'merged', mergedAt: '2026-12-12T10:30:00Z', description: '', commitMessages: [] } }]]) },
+  ]);
+  assert.strictEqual(r.rows[0].estado, 'hecho');
+});
+
+test('T-941A6 DosPedidos_UnoLaDeclara_SeCierra @t-941 — entraron los dos que la nombran: alcanza con que uno la declare', () => {
+  const b = buildBoard({ pendientes: [{ id: 'T-7', titulo: 'Ficha', estado: 'curso' }] });
+  applyRowPrs(b, { filas: {}, sesiones: {}, nombrados: { 'T-7': [{ repo: 'repo-a', numero: 40 }, { repo: 'repo-a', numero: 41 }] } });
+  const prAnswers = new Map([
+    ['repo-a#40', { pr: { state: 'merged', mergedAt: '2026-12-12T10:00:00Z', commitMessages: ['fix(T-7): primera mitad'] } }],
+    ['repo-a#41', { pr: { state: 'merged', mergedAt: '2026-12-12T10:30:00Z', commitMessages: ['fix: el resto\n\nCierra: T-7'] } }],
+  ]);
+  const f = boardFacts({ agents: [], storyOfAgent: new Map(), sidOf: new Map(), board: b, prAnswers, halfwayCards: [], nowMs: Date.parse('2026-12-12T11:00:00Z') });
+  assert.deepStrictEqual(f.list.map((x) => [x.tipo, x.clave]), [['merge', 'merge:repo-a#40,repo-a#41']]);
+});
+
+test('T-941A7 AskBoardPrs_LoRecordadoConLoQueDeclara_NoSaleALaRed @t-941 — lo que entró y se recordó con `declara` no se vuelve a leer; lo recordado antes de T-941, sin `declara`, sí', async () => {
+  const pendientes = [{ id: 'T-1', titulo: 'Uno', estado: 'curso' }, { id: 'T-2', titulo: 'Dos', estado: 'curso' }];
+  const b = buildBoard({ pendientes });
+  applyRowPrs(b, { filas: {}, sesiones: {}, nombrados: {
+    'T-1': [{ repo: 'repo-a', numero: 60, mergedAt: '2026-12-12T10:00:00Z', declara: ['T-1'] }],
+    'T-2': [{ repo: 'repo-a', numero: 61, mergedAt: '2026-12-12T10:00:00Z' }],
+  } });
+  const preguntados = [];
+  const queryPrs = async (qs) => qs.map((q) => { preguntados.push(q.numero); return { pr: { state: 'merged', mergedAt: '2026-12-12T10:00:00Z', description: '', commitMessages: [] } }; });
+  const answers = await askBoardPrs(b, { extra: [], halfwayItems: [] }, { queryPrs }, [], { prs: [] });
+  assert.deepStrictEqual(preguntados, [61], 'sólo el de antes, sin lo que declara');
+  const f = boardFacts({ agents: [], storyOfAgent: new Map(), sidOf: new Map(), board: b, prAnswers: answers, halfwayCards: [], nowMs: Date.parse('2026-12-12T11:00:00Z') });
+  assert.deepStrictEqual(f.list.map((x) => [x.tipo, x.tarea]), [['merge', 'T-1'], ['sin-declarar', 'T-2']]);
+  assert.strictEqual(f.complete, true);
+});
+
+test('T-941A8 SinDeclarar_LeGanaALaSesionViva @t-941 — con la sesión todavía sobre la fila, la deja en riesgo y no va y viene entre fotos', () => {
+  const entro = new Map([['repo-a#70', { pr: { state: 'merged', mergedAt: '2026-12-12T10:50:00Z', description: '', commitMessages: ['fix: otra cosa'] } }]]);
+  const s = [sesion('Sand', 'wt/Sand-4')];
+  const r = t941Sync([{ titulo: 'La ficha', corto: 'A', estado: 'curso', grupo: 'Hoy', quien: 'Sand' }], [
+    { openPrs: [{ repoName: 'repo-a', number: 70, branch: 'wt/Sand-4', title: 'x', fullTitle: 'fix: x' }], sessions: s, answers: new Map([['repo-a#70', { pr: { state: 'open' } }]]) },
+    { sessions: s, answers: entro },
+    { sessions: s, answers: entro },
+  ]);
+  assert.deepStrictEqual([r.rows[0].estado, r.rows[0].ultimoHecho.clave], ['riesgo', 'sin-declarar:repo-a#70']);
 });
