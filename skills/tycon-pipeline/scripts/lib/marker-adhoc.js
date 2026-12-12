@@ -929,10 +929,15 @@ function cmdAdhoc(sub, payloadJson) {
     if (!r && ciRojo && !deOtraSesion && !process.argv.includes('--terminal') && !soloDelDueno()) {
       // en el chequeo antes de la ventana no se abre nada: sale como sale `exigir`
       if (process.env[ow.PRECHEQUEO] === '1') { process.stdout.write(`${ow.PRECHEQUEO_OK}\n`); process.exit(0); }
-      try {
-        anotarFirma({ name: 'adhoc-lane:ci-rojo-open', status: 'ok', via: 'propia', sesion: estado.SID, destino, pedido: ciRojo.pedido, control: ciRojo.control });
-      } catch (e) { console.error(`marker.js adhoc set: ${e.message}`); process.exit(1); }
-      r = { codigo: 0, via: 'propia', sesion: estado.SID };
+      // la constancia del freno (T-985): que el freno vio este comando, de esta sesión, en esta carpeta. Sin ella sigue la
+      // firma de siempre, y se dice por qué
+      const vio = ow.consumirRojoPropio({ dir: STATE_DIR, sesion: estado.SID, argv: process.argv.slice(1), cwd: process.cwd() });
+      if (vio.ok) {
+        try {
+          anotarFirma({ name: 'adhoc-lane:ci-rojo-open', status: 'ok', via: 'propia', sesion: estado.SID, destino, pedido: ciRojo.pedido, control: ciRojo.control });
+        } catch (e) { console.error(`marker.js adhoc set: ${e.message}`); process.exit(1); }
+        r = { codigo: 0, via: 'propia', sesion: estado.SID };
+      } else console.error(`marker.js adhoc set: el arreglo del rojo propio no se abre sin firma: ${vio.motivo}.`);
     }
     if (!r) {
       r = ow.exigir({ firma: firmaDelPedido, argv: process.argv.slice(1), resumen: enUnRenglon(delRojo ? `${conRiesgo}${delRojo}: «${reason}» · ${enLaLista} · hasta ${firmas.TOPE_CI_ROJO} archivos, pruebas incluidas`

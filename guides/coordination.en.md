@@ -1022,7 +1022,8 @@ and asks for no reviewers; a high-risk path the branch changed still does.
 **The CI red of an already-reviewed pull request has its own short path.** When the build wait (`marker.js clear` launches
 it) reports "red", the fix does not open another run: the pull request's session runs `marker.js adhoc set --ci-red
 <request> --check "<the check that failed>" --reason "<what it fixes>" --data sin-cambio --file <path>`, with no
-signature: the CI judges it again. Asked for another session (`--for-session`), it asks for the `adhoc-lane:ci-rojo`
+signature: the CI judges it again. It runs alone and in plain view: the brake leaves a record that it saw it, and without
+that record (the command inside a shell script, the session in a variable) it asks for the usual signature. Asked for another session (`--for-session`), it asks for the `adhoc-lane:ci-rojo`
 signature: a person approves it, or you do if the profile has it in `delegated_signing`. It opens only on that session's red pull
 request, with the tip at the commit that went red, up to 3 files of the request's repo (tests included), without the
 sensitive files, without the repo's build or its `.tycon/` folder, without any high-risk path (the same list that stops the
@@ -1094,9 +1095,12 @@ delegation, «hecho y avisado» and a written «aprobado» do not count. It lets
 folder and with the repo as it was, for 30 minutes from the click; any change stops it again. The click is not offered,
 and it stops as always, for what cannot be seen whole or can touch the lane's branch: a save of the lane, a pull request,
 its own high-risk path, more than one repo, `--amend`, a push to a remote of the lane, to a path or with `--force` and its
-relatives, git options that run programs, a hook that is not the repo's, a key of the repo's configuration that runs a
-program, or a command longer than 160 characters or with characters that cannot be seen. There, run the lane's reviewers
-and pass.
+relatives, git options that run programs, a hook that is not the repo's, a machine hooks folder that is not the one the
+harness installs (or with an extra hook, a changed one, or the `.local` of a hook that save runs), a push to a server that
+is this machine, a key of the repo's configuration that runs a program, or a command longer than 160 characters or with
+characters that cannot be seen. There, run the lane's reviewers and pass. Another folder whose commit would move the
+lane's branch (linked references, or a worktree forced onto the same branch) is the lane. A foreign save the lane lets
+through is decided as outside the lane: the commit passes and the push asks.
 
 **With the mockup and the screenshot, what was built is compared with the mockup.** It compares texts, not the drawing: if a
 text of the mockup is not in the fix's screens or in the other screens of its repos, it does not save. A text that already
@@ -1230,7 +1234,7 @@ session's) or from their terminal (`marker.js resume-autonomy --terminal --for-s
 permit). The decision is taken by the stopped session itself with
 `marker.js resume-autonomy`: the message the coordinator sends it only wakes it up, and if the command exits 1 the
 session stays stopped. A "No" (`owner-reject`) is recorded and the session does not ask again on its own for that stop;
-only `resume-autonomy --ask-again` asks again. After a «No», the coordinator no longer resumes it by delegation: a person decides, with their click or terminal. The coordinator resumes the same story up to 2 times; the third waits for a person (a person's resumes do not count). While it is stopped, neither `set-autonomous true`, nor `set` with another
+only `resume-autonomy --ask-again` asks again. After a «No», the coordinator no longer resumes it by delegation: a person decides, with their click or terminal. The coordinator resumes the same story, or the same stopped session, up to 2 times; the third waits for a person (a person's resumes do not count). While it is stopped, neither `set-autonomous true`, nor `set` with another
 story, nor closing it without a signature, nor clearing it from another session are ways out. The panic button
 (`STOP_AUTONOMY`) leaves no row: a person lifts it by hand.
 

@@ -920,8 +920,16 @@ test('T21 RepoAjeno_NoEntraAlCarrilAlGuardar', () => {
   const f = path.join(dir, 'src/auth/x.ts');
   escribir(dir, 'src/auth/x.ts', 'propio\n');
   const state = conCarril(home, 's21', { rutas: [propio, f], bases: { [dir]: adhocBase.traerBase(dir) }, riesgoAlto: marcaDe(f) });
-  // un commit en el repo ajeno (un pull request siempre es del carril)
-  const d = saveBrake.decidir({ command: 'git commit -m x', cwd: ajeno.dir, sid: 's21', home });
+  // un commit en el repo ajeno (un pull request siempre es del carril). Sin la configuración global de git de quien corre:
+  // su carpeta de hooks no es la de la casa de la prueba, y no se ofrecería el click (T-985)
+  const global = path.join(home, 'gitconfig-vacio');
+  fs.writeFileSync(global, '');
+  const antes = { g: process.env.GIT_CONFIG_GLOBAL, s: process.env.GIT_CONFIG_NOSYSTEM };
+  Object.assign(process.env, { GIT_CONFIG_GLOBAL: global, GIT_CONFIG_NOSYSTEM: '1' });
+  let d;
+  try { d = saveBrake.decidir({ command: 'git commit -m x', cwd: ajeno.dir, sid: 's21', home }); } finally {
+    for (const [k, v] of [['GIT_CONFIG_GLOBAL', antes.g], ['GIT_CONFIG_NOSYSTEM', antes.s]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
   assert.ok(d.texto);
   // sigue frenando, ahora con el pedido del click anotado (8.236)
   assert.match(d.texto, /adhoc allow-foreign-save/);
