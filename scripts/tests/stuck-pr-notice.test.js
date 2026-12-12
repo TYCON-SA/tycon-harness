@@ -1870,4 +1870,37 @@ test('Requeue_Background_QualityChecked @T-1002 — la lectura de fondo no llama
   assert.strictEqual(llamadas, 1, 'con la foto de hoy y main en cero, sí');
   SPN().reencolarLosListos(dirDe('cero'), [ghRepo], leidas(65), ahora, opciones({ calidad: calidadDe({ ok: true, value: [] }) }));
   assert.strictEqual(llamadas, 2, 'con main en cero, sí');
+  // una foto en cero de hace más de un día, o una de antes de que se leyera la calidad, tampoco dicen «cero»
+  const vieja = dirDe('foto-vieja');
+  fs.writeFileSync(path.join(vieja, 'main-security-alerts.json'), JSON.stringify({ at: new Date(ahora - 25 * 3600000).toISOString(), lecturas: {}, calidad: calidadDe({ ok: true, value: [] }) }));
+  SPN().reencolarLosListos(vieja, [ghRepo], leidas(66), ahora, opciones());
+  assert.strictEqual(llamadas, 2, 'foto de más de un día');
+  const sinCalidad = dirDe('foto-sin-calidad');
+  fs.writeFileSync(path.join(sinCalidad, 'main-security-alerts.json'), JSON.stringify({ at: new Date(ahora - 60000).toISOString(), lecturas: {} }));
+  SPN().reencolarLosListos(sinCalidad, [ghRepo], leidas(67), ahora, opciones());
+  assert.strictEqual(llamadas, 2, 'foto sin la calidad');
+});
+
+// El camino del 12/12, de punta a punta: la lectura de fondo lee la calidad de main en la misma vuelta (no decide con la
+// foto anterior, aunque diga «cero») y el turno de la coordinadora dice por qué no lo re-encoló.
+test('Requeue_BackgroundRead_QualityOfTheSameRound @T-1002 — con un hallazgo abierto en main la lectura de fondo no encola y la coordinadora se entera', () => {
+  const w = mundo([]);
+  const dir = stateDir(w.home);
+  // la foto anterior decía main en cero
+  fs.writeFileSync(path.join(dir, 'main-security-alerts.json'), JSON.stringify({ at: HACE(5), lecturas: {}, calidad: { 'acme/harness': { ok: true, value: [] } } }));
+  const p = ghPull(1039, { node_id: 'PR_kw1039', ci_state: 'SUCCESS', committed_at: HACE(60),
+    queue_drop: { kind: 'removed', reason: 'failed_checks', at: HACE(30), before_sha: 'cola'.padStart(40, '0'),
+      before_parents: ['main'.padStart(40, '0'), 'vieja'.padStart(40, '0')] } });
+  const hallazgo = { number: 1040, state: 'open', rule: { id: 'js/unused-local-variable', severity: 'note' }, location: { path: 'scripts/tests/owner-window.test.js', start_line: 12 }, created_at: HACE(20) };
+  ponerGh(w, [p], { user: 'quien', code_quality: { 'acme/harness': { findings: [hallazgo] } } });
+  refrescarYa(w);
+  assert.strictEqual(ghEstado(w).enqueue_calls, undefined, 'con un hallazgo abierto en main no se encola');
+  const { lines } = SPN().coordinatorLines({ home: w.home, tree: w.tree, now: Date.now() });
+  assert.ok(lines.some((l) => /pedido 1039 \(harness\) quedó fuera de la cola .*no lo re-encolo porque main de harness tiene 1 hallazgo de calidad abierto \(el más nuevo, #1040 js\/unused-local-variable\)/.test(l)), lines.join('\n'));
+  // se arregla en main: la vuelta siguiente lo encola, y el aviso ya no dice que espera
+  ponerGh(w, [p], { user: 'quien', code_quality: { 'acme/harness': { findings: [{ ...hallazgo, state: 'fixed' }] } } });
+  refrescarYa(w);
+  assert.strictEqual(ghEstado(w).enqueue_calls, 1, 'con main en cero, sí');
+  const despues = SPN().coordinatorLines({ home: w.home, tree: w.tree, now: Date.now() }).lines;
+  assert.ok(!despues.some((l) => /no lo re-encolo porque main de harness/.test(l)), despues.join('\n'));
 });
