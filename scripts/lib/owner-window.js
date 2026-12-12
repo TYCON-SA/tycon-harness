@@ -3589,12 +3589,21 @@ function fijarDestino({ r, propia, necesitaMarcador = false, leerMarcador, casa,
  * la coordinadora (la sesión del evento) en nombre de `persona`; por la ventana o por la terminal, la persona.
  */
 /**
- * La coordinadora confirmada de la máquina y si vive, para quien no puede tomar «sin dato» como «no hay»: `{ sid }` con
- * la viva, `{ sid: null }` si no hay una confirmada o la confirmada terminó, `{ error }` si no se sabe si vive. Puede tirar.
+ * La coordinadora designada y confirmada por el dueño en la máquina, y si vive, para quien no puede tomar «sin dato»
+ * como «no hay»: `{ sid }` con la viva, `{ sid: null }` si no hay una confirmada o la confirmada terminó, `{ error }` si
+ * el registro de la designación no se lee o no se sabe si vive. Lee la designación misma (critical-waivers.js) y no
+ * `coordinadoraConfirmada`, que da null también cuando no puede leer. No mira el perfil: una designada cuenta aunque el
+ * perfil no la deje firmar, del lado de pedir más. Puede tirar.
  */
 function coordinadoraVivaDe(casa) {
   const L = require('./signature-list.js');
-  const c = require('./owner-approvals.js').coordinadoraConfirmada(casa);
+  const dir = require('./delegated-signing.js').accountPaths(casa).state;
+  const W = require(path.join(LIB, 'critical-waivers.js'));
+  const d = W.designacionVigente({ dir });
+  if (d && d.error) return { error: `no pude leer la designación de la coordinadora (${d.error})` };
+  const conf = W.designacionConfirmada({ dir });
+  if (conf && conf.error) return { error: `no pude leer la confirmación de la coordinadora (${conf.error})` };
+  const c = d && conf && d.sesion && conf.sesion === d.sesion && conf.ts === d.ts ? String(d.sesion) : null;
   if (!c) return { sid: null };
   const v = L.vive(L.sesiones(casa), c);
   if (v === true) return { sid: c };

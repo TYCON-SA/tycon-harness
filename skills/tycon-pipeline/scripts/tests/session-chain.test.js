@@ -276,6 +276,31 @@ test('T7h AdoptSession_SinCoordinadora_BorraLaDesignacionVieja (T-880)', () => {
   assert.ok(!fs.existsSync(f), 'la designación vieja no queda');
 });
 
+// 🔴 Lo que confirmó el pase de T-880: con el registro de la designación ilegible, la coordinadora se tomaba como «no hay»
+// y cualquier sesión adoptaba sola; tiene que dar «no se sabe»
+test('T7i CoordinadoraVivaDe_RegistroIlegible_NoSeSabe_ConfirmadaYViva_LaDa (T-880)', (t) => {
+  const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
+  const DS = require(path.join(RAIZ, 'scripts', 'lib', 'delegated-signing.js'));
+  const casa = tmp('session-chain-coord-');
+  const estado = DS.accountPaths(casa).state;
+  fs.mkdirSync(estado, { recursive: true });
+  assert.deepStrictEqual(ow.coordinadoraVivaDe(casa), { sid: null }, 'sin designación, no hay');
+  // designada y confirmada por el dueño, con su sesión viva
+  const ts = new Date().toISOString();
+  const d = { ts, name: 'relay-designation', status: 'ok', sesion: 'coord-880', rol: 'coordinadora', quien: 'el dueño', cita: 'Esta sesión es la coordinadora' };
+  fs.appendFileSync(path.join(estado, 'gates.log'), linea(d) + linea(DS.confirmationRecord(d, ts)));
+  fs.mkdirSync(path.join(casa, '.claude', 'sessions'), { recursive: true });
+  fs.writeFileSync(path.join(casa, '.claude', 'sessions', '1.json'), JSON.stringify({ sessionId: 'coord-880', pid: process.pid }));
+  assert.deepStrictEqual(ow.coordinadoraVivaDe(casa), { sid: 'coord-880' });
+  // la sesión terminó: no hay
+  fs.writeFileSync(path.join(casa, '.claude', 'sessions', '1.json'), JSON.stringify({ sessionId: 'coord-880', pid: 2147483646 }));
+  assert.deepStrictEqual(ow.coordinadoraVivaDe(casa), { sid: null });
+  // el registro no se lee: no se sabe
+  fs.rmSync(path.join(estado, 'gates.log'));
+  fs.mkdirSync(path.join(estado, 'gates.log'));
+  assert.ok(ow.coordinadoraVivaDe(casa).error, JSON.stringify(ow.coordinadoraVivaDe(casa)));
+});
+
 // ── T-756: la carpeta del carril ─────────────────────────────────────────────────────────────────────────────────────
 // 🔴 Falla con: el carril anotaba `cwd: process.cwd()`, la carpeta de quien lo pidió; `adhoc test --repo` y la base del
 // carril miraban esa carpeta y no la de la lista (T-756)
