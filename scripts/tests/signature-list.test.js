@@ -1474,3 +1474,44 @@ test('OwnerNext_CaminoCortoDeRiesgoAlto_NoSeLeDelegaALaCoordinadora — @fix-T-8
     assert.match(String(de(carril('src/combo/clientes.js'))), /no pude medir el camino corto.*medición rota de prueba.*lo abre una persona/);
   } finally { OW.adhocDeUnaPersona = medir; }
 });
+
+// 🔴 Falla con: el freno y owner-next dando «se delega» a un camino corto que no midieron: con banderas o ilegible (T-852).
+test('CaminoCorto_ConBanderasOIlegible_NoSeDaPorDelegable — @fix-T-852', (t) => {
+  const toy = casaNueva(t);
+  sesion(toy.casa, 'ses-a');
+  const repo = path.join(toy.raiz, 'producto');
+  fs.mkdirSync(repo);
+  spawnSync('git', ['init', '-q', repo], { windowsHide: true });
+  const conv = path.join(toy.casa, '.claude', 'projects', 'producto');
+  fs.mkdirSync(conv, { recursive: true });
+  fs.writeFileSync(path.join(conv, 'ses-a.jsonl'), `${JSON.stringify({ type: 'user', cwd: repo, message: { role: 'user', content: 'x' } })}\n`);
+  const OW = require('../lib/owner-window.js');
+  const DR = require('../lib/delegation-routing.js');
+  const de = (comando) => DR.deUnaPersona({ firma: 'adhoc-lane', casa: toy.casa, destino: 'ses-a', palabras: palabras(comando), cwd: repo });
+  const conBanderas = (archivo, extra = '') => `node ${MARKER} adhoc set --reason "arreglo del combo de clientes" --max-files 1 --data sin-cambio --file ${archivo} --terminal${extra}`;
+  // con banderas se mide igual que en JSON: una ruta de riesgo alto lo abre una persona, en el freno y en owner-next
+  assert.match(String(OW.pasaDelCupoDelegado(palabras(conBanderas('src/auth/login.js')), 5, repo)), /riesgo alto \(regla/);
+  assert.match(String(de(conBanderas('src/auth/login.js'))), /riesgo alto \(regla/);
+  // con banderas y sin riesgo, sigue delegable; un cupo de más, no
+  assert.strictEqual(de(conBanderas('src/combo/clientes.js')), null);
+  assert.match(String(OW.pasaDelCupoDelegado(palabras(`node ${MARKER} adhoc set --reason "arreglo del combo de clientes" --max-files 9 --data sin-cambio --file src/combo/clientes.js --terminal`), 5, repo)), /supera/);
+  // banderas que no se entienden, sin --terminal, o un JSON ilegible: no se midió, y lo abre una persona
+  assert.match(String(OW.pasaDelCupoDelegado(palabras(`node ${MARKER} adhoc set --reason "arreglo del combo de clientes" --data sin-cambio --file src/combo/clientes.js`), 5, repo)), /no pude leer el camino corto/);
+  assert.match(String(OW.pasaDelCupoDelegado(palabras(`node ${MARKER} adhoc set --reason "arreglo del combo" --whatever x --terminal`), 5, repo)), /no pude leer el camino corto/);
+  assert.match(String(OW.pasaDelCupoDelegado([MARKER, 'adhoc', 'set', '{no es json'], 5, repo)), /no pude leer el camino corto/);
+  assert.match(String(de(null)), /lo abre una persona/);
+  // el JSON roto también en owner-next, y un JSON que no es un pedido (un número): no se midió
+  assert.match(String(DR.deUnaPersona({ firma: 'adhoc-lane', casa: toy.casa, destino: 'ses-a', palabras: [MARKER, 'adhoc', 'set', '{no es json'], cwd: repo })), /lo abre una persona/);
+  assert.match(String(OW.pasaDelCupoDelegado([MARKER, 'adhoc', 'set', '42'], 5, repo)), /no pude leer el camino corto que se pide \(no es un pedido\)/);
+  // un tope que no es un número, o una lista que no se puede normalizar (una ruta absoluta): tampoco se midió
+  assert.match(String(OW.pasaDelCupoDelegado([MARKER, 'adhoc', 'set', '{"reason":"arreglo del combo de clientes","maxFiles":"muchos","datos":"sin-cambio","allowedFiles":["src/combo/clientes.js"]}'], 5, repo)), /no pude leer el camino corto que se pide \(el tope de archivos no es un número entero\)/);
+  assert.match(String(OW.pasaDelCupoDelegado([MARKER, 'adhoc', 'set', '{"reason":"arreglo del combo de clientes","maxFiles":1,"datos":"sin-cambio","allowedFiles":["/etc/passwd"]}'], 5, repo)), /no pude normalizar la lista/);
+  // estricto como el clasificador: null, "" o "5" no son un tope medido
+  for (const raro of ['null', '""', '"5"', 'false']) {
+    assert.match(String(OW.pasaDelCupoDelegado([MARKER, 'adhoc', 'set', `{"reason":"arreglo del combo de clientes","maxFiles":${raro},"datos":"sin-cambio","allowedFiles":["src/combo/clientes.js"]}`], 5, repo)), /el tope de archivos no es un número entero/, raro);
+  }
+  // el JSON bueno y sin riesgo sigue delegable, igual que con banderas
+  assert.strictEqual(de(`node ${MARKER} adhoc set '{"reason":"arreglo del combo de clientes","maxFiles":1,"datos":"sin-cambio","allowedFiles":["src/combo/clientes.js"]}'`), null);
+  // otro subcomando no es un camino corto: la regla no opina
+  assert.strictEqual(OW.pasaDelCupoDelegado(palabras(`node ${MARKER} adhoc get`), 5, repo), null);
+});
