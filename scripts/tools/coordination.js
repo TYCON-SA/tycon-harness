@@ -13,7 +13,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *                            deja el archivo que el dueño abre con doble clic para firmar en su terminal; sin carpeta
  *                            de firmas en esta máquina, sólo imprime el comando. Sólo para la emergencia y lo que pide
  *                            la contraseña del Mac: cualquier otro comando lo niega y no escribe nada
- *   signature-done <id>      borra el archivo y su pendiente
+ *   signature-done <id>      borra el archivo y su pendiente (un renglón de un freno, sin archivo: sólo el pendiente)
  *   owner-next [--after <id>]
  *                            lo corre el agente: da lo que sigue de la lista de firmas (scripts/lib/signature-list.js), un
  *                            renglón por vez, con el cuadro para mostrarle a la persona. Siempre repite el comando la
@@ -3772,6 +3772,12 @@ function closeSignature({ home, id, folder }) {
   const pending = readPending(home);
   const p = pending.find((x) => x && x.id === id);
   if (!p) return { ok: false, message: `no hay una firma pendiente «${id}»` };
+  // un renglón que anotó un freno (firma o permiso) no tiene archivo que borrar: se saca de la lista y deja de esperar.
+  // Si el pedido vuelve, el freno anota uno nuevo (T-877)
+  if (signatureList.tipoDe(p) !== 'terminal') {
+    signatureList.escribir(home, pending.filter((x) => !x || x.id !== id));
+    return { ok: true, message: `Firma «${id}» cerrada: la saqué de la lista (no tenía archivo que borrar).` };
+  }
   const file = path.resolve(String(p.file || ''));
   if (!folder || path.dirname(file) !== path.resolve(expandHome(String(folder), home)) || !/\.(command|cmd)$/.test(file)) {
     return { ok: false, message: `la firma «${id}» apunta a ${file}, que no es un archivo de la carpeta de firmas: no lo borré` };

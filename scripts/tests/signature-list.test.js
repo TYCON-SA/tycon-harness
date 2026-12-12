@@ -1515,3 +1515,26 @@ test('CaminoCorto_ConBanderasOIlegible_NoSeDaPorDelegable — @fix-T-852', (t) =
   // otro subcomando no es un camino corto: la regla no opina
   assert.strictEqual(OW.pasaDelCupoDelegado(palabras(`node ${MARKER} adhoc get`), 5, repo), null);
 });
+
+test('Lista_FirmaDelFreno_SeCierraConSignatureDone (T-877) — un renglón de firma que no tiene archivo se cierra y deja de esperar', (t) => {
+  // 🔴 rojo si: signature-done sólo sabe cerrar los renglones de la terminal (con su archivo `.command`) y al de una firma
+  //    del freno le busca un archivo que no tiene: «apunta a <carpeta>, que no es un archivo de la carpeta de firmas», y
+  //    owner-next lo sigue ofreciendo como pendiente.
+  const toy = casaNueva(t);
+  const carpeta = path.join(toy.raiz, 'firmas');
+  fs.mkdirSync(carpeta);
+  fs.writeFileSync(path.join(toy.casa, '.claude', 'tycon.json'), JSON.stringify({ approvals: { signature_list: 'on' }, coordination: { owner_folder: carpeta } }));
+  sesion(toy.casa, 'ses-a');
+  const f = firma(toy, { ahora: Date.now() - 60000 });
+  assert.ok(f.ok && f.id);
+  const perfil = { home: toy.casa, arnes: toy.arnes, env: {} };
+  const r = C.signatureDone(f.id, perfil);
+  assert.ok(r.ok, r.message);
+  assert.ok(!sl.abiertos(toy.casa, { arnes: toy.arnes, env: {} }).filas.some((x) => x.id === f.id), 'ya no espera a la persona');
+  // el mismo pedido otra vez suma un renglón nuevo: cerrar no se traga lo que llega después
+  const otra = firma(toy, { ahora: Date.now() });
+  assert.ok(otra.ok && otra.nuevo, JSON.stringify(otra));
+  // un renglón de la terminal que apunta fuera de la carpeta de firmas sigue sin borrarse
+  fs.writeFileSync(sl.archivo(toy.casa), JSON.stringify([...crudas(toy), { id: 'fuera', key: 'k2', file: path.join(toy.raiz, 'otro.command'), kind: 'tema', title: 't', at: Date.now() }]));
+  assert.strictEqual(C.signatureDone('fuera', perfil).ok, false);
+});
