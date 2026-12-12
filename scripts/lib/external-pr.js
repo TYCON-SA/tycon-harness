@@ -483,6 +483,9 @@ function salidaAOtroProgramaEnElTexto(cmd) {
 function salidaAOtroProgramaCon(cmd) {
   let l;
   try { l = SP.leerComando(cmd, { cwd: null }); } catch (_) { return true; }   // lo que no se pudo leer no se dio por leído
+  // el tapón del `((` también sin los cuerpos de los heredocs, con la lectura en curso: un cuerpo entre el `|` y el `((`
+  // lo esconde en el texto crudo, y el lector lo saca (quinta mirada de Fable de T-990)
+  try { if (tuberiaACuenta(SP.sinHeredocs(cmd))) return true; } catch (_) { return true; }
   // un comando que no se pudo partir o que va más hondo de lo que el lector sigue: puede tener tuberías que no se vieron
   if (l.dudas.some((d) => /no se pudo partir|niveles de comandos/.test(d))) return true;
   // algo corre un texto o un programa que no se ve: puede ser la salida del `gh` (T-990)
