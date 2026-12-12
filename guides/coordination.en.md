@@ -840,7 +840,8 @@ and what it sees on each request.
 - **It does not queue or merge.** It keeps the existing requeue: once per head, a request that had already asked to go
   in (it dropped out of the queue or had auto-merge) and was left out after a push goes back into the queue if it is
   approved, clean and green. A request that never asked to go in is never queued: queuing it for the first time is the
-  coordinator's job.
+  coordinator's job. With quality findings open on main, or when they cannot be read, it does not requeue: the
+  coordinator's turn says why.
 - **What it fixes on its own.** A request that is behind its target and does not conflict gets the target brought in on
   the platform. If the request carries a control change record, it does not: it reports instead, because bringing main
   in requires signing again, and signing is the owner's. On a red, it reads why in the CI log. If the owner's record is
