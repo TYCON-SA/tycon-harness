@@ -31,11 +31,11 @@
         },
         {
           "camino": "reloj-vencido-en-su-terreno",
-          "dispara": "la revisión no contesta en su reloj propio"
+          "dispara": "la revisión no contesta en su reloj (el común de los frenos)"
         }
       ],
       "salidas_1_a_proposito": [],
-      "reloj_propio_ms": 60000,
+      "reloj_propio_ms": 50000,
       "timeout_del_instalador": null,
       "lanzador": "node-missing-launcher.sh",
       "plataformas": {
@@ -81,7 +81,7 @@
     },
     {
       "salidas_1_a_proposito": [],
-      "reloj_propio_ms": null,
+      "reloj_propio_ms": 50000,
       "timeout_del_instalador": null,
       "lanzador": null,
       "plataformas": {
@@ -474,7 +474,7 @@
     },
     {
       "salidas_1_a_proposito": [],
-      "reloj_propio_ms": null,
+      "reloj_propio_ms": 50000,
       "timeout_del_instalador": null,
       "lanzador": null,
       "plataformas": {
@@ -513,7 +513,7 @@
     },
     {
       "salidas_1_a_proposito": [],
-      "reloj_propio_ms": null,
+      "reloj_propio_ms": 50000,
       "timeout_del_instalador": null,
       "lanzador": null,
       "plataformas": {
@@ -524,7 +524,7 @@
       "limites": [
         "un error al leer la máquina (el turno, la designación, las ejecuciones) no frena: deja pasar y lo anota como no-medido en gates.log",
         "sin una de sus piezas deja pasar, y la red de arranque lo anota en hook-errors.log y se lo dice a la persona",
-        "sin tiempo máximo a propósito: un freno que se agota deja pasar, y se agotaría con la máquina cargada, que es lo que cuida",
+        "sin timeout del instalador a propósito: un freno que la herramienta corta deja pasar, y se agotaría con la máquina cargada, que es lo que cuida; corre con el reloj común de los frenos, que al vencer frena",
         "Codex no tiene estas herramientas (adapters/codex/hooks.json)"
       ],
       "owner": {},
@@ -1004,7 +1004,7 @@
     },
     {
       "salidas_1_a_proposito": [],
-      "reloj_propio_ms": null,
+      "reloj_propio_ms": 50000,
       "timeout_del_instalador": null,
       "lanzador": null,
       "plataformas": {
