@@ -599,9 +599,16 @@ async function main() {
   if (ri >= 0 && !(runners && runners.length)) { console.error('workflow-lite: --runners sin lista'); return 1; }
   const cwd = (argsValue && argsValue.repo) || process.cwd();
   const usoFile = oi >= 0 && argv[oi + 1] ? usoDe(argv[oi + 1]) : null;
-  // un pase sin sellos (el del camino corto, que no congela) lleva la huella del carril de la sesión al lanzarlo: con
-  // ella, la repetición de sus lentes sin medir se junta sólo sobre el mismo cambio (adversarial-verdict.js juntar)
-  const huellaDelCarril = argsValue && typeof argsValue === 'object' && !argsValue.sellos ? huellaDelCaminoCorto() : null;
+  // un pase sin sellos (el del camino corto, que no congela) lleva la huella del carril de la sesión al lanzarlo, y la
+  // deja anotada en el carril con su hora: `juntar` (adversarial-verdict.js) junta la repetición de sus lentes sin medir
+  // sólo sobre el cambio que anotó el arnés, no sobre la huella que trae el resultado. La anota sólo un pase de verdad:
+  // el guion del pase, en el modo del código, que escribe el resultado del pase o el de su repetición (los nombres del
+  // paso del pase). Otra corrida del guion, como la de una prueba, no escribe en el estado de la sesión
+  const verdict = require('./lib/adversarial-verdict.js');
+  const esElPase = path.basename(scriptPath) === 'adversarial-verify.workflow.js'
+    && !(argsValue && typeof argsValue === 'object' && argsValue.modo === 'plan')
+    && oi >= 0 && verdict.esResultadoDelPase(argv[oi + 1]);
+  const huellaDelCarril = argsValue && typeof argsValue === 'object' && !argsValue.sellos ? huellaDelCaminoCorto({ anotar: esElPase }) : null;
   const crudo = await runWorkflow(scriptPath, argsValue, { cwd, timeoutMs: 20 * 60 * 1000, agentsDir, runners, usoFile });
   if (huellaDelCarril && crudo && typeof crudo === 'object' && !Array.isArray(crudo) && Array.isArray(crudo.lentes)) crudo.huella_del_carril = huellaDelCarril;
   // Una lente limpia vale sólo con su prueba en disco, junto al resultado del pase (`step-05b-adversarial.json`, el
@@ -610,13 +617,17 @@ async function main() {
   // de este lanzamiento lo mira el cierre, que tiene su hora
   const destino = oi >= 0 && argv[oi + 1] ? path.resolve(argv[oi + 1]) : null;
   const comprobado = destino && path.basename(destino).toLowerCase() === 'step-05b-adversarial.json'
-    ? require('./lib/adversarial-verdict.js').comprobarLentes(crudo, { resultado: destino, repo: cwd })
+    ? verdict.comprobarLentes(crudo, { resultado: destino, repo: cwd })
     : { obj: crudo, cambiadas: [] };
   for (const c of comprobado.cambiadas) process.stderr.write(`wflite: ${c.lens} → sin-medir: ${c.motivo}\n`);
   const result = comprobado.obj;
-  const json = JSON.stringify(result, null, 1);
-  if (oi >= 0) { fs.writeFileSync(argv[oi + 1], json + '\n'); console.log(`wflite: resultado → ${argv[oi + 1]}`); }
-  else console.log(json);
+  // el resultado del pase queda anotado con la hora en que lo escribió el arnés: `juntar` se mide contra ella, no contra
+  // la fecha del archivo (verdict.escribirResultado)
+  if (oi >= 0) {
+    if (esElPase) verdict.escribirResultado(argv[oi + 1], result);
+    else fs.writeFileSync(argv[oi + 1], JSON.stringify(result, null, 1) + '\n');
+    console.log(`wflite: resultado → ${argv[oi + 1]}`);
+  } else console.log(JSON.stringify(result, null, 1));
   // Un pase no medido no sale 0: el archivo se escribió, pero nadie lo lee verde por el código de salida. En el modo
   // plan (`args.modo: 'plan'`) es el veredicto `sin-veredicto`: la revisión no dio aprobado.
   if (result && (result.medido === false || result.veredicto === 'sin-veredicto')) {
@@ -631,9 +642,10 @@ async function main() {
 
 /**
  * La huella del camino corto firmado de esta sesión (lib/adhoc-base.js huellaDelCarril), o null: sin camino corto, sin
- * firma o sin una huella completa no hay con qué atar el pase, y la repetición de sus lentes no se podrá juntar.
+ * firma o sin una huella completa no hay con qué atar el pase, y la repetición de sus lentes no se podrá juntar. Con
+ * `anotar`, la deja anotada en el carril como el lanzamiento del pase (story-gate-io.js anotarPaseLanzado).
  */
-function huellaDelCaminoCorto() {
+function huellaDelCaminoCorto({ anotar = false } = {}) {
   try {
     const io = require('./lib/story-gate-io.js');
     const { stateDir } = require('./lib/state-dir.js');
@@ -642,9 +654,13 @@ function huellaDelCaminoCorto() {
     const sid = sessionIdFileKey();
     const a = io.adhocFirmado(casa, sid, io.readAdhoc(casa, sid));
     if (!a) return null;
+    // con una corrida abierta manda la corrida (como en `freeze-adversarial --adhoc`): su pase no se anota en el carril
+    if (anotar && io.readMarker(casa, sid)) anotar = false;
     const ab = require('./lib/adhoc-base.js');
     const h = ab.huellaDelCarril(a);
-    return ab.huellaCompleta(h) ? h : null;
+    if (!ab.huellaCompleta(h)) return null;
+    if (anotar) io.anotarPaseLanzado(casa, sid, h);
+    return h;
   } catch (_) { return null; }
 }
 

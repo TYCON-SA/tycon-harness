@@ -1131,11 +1131,14 @@ function rethinkGate(args, { vueltaChica = false, sinCodigo = false, baseIter = 
 
 /**
  * Anota la vuelta que `rethinkGate(…, { anotarDespues: true })` dejó pendiente: null si quedó anotada o no había nada que
- * anotar, o el mensaje de por qué no se pudo (y entonces la vuelta no se lanza).
+ * anotar, o el mensaje de por qué no se pudo (y entonces la vuelta no se lanza). Con `sinRevisores` (el set salió vacío:
+ * la vuelta sin código, que se cierra sola) no la anota: una vuelta es la que lanza revisores, y una que no lanza ninguno
+ * no gasta la vuelta del tope (T-775).
  */
-function anotarVueltaServida() {
+function anotarVueltaServida({ sinRevisores = false } = {}) {
   const f = estadoPipeline.vueltaPorAnotar;
   estadoPipeline.vueltaPorAnotar = null;
+  if (sinRevisores) return null;
   return typeof f === 'function' ? f() : null;
 }
 
