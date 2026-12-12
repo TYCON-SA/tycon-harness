@@ -141,7 +141,7 @@ test('T4 BothGates_Normal_DecideAsAlways @story-8.308 — sin trabarse, cada fre
 
 // ── el freno de un pedido por repo reparte su reloj entre las consultas ──
 const ONE_PER_REPO = path.join(ROOT, 'scripts', 'hooks', 'pr-one-per-repo-guard.js');
-const RELOJ_S = '10';
+const RELOJ_S = '15';
 const SIN_RELOJ = /no alcanzó a decidir/;
 
 /** Un `az` con `pedidos` abiertos al instante y la política de cada uno después de `demora` segundos; `lista` es la de la lista. */
@@ -175,6 +175,7 @@ test('T5 OnePerRepo_ManyOpenPrsSlowPlatform_PassesNamingTheUnseen @T-808 — con
   assert.doesNotMatch(r.err, SIN_RELOJ);
   assert.match(r.err, /no alcancé a mirar .*312.*NO verifiqué/, r.err);
   assert.ok(!/no alcancé a mirar .*301/.test(r.err), 'el primero sí lo miró');
+  assert.doesNotMatch(r.err, /no pude ver el estado/, 'el que se cortó por el tiempo se cuenta con los que no alcanzó a mirar');
 });
 
 // 🔴 Falla con: al acabarse el tiempo, soltar también lo que ya encontró construyendo
