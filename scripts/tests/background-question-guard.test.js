@@ -1012,3 +1012,28 @@ test('T42 Formas_TrapYSshArmados_LectorComun @U1c', () => {
     String.raw`echo trap rm $T/*`,
   ]) assert.strictEqual(forma(c), null, c);
 });
+
+// U1c, quinta revisión de Fable: el `-c` detrás de opciones con valor o largas, el shell de un `<<<` detrás de `sudo`,
+// `timeout` o `then`, las opciones de ssh después del host o juntas, y el `bash -c` de adentro del texto de un trap o
+// un ssh. Una variable con `${T:?}` o `${a[@]}` no es un comodín.
+test('T43 Formas_QuintaRevision_LectorComun @U1c', () => {
+  const tmpdir = TMP;
+  const forma = (c) => (B.formaQuePidePermiso(c, { tmpdir }) || {}).forma || null;
+  for (const [c, f] of [
+    [String.raw`bash -euo pipefail -c "cd $D && rm -rf $S/*"`, 'variable-con-comodin'],
+    [String.raw`bash --norc -c "cd $D && rm -rf build"`, 'bash-c-armado'],
+    [String.raw`sudo bash <<< "cd x; rm -rf $S/*"`, 'variable-con-comodin'],
+    [String.raw`timeout 5 bash <<< "cd x; rm -rf $S/*"`, 'variable-con-comodin'],
+    [String.raw`if true; then bash <<< "rm -rf $S/*"; fi`, 'variable-con-comodin'],
+    [String.raw`ssh h -t "rm -rf $S/*"`, 'variable-con-comodin'],
+    [String.raw`ssh -tp 2222 h "rm -rf $S/*"`, 'variable-con-comodin'],
+    [String.raw`trap 'bash -c "rm -rf $S/*"' EXIT`, 'variable-con-comodin'],
+    [String.raw`ssh h 'sudo bash -c "rm -rf $S/*"'`, 'variable-con-comodin'],
+  ]) assert.strictEqual(forma(c), f, c);
+  for (const c of [
+    "trap 'rm -rf ${T:?}' EXIT",
+    "trap 'rm -f ${files[@]}' EXIT",
+    String.raw`grep sh <<< "cd x; rm -rf $S/*"`,
+    String.raw`ssh h bash <<< "cd x; rm -rf $S/*"`,
+  ]) assert.strictEqual(forma(c), null, c);
+});

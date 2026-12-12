@@ -60,8 +60,8 @@ const TEXTO_QUE_CORRE = new Set(['watch', 'eval', 'su']);
 // vaya o no el `rm` primero. La limpieza común, `trap 'rm -rf "$T"' EXIT`, pasa aunque `T` salga de un `$(mktemp -d)`,
 // y un comodín escrito tal cual también: negar la limpieza común trabaría a cada sesión que la usa
 const TEXTO_DE_DESPUES = new Set(['trap', 'ssh']);
-// las opciones de ssh que llevan un valor aparte (`-p 2222`, `-i k.pem`)
-const SSH_CON_VALOR = /^-[BbcDEeFIiJLlmOoPpQRSWw]$/;
+// las opciones de ssh que llevan un valor aparte (`-p 2222`, `-i k.pem`), también al final de varias juntas (`-tp 2222`)
+const SSH_CON_VALOR = /^-[A-Za-z]*[BbcDEeFIiJLlmOoPpQRSWw]$/;
 
 /** El texto que un `trap` o un `ssh` corre después o en otra máquina, como queda escrito, o null. */
 function textoDeDespues(w) {
@@ -70,8 +70,12 @@ function textoDeDespues(w) {
     while (i < w.length && w[i] !== null && /^-/.test(w[i])) { if (w[i++] === '--') break; }
     return typeof w[i] === 'string' && !/^-/.test(w[i]) ? [w[i]] : null;
   }
-  while (i < w.length && w[i] !== null && /^-/.test(w[i])) i += SSH_CON_VALOR.test(w[i]) ? 2 : 1;
-  const texto = w.slice(i + 1);
+  // ssh acepta opciones antes y después del host
+  const opciones = () => { while (i < w.length && w[i] !== null && /^-/.test(w[i])) i += SSH_CON_VALOR.test(w[i]) ? 2 : 1; };
+  opciones();
+  i++;
+  opciones();
+  const texto = w.slice(i);
   return texto.length && texto.every((x) => typeof x === 'string') ? texto : null;
 }
 
@@ -83,7 +87,15 @@ const nombreEscrito = (w) => (w === null ? null : String(w).replace(/\\(.)/g, '$
  * -1 si no lo lleva.
  */
 function indiceDelC(w) {
-  for (let i = 1; i < w.length && w[i] !== null && /^-[a-zA-Z]+$/.test(w[i]); i++) if (/c/.test(w[i])) return i;
+  for (let i = 1; i < w.length && typeof w[i] === 'string'; i++) {
+    const x = w[i];
+    // las largas (`--norc`, `--login`), y las dos que llevan un archivo aparte
+    if (/^--[a-z-]+$/.test(x)) { if (x === '--rcfile' || x === '--init-file') i++; continue; }
+    if (!/^[-+][a-zA-Z]+$/.test(x)) return -1;
+    if (x[0] === '-' && x.includes('c')) return i;
+    // `-o pipefail`, `-euo pipefail`, `-O extglob`: el nombre va aparte
+    if (/[oO]$/.test(x)) i++;
+  }
   return -1;
 }
 
@@ -123,7 +135,9 @@ function formaDeLosRm(rms, usaDeSustitucion, { tmpdir, home }, soloArmadas = fal
       if (vivo.includes('$(') || vivo.includes('`') || usaDeSustitucion(vivo)) return { forma: 'sustitucion', que: FORMAS.sustitucion };
       const ruta = sinComillas(crudo);
       // un comodín sólo vale fuera de comillas
-      const comodin = COMODIN.test(crudo.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, ''));
+      // en el texto de un trap o un ssh, el `?` de `${T:?}` y el `[` de `${a[@]}` son de la variable, no comodines
+      const sinLlaves = soloArmadas ? crudo.replace(/\$\{[^}]*\}/g, '$V') : crudo;
+      const comodin = COMODIN.test(sinLlaves.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, ''));
       if (vivo.includes('$') && comodin) return { forma: 'variable-con-comodin', que: FORMAS['variable-con-comodin'] };
       if (!soloArmadas && !vivo.includes('$') && comodin && path.isAbsolute(ruta.replace(/^~(?=\/|$)/, home))) {
         if (!dentroDe(path.resolve(ruta.replace(/^~(?=\/|$)/, home)), temporales(tmpdir))) return { forma: 'comodin-fuera-de-temporal', que: FORMAS['comodin-fuera-de-temporal'] };
@@ -172,8 +186,10 @@ function formaQuePidePermiso(cmd, { tmpdir = os.tmpdir(), home = os.homedir() } 
       }
       if (adentro && adentro.length) lecturas.push(sp.leerComando(adentro.join(' '), { cwd: null, home }));
     }
-    // el texto entre comillas dobles que un shell recibe por `<<<` (`bash <<< "cd x; rm -rf $S/*"`), lo mismo
-    for (const m of texto.matchAll(/(?:^|[;&|(\n])\s*(?:\S*\/)?(?:bash|sh|zsh|dash)(?:\s+-[A-Za-z]+)*\s*<<<\s*"((?:[^"\\]|\\.)*)"/g)) {
+    // el texto entre comillas dobles que un shell recibe por `<<<` (`bash <<< "cd x; rm -rf $S/*"`), lo mismo, si el
+    // lector ve un shell que corre acá (en `grep sh <<< "…"` o `ssh h bash <<< "…"` no lo ve)
+    const hayShell = lectura.comandos.some((c) => SHELLS_C.has(c.programa) && VIAS_DEL_SHELL.has(c.via));
+    if (hayShell) for (const m of texto.matchAll(/(?:^|[\s;&|(/])(?:bash|sh|zsh|dash)(?:\s+-[A-Za-z]+)*\s*<<<\s*"((?:[^"\\]|\\.)*)"/g)) {
       lecturas.push(sp.leerComando(m[1], { cwd: null, home }));
     }
     for (const l of lecturas) {
@@ -189,9 +205,17 @@ function formaQuePidePermiso(cmd, { tmpdir = os.tmpdir(), home = os.homedir() } 
         const w = crudasDe(c);
         const adentro = w && textoDeDespues(w);
         if (!adentro || !/\brm\b/.test(adentro.join(' '))) continue;
-        const dentro = sp.leerComando(adentro.map(fuera).join(' '), { cwd: null, home });
-        const f = formaDeLosRm(dentro.comandos.filter((x) => x.programa === 'rm'), () => false, { tmpdir, home }, true);
-        if (f) return f;
+        const dentro = [sp.leerComando(adentro.map(fuera).join(' '), { cwd: null, home })];
+        // el `bash -c "…"` de adentro, con el texto entre comillas dobles que el lector no lee
+        for (const d of dentro[0].comandos) {
+          const wd = SHELLS_C.has(d.programa) && crudasDe(d);
+          const k = wd ? indiceDelC(wd) : -1;
+          if (k > 0 && typeof wd[k + 1] === 'string' && /^"[\s\S]*"$/.test(wd[k + 1])) dentro.push(sp.leerComando(tal(wd[k + 1]), { cwd: null, home }));
+        }
+        for (const d of dentro) {
+          const f = formaDeLosRm(d.comandos.filter((x) => x.programa === 'rm'), () => false, { tmpdir, home }, true);
+          if (f) return f;
+        }
       }
     }
     if (!hayRm) return null;
