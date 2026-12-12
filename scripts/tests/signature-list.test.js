@@ -830,7 +830,7 @@ test('OwnerNext_SoloClickDeOtraSesion_SinCuadroYConLaViaQueAnda — @story-8.207
   // y si el perfil se la delega a la coordinadora, tampoco lleva cuadro: la firma ella con --for-session
   const suya = sl.siguiente(opts(toy, { sesion: 'ses-coord', after: sinCuadro.id, validar: () => ({ ok: false }), delegacion: (o) => ({ ok: o.sesion === 'ses-coord' && o.destino === 'ses-a', maquina: 'm' }) }));
   assert.deepStrictEqual([suya.tipo, suya.delegada, suya.destino], ['via', true, 'ses-a'], JSON.stringify(suya));
-  assert.match(suya.texto, /el perfil te la delega.*--for-session ses-a/);
+  assert.match(suya.texto, /te la delega el perfil.*--for-session ses-a/);
   const despues = sl.siguiente(opts(toy, { sesion: 'ses-coord', after: r.id, validar: () => ({ ok: false }) }));
   assert.strictEqual(despues.tipo, 'nada', JSON.stringify(despues));
   // el renglón sigue abierto para la sesión destino, que lo ve en su propia pestaña

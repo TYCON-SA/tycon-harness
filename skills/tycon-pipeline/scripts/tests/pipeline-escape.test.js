@@ -597,8 +597,8 @@ test('Guion_ForSession_SalidaDeOtraSesion_PorDelegacionYSinFirma', (t) => {
   };
   const delegacion = (perfil) => (o) => DS.delegaSinVentana({ ...o, perfil: () => perfil, huella: () => ({ huella: HUELLA }) });
   const DELEGA = { ...PERFIL, delegated_signing: ['lost-run'] };
-  // la ejecución perdida de ses-a, cerrada o rearmada desde la designada: con lost-run delegado en el perfil (una
-  // excepción de trámite), el freno deja pasar y el guion firma por delegación
+  // la ejecución perdida de ses-a, cerrada o rearmada desde la designada: lost-run la firma la coordinadora por
+  // delegación (con el perfil que la nombra y, desde T-949, también sin nombrarla); owner_only la devuelve al dueño
   for (const args of [['clear-session', DESTINO, '--lost', '--for-session', DESTINO], ['restore', DESTINO, '--for-session', DESTINO]]) {
     const lab = laboratorioOtraSesion(t);
     designar(lab);
@@ -610,12 +610,17 @@ test('Guion_ForSession_SalidaDeOtraSesion_PorDelegacionYSinFirma', (t) => {
     const firmadas = lab.gates().filter((g) => g.name === 'lost-run-signed');
     assert.deepStrictEqual(firmadas.map((g) => g.via), ['delegacion'], args[0]);
     assert.strictEqual(lab.vigentes().length, 0, `${args[0]}: el pedido se gasta`);
-    // sin lost-run en el perfil, la misma salida pide la ventana del dueño
+    // sin nombrarla en el perfil, la delega igual (T-949)
+    const sinNombrar = laboratorioOtraSesion(t);
+    designar(sinNombrar);
+    abrir(sinNombrar);
+    assert.strictEqual(sinNombrar.pedir(sinNombrar.comando(args), { delegacion: delegacion(PERFIL) }).decision, 'allow', `${args[0]} sin nombrarla`);
+    // con lost-run en owner_only, la misma salida pide la ventana del dueño
     const otro = laboratorioOtraSesion(t);
     designar(otro);
     abrir(otro);
-    const q = otro.pedir(otro.comando(args), { delegacion: delegacion(PERFIL) });
-    assert.strictEqual(q.decision, 'ask', `${args[0]} sin delegar`);
+    const q = otro.pedir(otro.comando(args), { delegacion: delegacion({ ...PERFIL, owner_only: ['lost-run'] }) });
+    assert.strictEqual(q.decision, 'ask', `${args[0]} sólo del dueño`);
     assert.match(q.texto, new RegExp(`sesión ${DESTINO}`));
   }
   // la ejecución vieja que no está perdida (el marcador está): la designada la cierra sin firma, y el cierre lo dice

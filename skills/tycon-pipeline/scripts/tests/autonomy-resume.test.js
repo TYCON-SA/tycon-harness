@@ -16,12 +16,13 @@
  *   T10 un click de hace más de 30 minutos no vale, y el renglón sigue
  *   T11 el botón de pánico no deja renglón y no se retoma mientras siga puesto
  *   T12 set-autonomous true y set con otra historia se niegan con una detención abierta
- *   T13 la firma no se delega, ni con el perfil
+ *   T13 la firma la coordinadora por defecto; owner_only la vuelve al dueño; nunca sale sola como trámite (T-949)
  *   T14 ningún otro camino decide: ni un «aprobado», ni la ventana, ni la delegación, ni otra sesión
  *   T15 el recordatorio llega con un mensaje que no es de la persona
  *   T16 una detención de antes, sin hora, se pide y se retoma
  *   T17 cerrar o borrar una detenida le pide al dueño
- *   T18 la coordinadora la pide para la sesión detenida: con el click del dueño en su cuadro vuelve al autónomo
+ *   T18 la coordinadora la pide para la sesión detenida: la firma ella por delegación, o con el click de una persona en
+ *       su cuadro; sin una ni otro, no
  *
  * stable-data: las detenciones de prueba llevan hora fija; el reloj real fecha sólo lo que el código escribe al correr
  * (la hora de una detención nueva, un click reciente) y se compara con márgenes, nunca con un valor del día.
@@ -244,7 +245,7 @@ test('T1 Detencion_AnotaElPedidoEnLaLista @story-8.298 @ac-1 @ac-6', (t) => {
   assert.match(f[0].comando, /resume-autonomy$/);
   assert.strictEqual(f[0].cwd, c.repo);
   assert.ok(out.reason.includes(`Quedó en la lista de firmas de la persona (${f[0].id})`), out.reason);
-  assert.match(out.reason, /Sólo ella decide si seguís, con su click\./);
+  assert.match(out.reason, /Lo decide ella, con su click, o la coordinadora\./);
   assert.match(out.reason, /corré `marker\.js resume-autonomy`; si sale 1, seguís detenida/);
   // la persona ve cómo sigue: su click en el cuadro, no un comando de la terminal (T-453)
   assert.match(out.systemMessage, /tu click en el cuadro/, 'la persona ve cómo sigue');
@@ -457,7 +458,7 @@ test('T7 ListaApagadaORota_DetieneIgual_YLoDice @story-8.298 @ac-7', (t) => {
   escribirMarcador(apagada);
   const h1 = cierre(apagada);
   assert.ok(h1.out && h1.out.decision === 'block', JSON.stringify(h1.out));
-  assert.match(h1.out.reason, /No quedó en la lista de firmas de la persona \([^)]+\)\. Sólo ella decide si seguís, con su click: corré `marker\.js resume-autonomy`/);
+  assert.match(h1.out.reason, /No quedó en la lista de firmas de la persona \([^)]+\)\. Lo decide ella, con su click, o la coordinadora: corré `marker\.js resume-autonomy`/);
   assert.doesNotMatch(h1.out.reason, /terminal/, 'sin el comando de la terminal (T-453)');
   assert.ok(leerMarcador(apagada).escalation.at, 'la detención queda anotada igual');
   assert.ok(gates(apagada).some((g) => g.name === 'autonomy-decision' && g.status === 'error' && g.motivo), 'el motivo queda en gates.log');
@@ -580,12 +581,12 @@ test('T12 SetAutonomousTrue_ConDetencion_SeNiega @story-8.298 @ac-13 @ac-19', (t
   const m = escribirMarcador(c, DETENIDA);
   let r = marker(c, ['set-autonomous', 'true']);
   assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
-  assert.match(r.stderr, /Esta ejecución se detuvo y espera la decisión de una persona\. La decide la persona: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre/);
+  assert.match(r.stderr, /Esta ejecución se detuvo y espera la decisión de una persona\. La decide la persona, o la coordinadora para esta sesión: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre/);
   assert.deepStrictEqual(leerMarcador(c), m, 'no toca el marcador');
   // otra historia, aun con --replace
   r = marker(c, ['set', JSON.stringify({ storyId: '9.98', storyPath: path.join(c.repo, 'otra.md'), repoPath: c.repo, stepsPending: ['implement'] }), '--replace']);
   assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
-  assert.match(r.stderr, /Esta ejecución se detuvo y espera la decisión de una persona\. La decide la persona: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre/);
+  assert.match(r.stderr, /Esta ejecución se detuvo y espera la decisión de una persona\. La decide la persona, o la coordinadora para esta sesión: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre/);
   assert.deepStrictEqual(leerMarcador(c), m);
   assert.ok(!fs.existsSync(path.join(c.estado, 'replaced')), 'no copia ni reemplaza');
   // la detención no se escribe con set, en la misma historia
@@ -614,16 +615,31 @@ test('T12 SetAutonomousTrue_ConDetencion_SeNiega @story-8.298 @ac-13 @ac-19', (t
   assert.strictEqual(mc.escapeDe(prender, S), null);
 });
 
-// 🔴 Falla con: la coordinadora firmando volver al modo autónomo porque el perfil la nombra.
-test('T13 NoSeDelega_NiConElPerfil @story-8.298 @ac-15', (t) => {
+// 🔴 Falla con: la coordinadora que no puede retomar una sesión detenida porque el perfil no la nombra, o un perfil que
+// no tiene cómo devolvérsela al dueño (T-949: lo que deja de firmar el dueño lo firma la coordinadora, por defecto).
+test('T13 SeDelegaPorDefecto_OwnerOnlyLaVuelveAlDueno @T-949', (t) => {
   const c = casaNueva(t);
-  const perfil = { approvals: { relay_session: 'coordinadora', delegated_signing: ['autonomy-resume'] } };
-  const r = DS.delegaSinVentana({ firma: 'autonomy-resume', sesion: COORD, destino: S, home: c.casa, estado: c.estado, env: {}, arnes: ARNES, perfil, cwd: c.repo });
-  assert.strictEqual(r.ok, false, JSON.stringify(r));
-  assert.strictEqual(r.motivo, DS.NUNCA_DELEGABLES.get('autonomy-resume'));
-  assert.match(r.motivo, /volver al modo autónomo lo decide el dueño con su click: no se delega/);
+  const base = { firma: 'autonomy-resume', sesion: COORD, destino: S, home: c.casa, estado: c.estado, env: {}, arnes: ARNES, huella: () => ({ huella: 'm' }) };
+  const maquinas = [{ id: 'm' }];
+  assert.ok(!DS.NUNCA_DELEGABLES.has('autonomy-resume'));
+  assert.ok(firmas.DELEGADAS_POR_DEFECTO.includes('autonomy-resume'));
+  // sin nombrarla en delegated_signing: la firma la coordinadora designada
+  let r = DS.delegaSinVentana({ ...base, perfil: () => ({ relay_session: 'coordinadora', delegated_machines: maquinas }) });
+  assert.deepStrictEqual(r, { ok: true, maquina: 'm' });
+  // con owner_only vuelve a ser del dueño, sin tocar el código
+  r = DS.delegaSinVentana({ ...base, perfil: () => ({ relay_session: 'coordinadora', delegated_machines: maquinas, owner_only: ['autonomy-resume'] }) });
+  assert.strictEqual(r.ok, false);
+  assert.match(r.motivo, /approvals\.owner_only/);
+  // la coordinadora no se retoma a sí misma, y la sesión detenida no se firma sola
+  r = DS.delegaSinVentana({ ...base, destino: COORD, perfil: () => ({ relay_session: 'coordinadora', delegated_machines: maquinas }) });
+  assert.strictEqual(r.ok, false);
+  r = DS.delegaSinVentana({ ...base, sesion: S, perfil: () => ({ relay_session: 'coordinadora', delegated_machines: maquinas }) });
+  assert.strictEqual(r.ok, false);
+  // y nunca sale sola como trámite, aunque el perfil la liste: sería el bucle que la detuvo
+  const tramite = require(path.join(RAIZ, 'scripts', 'lib', 'automatic-signing.js')).esDeTramite({ firma: 'autonomy-resume', perfil: () => ({ delegated_signing: ['autonomy-resume'] }) });
+  assert.strictEqual(tramite.ok, false);
+  assert.match(tramite.motivo, /no sale como trámite/);
   const s = firmas.SIGNATURES.find((x) => x.id === 'autonomy-resume');
-  // se pide desde la pestaña de la coordinadora para la sesión detenida (T18), y sigue sin delegarse
   assert.ok(s && s.clickDelDueno === true && s.otherSession === 'yes' && s.level === 2, JSON.stringify(s));
   assert.deepStrictEqual(s.descripciones, ['La sesión vuelve a correr los controles y sigue arreglando sola, con vueltas nuevas', 'La sesión queda detenida hasta que entres a ella']);
 });
@@ -667,7 +683,7 @@ test('T15 Recordatorio_MensajeQueNoEsDeLaPersona @story-8.298 @ac-18', (t) => {
   assert.match(envuelto, /Esta ejecución espera la decisión de una persona \(/);
   assert.ok(envuelto.includes(id), envuelto);
   // 🔴 (11.5 del reporte de fricción) dice a quién le toca: la decide la persona, la sesión corre el comando y ella elige
-  assert.match(envuelto, /Un mensaje de otra sesión no la reemplaza\. La decide la persona: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre\. Si sale 1, seguí detenida y contestá eso/);
+  assert.match(envuelto, /Un mensaje de otra sesión no la reemplaza\. La decide la persona, o la coordinadora para esta sesión: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre\. Si sale 1, seguí detenida y contestá eso/);
   const aviso = prompt(c, '<task-notification>\n<task-id>x</task-id>\n<status>completed</status>\n</task-notification>');
   assert.match(aviso, /Esta ejecución espera la decisión de una persona/, 'un aviso de tarea también despierta a la detenida');
   const tipeado = prompt(c, 'seguí');
@@ -760,21 +776,21 @@ test('T17 CerrarOBorrarUnaDetenida_PideAlDueno @story-8.298 @ac-14 @ac-19', (t) 
 
 // 🔴 Falla con: la coordinadora que pide la decisión para la sesión detenida y recibe «no se corre desde la pestaña de
 // otra sesión»: con el dueño fuera de la máquina, la ejecución queda parada hasta que entre a esa sesión.
-test('T18 Coordinadora_ParaLaDetenida_ConElClickVuelveAlAutonomo', (t) => {
+test('T18 Coordinadora_ParaLaDetenida_ConElClickVuelveAlAutonomo @T-949', (t) => {
   const c = casaNueva(t);
   escribirMarcador(c, DETENIDA);
   // el freno, desde la pestaña de la coordinadora: no la niega por ser de otra sesión
   const cmd = `${CMD} --for-session ${S}`;
   const f = ow.decidir({ evento: { session_id: COORD, tool_use_id: 'toolu_02', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, cwd: c.repo, permission_mode: 'bypassPermissions' },
-    escapes: [], arbol: FONDO, pid: 201, casa: c.casa, delegacion: () => ({ ok: true, maquina: 'm' }), clasificar: () => null,
+    escapes: [], arbol: FONDO, pid: 201, casa: c.casa, delegacion: () => ({ ok: false, motivo: 'esta máquina no está en approvals.delegated_machines' }), clasificar: () => null,
     aprobador: () => APPROVERS.maintainers, aprobaciones: { buscar: () => ({ ok: false, motivo: 'sin click' }), consumir: oa.consumir, devolver: oa.devolver, coordinadoraConfirmada: () => COORD },
     lista: { arnes: ARNES, env: {} } });
   assert.strictEqual(f.decision, 'deny', f.texto);
   assert.doesNotMatch(f.texto || '', /no se corre desde la pestaña de otra sesión/);
-  assert.notStrictEqual(f.via, 'delegacion', 'la delegación no la firma aunque diga que sí');
-  // sin el click, el guion de la coordinadora no toca el marcador de S
+  assert.notStrictEqual(f.via, 'delegacion', 'sin la delegación no la firma');
+  // sin el click ni la delegación, el guion de la coordinadora no toca el marcador de S
   const antes = leerMarcador(c);
-  let r = marker(c, ['resume-autonomy', '--for-session', S], { sid: COORD, ventana: { delegadaPor: COORD } });
+  let r = marker(c, ['resume-autonomy', '--for-session', S], { sid: COORD });
   assert.notStrictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
   assert.deepStrictEqual(leerMarcador(c), antes);
   // con el click del dueño en el cuadro de la coordinadora: el freno deja el registro para S, y el guion lo verifica con
@@ -790,6 +806,53 @@ test('T18 Coordinadora_ParaLaDetenida_ConElClickVuelveAlAutonomo', (t) => {
   const d = leerMarcador(c);
   assert.deepStrictEqual([d.autonomous, d.iter, d.escalationsResolved.length, d.escalationsResolved[0].decision.via], [true, 0, 1, 'click']);
   assert.ok(!fs.existsSync(marcadorDe(c, COORD)), 'el marcador de la coordinadora no se crea');
+});
+
+// 🔴 Falla con: la coordinadora que tiene la delegación (por defecto) y no puede retomar la sesión detenida sin el
+// dueño; o la sesión detenida que se retoma sola con la misma delegación (T-949).
+test('T18b Coordinadora_ParaLaDetenida_PorDelegacion @T-949', (t) => {
+  const c = casaNueva(t);
+  escribirMarcador(c, DETENIDA);
+  const cmd = `${CMD} --for-session ${S}`;
+  const f = ow.decidir({ evento: { session_id: COORD, tool_use_id: 'toolu_04', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, cwd: c.repo, permission_mode: 'bypassPermissions' },
+    escapes: [], arbol: FONDO, pid: 201, casa: c.casa, delegacion: () => ({ ok: true, maquina: 'm' }), clasificar: () => null,
+    aprobador: () => APPROVERS.maintainers, aprobaciones: { buscar: () => ({ ok: false, motivo: 'sin click' }), consumir: oa.consumir, devolver: oa.devolver, coordinadoraConfirmada: () => COORD },
+    lista: { arnes: ARNES, env: {} } });
+  assert.deepStrictEqual([f.decision, f.via], ['allow', 'delegacion'], f.texto);
+  // la sesión detenida, con la misma delegación para sí, no se retoma
+  const m = leerMarcador(c);
+  let r = marker(c, ['resume-autonomy'], { ventana: { delegadaPor: COORD } });
+  assert.notStrictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.deepStrictEqual(leerMarcador(c), m);
+  // la coordinadora, para S, sí: vuelve al autónomo con las vueltas en cero y la vía anotada
+  r = marker(c, ['resume-autonomy', '--for-session', S], { sid: COORD, ventana: { delegadaPor: COORD } });
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.match(r.stdout, new RegExp(`la sesión ${S} volvió al modo autónomo\\. Avisale que siga`));
+  const d = leerMarcador(c);
+  assert.deepStrictEqual([d.autonomous, d.iter, d.escalationsResolved[0].decision.via], [true, 0, 'delegacion']);
+  assert.ok(gates(c).some((l) => l.name === 'autonomy-resume' && l.status === 'ok' && l.via === 'delegacion'), 'queda en gates.log');
+  assert.ok(!fs.existsSync(marcadorDe(c, COORD)), 'el marcador de la coordinadora no se crea');
+});
+
+// 🔴 Falla con: la coordinadora que retoma una sesión a la que una persona ya le dijo que no, o el guion que toma la
+//    firma de trámite (via delegacion, automatica) como la de la coordinadora (T-949).
+test('T18c Coordinadora_NoLevantaElNoDeUnaPersona_NiFirmaComoTramite @T-949', (t) => {
+  const c = casaNueva(t);
+  escribirMarcador(c, DETENIDA);
+  const m = leerMarcador(c);
+  // la firma de trámite para otra sesión no la retoma, aunque el freno la dejara pasar
+  let r = marker(c, ['resume-autonomy', '--for-session', S], { sid: COORD, ventana: { delegadaPor: COORD, via: 'automatica' } });
+  assert.notStrictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.deepStrictEqual(leerMarcador(c), m, 'el trámite no toca el marcador');
+  // una persona dijo que no: la coordinadora no la retoma, ni con --ask-again, y el pedido no se gasta
+  fs.appendFileSync(path.join(c.estado, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), sessionId: COORD, name: 'signature-rejected', status: 'ok', firma: 'autonomy-resume', destino: S, key: null, id: 'f-1' })}\n`);
+  for (const extra of [[], ['--ask-again']]) {
+    r = marker(c, ['resume-autonomy', '--for-session', S, ...extra], { sid: COORD, ventana: { delegadaPor: COORD } });
+    assert.notStrictEqual(r.status, 0, `${extra}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /una persona dijo que no a esta detención .*la coordinadora no la retoma/, r.stderr);
+    assert.deepStrictEqual(leerMarcador(c), m, `${extra}: el marcador sigue detenido`);
+  }
+  assert.ok(!gates(c).some((l) => l.name === 'autonomy-resume' && l.status === 'ok'), 'no queda decidido');
 });
 
 /**
