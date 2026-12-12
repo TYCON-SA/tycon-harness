@@ -194,8 +194,20 @@ function cmdPlanReview(argv) {
   const resultado = val('--result');
   const sinHerramienta = val('--no-tool');
   if (resultado === null && sinHerramienta === null) {
-    const p = pr.preparar({ lanza: PROPIA, destino, estado: STATE_DIR });
+    // el plan cambió después de una revisión aprobada: primero el juez del cambio (un modelo, con el corredor de la
+    // organización); si dice que sólo responde a lo que pidió la revisión, no hay pase que correr
+    const p = pr.preparar({ lanza: PROPIA, destino, estado: STATE_DIR, juez: pr.juezPorElCorredor });
     if (p.codigo) { console.error(`🔒 marker.js plan-review: ${p.motivo}. No se escribió nada.`); process.exit(p.codigo); }
+    if (p.sinPase) {
+      const c = p.constancia;
+      const j = c.cambio.juez;
+      process.stdout.write(`${JSON.stringify({ sinPase: true, veredicto: c.veredicto, destino, storyId: c.storyId,
+        cambio: { sumadas: c.cambio.sumadas.length, quitadas: c.cambio.quitadas.length, juez: j } }, null, 2)}\n`);
+      console.error(`✅ el plan cambió después de la revisión y un modelo (${j.modelo || '?'}${j.corredor ? `, con ${j.corredor}` : ''}) juzgó que sólo responde a lo que pidió: ${j.motivo}. `
+        + `La revisión (${c.veredicto}) vale para el plan de ahora; el cuadro de la firma muestra lo que cambió. No hay pase que correr.`);
+      process.exit(0);
+    }
+    if (p.juez) console.error(`ℹ️  ${p.juez}.`);
     const comando = pr.comandoLite(p.argsFile, pr.rutaResultado(STATE_DIR, PROPIA, destino));
     process.stdout.write(`${JSON.stringify({ scriptPath: path.join(SCRIPTS_DIR, 'adversarial-verify.workflow.js'), args: p.args, argsFile: p.argsFile, delicate: p.delicate,
       informativa: p.informativa, comando, lite: comando, despues: `marker.js plan-review${conSesion} --result <resultado.json> --model ${p.args.model}` }, null, 2)}\n`);

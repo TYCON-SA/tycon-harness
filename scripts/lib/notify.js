@@ -58,6 +58,7 @@
  * motivo, nota }`; `avisar({ canales, texto, editarId, lado, mail })` → `{ resultados, entregado }`; `canalesDeLaSesion`,
  * `canalesDeLaNoche`, `ensayo(...)`, `canalDe(archivo)`, `limpiar(texto)`.
  */
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

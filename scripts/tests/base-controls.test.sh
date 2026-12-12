@@ -1442,11 +1442,28 @@ is "T26 approve sin --base: control-change" "control-change" "$(clase "${ENTRIES
 bash "${SCRIPT}" approve --root "${R}" --base main --out "${CARPETA}" --entries "${ENTRIES}" --relayed-by coordinadora --quote "dale" > "${T}/t26r.out" 2>&1; RC=$?
 is "T26 approve --relayed-by --quote: sale 1" "1" "${RC}"
 has "T26 …con el motivo" "${T}/t26r.out" "aprobar un control por delegación ya no vale: no se firmó nada"
+# 🔴 Falla con (T-949): la refirma comprobada que pide firma o escribe una constancia; o un approve que no es la refirma
+# (o sin el clasificador al lado) que pasa sin firma
+ls "${R}/${CARPETA}" > "${T}/t26-antes.ls"
+CLAUDE_CODE_SESSION_ID=t26 bash "${SCRIPT}" approve --root "${R}" --base main --out "${CARPETA}" --entries "${ENTRIES}" < /dev/null > "${T}/t26-sin.out" 2>&1; RC=$?
+is "T26 approve --base de la refirma real: sale 0 sin firmar" "0" "${RC}"
+has "T26 …y dice que no hace falta" "${T}/t26-sin.out" "no hace falta firmar"
+ls "${R}/${CARPETA}" > "${T}/t26-despues.ls"
+is "T26 …sin escribir ninguna constancia" "" "$(diff "${T}/t26-antes.ls" "${T}/t26-despues.ls")"
+mkdir -p "${T}/t26-solo/ci"; cp "${SCRIPT}" "${T}/t26-solo/ci/run-base-controls.sh"
+CLAUDE_CODE_SESSION_ID=t26 bash "${T}/t26-solo/ci/run-base-controls.sh" approve --root "${R}" --base main --out "${CARPETA}" --entries "${ENTRIES}" < /dev/null > "${T}/t26-solo.out" 2>&1; RC=$?
+is "T26 approve sin el clasificador al lado: pide la firma (sale 1)" "1" "${RC}"
+lacks "T26 …y no dice que no hace falta" "${T}/t26-solo.out" "no hace falta firmar"
 lab_git -C "${R}" checkout -q -b t26-cambio pedido
 regla "${R}" warn '"docs/permitido.txt", "docs/malo.txt"' dos; commit "${R}" "baja el modo"
 bash "${SCRIPT}" pending --root "${R}" --base main --range main...t26-cambio > "${T}/t26.p" 2>&1
 is "T26 approve --base de un cambio que no es traer main: control-change" "control-change" "$(clase "$(sed -n "s/^.* --entries '\(.*\)'\$/\1/p" "${T}/t26.p" | head -n 1)" --base main)"
 has "T26 pending imprime la firma con --base" "${T}/t26.p" "--base 'main'"
+CLAUDE_CODE_SESSION_ID=t26 bash "${SCRIPT}" approve --root "${R}" --base main --out "${CARPETA}" --entries "$(sed -n "s/^.* --entries '\(.*\)'\$/\1/p" "${T}/t26.p" | head -n 1)" < /dev/null > "${T}/t26-otro.out" 2>&1; RC=$?
+is "T26 approve --base de un cambio que no es traer main: pide la firma (sale 1)" "1" "${RC}"
+lacks "T26 …y no dice que no hace falta" "${T}/t26-otro.out" "no hace falta firmar"
+ls "${R}/${CARPETA}" > "${T}/t26-despues2.ls"
+is "T26 …sin escribir ninguna constancia" "" "$(diff "${T}/t26-antes.ls" "${T}/t26-despues2.ls")"
 # una base sin inventario legible no se lee como «sin constancias»: control-change, y el motivo lo dice
 lab_git -C "${R}" checkout -q -b t26-sin-inventario main; lab_git -C "${R}" rm -q scripts/ci/controls-from-base.json; commit "${R}" "sin inventario"
 lab_git -C "${R}" checkout -q pedido

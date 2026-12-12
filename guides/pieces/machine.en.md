@@ -156,7 +156,7 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Why it exists:** After a request is opened, nobody looks at it until someone remembers, and each notice read the network on its own. With the keeper there is one reading: the startup notice, the coordinator's turn and `pr-wait` read its state. Each notice is reported once per request, cause and head, and says what to do.
 
-**Who uses it:** The confirmed coordinator launches it in the background (`pr-keeper.js run`); it stops on its own without a coordinator. `scripts/hooks/stuck-pr-notice.js` and `scripts/tools/coordination.js` (its turn and `pr-wait`) read it. `guides/coordination.en.md` §«The pull request keeper».
+**Who uses it:** The confirmed coordinator launches it in the background (`pr-keeper.js run`); it stops on its own without a coordinator. A task's session hands it its pull request when opened (`pr-keeper.js hand-off`, T-980). `scripts/hooks/stuck-pr-notice.js` and `scripts/tools/coordination.js` (its turn and `pr-wait`) read it. `guides/coordination.en.md` §«The pull request keeper».
 
 **Where it is tested:** `scripts/tests/pr-keeper.test.js`
 

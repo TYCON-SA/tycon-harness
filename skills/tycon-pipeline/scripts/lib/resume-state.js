@@ -18,7 +18,7 @@ const path = require('path');
 // los pasos donde la ejecución espera a una persona: ahí se corta una sesión, y ahí tiene que estar todo en disco
 const PUNTOS_DE_CONTROL = new Set(['approve-plan', 'findings']);
 // los agentes sueltos (los mismos que cuenta on-advisor-run.js): no son revisores y no dejan informe
-const SUELTOS = new Set(['general-purpose', 'Explore', 'Plan', 'claude']);
+const SUELTOS = new Set(['general-purpose', 'Explore', 'Plan', 'claude', 'tycon-adversarial-agent', 'tycon-single-review']);
 const CARPETA_DE_INFORMES = 'step-05-advisor-reports';
 
 const CIERRE_DE_SESION = 'La historia terminó: cerrá esta sesión. La próxima historia va en una sesión nueva (o tras /clear): '

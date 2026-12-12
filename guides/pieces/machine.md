@@ -166,7 +166,7 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Por qué existe:** Nadie miraba un pedido abierto hasta acordarse. Ahora hay una sola lectura, y cada aviso sale una vez por pedido, causa y punta.
 
-**Quién la usa:** La coordinadora confirmada lo lanza de fondo (`pr-keeper.js run`); termina solo sin coordinadora. Lo leen `scripts/hooks/stuck-pr-notice.js` y `scripts/tools/coordination.js` (su turno y `pr-wait`). `guides/coordination.md` §«El cuidador de pedidos».
+**Quién la usa:** La coordinadora confirmada lo lanza de fondo (`pr-keeper.js run`); termina solo sin coordinadora. La sesión de una ficha le traspasa su pedido al abrirlo (`pr-keeper.js hand-off`, T-980). Lo leen `scripts/hooks/stuck-pr-notice.js` y `scripts/tools/coordination.js` (su turno y `pr-wait`). `guides/coordination.md` §«El cuidador de pedidos».
 
 **Dónde se prueba:** `scripts/tests/pr-keeper.test.js`
 

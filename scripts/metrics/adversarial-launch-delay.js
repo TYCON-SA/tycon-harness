@@ -29,6 +29,8 @@ const path = require('path');
 
 const TARDE_MS = 2 * 60 * 1000;
 const VALIDADOR = 'tycon-story-validator';
+// los agentes del pase y la revisión suelta se llaman tycon-* pero no son revisores del paso de revisores
+const NO_REVISORES = new Set(['tycon-adversarial-agent', 'tycon-single-review']);
 const RAIZ = path.join(__dirname, '..', '..');
 
 // La carpeta del estado la sabe scripts/setup/harness/tycon-home.js, que viaja con este guion.
@@ -60,7 +62,7 @@ function primerRevisor(dump, arnes) {
   const detalle = (dump && dump.revisores && Array.isArray(dump.revisores.detalle)) ? dump.revisores.detalle : [];
   let min = null;
   for (const d of detalle) {
-    if (!d || d.tipo === VALIDADOR) continue;
+    if (!d || d.tipo === VALIDADOR || NO_REVISORES.has(d.tipo)) continue;
     const esDelArnes = arnes.has(d.tipo) || /^tycon-/.test(String(d.tipo || ''));
     if (!esDelArnes) continue;
     const t = aMs(d.lanzado);

@@ -48,6 +48,9 @@ const PRE_PUSH_SUITES = [
   'scripts/tests/suites-listed.test.js',
   'scripts/tests/suites-coverage.test.js',
   'scripts/tests/site-server.test.js',
+  'scripts/tests/first-story.test.js',
+  'scripts/tests/tycon-home.test.js',
+  'scripts/tests/env-switches.test.js',
 ];
 
 /** Carpetas de `scripts/tests/` que el código del banco lee: nada de adentro se saltea. */

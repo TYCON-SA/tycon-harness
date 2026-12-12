@@ -102,7 +102,7 @@ function texto({ storyId, resultado, encabezado = null }) {
   if (resultado.estado === 'listos') return [`${h}: pedidos listos para aprobar.`, ...resultado.pedidos.map(renglon)].join('\n');
   if (resultado.estado === 'rojo') {
     const rojo = resultado.pedidos.find((p) => p.veredicto === 'rojo');
-    const corto = rojo ? `Un rojo chico se arregla sin otra corrida: marker.js adhoc set --ci-red ${rojo.numero} --check "<el control que falló>" --reason "<qué se arregla>" --data sin-cambio --file <ruta> (lo aprueba la persona en la ventana de permiso, o la coordinadora si el perfil lo delega).` : null;
+    const corto = rojo ? `Un rojo chico se arregla sin otra corrida: marker.js adhoc set --ci-red ${rojo.numero} --check "<el control que falló>" --reason "<qué se arregla>" --data sin-cambio --file <ruta> (la sesión de este pedido lo abre sin firma).` : null;
     return [`${h}: un pedido tiene la compilación en rojo. No está listo: arreglá el rojo y volvé a empujar.`, ...resultado.pedidos.map(renglon), ...(corto ? [corto] : [])].join('\n');
   }
   return [`${h}: no pude ver la compilación de todos los pedidos. No están listos hasta verla en verde.`, ...resultado.pedidos.map(renglon)].join('\n');
@@ -230,10 +230,24 @@ function lectoresDeRamas({ env = process.env } = {}) {
   };
 }
 
+/**
+ * ¿La lista está en `<estado>/pr-build-wait/`, donde la escribe `lanzarDeFondo`? El resultado de la espera es lo que
+ * dice «el pedido que esta sesión vio en rojo» (ci-red-lane.js): una lista armada en otra carpeta haría que una sesión
+ * se lo diera sola. El motivo, o null.
+ */
+function listaAjena(archivo) {
+  const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return null; } };
+  const carpeta = real(path.join(require('./state-dir.js').stateDir(), 'pr-build-wait'));
+  const dir = archivo ? real(path.dirname(path.resolve(archivo))) : null;
+  return carpeta && dir === carpeta ? null : `pr-build-wait: sólo lee las listas que escribe el arnés en la carpeta de estado (${archivo || 'sin lista'} no es una)\n`;
+}
+
 async function main(argv) {
   const b = argv.indexOf('--branches');
   if (b >= 0) {
     const archivo = argv[b + 1];
+    const ajena = listaAjena(archivo);
+    if (ajena) { process.stderr.write(ajena); return 2; }
     let lista;
     try { lista = JSON.parse(fs.readFileSync(archivo, 'utf8')); } catch (e) { process.stderr.write(`pr-build-wait: no pude leer ${archivo} (${e.message})\n`); return 2; }
     try { fs.rmSync(archivo, { force: true }); } catch (_) { /* queda; no cambia la espera */ }
@@ -245,6 +259,8 @@ async function main(argv) {
   const k = argv.indexOf('--file');
   const archivo = k >= 0 ? argv[k + 1] : null;
   if (!archivo) { process.stderr.write('uso: pr-build-wait.js --file <lista de pedidos> | --branches <lista de ramas>\n'); return 2; }
+  const ajena = listaAjena(archivo);
+  if (ajena) { process.stderr.write(ajena); return 2; }
   let lista;
   try { lista = JSON.parse(fs.readFileSync(archivo, 'utf8')); } catch (e) { process.stderr.write(`pr-build-wait: no pude leer ${archivo} (${e.message})\n`); return 2; }
   try { fs.rmSync(archivo, { force: true }); } catch (_) { /* queda; no cambia la espera */ }

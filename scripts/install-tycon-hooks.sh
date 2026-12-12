@@ -114,6 +114,10 @@ for _req in python3 node; do
     exit 1
   fi
 done
+# Ningún python del instalador escribe su caché compilada: el de macOS (el de Xcode) la guarda en
+# ~/Library/Caches/com.apple.python de la HOME que recibe, y con `--check` el instalador promete no escribir nada ahí
+# (T-982; lo mira no-hardcoded-paths.test.js T25/T31). Va antes del primer python.
+export PYTHONDONTWRITEBYTECODE=1
 # Un `python3` que está y no arranca (el alias de la tienda de Windows visto desde Git Bash, un stub) cuenta como
 # faltante, igual que en harness.js: pasaría el chequeo de arriba y el instalador moriría más abajo con el error crudo,
 # con el esqueleto y los enlaces ya escritos.

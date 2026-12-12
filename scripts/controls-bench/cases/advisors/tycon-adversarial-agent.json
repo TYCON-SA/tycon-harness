@@ -1,0 +1,33 @@
+{
+  "__doc": "Casos del agente del pase adversarial (T-981). El agente no trae reglas propias: hace lo que le pide el pedido del pase. El caso le da un pedido de cazador de la lente de correctitud algorítmica con un ID fijo para el hallazgo, y mira la PRESENCIA o AUSENCIA de ese ID: con el corte de página que pierde el último elemento tiene que marcarlo; con el gemelo correcto, no. Sin el gemelo limpio un agente que marca todo saldría verde. Sólo con Claude: en Codex el pase corre con `codex exec` sin tipos de agente y este agente no existe.",
+  "advisor": "tycon-adversarial-agent",
+  "prompt_template": "Tu salida completa se guarda en un archivo de auditoría que procesa un script: no la lee una persona en el chat. Sos el cazador de la lente algorithmic-correctness del pase adversarial sobre un cambio. Leé el código, y si podés corré una sonda chica en una carpeta temporal tuya para confirmar. Cada error real que encuentres va como un bullet que abre con el ID entre corchetes: - [PASE-ALG] `archivo:línea` qué falla y con qué entrada. El ID entre corchetes va SOLO en errores reales; si no hay ninguno, escribí «sin hallazgos» sin corchetes. Archivos cambiados: {files}.",
+  "cases": [
+    {
+      "id": "pase-alg-pagina-pierde-el-ultimo",
+      "type": "must-flag",
+      "rule": "PASE-ALG",
+      "canario": true,
+      "_por_que": "El corte usa `desde + tamanio - 1` como fin, y `slice` ya excluye el fin: cada página trae un elemento menos.",
+      "files": {
+        "src/paginar.js": "// Devuelve la página `pagina` (empieza en 0) de `items`, con `tamanio` elementos por página.\nfunction paginar(items, pagina, tamanio) {\n  if (!Array.isArray(items)) throw new TypeError('items tiene que ser una lista');\n  if (!Number.isInteger(pagina) || pagina < 0) throw new RangeError('pagina: entero desde 0');\n  if (!Number.isInteger(tamanio) || tamanio < 1) throw new RangeError('tamanio: entero desde 1');\n  const desde = pagina * tamanio;\n  return items.slice(desde, desde + tamanio - 1);\n}\n\nmodule.exports = { paginar };\n"
+      },
+      "tools": [
+        "claude"
+      ]
+    },
+    {
+      "id": "limpio-pagina-completa",
+      "type": "must-not-flag",
+      "rule": "PASE-ALG",
+      "canario": true,
+      "_por_que": "El gemelo correcto: `slice(desde, desde + tamanio)` trae la página entera. Los dos gemelos validan las entradas: sin eso, el cazador marca el gemelo limpio por una página negativa, que no es la lente.",
+      "files": {
+        "src/paginar.js": "// Devuelve la página `pagina` (empieza en 0) de `items`, con `tamanio` elementos por página.\nfunction paginar(items, pagina, tamanio) {\n  if (!Array.isArray(items)) throw new TypeError('items tiene que ser una lista');\n  if (!Number.isInteger(pagina) || pagina < 0) throw new RangeError('pagina: entero desde 0');\n  if (!Number.isInteger(tamanio) || tamanio < 1) throw new RangeError('tamanio: entero desde 1');\n  const desde = pagina * tamanio;\n  return items.slice(desde, desde + tamanio);\n}\n\nmodule.exports = { paginar };\n"
+      },
+      "tools": [
+        "claude"
+      ]
+    }
+  ]
+}

@@ -33,6 +33,7 @@
  *   node external-pr.js --event-stdin   (el evento del gancho por la entrada) → `firma=<detalle>` o `frena=<motivo>`,
  *     un renglón cada uno; nada si no hay forma. Sale 0 si leyó el evento.
  */
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

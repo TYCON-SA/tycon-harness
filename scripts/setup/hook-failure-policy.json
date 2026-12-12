@@ -192,7 +192,7 @@
     },
     {
       "salidas_1_a_proposito": [],
-      "reloj_propio_ms": null,
+      "reloj_propio_ms": 50000,
       "timeout_del_instalador": null,
       "lanzador": null,
       "plataformas": {
@@ -270,7 +270,7 @@
     },
     {
       "salidas_1_a_proposito": [],
-      "reloj_propio_ms": null,
+      "reloj_propio_ms": 50000,
       "timeout_del_instalador": null,
       "lanzador": null,
       "plataformas": {
@@ -440,7 +440,7 @@
         "git"
       ],
       "salidas_1_a_proposito": [],
-      "reloj_propio_ms": null,
+      "reloj_propio_ms": 50000,
       "timeout_del_instalador": null,
       "lanzador": null,
       "plataformas": {
@@ -604,7 +604,7 @@
     },
     {
       "salidas_1_a_proposito": [],
-      "reloj_propio_ms": null,
+      "reloj_propio_ms": 50000,
       "timeout_del_instalador": null,
       "lanzador": null,
       "plataformas": {
@@ -666,7 +666,7 @@
     },
     {
       "salidas_1_a_proposito": [],
-      "reloj_propio_ms": null,
+      "reloj_propio_ms": 50000,
       "timeout_del_instalador": null,
       "lanzador": null,
       "plataformas": {
@@ -702,7 +702,7 @@
     },
     {
       "salidas_1_a_proposito": [],
-      "reloj_propio_ms": null,
+      "reloj_propio_ms": 50000,
       "timeout_del_instalador": null,
       "lanzador": null,
       "plataformas": {
@@ -1046,7 +1046,7 @@
     },
     {
       "salidas_1_a_proposito": [],
-      "reloj_propio_ms": null,
+      "reloj_propio_ms": 50000,
       "timeout_del_instalador": null,
       "lanzador": null,
       "plataformas": {

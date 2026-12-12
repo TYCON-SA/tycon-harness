@@ -37,6 +37,7 @@
  *          node production-notice.js --reindex --json (regenera el índice e imprime el resumen)
  */
 'use strict';
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

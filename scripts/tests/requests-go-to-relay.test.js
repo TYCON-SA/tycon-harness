@@ -33,6 +33,8 @@ const PERFIL = { approvals: { relay_session: 'coordinadora' } };
 const COORD = 'ses-coord';
 const COMUN = 'ses-comun';
 const MIN = 60000;
+// cuando `open` abrió la sesión de fondo de la máquina de juguete
+const ABIERTA = Date.parse('2026-12-04T10:05:00.000Z');
 const MARKER = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
 
 // la coordinadora confirmada se lee del perfil del árbol del arnés, que el clon de trabajo no trae: la ventana y la lista
@@ -43,7 +45,10 @@ const confirmadaSinClave = OA.coordinadoraConfirmada;
 OA.coordinadoraConfirmada = (casa, o = {}) => confirmadaSinClave(casa, { ...o, arnes: o.arnes || CON_CLAVE });
 process.on('exit', () => fs.rmSync(CON_CLAVE, { recursive: true, force: true }));
 
-/** Una máquina con la coordinadora confirmada y viva, y otra sesión: de fondo (`kind` bg, de fábrica) o del dueño. */
+/**
+ * Una máquina con la coordinadora confirmada y viva, y otra sesión: de fondo y abierta por ella (`kind` bg con su renglón
+ * en el registro de las lanzadas, de fábrica) o del dueño. Una de fondo sin renglón la abrió el dueño (T-807).
+ */
 function maquina(t, { conCoordinadora = true, comun = 'bg' } = {}) {
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'to-coord-'));
   t.after(() => fs.rmSync(raiz, { recursive: true, force: true }));
@@ -54,10 +59,11 @@ function maquina(t, { conCoordinadora = true, comun = 'bg' } = {}) {
   fs.mkdirSync(arnes);
   fs.writeFileSync(path.join(arnes, 'team-profile.json'), JSON.stringify(PERFIL));
   const sesion = (sid, extra) => fs.writeFileSync(path.join(casa, '.claude', 'sessions', `${sid}.json`), JSON.stringify({
-    pid: process.pid, sessionId: sid, name: sid === COORD ? 'Coordinadora' : 'Tero', nameSource: 'peer', status: 'busy', cwd: raiz, ...extra,
+    pid: process.pid, sessionId: sid, name: sid === COORD ? 'Coordinadora' : 'Tero', nameSource: 'peer', status: 'busy', cwd: raiz, startedAt: ABIERTA + 3000, ...extra,
   }));
   sesion(COORD, { kind: 'interactive' });
   sesion(COMUN, { kind: comun });
+  fs.writeFileSync(C.launchedFile(casa), JSON.stringify([{ name: 'Tero', cwd: raiz, at: ABIERTA, por: COORD }]));
   if (conCoordinadora) {
     const d = { name: 'relay-designation', status: 'ok', ts: '2026-12-04T10:00:00.000Z', sesion: COORD, rol: 'coordinadora', quien: 'dueño', cita: 'Esta sesión es la coordinadora' };
     fs.writeFileSync(path.join(stateDir(casa), 'gates.log'), `${[d, DS.confirmationRecord(d, '2026-12-04T10:01:00.000Z')].map((l) => JSON.stringify(l)).join('\n')}\n`);

@@ -528,7 +528,9 @@
       "claude-code-guide",
       "fork",
       "Plan",
-      "claude"
+      "claude",
+      "tycon-adversarial-agent",
+      "tycon-single-review"
     ],
     "_not_reviewers": "Lanzamientos que no son revisiones: se descartan del denominador y se cuentan aparte. El medidor usa la misma lista para no contarlos como revisores de una historia.",
     "exam_max_days": 8,

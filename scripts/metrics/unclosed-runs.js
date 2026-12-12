@@ -27,6 +27,7 @@
  *      node scripts/metrics/unclosed-runs.js --write    → además deja sus volcados en timing-history/
  * Sale 0 siempre que pudo mirar; 2 si no pudo leer la carpeta de estado.
  */
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

@@ -2120,3 +2120,156 @@ test('PlanReview_AdoptedRun_InheritsRejectionAndLatestAnswer', (t) => {
   PR().anotarRespuesta({ estado: lab.estado, sesion: NUEVA, kind: 'plan', choice: 'review', huella, quien: 'la persona', ahora: Date.parse('2026-11-22T13:00:00Z') });
   assert.doesNotMatch(PR().lineaDelCuadro({ estado: lab.estado, destino: NUEVA, marker: adoptado() }).linea, /se eligió seguir/);
 });
+
+// ═══════════════ T-821: el plan cambió después de la revisión, y el cambio sólo responde a lo que pidió ═══════════════
+// Decisión del dueño (12/12): un modelo juzga si el cambio sólo responde a lo que pidió la revisión, sin cambiar lo que el
+// plan hace. Si dice que sí, la firma sigue y el cuadro muestra lo agregado; si cambia el espíritu, o no hay modelo, se
+// repite la revisión entera. Sin tope de líneas. El modelo se simula: `juez` se inyecta.
+
+const PASO_DE_LA_NOTA = '3. Agregar la prueba del borde que pidió la revisión.';
+/** Un juez simulado que contesta `respuesta` y guarda lo que le pidieron en `pedidos`. */
+const juezQue = (respuesta, pedidos = []) => (o) => { pedidos.push(o); return typeof respuesta === 'function' ? respuesta(o) : respuesta; };
+const SOLO_RESPONDE = { veredicto: 'solo-responde', motivo: 'suma la prueba del borde que pidió la nota', modelo: 'opus', corredor: 'claude' };
+const CAMBIA = { veredicto: 'cambia-el-plan', motivo: 'saca un paso que el plan prometía', modelo: 'opus', corredor: 'claude' };
+
+test('PlanCambiado_SoloRespondeALaRevision_LaFirmaSigueYElCuadroMuestraLoAgregado @T-821', (t) => {
+  const lab = laboratorio(t, { designada: null });
+  const c = informativa(lab, CON_NOTAS);
+  assert.strictEqual(c.veredicto, 'aprobado-con-notas');
+  fs.appendFileSync(lab.planFile, `${PASO_DE_LA_NOTA}\n`);
+  // hoy: cualquier cambio al plan frena la firma
+  const antes = PR().antesDeAprobar({ estado: lab.estado, firmante: DESTINO, destino: DESTINO, marker: markerDe(lab), home: lab.home, config: cfgCon() });
+  assert.strictEqual(antes.codigo, 2);
+  const vueltas = renglonesDe(lab, 'plan-review-launch').length;
+  const pedidos = [];
+  const p = PR().preparar({ lanza: DESTINO, estado: lab.estado, home: lab.home, config: cfgCon(), juez: juezQue(SOLO_RESPONDE, pedidos) });
+  assert.strictEqual(p.codigo, 0, p.motivo);
+  assert.strictEqual(p.sinPase, true, JSON.stringify(p));
+  // el juez vio lo que pidió la revisión, el plan revisado y lo que cambió
+  assert.strictEqual(pedidos.length, 1);
+  assert.match(JSON.stringify(pedidos[0].notas), /falta una prueba del borde/);
+  assert.deepStrictEqual(pedidos[0].sumadas, [PASO_DE_LA_NOTA]);
+  assert.strictEqual(pedidos[0].planRevisado, PLAN);
+  // no es otra vuelta de la revisión
+  assert.strictEqual(renglonesDe(lab, 'plan-review-launch').length, vueltas);
+  const r = PR().antesDeAprobar({ estado: lab.estado, firmante: DESTINO, destino: DESTINO, marker: markerDe(lab), home: lab.home, config: cfgCon() });
+  assert.strictEqual(r.codigo, 0, r.motivo);
+  const cuadro = PR().lineaDelCuadro({ estado: lab.estado, destino: DESTINO, marker: markerDe(lab), config: cfgCon() });
+  assert.match(cuadro.linea, /^revisado, sin hallazgos; con 1 nota para implementar; el plan cambió después de la revisión y un modelo juzgó que sólo responde a lo que pidió/);
+  assert.ok(cuadro.detalle.includes(`llega: ${PASO_DE_LA_NOTA}`), JSON.stringify(cuadro.detalle));
+  // la constancia nueva queda en gates.log, con el cambio a la vista
+  const ultima = renglonesDe(lab, 'plan-review').pop();
+  assert.strictEqual(ultima.cambio, true);
+  assert.strictEqual(ultima.huellaPlan, sha(fs.readFileSync(lab.planFile, 'utf8')));
+});
+
+test('PlanCambiado_SinTopeDeLineas_ElJuezVeTodoElCambio @T-821', (t) => {
+  const lab = laboratorio(t, { designada: null });
+  informativa(lab, CON_NOTAS);
+  const muchas = Array.from({ length: 400 }, (_, i) => `- detalle ${i} de la prueba del borde`);
+  fs.appendFileSync(lab.planFile, `${muchas.join('\n')}\n`);
+  const pedidos = [];
+  const p = PR().preparar({ lanza: DESTINO, estado: lab.estado, home: lab.home, config: cfgCon(), juez: juezQue(SOLO_RESPONDE, pedidos) });
+  assert.strictEqual(p.sinPase, true, JSON.stringify(p));
+  assert.strictEqual(pedidos[0].sumadas.length, 400);
+  assert.strictEqual(PR().antesDeAprobar({ estado: lab.estado, firmante: DESTINO, destino: DESTINO, marker: markerDe(lab), home: lab.home, config: cfgCon() }).codigo, 0);
+});
+
+test('PlanCambiado_CambiaElEspirituOSinModelo_SeRepiteLaRevisionEntera @T-821', (t) => {
+  for (const [nombre, juez] of [['cambia el espíritu', juezQue(CAMBIA)], ['sin modelo', juezQue(null)], ['sin modelo, con motivo', juezQue({ sinModelo: 'ningún corredor contestó' })],
+    ['el juez se cae', () => { throw new Error('se cayó'); }], ['contesta otra cosa', juezQue({ veredicto: 'quizas' })]]) {
+    const lab = laboratorio(t, { designada: null });
+    informativa(lab, CON_NOTAS);
+    fs.appendFileSync(lab.planFile, `${PASO_DE_LA_NOTA}\n`);
+    const p = PR().preparar({ lanza: DESTINO, estado: lab.estado, home: lab.home, config: cfgCon(), juez });
+    assert.strictEqual(p.codigo, 0, `${nombre}: ${p.motivo}`);
+    assert.ok(!p.sinPase, `${nombre}: no tenía que saltear el pase`);
+    assert.ok(p.args && p.args.modo === 'plan', `${nombre}: prepara el pase entero`);
+    assert.match(String(p.juez), /se repite la revisión entera/, nombre);
+    const r = PR().antesDeAprobar({ estado: lab.estado, firmante: DESTINO, destino: DESTINO, marker: markerDe(lab), home: lab.home, config: cfgCon() });
+    assert.strictEqual(r.codigo, 2, nombre);
+  }
+});
+
+test('PlanCambiado_DespuesDeUnRechazoOConLaHistoriaCambiada_NoLlamaAlJuez @T-821', (t) => {
+  const pedidos = [];
+  // rechazado: el cambio es la corrección, y la revisión vuelve a correr entera
+  const lab = laboratorio(t, { designada: null });
+  informativa(lab, RECHAZADO);
+  fs.appendFileSync(lab.planFile, `${PASO_DE_LA_NOTA}\n`);
+  const p = PR().preparar({ lanza: DESTINO, estado: lab.estado, home: lab.home, config: cfgCon(), juez: juezQue(SOLO_RESPONDE, pedidos) });
+  assert.ok(!p.sinPase && p.args, JSON.stringify(p));
+  // la historia cambió en lo que define la construcción: también entera
+  const otro = laboratorio(t, { designada: null });
+  informativa(otro, CON_NOTAS);
+  fs.appendFileSync(otro.planFile, `${PASO_DE_LA_NOTA}\n`);
+  fs.appendFileSync(otro.stories[DESTINO], '\nAC 2. el README dice y.\n');
+  const q = PR().preparar({ lanza: DESTINO, estado: otro.estado, home: otro.home, config: cfgCon(), juez: juezQue(SOLO_RESPONDE, pedidos) });
+  assert.ok(!q.sinPase && q.args, JSON.stringify(q));
+  assert.strictEqual(pedidos.length, 0);
+});
+
+test('PlanCambiado_ConLaCoordinadora_ElJuezLoLanzaElLaYFirmaPorDelegacion @T-821', (t) => {
+  const lab = laboratorio(t);
+  lab.revisar(CON_NOTAS);
+  fs.appendFileSync(lab.planFile, `${PASO_DE_LA_NOTA}\n`);
+  const p = PR().preparar({ lanza: COORD, destino: DESTINO, estado: lab.estado, home: lab.home, config: cfgCon(), juez: juezQue(SOLO_RESPONDE) });
+  assert.strictEqual(p.sinPase, true, JSON.stringify(p));
+  const r = PR().antesDeAprobar({ estado: lab.estado, firmante: COORD, destino: DESTINO, marker: markerDe(lab), home: lab.home, config: cfgCon(), delegacion: delegacionReal() });
+  assert.strictEqual(r.codigo, 0, r.motivo);
+  // un segundo cambio se juzga contra el plan que revisó el pase, no contra el ya juzgado
+  const pedidos = [];
+  fs.appendFileSync(lab.planFile, '4. Otro paso.\n');
+  PR().preparar({ lanza: COORD, destino: DESTINO, estado: lab.estado, home: lab.home, config: cfgCon(), juez: juezQue(SOLO_RESPONDE, pedidos) });
+  assert.strictEqual(pedidos[0].planRevisado, PLAN);
+  assert.deepStrictEqual(pedidos[0].sumadas, [PASO_DE_LA_NOTA, '4. Otro paso.']);
+});
+
+test('PlanCambiado_ElJuezVaPorElCorredorDeLaOrganizacion_ElDePruebaNoEsUnModelo @T-821', (t) => {
+  // el juez de verdad corre con workflow-lite y la lista de corredores de la organización (review_runner.order), como
+  // la revisión: cualquier proveedor del arnés. El corredor de prueba no es un modelo: no acepta nada
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'juez-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const stub = path.join(dir, 'stub.js');
+  fs.writeFileSync(stub, 'process.stdout.write(JSON.stringify({ veredicto: "solo-responde", motivo: "x" }));\n');
+  const prev = process.env.TYCON_WFLITE_AGENT_CMD;
+  process.env.TYCON_WFLITE_AGENT_CMD = `${process.execPath} ${stub}`;
+  t.after(() => { if (prev === undefined) delete process.env.TYCON_WFLITE_AGENT_CMD; else process.env.TYCON_WFLITE_AGENT_CMD = prev; });
+  const j = PR().juezPorElCorredor({ carpeta: dir, destino: DESTINO, repo: dir, modelo: 'opus', planRevisado: PLAN, planNuevo: `${PLAN}${PASO_DE_LA_NOTA}\n`,
+    sumadas: [PASO_DE_LA_NOTA], quitadas: [], hallazgos: [], notas: [{ resumen: 'falta una prueba del borde' }] });
+  assert.ok(j && j.sinModelo, JSON.stringify(j));
+  assert.match(j.sinModelo, /corredor de prueba/);
+});
+
+test('PlanCambiado_ElComando_SinModeloQueJuzgue_PreparaElPaseEnteroYDicePorQue @T-821', (t) => {
+  const lab = laboratorio(t, { designada: null });
+  informativa(lab, CON_NOTAS);
+  fs.appendFileSync(lab.planFile, `${PASO_DE_LA_NOTA}\n`);
+  const stub = path.join(lab.base, 'stub.js');
+  fs.writeFileSync(stub, 'process.stdout.write(JSON.stringify({ veredicto: "solo-responde", motivo: "x" }));\n');
+  const r = lab.marker(DESTINO, ['plan-review'], null, { TYCON_WFLITE_AGENT_CMD: `${process.execPath} ${stub}` });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const salida = JSON.parse(r.stdout);
+  assert.ok(!salida.sinPase && salida.args && salida.args.modo === 'plan', r.stdout);
+  assert.match(r.stderr, /corredor de prueba.*se repite la revisión entera/s);
+});
+
+test('PlanCambiado_UnaVezQueElJuezDijoQueCambia_NoSeLePreguntaDeNuevo @T-821', (t) => {
+  const lab = laboratorio(t, { designada: null });
+  informativa(lab, CON_NOTAS);
+  fs.appendFileSync(lab.planFile, `${PASO_DE_LA_NOTA}\n`);
+  const pedidos = [];
+  const p = PR().preparar({ lanza: DESTINO, estado: lab.estado, home: lab.home, config: cfgCon(), juez: juezQue(CAMBIA, pedidos) });
+  assert.ok(!p.sinPase && p.args, JSON.stringify(p));
+  // el «cambia» queda anotado: ni el mismo plan ni otro retocado vuelven a preguntarle hasta que diga que sí
+  for (const extra of ['', '5. Un retoque para preguntar otra vez.\n']) {
+    if (extra) fs.appendFileSync(lab.planFile, extra);
+    lab.siLaPersonaLoPide();
+    const q = PR().preparar({ lanza: DESTINO, estado: lab.estado, home: lab.home, config: cfgCon(), juez: juezQue(SOLO_RESPONDE, pedidos) });
+    assert.ok(!q.sinPase && q.args, JSON.stringify(q));
+    assert.match(String(q.juez), /ya juzgó que un cambio.*se repite la revisión entera/);
+  }
+  assert.strictEqual(pedidos.length, 1);
+  assert.strictEqual(renglonesDe(lab, 'plan-change-judge').length, 1);
+  assert.strictEqual(renglonesDe(lab, 'plan-change-judge')[0].veredicto, 'cambia-el-plan');
+});

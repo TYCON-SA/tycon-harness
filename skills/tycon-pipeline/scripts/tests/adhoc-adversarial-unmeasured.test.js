@@ -10,6 +10,16 @@
  *   T1  `juntar` acepta la repetición de un camino corto sobre el mismo cambio: sin sellos, la misma huella del carril
  *       (`huella_del_carril`) hace las veces del sello; otra huella, o ninguna, no junta
  *   T2  `mark-adversarial-skipped` en un camino corto da el salteo que firma el dueño, no «no hay corrida»
+ *   T3  `freeze-adversarial --adhoc` da los args del pase de un camino corto: el laboratorio, la base y la huella
+ *   T4  la huella que viene en los args sale en el resultado: con la herramienta Workflow también se puede juntar
+ *   T6  (T-867) una huella escrita a mano en el pase y en la repetición no alcanza: vale la que anotó el arnés al lanzar
+ *   T7  (T-867) `juntar` por la línea de comandos toma la huella anotada en el carril y la pone en el resultado
+ *   T8  (T-867) workflow-lite.js anota el lanzamiento en el carril, como `freeze-adversarial --adhoc`, y cuándo escribió
+ *       el resultado
+ *   T9  (T-868) al juntar, lo que quedó de antes del lanzamiento anotado no cuenta
+ *   T10 declarar el carril de nuevo (sumar un archivo) conserva el pase en vuelo: su hora y su huella (T-945)
+ *   T11 un cambio que la constancia perdona (un comentario) no tira el pase en vuelo: los args dan la huella del
+ *       lanzamiento, juntar acepta y el pase sin hallazgos se anota; un cambio de código sí lo tira (T-947)
  *
  * Nunca toca la casa real: la HOME, el estado y los repos son temporales.
  *
@@ -25,7 +35,7 @@ const { execFileSync, spawnSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const MARKER = path.join(SCRIPTS, 'marker.js');
-const { juntarRepeticion, LENTES_DEL_PASE } = require(path.join(SCRIPTS, 'lib', 'adversarial-verdict.js'));
+const { juntarRepeticion, lanzamientoDelPase, LENTES_DEL_PASE, horaDeEscrito } = require(path.join(SCRIPTS, 'lib', 'adversarial-verdict.js'));
 
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 const BASE = { repo: '/r', base: 'b'.repeat(40) };
@@ -39,6 +49,8 @@ function carpetaDelPase(lentes) {
     const d = path.join(run, 'step-05b-probes', `caza-${k}`);
     fs.mkdirSync(d, { recursive: true });
     fs.writeFileSync(path.join(d, 'COMO-SE-CORRIO.txt'), `node probe.js desde el laboratorio de ${k}: corrió el caso límite y dio lo esperado, sin diferencias\n`);
+    // la sonda que corrió el cazador: una lente limpia no cuenta con la nota sola
+    fs.writeFileSync(path.join(d, 'probe.js.txt'), 'assert.deepEqual(recorrer([]), []) // la sonda\n');
   }
   return run;
 }
@@ -56,10 +68,11 @@ function paseDelCarril(run, sinMedir, huella = HUELLA) {
 // T1 Juntar_CaminoCorto_MismaHuella
 // 🔴 Falla con: la repetición de sólo las lentes sin medir de un camino corto rechazada por no traer sellos; la única
 // salida era firmar el abandono del pase (T-753)
-test('T1 Juntar_CaminoCorto_MismaHuella (T-753) — sin sellos, la misma huella del carril junta; otra o ninguna, no', () => {
+test('T1 Juntar_CaminoCorto_MismaHuella (T-753) — sin sellos, la huella anotada junta; otra, o sin anotar, no', () => {
   const k = 'false-positive-edge';
   const run = carpetaDelPase(LENTES_DEL_PASE);
-  const opciones = { resultado: path.join(run, 'step-05b-adversarial.json'), repo: run, desde: 0 };
+  // la huella que anotó el arnés al lanzar el pase (T-867): es contra la que se junta
+  const opciones = { resultado: path.join(run, 'step-05b-adversarial.json'), repo: run, desde: 0, lanzamiento: { huella: HUELLA } };
   const parte = (huella) => ({ lentes: [medida(run, k)], solo_lentes: [k], base_del_pase: BASE, confirmed: [], hallazgos: 0, hallazgos_sin_veredicto: 0, ...(huella ? { huella_del_carril: huella } : {}) });
   const r = juntarRepeticion(paseDelCarril(run, [k]), parte(HUELLA), opciones);
   assert.ok(!r.error, r.error);
@@ -68,8 +81,12 @@ test('T1 Juntar_CaminoCorto_MismaHuella (T-753) — sin sellos, la misma huella 
   // otro cambio entre el pase y la repetición: no junta
   const otra = 'd'.repeat(64);
   assert.ok(juntarRepeticion(paseDelCarril(run, [k]), parte(otra), opciones).error, 'otra huella del carril no junta');
-  // sin sellos y sin huella no hay con qué saber que es el mismo cambio
-  assert.ok(juntarRepeticion(paseDelCarril(run, [k], null), parte(null), opciones).error, 'sin sellos ni huella no junta');
+  // sin huella en los resultados, la anotada dice que es el mismo cambio, y el resultado la lleva (T-867)
+  const sinHuella = juntarRepeticion(paseDelCarril(run, [k], null), parte(null), opciones);
+  assert.ok(!sinHuella.error, sinHuella.error);
+  assert.equal(sinHuella.obj.huella_del_carril, HUELLA);
+  // sin sellos y sin lanzamiento anotado no hay con qué saber que es el mismo cambio
+  assert.ok(juntarRepeticion(paseDelCarril(run, [k], null), parte(null), { ...opciones, lanzamiento: undefined }).error, 'sin sellos ni lanzamiento anotado no junta');
   // una huella incompleta (git no contestó al medir) no sirve
   assert.ok(juntarRepeticion(paseDelCarril(run, [k], `incompleta:${HUELLA}`), parte(`incompleta:${HUELLA}`), opciones).error, 'huella incompleta no junta');
 });
@@ -118,4 +135,311 @@ test('T2 Salteo_CaminoCorto_Firmable (T-753) — en un camino corto, el salteo d
   assert.match(out, /sign-adversarial-skip/, out);
   // la constancia es de este cambio: la ejecución lleva la huella del carril, y un cambio de código pide otra firma
   assert.match(out, /ejecución [^\n]*·[0-9a-f]{16}/, out);
+});
+
+// ── T3 y T4: los args del pase en un camino corto ──────────────────────────────────────────────────────────────────
+
+const entornoDe = (home, sid, extra = {}) => {
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_HOME: '', TYCON_LANE_LLM: '0', GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', ...extra };
+  for (const k of ['NODE_TEST_CONTEXT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'TYCON_STATE_DIR']) delete env[k];
+  return env;
+};
+
+// T3 Congelar_CaminoCorto_DaElLaboratorioYLaHuella
+// 🔴 Falla con: el cazador de un camino corto que no sabe que el laboratorio existe, porque la ruta la daba sólo un
+// comando que pide una ejecución abierta (T-753, T-873)
+test('T3 Congelar_CaminoCorto_DaElLaboratorioYLaHuella (T-753) — sin ejecución, con el carril firmado; sin firma, no', () => {
+  const home = tmp('adhoc-home-');
+  const dir = repo();
+  const sid = 's-adhoc-753-c';
+  const state = conCarril(home, sid, path.join(dir, 'scripts', 'lib', 'plan-review.js'));
+  const congelar = (s = sid) => spawnSync(process.execPath, [MARKER, 'freeze-adversarial', '--adhoc'], { cwd: dir, env: entornoDe(home, s), encoding: 'utf8', input: '', windowsHide: true });
+  const r = congelar();
+  assert.equal(r.status, 0, r.stderr);
+  const o = JSON.parse(r.stdout);
+  assert.ok(fs.existsSync(o.laboratorio) && /hunter-lab\.js$/.test(o.laboratorio), r.stdout);
+  assert.match(o.huella_del_carril, /^[0-9a-f]{16,}$/);
+  assert.deepEqual(o.repos.map((x) => x.repo), [dir]);
+  assert.equal(o.sellos, undefined, 'el camino corto no congela: no inventa sellos');
+  // la hora del pase queda en el carril: la prueba de un pase anterior sobre otro código no cuenta
+  const deLaHora = () => JSON.parse(fs.readFileSync(path.join(state, 'adhoc', `${sid}.json`), 'utf8')).paseLanzado;
+  const primera = deLaHora();
+  assert.ok(Number.isFinite(Date.parse(primera.at)));
+  assert.equal(primera.huella, o.huella_del_carril);
+  // pedirlo otra vez sobre el mismo cambio (para repetir una lente) no corre la hora
+  assert.equal(congelar().status, 0);
+  assert.deepEqual(deLaHora(), primera);
+  const sin = congelar('otra-sesion');
+  assert.equal(sin.status, 2);
+  assert.match(sin.stderr, /camino rápido/);
+});
+
+// T4 Guion_LaHuellaDeLosArgsSaleEnElResultado
+// 🔴 Falla con: un camino corto lanzado con la herramienta Workflow, cuyo resultado sale sin huella y `juntar` rechaza
+test('T4 Guion_LaHuellaDeLosArgsSaleEnElResultado (T-753) — la que juntar compara (T1)', () => {
+  const run = tmp('adhoc-guion-');
+  const stub = path.join(run, 'stub.js');
+  // ningún cazador contesta: alcanza para ver qué lleva el resultado
+  fs.writeFileSync(stub, 'process.exit(1);\n');
+  const out = path.join(run, 'salida.json');
+  const args = { repo: run, files: ['scripts/x.js'], runDir: run, model: 'sonnet', base: BASE.base, huella_del_carril: HUELLA };
+  const correr = (a) => {
+    spawnSync(process.execPath, [path.join(SCRIPTS, 'workflow-lite.js'), path.join(SCRIPTS, 'adversarial-verify.workflow.js'), '--args', JSON.stringify(a), '--out', out],
+      { cwd: run, env: entornoDe(run, 's-sin-carril', { TYCON_WFLITE_AGENT_CMD: `${process.execPath} ${stub}` }), encoding: 'utf8', timeout: 60000 });
+    return JSON.parse(fs.readFileSync(out, 'utf8'));
+  };
+  assert.equal(correr(args).huella_del_carril, HUELLA);
+  assert.equal(correr({ ...args, huella_del_carril: 'cualquier cosa' }).huella_del_carril, undefined, 'lo que no es una huella no pasa');
+  // con sellos manda el sello: la huella no entra
+  assert.equal(correr({ ...args, sellos: { [run]: 'a'.repeat(40) } }).huella_del_carril, undefined);
+});
+
+// T5 Anotar_CaminoCorto_ElCodigoCambioDespuesDelPase
+// 🔴 Falla con (revisión de Fable, H4): un pase limpio sobre un cambio, anotado después de editar el carril, deja la
+// constancia con la huella nueva: el freno de guardar deja pasar código que ningún cazador miró.
+test('T5 Anotar_CaminoCorto_ElCodigoCambioDespuesDelPase (T-753) — sin hallazgos, otra huella no se anota; la misma, sí', () => {
+  const home = tmp('adhoc-home-');
+  const dir = repo();
+  const sid = 's-adhoc-753-e';
+  const archivo = path.join(dir, 'scripts', 'lib', 'plan-review.js');
+  conCarril(home, sid, archivo);
+  const correr = (...a) => spawnSync(process.execPath, [MARKER, ...a], { cwd: dir, env: entornoDe(home, sid), encoding: 'utf8', input: '', windowsHide: true });
+  const args = JSON.parse(correr('freeze-adversarial', '--adhoc').stdout);
+  // un pase entero: sus pruebas guardadas y su resultado; devuelve la ruta del resultado
+  const escribir = (huella) => {
+    const run = carpetaDelPase(LENTES_DEL_PASE);
+    const resultado = path.join(run, 'step-05b-adversarial.json');
+    fs.writeFileSync(resultado, JSON.stringify({ confirmed: [], hallazgos: 0, hallazgos_sin_veredicto: 0, detalle: [],
+      lentes: LENTES_DEL_PASE.map((k) => medida(run, k)), lentes_sin_medir: [], medido: true, huella_del_carril: huella }));
+    return resultado;
+  };
+  // el código cambió entre el pase y la anotación
+  fs.writeFileSync(archivo, 'module.exports = 2;\n');
+  const tarde = correr('mark-adversarial-result', '0', '--adhoc', '--result', escribir(args.huella_del_carril));
+  assert.equal(tarde.status, 2, tarde.stdout + tarde.stderr);
+  assert.match(tarde.stderr, /cambió después del pase/);
+  // (A6) el resultado sin huella (args armados a mano): compara con la que anotó el lanzamiento en el carril
+  const sinHuella = correr('mark-adversarial-result', '0', '--adhoc', '--result', escribir(undefined));
+  assert.equal(sinHuella.status, 2, sinHuella.stdout + sinHuella.stderr);
+  assert.match(sinHuella.stderr, /cambió después del pase/);
+  // sobre el código de ahora, con el pase corrido otra vez, se anota
+  const ahora = JSON.parse(correr('freeze-adversarial', '--adhoc').stdout).huella_del_carril;
+  assert.notEqual(ahora, args.huella_del_carril);
+  const bien = correr('mark-adversarial-result', '0', '--adhoc', '--result', escribir(ahora));
+  assert.equal(bien.status, 0, bien.stdout + bien.stderr);
+});
+
+// ── T6 a T8: la huella del carril la pone el arnés, no la sesión (T-867) ──────────────────────────────────────────
+
+const VERDICT = path.join(SCRIPTS, 'lib', 'adversarial-verdict.js');
+/** El estado del carril de la sesión `sid`, como lo dejó el arnés. */
+const carrilDe = (state, sid) => JSON.parse(fs.readFileSync(path.join(state, 'adhoc', `${sid}.json`), 'utf8'));
+
+// T6 Juntar_CaminoCorto_HuellaAManoNoVale
+// 🔴 Falla con: la sesión que escribe la misma huella en el pase y en la repetición, a mano, y `juntar` las junta aunque
+// el arnés nunca anotó el lanzamiento de ese pase: la huella dice el cambio que la sesión quiso, no el que se midió (T-867)
+test('T6 Juntar_CaminoCorto_HuellaAManoNoVale (T-867) — sin el lanzamiento anotado por el arnés, no junta', () => {
+  const k = 'false-positive-edge';
+  const run = carpetaDelPase(LENTES_DEL_PASE);
+  const parte = { lentes: [medida(run, k)], solo_lentes: [k], base_del_pase: BASE, huella_del_carril: HUELLA };
+  const r = juntarRepeticion(paseDelCarril(run, [k]), parte, { resultado: path.join(run, 'step-05b-adversarial.json'), repo: run, desde: 0 });
+  assert.ok(r.error, 'una huella escrita en los dos archivos no alcanza');
+  assert.match(r.error, /no anotó/);
+});
+
+// T7 Cli_Juntar_CaminoCorto_LaHuellaLaPoneElArnes
+// 🔴 Falla con: un pase lanzado con la herramienta Workflow cuyo resultado no trae la huella, y `juntar` lo rechaza
+// aunque el arnés anotó su lanzamiento sobre ese cambio; la sesión tenía que escribirla a mano (T-867)
+test('T7 Cli_Juntar_CaminoCorto_LaHuellaLaPoneElArnes (T-867) — sin huella en los archivos junta con la anotada; otra, no', () => {
+  const home = tmp('adhoc-home-');
+  const dir = repo();
+  const sid = 's-adhoc-867-a';
+  const state = conCarril(home, sid, path.join(dir, 'scripts', 'lib', 'plan-review.js'));
+  const congelado = spawnSync(process.execPath, [MARKER, 'freeze-adversarial', '--adhoc'], { cwd: dir, env: entornoDe(home, sid), encoding: 'utf8', input: '', windowsHide: true });
+  assert.equal(congelado.status, 0, congelado.stderr);
+  const anotada = carrilDe(state, sid).paseLanzado.huella;
+  const k = 'false-positive-edge';
+  const run = carpetaDelPase(LENTES_DEL_PASE);
+  const previo = path.join(run, 'step-05b-adversarial.json');
+  const rep = path.join(run, 'repeticion-del-pase.json');
+  const juntar = (s, pase, repeticion) => {
+    fs.writeFileSync(previo, JSON.stringify(pase));
+    fs.writeFileSync(rep, JSON.stringify(repeticion));
+    // la repetición escribió su prueba después del resultado del pase
+    const despues = new Date(fs.statSync(previo).mtimeMs + 1000);
+    for (const f of ['COMO-SE-CORRIO.txt', 'probe.js.txt']) fs.utimesSync(path.join(run, 'step-05b-probes', `caza-${k}`, f), despues, despues);
+    return spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { cwd: run, env: entornoDe(home, s), encoding: 'utf8', windowsHide: true });
+  };
+  const sinHuella = { lentes: [medida(run, k)], solo_lentes: [k], base_del_pase: BASE };
+  const bien = juntar(sid, paseDelCarril(run, [k], null), sinHuella);
+  assert.equal(bien.status, 0, bien.stderr);
+  const juntado = JSON.parse(fs.readFileSync(previo, 'utf8'));
+  assert.equal(juntado.medido, true);
+  assert.equal(juntado.huella_del_carril, anotada, 'el resultado juntado lleva la huella que anotó el arnés');
+  // un archivo con otra huella es de otro cambio
+  const otra = juntar(sid, paseDelCarril(run, [k], 'd'.repeat(64)), sinHuella);
+  assert.equal(otra.status, 2, otra.stderr);
+  assert.match(otra.stderr, /otra huella/);
+  // otra sesión, sin carril: la misma huella escrita a mano en los dos no junta
+  const ajena = juntar('s-sin-carril-867', paseDelCarril(run, [k], anotada), { ...sinHuella, huella_del_carril: anotada });
+  assert.equal(ajena.status, 2, ajena.stderr);
+  assert.match(ajena.stderr, /no anotó/);
+  // el código cambió después del lanzamiento y nadie pidió los args otra vez: la repetición no es sobre lo medido
+  fs.writeFileSync(path.join(dir, 'scripts', 'lib', 'plan-review.js'), 'module.exports = 2;\n');
+  const cambiado = juntar(sid, paseDelCarril(run, [k], null), sinHuella);
+  assert.equal(cambiado.status, 2, cambiado.stderr);
+  assert.match(cambiado.stderr, /cambió después del lanzamiento/);
+});
+
+// T9 Cli_Juntar_CaminoCorto_PruebaAnteriorAlLanzamiento
+// 🔴 Falla con: `juntar` en un camino corto que mide las pruebas desde la fecha del archivo del pase y no desde el
+// lanzamiento anotado: lo que dejó un pase anterior, sobre otro cambio, cuenta (T-868)
+test('T9 Cli_Juntar_CaminoCorto_PruebaAnteriorAlLanzamiento (T-868) — lo de antes del lanzamiento anotado no cuenta', () => {
+  const home = tmp('adhoc-home-');
+  const dir = repo();
+  const sid = 's-adhoc-868-a';
+  conCarril(home, sid, path.join(dir, 'scripts', 'lib', 'plan-review.js'));
+  const k = 'false-positive-edge';
+  // las pruebas de las lentes quedaron de antes; el pase se lanza (y se anota) después
+  const run = carpetaDelPase(LENTES_DEL_PASE);
+  // stable-data: la hora sólo sirve para fijar a mano la fecha de las pruebas una hora antes; ninguna prueba compara la hora
+  const antes = new Date(Date.now() - 3600 * 1000);
+  for (const lente of LENTES_DEL_PASE) {
+    for (const f of ['COMO-SE-CORRIO.txt', 'probe.js.txt']) fs.utimesSync(path.join(run, 'step-05b-probes', `caza-${lente}`, f), antes, antes);
+  }
+  const congelado = spawnSync(process.execPath, [MARKER, 'freeze-adversarial', '--adhoc'], { cwd: dir, env: entornoDe(home, sid), encoding: 'utf8', input: '', windowsHide: true });
+  assert.equal(congelado.status, 0, congelado.stderr);
+  const previo = path.join(run, 'step-05b-adversarial.json');
+  const rep = path.join(run, 'repeticion-del-pase.json');
+  fs.writeFileSync(previo, JSON.stringify(paseDelCarril(run, [k], null)));
+  fs.writeFileSync(rep, JSON.stringify({ lentes: [medida(run, k)], solo_lentes: [k], base_del_pase: BASE }));
+  const r = spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { cwd: run, env: entornoDe(home, sid), encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 3, r.stderr);
+  const juntado = JSON.parse(fs.readFileSync(previo, 'utf8'));
+  assert.match(juntado.lentes.find((l) => l.lens === 'determinism-ordering').motivo, /pase anterior/);
+});
+
+// T8 Guion_WorkflowLite_AnotaElLanzamiento
+// 🔴 Falla con: un pase de camino corto lanzado con workflow-lite que lleva la huella en su resultado pero no la deja
+// anotada en el carril: `juntar` no tendría con qué compararla (T-867)
+test('T8 Guion_WorkflowLite_AnotaElLanzamiento (T-867) — la huella del resultado es la anotada en el carril', () => {
+  const home = tmp('adhoc-home-');
+  const dir = repo();
+  const sid = 's-adhoc-867-b';
+  const state = conCarril(home, sid, path.join(dir, 'scripts', 'lib', 'plan-review.js'));
+  const stub = path.join(home, 'stub.js');
+  fs.writeFileSync(stub, 'process.exit(1);\n');
+  // el resultado del pase, con su nombre: otra salida del guion (la de una prueba) no anota nada en el carril
+  const out = path.join(home, 'step-05b-adversarial.json');
+  const args = { repo: dir, files: ['scripts/lib/plan-review.js'], runDir: home, model: 'sonnet', base: BASE.base };
+  spawnSync(process.execPath, [path.join(SCRIPTS, 'workflow-lite.js'), path.join(SCRIPTS, 'adversarial-verify.workflow.js'), '--args', JSON.stringify(args), '--out', out],
+    { cwd: dir, env: entornoDe(home, sid, { TYCON_WFLITE_AGENT_CMD: `${process.execPath} ${stub}` }), encoding: 'utf8', timeout: 60000, windowsHide: true });
+  const huella = JSON.parse(fs.readFileSync(out, 'utf8')).huella_del_carril;
+  assert.match(String(huella), /^[0-9a-f]{16,}$/);
+  const lanzado = carrilDe(state, sid).paseLanzado;
+  assert.ok(lanzado, 'el carril anota el lanzamiento');
+  assert.equal(lanzado.huella, huella);
+  assert.ok(Number.isFinite(Date.parse(lanzado.at)));
+  // y anota cuándo escribió el resultado, contra lo que `juntar` mide la repetición (T-875)
+  assert.ok(Number.isFinite(horaDeEscrito(fs.readFileSync(out, 'utf8'), { stateDir: state })), 'el arnés anotó cuándo escribió el resultado');
+  // otra salida del guion no toca el carril
+  const otraCasa = tmp('adhoc-home-');
+  const otroEstado = conCarril(otraCasa, sid, path.join(dir, 'scripts', 'lib', 'plan-review.js'));
+  spawnSync(process.execPath, [path.join(SCRIPTS, 'workflow-lite.js'), path.join(SCRIPTS, 'adversarial-verify.workflow.js'), '--args', JSON.stringify(args), '--out', path.join(otraCasa, 'salida.json')],
+    { cwd: dir, env: entornoDe(otraCasa, sid, { TYCON_WFLITE_AGENT_CMD: `${process.execPath} ${stub}` }), encoding: 'utf8', timeout: 60000, windowsHide: true });
+  assert.equal(carrilDe(otroEstado, sid).paseLanzado, undefined);
+});
+
+// ── T10 y T11: la hora y la huella del pase en vuelo (T-945, T-947) ─────────────────────────────────────────────────────
+
+/** Una lente repetida, como la deja `juntar`: sólo `k`, con su prueba guardada y la huella que dieron los args. */
+const repeticion = (huella, k = LENTES_DEL_PASE[0]) => {
+  const run = carpetaDelPase([k]);
+  return { lentes: [medida(run, k)], solo_lentes: [k], base_del_pase: BASE, confirmed: [], hallazgos: 0, hallazgos_sin_veredicto: 0, huella_del_carril: huella };
+};
+
+// T10 Redeclarar_CaminoCorto_ConservaLaHoraDelPase
+// 🔴 Falla con (revisión de Fable, H5): `adhoc set` arma el carril con una lista fija de lo que conserva y `paseLanzado`
+// no estaba: al sumar un archivo al carril la hora del pase pasa a ser la de ahora, y las lentes ya medidas salen «la
+// prueba es de un pase anterior» (T-945)
+test('T10 Redeclarar_CaminoCorto_ConservaLaHoraDelPase (T-945) — ampliar el carril no corre la hora del pase en vuelo', () => {
+  const home = tmp('adhoc-home-');
+  const dir = repo();
+  const sid = 's-adhoc-945';
+  const archivo = path.join(dir, 'scripts', 'lib', 'plan-review.js');
+  const state = conCarril(home, sid, archivo);
+  const ruta = path.join(state, 'adhoc', `${sid}.json`);
+  const a = JSON.parse(fs.readFileSync(ruta, 'utf8'));
+  fs.writeFileSync(ruta, JSON.stringify({ ...a, allowedFiles: [archivo], cwd: dir }));
+  const env = entornoDe(home, sid);
+  assert.equal(spawnSync(process.execPath, [MARKER, 'freeze-adversarial', '--adhoc'], { cwd: dir, env, encoding: 'utf8', input: '', windowsHide: true }).status, 0);
+  const lanzado = JSON.parse(fs.readFileSync(ruta, 'utf8')).paseLanzado;
+  assert.ok(lanzado && lanzado.at, 'el lanzamiento quedó anotado');
+  // ampliar el carril con el click de la persona: suma una guía, el código no cambia
+  const { conVentana } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'window-passed.js'));
+  const envSet = { ...env };
+  delete envSet.NODE_OPTIONS;
+  const amp = spawnSync(process.execPath, [MARKER, 'adhoc', 'set', JSON.stringify({ reason: 'arreglo de prueba del laboratorio', datos: 'sin-cambio', allowedFiles: ['scripts/lib/plan-review.js', 'docs/guia.md'] })],
+    { cwd: dir, encoding: 'utf8', env: conVentana(envSet, { via: 'click' }), input: '', windowsHide: true });
+  assert.equal(amp.status, 0, amp.stderr);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(ruta, 'utf8')).paseLanzado, lanzado, 'declarar el carril de nuevo conserva el pase en vuelo');
+});
+
+// T11 PaseEnVuelo_CambioQueNoVence_NoLoTira
+// 🔴 Falla con (revisión de Fable, U1): con el pase en vuelo, un cambio que la constancia perdona (un comentario, T-872)
+// movía la huella: pedir los args para repetir una lente corría la hora y daba otra huella (juntar rechazaba), y anotar
+// el pase sin hallazgos frenaba «cambió después del pase». Había que repetir el pase entero (T-947)
+test('T11 PaseEnVuelo_CambioQueNoVence_NoLoTira (T-947) — un comentario conserva el pase; un cambio de código, no', () => {
+  const home = tmp('adhoc-home-');
+  const dir = repo();
+  const sid = 's-adhoc-947';
+  const archivo = path.join(dir, 'scripts', 'lib', 'plan-review.js');
+  fs.writeFileSync(archivo, 'module.exports = 3;\n');
+  const state = conCarril(home, sid, archivo);
+  const ruta = path.join(state, 'adhoc', `${sid}.json`);
+  const correr = (...a) => spawnSync(process.execPath, [MARKER, ...a], { cwd: dir, env: entornoDe(home, sid), encoding: 'utf8', input: '', windowsHide: true });
+  const args = JSON.parse(correr('freeze-adversarial', '--adhoc').stdout);
+  const lanzado = JSON.parse(fs.readFileSync(ruta, 'utf8')).paseLanzado;
+  // el pase corrió y quedó una lente sin medir; mientras, la sesión agrega un comentario
+  const run = carpetaDelPase(LENTES_DEL_PASE);
+  const previo = { ...paseDelCarril(run, [LENTES_DEL_PASE[0]], args.huella_del_carril) };
+  fs.writeFileSync(archivo, 'module.exports = 3; // el porqué del 3\n');
+  // pedir los args para repetir la lente: la misma huella y la misma hora, y juntar acepta
+  const otra = JSON.parse(correr('freeze-adversarial', '--adhoc').stdout);
+  assert.equal(otra.huella_del_carril, args.huella_del_carril, 'un comentario no cambia el pase en vuelo');
+  assert.equal(JSON.parse(fs.readFileSync(ruta, 'utf8')).paseLanzado.at, lanzado.at, 'la hora del lanzamiento se conserva');
+  assert.deepStrictEqual(otra.repos, args.repos, 'y la base: juntar exige la misma');
+  // juntar con lo que anotó el arnés al lanzar, como la orden `juntar` (T-867): el código de ahora suma un comentario y
+  // la constancia del lanzamiento lo perdona
+  const lanzamiento = lanzamientoDelPase({ stateDir: state, sessionId: sid });
+  assert.equal(lanzamiento.huella, lanzado.huella);
+  const j = juntarRepeticion(previo, repeticion(otra.huella_del_carril), { lanzamiento });
+  assert.ok(!j.error, j.error);
+  // anotar el pase sin hallazgos sobre lo lanzado: vale, porque lo de ahora sólo suma un comentario
+  const resultado = path.join(run, 'step-05b-adversarial.json');
+  fs.writeFileSync(resultado, JSON.stringify({ ...previo, lentes: LENTES_DEL_PASE.map((k) => medida(run, k)), lentes_sin_medir: [], medido: true }));
+  const anotado = correr('mark-adversarial-result', '0', '--adhoc', '--result', resultado);
+  assert.equal(anotado.status, 0, anotado.stdout + anotado.stderr);
+  // la constancia es la de lo que miraron los cazadores: la huella y el sello del lanzamiento, y sigue valiendo
+  const pase = JSON.parse(fs.readFileSync(ruta, 'utf8')).pase;
+  assert.equal(pase.huella, lanzado.huella);
+  assert.deepStrictEqual(pase.sello, lanzado.sello);
+  assert.ok(lanzado.sello, 'el lanzamiento guardó su sello');
+  // un cambio de código sí lo tira: otra huella, otra hora, y anotar el pase viejo frena
+  fs.writeFileSync(archivo, 'module.exports = 4; // el porqué del 3\n');
+  const nueva = JSON.parse(correr('freeze-adversarial', '--adhoc').stdout);
+  assert.notEqual(nueva.huella_del_carril, args.huella_del_carril);
+  assert.notEqual(JSON.parse(fs.readFileSync(ruta, 'utf8')).paseLanzado.at, lanzado.at);
+  const tarde = correr('mark-adversarial-result', '0', '--adhoc', '--result', resultado);
+  // frena: las pruebas son de antes del lanzamiento nuevo, y lo lanzado ya no cubre lo de ahora
+  assert.equal(tarde.status, 2, tarde.stdout + tarde.stderr);
+  assert.match(tarde.stderr, /cambió después del pase|pase anterior/);
+  // con pruebas de después del lanzamiento nuevo, un resultado con la huella vieja tampoco se anota: lo lanzado ahora no
+  // es lo que miró ese pase
+  const run2 = carpetaDelPase(LENTES_DEL_PASE);
+  const viejo = path.join(run2, 'step-05b-adversarial.json');
+  fs.writeFileSync(viejo, JSON.stringify({ ...previo, lentes: LENTES_DEL_PASE.map((k) => medida(run2, k)), lentes_sin_medir: [], medido: true }));
+  const otraHuella = correr('mark-adversarial-result', '0', '--adhoc', '--result', viejo);
+  assert.equal(otraHuella.status, 2, otraHuella.stdout + otraHuella.stderr);
+  assert.match(otraHuella.stderr, /cambió después del pase/);
 });
