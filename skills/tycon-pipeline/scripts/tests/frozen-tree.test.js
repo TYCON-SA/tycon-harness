@@ -17,6 +17,7 @@
 //        que no se deja leer, sí
 //   8.270 el papeleo de «Probar en vivo»: la marca DODRT-C8 de un criterio, el estado de una tanda y el guion de la
 //        prueba en vivo que su registro nombra con la misma huella; el texto de un criterio y el código siguen contando
+//   T9h-T9i un choque con main resuelto a mano se nombra con sus renglones y pide sólo la vuelta de main (T-872)
 //   ListaDelPase_LoQuitado* la lista del pase trae lo que el cambio quitó (el código borrado y los renglones quitados),
 //        con tope; sin nada quitado, la entrada no suma campos; si no se puede leer, el pase no se lanza
 //
@@ -1043,6 +1044,76 @@ test('T9g MainRound_OwnChangeInUnlaunchedRound_IsNotMainRound — un cambio prop
   assert.notStrictEqual(v3.r.status, 0, salida(v3.r));
   const log = fs.readFileSync(path.join(C.estado(), 'gates.log'), 'utf8');
   assert.doesNotMatch(log, /"name":"main-merge-round"/);
+});
+
+// 🔴 Falla con: un choque con main resuelto a mano contaba como un cambio propio del pedido entero: pasado el tope pedía
+// la vuelta extra con firma del dueño, aunque lo único que nadie vio era lo resuelto (T-872). Ahora se nombra en `choqueResuelto` con los renglones de lo resuelto, y «Preparar» pide la vuelta de main sobre ese
+// archivo, sin tope ni firma. Un cambio propio fuera del choque no entra ahí, y sigue pidiendo la vuelta de siempre.
+test('T9h Seal_ConflictResolvedByHand_IsNamedWithItsLines (T-872) — un choque resuelto a mano se nombra con sus renglones', () => {
+  const resolver = (R, texto) => {
+    R.avanzarMain({ 'a.js': 'uno de main\ndos\ntres\ncuatro\ncinco\n' });
+    try { R.git('merge', '-q', '--no-edit', 'origin/main'); } catch (_) { /* choca: se resuelve a mano */ }
+    fs.writeFileSync(path.join(R.repo, 'a.js'), texto);
+    R.git('add', 'a.js');
+    R.git('commit', '-qm', 'resuelto');
+  };
+  let R = conMain();
+  let antes = ft().seal(R.repo).tree;
+  let mainAntes = ft().puntoComunConMain(R.repo).sha;
+  resolver(R, 'uno resuelto a mano\notro renglón del choque\ndos\ntres\ncuatro\ncinco\n');
+  let d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
+  assert.deepStrictEqual([d.files, d.mezclaLimpia || [], d.choqueResuelto], [['a.js'], [], [{ f: 'a.js', renglones: [{ desde: 1, hasta: 2 }] }]]);
+  // además un cambio propio fuera del choque: no es «sólo el choque»
+  R = conMain();
+  antes = ft().seal(R.repo).tree;
+  mainAntes = ft().puntoComunConMain(R.repo).sha;
+  resolver(R, 'uno resuelto a mano\ndos\ntres cambiado después\ncuatro\ncinco\n');
+  d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
+  assert.deepStrictEqual([d.files, d.choqueResuelto || []], [['a.js'], []]);
+  // el choque en el último renglón, resuelto sin salto al final (hallazgo del pase): se nombra igual, con su renglón
+  R = conMain();
+  mainAntes = ft().puntoComunConMain(R.repo).sha;
+  R.avanzarMain({ 'a.js': 'uno\ndos\ntres\ncuatro\ncinco de main\n' });
+  fs.writeFileSync(path.join(R.repo, 'a.js'), 'uno\ndos\ntres\ncuatro\ncinco de la corrida\n');
+  R.git('commit', '-qam', 'la corrida cambia el último renglón');
+  antes = ft().seal(R.repo).tree;
+  try { R.git('merge', '-q', '--no-edit', 'origin/main'); } catch (_) { /* choca: se resuelve a mano */ }
+  fs.writeFileSync(path.join(R.repo, 'a.js'), 'uno\ndos\ntres\ncuatro\ncinco resuelto');
+  R.git('add', 'a.js');
+  R.git('commit', '-qm', 'resuelto sin salto al final');
+  d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
+  assert.deepStrictEqual(d.choqueResuelto || [], [{ f: 'a.js', renglones: [{ desde: 5, hasta: 5 }] }], JSON.stringify(d));
+  // sin traer main no hay choque que nombrar
+  R = conMain();
+  antes = ft().seal(R.repo).tree;
+  mainAntes = ft().puntoComunConMain(R.repo).sha;
+  fs.writeFileSync(path.join(R.repo, 'a.js'), 'uno cambiado\ndos\ntres\ncuatro\ncinco\n');
+  d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
+  assert.deepStrictEqual([d.files, d.choqueResuelto || []], [['a.js'], []]);
+});
+
+test('T9i PrepareCommit_ConflictResolvedByHand_AsksMainRoundOnlyForIt (T-872) — el choque resuelto pide la vuelta de main, sin tope ni firma', () => {
+  const { C, reloop } = vueltaDeMainArmada('s-ft9i', 1);
+  const g = C.codigo.git;
+  // main cambia el mismo renglón que la corrida: choque, resuelto a mano
+  g('checkout', '-q', 'main');
+  fs.writeFileSync(path.join(C.codigo.repo, 'src', 'a.js'), CINCO_9F.replace('const uno = 1;', 'const uno = 7;'));
+  g('commit', '-qam', 'otro pedido');
+  g('checkout', '-q', 'feat/x');
+  try { g('merge', '-q', '--no-edit', 'main'); } catch (_) { /* choca */ }
+  fs.writeFileSync(path.join(C.codigo.repo, 'src', 'a.js'), CINCO_9F.replace('const uno = 1;', 'const uno = 17;'));
+  g('add', 'src/a.js');
+  g('commit', '-qm', 'choque resuelto');
+  const r = prepararCommit(C);
+  assert.strictEqual(r.status, 2, salida(r));
+  assert.doesNotMatch(salida(r), MISMATCH, salida(r));
+  assert.match(salida(r), /choque resuelto a mano en los renglones 1-1/);
+  assert.doesNotMatch(salida(r), /--extra-round/);
+  const v2 = reloop(2, ['src/a.js']);
+  assert.strictEqual(v2.r.status, 0, salida(v2.r));
+  assert.strictEqual(v2.json.mode, 'main-merge-round', salida(v2.r));
+  assert.deepStrictEqual(v2.json.main_merge_conflicts, ['src/a.js (renglones 1-1)']);
+  assert.match(v2.json.note, /Con choque resuelto a mano/);
 });
 
 // 🔴 Falla con: un archivo cuenta como de main sólo si en la foto revisada era igual al de main. En una rama apilada sobre

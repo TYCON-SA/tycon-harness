@@ -9,8 +9,9 @@
  *     «Preparar» pasaría, es decir, sin nada en `distintos`.
  *
  *   · `comparar({ marker, v, storyAbs, stateDir, cierre })`: `{ error }` o `{ distintos, adentro, papeleo, deMain,
- *     sinSepararMain, huellas, movidos, sinCodigo, mezclaLimpia }`. `mezclaLimpia`: los distintos que son lo revisado más
- *     una fusión limpia de main (frozen-tree.js `fusionLimpia`). `v` es la vuelta congelada (`frozen-tree.js ultimaVuelta`), `cierre`
+ *     sinSepararMain, huellas, movidos, sinCodigo, mezclaLimpia, choqueResuelto }`. `mezclaLimpia`: los distintos que son
+ *     lo revisado más una fusión limpia de main (frozen-tree.js `fusionLimpia`); `choqueResuelto`, los que son esa mezcla
+ *     con un choque resuelto a mano y nada más, con los renglones de lo resuelto (frozen-tree.js `choqueResuelto`). `v` es la vuelta congelada (`frozen-tree.js ultimaVuelta`), `cierre`
  *     la hora del cierre de los revisores (lib/steps.js `reviewersClose`), para los comentarios movidos.
  *   · `sinCodigoParaLaVuelta(marker, storyAbs)`: `(repo, tree, rel, storyRel) => bool`, lo que no se ejecuta.
  *   · `rutaDeLaHistoriaEn(repo, storyAbs)`: la ruta de la historia en ese repo, también desde otra copia del mismo repo.
@@ -131,7 +132,7 @@ function sueltoAjeno(marker) {
 function comparar({ marker, v, storyAbs, stateDir, cierre }) {
   const ft = require('./frozen-tree.js');
   const { isControlApproval } = require('./story-gate.js');
-  const out = { distintos: [], adentro: [], papeleo: [], deMain: [], sinSepararMain: [], huellas: [], movidos: [], sinCodigo: [], mezclaLimpia: [], ajenos: [] };
+  const out = { distintos: [], adentro: [], papeleo: [], deMain: [], sinSepararMain: [], huellas: [], movidos: [], sinCodigo: [], mezclaLimpia: [], choqueResuelto: [], ajenos: [] };
   const noPideVuelta = sinCodigoParaLaVuelta(marker, storyAbs);
   const ajeno = sueltoAjeno(marker);
   // sólo comentarios movidos: contra una vuelta ya cerrada y de esta historia; nunca una lanzada sin cerrar
@@ -166,6 +167,8 @@ function comparar({ marker, v, storyAbs, stateDir, cierre }) {
       else {
         out.distintos.push({ repo: r.repo, f });
         if ((c.mezclaLimpia || []).includes(f)) out.mezclaLimpia.push({ repo: r.repo, f });
+        const ch = (c.choqueResuelto || []).find((x) => x.f === f);
+        if (ch) out.choqueResuelto.push({ repo: r.repo, f, renglones: ch.renglones });
       }
     }
     out.papeleo.push(...c.papeleo);
@@ -176,4 +179,4 @@ function comparar({ marker, v, storyAbs, stateDir, cierre }) {
   return out;
 }
 
-module.exports = { comparar, sinCodigoParaLaVuelta, rutaDeLaHistoriaEn, dondeViveLaHistoria };
+module.exports = { comparar, sinCodigoParaLaVuelta, rutaDeLaHistoriaEn, dondeViveLaHistoria, QUE_SE_SIRVE, QUE_SE_COMPILA, NOMBRE_DE_PRUEBA };
