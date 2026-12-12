@@ -163,7 +163,7 @@ function informe({ runDir, stateDir }) {
   const lentes = contar(hallazgos.map((h) => h.lens));
   const plan = {
     medido: rev.medido,
-    revisiones: rev.medido ? rev.lineas.length : null,
+    revisiones: rev.medido ? rev.lineas.filter((g) => g.cambio !== true).length : null,
     rechazos: rev.medido ? rev.lineas.filter((g) => g.veredicto === 'rechazado').length : null,
     aprobado: rev.medido ? rev.lineas.some((g) => /^aprobado/.test(g.veredicto || '')) : null,
     resultados_leidos: res.length,

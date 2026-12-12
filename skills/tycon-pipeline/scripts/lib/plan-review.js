@@ -496,7 +496,7 @@ function preparar({ lanza, destino, estado, designada, config, juez = null, home
   {
     const v = cuartaVuelta({ estado, destino: dest, marker });
     if (v.falta) return no(v.vueltas === null ? `no pude leer el registro de vueltas (${v.motivo}): sin saber cuántas van no se lanza`
-      : `ya van ${v.vueltas} vueltas de la revisión del plan de esta historia: la próxima la decide una persona. La sesión ${dest} le pregunta (marker.js review-ask --kind plan, antes del cuadro), se anota su respuesta (marker.js review-answer --kind plan --choice review${dest === lanza ? '' : ` --for-session ${dest}`}) y recién ahí se lanza`);
+      : `${delJuez ? `${delJuez}; ` : ''}ya van ${v.vueltas} vueltas de la revisión del plan de esta historia: la próxima la decide una persona. La sesión ${dest} le pregunta (marker.js review-ask --kind plan, antes del cuadro), se anota su respuesta (marker.js review-answer --kind plan --choice review${dest === lanza ? '' : ` --for-session ${dest}`}) y recién ahí se lanza`);
   }
   let plan;
   try { plan = planDe(marker); } catch (e) { return no(`no pude encontrar el plan de la corrida (${e.message})`); }
@@ -953,6 +953,7 @@ function cambioDelPlan(viejo, nuevo) {
  */
 function juezPorElCorredor(o) {
   try {
+    process.stderr.write('ℹ️  el plan cambió después de la revisión: le pregunto a un modelo si sólo responde a lo que ella pidió (puede tardar unos minutos)\n');
     const pedido = crypto.randomBytes(16).toString('hex');
     const args = { modo: 'plan', pedido, model: o.modelo || MODELO, ...(o.effort ? { effort: o.effort } : {}), repo: o.repo || null,
       planRevisado: o.planRevisado, planNuevo: o.planNuevo, sumadas: o.sumadas, quitadas: o.quitadas, hallazgos: o.hallazgos || [], notas: o.notas || [] };
@@ -1013,8 +1014,9 @@ function cambioQueSoloResponde({ lanza, destino, estado, marker, juez }) {
   let delicate;
   try { delicate = pipeline().computeDelicate({ story: storyDe(marker), repo: marker.repoPath, planText: plan.texto, batch: batchDe(parte) }); } catch (_) { delicate = { value: true }; }
   if (delicate.value !== c.delicate.value) return fallo('el cambio vuelve delicada a la historia');
-  // el juicio es contra la revisión que hizo el pase: un «cambia» anotado no se vuelve a preguntar, ni con el plan retocado
-  const base = c.cambio && c.cambio.base ? c.cambio.base : c.id;
+  // el juicio es contra el plan que revisó el pase (su huella): un «cambia» anotado no se vuelve a preguntar, ni con el plan
+  // retocado ni repitiendo el pase sobre el mismo plan revisado
+  const base = huellaRevisada;
   const nego = juezYaNego({ estado, lanza, destino, corrida, base });
   if (nego) return fallo(nego);
   const { quitadas, sumadas } = cambioDelPlan(revisado, plan.texto);
@@ -1054,7 +1056,7 @@ function cambioQueSoloResponde({ lanza, destino, estado, marker, juez }) {
 const JUICIO = 'plan-change-judge';
 
 /**
- * Si un modelo ya juzgó que un cambio al plan revisado por `base` cambia lo que el plan hace, el motivo; si no, null.
+ * Si un modelo ya juzgó que un cambio al plan revisado (`base`, su huella) cambia lo que el plan hace, el motivo; si no, null.
  * Con el registro ilegible no se sabe: cuenta como que sí.
  */
 function juezYaNego({ estado, lanza, destino, corrida, base }) {
@@ -1472,7 +1474,7 @@ function textoPropioPorLaRevision(dado) {
 
 /** El texto de una aprobación por la revisión, armado por el arnés con su constancia. */
 function textoDeLaAprobacion(c) {
-  return `revisión ${c.id} ${c.veredicto} (${c.modelo}), lanzada por la sesión ${c.lanzo}`;
+  return `revisión ${c.id} ${c.veredicto} (${c.modelo}), lanzada por la sesión ${c.lanzo}${c.cambio ? ', con un cambio posterior al plan que un modelo juzgó que sólo responde a lo que pidió' : ''}`;
 }
 
 /**
@@ -1639,7 +1641,7 @@ function accionDelPlan({ estado, sesion, marker, config, home, ahora = Date.now(
     // un plan cambiado después de una revisión aprobada va primero al juez del cambio, que no es otra vuelta: si el
     // juez no lo deja pasar, `plan-review` pide la respuesta de la cuarta vuelta antes de lanzar el pase entero
     const alJuez = deOtraVersion && APROBADOS.includes(c.veredicto) && typeof c.plan_revisado === 'string'
-      && !juezYaNego({ estado, lanza: c.lanzo, destino: c.destino, corrida: corridaDe(marker), base: c.cambio && c.cambio.base ? c.cambio.base : c.id });
+      && !juezYaNego({ estado, lanza: c.lanzo, destino: c.destino, corrida: corridaDe(marker), base: c.cambio ? c.cambio.revisado : c.huellas.plan });
     const v = alJuez ? { falta: false } : cuartaVuelta({ estado, destino: sesion, marker });
     if (v.falta) {
       out.cuartaVuelta = { vueltas: v.vueltas };
