@@ -2799,6 +2799,14 @@ test('Destino_LaPropiaSesionConOtrasMayusculas_SeNiega (T-1006)', (t) => {
   const enElGuion = (pedida) => ow.exigir({ firma: 'adhoc-lane', argv: [MARKER, 'adhoc', 'set', '{}', '--for-session', pedida], propia: 'ses-coord', casa, ahora: AHORA, salir: () => {} });
   assert.deepStrictEqual([enElGuion('SES-COORD').codigo, /otras mayúsculas/.test(enElGuion('SES-COORD').motivo)], [1, true]);
   assert.deepStrictEqual([enElGuion('_NOSESSION').codigo, /«_nosession» es el nombre/.test(enElGuion('_NOSESSION').motivo)], [1, true]);
+  // (Fable) la sesión que nombra el comando, sin --for-session: en el freno, en el guion y al fijar el destino
+  const nombrada = pedirConDelegacion(casa, `node ${MARKER} clear-session SES-COORD --lost`);
+  assert.strictEqual(nombrada.decision, 'deny', nombrada.texto);
+  assert.match(nombrada.texto, /es la tuya \(ses-coord\) escrita con otras mayúsculas/);
+  const guionNombrada = (sid) => ow.exigir({ firma: 'lost-run', argv: [MARKER, 'clear-session', sid, '--lost'], propia: 'ses-coord', casa, ahora: AHORA, salir: () => {} });
+  assert.deepStrictEqual([guionNombrada('SES-COORD').codigo, /otras mayúsculas/.test(guionNombrada('SES-COORD').motivo)], [1, true]);
+  assert.deepStrictEqual([guionNombrada('_NOSESSION').codigo, /«_nosession» es el nombre/.test(guionNombrada('_NOSESSION').motivo)], [1, true]);
+  assert.deepStrictEqual(ow.fijarDestino({ r: { via: 'terminal', destino: '_NOSESSION' }, propia: null, leerMarcador: () => null, env: {} }).codigo, 2);
 });
 
 // 🔴 Falla con: un camino corto pedido para una sesión cuya carpeta no se conoce (sin transcripción), delegado o hecho y

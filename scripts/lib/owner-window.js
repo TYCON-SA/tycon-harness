@@ -3548,10 +3548,14 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
   if (propia === '_nosession') propia = null;
   const i = argv.indexOf('--for-session');
   const pedida = i >= 0 ? argv[i + 1] : null;
-  // sin mirar mayúsculas, como el freno (T-1006): en un disco que no las distingue son el mismo marcador
-  if (pedida !== null && String(pedida).toLowerCase() === SIN_SESION) return { codigo: 1, motivo: NO_ES_SESION };
-  if (pedida && propia && pedida !== propia && String(pedida).toLowerCase() === String(propia).toLowerCase()) {
-    return { codigo: 1, motivo: `--for-session ${pedida} es esta sesión (${propia}) escrita con otras mayúsculas: escribila igual` };
+  // sin mirar mayúsculas, como el freno (T-1006): en un disco que no las distingue son el mismo marcador. La pedida con
+  // --for-session y la que nombra el comando (clear-session <sesión>)
+  for (const [nombre, como] of [[pedida, `--for-session ${pedida}`], [sesionNombrada(firma, argv), `la sesión ${sesionNombrada(firma, argv)}`]]) {
+    if (nombre === null || nombre === undefined) continue;
+    if (String(nombre).toLowerCase() === SIN_SESION) return { codigo: 1, motivo: NO_ES_SESION };
+    if (propia && nombre !== propia && String(nombre).toLowerCase() === String(propia).toLowerCase()) {
+      return { codigo: 1, motivo: `${como} es esta sesión (${propia}) escrita con otras mayúsculas: escribila igual` };
+    }
   }
   // otra sesión, sólo para las firmas que el catálogo marca así: la firma la pide la sesión propia para la pedida
   const s = firmaDe(firma);
@@ -3659,7 +3663,7 @@ function fijarDestino({ r, propia, necesitaMarcador = false, leerMarcador, casa,
   // sin sesión (ni propia ni pedida) el guion sigue como estaba: no hay a qué sesión pasar
   if (!destino) return { codigo: 0, destino: null, constancia: { via: r && r.via } };
   // «sin sesión» como destino pasaría sin comparar la corrida que vio el dueño
-  if (destino === SIN_SESION) return { codigo: 2, motivo: NO_ES_SESION };
+  if (String(destino).toLowerCase() === SIN_SESION) return { codigo: 2, motivo: NO_ES_SESION };
   if (!SESION.test(destino)) return { codigo: 2, motivo: 'la sesión destino de la firma no se puede leer' };
   const leer = leerMarcador || ((sid) => marcadorEn(path.join(stateDir(casa === undefined ? casaDeLaCuenta() : casa), 'active', `${sid}.json`)));
   let hoy;
