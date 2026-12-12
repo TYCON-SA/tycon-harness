@@ -260,3 +260,20 @@ test('CarpetasDelArnes_NoPiden', (t) => {
     assert.equal(pideOtraVuelta(path.join(dir, rel), { storyPath: story }), false, rel);
   }
 });
+
+// Una prueba del proyecto en una carpeta que se llama como una de instrucciones para un agente sigue siendo una prueba: no
+// cuenta siempre para lo revisado. Lo que sí es instrucción (el texto de una skill, el código de un gancho) sigue
+// contando, y sin raíz de repo no se sabe si la carpeta de pruebas es del proyecto (T-790)
+test('CuentaSiempre_PruebaEnCarpetaDeInstrucciones_NoCuenta (T-790)', (t) => {
+  const { cuentaSiempre } = require('../lib/reloop-code.js');
+  const { dir } = repo(t, { git: true });
+  for (const rel of ['skills/x/scripts/tests/step-runners.test.js', 'src/hooks/useA.test.ts', 'src/Commands/CrearTests.cs', 'hooks/__tests__/a.js']) {
+    assert.equal(cuentaSiempre(path.join(dir, rel)), false, rel);
+  }
+  for (const rel of ['skills/x/SKILL.md', 'src/hooks/useA.ts', 'agents/revisor.md', 'skills/x/tests/LEEME.md', 'CLAUDE.md']) {
+    assert.equal(cuentaSiempre(path.join(dir, rel)), true, rel);
+  }
+  const suelto = fs.mkdtempSync(path.join(os.tmpdir(), 'reloop-code-sin-git-'));
+  t.after(() => fs.rmSync(suelto, { recursive: true, force: true }));
+  assert.equal(cuentaSiempre(path.join(suelto, 'skills', 'x', 'tests', 'a.test.js')), true, 'sin raíz de repo cuenta');
+});

@@ -109,7 +109,8 @@ function pideOtraVuelta(file, { storyPath, repoPath } = {}) {
 // el portón de «Preparar» (marker-shared.js) y la vuelta sin código del re-loop: con uno de éstos, la vuelta no se cierra
 // sola y el portón frena.
 //   · una carpeta de instrucciones para un agente (skills, agents, commands, steps, prompts, rules, hooks, integrations,
-//     packs, guides), en cualquier nivel;
+//     packs, guides), en cualquier nivel. Una prueba del proyecto ahí adentro (`src/hooks/useX.test.ts` de una app
+//     React, `skills/<x>/tests/` del arnés) no es una instrucción: es una prueba, y no pide otra vuelta;
 //   · un archivo de instrucciones suelto (CLAUDE.md, CLAUDE.local.md, AGENTS.md, GEMINI.md);
 //   · una imagen en una ruta de pruebas o de referencias, que una prueba visual compara (cada herramienta usa su carpeta:
 //     `*-snapshots`, `__screenshots__`, `backstop_data`, `baseline_images`, `.loki/reference`, `.reg/expected`);
@@ -125,7 +126,9 @@ function cuentaSiempre(file) {
   const abs = path.resolve(String(file));
   const raiz = raizDelRepo(abs);
   const rel = (raiz ? path.relative(raiz, abs) : abs).split(path.sep).join('/');
-  if (DE_INSTRUCCIONES.test(rel) || INSTRUCCION_SUELTA.test(path.posix.basename(rel))) return true;
+  // sin raíz de repo no se sabe si la carpeta de pruebas es del proyecto: cuenta como siempre
+  const prueba = !!raiz && require('./atdd-order.js').isTestPath(rel);
+  if ((DE_INSTRUCCIONES.test(rel) && !prueba) || INSTRUCCION_SUELTA.test(path.posix.basename(rel))) return true;
   if (IMAGENES.test(rel) && DE_PRUEBA_VISUAL.test(rel)) return true;
   try { return require('./save-ok.js').esSensible(rel); } catch (_) { return true; }
 }

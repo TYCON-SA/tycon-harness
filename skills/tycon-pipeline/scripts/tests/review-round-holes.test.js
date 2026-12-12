@@ -7,7 +7,8 @@
 //   T-784  pasado el tope, con la última vuelta extra lanzada entera (con o sin la foto automática, una o dos extra), traer
 //          main con una mezcla limpia pide la vuelta de main (sin firma), no otra vuelta extra; también en un clon sin
 //          origin/main; y una main local o de otro clon con commits propios no los da por «de main»
-//   T-790  pasado el tope, un cambio que sólo toca una prueba se cierra solo, también sin la foto automática
+//   T-790  pasado el tope, un cambio que sólo toca una prueba se cierra solo, también sin la foto automática y también
+//          con la prueba en una carpeta que se llama como una de instrucciones para un agente (`hooks`, `skills`)
 //   T-788  la foto de una vuelta tiene la hora de su sello (lo que leyeron los revisores), no la del disco al lanzar el
 //          último revisor: lo cambiado entre servirla y lanzarla entra en el delta de la vuelta siguiente
 //   T-775  pedir el set otra vez sin lanzar revisores no suma una vuelta
@@ -318,9 +319,11 @@ test('T2d VueltaDeMain_DosExtrasSinFotoAutomatica (T-784) — con las dos vuelta
 
 // Pasado el tope, con la vuelta extra lanzada entera, un cambio que sólo toca una prueba: «Preparar» no pide otra vuelta y
 // el re-loop la cierra sola, sin firma
-function soloUnaPruebaDespuesDeLaExtra(sid, opciones) {
+function soloUnaPruebaDespuesDeLaExtra(sid, opciones, rel = 'test/a.test.js') {
   const C = vueltasHechas(sid, 2, opciones);
-  editar(C, 'test/a.test.js', "require('../src/a.js');\n// no depende de la carpeta de las guías\n");
+  fs.mkdirSync(path.dirname(path.join(C.codigo.repo, rel)), { recursive: true });
+  editar(C, rel, "require('../src/a.js');\n// no depende de la carpeta de las guías\n");
+  C.codigo.git('add', rel);
   C.codigo.git('commit', '-qam', 'la prueba');
   const r = C.correr('marker.js', ['complete-step', 'prepare-commit', '--out-of-order']);
   assert.doesNotMatch(salida(r), /lo que se guarda no es lo revisado|--extra-round/, salida(r));
@@ -339,6 +342,12 @@ test('T4 SoloUnaPrueba_PasadoElTope_SeCierraSola (T-790) — con la foto automá
 test('T4b SoloUnaPrueba_SinLaFotoAutomatica_SeCierraSola (T-790) — la vuelta extra cuenta como vista con la foto de su sello', () => {
   soloUnaPruebaDespuesDeLaExtra('s-rrh-790b', { sinFoto2: true });
 });
+// 🔴 Falla con: una prueba en una carpeta que se llama como una de instrucciones para un agente (`src/hooks/`, la de una
+// app React; `skills/<x>/tests/`, la del arnés) contaba como instrucción: pasado el tope, «Preparar» frenaba con «lo que
+// se guarda no es lo revisado» y la vuelta pedía la firma del dueño (T-790)
+test('T4c SoloUnaPrueba_EnCarpetaDeInstrucciones_SeCierraSola (T-790) — una prueba no es una instrucción por la carpeta donde vive', () => {
+  soloUnaPruebaDespuesDeLaExtra('s-rrh-790c', {}, 'src/hooks/a.test.js');
+});
 
 // 🔴 Falla con: pedir el set de una vuelta otra vez antes de lanzar sus revisores, con un archivo cambiado en el medio,
 // la anotaba como una vuelta nueva: con una sola vuelta lanzada, la cuenta llegaba al tope (T-775)
@@ -355,6 +364,7 @@ test('T5 PedirElSetDosVecesSinLanzar_NoSumaVuelta (T-775) — la vuelta cuenta c
   // la misma vuelta pedida otra vez puede quedar anotada dos veces: lo que cuenta es que no aparece la 2
   assert.deepStrictEqual([...new Set(C.gates().filter((g) => g.name === 'review-served').map((g) => g.iter))], [1], 'pedir el set sin lanzarlo no suma');
 });
+
 
 // 🔴 Falla con: en un clon compartido, la foto de lo revisado tomaba un archivo sin seguir de otra sesión; cuando esa
 // sesión se lo llevó, «Preparar» lo contaba como cambio posterior a la revisión y no dejaba cerrar (T-782)
