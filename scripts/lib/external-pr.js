@@ -473,8 +473,9 @@ function salidaAOtroProgramaEnElTexto(cmd) {
   if (tuberiaACuenta(cmd)) return true;
   // un blanco o un operador escapado delante de un `#` (`: a\ #; … | bash`, `a\;#`): el `#` no abre un comentario, y el
   // lector común lo toma por uno y no ve lo que sigue en el renglón. Hasta que el lector lo lea bien, frena (revisión y
-  // novena mirada de Fable de T-990)
-  if (/\\[\s;&|()]#/.test(cmd)) return true;
+  // novena mirada de Fable de T-990). Lo mismo con un blanco que bash toma por letra (un salto de página, U+00A0, U+2028):
+  // el lector lo toma por blanco (décima mirada)
+  if (/\\[\s;&|()]#|[^\S \t\n]#/.test(cmd)) return true;
   // un `<<` que una lectura toma por heredoc y la otra no (`: '<<EOF'`, `x=$((1<<EOF))`): los renglones de abajo pueden
   // ser comandos o cuerpo. Se juzgan siempre las dos lecturas: que terminen en el mismo lugar no dice que lean lo mismo
   // (una `\` al final del renglón del `<<`; revisión de Fable de U1c)

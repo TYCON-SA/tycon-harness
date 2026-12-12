@@ -861,6 +861,9 @@ test('T37 SalidaAUnaTerminal_ComentarioEscapadoYDobleParentesis_Frena — revisi
     `: a\\;#; ${G} | bash`,
     `: a\\&#; ${G} | bash`,
     `: <<E; ${G} a\\||\n E\ncat\nE\nbash`,
+    // décima mirada de Fable: un blanco que bash toma por letra delante del `#`
+    `: \f#; ${G} | bash`,
+    `: \u00a0#; ${G} | bash`,
     `export "PATH=/tmp/e:$PATH"; ${G} | cat`,
     `cat x() { sh; }; ${G} | cat`,
     `function x cat { sh; }; ${G} | cat`,
