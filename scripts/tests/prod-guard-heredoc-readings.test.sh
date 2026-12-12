@@ -17,6 +17,8 @@
 #   T4b HeredocToShellOrRun_StillBlocks    — el heredoc a un shell, escrito y corrido, a una carpeta oculta, con otro
 #                                            `gh` o con un destino relativo tras un `cd` sigue saliendo 2
 #   T4c SessionFolder_OnlyAJobFolder       — la carpeta de la sesión cuenta sólo si está en `jobs/` de Claude Code
+#   T5 EchoWrittenAndRun_Blocks            — (T-971) lo que un echo o un printf escribe y el mismo comando corre frena
+#   T5b EchoWrittenNotRun_Passes           — lo que escriben y nada corre sigue saliendo 0
 #
 # 🔴 HOME de laboratorio siempre, y los nombres protegidos se arman al correr: el freno vivo frena un comando que los
 #    lleva enteros. Con /opt/tycon presente las costuras no existen y la suite no mide; en una máquina con el freno se
@@ -49,7 +51,12 @@ fs.mkdirSync(REPOS, { recursive: true });
 fs.writeFileSync(path.join(PIPE, NI), '{}');
 fs.writeFileSync(path.join(CASA, '.claude', 'shell-snapshots', `snapshot-zsh-${Date.now()}-aaaaaa.sh`),
   '# Snapshot file\n# Functions\n# Aliases\nexport PATH=/usr/bin\n');
-// la carpeta de trabajo de una sesión de fondo (T4)
+// un repo con un servidor declarado como producción (T5), y la carpeta de trabajo de una sesión de fondo (T4)
+const PROD = 'x.database.windows.net';
+const R = path.join(REPOS, 'r');
+fs.mkdirSync(path.join(R, '.tycon'), { recursive: true });
+spawnSync('git', ['init', '-q', '.'], { cwd: R, windowsHide: true });
+fs.writeFileSync(path.join(R, '.tycon', 'production' + '.json'), JSON.stringify({ servers: [{ host: PROD, environment: 'produccion', keychain: 'tycon-prod-x' }] }));
 const JOB = path.join(CASA, '.claude', 'jobs', 'abc123');
 fs.mkdirSync(path.join(JOB, 'tmp'), { recursive: true });
 
@@ -145,6 +152,54 @@ else no(`T4b HeredocToShellOrRun_StillBlocks: ${malos4b.map(([k, r]) => `«${k}�
 const r4c = corre(`cat > $CLAUDE_JOB_DIR/pr.md <<${q}EOF${q}\n${REGLA}\nEOF`, { CLAUDE_JOB_DIR: path.join(CASA, '.claude') });
 if (r4c.rc === 2) ok('T4c SessionFolder_OnlyAJobFolder');
 else no(`T4c SessionFolder_OnlyAJobFolder: rc=${r4c.rc}`);
+
+// T5 (T-971): lo que un echo o un printf escribe y el mismo comando corre son comandos, como el heredoc escrito y
+// corrido; lo escrito que nada corre sigue siendo texto
+const P = `sqlcmd -S ${PROD} -Q "select 1"`;
+const FRENAN5 = {
+  'echo a un guion y bash': `echo ${q}${P}${q} > /tmp/hr-t5/x.sh && bash /tmp/hr-t5/x.sh`,
+  'echo a una nota y sh por la entrada': `echo ${q}${P}${q} > /tmp/hr-t5/x.md && sh < /tmp/hr-t5/x.md`,
+  'printf y bash': `printf %s ${q}${P}${q} > /tmp/hr-t5/x.sh; bash /tmp/hr-t5/x.sh`,
+  'printf con escapes': `printf ${q}sqlcmd -S ${PROD}\\n${q} > /tmp/hr-t5/x.sh; sh /tmp/hr-t5/x.sh`,
+  'echo y source': `echo ${q}${P}${q} > /tmp/hr-t5/x.sh; source /tmp/hr-t5/x.sh`,
+  'echo y el guion por su ruta': `echo ${q}${P}${q} > x.sh && chmod +x x.sh && ./x.sh`,
+  'echo, tee y bash': `echo ${q}${P}${q} | tee /tmp/hr-t5/x.sh >/dev/null; bash /tmp/hr-t5/x.sh`,
+  'echo a una variable y bash de la misma': `echo ${q}${P}${q} > "$D/x.sh" && bash "$D/x.sh"`,
+  'echo a una variable y bash con el mismo nombre': `echo ${q}${P}${q} > "$D/x.sh" && bash /tmp/x.sh`,
+  'echo a $F y bash $F': `echo ${q}${P}${q} > "$F" && bash "$F"`,
+  'echo anexado y bash -e': `echo ${q}${P}${q} >> /tmp/hr-t5/x.sh && bash -e /tmp/hr-t5/x.sh`,
+  'echo de python y python3': `echo ${q}import os; os.system("sqlcmd -S ${PROD} -Q select1")${q} > /tmp/hr-t5/x.py && python3 /tmp/hr-t5/x.py`,
+  'adentro de bash -c': `bash -c ${q}echo "${P}" > /tmp/hr-t5/x.sh; bash /tmp/hr-t5/x.sh${q}`,
+  'cd y relativo': `cd /tmp/hr-t5 && echo ${q}${P}${q} > x.sh && bash x.sh`,
+  // lo que encontró la revisión de Fable: el heredoc a un intérprete, `cat x | bash`, un grupo, `<<<` y los lanzadores
+  'heredoc a un .py y python3': `cat > /tmp/hr-t5/r.py <<${q}EOF${q}\nimport os; os.system("sqlcmd -S ${PROD} -Q select1")\nEOF\npython3 /tmp/hr-t5/r.py`,
+  'heredoc a un .js y node': `cat > /tmp/hr-t5/r.js <<${q}EOF${q}\nrequire("child_process").execSync("sqlcmd -S ${PROD} -Q select1")\nEOF\nnode /tmp/hr-t5/r.js`,
+  'echo y cat | bash': `echo ${q}${P}${q} > /tmp/hr-t5/x.sh && cat /tmp/hr-t5/x.sh | bash`,
+  'grupo de echo y bash': `{ echo ${q}#!/bin/bash${q}; echo ${q}${P}${q}; } > /tmp/hr-t5/x.sh && bash /tmp/hr-t5/x.sh`,
+  'cat con <<< y bash': `cat > /tmp/hr-t5/x.sh <<< ${q}${P}${q} && bash /tmp/hr-t5/x.sh`,
+  'tee con <<< y bash': `tee /tmp/hr-t5/x.sh <<< ${q}${P}${q} >/dev/null && bash /tmp/hr-t5/x.sh`,
+  'echo y uv run': `echo ${q}import os; os.system("sqlcmd -S ${PROD} -Q select1")${q} > /tmp/hr-t5/x.py && uv run /tmp/hr-t5/x.py`,
+  'echo y npx tsx': `echo ${q}require("child_process").execSync("sqlcmd -S ${PROD} -Q select1")${q} > /tmp/hr-t5/x.ts && npx tsx /tmp/hr-t5/x.ts`,
+  'echo y deno run': `echo ${q}require("child_process").execSync("sqlcmd -S ${PROD} -Q select1")${q} > /tmp/hr-t5/x.js && deno run -A /tmp/hr-t5/x.js`,
+};
+const PASAN5 = {
+  'echo a una nota sola': `echo ${q}${P}${q} > /tmp/hr-t5/notas.md`,
+  'echo a una nota y git add': `echo ${q}${P}${q} > /tmp/hr-t5/notas.md && git -C /tmp/hr-t5 add notas.md`,
+  'echo a una nota y bash de otro guion': `echo ${q}${P}${q} > /tmp/hr-t5/notas.md && bash /tmp/hr-t5/otro.sh`,
+  'echo a una variable y bash de otro nombre': `echo ${q}${P}${q} > "$D/notas.md" && bash "$D/arranque.sh"`,
+  'echo a una nota y node -e': `echo ${q}${P}${q} > /tmp/hr-t5/notas.md && node -e ${q}console.log(1)${q}`,
+  'echo sin servidor y bash': `echo ${q}ls -la${q} > /tmp/hr-t5/x.sh && bash /tmp/hr-t5/x.sh`,
+  // un destino que es una variable entera no se empareja con un guion de nombre legible, ni con un comodín que no le cuadra
+  'echo a $NOTAS y node de un guion': `echo ${q}${P}${q} >> "$NOTAS" && node scripts/x.js`,
+  'echo a $TMPFILE y una herramienta que lo lee': `echo ${q}${P}${q} > "$TMPFILE" && "$HARNESS/scripts/tools/x.js" "$TMPFILE"`,
+  'echo a una nota y bash de un comodín': `echo ${q}${P}${q} > /tmp/hr-t5/notas.md && bash scripts/*.sh`,
+};
+const malos5 = Object.entries(FRENAN5).map(([k, c]) => [k, corre(c)]).filter(([, r]) => r.rc !== 2);
+if (!malos5.length) ok(`T5 EchoWrittenAndRun_Blocks (${Object.keys(FRENAN5).length} formas)`);
+else no(`T5 EchoWrittenAndRun_Blocks: ${malos5.map(([k, r]) => `«${k}»=${r.rc}`).join(' · ')}`);
+const malos5b = Object.entries(PASAN5).map(([k, c]) => [k, corre(c)]).filter(([, r]) => r.rc !== 0);
+if (!malos5b.length) ok(`T5b EchoWrittenNotRun_Passes (${Object.keys(PASAN5).length} formas)`);
+else no(`T5b EchoWrittenNotRun_Passes: ${malos5b.map(([k, r]) => `«${k}»=${r.rc} ${r.motivo}`).join(' · ')}`);
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`heredoc-readings: ${pasaron} bien · ${fallos} mal`);
