@@ -18,6 +18,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { fakeHomeEnv } = require('./lib/fake-home.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 const VERDICT = path.join(SCRIPTS, 'lib', 'adversarial-verdict.js');
@@ -27,7 +28,7 @@ const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 /** `juntar` por la línea de comandos lee lo que anotó el arnés al lanzar: con una casa de prueba, nunca la real. */
 function entornoDePrueba() {
   const home = tmp('adv-repeat-home-');
-  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 's-adv-repeat', TYCON_HOME: '' };
+  const env = { ...process.env, ...fakeHomeEnv(home), CLAUDE_CODE_SESSION_ID: 's-adv-repeat', TYCON_HOME: '' };
   for (const k of ['NODE_TEST_CONTEXT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'TYCON_STATE_DIR']) delete env[k];
   return env;
 }
