@@ -383,9 +383,9 @@ function frenoDelCommit(t, c, { carril = false } = {}) {
 // manda a mirar donde no es (11 cortes y 20 avisos así el 11/12, con el tiempo en la medida del camino corto).
 test('T7c BashGateClock_CommitGate_SlowStepIsNamed @T-899 — el freno del commit dice en qué paso se le fue el tiempo', (t) => {
   const lento = (paso) => new RegExp(`on-pre-commit LENTO: decidió en \\d+ ms, con un tope de 20 s; el paso más lento: ${paso} \\(\\d{5} ms\\)`);
-  // una corrida por cada archivo que anota: on-pre-commit.js sin camino corto, y save-brake.js con uno
+  // sin camino corto, y con uno: la medida del carril cae en el freno de guardar
   for (const [carril, pieza, paso] of [[false, 'batch-scope.js', 'mirando las piezas de la ejecución'],
-    [true, 'risk-paths.js', 'el camino corto: el riesgo']]) {
+    [true, 'risk-paths.js', 'el freno de guardar']]) {
     const c = corral(t);
     const r = frenoDelCommit(t, c, { carril })({ JUMP_ON: pieza, JUMP_MS: '12500' });
     assert.strictEqual(r.status, 0, `${pieza}: ${r.stderr}`);

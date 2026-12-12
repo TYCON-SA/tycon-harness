@@ -1813,35 +1813,26 @@ function decidirCarril({ command, cwd, sid, home }) {
   // no hay un guardado siguiente que lo cuente. Sin empujar, el siguiente sí lo cuenta. No se busca el `git add` en el texto:
   // tiene sinónimos y atajos, y la palabra puede estar en un mensaje
   const subeLoSinSeguir = dudas.length > 0 || cs.some((c) => c.opaco) || (cs.some((c) => c.tipo === 'push' || c.tipo === 'pr') && !esSoloEmpujar(command, cs, home, donde));
-  // cada paso se le anota al reloj del freno del commit (lib/gate-clock.js): si tarda o lo cortan, el registro dice cuál
-  const paso = (texto) => { try { require('./gate-clock.js').anotarPaso(`el camino corto: ${texto}`); } catch (_) { /* sin reloj, nada */ } };
   // una medida por vuelta, y los cuatro frenos la leen, en este orden: el tope, la pantalla (antes que el riesgo: la maqueta y
   // la captura pueden ser archivos del repo, y los revisores tienen que medir lo que se guarda con ellas), los datos y el riesgo
   const vuelta = (carril, registrar, alDia, medida) => {
-    if (!medida) paso('midiendo lo que cambió');
     const m = medida || base.medirLoPropio(carril, { repos: [...new Set([...delCarril, ...delComando])] });
-    paso('el tope y la lista');
     const tope = esDelCarril ? frenoDelTope(carril, sid, home, delCarril, subeLoSinSeguir, registrar, m) : null;
     if (registrar && tope) return { freno: tope };
     const lista = esDelCarril ? frenoDeLaLista(carril, sid, home, { registrar, medida: m, sinSeguir: subeLoSinSeguir }) : null;
     if (registrar && lista) return { freno: lista };
     // las pruebas y la rama: las reglas del carril con lista (uno viejo, sin ella, sigue como antes)
-    paso('la rama');
     const rama = esDelCarril ? frenoDeLaRama(carril, sid, home, cs, { registrar }) : null;
     if (registrar && rama) return { freno: rama };
-    paso('las pruebas');
     const pruebas = esDelCarril ? frenoDeLasPruebas(carril, sid, home, { registrar, medida: m }) : null;
     if (registrar && pruebas) return { freno: pruebas };
     // el arreglo de un rojo de CI: el control que falló, otra vez, en local
-    if (carril.ciRojo) paso('los controles de CI en local');
     const ciRojo = esDelCarril && carril.ciRojo ? require('./ci-red-lane.js').frenoAlGuardar(carril) : null;
     if (registrar && ciRojo) return { freno: ciRojo };
-    paso('la pantalla y los datos');
     const pantalla = esDelCarril ? frenoDePantalla(carril, sid, home, delCarril, { registrar, medida: m }) : null;
     if (registrar && pantalla && pantalla.texto) return { freno: pantalla };
     const datos = esDelCarril ? frenoDeDatos(carril, sid, home, delCarril, { sinSeguir: subeLoSinSeguir, registrar, medida: m }) : null;
     if (registrar && datos && datos.texto) return { freno: { texto: datos.texto } };
-    paso('el riesgo');
     const riesgo = frenoDelRiesgo(carril, sid, home, delComando, { registrar, medida: m, alDia });
     if (registrar && riesgo) return { freno: riesgo };
     return { m, frenaria: !!(tope || lista || rama || pruebas || ciRojo || (pantalla && pantalla.texto) || (datos && datos.texto) || riesgo), pantalla, datos };
@@ -1850,7 +1841,6 @@ function decidirCarril({ command, cwd, sid, home }) {
   if (v.frenaria) {
     // antes de frenar, con `main` traído otra vez, una sola vez para los cuatro: lo que frena pudo venir de otro pedido, por
     // una rama que ya lo tenía. Se registra sólo lo que frena después
-    paso('trayendo main para volver a medir');
     const b = basesAlDia(a, sid, home);
     a = b.adhoc;
     v = vuelta(a, true, b.alDia);
@@ -1881,7 +1871,6 @@ function decidirCarril({ command, cwd, sid, home }) {
   // pueda anotar no frena el guardado: sale en pantalla y queda en el registro
   const sinAnotar = [];
   if (esDelCarril) {
-    paso('la constancia del guardado');
     const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
     for (const r of commitean) {
       const g = base.anotarGuardadoDelCarril({ adhoc: a, medida: v.m, repo: r, dir });
