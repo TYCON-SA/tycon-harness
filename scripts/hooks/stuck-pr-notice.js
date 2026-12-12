@@ -69,7 +69,8 @@
 //
 // LOS HALLAZGOS DE CALIDAD ABIERTOS EN MAIN, en la misma foto (`quality-findings.list`): la plataforma puede darlos sólo de
 // la rama principal, y el chequeo de antes de encolar sólo ve los que el análisis del pedido anota en sus renglones. Con
-// main en cero, cualquiera es nuevo: el renglón nombra el más nuevo, que apunta al último pedido que entró.
+// main en cero, cualquiera es nuevo: el renglón nombra el más nuevo, que apunta al último pedido que entró. Con alguno
+// abierto, o sin poder leerlos, el re-encolado de fondo no encola y dice por qué (T-1002).
 //
 // EL CUIDADOR DE PEDIDOS (scripts/tools/pr-keeper.js): con uno vivo en la máquina, la lectura de fondo la hace él en cada
 // vuelta. El arranque y el turno de la coordinadora leen su foto de hoy sin salir a la red ni lanzar otra lectura, y el
@@ -437,8 +438,10 @@ async function refrescar(tree, home = os.homedir()) {
     try { guardarMotivos(dir, declarados.repos, leidas, motivos, ahora); } catch { /* sin guardar, la próxima lectura los busca otra vez */ }
     escribirJson(propiosDe(dir), leerPropios({ repos: declarados.repos, ahora }));
     if (declarados.publico) escribirJson(afueraDe(dir), leerAfuera(declarados.publico, tree, ahora));
-    escribirJson(alertasDe(dir), await leerAlertas(declarados.repos, tree, ahora));
-    reencolarLosListos(dir, declarados.repos, leidas, ahora, { home });
+    const alertas = await leerAlertas(declarados.repos, tree, ahora);
+    escribirJson(alertasDe(dir), alertas);
+    // la calidad de main recién leída: con un hallazgo abierto, o sin saberlo, no se re-encola (T-1002)
+    reencolarLosListos(dir, declarados.repos, leidas, ahora, { home, calidad: alertas.calidad });
   } finally {
     try { fs.rmSync(candadoDe(dir), { force: true }); } catch { /* vence solo */ }
   }
@@ -808,13 +811,45 @@ function deAfuera(p, equipo) {
     : `es de ${limpio(p.author || 'una cuenta que la plataforma no dijo', 40)}, de afuera del equipo: lo encola la persona con la firma del pedido de afuera`;
 }
 
+// CON HALLAZGOS DE CALIDAD ABIERTOS EN MAIN NO SE RE-ENCOLA (T-1002). La regla: un hallazgo abierto en main se arregla
+// con un pedido antes de encolar el siguiente; el chequeo de antes de encolar no lo ve, porque el análisis del pedido sólo
+// anota los renglones que toca. El 12/12, con dos abiertos en main, la lectura de fondo re-encoló sola el #2688. Mira la
+// lectura de `quality-findings.list` de la rama principal (la de la misma vuelta, o la foto de las alertas de main de las
+// últimas 24 h). La lista que no se pudo leer es «no sé», nunca «cero»: sin saber, tampoco se re-encola. Sólo un repo con
+// la calidad apagada (`no_soportado`) no tiene nada que mirar.
+
+/** La lectura de calidad de main de la foto de las alertas, si es de las últimas 24 h; si no, undefined («no sé»). */
+function calidadDeLaFoto(dir, ahora) {
+  const foto = leerJson(alertasDe(dir));
+  const edad = foto ? ahora - Date.parse(foto.at) : NaN;
+  return edad >= 0 && edad < 24 * HORA_MS && foto.calidad && typeof foto.calidad === 'object' && !Array.isArray(foto.calidad) ? foto.calidad : undefined;
+}
+
+/** Por qué la calidad de main de un repo no deja re-encolar (abiertos, o no se sabe), o null si está en cero o apagada. */
+function bloqueoDeCalidad(calidad, repo) {
+  const nombre = limpio(repo.repo, 60);
+  const noSe = (por) => `no sé si main de ${nombre} tiene hallazgos de calidad abiertos (${por}): sin saberlo no lo encolo`;
+  if (!calidad || typeof calidad !== 'object') return noSe('no hay una lectura de hoy');
+  const x = calidad[claveDe(repo)];
+  if (!x) return noSe('la lectura no trajo este repo');
+  if (x.reason === 'no_soportado') return null;
+  if (!x.ok) return noSe(motivoBreve(x));
+  if (!Array.isArray(x.value)) return noSe('la lectura no trajo una lista');
+  if (!x.value.length) return null;
+  const [h] = x.value.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.number - a.number);
+  const n = x.value.length;
+  return `main de ${nombre} tiene ${n >= 100 ? '100 o más' : n} ${n > 1 ? 'hallazgos de calidad abiertos' : 'hallazgo de calidad abierto'}`
+    + ` (el más nuevo, #${Number(h.number)} ${limpio(h.rule, 80)}): se arregla con un pedido antes de encolar el siguiente`;
+}
+
 /**
  * Los pedidos para re-encolar y los que quedaron afuera con su motivo: `{ encolar: [{ clave, repo, number, nodeId,
  * punta }], esperan: [{ clave, linea }] }`. Un pedido ya intentado con la misma punta no se vuelve a intentar. Sólo se
  * encola con `equipo` leído (`{ cuentas }`): sin él, o con `{ error }`, `encolar` sale vacío, y uno de afuera o de un
- * fork sale en `esperan` sólo cuando se sabe.
+ * fork sale en `esperan` sólo cuando se sabe. `calidad` es la lectura de `quality-findings.list` de main por repo
+ * (`bloqueoDeCalidad`): sin ella, o con un hallazgo abierto, `encolar` sale vacío y el pedido va a `esperan`.
  */
-function paraReencolar(repos, leidas, intentos = {}, ahora = Date.now(), { equipo, retenidos = {} } = {}) {
+function paraReencolar(repos, leidas, intentos = {}, ahora = Date.now(), { equipo, retenidos = {}, calidad } = {}) {
   const encolar = [];
   const esperan = [];
   const conEquipo = Boolean(equipo && Array.isArray(equipo.cuentas));
@@ -832,6 +867,12 @@ function paraReencolar(repos, leidas, intentos = {}, ahora = Date.now(), { equip
       }
       const antes = intentos[clave];
       if (antes && antes.punta === p.sourceCommit) continue;
+      // con hallazgos de calidad abiertos en main, o sin saberlo, espera al pedido que los arregla (T-1002)
+      const sinCalidad = bloqueoDeCalidad(calidad, repo);
+      if (sinCalidad) {
+        esperan.push({ clave, linea: `⚠️ pedido ${p.number} (${limpio(repo.repo, 60)}) quedó fuera de la cola ${comoQuedoAfuera(p, ahora)}: no lo re-encolo porque ${sinCalidad} · ${limpio(p.sourceBranch, 120)}` });
+        continue;
+      }
       // el pedido con prioridad de su repo va primero: éste espera a que entre
       const ret = retenidos[claveDe(repo)];
       if (ret && ret.number !== p.number) {
@@ -885,7 +926,8 @@ function leerIntentos(dir) {
 /**
  * Re-encola los listos de la lectura, fallando cerrado: con los intentos ilegibles no hace nada, y cada intento se anota
  * ANTES de llamar a GitHub (si no se puede anotar, no se encola): un intento sin anotar se repetiría en cada lectura.
- * Quién es del equipo sale de external-pr.js (`opciones.equipo` en las pruebas); si no se sabe, no se encola nada.
+ * Quién es del equipo sale de external-pr.js (`opciones.equipo` en las pruebas); si no se sabe, no se encola nada. Con
+ * hallazgos de calidad abiertos en main (`opciones.calidad`, o la foto de hoy), o sin saberlo, tampoco.
  */
 function reencolarLosListos(dir, repos, leidas, ahora, opciones = {}) {
   const { intentos, problema } = leerIntentos(dir);
@@ -905,7 +947,9 @@ function reencolarLosListos(dir, repos, leidas, ahora, opciones = {}) {
   // misma retención) dice por qué
   let retenidos;
   try { retenidos = retencion({ dir, casa: opciones.home || os.homedir(), repos, leidas, ahora }).porRepo; } catch { return; }
-  const { encolar } = paraReencolar(repos, leidas, intentos, ahora, { equipo, retenidos });
+  // la calidad de main de la misma vuelta; si quien llama no la trae, la de la foto de hoy, y sin foto no se sabe (T-1002)
+  const calidad = opciones.calidad !== undefined ? opciones.calidad : calidadDeLaFoto(dir, ahora);
+  const { encolar } = paraReencolar(repos, leidas, intentos, ahora, { equipo, retenidos, calidad });
   if (!encolar.length) return;
   const pendientes = Object.fromEntries(encolar.map((e) => [e.clave, { punta: e.punta, nodeId: e.nodeId, at: new Date(ahora).toISOString(), ok: false, detalle: 'sin respuesta todavía' }]));
   try { escribirJson(reencoladosDe(dir), { ...intentos, ...pendientes }); } catch { return; }
@@ -1056,7 +1100,7 @@ function coordinatorLines({ home = os.homedir(), tree = path.resolve(process.env
   const todas = [...trabados.filter((t) => t.prioridad).map((t) => t.linea), ...(alertas.vieja ? [] : alertas.lineas), ...reglaSinAnalisis(declarados.repos, foto.lecturas),
     ...caidasDeLaCola(declarados.repos, foto.lecturas, now, leerMotivos(dir)),
     ...lineasDeReencolado(declarados.repos, foto.lecturas, intentos, now),
-    ...paraReencolar(declarados.repos, foto.lecturas, intentos, now, { retenidos: ret.porRepo }).esperan.map((e) => e.linea),
+    ...paraReencolar(declarados.repos, foto.lecturas, intentos, now, { retenidos: ret.porRepo, calidad: calidadDeLaFoto(dir, now) }).esperan.map((e) => e.linea),
     ...ret.lineas,
     ...trabados.filter((t) => !t.prioridad).map((t) => t.linea)];
   const lines = todas.slice(0, MAX_LINEAS);
@@ -1144,7 +1188,7 @@ async function main() {
   // los que quedaron fuera de la cola después de un empuje: lo que hizo la lectura de fondo, o por qué no los re-encola
   const { intentos, problema: sinIntentos } = leerIntentos(dir);
   if (sinIntentos) console.log(`pedidos re-encolados: ${limpio(sinIntentos, 200)}`);
-  for (const linea of [...reglaSinAnalisis(declarados.repos, leidas), ...lineasDeReencolado(declarados.repos, leidas, intentos, ahora), ...paraReencolar(declarados.repos, leidas, intentos, ahora, { retenidos: ret.porRepo }).esperan.map((e) => e.linea), ...ret.lineas]) {
+  for (const linea of [...reglaSinAnalisis(declarados.repos, leidas), ...lineasDeReencolado(declarados.repos, leidas, intentos, ahora), ...paraReencolar(declarados.repos, leidas, intentos, ahora, { retenidos: ret.porRepo, calidad: calidadDeLaFoto(dir, ahora) }).esperan.map((e) => e.linea), ...ret.lineas]) {
     trabados.push({ ms: Number.MAX_SAFE_INTEGER, creado: Infinity, number: 0, linea });
   }
   let sinGuardar = false;

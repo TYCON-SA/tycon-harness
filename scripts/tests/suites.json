@@ -562,6 +562,12 @@
       "requiere": []
     },
     {
+      "__nota": "U1c (12/12): el freno del commit lee el comando con el lector común (leerComando): un commit que corre por eval, xargs, bash -lc, timeout o una sustitución cuenta; el texto de un heredoc, un printf o un comentario no; lo que corre por ssh tampoco. Con los casos de la repetición sobre los comandos reales.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/pre-commit-reader.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "censo de reglas sin control, recomendación 1 (6/12): fuera de una ejecución y de un camino rápido, git push pregunta en la ventana de permiso; dentro, el agente empuja su rama de trabajo solo; el commit local, el pedido y el empuje de prueba pasan afuera. Repo de git temporal con origin local, HOME temporal.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/save-brake-push-outside.test.js",
