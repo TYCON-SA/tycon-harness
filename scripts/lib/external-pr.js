@@ -464,6 +464,10 @@ function salidaAOtroProgramaEnElTexto(cmd) {
   // de Fable de T-990). Entre la tubería y el `((` puede haber blancos, una `\` al final del renglón o un comentario
   // (pase adversarial de T-990); un `||` no es una tubería, salvo que su primer `|` vaya escapado (`a\||((…`)
   if (tuberiaACuenta(cmd)) return true;
+  // una tubería al final de un renglón y un renglón que empieza con `((`: entre los dos puede ir el cuerpo de un heredoc
+  // que el lector cierra antes que bash (un renglón con la marca y blancos a los costados). Sin seguir el heredoc, frena
+  // (sexta mirada de Fable de T-990)
+  if (/\|&?[ \t]*(?:#[^\n]*)?\n/.test(cmd) && /(?:^|\n)[ \t]*\(\(/.test(cmd)) return true;
   // un blanco escapado delante de un `#` (`: a\ #; … | bash`): el `#` no abre un comentario, y el lector común lo toma
   // por uno y no ve lo que sigue en el renglón. Hasta que el lector lo lea bien, frena (revisión de Fable de T-990)
   if (/\\[ \t]#/.test(cmd)) return true;

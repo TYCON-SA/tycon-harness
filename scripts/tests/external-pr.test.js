@@ -851,6 +851,8 @@ test('T37 SalidaAUnaTerminal_ComentarioEscapadoYDobleParentesis_Frena — revisi
     'gh pr list -R acme/arnes --json body,mergeable -q \'.[].body\' -S a\\\\\\||((cat /dev/null); bash)',
     // quinta mirada de Fable: el cuerpo de un heredoc entre el `|` y el `((`
     `: <<E; ${G} |\nx\nE\n((cat /dev/null); bash)`,
+    // sexta mirada de Fable: el lector cierra el heredoc en un renglón con la marca y un blanco delante; bash no
+    `: <<E; ${G} |\n E\ncat\nE\n((cat /dev/null); bash)`,
     `export "PATH=/tmp/e:$PATH"; ${G} | cat`,
     `cat x() { sh; }; ${G} | cat`,
     `function x cat { sh; }; ${G} | cat`,
