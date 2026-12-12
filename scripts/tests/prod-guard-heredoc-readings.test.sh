@@ -12,6 +12,11 @@
 #   T2 HeredocReadings_CommonForms_Pass    — las formas de siempre (el mensaje del commit con heredoc, una nota a un
 #                                            archivo, `<<` en una cuenta o en un texto) siguen saliendo 0
 #   T3 HeredocReadings_SecondReading_NoPassRecord — un comando que pasa con las dos lecturas anota un solo «pasó»
+#   T4 HeredocToFile_TextNamingAServer_Passes — (T-962) el texto de un heredoc a un archivo (la carpeta de la sesión,
+#                                            una temporal) con `cd` o `gh pr create` al lado es texto, y sale 0
+#   T4b HeredocToShellOrRun_StillBlocks    — el heredoc a un shell, escrito y corrido, a una carpeta oculta, con otro
+#                                            `gh` o con un destino relativo tras un `cd` sigue saliendo 2
+#   T4c SessionFolder_OnlyAJobFolder       — la carpeta de la sesión cuenta sólo si está en `jobs/` de Claude Code
 #
 # 🔴 HOME de laboratorio siempre, y los nombres protegidos se arman al correr: el freno vivo frena un comando que los
 #    lleva enteros. Con /opt/tycon presente las costuras no existen y la suite no mide; en una máquina con el freno se
@@ -44,12 +49,15 @@ fs.mkdirSync(REPOS, { recursive: true });
 fs.writeFileSync(path.join(PIPE, NI), '{}');
 fs.writeFileSync(path.join(CASA, '.claude', 'shell-snapshots', `snapshot-zsh-${Date.now()}-aaaaaa.sh`),
   '# Snapshot file\n# Functions\n# Aliases\nexport PATH=/usr/bin\n');
+// la carpeta de trabajo de una sesión de fondo (T4)
+const JOB = path.join(CASA, '.claude', 'jobs', 'abc123');
+fs.mkdirSync(path.join(JOB, 'tmp'), { recursive: true });
 
-function corre(cmd) {
+function corre(cmd, entorno = {}) {
   const payload = JSON.stringify({ tool_name: 'Bash', hook_event_name: 'PreToolUse', cwd: '/tmp', tool_input: { command: cmd } });
   const r = spawnSync(process.execPath, [HOOK], {
     input: payload, encoding: 'utf8', timeout: 20000,
-    env: { ...process.env, HOME: CASA, TYCON_REPOS_ROOT: REPOS, TYCON_PROD_SESSION_SINCE: '0' },
+    env: { ...process.env, HOME: CASA, TYCON_REPOS_ROOT: REPOS, TYCON_PROD_SESSION_SINCE: '0', CLAUDE_JOB_DIR: JOB, ...entorno },
   });
   return { rc: r.status, motivo: ((r.stderr || '').match(/Motivo: (.*)/) || [])[1] || '' };
 }
@@ -98,6 +106,45 @@ const r3 = corre(`echo "x <<EOF"\necho hola\nEOF`);
 const despues = lineas();
 if (r3.rc === 0 && despues - antes <= 1) ok('T3 HeredocReadings_SecondReading_NoPassRecord');
 else no(`T3 HeredocReadings_SecondReading_NoPassRecord: rc=${r3.rc}, ${despues - antes} línea(s) nuevas en el registro ${r3.motivo}`);
+
+// T4 (T-962): el texto de un heredoc que va a un archivo es texto, aunque nombre un servidor en una variable. El caso
+// real: la descripción de un pedido escrita en la carpeta de la sesión y el pedido abierto en el mismo comando.
+// Lo que se lo pasa a un shell o a un intérprete sigue frenando (T4b).
+const REGLA = 'az sql server firewall-rule create -g rg -s "$SERVIDOR" -n regla --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4';
+const cuerpo = `El pedido: ${REGLA}\nfin`;
+const PASAN4 = {
+  'carpeta de la sesión y gh pr create': `cat > $CLAUDE_JOB_DIR/tmp/pr.md <<${q}EOF${q}\n${cuerpo}\nEOF\ncd /tmp && gh pr create --base main --title x --body-file $CLAUDE_JOB_DIR/tmp/pr.md`,
+  'carpeta de la sesión sola': `cat > "\${CLAUDE_JOB_DIR}/tmp/pr.md" <<${q}EOF${q}\n${cuerpo}\nEOF`,
+  'temporal y gh pr comment': `cat > /tmp/hr-t4/pr.md <<${q}EOF${q}\n${cuerpo}\nEOF\ngh pr comment 12 --body-file /tmp/hr-t4/pr.md`,
+  'temporal y cd': `cat > /tmp/hr-t4/pr.md <<${q}EOF${q}\n${cuerpo}\nEOF\ncd /tmp`,
+  'tee a la carpeta temporal': `tee "$TMPDIR/pr.md" <<${q}EOF${q}\n${cuerpo}\nEOF`,
+  // el título de los pedidos lleva paréntesis («tipo(alcance): …»): entre comillas es texto
+  'título con paréntesis': `cat > $CLAUDE_JOB_DIR/tmp/pr.md <<${q}EOF${q}\n${cuerpo}\nEOF\ncd /tmp && gh pr create --title "fix(freno): heredoc a archivo" --body-file $CLAUDE_JOB_DIR/tmp/pr.md`,
+  'título con llaves entre comillas simples': `cat > /tmp/hr-t4/pr.md <<${q}EOF${q}\n${cuerpo}\nEOF\ngh pr create --title ${q}fix{a,b}: x${q} --body-file /tmp/hr-t4/pr.md`,
+};
+const FRENAN4 = {
+  'bash con heredoc': `bash <<${q}EOF${q}\n${REGLA}\nEOF`,
+  'escrito y corrido': `cat > $CLAUDE_JOB_DIR/tmp/x.md <<${q}EOF${q}\n${REGLA}\nEOF\nbash $CLAUDE_JOB_DIR/tmp/x.md`,
+  'escrito y por la entrada de sh': `cat > /tmp/hr-t4/x.md <<${q}EOF${q}\n${REGLA}\nEOF\nsh < /tmp/hr-t4/x.md`,
+  'carpeta oculta adentro de la de la sesión': `cat > $CLAUDE_JOB_DIR/.git/hooks/pre-commit <<${q}EOF${q}\n${REGLA}\nEOF`,
+  'fuera de la carpeta de la sesión': `cat > $CLAUDE_JOB_DIR/../x.md <<${q}EOF${q}\n${REGLA}\nEOF`,
+  'gh con opción antes del subcomando': `cat > /tmp/hr-t4/pr.md <<${q}EOF${q}\n${REGLA}\nEOF\ngh -R o/r pr create --body-file /tmp/hr-t4/pr.md`,
+  'gh api': `cat > /tmp/hr-t4/pr.md <<${q}EOF${q}\n${REGLA}\nEOF\ngh api repos/o/r/pulls --input /tmp/hr-t4/pr.md`,
+  'cd y destino relativo': `cat > pr.md <<${q}EOF${q}\n${REGLA}\nEOF\ncd /tmp`,
+  'sin comillas y con sustitución': `cat > /tmp/hr-t4/pr.md <<EOF\n$(${REGLA})\nEOF`,
+  'sustitución entre comillas dobles en el título': `cat > /tmp/hr-t4/pr.md <<${q}EOF${q}\n${REGLA}\nEOF\ngh pr create --title "$(bash /tmp/hr-t4/pr.md)" --body-file /tmp/hr-t4/pr.md`,
+  'paréntesis fuera de comillas': `cat > /tmp/hr-t4/pr.md <<${q}EOF${q}\n${REGLA}\nEOF\n(cd /tmp && gh pr create --body-file /tmp/hr-t4/pr.md)`,
+};
+const malos4 = Object.entries(PASAN4).map(([k, c]) => [k, corre(c)]).filter(([, r]) => r.rc !== 0);
+if (!malos4.length) ok(`T4 HeredocToFile_TextNamingAServer_Passes (${Object.keys(PASAN4).length} formas)`);
+else no(`T4 HeredocToFile_TextNamingAServer_Passes: ${malos4.map(([k, r]) => `«${k}»=${r.rc} ${r.motivo}`).join(' · ')}`);
+const malos4b = Object.entries(FRENAN4).map(([k, c]) => [k, corre(c)]).filter(([, r]) => r.rc !== 2);
+if (!malos4b.length) ok(`T4b HeredocToShellOrRun_StillBlocks (${Object.keys(FRENAN4).length} formas)`);
+else no(`T4b HeredocToShellOrRun_StillBlocks: ${malos4b.map(([k, r]) => `«${k}»=${r.rc}`).join(' · ')}`);
+// la carpeta de la sesión vale sólo si de verdad está en `jobs/` de la carpeta de Claude Code de esta casa
+const r4c = corre(`cat > $CLAUDE_JOB_DIR/pr.md <<${q}EOF${q}\n${REGLA}\nEOF`, { CLAUDE_JOB_DIR: path.join(CASA, '.claude') });
+if (r4c.rc === 2) ok('T4c SessionFolder_OnlyAJobFolder');
+else no(`T4c SessionFolder_OnlyAJobFolder: rc=${r4c.rc}`);
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`heredoc-readings: ${pasaron} bien · ${fallos} mal`);

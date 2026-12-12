@@ -3144,7 +3144,10 @@ function heredocSoloAArchivo(cmd, indice, partes, tokens, PREFIJOS, vars, expand
   const os = require('os');
   const fs = require('fs');
   const { parseSimpleCommand, sinHeredocs, heredocs } = require(path.join(__dirname, '..', 'lib', 'shell-parse.js'));
-  if (/\$\(|`|[<>]\(|[(){}]/.test(sinHeredocs(cmd))) return false;
+  // una variable entre llaves sin nada más (`${CLAUDE_JOB_DIR}`) es la misma variable: no cuenta como llave; y un
+  // paréntesis o una llave entre comillas es texto (`--title "fix(freno): …"`), salvo `$(`, `${` y la comilla invertida
+  // entre comillas dobles, que el shell sí corre o expande
+  if (/\$\(|`|[<>]\(|[(){}]/.test(sinTextoEntreComillas(sinHeredocs(cmd)).replace(/\$\{[A-Za-z_][A-Za-z0-9_]*\}/g, '$V'))) return false;
   // Con el delimitador sin comillas (`<<EOF`) el shell expande el cuerpo: un `$(…)` o una comilla invertida adentro SE
   // EJECUTA. Sólo se libera un cuerpo con delimitador entre comillas, o sin `$` ni comillas invertidas.
   // El cierre es el del shell (`<<\EOF` y `<<E"OF"` cierran en `EOF`); el delimitador, de letras, números, `_`, `.` y `-`
@@ -3153,12 +3156,17 @@ function heredocSoloAArchivo(cmd, indice, partes, tokens, PREFIJOS, vars, expand
   // Todos los tramos, no sólo la línea del `<<`: un `echo … > ~/.zshrc` al lado también escribe. Las redirecciones las
   // lee el parser del shell (`>&archivo` y `a>archivo` también escriben; una regex con espacio delante no las veía).
   const destinos = [];
+  let conCd = false;
   for (const { texto } of partes) {
     const pp = parseSimpleCommand(texto);
     // una asignación sola cambia qué corre después (`PATH=/tmp/b:$PATH; ls` con `/tmp/b/ls` recién escrito): afuera
     if (!pp.words.length || pp.assignments.length) return false;
     const t = tokens(texto.trim());
-    if (!t.length || !INOFENSIVOS.has(t[0])) return false;        // sin ruta ni prefijo: `cat`, no `/x/cat` ni `sudo cat`
+    if (!t.length) return false;
+    // `cd` no corre nada; después de un `cd`, un destino relativo ya no se resuelve contra la carpeta del evento
+    if (t[0] === 'cd') conCd = true;
+    // sin ruta ni prefijo: `cat`, no `/x/cat` ni `sudo cat`
+    else if (!INOFENSIVOS.has(t[0]) && !abrePedidoConTexto(t)) return false;
     for (const r of pp.redirections) {
       if (r.dup && /^\d+$/.test(String(r.target))) continue;       // `2>&1`: no es un archivo
       if (!r.write) continue;                                      // `< x`: lee, no escribe
@@ -3185,11 +3193,19 @@ function heredocSoloAArchivo(cmd, indice, partes, tokens, PREFIJOS, vars, expand
       }
     }
   };
+  // Las variables de la sesión que el freno ve con el mismo valor que el shell (las dos las hereda de Claude Code): la
+  // carpeta de trabajo de una sesión de fondo, la temporal y la casa. Sólo rutas absolutas sin nada que el shell vuelva a
+  // leer; las del comando no llegan acá, porque un comando con una asignación ya no es sólo contenido
+  const delEntorno = {};
+  for (const n of ['CLAUDE_JOB_DIR', 'TMPDIR', 'HOME']) {
+    const v = process.env[n];
+    if (v && path.isAbsolute(v) && !/[$`*?[\]{}\\\s'"]/.test(v)) delEntorno[n] = v;
+  }
   const resolver = (x) => {
-    const r = NO_LITERAL.test(x) ? (expandir ? expandir(x, vars) : null) : x;
+    const r = NO_LITERAL.test(x) ? (expandir ? expandir(x, { ...delEntorno, ...vars }) : null) : x;
     if (r === null || NO_LITERAL.test(r) || /[*?[\]{}\\]/.test(r)) return null;
     if (/^~(?!\/|$)/.test(r)) return null;                           // `~otro/x`: la carpeta de otro usuario
-    if (!path.isAbsolute(r) && !/^~/.test(r) && !carpetaDelComando) return null;   // relativa sin la carpeta del evento
+    if (!path.isAbsolute(r) && !/^~/.test(r) && (!carpetaDelComando || conCd)) return null;   // relativa sin la carpeta del evento
     const abs = path.resolve(carpetaDelComando || '/', r.replace(/^~(?=\/|$)/, casa));
     if (abs === '/dev/null') return abs;
     // un guion que otro corre (`make`, `npm`, `bash x.sh`, en este comando o en el siguiente) no es contenido, exista o no
@@ -3209,10 +3225,75 @@ function heredocSoloAArchivo(cmd, indice, partes, tokens, PREFIJOS, vars, expand
   if (!rutas.length) return false;
   // comparado en minúsculas: `~/library/LaunchAgents` es `~/Library/LaunchAgents` en el disco de la Mac
   const bajo = (r, raiz) => r.toLowerCase().startsWith(raiz.toLowerCase() + path.sep);
-  return rutas.every((r) => r !== null
-    && [...raices, casaReal].some((raiz) => bajo(r, raiz))
+  // La carpeta de trabajo de esta sesión de fondo vive adentro de la carpeta oculta de Claude Code, y nada corre lo que
+  // se deja ahí: cuenta como una temporal, con la misma regla de carpetas ocultas para lo que va debajo. Sólo la de esta
+  // sesión (la de su variable), y sólo si de verdad está en `jobs/` de la carpeta de Claude Code de esta casa
+  const deLaSesion = (() => {
+    const j = delEntorno.CLAUDE_JOB_DIR;
+    if (!j) return null;
+    let claude;
+    try { claude = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')).claudeDir(casaReal); } catch { return null; }
+    const rj = real(j);
+    if (!rj || !claude) return null;
+    const relativa = path.relative(path.join(claude, 'jobs'), rj);
+    return relativa && !relativa.includes(path.sep) && !relativa.startsWith('.') ? rj : null;
+  })();
+  const sinOcultas = (r, desde) => !r.slice(desde.length).split(path.sep).some((parte) => parte.startsWith('.'));
+  return rutas.every((r) => r !== null && ((deLaSesion && bajo(r, deLaSesion) && sinOcultas(r, deLaSesion))
+    || ([...raices, casaReal].some((raiz) => bajo(r, raiz))
     && !bajo(r, path.join(casa, 'Library')) && !bajo(r, path.join(casaReal, 'Library'))
-    && !r.split(path.sep).some((parte) => parte.startsWith('.')));
+    && !r.split(path.sep).some((parte) => parte.startsWith('.')))));
+}
+
+/**
+ * El comando sin el texto que va entre comillas, para buscar lo que el shell corre: lo de comillas simples (también
+ * `$'…'`) se va entero; de lo de comillas dobles quedan sólo `$(`, `${` y la comilla invertida, que ahí también corren
+ * o se expanden. Una barra fuera de comillas se lleva el carácter que sigue. Una comilla sin cerrar deja el resto como
+ * está: la duda la decide el llamador.
+ */
+function sinTextoEntreComillas(s) {
+  let res = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\') { i++; res += '_'; continue; }
+    if (c === "'" || (c === '$' && s[i + 1] === "'")) {
+      const desde = c === '$' ? i + 2 : i + 1;
+      let fin = desde;
+      while (fin < s.length && s[fin] !== "'") { if (c === '$' && s[fin] === '\\') fin++; fin++; }
+      if (fin >= s.length) return res + s.slice(i);
+      res += "''";
+      i = fin;
+      continue;
+    }
+    if (c === '"') {
+      let fin = i + 1;
+      let dentro = '';
+      while (fin < s.length && s[fin] !== '"') {
+        if (s[fin] === '\\') { fin += 2; continue; }
+        // una variable entre llaves sin nada más es la variable; otra forma de `${…}` queda para el llamador
+        const variable = /^\$\{[A-Za-z_][A-Za-z0-9_]*\}/.exec(s.slice(fin));
+        if (variable) { fin += variable[0].length; continue; }
+        if (s[fin] === '`' || (s[fin] === '$' && (s[fin + 1] === '(' || s[fin + 1] === '{'))) dentro += s[fin] === '`' ? '`' : `$${s[fin + 1]}`;
+        fin++;
+      }
+      if (fin >= s.length) return res + s.slice(i);
+      res += `"${dentro}"`;
+      i = fin;
+      continue;
+    }
+    res += c;
+  }
+  return res;
+}
+
+/**
+ * ¿Este tramo abre o edita un pedido o una incidencia con la herramienta de línea de comandos de la plataforma (`pr` o
+ * `issue`, con `create`, `edit` o `comment`)? Lee su texto de un archivo y no lo corre: puede ir al lado de un heredoc
+ * que escribe ese archivo. Sólo esos subcomandos, escritos tal cual: el programa sin ruta ni prefijo, y sin ninguna
+ * opción antes del subcomando
+ */
+function abrePedidoConTexto(t) {
+  return t[0] === 'gh' && ['pr', 'issue'].includes(t[1]) && ['create', 'edit', 'comment'].includes(t[2]);
 }
 
 /** Índices de los tokens cuyo basename (des-escapado) es alguno de `nombres`, en CUALQUIER posición. */
