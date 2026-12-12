@@ -2875,6 +2875,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-827: el resultado del chequeo de mutantes llega entero por un caño (más de 64 KB), el portón lo lee aunque pase de 1 MB y lo que pasa de 64 MB sale «no medido».",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/mutation-check.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/test-mutation-runners.js",
       "requiere": []

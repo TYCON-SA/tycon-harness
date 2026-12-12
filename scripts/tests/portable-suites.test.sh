@@ -297,9 +297,14 @@ function seg(ms) { return `${Math.round(ms / 1000)}s`; }
 // señal al grupo de la terminal no les llega, y matar al bash de arriba dejaba a este proceso huérfano: seguía
 // lanzando suites y reteniendo memoria. Al recibir la señal, o al quedar sin el bash que lo lanzó, mata el grupo de
 // cada suite en curso y sale sin lanzar otra.
-const enCurso = new Set();
+const enCurso = new Map();
 function cortar(motivo, codigo) {
-  for (const p of enCurso) { try { process.kill(-p.pid, 'SIGKILL'); } catch (_) { try { p.kill('SIGKILL'); } catch (__) { /* ya murió */ } } }
+  const sinTerminar = [...enCurso.values()].map((x) => ({ s: x.s, ms: Date.now() - x.t0 }));
+  for (const p of enCurso.keys()) { try { process.kill(-p.pid, 'SIGKILL'); } catch (_) { try { p.kill('SIGKILL'); } catch (__) { /* ya murió */ } } }
+  anotarTiempos(sinTerminar);
+  // el trap de salida del bash no corre si lo mataron con SIGKILL (el tope del empuje): sin esto, cada corte dejaba sus
+  // carpetas temporales
+  for (const d of [T, CASA]) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) { /* lo limpia la máquina */ } }
   console.log(`\n❌ suites-portables: ${motivo}: corté ${enCurso.size} suite(s) en curso y no lanzo más`);
   process.exit(codigo);
 }
@@ -328,11 +333,16 @@ if (process.platform !== 'win32') {
 }
 const avisarGuardian = (signo, pid) => { if (guardian && pid) try { guardian.stdin.write(`${signo}${pid}\n`); } catch (_) { /* sin guardián */ } };
 // En Git Bash el padre que ve node no es el bash de la corrida: ahí sólo valen las señales.
+const PADRE = process.ppid;
+// Muerto el padre, el sistema le pasa este proceso a otro en el momento, aunque el muerto siga sin recoger: preguntar si
+// su número existe no alcanza, porque un proceso muerto sin recoger todavía contesta.
+function padreVivo() {
+  if (process.platform === 'win32') return true;
+  if (process.ppid !== PADRE) return false;
+  try { process.kill(PADRE, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
+}
 if (process.platform !== 'win32') {
-  const PADRE = process.ppid;
-  setInterval(() => {
-    try { process.kill(PADRE, 0); } catch (e) { if (e.code === 'ESRCH') cortar(`el bash que me lanzó (pid ${PADRE}) ya no está`, 143); }
-  }, 2000).unref();
+  setInterval(() => { if (!padreVivo()) cortar(`el bash que me lanzó (pid ${PADRE}) ya no está`, 143); }, 2000).unref();
 }
 // La espera por la carga (sólo cuando decide la máquina): con la carga sobre el doble de los núcleos y el piso de la regla
 // corriendo, no lanza la siguiente; vuelve a mirar cada 5 s, y la lanza cuando baja o cuando corren menos que el piso.
@@ -365,7 +375,7 @@ function siguiente() {
     // sólo al bash de la suite deja vivos a sus hijos, que retienen la salida y el `close` no llega nunca (medido: una
     // suite colgada en la máquina vacía dejó la corrida entera esperando, con el tope «vencido» y sin veredicto).
     const p = spawn(ej, [abs], { cwd: RAIZ, env: casa.env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
-    enCurso.add(p);
+    enCurso.set(p, { s: e.ruta, t0 });
     avisarGuardian('+', p.pid);
     const matar = () => { try { process.kill(-p.pid, 'SIGKILL'); } catch (_) { try { p.kill('SIGKILL'); } catch (__) { /* ya murió */ } } };
     let retenida = null, salioCon = null, gracia = null;
@@ -377,6 +387,9 @@ function siguiente() {
       gracia = setTimeout(() => { retenida = vivosDelGrupo(p.pid); matar(); }, GRACIA_MS);
     });
     p.on('close', (code) => {
+      // muerto el bash que lo lanzó (el tope del empuje), la suite pudo fallar sólo porque le borraron la copia: no es
+      // un resultado, y corta ya en vez de esperar al vigía
+      if (!padreVivo()) { cortar('el bash que me lanzó ya no está', 143); return; }
       clearTimeout(timer);
       clearTimeout(gracia);
       if (retenida !== null && !agotado) code = null;
@@ -410,12 +423,15 @@ function siguiente() {
 // Los segundos de cada suite al registro de tiempos (skills/tycon-pipeline/scripts/lib/suite-times.js): a
 // TYCON_SUITE_TIMES, o al de la máquina si las corre una persona. En la CI de GitHub, además, el renglón marcado al
 // final de la salida: el registro de la parte es lo que queda de la corrida. No poder anotar no cambia el veredicto.
-function anotarTiempos() {
+// Con `sinTerminar` (la corrida se cortó) anota también cuánto llevaba cada suite en curso: sin eso, la más larga que el
+// tope de quien corta nunca deja un tiempo y se la vuelve a elegir por corta.
+function anotarTiempos(sinTerminar = null) {
   const st = ST;
   if (!st) { console.log('⚠️  suites-portables: no pude cargar el registro de tiempos: no anoto'); return; }
   const ci = Boolean(process.env.TYCON_PUBLIC_CI_OUT);
   const entry = st.entryOf({ origen: ci ? 'ci-github' : 'portables', repo: path.basename(RAIZ), head: st.headOf(RAIZ),
-    workers: POOL, nucleos: MAQUINA.nucleos, carga: MAQUINA.carga, fingida: MAQUINA.fake, wallMs: Date.now() - inicio, suites: tiempos });
+    workers: POOL, nucleos: MAQUINA.nucleos, carga: MAQUINA.carga, fingida: MAQUINA.fake, wallMs: Date.now() - inicio, suites: tiempos,
+    cortada: Boolean(sinTerminar), unfinished: sinTerminar });
   if (ci) console.log(`${st.MARK}${JSON.stringify(entry)}`);
   try {
     const t = st.target(process.env, { byDefault: !process.env.TYCON_SUITE_RUNNER && !ci });
