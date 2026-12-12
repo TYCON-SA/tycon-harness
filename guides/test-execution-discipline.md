@@ -302,13 +302,37 @@ su HOME falsa a mano y a su manera, y alguna termina ensuciando los registros re
   resolvía la real); se puede llamar una vez por caso, o dentro de una subshell para que no salga de ahí.
 - El control es **evidencia positiva**: `fake_home_count <registro> <texto>` cuenta lo que quedó en la HOME
   falsa. Nunca «el registro real no creció»: las sesiones del dev escriben ahí al mismo tiempo. <!-- censo: no es pauta -->
-- En `node --test`, lo mismo a mano: HOME temporal ANTES de los `require` (hay rutas que se fijan al cargar
+- En `node --test`, lo mismo con `ponerCarpetaPersonal` (tests/lib/fake-home.js) o con `casaDePrueba()` (sección
+  siguiente), nunca a mano: HOME temporal ANTES de los `require` (hay rutas que se fijan al cargar
   el módulo) y devuelta en `test.after`, con una afirmación positiva sobre la temporal.
 - La carpeta del laboratorio se protege con `scripts/tests/lib/lab-guard.js`: en bash,
   `node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" <suite> || exit 1`; en `node --test`,
   `labGuard(BASE, '<suite>')`. Frena si la carpeta cae en un clon del arnés, en agent-skills o en `.claude`, y toma
   el nombre del lugar de `place.js`. Motivo: copiada a mano de una suite vieja, la guarda traía escrito el nombre del
   repo interno, y el control de lo publicado la frenaba recién en el pedido. `harness-place.test.js` frena la copia.
+
+## Una sola casa de prueba
+
+Una prueba que cambia `HOME` a mano casi siempre se olvida de algo: `USERPROFILE` (Windows lee ésa), las casas mudadas
+(`TYCON_HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`), la carpeta de repos, la configuración global de git o las variables
+que git les pasa a sus ganchos. Así una prueba pasaba en una máquina y fallaba en otra o en la CI. Motivo de una sola
+pieza: con dos (`lab-home.js` e `isolated-run.js`, con código copiado) y cada prueba armando la suya, la próxima se
+olvidaba de otra cosa.
+
+- La casa es `casaDePrueba(nombre)` de `scripts/lib/lab-home.js`: una carpeta nueva fuera de la casa de la cuenta, con
+  HOME y USERPROFILE propias, una carpeta de repos vacía, una configuración global de git propia (identidad fija, sin
+  mantenimiento de fondo) y nada de la máquina ni del repo padre. Se lanza con `{ env: c.env }` y se borra con
+  `c.limpiar()`. La corrida aislada de un humo (`isolated-run.js`) arranca de la misma base, `sinLaMaquina()`.
+- Siguen valiendo los ayudantes de la carpeta personal (sección anterior): `fakeHomeEnv`, `conCarpetaPersonal`,
+  `ponerCarpetaPersonal` y `fake_home_create`.
+- El control del commit (`scripts/ci/check-staged-ci-rules.js`, regla de `scripts/lib/test-house-rule.js`) frena una
+  prueba NUEVA o tocada que cambia `HOME` a mano. Si de verdad hace falta (una prueba de qué pasa sin HOME), se dice
+  en un comentario `casa-de-prueba: <motivo>`. Las que ya existían están en
+  `scripts/tests/fixtures/test-house-baseline.json`, una lista que sólo puede achicarse; la cuida
+  `scripts/tests/test-house.test.js`.
+- Lo que no ve: una prueba que no toca `HOME` y llama a un código que lee la casa real. Para ésas, el lanzador de las
+  suites les da a todas una carpeta de repos vacía y una configuración de git propia, y a las portables una HOME
+  vacía. Corrida suelta, fuera del lanzador, no tiene esa red: ahí manda esta regla.
 
 ## Una prueba no depende de un sha ni de una hora
 

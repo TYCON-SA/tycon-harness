@@ -17,6 +17,7 @@
  * contraseña). Nunca bloquea ni cambia nada él mismo: sale 0. Off: TYCON_GUARD_AUTO_UPDATE=0.
  */
 'use strict';
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

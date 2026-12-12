@@ -14,6 +14,7 @@
 // USO
 //   node scripts/lib/rules-catalog-count.js [--root <raíz>] [--catalog <ruta>]
 //   → una línea «  ok   — …» o «  MAL  — …» por control. Exit: 0 = todo bien o saltado · 1 = algún MAL · 2 = no pude medir.
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

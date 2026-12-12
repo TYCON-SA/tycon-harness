@@ -397,63 +397,44 @@ function getHeadFileContent(cwd, file) {
   }
 }
 
-// Detecta si un comando de shell ejecuta `git commit` como COMANDO real — no como
-// substring dentro de un string citado (`echo "git commit"`) ni `git log --grep=commit`.
-// Parte el comando por separadores de shell y, en cada segmento que ARRANCA con `git`,
-// verifica que el primer token no-flag sea `commit`. Un regex del tipo `\bgit\s+...commit\b`
-// matchea el substring en cualquier posición → falsos positivos que dispararían toda la
-// maquinaria del gate sobre comandos que no son commits.
-function isGitCommit(command) {
-  return argumentosDeCommit(command).length > 0;
-}
-
-// Lo que sigue a `commit` en cada `git commit` de verdad del comando, uno por commit (la misma lectura que isGitCommit).
-function argumentosDeCommit(command, _depth = 0) {
-  const commits = [];
-  if (!command || typeof command !== 'string') return commits;
-  const segments = command.split(/&&|\|\||[;&|\n]/);
-  for (let seg of segments) {
-    seg = seg.trim();
-    // Pelar prefijos que NO son el comando — subshell `$(` / backtick,
-    // paréntesis/llaves, y asignaciones de entorno `VAR=val git commit`. Repetir hasta
-    // estabilizar (combinaciones tipo `( ENV=x git commit`).
-    let prev;
-    do {
-      prev = seg;
-      seg = seg
-        .replace(/^\$\(/, '')
-        .replace(/^[`(){}\s]+/, '')
-        .replace(/^\w+=(?:"[^"]*"|'[^']*'|\S+)\s+/, '');
-    } while (seg !== prev);
-    // Wrapper de shell: `bash -c "git commit ..."` / `sh -c '...'`
-    // / `zsh -c` no arranca con git y evadía la detección. Re-aplicar recursivamente
-    // sobre el string interno (un nivel basta — wrappers anidados son rebuscados y el
-    // safety-guard + regla #0 cubren el caso malicioso).
-    if (_depth === 0) {
-      const wrapM = seg.match(/^(?:\S*\/)?(?:ba|z|da)?sh\s+(?:-\w+\s+)*-c\s+("([^"]*)"|'([^']*)')/);
-      if (wrapM) {
-        const inner = wrapM[2] !== undefined ? wrapM[2] : wrapM[3];
-        commits.push(...argumentosDeCommit(inner, 1));
-      }
-    }
-    const m = seg.match(/^(?:\S*\/)?git\b(.*)$/s);
-    if (!m) continue;
-    const tokens = m[1].trim().split(/\s+/).filter(Boolean);
-    let i = 0;
-    while (i < tokens.length) {
-      const t = tokens[i];
-      if (t === '-c' || t === '-C' || t === '--git-dir' || t === '--work-tree') { i += 2; continue; }
-      if (t.startsWith('-')) { i += 1; continue; }
-      break; // primer token no-flag
-    }
-    if (tokens[i] === 'commit') commits.push(tokens.slice(i + 1).join(' '));
+// Las palabras de cada `git commit` de verdad del comando (lo que sigue a `commit`), una lista por commit. Lee con el
+// lector común (scripts/lib/shell-parse.js, `leerComando`; U1c, plan de unificación del 12/12): un commit cuenta si
+// corre, por donde sea (directo, `$(…)`, `eval`, `bash -c`, `xargs`, `find -exec`, un shell que lee un heredoc, un
+// guion escrito y corrido, una variable del propio comando), y el texto no cuenta (un heredoc que va a un archivo, lo que
+// imprime echo o printf, un comentario, `git log --grep=commit`). Lo que corre por `ssh` va a otra máquina: no es un
+// commit de este repo. Una palabra que el shell arma y no se puede saber queda `null`; un programa o un subcomando así no
+// cuenta como commit, igual que con el lector de antes. Si el lector se cae, tira: quien llama decide qué hacer.
+const OPCIONES_DE_GIT_CON_VALOR = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--attr-source', '--super-prefix']);
+const LECTURAS = new Map();
+function commitsDelComando(command, opciones = {}) {
+  if (!command || typeof command !== 'string') return [];
+  const cwd = opciones.cwd === undefined ? null : opciones.cwd;
+  const clave = `${cwd}\u0000${command}`;
+  if (LECTURAS.has(clave)) return LECTURAS.get(clave);
+  const { leerComando } = require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'shell-parse.js'));
+  const out = [];
+  for (const c of leerComando(command, { cwd }).comandos) {
+    if (c.via === 'ssh' || typeof c.programa !== 'string' || c.programa.replace(/^.*\//, '') !== 'git') continue;
+    const w = c.palabras;
+    let i = 1;
+    while (i < w.length && typeof w[i] === 'string' && w[i].startsWith('-')) i += OPCIONES_DE_GIT_CON_VALOR.has(w[i]) ? 2 : 1;
+    if (w[i] === 'commit') out.push(w.slice(i + 1));
   }
-  return commits;
+  if (LECTURAS.size > 16) LECTURAS.clear();
+  LECTURAS.set(clave, out);
+  return out;
 }
 
-// Las palabras de cada `git commit` de verdad del comando, leídas como las arma el shell (las comparte el freno de guardar)
-// (se carga al usarlo: si el freno no carga, el gancho sigue y su bloque decide)
-const commitsDelShell = (command) => require('./lib/save-brake.js').commitsDelShell(command);
+// ¿El comando corre un `git commit` de verdad? Si el lector se cae, cuenta como commit lo que nombra `git` y `commit`
+// fuera de todo: el freno mira de más antes que dejar pasar sin mirar.
+function isGitCommit(command, opciones) {
+  try { return commitsDelComando(command, opciones).length > 0; } catch (_) { return /\bgit\b[\s\S]*\bcommit\b/.test(String(command || '')); }
+}
+
+// Las palabras de cada commit; si el lector se cae, ninguna (no se juzga ni el salteo ni el mensaje: el resto del freno corre)
+function commitsDelShell(command, opciones) {
+  try { return commitsDelComando(command, opciones); } catch (_) { return []; }
+}
 
 // ¿Algún `git commit` del comando lleva `--no-verify` (o la abreviada que git acepta, `--no-veri`, `--no-verif`) como
 // argumento? Nombrarla en un mensaje, un heredoc o un grep no es usarla. El valor de `-m`/`-F` es texto, no opción; una
@@ -465,9 +446,10 @@ function llevaValor(p) {
   if (CON_VALOR_CORTAS.has(p)) return true;
   return p.length > 3 && !p.includes('=') && CON_VALOR_LARGAS.some((l) => l.startsWith(p));
 }
-function usaNoVerify(command) {
-  return commitsDelShell(command).some((ps) => {
+function usaNoVerify(command, opciones) {
+  return commitsDelShell(command, opciones).some((ps) => {
     for (let i = 0; i < ps.length; i += 1) {
+      if (typeof ps[i] !== 'string') continue;        // una palabra que no se sabe no es el salteo: el freno corre
       if (/^--no-veri(?:fy?)?$/.test(ps[i])) return true;
       // `-n` no se cuenta como salteo: con ella el control del commit corre igual. Un grupo de cortas (`-am`) termina en
       // la que lleva valor, y lo que sigue es su valor
@@ -494,14 +476,15 @@ const MENSAJE_DE_OTRO_LADO = ['--file', '--reuse-message', '--reedit-message', '
  * `-m`/`--message` escritos, sin nada que arme el shell (`$`, comillas invertidas); sin `-m` (el editor), con `-F`, `-C`,
  * `-c`, `-t`, `--fixup` o `--squash`, no juzga. Los renglones de cierre (`Co-Authored-By: …`) no cuentan como mensaje.
  */
-function mensajeGenerico(command) {
+function mensajeGenerico(command, opciones) {
   let palabras;
-  try { palabras = commitsDelShell(command); } catch (_) { return null; }
+  try { palabras = commitsDelShell(command, opciones); } catch (_) { return null; }
   for (const ps of palabras) {
     const valores = [];
     let otroLado = false;
     for (let i = 0; i < ps.length; i += 1) {
-      const p = String(ps[i]);
+      if (typeof ps[i] !== 'string') continue;        // una palabra que no se sabe no cambia la lectura de las demás, como antes
+      const p = ps[i];
       if (p === '--') break;
       const larga = /^(--[a-z-]+)(?:=(.*))?$/s.exec(p);
       if (larga) {
@@ -523,7 +506,7 @@ function mensajeGenerico(command) {
       if (letras[k] === 'm') valores.push(valor);
       else { otroLado = true; break; }
     }
-    if (otroLado || !valores.length || valores.some((v) => v === undefined || /[$`]/.test(v))) continue;
+    if (otroLado || !valores.length || valores.some((v) => typeof v !== 'string' || /[$`]/.test(v))) continue;
     const cuerpo = valores.join('\n\n').split('\n').filter((l) => !/^[A-Za-z][\w-]*:\s+\S/.test(l.trim())).join(' ');
     const dicho = cuerpo.replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '').toLowerCase();
     if (MENSAJES_GENERICOS.includes(dicho)) return dicho;
@@ -1409,7 +1392,7 @@ function main() {
   // Atrapamos: `git commit`, `git commit -m`, `git commit -F`, `git -C ... commit ...`.
   // Excluimos: `git commit --amend` (es modificación, no transición), aunque
   // podríamos extender después.
-  const isCommit = isGitCommit(command);
+  const isCommit = isGitCommit(command, { cwd: event.cwd || process.cwd() });
   if (!isCommit) {
     process.exit(0);
   }
@@ -1418,7 +1401,7 @@ function main() {
   // o fuera de una ejecución. Sólo mira los mensajes escritos con `-m`; ni `--no-verify` lo saltea.
   {
     let generico = null;
-    try { generico = mensajeGenerico(command); } catch (_) { generico = null; }
+    try { generico = mensajeGenerico(command, { cwd: event.cwd || process.cwd() }); } catch (_) { generico = null; }
     if (generico) {
       process.stderr.write(`🔒 mensaje genérico: «${generico}» no dice nada del commit. Escribí qué cambió y por qué, `
         + 'por ejemplo «fix(forms): corregir la validación del CUIT (aceptaba 10 dígitos)» '
@@ -1497,7 +1480,7 @@ function main() {
   // lo usa explícitamente, dejamos pasar pero queda rastro DURABLE en bypass.log
   // (solo stderr efímero: imposible auditar bypasses). También su prefijo inequívoco (`--no-veri`, `--no-verif`), que
   // git acepta igual; uno más corto choca con `--no-verbose` y git lo rechaza.
-  if (usaNoVerify(command)) {
+  if (usaNoVerify(command, { cwd: event.cwd || process.cwd() })) {
     console.error('⚠ tycon-dod-runtime: --no-verify detected, skipping DoD gate (had_dod_bypass=true, logueado en bypass.log)');
     try {
       const stateDir = path.join(stateDirOf(os.homedir()));
@@ -2482,7 +2465,7 @@ function main() {
 // require() desde tests NO ejecuta main() (gate require.main).
 module.exports = {
   prepararIndiceConLosAdd, contenidosDelIndice,
-  isGitCommit, usaNoVerify, mensajeGenerico, MENSAJES_GENERICOS, parseAcsFromSpec, parseAcsFromEvidence, findDodEvidence, evidenciaDeclaraFail, findAdvisorsEvidence,
+  isGitCommit, commitsDelComando, usaNoVerify, mensajeGenerico, MENSAJES_GENERICOS, parseAcsFromSpec, parseAcsFromEvidence, findDodEvidence, evidenciaDeclaraFail, findAdvisorsEvidence,
   parseFrontmatter, looksLikeStorySpec, selectStorySpecs, storiesOutsidePattern, revisarRosterLocal, checkSelfAudit, REGLA_DE_MOTIVO, storyIsUiStory, getStagedDiff, limpiarStaged,
   marcadorDeLaHistoria, fijarSesionDelEvento: (sid) => { sesionDelEvento = sid || null; },
 };

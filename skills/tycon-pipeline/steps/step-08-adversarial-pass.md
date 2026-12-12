@@ -278,8 +278,10 @@ anotada, uno con otra no se junta, y sin un lanzamiento anotado no se junta aunq
 huella. Tampoco junta si el código de ahora no es el de la huella anotada: se piden los args otra vez y se relanza. Se corre ANTES de lanzar:
 pedido después de un pase lanzado con args armados a mano, la hora pasa a ser la de ahora y las lentes ya medidas salen «de
 un pase anterior». Para repetir una lente se piden los args otra vez con el mismo comando y se les suma `solo_lentes`:
-sobre el mismo cambio conserva la hora, y si el código cambió, trae la huella nueva y `juntar` no junta. Al anotar sin
-hallazgos, si la huella del resultado no es la del código de ahora, no se anota: el código cambió después del pase.
+sobre el mismo cambio conserva la hora y devuelve la huella y la base del lanzamiento. «El mismo cambio» incluye lo que la
+constancia del carril perdona (un comentario, una prueba, main juntado limpio): eso no tira el pase en vuelo. Si el código
+cambió de verdad, trae la huella nueva y `juntar` no junta. Al anotar sin hallazgos, la huella del resultado tiene que ser
+la del código de ahora o la del lanzamiento que todavía lo cubre; si no, no se anota: el código cambió después del pase.
 
 ### Antes de lanzar: los controles del commit
 

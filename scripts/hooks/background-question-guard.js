@@ -82,6 +82,7 @@ if (require.main === module) {
   });
 }
 // ── fin de la red de arranque
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 
 // El reloj (skills/tycon-pipeline/scripts/lib/gate-clock.js): el análisis corre en un hilo y, si no alcanza a decidir en
 // su tope (50 s, TYCON_BACKGROUND_QUESTION_TIMEOUT_S, de 1 a 50), la pregunta no sale. Sin el reloj, la herramienta lo
@@ -459,7 +460,7 @@ function decidirBash(d, { home, env }) {
   if (!sid || !/^[\w-]+$/.test(String(sid)) || !esDeFondo({ home, sid, env })) return null;
   let forma = null;
   try { forma = require('../lib/bg-permission-shapes.js').formaQuePidePermiso(cmd); } catch (e) {
-    logError(home, `no cargué lib/bg-permission-shapes.js (${(e && e.message) || e}): el comando pasó sin mirarlo`);
+    logError(home, `no pude mirar el comando con lib/bg-permission-shapes.js (${(e && e.message) || e}): pasó sin mirarlo`);
     return null;
   }
   if (!forma) return null;
