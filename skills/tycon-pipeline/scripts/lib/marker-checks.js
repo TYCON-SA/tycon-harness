@@ -264,9 +264,11 @@ function cmdTestsFailed(argv) {
     const nuevas = marker.testsFailed.filter((x) => x.repo === repo);
     const propias = nuevas.filter((x) => !(x.main && x.main.sha));
     // las rojas propias de esta completa y cuáles salieron verdes repetidas (`testsFullReds`): el cierre de turno sabe así
-    // que sólo falta otra completa. Sin resumen legible no hay lista que valga: `legible: false`
+    // que sólo falta otra completa. Sin resumen legible no hay lista que valga: `legible: false`. `tests_at` ata la lista a
+    // la completa que la dio: la hora con que esa corrida dejó el check `tests`
     const otrasCompletas = Array.isArray(marker.testsFullReds) ? marker.testsFullReds.filter((x) => x && x.repo !== repo) : [];
-    marker.testsFullReds = [...otrasCompletas, { repo, legible: resumen !== null, rutas: propias.map((x) => x.ruta), verdes: [], at: nowIso() }];
+    marker.testsFullReds = [...otrasCompletas, { repo, legible: resumen !== null, rutas: propias.map((x) => x.ruta), verdes: [],
+      tests_at: (marker.checksAt || {}).tests || null, at: nowIso() }];
     marker.lastTouch = nowIso();
     writeMarker(marker);
     if (propias.length) process.stderr.write(`[test-gate] suites que fallaron, anotadas para repetir primero: ${propias.map((x) => x.ruta).join(', ')}\n`);
