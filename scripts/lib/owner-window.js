@@ -2743,6 +2743,15 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
       try { fs.appendFileSync(path.join(stateDir(casa), 'hook-errors.log'), `[${new Date().toISOString()}] owner-window: no cargué el freno de preguntas (${una(e && e.message, 200)}): la firma de ${sesion} va como siempre, sin el criterio de su pestaña\n\n`); } catch (_) { /* sin registro tampoco */ }
     }
   }
+  // un cambio de control con huellas que no son las de la punta lo niega el guion después del click: se dice antes de
+  // armar el cuadro, la ventana o el renglón de la lista, y el dueño no clickea para nada (T-976)
+  if (esDeControl(pendientes) && can && can.palabras) {
+    let fuera = null;
+    try { fuera = require('./signature-sources.js').entradasFueraDeLaPunta(can.palabras, evento.cwd); } catch (_) { fuera = null; }
+    if (fuera) {
+      return { decision: 'deny', firmas: pendientes, texto: `${fuera}. No hay cuadro que aprobar: el guion la negaría después del click. Traé la rama al día y pedí el comando de nuevo de donde salió: \`run-base-controls.sh pending\` para los archivos de control, o el banco de la base (bench-against-base.js) para la firma de todo el pedido.` };
+    }
+  }
   if (aprobadaAntes || delegada || sinVentana || deFondo || enWindows || soloClick || clickDelDueno || haciaLaCoordinadora) {
     const cuadro = pendientes.length === 1 ? cuadroPara({ firma: pendientes[0], comando, palabras: can && can.palabras, destino, cwd: evento.cwd, casa, sesion, memo: criterios }) : null;
     // la que ganó a la firma de trámite ya se buscó con este mismo cuadro
