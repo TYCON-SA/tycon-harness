@@ -4640,6 +4640,11 @@ function openNow(opts) {
   const fail = (message) => {
     soltarPendiente();
     if (opts.reuse) return no(`${message} La ${slot ? 'carpeta del puesto' : 'copia'} ${where} queda como estaba.`);
+    // el puesto que ya tenía la rama (T-987) era de antes: no se lo suelta, queda en su rama, y la toma no queda a su nombre
+    if (slot && slot.reused) {
+      workSlots.unclaim({ home, env, slot: slot.path, owner: { name } });
+      return no(`${message} El puesto ${slot.path} queda como estaba, en la rama ${slot.branch}.`);
+    }
     if (slot) {
       workSlots.release({ home, env, slot: slot.path, owner: { name } });
       if (slot.created) spawnSync('git', ['-C', slot.path, 'branch', '-d', slot.branch], { encoding: 'utf8', windowsHide: true });
@@ -4970,6 +4975,9 @@ function folderGaps(dir, opts) {
       }
     }
     if (slot && onBranch) own.push(`el puesto ${slot.path} sigue tomado por la rama ${branch.out}: soltalo con work-slots.js release`);
+    // sobre main pero con su toma anotada sin soltar (la que se relanzó en su puesto, T-986): para el registro sigue
+    // ocupado, y no se le da a otra sesión hasta que se suelte
+    else if (slot && turnos && turnos.ahora === 'suya') own.push(`el puesto ${slot.path} sigue tomado a su nombre en el registro de puestos, aunque está sobre main: soltalo con work-slots.js release`);
   }
   const fetched = gitIn(dir, ['fetch', '--quiet', '--no-tags', 'origin', 'main']);
   if (fetched.code !== 0) {
@@ -5321,6 +5329,8 @@ function stop(opts = {}) {
  * parada no deja su archivo: se relanza por su id de fondo (el que dio `stop` o el aviso de Claude Code) y se anota cuando
  * aparece viva con ese id. `{ ok, message }`.
  */
+// cuánto espera `relaunch` el candado de los puestos, si otra sesión está tomando uno en ese momento
+const SLOT_CLAIM_WAIT_MS = 10000;
 function relaunch(opts = {}) {
   const home = opts.home || require('os').homedir();
   const env = opts.env || process.env;
@@ -5354,12 +5364,21 @@ function relaunch(opts = {}) {
   }
   const job = jobVerbs(opts, id, nada);
   if (job.error) return no(job.error);
+  // Su puesto (T-986): la que soltó su puesto y se relanza en esa carpeta sigue trabajando ahí. Sin volver a tomarlo
+  // antes de lanzarla, queda libre y se lo dan a otra sesión, y el «traer main» de una cae sobre la rama de la otra. Si
+  // otra ya lo tomó, no se la relanza ahí. Sin su carpeta en la ficha, se lo toma cuando aparece viva.
+  const puesto = slotFor({ home, env, arnes: opts.arnes, id });
+  if (puesto.error) return no(`${puesto.error}: ${nada}`);
   // la hora antes de lanzar, como en `open`: la sesión nueva arranca después, dentro de la ventana de su anotación
   const now = Date.now();
   const failed = plan.resume ? resumeWithMode(opts, plan, nada) : job.run('respawn');
   // sin respuesta del lanzador no se sabe si la relanzó: se la busca igual
   const unsure = failed === 'ETIMEDOUT';
-  if (failed && !unsure) return no(`${id}: no la pude relanzar (${failed}), ${nada}${job.note}`);
+  if (failed && !unsure) {
+    // no se relanzó: el puesto no queda tomado a su nombre
+    if (puesto.claimed) workSlots.unclaim({ home, env, slot: puesto.slot, owner: puesto.owner });
+    return no(`${id}: no la pude relanzar (${failed}), ${nada}${job.note}`);
+  }
   const waitMs = Number.isFinite(opts.waitMs) ? opts.waitMs : LAUNCH_TIMEOUT_MS;
   // retomada con otro modo, Claude Code le da otro id de conversación y otro id de fondo (medido con 2.1.340): se la
   // reconoce por su nombre y su carpeta, arrancada desde que se la lanzó, como reconoce el registro a las que abrió `open`
@@ -5368,9 +5387,10 @@ function relaunch(opts = {}) {
   const relaunched = (m) => liveWithId(m) || (plan.resume ? [...m.entries()].find(([, x]) => isResumed(x)) || null : null);
   let found = relaunched(read().m);
   for (const until = Date.now() + waitMs; !found && Date.now() < until; found = relaunched(read().m)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
-  if (!found && unsure) return { ok: false, message: oneLine(`El lanzador no volvió a tiempo y no la vi viva: no sé si la relanzó (${id}). Mirá con /wip; no la anoté como abierta por la coordinadora.`) };
-  if (!found) return { ok: true, message: oneLine(`Relancé ${id}, pero no la vi viva en ${Math.round(waitMs / 1000)} s: no la anoté como abierta por la coordinadora. Mirá con /wip; sus firmas de rutina van a la lista del dueño.`) };
+  if (!found && unsure) return { ok: false, message: oneLine(`El lanzador no volvió a tiempo y no la vi viva: no sé si la relanzó (${id}). Mirá con /wip; no la anoté como abierta por la coordinadora.${puesto.claimed ? ` El puesto queda tomado a su nombre, por si abrió: si no, soltalo con node ${pasteQuote(path.join(__dirname, 'work-slots.js'))} release ${pasteQuote(puesto.slot)}.` : ''}`) };
+  if (!found) return { ok: true, message: oneLine(`Relancé ${id}, pero no la vi viva en ${Math.round(waitMs / 1000)} s: no la anoté como abierta por la coordinadora. Mirá con /wip; sus firmas de rutina van a la lista del dueño.${puesto.said}`) };
   const [sid, x] = found;
+  if (puesto.unknown && x.cwd) Object.assign(puesto, slotFor({ home, env, arnes: opts.arnes, id, cwd: x.cwd, name: x.name, sessionId: sid, late: true }));
   // el nombre como lo lista /wip, que es con lo que se reconoce en el registro
   const name = x.name;
   const noted = withOpenLock(home, OPEN_LOCK_WAIT_MS, () => {
@@ -5382,8 +5402,34 @@ function relaunch(opts = {}) {
   });
   // retomada, su id de fondo es otro: el que vale para pararla de nuevo es el nuevo
   const ids = x.jobId && x.jobId !== id ? `${x.jobId}, antes ${id}` : id;
-  if (noted) return { ok: true, message: oneLine(`Relancé «${name}» (${ids})${plan.said}, pero ${noted.message}: no la anoté como abierta por la coordinadora, y sus firmas de rutina van a la lista del dueño.`) };
-  return { ok: true, message: oneLine(`relancé «${name}» (${ids})${plan.said}; queda como abierta por la coordinadora`) };
+  const enPuesto = puesto.said || '';
+  if (noted) return { ok: true, message: oneLine(`Relancé «${name}» (${ids})${plan.said}, pero ${noted.message}: no la anoté como abierta por la coordinadora, y sus firmas de rutina van a la lista del dueño.${enPuesto}`) };
+  return { ok: true, message: oneLine(`relancé «${name}» (${ids})${plan.said}; queda como abierta por la coordinadora${enPuesto ? `.${enPuesto}` : ''}`) };
+}
+
+/**
+ * El puesto de la sesión de fondo `id` que `relaunch` vuelve a tomar a su nombre (T-986), con la carpeta, el nombre y la
+ * conversación de su ficha de fondo, o los que se le pasan (`late`: ya relanzada, cuando su ficha no decía la carpeta).
+ * `{ said, claimed, slot, owner }` con lo que agrega el mensaje; `{ unknown: true, said: '' }` sin carpeta que mirar;
+ * `{ error }` si su puesto lo tiene otra sesión o no se pudo saber.
+ */
+function slotFor({ home, env, arnes, id, cwd = null, name = null, sessionId = null, late = false }) {
+  if (!cwd) {
+    const j = jobInfo(claudeDir(home), id);
+    if (j.problem || !j.cwd) return { unknown: true, said: '' };
+    ({ cwd, name, sessionId } = j);
+  }
+  // sin nombre, por su conversación: un nombre inventado no lo reconocería el cierre como suyo
+  const owner = name ? { name } : sessionId ? { session: sessionId } : { name: `relanzada ${id}` };
+  // la misma sesión: su conversación, o su nombre como lo lista /wip (`open` anota el nombre con que la abre)
+  const mine = (e) => Boolean((e.session && sessionId && e.session === sessionId) || (e.name && name && listedName(e.name) === listedName(name)));
+  const c = workSlots.claim({ home, env, arnes, folder: cwd, owner, mine, waitMs: SLOT_CLAIM_WAIT_MS });
+  const release = (p) => `node ${pasteQuote(path.join(__dirname, 'work-slots.js'))} release ${pasteQuote(p)}`;
+  if (!c.ok && late) return { said: ` Ojo: ${c.message.replace(/\.$/, '')}, y la relancé igual en esa carpeta (su ficha no decía cuál era): paralas a una de las dos antes de que se pisen.` };
+  if (!c.ok) return { error: c.taken ? `${c.message}: relanzada, trabajaría en esa carpeta sobre la rama de la otra` : c.message };
+  if (!c.slot) return { said: '' };
+  if (!c.claimed) return { said: ` Sigue con su puesto ${c.n} (${c.slot}).` };
+  return { claimed: true, slot: c.slot, owner, said: ` Volví a tomar el puesto ${c.n} (${c.slot}) a su nombre: al terminar, que lo suelte con ${release(c.slot)}.` };
 }
 
 /**
