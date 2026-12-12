@@ -17,7 +17,8 @@
  * EL RE-ENCOLADO: la lectura de fondo re-encola, una vez por punta, un pedido que ya había pedido entrar (se cayó de la
  * cola o tenía auto-merge) y quedó afuera después de un empuje, si está aprobado, limpio y en verde. El cuidador lo
  * conserva tal cual (decisión de la coordinadora del 30/11): un pedido que nunca pidió entrar, nunca. No encola por
- * primera vez ni mezcla: eso es de la coordinadora.
+ * primera vez ni mezcla: eso es de la coordinadora. Tampoco re-encola con hallazgos de calidad abiertos en main, ni sin
+ * poder leerlos (T-1002): el turno de la coordinadora dice por qué no.
  *
  * QUÉ AVISA, de cada pedido abierto que no es borrador ni de un bot, con lo que hay que hacer:
  *   conflict   choca con su destino

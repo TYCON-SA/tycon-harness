@@ -23,6 +23,7 @@ const { spawnSync } = require('child_process');
 const { performance } = require('perf_hooks');
 
 const ROOT = path.resolve(__dirname, '..', '..');
+const { fakeHomeEnv } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'fake-home.js'));
 const TOOL = path.join(ROOT, 'scripts', 'tools', 'command-replay.js');
 
 // una credencial de juguete con la forma de las de GitHub, armada acá para que el archivo no la traiga escrita
@@ -38,7 +39,7 @@ function home(t) {
 function run(h, args, extraEnv = {}) {
   const env = {};
   for (const [k, v] of Object.entries(process.env)) if (!/^(TYCON_|CLAUDE_|CODEX_)/.test(k)) env[k] = v;
-  Object.assign(env, { HOME: h, USERPROFILE: h }, extraEnv);
+  Object.assign(env, fakeHomeEnv(h), extraEnv);
   const r = spawnSync(process.execPath, [TOOL, ...args], { env, encoding: 'utf8', timeout: 120000, windowsHide: true });
   return { status: r.status, out: r.stdout, err: r.stderr };
 }

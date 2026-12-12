@@ -23,6 +23,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
+const { fakeHomeEnv } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'fake-home.js'));
 const TOOL = path.join(ROOT, 'scripts', 'tools', 'command-corpus.js');
 const TH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
 
@@ -41,7 +42,7 @@ function home(t) {
 function run(h, args, cwd) {
   const env = {};
   for (const [k, v] of Object.entries(process.env)) if (!/^(TYCON_|CLAUDE_|CODEX_)/.test(k)) env[k] = v;
-  Object.assign(env, { HOME: h, USERPROFILE: h });
+  Object.assign(env, fakeHomeEnv(h));
   const r = spawnSync(process.execPath, [TOOL, ...args], { env, cwd, encoding: 'utf8', timeout: 60000, windowsHide: true });
   return { status: r.status, out: r.stdout, err: r.stderr };
 }

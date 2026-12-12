@@ -830,8 +830,10 @@ test('Q6 Notice_WaitingForPassTurn_WakeHerUp: quien debe su pase no sale como qu
   marker(t, 'bg-debe', { storyId: '9.8', adversarialGate: { run: true, files: ['a.js'] } });
   session(t, 'otra-2', 'Vecina', { status: 'busy' });
   inFlight(t, 'otra-2', '9.2', 12);
-  const n = C.capNotice(t.opts);
-  assert.match(n, /Coordinación: Rita espera su turno de pase adversarial \(lo tiene Vecina\): avisale cuando termine\./);
+  // T-977: en una máquina de 8 GB va un pase por vez y se avisa cuando termine; en una de 16 GB hay lugar para el pase extra
+  const n = C.capNotice({ ...t.opts, totalMemory: 8 * 1024 ** 3 });
+  assert.match(n, /Coordinación: Rita espera su turno de pase adversarial \(lo tiene Vecina\): en esta máquina va un pase por vez y ya hay 1: avisale cuando termine uno\./);
+  assert.match(C.capNotice({ ...t.opts, totalMemory: 16 * 1024 ** 3 }), /Rita espera su turno de pase adversarial \(lo tiene Vecina\): hay lugar para un pase más \(1 de 2\): dale el pase extra con heavy-turn\.js extra-pass --to bg-debe/);
   assert.ok(!/Rita está quieta/.test(n), n);
   fs.unlinkSync(path.join(t.state, 'active', 'otra-2.json'));
   assert.match(C.capNotice(t.opts), /Coordinación: Rita puede lanzar su pase adversarial, no hay otro en vuelo: avisale\./);

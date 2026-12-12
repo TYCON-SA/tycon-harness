@@ -3,6 +3,7 @@
 // check-staged-ci-rules.test.js — el freno de antes del commit que mira las tres reglas de la CI pública sobre lo que el
 // commit trae (scripts/ci/check-staged-ci-rules.js).
 // stable-data: los textos de laboratorio nombran las formas a propósito; los commits de la prueba fijan sus fechas y apagan el mantenimiento.
+// casa-de-prueba: los textos de laboratorio cambian HOME a propósito; la prueba no arma ninguna casa.
 //
 // Lo que no se puede perder:
 //   · cada regla frena con archivo, línea y arreglo, y no frena lo que no es el caso;
@@ -131,6 +132,32 @@ test('StagedCiRules_StableData_Baseline — la de la lista pasa; si ya cumple, p
   assert.match(rb.out, /scripts\/tests\/vieja\.test\.sh — el commit la saca y sigue en scripts\/tests\/fixtures\/stable-test-data-baseline\.json/);
 });
 
+const CASA_A_MANO = "'use strict';\nconst x = 1;\nspawnSync(node, [g], { env: { ...process.env, HOME: tmp } });\n";
+
+test('StagedCiRules_TestHouse — una prueba nueva que arma su casa a mano frena; con la casa, declarada o en la lista, pasa', () => {
+  const d = lab();
+  stage(d, 'scripts/tests/a.test.js', CASA_A_MANO);
+  stage(d, 'skills/s/tests/b.test.sh', '#!/usr/bin/env bash\nset -u\nHOME="$T" node x.js\n');
+  stage(d, 'scripts/lib/no-es-prueba.js', CASA_A_MANO);
+  const r = run(d);
+  assert.strictEqual(r.rc, 1, r.out);
+  assert.match(r.out, /scripts\/tests\/a\.test\.js:3 — arma su casa a mano \(cambia HOME\)\. Arreglo: usá la casa de prueba: `casaDePrueba\(\)`/);
+  assert.match(r.out, /skills\/s\/tests\/b\.test\.sh:3 — arma su casa a mano/);
+  assert.doesNotMatch(r.out, /no-es-prueba/, 'fuera de una carpeta tests no es una prueba');
+
+  const bien = lab();
+  stage(bien, 'scripts/tests/a.test.js', "const c = casaDePrueba('a');\nspawnSync(node, [g], { env: c.env });\n");
+  stage(bien, 'scripts/tests/b.test.js', `// casa-de-prueba: prueba qué pasa sin HOME\n${CASA_A_MANO}`);
+  stage(bien, 'scripts/tests/fixtures/test-house-baseline.json', JSON.stringify({ casa: ['scripts/tests/vieja.test.js', 'scripts/tests/ya-cumple.test.js'] }));
+  stage(bien, 'scripts/tests/vieja.test.js', CASA_A_MANO);
+  const rb = run(bien);
+  assert.strictEqual(rb.rc, 0, rb.out);
+  stage(bien, 'scripts/tests/ya-cumple.test.js', "const c = casaDePrueba('x');\n");
+  const rc = run(bien);
+  assert.strictEqual(rc.rc, 1, rc.out);
+  assert.match(rc.out, /scripts\/tests\/ya-cumple\.test\.js — ya usa la casa de prueba y sigue en scripts\/tests\/fixtures\/test-house-baseline\.json/);
+});
+
 test('StagedCiRules_Catalog_OnlyWhenTouched_AndOnTheIndex', () => {
   const d = lab();
   const real = fs.readFileSync(path.join(RAIZ, 'guides', 'advisor-rules-catalog.md'), 'utf8');
@@ -222,6 +249,9 @@ test('StagedCiRules_OneLogic — las pruebas usan el módulo del freno y el hook
   assert.doesNotMatch(t1, /const PIPE_A_GREP_Q\s*=/, 'el patrón vive en el módulo, no en la prueba');
   assert.match(t2, /require\('\.\.\/lib\/stable-test-data\.js'\)/);
   assert.doesNotMatch(t2, /const CREA_COMMIT\s*=/, 'los patrones viven en el módulo, no en la prueba');
+  const t4 = fs.readFileSync(path.join(__dirname, 'test-house.test.js'), 'utf8');
+  assert.match(t4, /scripts', 'lib', 'test-house-rule\.js'/, 'la prueba de la casa usa el módulo del freno');
+  assert.doesNotMatch(t4, /const SETS_HOME/, 'los patrones viven en el módulo, no en la prueba');
   assert.match(t3, /scripts\/lib\/rules-catalog-count\.js/);
   const { EXPECTED } = require('../lib/rules-catalog-count.js');
   assert.ok(!t3.includes(`"${EXPECTED.filas}"`) && !t3.includes(`"${EXPECTED.reglas}"`), 'los números del catálogo real viven en el módulo, no en la prueba');

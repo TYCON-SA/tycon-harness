@@ -3787,7 +3787,7 @@ test('org-site · Config_DireccionSitio_SeccionYPedido — la sección, sus text
 test('8.122 T9 · Config_CoordinationCap_SectionAndRequest @story-8.122 @ac-9', async () => {
   const s = ORG.seccionPorId('coordinacion');
   assert.ok(s, 'la sección existe');
-  assert.deepStrictEqual([s.archivo, s.repo, s.lector, s.claves, s.rutas, s.necesita], ['team-profile.json', 'perfil', 'harness-config', ['coordination'], ['coordination.max_working', 'coordination.session_names'], ['coordination']]);
+  assert.deepStrictEqual([s.archivo, s.repo, s.lector, s.claves, s.rutas, s.necesita], ['team-profile.json', 'perfil', 'harness-config', ['coordination'], ['coordination.max_working', 'coordination.session_names', 'coordination.max_passes', 'coordination.pass_min_free_pct'], ['coordination']]);
   const rev = (borrador) => ORG.revisar({ seccion: 'coordinacion', texto: ORG.formatJson(PERFIL_TYCON), borrador, lectores: { 'harness-config': TC } });
   const ok = rev({ coordination: { max_working: 5 } });
   assert.strictEqual(ok.ok, true, JSON.stringify(ok.problems));
@@ -3806,7 +3806,8 @@ test('8.122 T9 · Config_CoordinationCap_SectionAndRequest @story-8.122 @ac-9', 
   const p = await pantallaFalsa([seccionPerfil('coordinacion', {})]);
   assert.strictEqual(p.error, null);
   const campos = p.todo(p.sec('coordinacion')).filter((n) => n.tag === 'input');
-  assert.strictEqual(campos.length, 1, 'un solo campo: el tope');
+  // T-977/T-978: además del tope de sesiones, el tope de pases a la vez y el piso de memoria para dar uno más
+  assert.strictEqual(campos.length, 3, 'tres campos: el tope de sesiones, el de pases y el piso de memoria');
   assert.doesNotMatch(p.textoDe('coordinacion'), /owner_folder/);
   const CON = { ...PERFIL_TYCON, coordination: { max_working: 5 } };
   const bajo = ORG.teamProfileGateProblem({ layerText: JSON.stringify(capa(ORG.QA_SINCE)), versionImagen: '2026.10.15.48', doc: CON });
@@ -3972,7 +3973,7 @@ test('T11b Sitio_SeccionQueEspera_ConElNombreViejoDelPerfil @story-8.182 @ac-12'
 // El sitio elige para la organización «como hoy» o un tema de fábrica; la lista propia de cada dev va en su máquina y la
 // arma su sesión. Una lista escrita a mano en el perfil se muestra y no se pisa.
 test('Config_SessionNames_ThemeFromTheSite', async () => {
-  assert.deepStrictEqual(ORG.seccionPorId('coordinacion').rutas, ['coordination.max_working', 'coordination.session_names']);
+  assert.deepStrictEqual(ORG.seccionPorId('coordinacion').rutas, ['coordination.max_working', 'coordination.session_names', 'coordination.max_passes', 'coordination.pass_min_free_pct']);
   const rev = (borrador) => ORG.revisar({ seccion: 'coordinacion', texto: ORG.formatJson(PERFIL_TYCON), borrador, lectores: { 'harness-config': TC } });
   const ok = rev({ coordination: { session_names: 'rivers' } });
   assert.strictEqual(ok.ok, true, JSON.stringify(ok.problems));

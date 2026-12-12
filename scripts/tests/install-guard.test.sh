@@ -1741,6 +1741,37 @@ rc_ref="$(chk34 refresh lib/repos-root.js)"; rc="$(chk34)"
 if [ "$rc_ref" = 0 ] && [ "$rc" = 0 ] && cmp -s "$COPIA34" "$COMP34" && grep -q "\"reviewed\": \"$(git hash-object "$COMP34")\"" "$LAB34/$GL34/sources.json"; then
   ok "T34g · «refresh»: la copia pasa a ser la compartida, se anota, y queda en verde"
 else no "T34g · refresh: rc=$rc_ref, después rc=$rc"; fi
+# T34i · el freno empieza a usar algo que sólo exporta la compartida (la copia no lo tiene): instalado, el freno lo llamaría
+# en la copia y no existe, y lo que dependía de eso se apagaría callado. Cuenta como cambio en lo que el freno usa: frena.
+cp "$COMP34" "$TMP/comp-34i.js"; IDX34="$LAB34/scripts/production/production-index.js"; cp "$IDX34" "$TMP/idx-34i.js"
+node -e 'const f=require("fs"),p=process.argv[1];f.writeFileSync(p,f.readFileSync(p,"utf8").replace("module.exports = { resolveReposRoot,","function leerDeLaRaiz() { return 1; }\nmodule.exports = { resolveReposRoot, leerDeLaRaiz,"))' "$COMP34"
+node -e 'const f=require("fs"),p=process.argv[1];f.writeFileSync(p,f.readFileSync(p,"utf8").replace("const { resolveReposRoot } = require(","const { resolveReposRoot, leerDeLaRaiz } = require("))' "$IDX34"
+rc="$(chk34)"
+if [ "$rc" = 1 ] && grep -q "leerDeLaRaiz (sólo lo exporta la compartida, y el freno lo usa" "$TMP/chk34" && grep -q "refresh lib/repos-root.js" "$TMP/chk34"; then
+  ok "T34i · el freno usa algo que sólo exporta la compartida: frena, lo nombra y dice que la copia no lo tiene"
+else no "T34i · uso de algo que la copia no exporta: rc=$rc — $(tr '\n' ' ' < "$TMP/chk34" | cut -c1-400)"; fi
+cp "$TMP/comp-34i.js" "$COMP34"; cp "$TMP/idx-34i.js" "$IDX34"
+# T34j · lo que exporta la compartida se lee aunque el bloque lleve comentarios al final de un renglón, esté repartido en
+# dos bloques o no tenga llaves: en los tres, un nombre nuevo que el freno usa frena igual.
+salida="$(node - "$CHECK34" <<'JS' 2>&1
+const { compare } = require(process.argv[2]);
+const freno = "const { a, nuevo } = require('./lib/x.js');";
+const casos = [
+  ['comentario al final', 'module.exports = {\n  a, // uno\n};\n', 'module.exports = {\n  a, // uno\n  nuevo, // dos\n};\n', freno],
+  ['dos bloques', 'module.exports = { a };\n', 'module.exports = { a };\nmodule.exports = { a, nuevo };\n', freno],
+  ['sin llaves', 'function a() {}\n', 'function a() {}\nmodule.exports = a;\n', "const a = require('./lib/x.js');"],
+];
+const fallas = [];
+for (const [nombre, copia, compartida, afuera] of casos) {
+  const r = compare(copia, compartida, afuera);
+  if (!r.inUse.length) fallas.push(`${nombre}: no frena (${JSON.stringify(r)})`);
+}
+console.log(fallas.join(' · '));
+process.exit(fallas.length ? 1 : 0);
+JS
+)"
+if [ $? -eq 0 ]; then ok "T34j · un export nuevo que el freno usa frena con comentarios al final del renglón, en dos bloques o sin llaves"
+else no "T34j · $(printf '%s' "$salida" | tr '\n' ' ' | cut -c1-400)"; fi
 # un archivo en la carpeta de la copia que sources.json no declara: frena nombrándolo
 printf '// suelto\n' > "$LAB34/$GL34/lib/suelto.js"
 rc="$(chk34)"

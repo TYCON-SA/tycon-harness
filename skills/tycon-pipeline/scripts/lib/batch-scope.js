@@ -33,7 +33,7 @@ const esRegistroDeCorrida = (ruta) => String(ruta).split(/[\\/]/).includes('.adv
  * relativa con el mismo nombre (`lib/x.js` para `src/x.js`) es otro archivo. Una ruta absoluta o desde la casa
  * (`/opt/…`, `~/…`) vale como el nombre a secas: suele ser la copia instalada del mismo archivo. Si otro archivo
  * declarado se llama igual, el nombre solo no dice cuál es: hace falta la ruta entera.
- * Las rutas se comparan sin distinguir mayúsculas.
+ * Las rutas se comparan sin distinguir mayúsculas ni la forma de los acentos.
  * Límites conocidos (no se separan sin adivinar): el nombre a secas ata aunque quiera decir otro archivo; una ruta con
  * algo pegado adelante (`lista:-src/x.js`) o dos nombres unidos por barra (`a.test.js/x.js`) se leen como otra ruta; un
  * declarado en la raíz (`package.json`) lo ata cualquier `carpeta/package.json`, y uno ajeno más adentro que termina
@@ -41,28 +41,22 @@ const esRegistroDeCorrida = (ruta) => String(ruta).split(/[\\/]/).includes('.adv
  * `[id]/`, `(grupo)/`), una URL o un tachado (`~~x~~`) se corta en el signo, se lee como absoluta y ata.
  */
 function nombrador(fm, rel) {
-  const items = renglonesDeLista(fm);
+  // los acentos en una sola forma en los tres lados (la ruta, la lista y el texto): Mac guarda una y se escribe la otra
+  rel = String(rel).normalize('NFC');
+  const items = renglonesDeLista(fm).map((it) => ({ ...it, ruta: String(it.ruta).normalize('NFC') }));
   const gemelos = items.filter((it) => path.basename(it.ruta) === path.basename(rel) && it.ruta !== sinPunto(rel)).length;
   const buscado = (gemelos ? sinPunto(rel) : path.basename(rel)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // con la ruta entera, tampoco vale como cola de otra ruta más larga (`lib/src/a/x.js` no nombra a `src/a/x.js`)
   const antes = gemelos ? '[^\\w./-]' : '[^\\w.-]';
   const patron = `(^|${antes})${buscado}(?=$|[^\\w.-]|\\.(?![\\w-]))`;
-  if (gemelos) return (texto) => new RegExp(patron).test(texto);
-  // las dos rutas igual: sin tramos vacíos, `.` ni `..`, en minúsculas; un tramo de elipsis o comodín deja la cola que sigue
-  const norm = (r) => {
-    const tramos = [];
-    for (const p of String(r).replace(/\\/g, '/').split('/')) {
-      if (!p || p === '.') continue;
-      if (p === '..') { tramos.pop(); continue; }
-      if (/^(?:\.{3,}|…|\*+)$/.test(p)) { tramos.length = 0; continue; }
-      tramos.push(p);
-    }
-    return tramos.join('/').toLowerCase();
-  };
-  const propia = norm(sinPunto(rel));
+  if (gemelos) return (texto) => new RegExp(patron).test(String(texto).normalize('NFC'));
+  // si la ruta escrita nombra la declarada lo decide el resolvedor de rutas (writtenNamesPath): sin tramos vacíos, `.`
+  // ni `..`, sin mayúsculas y con los acentos en una sola forma; un tramo de elipsis o comodín deja la cola que sigue
+  const R = require('./path-resolver.js');
+  const propia = sinPunto(rel);
   const literal = sinPunto(rel).replace(/\\/g, '/').replace(/\/+$/, '');
   return (texto) => {
-    const t = String(texto);
+    const t = String(texto).normalize('NFC');
     for (const m of t.matchAll(new RegExp(patron, 'g'))) {
       const fin = m.index + m[0].length;
       // la ruta declarada, escrita entera: la nombra, tenga los caracteres que tenga (`@`, acentos, espacios)
@@ -73,10 +67,8 @@ function nombrador(fm, rel) {
       let cruda = t.slice(inicio, fin).replace(/\\/g, '/');
       // la negrita cierra con asteriscos después del nombre; un comodín no: sólo ahí se sacan los de adelante
       if (t[fin] === '*') cruda = cruda.replace(/^\*+/, '');
-      // anclada fuera del repo (absoluta, `~`, una variable, un disco): suele ser la copia instalada, vale como el nombre
-      if (/^[/~$%]/.test(cruda) || /^[A-Za-z]:\//.test(cruda)) return true;
-      const escrita = norm(cruda);
-      if (!escrita.includes('/') || propia === escrita || propia.endsWith(`/${escrita}`) || escrita.endsWith(`/${propia}`)) return true;
+      // anclada fuera del repo (absoluta, `~`, una variable, un disco) vale como el nombre: suele ser la copia instalada
+      if (R.writtenNamesPath(cruda, propia)) return true;
     }
     return false;
   };
@@ -113,8 +105,10 @@ function tandasQueNombran(content, rel) {
   const nombra = nombrador(fm, rel);
   const atadas = new Set();
   // el comentario de su renglón en la lista que nombra la tanda, con la ruta como la lee la lista (entre comillas o no)
+  // la ruta del renglón y la pedida, con los acentos en una sola forma (como el nombrador)
+  const pedida = sinPunto(String(rel).normalize('NFC'));
   for (const it of items) {
-    if (it.ruta !== sinPunto(rel)) continue;
+    if (String(it.ruta).normalize('NFC') !== pedida) continue;
     for (const [, letra] of (it.resto.split('#')[1] || '').matchAll(/\btanda\s+([\w-]+)/gi)) {
       for (const t of tandas) if (t.name.toLowerCase() === letra.toLowerCase() || t.name.split('-')[0].toLowerCase() === letra.toLowerCase()) atadas.add(t);
     }
@@ -152,9 +146,9 @@ function listaDerivada(texto, nombre, tandas) {
 
 /** Una ruta como la escribe la historia, en la forma en que se compara: sin comentario, comillas ni `./`, con `/`. */
 function normRuta(f) {
-  // sin la barra final: `src/db/` es la carpeta `src/db`; sin el prefijo «(repo) » que las listas de la historia permiten,
-  // que lleva un espacio después (una carpeta entre paréntesis, como `(app)/page.tsx`, es parte de la ruta)
-  return String(f || '').replace(/\s+#.*$/, '').trim().replace(/^['"]|['"]$/g, '').replace(/^\([^)]*\)\s+/, '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+  // la regla del resolvedor de rutas: sin la barra final (`src/db/` es la carpeta `src/db`) y sin el prefijo «(repo) »
+  // que las listas de la historia permiten (una carpeta entre paréntesis, como `(app)/page.tsx`, es parte de la ruta)
+  return require('./path-resolver.js').writtenPath(f);
 }
 
 /** Lo que dos partes abiertas pueden compartir sin dejar de valer: lo que igual cuenta en la medición de cada una. */
