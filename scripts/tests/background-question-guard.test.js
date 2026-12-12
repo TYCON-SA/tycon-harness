@@ -451,6 +451,31 @@ test('T16 Formas_LoQueEncontroElPase — sin comillas, guiones literales, heredo
   assert.ok(Number(process.hrtime.bigint() - t0) / 1e6 < 100, 'sesión de fondo');
 });
 
+// U1c (12/12): el freno lee con el lector común. Lo que es texto (lo que imprime un echo, un argumento entre comillas, un
+// mensaje de commit, un comentario) no es un `rm`; el freno de antes lo leía como uno y negaba de más. Los dos primeros
+// son comandos reales de esta máquina, con las rutas cambiadas, que la repetición encontró.
+test('T39 Formas_ElTextoNoEsUnRm_LectorComun @U1c', () => {
+  const tmpdir = TMP;
+  for (const c of [
+    'for m in a b; do echo "VACIO $m (rm launched): $(/x/run.sh /x/copia \'ls\')"; done',
+    "node /x/probe.js 'sudo rm -rf \"$(pwd)\"/x{a,b} $S/*.log'",
+    'git commit -m "limpieza; rm -rf $(pwd)/dist"',
+    'ls # despues: rm -rf /srv/acme/*',
+  ]) {
+    assert.strictEqual(B.formaQuePidePermiso(c, { tmpdir }), null, c);
+  }
+  // lo que corre sigue frenando: un `rm` adentro de una sustitución, detrás de un prefijo o de `xargs`
+  for (const c of ['echo $(rm -rf $(pwd)/x)', 'sudo -u x rm -rf $(pwd)/x', 'ls | xargs rm -rf $(pwd)/x']) {
+    assert.strictEqual((B.formaQuePidePermiso(c, { tmpdir }) || {}).forma, 'sustitucion', c);
+  }
+  // el `sh -c` pegado a `xargs` cuenta como antes; detrás de las opciones de xargs, tampoco como antes, no
+  assert.strictEqual((B.formaQuePidePermiso('ls | xargs sh -c "echo $X"; rm a', { tmpdir }) || {}).forma, 'bash-c-armado');
+  // las palabras escritas del lector traen los envoltorios de adelante: se lee desde el programa
+  assert.strictEqual((B.formaQuePidePermiso('sudo bash -c "$x"; rm a', { tmpdir }) || {}).forma, 'bash-c-armado');
+  assert.strictEqual((B.formaQuePidePermiso('env A=1 rm -rf /srv/acme/x/*', { tmpdir }) || {}).forma, 'comodin-fuera-de-temporal');
+  assert.strictEqual(B.formaQuePidePermiso('seq 1 4 | xargs -P 4 -I{} sh -c "node $X"; rm -f a', { tmpdir }), null);
+});
+
 // ── los mensajes a una sesión de fondo: se mira el destino (`to`), no la sesión que llama ─────────────────────────────
 const OTRA = 'ses-otra-pestana';
 const mensaje = (sid, to = 'Acme1') => evento(sid, 'SendMessage', { to, message: '¿cómo vas?', summary: 'pregunta' });
