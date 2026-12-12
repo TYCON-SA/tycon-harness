@@ -573,6 +573,36 @@ test('T887d PrKeeper_QuietHasALimit @T-887 — si la otra máquina no lo resolvi
   assert.deepStrictEqual(K.takeNotices({ home: w.home }), []);
 });
 
+test('T887e PrKeeper_QuietSurvivesARerun @T-887 — la CI que corre de nuevo, o la punta que trajo el cuidador, no empiezan el plazo otra vez', async () => {
+  // 🔴 mutación: contar el plazo sólo mientras hay causas, o tomar por ajena la punta que trajo este cuidador
+  const t0 = Date.now();
+  const limite = K.CALLA_MS / 60000;
+  const armar = () => {
+    const w = mundo();
+    const { ops } = opsDePrueba({ why: { ok: true, value: { kind: 'prueba', text: 'una prueba en rojo', jobs: [] } } });
+    const vuelta = (minutos, o) => pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(79, o)]), readOne: sinLeer, enEstaMaquina: () => false, designada: false, now: t0 + minutos * 60000 });
+    return { vuelta, avisos: () => K.takeNotices({ home: w.home }) };
+  };
+  const a = armar();
+  await a.vuelta(0, { ciState: 'FAILURE' });
+  await a.vuelta(60, { ciState: 'PENDING' });
+  await a.vuelta(limite + 1, { ciState: 'FAILURE' });
+  assert.strictEqual(a.avisos().length, 1, 'la CI corrió de nuevo en la misma punta: el plazo siguió');
+  // en verde se resolvió: un rojo posterior estrena su plazo
+  const b = armar();
+  await b.vuelta(0, { ciState: 'FAILURE' });
+  await b.vuelta(60, { ciState: 'SUCCESS' });
+  await b.vuelta(limite + 1, { ciState: 'FAILURE' });
+  assert.deepStrictEqual(b.avisos(), [], 'pasó por verde: el plazo empieza de nuevo');
+  // vencido el plazo, el cuidador trae el destino: la punta nueva es suya
+  const c = armar();
+  await c.vuelta(0, { mergeStatus: 'BEHIND' });
+  await c.vuelta(limite + 1, { mergeStatus: 'BEHIND' });
+  assert.match(c.avisos().join('\n'), /lo traje a su rama/);
+  await c.vuelta(limite + 20, { sourceCommit: 'b'.repeat(40), ciState: 'FAILURE' });
+  assert.strictEqual(c.avisos().length, 1, 'la punta la trajo el cuidador: nadie la está trabajando');
+});
+
 test('T887c PrKeeper_DesignatedKeeper_SaysTheBranchIsElsewhere @T-887 — el único cuidador de la organización no calla: dice que la rama está en otra máquina', async () => {
   // 🔴 mutación: callar también con un cuidador designado (nadie más lo avisa)
   const w = mundo();

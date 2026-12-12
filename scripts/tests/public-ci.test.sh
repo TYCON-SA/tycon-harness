@@ -985,6 +985,7 @@ else
   altered "una parte fija fuera del piso del instalador" "parts" 'return t.replace(/TYCON_PUBLIC_CI_PART: \$\{\{ matrix\.part \}\}/, "TYCON_PUBLIC_CI_PART: installer-floor");'
   altered "con un Node fijo" "node-matrix" 'return t.replace(/node-version: .*$/m, "node-version: 22");'
   altered "sin --range en el pull request" "range base-controls" 'return t.replace(/ --range "[^"]*"/g, "");'
+  altered "sin mirar el pedido en el paso que elige el rango" "range" 'return t.replace("if [ \"${GITHUB_EVENT_NAME}\" = \"pull_request\" ] || [", "if [");'
   altered "sin --range en la cola de merge" "range" 'return t.replace(/ \|\| \[ "\$\{GITHUB_EVENT_NAME\}" = "merge_group" \]/, "");'
   altered "con la cola comparando contra su propia rama" "" 'return t.replace("github.base_ref || github.event.merge_group.base_ref", "github.base_ref || github.ref");'
   altered "con la rama base de la cola sin sacarle el prefijo refs-heads" "" 'return t.replace("${BASE_REF#refs/heads/}", "${BASE_REF}");'

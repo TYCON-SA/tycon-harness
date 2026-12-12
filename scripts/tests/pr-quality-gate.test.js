@@ -179,13 +179,18 @@ test('T10 QualityGate_Queue_MeasuresTheGroup — en la cola decide el análisis 
   const a = api({ corridas: [contraOtra, delGrupo], notas: [HALLAZGO, MEDIDA] });
   const r = await decidir(a, { event: enCola });
   assert.equal(r.ok, false);
-  assert.match(r.porque, /trivial-conditional/);
+  assert.match(r.porque, /trivial-conditional.*volvé a encolar/);
   assert.ok(a.vistas[0].includes(`head_sha=${GRUPO}`) && a.vistas[0].includes('event=merge_group'), a.vistas[0]);
   assert.ok(a.vistas.some((v) => v.includes('/actions/runs/700/jobs')));
   assert.equal((await decidir(api({ corridas: [delGrupo] }), { event: enCola })).ok, true, 'medido y limpio, entra');
   assert.equal((await decidir(api({ corridas: [contraOtra] }), { event: enCola })).ok, false, 'la medición del pedido no vale en la cola');
   assert.equal((await decidir(api({ corridas: [{ ...delGrupo, head_branch: 'gh-readonly-queue/main/pr-78-x' }] }), { event: enCola })).ok, false, 'la de otro grupo tampoco');
   assert.equal((await decidir(api(), { event: { merge_group: {} } })).ok, false, 'sin la punta del grupo no se puede mirar');
+  // con el rojo el grupo se deshace: repetir su ejecución no sirve, hay que encolar de nuevo
+  const sinMedir = await decidir(api({ corridas: [delGrupo], notas: [] }), { event: enCola });
+  assert.equal(sinMedir.ok, false);
+  assert.match(sinMedir.porque, /[Vv]olvé a encolar/);
+  assert.doesNotMatch(sinMedir.porque, /correr/);
 });
 
 test('T7 QualityGate_ReadFails — una lectura que falla se reintenta, y sin recuperarse es rojo', async () => {

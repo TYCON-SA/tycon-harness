@@ -271,6 +271,7 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
       anotar('update');
       let r;
       try { r = await ops.update(repo, { number: e.number, expectedHead: e.head }); } catch (err) { r = { ok: false, detail: err.message }; }
+      if (r && r.ok) reg.updated = e.head;
       lineas.behind = r && r.ok
         ? `${nombre} le faltaba lo último de su destino: lo traje a su rama (lo hizo el cuidador; corre su CI de nuevo) · ${rama}`
         : `${nombre} le falta lo último de su destino y no pude traerlo (${detalleDe(r)}): traelo a mano · ${rama}`;
@@ -404,8 +405,13 @@ async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON
       const esMio = esMioDe(clave, e.number);
       const ajeno = e.causes.length > 0 && esMio === true && tieneLaRama(repo, p) === false;
       const antesDe = guardados[e.number];
-      // desde cuándo calla por la misma punta: una nueva es que alguien la está trabajando
-      if (ajeno) e.quietSince = antesDe && antesDe.head === e.head && Date.parse(antesDe.quietSince) <= now ? antesDe.quietSince : new Date(now).toISOString();
+      // desde cuándo calla: una punta nueva es que alguien la está trabajando, salvo la que trajo este cuidador. Mientras
+      // la CI corre de nuevo el plazo sigue; en verde y sin causas se resolvió, y se olvida
+      const traida = (arreglos[`${clave}#${e.number}`] || {}).updated;
+      const sigue = antesDe && (antesDe.head === e.head || antesDe.head === traida) && Date.parse(antesDe.quietSince) <= now;
+      const corriendo = ['PENDING', 'EXPECTED'].includes(String(e.ciState || '').toUpperCase());
+      if (sigue && (ajeno || corriendo)) e.quietSince = antesDe.quietSince;
+      else if (ajeno) e.quietSince = new Date(now).toISOString();
       escribirJson(archivoDe(home, clave, p.number), e);
       abiertos += 1;
       if (ajeno && !hayDesignada && now - Date.parse(e.quietSince) < CALLA_MS) {

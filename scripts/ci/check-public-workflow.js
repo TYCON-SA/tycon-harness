@@ -1057,8 +1057,8 @@ const RULES = [
       const calls = lines.filter((l) => l.code && INVOCATION.test(l.body));
       // desde la rama destino, o desde la base que corre los controles (que en un pedido es la punta de esa rama)
       const ranged = calls.filter((l) => /--range[ =]["']?(?:origin\/\S+|\$\{BASE\})\.\.\.HEAD\b/.test(l.body));
-      // el evento se mira donde se elige el rango: `quality` también lo nombra, para otra cosa
-      const enChecks = jobBlock(lines, 'checks');
+      // el evento se mira donde se elige el rango: `quality` y los `if:` de otros pasos también lo nombran, para otra cosa
+      const enChecks = jobBlock(lines, 'checks').filter((l) => !/^if\s*:/.test(l.body));
       const onPr = enChecks.some((l) => l.code && /(GITHUB_EVENT_NAME|github\.event_name)\b.*=.*\bpull_request\b/.test(l.body));
       if (!ranged.length) return 'ninguna llamada a public-ci.sh lleva `--range origin/<base>...HEAD`';
       if (!onPr) return 'no se ve que `--range` se pase cuando el evento es pull_request';

@@ -64,12 +64,16 @@ function ejecucionDe(lista, { sha, rama, copia, evento, final }) {
     .sort((a, b) => b.run_number - a.run_number || b.id - a.id)[0] || null;
 }
 
+const enCola = (punta) => punta.evento === 'merge_group';
+// en la cola el rojo deshace el grupo y borra su rama: repetir esa ejecución no sirve
+const deNuevo = (punta) => (enCola(punta) ? 'Volvé a encolar el pedido' : 'Volvé a correr esa ejecución y después este trabajo');
+
 /** Una mirada: `{ ok: true }`, `{ ok: false, porque }`, o `{ espera, corto }` si todavía no se puede decidir. */
 async function mirar({ api, repository, punta }) {
   const runs = await api(`/repos/${repository}/actions/workflows/${FLUJO}/runs?head_sha=${punta.sha}&event=${punta.evento}&per_page=${POR_PAGINA}`);
   if (!runs || !Array.isArray(runs.workflow_runs)) throw new Error('GitHub contestó las ejecuciones del análisis sin forma');
   const run = ejecucionDe(runs.workflow_runs, punta);
-  if (!run) return { espera: 'no hay una ejecución del análisis para la punta del pedido' };
+  if (!run) return { espera: `no hay una ejecución del análisis para ${enCola(punta) ? 'este grupo de la cola' : 'la punta del pedido'}` };
   const jobs = await api(`/repos/${repository}/actions/runs/${Number(run.id)}/jobs?filter=latest&per_page=${POR_PAGINA}`);
   if (!jobs || !Array.isArray(jobs.jobs)) throw new Error('GitHub contestó los trabajos del análisis sin forma');
   const job = jobs.jobs.find((j) => j && TRABAJO.test(String(j.name)));
@@ -77,7 +81,7 @@ async function mirar({ api, repository, punta }) {
   if (!job) return { espera: `${cual} del análisis no tiene su trabajo de JavaScript` };
   if (job.status !== 'completed') return { espera: `el análisis de JavaScript no terminó (${cual})` };
   if (job.conclusion !== 'success') {
-    return { ok: false, porque: `la calidad del pedido no se midió: el análisis de JavaScript terminó en ${job.conclusion || 'nada'} (${cual}). Volvé a correr esa ejecución y después este trabajo` };
+    return { ok: false, porque: `la calidad del pedido no se midió: el análisis de JavaScript terminó en ${job.conclusion || 'nada'} (${cual}). ${deNuevo(punta)}` };
   }
   const notas = await api(`/repos/${repository}/check-runs/${Number(job.id)}/annotations?per_page=${POR_PAGINA}`);
   if (!Array.isArray(notas)) throw new Error('GitHub contestó las anotaciones del análisis sin forma');
@@ -85,15 +89,15 @@ async function mirar({ api, repository, punta }) {
   const nuevos = con((t) => t.startsWith(TITULO_DE_CALIDAD));
   if (nuevos.length) {
     const lista = nuevos.slice(0, 5).map((n) => `${String(n.title).slice(TITULO_DE_CALIDAD.length).replace(/\)$/, '')} en ${n.path}:${n.start_line}`);
-    return { ok: false, porque: `${nuevos.length} hallazgo(s) de calidad nuevo(s) en los renglones del pedido: ${lista.join('; ')}. Arreglalo en su renglón y empujá` };
+    return { ok: false, porque: `${nuevos.length} hallazgo(s) de calidad nuevo(s) en los renglones del pedido: ${lista.join('; ')}. Arreglalo en su renglón y empujá${enCola(punta) ? ', y volvé a encolar el pedido' : ''}` };
   }
-  if (con((t) => t === TITULO_NO_MEDIDA).length) return { ok: false, porque: `la calidad del pedido no se midió: lo dice el propio análisis (${cual}). Volvé a correr esa ejecución y después este trabajo` };
+  if (con((t) => t === TITULO_NO_MEDIDA).length) return { ok: false, porque: `la calidad del pedido no se midió: lo dice el propio análisis (${cual}). ${deNuevo(punta)}` };
   // una página llena puede dejar afuera la que importa
   if (notas.length >= POR_PAGINA) return { ok: false, porque: `el análisis tiene ${POR_PAGINA} anotaciones o más y se leyó una página: no sé si hay hallazgos` };
   const medida = con((t) => t === TITULO_MEDIDA);
   if (!medida.length) return { corto: true, espera: `el análisis terminó y no dice si midió la calidad (${cual})` };
   // los avisos pueden no llegar (GitHub guarda unos pocos por paso): la cuenta del análisis manda sobre lo que se ve
-  if (!medida.every((n) => /^0 hallazgo/.test(String(n.message || '')))) return { ok: false, porque: `la cuenta del análisis no es cero y sus avisos no están (${cual}): mirá el resumen de esa ejecución, arreglá el renglón y empujá` };
+  if (!medida.every((n) => /^0 hallazgo/.test(String(n.message || '')))) return { ok: false, porque: `la cuenta del análisis no es cero y sus avisos no están (${cual}): mirá el resumen de esa ejecución, arreglá el renglón y empujá${enCola(punta) ? ', y volvé a encolar el pedido' : ''}` };
   return { ok: true };
 }
 
@@ -124,8 +128,8 @@ async function decidir({ event, repository, api, ahora = Date.now, dormir = (ms)
     if (typeof v.ok === 'boolean') return v;
     if (!v.corto) calladoDesde = null;
     else if (calladoDesde === null) calladoDesde = ahora();
-    if (calladoDesde !== null && ahora() - calladoDesde >= MARGEN_MS) return { ok: false, porque: `${v.espera}. Volvé a correr esa ejecución y después este trabajo` };
-    if (ahora() - desde >= ESPERA_MAX_MS) return { ok: false, porque: `${v.espera}, después de esperar ${Math.round(ESPERA_MAX_MS / 60000)} minutos. Cuando termine, volvé a correr este trabajo` };
+    if (calladoDesde !== null && ahora() - calladoDesde >= MARGEN_MS) return { ok: false, porque: `${v.espera}. ${deNuevo(punta)}` };
+    if (ahora() - desde >= ESPERA_MAX_MS) return { ok: false, porque: `${v.espera}, después de esperar ${Math.round(ESPERA_MAX_MS / 60000)} minutos. ${enCola(punta) ? deNuevo(punta) : 'Cuando termine, volvé a correr este trabajo'}` };
     await dormir(CADA_MS);
   }
 }
