@@ -515,14 +515,17 @@ function variantesSinJuntar(t) {
  * `head`: todo token con extensión de código, o que quien llama quiere mirar igual (`keep`). `raw`, el comando entero.
  */
 const sufijoVacioDe = { raw: null, hay: false };
+const PALABRA_DEL_SED = /(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s'"|;&<>\\])+/g;
 function destinosDelSedEnSitio(head, raw, keep, out) {
   const isSedI = /^sed\b/.test(head) && /(^|\s)(-i\b|-[a-zA-Z]*i[a-zA-Z]*\b(?=\s)|--in-place)/.test(head);
   // (con el separador de registro en el mismo grupo: `-0pi`, `-0777pi`)
   const isPerlI = /^perl\b/.test(head) && /(^|\s)-[a-zA-Z0-9]*i\S*(\s|$)/.test(head);
   if (!isSedI && !isPerlI) return;
-  const words = head.match(new RegExp(Q, 'g')) || [];
+  // las palabras enteras, como las arma el shell: `'a'"'"'b'` es una sola (`a'b`), no tres con una comilla suelta
+  const words = head.match(PALABRA_DEL_SED) || [];
   // el nombre del comando y, si no hay -e / -f, la expresión (el primer argumento) no son archivos: `keep` no los mira
-  const conExpresionAparte = /(^|\s)(-[a-zA-Z]*[ef]|--expression|--file)/.test(head) || isPerlI;
+  // (una opción es una palabra, no un ` -f` adentro del texto citado de la expresión)
+  const conExpresionAparte = words.some((w) => /^(-[a-zA-Z]*[ef]|--expression|--file)/.test(w)) || isPerlI;
   let args = 0;
   let esValorDeE = false;   // lo que sigue a -e / --expression es la expresión, no un archivo
   let anterior = null;
@@ -531,9 +534,7 @@ function destinosDelSedEnSitio(head, raw, keep, out) {
   if (sufijoVacioDe.raw !== raw) { sufijoVacioDe.raw = raw; sufijoVacioDe.hay = /(^|\s)-i\s+(''|"")(\s|$)/.test(raw); }
   const sufijoVacio = sufijoVacioDe.hay;
   for (const w of words.slice(1)) {
-    const mm = w.match(new RegExp(`^${Q}$`));
-    const t = mm ? tok(mm, 1) : null;
-    if (t == null) continue;
+    const t = w.replace(/'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)/g, (m, s, d, e) => (s ?? (d != null ? d.replace(/\\(["\\$`])/g, '$1') : e)));
     const previo = anterior; anterior = t;
     if (t.startsWith('-')) { esValorDeE = /^(-[a-zA-Z]*e|--expression)$/.test(t); continue; }
     if (esValorDeE) { esValorDeE = false; continue; }
