@@ -232,7 +232,8 @@
           "public-push-guard",
           "internal-history",
           "session-cap-guard",
-          "pre-push-repo-rules"
+          "pre-push-repo-rules",
+          "on-bash-write-gate"
         ]
       },
       "frenos_escapes": {

@@ -745,8 +745,8 @@ function stateFiles(home, problems) {
 // sesión, manda él: el permiso está abierto sólo si la da esperando. Una negación (Esc o «No») corta el turno sin Stop ni
 // PostToolUse y la deja quieta con `permission` todavía anotado: no está trabada. Sin estado de Claude, el archivo de estado.
 // `key` identifica la espera para no anunciarla dos veces: la hora del permiso anotado, o la de Claude sin él.
-// El permiso que pide un agente de la sesión no la pone esperando: Claude Code la sigue dando ocupada (espera a su
-// agente). Se anuncia si está ocupada desde antes del pedido y la sesión lleva QUIETA_MS sin moverse: el final de la
+// El permiso que pide un agente de la sesión en primer plano no la pone esperando: Claude Code la sigue dando ocupada
+// (espera a su agente). El de un agente de fondo sí la pone esperando, y lo mira `permisoSinPedir`. Se anuncia si está ocupada desde antes del pedido y la sesión lleva QUIETA_MS sin moverse: el final de la
 // herramienta pedida borra el permiso, y el de otra lo anota en `movedAt` (hooks/session-state.js, una vez por minuto).
 // El plazo pasa el tope de un comando de consola en primer plano (10 minutos): uno aprobado que todavía corre no sale.
 const QUIETA_MS = 11 * 60 * 1000;
@@ -812,6 +812,19 @@ function stalledOf(s, f, now) {
   // turno: el aviso no la da por abierta. Esperando sin decir qué, se toma por el permiso, como siempre
   const confirmed = waits && (!s.waitingFor || /permission/i.test(String(s.waitingFor)));
   return { tool: p ? label(p.tool) : null, detail, since, key: Number.isFinite(pSince) ? `p:${pSince}` : 'claude', confirmed, ...(agente ? { agente: true } : {}), ...(forma ? { forma } : {}) };
+}
+
+// El permiso que Claude Code da por abierto en una sesión de fondo sin que ella lo haya pedido (T-1047): el que pide un
+// agente suyo lanzado de fondo. Claude Code la da `waiting` por ese pedido aunque la sesión siga trabajando o haya
+// terminado su turno, y la sesión no lo ve; su archivo de estado (que existe: el gancho anota) no tiene ningún permiso. Lo
+// pide el agente de fondo sin volver que se calló cuando Claude Code empezó a esperar (a menos de `PIDE_MARGEN_MS`, antes
+// o después): un mensaje retenido de otro modo (T-719) da la misma espera, pero su agente sigue escribiendo, o se había
+// callado mucho antes, y sale como trabada, como siempre.
+const PIDE_MARGEN_MS = 60 * 1000;
+function permisoSinPedir(s, f) {
+  if (!f || (f.permission && typeof f.permission === 'object')) return false;
+  if (s.status !== 'waiting' || !/^(bg|background)$/.test(String(s.kind)) || !Number.isFinite(s.statusAt)) return false;
+  return !s.waitingFor || /permission/i.test(String(s.waitingFor));
 }
 
 // La espera que el archivo de estado anota cuando una sesión abre un cuadro o pide aprobar su plan (hooks/session-state.js).
@@ -1045,7 +1058,9 @@ function relayNoteOf(home, sid, since) {
 // cuándo, de su nota de espera (retiredOf)
 const retiredWaited = (x) => (x.waited ? `, esperando ${oneLine(x.waited).slice(0, 160)}${x.waitingSince == null ? '' : ` desde las ${hhmm(x.waitingSince)}`}` : ', sin anotar qué esperaba');
 // una sesión que espera a su agente de fondo, que no escribe hace rato (lib/agent-silence.js)
-const agentSilentLine = (a) => `${a.session} espera a su agente ${String(a.agente).slice(0, 17)}, que no escribe hace ${a.minutos} min${a.herramienta ? ` (su último paso: ${quoted(a.herramienta, 40)})` : ''}`;
+// `permiso`: Claude Code da la sesión esperando un permiso que ella no pidió, el de ese agente; `turno`: lo que tiene del
+// turno de tarea pesada mientras espera (T-1047)
+const agentSilentLine = (a) => `${a.session} espera a su agente ${String(a.agente).slice(0, 17)}, que no escribe hace ${a.minutos} min${a.herramienta ? ` (su último paso: ${quoted(a.herramienta, 40)})` : ''}${a.permiso ? `; el agente pide un permiso que de fondo nadie ve (para entrar: claude attach ${a.session})` : ''}${a.turno ? `; ${a.turno}` : ''}`;
 // una sesión que dice que trabaja, pero no escribe hace rato y no corre nada (lib/agent-silence.js)
 const busySilentLine = (b) => `${b.session} dice que trabaja, pero no escribe hace ${b.minutos} min y no corre nada${b.herramienta ? ` (su último paso: ${quoted(b.herramienta, 40)})` : ''}: ¿trabada?`;
 const retiredLine = (x) => `${x.session}: la cerró Claude Code a las ${hhmm(x.at)} por ${x.reason}, quieta ${x.idleMin} min${retiredWaited(x)}. Para levantarla: coordination.js relaunch --id ${x.short}`;
@@ -1097,7 +1112,14 @@ function status(opts = {}) {
     if (s.nameSource === 'derived' && s.name) unnamed.push(label(s.name));
     try {
       const since = suiteWaitSince(home, sid, runningHeavy);
-      if (since != null) suiteWaiting.push({ session: nameOf(sid), sid, since, worked: waitWorked(home, sid, s, m, since, now, problems, nameOf(sid)) });
+      if (since != null) {
+        const row = { session: nameOf(sid), sid, since, worked: waitWorked(home, sid, s, m, since, now, problems, nameOf(sid)) };
+        // la nota de turno repetida no renueva su hora: la espera que `take` volvió a anotar dice que pidió de nuevo, y
+        // con eso vuelve a la fila después de un «arrancá» vencido (turnQueue). No sale en --json
+        const held = require('./heavy-turn.js').readWait(home, sid, now, { keep: true });
+        if (held && held.at > since) Object.defineProperty(row, 'noted', { value: held.at });
+        suiteWaiting.push(row);
+      }
       // la que `take` dejó en la fila con su 77 (heavy-turn.js) espera el «arrancá» aunque no tenga nota, o aunque un
       // portón acotado se la haya borrado: está frenada de verdad, así que no se le pregunta si sigue esperando
       else if (!(runningHeavy && runningHeavy.has(String(sid)))) {
@@ -1105,7 +1127,21 @@ function status(opts = {}) {
         if (held) suiteWaiting.push({ session: nameOf(sid), sid, since: held.at, worked: false, ...(held.what ? { what: label(held.what, 80) } : {}) });
       }
     } catch (e) { problems.push(`la nota de ${nameOf(sid)} (${e.message})`); }
-    const st = stalledOf(s, files.get(String(sid)), now);
+    // sus agentes de fondo sin volver, leídos sólo si Claude Code la da esperando un permiso que ella no pidió. El que lo
+    // pide sale callado a los STALLED_NOTICE_MS, como una trabada; los demás, con su plazo de siempre
+    let deSuAgente = null;
+    if (permisoSinPedir(s, files.get(String(sid)))) {
+      let r;
+      try { r = require('../lib/agent-silence.js').silentAgents({ projectsDir: path.join(claudeDir(home), 'projects'), cwd: s.cwd, sid, now, calladoMs: STALLED_NOTICE_MS }); } catch (e) { r = { problem: e.message }; }
+      if (r.problem) problems.push(r.problem);
+      else {
+        const pide = (a) => Number.isFinite(a.escribio) && Math.abs(a.escribio - s.statusAt) <= PIDE_MARGEN_MS;
+        if (r.callados.some(pide)) {
+          deSuAgente = { pendientes: r.pendientes, callados: r.callados.filter((a) => pide(a) || now - a.escribio >= AGENT_SILENT_MS).map((a) => (pide(a) ? { ...a, permiso: true } : a)) };
+        }
+      }
+    }
+    const st = deSuAgente ? null : stalledOf(s, files.get(String(sid)), now);
     if (st) {
       const { key, confirmed, ...rest } = st;
       // la clave de la espera y si Claude Code la confirma no salen en --json: son sólo para owner-wait y el aviso;
@@ -1164,8 +1200,9 @@ function status(opts = {}) {
       // una de fondo que espera a su propio agente: si el agente no escribe hace rato, se dice (un comando suyo que nunca
       // volvió, o un permiso que no le sale a nadie); si escribe, la sesión trabaja por él y no está quieta
       else {
-        let agentes = { pendientes: 0, callados: [] };
-        if (s.kind === 'bg' && s.status === 'idle') {
+        // la que Claude Code da esperando el permiso de un agente suyo ya los leyó: el que lo pide lleva `permiso`
+        let agentes = deSuAgente || { pendientes: 0, callados: [] };
+        if (!deSuAgente && s.kind === 'bg' && s.status === 'idle') {
           try { agentes = require('../lib/agent-silence.js').silentAgents({ projectsDir: path.join(claudeDir(home), 'projects'), cwd: s.cwd, sid, now, calladoMs: AGENT_SILENT_MS }); } catch (e) { agentes = { problem: e.message }; }
           if (agentes.problem) { problems.push(agentes.problem); agentes = { pendientes: 0, callados: [] }; }
         }
@@ -1238,6 +1275,22 @@ function status(opts = {}) {
     const g = HT.lastGrant({ home, now });
     if (g) turnGrant = { to: g.to, toSession: nameOf(g.to), at: g.at, inForce: g.inForce, venceAt: g.at + HT.GRANT_MS };
   } catch (e) { problems.push(`la reserva y el «arrancá» del turno (${e.message})`); }
+  // la trabada, la quieta o la que espera a su agente callado que tiene el turno de tarea pesada (lo corre, lo reservó o le
+  // dieron el «arrancá»): el estado lo dice al lado de su espera, porque mientras tanto nadie más lo usa (T-1047). No sale
+  // en --json
+  try {
+    const HT = require('./heavy-turn.js');
+    const turnoDe = (sid) => {
+      if (suites.some((x) => String(x.sid) === String(sid)) || flights.some((a) => String(a.sid) === String(sid))) return 'tiene el turno de tarea pesada';
+      if (turnReserve && turnReserve.inForce && HT.ownsReserve(turnReserve, sid)) return 'tiene la reserva del turno';
+      if (turnGrant && turnGrant.inForce && HT.grantRelation(turnGrant, sid) === 'for') return 'tiene el «arrancá» del turno';
+      return null;
+    };
+    for (const row of [...stalled, ...agentSilent, ...quiet]) {
+      const t = turnoDe(row.sid);
+      if (t) Object.defineProperty(row, 'turno', { value: t });
+    }
+  } catch (e) { problems.push(`quién de las quietas tiene el turno (${e.message})`); }
   // las corridas detenidas con plan firmado se buscan sólo con la fila del portón larga: es lo único que las nombra
   const stopped = suiteWaiting.filter((w) => !w.worked).length >= 2 ? stoppedRuns(home, now, markers, aliveSids, nameOf, problems) : null;
   // una designación anotada después de la confirmada no cuenta hasta que el dueño la confirme (historia 8.314): se dice
@@ -1303,7 +1356,9 @@ const reserveText = (r) => (r.inForce
 
 /**
  * La fila del turno, en orden: las que esperan y no trabajaron después de anotarse, sin `sid` (la coordinadora), de la más
- * vieja a la más nueva; la que dejó vencer su «arrancá» pasa detrás de las demás (@T-580: la usan el aviso y owner-wait).
+ * vieja a la más nueva (la usan el aviso y owner-wait). La que dejó vencer su «arrancá» sin tomarlo sale de la fila: si
+ * no, con ella sola el turno se le vuelve a dar en cada vuelta sin que corra nada (T-1044). Vuelve a entrar cuando
+ * se anota de nuevo después de ese «arrancá» (otra espera, u otro `take` frenado).
  */
 function turnQueue(s, sid, grant) {
   const pr = s.priorities || {};
@@ -1315,9 +1370,9 @@ function turnQueue(s, sid, grant) {
     if (p.sid !== sid && v && v.prioridad && !priorityPassCeded(p, s.now) && !queue.some((q) => q.sid === p.sid)) queue.push({ ...p, since: v.desde, worked: false, what: 'pase adversarial', pass: true });
   }
   if (Object.keys(pr).length) queue = WPL().order(queue, (x) => pr[x.sid]);
-  if (grant && !grant.inForce) {
-    const late = queue.findIndex((x) => require('./heavy-turn.js').grantRelation(grant, x.sid) === 'for');
-    if (late >= 0 && queue.length > 1) queue.push(...queue.splice(late, 1));
+  if (grant && !grant.inForce && Number.isFinite(grant.at)) {
+    const HT = require('./heavy-turn.js');
+    queue = queue.filter((x) => !(HT.grantRelation(grant, x.sid) === 'for' && Number.isFinite(x.since) && Math.max(x.since, x.noted || 0) <= grant.at));
   }
   return queue;
 }
@@ -1420,7 +1475,7 @@ function statusText(s) {
   // lo que espera revisión, de la foto del arranque, con su edad
   if (s.review) lines.push(`Lo que espera tu revisión: ${RL.lineaDeRevision(s.review.cuenta, { origen: ORIGIN[s.review.cuenta.tope.origin] || s.review.cuenta.tope.origin })} (foto ${edadDeFoto(s.review.edadMs)})`);
   else if (s.reviewCap) lines.push(`Lo que espera tu revisión: sin foto todavía (la deja el arranque de una sesión); tope ${s.reviewCap.value}`);
-  if (s.stalled && s.stalled.length) lines.push(`Trabadas: ${s.stalled.map((x) => (x.cuadro ? `${x.session}: con un cuadro abierto en su pestaña («${x.cuadro}»), hace ${Math.max(0, Math.floor((s.now - x.since) / 60000))} min` : `${x.session}: esperando un permiso${x.tool ? ` (${permissionText(x)})` : ''}, hace ${Math.max(0, Math.floor((s.now - x.since) / 60000))} min${x.relay ? `; no te llegó como cuadro: ${x.relay}` : ''}`)).join(' · ')}`);
+  if (s.stalled && s.stalled.length) lines.push(`Trabadas: ${s.stalled.map((x) => (x.cuadro ? `${x.session}: con un cuadro abierto en su pestaña («${x.cuadro}»), hace ${Math.max(0, Math.floor((s.now - x.since) / 60000))} min` : `${x.session}: ${x.agente ? 'un agente suyo espera un permiso' : 'esperando un permiso'}${x.tool ? ` (${permissionText(x)})` : ''}, hace ${Math.max(0, Math.floor((s.now - x.since) / 60000))} min${x.relay ? `; no te llegó como cuadro: ${x.relay}` : ''}`)).map((t, i) => (s.stalled[i].turno ? `${t}; ${s.stalled[i].turno}` : t)).join(' · ')}`);
   lines.push(`Esperando: ${s.waiting.length}`);
   for (const w of s.waiting) lines.push(`  · ${w.session} — ${w.why}`);
   for (const l of s.overlaps || []) lines.push(l);
@@ -1451,7 +1506,7 @@ function statusText(s) {
   if (s.gates && s.gates.length) lines.push(`Portón acotado en curso: ${s.gates.map((g) => `${g.session || 'una sesión sin nombre'} (${g.what}${gateCount(g)}${beside}, desde las ${hhmm(g.since)})`).join(' · ')}`);
   if (s.outsideWaiting && s.outsideWaiting.length) lines.push(`Esperan algo de afuera: ${s.outsideWaiting.map((w) => `${w.session} (${w.waitingFor})${w.since == null ? '' : ` desde las ${hhmm(w.since)}`}`).join(' · ')}`);
   if (s.suiteWaiting && s.suiteWaiting.length) lines.push(`Esperando turno de suite o portón: ${[...s.suiteWaiting].sort((a, b) => a.since - b.since).map((w) => `${w.session} desde las ${hhmm(w.since)}${w.what && PARA_UN_PASE.test(w.what) ? ` (${w.what})` : ''}${w.worked ? ' (trabajó después: ¿sigue esperando?)' : ''}`).join(' · ')}`);
-  lines.push(`De fondo y quietas: ${s.quiet.length ? s.quiet.map((q) => `${q.session} hace ${q.minutes} min`).join(' · ') : 'ninguna'}`);
+  lines.push(`De fondo y quietas: ${s.quiet.length ? s.quiet.map((q) => `${q.session} hace ${q.minutes} min${q.turno ? ` (${q.turno})` : ''}`).join(' · ') : 'ninguna'}`);
   if (s.agentSilent && s.agentSilent.length) lines.push(`Esperan a un agente callado: ${s.agentSilent.map(agentSilentLine).join(' · ')}`);
   if (s.busySilent && s.busySilent.length) lines.push(`Trabajando sin novedades: ${s.busySilent.map(busySilentLine).join(' · ')}`);
   for (const b of s.backgroundStalled || []) lines.push(backgroundStalledLine(b));

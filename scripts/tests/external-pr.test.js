@@ -884,3 +884,92 @@ test('T37 SalidaAUnaTerminal_ComentarioEscapadoYDobleParentesis_Frena — revisi
   assert.deepStrictEqual(leer(`${G} || ((n++))`), []);
   assert.deepStrictEqual(leer('gh api \'repos/a/b/commits?sha=main&path=docs\' --jq \'.[].commit.message|select(test("Merge"))\''), []);
 });
+
+// Caso (T-1027): de 55 frenos de GIT-C7 en una semana, 54 eran consultas que sólo leen y nombran «merge» en un campo o
+// en una ruta: el estado de un pedido (`mergeStateStatus`, `mergeable`, `--state merged`), las alertas de CodeQL de
+// `refs/pull/<n>/merge`, los controles encadenados con awk o python. Un GET a la API no encola nada, aunque su ruta la
+// arme la terminal entre comillas; un campo con «merge» pegado no es una orden; awk, python, sed y tee con su guion a la
+// vista y sin nada que corra un comando sólo leen la salida. Lo que encola o mergea sigue frenando o pidiendo el pedido,
+// y lo que no se lee entero, también. 🔴 Falla con: la red gruesa contando el GET en una sustitución o en un bucle, la
+// ruta armada de un GET como «la arma la terminal», o la salida a awk como «corre en otro programa».
+test('T38 ConsultasQueSoloLeen_NombranMerge_NoFrenan — y las órdenes siguen frenando — @fix-T-1027', () => {
+  const leer = require(LECTOR).leer;
+  const ALERTAS = (ref) => `gh api "repos/acme/arnes/code-scanning/alerts?ref=${ref}&state=open" --jq length`;
+  const ESTADO = 'gh pr view 7 -R acme/arnes --json mergeable,mergeStateStatus --jq \'.mergeable+" "+.mergeStateStatus\'';
+  for (const cmd of [
+    `gh pr checks 7 --repo acme/arnes | cut -f2 | sort | uniq -c; ${ESTADO}`,
+    `for r in merge head; do echo "$r: $(${ALERTAS('refs/pull/7/$r')})"; done; ${ESTADO}`,
+    `for n in 1 2; do ${ALERTAS('refs/pull/$n/merge')}; done`,
+    `echo "alertas: $(${ALERTAS('refs/pull/7/merge')})"; ${ESTADO}`,
+    'gh pr list -R acme/arnes --state merged --json number --jq \'.[].number\'',
+    `gh pr checks 7 -R acme/arnes 2>&1 | awk -F'\\t' '{print $2}' | sort | uniq -c; ${ESTADO}`,
+    `gh pr checks 7 2>&1 | awk -F'\\t' '$2!="pass" && $2!="skipping"{print "  "$1" | "$2}'; ${ESTADO}`,
+    `vm_stat | awk '/free|inactive/ {print}'; ${ESTADO}`,
+    `gh pr checks 7 2>&1 | awk '{print $1 "/" $2}'; ${ESTADO}`,
+    `gh pr checks 7 --json link --jq '.[0].link' | sed 's#.*/job/##'; ${ESTADO}`,
+    `${ESTADO} | sed -n '1,3p'`,
+    `${ESTADO} | tee -a /tmp/estado.txt`,
+    'gh api repos/acme/arnes/pulls/7/merge --jq .message',
+  ]) assert.deepStrictEqual(leer(cmd), [], cmd);
+
+  // las órdenes: se lee el pedido (y después se pregunta de quién es) o no se lee y frena
+  const pedido = (cmd) => leer(cmd).map((x) => `${x.repo || ''}#${x.numero || x.id || x.ilegible}`);
+  assert.deepStrictEqual(pedido('gh pr merge 7 -R acme/arnes --merge'), ['acme/arnes#7']);
+  assert.deepStrictEqual(pedido('gh api -X PUT repos/acme/arnes/pulls/7/merge'), ['acme/arnes#7']);
+  // con la dirección entera o un `?…` detrás (revisión de Fable)
+  assert.deepStrictEqual(pedido('gh api -X PUT https://api.github.com/repos/acme/arnes/pulls/7/merge'), ['acme/arnes#7']);
+  assert.deepStrictEqual(pedido('gh api -X PUT https://git.ejemplo.com/api/v3/repos/acme/arnes/pulls/7/merge'), ['acme/arnes#7']);
+  assert.deepStrictEqual(pedido('gh api -X PUT repos/acme/arnes/pulls/7/merge?x=1'), ['acme/arnes#7']);
+  assert.deepStrictEqual(pedido('gh api https://api.github.com/graphql -f query=\'mutation($id:ID!){mergePullRequest(input:{pullRequestId:$id}){clientMutationId}}\' -f id=PR_afuera'), ['#PR_afuera']);
+  assert.deepStrictEqual(pedido('gh api https://git.ejemplo.com/api/graphql -f query=\'mutation($id:ID!){enqueuePullRequest(input:{pullRequestId:$id}){clientMutationId}}\' -f id=PR_afuera'), ['#PR_afuera']);
+  assert.deepStrictEqual(pedido('gh api graphql -f query=\'mutation($id:ID!){enqueuePullRequest(input:{pullRequestId:$id}){clientMutationId}}\' -f id=PR_afuera'), ['#PR_afuera']);
+  for (const cmd of [
+    'for n in 7; do gh api -X PUT "repos/acme/arnes/pulls/$n/merge"; done',
+    'gh api "repos/acme/arnes/pulls/$n/merge" -f merge_method=merge',
+    'gh api "repos/acme/arnes/pulls/$n/merge" --input cuerpo.json',
+    'gh api "repos/acme/arnes/pulls/$n/merge" -H \'X-HTTP-Method-Override: PUT\'',
+    'gh api -iX PUT "repos/acme/arnes/pulls/$n/merge"',
+    'gh api -iX PUT repos/acme/arnes/pulls/7/merge',
+    'gh api -iZ PUT repos/acme/arnes/pulls/7/merge',
+    'r=repos/acme/arnes/pulls/7/merge; gh api $r',
+    'gh api "repos/acme/arnes/pulls/$n/merge" $extra',
+    'id=$(gh pr view 7 --json id -q .id); gh api graphql -f query=\'mutation($id:ID!){enqueuePullRequest(input:{pullRequestId:$id}){clientMutationId}}\' -f id="$id"',
+    'echo 7 | xargs gh api "repos/acme/arnes/code-scanning/alerts?ref=refs/pull/7/merge"',
+    // la salida a algo que la puede correr sigue contando
+    `${ESTADO} | bash`,
+    `gh pr checks 7 | awk '{print | "sh"}'; ${ESTADO}`,
+    `gh pr checks 7 | awk '{print | c}'; ${ESTADO}`,
+    `gh pr checks 7 | awk '{ "date" | getline d }'; ${ESTADO}`,
+    `gh pr checks 7 | awk '{ system($1) }'; ${ESTADO}`,
+    `gh pr checks 7 | awk '{ print 1 / 2 | "sh" ; x = 3 / 4 }'; ${ESTADO}`,
+    `gh pr checks 7 | awk '/"/ {print | "sh"}'; ${ESTADO}`,
+    `gh pr checks 7 | awk -f guion.awk; ${ESTADO}`,
+    `gh pr checks 7 | awk "{print $X}"; ${ESTADO}`,
+    `${ESTADO} | python3 -c "import os,sys; os.system(sys.stdin.read())"`,
+    `${ESTADO} | python3 -c "import json, requests"`,
+    `${ESTADO} | python3 -c "exec(input())"`,
+    `${ESTADO} | python3 -c "print(__builtins__)"`,
+    `${ESTADO} | python3 -`,
+    `${ESTADO} | python3 guion.py`,
+    // Python no se lee: un nombre se arma de pedazos (revisión de Fable)
+    `${ESTADO} | python3 -c 'import sys; sys.modules["o"+"s"].system(sys.stdin.read())'`,
+    `${ESTADO} | python3 -c "import json,sys; print(json.load(sys.stdin))"`,
+    // awk con una comilla adentro de una expresión, un comentario o un renglón nuevo: no se le cree a la lectura
+    `${ESTADO} | awk '{ x = /"/; system($0); z = /"/ }'`,
+    `${ESTADO} | awk '{ x = /"/; print | "sh"; z = /"/ }'`,
+    `${ESTADO} | awk '{ print } # ; /\n{ print | "sh" }  /'`,
+    `${ESTADO} | awk '{ print }\n/"/ { print | "sh" } /"/'`,
+    `${ESTADO} | awk '{ print "system" }'`,
+    `${ESTADO} | awk '{ print |& "sh" }'`,
+    `${ESTADO} | sed 's/.*/x/e'`,
+    `${ESTADO} | sed 's/x/y/w salida'`,
+    `${ESTADO} | sed -f guion.sed`,
+    `${ESTADO} | sed "s/^/$(date) /"`,
+    `${ESTADO} | tee >(bash)`,
+    `${ESTADO} | tee "$f"`,
+    `alias awk=bash; gh pr checks 7 | awk '{print}'; ${ESTADO}`,
+  ]) {
+    const l = leer(cmd);
+    assert.ok(l.length > 0, `${cmd}: tendría que frenar o nombrar el pedido`);
+  }
+});

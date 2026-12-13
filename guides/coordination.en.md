@@ -516,8 +516,12 @@ The harness controls this, not anyone's memory:
   <session>` (the id, its start or the session's name), and only the coordinator gives it; the notice's queue line
   carries it whole. It holds for both places of the turn. While it is in force no other session takes the free turn; it
   expires after 10 minutes if its session does not take it, or when that session closes, and the queue moves to the next
-  one. A session that never got a «wait» takes a free turn as always. A noted wait lasts three hours; a session that will not run anymore leaves the queue with `heavy-turn.js drop-wait` (or when it lets go with `release --process`), and only the coordinator removes another one, with `drop-wait --session <session>`. The startup quick
-  suite is not a gate: it is not noted and does not spend its session's «arrancá». If the coordinator closes or stops
+  one. The session that let it expire leaves the queue: it does not get it again until it is noted anew (another
+  «wait»). Why: on 13/12 Armani-6 was alone in the queue and got the turn again on every round for 25 minutes with
+  nothing running. A session that never got a «wait» takes a free turn as always. A noted wait lasts three hours; a session that will not run anymore leaves the queue with `heavy-turn.js drop-wait` (or when it lets go with `release --process`), and only the coordinator removes another one, with `drop-wait --session <session>`. The startup quick
+  suite is not a gate: it is not noted and does not spend its session's «arrancá». The tests of what changed that a
+  push runs respect the queue and the «arrancá», but their «wait» does not note the session: waiting for CI is not
+  asking for the turn, and with the turn taken the push goes out without measuring them. If the coordinator closes or stops
   being designated, everything goes back to as always: the waiting gate takes the free turn.
 - **The reservation, for what asks for no turn.** What loads the machine takes a turn: the pipeline's round of
   reviewers, the adversarial pass, the bench and the suites. A lone Fable review does not: it is a single agent with a
