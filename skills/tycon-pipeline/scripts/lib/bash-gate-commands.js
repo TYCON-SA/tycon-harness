@@ -408,9 +408,10 @@ function anidadosHasta(cmd) {
   return { leidos, hondos };
 }
 
-/** Lo que borra cada tramo, también los de adentro de `bash -c '…'`, y lo que recorre un `find` que borra. */
+/** Lo que borra cada tramo, también en `bash -c '…'` (no en un `node -e` sin procesos), y lo que recorre un `find` que borra. */
 function borradosProfundos(cmd) {
   const out = [];
+  const programas = programasSinProcesos(cmd);
   const ver = (texto, nivel) => {
     for (const d of destinosBorrados(texto)) out.push(d);
     for (const raw of origenesMovidos(texto)) out.push({ raw });
@@ -422,7 +423,7 @@ function borradosProfundos(cmd) {
         for (const w of words.slice(1)) { if (w.startsWith('-') || w === '!' || w === '(') break; out.push({ raw: w }); }
       }
       const citados = textosCitados(tramo, cmd);
-      if (nivel < 2) for (const w of palabras(tramo)) if (/\s/.test(w) && !citados.has(w)) ver(w, nivel + 1);
+      if (nivel < 2) for (const w of palabras(tramo)) if (/\s/.test(w) && !citados.has(w) && !(programas.has(w) && /^\s*node(js)?\s/.test(tramo))) ver(w, nivel + 1);
     }
   };
   ver(cmd, 0);
@@ -966,10 +967,10 @@ function comandosAnidados(comando, hondo = 0, valores = null, vistos = new Map()
           .replace(/"?\$\{?[@*]\}?"?/g, () => resto.slice(1).join(' ')));
       }
     }
-    // el cuerpo como lo lee el shell (`$'…'`, las comillas pegadas), con lo que vale afuera: `$PWD` y las variables del
-    // comando. Lo de arriba sigue: las palabras de este lector no cortan lo que aquél sí lee
+    // el cuerpo como lo lee cada shell (`$'…'`, comillas pegadas), con `$PWD` y las variables del comando. Lo de
+    // arriba sigue: las palabras de este lector no cortan lo que aquél sí lee
     for (const l of LECTURAS) { const b = cuerpoDelShell(tramo, l); if (b !== null) cuerpoConValores(b, asignados).forEach(sumarConCd); }
-    // lo que corre PowerShell con `-Command` (`pwsh -Command '((cp a h.md))'`)
+    // lo que corre `pwsh -Command`
     for (const l of LECTURAS) { const b = cuerpoDePowerShell(tramo, l); if (b !== null) cuerpoConValores(b, asignados).forEach(sumarConCd); }
     // `busybox` y `toybox` corren el programa que les sigue (`busybox rm h.md`, `sudo busybox sh -c '…'`): se mira el
     // tramo sin ellos, con lo que vale afuera
@@ -1051,7 +1052,7 @@ function guionesDeShellEscritos(cmd, bases) {
 }
 
 // lo que puede ir delante del shell sin cambiar el guion que corre, con las opciones que llevan valor
-const ENVOLTORIOS_DEL_GUION = { env: /^-(?:u|C|S)$|^--(?:unset|chdir|split-string)$/, time: /^-[fo]$/, nice: /^-n$|^--adjustment$/,
+const ENVOLTORIOS_DEL_GUION = { env: /^-[iv0]*[uCSPa]$|^--(?:unset|chdir|split-string|argv0)$/, time: /^-[fo]$/, nice: /^-n$|^--adjustment$/,
   nohup: null, command: null, exec: /^-a$/, xargs: /^-[IinLPdEsaJRS]$|^--(?:replace|max-args|max-lines|max-procs|delimiter|eof|max-chars|arg-file)$/ };
 const SHEBANG_DE_SHELL = /^#!\s*\S*?(?:\/|\benv\s+(?:-\S+\s+)*)(?:sh|bash|zsh|dash|ksh)\b/;
 
@@ -1112,7 +1113,7 @@ function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, t
       if (!Object.prototype.hasOwnProperty.call(ENVOLTORIOS_DEL_GUION, w)) break;
       const valor = ENVOLTORIOS_DEL_GUION[w];
       let i = 1;
-      while (i < words.length && (words[i].startsWith('-') || (w === 'env' && /^[A-Za-z_]\w*=/.test(words[i])))) i += valor && valor.test(words[i]) ? 2 : 1;
+      while (i < words.length && (words[i].startsWith('-') || (w === 'env' && words[i].includes('=')))) i += valor && valor.test(words[i]) ? 2 : 1;
       words = words.slice(i);
     }
     if (!words.length) continue;
@@ -1199,9 +1200,8 @@ function shellDelHeredoc(linea, indice) {
 function entradasPorCadena(cadena, crudas, asignados) {
   const vs = ['bash', 'texto'].map((l) => variantesDeVariables(palabrasConAnsi(cadena, l)[0] || '', asignados));
   const out = vs.flatMap((v) => v.variantes.map((x) => entradaPorCadena(cadena, crudas, asignados, x)));
-  const pasado = vs.some((v) => v.pasado);
-  // pasado el tope, lo que llega no se ve: el comodín suelto, como con una fuente que no se lee
-  if (pasado) out.push(['*']);
+  // pasado el tope, lo que llega no se ve: el comodín suelto
+  if (vs.some((v) => v.pasado)) out.push(['*']);
   return out;
 }
 
