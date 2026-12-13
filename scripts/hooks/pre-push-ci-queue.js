@@ -75,6 +75,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 
 const ROOT = path.join(__dirname, '..', '..');
 // el tope de fábrica de pedidos con la CI en marcha; con éste o más, el empuje espera (ver «EL TOPE»)
