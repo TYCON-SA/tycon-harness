@@ -4437,6 +4437,91 @@ test('T70a Status_EsperaASuAgenteCallado_LoDiceYNoEsQuieta: la sesión que esper
   assert.deepStrictEqual(s3.quiet.map((q) => q.session), ['Fondo']);
 });
 
+// T-1047: una sesión de fondo esperaba la revisión de un agente que pidió un permiso que de fondo nadie ve. Claude Code la
+// dio esperando un permiso por horas, el estado la mostró trabada en un permiso suyo y ella no esperaba ninguno.
+// El archivo de estado de la sesión, como lo deja su gancho: sin permiso anotado, o con el que se pasa.
+function estadoDeSesion(t, sid, permission = null) {
+  fs.mkdirSync(path.join(t.state, 'sessions'), { recursive: true });
+  fs.writeFileSync(path.join(t.state, 'sessions', `${sid}.json`), JSON.stringify({ schema: 1, session: sid, tool: 'claude', waitingForOwner: Boolean(permission), waitingFor: permission ? 'un permiso' : null, ...(permission ? { permission } : {}), updatedAt: new Date(mins(1)).toISOString() }));
+}
+
+test('T70e Status_PermisoDeSuAgente_EsperaASuAgenteNoTrabada: el permiso que la sesión no pidió es el de su agente de fondo', () => {
+  // 🔴 mutación: no mirar los agentes de fondo de la que Claude Code da esperando un permiso (sale «Trabadas: … esperando
+  // un permiso» y la sesión dice que no espera ninguno)
+  const esperando = (t, minutos) => session(t, 's-bg', 'Fondo', { kind: 'bg', status: 'waiting', waitingFor: 'permission prompt', statusUpdatedAt: mins(minutos) });
+  const t = toy();
+  esperando(t, 200);
+  estadoDeSesion(t, 's-bg');
+  agenteDeFondo(t, 's-bg', { minutosCallado: 200 });
+  const s = C.status(t.opts);
+  assert.deepStrictEqual(s.stalled, [], 'no es un permiso suyo');
+  assert.deepStrictEqual(s.agentSilent.map((a) => [a.session, a.minutos, a.permiso]), [['Fondo', 200, true]]);
+  assert.deepStrictEqual(s.quiet, []);
+  const texto = C.statusText(s);
+  assert.match(texto, /Esperan a un agente callado: Fondo espera a su agente a1, que no escribe hace 200 min \(su último paso: «Bash»\); el agente pide un permiso que de fondo nadie ve \(para entrar: claude attach Fondo\)/);
+  assert.doesNotMatch(texto, /Trabadas:/);
+  // el que lo pide sale a los 2 min, como una trabada, no a los 20 de un agente callado
+  const t2 = toy();
+  esperando(t2, 3);
+  estadoDeSesion(t2, 's-bg');
+  agenteDeFondo(t2, 's-bg', { minutosCallado: 3 });
+  const s2 = C.status(t2.opts);
+  assert.deepStrictEqual([s2.stalled, s2.agentSilent.map((a) => [a.minutos, a.permiso])], [[], [[3, true]]]);
+  // un mensaje retenido de otro modo (T-719) da la misma espera con su agente trabajando: sigue saliendo como trabada
+  const t3 = toy();
+  esperando(t3, 30);
+  estadoDeSesion(t3, 's-bg');
+  agenteDeFondo(t3, 's-bg', { minutosCallado: 1 });
+  const s3 = C.status(t3.opts);
+  assert.deepStrictEqual([s3.stalled.map((x) => x.session), s3.agentSilent], [['Fondo'], []]);
+  // …o con su agente callado desde mucho antes de que llegara el mensaje: también sigue como trabada
+  const t3b = toy();
+  esperando(t3b, 10);
+  estadoDeSesion(t3b, 's-bg');
+  agenteDeFondo(t3b, 's-bg', { minutosCallado: 30 });
+  assert.deepStrictEqual(C.status(t3b.opts).stalled.map((x) => x.session), ['Fondo']);
+  // sin agente de fondo, el permiso es suyo, como siempre
+  const t4 = toy();
+  esperando(t4, 30);
+  estadoDeSesion(t4, 's-bg');
+  assert.deepStrictEqual(C.status(t4.opts).stalled.map((x) => x.session), ['Fondo']);
+  // con el permiso anotado por su gancho, lo pidió ella aunque tenga un agente de fondo callado
+  const t5 = toy();
+  esperando(t5, 30);
+  agenteDeFondo(t5, 's-bg', { minutosCallado: 30 });
+  estadoDeSesion(t5, 's-bg', { tool: 'Bash', detail: 'git push', since: new Date(mins(30)).toISOString(), via: 'request' });
+  const s5 = C.status(t5.opts);
+  assert.deepStrictEqual([s5.stalled.map((x) => x.tool), s5.agentSilent], [['Bash'], []]);
+  // sin archivo de estado (el gancho apagado) no se sabe quién lo pide: queda como trabada
+  const t6 = toy();
+  esperando(t6, 30);
+  agenteDeFondo(t6, 's-bg', { minutosCallado: 30 });
+  assert.deepStrictEqual(C.status(t6.opts).stalled.map((x) => x.session), ['Fondo']);
+});
+
+test('T70f Status_QuietaConElTurno_LoDice: la quieta o la que espera a su agente callado con el turno lo dicen al lado', () => {
+  // 🔴 mutación: no cruzar las quietas con el turno (nadie ve que el turno quedó tomado por una sesión que no corre nada)
+  const reservar = (t, to) => {
+    fs.mkdirSync(path.join(t.state, 'coordination'), { recursive: true });
+    fs.writeFileSync(path.join(t.state, 'coordination', 'suite-reserve.json'), JSON.stringify({ at: mins(5), what: 'revisores', sid: 's-coord', session: 'COORD', to, toSession: 'Fondo' }));
+  };
+  const t = toy();
+  session(t, 's-bg', 'Fondo', { kind: 'bg', statusUpdatedAt: mins(60) });
+  reservar(t, 's-bg');
+  assert.match(C.statusText(C.status(t.opts)), /De fondo y quietas: Fondo hace 60 min \(tiene la reserva del turno\)/);
+  const t2 = toy();
+  session(t2, 's-bg', 'Fondo', { kind: 'bg', status: 'waiting', waitingFor: 'permission prompt', statusUpdatedAt: mins(200) });
+  estadoDeSesion(t2, 's-bg');
+  agenteDeFondo(t2, 's-bg', { minutosCallado: 200 });
+  reservar(t2, 's-bg');
+  assert.match(C.statusText(C.status(t2.opts)), /claude attach Fondo\); tiene la reserva del turno/);
+  // la reserva es de otra: no se dice
+  const t3 = toy();
+  session(t3, 's-bg', 'Fondo', { kind: 'bg', statusUpdatedAt: mins(60) });
+  reservar(t3, 's-otra');
+  assert.match(C.statusText(C.status(t3.opts)), /De fondo y quietas: Fondo hace 60 min(?! \()/);
+});
+
 test('T70b Status_EsperaAnotada_VenceALaMediaHora: --waiting-for ya no calla por horas el aviso de quieta', () => {
   // 🔴 mutación: la nota con espera vale tres horas como cualquier nota (la sesión no sale quieta hasta entonces)
   const t = toy();

@@ -75,7 +75,8 @@ function silentAgents({ projectsDir, cwd, sid, now = Date.now(), calladoMs }) {
     let st;
     try { st = fs.statSync(archivo); } catch { continue; }
     pendientes += 1;
-    if (now - st.mtimeMs >= calladoMs) callados.push({ agente: id, minutos: Math.floor((now - st.mtimeMs) / 60000), herramienta: lastToolOf(archivo) });
+    // `escribio` (cuándo escribió por última vez) no sale en --json: es para cruzarlo con la espera de Claude Code
+    if (now - st.mtimeMs >= calladoMs) callados.push(Object.defineProperty({ agente: id, minutos: Math.floor((now - st.mtimeMs) / 60000), herramienta: lastToolOf(archivo) }, 'escribio', { value: st.mtimeMs }));
   }
   return { pendientes, callados };
 }
