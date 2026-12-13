@@ -861,13 +861,36 @@ function suitesOutcome(out, { mark = '' } = {}) {
 function partialSuites(out) {
   const lines = String(out || '').replace(/\r/g, '').split('\n');
   const green = lines.map((l) => /^✅ (\S+) \((\d+)s\)$/.exec(l)).filter(Boolean).map((m) => ({ name: m[1], s: Number(m[2]) }));
-  const red = lines.map((l) => /^❌ (\S+) — (.*) \((\d+)s\)$/.exec(l)).filter(Boolean).map((m) => ({ name: m[1], s: Number(m[3]), line: `${m[1]} (${m[2]})` }));
+  // cada roja con su bloque: los renglones con sangría que la siguen (lo que falló y el final de su salida)
+  const red = [];
+  lines.forEach((l, k) => {
+    const m = /^❌ (\S+) — (.*) \((\d+)s\)$/.exec(l);
+    if (!m) return;
+    const block = [];
+    for (let j = k + 1; j < lines.length && /^\s+\S/.test(lines[j]); j++) block.push(lines[j]);
+    red.push({ name: m[1], s: Number(m[3]), line: `${m[1]} (${m[2]})`, block });
+  });
   const p = lines.map((l) => /^suites-portables: parte \d+ de \d+ .*: (\d+) de \d+ portables/.exec(l)).find(Boolean);
   return { green, red, planned: p ? Number(p[1]) : null };
 }
 
+/**
+ * El node.exe del arnés (scripts/production/node-official.json), bajado y verificado por su huella en `<work>/nodes`: las
+ * suites corren con el Node que el arnés se instala, como en Linux, y no con el que trae la máquina. `{ dir }` o `{ error }`.
+ */
+async function harnessNode(work) {
+  const arch = process.arch === 'arm64' ? 'win-arm64' : 'win-x64';
+  let list;
+  try { list = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'production', 'node-official.json'), 'utf8')); } catch (e) { return { error: `no pude leer node-official.json: ${e.code || e.message}` }; }
+  const entry = list.files && list.files[arch];
+  if (!entry || !entry.exe || !entry.sha256) return { error: `node-official.json no trae ${arch}` };
+  const file = path.join(work, 'nodes', list.version, 'node.exe');
+  const why = await download(`${list.base_url || 'https://nodejs.org/dist/'}${list.version}/${entry.exe}`, file, entry.sha256);
+  return why ? { error: why } : { dir: path.dirname(file), version: list.version };
+}
+
 /** Una parte de las suites portables con el bash de Git: un hallazgo por suite roja, con su nombre de paso propio. */
-function scenarioSuites(report, work, { i, n }, known = []) {
+async function scenarioSuites(report, work, { i, n }, known = []) {
   const bash = IS_WIN ? gitBash() : 'bash';
   if (!bash) return blocked(report, 'no encontré el bash de Git');
   const skip = Object.keys(NOT_ON_WINDOWS);
@@ -876,7 +899,16 @@ function scenarioSuites(report, work, { i, n }, known = []) {
   fs.mkdirSync(out, { recursive: true });
   let mark = '';
   try { mark = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'suite-times.js')).MARK || ''; } catch (_) { /* sin tiempos */ }
-  const env = Object.assign({}, process.env, {
+  const env = Object.assign({}, process.env);
+  if (IS_WIN) {
+    const node = await harnessNode(work);
+    if (node.error) return blocked(report, `no pude bajar el Node del arnés: ${node.error}`);
+    // la variable del PATH en Windows puede llamarse Path: se cambia la que hay, no se suma otra
+    const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+    env[key] = `${node.dir};${env[key] || ''}`;
+    report.suites_node = node.version;
+  }
+  Object.assign(env, {
     TYCON_PORTABLE_SHARD: `${i}/${n}`,
     TYCON_PORTABLE_SKIP: skip.join(','),
     TYCON_PORTABLE_SKIP_WHY: 'que no corren en Windows por diseño (scripts/ci/windows-pr.js, NOT_ON_WINDOWS)',
@@ -888,6 +920,8 @@ function scenarioSuites(report, work, { i, n }, known = []) {
   const r = run(bash, [path.join(ROOT, 'scripts', 'tests', 'portable-suites.test.sh').replace(/\\/g, '/')], { cwd: ROOT, env, capS: CAP.suites });
   fs.writeFileSync(path.join(work, 'suites.log'), r.out);
   const o = suitesOutcome(r.stdout, { mark });
+  // por qué falló cada roja, a la salida del trabajo: el registro del corredor queda en la máquina, que se borra
+  for (const x of partialSuites(r.stdout).red) console.log([`::group::roja ${x.name} (${x.s} s)`, ...x.block, '::endgroup::'].join('\n'));
   report.suites = { part: `${i}/${n}`, wall_ms: o.wallMs || r.ms, slowest: (o.times || []).slice(0, 15) };
   // vencido el tope, en Windows el corredor no se entera de que mataron a su bash: se corta su árbol entero
   if (r.timedOut && IS_WIN && r.pid) spawnSync('taskkill', ['/T', '/F', '/PID', String(r.pid)], { stdio: 'ignore', windowsHide: true, timeout: 15000 });
@@ -931,7 +965,7 @@ function renderMarkdown(report, v) {
     for (const d of report.declared) out.push(`- ${d.suite}: ${d.why}`);
   }
   if (report.suites && report.suites.slowest.length) {
-    out.push('', `### Suites · parte ${report.suites.part}: ${(report.suites.wall_ms / 1000 / 60).toFixed(1)} min, las más lentas`, '', '| suite | s | salida |', '|---|---|---|');
+    out.push('', `### Suites · parte ${report.suites.part}${report.suites_node ? ` (Node ${report.suites_node})` : ''}: ${(report.suites.wall_ms / 1000 / 60).toFixed(1)} min, las más lentas`, '', '| suite | s | salida |', '|---|---|---|');
     for (const e of report.suites.slowest) out.push(`| ${e.name} | ${(e.ms / 1000).toFixed(1)} | ${e.exit} |`);
   }
   for (const [label, h] of Object.entries(report.hooks || {})) {
@@ -980,7 +1014,7 @@ async function main(argv) {
     if (scenario === 'install-pwsh') await scenarioInstall(report, dir, 'pwsh');
     else if (scenario === 'install-gitbash') await scenarioInstall(report, dir, 'gitbash');
     else if (scenario === 'update-published') await scenarioUpdate(report, dir);
-    else if (suitePart(scenario)) scenarioSuites(report, dir, suitePart(scenario), list.known || []);
+    else if (suitePart(scenario)) await scenarioSuites(report, dir, suitePart(scenario), list.known || []);
     else {
       stepSqlite(report, dir);
       if (!report.blocked) stepWaiverKey(report);

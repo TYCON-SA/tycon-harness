@@ -413,6 +413,6 @@ test('T18 @fix-T-1053 una parte cortada por el tope dice cuántas terminó, cuá
   const p = W.partialSuites(out);
   assert.strictEqual(p.planned, 147);
   assert.deepStrictEqual(p.green, [{ name: 'a.test.js', s: 12 }, { name: 'c.test.js', s: 3 }]);
-  assert.deepStrictEqual(p.red, [{ name: 'b.test.sh', s: 40, line: 'b.test.sh (exit 1)' }]);
+  assert.deepStrictEqual(p.red, [{ name: 'b.test.sh', s: 40, line: 'b.test.sh (exit 1)', block: ['     lo que falló (1):', '       ❌ caso 3'] }]);
   assert.deepStrictEqual(W.partialSuites('nada').planned, null);
 });
