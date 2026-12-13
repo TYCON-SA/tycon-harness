@@ -418,7 +418,9 @@ function installedTreeCases(home, repo, isWin = IS_WIN) {
     : { absoluta: home };
   const cases = [];
   const quote = (p) => `'${String(p).replace(/'/g, "'\\''")}'`;
-  for (const entrada of ['.claude/tycon-harness', '.tycon/harness']) {
+  // la entrada por la carpeta de Claude Code (una unión en Windows), con la ruta de tycon-home.js, y la casa propia
+  const porClaude = fwd(path.relative(path.resolve('/h'), require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).placePath(path.resolve('/h'))));
+  for (const entrada of [porClaude, '.tycon/harness']) {
     cases.push({ tool: 'Bash', input: { command: `echo hola > ~/${entrada}/guides/prueba.md`, description: 'prueba del freno' }, want: 'block', label: `consola · ~/${entrada}` });
     for (const [forma, h] of Object.entries(homes)) {
       const sep = forma === 'nativa' ? '\\' : '/';
