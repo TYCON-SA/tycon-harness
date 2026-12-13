@@ -20,6 +20,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { emptyGitConfig } = require('../../../../scripts/tests/lib/empty-git-config.js');
 const { execFileSync } = require('child_process');
 
 const LIB = path.join(__dirname, '..', 'lib');
@@ -29,7 +30,7 @@ const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 // git sin la configuración de la persona (sus ganchos globales no son de la prueba)
 // ni el repo de un gancho que la lance: con GIT_DIR heredado, git escribiría en el repo de verdad
 const ENV_GIT = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR'].includes(k))),
-  GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1',
+  GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1',
   GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
 
 /**
@@ -58,7 +59,7 @@ test('T1 FrenoDelCommit_NoLanzaLaRevision — el gancho frena sobre el cambio en
   // el archivo que frena está en el disco y NO preparado: lo que se revisa es el cambio entero
   fs.writeFileSync(path.join(repo, 'prohibido.txt'), 'x\n');
   const viejoEnv = { ...process.env };
-  Object.assign(process.env, { GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' });
+  Object.assign(process.env, { GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1' });
   try {
     const r = ccf.antesDeRevisar({ repos: [repo], stateDir: state, sid: 's1', quien: 'el pase adversarial', env: {} });
     assert.match(String(r.error), /el pase adversarial no se lanza/);
@@ -224,7 +225,7 @@ test('T9 SoloCambiaLaHistoria_LosControlesCorrenIgual @T-822 — el atajo mira e
   let corridas = 0;
   const op = { repos: [repo], stateDir: state, sid: 's9', env: {}, controles: () => { corridas++; return { codigo: 0 }; } };
   const viejoEnv = { ...process.env };
-  Object.assign(process.env, { GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' });
+  Object.assign(process.env, { GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1' });
   try {
     fs.writeFileSync(path.join(repo, 'a.txt'), 'a2\n');
     assert.equal(ccf.antesDeRevisar(op).ok, true);
@@ -250,7 +251,7 @@ test('T10 HuellaDeSiempre_SigueSinPapeleo @T-822 — sin la opción, la historia
   const so = require(path.join(LIB, 'save-ok.js'));
   const repo = repoConGancho();
   const viejoEnv = { ...process.env };
-  Object.assign(process.env, { GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' });
+  Object.assign(process.env, { GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1' });
   try {
     const antes = so.huella(repo);
     const antesEntera = so.huella(repo, { conPapeleo: true });
@@ -301,7 +302,7 @@ test('T12 NoMedido_NoQuedaComoVisto @T-897 @T-917 — un cambio de sólo archivo
   g('add', '-A');
   g('commit', '-qm', 'la prueba');
   const viejoEnv = { ...process.env };
-  Object.assign(process.env, { GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' });
+  Object.assign(process.env, { GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1' });
   try {
     let corridas = 0;
     const op = { repos: [repo], stateDir: tmp('ccf-state-'), sid: 's12', env: {}, controles: () => { corridas++; return { codigo: 0 }; } };
@@ -444,7 +445,7 @@ function repoConGanchoDeContenido() {
 }
 function conGitLimpio(fn) {
   const viejoEnv = { ...process.env };
-  Object.assign(process.env, { GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' });
+  Object.assign(process.env, { GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1' });
   try { return fn(); } finally {
     for (const k of ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM']) { if (k in viejoEnv) process.env[k] = viejoEnv[k]; else delete process.env[k]; }
   }

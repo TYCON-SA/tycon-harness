@@ -27,6 +27,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { emptyGitConfig } = require('./lib/empty-git-config.js');
 const { spawnSync } = require('child_process');
 const { findGitBash } = require('../lib/git-bash.js');
 
@@ -1738,7 +1739,7 @@ function guardLab() {
   toys.push(dir);
   const repo = path.join(dir, 'repo');
   for (const d of [repo, path.join(dir, 'home'), path.join(dir, 'calls')]) fs.mkdirSync(d, { recursive: true });
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', HOME: path.join(dir, 'home') };
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1', HOME: path.join(dir, 'home') };
   for (const k of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) delete env[k];
   const git = (args, who = GUARD_WHO) => {
     const r = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8',
@@ -1790,7 +1791,7 @@ function runGuard(lab, head, env = {}, { list = true } = {}) {
     BUILD_REPOSITORY_PROVIDER: 'GitHub', BUILD_REPOSITORY_NAME: 'acme/widgets', BUILD_REASON: 'PullRequest', BUILD_SOURCEBRANCH: 'refs/pull/12/merge',
     SYSTEM_PULLREQUEST_PULLREQUESTNUMBER: '12', SYSTEM_PULLREQUEST_SOURCECOMMITID: head, SYSTEM_PULLREQUEST_SOURCEBRANCH: 'una-rama',
     TOY_CALLS: lab.calls, TOY_TITLE: 'docs: una guía', TOY_BODY: 'Un cuerpo limpio.\n', TOY_TEXTS_FAIL: '', TYCON_PUBLISH_DENYLIST: '', TYCON_PUBLIC_PUSH_LIMIT_MS: '',
-    GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', ...env,
+    GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1', ...env,
   });
   const notices = r.out.split('\n').filter((l) => l.includes('##vso['));
   const texts = fs.existsSync(path.join(lab.calls, 'pr-texts.args')) ? fs.readFileSync(path.join(lab.calls, 'pr-texts.args'), 'utf8') : null;
@@ -1858,7 +1859,7 @@ test('T23 PrValidation_GuardOnEveryCommitBranchTitleBody_NoListIsRed_PublicNotic
   fs.writeFileSync(path.join(temp, 'private-list', 'denylist.json'), GUARD_LIST);
   const noBase = bash(lab.dir, expand(stepBody(GUARD_STEP), { sources: lab.repo, temp, base: 'origin/no-existe' }), 'guard-no-base', {
     BUILD_REPOSITORY_PROVIDER: 'GitHub', BUILD_REASON: 'Manual', BUILD_SOURCEBRANCH: 'refs/heads/limpia', SYSTEM_PULLREQUEST_PULLREQUESTNUMBER: '', SYSTEM_PULLREQUEST_SOURCECOMMITID: '',
-    SYSTEM_PULLREQUEST_SOURCEBRANCH: '', TOY_CALLS: lab.calls, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', TYCON_PUBLIC_PUSH_LIMIT_MS: '' });
+    SYSTEM_PULLREQUEST_SOURCEBRANCH: '', TOY_CALLS: lab.calls, GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1', TYCON_PUBLIC_PUSH_LIMIT_MS: '' });
   assert.strictEqual(noBase.code, 1, noBase.out);
   assert.match(noBase.out, /##vso\[task\.logissue type=error\]freno de publicación: no pude mirar este pedido/);
 });
