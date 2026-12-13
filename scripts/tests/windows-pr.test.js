@@ -152,7 +152,7 @@ test('T7 el ci.yml corre los escenarios del guion, y cada escenario tiene sus pa
   const m = /^ {2}windows-pr:\n(?: {4}.*\n|\n)*? {8}scenario: \[([^\]]*)\]/m.exec(yml);
   assert.ok(m, 'el ci.yml no tiene el job windows-pr con su matriz');
   assert.deepStrictEqual(m[1].split(',').map((s) => s.trim()), [...W.SCENARIOS]);
-  assert.deepStrictEqual(Object.keys(W.STEP_IDS), [...W.SCENARIOS]);
+  assert.deepStrictEqual(Object.keys(W.STEP_IDS), [...W.ALL_SCENARIOS]);
 });
 
 test('T8 intermitente: tapa su falla hasta su fecha y nunca frena por pasar; avisa antes de vencer; vencida, deja de tapar', () => {
@@ -344,6 +344,18 @@ test('T14 @fix-T-908 git-in-workdir: la medición corre en un Node y contesta to
 
 test('T15 @fix-T-1053 las partes de las suites: todas en el guion, del 1 al n, y nada más es una parte', () => {
   assert.strictEqual(W.SUITE_SCENARIOS.length, W.SUITE_PARTS);
+  // en el pedido, sólo las de los frenos; las partes de la noche se aceptan pero no van en la matriz
+  assert.ok(W.SCENARIOS.includes('brake-suites'));
+  for (const sc of W.SUITE_SCENARIOS) { assert.ok(!W.SCENARIOS.includes(sc), sc); assert.ok(W.ALL_SCENARIOS.includes(sc), sc); assert.ok(W.runsSuites(sc), sc); }
+  assert.ok(W.runsSuites('brake-suites'));
+  assert.ok(!W.runsSuites('edges'));
+  assert.strictEqual(W.suitePart('brake-suites'), null);
+  // las de los frenos: portables de suites.json, todas con el nombre de un freno, y ninguna de otra cosa
+  const brakes = W.brakeSuites();
+  assert.ok(brakes.length >= 40, `sólo ${brakes.length}`);
+  for (const r of brakes) assert.ok(W.BRAKE_SUITES.test(path.posix.basename(r)), r);
+  assert.ok(brakes.some((r) => /safety-escape/.test(r)) && brakes.some((r) => /bash-write/.test(r)) && brakes.some((r) => /shell-parse/.test(r)));
+  assert.ok(!brakes.some((r) => /windows-pr\.test\.js$/.test(r)));
   W.SUITE_SCENARIOS.forEach((sc, k) => assert.deepStrictEqual(W.suitePart(sc), { i: k + 1, n: W.SUITE_PARTS }));
   for (const no of ['edges', `suites-0-of-${W.SUITE_PARTS}`, `suites-${W.SUITE_PARTS + 1}-of-${W.SUITE_PARTS}`, 'suites-1-of-99', 'suites-1-of-8x']) assert.strictEqual(W.suitePart(no), null, no);
   // lo que no corre en Windows por diseño lleva su motivo, y es una suite declarada
