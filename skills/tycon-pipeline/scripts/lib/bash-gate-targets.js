@@ -533,8 +533,8 @@ function destinosDeUnaLectura(r, keep, out, vacios) {
   for (const c of r.comandos) {
     // `truncate … f` escribe el último (también tras `sudo`, `nohup` o `env -S`)
     const pal = c.palabras || [];
-    const ult = pal.length < 2 ? '' : typeof pal[pal.length - 1] === 'string' ? pal[pal.length - 1] : palabraConAnsi((c.crudas || []).slice(-1)[0] || '');
-    if (!c.adentro && c.programa === 'truncate' && ult && ult !== 'truncate' && !ult.startsWith('-')) sumar(ult);
+    const ults = pal.length < 2 ? [] : typeof pal[pal.length - 1] === 'string' ? [pal[pal.length - 1]] : lecturasConAnsi((c.crudas || []).slice(-1)[0] || '');
+    for (const ult of ults) if (!c.adentro && c.programa === 'truncate' && ult && ult !== 'truncate' && !ult.startsWith('-')) sumar(ult);
     if (c.adentro || !OTRO_COPIADOR.test(String(c.programa || ''))) continue;
     for (const palabras of desdeElProgramaEnLecturas(c.crudas, c.programa)) {
       for (const t of /^rsync$/.test(c.programa) ? [...destinosDeCpMv(palabras), ...archivosDeRsync(palabras)] : destinosDeCpMv(palabras)) sumar(t);

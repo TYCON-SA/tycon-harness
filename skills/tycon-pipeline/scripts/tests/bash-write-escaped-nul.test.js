@@ -70,6 +70,7 @@ test('T2 AnsiC_NulConTextoDetras_LasDosLecturas', () => {
   frena(c, `cp README.md $'${H}\\0'zz`);
   frena(c, `echo x > $'${H}\\0'zz`);
   frena(c, `tee $'${H}\\0'$'zz' < README.md`);
+  frena(c, `truncate -s0 $'${H}\\0'$X`);
 });
 
 // T3 · el NUL de un valor de variable, del cuerpo de un `sh -c` y de un here-string a `xargs`
