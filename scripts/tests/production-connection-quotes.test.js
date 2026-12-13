@@ -188,6 +188,40 @@ test('T4e LoQueElLectorNoDejaLiteral_Frena — comodines de zsh, llaves sin comi
   ]);
 });
 
+test('T4f LecturaDeRespaldo_Frena — llaves con una variable al lado, el presupuesto gastado y $\'…\' como zsh', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `${EF}{Server=${PROD},$X}`,
+    `${EF}{Server=${PROD},a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p}`,
+    `${EF}{1..65} {Server=${PROD},-v}`,
+    `${EF}$'\\Server='${PROD}$Z`,
+  ]);
+});
+
+test('T4g VariablesEnLaClave_Frena — posicionales, especiales, con valor por omisión y definidas en otro lado', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `${EF}Ser\${X:-}ver=${PROD}`,
+    `${EF}Ser$@ver=${PROD}`,
+    `${EF}"Ser\${1}ver=${PROD}"`,
+    `${EF}"Ser$1ver=${PROD}"`,
+    `${EF}Ser\${X}ver=${PROD}; X=q`,
+    `X=q true; ${EF}Ser\${X}ver=${PROD}`,
+    `${EF}"\${X:-Server}=${PROD}"`,
+    `${EF}"\${X-Server}=${PROD}"`,
+  ]);
+});
+
+test('T4h TextoLargo_ContestaATiempo — muchas claves en una palabra sin punto y coma', (t) => {
+  const m = mundo(t);
+  const largo = 'Server=a b '.repeat(2000);
+  const ini = Date.now();
+  const r = decide(m, `sqlcmd -C "${largo}" -Q "select 1"`);
+  const ms = Date.now() - ini;
+  assert.ok(ms < 15000, `tardó ${ms} ms`);
+  assert.strictEqual(r.status, 2, `frena (el servidor «a» no está declarado): ${primeras(r.err)}`);
+});
+
 test('T5 LoQueYaFrenaba_SigueFrenando — las formas enteras de siempre', (t) => {
   const m = mundo(t);
   frenan(m, [

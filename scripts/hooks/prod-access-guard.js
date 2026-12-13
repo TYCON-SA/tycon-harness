@@ -4956,7 +4956,15 @@ function enProsa(t, clave, valor) {
   let vistas = 0;
   for (const w of t) {
     const palabra = String(w);
-    for (let desde = 0; desde + k.length <= palabra.length; desde++) {
+    // lo que no cambia de una aparición a otra se mira una vez por palabra: con miles de apariciones en una palabra
+    // larga, mirarlo en cada una crecía con el cubo del largo. La búsqueda salta de aparición en aparición en la palabra
+    // en minúsculas, salvo que pasarla a minúsculas cambie su largo (unas pocas letras de Unicode): ahí, letra por letra
+    const conBlanco = /\s/.test(palabra);
+    const ultimoPuntoYComa = palabra.lastIndexOf(';');
+    const baja = palabra.toLowerCase();
+    const saltar = baja.length === palabra.length;
+    const siguiente = (desde) => (saltar ? baja.indexOf(k, desde) : desde);
+    for (let desde = siguiente(0); desde >= 0 && desde + k.length <= palabra.length; desde = siguiente(desde + 1)) {
       if (palabra.slice(desde, desde + k.length).toLowerCase() !== k) continue;
       if (/[\p{L}\p{N}_]/u.test(palabra[desde - 1] || '')) continue;
       let i = desde + k.length;
@@ -4966,13 +4974,13 @@ function enProsa(t, clave, valor) {
       while (i < palabra.length && /\s/.test(palabra[i])) i++;
       if (valor && !palabra.startsWith(valor, i)) continue;
       vistas++;
-      if (!/\s/.test(palabra)) return false;                 // sola en su palabra: una cadena
+      if (!conBlanco) return false;                          // sola en su palabra: una cadena
       // el resto del valor, hasta un blanco o un `;`
       while (i < palabra.length && !/[\s;]/.test(palabra[i])) i++;
       if (/['"`)\]},]/.test(palabra[i - 1] || '')) return false;
       let j = i;
       while (j < palabra.length && /\s/.test(palabra[j])) j++;
-      if (!(j > i && /\p{L}/u.test(palabra[j] || '') && !palabra.slice(i).includes(';'))) return false;
+      if (!(j > i && /\p{L}/u.test(palabra[j] || '') && ultimoPuntoYComa < i)) return false;
     }
   }
   return vistas > 0;
@@ -4983,7 +4991,7 @@ function enProsa(t, clave, valor) {
  * palabra que `expandWord` no puede dejar literal, así `agregar` la resuelve con las variables del comando, como al
  * valor escrito sin comillas.
  */
-function sinComillasDelShell(raw) {
+function sinComillasDelShell(raw, { zsh = false } = {}) {
   const sp = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
   const s = String(raw);
   let out = '';
@@ -4991,11 +4999,13 @@ function sinComillasDelShell(raw) {
     const c = s[i];
     if (c === '\\') { out += s[i + 1] || ''; i++; continue; }
     if (c === "'") { const fin = s.indexOf("'", i + 1); out += fin < 0 ? s.slice(i + 1) : s.slice(i + 1, fin); i = fin < 0 ? s.length : fin; continue; }
-    // `$'…'` con sus escapes decodificados: `$'\x53erver='` es `Server=`
+    // `$'…'` con sus escapes decodificados: `$'\x53erver='` es `Server=`. Un escape que bash no conoce deja la barra
+    // (`\S`) y zsh deja la letra (`S`): con `zsh`, la lectura de zsh
     if (c === '$' && s[i + 1] === "'") {
       let j = i + 2;
       while (j < s.length && s[j] !== "'") j += s[j] === '\\' ? 2 : 1;
-      out += sp.decodeAnsiC(s.slice(i + 2, Math.min(j, s.length)));
+      const decodificado = sp.decodeAnsiC(s.slice(i + 2, Math.min(j, s.length)));
+      out += zsh ? decodificado.replace(/\\(.)/g, '$1') : decodificado;
       i = j; continue;
     }
     if (c === '"') {
@@ -5041,11 +5051,25 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
   // si no se puede partir en palabras, el tramo entero se lee como una sola: nunca se saltea
   let crudas;
   try { crudas = sp.splitWords(String(texto || '')); } catch { crudas = [String(texto || '')]; }
-  const conVariables = (s) => String(s).replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (ref) => {
-    let r = null;
-    try { r = expandir(ref, vars); } catch { r = null; }
-    return r !== null && r !== undefined && !NO_LITERAL.test(String(r)) ? String(r) : '';
-  });
+  // Las expansiones en el lugar de la clave (lo que les sigue es el resto de la clave y su `=`): `Ser${X}ver=`,
+  // `${X:-Server}=`, `Ser$1ver=`. Ahí se leen de tres formas: vacías (una variable sin definir, un posicional fuera de
+  // un guion, `${X:-}`), con el valor por omisión que escriben (`${X:-Server}`) y resueltas con lo que el comando
+  // define. Las de otro lugar (el valor: `Server=$H,1433`) quedan como están, y `agregar` las resuelve como siempre
+  const REF = /\$\{[^}]*\}|\$(?:[A-Za-z_]\w*|\d|[@*#?!-])/g;
+  const enLaClave = (s, desde) => /^[A-Za-z ]*=/.test(s.slice(desde));
+  const lecturasDeLaClave = (s) => {
+    const enLugar = (f) => s.replace(REF, (ref, off) => (enLaClave(s, off + ref.length) ? f(ref) : ref));
+    const resuelta = (ref) => {
+      let r = null;
+      try { r = expandir(ref, vars); } catch { r = null; }
+      return r !== null && r !== undefined && !NO_LITERAL.test(String(r)) ? String(r) : ref;
+    };
+    const porOmision = (ref) => {
+      const d = /^\$\{[A-Za-z_]\w*:?[-=]([^}]*)\}$/.exec(ref);
+      return d ? d[1] : ref;
+    };
+    return [enLugar(() => ''), enLugar(porOmision), enLugar(resuelta)].filter((x) => x !== s);
+  };
   const palabras = [];
   let delPrincipio = true;
   for (let k = 0; k < crudas.length; k++) {
@@ -5064,17 +5088,18 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
     if (literal) for (const p of e.patterns) palabras.push({ w: sp.patternToLiteral(p), esPrefijo });
     // leída entera y sin comodines, la de `expandWord` alcanza: con llaves, la otra lectura las juzgaría desconocidas
     if (literal && !e.glob) continue;
-    const sinComillasW = sinComillasDelShell(raw);
-    palabras.push({ w: sinComillasW, esPrefijo });
-    if (sinComillasW.includes('$')) {
-      const vacias = conVariables(sinComillasW);
-      if (vacias !== sinComillasW) palabras.push({ w: vacias, esPrefijo });
-    }
+    const lecturas = new Set([sinComillasDelShell(raw), sinComillasDelShell(raw, { zsh: true })]);
+    for (const l of [...lecturas]) if (l.includes('$')) for (const x of lecturasDeLaClave(l)) lecturas.add(x);
+    // estas lecturas conservan las llaves sin abrir (`{Server=<host>,$X}`): la clave también va detrás de `{` o `,`
+    for (const l of lecturas) palabras.push({ w: l, esPrefijo, conLlaves: true });
   }
   const todas = palabras.map(({ w }) => w);
   const out = [];
-  const re = new RegExp(CONEXION.source, 'gi');
-  for (const { w, esPrefijo } of palabras) {
+  const reLiteral = new RegExp(CONEXION.source, 'gi');
+  // lo de CONEXION después de su primer grupo (lo que va delante de la clave), con `,` y `{` sumados delante
+  const reConLlaves = new RegExp('(^|[;"\'\\s(=,{])' + CONEXION.source.slice(CONEXION.source.indexOf(')') + 1), 'gi');
+  for (const { w, esPrefijo, conLlaves } of palabras) {
+    const re = conLlaves ? reConLlaves : reLiteral;
     re.lastIndex = 0;
     let m;
     while ((m = re.exec(w))) {
