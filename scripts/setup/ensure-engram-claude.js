@@ -27,7 +27,8 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
  *   · Mide el resultado en el registro de Claude Code (`mcpServers.engram` de `~/.claude.json`), no en la salida.
  *   · Deja la pausa del recordatorio de guardar memoria del gancho de engram en una hora (`ENGRAM_NUDGE_COOLDOWN_SECS`
  *     en `env` de settings.json; engram trae 15 minutos y salía 1.024 veces por semana en una máquina, T-1033). No pisa
- *     un valor de la persona, no crea un settings.json que no existe y no toca uno ilegible.
+ *     un valor de la persona, no crea un settings.json que no existe y no toca uno ilegible. Anota en la carpeta del
+ *     estado que la puso él, y `harness.js uninstall` la quita con esa marca si sigue con su valor (T-1056).
  * Nunca hace fallar la instalación: lo que no pudo lo dice con el paso exacto.
  *
  * CUÁNDO. `harness.js install` lo corre y muestra lo que dice (`forInstall`). El arranque de cada sesión, una vez por día,
@@ -228,6 +229,9 @@ function claudePlugged(home, env) {
 // recordatorios en 70 sesiones de una semana, uno cada 21 minutos de mediana. Con una hora quedan unos 400.
 const NUDGE_KEY = 'ENGRAM_NUDGE_COOLDOWN_SECS';
 const NUDGE_SECS = '3600';
+// la marca de que la pausa la escribió el arnés, en la carpeta del estado: `harness.js uninstall` la quita sólo con ella y si
+// sigue con este valor (T-1056). El nombre es el de NUDGE_MARK en harness/uninstall.js
+const NUDGE_MARK = 'engram-nudge-spacing.json';
 
 function settingsPath(home, env) {
   return path.join(env.CLAUDE_CONFIG_DIR || require(path.join(__dirname, 'harness', 'tycon-home.js')).claudeDir(home), 'settings.json');
@@ -257,7 +261,7 @@ function nudgeSpacingMissing(home, env) {
  * crea (lo crea el instalador de los ganchos); uno ilegible no se pisa. Escribe por un temporal con los permisos del
  * archivo. Devuelve si escribió. Nunca tira.
  */
-function ensureNudgeSpacing(home, env, log) {
+function ensureNudgeSpacing(home, env, log, stateDir = null) {
   try {
     if (!nudgeSpacingMissing(home, env)) return false;
     // un settings.json que es un enlace (dotfiles) se escribe en su destino: el enlace queda
@@ -271,12 +275,25 @@ function ensureNudgeSpacing(home, env, log) {
       fs.chmodSync(tmp, mode);
       fs.renameSync(tmp, file);
     } catch (e) { try { fs.unlinkSync(tmp); } catch (_) { /* no quedó */ } throw e; }
+    markNudgeSpacing(home, env, stateDir);
     log(`▸ tycon: el recordatorio de guardar memoria de engram sale como mucho una vez por hora (${NUDGE_KEY}=${NUDGE_SECS} en ${file}); lo toman las sesiones nuevas. Otro valor tuyo en esa variable no se toca`);
     return true;
   } catch (e) {
     log(`⚠️  tycon: no pude espaciar el recordatorio de guardar memoria de engram (${String(e && e.message).split('\n')[0]}); se reintenta al arrancar, una vez por día`);
     return false;
   }
+}
+
+/**
+ * Anota en la carpeta del estado que la pausa la puso el arnés, para que desinstalar la quite. Sin carpeta, o si no se
+ * puede escribir, la pausa queda igual y desinstalar la deja (como un valor de la persona). Nunca tira.
+ */
+function markNudgeSpacing(home, env, stateDir) {
+  if (!stateDir) return;
+  try {
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.writeFileSync(path.join(stateDir, NUDGE_MARK), `${JSON.stringify({ file: settingsPath(home, env), key: NUDGE_KEY, value: NUDGE_SECS, at: new Date().toISOString() })}\n`);
+  } catch (_) { /* sin marca: desinstalar deja la clave */ }
 }
 
 /** El comando que instala jq sin administrador, o null; y el que se le dice a la persona. */
@@ -346,7 +363,7 @@ function ensure({ home = os.homedir(), env = process.env, platform = process.pla
   let problems = 0;
 
   // 0. la pausa del recordatorio de guardar memoria (no depende de lo que sigue)
-  ensureNudgeSpacing(home, env, log);
+  ensureNudgeSpacing(home, env, log, stateDir);
 
   // 1. jq
   let jqDirs = [];
@@ -506,7 +523,7 @@ function doctorItems({ home = os.homedir(), env = process.env, platform = proces
   return items;
 }
 
-module.exports = { npmRemoval, ensure, forInstall, launchIfNeeded, doctorItems, findClaude, engramRegistered, claudePlugged, isRealHome, whichIn, STAMP, LOG_FILE };
+module.exports = { npmRemoval, ensure, forInstall, launchIfNeeded, doctorItems, findClaude, engramRegistered, claudePlugged, isRealHome, whichIn, STAMP, LOG_FILE, NUDGE_MARK };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

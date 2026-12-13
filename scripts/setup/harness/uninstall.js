@@ -148,6 +148,26 @@ function ownExtras(home, registered) {
   return out;
 }
 
+// La pausa del recordatorio de engram que deja ensure-engram-claude.js (T-1033) en `env` de settings.json: no la escribe el
+// aplicador, así que no está en `managed`. Ese paso anota en la carpeta del estado que la escribió él (NUDGE_MARK, el
+// mismo nombre que allá); con esa marca es del arnés y se quita como un ajuste más: sólo si sigue con el valor anotado.
+// Sin marca (la persona la tenía antes) queda. La clave es fija: una marca con otra clave no borra nada (T-1056).
+const NUDGE_MARK = 'engram-nudge-spacing.json';
+const NUDGE_KEY = 'ENGRAM_NUDGE_COOLDOWN_SECS';
+
+/** La pieza `setting` de la pausa del recordatorio, si la marca dice que la puso el arnés; si no, null. */
+function engramNudgePiece(home, env) {
+  let m;
+  try { m = JSON.parse(fs.readFileSync(path.join(paths(home).dir, NUDGE_MARK), 'utf8')); } catch (_) { return null; }
+  if (!isObject(m) || m.key !== NUDGE_KEY || typeof m.value !== 'string' || typeof m.file !== 'string' || path.basename(m.file) !== 'settings.json') return null;
+  // el mismo archivo que el de las otras piezas, con la misma ruta: remove.js lo carga y lo escribe una sola vez
+  const ours = path.resolve(env.TYCON_SETTINGS_PATH || path.join(home, '.claude', 'settings.json'));
+  const realOf = (p) => { try { return fs.realpathSync(p); } catch (_) { return null; } };
+  const marked = path.resolve(m.file);
+  const where = realOf(marked) && realOf(marked) === realOf(ours) ? ours : marked;
+  return { kind: 'setting', where, id: `env.${NUDGE_KEY}`, value: m.value };
+}
+
 /**
  * El plan, sin escribir nada.
  * @returns {{ remove: object[], keep: string[], review: string[], pointers: string[], tree: string|null, treeMissing: boolean,
@@ -162,6 +182,8 @@ function plan(ctx, state) {
   const treeMissing = !tree || !fs.existsSync(tree);
   const base = baseline(home, env);
   const managed = (Array.isArray(state.managed) ? state.managed : []).filter((p) => isObject(p) && p.kind && typeof p.where === 'string' && typeof p.id === 'string');
+  const nudge = engramNudgePiece(home, env);
+  if (nudge && !managed.some((p) => p.kind === 'setting' && p.id === nudge.id && path.resolve(p.where) === nudge.where)) managed.push(nudge);
   const dry = removePieces(managed, { home, env, tree, restoreIfEqual: base.map, afterSha: base.after, platform: (ctx && ctx.platform) || process.platform, dryRun: true });
   const remove = [...dry.removed, ...ownExtras(home, managed)];
   // lo que hoy no se puede ni leer (un settings.json ilegible, un permiso): `run` lo vuelve a intentar y, si sigue
@@ -314,8 +336,9 @@ function run(ctx, state, { log = null } = {}) {
     try { if (require('./tycon-home.js').removeLink(at)) unlinked.push(at); } catch (e) { errors.push({ why: `no pude quitar el enlace ${at} (${e.code || e.message})` }); }
   }
   // el estado: si todo salió, se va; si algo no se pudo quitar, queda con eso solo, para que otra corrida lo reintente
+  // (con él, la marca de la pausa de engram: en la carpeta de siempre el estado queda, y la marca ya no nombra nada)
   try {
-    if (!errors.length) fs.rmSync(p.stateFile, { force: true });
+    if (!errors.length) { fs.rmSync(p.stateFile, { force: true }); fs.rmSync(path.join(paths(home).dir, NUDGE_MARK), { force: true }); }
     else {
       const left = Object.assign({}, state, { managed: errors.map((k) => k.piece), notice: `uninstall: ${errors.length} pieza(s) no se pudieron quitar — harness.js uninstall --yes las reintenta` });
       writeState(home, left);
