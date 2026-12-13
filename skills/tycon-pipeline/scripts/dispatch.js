@@ -32,6 +32,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+if (require.main === module) try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 
 const { stateDir: stateDirOf } = require('./lib/state-dir.js');   // La carpeta del estado, de una sola pieza
 // Normalización apply_patch→Edit/Write (Codex): en Codex la tool de

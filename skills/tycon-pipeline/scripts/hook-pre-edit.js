@@ -15,6 +15,7 @@ const unaLinea = (e) => String((e && e.message) || e).split('\n')[0].slice(0, 20
 // edición no pasó, y sin esto la firma quedaría perdida (el hilo avisa cada una al reservarla, owner-window.js).
 const { isMainThread, workerData } = require('worker_threads');
 if (isMainThread) {
+  try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
   let reloj = null;
   try { reloj = require('./lib/gate-clock.js'); } catch { reloj = null; }
   if (reloj) {

@@ -476,6 +476,7 @@ function leer(cmd, { powershell = false } = {}) {
 module.exports = { leer, FIRMA };
 
 if (require.main === module) {
+  try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
   if (!process.argv.includes('--command-stdin')) {
     process.stderr.write('uso: node ci-bypass.js --command-stdin [--windows-shell]   (el comando por la entrada)\n');
     process.exit(2);
