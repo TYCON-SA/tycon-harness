@@ -132,11 +132,15 @@ test('T12 LectoresDeLosFrenos_SinRetornoDeCarro @story-8.115 @ac-11 — CMD-C1: 
   avisarSinJq(t);
   const bashDeWindows = { 'BASH_FUNC_eval%%': `() { builtin eval "\${*//$'\\r'/}"; }` };
   const casos = [['Bash', 'r\rm -rf ~'], ['Bash', 'ls\r'], ['Bash', "cat <<EOF\r\nhola\nEOF\ncd /tmp"], ['Bash', 'echo listo\r\nls'],
-    ['PowerShell', 'Get-ChildItem\rRemove-Item -Recurse -Force ~'], ['PowerShell', 'Write-Output a\r\nGet-Date']];
+    ['PowerShell', 'Get-ChildItem\rRemove-Item -Recurse -Force ~'], ['PowerShell', 'Write-Output a\r\nGet-Date'],
+    // muchos: el reemplazo de cada \r no puede crecer más rápido que el comando (con un gsub de jq, 20.000 tardaban 6 s)
+    ['Bash', 'x\r\n'.repeat(5000)]];
   for (const [camino, bin] of CAMINOS) for (const [tool, command] of casos) {
+    const nombre = command.length > 80 ? `${JSON.stringify(command.slice(0, 12))}… (${command.length} letras)` : JSON.stringify(command);
     const r = correr('safety-guard-pre.sh', { tool, command, bin, env: bashDeWindows });
-    assert.strictEqual(r.status, 2, `${camino} · ${tool}: ${JSON.stringify(command)} tenía que frenar · ${r.stderr.slice(0, 200)}`);
-    assert.match(r.stderr, /CMD-C1/, `${camino} · ${tool}: ${JSON.stringify(command)} frenó por otra regla · ${r.stderr.slice(0, 200)}`);
+    assert.strictEqual(r.status, 2, `${camino} · ${tool}: ${nombre} tenía que frenar · ${r.stderr.slice(0, 200)}`);
+    assert.match(r.stderr, /CMD-C1/, `${camino} · ${tool}: ${nombre} frenó por otra regla · ${r.stderr.slice(0, 200)}`);
+    if (bin === BIN_WIN) assert.ok(r.jqArgs, `${camino}: el jq de la prueba no corrió (el camino de jq no se estaría midiendo)`);
   }
   // y un comando común sigue pasando, con sus comillas y sus saltos de línea
   for (const [camino, bin] of CAMINOS) {

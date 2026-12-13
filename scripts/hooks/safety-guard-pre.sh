@@ -351,7 +351,7 @@ sg_leer_campos() {
     # el programa en un solo renglón: así lo anota entero quien mira los argumentos de jq (jq-carriage-return.test.js).
     # Con `$(…)` y no con `read` desde un proceso: si el reloj del freno vence mientras jq está trabado, el freno espera a
     # que el reloj corte a jq (y a lo que jq lanzó) antes de salir, y no queda nada colgado con la salida abierta
-    local prog='if length == 1 then .[0] else error("la entrada no es UN documento JSON") end | [getpath(["tool_input","command"]), getpath(["cwd"]), getpath(["tool_name"])] | map(if . == null or . == false then "" elif type == "string" then (split("\u0000") | join("")) else error("no es texto") end) | (map(@sh | gsub("\r"; "\u0027$\u0027\\r\u0027\u0027")) | join(" ")) + " ok"'
+    local prog='if length == 1 then .[0] else error("la entrada no es UN documento JSON") end | [getpath(["tool_input","command"]), getpath(["cwd"]), getpath(["tool_name"])] | map(if . == null or . == false then "" elif type == "string" then (split("\u0000") | join("")) else error("no es texto") end) | (map(@sh | split("\r") | join("\u0027$\u0027\\r\u0027\u0027")) | join(" ")) + " ok"'
     # la entrada, por un proceso y no por un here-string: el here-string escribe un archivo temporal, que dentro del
     # encierro del sistema puede no estar permitido (test-run-isolation F214)
     out="$(exec jq -b -r -s "$prog" 2>/dev/null < <(printf '%s' "$INPUT"))" || out=""
