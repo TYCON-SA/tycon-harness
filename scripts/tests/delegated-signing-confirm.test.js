@@ -559,7 +559,10 @@ test('CarrilConUnArchivoDeFreno_EsRiesgoAlto (T-1026)', (t) => {
   assert.match(String(ow.pasaDelCupoDelegado(['marker.js', 'adhoc', 'set', codigo], 5, repo, { soloRiesgoBajo: true })), /sólo un camino corto de riesgo bajo/);
   // de un producto, sólo las pruebas y la documentación son de riesgo bajo: infraestructura, SQL, vistas, configuración o
   // dependencias, no (revisión de Fable)
-  for (const rel of ['infra/main.tf', 'db/001.sql', 'Views/Index.cshtml', 'deploy.ps1', 'src/estilos.css', 'package.json', 'appsettings.json', 'Dockerfile']) {
+  for (const rel of ['infra/main.tf', 'db/001.sql', 'Views/Index.cshtml', 'deploy.ps1', 'src/estilos.css', 'package.json', 'appsettings.json', 'Dockerfile',
+    // dependencias y construcción en un .txt, e instrucciones de un agente en un .md (revisión de Fable del pedido)
+    'requirements.txt', 'requirements-dev.txt', 'constraints.txt', 'CMakeLists.txt', 'CLAUDE.md', 'AGENTS.md', 'docs/CLAUDE.md',
+    '.claude/commands/x.md', '.claude/agents/y.md', 'skills/z/SKILL.md', '.github/copilot-instructions.md']) {
     assert.notStrictEqual(L.clasificarCarril({ lista: [path.join(repo, rel)], datos: 'sin-cambio', cwd: repo }).nivel, 'bajo', rel);
   }
   assert.strictEqual(L.clasificarCarril({ lista: [path.join(repo, 'docs', 'guia.md'), path.join(repo, 'tests', 'a.test.js')], datos: 'sin-cambio', cwd: repo }).nivel, 'bajo');
@@ -582,4 +585,30 @@ test('CarrilDeRiesgoBajo_ElPerfilLoVuelveSoloDelDueno (T-1026)', (t) => {
   const r = ds.delegaSinVentana({ firma: 'adhoc-lane', sesion: COORDINADORA, destino: 'ses-otra', home: casa, estado: paths(casa).state, perfil, huella: () => ({ huella: 'm1' }) });
   assert.strictEqual(r.ok, false);
   assert.match(r.motivo, /approvals\.owner_only/);
+});
+
+// 🔴 Falla con: en el repo del arnés, un archivo que decide qué abre el camino corto o quién firma que sale de riesgo
+// bajo; un guion común del arnés que no; una carpeta suelta con el nombre del arnés que cuenta como del arnés; o el guion
+// del carril que abre de fábrica uno que no es de riesgo bajo.
+test('CarrilEnElArnes_LoQueDecideElCarril_EsRiesgoAlto (T-1026)', (t) => {
+  // el repo de esta prueba, de verdad (con su git y su origin), y su propio criterio: una copia sin remoto no se reconoce
+  // como el arnés
+  const REPO = fs.realpathSync(path.resolve(__dirname, '..', '..'));
+  const L = require(path.join(REPO, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'adhoc-list.js'));
+  const nivel = (rel) => L.clasificarCarril({ lista: [path.join(REPO, rel)], datos: 'sin-cambio', cwd: REPO, riesgo: sinRiesgo }).nivel;
+  for (const rel of ['skills/tycon-pipeline/scripts/lib/adhoc-list.js', 'skills/tycon-pipeline/scripts/lib/risk-paths.js', 'skills/tycon-pipeline/scripts/lib/review-rounds.js',
+    'skills/tycon-pipeline/scripts/lib/atdd-order.js', 'scripts/lib/harness-repo.js', 'scripts/lib/signatures.js', 'scripts/lib/delegation-routing.js']) {
+    assert.strictEqual(nivel(rel), 'alto', rel);
+  }
+  assert.strictEqual(nivel('scripts/lib/notify.js'), 'bajo', 'un guion común del arnés');
+  // fuera de un repo de git, el nombre de la carpeta no lo vuelve del arnés
+  const suelta = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-harness-')));
+  t.after(() => fs.rmSync(suelta, { recursive: true, force: true }));
+  assert.strictEqual(L.clasificarCarril({ lista: [path.join(suelta, 'scripts', 'lib', 'x.js')], datos: 'sin-cambio', cwd: suelta, riesgo: sinRiesgo }).nivel, 'comun');
+  // la negativa del guion del carril: de fábrica y por delegación, sólo el de riesgo bajo
+  const comun = { nivel: 'comun', motivo: 'src/a.js es de un producto' };
+  assert.match(String(L.negativaDeFabrica({ via: 'delegacion', clasificacion: comun, deFabrica: true })), /sólo un camino corto de riesgo bajo/);
+  assert.strictEqual(L.negativaDeFabrica({ via: 'delegacion', clasificacion: { nivel: 'bajo' }, deFabrica: true }), null);
+  assert.strictEqual(L.negativaDeFabrica({ via: 'delegacion', clasificacion: comun, deFabrica: false }), null, 'con el perfil que lo nombra');
+  assert.strictEqual(L.negativaDeFabrica({ via: 'ventana', clasificacion: comun, deFabrica: true }), null, 'con una persona');
 });

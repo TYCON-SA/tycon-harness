@@ -846,9 +846,10 @@ function cmdAdhoc(sub, payloadJson) {
         return { codigo: 1, motivo: `la lista nombra una ruta de ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: un camino corto de riesgo alto ${quien}` };
       }
       // de fábrica (el perfil no nombra adhoc-lane), la coordinadora abre sólo el de riesgo bajo; «hecho y avisado» sigue igual
-      if (viaPedida === 'delegacion' && clasificacion.nivel !== 'bajo' && require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'delegated-signing.js')).delegadaDeFabrica('adhoc-lane')) {
-        return { codigo: 1, motivo: `la coordinadora abre por su cuenta sólo un camino corto de riesgo bajo (pruebas, documentación o guiones del arnés, sin cambio de datos), y éste no lo es: ${clasificacion.motivo}. Lo abre una persona` };
-      }
+      const deFabrica = viaPedida === 'delegacion' && clasificacion.nivel !== 'bajo'
+        && require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'delegated-signing.js')).delegadaDeFabrica('adhoc-lane');
+      const negativa = LISTA.negativaDeFabrica({ via: viaPedida, clasificacion, deFabrica });
+      if (negativa) return { codigo: 1, motivo: negativa };
       const sinPersona = LISTA.sinUnaPersona({ reason }) ? LISTA.sinUnaPersona({ reason, harness: enElArnes() }) : null;
       if (sinPersona) return { codigo: 1, motivo: sinPersona };
       // ampliar por delegación: la lista nueva contiene entera la firmada (una firmada con `d:` la contiene `D:`)

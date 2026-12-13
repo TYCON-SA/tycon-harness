@@ -266,12 +266,12 @@ test('PrimeraVueltaExtraSinFirma_LaSegundaConFirma (T-1026)', () => {
   assert.equal(anotada.length, 1);
   assert.equal(anotada[0].iter, 3);
   assert.equal(anotada[0].via, 'primera-sin-firma');
-  // la segunda vuelta extra de la corrida pide la firma, como siempre
-  const otra = conCriticoPorConfirmar();
-  usarLaPrimeraVueltaExtra(otra);
-  const segunda = otra.reloop(3);
+  // la segunda vuelta extra de la corrida, pedida de verdad después de lanzar la primera, pide la firma, como siempre
+  lab.foto(3);
+  const segunda = lab.reloop(4);
   assert.equal(segunda.status, 3, segunda.stderr);
   assert.match(segunda.stderr, /--extra-round[^\n]*una persona lo aprueba en la ventana de permiso/);
+  assert.equal(gates(lab).filter((g) => g.name === 'extra-round').length, 1, 'la segunda no se anota sin firma');
   // una de una corrida anterior de la misma historia no cuenta
   const rr = require(path.join(SCRIPTS, 'lib', 'review-rounds.js'));
   const estado = tmp('rr-primera-');

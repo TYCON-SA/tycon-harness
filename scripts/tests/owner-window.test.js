@@ -2210,6 +2210,16 @@ test('8.141 T10 AdhocSet_ElChatNoAutoriza (la ventana de otro motivo)', (t) => {
   assert.strictEqual(gates(casa).filter((x) => x.name === 'adhoc-lane-signed').length, 0);
 });
 
+// T-1026 AdhocSet_DeFabrica_SinRiesgoBajo_AbreLaVentana
+// 🔴 Falla con: la coordinadora que abre de fábrica (el perfil no nombra adhoc-lane) un carril que no es de riesgo bajo.
+test('T-1026 AdhocSet_DeFabrica_SinRiesgoBajo_AbreLaVentana', (t) => {
+  const casa = casaConDesignada(t);
+  const r = pedir(casa, ADHOC_PARA_A, { evento: DE_LA_COORD, delegacion: delegacionReal({ perfil: PERFIL }) });
+  assert.strictEqual(r.decision, 'ask', r.texto);
+  assert.notStrictEqual(registroVigente(casa).via, 'delegacion');
+  assert.match(r.texto, /riesgo bajo/);
+});
+
 // 8.141 T11 AdhocSet_ForSession_Delegada_SinVentana (el freno) @story-8.141 @ac-6
 // 🔴 Falla con: la designada, con todas las llaves, frenada en la ventana; o el guion que no firma con via: delegacion.
 test('8.141 T11 AdhocSet_ForSession_Delegada_SinVentana', (t) => {

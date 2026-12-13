@@ -385,16 +385,37 @@ function riesgoDeLaLista(lista) {
   return null;
 }
 
-// la documentación de un producto: un texto, nunca algo que se ejecuta o se despliega
-const RE_DOCUMENTACION = /\.(md|markdown|txt|rst|adoc)$/i;
+// la documentación de un producto: un texto que lee una persona, nunca algo que se ejecuta, se despliega o dirige a un
+// agente. Un `.txt` no entra: también son `requirements.txt`, `constraints.txt` o `CMakeLists.txt`
+const RE_DOCUMENTACION = /\.(md|markdown|rst|adoc)$/i;
+// las instrucciones de un agente (lo que lee la herramienta, no una persona): no son documentación aunque sean `.md`
+const RE_INSTRUCCIONES_DE_AGENTE = /(^|\/)(claude|agents|gemini|skill|copilot-instructions)\.md$|(^|\/)\.(claude|codex|cursor|github|agents|gemini)\//i;
+// del arnés, lo que decide qué abre el camino corto sin persona, y quién firma: tocarlo no es de riesgo bajo aunque la lista
+// de lo sensible no lo nombre. Además, lo grave de los controles (producción, seguridad, firmas)
+const RE_DECIDE_EL_CARRIL = /(^|\/)(adhoc-[^/]*|marker-adhoc|risk-paths|topics|review-rounds|atdd-order|harness-repo|story-gate[^/]*|code-files|pipeline-advisor-context|delegation-routing)\.js$/i;
 
 /** ¿Un archivo de un producto es una prueba o documentación? Relativo a su repo; lo demás (infra, SQL, vistas, config) no. */
 function esPruebaODocumentacion(abs) {
   const raiz = raizDe(abs);
   const rel = raiz ? norm(path.relative(raiz, abs)) : norm(abs);
   if (rel.startsWith('..')) return false;
+  if (RE_INSTRUCCIONES_DE_AGENTE.test(rel)) return false;
+  if (require('./risk-paths.js').esManifiesto(rel)) return false;
   if (RE_DOCUMENTACION.test(rel)) return true;
   return require('./atdd-order.js').isTestPath(rel);
+}
+
+/** Del arnés, ¿el archivo decide qué abre el camino corto o quién firma? Relativo a su repo. */
+function decideElCarril(abs) {
+  const raiz = raizDe(abs);
+  const rel = raiz ? norm(path.relative(raiz, abs)) : norm(abs);
+  return RE_DECIDE_EL_CARRIL.test(rel) || require('./risk-paths.js').esControlGrave(rel);
+}
+
+/** ¿El archivo es del repo del arnés? Sólo dentro de un repo de git (no por el nombre de una carpeta suelta). */
+function esDelRepoDelArnes(abs) {
+  if (!raizDe(abs)) return false;
+  try { return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'harness-repo.js')).esRutaDelArnes(abs) === true; } catch (_) { return false; }
 }
 
 /**
@@ -415,10 +436,21 @@ function clasificarCarril({ lista, datos, cwd = null, riesgo = riesgoDeLaLista, 
   if (r) return { nivel: 'alto', regla: r.regla, archivo: r.archivo, motivo: textoDelRiesgo(r, { cwd: cwd || process.cwd() }) };
   if (datos !== 'sin-cambio') return { nivel: 'alto', regla: 'datos', motivo: 'cambia de dónde salen los datos o quién los ve, o no lo dice' };
   // el criterio del repo del arnés, sin el aviso del portón cuando el arnés no está instalado: en duda, no es del arnés
-  const esDelArnes = delArnes || ((f) => { try { return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'harness-repo.js')).esRutaDelArnes(f) === true; } catch (_) { return false; } });
+  const esDelArnes = delArnes || esDelRepoDelArnes;
+  const decide = archivos.find((f) => esDelArnes(f) && decideElCarril(f));
+  if (decide) return { nivel: 'alto', regla: 'decide-el-carril', archivo: decide, motivo: `${path.relative(cwd || process.cwd(), decide) || decide} decide qué abre el camino corto o quién firma` };
   const deProducto = archivos.find((f) => !esBajo(f) && !esDelArnes(f));
   if (deProducto) return { nivel: 'comun', archivo: deProducto, motivo: `${path.relative(cwd || process.cwd(), deProducto) || deProducto} es de un producto y no es una prueba ni documentación` };
   return { nivel: 'bajo', motivo: 'sólo pruebas, documentación o guiones del arnés, sin riesgo alto ni cambio de datos' };
+}
+
+/**
+ * La negativa del guion para un carril que la coordinadora abriría sólo de fábrica: por delegación, si el perfil no nombra
+ * `adhoc-lane`, se abre sólo el de riesgo bajo. null si pasa. `deFabrica`: si la delegación es sólo de fábrica.
+ */
+function negativaDeFabrica({ via, clasificacion, deFabrica }) {
+  if (via !== 'delegacion' || !deFabrica || (clasificacion && clasificacion.nivel === 'bajo')) return null;
+  return `la coordinadora abre por su cuenta sólo un camino corto de riesgo bajo (pruebas, documentación o guiones del arnés, sin cambio de datos), y éste no lo es: ${(clasificacion && clasificacion.motivo) || 'no se pudo clasificar'}. Lo abre una persona`;
 }
 
 /** El renglón del riesgo alto para el resumen de la firma y los rechazos: la regla y el archivo. */
@@ -628,5 +660,5 @@ function camposDeLaFirma({ existing, sinFirma, agregados = [], ahora }) {
 module.exports = {
   ampliacionSinFirma, camposDeLaFirma,
   sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
-  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, textoDelRiesgo, clasificarCarril,
+  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };
