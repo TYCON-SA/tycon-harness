@@ -202,6 +202,17 @@ function extras({ stateDir, story }) {
 }
 
 /**
+ * ¿La próxima vuelta extra sería la primera de la ejecución? Sin renglón `extra-round` de esta historia desde `desde` (la
+ * hora en que arrancó la corrida; sin ella, ninguno de la historia): la primera sale sin firma, desde la segunda la firma
+ * el dueño (T-1026). Un registro que no se lee no es «ninguna»: en duda, con firma.
+ */
+function primeraExtraDeLaCorrida({ stateDir, story, desde = null }) {
+  try { fs.accessSync(path.join(stateDir, 'gates.log')); } catch (e) { if (e.code !== 'ENOENT') return false; }
+  const corte = desde ? Date.parse(desde) : NaN;
+  return !extras({ stateDir, story }).some((g) => Number.isNaN(corte) || !g.ts || !(Date.parse(g.ts) < corte));
+}
+
+/**
  * Las vueltas de main de esta historia (`main-merge-round` en gates.log): las que sólo revisaron lo que trajo una mezcla
  * limpia de main en archivos de la rama. No cuentan para el tope: `[n, …]`, sin repetidos. Con `desde` (la hora en que
  * arrancó la corrida), sólo las de esa corrida: una de una corrida anterior de la misma historia no cuenta.
@@ -305,4 +316,4 @@ function linea({ n, max, abiertos: ab, noMirado }) {
   return `${n} ${n === 1 ? 'vuelta' : 'vueltas'} de revisores (tope ${max}); quedó abierto: ${partes.length ? partes.join('; ') : 'nada'}.`;
 }
 
-module.exports = { FABRICA, MINIMO, MAXIMO, PREFIJOS_FABRICA, delYaml, tope, topeSinMaquina, prefijos, clase, abiertos, hallazgosDe, vueltas, lanzada, extras, vueltasDeMain, fotoDeLaVuelta, rondaVistaEntera, avisoDelTope, juezDeLaVuelta, resumen, linea };
+module.exports = { FABRICA, MINIMO, MAXIMO, PREFIJOS_FABRICA, delYaml, tope, topeSinMaquina, prefijos, clase, abiertos, hallazgosDe, vueltas, lanzada, extras, primeraExtraDeLaCorrida, vueltasDeMain, fotoDeLaVuelta, rondaVistaEntera, avisoDelTope, juezDeLaVuelta, resumen, linea };

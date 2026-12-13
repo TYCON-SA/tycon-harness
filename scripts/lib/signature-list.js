@@ -817,7 +817,7 @@ function viaQueAnda(f, { casa, sesion, nombre, delegacion, arnes, env, coord }) 
   } catch (_) { d = null; }
   // el plan de una historia delicada, o el camino corto que el freno no deja abrir por delegación (T-813), lo da una
   // persona aunque el perfil lo delegue: le llega su cuadro, como siempre
-  if (d && d.ok && require('./delegation-routing.js').deUnaPersona({ firma: f.firma, casa, destino: f.destino, palabras: ow().canonica(f.comando), cwd: f.cwd || null })) d = null;
+  if (d && d.ok && require('./delegation-routing.js').deUnaPersona({ firma: f.firma, casa, destino: f.destino, palabras: ow().canonica(f.comando), cwd: f.cwd || null, soloRiesgoBajo: !!d.soloRiesgoBajo })) d = null;
   if (d && d.ok && s.otherSession === 'yes') {
     // el comando va entero y listo, en su propio renglón al final: cortado, la coordinadora lo rearmaba a mano y podía
     // perder una parte (el `--repo` de otra copia), y el cuadro y la repetición de la sesión eran de dos pedidos (T-879)

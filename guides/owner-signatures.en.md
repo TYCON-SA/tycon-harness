@@ -36,6 +36,16 @@ harness sessions and product sessions, on any machine, with no list of machines.
   own, each in its usual form and with no other signature in the same command. The safety guard writes their record with
   via `automatica`, and it counts for what asks for it later (closing as debt, the expected red of the matrix).
 
+## The low-risk short path and the first extra round
+
+- **The coordinator signs a low-risk short path by default** (`adhoc-lane`), with no need for the profile to name it:
+  only tests, documentation or harness scripts, with no production, no data change, no guards or exception lists and
+  no security. The machine decides it from the files in the list, not the agent, and the classification stays written
+  in the lane and in `adhoc.log`. A high-risk lane, or product code, is opened by a person. An organization makes it the
+  owner's only with `adhoc-lane` in `approvals.owner_only`.
+- **The first extra round of reviewers past the cap goes without a signature**, if there is something to review and
+  nothing about security or data is open. From the second on, the owner signs it.
+
 ## A file signature for another session
 
 The coordinator does not write to the repos. So it always asks for a signature on a file in a repo (`marker.js sign-file
