@@ -571,9 +571,12 @@ node ~/.tycon/harness/scripts/tools/why-blocked.js check -- git push --force ori
 ```
 
 `recent` lee el hilo de la sesión y muestra, por freno, la hora, el comando, la regla con su motivo (el de la tabla de
-arriba), qué dijo y cómo se sigue. `check` le pasa el comando a los frenos que sólo deciden, en una casa vacía, y dice
-cuál frenaría y cómo se sigue. No corre el comando, no firma ni gasta una firma, y no ve las firmas ni la ejecución en
-curso de la sesión: al correrlo de verdad la respuesta puede cambiar. Los ganchos que hacen algo más que decidir (la
+arriba), qué dijo y cómo se sigue. `check` le pasa el comando a los frenos que sólo deciden, en una casa aparte que
+sabe dónde está instalado el arnés y tiene una copia de la configuración de la máquina, y dice cuál frenaría y cómo se
+sigue. No corre el comando, no firma ni gasta una firma, y no ve las firmas ni la ejecución en curso de la sesión: al
+correrlo de verdad la respuesta puede cambiar. Un comando con comillas o con `< archivo` se pasa entero por la entrada,
+con `--stdin`: después de `--` la terminal ya le sacó las comillas (`check` se las vuelve a poner) y se quedó con la
+redirección (`check` lo avisa). Los ganchos que hacen algo más que decidir (la
 memoria al commitear, los controles del cierre) y el freno de producción no se adelantan: dicen lo suyo al correr.
 Probar otras formas del comando hasta que pase es esquivar el freno: el camino es el que dice su mensaje.
 
