@@ -51,7 +51,6 @@
     "* QUÉ HACE. Para cada `az repos pr create` del comando —cada uno con SUS banderas, aunque vengan",
     "* `az repos pr create` suelto: sin `--auto-complete true` (el PR",
     "* además las otras dos puertas al mismo resultado: un `az repos pr update` que APAGUE el auto-complete o PRENDA el",
-    "TYCON_PR_BY_HAND=1 az repos pr ...",
     "az repos pr create ... --source-branch <rama> --auto-complete true --squash false --delete-source-branch true"
   ],
   "scripts/hooks/pr-one-per-repo-guard.js": [

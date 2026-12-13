@@ -41,7 +41,9 @@ test('EL CASO: código del repo + pipeline abierto → frena', () => {
   assert.match(m, /Edit/, 'tiene que decir QUÉ hacer, no sólo que está prohibido');
   assert.match(m, /smart-reloop|set COMPLETO/, 'y la consecuencia concreta');
   assert.match(m, /OC-1/, 'y de qué corrida se trata');
-  assert.match(m, /TYCON_LEDGER_VISIBLE=off/, 'y el escape');
+  // T-1024: apagarlo lo decide la persona; el cartel no le enseña al agente la variable
+  assert.doesNotMatch(m, /TYCON_LEDGER_VISIBLE/, 'el cartel no nombra el apagado');
+  assert.match(m, /lo decide la persona, no el agente/, 'y dice de quién es');
 });
 
 test('con el pipeline CERRADO pasa (no hay re-loop que proteger)', () => {

@@ -2435,7 +2435,7 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
   // final, así no lo pisa lo que diga la actualización
   const engramLine = H.engramOn(ctx, own.harness) ? H.engramSync(ctx) : null;
   // engram sin conectar a Claude Code (o sin jq): la conexión de fondo, una vez por día, como en el arranque del clon
-  if (H.engramClaudeLaunch && H.engramClaudeLaunch(ctx, own.harness)) log('startup: engram sin conectar a Claude Code: lancé la conexión de fondo');
+  if (H.engramClaudeLaunch && H.engramClaudeLaunch(ctx, own.harness)) log('startup: engram sin conectar a Claude Code, o sin la pausa de su recordatorio: lancé el arreglo de fondo');
   // mirar y actualizar según la política y sus ventanas
   let fetched = false;
   let teamNotice = null;

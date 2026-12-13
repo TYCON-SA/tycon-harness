@@ -739,6 +739,26 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
     return { sinAbiertos: `ℹ️  Llegaste al tope de ${tope.value} vueltas de revisores (${de}) y no quedó nada abierto: no hace falta otra vuelta. Seguí con «Probar en vivo» y «Preparar el pull request».\n` };
   }
   const avisos = [...tope.problems, ...pre.problems].map((p) => `   ⚠️  ${p}`);
+  // la primera vuelta extra de la ejecución sale sin firma (T-1026), cuando hay algo que revisar (un cambio sin revisar o
+  // un crítico por confirmar). No con algo de seguridad o de datos abierto, sin poder mirar lo abierto, ni pedida para
+  // otra sesión: eso sigue con la persona. Desde la segunda, la firma el dueño
+  const hayQueRevisar = conCambios || !!(porConfirmar && !porConfirmar.error && (porConfirmar.agregar.length || porConfirmar.fuera.length));
+  if (!estadoPipeline.paraOtra && !noMirado && !bloquean.length && hayQueRevisar
+    && rr.primeraExtraDeLaCorrida({ stateDir, story: storyId, desde: marcador && marcador.startedAt })) {
+    if (args.extraRound) return `🛑 La vuelta ${iter} es la primera vuelta extra de la ejecución: sale sin firma. Pedí el set sin --extra-round.\n`;
+    const rt = require('./rethink.js');
+    if (iter >= rt.FIRST_ITER) {
+      const leida = rt.readNote(runDir, iter);
+      if (!leida.ok) {
+        const why = leida.reason === 'no existe' || leida.reason === 'no hay carpeta de corrida' ? null : leida.reason;
+        return `${rt.blockMessage({ iter, runDir, repeated: rt.repeatedFindings(runDir), why }).trim()}\n`;
+      }
+    }
+    anotar({ name: 'extra-round', status: 'ok', quien: 'sin firma: la primera vuelta extra de la ejecución', via: 'primera-sin-firma', tope: tope.value });
+    process.stderr.write(`ℹ️  La vuelta ${iter} pasa el tope de ${tope.value}: es la primera vuelta extra de la ejecución y sale sin firma. Desde la segunda, la aprueba una persona.\n`);
+    estadoPipeline.vueltaExtraAutorizada = iter;
+    return null;
+  }
   if (args.extraRound && args.delegated) {
     return `🛑 No se autorizó la vuelta extra ${iter}: --delegated ya no la autoriza. Va el mismo comando sin --delegated: lo aprueba una persona en la ventana de permiso, o en su terminal con --terminal.\n`;
   }

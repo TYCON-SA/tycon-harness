@@ -67,6 +67,8 @@ function repoDeJuguete(nombre, archivos) {
 
 const CINCO = 'const uno = 1;\nconst dos = 2;\nconst tres = 3;\nconst cuatro = 4;\nmodule.exports = uno;\n';
 
+// la vuelta extra que el laboratorio deja usada al arrancar (la primera de la ejecución, sin firma)
+const VUELTA_YA_USADA = 99;
 // La corrida de juguete: la historia en un repo, el código en otro, una HOME propia, el tope de vueltas `tope`.
 function corrida(sid, { tope = 3 } = {}) {
   const base = tmp('rrh-corrida-');
@@ -96,6 +98,10 @@ function corrida(sid, { tope = 3 } = {}) {
   const marcador = () => JSON.parse(fs.readFileSync(path.join(estado(), 'active', `${sid}.json`), 'utf8'));
   const r = correr('pipeline.js', ['start', '--story', story, '--repo', codigo.repo, '--brief']);
   assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  // la primera vuelta extra de la ejecución sale sin firma (T-1026); estas pruebas miden desde la segunda, la que firma
+  // una persona: la primera queda usada al arrancar, con una vuelta que ninguna prueba pide
+  fs.appendFileSync(path.join(estado(), 'gates.log'), `${JSON.stringify({ ts: new Date(Date.parse(marcador().startedAt) + 1).toISOString(),
+    name: 'extra-round', status: 'ok', story: String(marcador().storyId), iter: VUELTA_YA_USADA, via: 'primera-sin-firma' })}\n`);
   const vuelta = (iter, extra = []) => {
     const v = correr('pipeline.js', [iter > 1 ? 'smart-reloop' : 'advisors', '--story', story, '--repo', codigo.repo, '--files', path.join(codigo.repo, 'src', 'a.js'), '--iter', String(iter), ...extra]);
     return { r: v, json: (() => { try { return JSON.parse(v.stdout); } catch { return {}; } })() };
