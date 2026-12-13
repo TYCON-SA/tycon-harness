@@ -334,6 +334,82 @@ test('T15 NoEsUnHueco_RepoEnlazado — repo/ o repo/.git enlazados a otro repo: 
   assert.equal(gitOut(otro, 'rev-list', '--all', '--count'), '0');
 });
 
+// T-1100 NoEsUnHueco_GitInjertado
+// 🔴 Falla con: un laboratorio cuyo `repo/.git` es una carpeta propia pero tiene un `commondir` (o un `gitdir`, o un
+// enlace en `refs`, `logs` u `objects` fuera de su `.git`, aunque caiga en el laboratorio) hacia otro repo: `commit`
+// movía la rama de ése, sin el carril de un camino corto.
+test('T-1100 NoEsUnHueco_GitInjertado — commondir, gitdir o un enlace hacia afuera en .git: salida 2 y la rama del otro quieta', { skip: process.platform === 'win32' }, () => {
+  const { src, ctx } = corral();
+  const otro = tmp('hunter-lab-otro-');
+  gitOut(otro, 'init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(otro, 'x.txt'), 'x\n');
+  gitOut(otro, 'add', '-A');
+  gitOut(otro, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'del otro');
+  const antes = gitOut(otro, 'rev-parse', 'main');
+  const otroGit = path.join(otro, '.git');
+  const casos = [
+    ['commondir', (g) => { fs.writeFileSync(path.join(g, 'commondir'), otroGit + '\n'); fs.writeFileSync(path.join(g, 'HEAD'), 'ref: refs/heads/main\n'); }, /tiene un commondir/],
+    ['gitdir', (g) => fs.writeFileSync(path.join(g, 'gitdir'), path.join(otro, '.git') + '\n'), /tiene un gitdir/],
+    ['commondir enlazado', (g) => fs.symlinkSync(path.join(otroGit, 'nada'), path.join(g, 'commondir')), /tiene un commondir/],
+    ['refs', (g) => { fs.rmSync(path.join(g, 'refs'), { recursive: true, force: true }); fs.symlinkSync(path.join(otroGit, 'refs'), path.join(g, 'refs')); }, /enlace hacia afuera de su \.git \(refs\)/],
+    ['logs/HEAD', (g) => { fs.mkdirSync(path.join(g, 'logs'), { recursive: true }); fs.rmSync(path.join(g, 'logs', 'HEAD'), { force: true }); fs.symlinkSync(path.join(otro, 'x.txt'), path.join(g, 'logs', 'HEAD')); }, /enlace hacia afuera de su \.git \(logs\/HEAD\)/],
+    ['objects/ab', (g) => fs.symlinkSync(path.join(otroGit, 'objects'), path.join(g, 'objects', 'ab')), /enlace hacia afuera de su \.git \(objects\/ab\)/],
+    ['enlace roto', (g) => fs.symlinkSync(path.join(otro, 'no-existe'), path.join(g, 'refs', 'heads', 'main2')), /enlace hacia afuera/],
+    // un puente: el enlace cae en otra carpeta del laboratorio, y desde ahí otro enlace lleva al repo ajeno
+    ['puente', (g) => {
+      const puente = path.join(path.dirname(path.dirname(g)), 'puente');
+      fs.mkdirSync(puente);
+      fs.symlinkSync(path.join(otroGit, 'refs', 'heads'), path.join(puente, 'heads'));
+      fs.rmSync(path.join(g, 'refs'), { recursive: true, force: true });
+      fs.symlinkSync(puente, path.join(g, 'refs'));
+      fs.writeFileSync(path.join(g, 'objects', 'info', 'alternates'), path.join(otroGit, 'objects') + '\n');
+      fs.writeFileSync(path.join(g, 'HEAD'), 'ref: refs/heads/main\n');
+    }, /enlace hacia afuera de su \.git \(refs\)/],
+  ];
+  for (const [nombre, injertar, re] of casos) {
+    const r = lab.nuevo({ from: src }, ctx);
+    injertar(path.join(r.repo, '.git'));
+    fs.appendFileSync(path.join(r.repo, 'a.test.js'), '// cambio\n');
+    assert.match(String(lab.commitear(r.lab, 'injerto', ctx).error), re, nombre);
+    assert.match(String(lab.probar(r.lab, { out: cazaDir(), comando: ['true'] }, ctx).error), re, `${nombre}: probe`);
+    assert.equal(gitOut(otro, 'rev-parse', 'main'), antes, `${nombre}: la rama del otro no se movió`);
+  }
+  // por la consola, con un laboratorio en la raíz de verdad: salida 2
+  const nuevo = spawnSync(process.execPath, [LAB_JS, 'new', '--from', src], { encoding: 'utf8', windowsHide: true });
+  assert.equal(nuevo.status, 0, nuevo.stderr);
+  const dirLab = JSON.parse(nuevo.stdout).lab;
+  try {
+    fs.writeFileSync(path.join(dirLab, 'repo', '.git', 'commondir'), otroGit + '\n');
+    const cli = spawnSync(process.execPath, [LAB_JS, 'commit', dirLab, '-m', 'injerto'], { encoding: 'utf8', windowsHide: true });
+    assert.equal(cli.status, 2, cli.stderr);
+    assert.match(cli.stderr, /tiene un commondir/);
+    assert.equal(gitOut(otro, 'rev-parse', 'main'), antes);
+  } finally {
+    fs.rmSync(dirLab, { recursive: true, force: true });
+  }
+});
+
+// T-1100 GitInjertado_LoPropioSigueAndando
+// 🔴 Falla con: el chequeo del `.git` rechazando un laboratorio sano: sus objetos sueltos, un enlace que queda adentro
+// del `.git` o los enlaces de `--deps` en `repo/node_modules`.
+test('T-1100 GitInjertado_LoPropioSigueAndando — objetos, enlace de adentro y --deps: commit y prueba andan', { skip: process.platform === 'win32' }, () => {
+  const { src, ctx } = corral();
+  const r = lab.nuevo({ from: src, deps: src }, ctx);
+  assert.ok(!r.error, r.error);
+  // un enlace de adentro del .git que queda en él: a un archivo y a una carpeta
+  fs.symlinkSync(path.join(r.repo, '.git', 'description'), path.join(r.repo, '.git', 'descripcion-enlazada'));
+  fs.symlinkSync(path.join(r.repo, '.git', 'info'), path.join(r.repo, '.git', 'info-enlazada'));
+  for (let i = 0; i < 3; i++) {
+    fs.appendFileSync(path.join(r.repo, 'a.test.js'), `// cambio ${i}\n`);
+    const c = lab.commitear(r.lab, `cambio ${i}`, ctx);
+    assert.ok(!c.error, c.error);
+  }
+  assert.equal(lab.gitInjertado(path.join(r.repo, '.git')), null);
+  const t = lab.probar(r.lab, { out: cazaDir(), comando: [process.execPath, '--test', 'a.test.js'] }, ctx);
+  assert.ok(!t.error, t.error);
+  assert.equal(gitOut(r.repo, 'rev-list', '--count', 'HEAD'), '4');
+});
+
 // T16 NoEscribeFueraDelLaboratorio
 // 🔴 Falla con: `--out` en cualquier carpeta (escribe donde la consola no lo ve), o `--deps` que enlaza la carpeta
 // entera de dependencias y deja la caché de las pruebas en el repo de verdad.

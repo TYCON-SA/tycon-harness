@@ -51,8 +51,9 @@ if (require.main === module) { try { require('./lib/node-floor.js').guard(); } c
  *
  * POR QUÉ NO ES UN HUECO. Sólo opera sobre un laboratorio que armó él: una carpeta `tycon-lab.*` hija directa de la
  * carpeta temporal, con su marca, cuyo `repo/` (y su `.git`) es una carpeta propia, la raíz de su propio git y sin
- * remotos. Un repo de verdad, una carpeta cualquiera, un `repo/` que es un enlace a otro repo o un laboratorio con un
- * remoto agregado se rechazan con salida 2. No empuja, no lee la casa real y no escribe fuera del laboratorio salvo en
+ * remotos, con un `.git` sin `commondir`, sin `gitdir` y sin enlaces hacia afuera. Un repo de verdad, una carpeta
+ * cualquiera, un `repo/` que es un enlace a otro repo, un `.git` injertado sobre otro repo o un laboratorio con un
+ * remoto agregado se rechazan con salida 2, con o sin el carril de un camino corto. No empuja, no lee la casa real y no escribe fuera del laboratorio salvo en
  * `--out`, que es la carpeta de la prueba de la lente.
  *
  * Windows: la carpeta temporal es la del sistema (`os.tmpdir()`), las rutas que imprime van con `/` (las entienden el bash
@@ -159,10 +160,48 @@ function carpetaDelLaboratorio(p, ctx = {}) {
   return { dir: actual };
 }
 
+// los archivos de un `.git` que lo atan a otro repo: con `commondir`, git lee y escribe las ramas y los objetos en la
+// carpeta que nombra, y `commit` movería la rama de ése; `gitdir` es el de la copia enlazada de otro repo
+const ATADURAS = ['commondir', 'gitdir'];
+// los objetos sueltos (`objects/ab/…`) no se recorren uno por uno: git nunca escribe sobre uno que ya existe
+const OBJETOS_SUELTOS = /^[0-9a-f]{2}$/i;
+
+/**
+ * ¿El `.git` de un laboratorio está injertado sobre otro repo? El motivo, o null. Rechaza un `commondir` o un `gitdir`
+ * en su raíz y cualquier enlace de adentro que lleve fuera del mismo `.git` (o que no se pueda resolver): por un enlace
+ * en `refs`, `logs`, `HEAD` u `objects`, git escribiría la rama, su historial o los objetos en otro repo. Fuera del
+ * `.git` y no fuera del laboratorio: un destino en otra carpeta del laboratorio no se recorre, y ahí un segundo enlace
+ * puede llevar a otro repo.
+ */
+function gitInjertado(dotgit, platform = process.platform) {
+  for (const a of ATADURAS) {
+    if (fs.existsSync(path.join(dotgit, a)) || esEnlace(path.join(dotgit, a))) return `tiene un ${a}: lo ata a otro repo`;
+  }
+  const base = real(dotgit);
+  if (!base) return 'no se puede resolver';
+  const adentro = (r) => !!r && (mismaRuta(r, base, platform) || mismaRuta(r.slice(0, base.length + 1), base + path.sep, platform));
+  const pendientes = [dotgit];
+  while (pendientes.length) {
+    const dir = pendientes.pop();
+    let entradas;
+    try { entradas = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return `no pude leer ${conBarras(dir)}: ${e.code || e.message}`; }
+    for (const e of entradas) {
+      const p = path.join(dir, e.name);
+      if (e.isSymbolicLink()) {
+        if (!adentro(real(p))) return `tiene un enlace hacia afuera de su .git (${conBarras(path.relative(dotgit, p))})`;
+      } else if (e.isDirectory() && !(path.basename(dir) === 'objects' && path.dirname(dir) === dotgit && OBJETOS_SUELTOS.test(e.name))) {
+        pendientes.push(p);
+      }
+    }
+  }
+  return null;
+}
+const esEnlace = (p) => { try { return fs.lstatSync(p).isSymbolicLink(); } catch (_) { return false; } };
+
 /**
  * El laboratorio que nombra `p` (su carpeta o cualquier ruta adentro): `{ dir, repo, casa }` o `{ error }`. Sólo uno
- * armado por `new`: hijo directo de la raíz de laboratorios, con su marca, con `repo/` como raíz de su propio git y sin
- * remotos.
+ * armado por `new`: hijo directo de la raíz de laboratorios, con su marca, con `repo/` como raíz de su propio git, un
+ * `.git` que no está injertado sobre otro repo (`gitInjertado`) y sin remotos.
  */
 function laboratorio(p, ctx = {}) {
   const platform = ctx.platform || process.platform;
@@ -179,6 +218,9 @@ function laboratorio(p, ctx = {}) {
   }
   const repoReal = real(repo);
   if (!repoReal || !mismaRuta(path.dirname(repoReal), actual, platform)) return { error: `${conBarras(repo)} no queda dentro del laboratorio` };
+  // antes de preguntarle nada a git: con el `.git` injertado, git ya contesta por el otro repo
+  const injerto = gitInjertado(path.join(repo, '.git'), platform);
+  if (injerto) return { error: `${conBarras(repo)}/.git ${injerto}` };
   const top = git(['-C', repo, 'rev-parse', '--show-toplevel']);
   if (!top.ok || !real(rutaNativa(top.out, ctx)) || !mismaRuta(real(rutaNativa(top.out, ctx)), real(repo), platform)) {
     return { error: `${conBarras(repo)} no es la raíz de su propio repo` };
@@ -657,7 +699,7 @@ function main(argv) {
   return 2;
 }
 
-module.exports = { raizDeLaboratorios, rutaNativa, laboratorio, nuevo, commitear, probar, borrar, barrerViejos, conteoGuardado, corridasGuardadas, SALIDA, CONTEO, RUNS, MARCA };
+module.exports = { raizDeLaboratorios, rutaNativa, laboratorio, gitInjertado, nuevo, commitear, probar, borrar, barrerViejos, conteoGuardado, corridasGuardadas, SALIDA, CONTEO, RUNS, MARCA };
 
 if (require.main === module) {
   const codigo = main(process.argv.slice(2));
