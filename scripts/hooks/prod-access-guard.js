@@ -1797,9 +1797,9 @@ function nombreDeClienteEn(w) {
  *  - `palabras`: la palabra con una llave sin escapar que, abierta, da un cliente, cambiada por las que salen de abrirla;
  *    las demás, como estaban (las llaves de un argumento, como el servidor, se juzgan aparte, como siempre). Las palabras
  *    ya vienen sin comillas, así que una llave que iba entre comillas también se abre: del lado del freno.
- *  - `dudosos`: la palabra en posición de programa (la primera, o la de detrás de los envoltorios) que tiene llaves y
- *    no se pudo abrir del todo (una
- *    variable adentro, demasiadas copias, el reloj), con los clientes que podría nombrar. Se mira su servidor como el de
+ *  - `dudosos`: la palabra con llaves que no se pudo abrir del todo (una variable adentro, demasiadas copias, el
+ *    reloj), en cualquier posición (detrás de `flock`, `timeout -s KILL 5` o `sudo --user root` también corre), con los
+ *    clientes que podría nombrar. Se mira su servidor como el de
  *    cualquiera de esos clientes: frena si nombra uno de producción o uno desconocido. Si no trae ningún servidor, no
  *    frena por eso: no nombra nada protegido. Una palabra que sólo da comodines (`{$A,}`) es como `$A`: no se adivina.
  * @returns {{ palabras: string[], dudosos: Map<number, string[]> }}
@@ -1811,9 +1811,7 @@ function llavesAbiertas(t) {
   if (!t.some((w) => LLAVE_SIN_ESCAPAR.test(String(w)))) return { palabras: t, dudosos };
   const sp = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
   const nombres = Object.keys(FORMAS_DE_SERVIDOR);
-  // la posición del programa: la primera palabra, o la que queda detrás de los envoltorios (`stdbuf -o0`, `xargs`…)
-  const delPrograma = t.length - sinEnvoltorios(t).length;
-  for (const [k, w] of t.entries()) {
+  for (const w of t) {
     // la palabra que tal cual ya nombra un cliente se lee como siempre (con la regla del cliente sin servidor)
     if (!LLAVE_SIN_ESCAPAR.test(String(w)) || CLIENTES[nombreDeClienteEn(w)]) { palabras.push(w); continue; }
     let e = null;
@@ -1826,7 +1824,6 @@ function llavesAbiertas(t) {
       continue;
     }
     palabras.push(w);
-    if (k !== 0 && k !== delPrograma) continue;
     const posibles = new Set();
     for (const p of (e ? e.patterns : [String(w).replace(/[{},]/g, '*')])) {
       const base = String(p).split('/').pop();

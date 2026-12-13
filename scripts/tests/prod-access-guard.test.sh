@@ -372,6 +372,9 @@ frena "T-1097u · una ruta con \${…} delante del cliente sigue siendo un clien
 frena "T-1097v · lo dudoso detrás de un envoltorio" "stdbuf -o0 {sqlcmd,\$X} -S $PROD -Q \"select 1\""
 frena "T-1097w · la alternativa vacía delante deja el cliente en posición de programa" "{,sqlcmd} -Q \"select 1\""
 pasa  "T-1097x · un programa con el nombre en una variable no se adivina" "\"\${REPO}/scripts/\${TOOL}\" -s algo"
+frena "T-1097y · lo dudoso detrás de flock" "flock /tmp/l {sqlcmd,\$X} -S $PROD -Q \"select 1\""
+frena "T-1097z · lo dudoso detrás de sudo --user" "sudo --user root {sqlcmd,\$X} -S $PROD"
+frena "T-1097aa · lo dudoso detrás de timeout -s KILL" "timeout -s KILL 5 {sqlcmd,\$X} -S $PROD"
 
 # ── T6 · la puerta sólo en su forma canónica ──────────────────────────────────────────────────
 # Sin esto, una lista negra de envoltorios deja pasar los cinco que la esquivan.
