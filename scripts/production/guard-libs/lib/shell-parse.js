@@ -1457,46 +1457,54 @@ function saltoCrudo(s, j) {
 }
 
 // El shell expande las llaves ANTES de leer los corchetes: en `.tyco[n{a],b]}` la clase cierra distinto en cada
-// alternativa (`.tyco[na]`, `.tyco[nb]`), y leída de izquierda a derecha cierra en el `]` de la primera. Devuelve la
-// posición del `[` de la primera clase con una `{` sin comillas adentro, o -1.
+// alternativa (`.tyco[na]`, `.tyco[nb]`), y en `.tyco{[n,y}]` una alternativa arma la clase `[n]`. Leída de izquierda
+// a derecha, la clase cierra en otro lado. Con una `{` y un `[` sin comillas en la palabra, devuelve la posición del
+// primero de los dos; si no, -1.
 function llaveEnClase(s) {
-  let abierta = -1;
+  let corchete = -1; let llave = -1;
   for (let j = 0; j < s.length; j++) {
     const sj = saltoCrudo(s, j);
     if (sj >= 0) { j = sj; continue; }
-    const c = s[j];
-    if (c === '[' && abierta < 0) {
-      abierta = j;
-      let k = j + 1; if (s[k] === '!' || s[k] === '^') k++; if (s[k] === ']') k++;
-      j = k - 1; continue;
-    }
-    if (c === ']' && abierta >= 0) { abierta = -1; continue; }
-    if (c === '{' && abierta >= 0) return abierta;
+    if (s[j] === '[' && corchete < 0) corchete = j;
+    else if (s[j] === '{' && llave < 0) llave = j;
+    if (corchete >= 0 && llave >= 0) return Math.min(corchete, llave);
   }
   return -1;
 }
 
-const TOPE_LLAVES_TEXTO = 256;   // palabras que salen de expandir las llaves como texto
-const TOPE_GRUPOS_TEXTO = 512;   // grupos de llaves recorridos para expandirlas
+const TOPE_LLAVES_TEXTO = 64;    // palabras que salen de expandir las llaves como texto
+const TOPE_GRUPOS_TEXTO = 128;   // grupos de llaves recorridos para expandirlas
+const TOPE_LETRAS_TEXTO = 1 << 19; // letras de todos los textos armados al expandirlas: cada uno se lee entero
 // Las llaves de `s` expandidas como texto, como hace el shell antes de leer la palabra: una lista con comas o un rango.
 // Un valor de un rango entra escapado letra por letra, para que no se vuelva a leer. Devuelve null si pasa los topes o
 // si hay una llave que bash 3.2 cierra distinto (`{x},y}`): esa palabra no se puede leer.
 function expandirLlavesTexto(s) {
-  const out = []; let grupos = 0;
+  const out = []; let grupos = 0; let letras = 0;
   const escapar = (v) => v.replace(/[\s\S]/g, '\\$&');
   const paso = (t, desde) => {
-    if (out.length > TOPE_LLAVES_TEXTO || ++grupos > TOPE_GRUPOS_TEXTO) return false;
+    if (out.length > TOPE_LLAVES_TEXTO || ++grupos > TOPE_GRUPOS_TEXTO || (letras += t.length) > TOPE_LETRAS_TEXTO) return false;
+    // la última coma antes de la última `}`: hay una coma seguida de una `}` después de k si y sólo si cae después de k
+    const comaFinal = t.lastIndexOf(',', t.lastIndexOf('}'));
+    // la próxima coma desde a (la última búsqueda vale para las consultas que caen entre donde empezó y la coma)
+    let coma = null;
+    const proximaComa = (a) => {
+      if (!(coma && coma.desde <= a && (coma.en < 0 || coma.en >= a))) coma = { desde: a, en: t.indexOf(',', a) };
+      return coma.en;
+    };
     for (let j = desde; j < t.length; j++) {
       const sj = saltoCrudo(t, j);
       if (sj >= 0) { j = sj; continue; }
       if (t[j] !== '{') continue;
       const k = cierreDe(t, j);
       if (k < 0) continue;
-      const contenido = t.slice(j + 1, k);
-      const partes = partirPrimerNivel(contenido, ',');
+      // sin una coma adentro no hay lista, y un rango es corto: no se copia el contenido de cada llave anidada
+      const c = proximaComa(j);
+      const partes = c >= 0 && c < k ? partirPrimerNivel(t.slice(j + 1, k), ',') : [];
       let alternativas = null;
       if (partes.length >= 2) alternativas = partes;
+      else if (k - j > 64) { if (t.slice(j + 1, j + 65).includes('..')) return false; }
       else {
+        const contenido = t.slice(j + 1, k);
         const r = !/["'$`\\]/.test(contenido) ? rango(contenido) : null;
         if (r) {
           if (r.cuenta > TOPE_LLAVES_TEXTO) return false;
@@ -1505,7 +1513,7 @@ function expandirLlavesTexto(s) {
       }
       if (!alternativas) {
         // bash 3.2 cierra `{x}` en la próxima `}` después de una coma: dos lecturas que no se expanden como texto
-        if (/,[\s\S]*\}/.test(t.slice(k + 1))) return false;
+        if (comaFinal > k) return false;
         continue;
       }
       for (const a of alternativas) if (!paso(t.slice(0, j) + a + t.slice(k + 1), j)) return false;
@@ -1517,8 +1525,9 @@ function expandirLlavesTexto(s) {
   try { return paso(s, 0) ? out : null; } catch (e) { if (e instanceof RangeError) return null; throw e; }
 }
 
-// La palabra con llaves dentro de una clase: cada palabra que sale de expandirlas, leída aparte y juntadas. Si no se
-// pueden expandir, ilegible: la lectura de siempre y, desde el `[`, cualquier cosa.
+// La palabra con llaves y corchetes: cada palabra que sale de expandir las llaves, leída aparte y juntadas. Si no se
+// pueden expandir, la lectura de siempre (con lo que ve escrito, como una carpeta después de un `..`) y, desde la
+// primera llave o corchete, cualquier cosa.
 function expandirConLlavesEnClase(raw, ctx, opts, pos) {
   const o = { ...(opts || {}), llavesExpandidas: true };
   const palabras = expandirLlavesTexto(raw);
@@ -1533,8 +1542,7 @@ function expandirConLlavesEnClase(raw, ctx, opts, pos) {
   else {
     sumar(expandWord(raw, ctx, o));
     sumar(expandWord(raw.slice(0, pos) + '*', ctx, o));
-    res.undecidable = true; res.unknown = true;
-    res.reason = 'llaves dentro de un corchete de comodín que no se pueden expandir';
+    res.reason = res.reason || 'llaves y corchetes que no se pueden expandir';
   }
   res.glob = res.patterns.some((p) => !patternIsLiteral(p));
   return res;

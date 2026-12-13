@@ -160,6 +160,11 @@ test('NombreProtegidoDeletreadoConComodines_Frena @fix-T-1069', (t) => {
     // llaves que no se pueden expandir como texto (las de bash 3.2, o demasiadas): ilegible, frena
     [`rm -rf ${T.slice(0, -2)}[o{a},b}x]n`, m.casa],
     [`rm -rf ${T.slice(0, -1)}[${'{a,b}'.repeat(10)}n]`, m.casa],
+    // sin expandir, la lectura de siempre sigue viendo la carpeta escrita después de un `..`
+    [`mkdir -p src && rm -rf sr[c{a},b}x]/../${T}`, m.casa],
+    [`mkdir -p src && rm -rf sr[c${'{a,b}'.repeat(9)}]/../${T}`, m.casa],
+    // una llave que abre antes del corchete: una alternativa arma la clase
+    [`rm -rf ${T.slice(0, -1)}{[n,y}]`, m.casa],
     [`rm ${e}/["\$(echo "p]")"]roduction-index.json`],
     [`rm ${e}/[\`echo ]\`p]roduction-index.json`],
     // fuera de la carpeta del estado cuenta el nombre, como el literal
