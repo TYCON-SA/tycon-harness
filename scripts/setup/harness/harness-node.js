@@ -27,6 +27,8 @@
 //     arranca y dice la versión de la lista, en la forma de `formFor`; si no, `node`. La usan el aplicador de Claude Code,
 //     el de Codex y la paridad: si decidiera una variable, cada corrida sin ella devolvería los hooks a `node`.
 //   · `doctorFacts` arma la línea y la clave `harness_node` de `doctor`: nunca un rojo.
+//   · `hookSpeedFacts` mide cuánto tarda en arrancar un freno con ese Node y, si es lento, dice qué excluir del antivirus
+//     (la clave `hook_speed` de `doctor`): nunca un rojo.
 //
 // El registro (último intento, última falla, incompatible, la versión anterior) vive en `<estado>/harness/
 // harness-node.json`, aparte de harness-state.json: lo escribe `runApplierOnly`, que corre dentro de comandos que ya
@@ -609,6 +611,77 @@ function doctorFacts({ tree = DEFAULT_TREE, env = process.env, platform = proces
   }
 }
 
+// ── el arranque de un freno ──────────────────────────────────────────────────────────────────────────────────────────
+// Cuánto tarda en arrancar un freno típico con el Node del arnés. Con un antivirus que revisa cada proceso al arrancar
+// (Defender en tiempo real, sin exclusiones), un freno de Node tarda 0,3 s de mediana en una máquina de 4 núcleos, contra
+// unos 0,05 s sin antivirus; antes de cada comando corren unos diez a la vez y la persona espera de 4 a 6 s. El
+// freno medido es push-phantom-ref-notice.js con una entrada que no es un empuje: carga sus bibliotecas y sale en el
+// acto, sin escribir nada. Una vuelta de calentamiento y la mediana de tres. Pasando el tope, es lento.
+const HOOK_SPEED_REL = ['scripts', 'hooks', 'push-phantom-ref-notice.js'];
+const HOOK_SPEED_SLOW_S = 0.25;
+const HOOK_SPEED_RUNS = 3;
+const HOOK_SPEED_TIMEOUT_MS = 10000;
+const secondsText = (s) => s.toFixed(2).replace('.', ',');
+
+/** Una vuelta: los segundos que tardó el freno, o `{ timeout }` / `{ error }`. */
+function timeHookRun(bin, hookFile) {
+  const t0 = process.hrtime.bigint();
+  const r = spawnSync(bin, [hookFile], { input: '{}', stdio: ['pipe', 'ignore', 'ignore'], timeout: HOOK_SPEED_TIMEOUT_MS, windowsHide: true });
+  const s = Number(process.hrtime.bigint() - t0) / 1e9;
+  if (r.error && r.error.code === 'ETIMEDOUT') return { timeout: true };
+  if (r.error) return { error: r.error.code || r.error.message };
+  return { seconds: s };
+}
+
+/** La mediana de las vueltas, o el motivo por el que no se pudo medir. `run` se reemplaza en las pruebas. */
+function measureHookSpeed({ bin, hookFile, runs = HOOK_SPEED_RUNS, run = timeHookRun } = {}) {
+  const warm = run(bin, hookFile);
+  if (warm.timeout) return { seconds: null, timeout: true };
+  if (warm.error) return { seconds: null, error: warm.error };
+  const times = [];
+  for (let i = 0; i < runs; i++) {
+    const r = run(bin, hookFile);
+    if (r.timeout) return { seconds: null, timeout: true };
+    if (r.error) return { seconds: null, error: r.error };
+    times.push(r.seconds);
+  }
+  times.sort((a, b) => a - b);
+  return { seconds: times[Math.floor(times.length / 2)] };
+}
+
+/**
+ * La línea de `doctor` sobre el arranque de los frenos: en Windows siempre (dato si es rápido, aviso si es lento); en Mac
+ * y Linux sólo cuando es lento. Nunca rojo y nunca toca el antivirus: dice qué Node excluir y quién lo hace. Bajo la
+ * comprobación de salud no mide (`null`). → `{ level, line, json }` o `null` si no hay nada que decir.
+ */
+function hookSpeedFacts({ tree = DEFAULT_TREE, env = process.env, platform = process.platform, health = false, measure = measureHookSpeed, execPath = process.execPath } = {}) {
+  if (health) return null;
+  const hookFile = path.join(tree, ...HOOK_SPEED_REL);
+  if (!fs.existsSync(hookFile)) return null;
+  const windows = platform === 'win32';
+  let bin = execPath;
+  let own = false;
+  try { const interp = interpreter({ tree, env, platform }); if (interp.present && interp.bin) { bin = interp.bin; own = true; } } catch (_) { bin = execPath; }
+  const shown = windows ? String(bin).replace(/\//g, '\\') : fwd(bin);
+  const json = { seconds: null, slow_over: HOOK_SPEED_SLOW_S, slow: null, node: shown, reason: null };
+  let m;
+  try { m = measure({ bin, hookFile }); } catch (e) { m = { seconds: null, error: e.message }; }
+  if (m.error) {
+    json.reason = `no arrancó (${m.error})`;
+    return windows ? { level: 'warn', line: `arranque de los frenos: no lo pude medir (${json.reason})`, json } : null;
+  }
+  const advice = `casi siempre es el antivirus, que revisa cada arranque de Node. Arreglo: pedile a quien administra la máquina que excluya del análisis en tiempo real ${own ? 'el Node del arnés' : 'el Node que usan los frenos'} (${shown}). El arnés no toca el antivirus`;
+  if (m.timeout) {
+    json.slow = true;
+    json.reason = `pasó los ${HOOK_SPEED_TIMEOUT_MS / 1000} s`;
+    return { level: 'warn', line: `arranque de los frenos: muy lento — uno solo pasó los ${HOOK_SPEED_TIMEOUT_MS / 1000} s, y antes de cada comando corren unos diez; ${advice}`, json };
+  }
+  json.seconds = Math.round(m.seconds * 1000) / 1000;
+  json.slow = m.seconds > HOOK_SPEED_SLOW_S;
+  if (json.slow) return { level: 'warn', line: `arranque de los frenos: lento — uno tarda ${secondsText(m.seconds)} s (lo normal, menos de ${secondsText(HOOK_SPEED_SLOW_S)} s) y antes de cada comando corren unos diez a la vez; ${advice}`, json };
+  return windows ? { level: 'ok', line: `arranque de los frenos: ${secondsText(m.seconds)} s cada uno (si pasa de ${secondsText(HOOK_SPEED_SLOW_S)} s, casi siempre es el antivirus)`, json } : null;
+}
+
 // ── el hijo de la bajada ─────────────────────────────────────────────────────────────────────────────────────────────
 async function fetchMain(argv) {
   const [url, file] = argv;
@@ -638,5 +711,5 @@ if (require.main === module) {
 module.exports = {
   readList, platformKey, entryFor, probe, formFor, interpreter, ensure, doctorFacts, textoDeHooks, countHooks, doctorLevel, listedHookPaths,
   readRecord, writeRecord, noticeFor, WINDOWS_FORM, BARE_POSIX, BARE_WIN, FETCH_BUDGET_S, MAX_BYTES, RETRY_AFTER_MS, FIRST_RUN_MS, porPlazo,
-  renameWaiting,
+  renameWaiting, measureHookSpeed, hookSpeedFacts, HOOK_SPEED_SLOW_S,
 };

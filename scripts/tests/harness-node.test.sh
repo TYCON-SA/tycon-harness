@@ -510,6 +510,47 @@ t(H.probe(pb, { cache: false }).version === (win ? process.version : "v24.21.0")
 t(/no arranca/.test(H.probe(pm, { cache: false }).reason || ""), "probe roto");
 process.stdout.write(bad.join(" · "));' "$HN" "$BASE/unit" 2>&1)"
 [ -z "$UNIT" ] && ok "unidades: readList, entryFor, formFor, noticeFor, countHooks y doctorFacts dicen lo que el AC pide" || bad "unidades: $UNIT"
+
+# ─── el arranque de un freno en doctor: Windows siempre, Mac y Linux sólo si es lento, nunca rojo ─────────────────
+# Los tiempos son de mentira (`measure`): la medición real sólo se mira en que devuelva un número y no escriba nada.
+SPEED="$(node -e '
+const H = require(process.argv[1]); const fs = require("fs"); const path = require("path"); const base = process.argv[2]; const raiz = process.argv[3];
+const bad = [];
+const t = (cond, what) => { if (!cond) bad.push(what); };
+const env = Object.assign({}, process.env, { TYCON_HARNESS_NODE: "0" });
+const at = (s) => () => ({ seconds: s });
+const f = (o) => H.hookSpeedFacts(Object.assign({ tree: raiz, env, execPath: "C:/Program Files/nodejs/node.exe" }, o));
+const winFast = f({ platform: "win32", measure: at(0.08) });
+t(winFast && winFast.level === "ok" && /0,08 s cada uno/.test(winFast.line) && winFast.json.slow === false, "Windows rápido: dato con el tiempo");
+const winSlow = f({ platform: "win32", measure: at(0.41) });
+t(winSlow && winSlow.level === "warn" && /lento — uno tarda 0,41 s/.test(winSlow.line), "Windows lento: aviso con el tiempo");
+t(winSlow && winSlow.line.includes("(C:\\Program Files\\nodejs\\node.exe)"), "Windows lento: la ruta exacta del Node, con barras de Windows");
+t(winSlow && /quien administra la máquina/.test(winSlow.line) && /no toca el antivirus/.test(winSlow.line), "Windows lento: qué hacer y que el arnés no toca el antivirus");
+t(winSlow && /el Node que usan los frenos/.test(winSlow.line), "sin Node propio nombra el que usan los frenos");
+t(f({ platform: "darwin", measure: at(0.08) }) === null && f({ platform: "linux", measure: at(0.25) }) === null, "Mac y Linux rápidos: no dicen nada (el tope no cuenta como lento)");
+const macSlow = f({ platform: "darwin", measure: at(0.3), execPath: "/usr/local/bin/node" });
+t(macSlow && macSlow.level === "warn" && macSlow.line.includes("(/usr/local/bin/node)"), "Mac lento: aviso con la ruta");
+const vencido = f({ platform: "linux", measure: () => ({ seconds: null, timeout: true }) });
+t(vencido && vencido.level === "warn" && /pasó los 10 s/.test(vencido.line) && vencido.json.slow === true, "plazo vencido: muy lento");
+const roto = (p) => f({ platform: p, measure: () => ({ seconds: null, error: "ENOENT" }) });
+t(roto("win32") && roto("win32").level === "warn" && /no lo pude medir/.test(roto("win32").line) && roto("linux") === null, "no arrancó: aviso en Windows, nada en los demás");
+t(f({ platform: "win32", measure: at(9), health: true }) === null, "bajo la comprobación de salud no mide");
+t(H.hookSpeedFacts({ tree: path.join(base, "sin-freno"), env, platform: "win32", measure: at(9) }) === null, "un árbol sin el freno medido no dice nada");
+let thrown = f({ platform: "win32", measure: () => { throw new Error("raro"); } });
+t(thrown && thrown.level === "warn" && /raro/.test(thrown.line), "una medición que tira es aviso, nunca una excepción");
+// measureHookSpeed: una vuelta de calentamiento y la mediana de tres
+const seq = [9, 0.5, 0.1, 0.3]; let i = 0;
+const m = H.measureHookSpeed({ bin: "x", hookFile: "y", run: () => ({ seconds: seq[i++] }) });
+t(m.seconds === 0.3 && i === 4, "mediana de tres tras el calentamiento");
+t(H.measureHookSpeed({ bin: "x", hookFile: "y", run: () => ({ timeout: true }) }).timeout === true, "plazo vencido en el calentamiento");
+// la medición real: un número, sin escribir en el árbol
+const antes = fs.readdirSync(path.join(raiz, "scripts", "hooks")).length;
+const real = H.measureHookSpeed({ bin: process.execPath, hookFile: path.join(raiz, "scripts", "hooks", "push-phantom-ref-notice.js") });
+t(typeof real.seconds === "number" && real.seconds > 0, "la medición real devuelve segundos: " + JSON.stringify(real));
+t(fs.readdirSync(path.join(raiz, "scripts", "hooks")).length === antes, "la medición real no escribe nada");
+process.stdout.write(bad.join(" · "));
+' "$MOD" "$BASE" "$RAIZ" 2>&1)"
+[ -z "$SPEED" ] && ok "arranque de los frenos: Windows siempre, Mac y Linux sólo lento, la ruta del Node y nunca rojo" || bad "arranque de los frenos: $SPEED"
 # readRecord: uno que no se puede leer no es «vacío», y con él no se borra ninguna versión vieja
 mkdir -p "$NDIR/versions/v1.0.0/bin" "$NDIR/versions/$V1/bin"; ln -s "versions/$V1" "$NDIR/current"
 RECF="$(node -e 'const p=require(process.argv[1]).paths(require("os").homedir());process.stdout.write(p.harnessNodeFile)' "$TREE/scripts/setup/harness/state.js")"
