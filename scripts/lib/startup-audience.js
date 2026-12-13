@@ -121,7 +121,7 @@ function productSession(dir) {
   if (!dir) return false;
   try {
     const { execFileSync } = require('child_process');
-    const raiz = execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).trim();
+    const raiz = execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000, windowsHide: true }).trim();
     if (!raiz) return false;
     return !require(path.join(__dirname, 'harness-repo.js')).esRepoDelArnes(raiz);
   } catch { return false; }
@@ -189,7 +189,7 @@ function install({ name, script, detail, classify, wholeMachine = false, env = p
   process.on('exit', () => {
     process.stdout.write = original;
     if (!junto.trim()) return;
-    let salida = junto;
+    let salida;
     // una respuesta en JSON (la de otro evento del mismo gancho) no es un aviso de arranque: sale como vino
     if (junto.trimStart().startsWith('{')) { writeAll(junto); return; }
     try {
