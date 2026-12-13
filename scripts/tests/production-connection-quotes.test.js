@@ -329,12 +329,15 @@ test('T4l MuchasVariablesSeguidas_ContestaATiempo — el lugar de la clave se mi
     const r = medir(largo);
     assert.strictEqual(r.status, 2, `frena por el servidor de producción del final: ${primeras(r.err)}`);
     assert.ok(!/sin tiempo/.test(r.err), `frenó porque se le acabó el reloj, sin juzgar (${Math.round(r.reloj)} ms): ${primeras(r.err)}`);
-    // sin lo que cuesta arrancar, y nunca menos de 5 ms en el corto: con casi nada que medir, la proporción no dice nada
-    const proporcion = (largoMs, cortoMs) => (largoMs - arranque) / Math.max(cortoMs - arranque, 5);
-    let p = proporcion(r.ms, menor(corto));
+    // sin lo que cuesta arrancar, y nunca menos de 50 ms en el corto: en Windows el tiempo de procesador avanza de a
+    // ~15 ms (Fable), y con un corto de pocos milisegundos un error de un paso duplica la proporción. Lo cuadrático
+    // no se esconde detrás del piso: el largo pasa los 4 s
+    const proporcion = (largoMs, cortoMs) => (largoMs - arranque) / Math.max(cortoMs - arranque, 50);
+    const cortoMs = menor(corto);
+    let p = proporcion(r.ms, cortoMs);
     // pasado el tope se mide otra vez: una demora de la máquina en la única medición del largo no alcanza para fallar
     if (p >= TOPE_PROPORCION) p = Math.min(p, proporcion(menor(largo), menor(corto)));
-    t.diagnostic(`${largo.length} caracteres: ${Math.round(r.reloj)} ms de reloj, ${Math.round(r.ms)} de procesador, ${p.toFixed(1)} veces el de un cuarto`);
+    t.diagnostic(`${largo.length} caracteres: ${Math.round(r.reloj)} ms de reloj, ${Math.round(r.ms)} de procesador (un cuarto: ${Math.round(cortoMs)}; arrancar: ${Math.round(arranque)}), ${p.toFixed(1)} veces el de un cuarto`);
     assert.ok(p < TOPE_PROPORCION,
       `con el largo por cuatro (${corto.length} → ${largo.length} caracteres) tardó ${p.toFixed(1)} veces más: crece con el cuadrado del largo`);
   }
