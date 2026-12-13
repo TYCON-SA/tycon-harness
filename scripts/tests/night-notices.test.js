@@ -103,8 +103,8 @@ const edit = (files, key, fn) => { const j = JSON.parse(files[key]); fn(j); retu
  * trajo ese clon (ms), `'failed'` (la última traída falló) o `null` (nunca). `config`: qué declara la máquina
  * (`both` | `maintained` | `none`, o un objeto con las rutas). `release`: `false` = no es una versión bajada.
  */
-function machine({ published = night(Date.now() - HOUR), fetched = 60 * 1000, fetchedBranch = 'main', config = 'both', release = true, disk = null, ops = null, opsFetched = 60 * 1000 } = {}) {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'night-notices-')));
+function machine({ published = night(Date.now() - HOUR), fetched = 60 * 1000, fetchedBranch = 'main', config = 'both', release = true, disk = null, ops = null, opsFetched = 60 * 1000, prefix = 'night-notices-' } = {}) {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
   LABS.push(base);
   const lab = { base, home: path.join(base, 'home'), tmp: path.join(base, 'tmp') };
   lab.tycon = path.join(lab.home, '.tycon');
@@ -1091,6 +1091,14 @@ test('SuitesRed_NamesThePullRequestsSinceItsLastGreenNight', () => {
   assert.match(extra, /puede caer en la siguiente/, 'dice que el rango va por la hora de cada foto');
 });
 
+/** Sólo los números de pedido que nombra la línea: el resto (la carpeta del clon, los identificadores del rango) cambia
+ * en cada corrida y puede llevar cualquier dígito. */
+function prList(extra) {
+  const m = /privado: (.*?)(?: \(la lista entera|,? y \d+ commit| · |$)/.exec(extra);
+  assert.ok(m && m[1], `la línea nombra los pedidos del privado:\n${extra}`);
+  return m[1];
+}
+
 // T-446: el aviso viaja en cada arranque. Una suite roja desde hacía 12 días traía ~180 números de pedido (3,3 KB).
 test('SuitesRed_ManyPullRequests_NamesTheLastFive_CountsTheRest_AndSaysWhereTheWholeListIs', () => {
   const at = Date.now() - HOUR;
@@ -1101,9 +1109,23 @@ test('SuitesRed_ManyPullRequests_NamesTheLastFive_CountsTheRest_AndSaysWhereTheW
   const s = startup(lab);
   const extra = s.bench.split('\n').find((l) => /desde su última noche verde/.test(l)) || '';
   assert.match(extra, /privado: 7004, 7005, 7006, 7007, 7008 y 3 más/, extra);
-  assert.doesNotMatch(extra, /7001|7002|7003/, 'los más viejos no se nombran: se cuentan');
+  assert.doesNotMatch(prList(extra), /7001|7002|7003/, 'los más viejos no se nombran: se cuentan');
   assert.match(extra, /git -C \S+ log --first-parent --merges --oneline [0-9a-f]{7}\.\.[0-9a-f]{7}/, `dice cómo ver la lista entera:\n${extra}`);
   assert.match(extra, /y 1 commit\(s\) directo\(s\) a main/, 'los commits directos se siguen contando');
+});
+
+// T-1020: la línea trae también la carpeta del clon y dos identificadores de commit que cambian en cada corrida; cualquiera
+// de ellos puede llevar los dígitos de un pedido viejo. Acá la carpeta los lleva a propósito.
+test('SuitesRed_ManyPullRequests_TheFolderCarriesAnOldNumber_TheOldOnesStillNotNamed', () => {
+  const at = Date.now() - HOUR;
+  const green = night(at - 24 * HOUR);
+  const lab = machine({ published: green, prefix: 'night-notices-pr7001-' });
+  const red = night(at);
+  nextNight(lab, { [SUITES]: edit(red, SUITES, (j) => { j.failures = ['a.test.js']; }) }, [7001, 7002, 7003, 7004, 7005, 7006, 7007, 7008], 1);
+  const s = startup(lab);
+  const extra = s.bench.split('\n').find((l) => /desde su última noche verde/.test(l)) || '';
+  assert.match(extra, /git -C \S*7001\S* log/, `la carpeta del clon, con el número, sale en la línea:\n${extra}`);
+  assert.doesNotMatch(prList(extra), /7001|7002|7003/, 'los más viejos no se nombran: se cuentan');
 });
 
 test('SuitesRed_TwoRedSuites_TheWarningAboutThePhotoTimeOnlyOnce', () => {
