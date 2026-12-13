@@ -654,7 +654,10 @@ function lex(texto, opciones) {
     // un comentario `# …` (al principio de una palabra) va hasta el fin de la línea: sus comillas no cuentan.
     // 🔴 «Principio de una palabra» es lo que el partidor lleva, no el carácter crudo de antes: `a\ #` y `a\;#` son una sola
     // palabra, y mirar `s[i - 1]` tomaba el `#` como comentario y se tragaba el comando siguiente (8.14 #32)
-    if (ch === '#' && (cur === '' || (/\s$/.test(cur) && !isEscaped(cur, cur.length - 1)))) { while (i < n && s[i] !== '\n') i++; corte(';'); T.llaves = 0; continue; }
+    // Sólo el espacio y el tabulador separan palabras, como en la compartida: un retorno de carro u otro blanco delante
+    // del `#` lo deja en la misma palabra (`A=<CR># sqlcmd -S <servidor>` corre sqlcmd), y leído como comentario
+    // escondía el comando entero al freno instalado (T-1045)
+    if (ch === '#' && (cur === '' || (/[ \t]$/.test(cur) && !isEscaped(cur, cur.length - 1)))) { while (i < n && s[i] !== '\n') i++; corte(';'); T.llaves = 0; continue; }
     // continuación de línea: el shell QUITA la barra y el salto y une la palabra (8.14 #13: con un espacio, un nombre
     // partido así le llegaba al freno como dos palabras). Una barra al final del texto entero es lo mismo (8.14 #37)
     if (ch === '\\' && (nx === '\n' || i === n - 1)) { i++; continue; }
@@ -4415,7 +4418,7 @@ module.exports = {
   // las dos lecturas de los heredocs (S247e): el freno de producción juzga las dos cuando difieren
   heredocsPorOperador, heredocsLeidos, conLectura, lecturasCoinciden,
   // story 8.14
-  lex, lexWords, splitWords, parseSimpleCommand, substitutions, decodeAnsiC,
+  lex, lexWords, splitWords, parseSimpleCommand, substitutions, decodeAnsiC, decodeAnsiCZsh,
   expandWord, ExpansionBudget, EXPANSION_LIMIT, applyAssignments, commandVariables, changesShellOptions,
   patternIsLiteral, patternToLiteral, patternToRegExp,
   // U1b: la lectura del comando entero, y los dos lectores que se juntaron acá (sus nombres viejos reenvían)

@@ -99,6 +99,77 @@ test('RemoteSetUrl_ALaVista_VaALaFirma_Escondido_FrenaYDiceComo @T-546', (t) => 
   }
 });
 
+// 🔴 Falla con: correr el freno de seguridad para probarlo (`bash scripts/hooks/safety-guard-pre.sh < entrada.json`, con
+// o sin `env 'BASH_FUNC_eval%%=…'` delante) frenaba como un cambio de origin: el freno lee los renglones del guion que
+// corre bash, y un comentario suyo nombra `git remote set-url origin <url>` entre comillas invertidas. El quitador de
+// comentarios de los guiones se rendía antes de llegar: ante un `$'\n'` adentro de `"${…}"`, una comilla simple adentro
+// de `[[…]]` y el `]]` de `[[:space:]]` en un `=~` (T-1088, Ponzio-7 el 13/12).
+// lo que rendía al quitador, sin nada que nombre a origin: lo que frena después es por el renglón que se prueba
+const LO_QUE_RENDIA = [
+  '#!/bin/bash',
+  't="${1//$\'\\n\'/ }"',
+  '[[ "$t" == *\'"session_id"\'* ]] && t=""',
+  'if [[ "$t" =~ (^|[[:space:]])rm[[:space:]]+ ]]; then t=""; fi',
+].join('\n');
+const ARRANQUE = `${LO_QUE_RENDIA}\n# el cambio a la vista (\`git remote set-url origin <url>\`) lo firma la persona`;
+const CAMBIO = 'git remote set-url origin https://example.invalid/otro.git';
+
+test('Comentario_DelGuion_QueNombraUnCambioDeOrigin_NoFrena @T-1088', (t) => {
+  const repo = repoDeVerdad(t);
+  const correr = correrEn(repo);
+  fs.writeFileSync(path.join(repo, 'guion.sh'), `${ARRANQUE}\necho "$t"\n`);
+  const guard = path.join(SCRIPTS, 'hooks', 'safety-guard-pre.sh');
+  for (const c of ['bash guion.sh', 'env \'BASH_FUNC_eval%%=() { builtin eval "$@"; }\' bash guion.sh < entrada.json 2>&1 | head -3',
+    `env 'BASH_FUNC_eval%%=() { builtin eval "$@"; }' bash '${guard}' < entrada.json 2>&1 | head -3`]) {
+    const r = correr(c) || {};
+    assert.doesNotMatch(String(r.block || ''), CAMBIA_ORIGIN, `un comentario del guion no corre: ${c}\n${r.block || ''}`);
+  }
+});
+
+test('Guion_ConElCambioEnCodigoOEnLoQueElQuitadorNoLee_SigueFrenando @T-1088', (t) => {
+  const repo = repoDeVerdad(t);
+  const correr = correrEn(repo);
+  const guiones = {
+    // el cambio en el código, después del comentario
+    'codigo.sh': `${LO_QUE_RENDIA}\necho "$(${CAMBIO})"\n`,
+    // en zsh `'` adentro de `"${…}"` es texto: el `${…}` cierra en el primer `}` y el resto del renglón es código
+    'parametro.sh': `${LO_QUE_RENDIA}\necho "\${x:-'}" '}" # ' \`${CAMBIO}\`\n`,
+    // `$'…'` con `\'` adentro de `"${…}"`: no se sabe dónde termina
+    'ansi.sh': `${LO_QUE_RENDIA}\necho "\${x//$'\\''/}" # \`${CAMBIO}\`\n`,
+    // `]]` pegado a lo de antes no cierra: lo de después sigue adentro de la condición
+    'condicion.sh': `${LO_QUE_RENDIA}\n[[ a =~ [[:space:]]]] && echo \`${CAMBIO}\`\n`,
+    // un renglón de comentario adentro del cuerpo de un heredoc es texto que se expande
+    'heredoc.sh': `${LO_QUE_RENDIA}\ncat <<EOF\n# \`${CAMBIO}\`\nEOF\n`,
+    // un `#` adentro de `$[…]` no es un comentario
+    'cuenta.sh': `${LO_QUE_RENDIA}\necho $[ 1 # \`${CAMBIO}\` ]\n`,
+  };
+  for (const [nombre, texto] of Object.entries(guiones)) {
+    fs.writeFileSync(path.join(repo, nombre), texto);
+    const r = correr(`bash ${nombre}`);
+    assert.ok(r && r.block, `frena: ${nombre}`);
+    assert.match(r.block, CAMBIA_ORIGIN, nombre);
+  }
+});
+
+test('SinComentariosDeGuion_LeeLoQueAntesLoRendia @T-1088', () => {
+  const { sinComentariosDeGuion: quitar } = require(path.join(SCRIPTS, '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'bash-gate-heredoc-shell.js'));
+  const comentario = '\n# `x`\n';
+  for (const antes of ['t="${t//$\'\\n\'/ }"', 't="${t%\'.md\'}"', '[[ "$r" == *\'"a"\'* ]]', '[[ $c =~ (^|[[:space:]])rm ]]', '[[ $c =~ [[:alpha:]] ]] && x=1']) {
+    assert.ok(!quitar(antes + comentario).includes('`x`'), `apaga el comentario después de: ${antes}`);
+  }
+  // lo que sigue sin saberse deja el texto entero
+  // con un `#` pegado a `)` adentro de `[[…]]`, el apóstrofo de después es parte del comentario y no abre comillas: el
+  // renglón `#` de abajo queda adentro de comillas dobles, y sus comillas invertidas corren
+  const desfase = '\necho "x\' ]] \n# `x`\n" #"';
+  for (const antes of ['t="${t:-\'}\'}"', 't="${t//$\'\\\'\'/}"', 't="${t//\'$y\'/}"', 't="${t//\'a\\b\'/}"', '[[ $c =~ [[:space:]]]]', '(( a = \'1\' ))',
+    `[[ ( a == a )#it's\n]] && true${desfase}`, `echo [[ ; (true)#it's${desfase}`, `[[ (a == a)]] && (true)#it's${desfase}`,
+    // con un paréntesis sin cerrar en el patrón de un `=~`, el `]]` es parte del patrón y el renglón `#` también
+    "[[ a =~ (x ]]\n# `x`\n) ]]", "[[ 'a' =~ (x ]]\n# `x`\n) ]]"]) {
+    const s = antes + comentario;
+    assert.strictEqual(quitar(s), s, `no lo sabe leer: ${antes}`);
+  }
+});
+
 test('CambioDeOrigin_ElLector_SoloLaFormaALaVista @T-546', () => {
   const { cambioDeOriginALaVista: lee } = require(path.join(SCRIPTS, '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'bash-gate-origin.js'));
   assert.strictEqual(lee('git remote set-url origin https://github.com/acme/r.git'), 'https://github.com/acme/r.git');

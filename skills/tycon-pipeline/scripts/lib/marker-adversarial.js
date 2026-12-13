@@ -116,7 +116,20 @@ function argsDelPaseDelCarril(marker) {
     const { sello } = ab.constanciaDelCarril(a);
     io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), paseLanzado: { huella, ...(sello ? { sello } : {}), repos, at: nowIso() } });
   }
-  process.stdout.write(JSON.stringify({ repos, laboratorio: rutaDelLaboratorio(), huella_del_carril: enVuelo ? enVuelo.huella : huella }, null, 2) + '\n');
+  process.stdout.write(JSON.stringify({ repos, laboratorio: rutaDelLaboratorio(), runDir: carpetaDelPaseDelCarril(repos), huella_del_carril: enVuelo ? enVuelo.huella : huella }, null, 2) + '\n');
+}
+
+/**
+ * Dónde guarda el pase de un camino corto sus constancias (el resultado, y lo que corrió cada cazador y cada verificador):
+ * `<primer repo del carril>/.advisors/pipeline-runs/adversarial-sin-corrida`, el nombre que usa el guion del pase sin
+ * `runDir` (que toma el primer repo de los que llevan archivos: con varios, puede ser otro). Va declarada en los args, y el
+ * guion usa la que recibe: sin ella cada sesión elegía una, y la carpeta temporal de la sesión vive en la de Claude Code,
+ * que pide un permiso que un cazador de fondo no tiene, y el carril delegado la cuenta como carpeta personal. Ésta la
+ * acepta la lista del carril (es evidencia) y queda fuera de git (PIPE-C2).
+ */
+function carpetaDelPaseDelCarril(repos) {
+  const primero = Array.isArray(repos) && repos[0] && repos[0].repo;
+  return primero ? path.join(primero, '.advisors', 'pipeline-runs', 'adversarial-sin-corrida').replace(/\\/g, '/') : null;
 }
 
 /**
