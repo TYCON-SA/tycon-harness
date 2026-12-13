@@ -723,7 +723,7 @@ test('HT29 SecondTurn_FreeMemory_Takes @story-8.291 @ac-1 — con la memoria lib
   assert.deepStrictEqual([r.ok, r.taken], [true, true], r.message);
   assert.deepStrictEqual(inForce(m), [first, process.pid]);
   assert.strictEqual(mem.calls, 1, 'la memoria se mide una vez');
-  assert.match(text, /segunda ejecución grande: memoria libre 62 %, piso 50 %/);
+  assert.match(text, /segunda ejecución grande: memoria libre 62 %, piso 40 %/);
   assert.ok(!fs.existsSync(path.join(doing, 's-uma.json')), 'la espera anotada de la sesión se borró');
   const mine = JSON.parse(fs.readFileSync(HT.slotFiles(m.home)[1], 'utf8'));
   assert.deepStrictEqual(Object.keys(mine).sort(), ['at', 'pid', 'session', 'sid', 'what']);
@@ -734,11 +734,11 @@ test('HT30 SecondTurn_LowMemory_Waits @story-8.291 @ac-2 — debajo del piso esp
   const m = toy();
   const first = otherProcess(t);
   slotOf(m, 0, first);
-  const r = secondAs(m, process.pid, memory(41));
+  const r = secondAs(m, process.pid, memory(35));
   assert.strictEqual(r.ok, false);
   assert.match(r.message, /Ya corre una ejecución grande de pruebas en esta máquina: Primera \(204 suites de repo, desde las \d\d:\d\d\)/);
-  assert.match(r.message, /41 %/);
-  assert.match(r.message, /piso 50 %, de fábrica/);
+  assert.match(r.message, /35 %/);
+  assert.match(r.message, /piso 40 %, de fábrica/);
   assert.match(r.message, new RegExp(`release --process ${first}`));
   assert.ok(!fs.existsSync(HT.slotFiles(m.home)[1]), 'no escribió el segundo lugar');
   // por la línea de comandos sale 77; el lector de memoria real no se puede inyectar ahí: el piso en 100 lo cierra igual
@@ -787,13 +787,13 @@ test('HT33 SecondTurn_TwoAtOnce_OneTakes @story-8.291 @ac-5 — dos piden el seg
   assert.match(ry.message, new RegExp(`release --process ${x}`));
   // la máquina vacía y poca memoria: el que llega segundo encuentra el primer lugar recién publicado y mide
   const v = toy();
-  const memA = memory(41);
-  const memB = memory(41);
+  const memA = memory(35);
+  const memB = memory(35);
   const [p, q] = [otherProcess(t), otherProcess(t)];
   assert.strictEqual(secondAs(v, p, memA).taken, true);
   const lost = secondAs(v, q, memB);
   assert.strictEqual(lost.ok, false);
-  assert.match(lost.message, /41 %/);
+  assert.match(lost.message, /35 %/);
   assert.strictEqual(memA.calls, 0, 'el primero no mide');
   assert.strictEqual(memB.calls, 1, 'el que llega segundo mide');
   assert.deepStrictEqual(inForce(v), [p]);
@@ -804,7 +804,7 @@ test('HT34 FirstFree_SecondHeld_CountsAsSecond @story-8.291 @ac-6 — con sólo 
   const m = toy();
   const b = otherProcess(t);
   slotOf(m, 1, b);
-  assert.strictEqual(secondAs(m, process.pid, memory(41)).ok, false);
+  assert.strictEqual(secondAs(m, process.pid, memory(35)).ok, false);
   assert.ok(!fs.existsSync(HT.slotFiles(m.home)[0]), 'no tomó el primer archivo con poca memoria');
   const c = otherProcess(t);
   sinFila(m, 's-uma');
@@ -886,20 +886,20 @@ test('HT38 Guides_SecondHeavyTurn @story-8.291 @ac-16 — las guías y el paso d
   const section = (text, heading) => { const s = text.indexOf(heading); assert.ok(s >= 0, `falta «${heading}»`); const e = text.indexOf(' ## ', s + 1); return text.slice(s, e < 0 ? undefined : e); };
   const esAll = flat('guides/coordination.md');
   const es = section(esAll, '## Lo pesado, con turno');
-  for (const k of ['dos ejecuciones grandes', '50 %', 'coordination.second_heavy_min_free_pct', 'sin poder medirla, una', 'nunca al lado del pase', 'no se corta']) assert.ok(es.includes(k), `es: ${k}`);
+  for (const k of ['dos ejecuciones grandes', '40 %', 'coordination.second_heavy_min_free_pct', 'sin poder medirla, una', 'nunca al lado del pase', 'no se corta']) assert.ok(es.includes(k), `es: ${k}`);
   assert.doesNotMatch(esAll, /La segunda ejecución grande no arranca/);
   assert.doesNotMatch(esAll, /el portón completo corre de a uno/);
   const en = section(flat('guides/coordination.en.md'), '## Heavy work takes turns');
-  for (const k of ['two large runs', '50 %', 'coordination.second_heavy_min_free_pct', 'cannot be measured, one', 'never beside the pass', 'is not cut']) assert.ok(en.includes(k), `en: ${k}`);
+  for (const k of ['two large runs', '40 %', 'coordination.second_heavy_min_free_pct', 'cannot be measured, one', 'never beside the pass', 'is not cut']) assert.ok(en.includes(k), `en: ${k}`);
   assert.doesNotMatch(en, /The second large run does not start/);
   const step = flat('skills/tycon-pipeline/steps/step-06-run-tests.md');
   assert.match(step, /ya corren dos/);
   assert.match(step, /la memoria no alcanza para la segunda/);
-  assert.match(step, /50 %/, 'el paso de pruebas dice el piso');
+  assert.match(step, /40 %/, 'el paso de pruebas dice el piso');
 });
 
 // 🔴 mutación: mover el primer lugar de archivo o de formato, o repetir el 50 como número suelto.
-test('HT39 FirstSlot_FormatAndHolder_Unchanged @story-8.291 @ac-17 — el primer lugar, holder y holder --json como antes; el 50 vive en un solo lugar', (t) => {
+test('HT39 FirstSlot_FormatAndHolder_Unchanged @story-8.291 @ac-17 — el primer lugar, holder y holder --json como antes; el piso vive en un solo lugar', (t) => {
   const m = toy();
   assert.strictEqual(HT.slotFiles(m.home)[0], HT.turnFile(m.home));
   assert.strictEqual(path.basename(HT.turnFile(m.home)), 'suite-turn.json');
@@ -914,12 +914,13 @@ test('HT39 FirstSlot_FormatAndHolder_Unchanged @story-8.291 @ac-17 — el primer
   assert.deepStrictEqual(JSON.parse(cli.stdout), first);
   const both = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'), 'holders', '--json'], { env: machineEnv(m), encoding: 'utf8' });
   assert.deepStrictEqual(JSON.parse(both.stdout).map((h) => h.pid), [a, process.pid]);
-  assert.strictEqual(HT.SECOND_HEAVY_MIN_FREE_PCT, 50);
-  // el código sin sus comentarios: un 50 en un comentario no es un número suelto
+  assert.strictEqual(HT.SECOND_HEAVY_MIN_FREE_PCT, 40);
+  // el código sin sus comentarios: un número en un comentario no es un número suelto
   const code = (file) => fs.readFileSync(path.join(ROOT, 'scripts', 'tools', file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
-  assert.deepStrictEqual(code('heavy-turn.js').match(/\b50\b/g), ['50'], 'un solo 50 en el código de heavy-turn.js: la constante');
-  assert.match(code('heavy-turn.js'), /const SECOND_HEAVY_MIN_FREE_PCT = 50;/);
-  assert.doesNotMatch(code('coordination.js'), /(second_heavy_min_free_pct|minFreePct|secondTurn)[^\n]*\b50\b/);
+  assert.match(code('heavy-turn.js'), /const SECOND_HEAVY_MIN_FREE_PCT = 40;/);
+  // el piso del segundo trabajo pesado no se escribe suelto: sale de la constante o de la configuración (T-1015)
+  assert.doesNotMatch(code('heavy-turn.js').replace(/const SECOND_HEAVY_MIN_FREE_PCT = 40;/, ''), /(second_heavy_min_free_pct|secondTurnFloor|SECOND_HEAVY)[^,;\n]*\b(40|50)\b/);
+  assert.doesNotMatch(code('coordination.js'), /(second_heavy_min_free_pct|minFreePct|secondTurn|besideReserve)[^,;\n]*\b(40|50)\b/);
 });
 
 // 🔴 mutación: buscar el error del piso sólo por la clave con punto: un valor malo puesto por variable se ignora callado.

@@ -2342,7 +2342,7 @@ test('T5 CoordinationStatus_OneHeavyTurnLine @story-8.228 @ac-4: un solo rengló
   // con una corriendo, el renglón suma si entra una segunda (8.291): la memoria inyectada, para no depender de la máquina
   const withSuite = C.status({ ...t.opts, readMemory: reader(62) });
   assert.strictEqual(withSuite.heavyTurn.kind, 'suite');
-  assert.match(C.statusText(withSuite), /^Turno de tarea pesada: ConPase \(279 suites de repo, desde las \d\d:\d\d\); segundo turno libre \(memoria libre 62 %, piso 50 %\)$/m);
+  assert.match(C.statusText(withSuite), /^Turno de tarea pesada: ConPase \(279 suites de repo, desde las \d\d:\d\d\); segundo turno libre \(memoria libre 62 %, piso 40 %\)$/m);
 });
 
 // 🔴 mutación: seguir mirando `deepReviewDone` deja a un pase no medido frenando al de otra sesión.
@@ -3928,16 +3928,16 @@ test('T45 Status_SecondTurnLine @story-8.291 @ac-11 @ac-13: el renglón del turn
   const e = C.status({ ...t.opts, readMemory: none });
   assert.strictEqual(line(e), 'Turno de tarea pesada: libre');
   assert.deepStrictEqual([e.suites, e.secondTurn.freePct, e.secondTurn.open, none.calls], [[], null, false, 0]);
-  assert.deepStrictEqual([e.secondTurn.minFreePct, e.secondTurn.origin], [50, 'sin-valor']);
+  assert.deepStrictEqual([e.secondTurn.minFreePct, e.secondTurn.origin], [40, 'sin-valor']);
   slot(t, 0, { sid: 's-uma', session: 'Uma', what: '204 suites de repo' });
   // (a) una, 62 %
   const a = C.status({ ...t.opts, readMemory: reader(62) });
-  assert.match(line(a), /^Turno de tarea pesada: Uma \(204 suites de repo, desde las \d\d:\d\d\); segundo turno libre \(memoria libre 62 %, piso 50 %\)$/);
+  assert.match(line(a), /^Turno de tarea pesada: Uma \(204 suites de repo, desde las \d\d:\d\d\); segundo turno libre \(memoria libre 62 %, piso 40 %\)$/);
   assert.deepStrictEqual([a.secondTurn.freePct, a.secondTurn.open], [62, true]);
   assert.strictEqual(a.suite.session, 'Uma', 'suite sigue siendo la más vieja');
-  // (b) una, 41 %
-  const b = C.status({ ...t.opts, readMemory: reader(41) });
-  assert.match(line(b), /; segundo turno cerrado \(memoria libre 41 %, piso 50 %\)$/);
+  // (b) una, 35 %
+  const b = C.status({ ...t.opts, readMemory: reader(35) });
+  assert.match(line(b), /; segundo turno cerrado \(memoria libre 35 %, piso 40 %\)$/);
   assert.strictEqual(b.secondTurn.open, false);
   // (c) una, sin medir
   const c = C.status({ ...t.opts, readMemory: reader(null) });
@@ -3965,9 +3965,9 @@ test('T46 CapNotice_QueueWithOneRunning @story-8.291 @ac-12: con gente en la fil
   assert.match(C.capNotice(opts(62)), /^Coordinación: no corre ninguna suite completa y hay 1 esperando turno: dale el «arrancá» a Ana: heavy-turn\.js grant --to [\w-]+\.$/m);
   slot(t, 0, { sid: 's-uma', session: 'Uma', what: '204 suites de repo' });
   // (a) una, 62 %
-  assert.match(C.capNotice(opts(62)), /^Coordinación: corre Uma \(204 suites de repo, desde las \d\d:\d\d\); hay lugar para una segunda \(memoria libre 62 %, piso 50 %\): dale el «arrancá» a Ana: heavy-turn\.js grant --to [\w-]+\.$/m);
-  // (b) una, 41 %
-  assert.match(C.capNotice(opts(41)), /^Coordinación: corre Uma \(.*\); la segunda no entra \(memoria libre 41 %, piso 50 %\): cuando termine, sigue Ana\.$/m);
+  assert.match(C.capNotice(opts(62)), /^Coordinación: corre Uma \(204 suites de repo, desde las \d\d:\d\d\); hay lugar para una segunda \(memoria libre 62 %, piso 40 %\): dale el «arrancá» a Ana: heavy-turn\.js grant --to [\w-]+\.$/m);
+  // (b) una, 35 %
+  assert.match(C.capNotice(opts(35)), /^Coordinación: corre Uma \(.*\); la segunda no entra \(memoria libre 35 %, piso 40 %\): cuando termine, sigue Ana\.$/m);
   // (e) una, sin medir: ni «null» ni un porcentaje vacío
   const e = C.capNotice(opts(null));
   assert.match(e, /la segunda no entra \(no pude medir la memoria libre\): cuando termine, sigue Ana\./);

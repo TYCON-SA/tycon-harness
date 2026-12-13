@@ -100,8 +100,9 @@ function doors(m, sid, { suites = 5 } = {}) {
   const beside = HT.besidePass({ home: m.home, arnes: m.arnes, env, suites, readMemory: () => ({ pct: 90 }) });
   return { take: take.ok, beside: beside.ok, besideOfReserve: Boolean(beside.reserve) };
 }
-function grantTo(m, to) {
-  const r = HT.grant({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, to, priorityHead: null });
+// la memoria de juguete: debajo del piso no hay segundo lugar al lado de una reserva (T-1015), como antes
+function grantTo(m, to, pct = 20) {
+  const r = HT.grant({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, to, priorityHead: null, readMemory: () => ({ pct }) });
   try { fs.unlinkSync(path.join(stateDir(m.home), 'coordination', 'suite-grant.json')); } catch { /* no se dio */ }
   return r.ok;
 }
@@ -156,5 +157,7 @@ test('HTD3 TurnDoor_CoordinatorOwnReserve — la reserva de la coordinadora para
   assert.deepStrictEqual(doors(m, COORD), { take: true, beside: true, besideOfReserve: false });
   assert.deepStrictEqual(doors(m, 's-uma'), { take: false, beside: true, besideOfReserve: true });
   assert.strictEqual(grantTo(m, 's-uma'), false);
+  // con la memoria en el piso, el «arrancá» es el segundo lugar al lado de la reserva (T-1015)
+  assert.strictEqual(grantTo(m, 's-uma', 90), true);
   assert.strictEqual(passHook(m, 's-uma'), 'freno');
 });
