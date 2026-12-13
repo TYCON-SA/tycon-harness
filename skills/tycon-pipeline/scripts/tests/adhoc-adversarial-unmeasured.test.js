@@ -10,7 +10,8 @@
  *   T1  `juntar` acepta la repetición de un camino corto sobre el mismo cambio: sin sellos, la misma huella del carril
  *       (`huella_del_carril`) hace las veces del sello; otra huella, o ninguna, no junta
  *   T2  `mark-adversarial-skipped` en un camino corto da el salteo que firma el dueño, no «no hay corrida»
- *   T3  `freeze-adversarial --adhoc` da los args del pase de un camino corto: el laboratorio, la base y la huella
+ *   T3  `freeze-adversarial --adhoc` da los args del pase de un camino corto: el laboratorio, la base, la huella y la
+ *       carpeta de las constancias (`runDir`)
  *   T4  la huella que viene en los args sale en el resultado: con la herramienta Workflow también se puede juntar
  *   T6  (T-867) una huella escrita a mano en el pase y en la repetición no alcanza: vale la que anotó el arnés al lanzar
  *   T7  (T-867) `juntar` por la línea de comandos toma la huella anotada en el carril y la pone en el resultado
@@ -161,6 +162,8 @@ test('T3 Congelar_CaminoCorto_DaElLaboratorioYLaHuella (T-753) — sin ejecució
   assert.ok(fs.existsSync(o.laboratorio) && /hunter-lab\.js$/.test(o.laboratorio), r.stdout);
   assert.match(o.huella_del_carril, /^[0-9a-f]{16,}$/);
   assert.deepEqual(o.repos.map((x) => x.repo), [dir]);
+  // la carpeta de las constancias del pase va declarada: la que acepta la lista del carril, no la temporal de la sesión (T-1092)
+  assert.equal(o.runDir, path.join(dir, '.advisors', 'pipeline-runs', 'adversarial-sin-corrida').replace(/\\/g, '/'));
   assert.equal(o.sellos, undefined, 'el camino corto no congela: no inventa sellos');
   // la hora del pase queda en el carril: la prueba de un pase anterior sobre otro código no cuenta
   const deLaHora = () => JSON.parse(fs.readFileSync(path.join(state, 'adhoc', `${sid}.json`), 'utf8')).paseLanzado;

@@ -20,6 +20,9 @@
  *   T51 la entrada que sale con cambios frena al guardar
  *   T52 el carril viejo sin lista sigue con el tope hasta su próximo set; con el portón apagado
  *   T57 abrir trae la base de cada repo de la lista; sin red abre con «sin traer»; agrandar no la cambia
+ *   T65 el laboratorio de un cazador del pase pasa la lista; una carpeta con su nombre y sin su marca, no
+ *   T66 un repo de verdad con la marca escrita no pasa por laboratorio: fuera de la raíz de laboratorios, una copia
+ *       enlazada (worktree) o un repo/ que es un enlace
  *
  * stable-data: crea repos de git en carpetas temporales con commits propios; nunca toca el repo real.
  * Correr: node --test skills/tycon-pipeline/scripts/tests/adhoc-list.test.js
@@ -1340,4 +1343,92 @@ test('T-1026 Delegado_DeFabrica_SoloRiesgoBajo — el guion del carril', () => {
   const bajo = marker(tmp('home-'), 'sf2', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.test.js', 'docs/a.md'] })], { cwd: dir, delegadaPor: 'coord', deFabrica: true });
   assert.doesNotMatch(bajo.stderr, /riesgo bajo/);
   assert.match(bajo.stderr, /sin aviso a la persona/);
+});
+
+// T65 🔴 Falla con: el cazador de un camino corto que no puede escribir su sonda en el `repo/` de su laboratorio (un git
+// propio, que la lista tomaba por un repo que no nombra): su lente queda sin medir y el pase sale «no medido» (T-1092)
+test('T65 Lista_LaboratorioDelCazador_Pasa — el de hunter-lab pasa; uno con el nombre y sin la marca, no', () => {
+  const raiz = tmp('t65-');
+  const dir = repo(raiz, 'producto');
+  escribir(dir, 'src/a.js');
+  git(dir, 'add', '.');
+  commitear(dir, 'a');
+  const h = tmp('home-');
+  const lista1 = [path.join(dir, 'src/a.js')];
+  const per = conCarril(h, 'per', { allowedFiles: lista1 });
+  const del = conCarril(h, 'del', { allowedFiles: lista1, via: 'delegacion' });
+  const hunterLab = require(path.join(SCRIPTS, 'hunter-lab.js'));
+  const n = hunterLab.nuevo({ repo: dir, rev: 'HEAD' });
+  assert.equal(n.error, undefined, n.error);
+  const falso = fs.realpathSync(fs.mkdtempSync(path.join(hunterLab.raizDeLaboratorios(), 'tycon-lab.')));
+  execFileSync('git', ['init', '-q', '-b', 'main', path.join(falso, 'repo')]);
+  try {
+    const sonda = path.join(fs.realpathSync(n.repo), 'src', 'sonda.js');
+    for (const [state, sid] of [[per, 'per'], [del, 'del']]) {
+      assert.notEqual(ev(state, sid, sonda, dir).verdict.kind, 'adhoc-out-of-list', `${sid}: la sonda en el laboratorio`);
+      assert.equal(porConsola(state, sid, dir, `echo x > ${sonda}`), null, `${sid}: por la consola también`);
+      // un archivo nuevo con el nombre de un laboratorio, adentro de uno: manda el de afuera
+      assert.notEqual(ev(state, sid, path.join(fs.realpathSync(n.repo), 'tycon-lab.cfg'), dir).verdict.kind, 'adhoc-out-of-list', `${sid}: tycon-lab.cfg adentro`);
+      assert.equal(ev(state, sid, path.join(falso, 'repo', 'a.js'), dir).verdict.kind, 'adhoc-out-of-list', `${sid}: el laboratorio falso frena`);
+      // la carpeta de las constancias del pase en el camino corto: evidencia, pasa sin nombrarla
+      const constancia = path.join(dir, '.advisors', 'pipeline-runs', 'adversarial-sin-corrida', 'step-05b-probes', 'caza-x', 'COMO-SE-CORRIO.txt');
+      assert.notEqual(ev(state, sid, constancia, dir).verdict.kind, 'adhoc-out-of-list', `${sid}: la constancia del cazador`);
+    }
+    assert.equal(lista().esLaboratorioDeCazador(path.join(falso, 'repo', 'a.js')), false);
+  } finally {
+    hunterLab.borrar(n.lab);
+    fs.rmSync(falso, { recursive: true, force: true });
+  }
+});
+
+// T66 🔴 Falla con: un repo de verdad (sin remotos) al que alguien le escribe la marca de un laboratorio, y que pasa la
+// lista del carril como si fuera uno: la excepción del laboratorio no abre escritura donde no se debe (T-1092)
+test('T66 Lista_MarcaEscritaEnUnRepoDeVerdad_Frena — fuera de la raíz, copia enlazada o repo/ enlazado', () => {
+  const raiz = tmp('t66-');
+  const dir = repo(raiz, 'producto');
+  escribir(dir, 'src/a.js');
+  git(dir, 'add', '.');
+  commitear(dir, 'a');
+  const h = tmp('home-');
+  const lista1 = [path.join(dir, 'src/a.js')];
+  const del = conCarril(h, 'del', { allowedFiles: lista1, via: 'delegacion' });
+  const hunterLab = require(path.join(SCRIPTS, 'hunter-lab.js'));
+  const marcar = (lab) => fs.writeFileSync(path.join(lab, hunterLab.MARCA), JSON.stringify({ lab: path.basename(lab), at: new Date().toISOString() }));
+  // (1) un repo sin remotos con la marca, en una carpeta con el nombre pero fuera de la raíz de laboratorios
+  const fueraDeLaRaiz = path.join(raiz, 'tycon-lab.falso1');
+  execFileSync('git', ['init', '-q', '-b', 'main', path.join(fueraDeLaRaiz, 'repo')]);
+  marcar(fueraDeLaRaiz);
+  // (2) una copia enlazada (worktree) del producto puesta en la raíz de laboratorios, con la marca
+  const conCopia = fs.realpathSync(fs.mkdtempSync(path.join(hunterLab.raizDeLaboratorios(), 'tycon-lab.')));
+  git(dir, 'worktree', 'add', '-q', path.join(conCopia, 'repo'));
+  marcar(conCopia);
+  // (3) un laboratorio cuyo repo/ es un enlace al producto, con la marca
+  const conEnlace = fs.realpathSync(fs.mkdtempSync(path.join(hunterLab.raizDeLaboratorios(), 'tycon-lab.')));
+  fs.symlinkSync(dir, path.join(conEnlace, 'repo'));
+  marcar(conEnlace);
+  const deVerdad = hunterLab.nuevo({ repo: dir, rev: 'HEAD' });
+  assert.equal(deVerdad.error, undefined, deVerdad.error);
+  try {
+    for (const lab of [fueraDeLaRaiz, conCopia, conEnlace]) {
+      const destino = path.join(lab, 'repo', 'src', 'b.js');
+      assert.equal(lista().esLaboratorioDeCazador(destino), false, `${lab}: no es un laboratorio`);
+      assert.equal(ev(del, 'del', destino, dir).verdict.kind, 'adhoc-out-of-list', `${lab}: frena`);
+    }
+    // (4) adentro del .git de un laboratorio de verdad: el commondir que lo injerta sobre el producto, por la herramienta
+    // y por la consola
+    const commondir = path.join(fs.realpathSync(deVerdad.repo), '.git', 'commondir');
+    assert.equal(lista().esLaboratorioDeCazador(commondir), false, 'el .git del laboratorio');
+    assert.equal(ev(del, 'del', commondir, dir).verdict.kind, 'adhoc-out-of-list', 'commondir frena');
+    assert.notEqual(porConsola(del, 'del', dir, `echo ${path.join(dir, '.git')} > ${commondir}`), null, 'commondir por la consola frena');
+    // (5) una copia enlazada del producto puesta adentro de un laboratorio de verdad, al lado de su repo/
+    git(dir, 'worktree', 'add', '-q', path.join(deVerdad.lab, 'wt'));
+    const enLaCopia = path.join(fs.realpathSync(deVerdad.lab), 'wt', 'src', 'b.js');
+    assert.equal(lista().esLaboratorioDeCazador(enLaCopia), false, 'la copia adentro del laboratorio');
+    assert.equal(ev(del, 'del', enLaCopia, dir).verdict.kind, 'adhoc-out-of-list', 'la copia adentro frena');
+  } finally {
+    git(dir, 'worktree', 'remove', '--force', path.join(conCopia, 'repo'));
+    if (fs.existsSync(path.join(deVerdad.lab, 'wt'))) git(dir, 'worktree', 'remove', '--force', path.join(deVerdad.lab, 'wt'));
+    for (const d of [conCopia, conEnlace]) fs.rmSync(d, { recursive: true, force: true });
+    hunterLab.borrar(deVerdad.lab);
+  }
 });
