@@ -12,7 +12,7 @@
  */
 const path = require('path');
 const { palabras } = require('./bash-gate-words.js');
-const { palabrasEnteras, pelarEnv } = require('./bash-gate-expansions.js');
+const { ENVOLTORIOS_CON_VALOR, palabrasEnteras, pelarEnv } = require('./bash-gate-expansions.js');
 const { tramos } = require('./bash-gate-targets.js');
 const { comandosAnidados } = require('./bash-gate-commands.js');
 
@@ -20,7 +20,7 @@ const { comandosAnidados } = require('./bash-gate-commands.js');
 // (`(BASH_ENV=g.sh bash ok.sh)`), o guardada en el valor de otra para pasarla después (`N='BASH_FUNC_x%%=…'; env "$N"`)
 const ASIGNA_UNO = /^[({]*(?:BASH_FUNC_[^=]*|BASH_ENV\+?)=/;
 const asignaUno = (w) => ASIGNA_UNO.test(w) || (w.includes('=') && ASIGNA_UNO.test(w.slice(w.indexOf('=') + 1)));
-const OPCION_DE_ENV_CON_VALOR = /^-[iv0]*[uCPaS]$|^--(?:unset|chdir|argv0|split-string)$/;
+const OPCION_DE_ENV_CON_VALOR = /^-[iv0]*[uCPaS]$|^--[ucas][\w-]*$/;
 
 /** El nombre que asigna una palabra (lo de antes del primer `=`), o null si no tiene `=`. */
 const nombreAsignado = (w) => (w.includes('=') ? w.slice(0, w.indexOf('=')) : null);
@@ -56,8 +56,25 @@ function cambiaElShell(cmd) {
 
 // un shell, o un programa nombrado por su ruta relativa (`./g.sh`, `sub/g.sh`, `g.sh`): lo que se busca en la carpeta
 const SHELL_O_GUION = /^(?:\S*\/)?(?:sh|bash|zsh|dash|ksh)$|^(?![\\/~])\S*(?:\/|\.sh$)/;
-// lo que puede ir entre el `env` y el programa sin ser el programa
-const DELANTE_DEL_PROGRAMA = /^(?:[^=\s]+=.*|-.*|nice|nohup|time|command|exec|timeout|env)$/;
+// los envoltorios sin opciones con valor que pueden ir entre el `env` y el programa
+const ENVOLTORIOS_SIMPLES = /^(?:nohup|command|exec|time|builtin|env)$/;
+
+/** El programa de las palabras `ws`: sin las asignaciones ni los envoltorios, con sus opciones y sus valores. */
+function programaDe(ws) {
+  let i = 0;
+  while (i < ws.length) {
+    const w = ws[i];
+    if (/^[^=\s-][^=\s]*=/.test(w)) { i++; continue; }
+    const b = path.basename(w);
+    const valor = Object.prototype.hasOwnProperty.call(ENVOLTORIOS_CON_VALOR, b) ? ENVOLTORIOS_CON_VALOR[b] : null;
+    if (!valor && !ENVOLTORIOS_SIMPLES.test(b)) return w;
+    i++;
+    while (i < ws.length && ws[i].startsWith('-')) i += valor && valor.test(ws[i]) ? 2 : 1;
+    // `timeout` lleva además la duración
+    if (b === 'timeout') i++;
+  }
+  return undefined;
+}
 
 /**
  * Si un `env -C`/`--chdir` con una carpeta que no se lee tal cual (una variable, `$(…)`, un comodín) corre un shell o un
@@ -74,16 +91,17 @@ function envSinCarpeta(cmd) {
     let armada = false;
     for (let k = 0; k < 8 && r.carpetas.length; k++) {
       if (r.carpetas.some((c) => !RUTA_LISA.test(c))) dudosa = true;
-      // una carpeta con `$(…)` o comillas invertidas se parte en palabras (`$(echo sub)`): no se sabe cuál es el programa
-      if (r.carpetas.some((c) => /\$\(|`/.test(c))) armada = true;
+      // una carpeta con `$(…)` o comillas invertidas sin cerrar se partió en palabras (`$(echo sub)`): el programa va
+      // después de la palabra que la cierra
+      if (r.carpetas.some((c) => /\$\([^)]*$/.test(c) || c.split('`').length % 2 === 0)) armada = true;
       const siguiente = pelarEnv(r.resto);
       if (!siguiente.carpetas.length) break;
       r = siguiente;
     }
     if (!dudosa) return false;
-    const ws = palabrasEnteras(r.resto);
-    if (armada) return ws.some((w) => SHELL_O_GUION.test(w));
-    const programa = ws.find((w) => !DELANTE_DEL_PROGRAMA.test(w));
+    let resto = r.resto;
+    if (armada) { const cierre = /[)`](?=\s|$)/.exec(resto); resto = cierre ? resto.slice(cierre.index + 1) : ''; }
+    const programa = programaDe(palabrasEnteras(resto));
     return programa !== undefined && SHELL_O_GUION.test(programa);
   });
 }

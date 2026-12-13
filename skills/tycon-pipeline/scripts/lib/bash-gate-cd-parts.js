@@ -39,9 +39,9 @@ function partesDelCd(cmd) {
 // una palabra del shell, con sus comillas: `"my dir"` es una sola
 const PALABRA = String.raw`(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s;&|()<>'"\\])+`;
 // un cambio de carpeta: `cd`, `pushd`, `popd`, `chdir` (con su carpeta o sin ella), la carpeta de `env -C` (también
-// pegada, `-Csub`, o detrás de otras letras, `-iC sub`), `sudo -D` o `--chdir`, y el `-execdir` de `find`, que corre en
+// pegada, `-Csub`, o detrás de otras letras, `-iC sub`), `sudo -D` o `--chdir` (también abreviada: `--chd`), y el `-execdir` de `find`, que corre en
 // la carpeta de cada cosa que encuentra
-const CAMBIO_DE_CARPETA = new RegExp(String.raw`(?:^|[\s;&|({])(?:(cd|pushd|popd|chdir)(?=[\s;&|)}]|$)(?:[ \t]+(${PALABRA}))?|(env|sudo)\b[^;&|\n]*?[ \t](?:-[iv0]*C|-D|--chdir)(?:=|[ \t]*)(${PALABRA})|find\b((?:[ \t]+(?!-)${PALABRA})*)[^;&|\n]*?[ \t]-execdir\b)`, 'g');
+const CAMBIO_DE_CARPETA = new RegExp(String.raw`(?:^|[\s;&|({])(?:(cd|pushd|popd|chdir)(?=[\s;&|)}]|$)(?:[ \t]+(${PALABRA}))?|(env|sudo)\b[^;&|\n]*?[ \t](?:-[iv0]*C|-D|--c[\w-]*)(?:=|[ \t]*)(${PALABRA})|find\b((?:[ \t]+(?!-)${PALABRA})*)[^;&|\n]*?[ \t]-execdir\b)`, 'g');
 
 /**
  * Las carpetas de los `env` que empiezan en `t`, en orden: todas las `-C`/`--chdir` de cada uno (`env -C a -C b`) y las de
@@ -168,15 +168,16 @@ function escritoTrasUnCd(cmd, textos, desde, enZona) {
 }
 
 /**
- * Las carpetas donde se busca un guion de shell que `textos` corre (el comando y lo que corre adentro): `bases` y, si el
- * comando cambia de carpeta de un modo que no se sigue (`env -C sub bash o.sh`, `cd x && cd ../sub && bash o.sh`), las
- * posibles desde cada una (`carpetasPosibles`), hasta el tope. Leer de más sólo puede frenar de más (T-1096).
+ * Las carpetas donde se busca un guion de shell que `textos` corre (el comando y lo que corre adentro): `bases` y las
+ * posibles desde cada una (`carpetasPosibles`), hasta el tope: también la de un solo `cd`, que es la que el guion de un
+ * `env -C sub` lleva delante para los guiones que él corre (`sub/a.sh` que corre `bash b.sh`), y las de cambios que no se
+ * siguen (`env -C sub bash o.sh`, `cd x && cd ../sub && bash o.sh`). Leer de más sólo puede frenar de más (T-1096).
  */
 function basesDelGuion(textos, bases) {
   const out = new Set(bases);
   for (const b of bases) {
     const p = carpetasPosibles(textos, b);
-    if (p.dudoso) for (const c of p.carpetas) if (out.size < TOPE_DE_CARPETAS) out.add(c);
+    for (const c of p.carpetas) if (out.size < TOPE_DE_CARPETAS) out.add(c);
   }
   return [...out];
 }

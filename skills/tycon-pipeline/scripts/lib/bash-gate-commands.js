@@ -1054,7 +1054,7 @@ function guionesDeShellEscritos(cmd, bases) {
 }
 
 // lo que puede ir delante del shell sin cambiar el guion que corre, con las opciones que llevan valor
-const ENVOLTORIOS_DEL_GUION = { env: /^-[iv0]*[uCSPa]$|^--(?:unset|chdir|split-string|argv0)$/, time: /^-[fo]$/, nice: /^-n$|^--adjustment$/,
+const ENVOLTORIOS_DEL_GUION = { env: /^-[iv0]*[uCSPa]$|^--[ucsa][\w-]*$/, time: /^-[fo]$/, nice: /^-n$|^--adjustment$/,
   nohup: null, command: null, exec: /^-a$/, xargs: /^-[IinLPdEsaJRS]$|^--(?:replace|max-args|max-lines|max-procs|delimiter|eof|max-chars|arg-file)$/ };
 const SHEBANG_DE_SHELL = /^#!\s*\S*?(?:\/|\benv\s+(?:-\S+\s+)*)(?:sh|bash|zsh|dash|ksh)\b/;
 
