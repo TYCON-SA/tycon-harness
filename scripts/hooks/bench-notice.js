@@ -14,6 +14,8 @@
 'use strict';
 try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 // el arranque no espera este aviso: dice lo que dejó la mirada anterior y lanza la de ahora de fondo (scripts/lib/deferred-notice.js)
+// en una sesión, lo verde no se dice y lo que no se sabe de cuándo es va a la coordinadora; un rojo largo sale en una línea (scripts/lib/startup-audience.js, T-1028)
+if (require.main === module) try { require('../lib/startup-audience.js').install({ name: 'bench-notice', script: __filename, classify: (h) => (/: no sé si (la cuenta )?(corrió|corrieron)/.test(h) ? 'machine' : 'all') }); } catch { /* sin la pieza, el aviso sale entero */ }
 if (require.main === module) try { if (require('../lib/deferred-notice.js').deferred({ name: 'bench-notice', script: __filename, repeat: true })) return; } catch { /* sin la pieza, en línea */ }
 const fs = require('fs');
 const path = require('path');

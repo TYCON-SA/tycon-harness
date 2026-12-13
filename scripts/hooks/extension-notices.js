@@ -11,8 +11,9 @@
 //     las dos herramientas. Sale aunque el comando haya fallado: una salida vacía puede ser un comando que falló. Claude
 //     Code avisa el comando que falló con otro evento (PostToolUseFailure), que se atiende igual y se contesta con su
 //     nombre; Codex manda PostToolUse en los dos casos.
-// Cada aviso sale una vez por sesión, y otra vez después de compactar o limpiar la conversación (el arranque de ese
-// momento borra lo dicho en la sesión). Lo dicho se anota agregando un renglón al archivo de la sesión, nunca
+// Cada aviso sale una vez por sesión. Los del arranque salen otra vez después de compactar o limpiar la conversación (el
+// arranque de ese momento los vuelve a decir); los de después de un comando no: las reglas de la plataforma (unos 4.500
+// caracteres) salían de nuevo después de cada compactación, y el dueño pidió una vez por sesión (T-1028). Lo dicho se anota agregando un renglón al archivo de la sesión, nunca
 // reescribiéndolo: dos comandos que terminan a la vez no se pisan la marca. Sin `session_id`, el aviso de después del
 // comando sale y no se recuerda. Un evento que no se lee no anota nada: el momento se busca en su texto, y uno de después
 // del comando dice el problema por ese canal, sin los avisos del arranque. Un `notices.json` roto, o no poder saber qué
@@ -102,22 +103,25 @@ function main() {
 
   const stateFile = path.join(stateDirOf(os.homedir()), 'extension-notices', `${sid}.json`);
   let shown = [];
-  // después de compactar o de limpiar la conversación (mismo session_id, `source` compact o clear) lo dicho antes ya no
-  // está en el contexto: se vuelve a decir, como se recargaba el CLAUDE.md (también lo de después de un comando)
+  // después de compactar o de limpiar la conversación (mismo session_id, `source` compact o clear) los avisos del
+  // arranque ya no están en el contexto: se vuelven a decir, como se recargaba el CLAUDE.md. Los de después de un comando
+  // quedan dichos: una vez por sesión (T-1028)
   const contextoNuevo = !comando && (input.source === 'compact' || input.source === 'clear');
   // sin sesión no hay a quién recordarle nada: después de un comando, sale cada vez. Un evento que no se lee no es de
   // ninguna sesión: no lee ni anota lo dicho
   const recuerda = !ilegible && !(comando && !conSesion);
-  if (!contextoNuevo && recuerda) shown = leerDichos(stateFile);
+  if (recuerda) shown = leerDichos(stateFile);
   // lo nuevo se agrega en un renglón (un comando que termina a la vez agrega el suyo); tras compactar o limpiar, el
-  // archivo se reemplaza entero con uno temporal y un cambio de nombre
-  const guardar = (nuevos) => {
+  // archivo se reemplaza entero con uno temporal y un cambio de nombre: queda lo dicho después de un comando, sin los
+  // avisos del arranque de antes
+  const guardar = (nuevos, delArranque = []) => {
     if (!recuerda) return;
     try {
       fs.mkdirSync(path.dirname(stateFile), { recursive: true });
       if (!contextoNuevo) { fs.appendFileSync(stateFile, `\n${JSON.stringify(nuevos)}`); return; }
+      const quedan = shown.filter((k) => !delArranque.includes(k));
       const tmp = `${stateFile}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(nuevos));
+      fs.writeFileSync(tmp, JSON.stringify([...new Set([...quedan, ...nuevos])]));
       fs.renameSync(tmp, stateFile);
     } catch (_) { /* sin estado, el aviso puede repetirse en la sesión: mejor que no decirlo */ }
   };
@@ -141,10 +145,12 @@ function main() {
 
   const { notices, errors } = lib.applicable({ cwd, when: 'session-start' });
   if (problem) errors.unshift(problem);
-  const { out, nuevos } = porDecir(notices, shown, errors);
+  // tras compactar o limpiar, los del arranque se dicen aunque ya se hayan dicho
+  const delArranque = notices.map((n) => `${n.extension}/${n.id}`);
+  const { out, nuevos } = porDecir(notices, contextoNuevo ? shown.filter((k) => !delArranque.includes(k)) : shown, errors);
   for (const e of errors) out.push(`⚠️ avisos de extensiones: ${e}`);
   if (out.length) process.stdout.write(out.join('\n\n') + '\n');
-  if (nuevos.length || contextoNuevo) guardar(nuevos);
+  if (nuevos.length || contextoNuevo) guardar(nuevos, delArranque);
 }
 
 try { main(); } catch (e) {

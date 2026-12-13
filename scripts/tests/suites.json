@@ -4173,6 +4173,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1028: a quién y cuántas veces se dice un aviso de arranque: lo verde y lo que es sólo información no se dicen, lo de la máquina va a la coordinadora una vez por día, lo de los productos a sus repos, lo largo en una línea con el comando del detalle; fuera de una sesión sale entero.",
+      "raiz": "arnes",
+      "ruta": "tests/startup-audience.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "todo proceso que lanza el arnés en la máquina de quien desarrolla pide la ventana oculta: en Windows, sin consola, cada uno abría una ventana. Frena el lanzamiento nuevo sin la opción; las carpetas que corren sin escritorio quedan afuera, con su motivo.",
       "raiz": "arnes",
       "ruta": "tests/hidden-window.test.js",

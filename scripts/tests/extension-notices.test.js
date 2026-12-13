@@ -369,6 +369,24 @@ test('Gancho_ComandosALaVez_NoPierdenLoYaDicho @story-8.85', async () => {
   }
 });
 
+test('Gancho_TrasCompactar_LoDeDespuesDelComandoNoVuelve @T-1028', async () => {
+  // las reglas de la plataforma (unos 4.500 caracteres) salían otra vez después de cada compactación: una vez por sesión.
+  // El aviso del arranque sí vuelve a salir después de compactar
+  const l = hookLab({ notices: { notices: [aviso(), { id: 'tras-el-comando', text: 'notices/tras.md', when: 'after-command', commands: ['acme deploy'] }] } });
+  fs.writeFileSync(path.join(l.packs, 'producto', 'notices', 'tras.md'), 'REGLA-DEL-COMANDO\n');
+  const arranque = (source) => spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({ session_id: 'compacta', cwd: l.repo, hook_event_name: 'SessionStart', source }), encoding: 'utf8',
+    env: { PATH: process.env.PATH, HOME: l.home, TYCON_HOME: path.join(l.home, '.tycon'), TYCON_PACKS_DIR: l.packs, TYCON_PACKS_DEFAULT: 'all', TYCON_INTEGRATIONS_DIR: path.join(l.base, 'sin-integraciones') },
+  }).stdout;
+  assert.ok(arranque('startup').includes('REGLA-DE-LA-URL'), 'al arrancar, el del arranque');
+  const primera = await despuesDelComandoDeFondo(l, { session: 'compacta', command: 'acme deploy' });
+  assert.ok(primera.out.includes('REGLA-DEL-COMANDO'), `la primera vez, el de después del comando: ${primera.out}`);
+  assert.ok(arranque('compact').includes('REGLA-DE-LA-URL'), 'después de compactar, el del arranque otra vez');
+  const otra = await despuesDelComandoDeFondo(l, { session: 'compacta', command: 'acme deploy' });
+  assert.ok(!otra.out.includes('REGLA-DEL-COMANDO'), `después de compactar, el de después del comando no vuelve: ${otra.out}`);
+  assert.ok(!arranque('resume').includes('REGLA-DE-LA-URL'), 'al retomar, ya dicho');
+});
+
 test('Gancho_EventoDeComandoIlegible_NoDiceLosDeArranque @story-8.85', async () => {
   // un evento de después del comando que llega cortado no es un arranque: no dice los avisos de arranque como texto
   // suelto ni los anota como dichos; dice el problema por el canal del comando
