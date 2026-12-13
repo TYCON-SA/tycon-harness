@@ -538,21 +538,29 @@ function esPruebaDe(lista, abs, raiz) {
 }
 const escapar = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// la carpeta de un laboratorio de cazador dentro de una ruta (hunter-lab.js: `<temporal>/tycon-lab.XXXXXX/`)
-const CARPETA_DE_LABORATORIO = /^(.*[\\/]tycon-lab\.[A-Za-z0-9_-]+)(?:[\\/]|$)/;
+// la carpeta de un laboratorio de cazador dentro de una ruta (hunter-lab.js: `<temporal>/tycon-lab.XXXXXX/`): el primer
+// tramo con ese nombre, que es el hijo de la raíz de laboratorios; un archivo `tycon-lab.cfg` adentro no la cambia
+const CARPETA_DE_LABORATORIO = /^(.*?[\\/]tycon-lab\.[A-Za-z0-9_-]+)(?:[\\/]|$)/;
 
 /**
  * ¿`abs` cae dentro de un laboratorio de cazador del pase? Sólo uno que armó `hunter-lab.js new`: en la carpeta temporal,
  * con su marca, `repo/` raíz de su propio git y sin remotos (`laboratorio()`, el mismo chequeo con el que la herramienta
  * opera). Su `repo/` es un git propio, así que sin esto la lista lo toma por un repo que no nombra y el cazador no puede
  * armar su sonda: la lente queda sin medir. Una carpeta con el nombre pero sin el resto no pasa.
+ * Nunca pasa lo de adentro de un `.git` del laboratorio: un `commondir` o un enlace ahí lo injerta sobre un repo real, y
+ * `hunter-lab.js commit` movería la rama de ése. Tampoco un repo puesto adentro del laboratorio que no es su `repo/` (una
+ * copia enlazada del producto, otro clon): sólo el `repo/` del laboratorio y lo que no es de ningún repo (su casa).
  */
 function esLaboratorioDeCazador(abs) {
-  const m = CARPETA_DE_LABORATORIO.exec(String(abs || ''));
-  if (!m || !esTemporal(abs)) return false;
+  const ruta = String(abs || '');
+  const m = CARPETA_DE_LABORATORIO.exec(ruta);
+  if (!m || !esTemporal(ruta)) return false;
+  if (norm(path.relative(m[1], ruta)).split('/').some((t) => t.toLowerCase() === '.git')) return false;
   let lab;
   try { lab = require('../hunter-lab.js').laboratorio(m[1]); } catch (_) { return false; }
-  return Boolean(lab && lab.dir && !lab.error);
+  if (!lab || !lab.dir || lab.error) return false;
+  const raiz = raizDe(ruta);
+  return !raiz || unidadEnMayuscula(raiz) === unidadEnMayuscula(sinEnlaces(lab.repo));
 }
 
 /** ¿`abs` cae en la carpeta temporal de la máquina? Sólo cuenta fuera de un repo. */

@@ -121,8 +121,9 @@ function argsDelPaseDelCarril(marker) {
 
 /**
  * Dónde guarda el pase de un camino corto sus constancias (el resultado, y lo que corrió cada cazador y cada verificador):
- * `<primer repo>/.advisors/pipeline-runs/adversarial-sin-corrida`, la misma que usa el guion del pase sin `runDir`. Va
- * declarada en los args: sin ella cada sesión elegía una, y la carpeta temporal de la sesión vive en la de Claude Code,
+ * `<primer repo del carril>/.advisors/pipeline-runs/adversarial-sin-corrida`, el nombre que usa el guion del pase sin
+ * `runDir` (que toma el primer repo de los que llevan archivos: con varios, puede ser otro). Va declarada en los args, y el
+ * guion usa la que recibe: sin ella cada sesión elegía una, y la carpeta temporal de la sesión vive en la de Claude Code,
  * que pide un permiso que un cazador de fondo no tiene, y el carril delegado la cuenta como carpeta personal. Ésta la
  * acepta la lista del carril (es evidencia) y queda fuera de git (PIPE-C2).
  */
