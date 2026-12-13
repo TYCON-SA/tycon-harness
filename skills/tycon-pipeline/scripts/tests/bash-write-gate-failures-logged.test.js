@@ -73,12 +73,9 @@ test('T1 BashWriteGateFailures_AreLoggedNotSwallowed', () => {
     assert.strictEqual(r.decision, null, 'la decisión es la misma: pasa');
     fs.rmSync(path.join(home, '.claude'), { recursive: true, force: true });
 
-    // las bibliotecas que el freno carga con respaldo: la de rutas y la que lee los heredocs
+    // la biblioteca que el freno carga con respaldo: la de rutas (sin el lector común de comandos frena todo: T3)
     r = correr({ home, cwd: repo, command: 'echo x > out.txt', romper: ['path-shape.js'] });
     assert.match(r.log, /roto: path-shape\.js/, 'sin la de rutas, queda dicho');
-    fs.rmSync(path.join(home, '.claude'), { recursive: true, force: true });
-    r = correr({ home, cwd: repo, command: 'cat > out.txt <<EOF\nhola\nEOF', romper: ['shell-parse.js'] });
-    assert.match(r.log, /roto: shell-parse\.js/, 'sin la que lee los heredocs, queda dicho');
     fs.rmSync(path.join(home, '.claude'), { recursive: true, force: true });
 
     // un programa que no se puede leer para saber si es un guion
@@ -209,7 +206,8 @@ test('T2 Falla_SinPrever_FrenaSoloLoQueEscribeUnaHistoria', () => {
 test('T3 Falla_ModuloDelArranque_FrenaTodoYDiceCual', () => {
   const c = corral();
   try {
-    for (const m of ['lib/story-gate.js', 'session-id.js']) {
+    // (el lector común de comandos dice qué escribe cada uno: sin él, el freno no sabe qué escribe)
+    for (const m of ['lib/story-gate.js', 'session-id.js', 'shell-parse.js']) {
       const r = enProceso(c, pedido(c.repo, `ls -la`), { romper: m });
       assert.strictEqual(r.salida, 2, `sin ${m}, ls -la: ${r.stderr}`);
       assert.match(r.stderr, /NO PUDO CARGARSE/, `sin ${m}: lo dice`);
@@ -235,7 +233,7 @@ test('T3b Falla_ModuloQueNoCarga_FrenaTodo', () => {
     fs.mkdirSync(path.join(c.repo, 'src'), { recursive: true });
     const todos = [...LOS_QUE_FRENAN, ...LOS_QUE_PASAN, 'echo x > src/Foo.cs', "cat > src/Foo.cs <<'EOF'\nclass X{}\nEOF"];
     const problemas = [];
-    for (const m of ['lib/story-gate.js', 'session-id.js', 'tycon-home.js']) {
+    for (const m of ['lib/story-gate.js', 'session-id.js', 'tycon-home.js', 'shell-parse.js']) {
       for (const cmd of todos) {
         const r = enProceso(c, pedido(c.repo, cmd), { romper: m });
         const que = `sin ${m}, «${cmd.split('\n')[0]}»`;

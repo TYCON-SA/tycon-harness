@@ -26,6 +26,9 @@ const { BORRA_O_MUEVE, LECTORES_DE_FIND, PREFIJO, variantesConSeparador, PS_CON_
 const { PALABRA_CON_ANSI, palabrasConAnsi, cuerpoDePowerShell, variantesDeVariables, entradasAlternativas, CAT_O_TEE_REDEFINIDO, DETRAS_DE_LA_MARCA, EXPANSION_DE_VARIABLE, GRUPO_O_CONTROL, HEREDOC_ENTERO, LEE_EL_CUERPO_COMO_TEXTO, PALABRA_ANTES_DE_XARGS, REDIRECCION_A_DESCRIPTOR, SHELLS_CON_DASH_C, XARGS_CON_VALOR, ansiC, argumentosDeCopia, citarParaElShell, comodinDelShell, comodinSimple, cuerpoConValores, expandirComodin, formatoDePrintf, guionDelShell, moverCds, nombreDeComando, ordenesDeFind, ordenesDeParallel, ordenesDeXargs, marcaDeXargs, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, renglonesDelShell, resolveTarget, sedConEfectos, guionConVariablesComoNumeros, shellLeeEntrada, sinCierre, sinComentarioAlFinal, sinPalabrasDelShell, conCarpetaDelComando, LECTORES_DE_XARGS, alcanzadasPorFind } = require('./bash-gate-expansions.js');
 const { adentroDeUnaCuenta, ANTES_DEL_CD_COMPLEJO, delimitadoresQueAbre, destinosArmados, extractWriteTargets, heredocs, heredocsCerrados, origenesMovidos, palabrasProfundas, tramos } = require('./bash-gate-targets.js');
 const { findsEnSustituciones, shellNoEjecuta, tramosConSustituciones } = require('./bash-gate-blocks.js');
+const { posicionesFueraDeComillas } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'shell-parse.js'));
+// los `cd` que corren: fuera de comillas y de comentarios (el de `sed 's/cd a/b/'` es texto y no cambia de carpeta)
+const cdsQueCorren = (s, re) => { const f = posicionesFueraDeComillas(s); return [...s.matchAll(re)].filter((m) => f(m.index) && !f.esComentario(m.index)); };
 // los valores de cada variable viven con los de los bucles: este módulo queda debajo del tope de tamaño
 const { asignacionesDe, primeraYUltima } = require('./bash-gate-loop-values.js');
 
@@ -54,7 +57,7 @@ function carpetasDelComando(cmd, baseCwd) {
   const d = leadingCd(raw);
   if (d) out.push(resolveTarget(d, baseCwd));
   let previa = baseCwd;
-  for (const m of r.s.matchAll(/\bcd[ \t]+(?:'([^']*)'|"([^"]*)"|([^\s;&|()<>'"`]+))/g)) {
+  for (const m of cdsQueCorren(r.s, /\bcd[ \t]+(?:'([^']*)'|"([^"]*)"|([^\s;&|()<>'"`]+))/g)) {
     const tok = m[1] ?? m[2] ?? m[3];
     if (!tok || tok.startsWith('-')) continue;
     const ex = expandirRuta(raw.slice(0, m.index + m[0].length), tok);
@@ -94,7 +97,7 @@ function resolverCd(cmd, baseCwd) {
   };
   try {
     s = raw.replace(/((?<!<)<<(?!<)(?<=(?:^|\n)(?:[^"'\n]|"[^"\n]*"|'[^'\n]*')*<<)(?<!\$\(\([^\n]*<<)-?[ \t]*(['"]?)([^\s'"<>;&|()$`\\-][^\s'"<>;&|()$`\\]*)\2(?=[\s;&|()<>]|$)[^\n]*\n)((?:[\s\S]*?\n)??)([ \t]*\3[ \t]*(?=\n|$))/g, (m, cab, _q, _d, cuerpo, cierre) => cab + cuerpo.replace(/[^\n]/g, ' ') + cierre);
-    cds = [...s.matchAll(/\bcd\b/g)];
+    cds = cdsQueCorren(s, /\bcd\b/g);
     if (!cds.length) return { dir: baseCwd, forma: 'sin-cd', s };
     const m = /(^|;|\n|&&)[ \t]*cd[ \t]+([^\s;&|()<>'"`\\]+)[ \t]*&&/.exec(s.slice(Math.max(0, cds[0].index - 3)));
     if (!m) return hoy();
