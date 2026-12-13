@@ -1798,8 +1798,9 @@ function nombreDeClienteEn(w) {
  *    las demás, como estaban (las llaves de un argumento, como el servidor, se juzgan aparte, como siempre). Las palabras
  *    ya vienen sin comillas, así que una llave que iba entre comillas también se abre: del lado del freno.
  *  - `dudosos`: la palabra con llaves que no se pudo abrir del todo (una variable adentro, demasiadas copias, el
- *    reloj), en cualquier posición (detrás de `flock`, `timeout -s KILL 5` o `sudo --user root` también corre), con los
- *    clientes que podría nombrar. Se mira su servidor como el de
+ *    reloj), con los clientes que podría nombrar: en posición de programa, los que su patrón alcanza; en otra posición
+ *    (detrás de `flock`, `timeout -s KILL 5` o `sudo --user root` también corre), sólo si una alternativa es el nombre
+ *    exacto de un cliente. Se mira su servidor como el de
  *    cualquiera de esos clientes: frena si nombra uno de producción o uno desconocido. Si no trae ningún servidor, no
  *    frena por eso: no nombra nada protegido. Una palabra que sólo da comodines (`{$A,}`) es como `$A`: no se adivina.
  * @returns {{ palabras: string[], dudosos: Map<number, string[]> }}
@@ -1811,7 +1812,9 @@ function llavesAbiertas(t) {
   if (!t.some((w) => LLAVE_SIN_ESCAPAR.test(String(w)))) return { palabras: t, dudosos };
   const sp = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
   const nombres = Object.keys(FORMAS_DE_SERVIDOR);
-  for (const w of t) {
+  // la posición del programa: la primera palabra, o la que queda detrás de los envoltorios (`stdbuf -o0`, `xargs`…)
+  const delPrograma = t.length - sinEnvoltorios(t).length;
+  for (const [k, w] of t.entries()) {
     // la palabra que tal cual ya nombra un cliente se lee como siempre (con la regla del cliente sin servidor)
     if (!LLAVE_SIN_ESCAPAR.test(String(w)) || CLIENTES[nombreDeClienteEn(w)]) { palabras.push(w); continue; }
     let e = null;
@@ -1825,6 +1828,19 @@ function llavesAbiertas(t) {
     }
     palabras.push(w);
     const posibles = new Set();
+    // Fuera de la posición del programa, sólo la palabra que no se pudo abrir (una variable, el presupuesto) y que
+    // abierta da el nombre exacto de un cliente (`flock /tmp/l {sqlcmd,$X} -S …`): un comodín con llaves de un argumento
+    // (`find . -name '*{sql,dump}*' -size +1M`, `rg -g '{sql,db}*' -S`) no es un cliente
+    if (k !== 0 && k !== delPrograma) {
+      if (!e || !(e.unknown || e.undecidable)) continue;
+      for (const p of e.patterns) {
+        if (!sp.patternIsLiteral(p)) continue;
+        const n = nombreDeClienteEn(sp.patternToLiteral(p));
+        if (FORMAS_DE_SERVIDOR[n]) posibles.add(n);
+      }
+      if (posibles.size) dudosos.set(palabras.length - 1, [...posibles]);
+      continue;
+    }
     for (const p of (e ? e.patterns : [String(w).replace(/[{},]/g, '*')])) {
       const base = String(p).split('/').pop();
       // el nombre del programa hecho sólo de comodines (`{$A,}`, `${R}/${T}`) es como `$A`: no se adivina

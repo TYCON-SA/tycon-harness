@@ -375,6 +375,9 @@ pasa  "T-1097x · un programa con el nombre en una variable no se adivina" "\"\$
 frena "T-1097y · lo dudoso detrás de flock" "flock /tmp/l {sqlcmd,\$X} -S $PROD -Q \"select 1\""
 frena "T-1097z · lo dudoso detrás de sudo --user" "sudo --user root {sqlcmd,\$X} -S $PROD"
 frena "T-1097aa · lo dudoso detrás de timeout -s KILL" "timeout -s KILL 5 {sqlcmd,\$X} -S $PROD"
+pasa  "T-1097ab · un comodín con llaves en un argumento de find no es un cliente" "find . -name '*{sql,dump}*' -size +1M"
+pasa  "T-1097ac · un comodín con llaves en un argumento de rg no es un cliente" "rg TODO -g '{sql,db}*' -S"
+pasa  "T-1097ad · una variable en las llaves de un argumento sin el nombre entero" "find . -name \"{sql,\$X}*\" -size +1M"
 
 # ── T6 · la puerta sólo en su forma canónica ──────────────────────────────────────────────────
 # Sin esto, una lista negra de envoltorios deja pasar los cinco que la esquivan.
