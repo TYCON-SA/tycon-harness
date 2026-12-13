@@ -183,6 +183,7 @@ const MEASURES = {
   'Preguntarle al dueño antes de correr la firma de otra sesión': 'nadie',
   'La constancia, con la carpeta quieta': 'nadie',
   'La constancia, con el guion de la copia instalada': 'nadie',
+  'Ante la duda, en la misma sesión; un subagente sólo con motivo': 'nadie',
 };
 const COMMAND = path.join(ROOT, 'commands', 'coordinate.md');
 const headings = (file) => fs.readFileSync(file, 'utf8').split('\n').filter((l) => /^## /.test(l));

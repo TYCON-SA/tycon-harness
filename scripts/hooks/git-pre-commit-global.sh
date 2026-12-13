@@ -273,7 +273,7 @@ fi
 
 # ── 2. Sync de engram ──────────────────────────────────────────────────────────────────────────
 # Sólo en repos que lo pidieron: con .engram/ Y .engram-project. Rechaza el commit sólo si la memoria que el commit puede
-# llevar trae una clave: exportarla y prepararla la llevaría al repo y a su historia.
+# llevar trae una clave o una nota personal: exportarla y prepararla la llevaría al repo y a su historial.
 cd "$REPO_ROOT" || exit 0
 # sin la carpeta en el disco y sin nada de ella preparado, no hay memoria que mirar (un preparado cuya carpeta se borró
 # después igual viaja: por eso no alcanza con mirar el disco)
@@ -281,7 +281,7 @@ if [ ! -d "$REPO_ROOT/.engram" ] && [ -z "$(git diff --cached --name-only -- .en
 
 # La revisión de claves corre en todo repo con .engram/, antes de cualquier salida de abajo: con el sync apagado o sin
 # engram, un `git add -A` igual prepara la memoria. Mira lo preparado (como está en el índice, que es lo que se guarda) y
-# lo pendiente en el disco. Con una clave, el commit no se crea y la memoria se saca de lo preparado. Sin el detector
+# lo pendiente en el disco. Con una clave o una nota personal, el commit no se crea y la memoria se saca de lo preparado. Sin el detector
 # (un arnés viejo) o sin poder mirar, la memoria se saca de lo preparado y el commit pasa: viaja cuando se pueda revisar.
 _SECRETOS="$_TCG_DIR/scripts/lib/engram-chunk-secrets.js"
 revisar_memoria() {
