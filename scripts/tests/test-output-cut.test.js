@@ -25,7 +25,6 @@ const LIB = path.join(ROOT, 'scripts', 'lib', 'test-output-cut.js');
 const HOOK = path.join(ROOT, 'scripts', 'hooks', 'test-scope-guard-pre.sh');
 const r = require(LIB);
 
-const frena = () => true;
 const ev = (command, extra = {}) => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: 's1', cwd: os.tmpdir(), tool_input: { command }, ...extra });
 
 // T1 SalidaCortada_SeReconoce
