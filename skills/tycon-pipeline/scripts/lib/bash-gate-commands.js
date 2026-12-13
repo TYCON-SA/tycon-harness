@@ -23,7 +23,7 @@ const path = require('path');
 const { expandirRuta } = require('./command-vars.js');
 const { logHookError } = require('./bash-gate-net.js');
 const { BORRA_O_MUEVE, LECTORES_DE_FIND, PREFIJO, variantesConSeparador, PS_CON_VALOR, SED_W_EN_COMANDO, SED_W_EN_GUION, TOPE_ANIDADOS, blancoPorRedireccion, expandirLlaves, guionDeSedSinEfectos, guionesInternos, leadingCd, palabras, posicionesDeComando, programaDePerlSoloSustituye, programasSinProcesos, sinComillasDeLosBordes, textosCitados } = require('./bash-gate-words.js');
-const { partidorComun, PALABRA_CON_ANSI, palabrasConAnsi, cortarEnNul, cuerpoDePowerShell, variantesDeVariables, entradasAlternativas, CAT_O_TEE_REDEFINIDO, DETRAS_DE_LA_MARCA, EXPANSION_DE_VARIABLE, GRUPO_O_CONTROL, HEREDOC_ENTERO, LEE_EL_CUERPO_COMO_TEXTO, PALABRA_ANTES_DE_XARGS, REDIRECCION_A_DESCRIPTOR, SHELLS_CON_DASH_C, XARGS_CON_VALOR, ansiC, argumentosDeCopia, citarParaElShell, comodinDelShell, comodinSimple, cuerpoConValores, expandirComodin, formatoDePrintf, guionDelShell, moverCds, nombreDeComando, ordenesDeFind, ordenesDeParallel, ordenesDeXargs, marcaDeXargs, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, renglonesDelShell, resolveTarget, sedConEfectos, guionConVariablesComoNumeros, shellLeeEntrada, sinCierre, sinComentarioAlFinal, sinPalabrasDelShell, conCarpetaDelComando, LECTORES_DE_XARGS, alcanzadasPorFind } = require('./bash-gate-expansions.js');
+const { partidorComun, PALABRA_CON_ANSI, palabrasConAnsi, cortarEnNul, LECTURAS, cuerpoDePowerShell, variantesDeVariables, entradasAlternativas, CAT_O_TEE_REDEFINIDO, DETRAS_DE_LA_MARCA, EXPANSION_DE_VARIABLE, GRUPO_O_CONTROL, HEREDOC_ENTERO, LEE_EL_CUERPO_COMO_TEXTO, PALABRA_ANTES_DE_XARGS, REDIRECCION_A_DESCRIPTOR, SHELLS_CON_DASH_C, XARGS_CON_VALOR, ansiC, argumentosDeCopia, citarParaElShell, comodinDelShell, comodinSimple, cuerpoConValores, expandirComodin, formatoDePrintf, guionDelShell, moverCds, nombreDeComando, ordenesDeFind, ordenesDeParallel, ordenesDeXargs, marcaDeXargs, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, renglonesDelShell, resolveTarget, sedConEfectos, guionConVariablesComoNumeros, shellLeeEntrada, sinCierre, sinComentarioAlFinal, sinPalabrasDelShell, conCarpetaDelComando, LECTORES_DE_XARGS, alcanzadasPorFind } = require('./bash-gate-expansions.js');
 const { adentroDeUnaCuenta, ANTES_DEL_CD_COMPLEJO, delimitadoresQueAbre, destinosArmados, extractWriteTargets, heredocs, heredocsCerrados, origenesMovidos, palabrasProfundas, tramos } = require('./bash-gate-targets.js');
 const { findsEnSustituciones, shellNoEjecuta, tramosConSustituciones } = require('./bash-gate-blocks.js');
 // los `cd` que corren: fuera de comillas y de comentarios (el de `sed 's/cd a/b/'` es texto y no cambia de carpeta)
@@ -839,8 +839,7 @@ const CADENA_A_LA_ENTRADA = new RegExp(`<<<[ \\t]*(${PALABRA_CON_ANSI.source})`)
 
 /**
  * El cuerpo de un shell con `-c` y lo que lo sigue (sus `$0`, `$1`…), leídos como el shell: `bash -c $'…'` y
- * `sh -c 'sh -c '"'"'…'"'"''` dan el cuerpo entero. null sin `-c`. `lectura`: cómo corta un NUL de un `$'…'` (bash o
- * zsh, ver `palabrasConAnsi`).
+ * `sh -c 'sh -c '"'"'…'"'"''` dan el cuerpo entero. null sin `-c`.
  */
 function cuerpoDelShell(tramo, lectura = 'bash') {
   const w = palabrasConAnsi(sinPalabrasDelShell(pelarEnv(tramo).resto), lectura).filter((x) => x !== '');
@@ -969,15 +968,9 @@ function comandosAnidados(comando, hondo = 0, valores = null, vistos = new Map()
     }
     // el cuerpo como lo lee el shell (`$'…'`, las comillas pegadas), con lo que vale afuera: `$PWD` y las variables del
     // comando. Lo de arriba sigue: las palabras de este lector no cortan lo que aquél sí lee
-    // (un NUL en un `$'…'` lo cortan distinto bash y zsh: las dos lecturas, y la de bash 3.2, que no conoce `\u` y lo
-    // deja tal cual: en `bash -c $'true \u0000; rm h.md'` borra)
-    for (const cuerpo of new Set([cuerpoDelShell(tramo), cuerpoDelShell(tramo, 'zsh'), cuerpoDelShell(tramo, 'bash32')])) {
-      if (cuerpo !== null) for (const b of cuerpoConValores(cuerpo, asignados)) sumarConCd(b);
-    }
+    for (const l of LECTURAS) { const b = cuerpoDelShell(tramo, l); if (b !== null) cuerpoConValores(b, asignados).forEach(sumarConCd); }
     // lo que corre PowerShell con `-Command` (`pwsh -Command '((cp a h.md))'`)
-    for (const dePowerShell of new Set([cuerpoDePowerShell(tramo), cuerpoDePowerShell(tramo, 'zsh'), cuerpoDePowerShell(tramo, 'bash32')])) {
-      if (dePowerShell !== null) for (const b of cuerpoConValores(dePowerShell, asignados)) sumarConCd(b);
-    }
+    for (const l of LECTURAS) { const b = cuerpoDePowerShell(tramo, l); if (b !== null) cuerpoConValores(b, asignados).forEach(sumarConCd); }
     // `busybox` y `toybox` corren el programa que les sigue (`busybox rm h.md`, `sudo busybox sh -c '…'`): se mira el
     // tramo sin ellos, con lo que vale afuera
     if (w.some((x) => /^(?:\S*\/)?(?:busybox|toybox)$/.test(x))) {
@@ -1202,18 +1195,11 @@ function shellDelHeredoc(linea, indice) {
  * Las palabras que un `<<<` le da a un `xargs`: la palabra leída como el shell (comillas pegadas, `$'…'`, una variable
  * asignada en el comando), partida por el separador del `xargs` (`-0`, `-d`) y también por los espacios.
  */
-/**
- * Las entradas de un `<<<` a un `xargs`: una por cada forma de la palabra (ver `variantesDeVariables`). Un NUL de un `$'…'`
- * lo corta bash y lo deja zsh (que se lo da al `xargs`, y `-0` parte ahí): las dos lecturas.
- */
+/** Las entradas de un `<<<` a un `xargs`: una por cada forma de la palabra (ver `variantesDeVariables`). */
 function entradasPorCadena(cadena, crudas, asignados) {
-  const out = [];
-  let pasado = false;
-  for (const palabra of new Set([palabrasConAnsi(cadena)[0] || '', palabrasConAnsi(cadena, 'texto')[0] || ''])) {
-    const v = variantesDeVariables(palabra, asignados);
-    pasado = pasado || v.pasado;
-    out.push(...v.variantes.map((x) => entradaPorCadena(cadena, crudas, asignados, x)));
-  }
+  const vs = ['bash', 'texto'].map((l) => variantesDeVariables(palabrasConAnsi(cadena, l)[0] || '', asignados));
+  const out = vs.flatMap((v) => v.variantes.map((x) => entradaPorCadena(cadena, crudas, asignados, x)));
+  const pasado = vs.some((v) => v.pasado);
   // pasado el tope, lo que llega no se ve: el comodín suelto, como con una fuente que no se lee
   if (pasado) out.push(['*']);
   return out;
@@ -1235,7 +1221,6 @@ function entradaPorCadena(cadena, crudas, asignados, resuelta = null) {
     else if (XARGS_CON_VALOR.has(x)) i++;
   }
   palabra = String(palabra);
-  // (cada una llega al programa como argumento, que no lleva NUL: lo de antes)
   return [...new Set([...(sep ? palabra.split(sep) : []), ...palabra.split(/\s+/)].map((x) => cortarEnNul(x).trim()).filter(Boolean))];
 }
 
