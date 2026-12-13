@@ -52,7 +52,7 @@ function cwdDelComando(cmd, baseCwd) {
  */
 function carpetasDelComando(cmd, baseCwd) {
   const r = resolverCd(cmd, baseCwd);
-  if (r.forma === 'minima' || r.forma === 'medio') return [r.dir];
+  if ((r.forma === 'minima' || r.forma === 'medio') && !/(?:pushd|popd)/.test(r.s)) return [r.dir];
   return require('./bash-gate-cd-folders.js').carpetasPosibles(String(cmd || ''), r, baseCwd);
 }
 

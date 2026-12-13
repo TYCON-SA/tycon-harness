@@ -688,6 +688,18 @@ test('BashWrite_InstalledTree_CdSinSeguir @T-1054', () => {
     // la carpeta con comillas en una parte de la palabra
     `git status; cd "${tree}"/; echo x > a.txt`,
     `T=${tree}; git status; cd "$T"/; echo x > a.txt`,
+    // tercera revisión: un case abierto antes del cd, un cd relativo después de un paréntesis, lo escrito antes que
+    // corre después (bucle, función), comillas invertidas, pushd en cadena, volver atrás con $OLDPWD o ~-
+    `(case a in a) cd ${tree};; b) :;; esac; echo x > a.txt)`,
+    `cd ${tree}; (cd /tmp; ls); cd skills; echo x > a.txt`,
+    `for i in 1 2; do echo x > a.txt; cd ${tree}; done`,
+    `f() { echo x > a.txt; }; git status; cd ${tree}; f`,
+    `git status; cd \`echo ${tree}\`; echo x > a.txt`,
+    `cd /tmp && pushd ${tree} && echo x > a.txt`,
+    `cd ${tree}; cd /tmp; cd "$OLDPWD"; echo x > a.txt`,
+    `cd ${tree}; cd /tmp; cd ~-; echo x > a.txt`,
+    // un cd siguiente no corta el alcance: puede fallar y dejar la escritura en el arnés
+    `cd ${tree}; git log > /tmp/x; cd ${scr}; echo > a.txt`,
   ]) assert.ok(frena(cmd), cmd);
   // con la sesión parada en el arnés: lo de antes del cd cae en el arnés
   assert.ok(frena(`cp x a.txt; cd ${scr}; echo x > c.txt`, tree));
@@ -697,13 +709,13 @@ test('BashWrite_InstalledTree_CdSinSeguir @T-1054', () => {
     `touch b; cd ${scr}; echo x > a.txt`,
     `git status; cd $NOSE; echo x > a.txt`,
     `git status; cd ${tree}; echo x > ${scr}/a.txt`,
-    // el cd del arnés no alcanza la escritura: adentro de un heredoc, adentro del paréntesis, o lo corta otro cd
+    // el cd del arnés no alcanza la escritura: adentro de un heredoc o adentro del paréntesis
     `cat <<EOF\ncd ${tree}/$NOSE\nEOF\ndate > marca.txt`,
     `(cd ${tree} && git log -1) > version.txt`,
     `git status; (cd ${tree} && git status -s) > estado.txt`,
-    `cd ${tree}; git log > /tmp/x; cd ${scr}; echo > a.txt`,
     `echo 'cd ${tree}'; echo x > a.txt`,
     `git status; (cd ${tree} && case x in x) git log;; esac) > v.txt`,
+    `git status; cd ${scr}; (cd ${tree} && git log -1) > v.txt; echo x > b.txt`,
   ]) assert.equal(bash.handle(ev(cmd), opts), null, cmd);
 });
 
