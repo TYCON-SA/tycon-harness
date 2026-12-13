@@ -12,7 +12,7 @@
  *     texto de sus argumentos (en un archivo o en el sitio), no lo corre.
  * Esto sólo cambia el texto que se le pregunta al lector común; lo demás del freno mira el comando original.
  *
- * FALLA CERRADO. Con un `$'…'`, un heredoc o una comilla que no cierra, o si el lector común no ve lo mismo que esta
+ * FALLA CERRADO. Con un `$'…'`, un `${…}` (que puede volver a expandir un valor), un heredoc o una comilla que no cierra, o si el lector común no ve lo mismo que esta
  * lectura (un apóstrofo en un comentario), el comando queda como está. La herramienta de pendientes cuenta sólo la del
  * arnés que corre este freno o la de un arnés instalado, nombrada con su ruta entera (o desde la casa), sin opciones de
  * `node` delante ni variables asignadas.
@@ -54,7 +54,9 @@ function rutaReal(palabra, casaConfiable) {
 function paraVerSiCorreTexto(cmd, lector) {
   const s = String(cmd);
   if (!lector || typeof lector.posicionesFueraDeComillas !== 'function') return s;
-  if (s.includes("$'") || s.includes('<<')) return s;
+  // con `${…}` un valor guardado entre comillas simples se puede volver a expandir y correr (`${x@P}` en bash,
+  // `${(e)x}` en zsh): ahí lo de adentro de las comillas simples no es texto seguro (lo encontró el pase adversarial)
+  if (s.includes("$'") || s.includes('<<') || s.includes('${')) return s;
   const f = lector.posicionesFueraDeComillas(s);
   let out = '';
   let q = null;

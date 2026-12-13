@@ -139,6 +139,10 @@ test('Constancias_TextoEntreComillasSimplesAUnMd_NoCorre', () => {
       // fuera de las comillas simples, corre
       "printf 'a' `tar -xf falta.tar -C sub` >> notas.md",
       "printf 'a'$(tar -xf falta.tar -C sub)'b' >> notas.md",
+      // un valor entre comillas simples que el shell vuelve a expandir después (el pase adversarial)
+      "x='$(tar -xf falta.tar -C sub)'; echo \"${x@P}\"",
+      "x='$(tar -xf falta.tar -C sub)'; echo \"${(e)x}\"",
+      "x='`tar -xf falta.tar -C sub`'; printf '%s' \"${x@P}\"",
     ];
     for (const c of frenan) assert.ok(frena(correr(c)), `frena: ${c}`);
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }
