@@ -156,13 +156,16 @@ function wholeLines(text, cutStart, cutEnd) {
 // de fondo o pasada al fondo) o `status: 'async_launched'` con su `taskId` (un flujo) o su `agentId` (un agente de fondo).
 // El fin llega como un aviso (`<task-notification>` con `<task-id>` y `<status>`): como mensaje, o mientras la sesión
 // trabaja, encolado (`queue-operation`, o un `attachment` de tipo `queued_command`); o como el resultado de detenerla.
+// Un agente que ya había terminado y vuelve a correr con un mensaje de la sesión (`resumedAgentId`, o `revivedAgentId`)
+// también está en curso hasta su nuevo aviso de fin (T-1047).
 const NOTICE = /<task-id>([A-Za-z0-9_-]+)<\/task-id>[\s\S]*?<status>(completed|failed|killed|stopped|cancelled)<\/status>/g;
 const STOPPED = /Successfully stopped task: ([A-Za-z0-9_-]+)/g;
 function launchedId(r) {
   if (!r || typeof r !== 'object') return null;
   if (typeof r.backgroundTaskId === 'string' && r.backgroundTaskId) return r.backgroundTaskId;
   if (r.status === 'async_launched') return r.taskId || r.agentId || null;
-  return null;
+  const vuelve = r.success === false ? null : (r.resumedAgentId || r.revivedAgentId);
+  return typeof vuelve === 'string' && vuelve ? vuelve : null;
 }
 /** Cuántas tareas de fondo lanzadas en estos renglones no avisaron que terminaron. */
 function backgroundPending(lines) {
