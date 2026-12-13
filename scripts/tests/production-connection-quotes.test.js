@@ -260,6 +260,16 @@ test('T4h TextoLargo_ContestaATiempo — muchas claves en una palabra sin punto 
   assert.strictEqual(r.status, 2, `frena (el servidor «a» no está declarado): ${primeras(r.err)}`);
 });
 
+test('T4k JsonLargoEnUnHeredoc_ContestaATiempo — un grupo de llaves con miles de comas no hace miles de copias', (t) => {
+  const m = mundo(t);
+  const json = '{' + Array.from({ length: 8000 }, (_, i) => `"k${i}":"$V"`).join(',') + '}';
+  const ini = Date.now();
+  const r = decide(m, `cat > f.json <<E\n${json}\nE`);
+  const ms = Date.now() - ini;
+  assert.ok(ms < 15000, `tardó ${ms} ms`);
+  assert.strictEqual(r.status, 0, `pasa (no nombra servidor): ${primeras(r.err)}`);
+});
+
 test('T5 LoQueYaFrenaba_SigueFrenando — las formas enteras de siempre', (t) => {
   const m = mundo(t);
   frenan(m, [

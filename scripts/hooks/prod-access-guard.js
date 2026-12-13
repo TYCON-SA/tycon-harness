@@ -5100,7 +5100,11 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
   const cadaGrupoSolo = (s) => {
     const out = [];
     for (let g = grupoDeLlaves(s, 0); g && out.length < 512; g = grupoDeLlaves(s, g.fin + 1)) {
-      for (const alt of s.slice(g.ini + 1, g.fin).split(',')) out.push(s.slice(0, g.ini) + alt + s.slice(g.fin + 1));
+      // el tope también dentro del grupo: uno plano con miles de comas (un JSON en un heredoc) no hace miles de copias
+      for (const alt of s.slice(g.ini + 1, g.fin).split(',')) {
+        if (out.length >= 512) break;
+        out.push(s.slice(0, g.ini) + alt + s.slice(g.fin + 1));
+      }
     }
     return out;
   };
@@ -5113,8 +5117,10 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
         const g = grupoDeLlaves(x, 0);
         if (!g) { nueva.push(x); continue; }
         abrio = true;
-        for (const alt of x.slice(g.ini + 1, g.fin).split(',')) nueva.push(x.slice(0, g.ini) + alt + x.slice(g.fin + 1));
-        if (nueva.length > 256) return cadaGrupoSolo(s);
+        for (const alt of x.slice(g.ini + 1, g.fin).split(',')) {
+          if (nueva.length >= 256) return cadaGrupoSolo(s);
+          nueva.push(x.slice(0, g.ini) + alt + x.slice(g.fin + 1));
+        }
       }
       lista = nueva;
       if (!abrio) break;
