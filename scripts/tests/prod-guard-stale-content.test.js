@@ -35,8 +35,12 @@ const REST = FIX.family.block.find((c) => /rest -m /.test(c)); // un borrado por
 const CASAS_DEL_ARNES = ['.tycon', '.claude', '.codex'].map((d) => path.join(os.homedir(), d))
   .concat(process.env.TYCON_HOME && path.isAbsolute(process.env.TYCON_HOME) ? [process.env.TYCON_HOME] : []);
 const raiz = path.resolve(ROOT);
-const SALTEAR = CASAS_DEL_ARNES.some((c) => raiz === path.resolve(c) || raiz.startsWith(path.resolve(c) + path.sep))
-  && `NO MEDIDO — el repo vive en una carpeta del arnés de la casa (${raiz}): no escribo archivos de juguete ahí`;
+// un repo en la carpeta temporal tampoco sirve: ahí el freno lee todo lo que corre y no se ve la diferencia
+const enTemporal = /^(?:\/private)?\/(?:tmp|var\/tmp|var\/folders)\//i.test(raiz + path.sep) || /\/scratchpad\//i.test(raiz + path.sep)
+  || (process.env.TMPDIR && (raiz + path.sep).toLowerCase().startsWith(path.resolve(process.env.TMPDIR).toLowerCase()));
+const SALTEAR = (CASAS_DEL_ARNES.some((c) => raiz === path.resolve(c) || raiz.startsWith(path.resolve(c) + path.sep))
+  && `NO MEDIDO — el repo vive en una carpeta del arnés de la casa (${raiz}): no escribo archivos de juguete ahí`)
+  || (enTemporal && `NO MEDIDO — el repo vive en la carpeta temporal (${raiz}): ahí el freno lee todo y no se ve la diferencia`);
 const CASA = fs.mkdtempSync(path.join(os.tmpdir(), 'stale-content-casa-'));
 const AREA = SALTEAR ? null : fs.mkdtempSync(path.join(ROOT, '.prod-guard-stale-content-'));
 test.after(() => {
@@ -121,6 +125,26 @@ caso('T6 TempFolder_Unchanged — un guion de la carpeta temporal se sigue leyen
     fs.writeFileSync(f, CON_DATO);
     assert.strictEqual(corre(`node ${f}`).rc, 2, 'el guion temporal con el borrado como dato pasó');
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
+  // /var/tmp, y en la Mac la carpeta temporal escrita con mayúsculas, también: lo que el comando escribe ahí no es del repo
+  const v = fs.mkdtempSync(path.join('/var/tmp', 'stale-content-'));
+  try {
+    const f = path.join(v, 'dato.js');
+    fs.writeFileSync(f, CON_DATO);
+    assert.strictEqual(corre(`echo '// otra' >> ${f} && node ${f}`).rc, 2, 'el guion de /var/tmp con el borrado como dato pasó');
+    if (process.platform === 'darwin') {
+      const mayus = f.replace(/^\/var\/tmp\//, '/VAR/TMP/');
+      assert.strictEqual(corre(`echo '// otra' >> ${mayus} && node ${mayus}`).rc, 2, 'la carpeta temporal en mayúsculas pasó');
+    }
+  } finally { fs.rmSync(v, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con: la marca de «lo que el archivo ya tenía» queda puesta cuando el mismo texto llega después por otra vía
+//    (el código de un `node -e`), y la mención suelta deja de juzgarlo.
+caso('T8 StaleContent_SameTextByAnotherWay_Blocks — el mismo texto del disco, corrido también como node -e, frena', () => {
+  const texto = `const clase = (c) => c; clase(${JSON.stringify(BORRADO)});`;   // sin comillas simples ni salto final
+  escribir('una-linea.js', texto);
+  const r = corre(`echo '// otra' >> una-linea.js && node una-linea.js; node -e '${texto}'`);
+  assert.strictEqual(r.rc, 2, 'el código de node -e, igual al contenido viejo del archivo, pasó');
 });
 
 caso('T7 Blocks_LeaveARecord — cada freno de borrado en Azure deja su línea en el registro de frenos', () => {

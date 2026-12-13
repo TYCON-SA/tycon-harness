@@ -2272,8 +2272,14 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
           // pero sus escrituras son suyas, no de este comando.
           if (st.isFile() && st.size <= MAX_ESCONDIDO) {
             const texto = fs.readFileSync(abs, 'utf8');
-            // fuera de la carpeta temporal, lo leído es lo que el archivo tenía ANTES del comando
-            agregar(texto, false, false, false, !porShell, !esTemporal);
+            // fuera de la carpeta temporal, lo leído es lo que el archivo tenía ANTES del comando. La carpeta temporal se
+            // mira acá más ancha que arriba (sin distinguir mayúsculas, que el disco de la Mac no distingue, y con
+            // /var/tmp): un guion temporal que el comando escribe sigue juzgado entero
+            const temporalAmplio = esTemporal
+              || /^(?:\/private)?\/(?:tmp|var\/tmp|var\/folders)\//i.test(abs)
+              || (process.env.TMPDIR && abs.toLowerCase().startsWith(require('path').resolve(process.env.TMPDIR).toLowerCase()))
+              || /\/scratchpad\//i.test(abs);
+            agregar(texto, false, false, false, !porShell, !temporalAmplio);
             const e = out.find((y) => y.texto === texto);
             if (e && porShell) e.guion = true;
           }
