@@ -6807,6 +6807,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1010: la segunda tanda de lecturas falsas del lector común de comandos (scripts/lib/shell-parse.js, leerComando) — la carpeta tras un cd que puede no haber corrido (`;`, salto, `||`, `&`, un bucle, pushd, CDPATH, el cd que lanza otro programa), las palabras escritas de `time -p`, el valor de `env 'A=1'`, el heredoc que cierra con la marca exacta, la tubería a un `((` que no es cuenta, psql detrás de docker, compose, gosu, su-exec, winpty y rlwrap, xcrun y op run, y el código de un intérprete que llega por la entrada o por un archivo escrito. Sólo lee texto.",
+      "raiz": "arnes",
+      "ruta": "tests/command-reader-t1010.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.26, tanda E (T18, T44, T61, T62): el merge por pedido del lado de GitHub (scripts/tools/merge-pr.js) y el contrato del skill de merge. De qué servidor es el repo y qué paso sigue; poner la rama al día (el único choque que se resuelve solo es version.json); el número que sigue (nunca baja, y dos pedidos no lo repiten); la espera del control declarado, con un código por desenlace («no pude preguntar» no es verde); el título «asunto (#N)» sin marcas que salteen la CI; y que el paso de Azure del skill conserva sus comandos. Desde la story 7.28 (T1-T16, T21, T22): dónde corren las suites completas — la regla de team-repos.json → merge_suites, la consulta a las políticas de Azure y a las reglas de GitHub («no pude preguntar» nunca es «las corre el servidor»), --keep-mode, el control de wait-checks y az en Windows por el bash de Git. Repos de juguete con git de verdad y un az, un gh y un team-repos.json de mentira: sin red (T22 mira que nadie llamó al az ni al gh de la máquina).",
       "raiz": "arnes",
       "ruta": "tests/merge-pr.test.js",
