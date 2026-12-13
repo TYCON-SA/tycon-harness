@@ -1739,6 +1739,102 @@ regla "${R}" block '"docs/permitido.txt", "docs/malo.txt", "docs/peor.txt"' uno;
 pendiente "${R}" "${T}/ya-otra-vez.out"
 lacks "BranchChangesSignedFileAgain: lo cambiado después no está firmado" "${T}/ya-otra-vez.out" "${YA}"
 has "BranchChangesSignedFileAgain: …y pide la firma" "${T}/ya-otra-vez.out" "approve --root"
+run "${R}" "${T}/ya-otra-vez.run"
+is "BranchChangesSignedFileAgain: la revisión da rojo (cambiar lo firmado vence su firma, T-1025)" "1" "${RC}"
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# T-1025 · la firma cubre los archivos firmados, no la punta; una firma por ficha
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# entradas_de <salida de pending>: las entradas del primer comando de firma (entries_de se define más abajo)
+entradas_de() { sed -n "s/^.* --entries '\(.*\)'\$/\1/p" "$1" | head -n 1; }
+# BaseControls_CommitOutsideSigned_AsksOnlyForTheNew @T-1025: un commit que no toca lo firmado no vence la constancia;
+# se pide la firma del archivo de regla nuevo solo, y con ésa (sin repetir la otra) la revisión da verde. Traer main
+# encima no pide nada
+R="${T}/por-archivo"; firmado_base "${R}"
+mkdir -p "${R}/${CARPETA}"; firma "${E1}" > "${R}/${CARPETA}${H1}.json"; commit "${R}" "la firma del dueño"
+printf '%s\n' '{ "names": ["uno", "dos"] }' > "${R}/scripts/ci/toy-names.json"; commit "${R}" "otro archivo de regla"
+pendiente "${R}" "${T}/por-archivo.out"
+E2="$(entradas_de "${T}/por-archivo.out")"
+has "CommitOutsideSigned: pending dice qué falta firmar" "${T}/por-archivo.out" "falta firmar scripts/ci/toy-names.json"
+if node -e 'const e=JSON.parse(process.argv[1]);process.exit(e.length===1&&e[0].path==="scripts/ci/toy-names.json"?0:1)' "${E2}" 2>/dev/null; then ok "CommitOutsideSigned: …y el comando firma sólo ese archivo"; else no "CommitOutsideSigned: el comando no firma sólo lo nuevo: ${E2}"; fi
+run "${R}" "${T}/por-archivo.run1"
+is "CommitOutsideSigned: sin la firma de lo nuevo, rojo" "1" "${RC}"
+firma "${E2}" > "${R}/${CARPETA}$(hash_de "${E2}").json"; commit "${R}" "la firma de lo nuevo"
+run "${R}" "${T}/por-archivo.run2"
+is "CommitOutsideSigned: con las dos firmas, verde" "0" "${RC}"
+has "CommitOutsideSigned: …con los dos archivos aprobados" "${T}/por-archivo.run2" "cambio de control aprobado: scripts/ci/toy-names.json, scripts/ci/toy-rules.json"
+pendiente "${R}" "${T}/por-archivo.out2"
+has "CommitOutsideSigned: pending no pide nada" "${T}/por-archivo.out2" "no hace falta firmar: el dueño ya firmó cada archivo tal como está"
+lacks "CommitOutsideSigned: …ni imprime el comando" "${T}/por-archivo.out2" "approve --root"
+lab_git -C "${R}" checkout -q main; printf 'otro\n' > "${R}/docs/otro.txt"; commit "${R}" "main cambia otro archivo"
+lab_git -C "${R}" checkout -q pedido; lab_git -C "${R}" merge -q --no-edit main > /dev/null 2>&1
+run "${R}" "${T}/por-archivo.run3"
+is "CommitOutsideSigned: traer main no vence las firmas" "0" "${RC}"
+# approve por rango firma sólo lo que falta: con todo firmado, no firma nada y lo dice
+H_TODO="$(sed -n 's/^hash: //p' "${T}/por-archivo.out2" | head -n 1)"
+bash "${SCRIPT}" approve --root "${R}" --base main --range main...pedido --expect "${H_TODO}" --out "${CARPETA}" > "${T}/por-archivo.approve" 2>&1 < /dev/null; RC=$?
+is "CommitOutsideSigned: approve por rango con todo firmado sale 0" "0" "${RC}"
+has "CommitOutsideSigned: …y no firma nada" "${T}/por-archivo.approve" "no hace falta firmar: el dueño ya firmó cada archivo tal como está"
+
+# BaseControls_OldBaseSignature_DoesNotCoverByFile @T-1025: una constancia que ya está en la base no cubre de a un archivo:
+# un pedido que vuelve la regla a lo que el dueño firmó una vez pide la firma de nuevo
+R="${T}/vieja-base"; firmado_base "${R}"
+printf '%s\n' '{ "names": ["uno", "dos"] }' > "${R}/scripts/ci/toy-names.json"; commit "${R}" "otro archivo de regla"
+pendiente "${R}" "${T}/vieja-base.p"; EV="$(entradas_de "${T}/vieja-base.p")"
+mkdir -p "${R}/${CARPETA}"; firma "${EV}" > "${R}/${CARPETA}$(hash_de "${EV}").json"; commit "${R}" "la firma del dueño"
+lab_git -C "${R}" checkout -q main; lab_git -C "${R}" merge -q --no-ff --no-edit pedido > /dev/null 2>&1
+regla "${R}" block '"docs/permitido.txt"' uno; printf '%s\n' '{ "names": ["uno"] }' > "${R}/scripts/ci/toy-names.json"; rm -f "${R}/docs/malo.txt"; commit "${R}" "main endurece de nuevo"
+lab_git -C "${R}" branch -q -D pedido; lab_git -C "${R}" checkout -q -b pedido
+regla "${R}" block '"docs/permitido.txt", "docs/malo.txt"' uno; printf 'PROHIBIDO\n' > "${R}/docs/malo.txt"; commit "${R}" "vuelve a aflojar"
+run "${R}" "${T}/vieja-base.run"
+is "OldBaseSignature: la constancia vieja de la base no cubre la regla vuelta atrás" "1" "${RC}"
+
+# BaseControls_SignedTogether_RevertingOnePartExpires @T-1025: lo firmado junto (una regla que afloja y otra) no queda
+# cubierto de a uno si el pedido vuelve la otra a la base: lo que queda no es lo que vio el dueño
+R="${T}/junta"; firmado_base "${R}"
+printf '%s\n' '{ "names": ["uno", "dos"] }' > "${R}/scripts/ci/toy-names.json"; commit "${R}" "otro archivo de regla"
+pendiente "${R}" "${T}/junta.p"; EJ="$(entradas_de "${T}/junta.p")"
+mkdir -p "${R}/${CARPETA}"; firma "${EJ}" > "${R}/${CARPETA}$(hash_de "${EJ}").json"; commit "${R}" "la firma del dueño"
+run "${R}" "${T}/junta.run1"
+is "SignedTogether: con la firma de las dos, verde" "0" "${RC}"
+printf '%s\n' '{ "names": ["uno"] }' > "${R}/scripts/ci/toy-names.json"; commit "${R}" "vuelve la otra a la base"
+run "${R}" "${T}/junta.run2"
+is "SignedTogether: volver una a la base vence la firma de la otra" "1" "${RC}"
+
+# BaseControls_OneSignaturePerTicket_SiblingCoveredByCopy @T-1025: approve anota la ficha que declara el pedido; esa
+# constancia, copiada a otro pedido de la misma ficha que cambia los mismos archivos, cubre lo que trae igual, y sólo se
+# firma lo distinto. En un pedido de otra ficha, o sin ficha, no cubre de a un archivo
+R="${T}/ficha"; firmado_base "${R}"
+printf '%s\n' '{ "names": ["uno", "dos"] }' > "${R}/scripts/ci/toy-names.json"; commit "${R}" "otro archivo de regla"
+lab_git -C "${R}" commit -q --allow-empty -m "explica el cambio" -m "Cierra: T-77"
+pendiente "${R}" "${T}/ficha.p"
+EF="$(entradas_de "${T}/ficha.p")"; HF="$(hash_de "${EF}")"
+aprobar_con_click "${R}" "${T}/ficha.p"
+is "OneSignaturePerTicket: approve firma con el click" "0" "${RC}"
+if node -e 'const l=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(l.ficha==="T-77"&&l.rules.length===2?0:1)' "${R}/${CARPETA}${HF}.json" 2>/dev/null; then ok "OneSignaturePerTicket: …y la constancia anota la ficha T-77"; else no "OneSignaturePerTicket: la constancia no anota la ficha: $(cat "${R}/${CARPETA}${HF}.json" 2>/dev/null)"; fi
+commit "${R}" "la firma del dueño"
+run "${R}" "${T}/ficha.run"
+is "OneSignaturePerTicket: el primer pedido entra con su firma" "0" "${RC}"
+hermano() { # hermano <rama> <renglón de la ficha, o vacío>: la misma regla, otra lista de nombres; la constancia copiada
+  lab_git -C "${R}" checkout -q -b "$1" main
+  regla "${R}" block '"docs/permitido.txt", "docs/malo.txt"' uno; printf 'PROHIBIDO\n' > "${R}/docs/malo.txt"
+  printf '%s\n' '{ "names": ["uno", "tres"] }' > "${R}/scripts/ci/toy-names.json"
+  mkdir -p "${R}/${CARPETA}"; lab_git -C "${R}" show "pedido:${CARPETA}${HF}.json" > "${R}/${CARPETA}${HF}.json"
+  commit "${R}" "la misma regla, con la constancia copiada"
+  [ -n "$2" ] && lab_git -C "${R}" commit -q --allow-empty -m "explica" -m "$2"
+  bash "${SCRIPT}" pending --root "${R}" --base main --range "main...$1" > "${T}/ficha-$1.p" 2>&1
+  # el dueño firma sólo la lista de nombres distinta: la regla queda a cargo de la constancia copiada
+  local e; e="[{\"path\":\"scripts/ci/toy-names.json\",\"blob\":\"$(lab_git -C "${R}" rev-parse HEAD:scripts/ci/toy-names.json)\"}]"
+  firma "${e}" > "${R}/${CARPETA}$(hash_de "${e}").json"; commit "${R}" "la firma de lo distinto"
+  bash "${SCRIPT}" run --root "${R}" --base main --range "main...$1" > "${T}/ficha-$1.run" 2>&1; RC=$?
+}
+hermano hermano "Ficha: T-77"
+has "OneSignaturePerTicket: en el hermano de la misma ficha se pide sólo lo distinto" "${T}/ficha-hermano.p" "falta firmar scripts/ci/toy-names.json"
+is "OneSignaturePerTicket: …y con esa firma entra" "0" "${RC}"
+hermano otra-ficha "Cierra: T-88"
+is "OneSignaturePerTicket: en un pedido de otra ficha no cubre" "1" "${RC}"
+hermano sin-ficha ""
+is "OneSignaturePerTicket: en un pedido sin ficha no cubre" "1" "${RC}"
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # La firma se pide con la ruta completa del guion: el comando corre desde cualquier carpeta
@@ -2788,7 +2884,7 @@ printf '%s\n' '// otro' 'process.exit(0);' > "${R}/scripts/hooks/toy-hook.js"
 printf '%s\n' '{ "mode": "block", "allow": [] }' > "${R}/scripts/ci/toy-rules.json"
 printf 'limpio\n' > "${R}/docs/otro.txt"; commit "${R}"
 bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t948.out" 2>&1
-has "T-948 pending avisa que el banco puede pedir la firma de todos los archivos" "${T}/t948.out" "el banco puede pedir una firma sobre todos los archivos del pedido (3)"
+has "T-948 pending avisa que el banco puede pedir la firma de los archivos sin firmar" "${T}/t948.out" "el banco puede pedir una firma sobre los archivos del pedido que el dueño todavía no firmó (3 de 3)"
 has "T-948 …nombra el gancho tocado" "${T}/t948.out" "(scripts/hooks/toy-hook.js)"
 has "T-948 …arma el comando del banco con todos los archivos" "${T}/t948.out" '{"path":"docs/otro.txt"'
 has "T-948 …y sigue dando el de los archivos de control" "${T}/t948.out" "o, sin nombrar los archivos"
@@ -2797,17 +2893,22 @@ R="${T}/t948b"; banco_base "${R}"; pr "${R}"
 printf '%s\n' '// otro' 'process.exit(0);' > "${R}/scripts/hooks/toy-hook.js"; commit "${R}"
 bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t948b.out" 2>&1
 has "T-948 sin archivos de control: no hay nada que firmar de control" "${T}/t948b.out" "no hay nada que firmar"
-has "T-948 …pero el banco puede pedir la suya" "${T}/t948b.out" "la firma del banco (todos los archivos del pedido"
+has "T-948 …pero el banco puede pedir la suya" "${T}/t948b.out" "la firma del banco (los archivos del pedido sin firmar"
 # la constancia de ese comando firmada por la coordinadora no cuenta (el banco pide la del dueño); la del dueño, sí
 ENTRADAS948="$(node -e 'const m=/--entries (.+)$/.exec(require("fs").readFileSync(process.argv[1],"utf8").split("\n").find((l)=>l.startsWith("la firma del banco"))||"");console.log(m?m[1].replace(/^'"'"'|'"'"'$/g,""):"[]")' "${T}/t948b.out")"
 mkdir -p "${R}/.tycon"
 node -e 'const [e,h]=process.argv.slice(1);console.log(JSON.stringify({hash:h,rules:JSON.parse(e),at:"2026-10-17",by:"coordinadora"}))' "${ENTRADAS948}" "$(hash_de "${ENTRADAS948}")" > "${R}/.tycon/control-changes.jsonl"
 commit "${R}" "constancia de la coordinadora"
 bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t948d.out" 2>&1
-has "T-948 la constancia de la coordinadora no cubre al banco" "${T}/t948d.out" "la firma del banco (todos los archivos del pedido"
+has "T-948 la constancia de la coordinadora no cubre al banco" "${T}/t948d.out" "la firma del banco (los archivos del pedido sin firmar"
 firma "${ENTRADAS948}" > "${R}/.tycon/control-changes.jsonl"; commit "${R}" "constancia del dueño"
 bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t948e.out" 2>&1
 has "T-948 con la del dueño, el banco no pide otra" "${T}/t948e.out" "el dueño ya firmó todo lo que cambia el pedido"
+# T-1025: un archivo nuevo después de la firma del dueño pide la del banco sólo para ése
+printf 'nuevo\n' > "${R}/docs/nuevo.txt"; commit "${R}" "otro archivo"
+bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t948f.out" 2>&1
+has "T-948 un archivo nuevo después de la firma: el banco pide sólo ése" "${T}/t948f.out" "(1 de 2)"
+has "T-948 …con el archivo nuevo en el comando" "${T}/t948f.out" '--entries '"'"'[{"path":"docs/nuevo.txt"'
 # un pedido que no toca ningún gancho del banco: sin aviso
 R="${T}/t948c"; banco_base "${R}"; pr "${R}"
 printf '%s\n' '{ "mode": "block", "allow": [] }' > "${R}/scripts/ci/toy-rules.json"; commit "${R}"
