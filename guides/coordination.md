@@ -449,7 +449,7 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
 - **Dos ejecuciones grandes a la vez, con memoria libre.** Piden el turno (`scripts/tools/heavy-turn.js`) el corredor de
   las suites, cuando va a correr 100 suites o más, esté acotado o no, las portables enteras y la suite rápida del arranque.
   Con menos de 100 suites no se pide. El turno tiene dos lugares: sin ninguna corriendo, se toma uno; con una corriendo, la
-  segunda arranca sólo con la memoria libre del sistema en el piso o arriba, 50 % si nadie lo cambia. Debajo, o sin poder
+  segunda arranca sólo con la memoria libre del sistema en el piso o arriba, 40 % si nadie lo cambia. Debajo, o sin poder
   medirla, una: el portón de pruebas sale 75 (su «esperá») y dice quién corre, la memoria medida, el piso con su origen y
   cómo destrabarla. Con dos corriendo, la tercera espera igual. La memoria se mide una vez, al arrancar: la que ya corre
   no se corta si después baja. Con un pase en vuelo de cualquier sesión viva, también la propia, no corre ninguna, y dicen
@@ -457,10 +457,20 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   sesión. El piso se cambia con `coordination.second_heavy_min_free_pct` (de 1 a 100; con 100, la máquina queda con un
   turno): en esta máquina con `tycon-config.js set`, para una sesión con la variable
   `TYCON_COORDINATION_SECOND_HEAVY_MIN_FREE_PCT`, o en el perfil del equipo, después de que todas las máquinas tengan esta
-  versión (una más vieja leería la clave como desconocida). El 50 sale de lo medido el 15/11 en 16 GB: dos portones de 4 a
-  la vez suman hasta ~2,4 GB de pico, y desde la mitad libre la máquina queda cerca de 35 %, lejos del 28 % en que se
-  cerraron sesiones. El corredor usa el `heavy-turn.js` del repo que prueba: una copia de antes de este cambio sigue
-  pidiendo un solo turno.
+  versión (una más vieja leería la clave como desconocida). El 40 es el piso que decidió el dueño el 12/12 (T-1015), el
+  mismo que el del pase extra; hasta entonces era 50, de lo medido el 15/11 en 16 GB (dos portones de 4 a la vez suman
+  hasta ~2,4 GB de pico, y las sesiones se cerraron con 28 % libre). El corredor usa el `heavy-turn.js` del repo que
+  prueba: una copia de antes de este cambio sigue pidiendo un solo turno.
+- **El segundo lugar al lado de una reserva (T-1015).** La reserva de una sesión ocupa un lugar, no la máquina entera:
+  con la memoria libre en el mismo piso (`coordination.second_heavy_min_free_pct`, 40 % si nadie lo cambia), la
+  coordinadora da el otro. Para un portón, con el «arrancá» (`heavy-turn.js grant --to <sesión>`): la sesión toma el
+  segundo lugar, y la dueña de la reserva toma el suyo después sin que la memoria la frene; un «arrancá» de segundo
+  lugar no lanza un pase. Un pase va sólo al lado de la reserva para otro pase, con el pase extra (`heavy-turn.js
+  extra-pass --to <sesión>`): lo reservado para otra cosa puede ser una ejecución grande, que no va al lado de un pase.
+  No hay segundo lugar al lado de una reserva para un pase (una ejecución grande no va al lado de un pase), con dos trabajos ya corriendo (la reserva cuenta uno, y la ejecución grande de su
+  dueña es la de la reserva), sin poder medir la memoria o debajo del piso: ahí sigue de a uno, como siempre. La memoria
+  se mide al darlo y otra vez al tomarlo; lo que ya corre no se corta si baja después. El aviso de la coordinadora dice
+  si hay lugar al lado de la reserva y con qué comando darlo, o por qué no.
 - **Varios pases a la vez: el pase extra (T-977, T-978).** El primer pase lleva el turno: la reserva (el modo ágil) o su
   marcador (el pipeline). Los demás corren con el **pase extra** que da la coordinadora: `heavy-turn.js extra-pass --to
   <sesión>`. Se da sólo con otro pase ya ocupando la máquina (si no, va la reserva de siempre), sin una ejecución grande
@@ -1534,8 +1544,8 @@ Salen de un día entero coordinando varias sesiones. Cada una dice qué hacer y 
   el arnés lo niega. Un click o un «aprobado» que no anotó el gancho tampoco vale.
 - **Lo pesado, con turno.** El banco de controles y el examen de revisores corren de a uno en la máquina, y el turno se
   le pide a la coordinadora. La suite completa y el portón completo también piden turno, y corren hasta dos a la vez si la
-  memoria libre está en el piso (50 % si nadie lo cambia) o arriba; debajo, o sin poder medirla, de a uno. La coordinadora
-  da el «arrancá» de la segunda cuando su aviso dice que hay lugar. La suite completa y el pase, que no van juntos, además
+  memoria libre está en el piso (40 % si nadie lo cambia) o arriba; debajo, o sin poder medirla, de a uno. La coordinadora
+  da el «arrancá» de la segunda cuando su aviso dice que hay lugar, también al lado de la reserva de otra sesión. La suite completa y el pase, que no van juntos, además
   los frena el arnés (arriba, «Lo pesado, con turno»). Un portón de 40 suites o menos no pide turno: el arnés lo deja
   correr al lado del pase, o lo hace esperar. La historia que el dueño marcó como prioridad pasa adelante en la fila. Por qué: más de
   lo que la memoria aguanta satura la máquina, todos tardan más y Claude Code cierra sesiones.

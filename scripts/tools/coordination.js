@@ -3280,10 +3280,33 @@ function capNotice(opts = {}) {
   const rsv = s.turnReserve;
   // la de una sesión ya cerrada nadie la va a soltar: la suelta la coordinadora
   const owns = (r, sid) => require('./heavy-turn.js').ownsReserve(r, sid);
+  // el segundo lugar al lado de la reserva vigente de otra sesión viva (T-1015): para un portón, el «arrancá» (con lugar y
+  // memoria, heavy-turn.js besideReserve). El texto que lo ofrece, o null si la reserva no deja segundo lugar, y
+  // `besideWhy` dice por qué
+  let besideWhy = null;
+  const besidePlace = (w) => {
+    besideWhy = null;
+    if (!rsv || !rsv.inForce || rsv.ownerAlive === false || owns(rsv, w.sid) || given) return null;
+    const HTm = require('./heavy-turn.js');
+    const now = opts.now == null ? Date.now() : Number(opts.now);
+    const env = opts.env || process.env;
+    const home = opts.home || require('os').homedir();
+    try {
+      // un pase al lado de una reserva que no es de un pase no entra: lo reservado puede ser una ejecución grande (al lado
+      // de la reserva de un pase, el pase extra lo ofrece su propio renglón)
+      if (w.pass || (w.what && PARA_UN_PASE.test(w.what))) {
+        besideWhy = runs.length ? 'un pase no va al lado de una ejecución grande' : 'lo reservado puede ser una ejecución grande, y un pase no va a su lado';
+        return null;
+      }
+      const b = HTm.besideReserve({ home, env, arnes: opts.arnes, now, reserve: rsv, readMemory: opts.readMemory });
+      if (!b.open) { besideWhy = b.why; return null; }
+      return `hay lugar para una segunda al lado de la reserva de ${reserveWho(rsv)} (memoria libre ${b.mem.pct} %, piso ${b.floor.value} %): dale el «arrancá» a ${w.session}: heavy-turn.js grant --to ${w.sid}`;
+    } catch (e) { problems.push(`el segundo lugar al lado de la reserva (${oneLine(e.message)})`); return null; }
+  };
   const arranca = (w) => (rsv && !owns(rsv, w.sid)
     ? (rsv.ownerAlive === false
       ? `la reserva del turno para «${rsv.what}» es de ${reserveWho(rsv)}, cuya sesión se cerró: soltala (heavy-turn.js release --reserve) y sigue ${w.session}`
-      : `el turno está reservado para «${rsv.what}» de ${reserveWho(rsv)}${rsv.inForce ? ` hasta las ${hhmm(rsv.venceAt)}` : ' (venció sin soltarse)'}: cuando se suelte, sigue ${w.session}`)
+      : besidePlace(w) || `el turno está reservado para «${rsv.what}» de ${reserveWho(rsv)}${rsv.inForce ? ` hasta las ${hhmm(rsv.venceAt)}` : ' (venció sin soltarse)'}: cuando se suelte, sigue ${w.session}`)
     : given
     ? `ya le diste el «arrancá» a ${given.session} a las ${hhmm(grant.at)}: si no lo toma en 10 min, vence y sigue la próxima`
     // la que espera su pase ya tiene el turno reservado: falta que lo lance
@@ -3305,9 +3328,13 @@ function capNotice(opts = {}) {
     lines.push(`Coordinación: corren ${runs.map(runText).join(' y ')}; cuando termine una, sigue ${queue[0].session}.`);
   } else if (queue.length) {
     const st = s.secondTurn;
-    lines.push(st && st.open
-      ? `Coordinación: corre ${runText(runs[0])}; hay lugar para una segunda (${closedText(st)}): ${arranca(queue[0])}.`
-      : `Coordinación: corre ${runText(runs[0])}; la segunda no entra (${closedText(st)}): cuando termine, sigue ${queue[0].session}.`);
+    // con la reserva de otra sesión, el otro lugar lo decide la reserva: hay segundo lugar a su lado, o se dice por qué no
+    // (el 12/12 el aviso ofrecía «una segunda» que la reserva no dejaba tomar, T-1015)
+    const foreignRsv = rsv && rsv.inForce && rsv.ownerAlive !== false && !owns(rsv, queue[0].sid) && !given;
+    const a = st && st.open ? arranca(queue[0]) : null;
+    lines.push(st && st.open && !(foreignRsv && besideWhy)
+      ? `Coordinación: corre ${runText(runs[0])}; ${foreignRsv ? a : `hay lugar para una segunda (${closedText(st)}): ${a}`}.`
+      : `Coordinación: corre ${runText(runs[0])}; la segunda no entra (${foreignRsv && besideWhy ? besideWhy : closedText(st)}): ${foreignRsv && a ? a : `cuando termine, sigue ${queue[0].session}`}.`);
   }
   // una vez por espera (T-824): la pregunta ya se hizo; si la sesión anota otra espera, sale de nuevo
   const trabajaron = s.suiteWaiting.filter((x) => x.sid !== sid && x.worked).sort((a, b) => a.since - b.since);

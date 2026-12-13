@@ -420,6 +420,29 @@ test('T-580b OwnerWait_LaPrimeraDeLaFila_PaseConReserva_NoConElTurnoOcupado @T-5
   assert.match(text, /Reserva del turno: «pase adversarial \(Workflow\)» de Ana, desde las \d\d:\d\d \(vence a las \d\d:\d\d\)/);
   assert.match(text, /Esperando turno de suite o portón: Bea desde las \d\d:\d\d/);
 });
+// 🔴 mutación: que el aviso, con la reserva de otra sesión, diga «cuando se suelte» aunque haya lugar a su lado, ofrezca
+// el segundo lugar con poca memoria, o diga «hay lugar para una segunda» que la reserva no deja tomar (el 12/12, T-1015).
+test('T-1015 Aviso_ConReservaDeOtra_OfreceElSegundoLugar @T-1015', () => {
+  const t = toy();
+  viva(t, 'ses-ana', 'Pinola');
+  viva(t, 'ses-bea', 'Bea');
+  espera(t, 'ses-bea', '120 suites de repo', mins(30));
+  const aviso = (pct) => C.capNotice({ ...turnOpts(t), sessionId: COORD, readMemory: () => ({ pct, why: null }) }) || '';
+  reserva(t, { sid: COORD, session: 'Coordinadora', what: 'revisores de la 9.9', to: 'ses-ana', toSession: 'Pinola', at: mins(5) });
+  // con memoria: el segundo lugar al lado de la reserva, con el comando
+  assert.match(aviso(55), /no corre ninguna suite completa y hay 1 esperando turno: hay lugar para una segunda al lado de la reserva de Pinola \(memoria libre 55 %, piso 40 %\): dale el «arrancá» a Bea: heavy-turn\.js grant --to ses-bea\./);
+  // debajo del piso: como antes, cuando se suelte
+  const low = aviso(30);
+  assert.match(low, /el turno está reservado para «revisores de la 9\.9» de Pinola hasta las \d\d:\d\d: cuando se suelte, sigue Bea/);
+  assert.doesNotMatch(low, /grant --to/);
+  // la ejecución de Pinola corre con su reserva y Bea espera un pase: no hay «una segunda» que ofrecer, y dice por qué
+  fs.writeFileSync(path.join(coordDir(t), 'suite-waits', 'ses-bea.json'), JSON.stringify({ sid: 'ses-bea', what: 'pase adversarial (Workflow)', at: mins(30) }));
+  const slot = HT.slotFiles(t.home)[0];
+  fs.writeFileSync(slot, JSON.stringify({ pid: process.pid, sid: 'ses-ana', session: 'Pinola', what: '204 suites de repo', at: mins(3) }));
+  const withPass = aviso(55);
+  assert.match(withPass, /corre Pinola \(204 suites de repo, desde las \d\d:\d\d\); la segunda no entra \(un pase no va al lado de una ejecución grande\): el turno está reservado para «revisores de la 9\.9» de Pinola hasta las \d\d:\d\d: cuando se suelte, sigue Bea\./);
+  assert.doesNotMatch(withPass, /hay lugar para una segunda/);
+});
 
 // 🔴 mutación: no avisar a la sesión cuya reserva se reemplazó por la de otra, o avisar al renovar la de la misma sesión.
 test('T-580c OwnerWait_ReservaReemplazada_AvisaALaDeAntes_RenovarNo @T-580', () => {

@@ -134,7 +134,10 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
   const que = toolName === 'Workflow' ? 'un Workflow (un abanico de agentes)' : 'un pase adversarial';
   // de quién son el «arrancá» y la reserva lo dice la regla única del turno (heavy-turn.js reserveRelation)
   const HT = turnModule();
-  if (HT.grantRelation(g, sid) === 'for') return { status: 'con-turno', message: null };
+  // el «arrancá» dado como segundo lugar, al lado de la reserva de otra sesión (T-1015), es para una ejecución grande: un
+  // pase no tiene proceso que lo ocupe mientras corre, y al lado de la reserva va con el pase extra
+  const secondPlace = HT.grantRelation(g, sid) === 'for' && Boolean(g.second);
+  if (HT.grantRelation(g, sid) === 'for' && !secondPlace) return { status: 'con-turno', message: null };
   // el turno que ya tiene esta sesión, tomado para un pase o un Workflow, es el de lo que lanza (se toma y después se
   // lanza), también con la reserva: se mira antes que ella, que si no frenaría a la sesión por su propio pase
   const propios = d.propios ? d.propios(sid) : [];
@@ -187,6 +190,7 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
   // la sesión queda en la fila del turno (@T-580): cuando se libere, owner-wait se lo reserva y la coordinadora le avisa
   const enFila = Boolean(d.anotarEspera && d.anotarEspera(sid, toolName === 'Workflow' ? 'pase adversarial (Workflow)' : 'pase adversarial'));
   const message = `Lanzás ${que} sin el turno de tarea pesada de esta máquina. ${quien.length ? `Lo tiene: ${quien.join(' · ')}.` : 'Nadie lo tiene, pero la coordinadora no te lo dio.'} `
+    + (secondPlace ? `Tu «arrancá» es el segundo lugar para una ejecución grande, no para un pase: al lado de la reserva, el pase va con el pase extra (heavy-turn.js extra-pass --to ${sid}). ` : '')
     + (enFila ? 'Quedaste en la fila del turno: cuando se libere, la coordinadora te lo reserva y te avisa; lanzalo entonces, directo, sin take. '
       : `Pedile a la coordinadora la reserva para lanzarlo (heavy-turn.js reserve --for "<qué>" --to ${sid}) y, cuando te la dé, lanzalo directo, sin take. `)
     + 'Varios pases a la vez dejan la máquina sin procesos.'
