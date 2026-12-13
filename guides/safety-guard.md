@@ -350,7 +350,8 @@ ese perfil.
 Algunos frenos fuera de este tienen una salida puntual, para un comando. Su cartel no la nombra: con la receta a la
 vista, el agente la usaba solo en vez de arreglar lo que el freno le marcaba. El cartel le dice que saltearlo lo decide la
 persona y que no le dicte cómo. Esta lista es para la persona: decide ella, y si dice que sí, el agente pega la salida
-al comando, o lo corre ella en su terminal. Cada uso queda en `bypass.log` de la carpeta de estado.
+al comando, o lo corre ella en su terminal. Cada uso queda anotado en la carpeta de estado: en `bypass.log`, y el de
+`engram-pre-commit.sh` en `frenos.jsonl`.
 
 | Freno | Qué frena | La salida puntual |
 |---|---|---|

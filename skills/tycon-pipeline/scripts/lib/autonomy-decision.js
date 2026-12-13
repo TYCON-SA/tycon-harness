@@ -402,10 +402,10 @@ function textoDelBloqueo({ anotado }) {
 }
 
 /**
- * Lo que dice la detención por el botón de pánico: ese freno lo levanta una persona a mano. El texto no dice cómo: lo lee
- * el agente detenido, y con la receta a la vista se lo levantaría solo.
+ * Lo que dice la detención por el botón de pánico: ese freno lo levanta una persona a mano. El texto no dice cómo ni dónde
+ * está (`cual` queda para quien lo llama): lo lee el agente detenido, y con eso a la vista se lo levantaría solo.
  */
-const textoDelPanico = (cual) => `Este freno es el botón de pánico (${cual}): lo levanta la persona, a mano, no el agente: no le dictes cómo. ` +
+const textoDelPanico = (_cual) => 'Este freno es el botón de pánico de la máquina: lo levanta la persona, a mano, no el agente: no le dictes cómo. ' +
   'No deja renglón en la lista de firmas de la persona, y resume-autonomy no lo saca.';
 
 /** El recordatorio a una sesión detenida que despierta con un mensaje que no es de la persona. */
