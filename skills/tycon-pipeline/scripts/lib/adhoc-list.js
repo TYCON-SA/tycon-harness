@@ -388,8 +388,9 @@ function riesgoDeLaLista(lista) {
 // la documentación de un producto: un texto que lee una persona, nunca algo que se ejecuta, se despliega o dirige a un
 // agente. Un `.txt` no entra: también son `requirements.txt`, `constraints.txt` o `CMakeLists.txt`
 const RE_DOCUMENTACION = /\.(md|markdown|rst|adoc)$/i;
-// las instrucciones de un agente (lo que lee la herramienta, no una persona): no son documentación aunque sean `.md`
-const RE_INSTRUCCIONES_DE_AGENTE = /(^|\/)(claude|agents|gemini|skill|copilot-instructions)\.md$|(^|\/)\.(claude|codex|cursor|github|agents|gemini)\//i;
+// las instrucciones de un agente (lo que lee la herramienta, no una persona): no son documentación aunque sean `.md`. Lo
+// que vive en una carpeta oculta (la de una herramienta, un agente o la plataforma) tampoco
+const RE_INSTRUCCIONES_DE_AGENTE = /(^|\/)(claude|agents|gemini|skill)\.md$|(^|\/)\.[^/]+\//i;
 // del arnés, lo que decide qué abre el camino corto sin persona, y quién firma: tocarlo no es de riesgo bajo aunque la lista
 // de lo sensible no lo nombre. Además, lo grave de los controles (producción, seguridad, firmas)
 const RE_DECIDE_EL_CARRIL = /(^|\/)(adhoc-[^/]*|marker-adhoc|risk-paths|topics|review-rounds|atdd-order|harness-repo|story-gate[^/]*|code-files|pipeline-advisor-context|delegation-routing)\.js$/i;
