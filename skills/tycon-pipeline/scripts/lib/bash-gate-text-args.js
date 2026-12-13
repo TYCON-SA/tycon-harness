@@ -107,6 +107,8 @@ function soloImprime(s, f) {
     const programa = /^[^<>]*/.exec(w[0])[0];
     if (!['echo', 'printf', 'cd'].includes(programa)) return false;
     if (programa !== 'printf') continue;
+    // y una primera palabra que el shell expande al correr (`$V`, `-[v]`, `~`) puede terminar en la opción
+    if (w[1] !== undefined && /[$`*?[\]{}~]/.test(w[1])) return false;
     // printf toma opciones sólo antes del formato: su primera palabra, ya sin comillas ni barras (`'-v'`, `\-v`,
     // `-'v'`), no puede tener forma de opción, un guion seguido de una letra o de otro guion (lo encontró el pase
     // adversarial). Un formato que empieza con «- » (una viñeta) no es una opción

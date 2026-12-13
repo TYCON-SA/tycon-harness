@@ -155,6 +155,10 @@ test('Constancias_TextoEntreComillasSimplesAUnMd_NoCorre', () => {
       "printf -'v' 'a[`tar -xf falta.tar -C sub`]' x",
       "printf ''-v 'a[$(tar -xf falta.tar -C sub)]' x",
       "printf -- '-v' 'a[$(tar -xf falta.tar -C sub)]' x",
+      // una primera palabra que el shell expande a la opción (la sexta vuelta del pase)
+      "printf $V 'a[$(tar -xf falta.tar -C sub)]' x",
+      "printf -[v] 'a[$(tar -xf falta.tar -C sub)]' x",
+      "printf ~ 'a[$(tar -xf falta.tar -C sub)]' x",
     ];
     for (const c of frenan) assert.ok(frena(correr(c)), `frena: ${c}`);
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }
