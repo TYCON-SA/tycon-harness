@@ -1,0 +1,155 @@
+'use strict';
+/**
+ * production-connection-quotes.test.js — la cadena de conexión se lee como la arma el shell.
+ *
+ * El shell junta en una sola palabra los pedazos pegados de una cadena: `Server=""<host>` le llega al programa como
+ * `Server=<host>`, igual que `Server=''<host>`, `"Server="<host>`, `Server=<ho>""<st>` o `Server=\<host>`. El freno
+ * leía el texto crudo: veía el valor vacío de las comillas, o sólo el primer pedazo, y un servidor declarado de
+ * producción pasaba (T-1040). Lo mismo con la clave del servidor que la cadena acepta con otro nombre
+ * (`Failover Partner`, al que el cliente se conecta si el principal no contesta, y los nombres sin el espacio).
+ * Lo que ya frenaba sigue frenando y lo que ya pasaba (localhost, un archivo de SQLite, un servidor de no producción)
+ * sigue pasando.
+ *
+ * stable-data: una casa y una raíz de repos de juguete en la carpeta temporal; HOME falso.
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..', '..');
+const GUARD = path.join(ROOT, 'scripts', 'hooks', 'prod-access-guard.js');
+const { casaDePrueba } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
+
+// armados por partes: el control de publicación lee el texto entero
+const AZURE = (delante) => [delante, 'database', 'windows', 'net'].join('.');
+const PROD = AZURE('acme-sql');
+const STAGING = AZURE('acme-sql-staging');
+const [P1, P2] = [PROD.slice(0, 4), PROD.slice(4)];   // `acme` y `-sql.database…`
+
+function mundo(t) {
+  const c = casaDePrueba('prod-comillas');
+  t.after(() => c.limpiar());
+  const { dir: raiz, home: casa, repos } = c;
+  const repo = path.join(repos, 'backend-acme');
+  fs.mkdirSync(path.join(casa, '.claude', 'shell-snapshots'), { recursive: true });
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(repo, '.tycon'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.tycon', 'production.json'), JSON.stringify({
+    servers: [
+      { host: PROD, environment: 'production', keychain: 'tycon-prod-acme' },
+      { host: STAGING, environment: 'no-produccion' },
+    ],
+  }));
+  return { raiz, env: c.env };
+}
+
+function decide(m, command) {
+  const ev = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: m.raiz, session_id: 'comillas' });
+  const env = { ...m.env, TYCON_PROD_SESSION_SINCE: '0' };
+  const r = spawnSync(process.execPath, [GUARD], { input: ev, env, encoding: 'utf8', timeout: 20000 });
+  return { frena: r.status === 2, status: r.status, err: r.stderr || '' };
+}
+
+const primeras = (s) => s.split('\n').slice(0, 3).join('\n');
+const EF = 'dotnet ef database update --connection ';
+
+function frenan(m, casos) {
+  const pasaron = casos.filter((cmd) => !decide(m, cmd).frena);
+  assert.deepStrictEqual(pasaron, [], `estos comandos nombran producción y pasaron:\n${pasaron.join('\n')}`);
+}
+
+function pasan(m, casos) {
+  const frenados = casos.map((cmd) => ({ cmd, r: decide(m, cmd) })).filter(({ r }) => r.status !== 0);
+  assert.deepStrictEqual(frenados.map(({ cmd }) => cmd), [],
+    `estos comandos no nombran producción y no pasaron:\n${frenados.map(({ cmd, r }) => `${cmd}\n  ${primeras(r.err)}`).join('\n')}`);
+}
+
+test('T1 ComillasVacias_DelanteDelHost_Frena — el agujero de la ficha: `Server=""<host>` sin comillas de afuera', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `${EF}Server=""${PROD}`,
+    `${EF}Server=""${PROD};Database=App`,
+    `${EF}Server=''${PROD}`,
+    `${EF}Server=""""${PROD}`,
+    `${EF}Server=""''${PROD}`,
+    `${EF}Data\\ Source=""${PROD}`,
+    `${EF}Address=""${PROD}`,
+    `${EF}Addr=''${PROD}`,
+    `${EF}--connection=Server=""${PROD}`,
+    `sqlcmd -C Server=""${PROD} -Q "select 1"`,
+    `CONN=Server=""${PROD} dotnet run`,
+    `CONN="Database=App; Server=${PROD}" dotnet run`,
+  ]);
+});
+
+test('T2 ComillasEnOtrasPosiciones_Frena — las comillas del medio, del final y las de un solo lado', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `${EF}Server=${P1}""${P2}`,
+    `${EF}Server=${P1}''${P2}`,
+    `${EF}Server=${P1}"${P2}"`,
+    `${EF}Server=${P1}'${P2}'`,
+    `${EF}Server="${P1}"${P2}`,
+    `${EF}Server='${P1}'${P2}`,
+    `${EF}"Server="${PROD}`,
+    `${EF}'Server='${PROD}`,
+    `${EF}"Server"=${PROD}`,
+    `${EF}Ser""ver=${PROD}`,
+    `${EF}Server""=${PROD}`,
+    `${EF}"Server=""${PROD}"`,
+    `${EF}"Server="'${PROD}'`,
+    `${EF}Server=$''${PROD}`,
+    `${EF}Server=$""${PROD}`,
+    `${EF}"Database=App;Server="${PROD}`,
+  ]);
+});
+
+test('T3 Escapes_Frena — la barra que el shell se come delante o en el medio del host', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `${EF}Server=\\${PROD}`,
+    `${EF}Server=${P1}\\${P2}`,
+    `${EF}Ser\\ver=${PROD}`,
+    `${EF}Server\\=${PROD}`,
+  ]);
+});
+
+test('T4 OtrosNombresDeLaClave_Frena — Failover Partner y los nombres sin espacio', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `${EF}"Server=localhost;Failover Partner=${PROD};Database=App"`,
+    `${EF}"Failover Partner=${PROD}"`,
+    `${EF}"FailoverPartner=${PROD}"`,
+    `${EF}"DataSource=${PROD}"`,
+    `${EF}"NetworkAddress=${PROD}"`,
+    `${EF}"Server=localhost;Failover Partner=""${PROD}"`,
+  ]);
+});
+
+test('T5 LoQueYaFrenaba_SigueFrenando — las formas enteras de siempre', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `${EF}"Server=${PROD}"`,
+    `${EF}"Server=${PROD};Database=App"`,
+    `${EF}Server=${PROD}`,
+    `${EF}'Data Source=${PROD}'`,
+  ]);
+});
+
+test('T6 LoQueNoEsProduccion_SiguePasando — local, archivos y no producción, también con comillas pegadas', (t) => {
+  const m = mundo(t);
+  pasan(m, [
+    `${EF}Server=""localhost`,
+    `${EF}"Server=localhost;Database=App"`,
+    `${EF}Server=''${STAGING}`,
+    `${EF}"Server=${STAGING};Failover Partner=localhost"`,
+    `${EF}"Data Source=app.db"`,
+    `${EF}Data\\ Source=""app.db`,
+    `${EF}"DataSource=app.db"`,
+    `${EF}"Data Source=data\\my app.db"`,
+    `${EF}"Database=App;Server=localhost" --project "My App"`,
+    `SERVER=localhost dotnet run`,
+  ]);
+});

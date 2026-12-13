@@ -3020,6 +3020,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/production-connection-quotes.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/install-guard.test.sh",
       "requiere": []
     },

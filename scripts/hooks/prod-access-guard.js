@@ -4684,7 +4684,11 @@ const TEXTUALES = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack', 'sed', '
 // una cadena de conexión no lleva paréntesis después de un nombre.
 const LLAMADA_DE_CODIGO = /^[A-Za-z_][\w$]*(?:\.[\w$]+)*\(/;            // `$(` no: es una sustitución del shell
 // también detrás de un `=` (`--conn=Server=x`, el valor de otra opción)
-const CONEXION = /(^|[;"'\s(=])(server|data source|addr|address|network address)\s*=\s*("[^"]*"|'[^']*'|[^;"'\s)]+)/gi;
+// `Failover Partner` es el servidor al que el cliente se conecta si el principal no contesta; los nombres de dos palabras
+// también se escriben juntos (`DataSource`, `FailoverPartner`, `NetworkAddress`)
+const CONEXION = /(^|[;"'\s(=])(server|data\s*source|addr|address|network\s*address|failover\s*partner)\s*=\s*("[^"]*"|'[^']*'|[^;"'\s)]+)/gi;
+// Las claves cuyo valor nunca es un archivo: `Data Source` sí puede nombrar uno (`Data Source=app.db` es SQLite)
+const CLAVE_SOLO_SERVIDOR = /^(?:server|failover\s*partner)$/i;
 // la cadena como valor de una asignación del principio del comando (`CONN=Server=x dotnet run`, también con la clave
 // después de otra: `CONN="Database=a;Server=x"`), que PREFIJOS saca del tramo: se lee con CONEXION, salvo la clave que
 // es el nombre de la asignación
@@ -4969,6 +4973,89 @@ function enProsa(t, clave, valor) {
     }
   }
   return vistas > 0;
+}
+
+/**
+ * Una palabra sin las comillas ni las barras que el shell se come, con lo que expande (`$X`, `$(…)`) tal cual: para la
+ * palabra que `expandWord` no puede dejar literal, así `agregar` la resuelve con las variables del comando, como al
+ * valor escrito sin comillas.
+ */
+function sinComillasDelShell(raw) {
+  const s = String(raw);
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\') { out += s[i + 1] || ''; i++; continue; }
+    if (c === "'") { const fin = s.indexOf("'", i + 1); out += fin < 0 ? s.slice(i + 1) : s.slice(i + 1, fin); i = fin < 0 ? s.length : fin; continue; }
+    if (c === '$' && s[i + 1] === "'") {
+      let j = i + 2;
+      while (j < s.length && s[j] !== "'") j += s[j] === '\\' ? 2 : 1;
+      out += s.slice(i + 2, Math.min(j, s.length)).replace(/\\(.)/g, '$1');
+      i = j; continue;
+    }
+    if (c === '"') {
+      let j = i + 1;
+      for (; j < s.length && s[j] !== '"'; j++) {
+        if (s[j] === '\\' && '"\\$`'.includes(s[j + 1] || '')) { out += s[j + 1]; j++; } else out += s[j];
+      }
+      i = j; continue;
+    }
+    out += c;
+  }
+  return out;
+}
+
+/**
+ * Las claves de servidor de las cadenas de conexión de un tramo como le llegan al programa: el shell junta los pedazos
+ * pegados de cada palabra y se come las comillas y las barras (`Server=""<host>`, `"Server="<host>`, `Ser\ver=<host>`,
+ * `Server=$''<host>` son `Server=<host>`). Sólo las palabras con comillas o barras: las demás el shell no las rearma y
+ * la lectura del texto crudo ya las vio iguales. En las asignaciones del principio (`prefijo`), la clave del principio
+ * de la palabra es el nombre de la variable (`SERVER=api.example.com npm start`), no una cadena.
+ * @returns {{valor:string, clave:string}[]}
+ */
+function conexionesComoLasArmaElShell(prefijo, resto) {
+  const sp = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
+  const budget = new sp.ExpansionBudget(64);
+  const palabras = [];
+  for (const [texto, esPrefijo] of [[prefijo, true], [resto, false]]) {
+    let crudas;
+    try { crudas = sp.splitWords(String(texto || '')); } catch { continue; }
+    for (const raw of crudas) {
+      if (!/["'\\]/.test(raw)) continue;
+      let e = null;
+      try { e = sp.expandWord(raw, { budget }); } catch { e = null; }
+      if (e && !e.unknown && !e.undecidable && !e.exhausted) {
+        for (const p of e.patterns.slice(0, 16)) palabras.push({ w: sp.patternToLiteral(p), esPrefijo });
+      } else {
+        palabras.push({ w: sinComillasDelShell(raw), esPrefijo });
+      }
+    }
+  }
+  const todas = palabras.map(({ w }) => w);
+  const out = [];
+  const re = new RegExp(CONEXION.source, 'gi');
+  for (const { w, esPrefijo } of palabras) {
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(w))) {
+      if (esPrefijo && m.index === 0 && !m[1]) continue;
+      let valor = sinComillas(m[3]).trim();
+      if (enProsa(todas, m[2], valor)) continue;
+      // un archivo con espacio en el nombre (`Data Source=data\my app.db`) es una sola palabra: se lee hasta el `;`
+      if (!/^["']/.test(m[3]) && valor.includes('\\')) {
+        const despues = w.slice(m.index + m[0].length);
+        let fin = 0;
+        while (fin < despues.length && !';"\')'.includes(despues[fin])) fin++;
+        const entero = (valor + despues.slice(0, fin)).trim();
+        const partes = entero.split('\\');
+        const archivoConEspacio = partes.length >= 2 && !partes.some((x) => x.includes('/'))
+          && !FIN_DE_SERVIDOR.test(partes[0]) && partes.slice(1).some((x) => /\s/.test(x)) && /\.[a-z0-9]+$/i.test(partes[partes.length - 1]);
+        if (entero !== valor && archivoConEspacio) valor = entero;
+      }
+      out.push({ valor, clave: m[2] });
+    }
+  }
+  return out;
 }
 
 /** @returns {{host:string|null, crudo:string, via:string}[]} los servidores que el comando nombra */
@@ -5349,7 +5436,7 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
         const valorAsignado = sinComillas(m[3]).trim();
         const servidorAsignado = valorAsignado.split(/[\\,]/)[0].replace(/^(?:tcp|np|lpc):/i, '').trim().toLowerCase();
         if (/^(?:\.|\(local\)?|\(localdb\)?|\[::1\]?|:memory:)$/.test(servidorAsignado)) continue;
-        if (valorAsignado && !LLAMADA_DE_CODIGO.test(valorAsignado)) agregar(valorAsignado.replace(/^tcp:/i, ''), 'cadena', m[2].toLowerCase() === 'server');
+        if (valorAsignado && !LLAMADA_DE_CODIGO.test(valorAsignado)) agregar(valorAsignado.replace(/^tcp:/i, ''), 'cadena', CLAVE_SOLO_SERVIDOR.test(m[2]));
       }
       CONEXION.lastIndex = 0;
       while ((m = CONEXION.exec(sinPrefijo))) {
@@ -5383,7 +5470,14 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
           if (whole !== valor && fileWithSpace) valor = whole;
         }
         if (!valor || LLAMADA_DE_CODIGO.test(valor)) continue;
-        agregar(valor.replace(/^tcp:/i, ''), 'cadena', m[2].toLowerCase() === 'server');
+        agregar(valor.replace(/^tcp:/i, ''), 'cadena', CLAVE_SOLO_SERVIDOR.test(m[2]));
+      }
+      // y la cadena como la arma el shell, que junta los pedazos pegados de una palabra: `Server=""<host>`,
+      // `"Server="<host>`, `Ser\ver=<host>` le llegan al programa como `Server=<host>`, y la lectura del texto crudo
+      // veía un valor vacío o un pedazo (T-1040). Sólo suma servidores: lo que la lectura cruda ya nombró sigue nombrado
+      for (const { valor, clave } of conexionesComoLasArmaElShell(prefijoDelTramo, sinPrefijo)) {
+        if (!valor || LLAMADA_DE_CODIGO.test(valor)) continue;
+        agregar(valor.replace(/^tcp:/i, ''), 'cadena', CLAVE_SOLO_SERVIDOR.test(clave));
       }
       const url = URL_SQL.exec(sinPrefijo);
       if (url) agregar(url[1], 'url');
