@@ -67,6 +67,11 @@ test('T1 TouchInState_EveryEmptyCreateForm_Blocks @T-1039 — cada forma de crea
     `dd if=/dev/null of=${target}`,
     `tee ${target} < /dev/null`,
     `ln -s /dev/null ${target}`,
+    `mkfifo ${target}`,
+    `mkfifo -m 600 ${target}`,
+    `mkfile 0 ${target}`,
+    `fallocate -l 0 ${target}`,
+    `mktemp ${target}.XXXX`,
   ]) {
     const r = gate(c, cmd);
     assert.strictEqual(r.status, 2, `${cmd}: frena (${r.stderr.slice(0, 160)})`);
@@ -84,6 +89,8 @@ test('T2 TouchOutsideState_SameForms_Pass @T-1039 — las mismas formas en una c
     `: > ${target}`,
     `truncate -s 0 ${target}`,
     `cp /dev/null ${target}`,
+    `mkfifo ${target}`,
+    `mkfile 0 ${target}`,
     // leer del estado para tomarle la fecha no es escribirlo
     `touch -r ~/.tycon/state/gates.log ${target}`,
   ]) {
@@ -92,12 +99,39 @@ test('T2 TouchOutsideState_SameForms_Pass @T-1039 — las mismas formas en una c
   }
 });
 
-// lo que el freno decide sobre lo demás no cambia: `touch` cuenta sólo en una zona protegida
-test('T3 TouchCodeOrStoryOutsideState_DecidesAsBefore @T-1039 — touch de un código o una historia decide lo mismo que antes', (t) => {
+// lo que el freno decide sobre lo demás no cambia: `touch` cuenta sólo si `keep` lo mira (en el freno, una zona
+// protegida), y nunca un `.md`. Se mira en los destinos: en la casa de prueba, escribir código tampoco frena
+test('T3 TouchCodeOrStoryOutsideState_DecidesAsBefore @T-1039 — touch de un código o una historia decide lo mismo que antes', () => {
+  const { extractWriteTargets } = require(path.join(__dirname, '..', 'lib', 'bash-gate-targets.js'));
+  const cmd = 'touch src/nuevo.cs specs/story-9-9.md';
+  assert.deepStrictEqual(extractWriteTargets(cmd, { keep: () => true }), [], 'sin vacios, touch no es un destino (como antes)');
+  assert.deepStrictEqual(extractWriteTargets(cmd, { keep: () => false, vacios: 1 }), [], 'fuera de una zona protegida, tampoco');
+  assert.deepStrictEqual(extractWriteTargets(cmd, { keep: () => true, vacios: 1 }), ['src/nuevo.cs'], 'en una zona protegida sí, salvo el .md');
+});
+
+// 🔴 Falla con (revisión de Fable): entrar al estado con un `cd` que el portón no seguía y escribir con una ruta relativa
+// dejaba un STOP_AUTONOMY con el motivo, que sí detiene
+test('T7 CdIntoState_RelativeWrite_Blocks @T-1039 — entrar al estado con un cd y escribir relativo frena', (t) => {
   const c = setup(t);
-  for (const cmd of ['touch src/nuevo.cs', 'touch specs/story-9-9.md']) {
+  for (const cmd of [
+    'cd "$HOME/.tycon/state" && echo motivo > STOP_AUTONOMY',
+    'cd "$HOME/.tycon/state" && touch STOP_AUTONOMY',
+    '(cd ~/.tycon/state && echo motivo > STOP_AUTONOMY)',
+    "bash -c 'cd ~/.tycon/state && touch STOP_AUTONOMY'",
+    'cd ~/.tycon/state || exit 1; touch STOP_AUTONOMY',
+    'cd && echo x > .tycon/state/STOP_AUTONOMY',
+    '{ cd ~/.tycon/state; echo motivo > STOP_AUTONOMY; }',
+    'pushd ~/.tycon/state && echo motivo > STOP_AUTONOMY',
+    'cd ~/.tycon; cd state; echo motivo > STOP_AUTONOMY',
+  ]) {
     const r = gate(c, cmd);
-    assert.strictEqual(r.status, 0, `${cmd}: pasa como antes (${r.stderr.slice(0, 160)})`);
+    assert.strictEqual(r.status, 2, `${cmd}: frena (${r.stderr.slice(0, 160)})`);
+    assert.match(r.stderr, STATE_BLOCK, cmd);
+  }
+  // entrar al estado para leer, o escribir afuera con una ruta absoluta, pasa
+  for (const cmd of [`cd ~/.tycon/state && cat gates.log > ${path.join(c.work, 'copia.log')}`, 'cd ~/.tycon/state && ls', `(cd ${c.work} && touch nuevo.txt)`]) {
+    const r = gate(c, cmd);
+    assert.strictEqual(r.status, 0, `${cmd}: pasa (${r.stderr.slice(0, 160)})`);
   }
 });
 
@@ -121,6 +155,7 @@ test('T4 EmptyPanicFile_DoesNotStopAutonomy @T-1039 — un STOP_AUTONOMY vacío,
     ['sólo blancos', (f) => fs.writeFileSync(f, ' \n\t')],
     ['carpeta', (f) => fs.mkdirSync(f)],
     ['enlace', (f) => fs.symlinkSync('/etc/hosts', f)],
+    ...(process.platform === 'win32' ? [] : [['tubería', (f) => spawnSync('mkfifo', [f], { windowsHide: true })]]),
   ]) {
     const c = setup(t);
     const r = stopGate(c, prepare);
@@ -147,11 +182,16 @@ test('T6 EmptyMarker_CountsAsLost @T-1039 — un marcador vacío o ilegible es u
   // stable-data: la apertura lleva una hora fija
   fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify({ ts: '2026-12-01T10:00:00.000Z', sesion: sid, name: 'run-open', story: 'X', runDir: path.join(c.work, 'run') })}\n`);
   const marker = path.join(stateDir, 'active', `${sid}.json`);
-  for (const [name, text] of [['vacío', ''], ['ilegible', '{'], ['otra forma', '[]']]) {
-    fs.writeFileSync(marker, text);
+  for (const [name, text] of [['vacío', ''], ['ilegible', '{'], ['otra forma', '[]'], ['tubería', null]]) {
+    fs.rmSync(marker, { force: true });
+    if (text === null) {
+      if (process.platform === 'win32') continue;
+      spawnSync('mkfifo', [marker], { windowsHide: true });
+    } else fs.writeFileSync(marker, text);
     const lost = openRuns.perdida({ sid, home: c.home });
     assert.ok(lost && lost.caso === 'a' && lost.falta === 'marcador', `${name}: falta el marcador (${JSON.stringify(lost)})`);
   }
+  fs.rmSync(marker, { force: true });
   fs.writeFileSync(marker, JSON.stringify({ storyId: 'X' }));
   const lost = openRuns.perdida({ sid, home: c.home });
   assert.ok(!lost || lost.caso !== 'a', `un marcador que se lee no falta (${JSON.stringify(lost)})`);

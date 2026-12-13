@@ -100,16 +100,29 @@ let registro = null;
 function usarRegistro(f) { registro = f; }
 function logHookError(...a) { if (registro) registro(...a); }
 
+// Los que crean un archivo vacío (o una tubería) con el nombre que les dan: las opciones que llevan un valor (lo que leen,
+// no lo que crean) y cuántos argumentos van antes de los archivos (el tamaño de `mkfile`)
+const CREAN_VACIOS = {
+  touch: { conValor: /^-[A-Za-z]*[rdtA]$|^--(?:reference|date|time)$/, antes: 0 },
+  gtouch: { conValor: /^-[A-Za-z]*[rdtA]$|^--(?:reference|date|time)$/, antes: 0 },
+  mkfifo: { conValor: /^-[A-Za-z]*m$|^--(?:mode|context)$/, antes: 0 },
+  mkfile: { conValor: /^$/, antes: 1 },
+  fallocate: { conValor: /^-[A-Za-z]*[lo]$|^--(?:length|offset)$/, antes: 0 },
+  mktemp: { conValor: /^-[A-Za-z]*[pt]$|^--(?:tmpdir|suffix)$/, antes: 0 },
+};
+
 /**
- * Los archivos que crean vacíos los `touch` de una lectura del lector común (`comandos`), salvo los `.md` y lo que corre
- * en otro shell (T-1039). Con `vacios`, `extractWriteTargets` los cuenta si `keep` los mira: en el freno, si caen en una
- * zona protegida (el estado, el árbol instalado). Lo que el freno decide sobre un código o una historia tocados no cambia.
- * El valor de `-r`, `-d`, `-t` y `-A` es lo que `touch` lee, no lo que crea. `conAnsi` lee una palabra cruda del shell.
+ * Los archivos que crean vacíos los `touch` (y `mkfifo`, `mkfile`, `fallocate`, `mktemp`) de una lectura del lector
+ * común (`comandos`), salvo los `.md` y lo que corre en otro shell (T-1039). Con `vacios`, `extractWriteTargets` los
+ * cuenta si `keep` los mira: en el freno, si caen en una zona protegida (el estado, el árbol instalado). Lo que el freno
+ * decide sobre un código o una historia tocados no cambia. `conAnsi` lee una palabra cruda del shell.
  */
 function archivosQueCreaVacios(comandos, conAnsi) {
   const out = [];
   for (const c of comandos || []) {
-    if (c.adentro || !/^g?touch$/.test(String(c.programa || ''))) continue;
+    const forma = Object.prototype.hasOwnProperty.call(CREAN_VACIOS, c.programa) ? CREAN_VACIOS[c.programa] : null;
+    if (c.adentro || !forma) continue;
+    let antes = forma.antes;
     const pal = c.palabras || [];
     const crudas = c.crudas || [];
     const desfase = crudas.length - pal.length;
@@ -118,8 +131,9 @@ function archivosQueCreaVacios(comandos, conAnsi) {
       const w = typeof pal[i] === 'string' ? pal[i] : (desfase >= 0 ? conAnsi(crudas[i + desfase] || '') : '');
       if (!w) continue;
       if (!sinOpciones && w === '--') { sinOpciones = true; continue; }
-      if (!sinOpciones && /^-[A-Za-z]*[rdtA]$|^--(?:reference|date|time)$/.test(w)) { i++; continue; }
+      if (!sinOpciones && forma.conValor.test(w)) { i++; continue; }
       if (!sinOpciones && w.startsWith('-') && w !== '-') continue;
+      if (antes > 0) { antes--; continue; }
       if (!/\.md$/i.test(w)) out.push(w);
     }
   }

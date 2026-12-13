@@ -193,7 +193,10 @@ const NO_SE_VE = new RegExp(`[\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u20
  */
 function archivoDelPanico(estado) {
   const p = path.join(estado, 'STOP_AUTONOMY');
-  try { fs.lstatSync(p); } catch (_) { return { esta: false }; }
+  let st;
+  try { st = fs.lstatSync(p); } catch (_) { return { esta: false }; }
+  // en Windows no hay O_NOFOLLOW: el enlace se mira antes de abrir
+  if (st.isSymbolicLink()) return { esta: true, vale: false, motivo: 'es un enlace, no un archivo común' };
   let fd = null;
   try {
     // sin seguir un enlace y sin esperar a una tubería: se mira qué es después de abrirlo

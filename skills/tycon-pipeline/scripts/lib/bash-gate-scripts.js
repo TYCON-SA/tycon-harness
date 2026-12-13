@@ -30,7 +30,7 @@ const { CUERPOS_A_JUZGAR, LECTORES_DE_HISTORIA, NO_VA_FUERA_DEL_FOR, comodinDelS
 const { CONTROL, ENVOLTORIOS, MARKER_LEE, VARIABLE_DEL_SHELL, anotarBorradosDeLaStory, anotarEscriturasConsola, destinosArmados, esteGuion, extractWriteTargets, gitQueLee, gitQueNombra, heredocs, opcionesDelInterprete, origenesMovidos, programaDelSistema, sedQueLee, sinContinuaciones, stripNonCommandText, tramos } = require('./bash-gate-targets.js');
 const { carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, deshacenEnBloque, destinosBorrados, guionesDeShellEscritos, sinCuerposDeTexto } = require('./bash-gate-commands.js');
 const { valoresDeLaVariable } = require('./bash-gate-loop-values.js');
-const { carpetasPosibles } = require('./bash-gate-cd-parts.js');
+const { carpetasPosibles, escritoTrasUnCd } = require('./bash-gate-cd-parts.js');
 
 // programas que no corren sus argumentos: un guion que aparece entre ellos se lee o se nombra, no se ejecuta. Son los
 // lectores y vecinos que el freno ya conoce (LEE_ARCHIVOS, VECINOS, sin los intérpretes ni `cd`) más estos
@@ -550,7 +550,8 @@ function estadoPorOtroPrograma(cmd, cwd, sesion, enElEstado) {
     // (un `touch` cuenta: sólo frena lo que cae en el estado)
     for (const d of destinosResueltos(texto, cwd, process.platform, { keep: () => true, vacios: true })) if (enElEstado(d.abs)) return d.abs;
   }
-  return null;
+  // lo relativo que escribe tras entrar al estado con un `cd` que el portón no sigue (T-1039)
+  return escritoTrasUnCd(cmd, [cmd, ...porOtro, ...adentro], [cwd, sesion], enElEstado);
 }
 
 /**

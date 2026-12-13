@@ -36,9 +36,14 @@ const gatesPath = (home) => path.join(stateDir(home || os.homedir()), 'gates.log
 // la misma clave de archivo que los ganchos (decisión 11): una distinta frenaría una ejecución sana
 const { sessionIdFileKey } = require('./session-id.js');
 const markerPath = (sid, home) => path.join(stateDir(home || os.homedir()), 'active', `${sessionIdFileKey(sid)}.json`);
-// el marcador se lee como un objeto JSON; vacío, ilegible o con otra forma, no es un marcador
+// el marcador es un archivo común que se lee como un objeto JSON; vacío, ilegible, con otra forma, una tubería o un
+// enlace (que colgarían la lectura) no es un marcador
 const marcadorLegible = (p) => {
-  try { const m = JSON.parse(fs.readFileSync(p, 'utf8')); return Boolean(m) && typeof m === 'object' && !Array.isArray(m); } catch (_) { return false; }
+  try {
+    if (!fs.lstatSync(p).isFile()) return false;
+    const m = JSON.parse(fs.readFileSync(p, 'utf8'));
+    return Boolean(m) && typeof m === 'object' && !Array.isArray(m);
+  } catch (_) { return false; }
 };
 const copiaPath = (runDir) => path.join(runDir, 'run-open.json');
 

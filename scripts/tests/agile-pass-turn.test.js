@@ -286,6 +286,12 @@ test('APT14 TieneCorrida_SoloConUnMarcadorQueSeLee @T-1039', () => {
     assert.strictEqual(L.tieneCorrida('ses-a'), false, 'vacío no es un marcador');
     fs.writeFileSync(marker, '[]');
     assert.strictEqual(L.tieneCorrida('ses-a'), false, 'otra forma no es un marcador');
+    if (process.platform !== 'win32') {
+      fs.rmSync(marker);
+      spawnSync('mkfifo', [marker], { windowsHide: true });
+      assert.strictEqual(L.tieneCorrida('ses-a'), false, 'una tubería no se lee (no cuelga) ni es un marcador');
+      fs.rmSync(marker);
+    }
     fs.writeFileSync(marker, JSON.stringify({ storyId: 'X' }));
     assert.strictEqual(L.tieneCorrida('ses-a'), true, 'un marcador que se lee');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }

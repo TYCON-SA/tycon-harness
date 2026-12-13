@@ -217,7 +217,10 @@ function lectores(home, now) {
     // un marcador que se lee como marcador: un archivo vacío o ilegible en su lugar no saca a la sesión del turno (T-1039)
     tieneCorrida: (sid) => {
       try {
-        const m = JSON.parse(fs.readFileSync(path.join(stateDir, 'active', `${String(sid).replace(/[/\\]/g, '_')}.json`), 'utf8'));
+        const p = path.join(stateDir, 'active', `${String(sid).replace(/[/\\]/g, '_')}.json`);
+        // un archivo común: una tubería o un enlace en su lugar no se leen (colgarían el gancho)
+        if (!fs.lstatSync(p).isFile()) return false;
+        const m = JSON.parse(fs.readFileSync(p, 'utf8'));
         return Boolean(m) && typeof m === 'object' && !Array.isArray(m);
       } catch (_) { return false; }
     },

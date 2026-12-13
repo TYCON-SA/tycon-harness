@@ -621,9 +621,12 @@ function barrerFirewallVencido() {
     const marca = `${estado}.barrido-por-tope`;
     // la hora del último barrido va escrita adentro, no en la fecha del archivo: tocarlo (`touch`) no lo saltea (T-1039)
     try {
-      const ultimo = Date.parse(fs.readFileSync(marca, 'utf8').trim());
+      // un archivo común: una tubería o un enlace en su lugar no se leen (colgarían el freno), y el barrido va
+      const ultimo = fs.lstatSync(marca).isFile() ? Date.parse(fs.readFileSync(marca, 'utf8').trim()) : NaN;
       if (Number.isFinite(ultimo) && ultimo <= Date.now() && Date.now() - ultimo < 10 * 60 * 1000) return;
     } catch (_) { /* sin marca: va */ }
+    // lo que no es un archivo común se saca antes: escribir en una tubería se queda esperando
+    try { if (!fs.lstatSync(marca).isFile()) fs.unlinkSync(marca); } catch (_) { /* no está: se crea */ }
     fs.writeFileSync(marca, new Date().toISOString());
     const cierre = path.join(__dirname, 'prod-firewall-close.js');
     if (!fs.existsSync(cierre)) return;
