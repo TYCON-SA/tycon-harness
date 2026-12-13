@@ -186,36 +186,89 @@ function nombraBorradoAzure(texto) {
 // Lo que el shell expande esconde la clave del texto crudo: `Ser{ver,a}=<host>`, `Ser${X:-ver}=<host>` y
 // `A=ver; … Ser$A=<host>` son `Server=<host>`, y `sql${NADA}cmd` es `sqlcmd`. Pasado el tope, un texto con llaves,
 // una variable, una sustitución o un comodín (`{`, `$`, la comilla invertida, `*`, `?`, `[`; `sqlcm?` puede ser
-// `sqlcmd`) también se frena sin parsear: sin expandir no se sabe qué arman (T-1057). El cuerpo de un heredoc no se
-// mira para eso: el shell no le abre llaves ni comodines, y es la entrada del programa, no sus argumentos (un JSON
-// largo en `cat > f.json <<E` pasa). Sí se mira, con el resto, sin comillas ni barras y sin las variables vacías.
-// En el corpus de comandos reales no hay ninguno de más de 32 KB: el costo es partir el comando.
+// `sqlcmd`) también se frena sin parsear: sin expandir no se sabe qué arman (T-1057). El cuerpo de un heredoc que
+// recibe un programa que sólo copia su entrada (`cat`, `tee`) no se mira para eso: el shell no le abre llaves ni
+// comodines, y es texto, no un comando (un JSON largo en `cat > f.json <<E` pasa). Sí se mira, con el resto, sin
+// comillas ni barras y sin las variables vacías. En el corpus de comandos reales no hay ninguno de más de 32 KB.
 const MAX_CMD = 32 * 1024;
 const EXPANSION_QUE_ARMA = /[{$\x60*?[]/;   // \x60 es la comilla invertida
 // las variables, sin recorrer de más: `[^{}$]*` se corta en la próxima `$`, así miles de `${` sin cerrar no crecen
 // con el cuadrado del largo
 const VARIABLE_SIMPLE = /\$\{[^{}$]*\}|\$(?:[A-Za-z_]\w*|\d+|[@*#?!-])/g;
 
+// Los programas que sólo copian su entrada: el cuerpo de un heredoc que reciben es texto, no un comando
+const SOLO_COPIAN_LA_ENTRADA = new Set(['cat', 'tee']);
+
 /**
- * El texto sin los cuerpos de sus heredocs, en una pasada por líneas: cada `<<FIN` (o `<<-FIN`, `<<'FIN'`) de una línea
- * deja pendiente su fin, y las líneas siguientes son cuerpo hasta la que lo dice. Un heredoc sin fin es cuerpo hasta
- * el final, como para el shell. Sin parsear el comando: es para el tope de tamaño, donde no se parsea.
+ * El texto sin los cuerpos de heredoc que se pueden saltear con certeza, en una pasada por letras. Un cuerpo se
+ * saltea sólo si su `<<` está fuera de comillas y de un comentario, su fin es una palabra fija (sin `$` ni comilla
+ * invertida; `E'F'` es `EF`), lo recibe `cat` o `tee`, y la línea del comando no tiene un caño, `$(…)` ni la comilla
+ * invertida (que pueden mandar el cuerpo a un shell o volverlo un argumento). El cuerpo empieza cuando termina la línea
+ * del comando: una barra al final o una comilla abierta la siguen en la próxima. Cualquier otro cuerpo se lee como
+ * comando: ante la duda, se mira. Un cuerpo salteado sin fin llega hasta el final, como para el shell.
  */
 function sinCuerposDeHeredoc(texto) {
   const lineas = String(texto).split('\n');
-  const pendientes = [];
-  let actual = 0;
   const out = [];
+  const pendientes = [];      // { fin, tabs, saltar }, en el orden en que el shell los lee
+  let activos = 0;            // los de líneas de comando ya terminadas
+  let actual = 0;
+  let comilla = null;         // la comilla que sigue abierta en la línea siguiente
+  let primera = '';           // la primera palabra del comando simple de ahora
+  let juntando = true;
+  let deEstaLinea = [];       // los heredocs de la línea de comando de ahora
+  let dudosa = false;         // la línea de comando tiene un caño, `$(…)` o la comilla invertida
+  const fin = (p, linea) => (p.tabs ? linea.replace(/^\t+/, '') : linea) === p.fin;
   for (const linea of lineas) {
-    if (actual < pendientes.length) {
+    if (actual < activos) {
       const p = pendientes[actual];
-      if ((p.tabs ? linea.replace(/^\t+/, '') : linea) === p.fin) actual++;
+      if (fin(p, linea)) actual++;
+      if (!p.saltar) out.push(linea);       // un cuerpo que no se saltea se mira, sin buscarle heredocs propios
       continue;
     }
     out.push(linea);
-    const re = /(?<!<)<<(?!<)(-?)[ \t]*\\?(['"]?)([A-Za-z0-9_.-]+)\2/g;   // `<<<` es otra cosa
-    let m;
-    while ((m = re.exec(linea))) pendientes.push({ fin: m[3], tabs: m[1] === '-' });
+    let continua = false;
+    for (let i = 0; i < linea.length; i++) {
+      const c = linea[i];
+      if (comilla === "'") { if (c === "'") comilla = null; continue; }
+      if (comilla === '"') {
+        if (c === '\\') i++;
+        else if (c === '"') comilla = null;
+        else if (c === '\x60' || (c === '$' && linea[i + 1] === '(')) dudosa = true;
+        continue;
+      }
+      if (c === '\\') {
+        if (i === linea.length - 1) continua = true;
+        else if (juntando) primera += '\0';             // una barra en el nombre del programa: no es `cat`
+        i++; continue;
+      }
+      if (c === "'" || c === '"') { comilla = c; if (juntando) primera += '\0'; continue; }
+      if (c === '#' && (i === 0 || /\s/.test(linea[i - 1]))) break;
+      if (c === '\x60' || (c === '$' && linea[i + 1] === '(') || c === '|') dudosa = true;
+      if (';&|()'.includes(c)) { primera = ''; juntando = true; continue; }
+      if (/\s/.test(c)) { if (primera) juntando = false; continue; }
+      if (c === '<' && linea[i + 1] === '<' && linea[i + 2] !== '<' && linea[i - 1] !== '<') {
+        const r = /^<<(-?)[ \t]*([^\s;&|<>()]+)/.exec(linea.slice(i, i + 512));
+        if (!r) continue;
+        i += r[0].length - 1;
+        const palabra = r[2];
+        const fija = !/[$\x60]/.test(palabra);
+        const p = { fin: fija ? palabra.replace(/\\(.)/g, '$1').replace(/['"]/g, '') : null, tabs: r[1] === '-',
+          saltar: fija && SOLO_COPIAN_LA_ENTRADA.has(primera) };
+        pendientes.push(p);
+        deEstaLinea.push(p);
+        juntando = false;
+        continue;
+      }
+      if (juntando) primera += c;
+    }
+    if (dudosa) for (const p of deEstaLinea) p.saltar = false;
+    if (comilla || continua) continue;                    // la línea del comando sigue en la próxima
+    activos = pendientes.length;
+    deEstaLinea = [];
+    dudosa = false;
+    primera = '';
+    juntando = true;
   }
   return out.join('\n');
 }
@@ -5091,18 +5144,34 @@ function sinComillasDelShell(raw, { zsh = false, marcar = false } = {}) {
 
 /**
  * Si las letras de alguna clave de servidor de CONEXION (sin los espacios) aparecen en orden, salteando lo que haya en
- * el medio, antes del último `=` de la palabra: lo que unas llaves sin abrir pueden volver esa clave. Una pasada por
- * clave, sin volver atrás.
+ * el medio, antes del último `=` de la palabra: lo que unas llaves sin abrir pueden volver esa clave. Un rango de
+ * letras (`{r..t}`) vale por cualquiera de las suyas, y una variable sin resolver (`$X`, `${X}`, `$(…)`) por cualquier
+ * tramo: puede valer `ver`. Se mira en cada lectura de la palabra (la de `$'\x53'` ya dice `S`). Una pasada por clave,
+ * sin volver atrás.
  */
 const LETRAS_DE_CLAVES = ['server', 'datasource', 'addr', 'failoverpartner'];
+const RANGO_DE_LETRAS = /\{(.)\.\.(.)(?:\.\.[-+]?\d+)?\}/y;
 function puedeArmarUnaClave(palabra) {
   const s = String(palabra);
   const hasta = s.lastIndexOf('=');
   if (hasta < 0) return false;
   const t = s.slice(0, hasta).toLowerCase();
+  if (/\$[A-Za-z_{(]/.test(t)) return true;
   return LETRAS_DE_CLAVES.some((clave) => {
     let k = 0;
-    for (let i = 0; i < t.length && k < clave.length; i++) if (t[i] === clave[k]) k++;
+    for (let i = 0; i < t.length && k < clave.length; i++) {
+      if (t[i] === '{') {
+        RANGO_DE_LETRAS.lastIndex = i;
+        const r = RANGO_DE_LETRAS.exec(t);
+        if (r) {
+          const [a, b] = [r[1], r[2]].sort();
+          if (clave[k] >= a && clave[k] <= b) k++;
+          i += r[0].length - 1;
+          continue;
+        }
+      }
+      if (t[i] === clave[k]) k++;
+    }
     return k === clave.length;
   });
 }
@@ -5214,6 +5283,7 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
   };
   // Los rangos, como los grupos con llaves adentro, no se abrían antes: van con éstos, después de los planos
   const PARECE_RANGO = /^(?:[-+]?\d+\.\.[-+]?\d+|[^\\]\.\.[^\\])(?:\.\.[-+]?\d+)?$/;
+  const PARECE_RANGO_ACA = /(?:[-+]?\d+\.\.[-+]?\d+|[^\\]\.\.[^\\])(?:\.\.[-+]?\d+)?/y;
   const gruposDeLlaves = (x, tope, soloPlanos = false) => {
     const pila = [];
     const planos = [];
@@ -5228,7 +5298,15 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
         if (g.expansion || soloPlanos && !g.coma) continue;
         if (!g.coma) {
           // un rango de 256 o menos entra en 26 caracteres entre sus llaves: lo más largo ni se copia
-          if (!g.plano || conLlaves.length >= tope || i - g.ini > 27) continue;
+          if (!g.plano || conLlaves.length >= tope) continue;
+          if (i - g.ini > 27) {
+            // un rango tan largo no se abre (`{r..r..0000000000000000000001}`): queda anotado como un tope pasado.
+            // Se mira en el mismo texto, sin copiarlo
+            PARECE_RANGO_ACA.lastIndex = g.ini + 1;
+            const r = PARECE_RANGO_ACA.exec(x);
+            if (r && r.index + r[0].length === i) recorte = true;
+            continue;
+          }
           const contenido = x.slice(g.ini + 1, i);
           const alts = PARECE_RANGO.test(contenido) ? rangoDeLlaves(contenido) : null;
           if (alts) conLlaves.push({ ini: g.ini, fin: i, alts });
@@ -5350,7 +5428,7 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
     // un tope pasado deja alternativas sin leer: si las letras de una clave aparecen en orden antes de un `=`, una de
     // ellas puede armarla (`Ser{1,2,…,600,ver}=<host>`). Un tope que se pasa no deja pasar sin mirar; una palabra sin
     // esas letras (`x{a,b}{c,d}…{q,r}=1`, el código de un heredoc) sigue pasando
-    if (recorte && puedeArmarUnaClave(raw)) llavesSinAbrir = true;
+    if (recorte && [raw, ...lecturas].some(puedeArmarUnaClave)) llavesSinAbrir = true;
   }
   const todas = palabras.map(({ w }) => w);
   const out = [];

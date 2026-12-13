@@ -170,6 +170,13 @@ test('T8 MasDe32KB_ConExpansiones_Frena — el tope de tamaño no deja pasar una
     `bash <<E\nsql\${NADA}cmd -S ${PROD} -Q "select 1"\n${relleno}\nE`,
     // y las llaves de la línea del comando sí se miran, aunque después venga un heredoc
     `dotnet run Ser{ver,a}=${PROD} <<E\n${relleno}\nE`,
+    // lo que parece un heredoc y no lo es, o un cuerpo que no se saltea (revisión de Fable)
+    `echo '<<E' ${relleno}\ndotnet run Ser{ver,a}=${PROD}`,
+    `cat <<E'F'\n${relleno}\nEF\ndotnet run Ser{ver,a}=${PROD}`,
+    `bash <<E\n${relleno}\ndotnet run Ser{ver,a}=${PROD}\nE`,
+    `cat <<E \\\n; dotnet run Ser{ver,a}=${PROD}\n${relleno}\nE`,
+    `cat <<E | bash\n${relleno}\ndotnet run Ser{ver,a}=${PROD}\nE`,
+    `cat <<$X\n${relleno}\ndotnet run Ser{ver,a}=${PROD}\n$X`,
   ]);
   pasan(m, [
     `echo ${relleno}`,
@@ -195,6 +202,12 @@ test('T10 TopeDeCopiasPasado_ConUnIgual_Frena — las alternativas que no se lee
     `dotnet run {${n(600)}}"; "{Server,{x},$Z}=${PROD}`,
     `dotnet run {${n(600)}}"; "Serve{r..r}=${PROD}`,
     `dotnet run Ser{0..999}{ver,x}=${PROD}$Z`,
+    // las letras de la clave que no están escritas: un rango, `$'\\x53'`, una variable (revisión de Fable)
+    `dotnet run {r..t}er{${n(600)},ver}=${PROD}`,
+    `dotnet run $'\\x53'er{${n(600)},ver}=${PROD}`,
+    `dotnet run Ser$A{${n(600)},x}=${PROD}`,
+    // un rango demasiado largo para abrirlo
+    `dotnet run Serve{r..r..0000000000000000000001}=${PROD}$Z`,
   ]);
   pasan(m, [
     `echo {${n(600)}} {1..600}`,
