@@ -194,6 +194,15 @@ test('T8 MasDe32KB_ConExpansiones_Frena — el tope de tamaño no deja pasar una
     `cat <<E\n${relleno}\n$[X]\nE`,
     // la clave partida en dos líneas por una barra, en un guion que se corre después
     `cat > x.sh <<'E'\n${relleno}\ndotnet run Ser{ver,a}\\\n=${PROD}\nE`,
+    // más formas del guion que se corre después (revisión de Fable): una variable entre llaves, la clave dentro de
+    // `$(…)`, el `=` dentro del grupo, comillas en la clave, un blanco entre comillas en el grupo, los sufijos de zsh
+    `cat > x.sh <<'E'\n${relleno}\ndotnet run Ser\${A}=${PROD}\nE`,
+    `cat > x.sh <<'E'\n${relleno}\nx=$(dotnet run Ser{ver,a}=${PROD})\nE`,
+    `cat > x.sh <<'E'\n${relleno}\ndotnet run Ser{ver=${PROD},x}\nE`,
+    `cat > x.sh <<'E'\n${relleno}\ndotnet run S'e'r{ver,a}=${PROD}\nE`,
+    `cat > x.sh <<'E'\n${relleno}\ndotnet run Ser{ver,' '}=${PROD}\nE`,
+    `cat > x.sh <<'E'\n${relleno}\ndotnet run Ser$X[1]=${PROD}\nE`,
+    `cat > x.sh <<'E'\n${relleno}\ndotnet run Ser$X:l=${PROD}\nE`,
   ]);
   pasan(m, [
     `echo ${relleno}`,
@@ -208,6 +217,14 @@ test('T9 MasDe32KB_SinCerrar_SeDecideRapido — miles de `${` sin cerrar no hace
   const t0 = Date.now();
   const r = decide(m, `dotnet run Ser""ver=${PROD} '${'${'.repeat(200000)}'`);
   assert.strictEqual(r.status, 2, `nombra producción y no frenó (status ${r.status})\n${primeras(r.err)}`);
+  assert.ok(Date.now() - t0 < 8000, `tardó ${Date.now() - t0} ms`);
+});
+
+test('T9b MasDe32KB_LlavesEscapadas_SeDecideRapido — miles de `{\\{}` delante de un `=` no hacen crecer la lectura con el cuadrado', (t) => {
+  const m = mundo(t);
+  const t0 = Date.now();
+  const r = decide(m, `cat > x.sh <<'E'\n${'{\\{}'.repeat(20000)}=x\nE`);
+  assert.ok(r.status === 0 || r.status === 2, `salió con ${r.status}`);
   assert.ok(Date.now() - t0 < 8000, `tardó ${Date.now() - t0} ms`);
 });
 
