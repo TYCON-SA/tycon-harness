@@ -25,6 +25,7 @@
 
 const fs = require('fs');
 const path = require('path');
+if (require.main === module) try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 
 // Tipos de artefacto que la Regla 12.1 cubre (heurística por nombre/contenido).
 const ARTIFACT_NAME_RE = /(ux|design|navigation|architecture|arquitectura|prd|catalogo|catálogo|pantallas|spec)/i;

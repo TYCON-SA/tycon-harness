@@ -72,6 +72,7 @@ if (require.main === module) {
   });
 }
 // ── fin de la red de arranque
+if (require.main === module) try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 
 // El reloj (lib/gate-clock.js): el análisis corre en un hilo y, si no alcanza a decidir en su tope (20 s,
 // TYCON_PRE_COMMIT_TIMEOUT_S, de 1 a 50), el commit no corre. Sin el reloj, la herramienta lo cortaría a los 600 s y el
