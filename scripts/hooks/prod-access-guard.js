@@ -4985,7 +4985,14 @@ function enProsa(t, clave, valor) {
       if (palabra[i] !== '=') continue;
       i++;
       while (i < palabra.length && /\s/.test(palabra[i])) i++;
-      if (valor && !palabra.startsWith(valor, i)) continue;
+      if (valor && !palabra.startsWith(valor, i)) {
+        // el valor entre comillas (`Server="<host>"`) es una cadena: no se saltea, y la otra aparición no la vuelve
+        // prosa (`Ser\ver='"<host>"' Ser\ver=<host>" foo"`)
+        let q = i;
+        while (q < palabra.length && /["'`\s]/.test(palabra[q])) q++;
+        if (q > i && /["'`]/.test(palabra.slice(i, q)) && palabra.startsWith(valor, q)) return false;
+        continue;
+      }
       vistas++;
       if (!conBlanco) return false;                          // sola en su palabra: una cadena
       // el resto del valor, hasta un blanco o un `;`
@@ -5093,52 +5100,93 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
     return x;
   }).filter((x) => x !== s);
   // Las llaves que el shell abre, en una lectura que las dejó sin abrir (`Ser{ver,a,…}=<host>` con más de 16
-  // alternativas, o con una variable al lado): la de más adentro primero, hasta 256 palabras. Pasado eso (el código de
+  // alternativas, o con una variable al lado): de a un grupo por vuelta, hasta 256 palabras. Pasado eso (el código de
   // un heredoc, lleno de llaves), cada grupo se abre solo, con los demás como están: una clave partida por UN grupo se
   // sigue viendo. Las de una expansión (`${…}`) no se abren
-  const grupoDeLlaves = (x, desde) => {
-    // un recorrido, sin expresiones que vuelvan atrás: la primera `{` (no de `${`) desde `desde` cuya `}` llega sin
-    // otra `{` en el medio y con una coma adentro
-    let ini = -1;
-    for (let i = desde; i < x.length; i++) {
-      if (x[i] === '{' && x[i - 1] !== '$') ini = i;
-      else if (x[i] === '{') ini = -1;
-      else if (x[i] === '}' && ini >= 0) {
-        if (x.slice(ini + 1, i).includes(',')) return { ini, fin: i };
-        ini = -1;
+  // Un grupo es una `{` con su `}` pareja y una coma a su mismo nivel. Una llave sin coma (`{x}`, `{}`) el shell la deja
+  // literal, y no corta el grupo de afuera: `{Server,{x},$Z}=<host>` es `Server=<host>`, `{x}=<host>` y `$Z=<host>`.
+  // La de una expansión (`${…}`) no se abre y su coma no cuenta. Un solo recorrido con una pila, sin volver atrás:
+  // lineal en el largo. Salen primero los PLANOS (sin otra llave adentro), en orden, y después los que tienen llaves
+  // adentro, en el orden en que cierran. Los planos son los que se abrían antes de leer los de adentro: si van primero,
+  // los nuevos no les gastan los topes (`{1,{x},2,…,600}"; "Ser{ver,x}=<host>` se seguía viendo y se sigue viendo)
+  const gruposDeLlaves = (x, tope, soloPlanos = false) => {
+    const pila = [];
+    const planos = [];
+    const conLlaves = [];
+    for (let i = 0; i < x.length && planos.length < tope; i++) {
+      if (x[i] === '{') {
+        if (pila.length) pila[pila.length - 1].plano = false;
+        pila.push({ ini: i, expansion: x[i - 1] === '$', coma: false, plano: true });
+      } else if (x[i] === ',' && pila.length) pila[pila.length - 1].coma = true;
+      else if (x[i] === '}' && pila.length) {
+        const g = pila.pop();
+        if (!g.coma || g.expansion) continue;
+        if (g.plano) planos.push({ ini: g.ini, fin: i });
+        else if (!soloPlanos && conLlaves.length < tope) conLlaves.push({ ini: g.ini, fin: i });
       }
     }
-    return null;
+    return planos.concat(conLlaves).slice(0, tope);
+  };
+  const grupoDeLlaves = (x, soloPlanos) => gruposDeLlaves(x, 1, soloPlanos)[0] || null;
+  // Las alternativas de un grupo: lo que separan sus comas de su mismo nivel. Las de una llave de adentro (`${X:-a,b}`,
+  // o un grupo que se abre aparte) no lo parten. Entre `ini` y `fin` las llaves están parejas: la pila las cerró todas
+  const alternativas = (x, g) => {
+    const out = [];
+    let nivel = 0;
+    let desde = g.ini + 1;
+    for (let i = g.ini + 1; i < g.fin; i++) {
+      if (x[i] === '{') nivel++;
+      else if (x[i] === '}') nivel--;
+      else if (x[i] === ',' && nivel === 0) { out.push(x.slice(desde, i)); desde = i + 1; }
+    }
+    out.push(x.slice(desde, g.fin));
+    return out;
   };
   const cadaGrupoSolo = (s) => {
     const out = [];
-    for (let g = grupoDeLlaves(s, 0); g && out.length < 512; g = grupoDeLlaves(s, g.fin + 1)) {
+    for (const g of gruposDeLlaves(s, 512)) {
+      if (out.length >= 512) break;
       // el tope también dentro del grupo: uno plano con miles de comas (un JSON en un heredoc) no hace miles de copias
-      for (const alt of s.slice(g.ini + 1, g.fin).split(',')) {
+      for (const alt of alternativas(s, g)) {
         if (out.length >= 512) break;
         out.push(s.slice(0, g.ini) + alt + s.slice(g.fin + 1));
       }
     }
     return out;
   };
-  const abrirLlaves = (s) => {
-    let lista = [s];
+  // De a un grupo por vuelta en cada palabra, hasta 16 vueltas y 256 palabras; `desbordo` dice si llegó al tope, y
+  // entonces `lista` es la última vuelta entera
+  const abrirEnVueltas = (inicio, soloPlanos) => {
+    let lista = inicio;
     for (let vuelta = 0; vuelta < 16; vuelta++) {
       let abrio = false;
       const nueva = [];
       for (const x of lista) {
-        const g = grupoDeLlaves(x, 0);
+        const g = grupoDeLlaves(x, soloPlanos);
         if (!g) { nueva.push(x); continue; }
         abrio = true;
-        for (const alt of x.slice(g.ini + 1, g.fin).split(',')) {
-          if (nueva.length >= 256) return cadaGrupoSolo(s);
+        for (const alt of alternativas(x, g)) {
+          if (nueva.length >= 256) return { lista, desbordo: true };
           nueva.push(x.slice(0, g.ini) + alt + x.slice(g.fin + 1));
         }
       }
       lista = nueva;
       if (!abrio) break;
     }
-    return lista;
+    return { lista, desbordo: false };
+  };
+  // En dos fases. La primera abre sólo los grupos planos: es la lectura de antes de mirar los de adentro, y lo que da
+  // se lee siempre. La segunda sigue desde ahí con los que tienen llaves adentro, y lo que da se SUMA: un grupo nuevo
+  // nunca le quita a la primera fase lo que ya veía (`{$,}{Ser,a}ver=<host>` seguido de un grupo grande con `{x}`).
+  // Al llegar al tope también se lee la última vuelta entera y cada grupo solo
+  const abrirLlaves = (s) => {
+    const planos = abrirEnVueltas([s], true);
+    if (planos.desbordo) return planos.lista.concat(cadaGrupoSolo(s));
+    const todos = abrirEnVueltas(planos.lista, false);
+    const out = new Set(planos.lista);
+    for (const x of todos.lista) out.add(x);
+    if (todos.desbordo) for (const x of cadaGrupoSolo(s)) out.add(x);
+    return [...out];
   };
   const palabras = [];
   let delPrincipio = true;

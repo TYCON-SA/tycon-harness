@@ -1,0 +1,137 @@
+'use strict';
+/**
+ * production-connection-nested-braces.test.js — una llave sin coma dentro de un grupo no esconde el servidor.
+ *
+ * El shell abre `{Server,{x},$Z}=<host>` en tres palabras: `Server=<host>`, `{x}=<host>` y `$Z=<host>`. La llave
+ * de adentro, `{x}`, no tiene coma y queda literal, pero el grupo de afuera sí se abre. El freno buscaba el grupo
+ * desde la última `{` que veía: la de adentro le borraba el comienzo del de afuera, no lo abría, no veía
+ * `Server=<host>` y un servidor declarado de producción pasaba (T-1050). Lo que ya frenaba sigue frenando y lo que
+ * no nombra producción sigue pasando. Un comando largo de llaves se decide rápido.
+ *
+ * stable-data: una casa y una raíz de repos de juguete en la carpeta temporal; HOME falso.
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..', '..');
+const GUARD = path.join(ROOT, 'scripts', 'hooks', 'prod-access-guard.js');
+const { casaDePrueba } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
+
+// armados por partes: el control de publicación lee el texto entero
+const AZURE = (delante) => [delante, 'database', 'windows', 'net'].join('.');
+const PROD = AZURE('acme-sql');
+const STAGING = AZURE('acme-sql-staging');
+
+function mundo(t) {
+  const c = casaDePrueba('prod-llaves-anidadas');
+  t.after(() => c.limpiar());
+  const { dir: raiz, home: casa, repos } = c;
+  const repo = path.join(repos, 'backend-acme');
+  fs.mkdirSync(path.join(casa, '.claude', 'shell-snapshots'), { recursive: true });
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(repo, '.tycon'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.tycon', 'production.json'), JSON.stringify({
+    servers: [
+      { host: PROD, environment: 'production', keychain: 'tycon-prod-acme' },
+      { host: STAGING, environment: 'no-produccion' },
+    ],
+  }));
+  return { raiz, env: c.env };
+}
+
+function decide(m, command) {
+  const ev = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: m.raiz, session_id: 'llaves' });
+  const env = { ...m.env, TYCON_PROD_SESSION_SINCE: '0' };
+  const t0 = Date.now();
+  const r = spawnSync(process.execPath, [GUARD], { input: ev, env, encoding: 'utf8', timeout: 20000 });
+  return { frena: r.status === 2, status: r.status, err: r.stderr || '', ms: Date.now() - t0 };
+}
+
+const primeras = (s) => s.split('\n').slice(0, 3).join('\n');
+const DIECISEIS = Array.from({ length: 16 }, (_, i) => i + 1).join(',');
+
+function frenan(m, casos) {
+  const pasaron = casos.filter((cmd) => !decide(m, cmd).frena);
+  assert.deepStrictEqual(pasaron, [], `estos comandos nombran producción y pasaron:\n${pasaron.join('\n')}`);
+}
+
+function pasan(m, casos) {
+  const frenados = casos.map((cmd) => ({ cmd, r: decide(m, cmd) })).filter(({ r }) => r.status !== 0);
+  assert.deepStrictEqual(frenados.map(({ cmd }) => cmd), [],
+    `estos comandos no nombran producción y no pasaron:\n${frenados.map(({ cmd, r }) => `${cmd}\n  ${primeras(r.err)}`).join('\n')}`);
+}
+
+test('T1 LlaveSinComaDentroDelGrupo_Frena — el agujero de la ficha: `{Server,{x},$Z}=<host>`', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `dotnet run {Server,{x},$Z}=${PROD}`,
+    `dotnet run {Server,{x},${DIECISEIS}}=${PROD}`,
+    `dotnet run {Server,{x}}=${PROD}`,
+    `dotnet run {{x},Server}=${PROD}`,
+    `dotnet run {Server,{},$Z}=${PROD}`,
+    `dotnet run {Server,{x}{y},$Z}=${PROD}`,
+    `dotnet run {Server,{{x}},$Z}=${PROD}`,
+    `dotnet run {Server,a{x}b,$Z}=${PROD}`,
+    `dotnet run {Server,{x},$Z}=${PROD};Database=App`,
+    `dotnet run --connection {Server,{x},$Z}=${PROD}`,
+    `dotnet run {Data\\ Source,{x},$Z}=${PROD}`,
+  ]);
+});
+
+test('T2 LoQueYaFrenaba_SigueFrenando — el grupo sin llave de adentro y el grupo anidado con coma', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `dotnet run {Server,$Z}=${PROD}`,
+    `dotnet run {Server,${DIECISEIS}}=${PROD}`,
+    `dotnet run {Server,{a,b}}=${PROD}`,
+    `dotnet run Server=${PROD}`,
+  ]);
+});
+
+test('T3 LoQueNoNombraProduccion_SiguePasando — la misma forma con otro servidor', (t) => {
+  const m = mundo(t);
+  pasan(m, [
+    `dotnet run {Server,{x},$Z}=${STAGING}`,
+    `dotnet run {Server,{x},$Z}=localhost`,
+    `dotnet run {Server,{x}}=127.0.0.1`,
+    'echo {a,{x},b}',
+  ]);
+});
+
+test('T5 GruposConLlavesAdentro_NoGastanLosTopes — los grupos que ya se abrían se siguen abriendo con muchos grupos nuevos al lado', (t) => {
+  const m = mundo(t);
+  const seiscientos = Array.from({ length: 600 }, (_, i) => i + 1);
+  const relleno = '{1,{x}}'.repeat(7);
+  frenan(m, [
+    // el tope de 512 copias de los grupos sueltos: el grande con una llave adentro no deja sin abrir `{ver,x}`
+    `dotnet run {1,{x},${seiscientos.slice(1).join(',')}}"; "Ser{ver,x}=${PROD}`,
+    // el tope de 256 palabras: siete grupos con una llave adentro, detrás o delante de una clave partida en dos grupos
+    `dotnet run {Ser,a}{ver,b}=${PROD}"; X="${relleno}`,
+    `dotnet run ${relleno}"; "{Ser,a}{ver,b}=${PROD}`,
+    // una palabra que se queda sin grupos planos antes que otra: el grupo grande no le gana la vuelta a la otra
+    `dotnet run {$,}{Ser,a}ver=${PROD}"; X="{1,{x},${seiscientos.slice(1, 300).join(',')}}`,
+  ]);
+});
+
+test('T6 ValorEntreComillas_NoLoVuelveProsaOtraAparicion — una palabra que se suma no esconde la que ya frenaba', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `dotnet run Ser\\ver='"${PROD}"' {1,{x},Ser,$Z}ver=${PROD}" foo"`,
+    `dotnet run Ser\\ver='"${PROD}"' Ser\\ver=${PROD}" foo"`,
+    `dotnet run Ser\\ver='" ${PROD}"' {1,{x},Ser,$Z}ver=${PROD}" foo"`,
+  ]);
+  pasan(m, ['git commit -m "la clave Server=localhost casi nunca cambia"']);
+});
+
+test('T4 ComandoLargoDeLlaves_SeDecideRapido — miles de llaves sin coma no hacen crecer la lectura con el cuadrado', (t) => {
+  const m = mundo(t);
+  const relleno = '{x}'.repeat(4000);
+  const r = decide(m, `dotnet run {Server,${relleno},$Z}=${PROD}`);
+  assert.strictEqual(r.status, 2, `el comando largo nombra producción y no frenó (status ${r.status})\n${primeras(r.err)}`);
+  const sinProd = decide(m, `echo {a,${relleno},b} ${'{y}'.repeat(4000)}`);
+  assert.strictEqual(sinProd.status, 0, `el comando largo sin producción no pasó\n${primeras(sinProd.err)}`);
+  assert.ok(r.ms < 8000 && sinProd.ms < 8000, `tardó demasiado: ${r.ms} ms y ${sinProd.ms} ms`);
+});
