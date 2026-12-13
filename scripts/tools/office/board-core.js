@@ -977,6 +977,19 @@ function reopens(r, f) {
   return !prs.includes(`${str(f.pedido.repo).toLowerCase()}#${f.pedido.numero}`);
 }
 
+/**
+ * ¿El hecho puede mover esta fila? Una ficha de la puerta de los pendientes es de una sesión sólo si la tomó (pending.js
+ * take): nombrarla en lo que hace (una ficha que cita al pasar) no se la da, ni se la saca a la que la tiene. La mueve su
+ * dueña, o la sesión que la dejó al pararse («Sin sesión: se paró <nombre>.», de freeRows) y la retoma. Las demás filas,
+ * cualquier hecho.
+ */
+function doorAdmits(row, f) {
+  if (!str(row.tema).startsWith('pendiente/') || (f.tipo !== 'curso' && f.tipo !== 'firma')) return true;
+  if (sameSession(row.quien, f.quien)) return true;
+  const name = sessionOfQuien(f.quien).toLowerCase();
+  return !!name && /^sin sesión$/i.test(str(row.quien)) && str(row.falta).toLowerCase().startsWith(`sin sesión: se paró ${name}.`);
+}
+
 function applyFact(r, f, { tz = null, maquina = null } = {}) {
   // una sesión retomó la fila: lo que dejó freeRows («Sin sesión: …») ya no es lo que falta
   if ((f.tipo === 'curso' || f.tipo === 'firma') && /^Sin sesión:/.test(str(r.falta))) delete r.falta;
@@ -1007,6 +1020,8 @@ function factsChange(raw, usable, { complete = false, maquina = null, now = Date
   const best = new Map();
   for (const f of usable) {
     const { row, nueva } = rowOfFact(rows, f);
+    // antes de competir por la fila: el hecho de una sesión ajena no le gana al de la dueña
+    if (row && !doorAdmits(row, f)) continue;
     const target = row || (nueva ? `nueva:${f.historia}` : null);
     if (!target) continue;
     const prev = best.get(target);

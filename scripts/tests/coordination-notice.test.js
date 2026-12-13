@@ -900,7 +900,7 @@ test('Q7 Notice_SuiteIdleWithQueue_SaysWhoStarts: sin suite completa en curso y 
   fs.mkdirSync(path.join(t.state, 'coordination'), { recursive: true });
   fs.writeFileSync(path.join(t.state, 'coordination', 'suite-turn.json'), JSON.stringify({ pid: process.pid, sid: 's-x', session: 'ConSuite', what: 'suites portables', at: mins(5) }));
   const conSuite = C.capNotice({ ...t.opts, readMemory: () => ({ pct: 30, why: null }) });
-  assert.match(conSuite, /^Coordinación: corre ConSuite \(suites portables, desde las \d\d:\d\d\); la segunda no entra \(memoria libre 30 %, piso 50 %\): cuando termine, sigue Ana\.$/m, conSuite);
+  assert.match(conSuite, /^Coordinación: corre ConSuite \(suites portables, desde las \d\d:\d\d\); la segunda no entra \(memoria libre 30 %, piso 40 %\): cuando termine, sigue Ana\.$/m, conSuite);
   assert.doesNotMatch(conSuite, /no corre ninguna suite completa/);
 });
 

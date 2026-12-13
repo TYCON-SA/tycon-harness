@@ -458,7 +458,7 @@ The harness controls this, not anyone's memory:
 - **Two large runs at once, with free memory.** The turn (`scripts/tools/heavy-turn.js`) is requested by the suite runner,
   when it is about to run 100 suites or more, scoped or not, by the whole portable run and by the quick suite at startup.
   Below 100 suites it is not requested. The turn has two places: with none running, one is taken; with one running, the
-  second starts only with the system's free memory at the floor or above, 50 % unless someone changes it. Below it, or
+  second starts only with the system's free memory at the floor or above, 40 % unless someone changes it. Below it, or
   when memory cannot be measured, one: the test gate exits 75 (its "wait") and says who is running, the measured memory,
   the floor with its origin and how to free it. With two running, the third waits too. Memory is measured once, at the
   start: the run already going is not cut if it drops later. With a pass in flight from any live session, the own one
@@ -466,10 +466,20 @@ The harness controls this, not anyone's memory:
   belongs to the machine, not to the session. The floor is changed with `coordination.second_heavy_min_free_pct` (1 to
   100; with 100 the machine keeps one turn): on this machine with `tycon-config.js set`, for one session with the
   `TYCON_COORDINATION_SECOND_HEAVY_MIN_FREE_PCT` variable, or in the team profile once every machine has this version (an
-  older one would read the key as unknown). The 50 comes from what was measured on 15/11 on 16 GB: two gates running 4
-  at a time add up to ~2.4 GB at peak, and from half free the machine stays near 35 %, far from the 28 % at which
-  sessions were closed. The runner uses the `heavy-turn.js` of the repo it tests: a copy from before this change still
-  asks for a single turn.
+  older one would read the key as unknown). The 40 is the floor the owner decided on 12/12 (T-1015), the same as the
+  extra pass's; until then it was 50, from what was measured on 15/11 on 16 GB (two gates running 4 at a time add up to
+  ~2.4 GB at peak, and sessions were closed at 28 % free). The runner uses the `heavy-turn.js` of the repo it tests: a
+  copy from before this change still asks for a single turn.
+- **The second place beside a reservation (T-1015).** One session's reservation takes one place, not the whole machine:
+  with free memory at the same floor (`coordination.second_heavy_min_free_pct`, 40 % unless changed), the coordinator
+  gives the other one. For a gate, with the "go" (`heavy-turn.js grant --to <session>`): the session takes the second
+  place, and the reservation's owner takes hers afterwards without memory stopping her; a second-place "go" does not
+  launch a pass. A pass goes only beside the reservation for another pass, with the extra pass (`heavy-turn.js
+  extra-pass --to <session>`): what is reserved for something else may be a large run, which does not go beside a pass.
+  There is no second place beside a reservation for a pass (a large run does not go beside a pass), with two jobs already running (the reservation counts as one, and its owner's large run is
+  the reservation's), when memory cannot be measured, or below the floor: then it stays one at a time, as always. Memory
+  is measured when it is given and again when it is taken; what already runs is not cut if it drops later. The
+  coordinator's notice says whether there is room beside the reservation and with which command to give it, or why not.
 - **Several passes at once: the extra pass (T-977, T-978).** The first pass holds the turn: the reservation (agile mode)
   or its marker (the pipeline). The rest run with the **extra pass** the coordinator gives: `heavy-turn.js extra-pass
   --to <session>`. It is given only with another pass already on the machine (otherwise the usual reservation goes),
@@ -1558,8 +1568,8 @@ They come from a whole day of coordinating several sessions. Each says what to d
   through the window: the harness refuses it. A click or an «aprobado» the hook did not record does not count either.
 - **Heavy things, with a turn.** The controls bench and the reviewers' exam run one at a time on the machine, and the
   turn is asked from the coordinator. The full suite and the full gate ask for a turn too, and up to two run at once when
-  free memory is at the floor (50 % unless changed) or above; below it, or when it cannot be measured, one at a time. The
-  coordinator gives the second one its "go" when her notice says there is room. The harness also stops the full suite and
+  free memory is at the floor (40 % unless changed) or above; below it, or when it cannot be measured, one at a time. The
+  coordinator gives the second one its "go" when her notice says there is room, also beside another session's reservation. The harness also stops the full suite and
   the pass, which do not go together (above, "Heavy work takes turns"). A gate of 40 suites or fewer asks for no turn: the
   harness lets it run beside the pass, or makes it wait. The story the owner marked as a priority goes first in the line.
   Why: more than the memory can hold saturates the machine, everything takes longer and Claude Code closes sessions.
