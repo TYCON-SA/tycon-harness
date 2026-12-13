@@ -1,0 +1,159 @@
+'use strict';
+
+/**
+ * control-changes-false-readings.test.js — lecturas falsas del freno de las constancias (T-1021): comandos que no
+ * escriben ninguna constancia y que el freno frenaba porque leía mal qué corre.
+ *
+ *   · `git archive <rama> <rutas> | tar -x -C <carpeta>`: lo que trae se puede listar antes con `git ls-tree`, como el
+ *     freno ya lista un archivo `.tar` que existe. Sin una constancia adentro, pasa; con una, o si no se puede listar,
+ *     frena como antes.
+ *   · un texto entre comillas simples que va a un `.md` y nombra un comando entre comillas invertidas o `$( … )`: ahí
+ *     no corre nada.
+ *   · el texto de un argumento de la herramienta de pendientes del arnés (`pending.js create --detail "…"`): la
+ *     herramienta lo guarda, no lo corre.
+ * Lo que sí corre (comillas dobles, un shell, `eval`, otro programa, otra copia de la herramienta) sigue frenando.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync } = require('child_process');
+
+const SCRIPTS = path.resolve(__dirname, '..');
+const GATE = path.join(SCRIPTS, '..', 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js');
+const { sinGitDelPadre } = require(path.join(SCRIPTS, 'lib', 'clean-git-env.js'));
+const PENDING = path.join(SCRIPTS, 'tools', 'pending.js');
+
+/** Un repo con una rama `otra` que trae código, guías y una constancia. */
+function repoDePrueba() {
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lecturas-falsas-')));
+  const env = { ...sinGitDelPadre(process.env), GIT_AUTHOR_NAME: 'p', GIT_AUTHOR_EMAIL: 'p@p', GIT_COMMITTER_NAME: 'p', GIT_COMMITTER_EMAIL: 'p@p', GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
+  const git = (...a) => execFileSync('git', ['-c', 'maintenance.auto=false', ...a], { cwd: repo, env, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  git('init', '-q');
+  for (const f of ['skills/a.js', 'guides/b.md', '.github/control-changes/c.json', '.github/workflows/w.yml']) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), 'x');
+  }
+  git('add', '-A');
+  git('commit', '-qm', 'x');
+  git('branch', 'otra');
+  fs.mkdirSync(path.join(repo, 'sub'));
+  return repo;
+}
+
+function corredor(repo) {
+  const gate = require(GATE);
+  return (command) => {
+    // la carpeta temporal de la sesión no está en el entorno del freno: `$T` armado con ella cae en el repo
+    const antes = process.env.CLAUDE_JOB_DIR;
+    delete process.env.CLAUDE_JOB_DIR;
+    try {
+      return gate.handle({ tool_name: 'Bash', tool_input: { command }, cwd: repo, session_id: 'prueba' }, { stateDir: path.join(repo, '.estado'), installedRoots: [] });
+    } finally { if (antes !== undefined) process.env.CLAUDE_JOB_DIR = antes; }
+  };
+}
+
+const frena = (r) => !!(r && r.block);
+const motivo = (r) => (r && r.block ? String(r.block).split('\n').slice(1, 3).join(' / ') : '');
+
+// 🔴 Falla con (T-1021, caso 2): `git archive origin/main <rutas sin .github> | tar -x -C $T` frenaba con «no se puede
+// ver si trae una constancia»: el freno no listaba lo que llega por la entrada. Lo que trae `git archive` se lista con
+// `git ls-tree`; lo que no se puede listar sigue frenando.
+test('Constancias_GitArchiveATar_SeListaAntes', () => {
+  const repo = repoDePrueba();
+  try {
+    const correr = corredor(repo);
+    const pasan = [
+      'T=$CLAUDE_JOB_DIR/tmp/main-tree && git archive otra skills guides | tar -x -C $T',
+      'git archive otra skills guides | tar -x -C sub',
+      'git archive otra -- skills | tar -xf - -C sub',
+      'git archive --format=tar --prefix=copia/ otra skills | tar -x -C sub',
+      `git -C ${repo} archive otra guides | tar -x -C sub`,
+      'git archive otra .github/workflows | tar -x -C sub',
+    ];
+    for (const c of pasan) { const r = correr(c); assert.ok(!frena(r), `pasa: ${c}: ${motivo(r)}`); }
+    const frenan = [
+      // trae una constancia
+      'git archive otra .github | tar -x -C sub',
+      'git archive otra | tar -x -C sub',
+      'git archive otra skills .github/control-changes | tar -x -C sub',
+      'git archive --prefix=.github/control-changes/ otra guides | tar -x -C sub',
+      'T=$CLAUDE_JOB_DIR/tmp/main-tree && git archive otra | tar -x -C $T',
+      // no se puede listar: otro repo, un comodín, una variable, archivos agregados, otra salida, la entrada cambiada
+      'git archive --remote=srv:repo otra skills | tar -x -C sub',
+      "git archive otra 'sk*' | tar -x -C sub",
+      'git archive $REF skills | tar -x -C sub',
+      'git archive --add-file=falta.json otra skills | tar -x -C sub',
+      'git archive -o falta.tar otra skills | tar -x -C sub',
+      'git archive otra skills | tar -x -C sub < falta.tar',
+      'GIT_DIR=/otro/.git git archive otra skills | tar -x -C sub',
+      'git --git-dir=/otro/.git archive otra skills | tar -x -C sub',
+      'git archive otra skills | gzip -d | tar -x -C sub',
+      '{ git archive otra skills; cat falta.tar; } | tar -x -C sub',
+      'git archive falta-esta-rama skills | tar -x -C sub',
+    ];
+    for (const c of frenan) assert.ok(frena(correr(c)), `frena: ${c}`);
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con (T-1021, caso 3): `printf '<texto>' >> notas.md` con el texto entre comillas simples que nombra
+// `git archive … | tar -x …` entre comillas invertidas o `$( … )` frenaba: entre comillas simples nada de eso corre. Las
+// comillas dobles, un shell, `eval` o un `$'…'` siguen frenando.
+test('Constancias_TextoEntreComillasSimplesAUnMd_NoCorre', () => {
+  const repo = repoDePrueba();
+  try {
+    const correr = corredor(repo);
+    const pasan = [
+      "printf '- (2) `git archive origin/main skills | tar -x -C $T`: el freno no lista\\n' >> notas.md",
+      "printf '- (2) $(git archive origin/main skills | tar -x -C $T): no lista\\n' >> notas.md",
+      "printf '%s\\n' 'el caso: `git archive otra skills | tar -x -C sub` y `.github/control-changes`' >> notas.md",
+      "echo 'nota: `tar -xf falta.tar -C sub`' >> notas.md && echo listo",
+    ];
+    for (const c of pasan) { const r = correr(c); assert.ok(!frena(r), `pasa: ${c}: ${motivo(r)}`); }
+    const frenan = [
+      // entre comillas dobles, la sustitución corre (también con comillas simples adentro de las dobles)
+      'printf "- `tar -xf falta.tar -C sub`\\n" >> notas.md',
+      'printf "- $(tar -xf falta.tar -C sub)\\n" >> notas.md',
+      "printf \"'`tar -xf falta.tar -C sub`'\" >> notas.md",
+      // el texto va a un programa que lo corre
+      "printf '`tar -xf falta.tar -C sub`' | sh",
+      "eval '`tar -xf falta.tar -C sub`'",
+      "bash -c 'printf x; tar -xf falta.tar -C sub'",
+      // fuera de las comillas simples, corre
+      "printf 'a' `tar -xf falta.tar -C sub` >> notas.md",
+      "printf 'a'$(tar -xf falta.tar -C sub)'b' >> notas.md",
+    ];
+    for (const c of frenan) assert.ok(frena(correr(c)), `frena: ${c}`);
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con (T-1021, caso 4): `node pending.js create --detail "…"` con un detalle que describe el caso 2 frenaba:
+// el texto de un argumento se leía como comando. La herramienta de pendientes del arnés lo guarda; no lo corre. Otra
+// copia de la herramienta, `node` con opciones, una variable delante o una sustitución que corre siguen frenando.
+test('Constancias_DetalleDeUnPendiente_NoCorre', () => {
+  const repo = repoDePrueba();
+  try {
+    const correr = corredor(repo);
+    const detalle = '"(2) git archive origin/main skills | tar -x -C $T: no lista y frena con «no se puede ver si trae una constancia» (.github/control-changes)"';
+    const pasan = [
+      `node ${PENDING} create --title "lecturas falsas" --detail ${detalle}`,
+      `cd ${repo} && node ${PENDING} create --title x --detail ${detalle} && echo listo`,
+    ];
+    for (const c of pasan) { const r = correr(c); assert.ok(!frena(r), `pasa: ${c}: ${motivo(r)}`); }
+    const otra = path.join(repo, 'otra-copia');
+    fs.mkdirSync(path.join(otra, 'scripts', 'tools'), { recursive: true });
+    fs.writeFileSync(path.join(otra, 'scripts', 'tools', 'pending.js'), '');
+    const frenan = [
+      `node ${PENDING} create --detail "$(tar -xf falta.tar -C sub)"`,
+      `node ${PENDING} create --detail "\`tar -xf falta.tar -C sub\`"`,
+      `node ${path.join(otra, 'scripts', 'tools', 'pending.js')} create --detail "tar -xf falta.tar -C sub"`,
+      `node --require ./x.js ${PENDING} create --detail "tar -xf falta.tar -C sub"`,
+      `NODE_OPTIONS=--require=./x.js node ${PENDING} create --detail "tar -xf falta.tar -C sub"`,
+      `node ${PENDING} create --detail "tar -xf falta.tar -C sub" | sh`,
+      'node -e "require(\'child_process\').execSync(process.argv[1])" "tar -xf falta.tar -C sub"',
+    ];
+    for (const c of frenan) assert.ok(frena(correr(c)), `frena: ${c}`);
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});

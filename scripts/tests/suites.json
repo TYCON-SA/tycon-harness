@@ -4888,6 +4888,12 @@
       "requiere": []
     },
     {
+      "__nota": "lecturas falsas del freno de las constancias: git archive a tar con rutas sin constancias, un texto entre comillas simples que va a un .md y el detalle de un pendiente pasan; lo que sí corre sigue frenando.",
+      "raiz": "arnes",
+      "ruta": "tests/control-changes-false-readings.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el ayudante que da la ventana por pasada en las pruebas por subproceso vive sólo en la carpeta de pruebas: ningún guion de afuera lo nombra, y con la HOME de la cuenta no firma nada.",
       "raiz": "arnes",
       "ruta": "tests/window-passed-guard.test.js",
