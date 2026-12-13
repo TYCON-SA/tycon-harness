@@ -203,6 +203,16 @@ test('T8 MasDe32KB_ConExpansiones_Frena — el tope de tamaño no deja pasar una
     `cat > x.sh <<'E'\n${relleno}\ndotnet run Ser{ver,' '}=${PROD}\nE`,
     `cat > x.sh <<'E'\n${relleno}\ndotnet run Ser$X[1]=${PROD}\nE`,
     `cat > x.sh <<'E'\n${relleno}\ndotnet run Ser$X:l=${PROD}\nE`,
+    // y las de la vuelta siguiente: dos grupos de profundidad, un relleno largo delante, la alternativa limpia
+    // anidada, la coma de un índice de zsh, la comilla invertida, claves de dos palabras y `$'…'`
+    `cat > x.sh <<'E'\n${relleno}\ndotnet run Ser{v{er=${PROD},x},y}\nE`,
+    `cat > x.sh <<'E'\n${relleno}\ndotnet run Se{r,${'q'.repeat(65)}}{ver=${PROD},x}\nE`,
+    `cat > x.sh <<'E'\n${relleno}\ndotnet run Ser{{ver,' '},' '}=${PROD}\nE`,
+    `cat > x.sh <<'E'\n${relleno}\ndotnet run Ser$X[1,3]=${PROD}\nE`,
+    `cat > x.sh <<'E'\n${relleno}\ndotnet run Ser\`echo ver\`=${PROD}\nE`,
+    `cat > x.sh <<'E'\n${relleno}\ndotnet run Data\\ Sou{rce,x}=${PROD}\nE`,
+    `cat > x.sh <<'E'\n${relleno}\ndotnet run Da{ta,x}' Source='${PROD}\nE`,
+    `cat > x.sh <<'E'\n${relleno}\ndotnet run $'\\x53'er{v,x}er=${PROD}\nE`,
   ]);
   pasan(m, [
     `echo ${relleno}`,
@@ -225,6 +235,9 @@ test('T9b MasDe32KB_LlavesEscapadas_SeDecideRapido — miles de `{\\{}` delante 
   const t0 = Date.now();
   const r = decide(m, `cat > x.sh <<'E'\n${'{\\{}'.repeat(20000)}=x\nE`);
   assert.ok(r.status === 0 || r.status === 2, `salió con ${r.status}`);
+  // y miles de índices de zsh sin cerrar (`$a[$a[…=`)
+  const r2 = decide(m, `cat > x.sh <<'E'\n${'$a['.repeat(20000)}=x{a,b}\nE`);
+  assert.ok(r2.status === 0 || r2.status === 2, `salió con ${r2.status}`);
   assert.ok(Date.now() - t0 < 8000, `tardó ${Date.now() - t0} ms`);
 });
 

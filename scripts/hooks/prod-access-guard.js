@@ -730,7 +730,8 @@ function decidir(entrada) {
     const sinCuerpo = sinCuerposDeHeredoc(cmd);
     const cuerpoQueArma = sinCuerpo !== cmd
       && cmd.slice(sinCuerpo.length).replace(/\\\r?\n/g, '').split('\n')
-        .some((l) => EXPANSION_QUE_ARMA.test(l) && (puedeArmarUnaClave(l) || puedeArmarUnaClave(l.replace(/['"]/g, ''))));
+        .some((l) => EXPANSION_QUE_ARMA.test(l)
+          && [l, l.replace(/['"]/g, ''), sinComillasDelShell(l)].some(puedeArmarUnaClave));
     if (EXPANSION_QUE_ARMA.test(sinCuerpo) || cuerpoQueArma) frenar(`ese comando mide ${Math.round(cmd.length / 1024)} KB (más de ${MAX_CMD / 1024} KB) y tiene llaves, variables, sustituciones o comodines que el shell expande: pueden armar una clave de conexión o el nombre de un cliente de base, y es demasiado largo para expandirlas a tiempo.`, [
       'Partilo en comandos más cortos, o pasá la consulta por la puerta.',
     ], { cmd: cmd.slice(0, 4096) });
@@ -5102,15 +5103,16 @@ function sinComillasDelShell(raw, { zsh = false, marcar = false } = {}) {
 /**
  * Si unas llaves sin abrir pueden volver una clave de servidor de CONEXION el tramo pegado a un `=`: el que va desde el
  * último separador de su mismo nivel de llaves (un blanco, `;`, `,`, una comilla, un paréntesis, otro `=`, o la `{`
- * que lo abre). El tramo tiene que tener algo que el shell expande y que pueda poner letras: un grupo con coma y una
- * alternativa con letras y sin blancos, un rango con letras, una variable (`$X`, `$1`, `${X}`, `$X[1]`, `$X:l`) o
- * `$(…)`. Cada uno vale por cualquier tramo de letras. Lo escrito tiene que calzar, en orden, con la clave: lo del
+ * que lo abre). El tramo tiene que tener algo que el shell expande: un grupo con coma, o un rango, con una alternativa
+ * con letras y sin blancos a su nivel; una variable (`$X`, `$1`, `${X}`, `$X[1,3]`, `$X:l`), `$(…)` o la comilla
+ * invertida. Cada uno vale por cualquier tramo de letras. Lo escrito tiene que calzar, en orden, con la clave: lo del
  * principio con su principio, y lo del final con su final. `Ser{1,2,…,600,ver}=`, `{r..t}er{…}=`, `Ser$A{…}=` y
- * `$1er{…}=` pueden. No pueden `x{a,b}…=1`, `{1,2,…,600}=`, un tramo de sólo variables (`${pass}=`), unas
- * llaves sin coma (`{spawn}`) ni un bloque de código con blancos en cada alternativa. Un `=` dentro de un grupo (`Ser{ver=<host>,x}`) se mira también con lo que va
- * delante del grupo, hasta 64 letras. Y todo se mira dos veces: con `$(…)` como algo que se expande, y con lo de
- * adentro como comando (`x=$(dotnet run Ser{ver,a}=<host>)`). Cada pasada es lineal: cada letra está en a lo sumo
- * 17 tramos (más de 16 niveles de llaves cuenta como que puede).
+ * `$1er{…}=` pueden. No pueden `x{a,b}…=1`, `{1,2,…,600}=`, un tramo de sólo variables (`${pass}=`), unas llaves sin
+ * coma (`{spawn}`) ni un bloque de código con blancos en cada alternativa. Un `=` dentro de grupos
+ * (`Ser{v{er=<host>,x},y}`) se mira también con lo de delante de cada grupo, hasta 64 letras por nivel. Una clave de
+ * dos palabras, con la primera en el tramo de antes o con el blanco escapado. Y todo se mira dos veces: con `$(…)` y
+ * la comilla invertida como algo que se expande, y con lo de adentro como comando (`x=$(dotnet run Ser{ver,a}=…)`).
+ * Cada pasada es lineal: cada letra está en a lo sumo 17 tramos (más de 16 niveles de llaves cuenta como que puede).
  */
 const CLAVES_DE_SERVIDOR = ['server', 'data source', 'addr', 'address', 'network address', 'failover partner'];
 // lo que el shell expande en un tramo: el final de una variable o de una sustitución, desde su `$`
@@ -5129,33 +5131,43 @@ function finDeExpansion(t, i) {
   if (/[a-z_]/.test(c)) { j = i + 2; while (j < t.length && /\w/.test(t[j])) j++; }
   else if (/[0-9@*#?!-]/.test(c)) j = i + 2;
   else return -1;
-  // lo que zsh le agrega a una variable: un índice (`$X[1]`) o un modificador (`$X:l`, `$X:h`)
+  // lo que zsh le agrega a una variable: un índice (`$X[1,3]`, buscado en 64 letras) o un modificador (`$X:l`)
   for (;;) {
-    if (t[j] === '[') { const k = t.indexOf(']', j); if (k < 0 || k - j > 64) break; j = k + 1; }
-    else if (t[j] === ':' && /[a-z&]/.test(t[j + 1] || '')) { j += 2; while (j < t.length && /[a-z]/.test(t[j])) j++; }
+    if (t[j] === '[') {
+      let k = j + 1;
+      while (k < t.length && k - j <= 64 && t[k] !== ']') k++;
+      if (t[k] !== ']') break;
+      j = k + 1;
+    } else if (t[j] === ':' && /[a-z&]/.test(t[j + 1] || '')) { j += 2; while (j < t.length && /[a-z]/.test(t[j])) j++; }
     else break;
   }
   return j;
 }
-// el tramo [a, b): sus pedazos escritos y si tiene algo que se expande. `forzado`: el tramo ya está dentro de un grupo
-// que se abre (lo de adentro de un `{…=…,…}`); `libre`: su principio no es el de la clave
-function tramoArmaClave(t, a, b, forzado = false, libre = false) {
+// las piezas del tramo [a, b): lo escrito entre lo que se expande
+function piezasDelTramo(t, a, b) {
   const pedazos = [''];
   let comodines = 0;
   let grupoConLetras = false;
-  let empiezaEscrito = !libre;
+  let empiezaEscrito = true;
+  const comodin = (i, hasta) => {
+    if (i === a || (i === a + 1 && t[a] === '$')) empiezaEscrito = false;
+    comodines++;
+    pedazos.push('');
+    return hasta - 1;
+  };
   for (let i = a; i < b; i++) {
     const c = t[i];
-    let hasta = -1;
     if (c === '$' && t[i + 1] === '{') continue;          // el `$` de `${…}`: el grupo que sigue es la variable
+    if (c === '\x60') { const k = t.indexOf('\x60', i + 1); i = comodin(i, k < 0 || k >= b ? b : k + 1); continue; }
     if (c === '{') {
       // un grupo se abre si tiene una coma a su nivel, es un rango o es de una variable (`${X}`); si no (`{spawn}`,
-      // `{x}`) el shell lo deja escrito. Vale por letras si alguna alternativa tiene letras y ningún blanco: las de
-      // un bloque de código (`{\n  if (x) continue;\n  const a = 1, b = 2;\n}`) tienen blancos todas
+      // `{x}`) el shell lo deja escrito. Vale por letras si alguna alternativa tiene letras y ningún blanco a su nivel:
+      // las de un bloque de código (`{\n  if (x) continue;\n  const a = 1, b = 2;\n}`) tienen blancos todas
       let nivel = 0;
       let rango = false;
       let coma = false;
       let limpia = false;
+      let hasta = -1;
       let alt = { largo: 0, letras: false, blanco: false };
       const cierraAlternativa = () => {
         if (alt.largo && alt.letras && !alt.blanco) limpia = true;
@@ -5170,52 +5182,84 @@ function tramoArmaClave(t, a, b, forzado = false, libre = false) {
         else if (nivel === 1 && x === ',') { coma = true; cierraAlternativa(); continue; }
         else if (nivel === 1 && x === '.' && t[j + 1] === '.') rango = true;
         alt.largo++;
-        if (/\s/.test(x)) alt.blanco = true;
+        if (/\s/.test(x)) { if (nivel === 1) alt.blanco = true; }
         else if (/[a-z$]/.test(x)) alt.letras = true;
       }
       // sin cierre (no debería pasar: el tramo tiene sus llaves parejas): lo que queda va escrito, de una vez
       if (hasta < 0) { pedazos[pedazos.length - 1] += t.slice(i, b); break; }
-      const abre = t[i - 1] === '$' || (rango && limpia) || (coma && limpia);
-      if (!abre) { pedazos[pedazos.length - 1] += t.slice(i, hasta); i = hasta - 1; continue; }
-      if (limpia && t[i - 1] !== '$') grupoConLetras = true;      // `${pass}` es una variable: su nombre no se escribe
-    } else if (c === '$') hasta = finDeExpansion(t, i);
-    if (hasta > i) {
-      if (i === a || (i === a + 1 && t[a] === '$')) empiezaEscrito = false;
-      comodines++;
-      pedazos.push('');
-      i = hasta - 1;
+      const variable = t[i - 1] === '$';
+      if (!(variable || ((rango || coma) && limpia))) { pedazos[pedazos.length - 1] += t.slice(i, hasta); i = hasta - 1; continue; }
+      if (limpia && !variable) grupoConLetras = true;      // `${pass}` es una variable: su nombre no se escribe
+      i = comodin(i, hasta);
       continue;
     }
+    if (c === '$') { const hasta = finDeExpansion(t, i); if (hasta > i) { i = comodin(i, hasta); continue; } }
     if (c === '\\') { i++; if (i < b) pedazos[pedazos.length - 1] += t[i]; continue; }
     pedazos[pedazos.length - 1] += c;
   }
-  if (!comodines && !forzado) return false;
-  // sólo variables, sin una letra escrita ni un grupo con letras (`${pass}=`, `$!`): el código está lleno de esos
-  if (!grupoConLetras && !pedazos.some((x) => /[a-z]/.test(x))) return false;
+  return { pedazos, comodines, grupoConLetras, empiezaEscrito };
+}
+// si las piezas pueden ser la clave. `libre`: su principio no es el de la clave (un tramo cortado)
+function calzaClave(pz, clave, libre = false) {
+  const { pedazos, comodines } = pz;
+  const empiezaEscrito = pz.empiezaEscrito && !libre;
+  if (!comodines) return libre ? clave.endsWith(pedazos[0]) : clave === pedazos[0];
   const terminaEscrito = pedazos[pedazos.length - 1] !== '';
   const escritos = pedazos.filter((x, k) => x !== '' || k === 0 || k === pedazos.length - 1);
-  const calza = (clave) => {
-    if (!comodines) return libre ? clave.endsWith(escritos[0]) : clave === escritos[0];
-    let pos = 0;
-    for (let k = 0; k < escritos.length; k++) {
-      const f = escritos[k];
-      if (k === 0 && empiezaEscrito) { if (!clave.startsWith(f)) return false; pos = f.length; continue; }
-      if (k === escritos.length - 1 && terminaEscrito) return clave.length - f.length >= pos && clave.endsWith(f);
-      if (f === '') continue;
-      const j = clave.indexOf(f, pos);
-      if (j < 0) return false;
-      pos = j + f.length;
+  let pos = 0;
+  for (let k = 0; k < escritos.length; k++) {
+    const f = escritos[k];
+    if (k === 0 && empiezaEscrito) { if (!clave.startsWith(f)) return false; pos = f.length; continue; }
+    if (k === escritos.length - 1 && terminaEscrito) return clave.length - f.length >= pos && clave.endsWith(f);
+    if (f === '') continue;
+    const j = clave.indexOf(f, pos);
+    if (j < 0) return false;
+    pos = j + f.length;
+  }
+  return true;
+}
+// el tramo [a, b) pegado a un `=`. `forzado`: está dentro de un grupo que se abre (`{…=…,…}`), aunque no tenga nada
+// más que se expanda
+function tramoArmaClave(t, a, b, forzado = false, libre = false) {
+  const pz = piezasDelTramo(t, a, b);
+  // la palabra de antes, para las claves de dos palabras: tras un blanco, desde el separador anterior de su mismo
+  // nivel de llaves (64 letras como mucho; `da{ta,x} source=`)
+  let antes = null;
+  if (!libre && /\s/.test(t[a - 1] || '')) {
+    let k = a - 2;
+    let nivel = 0;
+    for (; k >= 0 && a - 2 - k < 64; k--) {
+      if (t[k] === '}') nivel++;
+      else if (t[k] === '{') { if (nivel === 0) break; nivel--; }
+      else if (nivel === 0 && /[\s;,"'()|&<>=]/.test(t[k])) break;
     }
-    return true;
-  };
+    antes = piezasDelTramo(t, k + 1, a - 1);
+  }
+  const conLetras = (x) => x && (x.grupoConLetras || x.pedazos.some((y) => /[a-z]/.test(y)));
+  const unaPalabra = (pz.comodines || forzado) && conLetras(pz);
+  const dosPalabras = antes && (pz.comodines || antes.comodines || forzado) && (conLetras(pz) || conLetras(antes));
+  // sólo variables, sin una letra escrita ni un grupo con letras (`${pass}=`, `$!`): el código está lleno de esos
+  if (!unaPalabra && !dosPalabras) return false;
   return CLAVES_DE_SERVIDOR.some((clave) => {
+    // también `data\ sou{rce,x}`: el blanco escapado va escrito
+    if (unaPalabra && calzaClave(pz, clave, libre)) return true;
     const blanco = clave.indexOf(' ');
-    if (blanco < 0) return calza(clave);
-    // una clave de dos palabras: el tramo es la segunda, y la primera va escrita justo antes, tras un blanco
-    const primera = clave.slice(0, blanco);
-    return /\s/.test(t[a - 1] || '') && t.slice(Math.max(0, a - 1 - primera.length), a - 1) === primera
-      && calza(clave.slice(blanco + 1));
+    if (blanco < 0 || !dosPalabras) return false;
+    return calzaClave(antes, clave.slice(0, blanco)) && calzaClave(pz, clave.slice(blanco + 1), libre);
   });
+}
+// el final de lo de delante de un grupo, de 64 letras como mucho: si el corte cae dentro de otro grupo, desde su cierre
+function colaDeDelante(t, desde, hasta) {
+  if (hasta - desde <= 64) return { texto: t.slice(desde, hasta), libre: false };
+  let x = t.slice(hasta - 64, hasta);
+  let nivel = 0;
+  let corte = 0;
+  for (let k = 0; k < x.length; k++) {
+    if (x[k] === '{') nivel++;
+    else if (x[k] === '}') { if (nivel === 0) corte = k + 1; else nivel--; }
+  }
+  x = x.slice(corte);
+  return { texto: x, libre: true };
 }
 function pasadaDeClaves(t, saltarSustituciones) {
   const inicios = [0];                                     // por nivel de llaves, dónde empieza el tramo de ahora
@@ -5223,7 +5267,12 @@ function pasadaDeClaves(t, saltarSustituciones) {
   for (let i = 0; i < t.length; i++) {
     const c = t[i];
     if (c === '\\') { i++; continue; }
+    if (c === '$' && t[i + 1] !== '(' && t[i + 1] !== '{') {
+      const f = finDeExpansion(t, i);                      // una variable con su índice (`$X[1,3]`): la coma no corta
+      if (f > i) { i = f - 1; continue; }
+    }
     if (saltarSustituciones && c === '$' && t[i + 1] === '(') { i = finDeExpansion(t, i) - 1; continue; }
+    if (saltarSustituciones && c === '\x60') { const k = t.indexOf('\x60', i + 1); i = k < 0 ? t.length : k; continue; }
     if (c === '{') {
       if (inicios.length > 16) return true;
       inicios.push(i + 1);
@@ -5233,14 +5282,17 @@ function pasadaDeClaves(t, saltarSustituciones) {
     } else if (c === '=') {
       const d = inicios.length - 1;
       if (tramoArmaClave(t, inicios[d], i)) return true;
-      if (d > 0) {
-        // dentro de un grupo, la clave puede empezar antes de la llave: lo de delante del grupo más esta alternativa
-        const desde = Math.max(inicios[d - 1], aperturas[d] - 64);
-        const t2 = t.slice(desde, aperturas[d]) + t.slice(inicios[d], i);
-        if (tramoArmaClave(t2, 0, t2.length, true, desde > inicios[d - 1])) return true;
+      // dentro de grupos, la clave puede empezar antes de cada llave: lo de delante de cada grupo, de adentro hacia
+      // afuera, más esta alternativa
+      let acumulado = t.slice(inicios[d], i);
+      for (let k = d - 1; k >= 0; k--) {
+        const cola = colaDeDelante(t, inicios[k], aperturas[k + 1]);
+        acumulado = cola.texto + acumulado;
+        if (tramoArmaClave(acumulado, 0, acumulado.length, true, cola.libre)) return true;
+        if (cola.libre || acumulado.length > 1024) break;
       }
       inicios[d] = i + 1;
-    } else if (/[\s;,"'()|&<>]/.test(c)) inicios[inicios.length - 1] = i + 1;
+    } else if (/[\s;,"'()|&<>\x60]/.test(c)) inicios[inicios.length - 1] = i + 1;
   }
   return false;
 }
