@@ -202,3 +202,41 @@ test('T1010_GuionEscritoConTextoQueNoSeSabe_YCorrido_DaLaDuda', () => {
   const r = leer('echo "git status" > c.sh && bash c.sh');
   assert.ok(!r.dudas.some((d) => /escrito con un texto que no se sabe entero/.test(d)), ver(r));
 });
+
+// ── la revisión de Fable ────────────────────────────────────────────────────────────────────────────────────────────
+
+// 🔴 Falla con: `A=1 time -p cmd` (ahí `time` no es la palabra reservada: es el programa) con las palabras escritas
+// empezando en `-p`: el freno de pruebas leía el programa `-p` y dejaba pasar.
+test('T1010_Fable_TimeConAsignacionDelante_LasPalabrasEscritasSonLasDelPrograma', () => {
+  assert.deepStrictEqual(de(leer('CI=1 time -p npm test'), 'npm')[0].crudas, ['npm', 'test']);
+});
+
+// 🔴 Falla con: un compuesto que recibe la tubería con la redirección pegada al cierre (`)>/dev/null`, `)2>&1`): lo
+// de adentro no se leía (el freno de fondo lo tapaba con su parche, que se fue).
+test('T1010_Fable_CompuestoConRedireccionPegada_SeLeeLoDeAdentro', () => {
+  for (const cmd of ['ls | (read d; rm -rf "$HOME/c/$d"/*)>/dev/null', 'ls | (read d; rm -rf "$HOME/c/$d"/*)2>&1',
+    'ls | { read d; rm -rf "$HOME/c/$d"/*; }>/dev/null']) {
+    const r = leer(cmd);
+    assert.ok(de(r, 'rm').length, `${cmd}: ${ver(r)}`);
+  }
+});
+
+// 🔴 Falla con: `noglob cd x` (y `nocorrect`, `-`, los modificadores de zsh) tomado por un cd de otro programa: siguen
+// siendo el shell y cambian la carpeta.
+test('T1010_Fable_ModificadoresDeZsh_ElCdCambiaLaCarpeta', () => {
+  for (const cmd of ['noglob cd x && npm test', 'nocorrect cd x && npm test', '- cd x && npm test']) {
+    const r = leer(cmd);
+    assert.strictEqual(de(r, 'npm')[0].carpeta, '/w/x', `${cmd}: ${ver(r)}`);
+  }
+});
+
+// 🔴 Falla con: `CDPATH+=` sin mirar (sólo `CDPATH=`), un `docker exec` con el contenedor en una variable que no lee lo
+// que corre adentro (su heredoc), y un bucle cuyo `cd` va detrás de un `if` (revisión de Fable, menores).
+test('T1010_Fable_Menores_CdpathMasIgual_DockerExecConVariable_IfCdEnBucle', () => {
+  assert.strictEqual(de(leer('CDPATH+=:/otra cd x && npm test'), 'npm')[0].carpeta, null);
+  for (const cmd of ['docker --context x exec -i "$C" bash <<\'E\'\ngit push\nE', 'docker exec -i "$C" bash <<\'E\'\ngit push\nE']) {
+    const r = leer(cmd);
+    assert.ok(de(r, 'git').length, `${JSON.stringify(cmd)}: ${ver(r)}`);
+  }
+  assert.strictEqual(de(leer('for i in 1 2; do npm test; if cd sub; then :; fi; done'), 'npm')[0].carpeta, null);
+});

@@ -2529,7 +2529,7 @@ function leerComando(cmd, opciones) {
     comandos: [], textos: [], escrituras: [], corridos: [], copias: [], dudas: [], etapasPorTuberia: [],
     yaCorrio: new Set(),                                  // textos que algo corrió como comandos: no son texto
     // un CDPATH puesto en cualquier lado del texto: un `cd x` relativo puede ir a otra carpeta (del lado seguro)
-    conCdpath: /(?:^|[\s;&|(`'"])CDPATH=/.test(String(cmd || '')),
+    conCdpath: /(?:^|[\s;&|(`'"])CDPATH\+?=/.test(String(cmd || '')),
     interpreteDe: new WeakMap(),                          // lo que corre un intérprete (un corrido): cuál
   };
   leerTexto(String(cmd || ''), 'directo', 0, est);
@@ -2756,7 +2756,8 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos, tuberia) {
  * `{ n, resto }`. null si el segmento no es eso.
  */
 function marcaDeCompuesto(texto) {
-  const m = /^__COMPUESTO__(\d+)__(?=\s|$)([\s\S]*)$/.exec(String(texto).trim());
+  // (la redirección puede ir pegada al cierre: `)>/dev/null`, `}2>&1`; lo que sigue tiene que ser una, revisión de Fable)
+  const m = /^__COMPUESTO__(\d+)__([\s\S]*)$/.exec(String(texto).trim());
   if (!m) return null;
   const resto = m[2].trim();
   if (resto && !/^(?:\d*(?:[<>]|>>|<<<?|>&|<&)|&>>?)/.test(resto)) return null;
@@ -2770,10 +2771,13 @@ const ABRE_COMPUESTO = { '{': '}', '(': ')', if: 'fi', while: 'done', until: 'do
  * `| case … esac`) y lo deja como `__COMPUESTO__n__`; el cuerpo va a `compuestos[n]`. Fuera de comillas y de
  * sustituciones. Sin cierre, el texto queda como estaba.
  */
+// los modificadores de zsh delante de un comando: lo que sigue lo corre el mismo shell
+const MODIFICADORES_DE_ZSH = new Set(['noglob', 'nocorrect', '-']);
+
 // un segmento que abre un bucle (`for …`, `do while …`), uno que lo cierra y uno que cambia de carpeta
 const ABRE_BUCLE = /^\s*(?:(?:do|then|else|elif|!|\{|\()\s*)*(?:for|while|until|select)(?=[\s;(]|$)/;
 const CIERRA_BUCLE = /^\s*done(?=[\s;&|)<>]|$)/;
-const CAMBIA_CARPETA = /^\s*(?:(?:do|then|else|elif|!|\{|\()\s*)*(?:[A-Za-z_]\w*=\S*\s+)*(?:builtin\s+|command\s+)?(?:cd|pushd|popd)(?=[\s;&|)]|$)/;
+const CAMBIA_CARPETA = /^\s*(?:(?:do|then|else|elif|if|while|until|!|\{|\()\s*)*(?:[A-Za-z_]\w*=\S*\s+)*(?:builtin\s+|command\s+)?(?:cd|pushd|popd)(?=[\s;&|)]|$)/;
 
 /** ¿El bucle que abre en el segmento `k` tiene un `cd`, `pushd` o `popd` adentro (hasta su `done`, o hasta el final)? */
 function bucleConCd(segs, k) {
@@ -2940,7 +2944,8 @@ function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo
       const it = items[k];
       if (it.type === 'redir') { if (items[k + 1] && items[k + 1].type === 'word') k++; continue; }
       if (MARCA_DE_HEREDOC.test(it.raw)) continue;
-      if (!escritas.length && trasTime && /^-/.test(it.raw) && parsed.reserved.includes('time')) continue;
+      // (también cuando `time` va detrás de una asignación y es el programa: `A=1 time -p cmd`, revisión de Fable)
+      if (!escritas.length && trasTime && /^-/.test(it.raw)) continue;
       if (!escritas.length && (ASIGNACION.test(it.raw) || RESERVADAS.has(it.raw))) { if (it.raw === 'time') trasTime = true; continue; }
       escritas.push(it.raw);
     }
@@ -3278,7 +3283,8 @@ function clasificar(palabras00, crudas0, ctx) {
   if (execEn > 0) {
     // `docker exec -i c sh <<E`: el comando corre en el contenedor, con la misma entrada
     const p = primerArgumento(w, execEn + 1, new Set(['-u', '-e', '-w', '--user', '--env', '--env-file', '--workdir', '--detach-keys']));
-    if (p && p.arg !== null && p.n + 1 < w.length) return clasificar(w.slice(p.n + 1), crudas.slice(p.n + 1), { ...ctx, via: 'docker exec' });
+    // (un contenedor que no se sabe, `"$C"`, no cambia lo que corre adentro: se lee igual, revisión de Fable)
+    if (p && p.n + 1 < w.length) return clasificar(w.slice(p.n + 1), crudas.slice(p.n + 1), { ...ctx, via: 'docker exec' });
     return null;
   }
   if (prog === 'ssh' || prog === 'autossh' || prog === 'slogin' || prog === 'rsh') {
@@ -3404,7 +3410,8 @@ function clasificar(palabras00, crudas0, ctx) {
     if (ctx.sep === '&' || ctx.sep === '|' || ctx.previo === '|') return null;
     // el que lanza otro programa (`sudo cd x`, `env cd x`, `xargs cd`, `find -exec cd`) corre en otro proceso: la carpeta
     // del shell no cambia (T-1010). `command cd` y `builtin cd` son el del shell
-    if (ctx.cdDeOtro || (ctx.viaDelTexto !== undefined && ctx.via !== ctx.viaDelTexto)) return null;
+    // (los modificadores de zsh, `noglob`, `nocorrect` y `-`, son lanzadores de la tabla y siguen siendo el shell)
+    if (ctx.cdDeOtro || (ctx.viaDelTexto !== undefined && ctx.via !== ctx.viaDelTexto && !MODIFICADORES_DE_ZSH.has(ctx.via))) return null;
     // `pushd -n x` sólo agrega a la pila, no cambia de carpeta
     if (prog === 'pushd' && w.slice(1).some((x) => x === '-n')) return null;
     let destino = w.slice(1).find((x) => x === null || !/^-/.test(x));
