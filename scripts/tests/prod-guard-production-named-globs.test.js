@@ -137,8 +137,12 @@ test('NombreProtegidoDeletreadoConComodines_Frena @fix-T-1069', (t) => {
     [`X=[p\\"]roduction-index.jso[n\\"]; rm ${m.pipeline}/$X`],
     [`X=[p\\"]roduction-index.jso[n\\"]; rm ${e}/$X`],
     [`X=[p\\$\\(]roduction-index.jso[n\\)]; rm ${e}/$X`],
-    // con una expansión adentro, dónde cierra la clase depende de su valor
-    [`rm ${e}/[\$Y]p]roduction-index.json`],
+    // con una expansión o comillas adentro, la clase es cualquier letra y la lectura sigue: ve las barras de una variable
+    // o de unas llaves que vienen después
+    [`D=/../${T}; rm -rf sr["c"]$D`, m.repo],
+    [`rm -rf sr["c"]{/../${T},x}`, m.repo],
+    [`rm ["p"]roduction-index.json`],
+    [`rm prod["u"]ction-index.json`],
     [`rm ${e}/["\$(echo "p]")"]roduction-index.json`],
     [`rm ${e}/[\`echo ]\`p]roduction-index.json`],
     // fuera de la carpeta del estado cuenta el nombre, como el literal

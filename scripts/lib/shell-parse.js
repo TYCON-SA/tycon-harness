@@ -1227,10 +1227,8 @@ function parsear(raw, ctx, asignacion, subst) {
   // 🔴 la profundidad tiene tope: llaves o paréntesis anidados a 1.500 niveles (unos 6 KB) desbordaban la pila, y la
   // excepción salía del expansor como una falla cualquiera (8.14 #26). Ningún nombre de verdad anida tanto: es indecidible.
   let nesting = 0; let forks = 0;
-  // lo recorrido buscando el cierre de una clase en este texto crudo (ver cierreDeClase), y el fin de cada tramo de ruta
+  // lo recorrido buscando el cierre de una clase en este texto crudo (ver cierreDeClase)
   const cierresCrudos = { memo: new Map(), sinCierre: {} };
-  const tramos = new Map();
-  const proximos = {};
   // desde la `{` en s[i]: dónde la cierra bash (una `}` de primer nivel después de una coma de primer nivel), o -1
   const skipQuoted = (j) => {
     const c = s[j];
@@ -1250,30 +1248,6 @@ function parsear(raw, ctx, asignacion, subst) {
     const esperado = c === '$' ? ({ '(': ')', '{': '}', "'": "'" })[s[j + 1]] : c;
     return sj > j && sj < s.length && s[sj] === esperado ? sj : -1;
   };
-  // la primera `/` desde j0 que separa carpetas: entre comillas también separa; dentro de `$(…)`, `${…}` o `\`…\``
-  // cerrados no. Lo recorrido se guarda: una palabra con muchos `[` no la vuelve a buscar en cada uno
-  const finDeTramo = (j0) => {
-    const camino = []; let j = j0; let r = s.length;
-    while (j < s.length) {
-      if (tramos.has(j)) { r = tramos.get(j); break; }
-      camino.push(j);
-      const c = s[j];
-      if (c === '/') { r = j; break; }
-      if (c === '\\') { j += 2; continue; }
-      if (c === '`' || (c === '$' && (s[j + 1] === '(' || s[j + 1] === '{'))) { const sj = saltarCerrado(j); if (sj >= 0) { j = sj + 1; continue; } }
-      j++;
-    }
-    for (const x of camino) tramos.set(x, r);
-    return r;
-  };
-  // ¿hay alguna de estas letras entre a y b? La última búsqueda de cada una se guarda (las consultas van hacia adelante)
-  const hayEntre = (letras, a, b) => [...letras].some((ch) => {
-    const g = proximos[ch];
-    let r;
-    if (g && g.desde <= a && (g.en < 0 || g.en >= a)) r = g.en;
-    else { r = s.indexOf(ch, a); proximos[ch] = { desde: a, en: r }; }
-    return r >= 0 && r < b;
-  });
   const bashBraceClose = (i, fin) => {
     let nivel = 0; let coma = false;
     for (let j = i + 1; j < fin; j++) {
@@ -1376,20 +1350,13 @@ function parsear(raw, ctx, asignacion, subst) {
         // en el texto crudo, un `]` entre comillas o dentro de una expansión no cierra la clase
         let k0 = i + 1; if (s[k0] === '!' || s[k0] === '^') k0++; if (s[k0] === ']') k0++;
         const cierre = cierreDeClase(s, k0, saltarCerrado, cierresCrudos);
-        const cierra = cierre > 0 && cierre < fin;
-        // una expansión o comillas adentro (`[$Y]p]`: con Y vacía es `[]p]`), o una expansión después de una clase que no
-        // cierra: dónde cierra depende de un valor que no se lee. Hasta la próxima `/` se lee como cualquier cosa, y se
-        // recorre igual para anotar sus sustituciones
-        const finT = Math.min(finDeTramo(i + 1), fin);
-        if (cierra ? hayEntre('$`\'"', i + 1, cierre) : hayEntre('$`', i + 1, finT)) {
-          try { secuencia(i + 1, finT, []); } catch (e) { if (!(e instanceof Indecidible)) throw e; }
-          dst.push(lit('*')); i = finT - 1; continue;
-        }
-        if (cierra) {
-          // con un escape o una clase de POSIX (`[\!p]`, `[[:alpha:]]`), cualquier letra: sacarle el escape cambia lo que
-          // significa (`[\!p]` pasa a negar), y el lado seguro es casar de más
-          const clase = s.slice(i, cierre + 1);
-          dst.push(lit(/\\|\[[:=.]/.test(clase.slice(1, -1)) ? '?' : clase)); i = cierre; continue;
+        if (cierre > 0 && cierre < fin) {
+          const dentro = s.slice(i + 1, cierre);
+          // con un escape, una clase de POSIX, una expansión o comillas (`[\!p]`, `[[:alpha:]]`, `[$X]`, `["p"]`), cualquier
+          // letra: sacarle el escape cambia lo que significa (`[\!p]` pasa a negar), el valor de la expansión no se lee, y el
+          // lado seguro es casar de más. Lo de adentro se recorre igual, para anotar sus sustituciones
+          if (/[$`]/.test(dentro)) { try { secuencia(i + 1, cierre, []); } catch (e) { if (!(e instanceof Indecidible)) throw e; } }
+          dst.push(lit(/\\|\[[:=.]|[$`'"]/.test(dentro) ? '?' : s.slice(i, cierre + 1))); i = cierre; continue;
         }
         dst.push(lit('\\[')); continue;
       }
