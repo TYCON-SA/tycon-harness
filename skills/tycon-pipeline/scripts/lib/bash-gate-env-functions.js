@@ -12,7 +12,7 @@
  */
 const path = require('path');
 const { palabras } = require('./bash-gate-words.js');
-const { palabrasEnteras } = require('./bash-gate-expansions.js');
+const { palabrasEnteras, pelarEnv } = require('./bash-gate-expansions.js');
 const { tramos } = require('./bash-gate-targets.js');
 const { comandosAnidados } = require('./bash-gate-commands.js');
 
@@ -54,9 +54,48 @@ function cambiaElShell(cmd) {
     [...palabras(tramo), ...palabrasEnteras(tramo)].some(asignaUno) || armadoDetrasDeEnv(tramo));
 }
 
+// un shell, o un programa nombrado por su ruta relativa (`./g.sh`, `sub/g.sh`, `g.sh`): lo que se busca en la carpeta
+const SHELL_O_GUION = /^(?:\S*\/)?(?:sh|bash|zsh|dash|ksh)$|^(?![\\/~])\S*(?:\/|\.sh$)/;
+// lo que puede ir entre el `env` y el programa sin ser el programa
+const DELANTE_DEL_PROGRAMA = /^(?:[^=\s]+=.*|-.*|nice|nohup|time|command|exec|timeout|env)$/;
+
+/**
+ * Si un `env -C`/`--chdir` con una carpeta que no se lee tal cual (una variable, `$(…)`, un comodín) corre un shell o un
+ * programa por su ruta relativa (T-1096): el lector de guiones no sabe en qué carpeta buscar el guion, y lo que no se sabe
+ * frena. Con `env` anidados (`env -C a env -C "$D" bash g.sh`), cuenta cualquiera de sus carpetas.
+ */
+function envSinCarpeta(cmd) {
+  const t = String(cmd);
+  if (!/env/.test(t.replace(/['"\\[\]]/g, ''))) return false;
+  const { RUTA_LISA } = require('./bash-gate-cd-parts.js');
+  return comandosAnidados(t).flatMap((x) => tramos(x)).some((tramo) => {
+    let r = pelarEnv(tramo);
+    let dudosa = false;
+    let armada = false;
+    for (let k = 0; k < 8 && r.carpetas.length; k++) {
+      if (r.carpetas.some((c) => !RUTA_LISA.test(c))) dudosa = true;
+      // una carpeta con `$(…)` o comillas invertidas se parte en palabras (`$(echo sub)`): no se sabe cuál es el programa
+      if (r.carpetas.some((c) => /\$\(|`/.test(c))) armada = true;
+      const siguiente = pelarEnv(r.resto);
+      if (!siguiente.carpetas.length) break;
+      r = siguiente;
+    }
+    if (!dudosa) return false;
+    const ws = palabrasEnteras(r.resto);
+    if (armada) return ws.some((w) => SHELL_O_GUION.test(w));
+    const programa = ws.find((w) => !DELANTE_DEL_PROGRAMA.test(w));
+    return programa !== undefined && SHELL_O_GUION.test(programa);
+  });
+}
+
+/** El cartel del freno de `envSinCarpeta`, con el comando. */
+function cartelDeEnvSinCarpeta(via) {
+  return `⛔ tycon-pipeline — GUION EN UNA CARPETA QUE NO SE PUEDE LEER\n\n  ${via}\n  El comando corre un shell o un guion desde la carpeta de un \`env -C\` (o \`--chdir\`) que no se lee tal cual\n  (una variable, \`$(…)\`, un comodín): el freno no sabe qué guion corre ni qué hace.\n  Cómo seguir: escribí la carpeta tal cual (\`env -C sub bash g.sh\`), o entrá antes con \`cd\`.\n`;
+}
+
 /** El cartel del freno, con el comando. */
 function cartelDeCambiaElShell(via) {
   return `⛔ tycon-pipeline — FUNCIÓN O GUION DE ARRANQUE POR EL ENTORNO\n\n  ${via}\n  El comando le pasa al shell una función (\`BASH_FUNC_…\`), un guion de arranque (\`BASH_ENV\`) o una variable de\n  nombre armado: adentro puede cambiar lo que hace cualquier comando, y el freno no ve qué corre.\n  Cómo seguir: corré el comando sin esa variable; si la función o el arranque hacen falta, escribilos en el guion.\n`;
 }
 
-module.exports = { cambiaElShell, cartelDeCambiaElShell };
+module.exports = { cambiaElShell, cartelDeCambiaElShell, envSinCarpeta, cartelDeEnvSinCarpeta };

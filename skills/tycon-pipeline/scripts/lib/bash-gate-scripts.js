@@ -31,7 +31,7 @@ const { CONTROL, ENVOLTORIOS, MARKER_LEE, VARIABLE_DEL_SHELL, anotarBorradosDeLa
 const { carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, deshacenEnBloque, destinosBorrados, guionesDeShellEscritos, sinCuerposDeTexto } = require('./bash-gate-commands.js');
 const { valoresDeLaVariable } = require('./bash-gate-loop-values.js');
 const { carpetasPosibles, escritoTrasUnCd } = require('./bash-gate-cd-parts.js');
-const { cambiaElShell, cartelDeCambiaElShell } = require('./bash-gate-env-functions.js');
+const { cambiaElShell, cartelDeCambiaElShell, envSinCarpeta, cartelDeEnvSinCarpeta } = require('./bash-gate-env-functions.js');
 
 // programas que no corren sus argumentos: un guion que aparece entre ellos se lee o se nombra, no se ejecuta. Son los
 // lectores y vecinos que el freno ya conoce (LEE_ARCHIVOS, VECINOS, sin los intérpretes ni `cd`) más estos
@@ -953,10 +953,11 @@ function soloLee(cmd, shell, cwd) {
 }
 
 // una función o un guion de arranque que el comando le pasa al shell por el entorno (lib/bash-gate-env-functions.js):
-// frena lo que no sólo lee (T-1095)
+// frena lo que no sólo lee (T-1095); también un guion corrido desde un `env -C` cuya carpeta no se lee (T-1096)
 function funcionExportada(cmd, event) {
-  if (!cambiaElShell(cmd) || soloLee(cmd, event?.tool_name === 'PowerShell' ? 'powershell' : 'bash', nativePath(event?.cwd || process.cwd()))) return null;
-  return { block: cartelDeCambiaElShell(`Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}`) };
+  const cartel = cambiaElShell(cmd) ? cartelDeCambiaElShell : envSinCarpeta(cmd) ? cartelDeEnvSinCarpeta : null;
+  if (!cartel || soloLee(cmd, event?.tool_name === 'PowerShell' ? 'powershell' : 'bash', nativePath(event?.cwd || process.cwd()))) return null;
+  return { block: cartel(`Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}`) };
 }
 
 // La ejecución de la sesión perdió una pieza (lib/open-runs.js): frena todo lo que no es leer o la salida, antes de mirar
