@@ -69,7 +69,7 @@ Cada regla tiene un rule ID estable (citado en el mensaje de bloqueo).
 | Rule ID | Patrón | Por qué |
 |---|---|---|
 | **FS-C1** | `sudo rm ...` | sudo rm es irrecuperable + indica permission issue mal diagnosticado |
-| **FS-C2** | `rm -rf /` y variantes | Borra el filesystem entero |
+| **FS-C2** | `rm -rf /` y variantes, también `Remove-Item` (o un alias) sobre la raíz. Las reglas de borrado (FS-C1…FS-C5) no leen como comandos el texto de un heredoc entre comillas que un `cat` o un `tee` escriben a un `.md` o un `.txt`; el que alimenta a un intérprete sí | Borra el filesystem entero |
 | **FS-C3** | `rm -rf ~` / `rm -rf $HOME` | Te borra ssh keys, .zshrc, repos sin pushear |
 | **FS-C4** | `rm -rf .` / `rm -rf ..` | Borra el cwd (típicamente un repo entero) |
 | **FS-C5** | `chmod -R 777` / `chmod 777 /` | Abre todos los permisos — workaround a permission issue real |
