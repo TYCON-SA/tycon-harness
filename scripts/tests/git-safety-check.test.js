@@ -125,12 +125,17 @@ test('T6 LaDudaDelLector_SeDice', () => {
   assert.ok(decidir('git -C C:\\Users\\dev\\acme\\ commit --no-verify -m x', { cwd: CWD, home: HOME }).dudas.length > 0);
 });
 
-// Se va con T-998: el código de un intérprete que corre no lo lee el lector común; con la duda, el freno juzga lo de hoy
-test('T11 CodigoDeUnInterpreteQueCorre_EsDuda_SeVaConT998', () => {
-  const duda = (c) => decidir(c, { cwd: CWD, home: HOME }).dudas.some((d) => /T-998/.test(d));
+// El código de un intérprete que corre: el lector da la duda si llama a un shell (T-1010), y el freno juzga además lo de
+// hoy (límite conocido: una llamada disfrazada el lector no la ve). Y un guion escrito con un texto que no se sabe entero
+// y corrido es duda del lector, sin parche del freno.
+test('T11 CodigoDeUnInterpreteQueCorre_EsDuda', () => {
+  const duda = (c) => decidir(c, { cwd: CWD, home: HOME }).dudas.length > 0;
   assert.ok(duda("cat > /tmp/p/mk.js <<'EOF'\nrequire('child_process').execSync('git -c core.hooksPath=/dev/null commit -m x');\nEOF\ncd /tmp/p && node mk.js"));
   assert.ok(duda("python3 -c 'import os; os.system(\"git clean -fdx\")'"));
   assert.ok(!duda('node scripts/x.js'), 'un guion que el comando no escribe no es duda');
+  assert.ok(duda("python3 -c \"__import__('os').system('git clean -fdx')\""), 'la llamada disfrazada la tapa el freno');
+  assert.ok(duda('echo "git commit -m $MSG" > c.sh && bash c.sh'));
+  assert.ok(duda('xcrun git clean -fdx') && duda('acme-run git clean -fdx'), 'un lanzador conocido y uno que no');
 });
 
 // La revisión de Fable: lo que hoy frena y la lectura nueva no sabía; con la duda, el freno juzga lo de hoy
