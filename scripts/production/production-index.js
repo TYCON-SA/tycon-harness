@@ -149,7 +149,9 @@ function esElNombreEntero(valor, h) {
 // TODAS sus apariciones tienen un borde limpio a los dos lados: delante, el principio, un espacio, `=`, `:`, una comilla,
 // `/` o `@`; detrás, el final, un espacio, `;`, un operador del shell, `/`, un punto final, un puerto (`,1433` o
 // `:1433`) o una comilla que cierra la palabra. Lo demás (una letra, `.`, `-`, una barra, `$`, `{`, `(`, `*`) puede seguir el nombre.
-const FIN_LIMPIO = /^(?:$|[\s;&|<>/]|\.(?=$|[\s;&|<>"'])|[,:]\d+(?=$|[\s;&|<>/"'])|["'](?=$|[\s;&|<>]))/;
+// una comilla cuenta como borde sólo si cierra la palabra (detrás, el final, un espacio o un operador del shell): sola,
+// detrás del punto final o detrás del puerto. Se mira desde la posición con el resto del texto entero (bandera `y`)
+const FIN_LIMPIO = /(?:$|[\s;&|<>/]|["'](?=$|[\s;&|<>])|\.(?=$|[\s;&|<>]|["'](?=$|[\s;&|<>]))|[,:]\d+(?=$|[\s;&|<>/]|["'](?=$|[\s;&|<>])))/y;
 const INICIO_LIMPIO = /(?:^|[\s=:"'/@])$/;
 function escritoEntero(h, textos) {
   if (!h || !Array.isArray(textos)) return false;
@@ -159,7 +161,8 @@ function escritoEntero(h, textos) {
     const bajo = t.toLowerCase();
     for (let i = bajo.indexOf(h); i !== -1; i = bajo.indexOf(h, i + 1)) {
       visto = true;
-      if (!INICIO_LIMPIO.test(bajo.slice(Math.max(0, i - 1), i)) || !FIN_LIMPIO.test(bajo.slice(i + h.length, i + h.length + 12))) return false;
+      FIN_LIMPIO.lastIndex = i + h.length;
+      if (!INICIO_LIMPIO.test(bajo.slice(Math.max(0, i - 1), i)) || !FIN_LIMPIO.test(bajo)) return false;
     }
   }
   return visto;
@@ -451,7 +454,8 @@ function leer(opts = {}) {
  * declarar sigue desconocido.
  * @returns {{estado:'produccion'|'no-produccion'|'desconocido', repos:string[], llavero?:string, base?:string, inventado?:true}}
  */
-function clasificar(host, indice, { valor, textos } = {}) {
+function clasificar(host, indice, opciones) {
+  const { valor, textos } = opciones || {};
   const h = normalizar(host);
   if (!h) return { estado: 'desconocido', repos: [] };
   if (esLocal(h)) return { estado: 'no-produccion', repos: [], local: true };

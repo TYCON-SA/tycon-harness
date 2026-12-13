@@ -125,6 +125,13 @@ test('NombresInventados_LoReal_SigueFrenando — servidores reales parecidos, va
     const r = decide(m, cmd);
     assert.ok(r.frena, `frena: ${cmd} (status ${r.status})`);
   }
+  for (const cmd of [
+    'S="sql.test."acme-sql.net; sqlcmd -S $S -Q "select 1"',
+    'dotnet ef database update --connection Server=db.example.com.""acme-sql.net',
+  ]) {
+    const r = decide(m, cmd);
+    assert.ok(r.frena, `frena: ${cmd} (status ${r.status})`);
+  }
 });
 
 test('NombresInventados_CatalogoIlegible — con un catálogo que no se lee, el inventado vuelve a frenar', (t) => {
@@ -138,6 +145,7 @@ test('NombresInventados_CatalogoIlegible — con un catálogo que no se lee, el 
 test('NombresInventados_LaPuerta — sin el texto del cliente la excepción no vale', () => {
   const vacio = { hosts: {}, errores: [] };
   assert.strictEqual(INDEX.clasificar('acme-sql.invalid', vacio).estado, 'desconocido', 'la puerta no pasa el texto');
+  assert.strictEqual(INDEX.clasificar('acme-sql.invalid', vacio, null).estado, 'desconocido', 'opciones nulas');
   assert.strictEqual(INDEX.clasificar('acme-sql.invalid', vacio, { valor: 'acme-sql.invalid', textos: ['-S acme-sql.invalid'] }).estado, 'no-produccion');
   assert.strictEqual(INDEX.clasificar('acme-sql.invalid', vacio, { valor: '"tcp:ACME-SQL.invalid,1433"', textos: ['-S "tcp:ACME-SQL.invalid,1433"'] }).estado, 'no-produccion');
   for (const valor of ['acme-sql.invalid\\inst', `acme-sql.invalid,${PROD}`, 'acme-sql.inva"lid"', 'acme-sql.invalid ;x', '']) {
@@ -148,12 +156,17 @@ test('NombresInventados_LaPuerta — sin el texto del cliente la excepción no v
   assert.strictEqual(INDEX.clasificar('acme-sql.invalid', roto, { valor: 'acme-sql.invalid', textos: ['-S acme-sql.invalid'] }).estado, 'desconocido');
   assert.strictEqual(INDEX.clasificar('acme-sql.invalid', vacio, { valor: 'acme-sql.invalid' }).estado, 'desconocido', 'sin los textos del comando, no');
   for (const cmd of ['-S acme-sql.invalid', '-S "acme-sql.invalid" -Q x', 'Server=tcp:acme-sql.invalid,1433;Database=App',
-    'S=acme-sql.invalid; x -S "$S"', '-S ACME-SQL.INVALID.', 'mssql://acme-sql.invalid/db', 'mssql://acme-sql.invalid:1433/db']) {
+    'S=acme-sql.invalid; x -S "$S"', '-S ACME-SQL.INVALID.', 'mssql://acme-sql.invalid/db', 'mssql://acme-sql.invalid:1433/db',
+    'S="acme-sql.invalid."; x', '-S "acme-sql.invalid,1433" -Q x', '-S acme-sql.invalid,1433;x']) {
     assert.strictEqual(escrito(cmd), 'no-produccion', `escrito entero: ${cmd}`);
   }
   for (const cmd of ['-S acme-sql.invalid""pany.io', '-S acme-sql.invalid\\.otro', '-S acme-sql.invalid$(x)', '-S acme-sql.invalid`x`',
     '-S acme-sql.invalid{,.x}', '-S acme-sql.invalid.x', '-S acme-sql.invalid-x', '-S x-acme-sql.invalid', '-Sacme-sql.invalid',
-    '-S acme-sql.invalid "x" -S acme-sql.invalid"x"', '-S acme-sql.invalid,otro', '-S otro']) {
+    '-S acme-sql.invalid "x" -S acme-sql.invalid"x"', '-S acme-sql.invalid,otro', '-S otro',
+    // una comilla detrás del punto final o del puerto tiene que cerrar la palabra
+    'S="acme-sql.invalid."x', 'Server=acme-sql.invalid.""otro', 'Server=acme-sql.invalid,14""33.otro', '-S "acme-sql.invalid,1433"x',
+    // el resto del texto entero, no un pedazo
+    '-S acme-sql.invalid,12345678901x']) {
     assert.strictEqual(escrito(cmd), 'desconocido', `no está escrito entero: ${cmd}`);
   }
 });
