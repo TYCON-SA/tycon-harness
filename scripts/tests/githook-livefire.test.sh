@@ -620,7 +620,7 @@ fi
 # el caso del banco va directo al freno: un caso nuevo dispara en el pre-commit el control de paridad con Codex, que en
 # el laboratorio (sin build/) no tiene de dónde leer y no es lo que se prueba acá
 mkdir -p "$T/repo/scripts/controls-bench/cases/hooks"; printf '{"cases":[{"id":"%s"}]}\n' "caso-nue""vo" > "$T/repo/scripts/controls-bench/cases/hooks/lab.json"
-( cd "$T/repo" && git add -A && HOME="$T/casa" TYCON_SKILLS_DIR="$T/skills" node scripts/publishing/spanish-names.js --repo . ) > "$T/out.txt" 2>&1; RC=$?
+( cd "$T/repo" && git add -A && HOME="$T/casa" USERPROFILE="$T/casa" TYCON_SKILLS_DIR="$T/skills" node scripts/publishing/spanish-names.js --repo . ) > "$T/out.txt" 2>&1; RC=$?
 if [ "$RC" = "0" ] && [ ! -s "$T/out.txt" ]; then ok "C-18 T8 un caso nuevo del banco con id en castellano: el freno calla"
 else mal "C-18 T8 el caso del banco: exit $RC"; sed -n '1,8p' "$T/out.txt"; fi
 rm -rf "$T"
@@ -658,7 +658,7 @@ ANTES=$(cuantos "$T"); RC=$(commitear_nombres "$T" "sin la lista")
 # La corrida directa lleva el MISMO agent-skills de laboratorio que el commit: sin él, busca uno en la HOME de prueba,
 # no lo encuentra, avisa y sale 0 antes de mirar la lista — el caso daría rojo en toda consola sin TYCON_SKILLS_DIR
 # exportada (el nocturno la exporta, por eso ahí pasa).
-( cd "$T/repo" && git add -A && HOME="$T/casa" TYCON_SKILLS_DIR="$T/skills" node scripts/publishing/spanish-names.js --repo . ) >/dev/null 2>&1; RC_DIRECTO=$?
+( cd "$T/repo" && git add -A && HOME="$T/casa" USERPROFILE="$T/casa" TYCON_SKILLS_DIR="$T/skills" node scripts/publishing/spanish-names.js --repo . ) >/dev/null 2>&1; RC_DIRECTO=$?
 if [ "$RC" != "0" ] && [ "$RC_DIRECTO" = "2" ] && [ "$(cuantos "$T")" = "$ANTES" ] && grep -q 'no pude mirar' "$T/out.txt"; then
   ok "C-20 T10 sin la lista: «no pude mirar», sale 2 y el commit NO se crea"
 else
@@ -692,9 +692,9 @@ T=$(mktemp -d); montar_castellano "$T"
 ( cd "$T/repo" && git rm -q perfil-equipo.json scripts/publishing/denylist.json scripts/publishing/replacements.json \
   && git -c core.hooksPath=/dev/null -c user.email=b@b -c user.name=b commit -q -m "con la forma de la copia pública" )
 printf 'const y = process.argv.includes("%s");\n' "$C_OPT" > "$T/repo/scripts/english-tool.js"; git -C "$T/repo" add -A
-( cd "$T/repo" && HOME="$T/casa" node scripts/publishing/spanish-names.js --repo . ) > "$T/p1.txt" 2>&1; RC1=$?
+( cd "$T/repo" && HOME="$T/casa" USERPROFILE="$T/casa" node scripts/publishing/spanish-names.js --repo . ) > "$T/p1.txt" 2>&1; RC1=$?
 printf 'const y = 4;\n' > "$T/repo/scripts/english-tool.js"; git -C "$T/repo" add -A
-( cd "$T/repo" && HOME="$T/casa" node scripts/publishing/spanish-names.js --repo . ) > "$T/p2.txt" 2>&1; RC2=$?
+( cd "$T/repo" && HOME="$T/casa" USERPROFILE="$T/casa" node scripts/publishing/spanish-names.js --repo . ) > "$T/p2.txt" 2>&1; RC2=$?
 if [ "$RC1" = "1" ] && grep -qF -- "$C_OPT" "$T/p1.txt" && [ "$RC2" = "0" ]; then
   ok "C-21 T11 SpanishNames_PublicMode: sin perfil ni listas privadas frena lo nuevo (1) y deja pasar lo limpio (0)"
 else
@@ -713,7 +713,7 @@ BASE_LAB=$(git -C "$T/repo" rev-parse HEAD)
   && git add -A && git -c core.hooksPath=/dev/null -c user.email=b@b -c user.name=b commit -q -m "rama con un nombre nuevo" )
 PASO="$(awk '/spanish-names\.js --range/{p=1} p{print} p&&/falla /{exit}' "$RAIZ/pipelines/azure-pipelines-maintainers-pr.yml" | sed 's/^ *//')"
 FALLAS_LAB=$( cd "$T/repo" && FALLAS=0; falla() { FALLAS=$((FALLAS+1)); echo "❌ $1" >&2; }
-  HOME="$T/casa" TYCON_SKILLS_DIR="$T/skills"; export HOME TYCON_SKILLS_DIR
+  HOME="$T/casa" USERPROFILE="$T/casa" TYCON_SKILLS_DIR="$T/skills"; export HOME USERPROFILE TYCON_SKILLS_DIR
   eval "$(printf '%s\n' "$PASO" | sed "s/\$(baseDelCambio)/${BASE_LAB}/g")" > "$T/pr.txt" 2>&1; echo "$FALLAS" )
 if [ -n "$PASO" ] && [ "$FALLAS_LAB" = "1" ]; then ok "C-22 T12 SpanishNames_PrStep: el paso del PR suma el nombre nuevo a FALLAS"
 else mal "C-22 T12 el paso del PR: FALLAS=${FALLAS_LAB:-?} (paso: ${PASO:-no está en pipelines/azure-pipelines-maintainers-pr.yml})"; sed -n '1,8p' "$T/pr.txt" 2>/dev/null; fi
@@ -736,7 +736,7 @@ elif [ -d "$SK_REAL/skills" ]; then
     mkdir -p "$W/$(dirname "$f")"; cp "$RAIZ/$f" "$W/$f"
   done
   git -C "$W" add -A
-  ( cd "$W" && HOME="$(mktemp -d)" TYCON_SKILLS_DIR="$SK_REAL" node scripts/publishing/spanish-names.js --repo . ) > "$W.t15" 2>&1; RC=$?
+  ( cd "$W" && H="$(mktemp -d)" && HOME="$H" USERPROFILE="$H" TYCON_SKILLS_DIR="$SK_REAL" node scripts/publishing/spanish-names.js --repo . ) > "$W.t15" 2>&1; RC=$?
   if [ "$RC" = "0" ]; then ok "C-24 T15 SpanishNames_OwnTestsDoNotTriggerItself: el freno, su lista y su prueba stageados pasan"
   else mal "C-24 T15 el freno se frena a sí mismo (exit $RC)"; sed -n '1,14p' "$W.t15"; fi
   git -C "$W" -c core.hooksPath=/dev/null -c user.email=b@b -c user.name=b commit -q -m "el freno" >/dev/null 2>&1
@@ -744,7 +744,7 @@ elif [ -d "$SK_REAL/skills" ]; then
   TIEMPOS=""
   for i in 1 2 3 4 5; do
     T0=$(node -e 'console.log(Date.now())')
-    ( cd "$W" && HOME="$(mktemp -d)" TYCON_SKILLS_DIR="$SK_REAL" node scripts/publishing/spanish-names.js --repo . ) >/dev/null 2>&1
+    ( cd "$W" && H="$(mktemp -d)" && HOME="$H" USERPROFILE="$H" TYCON_SKILLS_DIR="$SK_REAL" node scripts/publishing/spanish-names.js --repo . ) >/dev/null 2>&1
     TIEMPOS="$TIEMPOS $(( $(node -e 'console.log(Date.now())') - T0 ))"
   done
   MEDIANA=$(printf '%s\n' $TIEMPOS | sort -n | sed -n 3p)
@@ -975,8 +975,8 @@ else
     printf '{' > "$T/roto/metrics-2026-01-01-lab-roto.json"
     R3_DIF=""
     for d in sano roto; do
-      ( cd "$RAIZ" && env -u TF_BUILD HOME="$T/casa" TYCON_NO_NIGHTLY_EXAM=1 node "$DS_VIEJA" --validate --dir "$T/$d" ) > "$T/v.out" 2> "$T/v.err"; RCV=$?
-      ( cd "$RAIZ" && env -u TF_BUILD HOME="$T/casa" TYCON_NO_NIGHTLY_EXAM=1 node "$DS_NUEVA" --validate --dir "$T/$d" ) > "$T/n.out" 2> "$T/n.err"; RCN=$?
+      ( cd "$RAIZ" && env -u TF_BUILD HOME="$T/casa" USERPROFILE="$T/casa" TYCON_NO_NIGHTLY_EXAM=1 node "$DS_VIEJA" --validate --dir "$T/$d" ) > "$T/v.out" 2> "$T/v.err"; RCV=$?
+      ( cd "$RAIZ" && env -u TF_BUILD HOME="$T/casa" USERPROFILE="$T/casa" TYCON_NO_NIGHTLY_EXAM=1 node "$DS_NUEVA" --validate --dir "$T/$d" ) > "$T/n.out" 2> "$T/n.err"; RCN=$?
       if [ "$RCV" != "$RCN" ] || ! cmp -s "$T/v.out" "$T/n.out" || ! cmp -s "$T/v.err" "$T/n.err"; then
         R3_DIF="$R3_DIF · $d (vieja exit $RCV, nueva exit $RCN)"
       fi
