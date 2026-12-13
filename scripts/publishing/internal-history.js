@@ -937,6 +937,7 @@ function parseArgs(argv) {
     else if (x === '--range') { a.range = value(); a.mode = 'range'; }
     else if (x === '--all') a.mode = 'all';
     else if (x === '--json') a.json = true;
+    else if (x === '--preview') a.preview = true;   // el aviso al escribir (on-publish-write.js): mira igual y no anota
     else if (x === '--ref') a.ref = value();
     else if (x === '--config') a.config = value();
     else if (x === '--public-remote') a.publicRemote = value();
@@ -1403,7 +1404,7 @@ function decisionOf({ mode, findings = [], cannotLook = false, lowered = false, 
 }
 function record(args, state) {
   const { mode, findings = [], cannotLook = false, lowered = false, blocked = false, looked = 0 } = state;
-  if (args.mode !== 'staged') return;   // sólo el commit de una máquina: el pedido de cambio y la cuenta no lo son
+  if (args.mode !== 'staged' || args.preview) return;   // sólo el commit de una máquina: el pedido de cambio, la cuenta y el aviso al escribir no lo son
   // el registro de frenos: una línea por commit que tocó prosa que se publica, también cuando pasó (es el denominador).
   // La zona de los comentarios anota con el mismo nombre del control: el registro cuenta el control entero, una vez por
   // zona, y la zona de cada decisión queda en internal-history.jsonl (abajo).
