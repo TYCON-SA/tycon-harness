@@ -230,7 +230,7 @@ const NUDGE_KEY = 'ENGRAM_NUDGE_COOLDOWN_SECS';
 const NUDGE_SECS = '3600';
 
 function settingsPath(home, env) {
-  return path.join(env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'settings.json');
+  return path.join(env.CLAUDE_CONFIG_DIR || require(path.join(__dirname, 'harness', 'tycon-home.js')).claudeDir(home), 'settings.json');
 }
 
 /** El settings.json de Claude Code leído, o null si no existe o no se puede leer: ninguno de los dos se toca. */
