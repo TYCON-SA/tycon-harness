@@ -11,7 +11,7 @@
 # Se usa con `source` (tiene que cambiar el ambiente de la suite que lo carga, por eso no se ejecuta):
 #
 #   source "$AQUI/scripts/tests/lib/fake-home.sh"
-#   fake_home_create "$TMP/casa"               # HOME, FAKE_HOME, REAL_HOME; fija TYCON_GUIDES_DIR/TYCON_SKILLS_DIR
+#   fake_home_create "$TMP/casa"               # HOME, USERPROFILE, FAKE_HOME, REAL_HOME; fija TYCON_GUIDES_DIR/TYCON_SKILLS_DIR
 #   fake_home_create "$TMP/casa" --installer   # además launchctl de mentira, sin examen nocturno ni entorno gráfico
 #   n="$(fake_home_count frenos.jsonl '"freno":"pr-uno-por-repo"')"   # evidencia POSITIVA de dónde quedó
 #
@@ -81,6 +81,9 @@ fake_home_create() {
     export LAUNCHCTL_BIN="$abs/.fake-bin/launchctl" TYCON_NO_NIGHTLY_EXAM=1 TYCON_NO_GUI_ENV=1
   fi
   export REAL_HOME="$real" FAKE_HOME="$abs" HOME="$abs"
+  # En Windows, Node saca la carpeta de la persona de USERPROFILE y no de HOME: sin esto, los guiones de node que
+  # lance la suite escribirían en la casa real (como en harness-lab.sh)
+  export USERPROFILE="$abs"
   # Con la HOME de prueba, el instalador no baja el Node del arnés de nodejs.org
   export TYCON_HARNESS_NODE=0
   return 0

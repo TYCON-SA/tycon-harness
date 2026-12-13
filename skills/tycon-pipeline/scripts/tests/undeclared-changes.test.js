@@ -18,6 +18,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { fakeHomeEnv } = require(path.join(__dirname, 'lib', 'fake-home.js'));
 const { spawnSync, execFileSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
@@ -76,7 +77,7 @@ function consola(home, sid, lineas) {
 
 function cerrar(home, sid, env = {}) {
   return spawnSync(process.execPath, [MARKER, 'complete-step', 'prepare-commit'], {
-    encoding: 'utf8', env: { ...process.env, HOME: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_NO_RUN_CHANGE: undefined, ...env },
+    encoding: 'utf8', env: { ...process.env, ...fakeHomeEnv(home), CLAUDE_CODE_SESSION_ID: sid, TYCON_NO_RUN_CHANGE: undefined, ...env },
   });
 }
 
