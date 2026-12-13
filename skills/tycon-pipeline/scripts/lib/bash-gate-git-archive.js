@@ -19,7 +19,11 @@
  */
 const { spawnSync } = require('child_process');
 const path = require('path');
-const { sinGitDelPadre } = require('../../../../scripts/lib/clean-git-env.js');
+// la biblioteca de git del arnés se carga al listar, no al cargar el módulo: con las skills en un clon aparte (sin
+// scripts/) el freno entero tiene que seguir cargando. Sin ella a git no se le pregunta: no hay lista, y el freno frena
+function entornoDeGit() {
+  try { return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).sinGitDelPadre(); } catch (_) { return null; }
+}
 
 // las opciones de `git archive` que no cambian de dónde salen los archivos ni los agregan
 const SIN_VALOR = /^(?:-v|--verbose|--worktree-attributes|-[0-9])$/;
@@ -145,8 +149,10 @@ function leerGitArchive(w, base) {
 
 /** Los archivos de `rama` en `rutas`, como los trae `git archive` desde `carpeta`, o null si git no los da. */
 function listar({ carpeta, rama, rutas, prefijo }) {
+  const env = entornoDeGit();
+  if (!env) return null;
   const r = spawnSync('git', ['-C', carpeta, '-c', 'core.fsmonitor=false', 'ls-tree', '-r', '--name-only', '-z', rama, '--', ...rutas],
-    { windowsHide: true, encoding: 'utf8', env: sinGitDelPadre(), stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, maxBuffer: 32 * 1024 * 1024 });
+    { windowsHide: true, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, maxBuffer: 32 * 1024 * 1024 });
   if (r.error || r.status !== 0) return null;
   return String(r.stdout).split('\0').filter(Boolean).map((f) => `${prefijo}${f}`);
 }
