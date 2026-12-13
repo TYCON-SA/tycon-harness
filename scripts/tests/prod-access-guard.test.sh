@@ -342,6 +342,37 @@ for forma in "$BORRA" "$(printf '%s' "$BORRA" | tr '[:upper:]' '[:lower:]')" "Dr
   frena "6.3 T12 · la sentencia de borrado de base contra producción (${forma%% *})" "sqlcmd -S $PROD -Q \"$forma base\""
 done
 
+# ── T-1097 · el nombre del cliente partido en llaves ──────────────────────────────────────────
+# Sin esto, `sq{l,l}cmd -S <producción>` pasaba: el shell abre las llaves y corre sqlcmd, pero el freno buscaba el
+# cliente en la palabra tal cual y no lo encontraba. Lo que no puede abrir del todo (una variable adentro) frena si
+# nombra un servidor de producción o uno desconocido.
+mundo
+frena "T-1097a · sq{l,l}cmd contra producción" "sq{l,l}cmd -S $PROD -Q \"select 1\""
+frena "T-1097b · una alternativa vacía" "sq{l,}cmd -S $PROD"
+frena "T-1097c · la palabra entera en llaves" "{sqlcmd,} -S $PROD"
+frena "T-1097d · con sudo delante" "sudo s{q,q}lcmd -S acme-sql"
+frena "T-1097e · lo corre xargs" "xargs sq{l,l}cmd -S $PROD"
+frena "T-1097f · bcp partido" "b{c,c}p tabla out x.dat -S $PROD"
+frena "T-1097g · un rango" "s{q..q}lcmd -S $PROD"
+frena "T-1097h · la bandera sale de las mismas llaves" "{sqlcmd,-S} $PROD"
+frena "T-1097i · con .exe" "sq{l,l}cmd.exe -S $PROD"
+frena "T-1097j · sin servidor, como sqlcmd solo" "sq{l,l}cmd -Q \"select 1\""
+frena "T-1097k · adentro de bash -c" "bash -c 'sq{l,l}cmd -S $PROD'"
+frena "T-1097l · una variable adentro de las llaves, contra producción" "sq{l,\$X}cmd -S $PROD"
+pasa  "T-1097m · partido, contra un servidor de no-producción" "sq{l,l}cmd -S $STAGING -Q \"select 1\""
+pasa  "T-1097n · una variable adentro, contra no-producción" "sq{l,\$X}cmd -S $STAGING"
+pasa  "T-1097o · una variable adentro, sin servidor: no nombra nada protegido" "sq{l,\$X}cmd -Q \"select 1\""
+pasa  "T-1097p · otro programa partido en llaves" "g{i,i}t status"
+pasa  "T-1097q · otro programa partido, con llaves en los argumentos" "mk{dir,dir} -p /tmp/x/{a,b}"
+pasa  "T-1097r · el nombre partido como argumento de echo" "echo sq{l,l}cmd"
+pasa  "T-1097s · una variable en llaves que no se adivina" "{\$EDITOR,vi} notas.txt"
+pasa  "T-1097t · llaves con una variable y -S, en otro programa" "ls {\$D,.} -S"
+# revisión de Fable: `${` no es una llave, lo dudoso detrás de un envoltorio, la alternativa vacía y el nombre comodín
+frena "T-1097u · una ruta con \${…} delante del cliente sigue siendo un cliente sin servidor" "\"\${TOOLS}/sqlcmd\" -Q \"select 1\""
+frena "T-1097v · lo dudoso detrás de un envoltorio" "stdbuf -o0 {sqlcmd,\$X} -S $PROD -Q \"select 1\""
+frena "T-1097w · la alternativa vacía delante deja el cliente en posición de programa" "{,sqlcmd} -Q \"select 1\""
+pasa  "T-1097x · un programa con el nombre en una variable no se adivina" "\"\${REPO}/scripts/\${TOOL}\" -s algo"
+
 # ── T6 · la puerta sólo en su forma canónica ──────────────────────────────────────────────────
 # Sin esto, una lista negra de envoltorios deja pasar los cinco que la esquivan.
 mundo
