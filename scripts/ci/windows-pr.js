@@ -907,6 +907,8 @@ async function scenarioSuites(report, work, { i, n }, known = []) {
     const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
     env[key] = `${node.dir};${env[key] || ''}`;
     report.suites_node = node.version;
+    // la temporal con su nombre largo: en la CI viene corta (RUNNER~1) y git devuelve la larga; el corredor arma ahí sus casas
+    try { env.TEMP = env.TMP = fs.realpathSync.native(os.tmpdir()); } catch (e) { /* queda la que trae la máquina */ }
   }
   Object.assign(env, {
     TYCON_PORTABLE_SHARD: `${i}/${n}`,

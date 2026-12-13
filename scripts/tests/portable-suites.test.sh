@@ -144,7 +144,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
-const [RAIZ, SK, HAY_SKILLS, CASA, BIN, T, SUITES, SK_WHY] = process.argv.slice(2);
+// En Windows cada carpeta va con su nombre largo: la temporal de la máquina puede venir corta (C:\Users\RUNNER~1, en la
+// CI de GitHub) y git devuelve la larga, así que una suite que compara su carpeta con la de git no la reconocería
+const largo = (p) => { if (process.platform !== 'win32' || !p) return p; try { return fs.realpathSync.native(p); } catch (_) { return p; } };
+const [RAIZ, SK, HAY_SKILLS, CASA, BIN, T, SUITES, SK_WHY] = process.argv.slice(2).map((v, k) => ([2, 7].includes(k) ? v : largo(v)));
 // En Windows (el bash de Git) el PATH de cada suite es el de verdad menos las carpetas que traen alguna de las cinco
 // herramientas, con cualquiera de sus formas (`az`, `az.cmd`, `az.exe`…): ver el armado del PATH, arriba
 const WIN = process.platform === 'win32';
@@ -183,6 +186,9 @@ if (WIN) {
   const gb = require(path.join(RAIZ, 'scripts', 'lib', 'git-bash.js')).findGitBash();
   if (!gb.path) { console.log(`❌ suites-portables: no encontré el bash de Git (${gb.reason})`); process.exit(1); }
   BASH_SUITES = gb.path;
+  // el bash de Git sin login no carga su profile, que suma usr\bin\core_perl (shasum vive ahí): se suma a mano
+  const perl = path.join(path.dirname(path.dirname(gb.path)), 'usr', 'bin', 'core_perl');
+  if (fs.existsSync(perl)) PATH_SUITES += `;${perl}`;
   console.log(`suites-portables: Windows — ${sacadas.length ? `cambié en el PATH ${sacadas.join(', ')} por una copia sin` : 'ninguna carpeta del PATH trae'} ${VOCABULARIO.join('/')}; las .sh corren con ${BASH_SUITES}`);
 }
 const cfg = JSON.parse(fs.readFileSync(SUITES, 'utf8'));
@@ -301,7 +307,10 @@ function casaVacia() {
   const deWindows = WIN ? Object.assign(Object.fromEntries(['SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'NUMBER_OF_PROCESSORS',
     'PROCESSOR_ARCHITECTURE', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'ProgramData', 'CommonProgramFiles', 'USERNAME', 'OS']
     .filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]])),
-  { TEMP: tmp, TMP: tmp, APPDATA: path.join(h, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(h, 'AppData', 'Local') }) : {};
+  { TEMP: tmp, TMP: tmp, APPDATA: path.join(h, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(h, 'AppData', 'Local'),
+    HOMEDRIVE: h.slice(0, 2), HOMEPATH: h.slice(2),
+    // Python en Windows escribe en cp1252 a un archivo o una tubería: los acentos salen rotos o tira un error
+    PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' }) : {};
   return { home: h, env: {
     ...deWindows,
     HOME: h, USERPROFILE: h, PATH: PATH_SUITES, TMPDIR: tmp, LANG: process.env.LANG || 'en_US.UTF-8',
