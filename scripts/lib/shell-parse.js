@@ -4759,7 +4759,7 @@ module.exports = {
   // las dos lecturas de los heredocs (S247e): el freno de producción juzga las dos cuando difieren
   heredocsPorOperador, heredocsLeidos, conLectura, lecturasCoinciden,
   // story 8.14
-  lex, lexWords, splitWords, parseSimpleCommand, substitutions, decodeAnsiC, cutAtNul,
+  lex, lexWords, splitWords, parseSimpleCommand, substitutions, decodeAnsiC, decodeAnsiCZsh, cutAtNul,
   expandWord, ExpansionBudget, EXPANSION_LIMIT, applyAssignments, commandVariables, changesShellOptions,
   patternIsLiteral, patternToLiteral, patternToRegExp,
   // U1b: la lectura del comando entero, y los dos lectores que se juntaron acá (sus nombres viejos reenvían)

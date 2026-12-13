@@ -110,3 +110,34 @@ test('T5 Variable_NulConAlgoDetras_NoPasa', () => {
   assert.notStrictEqual(c.freno(String.raw`F=specs/story-1.1.md$'\0'zz; echo x > $F`), '', 'zsh escribe la historia: no pasa');
   assert.strictEqual(c.freno(String.raw`F=notas/a.txt$'\0'; echo x > $F`), '', 'el NUL al final, en otro archivo, pasa');
 });
+
+// T6 EscapeQueBashNoConoce_ComoLoLeeZsh
+// 🔴 Falla con: decodificar sólo como bash, que deja la contrabarra de `\p`; zsh deja la letra y escribe la historia.
+test('T6 EscapeQueBashNoConoce_ComoLoLeeZsh', () => {
+  const c = corral();
+  assert.notStrictEqual(c.freno(String.raw`F=$'s\pecs/st\ory-1.1.md'; echo x > $F`), '', 'la variable con la lectura de zsh');
+  assert.notStrictEqual(c.freno(String.raw`F=$'specs/story-1.1.\md'; cp /dev/null $F`), '', 'la copia a la variable');
+  assert.strictEqual(c.freno(String.raw`rm $'s\pecs/st\ory-1.1.md'`), HISTORIA, 'el borrado con la lectura de zsh');
+  assert.strictEqual(c.freno(String.raw`rm $'not\qas/a.txt'`), '', 'en otro archivo pasa con las dos lecturas');
+});
+
+// T7 VariableConBlanco_NoSeSabe
+// 🔴 Falla con: tomar el valor con un salto de línea al final como una sola ruta; sin comillas bash parte `$F` y
+//    escribe la historia.
+test('T7 VariableConBlanco_NoSeSabe', () => {
+  const c = corral();
+  assert.notStrictEqual(c.freno(String.raw`F=$'specs/story-1.1.md\n'; echo x > $F`), '', 'un salto de línea al final');
+  assert.notStrictEqual(c.freno(String.raw`F=$'specs/story-1.1.md\t'; echo x > $F`), '', 'un tabulador al final');
+  assert.strictEqual(c.freno(String.raw`F=$'notas/a.txt'; echo x > "$F"`), '', 'sin blancos, otro archivo pasa');
+});
+
+// T8 NulConColaEntreComillas_YCarpetaDeCd
+// 🔴 Falla con: dejar de cortar la palabra en el NUL al llegar a una comilla (zsh la corta entera), o no decodificar la
+//    carpeta de un `cd`.
+test('T8 NulConColaEntreComillas_YCarpetaDeCd', () => {
+  const c = corral();
+  assert.notStrictEqual(c.freno(String.raw`F=$'specs/story-1.1.md\0'"zz"; rm $F`), '', 'la variable con cola entre comillas');
+  assert.notStrictEqual(c.freno(String.raw`rm specs/story-1.1.md$'\0'"zz"`), '', 'el borrado con cola entre comillas');
+  assert.strictEqual(c.freno(String.raw`cd $'sp\x65cs'; rm story-1.1.md`), HISTORIA, 'la carpeta del cd decodificada');
+  assert.strictEqual(c.freno(String.raw`cd $'not\x61s'; rm a.txt`), '', 'otra carpeta pasa');
+});

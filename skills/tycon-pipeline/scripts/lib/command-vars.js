@@ -55,17 +55,21 @@ const NO_SE = Symbol('no-se');
 // una cadena `$'…'` queda en «no sé»
 let lectorCompartido;
 /**
- * El cuerpo de una cadena `$'…'` (lo de adentro de las comillas) como lo deja bash: los escapes decodificados y cortado en
- * el primer NUL. `conNul` dice si había uno: zsh no corta el pedazo sino la palabra entera, y lo que sigue a la cadena en
- * la misma palabra queda distinto en los dos. Null si el lector compartido no está.
+ * El cuerpo de una cadena `$'…'` (lo de adentro de las comillas) como lo dejan los dos shells: `valor` como bash (los
+ * escapes decodificados y cortado en el primer NUL) y `zsh` como zsh, que deja la letra de un escape que no conoce
+ * (`\p` es `p`) y arma otros (`\C-@`). `conNul` y `zshConNul` dicen si había un NUL: bash corta sólo el pedazo y zsh la
+ * palabra entera, así que lo que sigue a la cadena en la misma palabra queda distinto. Null si el lector compartido no
+ * está o no trae los dos decodificadores.
  */
 function cadenaAnsiC(cuerpo) {
   if (lectorCompartido === undefined) {
     try { lectorCompartido = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'shell-parse.js')); } catch { lectorCompartido = null; }
   }
-  if (!lectorCompartido || typeof lectorCompartido.cutAtNul !== 'function') return null;
-  const entero = lectorCompartido.decodeAnsiC(String(cuerpo));
-  return { valor: lectorCompartido.cutAtNul(entero), conNul: entero.includes('\0') };
+  const lc = lectorCompartido;
+  if (!lc || typeof lc.cutAtNul !== 'function' || typeof lc.decodeAnsiCZsh !== 'function') return null;
+  const deBash = lc.decodeAnsiC(String(cuerpo));
+  const deZsh = lc.decodeAnsiCZsh(String(cuerpo));
+  return { valor: lc.cutAtNul(deBash), conNul: deBash.includes('\0'), zsh: lc.cutAtNul(deZsh), zshConNul: deZsh.includes('\0') };
 }
 
 /** Dónde cierra la cadena `$'…'` que abre en `i` (el índice de su `$`): el de su comilla final, o -1 si no cierra. */
@@ -96,13 +100,30 @@ function sinSubcomandos(s) {
 const BLOQUE_ABRE = new Set(['if', 'while', 'until', 'for', 'case', 'select']);
 const BLOQUE_CIERRA = new Set(['fi', 'done', 'esac']);
 
+/** El último índice de la palabra que sigue a `i` (sus pedazos sueltos, entre comillas o `$'…'`), o `i` si no sigue nada. */
+function finDeLaPalabra(s, i, deLaPalabra) {
+  let k = i;
+  for (;;) {
+    const c = s[k + 1];
+    let fin = -1;
+    if (c === '$' && s[k + 2] === "'") fin = cierreAnsiC(s, k + 1);
+    else if (c === "'") fin = s.indexOf("'", k + 2);
+    else if (c === '"') { for (let m = k + 2; m < s.length; m++) { if (s[m] === '\\') { m++; continue; } if (s[m] === '"') { fin = m; break; } } }
+    else if (deLaPalabra(c)) { k++; continue; }
+    else return k;
+    if (fin < 0) return k;
+    k = fin;
+  }
+}
+
 // Vive acá, al lado del decodificador de `$'…'`, para que el módulo del freno que la usa quede debajo del tope de tamaño
 /**
  * El comando con las comillas pegadas en medio de una palabra resueltas, como las deja el shell: `sp""ecs/h.md` y
  * `specs/"h".md` son `specs/h.md`. Sólo las que van fuera de otras comillas, pegadas a la palabra por algún lado y con un
  * texto sin espacios ni caracteres del shell adentro; lo demás queda como está. Las de una opción (`sed -i''`) también:
- * ahí la forma escrita decide cómo la lee el programa. Una cadena `$'…'` pegada queda decodificada y cortada en el NUL:
- * `sp$'\x65cs'/h.md` es `specs/h.md`. Con `zsh`, el NUL corta también lo que sigue pegado: zsh corta la palabra entera.
+ * ahí la forma escrita decide cómo la lee el programa. Una cadena `$'…'`, pegada o sola, queda decodificada y cortada en
+ * el NUL: `sp$'\x65cs'/h.md` es `specs/h.md`. Con `zsh`, como la decodifica zsh, y el NUL corta también lo que sigue en
+ * la palabra: zsh corta la palabra entera.
  */
 function sinComillasPegadas(cmd, { zsh = false } = {}) {
   const s = String(cmd);
@@ -118,10 +139,12 @@ function sinComillasPegadas(cmd, { zsh = false } = {}) {
       const cadena = cadenaAnsiC(s.slice(i + 2, j));
       const pegada = deLaPalabra(s[i - 1]) || deLaPalabra(s[j + 1]);
       const deUnaOpcion = /(?:^|[\s;&|<>()])-[^\s;&|<>()]*$/.test(out);
-      if (!cadena || !pegada || deUnaOpcion || !SIN_NADA_DEL_SHELL.test(cadena.valor)) { out += s.slice(i, j + 1); i = j; continue; }
-      out += cadena.valor;
+      const valor = cadena && (zsh ? cadena.zsh : cadena.valor);
+      // una sola y vacía queda como un argumento vacío: sacarla correría los que siguen
+      if (!cadena || deUnaOpcion || !SIN_NADA_DEL_SHELL.test(valor) || (!valor && !pegada)) { out += s.slice(i, j + 1); i = j; continue; }
+      out += valor;
       i = j;
-      if (zsh && cadena.conNul) while (deLaPalabra(s[i + 1])) i++;
+      if (zsh && cadena.zshConNul) i = finDeLaPalabra(s, i, deLaPalabra);
       continue;
     }
     if (ch !== "'" && ch !== '"') { out += ch; continue; }
@@ -141,8 +164,8 @@ function sinComillasPegadas(cmd, { zsh = false } = {}) {
  * El valor de una asignación como lo deja bash: fuera de comillas `\x` es `x`; entre comillas dobles la contrabarra sólo
  * escapa `$`, `` ` ``, `"`, `\` y el salto de línea; entre comillas simples todo es literal. Un `$` o un `` ` `` literal (escapado o
  * entre comillas simples) no se puede representar para la expansión que sigue: da null («no sé»). Una cadena `$'…'` fuera
- * de comillas se decodifica como en bash, cortada en el NUL; con un NUL y algo pegado detrás, bash y zsh dejan valores
- * distintos: «no sé». Lineal.
+ * de comillas se decodifica como en bash, cortada en el NUL. «No sé» si bash y zsh la leen distinto (un escape que bash
+ * no conoce, o un NUL con algo pegado detrás) o si trae un blanco, que parte `$F` sin comillas en varias palabras. Lineal.
  */
 function sinEscapesDelShell(v) {
   const s = String(v);
@@ -194,7 +217,8 @@ function sinEscapesDelShell(v) {
       if (modo === '"') return null;
       const fin = cierreAnsiC(s, i);
       const cadena = fin < 0 ? null : cadenaAnsiC(s.slice(i + 2, fin));
-      if (!cadena || (cadena.conNul && fin + 1 < s.length) || /[$`]/.test(cadena.valor)) return null;
+      // «no sé» también si bash y zsh la decodifican distinto, y con un blanco: sin comillas, `$F` se parte en palabras
+      if (!cadena || cadena.valor !== cadena.zsh || ((cadena.conNul || cadena.zshConNul) && fin + 1 < s.length) || /[$`\s]/.test(cadena.valor)) return null;
       corte = true;
       for (const ch of cadena.valor) if (!emitir(ch)) return null;
       corte = true;
