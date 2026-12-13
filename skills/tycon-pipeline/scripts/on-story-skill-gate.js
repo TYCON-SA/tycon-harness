@@ -23,6 +23,7 @@
 'use strict';
 
 const path = require('path');
+if (require.main === module) try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const io = require('./lib/story-skill-gate-io.js');
 const { resolveSessionId } = require('./lib/session-id.js');
 

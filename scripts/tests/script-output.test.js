@@ -116,6 +116,9 @@ test('T2b SalidaAUnArchivo_LlegaEntera @U10 — a un archivo, llega igual y con 
 const FUERA_DE_LA_REGLA = {
   // se copia a la carpeta del freno de producción (/opt) sin scripts/lib: legacy-names.test.js T25
   'scripts/hooks/prod-firewall-close.js': 'copiado al freno de producción',
+  // también viaja a /opt/tycon/hooks sin scripts/lib (install-guard.sh): la llamada no cargaría allá, y cambiarlo pide
+  // reinstalar el freno con la contraseña del dueño
+  'scripts/hooks/prod-access-guard.js': 'copiado al freno de producción',
   // la forma de máquina sólo carga módulos de Node, igual que upload-runs: team-repos.test.js T23
   'scripts/lib/operations-config.js': 'sólo módulos de Node',
   // una pieza nueva que carga la biblioteca del click del dueño pide decidir si firma: base-controls.test.sh T115c
@@ -137,20 +140,11 @@ const FUERA_DE_LA_REGLA = {
   // dejaría de quedar «sin datos» (run-suites-json.test.js T5)
   'skills/tycon-pipeline/scripts/lib/coverage-wrapper.js': 'envoltorio de la cobertura',
 };
-// Los frenos (deciden si un comando o una edición pasa): los pasan al lector común otras sesiones (U1c), y tocarlos
-// ahora choca. Entran con cada U1c, con su suite: T-1003.
+// Los frenos (deciden si un comando o una edición pasa) que faltan: los toca un pedido abierto, y tocarlos ahora choca.
+// Entran con ese pedido, con su suite: T-1003.
 const FRENOS_PARA_DESPUES = [
-  'scripts/hooks/pr-auto-complete-guard.js', 'scripts/hooks/pr-one-per-repo-guard.js', 'scripts/hooks/pre-push-ci-queue.js',
-  'scripts/hooks/prod-access-guard.js', 'scripts/hooks/retro-pending.js', 'scripts/hooks/unpushed-work-notice.js',
-  'scripts/lib/ci-bypass.js',
-  'skills/tycon-pipeline/scripts/dispatch.js', 'skills/tycon-pipeline/scripts/hook-pre-edit.js',
-  'skills/tycon-pipeline/scripts/on-adversarial-result-write.js', 'skills/tycon-pipeline/scripts/on-advisor-cap.js',
-  'skills/tycon-pipeline/scripts/on-bash-write-gate.js', 'skills/tycon-pipeline/scripts/on-deprecated-edit.js',
-  'skills/tycon-pipeline/scripts/on-dod-evidence-guard.js', 'skills/tycon-pipeline/scripts/on-frontmatter-write.js',
-  'skills/tycon-pipeline/scripts/on-planning-artifact.js', 'skills/tycon-pipeline/scripts/on-pre-commit.js',
-  'skills/tycon-pipeline/scripts/on-red-test-edit.js', 'skills/tycon-pipeline/scripts/on-stop-dod-gate.js',
-  'skills/tycon-pipeline/scripts/on-story-gate.js', 'skills/tycon-pipeline/scripts/on-story-skill-gate.js',
-  'skills/tycon-pipeline/scripts/on-write-collision.js',
+  // va con el #2734, que lo pasa al lector común
+  'skills/tycon-pipeline/scripts/on-bash-write-gate.js',
 ];
 const AFUERA = new Set([...Object.keys(FUERA_DE_LA_REGLA), ...FRENOS_PARA_DESPUES]);
 

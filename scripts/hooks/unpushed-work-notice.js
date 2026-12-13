@@ -38,6 +38,7 @@ if (require.main === module) {
   });
 }
 // ── fin de la red de arranque
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 // unpushed-work-notice.js — "trabajo commiteado que no está en origin". Cubre el caso en que el commit del backend
 // queda SOLO local (el push nunca se ejecuta) y el frontend que lo consume se promueve a main: el smoke da verde
 // contra ese backend local, así que ningún control pregunta "¿esto existe en el remoto?".

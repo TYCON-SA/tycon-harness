@@ -38,6 +38,7 @@ if (require.main === module) {
   });
 }
 // ── fin de la red de arranque
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 // retro-pending.js — "push a main sin retrospectiva"
 //
 // POR QUÉ EXISTE: un único disparador de la retrospectiva —un paso al FINAL del skill de merge— depende de que el agente

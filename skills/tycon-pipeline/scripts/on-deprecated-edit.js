@@ -19,6 +19,7 @@
 
 const fs = require('fs');
 const path = require('path');
+if (require.main === module) try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 
 const dep = require('./lib/deprecated.js');
 const io = require('./lib/story-gate-io.js');
