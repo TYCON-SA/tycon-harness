@@ -400,3 +400,19 @@ test('T17 @fix-T-1053 una suite roja en Windows se anota en `suites` y vale en l
   assert.ok(W.readKnown(file).problem);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('T18 @fix-T-1053 una parte cortada por el tope dice cuántas terminó, cuáles en rojo y cuánto tardó cada una', () => {
+  const out = [
+    'suites-portables: parte 2 de 8 (repartidas por peso con scripts/ci/suites-shard.js, juego github): 147 de 1174 portables · ~1319 s de peso',
+    '✅ a.test.js (12s)',
+    '❌ b.test.sh — exit 1 (40s)',
+    '     lo que falló (1):',
+    '       ❌ caso 3',
+    '✅ c.test.js (3s)',
+  ].join('\r\n');
+  const p = W.partialSuites(out);
+  assert.strictEqual(p.planned, 147);
+  assert.deepStrictEqual(p.green, [{ name: 'a.test.js', s: 12 }, { name: 'c.test.js', s: 3 }]);
+  assert.deepStrictEqual(p.red, [{ name: 'b.test.sh', s: 40, line: 'b.test.sh (exit 1)' }]);
+  assert.deepStrictEqual(W.partialSuites('nada').planned, null);
+});

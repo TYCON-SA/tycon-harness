@@ -849,9 +849,21 @@ function suitesOutcome(out, { mark = '' } = {}) {
     const line = l.replace(/^ {3}· /, '');
     return { name: path.posix.basename(line.split(' ')[0].replace(/\\/g, '/')), line };
   });
-  // las que dieron verde, por su renglón «✅ <nombre> (<n>s)»
-  const green = lines.map((l) => /^✅ (\S+) \(\d+s\)$/.exec(l)).filter(Boolean).map((m) => m[1]);
-  return { summary: summary.replace(/^suites-portables: /, ''), red, green, times, wallMs };
+  const { green } = partialSuites(out);
+  return { summary: summary.replace(/^suites-portables: /, ''), red, green: green.map((g) => g.name), times, wallMs };
+}
+
+/**
+ * Lo que el corredor alcanzó a terminar, renglón por renglón, aunque lo hayan cortado: `{ green, red, planned }`. `green`
+ * y `red`: `{ name, s }` (y `line` las rojas), de los renglones «✅ <nombre> (<n>s)» y «❌ <nombre> — <motivo> (<n>s)».
+ * `planned`: cuántas le tocaron a la parte (del renglón «parte <i> de <n> … : <m> de <k> portables»), o null.
+ */
+function partialSuites(out) {
+  const lines = String(out || '').replace(/\r/g, '').split('\n');
+  const green = lines.map((l) => /^✅ (\S+) \((\d+)s\)$/.exec(l)).filter(Boolean).map((m) => ({ name: m[1], s: Number(m[2]) }));
+  const red = lines.map((l) => /^❌ (\S+) — (.*) \((\d+)s\)$/.exec(l)).filter(Boolean).map((m) => ({ name: m[1], s: Number(m[3]), line: `${m[1]} (${m[2]})` }));
+  const p = lines.map((l) => /^suites-portables: parte \d+ de \d+ .*: (\d+) de \d+ portables/.exec(l)).find(Boolean);
+  return { green, red, planned: p ? Number(p[1]) : null };
 }
 
 /** Una parte de las suites portables con el bash de Git: un hallazgo por suite roja, con su nombre de paso propio. */
@@ -879,7 +891,15 @@ function scenarioSuites(report, work, { i, n }, known = []) {
   report.suites = { part: `${i}/${n}`, wall_ms: o.wallMs || r.ms, slowest: (o.times || []).slice(0, 15) };
   // vencido el tope, en Windows el corredor no se entera de que mataron a su bash: se corta su árbol entero
   if (r.timedOut && IS_WIN && r.pid) spawnSync('taskkill', ['/T', '/F', '/PID', String(r.pid)], { stdio: 'ignore', windowsHide: true, timeout: 15000 });
-  if (r.timedOut) return step(report, 'portable-suites', 'finding', `la parte ${i} de ${n} no terminó en ${CAP.suites / 60} min: hacen falta más partes\n${tail(r.out)}`, r.ms);
+  if (r.timedOut) {
+    // cortada: lo que alcanzó a terminar igual se dice, con el tiempo de cada suite (en la salida, para medir el reparto)
+    const part = partialSuites(r.stdout);
+    for (const x of [...part.green, ...part.red]) console.log(`suite-time\t${x.name}\t${x.s}`);
+    report.suites.slowest = [...part.green, ...part.red].map((x) => ({ name: x.name, ms: x.s * 1000, exit: part.red.includes(x) ? 'roja' : 0 })).sort((a, b) => b.ms - a.ms).slice(0, 15);
+    for (const x of part.red) step(report, `suite:${x.name}`, 'finding', x.line);
+    const done = part.green.length + part.red.length;
+    return step(report, 'portable-suites', 'finding', `la parte ${i} de ${n} no terminó en ${CAP.suites / 60} min: terminaron ${done} de ${part.planned === null ? '?' : part.planned} (${part.green.length} verdes, ${part.red.length} rojas); hacen falta más partes`, r.ms);
+  }
   if (o.problem) return blocked(report, `la parte ${i} de ${n} de las suites: ${o.problem}`);
   for (const x of o.red) step(report, `suite:${x.name}`, 'finding', x.line);
   // una suite anotada como falla conocida que corrió verde es un paso `ok`: así el veredicto ve que la anotación sobra
@@ -991,4 +1011,4 @@ function finish(report, dir, list) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { SUITE_PARTS, SUITE_SCENARIOS, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, workProblem, main };
+module.exports = { partialSuites, SUITE_PARTS, SUITE_SCENARIOS, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, workProblem, main };
