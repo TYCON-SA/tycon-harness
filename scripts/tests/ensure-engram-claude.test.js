@@ -516,3 +516,107 @@ test('EngramClaude_SetupSePasaDeTiempoYQuedoRegistrado_DiceElTope', (t) => {
   assert.match(line, /5 minutos/);
   assert.doesNotMatch(line, /null/);
 });
+
+// ── el recordatorio de guardar memoria, espaciado (T-1033) ──────────────────────────────────────────────────────
+// El gancho de engram recuerda guardar memoria cada 15 minutos (`ENGRAM_NUDGE_COOLDOWN_SECS`, 900 por defecto): medido,
+// 1.024 recordatorios en 70 sesiones de una semana. El arnés deja la pausa en una hora en `env` de settings.json, sin
+// pisar un valor que la persona ya eligió y sin crear un settings.json que no existe.
+
+function writeSettings(home, obj) {
+  const file = path.join(home, '.claude', 'settings.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, typeof obj === 'string' ? obj : `${JSON.stringify(obj, null, 2)}\n`);
+  return file;
+}
+const readSettings = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+
+test('EngramClaude_PausaDelRecordatorio_SinValor_LaDejaEnUnaHoraYConservaElResto', (t) => {
+  const home = tempHome(t);
+  registerEngram(home);
+  const file = writeSettings(home, { env: { OTRA: '1' }, hooks: { Stop: [] } });
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  const { r, out } = runEnsure(t, home, m);
+  assert.strictEqual(r.state, 'ready');
+  const s = readSettings(file);
+  assert.strictEqual(s.env.ENGRAM_NUDGE_COOLDOWN_SECS, '3600');
+  assert.strictEqual(s.env.OTRA, '1');
+  assert.deepStrictEqual(s.hooks, { Stop: [] });
+  assert.ok(out.log.some((l) => /recordatorio de guardar memoria/.test(l) && /por hora/.test(l)), out.log.join('\n'));
+});
+
+test('EngramClaude_PausaDelRecordatorio_ValorDeLaPersona_NoSeToca', (t) => {
+  const home = tempHome(t);
+  registerEngram(home);
+  const file = writeSettings(home, { env: { ENGRAM_NUDGE_COOLDOWN_SECS: '900' } });
+  const before = fs.readFileSync(file, 'utf8');
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  const { out } = runEnsure(t, home, m);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), before);
+  assert.deepStrictEqual(out, { log: [], warn: [] });
+});
+
+test('EngramClaude_PausaDelRecordatorio_SinSettingsOIlegible_NoCreaNiPisa', (t) => {
+  const home = tempHome(t);
+  registerEngram(home);
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  runEnsure(t, home, m);
+  assert.ok(!fs.existsSync(path.join(home, '.claude', 'settings.json')), 'no crea un settings.json');
+  const file = writeSettings(home, '{ roto');
+  runEnsure(t, home, m);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), '{ roto');
+});
+
+test('EngramClaude_PausaDelRecordatorio_Apagado_NoSeToca', (t) => {
+  const home = tempHome(t);
+  registerEngram(home);
+  const file = writeSettings(home, { env: {} });
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  runEnsure(t, home, m, { env: { PATH: '/usr/bin', TYCON_ENGRAM_NUDGE_SPACING: '0' } });
+  assert.deepStrictEqual(readSettings(file).env, {});
+});
+
+test('EngramClaude_Arranque_ConectadoPeroSinPausa_LanzaDeFondo', (t) => {
+  const home = tempHome(t);
+  registerEngram(home);
+  writeSettings(home, { env: {} });
+  const s = fakeSpawn();
+  const which = (n) => ({ engram: '/bin/engram', jq: '/bin/jq' })[n] || null;
+  const r = MODULE().launchIfNeeded({ home, stateDir: path.join(home, 'state'), env: { PATH: '/bin' }, which, spawn: s.spawn, isRealHome: () => true });
+  assert.strictEqual(r, true);
+  assert.strictEqual(s.calls.length, 1);
+});
+
+test('EngramClaude_PausaDelRecordatorio_YaEnElEntorno_NoSeEscribe', (t) => {
+  const home = tempHome(t);
+  registerEngram(home);
+  const file = writeSettings(home, { env: {} });
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  runEnsure(t, home, m, { env: { PATH: '/usr/bin', ENGRAM_NUDGE_COOLDOWN_SECS: '7200' } });
+  assert.deepStrictEqual(readSettings(file).env, {});
+});
+
+test('EngramClaude_PausaDelRecordatorio_ConBOM_LaEscribeSinBOM', (t) => {
+  const home = tempHome(t);
+  registerEngram(home);
+  const file = writeSettings(home, `\uFEFF${JSON.stringify({ env: { OTRA: '1' } })}`);
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  runEnsure(t, home, m);
+  const raw = fs.readFileSync(file, 'utf8');
+  assert.ok(!raw.startsWith('\uFEFF'));
+  assert.deepStrictEqual(JSON.parse(raw).env, { OTRA: '1', ENGRAM_NUDGE_COOLDOWN_SECS: '3600' });
+});
+
+test('EngramClaude_PausaDelRecordatorio_SettingsEsUnEnlace_EscribeElDestinoYElEnlaceQueda', (t) => {
+  const home = tempHome(t);
+  registerEngram(home);
+  const real = path.join(home, 'dotfiles', 'settings.json');
+  fs.mkdirSync(path.dirname(real), { recursive: true });
+  fs.writeFileSync(real, '{"env":{}}');
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  const link = path.join(home, '.claude', 'settings.json');
+  try { fs.symlinkSync(real, link); } catch (_) { t.skip('sin enlaces en este sistema'); return; }
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  runEnsure(t, home, m);
+  assert.ok(fs.lstatSync(link).isSymbolicLink(), 'el enlace sigue siendo enlace');
+  assert.strictEqual(readSettings(real).env.ENGRAM_NUDGE_COOLDOWN_SECS, '3600');
+});

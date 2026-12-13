@@ -829,7 +829,14 @@ function cuerposDistintos(hs) {
 function destinosResueltos(cmd, cwd, platform = process.platform, { keep = null, cuentas = false, vacios = null } = {}) {
   // con una variable de una asignación condicional, también el destino de la otra rama (la variable vacía), como uno más
   return extractWriteTargets(cmd, { keep, cuentas, vacios }).flatMap((raw) => {
-    const { valor, sinResolver, temporal, alternativas = [] } = expandirRuta(cmd, raw, { alternativas: true });
+    const { valor, sinResolver, temporal, alternativas = [], parcial, parcialVacia } = expandirRuta(cmd, raw, { alternativas: true, parcial: true });
+    // con algo sin resolver, una ruta que lo que se sabe vuelve absoluta (`$S/c$n.txt` con S=/tmp/x) no se pega a la
+    // carpeta del comando: se queda en la suya, y en la de la variable vacía si la asignación pudo no correr
+    const absoluta = (x) => typeof x === 'string' && (path.isAbsolute(x) || /^~(?:[\\/]|$)/.test(x));
+    if (sinResolver.length && absoluta(parcial) && (parcialVacia === undefined || absoluta(parcialVacia))) {
+      return [parcial, ...(parcialVacia !== undefined && parcialVacia !== parcial ? [parcialVacia] : [])]
+        .map((x) => ({ raw, abs: resolveTarget(x, cwd, platform, { homeVariable: true }), sinResolver }));
+    }
     return [{ raw, abs: resolveTarget(valor, cwd, platform, { homeVariable: true }), sinResolver, ...(temporal ? { temporal } : {}) },
       ...alternativas.map((alt) => ({ raw, abs: resolveTarget(alt, cwd, platform, { homeVariable: true }), sinResolver: [], alternativa: true }))];
   });

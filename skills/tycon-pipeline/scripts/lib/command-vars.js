@@ -667,7 +667,13 @@ function expandirEn(t, pos, asigs, env, home, prof = 0, alternativas = false) {
   const otra = !sinResolver.length && vacias.size
     ? String(t).replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (m, llave, suelta) => (vacias.has(llave || suelta) ? '' : vistos.get(llave || suelta)))
     : null;
-  return { valor: sinResolver.length ? null : valor, sinResolver, ...(temporal && !sinResolver.length ? { temporal } : {}), ...(otra !== null && otra !== valor ? { alternativa: otra } : {}) };
+  // con algo sin resolver, la ruta con lo que sí se sabe (`$S/c$n.txt` con S=/tmp/x da `/tmp/x/c$n.txt`), y con una
+  // variable que pudo quedar vacía, también esa rama: quien sabe por dónde empieza la ruta no la pega a otra carpeta
+  const parcial = sinResolver.length && !especiales.length && !temporal ? {
+    parcial: valor,
+    ...(vacias.size ? { parcialVacia: String(t).replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (m, llave, suelta) => (vacias.has(llave || suelta) ? '' : vistos.has(llave || suelta) ? vistos.get(llave || suelta) : m)) } : {}),
+  } : {};
+  return { valor: sinResolver.length ? null : valor, sinResolver, ...parcial, ...(temporal && !sinResolver.length ? { temporal } : {}), ...(otra !== null && otra !== valor ? { alternativa: otra } : {}) };
 }
 
 /**
@@ -675,6 +681,8 @@ function expandirEn(t, pos, asigs, env, home, prof = 0, alternativas = false) {
  * @param {object} [opts] env (default process.env) · home (default os.homedir()) · posibles (las asignaciones que
  *   pueden no haber quedado puestas cuentan como puestas) · alternativas (una asignación de una cadena `&&` vale también
  *   después de la cadena, y la ruta con esa variable vacía vuelve en `alternativas`: quien llama juzga las dos)
+ *   · parcial (con algo sin resolver, `parcial` es la ruta con lo que sí se sabe expandido, y `parcialVacia` la misma con
+ *   la variable de una asignación condicional vacía; sólo si en todos los lugares del destino da lo mismo)
  * @returns {{ valor: string, sinResolver: string[], temporal?: true }} `valor` es la ruta expandida, o `raw` tal cual si
  *   algo no se supo. `temporal` dice que pasa por una carpeta de `mktemp`: su nombre lleva las `X` del molde, no es el
  *   nombre real.
@@ -691,7 +699,7 @@ function expandirRuta(cmd, raw, opts = {}) {
     if (noSeLee(h.texto, h.sinCierre)) return todas();
     const r = expandirRutaSinRed(cmd, raw, opts);
     // un destino escrito entre comillas simples (a nivel del shell) es literal: no se expande nada
-    if (!r.sinResolver.length && posicionesDe(h.texto, raw).some((p) => p < h.texto.length && enComillasSimples(h.texto, p))) return todas();
+    if ((!r.sinResolver.length || r.parcial !== undefined) && posicionesDe(h.texto, raw).some((p) => p < h.texto.length && enComillasSimples(h.texto, p))) return todas();
     return r;
   } catch { return todas(); }
 }
@@ -718,7 +726,13 @@ function expandirRutaSinRed(cmd, raw, opts) {
   const resultados = posiciones.map((p) => expandirEn(raw, p, asigs, env, home, 0, opts.alternativas === true));
   const nombres = [...String(raw).matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].map((x) => x[1]);
   const fallidos = resultados.filter((r) => r.valor === null);
-  if (fallidos.length) return { valor: raw, sinResolver: [...new Set(fallidos.flatMap((r) => r.sinResolver))] };
+  if (fallidos.length) {
+    // lo que se sabe vale si en todos los lugares del destino es lo mismo y ninguno quedó resuelto entero
+    const igual = (k) => resultados.every((r) => r.valor === null && r[k] === resultados[0][k]);
+    const parcial = opts.parcial && typeof resultados[0].parcial === 'string' && igual('parcial') && igual('parcialVacia')
+      ? { parcial: resultados[0].parcial, ...(typeof resultados[0].parcialVacia === 'string' ? { parcialVacia: resultados[0].parcialVacia } : {}) } : {};
+    return { valor: raw, sinResolver: [...new Set(fallidos.flatMap((r) => r.sinResolver))], ...parcial };
+  }
   // el mismo texto daría rutas distintas según dónde se lo mire: no se sabe cuál es la escritura
   if (new Set(resultados.map((r) => r.valor)).size > 1) return { valor: raw, sinResolver: [...new Set(nombres)] };
   const alternativas = [...new Set(resultados.map((r) => r.alternativa).filter((x) => typeof x === 'string'))];

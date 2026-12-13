@@ -159,6 +159,22 @@ mem_search(project: "ProjectName", query: "tema sobre el que voy a trabajar")
 - Credenciales productivas o secretos
 - Lo personal, en el proyecto del repo (ver abajo)
 
+### El recordatorio de guardar
+
+El plugin de engram para Claude Code recuerda guardar memoria cuando pasaron 15 minutos del último guardado
+(«MEMORY REMINDER: It's been over 15 minutes since your last save…»). Después de cada recordatorio se calla durante
+`ENGRAM_NUDGE_COOLDOWN_SECS` segundos. engram trae 900 (15 minutos): medido en una máquina, salió 1.024 veces en 70
+sesiones de una semana, uno cada 21 minutos de mediana.
+
+El arnés deja esa pausa en **una hora** (`3600`) en el `env` de `~/.claude/settings.json`, al instalar y al arrancar una
+vez por día (`scripts/setup/ensure-engram-claude.js`). Con eso quedan unos 400 por semana. El recordatorio no se apaga:
+guardar sigue siendo proactivo.
+
+- Un valor que pusiste vos en esa variable no se toca. Para otro número, cambialo ahí.
+- `TYCON_ENGRAM_NUDGE_SPACING=0` deja que el arnés no la escriba.
+- Lo toman las sesiones nuevas: una sesión abierta sigue con la pausa que tenía.
+- Codex lee la misma variable, pero de su propio entorno: el arnés no la escribe ahí.
+
 ### Lo personal no se sube
 
 **Qué es personal.** Lo que habla de la persona y no del proyecto: sus preferencias («prefiere el resumen primero»),
