@@ -510,8 +510,9 @@ function leftInPr(home, live, now, problems) {
 /**
  * Las sesiones vivas que traspasaron su pedido al cuidador (T-980, `pr-keeper.js hand-off`): `Map<sid, traspaso>`. Sólo con
  * el cuidador vivo: sin él, nadie mira el pedido y la sesión no se cierra. Un traspaso anterior al último relanzamiento de
- * esa sesión no cuenta (T-1017): se la relanzó para seguir con el pedido, y cerrarla corta el arreglo. Sin el registro de
- * aperturas no se sabe si se la relanzó: ningún traspaso cuenta. Lo que no puede leer va a `problems`.
+ * esa sesión no cuenta (T-1017): se la relanzó para seguir con el pedido, y cerrarla corta el arreglo. El relanzamiento se
+ * ve en su renglón del registro de aperturas o en la hora de arranque de su proceso, por si `relaunch` no la anotó. Sin el
+ * registro no se sabe si se la relanzó: ningún traspaso cuenta. Lo que no puede leer va a `problems`.
  */
 function handedOff(home, live, now, problems) {
   const out = new Map();
@@ -527,13 +528,16 @@ function handedOff(home, live, now, problems) {
       problems.push(`el registro de aperturas, para saber si se relanzó una sesión que traspasó su pedido (${label(e.message, 120)}): no mando cerrarla`);
       return out;
     }
-    // la última apertura o relanzamiento anotado con su nombre: `relaunch` anota uno nuevo cada vez
-    const ultima = (nombre) => Math.max(-Infinity, ...lanzadas.filter((r) => r && typeof r.name === 'string' && nombre && listedName(r.name) === listedName(nombre) && Number.isFinite(r.at)).map((r) => r.at));
+    // el arranque de su proceso: relanzada, arranca otro, aunque `relaunch` no la haya visto viva a tiempo para anotarla
+    const sesiones = sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null);
+    // la última apertura o relanzamiento anotado con su nombre (`relaunch` anota uno nuevo cada vez), o el arranque
+    const ultima = (sid, nombre) => Math.max(-Infinity, Number((sesiones.get(sid) || {}).startedAt) || -Infinity,
+      ...lanzadas.filter((r) => r && typeof r.name === 'string' && nombre && listedName(r.name) === listedName(nombre) && Number.isFinite(r.at)).map((r) => r.at));
     for (const t of propios) {
       const sid = String(t.sid);
       if (out.has(sid)) continue;
       const at = Date.parse(t.at);
-      if (!Number.isFinite(at) || at <= ultima(vivas.get(sid).session)) continue;
+      if (!Number.isFinite(at) || at <= ultima(sid, vivas.get(sid).session)) continue;
       out.set(sid, t);
     }
   } catch (e) { problems.push(`los traspasos al cuidador de pedidos (${label(e.message, 120)})`); }
@@ -3041,14 +3045,13 @@ function oneTaskLines(opts, sid, s, problems) {
     if (!(s.handedOff && s.handedOff.has(x))) keys.push(`${x}@${e.at}`);
     for (const n of e.nuevas) keys.push(`${x}:${n}`);
   }
-  // con la hora del traspaso: el de después de un relanzamiento se avisa aunque el de antes ya se haya dicho
-  for (const [x, t] of handed) keys.push(`${x}>${t.repo}#${t.number}@${t.at}`);
+  for (const [x, t] of handed) keys.push(`${x}>${t.repo}#${t.number}`);
   const nuevos = unsaid(opts, sid, 'una-ficha', keys, problems);
   const lines = [];
   const names = new Map([...s.working, ...s.waiting, ...s.quiet].map((w) => [String(w.sid), w.session]));
   // la que traspasó su pedido al cuidador (T-980) se cierra ya: un rojo o un choque lo avisa el cuidador, con su carpeta
   for (const [x, t] of handed) {
-    if (!nuevos.has(`${x}>${t.repo}#${t.number}@${t.at}`) || ownLine.has(x)) continue;
+    if (!nuevos.has(`${x}>${t.repo}#${t.number}`) || ownLine.has(x)) continue;
     const name = names.get(x) || t.session || x;
     lines.push(`Coordinación: ${name} traspasó su ${handoffText(t)} al cuidador: cerrala ya (close --name ${name}). Un rojo o un choque te lo avisa el cuidador, con su carpeta. La ficha siguiente va a una sesión nueva.`);
   }

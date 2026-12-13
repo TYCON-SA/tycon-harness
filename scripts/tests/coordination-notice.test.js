@@ -3054,7 +3054,8 @@ function relaunchedAt(t, name, minutesAgo) {
 }
 
 // 🔴 Falla con: tras relanzar a la que traspasó su pedido, el aviso dice «cerrala ya» por el traspaso de antes (caso
-//    Ortega-6, #2730); o el traspaso hecho después del relanzamiento no se avisa; o sin el registro de aperturas manda cerrarla.
+//    Ortega-6, #2730); o el traspaso hecho después del relanzamiento no se avisa; o sin el registro de aperturas manda cerrarla;
+//    o relanzada sin renglón en el registro, el traspaso viejo vuelve a contar (revisión de Fable).
 test('T1017 UnaFicha_TraspasoAnteriorAlRelanzamiento_NoMandaCerrar @T-1017', () => {
   const t = toy();
   busy(t, 's-busy', 'Busy', 5);
@@ -3077,4 +3078,9 @@ test('T1017 UnaFicha_TraspasoAnteriorAlRelanzamiento_NoMandaCerrar @T-1017', () 
   const notice = C.capNotice(roto.opts) || '';
   assert.doesNotMatch(notice, /cerrala ya/, notice);
   assert.match(notice, /registro de aperturas/, notice);
+  // relanzada sin renglón en el registro (no la vio viva a tiempo): su proceso arrancó después del traspaso, y eso alcanza
+  const sinRenglon = toy();
+  session(sinRenglon, 's-busy', 'Busy', { status: 'busy', statusUpdatedAt: mins(1), startedAt: mins(2) });
+  handedOffTo(sinRenglon, 's-busy', 2601, 'Busy');
+  assert.doesNotMatch(C.capNotice(sinRenglon.opts) || '', /cerrala ya/);
 });
