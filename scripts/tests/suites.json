@@ -4888,6 +4888,12 @@
       "requiere": []
     },
     {
+      "__nota": "lecturas falsas del freno de las constancias: git archive a tar con rutas sin constancias, un texto entre comillas simples que va a un .md y el detalle de un pendiente pasan; lo que sí corre sigue frenando.",
+      "raiz": "arnes",
+      "ruta": "tests/control-changes-false-readings.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el ayudante que da la ventana por pasada en las pruebas por subproceso vive sólo en la carpeta de pruebas: ningún guion de afuera lo nombra, y con la HOME de la cuenta no firma nada.",
       "raiz": "arnes",
       "ruta": "tests/window-passed-guard.test.js",
@@ -6804,6 +6810,12 @@
       "__nota": "U1b: la tabla de casos del lector común de comandos (scripts/lib/shell-parse.js, leerComando) sacada de las fichas de la familia «lector de comandos» — qué corre y qué es texto, qué se escribe y después se corre (mv o cp del medio, /tmp y /private/tmp), heredoc, printf o echo a un archivo, bash -c, eval, xargs, variables, $'…', comillas escapadas; las filas vienen de fixtures/command-reader-cases.json. Y que los nombres viejos (command-tokens.js, command-readers.js) reenvían al lector común. Sólo lee texto.",
       "raiz": "arnes",
       "ruta": "tests/command-reader-cases.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1010: la segunda tanda de lecturas falsas del lector común de comandos (scripts/lib/shell-parse.js, leerComando) — la carpeta tras un cd que puede no haber corrido (`;`, salto, `||`, `&`, un bucle, pushd, CDPATH, el cd que lanza otro programa), las palabras escritas de `time -p`, el valor de `env 'A=1'`, el heredoc que cierra con la marca exacta, la tubería a un `((` que no es cuenta, psql detrás de docker, compose, gosu, su-exec, winpty y rlwrap, xcrun y op run, y el código de un intérprete que llega por la entrada o por un archivo escrito. Sólo lee texto.",
+      "raiz": "arnes",
+      "ruta": "tests/command-reader-t1010.test.js",
       "requiere": []
     },
     {
