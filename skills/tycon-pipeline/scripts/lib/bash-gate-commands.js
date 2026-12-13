@@ -408,9 +408,10 @@ function anidadosHasta(cmd) {
   return { leidos, hondos };
 }
 
-/** Lo que borra cada tramo, también los de adentro de `bash -c '…'`, y lo que recorre un `find` que borra. */
+/** Lo que borra cada tramo, también en `bash -c '…'` (no en un `node -e` sin procesos), y lo que recorre un `find` que borra. */
 function borradosProfundos(cmd) {
   const out = [];
+  const programas = programasSinProcesos(cmd);
   const ver = (texto, nivel) => {
     for (const d of destinosBorrados(texto)) out.push(d);
     for (const raw of origenesMovidos(texto)) out.push({ raw });
@@ -422,7 +423,7 @@ function borradosProfundos(cmd) {
         for (const w of words.slice(1)) { if (w.startsWith('-') || w === '!' || w === '(') break; out.push({ raw: w }); }
       }
       const citados = textosCitados(tramo, cmd);
-      if (nivel < 2) for (const w of palabras(tramo)) if (/\s/.test(w) && !citados.has(w)) ver(w, nivel + 1);
+      if (nivel < 2) for (const w of palabras(tramo)) if (/\s/.test(w) && !citados.has(w) && !(programas.has(w) && /^\s*node(js)?\s/.test(tramo))) ver(w, nivel + 1);
     }
   };
   ver(cmd, 0);

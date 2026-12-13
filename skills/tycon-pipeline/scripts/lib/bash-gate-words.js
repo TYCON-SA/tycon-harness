@@ -1465,11 +1465,11 @@ const SED_W_EN_GUION = /(?:^|[;{}\s\d$/!])[wW][ \t]+([^\n]+)/g;
 const SED_W_EN_COMANDO = /(?:^|[;{}\s\d$/!'"]|\\[nt])[wW](?:[ \t]|\\t)+([^\s'"\\;&|<>`]+)/g;
 
 // Un programa de `node -e` que no puede correr otro proceso: cada `require` es de un módulo propio de node que no corre
-// nada, y no hay otra forma de llegar a uno (`import`, `process.binding`, `module`, `Function`, `eval`, `constructor`…).
+// nada, y no hay otra forma de llegar a uno (`import`, `process.binding`, `module`, `Function`, `eval`, `constructor`, un escape `\u`…).
 // Un módulo propio no se puede reemplazar con un archivo de la carpeta, como sí un `json.py` en python
 const MODULOS_QUE_NO_CORREN = String.raw`(?:node:)?(?:fs|fs\/promises|path|os|util|assert|url|crypto|zlib|readline|events|buffer|string_decoder|querystring)`;
 const REQUIRE_QUE_NO_CORRE = new RegExp(String.raw`\brequire\s*\(\s*(['"])${MODULOS_QUE_NO_CORREN}\1\s*\)`, 'g');
-const PROGRAMA_LLEGA_A_PROCESOS = /\bimport\b|\bprocess\s*(?:\.\s*(?:binding|_linkedBinding|dlopen|mainModule|execve|getBuiltinModule|kill|send|channel)|\[)|\bmodule\b|\bexports\b|\bFunction\b|\beval\b|\bvm\b|\bglobalThis\b|\bglobal\b|\bReflect\b|\bWorker\b|\bWebAssembly\b|child_process|\bconstructor\b|__proto__|\bprototype\b|\bset(?:Timeout|Interval|Immediate)\s*\(\s*['"`]/;
+const PROGRAMA_LLEGA_A_PROCESOS = /\\u|\bimport\b|\bprocess\s*(?:\.\s*(?:binding|_linkedBinding|dlopen|mainModule|execve|getBuiltinModule|kill|send|channel)|\[)|\bmodule\b|\bexports\b|\bFunction\b|\beval\b|\bvm\b|\bglobalThis\b|\bglobal\b|\bReflect\b|\bWorker\b|\bWebAssembly\b|child_process|\bconstructor\b|__proto__|\bprototype\b|\bset(?:Timeout|Interval|Immediate)\s*\(\s*['"`]/;
 // lo que, fuera del programa, puede estar en el comando sin correr nada que el programa haya dejado escrito o impreso
 const COMANDOS_QUE_NO_CORREN = new Set(['cd', 'pushd', 'popd', 'echo', 'printf', 'true', 'false', 'test', '[', 'cat', 'head',
   'tail', 'wc', 'ls', 'grep', 'egrep', 'fgrep', 'rg', 'diff', 'cmp', 'sort', 'uniq', 'cut', 'tr', 'jq', 'stat', 'pwd', 'date',
