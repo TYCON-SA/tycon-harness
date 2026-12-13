@@ -716,7 +716,31 @@ test('BashWrite_InstalledTree_CdSinSeguir @T-1054', () => {
     `echo 'cd ${tree}'; echo x > a.txt`,
     `git status; (cd ${tree} && case x in x) git log;; esac) > v.txt`,
     `git status; cd ${scr}; (cd ${tree} && git log -1) > v.txt; echo x > b.txt`,
+    // lo escrito antes del cd, sin bucles ni funciones, corre antes: en la carpeta de la sesión
+    `git status > e.txt; cd ${tree}; git log -1`,
   ]) assert.equal(bash.handle(ev(cmd), opts), null, cmd);
+  // una función definida se puede llamar desde adentro del paréntesis del cd
+  assert.ok(frena(`f() { echo x > a.txt; }; (cd ${tree}; f)`));
+  // un comando con muchos cd relativos no hace crecer las carpetas sin tope
+  const muchas = require('../lib/bash-gate-commands.js').carpetasDelComando('cd a; cd b; cd c; cd d; cd e; cd f; cd g; cd h; echo x > o.txt', repo);
+  assert.ok(muchas.length <= 32, `${muchas.length} carpetas`);
+});
+
+// 🔴 Falla con: un cd después del cd del principio que el freno sigue (`cd <repo>; …; cd -`) le sacaba su carpeta: el
+//    carril juzgaba los relativos contra la carpeta de la sesión (cuarta revisión de Fable de T-1054).
+test('BashWrite_CdDelPrincipioSigueDecidiendo @T-1054', () => {
+  const stateDir = tmpState();
+  const repo = fs.realpathSync(mkRepo(true));
+  const fuera = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fuera-')));
+  const scr = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scr-')));
+  const ev = (command, cwd) => ({ tool_name: 'Bash', session_id: 's1', cwd, tool_input: { command } });
+  const frena = (cmd, cwd) => Boolean((bash.handle(ev(cmd, cwd), { stateDir, installedRoots: [] }) || {}).block);
+  // código del repo sin carril: frena igual con `&&` que con `;` y un `cd -` después
+  assert.ok(frena(`cd ${repo} && echo x > src/a.js`, fuera));
+  assert.ok(frena(`cd ${repo}; echo x > src/a.js; cd -`, fuera));
+  // una sonda fuera del repo: pasa igual con las dos formas
+  assert.ok(!frena(`cd ${scr} && echo x > probe.js`, repo));
+  assert.ok(!frena(`cd ${scr}; echo x > probe.js; cd -`, repo));
 });
 
 test('BashWrite_InstalledTree_OtherForms', () => {

@@ -7,9 +7,9 @@
  * después puede caer en la carpeta de la sesión o en la de ese `cd`. `carpetasPosibles` las da todas, y
  * `protegidosEnOtrasCarpetas` da los destinos que desde alguna de ellas caen en una zona protegida (el estado, el árbol
  * instalado), para que el freno los juzgue aunque decida con una sola. Cada `cd` alcanza el paréntesis que lo contiene
- * entero, o el comando entero: `(cd <arnés> && git log) > v.txt` escribe en la carpeta de la sesión. Ningún `cd` corta el
- * alcance de otro (puede fallar, no correr o deshacerse con `cd -`, `popd`, `$OLDPWD`), y un bucle o una función corren
- * después lo escrito antes. `trasCdSinResolver` da, por cada `cd` a una carpeta que no se resuelve, cada destino relativo de
+ * (desde el `cd`, o entero si el comando tiene un bucle o una función, que corren después lo escrito antes), o el comando
+ * entero: `(cd <arnés> && git log) > v.txt` escribe en la carpeta de la sesión. Con una función definida, el comando
+ * entero. Ningún `cd` corta el alcance de otro: puede fallar, no correr o deshacerse (`cd -`, `popd`, `$OLDPWD`). `trasCdSinResolver` da, por cada `cd` a una carpeta que no se resuelve, cada destino relativo de
  * su alcance pegado a esa carpeta tal cual (`$T/$NOSE/a.txt`): el freno lo lee como un destino sin resolver, que frena si
  * nombra la casa o el arnés y si no pasa, como cualquier destino con una variable que no se sabe (límite aceptado, A215).
  *
@@ -22,6 +22,11 @@ const path = require('path');
 const esRelativa = (v) => !path.isAbsolute(v) && !/^~/.test(v) && !/^[A-Za-z]:[\\/]/.test(v);
 // tope de `cd` y de destinos armados por comando: un comando con miles no hace crecer la lectura sin fin
 const TOPE = 200;
+// tope de carpetas posibles: cada una se relee en los frenos que recorren las carpetas del comando
+const TOPE_CARPETAS = 32;
+// un bucle o una función corren después lo escrito antes de un `cd`
+const REPITE = /(?<![\w-])(?:for|while|until|select)(?![\w-])/;
+const FUNCION = /(?:^|[\s;&|(){}])(?:function[ \t]+[\w.:-]+|[\w.:-]+[ \t]*\(\s*\))[ \t\n]*[{(]/;
 // una palabra del shell: comillas, un `$(…)` con un nivel de paréntesis adentro, o letras sueltas
 const PALABRA = String.raw`(?:'[^']*'|"(?:[^"\\]|\\.)*"|\$\((?:[^()]|\([^()]*\))*\)|` + '`[^`]*`|[^\\s;&|()<>\'"`' + String.raw`])+`;
 const CD = new RegExp(String.raw`(?<![\w./$-])(?:cd|pushd)(?=[\s;&|)]|$)((?:[ \t]+` + PALABRA + ')*)', 'g');
@@ -85,8 +90,11 @@ function cdsDe(raw, s, baseCwd) {
   const p = partidorComun();
   const fuera = p && p.posicionesFueraDeComillas(s);
   const gs = grupos(s);
+  const repite = REPITE.test(s);
+  const funcion = FUNCION.test(s);
   const out = [];
   const vistas = [baseCwd];
+  let previa = baseCwd;
   for (const m of s.matchAll(CD)) {
     if (out.length >= TOPE) break;
     if (fuera && (!fuera(m.index) || fuera.esComentario(m.index))) continue;
@@ -105,16 +113,20 @@ function cdsDe(raw, s, baseCwd) {
       const conHome = literal ? null : expandirRuta(antes, tok.replace(/^~(?=[\\/]|$)/, '$HOME'));
       const ex = literal ? { valor: tok, sinResolver: [] } : conHome.sinResolver.length ? expandirRuta(antes, tok) : conHome;
       if (!ex.sinResolver.length) {
-        for (const d of vistas.slice(0, TOPE)) {
+        // primero la encadenada desde el `cd` anterior, que es la que corre si todos andan
+        for (const d of [previa, ...vistas]) {
           const x = resolveTarget(ex.valor, d, process.platform, { homeVariable: true });
           if (!dirs.includes(x)) dirs.push(x);
         }
+        previa = dirs[0];
       }
     }
-    for (const d of dirs) if (!vistas.includes(d)) vistas.push(d);
-    // el paréntesis más de adentro que lo contiene
-    const g = gs.filter(([a, b]) => a < m.index && m.index < b).sort((x, y) => y[0] - x[0])[0];
-    out.push({ tok, literal, dirs, desde: g ? g[0] + 1 : 0, hasta: g ? g[1] : raw.length });
+    for (const d of dirs) if (!vistas.includes(d) && vistas.length < TOPE_CARPETAS) vistas.push(d);
+    // el paréntesis más de adentro que lo contiene; con una función definida, el comando entero (se la puede llamar
+    // desde adentro de cualquier paréntesis)
+    const g = funcion ? null : gs.filter(([a, b]) => a < m.index && m.index < b).sort((x, y) => y[0] - x[0])[0];
+    const inicioDelNivel = g ? g[0] + 1 : 0;
+    out.push({ tok, literal, dirs, desde: repite || funcion ? inicioDelNivel : fin, hasta: g ? g[1] : raw.length });
   }
   return out;
 }
@@ -133,20 +145,23 @@ function carpetasPosibles(raw, r, baseCwd) {
   const sinSeguir = (r.forma === 'hoy' && inicial) || r.forma === 'minima' ? cds.slice(1) : cds;
   const conRelativos = (c) => { const x = relativosOnull(raw, raw.slice(c.desde, c.hasta)); return !x || x.length > 0; };
   if (r.forma !== 'ambiguo' && !sinSeguir.some(conRelativos)) return [r.dir];
-  const out = [baseCwd];
+  // la carpeta que `resolverCd` eligió va primero: el freno decide con ella (el `cd` del principio que siguió)
+  const out = [r.dir, baseCwd];
   if (inicial) out.push(resolveTarget(inicial, baseCwd));
   for (const c of cds) out.push(...c.dirs);
-  return [...new Set(out)];
+  // (con la carpeta de la sesión al lado, para `protegidosEnOtrasCarpetas`)
+  return Object.defineProperty([...new Set(out)].slice(0, TOPE_CARPETAS), 'sesion', { value: baseCwd });
 }
 
 /**
- * Los destinos relativos de `cmd` que caen donde `protegido` dice desde la carpeta de la sesión (`carpetas[0]`) o desde
- * la de un `cd` que los alcanza, cuando `carpetas` trae más de una. Rutas absolutas, sin repetir.
+ * Los destinos relativos de `cmd` que caen donde `protegido` dice desde una carpeta de `carpetas` que no es de un `cd`
+ * (la de la sesión) o desde la de un `cd` que los alcanza, cuando `carpetas` (de `carpetasPosibles`) trae más de una.
+ * Rutas absolutas, sin repetir.
  */
 function protegidosEnOtrasCarpetas(cmd, carpetas, cwd, protegido) {
   if (!carpetas || carpetas.length < 2) return [];
   const raw = String(cmd || '');
-  const base = carpetas[0];
+  const base = carpetas.sesion || carpetas[0];
   const { expandirRuta } = require('./command-vars.js');
   const { resolveTarget } = require('./bash-gate-expansions.js');
   const { resolverCd } = require('./bash-gate-commands.js');
@@ -160,8 +175,10 @@ function protegidosEnOtrasCarpetas(cmd, carpetas, cwd, protegido) {
       }
     }
   };
-  juzgar(raw, [base]);
-  for (const c of cdsDe(raw, resolverCd(raw, base).s, base)) if (c.dirs.length) juzgar(raw.slice(c.desde, c.hasta), c.dirs);
+  const cds = cdsDe(raw, resolverCd(raw, base).s, base);
+  const deCd = new Set(cds.flatMap((c) => c.dirs));
+  juzgar(raw, [...new Set([base, ...carpetas.filter((c) => !deCd.has(c))])]);
+  for (const c of cds) if (c.dirs.length) juzgar(raw.slice(c.desde, c.hasta), c.dirs);
   return out;
 }
 
