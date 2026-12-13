@@ -513,7 +513,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       // lista pasa, y listarlo sumaría el freno por la copia de después
       const unaVez = todos.filter((t) => String(t).trim() === tramo.trim()).length === 1;
       const lista = contenidoDelArchivo(c, args, tramo, abs)
-        ?? (c !== 'unzip' && c !== 'cpio' && !archivoDeTar(args) && unaVez && destinos.some(dentroDeUnRepo) ? GA.contenidoDeGitArchive(tramo, textosDeLosTramos, raiz, cmd) : null);
+        ?? (c !== 'unzip' && c !== 'cpio' && !archivoDeTar(args) && GA.tarSimple(args) && unaVez && destinos.some(dentroDeUnRepo) ? GA.contenidoDeGitArchive(tramo, textosDeLosTramos, raiz, cmd) : null);
       // sin lista, un archivo que sólo está en otra carpeta del comando (la de un `cd`) se mira allá (bash-gate-archives.js)
       if (lista === null) {
         if (!AR.estaEnOtraCarpeta(c === 'unzip' || c === 'cpio' ? null : archivoDeTar(args), carpetasDe(tramo), raiz) && destinos.some(dentroDeUnRepo)) out.push(`${tramo.trim()} (no se puede ver si trae una constancia)`);

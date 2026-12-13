@@ -93,6 +93,13 @@ test('Constancias_GitArchiveATar_SeListaAntes', () => {
       'git archive otra skills | gzip -d | tar -x -C sub',
       '{ git archive otra skills; cat falta.tar; } | tar -x -C sub',
       'git archive falta-esta-rama skills | tar -x -C sub',
+      // tar con otra carpeta de destino que la del único `-C` (el pase adversarial): lo listado cae en otro lado
+      'git archive otra skills | tar -x -C sub --one-top-level=.github/control-changes',
+      'git archive otra skills | tar -x --one-top-level=.github/control-changes',
+      'git archive otra skills | tar -x -C sub -C ../.github/control-changes',
+      'git archive otra skills | tar -x -C sub --directory=../.github/control-changes',
+      'git archive otra skills | tar -xP -C sub',
+      'git archive otra skills | tar -x -C sub skills/a.js --to-command=sh',
     ];
     for (const c of frenan) assert.ok(frena(correr(c)), `frena: ${c}`);
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }

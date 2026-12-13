@@ -10,7 +10,8 @@
  *
  * CUÁNDO SE LISTA. Sólo con la forma simple, escrita tal cual: `git [-C <carpeta>] archive [--format …] [--prefix …]
  * [-v] [-0…-9] [--worktree-attributes] <rama> [--] [<rutas>…] | tar …`, con la tubería sola (no `||` ni `|&`) y sin
- * que `tar` lea otra entrada (`<`) o el archivo que dicen `TAPE` o `TAR_OPTIONS`. Cualquier otra cosa (otro repo con
+ * que `tar` lea otra entrada (`<`) o el archivo que dicen `TAPE` o `TAR_OPTIONS`, y con el `tar` simple (`tarSimple`: extraer
+ * con un solo `-C`, sin opciones que lleven lo listado a otra carpeta). Cualquier otra cosa (otro repo con
  * `--remote`, archivos agregados con `--add-file`, una salida a archivo, una variable, un comodín, un grupo `{ …; }`
  * delante, una función o un alias con el nombre de `git` o de `tar`, una variable de git) no se lista: null, y el freno
  * decide como antes. El mismo tramo de `tar` en otro lugar del comando tiene que leer también de un `git archive` que se
@@ -61,6 +62,36 @@ function tramosConSeparador(texto) {
   if (actual.trim()) out.push({ texto: actual, sep });
   // el `&` suelto separa comandos: el que recibe la tubería es el primero de su tramo, el que la da, el último
   return out.map((t) => ({ ...t, piezas: t.texto.split(/(?<![&>|])&(?![&>])/) }));
+}
+
+/**
+ * ¿El `tar` escribe lo que trae donde dice su único `-C` (o en la carpeta donde corre)? Sólo con la forma simple: extraer
+ * (`-x`, `x`, `--extract`, con `v`, `p`, `m`, `o` en el mismo grupo), leer la entrada (`-f -`, `--file=-`), un solo `-C` o
+ * `--directory` y `-v`. Cualquier otra opción (`--one-top-level`, `-P`, `--to-command`, otro `-C`…) o un nombre de
+ * archivo suelto puede llevar lo listado a otro lugar o correrlo: no se lista (lo encontró el pase adversarial).
+ * @param {string[]} args las palabras del `tar`, sin el programa
+ */
+function tarSimple(args) {
+  let carpetas = 0;
+  let extrae = false;
+  for (let i = 0; i < args.length; i++) {
+    const w = args[i];
+    if (w === '--extract' || w === '--get') { extrae = true; continue; }
+    if (w === '-v' || w === '--verbose') continue;
+    if (w === '-C' || w === '--directory') { if (args[i + 1] === undefined) return false; carpetas++; i++; continue; }
+    if (/^--directory=/.test(w)) { carpetas++; continue; }
+    if (w === '--file=-') continue;
+    if ((w === '-f' || w === '--file') && args[i + 1] === '-') { i++; continue; }
+    // un grupo de letras: con guion, o el primero sin guion (`xvf`); la `f` al final toma la palabra siguiente, que es `-`
+    const g = /^(-?)([xvpmo]*)(f?)$/.exec(w);
+    if (g && (g[1] || i === 0) && (g[2] || g[3])) {
+      if (g[2].includes('x')) extrae = true;
+      if (g[3]) { if (args[i + 1] !== '-') return false; i++; }
+      continue;
+    }
+    return false;
+  }
+  return extrae && carpetas <= 1;
 }
 
 /** Las palabras de un `git archive` escrito tal cual, o null si lleva comillas, sustituciones o redirecciones. */
@@ -154,4 +185,4 @@ function contenidoDeGitArchive(tramo, textos, base, comando) {
   return vistos ? lista : null;
 }
 
-module.exports = { contenidoDeGitArchive, tramosConSeparador, leerGitArchive };
+module.exports = { contenidoDeGitArchive, tarSimple, tramosConSeparador, leerGitArchive };
