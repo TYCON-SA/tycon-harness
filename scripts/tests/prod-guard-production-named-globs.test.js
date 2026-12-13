@@ -165,6 +165,11 @@ test('NombreProtegidoDeletreadoConComodines_Frena @fix-T-1069', (t) => {
     [`mkdir -p src && rm -rf sr[c${'{a,b}'.repeat(9)}]/../${T}`, m.casa],
     // una llave que abre antes del corchete: una alternativa arma la clase
     [`rm -rf ${T.slice(0, -1)}{[n,y}]`, m.casa],
+    // zsh expande la variable antes que las llaves: la lectura de siempre sigue contando
+    [`X=${T.slice(0, -1)}; mkdir -p src && rm -rf sr[c]/../$X{n,n}`, m.casa],
+    // llaves que no se pueden expandir en una carpeta anterior (que puede salir vacía), y en el estado con otro programa
+    [`rm -rf ./${'{,}'.repeat(7)}/${T.slice(0, -1)}{[n,[n}]`, m.casa],
+    [`chmod 000 ${e}/{[p,[p}]roduction-index.json${'{,}'.repeat(6)}`],
     [`rm ${e}/["\$(echo "p]")"]roduction-index.json`],
     [`rm ${e}/[\`echo ]\`p]roduction-index.json`],
     // fuera de la carpeta del estado cuenta el nombre, como el literal

@@ -1527,6 +1527,7 @@ function expandirLlavesTexto(s) {
       if (k < 0) continue;
       // sin una coma adentro no hay lista, y un rango es corto: no se copia el contenido de cada llave anidada
       const c = proximaComa(j);
+      if (c >= 0 && c < k && (letras += k - j) > TOPE_LETRAS_TEXTO) return false;
       const partes = c >= 0 && c < k ? partirPrimerNivel(t.slice(j + 1, k), ',') : [];
       let alternativas = null;
       if (partes.length >= 2) alternativas = partes;
@@ -1553,9 +1554,23 @@ function expandirLlavesTexto(s) {
   try { return paso(s, 0) ? out : null; } catch (e) { if (e instanceof RangeError) return null; throw e; }
 }
 
-// La palabra con llaves y corchetes: cada palabra que sale de expandir las llaves, leída aparte y juntadas. Si no se
-// pueden expandir, la lectura de siempre (con lo que ve escrito, como una carpeta después de un `..`) y, desde la
-// primera llave o corchete, cualquier cosa.
+// Desde `pos`, cada corchete, llave, coma, comillas, expansión o escape como `*`; las barras y las letras quedan. Cubre
+// lo que puede armar cada carpeta de la palabra cuando sus llaves no se pueden expandir.
+function comodinDesde(s, pos) {
+  let out = s.slice(0, pos);
+  for (let j = pos; j < s.length; j++) {
+    const c = s[j];
+    const sj = saltoCrudo(s, j);
+    if (sj >= 0) { out += '*'; j = sj; continue; }
+    if (c === '[') { const k = s.indexOf(']', j + 1); const b = s.indexOf('/', j + 1); out += '*'; if (k >= 0 && (b < 0 || k < b)) j = k; continue; }
+    out += /[{}\],$`()|*?]/.test(c) ? '*' : c;
+  }
+  return out.replace(/\*+/g, '*');
+}
+
+// La palabra con llaves y corchetes: la lectura de siempre (con lo que ve escrito, como una carpeta después de un `..`
+// o una variable pegada a una llave, que zsh expande antes que las llaves) y cada palabra que sale de expandir las llaves,
+// leída aparte. Si no se pueden expandir, en su lugar la palabra con cada parte rara como `*` (comodinDesde).
 function expandirConLlavesEnClase(raw, ctx, opts, pos) {
   const o = { ...(opts || {}), llavesExpandidas: true };
   const palabras = expandirLlavesTexto(raw);
@@ -1566,10 +1581,14 @@ function expandirConLlavesEnClase(raw, ctx, opts, pos) {
     res.exhausted = res.exhausted || r.exhausted; res.reason = res.reason || r.reason;
     res.substitutions.push(...r.substitutions);
   };
+  sumar(expandWord(raw, ctx, o));
   if (palabras) for (const p of palabras) sumar(expandWord(p, ctx, o));
   else {
-    sumar(expandWord(raw, ctx, o));
-    sumar(expandWord(raw.slice(0, pos) + '*', ctx, o));
+    // una carpeta que queda en `*` puede salir vacía (`{,}`): también sin ella
+    const comodin = comodinDesde(raw, pos);
+    sumar(expandWord(comodin, ctx, o));
+    const sinVacias = comodin.replace(/\/\*(?=\/)/g, '');
+    if (sinVacias !== comodin) sumar(expandWord(sinVacias, ctx, o));
     res.reason = res.reason || 'llaves y corchetes que no se pueden expandir';
   }
   res.glob = res.patterns.some((p) => !patternIsLiteral(p));
