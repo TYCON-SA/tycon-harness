@@ -2777,7 +2777,7 @@ const MODIFICADORES_DE_ZSH = new Set(['noglob', 'nocorrect', '-']);
 // un segmento que abre un bucle (`for …`, `do while …`), uno que lo cierra y uno que cambia de carpeta
 const ABRE_BUCLE = /^\s*(?:(?:do|then|else|elif|!|\{|\()\s*)*(?:for|while|until|select)(?=[\s;(]|$)/;
 const CIERRA_BUCLE = /^\s*done(?=[\s;&|)<>]|$)/;
-const CAMBIA_CARPETA = /^\s*(?:(?:do|then|else|elif|if|while|until|!|\{|\()\s*)*(?:[A-Za-z_]\w*=\S*\s+)*(?:builtin\s+|command\s+)?(?:cd|pushd|popd)(?=[\s;&|)]|$)/;
+const CAMBIA_CARPETA = /^\s*(?:(?:do|then|else|elif|if|while|until|!|\{|\()\s*)*(?:[A-Za-z_]\w*=\S*\s+)*(?:(?:builtin|command|noglob|nocorrect|-)\s+)*(?:cd|pushd|popd)(?=[\s;&|)]|$)/;
 
 /** ¿El bucle que abre en el segmento `k` tiene un `cd`, `pushd` o `popd` adentro (hasta su `done`, o hasta el final)? */
 function bucleConCd(segs, k) {
@@ -2827,6 +2827,8 @@ function compuestosTrasTuberia(texto, compuestos) {
 function finDelCompuesto(texto, j, f, cierre) {
   const pila = [];
   const borde = (k) => k < 0 || k >= texto.length || /[\s;&|()]/.test(texto[k]);
+  // detrás de un cierre puede ir pegada una redirección (`}>/dev/null`, `done<x`): también es borde
+  const bordeTras = (k) => borde(k) || /[<>]/.test(texto[k]);
   for (let i = j; i < texto.length; i++) {
     if (!f(i)) continue;
     const c = texto[i];
@@ -2839,7 +2841,7 @@ function finDelCompuesto(texto, j, f, cierre) {
       if (arriba === '(') { pila.pop(); if (!pila.length) return i + 1; }
       continue;
     }
-    if ((c === '{' || c === '}') && borde(i - 1) && borde(i + 1)) {
+    if ((c === '{' || c === '}') && borde(i - 1) && (c === '{' ? borde(i + 1) : bordeTras(i + 1))) {
       if (c === '{') pila.push('{');
       else if (arriba === '{') { pila.pop(); if (!pila.length) return i + 1; }
       continue;
@@ -2847,7 +2849,7 @@ function finDelCompuesto(texto, j, f, cierre) {
     if (!/[a-z]/.test(c) || !borde(i - 1)) continue;
     const m = /^[a-z]+/.exec(texto.slice(i, i + 8));
     const palabra = m[0];
-    if (!borde(i + palabra.length)) { i += palabra.length - 1; continue; }
+    if (!(/^(?:fi|done|esac)$/.test(palabra) ? bordeTras : borde)(i + palabra.length)) { i += palabra.length - 1; continue; }
     if (ABRE_COMPUESTO[palabra] && palabra !== '{' && palabra !== '(') pila.push(palabra);
     else if (palabra === 'fi' || palabra === 'done' || palabra === 'esac') {
       const k = pila.map((x) => ABRE_COMPUESTO[x]).lastIndexOf(palabra);
@@ -2945,7 +2947,11 @@ function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo
       if (it.type === 'redir') { if (items[k + 1] && items[k + 1].type === 'word') k++; continue; }
       if (MARCA_DE_HEREDOC.test(it.raw)) continue;
       // (también cuando `time` va detrás de una asignación y es el programa: `A=1 time -p cmd`, revisión de Fable)
-      if (!escritas.length && trasTime && /^-/.test(it.raw)) continue;
+      if (!escritas.length && trasTime && /^-/.test(it.raw)) {
+        // (con el valor de las que lo llevan: `time -o t.log cmd`, `time -f %e cmd`)
+        if (/^(?:-[of]|--output|--format)$/.test(it.raw) && items[k + 1] && items[k + 1].type === 'word') k++;
+        continue;
+      }
       if (!escritas.length && (ASIGNACION.test(it.raw) || RESERVADAS.has(it.raw))) { if (it.raw === 'time') trasTime = true; continue; }
       escritas.push(it.raw);
     }
@@ -3684,7 +3690,9 @@ function leerLanzador(prog, w, crudas, ctx, ayuda) {
     } else ayuda.sigue(resto.join(' '), prog);
     return null;
   }
-  return clasificar(resto, crudas.slice(n), { ...ctx, via: prog });
+  // (detrás de otro lanzador que no es el shell, un modificador de zsh tampoco lo es: `find -exec noglob cd x`)
+  const deOtro = ctx.cdDeOtro || (ctx.viaDelTexto !== undefined && ctx.via !== ctx.viaDelTexto && !MODIFICADORES_DE_ZSH.has(ctx.via));
+  return clasificar(resto, crudas.slice(n), { ...ctx, via: prog, ...(deOtro ? { cdDeOtro: true } : {}) });
 }
 
 // las claves de configuración de git cuyo valor es un comando (un alias con `!` también)

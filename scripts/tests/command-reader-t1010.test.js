@@ -240,3 +240,19 @@ test('T1010_Fable_Menores_CdpathMasIgual_DockerExecConVariable_IfCdEnBucle', () 
   }
   assert.strictEqual(de(leer('for i in 1 2; do npm test; if cd sub; then :; fi; done'), 'npm')[0].carpeta, null);
 });
+
+// 🔴 Falla con (segunda mirada de Fable): `noglob` detrás de otro lanzador (`find -exec noglob cd`) tomado por el
+// shell; un bucle con `noglob cd` adentro; `}`, `done` o `fi` con la redirección pegada (`}>/dev/null`) que no cierran
+// el compuesto; y `A=1 time -o t.log cmd` con las palabras escritas empezando en el valor de `-o`.
+test('T1010_Fable2_NoglobTrasOtro_RedireccionPegadaAlCierre_TimeConValor', () => {
+  assert.strictEqual(de(leer('find . -maxdepth 0 -exec noglob cd /otra \; && npm test'), 'npm')[0].carpeta, '/w');
+  assert.strictEqual(de(leer('for d in a b; do npm test; noglob cd sub; done'), 'npm')[0].carpeta, null);
+  for (const cmd of ['printf "a\\ngit push\\n" | { read a; bash; }>/dev/null',
+    'printf "a\\ngit push\\n" | while read a; do bash; done>/dev/null',
+    'printf "a\\ngit push\\n" | if true; then bash; fi>x']) {
+    const r = leer(cmd);
+    assert.ok(de(r, 'git').length, `${JSON.stringify(cmd)}: ${ver(r)}`);
+  }
+  assert.deepStrictEqual(de(leer('CI=1 time -o t.log npm test'), 'npm')[0].crudas, ['npm', 'test']);
+  assert.deepStrictEqual(de(leer('A=1 time -f %e npm test'), 'npm')[0].crudas, ['npm', 'test']);
+});
