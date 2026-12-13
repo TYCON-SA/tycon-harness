@@ -30,7 +30,7 @@ LAB_VACIA="$TMP/real-vacia"; mkdir -p "$LAB_VACIA"
 #    (que el bash 3.2 de macOS con locale UTF-8 lee como otro nombre de variable) pasa acá y tumba las
 #    suites de verdad con «unbound variable».
 en_lab(){
-  env -u FAKE_HOME -u REAL_HOME -u TYCON_GUIDES_DIR -u TYCON_SKILLS_DIR -u LAUNCHCTL_BIN \
+  env -u FAKE_HOME -u REAL_HOME -u USERPROFILE -u TYCON_GUIDES_DIR -u TYCON_SKILLS_DIR -u LAUNCHCTL_BIN \
       -u TYCON_NO_NIGHTLY_EXAM -u TYCON_NO_GUI_ENV HOME="$1" HELPER="$HELPER" \
       bash -c 'set -uo pipefail; source "$HELPER" || exit 90; '"$2"
 }
@@ -45,6 +45,14 @@ if printf '%s\n' "$salida" | grep -x arbol >/dev/null \
    && printf '%s\n' "$salida" | grep -x "real=$LAB" >/dev/null; then
   ok "T1 arma .claude/.tycon-pipeline/ y deja HOME=FAKE_HOME=<dir>, REAL_HOME=la de antes"
 else no "T1 no armó el árbol o las variables — salida: $(printf '%s' "$salida" | tr '\n' '|' | head -c 300)"; fi
+
+# T1c · USERPROFILE va con HOME: en Windows Node saca de ahí la carpeta de la persona (`os.homedir()`), y un guion de
+# node lanzado por la suite escribiría en la casa real (T-1075). Una segunda llamada la re-apunta también.
+salida="$(en_lab "$LAB" 'fake_home_create "'"$TMP"'/t1c/uno" && echo "up1=${USERPROFILE:-}" && fake_home_create "'"$TMP"'/t1c/dos" || exit 91
+  echo "up2=${USERPROFILE:-}"' 2>&1)"
+if printf '%s\n' "$salida" | grep -x "up1=$TMP/t1c/uno" >/dev/null && printf '%s\n' "$salida" | grep -x "up2=$TMP/t1c/dos" >/dev/null; then
+  ok "T1c USERPROFILE queda igual a la HOME falsa, también al re-apuntarla"
+else no "T1c USERPROFILE no sigue a la HOME falsa — salida: $(printf '%s' "$salida" | tr '\n' '|' | head -c 300)"; fi
 
 # T1b · una segunda llamada re-apunta la HOME falsa y CONSERVA la real (una carpeta por caso).
 salida="$(en_lab "$LAB" 'fake_home_create "'"$TMP"'/t1b/uno" && fake_home_create "'"$TMP"'/t1b/dos" || exit 91

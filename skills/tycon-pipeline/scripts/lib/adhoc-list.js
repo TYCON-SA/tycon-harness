@@ -538,6 +538,31 @@ function esPruebaDe(lista, abs, raiz) {
 }
 const escapar = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// la carpeta de un laboratorio de cazador dentro de una ruta (hunter-lab.js: `<temporal>/tycon-lab.XXXXXX/`): el primer
+// tramo con ese nombre, que es el hijo de la raíz de laboratorios; un archivo `tycon-lab.cfg` adentro no la cambia
+const CARPETA_DE_LABORATORIO = /^(.*?[\\/]tycon-lab\.[A-Za-z0-9_-]+)(?:[\\/]|$)/;
+
+/**
+ * ¿`abs` cae dentro de un laboratorio de cazador del pase? Sólo uno que armó `hunter-lab.js new`: en la carpeta temporal,
+ * con su marca, `repo/` raíz de su propio git y sin remotos (`laboratorio()`, el mismo chequeo con el que la herramienta
+ * opera). Su `repo/` es un git propio, así que sin esto la lista lo toma por un repo que no nombra y el cazador no puede
+ * armar su sonda: la lente queda sin medir. Una carpeta con el nombre pero sin el resto no pasa.
+ * Nunca pasa lo de adentro de un `.git` del laboratorio: un `commondir` o un enlace ahí lo injerta sobre un repo real, y
+ * `hunter-lab.js commit` movería la rama de ése. Tampoco un repo puesto adentro del laboratorio que no es su `repo/` (una
+ * copia enlazada del producto, otro clon): sólo el `repo/` del laboratorio y lo que no es de ningún repo (su casa).
+ */
+function esLaboratorioDeCazador(abs) {
+  const ruta = String(abs || '');
+  const m = CARPETA_DE_LABORATORIO.exec(ruta);
+  if (!m || !esTemporal(ruta)) return false;
+  if (norm(path.relative(m[1], ruta)).split('/').some((t) => t.toLowerCase() === '.git')) return false;
+  let lab;
+  try { lab = require('../hunter-lab.js').laboratorio(m[1]); } catch (_) { return false; }
+  if (!lab || !lab.dir || lab.error) return false;
+  const raiz = raizDe(ruta);
+  return !raiz || unidadEnMayuscula(raiz) === unidadEnMayuscula(sinEnlaces(lab.repo));
+}
+
 /** ¿`abs` cae en la carpeta temporal de la máquina? Sólo cuenta fuera de un repo. */
 function esTemporal(abs) {
   const carpetas = [os.tmpdir(), '/tmp', '/private/tmp', process.env.CLAUDE_JOB_DIR].filter(Boolean).map(sinEnlaces);
@@ -583,6 +608,8 @@ function fueraDeLaLista({ lista, filePath, real, repoRoot, home = os.homedir(), 
   // enlace creado o reapuntado después no la agranda a otro repo
   const deLaLista = lista.some((x) => unidadEnMayuscula(String(x)) === abs) || reposEscritos(lista).some((r) => abs === r || abs.startsWith(r + path.sep));
   if (set.has(abs) && set.has(escrito) && deLaLista) return null;
+  // el laboratorio de un cazador del pase: un repo de prueba descartable, no uno del producto
+  if (esLaboratorioDeCazador(abs)) return null;
   const raiz = repoRoot ? sinEnlaces(repoRoot) : raizDe(abs);
   if (!raiz) {
     // la carpeta personal antes que la temporal: al delegado lo frena aunque la carpeta personal caiga en la temporal
@@ -661,5 +688,5 @@ function camposDeLaFirma({ existing, sinFirma, agregados = [], ahora }) {
 module.exports = {
   ampliacionSinFirma, camposDeLaFirma,
   sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
-  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
+  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };

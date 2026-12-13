@@ -49,10 +49,10 @@ function mensaje({ rel, c, accion, via }) {
  * Qué hacer con una escritura a `abs`.
  * @returns {{action: 'pass'|'warn'|'block', message: string}|null}  null si no está deprecado
  */
-function decidir({ abs, sessionId, stateDir, via }) {
-  const repo = dep.raizDelRepo(abs, { stateDir, sessionId });
+function decidir({ abs, sessionId, stateDir, via, memo }) {
+  const repo = dep.raizDelRepo(abs, { stateDir, sessionId, memo });
   if (!repo) return null;
-  const lista = dep.leerLista(repo, { stateDir, sessionId });
+  const lista = dep.leerLista(repo, { stateDir, sessionId, memo });
   const c = dep.clasificar(repo, abs, { lista, stateDir, sessionId });
   if (!c) return null;
   const marker = io.readMarker(stateDir, sessionId);
@@ -173,9 +173,9 @@ function traslados(cmd, cwd) {
   return out;
 }
 
-function clasificarRuta(abs, stateDir, sessionId) {
-  const repo = dep.raizDelRepo(abs, { stateDir, sessionId });
-  return repo ? dep.clasificar(repo, abs, { stateDir, sessionId }) : null;
+function clasificarRuta(abs, stateDir, sessionId, memo) {
+  const repo = dep.raizDelRepo(abs, { stateDir, sessionId, memo });
+  return repo ? dep.clasificar(repo, abs, { stateDir, sessionId, memo }) : null;
 }
 
 /**
@@ -186,11 +186,14 @@ function clasificarRuta(abs, stateDir, sessionId) {
  */
 function porLaTerminal({ cmd, cwd, destinos, sessionId, stateDir, via, soloAvisar = false }) {
   const texto = String(cmd).replace(AMPERSAND_SUELTO, '$1;');
+  // la raíz de cada carpeta y la lista de cada repo, una vez por comando: son llamadas a git, y con la máquina cargada
+  // cada una tarda; un comando que escribe en 60 archivos del mismo repo pregunta una vez, no 120
+  const memo = new Map();
   const movidos = new Set();     // destinos nuevos de algo deprecado: pasan
   const objetivos = new Set();
   for (const t of traslados(texto, cwd)) {
     const yaExiste = fs.existsSync(t.final);
-    if (!yaExiste && clasificarRuta(t.origen, stateDir, sessionId)) movidos.add(t.final);
+    if (!yaExiste && clasificarRuta(t.origen, stateDir, sessionId, memo)) movidos.add(t.final);
     else objetivos.add(t.final);
   }
   for (const abs of destinos(texto, cwd)) {
@@ -201,7 +204,7 @@ function porLaTerminal({ cmd, cwd, destinos, sessionId, stateDir, via, soloAvisa
   const avisos = [];
   for (const abs of objetivos) {
     if (movidos.has(abs)) continue;
-    const d = decidir({ abs, sessionId, stateDir, via });
+    const d = decidir({ abs, sessionId, stateDir, via, memo });
     if (!d || d.action === 'pass') continue;
     if (soloAvisar) { if (d.action === 'warn') avisos.push(d.message); continue; }
     anotar(stateDir, sessionId, { status: d.action === 'block' ? 'blocked' : 'warned', repoPath: d.repo, file: d.rel, level: d.c.level, via: via || null });

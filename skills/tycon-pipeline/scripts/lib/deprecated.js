@@ -146,12 +146,16 @@ function parsear(texto) {
 /**
  * La lista del repo, de lo commiteado. Lo que no pudo mirar queda dicho en gates.log (`unknown-*`), una vez por lectura:
  * todos los lectores pasan por acá, así ninguno lo calla.
- * @param {{stateDir?: string, sessionId?: string}} [opts]  dónde anotar
+ * @param {{stateDir?: string, sessionId?: string, memo?: Map}} [opts]  dónde anotar; `memo` guarda lo leído para las
+ *   demás rutas del mismo recorrido (un comando que escribe en 60 archivos del mismo repo lee la lista una vez, no 60)
  * @returns {{estado: 'ok'|'sin-lista'|'unknown-sin-git'|'unknown-config-ilegible', edit, entries, problems, motivo?}}
  */
 function leerLista(repo, opts = {}) {
+  const clave = `lista\0${repo}`;
+  if (opts.memo && opts.memo.has(clave)) return opts.memo.get(clave);
   const l = leerListaCruda(repo);
   if (l.estado.startsWith('unknown-')) anotar(opts, { status: l.estado, repoPath: repo || null, reason: l.motivo });
+  if (opts.memo) opts.memo.set(clave, l);
   return l;
 }
 
@@ -284,12 +288,21 @@ function podridasDe(entries, archivos, hoy) {
 
 /**
  * La raíz del repo que contiene una ruta, o null. Fuera de todo repo es lo normal y no se anota; una carpeta con
- * `.tycon/advisors.yaml` y sin git es «no pude mirar» (AC 11) y queda dicho.
+ * `.tycon/advisors.yaml` y sin git es «no pude mirar» (AC 11) y queda dicho. Con `opts.memo`, cada carpeta se le
+ * pregunta a git una vez por recorrido: con la máquina cargada, cada llamada a git puede tardar medio segundo.
  */
 function raizDelRepo(ruta, opts = {}) {
   let dir = ruta;
   try { if (!fs.statSync(dir).isDirectory()) dir = path.dirname(dir); } catch (_e) { dir = path.dirname(dir); }
   while (dir && !fs.existsSync(dir)) { const up = path.dirname(dir); if (up === dir) return null; dir = up; }
+  const clave = `raiz\0${dir}`;
+  if (opts.memo && opts.memo.has(clave)) return opts.memo.get(clave);
+  const r = raizDeLaCarpeta(dir, ruta, opts);
+  if (opts.memo) opts.memo.set(clave, r);
+  return r;
+}
+
+function raizDeLaCarpeta(dir, ruta, opts) {
   try { return git(dir, ['rev-parse', '--show-toplevel']).trim() || null; } catch (_e) { /* sigue abajo */ }
   for (let d = dir; ; d = path.dirname(d)) {
     if (configSource.NOMBRES.some((n) => fs.existsSync(path.join(d, '.tycon', n)))) {

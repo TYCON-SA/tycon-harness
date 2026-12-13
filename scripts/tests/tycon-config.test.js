@@ -29,6 +29,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { fakeHomeEnv } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'fake-home.js'));
 const { spawnSync } = require('child_process');
 
 const SCRIPTS = path.resolve(__dirname, '..');
@@ -55,7 +56,7 @@ function lib() { return require(LIB); }
 function cargar(opts) { return lib().cargar(Object.assign({ env: {} }, opts)); }
 function cli(args, { home, env } = {}) {
   return spawnSync(process.execPath, [LIB, ...args], {
-    encoding: 'utf8', env: Object.assign({}, ENV_LIMPIO, { HOME: home }, env || {}),
+    encoding: 'utf8', env: Object.assign({}, ENV_LIMPIO, fakeHomeEnv(home), env || {}),
   });
 }
 
@@ -234,7 +235,7 @@ test('T2 Config_ArchivoRoto — un hook lo dice en CADA ejecución, sale 0 y no 
     input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git commit -m "x"' }, cwd: repo }),
     // engram PRENDIDA (TYCON_ENGRAM=1): con el perfil apagado viene apagada, y el hook no sincroniza con su
     // integración apagada — el caso mide la configuración ROTA, no la llave
-    env: { PATH: `${bin}:${process.env.PATH}`, HOME: h, TYCON_PROFILE: '0', TYCON_ENGRAM: '1' },
+    env: { PATH: `${bin}:${process.env.PATH}`, ...fakeHomeEnv(h), TYCON_PROFILE: '0', TYCON_ENGRAM: '1' },
   });
   for (let i = 0; i < 2; i++) {
     const r = correrHook(home);
@@ -498,7 +499,7 @@ test('T3 Config_RutaRelativaOConEspacios_ResueltaContraElHome — nunca contra e
   assert.equal(lib().leer({ env: {}, home, arnes: arnesCon(null) }).valores.rutas.repos, path.join(home, 'x'));
   // desde otro cwd, la CLI da lo mismo (no depende de <cwd>/Proyectos)
   maquina(home, { rutas: { repos: 'Proyectos' } });
-  const r = spawnSync(process.execPath, [LIB, 'get', 'rutas.repos'], { encoding: 'utf8', cwd: os.tmpdir(), env: Object.assign({}, ENV_LIMPIO, { HOME: home, TYCON_PROFILE: '0' }) });
+  const r = spawnSync(process.execPath, [LIB, 'get', 'rutas.repos'], { encoding: 'utf8', cwd: os.tmpdir(), env: Object.assign({}, ENV_LIMPIO, fakeHomeEnv(home), { TYCON_PROFILE: '0' }) });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout.trim(), path.join(home, 'Proyectos'));
   // por VARIABLE, una ruta relativa también va contra el HOME (el mismo lector no puede tener dos reglas)
@@ -522,7 +523,7 @@ test('T2 Config_HookConRuidoEnStderr_NoEsConfigRota — un warning de node por s
   const r = spawnSync('bash', [HOOK], {
     cwd: repo, encoding: 'utf8',
     input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git commit -m "x"' }, cwd: repo }),
-    env: { PATH: `${bin}:${process.env.PATH}`, HOME: casa(), TYCON_PROFILE: '0', TYCON_ENGRAM: '1' },   // engram prendida: ver T2 de arriba
+    env: { PATH: `${bin}:${process.env.PATH}`, ...fakeHomeEnv(casa()), TYCON_PROFILE: '0', TYCON_ENGRAM: '1' },   // engram prendida: ver T2 de arriba
   });
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stderr, /ROTA/, 'el ruido de node no se presenta como configuración rota');

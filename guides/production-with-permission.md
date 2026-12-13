@@ -29,7 +29,9 @@ Dos causas, y las dos se arreglan con lo mismo:
   sentencia: Claude Code no pregunta además por la puerta.
 - **Un freno** prohíbe todo otro camino a esa base: `sqlcmd` directo, `az sql`, una cadena de
   conexión (el servidor se reconoce en `Server`, `Data Source`, `Address`, `Network Address` y `Failover Partner`,
-  también con las comillas o barras pegadas que el shell junta), leer la clave del Llavero, escribir el catálogo, o
+  también con las comillas o barras pegadas que el shell junta; si el servidor sale de una sustitución, de una variable
+  o de unas llaves, `Server=$(…)`, se trata como producción, y una clave armada así, `$(…)=<servidor>`, frena con un
+  servidor de producción), leer la clave del Llavero, escribir el catálogo, o
   invocar la puerta de cualquier forma que no sea la canónica. También mira adentro de los guiones que el comando corre, aunque ya
   estuvieran en el disco, y de lo que corren `npm run` y `make`. Nombrar la puerta para leerla o buscarla
   (`cat`, `grep`, `less`, `git log`) no es invocarla; con un programa que puede correrla sí lo es: `find -exec`,
@@ -458,7 +460,10 @@ comandos, sin mirar el nombre del grupo ni el catálogo, y sin preguntarle a Azu
 - El borrado escondido también: con el programa en una variable (`$A group delete`), en la segunda línea del comando,
   dentro de un programa de `awk` o `sed`, en el código de `python -c` o `node -e`, en un guion que corre un shell, por
   `ssh` y con `xargs` cuando el subcomando viene de la entrada. El mensaje de un commit que nombra estos comandos no se
-  frena: no es un comando.
+  frena: no es un comando. En el código de un intérprete, la sola mención frena en lo que el comando escribe y corre, y
+  en un guion de la carpeta temporal. Un archivo del repo al que el comando sólo le agrega algo o le vuelca otra versión
+  antes de correrlo (pruebas agregadas con un heredoc, un `git show HEAD:… >` sobre el mismo archivo) frena si lo que ya
+  tenía le pasa un borrado al shell; si sólo lo nombra como dato (una prueba que clasifica comandos), no.
 
 Un grupo que **no** es de producción (uno de prueba) lo puede borrar el asistente por la puerta, con el cuadro de
 aprobación:

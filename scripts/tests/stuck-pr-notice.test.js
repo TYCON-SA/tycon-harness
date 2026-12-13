@@ -10,6 +10,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { emptyGitConfig } = require('./lib/empty-git-config.js');
 const { spawnSync, execFileSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -1792,7 +1793,7 @@ test('GreenIdle_SoloDeEstaMaquina_YEsperaAProposito (T-805)', () => {
   const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'spn-805-')));
   const clon = path.join(raiz, 'harness');
   const git = (...a) => execFileSync('git', ['-c', 'maintenance.auto=false', '-C', clon, ...a], { windowsHide: true, encoding: 'utf8',
-    env: { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', GIT_AUTHOR_DATE: '2026-01-01T10:00:00', GIT_COMMITTER_DATE: '2026-01-01T10:00:00' } });
+    env: { ...process.env, GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', GIT_AUTHOR_DATE: '2026-01-01T10:00:00', GIT_COMMITTER_DATE: '2026-01-01T10:00:00' } });
   fs.mkdirSync(clon);
   git('init', '-q', '-b', 'main');
   git('commit', '-q', '--allow-empty', '-m', 'x');

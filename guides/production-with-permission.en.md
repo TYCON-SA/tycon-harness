@@ -29,7 +29,9 @@ Two causes, and both are fixed with the same thing:
   statement: Claude Code does not ask about the gate on top of that.
 - **A brake** forbids every other path to that database: direct `sqlcmd`, `az sql`, a connection
   string (the server is recognized in `Server`, `Data Source`, `Address`, `Network Address` and `Failover Partner`,
-  also with the quotes or backslashes stuck to it that the shell joins), reading the key from the Keychain, writing the
+  also with the quotes or backslashes stuck to it that the shell joins; a server that comes from a substitution, a
+  variable or braces, `Server=$(…)`, is treated as production, and a key built that way, `$(…)=<server>`, stops a
+  production server), reading the key from the Keychain, writing the
   catalog, or invoking the gate in any form other than the canonical one. It also looks inside the scripts the command runs, even if they were already
   on disk, and inside what `npm run` and `make` run. Naming the gate to read it or search for it
   (`cat`, `grep`, `less`, `git log`) is not invoking it; with a program that can run it, it is: `find -exec`,
@@ -472,7 +474,10 @@ these commands, without looking at the group name or the catalog, and without as
 - Hidden deletion too: with the program in a variable (`$A group delete`), on the second line of the command,
   inside an `awk` or `sed` program, in the code of `python -c` or `node -e`, in a script that a shell runs, over
   `ssh` and with `xargs` when the subcommand comes from the input. A commit message that names these commands is not
-  stopped: it is not a command.
+  stopped: it is not a command. In an interpreter's code, the mere mention stops what the command writes and runs, and a
+  script in the temporary folder. A repository file that the command only appends to or overwrites with another version
+  before running it (tests appended with a heredoc, a `git show HEAD:… >` onto the same file) is stopped if what it
+  already held passes a deletion to the shell; if it only names one as data (a test that classifies commands), it is not.
 
 A group that is **not** production (a test one) can be deleted by the assistant through the gate, with the approval
 box:
