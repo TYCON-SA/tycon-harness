@@ -1035,6 +1035,57 @@ test('T41 Open_WithRepo_NoFreeSlot_DoesNotOpen: sin puesto libre lo dice y no ll
   assert.strictEqual(launched(t), null);
 });
 
+test('T-1009 Open_Slot_SkipsASlotWithALiveSession: con --slot no da un puesto suelto donde otra sesión sigue viva, y no le toca la rama ni el commit sin empujar', () => {
+  const t = toy({ profile: { coordination: { max_working: 2 } } });
+  const repo = toyRepo(t);
+  // la que trabajaba en el puesto 1 lo soltó al abrir su pedido y volvió a trabajar ahí: un commit sin empujar, sin rama
+  const first = WS.take({ ...t.opts, repo, branch: 'wt/carancho', owner: { name: 'Carancho' } });
+  assert.strictEqual(first.ok, true, first.message);
+  assert.strictEqual(WS.release({ ...t.opts, slot: slotOf(repo, 1), owner: { name: 'Carancho' } }).ok, true);
+  fs.writeFileSync(path.join(slotOf(repo, 1), 'a.txt'), 'arreglo del rojo\n');
+  gitToy(slotOf(repo, 1), 'commit', '-qam', 'arreglo del rojo');
+  const head = gitToy(slotOf(repo, 1), 'rev-parse', 'HEAD');
+  session(t, 'carancho', 'Carancho', { cwd: slotOf(repo, 1) });
+  const r = C.open({ ...t.opts, ...caller(t), repo, slot: true, name: 'n1', task: 'algo', launcher: launcher(t) });
+  assert.strictEqual(r.ok, true, r.message);
+  assert.strictEqual(fs.realpathSync(launched(t).cwd), slotOf(repo, 2), 'otro puesto, no el de la sesión viva');
+  assert.strictEqual(branchIn(slotOf(repo, 2)), 'wt/n1');
+  assert.strictEqual(gitToy(slotOf(repo, 1), 'rev-parse', 'HEAD'), head, 'el commit de la otra sigue donde estaba');
+  assert.strictEqual(branchIn(slotOf(repo, 1)), '', 'el puesto de la sesión viva sigue sin rama');
+});
+
+test('T-1009b Open_Slot_OnlySlotHasALiveSession_DoesNotOpen: si el único puesto suelto tiene una sesión viva, no la abre y dice cuál', () => {
+  const t = toy({ profile: { coordination: { max_working: 2 } } });
+  const repo = toyRepo(t);
+  assert.strictEqual(WS.take({ ...t.opts, repo, branch: 'feat/ocupa' }).ok, true);
+  assert.strictEqual(WS.take({ ...t.opts, repo, branch: 'wt/carancho', owner: { name: 'Carancho' } }).ok, true);
+  assert.strictEqual(WS.release({ ...t.opts, slot: slotOf(repo, 2), owner: { name: 'Carancho' } }).ok, true);
+  session(t, 'carancho', 'Carancho', { cwd: slotOf(repo, 2) });
+  const r = C.open({ ...t.opts, ...caller(t), repo, slot: true, name: 'n1', task: 'algo', launcher: launcher(t) });
+  assert.strictEqual(r.ok, false, r.message);
+  assert.match(r.message, /no hay puesto libre/);
+  assert.match(r.message, /2 \(una sesión viva con esa carpeta\)/);
+  assert.match(r.message, /no la abrí/);
+  assert.strictEqual(launched(t), null);
+  assert.strictEqual(branchIn(slotOf(repo, 2)), '', 'el puesto de la sesión viva sigue sin rama');
+});
+
+test('T-1009c Open_Slot_ReleasedAndTookAnother_DoesNotBlock: la sesión que soltó el puesto y tomó otro no lo traba, aunque su carpeta siga siendo la de arranque', () => {
+  const t = toy({ profile: { coordination: { max_working: 2 } } });
+  const repo = toyRepo(t);
+  const owner = { session: 'carancho' };
+  // arrancó en el 1, tomó el 2 para el arreglo y soltó el 1
+  assert.strictEqual(WS.take({ ...t.opts, repo, branch: 'wt/carancho', owner }).ok, true);
+  assert.strictEqual(WS.take({ ...t.opts, repo, branch: 'wt/carancho-2', owner }).ok, true);
+  assert.strictEqual(WS.release({ ...t.opts, slot: slotOf(repo, 1), owner }).ok, true);
+  assert.strictEqual(branchIn(slotOf(repo, 2)), 'wt/carancho-2');
+  session(t, 'carancho', 'Carancho', { cwd: slotOf(repo, 1) });
+  const r = C.open({ ...t.opts, ...caller(t), repo, slot: true, name: 'n1', task: 'algo', launcher: launcher(t) });
+  assert.strictEqual(r.ok, true, r.message);
+  assert.strictEqual(fs.realpathSync(launched(t).cwd), slotOf(repo, 1), 'trabaja en el 2: el 1 se puede dar');
+  assert.strictEqual(branchIn(slotOf(repo, 1)), 'wt/n1');
+});
+
 test('T42 Open_WithRepo_LaunchFails_FreesTheSlot: si el lanzador falla, el puesto vuelve a quedar libre y la rama nueva no queda', () => {
   const t = toy({ profile: { coordination: { max_working: 1 } } });
   const repo = toyRepo(t);

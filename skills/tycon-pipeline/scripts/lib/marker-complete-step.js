@@ -84,13 +84,13 @@ function coberturaDeUnInforme(cov) {
 /**
  * `qa_guide` de `.tycon/advisors.yaml` del repo, de lo COMMITEADO (lib/config-source.js `textoParaFreno`, como el gancho
  * del commit): con la guía apagada por el modo, `always` del repo la vuelve a pedir, y borrar esa línea sin commitear
- * aflojaría el freno. `auto` sin archivo o sin la clave, como `qaGuideMode`. Si no se puede leer, `always`: ante la
- * duda, la guía se pide.
+ * aflojaría el freno. `auto` sin archivo o sin la clave, como `qaGuideMode`. Si no se puede leer, o git no contestó qué
+ * está commiteado, `always`: ante la duda, la guía se pide.
  */
 function modoDeLaGuiaDelRepo(repo) {
   const { qaGuideMode } = require('./atdd-commit-gate.js');
   let texto = null;
-  try { texto = require('./config-source.js').textoParaFreno(repo || process.cwd()); } catch (_) { return 'always'; }
+  try { texto = require('./config-source.js').textoParaFreno(repo || process.cwd(), { ifGitSilent: 'throw' }); } catch (_) { return 'always'; }
   return qaGuideMode(texto || '');
 }
 // Quién corre la suite completa cuando el repo acota el portón (`scoped_by_repo` del informe del gate), o null.

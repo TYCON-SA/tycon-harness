@@ -302,6 +302,8 @@ function withLock(common, fn, waitMs = 0) {
  * `git switch` fallaba porque la rama ya estaba en otra copia); si está en una carpeta que no es un puesto, no toma
  * ninguno. Con `trusted` (una función que dice si Claude Code ya aceptó una carpeta) sólo toma un puesto que ya está y
  * que ya fue aceptado, sin crear los que falten; si no hay ninguno libre así, `{ ok: false, none: true, message }`.
+ * Con `busy` (una función que dice si una carpeta tiene una sesión viva, como la ve quien abre) se saltea el puesto
+ * libre donde sigue una: la que lo soltó y volvió a trabajar ahí, quieta más que la ventana, no la ve `vivasEn` (T-1009).
  */
 function take(opts = {}) {
   const branch = String(opts.branch || '');
@@ -341,6 +343,7 @@ function take(opts = {}) {
     const conVida = [];
     const s = p.slots.find((x) => {
       if (!x.free || (opts.trusted && !opts.trusted(x.path))) return false;
+      if (opts.busy && opts.busy(x.path)) { conVida.push(`${x.n} (una sesión viva con esa carpeta)`); return false; }
       const vivas = vivasEn(x.path, { self, home });
       if (vivas.length) conVida.push(`${x.n} (sesión ${vivas.map((v) => v.id).join(', ')})`);
       return !vivas.length;

@@ -21,9 +21,9 @@ function binConJqLento(extra) {
   return bin;
 }
 
-function correr(command, { bin, env = {} } = {}) {
+function correr(command, { bin, env = {}, herramienta = 'Bash' } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-clock-home-'));
-  const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command }, session_id: 'sg-clock', cwd: os.tmpdir() });
+  const input = JSON.stringify({ tool_name: herramienta, tool_input: { command }, session_id: 'sg-clock', cwd: os.tmpdir() });
   const t0 = Date.now();
   const r = spawnSync('bash', [GUARD], {
     input, encoding: 'utf8', timeout: 60000,
@@ -140,4 +140,15 @@ test('T6 SafetyGuardClock_SlowOrCut_LogsWhereItWas — el freno lento o cortado 
     assert.strictEqual(rapido.status, 0, rapido.stderr);
     assert.strictEqual(rapido.registro, '', `uno rápido no deja renglón: ${JSON.stringify(env)}`);
   }
+});
+
+// 🔴 Falla con: las barras invertidas de un `git add` de PowerShell cambiadas con `${CMD//\\//}`. En el bash de la Mac
+// (3.2) ese reemplazo crece más que con el cuadrado del largo cuando hay muchas: 8 s con 10.500 caracteres y unos 24 s
+// con estos 15.000 (T-1011). Con `tr`, un cuarto de segundo. En Windows el bash es otro: el que crece se mide en la Mac.
+test('T7 SafetyGuardClock_LongPowerShellAdd_DoesNotCrawl @T-1011 — un git add largo de PowerShell con rutas de Windows no demora el freno', { skip: process.platform === 'win32' && 'el reemplazo que crece es el del bash de la Mac' }, () => {
+  // stable-data: es el texto que se le pasa al freno, que nunca lo corre
+  const command = `git add ${'C:\\repo\\src\\modulo\\archivo.cs '.repeat(500)}`;
+  const r = correr(command, { herramienta: 'PowerShell', env: { TYCON_SAFETY_TIMEOUT_S: '50' } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(r.ms < 10000, `tardó ${r.ms} ms con un comando de ${command.length} caracteres`);
 });

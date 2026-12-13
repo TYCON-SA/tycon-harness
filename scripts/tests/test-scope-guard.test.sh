@@ -130,6 +130,21 @@ if command -v jq >/dev/null 2>&1; then esperado=2; else esperado=0; fi
 [ "$dio" = "$esperado" ] && ok "con el lector roto, «npm test» sale $esperado (corte de antes o «no pude leer»)" \
   || mal "con el lector roto, «npm test» salió $dio y se esperaba $esperado"
 
+# Guard_ReaderBroken_LongCommandDoesNotCrawl @T-1011 — con el lector roto, un comando largo no demora el freno.
+# 🔴 Falla con: el corte de antes mirando si quedó algo con `${SEGMENTS//[[:space:]]/}` sobre el comando entero. En el
+# bash de la Mac (3.2) ese reemplazo crece más que con el cuadrado del largo: 8 s con 4.800 caracteres, más de 30 con
+# estos 8.000. Con una expresión, una décima. Sólo con `jq`: sin él, el freno no lee la entrada y no llega a cortar.
+if command -v jq >/dev/null 2>&1; then
+  entrada="$(node -e 'process.stdout.write(JSON.stringify({ tool_name: "Bash", tool_input: { command: "echo \"a b\" \x27c\x27 x y ls -la (uno) ".repeat(250) + "; npm test" }, cwd: "/tmp" }))')"
+  # stable-data: SECONDS mide cuánto tarda el freno, no depende de la fecha
+  inicio=$SECONDS
+  dio="$(printf '%s' "$entrada" | env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE HOME="$T" TYCON_HARNESS_NODE=0 \
+    PATH="$T/bin-node-roto:$PATH" "$BASH" "$GUARD" >/dev/null 2>&1; echo $?)"
+  tardo=$((SECONDS - inicio))
+  [ "$dio" = "2" ] && [ "$tardo" -lt 10 ] && ok "con el lector roto, un comando de ${#entrada} caracteres frena en ${tardo} s" \
+    || mal "con el lector roto, el comando largo salió $dio en ${tardo} s (se esperaba 2 en menos de 10)"
+fi
+
 # Guard_Record_VerdictPerCommand @story-7.52 @ac-6 — cada decisión deja su constancia: frenar, pasar acotado, usar el
 # escape; un comando sin herramienta de pruebas no deja nada
 CASA="$T/casa-constancia"; mkdir -p "$CASA"

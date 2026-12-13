@@ -403,10 +403,11 @@ test('T9 BashGateClock_InputWithoutClose_StillDecides @DEF-8.308-espera-de-lectu
   const { spawn } = require('child_process');
   const base = {};
   for (const [k, v] of Object.entries(process.env)) if (!k.startsWith('TYCON_') && k !== 'CLAUDE_CODE_SESSION_ID') base[k] = v;
-  // `corte`: dónde se parte el pedido; el segundo tramo va medio segundo después, cuando el freno ya leyó el primero
-  const sinCerrar = (command, corte = 7) => new Promise((resolve) => {
+  // `corte`: dónde se parte el pedido; el segundo tramo va medio segundo después, cuando el freno ya leyó el primero.
+  // `segundos`: el reloj del freno
+  const sinCerrar = (command, corte = 7, segundos = 20) => new Promise((resolve) => {
     const hijo = spawn(process.execPath, [GATE], {
-      cwd: f.repo, env: { ...base, HOME: f.home, USERPROFILE: f.home, TYCON_NO_RUN_CHANGE: '1', TYCON_BASH_GATE_TIMEOUT_S: '20' },
+      cwd: f.repo, env: { ...base, HOME: f.home, USERPROFILE: f.home, TYCON_NO_RUN_CHANGE: '1', TYCON_BASH_GATE_TIMEOUT_S: String(segundos) },
     });
     let stdout = '';
     let stderr = '';
@@ -417,15 +418,24 @@ test('T9 BashGateClock_InputWithoutClose_StillDecides @DEF-8.308-espera-de-lectu
     const texto = JSON.stringify({ tool_name: 'Bash', session_id: 's-reloj', cwd: f.repo, tool_input: { command } });
     hijo.stdin.write(texto.slice(0, corte));
     setTimeout(() => hijo.stdin.write(texto.slice(corte)), 500);
-    const tope = setTimeout(() => hijo.kill('SIGKILL'), 40000);
+    const tope = setTimeout(() => hijo.kill('SIGKILL'), (segundos + 20) * 1000);
     hijo.on('close', (status, signal) => { clearTimeout(tope); hijo.stdin.destroy(); resolve({ status, signal, stdout, stderr }); });
   });
   let r = await sinCerrar('ls -la');
   assert.deepStrictEqual([r.status, r.stdout, r.stderr], [0, '', ''], 'un comando que lee pasa');
   r = await sinCerrar('rm specs/story-1.1.md');
   sinCorte(r, f.registro(), 'sin el cierre de la entrada');
-  r = await sinCerrar(`rm specs/story-1.1.md # ${'a'.repeat(1024 * 1024)}`);
-  sinCorte(r, f.registro(), 'sin el cierre, con 1 MB');
+  // 🔴 Falla con: el reloj fijo de 20 s para 1 MB. Analizar 1 MB tarda lo que da la máquina: 21 s en la de 4 núcleos de
+  // la CI, con otras suites al lado (#2713), y el corte no era por esperar el cierre (T-1012). El reloj sale de lo que
+  // tarda el mismo freno con la misma entrada cerrada, ahora y acá: el doble, entre los 20 s de fábrica y el máximo de
+  // 50. Lo que se mide no cambia: un freno que espera el cierre no decide con ningún reloj, y el corte da rojo
+  const mega = `rm specs/story-1.1.md # ${'a'.repeat(1024 * 1024)}`;
+  const inicio = performance.now();
+  sinCorte(f.correr(mega, { TYCON_BASH_GATE_TIMEOUT_S: '50' }), f.registro(), 'con 1 MB y la entrada cerrada');
+  const cerrada = (performance.now() - inicio) / 1000;
+  const reloj = Math.min(50, Math.max(20, Math.ceil(2 * cerrada)));
+  r = await sinCerrar(mega, 7, reloj);
+  sinCorte(r, f.registro(), `sin el cierre, con 1 MB (cerrada tardó ${cerrada.toFixed(1)} s; reloj de ${reloj} s)`);
   // el primer tramo termina en una llave que no cierra el pedido (la de `tool_input`), y otro dentro del comando: el
   // freno espera el resto en vez de decidir con un pedido cortado
   r = await sinCerrar('rm specs/story-1.1.md', -1);

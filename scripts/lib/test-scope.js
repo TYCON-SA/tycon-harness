@@ -8,8 +8,10 @@
  * una variable, un paréntesis, otro programa que la lanza) y toma por alcance el valor de una opción.
  *
  * Cómo lee:
- *  - corta con el lector de shell compartido (shell-parse.js): agrupaciones, control de flujo, sustituciones, cuerpos de
- *    heredoc que alimentan a un shell; los comentarios y los patrones de un `case` no son comandos;
+ *  - en bash, corta con el lector común (`leerComando` de shell-parse.js): qué corre y qué es texto, en qué carpeta corre
+ *    cada comando, las sustituciones, el cuerpo de un heredoc o lo que le llega por la entrada a un shell, lo escrito a
+ *    un archivo y corrido después, y el texto de un `trap`. Si el lector se rompe, y en PowerShell, corta como antes
+ *    (agrupaciones, control de flujo, sustituciones; los comentarios y los patrones de un `case` no son comandos);
  *  - por cada comando simple saca los prefijos (`time`, `nice`, `env A=b`, `sudo`, `!`, `timeout 60`, `xargs`…) y entra
  *    a lo que lanzan los envoltorios (`bash -c`, `eval`, `<<<`, `echo … | bash`, `ssh`, `docker exec`, `su -c`, `tmux`,
  *    `pwsh -Command`, `iex`, `cmd /c`, `Start-Process`, un alias);
@@ -58,8 +60,30 @@ function palabra(raw) {
   const texto = t.length ? t.join(' ') : '';
   const dinamica = /\$|`/.test(String(raw).replace(/'[^']*'/g, ''));
   // lo que queda al sacar las partes variables: `${X}/a.py` deja `/a.py`, `"$X"` no deja nada
-  const fijo = String(raw).replace(/\$\([^)]*\)|\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|`[^`]*`|["']/g, '');
+  const fijo = sinSustituciones(String(raw)).replace(/\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|`[^`]*`|["']/g, '');
   return { raw, texto, dinamica, fijo };
+}
+
+/**
+ * El texto sin sus `$( … )`, cada una hasta su paréntesis de cierre: en `$(ls | grep -E "/(a|b)\.test\.js$")` el primer
+ * `)` es del patrón, y cortar ahí dejaba `\.test\.js$` como si fuera un archivo de pruebas escrito.
+ */
+function sinSustituciones(s) {
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] !== '$' || s[i + 1] !== '(') { out += s[i]; continue; }
+    let hondo = 0; let q = null; let j = i + 1;
+    for (; j < s.length; j++) {
+      const c = s[j];
+      if (q) { if (c === '\\' && q === '"') j++; else if (c === q) q = null; continue; }
+      if (c === '\\') { j++; continue; }
+      if (c === '"' || c === "'") { q = c; continue; }
+      if (c === '(') hondo++;
+      else if (c === ')' && --hondo === 0) break;
+    }
+    i = j;   // sin cierre, se descarta hasta el final: nada de lo que sigue es fijo
+  }
+  return out;
 }
 
 /** ¿Quedan comillas (o comillas invertidas) sin cerrar? Fuera de los comentarios y respetando `\` y `$'…'`. */
@@ -97,6 +121,14 @@ function revisar(texto, ctx, out) {
   if (!ctx.ps && comillasAbiertas(sp.sinHeredocs(texto))) {
     out.push({ tipo: 'opaco', comando: texto, motivo: 'tiene comillas sin cerrar', escape: ctx.escape });
     return out;
+  }
+  // El comando entero, en bash, se corta con el lector común (U1c b): qué corre y qué es texto, en qué carpeta corre cada
+  // comando y lo que corre adentro de otro. Si el lector se rompe, se lee como antes.
+  // (se va con T-998: un texto donde el lector toma por comentario lo que no lo es se lee como antes)
+  if (ctx.prof === 0 && !ctx.ps && !COMENTARIO_FALSO.test(texto)) {
+    let leido = null;
+    try { leido = sp.leerComando(texto, { cwd: ctx.carpeta.valor, home: require('os').homedir() }); } catch { leido = null; }
+    if (leido) return revisarConLector(texto, leido, ctx, out);
   }
   // el cuerpo de un heredoc SIN comillas ejecuta sus `$( … )` y comillas invertidas aunque vaya a `cat`
   const heredoc = /<<-?[ \t]*(['"]?)([^\s'"<>|&;]+)\1[^\n]*\n([\s\S]*?)\n[ \t]*\2[ \t]*(?=\n|$)/g;
@@ -149,6 +181,173 @@ function revisar(texto, ctx, out) {
     // un bloque entre llaves después de un programa (`Measure-Command { npm test }`, `try { … }`, `ForEach-Object { … }`)
     // y, en PowerShell, entre paréntesis (`$r = (npm test)`): lo de adentro corre
     for (const b of bloques(seg, ctx.ps)) revisar(b, hijo(ctx, declarado), out);
+  }
+  return out;
+}
+
+// lo que el lector común dice que corre un shell sin saber qué: `echo "$X" | bash`, `bash <<< "$X"`
+const DUDA_DEL_SHELL = new RegExp(`^lo que le llega a (?:${[...SHELLS].join('|')}) por la entrada no se sabe$`);
+// las dudas del lector que dicen que no pudo leer lo que corre: como antes, «no pude leerlo» (las de un programa o un
+// texto que no se sabe las decide `comando`, con las palabras escritas)
+const DUDA_QUE_TAPA = /^(?:más de \d+ niveles de comandos adentro de otros|el comando no se pudo partir|un comando simple que no se pudo leer|los heredocs del comando no se pudieron emparejar con su comando)$/;
+// los comandos del lector que se deciden acá: los escritos, los de una sustitución, el cuerpo de un heredoc o lo que le
+// llega por la entrada a un shell, lo escrito a un archivo y corrido después, y el texto de un `trap` (corre al salir)
+const VIAS_DEL_LECTOR = new Set(['directo', 'sustitucion', 'heredoc', 'entrada', 'escrito', 'trap']);
+// las vías de un texto que corre otro shell: el lector aísla su carpeta (un `cd` adentro no cambia la de afuera). Por
+// cualquier otra (lo lanza otro programa en el mismo shell, `eval`, una que no está acá) la carpeta queda desconocida
+const VIAS_AISLADAS = new Set(['bash -c', 'ssh', 'su -c', 'watch', 'tmux', 'cmd /c', 'shell', 'git alias', 'git config',
+  'git rebase --exec', 'git submodule foreach', 'git grep -O']);
+// se va con T-998: tras una barra con un blanco (`echo \ #`), adentro de `${…}` (`${l/ #*/}`) o en un calificador de zsh
+// (`*(#qN)`) el lector toma el `#` por un comentario y no ve lo que sigue; ese texto se lee como antes
+const COMENTARIO_FALSO = /\\[ \t]+#|\$\{[^}]*[ \t]#|\(#/;
+
+/**
+ * El comando entero leído por el lector común (`leerComando`). Cada comando simple que corre, con su carpeta, se decide
+ * como siempre (`comando`): sus palabras van tal como están escritas, con las asignaciones de adelante, y lo que lanza
+ * un envoltorio se sigue también como antes. La carpeta es la del lector (`carpeta`, no `carpetaSiSale`: después de
+ * `cd x;` no se sabe si el `cd` salió); en una agrupación, un bucle o una sustitución queda desconocida, como antes.
+ */
+function revisarConLector(texto, leido, ctx, out) {
+  const tramos = tramosDelTexto(texto, ctx.escape);
+  const final = tramos.length ? tramos[tramos.length - 1].despues : ctx.escape;
+  for (const d of leido.dudas) {
+    if (DUDA_DEL_SHELL.test(d)) out.push({ tipo: 'opaco', comando: texto.slice(0, 200), motivo: 'no sé qué texto le llega al shell', escape: final });
+    else if (DUDA_QUE_TAPA.test(d)) out.push({ tipo: 'opaco', comando: texto.slice(0, 200), motivo: d, escape: final });
+  }
+  // se va con T-998: `cat guion.sh | bash` no deja duda en el lector; se mira como antes, tubería por tubería
+  for (const t of tramos) if (t.alShellSinTexto) out.push({ tipo: 'opaco', comando: t.texto, motivo: 'no sé qué texto le llega al shell', escape: t.declarado });
+  const dudosos = tramosTrasUnCdQuePuedeFallar(texto);
+  // en una agrupación, un bucle o una sustitución la carpeta queda desconocida, como antes (en un bucle, la segunda
+  // vuelta hace el `cd` desde otra carpeta, y el cuerpo de una función corre donde se la llama)
+  const sinCuerpos = sp.sinHeredocs(texto, { salvoShell: true });
+  const agrupado = sinCuerpos !== sp.sinHeredocs(texto) || agrupa(sinCuerpos);
+  // `source x`, `eval …`, `builtin cd x`: la carpeta puede cambiar por un camino que no se lee
+  let sinCarpeta = agrupado;
+  const vistos = new Set();
+  let cursor = 0;
+  const usados = new Set();
+  for (const c of leido.comandos) {
+    let crudas = (c.crudas || []).map((x) => String(x));
+    if (!crudas.length) continue;
+    // lo que lanza un envoltorio (`bash -c`, `eval`, `ssh`, `xargs`, `docker exec`…) lo sigue la decisión de su
+    // envoltorio, como antes: ahí está el escape del que lo lanza (`TYCON_FULL_SUITE=1 bash -c "dotnet test"`)
+    const prog = nombre(c.programa || '');
+    if (!VIAS_DEL_LECTOR.has(c.via)) {
+      // un `cd` lanzado por otro programa en el mismo shell (`find -exec cd`, `xargs cd`) no se sigue: después, la
+      // carpeta no se sabe. El de un texto que corre otro shell (`bash -c`, `ssh`) no la cambia: el lector la aísla
+      if (['cd', 'pushd', 'popd'].includes(prog) && !VIAS_AISLADAS.has(c.via)) sinCarpeta = true;
+      continue;
+    }
+    // `export TYCON_FULL_SUITE=1` y `unset …` los lee `tramosDelTexto`
+    if (c.via === 'directo' && (prog === 'export' || prog === 'unset')) continue;
+    // se va con T-998: en `time -p dotnet test` las palabras escritas pierden el `time` y empiezan en `-p`
+    // (se sacan sólo las opciones de `time`, con el valor de las que lo llevan: lo que sigue queda como está escrito)
+    while (crudas.length && /^-/.test(crudas[0])) crudas = crudas.slice(/^(?:-f|-o|--format|--output)$/.test(crudas[0]) ? 2 : 1);
+    if (!crudas.length) continue;
+    const escrito = blancos(crudas.join(' '));
+    let carpeta = sinCarpeta ? null : c.carpeta;
+    if (carpeta && carpeta !== ctx.carpeta.valor && dudosos.some((d) => d && (d.includes(escrito) || escrito.startsWith(d)))) carpeta = null;
+    if (c.via === 'directo' && cambiaCarpetaSinDecir(crudas)) sinCarpeta = true;
+    // se va con T-998: el lector da mal la carpeta de `pushd -n x`, `pushd +1` y `pushd` solo, la de un `cd` con
+    // `CDPATH=` adelante y la de un `cd` lanzado por otro (`sudo cd x`, `env cd x`: no cambia la del shell); después de
+    // ellos no se sabe, como antes
+    if (c.via === 'directo' && (prog === 'pushd' || prog === 'popd'
+      || (prog === 'cd' && ((c.asignaciones || []).some((a) => a.nombre === 'CDPATH') || nombre(palabra(crudas[0]).texto) !== 'cd')))) sinCarpeta = true;
+    // las asignaciones de adelante; las que ya van en las palabras (`env A=1 npm test`) no se repiten
+    const asignaciones = (c.asignaciones || []).filter((a) => !crudas.some((x) => palabra(x).texto.startsWith(`${a.nombre}=`)));
+    const seg = [...asignaciones.map((a) => `${a.nombre}=${a.valor}`), ...crudas].join(' ');
+    // el escape del tramo donde está escrito el comando; lo que le llega por la entrada a un shell lanzado con el escape
+    // (`TYCON_FULL_SUITE=1 bash <<< "npm test"`, su heredoc) lo lleva también
+    // (cada tramo se usa una vez, salvo que no quede otro: `npm test; unset …; npm test` son dos)
+    // lo que le llega por la entrada a un shell está escrito en el tramo de ese shell, el último ubicado, o en el de
+    // antes si le llega por la tubería (`echo "npm test" | bash`)
+    let k = -1;
+    if (c.via === 'entrada' || c.via === 'heredoc') k = [cursor, cursor - 1].find((n) => tramos[n] && tramos[n].texto.includes(escrito)) ?? -1;
+    if (k < 0) k = tramos.findIndex((t, n) => n >= cursor && !usados.has(n) && t.texto === escrito);
+    if (k < 0) k = tramos.findIndex((t, n) => n >= cursor && !usados.has(n) && t.texto && (t.texto.includes(escrito) || escrito.startsWith(t.texto)));
+    if (k < 0) k = tramos.findIndex((t) => t.texto && (t.texto.includes(escrito) || escrito.startsWith(t.texto)));
+    if (k >= 0) usados.add(k);
+    if (k >= 0) cursor = k;
+    const tramo = k >= 0 ? tramos[k] : null;
+    // una sustitución entre comillas simples corre adentro de ese shell (`bash -c 'x=$(npm test)'`); entre dobles o
+    // suelta corre antes, sin el escape (`bash -c "echo $(npm test)"`)
+    const adentroDelShell = c.via === 'entrada' || c.via === 'heredoc' || (c.via === 'sustitucion' && tramo && tramo.sustitucionesEnSimples);
+    const esc = tramo ? tramo.declarado || (adentroDelShell && tramo.lanzaConEscape) : final;
+    const clave = `${seg}\0${carpeta}\0${esc}`;
+    if (vistos.has(clave)) continue;
+    vistos.add(clave);
+    comando(seg, sp.parseSimpleCommand(seg), { ...ctx, escape: esc, carpeta: { valor: carpeta } }, out);
+  }
+  return out;
+}
+
+const blancos = (s) => String(s).replace(/\s+/g, ' ').trim();
+// los separadores después de los cuales lo que sigue corre aunque lo de antes haya fallado
+const CORTA_LA_CADENA = new Set([';', '\n', '||', '&']);
+
+/**
+ * Se va con T-998: en `cd x && A; B` el lector da a `B` la carpeta del `cd`, y si el `cd` falla `B` corre en la de antes
+ * (lo mismo tras `||` o `&`). Devuelve el texto de cada tramo que viene después de una cadena con un `cd` cortada así: en
+ * esos, la carpeta del lector no vale.
+ */
+function tramosTrasUnCdQuePuedeFallar(texto) {
+  const despues = [];
+  let conCd = false; let roto = false;
+  for (const s of sp.lex(sp.sinHeredocs(texto, { salvoShell: true }))) {
+    if (roto) despues.push(blancos(s.texto));
+    const w = sp.parseSimpleCommand(s.texto.trim()).words.map((x) => palabra(x).texto);
+    if (w.some((x, i) => ['cd', 'pushd', 'popd'].includes(x) && w.slice(0, i).every((y) => /^(?:builtin|command)$/.test(y)))) conCd = true;
+    if (!CORTA_LA_CADENA.has(s.sep)) continue;
+    if (conCd) roto = true;
+    conCd = false;
+  }
+  return despues;
+}
+
+/**
+ * Los tramos del texto como los cortaba el freno antes, con el escape de cada uno, como antes: `export
+ * TYCON_FULL_SUITE=1`, la asignación sola o `$env:` valen para los tramos que siguen (no si van en una subshell), `unset`
+ * u otro valor lo apagan. Cada tramo: `{ texto, declarado, despues, lanzaConEscape, alShellSinTexto, sustitucionesEnSimples }`: `lanzaConEscape`
+ * si es un shell con el escape de prefijo; `alShellSinTexto` si su salida va por `|` a un shell sin texto y no es un
+ * `echo`/`printf` fijo (no se sabe qué le llega).
+ */
+/** ¿Todas las sustituciones del texto (`$(`, comillas invertidas) van entre comillas simples? */
+function soloEnSimples(t) {
+  let simple = false; let doble = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (simple) { if (c === "'") simple = false; continue; }
+    if (c === '\\') { i++; continue; }
+    if (c === '"') { doble = !doble; continue; }
+    if (c === "'" && !doble) { simple = true; continue; }
+    if ((c === '$' && t[i + 1] === '(') || c === '`') return false;
+  }
+  return true;
+}
+
+function tramosDelTexto(texto, inicial) {
+  const enSubshell = /\(\s*(?:export\s+)?TYCON_FULL_SUITE=/.test(texto);
+  const segs = sp.lex(sp.sinHeredocs(texto, { salvoShell: true }));
+  const out = [];
+  let declarado = inicial;
+  for (let k = 0; k < segs.length; k++) {
+    const seg = segs[k].texto.trim();
+    const t = { texto: blancos(seg), declarado, despues: declarado, lanzaConEscape: false, alShellSinTexto: false, sustitucionesEnSimples: soloEnSimples(seg) };
+    out.push(t);
+    if (!seg) continue;
+    const p = sp.parseSimpleCommand(seg);
+    if (/^\$env:TYCON_FULL_SUITE\s*=\s*["']?1["']?$/i.test(seg)) declarado = true;
+    else if ((!p.words.length || p.words[0] === 'export') && escape(p.assignments)) declarado = declarado || !enSubshell;
+    else if ((p.words[0] === 'unset' && p.words.includes('TYCON_FULL_SUITE'))
+      || ((!p.words.length || p.words[0] === 'export') && p.assignments.some((a) => a.name === 'TYCON_FULL_SUITE'))) declarado = false;
+    t.despues = declarado;
+    const w = p.words.map(palabra);
+    t.lanzaConEscape = escape(p.assignments) && w.length > 0 && SHELLS.has(nombre(w[0].texto));
+    const sig = segs[k + 1] && segs[k + 1].texto.trim();
+    if (segs[k].sep === '|' && sig && esShellSinTexto(sig)) {
+      const prog0 = w.length ? nombre(w[0].texto) : '';
+      t.alShellSinTexto = !((prog0 === 'echo' || prog0 === 'printf') && !w.slice(1).some((x) => x.dinamica));
+    }
   }
   return out;
 }
