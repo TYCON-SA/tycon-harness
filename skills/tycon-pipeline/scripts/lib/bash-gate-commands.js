@@ -969,12 +969,13 @@ function comandosAnidados(comando, hondo = 0, valores = null, vistos = new Map()
     }
     // el cuerpo como lo lee el shell (`$'…'`, las comillas pegadas), con lo que vale afuera: `$PWD` y las variables del
     // comando. Lo de arriba sigue: las palabras de este lector no cortan lo que aquél sí lee
-    // (un NUL en un `$'…'` lo cortan distinto bash y zsh: las dos lecturas)
-    for (const cuerpo of new Set([cuerpoDelShell(tramo), cuerpoDelShell(tramo, 'zsh')])) {
+    // (un NUL en un `$'…'` lo cortan distinto bash y zsh: las dos lecturas, y la que no corta, porque bash 3.2 no
+    // conoce `\u` y lo deja tal cual: en `bash -c $'true \u0000; rm h.md'` borra)
+    for (const cuerpo of new Set([cuerpoDelShell(tramo), cuerpoDelShell(tramo, 'zsh'), cuerpoDelShell(tramo, 'texto')])) {
       if (cuerpo !== null) for (const b of cuerpoConValores(cuerpo, asignados)) sumarConCd(b);
     }
     // lo que corre PowerShell con `-Command` (`pwsh -Command '((cp a h.md))'`)
-    for (const dePowerShell of new Set([cuerpoDePowerShell(tramo), cuerpoDePowerShell(tramo, 'zsh')])) {
+    for (const dePowerShell of new Set([cuerpoDePowerShell(tramo), cuerpoDePowerShell(tramo, 'zsh'), cuerpoDePowerShell(tramo, 'texto')])) {
       if (dePowerShell !== null) for (const b of cuerpoConValores(dePowerShell, asignados)) sumarConCd(b);
     }
     // `busybox` y `toybox` corren el programa que les sigue (`busybox rm h.md`, `sudo busybox sh -c '…'`): se mira el

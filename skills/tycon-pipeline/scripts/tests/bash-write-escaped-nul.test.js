@@ -74,18 +74,20 @@ test('T2 AnsiC_NulConTextoDetras_LasDosLecturas', () => {
 
 // T3 · el NUL de un valor de variable, del cuerpo de un `sh -c` y de un here-string a `xargs`
 // 🔴 Falla con: el decodificador de las asignaciones, del cuerpo del shell y de la entrada del xargs dejando el NUL, o
-//    cortando la lectura de zsh con los escapes de bash (`\c@` no corta en zsh, y su valor con NUL va entero a un `<<<`).
+//    cortando la lectura de zsh con los escapes de bash (`\c@` no corta en zsh, y su valor con NUL va entero a un `<<<`
+//    y cortado a lo que exporta). bash 3.2 no conoce `\u`: `\u0000` no corta el cuerpo de un `bash -c`.
 test('T3 AnsiC_NulEnVariableCuerpoYEntrada_Frena', () => {
   const c = corral();
   for (const cmd of [`F=$'${H}\\0zz'; sh -c 'rm $F'`, `F=$'${H}\\0zz'; sh -c 'echo x > "$F"'`, `bash -c $'rm ${H}\\0 README.md'`,
     `bash -c $'echo x > ${H}\\0zz'`, `sh -c $'rm specs/story-1.\\0zz'1.md`, `sh -c $'rm ${H}\\0'zz`,
     `xargs rm <<< $'${H}\\0zz'`, `xargs -0 rm <<< $'README.md\\0${H}'`, `bash -c $'true \\c@; rm ${H}'`,
-    `F=$'a\\0${H}\\0'; xargs -0 rm <<< "$F"`, `pwsh -c $'rm ${H}\\0'`]) frena(c, cmd);
+    `F=$'a\\0${H}\\0'; xargs -0 rm <<< "$F"`, `pwsh -c $'rm ${H}\\0'`, `F=$'${H}\\C-@zz' sh -c 'rm "$F"'`,
+    `export F=$'${H}\\C-@zz'; sh -c 'rm "$F"'`, `bash -c $'true \\u0000; rm ${H}'`]) frena(c, cmd);
 });
 
 // T4 · lo que no es la historia sigue pasando, aunque lleve un NUL
 test('T4 AnsiC_NulSinHistoria_Pasa', () => {
   const c = corral();
   for (const cmd of [`echo x > $'README.md\\0zz'`, `rm $'README.md\\0'`, `cat $'${H}\\0zz'`, `printf 'a\\0b' > README.md`,
-    `xargs -0 cat <<< $'README.md\\0${H}'`]) pasa(c, cmd);
+    `xargs -0 cat <<< $'README.md\\0${H}'`, `bash -c $'cat ${H}\\u0000'`]) pasa(c, cmd);
 });

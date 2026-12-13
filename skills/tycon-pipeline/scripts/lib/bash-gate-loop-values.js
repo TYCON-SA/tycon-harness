@@ -247,9 +247,9 @@ function asignacionesDe(cmd) {
     for (const a of String(tramo).matchAll(/(?:^|[\s(])(?:(?:export|local|declare|readonly|typeset)\s+(?:-\w+\s+)*)?([A-Za-z_]\w*)=((?:'[^']*'|"(?:\\.|[^"\\])*"|\$'(?:\\.|[^'\\])*'|\\.|[^\s'"\\;&|()])*)/g)) {
       // `$'…'` con sus escapes (palabraDelShell no lee el citado ANSI-C y dejaría el `$` delante)
       const v = /^\$'((?:\\.|[^'\\])*)'$/.exec(a[2]);
-      // (un NUL: bash corta el valor ahí; zsh lo guarda entero, con sus escapes, y una palabra lo corta donde se usa
-      // pero un `<<<` lo deja: `xargs -0` parte en él. Las dos, la de bash al final, que es la que rige)
-      const valores = v ? [...new Set([ansiCZsh(v[1]), cortarEnNul(ansiC(v[1]))])] : [palabraDelShell(a[2])];
+      // (un NUL: bash corta el valor ahí; zsh lo guarda entero, con sus escapes: un `<<<` lo deja así y `xargs -0` parte
+      // en él, y una palabra o lo que exporta lo corta en el NUL. Todas, la de bash al final, que es la que rige)
+      const valores = v ? [...new Set([ansiCZsh(v[1]), cortarEnNul(ansiCZsh(v[1])), cortarEnNul(ansiC(v[1]))])] : [palabraDelShell(a[2])];
       m.set(a[1], [...(m.get(a[1]) || []), ...valores]);
     }
   }
