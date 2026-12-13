@@ -136,3 +136,22 @@ test('T8 OnlyThePerson @T-535 — un mensaje de otra sesión, un aviso de tarea 
   ]) assert.strictEqual(run(h, tp, p).stdout, '', JSON.stringify(p));
   assert.match(run(h, tp, 'ya vi el aviso, pero ¿por qué me frenó?').stdout, /FRENO/, 'la pregunta propia, sin comillas, sí');
 });
+
+// 🔴 Falla con: el lector exige que el resultado EMPIECE con «PreToolUse:…». Las versiones nuevas de Claude Code lo
+//    envuelven en `<tool_use_error>…</tool_use_error>`, y con eso why-blocked no ve ningún freno.
+test('T9 Claude_WrappedToolUseError @T-1043 — el freno envuelto en <tool_use_error>, con y sin número de gancho, se lee sin la etiqueta', () => {
+  const envuelto = (id, gancho, msg) => result(id, `<tool_use_error>PreToolUse:Bash hook error: [${gancho}]: ${msg}\n</tool_use_error>`, true);
+  for (const gancho of ['command hook', 'command hook 1']) {
+    const h = home();
+    const tp = thread(h, [bash('w1', 'node --test x.test.js'), envuelto('w1', gancho, '🛑 FRENO DE PRODUCCIÓN — es a propósito.\n\nMotivo: ese comando borra ENVUELTO.')]);
+    const r = run(h, tp, WHY);
+    assert.strictEqual(r.status, 0, gancho);
+    assert.match(r.stdout, /borra ENVUELTO/, `${gancho}: no vio el freno envuelto`);
+    assert.match(r.stdout, /node --test x\.test\.js/, `${gancho}: el comando que frenó`);
+    assert.doesNotMatch(r.stdout, /tool_use_error|command hook/, `${gancho}: la etiqueta y el nombre del gancho no le sirven a la persona`);
+  }
+  // un resultado sin error que sólo cita la forma envuelta sigue sin contar
+  const h = home();
+  const tp = thread(h, [bash('g', 'grep -r hook logs'), result('g', '<tool_use_error>PreToolUse:Bash hook error: [x]: ⛔ CITADO</tool_use_error>', false)]);
+  assert.match(run(h, tp, WHY).stdout, /no hay ningún freno/i);
+});
