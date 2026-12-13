@@ -284,6 +284,9 @@ function remove(ctx, state, H) {
     st.tools = T.TOOLS.filter((t) => left.includes(t) || still.includes(t));
     clearUnpluggedNotice(st, R);
     S.write(ctx.home, st);
+    // Claude Code desenchufado entero: la marca de la pausa de engram ya no nombra nada del arnés (si quedara, un 3600 que
+    // la persona ponga después se tomaría como del arnés en el próximo uninstall)
+    if (removing.includes('claude') && !still.includes('claude')) { try { fs.rmSync(path.join(S.paths(ctx.home).dir, U.NUDGE_MARK), { force: true }); } catch (_) { /* queda; sólo cuenta si la clave sigue en 3600 */ } }
     H.finishSnapshot(ctx, snap, log, errors.length ? { outcome: 'failed' } : {});
     log(`desenchufado: ${removing.join(', ')} · quedan: ${st.tools.join(', ')} · errores: ${errors.length}`);
     if (errors.length) return { code: 1, lines: [...lines, ...errors.map((e) => `  ✗ ${e}`), `${head}: quedó a medias — harness.js uninstall --tool ${still.join(' --tool ')} --yes lo reintenta`] };

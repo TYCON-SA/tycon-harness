@@ -143,3 +143,23 @@ test('EngramNudge_DesenchufarClaude_LaPausaSeVaConClaude', (t) => {
   assert.ok(p.pieces.some((x) => x.kind === 'setting' && x.id === 'env.ENGRAM_NUDGE_COOLDOWN_SECS' && x.where === path.resolve(file)), JSON.stringify(p.pieces));
   assert.ok(!TC.removal(ctxOf(home), state, 'codex', {}).pieces.some((x) => x.id === 'env.ENGRAM_NUDGE_COOLDOWN_SECS'));
 });
+
+test('EngramNudge_DesenchufarClaude_QuitaLaClaveYLaMarca', (t) => {
+  const home = tempHome(t);
+  // una versión bajada vive en la casa propia: la carpeta del estado es ~/.tycon/state
+  fs.mkdirSync(path.join(home, '.tycon', 'state'), { recursive: true });
+  const file = writeSettings(home, { env: {} });
+  runEnsure(home);
+  const mark = path.join(stateDirOf(home), U().NUDGE_MARK);
+  assert.ok(fs.existsSync(mark), 'el arnés dejó la marca');
+  const tree = path.join(home, 'arbol');
+  fs.mkdirSync(tree, { recursive: true });
+  const state = { schema: 1, tree, managed: [], sources: [{ name: 'harness', kind: 'release', dir: tree }], tools: ['claude', 'codex'], version: { number: '1' } };
+  fs.writeFileSync(path.join(stateDirOf(home), 'harness-state.json'), JSON.stringify(state));
+  const H = { takeSnapshot: () => null, finishSnapshot: () => {}, busy: () => ({ code: 3, lines: ['ocupado'] }), linkPath: (h) => path.join(h, '.claude', 'tycon-harness') };
+  const TC = require(path.join(SETUP, 'harness', 'tool-change.js'));
+  const res = TC.remove(Object.assign(ctxOf(home), { opts: { tool: 'claude', yes: true } }), state, H);
+  assert.strictEqual(res.code, 0, res.lines.join('\n'));
+  assert.deepStrictEqual(readSettings(file).env || {}, {});
+  assert.ok(!fs.existsSync(mark), 'la marca ya no nombra nada del arnés');
+});
