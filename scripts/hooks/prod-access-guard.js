@@ -2274,11 +2274,14 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
             const texto = fs.readFileSync(abs, 'utf8');
             // fuera de la carpeta temporal, lo leído es lo que el archivo tenía ANTES del comando. La carpeta temporal se
             // mira acá más ancha que arriba (sin distinguir mayúsculas, que el disco de la Mac no distingue, y con
-            // /var/tmp): un guion temporal que el comando escribe sigue juzgado entero
-            const temporalAmplio = esTemporal
-              || /^(?:\/private)?\/(?:tmp|var\/tmp|var\/folders)\//i.test(abs)
-              || (process.env.TMPDIR && abs.toLowerCase().startsWith(require('path').resolve(process.env.TMPDIR).toLowerCase()))
-              || /\/scratchpad\//i.test(abs);
+            // /var/tmp): un guion temporal que el comando escribe sigue juzgado entero. Se mira también adónde lleva un
+            // enlace: uno del repo que apunta a la carpeta temporal lee un archivo temporal
+            let real = abs;
+            try { real = fs.realpathSync(abs); } catch { /* sin resolver: la ruta tal cual */ }
+            const temporalAmplio = esTemporal || [abs, real].some((r) =>
+              /^(?:\/private)?\/(?:tmp|var\/tmp|var\/folders)\//i.test(r)
+              || (process.env.TMPDIR && r.toLowerCase().startsWith(require('path').resolve(process.env.TMPDIR).toLowerCase()))
+              || /\/scratchpad\//i.test(r));
             agregar(texto, false, false, false, !porShell, !temporalAmplio);
             const e = out.find((y) => y.texto === texto);
             if (e && porShell) e.guion = true;

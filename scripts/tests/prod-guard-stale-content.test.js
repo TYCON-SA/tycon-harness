@@ -103,6 +103,12 @@ caso('T4 StaleContent_ExecutedDeleteStillBlocks — el contenido viejo que le pa
   const r = corre(`echo '// otra' >> ${f} && node ${f}`);
   assert.strictEqual(r.rc, 2, 'el borrado que el programa corre pasó');
   assert.match(r.motivo, /Azure/);
+  // lo agregado al archivo que ya tenía contenido inofensivo, con un heredoc, también: como código y como dato
+  const inocente = escribir('inocente.js', "console.log('hola');\n");
+  assert.strictEqual(corre(`cat >> ${inocente} <<'EOF'\n${CON_EJECUCION}EOF\nnode ${inocente}`).rc, 2, 'el borrado agregado con un heredoc pasó');
+  const py = escribir('inocente.py', "print('hola')\n");
+  assert.strictEqual(corre(`cat >> ${py} <<'EOF'\nimport os\nos.system(${JSON.stringify(BORRADO)})\nEOF\npython3 ${py}`).rc, 2, 'el borrado agregado a un .py pasó');
+  assert.strictEqual(corre(`cat >> ${inocente} <<'EOF'\n${CON_DATO}EOF\nnode --test ${inocente}`).rc, 2, 'el borrado agregado como dato pasó');
 });
 
 caso('T5 WrittenByThisCommand_StillBlocks — lo que el mismo comando escribe y corre se juzga entero', () => {
@@ -136,6 +142,14 @@ caso('T6 TempFolder_Unchanged — un guion de la carpeta temporal se sigue leyen
       assert.strictEqual(corre(`echo '// otra' >> ${mayus} && node ${mayus}`).rc, 2, 'la carpeta temporal en mayúsculas pasó');
     }
   } finally { fs.rmSync(v, { recursive: true, force: true }); }
+  // un enlace del repo que lleva a la carpeta temporal se lee como lo que es: un guion temporal
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), 'stale-content-enlace-'));
+  try {
+    const destino = path.join(t, 'e.js');
+    fs.writeFileSync(destino, CON_DATO);
+    fs.symlinkSync(destino, path.join(AREA, 'enlace.js'));
+    assert.strictEqual(corre("echo '// otra' >> enlace.js && node enlace.js").rc, 2, 'el enlace a un guion temporal pasó');
+  } finally { fs.rmSync(t, { recursive: true, force: true }); }
 });
 
 // 🔴 Falla con: la marca de «lo que el archivo ya tenía» queda puesta cuando el mismo texto llega después por otra vía
