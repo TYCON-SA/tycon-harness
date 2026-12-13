@@ -126,6 +126,13 @@ test('NombreProtegidoDeletreadoConComodines_Frena @fix-T-1069', (t) => {
     [`rm ${e}/[!P]roduction-index.json`],
     [`X=p; rm ${e}/[$X]roduction-index.json`],
     [`rm ${e}/["p"]roduction-index.json`],
+    // un `]` entre comillas o dentro de `${…}` no cierra la clase
+    [`rm ${e}/["]"p]roduction-index.json`],
+    [`a=(p); rm ${e}/[\${a[0]}]roduction-index.json`],
+    // una clase larga se lee entera, sin tope
+    [`rm ${e}/p[r${'A'.repeat(600)}]oduction-index.json`],
+    [`X=p[r${'A'.repeat(600)}]oduction-index.json; rm ${e}/$X`],
+    [`rm -rf .tyco[n${'A'.repeat(600)}]`, m.casa],
     // fuera de la carpeta del estado cuenta el nombre, como el literal
     [`rm [p]roduction-index.json`],
     [`rm ${m.repo}/produc[ct]ion-memory.json`],
@@ -162,7 +169,7 @@ test('ComodinCualquiera_SigueSinFrenar @fix-T-1069', (t) => {
 // freno se pasaba de su reloj (T-1069)
 test('ClaseSinCerrarRepetida_DecideATiempo @fix-T-1069', (t) => {
   const m = mundo(t);
-  for (const w of ['[:'.repeat(8000), `${'[:'.repeat(8000)}]`, `${'[:'.repeat(8000)}\\]`, `${'[a'.repeat(8000)}\\]`]) {
+  for (const w of ['[:'.repeat(8000), `${'[:'.repeat(8000)}]`, `${'[:'.repeat(8000)}\\]`, `${'[a'.repeat(8000)}\\]`, '[[:a]'.repeat(6000)]) {
     const t0 = Date.now();
     const r = decide(m, `rm -f ${w} ~/${T}/state/${IDX}.json`);
     const ms = Date.now() - t0;

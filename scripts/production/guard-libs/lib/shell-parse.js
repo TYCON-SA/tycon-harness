@@ -1308,7 +1308,6 @@ function parsear(raw, ctx, asignacion, subst) {
       if (c === '?') { dst.push(lit('?')); continue; }
       if (c === '[') {
         const cierre = globClassEnd(s, i);
-        if (cierre === -2) throw new Indecidible('una clase de comodín demasiado larga');
         if (cierre > 0 && cierre < fin) {
           const clase = s.slice(i, cierre + 1);
           // una clase con un escape, una clase de POSIX, una variable o comillas (`[\!p]`, `[[:alpha:]]`, `[$X]`) se lee
@@ -1472,34 +1471,45 @@ function expandWord(raw, ctx, opts) {
 
 /**
  * Dónde cierra la clase que abre el `[` de `p[i]`, como la lee el shell: un `!` o un `^` al principio niega, un `]`
- * justo después es una letra de la clase, un escape no la cierra y `[:alpha:]` (también `[=a=]` y `[.a.]`) va entero.
- * -1 si no cierra: entonces el `[` es una letra. -2 si no cierra dentro de TOPE_CLASE letras habiendo un `]` más
- * adelante: buscar el cierre letra por letra en cada `[` de una palabra larga tarda el cuadrado del largo, y el freno
- * se pasa de su reloj. Quien la llama lo toma como ilegible (el lado seguro).
+ * justo después es una letra de la clase, un escape no la cierra, `[:alpha:]` (también `[=a=]` y `[.a.]`) va entero, y
+ * un `]` entre comillas o dentro de `${…}` o `$(…)` tampoco la cierra. -1 si no cierra: entonces el `[` es una letra.
+ * El cierre desde cada posición se calcula una sola vez por texto, de atrás hacia adelante: buscarlo letra por letra en
+ * cada `[` de una palabra larga tarda el cuadrado o el cubo del largo, y el freno se pasa de su reloj (con el reloj
+ * vencido el registro deja pasar el comando).
  */
-const TOPE_CLASE = 512;
+let cierresGuardados = { texto: null, cierre: null };
+function cierresDeClase(p) {
+  if (cierresGuardados.texto === p) return cierresGuardados.cierre;
+  const n = p.length;
+  // dónde aparece por primera vez, desde cada posición, el final de cada par
+  const prox = {};
+  for (const d of [':]', '=]', '.]', '"', "'", '}', ')']) {
+    const a = new Int32Array(n + 1).fill(-1);
+    for (let k = n - 1; k >= 0; k--) a[k] = p.startsWith(d, k) ? k : a[k + 1];
+    prox[d] = a;
+  }
+  const cierre = new Int32Array(n + 1).fill(-1);
+  const desde = (j) => (j >= 0 && j < n ? cierre[j] : -1);
+  for (let k = n - 1; k >= 0; k--) {
+    const c = p[k];
+    if (c === '\\') { cierre[k] = desde(k + 2); continue; }
+    if (c === ']') { cierre[k] = k; continue; }
+    let par = null; let ini = k + 1;
+    if (c === '[' && /[:=.]/.test(p[k + 1] || '')) { par = p[k + 1] + ']'; ini = k + 2; }
+    else if (c === '"' || c === "'") par = c;
+    else if (c === '$' && (p[k + 1] === '{' || p[k + 1] === '(')) { par = p[k + 1] === '{' ? '}' : ')'; ini = k + 2; }
+    const f = par && ini < n ? prox[par][ini] : -1;
+    cierre[k] = f >= 0 ? desde(f + par.length) : desde(k + 1);
+  }
+  cierresGuardados = { texto: p, cierre };
+  return cierre;
+}
 function globClassEnd(p, i) {
-  const primero = p.indexOf(']', i + 1);
-  if (primero < 0) return -1;
-  if (primero - i > TOPE_CLASE) return -2;
   let k = i + 1;
   if (p[k] === '!' || p[k] === '^') k++;
   if (p[k] === ']') k++;
-  // un `[:` sin su `:]` se busca una sola vez: con `[:` repetido, buscarlo de nuevo en cada uno tarda el cuadrado del largo
-  const sinCierre = new Set();
-  while (k < p.length) {
-    if (k - i > TOPE_CLASE) return -2;
-    const c = p[k];
-    if (c === '\\') { k += 2; continue; }
-    if (c === '[' && /[:=.]/.test(p[k + 1] || '') && !sinCierre.has(p[k + 1])) {
-      const fin = p.indexOf(p[k + 1] + ']', k + 2);
-      if (fin >= 0) { if (fin - i > TOPE_CLASE) return -2; k = fin + 2; continue; }
-      sinCierre.add(p[k + 1]);
-    }
-    if (c === ']') return k;
-    k++;
-  }
-  return -1;
+  if (k >= p.length) return -1;
+  return cierresDeClase(p)[k];
 }
 /** ¿El patrón no tiene comodines sin escapar? */
 function patternIsLiteral(p) {
@@ -1518,7 +1528,6 @@ function patternToRegExp(p, opciones) {
     if (c === '?') { re += '[^/]'; continue; }
     if (c === '[') {
       const k = globClassEnd(p, i);
-      if (k === -2) throw new Error('una clase de comodín demasiado larga');
       if (k > 0) {
         let clase = p.slice(i + 1, k);
         const niega = /^[!^]/.test(clase);
