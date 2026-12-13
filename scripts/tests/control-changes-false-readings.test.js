@@ -263,6 +263,8 @@ test('Constancias_TarALaSalida_LeeLasLetras', () => {
     // bsdtar deja de leer opciones en el primer nombre; una palabra que cambia el shell puede ser cualquier opción
     ['-xf', 'a.tar', '.github', '-O'], ['-xf', 'a.tar', '$(echo --exclude)', '-O'], ['-xf', 'a.tar', '$X', '-O'],
     ['-xf', 'a.tar', '`echo --`', '.github', '-O'],
+    // el valor de la `f` que el shell puede borrar: el `-O` de después pasa a ser el archivo
+    ['-xf', '$E', '-O'], ['-xf', '$(true)', '-O'], ['xf', '$E', '-O'], ['-x', '--file', '$E', '-O'], ['-xf', '', '-O'], ['-xOf'],
   ];
   for (const args of noSalen) {
     assert.strictEqual(aLaSalida('tar', args), false, args.join(' '));

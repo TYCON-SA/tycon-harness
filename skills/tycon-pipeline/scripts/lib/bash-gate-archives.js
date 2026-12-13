@@ -38,6 +38,8 @@ function dejaConstancia({ lista, destinos, esRuta, registros, dentroDeUnRepo, de
 // corre un programa; una abreviada) la extracción se mira como siempre, listando lo que trae
 const LETRAS_SIN_VALOR = new Set(['x', 'O', 'v', 'z', 'j', 'J', 'p']);
 const LARGAS_SIN_VALOR = new Set(['--to-stdout', '--extract', '--get', '--verbose']);
+// lo que el shell cambia antes de que tar lo vea (una variable, `$(…)`, un comodín, comillas) puede ser cualquier opción
+const ILEGIBLE = /[$`*?[\]{}~\\'"]/;
 
 /**
  * ¿`tar -xO` (`--to-stdout`)? Manda lo que extrae a la salida estándar y no escribe ningún archivo: lo que escribe es la
@@ -48,17 +50,18 @@ const LARGAS_SIN_VALOR = new Set(['--to-stdout', '--extract', '--get', '--verbos
  */
 function aLaSalida(c, args) {
   if (c !== 'tar' && c !== 'bsdtar') return false;
+  // el valor de la `f` se lee igual: si el shell lo borra (una variable vacía), la palabra que sigue pasa a ser el archivo
+  const valorLegible = (v) => !!v && !ILEGIBLE.test(v) && (v === '-' || !v.startsWith('-'));
   let salida = false;
   let hayNombre = false;
   for (let k = 0; k < args.length; k++) {
     const w = args[k];
-    // lo que el shell cambia antes de que tar lo vea (una variable, `$(…)`, un comodín) puede ser cualquier opción
-    if (/[$`*?[\]{}~\\'"]/.test(w)) return false;
+    if (!w || ILEGIBLE.test(w)) return false;
     if (w === '--') break;
     // para bsdtar, una palabra con guion después del primer nombre es otro nombre: con un `-O` ahí, tar escribe a disco
     if (hayNombre && w.startsWith('-')) return false;
     if (w.startsWith('--')) {
-      if (w === '--file') { k++; continue; }
+      if (w === '--file') { if (!valorLegible(args[k + 1])) return false; k++; continue; }
       if (/^--file=./.test(w)) continue;
       if (!LARGAS_SIN_VALOR.has(w)) return false;
       if (w === '--to-stdout') salida = true;
@@ -72,7 +75,7 @@ function aLaSalida(c, args) {
     const letras = iF < 0 ? grupo : conGuion ? grupo.slice(0, iF) : grupo.replace('f', '');
     if (![...letras].every((l) => LETRAS_SIN_VALOR.has(l))) return false;
     if (letras.includes('O')) salida = true;
-    if (iF >= 0 && (!conGuion || iF === grupo.length - 1)) k++;
+    if (iF >= 0 && (!conGuion || iF === grupo.length - 1)) { if (!valorLegible(args[k + 1])) return false; k++; }
   }
   return salida;
 }
