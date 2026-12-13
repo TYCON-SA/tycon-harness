@@ -143,7 +143,7 @@ function plazoMs({ casa, arnes, env } = {}) {
  * preguntan el desvío (`delegable`) y owner-next (signature-list.js `viaQueAnda`) antes de ofrecerle la firma a la
  * coordinadora; el camino corto no tiene desvío (no está en `RUTAS`): ése lo pregunta sólo owner-next.
  */
-function deUnaPersona({ firma, casa, destino, palabras = null, cwd = null } = {}) {
+function deUnaPersona({ firma, casa, destino, palabras = null, cwd = null, soloRiesgoBajo = undefined } = {}) {
   if (firma === 'adhoc-lane') {
     if (!palabras) return 'no pude leer el camino corto que se pide, y sin saber si es de riesgo alto lo abre una persona';
     const sinCarpeta = 'no sé desde qué carpeta se mide el camino corto, y sin ella no sé si es de riesgo alto: lo abre una persona';
@@ -166,7 +166,10 @@ function deUnaPersona({ firma, casa, destino, palabras = null, cwd = null } = {}
       comoLaCoordinadora.push('--for-session', destino);
       // `sesion: null`: quien corre el comando delegado no es el destino, así que la carpeta sale de su transcripción
       if (!ow().carpetaDelPedido({ palabras: comoLaCoordinadora, cwd: null, casa, sesion: null })) return sinCarpeta;
-      return ow().adhocDeUnaPersona({ palabras: comoLaCoordinadora, cwd: null, casa, sesion: null });
+      // la que la coordinadora firma sólo de fábrica se le ofrece sólo con riesgo bajo, como lo mide el freno (T-1026): lo
+      // dice la delegación que ya se consultó; sin ella, el perfil
+      const deFabrica = soloRiesgoBajo !== undefined ? !!soloRiesgoBajo : require('./delegated-signing.js').delegadaDeFabrica('adhoc-lane', { home: casa });
+      return ow().adhocDeUnaPersona({ palabras: comoLaCoordinadora, cwd: null, casa, sesion: null, soloRiesgoBajo: deFabrica });
     } catch (e) {
       return `no pude medir el camino corto que se pide (${e.message}), y sin saber si es de riesgo alto lo abre una persona`;
     }

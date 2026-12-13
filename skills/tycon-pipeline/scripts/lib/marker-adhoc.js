@@ -824,6 +824,9 @@ function cmdAdhoc(sub, payloadJson) {
     }
     // una ruta de riesgo alto en la lista: la firma de una persona lo dice, y sin una persona no se abre
     const riesgoDeLaLista = LISTA.riesgoDeLaLista(allowedFiles);
+    // la clasificación del carril (bajo, común o alto), que decide la máquina con la lista y queda escrita en el carril
+    // para auditarla (T-1026). Usa la misma medida del riesgo alto de arriba
+    const clasificacion = LISTA.clasificarCarril({ lista: allowedFiles, datos: payload.datos || (actual && actual.datos) || null, cwd: carpetaDeLaLista, riesgo: () => riesgoDeLaLista });
     // adelante en el resumen: se corta a los 200 caracteres, y el riesgo alto es lo primero que tiene que leer quien firma
     const conRiesgo = riesgoDeLaLista ? `${LISTA.textoDelRiesgo(riesgoDeLaLista)} · ` : '';
     const renglon = require('./adhoc-screen.js').enUnRenglon;
@@ -841,6 +844,10 @@ function cmdAdhoc(sub, payloadJson) {
       if (riesgoDeLaLista) {
         const quien = enElArnes() ? 'no lo abre la coordinadora por delegación: lo abre una persona' : 'lo abrís vos, en tu ventana';
         return { codigo: 1, motivo: `la lista nombra una ruta de ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: un camino corto de riesgo alto ${quien}` };
+      }
+      // de fábrica (el perfil no nombra adhoc-lane), la coordinadora abre sólo el de riesgo bajo; «hecho y avisado» sigue igual
+      if (viaPedida === 'delegacion' && clasificacion.nivel !== 'bajo' && require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'delegated-signing.js')).delegadaDeFabrica('adhoc-lane')) {
+        return { codigo: 1, motivo: `la coordinadora abre por su cuenta sólo un camino corto de riesgo bajo (pruebas, documentación o guiones del arnés, sin cambio de datos), y éste no lo es: ${clasificacion.motivo}. Lo abre una persona` };
       }
       const sinPersona = LISTA.sinUnaPersona({ reason }) ? LISTA.sinUnaPersona({ reason, harness: enElArnes() }) : null;
       if (sinPersona) return { codigo: 1, motivo: sinPersona };
@@ -921,7 +928,8 @@ function cmdAdhoc(sub, payloadJson) {
     // entregado. Si falta una de las dos, la firma de siempre
     let r = null;
     const ampliacion = LISTA.ampliacionSinFirma({ actual, nueva: allowedFiles, reason, maxFiles: payload.maxFiles, datos: payload.datos, maqueta,
-      sobreCupo: firmaDelPedido === firmas.SOBRE_CUPO, otraSesion: deOtraSesion, firmaVigente: !!(actual && io.adhocFirmado(STATE_DIR, destino, actual)) });
+      sobreCupo: firmaDelPedido === firmas.SOBRE_CUPO, otraSesion: deOtraSesion, firmaVigente: !!(actual && io.adhocFirmado(STATE_DIR, destino, actual)),
+      clasificar: () => clasificacion });
     if (ampliacion.ok) {
       const agregadosRel = ampliacion.agregados.map((f) => LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos));
       const notify = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'notify.js'));
@@ -1005,6 +1013,8 @@ function cmdAdhoc(sub, payloadJson) {
       // base del carril la leen (T-756). Quién lo pidió queda en adhoc.log
       cwd: carpetaDeLaLista,
       via, by,
+      // la clasificación del riesgo, para auditar quién podía firmarlo (T-1026)
+      riesgo: { nivel: clasificacion.nivel, motivo: clasificacion.motivo, ...(clasificacion.regla ? { regla: clasificacion.regla } : {}) },
       ...sobreCupo,
       // la hora de la firma: el portón acepta la declaración sólo con el renglón `-signed` de su firma, de esta hora.
       // Ampliada sin firma, la de la lista firmada, con lo que sumó
@@ -1052,7 +1062,7 @@ function cmdAdhoc(sub, payloadJson) {
     const gateOn = String(process.env.TYCON_STORY_GATE || '').toLowerCase() !== 'off';
     const maquina = r.registro && r.registro.maquina ? r.registro.maquina : null;
     appendLog('adhoc.log', { kind: existing ? 'ADHOC_UPDATE' : 'ADHOC_SET', reason, maxFiles, prevMaxFiles: existing ? existing.maxFiles : null,
-      files: obj.files.length, cwd: process.cwd(), via, by, destino, ...sobreCupo, ...(r.sinFirma ? { sinFirma: true, agregados: r.agregados } : {}), ...(maquina ? { maquina } : {}), ...(gateOn ? {} : { gate: 'off' }),
+      files: obj.files.length, cwd: process.cwd(), via, by, destino, riesgo: obj.riesgo.nivel, ...sobreCupo, ...(r.sinFirma ? { sinFirma: true, agregados: r.agregados } : {}), ...(maquina ? { maquina } : {}), ...(gateOn ? {} : { gate: 'off' }),
       ...(maqueta ? { mockup: maqueta.file, mockupApproved: maqueta.approval } : {}), ...(obj.datos ? { datos: obj.datos } : {}), allowedFiles,
       ...(ciRojo ? { ciRojo: { pedido: ciRojo.pedido, control: ciRojo.control, repo: ciRojo.nombre } } : {}),
       ...(copiasReemplazadas ? { otraCopia: copiasReemplazadas } : {}) });

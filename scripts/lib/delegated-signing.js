@@ -135,6 +135,19 @@ function soloDelDueno(firma, { env, home, arnes, perfil } = {}) {
 }
 
 /**
+ * ¿La coordinadora firmaría `firma` sólo de fábrica (DELEGADAS_POR_DEFECTO), porque el perfil no la nombra en
+ * `approvals.delegated_signing`? El camino corto de fábrica se abre sólo con riesgo bajo (T-1026). Si el perfil no se lee,
+ * sí: en duda, la condición más estricta.
+ */
+function delegadaDeFabrica(firma, { env, home, arnes, perfil } = {}) {
+  let a;
+  try { a = perfil ? perfil() : profileLists({ env, home, arnes }).approvals; } catch (_) { return true; }
+  const v = (a || {}).delegated_signing;
+  const cat = require('./signatures.js');
+  return !(Array.isArray(v) ? v : typeof v === 'string' ? [v] : []).flatMap((x) => cat.expand(x)).includes(firma);
+}
+
+/**
  * ¿La firma `firma` corre sin ventana (AC 22-25)? `{ ok, motivo?, maquina? }`. Todas las llaves: el id en
  * `approvals.delegated_signing` (los grupos, expandidos) o en DELEGADAS_POR_DEFECTO del catálogo, y no en
  * `approvals.owner_only`; esta máquina en
@@ -213,7 +226,8 @@ function delegaSinVentana({ firma, sesion, destino, home, estado, env, arnes, pe
     if (m === undefined) return no('no pude leer el marcador de la sesión: cerrarla lo decide una persona');
     if (m && m.needs_human === true) return no('la ejecución está detenida: una ejecución detenida la cierra una persona');
   }
-  return { ok: true, maquina: fp.huella };
+  // el camino corto de fábrica se abre sólo con riesgo bajo: lo miden el freno y el guion con la lista (T-1026)
+  return { ok: true, maquina: fp.huella, ...(firma === 'adhoc-lane' && deFabrica ? { soloRiesgoBajo: true } : {}) };
 }
 
 /**
@@ -269,7 +283,7 @@ function cli(argv) {
     }
     if (!rw.hasTty()) { console.error('🔒 confirm-designation --terminal pide la terminal del dueño (/dev/tty).'); return 2; }
     console.error(`La sesión designada es la «${d.rol}» (${d.sesion}), desde ${d.ts}, ${d.cita ? `con la frase: «${d.cita}»` : 'por click'}.`);
-    console.error('Con esto, esa sesión firma sin ventana, en las otras sesiones, las firmas que el perfil del equipo delega (approvals.delegated_signing) y las cuatro que firma de fábrica (eximir de la comparación con main a un comando que la historia modifica, cerrar o rearmar una ejecución perdida, liberar el freno que sigue a una mirada fallida de lo que escribió un comando y volver al modo autónomo una ejecución detenida, hasta 2 veces por historia), sólo en las máquinas que nombra; las demás, y las de approvals.owner_only, las firmás vos.');
+    console.error('Con esto, esa sesión firma sin ventana, en las otras sesiones, las firmas que el perfil del equipo delega (approvals.delegated_signing) y las que firma de fábrica (eximir de la comparación con main a un comando que la historia modifica, cerrar o rearmar una ejecución perdida, liberar el freno que sigue a una mirada fallida de lo que escribió un comando, volver al modo autónomo una ejecución detenida, hasta 2 veces por historia, y abrir un camino corto de riesgo bajo), sólo en las máquinas que nombra; las demás, y las de approvals.owner_only, las firmás vos.');
     if (!rw.confirmarFrase()) { console.error('No coincide: no se confirmó nada.'); return 1; }
     appendGatesLine(p, confirmationRecord(d, new Date().toISOString()));
     console.error('✅ designación confirmada.');
@@ -298,6 +312,6 @@ function topeDeRetomas({ estado, historia, id }) {
   return null;
 }
 
-module.exports = { topeDeRetomas, soloDelDueno, callarSinCoordinadora, accountPaths, confirmationRecord, confirmaLaDesignacion, confirmedDesignation, delegaSinVentana, firmaPorElDueno, signerOf, NUNCA_DELEGABLES, profileLists };
+module.exports = { topeDeRetomas, soloDelDueno, delegadaDeFabrica, callarSinCoordinadora, accountPaths, confirmationRecord, confirmaLaDesignacion, confirmedDesignation, delegaSinVentana, firmaPorElDueno, signerOf, NUNCA_DELEGABLES, profileLists };
 
 if (require.main === module) process.exit(cli(process.argv.slice(2)));
