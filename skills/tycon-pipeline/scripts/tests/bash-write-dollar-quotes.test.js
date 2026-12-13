@@ -139,5 +139,6 @@ test('T8 NulConColaEntreComillas_YCarpetaDeCd', () => {
   assert.notStrictEqual(c.freno(String.raw`F=$'specs/story-1.1.md\0'"zz"; rm $F`), '', 'la variable con cola entre comillas');
   assert.notStrictEqual(c.freno(String.raw`rm specs/story-1.1.md$'\0'"zz"`), '', 'el borrado con cola entre comillas');
   assert.strictEqual(c.freno(String.raw`cd $'sp\x65cs'; rm story-1.1.md`), HISTORIA, 'la carpeta del cd decodificada');
+  assert.strictEqual(c.freno(String.raw`cd $'specs\0zz'; rm story-1.1.md`), HISTORIA, 'la carpeta del cd cortada en el NUL');
   assert.strictEqual(c.freno(String.raw`cd $'not\x61s'; rm a.txt`), '', 'otra carpeta pasa');
 });

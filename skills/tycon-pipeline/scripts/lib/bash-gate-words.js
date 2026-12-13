@@ -278,9 +278,10 @@ function leadingCd(cmd) {
   const m = String(cmd || '').match(/^\s*cd\s+(?:\$'((?:\\[\s\S]|[^'\\])*)'|'([^']*)'|"([^"]*)"|([^\s;&|]+))\s*(?:&&|;)/);
   if (!m) return null;
   if (m[1] === undefined) return m[2] ?? m[3] ?? m[4];
-  // una carpeta en `$'…'`, decodificada; si bash y zsh la leen distinto queda como está escrita, que no se resuelve
+  // una carpeta en `$'…'`, decodificada y cortada en el NUL (nada sigue en la palabra: los dos shells cortan igual); si
+  // bash y zsh la leen distinto queda como está escrita, que no se resuelve
   const cadena = cadenaAnsiC(m[1]);
-  return cadena && cadena.valor === cadena.zsh && !cadena.conNul && !cadena.zshConNul ? cadena.valor : `$'${m[1]}'`;
+  return cadena && cadena.valor === cadena.zsh ? cadena.valor : `$'${m[1]}'`;
 }
 
 // La forma de `$(…)` que el nombre de un informe puede llevar: `$(date +F)` con un formato sólo de dígitos, `-` y `_`.
