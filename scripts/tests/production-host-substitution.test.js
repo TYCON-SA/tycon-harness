@@ -1,0 +1,357 @@
+'use strict';
+/**
+ * production-host-substitution.test.js — el servidor de una cadena de conexión que el shell arma no es literal, y lo
+ * que no es literal se juzga como producción.
+ *
+ * El host de la cadena puede salir de una sustitución de comando (`Server=$(echo <host>)`, con comillas invertidas,
+ * con un proceso `<(…)`), de una variable o de una expansión con llaves; y la clave misma (`$(echo Server)=<host>`)
+ * también. El freno no puede saber qué valor toma, y su regla dice que lo que no es literal se trata como producción:
+ * con un valor así, el comando se frena (T-1045, lo encontró el pase adversarial de T-1040). Lo que ya pasaba
+ * (localhost, un archivo de SQLite, un servidor de no producción escrito tal cual, una variable que el comando define
+ * con un host de no producción) sigue pasando.
+ *
+ * Cada caso se juzga dos veces: con el freno del repo y con el freno como queda instalado en /opt, que carga su propia
+ * copia del lector (scripts/production/guard-libs/). T-1040 encontró que la copia, sin ajustar, dejaba pasar lo que el
+ * freno del repo frenaba.
+ *
+ * stable-data: una casa y una raíz de repos de juguete en la carpeta temporal; HOME falso.
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..', '..');
+const GUARD = path.join(ROOT, 'scripts', 'hooks', 'prod-access-guard.js');
+const { casaDePrueba } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
+
+// armados por partes: el control de publicación lee el texto entero
+const AZURE = (delante) => [delante, 'database', 'windows', 'net'].join('.');
+const PROD = AZURE('acme-sql');
+const STAGING = AZURE('acme-sql-staging');
+// la sustitución que imprime el host, con la orden de imprimir armada por partes (el texto de la prueba no es un comando)
+const ECO = ['ec', 'ho'].join('');
+const PRINTF = ['print', 'f'].join('');
+
+function mundo(t) {
+  const c = casaDePrueba('prod-sustitucion');
+  t.after(() => c.limpiar());
+  const { dir: raiz, repos } = c;
+  const repo = path.join(repos, 'backend-acme');
+  fs.mkdirSync(path.join(c.home, '.claude', 'shell-snapshots'), { recursive: true });
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(repo, '.tycon'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.tycon', 'production.json'), JSON.stringify({
+    servers: [
+      { host: PROD, environment: 'production', keychain: 'tycon-prod-acme' },
+      { host: STAGING, environment: 'no-produccion' },
+    ],
+  }));
+  return { raiz, env: c.env, instalado: comoInstalado(path.join(raiz, 'opt-tycon')) };
+}
+
+// El freno como lo deja install-guard.sh en /opt: el freno y, al lado, la copia propia de sus bibliotecas en las mismas
+// rutas relativas que en el repo (lib/, setup/harness/, production/)
+function comoInstalado(dir) {
+  const copias = [
+    ['scripts/hooks/prod-access-guard.js', 'hooks/prod-access-guard.js'],
+    ['scripts/hooks/prod-firewall-close.js', 'hooks/prod-firewall-close.js'],
+    ...['shell-parse', 'repos-root', 'tycon-config', 'skills-dir', 'guard-record', 'legacy-names']
+      .map((f) => [`scripts/production/guard-libs/lib/${f}.js`, `lib/${f}.js`]),
+    ['scripts/production/guard-libs/setup/harness/tycon-home.js', 'setup/harness/tycon-home.js'],
+    ['scripts/production/production-index.js', 'production/production-index.js'],
+  ];
+  for (const [desde, hacia] of copias) {
+    fs.mkdirSync(path.dirname(path.join(dir, hacia)), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, desde), path.join(dir, hacia));
+  }
+  return path.join(dir, 'hooks', 'prod-access-guard.js');
+}
+
+function decide(m, command, guard = GUARD) {
+  const ev = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: m.raiz, session_id: 'sustitucion' });
+  const env = { ...m.env, TYCON_PROD_SESSION_SINCE: '0' };
+  const r = spawnSync(process.execPath, [guard], { input: ev, env, encoding: 'utf8', timeout: 20000 });
+  return { frena: r.status === 2, status: r.status, err: r.stderr || '' };
+}
+
+const primeras = (s) => s.split('\n').slice(0, 3).join('\n');
+const EF = 'dotnet ef database update --connection ';
+const frenos = (m) => [['el del repo', GUARD], ['el instalado', m.instalado]];
+
+function frenan(m, casos) {
+  for (const [cual, guard] of frenos(m)) {
+    const pasaron = casos.filter((cmd) => !decide(m, cmd, guard).frena);
+    assert.deepStrictEqual(pasaron, [], `con ${cual}, estos comandos nombran un servidor que no se puede leer y pasaron:\n${pasaron.join('\n')}`);
+  }
+}
+
+function pasan(m, casos) {
+  for (const [cual, guard] of frenos(m)) {
+    const frenados = casos.map((cmd) => ({ cmd, r: decide(m, cmd, guard) })).filter(({ r }) => r.status !== 0);
+    assert.deepStrictEqual(frenados.map(({ cmd }) => cmd), [],
+      `con ${cual}, estos comandos no nombran producción y no pasaron:\n${frenados.map(({ cmd, r }) => `${cmd}\n  ${primeras(r.err)}`).join('\n')}`);
+  }
+}
+
+test('T1 HostDeUnaSustitucion_Frena — el agujero de la ficha: el host sale de `$(…)`', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `${EF}"Server=$(${ECO} ${PROD})"`,
+    `${EF}"Server=$(${ECO} ${PROD});Database=App"`,
+    `${EF}Server=$(${ECO} ${PROD})`,
+    `${EF}"Database=App;Server=$(${ECO} ${PROD})"`,
+    `${EF}"Data Source=$(${ECO} ${PROD})"`,
+    `${EF}"Server=tcp:$(${ECO} ${PROD}),1433"`,
+    `${EF}"Server=$(${PRINTF} %s ${PROD})"`,
+    `${EF}"Failover Partner=$(${ECO} ${PROD})"`,
+    `CONN="Server=$(${ECO} ${PROD})" dotnet run`,
+    `sqlcmd -C "Server=$(${ECO} ${PROD})" -Q "select 1"`,
+  ]);
+});
+
+test('T2 HostDeComillasInvertidasOProceso_Frena — la misma sustitución con comillas invertidas y con `<(…)`', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `${EF}"Server=\`${ECO} ${PROD}\`"`,
+    `${EF}Server=\`${ECO} ${PROD}\``,
+    `${EF}"Database=App;Server=\`${ECO} ${PROD}\`"`,
+    `${EF}Server=<(${ECO} ${PROD})`,
+    `${EF}"Server=$(<host.txt)"`,
+    `${EF}"Server=$(cat host.txt)"`,
+  ]);
+});
+
+test('T3 ClaveDeUnaSustitucion_Frena — la clave del servidor sale de `$(…)` o de comillas invertidas', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `${EF}"$(${ECO} Server)=${PROD}"`,
+    `${EF}"$(${ECO} Server)=${PROD};Database=App"`,
+    `${EF}"Database=App;$(${ECO} Server)=${PROD}"`,
+    `${EF}"\`${ECO} Server\`=${PROD}"`,
+    `${EF}"$(${ECO} Ser)ver=${PROD}"`,
+    `${EF}"Ser$(${ECO} ver)=${PROD}"`,
+    `${EF}"$(${ECO} Data) Source=${PROD}"`,
+    `${EF}"$(${ECO} Server=${PROD})"`,
+    `${EF}"$(${ECO} "Server=${PROD};Database=App")"`,
+    `${EF}$(${ECO} Server=${PROD})`,
+  ]);
+});
+
+test('T4 HostOClaveDeUnaVariable_Frena — una variable que el comando no define, con o sin llaves', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `${EF}"Server=$HOST_DB"`,
+    `${EF}"Server=\${HOST_DB}"`,
+    `${EF}"Server=\${HOST_DB:-localhost}"`,
+    `${EF}"Server=\${HOST_DB%.x}"`,
+    `${EF}"$CLAVE=${PROD}"`,
+    `${EF}"\${CLAVE}=${PROD}"`,
+    `${EF}"$CLAVE=${PROD};Database=App"`,
+    `H=$(${ECO} ${PROD}); ${EF}"Server=$H"`,
+    `H=\`${ECO} ${PROD}\`; ${EF}"Server=\${H}"`,
+    `K=$(${ECO} Server); ${EF}"$K=${PROD}"`,
+  ]);
+});
+
+test('T5 LoQueYaPasaba_Pasa — localhost, un archivo, no producción escrito tal cual o en una variable del comando', (t) => {
+  const m = mundo(t);
+  pasan(m, [
+    `${EF}"Server=localhost;Database=App"`,
+    `${EF}"Data Source=app.db"`,
+    `${EF}"Server=${STAGING};Database=App"`,
+    `H=${STAGING}; ${EF}"Server=$H;Database=App"`,
+    `H=${STAGING}; ${EF}Server=$H`,
+    `${EF}"Server=localhost;Database=App_$(date +%s)"`,
+    `${EF}"Server=localhost;Password=$(cat pw.txt)"`,
+    `${EF}"Server=localhost;User Id=$USER;Password=$DB_PASS"`,
+    `echo "$(git rev-parse HEAD)=listo"`,
+    `${ECO} "Server=$(hostname)"`,
+    `export PATH="$(npm bin):$PATH"`,
+    `git log --format="%H=$(whoami)" -1`,
+  ]);
+});
+
+test('T6 ClaveArmadaQueNoEsDelServidor_Pasa — una clave armada fuera de una cadena, con un valor que no es de producción', (t) => {
+  const m = mundo(t);
+  pasan(m, [
+    `docker run -e "$KEY=value" alpine true`,
+    `docker run -e "$KEY=$VALUE" alpine true`,
+    `docker run -e "\${KEY}=${STAGING}" alpine true`,
+    `kubectl create secret generic s --from-literal="$K=$V"`,
+    `SERVER=$(cat port.txt) npm start`,
+    `SERVER="$(cat port.txt)" npm start`,
+    `env "$(${ECO} NAME)=valor" node app.js`,
+    `npm run build -- --define:"$(${ECO} A)=b"`,
+    `make "$TARGET=1"`,
+  ]);
+});
+
+test('T7 ClaveArmadaConProduccion_Frena — fuera de una cadena, una clave armada frena si el valor es de producción', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `docker run -e "$KEY=${PROD}" alpine true`,
+    `kubectl create secret generic s --from-literal="$K=${PROD}"`,
+    `CONN="$K=${PROD}" dotnet run`,
+  ]);
+});
+
+test('T10 AdentroDeOtraSustitucion_Frena — la cadena va en un comando que corre adentro de una sustitución', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `R=$(${EF}"Server=$(${ECO} ${PROD})")`,
+    `R="$(${EF}"Server=$(${ECO} ${PROD})")"`,
+    `${EF}$(true; ${ECO} Server=${PROD})`,
+    `${EF}"$(true; ${ECO} Server=${PROD})"`,
+    `${ECO} listo "$(${EF}"Server=$(${ECO} ${PROD})")"`,
+    `X=$(Y=$(${EF}"\`${ECO} Server\`=${PROD}"))`,
+  ]);
+});
+
+test('T11 ComillasYClavesRaras_Frena — comillas adentro de unas llaves, $\'…\', la clave pegada a una opción, una redirección delante', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `${EF}"App=a\${X:-'};Server=$(${ECO} ${PROD})"`,
+    `${EF}$'\\Server'="$(${ECO} ${PROD})"`,
+    `${EF}$'Se\\x72ver'="$(${ECO} ${PROD})"`,
+    `${EF}$'a\\'b;'Server=$(${ECO} ${PROD})`,
+    `dotnet run -- /cs:"Server=$(${ECO} ${PROD})"`,
+    `>cat ${EF}"Server=$(${ECO} ${PROD})"`,
+    `2>/dev/null ${EF}"Server=$(${ECO} ${PROD})"`,
+    `${EF}"$(${ECO} Server;)=$(${ECO} ${PROD})"`,
+  ]);
+});
+
+test('T12 TextoQueNoEsCadena_Pasa — un patrón de grep en una sustitución, un formulario, una dirección, un programa de jq', (t) => {
+  const m = mundo(t);
+  pasan(m, [
+    `H=$(grep -o 'Server=[^;]*' appsettings.json)`,
+    `H=$(sed -n 's/.*Server=\\([^;]*\\).*/\\1/p' appsettings.json)`,
+    `curl -d "user=$U&password=$P" https://example.com/login`,
+    `curl "https://api.example.com/geo?key=$K&address=$Q"`,
+    `jq --arg a "$A" --arg h "$H" '.name = $a | .server = $h' c.json`,
+    `node -e 'const s = "Server=" + process.env.H; console.log(s.length)'`,
+  ]);
+});
+
+test('T13 RetornoDeCarroDelanteDelNumeral_Frena — un `#` pegado a un retorno de carro no abre un comentario', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `A=\r# ${EF}"Server=$(${ECO} ${PROD})"`,
+    `A=\r# sqlcmd -S ${PROD} -Q "select 1"`,
+    `A=\v# sqlcmd -S ${PROD} -Q "select 1"`,
+  ]);
+});
+
+test('T14 SegundaVuelta_Frena — muy anidada, zsh =(…), la clave y el host en dos echo, el = escapado o escrito en $\'…\'', (t) => {
+  const m = mundo(t);
+  let honda = `${EF}"Server=$(${ECO} ${PROD})"`;
+  for (let k = 0; k < 10; k++) honda = `$(${honda})`;
+  frenan(m, [
+    `R=${honda}`,
+    `cat =(${EF}"Server=$(${ECO} ${PROD})")`,
+    `true =(${EF}"Server=$(${ECO} ${PROD})")`,
+    `${EF}$(${ECO} -n Server=; ${ECO} ${PROD})`,
+    `${EF}"$(${PRINTF} Server=; ${ECO} ${PROD})"`,
+    `${EF}Server\\=$(${ECO} ${PROD})`,
+    `${EF}Server$'\\x3d'$(${ECO} ${PROD})`,
+    `${EF}"App=a"$'\\x3b'Server=$(${ECO} ${PROD})`,
+  ]);
+});
+
+test('T16 TerceraVuelta_Frena — clave de dos palabras tras /cs:, la lectura de zsh de un $\'…\' con =, honda con $\'\\x3d\', =(…) como destino', (t) => {
+  const m = mundo(t);
+  let honda = `${EF}Server$'\\x3d'$(${ECO} ${PROD})`;
+  for (let k = 0; k < 10; k++) honda = `$(${honda})`;
+  frenan(m, [
+    `dotnet run -- /cs:"Data Source=$(${ECO} ${PROD})"`,
+    `dotnet run -- /cs:"Failover Partner=$(${ECO} ${PROD})"`,
+    `dotnet run -- /cs:"Network Address=$(${ECO} ${PROD})"`,
+    `${EF}$'\\Server='$(${ECO} ${PROD})`,
+    `R=${honda}`,
+    `cat < =(${EF}"Server=$(${ECO} ${PROD})")`,
+  ]);
+});
+
+test('T17 ClaveDeUnaVariableArmada_Frena — la clave sale de una variable que el mismo comando arma con una sustitución', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `K=$(${ECO} Server); H=${PROD}; ${EF}"$K=$H"`,
+    `K=$(${ECO} Server); ${EF}"$K=$(${ECO} ${PROD})"`,
+    `K=\`${ECO} Server\`; ${EF}"\${K}=$(${ECO} ${PROD})"`,
+    `export K=$(${ECO} Server); ${EF}"$K=$(${ECO} ${PROD})"`,
+    // una cadena entera adentro de un export o de un make sigue siendo una cadena
+    `export CS="Server=$(${ECO} ${PROD});Database=x"; ${EF}"$CS"`,
+    `make CS="Server=$(${ECO} ${PROD});Database=x" migrate`,
+    // un echo adentro de otro echo adentro de una sustitución, y una sustitución hermana delante
+    `${EF}$(${ECO} $(${ECO} Server=${PROD}))`,
+    `${EF}$(${PRINTF} %s $(${ECO} Server=${PROD}))`,
+    `node migrate.js --database-url $(${ECO} -n) $(${ECO} mssql://${PROD}/db)`,
+    `node migrate.js --database-url $(true; ${ECO} $(${PRINTF} mssql://${PROD}/db))`,
+  ]);
+});
+
+test('T18 NombreDeVariableNoEsCadena_Pasa — export, make, y un echo que no es palabra de nadie', (t) => {
+  const m = mundo(t);
+  pasan(m, [
+    'export SERVER=$(hostname)',
+    'declare -x ADDRESS=$(pwd)',
+    'make ADDRESS=$(pwd) all',
+    `cat <(${ECO} address=1)`,
+    `${ECO} $(${PRINTF} '%s' address=1)`,
+  ]);
+});
+
+test('T15 MensajeConDosPuntos_Pasa — un mensaje con un prefijo y dos puntos no es una clave pegada a una opción', (t) => {
+  const m = mundo(t);
+  pasan(m, [
+    `git commit -m "fix: server=$H ya se lee"`,
+    `git commit -m "feat(x): data source=$D se lee"`,
+  ]);
+});
+
+test('T9 ComandoLargo_DecideATiempo — 30 KB armados para la lectura nueva deciden dentro del reloj del freno', (t) => {
+  const m = mundo(t);
+  const largo = (pieza, delante = '') => `dotnet run --x "${delante}${pieza.repeat(Math.floor(30000 / pieza.length))}"`;
+  const casos = [
+    largo('$(a)=b;'),
+    largo('=b', '$a'),
+    largo('$a=', 'user=x;'),
+    largo('$(${X:-$('),
+    largo('Ser$(echo ${Y}`v`)'),
+    largo('${A}=$B;'),
+    largo('$($('),
+    `dotnet run --x "${'${'.repeat(5000)}${"'".repeat(20000)}"`,
+  ];
+  for (const [cual, guard] of frenos(m)) {
+    for (const cmd of casos) {
+      const t0 = Date.now();
+      const r = decide(m, cmd, guard);
+      const ms = Date.now() - t0;
+      assert.ok(r.status === 0 || r.status === 2, `con ${cual}, no decidió (${r.status}) en ${cmd.slice(0, 60)}…\n${primeras(r.err)}`);
+      assert.ok(ms < 4000, `con ${cual}, tardó ${ms} ms en ${cmd.slice(0, 60)}…`);
+    }
+  }
+});
+
+test('T8 LaFamilia_Frena — anidadas, con blancos, pegadas a comillas, de proceso y en la asignación del principio', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `${EF}"Server=$(${ECO} $(${ECO} ${PROD}))"`,
+    `${EF}"Server=$( ${ECO} ${PROD} )"`,
+    `${EF}"Server="$(${ECO} ${PROD})`,
+    `${EF}Server=""$(${ECO} ${PROD})`,
+    `${EF}"Server=>(${ECO} ${PROD})"`,
+    `${EF}Server=$(${ECO} ${PROD});ls`,
+    `CONN=Server=$(${ECO} ${PROD}) dotnet run`,
+    `CONN="Database=App;Server=$(${ECO} ${PROD})" dotnet run`,
+    `${EF}"Server = $(${ECO} ${PROD})"`,
+    `${EF}"server=$(${ECO} ${PROD})"`,
+    `${EF}"Ser\${NADA}ver=${PROD}"`,
+    `${EF}"\${CLAVE:-Server}=${PROD}"`,
+    `${EF}--connection="$(${ECO} Server)=${PROD}"`,
+    `${EF}$(${PRINTF} 'Server=%s' ${PROD})`,
+    `${EF}\`${ECO} Server=${PROD}\``,
+  ]);
+});
