@@ -83,7 +83,8 @@ test('T3 AnsiC_NulEnVariableCuerpoYEntrada_Frena', () => {
     `bash -c $'echo x > ${H}\\0zz'`, `sh -c $'rm specs/story-1.\\0zz'1.md`, `sh -c $'rm ${H}\\0'zz`,
     `xargs rm <<< $'${H}\\0zz'`, `xargs -0 rm <<< $'README.md\\0${H}'`, `bash -c $'true \\c@; rm ${H}'`,
     `F=$'a\\0${H}\\0'; xargs -0 rm <<< "$F"`, `pwsh -c $'rm ${H}\\0'`, `F=$'${H}\\C-@zz' sh -c 'rm "$F"'`,
-    `export F=$'${H}\\C-@zz'; sh -c 'rm "$F"'`, `bash -c $'true \\u0000; rm ${H}'`, `bash -c $'true \\u0027; rm ${H} \\u0027'`]) frena(c, cmd);
+    `export F=$'${H}\\C-@zz'; sh -c 'rm "$F"'`, `bash -c $'true \\u0000; rm ${H}'`, `bash -c $'true \\u0027; rm ${H} \\u0027'`,
+    `F=$'true \\u0027; rm ${H} \\u0027'; bash -c "$F"`, `F=$'true \\u0027; rm ${H} \\u0027'; eval "$F"`]) frena(c, cmd);
 });
 
 // T4 · lo que no es la historia sigue pasando, aunque lleve un NUL
