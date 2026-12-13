@@ -7,8 +7,9 @@
  * Ejecuta EL MISMO archivo .workflow.js que corre la tool Workflow en Claude — el script no se
  * toca (fuente única). Implementa SOLO la superficie que ese script usa:
  *   args (objeto o string JSON — el gotcha ya lo maneja el script) · log(msg) → stderr ·
- *   agent(prompt, {label, phase, schema, agentType, model}) → spawn `codex exec` (null si falla,
- *   como la tool) · parallel(thunks) → pool con errores→null · pipeline(items, s1, s2) → cadena
+ *   agent(prompt, {label, phase, schema, agentType, model, effort}) → lanza el corredor (null si falla,
+ *   como la tool); el esfuerzo llega al corredor que declara cómo recibirlo (`effort_args` en su integración) y el que
+ *   no lo declara corre con el suyo, avisado una vez · parallel(thunks) → pool con errores→null · pipeline(items, s1, s2) → cadena
  *   por item SIN barrera (s2 recibe (resultado, itemOriginal)).
  *
  * Lo que NO imita: resume por runId · journal · budget · workflow()
@@ -343,6 +344,8 @@ function makeAgent(opts, corredor) {
     : runnersDeLaCorrida(opts);
   corredor.lista = lista.usable.map((u) => u.name);
   if (stub) corredor.dePrueba = true;
+  // los corredores que no reciben esfuerzo, avisados una vez por corrida
+  const sinEsfuerzoDicho = new Set();
   return async function agent(prompt, aopts) {
     aopts = aopts || {};
     const id = ++seq.n;
@@ -378,8 +381,12 @@ function makeAgent(opts, corredor) {
           leido = { raw: res.out, structured: null, tokens: null, failed: res.code !== 0, cause: null, limit: false };
           if (leido.failed) leido.limit = esTope(res);
         } else {
-          const c = RR.commandFor(name, runner, { model: modelo, schema: strict, schemaFile, outFile, cwd: opts.cwd, customCommand: lista.customCommand, prompt });
+          const c = RR.commandFor(name, runner, { model: modelo, effort: aopts.effort || null, schema: strict, schemaFile, outFile, cwd: opts.cwd, customCommand: lista.customCommand, prompt });
           donde = RR.resolveBin(runner, c.bin);
+          if (aopts.effort && !c.effort && !sinEsfuerzoDicho.has(name)) {
+            sinEsfuerzoDicho.add(name);
+            process.stderr.write(`wflite: ${runner.label} no recibe esfuerzo: corre con el suyo, no con el pedido (${aopts.effort})\n`);
+          }
           // en Windows, el atajo .cmd de npm no se lanza sin shell: se lanza su programa (review-runner.js, launchable)
           const lanzable = RR.launchable(donde.bin || c.bin);
           res = lanzable.bin

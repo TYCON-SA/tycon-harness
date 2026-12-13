@@ -2401,7 +2401,10 @@ _ps_ireplace() {
   printf '%s' "${out}${rest}"
 }
 if [[ "$CMD" =~ (^|[^A-Za-z0-9_-])add[[:space:]] ]] && tool_is_ps; then
-  _PS_GC4="${CMD//\\//}"
+  # las barras invertidas, con `tr`: en el bash de la Mac (3.2) `${CMD//\\//}` crece más que con el cuadrado del largo
+  # cuando hay muchas (un `git add` de 10.000 caracteres con rutas de Windows tardaba 8 s)
+  _PS_GC4="$CMD"
+  if [[ "$_PS_GC4" == *\\* ]]; then _PS_GC4="$(printf '%s' "$CMD" | LC_ALL=C tr '\\' '/')" || _PS_GC4="${CMD//\\//}"; fi
   _PS_GC4="$(_ps_ireplace "$_PS_GC4" '\$\{env:(userprofile|home)\}|\$env:(userprofile|home)' home)"
   _PS_GC4="$(_ps_ireplace "$_PS_GC4" '(^|[^a-z0-9_.-])(set-location|sl|chdir)([[:blank:]]+-(literal)?path)?[[:blank:]]+' cd)"
   _PS_GC4="$(_ps_ireplace "$_PS_GC4" '(^|[^a-z0-9_.-])(push-location)([[:blank:]]+-(literal)?path)?[[:blank:]]+' pushd)"
