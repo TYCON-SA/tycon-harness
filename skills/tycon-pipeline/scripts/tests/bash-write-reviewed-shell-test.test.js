@@ -209,3 +209,60 @@ test('T6 LaPruebaQueCorreNoEsLaComparada_Frena', () => {
     'bash scripts/tests/nueva.test.sh',
   ]) assert.match(e.freno(c), /⛔/, c);
 });
+
+// Una prueba de shell que mergea en su laboratorio de mktemp (como C-19 de githook-livefire.test.sh). La prueba es nueva,
+// así que se lee renglón por renglón: el merge se juzga en la copia, donde `rama` no existe.
+const LAB = (grupo, extra = '') => `#!/usr/bin/env bash\nLAB=$(mktemp -d)\n${extra}git init -q -b main "$LAB/repo"\n${grupo}\nrm -rf "$LAB"\n`;
+const MERGE_EN_EL_LAB = '( cd "$LAB/repo" && git checkout -q -b rama \\\n  && git commit -q --allow-empty -m x \\\n'
+  + '  && git checkout -q main && git merge -q --no-ff --no-commit rama >/dev/null 2>&1; echo listo )';
+function conLaPrueba(e, nombre, texto) {
+  const archivo = path.join(e.copia, 'scripts', 'tests', nombre);
+  fs.mkdirSync(path.dirname(archivo), { recursive: true });
+  fs.writeFileSync(archivo, texto);
+  return `bash ${path.relative(e.copia, archivo)}`;
+}
+
+// T7 MergeEnElLaboratorioDeLaPrueba_Pasa
+// 🔴 Falla con: juzgar en la copia desde la que corre la prueba el merge que la prueba hace dentro de un grupo que entra
+//    a su carpeta de `mktemp -d` («no pude ver qué constancias trae rama»): una prueba cambiada no se puede correr.
+test('T7 MergeEnElLaboratorioDeLaPrueba_Pasa', () => {
+  const e = escena();
+  const log = path.join(e.raiz, 'salida.log');
+  const c = conLaPrueba(e, 'lab.test.sh', LAB(MERGE_EN_EL_LAB));
+  for (const forma of [c, `${c} > ${log} 2>&1; echo "rc=$?"`, `O=${e.raiz}; ${c} > $O/salida.log 2>&1`, `cd ${e.copia} && ${c}`]) {
+    assert.equal(e.freno(forma), '', forma);
+  }
+  // también `${LAB}`, el reset del laboratorio y una subcarpeta de dos partes
+  assert.equal(e.freno(conLaPrueba(e, 'lab2.test.sh', LAB('( cd "${LAB}/repo/sub" && git reset -q --hard rama && git merge -q rama )'))), '');
+});
+
+// T8 MergeFueraDelLaboratorio_Frena
+// 🔴 Falla con: eximir un merge de una prueba de shell que puede correr en un repo real: fuera del grupo del `cd`,
+//    después de un `;`, en una carpeta que no es una `mktemp -d` asignada una sola vez, con una señal de otro repo, o en
+//    un guion que no es una prueba.
+test('T8 MergeFueraDelLaboratorio_Frena', () => {
+  const e = escena();
+  const casos = {
+    'sin-grupo.test.sh': LAB('git merge -q rama'),
+    'con-C.test.sh': LAB('git -C "$LAB/repo" merge -q rama'),
+    'tras-punto-y-coma.test.sh': LAB('( cd "$LAB/repo"; git merge -q rama )'),
+    'tras-o.test.sh': LAB('( cd "$LAB/repo" || git merge -q rama )'),
+    'carpeta-escrita.test.sh': LAB(`( cd ${e.copia} && git merge -q rama )`),
+    'dos-asignaciones.test.sh': LAB(MERGE_EN_EL_LAB, `LAB=${e.copia}\n`),
+    'no-es-mktemp.test.sh': LAB(MERGE_EN_EL_LAB).replace('LAB=$(mktemp -d)', `LAB=${e.raiz}`),
+    'borrada.test.sh': LAB(MERGE_EN_EL_LAB, 'unset LAB\n'),
+    'sube.test.sh': LAB('( cd "$LAB/../x" && git merge -q rama )'),
+    'raiz-del-disco.test.sh': LAB('( cd "$LAB/usr/local" && git merge -q rama )'),
+    'git-dir.test.sh': LAB(MERGE_EN_EL_LAB, 'export GIT_DIR=/otro/.git\n'),
+    'enlace.test.sh': LAB(MERGE_EN_EL_LAB, `ln -s ${e.copia} "$LAB/repo"\n`),
+    'worktree.test.sh': LAB(MERGE_EN_EL_LAB, `git -C ${e.copia} worktree add "$LAB/repo"\n`),
+    'variable-delante.test.sh': LAB('( cd "$LAB/repo" && GIT_INDEX_FILE=x git merge -q rama )'),
+    'rebase-exec.test.sh': LAB('( cd "$LAB/repo" && git rebase -q --exec "bash otro.sh" rama )'),
+  };
+  for (const [nombre, texto] of Object.entries(casos)) assert.match(e.freno(conLaPrueba(e, nombre, texto)), /⛔/, nombre);
+  // el mismo laboratorio en un guion que no es una prueba, y la prueba buena corrida con un repo puesto por variable
+  const guion = path.join(e.copia, 'scripts', 'tools', 'lab.sh');
+  fs.writeFileSync(guion, LAB(MERGE_EN_EL_LAB));
+  assert.match(e.freno('bash scripts/tools/lab.sh'), /⛔/, 'guion que no es una prueba');
+  assert.match(e.freno(`GIT_DIR=${e.copia}/.git ${conLaPrueba(e, 'lab.test.sh', LAB(MERGE_EN_EL_LAB))}`), /⛔/, 'GIT_DIR en el comando');
+});

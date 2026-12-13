@@ -626,28 +626,31 @@ else mal "C-18 T8 el caso del banco: exit $RC"; sed -n '1,8p' "$T/out.txt"; fi
 rm -rf "$T"
 
 # C-19 · T9 SpanishNames_RenameDirections — castellano→inglés pasa; inglés→castellano y castellano→castellano frenan;
-# el merge cuya rama agregó un nombre y la resolución no, pasa
-T=$(mktemp -d); montar_castellano "$T"
-mkdir -p "$T/repo/scripts/lab"; printf '// x\n' > "$T/repo/scripts/lab/reg""istro-viejo.js"
-( cd "$T/repo" && git add -A && git -c core.hooksPath=/dev/null -c user.email=b@b -c user.name=b commit -q -m "un archivo en castellano" )
+# el merge cuya rama agregó un nombre y la resolución no, pasa.
+# El laboratorio va en su propia variable, asignada una sola vez y con `mktemp -d`: así el freno de las constancias ve
+# que el merge de abajo corre en una carpeta temporal y no lo juzga en la copia desde la que corre la suite, donde
+# `rama` no existe. Con `T`, que las funciones reciben como parámetro, no lo puede saber.
+MERGE_LAB=$(mktemp -d); montar_castellano "$MERGE_LAB"
+mkdir -p "$MERGE_LAB/repo/scripts/lab"; printf '// x\n' > "$MERGE_LAB/repo/scripts/lab/reg""istro-viejo.js"
+( cd "$MERGE_LAB/repo" && git add -A && git -c core.hooksPath=/dev/null -c user.email=b@b -c user.name=b commit -q -m "un archivo en castellano" )
 dir_rc() { local T="$1" de="$2" a="$3" etiqueta="$4"; ( cd "$T/repo" && git mv "$de" "$a" ); commitear_nombres "$T" "$etiqueta"; }
-ANTES=$(cuantos "$T")
-RC1=$(dir_rc "$T" "scripts/lab/reg""istro-viejo.js" "scripts/lab/old-log.js" "castellano a inglés"); D1=$(cuantos "$T")
-RC2=$(dir_rc "$T" "scripts/english-tool.js" "scripts/lab/herra""mienta.js" "inglés a castellano"); ( cd "$T/repo" && git reset -q --hard HEAD )
-RC3=$(dir_rc "$T" "scripts/lab/old-log.js" "scripts/lab/otro-nom""bre.js" "castellano a castellano"); ( cd "$T/repo" && git reset -q --hard HEAD )
-if [ "$RC1" = "0" ] && [ "$D1" = "$((ANTES + 1))" ] && [ "$RC2" != "0" ] && [ "$RC3" != "0" ] && [ "$(cuantos "$T")" = "$D1" ]; then
+ANTES=$(cuantos "$MERGE_LAB")
+RC1=$(dir_rc "$MERGE_LAB" "scripts/lab/reg""istro-viejo.js" "scripts/lab/old-log.js" "castellano a inglés"); D1=$(cuantos "$MERGE_LAB")
+RC2=$(dir_rc "$MERGE_LAB" "scripts/english-tool.js" "scripts/lab/herra""mienta.js" "inglés a castellano"); ( cd "$MERGE_LAB/repo" && git reset -q --hard HEAD )
+RC3=$(dir_rc "$MERGE_LAB" "scripts/lab/old-log.js" "scripts/lab/otro-nom""bre.js" "castellano a castellano"); ( cd "$MERGE_LAB/repo" && git reset -q --hard HEAD )
+if [ "$RC1" = "0" ] && [ "$D1" = "$((ANTES + 1))" ] && [ "$RC2" != "0" ] && [ "$RC3" != "0" ] && [ "$(cuantos "$MERGE_LAB")" = "$D1" ]; then
   ok "C-19 T9 SpanishNames_RenameDirections: castellano→inglés entra; inglés→castellano y castellano→castellano no"
 else
-  mal "C-19 T9 castellano→inglés $RC1 · inglés→castellano $RC2 · castellano→castellano $RC3 (commits ${ANTES}→$(cuantos "$T"))"
+  mal "C-19 T9 castellano→inglés $RC1 · inglés→castellano $RC2 · castellano→castellano $RC3 (commits ${ANTES}→$(cuantos "$MERGE_LAB"))"
 fi
-( cd "$T/repo" && git checkout -q -b rama \
+( cd "$MERGE_LAB/repo" && git checkout -q -b rama \
   && printf 'const y = process.argv.includes("%s");\n' "$C_OPT" > scripts/w.js && git add -A \
   && git -c core.hooksPath=/dev/null -c user.email=b@b -c user.name=b commit -q -m "la rama agrega un nombre" \
   && git checkout -q main && git merge -q --no-ff --no-commit rama >/dev/null 2>&1; printf 'const y = 1;\n' > scripts/w.js && git add -A )
-ANTES=$(cuantos "$T"); RC=$(commitear_nombres "$T" "merge sin el nombre")
-if [ "$RC" = "0" ] && [ "$(cuantos "$T")" -gt "$ANTES" ]; then ok "C-19 T9 el merge cuya resolución no trae el nombre de la rama entra"
-else mal "C-19 T9 el merge fue frenado (exit $RC)"; sed -n '1,12p' "$T/out.txt"; fi
-rm -rf "$T"
+ANTES=$(cuantos "$MERGE_LAB"); RC=$(commitear_nombres "$MERGE_LAB" "merge sin el nombre")
+if [ "$RC" = "0" ] && [ "$(cuantos "$MERGE_LAB")" -gt "$ANTES" ]; then ok "C-19 T9 el merge cuya resolución no trae el nombre de la rama entra"
+else mal "C-19 T9 el merge fue frenado (exit $RC)"; sed -n '1,12p' "$MERGE_LAB/out.txt"; fi
+rm -rf "$MERGE_LAB"
 
 # C-20 · T10 SpanishNames_CannotLook_Off_OtherRepo — sin la lista sale 2; apagado pasa, lo dice y deja constancia;
 # sin agent-skills avisa fuerte y pasa
