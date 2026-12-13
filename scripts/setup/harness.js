@@ -3512,9 +3512,9 @@ function cmdStartup(ctx) {
       if (rehecho) { log(`startup: ${rehecho}`); line = line ? `${line} · ${rehecho}` : rehecho; }
       const e = spawnSync('engram', ['sync', '--import'], { windowsHide: true, encoding: 'utf8', env: ctx.env, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
       if (e.status !== 0) { log(`startup: engram sync --import salió ${e.status === null ? 'matado' : e.status}`); engramLine = importNotice(e); }
-      // engram instalado y sin conectar a Claude Code (o sin jq): una vez por día se lanza de fondo la conexión, así una
-      // máquina que ya tenía el arnés se arregla con la actualización. No traba el arranque
-      if (engramClaudeLaunch(ctx, tree)) log('startup: engram sin conectar a Claude Code: lancé la conexión de fondo');
+      // engram instalado y sin conectar a Claude Code (o sin jq, o sin la pausa de su recordatorio): una vez por día se
+      // lanza de fondo, así una máquina que ya tenía el arnés se arregla con la actualización. No traba el arranque
+      if (engramClaudeLaunch(ctx, tree)) log('startup: engram sin conectar a Claude Code, o sin la pausa de su recordatorio: lancé el arreglo de fondo');
     }
 
     // 1b. la llave de la transición a un solo repo: re-apuntar el clon viejo de skills, o deshacerlo, ANTES
