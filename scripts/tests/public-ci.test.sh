@@ -1111,7 +1111,8 @@ else
   # T29 · Windows en cada pedido (T-712): el job, sus escenarios, el modo del dueño, que corra en un pedido y que el
   #       veredicto lo exija en verde
   altered "sin el job windows-pr" "fast-path windows-pr" 'return t.replace(/^  windows-pr:\n(?:(?:    .*)?\n)*/m, "").replace("windows, windows-pr, quality, coverage-xml]", "windows, quality, coverage-xml]");'
-  altered "windows-pr sin un escenario" "windows-pr" 'return t.replace("scenario: [install-pwsh, install-gitbash, update-published, edges]", "scenario: [install-pwsh, install-gitbash, edges]");'
+  altered "windows-pr sin un escenario" "windows-pr" 'return t.replace("scenario: [install-pwsh, install-gitbash, update-published, edges,", "scenario: [install-pwsh, install-gitbash, edges,");'
+  altered "windows-pr sin una parte de las suites" "windows-pr" 'return t.replace(", suites-1-of-8,", ",");'
   altered "windows-pr en otra máquina" "windows-pr" 'return t.replace(/^(  windows-pr:\n(?:    .*\n)*?)    runs-on: windows-latest/m, "$1    runs-on: ubuntu-latest");'
   altered "windows-pr en modo avisar" "windows-pr" 'return t.replace("TYCON_WINDOWS_PR_MODE: block", "TYCON_WINDOWS_PR_MODE: warn");'
   altered "windows-pr sin el modo en la llamada" "windows-pr" 'return t.replace(/ --mode "\$env:TYCON_WINDOWS_PR_MODE"/, "");'

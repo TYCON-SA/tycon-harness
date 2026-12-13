@@ -50,12 +50,29 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
-const SCENARIOS = Object.freeze(['install-pwsh', 'install-gitbash', 'update-published', 'edges']);
+// TODAS las suites portables de suites.json también en Windows (T-1053, decisión del dueño: «todas las pruebas,
+// siempre»): repartidas en SUITE_PARTS trabajos que corren a la vez, como las suites-<i>-of-<n> de Linux, con el mismo
+// corredor (scripts/tests/portable-suites.test.sh) y el mismo reparto por peso (scripts/ci/suites-shard.js). La cantidad
+// de partes sale de medir una corrida entera en Windows: cada parte tiene que entrar en su tope (CAP.suites)
+const SUITE_PARTS = 8;
+const SUITE_SCENARIOS = Object.freeze(Array.from({ length: SUITE_PARTS }, (_, i) => `suites-${i + 1}-of-${SUITE_PARTS}`));
+const SCENARIOS = Object.freeze(['install-pwsh', 'install-gitbash', 'update-published', 'edges', ...SUITE_SCENARIOS]);
+/** ¿Es una parte de las suites? `{ i, n }`, o null. */
+function suitePart(scenario) {
+  const m = /^suites-([1-9]\d*)-of-([1-9]\d*)$/.exec(String(scenario || ''));
+  return m && SUITE_SCENARIOS.includes(scenario) ? { i: Number(m[1]), n: Number(m[2]) } : null;
+}
+/**
+ * Las suites portables que NO corren en Windows por diseño, cada una con su motivo: no se saltean en silencio. Se le
+ * pasan al corredor (TYCON_PORTABLE_SKIP) antes del reparto y van al reporte de cada parte. Una suite que falla en Windows
+ * por un defecto NO va acá: va a windows-pr-known.json con su tarea (escenario `suites`, paso `suite:<nombre>`).
+ */
+const NOT_ON_WINDOWS = Object.freeze({});
 const MODES = Object.freeze(['warn', 'block']);
 const IS_WIN = process.platform === 'win32';
 // los topes, en segundos: cada paso el suyo, y el escenario entero el suyo (`SCENARIO_CAP_S`), debajo del tope del
 // trabajo en el ci.yml (40 minutos)
-const CAP = Object.freeze({ git: 120, install: 600, update: 600, doctor: 180, hook: 60, sqlite: 300, tests: 300 });
+const CAP = Object.freeze({ git: 120, install: 600, update: 600, doctor: 180, hook: 60, sqlite: 300, tests: 300, suites: 33 * 60 });
 // los comandos de instalar de la página pública (getting-started/windows.md), sin el --dry-run
 const INSTALL_ARGS = Object.freeze(['--profile', 'full', '--integrations', 'none', '--packs', 'all', '--yes']);
 // la versión anterior y la nueva, con números que cualquier árbol acepta (más altos que el piso de version.json)
@@ -127,7 +144,7 @@ function blocked(report, why) { if (!report.blocked) report.blocked = why; }
  * hay hallazgos con `block`. Fuera de Windows, «no medido» es lo esperado.
  */
 function verdict(report, { isWin = IS_WIN, known = [], today = new Date().toISOString().slice(0, 10) } = {}) {
-  const mine = known.filter((k) => k.scenario === report.scenario);
+  const mine = known.filter((k) => k.scenario === report.scenario || (k.scenario === 'suites' && suitePart(report.scenario)));
   // una intermitente (`intermittent: true`) tapa su falla hasta su fecha de revisión (`until`); vencida, deja de taparla
   // (la falla frena como nueva) y avisa. Nunca frena por pasar: a veces pasa y a veces no
   const expired = mine.filter((k) => k.intermittent === true && !(k.until >= today));
@@ -170,7 +187,22 @@ const STEP_IDS = Object.freeze({
   'install-gitbash': ['install-gitbash', 'doctor-gitbash', 'startup-hooks-gitbash'],
   'update-published': ['install-published', 'startup-hooks-published', 'update', 'doctor-updated', 'startup-hooks-updated'],
   edges: ['sqlite3-outside-path', 'waiver-key', 'lint-install', 'git-in-workdir'],
+  // cada parte de las suites: la corrida de su parte; cada suite roja es además su propio paso, `suite:<nombre>`
+  ...Object.fromEntries(SUITE_SCENARIOS.map((sc) => [sc, ['portable-suites']])),
 });
+// Una suite que falla en Windows se anota en el escenario `suites` (vale para la parte que la corra: el reparto cambia
+// con los pesos) y en el paso `suite:<nombre>`, el de su archivo, que tiene que estar en suites.json
+const SUITE_STEP = /^suite:([^/\\\s]+)$/;
+function suiteNames() {
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'suites.json'), 'utf8'));
+    return new Set([...(cfg.diarias || []), ...(cfg.semanales || [])].filter((e) => e && e.ruta).map((e) => path.posix.basename(e.ruta)));
+  } catch (_) { return new Set(); }
+}
+function knownStepOk(k) {
+  if (k.scenario === 'suites') { const m = SUITE_STEP.exec(String(k.step || '')); return Boolean(m && suiteNames().has(m[1])); }
+  return Boolean(STEP_IDS[k.scenario] && STEP_IDS[k.scenario].includes(k.step));
+}
 // los pasos que cortan su escenario y que el pedido que los arregla pasa solo
 const NOT_ANNOTATED = Object.freeze(['install-pwsh', 'install-gitbash']);
 function readKnown(file = KNOWN_FILE, { today = new Date().toISOString().slice(0, 10) } = {}) {
@@ -180,7 +212,7 @@ function readKnown(file = KNOWN_FILE, { today = new Date().toISOString().slice(0
   const seen = new Set();
   for (const k of d.known) {
     const where = JSON.stringify(k);
-    if (!k || !STEP_IDS[k.scenario] || !STEP_IDS[k.scenario].includes(k.step)) return { problem: `${path.basename(file)}: ${where} no nombra un escenario y un paso que existan` };
+    if (!k || !knownStepOk(k)) return { problem: `${path.basename(file)}: ${where} no nombra un escenario y un paso que existan` };
     if (!/^T-\d+$/.test(String(k.task || ''))) return { problem: `${path.basename(file)}: ${where} no trae su tarea (\`task\`: T-<número>)` };
     if (!String(k.why || '').trim()) return { problem: `${path.basename(file)}: ${where} no dice qué falla (\`why\`)` };
     if (NOT_ANNOTATED.includes(k.step)) return { problem: `${path.basename(file)}: ${where} anota la instalación de cero, que no se anota (corta su escenario; el pedido que la arregla pasa solo)` };
@@ -786,6 +818,67 @@ async function stepGitWorkdir(report, work) {
 // ── el reporte ──────────────────────────────────────────────────────────────────────────────────────────────
 
 const ICON = { ok: '✅', finding: '🔴', not_measured: '⚪' };
+// ── las suites (T-1053) ─────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Lo que dejó una parte del corredor de portables: `{ summary, red, times, wallMs }`, o `{ problem }` si no llegó a su
+ * renglón final (no corrió, se cortó). `red`: una entrada por suite roja, `{ name, line }`. `times`: los segundos de cada
+ * suite, del renglón marcado del registro de tiempos (`st.MARK`), de la más lenta a la más rápida.
+ */
+function suitesOutcome(out, { mark = '' } = {}) {
+  const lines = String(out || '').replace(/\r/g, '').split('\n');
+  const summary = lines.find((l) => /^suites-portables: \d+ corridas · /.test(l));
+  let times = [];
+  let wallMs = null;
+  if (mark) {
+    const m = lines.find((l) => l.startsWith(mark));
+    if (m) {
+      try {
+        const e = JSON.parse(m.slice(mark.length));
+        wallMs = e.wallMs || e.wall_ms || null;
+        times = (e.suites || []).map((x) => ({ name: path.posix.basename(String(x.s || '').replace(/\\/g, '/')), ms: x.ms, exit: x.exit })).sort((a, b) => b.ms - a.ms);
+      } catch (_) { /* sin tiempos: el veredicto no depende de ellos */ }
+    }
+  }
+  if (!summary) return { problem: `el corredor no llegó a su renglón final:\n${tail(out)}`, times, wallMs };
+  const at = lines.findIndex((l) => /^❌ portables que en una HOME vacía/.test(l));
+  const red = at < 0 ? [] : lines.slice(at + 1).filter((l) => /^ {3}· /.test(l)).map((l) => {
+    const line = l.replace(/^ {3}· /, '');
+    return { name: path.posix.basename(line.split(' ')[0].replace(/\\/g, '/')), line };
+  });
+  return { summary: summary.replace(/^suites-portables: /, ''), red, times, wallMs };
+}
+
+/** Una parte de las suites portables con el bash de Git: un hallazgo por suite roja, con su nombre de paso propio. */
+function scenarioSuites(report, work, { i, n }) {
+  const bash = IS_WIN ? gitBash() : 'bash';
+  if (!bash) return blocked(report, 'no encontré el bash de Git');
+  const skip = Object.keys(NOT_ON_WINDOWS);
+  report.declared = skip.map((ruta) => ({ suite: ruta, why: NOT_ON_WINDOWS[ruta] }));
+  const out = path.join(work, 'suites-out');
+  fs.mkdirSync(out, { recursive: true });
+  let mark = '';
+  try { mark = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'suite-times.js')).MARK || ''; } catch (_) { /* sin tiempos */ }
+  const env = Object.assign({}, process.env, {
+    TYCON_PORTABLE_SHARD: `${i}/${n}`,
+    TYCON_PORTABLE_SKIP: skip.join(','),
+    TYCON_PORTABLE_SKIP_WHY: 'que no corren en Windows por diseño (scripts/ci/windows-pr.js, NOT_ON_WINDOWS)',
+    TYCON_PORTABLE_PARALLEL: process.env.TYCON_PORTABLE_PARALLEL || '4',
+    // la salida entera de cada suite roja queda en esta carpeta, y el registro de tiempos sale en su renglón marcado
+    TYCON_PUBLIC_CI_OUT: out,
+  });
+  const r = run(bash, [path.join(ROOT, 'scripts', 'tests', 'portable-suites.test.sh').replace(/\\/g, '/')], { cwd: ROOT, env, capS: CAP.suites });
+  fs.writeFileSync(path.join(work, 'suites.log'), r.out);
+  const o = suitesOutcome(r.stdout, { mark });
+  report.suites = { part: `${i}/${n}`, wall_ms: o.wallMs || r.ms, slowest: (o.times || []).slice(0, 15) };
+  if (r.timedOut) return step(report, 'portable-suites', 'finding', `la parte ${i} de ${n} no terminó en ${CAP.suites / 60} min: hacen falta más partes\n${tail(r.out)}`, r.ms);
+  if (o.problem) return blocked(report, `la parte ${i} de ${n} de las suites: ${o.problem}`);
+  for (const x of o.red) step(report, `suite:${x.name}`, 'finding', x.line);
+  // salió rojo sin ninguna suite roja: lo que controla el corredor al final (una suite cambió el árbol)
+  if (r.code !== 0 && !o.red.length) return step(report, 'portable-suites', 'finding', `${o.summary}\n${tail(r.out)}`, r.ms);
+  step(report, 'portable-suites', 'ok', o.summary, r.ms);
+}
+
 function renderMarkdown(report, v) {
   const head = report.blocked ? '❌ NO PUDE ENSAYAR'
     : v.code ? `❌ ${v.findings.length ? `${v.findings.length} hallazgo(s) nuevo(s), modo block` : v.staleBlocks.length ? 'una falla anotada ya no falla: sacá su anotación' : 'no midió'}`
@@ -802,6 +895,14 @@ function renderMarkdown(report, v) {
   for (const k of v.stale.filter((x) => x.intermittent === true && !v.expired.includes(x))) out.push('', `ℹ️ ${k.scenario}/${k.step} hoy pasó; sigue anotada como intermitente hasta el ${k.until} (${k.task}).`);
   for (const k of v.expiring) out.push('', `⚠️ la revisión de ${k.scenario}/${k.step} (intermitente, ${k.task}) vence el ${k.until}: firmá una fecha nueva si sigue fallando a veces, o sacá la anotación si se arregló.`);
   for (const k of v.expired) out.push('', `⚠️ la revisión de ${k.scenario}/${k.step} (intermitente, ${k.task}) venció el ${k.until} y ya no tapa su falla: firmá una fecha nueva si sigue fallando a veces, o sacá la anotación si se arregló.`);
+  if (report.declared && report.declared.length) {
+    out.push('', '### No corren en Windows, por diseño', '');
+    for (const d of report.declared) out.push(`- ${d.suite}: ${d.why}`);
+  }
+  if (report.suites && report.suites.slowest.length) {
+    out.push('', `### Suites · parte ${report.suites.part}: ${(report.suites.wall_ms / 1000 / 60).toFixed(1)} min, las más lentas`, '', '| suite | s | salida |', '|---|---|---|');
+    for (const e of report.suites.slowest) out.push(`| ${e.name} | ${(e.ms / 1000).toFixed(1)} | ${e.exit} |`);
+  }
   for (const [label, h] of Object.entries(report.hooks || {})) {
     out.push('', `### Ganchos de arranque · ${label}: ${h.count}, ${(h.wall_ms / 1000).toFixed(1)} s a la vez`, '', '| gancho | s | salida |', '|---|---|---|');
     for (const e of [...h.each].sort((a, b) => b.ms - a.ms)) out.push(`| ${e.name} | ${(e.ms / 1000).toFixed(1)} | ${e.timed_out ? 'tope' : e.code} |`);
@@ -848,6 +949,7 @@ async function main(argv) {
     if (scenario === 'install-pwsh') await scenarioInstall(report, dir, 'pwsh');
     else if (scenario === 'install-gitbash') await scenarioInstall(report, dir, 'gitbash');
     else if (scenario === 'update-published') await scenarioUpdate(report, dir);
+    else if (suitePart(scenario)) scenarioSuites(report, dir, suitePart(scenario));
     else {
       stepSqlite(report, dir);
       if (!report.blocked) stepWaiverKey(report);
@@ -878,4 +980,4 @@ function finish(report, dir, list) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, workProblem, main };
+module.exports = { SUITE_PARTS, SUITE_SCENARIOS, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, workProblem, main };

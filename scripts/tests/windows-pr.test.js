@@ -339,3 +339,53 @@ test('T14 @fix-T-908 git-in-workdir: la medición corre en un Node y contesta to
     for (const c of W.GIT_PROBE_CASES) assert.strictEqual(W.whichGit(got[c]), 'real', `${c}: ${got[c]}`);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('T15 @fix-T-1053 las partes de las suites: todas en el guion, del 1 al n, y nada más es una parte', () => {
+  assert.strictEqual(W.SUITE_SCENARIOS.length, W.SUITE_PARTS);
+  W.SUITE_SCENARIOS.forEach((sc, k) => assert.deepStrictEqual(W.suitePart(sc), { i: k + 1, n: W.SUITE_PARTS }));
+  for (const no of ['edges', `suites-0-of-${W.SUITE_PARTS}`, `suites-${W.SUITE_PARTS + 1}-of-${W.SUITE_PARTS}`, 'suites-1-of-99', 'suites-1-of-8x']) assert.strictEqual(W.suitePart(no), null, no);
+  // lo que no corre en Windows por diseño lleva su motivo, y es una suite declarada
+  const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'suites.json'), 'utf8'));
+  const rutas = new Set([...(cfg.diarias || []), ...(cfg.semanales || [])].map((e) => e && e.ruta));
+  for (const [ruta, why] of Object.entries(W.NOT_ON_WINDOWS)) { assert.ok(rutas.has(ruta), ruta); assert.ok(String(why).trim().length > 10, ruta); }
+});
+
+test('T16 @fix-T-1053 lo que dejó el corredor: el resumen, una entrada por suite roja y los tiempos del renglón marcado', () => {
+  const out = [
+    'suites-portables: parte 1 de 8 …',
+    '✅ a.test.js (2s)',
+    'SUITE-TIMES {"v":1,"wall_ms":61000,"suites":[{"s":"tests/a.test.js","ms":2000,"exit":0},{"s":"tests/b.test.sh","ms":9000,"exit":1}]}',
+    '',
+    'suites-portables: 2 corridas · 1 verdes · 1 rojas · 0 no medidas · 61s con 4 a la vez',
+    '❌ portables que en una HOME vacía y sin herramientas NO dieron verde — se corrige su `requiere`…',
+    '   · tests/b.test.sh (exit 1) — ❌ caso 3',
+  ].join('\r\n');
+  const o = W.suitesOutcome(out, { mark: 'SUITE-TIMES ' });
+  assert.match(o.summary, /^2 corridas · 1 verdes · 1 rojas/);
+  assert.deepStrictEqual(o.red, [{ name: 'b.test.sh', line: 'tests/b.test.sh (exit 1) — ❌ caso 3' }]);
+  assert.strictEqual(o.wallMs, 61000);
+  assert.deepStrictEqual(o.times.map((t) => t.name), ['b.test.sh', 'a.test.js']);
+  // sin el renglón final no hay veredicto: no pudo correr
+  assert.ok(W.suitesOutcome('❌ suites-portables: no quedó node en el PATH armado').problem);
+});
+
+test('T17 @fix-T-1053 una suite roja en Windows se anota en `suites` y vale en la parte que la corra; otra suite frena', () => {
+  const dir = tmp();
+  const file = path.join(dir, 'known.json');
+  const entry = { scenario: 'suites', step: 'suite:windows-pr.test.js', task: 'T-1', why: 'falla en Windows', match: 'exit 1' };
+  fs.writeFileSync(file, JSON.stringify({ known: [entry] }));
+  const list = W.readKnown(file);
+  assert.ok(list.known, list.problem);
+  const sc = W.SUITE_SCENARIOS[W.SUITE_SCENARIOS.length - 1];
+  const r = W.newReport(sc, 'block');
+  W.step(r, 'suite:windows-pr.test.js', 'finding', 'tests/windows-pr.test.js (exit 1)');
+  W.step(r, 'portable-suites', 'ok', '1 corridas');
+  assert.strictEqual(W.verdict(r, { known: list.known, isWin: true }).code, 0);
+  W.step(r, 'suite:otra.test.js', 'finding', 'tests/otra.test.js (exit 1)');
+  assert.strictEqual(W.verdict(r, { known: list.known, isWin: true }).code, 1);
+  // la anotación no vale en un escenario que no es de suites, y una suite que no está en suites.json no se anota
+  assert.strictEqual(W.verdict(Object.assign(W.newReport('edges', 'block'), { steps: r.steps.slice(0, 1) }), { known: list.known, isWin: true }).code, 1);
+  fs.writeFileSync(file, JSON.stringify({ known: [Object.assign({}, entry, { step: 'suite:no-existe.test.js' })] }));
+  assert.ok(W.readKnown(file).problem);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
