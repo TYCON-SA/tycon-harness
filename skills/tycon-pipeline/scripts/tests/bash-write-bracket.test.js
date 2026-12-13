@@ -25,17 +25,36 @@ function corral() {
   return { home, dir };
 }
 
-/** El freno de verdad, en su proceso: la salida, lo que dijo y lo que quedó en su registro de errores. */
-function correr({ home, dir }, command) {
+// Lo que espera una llamada que no mide tiempo: sólo corta un freno colgado. Las que miden tiempo usan `topeMedido`.
+const ESPERA = 120000;
+
+/**
+ * El freno de verdad, en su proceso: la salida, lo que dijo, lo que quedó en su registro de errores y cuánto tardó. Pasado
+ * `tope` lo corta, y la salida queda en null.
+ */
+function correr({ home, dir }, command, tope = ESPERA) {
   const log = path.join(home, '.claude', '.tycon-pipeline', 'hook-errors.log');
   fs.rmSync(log, { force: true });
+  const desde = performance.now();
   const base = {};
   for (const [k, v] of Object.entries(process.env)) if (!k.startsWith('TYCON_')) base[k] = v;
   const r = spawnSync(process.execPath, [GATE], {
     input: JSON.stringify({ tool_name: 'Bash', session_id: 's-corchete', cwd: dir, tool_input: { command } }),
-    env: { ...base, HOME: home, USERPROFILE: home, TYCON_NO_RUN_CHANGE: '1' }, encoding: 'utf8', timeout: 15000,
+    env: { ...base, HOME: home, USERPROFILE: home, TYCON_NO_RUN_CHANGE: '1' }, encoding: 'utf8', timeout: tope,
   });
-  return { salida: r.status, stderr: String(r.stderr), log: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '' };
+  return { salida: r.status, stderr: String(r.stderr), log: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '', ms: Math.round(performance.now() - desde) };
+}
+
+/**
+ * El tope de una llamada que mide si el freno se cuelga: ocho veces lo que tarda ahora con un texto del mismo largo sin
+ * comodines, y nunca menos de 15 s. Un tope fijo saca pedidos sanos cuando la máquina está cargada (en la cola, una llamada
+ * de 3 a 7 s pasó los 15 s); medido en el mismo momento, la carga estira la base igual que la llamada. Lo cuadrático no
+ * se esconde en ese margen: con 300 KB tarda horas, no ocho veces lo lineal.
+ */
+function topeMedido(c, largo) {
+  const base = correr(c, `python3 -c "open('salida.txt','w').write('x'); print('${'x'.repeat(largo)}')"`);
+  assert.strictEqual(base.salida, 0, 'la base de la medida terminó y dejó pasar el comando');
+  return Math.max(15000, 8 * base.ms);
 }
 
 const HISTORIA = /HISTORIA ESCRITA POR CONSOLA/;
@@ -173,10 +192,11 @@ test('T11 Glob_StarsBetweenLetters_DoesNotHang', () => {
   const c = corral();
   fs.writeFileSync(path.join(c.dir, 'a'.repeat(200)), 'x');
   const texto = `${'*a'.repeat(30)}*b`;
-  const sinHistoria = correr(c, `python3 -c "open('salida.txt','w').write('x'); print('${texto}')"`);
-  assert.strictEqual(sinHistoria.salida, 0, 'terminó y dejó pasar lo que no toca una historia');
-  const conHistoria = correr(c, `python3 -c "open('specs/story-1.1.md','w').write('x'); print('${texto}')"`);
-  assert.strictEqual(conHistoria.salida, 2, 'terminó y frenó la escritura de la historia');
+  const tope = topeMedido(c, texto.length);
+  const sinHistoria = correr(c, `python3 -c "open('salida.txt','w').write('x'); print('${texto}')"`, tope);
+  assert.strictEqual(sinHistoria.salida, 0, `terminó y dejó pasar lo que no toca una historia (${sinHistoria.ms} ms, tope ${tope} ms)`);
+  const conHistoria = correr(c, `python3 -c "open('specs/story-1.1.md','w').write('x'); print('${texto}')"`, tope);
+  assert.strictEqual(conHistoria.salida, 2, `terminó y frenó la escritura de la historia (${conHistoria.ms} ms, tope ${tope} ms)`);
 });
 
 // T12 Glob_InsideClass_IsLiteral
@@ -197,16 +217,17 @@ test('T12 Glob_InsideClass_IsLiteral', () => {
 // T13 Glob_LongRunOfOpenBrackets_DoesNotHang
 // 🔴 Falla con: buscar el cierre hasta el final en cada corchete, también cuando al final hay un cierre con un rango al revés,
 //    o armar el comodín de nuevo por cada carpeta: el tiempo crece con el cuadrado del largo del texto, y el freno que no
-//    termina deja pasar el comando.
+//    termina deja pasar el comando. El tope de cada llamada se mide antes de cada texto (`topeMedido`).
 test('T13 Glob_LongRunOfOpenBrackets_DoesNotHang', () => {
   const c = corral();
   const largo = 300 * 1024;
   for (const texto of ['['.repeat(largo), `${'['.repeat(largo)}z-a]`, '[[[z-a]'.repeat(Math.floor(largo / 7)), `${'['.repeat(63)}z-a]`.repeat(Math.floor(largo / 67))]) {
     const nombre = `${texto.slice(0, 4)}…${texto.slice(-4)}`;
-    const sinHistoria = correr(c, `python3 -c "open('salida.txt','w').write('x'); print('${texto}')"`);
-    assert.strictEqual(sinHistoria.salida, 0, `${nombre}: terminó y dejó pasar lo que no toca una historia`);
-    const conHistoria = correr(c, `python3 -c "open('specs/story-1.1.md','w').write('x'); print('${texto}')"`);
-    assert.strictEqual(conHistoria.salida, 2, `${nombre}: terminó y frenó la escritura de la historia`);
+    const tope = topeMedido(c, texto.length);
+    const sinHistoria = correr(c, `python3 -c "open('salida.txt','w').write('x'); print('${texto}')"`, tope);
+    assert.strictEqual(sinHistoria.salida, 0, `${nombre}: terminó y dejó pasar lo que no toca una historia (${sinHistoria.ms} ms, tope ${tope} ms)`);
+    const conHistoria = correr(c, `python3 -c "open('specs/story-1.1.md','w').write('x'); print('${texto}')"`, tope);
+    assert.strictEqual(conHistoria.salida, 2, `${nombre}: terminó y frenó la escritura de la historia (${conHistoria.ms} ms, tope ${tope} ms)`);
   }
 });
 
