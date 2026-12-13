@@ -133,6 +133,14 @@ test('NombreProtegidoDeletreadoConComodines_Frena @fix-T-1069', (t) => {
     [`rm ${e}/p[r${'A'.repeat(600)}]oduction-index.json`],
     [`X=p[r${'A'.repeat(600)}]oduction-index.json; rm ${e}/$X`],
     [`rm -rf .tyco[n${'A'.repeat(600)}]`, m.casa],
+    // un patrón guardado en una variable tiene sus comillas como letras: no unen dos clases
+    [`X=[p\\"]roduction-index.jso[n\\"]; rm ${m.pipeline}/$X`],
+    [`X=[p\\"]roduction-index.jso[n\\"]; rm ${e}/$X`],
+    [`X=[p\\$\\(]roduction-index.jso[n\\)]; rm ${e}/$X`],
+    // con una expansión adentro, dónde cierra la clase depende de su valor
+    [`rm ${e}/[\$Y]p]roduction-index.json`],
+    [`rm ${e}/["\$(echo "p]")"]roduction-index.json`],
+    [`rm ${e}/[\`echo ]\`p]roduction-index.json`],
     // fuera de la carpeta del estado cuenta el nombre, como el literal
     [`rm [p]roduction-index.json`],
     [`rm ${m.repo}/produc[ct]ion-memory.json`],

@@ -1227,6 +1227,10 @@ function parsear(raw, ctx, asignacion, subst) {
   // 🔴 la profundidad tiene tope: llaves o paréntesis anidados a 1.500 niveles (unos 6 KB) desbordaban la pila, y la
   // excepción salía del expansor como una falla cualquiera (8.14 #26). Ningún nombre de verdad anida tanto: es indecidible.
   let nesting = 0; let forks = 0;
+  // lo recorrido buscando el cierre de una clase en este texto crudo (ver cierreDeClase), y el fin de cada tramo de ruta
+  const cierresCrudos = { memo: new Map(), sinCierre: {} };
+  const tramos = new Map();
+  const proximos = {};
   // desde la `{` en s[i]: dónde la cierra bash (una `}` de primer nivel después de una coma de primer nivel), o -1
   const skipQuoted = (j) => {
     const c = s[j];
@@ -1236,6 +1240,40 @@ function parsear(raw, ctx, asignacion, subst) {
     if (c === '$' && s[j + 1] === '{') { const k = cierreDe(s, j + 1); return k < 0 ? s.length : k; }
     return -1;
   };
+  // lo que empieza en j y no cierra una clase, sólo si cierra: una construcción sin cerrar no se salta (se tragaría el
+  // resto de la palabra, con la ruta que sigue)
+  const saltarCerrado = (j) => {
+    const sj = skipQuoted(j);
+    if (sj < 0) return -1;
+    const c = s[j];
+    if (c === '\\') return sj;
+    const esperado = c === '$' ? ({ '(': ')', '{': '}', "'": "'" })[s[j + 1]] : c;
+    return sj > j && sj < s.length && s[sj] === esperado ? sj : -1;
+  };
+  // la primera `/` desde j0 que separa carpetas: entre comillas también separa; dentro de `$(…)`, `${…}` o `\`…\``
+  // cerrados no. Lo recorrido se guarda: una palabra con muchos `[` no la vuelve a buscar en cada uno
+  const finDeTramo = (j0) => {
+    const camino = []; let j = j0; let r = s.length;
+    while (j < s.length) {
+      if (tramos.has(j)) { r = tramos.get(j); break; }
+      camino.push(j);
+      const c = s[j];
+      if (c === '/') { r = j; break; }
+      if (c === '\\') { j += 2; continue; }
+      if (c === '`' || (c === '$' && (s[j + 1] === '(' || s[j + 1] === '{'))) { const sj = saltarCerrado(j); if (sj >= 0) { j = sj + 1; continue; } }
+      j++;
+    }
+    for (const x of camino) tramos.set(x, r);
+    return r;
+  };
+  // ¿hay alguna de estas letras entre a y b? La última búsqueda de cada una se guarda (las consultas van hacia adelante)
+  const hayEntre = (letras, a, b) => [...letras].some((ch) => {
+    const g = proximos[ch];
+    let r;
+    if (g && g.desde <= a && (g.en < 0 || g.en >= a)) r = g.en;
+    else { r = s.indexOf(ch, a); proximos[ch] = { desde: a, en: r }; }
+    return r >= 0 && r < b;
+  });
   const bashBraceClose = (i, fin) => {
     let nivel = 0; let coma = false;
     for (let j = i + 1; j < fin; j++) {
@@ -1335,13 +1373,23 @@ function parsear(raw, ctx, asignacion, subst) {
       if (c === '*') { while (s[i + 1] === '*' && i + 1 < fin) i++; dst.push(lit('*')); continue; }   // `**` = `*`
       if (c === '?') { dst.push(lit('?')); continue; }
       if (c === '[') {
-        const cierre = globClassEnd(s, i);
-        if (cierre > 0 && cierre < fin) {
+        // en el texto crudo, un `]` entre comillas o dentro de una expansión no cierra la clase
+        let k0 = i + 1; if (s[k0] === '!' || s[k0] === '^') k0++; if (s[k0] === ']') k0++;
+        const cierre = cierreDeClase(s, k0, saltarCerrado, cierresCrudos);
+        const cierra = cierre > 0 && cierre < fin;
+        // una expansión o comillas adentro (`[$Y]p]`: con Y vacía es `[]p]`), o una expansión después de una clase que no
+        // cierra: dónde cierra depende de un valor que no se lee. Hasta la próxima `/` se lee como cualquier cosa, y se
+        // recorre igual para anotar sus sustituciones
+        const finT = Math.min(finDeTramo(i + 1), fin);
+        if (cierra ? hayEntre('$`\'"', i + 1, cierre) : hayEntre('$`', i + 1, finT)) {
+          try { secuencia(i + 1, finT, []); } catch (e) { if (!(e instanceof Indecidible)) throw e; }
+          dst.push(lit('*')); i = finT - 1; continue;
+        }
+        if (cierra) {
+          // con un escape o una clase de POSIX (`[\!p]`, `[[:alpha:]]`), cualquier letra: sacarle el escape cambia lo que
+          // significa (`[\!p]` pasa a negar), y el lado seguro es casar de más
           const clase = s.slice(i, cierre + 1);
-          // una clase con un escape, una clase de POSIX, una variable o comillas (`[\!p]`, `[[:alpha:]]`, `[$X]`) se lee
-          // como cualquier letra: sacarle el escape cambia lo que significa (`[\!p]` pasa a negar), la variable no se lee
-          // adentro de la clase, y el lado seguro es casar de más
-          dst.push(lit(/\\|\[[:=.]|[$`'"]/.test(clase.slice(1, -1)) ? '?' : clase)); i = cierre; continue;
+          dst.push(lit(/\\|\[[:=.]/.test(clase.slice(1, -1)) ? '?' : clase)); i = cierre; continue;
         }
         dst.push(lit('\\[')); continue;
       }
@@ -1498,46 +1546,53 @@ function expandWord(raw, ctx, opts) {
 }
 
 /**
- * Dónde cierra la clase que abre el `[` de `p[i]`, como la lee el shell: un `!` o un `^` al principio niega, un `]`
- * justo después es una letra de la clase, un escape no la cierra, `[:alpha:]` (también `[=a=]` y `[.a.]`) va entero, y
- * un `]` entre comillas o dentro de `${…}` o `$(…)` tampoco la cierra. -1 si no cierra: entonces el `[` es una letra.
- * El cierre desde cada posición se calcula una sola vez por texto, de atrás hacia adelante: buscarlo letra por letra en
- * cada `[` de una palabra larga tarda el cuadrado o el cubo del largo, y el freno se pasa de su reloj (con el reloj
- * vencido el registro deja pasar el comando).
+ * Dónde cierra la clase que abre el `[` del patrón `p[i]` (un patrón ya leído: sus comillas y sus `$` son letras),
+ * como lo lee el shell: un `!` o un `^` al principio niega, un `]` justo después es una letra de la clase, un escape
+ * no la cierra y `[:alpha:]` (también `[=a=]` y `[.a.]`) va entero. -1 si no cierra: entonces el `[` es una letra.
+ * El texto crudo de un comando lo lee el parser, que además salta comillas y expansiones.
  */
-let cierresGuardados = { texto: null, cierre: null };
-function cierresDeClase(p) {
-  if (cierresGuardados.texto === p) return cierresGuardados.cierre;
-  const n = p.length;
-  // dónde aparece por primera vez, desde cada posición, el final de cada par
-  const prox = {};
-  for (const d of [':]', '=]', '.]', '"', "'", '}', ')']) {
-    const a = new Int32Array(n + 1).fill(-1);
-    for (let k = n - 1; k >= 0; k--) a[k] = p.startsWith(d, k) ? k : a[k + 1];
-    prox[d] = a;
-  }
-  const cierre = new Int32Array(n + 1).fill(-1);
-  const desde = (j) => (j >= 0 && j < n ? cierre[j] : -1);
-  for (let k = n - 1; k >= 0; k--) {
-    const c = p[k];
-    if (c === '\\') { cierre[k] = desde(k + 2); continue; }
-    if (c === ']') { cierre[k] = k; continue; }
-    let par = null; let ini = k + 1;
-    if (c === '[' && /[:=.]/.test(p[k + 1] || '')) { par = p[k + 1] + ']'; ini = k + 2; }
-    else if (c === '"' || c === "'") par = c;
-    else if (c === '$' && (p[k + 1] === '{' || p[k + 1] === '(')) { par = p[k + 1] === '{' ? '}' : ')'; ini = k + 2; }
-    const f = par && ini < n ? prox[par][ini] : -1;
-    cierre[k] = f >= 0 ? desde(f + par.length) : desde(k + 1);
-  }
-  cierresGuardados = { texto: p, cierre };
-  return cierre;
-}
 function globClassEnd(p, i) {
   let k = i + 1;
   if (p[k] === '!' || p[k] === '^') k++;
   if (p[k] === ']') k++;
-  if (k >= p.length) return -1;
-  return cierresDeClase(p)[k];
+  return cierreDeClase(p, k, (j) => (p[j] === '\\' ? j + 1 : -1));
+}
+/**
+ * El cierre de una clase recorriendo `p` desde `k0`: `saltar(j)` dice dónde termina lo que empieza en `j` y no cierra
+ * (un escape, unas comillas), o -1. Lo recorrido se guarda por texto: buscar el cierre letra por letra en cada `[` de
+ * una palabra larga tarda el cuadrado o el cubo del largo, y el freno se pasa de su reloj (con el reloj vencido, el
+ * registro deja pasar el comando). El cierre de un `[:` se busca una sola vez por tramo.
+ */
+let cierresGuardados = { texto: null, saltar: null, memo: null, sinCierre: null };
+function cierreDeClase(p, k0, saltar, guardado) {
+  let g = guardado;
+  if (!g) {
+    if (cierresGuardados.texto !== p || cierresGuardados.saltar !== String(saltar)) {
+      cierresGuardados = { texto: p, saltar: String(saltar), memo: new Map(), sinCierre: {} };
+    }
+    g = cierresGuardados;
+  }
+  const camino = [];
+  let k = k0; let r = -1;
+  while (k < p.length) {
+    if (g.memo.has(k)) { r = g.memo.get(k); break; }
+    camino.push(k);
+    const s = saltar(k);
+    if (s >= 0) { k = s + 1; continue; }
+    const c = p[k];
+    if (c === ']') { r = k; break; }
+    if (c === '[' && /[:=.]/.test(p[k + 1] || '')) {
+      const d = p[k + 1] + ']';
+      // la última búsqueda de cada cierre vale para las consultas que caen entre donde empezó y donde lo encontró
+      const u = g.sinCierre[d];
+      const f = u && u.desde <= k + 2 && (u.en < 0 || u.en >= k + 2) ? u.en : p.indexOf(d, k + 2);
+      g.sinCierre[d] = u && u.en === f && u.desde <= k + 2 ? u : { desde: k + 2, en: f };
+      if (f >= 0) { k = f + 2; continue; }
+    }
+    k++;
+  }
+  for (const x of camino) g.memo.set(x, r);
+  return r;
 }
 /** ¿El patrón no tiene comodines sin escapar? */
 function patternIsLiteral(p) {
