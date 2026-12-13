@@ -22,7 +22,7 @@ const { isCodeFile, isManifestFile, NEVER_CODE_SEGMENTS } = require('./story-gat
 // para que el mensaje diga que no se pudo resolver en vez de presentarlo como código del repo sin más.
 // (Un lector compartido, `scripts/lib/shell-parse.js`, no sirve acá:
 // da rutas falsas — la cabecera de command-vars.js dice por qué.)
-const { expandirRuta, cadenaAnsiC } = require('./command-vars.js');
+const { expandirRuta, cadenaAnsiC, ASIGNACION_DE_ENV } = require('./command-vars.js');
 const { logHookError } = require('./bash-gate-net.js');
 const { versionadoEnElArbolPropio, versionadoSinMemo } = require('./bash-gate-git-batch.js');
 
@@ -1080,9 +1080,8 @@ const SIGUE_UN_COMANDO = new Set(['then', 'do', 'else', 'elif', 'if', 'while', '
 // el valor de una asignación: cada pedazo se lee de una sola forma. Un `$` suelto no puede ir seguido de comilla, así
 // `$'…'` es siempre una cadena y un `$''` repetido no abre caminos que crecen al doble por cada uno
 const VALOR_DE_ASIGNACION = String.raw`(?:\$'(?:\\.|[^'\\])*'|'[^']*'|"(?:\\.|[^"\\])*"|\\.|\$(?!')|[^\s'"\\$])*`;
-// los prefijos que no cambian qué comando corre
-// `sudo` con sus opciones; las que llevan valor (`-u root`), con él
-const PREFIJO = new RegExp(String.raw`^(?:\(\s*|[A-Za-z_]\w*=${VALOR_DE_ASIGNACION}\s+|sudo\s+(?:-[ugCDhprtTUR]\s+\S+\s+|-\S+\s+)*|command\s+|exec\s+|nice\s+(?:-n\s+\S+\s+)?|nohup\s+|env\s+(?:-\S+\s+)*(?:[A-Za-z_]\w*=${VALOR_DE_ASIGNACION}\s+)*|timeout\s+(?:-\S+\s+)*\S+\s+)+`);
+// los prefijos que no cambian qué comando corre, y las opciones con valor (`-u root`) con él
+const PREFIJO = new RegExp(String.raw`^(?:\(\s*|[A-Za-z_]\w*=${VALOR_DE_ASIGNACION}\s+|sudo\s+(?:-[ugCDhprtTUR]\s+\S+\s+|-\S+\s+)*|command\s+|exec\s+|nice\s+(?:-n\s+\S+\s+)?|nohup\s+|env\s+(?:-[iv0]*[uCPa]\s+\S+\s+|-\S+\s+|${ASIGNACION_DE_ENV}${VALOR_DE_ASIGNACION}\s+)*|timeout\s+(?:-\S+\s+)*\S+\s+)+`);
 // los parámetros de Remove-Item que llevan un valor que no es la ruta
 const PS_CON_VALOR = /^-(?:filter|include|exclude|erroraction|ea|credential|stream|warningaction|wa|informationaction|ia)$/i;
 
