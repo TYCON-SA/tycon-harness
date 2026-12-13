@@ -10,7 +10,7 @@
  *
  * CUÁNDO SE LISTA. Sólo con la forma simple, escrita tal cual: `git [-C <carpeta>] archive [--format …] [--prefix …]
  * [-v] [-0…-9] [--worktree-attributes] <rama> [--] [<rutas>…] | tar …`, con la tubería sola (no `||` ni `|&`) y sin
- * que `tar` lea otra entrada (`<`) o el archivo que dicen `TAPE` o `TAR_OPTIONS`, y con el `tar` simple (`tarSimple`: extraer
+ * que `tar` (que empieza su tramo, sin un grupo alrededor) lea otra entrada (ningún `<` en el comando) o el archivo que dicen `TAPE` o `TAR_OPTIONS`, y con el `tar` simple (`tarSimple`: extraer
  * con un solo `-C`, sin opciones que lleven lo listado a otra carpeta). Cualquier otra cosa (otro repo con
  * `--remote`, archivos agregados con `--add-file`, una salida a archivo, una variable, un comodín, un grupo `{ …; }`
  * delante, una función o un alias con el nombre de `git` o de `tar`, una variable de git) no se lista: null, y el freno
@@ -160,7 +160,10 @@ function listar({ carpeta, rama, rutas, prefijo }) {
  */
 function contenidoDeGitArchive(tramo, textos, base, comando) {
   const propio = String(tramo).trim();
-  if (/[<]/.test(propio) || REDEFINE.test(String(comando)) || VARIABLES_QUE_CAMBIAN.test(String(comando))) return null;
+  // el `tar` empieza su tramo, sin un grupo `{ … }` ni `( … )` alrededor, y nada en el comando cambia una entrada: una
+  // redirección del grupo (`| { tar …; } < otro.tar`) gana a la tubería (la segunda vuelta del pase adversarial)
+  if (!/^(?:\S*\/)?(?:tar|bsdtar)(?=\s|$)/.test(propio) || String(comando).includes('<')) return null;
+  if (REDEFINE.test(String(comando)) || VARIABLES_QUE_CAMBIAN.test(String(comando))) return null;
   if (process.env.TAPE || process.env.TAR_OPTIONS) return null;
   const lista = [];
   let vistos = 0;

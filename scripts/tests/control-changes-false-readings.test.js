@@ -100,6 +100,11 @@ test('Constancias_GitArchiveATar_SeListaAntes', () => {
       'git archive otra skills | tar -x -C sub --directory=../.github/control-changes',
       'git archive otra skills | tar -xP -C sub',
       'git archive otra skills | tar -x -C sub skills/a.js --to-command=sh',
+      // una redirección de entrada del grupo que contiene al tar gana a la tubería (segunda vuelta del pase)
+      'git archive otra skills | { tar -x -C sub; } < falta.tar',
+      'git archive otra skills | { tar -x -C sub; } 0< falta.tar',
+      'git archive otra skills | ( tar -x -C sub ) < falta.tar',
+      'git archive otra skills | { tar -x -C sub; }',
     ];
     for (const c of frenan) assert.ok(frena(correr(c)), `frena: ${c}`);
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }
