@@ -390,9 +390,20 @@ function testsFailedCount(marker) {
   } catch { return null; }
 }
 
-function hardEscape() {
-  if (process.env.STOP_AUTONOMY === '1') return true;
-  try { return fs.existsSync(path.join(STATE_DIR, 'STOP_AUTONOMY')); } catch { return false; }
+// El botón de pánico: la variable del entorno de la herramienta, o el archivo del estado con el motivo de la persona
+// adentro (lib/autonomy-decision.js `panico`). Cada vez que detiene, y cada vez que hay un archivo con ese nombre que no
+// vale (vacío, una carpeta, un enlace), queda un renglón en gates.log: no detiene sin rastro, y lo que no vale se ve (T-1039)
+function hardEscape(sessionId, marker) {
+  const ad = require('./lib/autonomy-decision.js');
+  const anotar = (status, motivo) => {
+    try { require('./lib/story-gate-io.js').appendLog(STATE_DIR, 'gates.log', sessionId, { repoPath: (marker && marker.repoPath) || null, name: 'autonomy-panic', status, motivo }); } catch { /* el registro no decide */ }
+  };
+  if (process.env.STOP_AUTONOMY === '1') { anotar('stopped', ad.panico(STATE_DIR, process.env)); return true; }
+  let a = null;
+  try { a = ad.archivoDelPanico(STATE_DIR); } catch { a = null; }
+  if (a && a.vale) { anotar('stopped', `el archivo STOP_AUTONOMY: ${a.motivo.slice(0, 200)}`); return true; }
+  if (a && a.esta) anotar('ignored', `STOP_AUTONOMY ${a.motivo}`);
+  return false;
 }
 
 function escalate(sessionId, marker, reason, failures) {
@@ -535,7 +546,7 @@ function main() {
   }
 
   // Botón de pánico.
-  if (hardEscape()) return escalate(sessionId, marker, 'hard-escape (STOP_AUTONOMY)', ['(detenido manualmente)']);
+  if (hardEscape(sessionId, marker)) return escalate(sessionId, marker, 'hard-escape (STOP_AUTONOMY)', ['(detenido manualmente)']);
 
   const last = Array.isArray(marker.lastFailures) ? marker.lastFailures : [];
   const gate = computeGate(marker);

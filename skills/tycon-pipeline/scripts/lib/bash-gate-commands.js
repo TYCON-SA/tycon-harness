@@ -537,7 +537,8 @@ function editaEnSitio(cmd) {
         if (!['sed', 'gsed', 'perl', 'ruby', 'awk', 'gawk', 'ed', 'ex'].includes(c)) continue;
         const resto = words.slice(k + 1);
         if (['sed', 'gsed', 'perl', 'ruby'].includes(c) && resto.some(opcionI)) return true;
-        if (['sed', 'gsed'].includes(c) && sedConEfectos(resto)) return true;
+        // el `)` que cierra el `$(…)` donde corre (`f=$(ls | sed -n 3p)`) no es del guion: el texto de adentro se lee igual
+        if (['sed', 'gsed'].includes(c) && sedConEfectos(resto.map((w) => (w.split(')').length > w.split('(').length ? w.replace(/\)+$/, '') : w)))) return true;
         if (['awk', 'gawk'].includes(c) && resto.some((w, j) => w === '-iinplace' || (w === '-i' && resto[j + 1] === 'inplace'))) return true;
         if (k === 0 && (c === 'ed' || c === 'ex')) return true;
       }

@@ -249,6 +249,7 @@ function parseArgs(argv) {
     else if (x === '--staged') a.mode = 'staged';
     else if (x === '--range') { a.mode = 'range'; a.range = value(++i, x); } else if (x === '--config-from') a.configFrom = value(++i, x);
     else if (x === '--json') a.json = true;
+    else if (x === '--preview') a.preview = true;   // el aviso al escribir (on-publish-write.js): mira igual y no anota
     else throw new CouldNotLook(`opción desconocida: ${x}`);
   }
   if (!SOURCES.includes(a.source)) throw new CouldNotLook(`--source es arnes o agent-skills (no «${a.source}»)`);
@@ -516,7 +517,10 @@ function startsHere(source, parents) {
 
 /** Un lector de objetos por sha, con memoria, por repo. */
 function blobReader(dirs) {
-  return (source, obj) => exporter.leerObjetos({ dir: dirs[source] }, [obj]).get(obj);   // recuerda lo ya leído
+  const read = (source, obj) => exporter.leerObjetos({ dir: dirs[source] }, [obj]).get(obj);   // recuerda lo ya leído
+  // muchos de una vez, a la misma memoria: dos procesos de git por tanda en vez de dos por objeto
+  read.prefetch = (source, objs) => { if (objs.length) exporter.leerObjetos({ dir: dirs[source] }, objs); };
+  return read;
 }
 
 const gitBlobSha = (buf) => crypto.createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex');
@@ -1497,6 +1501,7 @@ function report(result, ownSource) {
 // `maintained`, `env`, `harness`; null si no hubo), nunca su contenido ni su ruta.
 function record(args, { outcome, verdict, rule, files = 0, findings = [], ms = 0, extra = null }) {
   if (args.mode !== 'staged') return;   // el pull request y las repeticiones no son commits de una máquina
+  if (args.preview) return;   // el aviso al escribir no es un commit: anotarlo contaría un freno que no frenó
   const counts = {};
   const other = {};
   for (const f of findings) {

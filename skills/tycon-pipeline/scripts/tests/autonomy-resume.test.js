@@ -550,7 +550,7 @@ test('T11 BotonDePanico_SinRenglon_YNoSeRetoma @story-8.298 @ac-11', (t) => {
   const c = casaNueva(t);
   const sentinel = path.join(c.raiz, 'exigir');
   escribirMarcador(c);
-  fs.writeFileSync(path.join(c.estado, 'STOP_AUTONOMY'), '');
+  fs.writeFileSync(path.join(c.estado, 'STOP_AUTONOMY'), 'paro todo para revisar\n');
   const h = cierre(c);
   assert.ok(h.out && h.out.decision === 'block', JSON.stringify(h.out));
   assert.match(h.out.reason, /hard-escape/);

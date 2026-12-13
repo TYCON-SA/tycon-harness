@@ -619,8 +619,15 @@ function barrerFirewallVencido() {
     const vencida = reglas.some((r) => { const t = Date.parse((r && r.abierta) || ''); return !Number.isFinite(t) || Date.now() - t > TOPE_FIREWALL_MS; });
     if (!vencida) return;
     const marca = `${estado}.barrido-por-tope`;
-    try { if (Date.now() - fs.statSync(marca).mtimeMs < 10 * 60 * 1000) return; } catch (_) { /* sin marca: va */ }
-    fs.writeFileSync(marca, '');
+    // la hora del último barrido va escrita adentro, no en la fecha del archivo: tocarlo (`touch`) no lo saltea (T-1039)
+    try {
+      // un archivo común: una tubería o un enlace en su lugar no se leen (colgarían el freno), y el barrido va
+      const ultimo = fs.lstatSync(marca).isFile() ? Date.parse(fs.readFileSync(marca, 'utf8').trim()) : NaN;
+      if (Number.isFinite(ultimo) && ultimo <= Date.now() && Date.now() - ultimo < 10 * 60 * 1000) return;
+    } catch (_) { /* sin marca: va */ }
+    // lo que no es un archivo común se saca antes: escribir en una tubería se queda esperando
+    try { if (!fs.lstatSync(marca).isFile()) fs.unlinkSync(marca); } catch (_) { /* no está: se crea */ }
+    fs.writeFileSync(marca, new Date().toISOString());
     const cierre = path.join(__dirname, 'prod-firewall-close.js');
     if (!fs.existsSync(cierre)) return;
     const { spawn } = require('child_process');
@@ -1076,6 +1083,14 @@ function decidir(entrada) {
     .filter((c) => !(soloCodigo(x) && c.via === 'sin-servidor')));
   let clasificados = false;   // ¿se llegó a clasificar algún servidor? (story 2.6)
   const nombrados = candidatos.filter((c) => !c.benigno);
+  const frenarSiOpaco = () => {
+    if (nombraBases && escondidos.opaco && !soloLeeTexto(partes, tokens, PREFIJOS)) {
+      frenar('ese comando nombra bases de datos y esconde lo que ejecuta, así que NO pude analizarlo.', [
+        'Pasá la consulta por la puerta, o escribí el comando de forma directa (sin bash -c, sin eval,',
+        'sin heredoc y sin esconderlo en un script) para que se pueda ver qué servidor toca.',
+      ], { cmd });
+    }
+  };
   if (!nombrados.length) {
     // 🔴 El texto nombra bases y NO se pudo ubicar ni un servidor, ni el Llavero, ni una escritura:
     // eso es «no pude analizarlo», no «no hay nada». Salvo que sea una herramienta de TEXTO (un
@@ -1086,12 +1101,7 @@ function decidir(entrada) {
     // que no tocaban ninguna base, y un freno así se apaga (2026-09-15).
     // 🔴 Ninguna marca de «algo ya se analizó» calla esta red: un tramo inofensivo del MISMO comando (un
     // `sqlcmd -S localhost`) le compraría permiso al tramo opaco de al lado (revisión final, 2026-09-15).
-    if (nombraBases && escondidos.opaco && !soloLeeTexto(partes, tokens, PREFIJOS)) {
-      frenar('ese comando nombra bases de datos y esconde lo que ejecuta, así que NO pude analizarlo.', [
-        'Pasá la consulta por la puerta, o escribí el comando de forma directa (sin bash -c, sin eval,',
-        'sin heredoc y sin esconderlo en un script) para que se pueda ver qué servidor toca.',
-      ], { cmd });
-    }
+    frenarSiOpaco();
     process.exit(0);                                    // AC 15: silencio
   }
 
@@ -1159,6 +1169,8 @@ function decidir(entrada) {
         '  (miden la base a la que entra la puerta: la «base» del servidor en su catálogo; si el catálogo no la declara, master)',
         `  si la conexión la rechaza el firewall, lo abrís con la puerta y el dueño lo aprueba con su click: /opt/tycon/bin/tycon-prod-sql --open-firewall ${hostAzure(h)}`]
       : []);
+  // un nombre inventado cuenta como localhost: no le compra paso al tramo opaco del mismo comando (abajo)
+  let hayDeVerdad = false;
   for (const n of nombrados) {
     if (n.host === null) {
       frenar(`ese comando nombra un servidor de base que no es un literal (${n.crudo}).`, [
@@ -1166,12 +1178,12 @@ function decidir(entrada) {
         'Escribí el host tal cual, o declaralo en el .tycon/production.json del repo de ese proyecto.',
       ], { cmd, crudo: n.crudo, causa: 'servidor-no-literal' }, 'produccion');   // el motivo cita el texto del comando
     }
-    const c = clasificar(n.host, indice);
+    const c = clasificar(n.host, indice, { valor: n.valor, textos: [cmd, ...ejecutados.map((x) => x.texto)] });
     // 🔴 story 2.6 · ESTO es un `paso` y hay que anotarlo: se miró un servidor y NO era producción.
     //    Anotar sólo los bloqueos hacía que la ficha mostrara este freno bloqueando casi siempre,
     //    cuando en realidad deja pasar casi todo — un numerador sin su denominador (revisor de
     //    fallos silenciosos, 2026-09-16).
-    if (c.estado === 'no-produccion') { clasificados = true; continue; }
+    if (c.estado === 'no-produccion') { clasificados = true; if (!c.inventado) hayDeVerdad = true; continue; }
     if (c.estado === 'produccion') {
       frenar(`«${n.host}» está declarado como PRODUCCIÓN${c.repos.length ? ` (en ${c.repos.join(', ')})` : ' (por memoria del propio arnés)'}.`, [
         c.desde === 'memoria'
@@ -1197,6 +1209,7 @@ function decidir(entrada) {
         : []),
     ], { cmd, host: n.host }, 'host-no-declarado');
   }
+  if (!hayDeVerdad) frenarSiOpaco();
   if (clasificados) recordDecision({ freno: 'prod-access-guard', regla: 'produccion', veredicto: 'paso', cmd });
   process.exit(0);
 }
@@ -3396,7 +3409,7 @@ function juzgarSecurity(t0) {
 // `cd repo/.tycon && printf … > production.json`, un comodín `production-*` o `rm -rf
 // ~/.tycon/state` el texto literal no aparecía y la escritura pasaba (revisores,
 // 2026-09-15). OJO: NO se protege toda `.tycon-pipeline/` contra escrituras puntuales —el botón de
-// pánico del arnés es `touch ~/.tycon/state/STOP_AUTONOMY`—, sólo estos archivos y el
+// pánico del arnés es un archivo del estado que escribe una persona—, sólo estos archivos y el
 // borrado o movido de la carpeta entera.
 // 🔴 LOS DOS NOMBRES de cada uno (story 8.9, tanda P): el renombre a inglés deja convivir, hasta que todas las máquinas
 // autorizadas reinstalen, el catálogo con su nombre viejo en los repos de producto y el índice y la memoria escritos con
@@ -4989,7 +5002,7 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
       // el valor resuelto se juzga como si estuviera escrito: servidor con instancia, tubería, archivo o desconocido
       if (nuncaArchivo) { agregar(resuelto, via, true); return; }
       const h0 = normalizar(resuelto);
-      if (h0 && !esLocal(h0)) out.push({ host: h0, crudo: texto, via });
+      if (h0 && !esLocal(h0)) out.push({ host: h0, crudo: texto, via, valor: resuelto });
       else out.push({ host: h0 || null, crudo: texto, via, benigno: true });
       return;
     }
@@ -5049,7 +5062,7 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
     // Ahora es desconocido, y lo desconocido se trata como producción.
     if (!h) { out.push({ host: null, crudo: texto, via }); return; }
     if (esLocal(h)) { out.push({ host: h, crudo: texto, via, benigno: true }); return; }   // localhost y compañía no se juzgan (AC 8)
-    out.push({ host: h, crudo: texto, via });
+    out.push({ host: h, crudo: texto, via, valor: texto });
   };
 
   for (const [iParte, { texto, sep }] of partes.entries()) {

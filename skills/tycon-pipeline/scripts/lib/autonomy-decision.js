@@ -176,8 +176,41 @@ function tomarPermiso(estado, sid, huella, { ahora = Date.now(), seco = false } 
 /** Cuál botón de pánico está puesto, en palabras, o null: la variable se mira en el entorno del proceso que corre. */
 function panico(estado, env = process.env) {
   if (env && env.STOP_AUTONOMY === '1') return 'la variable STOP_AUTONOMY=1';
-  try { if (fs.existsSync(path.join(estado, 'STOP_AUTONOMY'))) return 'el archivo STOP_AUTONOMY'; } catch (_) { /* sin leer, no está */ }
-  return null;
+  // el motivo no va en el texto: lo anota el control de cierre en gates.log
+  return archivoDelPanico(estado).vale ? 'el archivo STOP_AUTONOMY' : null;
+}
+
+// lo que se lee del archivo del pánico: alcanza para el motivo, y un archivo enorme no se lee entero
+const TOPE_DEL_MOTIVO = 4096;
+// los caracteres que no se ven o dan vuelta el texto no llegan al mensaje
+const NO_SE_VE = new RegExp(`[\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]+`, "g");
+
+/**
+ * El archivo `STOP_AUTONOMY` del estado: `{ esta: false }` si no hay nada con ese nombre; si hay, `{ esta: true, vale,
+ * motivo }`. Vale sólo un archivo común con el motivo de la persona escrito adentro (T-1039): un archivo vacío lo crea
+ * cualquier comando (`touch`, `: >`) y no dice quién ni por qué; una carpeta, un enlace o una tubería con ese nombre
+ * tampoco son el botón. Sin el motivo, `motivo` dice qué le falta.
+ */
+function archivoDelPanico(estado) {
+  const p = path.join(estado, 'STOP_AUTONOMY');
+  let st;
+  try { st = fs.lstatSync(p); } catch (_) { return { esta: false }; }
+  // en Windows no hay O_NOFOLLOW: el enlace se mira antes de abrir
+  if (st.isSymbolicLink()) return { esta: true, vale: false, motivo: 'es un enlace, no un archivo común' };
+  let fd = null;
+  try {
+    // sin seguir un enlace y sin esperar a una tubería: se mira qué es después de abrirlo
+    fd = fs.openSync(p, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
+    if (!fs.fstatSync(fd).isFile()) return { esta: true, vale: false, motivo: 'no es un archivo común' };
+    const b = Buffer.alloc(TOPE_DEL_MOTIVO);
+    const n = fs.readSync(fd, b, 0, TOPE_DEL_MOTIVO, 0);
+    const motivo = b.subarray(0, n).toString('utf8').replace(NO_SE_VE, ' ').replace(/\s+/g, ' ').trim();
+    return motivo ? { esta: true, vale: true, motivo } : { esta: true, vale: false, motivo: 'está vacío: le falta el motivo' };
+  } catch (e) {
+    return { esta: true, vale: false, motivo: e && e.code === 'ELOOP' ? 'es un enlace, no un archivo común' : `no se pudo leer (${(e && e.code) || (e && e.message) || e})` };
+  } finally {
+    if (fd !== null) try { fs.closeSync(fd); } catch (_) { /* ya leído */ }
+  }
 }
 
 const stateDirDe = (casa) => require('./state-dir.js').stateDir(casa);
@@ -433,4 +466,4 @@ function recordatorio({ casa, sesion, marker }) {
 }
 
 module.exports = { TOPE_RETOMAS_DELEGADAS, retomasDelegadas, identidadDeLaCorrida, claveDelRepo, origenDelRepo, origenesDelRepo, FIRMA, EN_EL_CUADRO, VIGENCIA_PERMISO_MS, RESUELTAS_MAX, horaCorta, huellaDe, detencionDe, comandoDeLaSesion, comandoDeLaTerminal, partes, anotar,
-  permisoPath, escribirPermiso, borrarPermiso, permisoVigente, tomarPermiso, panico, rechazoDe, textoDelBloqueo, textoDelPanico, recordatorio };
+  permisoPath, escribirPermiso, borrarPermiso, permisoVigente, tomarPermiso, panico, archivoDelPanico, rechazoDe, textoDelBloqueo, textoDelPanico, recordatorio };

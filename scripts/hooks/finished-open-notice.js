@@ -204,6 +204,11 @@ function soltarCandado(stateDir) {
 
 if (require.main === module) {
   const correr = process.argv.includes('--background') ? deFondo : arranque;
+  // en una sesión, lo terminado sin cerrar y las carpetas sin commitear salen sólo en la coordinadora viva (o en cualquiera,
+  // sin ella), una vez por día; «no pude mirar» y la deuda vencida, en todas (scripts/lib/startup-audience.js, T-1028)
+  if (correr === arranque) {
+    try { require('../lib/startup-audience.js').install({ name: 'finished-open-notice', script: __filename, classify: (h) => (/terminado sin cerrar en esta máquina|carpetas de trabajo con cambios sin commitear/.test(h) ? 'machine' : 'all') }); } catch { /* sin la pieza, el aviso sale entero */ }
+  }
   // un error no rompe el arranque, pero no se calla como «nada abierto»
   correr().catch((e) => {
     if (correr === deFondo) return;

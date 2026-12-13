@@ -124,8 +124,7 @@ function revisar(texto, ctx, out) {
   }
   // El comando entero, en bash, se corta con el lector común (U1c b): qué corre y qué es texto, en qué carpeta corre cada
   // comando y lo que corre adentro de otro. Si el lector se rompe, se lee como antes.
-  // (se va con T-998: un texto donde el lector toma por comentario lo que no lo es se lee como antes)
-  if (ctx.prof === 0 && !ctx.ps && !COMENTARIO_FALSO.test(texto)) {
+  if (ctx.prof === 0 && !ctx.ps) {
     let leido = null;
     try { leido = sp.leerComando(texto, { cwd: ctx.carpeta.valor, home: require('os').homedir() }); } catch { leido = null; }
     if (leido) return revisarConLector(texto, leido, ctx, out);
@@ -197,9 +196,6 @@ const VIAS_DEL_LECTOR = new Set(['directo', 'sustitucion', 'heredoc', 'entrada',
 // cualquier otra (lo lanza otro programa en el mismo shell, `eval`, una que no está acá) la carpeta queda desconocida
 const VIAS_AISLADAS = new Set(['bash -c', 'ssh', 'su -c', 'watch', 'tmux', 'cmd /c', 'shell', 'git alias', 'git config',
   'git rebase --exec', 'git submodule foreach', 'git grep -O']);
-// se va con T-998: tras una barra con un blanco (`echo \ #`), adentro de `${…}` (`${l/ #*/}`) o en un calificador de zsh
-// (`*(#qN)`) el lector toma el `#` por un comentario y no ve lo que sigue; ese texto se lee como antes
-const COMENTARIO_FALSO = /\\[ \t]+#|\$\{[^}]*[ \t]#|\(#/;
 
 /**
  * El comando entero leído por el lector común (`leerComando`). Cada comando simple que corre, con su carpeta, se decide
@@ -214,9 +210,9 @@ function revisarConLector(texto, leido, ctx, out) {
     if (DUDA_DEL_SHELL.test(d)) out.push({ tipo: 'opaco', comando: texto.slice(0, 200), motivo: 'no sé qué texto le llega al shell', escape: final });
     else if (DUDA_QUE_TAPA.test(d)) out.push({ tipo: 'opaco', comando: texto.slice(0, 200), motivo: d, escape: final });
   }
-  // se va con T-998: `cat guion.sh | bash` no deja duda en el lector; se mira como antes, tubería por tubería
+  // `cat guion.sh | bash`: el lector lo da como un archivo que corre un shell por la entrada, no como duda; se mira tubería
+  // por tubería porque el escape (`TYCON_FULL_SUITE`) vale por tramo (T-1010: queda, no es una lectura falsa)
   for (const t of tramos) if (t.alShellSinTexto) out.push({ tipo: 'opaco', comando: t.texto, motivo: 'no sé qué texto le llega al shell', escape: t.declarado });
-  const dudosos = tramosTrasUnCdQuePuedeFallar(texto);
   // en una agrupación, un bucle o una sustitución la carpeta queda desconocida, como antes (en un bucle, la segunda
   // vuelta hace el `cd` desde otra carpeta, y el cuerpo de una función corre donde se la llama)
   const sinCuerpos = sp.sinHeredocs(texto, { salvoShell: true });
@@ -240,19 +236,13 @@ function revisarConLector(texto, leido, ctx, out) {
     }
     // `export TYCON_FULL_SUITE=1` y `unset …` los lee `tramosDelTexto`
     if (c.via === 'directo' && (prog === 'export' || prog === 'unset')) continue;
-    // se va con T-998: en `time -p dotnet test` las palabras escritas pierden el `time` y empiezan en `-p`
-    // (se sacan sólo las opciones de `time`, con el valor de las que lo llevan: lo que sigue queda como está escrito)
-    while (crudas.length && /^-/.test(crudas[0])) crudas = crudas.slice(/^(?:-f|-o|--format|--output)$/.test(crudas[0]) ? 2 : 1);
     if (!crudas.length) continue;
     const escrito = blancos(crudas.join(' '));
     let carpeta = sinCarpeta ? null : c.carpeta;
-    if (carpeta && carpeta !== ctx.carpeta.valor && dudosos.some((d) => d && (d.includes(escrito) || escrito.startsWith(d)))) carpeta = null;
     if (c.via === 'directo' && cambiaCarpetaSinDecir(crudas)) sinCarpeta = true;
-    // se va con T-998: el lector da mal la carpeta de `pushd -n x`, `pushd +1` y `pushd` solo, la de un `cd` con
-    // `CDPATH=` adelante y la de un `cd` lanzado por otro (`sudo cd x`, `env cd x`: no cambia la del shell); después de
-    // ellos no se sabe, como antes
-    if (c.via === 'directo' && (prog === 'pushd' || prog === 'popd'
-      || (prog === 'cd' && ((c.asignaciones || []).some((a) => a.nombre === 'CDPATH') || nombre(palabra(crudas[0]).texto) !== 'cd')))) sinCarpeta = true;
+    // `pushd` y `popd`: el freno sigue sólo los `cd`; después de ellos la carpeta no se sabe, como antes (el lector la da
+    // bien desde T-1010, pero seguirla abriría pasos que hoy frenan)
+    if (c.via === 'directo' && (prog === 'pushd' || prog === 'popd')) sinCarpeta = true;
     // las asignaciones de adelante; las que ya van en las palabras (`env A=1 npm test`) no se repiten
     const asignaciones = (c.asignaciones || []).filter((a) => !crudas.some((x) => palabra(x).texto.startsWith(`${a.nombre}=`)));
     const seg = [...asignaciones.map((a) => `${a.nombre}=${a.valor}`), ...crudas].join(' ');
@@ -282,28 +272,6 @@ function revisarConLector(texto, leido, ctx, out) {
 }
 
 const blancos = (s) => String(s).replace(/\s+/g, ' ').trim();
-// los separadores después de los cuales lo que sigue corre aunque lo de antes haya fallado
-const CORTA_LA_CADENA = new Set([';', '\n', '||', '&']);
-
-/**
- * Se va con T-998: en `cd x && A; B` el lector da a `B` la carpeta del `cd`, y si el `cd` falla `B` corre en la de antes
- * (lo mismo tras `||` o `&`). Devuelve el texto de cada tramo que viene después de una cadena con un `cd` cortada así: en
- * esos, la carpeta del lector no vale.
- */
-function tramosTrasUnCdQuePuedeFallar(texto) {
-  const despues = [];
-  let conCd = false; let roto = false;
-  for (const s of sp.lex(sp.sinHeredocs(texto, { salvoShell: true }))) {
-    if (roto) despues.push(blancos(s.texto));
-    const w = sp.parseSimpleCommand(s.texto.trim()).words.map((x) => palabra(x).texto);
-    if (w.some((x, i) => ['cd', 'pushd', 'popd'].includes(x) && w.slice(0, i).every((y) => /^(?:builtin|command)$/.test(y)))) conCd = true;
-    if (!CORTA_LA_CADENA.has(s.sep)) continue;
-    if (conCd) roto = true;
-    conCd = false;
-  }
-  return despues;
-}
-
 /**
  * Los tramos del texto como los cortaba el freno antes, con el escape de cada uno, como antes: `export
  * TYCON_FULL_SUITE=1`, la asignación sola o `$env:` valen para los tramos que siguen (no si van en una subshell), `unset`

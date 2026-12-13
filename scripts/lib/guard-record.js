@@ -60,9 +60,9 @@ const FRENOS = {
   // alguien agrega una regla al freno, y una lista que se desactualiza sola publica todo como `otra`.
   // `sin-lector`: la regla necesitaba un lector que no corrió (GIT-C6, HARNESS-C2) y el comando siguió sin mirarse
   'safety-guard': { forma: /^[A-Z]{2,8}-[CW][0-9]{1,2}$/, veredictos: ['bloqueo', 'escape', 'sin-lector'] },
-  // 'pase-abierto' (scripts/lib/pass-open-tests.js) y 'salida-cortada' (scripts/lib/test-output-cut.js): reglas nuevas,
-  // preguntan al modo sombra antes de frenar. 'CMD-C1': el comando trae un carácter que el freno no sabe leer
-  'test-scope-guard': { reglas: ['suite-completa', 'pase-abierto', 'salida-cortada', 'CMD-C1'], veredictos: ['bloqueo', 'paso', 'escape'], sombra: true },
+  // 'pase-abierto' (scripts/lib/pass-open-tests.js): regla nueva, pregunta al modo sombra antes de frenar. 'salida-cortada'
+  // (scripts/lib/test-output-cut.js) nunca frena: anota `aviso`. 'CMD-C1': el comando trae un carácter que el freno no sabe leer
+  'test-scope-guard': { reglas: ['suite-completa', 'pase-abierto', 'salida-cortada', 'CMD-C1'], veredictos: ['bloqueo', 'paso', 'escape', 'aviso'], sombra: true },
   'pr-uno-por-repo': { reglas: ['pr-duplicado'], veredictos: ['bloqueo', 'paso', 'escape', 'paso-por-perfil'] },
   'pr-sin-auto-complete': { reglas: ['sin-auto-complete'], veredictos: ['bloqueo', 'paso', 'escape'] },
   // Nunca bloquea: todas sus salidas son 0. Que la ficha lo diga es parte de la medición — «avisó N
@@ -115,6 +115,13 @@ const FRENOS = {
   'on-dod-evidence-guard': {
     reglas: ['escritura-manual', 'archivo-exento'],
     veredictos: ['bloqueo', 'paso', 'aviso'],
+  },
+  // El freno de escrituras por consola (skills/tycon-pipeline/scripts/lib/bash-gate-decision-record.js). Anota cada
+  // freno con la regla de su cartel, cada `aviso` de una carpeta que no pudo mirar en un comando que no escribe, y cada
+  // `paso` de un comando con una forma de escribir: el denominador es «comandos que escriben», no todos los comandos.
+  'on-bash-write-gate': {
+    reglas: ['historia-por-consola', 'estado-del-pipeline', 'constancia', 'carril', 'guardar', 'otra', 'carpeta-sin-resolver', 'escritura'],
+    veredictos: ['bloqueo', 'aviso', 'paso'],
   },
   // El freno de nombres reales nuevos en lo que se publica (scripts/publishing/new-names.js). Anota en
   // cada commit que tuvo algo que mirar (un archivo que sale o un disparador), también los `paso`: el denominador es

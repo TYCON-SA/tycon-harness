@@ -1895,6 +1895,35 @@ test('Lista_EsperandoConFilaVacia_DaLoDeLaLista: con la fila del tablero vacía 
   assert.doesNotMatch(n2, /No pude leer/, n2);
 });
 
+test('Renglones_UnaVezPorHecho_VuelvenSiCambian @T-1028: «quieta hace N min» sale una vez; con más minutos no; si se va y vuelve, sí', () => {
+  // 🔴 mutación: el aviso de cada turno repetía el mismo hecho mientras seguía igual (888 «pedido N listo» en 6 sesiones)
+  const t = toy();
+  bg(t, 'bg-1', 'Uma', 20);
+  assert.match(C.capNotice(t.opts) || '', /Uma está quieta hace 20 min/);
+  assert.strictEqual(C.capNotice({ ...t.opts, now: NOW + 5 * 60000 }), null, 'el mismo hecho, cinco minutos después: nada');
+  bg(t, 'bg-2', 'Nico', 30);
+  const otra = C.capNotice({ ...t.opts, now: NOW + 6 * 60000 }) || '';
+  assert.match(otra, /Nico está quieta/, otra);
+  assert.doesNotMatch(otra, /Uma/, 'lo ya dicho no vuelve junto con lo nuevo');
+  fs.rmSync(path.join(t.home, '.claude', 'sessions', 'bg-1.json'));
+  C.capNotice({ ...t.opts, now: NOW + 7 * 60000 });
+  bg(t, 'bg-1', 'Uma', 20);
+  assert.match(C.capNotice({ ...t.opts, now: NOW + 8 * 60000 }) || '', /Uma está quieta/, 'se fue y volvió: sale otra vez');
+  // después de compactar, la conversación ya no lo tiene: sale otra vez
+  C.forgetSaidLines(t.opts);
+  assert.match(C.capNotice({ ...t.opts, now: NOW + 9 * 60000 }) || '', /Uma está quieta/);
+});
+
+test('Renglones_LaClave_SinLoQueCorreConElReloj @T-1028', () => {
+  const k = C.saidLineKey;
+  assert.strictEqual(k('pedido 12 (r) listo hace 5 min, fuera de la cola'), k('pedido 12 (r) listo hace 3 h, fuera de la cola'));
+  assert.strictEqual(k('quieta hace 2 h 5 min'), k('quieta hace 40 min'));
+  assert.strictEqual(k('hay lugar y memoria (40 %)'), k('hay lugar y memoria (61,5 %)'));
+  assert.strictEqual(k('foto del 12/12, hace 1 día(s)'), k('foto del 12/12, hace 2 día(s)'));
+  assert.notStrictEqual(k('pedido 12 listo'), k('pedido 13 listo'), 'otro pedido es otro hecho');
+  assert.notStrictEqual(k('esperan a la persona 2 firmas.'), k('esperan a la persona 3 firmas.'), 'otra cuenta es otro hecho');
+});
+
 test('Lista_QuietaDiezMinutos_RecibeTrabajo: una quieta hace 10 min o más recibe lo liviano; antes, el texto de siempre', () => {
   // 🔴 mutación: dejar a la quieta con «cerrala o dale trabajo» con la lista llena
   const t = toy();
@@ -2183,9 +2212,11 @@ test('Fila_ArrancaConComandoYVencido @story-8.274 @ac-12 @ac-14', () => {
   const vigente = C.capNotice(t.opts);
   assert.match(vigente, /ya le diste el «arrancá» a Ana a las \d\d:\d\d/, vigente);
   assert.doesNotMatch(vigente, /grant --to/);
-  // vencido sin tomarlo: Ana pasa detrás y la fila ofrece a Beto
+  // vencido sin tomarlo: Ana sale de la fila y la fila ofrece a Beto (T-1044)
   fs.writeFileSync(grantFile, JSON.stringify({ to: 's-ana', by: COORD, at: mins(11) }));
-  assert.match(C.capNotice(t.opts), /dale el «arrancá» a Beto: heavy-turn\.js grant --to s-beto\./);
+  const sinAna = C.capNotice(t.opts);
+  assert.match(sinAna, /hay 1 esperando turno: dale el «arrancá» a Beto: heavy-turn\.js grant --to s-beto\./, sinAna);
+  assert.doesNotMatch(sinAna, /Ana/);
 });
 
 // 🔴 mutación: armar la fila sólo con la nota de espera. La sesión que `take` frenó con su 77 (o cuya nota borró un
@@ -2833,6 +2864,8 @@ test('Fila_PaseEnVuelo_NoPideArranca (T-789): con un pase en vuelo, la fila dice
   // con una ejecución grande corriendo además del pase, tampoco pide el «arrancá» de una segunda
   fs.mkdirSync(path.join(t.state, 'coordination'), { recursive: true });
   fs.writeFileSync(path.join(t.state, 'coordination', 'suite-turn.json'), JSON.stringify({ pid: process.pid, sid: 'otra-2', session: 'Vecina', what: '279 suites de repo', at: mins(10) }));
+  // el renglón de la fila es el mismo hecho y no se repite (T-1028): se olvida lo dicho para leerlo otra vez
+  C.forgetSaidLines(t.opts);
   const conGrande = C.capNotice(t.opts);
   assert.doesNotMatch(conGrande, /grant --to/, conGrande);
   assert.match(conGrande, /cuando termine, sigue Moreno\./, conGrande);

@@ -1117,8 +1117,8 @@ test('T47 Formas_CompuestoConRedireccionYLanzadores_LectorComun @U1c', () => {
   const tmpdir = TMP;
   const forma = (c) => (B.formaQuePidePermiso(c, { tmpdir }) || {}).forma || null;
   for (const [c, f] of [
-    // el bloque que recibe la tubería, con una redirección detrás: el `rm` de adentro corre igual (el lector común no
-    // lo entrega; se tapa acá hasta T-998)
+    // el bloque que recibe la tubería, con una redirección detrás: el `rm` de adentro corre igual (lo entrega el lector
+    // común desde T-998; el parche del freno se fue con T-1010)
     [String.raw`ls | while read d; do rm -rf "$HOME/cache/$d"/*; done 2>/dev/null`, 'variable-con-comodin'],
     [String.raw`ls | { read d; rm -rf "$HOME/cache/$d"/*; } >/dev/null`, 'variable-con-comodin'],
     [String.raw`ls | ( read d; rm -rf "$HOME/cache/$d"/* ) 2>&1`, 'variable-con-comodin'],

@@ -1097,7 +1097,14 @@ function status(opts = {}) {
     if (s.nameSource === 'derived' && s.name) unnamed.push(label(s.name));
     try {
       const since = suiteWaitSince(home, sid, runningHeavy);
-      if (since != null) suiteWaiting.push({ session: nameOf(sid), sid, since, worked: waitWorked(home, sid, s, m, since, now, problems, nameOf(sid)) });
+      if (since != null) {
+        const row = { session: nameOf(sid), sid, since, worked: waitWorked(home, sid, s, m, since, now, problems, nameOf(sid)) };
+        // la nota de turno repetida no renueva su hora: la espera que `take` volvió a anotar dice que pidió de nuevo, y
+        // con eso vuelve a la fila después de un «arrancá» vencido (turnQueue). No sale en --json
+        const held = require('./heavy-turn.js').readWait(home, sid, now, { keep: true });
+        if (held && held.at > since) Object.defineProperty(row, 'noted', { value: held.at });
+        suiteWaiting.push(row);
+      }
       // la que `take` dejó en la fila con su 77 (heavy-turn.js) espera el «arrancá» aunque no tenga nota, o aunque un
       // portón acotado se la haya borrado: está frenada de verdad, así que no se le pregunta si sigue esperando
       else if (!(runningHeavy && runningHeavy.has(String(sid)))) {
@@ -1303,7 +1310,9 @@ const reserveText = (r) => (r.inForce
 
 /**
  * La fila del turno, en orden: las que esperan y no trabajaron después de anotarse, sin `sid` (la coordinadora), de la más
- * vieja a la más nueva; la que dejó vencer su «arrancá» pasa detrás de las demás (@T-580: la usan el aviso y owner-wait).
+ * vieja a la más nueva (la usan el aviso y owner-wait). La que dejó vencer su «arrancá» sin tomarlo sale de la fila: si
+ * no, con ella sola el turno se le vuelve a dar en cada vuelta sin que corra nada (T-1044). Vuelve a entrar cuando
+ * se anota de nuevo después de ese «arrancá» (otra espera, u otro `take` frenado).
  */
 function turnQueue(s, sid, grant) {
   const pr = s.priorities || {};
@@ -1315,9 +1324,9 @@ function turnQueue(s, sid, grant) {
     if (p.sid !== sid && v && v.prioridad && !priorityPassCeded(p, s.now) && !queue.some((q) => q.sid === p.sid)) queue.push({ ...p, since: v.desde, worked: false, what: 'pase adversarial', pass: true });
   }
   if (Object.keys(pr).length) queue = WPL().order(queue, (x) => pr[x.sid]);
-  if (grant && !grant.inForce) {
-    const late = queue.findIndex((x) => require('./heavy-turn.js').grantRelation(grant, x.sid) === 'for');
-    if (late >= 0 && queue.length > 1) queue.push(...queue.splice(late, 1));
+  if (grant && !grant.inForce && Number.isFinite(grant.at)) {
+    const HT = require('./heavy-turn.js');
+    queue = queue.filter((x) => !(HT.grantRelation(grant, x.sid) === 'for' && Number.isFinite(x.since) && Math.max(x.since, x.noted || 0) <= grant.at));
   }
   return queue;
 }
@@ -3209,6 +3218,10 @@ function capNotice(opts = {}) {
   const working = occupied(s, opts.home || require('os').homedir()).others.filter((w) => w.sid !== sid);
   const cap = s.cap.value;
   const lines = [];
+  // los recordatorios que se repetían en cada turno mientras el hecho seguía igual (T-1028): salen una vez por hecho
+  // (ver el final). Los demás renglones ya tienen su propia regla de cuándo salen
+  const repetibles = new Set();
+  const unaVez = (ls) => { for (const l of ls) repetibles.add(l); return ls; };
   // la línea del tope sale una vez por cada cambio del conteo o del tope, no en cada turno
   if (capChanged(opts, sid, working.length, cap, problems)) {
     const names = working.map((w) => w.session).join(', ');
@@ -3242,6 +3255,7 @@ function capNotice(opts = {}) {
   let boardCache = null;
   const getBoard = () => boardCache || (boardCache = boardRows(opts.home || require('os').homedir(), opts));
   const quietas = s.quiet.filter((x) => x.sid !== sid);
+  const antesDeLasQuietas = lines.length;
   if (quietas.length) {
     // una quieta con trabajo liviano a mano recibe el trabajo, no sólo «cerrala»
     let light = [];
@@ -3255,6 +3269,7 @@ function capNotice(opts = {}) {
         : `Coordinación: ${q.session} está quieta hace ${q.minutes} min: cerrala o dale trabajo.`);
     }
   }
+  unaVez(lines.slice(antesDeLasQuietas));
   for (const a of (s.agentSilent || []).filter((x) => x.sid !== sid)) lines.push(`Coordinación: ${agentSilentLine(a)}. Preguntale qué espera (SendMessage), o que detenga ese agente y lo relance.`);
   for (const b of (s.busySilent || []).filter((x) => x.sid !== sid)) lines.push(`Coordinación: ${busySilentLine(b)} Preguntale si sigue (SendMessage); si no contesta, avisale al dueño.`);
   for (const b of (s.backgroundStalled || []).filter((x) => x.sid !== sid)) lines.push(`Coordinación: ${backgroundStalledLine(b)}: preguntale si la corta.`);
@@ -3336,6 +3351,7 @@ function capNotice(opts = {}) {
       : `dale el «arrancá» a ${w.session}: heavy-turn.js grant --to ${w.sid}`);
   // con un pase en vuelo, la primera de la fila sigue cuando termine, espere un pase o una ejecución grande: el pase frena
   // toda tarea pesada (heavy-turn.js take), así que un «arrancá» dado ahora no se puede tomar (T-789)
+  const antesDeLaFila = lines.length;
   const passNow = queue.length ? passBlockingTurn({ home: opts.home || require('os').homedir(), env: opts.env || process.env, now: opts.now == null ? Date.now() : Number(opts.now) }) : null;
   if (passNow) {
     // la reserva de una sesión cerrada nadie la va a soltar: se dice ahora, no cuando termine el pase
@@ -3357,6 +3373,7 @@ function capNotice(opts = {}) {
       ? `Coordinación: corre ${runText(runs[0])}; ${foreignRsv ? a : `hay lugar para una segunda (${closedText(st)}): ${a}`}.`
       : `Coordinación: corre ${runText(runs[0])}; la segunda no entra (${foreignRsv && besideWhy ? besideWhy : closedText(st)}): ${foreignRsv && a ? a : `cuando termine, sigue ${queue[0].session}`}.`);
   }
+  unaVez(lines.slice(antesDeLaFila));
   // una vez por espera (T-824): la pregunta ya se hizo; si la sesión anota otra espera, sale de nuevo
   const trabajaron = s.suiteWaiting.filter((x) => x.sid !== sid && x.worked).sort((a, b) => a.since - b.since);
   const nuevas = unsaid(opts, sid, 'trabajo-tras-espera', trabajaron.map((w) => `${w.sid}@${w.since}`), problems);
@@ -3366,13 +3383,13 @@ function capNotice(opts = {}) {
   // la fila larga del portón es la de la suite: las que esperan su pase no esperan el portón
   try { lines.push(...longQueueLines(opts, sid, s, queue.filter((x) => !x.pass), working, cap, getBoard, problems)); } catch (e) { problems.push(`la fila del portón larga (${e.code || e.message})`); }
   try { lines.push(...outsideWaitLines(opts, sid, s, working, cap, getBoard, problems)); } catch (e) { problems.push(`las que esperan algo de afuera (${e.code || e.message})`); }
-  lines.push(...greenPrLines(opts, problems));
-  lines.push(...keeperLines(opts, problems));
+  lines.push(...unaVez(greenPrLines(opts, problems)));
+  lines.push(...unaVez(keeperLines(opts, problems)));
   const signatures = oldSignatures(opts, opts.now == null ? Date.now() : Number(opts.now), problems);
   if (signatures) lines.push(signatures);
-  lines.push(...waitLines(opts, sid, problems));
+  lines.push(...unaVez(waitLines(opts, sid, problems)));
   lines.push(...slowGateLines(opts, s, problems));
-  try { lines.push(...ownerWaitLines(opts, sid, s)); } catch (e) { problems.push(`lo de owner-wait (${e.code || e.message})`); }
+  try { lines.push(...unaVez(ownerWaitLines(opts, sid, s))); } catch (e) { problems.push(`lo de owner-wait (${e.code || e.message})`); }
   try { lines.push(...modeMismatchLines(opts, sid, problems)); } catch (e) { problems.push(`los modos de las sesiones de fondo (${e.code || e.message})`); }
   try { lines.push(...reviewAskLines(opts, sid, opts.now == null ? Date.now() : Number(opts.now), problems)); } catch (e) { problems.push(`las preguntas de revisar (${e.code || e.message})`); }
   try { lines.push(...stalePlanReviewLines(opts, sid, problems)); } catch (e) { problems.push(`las revisiones del plan preparadas (${e.code || e.message})`); }
@@ -3390,8 +3407,45 @@ function capNotice(opts = {}) {
   } catch (e) { problems.push(`los planes para la vuelta de la persona (${e.code || e.message})`); }
   try { lines.push(...ownerReplyLines(opts, sid, problems)); } catch (e) { problems.push(`las respuestas de la persona en otras pestañas (${e.code || e.message})`); }
   // los motivos traen textos de afuera (nombres de archivo, mensajes de error): sin `<` ni `>`, no cierran el bloque
+  // lo que no se pudo leer es algo roto: se dice en cada turno mientras dure (lo roto se dice siempre, T-1028)
   if (problems.length) lines.push(`Coordinación: No pude leer ${label(problems.join(' · '), 300)}.`);
-  return lines.length ? lines.join('\n') : null;
+  // cada recordatorio («pedido N listo», «se cayó de la cola», «owner-wait no corre», «está quieta») se dice una vez por
+  // hecho y vuelve sólo si cambia (T-1028). El mismo hecho es el mismo renglón sin lo que corre con el reloj
+  // (`saidLineKey`); el que se fue y vuelve, sale otra vez
+  const anotar = [];
+  const nuevos = unsaid(opts, sid, SAID_LINES_FIELD, [...repetibles].map(saidLineKey), anotar);
+  const salen = lines.filter((l) => !repetibles.has(l) || nuevos.has(saidLineKey(l)));
+  if (anotar.length) salen.push(`Coordinación: ${label(anotar.join(' · '), 300)}: los renglones de este turno salen todos.`);
+  return salen.length ? salen.join('\n') : null;
+}
+
+// el campo de lo ya dicho donde se anotan los renglones del aviso de cada turno
+const SAID_LINES_FIELD = 'renglones';
+
+/**
+ * La clave de un renglón para saber si ya se dijo: el renglón sin lo que cambia con el reloj («hace 12 min», «memoria
+ * libre 40 %»). «Pedido 2734 listo hace 5 min» y «hace 9 min» son el mismo hecho; otro pedido, otra cuenta de firmas u
+ * otra sesión quieta son otro.
+ */
+function saidLineKey(line) {
+  return String(line)
+    .replace(/\bhace \d+(?:[.,]\d+)?\s?(?:minutos?|min|horas?|h|seg|s|días?|día\(s\)|d)(?![\p{L}\d])(?:\s\d+\s?min(?![\p{L}\d]))?/gu, 'hace #')
+    .replace(/\d+(?:[.,]\d+)?\s?%/g, '# %');
+}
+
+/**
+ * Olvida los renglones ya dichos a esta coordinadora: después de compactar o limpiar la conversación ya no están en su
+ * contexto, y el turno siguiente los dice otra vez. Sin poder anotar, no pasa nada: el aviso sigue como estaba.
+ */
+function forgetSaidLines(opts = {}) {
+  const sid = sessionOf(opts);
+  if (!sid || !SAFE_SID.test(String(sid))) return;
+  const file = outsideNoticeFile(opts.home || require('os').homedir(), sid);
+  try {
+    const prev = readJson(file, {}) || {};
+    if (typeof prev !== 'object' || Array.isArray(prev) || !(SAID_LINES_FIELD in prev)) return;
+    writeJson(file, { ...prev, [SAID_LINES_FIELD]: '[]' });
+  } catch { /* sin anotar, los renglones siguen callados hasta que cambien */ }
 }
 
 // ── El freno del cierre del turno: la coordinadora no deja la máquina vacía ──
@@ -6162,7 +6216,7 @@ function main(argv) {
   return 2;
 }
 
-module.exports = { extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, withOpenLock, fullSessionName, ownerReplyLines,
+module.exports = { saidLineKey, forgetSaidLines, extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, withOpenLock, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };
 

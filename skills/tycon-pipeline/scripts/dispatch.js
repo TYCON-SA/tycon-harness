@@ -250,6 +250,9 @@ const CHAINS = {
     // superficie que puede apagar frenos y NO dispara revisores (un commit que sólo la toca se
     // clasifica como docs). Determinístico, sin modelo, avisa y nunca bloquea.
     { name: 'on-config-lint', path: path.join(PIPELINE_SCRIPTS, 'on-config-lint.js'), steps: ['all'], effect: 'warns', failMode: 'open' },
+    // Los frenos de nombres y de historia interna del commit, corridos al escribir un archivo del arnés: avisa en el
+    // momento lo que después frenaría el commit, y nunca frena (el commit y el empuje siguen mirando igual)
+    { name: 'on-publish-write', path: path.join(PIPELINE_SCRIPTS, 'on-publish-write.js'), steps: ['all'], effect: 'warns', failMode: 'open' },
     // Código deprecado editado sin una historia que lo pida, con `deprecated.edit: warn`: se le dice a la persona y al modelo
     { name: 'on-deprecated-edit', path: path.join(PIPELINE_SCRIPTS, 'on-deprecated-edit.js'), steps: ['all'], effect: 'warns', failMode: 'open' },
     // El plan escrito se lo muestra el arnés a la persona en pantalla (el agente no siempre lo hace: medido)

@@ -23,6 +23,7 @@
  *   2. no es de seguridad, de producción ni de firmas (`EXCLUDED`, una lista cerrada acá, no en el perfil: ninguna
  *      organización la puede ampliar);
  *   3. es nueva: un freno que ya frenaba antes de la sombra (`BEFORE_SHADOW`) no entra. La sombra no afloja nada.
+ *   4. no salió ya de la sombra con otra decisión (`DECIDED`: sólo avisa); su entrada vieja en un perfil no vale.
  * Cualquier otra cosa —sin perfil, perfil ilegible, sin la entrada, un error— frena. En la duda no se abre.
  * Vencida, la regla sigue en sombra y el informe lo dice: nunca pasa a frenar sola. Al decidir, la entrada sale del
  * perfil con un pedido (frena, o se retira la regla) y su muestra se borra (`forget`).
@@ -54,6 +55,12 @@ const EXCLUDED = {
   'on-frontmatter-write': { rules: { 'exencion-nueva': 'una firma de una persona', 'estado-a-mano': 'una firma de una persona' } },
 };
 
+// las reglas que ya salieron de la sombra con una decisión que no es frenar: no vuelven a ella aunque un perfil viejo las
+// nombre, y su entrada no se avisa como por vencer. Una que pasa a frenar no va acá: sale del perfil y frena
+const DECIDED = {
+  'test-scope-guard': { 'salida-cortada': 'sólo avisa, nunca frena: en sombra habría frenado 851 veces en 64 sesiones (scripts/lib/test-output-cut.js)' },
+};
+
 // los frenos y sus reglas cuando llegó la sombra (5/12/2026): ya frenaban, y la sombra no los afloja. Es una foto: no se
 // actualiza. Un freno nuevo no va acá: declara `sombra: true` en guard-record.js o entra en los excluidos
 const BEFORE_SHADOW = {
@@ -69,6 +76,8 @@ const BEFORE_SHADOW = {
   'spanish-names': ['new-spanish-name', 'ceiling-raised', 'could-not-look', 'other-repo-missing', 'disabled', 'clean'],
   'session-cap-guard': ['tope'],
   'clear-session': ['otra-sesion'],
+  // el freno de escrituras por consola frenaba antes de anotar en el registro (T-1027)
+  'on-bash-write-gate': ['historia-por-consola', 'estado-del-pipeline', 'constancia', 'carril', 'guardar', 'otra', 'carpeta-sin-resolver', 'escritura'],
 };
 
 const stateDir = (home) => require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(home);
@@ -115,6 +124,7 @@ function neverShadow(guard, rule) {
   if (ex && ex.all) return `${guard} es de ${ex.all}: frena desde el día uno`;
   if (ex && ex.rules && ex.rules[rule]) return `${guard}/${rule} es ${ex.rules[rule]}: frena desde el día uno`;
   if (BEFORE_SHADOW[guard] && BEFORE_SHADOW[guard].includes(rule)) return `${guard}/${rule} ya frenaba antes de la sombra: la sombra no afloja nada`;
+  if (DECIDED[guard] && DECIDED[guard][rule]) return `${guard}/${rule} ya salió de la sombra: ${DECIDED[guard][rule]}`;
   return null;
 }
 
@@ -226,7 +236,7 @@ function forget({ guard, rule, home = os.homedir() } = {}) {
   return all.length - keep.length;
 }
 
-module.exports = { decide, blocks, recordShadow, report, reportText, today, missingShadowSupport, forget, EXCLUDED, BEFORE_SHADOW, IN_CODE, SAMPLES_MAX };
+module.exports = { decide, blocks, recordShadow, report, reportText, today, missingShadowSupport, forget, EXCLUDED, BEFORE_SHADOW, DECIDED, IN_CODE, SAMPLES_MAX };
 
 if (require.main === module) {
   const [cmd, a, b] = process.argv.slice(2);
