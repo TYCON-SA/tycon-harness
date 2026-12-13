@@ -353,16 +353,7 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
   // con `enqueue: false` (las pruebas de lo tocado del empuje) respeta la fila y el «arrancá», pero su «no» no la anota:
   // el empuje sale igual y nadie va a esperar el «arrancá»
   const refuse = (r) => { if (lined && enqueue) noteWait(home, sid, what, now); return r; };
-  // la espera anotada antes de un «arrancá» suyo que venció sin tomarse ya no la pone en la fila (coordination.js
-  // turnQueue): si vuelve a pedir, se anota de nuevo con la hora de ahora, detrás de las que esperan (T-1044)
-  if (lined) {
-    const g = readTurn(grantFile(home));
-    const old = readWait(home, sid, now);
-    if (old && grantRelation(g, sid) === 'for' && Number.isFinite(g.at) && old.at <= g.at && !grantInForce({ home, now })) {
-      dropWait(home, sid);
-      if (enqueue) noteWait(home, sid, what, now);
-    }
-  }
+  if (lined) renoteAfterLapsedGrant({ home, sid, what, now, enqueue });
   const view = turnView({ home, env, now, sid });
   const { pass, passNote: note } = view;
   if (note) process.stderr.write(`heavy-turn: ${note}\n`);
@@ -523,6 +514,17 @@ function noteWait(home, sid, what, now) {
 }
 function dropWait(home, sid) {
   try { fs.unlinkSync(path.join(waitsDir(home), `${safeSid(sid)}.json`)); return true; } catch { return false; /* no estaba */ }
+}
+
+// La espera anotada antes de un «arrancá» suyo que venció sin tomarse ya no la pone en la fila (coordination.js
+// turnQueue): si vuelve a pedir, se anota de nuevo con la hora de ahora, detrás de las que esperan; con `enqueue` false,
+// sólo se borra (T-1044).
+function renoteAfterLapsedGrant({ home, sid, what, now, enqueue }) {
+  const old = readWait(home, sid, now);
+  const g = old ? lastGrant({ home, now }) : null;
+  if (!g || g.inForce || grantRelation(g, sid) !== 'for' || !Number.isFinite(g.at) || old.at > g.at) return;
+  dropWait(home, sid);
+  if (enqueue) noteWait(home, sid, what, now);
 }
 
 /**
