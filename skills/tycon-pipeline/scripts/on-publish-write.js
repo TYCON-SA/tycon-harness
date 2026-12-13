@@ -26,10 +26,14 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const TREE_MARK = path.join('scripts', 'install-tycon-hooks.sh');
-// cada control con los argumentos con que lo corre el control del commit (.githooks/pre-commit-checks), más --preview
+// cada control con los argumentos con que lo corre el control del commit (.githooks/pre-commit-checks), más --preview.
+// Los de nombres corren una vez por fuente, como en el commit: en el repo unido cada corrida mira la mitad de SU fuente
+// (la de las skills: skills/, agents/, packs/…); en la copia publicada la del arnés mira todo y la otra calla
 const CHECKS = [
   { label: 'nombres en castellano en lo que ejecuta la máquina', script: 'spanish-names.js', args: [] },
+  { label: 'nombres en castellano en lo que ejecuta la máquina', script: 'spanish-names.js', args: ['--source', 'agent-skills'] },
   { label: 'nombres reales nuevos', script: 'new-names.js', args: [] },
+  { label: 'nombres reales nuevos', script: 'new-names.js', args: ['--source', 'agent-skills'] },
   { label: 'historia interna en la prosa que se publica', script: 'internal-history.js', args: [] },
   { label: 'historia interna en un comentario del código', script: 'internal-history.js', args: ['--zone', 'comment'] },
 ];

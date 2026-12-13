@@ -94,13 +94,16 @@ test('PublishWrite_SeparateIndex_OnlyThisFile_Preview_PersonIndexUntouched', (t)
   fs.writeFileSync(path.join(l.repo, 'tool.js'), 'console.log(1);\n');
   assert.strictEqual(runHandler(l, path.join(l.repo, 'tool.js')), null, 'sin hallazgos, calla');
   const log = logOf(l);
-  assert.strictEqual(log.length, 4, 'los cuatro controles del commit (internal-history en sus dos zonas)');
+  assert.strictEqual(log.length, 6, 'los controles del commit: los de nombres con sus dos fuentes, internal-history en sus dos zonas');
   for (const run of log) {
     assert.ok(run.argv.includes('--preview'), `${run.name}: con --preview (no anota)`);
     assert.ok(run.index && !run.index.startsWith(l.repo), `${run.name}: con un índice aparte`);
     assert.deepStrictEqual(run.staged, ['tool.js'], `${run.name}: sólo el archivo escrito`);
   }
   assert.deepStrictEqual(log.filter((x) => x.name === 'internal-history.js').map((x) => x.argv.includes('comment')), [false, true]);
+  for (const name of ['spanish-names.js', 'new-names.js']) {
+    assert.deepStrictEqual(log.filter((x) => x.name === name).map((x) => x.argv.includes('agent-skills')), [false, true], `${name}: las dos fuentes, como el commit`);
+  }
   assert.strictEqual(git(l, ['diff', '--cached', '--name-only']), indexBefore, 'el índice de la persona, igual');
 });
 
