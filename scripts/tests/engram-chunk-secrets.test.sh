@@ -275,6 +275,28 @@ echo x >> "$T/repo/README"; git -C "$T/repo" add -A
 commit_a_mano "cambio p6" TYCON_ENGRAM_HOOK=1
 if creado p6; then mal "P6: viajó un renglón con la marca personal"; else ok "P6: frena"; fi
 
+echo "== P7 una nota personal sola en la raíz o anidada frena; escrita como texto de otra nota, no"
+montar; printf '{"id":1,"scope":"personal","title":"mi mac"}' | gzip -c > "$T/repo/.engram/chunks/p7a.jsonl.gz"
+echo x >> "$T/repo/README"; git -C "$T/repo" add -A
+commit_a_mano "cambio p7a" TYCON_ENGRAM_HOOK=1
+if creado p7a; then mal "P7: viajó una nota personal en la raíz del archivo"; else ok "P7: en la raíz frena"; fi
+montar; printf '{"data":{"observations":[{"id":2,"scope":"personal","title":"anidada"}]}}' | gzip -c > "$T/repo/.engram/chunks/p7b.jsonl.gz"
+echo x >> "$T/repo/README"; git -C "$T/repo" add -A
+commit_a_mano "cambio p7b" TYCON_ENGRAM_HOOK=1
+if creado p7b; then mal "P7: viajó una nota personal anidada"; else ok "P7: anidada frena"; fi
+( cd "$T/repo" && node "$DETECTOR" --repo . --strip-personal --apply ) > "$T/salida.txt" 2>&1
+if [ "$(gzip -dc "$T/repo/.engram/chunks/p7b.jsonl.gz" | grep -c personal)" = 0 ]; then ok "P7: la anidada se saca"; else mal "P7: la anidada no se sacó"; fi
+montar; node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({sessions:null,observations:[{id:9,title:"El freno",content:"busca \"scope\":\"personal\" en la memoria",scope:"project"}]}))' "$T/n.json"
+gzip -c "$T/n.json" > "$T/repo/.engram/chunks/p7c.jsonl.gz"
+echo x >> "$T/repo/README"; git -C "$T/repo" add -A
+commit_a_mano "cambio p7c" TYCON_ENGRAM_HOOK=1
+if [ "$RC" = 0 ] && creado p7c; then ok "P7: una nota que habla de la marca pasa"; else mal "P7: frenó una nota del proyecto que sólo nombra la marca (rc $RC)"; fi
+
+echo "== P8 fuera de chunks/ no se puede sacar: lo dice y sale 1"
+montar; printf '{"scope":"personal","title":"suelta"}' > "$T/repo/.engram/otro.json"
+( cd "$T/repo" && node "$DETECTOR" --repo . --strip-personal --apply ) > "$T/salida.txt" 2>&1; RC=$?
+if [ "$RC" = 1 ] && grep -q "borralo" "$T/salida.txt"; then ok "P8: dice que hay que borrarlo"; else mal "P8: no lo dijo (rc $RC)"; fi
+
 echo
 if [ "$FALLOS" = 0 ]; then echo "✅ engram-chunk-secrets: todo en orden"; exit 0; fi
 echo "❌ engram-chunk-secrets: $FALLOS fallo(s)"; exit 1

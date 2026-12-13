@@ -92,16 +92,25 @@ function textoDe(buf) {
 const MARCA_PERSONAL = /"scope"\s*:\s*"personal"/i;
 const esPersonal = (item) => Boolean(item && typeof item === 'object' && String(item.scope || '').trim().toLowerCase() === 'personal');
 
-/** Las notas personales de una memoria exportada ya leída: `[{ id, nota }]`, sin el contenido. */
-function personalesDe(datos) {
-  const out = [];
-  if (!datos || typeof datos !== 'object' || Array.isArray(datos)) return out;
-  for (const items of Object.values(datos)) {
-    for (const item of Array.isArray(items) ? items : []) {
-      if (esPersonal(item)) out.push({ id: Number.isInteger(item.id) ? item.id : null, nota: paraMostrar(item.title || item.type || 'sin título') });
-    }
+/**
+ * Las notas personales de una memoria exportada ya leída: `[{ id, nota }]`, sin el contenido. Se busca a cualquier
+ * profundidad, también en la raíz: una forma distinta de la de engram no deja pasar una nota.
+ */
+function personalesDe(datos, out = [], prof = 0) {
+  if (!datos || typeof datos !== 'object' || prof > 32) return out;
+  if (esPersonal(datos)) {
+    out.push({ id: Number.isInteger(datos.id) ? datos.id : null, nota: paraMostrar(datos.title || datos.type || 'sin título') });
+    return out;
   }
+  for (const v of Array.isArray(datos) ? datos : Object.values(datos)) personalesDe(v, out, prof + 1);
   return out;
+}
+
+/** El valor sin sus notas personales, a cualquier profundidad (la raíz se mira aparte). */
+function quitarPersonales(v, prof = 0) {
+  if (!v || typeof v !== 'object' || prof > 32) return v;
+  if (Array.isArray(v)) return v.filter((x) => !esPersonal(x)).map((x) => quitarPersonales(x, prof + 1));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, esPersonal(x) ? null : quitarPersonales(x, prof + 1)]));
 }
 
 /**
@@ -114,7 +123,10 @@ function revisarContenido(buf, nombre) {
   try { datos = JSON.parse(texto); } catch { datos = null; }
   const out = [];
   if (datos && typeof datos === 'object' && !Array.isArray(datos)) {
-    for (const p of personalesDe(datos)) out.push({ nota: p.nota, personal: true, id: p.id });
+    const personales = personalesDe(datos);
+    for (const p of personales) out.push({ nota: p.nota, personal: true, id: p.id });
+    // la marca escrita en un campo de texto llega escapada (\"scope\") y no se confunde con ésta
+    if (!personales.length && MARCA_PERSONAL.test(texto)) out.push({ nota: paraMostrar(path.basename(nombre)), personal: true, id: null });
     for (const [lista, items] of Object.entries(datos)) {
       for (const item of Array.isArray(items) ? items : [items]) {
         const formas = formasDe(textos(item).join('\n'));
@@ -138,12 +150,11 @@ function sinPersonales(buf) {
   if (!(buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b)) return null;
   let datos;
   try { datos = JSON.parse(zlib.gunzipSync(buf, { maxOutputLength: MAX_TEXTO }).toString('utf8')); } catch { return null; }
-  if (!datos || typeof datos !== 'object' || Array.isArray(datos)) return null;
+  // un archivo que entero es una nota personal no se reescribe: se borra
+  if (!datos || typeof datos !== 'object' || Array.isArray(datos) || esPersonal(datos)) return null;
   const sacadas = personalesDe(datos);
   if (!sacadas.length) return { buf, sacadas };
-  const limpio = {};
-  for (const [k, v] of Object.entries(datos)) limpio[k] = Array.isArray(v) ? v.filter((x) => !esPersonal(x)) : v;
-  return { buf: zlib.gzipSync(JSON.stringify(limpio)), sacadas };
+  return { buf: zlib.gzipSync(JSON.stringify(quitarPersonales(datos))), sacadas };
 }
 
 /** Compatibilidad: los hallazgos de un archivo del disco. */
@@ -238,7 +249,9 @@ function sacarPersonales(repo, { committed, apply }) {
   let total = 0;
   let trabados = 0;
   for (const p of archivos) {
-    if (vistos.has(p.ruta) || !/^\.engram\/chunks\//.test(p.ruta)) continue;
+    // lo que no es un archivo de memoria reescribible (otro lugar de .engram/, otro formato) se mira igual: con la
+    // marca, se dice que hay que borrarlo
+    if (vistos.has(p.ruta)) continue;
     vistos.add(p.ruta);
     const abs = path.join(repo, p.ruta);
     let r;
