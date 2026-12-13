@@ -644,7 +644,7 @@ test('BashWrite_InstalledTree_SigueElCd @T-1048', () => {
     `mkfifo a.js; cd ${scr}; echo ok`,
     `echo hola; cd ${path.join(scr, 'no-existe')}; echo x > a.txt`,
     `echo hola; cd ${scr}{,x}; echo x > a.txt`,
-    `HOME=${tree}; cd ~; echo x > a.txt`,
+    `USERPROFILE=${tree} HOME=${tree}; cd ~; echo x > a.txt`,
   ]) assert.ok(Boolean((bash.handle(enElArbol(cmd), opts) || {}).block), cmd);
   assert.equal(bash.handle(enElArbol(`echo hola; cd ${scr}; echo x > a.txt`), opts), null);
 });
