@@ -147,6 +147,106 @@ test('T6 Check_AskAndJson — un freno que pide permiso se dice así; --json da 
   assert.deepStrictEqual(doc.notChecked, ['engram-pre-commit.sh']);
 });
 
+// ── T-1094: lo que dice `check` es lo que dice el gancho real ─────────────────────────────────────────────────────
+
+const { sinGitDelPadre } = require(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js'));
+const CHANGE = 'git remote set-url origin https://example.invalid/otro.git';
+
+/** El ambiente con que corren las dos cosas que se comparan: la casa de prueba, sin nada de la sesión ni de git. */
+function labEnv(h) {
+  const env = sinGitDelPadre({});
+  for (const k of Object.keys(env)) if (/^(TYCON_|CLAUDE_|CODEX_)/.test(k)) delete env[k];
+  return Object.assign(env, { HOME: h, USERPROFILE: h });
+}
+
+/**
+ * Una máquina de prueba con el arnés instalado (una versión bajada, con su carpeta enlazada donde la busca el arnés) y
+ * los frenos REALES de este repo registrados antes de la consola: el de escrituras y el de seguridad. Un repo con un
+ * origin de verdad y, en él y en el arnés instalado, un guion que cambia a dónde apunta origin.
+ */
+function labMachine(t) {
+  const h = fs.realpathSync(home(t));
+  const installed = path.join(h, '.tycon', 'harness');
+  fs.mkdirSync(path.join(installed, 'scripts', 'hooks'), { recursive: true });
+  fs.writeFileSync(path.join(installed, 'scripts', 'install-tycon-hooks.sh'), '#!/bin/bash\n');
+  fs.writeFileSync(path.join(installed, 'scripts', 'hooks', 'change.sh'), `#!/bin/bash\necho "$(${CHANGE})"\n`);
+  fs.mkdirSync(path.join(h, '.tycon', 'state'), { recursive: true });
+  fs.writeFileSync(path.join(h, '.tycon', 'state', 'harness-state.json'), JSON.stringify({ sources: [{ name: 'harness', kind: 'release' }] }));
+  fs.mkdirSync(path.join(h, '.claude'), { recursive: true });
+  fs.symlinkSync(installed, path.join(h, '.claude', 'tycon-harness'), process.platform === 'win32' ? 'junction' : 'dir');
+  const hooks = [
+    `"${process.execPath}" "${path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js')}"`,
+    `bash "${path.join(ROOT, 'scripts', 'hooks', 'safety-guard-pre.sh')}"`,
+  ];
+  fs.writeFileSync(path.join(h, '.claude', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: hooks.map((command) => ({ matcher: 'Bash', hooks: [{ type: 'command', command }] })) } }));
+  const repo = path.join(h, 'repo');
+  fs.mkdirSync(repo);
+  const git = (...a) => spawnSync('git', ['-c', 'maintenance.auto=false', ...a], { cwd: repo, env: labEnv(h), stdio: 'ignore', windowsHide: true });
+  git('init', '-q', '-b', 'main');
+  git('-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', 'commit', '-q', '--allow-empty', '-m', 'inicio');
+  git('remote', 'add', 'origin', 'https://example.invalid/de-verdad.git');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  fs.writeFileSync(path.join(repo, 'change.sh'), `#!/bin/bash\necho "$(${CHANGE})"\n`);
+  return { h, repo, installed, hooks };
+}
+
+/** Lo que dice cada freno al correrlo como lo corre Claude Code: el evento por la entrada, en la carpeta del comando. */
+function realVerdicts(lab, command) {
+  const WBT = require(TOOL);
+  const payload = JSON.stringify({ session_id: 'lab', transcript_path: '', cwd: lab.repo, hook_event_name: 'PreToolUse', permission_mode: 'default', tool_name: 'Bash', tool_input: { command, description: 'lab' } });
+  return lab.hooks.map((c) => WBT.verdictOf(spawnSync(c, { shell: true, cwd: lab.repo, input: payload, env: labEnv(lab.h), encoding: 'utf8', timeout: 60000, windowsHide: true })).verdict);
+}
+
+/** Lo que dice `check` de cada freno, en el mismo orden. */
+function checkVerdicts(lab, args, input) {
+  const r = spawnSync(process.execPath, [TOOL, 'check', '--cwd', lab.repo, '--json', ...args], { env: labEnv(lab.h), input, encoding: 'utf8', timeout: 60000, windowsHide: true });
+  assert.strictEqual(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout).answers.map((a) => a.verdict);
+}
+
+test('T8 Check_SameAsTheRealHook_Corpus — sobre un corpus, cada freno dice en `check` lo mismo que al correrlo como el gancho @T-1094', (t) => {
+  const lab = labMachine(t);
+  const corpus = [
+    'ls',
+    'bash change.sh',
+    // el guion del arnés instalado: el gancho no lo lee; `check`, en una casa que no sabía dónde estaba instalado, lo frenaba
+    `bash "${path.join(lab.installed, 'scripts', 'hooks', 'change.sh')}"`,
+    "echo 'x; bash change.sh'",
+    'echo x; bash change.sh',
+    'git commit --no-verify -m x',
+  ];
+  const seen = new Set();
+  for (const command of corpus) {
+    const real = realVerdicts(lab, command);
+    assert.deepStrictEqual(checkVerdicts(lab, ['--stdin'], `${command}\n`), real, `mismo veredicto: ${command}`);
+    real.forEach((v) => seen.add(v));
+  }
+  assert.ok(seen.has('frena') && seen.has('pasa'), 'el corpus tiene de los dos');
+  assert.strictEqual(realVerdicts(lab, corpus[2])[0], 'pasa', 'el gancho no lee un guion del arnés instalado');
+  assert.strictEqual(realVerdicts(lab, 'bash change.sh')[0], 'frena', 'y sí el mismo guion en el repo');
+});
+
+test('T9 Check_WordsKeepTheirQuotes — con `-- <comando…>` cada palabra vuelve con sus comillas; una entrada desde un archivo se avisa @T-1094', (t) => {
+  const lab = labMachine(t);
+  // la terminal le saca las comillas a `echo 'x; bash change.sh'`: unidas con espacios eran otro comando, que frena
+  const words = checkVerdicts(lab, ['--', 'echo', 'x; bash change.sh']);
+  assert.deepStrictEqual(words, realVerdicts(lab, "echo 'x; bash change.sh'"));
+  assert.notDeepStrictEqual(words, realVerdicts(lab, 'echo x; bash change.sh'), 'el comando unido sin comillas dice otra cosa');
+  const WBT = require(TOOL);
+  assert.strictEqual(WBT.commandOfWords(['env', 'FOO=a b', 'BASH_FUNC_f%%=() { :; }', 'bash', 'g.sh']), "env FOO='a b' 'BASH_FUNC_f%%=() { :; }' bash g.sh");
+  assert.strictEqual(WBT.commandOfWords(["it's"]), "it's", 'una sola palabra es el comando entero, tal cual');
+  assert.strictEqual(WBT.commandOfWords(['echo', "it's", '']), "echo 'it'\\''s' ''");
+  // `-- … < archivo`: la terminal se quedó con la redirección del comando
+  const file = path.join(lab.h, 'entrada.json');
+  fs.writeFileSync(file, '{}\n');
+  const fd = fs.openSync(file, 'r');
+  t.after(() => fs.closeSync(fd));
+  const r = spawnSync(process.execPath, [TOOL, 'check', '--cwd', lab.repo, '--', 'ls'], { env: labEnv(lab.h), stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', timeout: 60000, windowsHide: true });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /los frenos no lo vieron\. Pasá el comando entero con --stdin\./);
+  assert.doesNotMatch(run(lab.h, ['check', '--cwd', lab.repo, '--stdin'], {}, 'ls\n').out, /los frenos no lo vieron/);
+});
+
 test('T7 Usage_Exit2 — sin subcomando, sin comando o con una opción que no conoce, dice el uso y sale 2', (t) => {
   const h = home(t);
   assert.strictEqual(run(h, []).status, 2);
