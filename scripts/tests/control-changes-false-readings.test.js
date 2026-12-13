@@ -143,6 +143,11 @@ test('Constancias_TextoEntreComillasSimplesAUnMd_NoCorre', () => {
       "x='$(tar -xf falta.tar -C sub)'; echo \"${x@P}\"",
       "x='$(tar -xf falta.tar -C sub)'; echo \"${(e)x}\"",
       "x='`tar -xf falta.tar -C sub`'; printf '%s' \"${x@P}\"",
+      // un subíndice de arreglo que el shell evalúa (printf -v, test -v, [ -v ]): la tercera vuelta del pase
+      "printf -v 'a[$(tar -xf falta.tar -C sub)]' hola",
+      "test -v 'a[$(tar -xf falta.tar -C sub)]'",
+      "[ -v 'a[`tar -xf falta.tar -C sub`]' ]",
+      "x='$(tar -xf falta.tar -C sub)'; echo listo",
     ];
     for (const c of frenan) assert.ok(frena(correr(c)), `frena: ${c}`);
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }

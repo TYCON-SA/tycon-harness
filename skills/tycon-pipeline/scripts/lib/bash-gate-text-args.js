@@ -12,7 +12,8 @@
  *     texto de sus argumentos (en un archivo o en el sitio), no lo corre.
  * Esto sólo cambia el texto que se le pregunta al lector común; lo demás del freno mira el comando original.
  *
- * FALLA CERRADO. Con un `$'…'`, un `${…}` (que puede volver a expandir un valor), un heredoc o una comilla que no cierra, o si el lector común no ve lo mismo que esta
+ * FALLA CERRADO. Las comillas simples se tapan sólo si cada programa del comando sólo imprime (`echo`, `printf` sin
+ * `-v`, `cd`, sin asignaciones). Con un `$'…'`, un `${…}` (que puede volver a expandir un valor), un heredoc o una comilla que no cierra, o si el lector común no ve lo mismo que esta
  * lectura (un apóstrofo en un comentario), el comando queda como está. La herramienta de pendientes cuenta sólo la del
  * arnés que corre este freno o la de un arnés instalado, nombrada con su ruta entera (o desde la casa), sin opciones de
  * `node` delante ni variables asignadas.
@@ -58,23 +59,8 @@ function paraVerSiCorreTexto(cmd, lector) {
   // `${(e)x}` en zsh): ahí lo de adentro de las comillas simples no es texto seguro (lo encontró el pase adversarial)
   if (s.includes("$'") || s.includes('<<') || s.includes('${')) return s;
   const f = lector.posicionesFueraDeComillas(s);
-  let out = '';
-  let q = null;
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i];
-    if (q === "'") {
-      if (ch === "'") { q = null; out += ch; continue; }
-      // el lector común tiene que ver esta posición también entre comillas: si no, las dos lecturas no coinciden
-      if (f(i) || (f.esComentario && f.esComentario(i))) return s;
-      out += ch === '`' || ch === '$' || ch === '(' || ch === ')' ? ' ' : ch;
-      continue;
-    }
-    if (ch === '\\') { out += ch + (s[i + 1] || ''); i++; continue; }
-    if (ch === '"') q = q === '"' ? null : '"';
-    else if (ch === "'" && q !== '"') q = "'";
-    out += ch;
-  }
-  if (q) return s;
+  const out = soloImprime(s, f) ? taparSimples(s, f) : s;
+  if (out === null) return s;
   const confiables = herramientasDeTexto();
   if (!confiables.size) return out;
   const g = lector.posicionesFueraDeComillas(out);
@@ -85,6 +71,47 @@ function paraVerSiCorreTexto(cmd, lector) {
     const real = rutaReal(ruta, casaConfiable);
     return real && confiables.has(real) ? `${antes}${blancos}echo` : m;
   });
+}
+
+/**
+ * ¿Cada programa del comando sólo imprime su texto? `echo`, `printf` sin `-v` y `cd`, sin asignaciones: con ellos, lo
+ * que va entre comillas simples no vuelve a leerse como código. Otros lo pueden volver a evaluar aunque estén en la lista
+ * de los que no corren texto (`printf -v 'a[$(…)]'`, `test -v`, `[ -v ]` evalúan el subíndice; una asignación guarda el
+ * valor para después): lo encontró el pase adversarial.
+ */
+function soloImprime(s, f) {
+  let afuera = '';
+  for (let i = 0; i < s.length; i++) afuera += f(i) ? s[i] : (f.esComentario && f.esComentario(i)) ? ' ' : '"';
+  afuera = afuera.replace(/\d*[<>]&(?:\d+|-)?|&>>?/g, (m) => ' '.repeat(m.length));
+  for (const tramo of afuera.split(/\$\(|<\(|>\(|[;&|\n(){}`]/)) {
+    const w = tramo.trim().split(/\s+/).filter(Boolean);
+    if (!w.length) continue;
+    const programa = /^[^<>]*/.exec(w[0])[0];
+    if (!['echo', 'printf', 'cd'].includes(programa)) return false;
+    if (programa === 'printf' && w.some((x) => /^-[A-Za-z]*v/.test(x))) return false;
+  }
+  return true;
+}
+
+/** El comando con `$`, `(`, `)` y las comillas invertidas de adentro de comillas simples en blanco, o null si no se puede. */
+function taparSimples(s, f) {
+  let out = '';
+  let q = null;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (q === "'") {
+      if (ch === "'") { q = null; out += ch; continue; }
+      // el lector común tiene que ver esta posición también entre comillas: si no, las dos lecturas no coinciden
+      if (f(i) || (f.esComentario && f.esComentario(i))) return null;
+      out += ch === '`' || ch === '$' || ch === '(' || ch === ')' ? ' ' : ch;
+      continue;
+    }
+    if (ch === '\\') { out += ch + (s[i + 1] || ''); i++; continue; }
+    if (ch === '"') q = q === '"' ? null : '"';
+    else if (ch === "'" && q !== '"') q = "'";
+    out += ch;
+  }
+  return q ? null : out;
 }
 
 module.exports = { paraVerSiCorreTexto };
