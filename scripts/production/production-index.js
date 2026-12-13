@@ -150,8 +150,8 @@ function esElNombreEntero(valor, h) {
 // `/` o `@`; detrás, el final, un espacio, `;`, un operador del shell, `/`, un punto final, un puerto (`,1433` o
 // `:1433`) o una comilla que cierra la palabra. Lo demás (una letra, `.`, `-`, una barra, `$`, `{`, `(`, `*`) puede seguir el nombre.
 // una comilla cuenta como borde sólo si cierra la palabra (detrás, el final, un espacio o un operador del shell): sola,
-// detrás del punto final o detrás del puerto. Se mira desde la posición con el resto del texto entero (bandera `y`)
-const FIN_LIMPIO = /(?:$|[\s;&|<>/]|["'](?=$|[\s;&|<>])|\.(?=$|[\s;&|<>]|["'](?=$|[\s;&|<>]))|[,:]\d+(?=$|[\s;&|<>/]|["'](?=$|[\s;&|<>])))/y;
+// detrás del punto final o detrás del puerto. Se mira al principio de lo que sigue al nombre, con el resto entero
+const FIN_LIMPIO = /^(?:$|[\s;&|<>/]|["'](?=$|[\s;&|<>])|\.(?=$|[\s;&|<>]|["'](?=$|[\s;&|<>]))|[,:]\d+(?=$|[\s;&|<>/]|["'](?=$|[\s;&|<>])))/;
 const INICIO_LIMPIO = /(?:^|[\s=:"'/@])$/;
 function escritoEntero(h, textos) {
   if (!h || !Array.isArray(textos)) return false;
@@ -161,8 +161,7 @@ function escritoEntero(h, textos) {
     const bajo = t.toLowerCase();
     for (let i = bajo.indexOf(h); i !== -1; i = bajo.indexOf(h, i + 1)) {
       visto = true;
-      FIN_LIMPIO.lastIndex = i + h.length;
-      if (!INICIO_LIMPIO.test(bajo.slice(Math.max(0, i - 1), i)) || !FIN_LIMPIO.test(bajo)) return false;
+      if (!INICIO_LIMPIO.test(bajo.slice(Math.max(0, i - 1), i)) || !FIN_LIMPIO.test(bajo.slice(i + h.length))) return false;
     }
   }
   return visto;

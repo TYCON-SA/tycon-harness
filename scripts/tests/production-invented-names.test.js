@@ -166,7 +166,9 @@ test('NombresInventados_LaPuerta — sin el texto del cliente la excepción no v
     // una comilla detrás del punto final o del puerto tiene que cerrar la palabra
     'S="acme-sql.invalid."x', 'Server=acme-sql.invalid.""otro', 'Server=acme-sql.invalid,14""33.otro', '-S "acme-sql.invalid,1433"x',
     // el resto del texto entero, no un pedazo
-    '-S acme-sql.invalid,12345678901x']) {
+    '-S acme-sql.invalid,12345678901x',
+    // una letra pegada: si el borde de detrás coincidiera siempre, esto pasaría
+    '-S acme-sql.invalidx', '-S acme-sql.invalid0']) {
     assert.strictEqual(escrito(cmd), 'desconocido', `no está escrito entero: ${cmd}`);
   }
 });
