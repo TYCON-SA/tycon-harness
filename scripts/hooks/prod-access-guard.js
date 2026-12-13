@@ -213,8 +213,10 @@ function sinCuerposDeHeredoc(texto) {
   const fin = m[2] || m[3] || m[4];
   const cuerpo = t.slice(corte + 1);
   // con el fin sin comillas el shell sí procesa el cuerpo: corre `$(…)` y la comilla invertida, y una barra al final
-  // junta la línea con la siguiente (también antes de comparar el fin). Ahí se saltea sólo si no hay nada de eso
-  if (m[2] && /\$\(|\x60|\\\r?$/m.test(cuerpo)) return t;
+  // junta la línea con la siguiente (también antes de comparar el fin). Y `${…}` puede reevaluar texto (en zsh,
+  // `${(e)X}` arma un `$(` que no está escrito), y `$[…]` es aritmética vieja, que evalúa el valor de una variable.
+  // Ahí se saltea sólo si no hay nada de eso: un `$V` suelto, sí
+  if (m[2] && /\$[({[]|\x60|\\\r?$/m.test(cuerpo)) return t;
   const lineas = cuerpo.split('\n');
   if (lineas.length > 1 && lineas[lineas.length - 1] === '') lineas.pop();
   const k = lineas.findIndex((l) => (m[1] ? l.replace(/^\t+/, '') : l) === fin);
