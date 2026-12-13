@@ -134,6 +134,12 @@
       ]
     },
     {
+      "why": "dónde está el arnés visto desde las skills: en un clon de skills aparte, el freno de escrituras saca de ahí el lector común de comandos",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/harness-path.js"
+      ]
+    },
+    {
       "why": "el criterio de las listas congeladas: lo cargan la puerta de la consola y el freno de Edit y Write",
       "paths": [
         "scripts/lib/frozen-lists.js"

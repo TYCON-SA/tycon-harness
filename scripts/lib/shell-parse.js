@@ -1995,8 +1995,9 @@ function sinBarrasFinales(texto) {
  */
 function posicionesFueraDeComillas(texto) {
   const s = String(texto);
-  const fuera = new Array(s.length + 1).fill(true);
+  const adentro = new Uint8Array(s.length + 2);
   const comentario = [];
+  let conComentario = false;
   let q = null;
   let invertida = false;
   // adentro de `${…}` un `#` no es comentario; entre comillas dobles, `$(…)`, `${…}` y las comillas invertidas se
@@ -2005,17 +2006,17 @@ function posicionesFueraDeComillas(texto) {
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (q) {
-      fuera[i] = false;
+      adentro[i] = 1;
       if (q === "'") { if (c === "'") q = null; continue; }
-      if (c === '\\') { fuera[i + 1] = false; i++; continue; }
+      if (c === '\\') { adentro[i + 1] = 1; i++; continue; }
       if (q === '"') {
         const k = c === '$' && cierres && cierres.get(i + 1) > i ? cierres.get(i + 1) : c === '`' ? finDeSustitucion(s, i) - 1 : -1;
-        if (k > i) { for (let j = i; j <= k; j++) fuera[j] = false; i = k; continue; }
+        if (k > i) { adentro.fill(1, i, k + 1); i = k; continue; }
       }
       if (c === (q === "$'" ? "'" : '"')) q = null;
       continue;
     }
-    if (c === '\\') { fuera[i + 1] = false; i++; continue; }
+    if (c === '\\') { adentro[i + 1] = 1; i++; continue; }
     // un comentario (`#` al empezar una palabra) llega hasta el fin del renglón: una comilla adentro no abre nada
     // (después de un blanco del shell: espacio, tab o salto, no escapado ni un `\r`; pegado a un paréntesis es parte de
     // la palabra: `$(date)#b`, `<(echo a)#b`, `@(a)#b`). Adentro de comillas invertidas termina en la que las cierra:
@@ -2023,17 +2024,18 @@ function posicionesFueraDeComillas(texto) {
     if (c === '`') { invertida = !invertida; continue; }
     if (c === '$' && s[i + 1] === '{' && cierres && cierres.get(i + 1) > i) { i = cierres.get(i + 1); continue; }
     if (c === '#' && (i === 0 || (/[ \t\n;&|`]/.test(s[i - 1]) && !isEscaped(s, i - 1)))) {
-      while (i < s.length && s[i] !== '\n' && !(invertida && s[i] === '`')) { fuera[i] = false; comentario[i] = true; i++; }
+      while (i < s.length && s[i] !== '\n' && !(invertida && s[i] === '`')) { adentro[i] = 1; comentario[i] = true; conComentario = true; i++; }
       i--;
       continue;
     }
     // `$$` es el número del proceso: la comilla que lo siga es simple común, no `$'…'`
     if (c === '$' && s[i + 1] === '$') { i++; continue; }
-    if (c === '$' && s[i + 1] === "'") { fuera[i] = false; fuera[i + 1] = false; q = "$'"; i++; continue; }
-    if (c === "'" || c === '"') { fuera[i] = false; q = c; }
+    if (c === '$' && s[i + 1] === "'") { adentro[i] = 1; adentro[i + 1] = 1; q = "$'"; i++; continue; }
+    if (c === "'" || c === '"') { adentro[i] = 1; q = c; }
   }
-  const f = (i) => fuera[i] !== false;
+  const f = (i) => adentro[i] !== 1;
   f.esComentario = (i) => comentario[i] === true;
+  f.conComentario = conComentario;
   return f;
 }
 
@@ -2552,21 +2554,27 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos, tuberia) {
   // patrón de un `case`
   const enCrudo = String(sin0);
   const fc = posicionesFueraDeComillas(enCrudo);
-  let sinComentarios = '';
-  for (let i = 0; i < enCrudo.length; i++) sinComentarios += fc.esComentario(i) ? ' ' : enCrudo[i];
+  // (cada recorrido de comillas se reusa mientras el texto no cambie: con 150 KB de `$(` sin cerrar, cada nivel relee
+  // casi todo el comando)
+  let sinComentarios = enCrudo;
+  if (fc.conComentario) {
+    const partes = [];
+    for (let i = 0; i < enCrudo.length; i++) partes.push(fc.esComentario(i) ? ' ' : enCrudo[i]);
+    sinComentarios = partes.join('');
+  }
   // `case x in⏎  a|b) …`: el partidor abre el `case` sólo si `in` sigue en el mismo renglón
-  const fi = posicionesFueraDeComillas(sinComentarios);
+  const fi = sinComentarios === enCrudo ? fc : posicionesFueraDeComillas(sinComentarios);
   const conIn = sinComentarios.replace(/(\bcase[ \t]+(?:"[^"\n]*"|'[^'\n]*'|[^\s"';&|]+)[ \t]+in)[ \t]*\n/g,
     (m, cabeza, i) => (fi(i) ? `${cabeza} ` : m));
   // `(( i++ ))` es una cuenta, no un subshell con un programa `i++`: queda como `:` (sus `$(…)` se leen igual abajo)
-  const fCuentas = posicionesFueraDeComillas(conIn);
+  const fCuentas = conIn === sinComentarios ? fi : posicionesFueraDeComillas(conIn);
   const conCuentas = conIn.replace(/(^|[;&|\n]\s*|\b(?:then|do|else)\s+)\(\(((?:[^()]|\([^()]*\))*)\)\)/g,
     (m, antes, adentro, i) => (!fCuentas(i + antes.length) || !balanceadoFueraDeComillas(adentro) ? m
       : `${antes}: ${substitutions(adentro).map((x) => `"$(${x})"`).join(' ')}`));
   // un `case` detrás de `do`, `then` o `else` (`do case $s in a|b) …`): el partidor lo reconoce sólo al principio de un
   // comando, y si no, toma su patrón por una tubería. Se le pone un `;` delante, fuera de comillas (el partidor de los
   // frenos de hoy no se toca)
-  const fuera = posicionesFueraDeComillas(conCuentas);
+  const fuera = conCuentas === conIn ? fCuentas : posicionesFueraDeComillas(conCuentas);
   // sólo donde `do`/`then`/`else` son la palabra de control (en posición de comando), no un argumento (`echo do case`)
   const conCase = conCuentas.replace(/\b(do|then|else)([ \t]+)(?=case[ \t])/g, (m, palabra, blancos, i) => {
     const antes = conCuentas.slice(0, i).replace(/[ \t]+$/, '');
@@ -2648,7 +2656,9 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos, tuberia) {
   if (anterior && anterior.pendientes.length) est.textos.push(...anterior.pendientes);
   cerrarGrupos([]);
   for (const x of sustitucionesQueCorren(sin)) {
-    if (!leidas.has(x)) enOtroShell(est, () => leerTexto(x, 'sustitucion', hondo + 1, est, cuerpos));
+    // (sin los blancos de las puntas: `$( a ` sin cerrar, por la palabra y por el segmento, es la misma sustitución, y
+    // leerla dos veces en cada nivel se acumula)
+    if (!leidas.has(x.trim())) enOtroShell(est, () => leerTexto(x, 'sustitucion', hondo + 1, est, cuerpos));
   }
 }
 
@@ -2769,7 +2779,7 @@ function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo
   }
   for (const raw of [...parsed.words, ...subindices, ...parsed.assignments.map((a) => a.raw), ...parsed.redirections.map((r) => r.target || '')]) {
     for (const s of sustitucionesQueCorren(raw)) {
-      if (leidas) leidas.add(s);
+      if (leidas) leidas.add(s.trim());
       if (porTuberia) enOtroShell(est, () => leerSegmentos(s, 'sustitucion', hondo + 1, est, cuerpos, entrada || { texto: null }));
       else enOtroShell(est, () => leerTexto(s, 'sustitucion', hondo + 1, est, cuerpos));
     }
