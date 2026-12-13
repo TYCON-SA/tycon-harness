@@ -112,6 +112,14 @@ test('NombreProtegidoDeletreadoConComodines_Frena @fix-T-1069', (t) => {
     [`echo x > ${e}/[p]roduction-index.json`],
     [`rm "$(ls ${e}/[p]roduction-*)"`],
     [`rm "$(ls ${e}/*-index.json)"`],
+    // clases que se leían mal: un `]` adentro, una clase de POSIX, un `!` escapado (no niega)
+    [`rm ${e}/[]p]roduction-index.json`],
+    [`rm ${e}/[[:alpha:]]roduction-index.json`],
+    [`rm ${e}/[\\!p]roduction-index.json`],
+    [`rm "$(ls ${PROD}-[]i]ndex.json)"`],
+    [`ls ${PROD}-[[:alpha:]]ndex.json | xargs rm`],
+    // una carpeta con comodines puede ser la del estado
+    [`rm -rf "$(dirname ~/${T}/*/${PROD}-*.bak)"`],
     // fuera de la carpeta del estado cuenta el nombre, como el literal
     [`rm [p]roduction-index.json`],
     [`rm ${m.repo}/produc[ct]ion-memory.json`],
@@ -132,6 +140,7 @@ test('ComodinCualquiera_SigueSinFrenar @fix-T-1069', (t) => {
     [`rm *-index.json`],
     // deletreado, pero no casa con ningún nombre protegido
     [`rm [p]roduction-notas.txt`],
+    [`rm ??????????.json`],
     [`for f in scripts/tests/[p]roduction-*.test.js; do node "$f" > "t-$(basename $f).log"; done`],
     // en la carpeta del estado, lo que no casa con el índice, la memoria ni el firewall
     [`rm ${e}/*.log`],

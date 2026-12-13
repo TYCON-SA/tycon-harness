@@ -3429,21 +3429,22 @@ const NOMBRA_PRODUCCION = /^(?:production|produccion)/i;
  * ¿El comodín deletrea `production`/`produccion` en sus diez primeras letras? Cada letra puede venir escrita, como `?`
  * o como una clase (`[p]roduction`, `produc[ct]ion`, `p?oduction`): el shell las expande y casan con el nombre
  * protegido, y el texto crudo no empieza con production. Un `*` antes de completar la palabra corta el deletreo
- * (`product*`, `*-index.json`): eso es un comodín cualquiera, como en NOMBRA_PRODUCCION. Las mismas reglas de lectura
- * que `patternToRegExp`.
+ * (`product*`, `*-index.json`): eso es un comodín cualquiera, como en NOMBRA_PRODUCCION. Diez `?` solos tampoco
+ * deletrean nada (`??????????.json`). Las mismas reglas de lectura que `patternToRegExp`.
  */
 function deletreaProduccion(sp, pat) {
   const p = String(pat);
-  let k = 0; let letras = 0;
+  let k = 0; let letras = 0; let escrito = false;
   while (letras < 10 && k < p.length) {
     const c = p[k];
     if (c === '*') return false;
+    if (c !== '?') escrito = true;
     if (c === '\\' && k + 1 < p.length) k += 2;
-    else if (c === '[' && p.indexOf(']', k + 2) > 0) k = p.indexOf(']', k + 2) + 1;
+    else if (c === '[' && sp.globClassEnd(p, k) > 0) k = sp.globClassEnd(p, k) + 1;
     else k += 1;
     letras++;
   }
-  if (letras < 10) return false;
+  if (letras < 10 || !escrito) return false;
   let re; try { re = sp.patternToRegExp(p.slice(0, k), { nocase: true }); } catch { return true; }
   return re.test('production') || re.test('produccion');
 }
@@ -3785,7 +3786,9 @@ function escrituraProtegida(cmd, payload) {
     // `sinNombreProtegido`: el comodín está en alcance sólo porque empieza con «production» (no por su carpeta), y no casa
     // con ningún nombre protegido (`production-*.test.js`). Cada nombre en el que se expande es como el literal que sólo
     // EMPIEZA con production (X7): quien lo lee dentro de una sustitución no nombra el alcance (T-1067)
-    const sinNombreProtegido = alcance && !i.enRaizTycon && !i.enRaizPipeline && !i.enEstado && nombraProduccion;
+    // con la carpeta escrita entera: una carpeta con comodines (`~/.tycon/*/…`) o desconocida puede ser la del estado
+    const sinNombreProtegido = alcance && !i.enRaizTycon && !i.enRaizPipeline && !i.enEstado && nombraProduccion
+      && !i.dirDesconocida && sp.patternIsLiteral(i.dir);
     return { tipo: null, ruta, alcance, literal, ...(sinNombreProtegido ? { sinNombreProtegido } : {}) };
   };
 

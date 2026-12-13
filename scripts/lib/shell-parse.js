@@ -1335,9 +1335,13 @@ function parsear(raw, ctx, asignacion, subst) {
       if (c === '*') { while (s[i + 1] === '*' && i + 1 < fin) i++; dst.push(lit('*')); continue; }   // `**` = `*`
       if (c === '?') { dst.push(lit('?')); continue; }
       if (c === '[') {
-        let k = i + 1; if (s[k] === '!' || s[k] === '^') k++; if (s[k] === ']') k++;
-        const cierre = s.indexOf(']', k);
-        if (cierre > 0 && cierre < fin) { dst.push(lit(s.slice(i, cierre + 1).replace(/\\(?=[\s\S])/g, ''))); i = cierre; continue; }
+        const cierre = globClassEnd(s, i);
+        if (cierre > 0 && cierre < fin) {
+          const clase = s.slice(i, cierre + 1);
+          // una clase con un escape o con una clase de POSIX (`[\!p]`, `[[:alpha:]]`) se lee como cualquier letra: sacarle
+          // el escape cambia lo que significa (`[\!p]` pasa a negar), y el lado seguro es casar de más
+          dst.push(lit(/\\|\[[:=.]/.test(clase.slice(1, -1)) ? '?' : clase)); i = cierre; continue;
+        }
         dst.push(lit('\\[')); continue;
       }
       if (c === '^' || c === '#' || c === '~') { dst.push(lit(EXTENDIDO)); continue; }   // glob extendido de zsh
@@ -1492,6 +1496,27 @@ function expandWord(raw, ctx, opts) {
   return res;
 }
 
+/**
+ * Dónde cierra la clase que abre el `[` de `p[i]`, como la lee el shell: un `!` o un `^` al principio niega, un `]`
+ * justo después es una letra de la clase, un escape no la cierra y `[:alpha:]` (también `[=a=]` y `[.a.]`) va entero.
+ * -1 si no cierra: entonces el `[` es una letra.
+ */
+function globClassEnd(p, i) {
+  let k = i + 1;
+  if (p[k] === '!' || p[k] === '^') k++;
+  if (p[k] === ']') k++;
+  while (k < p.length) {
+    const c = p[k];
+    if (c === '\\') { k += 2; continue; }
+    if (c === '[' && /[:=.]/.test(p[k + 1] || '')) {
+      const fin = p.indexOf(p[k + 1] + ']', k + 2);
+      if (fin >= 0) { k = fin + 2; continue; }
+    }
+    if (c === ']') return k;
+    k++;
+  }
+  return -1;
+}
 /** ¿El patrón no tiene comodines sin escapar? */
 function patternIsLiteral(p) {
   for (let i = 0; i < p.length; i++) { if (p[i] === '\\') { i++; continue; } if ('*?['.includes(p[i])) return false; }
@@ -1508,8 +1533,15 @@ function patternToRegExp(p, opciones) {
     if (c === '*') { re += '[^/]*'; continue; }
     if (c === '?') { re += '[^/]'; continue; }
     if (c === '[') {
-      const k = p.indexOf(']', i + 2);
-      if (k > 0) { let clase = p.slice(i + 1, k); if (/^[!^]/.test(clase)) clase = '^' + clase.slice(1); re += '[' + clase.replace(/\\/g, '\\\\') + ']'; i = k; continue; }
+      const k = globClassEnd(p, i);
+      if (k > 0) {
+        let clase = p.slice(i + 1, k);
+        const niega = /^[!^]/.test(clase);
+        if (niega) clase = clase.slice(1);
+        // con un escape o una clase de POSIX, cualquier letra: el lado seguro es casar de más
+        re += /\\|\[[:=.]/.test(clase) ? '[^/]' : '[' + (niega ? '^' : '') + clase.replace(/[\]^]/g, '\\$&') + ']';
+        i = k; continue;
+      }
     }
     re += c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
   }
@@ -4766,7 +4798,7 @@ module.exports = {
   // story 8.14
   lex, lexWords, splitWords, parseSimpleCommand, substitutions, decodeAnsiC, decodeAnsiCZsh, cutAtNul,
   expandWord, ExpansionBudget, EXPANSION_LIMIT, applyAssignments, commandVariables, changesShellOptions,
-  patternIsLiteral, patternToLiteral, patternToRegExp,
+  patternIsLiteral, patternToLiteral, patternToRegExp, globClassEnd,
   // U1b: la lectura del comando entero, y los dos lectores que se juntaron acá (sus nombres viejos reenvían)
   leerComando, rutaCanonica, nombreDePrograma,
   fichasDePlataforma, fichas: fichasDePlataforma.fichas,
