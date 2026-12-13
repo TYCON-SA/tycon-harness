@@ -126,8 +126,13 @@ const carpetaDelEstado = () => {
   try { return stateDirOf(os.homedir()); } catch { return os.tmpdir(); }
 };
 function salirPorLaRed(e, texto) {
-  // la falla que vino de una pieza rota no es una falla sin prever: frena todo
-  const rota = piezaRota || archivoQueNoEsElInstalado();
+  // la falla que vino de una pieza rota no es una falla sin prever: frena todo. La segunda lectura (`modo: 'net'`) llega
+  // acá antes de que carguen las partes de abajo: la que lo sabe decir se pide a su archivo, y si no carga, es ella la
+  // pieza rota
+  let rota = piezaRota;
+  if (!rota) {
+    try { rota = require('./lib/bash-gate-words.js').archivoQueNoEsElInstalado(); } catch (e2) { rota = e2; }
+  }
   if (rota) salirSinCargar(rota);
   if (frenaLaRed(String(texto || ''))) {
     logHookError(e, 'FRENÓ POR FALLA');
