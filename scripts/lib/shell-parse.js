@@ -2739,7 +2739,7 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos, tuberia) {
   for (const x of sustitucionesQueCorren(sin)) {
     // (sin los blancos de las puntas: `$( a ` sin cerrar, por la palabra y por el segmento, es la misma sustitución, y
     // leerla dos veces en cada nivel se acumula)
-    if (!leidas.has(x.trim())) enOtroShell(est, () => leerTexto(x, 'sustitucion', hondo + 1, est, cuerpos));
+    if (!leidas.has(x.trim())) enOtroShell(est, () => leerTexto(x, 'sustitucion', nivelDeSustitucion(sin, x, hondo), est, cuerpos));
   }
 }
 
@@ -2763,9 +2763,11 @@ const ABRE_COMPUESTO = { '{': '}', '(': ')', if: 'fi', while: 'done', until: 'do
  * sustituciones. Sin cierre, el texto queda como estaba.
  */
 function compuestosTrasTuberia(texto, compuestos) {
+  if (!texto.includes('|')) return texto;                          // sin tubería no hay compuesto que la reciba
   const f = posicionesFueraDeComillas(texto);
-  // (el mapa de cierres una vez: buscarlo por cada `$(` compara el texto entero con la clave de la caché)
-  const cierres = mapaDeCierres(texto);
+  // (el mapa de cierres una vez, y sólo si hay un `$(`: buscarlo por cada `$(` compara el texto entero con la clave de
+  // la caché)
+  const cierres = texto.includes('$(') ? mapaDeCierres(texto) : new Map();
   const cierre = (k) => (cierres.has(k) ? cierres.get(k) : -1);
   let out = '';
   let desde = 0;
@@ -2861,8 +2863,9 @@ function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo
   for (const raw of [...parsed.words, ...subindices, ...parsed.assignments.map((a) => a.raw), ...parsed.redirections.map((r) => r.target || '')]) {
     for (const s of sustitucionesQueCorren(raw)) {
       if (leidas) leidas.add(s.trim());
-      if (porTuberia) enOtroShell(est, () => leerSegmentos(s, 'sustitucion', hondo + 1, est, cuerpos, entrada || { texto: null }));
-      else enOtroShell(est, () => leerTexto(s, 'sustitucion', hondo + 1, est, cuerpos));
+      const nivel = nivelDeSustitucion(raw, s, hondo);
+      if (porTuberia) enOtroShell(est, () => leerSegmentos(s, 'sustitucion', nivel, est, cuerpos, entrada || { texto: null }));
+      else enOtroShell(est, () => leerTexto(s, 'sustitucion', nivel, est, cuerpos));
     }
   }
   if (porTuberia && sinPrograma && !parsed.words.length && ![...subindices, ...parsed.assignments.map((a) => a.raw)].some((x) => sustitucionesQueCorren(x).length)) {
@@ -2940,6 +2943,18 @@ function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo
 }
 
 /** Los textos de las sustituciones que corren comandos: una cuenta `$((…))` no corre, pero sus `$(…)` sí. */
+/**
+ * El nivel con que se lee una sustitución `s` sacada de `texto`. Una sin cerrar (`$(`, `<(`, `>(`, `=(` o una comilla
+ * invertida, y el texto termina adentro) es un error de sintaxis: el shell no corre el comando. Se lee igual, una vez y
+ * sin bajar a las que tiene adentro, que son el mismo resto del texto: leerlo en cada nivel multiplicaba el costo por
+ * seis (150 KB de `>$(`).
+ */
+function nivelDeSustitucion(texto, s, hondo) {
+  const t = String(texto);
+  const sinCerrar = s.length > 0 && t.endsWith(s) && /(?:[$<>=]\(|`)$/.test(t.slice(0, t.length - s.length));
+  return sinCerrar ? Math.max(hondo + 1, LECTURA_MAX_HONDO) : hondo + 1;
+}
+
 function sustitucionesQueCorren(raw, hondo = 0) {
   const out = [];
   // `cat =(cmd)` (zsh): corre el comando y pasa un archivo con lo que imprime

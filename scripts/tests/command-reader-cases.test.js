@@ -178,6 +178,18 @@ test('LectorComun_HeredocsSinCierre_CreceEnLineaRecta — miles de `<<X` sin cer
   assert.ok(grande < chico * 24 + 50, `10000 tardó ${grande.toFixed(0)} ms y 1250 tardó ${chico.toFixed(0)} ms: no crece en línea recta`);
 });
 
+// 🔴 Falla con: releer una sustitución sin cerrar en cada nivel (150 KB de `>$(` costaban seis lecturas enteras y el
+//    freno de escrituras pasaba su tope en la cola de merge, BLANKS5), o dejar de leerla: el shell no corre el comando
+//    (error de sintaxis), pero se lee una vez, y lo que tiene adentro sin cerrar queda como duda, nunca como «nada».
+test('LectorComun_SustitucionSinCerrar_SeLeeUnaVez — lo de adentro cuenta; lo sin cerrar de adentro, duda', () => {
+  const leer = (cmd) => P.leerComando(cmd, { cwd: CARPETA, home: CASA });
+  for (const cmd of ['echo $(cp a src/x.cs', 'echo <(cp a src/x.cs', 'echo `cp a src/x.cs', 'echo $(echo $(cp a src/x.cs))']) {
+    assert.strictEqual(leer(cmd).copias.length, 1, cmd);
+  }
+  const anidada = leer('echo $(echo $(cp a src/x.cs');
+  assert.ok(anidada.copias.length === 1 || anidada.dudas.length > 0, JSON.stringify(anidada.dudas));
+});
+
 test('LectorComun_Copia_DobleGuion — después de `--`, un nombre con `-` es un archivo, esté donde esté', () => {
   for (const [cmd, desde, hasta] of [
     ['mv -- -a src/b.js', ['-a'], '/w/src/b.js'],
