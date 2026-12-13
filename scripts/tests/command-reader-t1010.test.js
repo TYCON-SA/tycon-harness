@@ -289,7 +289,10 @@ test('T1010_Fable5_ParentesisDeSustitucion_YAperturaQueEsArgumento', () => {
   const pre = "printf 'a\\ngit push\\n' | ";
   for (const cmd of ['while read a; do echo $(date) done; bash; done', 'while read a; do echo $((1+1)) done; bash; done',
     'while read a; do echo waiting for $a; bash; done', '{ echo wait for it; bash; }',
-    'if true; then echo check if ok; bash; fi', 'while read a; do if true; then for x in 1; do bash; done; fi; done']) {
+    'if true; then echo check if ok; bash; fi', 'while read a; do if true; then for x in 1; do bash; done; fi; done',
+    // (sexta mirada: tras una barra con salto, `| \⏎ while`, `&& \⏎ {`, o `; \⏎ done`, sigue la posición de comando)
+    'while read b; do echo $b | \\\nwhile read l; do echo $l; done; bash; done',
+    'while read b; do true && \\\n{ echo; }; bash; done', 'while read b; do bash; \\\ndone']) {
     const r = leer(pre + cmd);
     assert.ok(de(r, 'git').length, `${JSON.stringify(cmd)}: ${ver(r)}`);
   }

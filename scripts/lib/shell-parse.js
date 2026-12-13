@@ -2832,9 +2832,17 @@ function finDelCompuesto(texto, j, f, cierre) {
   // un cierre cuenta sólo donde empieza un comando (tras `;`, un salto, `&` o `|`): en `echo done` es una palabra
   // tras otro cierre (`fi fi`, `} }`) o tras `)` (`(bash) done`) también; un `;` escapado o el `|`/`&` de una
   // redirección (`>| done`, `>& done`) no son separadores
-  const enComando = (k) => {
+  // lo anterior a `k` saltando blancos; una barra con salto (`| \⏎`) es un blanco más
+  const atras = (k) => {
     let a = k - 1;
-    while (a >= j && /[ \t]/.test(texto[a])) a--;
+    for (;;) {
+      if (a >= j && /[ \t]/.test(texto[a])) { a--; continue; }
+      if (a > j && texto[a] === '\n' && texto[a - 1] === '\\' && !isEscaped(texto, a - 1)) { a -= 2; continue; }
+      return a;
+    }
+  };
+  const enComando = (k) => {
+    const a = atras(k);
     if (a < j) return true;
     if (!f(a) || isEscaped(texto, a)) return false;
     // sólo el `)` de una subshell o del patrón de un `case`: el de un `$(…)` no termina un comando
@@ -2849,8 +2857,7 @@ function finDelCompuesto(texto, j, f, cierre) {
   // if`, `! while`); en `echo waiting for $a` es una palabra
   const abreEnComando = (k) => {
     if (enComando(k)) return true;
-    let a = k - 1;
-    while (a >= j && /[ \t]/.test(texto[a])) a--;
+    const a = atras(k);
     if (a >= j && texto[a] === '(' && f(a) && !isEscaped(texto, a)) return true;
     const m = /(?:^|[\s;&|()])(then|do|else|elif|if|while|until|!|\{|time)$/.exec(texto.slice(Math.max(j, a - 6), a + 1));
     return !!m && abreEnComando(a + 1 - m[1].length);
