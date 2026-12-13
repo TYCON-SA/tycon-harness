@@ -177,6 +177,12 @@ test('T8 MasDe32KB_ConExpansiones_Frena — el tope de tamaño no deja pasar una
     `cat <<E \\\n; dotnet run Ser{ver,a}=${PROD}\n${relleno}\nE`,
     `cat <<E | bash\n${relleno}\ndotnet run Ser{ver,a}=${PROD}\nE`,
     `cat <<$X\n${relleno}\ndotnet run Ser{ver,a}=${PROD}\n$X`,
+    `cat > /tmp/x.sh <<E\n${relleno}\ndotnet run Ser{ver,a}=${PROD}\nE\nbash /tmp/x.sh`,
+    `tee <<E >(bash)\n${relleno}\ndotnet run Ser{ver,a}=${PROD}\nE`,
+    `bash <(cat <<E\n${relleno}\ndotnet run Ser{ver,a}=${PROD}\nE\n)`,
+    `(cat <<E\n${relleno}\ndotnet run Ser{ver,a}=${PROD}\nE\n) | bash`,
+    `cat <<E\\ F\n${relleno}\nE F\ndotnet run Ser{ver,a}=${PROD}`,
+    `((cat<<2))\n${relleno}\ndotnet run Ser{ver,a}=${PROD}`,
   ]);
   pasan(m, [
     `echo ${relleno}`,
@@ -206,6 +212,7 @@ test('T10 TopeDeCopiasPasado_ConUnIgual_Frena — las alternativas que no se lee
     `dotnet run {r..t}er{${n(600)},ver}=${PROD}`,
     `dotnet run $'\\x53'er{${n(600)},ver}=${PROD}`,
     `dotnet run Ser$A{${n(600)},x}=${PROD}`,
+    `set -- S; dotnet run $1er{${n(600)},ver}=${PROD}`,
     // un rango demasiado largo para abrirlo
     `dotnet run Serve{r..r..0000000000000000000001}=${PROD}$Z`,
   ]);
