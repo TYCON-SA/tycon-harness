@@ -148,6 +148,44 @@ function ownExtras(home, registered) {
   return out;
 }
 
+// La pausa del recordatorio de engram que deja ensure-engram-claude.js (T-1033) en `env` de settings.json: no la escribe el
+// aplicador, así que no está en `managed`. Ese paso anota en la carpeta del estado en qué settings.json la escribió él
+// (NUDGE_MARK, el mismo nombre que allá; uno por cada carpeta de Claude Code en que corrió); con esa marca es del arnés y
+// se quita como un ajuste más: sólo si sigue con el valor anotado. Sin marca (la persona la tenía antes) queda. La clave
+// es fija: una marca con otra clave no borra nada (T-1056).
+const NUDGE_MARK = 'engram-nudge-spacing.json';
+const NUDGE_KEY = 'ENGRAM_NUDGE_COOLDOWN_SECS';
+
+/**
+ * Las piezas `setting` de la pausa del recordatorio que la marca dice que puso el arnés ([] sin marca). `known`: las piezas
+ * que ya se van a quitar; un settings.json que es el mismo archivo que el de una de ellas (o el del arnés) toma SU ruta,
+ * comparado por el archivo y no por el nombre (mayúsculas, enlaces, `C:` y `c:`): remove.js carga y escribe cada ruta por
+ * separado, y dos rutas al mismo archivo se pisarían.
+ */
+function engramNudgePieces(home, env, known = []) {
+  let m;
+  try { m = JSON.parse(fs.readFileSync(path.join(paths(home).dir, NUDGE_MARK), 'utf8')); } catch (_) { return []; }
+  if (!isObject(m) || m.key !== NUDGE_KEY || typeof m.value !== 'string') return [];
+  const files = [...(Array.isArray(m.files) ? m.files : []), ...(typeof m.file === 'string' ? [m.file] : [])]
+    .filter((f) => typeof f === 'string' && f && path.basename(f) === 'settings.json');
+  const idOf = (p) => { try { const st = fs.statSync(p); return `${st.dev}:${st.ino}`; } catch (_) { return null; } };
+  const ours = path.resolve(env.TYCON_SETTINGS_PATH || path.join(home, '.claude', 'settings.json'));
+  const candidates = [...known.filter((p) => isObject(p) && typeof p.where === 'string' && path.basename(p.where) === 'settings.json').map((p) => p.where), ours];
+  const out = [];
+  const seen = new Set();
+  for (const f of files) {
+    const id = idOf(path.resolve(f));
+    const twin = id && candidates.find((c) => idOf(c) === id);
+    const where = twin || path.resolve(f);
+    const key = id || where;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (known.some((p) => p.kind === 'setting' && p.id === `env.${NUDGE_KEY}` && p.where === where)) continue;
+    out.push({ kind: 'setting', where, id: `env.${NUDGE_KEY}`, value: m.value });
+  }
+  return out;
+}
+
 /**
  * El plan, sin escribir nada.
  * @returns {{ remove: object[], keep: string[], review: string[], pointers: string[], tree: string|null, treeMissing: boolean,
@@ -162,6 +200,7 @@ function plan(ctx, state) {
   const treeMissing = !tree || !fs.existsSync(tree);
   const base = baseline(home, env);
   const managed = (Array.isArray(state.managed) ? state.managed : []).filter((p) => isObject(p) && p.kind && typeof p.where === 'string' && typeof p.id === 'string');
+  managed.push(...engramNudgePieces(home, env, managed));
   const dry = removePieces(managed, { home, env, tree, restoreIfEqual: base.map, afterSha: base.after, platform: (ctx && ctx.platform) || process.platform, dryRun: true });
   const remove = [...dry.removed, ...ownExtras(home, managed)];
   // lo que hoy no se puede ni leer (un settings.json ilegible, un permiso): `run` lo vuelve a intentar y, si sigue
@@ -314,8 +353,9 @@ function run(ctx, state, { log = null } = {}) {
     try { if (require('./tycon-home.js').removeLink(at)) unlinked.push(at); } catch (e) { errors.push({ why: `no pude quitar el enlace ${at} (${e.code || e.message})` }); }
   }
   // el estado: si todo salió, se va; si algo no se pudo quitar, queda con eso solo, para que otra corrida lo reintente
+  // (con él, la marca de la pausa de engram: en la carpeta de siempre el estado queda, y la marca ya no nombra nada)
   try {
-    if (!errors.length) fs.rmSync(p.stateFile, { force: true });
+    if (!errors.length) { fs.rmSync(p.stateFile, { force: true }); fs.rmSync(path.join(paths(home).dir, NUDGE_MARK), { force: true }); }
     else {
       const left = Object.assign({}, state, { managed: errors.map((k) => k.piece), notice: `uninstall: ${errors.length} pieza(s) no se pudieron quitar — harness.js uninstall --yes las reintenta` });
       writeState(home, left);
@@ -344,4 +384,4 @@ function run(ctx, state, { log = null } = {}) {
   return { ok: errors.length === 0, lines: L };
 }
 
-module.exports = { plan, run, describePlan, planLines: describePlan, baseline, baselineProblemLine, findPointers, reposRoot, productionGuard, HOOK_STORES };
+module.exports = { plan, run, describePlan, planLines: describePlan, baseline, baselineProblemLine, findPointers, reposRoot, productionGuard, HOOK_STORES, engramNudgePieces, NUDGE_MARK };

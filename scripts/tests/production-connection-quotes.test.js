@@ -185,6 +185,16 @@ test('T4e LoQueElLectorNoDejaLiteral_Frena — comodines de zsh, llaves sin comi
     `${EF}Ser\${NADA}ver=${PROD}`,
     `${EF}"Ser\${NADA}ver="${PROD}`,
     `${EF}$'\\x53erver='${PROD}\\;$Z`,
+    // Fable: el NUL de $'…' (T-1051) — bash corta sólo el pedazo y la palabra sigue: `Ser$'\0'ver=` es `Server=`
+    `dotnet run Ser$'\\0'ver=${PROD}$Z`,
+    `dotnet run Ser$'\\0x'ver=${PROD}$Z`,
+    `dotnet run Ser$'\\x00'ver=${PROD}$Z`,
+    // y sin cortar: el bash 3.2 de macOS no conoce `\u`, y lo que sigue al «NUL» le llega al programa
+    `dotnet run $'Database=\\u0000;Ser\\x76er=${PROD}'$Z`,
+    // una letra que en minúscula cambia de largo (`İ`): la clave se busca en la palabra pasada letra por letra
+    `${EF}"İ;Server=${PROD};Database=a"`,
+    `${EF}"İ SERVER=${PROD};Database=a" --x`,
+    `dotnet run İ\\;"Ser""ver="${PROD}$Z`,
   ]);
 });
 
@@ -270,6 +280,34 @@ test('T4k JsonLargoEnUnHeredoc_ContestaATiempo — un grupo de llaves con miles 
   assert.strictEqual(r.status, 0, `pasa (no nombra servidor): ${primeras(r.err)}`);
 });
 
+test('T4l MuchasVariablesSeguidas_ContestaATiempo — el lugar de la clave se mira de una vez, no por cada variable', (t) => {
+  // Nandu3: releer el resto de la palabra por cada variable crecía con el cuadrado del largo; con ~30 KB pasaba el
+  // reloj de 5 s del freno, que sale sin juzgar. Con el servidor de producción al final, salir sin juzgar es pasar.
+  // Por debajo de los 32 KB: más largo, el freno frena de entrada por el largo y no se mide nada (antes: ~4 s cada uno)
+  const m = mundo(t);
+  const D = '$';
+  const comandos = [
+    `dotnet run --x "x=1;${`${D}a`.repeat(14000)}=;Server=${PROD}"`,
+    `dotnet run --x "x=1;${`${D}a=`.repeat(9000)}" --y "Server=${PROD}"`,
+    `dotnet run --x "x=1;${`${D}{a}=`.repeat(6000)}" --y "Server=${PROD}"`,
+    // Fable: cientos de copias que abren las llaves, con miles de claves cada una; mirar si cada clave estaba en prosa
+    // recorría todas las copias (antes ~4 s; con más alternativas también tarda main, por el lector de llaves)
+    `dotnet run {${'a,'.repeat(127)}a}";${'Server=a;'.repeat(3000)}Server=${PROD}"`,
+    // Fable: cientos de copias sin la clave y miles de valores distintos en otra palabra; buscar la clave de nuevo por
+    // cada valor releía enteras las copias que no la tienen
+    // (antes ~10 s con 128 alternativas; con 512 también tarda main, por el lector de llaves)
+    `dotnet run {${Array.from({ length: 128 }, (_, i) => 'x' + i).join(',')}}${'add'.repeat(4000)} "${Array.from({ length: 1400 }, (_, i) => `Addr=v${i};`).join('')}Server=${PROD}"`,
+  ];
+  for (const cmd of comandos) {
+    assert.ok(cmd.length < 32 * 1024, `el caso tiene que medir menos de 32 KB (${cmd.length})`);
+    const ini = Date.now();
+    const r = decide(m, cmd);
+    const ms = Date.now() - ini;
+    assert.ok(ms < 2500, `tardó ${ms} ms con ${cmd.length} caracteres`);
+    assert.strictEqual(r.status, 2, `frena por el servidor de producción del final: ${primeras(r.err)}`);
+  }
+});
+
 test('T5 LoQueYaFrenaba_SigueFrenando — las formas enteras de siempre', (t) => {
   const m = mundo(t);
   frenan(m, [
@@ -299,5 +337,38 @@ test('T6 LoQueNoEsProduccion_SiguePasando — local, archivos y no producción, 
     // la variable conocida se resuelve, no se vacía
     `H=localhost; ${EF}"Server=$H,1433"`,
     `H=localhost; ${EF}Server=""$H`,
+  ]);
+});
+
+test('T6c ServidorLocalEnUnaAsignacion_SiguePasando — LocalDB, (local) y el punto, como el caso G1 de prod-access-guard', (t) => {
+  const m = mundo(t);
+  // la lectura como la arma el shell corta el valor en el `)` (`(localdb`) y lo juzgaba desconocido
+  const LOCALDB = '(local' + 'db)';
+  pasan(m, [
+    `CONN="Server=${LOCALDB}\\\\MSSQLLocalDB;Database=a" dotnet test`,
+    `CONN="Server=${LOCALDB}\\MSSQLLocalDB;Database=a" dotnet test`,
+    `CONN="Server=""${LOCALDB}\\MSSQLLocalDB;Database=a" dotnet test`,
+    `CONN="Server=(local);Database=a" dotnet test`,
+    `CONN="Server=.;Database=a" dotnet test`,
+    `CONN="Server=tcp:.,1433;Database=a" dotnet test`,
+    `CONN="Server=.\\SQLEXPRESS,1433;Database=a" dotnet test`,
+    `CONN="Server=[::1],1433;Database=a" dotnet test`,
+  ]);
+  // Fable: unas llaves que no se abren dejan el resto de la palabra en el valor (`.,{x},Server=<host>,…`), y el
+  // prefijo de protocolo delante del paréntesis
+  const catorce = Array.from({ length: 14 }, (_, i) => i + 1).join(',');
+  frenan(m, [
+    `dotnet run {Server=.,{x},Server=${PROD},$Z}`,
+    `dotnet run {Server=.,{x},Server=${PROD},${catorce}}`,
+    `CONN="Server=""tcp:${LOCALDB}.${PROD}" dotnet test`,
+    `CONN="Server=""np:${LOCALDB}.${PROD}" dotnet test`,
+    `CONN="Server=""lpc:(local).${PROD}" dotnet test`,
+  ]);
+  // lo local se saltea sólo si es el servidor entero, y no tapa a otra clave de la misma cadena
+  frenan(m, [
+    `CONN="Server=${LOCALDB}\\MSSQLLocalDB;Server=""${PROD}" dotnet test`,
+    `CONN="Server=.;Failover Partner=""${PROD}" dotnet test`,
+    `CONN="Server=""${LOCALDB}.${PROD}" dotnet test`,
+    `CONN="Server=""${P1}""${P2}" dotnet test`,
   ]);
 });

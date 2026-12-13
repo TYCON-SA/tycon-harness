@@ -467,7 +467,8 @@ test('8.141 T11 AdhocSet_ForSession_Delegada_SinAviso_NoDeclara', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'));
   const coord = 'sess-coord';
   const destino = 'sess-dest';
-  const args = conLista(['adhoc', 'set', '{"reason":"arreglo del sp de deudas","maxFiles":7,"datos":"sin-cambio"}', '--for-session', destino]);
+  // una prueba en la lista: la casa no tiene perfil, y de fábrica la coordinadora llega al aviso sólo con riesgo bajo (T-1026)
+  const args = ['adhoc', 'set', '{"reason":"arreglo del sp de deudas","maxFiles":7,"datos":"sin-cambio","allowedFiles":["src/a.test.js"]}', '--for-session', destino];
   // la sesión destino trabaja en esta carpeta: su transcripción lo dice, y la lista se resuelve contra ella (8.276)
   fs.mkdirSync(path.join(home, '.claude', 'projects', '-destino'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', 'projects', '-destino', `${destino}.jsonl`), `${JSON.stringify({ type: 'user', cwd: home })}\n`);

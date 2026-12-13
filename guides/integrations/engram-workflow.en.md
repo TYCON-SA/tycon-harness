@@ -171,6 +171,23 @@ as something worth remembering across sessions shows up.
 - Production credentials or secrets
 - Personal notes, in the repo's project (see below)
 
+### The save reminder
+
+The engram plugin for Claude Code reminds the agent to save memory when 15 minutes have passed since the last save
+("MEMORY REMINDER: It's been over 15 minutes since your last save…"). After each reminder it stays quiet for
+`ENGRAM_NUDGE_COOLDOWN_SECS` seconds. engram ships 900 (15 minutes): measured on one machine, it fired 1,024 times in 70
+sessions in one week, one every 21 minutes at the median.
+
+The harness sets that pause to **one hour** (`3600`) in the `env` of `~/.claude/settings.json`, on install and once a
+day at startup (`scripts/setup/ensure-engram-claude.js`). That leaves about 400 a week. The reminder is not turned off:
+saving stays proactive.
+
+- A value you set yourself in that variable is left alone. For another number, change it there.
+- `TYCON_ENGRAM_NUDGE_SPACING=0` keeps the harness from writing it.
+- Uninstalling the harness removes it, if the harness set it and it is still `3600`. Yours, or one you changed, stays.
+- New sessions pick it up: a session already open keeps the pause it had.
+- Codex reads the same variable, but from its own environment: the harness does not write it there.
+
 ### Personal notes are not uploaded
 
 **What is personal.** What talks about the person and not about the project: their preferences ("prefers the

@@ -385,6 +385,75 @@ function riesgoDeLaLista(lista) {
   return null;
 }
 
+// la documentación de un producto: un texto que lee una persona, nunca algo que se ejecuta, se despliega o dirige a un
+// agente. Un `.txt` no entra: también son `requirements.txt`, `constraints.txt` o `CMakeLists.txt`
+const RE_DOCUMENTACION = /\.(md|markdown|rst|adoc)$/i;
+// las instrucciones de un agente (lo que lee la herramienta, no una persona): no son documentación aunque sean `.md`. Lo
+// que vive en una carpeta oculta (la de una herramienta, un agente o la plataforma) tampoco
+const RE_INSTRUCCIONES_DE_AGENTE = /(^|\/)(claude|agents|gemini|skill)\.md$|(^|\/)\.[^/]+\//i;
+// del arnés, lo que decide qué abre el camino corto sin persona, y quién firma: tocarlo no es de riesgo bajo aunque la lista
+// de lo sensible no lo nombre. Además, lo grave de los controles (producción, seguridad, firmas)
+const RE_DECIDE_EL_CARRIL = /(^|\/)(adhoc-[^/]*|marker-adhoc|risk-paths|topics|review-rounds|atdd-order|harness-repo|story-gate[^/]*|code-files|pipeline-advisor-context|delegation-routing)\.js$/i;
+
+/** ¿Un archivo de un producto es una prueba o documentación? Relativo a su repo; lo demás (infra, SQL, vistas, config) no. */
+function esPruebaODocumentacion(abs) {
+  const raiz = raizDe(abs);
+  const rel = raiz ? norm(path.relative(raiz, abs)) : norm(abs);
+  if (rel.startsWith('..')) return false;
+  if (RE_INSTRUCCIONES_DE_AGENTE.test(rel)) return false;
+  if (require('./risk-paths.js').esManifiesto(rel)) return false;
+  if (RE_DOCUMENTACION.test(rel)) return true;
+  return require('./atdd-order.js').isTestPath(rel);
+}
+
+/** Del arnés, ¿el archivo decide qué abre el camino corto o quién firma? Relativo a su repo. */
+function decideElCarril(abs) {
+  const raiz = raizDe(abs);
+  const rel = raiz ? norm(path.relative(raiz, abs)) : norm(abs);
+  return RE_DECIDE_EL_CARRIL.test(rel) || require('./risk-paths.js').esControlGrave(rel);
+}
+
+/** ¿El archivo es del repo del arnés? Sólo dentro de un repo de git (no por el nombre de una carpeta suelta). */
+function esDelRepoDelArnes(abs) {
+  if (!raizDe(abs)) return false;
+  try { return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'harness-repo.js')).esRutaDelArnes(abs) === true; } catch (_) { return false; }
+}
+
+/**
+ * La clasificación de un camino corto, que decide la máquina mirando los archivos (nunca la declara el agente) y queda
+ * escrita en el carril para auditarla: `{ nivel, motivo, regla?, archivo? }`.
+ *   - `alto`: una ruta de riesgo alto (`riesgoDeLaLista`: producción, seguridad, frenos, listas de excepciones, firmas,
+ *     el portón o lo que no se pudo medir) o un cambio de datos (`datos` distinto de «sin-cambio»).
+ *   - `bajo`: sin nada de lo anterior, y cada archivo es una prueba, documentación o un guion del arnés.
+ *   - `comun`: lo demás (de un producto, todo lo que no es prueba ni documentación: código, infraestructura, SQL, vistas,
+ *     configuración o dependencias).
+ * La coordinadora abre de fábrica, por delegación, sólo el de riesgo bajo; el resto lo abre una persona, salvo que el
+ * perfil nombre `adhoc-lane` en `approvals.delegated_signing`. `riesgo`, `esBajo` y `delArnes`, para las pruebas.
+ */
+function clasificarCarril({ lista, datos, cwd = null, riesgo = riesgoDeLaLista, esBajo = esPruebaODocumentacion, delArnes = null } = {}) {
+  const archivos = Array.isArray(lista) ? lista.filter((f) => typeof f === 'string' && f) : [];
+  if (!archivos.length) return { nivel: 'alto', regla: 'sin-lista', motivo: 'sin lista no se sabe qué toca' };
+  const r = riesgo(archivos);
+  if (r) return { nivel: 'alto', regla: r.regla, archivo: r.archivo, motivo: textoDelRiesgo(r, { cwd: cwd || process.cwd() }) };
+  if (datos !== 'sin-cambio') return { nivel: 'alto', regla: 'datos', motivo: 'cambia de dónde salen los datos o quién los ve, o no lo dice' };
+  // el criterio del repo del arnés, sin el aviso del portón cuando el arnés no está instalado: en duda, no es del arnés
+  const esDelArnes = delArnes || esDelRepoDelArnes;
+  const decide = archivos.find((f) => esDelArnes(f) && decideElCarril(f));
+  if (decide) return { nivel: 'alto', regla: 'decide-el-carril', archivo: decide, motivo: `${path.relative(cwd || process.cwd(), decide) || decide} decide qué abre el camino corto o quién firma` };
+  const deProducto = archivos.find((f) => !esBajo(f) && !esDelArnes(f));
+  if (deProducto) return { nivel: 'comun', archivo: deProducto, motivo: `${path.relative(cwd || process.cwd(), deProducto) || deProducto} es de un producto y no es una prueba ni documentación` };
+  return { nivel: 'bajo', motivo: 'sólo pruebas, documentación o guiones del arnés, sin riesgo alto ni cambio de datos' };
+}
+
+/**
+ * La negativa del guion para un carril que la coordinadora abriría sólo de fábrica: por delegación, si el perfil no nombra
+ * `adhoc-lane`, se abre sólo el de riesgo bajo. null si pasa. `deFabrica`: si la delegación es sólo de fábrica.
+ */
+function negativaDeFabrica({ via, clasificacion, deFabrica }) {
+  if (via !== 'delegacion' || !deFabrica || (clasificacion && clasificacion.nivel === 'bajo')) return null;
+  return `la coordinadora abre por su cuenta sólo un camino corto de riesgo bajo (pruebas, documentación o guiones del arnés, sin cambio de datos), y éste no lo es: ${(clasificacion && clasificacion.motivo) || 'no se pudo clasificar'}. Lo abre una persona`;
+}
+
 /** El renglón del riesgo alto para el resumen de la firma y los rechazos: la regla y el archivo. */
 function textoDelRiesgo(riesgo, { cwd = process.cwd() } = {}) {
   if (!riesgo) return '';
@@ -544,7 +613,7 @@ const CI_O_DESPLIEGUE = /(^|[\\/])(\.github[\\/]workflows[\\/]|\.gitlab-ci\.ya?m
  * medir cuenta como riesgo), y el resto del carril no cambia (motivo, cupo, datos, maqueta, sobre cupo). Si no,
  * `{ ok: false, motivo }`, y la ampliación pide la firma de siempre. Al dueño le llega el aviso: eso lo hace quien llama.
  */
-function ampliacionSinFirma({ actual, nueva, reason, maxFiles, datos, maqueta, sobreCupo, otraSesion, firmaVigente, riesgo = riesgoDeLaLista }) {
+function ampliacionSinFirma({ actual, nueva, reason, maxFiles, datos, maqueta, sobreCupo, otraSesion, firmaVigente, riesgo = riesgoDeLaLista, clasificar = null }) {
   const no = (motivo) => ({ ok: false, motivo });
   // la lista de otra sesión (--for-session, la coordinadora) sólo se amplía con la firma de siempre
   if (otraSesion !== false) return no('la pide otra sesión');
@@ -569,6 +638,13 @@ function ampliacionSinFirma({ actual, nueva, reason, maxFiles, datos, maqueta, s
   let r;
   try { r = riesgo(nueva); } catch (_) { r = { regla: 'no-pude-saber', archivo: agregados[0] }; }
   if (r) return no(`la lista nombra una ruta de ${textoDelRiesgo(r)}`);
+  // un carril de riesgo bajo abierto sin persona (la coordinadora de fábrica, o «hecho y avisado») no deja de serlo sin
+  // firma: una lista que ya no es de riesgo bajo la ve una persona (T-1026). Sin poder clasificarla, tampoco
+  if (actual.riesgo && actual.riesgo.nivel === 'bajo' && (actual.via === 'delegacion' || actual.via === 'avisado')) {
+    let c;
+    try { c = (clasificar || ((l) => clasificarCarril({ lista: l, datos: actual.datos })))(nueva); } catch (_) { c = null; }
+    if (!c || c.nivel !== 'bajo') return no(`el carril se abrió sin persona por ser de riesgo bajo, y la lista nueva no lo es${c && c.motivo ? ` (${c.motivo})` : ''}`);
+  }
   return { ok: true, agregados };
 }
 
@@ -585,5 +661,5 @@ function camposDeLaFirma({ existing, sinFirma, agregados = [], ahora }) {
 module.exports = {
   ampliacionSinFirma, camposDeLaFirma,
   sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
-  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, textoDelRiesgo,
+  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };

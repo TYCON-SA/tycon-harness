@@ -157,6 +157,8 @@ test('T16 Freeze_AlteredCopy_Blocks @story-8.161 @ac-16 — la copia alterada no
   assert.ok(v.error.includes(s.tree) && v.error.includes(r.repo), v.error);
 });
 
+// la vuelta extra que el laboratorio deja usada al arrancar (la primera de la ejecución, sin firma)
+const VUELTA_YA_USADA = 99;
 // ── La corrida de juguete: la historia en un repo, el código en otro, una HOME propia ──────────────────────────────
 const { spawnSync } = require('child_process');
 const RAIZ = path.join(SCRIPTS, '..', '..', '..');
@@ -187,6 +189,10 @@ function corrida(sid, { masHistorias = {}, antesDeArrancar = null, declaraTambie
   if (antesDeArrancar) antesDeArrancar(codigo);
   const r = correr('pipeline.js', ['start', '--story', story, '--repo', codigo.repo, '--brief']);
   assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  // la primera vuelta extra de la ejecución sale sin firma (T-1026); estas pruebas miden desde la segunda, la que firma
+  // una persona: la primera queda usada al arrancar, con una vuelta que ninguna prueba pide
+  fs.appendFileSync(path.join(estado(), 'gates.log'), `${JSON.stringify({ ts: new Date(Date.parse(marcador().startedAt) + 1).toISOString(),
+    name: 'extra-round', status: 'ok', story: String(marcador().storyId), iter: VUELTA_YA_USADA, via: 'primera-sin-firma' })}\n`);
   const vuelta = (iter = 1) => {
     const v = correr('pipeline.js', [iter > 1 ? 'smart-reloop' : 'advisors', '--story', story, '--repo', codigo.repo, '--files', 'src/a.js', '--iter', String(iter)]);
     return { r: v, json: (() => { try { return JSON.parse(v.stdout); } catch { return {}; } })() };
@@ -974,7 +980,7 @@ test('T9e PrepareCommit_CleanMainMerge_AsksMainRoundPastCapWithoutSignature — 
   assert.ok((v2.json.rerun || []).length > 0, 'vuelve algún revisor');
   const log = fs.readFileSync(path.join(C.estado(), 'gates.log'), 'utf8');
   assert.match(log, /"name":"main-merge-round","status":"ok"/);
-  assert.doesNotMatch(log, /"name":"extra-round"/);
+  assert.ok(!gatesDe(C).some((g) => g.name === 'extra-round' && g.iter !== VUELTA_YA_USADA), 'la vuelta de main no anota una vuelta extra');
   // un cambio propio después: sigue frenando como siempre, y pasado el tope pide la firma
   assert.strictEqual(C.correr('marker.js', ['snapshot-iter', '2']).status, 0);
   fs.writeFileSync(path.join(C.codigo.repo, 'src', 'a.js'), CINCO.replace('const dos = 2;', 'const dos = 20;'));
@@ -1651,7 +1657,7 @@ test('Tope_VueltaSinCodigo_SeCierraSolaSinFirma: pasado el tope, sólo pruebas E
   assert.strictEqual(v.r.status, 0, salida(v.r));
   assert.strictEqual(v.json.no_code_delta, true, salida(v.r));
   assert.deepStrictEqual(v.json.rerun, []);
-  assert.ok(!gatesDe(C).some((g) => g.name === 'extra-round'), 'una vuelta sin código no pide firma');
+  assert.ok(!gatesDe(C).some((g) => g.name === 'extra-round' && g.iter !== VUELTA_YA_USADA), 'una vuelta sin código no pide firma');
   // el código, en cambio, sigue frenando en el tope
   C.editar('src/b.js', B_CODIGO);
   const v2 = C.vuelta(3);

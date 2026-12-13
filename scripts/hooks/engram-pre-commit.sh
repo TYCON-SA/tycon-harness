@@ -669,7 +669,9 @@ cruzar_indice() {
   echo "    Si entra así, esa memoria queda en el repo pero ninguna otra máquina la importa — y no da error." >&2
   echo "    Reparación (rescata las entradas exactas de git, nunca inventa, y las deja stageadas):" >&2
   echo "      $ARREGLO" >&2
-  echo "    Después volvé a commitear. Escape (queda registrado): TYCON_ENGRAM_MANIFEST_OK=1 git commit …" >&2
+  # El cartel no nombra la salida puntual: la decide la persona y la explica la guía (guides/safety-guard.md
+  # §«Los salteos de los otros frenos»). Con la receta a la vista, el agente la usa sola en vez de reparar el índice.
+  echo "    Después volvé a commitear. Si la reparación no alcanza, decíselo a la persona: saltear este freno lo decide ella, no el agente." >&2
   echo "    Más en guides/integrations/engram-workflow.md §manifest" >&2
 
   # Los dos escapes. Ninguno apaga el sync ni las validaciones de siempre: sólo el bloqueo.

@@ -294,3 +294,90 @@ test('T12 Replay_HookMode_NoSessionEnvironment — el guion del freno no ve las 
   assert.strictEqual(r.status, 0, `${r.err}${r.out}`);
   assert.strictEqual(JSON.parse(r.out).same, 1);
 });
+
+test('T13 Replay_JobsCap_HalfTheCoresAndOnlyLowers — el tope es la mitad de los núcleos; --jobs lo baja y nunca corren más frenos', async (t) => {
+  const { jobsCap, main } = require(TOOL);
+  assert.strictEqual(jobsCap(10), 5);
+  assert.strictEqual(jobsCap(3), 1);
+  assert.strictEqual(jobsCap(1), 1, 'con un núcleo, uno');
+  const h = home(t);
+  const file = corpus(h, ['ls', 'git status', 'pwd', 'whoami', 'date', 'id']);
+  // el mismo archivo para los dos frenos: un solo contador de cuántos deciden a la vez
+  const counter = writeModule(h, 'counter.js', `let now = 0; let max = 0;
+module.exports = { max: () => max, async decide() { now += 1; max = Math.max(max, now); await new Promise((r) => setTimeout(r, 30)); now -= 1; return 'pasa'; } };\n`);
+  const sink = () => { let s = ''; return { write: (d) => { s += d; return true; }, text: () => s }; };
+  const out = sink();
+  const err = sink();
+  const turn = { take: () => ({ ok: true, taken: false }), release() {} };
+  const code = await main(['--corpus', file, '--old', counter, '--new', counter, '--jobs', '9'], { env: {}, home: h, out, err, cpus: 4, turn });
+  assert.strictEqual(code, 0, err.text());
+  assert.match(err.text(), /--jobs 9 pasa el tope .*corro con 2/);
+  assert.ok(require(counter.slice('module:'.length)).max() <= 2, `corrieron ${require(counter.slice('module:'.length)).max()} frenos a la vez con tope 2`);
+});
+
+test('T14 Replay_Progress_DoneOverTotal — dice cuánto lleva por la salida de errores', (t) => {
+  const h = home(t);
+  const file = corpus(h, ['ls', 'git status', 'pwd']);
+  const r = run(h, ['--corpus', file, '--old', writeModule(h, 'old.js', OLD), '--new', writeModule(h, 'old2.js', OLD)]);
+  assert.strictEqual(r.status, 0, r.err);
+  assert.match(r.err, /1 \/ 3 comando\(s\) repetidos/);
+  assert.match(r.err, /3 \/ 3 comando\(s\) repetidos/);
+  assert.doesNotMatch(r.out, /repetidos/, 'el avance no ensucia el informe');
+});
+
+test('T15 Replay_HeavyTurn_TakenWhileRunning_ReleasedAfter — sin turno no repite nada; con turno lo tiene mientras corre y lo suelta', (t) => {
+  const { stateDir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
+  const h = home(t);
+  const coord = path.join(stateDir(h), 'coordination');
+  fs.mkdirSync(coord, { recursive: true });
+  const file = corpus(h, ['ls']);
+  const seen = path.join(h, 'seen.json');
+  const spy = writeModule(h, 'spy.js', `const fs = require('fs'); const path = require('path');
+module.exports = { decide() {
+  const slot = path.join(${JSON.stringify(coord)}, 'suite-turn.json');
+  let pid = null; try { pid = JSON.parse(fs.readFileSync(slot, 'utf8')).pid; } catch {}
+  fs.writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ mine: pid === process.pid }));
+  return 'pasa';
+} };\n`);
+  // los dos lugares tomados por un proceso vivo (esta prueba): no hay turno
+  const slots = ['suite-turn.json', 'suite-turn-2.json'].map((n) => path.join(coord, n));
+  for (const s of slots) fs.writeFileSync(s, JSON.stringify({ pid: process.pid, sid: 'otra', session: 'Vecina', what: 'suites portables' }));
+  const busy = run(h, ['--corpus', file, '--old', spy, '--new', spy], { TYCON_SUITE_TURN: '1' });
+  assert.strictEqual(busy.status, 77, busy.err);
+  assert.match(busy.err, /no repetí nada/);
+  assert.ok(!fs.existsSync(seen), 'sin turno no preguntó a ningún freno');
+
+  for (const s of slots) fs.rmSync(s);
+  const free = run(h, ['--corpus', file, '--old', spy, '--new', spy], { TYCON_SUITE_TURN: '1' });
+  assert.strictEqual(free.status, 0, free.err);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(seen, 'utf8')), { mine: true }, 'mientras repite, el turno es suyo');
+  assert.ok(!fs.existsSync(slots[0]), 'al terminar lo soltó');
+});
+
+test('T16 Replay_HeavyTurn_ReleasedOnFailure — si la repetición falla a mitad de camino, el turno se suelta igual', async (t) => {
+  const { main } = require(TOOL);
+  const h = home(t);
+  const file = corpus(h, ['ls', 'pwd']);
+  const calls = [];
+  const turn = { take: (o) => { calls.push(['take', o.what]); return { ok: true, taken: true }; }, release: () => { calls.push(['release']); } };
+  const err = { write: (d) => { if (/repetidos/.test(d)) throw new Error('se cortó la salida'); return true; } };
+  await assert.rejects(main(['--corpus', file, '--old', writeModule(h, 'a.js', OLD), '--new', writeModule(h, 'b.js', OLD)], { env: {}, home: h, out: { write() { return true; } }, err, cpus: 2, turn }), /se cortó la salida/);
+  assert.deepStrictEqual(calls, [['take', 'command-replay: 2 comando(s)'], ['release']]);
+});
+
+test('T17 Replay_WorkerFails_OthersStop — con un trabajador caído, los demás no siguen repitiendo sin turno', async (t) => {
+  const { main } = require(TOOL);
+  const h = home(t);
+  const file = corpus(h, Array.from({ length: 12 }, (_, i) => `echo ${i}`));
+  const slow = writeModule(h, 'slow.js', `let calls = 0;
+module.exports = { calls: () => calls, async decide() { calls += 1; await new Promise((r) => setTimeout(r, 20)); return 'pasa'; } };\n`);
+  const err = { write: (d) => { if (/repetidos/.test(d)) throw new Error('se cortó la salida'); return true; } };
+  const turn = { take: () => ({ ok: true, taken: true }), release() {} };
+  const counted = () => require(slow.slice('module:'.length)).calls();
+  await assert.rejects(main(['--corpus', file, '--old', slow, '--new', slow], { env: {}, home: h, out: { write() { return true; } }, err, cpus: 8, turn }), /se cortó/);
+  const atCut = counted();
+  await new Promise((r) => setTimeout(r, 300));
+  // con tope 4, al corte quedan a lo sumo 3 trabajadores con un comando a medias: cada uno pregunta, como mucho, al
+  // segundo freno de ese comando, y no toma otro
+  assert.ok(counted() - atCut <= 3, `siguió repitiendo después del corte: ${atCut} preguntas al corte, ${counted()} después`);
+});

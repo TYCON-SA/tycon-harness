@@ -576,9 +576,10 @@ function handleCarrilEHistoria(event, opts = {}) {
   // un `.md` también se mira en un `sed -i`: puede ser una historia en borrador (el freno de historia sin validar)
   // (con las variables del comando expandidas: `sed -i … "$F"` con `F=story.md`)
   const keep = (t) => {
-    const valor = expandirRuta(cmd, t).valor;
+    const { valor, parcial } = expandirRuta(cmd, t, { alternativas: true, parcial: true });
     const abs = resolveTarget(valor, cwd, process.platform, { homeVariable: true });
     return /\.md$/i.test(t) || /\.md$/i.test(String(valor)) || protegido(abs) || zonaQueAlcanzaElComodin(abs) !== null
+      || (parcial != null && protegido(resolveTarget(parcial, cwd, process.platform, { homeVariable: true })))
       || conLlaves(valor).some((x) => protegido(x) || zonaQueAlcanzaElComodin(x) !== null);
   };
   // las constancias de cambio de control, sin interruptor: como el freno de Edit y Write. Si el lector se cae (un guion
@@ -1036,7 +1037,7 @@ function handleCarrilEHistoria(event, opts = {}) {
     const sinCuerpos = String(cmdDestinos).replace(/'[^']*'|"[^"]*"/g, '""');
     if (/(^|[^\w./-])(?:cd|pushd|popd)(?=[\s;&|)]|$)/.test(sinCuerpos)) {
       const forma = resolverCd(cmdDestinos, nativePath(event?.cwd || process.cwd()));
-      const seguido = forma.forma === 'minima' || (forma.forma === 'hoy' && leadingCd(cmdDestinos) && !/(^|[^\w./-])(?:pushd|popd)(?=[\s;&|)]|$)/.test(sinCuerpos));
+      const seguido = forma.forma === 'minima' || forma.forma === 'medio' || (forma.forma === 'hoy' && leadingCd(cmdDestinos) && !/(^|[^\w./-])(?:pushd|popd)(?=[\s;&|)]|$)/.test(sinCuerpos));
       if (!seguido) {
         for (const d of resueltos) {
           const v = String(expandirRuta(cmdDestinos, d.raw).valor);
