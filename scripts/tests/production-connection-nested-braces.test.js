@@ -126,6 +126,27 @@ test('T6 ValorEntreComillas_NoLoVuelveProsaOtraAparicion — una palabra que se 
   pasan(m, ['git commit -m "la clave Server=localhost casi nunca cambia"']);
 });
 
+test('T7 LlaveConBarraOEntreComillas_YRangos_Frena — lo que el shell no toma por llave, y el rango sin coma', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    // una llave o una coma con barra o entre comillas es una letra más, no corta el grupo
+    `dotnet run {Server,\\{,$Z}=${PROD}`,
+    `dotnet run {a\\},Server,$Z}=${PROD}`,
+    `dotnet run {Server,"{",$Z}=${PROD}`,
+    `dotnet run {Server,'}',$Z}=${PROD}`,
+    `dotnet run {Server\\,x,$Z}=${PROD}`,
+    // un rango abre aunque no tenga coma
+    `dotnet run Serve{r..r}=${PROD}$Z`,
+    `dotnet run Ser{u..w}er=${PROD}$Z`,
+    `dotnet run {Server,{a..b},$Z}=${PROD}`,
+  ]);
+  pasan(m, [
+    `dotnet run {Server,\\{,$Z}=${STAGING}`,
+    `dotnet run Serve{r..r}$Z=${STAGING}`,
+    'echo {a..c} {1..3} \\{x,y\\} "$Z"',
+  ]);
+});
+
 test('T4 ComandoLargoDeLlaves_SeDecideRapido — miles de llaves sin coma no hacen crecer la lectura con el cuadrado', (t) => {
   const m = mundo(t);
   const relleno = '{x}'.repeat(4000);

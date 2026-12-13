@@ -5011,27 +5011,33 @@ function enProsa(t, clave, valor) {
  * palabra que `expandWord` no puede dejar literal, así `agregar` la resuelve con las variables del comando, como al
  * valor escrito sin comillas.
  */
-function sinComillasDelShell(raw, { zsh = false } = {}) {
+// Con `marcar`, las llaves y comas que el shell no lee como llaves (con barra, `\{`, o entre comillas, `"{"`) salen
+// con estas marcas: así la apertura de llaves no las toma por un grupo (`{Server,\{,$Z}=<host>` es `Server=<host>`,
+// `{=<host>` y `$Z=<host>`), y después vuelven a ser lo que eran
+const LLAVE_CITADA = { '{': '', '}': '', ',': '' };
+const SIN_MARCA_DE_LLAVE = (s) => s.replace(/[-]/g, (c) => '{},'[''.indexOf(c)]);
+function sinComillasDelShell(raw, { zsh = false, marcar = false } = {}) {
   const sp = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
   const s = String(raw);
+  const citado = (x) => (marcar ? x.replace(/[{},]/g, (c) => LLAVE_CITADA[c]) : x);
   let out = '';
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
-    if (c === '\\') { out += s[i + 1] || ''; i++; continue; }
-    if (c === "'") { const fin = s.indexOf("'", i + 1); out += fin < 0 ? s.slice(i + 1) : s.slice(i + 1, fin); i = fin < 0 ? s.length : fin; continue; }
+    if (c === '\\') { out += citado(s[i + 1] || ''); i++; continue; }
+    if (c === "'") { const fin = s.indexOf("'", i + 1); out += citado(fin < 0 ? s.slice(i + 1) : s.slice(i + 1, fin)); i = fin < 0 ? s.length : fin; continue; }
     // `$'…'` con sus escapes decodificados: `$'\x53erver='` es `Server=`. Un escape que bash no conoce deja la barra
     // (`\S`) y zsh deja la letra (`S`): con `zsh`, la lectura de zsh
     if (c === '$' && s[i + 1] === "'") {
       let j = i + 2;
       while (j < s.length && s[j] !== "'") j += s[j] === '\\' ? 2 : 1;
       const adentro = s.slice(i + 2, Math.min(j, s.length));
-      out += zsh ? sp.decodeAnsiCZsh(adentro) : sp.decodeAnsiC(adentro);
+      out += citado(zsh ? sp.decodeAnsiCZsh(adentro) : sp.decodeAnsiC(adentro));
       i = j; continue;
     }
     if (c === '"') {
       let j = i + 1;
       for (; j < s.length && s[j] !== '"'; j++) {
-        if (s[j] === '\\' && '"\\$`'.includes(s[j + 1] || '')) { out += s[j + 1]; j++; } else out += s[j];
+        if (s[j] === '\\' && '"\\$`'.includes(s[j + 1] || '')) { out += s[j + 1]; j++; } else out += citado(s[j]);
       }
       i = j; continue;
     }
@@ -5109,6 +5115,40 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
   // lineal en el largo. Salen primero los PLANOS (sin otra llave adentro), en orden, y después los que tienen llaves
   // adentro, en el orden en que cierran. Los planos son los que se abrían antes de leer los de adentro: si van primero,
   // los nuevos no les gastan los topes (`{1,{x},2,…,600}"; "Ser{ver,x}=<host>` se seguía viendo y se sigue viendo)
+  // Un rango `{a..b}` o `{a..b..paso}` como lo abren zsh y bash 3.2 (la unión): números, con el relleno de ceros que
+  // pide un extremo con un cero delante, o un carácter (`Serve{r..r}=<host>` es `Server=<host>`). Si uno de los dos lo
+  // deja como está, también va así. null si no es un rango, o si da más de 256: ahí queda como está, como antes
+  const rangoDeLlaves = (contenido) => {
+    const num = /^([-+]?\d+)\.\.([-+]?\d+)(?:\.\.([-+]?\d+))?$/.exec(contenido);
+    const car = /^([^\\-])\.\.([^\\-])$/.exec(contenido);
+    const serie = (a, b, paso) => {
+      const p = Math.abs(paso) || 1;
+      const n = Math.floor(Math.abs(b - a) / p) + 1;
+      if (!(n <= 256)) return null;
+      return Array.from({ length: n }, (_, k) => a + (b >= a ? k * p : -k * p));
+    };
+    if (num) {
+      const [, a, b, paso] = num;
+      const lista = serie(parseInt(a, 10), parseInt(b, 10), paso === undefined ? 1 : parseInt(paso, 10));
+      if (!lista) return null;
+      const ancho = /^[-+]?0\d/.test(a) || /^[-+]?0\d/.test(b) ? Math.max(a.length, b.length) : 0;
+      const fmt = (v) => (v < 0 ? '-' : '') + String(Math.abs(v)).padStart(ancho ? ancho - (v < 0 ? 1 : 0) : 0, '0');
+      const out = new Set(lista.map(fmt));
+      for (const v of lista) out.add(String(v));                                 // bash 3.2 no rellena
+      if (paso !== undefined || contenido.includes('+')) out.add(`{${contenido}}`);
+      return [...out];
+    }
+    if (car && !(/\d/.test(car[1]) && /\d/.test(car[2]))) {
+      const lista = serie(car[1].codePointAt(0), car[2].codePointAt(0), 1);
+      if (!lista) return null;
+      const out = lista.map((c) => String.fromCodePoint(c));
+      if (!(/[a-zA-Z]/.test(car[1]) && /[a-zA-Z]/.test(car[2]))) out.push(`{${contenido}}`);   // bash: sólo letras
+      return out;
+    }
+    return null;
+  };
+  // Los rangos, como los grupos con llaves adentro, no se abrían antes: van con éstos, después de los planos
+  const PARECE_RANGO = /^(?:[-+]?\d+\.\.[-+]?\d+(?:\.\.[-+]?\d+)?|[^\\]\.\.[^\\])$/;
   const gruposDeLlaves = (x, tope, soloPlanos = false) => {
     const pila = [];
     const planos = [];
@@ -5120,8 +5160,14 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
       } else if (x[i] === ',' && pila.length) pila[pila.length - 1].coma = true;
       else if (x[i] === '}' && pila.length) {
         const g = pila.pop();
-        if (!g.coma || g.expansion) continue;
-        if (g.plano) planos.push({ ini: g.ini, fin: i });
+        if (g.expansion || soloPlanos && !g.coma) continue;
+        if (!g.coma) {
+          // un rango de 256 o menos entra en 26 caracteres entre sus llaves: lo más largo ni se copia
+          if (!g.plano || conLlaves.length >= tope || i - g.ini > 27) continue;
+          const contenido = x.slice(g.ini + 1, i);
+          const alts = PARECE_RANGO.test(contenido) ? rangoDeLlaves(contenido) : null;
+          if (alts) conLlaves.push({ ini: g.ini, fin: i, alts });
+        } else if (g.plano) planos.push({ ini: g.ini, fin: i });
         else if (!soloPlanos && conLlaves.length < tope) conLlaves.push({ ini: g.ini, fin: i });
       }
     }
@@ -5131,6 +5177,7 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
   // Las alternativas de un grupo: lo que separan sus comas de su mismo nivel. Las de una llave de adentro (`${X:-a,b}`,
   // o un grupo que se abre aparte) no lo parten. Entre `ini` y `fin` las llaves están parejas: la pila las cerró todas
   const alternativas = (x, g) => {
+    if (g.alts) return g.alts;
     const out = [];
     let nivel = 0;
     let desde = g.ini + 1;
@@ -5217,6 +5264,19 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
       if (!conLlaves) continue;
       const abiertas = abrirLlaves(l);
       for (const a of abiertas) if (a !== l) palabras.push({ w: a, esPrefijo });
+    }
+    // las llaves o comas con barra o entre comillas no son llaves para el shell: con ellas, las llaves se abren también
+    // en la lectura que las marca, y lo que da se suma (`{Server,\{,$Z}=<host>`, `{a\},Server,$Z}=<host>`)
+    if (/[\\'"]/.test(raw) && /[{},]/.test(raw)) {
+      const marcadas = new Set([sinComillasDelShell(raw, { marcar: true }), sinComillasDelShell(raw, { zsh: true, marcar: true })]);
+      for (const l of [...marcadas]) if (l.includes('$')) for (const x of lecturasDeLaClave(l)) marcadas.add(x);
+      for (const l of marcadas) {
+        if (!/[-]/.test(l) || !/(^|[^$])\{/.test(l)) continue;
+        for (const a of abrirLlaves(l)) {
+          const w = SIN_MARCA_DE_LLAVE(a);
+          if (!lecturas.has(w)) palabras.push({ w, esPrefijo });
+        }
+      }
     }
   }
   const todas = palabras.map(({ w }) => w);
