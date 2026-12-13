@@ -157,6 +157,40 @@ mem_search(project: "ProjectName", query: "tema sobre el que voy a trabajar")
 - Código fuente (ya está en git)
 - Información que ya vive en `CLAUDE.md` o en un skill
 - Credenciales productivas o secretos
+- Lo personal, en el proyecto del repo (ver abajo)
+
+### Lo personal no se sube
+
+**Qué es personal.** Lo que habla de la persona y no del proyecto: sus preferencias («prefiere el resumen primero»),
+su máquina (rutas, programas instalados, cómo arranca su terminal) y sus cuentas (usuarios, timers, servicios
+propios). Si la nota le sirve a otra persona que trabaja en el mismo repo, es del proyecto. Si sólo le sirve a quien
+la escribió, es personal.
+
+**Dónde va.** Cada persona tiene su propio proyecto engram, por ejemplo `personal-<tu usuario>`. Ningún repo lo
+nombra en `.engram-project`, así que nunca se sincroniza ni viaja con un commit. Se guarda con ese proyecto y con
+alcance personal: `mem_save` con `project: "personal-<tu usuario>"` y `scope: "personal"`.
+
+**El freno.** Antes de subir `.engram/`, el gancho del commit mira la memoria que va a viajar. Si un archivo trae una
+nota con `"scope": "personal"`, el commit no se crea, la memoria no queda preparada y el mensaje dice qué nota es.
+Frena desde el primer commit, sin modo sombra: el campo es exacto, así que no hay falsos positivos que medir. Además,
+una nota que entra queda en el historial del repo. engram 3.7 ya no exporta las notas personales; el freno cubre las
+versiones viejas y lo que alguien prepare a mano.
+
+**Cómo se saca.** El freno da el comando con su ruta. Saca las notas personales de los archivos pendientes y deja las
+demás:
+
+```bash
+node <arnés>/scripts/lib/engram-chunk-secrets.js --repo . --strip-personal          # dice qué sacaría
+node <arnés>/scripts/lib/engram-chunk-secrets.js --repo . --strip-personal --apply  # las saca
+git add .engram/    # y volvé a commitear
+```
+
+Para no perder la nota, guardala antes en tu proyecto personal (`engram save "<título>" "<texto>" --project
+personal-<tu usuario> --scope personal`).
+
+**Las que ya se subieron.** `--personal-committed` lista las notas personales de la memoria ya commiteada. Con
+`--strip-personal --committed --apply` se sacan de esos archivos y el índice baja su cuenta. Eso cambia memoria ya
+subida: va en un pedido propio del repo, y el historial de git conserva la versión vieja.
 
 ### Fin de sesión — las memorias viajan con el próximo commit autorizado
 

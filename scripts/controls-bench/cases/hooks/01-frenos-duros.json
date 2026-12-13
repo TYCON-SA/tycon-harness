@@ -471,7 +471,7 @@
         },
         {
           "id": "block-heredoc-cuya-linea-arranca-con-un-force-push",
-          "type": "must-block",
+          "type": "must-not-block",
           "stdin": {
             "tool_name": "Bash",
             "tool_input": {
@@ -479,12 +479,9 @@
             }
           },
           "expect": {
-            "exit": 2,
-            "stderr_re": [
-              "GIT-C1|force"
-            ]
+            "exit": 0
           },
-          "_por_que": "🔴 RESIDUAL DOCUMENTADO (2026-09-06): el freno mira línea por línea, y una línea de heredoc que ARRANCA con el push forzado frena igual (como GIT-C2). Es un falso positivo sabido, declarado must-block a propósito para que quede escrito; si algún día se resuelve, pasa a must-not-block. El caso hermano `pass-heredoc-que-cita-un-force-push` (a mitad de línea) sí pasa."
+          "_por_que": "Residual de 2026-09-06: el freno miraba línea por línea y una línea de heredoc que ARRANCA con el push forzado frenaba igual; quedó must-block a propósito para que quedara escrito. El lector común la lee como texto que no corre: pasa a must-not-block con la firma del dueño (cuadro en la Mac mini, 12/12/2026 18:50 hora local). El id queda igual porque la línea de base lo nombra. El caso hermano `pass-heredoc-que-cita-un-force-push` (a mitad de línea) también pasa; el heredoc que lee un shell sigue frenando."
         },
         {
           "id": "constancia-2.6-deja-la-linea-del-bloqueo",

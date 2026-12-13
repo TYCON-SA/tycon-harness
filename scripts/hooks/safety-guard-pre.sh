@@ -1710,9 +1710,9 @@ _git_c1_c3_como_hoy() {
 # timeout, nice, y sus banderas/números), y como separador también `{`, el backtick, `!`, las
 # palabras `then`/`do`/`else`, y `-c "` / `-c '` de un shell (bash -c). Una comilla SOLA no abre
 # un comando: `echo "git push -f origin main"` sigue siendo prosa (caso pass-echo-entre-comillas).
-# Residual sabido: una línea de heredoc que ARRANCA con el push frena igual (caso block-heredoc-cuya-linea-arranca-
-# con-un-force-push del banco, must-block a propósito). El lector común lo resolvería, pero aflojarlo pide la firma del
-# dueño: hasta entonces git-safety-check.js lo da como duda y esta lectura lo frena.
+# Residual de esta lectura: una línea de heredoc que ARRANCA con el push frena igual. El lector común lo deja pasar
+# cuando el comando es sólo un `cat` o un `tee` que escribe el heredoc a un archivo (caso block-heredoc-cuya-linea-
+# arranca-con-un-force-push del banco, must-not-block); en cualquier otro caso lo da como duda y esta lectura lo frena.
 _GIT_POS='(^|[;&|({`!=]|&&|\|\||-c[[:space:]]+["'"'"']|(then|do|else)[[:space:]])[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|sudo|env|time|nohup|exec|command|timeout|nice|-[A-Za-z]+|[0-9]+)[[:space:]]+)*([^[:space:]]*/)?git[[:space:]]+'"${_GIT_OPTS}"
 # sin la palabra «push» (en mayúsculas o minúsculas) el grep no encuentra nada: no se lo lanza
 if [[ "$CMD" == *[Pp][Uu][Ss][Hh]* ]]; then

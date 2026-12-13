@@ -1615,6 +1615,19 @@ Salen de un día entero coordinando varias sesiones. Cada una dice qué hacer y 
   mide si se usa. Por qué: una afirmación falsa le cuesta al dueño una decisión mal tomada.
 - **Un cambio que promete velocidad se mide antes y después en un día con carga.** No sólo con la máquina quieta. Por
   qué: con la máquina quieta todo anda rápido, y la diferencia aparece cuando corren varias cosas a la vez.
+- **Ante la duda, el trabajo se hace en la misma sesión.** Un subagente se lanza sólo con un motivo nombrado: trabajo
+  en paralelo real, o una búsqueda grande cuyo resultado alcanza con un resumen. Nunca se parte una tarea en pruebas,
+  documentación y código. Vale para la coordinadora y para cada sesión, y el encargo a una sesión no le pide partir
+  así su trabajo. Las revisiones siguen igual: la de Fable, el pase adversarial y los revisores del pipeline. Por qué:
+  cada subagente carga las instrucciones de arranque enteras antes de leer nada, y una tarea partida en tres agentes
+  paga ese arranque tres veces y pierde el hilo entre las partes. El detalle de los motivos: `workflow-orchestration.md`
+  §2.2.
+
+  **Cómo se mide.** Con los registros de conversación de Claude Code de la máquina: las sesiones y sus subagentes. Se
+  cuentan tres números: el gasto por sesión de una ficha, los subagentes por sesión y la parte del gasto que se va en
+  subagentes. La base es el informe de gasto de la coordinadora del 12/12/2026, medido sobre 12 horas y media. Después
+  se mide otra ventana parecida, con un día de carga, y con los mismos guiones del informe. La regla rinde si bajan los
+  subagentes por sesión y el gasto por sesión, sin más rojos ni más vueltas de revisión.
 
 ## Cómo trabaja la coordinadora con el dueño
 
@@ -1726,3 +1739,4 @@ la de un producto. Cada una, con su porqué.
 | Preguntarle al dueño antes de correr la firma de otra sesión | nadie | Ningún control separa una firma delegada que el dueño quería ver de una de rutina. |
 | La constancia, con la carpeta quieta | nadie | Lo confirma la sesión en un mensaje; una constancia que ya no corresponde la frena su control. |
 | La constancia, con el guion de la copia instalada | nadie | Qué copia del guion corre lo elige quien escribe el comando. |
+| Ante la duda, en la misma sesión; un subagente sólo con motivo | nadie | Qué es «paralelo real» o «búsqueda grande» es criterio. Se mide por ventanas, contra la base del 12/12/2026: gasto por sesión, subagentes por sesión y la parte del gasto en subagentes. |
