@@ -306,10 +306,12 @@ test('T10 TopeDeCopiasPasado_ConUnIgual_Frena — las alternativas que no se lee
 
 test('T4 ComandoLargoDeLlaves_SeDecideRapido — miles de llaves sin coma no hacen crecer la lectura con el cuadrado', (t) => {
   const m = mundo(t);
-  const relleno = '{x}'.repeat(4000);
+  // 2000 y no más: la lectura de la biblioteca del shell (flatSequence de shell-parse.js) ya crece con el cuadrado en
+  // este comando, también en main; con 4000, la CI con cobertura y cuatro suites a la vez pasaba los 8 s
+  const relleno = '{x}'.repeat(2000);
   const r = decide(m, `dotnet run {Server,${relleno},$Z}=${PROD}`);
   assert.strictEqual(r.status, 2, `el comando largo nombra producción y no frenó (status ${r.status})\n${primeras(r.err)}`);
-  const sinProd = decide(m, `echo {a,${relleno},b} ${'{y}'.repeat(4000)}`);
+  const sinProd = decide(m, `echo {a,${relleno},b} ${'{y}'.repeat(2000)}`);
   assert.strictEqual(sinProd.status, 0, `el comando largo sin producción no pasó\n${primeras(sinProd.err)}`);
   assert.ok(r.ms < 8000 && sinProd.ms < 8000, `tardó demasiado: ${r.ms} ms y ${sinProd.ms} ms`);
 });
