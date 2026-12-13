@@ -153,6 +153,13 @@ test('NombreProtegidoDeletreadoConComodines_Frena @fix-T-1069', (t) => {
     [`rm ${e}/[p/]roduction-index.json`],
     // si la lectura de bash del tramo sale ilegible, queda la de zsh
     [`rm -rf .tyc[o/${'{a},b}'.repeat(7)}x]n`, m.casa],
+    // el shell expande las llaves antes de leer los corchetes: la clase cierra distinto en cada alternativa
+    [`rm -rf ${T.slice(0, -1)}[n{a],b]}`, m.casa],
+    [`rm -rf ${T.slice(0, -1)}[{m..o}]`, m.casa],
+    [`rm ${e}/[p{a],b]}roduction-index.json`],
+    // llaves que no se pueden expandir como texto (las de bash 3.2, o demasiadas): ilegible, frena
+    [`rm -rf ${T.slice(0, -2)}[o{a},b}x]n`, m.casa],
+    [`rm -rf ${T.slice(0, -1)}[${'{a,b}'.repeat(10)}n]`, m.casa],
     [`rm ${e}/["\$(echo "p]")"]roduction-index.json`],
     [`rm ${e}/[\`echo ]\`p]roduction-index.json`],
     // fuera de la carpeta del estado cuenta el nombre, como el literal
@@ -181,6 +188,9 @@ test('ComodinCualquiera_SigueSinFrenar @fix-T-1069', (t) => {
     [`rm ${e}/*.log`],
     [`rm ${e}/session-*.json`],
     [`rm -f *.lock`, e],
+    // llaves dentro de una clase que no nombran nada protegido
+    [`rm -f build/[ab{c,d}]x.o`],
+    [`rm -f x[{1..3}].log`],
   ]) {
     const r = decide(m, cmd, cwd);
     assert.ok(!r.frena, `pasa: ${cmd}${cwd ? ` (en ${cwd})` : ''}\n${motivo(r)}`);

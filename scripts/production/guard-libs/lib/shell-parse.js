@@ -1445,10 +1445,109 @@ function terminar(p, home) {
  *   destino de `<<<` (ni llaves ni comodines: `<<< a{b,c}` y `<<< x*` llegan tal cual, en zsh y en bash)
  * @returns {{patterns:string[], unknown:boolean, glob:boolean, undecidable:boolean, exhausted:boolean, reason:string|null, substitutions:string[]}}
  */
+// El salto de lo que no es una letra suelta del texto crudo desde `s[j]`: un escape, comillas, `$(…)`, `${…}` o la comilla
+// invertida. Devuelve el índice de su última letra, o -1 si en `s[j]` no empieza nada de eso.
+function saltoCrudo(s, j) {
+  const c = s[j];
+  if (c === '\\') return j + 1;
+  if (c === "'" || c === '"' || (c === '$' && s[j + 1] === "'")) return finDeComillas(s, j) - 1;
+  if (c === '`' || (c === '$' && s[j + 1] === '(')) return finDeSustitucion(s, j) - 1;
+  if (c === '$' && s[j + 1] === '{') { const k = cierreDe(s, j + 1); return k < 0 ? s.length - 1 : k; }
+  return -1;
+}
+
+// El shell expande las llaves ANTES de leer los corchetes: en `.tyco[n{a],b]}` la clase cierra distinto en cada
+// alternativa (`.tyco[na]`, `.tyco[nb]`), y leída de izquierda a derecha cierra en el `]` de la primera. Devuelve la
+// posición del `[` de la primera clase con una `{` sin comillas adentro, o -1.
+function llaveEnClase(s) {
+  let abierta = -1;
+  for (let j = 0; j < s.length; j++) {
+    const sj = saltoCrudo(s, j);
+    if (sj >= 0) { j = sj; continue; }
+    const c = s[j];
+    if (c === '[' && abierta < 0) {
+      abierta = j;
+      let k = j + 1; if (s[k] === '!' || s[k] === '^') k++; if (s[k] === ']') k++;
+      j = k - 1; continue;
+    }
+    if (c === ']' && abierta >= 0) { abierta = -1; continue; }
+    if (c === '{' && abierta >= 0) return abierta;
+  }
+  return -1;
+}
+
+const TOPE_LLAVES_TEXTO = 256;   // palabras que salen de expandir las llaves como texto
+const TOPE_GRUPOS_TEXTO = 512;   // grupos de llaves recorridos para expandirlas
+// Las llaves de `s` expandidas como texto, como hace el shell antes de leer la palabra: una lista con comas o un rango.
+// Un valor de un rango entra escapado letra por letra, para que no se vuelva a leer. Devuelve null si pasa los topes o
+// si hay una llave que bash 3.2 cierra distinto (`{x},y}`): esa palabra no se puede leer.
+function expandirLlavesTexto(s) {
+  const out = []; let grupos = 0;
+  const escapar = (v) => v.replace(/[\s\S]/g, '\\$&');
+  const paso = (t, desde) => {
+    if (out.length > TOPE_LLAVES_TEXTO || ++grupos > TOPE_GRUPOS_TEXTO) return false;
+    for (let j = desde; j < t.length; j++) {
+      const sj = saltoCrudo(t, j);
+      if (sj >= 0) { j = sj; continue; }
+      if (t[j] !== '{') continue;
+      const k = cierreDe(t, j);
+      if (k < 0) continue;
+      const contenido = t.slice(j + 1, k);
+      const partes = partirPrimerNivel(contenido, ',');
+      let alternativas = null;
+      if (partes.length >= 2) alternativas = partes;
+      else {
+        const r = !/["'$`\\]/.test(contenido) ? rango(contenido) : null;
+        if (r) {
+          if (r.cuenta > TOPE_LLAVES_TEXTO) return false;
+          alternativas = r.gen().map((v) => escapar(String(v).replace(/\\([\s\S])/g, '$1')));
+        }
+      }
+      if (!alternativas) {
+        // bash 3.2 cierra `{x}` en la próxima `}` después de una coma: dos lecturas que no se expanden como texto
+        if (/,[\s\S]*\}/.test(t.slice(k + 1))) return false;
+        continue;
+      }
+      for (const a of alternativas) if (!paso(t.slice(0, j) + a + t.slice(k + 1), j)) return false;
+      return true;
+    }
+    out.push(t);
+    return out.length <= TOPE_LLAVES_TEXTO;
+  };
+  try { return paso(s, 0) ? out : null; } catch (e) { if (e instanceof RangeError) return null; throw e; }
+}
+
+// La palabra con llaves dentro de una clase: cada palabra que sale de expandirlas, leída aparte y juntadas. Si no se
+// pueden expandir, ilegible: la lectura de siempre y, desde el `[`, cualquier cosa.
+function expandirConLlavesEnClase(raw, ctx, opts, pos) {
+  const o = { ...(opts || {}), llavesExpandidas: true };
+  const palabras = expandirLlavesTexto(raw);
+  const res = { patterns: [], unknown: false, glob: false, undecidable: false, exhausted: false, reason: null, substitutions: [] };
+  const sumar = (r) => {
+    for (const p of r.patterns) if (!res.patterns.includes(p)) res.patterns.push(p);
+    res.unknown = res.unknown || r.unknown; res.undecidable = res.undecidable || r.undecidable;
+    res.exhausted = res.exhausted || r.exhausted; res.reason = res.reason || r.reason;
+    res.substitutions.push(...r.substitutions);
+  };
+  if (palabras) for (const p of palabras) sumar(expandWord(p, ctx, o));
+  else {
+    sumar(expandWord(raw, ctx, o));
+    sumar(expandWord(raw.slice(0, pos) + '*', ctx, o));
+    res.undecidable = true; res.unknown = true;
+    res.reason = 'llaves dentro de un corchete de comodín que no se pueden expandir';
+  }
+  res.glob = res.patterns.some((p) => !patternIsLiteral(p));
+  return res;
+}
+
 function expandWord(raw, ctx, opts) {
   ctx = ctx || {};
   const home = ctx.home || os.homedir();
   const asignacion = opts && opts.hereString ? 'literal' : !!(opts && opts.assignment);
+  if (!asignacion && !(opts && opts.llavesExpandidas) && raw.includes('{') && raw.includes('[')) {
+    const pos = llaveEnClase(String(raw));
+    if (pos >= 0) return expandirConLlavesEnClase(String(raw), ctx, opts, pos);
+  }
   const subst = [];
   const res = { patterns: [], unknown: false, glob: false, undecidable: false, exhausted: false, reason: null, substitutions: subst };
   let seq;
