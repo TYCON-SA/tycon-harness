@@ -5004,8 +5004,8 @@ function sinComillasDelShell(raw, { zsh = false } = {}) {
     if (c === '$' && s[i + 1] === "'") {
       let j = i + 2;
       while (j < s.length && s[j] !== "'") j += s[j] === '\\' ? 2 : 1;
-      const decodificado = sp.decodeAnsiC(s.slice(i + 2, Math.min(j, s.length)));
-      out += zsh ? decodificado.replace(/\\(.)/g, '$1') : decodificado;
+      const adentro = s.slice(i + 2, Math.min(j, s.length));
+      out += zsh ? sp.decodeAnsiCZsh(adentro) : sp.decodeAnsiC(adentro);
       i = j; continue;
     }
     if (c === '"') {
@@ -5055,22 +5055,62 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
   // `${X:-Server}=`, `Ser$1ver=`. Ahí se leen de tres formas: vacías (una variable sin definir, un posicional fuera de
   // un guion, `${X:-}`), con el valor por omisión que escriben (`${X:-Server}`) y resueltas con lo que el comando
   // define. Las de otro lugar (el valor: `Server=$H,1433`) quedan como están, y `agregar` las resuelve como siempre
-  const REF = /\$\{[^}]*\}|\$(?:[A-Za-z_]\w*|\d|[@*#?!-])/g;
-  const enLaClave = (s, desde) => /^[A-Za-z ]*=/.test(s.slice(desde));
-  const lecturasDeLaClave = (s) => {
-    const enLugar = (f) => s.replace(REF, (ref, off) => (enLaClave(s, off + ref.length) ? f(ref) : ref));
-    const resuelta = (ref) => {
-      let r = null;
-      try { r = expandir(ref, vars); } catch { r = null; }
-      return r !== null && r !== undefined && !NO_LITERAL.test(String(r)) ? String(r) : ref;
-    };
-    const porOmision = (ref) => {
-      const d = /^\$\{[A-Za-z_]\w*:?[-=]([^}]*)\}$/.exec(ref);
-      return d ? d[1] : ref;
-    };
-    return [enLugar(() => ''), enLugar(porOmision), enLugar(resuelta)].filter((x) => x !== s);
+  // Las de más adentro primero (`${X:-${Y:-Server}}`): una pasada por cada nivel, hasta 8. El lugar de la clave se
+  // mira con las demás expansiones quitadas (`Ser${X}v${Y}er=`, `$A$B=`) y con las llaves que cierran una de afuera
+  const REF = /\$\{[^${}]*\}|\$(?:[A-Za-z_]\w*|\d+|[@*#?!-])/g;
+  const REF_CUALQUIERA = /\$\{[^}]*\}|\$(?:[A-Za-z_]\w*|\d+|[@*#?!-])/g;
+  const enLaClave = (s, desde) => /^[A-Za-z }]*=/.test(s.slice(desde).replace(REF_CUALQUIERA, ''));
+  const resuelta = (ref) => {
+    let r = null;
+    try { r = expandir(ref, vars); } catch { r = null; }
+    return r !== null && r !== undefined && !NO_LITERAL.test(String(r)) ? String(r) : ref;
+  };
+  // `${X:-v}`, `${X-v}`, `${X:=v}`, `${X=v}` valen `v` sin la variable; `${X:+v}`, `${X+v}`, `v` con ella
+  const porOmision = (ref) => {
+    const d = /^\$\{[A-Za-z_]\w*:?[-=+]([^}]*)\}$/.exec(ref);
+    return d ? d[1] : ref;
+  };
+  const lecturasDeLaClave = (s) => [() => '', porOmision, resuelta].map((f) => {
+    let x = s;
+    for (let n = 0; n < 8; n++) {
+      const antes = x;
+      x = x.replace(REF, (ref, off) => (enLaClave(antes, off + ref.length) ? f(ref) : ref));
+      if (x === antes) break;
+    }
+    return x;
+  }).filter((x) => x !== s);
+  // Las llaves que el shell abre, en una lectura que las dejó sin abrir (`Ser{ver,a,…}=<host>` con más de 16
+  // alternativas, o con una variable al lado): la de más adentro primero, hasta 256 palabras. Más que eso no se lee
+  // (null), y la palabra se juzga como un servidor desconocido. Las de una expansión (`${…}`) no se abren
+  const abrirLlaves = (s) => {
+    let lista = [s];
+    for (let vuelta = 0; vuelta < 16; vuelta++) {
+      let abrio = false;
+      const nueva = [];
+      for (const x of lista) {
+        // un recorrido, sin expresiones que vuelvan atrás: la primera `{` (no de `${`) cuya `}` llega sin otra `{` en el
+        // medio y con una coma adentro
+        let ini = -1;
+        let fin = -1;
+        for (let i = 0; i < x.length && fin < 0; i++) {
+          if (x[i] === '{' && x[i - 1] !== '$') ini = i;
+          else if (x[i] === '{') ini = -1;
+          else if (x[i] === '}' && ini >= 0) {
+            if (x.slice(ini + 1, i).includes(',')) fin = i; else ini = -1;
+          }
+        }
+        if (fin < 0) { nueva.push(x); continue; }
+        abrio = true;
+        for (const alt of x.slice(ini + 1, fin).split(',')) nueva.push(x.slice(0, ini) + alt + x.slice(fin + 1));
+        if (nueva.length > 256) return null;
+      }
+      lista = nueva;
+      if (!abrio) break;
+    }
+    return lista;
   };
   const palabras = [];
+  const sinLeer = [];           // lecturas con más llaves de las que se abren: se juzgan como un servidor desconocido
   let delPrincipio = true;
   for (let k = 0; k < crudas.length; k++) {
     const raw = crudas[k];
@@ -5090,8 +5130,15 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
     if (literal && !e.glob) continue;
     const lecturas = new Set([sinComillasDelShell(raw), sinComillasDelShell(raw, { zsh: true })]);
     for (const l of [...lecturas]) if (l.includes('$')) for (const x of lecturasDeLaClave(l)) lecturas.add(x);
-    // estas lecturas conservan las llaves sin abrir (`{Server=<host>,$X}`): la clave también va detrás de `{` o `,`
-    for (const l of lecturas) palabras.push({ w: l, esPrefijo, conLlaves: true });
+    for (const l of lecturas) {
+      // estas lecturas conservan las llaves sin abrir (`{Server=<host>,$X}`): con llaves, la clave también va detrás de
+      // `{` o `,`. Sin llaves, una coma delante no hace una cadena (`jdwp=transport=dt_socket,server=y`)
+      palabras.push({ w: l, esPrefijo, conLlaves: l.includes('{') });
+      if (!l.includes('{')) continue;
+      const abiertas = abrirLlaves(l);
+      if (abiertas === null) { if (l.includes('=')) sinLeer.push(l); continue; }
+      for (const a of abiertas) if (a !== l) palabras.push({ w: a, esPrefijo });
+    }
   }
   const todas = palabras.map(({ w }) => w);
   const out = [];
@@ -5120,6 +5167,8 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
       out.push({ valor, clave: m[2] });
     }
   }
+  // con sus llaves sin abrir, `agregar` la juzga desconocida
+  for (const l of sinLeer) out.push({ valor: l, clave: 'server' });
   return out;
 }
 

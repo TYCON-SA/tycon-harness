@@ -212,6 +212,28 @@ test('T4g VariablesEnLaClave_Frena — posicionales, especiales, con valor por o
   ]);
 });
 
+test('T4i VariasExpansionesYLlavesEnLaClave_Frena — dos variables, anidadas, :+, posicional de dos cifras, llaves y \\c de zsh', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `${EF}Ser\${X}v\${Y}er=${PROD}`,
+    `A=Ser; B=ver; ${EF}"$A$B=${PROD}"`,
+    `${EF}Ser$10ver=${PROD}`,
+    `${EF}"\${LANG:+Server}=${PROD}"`,
+    `${EF}"\${X:-\${Y:-Server}}=${PROD}"`,
+    `${EF}Ser{ver,a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p}=${PROD}`,
+    `${EF}Ser{ver,ver}=${PROD}$X`,
+    `${EF}$'Data Sour\\ce='${PROD}$Z`,
+  ]);
+});
+
+test('T6b ComasSinLlaves_SiguenPasando — una coma delante de la clave fuera de unas llaves no es una cadena', (t) => {
+  const m = mundo(t);
+  pasan(m, [
+    'java -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:$PORT -jar app.jar',
+    'mitool --opts a=1,server=$H',
+  ]);
+});
+
 test('T4h TextoLargo_ContestaATiempo — muchas claves en una palabra sin punto y coma', (t) => {
   const m = mundo(t);
   const largo = 'Server=a b '.repeat(2000);
