@@ -524,6 +524,50 @@ test('PrFixes_GithubConnector_WithToyGithub', async () => {
   assert.match(azar.value.text, /Windows · all/);
 });
 
+test('T1070 PrKeeper_QualityFindingInTheLog_IsTheRedOfThePr @T-1070 — un hallazgo de calidad que el registro nombra no se relanza', async () => {
+  // 🔴 mutación: sacar la línea de calidad de motivoDelRegistro (el cuidador lo toma por azar y relanza el mismo rojo)
+  const dir = tmp('prk-calidad-');
+  const head = 'a'.repeat(40);
+  const statePath = path.join(dir, 'st.json');
+  const esc = String.fromCharCode(27);
+  // las últimas líneas del registro del trabajo «Calidad del pedido» del pedido #2772 (13/12): el guion repetido trae un
+  // «::error::» que no es el rojo, y la línea genérica del final tampoco
+  const finding = '1 hallazgo(s) de calidad nuevo(s) en los renglones del pedido: js/useless-assignment-to-local en scripts/setup/harness/harness-node.js:686. Arreglalo en su renglón y empujá';
+  const qualityLog = [
+    `2026-12-13T17:13:42.5159570Z ${esc}[36;1mBASE="$(git rev-parse --verify "\${BASE_SHA:-origin/\${BASE_REF}}^{commit}")" || { echo "::error::no pude correr: no encuentro la base"; exit 1; }${esc}[0m`,
+    `2026-12-13T17:13:43.7623043Z ##[error]${finding}`,
+    '2026-12-13T17:13:43.7688696Z ##[error]Process completed with exit code 1.',
+  ].join('\n');
+  const unexplainedLog = [
+    '2026-12-13T17:13:43.7000000Z el análisis terminó',
+    '2026-12-13T17:13:43.7688696Z ##[error]Process completed with exit code 1.',
+  ].join('\n');
+  const world = (log) => fs.writeFileSync(statePath, JSON.stringify({
+    runs: { [REPO]: [{ id: 41, head_sha: head, status: 'completed', conclusion: 'failure' }] },
+    jobs: { 41: [{ id: 51, name: 'Calidad del pedido', conclusion: 'failure' }, { id: 52, name: 'public-ci', conclusion: 'failure' }] },
+    job_logs: { 51: log, 52: 'nada que decir' },
+  }));
+  const P = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'));
+  const opts = { env: { ...process.env, HOME: dir, TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: statePath }, repo: { platform: 'github', org: 'acme', repo: 'harness' } };
+  world(qualityLog);
+  const quality = await P.run('ci.why', { commit: head }, opts);
+  assert.deepStrictEqual([quality.value.kind, quality.value.text], ['calidad', finding], JSON.stringify(quality));
+  // el cuidador lo avisa con el renglón exacto, como un rojo del pedido, y no lo relanza
+  const w = mundo();
+  const fromLog = opsDePrueba({ why: quality });
+  await pasar({ home: w.home, tree: w.tree, ops: fromLog.ops, refresh: conFoto(w, [pr(47, { ciState: 'FAILURE' })]), readOne: sinLeer });
+  assert.ok(!fromLog.llamadas.some((l) => l.startsWith('rerun')), fromLog.llamadas.join('\n'));
+  assert.match(K.takeNotices({ home: w.home })[0], /pedido 47 \(harness\) tiene un rojo del pedido: 1 hallazgo\(s\) de calidad nuevo\(s\) .*js\/useless-assignment-to-local en scripts\/setup\/harness\/harness-node\.js:686/);
+  // el mismo trabajo sin una línea que diga por qué sigue siendo azar, y ése sí se relanza
+  world(unexplainedLog);
+  const chance = await P.run('ci.why', { commit: head }, opts);
+  assert.strictEqual(chance.value.kind, 'azar', JSON.stringify(chance));
+  const w2 = mundo();
+  const unexplained = opsDePrueba({ why: chance });
+  await pasar({ home: w2.home, tree: w2.tree, ops: unexplained.ops, refresh: conFoto(w2, [pr(48, { ciState: 'FAILURE' })]), readOne: sinLeer });
+  assert.deepStrictEqual(unexplained.llamadas.filter((l) => l.startsWith('rerun')), [`rerun {"commit":"${head}","runs":[41]}`]);
+});
+
 // ── fase 2, revisión 1 ──
 
 test('PrKeeper_Fixes_OnlyThePrsOfThisMachinesPerson', async () => {
