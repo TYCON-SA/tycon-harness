@@ -225,6 +225,44 @@ test('T6 ConFirma_Pasa_CambioDespues_Vuelve @story-8.152 @ac-6 — la constancia
   assert.strictEqual(after.code, 1, after.out);
 });
 
+test('T6d FirmaPorArchivo_LoNuevoPideSoloLoNuevo @T-1025 — la firma cubre los archivos firmados: tocar otro archivo pide la firma de ése solo, y con las dos pasa', () => {
+  const lab = makeLab();
+  pr(lab, { [LIB]: LOOSE_LIB });
+  sign(lab, [LIB]);
+  assert.strictEqual(run(lab).code, 0);
+  pr(lab, { 'README.md': 'otra cosa\n' });
+  const otro = run(lab);
+  assert.strictEqual(otro.code, 1, otro.out);
+  assert.match(otro.out, /--entries '\[\{"path":"README\.md","blob":"[0-9a-f]{40}"\}\]'/, otro.out);
+  assert.match(otro.out, /1 de 2 archivo/, otro.out);
+  sign(lab, ['README.md']);
+  const ambas = run(lab);
+  assert.strictEqual(ambas.code, 0, ambas.out);
+  assert.match(ambas.out, /firmó cada archivo/, ambas.out);
+});
+
+test('T6e FirmaPorFicha_SoloEnSuFicha @T-1025 — una constancia con ficha cubre de a un archivo sólo en un pedido que declara esa ficha', () => {
+  for (const [ficha, code] of [['T-77', 0], ['T-88', 1]]) {
+    const lab = makeLab();
+    pr(lab, { [LIB]: LOOSE_LIB }, `pedido\n\nCierra: ${ficha}`);
+    sign(lab, [LIB], { by: 'dueño', ficha: 'T-77' });
+    pr(lab, { 'README.md': 'otra cosa\n' });
+    sign(lab, ['README.md']);
+    const r = run(lab);
+    assert.strictEqual(r.code, code, `pedido de ${ficha}: ${r.out}`);
+  }
+});
+
+test('T6f FirmaJunta_SacarUnoVenceElResto @T-1025 — lo firmado junto no queda cubierto de a uno si el pedido vuelve una parte a la base', () => {
+  const lab = makeLab();
+  pr(lab, { [LIB]: LOOSE_LIB, 'README.md': 'otra cosa\n' });
+  sign(lab, [LIB, 'README.md']);
+  assert.strictEqual(run(lab).code, 0);
+  pr(lab, { 'README.md': 'base\n' });
+  const r = run(lab);
+  assert.strictEqual(r.code, 1, r.out);
+});
+
 test('T7 Delegacion_NoFirma @story-8.152 @ac-7 — ni la delegación ni la sesión designada cubren un aflojamiento', () => {
   const delegada = makeLab();
   pr(delegada, { [LIB]: LOOSE_LIB });

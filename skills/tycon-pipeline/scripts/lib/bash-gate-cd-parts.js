@@ -2,9 +2,10 @@
 // Las partes de un comando que empieza con un `cd` (las usa bash-gate-records.js) y las carpetas donde puede correr lo que
 // el comando nombra después de cambiar de carpeta de un modo que no se sigue (las usa el lector de guiones de
 // bash-gate-scripts.js). Vive aparte para que esos módulos queden debajo del tope de tamaño.
+const os = require('os');
 const path = require('path');
-const { quitarCuerposDeHeredoc } = require('./bash-gate-targets.js');
-const { resolveTarget } = require('./bash-gate-expansions.js');
+const { extractWriteTargets, quitarCuerposDeHeredoc } = require('./bash-gate-targets.js');
+const { partidorComun, resolveTarget } = require('./bash-gate-expansions.js');
 
 /**
  * Las dos partes de un comando que empieza con un `cd` (o `pushd`, `chdir`) encadenado con `&&`: `antes`, lo que va
@@ -105,4 +106,47 @@ function carpetasPosibles(textos, base) {
   return { dudoso: siempre || cambios > 1, carpetas: [...carpetas], sinResolver };
 }
 
-module.exports = { partesDelCd, carpetasPosibles };
+// cuántas carpetas posibles se siguen: más es un comando armado para eso, y con las que hay alcanza
+const TOPE_DE_CARPETAS = 64;
+
+/**
+ * Lo que un comando escribe en una zona protegida con una ruta relativa, después de entrar a ella con un `cd` que el
+ * portón no sigue (T-1039): entre comillas, adentro de un paréntesis, de llaves o de otro shell, tras un `||` o un `;`,
+ * con `pushd`, un `cd` solo (la casa) o dos `cd` seguidos. Las carpetas posibles son `desde` y la de cada `cd` del
+ * comando (el lector común los resuelve, también los de adentro de otro shell), cada relativa resuelta desde cada una de
+ * las anteriores; los destinos relativos son los de `textos` (el comando y lo que corre adentro de otro programa). El
+ * primero que cae en la zona (`enZona(ruta)`), o null. Frena de más un comando que entra al estado y después escribe en
+ * otra carpeta con una ruta relativa: entrar al estado para escribir es justo lo que no se hace por consola.
+ */
+function escritoTrasUnCd(cmd, textos, desde, enZona) {
+  const p = partidorComun();
+  if (!p || typeof p.leerComando !== 'function') return null;
+  const casa = os.homedir();
+  const r = p.leerComando(String(cmd || ''), { cwd: null, home: casa, env: { HOME: casa }, seguirLoEscrito: false });
+  const carpetas = [...new Set(desde.filter(Boolean))];
+  let cambia = false;
+  for (const c of r.comandos || []) {
+    if (!/^(?:cd|pushd|chdir)$/.test(String(c.programa || ''))) continue;
+    cambia = true;
+    const pal = (c.palabras || []).slice(1).filter((w) => typeof w !== 'string' || !/^-[LPe@]+$/.test(w));
+    const a = pal.length ? pal[0] : casa;
+    if (typeof a !== 'string' || a === '-' || !a) continue;
+    for (const d of path.isAbsolute(a) ? [a] : [...carpetas]) {
+      const x = resolveTarget(a, d, process.platform);
+      if (carpetas.length < TOPE_DE_CARPETAS && !carpetas.includes(x)) carpetas.push(x);
+    }
+  }
+  if (!cambia) return null;
+  for (const texto of textos) {
+    for (const t of extractWriteTargets(texto, { keep: () => true, vacios: true })) {
+      if (/^[~/$`]|^[A-Za-z]:[\\/]/.test(t)) continue;
+      for (const d of carpetas) {
+        const abs = resolveTarget(t, d, process.platform);
+        if (enZona(abs)) return abs;
+      }
+    }
+  }
+  return null;
+}
+
+module.exports = { partesDelCd, carpetasPosibles, escritoTrasUnCd };

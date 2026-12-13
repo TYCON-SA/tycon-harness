@@ -45,6 +45,10 @@
 
 'use strict';
 try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
+// en una sesión, el clon de mantenimiento con cambios sin commitear (cada arranque lanza otra puesta al día, que lo vuelve
+// a anotar) y los nombres viejos usados van a la coordinadora, una vez por día (scripts/lib/startup-audience.js, T-1028);
+// lo atrasado y lo fuera de su rama, a todas
+if (require.main === module) try { require('../lib/startup-audience.js').install({ name: 'branch-guard-notice', script: __filename, classify: (h) => (/clon de mantenimiento .*tiene cambios sin commitear|nombres viejos después de su fecha de retiro/.test(h) ? 'machine' : 'all') }); } catch { /* sin la pieza, el aviso sale entero */ }
 const path = require('path');
 // El comando con la carpeta de la persona lo arma skills/tycon-pipeline/scripts/lib/home-command.js; suelto, este
 // archivo escribe el mismo texto.

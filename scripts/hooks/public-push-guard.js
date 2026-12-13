@@ -1246,6 +1246,7 @@ function prePushMessage(result) {
   if (result.verdict === 'blind') {
     L.push(`⛔ EMPUJE FRENADO — no pude mirar lo que este empuje publica: ${result.reason}.`);
     L.push('   «No pude mirar» no es «limpio»: nada salió. El remoto es público, y lo que se empuja ahí queda publicado.');
+    L.push('   Cómo seguir: arreglá lo que dice arriba y volvé a empujar; si el que falla es el freno, avisale a quien mantiene el arnés.');
     L.push(...stale());
     return L;
   }
@@ -1772,11 +1773,18 @@ function reviewGhCommand(command, { cwd = process.cwd(), env = process.env, powe
   } catch (e) {
     record('could-not-look', 'bloqueo');
     const reason = e instanceof Blind ? e.message : `el freno falló por dentro (${(e && (e.code || e.name)) || 'error'})`;
+    // el archivo que el `gh` nombra no se pudo leer: lo más común es que no esté donde el `gh` lo va a buscar
+    const how = e instanceof Blind && e.localFile
+      ? [e.localFile === 'ENOENT'
+        ? '   Cómo seguir: el archivo no está en esa ruta, mirada desde la carpeta donde corre el `gh`. Escribilo antes, en otra llamada, y pasá su ruta completa.'
+        : '   Cómo seguir: el `gh` tiene que leer un archivo común que ya exista (no una tubería, un dispositivo ni una carpeta).',
+      `   ${READABLE_FORM}`]
+      : ['   Cómo seguir: arreglá lo que dice arriba (un archivo que exista y sea común, o la lista de lo que no se publica) y',
+        '   volvé a correr el comando; si el que falla es el freno, avisale a quien mantiene el arnés.'];
     return { code: 2, lines: [
       `⛔ ${names} FRENADO — no pude mirar lo que publica: ${reason}.`,
       '   «No pude mirar» no es «limpio»: nada se publicó.',
-      '   Cómo seguir: arreglá lo que dice arriba (un archivo que exista y sea común, o la lista de lo que no se publica) y',
-      '   volvé a correr el comando; si el que falla es el freno, avisale a quien mantiene el arnés.',
+      ...how,
     ] };
   }
 }
@@ -1797,7 +1805,11 @@ function reviewLocalFile(R, list, file, c, dir, top) {
   try {
     if (/^\/(dev|proc)\//.test(abs) || !fs.statSync(abs).isFile()) throw Object.assign(new Error('no es un archivo común'), { code: 'no es un archivo común: una tubería, un dispositivo o una carpeta' });
     data = fs.readFileSync(abs);
-  } catch (e) { throw new Blind(`no pude leer ${where} (${(e && e.code) || 'error'})`); }
+  } catch (e) {
+    // `localFile`: el código del error, para que el mensaje diga qué forma sí se lee (sin el archivo no se mira nada)
+    const code = (e && e.code) || 'error';
+    throw Object.assign(new Blind(`no pude leer ${where} (${code})`), { localFile: code });
+  }
   // la ruta con que la lista decide sus excepciones: la del repo si el archivo vive en él; si no, la del texto de un pedido
   // (con las rutas REALES de los dos lados: el archivo nombrado con otras mayúsculas es el mismo, y su excepción vale)
   const inside = top && isInside(abs, top) ? path.relative(realOf(top), realOf(abs)).split(path.sep).join('/') : null;

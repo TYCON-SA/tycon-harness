@@ -556,6 +556,7 @@ function parseArgs(argv) {
     else if (x === '--map-name') a.mapName = value(++i, x);   // cómo se nombra el mapa en los mensajes (el pre-commit pasa una copia del índice)
     else if (x === '--words') a.words = value(++i, x);
     else if (x === '--json') a.json = true;
+    else if (x === '--preview') a.preview = true;   // el aviso al escribir (on-publish-write.js): mira igual y no anota
     else throw new CouldNotLook(`opción desconocida: ${x}`);
   }
   if (!nn.SOURCES.includes(a.source)) throw new CouldNotLook(`--source es arnes o agent-skills (no «${a.source}»)`);
@@ -574,8 +575,10 @@ function shippedOf(snap) {
   if (snap.public) {
     for (const e of snap.trees[snap.source]) {
       if (e.tipo !== 'blob') continue;
-      files.set(`${snap.source}\0${e.ruta}`, { source: snap.source, rel: e.ruta, text: () => blobText(snap.read, snap.source, e) });
+      files.set(`${snap.source}\0${e.ruta}`, { source: snap.source, rel: e.ruta, obj: e.obj, text: () => blobText(snap.read, snap.source, e) });
     }
+    // leerlos todos en una tanda (`prefetch`): de a uno son dos procesos de git por archivo, minutos en el árbol entero
+    if (typeof snap.read.prefetch === 'function') files.prefetch = (objs) => snap.read.prefetch(snap.source, objs);
     return files;
   }
   for (const pk of snap.ships.packages) {
@@ -797,6 +800,10 @@ function run(args) {
     const existing = beforeShips.map((b) => {
       const found = new Set();
       if (!contentNames.length) return found;
+      if (b.prefetch) {
+        // si la tanda falla, cada archivo se lee solo, como siempre (y ahí sale el error de ese archivo)
+        try { b.prefetch([...b.values()].filter((f) => f.obj && maybe(f.rel)).map((f) => f.obj)); } catch { /* de a uno */ }
+      }
       for (const f of b.values()) {
         if (!maybe(f.rel)) continue;
         const want = contentNames.filter((c) => !found.has(`${c.category}\0${c.name}`));
@@ -889,7 +896,7 @@ function report(result) {
 }
 
 function record(args, { outcome, verdict, rule, findings = [] }) {
-  if (args.mode !== 'staged') return;
+  if (args.mode !== 'staged' || args.preview) return;   // el aviso al escribir no es un commit
   const print = JSON.stringify([args.source, findings.map((f) => [f.category, f.source || '', f.rel || '', f.line || 0])]);
   try {
     require('../lib/guard-record.js').anotar({ freno: 'spanish-names', regla: rule, veredicto: verdict, cmd: print });

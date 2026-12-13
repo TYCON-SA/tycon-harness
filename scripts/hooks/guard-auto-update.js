@@ -18,6 +18,8 @@
  */
 'use strict';
 if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
+// en una sesión, lo que es sólo información no se dice (scripts/lib/startup-audience.js, T-1028)
+if (require.main === module) try { require('../lib/startup-audience.js').install({ name: 'guard-auto-update', script: __filename }); } catch { /* sin la pieza, el aviso sale entero */ }
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

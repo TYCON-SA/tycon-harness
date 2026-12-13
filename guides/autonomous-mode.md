@@ -95,6 +95,24 @@ El modo autónomo no le da a la coordinadora nada que no tuviera. Con el dueño 
 - **No se saltea los frenos.** La paran igual que a cualquier sesión.
 - **No decide el producto.** Qué se construye y en qué orden lo decide el dueño; de noche se avanza con lo ya decidido.
 
+## El botón de pánico
+
+Cada ejecución de una historia también trabaja en modo autónomo: el control de cierre no la deja terminar el turno con
+un control en rojo. Si hace falta parar ese modo en todas las ejecuciones de la máquina a la vez, lo hace una persona,
+en su terminal, escribiendo el motivo en el archivo `STOP_AUTONOMY` de la carpeta del estado:
+
+```bash
+echo "<por qué las paro>" > ~/.tycon/state/STOP_AUTONOMY
+```
+
+- **Vale sólo con el motivo adentro.** Un archivo vacío, una carpeta o un enlace con ese nombre no paran nada: los crea
+  cualquier comando sin querer y no dicen quién ni por qué. Cada uno que no vale queda anotado en `gates.log`
+  (`autonomy-panic`, `ignored`), y cada detención también (`stopped`, con el motivo).
+- **Una sesión no lo puede poner.** El freno de escrituras frena toda forma de crear o vaciar un archivo en la carpeta
+  del estado, `touch` incluido.
+- **Se levanta a mano.** La persona borra el archivo; `resume-autonomy` no lo saca. La otra forma, la variable
+  `STOP_AUTONOMY=1`, vale sólo en el entorno con que arranca la herramienta.
+
 ## Un ejemplo de una noche
 
 Inventado, para mostrar la forma.

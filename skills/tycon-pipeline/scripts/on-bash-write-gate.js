@@ -951,8 +951,8 @@ function handleCarrilEHistoria(event, opts = {}) {
       }
     }
   }
-  // una cuenta sin `$` (`(( a > b ))`) se lee como cuenta sólo en el comando de la herramienta Bash (`sinCuentasSueltas`)
-  const targets = extractWriteTargets(cmdDestinos, { keep, cuentas: leeCuentas(event) });
+  // una cuenta sin `$` (`(( a > b ))`) es cuenta sólo en un comando de Bash (`sinCuentasSueltas`)
+  const targets = extractWriteTargets(cmdDestinos, { keep, cuentas: leeCuentas(event), vacios: 1 });
   // lo que escriben git apply, am, checkout -- y restore en la copia donde corren: un destino más (bash-gate-git-batch.js)
   const deGit = escriturasDeGitParaElFreno(cmdDestinos, baseCwd, logHookError);
   if (!skillOff) {
@@ -984,8 +984,8 @@ function handleCarrilEHistoria(event, opts = {}) {
   if (!targets.length && !armadosAbs.length && !armadosSinLeer.length && !deGit.destinos.length && !deGit.ilegibles.length) return null;
 
   const sessionId = resolveSessionId(event?.session_id);
-  // Con las variables del comando (y del ambiente) expandidas; lo no resuelto queda anotado para el mensaje
-  const resueltos = destinosResueltos(cmdDestinos, cwd, process.platform, { keep, cuentas: leeCuentas(event) });
+  // Con las variables del comando y del ambiente expandidas; lo no resuelto queda anotado para el mensaje
+  const resueltos = destinosResueltos(cmdDestinos, cwd, process.platform, { keep, cuentas: leeCuentas(event), vacios: 1 });
   const absTargets = [...new Set([...resueltos.map((d) => d.abs), ...armadosAbs, ...deGit.destinos])];
   // un comodín en el destino (`>> /p/est?do/x`, `{a,b}`, `**` y `(a|b)` de zsh): el shell lo expande y puede nombrar un
   // archivo del estado o del árbol instalado. Sin mirar el disco: si el comodín puede llegar adentro de una zona, frena
@@ -1270,28 +1270,27 @@ if (require.main === module) {
   // decidió, pero con una pieza rota que un control pidió dentro de su propia red, o con un archivo que no es el instalado
   const rota = piezaRota || archivoQueNoEsElInstalado();
   if (rota) salirSinCargar(rota);
+  // al registro de los frenos (lib/bash-gate-decision-record.js)
+  let sinMirar = null;
+  try { sinMirar = require('./lib/bash-gate-decision-record.js').alDecidir(r, event); } catch (e) { logHookError(e); }
   if (r && r.block) {
     try { process.stderr.write(r.block); } catch { /* sin dónde decirlo, frena igual */ }
     process.exit(2);
   }
   yaDecidio = true;
   paso('armando los avisos para la persona');
-  // Antes de cerrar «Aprobar el plan», el arnés le muestra a la persona el plan si el agente no lo hizo (lib/plan-display.js) y,
-  // si la historia cambia una pantalla en un repo sin prueba con navegador, la oferta de prepararla (lib/browser-test.js).
-  // Van en un solo aviso.
+  // Lo que se le muestra a la persona (el plan, el crítico, los criterios, la oferta de la prueba con navegador), en un aviso
   const avisos = [];
   // el código deprecado que se escribe por la terminal con `deprecated.edit: warn`
   if (r && r.aviso) avisos.push({ systemMessage: r.aviso, anotar() {} });
+  if (sinMirar) avisos.push({ systemMessage: sinMirar, anotar() {} });
   const pedido = {
     command: event && event.tool_input && event.tool_input.command,
     sessionId: resolveSessionId(event && event.session_id), stateDir: require('./lib/story-gate-io.js').DEFAULT_STATE_DIR,
   };
   try { const pd = require('./lib/plan-display.js').planParaMostrar(pedido); if (pd) avisos.push(pd); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar el plan para mostrarlo (${e.message})\n`); }
-  // antes de eximir un crítico, el arnés se lo muestra a la persona: el ok vale si responde a eso (lib/critical-display.js)
   try { const cd = require('./lib/critical-display.js').paraMostrar(pedido); if (cd) avisos.push(cd); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar el crítico para mostrarlo (${e.message})\n`); }
-  // antes de marcar criterios como probados a mano, el arnés le muestra a la persona cuáles (lib/manual-checks.js)
   try { const mc = require('./lib/manual-checks.js').paraMostrar(pedido); if (mc) avisos.push(mc); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar los criterios para mostrarlos (${e.message})\n`); }
-  // antes de firmar un criterio que no se puede probar en vivo, el arnés se lo muestra a la persona (lib/waiver-display.js)
   try { const wd = require('./lib/waiver-display.js').paraMostrar(pedido); if (wd) avisos.push(wd); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar el criterio para mostrarlo (${e.message})\n`); }
   try { const of = require('./lib/browser-test.js').offerToShow(pedido); if (of) avisos.push(of); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude decidir si va la oferta de la prueba con navegador (${e.message})\n`); }
   if (avisos.length) {

@@ -118,11 +118,21 @@ test('la suite rápida del arranque pasa con las skills en un clon aparte, sin e
     }
     const suites = quickSuites().map((r) => path.join(clon, path.relative(RAIZ, r)));
     // el arnés instalado está en otro lado, como en cada arranque (el que corre la suite es el instalador del arnés): lo
-    // encuentra sólo quien lo busca por harness-path.js; una ruta relativa fuera de las skills sigue sin llegar
-    const r = correr(suites, home, { TYCON_SKILLS_DIR: path.join(clon, 'skills'), TYCON_GUIDES_DIR: RAIZ });
+    // encuentra sólo quien lo busca por harness-path.js; una ruta relativa fuera de las skills sigue sin llegar.
+    // Por el lanzador de verdad y con el ambiente del arranque: sin TYCON_GUIDES_DIR ni TCG, que el aplicador no
+    // exporta, y con la casa vacía que el lanzador les da a las suites (ahí no está el enlace del arnés instalado).
+    // Pasarles la variable a mano daba verde mientras cada arranque de esas máquinas salía «FALLÓ» (T-1033, #2744)
+    const env = sinGitDelPadre({ HOME: home, USERPROFILE: home, TYCON_SKILLS_DIR: path.join(clon, 'skills') });
+    for (const k of ['NODE_TEST_CONTEXT', 'TYCON_GUIDES_DIR', 'TCG', 'TYCON_HOME', 'TYCON_SUITE_TURN']) delete env[k];
+    const runner = path.join(RAIZ, 'scripts', 'lib', 'quick-suite-run.js');
+    const estado = path.join(base, 'estado');
+    const r = spawnSync(process.execPath, [runner, '--state-dir', estado, '--watch', path.join(clon, 'skills', 'tycon-pipeline', 'scripts'), ...suites],
+      { cwd: os.tmpdir(), env, encoding: 'utf8', timeout: 180000 });
     assert.equal(r.status, 0,
-      'la suite rápida falló con las skills en un clon aparte: alguna lee algo de fuera de las skills\n'
-      + (r.stdout || '').split('\n').filter((l) => /not ok|✖|ENOENT|Cannot find/.test(l)).slice(0, 8).join('\n'));
+      'la suite rápida falló con las skills en un clon aparte, corrida como en el arranque: alguna lee algo de fuera de '
+      + `las skills o no encuentra el arnés instalado. Diagnóstico: node --test ${suites.join(' ')}\n${(r.stderr || '').slice(0, 800)}`);
+    // el lanzador también sale 0 sin correr (el candado o el turno de otro): la marca de corrida verde dice que corrió
+    assert.ok(fs.existsSync(path.join(estado, 'quick-suite-ok')), `el lanzador salió 0 sin correr las suites: ${fs.existsSync(path.join(estado, 'quick-suite.log')) ? fs.readFileSync(path.join(estado, 'quick-suite.log'), 'utf8').slice(-400) : 'sin registro'}`);
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });

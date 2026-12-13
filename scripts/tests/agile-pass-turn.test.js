@@ -10,6 +10,7 @@
  *   APT6  el evento: apagado calla aun con coordinadora; sin turno, frena (permissionDecision deny, con el motivo); un
  *         error queda como no medido y no frena.
  *   APT7  con la reserva para la sesión, si su portón ya corre con ella, frena: es para una cosa por vez.
+ *   APT14 la sesión cuenta como con corrida sólo con un marcador que se lee: un archivo vacío no la saca del turno.
  * 🔴 Nada toca el HOME real: el gancho corre en un proceso hijo con su HOME de juguete.
  */
 const test = require('node:test');
@@ -268,5 +269,30 @@ test('APT13 ConTurno_SaleDeLaFila_SinTurnoNo @T-580', () => {
     HT.noteWait(home, 'ses-a', 'pase adversarial', Date.now());
     G.lectores(home, Date.now()).salirDeLaFila('ses-a');
     assert.strictEqual(HT.readWait(home, 'ses-a'), null);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con: un archivo vacío en el lugar del marcador (`touch <estado>/active/<sesión>.json`) sacaba a la sesión del
+// turno, como si tuviera una ejecución del pipeline abierta.
+test('APT14 TieneCorrida_SoloConUnMarcadorQueSeLee @T-1039', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'apt-marcador-'));
+  try {
+    const stateDir = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(home);
+    const marker = path.join(stateDir, 'active', 'ses-a.json');
+    fs.mkdirSync(path.dirname(marker), { recursive: true });
+    const L = G.lectores(home, Date.now());
+    assert.strictEqual(L.tieneCorrida('ses-a'), false, 'sin marcador');
+    fs.writeFileSync(marker, '');
+    assert.strictEqual(L.tieneCorrida('ses-a'), false, 'vacío no es un marcador');
+    fs.writeFileSync(marker, '[]');
+    assert.strictEqual(L.tieneCorrida('ses-a'), false, 'otra forma no es un marcador');
+    if (process.platform !== 'win32') {
+      fs.rmSync(marker);
+      spawnSync('mkfifo', [marker], { windowsHide: true });
+      assert.strictEqual(L.tieneCorrida('ses-a'), false, 'una tubería no se lee (no cuelga) ni es un marcador');
+      fs.rmSync(marker);
+    }
+    fs.writeFileSync(marker, JSON.stringify({ storyId: 'X' }));
+    assert.strictEqual(L.tieneCorrida('ses-a'), true, 'un marcador que se lee');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });

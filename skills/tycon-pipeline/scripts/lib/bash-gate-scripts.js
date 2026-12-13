@@ -30,7 +30,7 @@ const { CUERPOS_A_JUZGAR, LECTORES_DE_HISTORIA, NO_VA_FUERA_DEL_FOR, comodinDelS
 const { CONTROL, ENVOLTORIOS, MARKER_LEE, VARIABLE_DEL_SHELL, anotarBorradosDeLaStory, anotarEscriturasConsola, destinosArmados, esteGuion, extractWriteTargets, gitQueLee, gitQueNombra, heredocs, opcionesDelInterprete, origenesMovidos, programaDelSistema, sedQueLee, sinContinuaciones, stripNonCommandText, tramos } = require('./bash-gate-targets.js');
 const { carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, deshacenEnBloque, destinosBorrados, guionesDeShellEscritos, sinCuerposDeTexto } = require('./bash-gate-commands.js');
 const { valoresDeLaVariable } = require('./bash-gate-loop-values.js');
-const { carpetasPosibles } = require('./bash-gate-cd-parts.js');
+const { carpetasPosibles, escritoTrasUnCd } = require('./bash-gate-cd-parts.js');
 
 // programas que no corren sus argumentos: un guion que aparece entre ellos se lee o se nombra, no se ejecuta. Son los
 // lectores y vecinos que el freno ya conoce (LEE_ARCHIVOS, VECINOS, sin los intérpretes ni `cd`) más estos
@@ -547,9 +547,11 @@ function estadoPorOtroPrograma(cmd, cwd, sesion, enElEstado) {
   const porOtro = [...guionesDeShellEscritos(cmd, [...new Set([cwd, sesion])]), ...comandosPorOtroPrograma(cmd, cwd)];
   const adentro = [cmd, ...porOtro].flatMap((t) => comandosAnidados(sinCuerposDeTexto(t)).slice(1));
   for (const texto of new Set([...porOtro, ...adentro])) {
-    for (const d of destinosResueltos(texto, cwd, process.platform, { keep: () => true })) if (enElEstado(d.abs)) return d.abs;
+    // (un `touch` cuenta: sólo frena lo que cae en el estado)
+    for (const d of destinosResueltos(texto, cwd, process.platform, { keep: () => true, vacios: true })) if (enElEstado(d.abs)) return d.abs;
   }
-  return null;
+  // lo relativo que escribe tras entrar al estado con un `cd` que el portón no sigue (T-1039)
+  return escritoTrasUnCd(cmd, [cmd, ...porOtro, ...adentro], [cwd, sesion], enElEstado);
 }
 
 /**
@@ -824,9 +826,9 @@ function cuerposDistintos(hs) {
   return unicos.length <= CUERPOS_A_JUZGAR ? unicos : [...unicos.slice(0, mitad), ...unicos.slice(-mitad)];
 }
 
-function destinosResueltos(cmd, cwd, platform = process.platform, { keep = null, cuentas = false } = {}) {
+function destinosResueltos(cmd, cwd, platform = process.platform, { keep = null, cuentas = false, vacios = null } = {}) {
   // con una variable de una asignación condicional, también el destino de la otra rama (la variable vacía), como uno más
-  return extractWriteTargets(cmd, { keep, cuentas }).flatMap((raw) => {
+  return extractWriteTargets(cmd, { keep, cuentas, vacios }).flatMap((raw) => {
     const { valor, sinResolver, temporal, alternativas = [] } = expandirRuta(cmd, raw, { alternativas: true });
     return [{ raw, abs: resolveTarget(valor, cwd, platform, { homeVariable: true }), sinResolver, ...(temporal ? { temporal } : {}) },
       ...alternativas.map((alt) => ({ raw, abs: resolveTarget(alt, cwd, platform, { homeVariable: true }), sinResolver: [], alternativa: true }))];

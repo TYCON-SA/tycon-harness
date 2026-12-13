@@ -28,6 +28,9 @@ const { guionEscribe, NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-
 const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSeparador, expandirLlaves, nativePath, palabras, posicionesDeComando, recorrerCarpetaDeCd, sinEscapesDeComillas } = require('./bash-gate-words.js');
 const { CD_DEL_TRAMO, NOMBRA_UNA_CONSTANCIA, copiaFueraDeLosRepos, comandosSimplesDelTramo, conCarpetasNombradas, conCarpetasPorTramo, destinoEnLaPapeleraConSubcomando, destinoEnteroDeCopia, palabrasEnterasDelShell, sinRedireccionesEnteras, ultimaPalabraDelShell } = require('./bash-gate-folders.js');
 const AR = require('./bash-gate-archives.js');
+const GA = require('./bash-gate-git-archive.js');
+const TA = require('./bash-gate-text-args.js');
+const { partidorComun } = require('./bash-gate-expansions.js');
 const { guionesDeShellQueCorre, pruebaRevisadaDe } = require('./bash-gate-shell-test.js');
 const SH_TEST = require('./bash-gate-shell-test.js');
 const { partesDelCd } = require('./bash-gate-cd-parts.js');
@@ -266,13 +269,15 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
   // shell, `xargs`, `find -exec`) se mira como un comando más
   const plano = String(cmd).replace(/\\\r?\n/g, ' ');
   const lecturas = plano === String(cmd) ? [cmd] : [cmd, plano];
-  const todos = [...new Set(lecturas.flatMap((t) => [...comandosAnidados(t), ...comandosPorOtroPrograma(t, cwd)]))]
-    .flatMap((sub) => tramos(sub)).flatMap((t) => t.split(/(?<![&>|])&(?![&>])/));
+  const textosDeLosTramos = [...new Set(lecturas.flatMap((t) => [...comandosAnidados(t), ...comandosPorOtroPrograma(t, cwd)]))];
+  const todos = textosDeLosTramos.flatMap((sub) => tramos(sub)).flatMap((t) => t.split(/(?<![&>|])&(?![&>])/));
   // Un texto entre comillas es texto (`desc='…'`, `--description '…'`, `echo '…'`) sólo si nada en el comando puede
   // correrlo. Si algo puede —un shell, `eval`, `source`, un intérprete, `xargs`, un guion como programa, una variable como
   // programa—, falla cerrado: la redirección citada cuenta, y cada texto citado se mira también como un comando (el que
   // entra a un shell por tubería, por `<<<`, por un guion escrito antes o leído con `read`)
-  const ejecuta = ejecutaTexto(cmd);
+  // (lo que no corre —una sustitución entre comillas simples, el texto de la herramienta de pendientes— no cuenta:
+  // bash-gate-text-args.js)
+  const ejecuta = ejecutaTexto(TA.paraVerSiCorreTexto(cmd, partidorComun()));
   if (ejecuta) todos.push(...citados(cmd).flatMap((c) => comandosAnidados(c)).flatMap((sub) => tramos(sub)).flatMap((t) => t.split(/(?<![&>|])&(?![&>])/)));
   // lo mismo con el cuerpo de un heredoc: lo que imprime un `$(cat <<EOF … EOF)` (o `tee`, `sed`, `cat -`…) lo puede
   // correr un `eval`, un `sh -c` o una variable que se corre después. Quedan afuera los que el freno ya sabe que son texto
@@ -503,7 +508,12 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       }
       // a cualquier otra carpeta, lo que trae se mira antes: una constancia adentro, o un archivo que no se puede
       // listar (por la entrada estándar, que todavía no existe) dentro de un repo, no pasa
-      const lista = contenidoDelArchivo(c, args, tramo, abs);
+      // lo que llega por la entrada desde un `git archive` se lista con git (bash-gate-git-archive.js), si el tramo de
+      // `tar` aparece una sola vez entre los del comando. Sólo hacia un repo, donde sin la lista frena: afuera, sin
+      // lista pasa, y listarlo sumaría el freno por la copia de después
+      const unaVez = todos.filter((t) => String(t).trim() === tramo.trim()).length === 1;
+      const lista = contenidoDelArchivo(c, args, tramo, abs)
+        ?? (c !== 'unzip' && c !== 'cpio' && !archivoDeTar(args) && GA.tarSimple(args) && unaVez && destinos.some(dentroDeUnRepo) ? GA.contenidoDeGitArchive(tramo, textosDeLosTramos, raiz, cmd) : null);
       // sin lista, un archivo que sólo está en otra carpeta del comando (la de un `cd`) se mira allá (bash-gate-archives.js)
       if (lista === null) {
         if (!AR.estaEnOtraCarpeta(c === 'unzip' || c === 'cpio' ? null : archivoDeTar(args), carpetasDe(tramo), raiz) && destinos.some(dentroDeUnRepo)) out.push(`${tramo.trim()} (no se puede ver si trae una constancia)`);
@@ -998,7 +1008,8 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
     enteros.set(abs, [...(enteros.get(abs) || []), h.body]);
   }
   const sinResolver = cdSinResolver.map((t) => `(la carpeta de \`${t}\`, que no sé resolver: puede tener historias)`);
-  return [...sinResolver, ...[...vistos].filter((abs) => {
+  // sin una forma de escribir a la vista, la carpeta sin resolver avisa y no frena (bash-gate-unresolved.js)
+  const halladas = [...vistos].filter((abs) => {
     const estado = estadoDeHistoria(abs);
     if (estado === null) return false;
     // un `sed` que deja el encabezado como estaba no la cierra: pasa como el cuerpo editado con Edit. Los `status:` de
@@ -1020,7 +1031,9 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
       const estados = fm ? [...fm[1].matchAll(/^["']?status["']?\s*:\s*["']?([\w-]+)/gm)].map((m) => m[1].toLowerCase()) : [];
       return !(estados.length && estados.every((e) => e === 'draft'));
     });
-  })];
+  });
+  if (hondo > 0) return [...sinResolver, ...halladas];
+  return require('./bash-gate-unresolved.js').conLasCarpetasSinResolver(sinResolver, halladas, cmd, { borrados: destinosB, deGit });
 }
 
 // La coordinadora no cambia archivos de los repos (scripts/lib/coordination-writes.js): lo que el comando escribe o

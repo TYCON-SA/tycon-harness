@@ -2094,7 +2094,11 @@ function main() {
     || (evName === 'Stop' || ('stop_hook_active' in event) ? 'gate' : null);
   if (mode === 'record') return record(event);
   if (mode === 'gate') return gate(event);
-  if (mode === 'notice') return avisoDeArranque(event);
+  if (mode === 'notice') {
+    // en una sesión, lo que es sólo información (lo exento, la edad de la foto) no se dice (scripts/lib/startup-audience.js, T-1028)
+    try { require('../lib/startup-audience.js').install({ name: 'retro-pending', script: __filename, detail: `node "${__filename}" --mode notice < /dev/null` }); } catch { /* sin la pieza, el aviso sale entero */ }
+    return avisoDeArranque(event);
+  }
 }
 // Como gancho (y con `--report`/`--correct`) corre como programa; cargado con `require`, sólo expone la identidad.
 if (require.main === module) { try { main(); } catch { /* fail-open: nunca rompe push, stop ni arranque */ } }

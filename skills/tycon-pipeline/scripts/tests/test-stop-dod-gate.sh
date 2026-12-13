@@ -157,9 +157,9 @@ echo '{"storyId":"X","autonomous":true,"checks":{"build":"green","tests":"green"
 run_strict
 [ "$RC" -eq 0 ] && [ -z "$OUT" ] && echo "✓ G2 CONTRATO allow (stdout vacío + exit 0)" || { echo "✗ G2 — allow mal formado (RC=$RC, OUT='$OUT')"; fail=1; }
 
-# H) hard-escape por ARCHIVO (no solo env var) → escala
+# H) hard-escape por ARCHIVO (no solo env var), con el motivo de la persona adentro → escala
 echo '{"storyId":"X","autonomous":true,"checks":{"tests":"red:x"}}' > "$MK"
-touch ~/.claude/.tycon-pipeline/STOP_AUTONOMY
+echo 'paro todo para revisar' > ~/.claude/.tycon-pipeline/STOP_AUTONOMY
 run | grep -q 'hard-escape' && echo "✓ H hard-escape (archivo) → escala" || { echo "✗ H"; fail=1; }
 rm -f ~/.claude/.tycon-pipeline/STOP_AUTONOMY
 

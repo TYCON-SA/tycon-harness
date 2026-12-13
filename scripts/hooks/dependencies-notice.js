@@ -50,6 +50,9 @@
  * Apagado: TYCON_DEPS_NOTICE=0
  */
 // el arranque no espera este aviso: dice lo que dejó la mirada anterior y lanza la de ahora de fondo (scripts/lib/deferred-notice.js)
+// en una sesión, lo verde no se dice y lo de los productos sale sólo en un repo de producto o en la coordinadora; lo que no se sabe de cuándo es, en la coordinadora (scripts/lib/startup-audience.js, T-1028)
+if (require.main === module) try { require('../lib/startup-audience.js').install({ name: 'dependencies-notice', script: __filename, classify: (h) => (/: no sé si (la revisión nocturna )?corrió/.test(h) ? 'machine'
+  : /dependencias \([^)]*\): (\d+ repo\(s\) NO MEDIDO|\d+ deuda\(s\)|\d+ hallazgo\(s\))|pedidos de trabajo \([^)]*\): (\d+ pedido\(s\) (no se pudieron crear|con fallos|cerrado|no leído)|\d+ Bug\(s\))/.test(h) ? 'product' : 'all') }); } catch { /* sin la pieza, el aviso sale entero */ }
 if (require.main === module) try { if (require('../lib/deferred-notice.js').deferred({ name: 'dependencies-notice', script: __filename, repeat: true })) return; } catch { /* sin la pieza, en línea */ }
 const fs = require('fs');
 const path = require('path');
