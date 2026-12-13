@@ -183,12 +183,42 @@ function nombraBorradoAzure(texto) {
 // registro mataba el proceso primero, y un `timeout` vencido DEJA PASAR (pase adversarial 2026-09-15,
 // reproducido con un comando de 275 KB que nombraba producción). Un comando real de más de 32 KB que
 // no nombra bases pasa sin parsear; si nombra bases, se frena sin parsear.
-// Las llaves que el shell abre esconden la clave del texto crudo (`Ser{ver,a}=<host>` es `Server=<host>`): pasado
-// el tope, un texto con una `{` que no es de `${` y un `=` también se frena sin parsear. Toda clave de conexión
-// lleva su `=`, y sin abrir las llaves no se sabe si está partida entre ellas (T-1057). En el corpus de comandos
-// reales no hay ninguno de más de 32 KB: el costo es partir el comando, nunca uno de todos los días.
+// Lo que el shell expande esconde la clave del texto crudo: `Ser{ver,a}=<host>`, `Ser${X:-ver}=<host>` y
+// `A=ver; … Ser$A=<host>` son `Server=<host>`, y `sql${NADA}cmd` es `sqlcmd`. Pasado el tope, un texto con llaves,
+// una variable, una sustitución o un comodín (`{`, `$`, la comilla invertida, `*`, `?`, `[`; `sqlcm?` puede ser
+// `sqlcmd`) también se frena sin parsear: sin expandir no se sabe qué arman (T-1057). El cuerpo de un heredoc no se
+// mira para eso: el shell no le abre llaves ni comodines, y es la entrada del programa, no sus argumentos (un JSON
+// largo en `cat > f.json <<E` pasa). Sí se mira, con el resto, sin comillas ni barras y sin las variables vacías.
+// En el corpus de comandos reales no hay ninguno de más de 32 KB: el costo es partir el comando.
 const MAX_CMD = 32 * 1024;
-const LLAVE_QUE_ABRE = /(^|[^$])\{/;
+const EXPANSION_QUE_ARMA = /[{$\x60*?[]/;   // \x60 es la comilla invertida
+// las variables, sin recorrer de más: `[^{}$]*` se corta en la próxima `$`, así miles de `${` sin cerrar no crecen
+// con el cuadrado del largo
+const VARIABLE_SIMPLE = /\$\{[^{}$]*\}|\$(?:[A-Za-z_]\w*|\d+|[@*#?!-])/g;
+
+/**
+ * El texto sin los cuerpos de sus heredocs, en una pasada por líneas: cada `<<FIN` (o `<<-FIN`, `<<'FIN'`) de una línea
+ * deja pendiente su fin, y las líneas siguientes son cuerpo hasta la que lo dice. Un heredoc sin fin es cuerpo hasta
+ * el final, como para el shell. Sin parsear el comando: es para el tope de tamaño, donde no se parsea.
+ */
+function sinCuerposDeHeredoc(texto) {
+  const lineas = String(texto).split('\n');
+  const pendientes = [];
+  let actual = 0;
+  const out = [];
+  for (const linea of lineas) {
+    if (actual < pendientes.length) {
+      const p = pendientes[actual];
+      if ((p.tabs ? linea.replace(/^\t+/, '') : linea) === p.fin) actual++;
+      continue;
+    }
+    out.push(linea);
+    const re = /(?<!<)<<(?!<)(-?)[ \t]*\\?(['"]?)([A-Za-z0-9_.-]+)\2/g;   // `<<<` es otra cosa
+    let m;
+    while ((m = re.exec(linea))) pendientes.push({ fin: m[3], tabs: m[1] === '-' });
+  }
+  return out.join('\n');
+}
 
 function emergencia(texto, e) {
   let dir = 'la carpeta del estado';
@@ -686,13 +716,12 @@ function decidir(entrada) {
     if (nombraBases || nombraBorradoAzure(cmd)) frenar(`ese comando mide ${Math.round(cmd.length / 1024)} KB (más de ${MAX_CMD / 1024} KB) y nombra algo de bases o un borrado en Azure: es demasiado largo para analizarlo a tiempo.`, [
       'Partilo en comandos más cortos, o pasá la consulta por la puerta.',
     ], { cmd: cmd.slice(0, 4096) });
-    // la clave partida con comillas, barras o una variable vacía (`Ser""ver=`, `Ser\ver=`, `Ser${NADA}ver=`) tampoco
-    // está en el texto crudo: se mira sin ellas, con una lectura de una pasada
-    const sinPartir = sinComillasDelShell(cmd).replace(/\$\{[^}]*\}|\$(?:[A-Za-z_]\w*|\d+|[@*#?!-])/g, '');
-    if (CRUDO.test(sinPartir)) frenar(`ese comando mide ${Math.round(cmd.length / 1024)} KB (más de ${MAX_CMD / 1024} KB) y, sin las comillas, las barras y las variables, nombra algo de bases: es demasiado largo para analizarlo a tiempo.`, [
+    // la clave o el cliente partidos con comillas, barras o una variable vacía (`Ser""ver=`, `Ser\ver=`,
+    // `sql${NADA}cmd`) tampoco están en el texto crudo: se mira sin ellos, con lecturas de una pasada
+    if (CRUDO.test(sinComillasDelShell(cmd)) || CRUDO.test(cmd.replace(VARIABLE_SIMPLE, ''))) frenar(`ese comando mide ${Math.round(cmd.length / 1024)} KB (más de ${MAX_CMD / 1024} KB) y, sin las comillas, las barras o las variables, nombra algo de bases: es demasiado largo para analizarlo a tiempo.`, [
       'Partilo en comandos más cortos, o pasá la consulta por la puerta.',
     ], { cmd: cmd.slice(0, 4096) });
-    if (LLAVE_QUE_ABRE.test(cmd) && cmd.includes('=')) frenar(`ese comando mide ${Math.round(cmd.length / 1024)} KB (más de ${MAX_CMD / 1024} KB), tiene llaves que el shell abre y un «=»: una clave de conexión puede estar partida entre las llaves, y es demasiado largo para abrirlas a tiempo.`, [
+    if (EXPANSION_QUE_ARMA.test(sinCuerposDeHeredoc(cmd))) frenar(`ese comando mide ${Math.round(cmd.length / 1024)} KB (más de ${MAX_CMD / 1024} KB) y tiene llaves, variables, sustituciones o comodines que el shell expande: pueden armar una clave de conexión o el nombre de un cliente de base, y es demasiado largo para expandirlas a tiempo.`, [
       'Partilo en comandos más cortos, o pasá la consulta por la puerta.',
     ], { cmd: cmd.slice(0, 4096) });
     process.exit(0);
@@ -5060,6 +5089,24 @@ function sinComillasDelShell(raw, { zsh = false, marcar = false } = {}) {
   return out;
 }
 
+/**
+ * Si las letras de alguna clave de servidor de CONEXION (sin los espacios) aparecen en orden, salteando lo que haya en
+ * el medio, antes del último `=` de la palabra: lo que unas llaves sin abrir pueden volver esa clave. Una pasada por
+ * clave, sin volver atrás.
+ */
+const LETRAS_DE_CLAVES = ['server', 'datasource', 'addr', 'failoverpartner'];
+function puedeArmarUnaClave(palabra) {
+  const s = String(palabra);
+  const hasta = s.lastIndexOf('=');
+  if (hasta < 0) return false;
+  const t = s.slice(0, hasta).toLowerCase();
+  return LETRAS_DE_CLAVES.some((clave) => {
+    let k = 0;
+    for (let i = 0; i < t.length && k < clave.length; i++) if (t[i] === clave[k]) k++;
+    return k === clave.length;
+  });
+}
+
 // Lo que PREFIJOS saca delante del programa además de las asignaciones: después de estos, una asignación sigue siendo
 // del principio del comando
 const PREFIJOS_SUELTOS = new Set(['sudo', 'env', 'time', 'nohup', 'command', 'exec', 'nice', 'builtin', 'then', 'do',
@@ -5132,13 +5179,16 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
   // Un rango `{a..b}` o `{a..b..paso}` como lo abren zsh y bash 3.2 (la unión): números, con el relleno de ceros que
   // pide un extremo con un cero delante, o un carácter (`Serve{r..r}=<host>` es `Server=<host>`). Si uno de los dos lo
   // deja como está, también va así. null si no es un rango, o si da más de 256: ahí queda como está, como antes
+  // Un tope que se pasa (más de 256 palabras, 16 vueltas, un rango de más de 256) deja llaves sin abrir: `recorte` lo
+  // anota, y una palabra recortada con un `=` cuenta como un servidor desconocido (T-1057)
+  let recorte = false;
   const rangoDeLlaves = (contenido) => {
     const num = /^([-+]?\d+)\.\.([-+]?\d+)(?:\.\.([-+]?\d+))?$/.exec(contenido);
-    const car = /^([^\\-])\.\.([^\\-])$/.exec(contenido);
+    const car = /^([^\\-])\.\.([^\\-])(?:\.\.([-+]?\d+))?$/.exec(contenido);
     const serie = (a, b, paso) => {
       const p = Math.abs(paso) || 1;
       const n = Math.floor(Math.abs(b - a) / p) + 1;
-      if (!(n <= 256)) return null;
+      if (!(n <= 256)) { recorte = true; return null; }
       return Array.from({ length: n }, (_, k) => a + (b >= a ? k * p : -k * p));
     };
     if (num) {
@@ -5153,16 +5203,17 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
       return [...out];
     }
     if (car && !(/\d/.test(car[1]) && /\d/.test(car[2]))) {
-      const lista = serie(car[1].codePointAt(0), car[2].codePointAt(0), 1);
+      // con paso lo abre bash 4 o más (zsh y bash 3.2 lo dejan como está)
+      const lista = serie(car[1].codePointAt(0), car[2].codePointAt(0), car[3] === undefined ? 1 : parseInt(car[3], 10));
       if (!lista) return null;
       const out = lista.map((c) => String.fromCodePoint(c));
-      if (!(/[a-zA-Z]/.test(car[1]) && /[a-zA-Z]/.test(car[2]))) out.push(`{${contenido}}`);   // bash: sólo letras
+      if (car[3] !== undefined || !(/[a-zA-Z]/.test(car[1]) && /[a-zA-Z]/.test(car[2]))) out.push(`{${contenido}}`);
       return out;
     }
     return null;
   };
   // Los rangos, como los grupos con llaves adentro, no se abrían antes: van con éstos, después de los planos
-  const PARECE_RANGO = /^(?:[-+]?\d+\.\.[-+]?\d+(?:\.\.[-+]?\d+)?|[^\\]\.\.[^\\])$/;
+  const PARECE_RANGO = /^(?:[-+]?\d+\.\.[-+]?\d+|[^\\]\.\.[^\\])(?:\.\.[-+]?\d+)?$/;
   const gruposDeLlaves = (x, tope, soloPlanos = false) => {
     const pila = [];
     const planos = [];
@@ -5227,13 +5278,15 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
         if (!g) { nueva.push(x); continue; }
         abrio = true;
         for (const alt of alternativas(x, g)) {
-          if (nueva.length >= 256) return { lista, desbordo: true };
+          if (nueva.length >= 256) { recorte = true; return { lista, desbordo: true }; }
           nueva.push(x.slice(0, g.ini) + alt + x.slice(g.fin + 1));
         }
       }
       lista = nueva;
-      if (!abrio) break;
+      if (!abrio) return { lista, desbordo: false };
     }
+    // 16 vueltas y todavía quedan grupos en alguna palabra
+    if (lista.some((x) => grupoDeLlaves(x, soloPlanos))) recorte = true;
     return { lista, desbordo: false };
   };
   // En dos fases. La primera abre sólo los grupos planos: es la lectura de antes de mirar los de adentro, y lo que da
@@ -5250,6 +5303,7 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
     return [...out];
   };
   const palabras = [];
+  let llavesSinAbrir = false;
   let delPrincipio = true;
   for (let k = 0; k < crudas.length; k++) {
     const raw = crudas[k];
@@ -5267,6 +5321,7 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
     if (literal) for (const p of e.patterns) palabras.push({ w: sp.patternToLiteral(p), esPrefijo });
     // leída entera y sin comodines, la de `expandWord` alcanza: con llaves, la otra lectura las juzgaría desconocidas
     if (literal && !e.glob) continue;
+    recorte = false;
     const lecturas = new Set([sinComillasDelShell(raw), sinComillasDelShell(raw, { zsh: true })]);
     for (const l of [...lecturas]) if (l.includes('$')) for (const x of lecturasDeLaClave(l)) lecturas.add(x);
     for (const l of lecturas) {
@@ -5292,6 +5347,10 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
         }
       }
     }
+    // un tope pasado deja alternativas sin leer: si las letras de una clave aparecen en orden antes de un `=`, una de
+    // ellas puede armarla (`Ser{1,2,…,600,ver}=<host>`). Un tope que se pasa no deja pasar sin mirar; una palabra sin
+    // esas letras (`x{a,b}{c,d}…{q,r}=1`, el código de un heredoc) sigue pasando
+    if (recorte && puedeArmarUnaClave(raw)) llavesSinAbrir = true;
   }
   const todas = palabras.map(({ w }) => w);
   const out = [];
@@ -5320,6 +5379,8 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
       out.push({ valor, clave: m[2] });
     }
   }
+  // el servidor de lo que quedó sin abrir no se sabe: una sustitución, que ninguna variable del comando resuelve
+  if (llavesSinAbrir) out.push({ valor: '$(llaves sin abrir: demasiadas alternativas)', clave: 'Server' });
   return out;
 }
 

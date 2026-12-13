@@ -139,6 +139,7 @@ test('T7 LlaveConBarraOEntreComillas_YRangos_Frena — lo que el shell no toma p
     `dotnet run Serve{r..r}=${PROD}$Z`,
     `dotnet run Ser{u..w}er=${PROD}$Z`,
     `dotnet run {Server,{a..b},$Z}=${PROD}`,
+    `dotnet run Serve{r..r..1}=${PROD}$Z`,
   ]);
   pasan(m, [
     `dotnet run {Server,\\{,$Z}=${STAGING}`,
@@ -147,7 +148,7 @@ test('T7 LlaveConBarraOEntreComillas_YRangos_Frena — lo que el shell no toma p
   ]);
 });
 
-test('T8 MasDe32KB_ConLlavesYUnIgual_Frena — el tope de tamaño no deja pasar una clave escondida entre llaves (T-1057)', (t) => {
+test('T8 MasDe32KB_ConExpansiones_Frena — el tope de tamaño no deja pasar una clave o un cliente que el shell arma (T-1057)', (t) => {
   const m = mundo(t);
   const relleno = 'x'.repeat(33 * 1024);
   frenan(m, [
@@ -158,13 +159,46 @@ test('T8 MasDe32KB_ConLlavesYUnIgual_Frena — el tope de tamaño no deja pasar 
     `dotnet run Ser""ver=${PROD} ${relleno}`,
     `dotnet run Ser\\ver=${PROD} ${relleno}`,
     `dotnet run Ser\${NADA}ver=${PROD} ${relleno}`,
+    // o armada por una variable: con su valor por omisión, o con el que le da el mismo comando
+    `dotnet run Ser\${X:-ver}=${PROD} ${relleno}`,
+    `A=ver; dotnet run Ser$A=${PROD} ${relleno}`,
+    // un cliente de base partido no lleva `=`
+    `sql\${NADA}cmd -S ${PROD} -Q "select 1" ${relleno}`,
+    `sq{l,l}cmd -S ${PROD} -Q "select 1" ${relleno}`,
+    `/opt/homebrew/bin/sqlcm? -S ${PROD} -Q "select 1" ${relleno}`,
+    // en el cuerpo de un heredoc que corre un shell, el cliente partido por una variable vacía
+    `bash <<E\nsql\${NADA}cmd -S ${PROD} -Q "select 1"\n${relleno}\nE`,
+    // y las llaves de la línea del comando sí se miran, aunque después venga un heredoc
+    `dotnet run Ser{ver,a}=${PROD} <<E\n${relleno}\nE`,
   ]);
   pasan(m, [
     `echo ${relleno}`,
     `git commit -m "un mensaje largo, sin claves" -m "${relleno}"`,
-    `echo "$USUARIO" a=b ${relleno}`,
-    `echo \${USUARIO} a=b ${relleno}`,
-    `echo {a,b} ${relleno}`,
+    // el cuerpo de un heredoc es la entrada del programa: el shell no le abre llaves ni comodines
+    `cat > f.json <<'E'\n{"a":"${relleno}","b":[1,2],"c":"$V?"}\nE`,
+  ]);
+});
+
+test('T9 MasDe32KB_SinCerrar_SeDecideRapido — miles de `${` sin cerrar no hacen crecer la lectura con el cuadrado', (t) => {
+  const m = mundo(t);
+  const t0 = Date.now();
+  const r = decide(m, `dotnet run Ser""ver=${PROD} '${'${'.repeat(200000)}'`);
+  assert.strictEqual(r.status, 2, `nombra producción y no frenó (status ${r.status})\n${primeras(r.err)}`);
+  assert.ok(Date.now() - t0 < 8000, `tardó ${Date.now() - t0} ms`);
+});
+
+test('T10 TopeDeCopiasPasado_ConUnIgual_Frena — las alternativas que no se leen pueden armar la clave (T-1057)', (t) => {
+  const m = mundo(t);
+  const n = (hasta) => Array.from({ length: hasta }, (_, i) => i + 1).join(',');
+  frenan(m, [
+    `dotnet run Ser{${n(600)},ver}=${PROD}`,
+    `dotnet run {${n(600)}}"; "{Server,{x},$Z}=${PROD}`,
+    `dotnet run {${n(600)}}"; "Serve{r..r}=${PROD}`,
+    `dotnet run Ser{0..999}{ver,x}=${PROD}$Z`,
+  ]);
+  pasan(m, [
+    `echo {${n(600)}} {1..600}`,
+    `dotnet run Ser{${n(20)},ver}=${STAGING}`,
   ]);
 });
 
