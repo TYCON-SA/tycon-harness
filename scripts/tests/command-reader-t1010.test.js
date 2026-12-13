@@ -304,4 +304,8 @@ test('T1010_Main_NumeralTrasParentesisDeUnaPalabra_NoEsComentario', () => {
   assert.ok(de(leer('ls *(#qN); npm test'), 'npm').length);
   assert.ok(de(leer('ls -d *(#q/); git push'), 'git').length);
   assert.ok(!de(leer('(# nada\necho hola)'), 'nada').length);
+  // (la mirada de Fable al traer main: un `(` que empieza una palabra pero es argumento, `ls (#i)*.md`, tampoco abre
+  // comentario; y el de un `$(` sí, o su apóstrofo abría un texto que escondía lo que sigue)
+  assert.ok(de(leer('ls (#i)*.md; npm test'), 'npm').length);
+  assert.ok(de(leer("echo $(# don't\ndate); echo ' #'; git push"), 'git').length);
 });

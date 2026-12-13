@@ -2079,8 +2079,9 @@ function posicionesFueraDeComillas(texto) {
     // la comilla invertida que abre. Pegado a un `)` es parte de la palabra (`$(date)#b`, `<(echo a)#b`), y pegado a la
     // comilla invertida que cierra, también (`echo \`a\`#x; git push`). Adentro de comillas invertidas termina en la que
     // cierra: `echo \`a # x\`; git commit` corre el commit
-    // (tras un `(` sólo si el `(` empieza una palabra: en `*(#qN)`, el calificador de zsh, es parte de la palabra; T-1010)
-    const trasParentesis = s[i - 1] === '(' && (i === 1 || /[ \t\n;&|(]/.test(s[i - 2]));
+    // (tras un `(` sólo si abre una subshell en posición de comando o es el de un `$(`: en `*(#qN)` o `ls (#i)*.md`, los
+    // calificadores de zsh, es parte de la palabra; T-1010)
+    const trasParentesis = s[i - 1] === '(' && (s[i - 2] === '$' || atCommandPosition(s, i - 1));
     if (c === '#' && (i === 0 || ((/[ \t\n;&|]/.test(s[i - 1]) || trasParentesis || (s[i - 1] === '`' && invertidas)) && !isEscaped(s, i - 1)))) {
       while (i < s.length && s[i] !== '\n' && !(invertidas && s[i] === '`')) { adentro[i] = 1; comentario[i] = true; conComentario = true; i++; }
       i--;
