@@ -5007,10 +5007,16 @@ function enProsaLeida(t, k, valor, ctx) {
     let apariciones = info.apariciones.get(k);
     if (!apariciones) {
       apariciones = [];
-      if (saltar) for (let d = baja.indexOf(k); d >= 0; d = baja.indexOf(k, d + 1)) apariciones.push(d);
-      else {
-        for (let d = 0; d + k.length <= palabra.length; d++) if (palabra.slice(d, d + k.length).toLowerCase() === k) apariciones.push(d);
+      // Si pasarla a minúsculas cambia su largo, la palabra se pasa letra por letra, una vez, a otra del mismo largo: la
+      // letra que en minúscula es más de una (`İ`) queda como un NUL, que no está en ninguna clave. La clave (letras de
+      // ASCII) sólo coincide con letras que en minúscula son una sola: es lo mismo que comparar cada pedazo en minúsculas
+      if (!saltar && info.plana === undefined) {
+        let plana = '';
+        for (const c of palabra.split('')) { const l = c.toLowerCase(); plana += l.length === 1 ? l : '\0'; }
+        info.plana = plana;
       }
+      const donde = saltar ? baja : info.plana;
+      for (let d = donde.indexOf(k); d >= 0; d = donde.indexOf(k, d + 1)) apariciones.push(d);
       info.apariciones.set(k, apariciones);
     }
     for (const desde of apariciones) {
@@ -5054,7 +5060,10 @@ function sinComillasDelShell(raw, { zsh = false } = {}) {
       let j = i + 2;
       while (j < s.length && s[j] !== "'") j += s[j] === '\\' ? 2 : 1;
       const adentro = s.slice(i + 2, Math.min(j, s.length));
-      out += zsh ? sp.decodeAnsiCZsh(adentro) : sp.decodeAnsiC(adentro);
+      // el NUL, como en `expandWord` (T-1051): bash corta sólo este pedazo (`Ser$'\0x'ver=` es `Server=`); zsh lo deja y
+      // corta la palabra entera al final
+      if (zsh) out += sp.decodeAnsiCZsh(adentro);
+      else { const d = sp.decodeAnsiC(adentro); const k = d.indexOf('\0'); out += k < 0 ? d : d.slice(0, k); }
       i = j; continue;
     }
     if (c === '"') {
@@ -5066,7 +5075,8 @@ function sinComillasDelShell(raw, { zsh = false } = {}) {
     }
     out += c;
   }
-  return out;
+  const nul = zsh ? out.indexOf('\0') : -1;
+  return nul < 0 ? out : out.slice(0, nul);
 }
 
 // Lo que PREFIJOS saca delante del programa además de las asignaciones: después de estos, una asignación sigue siendo

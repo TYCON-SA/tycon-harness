@@ -185,6 +185,14 @@ test('T4e LoQueElLectorNoDejaLiteral_Frena — comodines de zsh, llaves sin comi
     `${EF}Ser\${NADA}ver=${PROD}`,
     `${EF}"Ser\${NADA}ver="${PROD}`,
     `${EF}$'\\x53erver='${PROD}\\;$Z`,
+    // Fable: el NUL de $'…' (T-1051) — bash corta sólo el pedazo y la palabra sigue: `Ser$'\0'ver=` es `Server=`
+    `dotnet run Ser$'\\0'ver=${PROD}$Z`,
+    `dotnet run Ser$'\\0x'ver=${PROD}$Z`,
+    `dotnet run Ser$'\\x00'ver=${PROD}$Z`,
+    // una letra que en minúscula cambia de largo (`İ`): la clave se busca en la palabra pasada letra por letra
+    `${EF}"İ;Server=${PROD};Database=a"`,
+    `${EF}"İ SERVER=${PROD};Database=a" --x`,
+    `dotnet run İ\\;"Ser""ver="${PROD}$Z`,
   ]);
 });
 
