@@ -126,8 +126,10 @@ function leerGitArchive(w, base) {
     if (!finDeOpciones && x.startsWith('-')) {
       if (SIN_VALOR.test(x)) continue;
       const pegado = CON_VALOR_PEGADO.exec(x);
-      if (pegado) { if (pegado[1] === 'prefix') prefijo = pegado[2]; continue; }
-      if (CON_VALOR.test(x) && w[i + 1] !== undefined) { if (x === '--prefix') prefijo = w[i + 1]; i++; continue; }
+      // sólo el formato `tar`, que git arma solo: los demás (`tgz`, `zip`, uno propio) pasan por un programa que la
+      // configuración del repo puede cambiar (`tar.<formato>.command`), y lo que sale ya no es lo listado
+      if (pegado) { if (pegado[1] === 'prefix') prefijo = pegado[2]; else if (pegado[2] !== 'tar') return null; continue; }
+      if (CON_VALOR.test(x) && w[i + 1] !== undefined) { if (x === '--prefix') prefijo = w[i + 1]; else if (w[i + 1] !== 'tar') return null; i++; continue; }
       return null;
     }
     // la rama va antes del `--`; después, todo son rutas

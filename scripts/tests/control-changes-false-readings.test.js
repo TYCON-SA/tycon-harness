@@ -105,6 +105,9 @@ test('Constancias_GitArchiveATar_SeListaAntes', () => {
       'git archive otra skills | { tar -x -C sub; } 0< falta.tar',
       'git archive otra skills | ( tar -x -C sub ) < falta.tar',
       'git archive otra skills | { tar -x -C sub; }',
+      // un formato que pasa por un programa que la configuración del repo puede cambiar
+      'git archive --format=tgz otra skills | tar -x -C sub',
+      'git archive --format zip otra skills | tar -x -C sub',
     ];
     for (const c of frenan) assert.ok(frena(correr(c)), `frena: ${c}`);
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }
