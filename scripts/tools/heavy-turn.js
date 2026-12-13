@@ -47,8 +47,9 @@
  * vigente, nadie más lo toma. La reserva (`suite-reserve.json`) lo toma a nombre de
  * lo que la coordinadora lanzó y no tiene proceso: vence a los 90 min, o a los 10 con sus sesiones cerradas (la que la
  * puso y la de `--to`: la de un pase sobrevive al relevo de la coordinadora). Con una vigente para otra sesión no se da el
- * «arrancá», que esa sesión no podría tomar. Quien no es un portón (la suite rápida, las pruebas de lo tocado del empuje:
- * `queue: false`) no entra a la fila ni gasta el «arrancá» de su sesión.
+ * «arrancá», que esa sesión no podría tomar. Quien no es un portón (la suite rápida, `queue: false`) no entra a la fila
+ * ni gasta el «arrancá» de su sesión. Las pruebas de lo tocado del empuje (`enqueue: false`) respetan la fila y el
+ * «arrancá», pero su «no» no anota a la sesión: esperar la CI no es pedir el turno.
  * El pase frenado por falta de turno también entra a la fila (scripts/hooks/agile-pass-turn.js). Con el turno libre del
  * todo, owner-wait de la coordinadora se lo da a la primera de la fila (`giveTurn`: la reserva para un pase, el «arrancá»
  * para un portón), y la despierta cuando una reserva vence sin soltarse o se reemplaza por la de otra sesión
@@ -341,7 +342,7 @@ function besideReserve({ home, env, arnes, now = Date.now(), reserve: r, readMem
  * memoria debajo del piso o sin medir, o un pase en vuelo), y el mensaje dice por qué y quién corre; `note` es lo que hay
  * que decir aunque se haya tomado (también va a la salida de errores). `readMemory` mide la memoria libre (`freeMemory`).
  */
-function take({ home = require('os').homedir(), env = process.env, arnes, pid = process.pid, what, now = Date.now(), readMemory = freeMemory, queue = true } = {}) {
+function take({ home = require('os').homedir(), env = process.env, arnes, pid = process.pid, what, now = Date.now(), readMemory = freeMemory, queue = true, enqueue = true } = {}) {
   const role = coordinator({ home, env, arnes });
   if (!role) return { ok: true, taken: false, message: null };
   const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
@@ -349,7 +350,9 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
   // mano (TYCON_SUITE_TURN=1) y nadie designado, un portón anotado quedaría frenado sin nadie que lo destrabe.
   const lined = queue && Boolean(sid) && designatedAlive(home);
   // todo «no» a un portón lo anota en la fila: desde ahí, el turno libre lo toma con el «arrancá» de la coordinadora
-  const refuse = (r) => { if (lined) noteWait(home, sid, what, now); return r; };
+  // con `enqueue: false` (las pruebas de lo tocado del empuje) respeta la fila y el «arrancá», pero su «no» no la anota:
+  // el empuje sale igual y nadie va a esperar el «arrancá»
+  const refuse = (r) => { if (lined && enqueue) noteWait(home, sid, what, now); return r; };
   // la espera anotada antes de un «arrancá» suyo que venció sin tomarse ya no la pone en la fila (coordination.js
   // turnQueue): si vuelve a pedir, se anota de nuevo con la hora de ahora, detrás de las que esperan (T-1044)
   if (lined) {
@@ -357,7 +360,7 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
     const old = readWait(home, sid, now);
     if (old && grantRelation(g, sid) === 'for' && Number.isFinite(g.at) && old.at <= g.at && !grantInForce({ home, now })) {
       dropWait(home, sid);
-      noteWait(home, sid, what, now);
+      if (enqueue) noteWait(home, sid, what, now);
     }
   }
   const view = turnView({ home, env, now, sid });

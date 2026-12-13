@@ -1097,7 +1097,14 @@ function status(opts = {}) {
     if (s.nameSource === 'derived' && s.name) unnamed.push(label(s.name));
     try {
       const since = suiteWaitSince(home, sid, runningHeavy);
-      if (since != null) suiteWaiting.push({ session: nameOf(sid), sid, since, worked: waitWorked(home, sid, s, m, since, now, problems, nameOf(sid)) });
+      if (since != null) {
+        const row = { session: nameOf(sid), sid, since, worked: waitWorked(home, sid, s, m, since, now, problems, nameOf(sid)) };
+        // la nota de turno repetida no renueva su hora: la espera que `take` volvió a anotar dice que pidió de nuevo, y
+        // con eso vuelve a la fila después de un «arrancá» vencido (turnQueue). No sale en --json
+        const held = require('./heavy-turn.js').readWait(home, sid, now, { keep: true });
+        if (held && held.at > since) Object.defineProperty(row, 'noted', { value: held.at });
+        suiteWaiting.push(row);
+      }
       // la que `take` dejó en la fila con su 77 (heavy-turn.js) espera el «arrancá» aunque no tenga nota, o aunque un
       // portón acotado se la haya borrado: está frenada de verdad, así que no se le pregunta si sigue esperando
       else if (!(runningHeavy && runningHeavy.has(String(sid)))) {
@@ -1319,7 +1326,7 @@ function turnQueue(s, sid, grant) {
   if (Object.keys(pr).length) queue = WPL().order(queue, (x) => pr[x.sid]);
   if (grant && !grant.inForce && Number.isFinite(grant.at)) {
     const HT = require('./heavy-turn.js');
-    queue = queue.filter((x) => !(HT.grantRelation(grant, x.sid) === 'for' && Number.isFinite(x.since) && x.since <= grant.at));
+    queue = queue.filter((x) => !(HT.grantRelation(grant, x.sid) === 'for' && Number.isFinite(x.since) && Math.max(x.since, x.noted || 0) <= grant.at));
   }
   return queue;
 }

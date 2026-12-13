@@ -208,12 +208,12 @@ test('T7 TestChanged_Turno_ComoLasCorridasChicas @story-10.3 @ac-6', () => {
   assert.equal(r3.code, 77);
   assert.equal(d3.llamadas.runner.length, 0);
   assert.ok(ocupado.calls.some((c) => c[0] === 'take'));
-  assert.notStrictEqual(ocupado.calls.find((c) => c[0] === 'take')[1].queue, false, 'a mano, el 77 la anota en la fila');
+  assert.notStrictEqual(ocupado.calls.find((c) => c[0] === 'take')[1].enqueue, false, 'a mano, el 77 la anota en la fila');
   // desde el empuje, el 77 no la anota en la fila: el empuje sale igual y nadie espera el «arrancá» (T-1044)
   const desdeEmpuje = turno({ ok: true });
   const r3b = tc.runAll({ ...OPTS, prePush: true }, deps({ turn: desdeEmpuje, suites: () => muchas, plan: () => ({ planText: muchas.diarias.map((e) => `RUN\t/r/scripts/${e.ruta}`).join('\n') }), weights: () => ({ default: 0.1, weights: {} }) }));
   assert.equal(r3b.code, 77);
-  assert.strictEqual(desdeEmpuje.calls.find((c) => c[0] === 'take')[1].queue, false);
+  assert.strictEqual(desdeEmpuje.calls.find((c) => c[0] === 'take')[1].enqueue, false);
   // un corte a mitad (el corredor tira): el portón se borra igual
   const corte = turno({ ok: true, pass: null });
   assert.throws(() => tc.runAll(OPTS, deps({ turn: corte, runPortables: () => { throw new Error('cortado'); } })), /cortado/);

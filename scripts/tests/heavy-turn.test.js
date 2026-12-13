@@ -1034,6 +1034,28 @@ test('Turno_ArrancaVencido_ReanotaConLaHoraDeAhora @T-1044', () => {
   assert.strictEqual(JSON.parse(fs.readFileSync(waitFile(m, 's-ana'), 'utf8')).at, despues);
 });
 
+// 🔴 mutación: que el «no» de las pruebas del empuje anote a la sesión en la fila (esperar la CI la metía en la fila del
+// turno pesado), o que salteen la fila: la que ya espera no toma el turno libre sin su «arrancá».
+test('Turno_DesdeElEmpuje_RespetaLaFilaSinAnotarse @T-1044', (t) => {
+  const m = toy();
+  addSession(m, 's-ana', 'Ana');
+  addSession(m, 's-bea', 'Bea');
+  const other = otherProcess(t);
+  assert.strictEqual(HT.take({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-uma' }, pid: other, what: 'portables' }).taken, true);
+  assert.strictEqual(asSid(m, 's-bea', { enqueue: false }).ok, false);
+  assert.ok(!fs.existsSync(waitFile(m, 's-bea')), 'el 77 del empuje no la anota');
+  HT.release({ home: m.home, pid: other });
+  // Ana ya esperaba: con el turno libre y sin «arrancá», el empuje tampoco lo toma
+  fs.mkdirSync(path.dirname(waitFile(m, 's-ana')), { recursive: true });
+  fs.writeFileSync(waitFile(m, 's-ana'), JSON.stringify({ sid: 's-ana', what: 'x', at: Date.now() - 60000 }));
+  const ana = asSid(m, 's-ana', { enqueue: false });
+  assert.deepStrictEqual([ana.ok, ana.taken], [false, false]);
+  assert.match(ana.message, /esperá el «arrancá»/i);
+  // Bea, que no esperaba, lo toma libre como siempre
+  assert.strictEqual(asSid(m, 's-bea', { enqueue: false }).taken, true);
+  HT.release({ home: m.home, pid: process.pid });
+});
+
 // 🔴 mutación: tomar el turno libre en el próximo intento (como hoy) se superpone con lo que la coordinadora ya lanzó.
 test('Turno_ConCoordinadora_EsperaElArranca (T10) @story-8.274 @ac-12 @ac-14', (t) => {
   const m = toy();

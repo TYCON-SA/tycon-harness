@@ -27,7 +27,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *      sólo su caso (`ONLY_CASE`). Con `--pre-push`, no: ya las corrió él.
  *   7. Con coordinadora: menos de 100 suites no piden turno y se anotan como portón mientras corren; al lado de un pase
  *      corren sólo si `besidePass` lo deja. Con 100 o más, piden el turno. Si no se puede, «no medido»; desde el empuje,
- *      sin anotarse en la fila del turno: el empuje sale igual y esperar la CI no es pedir el turno.
+ *      respetan la fila pero sin anotarse en ella: el empuje sale igual y esperar la CI no es pedir el turno.
  *   8. Una línea al registro de portones con el resultado (sin nombres de archivos), y la salida real.
  *
  * Lo que NO hace: no elige las suites con un criterio propio, no toca el corredor ni la CI, no frena nada.
@@ -338,8 +338,8 @@ function runAll(opts, d) {
   let suelta = null;
   if (d.turn && n > 0) {
     if (n >= TURN_FROM_SUITES) {
-      // desde el empuje no se anota en la fila: con 77 el empuje sale igual y nadie espera el «arrancá» (T-1044)
-      const t = d.turn.take({ what, queue: !opts.prePush });
+      // desde el empuje respeta la fila sin anotarse: con 77 el empuje sale igual y nadie espera el «arrancá» (T-1044)
+      const t = d.turn.take({ what, enqueue: !opts.prePush });
       if (!t || !t.ok) return noMedido((t && t.message) || 'no hubo turno');
       if (t.taken) suelta = () => d.turn.release({});
     } else {

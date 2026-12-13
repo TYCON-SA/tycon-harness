@@ -509,9 +509,10 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   sesión no lo toma, o al cerrarse esa sesión, y la fila pasa a la siguiente. La sesión que lo dejó vencer sale de la
   fila: no lo vuelve a recibir hasta que se anote de nuevo (otro «esperá»). Por qué: el 13/12 Armani-6 quedó sola en la
   fila y el turno se le dio otra vez en cada vuelta durante 25 minutos sin que corriera nada. Una sesión que nunca recibió un «esperá»
-  toma el turno libre como siempre. La espera anotada vale tres horas; una sesión que ya no va a correr sale de la fila con `heavy-turn.js drop-wait` (o al soltar con `release --process`), y a otra la saca sólo la coordinadora, con `drop-wait --session <sesión>`. La suite rápida del arranque y las pruebas de lo tocado
-  que corre el empuje no son un portón: no se anotan ni gastan el «arrancá» de su sesión. Esperar la CI no es pedir el
-  turno: con el turno ocupado, el empuje sale sin medirlas y la sesión no queda en la fila. Si la coordinadora se cierra o deja de estar designada, todo vuelve a lo
+  toma el turno libre como siempre. La espera anotada vale tres horas; una sesión que ya no va a correr sale de la fila con `heavy-turn.js drop-wait` (o al soltar con `release --process`), y a otra la saca sólo la coordinadora, con `drop-wait --session <sesión>`. La suite rápida del arranque no es un portón: no se
+  anota ni gasta el «arrancá» de su sesión. Las pruebas de lo tocado que corre el empuje respetan la fila y el
+  «arrancá», pero su «esperá» no anota a la sesión: esperar la CI no es pedir el turno, y con el turno ocupado el
+  empuje sale sin medirlas. Si la coordinadora se cierra o deja de estar designada, todo vuelve a lo
   de siempre: el portón en espera toma el turno libre.
 - **La reserva, para lo que no pide turno.** Llevan turno las cosas que cargan la máquina: la tanda de revisores del
   pipeline, el pase adversarial, el banco y las suites. Una revisión suelta de Fable no lo lleva: es un solo agente con

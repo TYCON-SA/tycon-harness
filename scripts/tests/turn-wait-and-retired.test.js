@@ -385,6 +385,16 @@ test('T-1044a OwnerWait_ArrancaVencido_NoSeRepite_YVuelveAlAnotarse @T-1044', ()
   espera(t, 'ses-bea', '120 suites de repo', mins(2));
   const otra = C.ownerWaitOnce(turnOpts(t));
   assert.ok(otra.lines.some((l) => /quedó libre y le di el «arrancá» a Bea/.test(l)), otra.lines.join('\n'));
+  // con la nota de turno (`--kind turno`), que repetida no renueva su hora: la espera que `take` volvió a anotar la trae
+  viva(t, 'ses-cami', 'Cami');
+  fs.rmSync(grantFile(t));
+  fs.rmSync(path.join(coordDir(t), 'suite-waits', 'ses-bea.json'));
+  note(t, 'ses-cami', { text: 'espero', at: iso(mins(30)), waitingFor: 'turno del portón', waitingSince: iso(mins(30)), waitingKind: 'turno' });
+  fs.writeFileSync(grantFile(t), JSON.stringify({ to: 'ses-cami', by: COORD, at: mins(11) }));
+  assert.ok(!C.ownerWaitOnce(turnOpts(t)).lines.some((l) => /quedó libre/.test(l)), 'vencido, con la nota sola no vuelve');
+  espera(t, 'ses-cami', '120 suites de repo', mins(1));
+  const cami = C.ownerWaitOnce(turnOpts(t));
+  assert.ok(cami.lines.some((l) => /quedó libre y le di el «arrancá» a Cami/.test(l)), cami.lines.join('\n'));
 });
 
 // 🔴 mutación: el aviso de la fila que, con la reserva de otra sesión escrita, sugiere un «arrancá» o un `reserve --to`
