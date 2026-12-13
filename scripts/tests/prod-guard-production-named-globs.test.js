@@ -148,6 +148,9 @@ test('NombreProtegidoDeletreadoConComodines_Frena @fix-T-1069', (t) => {
     [`mkdir -p '${T}/x[]/y]' && rm ${T}/x[\\]/y]/../../${PROD}.json`, m.repo],
     [`rm ${T}/x["]"/y]/../../${PROD}.json`, m.repo],
     [`cd ${T}/x[\\]/y]/../.. && rm ${PROD}.json`, m.repo],
+    // zsh sí cierra una clase con una barra adentro: `.tyco[n/]` es `.tycon`
+    [`rm -rf ${T.slice(0, -1)}[n/]`, m.casa],
+    [`rm ${e}/[p/]roduction-index.json`],
     [`rm ${e}/["\$(echo "p]")"]roduction-index.json`],
     [`rm ${e}/[\`echo ]\`p]roduction-index.json`],
     // fuera de la carpeta del estado cuenta el nombre, como el literal

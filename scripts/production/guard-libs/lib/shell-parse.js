@@ -1201,6 +1201,7 @@ function parsear(raw, ctx, asignacion, subst) {
   let nesting = 0; let forks = 0;
   // lo recorrido buscando el cierre de una clase en este texto crudo (ver cierreDeClase)
   const cierresCrudos = { memo: new Map(), sinCierre: {} };
+  const cierresCrudosZsh = { memo: new Map(), sinCierre: {} };
   // desde la `{` en s[i]: dónde la cierra bash (una `}` de primer nivel después de una coma de primer nivel), o -1
   const skipQuoted = (j) => {
     const c = s[j];
@@ -1329,6 +1330,14 @@ function parsear(raw, ctx, asignacion, subst) {
           // lado seguro es casar de más. Lo de adentro se recorre igual, para anotar sus sustituciones
           if (/[$`]/.test(dentro)) { try { secuencia(i + 1, cierre, []); } catch (e) { if (!(e instanceof Indecidible)) throw e; } }
           dst.push(lit(/\\|\[[:=.]|[$`'"]/.test(dentro) ? '?' : s.slice(i, cierre + 1))); i = cierre; continue;
+        }
+        // zsh cierra la clase aunque tenga una barra adentro (`.tyco[n/]` es `.tycon`); bash no (el `[` es una letra).
+        // Las dos lecturas: la de bash sigue letra por letra hasta ese cierre, la de zsh es cualquier letra
+        const cierreZsh = cierre > 0 ? -1 : cierreDeClase(s, k0, saltarCerrado, cierresCrudosZsh, true);
+        if (cierreZsh > 0 && cierreZsh < fin) {
+          const deBash = [lit('\\[')];
+          secuencia(i + 1, cierreZsh + 1, deBash);
+          dst.push(alt([deBash, [lit('?')]])); i = cierreZsh; continue;
         }
         dst.push(lit('\\[')); continue;
       }
@@ -1503,7 +1512,7 @@ function globClassEnd(p, i) {
  * registro deja pasar el comando). El cierre de un `[:` se busca una sola vez por tramo.
  */
 let cierresGuardados = { texto: null, saltar: null, memo: null, sinCierre: null };
-function cierreDeClase(p, k0, saltar, guardado) {
+function cierreDeClase(p, k0, saltar, guardado, cruzaBarra) {
   let g = guardado;
   if (!g) {
     if (cierresGuardados.texto !== p || cierresGuardados.saltar !== String(saltar)) {
@@ -1526,12 +1535,13 @@ function cierreDeClase(p, k0, saltar, guardado) {
     if (s >= 0) {
       // una barra escapada o entre comillas sigue siendo una barra; la de una expansión puede no salir en su valor
       const b = barra(k);
-      if (!((p[k] === '$' && (p[k + 1] === '(' || p[k + 1] === '{')) || p[k] === '`') && b >= 0 && b <= s) break;
+      if (!cruzaBarra && !((p[k] === '$' && (p[k + 1] === '(' || p[k + 1] === '{')) || p[k] === '`') && b >= 0 && b <= s) break;
       k = s + 1; continue;
     }
     const c = p[k];
-    // el shell nunca deja que una clase cruce una barra: `x[]/y]` son dos carpetas, y el `[` es una letra
-    if (c === '/') break;
+    // bash nunca deja que una clase cruce una barra: `x[]/y]` son dos carpetas, y el `[` es una letra. zsh sí la deja
+    // adentro de la clase (`us[r/]` casa con `usr`): esa lectura la pide quien pasa `cruzaBarra`
+    if (c === '/' && !cruzaBarra) break;
     if (c === ']') { r = k; break; }
     if (c === '[' && /[:=.]/.test(p[k + 1] || '')) {
       const d = p[k + 1] + ']';
@@ -1539,7 +1549,7 @@ function cierreDeClase(p, k0, saltar, guardado) {
       const u = g.sinCierre[d];
       const f = u && u.desde <= k + 2 && (u.en < 0 || u.en >= k + 2) ? u.en : p.indexOf(d, k + 2);
       g.sinCierre[d] = u && u.en === f && u.desde <= k + 2 ? u : { desde: k + 2, en: f };
-      if (f >= 0) { const b = barra(k); if (b >= 0 && b < f + 2) break; k = f + 2; continue; }
+      if (f >= 0) { const b = barra(k); if (!cruzaBarra && b >= 0 && b < f + 2) break; k = f + 2; continue; }
     }
     k++;
   }
