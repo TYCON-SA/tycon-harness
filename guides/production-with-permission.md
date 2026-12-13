@@ -40,7 +40,12 @@ Dos causas, y las dos se arreglan con lo mismo:
   `| python3`, `| awk`). Para leerla, `cat`, `head`, `grep` o `git show`; `sed` y `awk` no.
 - **Un catálogo por proyecto** (`<repo>/.tycon/production.json`) dice qué servidores son de
   producción. **Lo que nadie declaró se trata como producción**, así que un servidor nuevo se frena
-  hasta que alguien lo declare.
+  hasta que alguien lo declare. La excepción son los nombres inventados de las pruebas y los ejemplos, que no
+  pueden llegar a un servidor real: los que terminan en `.invalid`, `.example` o `.test`, y `example.com`,
+  `example.net` y `example.org` con sus subdominios. Sin declarar, no cuentan como servidor, si el comando
+  los escribe enteros (sin una barra ni otro servidor detrás de una coma) y todos los catálogos se pudieron leer. Si
+  un catálogo los declara, vale lo declarado. La puerta no usa la excepción. La lista vive sólo en
+  `scripts/production/production-index.js`.
 - **El freno vive en la configuración administrada de root**, que es lo único que resiste a
   `disableAllHooks`, a otra sesión y a la herramienta Monitor. No tiene variable que lo apague.
 

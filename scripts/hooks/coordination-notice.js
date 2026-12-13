@@ -15,7 +15,8 @@
  * tipea en otra sesión se anota para ella (sólo el mensaje de la persona, nunca uno envuelto ni el encargo de una sesión de
  * fondo), y en su turno le llega, con las sesiones que le preguntaron algo a la persona en su pestaña. Cualquier otra
  * sesión no ve nada. A la coordinadora viva también le avisa si en su turno anterior le pasó al dueño un comando de firma
- * por terminal, o si una sesión le mandó uno (lib/terminal-offer.js). Sin coordinadora
+ * por terminal, o si una sesión le mandó uno (lib/terminal-offer.js). Cada renglón del turno sale una vez por hecho y
+ * vuelve sólo si cambia; después de compactar o limpiar, otra vez (T-1028). Sin coordinadora
  * designada, o en otra sesión, el hook calla. El
  * tope no abre conversaciones; la lista mira la de esta sesión, sólo en una de fondo, para no contar su encargo como la persona.
  * Un error propio nunca frena el turno. Opt-out: TYCON_COORDINATION_NOTICE=0
@@ -73,9 +74,11 @@ function main() {
   if (!leido) return;
   const sessionId = event.session_id || event.sessionId || null;
   if (!sessionId) return;
-  const { capNotice, guideNotice, listNotice, recordOwnerReply } = require(path.join(__dirname, '..', 'tools', 'coordination.js'));
+  const { capNotice, guideNotice, listNotice, recordOwnerReply, forgetSaidLines } = require(path.join(__dirname, '..', 'tools', 'coordination.js'));
   const notices = [];
   if (event.hook_event_name === 'SessionStart') {
+    // lo dicho antes de compactar o limpiar ya no está en la conversación: el próximo turno lo dice otra vez (T-1028)
+    if ((event.source === 'compact' || event.source === 'clear') && typeof forgetSaidLines === 'function') forgetSaidLines({ sessionId, env: process.env });
     notices.push(guideNotice({ sessionId, env: process.env, source: event.source, title: event.session_title, transcript: event.transcript_path }));
   } else {
     // lo que la persona le escribe a esta sesión le llega a la coordinadora en su turno; esta sesión no ve nada. Codex no:
