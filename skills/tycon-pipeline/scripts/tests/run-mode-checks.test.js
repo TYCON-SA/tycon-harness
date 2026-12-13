@@ -270,6 +270,9 @@ test('T5 PruebasPrimero_Prendida_TresCapas @story-9.8 @ac-5', () => {
   assert.notEqual(cierre.status, 0, `el cierre de «Programar» frena: ${cierre.stderr}`);
   assert.ok(renglon && renglon.action === 'block' && renglon.mode === 'block', JSON.stringify(renglon));
   assert.match(commit.stderr, /tycon-atdd-commit BLOQUEADO/, commit.stderr);
+  // T-1024: el cartel no le enseña al agente cómo apagarlo; saltearlo lo decide la persona
+  assert.doesNotMatch(commit.stderr, /TYCON_ATDD_COMMIT_GATE/, commit.stderr);
+  assert.match(commit.stderr, /lo decide la persona, no el agente/, commit.stderr);
   // con la casilla prendida, `.tycon/atdd-gate: off` del repo no apaga la capa del commit: queda en el modo de hoy sin
   // archivo (D15); la variable de máquina sigue mandando (9.19)
   llaveDelRepo(E.dir, 'off');

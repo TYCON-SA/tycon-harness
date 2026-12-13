@@ -147,8 +147,8 @@ function mensaje(files, storyId, opts = {}) {
     `   registrada pasa por los mismos frenos y el mismo registro que ${codex ? 'un parche' : 'un Edit'}:`,
     `     ${replaceSection} --file <ruta> --from <n> --to <m> --with <archivo>`,
     '',
-    '   Escape del dev (no del agente): TYCON_LEDGER_VISIBLE=off en el ambiente de la sesión. Ponerlo',
-    '   adelante del comando no sirve — el freno corre en otro proceso. Cada paso queda en gates.log.',
+    // el cartel no nombra el apagado: lo decide la persona, y con la receta a la vista el agente se la pediría o la buscaría
+    '   Apagar este freno lo decide la persona, no el agente: no le dictes cómo. Cada paso queda en gates.log.',
   ].join('\n');
 }
 
