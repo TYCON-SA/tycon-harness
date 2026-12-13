@@ -1,0 +1,65 @@
+{
+  "__doc": "El aviso temprano de los frenos de nombres (on-publish-write.js, en el despachador de después de editar): al escribir un archivo del arnés corre los controles de nombres en castellano, de nombres reales nuevos y de historia interna del propio árbol sobre ese archivo solo, y avisa lo que después frenaría el commit. Nunca frena. El laboratorio trae un control de mentira en scripts/publishing/ (el que ese árbol correría al commitear): con un hallazgo (código 1) avisa; limpio, o en un repo que no es el arnés, calla.",
+  "hooks": [
+    {
+      "hook": "hook-post-edit.js → on-publish-write",
+      "script": "${SKILLS}/skills/tycon-pipeline/scripts/hook-post-edit.js",
+      "event": "PostToolUse",
+      "matcher": "Edit|Write",
+      "cases": [
+        {
+          "id": "avisa-lo-que-frenaria-el-commit",
+          "type": "must-emit",
+          "setup": [
+            "git init -q -b main . && mkdir -p scripts/publishing && printf '#!/bin/sh\\n' > scripts/install-tycon-hooks.sh && printf 'README\\n' > README.md && git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "printf \"process.stdout.write('hallazgo-de-prueba en tool.js:1\\\\n'); process.exitCode = 1;\\n\" > scripts/publishing/spanish-names.js && printf 'console.log(1);\\n' > tool.js"
+          ],
+          "stdin": {
+            "session_id": "bench-pw1",
+            "tool_name": "Write",
+            "tool_input": { "file_path": "${FIXTURE}/tool.js" }
+          },
+          "expect": {
+            "exit": 0,
+            "stdout_re": ["aviso temprano", "hallazgo-de-prueba en tool\\.js:1", "sólo avisa"]
+          }
+        },
+        {
+          "id": "calla-sin-hallazgos",
+          "type": "must-stay-quiet",
+          "setup": [
+            "git init -q -b main . && mkdir -p scripts/publishing && printf '#!/bin/sh\\n' > scripts/install-tycon-hooks.sh && printf 'README\\n' > README.md && git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "printf 'process.exitCode = 0;\\n' > scripts/publishing/spanish-names.js && printf 'console.log(1);\\n' > tool.js"
+          ],
+          "stdin": {
+            "session_id": "bench-pw2",
+            "tool_name": "Write",
+            "tool_input": { "file_path": "${FIXTURE}/tool.js" }
+          },
+          "expect": {
+            "exit": 0,
+            "stdout_not_re": ["aviso temprano"]
+          }
+        },
+        {
+          "id": "calla-fuera-del-arnes",
+          "type": "must-stay-quiet",
+          "__doc": "Un repo sin la marca del arnés no es asunto del aviso, aunque su control dijera que hay algo.",
+          "setup": [
+            "git init -q -b main . && mkdir -p scripts/publishing && printf 'README\\n' > README.md && git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "printf \"process.stdout.write('hallazgo-de-prueba\\\\n'); process.exitCode = 1;\\n\" > scripts/publishing/spanish-names.js && printf 'console.log(1);\\n' > tool.js"
+          ],
+          "stdin": {
+            "session_id": "bench-pw3",
+            "tool_name": "Write",
+            "tool_input": { "file_path": "${FIXTURE}/tool.js" }
+          },
+          "expect": {
+            "exit": 0,
+            "stdout_not_re": ["aviso temprano"]
+          }
+        }
+      ]
+    }
+  ]
+}

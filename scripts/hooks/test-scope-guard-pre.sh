@@ -14,9 +14,6 @@
 #   - un archivo o un filtro que es sólo una variable (`node --test $c`, `dotnet test --filter "$F"`): no se sabe qué
 #     llega (en zsh una variable con espacios llega como UN argumento)
 #
-#   - Regla `salida-cortada` (scripts/lib/test-output-cut.js): una corrida de pruebas con la salida por `| tail`/`| head`,
-#     salvo que el perfil del equipo la ponga en sombra (anota y deja pasar). Apagado: TYCON_TEST_OUTPUT_CUT=0.
-#
 # Deja pasar:
 #   - `npm test -- ListadoToolbar` (patrón posicional = scoped)
 #   - `vitest run src/foo.test.ts`
@@ -25,6 +22,10 @@
 #   - Cualquier comando prefijado `TYCON_FULL_SUITE=1 ...` (la corrida legítima: el portón de
 #     /tycon-merge-to-main o un pedido del dev; la del pipeline va por test-gate.sh — queda
 #     registrada en bypass.log para audit).
+#
+# Avisa, sin frenar, una vez por sesión:
+#   - Regla `salida-cortada` (scripts/lib/test-output-cut.js): una corrida de pruebas con la salida por `| tail`/`| head`
+#     (el tubo tapa el rojo). Apagado: TYCON_TEST_OUTPUT_CUT=0.
 #
 # Cómo lee el comando: si nombra una herramienta de pruebas, lo corta como el shell con scripts/lib/test-scope.js
 # (prefijos, agrupaciones, envoltorios, otros gestores, las opciones de cada herramienta; lo que vale y lo que no está en
@@ -327,7 +328,8 @@ fi
 
 # Regla «salida-cortada» (scripts/lib/test-output-cut.js): una corrida de pruebas con su salida por `tail`/`head`. Sólo
 # se arranca Node si el texto nombra pruebas (`test`, `jest`, `npm t`) y además pasa algo por un tubo a `tail`, `head` o
-# `Select-Object`, sin mirar mayúsculas; la regla pregunta al modo sombra del perfil antes de frenar.
+# `Select-Object`, sin mirar mayúsculas. Nunca frena: avisa una vez por sesión, con el JSON que escribe la regla, y el
+# gancho sigue con las otras reglas (una suite sin filtro la regla no la avisa: la frena el lector, más abajo).
 _NOMBRA_CORTE='(test|jest|(p?npm|yarn)[[:space:]]+t(st)?([[:space:]]|$))'
 _TUBO_CORTE='\|[^|]*(tail|head|select)'
 shopt -s nocasematch
@@ -337,10 +339,9 @@ shopt -u nocasematch
 if [[ "$_MIRA_CORTE" == "1" ]]; then
   _CORTE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/test-output-cut.js"
   if [[ -f "$_CORTE" ]]; then
-    # con `||`: la trampa de ERR de arriba convertiría la salida 2 en un «deja pasar»
-    _CORTE_RC=0
-    printf '%s' "$INPUT" | "$HNODE" "$_CORTE" || _CORTE_RC=$?
-    if [[ "$_CORTE_RC" == "2" ]]; then exit 2; fi
+    # con `|| true`: la trampa de ERR de arriba no tiene nada que hacer acá; el aviso es lo que la regla escribe
+    _AVISO_CORTE="$(printf '%s' "$INPUT" | "$HNODE" "$_CORTE")" || true
+    if [[ -n "$_AVISO_CORTE" ]]; then printf '%s\n' "$_AVISO_CORTE"; fi
   fi
 fi
 

@@ -951,8 +951,8 @@ function handleCarrilEHistoria(event, opts = {}) {
       }
     }
   }
-  // una cuenta sin `$` (`(( a > b ))`) se lee como cuenta sólo en el comando de la herramienta Bash (`sinCuentasSueltas`)
-  const targets = extractWriteTargets(cmdDestinos, { keep, cuentas: leeCuentas(event) });
+  // una cuenta sin `$` (`(( a > b ))`) es cuenta sólo en un comando de Bash (`sinCuentasSueltas`)
+  const targets = extractWriteTargets(cmdDestinos, { keep, cuentas: leeCuentas(event), vacios: 1 });
   // lo que escriben git apply, am, checkout -- y restore en la copia donde corren: un destino más (bash-gate-git-batch.js)
   const deGit = escriturasDeGitParaElFreno(cmdDestinos, baseCwd, logHookError);
   if (!skillOff) {
@@ -984,8 +984,8 @@ function handleCarrilEHistoria(event, opts = {}) {
   if (!targets.length && !armadosAbs.length && !armadosSinLeer.length && !deGit.destinos.length && !deGit.ilegibles.length) return null;
 
   const sessionId = resolveSessionId(event?.session_id);
-  // Con las variables del comando (y del ambiente) expandidas; lo no resuelto queda anotado para el mensaje
-  const resueltos = destinosResueltos(cmdDestinos, cwd, process.platform, { keep, cuentas: leeCuentas(event) });
+  // Con las variables del comando y del ambiente expandidas; lo no resuelto queda anotado para el mensaje
+  const resueltos = destinosResueltos(cmdDestinos, cwd, process.platform, { keep, cuentas: leeCuentas(event), vacios: 1 });
   const absTargets = [...new Set([...resueltos.map((d) => d.abs), ...armadosAbs, ...deGit.destinos])];
   // un comodín en el destino (`>> /p/est?do/x`, `{a,b}`, `**` y `(a|b)` de zsh): el shell lo expande y puede nombrar un
   // archivo del estado o del árbol instalado. Sin mirar el disco: si el comodín puede llegar adentro de una zona, frena
