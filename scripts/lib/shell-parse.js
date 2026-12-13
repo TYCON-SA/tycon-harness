@@ -2837,11 +2837,23 @@ function finDelCompuesto(texto, j, f, cierre) {
     while (a >= j && /[ \t]/.test(texto[a])) a--;
     if (a < j) return true;
     if (!f(a) || isEscaped(texto, a)) return false;
-    if (texto[a] === ')') return true;
+    // sólo el `)` de una subshell o del patrón de un `case`: el de un `$(…)` no termina un comando
+    if (texto[a] === ')') return cierresDeGrupo.has(a);
     if (/[|&]/.test(texto[a]) && /[<>]/.test(texto[a - 1] || '')) return false;
     if (/[;\n&|]/.test(texto[a])) return true;
     const m = /(?:^|[\s;&|()])(fi|done|esac|\})$/.exec(texto.slice(Math.max(j, a - 5), a + 1));
     return !!m && enComando(a + 1 - m[1].length);
+  };
+  const cierresDeGrupo = new Set();
+  // una apertura cuenta sólo donde empieza un comando: tras un separador, `(`, o una palabra que abre (`then for`, `do
+  // if`, `! while`); en `echo waiting for $a` es una palabra
+  const abreEnComando = (k) => {
+    if (enComando(k)) return true;
+    let a = k - 1;
+    while (a >= j && /[ \t]/.test(texto[a])) a--;
+    if (a >= j && texto[a] === '(' && f(a) && !isEscaped(texto, a)) return true;
+    const m = /(?:^|[\s;&|()])(then|do|else|elif|if|while|until|!|\{|time)$/.exec(texto.slice(Math.max(j, a - 6), a + 1));
+    return !!m && abreEnComando(a + 1 - m[1].length);
   };
   // dentro de un `case`, una palabra seguida de `)` es un patrón (`done) …;;`), no un cierre
   const esPatron = (k, arriba) => arriba === 'case' && /^[ \t]*[)|]/.test(texto.slice(k));
@@ -2853,12 +2865,12 @@ function finDelCompuesto(texto, j, f, cierre) {
     const arriba = pila[pila.length - 1];
     if (c === '(') { pila.push('('); continue; }
     if (c === ')') {
-      if (arriba === 'case') continue;                                // el patrón de un `case`
-      if (arriba === '(') { pila.pop(); if (!pila.length) return i + 1; }
+      if (arriba === 'case') { cierresDeGrupo.add(i); continue; }      // el patrón de un `case`
+      if (arriba === '(') { pila.pop(); cierresDeGrupo.add(i); if (!pila.length) return i + 1; }
       continue;
     }
     if ((c === '{' || c === '}') && borde(i - 1) && (c === '{' ? borde(i + 1) : bordeTras(i + 1) && enComando(i) && !esPatron(i + 1, arriba))) {
-      if (c === '{') pila.push('{');
+      if (c === '{') { if (i === j || abreEnComando(i)) pila.push('{'); }
       else if (arriba === '{') { pila.pop(); if (!pila.length) return i + 1; }
       continue;
     }
@@ -2867,7 +2879,7 @@ function finDelCompuesto(texto, j, f, cierre) {
     const palabra = m[0];
     if (!(/^(?:fi|done|esac)$/.test(palabra) ? bordeTras : borde)(i + palabra.length)
       || (/^(?:fi|done|esac)$/.test(palabra) && (!enComando(i) || (palabra !== 'esac' && esPatron(i + palabra.length, pila[pila.length - 1]))))) { i += palabra.length - 1; continue; }
-    if (ABRE_COMPUESTO[palabra] && palabra !== '{' && palabra !== '(') pila.push(palabra);
+    if (ABRE_COMPUESTO[palabra] && palabra !== '{' && palabra !== '(') { if (i === j || abreEnComando(i)) pila.push(palabra); }
     else if (palabra === 'fi' || palabra === 'done' || palabra === 'esac') {
       const k = pila.map((x) => ABRE_COMPUESTO[x]).lastIndexOf(palabra);
       if (k >= 0) { pila.length = k; if (!pila.length) return i + palabra.length; }

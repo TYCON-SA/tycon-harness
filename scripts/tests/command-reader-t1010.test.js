@@ -281,3 +281,16 @@ test('T1010_Fable4_CierreTrasCierre_YCierresFalsos', () => {
     assert.ok(de(r, 'git').length, `${JSON.stringify(cmd)}: ${ver(r)}`);
   }
 });
+
+// 🔴 Falla con (quinta mirada de Fable): el `)` de una sustitución (`echo $(date) done`) contado como fin de comando
+// cerraba antes de tiempo; y una palabra de apertura que es argumento (`echo waiting for $a`, `echo check if ok`) se
+// apilaba y el compuesto no cerraba.
+test('T1010_Fable5_ParentesisDeSustitucion_YAperturaQueEsArgumento', () => {
+  const pre = "printf 'a\\ngit push\\n' | ";
+  for (const cmd of ['while read a; do echo $(date) done; bash; done', 'while read a; do echo $((1+1)) done; bash; done',
+    'while read a; do echo waiting for $a; bash; done', '{ echo wait for it; bash; }',
+    'if true; then echo check if ok; bash; fi', 'while read a; do if true; then for x in 1; do bash; done; fi; done']) {
+    const r = leer(pre + cmd);
+    assert.ok(de(r, 'git').length, `${JSON.stringify(cmd)}: ${ver(r)}`);
+  }
+});
