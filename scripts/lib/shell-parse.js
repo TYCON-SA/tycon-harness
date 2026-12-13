@@ -414,6 +414,7 @@ function mapaDeCierres(s) {
   // dentro de esos, todo vuelve a contar (comillas incluidas) hasta su cierre
   const pila = [];
   const root = {};                                                   // el contexto de afuera de todo (para sus `case`)
+  const frame0 = () => (pila.length ? pila[pila.length - 1] : root);   // el contexto de ahora (sus heredocs pendientes)
   const cerrar = (tipo, j) => {
     for (let k = pila.length - 1; k >= 0; k--) {
       const e = pila[k];
@@ -440,6 +441,44 @@ function mapaDeCierres(s) {
       && /^(?:[A-Za-z_]\w*|\d+|[@*#?$!-])(?:\[[^\]]*\])?:?[-=+?]/.test(s.slice(arriba.i + 1, j)));
     if (!enParamDeDobles && (c === "'" || (c === '$' && s[j + 1] === "'"))) { j = finDeComillas(s, j) - 1; continue; }
     if (c === '"') { pila.push({ t: '"' }); continue; }
+    // un heredoc (`<<FIN`, `<<'FIN'`, `<<-FIN`): su cuerpo, desde el renglón siguiente hasta el de cierre, es texto. Sin
+    // esto, en `"$(cat <<'EOF'⏎it's⏎EOF⏎)"` la comilla del cuerpo abría una y la sustitución no cerraba. Sólo con un
+    // delimitador que empieza con letra y con su renglón de cierre escrito (`$((1<<2))` y `$((x<<y))` no son heredocs)
+    if (c === '<' && s[j + 1] === '<' && s[j + 2] !== '<' && s[j - 1] !== '<') {
+      const h = /^<<(-?)[ \t]*(?:'([A-Za-z_][\w.-]*)'|"([A-Za-z_][\w.-]*)"|\\?([A-Za-z_][\w.-]*))/.exec(s.slice(j, j + 80));
+      if (h) {
+        const delim = h[2] || h[3] || h[4];
+        const conTabs = h[1] === '-';
+        (frame0().heredocs = frame0().heredocs || []).push({ delim, conTabs });
+        j += h[0].length - 1;
+        continue;
+      }
+    }
+    if (c === '\n' && frame0().heredocs && frame0().heredocs.length) {
+      let k = j + 1;
+      const pendientes = frame0().heredocs;
+      frame0().heredocs = [];
+      let todos = true;
+      for (const { delim, conTabs } of pendientes) {
+        let hallado = false;
+        while (k <= s.length) {
+          const fin = s.indexOf('\n', k);
+          const renglon = s.slice(k, fin < 0 ? s.length : fin);
+          k = fin < 0 ? s.length + 1 : fin + 1;
+          if ((conTabs ? renglon.replace(/^\t+/, '') : renglon) === delim) { hallado = true; break; }
+        }
+        if (!hallado) { todos = false; break; }
+      }
+      if (todos) { j = Math.min(k, s.length) - 1; continue; }
+      continue;
+    }
+    // un comentario (`#` al empezar una palabra) llega al fin del renglón: su `)` no cierra nada. Sin esto, en
+    // `"$(# nota )⏎git push)"` la sustitución cerraba en el `)` del comentario y el empuje quedaba como texto
+    if (c === '#' && tope !== '`' && !(arriba && arriba.param) && (j === 0 || /[\s;&|(]/.test(s[j - 1]))) {
+      const fin = s.indexOf('\n', j);
+      j = (fin < 0 ? s.length : fin) - 1;
+      continue;
+    }
     // 🔴 los patrones de un `case`: su `)` no cierra nada. Sin esto, en `"$(case a in a) echo x;; esac; rm …)"` la
     // sustitución cerraba en el `)` del patrón y el resto quedaba como texto que nadie juzgaba (8.14 #33)
     // cada contexto de comando lleva sus `case` abiertos: 'subject' (antes del `in`), 'pattern' o 'body'
@@ -1999,7 +2038,7 @@ function posicionesFueraDeComillas(texto) {
   const comentario = [];
   let conComentario = false;
   let q = null;
-  let invertida = false;
+  let invertidas = false;                                    // adentro de `…` (comillas invertidas) de este nivel
   // adentro de `${…}` un `#` no es comentario; entre comillas dobles, `$(…)`, `${…}` y las comillas invertidas se
   // saltean enteros (sus comillas abren otro texto, no cierran el de afuera)
   const cierres = /\$[({]/.test(s) ? mapaDeCierres(s) : null;
@@ -2017,14 +2056,15 @@ function posicionesFueraDeComillas(texto) {
       continue;
     }
     if (c === '\\') { adentro[i + 1] = 1; i++; continue; }
-    // un comentario (`#` al empezar una palabra) llega hasta el fin del renglón: una comilla adentro no abre nada
-    // (después de un blanco del shell: espacio, tab o salto, no escapado ni un `\r`; pegado a un paréntesis es parte de
-    // la palabra: `$(date)#b`, `<(echo a)#b`, `@(a)#b`). Adentro de comillas invertidas termina en la que las cierra:
-    // `echo \`true #x\`; cp a b` corre el `cp`
-    if (c === '`') { invertida = !invertida; continue; }
+    if (c === '`') { invertidas = !invertidas; continue; }
     if (c === '$' && s[i + 1] === '{' && cierres && cierres.get(i + 1) > i) { i = cierres.get(i + 1); continue; }
-    if (c === '#' && (i === 0 || (/[ \t\n;&|`]/.test(s[i - 1]) && !isEscaped(s, i - 1)))) {
-      while (i < s.length && s[i] !== '\n' && !(invertida && s[i] === '`')) { adentro[i] = 1; comentario[i] = true; conComentario = true; i++; }
+    // un comentario (`#` al empezar una palabra) llega hasta el fin del renglón: una comilla adentro no abre nada.
+    // Empieza una palabra después de un blanco del shell (espacio, tab o salto, no escapado ni un `\r`), de `;&|(` y de
+    // la comilla invertida que abre. Pegado a un `)` es parte de la palabra (`$(date)#b`, `<(echo a)#b`), y pegado a la
+    // comilla invertida que cierra, también (`echo \`a\`#x; git push`). Adentro de comillas invertidas termina en la que
+    // cierra: `echo \`a # x\`; git commit` corre el commit
+    if (c === '#' && (i === 0 || ((/[ \t\n;&|(]/.test(s[i - 1]) || (s[i - 1] === '`' && invertidas)) && !isEscaped(s, i - 1)))) {
+      while (i < s.length && s[i] !== '\n' && !(invertidas && s[i] === '`')) { adentro[i] = 1; comentario[i] = true; conComentario = true; i++; }
       i--;
       continue;
     }
@@ -2060,7 +2100,11 @@ function posicionesFueraDeComillas(texto) {
 //     no se sabe.
 //     `crudas`: las palabras del comando simple tal como están escritas, sin expandir (con sus comillas, sin las
 //     redirecciones ni las asignaciones de adelante); `asignaciones`: las de adelante (`A=1 B=2 cmd`), `{ nombre, valor }`
-//     con el valor escrito. `porTuberia`: recibe por `|` o `|&` la salida de la etapa anterior. Un comando que sale de
+//     con el valor escrito. `porTuberia`: recibe por `|` o `|&` la salida de la etapa anterior. `heredoc`: el cuerpo del
+//     heredoc que recibe por la entrada, si recibe uno. `crudaDe`: lo escrito de cada palabra, al lado de `palabras`
+//     (una llave que da varias palabras repite su escrita), o null si un envoltorio armó palabras nuevas. `hondo`: cuántos
+//     textos hay entre el comando de arriba y éste (0 arriba; uno más por cada sustitución, `bash -c`, `eval`…). `paso`: su orden entre los comandos, las escrituras y lo
+//     corrido (una redirección del comando va después de él y antes del comando siguiente). Un comando que sale de
 //     otro (`xargs`, `find -exec`, `docker exec`) lleva las tres del que lo lanza.
 //   · `textos`: lo que NO corre aunque parezca un comando: el cuerpo de un heredoc que va a un archivo o a un programa
 //     que no es un shell, lo que imprimen echo y printf, y el código de un intérprete (`python3 -c '…'`).
@@ -2072,6 +2116,7 @@ function posicionesFueraDeComillas(texto) {
 //     `adentro: true`: lo leyó en un texto que corre otro shell (`bash -c`, `eval`, un heredoc o la entrada de un shell,
 //     `ssh`…; todas las vías menos 'directo' y 'sustitucion'), donde la carpeta puede ser otra. También en `corridos`,
 //     `copias` y `comandos`; sin el campo, no.
+//     Una redirección trae además `cruda`: su destino tal como se escribió, con comillas y variables.
 //   · `corridos`: los archivos que corre como programa, `{ ruta, nombre, patron, como, porShell }`.
 //   · `copias`: `cp`, `mv`, `install` y `ln`, `{ desde: [...], hasta, como }`, con sus rutas como en `escrituras`.
 //     `conT: true`: la carpeta de destino vino por `-t` (`--target-directory`).
@@ -2091,6 +2136,9 @@ function posicionesFueraDeComillas(texto) {
 //     una comilla o un heredoc sin cerrar). Un freno trata una duda como «no sé», nunca como «nada». Un texto que corre
 //     un shell y lleva algo que no se sabe (`bash -c "az … $T"`, `echo "… $T" | sh`, `env -S`, `eval`) da la duda y se
 //     lee igual: lo que se sabe, y lo que no como palabra desconocida.
+//     `dudasDeLoEscrito`: las que salen sólo de leer lo escrito y corrido (un freno que no lo lee no las cuenta).
+//     `comandosDeArriba`: cuántos de `comandos` salen del comando mismo; los que siguen salen de leer lo escrito y
+//     corrido (también lo que corren sus sustituciones).
 // No ejecuta nada ni mira el disco.
 
 const LECTURA_MAX_HONDO = 6;
@@ -2371,9 +2419,17 @@ function conValorAlFinal(opcion, conValor) {
   return k === letras.length - 1;
 }
 
-/** Las palabras sin los envoltorios de adelante (`sudo -u x`, `env A=1`, `timeout 5`, `nice -n 5`). null: no corre nada. */
-function sinEnvoltorios(palabras) {
+/**
+ * Las palabras sin los envoltorios de adelante (`sudo -u x`, `env A=1`, `timeout 5`, `nice -n 5`). null: no corre nada.
+ * `crudas` (las de `palabraDelShell`, una por palabra): una asignación con un valor que no se sabe (`env PATH="$PATH" cmd`)
+ * sigue siendo una asignación, no el programa.
+ */
+function sinEnvoltorios(palabras, crudas) {
   let w = palabras;
+  // cuántas palabras de adelante ya se sacaron: la cruda de `w[i]` es `crudas[base + i]` (null si se rearmaron)
+  let base = 0;
+  const asignacion = (i) => (w[i] !== null ? /^[A-Za-z_]\w*=/.test(w[i])
+    : !!(crudas && crudas[base + i] && /^[A-Za-z_]\w*=/.test(crudas[base + i].raw)));
   for (let vueltas = 0; vueltas < 16 && w.length; vueltas++) {
     const prog = nombreDePrograma(w[0]);
     if (!ENVOLTORIOS.has(prog) || w[0] === null) return w;
@@ -2388,6 +2444,19 @@ function sinEnvoltorios(palabras) {
       const raiz = primerArgumento(w, 1, conValor);
       if (raiz && !primerArgumento(w, raiz.n + 1, conValor)) return ['sh'];
     }
+    // `flock -c 'texto' candado` (o `-nc`, `--command=texto`): las opciones van antes o después del candado, y el texto de
+    // `-c` va a un shell igual
+    if (prog === 'flock') {
+      let texto;
+      for (let n = 1; n < w.length && w[n] !== '--' && texto === undefined; n++) {
+        const x = w[n];
+        if (x === null || !/^-/.test(x)) continue;
+        if (/^--command=/.test(x)) texto = x.slice('--command='.length);
+        else if (x === '--command' || /^-[A-Za-z]*c$/.test(x)) texto = n + 1 < w.length ? w[n + 1] : null;
+        else if (conValor.has(x)) n++;
+      }
+      if (texto !== undefined) { w = ['sh', '-c', texto]; crudas = null; continue; }
+    }
     let i = 1;
     while (i < w.length && w[i] !== null && /^-/.test(w[i]) && w[i] !== '--') {
       if (prog === 'command' && /^-[a-zA-Z]*[vV]/.test(w[i])) return null;      // `command -v x` sólo dice dónde está
@@ -2401,6 +2470,7 @@ function sinEnvoltorios(palabras) {
         const siguen = pegado !== undefined && pegado !== '' ? w.slice(i + 1) : w.slice(i + 2);
         if (texto === null || texto === undefined) return [null, ...siguen];
         w = [...tokens(texto), ...siguen];
+        crudas = null;
         i = -1;
         break;
       }
@@ -2409,13 +2479,14 @@ function sinEnvoltorios(palabras) {
     if (i < 0) continue;
     if (w[i] === '--') i++;
     // `env A=1 cmd` y `sudo A=1 cmd`: las asignaciones van antes del programa
-    if (prog === 'env' || prog === 'sudo' || prog === 'doas') while (i < w.length && w[i] !== null && /^[A-Za-z_]\w*=/.test(w[i])) i++;
+    if (prog === 'env' || prog === 'sudo' || prog === 'doas') while (i < w.length && asignacion(i)) i++;
     if ((prog === 'timeout' || prog === 'gtimeout' || prog === 'chroot') && i < w.length) i++;         // la duración, la carpeta nueva
     if (prog === 'flock' && i < w.length) {                                     // el candado, y `-c texto` va a un shell
       i++;
-      if (w[i] === '-c' || w[i] === '--command') { w = ['sh', '-c', ...w.slice(i + 1)]; continue; }
+      if (w[i] === '-c' || w[i] === '--command') { w = ['sh', '-c', ...w.slice(i + 1)]; crudas = null; continue; }
     }
     w = w.slice(i);
+    base += i;
   }
   return w;
 }
@@ -2453,6 +2524,8 @@ function leerComando(cmd, opciones) {
   };
   leerTexto(String(cmd || ''), 'directo', 0, est);
   const escritoYCorrido = cruzarLoEscrito(est);
+  const dudasDeArriba = new Set(est.dudas);
+  const comandosDeArriba = est.comandos.length;
   // lo escrito que corre un shell se lee también como comandos: es lo que va a correr (salvo `seguirLoEscrito: false`)
   for (const x of opciones.seguirLoEscrito === false ? [] : escritoYCorrido) {
     if (x.corrido.porShell && typeof x.escritura.texto === 'string') leerTexto(x.escritura.texto, 'escrito', 1, est);
@@ -2465,7 +2538,8 @@ function leerComando(cmd, opciones) {
     if (conMarca(x.nombre)) x.nombre = x.nombre.split(DESCONOCIDO).join('<no se sabe>');
   }
   const textos = [...new Set(est.textos)].filter((t) => !est.yaCorrio.has(t) && !conMarca(t));
-  return { comandos, textos, escrituras, corridos, copias, escritoYCorrido, dudas: [...new Set(est.dudas)], etapasPorTuberia: est.etapasPorTuberia };
+  return { comandos, textos, escrituras, corridos, copias, escritoYCorrido, dudas: [...new Set(est.dudas)], etapasPorTuberia: est.etapasPorTuberia,
+    dudasDeLoEscrito: [...new Set(est.dudas)].filter((d) => !dudasDeArriba.has(d)), comandosDeArriba };
 }
 
 /**
@@ -2834,7 +2908,7 @@ function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo
       escritas.push(it.raw);
     }
   }
-  const escrito = { crudas: escritas, asignaciones: parsed.assignments.filter((a) => !a.builtin).map((a) => ({ nombre: a.name, valor: a.raw })) };
+  const escrito = { crudas: escritas, asignaciones: parsed.assignments.filter((a) => !a.builtin).map((a) => ({ nombre: a.name, valor: a.raw })), heredoc: heredoc ? heredoc.cuerpo : null };
   const r = clasificar(palabras, crudasDe, { via, hondo, est, alEntrar, hayGrupo, sep: seg.sep, previo, cuerpos, escrito, porTuberia: !!porTuberia }) || {};
   const imprime = r.imprime || null;
   // un comando sin programa detrás del `)` es la redirección de un grupo: escribe lo que imprimieron los de adentro
@@ -2892,7 +2966,9 @@ const NO_SON_ARCHIVOS = /^\/dev\/(?:null|stdout|stderr|tty|fd\/\d+)$/;
 function escribir(nombreCrudo, como, texto, est, yaLeido, aprox) {
   const lugar = yaLeido || anotarRuta(nombreCrudo, est);
   if (lugar.nombre && NO_SON_ARCHIVOS.test(lugar.nombre)) return;
-  est.escrituras.push({ ...lugar, como, texto, ...(texto === null && typeof aprox === 'string' ? { aprox } : {}), paso: est.paso++, ...adentroDe(est) });
+  // `cruda`: el destino de una redirección como se escribió (con sus comillas y sus variables), para quien lo lee así
+  est.escrituras.push({ ...lugar, como, texto, ...(texto === null && typeof aprox === 'string' ? { aprox } : {}), paso: est.paso++,
+    ...(nombreCrudo !== null && nombreCrudo !== undefined ? { cruda: String(nombreCrudo) } : {}), ...adentroDe(est) });
 }
 
 function correr(nombreCrudo, como, porShell, est, yaLeido) {
@@ -2919,7 +2995,8 @@ function crudaDe(crudas, n, largo = 0) {
 /** Las palabras como están escritas y las asignaciones de adelante del comando simple (copias: nadie las toca). */
 function escritoDe(ctx) {
   const e = ctx.escrito || { crudas: [], asignaciones: [] };
-  return { crudas: [...e.crudas], asignaciones: e.asignaciones.map((a) => ({ ...a })), porTuberia: !!ctx.porTuberia };
+  return { crudas: [...e.crudas], asignaciones: e.asignaciones.map((a) => ({ ...a })), porTuberia: !!ctx.porTuberia,
+    ...(typeof e.heredoc === 'string' ? { heredoc: e.heredoc } : {}) };
 }
 
 /**
@@ -2932,15 +3009,21 @@ function clasificar(palabras00, crudas0, ctx) {
   // `runuser -c 'texto'` (y `--session-command`) es como `su -c`; sin `-c`, runuser es un envoltorio
   if (palabras0.length && palabras0[0] !== null && programaComun(palabras0[0]) === 'runuser'
     && palabras0.some((x) => x === '-c' || x === '--command' || x === '--session-command')) palabras0 = ['su', ...palabras0.slice(1)];
-  const w0 = sinEnvoltorios(palabras0);
+  const w0 = sinEnvoltorios(palabras0, crudas0);
   const w = w0 && w0.length ? conProgramaSinDisfraz(w0, crudas0, palabras0.length - w0.length) : w0;
   if (w === null || !w.length) return null;
   const crudas = crudas0.slice(palabras0.length - w.length);
+  // lo escrito de cada palabra, si las palabras son las del final de lo escrito (un envoltorio que parte un texto,
+  // `env -S '…'`, arma palabras nuevas: no tienen una escrita cada una)
+  const deLoEscrito = w.every((x, n) => x === palabras0[palabras0.length - w.length + n]);
+  // (con otro nombre que la función crudaDe, que se usa más abajo en este mismo alcance)
+  const crudasDeCadaUna = deLoEscrito ? w.map((_, n) => (crudas[n] ? crudas[n].raw : null)) : null;
   // las asignaciones que un envoltorio pasa al programa (`sudo -E A=b az`, `env A=1 cmd`) también son de adelante
   const delEnvoltorio = palabras0.slice(0, palabras0.length - w.length)
     .map((x, k) => ({ x, raw: crudas0[k] ? crudas0[k].raw : x }))
-    .filter(({ x }) => x !== null && /^[A-Za-z_]\w*=/.test(x))
-    .map(({ x, raw }) => ({ nombre: x.slice(0, x.indexOf('=')), valor: String(raw).slice(String(raw).indexOf('=') + 1) }));
+    .filter(({ x, raw }) => /^[A-Za-z_]\w*=/.test(x !== null ? x : raw))
+    // el nombre, de la palabra ya leída (sin sus comillas: `env 'CI=true'`); de la escrita sólo si el valor no se sabe
+    .map(({ x, raw }) => { const n = x !== null ? x : String(raw); return { nombre: n.slice(0, n.indexOf('=')), valor: String(raw).slice(String(raw).indexOf('=') + 1) }; });
   if (delEnvoltorio.length) {
     const e = ctx.escrito || { crudas: [], asignaciones: [] };
     ctx = { ...ctx, escrito: { ...e, asignaciones: [...e.asignaciones, ...delEnvoltorio] } };
@@ -2960,17 +3043,19 @@ function clasificar(palabras00, crudas0, ctx) {
       const partes = [...tokens(texto).map((x) => (x.includes(DESCONOCIDO) ? null : x)), ...w.slice(1)];
       const suyas = [...tokens(texto).map((x) => ({ raw: x, patron: x.includes(DESCONOCIDO) ? '*' : x, parcial: x })), ...crudas.slice(1)];
       if (partes.length && partes[0] !== null) return clasificar(partes, suyas, ctx);
-      est.comandos.push({ programa: null, palabras: partes, via, carpeta: est.carpeta, carpetaSiSale: est.carpetaSiSale, patrones: suyas.map((x) => (x ? x.patron : '*')), ...escritoDe(ctx), ...adentroDe(est) });
+      est.comandos.push({ programa: null, palabras: partes, via, carpeta: est.carpeta, carpetaSiSale: est.carpetaSiSale, patrones: suyas.map((x) => (x ? x.patron : '*')), paso: est.paso++, crudaDe: crudasDeCadaUna, hondo, ...escritoDe(ctx), ...adentroDe(est) });
       return null;
     }
     // `"$D/x.sh"`: la carpeta no se sabe, el programa sí (`x.sh`), y corre ese archivo
     prog = c0 && !c0.varios ? nombreVisible(c0.raw, c0.patron) : null;
     if (prog === null) {
       est.dudas.push(`un programa que no se sabe (${c0 ? String(c0.raw).split(DESCONOCIDO).join('<no se sabe>') : '?'})`);
-      // puede ser un archivo escrito antes (`F=$(mktemp); echo … > "$F"; "$F"`): se anota como corrido, con su patrón
+      // puede ser un archivo escrito antes (`F=$(mktemp); echo … > "$F"; "$F"`): se anota como corrido, con su patrón; el
+      // corrido y el comando van en el mismo paso
+      const pasoDelPrograma = est.paso++;
       { const pat = c0 && c0.patron && c0.patron !== '*' && /[^*]/.test(c0.patron) ? c0.patron : null;
-        est.corridos.push({ ruta: null, nombre: c0 ? c0.raw : null, patron: pat, como: 'programa', porShell: true, paso: est.paso++, ...adentroDe(est) }); }
-      est.comandos.push({ programa: null, palabras: w, via, carpeta: est.carpeta, carpetaSiSale: est.carpetaSiSale, patrones: patrones(), ...escritoDe(ctx), ...adentroDe(est) });
+        est.corridos.push({ ruta: null, nombre: c0 ? c0.raw : null, patron: pat, como: 'programa', porShell: true, paso: pasoDelPrograma, ...adentroDe(est) }); }
+      est.comandos.push({ programa: null, palabras: w, via, carpeta: est.carpeta, carpetaSiSale: est.carpetaSiSale, patrones: patrones(), paso: pasoDelPrograma, crudaDe: crudasDeCadaUna, hondo, ...escritoDe(ctx), ...adentroDe(est) });
       return null;
     }
     if (ENVOLTORIOS.has(prog)) {
@@ -2978,13 +3063,13 @@ function clasificar(palabras00, crudas0, ctx) {
       correr(null, 'ruta', true, est, { ruta: null, nombre: c0.raw, patron: c0.patron });
       return clasificar([prog, ...w.slice(1)], [{ raw: prog, patron: prog }, ...crudas.slice(1)], ctx);
     }
-    est.comandos.push({ programa: prog, palabras: w, via, carpeta: est.carpeta, carpetaSiSale: est.carpetaSiSale, patrones: patrones(), ...escritoDe(ctx), ...adentroDe(est) });
+    est.comandos.push({ programa: prog, palabras: w, via, carpeta: est.carpeta, carpetaSiSale: est.carpetaSiSale, patrones: patrones(), paso: est.paso++, crudaDe: crudasDeCadaUna, hondo, ...escritoDe(ctx), ...adentroDe(est) });
     correr(null, 'ruta', true, est, { ruta: null, nombre: c0.raw, patron: c0.patron });
   } else {
     prog = programaComun(w[0]);
     // `for x in a b`, `case $x in`, `done`, `fi`: no son programas, y sus palabras no corren
     if (NO_SON_PROGRAMAS.has(prog)) return null;
-    est.comandos.push({ programa: prog, palabras: w, via, carpeta: est.carpeta, carpetaSiSale: est.carpetaSiSale, ...escritoDe(ctx), ...adentroDe(est) });
+    est.comandos.push({ programa: prog, palabras: w, via, carpeta: est.carpeta, carpetaSiSale: est.carpetaSiSale, paso: est.paso++, crudaDe: crudasDeCadaUna, hondo, ...escritoDe(ctx), ...adentroDe(est) });
   }
   // dónde queda el archivo de la palabra `n` (una que no se sabe, por su patrón)
   const lugarN = (n) => (w[n] !== null && w[n] !== undefined

@@ -573,8 +573,9 @@ function reclamarPermiso(dir, sid, pedido, ahora = Date.now()) {
   let p;
   try { p = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return false; }
   if (!p || p.huella !== pedido.huella || p.comando !== pedido.comando || p.cwd !== pedido.cwd || p.repo !== pedido.repo) return false;
-  // sólo lo que anota el click o la terminal de una persona, y nunca con una hora que todavía no llegó
-  if (!['click', 'terminal'].includes(p.via)) return false;
+  // sólo lo que anota `allow-foreign-save`: el click o la terminal de una persona, o la coordinadora cuando el perfil le
+  // delega la firma (approvals.delegated_signing); nunca con una hora que todavía no llegó
+  if (!['click', 'terminal', 'delegacion'].includes(p.via)) return false;
   const edad = ahora - Date.parse(p.at);
   if (!(edad >= -60 * 1000 && edad <= VIGENCIA_MS)) return false;
   const usado = `${f}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.usado`;
@@ -615,7 +616,7 @@ function textoDelPedido({ harness, motivoDelCarril, archivo, regla, pedido, mark
     `🔒 GUARDAR: esto no es del camino corto ${carril}, pero ese carril espera sus revisores y el pase por una ruta de riesgo alto (${archivo}, regla: ${regla}), y mientras tanto no guarda nada.`,
     `  Lo que guarda: ${pedido.comando} en ${pedido.repo} (rama ${pedido.rama}).`,
     '  Si es ajeno al carril, lo deja pasar una vez el click de una persona, con lo que guarda a la vista, en esta pestaña o en la',
-    '  de la coordinadora (o su terminal). No vale por delegación ni por un «aprobado» escrito. Pedilo con:',
+    '  de la coordinadora (o su terminal), o la coordinadora por delegación si el perfil se la da. No vale un «aprobado» escrito. Pedilo con:',
     `    node ${marker} adhoc allow-foreign-save`,
     '  Después repetí el mismo comando, sin cambiar nada. Si no, corré los revisores y el pase del carril, con sus dos constancias.',
   ] : [
