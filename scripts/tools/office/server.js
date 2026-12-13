@@ -41,6 +41,7 @@
  * Hay uno por máquina. Al arrancar, si el candado es de otro proceso que contesta, éste se va sin escuchar ni tocarlo. Y un
  * proceso que ve otro candado encima del suyo (quedó congelado más que el plazo del que arrancaba) se apaga.
  */
+if (require.main === module) try { require('../../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

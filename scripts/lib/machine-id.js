@@ -19,6 +19,7 @@
  * Uso: `node scripts/lib/machine-id.js` → `{"huella":"…","fuente":"…"}`; sale 1 si la fuente no se lee.
  */
 
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const crypto = require('crypto');
 const fs = require('fs');
 const { execFileSync } = require('child_process');

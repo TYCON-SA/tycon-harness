@@ -2783,6 +2783,32 @@ test('Adhoc_DentroDelCupo_SigueDelegando', (t) => {
   assert.deepStrictEqual([r.decision, r.via], ['allow', 'delegacion'], r.texto);
 });
 
+// 🔴 Falla con: la coordinadora nombrándose con otras mayúsculas (`--for-session SES-COORD`) entraba por el camino de
+// «otra sesión», y «_NOSESSION» pasaba como una sesión. En un disco que no distingue mayúsculas son el mismo marcador
+// (T-1006): se niega y se pide el nombre escrito igual.
+test('Destino_LaPropiaSesionConOtrasMayusculas_SeNiega (T-1006)', (t) => {
+  const casa = casaNueva(t);
+  const propia = pedirConDelegacion(casa, `node ${MARKER} adhoc set '{"reason":"arreglo del sp","allowedFiles":["src/sp.js"],"maxFiles":5}' --for-session SES-COORD`);
+  assert.strictEqual(propia.decision, 'deny', propia.texto);
+  assert.match(propia.texto, /es la tuya \(ses-coord\) escrita con otras mayúsculas/);
+  const sinSesion = pedirConDelegacion(casa, `node ${MARKER} adhoc set '{"reason":"arreglo del sp","allowedFiles":["src/sp.js"],"maxFiles":5}' --for-session _NOSESSION`);
+  assert.strictEqual(sinSesion.decision, 'deny', sinSesion.texto);
+  assert.match(sinSesion.texto, /«_nosession» es el nombre de «sin sesión»/);
+  assert.strictEqual(registros(casa).length, 0);
+  // el guion, igual: la propia con otras mayúsculas y «_NOSESSION» no se firman
+  const enElGuion = (pedida) => ow.exigir({ firma: 'adhoc-lane', argv: [MARKER, 'adhoc', 'set', '{}', '--for-session', pedida], propia: 'ses-coord', casa, ahora: AHORA, salir: () => {} });
+  assert.deepStrictEqual([enElGuion('SES-COORD').codigo, /otras mayúsculas/.test(enElGuion('SES-COORD').motivo)], [1, true]);
+  assert.deepStrictEqual([enElGuion('_NOSESSION').codigo, /«_nosession» es el nombre/.test(enElGuion('_NOSESSION').motivo)], [1, true]);
+  // (Fable) la sesión que nombra el comando, sin --for-session: en el freno, en el guion y al fijar el destino
+  const nombrada = pedirConDelegacion(casa, `node ${MARKER} clear-session SES-COORD --lost`);
+  assert.strictEqual(nombrada.decision, 'deny', nombrada.texto);
+  assert.match(nombrada.texto, /es la tuya \(ses-coord\) escrita con otras mayúsculas/);
+  const guionNombrada = (sid) => ow.exigir({ firma: 'lost-run', argv: [MARKER, 'clear-session', sid, '--lost'], propia: 'ses-coord', casa, ahora: AHORA, salir: () => {} });
+  assert.deepStrictEqual([guionNombrada('SES-COORD').codigo, /otras mayúsculas/.test(guionNombrada('SES-COORD').motivo)], [1, true]);
+  assert.deepStrictEqual([guionNombrada('_NOSESSION').codigo, /«_nosession» es el nombre/.test(guionNombrada('_NOSESSION').motivo)], [1, true]);
+  assert.deepStrictEqual(ow.fijarDestino({ r: { via: 'terminal', destino: '_NOSESSION' }, propia: null, leerMarcador: () => null, env: {} }).codigo, 2);
+});
+
 // 🔴 Falla con: un camino corto pedido para una sesión cuya carpeta no se conoce (sin transcripción), delegado o hecho y
 // avisado sin medir si su lista es de riesgo alto (T-901): sin la carpeta lo abre una persona, por las dos vías.
 test('Adhoc_SesionPedidaSinCarpeta_LoAbreUnaPersona (T-901)', (t) => {

@@ -31,6 +31,7 @@
 'use strict';
 // el piso de Node: con uno viejo, este guion se vuelve a lanzar con el Node del arnés o lo dice en una línea
 if (require.main === module) { try { require('./lib/node-floor.js').guard(); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
+if (require.main === module) try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -334,10 +335,10 @@ function guiaApagadaPorElModo(storyAbs, repoRoot) {
   const RM = require(path.join(__dirname, 'lib', 'run-mode.js'));
   if (!vivo || RM.checkOn(vivo, 'tester_guide') === null) return false;
   // `qa_guide` del repo, de lo commiteado (como el gancho del commit): borrar `always` sin commitear no afloja el freno.
-  // Si no se puede leer, la guía se pide: ante la duda, no se apaga
+  // Si no se puede leer, o git no contestó qué está commiteado, la guía se pide: ante la duda, no se apaga
   const { qaGuideMode } = require(path.join(__dirname, 'lib', 'atdd-commit-gate.js'));
   let texto = null;
-  try { texto = require(path.join(__dirname, 'lib', 'config-source.js')).textoParaFreno(vivo.repoPath || repoRoot); } catch (_) { return false; }
+  try { texto = require(path.join(__dirname, 'lib', 'config-source.js')).textoParaFreno(vivo.repoPath || repoRoot, { ifGitSilent: 'throw' }); } catch (_) { return false; }
   return RM.qaGuideModeFor(vivo, qaGuideMode(texto || '')) === 'off';
 }
 

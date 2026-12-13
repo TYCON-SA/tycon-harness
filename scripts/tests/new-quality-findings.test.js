@@ -7,9 +7,13 @@
  *   T3 QualityNew_WarnsNeverRed — con hallazgos nuevos avisa (anotación y resumen) y sale 0; sin ellos lo dice
  *   T4 QualityNew_NotMeasured_Says — sin el resultado del análisis, o sin poder comparar con la base, dice «no medido»
  *      y sale 0: un aviso que no pudo medir no se calla
+ *   T5 QualityNew_MissingBase_FetchedBySha — la base que no está en la copia (un fetch que la plataforma cortó) se trae por su
+ *      sha de `origin` y se mide; sin `--base`, se usa el padre de `GITHUB_SHA`, traído si falta (T-1008)
+ *   T6 QualityNew_FetchRetries_ThenGivesUp — reintenta traer la base tras cada espera, y recién sin ella dice «no medido»;
+ *      sin `origin`, o con algo que no es un sha, no pide ni espera
  *
- * 🔴 Falla con: un hallazgo viejo avisado como nuevo, uno nuevo que no avisa, un aviso que pone la CI en rojo, o un
- *    análisis que no corrió y queda en silencio.
+ * 🔴 Falla con: un hallazgo viejo avisado como nuevo, uno nuevo que no avisa, un aviso que pone la CI en rojo, un
+ *    análisis que no corrió y queda en silencio, o una base que faltaba en la copia y se dio por perdida sin pedirla.
  * stable-data: repos y archivos de juguete en el temporal; no lee el reloj.
  * 0 deps (node:test).
  */
@@ -23,6 +27,7 @@ const { execFileSync, spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..', '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'ci', 'new-quality-findings.js');
 const Q = require(SCRIPT);
+const { casaDePrueba } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
 
 const tmp = (t) => {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'calidad-')));
@@ -135,6 +140,8 @@ test('T4 QualityNew_NotMeasured_Says — sin análisis o sin base, «no medido»
   assert.match(falta.out, /^::warning title=Calidad de CodeQL NO MEDIDA::/m);
   assert.doesNotMatch(falta.out, /CodeQL medida/, 'sin medir no dice que midió');
   assert.match(falta.resumen, /no medid/i);
+  // sin el resultado del análisis no busca la base: con `--base` vacía y un `GITHUB_SHA`, sale enseguida
+  Q.main(['--sarif', path.join(d, 'no-esta.sarif'), '--base', '', '--root', d], { env: { GITHUB_SHA: 'c3a98e2c7ace2c45f344a879b01de09660f3a295' }, git: () => assert.fail('no busca la base sin análisis'), esperar: () => assert.fail('no espera sin análisis') });
   const f = path.join(d, 'q.sarif');
   fs.writeFileSync(f, JSON.stringify(sarif([resultado('a.js', 2)])));
   const sinBase = correr(d, ['--sarif', f, '--base', '0123456789abcdef0123456789abcdef01234567']);
@@ -146,4 +153,97 @@ test('T4 QualityNew_NotMeasured_Says — sin análisis o sin base, «no medido»
   }
   fs.writeFileSync(f, '{ esto no es json');
   assert.match(correr(d, ['--sarif', f, '--base', base]).out, /NO MEDIDA/);
+});
+
+// el origen y una copia de un solo commit, como la que deja el checkout de la CI: la base del pedido no está en la copia
+function copiaSinBase(t) {
+  const casa = casaDePrueba('calidad-base');
+  t.after(() => casa.limpiar());
+  const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', env: casa.env, windowsHide: true });
+  const origen = path.join(casa.dir, 'origen');
+  fs.mkdirSync(origen);
+  g(origen, 'init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(origen, 'a.js'), 'const a = 1;\n');
+  g(origen, 'add', '-A');
+  g(origen, 'commit', '-q', '-m', 'base');
+  const base = g(origen, 'rev-parse', 'HEAD').trim();
+  fs.writeFileSync(path.join(origen, 'a.js'), 'const a = 1;\nconst b = 2;\n');
+  g(origen, 'add', '-A');
+  g(origen, 'commit', '-q', '-m', 'pedido');
+  const cabeza = g(origen, 'rev-parse', 'HEAD').trim();
+  const copia = path.join(casa.dir, 'copia');
+  g(casa.dir, 'clone', '-q', '--depth=1', `file://${origen}`, copia);
+  assert.throws(() => g(copia, 'cat-file', '-e', `${base}^{commit}`), 'la copia arranca sin la base');
+  const f = path.join(casa.dir, 'q.sarif');
+  fs.writeFileSync(f, JSON.stringify(sarif([resultado('a.js', 1), resultado('a.js', 2)])));
+  const correrEn = (args, extra = {}) => {
+    const summary = path.join(casa.dir, 'resumen.md');
+    const r = spawnSync(process.execPath, [SCRIPT, '--sarif', f, ...args], { cwd: copia, encoding: 'utf8', env: { ...casa.env, GITHUB_STEP_SUMMARY: summary, ...extra }, windowsHide: true });
+    return { code: r.status, out: `${r.stdout || ''}${r.stderr || ''}` };
+  };
+  return { base, cabeza, copia, correrEn };
+}
+
+// 🔴 Falla con: el guion que da «NO MEDIDA» apenas el diff no encuentra la base, sin pedirla antes (el #2706 en la cola,
+//    el 12/12: el fetch del workflow recibió un 403 y la base quedó afuera)
+test('T5 QualityNew_MissingBase_FetchedBySha — la base que falta se trae por su sha y se mide', (t) => {
+  const { base, cabeza, correrEn } = copiaSinBase(t);
+  const r = correrEn(['--base', base], { GITHUB_SHA: cabeza });
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /NO MEDIDA/, r.out);
+  assert.match(r.out, /^::notice title=Calidad de CodeQL medida::1 hallazgo/m);
+  assert.match(r.out, /^::warning file=a\.js,line=2,/m);
+  // sin `--base` (el padre del commit de mezcla no se pudo leer): trae `GITHUB_SHA` con su padre y compara con ése
+  const sinBase = copiaSinBase(t);
+  const p = sinBase.correrEn(['--base', ''], { GITHUB_SHA: sinBase.cabeza });
+  assert.equal(p.code, 0, p.out);
+  assert.match(p.out, /^::notice title=Calidad de CodeQL medida::1 hallazgo/m, p.out);
+});
+
+test('T6 QualityNew_FetchRetries_ThenGivesUp — reintenta tras cada espera y recién después se rinde', () => {
+  const sha = 'c3a98e2c7ace2c45f344a879b01de09660f3a295';
+  const espia = (traeEnElFetch) => {
+    const llamadas = [];
+    const esperas = [];
+    let fetches = 0;
+    const git = (_root, args) => {
+      llamadas.push(args[0]);
+      if (args[0] === 'remote') return true;
+      if (args[0] === 'fetch') {
+        // pide justo ese sha, a `origin`, sin etiquetas y con la profundidad de una base
+        assert.deepEqual(args, ['fetch', '--no-tags', '--depth=1', 'origin', sha]);
+        fetches += 1;
+        return false;
+      }
+      return fetches >= traeEnElFetch;   // cat-file: la base aparece después del fetch número `traeEnElFetch`
+    };
+    return { git, esperar: (ms) => esperas.push(ms), llamadas, esperas, fetches: () => fetches };
+  };
+  // el corte dura dos intentos: el tercero la trae
+  const corte = espia(3);
+  assert.equal(Q.traerBase('/repo', sha, { esperas: [5, 15], git: corte.git, esperar: corte.esperar }), true);
+  assert.equal(corte.fetches(), 3);
+  assert.deepEqual(corte.esperas, [5, 15]);
+  // nunca llega: tres pedidos, dos esperas, y se rinde
+  const nunca = espia(Infinity);
+  assert.equal(Q.traerBase('/repo', sha, { esperas: [5, 15], git: nunca.git, esperar: nunca.esperar }), false);
+  assert.equal(nunca.fetches(), 3);
+  assert.deepEqual(nunca.esperas, [5, 15]);
+  // ya está: ni pide ni espera
+  const esta = espia(0);
+  assert.equal(Q.traerBase('/repo', sha, { git: esta.git, esperar: esta.esperar }), true);
+  assert.deepEqual(esta.llamadas, ['cat-file']);
+  // algo que no es un sha entero (o que git leería como opción): no lo pide
+  for (const raro of ['--upload-pack=x', 'main', 'c3a98e2c7']) {
+    const r = espia(Infinity);
+    assert.equal(Q.traerBase('/repo', raro, { git: r.git, esperar: r.esperar }), false, raro);
+    assert.equal(r.fetches(), 0, raro);
+    assert.deepEqual(r.esperas, [], raro);
+  }
+  // sin `origin`: no hay de dónde traerla, no espera
+  const sinOrigen = { fetches: 0, esperas: [] };
+  const git = (_root, args) => { if (args[0] === 'fetch') sinOrigen.fetches += 1; return false; };
+  assert.equal(Q.traerBase('/repo', sha, { git, esperar: (ms) => sinOrigen.esperas.push(ms) }), false);
+  assert.equal(sinOrigen.fetches, 0);
+  assert.deepEqual(sinOrigen.esperas, []);
 });

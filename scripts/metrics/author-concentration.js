@@ -28,6 +28,7 @@
  *   resueltos por `ado` bajo --scan, `resolverNocturno`) y la corrida local del tablero (por `ruta`, `resolverLocal`).
  */
 'use strict';
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const { readEnv } = require(path.join(__dirname, '..', 'lib', 'legacy-names.js'));

@@ -37,6 +37,7 @@
  * Uso:  node scripts/metrics/step-times.js <volcado.json>   → la cuenta en JSON
  */
 
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const { cortesDePaso } = require('./tokens-digest.js');

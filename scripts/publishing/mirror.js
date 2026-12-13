@@ -46,6 +46,7 @@
 // corrida pueda leer como una orden.
 // Guía: guides/maintaining/mirror-publishing.md
 
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

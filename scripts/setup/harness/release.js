@@ -2103,6 +2103,8 @@ function update(ctx, state, H, { mode = 'apply', log = null, snapshot = null, ye
     return { status: 'new', code: 0, lines: [`se actualizaría: ${what}`, ...dataPlan] };
   }
 
+  // lo largo empieza acá: el hook de arranque deja de esperar (en un `update` a mano no hace nada)
+  require('./detach.js').markLong();
   const c = client(ctx, { deadlineAt: Date.now() + Math.max(budgetS(ctx.env), TARBALL_BUDGET_S_DEFAULT) * 1000, waitUntil });
   const d = download(ctx, c, repo(src), { commit: t.commit, version: t.version, ref: t.ref, tagged: Boolean(t.tagged), log });
   // al tope: la versión nueva espera a la hora que dijo GitHub; no es un fallo

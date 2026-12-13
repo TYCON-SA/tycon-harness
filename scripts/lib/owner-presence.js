@@ -27,6 +27,7 @@
  * Consola: `node owner-presence.js sync` — manda la hora propia y guarda la de las otras. Sale 0 si guardó lo que contestó
  * el sitio y 1 si no; lo que no pudo, a la salida de errores.
  */
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');

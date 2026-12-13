@@ -34,6 +34,7 @@
 //
 // USO   node scripts/ci/check-staged-ci-rules.js [--repo <raíz>]
 // Exit  0 = nada que decir · 1 = encontró algo (dice archivo, línea y cómo arreglarlo) · 2 = no pudo mirar.
+try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

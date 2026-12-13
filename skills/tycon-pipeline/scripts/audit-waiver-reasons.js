@@ -7,6 +7,7 @@
  *
  * Uso: node audit-waiver-reasons.js --repos <dir> [<dir> ...]
  */
+try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
 const waiver = require(path.join(__dirname, 'lib', 'runtime-waiver.js'));

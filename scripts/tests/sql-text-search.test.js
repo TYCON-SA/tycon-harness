@@ -110,3 +110,71 @@ test('T3 SentenciaConComentarios_SeLeeEnTiempoLineal', () => {
     assert.strictEqual(onlySearchesSqlText(`grep -n "${s}" a.sql | head`), false, JSON.stringify(s));
   }
 });
+
+// ── Donde corre SQL, con el lector común (U1c, 12/12) ───────────────────────────────────────────────────────────────
+// Las formas armadas para que este archivo no nombre las sentencias enteras.
+const [D, TB, DB] = ['drop', 'table', 'database'];
+const regla = (r) => (/BLOCK \[(SQL-C\d)\]/.exec(r.salida) || [])[1] || null;
+
+// T4 LaSentenciaQueLlegaAUnCliente_Frena
+// 🔴 Falla con el freno de antes: la regla de borrar una tabla sólo veía la sentencia en mayúsculas y la de borrar una
+// base no la veía partida por comillas, y la de la tabla callaba si el comando nombraba un `.sql` en cualquier lado. El
+// lector común dice qué programas corren: si uno es un cliente de base y la sentencia está en el comando (sus palabras,
+// lo que le llega por la entrada, un heredoc, un archivo escrito antes), frena, en mayúsculas o no.
+test('T4 LaSentenciaQueLlegaAUnCliente_Frena', () => {
+  for (const [c, esperada] of [
+    [`sqlcmd -S localhost -Q "${D} ${TB} clientes"`, 'SQL-C2'],
+    [`psql -c '${D} ${TB} t'`, 'SQL-C2'],
+    [`mysql -e "Drop /* x */ Table t"`, 'SQL-C2'],
+    [`psql app <<EOF\n${D} ${TB} t;\nEOF`, 'SQL-C2'],
+    [`echo "${D} ${TB} t" | psql app`, 'SQL-C2'],
+    [`psql app <<< "${D} ${TB} t"`, 'SQL-C2'],
+    [`printf '${D} ${TB} t;' > /tmp/q.txt && sqlcmd -S localhost -i /tmp/q.txt`, 'SQL-C2'],
+    [`sudo -u postgres psql -c "${D} ${TB} t"`, 'SQL-C2'],
+    [`docker exec pg psql -c "${D} ${TB} t"`, 'SQL-C2'],
+    [`bash -c "psql -c '${D} ${TB} t'"`, 'SQL-C2'],
+    // el `.sql` de otra parte del comando no hace de la sentencia una migración
+    [`sqlcmd -S localhost -Q "${D.toUpperCase()} ${TB.toUpperCase()} t" -o salida.sql`, 'SQL-C2'],
+    // partida por comillas: el shell la junta
+    [`psql -c "DR""OP ${TB.toUpperCase()} t"`, 'SQL-C2'],
+    [`psql -c "dr""op ${DB} app_dev"`, 'SQL-C1'],
+  ]) {
+    const r = correr(c);
+    assert.strictEqual(regla(r), esperada, `${c}\n${r.salida.slice(0, 300)}`);
+  }
+});
+
+// T5 SinUnClienteQueLaCorra_SiguePasando
+// Lo que pasaba sigue pasando: la sentencia en minúscula escrita a un archivo, en un mensaje de commit o en lo que busca
+// un buscador, sin un cliente de base que la corra; o un cliente que corre otra cosa.
+test('T5 SinUnClienteQueLaCorra_SiguePasando', () => {
+  for (const c of [
+    `printf '${D} ${TB} x;\\n' > db/new.sql`,
+    `git commit -m "${D} ${TB} viejo en la migración"`,
+    `psql -c "select 1"`,
+    `echo "la guía de psql: ${D} ${TB} va en una migración"`,
+    `grep -rn "${D} ${TB}" docs | head`,
+    // la revisión de Fable: una migración que el mismo comando escribe y corre (la excepción del `.sql` de hoy)
+    `printf '${D} ${TB} legacy;\\n' > db/migrations/021_drop_legacy.sql && sqlcmd -S localhost -d X_DEV -i db/migrations/021_drop_legacy.sql`,
+    `cat > db/m/022.sql <<'EOF'\n${D} ${TB} viejo;\nEOF\npsql app -f db/m/022.sql`,
+    `printf '${D} ${TB} legacy;\\n' > "$MIG/021.sql" && sqlcmd -S localhost -i "$MIG/021.sql"`,
+  ]) {
+    const r = correr(c);
+    assert.strictEqual(r.frena, false, `${c}\n${r.salida.slice(0, 300)}`);
+  }
+});
+
+// T6 ComandoLargoConComillas_LaPreguntaPreviaNoLoDemora
+// 🔴 Falla con la primera versión de la pregunta: sacaba las comillas del comando con un reemplazo de bash antes de
+// mirar si traía la sentencia, y en el bash de la Mac ese reemplazo crece con el cuadrado del largo: un comando real de
+// 9.000 caracteres con comillas tardaba más de un minuto en el freno (la repetición del corpus lo vio). Ahora es una
+// expresión que acepta comillas entre las letras.
+test('T6 ComandoLargoConComillas_LaPreguntaPreviaNoLoDemora', () => {
+  const largo = `${'echo "a b" \'c\' x\\y '.repeat(600)}; echo ${D} it; echo the ${TB}`;
+  // stable-data: mide cuánto tarda, no compara una fecha
+  const t0 = Date.now();
+  const r = correr(largo);
+  const ms = Date.now() - t0;
+  assert.strictEqual(r.frena, false, r.salida.slice(0, 300));
+  assert.ok(ms < 8000, `el freno tardó ${ms} ms con un comando de ${largo.length} caracteres`);
+});

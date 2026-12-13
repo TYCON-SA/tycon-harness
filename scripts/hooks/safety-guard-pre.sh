@@ -1651,6 +1651,42 @@ _GIT_BT='`'
 _GIT_WORD="(\\\\.|\\\$\\([^)]*\\)|${_GIT_DQ}[^${_GIT_DQ}]*${_GIT_DQ}|${_GIT_SQ}[^${_GIT_SQ}]*${_GIT_SQ}|[^[:space:];&|()<>${_GIT_BT}${_GIT_DQ}${_GIT_SQ}])+"
 _GIT_OPTS="(-[-A-Za-z]+(=|[[:space:]]+)${_GIT_WORD}[[:space:]]+|-[-A-Za-z]+[[:space:]]+)*"
 
+# --- GIT-C1, GIT-C2 y GIT-C3: con el lector común (U1c) ----------------------------------------------------------
+# Las decide scripts/lib/git-safety-check.js, que lee el comando con el lector común (cada `git` que corre, con sus
+# palabras como las arma el shell): nombrar un push forzado en un `echo` o el mensaje de un commit ya no frena, y uno
+# que corre por `bash -c`, `eval`, `xargs`, un heredoc que lee un shell o `$(…)` sí. Lo que leía el freno de hoy, más
+# abajo en `_git_c1_c3_como_hoy`, se juzga además cuando el lector duda (una comilla sin cerrar, una variable que no se
+# sabe), cuando el ayudante no pudo (sin node, otra salida que 0), y siempre en PowerShell, que el lector común no lee.
+# Casos: scripts/tests/git-safety-check.test.js y los `gitopts-…`/`gitn-…` del banco.
+_GIT_C2_ALT="Arreglá lo que el hook reporta. Si el hook está roto, fixeá el hook, no lo bypaseés."
+_git_c1_c3_frena() {
+  case "$1" in
+    GIT-C1) block "GIT-C1" \
+      "git push --force a main/master/dev/release. Re-escribe historia compartida." \
+      "Si necesitás reescribir historia en main, hablalo en el equipo. Para una feature branch propia: usá --force-with-lease." ;;
+    GIT-C2:no-verify) block "GIT-C2" \
+      "--no-verify saltea hooks (pre-commit, formatters, security checks). Si un hook falla, el problema es real." \
+      "$_GIT_C2_ALT" ;;
+    GIT-C2:no-verify-texto) block "GIT-C2" \
+      "--no-verify saltea hooks (pre-commit, formatters, security checks). Si un hook falla, el problema es real." \
+      "Arreglá lo que el hook reporta. Si el hook está roto, fixeá el hook, no lo bypaseés.
+   ¿Sólo la MENCIONABAS en el texto del commit? Este freno mira el comando entero y no distingue
+   usar la bandera de escribir sobre ella. Escribí el mensaje en un archivo y pasalo con -F: el
+   texto deja de estar en el comando y el freno deja de verlo." ;;
+    GIT-C2:n) block "GIT-C2" \
+      "git commit -n es la forma corta de --no-verify: saltea los hooks (pre-commit, formatters, security checks). Si un hook falla, el problema es real." \
+      "$_GIT_C2_ALT" ;;
+    GIT-C2:hookspath) block "GIT-C2" \
+      "core.hooksPath apuntado a otra carpeta para un commit/push/merge/rebase saltea los hooks del repo, igual que --no-verify. Si un hook falla, el problema es real." \
+      "$_GIT_C2_ALT" ;;
+    GIT-C3) block "GIT-C3" \
+      "git clean -fdx borra archivos gitignored (.env, builds locales, secretos). Suele perderse trabajo." \
+      "Sin -x: git clean -fd. Para inspeccionar primero: git clean -ndx." ;;
+  esac
+}
+
+# Lo que leía el freno de hoy, tal cual (el respaldo de arriba).
+_git_c1_c3_como_hoy() {
 # git push --force / -f a branches protegidas (main, master, dev, release/*).
 # NO bloqueamos --force-with-lease a feature branches propias (caso legítimo).
 # El force-flag Y la branch se chequean SOLO dentro de cada segmento
@@ -1674,8 +1710,9 @@ _GIT_OPTS="(-[-A-Za-z]+(=|[[:space:]]+)${_GIT_WORD}[[:space:]]+|-[-A-Za-z]+[[:sp
 # timeout, nice, y sus banderas/números), y como separador también `{`, el backtick, `!`, las
 # palabras `then`/`do`/`else`, y `-c "` / `-c '` de un shell (bash -c). Una comilla SOLA no abre
 # un comando: `echo "git push -f origin main"` sigue siendo prosa (caso pass-echo-entre-comillas).
-# Residual sabido: una línea de heredoc que ARRANCA con el push frena igual (caso
-# pass-heredoc-cuya-linea-arranca…, declarado como must-block a propósito).
+# Residual sabido: una línea de heredoc que ARRANCA con el push frena igual (caso block-heredoc-cuya-linea-arranca-
+# con-un-force-push del banco, must-block a propósito). El lector común lo resolvería, pero aflojarlo pide la firma del
+# dueño: hasta entonces git-safety-check.js lo da como duda y esta lectura lo frena.
 _GIT_POS='(^|[;&|({`!=]|&&|\|\||-c[[:space:]]+["'"'"']|(then|do|else)[[:space:]])[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|sudo|env|time|nohup|exec|command|timeout|nice|-[A-Za-z]+|[0-9]+)[[:space:]]+)*([^[:space:]]*/)?git[[:space:]]+'"${_GIT_OPTS}"
 # sin la palabra «push» (en mayúsculas o minúsculas) el grep no encuentra nada: no se lo lanza
 if [[ "$CMD" == *[Pp][Uu][Ss][Hh]* ]]; then
@@ -1688,9 +1725,7 @@ while IFS= read -r _push_seg; do
   [[ "$_push_seg" =~ [[:space:]]\+(main|master|dev|release/) ]] && _forzado=1
   if [[ "$_forzado" == 1 ]] && \
      [[ "$_push_seg" =~ (origin|upstream)?([[:space:]]+|:)\+?(main|master|dev|release/) ]]; then
-    block "GIT-C1" \
-      "git push --force a main/master/dev/release. Re-escribe historia compartida." \
-      "Si necesitás reescribir historia en main, hablalo en el equipo. Para una feature branch propia: usá --force-with-lease."
+    _git_c1_c3_frena GIT-C1
   fi
 done < <(printf '%s\n' "$CMD" | grep -oiE "${_GIT_POS}push[^;&|]*" || true)
 fi
@@ -1698,24 +1733,10 @@ fi
 # `--no-verify` en git commit / push / merge. Saltea hooks (pre-commit, etc).
 if [[ "$CMD" =~ git[[:space:]]+${_GIT_OPTS}(commit|push|merge|rebase)[[:space:]] ]] && \
    [[ "$CMD" =~ --no-verify([[:space:]]|$) ]]; then
-  # 🔴 FALSO POSITIVO CONOCIDO, y por qué NO se arregla matcheando más fino: el
-  # match mira TODO el comando, así que también salta cuando la bandera aparece dentro del MENSAJE
-  # de un commit — un heredoc, o un `-m "..."` (por ejemplo, el commit de un control que habla de ella).
-  #
-  # Y NO se arregla enseñándole a ignorar "el cuerpo de un heredoc": eso es spoofeable — alcanza
-  # con envolver el comando real entre dos líneas que parezcan las marcas del heredoc para que el
-  # salteo de verdad pase por debajo. Y este guard es fail-open ante un error del parser, o sea
-  # que un bug del detector nuevo lo apagaría ENTERO, en silencio. Aflojar un freno para ganar
-  # comodidad en un caso raro es mal negocio.
-  #
-  # La salida no es tocar el match: es sacar el texto del comando. Y eso se DICE acá abajo, en el
-  # mensaje — una convención que hay que acordarse es una convención que no se usa.
-  block "GIT-C2" \
-    "--no-verify saltea hooks (pre-commit, formatters, security checks). Si un hook falla, el problema es real." \
-    "Arreglá lo que el hook reporta. Si el hook está roto, fixeá el hook, no lo bypaseés.
-   ¿Sólo la MENCIONABAS en el texto del commit? Este freno mira el comando entero y no distingue
-   usar la bandera de escribir sobre ella. Escribí el mensaje en un archivo y pasalo con -F: el
-   texto deja de estar en el comando y el freno deja de verlo."
+  # 🔴 Esta lectura mira TODO el comando: también salta cuando la bandera aparece dentro del MENSAJE de un commit (un
+  # heredoc, un `-m "..."`). Con el lector común eso ya no pasa; acá queda sólo de respaldo (duda, sin node,
+  # PowerShell), y por eso el mensaje dice cómo sacar el texto del comando.
+  _git_c1_c3_frena GIT-C2:no-verify-texto
 fi
 
 # Las otras dos formas de saltear los hooks de git (GIT-C2):
@@ -1728,7 +1749,6 @@ fi
 #    texto: bash o PowerShell). La clave de git no distingue mayúsculas: se compara sin distinguirlas.
 #    Fuera de alcance, a propósito: `git config core.hooksPath …` persistente (husky lo usa de forma legítima).
 # Casos: `gitn-…` en scripts/controls-bench/cases/hooks/01-frenos-duros.json.
-_GIT_C2_ALT="Arreglá lo que el hook reporta. Si el hook está roto, fixeá el hook, no lo bypaseés."
 # sin la palabra «commit» el grep no encuentra nada: no se lo lanza
 if [[ "$CMD" == *commit* ]]; then
 while IFS= read -r _commit_seg; do
@@ -1738,9 +1758,7 @@ while IFS= read -r _commit_seg; do
   _GIT_QUOTED="(${_GIT_DQ}[^${_GIT_DQ}]*${_GIT_DQ}|${_GIT_SQ}[^${_GIT_SQ}]*${_GIT_SQ})"
   while [[ "$_commit_seg" =~ $_GIT_QUOTED ]]; do _commit_seg="${_commit_seg/"${BASH_REMATCH[0]}"/Q}"; done
   if [[ "$_commit_seg" =~ [[:space:]]-[abdeghijklopqrsvwxyzABDEGHIJKLMNOPQRTUVWXYZ]*n[A-Za-z]*([[:space:]]|$) ]]; then
-    block "GIT-C2" \
-      "git commit -n es la forma corta de --no-verify: saltea los hooks (pre-commit, formatters, security checks). Si un hook falla, el problema es real." \
-      "$_GIT_C2_ALT"
+    _git_c1_c3_frena GIT-C2:n
   fi
 done < <(printf '%s\n' "$CMD" | grep -oE "${_GIT_POS}commit([[:space:]][^;&|]*)?" || true)
 fi
@@ -1754,17 +1772,44 @@ shopt -s nocasematch   # la clave de git no distingue mayúsculas (bash 3.2 tamb
 if [[ "$CMD" =~ $_GIT_HP_ENV ]] && [[ "$CMD" =~ $_GIT_HOOKS_SUB ]]; then _git_hp=1; fi
 shopt -u nocasematch
 if [[ "$_git_hp" == 1 ]]; then
-  block "GIT-C2" \
-    "core.hooksPath apuntado a otra carpeta para un commit/push/merge/rebase saltea los hooks del repo, igual que --no-verify. Si un hook falla, el problema es real." \
-    "$_GIT_C2_ALT"
+  _git_c1_c3_frena GIT-C2:hookspath
 fi
 
 # git clean -fdx (borra incluso archivos gitignored — puede llevarse .env, builds locales)
 if [[ "$CMD" =~ git[[:space:]]+${_GIT_OPTS}clean[[:space:]] ]] && \
    [[ "$CMD" =~ -[fFdDxX]*x[fFdDxX]*([[:space:]]|$) ]]; then
-  block "GIT-C3" \
-    "git clean -fdx borra archivos gitignored (.env, builds locales, secretos). Suele perderse trabajo." \
-    "Sin -x: git clean -fd. Para inspeccionar primero: git clean -ndx."
+  _git_c1_c3_frena GIT-C3
+fi
+return 0
+}
+
+# El lector común decide; lo de hoy se juzga además con una duda del lector, si el ayudante no pudo, y en PowerShell.
+# Sin las palabras de las tres reglas no se lanza node (cuesta en cada comando).
+shopt -s nocasematch
+_git_c13_mira=0
+[[ "$CMD" == *git* && ( "$CMD" == *push* || "$CMD" == *commit* || "$CMD" == *merge* || "$CMD" == *rebase* || "$CMD" == *clean* ) ]] && _git_c13_mira=1
+shopt -u nocasematch
+if [[ "$_git_c13_mira" == 1 ]]; then
+  _git_c13_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/git-safety-check.js" || _git_c13_lib=""
+  if tool_is_ps || [[ "$HAS_NODE" != "1" || -z "$_git_c13_lib" || ! -f "$_git_c13_lib" ]]; then
+    _git_c1_c3_como_hoy
+  else
+    _git_c13_rc=0
+    _git_c13_out="$(printf '%s' "$CMD" | "$HNODE" "$_git_c13_lib" --cwd "${CWD:-$PWD}" 2>/dev/null)" || _git_c13_rc=$?
+    if [[ "$_git_c13_rc" != "0" ]]; then
+      sg_registro "git-safety-check" "el ayudante salió ${_git_c13_rc}: GIT-C1 a C3 juzgan lo que lee el de hoy"
+      _git_c1_c3_como_hoy
+    else
+      _git_c13_duda=0
+      while IFS= read -r _git_c13_l; do
+        case "$_git_c13_l" in
+          frena=*) _git_c1_c3_frena "${_git_c13_l#frena=}" ;;
+          duda=*) _git_c13_duda=1 ;;
+        esac
+      done < <(printf '%s\n' "$_git_c13_out")
+      [[ "$_git_c13_duda" == 1 ]] && _git_c1_c3_como_hoy
+    fi
+  fi
 fi
 
 # GIT-C6: `git reset --hard` o `git stash` que borran o esconden trabajo sin commitear. En una copia compartida esos
@@ -2356,7 +2401,10 @@ _ps_ireplace() {
   printf '%s' "${out}${rest}"
 }
 if [[ "$CMD" =~ (^|[^A-Za-z0-9_-])add[[:space:]] ]] && tool_is_ps; then
-  _PS_GC4="${CMD//\\//}"
+  # las barras invertidas, con `tr`: en el bash de la Mac (3.2) `${CMD//\\//}` crece más que con el cuadrado del largo
+  # cuando hay muchas (un `git add` de 10.000 caracteres con rutas de Windows tardaba 8 s)
+  _PS_GC4="$CMD"
+  if [[ "$_PS_GC4" == *\\* ]]; then _PS_GC4="$(printf '%s' "$CMD" | LC_ALL=C tr '\\' '/')" || _PS_GC4="${CMD//\\//}"; fi
   _PS_GC4="$(_ps_ireplace "$_PS_GC4" '\$\{env:(userprofile|home)\}|\$env:(userprofile|home)' home)"
   _PS_GC4="$(_ps_ireplace "$_PS_GC4" '(^|[^a-z0-9_.-])(set-location|sl|chdir)([[:blank:]]+-(literal)?path)?[[:blank:]]+' cd)"
   _PS_GC4="$(_ps_ireplace "$_PS_GC4" '(^|[^a-z0-9_.-])(push-location)([[:blank:]]+-(literal)?path)?[[:blank:]]+' pushd)"
@@ -2649,26 +2697,30 @@ _sql_c1_cliente_re='(^|[^[:alnum:]_-])(sqlcmd|osql|isql|psql|mysql|mariadb|sqlit
 # Un buscador de texto en un comando compuesto (`curl … -o s.go; grep -n "…" s.go | head`, T-413) también sólo lee:
 # lo decide scripts/lib/sql-text-search.js con el lector de comandos del arnés (comillas, tramos, heredocs). Se
 # consulta sólo cuando la regla ya iba a frenar, con un tope de 5 s; sin node, o si no contesta, frena como siempre.
-_sql_solo_busca_texto() {
-  tool_is_ps && return 1
-  local _raiz _lib _salida _pid _vigia _respuesta
+# `_sql_lector [opciones]` le pasa el comando al lector de SQL y escribe su respuesta (nada, si no contestó).
+_sql_lector() {
+  local _raiz _lib _salida _pid _vigia
   # la ruta escrita desde la raíz: así el inventario de controls (run-base-controls.sh) ve el lector como código del freno
-  _raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)" || return 1
+  _raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)" || return 0
   _lib="$_raiz/scripts/lib/sql-text-search.js"
-  [[ -f "$_lib" ]] && command -v "$HNODE" >/dev/null 2>&1 || return 1
+  [[ -f "$_lib" ]] && command -v "$HNODE" >/dev/null 2>&1 || return 0
   # la tubería entera de fondo (un programa solo de fondo lee de /dev/null en un shell que no es interactivo), con su
   # respuesta en un archivo de la carpeta temporal, como `_firma_solo_lee`
-  _salida="$(mktemp "${TMPDIR:-/tmp}/safety-guard-sql.XXXXXX" 2>/dev/null || env -u TMPDIR mktemp 2>/dev/null)" || return 1
-  printf '%s' "$CMD" | "$HNODE" "$_lib" >"$_salida" 2>/dev/null &
+  _salida="$(mktemp "${TMPDIR:-/tmp}/safety-guard-sql.XXXXXX" 2>/dev/null || env -u TMPDIR mktemp 2>/dev/null)" || return 0
+  printf '%s' "$CMD" | "$HNODE" "$_lib" "$@" >"$_salida" 2>/dev/null &
   _pid=$!
   # sin `sleep` (un PATH mínimo) no corta: matar al node antes de que conteste frenaría lo que sólo lee
   ( sleep 5 && kill -9 "$_pid" 2>/dev/null ) >/dev/null 2>&1 &
   _vigia=$!
   wait "$_pid" 2>/dev/null
   kill "$_vigia" 2>/dev/null
-  _respuesta="$(cat "$_salida" 2>/dev/null)"
+  cat "$_salida" 2>/dev/null
   rm -f "$_salida"
-  [[ "$_respuesta" == "busca=1" ]]
+  return 0
+}
+_sql_solo_busca_texto() {
+  tool_is_ps && return 1
+  [[ "$(_sql_lector)" == "busca=1" ]]
 }
 _sql_c1=0
 if [[ "$CMD" =~ DROP[[:space:]]+DATABASE ]]; then
@@ -2690,6 +2742,37 @@ if [[ "$CMD" =~ DROP[[:space:]]+TABLE ]] && [[ ! "$CMD" =~ \.sql ]] && ! _sql_so
   block "SQL-C2" \
     "DROP TABLE inline (no en una migration file). Las modificaciones de schema van por una migración numerada del repo." \
     "Creá una migration nueva con tycon-new-migration y dropéa la tabla ahí. Si es exploratorio en *_DEV, lo autoriza la persona (abajo)."
+fi
+
+# SQL-C1 y SQL-C2 donde corre SQL (U1c, 12/12): la regla de texto de arriba ve la sentencia en mayúsculas; el lector común
+# (scripts/lib/sql-text-search.js --runs) ve además la que le llega a un cliente de base que corre (sus palabras, su
+# entrada, un heredoc, un archivo que el comando escribe), en minúscula, partida por comillas o con un `.sql` en otra
+# parte del comando. Sólo pregunta si el comando trae «drop» y «table» o «database», con comillas o barras entre las
+# letras o sin ellas: el resto no paga el proceso. Con una expresión y no sacando las comillas con `${CMD//…/}`: en el
+# bash de la Mac ese reemplazo crece con el cuadrado del largo (un comando de 9.000 caracteres, más de un minuto).
+# Sin node o sin respuesta decide como la regla de texto (pasa) y lo deja en hook-errors.log.
+_sql_q='["'"'"'\\]*'
+_sql_re_drop="d${_sql_q}r${_sql_q}o${_sql_q}p"
+_sql_re_objeto="t${_sql_q}a${_sql_q}b${_sql_q}l${_sql_q}e|d${_sql_q}a${_sql_q}t${_sql_q}a${_sql_q}b${_sql_q}a${_sql_q}s${_sql_q}e"
+shopt -s nocasematch
+_sql_pregunta=0
+[[ "$CMD" =~ $_sql_re_drop && "$CMD" =~ $_sql_re_objeto ]] && _sql_pregunta=1
+shopt -u nocasematch
+if [[ "$_sql_pregunta" == 1 ]]; then
+  _sql_corre="$(_sql_lector --runs --cwd "$CWD")"
+  case "$_sql_corre" in
+    corre=SQL-C1)
+      block "SQL-C1" \
+        "DROP DATABASE que corre un cliente de base. Te llevás esquema + datos + historial." \
+        "Si hay que recrear la base (típicamente *_DEV), lo autoriza la persona (abajo); después se restaura el backup." ;;
+    corre=SQL-C2)
+      block "SQL-C2" \
+        "DROP TABLE que corre un cliente de base (no una migration file). Las modificaciones de schema van por una migración numerada del repo." \
+        "Creá una migration nueva con tycon-new-migration y dropéa la tabla ahí. Si es exploratorio en *_DEV, lo autoriza la persona (abajo)." ;;
+    corre=0) ;;
+    corre=0\ *) sg_registro sql-corre "${_sql_corre#corre=0 }" ;;
+    *) sg_registro sql-corre "el lector de SQL no contestó: decide la regla de texto" ;;
+  esac
 fi
 
 # --- El arnés no se apaga a sí mismo -----------------------------------------

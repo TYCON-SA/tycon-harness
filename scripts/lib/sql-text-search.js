@@ -17,9 +17,16 @@
  * Lo que el lector saca del comando (el cuerpo de un heredoc) cuenta como fuera del buscador: frena.
  *
  * Uso desde el freno: `printf '%s' "$CMD" | node sql-text-search.js` imprime `busca=1` o `busca=0`.
+ *
+ * La segunda pregunta del freno (U1c, 12/12, el lector común de comandos): ¿el comando le da la sentencia a un cliente de
+ * base que corre? (`sqlRunByClient`, abajo). `printf '%s' "$CMD" | node sql-text-search.js --runs --cwd <carpeta>`
+ * imprime `corre=SQL-C1`, `corre=SQL-C2` o `corre=0`. Red: scripts/tests/sql-text-search.test.js (T4, T5).
  */
 const path = require('path');
-const { segmentos, tokens, PREFIJOS } = require(path.join(__dirname, 'shell-parse.js'));
+const { segmentos, tokens, PREFIJOS, leerComando, nombreDePrograma } = require(path.join(__dirname, 'shell-parse.js'));
+
+// lo que borra cada regla: la base entera (SQL-C1) y una tabla (SQL-C2)
+const OBJECTS = ['table', 'database'];
 
 const SEARCHERS = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack']);
 const VIEWERS = new Set(['head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'less', 'more', 'cat', 'nl', 'tr', 'column', 'grep', 'egrep', 'fgrep', 'rg']);
@@ -39,7 +46,7 @@ const EXEC_OPTION = /^(?:-{2}(?:pre|pa|op|ho)|-[A-Za-z]*O)/;
  * la posición i desde un «drop» con al menos un separador; `commentFrom`: desde dónde vale el cierre de un comentario
  * abierto en una posición alcanzada.
  */
-function hasSentence(text) {
+function hasSentence(text, objects = OBJECTS) {
   const s = String(text || '');
   const low = s.toLowerCase();
   const n = s.length;
@@ -50,7 +57,7 @@ function hasSentence(text) {
   for (let i = 0; i <= n; i++) {
     if (!reach[i] && i >= 2 && i - 2 >= commentFrom && s[i - 2] === '*' && s[i - 1] === '/') reach[i] = 1;
     if (reach[i]) {
-      for (const w of ['table', 'database']) if (low.startsWith(w, i) && !isWord(s[i + w.length])) return true;
+      for (const w of objects) if (low.startsWith(w, i) && !isWord(s[i + w.length])) return true;
     }
     if (!reach[i] && !(i >= 4 && low.startsWith('drop', i - 4))) continue;
     if (i === n) break;
@@ -106,11 +113,67 @@ function onlySearchesSqlText(cmd) {
   return !hasSentence(rest);
 }
 
-module.exports = { onlySearchesSqlText };
+// los clientes de base, como el freno los nombra (`_sql_c1_cliente_re` de safety-guard-pre.sh), por el programa que corre
+const SQL_CLIENT = /^(?:sqlcmd|osql|isql|psql|mysql|mariadb|sqlite3|bcp|invoke-sqlcmd|mssql-cli|usql|sqlpackage)(?:\.exe)?$/i;
+
+/**
+ * ¿El comando le da la sentencia a un cliente de base que corre? Lo lee el lector común (`leerComando`): si alguno de
+ * los programas que corren es un cliente de base (escrito tal cual, detrás de `sudo`, `docker exec`, `bash -c`…) y la
+ * sentencia está en el comando, en mayúsculas o no (en sus palabras, en lo que le llega por la entrada o un heredoc, en
+ * un archivo que el comando escribe), devuelve la regla: 'SQL-C1' si borra una base, 'SQL-C2' si borra una tabla.
+ * Si no, null. Las palabras se miran también como las arma el shell (`"DR""OP"` es «DROP»).
+ *
+ * Suma a la regla de texto del freno, que sigue igual (la sentencia en mayúsculas en cualquier lado): esto ve la que
+ * corre aunque esté en minúscula o partida por comillas, y la de borrar una tabla aunque el comando nombre un `.sql`.
+ * La sentencia en otra parte del comando cuenta igual que la que le llega al cliente, como en la regla de la base de
+ * siempre: el comando que corre un cliente de base y nombra la sentencia se frena.
+ *
+ * Lo que no sigue (límites conocidos, como el freno de antes): la sentencia que llega en un archivo escrito por otro
+ * comando, el código de un intérprete con su propio cliente (`python3 -c '…execute(…)'`) y un programa que sale de una
+ * variable que el comando no define.
+ * @param {string} cmd
+ * @param {{ cwd?: string|null }} [opciones]
+ * @returns {{ rule: string|null, problem?: string }}
+ */
+function sqlRunByClient(cmd, opciones) {
+  const text = String(cmd || '');
+  let lectura;
+  try { lectura = leerComando(text, { cwd: (opciones && opciones.cwd) || null }); } catch (e) {
+    return { rule: null, problem: `el lector común no pudo leer el comando (${(e && e.message) || e})` };
+  }
+  if (!lectura.comandos.some((c) => SQL_CLIENT.test(nombreDePrograma(c.programa || '')))) return { rule: null };
+  // las piezas van separadas por un carácter que no separa la sentencia: dos piezas no la forman entre las dos
+  const pieces = [text];
+  for (const c of lectura.comandos) pieces.push((c.palabras || []).filter((w) => typeof w === 'string').join(' '));
+  for (const t of lectura.textos) pieces.push(String(t));
+  for (const e of lectura.escrituras) if (typeof e.texto === 'string') pieces.push(e.texto);
+  const pool = pieces.join('\0');
+  if (hasSentence(pool, ['database'])) return { rule: 'SQL-C1' };
+  // la tabla que borra una migración que el mismo comando escribe (`… > db/migrations/021_x.sql && sqlcmd -i …`) no
+  // frena: es la excepción del `.sql` de la regla de texto, acá sólo para el archivo que el comando escribe
+  // (el nombre con una variable que el comando no define queda como está escrito, con su comilla final: `"$MIG/021.sql"`)
+  if (lectura.escrituras.some((e) => /\.sql["']?$/i.test(String(e.nombre || e.ruta || '')))) return { rule: null };
+  if (hasSentence(pool, ['table'])) return { rule: 'SQL-C2' };
+  return { rule: null };
+}
+
+module.exports = { onlySearchesSqlText, sqlRunByClient, hasSentence };
 
 if (require.main === module) {
+  // la salida llega entera aunque salga en el acto (T-1003)
+  try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ }
+  // `--runs [--cwd <carpeta>]`: la pregunta de sqlRunByClient, contestada `corre=SQL-C1`, `corre=SQL-C2` o `corre=0`
+  // (`corre=0 <motivo>` si el lector no pudo leer). Sin opciones, la de onlySearchesSqlText: `busca=1` o `busca=0`.
+  const args = process.argv.slice(2);
+  const runs = args.includes('--runs');
+  const at = args.indexOf('--cwd');
+  const cwd = at >= 0 ? args[at + 1] || null : null;
   let input = '';
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', (d) => { input += d; });
-  process.stdin.on('end', () => { process.stdout.write(onlySearchesSqlText(input) ? 'busca=1' : 'busca=0'); });
+  process.stdin.on('end', () => {
+    if (!runs) { process.stdout.write(onlySearchesSqlText(input) ? 'busca=1' : 'busca=0'); return; }
+    const r = sqlRunByClient(input, { cwd });
+    process.stdout.write(r.rule ? `corre=${r.rule}` : `corre=0${r.problem ? ` ${r.problem.replace(/\s+/g, ' ')}` : ''}`);
+  });
 }

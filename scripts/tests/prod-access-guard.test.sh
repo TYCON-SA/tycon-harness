@@ -1449,6 +1449,16 @@ pasa  "G1 NodeE_VariableServer_Pasa" "node -e 'const http=require(\"http\"); con
 printf 'const http = require("http");\nconst server = http.createServer(() => {});\nserver.listen(0, () => server.close());\n' > "$TMP/servidor.js"
 pasa  "G1 GuionConVariableServer_Pasa" "node $TMP/servidor.js"
 frena "G1 NodeE_CadenaDeConexion_Frena" "node -e 'const cs = \"Server=$PROD;Database=x\"'"
+# T-989 · el nombre de un cliente suelto en el código de un intérprete (una expresión regular, una lista) es texto del
+# programa, no un cliente que corre sin servidor. Lo que el código le pasa al shell se sigue juzgando como comando.
+# 🔴 Falla con: el código de `node -e` partido como shell, y `|mssql|` de la expresión leído como un programa.
+pasa  "T989a NodeE_ClienteEnUnaExpresion_Pasa" "node -e 'const bd=/sqlcmd|mssql|psql/i; console.log(bd.test(process.argv[1]))' x"
+pasa  "T989b NodeE_SoloElNombre_Pasa" "node -e 'mssql'"
+pasa  "T989c PythonC_ClienteEnUnaLista_Pasa" "python3 -c 'import sys; print(sys.argv[1] in [\"sqlcmd\"]); x=1|mssql' x"
+frena "T989d NodeE_LoPasaAlShellSinServidor_Frena" "node -e 'require(\"child_process\").execSync(\"mssql\")'"
+frena "T989e PythonC_LoPasaAlShellSinServidor_Frena" "python3 -c 'import os; os.system(\"sqlcmd -Q select\")'"
+frena "T989f NodeE_LoPasaAlShellConServidor_Frena" "node -e 'require(\"child_process\").execSync(\"sqlcmd -S $PROD -Q x\")'"
+frena "T989g NodeE_ClienteYCadena_Frena" "node -e 'const bd=/mssql/; const cs=\"Server=$PROD;Database=x\"'"
 # `Server=$(…)` es una sustitución del shell, no la llamada de un programa: el servidor no se sabe y sigue frenando.
 # 🔴 Falla con: `$(` aceptado como el nombre de una función.
 frena "G1 ServidorPorSustitucion_Frena" "node -e 'cs=\"Server=\$(cat /tmp/h);Database=x\"'"

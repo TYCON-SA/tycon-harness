@@ -542,3 +542,75 @@ test('T13 AdversarialVerify_ModoPlanNoMedido_NoOfreceAgentsDir — el cazador no
   assert.match(r.stderr, /pase NO MEDIDO/, r.stderr);
   assert.doesNotMatch(r.stderr, /--agents-dir/);
 });
+
+// T15 · 🔴 Falla con: la revisión del plan corre por workflow-lite.js con el esfuerzo del modo en sus args, el guion se
+//    lo pasa a cada agente, y el corredor se lanza sin él: corre con su esfuerzo, no con el elegido (T-769).
+test('T15 ReviewRunner_ElEsfuerzoDelModoLlegaAlCorredor (T-769) — los de fábrica lo reciben con su forma; sin esfuerzo, nada; el que no lo declara no lo recibe', () => {
+  const integ = RR.loadIntegration({ env: {} });
+  const base = { model: 'm-1', outFile: '/tmp/salida.txt', cwd: '/tmp/repo' };
+  const claude = RR.commandFor('claude', integ.runners.claude, { ...base, effort: 'high' });
+  const i = claude.args.indexOf('--effort');
+  assert.ok(i >= 0 && claude.args[i + 1] === 'high', claude.args.join(' '));
+  assert.strictEqual(claude.effort, 'high');
+  // el máximo de Claude: el corredor de OpenAI no lo tiene y lo recibe como su más alto
+  const codex = RR.commandFor('codex', integ.runners.codex, { ...base, effort: 'max' });
+  const j = codex.args.indexOf('model_reasoning_effort=xhigh');
+  assert.ok(j > 0 && codex.args[j - 1] === '-c', codex.args.join(' '));
+  assert.strictEqual(codex.args[codex.args.length - 1], '-', 'el «-» de la entrada estándar sigue al final');
+  assert.strictEqual(RR.commandFor('codex', integ.runners.codex, { ...base, effort: 'medium' }).effort, 'medium');
+  // sin esfuerzo pedido, la línea de siempre
+  const sin = RR.commandFor('claude', integ.runners.claude, base);
+  assert.ok(!sin.args.includes('--effort'));
+  assert.strictEqual(sin.effort, null);
+  // el que no declara cómo recibirlo no lo recibe, y lo dice `effort: null`
+  const cursor = RR.commandFor('cursor', integ.runners.cursor, { ...base, effort: 'high' });
+  assert.ok(!cursor.args.some((a) => /high/.test(a)), cursor.args.join(' '));
+  assert.strictEqual(cursor.effort, null);
+});
+
+test('T16 WorkflowLite_PasaElEsfuerzoDelAgenteAlCorredor (T-769) — el esfuerzo del guion llega a la línea del corredor; el que no lo recibe corre y se avisa una vez', (t) => {
+  const lab = carpeta(t, 'rr-esfuerzo-');
+  const bin = path.join(lab, 'bin');
+  const home = path.join(lab, 'home');
+  fs.mkdirSync(bin);
+  fs.mkdirSync(home);
+  for (const nombre of ['uno', 'dos']) {
+    const js = path.join(lab, `${nombre}.js`);
+    fs.writeFileSync(js, `require('fs').appendFileSync(${JSON.stringify(path.join(lab, `${nombre}.argv`))}, JSON.stringify(process.argv.slice(2)) + '\\n');console.log(JSON.stringify({eco:'ok'}));`);
+    const sh = path.join(bin, nombre);
+    fs.writeFileSync(sh, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(js)} "$@"\n`);
+    fs.chmodSync(sh, 0o755);
+  }
+  const file = path.join(lab, 'integration.json');
+  fs.writeFileSync(file, JSON.stringify({ name: 'review-runner', runners: {
+    uno: { label: 'uno', bin: 'uno', args: ['--fixed'], effort_args: ['--effort={effort}'], prompt: 'env', answer: 'stdout', models: 'none', confined: true },
+    dos: { label: 'dos', bin: 'dos', args: [], prompt: 'env', answer: 'stdout', models: 'none', confined: true },
+  } }));
+  const wf = path.join(lab, 'esfuerzo.workflow.js');
+  fs.writeFileSync(wf, `
+const A = (typeof args === 'string') ? JSON.parse(args) : (args || {})
+const E = A.effort ? { effort: A.effort } : {}
+const a = await agent('primero', { label: 'a', phase: 'Hunt', schema: { required: ['eco'] }, ...E })
+const b = await agent('segundo', { label: 'b', phase: 'Verify', schema: { required: ['eco'] }, ...E })
+return { medido: a !== null && b !== null }
+`);
+  const env = { ...process.env, HOME: home, USERPROFILE: home, PATH: `${bin}${path.delimiter}${process.env.PATH}`, TYCON_REVIEW_RUNNER_FILE: file, TYCON_TEMP_SWEEP: '0', TYCON_PRODUCTION_AUTOINSTALL: '0' };
+  delete env.TYCON_WFLITE_AGENT_CMD;
+  const correr = (orden, args) => spawnSync(process.execPath, [LITE, wf, '--args', JSON.stringify(args), '--out', path.join(lab, `r-${orden}.json`), '--runners', orden],
+    { cwd: lab, env, encoding: 'utf8', timeout: 60000, windowsHide: true });
+  const lineas = (n) => fs.readFileSync(path.join(lab, `${n}.argv`), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const r1 = correr('uno', { effort: 'high' });
+  assert.strictEqual(r1.status, 0, r1.stderr);
+  assert.deepStrictEqual(lineas('uno'), [['--fixed', '--effort=high'], ['--fixed', '--effort=high']], 'cada agente lleva el esfuerzo pedido');
+  // el que no declara cómo recibirlo corre igual, sin esfuerzo, y se avisa una sola vez en la corrida
+  const r2 = correr('dos', { effort: 'high' });
+  assert.strictEqual(r2.status, 0, r2.stderr);
+  assert.deepStrictEqual(lineas('dos'), [[], []]);
+  assert.strictEqual((r2.stderr.match(/dos no recibe esfuerzo/g) || []).length, 1, r2.stderr);
+  // sin esfuerzo en los args, la línea de siempre y ningún aviso
+  fs.rmSync(path.join(lab, 'uno.argv'));
+  const r3 = correr('uno', {});
+  assert.strictEqual(r3.status, 0, r3.stderr);
+  assert.deepStrictEqual(lineas('uno'), [['--fixed'], ['--fixed']]);
+  assert.doesNotMatch(r3.stderr, /no recibe esfuerzo/);
+});

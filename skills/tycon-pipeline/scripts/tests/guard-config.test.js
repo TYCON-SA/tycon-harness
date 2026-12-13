@@ -166,6 +166,54 @@ test('qa_guide: off sin commitear no apaga nada; commiteado sí', () => {
   assert.equal(atdd.qaGuideMode(cs.textoParaFreno(commiteado)), 'off', 'commiteado, el escape del repo funciona');
 });
 
+test('qa_guide: con git que no contesta, el freno lee el lado estricto y no la carpeta', () => {
+  const atdd = require('../lib/atdd-commit-gate.js');
+  const mcs = require('../lib/marker-complete-step.js');
+  // `always` commiteado y borrado de la carpeta sin commitear; después git deja de contestar (una configuración rota)
+  const d = repo({ commiteado: 'qa_guide: always\n', carpeta: '# sin qa_guide\n' });
+  const cfg = path.join(d, '.git', 'config');
+  const sana = fs.readFileSync(cfg, 'utf8');
+  assert.equal(mcs.modoDeLaGuiaDelRepo(d), 'always', 'con git sano, lo commiteado');
+  cs.limpiarCache();
+  fs.writeFileSync(cfg, '[core\n  roto = = =\n');
+  try {
+    assert.equal(mcs.modoDeLaGuiaDelRepo(d), 'always', 'el freno de la guía no lee la carpeta que borró el always');
+    assert.equal(cs.leerAmbas(d).gitNoContesto, true, 'git no contestó: no es «sin historia»');
+    assert.throws(() => cs.textoParaFreno(d, { ifGitSilent: 'throw' }), (e) => e.code === 'GIT_NO_ANSWER');
+    assert.equal(atdd.qaGuideMode(cs.textoParaFreno(d)), 'auto', 'sin la opción, como siempre: la carpeta');
+    assert.equal(require('../on-pre-commit.js').qaGuideDelRepoFreno(d), 'always', 'el gancho del commit, igual');
+  } finally { fs.writeFileSync(cfg, sana); }
+  cs.limpiarCache();
+  assert.equal(cs.leerAmbas(d).gitNoContesto, false, 'con git sano otra vez, contesta');
+  assert.equal(atdd.qaGuideMode(cs.textoParaFreno(d, { ifGitSilent: 'throw' })), 'always');
+  // sin historia, o sin el yaml commiteado, git contestó: no hay nada que pedir
+  const sinYaml = repo({ commiteado: null, carpeta: 'qa_guide: always\n' });
+  assert.equal(cs.leerAmbas(sinYaml).gitNoContesto, false);
+  const sinHistoria = fs.mkdtempSync(path.join(os.tmpdir(), 'cfgfreno-'));
+  git(sinHistoria, 'init', '-q', '-b', 'main', '.');
+  assert.equal(cs.leerAmbas(sinHistoria).gitNoContesto, false, 'un repo sin commits contestó: no tiene historia');
+  // una carpeta que no es de git no tiene historia: su qa_guide se lee de la carpeta, como siempre
+  const sinGit = fs.mkdtempSync(path.join(os.tmpdir(), 'cfgfreno-'));
+  fs.mkdirSync(path.join(sinGit, '.tycon'));
+  fs.writeFileSync(path.join(sinGit, '.tycon', 'advisors.yaml'), 'qa_guide: off\n');
+  assert.equal(cs.leerAmbas(sinGit).gitNoContesto, false, 'sin .git no es git que no contestó');
+  assert.equal(mcs.modoDeLaGuiaDelRepo(sinGit), 'off');
+});
+
+test('qa_guide: si git no da el advisors.yaml commiteado, el advisors.yml que viene después no es la respuesta', () => {
+  const mcs = require('../lib/marker-complete-step.js');
+  const d = repo({ commiteado: 'qa_guide: always\n' });
+  fs.writeFileSync(path.join(d, '.tycon', 'advisors.yml'), 'qa_guide: off\n');
+  git(d, 'add', '.tycon/advisors.yml');
+  git(d, '-c', 'user.email=b@b', '-c', 'user.name=b', 'commit', '-q', '-m', 'los dos nombres');
+  // el contenido del advisors.yaml se pierde (el objeto suelto), la lista de .tycon/ del HEAD sigue entera
+  const blob = spawnSync('git', ['-C', d, 'rev-parse', 'HEAD:.tycon/advisors.yaml'], { encoding: 'utf8', windowsHide: true }).stdout.trim();
+  fs.unlinkSync(path.join(d, '.git', 'objects', blob.slice(0, 2), blob.slice(2)));
+  cs.limpiarCache();
+  assert.equal(mcs.modoDeLaGuiaDelRepo(d), 'always', 'no el off del advisors.yml');
+  assert.equal(cs.leerAmbas(d).gitNoContesto, true);
+});
+
 // ── el lector de config: primer nivel, y avisar ante llaves desconocidas ───────────────
 //
 // Si el lector del bloque `e2e:` aceptara llaves a CUALQUIER profundidad, un bloque `forms:` anidado por error
