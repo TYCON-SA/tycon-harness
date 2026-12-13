@@ -2250,8 +2250,8 @@ function rutinaSinPermisos({ guion, pendientes = [], palabras, destino, casa, to
  * regla del freno (`pasaDelCupoDelegado`) con la carpeta del pedido y el cupo de la organización. La preguntan el freno
  * y owner-next (delegation-routing.js `deUnaPersona`): lo que el freno le niega a la coordinadora no se le ofrece.
  */
-function adhocDeUnaPersona({ palabras, cwd = null, casa = null, sesion = null, topes = null } = {}) {
-  return pasaDelCupoDelegado(palabras, (topes || topesDelCaminoCorto(casa)).delegado, carpetaDelPedido({ palabras, cwd, casa, sesion }));
+function adhocDeUnaPersona({ palabras, cwd = null, casa = null, sesion = null, topes = null, soloRiesgoBajo = false } = {}) {
+  return pasaDelCupoDelegado(palabras, (topes || topesDelCaminoCorto(casa)).delegado, carpetaDelPedido({ palabras, cwd, casa, sesion }), { soloRiesgoBajo });
 }
 
 /**
@@ -2273,7 +2273,7 @@ function carpetaDelPedido({ palabras, cwd, casa, sesion }) {
  * Recortarlo callado le daría un arreglo que no pidió: se niega, y el freno da el cuadro para que lo apruebe una persona.
  * `tope`: el cupo delegado de la organización; sin él, se lee.
  */
-function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cwd = null) {
+function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cwd = null, { soloRiesgoBajo = false } = {}) {
   if (!palabras || palabras[1] !== 'adhoc' || palabras[2] !== 'set') return null;
   // lo que no se pudo leer no se midió: sin saber si es de riesgo alto, lo abre una persona (T-852)
   const sinMedir = (porQue) => `no pude leer el camino corto que se pide${porQue ? ` (${porQue})` : ''}, y sin saber si es de riesgo alto lo abre una persona`;
@@ -2304,6 +2304,11 @@ function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cw
   if (!n || !n.lista) return sinMedir(`no pude normalizar la lista${n && n.problema ? `: ${n.problema}` : ''}`);
   const riesgo = L.riesgoDeLaLista(n.lista);
   if (riesgo) return `la lista nombra una ruta de ${L.textoDelRiesgo(riesgo, { cwd })}: un camino corto de riesgo alto lo abre una persona`;
+  // de fábrica, la coordinadora abre sólo el de riesgo bajo: lo clasifica la máquina con la lista y los datos (T-1026)
+  if (soloRiesgoBajo) {
+    const c = L.clasificarCarril({ lista: n.lista, datos: pedido.datos, cwd, riesgo: () => null });
+    if (c.nivel !== 'bajo') return `la coordinadora abre por su cuenta sólo un camino corto de riesgo bajo (pruebas, documentación o guiones del arnés, sin cambio de datos), y éste no lo es: ${c.motivo}. Lo abre una persona`;
+  }
   return L.sinUnaPersona({ reason: pedido.reason });
 }
 
@@ -2714,7 +2719,8 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
       .find((m) => m && !/no delega|sólo del dueño|la sesión que implementa/.test(m)) || null;
   } catch (e) { return negar(`no se pudo consultar la delegación del perfil (${e.message})`, pendientes); }
   // la lista pedida para otra sesión se mira con la carpeta de esa sesión, no con la de quien pide
-  const fueraDelCupo = delegada && firmaGuion === 'adhoc-lane' ? adhocDeUnaPersona({ palabras: can && can.palabras, cwd: donde.cwd, casa, sesion, topes }) : null;
+  // la que la coordinadora firma sólo de fábrica (el perfil no la nombra) se abre sólo con riesgo bajo (T-1026)
+  const fueraDelCupo = delegada && firmaGuion === 'adhoc-lane' ? adhocDeUnaPersona({ palabras: can && can.palabras, cwd: donde.cwd, casa, sesion, topes, soloRiesgoBajo: !!delegada.soloRiesgoBajo }) : null;
   if (fueraDelCupo) { delegada = null; sinDelegar = fueraDelCupo; }
   // un cuadro de sólo click no se contesta desde la pestaña de otra sesión: para otra, sólo la delegación del perfil
   if (destino !== sesion && soloClick && !delegada) {

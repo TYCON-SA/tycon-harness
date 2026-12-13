@@ -82,8 +82,10 @@ test('SF1 Stash_TakesForeignFile_Blocks @story-8.292 @ac-12', () => {
     assert.match(r.stderr, /a\.md.*aaaa1111/, cmd);
     assert.match(r.stderr, /c\.md.*ninguna sesión lo reclama/, cmd);
     assert.match(r.stderr, /git stash push -m "\[sesión bbbb2222\] [^"]*" -- b\.md/, cmd);
-    assert.match(r.stderr, /TYCON_STASH_GUARD_OK=1/, cmd);
-    assert.match(r.stderr, /la persona/, cmd);
+    // T-1024: el cartel no le enseña la salida puntual al agente; la decide la persona y la explica la guía
+    assert.doesNotMatch(r.stderr, /TYCON_STASH_GUARD_OK/, cmd);
+    assert.match(r.stderr, /la salida es suya, no del agente: no le dictes cómo/, cmd);
+    assert.match(r.stderr, /git-worktrees\.md/, cmd);
   }
   assert.strictEqual(gate(L, 'git stash push -m "[sesión bbbb2222] mío" -- b.md').status, 0, 'el comando que sugiere pasa');
   assert.strictEqual(gate(L, `git stash push -u -- ${path.relative(L.repo, miRun)}`).status, 0, 'su propia corrida pasa');
@@ -138,7 +140,8 @@ test('SF3 StashDropClearPop_NotOwn_Blocks @story-8.292 @ac-14', () => {
   assert.strictEqual(clear.status, 2, clear.stderr);
   const ajena = gate(L, 'git stash drop stash@{2}');
   assert.strictEqual(ajena.status, 2, ajena.stderr);
-  assert.match(ajena.stderr, /TYCON_STASH_GUARD_OK=1/);
+  assert.doesNotMatch(ajena.stderr, /TYCON_STASH_GUARD_OK/);
+  assert.match(ajena.stderr, /la salida es suya, no del agente/);
   assert.strictEqual(gate(L, 'git stash pop stash@{2}').status, 2);
   assert.strictEqual(gate(L, 'git stash pop').status, 0, 'la de la marca propia');
   assert.strictEqual(gate(L, 'git stash drop stash@{1}').status, 0, 'la sin marca con sólo lo propio');

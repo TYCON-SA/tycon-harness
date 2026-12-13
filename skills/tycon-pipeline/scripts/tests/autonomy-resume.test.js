@@ -554,12 +554,15 @@ test('T11 BotonDePanico_SinRenglon_YNoSeRetoma @story-8.298 @ac-11', (t) => {
   const h = cierre(c);
   assert.ok(h.out && h.out.decision === 'block', JSON.stringify(h.out));
   assert.match(h.out.reason, /hard-escape/);
-  assert.match(h.out.reason, /botón de pánico \(el archivo STOP_AUTONOMY\).*sacando el archivo/);
+  assert.match(h.out.reason, /botón de pánico de la máquina: lo levanta la persona/);
+  // T-1024: no le dice al agente detenido cómo levantarlo ni dónde está
+  assert.doesNotMatch(h.out.reason, /sacando|carpeta del estado|el archivo STOP_AUTONOMY|STOP_AUTONOMY=1/);
   assert.strictEqual(filas(c).length, 0, 'sin renglón');
   assert.strictEqual(leerMarcador(c).needs_human, true);
   let r = marker(c, ['resume-autonomy'], { preload: VIGIA, env: { SENTINEL: sentinel } });
   assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
-  assert.match(r.stderr, /el botón de pánico sigue puesto \(el archivo STOP_AUTONOMY\): sacalo antes/);
+  assert.match(r.stderr, /el botón de pánico de la máquina sigue puesto: lo levanta la persona, no el agente/);
+  assert.doesNotMatch(r.stderr, /STOP_AUTONOMY/);
   assert.ok(!fs.existsSync(sentinel), 'no pide la firma');
   fs.unlinkSync(path.join(c.estado, 'STOP_AUTONOMY'));
   // la variable, en el entorno de cada proceso
@@ -567,11 +570,13 @@ test('T11 BotonDePanico_SinRenglon_YNoSeRetoma @story-8.298 @ac-11', (t) => {
   escribirMarcador(c2);
   const h2 = cierre(c2, { env: { STOP_AUTONOMY: '1' } });
   assert.match(h2.out.reason, /hard-escape/);
-  assert.match(h2.out.reason, /botón de pánico \(la variable STOP_AUTONOMY=1\)/);
+  assert.match(h2.out.reason, /botón de pánico de la máquina: lo levanta la persona/);
+  assert.doesNotMatch(h2.out.reason, /la variable STOP_AUTONOMY/);
   assert.strictEqual(filas(c2).length, 0);
   r = marker(c2, ['resume-autonomy'], { env: { STOP_AUTONOMY: '1', SENTINEL: sentinel }, preload: VIGIA });
   assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
-  assert.match(r.stderr, /el botón de pánico sigue puesto \(la variable STOP_AUTONOMY=1\): sacalo antes/);
+  assert.match(r.stderr, /el botón de pánico de la máquina sigue puesto: lo levanta la persona, no el agente/);
+  assert.doesNotMatch(r.stderr, /STOP_AUTONOMY/);
   assert.ok(!fs.existsSync(sentinel));
 });
 

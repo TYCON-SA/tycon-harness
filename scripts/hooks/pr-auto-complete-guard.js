@@ -42,7 +42,8 @@
  * `--help`, listar, mostrar y abandonar tampoco. Salida para el caso puntual —incluido el legítimo
  * de apagar el auto-complete para retener una entrega—: `TYCON_PR_BY_HAND=1` como prefijo PEGADO al
  * comando, nunca desde el entorno (exportarla en el rc la volvería permanente y silenciosa); deja
- * constancia en stderr y en el mismo `bypass.log` que ya usa el freno de tests.
+ * constancia en stderr y en el mismo `bypass.log` que ya usa el freno de tests. La decide la persona: los carteles no la
+ * nombran, la explica la guía (guides/safety-guard.md §«Los salteos de los otros frenos»).
  *
  * Salida: exit 2 bloquea (el comando no corre) · exit 0 deja pasar.
  * Apagar del todo: TYCON_PR_AUTO_COMPLETE_GUARD=0 (la variable tuvo un nombre en castellano, que sigue
@@ -547,6 +548,9 @@ if (huboJuicio || huboEscape) {
     veredicto: problemas.length || problemasGh.length ? 'bloqueo' : (huboEscape ? 'escape' : 'paso'), cmd, sesion,
   });
 }
+// El cartel no nombra la salida puntual: con ella a la vista, el agente la usa sola en vez de armar bien el pedido. La
+// explica la guía, para la persona, que es quien decide saltear el freno.
+const GUIA_SALTEO = 'guides/safety-guard.md §«Los salteos de los otros frenos»';
 if (problemasGh.length) {
   const detalleGh = problemasGh.map((p) => `  ${az.textoDe(p.seg).replace(/\s+/g, ' ').slice(0, 110)}\n${p.faltas.map((f) => `    · ${f}`).join('\n')}`).join('\n');
   console.error(`🔴 Este gh pr merge rompe cómo entra el pedido:
@@ -559,8 +563,8 @@ retrospectiva y las notas de versión los identifican uno por uno. Lo abre y lo 
 
 Cómo seguir: a mano, \`gh pr merge <n> --merge\` (o \`--merge --auto\`). Para sacar de la cola un pedido en choque
 (\`--disable-auto\` no lo saca): la regla «Sacar un pedido de la cola» de las reglas de la plataforma (rules.md de su
-integración). Para saltear este freno una sola vez, a propósito, el prefijo va PEGADO al comando:
-TYCON_PR_BY_HAND=1 gh pr merge …`);
+integración). Saltear este freno lo decide la persona, no el agente: no le dictes cómo. Si pregunta cómo seguir,
+señalale la guía (${GUIA_SALTEO}).`);
 }
 if (!problemas.length) process.exit(problemasGh.length ? 2 : 0);
 
@@ -585,7 +589,7 @@ y se le pasa el número a quien pide el sí. Con el sí, se publica con el updat
 
   --id <n> --draft false --delete-source-branch true --auto-complete true --squash false
 
-El prefijo TYCON_PR_BY_HAND=1 no reemplaza el sí del dueño.
+Saltear este freno no reemplaza el sí del dueño.
 
 Cómo seguir: creá el pedido en borrador.`);
   process.exit(2);
@@ -611,7 +615,7 @@ const esperaAprobacion = problemas.some((p) => p.verbo === 'create' && !az.esCie
 const retiene = problemas.some((p) => p.verbo === 'update' && az.esFalso(az.flagDe(p.seg, 'auto-complete')));
 const formas = [
   esperaAprobacion ? 'Si el pedido espera una aprobación, crealo en borrador (`--draft true`) y, cuando se apruebe, publicalo con `--draft false --auto-complete true --squash false --delete-source-branch <true|false>` (el freno lee la rama del pedido: `true` desde una rama efímera, `false` desde dev, develop, main o master).' : null,
-  retiene ? 'Para retener una entrega ya encolada (apagar la entrada automática), el prefijo es la salida: `TYCON_PR_BY_HAND=1` pegado a ese mismo `update`.' : null,
+  retiene ? 'Para retener una entrega ya encolada (apagar la entrada automática), decíselo a la persona: qué pedido y por qué. Saltear este freno lo decide ella.' : null,
 ].filter(Boolean);
 console.error(`🔴 Este pull request se está armando A MANO y no va a quedar bien${soloUpdates ? '' : ' (va a main)'}:
 ${detalle}
@@ -623,11 +627,9 @@ el gate de build y tests y arma el mensaje que queda como descripción:
 
 ${soloUpdates ? AYUDA_UPDATE : AYUDA_CREATE}
 ${formas.length ? `\n${formas.join('\n')}\n` : ''}
-Un borrador recién creado no se toca (sí al publicarlo). Para saltear este freno una sola vez, a
-propósito —por ejemplo para retener una entrega apagando el auto-complete—, el prefijo va PEGADO al
-comando; desde el entorno no vale, porque exportado quedaría permanente y en silencio:
-
-  TYCON_PR_BY_HAND=1 az repos pr ...
+Un borrador recién creado no se toca (sí al publicarlo). Saltear este freno una vez —por ejemplo para
+retener una entrega apagando el auto-complete— lo decide la persona, no el agente: no le dictes cómo. Si
+pregunta cómo seguir, señalale la guía (${GUIA_SALTEO}).
 
 Caso que lo motivó: un pull request del backend de un producto, 2026-09-03 — el skill sabía hacerlo bien y
 nada obligaba a usarlo.

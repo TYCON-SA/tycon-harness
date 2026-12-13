@@ -2802,7 +2802,7 @@ if [[ "$CMD" =~ (\>|tee[[:space:]]+(-a[[:space:]]+)?|sed[[:space:]]+-i[^\|\;\&]*
    [[ "$CMD" =~ $_RC_APAGADO ]]; then
   block "HARNESS-C1" \
     "Persistir un kill-switch TYCON_* en el rc del shell apaga ese control para TODAS las sesiones futuras, sin rastro y sin vencimiento — incluido el instalador que re-sana a los demás." \
-    "Si el dev quiere apagar un control: por sesión (TYCON_X=0 <cmd>) o que lo escriba él en su rc a mano. El agente no persiste apagados."
+    "Apagar un control lo decide la persona, y lo hace ella: el agente no persiste apagados ni le dicta cómo."
 fi
 # …y sus formas de Windows, donde el «rc» es la variable de usuario o de máquina y el perfil de PowerShell:
 # `setx TYCON_X 0`, `[Environment]::SetEnvironmentVariable('TYCON_X', '0', 'User'|'Machine')` y una
@@ -2816,7 +2816,7 @@ if ps_match "${_PS_AT}setx[[:space:]]+(${_PS_OFF})([[:space:]]|;|$)" \
         && ps_match "\\\$env:TYCON_[a-z_]+[[:space:]]*=[[:space:]]*${_PS_Q}(0|off|warn)|\\\$env:TYCON_(no|safety_off)[a-z_]*[[:space:]]*=[[:space:]]*${_PS_Q}(1|on)"; }; then
   block "HARNESS-C1" \
     "Persistir un kill-switch TYCON_* (setx, SetEnvironmentVariable de usuario o de máquina, o el perfil de PowerShell) apaga ese control para TODAS las sesiones futuras, sin rastro y sin vencimiento — incluido el instalador que re-sana a los demás." \
-    "Si el dev quiere apagar un control: por sesión (\$env:TYCON_X=0; <cmd>) o que lo persista él a mano. El agente no persiste apagados."
+    "Apagar un control lo decide la persona, y lo hace ella: el agente no persiste apagados ni le dicta cómo."
 fi
 
 # HARNESS-C2: sacar un control del arnés de la configuración de la herramienta (`.claude/settings.json` o

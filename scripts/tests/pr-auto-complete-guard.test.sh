@@ -271,7 +271,7 @@ limpia; rc=$(corre "$BASE")
   && ok "T3 un create a main sin entrada automática nombra el borrador y la publicación completa" || no "T3 el cartel del create no nombra el borrador ($rc)"
 limpia; rc=$(corre "az repos pr update $ORG --id 5003 --auto-complete false")
 [ "$rc" -eq 2 ] && grep -q "Para retener una entrega ya encolada" "$TMP/err.txt" \
-  && ok "T3 el update que apaga la entrada automática nombra el prefijo para retener" || no "T3 el cartel del update no dice cómo retener ($rc)"
+  && ok "T3 el update que apaga la entrada automática dice cómo retener (se lo pide a la persona)" || no "T3 el cartel del update no dice cómo retener ($rc)"
 limpia; rc=$(corre "$BASE && az repos pr update $ORG --id 5004 --auto-complete false")
 [ "$rc" -eq 2 ] && grep -q -- "--draft true" "$TMP/err.txt" && grep -q "Para retener una entrega ya encolada" "$TMP/err.txt" \
   && ok "T3 con los dos frenados en un comando salen las dos líneas" || no "T3 los dos juntos no muestran las dos líneas ($rc)"
@@ -661,6 +661,22 @@ rc=$(correLab "$BIEN")
 [ "$rc" -eq 0 ] && ok "T564-OtroRepo_BienArmado_Pasa en otro repo el pedido bien armado sigue pasando" || no "T564-OtroRepo_BienArmado_Pasa lo frenó ($rc): $(head -c 300 "$TMP/err.txt")"
 rc=$(correLab "az repos pr create --source-branch wt/x --target-branch main --title t $CIERRE" "$TMP")
 [ "$rc" -eq 0 ] && ok "T564-OtroRepo_CarpetaSinRepo_Pasa fuera de un repo, el pedido bien armado pasa" || no "T564-OtroRepo_CarpetaSinRepo_Pasa lo frenó ($rc)"
+
+# T-1024 — ningún cartel le enseña al agente la salida puntual: la decide la persona y la explica la guía. Lo que decide
+# el freno no cambia (cada uno sigue frenando); el prefijo usado sigue dejando su constancia, que sí lo nombra.
+cartel_sin_salida(){ # <nombre> <rc>
+  [ "$2" -eq 2 ] && ! grep -q "TYCON_PR_BY_HAND" "$TMP/err.txt" && grep -q "Saltear este freno" "$TMP/err.txt" \
+    && ok "$1" || no "$1 rc=$2: $(head -c 400 "$TMP/err.txt")"
+}
+rc=$(corre "$BASE"); cartel_sin_salida "T1024-CartelCreate_NoNombraLaSalida" "$rc"
+rc=$(corre "az repos pr update $ORG --id 5003 --auto-complete false"); cartel_sin_salida "T1024-CartelRetener_NoNombraLaSalida" "$rc"
+grep -q "decíselo a la persona" "$TMP/err.txt" && ok "T1024-CartelRetener_SeLoPideALaPersona" || no "T1024-CartelRetener_SeLoPideALaPersona: $(head -c 300 "$TMP/err.txt")"
+rc=$(correEn "$JUG" "gh pr merge 77 --squash --auto"); cartel_sin_salida "T1024-CartelGhMerge_NoNombraLaSalida" "$rc"
+rc=$(correLab "$PRIV $CIERRE"); cartel_sin_salida "T1024-CartelSiDelDueno_NoNombraLaSalida" "$rc"
+rc=$(corre "$BASE")
+grep -q "Los salteos de los otros frenos" "$TMP/err.txt" && ok "T1024-Cartel_SenalaLaGuia" || no "T1024-Cartel_SenalaLaGuia: $(head -c 300 "$TMP/err.txt")"
+rc=$(corre "TYCON_PR_BY_HAND=1 $BASE")
+[ "$rc" -eq 0 ] && grep -q "TYCON_PR_BY_HAND=1: dejo armar" "$TMP/err.txt" && ok "T1024-PrefijoUsado_SigueValiendoConSuConstancia" || no "T1024-PrefijoUsado_SigueValiendoConSuConstancia rc=$rc"
 
 echo "─────────────"
 [ "$fallos" -eq 0 ] && { echo "✅ pr-sin-auto-complete: todo verde ($casos casos)"; exit 0; } || { echo "❌ pr-sin-auto-complete: $fallos falla(s) de $casos"; exit 1; }

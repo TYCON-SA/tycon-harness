@@ -1455,7 +1455,8 @@ test('OwnerNext_CaminoCortoDeRiesgoAlto_NoSeLeDelegaALaCoordinadora — @fix-T-8
   // la regla misma, sin owner-next: lo que no se puede leer o medir lo abre una persona, y los otros motivos del freno
   // (más archivos que el cupo, motivo vago) también
   const DR = require('../lib/delegation-routing.js');
-  const de = (comando, cwd = repo, destino = 'ses-a') => DR.deUnaPersona({ firma: 'adhoc-lane', casa: toy.casa, destino, palabras: comando ? palabras(comando) : null, cwd });
+  // con el perfil que delega el camino corto (no sólo de fábrica): el riesgo bajo no se exige (T-1026)
+  const de = (comando, cwd = repo, destino = 'ses-a') => DR.deUnaPersona({ firma: 'adhoc-lane', casa: toy.casa, destino, palabras: comando ? palabras(comando) : null, cwd, soloRiesgoBajo: false });
   assert.match(String(de(null)), /lo abre una persona/);
   assert.match(String(de(`${carril('src/combo/clientes.js')} --repo`)), /lo abre una persona/);
   assert.strictEqual(de(carril('src/combo/clientes.js')), null);
@@ -1487,13 +1488,16 @@ test('CaminoCorto_ConBanderasOIlegible_NoSeDaPorDelegable — @fix-T-852', (t) =
   fs.writeFileSync(path.join(conv, 'ses-a.jsonl'), `${JSON.stringify({ type: 'user', cwd: repo, message: { role: 'user', content: 'x' } })}\n`);
   const OW = require('../lib/owner-window.js');
   const DR = require('../lib/delegation-routing.js');
-  const de = (comando) => DR.deUnaPersona({ firma: 'adhoc-lane', casa: toy.casa, destino: 'ses-a', palabras: palabras(comando), cwd: repo });
+  const de = (comando, soloRiesgoBajo = false) => DR.deUnaPersona({ firma: 'adhoc-lane', casa: toy.casa, destino: 'ses-a', palabras: palabras(comando), cwd: repo, soloRiesgoBajo });
   const conBanderas = (archivo, extra = '') => `node ${MARKER} adhoc set --reason "arreglo del combo de clientes" --max-files 1 --data sin-cambio --file ${archivo} --terminal${extra}`;
   // con banderas se mide igual que en JSON: una ruta de riesgo alto lo abre una persona, en el freno y en owner-next
   assert.match(String(OW.pasaDelCupoDelegado(palabras(conBanderas('src/auth/login.js')), 5, repo)), /riesgo alto \(regla/);
   assert.match(String(de(conBanderas('src/auth/login.js'))), /riesgo alto \(regla/);
   // con banderas y sin riesgo, sigue delegable; un cupo de más, no
   assert.strictEqual(de(conBanderas('src/combo/clientes.js')), null);
+  // de fábrica (el perfil no lo nombra), el código de un producto lo abre una persona; una prueba, no (T-1026)
+  assert.match(String(de(conBanderas('src/combo/clientes.js'), true)), /sólo un camino corto de riesgo bajo/);
+  assert.strictEqual(de(conBanderas('src/combo/clientes.test.js'), true), null);
   assert.match(String(OW.pasaDelCupoDelegado(palabras(`node ${MARKER} adhoc set --reason "arreglo del combo de clientes" --max-files 9 --data sin-cambio --file src/combo/clientes.js --terminal`), 5, repo)), /supera/);
   // banderas que no se entienden, sin --terminal, o un JSON ilegible: no se midió, y lo abre una persona
   assert.match(String(OW.pasaDelCupoDelegado(palabras(`node ${MARKER} adhoc set --reason "arreglo del combo de clientes" --data sin-cambio --file src/combo/clientes.js`), 5, repo)), /no pude leer el camino corto/);
