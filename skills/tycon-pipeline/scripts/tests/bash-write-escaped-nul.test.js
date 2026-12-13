@@ -84,12 +84,13 @@ test('T3 AnsiC_NulEnVariableCuerpoYEntrada_Frena', () => {
     `xargs rm <<< $'${H}\\0zz'`, `xargs -0 rm <<< $'README.md\\0${H}'`, `bash -c $'true \\c@; rm ${H}'`,
     `F=$'a\\0${H}\\0'; xargs -0 rm <<< "$F"`, `pwsh -c $'rm ${H}\\0'`, `F=$'${H}\\C-@zz' sh -c 'rm "$F"'`,
     `export F=$'${H}\\C-@zz'; sh -c 'rm "$F"'`, `bash -c $'true \\u0000; rm ${H}'`, `bash -c $'true \\u0027; rm ${H} \\u0027'`,
-    `F=$'true \\u0027; rm ${H} \\u0027'; bash -c "$F"`, `F=$'true \\u0027; rm ${H} \\u0027'; eval "$F"`]) frena(c, cmd);
+    `F=$'true \\u0027; rm ${H} \\u0027'; bash -c "$F"`, `F=$'true \\u0027; rm ${H} \\u0027'; eval "$F"`,
+    `A=$'${H}\\C-@zz'; export F=$A; sh -c 'rm "$F"'`]) frena(c, cmd);
 });
 
 // T4 · lo que no es la historia sigue pasando, aunque lleve un NUL
 test('T4 AnsiC_NulSinHistoria_Pasa', () => {
   const c = corral();
   for (const cmd of [`echo x > $'README.md\\0zz'`, `rm $'README.md\\0'`, `cat $'${H}\\0zz'`, `printf 'a\\0b' > README.md`,
-    `xargs -0 cat <<< $'README.md\\0${H}'`, `bash -c $'cat ${H}\\u0000'`]) pasa(c, cmd);
+    `xargs -0 cat <<< $'README.md\\0${H}'`, `bash -c $'cat ${H}\\u0000'`, `A=$'README.md\\C-@zz'; export F=$A; sh -c 'rm "$F"'`]) pasa(c, cmd);
 });

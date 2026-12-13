@@ -778,8 +778,18 @@ function cuerpoConValores(cuerpo, asignados) {
     return dir;
   });
   const propias = new Set([...conPwd.matchAll(/(?:^|[\s;&|(])([A-Za-z_]\w*)=/g)].map((m) => m[1]));
-  const valoresDe = (n, hondo = 0) => (asignados.get(n) || []).slice(-8).map((v) => (hondo > 2 ? v
-    : String(v).replace(EXPANSION_DE_VARIABLE, (m, a, b) => { const x = valoresDe(a || b, hondo + 1); return x.length ? x[x.length - 1] : m; })));
+  // un valor armado con otra variable (`F=$A`) da una lectura por cada valor de ésa, en orden: un `$'…'` guarda varias
+  // (bash, zsh, bash 3.2), y la última, la que rige, queda al final. Las últimas ocho
+  const valoresDe = (n, hondo = 0) => (asignados.get(n) || []).slice(-8).flatMap((v) => {
+    if (hondo > 2) return [v];
+    const de = new Map();
+    for (const m of String(v).matchAll(EXPANSION_DE_VARIABLE)) { const x = m[1] || m[2]; if (!de.has(x)) de.set(x, valoresDe(x, hondo + 1)); }
+    const cuantas = Math.max(1, ...[...de.values()].map((x) => x.length));
+    return Array.from({ length: cuantas }, (_, k) => String(v).replace(EXPANSION_DE_VARIABLE, (m, a, b) => {
+      const x = de.get(a || b);
+      return x && x.length ? x[Math.min(k, x.length - 1)] : m;
+    }));
+  }).slice(-8);
   const nombres = [...new Set([...conPwd.matchAll(EXPANSION_DE_VARIABLE)].map((m) => m[1] || m[2]))]
     .filter((n) => !propias.has(n) && valoresDe(n).length);
   if (!nombres.length) return [conPwd];
