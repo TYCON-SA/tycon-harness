@@ -160,6 +160,23 @@ test('LectorComun_CopiaConT — `-t carpeta`, `-tcarpeta` y `--target-directory`
   assert.strictEqual(P.leerComando('cp a.ts src/', { cwd: CARPETA, home: CASA }).copias[0].conT, undefined);
 });
 
+// 🔴 Falla con: tomar por opción un nombre que empieza con `-` después de `--` (pase adversarial de U1c): `mv -- -a src/b.js`
+//    no tenía destino, y el freno de escrituras lo dejaba pasar.
+test('LectorComun_Copia_DobleGuion — después de `--`, un nombre con `-` es un archivo, esté donde esté', () => {
+  for (const [cmd, desde, hasta] of [
+    ['mv -- -a src/b.js', ['-a'], '/w/src/b.js'],
+    ['cp x.txt -- -c.json', ['x.txt'], '/w/-c.json'],
+    ['install -- -d src/x', ['-d'], '/w/src/x'],
+    ['ln -s -- -a src/b.js', ['-a'], '/w/src/b.js'],
+  ]) {
+    const [c] = P.leerComando(cmd, { cwd: CARPETA, home: CASA }).copias;
+    assert.ok(c, `${cmd}: sin copia`);
+    assert.deepStrictEqual(c.desde.map((d) => d.crudo), desde, cmd);
+    assert.strictEqual(lugar(c.hasta), hasta, cmd);
+  }
+  assert.strictEqual(P.leerComando('install -d src/x', { cwd: CARPETA, home: CASA }).copias.length, 0);
+});
+
 // 🔴 Falla con: tomar `<(…)` o `>(…)` entre comillas dobles por una sustitución de proceso: lo de después del `)` se leía
 //    fuera de sus comillas, y `echo "<a>(b)</a>" && ls` escribía en un archivo llamado «"».
 test('LectorComun_SustitucionDeProceso_EntreComillasEsTexto — `"<a>(b)</a>"` no escribe; `>(…)` sin comillas, sí', () => {

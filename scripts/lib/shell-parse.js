@@ -3641,8 +3641,11 @@ function leerCopia(prog, w, est, crudas) {
   let carpetaDestino = null;
   let carpetaCruda = null;
   let conCarpeta = false;                                             // con `-t`, aunque la carpeta no se sepa
+  const fin = w.indexOf('--', 1);                                     // después de `--`, todo es un archivo (`mv -- -a b`)
   for (let n = 1; n < w.length; n++) {
     const a = w[n];
+    if (n === fin) continue;
+    if (fin > 0 && n > fin) { args.push(a); crudosDe.push(crudaDe(crudas, n)); continue; }
     if (a !== null && (a === '-t' || a === '--target-directory')) { conCarpeta = true; carpetaDestino = w[n + 1] === undefined ? null : w[n + 1]; carpetaCruda = crudaDe(crudas, n + 1); n++; continue; }
     // `-t` junto a otras opciones cortas: `-rt carpeta`, o con la carpeta pegada (`-rt/x`, `-t/x`)
     const conT = a !== null && /^-([A-Za-z]*?)t([\s\S]*)$/.exec(a);
@@ -3667,7 +3670,7 @@ function leerCopia(prog, w, est, crudas) {
     args.push(a);
     crudosDe.push(crudaDe(crudas, n));
   }
-  if (prog === 'install' && w.includes('-d')) return null;
+  if (prog === 'install' && (fin > 0 ? w.slice(0, fin) : w).includes('-d')) return null;
   let desde;
   let hasta;
   let esCarpeta;

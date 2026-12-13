@@ -943,6 +943,21 @@ test('Freno_CdEntreComillas_NoCuentaComoOtroCd (U1c, repetición del corpus)', (
   ]) assert.equal(bash.cwdDelComando(cmd, repo), esperado, cmd);
 });
 
+// 🔴 Falla con: lo que el lector común no toma como copia o como escritura y el freno de antes sí leía (pase adversarial de
+//    U1c): un nombre con `-` tras `--`, un destino que empieza con `$(…)` sin comillas,
+//    y `truncate` con una ruta con espacio o detrás de `env -S`. El freno nuevo los dejaba pasar.
+test('Freno_DestinosQueElFrenoDeAntesLeia_SiguenLeyendose (U1c, pase adversarial)', () => {
+  for (const [cmd, destino] of [
+    ['mv -- -a src/b.js', 'src/b.js'],
+    ['cp x.txt -- -c.json', '-c.json'],
+    ['cp a $(pwd)/src/a.ts', '$(pwd)/src/a.ts'],
+    ['cp a b $(true)', 'b'],
+    ['truncate -s 0 "src/a b.ts"', 'src/a b.ts'],
+    ['sudo truncate -s 0 "src/a b.ts"', 'src/a b.ts'],
+    ['env -S "truncate -s 0 src/a.ts"', 'src/a.ts'],
+  ]) assert.ok(bash.extractWriteTargets(cmd, { keep: () => true }).includes(destino), cmd);
+});
+
 test('T30 Freno_GestoresDePaquetes_Pasan', () => {
   const { stateDir, repo } = corridaAbierta();
   const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } });

@@ -519,16 +519,21 @@ function destinosDeUnaLectura(r, keep, out) {
   }
   for (const c of r.copias) {
     if (c.adentro) continue;
-    // un destino que empieza con la salida de un comando no se toma (`cp a "$(git rev-parse --show-toplevel)/x"`): puede
-    // quedar en nada (`cp a b $(true)`), y el destino es el de antes
+    // un destino que empieza con la salida de un comando (`cp a $(pwd)/x`, `cp a b $(true)`) cuenta, y también el de
+    // antes, que es el destino si la salida queda en nada; entre comillas, sólo el de antes
     const q = String(c.hasta.crudo || '').replace(/^["']/, '');
     const cuenta = q.startsWith('$((') && adentroDeUnaCuenta(q, 0, cierreDeUnaSustitucion(q, 0)) !== null;
-    if (cuenta || !/^(?:\$\(|`)/.test(q)) for (const t of palabrasDelDestino(c.hasta)) sumar(t);
-    else if (c.desde.length) for (const t of palabrasDelDestino(c.desde[c.desde.length - 1])) sumar(t);
+    const sust = !cuenta && /^(?:\$\(|`)/.test(q);
+    if (!sust || q === String(c.hasta.crudo || '')) for (const t of palabrasDelDestino(c.hasta)) sumar(t);
+    if (sust && c.desde.length) for (const t of palabrasDelDestino(c.desde[c.desde.length - 1])) sumar(t);
     // con `-t`, cuenta también cada archivo que llega: copiar código a una carpeta del repo es escribir código
     if (c.conT) for (const h of palabrasDelDestino(c.hasta)) for (const d of c.desde) for (const t of palabrasDelDestino(d)) sumar(`${h.replace(/\/$/, '')}/${t.replace(/^.*\//, '')}`);
   }
   for (const c of r.comandos) {
+    // `truncate … f` escribe el último (también tras `sudo`, `nohup` o `env -S`)
+    const pal = c.palabras || [];
+    const ult = pal.length < 2 ? '' : typeof pal[pal.length - 1] === 'string' ? pal[pal.length - 1] : palabraConAnsi((c.crudas || []).slice(-1)[0] || '');
+    if (!c.adentro && c.programa === 'truncate' && ult && ult !== 'truncate' && !ult.startsWith('-')) sumar(ult);
     if (c.adentro || !OTRO_COPIADOR.test(String(c.programa || ''))) continue;
     const crudas = (c.crudas || []).map((w) => palabraConAnsi(w));
     // (el programa disfrazado, `rsync$x`: la primera palabra que lo nombra)
