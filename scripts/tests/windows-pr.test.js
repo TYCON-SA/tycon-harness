@@ -209,8 +209,10 @@ test('T9 el repo de juguete: la versión publicada lleva su etiqueta y la nueva 
   const src = path.join(d, 'src');
   fs.mkdirSync(src);
   const env = Object.assign({}, process.env, { GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' });
-  // sin la configuración de git de la máquina (ganchos globales, firma de commits): sólo este repo
-  env.GIT_CONFIG_GLOBAL = os.devNull;
+  // sin la configuración de git de la máquina (ganchos globales, firma de commits): sólo este repo. Un archivo vacío y no
+  // os.devNull, que en Windows es \\.\nul y git no lo abre como configuración
+  env.GIT_CONFIG_GLOBAL = path.join(d, 'gitconfig-vacia');
+  fs.writeFileSync(env.GIT_CONFIG_GLOBAL, '');
   env.GIT_CONFIG_NOSYSTEM = '1';
   const g = (...a) => {
     const r = spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-C', src, ...a], { encoding: 'utf8', env, timeout: 30000 });
