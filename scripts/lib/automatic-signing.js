@@ -20,7 +20,9 @@ const SOLO_DEL_DUENO = new Set(['adversarial-skip', 'review-skip']);
 // dice «el arnés» (write-findings la rechazaría después). Va por la delegación, que nombra al dueño, o por su click
 const SIEMPRE_CON_PERSONA = new Map([['critical-waiver', 'un crítico lo decide una persona: va por la delegación o por el click del dueño, no como trámite'],
   // que la sesión detenida se retome sola sería el mismo bucle que la detuvo
-  ['autonomy-resume', 'volver al modo autónomo lo decide una persona o la coordinadora: no sale como trámite']]);
+  ['autonomy-resume', 'volver al modo autónomo lo decide una persona o la coordinadora: no sale como trámite'],
+  // el freno del guardado ajeno acepta la delegación: como trámite, la sesión frenada se dejaría pasar sola (T-655)
+  ['adhoc-lane:guardado-ajeno', 'un guardado ajeno lo deja pasar una persona o la coordinadora por delegación: no sale como trámite']]);
 
 /**
  * ¿`firma` es de trámite? `{ ok, motivo? }`. `perfil()` → `{ delegated_signing, owner_only, levels }`, para las

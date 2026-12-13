@@ -260,6 +260,22 @@ test('T3 AllowForeignSave_SoloLaPersona @story-8.236 @ac-3', () => {
   const rd = permitir(d, { delegadaPor: 'ses-coord' });
   assert.strictEqual(rd.status, 0, `${rd.stdout}${rd.stderr}`);
   assert.strictEqual(permiso(d).via, 'delegacion');
+  // 🔴 Falla con: el freno acepta sólo el click o la terminal, y el permiso delegado no deja pasar nunca (T-655: la sesión
+  // quedaba trabada con un «dejó pasar» que no servía). Pasa una vez, como el del click
+  assert.strictEqual(d.decidir('git commit -m constancia'), null, 'con el permiso delegado, el mismo guardado pasa');
+  assert.ok(adhocLog(d).some((x) => x.kind === 'ADHOC_FOREIGN_SAVE_USED' && x.via === 'delegacion'), 'el registro dice que pasó por delegación');
+  const otraVez = d.decidir('git commit -m constancia');
+  assert.ok(otraVez && /adhoc allow-foreign-save/.test(otraVez.texto), 'la segunda vez frena con un pedido nuevo');
+  // 🔴 Falla con: la firma de trámite (la da el arnés solo) vuelve como la delegación, con `automatica`, y se anotaba como
+  // ella: con el freno aceptando la delegación, la sesión frenada pasaría sin persona ni coordinadora (T-655, Fable)
+  const auto = escenario('t3-automatica');
+  auto.decidir('git commit -m constancia');
+  for (const opts of [{ via: 'automatica' }, { via: 'automatica', delegadaPor: 'ses-coord' }]) {
+    const ra = permitir(auto, opts);
+    assert.notStrictEqual(ra.status, 0, `${JSON.stringify(opts)}: ${ra.stdout}${ra.stderr}`);
+    assert.strictEqual(permiso(auto), null, `${JSON.stringify(opts)}: la firma de trámite no anota el permiso`);
+  }
+  assert.ok(!adhocLog(auto).some((x) => x.kind === 'ADHOC_FOREIGN_SAVE_ALLOWED'), 'ni lo registra como permitido');
 
   // el pedido cambia entre el cuadro y el anotado: no anota
   const cambia = path.join(tmp('cambia-'), 'cambia.js');
@@ -395,12 +411,13 @@ test('T4 Permiso_UnaVezYParaLoQueSeVio @story-8.236 @ac-4', async () => {
   fs.writeFileSync(fa.permisoPath(e.state, e.sid), JSON.stringify({ ...p, at: new Date(Date.now() - 31 * 60 * 1000).toISOString() }));
   assert.match(e.decidir(cmd).texto, /adhoc allow-foreign-save/);
 
-  // un permiso que no anotó una persona, o con una hora que no llegó, no vale (SEG-FA-5 de la revisión)
+  // un permiso que no anotó `allow-foreign-save` (la ventana de permiso), o con una hora que no llegó, no vale (SEG-FA-5
+  // de la revisión). La delegación sí vale desde que el dueño la delegó (19/11, ratificado en T-655): la mide la T3
   e.reiniciar();
   conPermiso(e, cmd);
   const bueno = permiso(e);
   const pedidoAhora = leerCarril(e.state, e.sid).guardadoAjeno;
-  for (const malo of [{ ...bueno, via: 'delegacion' }, { ...bueno, via: 'ventana' }, { ...bueno, at: new Date(Date.now() + 10 * 60 * 1000).toISOString() }]) {
+  for (const malo of [{ ...bueno, via: 'ventana' }, { ...bueno, via: 'una-que-no-existe' }, { ...bueno, at: new Date(Date.now() + 10 * 60 * 1000).toISOString() }]) {
     fs.writeFileSync(fa.permisoPath(e.state, e.sid), JSON.stringify(malo));
     assert.strictEqual(fa.reclamarPermiso(e.state, e.sid, pedidoAhora), false, JSON.stringify({ via: malo.via, at: malo.at }));
   }
@@ -1025,6 +1042,9 @@ test('T9 GuardadoAjeno_DosPerfiles @story-8.236 @ac-9', () => {
   assert.doesNotMatch(arnes, /dueño/);
   assert.match(arnes, /coordinadora/);
   assert.match(arnes, /delegación/);
+  // la coordinadora firma por delegación cuando el perfil se la da (T-655): el texto ya no dice que no vale
+  assert.match(arnes, /la coordinadora por delegación si el perfil se la da/);
+  assert.doesNotMatch(arnes, /No vale por delegación/);
   assert.match(arnes, /constancias/);
   for (const t of [producto, arnes]) assert.match(t, /adhoc allow-foreign-save/);
   // el cuadro no nombra las piezas de la capa de mantenimiento

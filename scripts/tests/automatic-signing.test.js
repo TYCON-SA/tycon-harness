@@ -233,6 +233,17 @@ test('T1 AutomaticSigning_CriticalWaiver_NeverTramite — la exención de un cr�
   assert.strictEqual(cw.constanciaInvalida(conVia({ via: 'click' })), null);
 });
 
+// T-655 (decisión A1 del dueño, 12/12): el freno del guardado ajeno acepta el permiso de la delegación. Como trámite, el
+// arnés lo firmaba solo y lo anotaba como la delegación, así que la sesión frenada pasaba sin persona ni coordinadora.
+// 🔴 Falla con: `adhoc-lane:guardado-ajeno` fuera de SIEMPRE_CON_PERSONA (el perfil la lista y sale como trámite)
+test('T655 AutomaticSigning_GuardadoAjeno_NeverTramite — el guardado ajeno no sale solo aunque el perfil lo delegue', () => {
+  const perfil = () => ({ delegated_signing: ['plan-approval', 'adhoc-lane:guardado-ajeno'], owner_only: [] });
+  const r = A.esDeTramite({ firma: 'adhoc-lane:guardado-ajeno', perfil });
+  assert.strictEqual(r.ok, false, JSON.stringify(r));
+  assert.match(r.motivo, /una persona o la coordinadora por delegación/);
+  assert.ok(A.esDeTramite({ firma: 'plan-approval', perfil }).ok, 'lo demás de la lista sigue saliendo solo');
+});
+
 test('AutomaticSigning_RegistroComun_AceptaLaViaYCuentaSinPersona', (t) => {
   const casa = casaNueva(t);
   const r = require('../lib/signature-log.js').appendSignature({ signature: 'plan-approval', via: 'automatic', signer: A.FIRMANTE, orderedBy: 'ses-a', target: 'ses-a', reason: 'x', home: casa, now: AHORA, huella: () => ({ huella: 'f'.repeat(16) }) });
