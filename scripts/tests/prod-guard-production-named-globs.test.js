@@ -143,6 +143,11 @@ test('NombreProtegidoDeletreadoConComodines_Frena @fix-T-1069', (t) => {
     [`rm -rf sr["c"]{/../${T},x}`, m.repo],
     [`rm ["p"]roduction-index.json`],
     [`rm prod["u"]ction-index.json`],
+    // una clase no cruza una barra (escrita, escapada o entre comillas): son dos carpetas, y con dos `..` se vuelve a la
+    // raíz de .tycon
+    [`mkdir -p '${T}/x[]/y]' && rm ${T}/x[\\]/y]/../../${PROD}.json`, m.repo],
+    [`rm ${T}/x["]"/y]/../../${PROD}.json`, m.repo],
+    [`cd ${T}/x[\\]/y]/../.. && rm ${PROD}.json`, m.repo],
     [`rm ${e}/["\$(echo "p]")"]roduction-index.json`],
     [`rm ${e}/[\`echo ]\`p]roduction-index.json`],
     // fuera de la carpeta del estado cuenta el nombre, como el literal
