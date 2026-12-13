@@ -200,3 +200,72 @@ test('Constancias_DetalleDeUnPendiente_NoCorre', () => {
     for (const c of frenan) assert.ok(frena(correr(c)), `frena: ${c}`);
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }
 });
+
+// 🔴 Falla con (T-1087): `tar -xOf copia.tar scripts/hooks/x.js > <carpeta temporal>/x.js` desde un repo frenaba «trae
+// una constancia»: el freno leía que el archivo entero caía en el repo, y la copia traía pruebas con «control-changes»
+// en el nombre. `-O` (`--to-stdout`) no escribe ningún archivo: lo que escribe es la redirección, que se mira aparte.
+// Una constancia como destino (redirección, `tee`, `cp`, `mv`), `tar` sin `-O`, la `O` como valor de `-C` o con una
+// opción que corre un programa siguen frenando.
+test('Constancias_TarALaSalida_NoEscribeEnElRepo', () => {
+  const repo = repoDePrueba();
+  const lab = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lab-tar-salida-')));
+  try {
+    for (const f of ['scripts/hooks/guard.js', 'scripts/tests/control-changes-x.test.js']) {
+      fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+      fs.writeFileSync(path.join(repo, f), 'x');
+    }
+    execFileSync('tar', ['-cf', path.join(lab, 'copia.tar'), '-C', repo, 'scripts', '.github'], { stdio: 'ignore', windowsHide: true });
+    const T = path.join(lab, 'copia.tar');
+    const correr = corredor(repo);
+    const pasan = [
+      `tar -xOf ${T} scripts/hooks/guard.js > ${lab}/guard.js`,
+      `tar -xf ${T} -O scripts/hooks/guard.js > ${lab}/guard.js`,
+      `tar --to-stdout -xf ${T} scripts/hooks/guard.js > ${lab}/guard.js`,
+      `tar xOf ${T} scripts/hooks/guard.js > ${lab}/guard.js`,
+      `bsdtar -xOf ${T} scripts/hooks/guard.js | head -5`,
+    ];
+    for (const c of pasan) { const r = correr(c); assert.ok(!frena(r), `pasa: ${c}: ${motivo(r)}`); }
+    const frenan = [
+      `tar -xf ${T}`,
+      `tar -xf ${T} scripts/tests`,
+      // la `O` pegada a `-C` es la carpeta «O», dentro del repo
+      `tar -xCO -f ${T}`,
+      `tar -xOf ${T} --to-command='sh -c x'`,
+      `tar -xOf ${T} --use-compress-program=sh`,
+      `tar -xf ${T} --exclude -O`,
+      `tar -xf ${T} -- .github -O`,
+      `tar -xOf ${T} .github/control-changes/c.json > .github/control-changes/c.json`,
+      `tar -xOf ${T} .github/control-changes/c.json | tee .github/control-changes/c.json`,
+      // la vuelta desde la carpeta temporal a una constancia
+      `cp ${lab}/c.json .github/control-changes/c.json`,
+      `mv ${lab}/c.json .github/control-changes/c.json`,
+    ];
+    for (const c of frenan) assert.ok(frena(correr(c)), `frena: ${c}`);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(lab, { recursive: true, force: true });
+  }
+});
+
+test('Constancias_TarALaSalida_LeeLasLetras', () => {
+  const { aLaSalida } = require(path.join(SCRIPTS, '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'bash-gate-archives.js'));
+  for (const args of [['-xOf', 'a.tar'], ['xOf', 'a.tar'], ['-x', '-O', '-f', 'a.tar'], ['--to-stdout', '-xf', 'a.tar'], ['-xvOf', 'a.tar']]) {
+    assert.strictEqual(aLaSalida('tar', args), true, args.join(' '));
+  }
+  const noSalen = [
+    ['-xf', 'a.tar'], ['-xfO.tar'], ['-xCO', '-f', 'a.tar'], ['-xf', 'a.tar', 'O'],
+    ['-xOf', 'a.tar', '--to-command=sh'], ['-xOf', 'a.tar', '-I', 'sh'], ['-xOI', 'sh', '-f', 'a.tar'],
+    // abreviadas, que GNU tar acepta (la revisión de Fable)
+    ['-xOf', 'a.tar', '--use-compress-prog=sh'], ['-xOf', 'a.tar', '--verb'],
+    // «-O» como valor de otra opción o como nombre después de `--`: tar escribe a disco (la revisión de Fable)
+    ['-xf', 'a.tar', '--exclude', '-O'], ['-xf', 'a.tar', '-C', '-O'], ['-xf', 'a.tar', '-X', '-O'], ['-xf', 'a.tar', '-T', '-O'],
+    ['-xf', 'a.tar', '-b', '-O'], ['-xf', 'a.tar', '--', '.github', '-O'], ['-x', '-f', '-O'],
+    // bsdtar deja de leer opciones en el primer nombre; una palabra que cambia el shell puede ser cualquier opción
+    ['-xf', 'a.tar', '.github', '-O'], ['-xf', 'a.tar', '$(echo --exclude)', '-O'], ['-xf', 'a.tar', '$X', '-O'],
+    ['-xf', 'a.tar', '`echo --`', '.github', '-O'],
+  ];
+  for (const args of noSalen) {
+    assert.strictEqual(aLaSalida('tar', args), false, args.join(' '));
+  }
+  assert.strictEqual(aLaSalida('unzip', ['-xOf', 'a.zip']), false);
+});

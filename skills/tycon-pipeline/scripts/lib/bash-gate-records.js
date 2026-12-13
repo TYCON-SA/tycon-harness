@@ -469,7 +469,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       const extrae = c === 'unzip' ? !args.some((w) => /^-[^-]/.test(w) && /[lZtpv]/.test(w.slice(1).split('d')[0]))
         : c === 'cpio' ? args.some((w) => /^-[A-Za-z]*i/.test(w) || w === '--extract') && !args.some((w) => /^-[A-Za-z]*t/.test(w) || w === '--list')
           : args.some((w, k) => /^-[A-Za-z]*x/.test(w) || (k === 0 && /^[A-Za-z]*x[A-Za-z]*$/.test(w)) || w === '--extract' || w === '--get');
-      if (!extrae) continue;
+      if (!extrae || AR.aLaSalida(c, args)) continue;
       const dirs = lleva(c === 'unzip' ? ['-d'] : c === 'cpio' ? ['-D', '--directory'] : ['-C', '--directory']);
       const destinos = dirs.length ? dirs.map((d) => AR.carpetaDeMktemp(cmd, d) || abs(d)) : [raiz];
       const enFirma = destinos.find(carpetaDeFirma);
