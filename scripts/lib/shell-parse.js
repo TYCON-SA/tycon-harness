@@ -2829,6 +2829,8 @@ function finDelCompuesto(texto, j, f, cierre) {
   const borde = (k) => k < 0 || k >= texto.length || /[\s;&|()]/.test(texto[k]);
   // detrás de un cierre puede ir pegada una redirección (`}>/dev/null`, `done<x`): también es borde
   const bordeTras = (k) => borde(k) || /[<>]/.test(texto[k]);
+  // un cierre cuenta sólo donde empieza un comando (tras `;`, un salto, `&` o `|`): en `echo done` es una palabra
+  const enComando = (k) => { let a = k - 1; while (a >= j && /[ \t]/.test(texto[a])) a--; return a < j || /[;\n&|]/.test(texto[a]); };
   for (let i = j; i < texto.length; i++) {
     if (!f(i)) continue;
     const c = texto[i];
@@ -2841,7 +2843,7 @@ function finDelCompuesto(texto, j, f, cierre) {
       if (arriba === '(') { pila.pop(); if (!pila.length) return i + 1; }
       continue;
     }
-    if ((c === '{' || c === '}') && borde(i - 1) && (c === '{' ? borde(i + 1) : bordeTras(i + 1))) {
+    if ((c === '{' || c === '}') && borde(i - 1) && (c === '{' ? borde(i + 1) : bordeTras(i + 1) && enComando(i))) {
       if (c === '{') pila.push('{');
       else if (arriba === '{') { pila.pop(); if (!pila.length) return i + 1; }
       continue;
@@ -2849,7 +2851,8 @@ function finDelCompuesto(texto, j, f, cierre) {
     if (!/[a-z]/.test(c) || !borde(i - 1)) continue;
     const m = /^[a-z]+/.exec(texto.slice(i, i + 8));
     const palabra = m[0];
-    if (!(/^(?:fi|done|esac)$/.test(palabra) ? bordeTras : borde)(i + palabra.length)) { i += palabra.length - 1; continue; }
+    if (!(/^(?:fi|done|esac)$/.test(palabra) ? bordeTras : borde)(i + palabra.length)
+      || (/^(?:fi|done|esac)$/.test(palabra) && !enComando(i))) { i += palabra.length - 1; continue; }
     if (ABRE_COMPUESTO[palabra] && palabra !== '{' && palabra !== '(') pila.push(palabra);
     else if (palabra === 'fi' || palabra === 'done' || palabra === 'esac') {
       const k = pila.map((x) => ABRE_COMPUESTO[x]).lastIndexOf(palabra);

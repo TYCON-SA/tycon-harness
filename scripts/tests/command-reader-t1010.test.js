@@ -256,3 +256,15 @@ test('T1010_Fable2_NoglobTrasOtro_RedireccionPegadaAlCierre_TimeConValor', () =>
   assert.deepStrictEqual(de(leer('CI=1 time -o t.log npm test'), 'npm')[0].crudas, ['npm', 'test']);
   assert.deepStrictEqual(de(leer('A=1 time -f %e npm test'), 'npm')[0].crudas, ['npm', 'test']);
 });
+
+// 🔴 Falla con (tercera mirada de Fable): un `done`, `fi`, `esac` o `}` que es una palabra de otro comando (`echo
+// done>/dev/null`, `echo done;`) cerraba el compuesto antes de tiempo y lo que seguía no leía la tubería.
+test('T1010_Fable3_PalabraDeCierreQueNoEsComando_NoCierraElCompuesto', () => {
+  for (const cmd of ["printf 'a\\ngit push\\n' | while read a; do echo done>/dev/null; bash; done",
+    "printf 'a\\ngit push\\n' | while read a; do echo done; bash; done",
+    "printf 'a\\ngit push\\n' | { echo }>/dev/null; bash; }",
+    "printf 'a\\ngit push\\n' | if true; then echo fi>x; bash; fi"]) {
+    const r = leer(cmd);
+    assert.ok(de(r, 'git').length, `${JSON.stringify(cmd)}: ${ver(r)}`);
+  }
+});
