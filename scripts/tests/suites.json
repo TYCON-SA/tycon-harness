@@ -6633,6 +6633,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1093: las reglas de borrado del freno de seguridad (FS-C1…FS-C5) no leen como comandos el texto de un heredoc entre comillas que un cat o un tee escriben a un documento (.md, .txt): una nota con «(del pase de …): … su -c / bash …» pasa. Lo que borra sigue frenado: el heredoc que alimenta a un shell, un python o un | sh, el que no lleva comillas, el guion escrito y corrido, el documento que se vuelve a nombrar (también dentro de comillas dobles), el tee sin > /dev/null en un grupo que va a un shell, el heredoc sin cierre, el << dentro de un pwsh -c y el borrado fuera de todo heredoc.",
+      "raiz": "arnes",
+      "ruta": "tests/fs-heredoc-text.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el reloj propio del freno de seguridad: con un jq que se queda esperando (y un nieto que deja la salida abierta), el freno frena a su tope en vez de dejar que venza el de la herramienta, que correría el comando sin mirar; un comando común no espera y un tope fuera de rango usa el de fábrica. Salteada en Windows: el jq de mentira no se lanza sin .exe.",
       "raiz": "arnes",
       "ruta": "tests/safety-guard-clock.test.js",
