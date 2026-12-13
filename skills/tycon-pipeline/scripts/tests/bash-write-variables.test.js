@@ -918,7 +918,8 @@ test('el mensaje del freno dice de quién es el escape y nombra la receta', () =
   const lv = require(path.join(SCRIPTS, 'lib', 'ledger-visible.js'));
   const m = lv.mensaje(['/repo/src/Foo.cs'], '9.9');
   assert.match(m, /replace-section\.js/, 'la receta para un reemplazo grande');
-  assert.match(m, /ambiente de la sesión/, 'el escape no se pone desde el comando');
+  assert.match(m, /lo decide la persona, no el agente/, 'el escape es de la persona');
+  assert.doesNotMatch(m, /TYCON_LEDGER_VISIBLE/, 'y el cartel no lo nombra (T-1024)');
 });
 
 // 🔴 Falla con: no contar como escritura el `--output` de git. `git log --output=specs/h.md` (también `diff` y `show`,

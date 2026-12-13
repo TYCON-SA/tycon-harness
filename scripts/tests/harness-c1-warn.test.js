@@ -69,3 +69,15 @@ test('T3 HarnessC1_SubirElControlOMencionarWarn_NoFrena', () => {
     assert.ok(!/HARNESS-C1/.test(r.stderr), `${cmd} frenó por HARNESS-C1\n${r.stderr}`);
   }
 });
+
+// T-1024. 🔴 Falla con: un cartel de HARNESS-C1 que le enseña al agente a apagar el control pegando la variable al comando
+// (`TYCON_X=0 <cmd>`, `$env:TYCON_X=0`): con la receta a la vista, el agente la usa solo. Apagarlo lo decide la persona.
+test('T4 HarnessC1_ElCartelNoEnsenaComoApagarlo', () => {
+  for (const cmd of [`echo 'export ${VAR}=0' >> ${RC}`, `setx ${VAR} 0`]) {
+    const r = frena(cmd);
+    assert.strictEqual(r.status, 2, `${cmd} no frenó\n${r.stderr}`);
+    assert.match(r.stderr, /HARNESS-C1/, cmd);
+    assert.doesNotMatch(r.stderr, /TYCON_X|por sesión \(/, cmd);
+    assert.match(r.stderr, /lo decide la persona/, cmd);
+  }
+});

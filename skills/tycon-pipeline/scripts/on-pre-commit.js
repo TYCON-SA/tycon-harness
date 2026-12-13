@@ -1610,7 +1610,7 @@ function main() {
 
       if (decision.action === 'block') {
         console.error(`🔴 tycon-atdd-commit BLOQUEADO\n${decision.message}\n` +
-          `Escape: TYCON_ATDD_COMMIT_GATE=off git commit ...  (queda en bypass.log)`);
+          'Saltear este aviso lo decide la persona, no el agente: no le dictes cómo.');
         atddCommit.pruneFileEvents(stateDir, sessionId, repoRoot);
         process.exit(2);
       }
@@ -2340,7 +2340,7 @@ function main() {
       lines.push('       (b) Story SIN nada que auditar (docs/config puros) — lo decide la persona, con su firma sobre la historia:');
       lines.push('           advisors_exempt: true');
       lines.push('           advisors_exempt_reason: "<razón concreta>"');
-      lines.push('       (c) Kill-switch del dev: TYCON_ADVISORS_GATE=off.');
+      lines.push('       (c) Apagar este control lo decide la persona, no el agente: no le dictes cómo.');
     } else if (v.reason === 'sin-testigo' || v.reason === 'no-roster' || v.reason === 'roster-fabricado'
                || v.reason === 'roster-invalido' || v.reason === 'roster-ilegible') {
       // "revisor ≠ autor": el rastro tiene que decir QUIÉN revisó, y coincidir con los revisores
@@ -2369,7 +2369,7 @@ function main() {
       lines.push('                  "reviewers": [{"agent":"<advisor que revisó>","kind":"subagente"}],');
       lines.push('                  "sin_testigo": "<motivo>" }');
       lines.push('           Viaja en el commit y se ve en el PR — a diferencia de un interruptor, deja rastro y se puede contar.');
-      lines.push('       (c) Kill-switch de emergencia: TYCON_ROSTER_GATE=off (queda sin rastro en el diff: usalo sólo si (b) no aplica).');
+      lines.push('       (c) Apagar este control lo decide la persona, no el agente (no deja rastro en el diff): no le dictes cómo.');
     } else if (v.reason === 'exencion-sin-constancia') {
       lines.push(`     La historia ${require('./lib/exemptions.js').mensajeDeFalta(v.campos, v.storyId)}`);
       lines.push('     Una exención escrita a mano, por consola o con un parche no la trae: sacala de la historia, o pedile la firma a la persona.');
