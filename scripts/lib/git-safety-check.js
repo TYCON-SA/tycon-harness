@@ -192,10 +192,11 @@ function decidir(cmd, { cwd, home } = {}, { enUnTexto = false } = {}) {
     .some((r) => /^\s*git\s/.test(r) && decidir(r, { cwd, home }, { enUnTexto: true }).frena.length > 0))) {
     dudas.push('un renglón de texto que arranca con un git que frena, y el texto puede ir a algo que lo corre');
   }
-  // Se va con T-998. El lector común no lee el código de un intérprete que corre (un archivo que el comando escribe y
-  // corre con node o python, `node -e '…'`, `python3 -c '…'`), y ese código puede lanzar `git` (execSync, os.system).
-  // El freno de hoy lo frenaba por el texto; mientras el lector no lo ofrezca, se juzga además lo de hoy (caso del
-  // corpus: un guion de node escrito y corrido que hacía un commit con core.hooksPath=/dev/null).
+  // Límite conocido del lector, parche que se queda (T-1010). El lector da la duda cuando el código de un intérprete
+  // (de `-c`/`-e`, de la entrada, de un archivo escrito y corrido) llama a un shell por sus formas conocidas (execSync,
+  // os.system…), pero no lee el código: una llamada disfrazada (`__import__('os').system(…)`) no la ve. El freno sigue
+  // juzgando además lo de hoy (caso del corpus: un guion de node escrito y corrido que hacía un commit con
+  // core.hooksPath=/dev/null).
   // También el que lee su código de la entrada: `python3 - <<EOF`, `python3 <<EOF`, `cat x.py | node`.
   // Con opciones adelante (`node --input-type=module <<EOF`, `python3 -u <<EOF`) o detrás de un lanzador (`uv run python -`).
   const correCodigo = (lectura.escritoYCorrido || []).some((e) => e && e.corrido && e.corrido.porShell === false)
@@ -211,23 +212,20 @@ function decidir(cmd, { cwd, home } = {}, { enUnTexto = false } = {}) {
         // intérprete en el comando y un texto que nombra git
         || (lectura.textos || []).some((t) => /(^|[\s;&|(`'"])git\s/.test(String(t)));
     });
-  if (correCodigo) dudas.push('código de un intérprete que corre: el lector común no lo lee (se va con T-998)');
-  // Se va con T-998. Un guion que el comando escribe con un texto que no se sabe entero (`echo "… $MSG" > c.sh && bash
-  // c.sh`) no se lee y el lector no lo da como duda; el freno de hoy lo frenaba por el texto.
-  if ((lectura.escritoYCorrido || []).some((e) => e && e.corrido && e.corrido.porShell !== false && (!e.escritura || e.escritura.texto == null))) {
-    dudas.push('un guion escrito con un texto que no se sabe entero, y corrido (se va con T-998)');
-  }
+  if (correCodigo) dudas.push('código de un intérprete que corre: el lector común no lo lee entero');
+  // (un guion escrito con un texto que no se sabe entero y corrido ya lo da el lector como duda desde T-1010)
   for (const c of lectura.comandos || []) {
-    // Se va con T-998. Un lanzador que el lector no conoce (`xcrun git …`, `op run -- git …`) deja a git como palabra:
-    // el freno de hoy lo frenaba por el texto
+    // Límite conocido del lector, parche que se queda (T-1010). Un lanzador que el lector no conoce deja a git como
+    // palabra (el lector conoce `xcrun` y `op run` desde T-1010, pero no puede conocerlos a todos): el freno de hoy lo
+    // frenaba por el texto
     const prog = SP.nombreDePrograma(c.programa).toLowerCase();
     // (o dentro del texto que le pasa a un shell: `op run -- sh -c 'git commit …'`), salvo en los programas que sólo
     // imprimen o buscan y en los que el lector ya sigue
     const otras = (c.palabras || []).slice(1);
     if (prog !== 'git' && otras.some((w) => w !== null && SP.nombreDePrograma(w).toLowerCase() === 'git')) {
-      dudas.push(`git como palabra de ${prog}, un lanzador que el lector común no conoce (se va con T-998)`);
+      dudas.push(`git como palabra de ${prog}, un lanzador que el lector común no conoce`);
     } else if (prog !== 'git' && !SIGUE_O_IMPRIME.has(prog) && otras.some((w) => w !== null && /(^|[\s;&|(`])git\s/i.test(w))) {
-      dudas.push(`un texto con git en una palabra de ${prog}, que el lector común no sigue (se va con T-998)`);
+      dudas.push(`un texto con git en una palabra de ${prog}, que el lector común no sigue`);
     }
     if (prog !== 'git' || !Array.isArray(c.palabras)) continue;
     // una palabra del git que no se sabe (una variable, `$(…)`) puede ser la rama, la bandera o la carpeta: «no sé». No

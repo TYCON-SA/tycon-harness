@@ -4,13 +4,13 @@
  *
  * T1  Arranque_FaltaUnaVariable_NoArranca          T19 Rutas_SinDeclaracion_NoArranca
  * T2  Arranque_RegistroSinSecretos                 T33 PrimerMantenedor_SoloSinLista
- * T6  Imagen_DockerfileSinPrivilegiosNiPruebas     T39 Nucleo_SinNube
+ * T6  Imagen_DockerfileSinPrivilegiosNiPruebas     T39a Nucleo_SinNube_Texto
  * T7  Codigo_SinValoresDeUnaOrganizacion           T42 Vida_NoDependeDelFreno
  *
  * T20 Salir_UnaPuerta_NoVuelveAEntrar            T21 Salir_DetrasDelCandado_PasaPorAuthLogout
  * T22 Saliste_SinSesion_SinRedireccion_EnElIdioma
  *
- * Y T29 2.28-Healthz_FrenadoSinUltimoBueno.
+ * Y T29 2.28-Healthz_FrenadoSinUltimoBueno, y T39b Nucleo_SinNube_ArrancaSinVariablesDeNube.
  * T6b Imagen_TodoLoQueCargaElSitioEstaAdentro: lo que el sitio carga (sus módulos y los lectores de Configuración) está
  *     en lo que copia la imagen (si un lector queda afuera de la imagen, la sección dice «no sabe leer»).
  */
@@ -245,14 +245,20 @@ test('T33 PrimerMantenedor_SoloSinLista', async () => {
   } finally { await emisor.cerrar(); }
 });
 
-test('T39 Nucleo_SinNube', { skip: !hayHttpBackend() && !process.env.CI && 'git http-backend no está en esta máquina (en CI no se saltea)' }, async () => {
+// El texto y el arranque van en dos casos: el del texto recorre el árbol sin nada de la máquina, así corre también donde
+// no hay git http-backend y lo corre el control previo al empuje (pre-push-repo-rules.js). Su nombre es nuevo a
+// propósito: un commit con el T39 de antes, entero y con el arranque adentro, no tiene «T39a» y el empuje no lo corre
+test('T39a Nucleo_SinNube_Texto', () => {
   // el texto: lo de una nube vive sólo en cloud/, lo de un proveedor sólo en auth-providers/, y las recetas de
   // instalación, una por plataforma, en deploy/ (cada una nombra la suya; el servidor no carga ninguna)
   const malos = [];
   const recorrer = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) { if (!['cloud', 'auth-providers', 'deploy'].includes(e.name)) recorrer(p); } else if (!/^Dockerfile/.test(e.name)) { const t = fs.readFileSync(p, 'utf8'); for (const w of ['azure', 'microsoft', 'windows.net', 'IDENTITY_ENDPOINT', 'X-MS-']) if (t.toLowerCase().includes(w.toLowerCase())) malos.push(`${path.relative(SITE, p)}: ${w}`); } } };
   recorrer(SITE);
   assert.deepStrictEqual(malos, []);
-  // y el arranque real sin ninguna variable de una nube: oidc, el repo con token y el buzón con SAS
+});
+
+test('T39b Nucleo_SinNube_ArrancaSinVariablesDeNube', { skip: !hayHttpBackend() && !process.env.CI && 'git http-backend no está en esta máquina (en CI no se saltea)' }, async () => {
+  // el arranque real sin ninguna variable de una nube: oidc, el repo con token y el buzón con SAS
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'site-t39-'));
   const token = `tok-${require('crypto').randomBytes(6).toString('hex')}`;
   repoConArchivos(raiz, 'ops.git', H.archivosDeOperaciones({ config: { version: 1, owners: { default: 'lead@acme.example' }, site: { maintainers: ['lead@acme.example'] } } }), path.join(raiz, 'trabajo'));

@@ -383,7 +383,33 @@ test('T21 PrePushRules_SiteImage_OnlyT6b_NamesMissingFile — la imagen del siti
   const renombrado = laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), 'scripts/tests/site-server.test.js': imagenDelSitio([]).replace('T6b Imagen', 'T6c Imagen') } });
   const n = correr(renombrado);
   assert.strictEqual(n.code, 0, n.err);
-  assert.match(n.err, /site-server\.test\.js: este commit no trae el caso «T6b», lo salteo/);
+  assert.match(n.err, /site-server\.test\.js: este commit no trae el caso «T6b»[^\n]*, lo salteo/);
+});
+
+// el T39a de juguete: el texto del sitio sin nombres de una nube, verde o rojo; la imagen siempre verde, y el arranque
+// (T39b), siempre rojo, no tiene que correr
+const sitioSinNube = (malos) => imagenDelSitio([]) +
+  `test('T39a Nucleo_SinNube_Texto', () => { assert.deepStrictEqual(${JSON.stringify(malos)}, []); });\n` +
+  "test('T39b Nucleo_SinNube_ArrancaSinVariablesDeNube', () => { assert.fail('corrió el arranque al empujar'); });\n";
+
+test('T25 PrePushRules_SiteCloudText_RunsBeforePush_RedStops — el texto del sitio sin nube (T39a) corre al empujar y un rojo frena (T-1034)', (t) => {
+  // #2512: un comentario que nombraba la nube en scripts/site/ salió rojo recién en la cola; el selector no elige la
+  // suite porque no nombra el archivo tocado
+  const verde = laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), 'scripts/tests/site-server.test.js': sitioSinNube([]) } });
+  const v = correr(verde);
+  assert.strictEqual(v.code, 0, v.err);
+  assert.ok(v.err.includes(TODAS_VERDES), v.err);
+  const lab = laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), 'scripts/tests/site-server.test.js': sitioSinNube(['shared-board.js: azure']) } });
+  const r = empujar(lab);
+  assert.notStrictEqual(r.code, 0, `el empuje salió con un nombre de una nube en el texto del sitio\n${r.err}`);
+  assert.ok(r.err.includes('la regla scripts/tests/site-server.test.js salió en rojo'), r.err);
+  assert.throws(() => git(lab.remoto, ['rev-parse', '--verify', 'main']), 'el commit llegó al remoto igual');
+  // un commit con el T39 de antes (texto y arranque juntos, salteado donde no hay git http-backend): no lo corre, lo
+  // dice y deja salir; correrlo levantaría el sitio al empujar, y salteado no se vería pasar
+  const viejo = laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), 'scripts/tests/site-server.test.js': `${imagenDelSitio([])}test('T39 Nucleo_SinNube', { skip: 'sin git http-backend' }, () => { assert.fail('corrió el T39 de antes'); });\n` } });
+  const o = correr(viejo);
+  assert.strictEqual(o.code, 0, o.err);
+  assert.match(o.err, /site-server\.test\.js: este commit no trae el caso «T39a», lo salteo/);
 });
 
 // los casos de juguete de una suite de la que corren sólo algunos: cada uno pasa salvo los de `rojos`; el otro caso,
