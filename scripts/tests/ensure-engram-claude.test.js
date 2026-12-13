@@ -585,3 +585,38 @@ test('EngramClaude_Arranque_ConectadoPeroSinPausa_LanzaDeFondo', (t) => {
   assert.strictEqual(r, true);
   assert.strictEqual(s.calls.length, 1);
 });
+
+test('EngramClaude_PausaDelRecordatorio_YaEnElEntorno_NoSeEscribe', (t) => {
+  const home = tempHome(t);
+  registerEngram(home);
+  const file = writeSettings(home, { env: {} });
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  runEnsure(t, home, m, { env: { PATH: '/usr/bin', ENGRAM_NUDGE_COOLDOWN_SECS: '7200' } });
+  assert.deepStrictEqual(readSettings(file).env, {});
+});
+
+test('EngramClaude_PausaDelRecordatorio_ConBOM_LaEscribeSinBOM', (t) => {
+  const home = tempHome(t);
+  registerEngram(home);
+  const file = writeSettings(home, `\uFEFF${JSON.stringify({ env: { OTRA: '1' } })}`);
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  runEnsure(t, home, m);
+  const raw = fs.readFileSync(file, 'utf8');
+  assert.ok(!raw.startsWith('\uFEFF'));
+  assert.deepStrictEqual(JSON.parse(raw).env, { OTRA: '1', ENGRAM_NUDGE_COOLDOWN_SECS: '3600' });
+});
+
+test('EngramClaude_PausaDelRecordatorio_SettingsEsUnEnlace_EscribeElDestinoYElEnlaceQueda', (t) => {
+  const home = tempHome(t);
+  registerEngram(home);
+  const real = path.join(home, 'dotfiles', 'settings.json');
+  fs.mkdirSync(path.dirname(real), { recursive: true });
+  fs.writeFileSync(real, '{"env":{}}');
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  const link = path.join(home, '.claude', 'settings.json');
+  try { fs.symlinkSync(real, link); } catch (_) { t.skip('sin enlaces en este sistema'); return; }
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  runEnsure(t, home, m);
+  assert.ok(fs.lstatSync(link).isSymbolicLink(), 'el enlace sigue siendo enlace');
+  assert.strictEqual(readSettings(real).env.ENGRAM_NUDGE_COOLDOWN_SECS, '3600');
+});

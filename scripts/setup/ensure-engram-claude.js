@@ -236,14 +236,16 @@ function settingsPath(home, env) {
 /** El settings.json de Claude Code leído, o null si no existe o no se puede leer: ninguno de los dos se toca. */
 function readSettings(home, env) {
   try {
-    const s = JSON.parse(fs.readFileSync(settingsPath(home, env), 'utf8'));
+    // un BOM al principio (Windows) no lo hace ilegible, como en apply-hooks.js; se escribe de vuelta sin él
+    const s = JSON.parse(fs.readFileSync(settingsPath(home, env), 'utf8').replace(/^\uFEFF/, ''));
     return s && typeof s === 'object' && !Array.isArray(s) ? s : null;
   } catch (_) { return null; }
 }
 
 /** ¿Falta la pausa del recordatorio? Sólo si hay un settings.json legible y su `env` no la tiene. */
 function nudgeSpacingMissing(home, env) {
-  if (env.TYCON_ENGRAM_NUDGE_SPACING === '0') return false;
+  // apagado, o la variable ya puesta en el entorno de la persona: el `env` de settings.json le ganaría y la pisaría
+  if (env.TYCON_ENGRAM_NUDGE_SPACING === '0' || env[NUDGE_KEY] !== undefined) return false;
   const s = readSettings(home, env);
   if (!s || (s.env !== undefined && (typeof s.env !== 'object' || s.env === null || Array.isArray(s.env)))) return false;
   return !(s.env && NUDGE_KEY in s.env);
@@ -258,7 +260,8 @@ function nudgeSpacingMissing(home, env) {
 function ensureNudgeSpacing(home, env, log) {
   try {
     if (!nudgeSpacingMissing(home, env)) return false;
-    const file = settingsPath(home, env);
+    // un settings.json que es un enlace (dotfiles) se escribe en su destino: el enlace queda
+    const file = fs.realpathSync(settingsPath(home, env));
     const s = readSettings(home, env);
     s.env = { ...(s.env || {}), [NUDGE_KEY]: NUDGE_SECS };
     const mode = fs.statSync(file).mode & 0o777;
@@ -270,7 +273,10 @@ function ensureNudgeSpacing(home, env, log) {
     } catch (e) { try { fs.unlinkSync(tmp); } catch (_) { /* no quedó */ } throw e; }
     log(`▸ tycon: el recordatorio de guardar memoria de engram sale como mucho una vez por hora (${NUDGE_KEY}=${NUDGE_SECS} en ${file}); lo toman las sesiones nuevas. Otro valor tuyo en esa variable no se toca`);
     return true;
-  } catch (_) { return false; }
+  } catch (e) {
+    log(`⚠️  tycon: no pude espaciar el recordatorio de guardar memoria de engram (${String(e && e.message).split('\n')[0]}); se reintenta al arrancar, una vez por día`);
+    return false;
+  }
 }
 
 /** El comando que instala jq sin administrador, o null; y el que se le dice a la persona. */
