@@ -16,7 +16,7 @@
  * `-v`, `cd`, sin asignaciones). Con un `$'…'`, un `${…}` (que puede volver a expandir un valor), un heredoc o una comilla que no cierra, o si el lector común no ve lo mismo que esta
  * lectura (un apóstrofo en un comentario), el comando queda como está. La herramienta de pendientes cuenta sólo la del
  * arnés que corre este freno o la de un arnés instalado, nombrada con su ruta entera (o desde la casa), sin opciones de
- * `node` delante ni variables asignadas.
+ * `node` delante y sin ninguna variable asignada en el comando.
  */
 const fs = require('fs');
 const os = require('os');
@@ -62,7 +62,9 @@ function paraVerSiCorreTexto(cmd, lector) {
   const out = soloImprime(s, f) ? taparSimples(s, f) : s;
   if (out === null) return s;
   const confiables = herramientasDeTexto();
-  if (!confiables.size) return out;
+  // una asignación antes en el comando (`PATH=/otra:$PATH;`, `NODE_OPTIONS=…;`) cambia qué `node` corre o qué carga, y
+  // el lector común no la cuenta como programa: con una, la herramienta no se reconoce (lo encontró el pase adversarial)
+  if (!confiables.size || conAsignacion(s, f)) return out;
   const g = lector.posicionesFueraDeComillas(out);
   const casaConfiable = !/\bHOME\b/.test(s.replace(/\$\{HOME\}|\$HOME\b/g, ''));
   return out.replace(/(^|[;&|\n(){}`]|\$\()([ \t]*)node[ \t]+([^\s;&|<>()`'"]+)(?=[ \t]|$)/g, (m, antes, blancos, ruta, en) => {
@@ -73,6 +75,19 @@ function paraVerSiCorreTexto(cmd, lector) {
   });
 }
 
+/** El comando con lo citado en `"` y los comentarios en blanco, sin las redirecciones a un descriptor. */
+function fueraDeComillas(s, f) {
+  let afuera = '';
+  for (let i = 0; i < s.length; i++) afuera += f(i) ? s[i] : (f.esComentario && f.esComentario(i)) ? ' ' : '"';
+  return afuera.replace(/\d*[<>]&(?:\d+|-)?|&>>?/g, (m) => ' '.repeat(m.length));
+}
+const TRAMOS = /\$\(|<\(|>\(|[;&|\n(){}`]/;
+
+/** ¿Algún tramo del comando empieza con una asignación (`NOMBRE=…`)? */
+function conAsignacion(s, f) {
+  return fueraDeComillas(s, f).split(TRAMOS).some((t) => /^[A-Za-z_]\w*=/.test(t.trim()));
+}
+
 /**
  * ¿Cada programa del comando sólo imprime su texto? `echo`, `printf` sin `-v` y `cd`, sin asignaciones: con ellos, lo
  * que va entre comillas simples no vuelve a leerse como código. Otros lo pueden volver a evaluar aunque estén en la lista
@@ -80,10 +95,7 @@ function paraVerSiCorreTexto(cmd, lector) {
  * valor para después): lo encontró el pase adversarial.
  */
 function soloImprime(s, f) {
-  let afuera = '';
-  for (let i = 0; i < s.length; i++) afuera += f(i) ? s[i] : (f.esComentario && f.esComentario(i)) ? ' ' : '"';
-  afuera = afuera.replace(/\d*[<>]&(?:\d+|-)?|&>>?/g, (m) => ' '.repeat(m.length));
-  for (const tramo of afuera.split(/\$\(|<\(|>\(|[;&|\n(){}`]/)) {
+  for (const tramo of fueraDeComillas(s, f).split(TRAMOS)) {
     const w = tramo.trim().split(/\s+/).filter(Boolean);
     if (!w.length) continue;
     const programa = /^[^<>]*/.exec(w[0])[0];
