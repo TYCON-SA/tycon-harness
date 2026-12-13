@@ -88,6 +88,12 @@ function brakeSuites() {
  */
 const NOT_ON_WINDOWS = Object.freeze({});
 const MODES = Object.freeze(['warn', 'block']);
+// Escenarios que avisan y no frenan aunque el ci.yml diga `block` (decisión de la coordinadora, 13/12, T-1053): las suites
+// de los frenos en Windows salieron con 36 rojas, todas anotadas con su ficha. Pasan a frenar cuando lleguen a 0: se saca
+// el escenario de esta lista en el pedido que arregla la última
+const WARN_UNTIL_GREEN = Object.freeze(['brake-suites']);
+/** El modo que vale para un escenario: el del ci.yml, salvo los de WARN_UNTIL_GREEN, que avisan. */
+const modeFor = (scenario, mode) => (WARN_UNTIL_GREEN.includes(scenario) ? 'warn' : mode);
 const IS_WIN = process.platform === 'win32';
 // los topes, en segundos: cada paso el suyo, y el escenario entero el suyo (`SCENARIO_CAP_S`), debajo del tope del
 // trabajo en el ci.yml (40 minutos)
@@ -1033,7 +1039,8 @@ async function main(argv) {
   fs.mkdirSync(dir, { recursive: true });
   logsIn(path.join(dir, 'logs'));
   deadline = Date.now() + SCENARIO_CAP_S * 1000;
-  const report = newReport(scenario, mode);
+  const report = newReport(scenario, modeFor(scenario, mode));
+  if (report.mode !== mode) console.log(`windows-pr: ${scenario} avisa y no frena hasta que sus rojas lleguen a 0 (WARN_UNTIL_GREEN)`);
   const list = readKnown();
   if (list.problem) blocked(report, list.problem);
   // sin la lista de lo conocido no se sabe qué frena: no se ensaya
@@ -1074,4 +1081,4 @@ function finish(report, dir, list) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SUITES, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, workProblem, main };
+module.exports = { WARN_UNTIL_GREEN, modeFor, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SUITES, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, workProblem, main };

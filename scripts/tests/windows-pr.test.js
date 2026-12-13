@@ -430,3 +430,26 @@ test('T18 @fix-T-1053 una parte cortada por el tope dice cuántas terminó, cuá
   assert.deepStrictEqual(p.red, [{ name: 'b.test.sh', s: 40, line: 'b.test.sh (exit 1)', block: ['     lo que falló (1):', '       ❌ caso 3'] }]);
   assert.deepStrictEqual(W.partialSuites('nada').planned, null);
 });
+
+test('T19 @fix-T-1053 las suites de los frenos avisan hasta llegar a 0 rojas; las otras siguen el modo del ci.yml', () => {
+  assert.deepStrictEqual([...W.WARN_UNTIL_GREEN], ['brake-suites']);
+  assert.strictEqual(W.modeFor('brake-suites', 'block'), 'warn');
+  for (const sc of ['install-pwsh', 'edges', W.SUITE_SCENARIOS[0]]) assert.strictEqual(W.modeFor(sc, 'block'), 'block', sc);
+  // una roja de los frenos anotada con su ficha avisa; una nueva también avisa (modo warn), y queda en el reporte
+  const list = W.readKnown();
+  assert.ok(list.known, list.problem);
+  const r = W.newReport('brake-suites', W.modeFor('brake-suites', 'block'));
+  W.step(r, 'suite:bash-write-nested.test.js', 'finding', 'tycon-pipeline/scripts/tests/bash-write-nested.test.js (exit 1) — ✖ T49');
+  W.step(r, 'suite:bash-write-otra.test.js', 'finding', 'x.test.js (exit 1)');
+  W.step(r, 'portable-suites', 'ok', '60 corridas');
+  const v = W.verdict(r, { known: list.known, isWin: true });
+  assert.strictEqual(v.code, 0);
+  assert.strictEqual(v.knownFindings.length, 1);
+  assert.strictEqual(v.knownFindings[0].task, 'T-1108');
+  assert.strictEqual(v.findings.length, 1);
+  // cada anotada es de una suite de los frenos y tiene la ficha de su causa
+  for (const k of list.known) {
+    assert.strictEqual(k.scenario, 'suites');
+    assert.ok(W.BRAKE_SUITES.test(k.step.replace(/^suite:/, '')), k.step);
+  }
+});
