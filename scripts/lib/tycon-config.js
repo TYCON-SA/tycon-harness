@@ -284,8 +284,9 @@ const VOCABULARIO = Object.freeze({
   // con qué nombres abre la coordinadora las sesiones nuevas (coordination.js open sin --name), el id de un tema de
   // fábrica o una lista propia (`sessionNames`, más abajo); con el orden de siempre, así cada dev elige los suyos.
   // Sin valor, los pone quien abre la sesión. `second_heavy_min_free_pct`: con cuánta memoria libre del sistema, en
-  // porcentaje, se da el segundo turno de ejecución grande de pruebas (scripts/tools/heavy-turn.js); con el orden de
-  // siempre, porque cuánto aguanta depende de la máquina. Sin valor, 50; con 100, la máquina queda con un turno.
+  // porcentaje, se da el segundo trabajo pesado: la segunda ejecución grande de pruebas o el segundo lugar al lado de una
+  // reserva (scripts/tools/heavy-turn.js); con el orden de siempre, porque cuánto aguanta depende de la máquina. Sin valor,
+  // 40, el piso que decidió el dueño el 12/12 (T-1015); con 100, la máquina queda con un turno.
   // `max_stories_in_cycle`: cuántas historias puede tener la coordinadora en el ciclo completo a la vez (de arrancadas a
   // entradas a main); con el tope lleno no arranca ni retoma otra hasta que una entre, y las demás quedan en fila. Con el
   // orden de siempre. Sin valor, 4. `permission_wait_minutes`: cuántos minutos espera el permiso de una sesión de fondo
@@ -1681,7 +1682,7 @@ function coordinacion(config, { totalMemory = os.totalmem() } = {}) {
   const auto = sesionesPorMemoria(totalMemory);
   const tope = con('max_working', 3);
   const maxWorking = tope.origin === 'sin-valor' && auto > 3 ? { value: auto, origin: 'auto' } : tope;
-  return { max_working: maxWorking, max_passes: con('max_passes', null), pass_min_free_pct: con('pass_min_free_pct', 40), owner_folder: con('owner_folder', null), session_names: con('session_names', null), second_heavy_min_free_pct: con('second_heavy_min_free_pct', 50), max_stories_in_cycle: con('max_stories_in_cycle', 4), permission_wait_minutes: con('permission_wait_minutes', 10),
+  return { max_working: maxWorking, max_passes: con('max_passes', null), pass_min_free_pct: con('pass_min_free_pct', 40), owner_folder: con('owner_folder', null), session_names: con('session_names', null), second_heavy_min_free_pct: con('second_heavy_min_free_pct', 40), max_stories_in_cycle: con('max_stories_in_cycle', 4), permission_wait_minutes: con('permission_wait_minutes', 10),
     max_awaiting_review: con('max_awaiting_review', 8), light_list: con('light_list', null), away_notify: con('away_notify', 'signatures'), pr_keeper_machine: con('pr_keeper_machine', null) };
 }
 /**

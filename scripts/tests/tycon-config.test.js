@@ -2777,7 +2777,7 @@ test('T-8.291a Config_SecondHeavyFloor_OrderAndRange @story-8.291 @ac-10 — var
   assert.deepEqual(lib().coordinacion(v).second_heavy_min_free_pct, { value: 45, origin: 'env' });
   assert.deepEqual(lib().coordinacion(cargar({ home, arnes: perfil })).second_heavy_min_free_pct, { value: 65, origin: 'maquina' });
   assert.deepEqual(lib().coordinacion(cargar({ home: casa(), arnes: perfil })).second_heavy_min_free_pct, { value: 55, origin: 'perfil' });
-  assert.deepEqual(lib().coordinacion(cargar({ home: casa(), arnes: arnesCon({}) })).second_heavy_min_free_pct, { value: 50, origin: 'sin-valor' });
+  assert.deepEqual(lib().coordinacion(cargar({ home: casa(), arnes: arnesCon({}) })).second_heavy_min_free_pct, { value: 40, origin: 'sin-valor' });
   for (const malo of [0, 101]) {
     const roto = cargar({ home: casa(), arnes: arnesCon({ coordination: { second_heavy_min_free_pct: malo } }) });
     assert.ok(roto.errores.some((e) => e.clave === 'coordination.second_heavy_min_free_pct'), `${malo}: ${JSON.stringify(roto.errores.map((e) => e.clave))}`);

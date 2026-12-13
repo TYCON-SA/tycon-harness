@@ -25,9 +25,15 @@
  *                                                             trae además, si el conector los sabe, `story` y `detail`;
  *                                                             los de plataforma leen `story` con historiaDeLaDescripcion)
  *   pending.close  { id, outcome: 'hecho'|'descartado', reason } → { id, outcome }
- * Y una que sólo atiende el tablero, porque escribe en la fila quién la tiene (otra plataforma contesta no_soportado):
- *   pending.take   { id, session, machine }               → { id, quien, taken }   (quien: «<sesión> (<máquina>)»; taken:false si ya
- *                                                             era de esa sesión en esa máquina; si la tiene otra, `ocupada` y quién)
+ * Y tres que sólo atiende el tablero, porque escriben en la fila quién la tiene o una nota (otra plataforma contesta
+ * no_soportado):
+ *   pending.take    { id, session, machine, replace? }    → { id, quien, taken, antes? }   (quien: «<sesión> (<máquina>)»; taken:false si ya
+ *                                                             era de esa sesión en esa máquina; si la tiene otra, `ocupada` y quién.
+ *                                                             Con `replace`, la coordinadora o una persona se la pasa: `antes` es quien la tenía)
+ *   pending.release { id, session?, machine? }            → { id, released, antes? }   (la suelta la sesión que la tiene, o la coordinadora
+ *                                                             o una persona; otra sesión oye `ajena`. released:false si ya estaba libre)
+ *   pending.note    { id, session, text }                 → { id }   (una nota fechada y firmada, después del detalle: el título y el
+ *                                                             detalle no cambian; al listar vuelven en `notas`)
  * Respuestas: `{ ok:true, value }` o `{ ok:false, reason, detail }` con los motivos de la capa. Una lista que no se pudo
  * leer entera es `no_medido`, nunca una lista vacía.
  *
@@ -40,9 +46,11 @@ const KINDS = Object.freeze(['deuda', 'propuesta-guia']);
 const OUTCOMES = Object.freeze(['hecho', 'descartado']);
 const OPS = Object.freeze(['pending.create', 'pending.list', 'pending.close']);
 // las que sólo atiende el tablero: no son del contrato de la capa de plataforma
-const BOARD_OPS = Object.freeze(['pending.take']);
+const BOARD_OPS = Object.freeze(['pending.take', 'pending.release', 'pending.note']);
 // el nombre de una sesión o de una máquina en el «quien» de una ficha: un renglón, sin los paréntesis que los separan
 const NAME = /^[^\r\n()]{1,40}$/;
+// una nota sobre una ficha: un renglón, sin el « · » que separa las notas del detalle y de la historia en la nota de la fila
+const NOTE_MAX = 500;
 // la clave identifica el pendiente en su origen (DEF-12, el id de un hallazgo): sin espacios ni separadores del título
 const KEY = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/;
 const TEXT_MAX = 2000;
@@ -65,10 +73,19 @@ function argsProblem(op, a) {
     if (a.short != null && (!texto(a.short, 70) || /[\r\n]/.test(a.short))) return 'short, si viene, es el pendiente en castellano llano: un renglón de hasta 70 caracteres';
     return null;
   }
-  if (op === 'pending.take') {
+  if (BOARD_OPS.includes(op)) {
     if (!(typeof a.id === 'string' && a.id.trim())) return 'id es el de la ficha, como lo dio pending.create o pending.list';
-    for (const k of ['session', 'machine']) if (!(typeof a[k] === 'string' && a[k].trim() && NAME.test(a[k]))) return `${k} es un nombre de un renglón, de hasta 40 caracteres y sin paréntesis`;
-    return null;
+    const nombre = (k) => typeof a[k] === 'string' && a[k].trim() && NAME.test(a[k]);
+    const malNombre = (k) => `${k} es un nombre de un renglón, de hasta 40 caracteres y sin paréntesis`;
+    // la sesión que la suelta va con su máquina, como al tomarla: la del mismo nombre en otra máquina es otra sesión
+    if (op === 'pending.release') return a.session == null ? null : !nombre('session') ? malNombre('session') : nombre('machine') ? null : malNombre('machine');
+    if (op === 'pending.note') {
+      if (!nombre('session')) return malNombre('session');
+      if (!texto(a.text, NOTE_MAX) || /[\r\n]/.test(a.text) || /\s·\s/.test(a.text)) return `text es la nota: un renglón de hasta ${NOTE_MAX} caracteres, sin « · » (separa las notas del detalle)`;
+      return null;
+    }
+    for (const k of ['session', 'machine']) if (!nombre(k)) return malNombre(k);
+    return a.replace == null || typeof a.replace === 'boolean' ? null : 'replace, si viene, es true o false';
   }
   if (op === 'pending.list') return a.kind == null || KINDS.includes(a.kind) ? null : `kind, si viene, es uno de ${KINDS.join(', ')}`;
   if (!(typeof a.id === 'string' && a.id.trim())) return 'id es el del pendiente, como lo dio pending.create o pending.list';
@@ -83,7 +100,9 @@ function valueProblem(op, v) {
     return v.warnings === undefined || (Array.isArray(v.warnings) && v.warnings.every((x) => typeof x === 'string')) ? null : 'los warnings de create son una lista de textos';
   }
   if (op === 'pending.close') return v && typeof v.id === 'string' && OUTCOMES.includes(v.outcome) ? null : 'close devuelve { id, outcome }';
-  if (op === 'pending.take') return v && typeof v.id === 'string' && typeof v.quien === 'string' && typeof v.taken === 'boolean' ? null : 'take devuelve { id, quien, taken }';
+  if (op === 'pending.take') return v && typeof v.id === 'string' && typeof v.quien === 'string' && typeof v.taken === 'boolean' && (v.antes == null || typeof v.antes === 'string') ? null : 'take devuelve { id, quien, taken, antes? }';
+  if (op === 'pending.release') return v && typeof v.id === 'string' && typeof v.released === 'boolean' && (v.antes == null || typeof v.antes === 'string') ? null : 'release devuelve { id, released, antes? }';
+  if (op === 'pending.note') return v && typeof v.id === 'string' ? null : 'note devuelve { id }';
   if (!Array.isArray(v)) return 'list devuelve una lista';
   const mala = v.find((x) => !(x && typeof x.id === 'string' && KINDS.includes(x.kind) && typeof x.key === 'string' && typeof x.title === 'string' && x.state === 'abierto'));
   return mala ? `list trae un pendiente sin la forma { id, kind, key, title, state: 'abierto' }: ${JSON.stringify(mala).slice(0, 120)}` : null;
@@ -116,7 +135,8 @@ function revisada(op, r, w) {
   }
   // lo que el conector avisa de un alta (el pendiente quedó sin su etiqueta y no se va a encontrar) sale por `aviso`, que
   // es lo que quien llama le muestra a una persona: en `value.warnings` sólo lo ve quien lo busca
-  const delAlta = r.ok && op === 'pending.create' && Array.isArray(r.value.warnings) ? r.value.warnings : [];
+  // (lo mismo con lo que avisa un pase o una suelta que no quedó anotada en la ficha)
+  const delAlta = r.ok && ['pending.create', 'pending.take', 'pending.release'].includes(op) && Array.isArray(r.value.warnings) ? r.value.warnings : [];
   const avisos = [w.aviso, ...delAlta].filter((x) => typeof x === 'string' && x.trim());
   return { ...r, connector: w.connector, ...(avisos.length ? { aviso: avisos.join(' · ') } : {}) };
 }
@@ -131,7 +151,7 @@ async function run(op, args = {}, opts = {}) {
   if (p) return no('rechazado', p);
   const w = where(opts);
   if (w.problem) return no('sin_plataforma', `no sé dónde viven los pendientes: ${w.problem}. No escribí ni leí nada`);
-  if (BOARD_OPS.includes(op) && w.connector !== 'site') return no('no_soportado', `tomar una ficha lo hace sólo el tablero, y los pendientes viven en ${w.connector}: no escribí nada`);
+  if (BOARD_OPS.includes(op) && w.connector !== 'site') return no('no_soportado', `tomar, soltar o anotar una ficha lo hace sólo el tablero, y los pendientes viven en ${w.connector}: no escribí nada`);
   let r;
   try {
     r = w.connector === 'site'
@@ -234,4 +254,4 @@ function readSignatures(home, opts = {}) {
   }
 }
 
-module.exports = { KINDS, OUTCOMES, OPS, BOARD_OPS, KEY, argsProblem, valueProblem, where, run, listSync, deLaHistoria, readStories, readOpenRequests, readSignatures, historiaDeLaDescripcion };
+module.exports = { KINDS, OUTCOMES, OPS, BOARD_OPS, KEY, NOTE_MAX, argsProblem, valueProblem, where, run, listSync, deLaHistoria, readStories, readOpenRequests, readSignatures, historiaDeLaDescripcion };
