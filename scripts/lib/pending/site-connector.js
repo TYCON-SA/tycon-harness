@@ -27,6 +27,11 @@
  * máquina, así que dos sesiones del mismo nombre en dos máquinas se confunden (la toma se la lleva). Sin red, con la
  * copia vieja, la que ya la tenía oye «ya lo era» aunque en el sitio la haya tomado otra. Sin poder leer el tablero o
  * sin confirmar la escritura, nunca dice tomada.
+ * Soltar una ficha le saca el dueño (y la vuelve a «sin empezar» si estaba en curso, en espera o trabada): la suelta la
+ * sesión que la tiene, o la coordinadora designada o una persona en su terminal, la misma regla que cerrar o parar otra
+ * sesión. Tomarla con `replace` es pasarla a otra sesión, con esa misma regla. En los dos casos, si no la soltó su dueña,
+ * una nota en la ficha dice quién la tenía. Una nota es «[nota dd/mm hh:mm, <quién>] <texto>» al final de la nota de la
+ * fila, antes de la historia: el detalle no cambia, y al listar las notas vuelven aparte (`notas`).
  * Una fila del tablero que no tiene la forma de un pendiente (trabajo, o cargada sin pasar por la puerta) no se cierra
  * por acá: cerrarla dice que la fila está y que se cierra con board.js. `filasAjenasAbiertas` cuenta las de ésas que
  * siguen abiertas, para que el comando lo diga al listar (la respuesta de la puerta no lo lleva: la lee también la
@@ -48,6 +53,8 @@ const HISTORIA = /(?:^|\s·\s)historia (\S+)$/;
 const TOMADA = ['curso', 'firma', 'entrando', 'espera', 'riesgo'];
 // los que tomarla no cambia: siguen esperando lo mismo, ahora con dueño
 const SIGUE = ['firma', 'entrando'];
+// una nota sobre la ficha, después del detalle y antes de la historia: «[nota dd/mm hh:mm, <sesión>] <texto>»
+const MARCA_NOTA = /(?:^|\s·\s)\[nota (\d\d\/\d\d \d\d:\d\d), ([^\]\r\n]{1,40})\] /g;
 
 const no = (reason, detail) => ({ ok: false, reason, detail });
 const board = () => require(path.join(__dirname, '..', '..', 'tools', 'office', 'board.js'));
@@ -91,8 +98,51 @@ function comoPendiente(r) {
   // la nota es «<detalle> · historia <id>» (crear): los lectores que buscan las deudas de una historia la necesitan
   const nota = typeof r.nota === 'string' ? r.nota : '';
   const h = nota.match(HISTORIA);
-  const detail = (h ? nota.slice(0, h.index) : nota).trim();
-  return { ...p, ...(h ? { story: h[1] } : {}), ...(detail ? { detail } : {}) };
+  // las notas sumadas después (`anotar`) no son del detalle: vuelven aparte, y el detalle queda como se anotó
+  const { detalle, notas } = separarNotas(h ? nota.slice(0, h.index) : nota);
+  const detail = detalle.trim();
+  return { ...p, ...(h ? { story: h[1] } : {}), ...(detail ? { detail } : {}), ...(notas.length ? { notas } : {}) };
+}
+
+/** El texto de la nota de una fila partido en su detalle y las notas sumadas: `{ detalle, notas: [{ cuando, autor, texto }] }`. */
+function separarNotas(texto) {
+  const marcas = [...texto.matchAll(MARCA_NOTA)];
+  if (!marcas.length) return { detalle: texto, notas: [] };
+  const notas = marcas.map((m, k) => ({ cuando: m[1], autor: m[2], texto: texto.slice(m.index + m[0].length, k + 1 < marcas.length ? marcas[k + 1].index : texto.length).trim() }));
+  return { detalle: texto.slice(0, marcas[0].index), notas };
+}
+
+/**
+ * La nota de la fila con una nota más, al final de las notas y antes de la historia; o null si no entra en el tope del
+ * sitio. El detalle y la historia quedan como estaban.
+ */
+function conNota(nota, autor, texto, now) {
+  const n = typeof nota === 'string' ? nota : '';
+  const h = n.match(HISTORIA);
+  const cuerpo = h ? n.slice(0, h.index) : n;
+  const d = new Date(now);
+  const dos = (x) => String(x).padStart(2, '0');
+  const linea = `[nota ${dos(d.getDate())}/${dos(d.getMonth() + 1)} ${dos(d.getHours())}:${dos(d.getMinutes())}, ${autor}] ${texto}`;
+  const cola = !h ? '' : h.index === 0 ? `${SEP}${n}` : n.slice(h.index);
+  const nueva = `${cuerpo ? `${cuerpo}${SEP}` : ''}${linea}${cola}`;
+  return nueva.length <= NOTA_MAX ? nueva : null;
+}
+
+/**
+ * ¿Quien corre esto puede soltar o pasar la ficha de otra sesión? La regla de cerrar o parar otra sesión
+ * (coordination.js, namedSession): la coordinadora designada o una persona en su terminal, nunca otra sesión.
+ * `{ ok: true, como }`, `{ ok: false }`, o `{ ok: false, problema }` si no se pudo saber cuál es la coordinadora.
+ */
+function mandaSobreOtra(opts) {
+  const env = opts.env || process.env;
+  const llama = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
+  if (!llama) return { ok: true, como: 'una persona' };
+  let d;
+  try { d = require(path.join(__dirname, '..', '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'critical-waivers.js')).designacionVigente({ home: opts.home }); } catch (e) {
+    return { ok: false, problema: String((e && e.message) || e).split('\n')[0] };
+  }
+  if (d && d.error) return { ok: false, problema: d.error };
+  return d && d.sesion === llama ? { ok: true, como: 'la coordinadora' } : { ok: false };
 }
 
 /**
@@ -182,23 +232,38 @@ function cerrar(a, opts) {
   return r.code === 0 ? { ok: true, value: { id, outcome: a.outcome } } : no('rechazado', `el tablero no lo cerró: ${primera(r)}`);
 }
 
+/**
+ * ¿El `quien` de una ficha es de la sesión `session` en la máquina `machine`? Con su máquina, o con el nombre pelado de
+ * la sesión (lo escribe la oficina al verla trabajar); con otra máquina es otra sesión.
+ */
+function esDe(q, session, machine, B) {
+  const norma = (x) => String(x || '').trim().toLowerCase();
+  return norma(q) === norma(`${session.trim()} (${machine.trim()})`) || (B.sessionOfQuien(q) === String(q || '').trim() && B.sameSession(q, session));
+}
+const filaDe = (B, sdir, id) => ((B.readBoardRaw(sdir).raw || {}).pendientes || []).find((r) => r && r.id === id) || {};
+
 function tomar(a, opts) {
   const sdir = sdirDe(opts);
   // `opts.board`: sólo las pruebas, para ver qué hace con un tablero que escribe mal
   const B = opts.board || board();
   const id = B.taskId(a.id) || a.id;
   const quien = `${a.session.trim()} (${a.machine.trim()})`;
-  // es suya con su máquina, o con el nombre pelado de la sesión; con otra máquina es de otra sesión
-  const norma = (q) => String(q || '').trim().toLowerCase();
-  const suya = (q) => norma(q) === norma(quien) || (B.sessionOfQuien(q) === String(q || '').trim() && B.sameSession(q, a.session));
+  const suya = (q) => esDe(q, a.session, a.machine, B);
   const leer = () => abiertos(sdir, { fresco: true, todas: true, B });
   const hay = leer();
   if (!hay.ok) return hay;
   const p = hay.value.find((x) => x.id === id);
   if (!p) return no('no_encontrado', porQueNoSeToma(sdir, id, B));
-  // la oficina escribe el nombre pelado de la sesión que ve trabajando en la ficha: es la misma, y se le suma la máquina
-  if (p.quien && !suya(p.quien)) return no('ocupada', `${id} ya la tiene ${p.quien}: no la pisé; hablalo con quien la tiene o con su coordinadora`);
-  const fila = ((B.readBoardRaw(sdir).raw || {}).pendientes || []).find((r) => r && r.id === id) || {};
+  // la de otra sesión no se pisa; con `replace`, la coordinadora o una persona se la pasa, y la nota dice de quién era
+  let pase = null;
+  if (p.quien && !suya(p.quien)) {
+    if (!a.replace) return no('ocupada', `${id} ya la tiene ${p.quien}: no la pisé; hablalo con quien la tiene o con su coordinadora (ella la pasa con take --replace)`);
+    const m = mandaSobreOtra(opts);
+    if (m.problema) return no('no_medido', `no pude saber cuál es la coordinadora (${m.problema}): no la pasé`);
+    if (!m.ok) return no('ocupada', `${id} la tiene ${p.quien}: pasarla a otra sesión lo hace la coordinadora o una persona en su terminal; no la pisé`);
+    pase = { antes: p.quien, como: m.como };
+  }
+  const fila = filaDe(B, sdir, id);
   // la propia en espera o trabada: retomarla la vuelve a «en curso»
   if (p.quien === quien && SIGUE.concat('curso').includes(fila.estado)) return { ok: true, value: { id, quien, taken: false } };
   const pares = [`quien=${quien}`];
@@ -206,6 +271,12 @@ function tomar(a, opts) {
   if (!SIGUE.includes(fila.estado)) pares.push('estado=curso');
   // lo que dejó una sesión que se paró («Sin sesión: …») ya no es lo que falta
   if (/^Sin sesión:/.test(String(fila.falta || ''))) pares.push('falta=');
+  const avisos = [];
+  if (pase) {
+    const nota = conNota(fila.nota, pase.como, `pasó de ${pase.antes} a ${quien}`, opts.now || Date.now());
+    if (nota) pares.push(`nota=${nota}`);
+    else avisos.push(`la nota de ${id} está llena: el pase de ${pase.antes} a ${quien} no quedó anotado en la ficha`);
+  }
   const r = B.set(sdir, id, pares, { home: opts.home, sinCola: true });
   const escrita = !!r && r.code === 0;
   // se vuelve a leer: otra sesión pudo tomarla entre la lectura y la escritura; y con la escritura fallada también,
@@ -214,8 +285,9 @@ function tomar(a, opts) {
   if (!otra.ok) return no('no_medido', `${escrita ? 'la escribí' : `el tablero contestó con error (${primera(r)})`} y no pude volver a leerla, así que no sé si es tuya: ${otra.detail}`);
   const ahora = otra.value.find((x) => x.id === id);
   // la retoma de la propia sólo vale si escribió: si no, la fila sigue como estaba
-  if (ahora && ahora.quien === quien && (escrita || p.quien !== quien)) return { ok: true, value: { id, quien, taken: !p.quien } };
-  if (ahora && ahora.quien && !suya(ahora.quien)) return no('ocupada', `${id} la tomó ${ahora.quien} al mismo tiempo: es suya`);
+  if (ahora && ahora.quien === quien && (escrita || p.quien !== quien)) return { ok: true, value: { id, quien, taken: !p.quien || !!pase, ...(pase ? { antes: pase.antes } : {}), ...(avisos.length ? { warnings: avisos } : {}) } };
+  // con el pase, la que sigue con su dueña de antes es un pase que no entró, no otra toma
+  if (ahora && ahora.quien && !suya(ahora.quien) && !(pase && ahora.quien === pase.antes)) return no('ocupada', `${id} la tomó ${ahora.quien} al mismo tiempo: es suya`);
   // con el sitio, una escritura fallada puede haber entrado (sin respuesta, lento, cortado), y la relectura puede ser la
   // copia de antes: no se sabe
   let conSitio = false;
@@ -224,6 +296,73 @@ function tomar(a, opts) {
   if (!escrita && conSitio) return no('no_medido', `no sé si el sitio la tomó (${primera(r)}): repetí el take, y si sigue, mirá la ficha en el tablero`);
   if (!escrita) return no('rechazado', `el tablero no la tomó: ${primera(r)}`);
   return no('no_medido', `la escribí pero al volver a leerla ${ahora ? 'no dice que sea tuya' : 'ya no está abierta'}`);
+}
+
+/**
+ * Suelta una ficha: queda sin dueño y, si estaba en curso, en espera o trabada, sin empezar (una en firma o entrando sigue
+ * así). La suelta la sesión que la tiene, o la coordinadora o una persona (la nota dice quién la tenía). Como al tomarla,
+ * sin red no se suelta, y sólo dice suelta si al volver a leerla ya no tiene dueño.
+ */
+function soltar(a, opts) {
+  const sdir = sdirDe(opts);
+  const B = opts.board || board();
+  const id = B.taskId(a.id) || a.id;
+  const leer = () => abiertos(sdir, { fresco: true, todas: true, B });
+  const hay = leer();
+  if (!hay.ok) return hay;
+  const p = hay.value.find((x) => x.id === id);
+  if (!p) return no('no_encontrado', porQueNoSeToma(sdir, id, B));
+  if (!p.quien) return { ok: true, value: { id, released: false } };
+  let como = null;
+  if (!(a.session && esDe(p.quien, a.session, a.machine, B))) {
+    const m = mandaSobreOtra(opts);
+    if (m.problema) return no('no_medido', `no pude saber cuál es la coordinadora (${m.problema}): no la solté`);
+    if (!m.ok) return no('ajena', `${id} la tiene ${p.quien}: la suelta ella, su coordinadora o una persona en su terminal; no la toqué`);
+    como = m.como;
+  }
+  const fila = filaDe(B, sdir, id);
+  const pares = ['quien='];
+  if (!SIGUE.includes(fila.estado)) pares.push('estado=sin-empezar');
+  if (/^Sin sesión:/.test(String(fila.falta || ''))) pares.push('falta=');
+  const avisos = [];
+  if (como) {
+    const nota = conNota(fila.nota, como, `la soltó; la tenía ${p.quien}`, opts.now || Date.now());
+    if (nota) pares.push(`nota=${nota}`);
+    else avisos.push(`la nota de ${id} está llena: no quedó anotado que la tenía ${p.quien}`);
+  }
+  const r = B.set(sdir, id, pares, { home: opts.home, sinCola: true });
+  const escrita = !!r && r.code === 0;
+  const otra = leer();
+  if (!otra.ok) return no('no_medido', `${escrita ? 'la escribí' : `el tablero contestó con error (${primera(r)})`} y no pude volver a leerla, así que no sé si quedó libre: ${otra.detail}`);
+  const ahora = otra.value.find((x) => x.id === id);
+  if (ahora && !ahora.quien) return { ok: true, value: { id, released: true, antes: p.quien, ...(avisos.length ? { warnings: avisos } : {}) } };
+  if (ahora && ahora.quien !== p.quien) return no('ocupada', `${id} la tomó ${ahora.quien} mientras la soltabas: es suya`);
+  if (!ahora) return no('no_medido', `${escrita ? 'la escribí' : 'no la escribí'} y al volver a leerla ya no está abierta`);
+  return no(escrita ? 'no_medido' : 'rechazado', escrita ? `la escribí pero al volver a leerla sigue siendo de ${p.quien}` : `el tablero no la soltó: ${primera(r)}`);
+}
+
+/**
+ * Suma una nota fechada y firmada a una ficha abierta, sin tocar su título ni su detalle: va al final de las notas, antes
+ * de la historia. La puede sumar cualquier sesión, tenga o no la ficha. Si no entra en el tope de la nota, no se escribe.
+ * Sin red no se anota, y sólo dice anotada si al volver a leer la nota es la que escribió.
+ */
+function anotar(a, opts) {
+  const sdir = sdirDe(opts);
+  const B = opts.board || board();
+  const id = B.taskId(a.id) || a.id;
+  const hay = abiertos(sdir, { fresco: true, todas: true, B });
+  if (!hay.ok) return hay;
+  if (!hay.value.some((x) => x.id === id)) return no('no_encontrado', porQueNoSeToma(sdir, id, B));
+  const nota = conNota(filaDe(B, sdir, id).nota, a.session.trim(), a.text.trim(), opts.now || Date.now());
+  if (!nota) return no('rechazado', `la nota no entra: con ella, la de ${id} pasaría de ${NOTA_MAX} letras. Anotala más corta, o en su pedido`);
+  // como al tomarla: sin red no queda en la cola (la nota se arma con la de ahora, y una diferida pisaría otra), y se
+  // vuelve a leer para ver que quedó como se escribió
+  const r = B.set(sdir, id, [`nota=${nota}`], { home: opts.home, sinCola: true });
+  if (!r || r.code !== 0) return no('rechazado', `el tablero no la anotó: ${primera(r)}`);
+  const otra = abiertos(sdir, { fresco: true, todas: true, B });
+  if (!otra.ok) return no('no_medido', `la escribí y no pude volver a leerla: ${otra.detail}`);
+  if (filaDe(B, sdir, id).nota !== nota) return no('no_medido', `la escribí pero al volver a leer ${id} su nota no es la que dejé (otra sesión la cambió a la vez): mirala con pending.js list --json y repetila si falta`);
+  return { ok: true, value: { id } };
 }
 
 /** Por qué `id` no es una ficha abierta de la puerta que se pueda tomar. Sin comandos: el que sirve depende de qué es. */
@@ -237,6 +376,8 @@ function porQueNoSeToma(sdir, id, B) {
 
 function run(op, args, opts = {}) {
   if (op === 'pending.take') return tomar(args, opts);
+  if (op === 'pending.release') return soltar(args, opts);
+  if (op === 'pending.note') return anotar(args, opts);
   if (op === 'pending.create') return crear(args, opts);
   if (op === 'pending.list') {
     const r = abiertos(sdirDe(opts), { fresco: true });
