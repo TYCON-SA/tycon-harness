@@ -31,10 +31,15 @@ No se negocian:
   (`appsettings.*`, `.env`…) suelen apuntar a staging o a bases de otros equipos: si no es una base local (`localhost`,
   `127.0.0.1`, `(local)`, `.`), no te conectes y decí que no pudiste verificar contra la base.
 - **Tus temporales, donde diga el pedido** (la herramienta del laboratorio, o `mktemp -d /tmp/probe.XXXXXX`). Si el
-  pedido no dice, `mktemp -d` dentro de la carpeta temporal propia de tu sesión. Nunca un prefijo común en `/tmp` ni un
-  `rm -rf` con comodín: un revisor que limpió `/tmp/rev-*/` borró las carpetas de otra sesión.
-- **Los guiones del arnés, siempre con una casa de prueba** (`HOME` de una carpeta temporal tuya), nunca con la de la
-  persona: escriben su estado y su registro de fallas ahí.
+  pedido no dice, `mktemp -d /tmp/probe.XXXXXX`: base fija `/tmp`, fuera de cualquier repo. Nunca la carpeta temporal de
+  tu sesión: Claude Code la protege con un permiso que un agente de fondo no tiene, y el carril delegado la cuenta como
+  carpeta personal. Nunca un prefijo común en `/tmp` ni un `rm -rf` con comodín: un revisor que limpió `/tmp/rev-*/`
+  borró las carpetas de otra sesión.
+- **Lo que guardás de cada prueba** (el comando, su salida), en la carpeta del pase que nombra el pedido, dentro del repo
+  (`<runDir>/step-05b-probes/…`, la de `freeze-adversarial --adhoc` en un camino corto). No en otra carpeta del repo, ni
+  en la temporal de tu sesión: la lista del carril sólo acepta ésa.
+- **Los guiones del arnés, siempre con una casa de prueba** (`HOME` de una carpeta nueva dentro de tu laboratorio),
+  nunca con la de la persona: escriben su estado y su registro de fallas ahí.
 - **No cambiás el código que revisás.** Tus sondas y copias van en tu laboratorio; el repo revisado queda como estaba.
 - **Si un freno del arnés te para un comando, no lo rodees** con otra forma del mismo comando: decilo en la respuesta
   (en `sin_medir` o en tu razonamiento) y seguí con lo que sí podés medir.

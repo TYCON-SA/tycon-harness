@@ -351,8 +351,22 @@ test('T8 Agentes_OmitClaudeMd_Decidido — 27 del núcleo con el campo (más los
     assert.match(seccion, /sin filtro/i, `${d.fm.name}: nunca una suite sin filtro`);
     assert.match(seccion, /base de datos/i, `${d.fm.name}: nunca escribir en una base`);
     assert.match(seccion, /appsettings/i, `${d.fm.name}: no consultar bases compartidas o remotas`);
-    // los temporales en su propia carpeta: sólo en los del núcleo (los de los paquetes del equipo viven en su repo)
-    if (d.dir === AGENTS) assert.match(seccion, /mktemp -d.*carpeta temporal propia/s, `${d.fm.name}: los temporales en su propia carpeta`);
+    // los temporales en su propia carpeta: sólo en los del núcleo (los de los paquetes del equipo viven en su repo).
+    // El cazador del pase: sus temporales en un laboratorio de `/tmp`, fuera del repo, y lo que guarda de cada prueba en
+    // la carpeta del pase (`<runDir>/step-05b-probes/`), la única del repo que acepta la lista del carril. Nunca la
+    // temporal de la sesión: la protege Claude Code con un permiso que un agente de fondo no tiene, y el carril delegado
+    // la cuenta como carpeta personal (T-1099)
+    if (d.dir === AGENTS && d.fm.name === 'tycon-adversarial-agent') {
+      // la sección entera (hasta el próximo título): la suya es más larga que la ventana de los otros
+      const resto = d.md.slice(i);
+      const fin = resto.indexOf('\n#', 1);
+      const plano = (fin > 0 ? resto.slice(0, fin) : resto).replace(/\s+/g, ' ');
+      assert.match(plano, /Si el pedido no dice, `mktemp -d \/tmp\/probe\.X+`/, `${d.fm.name}: sin carpeta en el pedido, un laboratorio en /tmp`);
+      assert.match(plano, /carpeta del pase[^.]*`<runDir>\/step-05b-probes\//, `${d.fm.name}: lo que guarda de cada prueba, en la carpeta del pase`);
+      assert.doesNotMatch(plano, /dentro de la carpeta temporal propia de tu sesión/, `${d.fm.name}: no remite a la temporal de la sesión`);
+    } else if (d.dir === AGENTS) {
+      assert.match(seccion, /mktemp -d.*carpeta temporal propia/s, `${d.fm.name}: los temporales en su propia carpeta`);
+    }
   }
 });
 
