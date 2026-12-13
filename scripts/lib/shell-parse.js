@@ -1227,7 +1227,7 @@ function parsear(raw, ctx, asignacion, subst) {
   // 🔴 la profundidad tiene tope: llaves o paréntesis anidados a 1.500 niveles (unos 6 KB) desbordaban la pila, y la
   // excepción salía del expansor como una falla cualquiera (8.14 #26). Ningún nombre de verdad anida tanto: es indecidible.
   let nesting = 0; let forks = 0;
-  // desde la `{` en s[i]: dónde la cierra bash (una `}` de primer nivel después de una coma de primer nivel), o -1
+  // desde s[j]: el último índice de lo que saltea (escape, comillas, sustitución, `${…}`), o -1 si s[j] no abre nada
   const skipQuoted = (j) => {
     const c = s[j];
     if (c === '\\') return j + 1;
@@ -1236,16 +1236,45 @@ function parsear(raw, ctx, asignacion, subst) {
     if (c === '$' && s[j + 1] === '{') { const k = cierreDe(s, j + 1); return k < 0 ? s.length : k; }
     return -1;
   };
-  const bashBraceClose = (i, fin) => {
-    let nivel = 0; let coma = false;
-    for (let j = i + 1; j < fin; j++) {
-      const sj = skipQuoted(j); if (sj >= 0) { j = sj; continue; }
-      const c = s[j];
-      if (c === '{') nivel++;
-      else if (c === '}') { if (nivel > 0) nivel--; else if (coma) return j; }
-      else if (c === ',' && nivel === 0) coma = true;
+  // desde la `{` en s[i]: dónde la cierra bash (una `}` de primer nivel después de una coma de primer nivel), o -1, sin
+  // recorrer la palabra por cada llave. 🔴 Recorrer hasta el final por cada `{` crecía con el cuadrado del largo: 8 mil
+  // `{x}` tardaban más de un segundo (T-1058). Desde cualquier posición el recorrido sigue el mismo camino (lo que
+  // `skipQuoted` saltea, y después la siguiente), así que cada posición guarda, calculadas de atrás para adelante una
+  // sola vez para toda la palabra, dos respuestas:
+  // - `cierra[j]`: desde j, con nivel 0, la primera `}` que bajaría del nivel 0 (la que cierra una `{` abierta antes de j);
+  // - `coma[j]`: desde j, con nivel 0, la primera coma de primer nivel (una `}` sin pareja no baja de nivel; una `{` salta
+  //   hasta la `}` que la cierra).
+  // El cierre a lo bash de la `{` en i es la `}` que baja del nivel de la primera coma: `cierra[coma[i + 1]]`, si las dos
+  // caen antes de `fin`: la misma respuesta que daba el recorrido desde i + 1 hasta `fin`.
+  let comasHasta = null;                                                     // comasHasta[j]: las comas de s antes de j
+  const hayComaEntre = (i, k) => {
+    if (!comasHasta) { comasHasta = new Int32Array(n + 1); for (let j = 0; j < n; j++) comasHasta[j + 1] = comasHasta[j] + (s[j] === ',' ? 1 : 0); }
+    return comasHasta[k] - comasHasta[i + 1] > 0;
+  };
+  let braceIndex = null;
+  const buildBraceIndex = () => {
+    const cierra = new Int32Array(n + 1).fill(-1); const coma = new Int32Array(n + 1).fill(-1);
+    for (let j = n - 1; j >= 0; j--) {
+      const sj = skipQuoted(j);
+      const sigue = sj >= 0 ? Math.min(sj + 1, n) : j + 1;                    // `{`, `}` y la coma nunca se saltean
+      const c = sj >= 0 ? '' : s[j];
+      if (c === '}') { cierra[j] = j; coma[j] = coma[sigue]; continue; }
+      if (c === ',') { cierra[j] = cierra[sigue]; coma[j] = j; continue; }
+      if (c === '{') {
+        const k = cierra[sigue];                                               // la `}` que la cierra
+        cierra[j] = k < 0 ? -1 : cierra[k + 1]; coma[j] = k < 0 ? -1 : coma[k + 1];
+        continue;
+      }
+      cierra[j] = cierra[sigue]; coma[j] = coma[sigue];
     }
-    return -1;
+    return { cierra, coma };
+  };
+  const bashBraceClose = (i, fin) => {
+    if (!braceIndex) braceIndex = buildBraceIndex();
+    const c = braceIndex.coma[i + 1];
+    if (c < 0 || c >= fin) return -1;
+    const k = braceIndex.cierra[c];
+    return k >= 0 && k < fin ? k : -1;
   };
   // las alternativas de bash entre `ini` y `fin`: comas de primer nivel, donde una `}` sin pareja no baja de nivel
   const splitBashAlternatives = (ini, fin) => {
@@ -1295,13 +1324,16 @@ function parsear(raw, ctx, asignacion, subst) {
         const k = cierreDe(s, i);
         if (k >= 0 && k < fin) {
           const contenido = s.slice(i + 1, k);
-          const partes = partirPrimerNivel(contenido, ',');
+          // sin ninguna coma entre las dos llaves no hay alternativas: no hace falta partir (llaves anidadas a miles de
+          // niveles partían el contenido entero en cada nivel, T-1058)
+          const partes = hayComaEntre(i, k) ? partirPrimerNivel(contenido, ',') : [contenido];
           if (partes.length >= 2) {
             let off = i + 1; const alts = [];
             for (const p of partes) { const sub = []; secuencia(off, off + p.length, sub); alts.push(sub); off += p.length + 1; }
             dst.push(alt(alts)); i = k; continue;
           }
-          const r = !/["'$`\\]/.test(contenido) ? rango(contenido) : null;
+          // `rango` descarta en el primer carácter lo que no es un rango; mirar antes las comillas recorría el contenido entero
+          const r0 = rango(contenido); const r = r0 && !/["'$`\\]/.test(contenido) ? r0 : null;
           if (r) { dst.push(r); i = k; continue; }
         }
         // 🔴 bash 3.2 no cierra una llave en una `}` sin coma ni rango: sigue hasta la próxima `}` después de una coma
