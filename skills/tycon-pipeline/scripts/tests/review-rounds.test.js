@@ -225,6 +225,62 @@ test('Cap_Default_Three @story-7.37 @ac-3 @story-8.221 @ac-46', () => {
 
 // 🔴 Falla con: al tope, con los hallazgos leídos y nada abierto, el aviso frenaba (sale 3) sin nada que decidir: 77 de
 // 177 avisos de la medición de la 8.325.
+// Al tope con un crítico arreglado que su revisor todavía no confirmó: hace falta una vuelta más.
+function conCriticoPorConfirmar() {
+  const lab = laboratorio({ fotos: [1, 2], servidas: [1, 2], findings: [hallazgo('SEC-C1', 'CRITICAL', 'fixed')] });
+  const registro = path.join(lab.state, 'reported-criticals', `${SID}.jsonl`);
+  fs.mkdirSync(path.dirname(registro), { recursive: true });
+  fs.writeFileSync(registro, [
+    { ts: T(1), kind: 'launched', advisor: 'tycon-plugin-security-basics', iter: 2, story: '9.8', run: RUN },
+    { ts: T(2), kind: 'report', advisor: 'tycon-plugin-security-basics', iter: 2, story: '9.8', run: RUN, readable: true, criticals: [{ rule: 'SEC-C1', count: 1 }] },
+  ].map((x) => JSON.stringify(x)).join('\n') + '\n');
+  return lab;
+}
+// La primera vuelta extra de la corrida ya usada (otra vuelta, anotada después de que arrancó la corrida).
+function usarLaPrimeraVueltaExtra(lab) {
+  const marcador = JSON.parse(fs.readFileSync(path.join(lab.state, 'active', `${SID}.json`), 'utf8'));
+  const despues = new Date(Date.parse(marcador.startedAt) + 1).toISOString();
+  fs.appendFileSync(path.join(lab.state, 'gates.log'), `${JSON.stringify({ ts: despues, story: '9.8', iter: 99, name: 'extra-round', status: 'ok', via: 'primera-sin-firma' })}\n`);
+}
+
+// T-1026 PrimeraVueltaExtraSinFirma_LaSegundaConFirma
+// 🔴 Falla con: la primera vuelta extra de la corrida que pide la firma del dueño, o la segunda que sale sin ella.
+test('PrimeraVueltaExtraSinFirma_LaSegundaConFirma (T-1026)', () => {
+  const lab = conCriticoPorConfirmar();
+  // desde la tercera vuelta, la nota de repensar se pide igual, también sin firma
+  const sinNota = lab.reloop(3);
+  assert.equal(sinNota.status, 3, sinNota.stderr);
+  assert.match(sinNota.stderr, /sin nota de «repensar el enfoque»/);
+  assert.ok(!gates(lab).some((g) => g.name === 'extra-round'), 'sin la nota no se anota');
+  const nota = lab.cmd(MARKER, ['rethink', '--iter', '3', '--repeated', 'El mismo hallazgo de seguridad en las dos vueltas sobre el mismo archivo',
+    '--change', 'Cambia el enfoque: la validación pasa a la entrada del endpoint, antes de tocar la base', '--repo', lab.repo, '--story', lab.story]);
+  assert.equal(nota.status, 0, nota.stderr);
+  // pedida con --extra-round, dice que va sin firma (el freno no abre el cuadro por ella)
+  const conBandera = lab.reloop(3, ['--extra-round']);
+  assert.equal(conBandera.status, 3, conBandera.stderr);
+  assert.match(conBandera.stderr, /primera vuelta extra de la ejecución: sale sin firma/);
+  const primera = lab.reloop(3);
+  assert.equal(primera.status, 0, primera.stderr);
+  assert.match(primera.stderr, /primera vuelta extra de la ejecución y sale sin firma/);
+  const anotada = gates(lab).filter((g) => g.name === 'extra-round');
+  assert.equal(anotada.length, 1);
+  assert.equal(anotada[0].iter, 3);
+  assert.equal(anotada[0].via, 'primera-sin-firma');
+  // la segunda vuelta extra de la corrida, pedida de verdad después de lanzar la primera, pide la firma, como siempre
+  lab.foto(3);
+  const segunda = lab.reloop(4);
+  assert.equal(segunda.status, 3, segunda.stderr);
+  assert.match(segunda.stderr, /--extra-round[^\n]*una persona lo aprueba en la ventana de permiso/);
+  assert.equal(gates(lab).filter((g) => g.name === 'extra-round').length, 1, 'la segunda no se anota sin firma');
+  // una de una corrida anterior de la misma historia no cuenta
+  const rr = require(path.join(SCRIPTS, 'lib', 'review-rounds.js'));
+  const estado = tmp('rr-primera-');
+  fs.writeFileSync(path.join(estado, 'gates.log'), `${JSON.stringify({ ts: '2026-01-01T00:00:00.000Z', story: '9.8', iter: 4, name: 'extra-round', status: 'ok' })}\n`);
+  assert.equal(rr.primeraExtraDeLaCorrida({ stateDir: estado, story: '9.8', desde: '2026-02-01T00:00:00.000Z' }), true);
+  assert.equal(rr.primeraExtraDeLaCorrida({ stateDir: estado, story: '9.8', desde: '2025-12-01T00:00:00.000Z' }), false);
+  assert.equal(rr.primeraExtraDeLaCorrida({ stateDir: estado, story: '9.8' }), false, 'sin la hora de arranque, cuenta cualquiera');
+});
+
 test('Cap_NadaAbierto_NoFrena: al tope sin nada abierto, sale 0 sin set y dice que siga', () => {
   const lab = laboratorio({ fotos: [1, 2], servidas: [1, 2], findings: [hallazgo('SEC-C1', 'CRITICAL', 'fixed'), hallazgo('TEST-W2', 'WARNING', 'fixed')] });
   const r = lab.reloop(3);
@@ -243,14 +299,10 @@ test('Cap_NadaAbierto_NoFrena: al tope sin nada abierto, sale 0 sin set y dice q
   const extra = lab.reloop(3, ['--extra-round']);
   assert.equal(extra.status, 3, extra.stderr);
   assert.match(extra.stderr, /todavía no se avisó el tope/);
-  // 🔴 un crítico arreglado que su revisor todavía no confirmó necesita una vuelta más: sigue frenando y lo dice
-  const porConfirmar = laboratorio({ fotos: [1, 2], servidas: [1, 2], findings: [hallazgo('SEC-C1', 'CRITICAL', 'fixed')] });
-  const registro = path.join(porConfirmar.state, 'reported-criticals', `${SID}.jsonl`);
-  fs.mkdirSync(path.dirname(registro), { recursive: true });
-  fs.writeFileSync(registro, [
-    { ts: T(1), kind: 'launched', advisor: 'tycon-plugin-security-basics', iter: 2, story: '9.8', run: RUN },
-    { ts: T(2), kind: 'report', advisor: 'tycon-plugin-security-basics', iter: 2, story: '9.8', run: RUN, readable: true, criticals: [{ rule: 'SEC-C1', count: 1 }] },
-  ].map((x) => JSON.stringify(x)).join('\n') + '\n');
+  // 🔴 un crítico arreglado que su revisor todavía no confirmó necesita una vuelta más: sigue frenando y lo dice (con la
+  // primera vuelta extra ya gastada: la primera sale sin firma, T-1026)
+  const porConfirmar = conCriticoPorConfirmar();
+  usarLaPrimeraVueltaExtra(porConfirmar);
   const pc = porConfirmar.reloop(3);
   assert.equal(pc.status, 3, pc.stderr);
   assert.match(pc.stderr, /espera que su revisor lo confirme/);
