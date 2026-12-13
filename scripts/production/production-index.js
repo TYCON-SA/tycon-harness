@@ -130,6 +130,20 @@ function esInventado(host) {
   return DOMINIOS_INVENTADOS.some((d) => h === d || h.endsWith(`.${d}`));
 }
 
+// ¿El texto que recibe el cliente ES el nombre `h`, entero? `normalizar` corta en la barra de la instancia y en la coma
+// del puerto, y lo cortado puede ser otro servidor: `sql.test\.<dominio real>` (una barra que el shell se come), o
+// `x.invalid,<servidor real>` (una lista de servidores para algunos clientes). La excepción de los inventados vale sólo
+// con el nombre solo: entre comillas enteras, con `tcp:` delante, un punto final o un puerto numérico detrás, y nada más.
+function esElNombreEntero(valor, h) {
+  if (typeof valor !== 'string' || !h) return false;
+  let v = valor.trim();
+  const entreComillas = /^"([^"]*)"$/.exec(v) || /^'([^']*)'$/.exec(v);
+  if (entreComillas) v = entreComillas[1].trim();
+  v = v.replace(/^tcp:/i, '').replace(/,\d+$/, '').replace(/\.$/, '').toLowerCase();
+  return v === h;
+}
+
+
 const huellaDe = (obj) => crypto.createHash('sha256').update(JSON.stringify(obj)).digest('hex');
 
 /** Los repos git bajo `raiz`, hasta PROFUNDIDAD niveles, sin entrar a node_modules y compañía. */
@@ -409,14 +423,23 @@ function leer(opts = {}) {
   return guardar(construir({ home, raiz: opts.raiz }), home);
 }
 
-/** @returns {{estado:'produccion'|'no-produccion'|'desconocido', repos:string[], llavero?:string, base?:string}} */
-function clasificar(host, indice) {
+/**
+ * `valor`: el texto tal cual lo recibe el cliente. Sólo con él puede valer la excepción de los nombres inventados: el
+ * freno lo pasa; la puerta no, y para ella un nombre sin declarar sigue desconocido.
+ * @returns {{estado:'produccion'|'no-produccion'|'desconocido', repos:string[], llavero?:string, base?:string, inventado?:true}}
+ */
+function clasificar(host, indice, { valor } = {}) {
   const h = normalizar(host);
   if (!h) return { estado: 'desconocido', repos: [] };
   if (esLocal(h)) return { estado: 'no-produccion', repos: [], local: true };
   const e = indice && indice.hosts && indice.hosts[h];
-  // lo declarado manda, también para un nombre inventado: sólo el que nadie declaró deja de contar como servidor
-  if (!e) return esInventado(h) ? { estado: 'no-produccion', repos: [], inventado: true } : { estado: 'desconocido', repos: [] };
+  // Lo declarado manda, también para un nombre inventado: sólo el que nadie declaró deja de contar como servidor. Con un
+  // catálogo que no se pudo leer, no: lo que declara (quizás ese mismo nombre, como producción) no se miró
+  const sinErrores = !(indice && Array.isArray(indice.errores) && indice.errores.length);
+  if (!e) {
+    return esInventado(h) && esElNombreEntero(valor, h) && sinErrores
+      ? { estado: 'no-produccion', repos: [], inventado: true } : { estado: 'desconocido', repos: [] };
+  }
   return { estado: e.ambiente, repos: e.repos || [], llavero: e.llavero, base: e.base, puerto: e.puerto, desde: e.desde };
 }
 

@@ -24,7 +24,7 @@ const PROD = 'acme-sql.database.windows.net';
 // un servidor de Azure con más etiquetas delante, armado por partes: el control de publicación lee el texto entero
 const AZURE = (delante) => [delante, 'database', 'windows', 'net'].join('.');
 
-function mundo(t) {
+function mundo(t, { catalogoRoto = false } = {}) {
   const c = casaDePrueba('prod-inventados');
   t.after(() => c.limpiar());
   const { dir: raiz, home: casa, repos } = c;
@@ -38,6 +38,13 @@ function mundo(t) {
       { host: 'prod.example.com', environment: 'production', keychain: 'tycon-prod-acme' },
     ],
   }));
+  if (catalogoRoto) {
+    // otro repo cuyo catálogo no se lee: lo que declara (quizás un inventado como producción) no se miró
+    const roto = path.join(repos, 'otro');
+    fs.mkdirSync(path.join(roto, '.git'), { recursive: true });
+    fs.mkdirSync(path.join(roto, '.tycon'), { recursive: true });
+    fs.writeFileSync(path.join(roto, '.tycon', 'production.json'), '{"servers":[{"host":"sql.corp.test","environment":"prod"');
+  }
   return { raiz, casa, repos, env: c.env };
 }
 
@@ -99,14 +106,43 @@ test('NombresInventados_LoReal_SigueFrenando — servidores reales parecidos, va
     'sqlcmd -S {acme-sql,otro}.invalid -Q "select 1"',
     'sqlcmd -S prod.example.com -Q "select 1"',
     'sqlcmd -S acme-sql.invalid -Q "select 1"; sqlcmd -S otro.database.windows.net -Q "select 1"',
+    // lo cortado detrás de la barra o de la coma puede ser otro servidor: el texto tiene que ser el nombre entero
+    'sqlcmd -S sql.test\\."acme-sql.net" -Q "select 1"',
+    'dotnet ef database update --connection Server=db.example.com\\pany.io',
+    `dotnet ef database update --connection "Server=acme-sql.invalid,${PROD};Database=App"`,
+    'sqlcmd -S acme-sql.invalid\\SQLEXPRESS -Q "select 1"',
+    // un nombre inventado no le compra paso al tramo opaco del mismo comando, igual que localhost
+    'sqlcmd -S acme-sql.invalid -Q "select 1"; bash -c "$CMD"',
+    'sqlcmd -S localhost -Q "select 1"; bash -c "$CMD"',
   ]) {
     const r = decide(m, cmd);
     assert.ok(r.frena, `frena: ${cmd} (status ${r.status})`);
   }
 });
 
+test('NombresInventados_CatalogoIlegible — con un catálogo que no se lee, el inventado vuelve a frenar', (t) => {
+  const m = mundo(t, { catalogoRoto: true });
+  for (const cmd of ['sqlcmd -S acme-sql.invalid -Q "select 1"', 'sqlcmd -S sql.corp.test -Q "select 1"']) {
+    const r = decide(m, cmd);
+    assert.ok(r.frena, `frena: ${cmd} (status ${r.status})`);
+  }
+});
+
+test('NombresInventados_LaPuerta — sin el texto del cliente la excepción no vale', () => {
+  const vacio = { hosts: {}, errores: [] };
+  assert.strictEqual(INDEX.clasificar('acme-sql.invalid', vacio).estado, 'desconocido', 'la puerta no pasa el texto');
+  assert.strictEqual(INDEX.clasificar('acme-sql.invalid', vacio, { valor: 'acme-sql.invalid' }).estado, 'no-produccion');
+  assert.strictEqual(INDEX.clasificar('acme-sql.invalid', vacio, { valor: '"tcp:ACME-SQL.invalid.,1433"' }).estado, 'no-produccion');
+  for (const valor of ['acme-sql.invalid\\inst', `acme-sql.invalid,${PROD}`, 'acme-sql.inva"lid"', 'acme-sql.invalid ;x', '']) {
+    assert.strictEqual(INDEX.clasificar('acme-sql.invalid', vacio, { valor }).estado, 'desconocido', `no es el nombre entero: ${valor}`);
+  }
+  const roto = { hosts: {}, errores: [{ repo: 'otro', motivo: 'no es JSON válido' }] };
+  assert.strictEqual(INDEX.clasificar('acme-sql.invalid', roto, { valor: 'acme-sql.invalid' }).estado, 'desconocido');
+});
+
 test('NombresInventados_UnSoloLugar — la lista vive en el índice y el freno no la repite', () => {
   const freno = fs.readFileSync(GUARD, 'utf8');
-  assert.ok(!/['"`]\.?invalid['"`]/.test(freno), 'el freno no escribe su propia lista de nombres inventados');
-  assert.ok(!/['"`]example\.(?:com|net|org)['"`]/.test(freno), 'el freno no escribe su propia lista de dominios de ejemplo');
+  assert.ok(!/\binvalid\b/.test(freno), 'el freno no nombra el final .invalid: la lista es del índice');
+  assert.ok(!/['"`]example\.(?:com|net|org)['"`]|example\\\\?\.\(?(?:com|net|org)/.test(freno), 'el freno no escribe su propia lista de dominios de ejemplo');
+  assert.ok(!/esInventado|FINALES_INVENTADOS|DOMINIOS_INVENTADOS/.test(freno), 'el freno no juzga los nombres por su cuenta: usa clasificar');
 });
