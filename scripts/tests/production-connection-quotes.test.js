@@ -270,6 +270,27 @@ test('T4k JsonLargoEnUnHeredoc_ContestaATiempo — un grupo de llaves con miles 
   assert.strictEqual(r.status, 0, `pasa (no nombra servidor): ${primeras(r.err)}`);
 });
 
+test('T4l MuchasVariablesSeguidas_ContestaATiempo — el lugar de la clave se mira de una vez, no por cada variable', (t) => {
+  // Nandu3: releer el resto de la palabra por cada variable crecía con el cuadrado del largo; con ~30 KB pasaba el
+  // reloj de 5 s del freno, que sale sin juzgar. Con el servidor de producción al final, salir sin juzgar es pasar.
+  // Por debajo de los 32 KB: más largo, el freno frena de entrada por el largo y no se mide nada (antes: ~4 s cada uno)
+  const m = mundo(t);
+  const D = '$';
+  const comandos = [
+    `dotnet run --x "x=1;${`${D}a`.repeat(14000)}=;Server=${PROD}"`,
+    `dotnet run --x "x=1;${`${D}a=`.repeat(9000)}" --y "Server=${PROD}"`,
+    `dotnet run --x "x=1;${`${D}{a}=`.repeat(6000)}" --y "Server=${PROD}"`,
+  ];
+  for (const cmd of comandos) {
+    assert.ok(cmd.length < 32 * 1024, `el caso tiene que medir menos de 32 KB (${cmd.length})`);
+    const ini = Date.now();
+    const r = decide(m, cmd);
+    const ms = Date.now() - ini;
+    assert.ok(ms < 2500, `tardó ${ms} ms con ${cmd.length} caracteres`);
+    assert.strictEqual(r.status, 2, `frena por el servidor de producción del final: ${primeras(r.err)}`);
+  }
+});
+
 test('T5 LoQueYaFrenaba_SigueFrenando — las formas enteras de siempre', (t) => {
   const m = mundo(t);
   frenan(m, [

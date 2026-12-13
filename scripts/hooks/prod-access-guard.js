@@ -5078,8 +5078,38 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
   // Las de más adentro primero (`${X:-${Y:-Server}}`): una pasada por cada nivel, hasta 8. El lugar de la clave se
   // mira con las demás expansiones quitadas (`Ser${X}v${Y}er=`, `$A$B=`) y con las llaves que cierran una de afuera
   const REF = /\$\{[^${}]*\}|\$(?:[A-Za-z_]\w*|\d+|[@*#?!-])/g;
-  const REF_CUALQUIERA = /\$\{[^}]*\}|\$(?:[A-Za-z_]\w*|\d+|[@*#?!-])/g;
-  const enLaClave = (s, desde) => /^[A-Za-z }]*=/.test(s.slice(desde).replace(REF_CUALQUIERA, ''));
+  // Es `/^[A-Za-z }]*=/` sobre `s.slice(desde)` sin las expansiones (`/\$\{[^}]*\}|\$(?:[A-Za-z_]\w*|\d+|[@*#?!-])/g`,
+  // que a diferencia de REF también toma las que tienen otra adentro), para cada `desde` de una vez:
+  // `delante[p]` dice si, leyendo desde `p` y salteando cada expansión que empieza ahí, se llega a un `=` pasando sólo
+  // por letras, espacios y `}`. Una vuelta de atrás para adelante; releer el resto de la palabra por cada expansión
+  // crecía con el cuadrado del largo, y un comando largo con muchas variables pasaba el reloj del freno sin juzgarse
+  const claveDelante = (s) => {
+    const n = s.length;
+    const cierre = new Int32Array(n + 2).fill(-1);     // la próxima `}` desde i
+    const finPalabra = new Int32Array(n + 1).fill(n);  // el fin de `\w*` desde i
+    const finCifras = new Int32Array(n + 1).fill(n);   // el fin de `\d*` desde i
+    for (let i = n - 1; i >= 0; i--) {
+      cierre[i] = s[i] === '}' ? i : cierre[i + 1];
+      finPalabra[i] = /\w/.test(s[i]) ? finPalabra[i + 1] : i;
+      finCifras[i] = /\d/.test(s[i]) ? finCifras[i + 1] : i;
+    }
+    const delante = new Uint8Array(n + 1);
+    for (let p = n - 1; p >= 0; p--) {
+      const c = s[p];
+      const d = s[p + 1] || '';
+      let fin = -1;                                     // el fin de la expansión que empieza en p, si empieza una
+      if (c === '$') {
+        if (d === '{') fin = cierre[p + 2] >= 0 ? cierre[p + 2] + 1 : -1;
+        else if (/[A-Za-z_]/.test(d)) fin = finPalabra[p + 1];
+        else if (/\d/.test(d)) fin = finCifras[p + 1];
+        else if (d && '@*#?!-'.includes(d)) fin = p + 2;
+      }
+      if (fin > p) delante[p] = delante[fin];
+      else if (c === '=') delante[p] = 1;
+      else if (/[A-Za-z }]/.test(c)) delante[p] = delante[p + 1];
+    }
+    return delante;
+  };
   const resuelta = (ref) => {
     let r = null;
     try { r = expandir(ref, vars); } catch { r = null; }
@@ -5094,7 +5124,8 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
     let x = s;
     for (let n = 0; n < 8; n++) {
       const antes = x;
-      x = x.replace(REF, (ref, off) => (enLaClave(antes, off + ref.length) ? f(ref) : ref));
+      const delante = claveDelante(antes);
+      x = x.replace(REF, (ref, off) => (delante[off + ref.length] ? f(ref) : ref));
       if (x === antes) break;
     }
     return x;
