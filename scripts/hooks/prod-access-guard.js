@@ -4971,20 +4971,40 @@ function namedPipeServer(text) {
  * "Server=x", `connect('Server=x' , …)` y `"Server=x, 1433"` son cadenas. La clave va entera (`observer=` no es
  * `server=`). Sin la clave a la vista, se juzga como siempre.
  */
-function enProsa(t, clave, valor) {
+// El tope de apariciones que mira `enProsa` con un contexto: pasado, la clave se juzga como cadena, el lado que frena
+const TOPE_DE_PROSA = 2000000;
+
+/**
+ * `ctx` (opcional) es para quien la llama muchas veces con las mismas palabras (`{memo: new Map(), info: [], pasos: 0}`):
+ * la respuesta de cada clave y valor se recuerda, lo que no cambia de una palabra se mira una vez, y las apariciones
+ * miradas tienen un tope. Las copias que abren las llaves son cientos de palabras largas, y mirarlas enteras por cada
+ * clave de cada copia crecía con el cuadrado del largo.
+ */
+function enProsa(t, clave, valor, ctx = null) {
   const k = String(clave).toLowerCase();
+  if (!ctx) return enProsaLeida(t, k, valor, null);
+  const llave = `${k}\0${valor}`;
+  if (!ctx.memo.has(llave)) ctx.memo.set(llave, enProsaLeida(t, k, valor, ctx));
+  return ctx.memo.get(llave);
+}
+
+function enProsaLeida(t, k, valor, ctx) {
   let vistas = 0;
-  for (const w of t) {
-    const palabra = String(w);
+  for (let n = 0; n < t.length; n++) {
+    const palabra = String(t[n]);
     // lo que no cambia de una aparición a otra se mira una vez por palabra: con miles de apariciones en una palabra
     // larga, mirarlo en cada una crecía con el cubo del largo. La búsqueda salta de aparición en aparición en la palabra
     // en minúsculas, salvo que pasarla a minúsculas cambie su largo (unas pocas letras de Unicode): ahí, letra por letra
-    const conBlanco = /\s/.test(palabra);
-    const ultimoPuntoYComa = palabra.lastIndexOf(';');
-    const baja = palabra.toLowerCase();
-    const saltar = baja.length === palabra.length;
+    let info = ctx && ctx.info[n];
+    if (!info) {
+      const baja = palabra.toLowerCase();
+      info = { conBlanco: /\s/.test(palabra), ultimoPuntoYComa: palabra.lastIndexOf(';'), baja, saltar: baja.length === palabra.length };
+      if (ctx) ctx.info[n] = info;
+    }
+    const { conBlanco, ultimoPuntoYComa, baja, saltar } = info;
     const siguiente = (desde) => (saltar ? baja.indexOf(k, desde) : desde);
     for (let desde = siguiente(0); desde >= 0 && desde + k.length <= palabra.length; desde = siguiente(desde + 1)) {
+      if (ctx && ++ctx.pasos > TOPE_DE_PROSA) return false;
       if (palabra.slice(desde, desde + k.length).toLowerCase() !== k) continue;
       if (/[\p{L}\p{N}_]/u.test(palabra[desde - 1] || '')) continue;
       let i = desde + k.length;
@@ -5179,6 +5199,15 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
     return lista;
   };
   const palabras = [];
+  // sin repetidas: unas llaves con la misma alternativa muchas veces (`{a,a,…}`) dan cientos de copias iguales de una
+  // palabra larga, y cada una se volvía a leer entera
+  const yaSumadas = new Set();
+  const sumar = (w, esPrefijo, conLlaves = false) => {
+    const llave = `${esPrefijo ? 1 : 0}${conLlaves ? 1 : 0}${w}`;
+    if (yaSumadas.has(llave)) return;
+    yaSumadas.add(llave);
+    palabras.push({ w, esPrefijo, conLlaves });
+  };
   let delPrincipio = true;
   for (let k = 0; k < crudas.length; k++) {
     const raw = crudas[k];
@@ -5193,7 +5222,7 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
     let e = null;
     try { e = sp.expandWord(raw, { budget }); } catch { e = null; }
     const literal = e && !e.unknown && !e.undecidable && !e.exhausted && e.patterns.length <= 16;
-    if (literal) for (const p of e.patterns) palabras.push({ w: sp.patternToLiteral(p), esPrefijo });
+    if (literal) for (const p of e.patterns) sumar(sp.patternToLiteral(p), esPrefijo);
     // leída entera y sin comodines, la de `expandWord` alcanza: con llaves, la otra lectura las juzgaría desconocidas
     if (literal && !e.glob) continue;
     const lecturas = new Set([sinComillasDelShell(raw), sinComillasDelShell(raw, { zsh: true })]);
@@ -5203,14 +5232,17 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
       // `{` o `,`. Sin llaves, una coma delante no hace una cadena (`jdwp=transport=dt_socket,server=y`)
       // una llave de la palabra, no la de una expansión (`${PORT}`)
       const conLlaves = /(^|[^$])\{/.test(l);
-      palabras.push({ w: l, esPrefijo, conLlaves });
+      sumar(l, esPrefijo, conLlaves);
       if (!conLlaves) continue;
       const abiertas = abrirLlaves(l);
-      for (const a of abiertas) if (a !== l) palabras.push({ w: a, esPrefijo });
+      for (const a of abiertas) if (a !== l) sumar(a, esPrefijo);
     }
   }
   const todas = palabras.map(({ w }) => w);
+  // las mismas palabras para cada clave de cada copia: `enProsa` recuerda lo ya mirado (ver su `ctx`)
+  const prosa = { memo: new Map(), info: [], pasos: 0 };
   const out = [];
+  const vistos = new Set();
   const reLiteral = new RegExp(CONEXION.source, 'gi');
   // lo de CONEXION después de su primer grupo (lo que va delante de la clave), con `,` y `{` sumados delante
   const reConLlaves = new RegExp('(^|[;"\'\\s(=,{])' + CONEXION.source.slice(CONEXION.source.indexOf(')') + 1), 'gi');
@@ -5221,7 +5253,7 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
     while ((m = re.exec(w))) {
       if (esPrefijo && m.index === 0 && !m[1]) { re.lastIndex = igualDeLaClave(m); continue; }
       let valor = sinComillas(m[3]).trim();
-      if (enProsa(todas, m[2], valor)) continue;
+      if (enProsa(todas, m[2], valor, prosa)) continue;
       // CONEXION corta el valor en el `)`: el de `(local)` y `(localdb)` se lee entero, hasta el `;`, así lo de detrás
       // del paréntesis (`(localdb).<host>`) se juzga y el nombre local no lo tapa
       if (/^(?:(?:tcp|np|lpc):)?\((?:local|localdb)$/i.test(valor) && w[m.index + m[0].length] === ')') {
@@ -5241,7 +5273,9 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
           && !FIN_DE_SERVIDOR.test(partes[0]) && partes.slice(1).some((x) => /\s/.test(x)) && /\.[a-z0-9]+$/i.test(partes[partes.length - 1]);
         if (entero !== valor && archivoConEspacio) valor = entero;
       }
-      out.push({ valor, clave: m[2] });
+      // sin repetidas: miles de claves iguales en cientos de copias eran millones de servidores para juzgar
+      const llave = `${m[2].toLowerCase()}\0${valor}`;
+      if (!vistos.has(llave)) { vistos.add(llave); out.push({ valor, clave: m[2] }); }
     }
   }
   return out;

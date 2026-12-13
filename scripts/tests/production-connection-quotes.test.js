@@ -280,6 +280,9 @@ test('T4l MuchasVariablesSeguidas_ContestaATiempo — el lugar de la clave se mi
     `dotnet run --x "x=1;${`${D}a`.repeat(14000)}=;Server=${PROD}"`,
     `dotnet run --x "x=1;${`${D}a=`.repeat(9000)}" --y "Server=${PROD}"`,
     `dotnet run --x "x=1;${`${D}{a}=`.repeat(6000)}" --y "Server=${PROD}"`,
+    // Fable: cientos de copias que abren las llaves, con miles de claves cada una; mirar si cada clave estaba en prosa
+    // recorría todas las copias (antes ~4 s; con más alternativas también tarda main, por el lector de llaves)
+    `dotnet run {${'a,'.repeat(127)}a}";${'Server=a;'.repeat(3000)}Server=${PROD}"`,
   ];
   for (const cmd of comandos) {
     assert.ok(cmd.length < 32 * 1024, `el caso tiene que medir menos de 32 KB (${cmd.length})`);
