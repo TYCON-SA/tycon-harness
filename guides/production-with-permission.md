@@ -458,7 +458,10 @@ comandos, sin mirar el nombre del grupo ni el catálogo, y sin preguntarle a Azu
 - El borrado escondido también: con el programa en una variable (`$A group delete`), en la segunda línea del comando,
   dentro de un programa de `awk` o `sed`, en el código de `python -c` o `node -e`, en un guion que corre un shell, por
   `ssh` y con `xargs` cuando el subcomando viene de la entrada. El mensaje de un commit que nombra estos comandos no se
-  frena: no es un comando.
+  frena: no es un comando. En el código de un intérprete, la sola mención frena en lo que el comando escribe y corre, y
+  en un guion de la carpeta temporal. Un archivo del repo al que el comando sólo le agrega algo o le vuelca otra versión
+  antes de correrlo (pruebas agregadas con un heredoc, un `git show HEAD:… >` sobre el mismo archivo) frena si lo que ya
+  tenía le pasa un borrado al shell; si sólo lo nombra como dato (una prueba que clasifica comandos), no.
 
 Un grupo que **no** es de producción (uno de prueba) lo puede borrar el asistente por la puerta, con el cuadro de
 aprobación:

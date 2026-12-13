@@ -14,7 +14,8 @@
  * en llano: qué hacía el comando, por qué lo paró y cómo se sigue. Sin ningún freno en el hilo, le dice que no hubo y
  * que no lo invente.
  *
- *   Claude Code: el resultado con error que empieza «PreToolUse:<herramienta> hook error: [<gancho>]: <mensaje>».
+ *   Claude Code: el resultado con error que empieza «PreToolUse:<herramienta> hook error: [<gancho>]: <mensaje>», solo o
+ *   envuelto en `<tool_use_error>…</tool_use_error>`, como lo escriben las versiones nuevas (la etiqueta se saca).
  *   Codex: la salida de la herramienta con «Command blocked by PreToolUse hook: <mensaje>».
  *
  * Sólo cuenta esa forma, en ese lugar: un texto que la cita (una búsqueda, un mensaje del asistente) no es un freno.
@@ -34,7 +35,8 @@ const ROOT = path.join(__dirname, '..', '..');
 const COMMAND_MAX = 300;
 const MESSAGE_MAX = 1500;
 
-const CLAUDE_BRAKE = /^PreToolUse:\S+ hook error: /;
+const CLAUDE_BRAKE = /^(?:<tool_use_error>)?PreToolUse:\S+ hook error: /;
+const CLAUDE_WRAP_END = /\s*<\/tool_use_error>\s*$/;
 const CODEX_BRAKE = /(?:^|\n)Command blocked by PreToolUse hook: ([\s\S]*)$/;
 
 // lo que llega como prompt sin que lo escriba la persona: el mensaje de otra sesión, el aviso de una tarea de fondo, el
@@ -95,6 +97,7 @@ function brakesOf(records) {
         const t = textOf(b.content).trim();
         if (!CLAUDE_BRAKE.test(t)) continue;
         let rest = t.replace(CLAUDE_BRAKE, '');
+        if (t.startsWith('<tool_use_error>')) rest = rest.replace(CLAUDE_WRAP_END, '');
         if (rest.startsWith('[')) { const i = rest.indexOf(']: '); if (i >= 0) rest = rest.slice(i + 3); }
         out.push({ message: rest, command: calls.get(b.tool_use_id) || '', at: r.timestamp });
       }

@@ -2233,6 +2233,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/prod-guard-stale-content.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/bmad7-readiness.test.js",
       "requiere": []
     },

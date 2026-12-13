@@ -472,7 +472,10 @@ these commands, without looking at the group name or the catalog, and without as
 - Hidden deletion too: with the program in a variable (`$A group delete`), on the second line of the command,
   inside an `awk` or `sed` program, in the code of `python -c` or `node -e`, in a script that a shell runs, over
   `ssh` and with `xargs` when the subcommand comes from the input. A commit message that names these commands is not
-  stopped: it is not a command.
+  stopped: it is not a command. In an interpreter's code, the mere mention stops what the command writes and runs, and a
+  script in the temporary folder. A repository file that the command only appends to or overwrites with another version
+  before running it (tests appended with a heredoc, a `git show HEAD:… >` onto the same file) is stopped if what it
+  already held passes a deletion to the shell; if it only names one as data (a test that classifies commands), it is not.
 
 A group that is **not** production (a test one) can be deleted by the assistant through the gate, with the approval
 box:
