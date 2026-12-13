@@ -48,25 +48,12 @@ function cwdDelComando(cmd, baseCwd) {
 /**
  * Las carpetas donde puede caer una escritura relativa del comando: una sola, salvo que sea ambiguo (un segundo `cd`
  * antes de una escritura relativa, fuera de la forma mínima, o un `cd` que no se sigue: T-1054). Ahí, la de la sesión,
- * la del `cd` del principio y la de cada `cd` que se pueda resolver (seguido del anterior, o desde la sesión).
+ * la del `cd` del principio y la de cada `cd` que se pueda resolver (bash-gate-cd-folders.js).
  */
 function carpetasDelComando(cmd, baseCwd) {
   const r = resolverCd(cmd, baseCwd);
-  const raw = String(cmd || '');
-  if (r.forma !== 'ambiguo' && (r.forma !== 'hoy' || leadingCd(raw) || !cdsQueCorren(r.s, /\bcd\b/g).length)) return [r.dir];
-  const out = [baseCwd];
-  const d = leadingCd(raw);
-  if (d) out.push(resolveTarget(d, baseCwd));
-  let previa = baseCwd;
-  for (const m of cdsQueCorren(r.s, /\bcd[ \t]+(?:'([^']*)'|"([^"]*)"|([^\s;&|()<>'"`]+))/g)) {
-    const tok = m[1] ?? m[2] ?? m[3];
-    if (!tok || tok.startsWith('-')) continue;
-    const ex = expandirRuta(raw.slice(0, m.index + m[0].length), tok);
-    if (ex.sinResolver.length) continue;
-    previa = resolveTarget(ex.valor, previa, process.platform, { homeVariable: true });
-    out.push(previa, resolveTarget(ex.valor, baseCwd, process.platform, { homeVariable: true }));
-  }
-  return [...new Set(out)];
+  if (r.forma === 'minima' || r.forma === 'medio') return [r.dir];
+  return require('./bash-gate-cd-folders.js').carpetasPosibles(String(cmd || ''), r, baseCwd);
 }
 
 /** Los destinos relativos que escribe un tramo de un comando (con las variables de `raw`); null si alguno no se sabe. */

@@ -654,7 +654,7 @@ test('BashWrite_InstalledTree_SigueElCd @T-1048', () => {
 //    pasaba); con algo relativo escrito antes del cd, el freno miraba una sola de las dos carpetas posibles; y un `cd` a
 //    una carpeta que no se resuelve pero nombra el arnés no se juzgaba (T-1054).
 test('BashWrite_InstalledTree_CdSinSeguir @T-1054', () => {
-  const { tree } = mkInstalled();
+  const { base, tree } = mkInstalled();
   const stateDir = tmpState();
   const repo = fs.realpathSync(mkRepo(false));
   const scr = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scr-')));
@@ -669,6 +669,13 @@ test('BashWrite_InstalledTree_CdSinSeguir @T-1054', () => {
     `cp x a.txt; cd ${tree}; echo x > c.txt`,
     `git fetch; cd ${scr}; cd ${tree}; echo x > c.txt`,
     `T=${tree}; git status; cd $T/$NOSE; echo x > a.txt`,
+    // las formas de cd que la revisión de Fable encontró sin leer: opciones, la carpeta en un $(…), pushd, cd solo
+    `git status; cd -- ${tree}; echo x > a.txt`,
+    `git status; cd -P ${tree}; echo x > a.txt`,
+    `git status; cd $(echo ${tree}); echo x > a.txt`,
+    `pushd ${tree}; echo x > a.txt`,
+    `cd ${scr}; pushd ${tree}; echo x > a.txt`,
+    `HOME=${base}; git status; cd; echo x > .tycon/harness/a.txt`,
   ]) assert.ok(frena(cmd), cmd);
   // con la sesión parada en el arnés: lo de antes del cd cae en el arnés
   assert.ok(frena(`cp x a.txt; cd ${scr}; echo x > c.txt`, tree));
@@ -678,6 +685,12 @@ test('BashWrite_InstalledTree_CdSinSeguir @T-1054', () => {
     `touch b; cd ${scr}; echo x > a.txt`,
     `git status; cd $NOSE; echo x > a.txt`,
     `git status; cd ${tree}; echo x > ${scr}/a.txt`,
+    // el cd del arnés no alcanza la escritura: adentro de un heredoc, adentro del paréntesis, o lo corta otro cd
+    `cat <<EOF\ncd ${tree}/$NOSE\nEOF\ndate > marca.txt`,
+    `(cd ${tree} && git log -1) > version.txt`,
+    `git status; (cd ${tree} && git status -s) > estado.txt`,
+    `cd ${tree}; git log > /tmp/x; cd ${scr}; echo > a.txt`,
+    `echo 'cd ${tree}'; echo x > a.txt`,
   ]) assert.equal(bash.handle(ev(cmd), opts), null, cmd);
 });
 
@@ -1040,6 +1053,7 @@ test('Freno_CdSinSeguir_SumaSuCarpeta @T-1054', () => {
     [`cd ${F}; touch b; echo x > c.txt`, F],
     [`echo hola; cd ${F}; echo x > c.txt`, F],
     [`git status; echo x > c.txt`, repo],
+    [`(cd ${F} && git log -1) > v.txt`, repo],   // el cd no alcanza la escritura de afuera del paréntesis
   ]) assert.deepEqual(carpetasDelComando(cmd, repo), [esperado], cmd);
   // la carpeta que no se resuelve no se suma: sus relativos los juzga el freno como destinos sin resolver
   assert.deepEqual(carpetasDelComando(`git status; cd $NOSE; echo x > c.txt`, repo), [repo]);
