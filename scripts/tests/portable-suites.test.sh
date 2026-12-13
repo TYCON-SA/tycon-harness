@@ -32,8 +32,8 @@
 # Correr: bash scripts/tests/portable-suites.test.sh  (para probar la lista entera, no sólo las portables: TYCON_PORTABLE_ALL=1)
 #
 # EN WINDOWS (el bash de Git): lo corre Windows en cada pedido (scripts/ci/windows-pr.js, los escenarios
-# suites-<i>-of-<n>). El PATH de cada suite no se arma con enlaces (ahí `ln -s` copia): es el de verdad menos las carpetas
-# que traen alguna de las cinco herramientas. Cada suite recibe además las variables del sistema sin las que Windows no
+# suites-<i>-of-<n>). El PATH de cada suite no se arma con enlaces (ahí `ln -s` copia): es el de verdad, con cada carpeta
+# que trae alguna de las cinco herramientas cambiada por una copia sin ellas (enlaces duros y «junctions»). Cada suite recibe además las variables del sistema sin las que Windows no
 # arranca nada (SystemRoot, ComSpec, PATHEXT…), su TEMP/TMP y su APPDATA en la HOME vacía; las .sh corren con el bash
 # de Git (scripts/lib/git-bash.js), y un corte mata el árbol entero de la suite con taskkill.
 #
@@ -106,7 +106,8 @@ rm -rf "$CASA"; mkdir -p "$CASA" "$T/tmp"
 # ── el PATH sin las herramientas del vocabulario ──────────────────────────────────────────────────
 #    En el bash de Git (Windows) no se arma con enlaces: ahí `ln -s` COPIA cada archivo (las miles de la carpeta del
 #    sistema), y una copia de un programa pierde las bibliotecas de su carpeta. Ahí lo arma el node de abajo: el PATH de
-#    verdad menos las carpetas que traen alguna de las cinco, y él mismo verifica que no quede ninguna y que quede node.
+#    verdad con cada carpeta que trae alguna de las cinco cambiada por una copia sin ellas, y él mismo verifica que no
+#    quede ninguna y que quede node.
 BIN="$T/bin"; mkdir -p "$BIN"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_GIT_BASH=1 ;; *) EN_GIT_BASH=0 ;; esac
 if [ "$EN_GIT_BASH" = 0 ]; then
@@ -154,15 +155,35 @@ let BASH_SUITES = 'bash';
 if (WIN) {
   const real = String(process.env.PATH || process.env.Path || '').split(';').filter(Boolean);
   const trae = (d, nombres) => nombres.some((b) => FORMAS.some((x) => { try { return fs.statSync(path.join(d, b + x)).isFile(); } catch (_) { return false; } }));
+  const esDelVocabulario = (f) => VOCABULARIO.some((b) => FORMAS.some((x) => f.toLowerCase() === (b + x).toLowerCase()));
+  // Una carpeta que trae alguna de las cinco se reemplaza por una copia SIN ellas, no se saca: `claude` instalado con
+  // npm queda al lado de node.exe (C:\Program Files\nodejs, medido en la VM de Windows), y sacar la carpeta se llevaría
+  // node. La copia: un enlace duro por archivo (sin permisos especiales; si no se puede, una copia) y una «junction» por
+  // carpeta (npm.cmd busca su node_modules al lado)
   const sacadas = real.filter((d) => trae(d, VOCABULARIO));
-  const quedan = real.filter((d) => !sacadas.includes(d));
+  const sombras = new Map();
+  for (const [k, d] of sacadas.entries()) {
+    const sombra = path.join(T, `path-${k}`);
+    fs.mkdirSync(sombra, { recursive: true });
+    for (const f of fs.readdirSync(d, { withFileTypes: true })) {
+      if (esDelVocabulario(f.name)) continue;
+      const de = path.join(d, f.name); const a = path.join(sombra, f.name);
+      try {
+        if (f.isDirectory()) fs.symlinkSync(de, a, 'junction');
+        else { try { fs.linkSync(de, a); } catch (_) { fs.copyFileSync(de, a); } }
+      } catch (e) { console.log(`⚠️  suites-portables: no pude pasar ${de} a la copia sin herramientas (${e.code || e.message})`); }
+    }
+    sombras.set(d, sombra);
+  }
+  const quedan = real.map((d) => sombras.get(d) || d);
+  if (quedan.some((d) => trae(d, VOCABULARIO))) { console.log('❌ suites-portables: una de las cinco sigue en el PATH armado — la medición no vale'); process.exit(1); }
   if (!quedan.some((d) => trae(d, ['node']))) { console.log('❌ suites-portables: no quedó node en el PATH armado'); process.exit(1); }
   PATH_SUITES = quedan.join(';');
   // el bash de las suites `.sh` es el de Git, el que busca LA función del arnés: `bash` a secas puede ser el lanzador de WSL
   const gb = require(path.join(RAIZ, 'scripts', 'lib', 'git-bash.js')).findGitBash();
   if (!gb.path) { console.log(`❌ suites-portables: no encontré el bash de Git (${gb.reason})`); process.exit(1); }
   BASH_SUITES = gb.path;
-  console.log(`suites-portables: Windows — saqué del PATH ${sacadas.length ? sacadas.join(', ') : 'ninguna carpeta'} (traen ${VOCABULARIO.join('/')}); las .sh corren con ${BASH_SUITES}`);
+  console.log(`suites-portables: Windows — ${sacadas.length ? `cambié en el PATH ${sacadas.join(', ')} por una copia sin` : 'ninguna carpeta del PATH trae'} ${VOCABULARIO.join('/')}; las .sh corren con ${BASH_SUITES}`);
 }
 const cfg = JSON.parse(fs.readFileSync(SUITES, 'utf8'));
 const todas = [...(cfg.diarias || []), ...(cfg.semanales || [])].filter((e) => e && e.ruta);
