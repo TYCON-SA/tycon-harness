@@ -28,8 +28,9 @@ Dos causas, y las dos se arreglan con lo mismo:
   muestra en su cuadro de opciones y tu click la aprueba, también desde el celular o la app. Siempre un solo cuadro por
   sentencia: Claude Code no pregunta además por la puerta.
 - **Un freno** prohíbe todo otro camino a esa base: `sqlcmd` directo, `az sql`, una cadena de
-  conexión, leer la clave del Llavero, escribir el catálogo, o invocar la puerta de cualquier forma
-  que no sea la canónica. También mira adentro de los guiones que el comando corre, aunque ya
+  conexión (el servidor se reconoce en `Server`, `Data Source`, `Address`, `Network Address` y `Failover Partner`,
+  también con las comillas o barras pegadas que el shell junta), leer la clave del Llavero, escribir el catálogo, o
+  invocar la puerta de cualquier forma que no sea la canónica. También mira adentro de los guiones que el comando corre, aunque ya
   estuvieran en el disco, y de lo que corren `npm run` y `make`. Nombrar la puerta para leerla o buscarla
   (`cat`, `grep`, `less`, `git log`) no es invocarla; con un programa que puede correrla sí lo es: `find -exec`,
   `rg --pre`, `sort --compress-program`, `git -c core.pager=…` o un subcomando de git que corre algo (`difftool`,

@@ -5018,14 +5018,17 @@ function conexionesComoLasArmaElShell(prefijo, resto) {
   const budget = new sp.ExpansionBudget(64);
   const palabras = [];
   for (const [texto, esPrefijo] of [[prefijo, true], [resto, false]]) {
+    // si no se puede partir en palabras, el tramo entero se lee como una sola: nunca se saltea
     let crudas;
-    try { crudas = sp.splitWords(String(texto || '')); } catch { continue; }
+    try { crudas = sp.splitWords(String(texto || '')); } catch { crudas = [String(texto || '')]; }
     for (const raw of crudas) {
       if (!/["'\\]/.test(raw)) continue;
       let e = null;
       try { e = sp.expandWord(raw, { budget }); } catch { e = null; }
-      if (e && !e.unknown && !e.undecidable && !e.exhausted) {
-        for (const p of e.patterns.slice(0, 16)) palabras.push({ w: sp.patternToLiteral(p), esPrefijo });
+      // más de 16 alternativas (`Server=""{a,b,…}`) no se recortan: la palabra va sin comillas y con sus llaves, que
+      // `agregar` juzga como un servidor desconocido. Recortadas, el host de la alternativa 17 no se juzgaba
+      if (e && !e.unknown && !e.undecidable && !e.exhausted && e.patterns.length <= 16) {
+        for (const p of e.patterns) palabras.push({ w: sp.patternToLiteral(p), esPrefijo });
       } else {
         palabras.push({ w: sinComillasDelShell(raw), esPrefijo });
       }

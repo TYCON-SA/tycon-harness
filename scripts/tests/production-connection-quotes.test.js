@@ -128,6 +128,40 @@ test('T4 OtrosNombresDeLaClave_Frena — Failover Partner y los nombres sin espa
   ]);
 });
 
+test('T4b OtrasFormasDeEsconderElHost_Frena — espacios, tabs, mayúsculas, claves repetidas, corchetes y puerto', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `${EF}"Server = ""${PROD}"`,
+    `${EF}"Server\t=\t${PROD}"`,
+    `${EF}SERVER=""${PROD}`,
+    `${EF}sErVeR=''${PROD}`,
+    `${EF}"Server=localhost;Server=""${PROD}"`,
+    `${EF}"Server=localhost;Data Source="${PROD}`,
+    `${EF}Server=""${PROD},1433`,
+    `${EF}Server=""tcp:${PROD},1433`,
+    `${EF}Server=""[${PROD}]`,
+    `${EF}Server=${P1}""${P2}""`,
+    `${EF}"Server="${P1}'${P2}'""`,
+  ]);
+});
+
+test('T4c MuchasAlternativas_Frena — una palabra con llaves que se abre en más alternativas de las que se leen', (t) => {
+  const m = mundo(t);
+  // el relleno tiene que pasar solo (local): uno sin declarar ya frena por desconocido. Y distinto: la expansión junta
+  // las alternativas repetidas. `localhost` con las mayúsculas de cada número del 1 al 20
+  const casing = (n) => [...'localhost'].map((c, k) => ((n >> k) & 1 ? c.toUpperCase() : c)).join('');
+  const relleno = Array.from({ length: 20 }, (_, i) => casing(i + 1)).join(',');
+  frenan(m, [
+    `${EF}Server=""{${relleno},${PROD}}`,
+    `${EF}"Server="{${relleno},${PROD}}`,
+  ]);
+  // con 16 alternativas locales o menos, se juzga cada una y pasa: lo de arriba frena por el host del final o por no
+  // poder leer las alternativas, nunca por el relleno
+  const dieciseis = Array.from({ length: 16 }, (_, i) => casing(i + 1)).join(',');
+  pasan(m, [`${EF}Server=""{${dieciseis}}`]);
+  frenan(m, [`${EF}Server=""{${dieciseis},${PROD}}`]);
+});
+
 test('T5 LoQueYaFrenaba_SigueFrenando — las formas enteras de siempre', (t) => {
   const m = mundo(t);
   frenan(m, [
