@@ -11,7 +11,10 @@
  * pruebas del empuje no los corre nunca, porque la suite entera tarda de 20 a 90 s y ella sólo corre las de menos de
  * 15 s; los casos de una suite tardan 5 s como mucho. Son:
  *   · T6b de `site-server.test.js`: la imagen del sitio copia cada archivo que el sitio carga. Un `require` nuevo desde
- *     un módulo que carga el sitio cae fuera de la imagen. En rojo nombra el archivo que falta;
+ *     un módulo que carga el sitio cae fuera de la imagen. En rojo nombra el archivo que falta. Y su T39, el texto del
+ *     sitio sin nombres de una nube fuera de cloud/, auth-providers/ y deploy/: recorre la carpeta entera, así que el
+ *     selector no la elige por el archivo tocado, y un comentario que nombraba la nube salía rojo recién en la cola
+ *     (#2512, T-1034). Sólo el texto: el arranque sin variables de nube es T39b y pide git http-backend;
  *   · T16 de `split-contract.test.js`: lo que el despachador partido carga (marker.js, pipeline.js) es sensible;
  *   · T20 de `first-story.test.js`: marker.js corre con las skills en un clon aparte, sin el árbol del arnés al lado;
  *   · T3 de `tycon-home.test.js`: el techo de rutas escritas a mano de la carpeta de configuración del agente no sube;
@@ -73,7 +76,7 @@ const SUITES = [
 ];
 // de una suite que no es entera una regla, sólo sus casos: cómo empieza el nombre de cada uno
 const CASES = {
-  'scripts/tests/site-server.test.js': ['T6b '],
+  'scripts/tests/site-server.test.js': ['T6b ', 'T39 '],
   'skills/tycon-pipeline/scripts/tests/split-contract.test.js': ['T16 Split_', 'T16 Pipeline_'],
   'scripts/tests/first-story.test.js': ['8.54 T20 '],
   'scripts/tests/tycon-home.test.js': ['T3 '],
