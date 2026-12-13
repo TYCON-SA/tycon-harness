@@ -268,8 +268,11 @@ Workflow({
 ```
 
 **En un camino corto** (sin corrida), los args salen de `marker.js freeze-adversarial --adhoc`, con el carril firmado:
-`laboratorio`, `huella_del_carril` y la `base` de cada repo en `repos`, a los que se les suman sus `files`. No hay `sellos`
-ni `copias`: la huella del carril hace las veces del sello, vuelve en el resultado y con ella `juntar` acepta la
+`laboratorio`, `huella_del_carril`, `runDir` y la `base` de cada repo en `repos`, a los que se les suman sus `files`.
+`runDir` es la carpeta de las constancias del pase en el camino corto (`<primer repo>/.advisors/pipeline-runs/adversarial-sin-corrida`),
+que aceptan la lista del carril y el permiso de los cazadores: nunca la carpeta temporal de la sesión, que Claude Code
+protege; el laboratorio de cada cazador armado con `hunter-lab.js new` también pasa la lista. No hay `sellos` ni `copias`:
+la huella del carril hace las veces del sello, vuelve en el resultado y con ella `juntar` acepta la
 repetición de una lente. Va a los args tal cual, en las dos rutas (la herramienta Workflow y `workflow-lite.js`). El
 comando anota también en el carril cuándo se lanzó el pase y sobre qué huella: lo corrido antes, sobre otro cambio, no
 cuenta. `workflow-lite.js` lo anota igual al lanzar el guion del pase, cuando escribe el resultado del pase o el de la
