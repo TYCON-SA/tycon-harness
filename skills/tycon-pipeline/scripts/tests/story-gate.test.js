@@ -929,6 +929,35 @@ test('T41 Freno_CdQueNoEsLaFormaMinima_ResuelveComoHoy @story-8.93 @ac-15', () =
   ]) assert.equal(bash.cwdDelComando(cmd, repo), esperado, cmd);
 });
 
+// 🔴 Falla con: contar como segundo `cd` uno que está entre comillas (el texto de un `sed`). Con uno de verdad después,
+//    el resto se leía desde adentro de la comilla, no se veía la escritura y el código escrito en el repo pasaba; sin él,
+//    el freno de antes resolvía contra la sesión y frenaba lo que caía en otra carpeta.
+test('Freno_CdEntreComillas_NoCuentaComoOtroCd (U1c, repetición del corpus)', () => {
+  const repo = fs.realpathSync(mkRepo(false));
+  const F = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fuera-')));
+  for (const [cmd, esperado] of [
+    [`cd ${F}; sed 's#for p#cd v2; for p#' a.sh > b.sh`, F],
+    [`cd ${F} && sed -e "s#a#'cd x && y'#" a.js > b.js`, F],
+    [`cd ${F} && sed -e 's/cd a/b/' f > g; cd ${repo}; echo x > src/a.cs`, repo],
+    [`cd ${F} && echo "cd y" > g && cd ${repo} && echo x > src/a.cs`, repo],
+  ]) assert.equal(bash.cwdDelComando(cmd, repo), esperado, cmd);
+});
+
+// 🔴 Falla con: lo que el lector común no toma como copia o como escritura y el freno de antes sí leía (pase adversarial de
+//    U1c): un nombre con `-` tras `--`, un destino que empieza con `$(…)` sin comillas,
+//    y `truncate` con una ruta con espacio o detrás de `env -S`. El freno nuevo los dejaba pasar.
+test('Freno_DestinosQueElFrenoDeAntesLeia_SiguenLeyendose (U1c, pase adversarial)', () => {
+  for (const [cmd, destino] of [
+    ['mv -- -a src/b.js', 'src/b.js'],
+    ['cp x.txt -- -c.json', '-c.json'],
+    ['cp a $(pwd)/src/a.ts', '$(pwd)/src/a.ts'],
+    ['cp a b $(true)', 'b'],
+    ['truncate -s 0 "src/a b.ts"', 'src/a b.ts'],
+    ['sudo truncate -s 0 "src/a b.ts"', 'src/a b.ts'],
+    ['env -S "truncate -s 0 src/a.ts"', 'src/a.ts'],
+  ]) assert.ok(bash.extractWriteTargets(cmd, { keep: () => true }).includes(destino), cmd);
+});
+
 test('T30 Freno_GestoresDePaquetes_Pasan', () => {
   const { stateDir, repo } = corridaAbierta();
   const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } });

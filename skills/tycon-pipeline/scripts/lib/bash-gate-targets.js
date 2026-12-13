@@ -19,11 +19,13 @@ const path = require('path');
 // las asignó, con el ambiente. Lo que no se puede saber sin ejecutar (`$(…)`, `${VAR:-x}`, una variable que nadie
 // define) queda «sin resolver»: se resuelve como siempre (del lado seguro: si cae en el repo, frena) y queda marcado,
 // para que el mensaje diga que no se pudo resolver en vez de presentarlo como código del repo sin más.
-// (Un lector compartido, `scripts/lib/shell-parse.js`, no sirve acá:
-// da rutas falsas — la cabecera de command-vars.js dice por qué.)
+// Qué palabras son destinos lo dice el lector común (`leerComando` de `scripts/lib/shell-parse.js`), pero su manera de
+// expandir las variables no sirve acá: da rutas falsas (la cabecera de command-vars.js dice por qué). Por eso un destino
+// con variables llega como está escrito y lo expande command-vars.js (`palabrasDelDestino`).
 const { expandirRuta } = require('./command-vars.js');
+const { isCodeFile, isManifestFile } = require('./story-gate.js');
 const { logHookError } = require('./bash-gate-net.js');
-const { ABRE_O_CIERRA, CON_PALABRA_PROPIA, COPIA, DELIMITADOR_DE_HEREDOC, MARCA_DE_CUERPO, DESTINO_LITERAL, EMPIEZA_REDIRECCION, ESCRIBE_LO_QUE_NOMBRA, HONDO_DE_ENV_S, INTERPRETES, MODIFICADORES_DE_ZSH, PREFIJO, Q, SIGUE_UN_COMANDO, antesDeUnaRedireccion, archivoQueAbre, archivosDeRsync, argumentosDe, carpetaDeCd, cierreDeParentesis, cierresDe, variantesConSeparador, corredoresDeLaOrganizacion, destinosDelSedEnSitio, empiezaCuenta, finDeCuenta, finDeSustitucion, guionDeSedSinEfectos, guionesInternos, leerArmado, nombresDelPrograma, palabras, palabrasDelComando, piezasDeTramo, primerArgumento, programasPorEntrada, sinEscapesDeComillas, sinBlancosAlBorde, sinCuentasSueltas, sinPalabrasDeBloque, sinRedireccionesDelante, sinSustitucionesCerradas, splitSegments, textosCitados, tok, ultimosArgumentos } = require('./bash-gate-words.js');
+const { ABRE_O_CIERRA, CON_PALABRA_PROPIA, DELIMITADOR_DE_HEREDOC, MARCA_DE_CUERPO, DESTINO_LITERAL, EMPIEZA_REDIRECCION, ESCRIBE_LO_QUE_NOMBRA, INTERPRETES, MODIFICADORES_DE_ZSH, PREFIJO, Q, SIGUE_UN_COMANDO, antesDeUnaRedireccion, archivoQueAbre, archivosDeRsync, argumentosDe, carpetaDeCd, cierresDe, variantesConSeparador, corredoresDeLaOrganizacion, empiezaCuenta, finDeCuenta, guionDeSedSinEfectos, guionesInternos, leerArmado, nombresDelPrograma, palabras, palabrasDelComando, piezasDeTramo, primerArgumento, programasPorEntrada, sinEscapesDeComillas, sinBlancosAlBorde, sinCuentasSueltas, sinPalabrasDeBloque, sinRedireccionesDelante, sinSustitucionesCerradas, splitSegments, textosCitados, tok, ultimosArgumentos } = require('./bash-gate-words.js');
 const { TOPE_DE_CARPETAS_DE_CD, abreParaEscribir, cpMvDest, destinosDeCpMv, nombreDeComando, opcionesDelEnvoltorio, palabraConAnsi, palabraDelShell, palabrasEnteras, partidorComun, pelarEnv, resolveTarget, sinPalabrasDelShell } = require('./bash-gate-expansions.js');
 
 /**
@@ -346,198 +348,214 @@ function leerCitados(t, hondo) {
 const ANTES_DEL_CD_COMPLEJO = /['"`(){}|<>#\\]|\$\(|(?:^|[^&])&(?!&)|\b(?:if|then|else|elif|fi|for|while|until|do|done|case|esac|function|select|eval|source|exec|bash|sh|zsh)\b/;
 
 /**
- * Devuelve los paths (tal cual aparecen) que el comando escribe. Lo mira con los renglones como vienen y, si el comando
- * tiene continuaciones de renglón, también unidos como los une el shell (`cp a \` y `b` abajo es `cp a b`): cuentan los
- * destinos de las dos lecturas, así unir los renglones nunca hace ver menos que no unirlos.
+ * Los paths (tal cual aparecen) que el comando escribe. Lo que escribe el shell (redirecciones, `tee`, `sed -i`, `cp`,
+ * `mv`, `dd`, `curl -o`…) lo lee el lector común de `scripts/lib/shell-parse.js` (`destinosDelLector`); lo que escribe
+ * un programa por dentro (`open(…, 'w')`, PowerShell, `truncate`, `git --output`), `destinosDeEscritura`. Con un
+ * `for ((…)) do` sin `;`, cuentan también las lecturas con el `;` detrás (`variantesConSeparador`).
  */
 function extractWriteTargets(cmd, { keep = null, cuentas = false } = {}) {
   const out = new Set();
-  // tal cual y, con un `for ((`, también con el `;` detrás de las cabeceras: el cuerpo de un `for ((…)) do …` sin `;`
-  // antes del `do` es un comando (`variantesConSeparador`). Cuentan los destinos de todas
   const tal = String(cmd || '');
   for (const raw of [tal, ...variantesConSeparador(tal)]) {
+    destinosDelLector(paraElLector(raw, cuentas), keep, out);
     const s = stripNonCommandText(raw, 0, { cuentas });
     const lecturas = [s];
     // los cuerpos de los heredocs ya no están (`stripNonCommandText`): se puede unir aunque el comando tenga uno
     const unidos = sinContinuaciones(s, { sinCuerpos: true });
     if (unidos !== s) lecturas.push(unidos);
     for (const l of lecturas) destinosDeEscritura(raw, l, keep, out);
-    destinosPorElPartidor(raw, keep, out, 0, { cuentas });
   }
   return [...out];
 }
 
+// lo que el shell expande en una palabra: esa palabra va con la forma de siempre, y la resuelve quien llama
+const SE_EXPANDE = /[$`{*?[]|^~/;
+const PRIMERA_PALABRA = new RegExp(`^${Q}`);
+
 /**
- * Agrega a `out` los destinos de los tramos de `tramosDelShell`, con las palabras y las redirecciones que lee el partidor
- * común (`scripts/lib/shell-parse.js`) como el shell: con las comillas, las sustituciones y las redirecciones de zsh. Ve
- * lo que la lectura por expresiones pierde (`>! f`, `1<>f`, un `;` citado en la palabra de una redirección, un destino
- * citado con blancos, `TS=$(date) cp …`), y se suma a ella: nunca se ve menos. Sin el partidor (una instalación a
- * medias) no agrega nada y quedan las otras lecturas.
+ * Las palabras de un destino del lector común «tal cual aparecen»: sin nada que el shell expanda, el nombre (sin
+ * comillas); si no, la palabra escrita hasta la primera comilla o blanco (`Q`), y entera sin comillas si no lleva un
+ * comando. Las expande quien llama, con `command-vars.js`: el lector cuenta asignaciones que pueden no haber pasado
+ * (`true && D=x`), y eso acá daría rutas falsas.
  */
-function destinosPorElPartidor(raw, keep, out, hondo = 0, { cuentas = false } = {}) {
-  const p = partidorComun();
-  if (!p || typeof p.sinHeredocs !== 'function' || typeof p.parseSimpleCommand !== 'function') return;
-  // un destino que es la salida de un comando (`"$(mktemp -d)"`, `$(pwd)/a`) no se sabe sin correrlo: esta lectura no lo
-  // suma, como las de antes, que tampoco lo leían; lo que corre adentro se lee como su propio tramo
-  const sumar = (t) => { if (t && !/^\/dev\//.test(t) && !/\$\(|`/.test(t)) out.add(t); };
-  for (const tramo of tramosDelShell(hondo ? raw : p.sinHeredocs(raw), 0, { cuentas })) {
-    const c = p.parseSimpleCommand(sinPalabrasDeBloque(tramo));
-    for (const r of c.redirections) if (r.write && r.target != null) sumar(palabraConAnsi(r.target));
-    const info = {};
-    const programa = programaEntre(c.words, info);
-    // el texto de `env -S` (o `--split-string`), que env parte en palabras y corre con las que siguen
-    if (info.envS && hondo < HONDO_DE_ENV_S) {
-      const { k, pegado } = info.envS;
-      const valor = pegado || (k + 1 < c.words.length ? palabraConAnsi(c.words[k + 1]) : '');
-      destinosPorElPartidor(`${valor} ${c.words.slice(pegado ? k + 1 : k + 2).join(' ')}`, keep, out, hondo + 1);
-    }
-    if (!programa) continue;
-    const resto = c.words.slice(programa.k + 1);
-    const palabras = [programa.n, ...resto.map(palabraConAnsi)];
-    if (COPIA.test(programa.n)) {
-      for (const t of destinosDeCpMv(palabras)) sumar(t);
-      // una sustitución suelta al final puede no dar ninguna palabra (`cp a b $(true)`): el destino es la de antes
-      let fin = palabras.length;
-      while (fin > 2 && /^(?:\$\(|`)/.test(resto[fin - 2])) fin--;
-      if (fin < palabras.length) for (const t of destinosDeCpMv(palabras.slice(0, fin))) sumar(t);
-    }
-    if (/^tee(?![\w.-])/.test(programa.n)) for (const t of palabras.slice(1)) if (!t.startsWith('-')) sumar(t);
-    if (/^rsync(?![\w.-])/.test(programa.n)) for (const t of archivosDeRsync(palabras)) sumar(t);
-    const ultimo = palabras[palabras.length - 1];
-    if (/^truncate(?![\w.-])/.test(programa.n) && palabras.length > 1 && !ultimo.startsWith('-')) sumar(ultimo);
-    destinosDelSedEnSitio([programa.n, ...resto].join(' '), raw, keep, out);
+function palabrasDelDestino(lugar) {
+  if (!lugar) return [];
+  const c0 = lugar.crudo;
+  if (typeof c0 === 'string' && c0 !== '' && (SE_EXPANDE.test(c0) || lugar.nombre == null)) {
+    const { texto: c, otra } = conCuentasEnLaPalabra(c0);
+    const m = PRIMERA_PALABRA.exec(c);
+    const out = m && tok(m, 1) ? [tok(m, 1)] : [];
+    // (en un comodín la barra escapa: `.oculta/\\.*` no es `.oculta/.*`)
+    if (!otra && !(/\\/.test(c) && /[*?[]/.test(c))) out.push(palabraConAnsi(c));
+    return out;
   }
+  return lugar.nombre == null ? [] : [String(lugar.nombre)];
 }
 
-// cuántas sustituciones adentro de otras se parten en tramos
-const HONDO_DE_SUSTITUCIONES = 8;
+/**
+ * La palabra con cada cuenta (`$(( 0 + 1 ))`) en una pieza, sin blancos, `<>|&;` ni `/`, como en `vaciarCitados`:
+ * `specs/story-1.$((_0_+_1_)).md`. `otra`: lleva un comando, y no se sabe entera.
+ */
+function conCuentasEnLaPalabra(c) {
+  let texto = '';
+  let otra = false;
+  for (let i = 0; i < c.length; i++) {
+    if (c[i] === '`') { otra = true; texto += c[i]; continue; }
+    const fin = c[i] === '$' && c[i + 1] === '(' ? cierreDeUnaSustitucion(c, i) : i;
+    if (fin > i && adentroDeUnaCuenta(c, i, fin) !== null) { texto += c.slice(i, fin + 1).replace(/[\s<>|&;/]/g, '_'); i = fin; continue; }
+    // (una sin cierre: el resto va tal cual, sin buscar el cierre de cada `$(` de más adelante)
+    if (fin === -1) return { texto: texto + c.slice(i), otra: true };
+    if (fin > i) otra = true;
+    texto += c[i];
+  }
+  return { texto, otra };
+}
+
+// los copiadores que el lector común no lee como copia: su destino sale de sus palabras como están escritas
+const OTRO_COPIADOR = /^(?:g(?:cp|mv|ln|install)|rsync)$/;
 
 /**
- * Los tramos del comando como los parte el shell, sin sus comentarios: corta en `;`, `&&`, `||`, `|`, `|&`, `&` y el salto
- * de renglón que están fuera de comillas y de sustituciones; no en el `|` de `>|` o `>&|` ni en el `&` de una redirección
- * (`2>&1`, `&>f`, `<&0`). Una sola pasada: una comilla o una sustitución sin cerrar se lleva el resto en el mismo tramo.
+ * El comando como lo recibe el lector común: con `cuentas`, cada cuenta `(( … ))` que no corre nada en blanco, como en
+ * `stripNonCommandText` (su `>` compara). Los `((…))` que quedan, una cuenta que el shell no lee (o cualquiera en `sh`,
+ * PowerShell o con un heredoc), sin sus paréntesis: lo de adentro corre (`((: ] && cp a b))`). Un `$((…))` que no es
+ * cuenta, `$( (…))`: una sustitución con un subshell.
  */
-function tramosDelShell(texto, hondo = 0, { cuentas = false } = {}) {
-  // (con `cuentas`, una cuenta sin `$` que no corre nada queda en blanco: `sinCuentasSueltas`)
-  const s = cuentas ? sinCuentasSueltas(texto, adentroDeUnaCuenta) : String(texto);
-  const out = [];
-  // el tramo que se arma, y sus dos últimas letras sueltas (sin escapar ni citadas; vacía detrás de otra cosa): mirar la
-  // punta del tramo armado lo recompone entero cada vez
-  let cur = '';
-  let cola = '';
-  const agregar = (t, suelta = false) => { cur += t; cola = suelta ? (cola + t).slice(-2) : ''; };
-  const cortar = () => { if (cur.trim()) out.push(cur); cur = ''; cola = ''; };
-  // los comandos de adentro de una sustitución (entre `desde` y `fin`) también son tramos; más hondo que el tope, quedan
-  // las otras lecturas. Una cuenta que no corre nada queda en blanco (`adentroDeUnaCuenta`)
-  const adentro = (desde, fin) => {
-    if (hondo >= HONDO_DE_SUSTITUCIONES) return;
-    const cuenta = adentroDeUnaCuenta(s, desde - 2, fin);
-    for (const t of tramosDelShell(cuenta ?? s.slice(desde, fin), hondo + 1, { cuentas })) out.push(t);
-  };
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (c === '\\') { if (s[i + 1] !== '\n') agregar(s.slice(i, i + 2)); i++; continue; }
-    if (c === "'" || (c === '$' && s[i + 1] === "'")) {
-      let j = c === '$' ? i + 2 : i + 1;
-      while (j < s.length && s[j] !== "'") j += c === '$' && s[j] === '\\' ? 2 : 1;
-      agregar(s.slice(i, j + 1));
-      i = j;
-      continue;
-    }
-    // entre comillas dobles, una sustitución corre igual, y su comilla de adentro no cierra la de afuera
-    if (c === '"') {
-      let j = i + 1;
-      while (j < s.length && s[j] !== '"') {
-        if (s[j] === '\\') { j += 2; continue; }
-        const f = finDeSustitucion(s, j);
-        if (f === -1) { j = s.length; break; }
-        if (f > j) { if (s[j] === '`') adentro(j + 1, f); else if (s[j + 1] === '(') adentro(j + 2, f); j = f + 1; continue; }
-        j++;
-      }
-      agregar(s.slice(i, j + 1));
-      i = j;
-      continue;
-    }
-    // (`<(…)` y `>(…)` también: su tubería de adentro no parte el tramo)
-    const proceso = (c === '<' || c === '>') && s[i + 1] === '(';
-    const fin = proceso ? cierreDeParentesis(s, i + 1) : finDeSustitucion(s, i);
-    if (fin === -1) { agregar(s.slice(i)); break; }
-    if (fin > i) {
-      if (c === '`') adentro(i + 1, fin); else if (s[i + 1] === '(') adentro(i + 2, fin);
-      agregar(s.slice(i, fin + 1));
-      i = fin;
-      continue;
-    }
-    if (c === '#' && (cur.length === 0 || /\s/.test(cola.slice(-1)))) { while (i + 1 < s.length && s[i + 1] !== '\n') i++; continue; }
-    if (c === '\n' || c === ';') { cortar(); continue; }
-    if (c === '|') {
-      if (cola.endsWith('>') || cola === '>&') { agregar(c, true); continue; }
-      if (s[i + 1] === '|' || s[i + 1] === '&') i++;
-      cortar();
-      continue;
-    }
-    if (c === '&') {
-      if (s[i + 1] === '&') { i++; cortar(); continue; }
-      if (s[i + 1] === '>' || cola.endsWith('>') || cola.endsWith('<')) { agregar(c, true); continue; }
-      cortar();
-      continue;
-    }
-    agregar(c, true);
+function paraElLector(raw, cuentas) {
+  const conHeredoc = /(?<!<)<<(?!<)/.test(raw.replace(/\\\n/g, ''));
+  const t0 = cuentas && !conHeredoc ? sinCuentasSueltas(raw, adentroDeUnaCuenta) : raw;
+  // adentro de `[[ … ]]` un `#` no abre un comentario (`[[ x =~ ((a) #b) ]]; cp …`): lo que sigue corre
+  let t = t0;
+  for (let i = t.indexOf('[['); i >= 0 && t.includes('#'); i = t.indexOf('[[', i + 2)) {
+    const f = t.indexOf(']]', i + 2);
+    if (f < 0) break;
+    if (!t.slice(i, f).includes('\n')) t = t.slice(0, i) + t.slice(i, f).replace(/#/g, '_') + t.slice(f);
+    i = f;
   }
-  cortar();
+  const p = partidorComun();
+  return t.includes('((') && p ? sinParentesisDobles(t, p, cuentas) : t;
+}
+
+// antes de un `((` que abre un comando: el principio, un separador o una palabra de control
+const ABRE_COMANDO = /(?:^|[;&|\n])\s*(?:(?:then|do|else|elif|if|while|until)\s+)?$/;
+
+/** Los `((…))` que quedan, sin sus paréntesis (lo de adentro, también sin los suyos), y `$((…))` sin cuenta, `$( (…))`. */
+function sinParentesisDobles(t, p, cuentas, hondo = 0) {
+  if (hondo > 8) return t;
+  const fuera = p.posicionesFueraDeComillas(t);
+  let out = '';
+  for (let i = 0; i < t.length; i++) {
+    const escapado = t[i - 1] === '\\';
+    if (t[i] === '(' && t[i + 1] === '(' && (t[i - 1] === '$' || fuera(i) || escapado) && !(fuera.esComentario && fuera.esComentario(i))) {
+      if (t[i - 1] === '$') {
+        const fin = cierreDeUnaSustitucion(t, i - 1);
+        if (fin > i && adentroDeUnaCuenta(t, i - 1, fin) !== null) { out += t.slice(i, fin + 1); i = fin; continue; }
+        out += '( ';
+        continue;
+      }
+      // una cuenta que abre un comando queda (su `<<` no abre un heredoc), salvo tras `<`, `>|` o un `<<` que puede
+      // abrir un heredoc a otro shell; si no, lo de adentro se lee como comandos sueltos (`((cp a b))` en sh)
+      const cierre = cierreDoble(t, i);
+      const cuenta = cuentas && !escapado && hondo === 0 && cierre > i && ABRE_COMANDO.test(t.slice(Math.max(0, i - 12), i)) && !/[<>]\|?\s*$/.test(t.slice(Math.max(0, i - 8), i)) && !/(?<!<)<<(?!<)/.test(t.slice(0, i).replace(/\\\n/g, ''));
+      if (cuenta && adentroDeUnaCuenta(t, i, cierre + 1, { sinPesos: true }) !== null) { out += t.slice(i, cierre + 2); i = cierre + 1; continue; }
+      if (cierre > i) { out += `  ${sinParentesisSueltos(sinParentesisDobles(t.slice(i + 2, cierre), p, cuentas, hondo + 1))}  `; i = cierre + 1; continue; }
+      out += '  ';
+      i++;
+      continue;
+    }
+    out += t[i];
+  }
   return out;
 }
 
-/** Agrega a `out` los destinos de escritura de `s` (el comando ya sin lo que no es comando); `raw`, el comando entero. */
+/** Los paréntesis sueltos en blanco (`(x > f)` adentro de `(((…)))`), sin tocar los de `$(…)` ni los de `<(…)`. */
+function sinParentesisSueltos(t) {
+  const pila = [];
+  let out = '';
+  for (let i = 0; i < t.length; i++) {
+    if (t[i] === '(') { const sub = /[$<>=]/.test(t[i - 1] || ''); pila.push(sub); out += sub ? '(' : ' '; continue; }
+    if (t[i] === ')') { out += pila.length && pila.pop() ? ')' : ' '; continue; }
+    out += t[i];
+  }
+  return out;
+}
+
+/** Dónde empieza el `))` que cierra el `((` de `t[i]`, contando los paréntesis de adentro; -1 si no cierra. */
+function cierreDoble(t, i) {
+  let hondo = 0;
+  for (let j = i; j < t.length; j++) {
+    if (t[j] === '(') hondo++;
+    else if (t[j] === ')' && --hondo === 1 && t[j + 1] === ')') return j;
+  }
+  return -1;
+}
+
+/**
+ * Agrega a `out` los destinos que el lector común dice que el comando escribe o adonde copia. `sed -i` y `perl -i`: sólo
+ * el código, un manifiesto, una ruta con variable o lo que `keep` mira (la expresión no es un archivo). Un guion escrito
+ * y corrido no se lee como comandos (`seguirLoEscrito: false`). Los heredocs, de las dos maneras del lector, como en el
+ * freno de producción (`echo 'a <<E'` y `$((1<<2))` no abren ninguno): si no coinciden, cuentan las dos.
+ */
+function destinosDelLector(raw, keep, out) {
+  const p = partidorComun();
+  if (!p || typeof p.leerComando !== 'function') throw new Error('el lector común (scripts/lib/shell-parse.js) no trae leerComando');
+  // `>!` (y `>>!`, `&>!`, `2>!`) pisa en zsh; en bash es `>` con el archivo `!`, y lo que sigue es el comando: las dos
+  for (const texto of /[>]!/.test(raw) ? [raw, raw.replace(/(>>?|&>>?|\d>>?)!/g, '$1 !')] : [raw]) {
+    const leer = () => p.leerComando(texto, { cwd: null, home: os.homedir(), env: {}, seguirLoEscrito: false });
+    destinosDeUnaLectura(leer(), keep, out);
+    if (!p.lecturasCoinciden(texto)) destinosDeUnaLectura(p.conLectura('comillas', leer), keep, out);
+  }
+}
+
+function destinosDeUnaLectura(r, keep, out) {
+  const sumar = (t) => { if (t && !/^\/dev\//.test(t)) out.add(t); };
+  // lo de un texto que corre otro shell (`bash -c '…'`, `eval`, un heredoc a un shell) lo mira el freno aparte, con la
+  // carpeta de ese shell (`comandosAnidados`, los guiones y los heredocs a un shell): acá no cuenta
+  for (const e of r.escrituras) {
+    if (e.adentro) continue;
+    for (const t of palabrasDelDestino(e)) {
+      if (/ -i$/.test(e.como) && !(isCodeFile(t) || isManifestFile(t) || (keep && keep(t)) || /\$\{?[A-Za-z_]/.test(t))) continue;
+      sumar(t);
+    }
+  }
+  for (const c of r.copias) {
+    if (c.adentro) continue;
+    // un destino que empieza con la salida de un comando (`cp a $(pwd)/x`, `cp a b $(true)`) cuenta, y también el de
+    // antes, que es el destino si la salida queda en nada; entre comillas, sólo el de antes
+    const q = String(c.hasta.crudo || '').replace(/^["']/, '');
+    const cuenta = q.startsWith('$((') && adentroDeUnaCuenta(q, 0, cierreDeUnaSustitucion(q, 0)) !== null;
+    const sust = !cuenta && /^(?:\$\(|`)/.test(q);
+    if (!sust || q === String(c.hasta.crudo || '')) for (const t of palabrasDelDestino(c.hasta)) sumar(t);
+    if (sust && c.desde.length) for (const t of palabrasDelDestino(c.desde[c.desde.length - 1])) sumar(t);
+    // con `-t`, cuenta también cada archivo que llega: copiar código a una carpeta del repo es escribir código
+    if (c.conT) for (const h of palabrasDelDestino(c.hasta)) for (const d of c.desde) for (const t of palabrasDelDestino(d)) sumar(`${h.replace(/\/$/, '')}/${t.replace(/^.*\//, '')}`);
+  }
+  for (const c of r.comandos) {
+    // `truncate … f` escribe el último (también tras `sudo`, `nohup` o `env -S`)
+    const pal = c.palabras || [];
+    const ult = pal.length < 2 ? '' : typeof pal[pal.length - 1] === 'string' ? pal[pal.length - 1] : palabraConAnsi((c.crudas || []).slice(-1)[0] || '');
+    if (!c.adentro && c.programa === 'truncate' && ult && ult !== 'truncate' && !ult.startsWith('-')) sumar(ult);
+    if (c.adentro || !OTRO_COPIADOR.test(String(c.programa || ''))) continue;
+    const crudas = (c.crudas || []).map((w) => palabraConAnsi(w));
+    // (el programa disfrazado, `rsync$x`: la primera palabra que lo nombra)
+    let k = crudas.findIndex((w) => w.replace(/^.*\//, '') === c.programa);
+    if (k < 0) k = crudas.findIndex((w) => w.includes(c.programa));
+    if (k < 0) continue;
+    const palabras = [c.programa, ...crudas.slice(k + 1)];
+    for (const t of /^rsync$/.test(c.programa) ? [...destinosDeCpMv(palabras), ...archivosDeRsync(palabras)] : destinosDeCpMv(palabras)) sumar(t);
+  }
+}
+
+/**
+ * Agrega a `out` los destinos que escribe un programa por dentro, que el lector común no lee (`s`: el comando ya sin lo
+ * que no es comando; `raw`, el comando entero). Lo que escribe el shell lo lee `destinosDelLector`.
+ */
 function destinosDeEscritura(raw, s, keep, out) {
-  // 1) redirecciones: `> f`, `>> f`, `2> f`, `&> f`, `>| f`, `>& f` (no `>&2`, no `<`)
-  const reRedirect = new RegExp(`(?:^|[^<>&])(?:&|\\d)?>{1,2}(?:\\||&(?![\\d-]))?[ \\t]*${Q}`, 'g');
   let m;
-  while ((m = reRedirect.exec(s))) {
-    const t = tok(m, 1);
-    if (t && !t.startsWith('&') && !/^\/dev\//.test(t)) out.add(t);
-  }
-  // las de zsh que pisan el archivo aunque el shell no deje pisar (`>! f`, `>>! f`, `&>! f`, `>&! f`, `>&| f`); en bash
-  // `>!` es `>` al archivo `!`, que se lee arriba. El partidor común las lee también, salvo `>&|`, que parte en la tubería
-  const reZsh = new RegExp(`(?:^|[^<>&])(?:&|\\d)?>{1,2}&?[|!][ \\t]*${Q}`, 'g');
-  while ((m = reZsh.exec(s))) {
-    const t = tok(m, 1);
-    if (t && !/^\/dev\//.test(t)) out.add(t);
-  }
-
-  // 2) tee [-a] f1 [f2 …]
-  const reTee = /\btee\b((?:[ \t]+-[a-zA-Z]+)*)((?:[ \t]+(?:'[^']*'|"[^"]*"|[^\s'"|;&<>]+))+)/g;
-  while ((m = reTee.exec(s))) {
-    const args = m[2].match(new RegExp(Q, 'g')) || [];
-    for (const a of args) {
-      const mm = a.match(new RegExp(`^${Q}$`));
-      const t = mm ? tok(mm, 1) : null;
-      if (t && !t.startsWith('-')) out.add(t);
-    }
-  }
-
-  // 3) sed -i / --in-place / perl -i / -pi / -ni : todo token con extensión de código del segmento, o que quien llama
-  //    quiere mirar igual (`keep`: el estado y el árbol instalado, sea cual sea la extensión)
-  for (const crudo of splitSegments(s)) {
-    // la palabra de un bloque o el paréntesis delante no es el comando: `do cp a b`, `then sed -i …`, `if cp a b`, `(cp a b)`
-    const seg = sinPalabrasDeBloque(crudo);
-    // Anclados al INICIO del segmento: `grep -i "sed" src/a.ts` no es un sed -i. Sin variables ni envoltorios delante, y
-    // con el programa por su nombre (`env sed -i`, `/usr/bin/sed -i` son un sed -i); y también con la lectura de siempre,
-    // el nombre al principio detrás de variables y `sudo`: cuenta lo que vea cualquiera de las dos
-    const programa = desdeElPrograma(sinRedireccionesDelante(seg));
-    for (const head of new Set([programa, seg.trim().replace(/^(?:\w+=\S+\s+)*(?:sudo\s+)?/, '')])) destinosDelSedEnSitio(head, raw, keep, out);
-    // 4) cp / mv / ln / install / rsync → destino = último token del segmento (un enlace también deja un archivo en su
-    //    destino). También las formas de PowerShell de cp y mv (Copy-Item / Move-Item y sus alias copy / cpi / move / mi;
-    //    no distingue mayúsculas): por la herramienta PowerShell de Windows. Una redirección delante (`> f cp a b`) no es
-    //    el comando, ni un envoltorio (`env cp`, `nohup cp`); el programa también por su ruta o escapado (`/bin/cp`, `\cp`).
-    //    Y con la lectura de siempre, el nombre al principio: cuenta lo que vea cualquiera de las dos
-    if (COPIA.test(programa) || /^(?:copy-item|move-item|copy|cpi|move|mi)\b/i.test(programa)) {
-      for (const t of cpMvDest(programa)) out.add(t);
-    }
-    const comando = sinRedireccionesDelante(seg);
-    if (/^(?:\w+=\S+\s+)*(?:sudo\s+)?(?:cp|mv|ln)\b/.test(comando) || /^(?:copy-item|move-item|copy|cpi|move|mi)\b/i.test(comando)) {
-      for (const t of cpMvDest(seg)) out.add(t);
-    }
+  // las formas de PowerShell de cp y mv (Copy-Item / Move-Item y sus alias copy / cpi / move / mi; no distingue
+  // mayúsculas), por la herramienta PowerShell de Windows: el destino es el último argumento
+  for (const seg of splitSegments(s)) {
+    const comando = sinRedireccionesDelante(sinPalabrasDeBloque(seg));
+    if (/^(?:copy-item|move-item|copy|cpi|move|mi)\b/i.test(comando)) for (const t of cpMvDest(comando)) out.add(t);
   }
 
   // 5) scripts inline: open('f','w'|'a'), writeFileSync('f'), fs.writeFile('f', Set-Content/Out-File —
@@ -1575,4 +1593,4 @@ function modoDeLectura(cambios = {}) {
   return { leerComentarios, apagoAlgo, soloDecidir };
 }
 
-module.exports = { adentroDeUnaCuenta, desdeElPrograma, programaEntre, stripNonCommandText, ANTES_DEL_CD_COMPLEJO, extractWriteTargets, destinosPorElPartidor, HONDO_DE_SUSTITUCIONES, tramosDelShell, destinosDeEscritura, scriptsInline, opcionesDelInterprete, sinContinuaciones, escritosDelGuion, destinosArmados, aperturasDeHeredoc, aperturasComoAntes, delimitadoresQueAbre, heredocsCerrados, quitarCuerposDeHeredoc, conComentariosApagados, tramos, palabrasProfundas, carpetasDeLosCd, origenesMovidos, salidaAjenaALaRevision, carpetasDeLosCdDeConstancias, heredocs, SIN_BARRAS, sinBarras, mensajeRutaSinResolver, mensajeCarpetaSinSeguir, nameSuggestsStory, anotarBorradosDeLaStory, anotarEscriturasConsola, MARKER_LEE, VARIABLE_DEL_SHELL, CARPETAS_DEL_SISTEMA, programaDelSistema, esteGuion, gitQueLee, gitQueNombra, sedQueLee, CONTROL, ENVOLTORIOS, modoDeLectura };
+module.exports = { adentroDeUnaCuenta, desdeElPrograma, programaEntre, stripNonCommandText, ANTES_DEL_CD_COMPLEJO, extractWriteTargets, destinosDelLector, palabrasDelDestino, destinosDeEscritura, scriptsInline, opcionesDelInterprete, sinContinuaciones, escritosDelGuion, destinosArmados, aperturasDeHeredoc, aperturasComoAntes, delimitadoresQueAbre, heredocsCerrados, quitarCuerposDeHeredoc, conComentariosApagados, tramos, palabrasProfundas, carpetasDeLosCd, origenesMovidos, salidaAjenaALaRevision, carpetasDeLosCdDeConstancias, heredocs, SIN_BARRAS, sinBarras, mensajeRutaSinResolver, mensajeCarpetaSinSeguir, nameSuggestsStory, anotarBorradosDeLaStory, anotarEscriturasConsola, MARKER_LEE, VARIABLE_DEL_SHELL, CARPETAS_DEL_SISTEMA, programaDelSistema, esteGuion, gitQueLee, gitQueNombra, sedQueLee, CONTROL, ENVOLTORIOS, modoDeLectura };

@@ -117,7 +117,9 @@ test('la suite rápida del arranque pasa con las skills en un clon aparte, sin e
       if (fs.existsSync(path.join(RAIZ, d))) fs.cpSync(path.join(RAIZ, d), path.join(clon, d), { recursive: true });
     }
     const suites = quickSuites().map((r) => path.join(clon, path.relative(RAIZ, r)));
-    const r = correr(suites, home, { TYCON_SKILLS_DIR: path.join(clon, 'skills') });
+    // el arnés instalado está en otro lado, como en cada arranque (el que corre la suite es el instalador del arnés): lo
+    // encuentra sólo quien lo busca por harness-path.js; una ruta relativa fuera de las skills sigue sin llegar
+    const r = correr(suites, home, { TYCON_SKILLS_DIR: path.join(clon, 'skills'), TYCON_GUIDES_DIR: RAIZ });
     assert.equal(r.status, 0,
       'la suite rápida falló con las skills en un clon aparte: alguna lee algo de fuera de las skills\n'
       + (r.stdout || '').split('\n').filter((l) => /not ok|✖|ENOENT|Cannot find/.test(l)).slice(0, 8).join('\n'));
