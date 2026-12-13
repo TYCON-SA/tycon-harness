@@ -845,7 +845,7 @@ function computeStart(args) {
   if (args.autonomous) {
     try {
       execFileSync(process.execPath, [markerJs, 'set-autonomous', 'true'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-      actions.push(`PIPE-C6: modo autónomo Nivel 1 ACTIVO (default ON · Stop-gate DoD). Pánico: touch ${require('./state-dir.js').paraMostrar(path.join(require('./state-dir.js').stateDir(), 'STOP_AUTONOMY'))}`);
+      actions.push('PIPE-C6: modo autónomo Nivel 1 ACTIVO (default ON · Stop-gate DoD). El botón de pánico lo pone una persona, nunca la sesión.');
     } catch { /* ignore */ }
   } else {
     actions.push('PIPE-C6: modo autónomo OFF (--no-autonomous o TYCON_PIPELINE_NO_AUTONOMOUS=1) → HITL puro');

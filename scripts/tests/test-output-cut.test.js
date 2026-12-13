@@ -4,8 +4,8 @@
  * test-output-cut.test.js — la regla «salida-cortada» del freno de pruebas (scripts/lib/test-output-cut.js).
  *
  * QUÉ CUIDA: que una corrida de pruebas con la salida por `tail`/`head` se reconozca (y no un `tail` de otra cosa ni una
- * prueba mandada a un archivo); que pase por el modo sombra; y el dato de la sombra: si después de cortar la sesión dio
- * la corrida por verde.
+ * prueba mandada a un archivo); que nunca frene y avise una vez por sesión; y el dato que
+ * juntó la sombra: si después de cortar la sesión dio la corrida por verde.
  *
  * Nunca toca la casa real: el gancho corre con un HOME falso.
  * stable-data: no crea commits ni corre git; «git commit» es un texto que la regla lee, y las horas del registro son fijas.
@@ -67,18 +67,43 @@ test('T2 SalidaCortada_NoSeConfunde — a un archivo, tail del log, otro program
   ]) assert.equal(r.outputCut(c, { cwd: os.tmpdir() }), null, c);
 });
 
-// T3 Sombra_Y_Apagado
-// 🔴 Falla con: una regla en sombra que frena, una que no le pregunta a la sombra, o un apagado que no apaga.
-test('T3 Sombra_Y_Apagado — en sombra deja pasar; sin sombra frena y dice cómo seguir; TYCON_TEST_OUTPUT_CUT=0 no mira', () => {
-  const visto = [];
-  const sombra = (o) => { visto.push(o); return false; };
-  assert.equal(r.decidir(ev('node --test a.test.js | tail -3'), { blocks: sombra, env: {} }).frena, false);
-  assert.deepEqual(visto.map((o) => [o.guard, o.rule, o.session]), [['test-scope-guard', 'salida-cortada', 's1']]);
-  const corta = r.decidir(ev('node --test a.test.js | tail -3'), { blocks: frena, env: {} });
-  assert.equal(corta.frena, true);
-  assert.match(corta.motivo, /mandá la salida a un archivo/);
-  assert.equal(r.decidir(ev('node --test a.test.js | tail -3'), { blocks: frena, env: { TYCON_TEST_OUTPUT_CUT: '0' } }).frena, false);
-  assert.equal(r.decidir(ev('git log | tail -3'), { blocks: frena, env: {} }).frena, false);
+// T3 SoloAvisa_UnaVezPorSesion
+// 🔴 Falla con: una salida cortada que frena (la regla sólo avisa: frenar cortaba demasiadas corridas que estaban bien); un aviso
+// que se repite en cada comando de la sesión; un aviso que no dice el riesgo ni cómo seguir; un apagado que no apaga.
+test('T3 SoloAvisa_UnaVezPorSesion — nunca frena; avisa la primera vez de la sesión y después calla; TYCON_TEST_OUTPUT_CUT=0 no mira', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'toc-aviso-'));
+  const uno = r.decidir(ev('node --test a.test.js | tail -3'), { env: {}, home });
+  assert.equal(uno.frena, false);
+  assert.equal(uno.avisa, true);
+  assert.match(uno.motivo, /tapa el rojo/);
+  assert.match(uno.motivo, /mandá la salida a un archivo/);
+  assert.match(uno.motivo, /no frena/);
+  const dos = r.decidir(ev('npm test -- x | head -5'), { env: {}, home });
+  assert.equal(dos.frena, false);
+  assert.equal(dos.avisa, false, 'la segunda vez de la misma sesión no avisa');
+  assert.equal(dos.corte, true, 'pero el corte se sigue reconociendo (se anota)');
+  const otra = r.decidir(ev('node --test a.test.js | tail -3', { session_id: 's2' }), { env: {}, home });
+  assert.equal(otra.avisa, true, 'otra sesión vuelve a avisar');
+  assert.equal(r.decidir(ev('node --test a.test.js | tail -3', { session_id: 's3' }), { env: { TYCON_TEST_OUTPUT_CUT: '0' }, home }).avisa, undefined);
+  assert.equal(r.decidir(ev('git log | tail -3', { session_id: 's4' }), { env: {}, home }).avisa, undefined);
+  // un subagente con la sesión de la principal tiene su propio aviso: no gasta el de la sesión principal
+  assert.equal(r.decidir(ev('node --test a.test.js | tail -3', { session_id: 's5', agent_id: 'a1' }), { env: {}, home }).avisa, true);
+  assert.equal(r.decidir(ev('node --test a.test.js | tail -3', { session_id: 's5' }), { env: {}, home }).avisa, true, 'la principal todavía no se enteró');
+  assert.equal(r.decidir(ev('node --test a.test.js | tail -3', { session_id: 's5', agent_id: 'a1' }), { env: {}, home }).avisa, false);
+});
+
+// T3b FueraDeLaSombra
+// 🔴 Falla con: la regla todavía en la lista de sombra: el perfil la sigue mostrando con «vence el 5/1» y el informe la
+// cuenta como si pudiera pasar a frenar.
+test('T3b FueraDeLaSombra — una entrada vieja del perfil para salida-cortada no vale y no se avisa su vencimiento', () => {
+  const SM = require(path.join(ROOT, 'scripts', 'lib', 'shadow-mode.js'));
+  const e = { guard: 'test-scope-guard', rule: 'salida-cortada', from: '2026-12-07', until: '2027-01-05', decides: 'el dueño del arnés', why: 'x' };
+  assert.equal(SM.decide({ guard: e.guard, rule: e.rule, entries: [e] }).shadow, false);
+  assert.match(SM.decide({ guard: e.guard, rule: e.rule, entries: [e] }).reason, /sólo avisa/);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'toc-sm-'));
+  const [ficha] = SM.report({ home, tree: home, inCode: [e], now: Date.parse('2027-01-01T00:00:00Z') });
+  assert.ok(ficha.ignored, JSON.stringify(ficha));
+  assert.equal(SM.IN_CODE.some((x) => x.rule === 'salida-cortada'), false);
 });
 
 // T4 DioPorVerde
@@ -117,33 +142,32 @@ test('T4b GreenReport_CruzaVezPorVez — el mismo comando dos veces, cada línea
   assert.deepEqual(r.greenReport({ home }), { veces: 2, encontradas: 2, verde: 2, verdeConRojo: 1 });
 });
 
-// T5 Gancho_FrenaYAnota
-// 🔴 Falla con: el gancho entero que no llama a la regla (la salida 2 tragada por la trampa de ERR) o que no la anota.
-test('T5 Gancho_FrenaYAnota — test-scope-guard-pre.sh frena la salida cortada sin la sombra, en sombra pasa callado, y anota las dos', () => {
+// T5 Gancho_AvisaYAnota
+// 🔴 Falla con: el gancho entero que frena la salida cortada, que no muestra el aviso por los canales que se ven (el
+// mensaje a la persona y el contexto del modelo), que lo repite en la misma sesión, o que no lo anota.
+test('T5 Gancho_AvisaYAnota — test-scope-guard-pre.sh deja pasar, avisa una vez por sesión y anota cada corte', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'toc-home-'));
-  // el perfil del árbol que corre puede traer la entrada de la sombra: se fija con un precargado, sin ella o con ella
-  const sombra = (enSombra) => {
-    const pre = path.join(home, `sombra-${enSombra}.js`);
-    const sm = path.join(ROOT, 'scripts', 'lib', 'shadow-mode.js');
-    fs.writeFileSync(pre, `const p = require.resolve(${JSON.stringify(sm)});
-require.cache[p] = { id: p, filename: p, loaded: true, exports: { blocks: (o) => { if (${enSombra}) require(${JSON.stringify(path.join(ROOT, 'scripts', 'lib', 'guard-record.js'))}).anotar({ freno: o.guard, regla: o.rule, veredicto: 'sombra', cmd: o.cmd, home: o.home, sesion: o.session }); return !${enSombra}; } } };
-`);
-    return pre;
-  };
   const base = { ...process.env };
   for (const k of ['TYCON_TEST_OUTPUT_CUT', 'TYCON_TEST_SCOPE_GUARD', 'TYCON_FULL_SUITE']) delete base[k];
-  const run = (cmd, envx = {}, enSombra = false) => spawnSync('bash', [HOOK], { input: JSON.stringify(ev(cmd)), encoding: 'utf8',
-    env: { ...base, HOME: home, TYCON_HOME: path.join(home, '.tycon'), TYCON_PASS_OPEN_TESTS: '0', NODE_OPTIONS: `--require ${sombra(enSombra)}`, ...envx }, timeout: 60000 });
+  const run = (cmd, envx = {}, extra = {}) => spawnSync('bash', [HOOK], { input: JSON.stringify(ev(cmd, extra)), encoding: 'utf8',
+    env: { ...base, HOME: home, TYCON_HOME: path.join(home, '.tycon'), TYCON_PASS_OPEN_TESTS: '0', ...envx }, timeout: 60000 });
   const a = run('node --test a.test.js 2>&1 | tail -3');
-  assert.equal(a.status, 2, a.stderr);
-  assert.match(a.stderr, /salida-cortada/);
-  assert.equal(run('node --test a.test.js > /tmp/x.log 2>&1').status, 0);
-  assert.equal(run('node --test a.test.js | tail -3', { TYCON_TEST_OUTPUT_CUT: '0' }).status, 0);
-  const enSombra = run('node --test b.test.js | tail -3', {}, true);
-  assert.equal(enSombra.status, 0, enSombra.stderr);
-  assert.doesNotMatch(enSombra.stderr, /salida-cortada/, 'en sombra no le dice nada al agente');
+  assert.equal(a.status, 0, a.stderr);
+  const j = JSON.parse(a.stdout);
+  assert.match(j.systemMessage, /salida-cortada/);
+  assert.match(j.hookSpecificOutput.additionalContext, /salida-cortada/);
+  const b = run('node --test b.test.js | tail -3');
+  assert.equal(b.status, 0, b.stderr);
+  assert.doesNotMatch(b.stdout + b.stderr, /salida-cortada/, 'la segunda vez de la sesión calla');
+  assert.equal(run('node --test a.test.js > /tmp/x.log 2>&1', {}, { session_id: 's9' }).stdout, '');
+  assert.equal(run('node --test a.test.js | tail -3', { TYCON_TEST_OUTPUT_CUT: '0' }, { session_id: 's8' }).stdout, '');
+  // una suite sin filtro con la salida cortada la sigue frenando la regla del alcance, sin el aviso ni su anotación
+  const suite = run('npm test | tail -5', {}, { session_id: 's7' });
+  assert.equal(suite.status, 2, suite.stderr);
+  assert.equal(suite.stdout, '');
+  assert.doesNotMatch(suite.stderr, /salida-cortada/);
   const stateDir = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(home);
-  const lineas = fs.readFileSync(path.join(stateDir, 'frenos.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
-  assert.ok(lineas.some((l) => l.freno === 'test-scope-guard' && l.regla === 'salida-cortada' && l.veredicto === 'bloqueo'), JSON.stringify(lineas));
-  assert.ok(lineas.some((l) => l.freno === 'test-scope-guard' && l.regla === 'salida-cortada' && l.veredicto === 'sombra'), JSON.stringify(lineas));
+  const lineas = fs.readFileSync(path.join(stateDir, 'frenos.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+    .filter((l) => l.freno === 'test-scope-guard' && l.regla === 'salida-cortada');
+  assert.deepEqual(lineas.map((l) => l.veredicto), ['aviso', 'aviso'], JSON.stringify(lineas));
 });
