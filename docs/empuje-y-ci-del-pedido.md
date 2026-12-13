@@ -53,6 +53,10 @@ selector cuando hace falta. Medidos solos en la misma Mac mini con carga de 134 
 a 6,1 s al empuje. T38 y T49 de `harness-place.test.js` también recorren el árbol, pero suman 5,5 s y ningún rojo los
 pidió todavía: quedan en la CI.
 
+Frenan como la CI: el mismo caso ya frena el pedido o la cola. Medido en la Mac mini de 10 núcleos con carga 13, tres
+vueltas: las reglas de antes tardaban de 3 a 4,6 s y los casos nuevos suman de 5,4 a 6,4 s al empuje. Casi todo es
+`env-switches.test.js` (4,4 s), que recorre el código entero buscando lecturas de variables.
+
 ## La copia propia del freno de producción
 
 El empuje corre también `scripts/production/guard-libs-check.js` entero (T-1023). Mira que la copia propia del freno de
@@ -64,10 +68,6 @@ No es una prueba sino el control mismo: sale 0 con la copia al día y 1 cuando a
 qué copia quedó vieja y los dos arreglos (`refresh` o `keep`). Tarda menos de 1 s, así que corre siempre y no sólo
 cuando se toca una compartida: así ve también el freno que empieza a usar algo que la copia no tiene. Lo que decide el
 freno de producción no cambia.
-
-Frenan como la CI: el mismo caso ya frena el pedido o la cola. Medido en la Mac mini de 10 núcleos con carga 13, tres
-vueltas: las reglas de antes tardaban de 3 a 4,6 s y los casos nuevos suman de 5,4 a 6,4 s al empuje. Casi todo es
-`env-switches.test.js` (4,4 s), que recorre el código entero buscando lecturas de variables.
 
 ## Lo que sigue corriendo sólo en la CI
 
