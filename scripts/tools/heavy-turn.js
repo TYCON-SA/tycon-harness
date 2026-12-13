@@ -43,11 +43,12 @@
  *
  * Con una coordinadora designada y viva, el turno libre no se toma solo: quien recibió un 77 queda en la fila
  * (`suite-waits/`) y lo toma sólo con el «arrancá» a su nombre (`suite-grant.json`, vence a los 10 min o con su sesión
- * cerrada); mientras un «arrancá» está vigente, nadie más lo toma. La reserva (`suite-reserve.json`) lo toma a nombre de
+ * cerrada; la que lo deja vencer sin tomarlo sale de la fila hasta anotarse de nuevo); mientras un «arrancá» está
+ * vigente, nadie más lo toma. La reserva (`suite-reserve.json`) lo toma a nombre de
  * lo que la coordinadora lanzó y no tiene proceso: vence a los 90 min, o a los 10 con sus sesiones cerradas (la que la
  * puso y la de `--to`: la de un pase sobrevive al relevo de la coordinadora). Con una vigente para otra sesión no se da el
- * «arrancá», que esa sesión no podría tomar. Quien no es un portón (la suite rápida, `queue: false`) no entra a la fila
- * ni gasta el «arrancá» de su sesión.
+ * «arrancá», que esa sesión no podría tomar. Quien no es un portón (la suite rápida, las pruebas de lo tocado del empuje:
+ * `queue: false`) no entra a la fila ni gasta el «arrancá» de su sesión.
  * El pase frenado por falta de turno también entra a la fila (scripts/hooks/agile-pass-turn.js). Con el turno libre del
  * todo, owner-wait de la coordinadora se lo da a la primera de la fila (`giveTurn`: la reserva para un pase, el «arrancá»
  * para un portón), y la despierta cuando una reserva vence sin soltarse o se reemplaza por la de otra sesión
@@ -349,6 +350,16 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
   const lined = queue && Boolean(sid) && designatedAlive(home);
   // todo «no» a un portón lo anota en la fila: desde ahí, el turno libre lo toma con el «arrancá» de la coordinadora
   const refuse = (r) => { if (lined) noteWait(home, sid, what, now); return r; };
+  // la espera anotada antes de un «arrancá» suyo que venció sin tomarse ya no la pone en la fila (coordination.js
+  // turnQueue): si vuelve a pedir, se anota de nuevo con la hora de ahora, detrás de las que esperan (T-1044)
+  if (lined) {
+    const g = readTurn(grantFile(home));
+    const old = readWait(home, sid, now);
+    if (old && grantRelation(g, sid) === 'for' && Number.isFinite(g.at) && old.at <= g.at && !grantInForce({ home, now })) {
+      dropWait(home, sid);
+      noteWait(home, sid, what, now);
+    }
+  }
   const view = turnView({ home, env, now, sid });
   const { pass, passNote: note } = view;
   if (note) process.stderr.write(`heavy-turn: ${note}\n`);

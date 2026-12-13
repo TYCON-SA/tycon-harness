@@ -369,6 +369,24 @@ test('T-580a OwnerWait_ReservaVencida_AvisaUnaVez_YNoDaElTurnoHastaQueLaSuelten 
   assert.ok(!C.ownerWaitOnce(turnOpts(t)).lines.some((l) => /quedó libre/.test(l)));
 });
 
+// 🔴 mutación: dejar en la fila a la que dejó vencer su «arrancá» (sola, se le volvía a dar en cada vuelta: Armani-6,
+// 13/12, 25 minutos sin correr nada), o no devolverla a la fila cuando se anota de nuevo después de ese «arrancá».
+test('T-1044a OwnerWait_ArrancaVencido_NoSeRepite_YVuelveAlAnotarse @T-1044', () => {
+  const t = toy();
+  viva(t, 'ses-bea', 'Bea');
+  espera(t, 'ses-bea', '120 suites de repo', mins(30));
+  fs.mkdirSync(coordDir(t), { recursive: true });
+  fs.writeFileSync(grantFile(t), JSON.stringify({ to: 'ses-bea', by: COORD, at: mins(11) }));
+  const r = C.ownerWaitOnce(turnOpts(t));
+  assert.ok(!r.lines.some((l) => /quedó libre/.test(l)), r.lines.join('\n'));
+  assert.strictEqual(JSON.parse(fs.readFileSync(grantFile(t), 'utf8')).at, mins(11), 'no se le dio otro');
+  assert.doesNotMatch(C.capNotice({ ...turnOpts(t), sessionId: COORD }) || '', /arrancá» a Bea/);
+  // se anota de nuevo después del «arrancá» vencido: vuelve a la fila y lo recibe
+  espera(t, 'ses-bea', '120 suites de repo', mins(2));
+  const otra = C.ownerWaitOnce(turnOpts(t));
+  assert.ok(otra.lines.some((l) => /quedó libre y le di el «arrancá» a Bea/.test(l)), otra.lines.join('\n'));
+});
+
 // 🔴 mutación: el aviso de la fila que, con la reserva de otra sesión escrita, sugiere un «arrancá» o un `reserve --to`
 // que ya no sirven (`reserve` no la pisa sin --replace), o que con su dueña cerrada dice «cuando se suelte» y nadie la
 // va a soltar (@T-693).

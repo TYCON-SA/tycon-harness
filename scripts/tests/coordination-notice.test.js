@@ -2183,9 +2183,11 @@ test('Fila_ArrancaConComandoYVencido @story-8.274 @ac-12 @ac-14', () => {
   const vigente = C.capNotice(t.opts);
   assert.match(vigente, /ya le diste el «arrancá» a Ana a las \d\d:\d\d/, vigente);
   assert.doesNotMatch(vigente, /grant --to/);
-  // vencido sin tomarlo: Ana pasa detrás y la fila ofrece a Beto
+  // vencido sin tomarlo: Ana sale de la fila y la fila ofrece a Beto (T-1044)
   fs.writeFileSync(grantFile, JSON.stringify({ to: 's-ana', by: COORD, at: mins(11) }));
-  assert.match(C.capNotice(t.opts), /dale el «arrancá» a Beto: heavy-turn\.js grant --to s-beto\./);
+  const sinAna = C.capNotice(t.opts);
+  assert.match(sinAna, /hay 1 esperando turno: dale el «arrancá» a Beto: heavy-turn\.js grant --to s-beto\./, sinAna);
+  assert.doesNotMatch(sinAna, /Ana/);
 });
 
 // 🔴 mutación: armar la fila sólo con la nota de espera. La sesión que `take` frenó con su 77 (o cuya nota borró un

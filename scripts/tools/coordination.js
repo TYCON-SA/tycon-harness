@@ -1303,7 +1303,9 @@ const reserveText = (r) => (r.inForce
 
 /**
  * La fila del turno, en orden: las que esperan y no trabajaron después de anotarse, sin `sid` (la coordinadora), de la más
- * vieja a la más nueva; la que dejó vencer su «arrancá» pasa detrás de las demás (@T-580: la usan el aviso y owner-wait).
+ * vieja a la más nueva (la usan el aviso y owner-wait). La que dejó vencer su «arrancá» sin tomarlo sale de la fila: si
+ * no, con ella sola el turno se le vuelve a dar en cada vuelta sin que corra nada (T-1044). Vuelve a entrar cuando
+ * se anota de nuevo después de ese «arrancá» (otra espera, u otro `take` frenado).
  */
 function turnQueue(s, sid, grant) {
   const pr = s.priorities || {};
@@ -1315,9 +1317,9 @@ function turnQueue(s, sid, grant) {
     if (p.sid !== sid && v && v.prioridad && !priorityPassCeded(p, s.now) && !queue.some((q) => q.sid === p.sid)) queue.push({ ...p, since: v.desde, worked: false, what: 'pase adversarial', pass: true });
   }
   if (Object.keys(pr).length) queue = WPL().order(queue, (x) => pr[x.sid]);
-  if (grant && !grant.inForce) {
-    const late = queue.findIndex((x) => require('./heavy-turn.js').grantRelation(grant, x.sid) === 'for');
-    if (late >= 0 && queue.length > 1) queue.push(...queue.splice(late, 1));
+  if (grant && !grant.inForce && Number.isFinite(grant.at)) {
+    const HT = require('./heavy-turn.js');
+    queue = queue.filter((x) => !(HT.grantRelation(grant, x.sid) === 'for' && Number.isFinite(x.since) && x.since <= grant.at));
   }
   return queue;
 }
