@@ -326,7 +326,7 @@
   },
   "engram-chunk-secrets": {
     "tipo": "exigencia",
-    "motivo": "Protege los secretos: un commit cuya memoria trae una clave no entra.",
+    "motivo": "Protege los secretos y lo personal: un commit cuya memoria trae una clave o una nota personal (scope personal) no entra.",
     "review_before": "2027-11-26",
     "estado": "propuesta",
     "ganchos": [],

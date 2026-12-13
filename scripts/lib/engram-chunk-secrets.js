@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// engram-chunk-secrets.js — las claves en la memoria compartida, antes de que viaje con un commit
+// engram-chunk-secrets.js — las claves y las notas personales en la memoria compartida, antes de que viaje con un commit
 //
 // El pre-commit global exporta la memoria del proyecto a `.engram/` y la prepara para el commit. Una nota que trae una
 // clave entera viajaría al pedido y quedaría en la historia del repo. Esto mira lo que el próximo commit puede llevar de
@@ -13,9 +13,20 @@
 // «password: <valor>»). Un valor con pinta de clave mezcla mayúsculas, minúsculas y números, y no es una ruta ni un
 // identificador armado con palabras.
 //
+// Las notas personales: las que engram marca con `"scope": "personal"`. Hablan de la persona (sus preferencias, su
+// máquina, sus cuentas), no del proyecto, y van al proyecto engram propio de cada persona, que no se sincroniza. engram
+// 3.7 ya no las exporta; una versión vieja sí, y el commit no se crea. Frena desde el primer commit, sin modo sombra:
+// el campo es exacto (no hay falsos positivos que medir) y una nota que entra queda en el historial del repo.
+// La guía: guides/integrations/engram-workflow.md §«Lo personal no se sube».
+//
 // A mano:
 //   node scripts/lib/engram-chunk-secrets.js --repo <dir>
-// Salida: 0 sin claves · 1 hay claves, o un archivo que no se pudo leer (una línea por cada uno) · 2 no pude mirar (git).
+//   node scripts/lib/engram-chunk-secrets.js --repo <dir> --personal-committed          las personales ya subidas (HEAD)
+//   node scripts/lib/engram-chunk-secrets.js --repo <dir> --strip-personal [--committed] [--apply]
+//        saca las notas personales de los archivos pendientes (o de los ya subidos, con --committed) y deja las demás;
+//        sin --apply sólo dice qué sacaría
+// Salida: 0 sin claves ni notas personales · 1 hay claves o notas personales, o un archivo que no se pudo leer (una
+// línea por cada uno) · 2 no pude mirar (git) o uso.
 
 const fs = require('fs');
 const path = require('path');
@@ -77,13 +88,33 @@ function textoDe(buf) {
   return b.toString('utf8');
 }
 
-/** Los hallazgos de un archivo: `[{ nota, formas }]`. Una memoria exportada se mira nota por nota; otro texto, entero. */
+// la marca de una nota personal, para un texto que no se pudo leer como memoria exportada
+const MARCA_PERSONAL = /"scope"\s*:\s*"personal"/i;
+const esPersonal = (item) => Boolean(item && typeof item === 'object' && String(item.scope || '').trim().toLowerCase() === 'personal');
+
+/** Las notas personales de una memoria exportada ya leída: `[{ id, nota }]`, sin el contenido. */
+function personalesDe(datos) {
+  const out = [];
+  if (!datos || typeof datos !== 'object' || Array.isArray(datos)) return out;
+  for (const items of Object.values(datos)) {
+    for (const item of Array.isArray(items) ? items : []) {
+      if (esPersonal(item)) out.push({ id: Number.isInteger(item.id) ? item.id : null, nota: paraMostrar(item.title || item.type || 'sin título') });
+    }
+  }
+  return out;
+}
+
+/**
+ * Los hallazgos de un archivo: `[{ nota, formas }]` por cada clave y `[{ nota, personal: true, id }]` por cada nota
+ * personal. Una memoria exportada se mira nota por nota; otro texto, entero.
+ */
 function revisarContenido(buf, nombre) {
   const texto = textoDe(buf);
   let datos = null;
   try { datos = JSON.parse(texto); } catch { datos = null; }
   const out = [];
   if (datos && typeof datos === 'object' && !Array.isArray(datos)) {
+    for (const p of personalesDe(datos)) out.push({ nota: p.nota, personal: true, id: p.id });
     for (const [lista, items] of Object.entries(datos)) {
       for (const item of Array.isArray(items) ? items : [items]) {
         const formas = formasDe(textos(item).join('\n'));
@@ -95,7 +126,24 @@ function revisarContenido(buf, nombre) {
   // un .jsonl, o lo que no sea una memoria exportada: renglón por renglón, nombrado por el archivo
   const formas = formasDe(texto);
   if (formas.length) out.push({ nota: paraMostrar(path.basename(nombre)), formas });
+  if (MARCA_PERSONAL.test(texto)) out.push({ nota: paraMostrar(path.basename(nombre)), personal: true, id: null });
   return out;
+}
+
+/**
+ * Una memoria exportada sin sus notas personales: `{ buf, sacadas: [{ id, nota }] }`, o `null` si no es una memoria
+ * exportada que se pueda reescribir (otro texto, o gzip dentro de gzip). Lo demás queda igual.
+ */
+function sinPersonales(buf) {
+  if (!(buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b)) return null;
+  let datos;
+  try { datos = JSON.parse(zlib.gunzipSync(buf, { maxOutputLength: MAX_TEXTO }).toString('utf8')); } catch { return null; }
+  if (!datos || typeof datos !== 'object' || Array.isArray(datos)) return null;
+  const sacadas = personalesDe(datos);
+  if (!sacadas.length) return { buf, sacadas };
+  const limpio = {};
+  for (const [k, v] of Object.entries(datos)) limpio[k] = Array.isArray(v) ? v.filter((x) => !esPersonal(x)) : v;
+  return { buf: zlib.gzipSync(JSON.stringify(limpio)), sacadas };
 }
 
 /** Compatibilidad: los hallazgos de un archivo del disco. */
@@ -139,15 +187,96 @@ function leer(repo, p) {
   return r.stdout;
 }
 
+/** Los archivos de memoria ya subidos: los que sigue git en HEAD bajo `.engram/chunks/`. */
+function subidos(repo) {
+  return lista(repo, ['ls-tree', '-r', '-z', '--name-only', 'HEAD', '--', '.engram/chunks']).map((ruta) => ({ ruta, de: 'subido' }));
+}
+
+const idDe = (ruta) => path.basename(ruta).replace(/\.jsonl(\.gz)?$/, '');
+
+/** Las notas personales ya subidas, una por renglón en la salida. */
+function listarSubidas(repo) {
+  let archivos;
+  try { archivos = subidos(repo); } catch (e) {
+    process.stderr.write(`engram: no pude ver la memoria subida (${paraMostrar(e.message, 200)})\n`);
+    return 2;
+  }
+  let total = 0;
+  for (const p of archivos) {
+    let buf;
+    try { buf = fs.readFileSync(path.join(repo, p.ruta)); } catch { continue; } // borrado en el disco: lo dice --strip-personal
+    let hallazgos;
+    try { hallazgos = revisarContenido(buf, p.ruta).filter((h) => h.personal); } catch { continue; }
+    for (const h of hallazgos) { total += 1; process.stdout.write(`${paraMostrar(p.ruta, 120)}\t#${h.id === null ? '?' : h.id}\t${h.nota}\n`); }
+  }
+  process.stdout.write(`${total} nota(s) personal(es) en la memoria subida de ${paraMostrar(repo, 200)}\n`);
+  return total ? 1 : 0;
+}
+
+/** Baja la cuenta de notas de cada archivo reescrito en el índice, si el índice está y la lleva. Nunca tira. */
+function corregirIndice(repo, cuentas) {
+  const f = path.join(repo, '.engram', 'manifest.json');
+  try {
+    const m = JSON.parse(fs.readFileSync(f, 'utf8'));
+    let cambio = false;
+    for (const c of Array.isArray(m.chunks) ? m.chunks : []) {
+      if (c && cuentas.has(c.id) && Number.isInteger(c.memories)) { c.memories = Math.max(0, c.memories - cuentas.get(c.id)); cambio = true; }
+    }
+    if (cambio) fs.writeFileSync(f, `${JSON.stringify(m, null, 2)}\n`);
+  } catch { /* sin índice, o índice local: se rehace solo desde los archivos */ }
+}
+
+/** Saca las notas personales de los archivos pendientes, o de los subidos con `committed`. Con `apply` reescribe. */
+function sacarPersonales(repo, { committed, apply }) {
+  let archivos;
+  try { archivos = committed ? subidos(repo) : pendientes(repo); } catch (e) {
+    process.stderr.write(`engram: no pude ver la memoria (${paraMostrar(e.message, 200)})\n`);
+    return 2;
+  }
+  const vistos = new Set();
+  const cuentas = new Map();
+  let total = 0;
+  let trabados = 0;
+  for (const p of archivos) {
+    if (vistos.has(p.ruta) || !/^\.engram\/chunks\//.test(p.ruta)) continue;
+    vistos.add(p.ruta);
+    const abs = path.join(repo, p.ruta);
+    let r;
+    try {
+      const st = fs.lstatSync(abs);
+      r = st.isFile() && st.size <= MAX_TEXTO ? sinPersonales(fs.readFileSync(abs)) : null;
+    } catch { r = null; }
+    if (r === null) {
+      let marca = false;
+      try { marca = MARCA_PERSONAL.test(textoDe(fs.readFileSync(abs))); } catch { marca = false; }
+      if (marca) { trabados += 1; process.stderr.write(`⛔ engram: ${paraMostrar(p.ruta, 120)} trae una nota personal y no lo puedo reescribir: borralo de .engram/chunks/ y volvé el índice a como estaba.\n`); }
+      continue;
+    }
+    if (!r.sacadas.length) continue;
+    total += r.sacadas.length;
+    cuentas.set(idDe(p.ruta), r.sacadas.length);
+    for (const s of r.sacadas) process.stdout.write(`${apply ? 'saqué' : 'sacaría'} de ${paraMostrar(p.ruta, 120)} la nota #${s.id === null ? '?' : s.id} «${s.nota}»\n`);
+    if (apply) fs.writeFileSync(abs, r.buf);
+  }
+  if (apply && cuentas.size) corregirIndice(repo, cuentas);
+  if (!total && !trabados) { process.stdout.write('ninguna nota personal que sacar\n'); return 0; }
+  if (total && apply) process.stdout.write(`listo: ${total} nota(s) fuera. Prepará .engram/ (git add .engram/) y commiteá.\n`);
+  if (total && !apply) process.stdout.write(`${total} nota(s). Para sacarlas, lo mismo con --apply.\n`);
+  return trabados ? 1 : 0;
+}
+
 function main(argv) {
   const i = argv.indexOf('--repo');
   const repo = path.resolve(i >= 0 && argv[i + 1] ? argv[i + 1] : process.cwd());
+  if (argv.includes('--personal-committed')) return listarSubidas(repo);
+  if (argv.includes('--strip-personal')) return sacarPersonales(repo, { committed: argv.includes('--committed'), apply: argv.includes('--apply') });
   let archivos;
   try { archivos = pendientes(repo); } catch (e) {
     process.stderr.write(`engram: no pude ver qué memoria está pendiente (${paraMostrar(e.message, 200)})\n`);
     return 2;
   }
   let malos = 0;
+  let personales = 0;
   for (const p of archivos) {
     const nombre = paraMostrar(p.ruta, 120);
     // el nombre del archivo también viaja
@@ -161,16 +290,26 @@ function main(argv) {
     }
     for (const h of hallazgos) {
       malos += 1;
-      process.stderr.write(`⛔ engram: ${nombre} (${p.de}), nota «${h.nota}»: ${h.formas.join(', ')}.\n`);
+      if (h.personal) {
+        personales += 1;
+        process.stderr.write(`⛔ engram: ${nombre} (${p.de}), nota ${h.id === null ? '' : `#${h.id} `}«${h.nota}»: es personal (habla de la persona, no del proyecto).\n`);
+      } else {
+        process.stderr.write(`⛔ engram: ${nombre} (${p.de}), nota «${h.nota}»: ${h.formas.join(', ')}.\n`);
+      }
     }
   }
-  if (malos) {
-    process.stderr.write('⛔ engram: el commit no se crea — esa memoria iría con la clave al repo y a su historia. Sacá la clave de la nota en engram y borrá de .engram/ el archivo que la trae; el commit pasa cuando ningún archivo pendiente la tiene.\n');
-    return 1;
+  if (personales) {
+    process.stderr.write(`⛔ engram: el commit no se crea — una nota personal no viaja en la memoria compartida. Sacala de lo que sube y dejá las demás:\n`
+      + `    node "${__filename}" --repo "${repo}" --strip-personal --apply\n`
+      + '    y después: git add .engram/ y volvé a commitear. Para no perderla, guardala en tu proyecto personal, que no se sincroniza:\n'
+      + '    engram save "<título>" "<texto>" --project personal-<tu usuario> --scope personal. Más en guides/integrations/engram-workflow.md §«Lo personal no se sube».\n');
   }
-  return 0;
+  if (malos > personales) {
+    process.stderr.write('⛔ engram: el commit no se crea — esa memoria iría con la clave al repo y a su historia. Sacá la clave de la nota en engram y borrá de .engram/ el archivo que la trae; el commit pasa cuando ningún archivo pendiente la tiene.\n');
+  }
+  return malos ? 1 : 0;
 }
 
-module.exports = { formasDe, paraMostrar, revisarContenido, revisarArchivo, pendientes };
+module.exports = { formasDe, paraMostrar, revisarContenido, revisarArchivo, pendientes, personalesDe, sinPersonales };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

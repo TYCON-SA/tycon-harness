@@ -227,6 +227,54 @@ if [ "$RC" = 1 ] && grep -q "rechazaría el commit" "$T/salida.txt" && ! grep -q
 ( cd "$T/repo" && TYCON_GUIDES_DIR="$F" SIGN_LOG="$T/sign.log" HAS_PERMIT=1 TYCON_PRECOMMIT_READ_ONLY=1 git -c core.hooksPath="$T/hooks" commit -q -m "cambio c20" ) > "$T/salida.txt" 2>&1
 if grep -qx "consume-commit" "$T/sign.log"; then ok "E20: en un commit de verdad la emergencia se gasta"; else mal "E20: el commit de verdad no gastó la emergencia (recibió «$(tr '\n' ' ' < "$T/sign.log")»)"; fi
 
+# Las notas personales (`"scope": "personal"`): hablan de la persona, no del proyecto, y no viajan.
+DETECTOR="$RAIZ/scripts/lib/engram-chunk-secrets.js"
+notas_con_alcance() { # <archivo> <alcance de la nota 7> <alcance de la nota 8>
+  node -e 'const [f,a,b]=process.argv.slice(1); require("fs").writeFileSync(f, JSON.stringify({sessions:null,observations:[{id:7,type:"preference",title:"Preferencia de la persona",content:"usa zsh",scope:a},{id:8,type:"decision",title:"Decisión del proyecto",content:"el lector cachea",scope:b}],prompts:[]}))' "$@"
+}
+notas_en() { gzip -dc "$1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).observations.map(o=>o.id).join(",")))'; }
+
+echo "== P1 una nota personal no viaja: el commit no se crea y se dice cuál es y cómo sacarla"
+montar; notas_con_alcance "$T/nota.json" personal project
+commitear p1
+if creado p1; then mal "P1: el commit se creó con una nota personal en la memoria"; else ok "P1: el commit no se crea"; fi
+if grep -q "#7" "$T/salida.txt" && grep -q "Preferencia de la persona" "$T/salida.txt" && grep -q -- "--strip-personal --apply" "$T/salida.txt"; then ok "P1: dice la nota y cómo sacarla"; else mal "P1: no dice qué nota ni cómo sacarla"; fi
+if grep -q "Decisión del proyecto" "$T/salida.txt"; then mal "P1: nombra también la nota del proyecto"; else ok "P1: sólo nombra la personal"; fi
+if git -C "$T/repo" diff --cached --name-only | grep '^.engram/' >/dev/null; then mal "P1: la memoria quedó preparada"; else ok "P1: la memoria no queda preparada"; fi
+
+echo "== P2 el pendiente personal sigue frenando el commit siguiente"
+commit_a_mano "cambio p2" TYCON_ENGRAM_HOOK=1
+if creado p2; then mal "P2: el commit siguiente pasó con la nota personal pendiente"; else ok "P2: sigue frenando"; fi
+
+echo "== P3 sacarla deja las demás notas, y después el commit pasa y viaja"
+( cd "$T/repo" && node "$DETECTOR" --repo . --strip-personal ) > "$T/salida.txt" 2>&1
+if [ "$(notas_en "$T/repo/.engram/chunks/p1.jsonl.gz")" = "7,8" ] && grep -q "sacaría" "$T/salida.txt"; then ok "P3: sin --apply sólo dice qué sacaría"; else mal "P3: sin --apply cambió el archivo o no lo dijo"; fi
+( cd "$T/repo" && node "$DETECTOR" --repo . --strip-personal --apply ) > "$T/salida.txt" 2>&1
+if [ "$(notas_en "$T/repo/.engram/chunks/p1.jsonl.gz")" = "8" ]; then ok "P3: queda sólo la nota del proyecto"; else mal "P3: el archivo quedó con las notas $(notas_en "$T/repo/.engram/chunks/p1.jsonl.gz")"; fi
+git -C "$T/repo" add .engram/
+commit_a_mano "cambio p3" TYCON_ENGRAM_HOOK=1
+if [ "$RC" = 0 ] && creado p3 && en_commit .engram/chunks/p1.jsonl.gz; then ok "P3: el commit pasa y la memoria viaja"; else mal "P3: después de sacarla el commit no pasó (rc $RC)"; fi
+
+echo "== P4 una nota del proyecto con su alcance pasa"
+montar; notas_con_alcance "$T/nota.json" project project
+commitear p4
+if [ "$RC" = 0 ] && creado p4 && en_commit .engram/chunks/p4.jsonl.gz; then ok "P4: pasa y viaja"; else mal "P4: una memoria sin notas personales frenó (rc $RC)"; fi
+
+echo "== P5 las ya subidas: se listan y se sacan con --committed, y el índice baja su cuenta"
+montar; notas_con_alcance "$T/n.json" personal project; gzip -c "$T/n.json" > "$T/repo/.engram/chunks/abc12345.jsonl.gz"
+echo '{"version":2,"chunks":[{"id":"abc12345","memories":2}]}' > "$T/repo/.engram/manifest.json"
+git -C "$T/repo" add -A; git -C "$T/repo" -c core.hooksPath=/dev/null commit -q -m "memoria vieja"
+( cd "$T/repo" && node "$DETECTOR" --repo . --personal-committed ) > "$T/salida.txt" 2>&1; RC=$?
+if [ "$RC" = 1 ] && grep -q "#7" "$T/salida.txt" && grep -q "^1 nota" "$T/salida.txt"; then ok "P5: lista la personal subida"; else mal "P5: no la listó (rc $RC)"; fi
+( cd "$T/repo" && node "$DETECTOR" --repo . --strip-personal --committed --apply ) > "$T/salida.txt" 2>&1
+if [ "$(notas_en "$T/repo/.engram/chunks/abc12345.jsonl.gz")" = "8" ] && grep -q '"memories": 1' "$T/repo/.engram/manifest.json"; then ok "P5: la saca y el índice dice 1"; else mal "P5: no la sacó o el índice no bajó su cuenta"; fi
+
+echo "== P6 un archivo que no es una memoria legible y trae la marca personal frena igual"
+montar; printf '{"scope":"personal","title":"x"}\n{"scope":"project"}\n' > "$T/repo/.engram/chunks/p6.jsonl"
+echo x >> "$T/repo/README"; git -C "$T/repo" add -A
+commit_a_mano "cambio p6" TYCON_ENGRAM_HOOK=1
+if creado p6; then mal "P6: viajó un renglón con la marca personal"; else ok "P6: frena"; fi
+
 echo
 if [ "$FALLOS" = 0 ]; then echo "✅ engram-chunk-secrets: todo en orden"; exit 0; fi
 echo "❌ engram-chunk-secrets: $FALLOS fallo(s)"; exit 1

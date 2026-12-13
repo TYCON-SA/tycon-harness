@@ -61,6 +61,20 @@ The check: the pre-commit validates each intent against the IntentSpec schema an
 (`scripts/lib/lint-story-frontmatter.js`, with its reader `skills/tycon-pipeline/scripts/lib/intent.js`), and stops an
 approved intent that still has something blocking.
 
+## The owner's request, word for word
+
+In large work —every story, and the task that does not take the short path— the owner's request is kept exactly as
+they said it. It is not summarized, corrected or reordered: it is copied whole, with the date and who said it.
+
+- **In a story**, it goes in the `## El pedido` section, before `## Story`, as a quote (`>`). If the owner adds or
+  changes something later, it goes below with its date: what was there is not deleted.
+- **In a task**, it goes in its detail (`pending.js create --detail-file`). If it does not fit the task's limit (2000
+  characters), the request goes to the story and the task's detail says where it is.
+
+**Subagents get the reference, never a summary.** The request says where the text is (`specs/story-3-2.md §El
+pedido`, or «the detail of task T-123») and asks to read it. Why: a summary already decides what matters, and what
+fell out of the summary nobody gets back. The original text can always be read again.
+
 ---
 
 ## File structure

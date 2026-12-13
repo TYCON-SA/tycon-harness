@@ -42,6 +42,11 @@ If something goes wrong during execution or the plan's assumptions do not hold �
 
 ### 2.2 Subagents for wide research or independent work
 
+**When in doubt, the work is done in the same session.** A subagent is launched only with a named reason: real
+parallel work, or a large search whose result is enough as a summary. A task is never split into tests,
+documentation and code: the three parts go together, in the session doing the task. Reviews stay the same: Fable's,
+the adversarial pass and the pipeline reviewers. How it is measured: `coordination.en.md` §«Day-to-day rules».
+
 Delegate to subagents when the work is wide and independent —searching for a pattern across the whole codebase or several repos, parallel audits— or when reading it in the main thread would fill it with material that is not used afterwards (the subagent returns the summary, not the 500 lines it read). These are reasons 1 and 2 below: there are no others. A few reads or searches are done directly, in parallel, without a subagent. Concurrency cap, because of machine load: `test-execution-discipline.md`, rule 4.
 
 A subagent the agent opens on its own (ad hoc) is justified by one of these three reasons:

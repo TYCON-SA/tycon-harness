@@ -61,6 +61,20 @@ El control: el pre-commit valida cada intención contra el esquema de IntentSpec
 (`scripts/lib/lint-story-frontmatter.js`, con su lector `skills/tycon-pipeline/scripts/lib/intent.js`), y frena una
 intención aprobada con algo que bloquea.
 
+## El pedido del dueño, palabra por palabra
+
+En el trabajo grande —toda historia, y la ficha que no va por el camino corto— el pedido del dueño se guarda tal cual
+lo dijo. No se resume, no se corrige y no se ordena: se copia entero, con la fecha y quién lo dijo.
+
+- **En una historia**, va en la sección `## El pedido`, antes de `## Story`, como cita (`>`). Si el dueño agrega o
+  cambia algo después, va debajo con su fecha: lo anterior no se borra.
+- **En una ficha**, va en su detalle (`pending.js create --detail-file`). Si no entra en el tope de la ficha (2000
+  caracteres), el pedido va a la historia y el detalle de la ficha dice dónde está.
+
+**A los subagentes se les pasa la referencia, nunca un resumen.** El encargo dice dónde está el texto
+(`specs/story-3-2.md §El pedido`, o «el detalle de la ficha T-123») y pide leerlo. Por qué: un resumen ya decide qué
+importa, y lo que se cayó del resumen no lo recupera nadie. El texto original sí se puede volver a leer.
+
 ---
 
 ## Estructura del Archivo
