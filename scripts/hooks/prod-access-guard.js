@@ -4700,10 +4700,12 @@ const CLAVE_SOLO_SERVIDOR = /^(?:server|failover partner)$/i;
 // asignación (`SERVER=Server=<host>`, `ADDRESS="Server=<host>"`), así la cadena de adentro se lee
 const igualDeLaClave = (m) => m.index + m[0].indexOf('=');
 // El servidor de una cadena que es esta misma máquina: `.`, `(local)`, `(localdb)\<instancia>`, `[::1]`, `:memory:`, con
-// su instancia o su puerto detrás. CONEXION corta el valor en el `)`, por eso el paréntesis de cierre es opcional. Sólo
-// el servidor entero: `(localdb).<host>` o `.<host>` no son locales
-const esServidorLocalDeCadena = (valor) => /^(?:\.|\(local\)?|\(localdb\)?|\[::1\]?|:memory:)$/
-  .test(String(valor).split(/[\\,]/)[0].replace(/^(?:tcp|np|lpc):/i, '').trim().toLowerCase());
+// su protocolo delante y su instancia o su puerto detrás. CONEXION corta el valor en el `)`, por eso el paréntesis de
+// cierre es opcional. El valor ENTERO: `(localdb).<host>`, `.<host>` o un `.` seguido de otra cosa que no sea un puerto
+// (`.,{x},Server=<host>`, el resto de unas llaves que no se abrieron) no son locales y se juzgan
+const esServidorLocalDeCadena = (valor) =>
+  /^(?:(?:tcp|np|lpc):)?(?:\.|\(local\)?|\(localdb\)?|\[::1\]?|:memory:)(?:\\{1,2}[\w$#-]*)?(?:,\d+)?$/i
+    .test(String(valor).trim());
 // la cadena como valor de una asignación del principio del comando (`CONN=Server=x dotnet run`, también con la clave
 // después de otra: `CONN="Database=a;Server=x"`), que PREFIJOS saca del tramo: se lee con CONEXION, salvo la clave que
 // es el nombre de la asignación
@@ -5185,7 +5187,7 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
       if (enProsa(todas, m[2], valor)) continue;
       // CONEXION corta el valor en el `)`: el de `(local)` y `(localdb)` se lee entero, hasta el `;`, así lo de detrás
       // del paréntesis (`(localdb).<host>`) se juzga y el nombre local no lo tapa
-      if (/^\((?:local|localdb)$/i.test(valor) && w[m.index + m[0].length] === ')') {
+      if (/^(?:(?:tcp|np|lpc):)?\((?:local|localdb)$/i.test(valor) && w[m.index + m[0].length] === ')') {
         const despues = w.slice(m.index + m[0].length);
         let fin = 0;
         while (fin < despues.length && !/[;"'\s]/.test(despues[fin])) fin++;

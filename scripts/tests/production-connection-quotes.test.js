@@ -313,6 +313,18 @@ test('T6c ServidorLocalEnUnaAsignacion_SiguePasando — LocalDB, (local) y el pu
     `CONN="Server=(local);Database=a" dotnet test`,
     `CONN="Server=.;Database=a" dotnet test`,
     `CONN="Server=tcp:.,1433;Database=a" dotnet test`,
+    `CONN="Server=.\\SQLEXPRESS,1433;Database=a" dotnet test`,
+    `CONN="Server=[::1],1433;Database=a" dotnet test`,
+  ]);
+  // Fable: unas llaves que no se abren dejan el resto de la palabra en el valor (`.,{x},Server=<host>,…`), y el
+  // prefijo de protocolo delante del paréntesis
+  const catorce = Array.from({ length: 14 }, (_, i) => i + 1).join(',');
+  frenan(m, [
+    `dotnet run {Server=.,{x},Server=${PROD},$Z}`,
+    `dotnet run {Server=.,{x},Server=${PROD},${catorce}}`,
+    `CONN="Server=""tcp:${LOCALDB}.${PROD}" dotnet test`,
+    `CONN="Server=""np:${LOCALDB}.${PROD}" dotnet test`,
+    `CONN="Server=""lpc:(local).${PROD}" dotnet test`,
   ]);
   // lo local se saltea sólo si es el servidor entero, y no tapa a otra clave de la misma cadena
   frenan(m, [
