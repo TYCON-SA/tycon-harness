@@ -1,0 +1,6 @@
+{
+  "__doc": "Las suites que fallan por la carga de la máquina, no por un error (T-1029). Si una sale roja en las portables (scripts/tests/portable-suites.test.sh), se repite UNA vez, al final y sola: verde en la repetición no frena; roja otra vez, frena como cualquiera. Una suite que no está acá no se repite nunca, y un rojo real falla también en la repetición. Cada una trae (`ticket`) la ficha de su arreglo de fondo: cuando el arreglo entra, se la saca de esta lista. Entra sólo una suite cuyas caídas en la cola se diagnosticaron como de carga (`queue_drops_7d`: caídas en la semana medida, coordinadora/auditoria-friccion-2026-12-13.md, fricción #3). De las cinco de la auditoría, test-house, range-list-under-load, env-switches y site-server quedaron afuera: sus caídas fueron rojos reales del pedido o de la cola (T-1034 a T-1037). La clave es la `ruta` de suites.json; `raiz` falta si es `arnes`.",
+  "suites": {
+    "tests/prod-access-guard.test.sh": { "ticket": "T-1038", "queue_drops_7d": 2 }
+  }
+}

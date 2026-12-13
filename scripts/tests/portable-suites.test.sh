@@ -49,6 +49,11 @@
 # En un pedido public-ci la usa también para las portables que el cambio no toca (T-625), y pasa además
 # TYCON_PORTABLE_EMPTY_OK=1: una parte a la que, salteadas ésas, no le queda ninguna sale verde y lo dice (la cola de
 # merge corre todas). Sin esa variable, o sin ninguna salteada, una parte vacía sigue siendo rojo.
+#
+# LAS QUE FALLAN POR LA CARGA (T-1029): una suite de scripts/tests/load-sensitive-suites.json que sale roja se repite una
+# vez, al final de la corrida y sola. Verde en la repetición, la corrida no frena por ella; roja otra vez, es una roja
+# más. Cada repetición y su resultado quedan en un renglón «🟠 suites-portables: repetida …» y, en la CI, en
+# portable-retries.json y en el resumen del trabajo de GitHub. Una suite que no está en la lista no se repite nunca.
 
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -269,6 +274,23 @@ if (MAQUINA.warning) console.log(`⚠️  suites-portables: ${MAQUINA.warning}`)
 if (DECISION.warning) console.log(`⚠️  suites-portables: ${DECISION.warning}`);
 const POOL = DECISION.workers;
 if (ST) console.log(`suites-portables: ${ST.describeWorkers(DECISION, MAQUINA)}`);
+// Las sensibles a la carga (T-1029): una suite de scripts/tests/load-sensitive-suites.json que sale roja se repite UNA
+// vez, al final y sola, sin otra suite al lado. Verde en la repetición, no frena; roja otra vez, es roja como cualquiera.
+// Una suite que no está en la lista no se repite nunca. Sin la lista, o ilegible, no se repite ninguna y se dice.
+const SENSIBLES_RUTA = path.join(RAIZ, 'scripts', 'tests', 'load-sensitive-suites.json');
+let SENSIBLES = {};
+try {
+  const l = JSON.parse(fs.readFileSync(SENSIBLES_RUTA, 'utf8')).suites;
+  if (l && typeof l === 'object' && !Array.isArray(l)) SENSIBLES = l;
+  else console.log('⚠️  suites-portables: la lista de sensibles a la carga no trae `suites`: no repito ninguna');
+} catch (e) {
+  console.log(`⚠️  suites-portables: no pude leer la lista de sensibles a la carga (${e.code || e.message}): no repito ninguna`);
+}
+const sensibleDe = (e) => {
+  const s = Object.prototype.hasOwnProperty.call(SENSIBLES, e.ruta) ? SENSIBLES[e.ruta] : null;
+  return s && typeof s === 'object' && (s.raiz || 'arnes') === e.raiz ? s : null;
+};
+const fichaDe = (s) => (typeof s.ticket === 'string' && s.ticket ? s.ticket : 'sin ficha');
 const TOPE_MS = Math.max(10000, Number(process.env.TYCON_PORTABLE_CAP_MS || 900000));
 // Una suite que ya terminó pero cuya salida sigue abierta dejó un proceso vivo que la retiene: el `close` no llega y la
 // corrida esperaba hasta el tope sin decir quién (A272: harness-release-links imprimió «todo en verde» y se agotaron los
@@ -288,6 +310,10 @@ const raizDe = (e) => (e.raiz === 'arnes' ? path.join(RAIZ, 'scripts') : path.jo
 
 const cola = portables.slice();
 const rojas = [];
+// las sensibles que salieron rojas en la primera pasada, y lo que dio cada repetición
+const repetir = [];
+const repeticiones = [];
+let fase = 'primera';
 const noMedidas = [];
 let verdes = 0, vivos = 0;
 const inicio = Date.now();
@@ -349,8 +375,24 @@ if (process.platform !== 'win32') {
 const esperas = { veces: 0, ms: 0 };
 let esperaDesde = null;
 let timerEspera = null;
+// Después de cada suite: lanza las que siguen y, sin ninguna en curso ni en la cola, pasa a repetir las sensibles rojas
+// o cierra la corrida. Vuelve a mirar después de lanzar la repetición: una repetición que no llega a correr (su archivo
+// ya no está) deja la cola vacía sin ninguna en curso, y sin esto nadie llamaba a fin() y la corrida salía 0 sin veredicto.
+function avanzar() {
+  siguiente();
+  if (vivos || cola.length) return;
+  if (repetir.length) {
+    fase = 'repeticion';
+    cola.push(...repetir.splice(0));
+    console.log(`\nsuites-portables: repito ${cola.length} sensible(s) a la carga, de a una y sin otra suite al lado`);
+    avanzar();
+    return;
+  }
+  fin();
+}
 function siguiente() {
-  while (vivos < POOL && cola.length) {
+  // la repetición de una sensible a la carga corre sola: de a una
+  while (vivos < (fase === 'repeticion' ? 1 : POOL) && cola.length) {
     if (DECISION.wait && vivos >= (DECISION.floor || 1) && ST.overloaded(MAQUINA.nucleos, ST.loadNow(process.env))) {
       if (esperaDesde === null) { esperaDesde = Date.now(); esperas.veces++; }
       if (!timerEspera) timerEspera = setTimeout(() => { timerEspera = null; siguiente(); }, 5000);
@@ -399,9 +441,16 @@ function siguiente() {
       try { fs.rmSync(casa.home, { recursive: true, force: true }); } catch (_) { /* se borra entera al final igual */ }
       if (dirCobertura) medirCobertura(dirCobertura);
       const b = path.basename(e.ruta);
-      tiempos.push({ s: e.ruta, ms: Date.now() - t0, exit: agotado ? 124 : (code === null ? 124 : code) });
-      if (code === 0 && !agotado) { verdes++; console.log(`✅ ${b} (${seg(Date.now() - t0)})`); }
-      else {
+      // el tiempo de la repetición, sola, no se compara con el de una pasada de a varias: no se anota
+      if (!e.repeticion) tiempos.push({ s: e.ruta, ms: Date.now() - t0, exit: agotado ? 124 : (code === null ? 124 : code) });
+      const verde = code === 0 && !agotado;
+      if (e.repeticion) {
+        repeticiones.push({ suite: e.ruta, ticket: fichaDe(e.sensible), first: 'red', first_reason: e.motivoPrimera, second: verde ? 'green' : 'red' });
+      }
+      if (verde) {
+        verdes++;
+        console.log(`✅ ${b} (${seg(Date.now() - t0)})${e.repeticion ? ' — en la repetición, sola' : ''}`);
+      } else {
         const motivo = agotado ? `se agotó el tope de ${seg(TOPE_MS)}${retenida ? `; seguían vivos: ${retenida}` : ''}`
           : retenida !== null ? `terminó (exit ${salioCon}) pero ${seg(GRACIA_MS)} después su salida seguía abierta; la retenían: ${retenida}`
             : `exit ${code}`;
@@ -414,21 +463,29 @@ function siguiente() {
         const fallas = [...new Set(renglones.map((l) => l.trim()).filter((l) => /^(❌|✖|✗|MAL\s+—|not ok\b)/.test(l)
           && !/^✖ failing tests:?$/.test(l) && !/^not ok\b.*#\s*(TODO|SKIP)\b/i.test(l)))];
         const primera = fallas.length ? ` — ${corte(fallas[0], 200)}` : '';
-        rojas.push(`${e.ruta} (${motivo})${primera}`);
         const cola8 = renglones.slice(-8).map((l) => `     ${l}`).join('\n');
         const bloqueFallas = fallas.length
           ? `     lo que falló (${fallas.length > 10 ? `los primeros 10 de ${fallas.length}` : fallas.length}):\n${fallas.slice(0, 10).map((l) => `       ${corte(l, 300)}`).join('\n')}\n     el final de su salida:\n`
           : '';
-        console.log(`❌ ${b} — ${motivo} (${seg(Date.now() - t0)})\n${bloqueFallas}${cola8}`);
+        const sensible = e.repeticion ? null : sensibleDe(e);
+        if (sensible) {
+          // roja en la primera pasada y en la lista: no es roja todavía; se repite al final, sola
+          repetir.push({ ...e, repeticion: true, sensible, motivoPrimera: motivo });
+          console.log(`🟠 ${b} — ${motivo} (${seg(Date.now() - t0)}) en la 1ª pasada: está en la lista de sensibles a la carga (${fichaDe(sensible)}); se repite una vez, sola, al final\n${bloqueFallas}${cola8}`);
+        } else {
+          const dosVeces = e.repeticion ? ' — roja también en la repetición, sola: dos veces seguidas' : '';
+          rojas.push(`${e.ruta} (${motivo})${dosVeces}${primera}`);
+          console.log(`❌ ${b} — ${motivo} (${seg(Date.now() - t0)})${dosVeces}\n${bloqueFallas}${cola8}`);
+        }
         // En la CI pública, la salida ENTERA de la suite roja queda como un .log más en la carpeta que el último paso del
         // workflow imprime cuando algo sale rojo: con las últimas ocho líneas, el caso que falló quedaba afuera (las dos
-        // suites del instalador que fallan de a ratos, 2026-10-13, no se pudieron diagnosticar por eso).
+        // suites del instalador que fallan de a ratos, 2026-10-13, no se pudieron diagnosticar por eso). La de la
+        // primera pasada de una sensible queda aparte: la repetición no la pisa.
         if (process.env.TYCON_PUBLIC_CI_OUT) {
-          try { fs.writeFileSync(path.join(process.env.TYCON_PUBLIC_CI_OUT, `portable-${b}.log`), salida); } catch (err) { console.log(`     (no pude guardar su salida completa: ${err.code || err.message})`); }
+          try { fs.writeFileSync(path.join(process.env.TYCON_PUBLIC_CI_OUT, `portable-${b}${sensible ? '.primera' : ''}.log`), salida); } catch (err) { console.log(`     (no pude guardar su salida completa: ${err.code || err.message})`); }
         }
       }
-      siguiente();
-      if (!vivos && !cola.length) fin();
+      avanzar();
     });
   }
 }
@@ -457,6 +514,16 @@ function fin() {
   escribirCobertura();
   const corridas = verdes + rojas.length;
   console.log(`\nsuites-portables: ${corridas} corridas · ${verdes} verdes · ${rojas.length} rojas · ${noMedidas.length} no medidas · ${seg(Date.now() - inicio)} con ${POOL} a la vez${esperas.veces ? ` · esperó ${esperas.veces} vez/veces (${seg(esperas.ms)}) por la carga` : ''}`);
+  // cada repetición y su resultado, en un renglón propio; en la CI, además, en portable-retries.json de la carpeta de la
+  // corrida y en el resumen del trabajo de GitHub (GITHUB_STEP_SUMMARY), que se ve aunque la parte dé verde
+  const renglonesRep = repeticiones.map((r) => `🟠 suites-portables: repetida ${r.suite} (${r.ticket}): roja en la 1ª pasada (${r.first_reason}), ${r.second === 'green' ? 'verde sola en la repetición — no frena' : 'roja otra vez, sola — frena'}`);
+  for (const l of renglonesRep) console.log(l);
+  if (renglonesRep.length && process.env.GITHUB_STEP_SUMMARY) {
+    try { fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${renglonesRep.map((l) => `- ${l}`).join('\n')}\n`); } catch (err) { console.log(`⚠️  suites-portables: no pude anotar las repeticiones en el resumen del trabajo (${err.code || err.message})`); }
+  }
+  if (repeticiones.length && process.env.TYCON_PUBLIC_CI_OUT) {
+    try { fs.writeFileSync(path.join(process.env.TYCON_PUBLIC_CI_OUT, 'portable-retries.json'), `${JSON.stringify(repeticiones, null, 2)}\n`); } catch (err) { console.log(`⚠️  suites-portables: no pude anotar las repeticiones en un archivo (${err.code || err.message}); quedan en este registro`); }
+  }
   if (rojas.length) {
     console.log('❌ portables que en una HOME vacía y sin herramientas NO dieron verde — se corrige su `requiere` en suites.json (o la suite, si depende del HOME de quien la corre), nunca esta prueba:');
     for (const r of rojas) console.log(`   · ${r}`);
