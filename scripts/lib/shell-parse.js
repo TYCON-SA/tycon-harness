@@ -1239,41 +1239,47 @@ function parsear(raw, ctx, asignacion, subst) {
   // desde la `{` en s[i]: dónde la cierra bash (una `}` de primer nivel después de una coma de primer nivel), o -1, sin
   // recorrer la palabra por cada llave. 🔴 Recorrer hasta el final por cada `{` crecía con el cuadrado del largo: 8 mil
   // `{x}` tardaban más de un segundo (T-1058). Desde cualquier posición el recorrido sigue el mismo camino (lo que
-  // `skipQuoted` saltea, y después la siguiente), así que cada posición guarda, calculadas de atrás para adelante una
-  // sola vez para toda la palabra, dos respuestas:
+  // `skipQuoted` saltea, y después la siguiente), así que cada posición del camino guarda, calculadas una sola vez para
+  // toda la palabra, dos respuestas:
   // - `cierra[j]`: desde j, con nivel 0, la primera `}` que bajaría del nivel 0 (la que cierra una `{` abierta antes de j);
   // - `coma[j]`: desde j, con nivel 0, la primera coma de primer nivel (una `}` sin pareja no baja de nivel; una `{` salta
   //   hasta la `}` que la cierra).
   // El cierre a lo bash de la `{` en i es la `}` que baja del nivel de la primera coma: `cierra[coma[i + 1]]`, si las dos
-  // caen antes de `fin`: la misma respuesta que daba el recorrido desde i + 1 hasta `fin`.
+  // caen antes de `fin`: la misma respuesta que daba el recorrido desde i + 1 hasta `fin`. Sólo se calculan las posiciones
+  // por las que pasa un recorrido pedido: llamar a `skipQuoted` en todas, también adentro de comillas, volvía a crecer con
+  // el cuadrado del largo con miles de `\"` dentro de unas comillas (revisión de T-1058).
   let comasHasta = null;                                                     // comasHasta[j]: las comas de s antes de j
   const hayComaEntre = (i, k) => {
     if (!comasHasta) { comasHasta = new Int32Array(n + 1); for (let j = 0; j < n; j++) comasHasta[j + 1] = comasHasta[j] + (s[j] === ',' ? 1 : 0); }
     return comasHasta[k] - comasHasta[i + 1] > 0;
   };
   let braceIndex = null;
-  const buildBraceIndex = () => {
-    const cierra = new Int32Array(n + 1).fill(-1); const coma = new Int32Array(n + 1).fill(-1);
-    for (let j = n - 1; j >= 0; j--) {
-      const sj = skipQuoted(j);
-      const sigue = sj >= 0 ? Math.min(sj + 1, n) : j + 1;                    // `{`, `}` y la coma nunca se saltean
-      const c = sj >= 0 ? '' : s[j];
-      if (c === '}') { cierra[j] = j; coma[j] = coma[sigue]; continue; }
-      if (c === ',') { cierra[j] = cierra[sigue]; coma[j] = j; continue; }
-      if (c === '{') {
-        const k = cierra[sigue];                                               // la `}` que la cierra
-        cierra[j] = k < 0 ? -1 : cierra[k + 1]; coma[j] = k < 0 ? -1 : coma[k + 1];
-        continue;
-      }
-      cierra[j] = cierra[sigue]; coma[j] = coma[sigue];
-    }
-    return { cierra, coma };
-  };
   const bashBraceClose = (i, fin) => {
-    if (!braceIndex) braceIndex = buildBraceIndex();
-    const c = braceIndex.coma[i + 1];
+    if (!braceIndex) braceIndex = { hecho: new Uint8Array(n + 1), cierra: new Int32Array(n + 1).fill(-1), coma: new Int32Array(n + 1).fill(-1), sigue: new Int32Array(n + 1) };
+    const { hecho, cierra, coma, sigue } = braceIndex;
+    hecho[n] = 1;
+    // el camino desde i + 1 hasta la primera posición ya calculada, y después de atrás para adelante: lo que pide cada
+    // posición (la siguiente, y después de la `}` que cierra una `{`) está más adelante en el mismo camino
+    const camino = [];
+    for (let j = i + 1; !hecho[j]; ) {
+      const sj = skipQuoted(j);
+      sigue[j] = sj >= 0 ? Math.min(sj + 1, n) : j + 1;                     // `{`, `}` y la coma nunca se saltean
+      camino.push(j); j = sigue[j];
+    }
+    for (let x = camino.length - 1; x >= 0; x--) {
+      const j = camino[x]; const sj = sigue[j];
+      const c = sj === j + 1 ? s[j] : '';
+      if (c === '}') { cierra[j] = j; coma[j] = coma[sj]; }
+      else if (c === ',') { cierra[j] = cierra[sj]; coma[j] = j; }
+      else if (c === '{') {
+        const k = cierra[sj];                                                  // la `}` que la cierra
+        cierra[j] = k < 0 ? -1 : cierra[k + 1]; coma[j] = k < 0 ? -1 : coma[k + 1];
+      } else { cierra[j] = cierra[sj]; coma[j] = coma[sj]; }
+      hecho[j] = 1;
+    }
+    const c = coma[i + 1];
     if (c < 0 || c >= fin) return -1;
-    const k = braceIndex.cierra[c];
+    const k = cierra[c];
     return k >= 0 && k < fin ? k : -1;
   };
   // las alternativas de bash entre `ini` y `fin`: comas de primer nivel, donde una `}` sin pareja no baja de nivel

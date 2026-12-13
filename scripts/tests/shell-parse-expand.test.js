@@ -578,6 +578,8 @@ test('ExpandWord_ManyBraces_GrowsLinearly', () => {
     'llaves abiertas solas': (k) => '{'.repeat(k),
     'dos abiertas y una cerrada': (k) => '{{x}'.repeat(k),
     'anidadas sin coma': (k) => '{'.repeat(k) + 'x' + '}'.repeat(k),
+    // el índice del cierre no se calcula adentro de unas comillas largas que el recorrido saltea (revisión de T-1058)
+    'comillas escapadas adentro de comillas': (k) => '{x}"' + '\\"'.repeat(k) + '"',
   };
   const lentos = [];
   for (const [nombre, f] of Object.entries(casos)) {
