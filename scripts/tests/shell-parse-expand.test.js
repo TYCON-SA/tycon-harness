@@ -181,11 +181,21 @@ test('ExpandWord_AnsiCAndLocaleQuotes', () => {
 // pedazo: `x$'ab\0cd'y` da `xaby`. zsh -f guarda el NUL, pero al pasar la palabra a un programa la corta ENTERA:
 // `/bin/echo x$'ab\0cd'y` da `xab` y `/bin/echo /$'\0'tmp/x` da `/`. El lector lleva las dos lecturas.
 test('ExpandWord_AnsiCNul_CutsLikeBashAndZsh', () => {
-  for (const escape of ['\\0', '\\x00', '\\000', '\\400']) assert.deepEqual(lits(`$'a${escape}b'`), ['a'], escape);
-  assert.deepEqual(lits("$'a\\c@b'"), ['a', 'ac@b'], 'bash corta en \\c@; zsh no conoce \\c y deja la letra');
-  assert.deepEqual(lits("x$'a\\x00b'y"), ['xa', 'xay'], 'zsh corta la palabra entera; bash sólo el pedazo $\'…\'');
-  assert.deepEqual(lits("$'a\\0b'$'cd'"), ['a', 'acd']);
-  assert.deepEqual(lits("/$'\\0'tmp/x"), ['/', '/tmp/x'], 'en zsh `rm -rf /$\'\\0\'tmp/x` borra /');
+  // la lectura zsh que corta deja además la palabra entera con una marca: se pide que cada lectura del shell ESTÉ
+  const reads = (raw, ctx) => { const l = lits(raw, ctx); return (x) => assert.ok(l.includes(x), `${raw}: falta ${JSON.stringify(x)} en ${JSON.stringify(l)}`); };
+  for (const escape of ['\\0', '\\x00', '\\000', '\\400']) {
+    const l = lits(`$'a${escape}b'`);
+    assert.ok(l.includes('a') && !l.includes(`a${String.fromCharCode(0)}b`) && !l.includes('ab'), `${escape}: ${JSON.stringify(l)}`);
+  }
+  let has = reads("$'a\\c@b'"); has('a'); has('ac@b');               // bash corta en \c@; zsh no conoce \c y deja la letra
+  has = reads("$'a\\C-@b'c"); has('a'); has('a\\C-@bc');             // zsh arma el NUL con \C-@; bash no lo conoce
+  has = reads("x$'a\\x00b'y"); has('xa'); has('xay');                // zsh corta la palabra entera; bash sólo el pedazo
+  has = reads("$'a\\0b'$'cd'"); has('a'); has('acd');
+  has = reads("/$'\\0'tmp/x"); has('/'); has('/tmp/x');               // en zsh `rm -rf /$'\\0'tmp/x` borra /
+  // por una variable: zsh guarda el NUL y corta donde se usa (medido: `a=$'/\\0'; /bin/echo ${a}tmp/x` da `/`)
+  const ctx = commandVariables("a=$'/\\0'");
+  has = reads('${a}tmp/x', ctx); has('/'); has('/tmp/x');
+  has = reads('"${a}"tmp/x', ctx); has('/'); has('/tmp/x');
   assert.deepEqual(tokens("rm -rf $'/\\0x'"), ['rm', '-rf', '/']);
   assert.deepEqual(tokens("rm x$'a\\0b'y"), ['rm', 'xay'], 'tokens lleva una sola lectura: la de bash');
   assert.match(sp.sinHeredocs("cat <<$'E\\0F'\nhola\nE\necho fuera"), /^cat +__HEREDOC__\necho fuera$/, 'el delimitador es E');
@@ -197,6 +207,9 @@ test('ExpandWord_AnsiCWithoutNul_NotCut', () => {
   assert.deepEqual(tokens("rm $'a\\x0cb'"), ['rm', 'a\fb'], '\\x0c es el salto de página, no un NUL seguido de c');
   assert.deepEqual(lits("$'a\\\\0b'"), ['a\\0b'], 'una barra escapada no arma un NUL');
   assert.equal(sp.decodeAnsiC('a\\0b'), `a${String.fromCharCode(0)}b`, 'echo -e y printf imprimen el NUL y siguen: el decodificador no corta');
+  // la marca interna escrita en el texto no corta nada: la palabra entera se sigue leyendo
+  const mark = ['<<NUL', 'DE', 'ZSH>>'].join('-');
+  assert.ok(lits(`'/tmp/ok${mark}'/../../etc`).includes(`/tmp/ok${mark}/../../etc`));
 });
 
 // ── T6 · variables, modificadores y arreglos ────────────────────────────────────────────────────

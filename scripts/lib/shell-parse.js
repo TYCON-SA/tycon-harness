@@ -1017,7 +1017,9 @@ const DESCONOCIDO = '\u0001';        // marca interna: «acá hay algo que no s�
 const PARTIR = '\u0000';             // marca interna: bash parte acá (variable sin comillas con blancos)
 const EXTENDIDO = '\u0002';          // marca interna: operador de glob extendido → el componente es `*`
 // marca interna: un NUL de `$'…'` en la lectura zsh, que corta la palabra entera (T-1051). No es un carácter de control
-// porque `$'\x01'`, `$'\x02'` y el NUL mismo los arma cualquiera, y el NUL ya es PARTIR.
+// porque `$'\x01'`, `$'\x02'` y el NUL mismo los arma cualquiera, y el NUL ya es PARTIR. Como texto, también la puede
+// escribir cualquiera: por eso una palabra con la marca se lee cortada Y entera, nunca sólo cortada. La marca viaja en el
+// valor de una variable (`a=$'/\0'; rm ${a}tmp` es `/` en zsh) y corta donde se usa.
 const ZSH_NUL_MARK = '<<NUL-DE-ZSH>>';
 const escLit = (s) => String(s).replace(/[\\*?[\]~]/g, '\\$&');
 
@@ -1466,11 +1468,13 @@ function expandWord(raw, ctx, opts) {
   // bash parte una variable sin comillas en sus blancos; zsh no: las dos lecturas
   const lecturas = [];
   for (const crudo of crudos) {
-    const k = crudo.indexOf(ZSH_NUL_MARK);             // zsh corta la palabra entera en el NUL
-    const c = k < 0 ? crudo : crudo.slice(0, k);
-    if (!c.includes(PARTIR)) { lecturas.push(c); continue; }
-    lecturas.push(c.split(PARTIR).join(''));
-    for (const pedazo of c.split(new RegExp(PARTIR + '\\s+'))) if (pedazo) lecturas.push(pedazo);
+    // zsh corta la palabra entera en el NUL; la palabra entera queda también (la marca puede venir escrita en el texto)
+    const k = crudo.indexOf(ZSH_NUL_MARK);
+    for (const c of k < 0 ? [crudo] : [crudo.slice(0, k), crudo]) {
+      if (!c.includes(PARTIR)) { lecturas.push(c); continue; }
+      lecturas.push(c.split(PARTIR).join(''));
+      for (const pedazo of c.split(new RegExp(PARTIR + '\\s+'))) if (pedazo) lecturas.push(pedazo);
+    }
   }
   const vistos = new Set();
   for (const c of lecturas) {
