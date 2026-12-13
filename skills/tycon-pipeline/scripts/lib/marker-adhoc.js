@@ -234,9 +234,10 @@ function cmdAdhocAllowDataChange(io) {
 
 /**
  * `adhoc allow-foreign-save`: lo que sigue al freno de un guardado ajeno al carril (save-brake.js `guardadoAjeno`, que
- * anotó el pedido). Muestra entero lo que guarda y pide la firma `adhoc-lane:guardado-ajeno`, que aprueba sólo el click
- * de una persona (en esta pestaña o en la de la coordinadora) o su terminal. Con ella deja un permiso de un uso, atado a
- * la huella del pedido, por 30 minutos desde el click. Sin pedido anotado no pide nada.
+ * anotó el pedido). Muestra entero lo que guarda y pide la firma `adhoc-lane:guardado-ajeno`, que aprueba el click de una
+ * persona (en esta pestaña o en la de la coordinadora), su terminal, o la coordinadora por delegación si el perfil se la da;
+ * nunca la firma de trámite (lib/automatic-signing.js). Con ella deja un permiso de un uso, atado a la huella del pedido,
+ * por 30 minutos desde la firma. Sin pedido anotado no pide nada.
  */
 function cmdAdhocAllowForeignSave(io) {
   const args = process.argv.slice(4);
@@ -268,6 +269,13 @@ function cmdAdhocAllowForeignSave(io) {
   }
   if (!['click', 'terminal', 'delegacion'].includes(r.via)) {
     console.error(`🔒 marker.js adhoc allow-foreign-save: esto lo aprueba sólo el click de una persona o su terminal (o la coordinadora, si el perfil se lo delega), y volvió por ${r.via}; no anoté nada.`);
+    process.exit(1);
+  }
+  // la firma de trámite vuelve como la delegación, con `automatica`: no la dio nadie. El freno acepta la delegación, así
+  // que anotarla dejaría pasar el guardado sin persona ni coordinadora (lib/automatic-signing.js ya no la ofrece como
+  // trámite; esto la frena si igual llega)
+  if (r.automatica) {
+    console.error('🔒 marker.js adhoc allow-foreign-save: volvió como firma de trámite (la dio el arnés solo), y esto lo aprueba una persona o la coordinadora por delegación; no anoté nada.');
     process.exit(1);
   }
   // el click vale para el pedido que mostró el cuadro: si cambió mientras tanto, no se anota
