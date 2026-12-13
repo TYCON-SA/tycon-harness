@@ -328,7 +328,7 @@ const defineUnNombre = (texto) => fueraDeComillas(texto, DEFINE_FUNCION, 'corre'
 // ¿Hay, en lo que lee el shell de afuera (sin comillas, sustituciones, comentarios ni cuerpos de heredoc), algo de la
 // forma `re`?
 function fueraDeComillas(texto0, re, nivel = 'arriba') {
-  let texto = texto0;
+  let texto;
   try { texto = SP().sinHeredocs(texto0); } catch (_) { texto = texto0; }
   const arriba = recorrerNiveles(texto)[nivel];
   re.lastIndex = 0;
@@ -647,7 +647,7 @@ function sinCorrerCuerpos(texto) {
  * primera palabra que tiene escrita, después del anterior.
  */
 function ubicarEnSubshells(texto0, comandos) {
-  let texto = texto0;
+  let texto;
   try { texto = SP().sinHeredocs(texto0); } catch (_) { texto = texto0; }
   const fuera = alNivelDeArriba(texto);
   // los paréntesis fuera de comillas: un subshell abre al comienzo de un comando; los demás (`$(`, `<(`, `>(`, `((`, el
