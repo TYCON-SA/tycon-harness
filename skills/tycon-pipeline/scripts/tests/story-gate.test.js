@@ -2782,3 +2782,24 @@ test('CdSinSeguir_SegundoPase @T-1054', () => {
   const { carpetasDelComando } = require('../lib/bash-gate-commands.js');
   assert.deepEqual(carpetasDelComando('(echo case; cd /x) ; echo > a.txt', '/tmp/base'), ['/tmp/base']);
 });
+
+// 🔴 Falla con: frenar lo que main deja pasar (tercer pase de T-1054). Un cd adentro de comillas invertidas alcanzaba el
+//    comando entero, y la redirección de un bloque (`{ cd X; …; } > v.txt`, `done > x`, `fi > x`), que se abre antes de
+//    que el bloque corra y en la carpeta de antes, caía en el alcance del cd de adentro.
+test('CdSinSeguir_NoFrenaLoQueMainDejaPasar @T-1054', () => {
+  const { tree, frena } = arnesCdSinSeguir();
+  for (const cmd of [
+    `v=\`cd ${tree} && git rev-parse HEAD\`; echo $v > ver.txt`,
+    `echo \`cd ${tree}; pwd\` > ver.txt`,
+    `{ cd ${tree}; git log; } > v.txt`,
+    `for d in a b; do cd ${tree}; git log; done > out.txt`,
+    `if true; then cd ${tree}; git log; fi > out.txt`,
+  ]) assert.ok(!frena(cmd), cmd);
+  // y lo que escribe en el arnés sigue frenando
+  for (const cmd of [
+    `{ cd ${tree}; git log; } > v.txt; echo x > a.txt`,
+    `git status; { cd ${tree}; echo x > a.txt; }`,
+    `git status; v=\`cd ${tree} && echo x > a.txt\``,
+    `for d in a; do cd ${tree}; echo x > a.txt; done`,
+  ]) assert.ok(frena(cmd), cmd);
+});

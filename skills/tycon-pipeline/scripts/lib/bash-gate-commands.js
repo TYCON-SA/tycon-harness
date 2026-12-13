@@ -395,9 +395,10 @@ function anidadosHasta(cmd) {
   return { leidos, hondos };
 }
 
-/** Lo que borra cada tramo, también los de adentro de `bash -c '…'`, y lo que recorre un `find` que borra. */
+/** Lo que borra cada tramo, también en `bash -c '…'` (no en un `node -e` sin procesos), y lo que recorre un `find` que borra. */
 function borradosProfundos(cmd) {
   const out = [];
+  const programas = programasSinProcesos(cmd);
   const ver = (texto, nivel) => {
     for (const d of destinosBorrados(texto)) out.push(d);
     for (const raw of origenesMovidos(texto)) out.push({ raw });
@@ -409,7 +410,7 @@ function borradosProfundos(cmd) {
         for (const w of words.slice(1)) { if (w.startsWith('-') || w === '!' || w === '(') break; out.push({ raw: w }); }
       }
       const citados = textosCitados(tramo, cmd);
-      if (nivel < 2) for (const w of palabras(tramo)) if (/\s/.test(w) && !citados.has(w)) ver(w, nivel + 1);
+      if (nivel < 2) for (const w of palabras(tramo)) if (/\s/.test(w) && !citados.has(w) && !(programas.has(w) && /^\s*node(js)?\s/.test(tramo))) ver(w, nivel + 1);
     }
   };
   ver(cmd, 0);
@@ -1040,7 +1041,7 @@ function guionesDeShellEscritos(cmd, bases) {
 }
 
 // lo que puede ir delante del shell sin cambiar el guion que corre, con las opciones que llevan valor
-const ENVOLTORIOS_DEL_GUION = { env: /^-(?:u|C|S)$|^--(?:unset|chdir|split-string)$/, time: /^-[fo]$/, nice: /^-n$|^--adjustment$/,
+const ENVOLTORIOS_DEL_GUION = { env: /^-[iv0]*[uCSPa]$|^--(?:unset|chdir|split-string|argv0)$/, time: /^-[fo]$/, nice: /^-n$|^--adjustment$/,
   nohup: null, command: null, exec: /^-a$/, xargs: /^-[IinLPdEsaJRS]$|^--(?:replace|max-args|max-lines|max-procs|delimiter|eof|max-chars|arg-file)$/ };
 const SHEBANG_DE_SHELL = /^#!\s*\S*?(?:\/|\benv\s+(?:-\S+\s+)*)(?:sh|bash|zsh|dash|ksh)\b/;
 
@@ -1101,7 +1102,7 @@ function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, t
       if (!Object.prototype.hasOwnProperty.call(ENVOLTORIOS_DEL_GUION, w)) break;
       const valor = ENVOLTORIOS_DEL_GUION[w];
       let i = 1;
-      while (i < words.length && (words[i].startsWith('-') || (w === 'env' && /^[A-Za-z_]\w*=/.test(words[i])))) i += valor && valor.test(words[i]) ? 2 : 1;
+      while (i < words.length && (words[i].startsWith('-') || (w === 'env' && words[i].includes('=')))) i += valor && valor.test(words[i]) ? 2 : 1;
       words = words.slice(i);
     }
     if (!words.length) continue;

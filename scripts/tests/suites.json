@@ -1567,6 +1567,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1098: un `node -e` sin procesos cuyo texto dice «rm -rf /» no es un borrado del estado del pipeline; un rm del estado o de la raíz, un programa con child_process, un rmSync que nombra el estado, un require escrito con un escape \\u, el mismo programa evaluado por un [ y una salida a un shell siguen frenando.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-node-e-delete.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-412, T-416, T-417: un texto que sólo nombra `sed -i` o `perl -pi` (un mensaje, un patrón de grep con `\\|`), la plantilla y los ejemplos de prueba, un `tar` a una carpeta de `mktemp -d` y un guion grande que nombra una historia sólo en un comentario no frenan; lo que escribe una historia o una constancia sigue frenando.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-misread-text.test.js",

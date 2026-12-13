@@ -290,7 +290,9 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
           if (pruebaRevisada(g.archivo)) { if (!g.grande) siguientes.push(g.texto); continue; }
           if (AR.grandeQueNombraConstancia(g)) out.push(`${g.archivo} (un guion que no se lee entero y nombra una constancia)`);
           if (g.grande) continue;
-          todos.push(...[...comandosAnidados(g.texto), ...comandosPorOtroPrograma(g.texto, cwd)].flatMap((sub) => tramos(sub)).flatMap((t) => t.split(/(?<![&>|])&(?![&>])/)));
+          // sin los merges que una prueba hace en su laboratorio de mktemp
+          const texto = SH_TEST.sinIntegracionesDelLaboratorio(g.archivo, g.texto, cmd);
+          todos.push(...[...comandosAnidados(texto), ...comandosPorOtroPrograma(texto, cwd)].flatMap((sub) => tramos(sub)).flatMap((t) => t.split(/(?<![&>|])&(?![&>])/)));
           siguientes.push(g.texto);
         }
       }

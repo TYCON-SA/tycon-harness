@@ -108,7 +108,8 @@ function enAlcance(d, c) {
   let lo = 0;
   let hi = d.en.length;
   while (lo < hi) { const m = (lo + hi) >> 1; if (d.en[m] < c.desde) lo = m + 1; else hi = m; }
-  return lo < d.en.length && d.en[lo] < c.hasta;
+  for (let k = lo; k < d.en.length && d.en[k] < c.hasta; k++) if (!(c.salvo || []).some(([a, b]) => d.en[k] >= a && d.en[k] < b)) return true;
+  return false;
 }
 
 /**
@@ -134,10 +135,54 @@ function grupos(s) {
       i += 3;
       continue;
     }
+    if (c === '`') {
+      // (las comillas invertidas son un grupo, como `$(…)`: un `cd` de adentro no sale)
+      const k = pila.findIndex((x) => x && typeof x === 'object');
+      if (k >= 0) { out.push([pila[k].abre, i]); pila.length = k; } else pila.push({ abre: i });
+      continue;
+    }
     if (c === '(') pila.push(i);
     else if (c === ')' && typeof pila[pila.length - 1] === 'number') out.push([pila.pop(), i]);
   }
-  for (const a of pila) if (typeof a === 'number') out.push([a, s.length]);
+  for (const a of pila) if (typeof a === 'number') out.push([a, s.length]); else if (a && typeof a === 'object') out.push([a.abre, s.length]);
+  return out;
+}
+
+const ABRE_BLOQUE = { '{': '}', do: 'done', if: 'fi' };
+
+/**
+ * La redirección que sigue al cierre de cada bloque de `s` (`{ … } > v.txt`, `done > x`, `fi 2>&1`), como
+ * `[abre, cierra, [desde, hasta]]`: se abre antes de que el bloque corra, en la carpeta de antes. Fuera de comillas y de
+ * comentarios, con las palabras donde empieza un comando.
+ */
+function redireccionesDeBloques(s) {
+  const out = [];
+  const pila = [];
+  // (el freno pasa el comando con un `;` después del cierre del bloque: `{ …; };> v.txt`)
+  const redir = new RegExp(String.raw`^;?(?:[ \t]*(?:\d*|&)[<>]+&?[ \t]*(?:` + PALABRA + '))+');
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\') { i++; continue; }
+    if (c === "'") { const j = s.indexOf("'", i + 1); if (j < 0) break; i = j; continue; }
+    if (c === '"') { let j = i + 1; while (j < s.length && s[j] !== '"') j += s[j] === '\\' ? 2 : 1; i = j; continue; }
+    const antes = s.slice(0, i).replace(/[ \t]+$/, '');
+    const enComando = !antes || /[;&|({\n]$/.test(antes) || /(?:^|[^\w-])(?:then|do|else|in)$/.test(antes);
+    if (c === '#' && (i === 0 || /\s/.test(s[i - 1]))) { const j = s.indexOf('\n', i); if (j < 0) break; i = j; continue; }
+    if (!enComando) continue;
+    const w = /^(\{|do|if|\}|done|fi)(?=[\s;&|)<>]|$)/.exec(s.slice(i, i + 5));
+    if (!w) continue;
+    if (ABRE_BLOQUE[w[1]]) pila.push({ abre: i, cierre: ABRE_BLOQUE[w[1]] });
+    else {
+      const k = pila.map((x) => x.cierre).lastIndexOf(w[1]);
+      if (k >= 0) {
+        const fin = i + w[1].length;
+        const r = redir.exec(s.slice(fin));
+        if (r) out.push([pila[k].abre, i, [fin, fin + r[0].length]]);
+        pila.length = k;
+      }
+    }
+    i += w[1].length - 1;
+  }
   return out;
 }
 
@@ -158,6 +203,7 @@ function cdsDe(raw, s, baseCwd) {
   const p = partidorComun();
   const fuera = p && p.posicionesFueraDeComillas(s);
   const gs = grupos(s);
+  const bloques = /[{}]|\b(?:done|fi)\b/.test(s) ? redireccionesDeBloques(s) : [];
   const repite = REPITE.test(s);
   const funcion = FUNCION.test(s);
   const out = [];
@@ -197,7 +243,8 @@ function cdsDe(raw, s, baseCwd) {
     // desde adentro de cualquier paréntesis)
     const g = funcion ? null : gs.filter(([a, b]) => a < m.index && m.index < b).sort((x, y) => y[0] - x[0])[0];
     const inicioDelNivel = g ? g[0] + 1 : 0;
-    out.push({ tok, literal, dirs, desde: repite || funcion ? inicioDelNivel : fin, hasta: g ? g[1] : raw.length });
+    const salvo = bloques.filter(([a, b]) => a < m.index && m.index < b).map((x) => x[2]);
+    out.push({ tok, literal, dirs, desde: repite || funcion ? inicioDelNivel : fin, hasta: g ? g[1] : raw.length, salvo });
   }
   return out;
 }
