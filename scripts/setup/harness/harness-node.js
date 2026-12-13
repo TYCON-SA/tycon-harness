@@ -683,7 +683,7 @@ function hookSpeedFacts({ tree = DEFAULT_TREE, env = process.env, platform = pro
   } catch (_) { bin = null; }
   if (!bin) bin = pathNode(env, platform) || execPath;
   // la ruta real del binario (en Windows `current` es una unión) y, con el del arnés, la carpeta que trae todas sus versiones
-  let realBin = bin;
+  let realBin;
   try { realBin = fs.realpathSync(bin); } catch (_) { realBin = bin; }
   const shown = native(realBin);
   const target = own ? `el Node del arnés (${shown}; para que valga también con las versiones que vengan, la carpeta ${native(nodeDir)})` : `el Node que usan los frenos (${shown})`;
