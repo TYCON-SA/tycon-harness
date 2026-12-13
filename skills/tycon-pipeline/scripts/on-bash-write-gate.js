@@ -126,8 +126,9 @@ const carpetaDelEstado = () => {
   try { return stateDirOf(os.homedir()); } catch { return os.tmpdir(); }
 };
 function salirPorLaRed(e, texto) {
-  // la falla que vino de una pieza rota no es una falla sin prever: frena todo
-  const rota = piezaRota || require('./lib/bash-gate-words.js').archivoQueNoEsElInstalado();
+  // una pieza rota frena todo
+  let rota = piezaRota;
+  try { rota = rota || require('./lib/bash-gate-words.js').archivoQueNoEsElInstalado(); } catch (e2) { rota = e2; }
   if (rota) salirSinCargar(rota);
   if (frenaLaRed(String(texto || ''))) {
     logHookError(e, 'FRENÓ POR FALLA');

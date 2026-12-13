@@ -93,5 +93,38 @@ test('T3 AnsiC_NulEnVariableCuerpoYEntrada_Frena', () => {
 test('T4 AnsiC_NulSinHistoria_Pasa', () => {
   const c = corral();
   for (const cmd of [`echo x > $'README.md\\0zz'`, `rm $'README.md\\0'`, `cat $'${H}\\0zz'`, `printf 'a\\0b' > README.md`,
-    `xargs -0 cat <<< $'README.md\\0${H}'`, `bash -c $'cat ${H}\\u0000'`, `A=$'README.md\\C-@zz'; export F=$A; sh -c 'rm "$F"'`]) pasa(c, cmd);
+    `xargs -0 cat <<< $'README.md\\0${H}'`, `bash -c $'cat ${H}\\u0000'`, `A=$'README.md\\C-@zz'; export F=$A; sh -c 'rm "$F"'`,
+    `A=${H}; A=README.md; export F=$A; sh -c 'rm "$F"'`]) pasa(c, cmd);
+});
+
+// T5 · cada shell con su lectura en todo el comando: la ruta de bash 3.2 (que deja `\u0000` tal cual y la lleva por
+//      `/../` a la historia), las dos variables de un cuerpo armadas con la misma lectura, el argumento de un `sh -c` que
+//      zsh corta en el NUL, los escapes de zsh que dan un NUL, y las ocho asignaciones que rigen
+// 🔴 Falla con: las palabras y los destinos sin la lectura de bash 3.2, las lecturas de cada variable mezcladas en una
+//    sola lista (la de bash de una con la de zsh de otra), el cuerpo armado con el valor entero de zsh sin cortarlo, o
+//    `\x`, `\u` y `\C-\0` de zsh leídos como letras.
+test('T5 AnsiC_CadaShellConSuLectura_Frena', () => {
+  const c = corral();
+  for (const cmd of [`echo x > $'specs/\\u0000/../story-1.1.md'`, `cp README.md $'specs/\\U00000000/../story-1.1.md'`,
+    `bash -c "echo x > \\$'specs/\\\\u0000/../story-1.1.md'"`,
+    `A=$'specs/story-1.\\0x'; B=$'1.md'; export A B; sh -c 'rm "$A$B"'`,
+    `A=$'specs/st\\u006fry-1.'; B=$'1.md\\0x'; export A B; sh -c 'rm "$A$B"'`,
+    `A=$'specs/story-1.1\\0zz'; B=$'.md'; export F=$A$B; sh -c 'rm "$F"'`,
+    `F=$'${H}\\C-@'; sh -c "rm \${F}.bak"`, `F=$'${H}\\0x'; sh -c "echo x > \${F}A"`,
+    `echo x > $'${H}\\xg'`, `cp README.md $'${H}\\ug'`, `echo x > $'${H}\\C-\\0zz'`, `tee $'${H}\\Ug' < README.md`,
+    `export F=${H}; sh -c 'rm "$F"'; F=$'a\\0b'; F=$'c\\0d'; F=$'e\\0f'`]) frena(c, cmd);
+});
+
+// T6 · los escapes como los dejan zsh y bash 3.2, medidos: en zsh `\C` y `\M` sin guion, al final del texto y con un
+//      `\u` en el medio, y el control que conserva el bit alto; en bash `\x{HH}` con su último byte y `\c` ante un carácter
+//      de varios bytes
+// 🔴 Falla con: `\C`/`\M` de zsh sólo con guion, el control aplicado a lo que sale de un `\u` o sin el bit alto, `\x{HH}`
+//    sin leer o entero, o `\c` con el carácter entero y no con su primer byte.
+test('T6 AnsiC_EscapesComoElShell_Frena', () => {
+  const c = corral();
+  for (const cmd of [`echo x > $'${H}\\C@zz'`, `echo x > $'${H}\\C-'`, `echo x > $'specs/story-1.1.m\\C-\\u0064'`,
+    `bash -c "echo x > \\$'specs/story-1.1.m\\\\x{64}'"`, `echo x > $'specs/story-1.1.m\\x{64}'`,
+    `echo x > $'${H}\\c\u0915zz'`, `zsh -c $'true \\c@\\C-\\x80; rm ${H}'`,
+    `bash -c "echo x > \\$'specs/story-1.1.m\\\\x{164}'"`, `zsh -c $'true \\c@\\C-\u0100; rm ${H}'`,
+    `bash -c "echo x > \\$'specs/story-1.1.m\\\\x{10000000000000064}'"`, `bash -c $'true \\C@\\c\\\\0; rm ${H}'`]) frena(c, cmd);
 });
