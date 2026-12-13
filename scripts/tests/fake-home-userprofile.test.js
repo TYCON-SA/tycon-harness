@@ -38,6 +38,17 @@ const SUITES = [
   'scripts/tests/apply-hooks.test.js',
   'scripts/tests/safety-escape.test.js',
   'scripts/tests/harness-node.test.sh',
+  // las que salían rojas en Windows porque cambiaban sólo HOME (T-1075)
+  'scripts/tests/harness-state.test.js',
+  'scripts/tests/tycon-config.test.js',
+  'scripts/tests/first-story.test.js',
+  'scripts/tests/githook-livefire.test.sh',
+  'scripts/tests/hooks-messages-dont-run.test.sh',
+  'skills/tycon-pipeline/scripts/tests/smart-reloop-blindness.test.js',
+  'skills/tycon-pipeline/scripts/tests/visual-evidence.test.js',
+  'skills/tycon-pipeline/scripts/tests/advisor-ledger-cli.test.js',
+  'skills/tycon-pipeline/scripts/tests/marker-archive-rescue.test.js',
+  'skills/tycon-pipeline/scripts/tests/undeclared-changes.test.js',
 ];
 
 const AYUDANTE = /fakeHomeEnv\(|ponerCarpetaPersonal\(|conCarpetaPersonal\(|fake_home_create/;

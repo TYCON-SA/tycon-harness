@@ -125,6 +125,30 @@ test('T12 LectoresDeLosFrenos_SinRetornoDeCarro @story-8.115 @ac-11 — CMD-C1: 
   }
 });
 
+// El bash de Git para Windows borra todo `\r` del código que interpreta (el script, `bash -c` y lo que pasa por `eval`),
+// sin opción para apagarlo. Acá se imita con un `eval` que lo borra antes de interpretar: lo que el freno lee tiene que
+// llegar al comando sin pasar un `\r` por el intérprete.
+test('T12 LectoresDeLosFrenos_SinRetornoDeCarro @story-8.115 @ac-11 — CMD-C1: con el bash de Windows, que borra el \\r del código', (t) => {
+  avisarSinJq(t);
+  const bashDeWindows = { 'BASH_FUNC_eval%%': `() { builtin eval "\${*//$'\\r'/}"; }` };
+  const casos = [['Bash', 'r\rm -rf ~'], ['Bash', 'ls\r'], ['Bash', "cat <<EOF\r\nhola\nEOF\ncd /tmp"], ['Bash', 'echo listo\r\nls'],
+    ['PowerShell', 'Get-ChildItem\rRemove-Item -Recurse -Force ~'], ['PowerShell', 'Write-Output a\r\nGet-Date'],
+    // muchos: el reemplazo de cada \r no puede crecer más rápido que el comando (con un gsub de jq, 20.000 tardaban 6 s)
+    ['Bash', 'x\r\n'.repeat(5000)]];
+  for (const [camino, bin] of CAMINOS) for (const [tool, command] of casos) {
+    const nombre = command.length > 80 ? `${JSON.stringify(command.slice(0, 12))}… (${command.length} letras)` : JSON.stringify(command);
+    const r = correr('safety-guard-pre.sh', { tool, command, bin, env: bashDeWindows });
+    assert.strictEqual(r.status, 2, `${camino} · ${tool}: ${nombre} tenía que frenar · ${r.stderr.slice(0, 200)}`);
+    assert.match(r.stderr, /CMD-C1/, `${camino} · ${tool}: ${nombre} frenó por otra regla · ${r.stderr.slice(0, 200)}`);
+    if (bin === BIN_WIN) assert.ok(r.jqArgs, `${camino}: el jq de la prueba no corrió (el camino de jq no se estaría midiendo)`);
+  }
+  // y un comando común sigue pasando, con sus comillas y sus saltos de línea
+  for (const [camino, bin] of CAMINOS) {
+    const r = correr('safety-guard-pre.sh', { command: "echo 'a b' \"c'd\"\nls -la", bin, env: bashDeWindows });
+    assert.strictEqual(r.status, 0, `${camino}: un comando común no tenía que frenar · ${r.stderr.slice(0, 200)}`);
+  }
+});
+
 test('T12 LectoresDeLosFrenos_SinRetornoDeCarro @story-8.115 @ac-11 — CMD-C1: en PowerShell, los separadores que no son un espacio', (t) => {
   avisarSinJq(t);
   // los que PowerShell toma como espacio y las reglas no: \f, \v, NEL, los de línea y párrafo, y la categoría de
@@ -200,12 +224,17 @@ test('T12 LectoresDeLosFrenos_SinRetornoDeCarro @story-8.115 @ac-11 — el freno
 });
 
 test('T12 LectoresDeLosFrenos_SinRetornoDeCarro @story-8.115 @ac-11 — en bash un \\r no separa comandos ni abre un comentario', () => {
-  // por eso un \r no se puede «normalizar»: bash lo lee como una letra más
+  // por eso un \r no se puede «normalizar»: el bash de la Mac y de Linux lo lee como una letra más, y el de Git para
+  // Windows lo borra antes de interpretar. Con el mismo comando, uno toma «\r#» como texto y el otro como un comentario
   const d = fs.mkdtempSync(path.join(LAB, 'bash-'));
   spawnSync('bash', ['-c', 'echo listo\rtouch MARCA-SEGUNDO'], { cwd: d, encoding: 'utf8' });
   assert.ok(!fs.existsSync(path.join(d, 'MARCA-SEGUNDO')), 'bash corrió lo que venía después del \\r como un comando aparte');
   spawnSync('bash', ['-c', 'echo a \r# ; touch MARCA-COMENTARIO'], { cwd: d, encoding: 'utf8' });
-  assert.ok(fs.existsSync(path.join(d, 'MARCA-COMENTARIO')), 'bash tomó «\\r#» como comentario');
+  if (process.platform === 'win32') {
+    assert.ok(!fs.existsSync(path.join(d, 'MARCA-COMENTARIO')), 'el bash de Git para Windows no borró el \\r: «\\r#» no fue un comentario');
+  } else {
+    assert.ok(fs.existsSync(path.join(d, 'MARCA-COMENTARIO')), 'bash tomó «\\r#» como comentario');
+  }
 });
 
 test('T12 LectoresDeLosFrenos_SinRetornoDeCarro @story-8.115 @ac-11 — freno de alcance de pruebas', (t) => {

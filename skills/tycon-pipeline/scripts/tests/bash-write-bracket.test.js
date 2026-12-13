@@ -66,6 +66,15 @@ function topeMedido(c, largo) {
 }
 
 const HISTORIA = /HISTORIA ESCRITA POR CONSOLA/;
+
+/**
+ * Los renglones del registro que dicen que el freno se cayó. Uno que se cae mientras decide también deja pasar lo que no
+ * toca una historia y frena lo que sí, leído como texto: sin mirar el registro, esa caída da las mismas salidas que un
+ * freno sano. Queda afuera sólo «LENTO», que anota el reloj cuando un freno sano tarda la mitad de su tope o más.
+ */
+function fallas(registro) {
+  return registro.split(/\n\n(?=\[)/).filter((r) => r.trim() && !/^\[[^\]]*\] \S+ LENTO: /.test(r)).join('\n\n');
+}
 const CONSTANCIA = /una constancia de cambio de control no se escribe a mano/;
 
 // T1 Bracket_InlineScriptThatWritesStory_Blocks
@@ -196,7 +205,7 @@ test('T10 UnexpectedError_IsTheOnlyOneLabeledOpen', () => {
 
 // T11 Glob_StarsBetweenLetters_DoesNotHang
 // 🔴 Falla con: comparar con una expresión: unas estrellas separadas por letras, contra un nombre largo de esa letra, no
-//    terminan nunca aunque las seguidas valgan por una.
+//    terminan nunca aunque las seguidas valgan por una. También con un freno que se cae con ese texto en lugar de colgarse.
 test('T11 Glob_StarsBetweenLetters_DoesNotHang', () => {
   const c = corral();
   fs.writeFileSync(path.join(c.dir, 'a'.repeat(200)), 'x');
@@ -204,8 +213,11 @@ test('T11 Glob_StarsBetweenLetters_DoesNotHang', () => {
   const tope = topeMedido(c, texto.length);
   const sinHistoria = correr(c, `python3 -c "open('salida.txt','w').write('x'); print('${texto}')"`, tope);
   assert.strictEqual(sinHistoria.salida, 0, `terminó y dejó pasar lo que no toca una historia (${sinHistoria.ms} ms, tope ${tope} ms)`);
+  assert.strictEqual(fallas(sinHistoria.log), '', 'dejó pasar porque miró, no porque se cayó');
   const conHistoria = correr(c, `python3 -c "open('specs/story-1.1.md','w').write('x'); print('${texto}')"`, tope);
   assert.strictEqual(conHistoria.salida, 2, `terminó y frenó la escritura de la historia (${conHistoria.ms} ms, tope ${tope} ms)`);
+  assert.strictEqual(fallas(conHistoria.log), '', 'frenó porque miró, no porque se cayó');
+  assert.match(conHistoria.stderr, HISTORIA);
 });
 
 // T12 Glob_InsideClass_IsLiteral
@@ -226,7 +238,8 @@ test('T12 Glob_InsideClass_IsLiteral', () => {
 // T13 Glob_LongRunOfOpenBrackets_DoesNotHang
 // 🔴 Falla con: buscar el cierre hasta el final en cada corchete, también cuando al final hay un cierre con un rango al revés,
 //    o armar el comodín de nuevo por cada carpeta: el tiempo crece con el cuadrado del largo del texto, y el freno que no
-//    termina deja pasar el comando. El tope de cada llamada se mide antes de cada texto (`topeMedido`).
+//    termina deja pasar el comando. También con un freno que se cae con ese texto en lugar de colgarse. El tope de cada
+//    llamada se mide antes de cada texto (`topeMedido`).
 test('T13 Glob_LongRunOfOpenBrackets_DoesNotHang', () => {
   const c = corral();
   const largo = 300 * 1024;
@@ -235,8 +248,11 @@ test('T13 Glob_LongRunOfOpenBrackets_DoesNotHang', () => {
     const tope = topeMedido(c, texto.length);
     const sinHistoria = correr(c, `python3 -c "open('salida.txt','w').write('x'); print('${texto}')"`, tope);
     assert.strictEqual(sinHistoria.salida, 0, `${nombre}: terminó y dejó pasar lo que no toca una historia (${sinHistoria.ms} ms, tope ${tope} ms)`);
+    assert.strictEqual(fallas(sinHistoria.log), '', `${nombre}: dejó pasar porque miró, no porque se cayó`);
     const conHistoria = correr(c, `python3 -c "open('specs/story-1.1.md','w').write('x'); print('${texto}')"`, tope);
     assert.strictEqual(conHistoria.salida, 2, `${nombre}: terminó y frenó la escritura de la historia (${conHistoria.ms} ms, tope ${tope} ms)`);
+    assert.strictEqual(fallas(conHistoria.log), '', `${nombre}: frenó porque miró, no porque se cayó`);
+    assert.match(conHistoria.stderr, HISTORIA, nombre);
   }
 });
 

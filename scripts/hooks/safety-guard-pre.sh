@@ -351,7 +351,7 @@ sg_leer_campos() {
     # el programa en un solo renglón: así lo anota entero quien mira los argumentos de jq (jq-carriage-return.test.js).
     # Con `$(…)` y no con `read` desde un proceso: si el reloj del freno vence mientras jq está trabado, el freno espera a
     # que el reloj corte a jq (y a lo que jq lanzó) antes de salir, y no queda nada colgado con la salida abierta
-    local prog='if length == 1 then .[0] else error("la entrada no es UN documento JSON") end | [getpath(["tool_input","command"]), getpath(["cwd"]), getpath(["tool_name"])] | map(if . == null or . == false then "" elif type == "string" then (split("\u0000") | join("")) else error("no es texto") end) | (map(@sh) | join(" ")) + " ok"'
+    local prog='if length == 1 then .[0] else error("la entrada no es UN documento JSON") end | [getpath(["tool_input","command"]), getpath(["cwd"]), getpath(["tool_name"])] | map(if . == null or . == false then "" elif type == "string" then (split("\u0000") | join("")) else error("no es texto") end) | (map(@sh | split("\r") | join("\u0027$\u0027\\r\u0027\u0027")) | join(" ")) + " ok"'
     # la entrada, por un proceso y no por un here-string: el here-string escribe un archivo temporal, que dentro del
     # encierro del sistema puede no estar permitido (test-run-isolation F214)
     out="$(exec jq -b -r -s "$prog" 2>/dev/null < <(printf '%s' "$INPUT"))" || out=""
@@ -371,11 +371,14 @@ sg_leer_campos() {
         if (typeof v !== "string") process.exit(1);
         return v.split("\u0000").join("");
       };
-      const sh = (s) => "'"'"'" + s.split("'"'"'").join("'"'"'\\'"'"''"'"'") + "'"'"'";
+      const q = String.fromCharCode(39);
+      const sh = (s) => q + s.split(q).join(q + "\\" + q + q).split("\r").join(q + "$" + q + "\\r" + q + q) + q;
       process.stdout.write([campo(["tool_input", "command"]), campo(["cwd"]), campo(["tool_name"])].map(sh).join(" ") + " ok\n");
     ' 2>/dev/null < <(printf '%s' "$INPUT"))" || out=""
   fi
-  # lo que viene son textos entre comillas simples (`@sh`), con «ok» al final: sin eso, se lee como siempre
+  # lo que viene son textos entre comillas simples (`@sh`), con «ok» al final: sin eso, se lee como siempre. Cada `\r` va
+  # escrito como `'$'\r''`: el bash de Git para Windows borra todo `\r` del código que interpreta, y el `eval` de abajo
+  # lo es. Sin esto, el `\r` del comando no llegaba a CMD-C1 (jq-carriage-return.test.js lo mide con ese bash imitado)
   [[ "$out" == *" ok" ]] || return 1
   eval "v=($out)" 2>/dev/null || return 1
   [[ "${#v[@]}" == "4" && "${v[3]}" == "ok" ]] || return 1

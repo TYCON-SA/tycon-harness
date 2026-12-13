@@ -34,6 +34,52 @@ function dejaConstancia({ lista, destinos, esRuta, registros, dentroDeUnRepo, de
   return constancias.length > 0 && despues.some((t) => COPIA_DESPUES.test(String(t)));
 }
 
+// las únicas opciones con las que `-O` se cree: con cualquier otra (una que lleva un valor, que puede ser «-O»; una que
+// corre un programa; una abreviada) la extracción se mira como siempre, listando lo que trae
+const LETRAS_SIN_VALOR = new Set(['x', 'O', 'v', 'z', 'j', 'J', 'p']);
+const LARGAS_SIN_VALOR = new Set(['--to-stdout', '--extract', '--get', '--verbose']);
+// lo que el shell cambia antes de que tar lo vea (una variable, `$(…)`, un comodín, comillas) puede ser cualquier opción
+const ILEGIBLE = /[$`*?[\]{}~\\'"]/;
+
+/**
+ * ¿`tar -xO` (`--to-stdout`)? Manda lo que extrae a la salida estándar y no escribe ningún archivo: lo que escribe es la
+ * redirección, que el freno mira aparte. Sin esto, `tar -xOf copia.tar scripts/hooks/x.js > /tmp/lab/x.js` desde un repo
+ * frenaba «trae una constancia» (T-1087): se leía que el archivo entero caía en el repo, y traía pruebas con
+ * «control-changes» en el nombre. Se lee palabra por palabra: la `f` se lleva lo que sigue pegado o la palabra siguiente,
+ * después de `--` todo es un nombre (aunque sea «-O»), y sin guion sólo el primer argumento es un grupo de letras (`xOf`).
+ */
+function aLaSalida(c, args) {
+  if (c !== 'tar' && c !== 'bsdtar') return false;
+  // el valor de la `f` se lee igual: si el shell lo borra (una variable vacía), la palabra que sigue pasa a ser el archivo
+  const valorLegible = (v) => !!v && !ILEGIBLE.test(v) && (v === '-' || !v.startsWith('-'));
+  let salida = false;
+  let hayNombre = false;
+  for (let k = 0; k < args.length; k++) {
+    const w = args[k];
+    if (!w || ILEGIBLE.test(w)) return false;
+    if (w === '--') break;
+    // para bsdtar, una palabra con guion después del primer nombre es otro nombre: con un `-O` ahí, tar escribe a disco
+    if (hayNombre && w.startsWith('-')) return false;
+    if (w.startsWith('--')) {
+      if (w === '--file') { if (!valorLegible(args[k + 1])) return false; k++; continue; }
+      if (/^--file=./.test(w)) continue;
+      if (!LARGAS_SIN_VALOR.has(w)) return false;
+      if (w === '--to-stdout') salida = true;
+      continue;
+    }
+    const conGuion = w.startsWith('-') && w.length > 1;
+    if (!conGuion && !(k === 0 && /^[A-Za-z]+$/.test(w))) { hayNombre = true; continue; }
+    const grupo = conGuion ? w.slice(1) : w;
+    const iF = grupo.indexOf('f');
+    if (iF >= 0 && grupo.indexOf('f', iF + 1) >= 0) return false;
+    const letras = iF < 0 ? grupo : conGuion ? grupo.slice(0, iF) : grupo.replace('f', '');
+    if (![...letras].every((l) => LETRAS_SIN_VALOR.has(l))) return false;
+    if (letras.includes('O')) salida = true;
+    if (iF >= 0 && (!conGuion || iF === grupo.length - 1)) { if (!valorLegible(args[k + 1])) return false; k++; }
+  }
+  return salida;
+}
+
 /**
  * El tramo se mira en cada carpeta donde puede correr (la de partida y la de un `cd` antes). Un archivo nombrado que no
  * está en ésta pero sí en otra de ellas: acá tar no abre nada, y allá se lista (`cd /tmp/lab && tar -xf src.tar -C src2`
@@ -131,4 +177,4 @@ function grandeQueNombraConstancia(g) {
   return g.grande && (!g.texto || /control-changes|exemptions|runtime-waivers|approvals\.jsonl|adversarial-skips/i.test(g.texto));
 }
 
-module.exports = { firmaConGuionDeCopia, entradasDeNodeDeCopia, grandeQueNombraConstancia, dejaConstancia, estaEnOtraCarpeta, carpetaDeMktemp };
+module.exports = { firmaConGuionDeCopia, entradasDeNodeDeCopia, grandeQueNombraConstancia, dejaConstancia, estaEnOtraCarpeta, carpetaDeMktemp, aLaSalida };

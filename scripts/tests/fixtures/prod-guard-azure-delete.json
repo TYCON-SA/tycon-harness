@@ -1381,5 +1381,9 @@
    "Microsoft.Resources",
    "Microsoft.Authorization"
   ]
+ },
+ "stale_content": {
+  "__doc": "prod-guard-stale-content.test.js (T8): un programa de una línea, sin comillas simples ni salto final, que lleva family.block[0] como dato. Va escrito acá para que la prueba no arme código con un valor.",
+  "same_text_program": "const clase = (c) => c; clase(\"az group delete -n g --yes\");"
  }
 }
