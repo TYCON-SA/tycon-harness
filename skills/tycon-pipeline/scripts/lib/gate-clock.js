@@ -3,7 +3,8 @@
 // auto-completar (pr-auto-complete-guard), el de publicación (public-push-guard), el de antes de editar (hook-pre-edit),
 // los de revisores y pases (on-advisor-cap, agile-pass-turn) y los demás que llaman a `vigilar`. El análisis corre en un hilo, y este hilo sólo mira el tiempo: si el
 // análisis se traba, acá nada se traba con él y el comando no corre. No lee el comando con ninguna expresión: una
-// que no termine dejaría al reloj sin quien lo atienda. No lanza procesos (el freno corre en cada comando), salvo al vencer.
+// que no termine dejaría al reloj sin quien lo atienda. No lanza procesos (el freno corre en cada comando), salvo al vencer
+// o al anotar que tardó: en la Mac, para medir la memoria disponible.
 const { Worker } = require('worker_threads');
 const fs = require('fs');
 const os = require('os');
@@ -38,14 +39,32 @@ function carpetaDelEstado() {
 }
 
 /**
- * Cómo está la máquina: la memoria libre y la carga de un minuto con los núcleos. Distingue una máquina saturada de un
- * freno lento. En Windows la carga no se mide (da ceros) y no se dice.
+ * En la Mac, el porcentaje de memoria disponible que da el sistema (`kern.memorystatus_level`, el mismo número que
+ * `memory_pressure`), o null si no contesta. Ahí `os.freemem()` es sólo la memoria sin usar: no cuenta la inactiva, que
+ * el sistema libera al pedirla, y una máquina con 66 % disponible se anotaba con 1-3 % libre (T-1016).
  */
-function cargaDeLaMaquina(medir = os) {
+function porcentajeLibreDeLaMac(spawnSync = require('child_process').spawnSync) {
+  try {
+    const r = spawnSync('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_level'], { encoding: 'utf8', timeout: 1000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    const t = r && !r.error && r.status === 0 ? String(r.stdout || '').trim() : '';
+    if (t.length < 1 || t.length > 3) return null;
+    for (const c of t) if (c < '0' || c > '9') return null;
+    const n = Number(t);
+    return n <= 100 ? n : null;
+  } catch { return null; }
+}
+
+/**
+ * Cómo está la máquina: la memoria libre y la carga de un minuto con los núcleos. Distingue una máquina saturada de un
+ * freno lento. En la Mac la memoria libre es la disponible (`porcentajeLibreDeLaMac`); si no contesta, o en Linux y
+ * Windows, la de `freemem`. En Windows la carga no se mide (da ceros) y no se dice.
+ */
+function cargaDeLaMaquina(medir = os, libreDeLaMac = porcentajeLibreDeLaMac) {
   try {
     const gb = (b) => (b / 2 ** 30).toFixed(b < 10 * 2 ** 30 ? 1 : 0).replace(/\.0$/, '').replace('.', ',');
-    const libre = medir.freemem();
     const total = medir.totalmem();
+    const enLaMac = typeof medir.platform === 'function' && medir.platform() === 'darwin' ? libreDeLaMac() : null;
+    const libre = enLaMac === null ? medir.freemem() : (total * enLaMac) / 100;
     let texto = `la máquina: memoria libre ${Math.round((libre / total) * 100)} % (${gb(libre)} de ${gb(total)} GB)`;
     const [uno] = medir.loadavg();
     if (uno > 0) texto += `, carga de 1 min ${uno.toFixed(2).replace(/\.?0+$/, '').replace('.', ',')} con ${medir.cpus().length} núcleos`;
@@ -282,4 +301,4 @@ function vigilar({
   });
 }
 
-module.exports = { vigilar, segundosDelReloj, segundosDelFrenoDeEscrituras, entregarEntrada, anotarPaso, dejarNota, cargaDeLaMaquina };
+module.exports = { vigilar, segundosDelReloj, segundosDelFrenoDeEscrituras, entregarEntrada, anotarPaso, dejarNota, cargaDeLaMaquina, porcentajeLibreDeLaMac };

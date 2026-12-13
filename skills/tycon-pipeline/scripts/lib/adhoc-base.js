@@ -1068,7 +1068,12 @@ function loQueVenceDesdeElSello(sello, adhoc, medida) {
   if (!medidos.length) return { error: 'no hay ningún repo del carril medido' };
   const sinMedir = Object.keys(sello || {}).find((r) => !medidos.some((x) => mismoRepo(r, x)));
   if (sinMedir) return { error: `${sinMedir} está en el sello y hoy no se mide` };
-  const entrada = (repo, arbol, rel) => git(repo, ['--literal-pathspecs', 'ls-tree', arbol, '--', rel]).split('\t')[0];
+  // cada árbol se lee una vez, no un proceso de git por archivo (T-1016)
+  const entrada = (repo, arbol, rel) => {
+    const l = ft.entradasDelArbol(repo, arbol);
+    if (l.error) throw new Error(l.error);
+    return l.entradas.get(rel) || '';
+  };
   const distintos = [];
   const choques = [];
   for (const repo of medidos) {
