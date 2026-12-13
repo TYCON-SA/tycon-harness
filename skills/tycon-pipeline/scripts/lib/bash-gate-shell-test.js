@@ -123,8 +123,9 @@ const CORRE_OTRO = /(?:^|[ \t])(?:-x|--exec)(?=[ \t=]|$)/;
 const OTRO_REPO = /\bGIT_(?:DIR|WORK_TREE|COMMON_DIR|OBJECT_DIRECTORY|NAMESPACE)\b|core\.worktree|--work-tree|--git-dir|gitdir|separate-git-dir|(?:^|[;&|({])[ \t]*(?:sudo[ \t]+)?(?:ln|mount)(?=[ \t])/im;
 // un grupo que empieza entrando a una subcarpeta del laboratorio: `( cd "$LAB/repo" && …`
 const GRUPO_EN_CARPETA = /^([ \t]*\([ \t]*)(cd[ \t]+("?)\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))((?:\/[\w.-]+){1,2})\3[ \t]*&&.*)$/;
-// un cambio de carpeta más adentro de la cadena: lo que va después ya no corre en el laboratorio
-const OTRO_CD = /(?:^|[\s;&|(])(?:cd|pushd|popd|chdir)(?=[\s;&|)]|$)|OLDPWD/;
+// un cambio de carpeta más adentro de la cadena, también adentro de un texto que corre otro shell o con la opción de un
+// programa (`env -C`, `sudo -D`): lo que va después ya no corre en el laboratorio
+const OTRO_CD = /(?:^|[\s;&|("'])(?:cd|pushd|popd|chdir)(?=[\s;&|)"']|$)|OLDPWD|(?:^|\s)(?:-C|-D|--chdir)(?=[\s=]|$)/;
 // el renglón que abre un heredoc, con su marca
 const ABRE_HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1/;
 
@@ -132,7 +133,8 @@ const ABRE_HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1/;
  * El texto de una prueba de shell (`x.test.sh`) sin los git de `INTEGRA` que corren sólo en su laboratorio, para el
  * freno de las constancias. Corren ahí los que van encadenados con `&&` desde el `cd` que abre un grupo
  * (`( cd "$V/sub" && … && git merge rama; … )`): si el `cd` falla, no corren, y lo de después de un `;` no cuenta. La
- * cadena no puede cambiar otra vez de carpeta (otro `cd`, `pushd`, `popd`, `$OLDPWD`).
+ * cadena no puede cambiar otra vez de carpeta (otro `cd`, `pushd`, `popd`, `$OLDPWD`, `env -C`), tampoco adentro de un
+ * texto (`bash -c "cd …"`).
  * La carpeta es del laboratorio cuando `$V` se asigna una sola vez en toda la prueba, con `V=$(mktemp -d)`
  * (`carpetaDeMktemp`, la misma regla que el freno usa para lo que se descomprime), no se borra, ni se lee, ni se
  * cambia de otro modo, y ningún renglón que la nombra hace de ella una copia enlazada de otro repo (`git worktree
@@ -150,11 +152,13 @@ function sinIntegracionesDelLaboratorio(archivo, texto, cmd = '') {
   const { carpetaDeMktemp } = require('./bash-gate-archives.js');
   const { partesDelCd } = require('./bash-gate-cd-parts.js');
   const fisicas = texto.split('\n');
+  // para buscar una copia enlazada, cada renglón con sus continuaciones (`git worktree add \` y la carpeta abajo)
+  const unidos = texto.replace(/\\\r?\n/g, ' ').split('\n');
   const delLab = new Map();
   const esDelLab = (v) => {
     if (!delLab.has(v)) {
       const cambiada = new RegExp(`\\b(?:unset|declare|typeset|readonly|printf[ \\t]+-v)[ \\t]+(?:-\\w+[ \\t]+)*${v}\\b|\\$\\{${v}:?[=?]|\\b${v}\\+=`).test(texto)
-        || fisicas.some((l) => /worktree/i.test(l) && new RegExp(`\\$\\{?${v}\\b`).test(l));
+        || unidos.some((l) => /worktree/i.test(l) && new RegExp(`\\$\\{?${v}\\b`).test(l));
       delLab.set(v, !cambiada && carpetaDeMktemp(texto, `$${v}`) !== null);
     }
     return delLab.get(v);
@@ -194,9 +198,16 @@ function sinIntegracionesDelLaboratorio(archivo, texto, cmd = '') {
     if (enLaCadena.slice(1).some((t) => OTRO_CD.test(t))) return null;
     const quitar = enLaCadena.filter((t) => INTEGRA.test(t) && !CORRE_OTRO.test(t));
     if (!quitar.length || !esDelLab(v1 || v2)) return null;
-    let antes = corte.antes;
-    for (const t of quitar) antes = antes.split(t).join('true');
-    return `${abre}${antes}${corte.despues}`;
+    // cada tramo en su lugar, en orden: el mismo texto en otro tramo (adentro de un `bash -c "…"`) queda como está
+    let antes = '';
+    let desde = 0;
+    for (const t of enLaCadena) {
+      const en = corte.antes.indexOf(t, desde);
+      if (en < 0) return null;
+      antes += corte.antes.slice(desde, en) + (quitar.includes(t) ? 'true' : t);
+      desde = en + t.length;
+    }
+    return `${abre}${antes}${corte.antes.slice(desde)}${corte.despues}`;
   }
 }
 

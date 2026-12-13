@@ -263,6 +263,9 @@ test('T8 MergeFueraDelLaboratorio_Frena', () => {
     'cd-menos.test.sh': LAB('( cd "$LAB/repo" && cd - && git merge -q rama )'),
     'pushd.test.sh': LAB(`( cd "$LAB/repo" && pushd ${e.copia} && git merge -q rama )`),
     'oldpwd.test.sh': LAB('( cd "$LAB/repo" && cd "$OLDPWD" && git merge -q rama )'),
+    'bash-c.test.sh': LAB(`( cd "$LAB/repo" && git merge -q rama && bash -c "cd ${e.copia} && git merge -q rama" )`),
+    'env-C.test.sh': LAB(`( cd "$LAB/repo" && git merge -q rama && env -C ${e.copia} git merge -q rama )`),
+    'worktree-partido.test.sh': LAB(MERGE_EN_EL_LAB, `git -C ${e.copia} worktree add -q \\\n  "$LAB/repo" -b t\n`),
     // sin subcarpeta: con `$LAB` vacío, `cd ""` no falla y se queda en la copia
     'sin-subcarpeta.test.sh': LAB('( cd "$LAB" && git merge -q rama )'),
     // una `\` al final de un comentario o del cuerpo de un heredoc no une el renglón siguiente
