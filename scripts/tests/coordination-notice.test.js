@@ -3042,3 +3042,39 @@ test('T980f Cuidador_NoCorreConPedidosTraspasados_LoDice @T-980', () => {
   assert.strictEqual(lines.length, 1, JSON.stringify(lines));
   assert.match(lines[0], /^Coordinación: el cuidador de pedidos no corre y hay 1 pedido traspasado que nadie mira \(2601\): lanzalo de fondo ya con node ".*pr-keeper\.js" run$/);
 });
+
+// El relanzamiento (T-1017): la coordinadora relanza a la que traspasó su pedido para que arregle su rojo. El traspaso de
+// antes no cuenta: cerrarla corta el arreglo. Uno nuevo, después del relanzamiento, sí.
+function relaunchedAt(t, name, minutesAgo) {
+  const f = path.join(t.state, 'coordination', 'launched.json');
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  let list = [];
+  try { list = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { list = []; }
+  fs.writeFileSync(f, JSON.stringify([...list, { name, cwd: t.root, at: mins(minutesAgo), por: COORD, job: 'abcd1234' }]));
+}
+
+// 🔴 Falla con: tras relanzar a la que traspasó su pedido, el aviso dice «cerrala ya» por el traspaso de antes (caso
+//    Ortega-6, #2730); o el traspaso hecho después del relanzamiento no se avisa; o sin el registro de aperturas manda cerrarla.
+test('T1017 UnaFicha_TraspasoAnteriorAlRelanzamiento_NoMandaCerrar @T-1017', () => {
+  const t = toy();
+  busy(t, 's-busy', 'Busy', 5);
+  doingLog(t, 's-busy', 30, 'T-41 · arreglo el rojo', 'CI del pedido #2601');
+  handedOffTo(t, 's-busy', 2601, 'Busy');
+  relaunchedAt(t, 'Busy', 3);
+  const lines = oneTaskLinesOf(C.capNotice(t.opts));
+  assert.ok(!lines.some((l) => /cerrala ya/.test(l)), JSON.stringify(lines));
+  // traspasa de nuevo después del relanzamiento: ése sí se avisa
+  const dir = path.join(t.state, 'pr-keeper', 'handoffs');
+  fs.writeFileSync(path.join(dir, `${encodeURIComponent('acme/harness')}#2601.json`),
+    JSON.stringify({ repo: 'acme/harness', number: 2601, folder: t.root, session: 'Busy', sid: 's-busy', task: 'T-41', at: new Date(mins(1)).toISOString() }));
+  assert.deepStrictEqual(oneTaskLinesOf(C.capNotice(t.opts)), ['Coordinación: Busy traspasó su pedido 2601 (harness) al cuidador: cerrala ya (close --name Busy). Un rojo o un choque te lo avisa el cuidador, con su carpeta. La ficha siguiente va a una sesión nueva.']);
+  // el registro de aperturas no se lee: no se sabe si la relanzaron, no se manda cerrarla y se dice por qué
+  const roto = toy();
+  busy(roto, 's-busy', 'Busy', 5);
+  handedOffTo(roto, 's-busy', 2601, 'Busy');
+  fs.mkdirSync(path.join(roto.state, 'coordination'), { recursive: true });
+  fs.writeFileSync(path.join(roto.state, 'coordination', 'launched.json'), '{"no":"es una lista"}');
+  const notice = C.capNotice(roto.opts) || '';
+  assert.doesNotMatch(notice, /cerrala ya/, notice);
+  assert.match(notice, /registro de aperturas/, notice);
+});
