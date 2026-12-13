@@ -5144,8 +5144,10 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
     for (const l of lecturas) {
       // estas lecturas conservan las llaves sin abrir (`{Server=<host>,$X}`): con llaves, la clave también va detrás de
       // `{` o `,`. Sin llaves, una coma delante no hace una cadena (`jdwp=transport=dt_socket,server=y`)
-      palabras.push({ w: l, esPrefijo, conLlaves: l.includes('{') });
-      if (!l.includes('{')) continue;
+      // una llave de la palabra, no la de una expansión (`${PORT}`)
+      const conLlaves = /(^|[^$])\{/.test(l);
+      palabras.push({ w: l, esPrefijo, conLlaves });
+      if (!conLlaves) continue;
       const abiertas = abrirLlaves(l);
       for (const a of abiertas) if (a !== l) palabras.push({ w: a, esPrefijo });
     }
