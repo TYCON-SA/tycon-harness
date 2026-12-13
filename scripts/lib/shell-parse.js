@@ -1199,22 +1199,27 @@ function parsear(raw, ctx, asignacion, subst) {
     dst.push(lit('$')); return i + 1;
   };
   // `"…"` desde s[i] (s[i] === '"'); devuelve el índice siguiente
+  // Los caracteres comunes seguidos se escapan juntos y van en un solo literal: uno por carácter corría la expresión de
+  // escLit y armaba un nodo por cada uno, y un texto largo entre comillas volvía lento al freno. Lo que se genera es igual.
   const dobles = (i, dst) => {
-    let j = i + 1;
+    let j = i + 1; let desde = j;
+    const volcar = (hasta) => { if (hasta > desde) dst.push(lit(escLit(s.slice(desde, hasta)))); };
     for (; j < n; j++) {
       const c = s[j];
+      if (c !== '"' && c !== '\\' && c !== '$' && c !== '`') continue;
+      volcar(j);
       if (c === '"') return j + 1;
       if (c === '\\' && j + 1 < n) {
-        if ('$`"\\\n'.includes(s[j + 1])) { if (s[j + 1] !== '\n') dst.push(lit(escLit(s[j + 1]))); j++; continue; }
-        dst.push(lit('\\\\')); continue;
-      }
-      if (c === '$') { j = dolar(j, true, dst) - 1; continue; }
-      if (c === '`') {
+        if ('$`"\\\n'.includes(s[j + 1])) { if (s[j + 1] !== '\n') dst.push(lit(escLit(s[j + 1]))); j++; }
+        else dst.push(lit('\\\\'));
+      } else if (c === '\\') dst.push(lit(escLit(c)));
+      else if (c === '$') j = dolar(j, true, dst) - 1;
+      else {
         const f = finDeSustitucion(s, j);
         if (s[f - 1] !== '`' || f - 1 === j) throw new Indecidible('una comilla invertida sin cerrar');
-        subst.push(s.slice(j + 1, f - 1)); dst.push(lit(DESCONOCIDO)); j = f - 1; continue;
+        subst.push(s.slice(j + 1, f - 1)); dst.push(lit(DESCONOCIDO)); j = f - 1;
       }
-      dst.push(lit(escLit(c)));
+      desde = j + 1;
     }
     throw new Indecidible('una comilla doble sin cerrar');
   };
