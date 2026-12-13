@@ -211,7 +211,11 @@ function sinCuerposDeHeredoc(texto) {
   const m = COPIA_CON_HEREDOC.exec(t.slice(0, corte));
   if (!m) return t;
   const fin = m[2] || m[3] || m[4];
-  const lineas = t.slice(corte + 1).split('\n');
+  const cuerpo = t.slice(corte + 1);
+  // con el fin sin comillas el shell sí procesa el cuerpo: corre `$(…)` y la comilla invertida, y una barra al final
+  // junta la línea con la siguiente (también antes de comparar el fin). Ahí se saltea sólo si no hay nada de eso
+  if (m[2] && /\$\(|\x60|\\\r?$/m.test(cuerpo)) return t;
+  const lineas = cuerpo.split('\n');
   if (lineas.length > 1 && lineas[lineas.length - 1] === '') lineas.pop();
   const k = lineas.findIndex((l) => (m[1] ? l.replace(/^\t+/, '') : l) === fin);
   return k === lineas.length - 1 ? t.slice(0, corte) : t;
@@ -719,10 +723,11 @@ function decidir(entrada) {
       'Partilo en comandos más cortos, o pasá la consulta por la puerta.',
     ], { cmd: cmd.slice(0, 4096) });
     // el cuerpo de un `cat` también se mira, línea por línea: lo que copia puede ser un guion que después se corre
-    // (`cat > x.sh <<E`), y corto ya se frena. Una línea con expansiones y las letras de una clave antes de un `=`
+    // (`cat > x.sh <<E`), y corto ya se frena. Una línea con expansiones y las letras de una clave antes de un `=`;
+    // las líneas que una barra al final junta, juntas, como las va a leer el shell que corra el guion
     const sinCuerpo = sinCuerposDeHeredoc(cmd);
     const cuerpoQueArma = sinCuerpo !== cmd
-      && cmd.slice(sinCuerpo.length).split('\n').some((l) => EXPANSION_QUE_ARMA.test(l) && puedeArmarUnaClave(l));
+      && cmd.slice(sinCuerpo.length).replace(/\\\r?\n/g, '').split('\n').some((l) => EXPANSION_QUE_ARMA.test(l) && puedeArmarUnaClave(l));
     if (EXPANSION_QUE_ARMA.test(sinCuerpo) || cuerpoQueArma) frenar(`ese comando mide ${Math.round(cmd.length / 1024)} KB (más de ${MAX_CMD / 1024} KB) y tiene llaves, variables, sustituciones o comodines que el shell expande: pueden armar una clave de conexión o el nombre de un cliente de base, y es demasiado largo para expandirlas a tiempo.`, [
       'Partilo en comandos más cortos, o pasá la consulta por la puerta.',
     ], { cmd: cmd.slice(0, 4096) });

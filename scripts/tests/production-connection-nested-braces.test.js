@@ -186,6 +186,11 @@ test('T8 MasDe32KB_ConExpansiones_Frena — el tope de tamaño no deja pasar una
     // el cuerpo de un `cat` puede ser un guion que se corre después: corto ya frena, largo también
     `cat > x.sh <<'E'\n${relleno}\ndotnet run Ser{ver,a}=${PROD}\nE`,
     `tee -p x.sh <<E\n${relleno}\ndotnet run Ser$A=${PROD}\nE`,
+    // con el fin sin comillas el shell corre lo de `$(…)` del cuerpo, y una barra al final junta la línea del fin
+    `cat <<E\n${relleno}\n$(sqlcm? -S ${PROD} -Q x)\nE`,
+    `cat <<E\n${relleno}\nE\\\n\nsqlcm? -S ${PROD}\nE`,
+    // la clave partida en dos líneas por una barra, en un guion que se corre después
+    `cat > x.sh <<'E'\n${relleno}\ndotnet run Ser{ver,a}\\\n=${PROD}\nE`,
   ]);
   pasan(m, [
     `echo ${relleno}`,
