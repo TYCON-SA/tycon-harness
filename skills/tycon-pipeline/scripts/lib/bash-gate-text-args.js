@@ -12,8 +12,8 @@
  *     texto de sus argumentos (en un archivo o en el sitio), no lo corre.
  * Esto sólo cambia el texto que se le pregunta al lector común; lo demás del freno mira el comando original.
  *
- * FALLA CERRADO. Las comillas simples se tapan sólo si cada programa del comando sólo imprime (`echo`, `printf` sin
- * `-v`, `cd`, sin asignaciones). Con un `$'…'`, un `${…}` (que puede volver a expandir un valor), un heredoc o una comilla que no cierra, o si el lector común no ve lo mismo que esta
+ * FALLA CERRADO. Las comillas simples se tapan sólo si cada programa del comando sólo imprime (`echo`, `printf` con el
+ * formato primero, sin opciones, y `cd`, sin asignaciones). Con un `$'…'`, un `${…}` (que puede volver a expandir un valor), un heredoc o una comilla que no cierra, o si el lector común no ve lo mismo que esta
  * lectura (un apóstrofo en un comentario), el comando queda como está. La herramienta de pendientes cuenta sólo la del
  * arnés que corre este freno o la de un arnés instalado, nombrada con su ruta entera (o desde la casa), sin opciones de
  * `node` delante y sin ninguna variable asignada en el comando.
@@ -95,12 +95,23 @@ function conAsignacion(s, f) {
  * valor para después): lo encontró el pase adversarial.
  */
 function soloImprime(s, f) {
-  for (const tramo of fueraDeComillas(s, f).split(TRAMOS)) {
-    const w = tramo.trim().split(/\s+/).filter(Boolean);
+  const afuera = fueraDeComillas(s, f);
+  const corte = new RegExp(TRAMOS.source, 'g');
+  let desde = 0;
+  const piezas = [];
+  for (const m of afuera.matchAll(corte)) { piezas.push([desde, m.index]); desde = m.index + m[0].length; }
+  piezas.push([desde, afuera.length]);
+  for (const [a, b] of piezas) {
+    const w = afuera.slice(a, b).trim().split(/\s+/).filter(Boolean);
     if (!w.length) continue;
     const programa = /^[^<>]*/.exec(w[0])[0];
     if (!['echo', 'printf', 'cd'].includes(programa)) return false;
-    if (programa === 'printf' && w.some((x) => /^-[A-Za-z]*v/.test(x))) return false;
+    if (programa !== 'printf') continue;
+    // printf toma opciones sólo antes del formato: su primera palabra, ya sin comillas ni barras (`'-v'`, `\-v`,
+    // `-'v'`), no puede tener forma de opción, un guion seguido de una letra o de otro guion (lo encontró el pase
+    // adversarial). Un formato que empieza con «- » (una viñeta) no es una opción
+    const reales = require('./bash-gate-expansions.js').palabrasEnteras(s.slice(a, b).trim());
+    if (!Array.isArray(reales) || reales[1] === undefined || /^-[A-Za-z-]/.test(String(reales[1]))) return false;
   }
   return true;
 }
