@@ -35,6 +35,7 @@
  *   T48-T50b la vuelta de choque: con un cambio propio fuera del choque (otro archivo o el mismo) pide la entera; la de
  *           choque renueva las dos constancias y el guardado pasa; con el pase vencido por otra cosa, o salteado, renueva
  *           sólo la de revisores
+ *   T51 con el sello de un main viejo y muchos archivos traídos, los procesos de git no crecen con lo traído (T-1016)
  *
  * stable-data: crea repos de git en carpetas temporales con commits propios; nunca toca el repo real.
  * Correr: node --test skills/tycon-pipeline/scripts/tests/adhoc-high-risk.test.js
@@ -1340,7 +1341,8 @@ function carrilSellado(prefijo, sid) {
     const r = spawnSync('git', ['-C', dir, '-c', 'user.email=a@b', '-c', 'user.name=a', 'merge', '-q', '--no-edit', 'FETCH_HEAD'], { encoding: 'utf8' });
     return { choque: r.status !== 0 };
   };
-  return { dir, home, state, f, check, mainCambia, traerMain, guardar: () => guardar(dir, sid, home) };
+  const mainAgrega = (archivos) => { for (const [rel, txt] of Object.entries(archivos)) escribir(otro, rel, txt); git(otro, 'add', '.'); commitear(otro, 'otro pedido'); git(otro, 'push', '-q', 'origin', 'main'); };
+  return { dir, home, state, f, check, mainCambia, mainAgrega, traerMain, guardar: () => guardar(dir, sid, home) };
 }
 const guarda = (d) => !!d && !d.texto;
 
@@ -1598,4 +1600,32 @@ test('T50b VueltaDeChoque_ConElPaseSalteado_NoLoRenueva (T-883, revisión de Fab
   // y una vuelta entera después borra el pedido de la de choque: su check-count no renueva el pase
   assert.equal(cli(PIPELINE, ['advisors', '--adhoc'], ctx).status, 0);
   assert.equal(leerCarril(c.state, 's50b').revisoresEsperados.choque, undefined);
+});
+
+// 🔴 Falla con: con el sello de un main viejo, lo que main trajo se comparaba de a un archivo (dos `git ls-tree` por
+// archivo al ver qué cambió y dos más al mirar si lo revisado lo cambiaba, por cada constancia). Con un main que movió
+// muchos archivos, el freno de guardar pasaba su tope de 20 s (T-1016). Cada árbol se lee una vez: los procesos de git no
+// crecen con lo traído, y la decisión es la misma.
+test('T51 SelloViejo_MainTraeMuchosArchivos_LosProcesosDeGitNoCrecen (T-1016)', () => {
+  const medir = (n) => {
+    const c = carrilSellado(`t51-${n}`, `s51-${n}`);
+    const nuevos = {};
+    for (let i = 0; i < n; i++) nuevos[`src/m/f${i}.ts`] = `export const n${i} = ${i};\n`;
+    c.mainAgrega(nuevos);
+    assert.ok(!c.traerMain().choque);
+    const traza = path.join(c.home, 'traza-de-git');
+    // en otro proceso: el entorno de git de la base del carril se arma una vez por proceso, y la traza tiene que llegarle
+    const r = spawnSync(process.execPath, ['-e', 'const [lib, a] = process.argv.slice(1); const c = JSON.parse(a); console.log(JSON.stringify(require(lib).loQueVenceDesdeElSello(c.revisores.sello, c)));',
+      path.join(SCRIPTS, 'lib', 'adhoc-base.js'), JSON.stringify(leerCarril(c.state, `s51-${n}`))],
+    { encoding: 'utf8', windowsHide: true, env: { ...process.env, HOME: c.home, USERPROFILE: c.home, GIT_TRACE: traza } });
+    assert.equal(r.status, 0, r.stderr);
+    const lsTree = fs.readFileSync(traza, 'utf8').split('\n').filter((l) => l.includes('built-in: git ls-tree')).length;
+    return { veredicto: JSON.parse(r.stdout), lsTree };
+  };
+  const pocos = medir(3);
+  const muchos = medir(40);
+  // lo que trajo main no vence la constancia, con pocos o con muchos archivos
+  assert.deepEqual(pocos.veredicto, { distintos: [], choques: [] });
+  assert.deepEqual(muchos.veredicto, { distintos: [], choques: [] });
+  assert.equal(muchos.lsTree, pocos.lsTree, `con 40 archivos traídos, ${muchos.lsTree} ls-tree; con 3, ${pocos.lsTree}`);
 });

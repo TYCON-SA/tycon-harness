@@ -20,6 +20,7 @@
 //   T9h-T9i un choque con main resuelto a mano se nombra con sus renglones y pide sólo la vuelta de main (T-872)
 //   ListaDelPase_LoQuitado* la lista del pase trae lo que el cambio quitó (el código borrado y los renglones quitados),
 //        con tope; sin nada quitado, la entrada no suma campos; si no se puede leer, el pase no se lanza
+//   EntradasDelArbol_* leer un árbol una vez da, ruta por ruta, lo mismo que `ls-tree <árbol> -- <ruta>` (T-1016)
 //
 // Correr: node --test skills/tycon-pipeline/scripts/tests/frozen-tree.test.js < /dev/null
 
@@ -2950,4 +2951,35 @@ test('ListaDelPase_LoQuitado_SinRetornoDeCarro — un archivo con fin de rengló
   const x = ft().listaDelPase([{ repo: r.repo, sello: ft().seal(r.repo).tree, base }]).repos[0];
   assert.match(x.quitado[0].texto, /^-Validar\(\);$/m);
   assert.doesNotMatch(x.quitado[0].texto, /\r/);
+});
+
+// 🔴 Falla con: la lectura del árbol entero no da, para alguna ruta, lo mismo que `ls-tree <árbol> -- <ruta>` de a una
+// (una carpeta, un submódulo, un permiso, un enlace, un nombre con espacios, comodines o «:», una ruta que no está), y el
+// freno de guardar decide distinto que antes de leer cada árbol una vez (T-1016).
+test('EntradasDelArbol_RutaPorRuta_IgualQueLsTreeDeAUna (T-1016)', () => {
+  const r = repoDeJuguete('arbol', { 'a.js': 'a\n', 'src/b.js': 'b\n', 'src/hondo/c.js': 'c\n', 'con espacio.txt': 'e\n', 'raro[*]?.md': 'r\n', 'ñandú/ü.txt': 'u\n', 'run.sh': 'echo\n' });
+  // el permiso de ejecución, anotado directo en el índice (en Windows el disco no lo guarda)
+  const ejecutable = execFileSync('git', ['-C', r.repo, 'hash-object', '-w', path.join(r.repo, 'run.sh')], { encoding: 'utf8' }).trim();
+  r.git('update-index', '--cacheinfo', `100755,${ejecutable},run.sh`);
+  r.git('update-index', '--add', '--cacheinfo', `160000,${r.git('rev-parse', 'HEAD')},sub`);
+  if (process.platform !== 'win32') { fs.symlinkSync('a.js', path.join(r.repo, 'enlace')); r.git('add', 'enlace'); }
+  r.git('commit', '-qm', 'variedad');
+  const arbol = r.git('rev-parse', 'HEAD^{tree}');
+  const deAUna = (rel) => execFileSync('git', ['-C', r.repo, '--literal-pathspecs', 'ls-tree', arbol, '--', rel], { encoding: 'utf8' }).trim().split('\t')[0];
+  const rutas = ['a.js', 'src', 'src/b.js', 'src/hondo', 'src/hondo/c.js', 'con espacio.txt', 'raro[*]?.md', 'ñandú', 'ñandú/ü.txt', 'run.sh', 'sub',
+    'no-esta.js', 'a.js/adentro', 'src/no-esta', ...(process.platform !== 'win32' ? ['enlace'] : [])];
+  for (const rel of rutas) assert.strictEqual(ft().entradaEnElArbol(r.repo, arbol, rel), deAUna(rel), rel);
+  assert.match(ft().entradaEnElArbol(r.repo, arbol, 'sub'), /^160000 commit /);
+  assert.match(ft().entradaEnElArbol(r.repo, arbol, 'run.sh'), /^100755 blob /);
+  assert.match(ft().entradaEnElArbol(r.repo, arbol, 'src'), /^040000 tree /);
+  assert.strictEqual(ft().entradaEnElArbol(r.repo, arbol, 'no-esta.js'), '');
+  // un nombre que empieza con «:» se leía como una ruta mágica de git y daba «», como si no estuviera: un cambio propio
+  // ahí pasaba por igual a main. Ahora se lee su entrada (revisión de Fable). Sólo en el índice: Windows no lo deja escribir
+  const blob = execFileSync('git', ['-C', r.repo, 'hash-object', '-w', '--stdin'], { input: 'dos puntos\n', encoding: 'utf8' }).trim();
+  r.git('update-index', '--add', '--cacheinfo', `100644,${blob},:raro.js`);
+  const conDosPuntos = r.git('write-tree');
+  assert.strictEqual(ft().entradaEnElArbol(r.repo, conDosPuntos, ':raro.js'), `100644 blob ${blob}`);
+  // un árbol que no existe no se lee: null, como cuando fallaba el `ls-tree` de cada ruta
+  assert.strictEqual(ft().entradaEnElArbol(r.repo, '0'.repeat(40), 'a.js'), null);
+  assert.match(ft().entradasDelArbol(r.repo, '0'.repeat(40)).error, /no pude leer el árbol/);
 });

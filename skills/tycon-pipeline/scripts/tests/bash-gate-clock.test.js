@@ -336,6 +336,34 @@ test('T8 BashGateClock_SlowOrCut_LogsTheMachineLoad — el corte y lo lento anot
   assert.strictEqual(cargaDeLaMaquina({ freemem: () => { throw new Error('x'); } }), 'la máquina: no se pudo medir');
 });
 
+// 🔴 Falla con: en la Mac la memoria libre sale de `os.freemem()`, que no cuenta la inactiva: una máquina con 66 %
+// disponible se anotaba con 1-3 % libre y parecía saturada (T-1016). En Linux y Windows queda la de siempre.
+test('T8b BashGateClock_OnMac_LogsTheAvailableMemory — en la Mac la memoria libre es la disponible del sistema', () => {
+  const { cargaDeLaMaquina, porcentajeLibreDeLaMac } = require(RELOJ);
+  const maquina = (plataforma) => ({ platform: () => plataforma, freemem: () => 0.25 * 2 ** 30, totalmem: () => 16 * 2 ** 30, loadavg: () => [2, 2, 2], cpus: () => new Array(8) });
+  assert.strictEqual(cargaDeLaMaquina(maquina('darwin'), () => 66), 'la máquina: memoria libre 66 % (11 de 16 GB), carga de 1 min 2 con 8 núcleos');
+  assert.strictEqual(cargaDeLaMaquina(maquina('darwin'), () => 5), 'la máquina: memoria libre 5 % (0,8 de 16 GB), carga de 1 min 2 con 8 núcleos');
+  // si el sistema no contesta, la de antes
+  assert.strictEqual(cargaDeLaMaquina(maquina('darwin'), () => null), 'la máquina: memoria libre 2 % (0,3 de 16 GB), carga de 1 min 2 con 8 núcleos');
+  // en Linux y Windows no se le pregunta
+  const noPreguntar = () => { throw new Error('no se le pregunta'); };
+  assert.strictEqual(cargaDeLaMaquina(maquina('linux'), noPreguntar), 'la máquina: memoria libre 2 % (0,3 de 16 GB), carga de 1 min 2 con 8 núcleos');
+  assert.strictEqual(cargaDeLaMaquina(maquina('win32'), noPreguntar), 'la máquina: memoria libre 2 % (0,3 de 16 GB), carga de 1 min 2 con 8 núcleos');
+  // lo que contesta el sistema: un entero de 0 a 100; cualquier otra cosa, o una falla, es no saber
+  const contesta = (stdout, status = 0, error) => () => ({ stdout, status, error });
+  assert.strictEqual(porcentajeLibreDeLaMac(contesta('66\n')), 66);
+  assert.strictEqual(porcentajeLibreDeLaMac(contesta('0\n')), 0);
+  for (const malo of [contesta('150\n'), contesta('-3\n'), contesta('6,5\n'), contesta(''), contesta('66\n', 1), contesta('66\n', 0, new Error('no está'))]) {
+    assert.strictEqual(porcentajeLibreDeLaMac(malo), null);
+  }
+  assert.strictEqual(porcentajeLibreDeLaMac(() => { throw new Error('x'); }), null);
+  // en una Mac de verdad, la medida es la del sistema
+  if (process.platform === 'darwin') {
+    const p = porcentajeLibreDeLaMac();
+    assert.ok(Number.isInteger(p) && p >= 0 && p <= 100, String(p));
+  }
+});
+
 // 🔴 Falla con: el freno de verdad no anota sus pasos, y el renglón de lo lento no dice dónde se fue el tiempo.
 test('T7b BashGateClock_RealGate_SlowStepIsNamed — el freno de verdad dice en qué paso se le fue el tiempo', (t) => {
   const c = corral(t);

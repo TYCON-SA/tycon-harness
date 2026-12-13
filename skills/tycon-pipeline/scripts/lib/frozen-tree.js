@@ -36,6 +36,43 @@ const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path
 // Hasta qué tamaño se lee qué cambió adentro de un archivo (lib/change-kind.js no tiene tope de tiempo)
 const TOPE_DEL_LECTOR = 256 * 1024;
 
+// Los árboles ya leídos, por repo y huella: un árbol o un commit nombrado por su huella no cambia. Con tope, el primero que
+// entró sale primero; lo que no se pudo leer no se recuerda
+const ARBOLES_LEIDOS = new Map();
+const ARBOLES_LEIDOS_MAX = 16;
+const ES_HUELLA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+/**
+ * Las entradas de un árbol, leído entero una sola vez: `{ entradas }`, un mapa de cada ruta a su «<modo> <tipo> <objeto>»
+ * (también las carpetas, como las da `ls-tree <árbol> -- <ruta>` de una carpeta), o `{ error }`. Comparar de a un archivo
+ * eran dos procesos de git por archivo: con el sello de un main viejo y un main que movió muchos archivos, el freno de
+ * guardar pasaba su tope (T-1016).
+ */
+function entradasDelArbol(repo, arbol) {
+  const fija = ES_HUELLA.test(String(arbol || ''));
+  const clave = `${real(repo)}\0${arbol}`;
+  if (fija && ARBOLES_LEIDOS.has(clave)) return ARBOLES_LEIDOS.get(clave);
+  const r = git(['-C', repo, 'ls-tree', '-r', '-t', '-z', String(arbol || '')]);
+  if (!r.ok) return { error: `no pude leer el árbol ${arbol} de ${repo}: ${unaLinea(r.err)}` };
+  const entradas = new Map();
+  for (const e of r.crudo.split('\0')) {
+    const tab = e.indexOf('\t');
+    if (tab > 0) entradas.set(e.slice(tab + 1), e.slice(0, tab));
+  }
+  const leido = { entradas };
+  if (fija) {
+    if (ARBOLES_LEIDOS.size >= ARBOLES_LEIDOS_MAX) ARBOLES_LEIDOS.delete(ARBOLES_LEIDOS.keys().next().value);
+    ARBOLES_LEIDOS.set(clave, leido);
+  }
+  return leido;
+}
+
+/** La entrada de una ruta en un árbol: «<modo> <tipo> <objeto>», «» si no está, null si el árbol no se pudo leer. */
+function entradaEnElArbol(repo, arbol, rel) {
+  const l = entradasDelArbol(repo, arbol);
+  return l.error ? null : (l.entradas.get(rel) || '');
+}
+
 /** Un índice aparte, en la carpeta temporal; se borra al terminar. */
 function conIndiceAparte(fn) {
   const indice = path.join(os.tmpdir(), `tycon-frozen-index-${process.pid}-${crypto.randomBytes(6).toString('hex')}`);
@@ -1151,7 +1188,7 @@ function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = n
   const comunEnLosDos = (meta) => [meta[0], meta[1]].filter((m) => m && m !== '000000').every((m) => m === '100644' || m === '100755');
   // la entrada de una ruta en un árbol: modo, tipo y objeto («» si no existe, null si no se pudo leer). Así cuentan también
   // un cambio de permisos y el puntero de un submódulo, que el contenido solo no muestra
-  const entrada = (t, rel) => { const r = git(['-C', repo, 'ls-tree', t, '--', rel]); return r.ok ? r.out.split('\t')[0] : null; };
+  const entrada = (t, rel) => entradaEnElArbol(repo, t, rel);
   const trajoMain = (rel, sinPropio = null) => {
     if (!mainAntes || !mainAhora || mainAntes === mainAhora) return false;
     // lo que no se pudo leer no es «igual»: cuenta como cambio
@@ -1360,7 +1397,7 @@ module.exports = {
   choqueResuelto,
   encabezadoDeLaIntencion,
   seal, puntoComunConMain, baseDelPase, archivosDeCodigo, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, ultimaVueltaDeLaEjecucion, ultimaVueltaDelMarcador, seccionDelContexto, sinPapeleoDeLaHistoria, procedencia,
-  contenidoDelSello, tipoContraElSello, vueltaCerradaDeLosRevisores, tiposDesdeLaVuelta,
+  contenidoDelSello, tipoContraElSello, vueltaCerradaDeLosRevisores, tiposDesdeLaVuelta, entradasDelArbol, entradaEnElArbol,
 };
 
 // `node frozen-tree.js procedencia <repo>`: la procedencia como fragmento JSON (`"run":…,"tree":…`), para sumar a un
