@@ -31,6 +31,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { emptyGitConfig } = require('../../../../scripts/tests/lib/empty-git-config.js');
 const { execFileSync, spawnSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
@@ -97,7 +98,7 @@ function repo() {
   const dir = tmp('adhoc-repo-');
   const git = (...a) => execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', dir, ...a], {
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
-    env: { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: '2026-01-01T10:00:00', GIT_COMMITTER_DATE: '2026-01-01T10:00:00' },
+    env: { ...process.env, GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: '2026-01-01T10:00:00', GIT_COMMITTER_DATE: '2026-01-01T10:00:00' },
   });
   git('init', '-q', '-b', 'main');
   fs.mkdirSync(path.join(dir, 'scripts', 'lib'), { recursive: true });
@@ -126,7 +127,7 @@ test('T2 Salteo_CaminoCorto_Firmable (T-753) — en un camino corto, el salteo d
   const dir = repo();
   const sid = 's-adhoc-753';
   conCarril(home, sid, path.join(dir, 'scripts', 'lib', 'plan-review.js'));
-  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_HOME: '', TYCON_LANE_LLM: '0', GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_HOME: '', TYCON_LANE_LLM: '0', GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1' };
   for (const k of ['NODE_TEST_CONTEXT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'TYCON_STATE_DIR']) delete env[k];
   const r = spawnSync(process.execPath, [MARKER, 'mark-adversarial-skipped', '--adhoc', '--reason', 'una lente no puede correr: el freno de escrituras frena su laboratorio'],
     { cwd: dir, env, encoding: 'utf8', input: '', windowsHide: true });
@@ -140,7 +141,7 @@ test('T2 Salteo_CaminoCorto_Firmable (T-753) — en un camino corto, el salteo d
 // ── T3 y T4: los args del pase en un camino corto ──────────────────────────────────────────────────────────────────
 
 const entornoDe = (home, sid, extra = {}) => {
-  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_HOME: '', TYCON_LANE_LLM: '0', GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', ...extra };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_HOME: '', TYCON_LANE_LLM: '0', GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1', ...extra };
   for (const k of ['NODE_TEST_CONTEXT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'TYCON_STATE_DIR']) delete env[k];
   return env;
 };

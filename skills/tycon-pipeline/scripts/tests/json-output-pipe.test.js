@@ -24,6 +24,7 @@ const { execFileSync, spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { emptyGitConfig } = require('../../../../scripts/tests/lib/empty-git-config.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 const PIPELINE = path.join(SCRIPTS, 'pipeline.js');
@@ -49,7 +50,7 @@ const HOME = path.join(CARPETA, 'home');
 fs.mkdirSync(HOME);
 // sin las variables de git de un gancho que lance la suite, y con una casa de prueba
 const ENV = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/.test(k) && !/^TYCON_/.test(k) && k !== 'NODE_TEST_CONTEXT')),
-  HOME, USERPROFILE: HOME, CLAUDE_SESSION_ID: 'json-output-pipe', GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1',
+  HOME, USERPROFILE: HOME, CLAUDE_SESSION_ID: 'json-output-pipe', GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1',
   GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
 
 /** Un repo con una historia de `n` pruebas, cada una implementada sólo por su nombre (mech-check la anota como ambigua). */

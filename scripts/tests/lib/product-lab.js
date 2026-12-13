@@ -156,7 +156,7 @@ function entornoDe(c, extra = {}) {
     TMP: c.tmp,
     LAB_CALLS: c.llamadas,
     NODE_OPTIONS: `--require ${JSON.stringify(c.herramientas.guarda)}`,
-    GIT_CONFIG_GLOBAL: os.devNull,
+    GIT_CONFIG_GLOBAL: c.gitconfig,
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_ALLOW_PROTOCOL: 'file',
     GIT_TERMINAL_PROMPT: '0',
@@ -337,10 +337,13 @@ function armarBase(c) {
 
 /** Lo que cada corrida y cada caso necesitan, en una carpeta propia. */
 function contexto(dir, herramientas, topeMs, harness) {
-  const c = { dir, herramientas, topeMs, harness, home: path.join(dir, 'home'), tmp: path.join(dir, 'tmp'), llamadas: path.join(dir, 'llamadas'), pedido: 100, repos: {} };
+  const c = { dir, herramientas, topeMs, harness, home: path.join(dir, 'home'), tmp: path.join(dir, 'tmp'), llamadas: path.join(dir, 'llamadas'), gitconfig: path.join(dir, 'gitconfig'), pedido: 100, repos: {} };
   fs.mkdirSync(c.home, { recursive: true });
   fs.mkdirSync(c.tmp, { recursive: true });
   fs.writeFileSync(c.llamadas, '');
+  // la configuración global de git, vacía y en la carpeta del caso: os.devNull no anda en el git de Windows, y una en el
+  // temporal del proceso ensuciaría la carpeta temporal que el caso exige vacía
+  fs.writeFileSync(c.gitconfig, '');
   return c;
 }
 

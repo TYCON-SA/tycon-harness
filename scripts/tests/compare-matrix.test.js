@@ -9,6 +9,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { emptyGitConfig } = require('./lib/empty-git-config.js');
 const { spawnSync } = require('child_process');
 
 const TOOL = path.resolve(__dirname, '..', 'tools', 'compare-matrix.js');
@@ -21,7 +22,7 @@ function carpeta() {
   return d;
 }
 
-const ENTORNO_GIT = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: '1790000000 +0000', GIT_COMMITTER_DATE: '1790000000 +0000' };
+const ENTORNO_GIT = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: '1790000000 +0000', GIT_COMMITTER_DATE: '1790000000 +0000' };
 function git(repo, args) {
   const r = spawnSync('git', ['-c', 'user.name=Lab', '-c', 'user.email=lab@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', ...args], { cwd: repo, encoding: 'utf8', env: { ...ENTORNO_GIT, HOME: repo } });
   assert.strictEqual(r.status, 0, r.stderr);

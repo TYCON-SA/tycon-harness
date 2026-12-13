@@ -17,6 +17,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { emptyGitConfig } = require('../../../../scripts/tests/lib/empty-git-config.js');
 const { spawnSync, execFileSync } = require('child_process');
 
 // Un repo sin `packs:` toma los paquetes de `packs.default`: acá se usan todos los instalados, como en reloop-rethink.
@@ -26,7 +27,7 @@ const SCRIPTS = path.join(__dirname, '..');
 const PIPELINE = path.join(SCRIPTS, 'pipeline.js');
 const rt = require(path.join(SCRIPTS, 'lib', 'rethink.js'));
 const RUN = '9.9-20261018000000';
-const ENV_GIT = { GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
+const ENV_GIT = { GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
 
 /** Un repo con una story, la carpeta de su corrida y un gancho pre-commit que frena `prohibido.txt`. */
 function repoConGancho() {

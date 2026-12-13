@@ -37,6 +37,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { emptyGitConfig } = require('./lib/empty-git-config.js');
 const { spawn, spawnSync } = require('child_process');
 
 const Q = require('../hooks/pre-push-ci-queue.js');
@@ -603,7 +604,7 @@ function arbolInstalado() {
   // el entorno se arma de cero: nada de lo que tenga puesto quien corre la prueba (su casa, su arnés, su sesión de la
   // plataforma, las opciones de su node) llega al guion
   const basico = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'windir', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'TMPDIR'].filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
-  const env = { ...basico, HOME: casa, USERPROFILE: casa, TYCON_HOME: path.join(casa, '.tycon'), TYCON_GH_CMD: gh, GIT_CEILING_DIRECTORIES: T, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' };
+  const env = { ...basico, HOME: casa, USERPROFILE: casa, TYCON_HOME: path.join(casa, '.tycon'), TYCON_GH_CMD: gh, GIT_CEILING_DIRECTORIES: T, GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1' };
   // se empuja desde un repo de verdad, como en la máquina: el guion le pregunta a git dónde está parado
   const repoDeTrabajo = spawnSync('git', ['init', '-q'], { cwd: trabajo, env, windowsHide: true, encoding: 'utf8' });
   assert.strictEqual(repoDeTrabajo.status, 0, `git init en la carpeta desde la que se empuja: ${repoDeTrabajo.stderr}`);
