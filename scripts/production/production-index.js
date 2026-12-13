@@ -115,6 +115,21 @@ function normalizar(valor) {
 }
 const esLocal = (host) => !!host && (LOCALES.has(host) || /^127\./.test(host));
 
+// Los nombres inventados de la convención: los que no pueden llegar a un servidor real. Es la única lista, cerrada, y
+// la lee el freno a través de `clasificar`. Son los finales reservados para pruebas y documentación: los de nivel más
+// alto `.invalid`, `.example` y `.test`, que no existen en la red pública, y los dominios `example.com`, `example.net` y
+// `example.org`, con sus subdominios. Se mira el final del nombre ya normalizado, etiqueta por etiqueta: `myexample.com`,
+// `example.com.evil.net` o un servidor de Azure con `.test.` en el medio no son inventados. Un prefijo como `acme-` no entra: con
+// cualquier final real (o sin final, que el índice completa a `.database.windows.net`) el nombre puede ser de alguien.
+const FINALES_INVENTADOS = Object.freeze(['invalid', 'example', 'test']);
+const DOMINIOS_INVENTADOS = Object.freeze(['example.com', 'example.net', 'example.org']);
+function esInventado(host) {
+  if (typeof host !== 'string' || !host.includes('.')) return false;
+  const h = host.toLowerCase();
+  if (FINALES_INVENTADOS.includes(h.slice(h.lastIndexOf('.') + 1))) return true;
+  return DOMINIOS_INVENTADOS.some((d) => h === d || h.endsWith(`.${d}`));
+}
+
 const huellaDe = (obj) => crypto.createHash('sha256').update(JSON.stringify(obj)).digest('hex');
 
 /** Los repos git bajo `raiz`, hasta PROFUNDIDAD niveles, sin entrar a node_modules y compañía. */
@@ -400,7 +415,8 @@ function clasificar(host, indice) {
   if (!h) return { estado: 'desconocido', repos: [] };
   if (esLocal(h)) return { estado: 'no-produccion', repos: [], local: true };
   const e = indice && indice.hosts && indice.hosts[h];
-  if (!e) return { estado: 'desconocido', repos: [] };
+  // lo declarado manda, también para un nombre inventado: sólo el que nadie declaró deja de contar como servidor
+  if (!e) return esInventado(h) ? { estado: 'no-produccion', repos: [], inventado: true } : { estado: 'desconocido', repos: [] };
   return { estado: e.ambiente, repos: e.repos || [], llavero: e.llavero, base: e.base, puerto: e.puerto, desde: e.desde };
 }
 
@@ -420,4 +436,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { construir, leer, guardar, resolverViejos, clasificar, normalizar, esLocal, huellaDe, rutaIndice, rutaMemoria, rutaIndiceVieja, rutaMemoriaVieja, reposBajo, CATALOGO, CATALOGO_VIEJO };
+module.exports = { construir, leer, guardar, resolverViejos, clasificar, normalizar, esLocal, esInventado, huellaDe, rutaIndice, rutaMemoria, rutaIndiceVieja, rutaMemoriaVieja, reposBajo, CATALOGO, CATALOGO_VIEJO };

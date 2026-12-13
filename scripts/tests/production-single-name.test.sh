@@ -119,7 +119,8 @@ seal_memory "$STATE/$OLD_MEMORY" "a.example.com,b.example.com"
 door_reclassify
 regenerate
 s="$(state_of b.example.com)"
-if [ "$s" = "desconocido|false" ] && [ ! -e "$STATE/$OLD_MEMORY" ]; then
+# un nombre inventado sin declarar sale «no-produccion»; uno real, «desconocido»: lo que importa es que no vuelva
+if [ "${s%%|*}" != "produccion" ] && [ "${s#*|}" = "false" ] && [ ! -e "$STATE/$OLD_MEMORY" ]; then
   ok "RetireD_OldMemoryMergedBeforeDelete · un servidor bajado con la puerta no vuelve desde la memoria vieja @story-8.15 @ac-33"
 else no "RetireD_OldMemoryMergedBeforeDelete · el servidor bajado volvió: «${s}» @story-8.15 @ac-33"; fi
 

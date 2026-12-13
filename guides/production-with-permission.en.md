@@ -39,7 +39,10 @@ Two causes, and both are fixed with the same thing:
   `| python3`, `| awk`). To read it, `cat`, `head`, `grep` or `git show`; not `sed` or `awk`.
 - **A catalog per project** (`<repo>/.tycon/production.json`) says which servers are
   production. **Whatever nobody declared is treated as production**, so a new server is stopped
-  until someone declares it.
+  until someone declares it. The exception is the invented names of tests and examples, which cannot reach a real
+  server: those ending in `.invalid`, `.example` or `.test`, and `example.com`, `example.net` and `example.org` with
+  their subdomains. Undeclared, they do not count as a server. If a catalog declares one, the declaration wins. The
+  list lives only in `scripts/production/production-index.js`.
 - **The brake lives in root's managed configuration**, which is the only thing that withstands
   `disableAllHooks`, another session and the Monitor tool. It has no variable that turns it off.
 
