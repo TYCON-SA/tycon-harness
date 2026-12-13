@@ -1828,6 +1828,14 @@ function llavesAbiertas(t) {
     }
     palabras.push(w);
     const posibles = new Set();
+    // con demasiadas copias (`{sqlcmd,{,}{,}…}`) la lectura gruesa da sólo comodines: el nombre exacto de un cliente
+    // entre los pedazos de la palabra cuenta igual, en cualquier posición
+    if (!e || e.exhausted || e.undecidable) {
+      for (const pedazo of String(w).split(/[{},]/)) {
+        const n = nombreDeClienteEn(pedazo);
+        if (pedazo && FORMAS_DE_SERVIDOR[n]) posibles.add(n);
+      }
+    }
     // Fuera de la posición del programa, sólo la palabra que no se pudo abrir (una variable, el presupuesto) y que
     // abierta da el nombre exacto de un cliente (`flock /tmp/l {sqlcmd,$X} -S …`): un comodín con llaves de un argumento
     // (`find . -name '*{sql,dump}*' -size +1M`, `rg -g '{sql,db}*' -S`) no es un cliente
