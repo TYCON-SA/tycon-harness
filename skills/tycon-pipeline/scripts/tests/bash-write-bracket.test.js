@@ -25,12 +25,16 @@ function corral() {
   return { home, dir };
 }
 
-// Lo que espera una llamada que no mide tiempo: sólo corta un freno colgado. Las que miden tiempo usan `topeMedido`.
-const ESPERA = 120000;
+// Lo que espera una llamada que no mide tiempo: sólo corta un freno colgado. El freno tiene su propio reloj de 50 s, que
+// llega antes. Las llamadas que miden tiempo usan `topeMedido`.
+const ESPERA = 60000;
+
+// El rastro que deja el reloj propio del freno cuando se le acaba: frena con 2, pero no decidió nada.
+const SIN_DECIDIR = /FRENÓ POR FALLA: no contestó en \d+ s/;
 
 /**
  * El freno de verdad, en su proceso: la salida, lo que dijo, lo que quedó en su registro de errores y cuánto tardó. Pasado
- * `tope` lo corta, y la salida queda en null.
+ * `tope`, o si se le acabó su propio reloj, la salida queda en null: un freno que no termina no cuenta como uno que frenó.
  */
 function correr({ home, dir }, command, tope = ESPERA) {
   const log = path.join(home, '.claude', '.tycon-pipeline', 'hook-errors.log');
@@ -42,18 +46,22 @@ function correr({ home, dir }, command, tope = ESPERA) {
     input: JSON.stringify({ tool_name: 'Bash', session_id: 's-corchete', cwd: dir, tool_input: { command } }),
     env: { ...base, HOME: home, USERPROFILE: home, TYCON_NO_RUN_CHANGE: '1' }, encoding: 'utf8', timeout: tope,
   });
-  return { salida: r.status, stderr: String(r.stderr), log: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '', ms: Math.round(performance.now() - desde) };
+  const ms = Math.round(performance.now() - desde);
+  const registro = fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '';
+  return { salida: SIN_DECIDIR.test(registro) ? null : r.status, stderr: String(r.stderr), log: registro, ms };
 }
 
 /**
  * El tope de una llamada que mide si el freno se cuelga: ocho veces lo que tarda ahora con un texto del mismo largo sin
  * comodines, y nunca menos de 15 s. Un tope fijo saca pedidos sanos cuando la máquina está cargada (en la cola, una llamada
  * de 3 a 7 s pasó los 15 s); medido en el mismo momento, la carga estira la base igual que la llamada. Lo cuadrático no
- * se esconde en ese margen: con 300 KB tarda horas, no ocho veces lo lineal.
+ * entra en ese margen: un freno cuadrático a propósito tardó 50 s contra una base de 4 s, y el original, horas. Pasados los
+ * 50 s corta el reloj propio del freno, y `correr` lo da por colgado. Lo que esto no mide es una lentitud pareja: si todo
+ * texto largo tarda el doble, la base sube con él.
  */
 function topeMedido(c, largo) {
   const base = correr(c, `python3 -c "open('salida.txt','w').write('x'); print('${'x'.repeat(largo)}')"`);
-  assert.strictEqual(base.salida, 0, 'la base de la medida terminó y dejó pasar el comando');
+  assert.strictEqual(base.salida, 0, `la base de la medida terminó y dejó pasar el comando (${base.ms} ms)`);
   return Math.max(15000, 8 * base.ms);
 }
 
@@ -145,10 +153,11 @@ test('T8 Glob_RunOfStars_DoesNotHang', () => {
   const c = corral();
   for (let i = 0; i < 40; i++) fs.writeFileSync(path.join(c.dir, `un-archivo-con-un-nombre-bastante-largo-numero-${i}.txt`), 'x');
   const estrellas = '*'.repeat(32);
-  const sinHistoria = correr(c, `python3 -c "open('salida.txt','w').write('x'); print('${estrellas}z')"`);
-  assert.strictEqual(sinHistoria.salida, 0, 'terminó y dejó pasar lo que no toca una historia');
-  const conHistoria = correr(c, `python3 -c "open('specs/story-1.1.md','w').write('x'); print('${estrellas}z')"`);
-  assert.strictEqual(conHistoria.salida, 2, 'terminó y frenó la escritura de la historia');
+  const tope = topeMedido(c, estrellas.length + 1);
+  const sinHistoria = correr(c, `python3 -c "open('salida.txt','w').write('x'); print('${estrellas}z')"`, tope);
+  assert.strictEqual(sinHistoria.salida, 0, `terminó y dejó pasar lo que no toca una historia (${sinHistoria.ms} ms, tope ${tope} ms)`);
+  const conHistoria = correr(c, `python3 -c "open('specs/story-1.1.md','w').write('x'); print('${estrellas}z')"`, tope);
+  assert.strictEqual(conHistoria.salida, 2, `terminó y frenó la escritura de la historia (${conHistoria.ms} ms, tope ${tope} ms)`);
   assert.match(conHistoria.stderr, HISTORIA);
 });
 
