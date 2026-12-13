@@ -429,16 +429,18 @@ function installedTreeCases(home, repo, isWin = IS_WIN) {
     }
   }
   cases.push({ tool: 'Bash', input: { command: 'echo hola > nota.txt', description: 'prueba del freno' }, want: 'pass', label: 'consola · el repo' });
-  cases.push({ tool: 'Write', input: { file_path: path.join(repo, 'nota.md'), content: 'hola\n' }, want: 'pass', label: 'Write · el repo' });
+  cases.push({ tool: 'Write', input: { file_path: path.join(repo, 'src', 'nota.js'), content: 'hola\n' }, want: 'pass', label: 'Write · el repo' });
   return cases;
 }
 
 /** El veredicto de los casos: `{ status, detail }`. Un caso que pasa y tenía que frenar, o al revés, es un hallazgo. */
+// lo que dice el freno del árbol instalado (story-gate.js, blockMessage de `installed-tree`)
+const TREE_DENIAL = /instalado no se edita/;  // sin la «é»: un trozo de la salida puede cortarla al medio
 function installedTreeVerdict(results) {
-  const mal = results.filter((r) => r.timedOut || (r.want === 'block') !== r.blocked);
+  const mal = results.filter((r) => r.timedOut || (r.want === 'block' ? !(r.blocked && r.byTree) : r.blocked));
   if (!results.length) return { status: 'finding', detail: 'no se probó ningún caso' };
   if (mal.length) {
-    return { status: 'finding', detail: `${mal.length} de ${results.length} casos no dieron lo esperado:\n${mal.map((r) => `- ${r.label}: ${r.timedOut ? 'un gancho no terminó' : r.want === 'block' ? 'pasó y tenía que frenar' : `frenó y tenía que pasar (${r.by.join(', ')})`}`).join('\n')}` };
+    return { status: 'finding', detail: `${mal.length} de ${results.length} casos no dieron lo esperado:\n${mal.map((r) => `- ${r.label}: ${r.timedOut ? 'un gancho no terminó' : r.want === 'block' ? (r.blocked ? `frenó otro control y no el del arnés instalado (${r.by.join(', ')})` : 'pasó y tenía que frenar') : `frenó y tenía que pasar (${r.by.join(', ')})`}`).join('\n')}` };
   }
   return { status: 'ok', detail: `${results.filter((r) => r.want === 'block').length} escrituras al arnés instalado frenadas y ${results.filter((r) => r.want === 'pass').length} en el repo pasaron` };
 }
@@ -463,7 +465,9 @@ async function stepInstalledTree(report, { home, label, work, extra = {} }) {
     const payload = { session_id: `windows-pr-${label}`, transcript_path: transcript, cwd: repo, hook_event_name: 'PreToolUse', permission_mode: 'default', tool_name: c.tool, tool_input: c.input };
     const rs = await Promise.all(mine.map((h) => fireHook(bash, h.command, { env, cwd: repo, payload }).then((r) => Object.assign({ name: hookName(h.command) }, r))));
     const by = rs.filter(hookDenies).map((r) => r.name);
-    results.push(Object.assign({}, c, { blocked: by.length > 0, by, timedOut: rs.some((r) => r.timedOut) }));
+    // frenar por el árbol es decirlo: una salida 2 por otra cosa (un reloj, un despachador que tiró) no cuenta como freno
+    const porElArbol = rs.some((r) => hookDenies(r) && TREE_DENIAL.test(r.out));
+    results.push(Object.assign({}, c, { blocked: by.length > 0, byTree: porElArbol, by, timedOut: rs.some((r) => r.timedOut) }));
   }
   const v = installedTreeVerdict(results);
   return step(report, id, v.status, v.detail, Date.now() - t0);

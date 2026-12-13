@@ -381,14 +381,18 @@ test('T17 @fix-T-1104 installed-tree: en Windows, las tres formas de la casa, ot
   }
   assert.strictEqual(block.length, 18);
   assert.deepStrictEqual(cases.filter((c) => c.want === 'pass').map((c) => c.tool), ['Bash', 'Write'], 'y lo del repo pasa');
+  assert.match(cases.find((c) => c.want === 'pass' && c.tool === 'Write').input.file_path, /\.js$/, 'el Write de control también es código');
   // fuera de Windows, la casa como es
   const posix = W.installedTreeCases('/home/dev', '/home/dev/repo', false);
   assert.strictEqual(posix.filter((c) => c.want === 'block').length, 6);
 });
 
 test('T18 @fix-T-1104 installed-tree: un caso que pasa y tenía que frenar, o al revés, es un hallazgo con su nombre', () => {
-  const ok = W.installedTreeVerdict([{ label: 'a', want: 'block', blocked: true, by: ['x.js'] }, { label: 'b', want: 'pass', blocked: false, by: [] }]);
+  const ok = W.installedTreeVerdict([{ label: 'a', want: 'block', blocked: true, byTree: true, by: ['x.js'] }, { label: 'b', want: 'pass', blocked: false, by: [] }]);
   assert.strictEqual(ok.status, 'ok');
+  const otro = W.installedTreeVerdict([{ label: 'Write · nativa · .tycon/harness', want: 'block', blocked: true, byTree: false, by: ['hook-pre-edit.js'] }]);
+  assert.strictEqual(otro.status, 'finding', 'una salida 2 sin el mensaje del árbol no es el freno del árbol');
+  assert.match(otro.detail, /frenó otro control y no el del arnés instalado \(hook-pre-edit\.js\)/);
   const mal = W.installedTreeVerdict([{ label: 'consola · ~/.tycon/harness', want: 'block', blocked: false, by: [] }, { label: 'Write · el repo', want: 'pass', blocked: true, by: ['hook-pre-edit.js'] }]);
   assert.strictEqual(mal.status, 'finding');
   assert.match(mal.detail, /consola · ~\/\.tycon\/harness: pasó y tenía que frenar/);
