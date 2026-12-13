@@ -176,6 +176,26 @@ test('ExpandWord_AnsiCAndLocaleQuotes', () => {
   assert.deepEqual(lits("d/$'produc\\x74ion'-x.json"), ['d/production-x.json']);
 });
 
+// ── T5b · el NUL corta la comilla `$'…'` (T-1051) ───────────────────────────────────────────────
+// Medido con /bin/bash 3.2: `a=$'ab\0cd'` da `ab` (largo 2) con `\0`, `\x00`, `\000`, `\400` y `\c@`; `x$'ab\0cd'y` da
+// `xaby`. zsh -f guarda el NUL en la variable, pero `touch $'ab\0cd'` crea `ab`: al programa le llega cortado.
+test('ExpandWord_AnsiCNul_CutsLikeBash', () => {
+  for (const escape of ['\\0', '\\x00', '\\000', '\\400']) assert.deepEqual(lits(`$'a${escape}b'`), ['a'], escape);
+  assert.deepEqual(lits("$'a\\c@b'"), ['a', 'ac@b'], 'bash corta en \\c@; zsh no conoce \\c y deja la letra');
+  assert.deepEqual(lits("x$'a\\x00b'y"), ['xay'], 'sólo se corta el pedazo $\'…\'');
+  assert.deepEqual(lits("$'a\\0b'$'cd'"), ['acd']);
+  assert.deepEqual(tokens("rm -rf $'/\\0x'"), ['rm', '-rf', '/']);
+  assert.match(sp.sinHeredocs("cat <<$'E\\0F'\nhola\nE\necho fuera"), /^cat +__HEREDOC__\necho fuera$/, 'el delimitador es E');
+});
+
+test('ExpandWord_AnsiCWithoutNul_NotCut', () => {
+  const ctrlA = String.fromCharCode(1);
+  assert.deepEqual(tokens("rm $'a\\x01b'"), ['rm', `a${ctrlA}b`], 'otro carácter de control no corta');
+  assert.deepEqual(tokens("rm $'a\\x0cb'"), ['rm', 'a\fb'], '\\x0c es el salto de página, no un NUL seguido de c');
+  assert.deepEqual(lits("$'a\\\\0b'"), ['a\\0b'], 'una barra escapada no arma un NUL');
+  assert.equal(sp.decodeAnsiC('a\\0b'), `a${String.fromCharCode(0)}b`, 'echo -e y printf imprimen el NUL y siguen: el decodificador no corta');
+});
+
 // ── T6 · variables, modificadores y arreglos ────────────────────────────────────────────────────
 test('ExpandWord_VariablesModifiersArrays', () => {
   const ctx = commandVariables('X=a');

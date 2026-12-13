@@ -78,7 +78,7 @@ function delimitadorDelShell(palabra) {
   for (let i = 0; i < palabra.length; i++) {
     const c = palabra[i];
     if (c === '\\') { out += palabra[i + 1] || ''; i++; }
-    else if (c === '$' && palabra[i + 1] === "'") { const j = palabra.indexOf("'", i + 2); out += decodeAnsiC(palabra.slice(i + 2, j)); i = j; }
+    else if (c === '$' && palabra[i + 1] === "'") { const j = palabra.indexOf("'", i + 2); out += cutAtNul(decodeAnsiC(palabra.slice(i + 2, j))); i = j; }
     else if (c === '$' && palabra[i + 1] === '"') continue;
     else if (c === "'") { const j = palabra.indexOf("'", i + 1); out += palabra.slice(i + 1, j); i = j; }
     else if (c === '"') {
@@ -790,7 +790,7 @@ function tokens(texto) {
     if (ch === '$' && texto[i + 1] === '$') { cur += '$$'; i++; continue; }
     if (ch === '$' && texto[i + 1] === "'") {
       const f = finDeComillas(texto, i);
-      cur += decodeAnsiC(texto.slice(i + 2, texto[f - 1] === "'" && f - 1 > i + 1 ? f - 1 : f));
+      cur += cutAtNul(decodeAnsiC(texto.slice(i + 2, texto[f - 1] === "'" && f - 1 > i + 1 ? f - 1 : f)));
       hubo = true; i = f - 1; continue;
     }
     if (ch === '"' || ch === "'") { q = ch; hubo = true; continue; }
@@ -845,6 +845,16 @@ function decodeAnsiC(s) {
     out += '\\' + c;
   }
   return out;
+}
+
+/**
+ * Una comilla `$'…'` decodificada hasta su primer NUL (`\0`, `\x00`, `\000`, `\400`, `\c@`, `\u0000`): bash corta ahí
+ * la cadena, y zsh la guarda entera pero la corta al pasarla a un programa o a una ruta. Sólo el pedazo `$'…'` se corta:
+ * lo que sigue en la palabra queda (`x$'a\0b'y` es `xay`). echo -e y printf NO cortan: imprimen el NUL y siguen.
+ */
+function cutAtNul(s) {
+  const k = s.indexOf('\0');
+  return k < 0 ? s : s.slice(0, k);
 }
 
 /**
@@ -1130,7 +1140,7 @@ function parsear(raw, ctx, asignacion, subst) {
       if (s[f - 1] !== "'" || f - 1 <= i + 1) throw new Indecidible('una comilla $\'…\' sin cerrar');
       // bash y zsh leen distinto los escapes que no conocen: las dos lecturas (8.14 #34)
       const inner = s.slice(i + 2, f - 1);
-      const bash = decodeAnsiC(inner); const zsh = decodeAnsiCZsh(inner);
+      const bash = cutAtNul(decodeAnsiC(inner)); const zsh = cutAtNul(decodeAnsiCZsh(inner));
       dst.push(bash === zsh ? lit(escLit(bash)) : alt([[lit(escLit(bash))], [lit(escLit(zsh))]])); return f;
     }
     if (nx === '"' && !entreComillas) {
