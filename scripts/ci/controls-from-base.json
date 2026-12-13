@@ -134,6 +134,6 @@
     { "path": "pipelines/azure-pipelines-maintainers-pr.yml", "optional": true, "must_contain": ["scripts/ci/run-base-controls.sh\" run"] }
   ],
   "declared_control_change": { "mode": "shadow", "until": "2027-01-05", "decides": "el dueño del arnés" },
-  "control_change_paused_until": "2026-12-14T03:00Z",
+  "control_change_paused_until": "2026-12-14T09:00Z",
   "approvals": [".github/control-changes/", ".tycon/control-changes/", ".github/control-changes.jsonl", ".tycon/control-changes.jsonl"]
 }
