@@ -268,3 +268,16 @@ test('T1010_Fable3_PalabraDeCierreQueNoEsComando_NoCierraElCompuesto', () => {
     assert.ok(de(r, 'git').length, `${JSON.stringify(cmd)}: ${ver(r)}`);
   }
 });
+
+// 🔴 Falla con (cuarta mirada de Fable): un cierre detrás de otro cierre o de `)` (`fi fi`, `} }`, `(bash) done`) no
+// cerraba el compuesto; y un `;` escapado, una redirección (`>| done`, `>& done`) o un patrón de `case` (`done)`) lo
+// cerraban antes de tiempo. En todos, lo de adentro no leía la tubería.
+test('T1010_Fable4_CierreTrasCierre_YCierresFalsos', () => {
+  const pre = "printf 'a\\ngit push\\n' | ";
+  for (const cmd of ['if true; then if true; then bash; fi fi', '{ read a; { bash; } }', 'while read a; do (bash) done',
+    'while read a; do echo \\; done; bash; done', 'while read a; do echo x >| done; bash; done',
+    'while read a; do echo x >& done; bash; done', 'while read a; do case $a in x) :;; done) :;; esac; bash; done']) {
+    const r = leer(pre + cmd);
+    assert.ok(de(r, 'git').length, `${JSON.stringify(cmd)}: ${ver(r)}`);
+  }
+});

@@ -2830,7 +2830,21 @@ function finDelCompuesto(texto, j, f, cierre) {
   // detrás de un cierre puede ir pegada una redirección (`}>/dev/null`, `done<x`): también es borde
   const bordeTras = (k) => borde(k) || /[<>]/.test(texto[k]);
   // un cierre cuenta sólo donde empieza un comando (tras `;`, un salto, `&` o `|`): en `echo done` es una palabra
-  const enComando = (k) => { let a = k - 1; while (a >= j && /[ \t]/.test(texto[a])) a--; return a < j || /[;\n&|]/.test(texto[a]); };
+  // tras otro cierre (`fi fi`, `} }`) o tras `)` (`(bash) done`) también; un `;` escapado o el `|`/`&` de una
+  // redirección (`>| done`, `>& done`) no son separadores
+  const enComando = (k) => {
+    let a = k - 1;
+    while (a >= j && /[ \t]/.test(texto[a])) a--;
+    if (a < j) return true;
+    if (!f(a) || isEscaped(texto, a)) return false;
+    if (texto[a] === ')') return true;
+    if (/[|&]/.test(texto[a]) && /[<>]/.test(texto[a - 1] || '')) return false;
+    if (/[;\n&|]/.test(texto[a])) return true;
+    const m = /(?:^|[\s;&|()])(fi|done|esac|\})$/.exec(texto.slice(Math.max(j, a - 5), a + 1));
+    return !!m && enComando(a + 1 - m[1].length);
+  };
+  // dentro de un `case`, una palabra seguida de `)` es un patrón (`done) …;;`), no un cierre
+  const esPatron = (k, arriba) => arriba === 'case' && /^[ \t]*[)|]/.test(texto.slice(k));
   for (let i = j; i < texto.length; i++) {
     if (!f(i)) continue;
     const c = texto[i];
@@ -2843,7 +2857,7 @@ function finDelCompuesto(texto, j, f, cierre) {
       if (arriba === '(') { pila.pop(); if (!pila.length) return i + 1; }
       continue;
     }
-    if ((c === '{' || c === '}') && borde(i - 1) && (c === '{' ? borde(i + 1) : bordeTras(i + 1) && enComando(i))) {
+    if ((c === '{' || c === '}') && borde(i - 1) && (c === '{' ? borde(i + 1) : bordeTras(i + 1) && enComando(i) && !esPatron(i + 1, arriba))) {
       if (c === '{') pila.push('{');
       else if (arriba === '{') { pila.pop(); if (!pila.length) return i + 1; }
       continue;
@@ -2852,7 +2866,7 @@ function finDelCompuesto(texto, j, f, cierre) {
     const m = /^[a-z]+/.exec(texto.slice(i, i + 8));
     const palabra = m[0];
     if (!(/^(?:fi|done|esac)$/.test(palabra) ? bordeTras : borde)(i + palabra.length)
-      || (/^(?:fi|done|esac)$/.test(palabra) && !enComando(i))) { i += palabra.length - 1; continue; }
+      || (/^(?:fi|done|esac)$/.test(palabra) && (!enComando(i) || (palabra !== 'esac' && esPatron(i + palabra.length, pila[pila.length - 1]))))) { i += palabra.length - 1; continue; }
     if (ABRE_COMPUESTO[palabra] && palabra !== '{' && palabra !== '(') pila.push(palabra);
     else if (palabra === 'fi' || palabra === 'done' || palabra === 'esac') {
       const k = pila.map((x) => ABRE_COMPUESTO[x]).lastIndexOf(palabra);
