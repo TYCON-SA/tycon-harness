@@ -608,6 +608,47 @@ test('BashWrite_InstalledTree_Denied', () => {
   assert.equal(bash.handle(ev('echo x > ./proyecto.md'), opts), null);
 });
 
+// 🔴 Falla con: el lector de escrituras que no sigue el `cd` del medio del comando (`echo; cd <arnés>; echo x > a.txt`
+//    escribe en el arnés y pasaba) o que pega a la carpeta del `cd` una ruta que empieza con una variable de valor
+//    absoluto (`cd <arnés> && S=/tmp/x; … > $S/c$n.txt` frenaba como `<arnés>/$S/c$n.txt`).
+test('BashWrite_InstalledTree_SigueElCd @T-1048', () => {
+  const { tree } = mkInstalled();
+  const stateDir = tmpState();
+  const repo = fs.realpathSync(mkRepo(false));
+  const scr = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scr-')));
+  const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } });
+  const opts = { stateDir, installedRoots: [tree] };
+  // frena con el cartel del árbol, o con el de un destino que no se resuelve y nombra el arnés (el «no sé» de siempre)
+  const frena = (cmd) => Boolean((bash.handle(ev(cmd), opts) || {}).block);
+  // la variable vale una carpeta absoluta fuera del arnés: la salida va ahí, con o sin la otra variable sin saber
+  for (const cmd of [
+    `cd ${tree} && S=${scr}; for n in 1 2; do gh pr checks $n > $S/c$n.txt; done`,
+    `cd ${tree}; S=${scr}; gh pr checks 1 > $S/c$n.txt`,
+  ]) assert.ok(!frena(cmd), cmd);
+  // las negativas: el cd (del principio o del medio) o la variable llevan al arnés, y una variable que no se sabe
+  for (const cmd of [
+    `echo hola; cd ${tree}; echo x > a.txt`,
+    `X=1; cd ${tree}; echo x > a.txt`,
+    `cd ${tree}; echo x > a.txt`,
+    `cd ${scr} && S=${tree}; for n in 1 2; do gh pr checks $n > $S/c$n.txt; done`,
+    `cd ${scr}; S=${path.join(tree, 'sub')}; echo x > $S/$n.txt`,
+    `cd ${tree} && echo x > $NOSE/a.txt`,
+  ]) assert.ok(frena(cmd), cmd);
+  // con la sesión parada en el arnés, un cd del medio que puede no correr (un `&&` al final del renglón de antes, una
+  // carpeta que no existe) o con algo de antes que escribe sin que el lector lo vea como destino (`touch`): como hoy
+  const enElArbol = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: tree, tool_input: { command } });
+  for (const cmd of [
+    `test -d /nada &&\ncd ${scr}\necho x > a.txt`,
+    `false &&\ncd ${scr}; echo x > a.txt`,
+    `touch a.txt; cd ${scr}; echo ok`,
+    `mkfifo a.js; cd ${scr}; echo ok`,
+    `echo hola; cd ${path.join(scr, 'no-existe')}; echo x > a.txt`,
+    `echo hola; cd ${scr}{,x}; echo x > a.txt`,
+    `HOME=${tree}; cd ~; echo x > a.txt`,
+  ]) assert.ok(Boolean((bash.handle(enElArbol(cmd), opts) || {}).block), cmd);
+  assert.equal(bash.handle(enElArbol(`echo hola; cd ${scr}; echo x > a.txt`), opts), null);
+});
+
 test('BashWrite_InstalledTree_OtherForms', () => {
   // otras formas posibles: sed/perl en sitio sobre un archivo que no es código, el
   // destino de cp/mv escondido por una redirección final o dado con -t, y las redirecciones &> >| >&
@@ -927,6 +968,27 @@ test('T41 Freno_CdQueNoEsLaFormaMinima_ResuelveComoHoy @story-8.93 @ac-15', () =
     [`true | true; cd ${F} && echo x > src/a.ts`, repo],
     [`echo x > src/a.ts`, repo],                        // sin cd
   ]) assert.equal(bash.cwdDelComando(cmd, repo), esperado, cmd);
+});
+
+// 🔴 Falla con: un `cd` en el medio del comando, después de un `;`, que no se sigue: lo de después se resolvía contra la
+//    carpeta de la sesión (T-1048).
+test('Freno_CdEnElMedio_SeSigue @T-1048', () => {
+  const repo = fs.realpathSync(mkRepo(false));
+  const F = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fuera-')));
+  for (const [cmd, esperado] of [
+    [`cat a; echo; cd ${F}; set -o pipefail; gh pr checks 1 > c.txt 2>&1; echo rc=$?`, F],
+    [`echo hola\ncd ${F}\necho x > c.txt`, F],
+    [`D=${F}; cd $D; echo x > c.txt`, F],
+    [`test -d ${F} && cd ${F}; echo x > c.txt`, repo],   // con un && delante, el cd puede no correr
+    [`(echo; cd ${F}); echo x > c.txt`, repo],            // adentro de un paréntesis
+    [`echo hola; cd $NOSE; echo x > c.txt`, repo],        // la carpeta no se sabe
+    [`echo hola; pushd ${F}; echo x > c.txt`, repo],
+    [`false &&\ncd ${F}\necho x > c.txt`, repo],             // el && del renglón de antes sigue en el del cd
+    [`touch a; cd ${F}; echo x > c.txt`, repo],             // un programa de antes que no es de los que sólo leen
+    [`echo hola; cd ${path.join(F, 'no')}; echo x > c.txt`, repo],   // una carpeta que no existe
+  ]) assert.equal(bash.cwdDelComando(cmd, repo), esperado, cmd);
+  // lo de antes escribe algo relativo: cae en la de la sesión, y lo de después en la del cd
+  assert.deepEqual(require('../lib/bash-gate-commands.js').carpetasDelComando(`cp x a; cd ${F}; echo x > c.txt`, repo).sort(), [repo, F].sort());
 });
 
 // 🔴 Falla con: contar como segundo `cd` uno que está entre comillas (el texto de un `sed`). Con uno de verdad después,

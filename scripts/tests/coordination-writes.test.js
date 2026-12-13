@@ -562,3 +562,23 @@ test('T15c SedEnSitio_RutaDeWindowsConBarras_SeVe @T-967', () => {
     assert.ok(out.has(ruta), `${cmd} → ${[...out].join(', ')}`);
   }
 });
+
+// 🔴 Falla con: el lector de escrituras que resuelve la salida de un comando con un `cd` en el medio contra la carpeta de
+//    arranque (`cat x; cd <scratchpad>; gh pr checks 1 > c.txt` frenaba como escritura en el repo de arranque), o que
+//    pega a la carpeta del `cd` una ruta que empieza con una variable de valor absoluto (T-1048).
+test('T16 Coordinadora_SigueElCdDelComando @T-1048', (t) => {
+  const toy = casaNueva(t);
+  designar(toy);
+  for (const cmd of [
+    `cat /etc/hosts; echo; cd ${toy.notas}; set -o pipefail; gh pr checks 1 > c.txt 2>&1; echo rc=$?`,
+    `echo hola\ncd ${toy.notas}\ngh pr checks 1 > c.txt`,
+    `cd ${toy.repo} && S=${toy.notas}; for n in 1 2; do gh pr checks $n > $S/c$n.txt; done`,
+  ]) assert.ok(!negada(consola(toy, cmd, COORD, toy.repo)), cmd);
+  // las negativas: el cd lleva a un repo (o al arnés instalado), del principio o del medio
+  for (const cmd of [
+    `echo hola; cd ${toy.repo}; echo x > a.txt`,
+    `cat /etc/hosts; cd ${toy.puesto}; gh pr checks 1 > c.txt`,
+    `cd ${toy.notas}; echo x > a.txt; cd ${toy.repo}; echo y > b.txt`,
+    `echo hola; cd ${toy.arnes}; echo x > a.txt`,
+  ]) assert.ok(negada(consola(toy, cmd, COORD, toy.notas)), cmd);
+});
