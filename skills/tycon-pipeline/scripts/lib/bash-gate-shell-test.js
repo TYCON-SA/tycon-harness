@@ -121,61 +121,83 @@ const CORRE_OTRO = /(?:^|[ \t])(?:-x|--exec)(?=[ \t=]|$)/;
 // lo que puede hacer que la carpeta del laboratorio sea otro repo, en cualquier renglón: un repo o un árbol puesto con
 // una variable o una opción de git, un `.git` que dice `gitdir:`, o un enlace o un montaje
 const OTRO_REPO = /\bGIT_(?:DIR|WORK_TREE|COMMON_DIR|OBJECT_DIRECTORY|NAMESPACE)\b|core\.worktree|--work-tree|--git-dir|gitdir|separate-git-dir|(?:^|[;&|({])[ \t]*(?:sudo[ \t]+)?(?:ln|mount)(?=[ \t])/im;
-// un grupo que empieza entrando a una carpeta del laboratorio: `( cd "$LAB/repo" && …`
-const GRUPO_EN_CARPETA = /^([ \t]*\([ \t]*)(cd[ \t]+("?)\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))((?:\/[\w.-]+){0,2})\3[ \t]*&&.*)$/;
+// un grupo que empieza entrando a una subcarpeta del laboratorio: `( cd "$LAB/repo" && …`
+const GRUPO_EN_CARPETA = /^([ \t]*\([ \t]*)(cd[ \t]+("?)\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))((?:\/[\w.-]+){1,2})\3[ \t]*&&.*)$/;
+// un cambio de carpeta más adentro de la cadena: lo que va después ya no corre en el laboratorio
+const OTRO_CD = /(?:^|[\s;&|(])(?:cd|pushd|popd|chdir)(?=[\s;&|)]|$)|OLDPWD/;
+// el renglón que abre un heredoc, con su marca
+const ABRE_HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1/;
 
 /**
  * El texto de una prueba de shell (`x.test.sh`) sin los git de `INTEGRA` que corren sólo en su laboratorio, para el
  * freno de las constancias. Corren ahí los que van encadenados con `&&` desde el `cd` que abre un grupo
- * (`( cd "$V/sub" && … && git merge rama; … )`): si el `cd` falla, no corren, y lo de después de un `;` no cuenta.
+ * (`( cd "$V/sub" && … && git merge rama; … )`): si el `cd` falla, no corren, y lo de después de un `;` no cuenta. La
+ * cadena no puede cambiar otra vez de carpeta (otro `cd`, `pushd`, `popd`, `$OLDPWD`).
  * La carpeta es del laboratorio cuando `$V` se asigna una sola vez en toda la prueba, con `V=$(mktemp -d)`
  * (`carpetaDeMktemp`, la misma regla que el freno usa para lo que se descomprime), no se borra, ni se lee, ni se
  * cambia de otro modo, y ningún renglón que la nombra hace de ella una copia enlazada de otro repo (`git worktree
- * add`). `sub` tiene a lo sumo dos partes, sin `..`, y la primera no existe en la raíz del disco: si `mktemp` fallara
- * y `$V` quedara vacío, el `cd` va a una carpeta que no existe y no corre nada. Con cualquier señal
- * de otro repo (`OTRO_REPO`, en la prueba o en el comando que la corre) el texto queda como está. Lo que no es un git
- * de `INTEGRA` (lo que escribe el grupo, un `git push`) se sigue mirando como siempre. Límite conocido: una copia
- * enlazada armada en otra carpeta y llevada después al laboratorio (`mv`, `cp -R`) no se ve.
+ * add`). `sub` es obligatoria, tiene a lo sumo dos partes, sin `..`, y la primera no existe en la raíz del disco: si
+ * `$V` quedara vacío (falla `mktemp`, o se asignó en una función o en un subshell), el `cd` va a una carpeta que no
+ * existe y no corre nada (`cd ""`, en cambio, no falla). Con cualquier señal de otro repo (`OTRO_REPO`, en la prueba o
+ * en el comando que la corre) el texto queda como está. Un grupo partido en renglones con `\` se lee unido, salvo que
+ * alguno traiga un comentario o un heredoc; un renglón del cuerpo de un heredoc no abre un grupo. Lo demás del texto
+ * no cambia, y lo que no es un git de `INTEGRA` (lo que escribe el grupo, un `git push`) se sigue mirando como siempre.
+ * Límite conocido: una copia enlazada armada en otra carpeta y llevada después al laboratorio (`mv`, `cp -R`) no se ve.
  */
 function sinIntegracionesDelLaboratorio(archivo, texto, cmd = '') {
   if (typeof texto !== 'string' || !PRUEBA_DE_SHELL.test(path.basename(String(archivo || '')))) return texto;
   if (!texto.includes('mktemp') || OTRO_REPO.test(texto) || OTRO_REPO.test(String(cmd))) return texto;
   const { carpetaDeMktemp } = require('./bash-gate-archives.js');
   const { partesDelCd } = require('./bash-gate-cd-parts.js');
-  // cada renglón con los que le siguen tras una `\` al final (el lector común no los une si la prueba tiene heredocs)
-  const lineas = [];
   const fisicas = texto.split('\n');
-  for (let i = 0; i < fisicas.length; i++) {
-    let l = fisicas[i];
-    while (/(?:^|[^\\])(?:\\\\)*\\$/.test(l) && i + 1 < fisicas.length) l = `${l.slice(0, -1)}${fisicas[++i]}`;
-    lineas.push(l);
-  }
   const delLab = new Map();
   const esDelLab = (v) => {
     if (!delLab.has(v)) {
       const cambiada = new RegExp(`\\b(?:unset|declare|typeset|readonly|printf[ \\t]+-v)[ \\t]+(?:-\\w+[ \\t]+)*${v}\\b|\\$\\{${v}:?[=?]|\\b${v}\\+=`).test(texto)
-        || lineas.some((l) => /worktree/i.test(l) && new RegExp(`\\$\\{?${v}\\b`).test(l));
+        || fisicas.some((l) => /worktree/i.test(l) && new RegExp(`\\$\\{?${v}\\b`).test(l));
       delLab.set(v, !cambiada && carpetaDeMktemp(texto, `$${v}`) !== null);
     }
     return delLab.get(v);
   };
+  const sigue = (l) => /(?:^|[^\\])(?:\\\\)*\\$/.test(l);
+  const salida = [];
   let cambio = false;
-  for (let n = 0; n < lineas.length; n++) {
-    const m = GRUPO_EN_CARPETA.exec(lineas[n]);
-    if (!m || lineas[n].includes('<<')) continue;
-    const [, abre, resto, , v1, v2, sub] = m;
-    const partes = sub.split('/').filter(Boolean);
-    if (partes.includes('..') || (partes[0] && fs.existsSync(path.join(path.parse(process.cwd()).root, partes[0])))) continue;
-    const corte = partesDelCd(resto);
-    if (!corte) continue;
-    const quitar = tramos(corte.antes).map((t) => t.trim()).filter((t) => INTEGRA.test(t) && !CORRE_OTRO.test(t));
-    if (!quitar.length || !esDelLab(v1 || v2)) continue;
-    let antes = corte.antes;
-    for (const t of quitar) antes = antes.split(t).join('true');
-    lineas[n] = `${abre}${antes}${corte.despues}`;
+  let marca = null;
+  for (let i = 0; i < fisicas.length; i++) {
+    const l = fisicas[i];
+    // el cuerpo de un heredoc es texto hasta su marca: pasa tal cual
+    if (marca !== null) { salida.push(l); if (l.trim() === marca) marca = null; continue; }
+    const abre = ABRE_HEREDOC.exec(l);
+    if (abre) { marca = abre[2]; salida.push(l); continue; }
+    // el grupo con sus renglones de continuación, si ninguno trae un comentario o un heredoc
+    let fin = i;
+    while (sigue(fisicas[fin]) && fin + 1 < fisicas.length) fin++;
+    const rango = fisicas.slice(i, fin + 1);
+    const unido = rango.map((x, k) => (k < rango.length - 1 ? x.slice(0, -1) : x)).join('');
+    const m = GRUPO_EN_CARPETA.exec(unido);
+    const limpio = m && !rango.some((x) => x.includes('#') || x.includes('<<'));
+    const nuevo = limpio ? delLaboratorio(m) : null;
+    if (nuevo === null) { salida.push(l); continue; }
+    salida.push(nuevo);
+    i = fin;
     cambio = true;
   }
-  return cambio ? lineas.join('\n') : texto;
+  return cambio ? salida.join('\n') : texto;
+
+  // el grupo sin sus git de INTEGRA, o null si no corre sólo en el laboratorio o no tiene ninguno
+  function delLaboratorio([, abre, resto, , v1, v2, sub]) {
+    const partes = sub.split('/').filter(Boolean);
+    if (partes.includes('..') || fs.existsSync(path.join(path.parse(process.cwd()).root, partes[0]))) return null;
+    const corte = partesDelCd(resto);
+    if (!corte) return null;
+    const enLaCadena = tramos(corte.antes).map((t) => t.trim());
+    if (enLaCadena.slice(1).some((t) => OTRO_CD.test(t))) return null;
+    const quitar = enLaCadena.filter((t) => INTEGRA.test(t) && !CORRE_OTRO.test(t));
+    if (!quitar.length || !esDelLab(v1 || v2)) return null;
+    let antes = corte.antes;
+    for (const t of quitar) antes = antes.split(t).join('true');
+    return `${abre}${antes}${corte.despues}`;
+  }
 }
 
 /**

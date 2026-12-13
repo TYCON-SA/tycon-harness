@@ -258,6 +258,16 @@ test('T8 MergeFueraDelLaboratorio_Frena', () => {
     'worktree.test.sh': LAB(MERGE_EN_EL_LAB, `git -C ${e.copia} worktree add "$LAB/repo"\n`),
     'variable-delante.test.sh': LAB('( cd "$LAB/repo" && GIT_INDEX_FILE=x git merge -q rama )'),
     'rebase-exec.test.sh': LAB('( cd "$LAB/repo" && git rebase -q --exec "bash otro.sh" rama )'),
+    // otro cambio de carpeta en la cadena: el merge corre en la otra
+    'otro-cd.test.sh': LAB(`( cd "$LAB/repo" && git commit -qm x && cd ${e.copia} && git merge -q rama )`),
+    'cd-menos.test.sh': LAB('( cd "$LAB/repo" && cd - && git merge -q rama )'),
+    'pushd.test.sh': LAB(`( cd "$LAB/repo" && pushd ${e.copia} && git merge -q rama )`),
+    'oldpwd.test.sh': LAB('( cd "$LAB/repo" && cd "$OLDPWD" && git merge -q rama )'),
+    // sin subcarpeta: con `$LAB` vacío, `cd ""` no falla y se queda en la copia
+    'sin-subcarpeta.test.sh': LAB('( cd "$LAB" && git merge -q rama )'),
+    // una `\` al final de un comentario o del cuerpo de un heredoc no une el renglón siguiente
+    'comentario.test.sh': LAB('( cd "$LAB/repo" && git checkout -q main ) # C:\\\ngit merge -q rama'),
+    'heredoc.test.sh': LAB('cat > /dev/null <<\'FIN\'\n( cd "$LAB/repo" && git checkout -q main \\\nFIN\ngit merge -q rama'),
   };
   for (const [nombre, texto] of Object.entries(casos)) assert.match(e.freno(conLaPrueba(e, nombre, texto)), /⛔/, nombre);
   // el mismo laboratorio en un guion que no es una prueba, y la prueba buena corrida con un repo puesto por variable
