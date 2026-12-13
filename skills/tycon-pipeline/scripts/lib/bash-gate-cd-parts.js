@@ -41,7 +41,7 @@ const PALABRA = String.raw`(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s;&|()<>'"\\])+`;
 // un cambio de carpeta: `cd`, `pushd`, `popd`, `chdir` (con su carpeta o sin ella), la carpeta de `env -C` (también
 // pegada, `-Csub`, o detrás de otras letras, `-iC sub`), `sudo -D` o `--chdir` (también abreviada: `--chd`), y el `-execdir` de `find`, que corre en
 // la carpeta de cada cosa que encuentra
-const CAMBIO_DE_CARPETA = new RegExp(String.raw`(?:^|[\s;&|({])(?:(cd|pushd|popd|chdir)(?=[\s;&|)}]|$)(?:[ \t]+(${PALABRA}))?|(env|sudo)\b[^;&|\n]*?[ \t](?:-[iv0]*C|-D|--c[\w-]*)(?:=|[ \t]*)(${PALABRA})|find\b((?:[ \t]+(?!-)${PALABRA})*)[^;&|\n]*?[ \t]-execdir\b)`, 'g');
+const CAMBIO_DE_CARPETA = new RegExp(String.raw`(?:^|[\s;&|({])(?:(cd|pushd|popd|chdir)(?=[\s;&|)}]|$)(?:[ \t]+(${PALABRA}))?|(env|sudo)\b[^;&|\n]*?[ \t](?:-[iv0]*C|-D|--c(?:h(?:d(?:ir?)?)?)?(?![\w-]))(?:=|[ \t]*)(${PALABRA})|find\b((?:[ \t]+(?!-)${PALABRA})*)[^;&|\n]*?[ \t]-execdir\b)`, 'g');
 
 /**
  * Las carpetas de los `env` que empiezan en `t`, en orden: todas las `-C`/`--chdir` de cada uno (`env -C a -C b`) y las de

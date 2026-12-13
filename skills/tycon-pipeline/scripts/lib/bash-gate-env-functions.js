@@ -76,33 +76,47 @@ function programaDe(ws) {
   return undefined;
 }
 
+// un shell por su nombre, en cualquier lugar de las palabras
+const NOMBRE_DE_SHELL = /^(?:\S*\/)?(?:sh|bash|zsh|dash|ksh)$/;
+// los programas que corren otro con las palabras que siguen (`env -C "$D" xargs bash`)
+const CORRE_OTRO = /^(?:xargs|parallel)$/;
+
 /**
  * Si un `env -C`/`--chdir` con una carpeta que no se lee tal cual (una variable, `$(…)`, un comodín) corre un shell o un
  * programa por su ruta relativa (T-1096): el lector de guiones no sabe en qué carpeta buscar el guion, y lo que no se sabe
- * frena. Con `env` anidados (`env -C a env -C "$D" bash g.sh`), cuenta cualquiera de sus carpetas.
+ * frena. Mira cada `env` del tramo, esté donde esté (detrás de un `&`, de la cabeza de un `case` o de una función); con
+ * `env` anidados (`env -C a env -C "$D" bash g.sh`), cuenta cualquiera de sus carpetas. Si la carpeta tiene un `$(…)` o
+ * unas comillas invertidas que se partieron en palabras, no se sabe dónde empieza el programa: frena si alguna palabra es
+ * un shell, o si no queda programa.
  */
 function envSinCarpeta(cmd) {
   const t = String(cmd);
   if (!/env/.test(t.replace(/['"\\[\]]/g, ''))) return false;
   const { RUTA_LISA } = require('./bash-gate-cd-parts.js');
-  return comandosAnidados(t).flatMap((x) => tramos(x)).some((tramo) => {
+  const desdeCadaEnv = (tramo) => [...tramo.matchAll(/(?:^|[\s;&|(){}])(?=(?:\S*\/)?env(?:\s|$))/g)].map((m) => tramo.slice(m.index + m[0].length));
+  return comandosAnidados(t).flatMap((x) => tramos(x)).flatMap(desdeCadaEnv).some((tramo) => {
     let r = pelarEnv(tramo);
     let dudosa = false;
     let armada = false;
     for (let k = 0; k < 8 && r.carpetas.length; k++) {
       if (r.carpetas.some((c) => !RUTA_LISA.test(c))) dudosa = true;
-      // una carpeta con `$(…)` o comillas invertidas sin cerrar se partió en palabras (`$(echo sub)`): el programa va
-      // después de la palabra que la cierra
-      if (r.carpetas.some((c) => /\$\([^)]*$/.test(c) || c.split('`').length % 2 === 0)) armada = true;
+      // partida en palabras: un `$(` sin su `)` o unas comillas invertidas sin cerrar (`$(echo sub)` sin comillas)
+      if (r.carpetas.some((c) => (c.match(/\(/g) || []).length > (c.match(/\)/g) || []).length || c.split('`').length % 2 === 0)) armada = true;
       const siguiente = pelarEnv(r.resto);
       if (!siguiente.carpetas.length) break;
       r = siguiente;
     }
     if (!dudosa) return false;
+    const ws = palabrasEnteras(r.resto);
+    if (armada && ws.some((w) => NOMBRE_DE_SHELL.test(w))) return true;
+    // con la carpeta partida, el programa va después de la palabra que la cierra
     let resto = r.resto;
-    if (armada) { const cierre = /[)`](?=\s|$)/.exec(resto); resto = cierre ? resto.slice(cierre.index + 1) : ''; }
-    const programa = programaDe(palabrasEnteras(resto));
-    return programa !== undefined && SHELL_O_GUION.test(programa);
+    if (armada) { const cierre = /[)`]\S*(?=\s|$)/.exec(resto); resto = cierre ? resto.slice(cierre.index + cierre[0].length) : ''; }
+    const delResto = palabrasEnteras(resto);
+    const programa = programaDe(delResto);
+    if (programa === undefined) return armada;
+    if (CORRE_OTRO.test(path.basename(programa))) return delResto.some((w) => NOMBRE_DE_SHELL.test(w) || /\.sh$/i.test(w));
+    return SHELL_O_GUION.test(programa);
   });
 }
 

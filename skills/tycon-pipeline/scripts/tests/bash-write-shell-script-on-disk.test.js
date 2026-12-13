@@ -238,13 +238,16 @@ test('T8 GuionDeShellEnDisco_EnvConCarpeta_Frena — el guion se busca en la car
     for (const cmd of ['env -C "$D" bash o.sh', 'env -C $(echo sub) bash o.sh', 'env -C "$D" ./o.sh', 'env --chdir="$D" sh o.sh',
       'env -C sub env -C "$D" bash o2.sh', 'env -C sub* bash o.sh', 'env -C "$D" A=1 nohup bash o.sh',
       'if true; then env -C "$D" bash o.sh; fi', 'env -C "$D" nice -n 5 bash o.sh', 'env -C "$D" timeout 5 bash o.sh',
-      'while env -C "$D" bash o.sh; do :; done', '! env -C "$D" ./o.sh']) {
+      'while env -C "$D" bash o.sh; do :; done', '! env -C "$D" ./o.sh', 'env -C $(git rev-parse --show-toplevel)/sub bash o.sh',
+      'env -C "$(cd "$(dirname x)" && pwd)" bash o.sh', 'sleep 1 & env -C "$D" bash o.sh', 'case x in x) env -C "$D" bash o.sh;; esac',
+      'f() { env -C "$D" bash o.sh; }; f', 'echo o.sh | env -C "$D" xargs bash']) {
       assert.strictEqual(freno(cmd), SIN_CARPETA, cmd);
     }
     // lo inocente pasa: el guion que no escribe nada que importe, y otro programa en una carpeta que no se lee
     for (const cmd of ['env -C sub bash bien.sh', 'env -C sub true; bash ok.sh', 'env -C "$D" ls', 'env -C "$D" node -e 1',
       'grep -rn "env -C" .', 'bash o.sh', 'env -C "$D" nice -n 5 ls',
-      'env -C "$(git rev-parse --show-toplevel)" npm test -- tests/x.test.js']) {
+      'env -C "$(git rev-parse --show-toplevel)" npm test -- tests/x.test.js', 'env -C $(echo sub) ls', 'env -C "$D" xargs ls',
+      'env CI=1 npm test --coverage']) {
       assert.strictEqual(freno(cmd), '', cmd);
     }
   } finally { fs.rmSync(c.raiz, { recursive: true, force: true }); }
