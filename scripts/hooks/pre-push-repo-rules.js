@@ -22,6 +22,12 @@
  *     mano) y T8 del núcleo de `no-hardcoded-paths.test.js` (una ruta o un servicio fijo). De cada suite, sólo los casos
  *     que recorren el árbol: los dos primeros porque ya rompieron en la CI, los otros porque cuestan menos de 1 s. Los
  *     demás casos arman su juguete y los elige el selector.
+ *   · `guard-libs-check.js` entero (T-1023): la copia propia del freno de producción contra las bibliotecas compartidas
+ *     que copia. Un cambio a una compartida (`shell-parse.js`, dos veces en 7 horas: #2730 y #2734) la dejaba vieja y
+ *     recién lo veía la CI, en T34b de `install-guard.test.sh`, una suite larga que el empuje no corre. No es una
+ *     prueba: es el mismo control que corre T34b, sale 0 si la copia está al día y 1 si alguien tiene que decidir
+ *     (refresh o keep, que dice él). Tarda menos de 1 s, así que corre siempre y no sólo cuando se toca una compartida:
+ *     también ve el otro lado, el freno que empieza a usar algo que la copia no tiene.
  * Un commit cuya suite todavía no trae un caso (una rama sin main al día) no lo corre y lo dice: no es un rojo.
  * Frenan desde el primer día, sin pasar por la sombra de los frenos nuevos (lib/shadow-mode.js): la CI del pedido o la
  * de la cola ya frena el mismo caso, así que no suman una falsa alarma; sólo adelantan el rojo.
@@ -63,6 +69,7 @@ const SUITES = [
   'scripts/tests/git-language.test.js',
   'scripts/tests/test-house.test.js',
   'scripts/tests/no-hardcoded-paths.test.js',
+  'scripts/production/guard-libs-check.js',
 ];
 // de una suite que no es entera una regla, sólo sus casos: cómo empieza el nombre de cada uno
 const CASES = {
