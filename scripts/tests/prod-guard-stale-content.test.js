@@ -155,7 +155,10 @@ caso('T6 TempFolder_Unchanged — un guion de la carpeta temporal se sigue leyen
 // 🔴 Falla con: la marca de «lo que el archivo ya tenía» queda puesta cuando el mismo texto llega después por otra vía
 //    (el código de un `node -e`), y la mención suelta deja de juzgarlo.
 caso('T8 StaleContent_SameTextByAnotherWay_Blocks — el mismo texto del disco, corrido también como node -e, frena', () => {
-  const texto = `const clase = (c) => c; clase(${JSON.stringify(BORRADO)});`;   // sin comillas simples ni salto final
+  // el programa viene escrito en el fixture: la prueba no arma código con un valor
+  const texto = FIX.stale_content.same_text_program;
+  assert.ok(texto.includes(BORRADO), 'el programa del fixture no lleva el borrado de family.block[0]');
+  assert.doesNotMatch(texto, /['\n]/, 'el programa del fixture va sin comillas simples ni salto: se pasa entre comillas simples a node -e');
   escribir('una-linea.js', texto);
   const r = corre(`echo '// otra' >> una-linea.js && node una-linea.js; node -e '${texto}'`);
   assert.strictEqual(r.rc, 2, 'el código de node -e, igual al contenido viejo del archivo, pasó');
