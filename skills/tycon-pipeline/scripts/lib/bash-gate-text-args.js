@@ -1,0 +1,82 @@
+'use strict';
+/**
+ * bash-gate-text-args.js — el comando como lo mira el freno de las constancias para decidir si algo en él puede correr
+ * un texto (parte de bash-gate-records.js).
+ *
+ * POR QUÉ EXISTE. Si el comando puede correr un texto, el freno lee cada texto entre comillas como un comando más. El
+ * lector común contesta que sí ante cualquier sustitución, también la que está entre comillas simples, donde no corre,
+ * y ante cualquier programa que no sabe que no corre texto. Dos lecturas falsas salían de ahí (T-1021):
+ *   · `printf '… `git archive … | tar -x …` …' >> notas.md`: entre comillas simples, ni las comillas invertidas ni
+ *     `$( … )` corren;
+ *   · `node <arnés>/scripts/tools/pending.js create --detail "…"`: la herramienta de pendientes del arnés guarda el
+ *     texto de sus argumentos (en un archivo o en el sitio), no lo corre.
+ * Esto sólo cambia el texto que se le pregunta al lector común; lo demás del freno mira el comando original.
+ *
+ * FALLA CERRADO. Con un `$'…'`, un heredoc o una comilla que no cierra, o si el lector común no ve lo mismo que esta
+ * lectura (un apóstrofo en un comentario), el comando queda como está. La herramienta de pendientes cuenta sólo la del
+ * arnés que corre este freno o la de un arnés instalado, nombrada con su ruta entera (o desde la casa), sin opciones de
+ * `node` delante ni variables asignadas.
+ */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+/** Las herramientas del arnés que guardan el texto de sus argumentos y no lo corren, como rutas reales. */
+function herramientasDeTexto() {
+  const raices = [path.join(__dirname, '..', '..', '..', '..')];
+  try { raices.push(...require('./story-gate-io.js').defaultInstalledRoots()); } catch (_) { /* sin raíces instaladas */ }
+  const out = new Set();
+  for (const r of raices) {
+    try { out.add(fs.realpathSync(path.join(r, 'scripts', 'tools', 'pending.js'))); } catch (_) { /* no está */ }
+  }
+  return out;
+}
+
+/** La ruta real que nombra la palabra, escrita entera o desde la casa; null si es relativa o lleva otra cosa. */
+function rutaReal(palabra) {
+  const casa = os.homedir();
+  const p = String(palabra).replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/)/, casa);
+  if (!path.isAbsolute(p) || /[$`*?[\]{}~]/.test(p)) return null;
+  try { return fs.realpathSync(p); } catch (_) { return null; }
+}
+
+/**
+ * El comando con lo que no corre tapado: las sustituciones de adentro de comillas simples, y `node <herramienta de
+ * texto>` cambiado por `echo`. Si no se puede leer con seguridad, el comando tal cual.
+ * @param {string} cmd
+ * @param {{ posicionesFueraDeComillas?: Function }} [lector] el lector común (sin él, el comando tal cual)
+ */
+function paraVerSiCorreTexto(cmd, lector) {
+  const s = String(cmd);
+  if (!lector || typeof lector.posicionesFueraDeComillas !== 'function') return s;
+  if (s.includes("$'") || s.includes('<<')) return s;
+  const f = lector.posicionesFueraDeComillas(s);
+  let out = '';
+  let q = null;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (q === "'") {
+      if (ch === "'") { q = null; out += ch; continue; }
+      // el lector común tiene que ver esta posición también entre comillas: si no, las dos lecturas no coinciden
+      if (f(i) || (f.esComentario && f.esComentario(i))) return s;
+      out += ch === '`' || ch === '$' || ch === '(' || ch === ')' ? ' ' : ch;
+      continue;
+    }
+    if (ch === '\\') { out += ch + (s[i + 1] || ''); i++; continue; }
+    if (ch === '"') q = q === '"' ? null : '"';
+    else if (ch === "'" && q !== '"') q = "'";
+    out += ch;
+  }
+  if (q) return s;
+  const confiables = herramientasDeTexto();
+  if (!confiables.size) return out;
+  const g = lector.posicionesFueraDeComillas(out);
+  return out.replace(/(^|[;&|\n(){}`]|\$\()([ \t]*)node[ \t]+([^\s;&|<>()`'"]+)(?=[ \t]|$)/g, (m, antes, blancos, ruta, en) => {
+    const donde = en + antes.length + blancos.length;
+    if (!g(donde) || (g.esComentario && g.esComentario(donde))) return m;
+    const real = rutaReal(ruta);
+    return real && confiables.has(real) ? `${antes}${blancos}echo` : m;
+  });
+}
+
+module.exports = { paraVerSiCorreTexto };
