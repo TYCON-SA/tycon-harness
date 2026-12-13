@@ -120,6 +120,12 @@ test('NombreProtegidoDeletreadoConComodines_Frena @fix-T-1069', (t) => {
     [`ls ${PROD}-[[:alpha:]]ndex.json | xargs rm`],
     // una carpeta con comodines puede ser la del estado
     [`rm -rf "$(dirname ~/${T}/*/${PROD}-*.bak)"`],
+    // una carpeta desconocida, aunque la palabra traiga barras
+    [`cd "$D" && echo x > "$(ls ./${PROD}-*.bak | sed 's/.bak$//')"`],
+    // la negación con otra mayúscula sí casa en el shell; la variable adentro de la clase no se lee
+    [`rm ${e}/[!P]roduction-index.json`],
+    [`X=p; rm ${e}/[$X]roduction-index.json`],
+    [`rm ${e}/["p"]roduction-index.json`],
     // fuera de la carpeta del estado cuenta el nombre, como el literal
     [`rm [p]roduction-index.json`],
     [`rm ${m.repo}/produc[ct]ion-memory.json`],
@@ -149,5 +155,18 @@ test('ComodinCualquiera_SigueSinFrenar @fix-T-1069', (t) => {
   ]) {
     const r = decide(m, cmd, cwd);
     assert.ok(!r.frena, `pasa: ${cmd}${cwd ? ` (en ${cwd})` : ''}\n${motivo(r)}`);
+  }
+});
+
+// 🔴 Falla con: una palabra de `[:` repetido sin cerrar hacía que el lector buscara su cierre otra vez en cada uno, y el
+// freno se pasaba de su reloj (T-1069)
+test('ClaseSinCerrarRepetida_DecideATiempo @fix-T-1069', (t) => {
+  const m = mundo(t);
+  for (const w of ['[:'.repeat(8000), `${'[:'.repeat(8000)}]`, `${'[:'.repeat(8000)}\\]`, `${'[a'.repeat(8000)}\\]`]) {
+    const t0 = Date.now();
+    const r = decide(m, `rm -f ${w} ~/${T}/state/${IDX}.json`);
+    const ms = Date.now() - t0;
+    assert.ok(r.frena, `frena: el índice sigue nombrado (${w.slice(-4)})`);
+    assert.ok(ms < 4000, `decide en menos de 4 s (tardó ${ms} ms con ${w.slice(-4)})`);
   }
 });

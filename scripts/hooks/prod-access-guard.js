@@ -3786,9 +3786,10 @@ function escrituraProtegida(cmd, payload) {
     // `sinNombreProtegido`: el comodín está en alcance sólo porque empieza con «production» (no por su carpeta), y no casa
     // con ningún nombre protegido (`production-*.test.js`). Cada nombre en el que se expande es como el literal que sólo
     // EMPIEZA con production (X7): quien lo lee dentro de una sustitución no nombra el alcance (T-1067)
-    // con la carpeta escrita entera: una carpeta con comodines (`~/.tycon/*/…`) o desconocida puede ser la del estado
+    // con la carpeta escrita entera: una carpeta con comodines (`~/.tycon/*/…`) o desconocida puede ser la del estado.
+    // Desconocida también con barras (`cd "$D" && … ./production-*.bak`): la ruta no llega a empezar con `/`
     const sinNombreProtegido = alcance && !i.enRaizTycon && !i.enRaizPipeline && !i.enEstado && nombraProduccion
-      && !i.dirDesconocida && sp.patternIsLiteral(i.dir);
+      && !i.dirDesconocida && i.ruta.startsWith('/') && sp.patternIsLiteral(i.dir);
     return { tipo: null, ruta, alcance, literal, ...(sinNombreProtegido ? { sinNombreProtegido } : {}) };
   };
 

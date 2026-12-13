@@ -1308,11 +1308,13 @@ function parsear(raw, ctx, asignacion, subst) {
       if (c === '?') { dst.push(lit('?')); continue; }
       if (c === '[') {
         const cierre = globClassEnd(s, i);
+        if (cierre === -2) throw new Indecidible('una clase de comodín demasiado larga');
         if (cierre > 0 && cierre < fin) {
           const clase = s.slice(i, cierre + 1);
-          // una clase con un escape o con una clase de POSIX (`[\!p]`, `[[:alpha:]]`) se lee como cualquier letra: sacarle
-          // el escape cambia lo que significa (`[\!p]` pasa a negar), y el lado seguro es casar de más
-          dst.push(lit(/\\|\[[:=.]/.test(clase.slice(1, -1)) ? '?' : clase)); i = cierre; continue;
+          // una clase con un escape, una clase de POSIX, una variable o comillas (`[\!p]`, `[[:alpha:]]`, `[$X]`) se lee
+          // como cualquier letra: sacarle el escape cambia lo que significa (`[\!p]` pasa a negar), la variable no se lee
+          // adentro de la clase, y el lado seguro es casar de más
+          dst.push(lit(/\\|\[[:=.]|[$`'"]/.test(clase.slice(1, -1)) ? '?' : clase)); i = cierre; continue;
         }
         dst.push(lit('\\[')); continue;
       }
@@ -1471,18 +1473,28 @@ function expandWord(raw, ctx, opts) {
 /**
  * Dónde cierra la clase que abre el `[` de `p[i]`, como la lee el shell: un `!` o un `^` al principio niega, un `]`
  * justo después es una letra de la clase, un escape no la cierra y `[:alpha:]` (también `[=a=]` y `[.a.]`) va entero.
- * -1 si no cierra: entonces el `[` es una letra.
+ * -1 si no cierra: entonces el `[` es una letra. -2 si no cierra dentro de TOPE_CLASE letras habiendo un `]` más
+ * adelante: buscar el cierre letra por letra en cada `[` de una palabra larga tarda el cuadrado del largo, y el freno
+ * se pasa de su reloj. Quien la llama lo toma como ilegible (el lado seguro).
  */
+const TOPE_CLASE = 512;
 function globClassEnd(p, i) {
+  const primero = p.indexOf(']', i + 1);
+  if (primero < 0) return -1;
+  if (primero - i > TOPE_CLASE) return -2;
   let k = i + 1;
   if (p[k] === '!' || p[k] === '^') k++;
   if (p[k] === ']') k++;
+  // un `[:` sin su `:]` se busca una sola vez: con `[:` repetido, buscarlo de nuevo en cada uno tarda el cuadrado del largo
+  const sinCierre = new Set();
   while (k < p.length) {
+    if (k - i > TOPE_CLASE) return -2;
     const c = p[k];
     if (c === '\\') { k += 2; continue; }
-    if (c === '[' && /[:=.]/.test(p[k + 1] || '')) {
+    if (c === '[' && /[:=.]/.test(p[k + 1] || '') && !sinCierre.has(p[k + 1])) {
       const fin = p.indexOf(p[k + 1] + ']', k + 2);
-      if (fin >= 0) { k = fin + 2; continue; }
+      if (fin >= 0) { if (fin - i > TOPE_CLASE) return -2; k = fin + 2; continue; }
+      sinCierre.add(p[k + 1]);
     }
     if (c === ']') return k;
     k++;
@@ -1506,12 +1518,15 @@ function patternToRegExp(p, opciones) {
     if (c === '?') { re += '[^/]'; continue; }
     if (c === '[') {
       const k = globClassEnd(p, i);
+      if (k === -2) throw new Error('una clase de comodín demasiado larga');
       if (k > 0) {
         let clase = p.slice(i + 1, k);
         const niega = /^[!^]/.test(clase);
         if (niega) clase = clase.slice(1);
-        // con un escape o una clase de POSIX, cualquier letra: el lado seguro es casar de más
-        re += /\\|\[[:=.]/.test(clase) ? '[^/]' : '[' + (niega ? '^' : '') + clase.replace(/[\]^]/g, '\\$&') + ']';
+        // con un escape o una clase de POSIX, cualquier letra: el lado seguro es casar de más. Lo mismo una negación sin
+        // distinguir mayúsculas: `/[^P]/i` no casa con `p`, y el shell sí (`[!P]roduction`)
+        const floja = /\\|\[[:=.]/.test(clase) || (niega && opciones && opciones.nocase);
+        re += floja ? '[^/]' : '[' + (niega ? '^' : '') + clase.replace(/[\]^]/g, '\\$&') + ']';
         i = k; continue;
       }
     }
