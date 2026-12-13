@@ -2705,3 +2705,80 @@ test('PlanReview_Corredor_ConEntradaDeDevNull_Pasa (T-803)', () => {
     frena(`${corredor} < /dev/null > '${res}'`);
   });
 });
+
+// ── T-1054, lo que encontró el pase adversarial en el lector de los cd que el freno no sigue ──
+function arnesCdSinSeguir() {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'inst-')));
+  const tree = path.join(base, '.tycon', 'harness');
+  fs.mkdirSync(path.join(tree, 'skills'), { recursive: true });
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-'));
+  fs.mkdirSync(path.join(stateDir, 'active'), { recursive: true });
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'repo-')));
+  fs.mkdirSync(path.join(repo, '.git'));
+  const frena = (command) => Boolean((bash.handle({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } }, { stateDir, installedRoots: [tree] }) || {}).block);
+  return { tree, repo, frena };
+}
+
+// 🔴 Falla con: un `touch` después de un cd no seguido que no cuenta como escritura relativa (el lector de los relativos
+//    no lo veía): `git status; cd <arnés>; touch a.txt` pasaba, y `touch <arnés>/a.txt` frena.
+test('CdSinSeguir_TouchDespues_Frena @T-1054', () => {
+  const { tree, frena } = arnesCdSinSeguir();
+  assert.ok(frena(`touch ${tree}/a.txt`), 'el touch directo frena');
+  assert.ok(frena(`git status; cd ${tree}; touch a.txt`), 'el touch después del cd no seguido frena igual');
+  assert.ok(frena(`git status\ncd ${tree}\ntouch a.txt b.txt`));
+});
+
+// 🔴 Falla con: el espacio escapado con barra invertida (`cd /a\ b`) leído como la carpeta `/a\` y una palabra suelta.
+test('CdSinSeguir_EspacioEscapado_EsLaCarpeta @T-1054', () => {
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'repo-')));
+  assert.deepEqual(require('../lib/bash-gate-commands.js').carpetasDelComando('echo x; cd /prot\\ dir; echo > a.txt', repo), [repo, '/prot dir']);
+  assert.deepEqual(require('../lib/bash-gate-commands.js').carpetasDelComando('echo x; cd "/prot dir"; echo > a.txt', repo), [repo, '/prot dir']);
+  // en el arnés con un espacio en el nombre
+  const { tree, frena } = arnesCdSinSeguir();
+  const conEspacio = path.join(tree, 'con espacio');
+  fs.mkdirSync(conEspacio);
+  assert.ok(frena(`git status; cd ${conEspacio.replace(/ /g, '\\ ')}; echo x > a.txt`));
+});
+
+// 🔴 Falla con: cada cd releía su alcance entero (el tiempo crecía con el cuadrado de la cantidad de cd: con 80, 62 s
+//    contra 4,7 s de main en la misma máquina). Se mide contra el mismo comando sin cd, no con un tope de tiempo fijo.
+test('CdSinSeguir_MuchosCd_CreceParejo @T-1054', () => {
+  const { frena } = arnesCdSinSeguir();
+  const conCd = (n) => Array.from({ length: n }, (_, i) => `cd d${i}; echo x > f${i}.txt`).join('\n');
+  const medir = (cmd) => { const t = process.hrtime.bigint(); assert.ok(!frena(cmd)); return Number(process.hrtime.bigint() - t) / 1e6; };
+  medir(conCd(3));
+  const chico = Math.max(medir(conCd(10)), 1);
+  const grande = medir(conCd(80));
+  // 8 veces más cd: main da ~10 veces más tiempo; el cuadrado daba más de 100. Con margen para una máquina cargada
+  assert.ok(grande / chico < 40, `con 80 cd ${grande.toFixed(0)} ms, con 10 ${chico.toFixed(0)} ms`);
+});
+
+// 🔴 Falla con: un tope en la lectura (200 `cd`, 200 destinos relativos, 50 apariciones de un mismo nombre) que dejaba
+//    afuera el `cd` o el relativo que importa, y la escritura en el arnés pasaba (revisor de seguridad de T-1054).
+test('CdSinSeguir_SinTopeQueDejeAfuera @T-1054', () => {
+  const { tree, frena } = arnesCdSinSeguir();
+  const cds = Array.from({ length: 205 }, () => 'cd /tmp').join('; ');
+  assert.ok(frena(`git status; ${cds}; cd ${tree}; echo x > a.txt`), 'más de 200 cd antes');
+  const rel = Array.from({ length: 205 }, (_, i) => `echo x > r${i}.txt`).join('; ');
+  assert.ok(frena(`git status; ${rel}; cd ${tree}; echo x > a.txt`), 'más de 200 relativos antes');
+  const mismo = Array.from({ length: 60 }, () => 'echo x > /tmp/a.txt').join('; ');
+  assert.ok(frena(`git status; ${mismo}; cd ${tree}; echo x > a.txt`), 'el mismo nombre más de 50 veces antes');
+});
+
+// 🔴 Falla con: lo que encontró el segundo pase adversarial de T-1054 y el revisor de seguridad. Un destino escrito con
+//    comillas partidas o escapes no caía en el alcance del cd (su texto sin comillas no está en el comando); `\cd`,
+//    `"cd"` y `'cd'` no contaban como cd; una redirección antes de la carpeta se leía como la carpeta; con más de 64 cd de
+//    relleno, el del arnés quedaba afuera del tope de carpetas por destino; y `echo case` abría un case.
+test('CdSinSeguir_SegundoPase @T-1054', () => {
+  const { tree, frena } = arnesCdSinSeguir();
+  for (const d of ['"a".txt', "a''.txt", 'a\\ b.txt', '"a b".txt']) assert.ok(frena(`git status; cd ${tree}; echo x > ${d}`), d);
+  for (const n of ['\\cd', '"cd"', "'cd'"]) assert.ok(frena(`git status; ${n} ${tree}; echo x > a.txt`), n);
+  for (const r of ['>/dev/null', '2>&1', '> /dev/null']) assert.ok(frena(`git status; cd ${r} ${tree}; echo x > a.txt`), r);
+  const relleno = Array.from({ length: 70 }, (_, i) => `cd /tmp/x${i}`).join('; ');
+  assert.ok(frena(`git status; ${relleno}; cd ${tree}; echo x > a.txt`), '70 cd de relleno');
+  // pasan: el cd entre comillas de un echo no corre, y una redirección después de la carpeta no la cambia
+  assert.ok(!frena(`echo "cd ${tree}"; echo x > a.txt`));
+  assert.ok(!frena('git status; cd /tmp 2>/dev/null; echo x > a.txt'));
+  const { carpetasDelComando } = require('../lib/bash-gate-commands.js');
+  assert.deepEqual(carpetasDelComando('(echo case; cd /x) ; echo > a.txt', '/tmp/base'), ['/tmp/base']);
+});

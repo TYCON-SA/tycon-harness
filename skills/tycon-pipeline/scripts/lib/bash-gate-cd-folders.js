@@ -20,29 +20,95 @@
 const path = require('path');
 
 const esRelativa = (v) => !path.isAbsolute(v) && !/^~/.test(v) && !/^[A-Za-z]:[\\/]/.test(v);
-// tope de `cd` y de destinos armados por comando: un comando con miles no hace crecer la lectura sin fin
+// tope de destinos armados por comando: un comando con miles no hace crecer la lectura sin fin. Los `cd` se leen todos:
+// uno que quedara afuera de un tope dejaría sin juzgar los relativos de su alcance (cada uno cuesta poco: se lee una vez)
 const TOPE = 200;
 // tope de carpetas posibles: cada una se relee en los frenos que recorren las carpetas del comando
 const TOPE_CARPETAS = 32;
+// carpetas que se juzgan enteras por destino: de ahí en más, sólo las que están en una zona protegida o la contienen
+// (juzgar cada una cuesta mirar el disco; ninguna queda afuera por estar después del tope)
+const TOPE_POR_DESTINO = 64;
 // un bucle o una función corren después lo escrito antes de un `cd`
 const REPITE = /(?<![\w-])(?:for|while|until|select)(?![\w-])/;
 const FUNCION = /(?:^|[\s;&|(){}])(?:function[ \t]+[\w.:-]+|[\w.:-]+[ \t]*\(\s*\))[ \t\n]*[{(]/;
-// una palabra del shell: comillas, un `$(…)` con un nivel de paréntesis adentro, o letras sueltas
-const PALABRA = String.raw`(?:'[^']*'|"(?:[^"\\]|\\.)*"|\$\((?:[^()]|\([^()]*\))*\)|` + '`[^`]*`|[^\\s;&|()<>\'"`' + String.raw`])+`;
-const CD = new RegExp(String.raw`(?<![\w./$-])(?:cd|pushd)(?=[\s;&|)]|$)((?:[ \t]+` + PALABRA + ')*)', 'g');
+// una palabra del shell: comillas, un `$(…)` con un nivel de paréntesis adentro, un carácter escapado (`/a\\ b`) o letras
+// sueltas
+const PALABRA = String.raw`(?:'[^']*'|"(?:[^"\\]|\\.)*"|\$\((?:[^()]|\([^()]*\))*\)|` + '`[^`]*`|' + String.raw`\\.|[^\s;&|()<>'"\\` + '`])+';
+// una redirección del `cd` (`>/dev/null`, `2>&1`, `> x`): no es su carpeta
+const REDIRECCION = String.raw`(?:\d*|&)[<>]+&?[ \t]*(?:` + PALABRA + ')?';
+// el nombre también escrito `\cd`, `"cd"` o `'cd'`: el shell lo lee igual (y saltea un alias)
+const CD = new RegExp(String.raw`(?<![\w./$\\-])(?:\\?(?:cd|pushd)|"(?:cd|pushd)"|'(?:cd|pushd)')(?=[\s;&|)<>]|$)((?:[ \t]*` + REDIRECCION + String.raw`|[ \t]+` + PALABRA + ')*)', 'g');
+const ARGUMENTO = new RegExp(REDIRECCION + '|' + PALABRA, 'g');
 
-/** Los destinos relativos de `texto`, con las variables de `raw` (null si alguno no se lee). */
-function relativosOnull(raw, texto) {
-  return require('./bash-gate-commands.js').relativosDe(raw, texto);
+// lo último leído: varios frenos piden las carpetas del mismo comando, y leerlo de nuevo por cada uno cuesta
+const MEMO = new Map();
+const TOPE_MEMO = 16;
+
+/**
+ * `raw` sin comillas ni barras de escape, como lo lee el shell (`"a".txt` es `a.txt`), con la posición en `raw` de cada
+ * carácter: `{ texto, en }`.
+ */
+function sinComillasConPosiciones(raw) {
+  let texto = '';
+  const en = [];
+  let q = null;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i];
+    if (q === "'") { if (c === "'") q = null; else { texto += c; en.push(i); } continue; }
+    if (c === '\\' && i + 1 < raw.length) { texto += raw[i + 1]; en.push(i + 1); i++; continue; }
+    if (q === '"') { if (c === '"') q = null; else { texto += c; en.push(i); } continue; }
+    if (c === "'" || c === '"') { q = c; continue; }
+    texto += c;
+    en.push(i);
+  }
+  return { texto, en };
 }
 
-/** Los destinos relativos de `texto`; si alguno no se lee, los que el lector sí ve. */
-function relativos(raw, texto) {
-  const r = relativosOnull(raw, texto);
-  if (r) return r;
+/**
+ * Lo que `raw` escribe con una ruta relativa, leído una vez para el comando entero, cada destino con dónde aparece:
+ * `{ escritos: [{ t, en }], borrados: [{ t, en }], desconocido }`. `escritos`, lo que el freno juzga escrito
+ * (redirecciones, copias, `touch`, las rutas armadas que se leen); `borrados`, lo que borra o deshace (sólo dice que hay
+ * algo relativo); `desconocido`, una ruta armada que no se lee (puede ser relativa). `en`, las posiciones del texto en
+ * `raw` (con tope): un destino está en el alcance de un `cd` si su texto aparece ahí.
+ */
+function destinosDe(raw) {
   const { expandirRuta } = require('./command-vars.js');
-  const { extractWriteTargets } = require('./bash-gate-targets.js');
-  return extractWriteTargets(texto, { keep: () => true }).filter((t) => esRelativa(String(expandirRuta(raw, t).valor)));
+  const { extractWriteTargets, destinosArmados } = require('./bash-gate-targets.js');
+  const { destinosBorrados } = require('./bash-gate-commands.js');
+  const armados = destinosArmados(raw);
+  // (sin tope: uno que quedara afuera, o una aparición que no se contara, no se juzgaría en el alcance de su `cd`)
+  const plano = sinComillasConPosiciones(raw);
+  const conEn = (ts) => [...new Set(ts)].filter((t) => t && esRelativa(String(expandirRuta(raw, t).valor))).map((t) => {
+    const en = new Set();
+    for (let k = raw.indexOf(t); k >= 0; k = raw.indexOf(t, k + 1)) en.add(k);
+    for (let k = plano.texto.indexOf(t); k >= 0; k = plano.texto.indexOf(t, k + 1)) en.add(plano.en[k]);
+    return { t, en: [...en].sort((a, b) => a - b) };
+  });
+  return {
+    escritos: conEn([...extractWriteTargets(raw, { keep: () => true, vacios: 1 }), ...armados.flatMap((a) => (a.literal ? [a.literal] : a.literales || []))]),
+    borrados: conEn(destinosBorrados(raw).map((d) => d.raw)),
+    desconocido: armados.some((a) => !a.literal && !a.literales),
+  };
+}
+
+/** Lo leído de `raw` desde `baseCwd`: `{ cds, destinos }`, guardado para la próxima vez. `s()` da el texto de `resolverCd`. */
+function lectura(raw, baseCwd, s) {
+  const clave = `${baseCwd}\u0000${raw}`;
+  if (MEMO.has(clave)) return MEMO.get(clave);
+  const texto = s();
+  const v = { cds: cdsDe(raw, texto, baseCwd), destinos: null };
+  v.destinos = v.cds.length ? destinosDe(raw) : { escritos: [], borrados: [], desconocido: false };
+  MEMO.set(clave, v);
+  if (MEMO.size > TOPE_MEMO) MEMO.delete(MEMO.keys().next().value);
+  return v;
+}
+
+/** Si `d` aparece en el tramo de `c`: la primera aparición desde su comienzo (`d.en` va en orden), por búsqueda binaria. */
+function enAlcance(d, c) {
+  let lo = 0;
+  let hi = d.en.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (d.en[m] < c.desde) lo = m + 1; else hi = m; }
+  return lo < d.en.length && d.en[lo] < c.hasta;
 }
 
 /**
@@ -59,7 +125,9 @@ function grupos(s) {
     if (c === '"') { let j = i + 1; while (j < s.length && s[j] !== '"') j += s[j] === '\\' ? 2 : 1; i = j; continue; }
     const enPalabra = i === 0 || /[\s;&|()]/.test(s[i - 1]);
     if (c === '#' && enPalabra) { const j = s.indexOf('\n', i); if (j < 0) break; i = j; continue; }
-    const w = enPalabra && /^(case|esac)(?=[\s;&|)]|$)/.exec(s.slice(i, i + 5));
+    const antes = s.slice(0, i).replace(/[ \t]+$/, '');
+    const enComando = !antes || /[;&|({\n]$/.test(antes) || /(?:^|[^\w-])(?:then|do|else)$/.test(antes);
+    const w = enPalabra && enComando && /^(case|esac)(?=[\s;&|)]|$)/.exec(s.slice(i, i + 5));
     if (w) {
       if (w[1] === 'case') pila.push('case');
       else { const k = pila.lastIndexOf('case'); if (k >= 0) pila.length = k; }
@@ -96,9 +164,10 @@ function cdsDe(raw, s, baseCwd) {
   const vistas = [baseCwd];
   let previa = baseCwd;
   for (const m of s.matchAll(CD)) {
-    if (out.length >= TOPE) break;
-    if (fuera && (!fuera(m.index) || fuera.esComentario(m.index))) continue;
-    const palabras = [...m[1].matchAll(new RegExp(PALABRA, 'g'))].map((x) => x[0]);
+    // (`"cd"` empieza con su comilla, que el lector cuenta adentro: se mira lo de antes)
+    const pos = /^["']/.test(m[0]) ? m.index - 1 : m.index;
+    if (fuera && pos >= 0 && (!fuera(pos) || fuera.esComentario(pos))) continue;
+    const palabras = [...m[1].matchAll(ARGUMENTO)].map((x) => x[0]).filter((w) => !/^(?:\d*|&)[<>]/.test(w));
     while (palabras.length && /^-./.test(palabras[0])) if (palabras.shift() === '--') break;
     const fin = m.index + m[0].length;
     // un `cd` solo va a la casa
@@ -108,10 +177,12 @@ function cdsDe(raw, s, baseCwd) {
     tok = sinComillas(tok);
     const dirs = [];
     if (tok !== '-' && !/\$\(|`/.test(tok)) {
-      // (`~` es la casa de `$HOME`, también si el comando lo asignó antes; sin `$HOME` en el ambiente, la del sistema)
+      // (`~` es la casa de `$HOME`, también si el comando lo asignó antes; sin `$HOME` en el ambiente, la del sistema. Sin
+      // variables ni `~`, la carpeta es el texto: no se lee el comando de nuevo)
       const antes = raw.slice(0, fin);
-      const conHome = literal ? null : expandirRuta(antes, tok.replace(/^~(?=[\\/]|$)/, '$HOME'));
-      const ex = literal ? { valor: tok, sinResolver: [] } : conHome.sinResolver.length ? expandirRuta(antes, tok) : conHome;
+      const tal = literal || (!tok.includes('$') && !tok.startsWith('~'));
+      const conHome = tal ? null : expandirRuta(antes, tok.replace(/^~(?=[\\/]|$)/, '$HOME'));
+      const ex = tal ? { valor: tok, sinResolver: [] } : conHome.sinResolver.length ? expandirRuta(antes, tok) : conHome;
       if (!ex.sinResolver.length) {
         // primero la encadenada desde el `cd` anterior, que es la que corre si todos andan
         for (const d of [previa, ...vistas]) {
@@ -140,10 +211,10 @@ function carpetasPosibles(raw, r, baseCwd) {
   const { leadingCd } = require('./bash-gate-words.js');
   const { resolveTarget } = require('./bash-gate-expansions.js');
   const inicial = leadingCd(raw);
-  const cds = cdsDe(raw, r.s, baseCwd);
+  const { cds, destinos } = lectura(raw, baseCwd, () => r.s);
   // el `cd` del principio que `resolverCd` siguió no cuenta
   const sinSeguir = (r.forma === 'hoy' && inicial) || r.forma === 'minima' ? cds.slice(1) : cds;
-  const conRelativos = (c) => { const x = relativosOnull(raw, raw.slice(c.desde, c.hasta)); return !x || x.length > 0; };
+  const conRelativos = (c) => destinos.desconocido || [...destinos.escritos, ...destinos.borrados].some((d) => enAlcance(d, c));
   if (r.forma !== 'ambiguo' && !sinSeguir.some(conRelativos)) return [r.dir];
   // la carpeta que `resolverCd` eligió va primero: el freno decide con ella (el `cd` del principio que siguió)
   const out = [r.dir, baseCwd];
@@ -166,19 +237,36 @@ function protegidosEnOtrasCarpetas(cmd, carpetas, cwd, protegido) {
   const { resolveTarget } = require('./bash-gate-expansions.js');
   const { resolverCd } = require('./bash-gate-commands.js');
   const out = [];
-  const juzgar = (texto, dirs) => {
-    for (const t of relativos(raw, texto).slice(0, TOPE)) {
-      const v = expandirRuta(raw, t).valor;
-      for (const d of dirs) {
-        const abs = resolveTarget(v, d, process.platform, { homeVariable: true });
-        if (!out.includes(abs) && protegido(abs)) out.push(abs);
-      }
+  const { cds, destinos } = lectura(raw, base, () => resolverCd(raw, base).s);
+  // las zonas que `protegido` mira (el estado, el árbol instalado), para saltear las carpetas que no tocan ninguna
+  const zonas = typeof protegido.zonas === 'function' ? protegido.zonas().filter(Boolean) : null;
+  const { isInside } = require('./atdd-preedit.js');
+  const { realPath } = require('./installed-tree.js');
+  const memo = new Map();
+  const tocaZona = (dir) => {
+    if (!zonas) return true;
+    if (!memo.has(dir)) {
+      const real = realPath(dir);
+      memo.set(dir, zonas.some((z) => isInside(z, dir) || isInside(dir, z) || isInside(z, real) || isInside(real, z)));
     }
+    return memo.get(dir);
   };
-  const cds = cdsDe(raw, resolverCd(raw, base).s, base);
   const deCd = new Set(cds.flatMap((c) => c.dirs));
-  juzgar(raw, [...new Set([base, ...carpetas.filter((c) => !deCd.has(c))])]);
-  for (const c of cds) if (c.dirs.length) juzgar(raw.slice(c.desde, c.hasta), c.dirs);
+  const deLaSesion = [base, ...carpetas.filter((c) => !deCd.has(c))];
+  // (lo que borra no: el freno no lo juzga escrito, tampoco sin `cd`)
+  for (const d of destinos.escritos) {
+    const dirs = new Set(deLaSesion);
+    for (const c of cds) if (c.dirs.length && enAlcance(d, c)) for (const x of c.dirs) dirs.add(x);
+    const v = expandirRuta(raw, d.t).valor;
+    // (con `..` el destino sale de su carpeta: se juzgan todas)
+    const sube = /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(String(v));
+    let i = 0;
+    for (const dir of dirs) {
+      if (i++ >= TOPE_POR_DESTINO && !sube && !tocaZona(dir)) continue;
+      const abs = resolveTarget(v, dir, process.platform, { homeVariable: true });
+      if (!out.includes(abs) && protegido(abs)) out.push(abs);
+    }
+  }
   return out;
 }
 
@@ -188,12 +276,14 @@ function trasCdSinResolver(cmd) {
   if (!/(?:cd|pushd)/.test(raw) || !/[$`]/.test(raw)) return [];
   const { resolverCd } = require('./bash-gate-commands.js');
   const out = [];
-  for (const c of cdsDe(raw, resolverCd(raw, process.cwd()).s, process.cwd())) {
+  const { cds, destinos } = lectura(raw, process.cwd(), () => resolverCd(raw, process.cwd()).s);
+  for (const c of cds) {
     // (entre comillas simples no se expande nada, y `cd -` no nombra ninguna carpeta)
     if (c.dirs.length || c.literal || c.tok === '-') continue;
-    for (const r of relativos(raw, raw.slice(c.desde, c.hasta))) {
+    for (const d of destinos.escritos) {
+      if (!enAlcance(d, c)) continue;
       if (out.length >= TOPE) return out;
-      out.push(`${c.tok.replace(/[\\/]+$/, '')}/${r}`);
+      out.push(`${c.tok.replace(/[\\/]+$/, '')}/${d.t}`);
     }
   }
   return out;

@@ -466,6 +466,7 @@ function handleCarrilEHistoria(event, opts = {}) {
   // empieza con `.` y nombra `..` sube hasta la raíz. Lo que el comodín nombra hoy en el disco, ocultos incluidos, se mira
   // por ruta real (un enlace al estado). Frena de más un comodín escrito en la casa o en la carpeta del arnés.
   const zonas = () => [stateDir, stateReal, ...installedRoots, ...installedRoots.map((r) => installedTree.realPath(r))];
+  protegido.zonas = zonas;
   const zonaQueAlcanzaElComodin = (abs) => {
     // lo que no se sabe (un `$(…)`, comillas invertidas, una variable sin resolver) puede ser cualquier texto: cuenta como
     // `*`. Un `$(…)` sin cerrar es una palabra que el lector cortó en un blanco (`$(date +%F).log` llega como `$(date`):
@@ -955,7 +956,6 @@ function handleCarrilEHistoria(event, opts = {}) {
   const targets = extractWriteTargets(cmdDestinos, { keep, cuentas: leeCuentas(event), vacios: 1 });
   // lo que escriben git apply, am, checkout -- y restore en la copia donde corren: un destino más (bash-gate-git-batch.js)
   const deGit = escriturasDeGitParaElFreno(cmdDestinos, baseCwd, logHookError);
-  // un relativo que cae en una zona desde otra carpeta posible
   const enOtras = protegidosEnOtrasCarpetas(cmdDestinos, carpetas, cwd, protegido);
   if (!skillOff) {
     // una historia que existe y no está en borrador no se escribe por consola (con o sin ejecución abierta)
