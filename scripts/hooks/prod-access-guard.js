@@ -3776,7 +3776,11 @@ function escrituraProtegida(cmd, payload) {
       }
       return { tipo: 'carpeta', ruta, alcance, literal };
     }
-    return { tipo: null, ruta, alcance, literal };
+    // `sinNombreProtegido`: el comodín está en alcance sólo porque empieza con «production» (no por su carpeta), y no casa
+    // con ningún nombre protegido (`production-*.test.js`). Cada nombre en el que se expande es como el literal que sólo
+    // EMPIEZA con production (X7): quien lo lee dentro de una sustitución no nombra el alcance (T-1067)
+    const sinNombreProtegido = alcance && !i.enRaizTycon && !i.enRaizPipeline && NOMBRA_PRODUCCION.test(baseTxt);
+    return { tipo: null, ruta, alcance, literal, ...(sinNombreProtegido ? { sinNombreProtegido } : {}) };
   };
 
   const motivoEscribe = (ruta, raw) => {
@@ -3881,8 +3885,10 @@ function escrituraProtegida(cmd, payload) {
       const v = veredicto(p, cwd, false);
       if (!v) continue;
       if (v.tipo === 'archivo' || v.tipo === 'carpeta') return v.ruta;
-      // un comodín o algo sin resolver en alcance; un nombre literal que sólo EMPIEZA con production, no (X7)
-      if (v.alcance && (!v.literal || r.undecidable || r.unknown)) return v.ruta;
+      // un comodín o algo sin resolver en alcance; un nombre literal que sólo EMPIEZA con production, no (X7), ni un
+      // comodín que empieza con production y no casa con ningún nombre protegido (T-1067: `"t-$(basename $f).log"` con
+      // `for f in scripts/tests/production-*.test.js`)
+      if (v.alcance && ((!v.literal && !v.sinNombreProtegido) || r.undecidable || r.unknown)) return v.ruta;
     }
     return null;
   };

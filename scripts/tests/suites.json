@@ -2263,6 +2263,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1067: un registro local con «production» en el nombre, armado con un comodín que no puede ser un nombre protegido, no es una escritura sobre producción.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-production-named-globs.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/remote-add-test-repos.test.js",
       "requiere": []
