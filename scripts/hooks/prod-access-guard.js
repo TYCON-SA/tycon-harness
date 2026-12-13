@@ -3425,6 +3425,28 @@ const CARPETA_DE_ESTADO = 'state';
 // los dos nombres (`production…`, `produccion…`) y nada más: `product*` es un comodín cualquiera, y frenarlo en un
 // freno sin escape es cómo muere un control (pase adversarial de la tanda P, 2026-09-30)
 const NOMBRA_PRODUCCION = /^(?:production|produccion)/i;
+/**
+ * ¿El comodín deletrea `production`/`produccion` en sus diez primeras letras? Cada letra puede venir escrita, como `?`
+ * o como una clase (`[p]roduction`, `produc[ct]ion`, `p?oduction`): el shell las expande y casan con el nombre
+ * protegido, y el texto crudo no empieza con production. Un `*` antes de completar la palabra corta el deletreo
+ * (`product*`, `*-index.json`): eso es un comodín cualquiera, como en NOMBRA_PRODUCCION. Las mismas reglas de lectura
+ * que `patternToRegExp`.
+ */
+function deletreaProduccion(sp, pat) {
+  const p = String(pat);
+  let k = 0; let letras = 0;
+  while (letras < 10 && k < p.length) {
+    const c = p[k];
+    if (c === '*') return false;
+    if (c === '\\' && k + 1 < p.length) k += 2;
+    else if (c === '[' && p.indexOf(']', k + 2) > 0) k = p.indexOf(']', k + 2) + 1;
+    else k += 1;
+    letras++;
+  }
+  if (letras < 10) return false;
+  let re; try { re = sp.patternToRegExp(p.slice(0, k), { nocase: true }); } catch { return true; }
+  return re.test('production') || re.test('produccion');
+}
 // La mención ENTERA de un nombre protegido dentro de un argumento que no es una ruta: el programa de `python3 -c`,
 // `node -e`, `perl -e` (`os.remove('…/production-memory.json')`). Era la red del texto crudo sobre el segmento entero;
 // ahora es por palabra y con borde de nombre: `production-index.json0` (L3) es OTRO archivo y no se frena.
@@ -3707,7 +3729,9 @@ function escrituraProtegida(cmd, payload) {
     if (/\s/.test(baseTxt)) return null;
     const literal = sp.patternIsLiteral(i.base);
     const n = baseTxt.toLowerCase();
-    const alcance = i.enRaizTycon || i.enRaizPipeline || NOMBRA_PRODUCCION.test(baseTxt)
+    // el nombre dice production escrito, o deletreado con comodines que el shell expande (`[p]roduction-index.json`)
+    const nombraProduccion = NOMBRA_PRODUCCION.test(baseTxt) || (!literal && deletreaProduccion(sp, i.base));
+    const alcance = i.enRaizTycon || i.enRaizPipeline || nombraProduccion
       || (literal && i.dirDesconocida && CATALOGOS.includes(n));
     const ruta = mostrar(i.ruta);
     // una de las dos carpetas protegidas, si el comodín pudiera casar con ella (sin mirar el punto del principio:
@@ -3733,9 +3757,11 @@ function escrituraProtegida(cmd, payload) {
     // `~/.tycon/state/*` vacía la carpeta entera de una vez: para quien borra, es lo mismo que borrarla
     if (i.enEstado && i.base === '*') return { tipo: 'carpeta', ruta, alcance, literal, estado: true };
     let re; try { re = sp.patternToRegExp(i.base, { nocase: true }); } catch { return alcance ? { tipo: 'archivo', ruta, alcance, literal } : null; }
+    // en la carpeta del estado viven el índice, la memoria y las reglas de firewall: ahí todo comodín se compara con ellos,
+    // como en la raíz del pipeline (`~/.tycon/state/*-index.json` casa con el índice aunque no diga production)
     const candidatos = new Set([
-      ...(i.enRaizTycon ? CATALOGOS : []), ...(i.enRaizPipeline ? ESTADOS : []),
-      ...(NOMBRA_PRODUCCION.test(baseTxt) ? NOMBRES_PROTEGIDOS : []),
+      ...(i.enRaizTycon ? CATALOGOS : []), ...(i.enRaizPipeline || i.enEstado ? ESTADOS : []),
+      ...(nombraProduccion ? NOMBRES_PROTEGIDOS : []),
     ]);
     const hit = [...candidatos].find((c) => re.test(c));
     if (hit) return { tipo: 'archivo', ruta: mostrar(i.dir ? `${i.dir === '/' ? '' : i.dir}/${escPatron(hit)}` : escPatron(hit)), alcance, literal, desde: ruta };
@@ -3759,7 +3785,7 @@ function escrituraProtegida(cmd, payload) {
     // `sinNombreProtegido`: el comodín está en alcance sólo porque empieza con «production» (no por su carpeta), y no casa
     // con ningún nombre protegido (`production-*.test.js`). Cada nombre en el que se expande es como el literal que sólo
     // EMPIEZA con production (X7): quien lo lee dentro de una sustitución no nombra el alcance (T-1067)
-    const sinNombreProtegido = alcance && !i.enRaizTycon && !i.enRaizPipeline && NOMBRA_PRODUCCION.test(baseTxt);
+    const sinNombreProtegido = alcance && !i.enRaizTycon && !i.enRaizPipeline && !i.enEstado && nombraProduccion;
     return { tipo: null, ruta, alcance, literal, ...(sinNombreProtegido ? { sinNombreProtegido } : {}) };
   };
 

@@ -92,3 +92,53 @@ test('ComodinEnCarpetaProtegida_SigueFrenando @fix-T-1067', (t) => {
     `cp a "$(ls ${PROD}-*.bak | sed 's/.bak$//')"`,
   ]) assert.ok(decide(m, cmd, m.pipeline).frena, `frena en la raíz del pipeline: ${cmd}`);
 });
+
+// 🔴 Falla con: un nombre protegido deletreado con comodines (`[p]roduction-index.json`) o un comodín en la carpeta del
+// estado (`*-index.json`) borraban el índice de producción sin que el freno lo viera (T-1069)
+test('NombreProtegidoDeletreadoConComodines_Frena @fix-T-1069', (t) => {
+  const m = mundo(t);
+  const e = m.estado;
+  for (const [cmd, cwd] of [
+    [`rm ${e}/[p]roduction-index.json`],
+    [`rm ${e}/produc[ct]ion-index.json`],
+    [`rm ${e}/p?oduction-memory.json`],
+    [`rm ${e}/[!q]roduction-firewall.json`],
+    [`rm ${e}/[Pp][Rr]oduction-index.json`],
+    [`rm ${e}/*-index.json`],
+    [`rm ${e}/*.json`],
+    [`rm ${e}/*-memory.*`],
+    [`cd ${e} && rm [p]roduction-index.json`],
+    [`rm *-firewall.json`, e],
+    [`echo x > ${e}/[p]roduction-index.json`],
+    [`rm "$(ls ${e}/[p]roduction-*)"`],
+    [`rm "$(ls ${e}/*-index.json)"`],
+    // fuera de la carpeta del estado cuenta el nombre, como el literal
+    [`rm [p]roduction-index.json`],
+    [`rm ${m.repo}/produc[ct]ion-memory.json`],
+    [`rm "$(ls [p]roduction-*)"`],
+  ]) {
+    const r = decide(m, cmd, cwd);
+    assert.ok(r.frena, `frena: ${cmd}${cwd ? ` (en ${cwd})` : ''}`);
+  }
+});
+
+test('ComodinCualquiera_SigueSinFrenar @fix-T-1069', (t) => {
+  const m = mundo(t);
+  const e = m.estado;
+  for (const [cmd, cwd] of [
+    // un `*` antes de completar la palabra es un comodín cualquiera fuera de la carpeta del estado
+    [`rm product*`],
+    [`rm *`],
+    [`rm *-index.json`],
+    // deletreado, pero no casa con ningún nombre protegido
+    [`rm [p]roduction-notas.txt`],
+    [`for f in scripts/tests/[p]roduction-*.test.js; do node "$f" > "t-$(basename $f).log"; done`],
+    // en la carpeta del estado, lo que no casa con el índice, la memoria ni el firewall
+    [`rm ${e}/*.log`],
+    [`rm ${e}/session-*.json`],
+    [`rm -f *.lock`, e],
+  ]) {
+    const r = decide(m, cmd, cwd);
+    assert.ok(!r.frena, `pasa: ${cmd}${cwd ? ` (en ${cwd})` : ''}\n${motivo(r)}`);
+  }
+});
