@@ -232,8 +232,10 @@ test('T7 MergeEnElLaboratorioDeLaPrueba_Pasa', () => {
   for (const forma of [c, `${c} > ${log} 2>&1; echo "rc=$?"`, `O=${e.raiz}; ${c} > $O/salida.log 2>&1`, `cd ${e.copia} && ${c}`]) {
     assert.equal(e.freno(forma), '', forma);
   }
-  // también `${LAB}`, el reset del laboratorio y una subcarpeta de dos partes
-  assert.equal(e.freno(conLaPrueba(e, 'lab2.test.sh', LAB('( cd "${LAB}/repo/sub" && git reset -q --hard rama && git merge -q rama )'))), '');
+  // también la variable entre llaves, el reset del laboratorio y una subcarpeta de dos partes (las llaves van armadas
+  // por partes: el texto es de shell, no una plantilla de JS)
+  const conLlaves = '( cd "$' + '{LAB}/repo/sub" && git reset -q --hard rama && git merge -q rama )';
+  assert.equal(e.freno(conLaPrueba(e, 'lab2.test.sh', LAB(conLlaves))), '');
 });
 
 // T8 MergeFueraDelLaboratorio_Frena
