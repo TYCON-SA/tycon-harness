@@ -69,6 +69,8 @@ const BEFORE_SHADOW = {
   'spanish-names': ['new-spanish-name', 'ceiling-raised', 'could-not-look', 'other-repo-missing', 'disabled', 'clean'],
   'session-cap-guard': ['tope'],
   'clear-session': ['otra-sesion'],
+  // el freno de escrituras por consola frenaba antes de anotar en el registro (T-1027)
+  'on-bash-write-gate': ['historia-por-consola', 'estado-del-pipeline', 'constancia', 'carril', 'guardar', 'otra', 'carpeta-sin-resolver', 'escritura'],
 };
 
 const stateDir = (home) => require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(home);
