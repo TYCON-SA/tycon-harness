@@ -47,13 +47,13 @@ function cwdDelComando(cmd, baseCwd) {
 
 /**
  * Las carpetas donde puede caer una escritura relativa del comando: una sola, salvo que sea ambiguo (un segundo `cd`
- * antes de una escritura relativa, fuera de la forma mínima). Ahí, la de la sesión, la del `cd` del principio y la de
- * cada `cd` que se pueda resolver (seguido del anterior, o desde la sesión).
+ * antes de una escritura relativa, fuera de la forma mínima, o un `cd` que no se sigue: T-1054). Ahí, la de la sesión,
+ * la del `cd` del principio y la de cada `cd` que se pueda resolver (seguido del anterior, o desde la sesión).
  */
 function carpetasDelComando(cmd, baseCwd) {
   const r = resolverCd(cmd, baseCwd);
-  if (r.forma !== 'ambiguo') return [r.dir];
   const raw = String(cmd || '');
+  if (r.forma !== 'ambiguo' && (r.forma !== 'hoy' || leadingCd(raw) || !cdsQueCorren(r.s, /\bcd\b/g).length)) return [r.dir];
   const out = [baseCwd];
   const d = leadingCd(raw);
   if (d) out.push(resolveTarget(d, baseCwd));

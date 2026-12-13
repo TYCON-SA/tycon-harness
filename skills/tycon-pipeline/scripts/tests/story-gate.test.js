@@ -649,6 +649,38 @@ test('BashWrite_InstalledTree_SigueElCd @T-1048', () => {
   assert.equal(bash.handle(enElArbol(`echo hola; cd ${scr}; echo x > a.txt`), opts), null);
 });
 
+// 🔴 Falla con: un `cd` que el lector no sigue (lo de antes no es sólo de programas que leen) dejaba los relativos de
+//    después resueltos contra la carpeta de la sesión (`git status; cd <arnés>; echo x > a.txt` escribe en el arnés y
+//    pasaba); con algo relativo escrito antes del cd, el freno miraba una sola de las dos carpetas posibles; y un `cd` a
+//    una carpeta que no se resuelve pero nombra el arnés no se juzgaba (T-1054).
+test('BashWrite_InstalledTree_CdSinSeguir @T-1054', () => {
+  const { tree } = mkInstalled();
+  const stateDir = tmpState();
+  const repo = fs.realpathSync(mkRepo(false));
+  const scr = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scr-')));
+  const ev = (command, cwd = repo) => ({ tool_name: 'Bash', session_id: 's1', cwd, tool_input: { command } });
+  const opts = { stateDir, installedRoots: [tree] };
+  const frena = (cmd, cwd) => Boolean((bash.handle(ev(cmd, cwd), opts) || {}).block);
+  for (const cmd of [
+    `git status; cd ${tree}; echo x > a.txt`,
+    `touch b; cd ${tree}; echo x > a.txt`,
+    `git status\ncd ${tree}\nsed -n 1p x > a.txt`,
+    `git status; cd ${tree} && echo x > a.txt`,
+    `cp x a.txt; cd ${tree}; echo x > c.txt`,
+    `git fetch; cd ${scr}; cd ${tree}; echo x > c.txt`,
+    `T=${tree}; git status; cd $T/$NOSE; echo x > a.txt`,
+  ]) assert.ok(frena(cmd), cmd);
+  // con la sesión parada en el arnés: lo de antes del cd cae en el arnés
+  assert.ok(frena(`cp x a.txt; cd ${scr}; echo x > c.txt`, tree));
+  // las que no tocan el arnés siguen pasando: el cd no seguido va afuera, o no se sabe adónde y no nombra el arnés
+  for (const cmd of [
+    `git status; cd ${scr}; echo x > a.txt`,
+    `touch b; cd ${scr}; echo x > a.txt`,
+    `git status; cd $NOSE; echo x > a.txt`,
+    `git status; cd ${tree}; echo x > ${scr}/a.txt`,
+  ]) assert.equal(bash.handle(ev(cmd), opts), null, cmd);
+});
+
 test('BashWrite_InstalledTree_OtherForms', () => {
   // otras formas posibles: sed/perl en sitio sobre un archivo que no es código, el
   // destino de cp/mv escondido por una redirección final o dado con -t, y las redirecciones &> >| >&
@@ -989,6 +1021,31 @@ test('Freno_CdEnElMedio_SeSigue @T-1048', () => {
   ]) assert.equal(bash.cwdDelComando(cmd, repo), esperado, cmd);
   // lo de antes escribe algo relativo: cae en la de la sesión, y lo de después en la del cd
   assert.deepEqual(require('../lib/bash-gate-commands.js').carpetasDelComando(`cp x a; cd ${F}; echo x > c.txt`, repo).sort(), [repo, F].sort());
+});
+
+// 🔴 Falla con: un `cd` que no se sigue (lo de antes escribe, adentro de un paréntesis, detrás de un `||`) que no suma su
+//    carpeta a las posibles: los relativos de después se juzgaban sólo contra la de la sesión (T-1054).
+test('Freno_CdSinSeguir_SumaSuCarpeta @T-1054', () => {
+  const { carpetasDelComando } = require('../lib/bash-gate-commands.js');
+  const repo = fs.realpathSync(mkRepo(false));
+  const F = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fuera-')));
+  for (const cmd of [
+    `git status; cd ${F}; echo x > c.txt`,
+    `touch b; cd ${F}; echo x > c.txt`,
+    `git status; (cd ${F}; echo x > c.txt)`,
+    `git status; cd ${F} || exit; echo x > c.txt`,
+  ]) assert.deepEqual(carpetasDelComando(cmd, repo).sort(), [repo, F].sort(), cmd);
+  // los que se siguen, o sin cd, siguen dando una sola
+  for (const [cmd, esperado] of [
+    [`cd ${F}; touch b; echo x > c.txt`, F],
+    [`echo hola; cd ${F}; echo x > c.txt`, F],
+    [`git status; echo x > c.txt`, repo],
+  ]) assert.deepEqual(carpetasDelComando(cmd, repo), [esperado], cmd);
+  // la carpeta que no se resuelve no se suma: sus relativos los juzga el freno como destinos sin resolver
+  assert.deepEqual(carpetasDelComando(`git status; cd $NOSE; echo x > c.txt`, repo), [repo]);
+  const { trasCdSinResolver } = require('../lib/bash-gate-cd-folders.js');
+  assert.deepEqual(trasCdSinResolver(`git status; cd $T/$NOSE; echo x > a.txt`), ['$T/$NOSE/a.txt']);
+  assert.deepEqual(trasCdSinResolver(`cd ${F}; echo x > a.txt`), []);
 });
 
 // 🔴 Falla con: contar como segundo `cd` uno que está entre comillas (el texto de un `sed`). Con uno de verdad después,
