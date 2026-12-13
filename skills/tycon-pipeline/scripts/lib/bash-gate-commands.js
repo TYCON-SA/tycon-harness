@@ -1059,9 +1059,8 @@ const ENVOLTORIOS_DEL_GUION = { env: /^-[iv0]*[uCSPa]$|^--[ucsa][\w-]*$/, time: 
 const SHEBANG_DE_SHELL = /^#!\s*\S*?(?:\/|\benv\s+(?:-\S+\s+)*)(?:sh|bash|zsh|dash|ksh)\b/;
 
 /**
- * Los guiones de shell que ya están en el disco y el comando corre: con `sh`, `bash`, `zsh`, `dash`
- * o `ksh` (también detrás de `env`, `time`, `nice`, `nohup`, `command`, `exec` o `xargs`), con `.` o `source`, como
- * programa (`./g.sh`, si empieza con `#!` de un shell o termina en `.sh`) o por la entrada (`sh < g.sh`, `bash -s < g.sh`).
+ * Los guiones de shell del disco que el comando corre: con un shell (también detrás de `env`, `time`, `nice`, `nohup`,
+ * `command`, `exec` o `xargs`), `.` o `source`, como programa (`./g.sh`, con `#!` de un shell o `.sh`) o por la entrada.
  * Devuelve [{ archivo, texto, grande, argv }]: `grande` si pasa de `tope` (su texto, hasta `topeDuro`, sólo para buscar un
  * nombre; vacío más allá); `argv`, las palabras que le pasa, sin comillas. El hallado en otra carpeta posible (`env -C sub`,
  * T-1096) lleva delante un `cd` a ella. Los del árbol instalado no cuentan; los de un `-c` los lee `comandosAnidados`, y los
@@ -1071,8 +1070,7 @@ function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, t
   const out = [];
   const vistos = new Set();
   const resolver = (raw, base) => resolveTarget(expandirRuta(cmd, raw).valor, base, process.platform, { homeVariable: true });
-  // `$PWD` o `${PWD}` delante del guion es la carpeta desde donde corre: `bash $PWD/g.sh` se lee también como `bash ./g.sh`,
-  // y tal cual. Sin la regla del lector de intérpretes: se lee en cada carpeta posible, y uno de más sólo frena de más
+  // `bash $PWD/g.sh` se lee también como `bash ./g.sh`, y tal cual: en cada carpeta posible (uno de más sólo frena de más)
   const formas = (raw) => {
     const desdeAca = palabraDelShell(raw).replace(/^\$(?:PWD\b|\{PWD\})(?=[\\/]|$)/, '.');
     return desdeAca === palabraDelShell(raw) ? [raw] : [raw, desdeAca];
