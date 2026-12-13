@@ -441,6 +441,9 @@ test('T22 PrePushRules_ContractCases_OnlyTheirCases_RedStops — los contratos d
 // los controles rápidos de todo el árbol (T-1007): sus rojos salían recién en la CI (#2704, #2711)
 const TODO_EL_ARBOL = ['scripts/tests/harness-place.test.js', 'scripts/tests/git-language.test.js', 'scripts/tests/test-house.test.js', 'scripts/tests/no-hardcoded-paths.test.js'];
 
+// la copia propia del freno de producción (T-1023): un cambio a una compartida la dejaba vieja y lo veía recién la CI
+const GUARD_LIBS = 'scripts/production/guard-libs-check.js';
+
 /** El repo de juguete del arnés, en una casa de prueba (scripts/lib/lab-home.js): HOME, repos y git sin la máquina. */
 function laboratorioEnCasa(t, suites) {
   const cp = casaDePrueba('pre-push-repo-rules');
@@ -478,9 +481,41 @@ test('T23 PrePushRules_WholeTreeChecks_RunBeforePush_RedStops — los controles 
     assert.ok(rojo.err.includes(`la regla ${suite} salió en rojo`), rojo.err);
   }
   // todas las del gancho verdes: el empuje sale y las cuenta a todas
-  const todas = [...SUITES, ...TODO_EL_ARBOL];
+  const todas = [...SUITES, ...TODO_EL_ARBOL, GUARD_LIBS];
   assert.deepStrictEqual([...todas].sort(), [...DEL_GANCHO].sort(), 'las suites de esta prueba ya no son las del gancho');
   const verde = laboratorioEnCasa(t, Object.fromEntries(todas.map((s) => [s, CASES[s] ? casosDeJuguete(CASES[s]) : VERDE])));
   assert.strictEqual(verde.code, 0, verde.err);
   assert.ok(verde.err.includes(`${todas.length} de ${todas.length} en verde`), verde.err);
+});
+
+
+/** El freno de juguete con su copia propia de una biblioteca que usa; `compartida`: cómo quedó la del arnés. */
+function frenoConCopia(compartida) {
+  const copia = 'function usada() { return 1; }\nmodule.exports = { usada };\n';
+  const blob = require('crypto').createHash('sha1').update(`blob ${Buffer.byteLength(copia)}\0`).update(copia).digest('hex');
+  return {
+    [GUARD_LIBS]: fs.readFileSync(path.join(RAIZ, GUARD_LIBS), 'utf8'),
+    'scripts/production/guard-libs/lib/compartida.js': copia,
+    'scripts/production/guard-libs/sources.json': `${JSON.stringify({ files: [{ copy: 'lib/compartida.js', source: 'scripts/lib/compartida.js', reviewed: blob }] })}\n`,
+    'scripts/lib/compartida.js': compartida,
+    // lo que corre del freno además de la copia: guard-libs-check.js busca ahí qué usa
+    'scripts/hooks/prod-access-guard.js': "const lib = require('../lib/compartida.js');\nlib.usada();\n",
+    'scripts/production/production-index.js': '\n',
+    'scripts/production/tycon-prod-sql': '\n',
+  };
+}
+
+test('T24 PrePushRules_GuardLibsStale_Stops — la copia del freno de producción vieja frena el empuje con su arreglo; al día, sale (T-1023)', (t) => {
+  const { SUITES: DEL_GANCHO } = require(GUION);
+  assert.ok(DEL_GANCHO.includes(GUARD_LIBS), 'guard-libs-check.js no está entre las reglas del empuje');
+  // la compartida cambió en lo que el freno usa y nadie lo decidió: lo que veía T34b de install-guard.test.sh en la CI
+  const vieja = laboratorioEnCasa(t, frenoConCopia('function usada() { return 2; }\nmodule.exports = { usada };\n'));
+  assert.notStrictEqual(vieja.code, 0, `el empuje salió con la copia del freno vieja\n${vieja.err}`);
+  assert.ok(vieja.err.includes(`la regla ${GUARD_LIBS} salió en rojo`), vieja.err);
+  assert.match(vieja.err, /lib\/compartida\.js: scripts\/lib\/compartida\.js cambió en lo que el freno usa/, 'no dice qué copia quedó vieja');
+  assert.match(vieja.err, /guard-libs-check\.js refresh lib\/compartida\.js/, 'no dice cómo arreglarlo');
+  // la compartida igual a la copia: el empuje sale
+  const alDia = laboratorioEnCasa(t, frenoConCopia('function usada() { return 1; }\nmodule.exports = { usada };\n'));
+  assert.strictEqual(alDia.code, 0, alDia.err);
+  assert.ok(alDia.err.includes('1 de 1 en verde'), alDia.err);
 });
