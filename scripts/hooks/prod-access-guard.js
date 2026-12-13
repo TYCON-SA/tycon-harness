@@ -1840,8 +1840,7 @@ function llavesAbiertas(t) {
     // abierta da el nombre exacto de un cliente (`flock /tmp/l {sqlcmd,$X} -S …`): un comodín con llaves de un argumento
     // (`find . -name '*{sql,dump}*' -size +1M`, `rg -g '{sql,db}*' -S`) no es un cliente
     if (k !== 0 && k !== delPrograma) {
-      if (!e || !(e.unknown || e.undecidable)) continue;
-      for (const p of e.patterns) {
+      for (const p of (e && (e.unknown || e.undecidable) ? e.patterns : [])) {
         if (!sp.patternIsLiteral(p)) continue;
         const n = nombreDeClienteEn(sp.patternToLiteral(p));
         if (FORMAS_DE_SERVIDOR[n]) posibles.add(n);
