@@ -2922,7 +2922,8 @@ function clasificar(palabras0, crudas0, ctx) {
   const delEnvoltorio = palabras0.slice(0, palabras0.length - w.length)
     .map((x, k) => ({ x, raw: crudas0[k] ? crudas0[k].raw : x }))
     .filter(({ x, raw }) => /^[A-Za-z_]\w*=/.test(x !== null ? x : raw))
-    .map(({ raw }) => ({ nombre: String(raw).slice(0, String(raw).indexOf('=')), valor: String(raw).slice(String(raw).indexOf('=') + 1) }));
+    // el nombre, de la palabra ya leída (sin sus comillas: `env 'CI=true'`); de la escrita sólo si el valor no se sabe
+    .map(({ x, raw }) => { const n = x !== null ? x : String(raw); return { nombre: n.slice(0, n.indexOf('=')), valor: String(raw).slice(String(raw).indexOf('=') + 1) }; });
   if (delEnvoltorio.length) {
     const e = ctx.escrito || { crudas: [], asignaciones: [] };
     ctx = { ...ctx, escrito: { ...e, asignaciones: [...e.asignaciones, ...delEnvoltorio] } };
