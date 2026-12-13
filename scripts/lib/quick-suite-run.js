@@ -143,6 +143,10 @@ function run(args) {
     env.HOME = casa;
     env.USERPROFILE = casa;
     delete env.TYCON_HOME;
+    // En la casa vacía no está el enlace del arnés instalado, que es como lo encuentran las skills de un clon aparte
+    // (lib/harness-path.js); sin él, el freno de escrituras de consola no tiene el lector común de comandos y tira al
+    // cargar. Este guion es parte de un arnés: se les dice ese. Una variable que ya trae quien lo lanza no se pisa
+    if (!env.TYCON_GUIDES_DIR && !env.TCG) env.TYCON_GUIDES_DIR = path.resolve(__dirname, '..', '..');
     const fin = (rc) => { borrarCasa(); resolve(rc); };
     child = spawn(process.execPath, args, { windowsHide: true, stdio: 'ignore', env });
     child.on('error', () => fin(1));
