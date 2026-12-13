@@ -3625,7 +3625,7 @@
       "requiere": []
     },
     {
-      "__nota": "T-551: la regla salida-cortada del freno de pruebas (scripts/lib/test-output-cut.js): una corrida de pruebas por tail/head se reconoce (también con grep en el medio, |&, un grupo o Select-Object) y un tail de otra cosa o la prueba mandada a un archivo no; en sombra deja pasar; el dato «dio por verde» de la sombra; el gancho entero con casa de juguete.",
+      "__nota": "T-551: la regla salida-cortada del freno de pruebas (scripts/lib/test-output-cut.js): una corrida de pruebas por tail/head se reconoce (también con grep en el medio, |&, un grupo o Select-Object) y un tail de otra cosa o la prueba mandada a un archivo no; nunca frena y avisa una vez por sesión; fuera de la sombra aunque un perfil viejo la nombre; el dato «dio por verde» de la sombra; el gancho entero con casa de juguete.",
       "raiz": "arnes",
       "ruta": "tests/test-output-cut.test.js",
       "requiere": []
