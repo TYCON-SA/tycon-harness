@@ -675,7 +675,7 @@ test('BashWrite_InstalledTree_CdSinSeguir @T-1054', () => {
     `git status; cd $(echo ${tree}); echo x > a.txt`,
     `pushd ${tree}; echo x > a.txt`,
     `cd ${scr}; pushd ${tree}; echo x > a.txt`,
-    `HOME=${base}; git status; cd; echo x > .tycon/harness/a.txt`,
+    `USERPROFILE=${base} HOME=${base}; git status; cd; echo x > .tycon/harness/a.txt`,
     // el alcance del cd no lo corta un `)` de comentario o de case, ni un cd que puede no correr o que se deshace
     `git status\ncd ${tree}\n# 1) marca\necho x > a.txt`,
     `git status; cd ${tree}; case x in x) echo x > a.txt;; esac`,
