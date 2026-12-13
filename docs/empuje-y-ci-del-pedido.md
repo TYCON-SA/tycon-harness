@@ -38,6 +38,7 @@ no trae un caso (una rama sin main al día), no se corre, se dice y el empuje sa
 | Caso | Qué mira | Rojo que se veía recién en la CI |
 |---|---|---|
 | T6b de `site-server.test.js` | La imagen del sitio copia cada archivo que el sitio carga | T-958, el P8 del #2595, #2614, #2637 |
+| T39a de `site-server.test.js` | El texto del sitio no nombra una nube fuera de `cloud/`, `auth-providers/` y `deploy/` | T-1034, #2512 |
 | Los dos T16 de `split-contract.test.js` | Lo que carga el despachador partido es sensible | El de la 9.18: marker.js empezó a cargar código de pantalla |
 | T20 de `first-story.test.js` | marker.js corre con las skills en un clon aparte | El de la 9.15: «Cannot find module» desde un clon aparte |
 | T3 de `tycon-home.test.js` | El techo de rutas escritas a mano de la carpeta de configuración del agente | T-677: seis merges con el mismo rojo |
