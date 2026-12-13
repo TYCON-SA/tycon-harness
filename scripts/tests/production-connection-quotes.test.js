@@ -283,6 +283,10 @@ test('T4l MuchasVariablesSeguidas_ContestaATiempo — el lugar de la clave se mi
     // Fable: cientos de copias que abren las llaves, con miles de claves cada una; mirar si cada clave estaba en prosa
     // recorría todas las copias (antes ~4 s; con más alternativas también tarda main, por el lector de llaves)
     `dotnet run {${'a,'.repeat(127)}a}";${'Server=a;'.repeat(3000)}Server=${PROD}"`,
+    // Fable: cientos de copias sin la clave y miles de valores distintos en otra palabra; buscar la clave de nuevo por
+    // cada valor releía enteras las copias que no la tienen
+    // (antes ~10 s con 128 alternativas; con 512 también tarda main, por el lector de llaves)
+    `dotnet run {${Array.from({ length: 128 }, (_, i) => 'x' + i).join(',')}}${'add'.repeat(4000)} "${Array.from({ length: 1400 }, (_, i) => `Addr=v${i};`).join('')}Server=${PROD}"`,
   ];
   for (const cmd of comandos) {
     assert.ok(cmd.length < 32 * 1024, `el caso tiene que medir menos de 32 KB (${cmd.length})`);

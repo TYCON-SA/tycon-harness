@@ -4995,17 +4995,26 @@ function enProsaLeida(t, k, valor, ctx) {
     // lo que no cambia de una aparición a otra se mira una vez por palabra: con miles de apariciones en una palabra
     // larga, mirarlo en cada una crecía con el cubo del largo. La búsqueda salta de aparición en aparición en la palabra
     // en minúsculas, salvo que pasarla a minúsculas cambie su largo (unas pocas letras de Unicode): ahí, letra por letra
+    // Dónde aparece cada clave en cada palabra también se busca una vez: con un contexto, buscarla de nuevo por cada valor
+    // releía enteras las copias que no la tienen
     let info = ctx && ctx.info[n];
     if (!info) {
       const baja = palabra.toLowerCase();
-      info = { conBlanco: /\s/.test(palabra), ultimoPuntoYComa: palabra.lastIndexOf(';'), baja, saltar: baja.length === palabra.length };
+      info = { conBlanco: /\s/.test(palabra), ultimoPuntoYComa: palabra.lastIndexOf(';'), baja, saltar: baja.length === palabra.length, apariciones: new Map() };
       if (ctx) ctx.info[n] = info;
     }
     const { conBlanco, ultimoPuntoYComa, baja, saltar } = info;
-    const siguiente = (desde) => (saltar ? baja.indexOf(k, desde) : desde);
-    for (let desde = siguiente(0); desde >= 0 && desde + k.length <= palabra.length; desde = siguiente(desde + 1)) {
+    let apariciones = info.apariciones.get(k);
+    if (!apariciones) {
+      apariciones = [];
+      if (saltar) for (let d = baja.indexOf(k); d >= 0; d = baja.indexOf(k, d + 1)) apariciones.push(d);
+      else {
+        for (let d = 0; d + k.length <= palabra.length; d++) if (palabra.slice(d, d + k.length).toLowerCase() === k) apariciones.push(d);
+      }
+      info.apariciones.set(k, apariciones);
+    }
+    for (const desde of apariciones) {
       if (ctx && ++ctx.pasos > TOPE_DE_PROSA) return false;
-      if (palabra.slice(desde, desde + k.length).toLowerCase() !== k) continue;
       if (/[\p{L}\p{N}_]/u.test(palabra[desde - 1] || '')) continue;
       let i = desde + k.length;
       while (i < palabra.length && /\s/.test(palabra[i])) i++;
