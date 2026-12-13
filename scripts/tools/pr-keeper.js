@@ -33,8 +33,7 @@
  *   · sus comprobaciones en rojo: lee por qué en el registro de la CI (`ci.why`). Si falta la constancia del dueño, avisa
  *     con el comando que la pide. Si ningún trabajo en rojo dice por qué (un rojo por azar: la máquina, un corte, la red)
  *     relanza lo que falló (`ci.rerun`), una vez por punta; si vuelve a salir en rojo, avisa que lo mire una persona. Un
- *     rojo que el informe explica (suites, controles, un hallazgo de calidad, un paso) es del pedido: avisa con el motivo
- *     y no lo relanza.
+ *     rojo que el informe explica (suites, controles, un paso) es del pedido: avisa con el motivo.
  *   Sólo toca los pedidos de la persona de esta máquina (los que la misma lectura deja en own-prs.json): el de otra
  *   persona, el de afuera o uno que no se sabe de quién es, lo avisa y no lo toca. Una ejecución cancelada no se relanza.
  *   Topes: cada tipo de arreglo, uno por pedido por hora; tres por vuelta en toda la máquina; cada uno una sola vez por punta. Cada
