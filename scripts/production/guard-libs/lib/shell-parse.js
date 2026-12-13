@@ -1561,6 +1561,19 @@ function expandirConLlavesEnClase(raw, ctx, opts, pos) {
     sumar(expandWord(comodin, ctx, o));
     const sinVacias = comodin.replace(/\/\*(?=\/)/g, '');
     if (sinVacias !== comodin) sumar(expandWord(sinVacias, ctx, o));
+    // una barra dentro de unas llaves puede no salir en la alternativa que arma el shell, y con un `..` después cambia
+    // qué carpeta cancela: también la palabra con esas barras como `*`
+    const marcas = new Int32Array(raw.length + 1);
+    for (let j = pos; j < raw.length; j++) {
+      const sj = saltoCrudo(raw, j);
+      if (sj >= 0) { j = sj; continue; }
+      if (raw[j] !== '{') continue;
+      const k = cierreDe(raw, j);
+      if (k > j) { marcas[j + 1]++; marcas[k]--; }
+    }
+    let dentro = 0; let sinBarras = '';
+    for (let j = 0; j < raw.length; j++) { dentro += marcas[j]; sinBarras += dentro > 0 && raw[j] === '/' ? '*' : raw[j]; }
+    if (sinBarras !== raw) sumar(expandWord(comodinDesde(sinBarras, pos), ctx, o));
     res.reason = res.reason || 'llaves y corchetes que no se pueden expandir';
   }
   res.glob = res.patterns.some((p) => !patternIsLiteral(p));

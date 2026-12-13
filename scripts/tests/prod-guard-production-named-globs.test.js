@@ -170,6 +170,8 @@ test('NombreProtegidoDeletreadoConComodines_Frena @fix-T-1069', (t) => {
     // llaves que no se pueden expandir en una carpeta anterior (que puede salir vacía), y en el estado con otro programa
     [`rm -rf ./${'{,}'.repeat(7)}/${T.slice(0, -1)}{[n,[n}]`, m.casa],
     [`chmod 000 ${e}/{[p,[p}]roduction-index.json${'{,}'.repeat(6)}`],
+    // una barra dentro de unas llaves que no sale en la alternativa, con un `..` después
+    [`mkdir -p ${T}/zx && rm -f ${T}/${'{,}'.repeat(6)}z[x{a],/a]}/../${PROD}.json`, m.repo],
     [`rm ${e}/["\$(echo "p]")"]roduction-index.json`],
     [`rm ${e}/[\`echo ]\`p]roduction-index.json`],
     // fuera de la carpeta del estado cuenta el nombre, como el literal
