@@ -1662,6 +1662,35 @@ test('T18_MergeSubject_TopicThenNumber_Passes_AndTheOtherServersFormIsInternalHi
   assert.strictEqual(hook(create("'feat(x): una cosa'")).status, 2, 'tampoco el del pedido');
 });
 
+// Un `gh` cuyo archivo del cuerpo no se puede leer frena («no pude mirar»), y el mensaje enseña la forma que sí se lee:
+// el archivo escrito antes, en otra llamada, con su ruta completa. Nunca un interruptor para saltearlo.
+test('T18b_BodyFileUnreadable_Blocks_AndTeachesTheReadableForm', (t) => {
+  const fx = lab(t);
+  git(fx.work, ['remote', 'set-url', 'origin', 'https://github.com/acme/widgets.git']);
+  const hook = (command, cwd = fx.work) => spawnSync(process.execPath, [path.join(fx.harness, 'scripts/hooks/public-push-guard.js')], {
+    cwd, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd }), encoding: 'utf8',
+    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull,
+      TYCON_PUBLISH_DENYLIST: fx.list },
+  });
+  const missing = path.join(fx.root, 'no-existe', 'cuerpo.md').split(path.sep).join('/');
+  const create = (bodyFile) => `gh pr create --repo 'acme/widgets' --base 'main' --head 'feat/x' --title 'feat(x): una cosa' --body-file '${bodyFile}'`;
+  const gone = hook(create(missing));
+  assert.strictEqual(gone.status, 2, `un cuerpo que no está no sale\n${gone.stderr}`);
+  assert.match(gone.stderr, /no pude mirar lo que publica/);
+  assert.match(gone.stderr, /el archivo no está en esa ruta/, 'dice por qué no lo leyó');
+  assert.match(gone.stderr, /--body-file <archivo>/, 'y qué forma sí lee');
+  assert.doesNotMatch(gone.stderr, /TYCON_[A-Z_]+=0/, 'nunca enseña un interruptor');
+  // una carpeta no es un archivo común: frena igual, con la forma que sí lee
+  const folder = hook(create(fx.root.split(path.sep).join('/')));
+  assert.strictEqual(folder.status, 2);
+  assert.match(folder.stderr, /un archivo común que ya exista/);
+  assert.match(folder.stderr, /--body-file <archivo>/);
+  // escrito antes y con su ruta completa, pasa
+  write(fx.root, 'cuerpo.md', 'feat(x): una cosa\n\nEl detalle.\n');
+  const written = hook(create(path.join(fx.root, 'cuerpo.md').split(path.sep).join('/')));
+  assert.strictEqual(written.status, 0, `escrito antes, pasa\n${written.stderr}`);
+});
+
 // ── T79: el aviso de la lista atrasada ─────────────────────────────────────────────────────
 // El freno lee la lista de un clon (el de mantenimiento, el que la máquina mantiene, el arnés que corre): la de su rama
 // principal remota, como la conoce el clon. Leída del disco, un clon parado atrás frenaría a quien mantiene por su propia

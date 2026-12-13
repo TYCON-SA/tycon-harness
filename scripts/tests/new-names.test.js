@@ -2148,6 +2148,20 @@ function leaveMaintBehind(l) {
   git(l.maint, ['checkout', '-q', 'main']);
 }
 
+// --preview: el aviso al escribir (on-publish-write.js) mira igual que el commit y no deja nada en los registros
+test('NewNames_Preview_SameVerdict_NoRecord — con --preview el hallazgo es el mismo y no se anota', () => {
+  const l = publishedLab();
+  stage(l.pub, { 'guides/x.md': withName });
+  const r = pubBrake(l, { args: ['--preview'] });
+  assert.strictEqual(r.code, 1, `el mismo veredicto que el commit\n${r.out}`);
+  assert.match(r.out, /guides\/x\.md:4\b[^\n]*\[cliente\]/, 'archivo, línea y categoría, como en el commit');
+  assert.strictEqual(stateFileOf(l, 'new-names.jsonl'), null, 'sin línea de conteos');
+  assert.strictEqual(stateFileOf(l, 'frenos.jsonl'), null, 'sin línea en el registro de frenos: un aviso no es un freno');
+  // el mismo commit, sin --preview, sí anota (la prueba no pasa con un registro roto)
+  assert.strictEqual(pubBrake(l).code, 1);
+  assert.strictEqual(jsonl(stateFileOf(l, 'frenos.jsonl')).length, 1);
+});
+
 // a
 test(`${T79} — a · un término de la lista de la máquina en un archivo cualquiera frena, y dice archivo y línea, no el término`, () => {
   const l = publishedLab();

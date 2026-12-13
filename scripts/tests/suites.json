@@ -2363,6 +2363,12 @@
       "requiere": []
     },
     {
+      "__nota": "el aviso temprano al escribir un archivo del arnés (on-publish-write.js): índice aparte, --preview, el código que avisa y los que callan. Controles de mentira y HOME de prueba.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/publish-write.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.95 (T1-T5): el lector del código deprecado del repo: la lista commiteada, la marca en la cabecera, los globs y lo que no se puede mirar.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/deprecated.test.js",
