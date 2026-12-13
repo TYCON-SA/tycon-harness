@@ -2405,6 +2405,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1068 (T1-T3): el freno de lo deprecado le pregunta a git una vez por carpeta y por repo en cada comando, no una vez por destino; la lectura guardada de un comando no se confunde de comando. Con HOME de prueba.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/deprecated-git-once.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.95 (T6-T10, T18): los avisos del código deprecado (arranque, lectura, también desde Codex) y la entrada podrida en la foto de la noche. Con HOME de prueba por caso.",
       "raiz": "arnes",
       "ruta": "tests/deprecated-notices.test.js",
