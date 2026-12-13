@@ -143,6 +143,28 @@ function esElNombreEntero(valor, h) {
   return v === h;
 }
 
+// ¿El nombre `h` está escrito entero en los textos del comando? Los lectores del freno cortan un valor en una comilla, una
+// barra, una sustitución o una llave, y lo que sigue llega igual al cliente: `db.example.com""pany.io` es
+// `db.example.companyio`, `x.test$(…)` le pega la salida. La excepción vale sólo si el nombre aparece al menos una vez y
+// TODAS sus apariciones tienen un borde limpio a los dos lados: delante, el principio, un espacio, `=`, `:`, una comilla,
+// `/` o `@`; detrás, el final, un espacio, `;`, un operador del shell, `/`, un punto final, un puerto (`,1433` o
+// `:1433`) o una comilla que cierra la palabra. Lo demás (una letra, `.`, `-`, una barra, `$`, `{`, `(`, `*`) puede seguir el nombre.
+const FIN_LIMPIO = /^(?:$|[\s;&|<>/]|\.(?=$|[\s;&|<>"'])|[,:]\d+(?=$|[\s;&|<>/"'])|["'](?=$|[\s;&|<>]))/;
+const INICIO_LIMPIO = /(?:^|[\s=:"'/@])$/;
+function escritoEntero(h, textos) {
+  if (!h || !Array.isArray(textos)) return false;
+  let visto = false;
+  for (const t of textos) {
+    if (typeof t !== 'string') continue;
+    const bajo = t.toLowerCase();
+    for (let i = bajo.indexOf(h); i !== -1; i = bajo.indexOf(h, i + 1)) {
+      visto = true;
+      if (!INICIO_LIMPIO.test(bajo.slice(Math.max(0, i - 1), i)) || !FIN_LIMPIO.test(bajo.slice(i + h.length, i + h.length + 12))) return false;
+    }
+  }
+  return visto;
+}
+
 
 const huellaDe = (obj) => crypto.createHash('sha256').update(JSON.stringify(obj)).digest('hex');
 
@@ -424,11 +446,12 @@ function leer(opts = {}) {
 }
 
 /**
- * `valor`: el texto tal cual lo recibe el cliente. Sólo con él puede valer la excepción de los nombres inventados: el
- * freno lo pasa; la puerta no, y para ella un nombre sin declarar sigue desconocido.
+ * `valor`: el texto tal cual lo recibe el cliente; `textos`: los textos del comando donde se lo nombra. Sólo con los dos
+ * puede valer la excepción de los nombres inventados: el freno los pasa; la puerta no, y para ella un nombre sin
+ * declarar sigue desconocido.
  * @returns {{estado:'produccion'|'no-produccion'|'desconocido', repos:string[], llavero?:string, base?:string, inventado?:true}}
  */
-function clasificar(host, indice, { valor } = {}) {
+function clasificar(host, indice, { valor, textos } = {}) {
   const h = normalizar(host);
   if (!h) return { estado: 'desconocido', repos: [] };
   if (esLocal(h)) return { estado: 'no-produccion', repos: [], local: true };
@@ -437,7 +460,7 @@ function clasificar(host, indice, { valor } = {}) {
   // catálogo que no se pudo leer, no: lo que declara (quizás ese mismo nombre, como producción) no se miró
   const sinErrores = !(indice && Array.isArray(indice.errores) && indice.errores.length);
   if (!e) {
-    return esInventado(h) && esElNombreEntero(valor, h) && sinErrores
+    return esInventado(h) && esElNombreEntero(valor, h) && escritoEntero(h, textos) && sinErrores
       ? { estado: 'no-produccion', repos: [], inventado: true } : { estado: 'desconocido', repos: [] };
   }
   return { estado: e.ambiente, repos: e.repos || [], llavero: e.llavero, base: e.base, puerto: e.puerto, desde: e.desde };

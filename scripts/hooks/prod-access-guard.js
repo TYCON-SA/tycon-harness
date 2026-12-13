@@ -1171,7 +1171,7 @@ function decidir(entrada) {
         'Escribí el host tal cual, o declaralo en el .tycon/production.json del repo de ese proyecto.',
       ], { cmd, crudo: n.crudo, causa: 'servidor-no-literal' }, 'produccion');   // el motivo cita el texto del comando
     }
-    const c = clasificar(n.host, indice, { valor: n.valor });
+    const c = clasificar(n.host, indice, { valor: n.valor, textos: [cmd, ...ejecutados.map((x) => x.texto)] });
     // 🔴 story 2.6 · ESTO es un `paso` y hay que anotarlo: se miró un servidor y NO era producción.
     //    Anotar sólo los bloqueos hacía que la ficha mostrara este freno bloqueando casi siempre,
     //    cuando en realidad deja pasar casi todo — un numerador sin su denominador (revisor de

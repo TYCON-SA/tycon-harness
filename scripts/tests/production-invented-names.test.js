@@ -111,6 +111,13 @@ test('NombresInventados_LoReal_SigueFrenando — servidores reales parecidos, va
     'dotnet ef database update --connection Server=db.example.com\\pany.io',
     `dotnet ef database update --connection "Server=acme-sql.invalid,${PROD};Database=App"`,
     'sqlcmd -S acme-sql.invalid\\SQLEXPRESS -Q "select 1"',
+    // los lectores del freno cortan en una comilla, una barra o una sustitución, y lo que sigue llega al cliente
+    'dotnet ef database update --connection Server=db.example.com""pany.io',
+    'S="sql.test".acme-sql.net; sqlcmd -S $S -Q "select 1"',
+    'usql mssql://sql.test\\.acme-sql.net/db -c "select 1"',
+    `sqlcmd -S acme-sql.test$(echo ,${PROD}) -Q "select 1"`,
+    'sqlcmd -S acme-sql.test`echo .acme-sql.net` -Q "select 1"',
+    "sqlcmd -S acme-sql.test$'\\x2e'acme-sql.net -Q \"select 1\"",
     // un nombre inventado no le compra paso al tramo opaco del mismo comando, igual que localhost
     'sqlcmd -S acme-sql.invalid -Q "select 1"; bash -c "$CMD"',
     'sqlcmd -S localhost -Q "select 1"; bash -c "$CMD"',
@@ -131,13 +138,24 @@ test('NombresInventados_CatalogoIlegible — con un catálogo que no se lee, el 
 test('NombresInventados_LaPuerta — sin el texto del cliente la excepción no vale', () => {
   const vacio = { hosts: {}, errores: [] };
   assert.strictEqual(INDEX.clasificar('acme-sql.invalid', vacio).estado, 'desconocido', 'la puerta no pasa el texto');
-  assert.strictEqual(INDEX.clasificar('acme-sql.invalid', vacio, { valor: 'acme-sql.invalid' }).estado, 'no-produccion');
-  assert.strictEqual(INDEX.clasificar('acme-sql.invalid', vacio, { valor: '"tcp:ACME-SQL.invalid.,1433"' }).estado, 'no-produccion');
+  assert.strictEqual(INDEX.clasificar('acme-sql.invalid', vacio, { valor: 'acme-sql.invalid', textos: ['-S acme-sql.invalid'] }).estado, 'no-produccion');
+  assert.strictEqual(INDEX.clasificar('acme-sql.invalid', vacio, { valor: '"tcp:ACME-SQL.invalid,1433"', textos: ['-S "tcp:ACME-SQL.invalid,1433"'] }).estado, 'no-produccion');
   for (const valor of ['acme-sql.invalid\\inst', `acme-sql.invalid,${PROD}`, 'acme-sql.inva"lid"', 'acme-sql.invalid ;x', '']) {
     assert.strictEqual(INDEX.clasificar('acme-sql.invalid', vacio, { valor }).estado, 'desconocido', `no es el nombre entero: ${valor}`);
   }
   const roto = { hosts: {}, errores: [{ repo: 'otro', motivo: 'no es JSON válido' }] };
-  assert.strictEqual(INDEX.clasificar('acme-sql.invalid', roto, { valor: 'acme-sql.invalid' }).estado, 'desconocido');
+  const escrito = (cmd) => INDEX.clasificar('acme-sql.invalid', vacio, { valor: 'acme-sql.invalid', textos: [cmd] }).estado;
+  assert.strictEqual(INDEX.clasificar('acme-sql.invalid', roto, { valor: 'acme-sql.invalid', textos: ['-S acme-sql.invalid'] }).estado, 'desconocido');
+  assert.strictEqual(INDEX.clasificar('acme-sql.invalid', vacio, { valor: 'acme-sql.invalid' }).estado, 'desconocido', 'sin los textos del comando, no');
+  for (const cmd of ['-S acme-sql.invalid', '-S "acme-sql.invalid" -Q x', 'Server=tcp:acme-sql.invalid,1433;Database=App',
+    'S=acme-sql.invalid; x -S "$S"', '-S ACME-SQL.INVALID.', 'mssql://acme-sql.invalid/db', 'mssql://acme-sql.invalid:1433/db']) {
+    assert.strictEqual(escrito(cmd), 'no-produccion', `escrito entero: ${cmd}`);
+  }
+  for (const cmd of ['-S acme-sql.invalid""pany.io', '-S acme-sql.invalid\\.otro', '-S acme-sql.invalid$(x)', '-S acme-sql.invalid`x`',
+    '-S acme-sql.invalid{,.x}', '-S acme-sql.invalid.x', '-S acme-sql.invalid-x', '-S x-acme-sql.invalid', '-Sacme-sql.invalid',
+    '-S acme-sql.invalid "x" -S acme-sql.invalid"x"', '-S acme-sql.invalid,otro', '-S otro']) {
+    assert.strictEqual(escrito(cmd), 'desconocido', `no está escrito entero: ${cmd}`);
+  }
 });
 
 test('NombresInventados_UnSoloLugar — la lista vive en el índice y el freno no la repite', () => {
