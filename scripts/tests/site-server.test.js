@@ -4,7 +4,7 @@
  *
  * T1  Arranque_FaltaUnaVariable_NoArranca          T19 Rutas_SinDeclaracion_NoArranca
  * T2  Arranque_RegistroSinSecretos                 T33 PrimerMantenedor_SoloSinLista
- * T6  Imagen_DockerfileSinPrivilegiosNiPruebas     T39 Nucleo_SinNube
+ * T6  Imagen_DockerfileSinPrivilegiosNiPruebas     T39a Nucleo_SinNube_Texto
  * T7  Codigo_SinValoresDeUnaOrganizacion           T42 Vida_NoDependeDelFreno
  *
  * T20 Salir_UnaPuerta_NoVuelveAEntrar            T21 Salir_DetrasDelCandado_PasaPorAuthLogout
@@ -246,8 +246,9 @@ test('T33 PrimerMantenedor_SoloSinLista', async () => {
 });
 
 // El texto y el arranque van en dos casos: el del texto recorre el árbol sin nada de la máquina, así corre también donde
-// no hay git http-backend y lo corre el control previo al empuje (pre-push-repo-rules.js)
-test('T39 Nucleo_SinNube', () => {
+// no hay git http-backend y lo corre el control previo al empuje (pre-push-repo-rules.js). Su nombre es nuevo a
+// propósito: un commit con el T39 de antes, entero y con el arranque adentro, no tiene «T39a» y el empuje no lo corre
+test('T39a Nucleo_SinNube_Texto', () => {
   // el texto: lo de una nube vive sólo en cloud/, lo de un proveedor sólo en auth-providers/, y las recetas de
   // instalación, una por plataforma, en deploy/ (cada una nombra la suya; el servidor no carga ninguna)
   const malos = [];
