@@ -68,10 +68,10 @@ const LOST_RUN_PARTICION = 'lost-run:particion';
 // qué aprueba cada id de la tabla, en inglés: la pantalla del sitio lo muestra en ese idioma
 const LEVELS_EN = Object.freeze({
   'plan-approval': 'approve the plan (level 2 if the story is sensitive: risk-class works it out, and then the plan and its mockup are approved only by the owner, with a click or an «approved», even if the profile names plan-approval:delicada; level 1 is also approved by the approved verdict of the automatic review, with or without a coordinator, unless plan_review.routine_approval is person)',
-  'extra-round': 'one more round of reviewers',
+  'extra-round': 'one more round of reviewers past the cap (the first of the run goes without a signature if nothing about security or data is open; from the second on, the owner signs it)',
   'save': 'save: commit, push and pull requests, if no commit touches anything sensitive',
   'browser-test:prepare': 'prepare the browser test',
-  'adhoc-lane': 'open a quick fix without a story, within the quota',
+  'adhoc-lane': 'open a quick fix without a story, within the quota (a low-risk one, only tests, documentation or harness scripts with no data change, is signed by the designated coordinator by default; the profile makes it the owner\'s only with approvals.owner_only)',
   'compare-waiver': 'exempt a command the story modifies from the comparison with main (the designated coordinator signs it by default; the profile makes it the owner\'s only with approvals.owner_only)',
   'write-after-release': 'release the brake that follows a failed look at what a command wrote (never the stopped session: the person, or the designated coordinator by default)',
   'refresh-after-main': 're-sign the controls after pulling main, with no change of your own (no longer asked: the script checks it is what the owner signed plus what main brought, says it is not needed, and the review accepts it with that record)',
@@ -120,12 +120,12 @@ const LEVELS = Object.freeze([
   ['plan-approval', 1, AMBOS, 'aprobar el plan (nivel 2 si la historia es delicada: lo calcula risk-class, y entonces el plan y su maqueta los aprueba sólo el dueño, con su click o su «aprobado», aunque el perfil nombre plan-approval:delicada; el nivel 1 lo aprueba también el veredicto aprobado de la revisión automática, con o sin coordinadora, salvo con plan_review.routine_approval: person)'],
   ['save', 1, AMBOS, 'guardar: commit, push y pull requests, si ningún commit toca algo de lo sensible'],
   ['browser-test:prepare', 1, AMBOS, 'preparar la prueba con navegador'],
-  ['adhoc-lane', 1, AMBOS, 'abrir un arreglo rápido sin historia, dentro del cupo'],
+  ['adhoc-lane', 1, AMBOS, 'abrir un arreglo rápido sin historia, dentro del cupo (el de riesgo bajo, sólo pruebas, documentación o guiones del arnés sin cambio de datos, lo firma la coordinadora designada por defecto; el perfil lo vuelve sólo del dueño con approvals.owner_only)'],
   ['adhoc-lane:ci-rojo', 1, AMBOS, 'abrir el arreglo de un rojo de CI de un pull request abierto, sin plan ni revisores (hasta 3 archivos, pruebas incluidas; antes de guardar corren los controles de CI en local y las pruebas tocadas; el de su propio pull request lo abre la sesión sin firma, y esta firma se pide sólo para otra sesión)'],
   ['compare-waiver', 1, AMBOS, 'eximir de la comparación con main a un comando que la historia modifica (la firma la coordinadora designada por defecto; el perfil la vuelve sólo del dueño con approvals.owner_only)'],
   ['refresh-after-main', 1, MANT, 'refirmar los controles tras traer main, sin cambio propio (ya no se pide: el guion comprueba que es lo que el dueño firmó más lo que trajo main, dice que no hace falta, y la revisión lo acepta con esa constancia)'],
   ['lost-run:particion', 1, AMBOS, 'cerrar una ejecución perdida que la partición de su historia en tandas dejó sin objeto (la firma la coordinadora designada por defecto)'],
-  ['extra-round', 2, AMBOS, 'una vuelta más de revisores pasado el tope: la firma el dueño, con su click o su terminal; no es trámite ni la firma la coordinadora'],
+  ['extra-round', 2, AMBOS, 'una vuelta más de revisores pasado el tope: la primera de la ejecución sale sin firma si no quedó nada abierto de seguridad o de datos; desde la segunda, la firma el dueño, con su click o su terminal; no es trámite ni la firma la coordinadora'],
   ['save:sensible', 2, AMBOS, 'guardar cuando un commit toca algo de lo sensible'],
   ['write-after-release', 2, AMBOS, 'liberar el freno que sigue a una mirada fallida de lo que escribió un comando (nunca la sesión frenada: la persona, o la coordinadora designada por defecto)'],
   ['adhoc-lane:datos', 2, AMBOS, 'dejar pasar un arreglo rápido que cambia de dónde sale un dato o quién lo ve, sin historia (sólo el click del dueño)'],
@@ -198,7 +198,9 @@ const otraSinDelegar = (id) => (PARA_OTRA_SESION_SIN_DELEGAR.includes(id) ? 'yes
 // lo que deja de firmar el dueño no vuelve a él. Sin coordinadora las firma la persona que trabaja, con su click o su
 // terminal. El perfil las vuelve sólo del dueño con `approvals.owner_only`, o les sube el nivel con `approvals.levels`.
 // No son de trámite: el arnés no las da solo (automatic-signing.js lee sólo la lista del perfil)
-const DELEGADAS_POR_DEFECTO = Object.freeze(['compare-waiver', 'lost-run', LOST_RUN_PARTICION, 'write-after-release', 'autonomy-resume']);
+// El camino corto (`adhoc-lane`) está entre ellas sólo con riesgo bajo: lo clasifica la máquina con los archivos de la lista
+// (la clasificación del camino corto), y el de riesgo alto o código de producto lo abre una persona (T-1026)
+const DELEGADAS_POR_DEFECTO = Object.freeze(['compare-waiver', 'lost-run', LOST_RUN_PARTICION, 'write-after-release', 'autonomy-resume', ADHOC]);
 // las dos formas de nivel 2 de una firma de rutina, que el perfil nombra con su propio nombre (no son firmas de
 // SIGNATURES: se piden con la firma de la derecha, y su guion mira si el perfil nombra la forma): el guardado que toca
 // algo sensible, que la coordinadora firma si el perfil lo delega, y el plan de una historia delicada, que el perfil

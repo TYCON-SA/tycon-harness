@@ -329,10 +329,12 @@ test('DelegadasPorDefecto_SinNombrarlas_LaCoordinadoraLasFirma (T-949)', (t) => 
   assert.ok(DSL.callarSinCoordinadora(sinClave), 'sin relay_session: la ventana calla');
   const base = { relay_session: 'coordinadora', delegated_machines: [{ id: 'm1' }] };
   const pide = (firma, perfil) => ds.delegaSinVentana({ firma, sesion: COORDINADORA, destino: 'ses-otra', home: casa, estado: paths(casa).state, perfil: () => perfil, huella: () => ({ huella: 'm1' }) });
-  assert.deepStrictEqual([...cat.DELEGADAS_POR_DEFECTO].sort(), ['autonomy-resume', 'compare-waiver', 'lost-run', 'lost-run:particion', 'write-after-release']);
+  assert.deepStrictEqual([...cat.DELEGADAS_POR_DEFECTO].sort(), ['adhoc-lane', 'autonomy-resume', 'compare-waiver', 'lost-run', 'lost-run:particion', 'write-after-release']);
   for (const firma of cat.DELEGADAS_POR_DEFECTO) {
-    assert.deepStrictEqual(pide(firma, base), { ok: true, maquina: 'm1' }, firma);
-    assert.deepStrictEqual(pide(firma, { ...base, delegated_signing: 'off' }), { ok: true, maquina: 'm1' }, `${firma}: «off» no la devuelve al dueño`);
+    // el camino corto de fábrica sale marcado: el freno y el guion lo abren sólo con riesgo bajo (T-1026)
+    const esperado = firma === 'adhoc-lane' ? { ok: true, maquina: 'm1', soloRiesgoBajo: true } : { ok: true, maquina: 'm1' };
+    assert.deepStrictEqual(pide(firma, base), esperado, firma);
+    assert.deepStrictEqual(pide(firma, { ...base, delegated_signing: 'off' }), esperado, `${firma}: «off» no la devuelve al dueño`);
     const reservada = pide(firma, { ...base, owner_only: [firma] });
     assert.strictEqual(reservada.ok, false, firma);
     assert.match(reservada.motivo, /approvals\.owner_only/, firma);
@@ -500,4 +502,113 @@ test('T15 Delegacion_LineaSuelta_NoCambiaQuienFirma @story-8.314 @ac-11', (t) =>
   porClick(conConfirmacion, { sesion: 'ses-real' });
   confirmarAMano(conConfirmacion, suelta(conConfirmacion));
   assert.deepStrictEqual([pide(conConfirmacion, 'ses-real'), pide(conConfirmacion, 'ses-falsa')], [false, true]);
+});
+
+// T-1026: el camino corto de riesgo bajo lo firma la coordinadora por delegación, sin que el perfil lo nombre. La
+// clasificación la decide la máquina con los archivos de la lista, y queda escrita en el carril.
+const LISTA_LIB = () => require(path.join(PIPELINE_LIB, 'adhoc-list.js'));
+const sinRiesgo = () => null;
+
+// 🔴 Falla con: un carril de sólo pruebas y documentación que la coordinadora no puede firmar sin que el perfil lo nombre,
+// o que sale sin la marca que pide medir el riesgo bajo.
+test('CarrilDeRiesgoBajo_LoFirmaLaCoordinadoraPorDelegacion (T-1026)', (t) => {
+  const casa = casaNueva(t);
+  porClick(casa);
+  const base = { relay_session: 'coordinadora', delegated_machines: [{ id: 'm1' }] };
+  const r = ds.delegaSinVentana({ firma: 'adhoc-lane', sesion: COORDINADORA, destino: 'ses-otra', home: casa, estado: paths(casa).state, perfil: () => base, huella: () => ({ huella: 'm1' }) });
+  assert.deepStrictEqual(r, { ok: true, maquina: 'm1', soloRiesgoBajo: true });
+  // nombrado en el perfil, la delegación de siempre: sin la marca del riesgo bajo
+  const nombrado = ds.delegaSinVentana({ firma: 'adhoc-lane', sesion: COORDINADORA, destino: 'ses-otra', home: casa, estado: paths(casa).state, perfil: () => ({ ...base, delegated_signing: ['adhoc-lane'] }), huella: () => ({ huella: 'm1' }) });
+  assert.deepStrictEqual(nombrado, { ok: true, maquina: 'm1' });
+  assert.strictEqual(ds.delegadaDeFabrica('adhoc-lane', { perfil: () => base }), true);
+  assert.strictEqual(ds.delegadaDeFabrica('adhoc-lane', { perfil: () => ({ delegated_signing: ['adhoc-lane'] }) }), false);
+  // sólo pruebas y documentación de un producto, o guiones del arnés, sin cambio de datos: riesgo bajo
+  const L = LISTA_LIB();
+  const esBajo = (f) => /\/tests\//.test(f) || /\.md$/.test(f);
+  const delArnes = (f) => f.startsWith('/arnes/');
+  const bajo = L.clasificarCarril({ lista: ['/producto/tests/a.test.js', '/producto/docs/guia.md'], datos: 'sin-cambio', cwd: '/producto', riesgo: sinRiesgo, esBajo, delArnes });
+  assert.strictEqual(bajo.nivel, 'bajo', bajo.motivo);
+  assert.strictEqual(L.clasificarCarril({ lista: ['/arnes/scripts/lib/aviso.js'], datos: 'sin-cambio', cwd: '/arnes', riesgo: sinRiesgo, esBajo, delArnes }).nivel, 'bajo');
+  // código de un producto, o un cambio de datos, no es riesgo bajo
+  assert.strictEqual(L.clasificarCarril({ lista: ['/producto/src/sp.js'], datos: 'sin-cambio', cwd: '/producto', riesgo: sinRiesgo, esBajo, delArnes }).nivel, 'comun');
+  assert.strictEqual(L.clasificarCarril({ lista: ['/producto/tests/a.test.js'], datos: 'cambia', cwd: '/producto', riesgo: sinRiesgo, esBajo, delArnes }).nivel, 'alto');
+  assert.strictEqual(L.clasificarCarril({ lista: ['/producto/tests/a.test.js'], datos: undefined, cwd: '/producto', riesgo: sinRiesgo, esBajo, delArnes }).nivel, 'alto');
+});
+
+// 🔴 Falla con: un archivo de freno en la lista que no vuelve riesgo alto al carril, o que la coordinadora abre igual.
+test('CarrilConUnArchivoDeFreno_EsRiesgoAlto (T-1026)', (t) => {
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'carril-freno-')));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const git = (...a) => spawnSync('git', a, { cwd: repo, encoding: 'utf8', windowsHide: true });
+  git('init', '-q');
+  const L = LISTA_LIB();
+  const freno = path.join(repo, 'scripts', 'hooks', 'safety-guard.js');
+  const c = L.clasificarCarril({ lista: [freno, path.join(repo, 'tests', 'a.test.js')], datos: 'sin-cambio', cwd: repo });
+  assert.strictEqual(c.nivel, 'alto', c.motivo);
+  assert.ok(c.regla, 'la regla queda escrita para auditarla');
+  // el freno de la firma, con la marca de fábrica, no se lo ofrece a la coordinadora
+  const ow = require(path.join(LIB, 'owner-window.js'));
+  const pedido = JSON.stringify({ reason: 'arreglo del aviso del freno', allowedFiles: ['scripts/hooks/safety-guard.js'], maxFiles: 1, datos: 'sin-cambio' });
+  const motivo = ow.pasaDelCupoDelegado(['marker.js', 'adhoc', 'set', pedido], 5, repo, { soloRiesgoBajo: true });
+  assert.match(String(motivo), /riesgo alto/);
+  // una prueba sola, de fábrica, sí se abre por delegación
+  const prueba = JSON.stringify({ reason: 'arreglo de la prueba del aviso', allowedFiles: ['tests/aviso.test.js'], maxFiles: 1, datos: 'sin-cambio' });
+  assert.strictEqual(ow.pasaDelCupoDelegado(['marker.js', 'adhoc', 'set', prueba], 5, repo, { soloRiesgoBajo: true }), null);
+  // código de un producto, de fábrica, lo abre una persona
+  const codigo = JSON.stringify({ reason: 'arreglo del calculo del total', allowedFiles: ['src/total.js'], maxFiles: 1, datos: 'sin-cambio' });
+  assert.match(String(ow.pasaDelCupoDelegado(['marker.js', 'adhoc', 'set', codigo], 5, repo, { soloRiesgoBajo: true })), /sólo un camino corto de riesgo bajo/);
+  // de un producto, sólo las pruebas y la documentación son de riesgo bajo: infraestructura, SQL, vistas, configuración o
+  // dependencias, no (revisión de Fable)
+  for (const rel of ['infra/main.tf', 'db/001.sql', 'Views/Index.cshtml', 'deploy.ps1', 'src/estilos.css', 'package.json', 'appsettings.json', 'Dockerfile',
+    // dependencias y construcción en un .txt, e instrucciones de un agente en un .md (revisión de Fable del pedido)
+    'requirements.txt', 'requirements-dev.txt', 'constraints.txt', 'CMakeLists.txt', 'CLAUDE.md', 'AGENTS.md', 'docs/CLAUDE.md',
+    '.claude/commands/x.md', '.claude/agents/y.md', 'skills/z/SKILL.md', '.github/copilot-instructions.md']) {
+    assert.notStrictEqual(L.clasificarCarril({ lista: [path.join(repo, rel)], datos: 'sin-cambio', cwd: repo }).nivel, 'bajo', rel);
+  }
+  assert.strictEqual(L.clasificarCarril({ lista: [path.join(repo, 'docs', 'guia.md'), path.join(repo, 'tests', 'a.test.js')], datos: 'sin-cambio', cwd: repo }).nivel, 'bajo');
+  // un carril de riesgo bajo abierto por la coordinadora no se agranda sin firma con algo que ya no lo es
+  const actual = { allowedFiles: [path.join(repo, 'tests', 'a.test.js')], via: 'delegacion', reason: 'arreglo de la prueba del aviso', maxFiles: 5, datos: 'sin-cambio', riesgo: { nivel: 'bajo' } };
+  const ampliar = (extra) => L.ampliacionSinFirma({ actual, nueva: [...actual.allowedFiles, path.join(repo, extra)], reason: actual.reason, otraSesion: false, firmaVigente: true, riesgo: sinRiesgo });
+  const conCodigo = ampliar('src/a.js');
+  assert.strictEqual(conCodigo.ok, false);
+  assert.match(conCodigo.motivo, /riesgo bajo/);
+  assert.strictEqual(ampliar(path.join('tests', 'b.test.js')).ok, true, 'otra prueba sí se suma sin firma');
+  // abierto por una persona, la ampliación sigue como siempre
+  assert.strictEqual(L.ampliacionSinFirma({ actual: { ...actual, via: 'ventana' }, nueva: [...actual.allowedFiles, path.join(repo, 'src', 'a.js')], reason: actual.reason, otraSesion: false, firmaVigente: true, riesgo: sinRiesgo }).ok, true);
+});
+
+// 🔴 Falla con: un perfil que pone el camino corto en approvals.owner_only y la coordinadora que lo firma igual.
+test('CarrilDeRiesgoBajo_ElPerfilLoVuelveSoloDelDueno (T-1026)', (t) => {
+  const casa = casaNueva(t);
+  porClick(casa);
+  const perfil = () => ({ relay_session: 'coordinadora', delegated_machines: [{ id: 'm1' }], owner_only: ['adhoc-lane'] });
+  const r = ds.delegaSinVentana({ firma: 'adhoc-lane', sesion: COORDINADORA, destino: 'ses-otra', home: casa, estado: paths(casa).state, perfil, huella: () => ({ huella: 'm1' }) });
+  assert.strictEqual(r.ok, false);
+  assert.match(r.motivo, /approvals\.owner_only/);
+});
+
+// 🔴 Falla con: en el repo del arnés, un archivo que decide qué abre el camino corto o quién firma que sale de riesgo
+// bajo; un guion común del arnés que no; una carpeta suelta con el nombre del arnés que cuenta como del arnés; o el guion
+// del carril que abre de fábrica uno que no es de riesgo bajo.
+test('CarrilEnElArnes_LoQueDecideElCarril_EsRiesgoAlto (T-1026)', (t) => {
+  // el repo de esta prueba, de verdad (con su git y su origin), y su propio criterio: una copia sin remoto no se reconoce
+  // como el arnés
+  const REPO = fs.realpathSync(path.resolve(__dirname, '..', '..'));
+  const L = require(path.join(REPO, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'adhoc-list.js'));
+  const nivel = (rel) => L.clasificarCarril({ lista: [path.join(REPO, rel)], datos: 'sin-cambio', cwd: REPO, riesgo: sinRiesgo }).nivel;
+  for (const rel of ['skills/tycon-pipeline/scripts/lib/adhoc-list.js', 'skills/tycon-pipeline/scripts/lib/risk-paths.js', 'skills/tycon-pipeline/scripts/lib/review-rounds.js',
+    'skills/tycon-pipeline/scripts/lib/atdd-order.js', 'scripts/lib/harness-repo.js', 'scripts/lib/signatures.js', 'scripts/lib/delegation-routing.js']) {
+    assert.strictEqual(nivel(rel), 'alto', rel);
+  }
+  assert.strictEqual(nivel('scripts/lib/notify.js'), 'bajo', 'un guion común del arnés');
+  // fuera de un repo de git, el nombre de la carpeta no lo vuelve del arnés
+  const suelta = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-harness-')));
+  t.after(() => fs.rmSync(suelta, { recursive: true, force: true }));
+  assert.strictEqual(L.clasificarCarril({ lista: [path.join(suelta, 'scripts', 'lib', 'x.js')], datos: 'sin-cambio', cwd: suelta, riesgo: sinRiesgo }).nivel, 'comun');
+  // la negativa del guion del carril: de fábrica y por delegación, sólo el de riesgo bajo
+  const comun = { nivel: 'comun', motivo: 'src/a.js es de un producto' };
+  assert.match(String(L.negativaDeFabrica({ via: 'delegacion', clasificacion: comun, deFabrica: true })), /sólo un camino corto de riesgo bajo/);
+  assert.strictEqual(L.negativaDeFabrica({ via: 'delegacion', clasificacion: { nivel: 'bajo' }, deFabrica: true }), null);
+  assert.strictEqual(L.negativaDeFabrica({ via: 'delegacion', clasificacion: comun, deFabrica: false }), null, 'con el perfil que lo nombra');
+  assert.strictEqual(L.negativaDeFabrica({ via: 'ventana', clasificacion: comun, deFabrica: true }), null, 'con una persona');
 });

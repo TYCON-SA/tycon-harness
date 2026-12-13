@@ -686,14 +686,13 @@ function main() {
   // El comando lo corre el agente: así deja el renglón en la lista del dueño, que lo firma con su cuadro (owner-window.js);
   // mandarlo «a su terminal» no deja renglón y la firma se pierde.
   const soloMatriz = gate.failures.length > 0 && gate.failures.every((f) => /^acmatrix\b/.test(f));
+  // la pista no nombra el apagado de la máquina entera, ni para prohibirlo: nombrarlo le enseña al agente que existe
   const pista = soloMatriz
     ? '\n  ℹ Si la matriz está roja SÓLO porque hay criterios declarados no verificables esperando la exención ' +
       'de la persona, vos no podés ponerla en verde. Pedila corriendo vos ' +
       `\`${waiverCommand(marker)}\`: deja el renglón en la lista de firmas de la persona, que la aprueba con su cuadro. ` +
       'Para poder cerrar el turno y esperar, corré `marker.js set-flag waitingForHuman true` — deja pasar ESE ' +
-      'cierre, no apaga la autonomía, se consume solo y no saltea la matriz: «Preparar» la sigue pidiendo. ' +
-      'NO uses `touch STOP_AUTONOMY`: ese archivo frena TODAS las corridas de la máquina ' +
-      'y les apaga el portón de DoD hasta que alguien las vuelva a prender a mano.'
+      'cierre, no apaga la autonomía, se consume solo y no saltea la matriz: «Preparar» la sigue pidiendo.'
     : '';
   blockStop(
     `⛔ DoD todavía rojo (iter ${marker.iter}/${CAP}). NO cierres — arreglá y re-corré:\n` +

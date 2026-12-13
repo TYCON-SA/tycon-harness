@@ -45,7 +45,10 @@ const gh = SP.lectorDe('gh');
 
 const FIRMA = 'escape:external-pr';
 const MUTACION = /\b(enqueuePullRequest|enablePullRequestAutoMerge|mergePullRequest)\b/;
-const RUTA_MERGE = /^\/?repos\/([^/\s]+\/[^/\s]+)\/pulls\/(\d+)\/merge\/?$/i;
+// la de GraphQL, también con la dirección entera del servidor (con `/api` delante en uno propio)
+const RUTA_GRAPHQL = /^(?:https?:\/\/[^/\s]+(?:\/api)?)?\/?graphql\/?$/i;
+// también con la dirección entera del servidor (con `/api/v3` delante en uno propio) y con `?…` detrás
+const RUTA_MERGE = /^(?:https?:\/\/[^/\s]+(?:\/api\/v3)?)?\/?repos\/([^/\s]+\/[^/\s]+)\/pulls\/(\d+)\/merge\/?(?:[?#]\S*)?$/i;
 const DIRECCION = /^https?:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)\/?$/i;
 // la red gruesa: un texto que nombra una forma, aunque el lector no la encuentre entera
 const EN_TEXTO = /merge|enqueuePullRequest/i;
@@ -206,6 +209,20 @@ function partesDeApi(ps) {
     if (/^--method=/.test(t)) { metodo = p.literal ? t.slice(9) : '?'; continue; }
     // otra opción armada por la terminal (`-H"$h"`): tampoco es la ruta
     if (!p.literal && /^-/.test(t)) continue;
+    // un racimo de opciones cortas con el valor en la palabra que sigue (`-iX PUT`, `-iH h`): como el CLI, cada `i` es un
+    // interruptor y la primera letra que lleva valor se lleva el resto del racimo o, si no queda nada, la palabra que
+    // sigue. Una letra que este lector no conoce puede ser cualquier cosa: el método no se sabe (T-1027)
+    if (p.literal && /^-[A-Za-z]{2,}$/.test(t)) {
+      const letras = t.slice(1).replace(/^i+/, '');
+      const l = letras[0];
+      const resto = letras.slice(1);
+      if (l === undefined) continue;
+      if (l === 'X') { if (resto) metodo = resto; else { const v = ps[k + 1]; k += 1; metodo = v && v.literal ? v.texto : '?'; } continue; }
+      if (l === 'f' || l === 'F') { if (resto) valores.push({ texto: resto, literal: true }); else { const v = ps[k + 1]; k += 1; if (v) valores.push(v); } continue; }
+      if ('Hpqt'.includes(l)) { if (!resto) k += 1; continue; }
+      metodo = '?';
+      continue;
+    }
     if (p.literal && /^-/.test(t)) { if (['-H', '--header', '-q', '--jq', '-t', '--template', '--hostname', '--input', '-p', '--preview', '--cache'].includes(t)) k += 1; continue; }
     sueltas.push(p);
   }
@@ -226,7 +243,7 @@ function consultaDeLectura(ps, c = {}) {
   if (c.repoDesconocido) return false;
   const { valores, sueltas } = partesDeApi(ps);
   const ruta = sueltas[0];
-  if (!ruta || !ruta.literal || !/^\/?graphql$/i.test(ruta.texto) || sueltas.length > 1) return false;
+  if (!ruta || !ruta.literal || !RUTA_GRAPHQL.test(ruta.texto) || sueltas.length > 1) return false;
   const consulta = valores.find((v) => /^query=/.test(String(v.texto)));
   if (!consulta || /^query=(@|-$)/.test(String(consulta.texto))) return false;
   if (!consulta.literal) return false;
@@ -234,12 +251,40 @@ function consultaDeLectura(ps, c = {}) {
   return !MUTACION.test(t) && !/\bmutation\b/i.test(t) && camposDeLectura(valores, ps);
 }
 
+/**
+ * ¿Este pedido a la API es una consulta REST que sólo lee (un GET; T-1027)? Un GET no encola ni mergea, sea cual sea su
+ * ruta (`…/alerts?ref=refs/pull/<n>/merge`, `pulls/<n>/merge` para ver si ya entró). Escribe con un método que no es GET,
+ * con campos (`-f`, `-F`: el CLI manda POST) o con `--input`. La ruta puede armarla la terminal si llega como UNA sola
+ * palabra (entre comillas: `"repos/…/pull/$n/$r"`): no suma opciones. Cualquier otra palabra armada (puede traer `-X
+ * PUT`), una opción en racimo (`-iX`), un encabezado que nombra el método o una ruta `graphql` no se leen como lectura.
+ */
+function getQueSoloLee(ps, c = {}) {
+  if ((c.ilegible || []).some((m) => m !== gh.ARMADO)) return false;
+  const { valores, sueltas, metodo } = partesDeApi(ps);
+  const ruta = sueltas[0];
+  if (!ruta || sueltas.length !== 1 || RUTA_GRAPHQL.test(String(ruta.texto))) return false;
+  if (!ruta.literal && ruta.unaSola !== true) return false;
+  if (valores.length > 0 || (metodo !== null && !/^get$/i.test(metodo))) return false;
+  for (let k = 1; k < ps.length; k += 1) {
+    const p = ps[k];
+    const t = String(p.texto);
+    if (p !== ruta && !p.literal) return false;
+    if (/^--input(=|$)/.test(t)) return false;
+    if (p.literal && /^-[A-Za-z]{2,}/.test(t)) return false;
+    if ((t === '-H' || t === '--header') && ps[k + 1] && /method/i.test(String(ps[k + 1].texto))) return false;
+    if (/^(--header=|-H.)/.test(t) && /method/i.test(t)) return false;
+  }
+  return true;
+}
+
 /** `gh api`: el pedido de una mutación o de la ruta de merge, o null si no es una forma. */
 function deApi(ps, c, cmd) {
   const { valores, sueltas, metodo } = partesDeApi(ps);
   const ruta = sueltas[0];
   if (!ruta) return null;
-  if (ruta.literal && /^\/?graphql$/i.test(ruta.texto)) {
+  // una consulta REST que sólo lee no encola nada, aunque su ruta la arme la terminal (T-1027)
+  if (getQueSoloLee(ps, c)) return null;
+  if (ruta.literal && RUTA_GRAPHQL.test(ruta.texto)) {
     // cortado por una sustitución sin comillas, dos consultas (la segunda pisa a la primera) o el cuerpo desde un archivo
     // (`--input`): no se ve qué corre
     if (c && (c.ilegible || []).some((m) => m !== gh.ARMADO)) return { ilegible: 'la consulta GraphQL sigue en una sustitución sin comillas, que no se lee: poné la sustitución entre comillas (`-f id="$(…)"`) o escribilo en su forma exacta, solo' };
@@ -272,12 +317,28 @@ function deApi(ps, c, cmd) {
   if (sueltas.some((x) => x.literal && RUTA_MERGE.test(x.texto)) && ps.slice(1).some((p) => !p.literal)) {
     return { ilegible: 'la ruta de merge va con una palabra que arma la terminal: escribí el comando en su forma exacta, solo' };
   }
+  // la ruta de merge que no queda primera (una opción que este lector no conoce se llevó otra palabra): no se sabe cuál
+  // es la ruta ni con qué método va (T-1027)
+  if (sueltas.length > 1 && sueltas.slice(1).some((x) => RUTA_MERGE.test(String(x.texto)))) {
+    return { ilegible: 'no se sabe cuál es la ruta del pedido a la API: escribí el comando en su forma exacta, solo' };
+  }
   if (!ruta.literal) return EN_TEXTO.test(ruta.texto) ? { ilegible: 'la ruta de `gh api` la arma la terminal: escribila tal cual' } : null;
   const m = RUTA_MERGE.exec(ruta.texto);
   if (!m) return null;
   // leer si el pedido ya entró (GET) no mergea nada: escribe con un método, o con campos o `--input` sin método
   const escribe = metodo ? (metodo === '?' || ESCRIBE.test(metodo)) : (valores.length > 0 || ps.some((p) => p.literal && /^--input/.test(p.texto)));
   return escribe ? { repo: m[1], numero: Number(m[2]) } : null;
+}
+
+/**
+ * ¿El texto nombra una orden de merge o de encolado, y no sólo un campo que se lee (T-1027)? Una palabra con «merge»
+ * pegado a otras letras (`mergeStateStatus`, `mergeable`, `mergedAt`, `merge_group`, `isInMergeQueue`) es un campo de una
+ * consulta, no una orden. Las órdenes se quedan: «merge» suelta (el verbo, el final de la ruta, `--merge`, una variable
+ * con el verbo) y las mutaciones de GraphQL. Sólo para la red gruesa: cada comando se sigue leyendo entero.
+ */
+function nombraUnaOrden(cmd) {
+  const sinCampos = cmd.replace(/[A-Za-z0-9_]*merge[A-Za-z0-9_]*/gi, (w) => (/^merge$/i.test(w) || MUTACION.test(w) ? w : ''));
+  return EN_TEXTO.test(sinCampos);
 }
 
 /** Los pedidos que el comando encola o mergea: `{ repo, numero }`, `{ repo, id }` o `{ ilegible }`. */
@@ -326,6 +387,9 @@ function leer(comando) {
     // Por LISTA CERRADA de lo que sólo lee la salida (revisión de Fable de T-922): una lista de terminales siempre deja
     // fugas (`| nice bash`, `| "bash"`, `| { bash; }`, `| tee >(bash)`, `| while read l; do eval …`)
     const correLaSalida = salidaAOtroPrograma(cmd);
+    // lanzado por la palabra de un bucle o de un `if` sin nada en el medio (el lector dice el lanzador de afuera y el
+    // inmediato; con xargs detrás del `do`, el inmediato es xargs, que le puede sumar palabras): corre como solo
+    const porLaTerminal = (c) => PALABRAS_DE_LA_TERMINAL.has(nombreDe(c.lanzadoPor)) && PALABRAS_DE_LA_TERMINAL.has(nombreDe(c.lanzadorInmediato));
     const loLanzaUnPrograma = (c) => (c.porOtroPrograma || c.loLanzaOtro) && !PALABRAS_DE_LA_TERMINAL.has(nombreDe(c.lanzadoPor));
     const yaLeido = (c) => {
       const ps = c.palabras || [];
@@ -335,8 +399,7 @@ function leer(comando) {
       // medio, como xargs detrás del `do`, no es una palabra de la terminal, y le sumaría argumentos que nadie leyó)
       if (c.grupo === 'api') {
         const solo = !c.porOtroPrograma && !c.loLanzaOtro;
-        const porLaTerminal = PALABRAS_DE_LA_TERMINAL.has(nombreDe(c.lanzadoPor)) && PALABRAS_DE_LA_TERMINAL.has(nombreDe(c.lanzadorInmediato));
-        return (solo || porLaTerminal) && consultaDeLectura(ps, c);
+        return (solo || porLaTerminal(c)) && (consultaDeLectura(ps, c) || getQueSoloLee(ps, c));
       }
       if (c.grupo !== 'pr') return false;
       return !!(ps[1] && ps[1].literal) && VERBOS_QUE_LEEN.has(c.verbo || c.verboTrasOpciones);
@@ -367,11 +430,16 @@ function leer(comando) {
       if (c.grupo !== 'api') return false;
       const ps = c.palabras || [];
       const { valores, sueltas } = partesDeApi(ps);
-      if (!sueltas[0] || !sueltas[0].literal || !/^\/?graphql$/i.test(sueltas[0].texto) || consultaDeLectura(ps, c)) return false;
+      if (!sueltas[0] || !sueltas[0].literal || !RUTA_GRAPHQL.test(sueltas[0].texto) || consultaDeLectura(ps, c)) return false;
       return ps.slice(1).some((p) => !p.literal) || !valores.some((v) => v.literal && /^query=/.test(String(v.texto)));
     };
-    const nombra = gh.comandosGh(cmd, 0, {}).some((c) => !yaLeido(c) && !soloAyuda(c) && (c.grupo === null || c.enSustitucion || apiConRutaArmada(c) || graphqlNoLeida(c)
-      || (correLaSalida && (c.grupo === 'api' || c.grupo === 'pr')) || (c.porOtroPrograma && !SOLO_NOMBRA.has(nombreDe(c.lanzadoPor)))));
+    // un `gh` que puede esconder una orden (sin grupo, con la ruta o la consulta armadas, con su salida corriendo en
+    // otro programa, o lanzado por uno que le puede sumar palabras, como xargs) cuenta siempre; uno en una sustitución,
+    // sólo si el texto nombra una orden y no apenas campos que se leen (`mergeStateStatus`, `merged`; T-1027)
+    const ordenEnElTexto = nombraUnaOrden(cmd);
+    const nombra = gh.comandosGh(cmd, 0, {}).some((c) => !yaLeido(c) && !soloAyuda(c) && (c.grupo === null || apiConRutaArmada(c) || graphqlNoLeida(c)
+      || (correLaSalida && (c.grupo === 'api' || c.grupo === 'pr')) || (c.porOtroPrograma && !SOLO_NOMBRA.has(nombreDe(c.lanzadoPor)))
+      || (ordenEnElTexto && c.enSustitucion)));
     if (nombra) out.push({ ilegible: 'el comando nombra un merge que este freno no lee entero: escribilo en su forma exacta, solo' });
   }
   return out;
@@ -379,7 +447,10 @@ function leer(comando) {
 
 // Los programas que sólo leen lo que les llega por una tubería: no corren nada de ese texto
 const LECTORES_DE_SALIDA = new Set(['jq', 'grep', 'egrep', 'fgrep', 'rg', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'cat', 'column']);
-const NOMBRES_DE_LECTORES = [...LECTORES_DE_SALIDA].join('|');
+// los que leen con un guion propio (T-1027): pasan sólo con el guion a la vista y sin nada que corra un comando
+// (`filtroQueSoloLee`). Con otra forma, como cualquier programa fuera de la lista
+const FILTROS_CON_GUION = new Set(['awk', 'gawk', 'mawk', 'nawk', 'sed', 'tee']);
+const NOMBRES_DE_LECTORES = [...LECTORES_DE_SALIDA, ...FILTROS_CON_GUION].join('|');
 // una palabra que no corta (para los nombres de una función de zsh, que puede definir varios a la vez)
 const PALABRA = '[^\\s;&|(){}]+';
 const LECTOR_REDEFINIDO = new RegExp([
@@ -395,6 +466,130 @@ const LECTOR_REDEFINIDO = new RegExp([
 // Lo que el lector común anota cuando algo corre un texto o un programa que no se ve: la salida de un `gh` puede ir ahí
 // (`bash <<< "$(gh …)"`, `x=$(gh …); $x`; T-990)
 const DUDA_QUE_CORRE = /^un programa que no se sabe|^lo que le llega a .+ por la entrada no se sabe|^el texto (?:codificado )?que corre|^un archivo que se corre|^el guion que corre|lee comandos de la entrada|corre su propio guion|puede correr|^la etapa que recibe por la tubería no tiene programa/;
+// lo que un guion de awk necesita para correr un comando o cargar otro código: con cualquiera, no es un lector. `system`,
+// `getline` (desde un comando), una tubería (`print | "sh"`, `|&`) y `@` (cargar una extensión). Python no se lee: un
+// nombre se arma de pedazos (`sys.modules["o"+"s"]`) y ninguna lista alcanza
+const AWK_QUE_CORRE = /system|getline|@|ENVIRON|PROCINFO|(?<!\|)\|(?!\|)/;
+const AWK_NOMBRES_QUE_CORREN = /system|getline|@|ENVIRON|PROCINFO/;
+/**
+ * El guion de awk sin sus textos ("…") ni sus expresiones regulares: un `|` ahí no es una tubería. Se lee de izquierda
+ * a derecha, como awk: un `/` abre una expresión sólo donde empieza un operando (al principio, o detrás de `(`, `{`, `;`,
+ * `,`, `!`, `~`, `&&` o `||`); en otro lugar es una división, y lo que sigue se mira. Adentro de una expresión, un
+ * `[…]` puede llevar `/`. Un texto o una expresión sin cerrar: se devuelve con un `|`, que frena.
+ */
+function awkSinLiterales(guion) {
+  let out = '';
+  let previo = '';   // el último carácter que no es blanco, fuera de textos y expresiones
+  for (let k = 0; k < guion.length; k += 1) {
+    const ch = guion[k];
+    if (ch === '"') {
+      k += 1;
+      while (k < guion.length && guion[k] !== '"') { if (guion[k] === '\\') k += 1; k += 1; }
+      if (k >= guion.length) return `${out}|`;
+      out += '""'; previo = '"'; continue;
+    }
+    const abre = previo === '' || /[({;,!~]/.test(previo) || /(&&|\|\|)\s*$/.test(out);
+    if (ch === '/' && abre) {
+      k += 1;
+      let corchete = false;
+      while (k < guion.length && (corchete || guion[k] !== '/')) {
+        if (guion[k] === '\\') k += 1;
+        else if (guion[k] === '[') corchete = true;
+        else if (guion[k] === ']') corchete = false;
+        k += 1;
+      }
+      if (k >= guion.length) return `${out}|`;
+      out += '//'; previo = '/'; continue;
+    }
+    out += ch;
+    if (!/\s/.test(ch)) previo = ch;
+  }
+  return out;
+}
+const SED_QUE_LEE = /^(?:(?:\d+|\$|\/[^/\n]*\/)(?:,(?:\d+|\$|\/[^/\n]*\/))?[pdq]|s([^\w\s\\])(?:(?!\1)[^\n])*\1(?:(?!\1)[^\n])*\1[gpI0-9]*)$/;
+
+/**
+ * ¿La palabra llega tal cual, sin nada que arme la terminal? Entre comillas simples, todo; entre dobles, nada de `$`,
+ * comillas invertidas ni `\`; sin comillas, tampoco comodines, llaves ni `~`. Comillas sin cerrar: no.
+ */
+function palabraALaVista(raw) {
+  let q = null;
+  for (let k = 0; k < raw.length; k += 1) {
+    const ch = raw[k];
+    if (q === "'") { if (ch === "'") q = null; continue; }
+    if (ch === '$' || ch === '`' || ch === '\\') return false;
+    if (q === '"') { if (ch === '"') q = null; continue; }
+    if (ch === "'" || ch === '"') { q = ch; continue; }
+    if (/[*?[{~]/.test(ch)) return false;
+  }
+  return q === null;
+}
+
+/** La palabra como la recibe el programa: sin las comillas de la terminal (sólo para una que `palabraALaVista` aceptó). */
+function sinComillas(raw) {
+  let out = '';
+  let q = null;
+  for (const ch of raw) {
+    if (q) { if (ch === q) q = null; else out += ch; continue; }
+    if (ch === "'" || ch === '"') { q = ch; continue; }
+    out += ch;
+  }
+  return out;
+}
+
+/**
+ * ¿La etapa es awk, sed o tee que sólo lee lo que le llega (T-1027)? El guion entero a la vista (cada palabra sin nada
+ * que arme la terminal fuera de comillas simples), sin redirecciones, y nada en el guion que corra un comando o cargue
+ * otro código. awk sólo con `-F` y `-v`. Otra forma (el guion en un archivo, `-f`) no se lee: como cualquier programa
+ * fuera de la lista de lectores.
+ */
+function filtroQueSoloLee(items) {
+  if (!items.length || items.some((it) => it.type !== 'word' || !palabraALaVista(String(it.raw)))) return false;
+  const prog = nombreDe(items[0].raw);
+  if (!FILTROS_CON_GUION.has(prog)) return false;
+  const palabras = items.slice(1).map((it) => sinComillas(String(it.raw)));
+  // tee copia lo que recibe a archivos con su nombre a la vista y lo sigue pasando: no corre nada (la etapa que sigue se
+  // mira aparte). Sin opciones que no sean `-a`
+  if (prog === 'tee') return palabras.every((t) => t === '-a' || !t.startsWith('-'));
+  // sed, sólo con las formas que no pueden correr ni escribir nada: un rango que imprime, borra o corta (`1,10p`,
+  // `/x/d`, `5q`) y un reemplazo con banderas `g`, `p`, `I` o un número (la `e` de GNU corre la línea; la `w` escribe)
+  if (prog === 'sed') {
+    let guiones = 0;
+    for (let k = 0; k < palabras.length; k += 1) {
+      const t = palabras[k];
+      if (t === '-n' || t === '-E' || t === '-r') continue;
+      if (t === '-e') { k += 1; if (!SED_QUE_LEE.test(String(palabras[k]))) return false; guiones += 1; continue; }
+      if (t.startsWith('-')) return false;
+      if (guiones > 0) return false;   // un archivo después del guion: lee el archivo, no la tubería
+      if (!SED_QUE_LEE.test(t)) return false;
+      guiones += 1;
+    }
+    return guiones > 0;
+  }
+  let guion = null;
+  for (let k = 0; k < palabras.length; k += 1) {
+    const t = palabras[k];
+    if (guion === null && /^-F./.test(t)) continue;
+    if (guion === null && (t === '-F' || t === '-v')) { k += 1; continue; }
+    if (guion === null && t.startsWith('-')) return false;
+    if (guion === null) { guion = t; continue; }
+  }
+  if (guion === null || AWK_QUE_CORRE.test(guion.replace(/\|\|/g, ''))) return guionDeAwkSinAmbiguedad(guion);
+  return true;
+}
+
+/**
+ * Un `|` adentro de un texto o una expresión de awk no es una tubería, pero dónde empieza cada uno depende de leer bien
+ * cada `/` (división o expresión). Se le cree a `awkSinLiterales` sólo cuando no hay con qué engañarla: sin `#` (un
+ * comentario corta la lectura) y con textos o con expresiones, no con los dos (una comilla adentro de una expresión mal
+ * leída, o una barra adentro de un texto, corren el resto). Los nombres que corren algo cuentan aunque estén en un texto.
+ */
+function guionDeAwkSinAmbiguedad(guion) {
+  if (guion === null || AWK_NOMBRES_QUE_CORREN.test(guion) || guion.includes('#')) return false;
+  if (guion.includes('"') && guion.includes('/')) return false;
+  return !AWK_QUE_CORRE.test(awkSinLiterales(guion));
+}
+
 /**
  * ¿Alguna tubería del comando (`|` o `|&`) manda la salida a algo que no es un lector de la lista, escrito tal cual?
  * Lo lee el lector común (`leerComando` de shell-parse.js, U1c): entrega cada etapa que recibe por la tubería la salida
@@ -521,7 +716,8 @@ function salidaAOtroProgramaCon(cmd) {
     const primera = items[0];
     if (!primera || primera.type !== 'word') return true;
     const prog = String(primera.raw);
-    if (!/^[A-Za-z0-9_./-]+$/.test(prog) || !LECTORES_DE_SALIDA.has(nombreDe(prog))) return true;
+    if (!/^[A-Za-z0-9_./-]+$/.test(prog)) return true;
+    if (!LECTORES_DE_SALIDA.has(nombreDe(prog)) && !filtroQueSoloLee(items)) return true;
     // una sustitución en una redirección de la misma etapa (`| cat >$(sh)`) corre con la misma entrada
     return items.some((it, k) => it.type === 'redir' && items[k + 1] && /\$\(|`/.test(String(items[k + 1].raw)));
   });

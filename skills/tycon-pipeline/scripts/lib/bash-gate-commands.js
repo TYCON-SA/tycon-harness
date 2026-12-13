@@ -28,6 +28,8 @@ const { adentroDeUnaCuenta, ANTES_DEL_CD_COMPLEJO, delimitadoresQueAbre, destino
 const { findsEnSustituciones, shellNoEjecuta, tramosConSustituciones } = require('./bash-gate-blocks.js');
 // los `cd` que corren: fuera de comillas y de comentarios (el de `sed 's/cd a/b/'` es texto y no cambia de carpeta)
 const cdsQueCorren = (s, re) => { const p = partidorComun(); const f = p && p.posicionesFueraDeComillas(s); return [...s.matchAll(re)].filter((m) => !f || (f(m.index) && !f.esComentario(m.index))); };
+// los programas que pueden ir antes de un `cd` del medio que se sigue: no escriben archivos ni cambian de carpeta
+const LEEN_ANTES_DEL_CD = new Set(['cat', 'echo', 'printf', 'ls', 'pwd', 'true', 'false', 'test', '[', 'date', 'sleep', 'grep', 'head', 'tail', 'wc', 'stat', 'set']);
 // los valores de cada variable viven con los de los bucles: este módulo queda debajo del tope de tamaño
 const { asignacionesDe, primeraYUltima } = require('./bash-gate-loop-values.js');
 
@@ -78,12 +80,41 @@ function relativosDe(raw, texto) {
   ].filter((t) => { const v = expandirRuta(raw, t).valor; return !path.isAbsolute(v) && !/^~/.test(v) && !/^[A-Za-z]:[\\/]/.test(v); });
 }
 
-/** La decisión de `cwdDelComando`: `{ dir, forma: 'sin-cd'|'minima'|'hoy'|'ambiguo', s }`. */
+/** La decisión de `cwdDelComando`: `{ dir, forma: 'sin-cd'|'minima'|'medio'|'hoy'|'ambiguo', s }`. */
 function resolverCd(cmd, baseCwd) {
   const raw = String(cmd || '');
   // los cuerpos de heredoc, en blanco con su largo: las posiciones siguen siendo las del comando
   let s = raw;
   let cds = [];
+  // El único `cd` del comando, en el medio y en el primer nivel (`cat x; echo; cd <carpeta>; gh … > c.txt`): lo de
+  // después corre en su carpeta, como con el `cd` del principio. Sólo detrás de un `;` o un salto de línea (con un `&&`
+  // delante puede no correr: `test -d x && cd x; …`), con todo lo de antes simple (ANTES_DEL_CD_COMPLEJO: ni paréntesis,
+  // ni llaves, ni bucles, ni comillas) y la carpeta escrita tal cual, con `~` o con variables que se saben. Sin
+  // `pushd`/`popd`, con la carpeta que existe (un `cd` que falla deja lo de después en la de partida) y con cada comando
+  // de antes uno que no escribe (`LEEN_ANTES_DEL_CD`). Si lo de antes escribe algo relativo, ambiguo; si corre otra cosa,
+  // como hoy.
+  const enElMedio = () => {
+    if (cds.length !== 1 || /(?:^|[^\w-])(?:pushd|popd)(?![\w-])/.test(s)) return null;
+    const i = cds[0].index;
+    const antes = s.slice(0, i);
+    // (un `&&` o una barra al final de un renglón siguen en el de abajo)
+    if (!/[;\n][ \t]*$/.test(antes) || /(?:&&|\\)$/.test(antes.trimEnd()) || ANTES_DEL_CD_COMPLEJO.test(antes)) return null;
+    const m = /^cd[ \t]+([^\s;&|()<>'"`\\]+)[ \t]*(?:&&|;|\n|$)/.exec(s.slice(i));
+    // (una `~` con HOME asignado antes va a otra casa)
+    if (!m || m[1].startsWith('-') || m[1].includes('$(') || (m[1].startsWith('~') && /\bHOME=/.test(antes))) return null;
+    const ex = expandirRuta(raw.slice(0, i) + 'cd ' + m[1], m[1]);
+    if (ex.sinResolver.length) return null;
+    const dir = resolveTarget(ex.valor, baseCwd, process.platform, { homeVariable: true });
+    try { if (!fs.statSync(dir).isDirectory()) return null; } catch { return null; }
+    const previos = relativosDe(raw, raw.slice(0, i));
+    if (!previos) return null;
+    if (previos.length) return { dir: baseCwd, forma: 'ambiguo', s };
+    const leen = antes.split(/[;\n]|&&/).every((t) => {
+      const w = t.trim().split(/[ \t]+/).filter((x) => x && !/^[A-Za-z_]\w*=/.test(x));
+      return !w.length || LEEN_ANTES_DEL_CD.has(w[0]);
+    });
+    return leen ? { dir, forma: 'medio', s } : null;
+  };
   // como hoy: el cd del principio (`leadingCd`), salvo que un segundo cd venga antes de una escritura relativa (ahí no se
   // sabe en qué carpeta cae: ambiguo, y la de la sesión)
   const hoy = () => {
@@ -92,6 +123,7 @@ function resolverCd(cmd, baseCwd) {
       const despues = relativosDe(raw, raw.slice(cds[1].index));
       if (!despues || despues.length) return { dir: baseCwd, forma: 'ambiguo', s };
     }
+    if (!d) { const medio = enElMedio(); if (medio) return medio; }
     return d ? { dir: resolveTarget(d, baseCwd), forma: 'hoy', s } : { dir: baseCwd, forma: 'hoy', s };
   };
   try {
@@ -537,7 +569,8 @@ function editaEnSitio(cmd) {
         if (!['sed', 'gsed', 'perl', 'ruby', 'awk', 'gawk', 'ed', 'ex'].includes(c)) continue;
         const resto = words.slice(k + 1);
         if (['sed', 'gsed', 'perl', 'ruby'].includes(c) && resto.some(opcionI)) return true;
-        if (['sed', 'gsed'].includes(c) && sedConEfectos(resto)) return true;
+        // el `)` que cierra el `$(…)` donde corre (`f=$(ls | sed -n 3p)`) no es del guion: el texto de adentro se lee igual
+        if (['sed', 'gsed'].includes(c) && sedConEfectos(resto.map((w) => (w.split(')').length > w.split('(').length ? w.replace(/\)+$/, '') : w)))) return true;
         if (['awk', 'gawk'].includes(c) && resto.some((w, j) => w === '-iinplace' || (w === '-i' && resto[j + 1] === 'inplace'))) return true;
         if (k === 0 && (c === 'ed' || c === 'ex')) return true;
       }

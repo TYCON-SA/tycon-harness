@@ -77,11 +77,22 @@ const leerCarril = (h, sid) => JSON.parse(fs.readFileSync(path.join(estado(h), '
 /** El último renglón de apertura o cambio del carril en adhoc.log. */
 const ultimoLog = (h) => fs.readFileSync(path.join(estado(h), 'adhoc.log'), 'utf8').split('\n').filter(Boolean)
   .map((l) => { try { return JSON.parse(l); } catch { return {}; } }).filter((o) => /^ADHOC_(SET|UPDATE)$/.test(o.kind)).pop() || {};
-function marker(h, sid, args, { cwd, ventana, delegadaPor, via } = {}) {
+// la delegación de estas pruebas es la de un perfil que nombra `adhoc-lane`: la de fábrica abre sólo el de riesgo bajo
+// (T-1026). El guion la lee del perfil de su arnés, así que la delegada corre desde una copia con ese perfil
+let copiaConPerfil = null;
+function markerDelegado() {
+  if (!copiaConPerfil) {
+    copiaConPerfil = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'harness-copy.js')).harnessCopy();
+    fs.writeFileSync(path.join(copiaConPerfil, 'team-profile.json'), JSON.stringify({ approvals: { delegated_signing: ['adhoc-lane'] } }, null, 2));
+  }
+  return path.join(copiaConPerfil, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+}
+function marker(h, sid, args, { cwd, ventana, delegadaPor, via, deFabrica = false } = {}) {
   const env = { ...process.env, HOME: h, USERPROFILE: h, CLAUDE_CODE_SESSION_ID: sid };
   delete env.NODE_OPTIONS;
   const e = ventana || delegadaPor || via ? conVentana(env, delegadaPor ? { delegadaPor } : via ? { via } : {}) : env;
-  return spawnSync(process.execPath, [MARKER, ...args], { cwd, encoding: 'utf8', env: e });
+  const guion = delegadaPor && !deFabrica ? markerDelegado() : MARKER;
+  return spawnSync(process.execPath, [guion, ...args], { cwd, encoding: 'utf8', env: e });
 }
 const pedido = (o) => JSON.stringify({ reason: 'arreglo del combo de clientes', datos: 'sin-cambio', ...o });
 const ev = (state, sid, file, cwd) => io.evaluate({ filePath: file, sessionId: sid, cwd, via: 'Edit', stateDir: state, installedRoots: [] });
@@ -1316,4 +1327,17 @@ test('T64 CarrilNuevoEnOtraCopia_NoArrastraLoDeLaAnterior', () => {
   assert.deepStrictEqual(mismo.rutas, [deB]);
   assert.deepStrictEqual(mismo.revisores, { huella: 'de-b' });
   assert.ok(Object.keys(mismo.bases || {}).includes(b));
+});
+
+// 🔴 Falla con: la coordinadora que, de fábrica (el perfil no nombra adhoc-lane), abre con el guion un camino corto sobre
+// código de un producto; o que no abre uno de riesgo bajo (sólo pruebas y documentación).
+test('T-1026 Delegado_DeFabrica_SoloRiesgoBajo — el guion del carril', () => {
+  const dir = repo(tmp('tf-'), 'producto');
+  const comun = marker(tmp('home-'), 'sf1', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'] })], { cwd: dir, delegadaPor: 'coord', deFabrica: true });
+  assert.notEqual(comun.status, 0);
+  assert.match(comun.stderr, /sólo un camino corto de riesgo bajo/);
+  // el de riesgo bajo no se niega por el riesgo: llega al aviso a la persona (sin canal en la prueba, ahí frena)
+  const bajo = marker(tmp('home-'), 'sf2', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.test.js', 'docs/a.md'] })], { cwd: dir, delegadaPor: 'coord', deFabrica: true });
+  assert.doesNotMatch(bajo.stderr, /riesgo bajo/);
+  assert.match(bajo.stderr, /sin aviso a la persona/);
 });

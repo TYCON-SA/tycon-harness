@@ -23,7 +23,7 @@ const { resolveSessionId } = require('./session-id.js');
 // para que el mensaje diga que no se pudo resolver en vez de presentarlo como código del repo sin más.
 // (Un lector compartido, `scripts/lib/shell-parse.js`, no sirve acá:
 // da rutas falsas — la cabecera de command-vars.js dice por qué.)
-const { expandirRuta } = require('./command-vars.js');
+const { expandirRuta, sinComillasPegadas } = require('./command-vars.js');
 const { guionEscribe, NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-gate-net.js');
 const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSeparador, expandirLlaves, nativePath, palabras, posicionesDeComando, recorrerCarpetaDeCd, sinEscapesDeComillas } = require('./bash-gate-words.js');
 const { CD_DEL_TRAMO, NOMBRA_UNA_CONSTANCIA, copiaFueraDeLosRepos, comandosSimplesDelTramo, conCarpetasNombradas, conCarpetasPorTramo, destinoEnLaPapeleraConSubcomando, destinoEnteroDeCopia, palabrasEnterasDelShell, sinRedireccionesEnteras, ultimaPalabraDelShell } = require('./bash-gate-folders.js');
@@ -109,32 +109,6 @@ function parcheNombraConstancia(texto, isControlApproval, { directorios = [], so
   const destinos = directorio ? rutas.map((r) => `${String(directorio).replace(/[\\/]+$/, '')}/${r}`) : rutas;
   if (destinos.some((r) => NOMBRA.test(r) || isControlApproval(r))) return true;
   return !soloCabeceras || !rutas.length ? NOMBRA.test(t) : false;
-}
-
-/**
- * El comando con las comillas pegadas en medio de una palabra resueltas, como las deja el shell: `sp""ecs/h.md` y
- * `specs/"h".md` son `specs/h.md`. Sólo las que van fuera de otras comillas, pegadas a la palabra por algún lado y con un
- * texto sin espacios ni caracteres del shell adentro; lo demás queda como está. Las de una opción (`sed -i''`) también:
- * ahí la forma escrita decide cómo la lee el programa.
- */
-function sinComillasPegadas(cmd) {
-  const s = String(cmd);
-  const deLaPalabra = (ch) => ch !== undefined && !/[\s'"`;&|<>()]/.test(ch);
-  let out = '';
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i];
-    if (ch === '\\') { out += ch + (s[i + 1] ?? ''); i++; continue; }
-    if (ch !== "'" && ch !== '"') { out += ch; continue; }
-    let j = i + 1;
-    if (ch === "'") { while (j < s.length && s[j] !== "'") j++; } else { while (j < s.length && s[j] !== '"') j += s[j] === '\\' ? 2 : 1; }
-    if (j >= s.length) { out += s.slice(i); break; }
-    const adentro = s.slice(i + 1, j);
-    const pegada = deLaPalabra(s[i - 1]) || deLaPalabra(s[j + 1]);
-    const deUnaOpcion = /(?:^|[\s;&|<>()])-[^\s;&|<>()]*$/.test(out);
-    out += pegada && !deUnaOpcion && /^[^\s'"`$\\;&|<>(){}*?[\]!#~]*$/.test(adentro) ? adentro : s.slice(i, j + 1);
-    i = j;
-  }
-  return out;
 }
 
 // la familia de vi redefinida por una función o un alias, o con las variables que le dan órdenes al arrancar
@@ -765,8 +739,9 @@ function forDelShell(cmd) {
 // cuentan aunque el comando no tenga otra forma de escribir
 function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin = [], hondo = 0, instalados = [], deGit = []) {
   // con las comillas pegadas en medio de una palabra (`rm sp""ecs/h.md`) se lee también como lo deja el shell
-  const pegadas = sinComillasPegadas(cmd);
-  if (pegadas !== String(cmd)) {
+  // (y una cadena `$'…'` pegada, decodificada: con un NUL, bash y zsh dejan palabras distintas y se leen las dos)
+  for (const pegadas of new Set([sinComillasPegadas(cmd), sinComillasPegadas(cmd, { zsh: true })])) {
+    if (pegadas === String(cmd)) continue;
     const h = historiasPorConsola(pegadas, cwd, extractWriteTargets(pegadas, { keep: () => true }), sesion, destinosConComodin, hondo, instalados);
     if (h.length) return h;
   }
@@ -1008,7 +983,8 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
     enteros.set(abs, [...(enteros.get(abs) || []), h.body]);
   }
   const sinResolver = cdSinResolver.map((t) => `(la carpeta de \`${t}\`, que no sé resolver: puede tener historias)`);
-  return [...sinResolver, ...[...vistos].filter((abs) => {
+  // sin una forma de escribir a la vista, la carpeta sin resolver avisa y no frena (bash-gate-unresolved.js)
+  const halladas = [...vistos].filter((abs) => {
     const estado = estadoDeHistoria(abs);
     if (estado === null) return false;
     // un `sed` que deja el encabezado como estaba no la cierra: pasa como el cuerpo editado con Edit. Los `status:` de
@@ -1030,7 +1006,9 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
       const estados = fm ? [...fm[1].matchAll(/^["']?status["']?\s*:\s*["']?([\w-]+)/gm)].map((m) => m[1].toLowerCase()) : [];
       return !(estados.length && estados.every((e) => e === 'draft'));
     });
-  })];
+  });
+  if (hondo > 0) return [...sinResolver, ...halladas];
+  return require('./bash-gate-unresolved.js').conLasCarpetasSinResolver(sinResolver, halladas, cmd, { borrados: destinosB, deGit });
 }
 
 // La coordinadora no cambia archivos de los repos (scripts/lib/coordination-writes.js): lo que el comando escribe o

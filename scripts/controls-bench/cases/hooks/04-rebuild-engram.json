@@ -714,7 +714,10 @@
               "PERDI",
               "no da error",
               "manifest-engram\\.js.*repair --apply",
-              "TYCON_ENGRAM_MANIFEST_OK=1"
+              "saltear este freno lo decide ella, no el agente"
+            ],
+            "stderr_not_re": [
+              "TYCON_ENGRAM_MANIFEST_OK"
             ],
             "file_contains": [
               {
@@ -2066,7 +2069,10 @@
               "PERDI",
               "no da error",
               "manifest-engram\\.js.*repair --apply",
-              "TYCON_ENGRAM_MANIFEST_OK=1"
+              "saltear este freno lo decide ella, no el agente"
+            ],
+            "stderr_not_re": [
+              "TYCON_ENGRAM_MANIFEST_OK"
             ],
             "file_contains": [
               {

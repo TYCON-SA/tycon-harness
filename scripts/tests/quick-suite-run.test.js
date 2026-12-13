@@ -242,3 +242,28 @@ test('casa', () => { fs.writeFileSync(${JSON.stringify(visto)}, os.homedir() + '
   assert.strictEqual(perfil, home, 'USERPROFILE es la misma casa propia');
   assert.ok(!fs.existsSync(home), 'la casa propia quedó sin borrar');
 });
+
+test('QuickSuite_OwnHome_StillFindsItsHarness — en la casa propia no está el enlace del arnés: se lo dice el lanzador', () => {
+  // Las skills de un clon aparte buscan el arnés instalado por el enlace de la casa (harness-path.js); en la casa vacía
+  // no está, y el freno de escrituras de consola, sin el lector común de comandos, tira al cargar: cada arranque de esas
+  // máquinas salía «FALLÓ» y la instalación quedaba a medias (T-1033, #2744). El lanzador es parte de un arnés: ese.
+  const c = armar();
+  const visto = path.join(c.base, 'arnes-visto.txt');
+  const f = path.join(c.watch, 'tests', 'arnes.test.js');
+  fs.writeFileSync(f, `'use strict';
+const fs = require('fs');
+const { test } = require('node:test');
+test('arnes', () => { fs.writeFileSync(${JSON.stringify(visto)}, process.env.TYCON_GUIDES_DIR || ''); });
+`);
+  const sinVariable = entorno(c);
+  delete sinVariable.TYCON_GUIDES_DIR;
+  delete sinVariable.TCG;
+  let r = spawnSync(process.execPath, args(c, [f]), { encoding: 'utf8', env: sinVariable, timeout: 60000 });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(fs.readFileSync(visto, 'utf8'), path.resolve(__dirname, '..', '..'), 'la suite no recibió el arnés del lanzador');
+  // una variable que trae quien lo lanza (el banco de controles apunta al repo bajo prueba) no se pisa
+  fs.writeFileSync(f, `${fs.readFileSync(f, 'utf8')}\n// otra versión de lo vigilado\n`);
+  r = correr(c, [f], { TYCON_GUIDES_DIR: path.join(c.base, 'otro-arnes') });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(fs.readFileSync(visto, 'utf8'), path.join(c.base, 'otro-arnes'));
+});

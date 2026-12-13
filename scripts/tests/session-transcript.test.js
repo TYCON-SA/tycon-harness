@@ -535,6 +535,22 @@ test('T323 Transcript_BackgroundTasksStillRunning: cuenta las tareas de fondo la
   assert.strictEqual(readTranscript(file).fondoPendiente, 0);
 });
 
+test('T323b Transcript_AgenteRetomadoSigueEnCurso: el agente que terminó y vuelve con un mensaje está en curso hasta su nuevo aviso', () => {
+  // 🔴 mutación: no leer `resumedAgentId` (la sesión que espera a su agente retomado sale sin nada de fondo, T-1047)
+  const file = path.join(dir(), 's.jsonl');
+  const result = (text, data, min) => ({ type: 'user', isSidechain: false, timestamp: at(min), message: { role: 'user', content: [{ type: 'tool_result', content: text }] }, toolUseResult: data });
+  const aviso = (id) => `<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>\n</task-notification>`;
+  const lanzado = result('Async agent launched successfully.', { status: 'async_launched', agentId: 'fff666' }, 30);
+  const retomado = result('Resuming agent fff666', { success: true, message: 'Resuming agent fff666', resumedAgentId: 'fff666', revivedAgentId: 'fff666' }, 20);
+  write(file, [human('el encargo', 40), lanzado, human(aviso('fff666'), 25), retomado, said('espero a Fable', 19)]);
+  assert.strictEqual(readTranscript(file).fondoPendiente, 1, 'retomado, todavía no avisó');
+  write(file, [human('el encargo', 40), lanzado, human(aviso('fff666'), 25), retomado, human(aviso('fff666'), 10)]);
+  assert.strictEqual(readTranscript(file).fondoPendiente, 0, 'volvió a avisar que terminó');
+  // un mensaje que no lo pudo retomar no lanza nada
+  write(file, [human('el encargo', 40), result('no', { success: false, resumedAgentId: 'zzz999' }, 20)]);
+  assert.strictEqual(readTranscript(file).fondoPendiente, 0);
+});
+
 test('T345 Transcript_CitaDeLaOficinaNoEsLoQueHace: desde la cita de un mensaje de la oficina, nada es lo que hace la sesión', () => {
   // la regla del arranque pide abrir la respuesta citando lo que la persona escribió desde la oficina: es su texto, no lo que
   // hace la sesión, y lo que hace viaja al sitio. No se sabe dónde termina la cita (párrafos, «>», bloques de código): cuenta

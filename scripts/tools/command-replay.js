@@ -32,12 +32,18 @@
  *     --corpus  el corpus (por omisión, el que deja command-corpus.js en la carpeta del estado)
  *     --show    cuántos comandos mostrar por grupo (20 por omisión; all, todos)
  *     --limit   repetir sólo los primeros N comandos del corpus (para una prueba rápida)
- *     --jobs    cuántos guiones de freno a la vez (4 por omisión; sólo con hook:)
+ *     --jobs    cuántos frenos a la vez: el tope es la mitad de los núcleos (mínimo 1), como el de las pruebas, y esta
+ *               opción sólo lo baja (un número más alto queda en el tope, y se dice)
  *     --timeout cuántos segundos espera la respuesta de un freno a un comando (20 por omisión); vencido, «sin decidir»
  * Un freno que se rompe (sale con otro código que 0 o 2 sin decidir) o que no contesta a tiempo va a «sin decidir»: una
  * comparación que no comparó no sale verde. El freno de publicación, en hook:, mira los remotos reales de cada empuje
  * del corpus (no empuja nada): es lento.
- * Salida: 0 deciden igual en todo · 1 hay diferencias o comandos sin decidir · 2 no pude (uso, corpus vacío, freno).
+ * Es una ejecución pesada: cada comando arranca dos frenos, y el corpus entero tarda minutos. En una máquina con
+ * coordinadora pide el turno de tarea pesada (scripts/tools/heavy-turn.js) antes de arrancar y lo suelta al terminar,
+ * también si falla; sin turno no repite nada, dice quién lo tiene y sale 77. Sin coordinadora corre como siempre. Mientras
+ * corre dice cuánto lleva (hecho / total) por la salida de errores, cada décima parte del corpus.
+ * Salida: 0 deciden igual en todo · 1 hay diferencias o comandos sin decidir · 2 no pude (uso, corpus vacío, freno) ·
+ * 77 no hubo turno de tarea pesada.
  * Red: scripts/tests/command-replay.test.js.
  */
 'use strict';
@@ -56,7 +62,7 @@ const { redactShapes } = require(path.join(ROOT, 'scripts', 'lib', 'provider-sec
 const DECIDE_TIMEOUT_MS = 20000;
 const OUTPUT_MAX = 256 * 1024;
 const DEFAULT_SHOW = 20;
-const DEFAULT_JOBS = 4;
+const BUSY_EXIT = 77;
 const COMMAND_MAX = 300;
 const HIDDEN = KS.COVERED;
 const RANK = { pasa: 0, pregunta: 1, frena: 2 };
@@ -243,10 +249,27 @@ function loadDecider(spec, { env = process.env, timeoutMs = DECIDE_TIMEOUT_MS } 
   };
 }
 
-async function pool(items, jobs, fn) {
+/** El tope de frenos a la vez: la mitad de los núcleos, mínimo 1 (el mismo de las pruebas). */
+function jobsCap(cpus = (os.availableParallelism ? os.availableParallelism() : os.cpus().length)) {
+  return Math.max(1, Math.floor(Number(cpus) / 2) || 0);
+}
+
+async function pool(items, jobs, fn, onDone) {
   const out = new Array(items.length);
   let next = 0;
-  const worker = async () => { while (next < items.length) { const k = next++; out[k] = await fn(items[k]); } };
+  let done = 0;
+  // con un trabajador caído, los demás no toman el siguiente: el que llama ya soltó el turno y borró las casas de juguete
+  let stopped = false;
+  const worker = async () => {
+    while (!stopped && next < items.length) {
+      const k = next++;
+      try {
+        out[k] = await fn(items[k]);
+        done += 1;
+        if (onDone) onDone(done, items.length);
+      } catch (e) { stopped = true; throw e; }
+    }
+  };
   const workers = [];
   for (let i = Math.max(1, Math.min(jobs, items.length)); i > 0; i--) workers.push(worker());
   await Promise.all(workers);
@@ -255,12 +278,30 @@ async function pool(items, jobs, fn) {
 
 // ── la comparación ────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Los tres grupos y los que no se pudieron decidir. Cada comando con sus dos respuestas. */
-async function replay(entries, oldDecider, newDecider, { jobs = DEFAULT_JOBS } = {}) {
+/**
+ * El renglón de avance: uno cada décima parte del corpus (y el último), para saber cuánto falta en una repetición que
+ * dura minutos. Un corpus chico, de menos de diez, sale en cada comando.
+ */
+function progressLine(err) {
+  let shown = 0;
+  return (done, total) => {
+    const step = Math.max(1, Math.ceil(total / 10));
+    if (done !== total && Math.floor(done / step) === Math.floor(shown / step)) return;
+    shown = done;
+    err.write(`command-replay.js: ${done} / ${total} comando(s) repetidos\n`);
+  };
+}
+
+/**
+ * Los tres grupos y los que no se pudieron decidir. Cada comando con sus dos respuestas. Los dos frenos se preguntan uno
+ * después del otro: así `jobs` es la cantidad de frenos que corren a la vez, no la mitad.
+ */
+async function replay(entries, oldDecider, newDecider, { jobs = jobsCap(), onDone = null } = {}) {
   const results = await pool(entries, jobs, async (e) => {
-    const [before, after] = await Promise.all([oldDecider.decide(e), newDecider.decide(e)]);
+    const before = await oldDecider.decide(e);
+    const after = await newDecider.decide(e);
     return { entry: e, before, after };
-  });
+  }, onDone);
   const groups = { stricter: [], looser: [], same: 0, failed: [] };
   for (const r of results) {
     if (r.before.verdict === 'no-pude' || r.after.verdict === 'no-pude') groups.failed.push(r);
@@ -311,7 +352,29 @@ function text(r) {
   return `${L.join('\n')}\n`;
 }
 
-async function main(argv, { env = process.env, home = os.homedir(), out = process.stdout } = {}) {
+/**
+ * El turno de tarea pesada de la máquina (heavy-turn.js): `{ ok, release(), message }`. Sin coordinadora no hay turno que
+ * pedir y corre. Sin poder pedirlo (una copia sin el guion del turno, un error al leerlo) corre igual y lo dice: es la
+ * herramienta de quien prueba un freno, y frenarla por eso la dejaría sin uso.
+ */
+function takeTurn({ home, env, what, err, turn }) {
+  let ht = turn;
+  if (!ht) {
+    try { ht = require(path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js')); } catch (e) {
+      err.write(`command-replay.js: no pude cargar el turno de tarea pesada (${String(e.code || e.message).split('\n')[0]}): corro sin turno\n`);
+      return { ok: true, release() {} };
+    }
+  }
+  let t;
+  try { t = ht.take({ home, env, what }); } catch (e) {
+    err.write(`command-replay.js: no pude pedir el turno de tarea pesada (${String(e.message).split('\n')[0]}): corro sin turno\n`);
+    return { ok: true, release() {} };
+  }
+  if (!t || !t.ok) return { ok: false, message: (t && t.message) || 'no hubo turno de tarea pesada', release() {} };
+  return { ok: true, release() { if (t.taken) { try { ht.release({ home }); } catch { /* el de un proceso que terminó se libera solo */ } } } };
+}
+
+async function main(argv, { env = process.env, home = os.homedir(), out = process.stdout, err = process.stderr, cpus, turn } = {}) {
   const o = parseArgs(argv);
   if (o.error) return usage(o.error);
   if (o.help) { usage(); return 0; }
@@ -323,8 +386,13 @@ async function main(argv, { env = process.env, home = os.homedir(), out = proces
   }
   const limit = o.limit === undefined ? Infinity : Number(o.limit);
   if (limit !== Infinity && (!Number.isInteger(limit) || limit < 1)) return usage('--limit va con un número entero mayor que 0');
-  const jobs = o.jobs === undefined ? DEFAULT_JOBS : Number(o.jobs);
+  const cap = jobsCap(cpus);
+  let jobs = o.jobs === undefined ? cap : Number(o.jobs);
   if (!Number.isInteger(jobs) || jobs < 1) return usage('--jobs va con un número entero mayor que 0');
+  if (jobs > cap) {
+    err.write(`command-replay.js: --jobs ${jobs} pasa el tope de esta máquina (la mitad de los núcleos): corro con ${cap}\n`);
+    jobs = cap;
+  }
   const timeoutMs = o.timeout === undefined ? DECIDE_TIMEOUT_MS : Number(o.timeout) * 1000;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return usage('--timeout va con un número de segundos mayor que 0');
   const corpus = path.resolve(o.corpus || CORPUS.defaultOut(home));
@@ -346,8 +414,19 @@ async function main(argv, { env = process.env, home = os.homedir(), out = proces
     process.stderr.write(`command-replay.js: ${e.message}\n`);
     return 2;
   }
+  const held = takeTurn({ home, env, what: `command-replay: ${entries.length} comando(s)`, err, turn });
+  if (!held.ok) {
+    for (const d of deciders) d.close();
+    err.write(`${held.message}\ncommand-replay.js: no repetí nada. Corré de nuevo cuando tengas el turno de tarea pesada (pedíselo a la coordinadora).\n`);
+    return BUSY_EXIT;
+  }
   let groups;
-  try { groups = await replay(entries, deciders[0], deciders[1], { jobs }); } finally { for (const d of deciders) d.close(); }
+  try {
+    groups = await replay(entries, deciders[0], deciders[1], { jobs, onDone: progressLine(err) });
+  } finally {
+    for (const d of deciders) d.close();
+    held.release();
+  }
   let known = [];
   try { known = KS.readKnownSecrets({ home, env }).secrets; } catch { /* sin los de la máquina: quedan las formas */ }
   const r = report(groups, { corpus, oldName: deciders[0].name, newName: deciders[1].name, total: entries.length, requests: entries.reduce((s, e) => s + e.count, 0), show, known });
@@ -355,7 +434,7 @@ async function main(argv, { env = process.env, home = os.homedir(), out = proces
   return r.stricter.length || r.looser.length || r.failed.length ? 1 : 0;
 }
 
-module.exports = { maskSecrets, normalize, loadDecider, replay, main };
+module.exports = { maskSecrets, normalize, loadDecider, replay, jobsCap, main, BUSY_EXIT };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => {

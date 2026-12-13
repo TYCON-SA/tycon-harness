@@ -78,7 +78,7 @@ function delimitadorDelShell(palabra) {
   for (let i = 0; i < palabra.length; i++) {
     const c = palabra[i];
     if (c === '\\') { out += palabra[i + 1] || ''; i++; }
-    else if (c === '$' && palabra[i + 1] === "'") { const j = palabra.indexOf("'", i + 2); out += decodeAnsiC(palabra.slice(i + 2, j)); i = j; }
+    else if (c === '$' && palabra[i + 1] === "'") { const j = palabra.indexOf("'", i + 2); out += cutAtNul(decodeAnsiC(palabra.slice(i + 2, j))); i = j; }
     else if (c === '$' && palabra[i + 1] === '"') continue;
     else if (c === "'") { const j = palabra.indexOf("'", i + 1); out += palabra.slice(i + 1, j); i = j; }
     else if (c === '"') {
@@ -790,7 +790,7 @@ function tokens(texto) {
     if (ch === '$' && texto[i + 1] === '$') { cur += '$$'; i++; continue; }
     if (ch === '$' && texto[i + 1] === "'") {
       const f = finDeComillas(texto, i);
-      cur += decodeAnsiC(texto.slice(i + 2, texto[f - 1] === "'" && f - 1 > i + 1 ? f - 1 : f));
+      cur += cutAtNul(decodeAnsiC(texto.slice(i + 2, texto[f - 1] === "'" && f - 1 > i + 1 ? f - 1 : f)));
       hubo = true; i = f - 1; continue;
     }
     if (ch === '"' || ch === "'") { q = ch; hubo = true; continue; }
@@ -845,6 +845,20 @@ function decodeAnsiC(s) {
     out += '\\' + c;
   }
   return out;
+}
+
+/**
+ * Un texto hasta su primer NUL (`\0`, `\x00`, `\000`, `\400`, `\c@`, `\u0000` en `$'…'`). Medido con /bin/bash 3.2 y
+ * `zsh -f` 5.9, los dos cortan distinto:
+ *   · bash corta sólo el pedazo `$'…'`, y lo que sigue en la palabra queda: `x$'a\0b'y` es `xay`.
+ *   · zsh guarda el NUL, y al pasar la palabra a un programa o a una ruta la corta ENTERA ahí: `x$'a\0b'y` es `xa`, y
+ *     `/$'\0'tmp/x` es `/`.
+ * `expandWord` lleva las dos lecturas; `tokens` y el delimitador de heredoc, una sola: la de bash. echo -e y printf
+ * NO cortan: imprimen el NUL y siguen.
+ */
+function cutAtNul(s) {
+  const k = s.indexOf('\0');
+  return k < 0 ? s : s.slice(0, k);
 }
 
 /**
@@ -1002,6 +1016,11 @@ const EXPANSION_LIMIT = 4096;
 const DESCONOCIDO = '\u0001';        // marca interna: «acá hay algo que no sé» → `*`
 const PARTIR = '\u0000';             // marca interna: bash parte acá (variable sin comillas con blancos)
 const EXTENDIDO = '\u0002';          // marca interna: operador de glob extendido → el componente es `*`
+// marca interna: un NUL de `$'…'` en la lectura zsh, que corta la palabra entera (T-1051). No es un carácter de control
+// porque `$'\x01'`, `$'\x02'` y el NUL mismo los arma cualquiera, y el NUL ya es PARTIR. Como texto, también la puede
+// escribir cualquiera: por eso una palabra con la marca se lee cortada Y entera, nunca sólo cortada. La marca viaja en el
+// valor de una variable (`a=$'/\0'; rm ${a}tmp` es `/` en zsh) y corta donde se usa.
+const ZSH_NUL_MARK = '<<NUL-DE-ZSH>>';
 const escLit = (s) => String(s).replace(/[\\*?[\]~]/g, '\\$&');
 
 /** El presupuesto GLOBAL de expansiones de un comando: se calcula antes de generar, nunca se materializa de más. */
@@ -1130,7 +1149,8 @@ function parsear(raw, ctx, asignacion, subst) {
       if (s[f - 1] !== "'" || f - 1 <= i + 1) throw new Indecidible('una comilla $\'…\' sin cerrar');
       // bash y zsh leen distinto los escapes que no conocen: las dos lecturas (8.14 #34)
       const inner = s.slice(i + 2, f - 1);
-      const bash = decodeAnsiC(inner); const zsh = decodeAnsiCZsh(inner);
+      // el NUL: bash corta acá el pedazo; zsh lo deja y corta la palabra entera al final (`expandWord`)
+      const bash = cutAtNul(decodeAnsiC(inner)); const zsh = decodeAnsiCZsh(inner).replace(/\0/g, ZSH_NUL_MARK);
       dst.push(bash === zsh ? lit(escLit(bash)) : alt([[lit(escLit(bash))], [lit(escLit(zsh))]])); return f;
     }
     if (nx === '"' && !entreComillas) {
@@ -1179,22 +1199,27 @@ function parsear(raw, ctx, asignacion, subst) {
     dst.push(lit('$')); return i + 1;
   };
   // `"…"` desde s[i] (s[i] === '"'); devuelve el índice siguiente
+  // Los caracteres comunes seguidos se escapan juntos y van en un solo literal: uno por carácter corría la expresión de
+  // escLit y armaba un nodo por cada uno, y un texto largo entre comillas volvía lento al freno. Lo que se genera es igual.
   const dobles = (i, dst) => {
-    let j = i + 1;
+    let j = i + 1; let desde = j;
+    const volcar = (hasta) => { if (hasta > desde) dst.push(lit(escLit(s.slice(desde, hasta)))); };
     for (; j < n; j++) {
       const c = s[j];
+      if (c !== '"' && c !== '\\' && c !== '$' && c !== '`') continue;
+      volcar(j);
       if (c === '"') return j + 1;
       if (c === '\\' && j + 1 < n) {
-        if ('$`"\\\n'.includes(s[j + 1])) { if (s[j + 1] !== '\n') dst.push(lit(escLit(s[j + 1]))); j++; continue; }
-        dst.push(lit('\\\\')); continue;
-      }
-      if (c === '$') { j = dolar(j, true, dst) - 1; continue; }
-      if (c === '`') {
+        if ('$`"\\\n'.includes(s[j + 1])) { if (s[j + 1] !== '\n') dst.push(lit(escLit(s[j + 1]))); j++; }
+        else dst.push(lit('\\\\'));
+      } else if (c === '\\') dst.push(lit(escLit(c)));
+      else if (c === '$') j = dolar(j, true, dst) - 1;
+      else {
         const f = finDeSustitucion(s, j);
         if (s[f - 1] !== '`' || f - 1 === j) throw new Indecidible('una comilla invertida sin cerrar');
-        subst.push(s.slice(j + 1, f - 1)); dst.push(lit(DESCONOCIDO)); j = f - 1; continue;
+        subst.push(s.slice(j + 1, f - 1)); dst.push(lit(DESCONOCIDO)); j = f - 1;
       }
-      dst.push(lit(escLit(c)));
+      desde = j + 1;
     }
     throw new Indecidible('una comilla doble sin cerrar');
   };
@@ -1447,10 +1472,14 @@ function expandWord(raw, ctx, opts) {
   }
   // bash parte una variable sin comillas en sus blancos; zsh no: las dos lecturas
   const lecturas = [];
-  for (const c of crudos) {
-    if (!c.includes(PARTIR)) { lecturas.push(c); continue; }
-    lecturas.push(c.split(PARTIR).join(''));
-    for (const pedazo of c.split(new RegExp(PARTIR + '\\s+'))) if (pedazo) lecturas.push(pedazo);
+  for (const crudo of crudos) {
+    // zsh corta la palabra entera en el NUL; la palabra entera queda también (la marca puede venir escrita en el texto)
+    const k = crudo.indexOf(ZSH_NUL_MARK);
+    for (const c of k < 0 ? [crudo] : [crudo.slice(0, k), crudo]) {
+      if (!c.includes(PARTIR)) { lecturas.push(c); continue; }
+      lecturas.push(c.split(PARTIR).join(''));
+      for (const pedazo of c.split(new RegExp(PARTIR + '\\s+'))) if (pedazo) lecturas.push(pedazo);
+    }
   }
   const vistos = new Set();
   for (const c of lecturas) {
@@ -4735,7 +4764,7 @@ module.exports = {
   // las dos lecturas de los heredocs (S247e): el freno de producción juzga las dos cuando difieren
   heredocsPorOperador, heredocsLeidos, conLectura, lecturasCoinciden,
   // story 8.14
-  lex, lexWords, splitWords, parseSimpleCommand, substitutions, decodeAnsiC,
+  lex, lexWords, splitWords, parseSimpleCommand, substitutions, decodeAnsiC, decodeAnsiCZsh, cutAtNul,
   expandWord, ExpansionBudget, EXPANSION_LIMIT, applyAssignments, commandVariables, changesShellOptions,
   patternIsLiteral, patternToLiteral, patternToRegExp,
   // U1b: la lectura del comando entero, y los dos lectores que se juntaron acá (sus nombres viejos reenvían)

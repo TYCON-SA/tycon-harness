@@ -1089,6 +1089,14 @@ function decidir(entrada) {
     .filter((c) => !(soloCodigo(x) && c.via === 'sin-servidor')));
   let clasificados = false;   // ¿se llegó a clasificar algún servidor? (story 2.6)
   const nombrados = candidatos.filter((c) => !c.benigno);
+  const frenarSiOpaco = () => {
+    if (nombraBases && escondidos.opaco && !soloLeeTexto(partes, tokens, PREFIJOS)) {
+      frenar('ese comando nombra bases de datos y esconde lo que ejecuta, así que NO pude analizarlo.', [
+        'Pasá la consulta por la puerta, o escribí el comando de forma directa (sin bash -c, sin eval,',
+        'sin heredoc y sin esconderlo en un script) para que se pueda ver qué servidor toca.',
+      ], { cmd });
+    }
+  };
   if (!nombrados.length) {
     // 🔴 El texto nombra bases y NO se pudo ubicar ni un servidor, ni el Llavero, ni una escritura:
     // eso es «no pude analizarlo», no «no hay nada». Salvo que sea una herramienta de TEXTO (un
@@ -1099,12 +1107,7 @@ function decidir(entrada) {
     // que no tocaban ninguna base, y un freno así se apaga (2026-09-15).
     // 🔴 Ninguna marca de «algo ya se analizó» calla esta red: un tramo inofensivo del MISMO comando (un
     // `sqlcmd -S localhost`) le compraría permiso al tramo opaco de al lado (revisión final, 2026-09-15).
-    if (nombraBases && escondidos.opaco && !soloLeeTexto(partes, tokens, PREFIJOS)) {
-      frenar('ese comando nombra bases de datos y esconde lo que ejecuta, así que NO pude analizarlo.', [
-        'Pasá la consulta por la puerta, o escribí el comando de forma directa (sin bash -c, sin eval,',
-        'sin heredoc y sin esconderlo en un script) para que se pueda ver qué servidor toca.',
-      ], { cmd });
-    }
+    frenarSiOpaco();
     process.exit(0);                                    // AC 15: silencio
   }
 
@@ -1172,6 +1175,8 @@ function decidir(entrada) {
         '  (miden la base a la que entra la puerta: la «base» del servidor en su catálogo; si el catálogo no la declara, master)',
         `  si la conexión la rechaza el firewall, lo abrís con la puerta y el dueño lo aprueba con su click: /opt/tycon/bin/tycon-prod-sql --open-firewall ${hostAzure(h)}`]
       : []);
+  // un nombre inventado cuenta como localhost: no le compra paso al tramo opaco del mismo comando (abajo)
+  let hayDeVerdad = false;
   for (const n of nombrados) {
     if (n.host === null) {
       frenar(`ese comando nombra un servidor de base que no es un literal (${n.crudo}).`, [
@@ -1179,12 +1184,12 @@ function decidir(entrada) {
         'Escribí el host tal cual, o declaralo en el .tycon/production.json del repo de ese proyecto.',
       ], { cmd, crudo: n.crudo, causa: 'servidor-no-literal' }, 'produccion');   // el motivo cita el texto del comando
     }
-    const c = clasificar(n.host, indice);
+    const c = clasificar(n.host, indice, { valor: n.valor, textos: [cmd, ...ejecutados.map((x) => x.texto)] });
     // 🔴 story 2.6 · ESTO es un `paso` y hay que anotarlo: se miró un servidor y NO era producción.
     //    Anotar sólo los bloqueos hacía que la ficha mostrara este freno bloqueando casi siempre,
     //    cuando en realidad deja pasar casi todo — un numerador sin su denominador (revisor de
     //    fallos silenciosos, 2026-09-16).
-    if (c.estado === 'no-produccion') { clasificados = true; continue; }
+    if (c.estado === 'no-produccion') { clasificados = true; if (!c.inventado) hayDeVerdad = true; continue; }
     if (c.estado === 'produccion') {
       frenar(`«${n.host}» está declarado como PRODUCCIÓN${c.repos.length ? ` (en ${c.repos.join(', ')})` : ' (por memoria del propio arnés)'}.`, [
         c.desde === 'memoria'
@@ -1210,6 +1215,7 @@ function decidir(entrada) {
         : []),
     ], { cmd, host: n.host }, 'host-no-declarado');
   }
+  if (!hayDeVerdad) frenarSiOpaco();
   if (clasificados) recordDecision({ freno: 'prod-access-guard', regla: 'produccion', veredicto: 'paso', cmd });
   process.exit(0);
 }
@@ -4709,7 +4715,21 @@ const TEXTUALES = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack', 'sed', '
 // una cadena de conexión no lleva paréntesis después de un nombre.
 const LLAMADA_DE_CODIGO = /^[A-Za-z_][\w$]*(?:\.[\w$]+)*\(/;            // `$(` no: es una sustitución del shell
 // también detrás de un `=` (`--conn=Server=x`, el valor de otra opción)
-const CONEXION = /(^|[;"'\s(=])(server|data source|addr|address|network address)\s*=\s*("[^"]*"|'[^']*'|[^;"'\s)]+)/gi;
+// `Failover Partner` es el servidor al que el cliente se conecta si el principal no contesta. Las claves de dos palabras
+// van con su espacio: escritas juntas son un identificador de código (`const dataSource = new DataSource(o)`)
+const CONEXION = /(^|[;"'\s(=])(server|data source|addr|address|network address|failover partner)\s*=\s*("[^"]*"|'[^']*'|[^;"'\s)]+)/gi;
+// Las claves cuyo valor nunca es un archivo: `Data Source` sí puede nombrar uno (`Data Source=app.db` es SQLite)
+const CLAVE_SOLO_SERVIDOR = /^(?:server|failover partner)$/i;
+// La posición del `=` de la clave de un acierto de CONEXION: ahí se sigue buscando cuando la clave es el nombre de una
+// asignación (`SERVER=Server=<host>`, `ADDRESS="Server=<host>"`), así la cadena de adentro se lee
+const igualDeLaClave = (m) => m.index + m[0].indexOf('=');
+// El servidor de una cadena que es esta misma máquina: `.`, `(local)`, `(localdb)\<instancia>`, `[::1]`, `:memory:`, con
+// su protocolo delante y su instancia o su puerto detrás. CONEXION corta el valor en el `)`, por eso el paréntesis de
+// cierre es opcional. El valor ENTERO: `(localdb).<host>`, `.<host>` o un `.` seguido de otra cosa que no sea un puerto
+// (`.,{x},Server=<host>`, el resto de unas llaves que no se abrieron) no son locales y se juzgan
+const esServidorLocalDeCadena = (valor) =>
+  /^(?:(?:tcp|np|lpc):)?(?:\.|\(local\)?|\(localdb\)?|\[::1\]?|:memory:)(?:\\{1,2}[\w$#-]*)?(?:,\d+)?$/i
+    .test(String(valor).trim());
 // la cadena como valor de una asignación del principio del comando (`CONN=Server=x dotnet run`, también con la clave
 // después de otra: `CONN="Database=a;Server=x"`), que PREFIJOS saca del tramo: se lee con CONEXION, salvo la clave que
 // es el nombre de la asignación
@@ -4969,13 +4989,56 @@ function namedPipeServer(text) {
  * "Server=x", `connect('Server=x' , …)` y `"Server=x, 1433"` son cadenas. La clave va entera (`observer=` no es
  * `server=`). Sin la clave a la vista, se juzga como siempre.
  */
-function enProsa(t, clave, valor) {
+// El tope de apariciones que mira `enProsa` con un contexto: pasado, la clave se juzga como cadena, el lado que frena
+const TOPE_DE_PROSA = 2000000;
+
+/**
+ * `ctx` (opcional) es para quien la llama muchas veces con las mismas palabras (`{memo: new Map(), info: [], pasos: 0}`):
+ * la respuesta de cada clave y valor se recuerda, lo que no cambia de una palabra se mira una vez, y las apariciones
+ * miradas tienen un tope. Las copias que abren las llaves son cientos de palabras largas, y mirarlas enteras por cada
+ * clave de cada copia crecía con el cuadrado del largo.
+ */
+function enProsa(t, clave, valor, ctx = null) {
   const k = String(clave).toLowerCase();
+  if (!ctx) return enProsaLeida(t, k, valor, null);
+  const llave = `${k}\0${valor}`;
+  if (!ctx.memo.has(llave)) ctx.memo.set(llave, enProsaLeida(t, k, valor, ctx));
+  return ctx.memo.get(llave);
+}
+
+function enProsaLeida(t, k, valor, ctx) {
   let vistas = 0;
-  for (const w of t) {
-    const palabra = String(w);
-    for (let desde = 0; desde + k.length <= palabra.length; desde++) {
-      if (palabra.slice(desde, desde + k.length).toLowerCase() !== k) continue;
+  for (let n = 0; n < t.length; n++) {
+    const palabra = String(t[n]);
+    // lo que no cambia de una aparición a otra se mira una vez por palabra: con miles de apariciones en una palabra
+    // larga, mirarlo en cada una crecía con el cubo del largo. La búsqueda salta de aparición en aparición en la palabra
+    // en minúsculas, salvo que pasarla a minúsculas cambie su largo (unas pocas letras de Unicode): ahí, letra por letra
+    // Dónde aparece cada clave en cada palabra también se busca una vez: con un contexto, buscarla de nuevo por cada valor
+    // releía enteras las copias que no la tienen
+    let info = ctx && ctx.info[n];
+    if (!info) {
+      const baja = palabra.toLowerCase();
+      info = { conBlanco: /\s/.test(palabra), ultimoPuntoYComa: palabra.lastIndexOf(';'), baja, saltar: baja.length === palabra.length, apariciones: new Map() };
+      if (ctx) ctx.info[n] = info;
+    }
+    const { conBlanco, ultimoPuntoYComa, baja, saltar } = info;
+    let apariciones = info.apariciones.get(k);
+    if (!apariciones) {
+      apariciones = [];
+      // Si pasarla a minúsculas cambia su largo, la palabra se pasa letra por letra, una vez, a otra del mismo largo: la
+      // letra que en minúscula es más de una (`İ`) queda como un NUL, que no está en ninguna clave. La clave (letras de
+      // ASCII) sólo coincide con letras que en minúscula son una sola: es lo mismo que comparar cada pedazo en minúsculas
+      if (!saltar && info.plana === undefined) {
+        let plana = '';
+        for (const c of palabra.split('')) { const l = c.toLowerCase(); plana += l.length === 1 ? l : '\0'; }
+        info.plana = plana;
+      }
+      const donde = saltar ? baja : info.plana;
+      for (let d = donde.indexOf(k); d >= 0; d = donde.indexOf(k, d + 1)) apariciones.push(d);
+      info.apariciones.set(k, apariciones);
+    }
+    for (const desde of apariciones) {
+      if (ctx && ++ctx.pasos > TOPE_DE_PROSA) return false;
       if (/[\p{L}\p{N}_]/u.test(palabra[desde - 1] || '')) continue;
       let i = desde + k.length;
       while (i < palabra.length && /\s/.test(palabra[i])) i++;
@@ -4984,16 +5047,278 @@ function enProsa(t, clave, valor) {
       while (i < palabra.length && /\s/.test(palabra[i])) i++;
       if (valor && !palabra.startsWith(valor, i)) continue;
       vistas++;
-      if (!/\s/.test(palabra)) return false;                 // sola en su palabra: una cadena
+      if (!conBlanco) return false;                          // sola en su palabra: una cadena
       // el resto del valor, hasta un blanco o un `;`
       while (i < palabra.length && !/[\s;]/.test(palabra[i])) i++;
       if (/['"`)\]},]/.test(palabra[i - 1] || '')) return false;
       let j = i;
       while (j < palabra.length && /\s/.test(palabra[j])) j++;
-      if (!(j > i && /\p{L}/u.test(palabra[j] || '') && !palabra.slice(i).includes(';'))) return false;
+      if (!(j > i && /\p{L}/u.test(palabra[j] || '') && ultimoPuntoYComa < i)) return false;
     }
   }
   return vistas > 0;
+}
+
+/**
+ * Una palabra sin las comillas ni las barras que el shell se come, con lo que expande (`$X`, `$(…)`) tal cual: para la
+ * palabra que `expandWord` no puede dejar literal, así `agregar` la resuelve con las variables del comando, como al
+ * valor escrito sin comillas.
+ */
+function sinComillasDelShell(raw, { zsh = false, cortarNul = true } = {}) {
+  const sp = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
+  const s = String(raw);
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\') { out += s[i + 1] || ''; i++; continue; }
+    if (c === "'") { const fin = s.indexOf("'", i + 1); out += fin < 0 ? s.slice(i + 1) : s.slice(i + 1, fin); i = fin < 0 ? s.length : fin; continue; }
+    // `$'…'` con sus escapes decodificados: `$'\x53erver='` es `Server=`. Un escape que bash no conoce deja la barra
+    // (`\S`) y zsh deja la letra (`S`): con `zsh`, la lectura de zsh
+    if (c === '$' && s[i + 1] === "'") {
+      let j = i + 2;
+      while (j < s.length && s[j] !== "'") j += s[j] === '\\' ? 2 : 1;
+      const adentro = s.slice(i + 2, Math.min(j, s.length));
+      // el NUL, como en `expandWord` (T-1051): bash corta sólo este pedazo (`Ser$'\0x'ver=` es `Server=`); zsh lo deja y
+      // corta la palabra entera al final. Con `cortarNul` falso, sin cortar: el bash 3.2 de macOS no conoce `\u` y
+      // `\u0000` no le es un NUL, así que lo que sigue llega al programa (Fable)
+      if (zsh) out += sp.decodeAnsiCZsh(adentro);
+      else { const d = sp.decodeAnsiC(adentro); const k = cortarNul ? d.indexOf('\0') : -1; out += k < 0 ? d : d.slice(0, k); }
+      i = j; continue;
+    }
+    if (c === '"') {
+      let j = i + 1;
+      for (; j < s.length && s[j] !== '"'; j++) {
+        if (s[j] === '\\' && '"\\$`'.includes(s[j + 1] || '')) { out += s[j + 1]; j++; } else out += s[j];
+      }
+      i = j; continue;
+    }
+    out += c;
+  }
+  const nul = zsh && cortarNul ? out.indexOf('\0') : -1;
+  return nul < 0 ? out : out.slice(0, nul);
+}
+
+// Lo que PREFIJOS saca delante del programa además de las asignaciones: después de estos, una asignación sigue siendo
+// del principio del comando
+const PREFIJOS_SUELTOS = new Set(['sudo', 'env', 'time', 'nohup', 'command', 'exec', 'nice', 'builtin', 'then', 'do',
+  'else', 'elif', 'if', 'while', 'until', '!']);
+const PALABRA_DE_ASIGNACION = /^[A-Za-z_][A-Za-z0-9_]*=/;
+
+/**
+ * Las claves de servidor de las cadenas de conexión de un tramo como le llegan al programa: el shell junta los pedazos
+ * pegados de cada palabra y se come las comillas y las barras (`Server=""<host>`, `"Server="<host>`, `Ser\ver=<host>`,
+ * `Server=$''<host>` son `Server=<host>`). Se parte el tramo ENTERO: partido antes en asignaciones y resto, una clave
+ * con su espacio entre comillas (`CONN=Failover' 'Partner=<host>`) quedaba cortada en dos.
+ *
+ * Sólo las palabras con comillas, barras, llaves o `$`: las demás el shell no las rearma y la lectura del texto crudo
+ * ya las vio iguales. Cada una se lee de hasta tres formas, y se juzga lo que nombre cualquiera:
+ *   - la de `expandWord`, si queda literal y en 16 alternativas o menos (más se recortarían: el host de la 17 pasaba);
+ *   - si la de `expandWord` no alcanzó (no quedó literal, o con comodines), sin comillas ni barras y con lo que el shell
+ *     expande tal cual (`sinComillasDelShell`): un comodín de zsh
+ *     (`#`, `^`, `~`) vuelve la palabra entera un `*` para `expandWord`, y una variable o unas llaves la dejan sin
+ *     leer; así `agregar` resuelve la variable con las del comando o juzga desconocido lo que no se sabe;
+ *   - con `$`, la de las variables que el comando no define vacías y las que define resueltas: una variable vacía en
+ *     medio de la clave (`Ser${NADA}ver=<host>`) la esconde.
+ * En las asignaciones del principio, la clave del principio de la palabra es el nombre de la variable
+ * (`SERVER=api.example.com npm start`), y su valor se sigue leyendo (`SERVER=Server=<host>`).
+ * @returns {{valor:string, clave:string}[]}
+ */
+function conexionesComoLasArmaElShell(texto, vars, expandir) {
+  const sp = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
+  const budget = new sp.ExpansionBudget(64);
+  // si no se puede partir en palabras, el tramo entero se lee como una sola: nunca se saltea
+  let crudas;
+  try { crudas = sp.splitWords(String(texto || '')); } catch { crudas = [String(texto || '')]; }
+  // Las expansiones en el lugar de la clave (lo que les sigue es el resto de la clave y su `=`): `Ser${X}ver=`,
+  // `${X:-Server}=`, `Ser$1ver=`. Ahí se leen de tres formas: vacías (una variable sin definir, un posicional fuera de
+  // un guion, `${X:-}`), con el valor por omisión que escriben (`${X:-Server}`) y resueltas con lo que el comando
+  // define. Las de otro lugar (el valor: `Server=$H,1433`) quedan como están, y `agregar` las resuelve como siempre
+  // Las de más adentro primero (`${X:-${Y:-Server}}`): una pasada por cada nivel, hasta 8. El lugar de la clave se
+  // mira con las demás expansiones quitadas (`Ser${X}v${Y}er=`, `$A$B=`) y con las llaves que cierran una de afuera
+  const REF = /\$\{[^${}]*\}|\$(?:[A-Za-z_]\w*|\d+|[@*#?!-])/g;
+  // Es `/^[A-Za-z }]*=/` sobre `s.slice(desde)` sin las expansiones (`/\$\{[^}]*\}|\$(?:[A-Za-z_]\w*|\d+|[@*#?!-])/g`,
+  // que a diferencia de REF también toma las que tienen otra adentro), para cada `desde` de una vez:
+  // `delante[p]` dice si, leyendo desde `p` y salteando cada expansión que empieza ahí, se llega a un `=` pasando sólo
+  // por letras, espacios y `}`. Una vuelta de atrás para adelante; releer el resto de la palabra por cada expansión
+  // crecía con el cuadrado del largo, y un comando largo con muchas variables pasaba el reloj del freno sin juzgarse
+  const claveDelante = (s) => {
+    const n = s.length;
+    const cierre = new Int32Array(n + 2).fill(-1);     // la próxima `}` desde i
+    const finPalabra = new Int32Array(n + 1).fill(n);  // el fin de `\w*` desde i
+    const finCifras = new Int32Array(n + 1).fill(n);   // el fin de `\d*` desde i
+    for (let i = n - 1; i >= 0; i--) {
+      cierre[i] = s[i] === '}' ? i : cierre[i + 1];
+      finPalabra[i] = /\w/.test(s[i]) ? finPalabra[i + 1] : i;
+      finCifras[i] = /\d/.test(s[i]) ? finCifras[i + 1] : i;
+    }
+    const delante = new Uint8Array(n + 1);
+    for (let p = n - 1; p >= 0; p--) {
+      const c = s[p];
+      const d = s[p + 1] || '';
+      let fin = -1;                                     // el fin de la expansión que empieza en p, si empieza una
+      if (c === '$') {
+        if (d === '{') fin = cierre[p + 2] >= 0 ? cierre[p + 2] + 1 : -1;
+        else if (/[A-Za-z_]/.test(d)) fin = finPalabra[p + 1];
+        else if (/\d/.test(d)) fin = finCifras[p + 1];
+        else if (d && '@*#?!-'.includes(d)) fin = p + 2;
+      }
+      if (fin > p) delante[p] = delante[fin];
+      else if (c === '=') delante[p] = 1;
+      else if (/[A-Za-z }]/.test(c)) delante[p] = delante[p + 1];
+    }
+    return delante;
+  };
+  const resuelta = (ref) => {
+    let r = null;
+    try { r = expandir(ref, vars); } catch { r = null; }
+    return r !== null && r !== undefined && !NO_LITERAL.test(String(r)) ? String(r) : ref;
+  };
+  // `${X:-v}`, `${X-v}`, `${X:=v}`, `${X=v}` valen `v` sin la variable; `${X:+v}`, `${X+v}`, `v` con ella
+  const porOmision = (ref) => {
+    const d = /^\$\{[A-Za-z_]\w*:?[-=+]([^}]*)\}$/.exec(ref);
+    return d ? d[1] : ref;
+  };
+  const lecturasDeLaClave = (s) => [() => '', porOmision, resuelta].map((f) => {
+    let x = s;
+    for (let n = 0; n < 8; n++) {
+      const antes = x;
+      const delante = claveDelante(antes);
+      x = x.replace(REF, (ref, off) => (delante[off + ref.length] ? f(ref) : ref));
+      if (x === antes) break;
+    }
+    return x;
+  }).filter((x) => x !== s);
+  // Las llaves que el shell abre, en una lectura que las dejó sin abrir (`Ser{ver,a,…}=<host>` con más de 16
+  // alternativas, o con una variable al lado): la de más adentro primero, hasta 256 palabras. Pasado eso (el código de
+  // un heredoc, lleno de llaves), cada grupo se abre solo, con los demás como están: una clave partida por UN grupo se
+  // sigue viendo. Las de una expansión (`${…}`) no se abren
+  const grupoDeLlaves = (x, desde) => {
+    // un recorrido, sin expresiones que vuelvan atrás: la primera `{` (no de `${`) desde `desde` cuya `}` llega sin
+    // otra `{` en el medio y con una coma adentro
+    let ini = -1;
+    for (let i = desde; i < x.length; i++) {
+      if (x[i] === '{' && x[i - 1] !== '$') ini = i;
+      else if (x[i] === '{') ini = -1;
+      else if (x[i] === '}' && ini >= 0) {
+        if (x.slice(ini + 1, i).includes(',')) return { ini, fin: i };
+        ini = -1;
+      }
+    }
+    return null;
+  };
+  const cadaGrupoSolo = (s) => {
+    const out = [];
+    for (let g = grupoDeLlaves(s, 0); g && out.length < 512; g = grupoDeLlaves(s, g.fin + 1)) {
+      // el tope también dentro del grupo: uno plano con miles de comas (un JSON en un heredoc) no hace miles de copias
+      for (const alt of s.slice(g.ini + 1, g.fin).split(',')) {
+        if (out.length >= 512) break;
+        out.push(s.slice(0, g.ini) + alt + s.slice(g.fin + 1));
+      }
+    }
+    return out;
+  };
+  const abrirLlaves = (s) => {
+    let lista = [s];
+    for (let vuelta = 0; vuelta < 16; vuelta++) {
+      let abrio = false;
+      const nueva = [];
+      for (const x of lista) {
+        const g = grupoDeLlaves(x, 0);
+        if (!g) { nueva.push(x); continue; }
+        abrio = true;
+        for (const alt of x.slice(g.ini + 1, g.fin).split(',')) {
+          if (nueva.length >= 256) return cadaGrupoSolo(s);
+          nueva.push(x.slice(0, g.ini) + alt + x.slice(g.fin + 1));
+        }
+      }
+      lista = nueva;
+      if (!abrio) break;
+    }
+    return lista;
+  };
+  const palabras = [];
+  // sin repetidas: unas llaves con la misma alternativa muchas veces (`{a,a,…}`) dan cientos de copias iguales de una
+  // palabra larga, y cada una se volvía a leer entera
+  const yaSumadas = new Set();
+  const sumar = (w, esPrefijo, conLlaves = false) => {
+    const llave = `${esPrefijo ? 1 : 0}${conLlaves ? 1 : 0}${w}`;
+    if (yaSumadas.has(llave)) return;
+    yaSumadas.add(llave);
+    palabras.push({ w, esPrefijo, conLlaves });
+  };
+  let delPrincipio = true;
+  for (let k = 0; k < crudas.length; k++) {
+    const raw = crudas[k];
+    let esPrefijo = false;
+    if (delPrincipio) {
+      if (PALABRA_DE_ASIGNACION.test(raw)) esPrefijo = true;
+      else if (PREFIJOS_SUELTOS.has(raw)) continue;
+      else if (raw === 'timeout') { k++; continue; }
+      else delPrincipio = false;
+    }
+    if (!/["'\\{$]/.test(raw)) continue;
+    let e = null;
+    try { e = sp.expandWord(raw, { budget }); } catch { e = null; }
+    const literal = e && !e.unknown && !e.undecidable && !e.exhausted && e.patterns.length <= 16;
+    if (literal) for (const p of e.patterns) sumar(sp.patternToLiteral(p), esPrefijo);
+    // leída entera y sin comodines, la de `expandWord` alcanza: con llaves, la otra lectura las juzgaría desconocidas
+    if (literal && !e.glob) continue;
+    // cortadas en el NUL como bash y zsh, y también sin cortar (un shell que no lee ese escape como NUL): sólo suman
+    const lecturas = new Set([sinComillasDelShell(raw), sinComillasDelShell(raw, { zsh: true }),
+      sinComillasDelShell(raw, { cortarNul: false }), sinComillasDelShell(raw, { zsh: true, cortarNul: false })]);
+    for (const l of [...lecturas]) if (l.includes('$')) for (const x of lecturasDeLaClave(l)) lecturas.add(x);
+    for (const l of lecturas) {
+      // estas lecturas conservan las llaves sin abrir (`{Server=<host>,$X}`): con llaves, la clave también va detrás de
+      // `{` o `,`. Sin llaves, una coma delante no hace una cadena (`jdwp=transport=dt_socket,server=y`)
+      // una llave de la palabra, no la de una expansión (`${PORT}`)
+      const conLlaves = /(^|[^$])\{/.test(l);
+      sumar(l, esPrefijo, conLlaves);
+      if (!conLlaves) continue;
+      const abiertas = abrirLlaves(l);
+      for (const a of abiertas) if (a !== l) sumar(a, esPrefijo);
+    }
+  }
+  const todas = palabras.map(({ w }) => w);
+  // las mismas palabras para cada clave de cada copia: `enProsa` recuerda lo ya mirado (ver su `ctx`)
+  const prosa = { memo: new Map(), info: [], pasos: 0 };
+  const out = [];
+  const vistos = new Set();
+  const reLiteral = new RegExp(CONEXION.source, 'gi');
+  // lo de CONEXION después de su primer grupo (lo que va delante de la clave), con `,` y `{` sumados delante
+  const reConLlaves = new RegExp('(^|[;"\'\\s(=,{])' + CONEXION.source.slice(CONEXION.source.indexOf(')') + 1), 'gi');
+  for (const { w, esPrefijo, conLlaves } of palabras) {
+    const re = conLlaves ? reConLlaves : reLiteral;
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(w))) {
+      if (esPrefijo && m.index === 0 && !m[1]) { re.lastIndex = igualDeLaClave(m); continue; }
+      let valor = sinComillas(m[3]).trim();
+      if (enProsa(todas, m[2], valor, prosa)) continue;
+      // CONEXION corta el valor en el `)`: el de `(local)` y `(localdb)` se lee entero, hasta el `;`, así lo de detrás
+      // del paréntesis (`(localdb).<host>`) se juzga y el nombre local no lo tapa
+      if (/^(?:(?:tcp|np|lpc):)?\((?:local|localdb)$/i.test(valor) && w[m.index + m[0].length] === ')') {
+        const despues = w.slice(m.index + m[0].length);
+        let fin = 0;
+        while (fin < despues.length && !/[;"'\s]/.test(despues[fin])) fin++;
+        valor += despues.slice(0, fin);
+      }
+      // un archivo con espacio en el nombre (`Data Source=data\my app.db`) es una sola palabra: se lee hasta el `;`
+      if (!/^["']/.test(m[3]) && valor.includes('\\')) {
+        const despues = w.slice(m.index + m[0].length);
+        let fin = 0;
+        while (fin < despues.length && !';"\')'.includes(despues[fin])) fin++;
+        const entero = (valor + despues.slice(0, fin)).trim();
+        const partes = entero.split('\\');
+        const archivoConEspacio = partes.length >= 2 && !partes.some((x) => x.includes('/'))
+          && !FIN_DE_SERVIDOR.test(partes[0]) && partes.slice(1).some((x) => /\s/.test(x)) && /\.[a-z0-9]+$/i.test(partes[partes.length - 1]);
+        if (entero !== valor && archivoConEspacio) valor = entero;
+      }
+      // sin repetidas: miles de claves iguales en cientos de copias eran millones de servidores para juzgar
+      const llave = `${m[2].toLowerCase()}\0${valor}`;
+      if (!vistos.has(llave)) { vistos.add(llave); out.push({ valor, clave: m[2] }); }
+    }
+  }
+  return out;
 }
 
 /** @returns {{host:string|null, crudo:string, via:string}[]} los servidores que el comando nombra */
@@ -5014,7 +5339,7 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
       // el valor resuelto se juzga como si estuviera escrito: servidor con instancia, tubería, archivo o desconocido
       if (nuncaArchivo) { agregar(resuelto, via, true); return; }
       const h0 = normalizar(resuelto);
-      if (h0 && !esLocal(h0)) out.push({ host: h0, crudo: texto, via });
+      if (h0 && !esLocal(h0)) out.push({ host: h0, crudo: texto, via, valor: resuelto });
       else out.push({ host: h0 || null, crudo: texto, via, benigno: true });
       return;
     }
@@ -5074,7 +5399,7 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
     // Ahora es desconocido, y lo desconocido se trata como producción.
     if (!h) { out.push({ host: null, crudo: texto, via }); return; }
     if (esLocal(h)) { out.push({ host: h, crudo: texto, via, benigno: true }); return; }   // localhost y compañía no se juzgan (AC 8)
-    out.push({ host: h, crudo: texto, via });
+    out.push({ host: h, crudo: texto, via, valor: texto });
   };
 
   for (const [iParte, { texto, sep }] of partes.entries()) {
@@ -5370,11 +5695,11 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
       const prefijoDelTramo = String(texto).slice(0, String(texto).length - sinPrefijo.length);
       CONEXION.lastIndex = 0;
       while ((m = CONEXION.exec(prefijoDelTramo))) {
-        if (!m[1] || /\s/.test(m[1])) continue;              // el nombre de la asignación, no su valor
+        // el nombre de la asignación, no su valor; el valor se sigue leyendo desde su `=`
+        if (!m[1] || /\s/.test(m[1])) { CONEXION.lastIndex = igualDeLaClave(m); continue; }
         const valorAsignado = sinComillas(m[3]).trim();
-        const servidorAsignado = valorAsignado.split(/[\\,]/)[0].replace(/^(?:tcp|np|lpc):/i, '').trim().toLowerCase();
-        if (/^(?:\.|\(local\)?|\(localdb\)?|\[::1\]?|:memory:)$/.test(servidorAsignado)) continue;
-        if (valorAsignado && !LLAMADA_DE_CODIGO.test(valorAsignado)) agregar(valorAsignado.replace(/^tcp:/i, ''), 'cadena', m[2].toLowerCase() === 'server');
+        if (esServidorLocalDeCadena(valorAsignado)) continue;
+        if (valorAsignado && !LLAMADA_DE_CODIGO.test(valorAsignado)) agregar(valorAsignado.replace(/^tcp:/i, ''), 'cadena', CLAVE_SOLO_SERVIDOR.test(m[2]));
       }
       CONEXION.lastIndex = 0;
       while ((m = CONEXION.exec(sinPrefijo))) {
@@ -5408,7 +5733,15 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
           if (whole !== valor && fileWithSpace) valor = whole;
         }
         if (!valor || LLAMADA_DE_CODIGO.test(valor)) continue;
-        agregar(valor.replace(/^tcp:/i, ''), 'cadena', m[2].toLowerCase() === 'server');
+        agregar(valor.replace(/^tcp:/i, ''), 'cadena', CLAVE_SOLO_SERVIDOR.test(m[2]));
+      }
+      // y la cadena como la arma el shell, que junta los pedazos pegados de una palabra: `Server=""<host>`,
+      // `"Server="<host>`, `Ser\ver=<host>` le llegan al programa como `Server=<host>`, y la lectura del texto crudo
+      // veía un valor vacío o un pedazo (T-1040). Sólo suma servidores: lo que la lectura cruda ya nombró sigue nombrado.
+      // El servidor local se saltea como en las asignaciones del principio: `CONN="Server=(localdb)\…" dotnet test` pasa
+      for (const { valor, clave } of conexionesComoLasArmaElShell(texto, vars, expandir)) {
+        if (!valor || LLAMADA_DE_CODIGO.test(valor) || esServidorLocalDeCadena(valor)) continue;
+        agregar(valor.replace(/^tcp:/i, ''), 'cadena', CLAVE_SOLO_SERVIDOR.test(clave));
       }
       const url = URL_SQL.exec(sinPrefijo);
       if (url) agregar(url[1], 'url');

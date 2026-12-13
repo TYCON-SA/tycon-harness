@@ -28,8 +28,9 @@ Two causes, and both are fixed with the same thing:
   to you in its options box and your click approves it, also from your phone or the app. Always a single box per
   statement: Claude Code does not ask about the gate on top of that.
 - **A brake** forbids every other path to that database: direct `sqlcmd`, `az sql`, a connection
-  string, reading the key from the Keychain, writing the catalog, or invoking the gate in any form
-  other than the canonical one. It also looks inside the scripts the command runs, even if they were already
+  string (the server is recognized in `Server`, `Data Source`, `Address`, `Network Address` and `Failover Partner`,
+  also with the quotes or backslashes stuck to it that the shell joins), reading the key from the Keychain, writing the
+  catalog, or invoking the gate in any form other than the canonical one. It also looks inside the scripts the command runs, even if they were already
   on disk, and inside what `npm run` and `make` run. Naming the gate to read it or search for it
   (`cat`, `grep`, `less`, `git log`) is not invoking it; with a program that can run it, it is: `find -exec`,
   `rg --pre`, `sort --compress-program`, `git -c core.pager=…` or a git subcommand that runs something (`difftool`,
@@ -39,7 +40,11 @@ Two causes, and both are fixed with the same thing:
   `| python3`, `| awk`). To read it, `cat`, `head`, `grep` or `git show`; not `sed` or `awk`.
 - **A catalog per project** (`<repo>/.tycon/production.json`) says which servers are
   production. **Whatever nobody declared is treated as production**, so a new server is stopped
-  until someone declares it.
+  until someone declares it. The exception is the invented names of tests and examples, which cannot reach a real
+  server: those ending in `.invalid`, `.example` or `.test`, and `example.com`, `example.net` and `example.org` with
+  their subdomains. Undeclared, they do not count as a server, as long as the command writes them whole (no backslash,
+  no other server after a comma) and every catalog could be read. If a catalog declares one, the declaration wins. The
+  gate does not use the exception. The list lives only in `scripts/production/production-index.js`.
 - **The brake lives in root's managed configuration**, which is the only thing that withstands
   `disableAllHooks`, another session and the Monitor tool. It has no variable that turns it off.
 

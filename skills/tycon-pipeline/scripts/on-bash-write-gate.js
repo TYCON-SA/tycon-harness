@@ -576,9 +576,10 @@ function handleCarrilEHistoria(event, opts = {}) {
   // un `.md` también se mira en un `sed -i`: puede ser una historia en borrador (el freno de historia sin validar)
   // (con las variables del comando expandidas: `sed -i … "$F"` con `F=story.md`)
   const keep = (t) => {
-    const valor = expandirRuta(cmd, t).valor;
+    const { valor, parcial } = expandirRuta(cmd, t, { alternativas: true, parcial: true });
     const abs = resolveTarget(valor, cwd, process.platform, { homeVariable: true });
     return /\.md$/i.test(t) || /\.md$/i.test(String(valor)) || protegido(abs) || zonaQueAlcanzaElComodin(abs) !== null
+      || (parcial != null && protegido(resolveTarget(parcial, cwd, process.platform, { homeVariable: true })))
       || conLlaves(valor).some((x) => protegido(x) || zonaQueAlcanzaElComodin(x) !== null);
   };
   // las constancias de cambio de control, sin interruptor: como el freno de Edit y Write. Si el lector se cae (un guion
@@ -1036,7 +1037,7 @@ function handleCarrilEHistoria(event, opts = {}) {
     const sinCuerpos = String(cmdDestinos).replace(/'[^']*'|"[^"]*"/g, '""');
     if (/(^|[^\w./-])(?:cd|pushd|popd)(?=[\s;&|)]|$)/.test(sinCuerpos)) {
       const forma = resolverCd(cmdDestinos, nativePath(event?.cwd || process.cwd()));
-      const seguido = forma.forma === 'minima' || (forma.forma === 'hoy' && leadingCd(cmdDestinos) && !/(^|[^\w./-])(?:pushd|popd)(?=[\s;&|)]|$)/.test(sinCuerpos));
+      const seguido = forma.forma === 'minima' || forma.forma === 'medio' || (forma.forma === 'hoy' && leadingCd(cmdDestinos) && !/(^|[^\w./-])(?:pushd|popd)(?=[\s;&|)]|$)/.test(sinCuerpos));
       if (!seguido) {
         for (const d of resueltos) {
           const v = String(expandirRuta(cmdDestinos, d.raw).valor);
@@ -1270,28 +1271,27 @@ if (require.main === module) {
   // decidió, pero con una pieza rota que un control pidió dentro de su propia red, o con un archivo que no es el instalado
   const rota = piezaRota || archivoQueNoEsElInstalado();
   if (rota) salirSinCargar(rota);
+  // al registro de los frenos (lib/bash-gate-decision-record.js)
+  let sinMirar = null;
+  try { sinMirar = require('./lib/bash-gate-decision-record.js').alDecidir(r, event); } catch (e) { logHookError(e); }
   if (r && r.block) {
     try { process.stderr.write(r.block); } catch { /* sin dónde decirlo, frena igual */ }
     process.exit(2);
   }
   yaDecidio = true;
   paso('armando los avisos para la persona');
-  // Antes de cerrar «Aprobar el plan», el arnés le muestra a la persona el plan si el agente no lo hizo (lib/plan-display.js) y,
-  // si la historia cambia una pantalla en un repo sin prueba con navegador, la oferta de prepararla (lib/browser-test.js).
-  // Van en un solo aviso.
+  // Lo que se le muestra a la persona (el plan, el crítico, los criterios, la oferta de la prueba con navegador), en un aviso
   const avisos = [];
   // el código deprecado que se escribe por la terminal con `deprecated.edit: warn`
   if (r && r.aviso) avisos.push({ systemMessage: r.aviso, anotar() {} });
+  if (sinMirar) avisos.push({ systemMessage: sinMirar, anotar() {} });
   const pedido = {
     command: event && event.tool_input && event.tool_input.command,
     sessionId: resolveSessionId(event && event.session_id), stateDir: require('./lib/story-gate-io.js').DEFAULT_STATE_DIR,
   };
   try { const pd = require('./lib/plan-display.js').planParaMostrar(pedido); if (pd) avisos.push(pd); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar el plan para mostrarlo (${e.message})\n`); }
-  // antes de eximir un crítico, el arnés se lo muestra a la persona: el ok vale si responde a eso (lib/critical-display.js)
   try { const cd = require('./lib/critical-display.js').paraMostrar(pedido); if (cd) avisos.push(cd); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar el crítico para mostrarlo (${e.message})\n`); }
-  // antes de marcar criterios como probados a mano, el arnés le muestra a la persona cuáles (lib/manual-checks.js)
   try { const mc = require('./lib/manual-checks.js').paraMostrar(pedido); if (mc) avisos.push(mc); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar los criterios para mostrarlos (${e.message})\n`); }
-  // antes de firmar un criterio que no se puede probar en vivo, el arnés se lo muestra a la persona (lib/waiver-display.js)
   try { const wd = require('./lib/waiver-display.js').paraMostrar(pedido); if (wd) avisos.push(wd); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar el criterio para mostrarlo (${e.message})\n`); }
   try { const of = require('./lib/browser-test.js').offerToShow(pedido); if (of) avisos.push(of); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude decidir si va la oferta de la prueba con navegador (${e.message})\n`); }
   if (avisos.length) {

@@ -144,7 +144,7 @@
     "estado": "propuesta",
     "ganchos": []
   },
-  "on-bash-write-gate.js": {
+  "on-bash-write-gate": {
     "tipo": "exigencia",
     "motivo": "Protege las historias y las constancias, desde la línea de comandos: el código no se escribe fuera de una ejecución ni antes del plan aprobado, una historia no se escribe por consola, y los marcadores de una ejecución no se borran ni se mueven a mano.",
     "review_before": "2027-11-21",

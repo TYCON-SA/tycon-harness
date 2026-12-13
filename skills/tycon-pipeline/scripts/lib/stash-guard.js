@@ -166,7 +166,8 @@ function constancia(stateDir, cmd) {
   } catch { /* la constancia en stderr ya salió */ }
 }
 
-const salida = 'Si la persona decide seguir igual, la salida es suya, no del agente: `TYCON_STASH_GUARD_OK=1 git stash …` pegado al comando (queda en bypass.log).';
+// la salida puntual no se nombra: con la receta a la vista, el agente la usa sola. La explica la guía, para la persona
+const salida = 'Si la persona decide seguir igual, la salida es suya, no del agente: no le dictes cómo. Si pregunta cómo seguir, señalale la guía (guides/git-worktrees.md).';
 const listaDeOtras = (vivas) => vivas.map((s) => `   · sesión ${corto(s.id)}${s.story ? ` — historia ${s.story}` : ''}${s.lastPrompt ? ` — último pedido: «${s.lastPrompt}»` : ''}`).join('\n');
 
 /**
