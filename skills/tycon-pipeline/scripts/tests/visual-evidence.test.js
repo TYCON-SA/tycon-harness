@@ -28,6 +28,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { fakeHomeEnv } = require(path.join(__dirname, 'lib', 'fake-home.js'));
 const { spawnSync } = require('node:child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
@@ -161,7 +162,7 @@ function juguete(dir, name, contenido = 'acme-1') {
 
 /** Corre `e2e-evidence.js captures` con el HOME de juguete (ahí sella el índice). */
 function runCaptures(f, informe, dest) {
-  return spawnSync(process.execPath, [E2E_EVIDENCE, 'captures', informe, dest], { encoding: 'utf8', env: { ...process.env, HOME: f.home } });
+  return spawnSync(process.execPath, [E2E_EVIDENCE, 'captures', informe, dest], { encoding: 'utf8', env: { ...process.env, ...fakeHomeEnv(f.home) } });
 }
 
 /** Escribe un captures.json a mano y, salvo `seal: false`, su sello en el espejo; el caso de quien arma la evidencia sin el portón. */
@@ -178,7 +179,7 @@ function writeIndex(f, tsCompact, index, { seal = true, texto } = {}) {
 function runSmoke(f, flags, cmd, { acs = '1' } = {}) {
   const criterios = acs === null ? [] : ['--acs', acs, '--pass-if', 'la pantalla de facturas abre'];
   const res = spawnSync('bash', [SMOKE_RUN, f.dodDir, '9.9', ...criterios, ...flags, '--', ...cmd], {
-    env: { ...process.env, HOME: f.home }, cwd: f.repo, encoding: 'utf8',
+    env: { ...process.env, ...fakeHomeEnv(f.home) }, cwd: f.repo, encoding: 'utf8',
   });
   return res;
 }

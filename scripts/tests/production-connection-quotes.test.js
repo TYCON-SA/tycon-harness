@@ -45,10 +45,10 @@ function mundo(t) {
   return { raiz, env: c.env };
 }
 
-function decide(m, command) {
+function decide(m, command, antes = []) {
   const ev = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: m.raiz, session_id: 'comillas' });
   const env = { ...m.env, TYCON_PROD_SESSION_SINCE: '0' };
-  const r = spawnSync(process.execPath, [GUARD], { input: ev, env, encoding: 'utf8', timeout: 20000 });
+  const r = spawnSync(process.execPath, [...antes, GUARD], { input: ev, env, encoding: 'utf8', timeout: 20000 });
   return { frena: r.status === 2, status: r.status, err: r.stderr || '' };
 }
 
@@ -282,29 +282,64 @@ test('T4k JsonLargoEnUnHeredoc_ContestaATiempo — un grupo de llaves con miles 
 
 test('T4l MuchasVariablesSeguidas_ContestaATiempo — el lugar de la clave se mira de una vez, no por cada variable', (t) => {
   // Nandu3: releer el resto de la palabra por cada variable crecía con el cuadrado del largo; con ~30 KB pasaba el
-  // reloj de 5 s del freno, que sale sin juzgar. Con el servidor de producción al final, salir sin juzgar es pasar.
-  // Por debajo de los 32 KB: más largo, el freno frena de entrada por el largo y no se mide nada (antes: ~4 s cada uno)
+  // reloj de 5 s del freno, que frena sin juzgar. Por debajo de los 32 KB: más largo, el freno frena de entrada por el
+  // largo y no se mide nada (antes: ~4 s cada uno).
+  // Lo que se mide es cómo crece el tiempo, no cuánto tarda: un tope fijo en milisegundos depende de la máquina (la CI
+  // combinada de un pedido tardó 2,8 s en un caso que acá tarda 0,8 s). Cada caso se arma con un cuarto de las
+  // repeticiones y entero, y se comparan los dos tiempos en la misma ejecución, sin lo que cuesta arrancar el proceso:
+  // con el largo por cuatro, lo que crece con el largo tarda unas 4 veces más (medido de 1,7 a 4,1) y lo que crece
+  // con su cuadrado, unas 16. El tiempo es el de procesador del freno, no el del reloj: con la
+  // máquina ocupada por otras pruebas, el del reloj suma las esperas y la proporción llegó a 9,4 con el freno sano
   const m = mundo(t);
+  const sonda = path.join(m.raiz, 'cpu-sonda.js');   // el freno anota al salir cuánto procesador usó
+  fs.writeFileSync(sonda, "process.on('exit', () => { const u = process.cpuUsage(); "
+    + "require('fs').writeSync(2, '\\ncpu-us=' + (u.user + u.system) + '\\n'); });\n");
   const D = '$';
   const comandos = [
-    `dotnet run --x "x=1;${`${D}a`.repeat(14000)}=;Server=${PROD}"`,
-    `dotnet run --x "x=1;${`${D}a=`.repeat(9000)}" --y "Server=${PROD}"`,
-    `dotnet run --x "x=1;${`${D}{a}=`.repeat(6000)}" --y "Server=${PROD}"`,
+    (n) => `dotnet run --x "x=1;${`${D}a`.repeat(14000 * n)}=;Server=${PROD}"`,
+    (n) => `dotnet run --x "x=1;${`${D}a=`.repeat(9000 * n)}" --y "Server=${PROD}"`,
+    (n) => `dotnet run --x "x=1;${`${D}{a}=`.repeat(6000 * n)}" --y "Server=${PROD}"`,
     // Fable: cientos de copias que abren las llaves, con miles de claves cada una; mirar si cada clave estaba en prosa
     // recorría todas las copias (antes ~4 s; con más alternativas también tarda main, por el lector de llaves)
-    `dotnet run {${'a,'.repeat(127)}a}";${'Server=a;'.repeat(3000)}Server=${PROD}"`,
+    (n) => `dotnet run {${'a,'.repeat(127)}a}";${'Server=a;'.repeat(3000 * n)}Server=${PROD}"`,
     // Fable: cientos de copias sin la clave y miles de valores distintos en otra palabra; buscar la clave de nuevo por
     // cada valor releía enteras las copias que no la tienen
     // (antes ~10 s con 128 alternativas; con 512 también tarda main, por el lector de llaves)
-    `dotnet run {${Array.from({ length: 128 }, (_, i) => 'x' + i).join(',')}}${'add'.repeat(4000)} "${Array.from({ length: 1400 }, (_, i) => `Addr=v${i};`).join('')}Server=${PROD}"`,
+    (n) => `dotnet run {${Array.from({ length: 128 }, (_, i) => 'x' + i).join(',')}}${'add'.repeat(4000 * n)} "${Array.from({ length: 1400 * n }, (_, i) => `Addr=v${i};`).join('')}Server=${PROD}"`,
   ];
-  for (const cmd of comandos) {
-    assert.ok(cmd.length < 32 * 1024, `el caso tiene que medir menos de 32 KB (${cmd.length})`);
-    const ini = Date.now();
-    const r = decide(m, cmd);
-    const ms = Date.now() - ini;
-    assert.ok(ms < 2500, `tardó ${ms} ms con ${cmd.length} caracteres`);
+  // a mitad de camino entre las 4 veces de lo que crece con el largo y las 16 de lo que crece con su cuadrado, con el
+  // doble de lo medido con el freno sano; también falla un freno que sólo en parte crece con el cuadrado (Fable: 600 ms
+  // que crecen con el largo y 2000 que crecen con su cuadrado dan 9,5)
+  const TOPE_PROPORCION = 8;
+  const medir = (cmd) => {
+    const ini = process.hrtime.bigint();
+    const r = decide(m, cmd, ['-r', sonda]);
+    const reloj = Number(process.hrtime.bigint() - ini) / 1e6;
+    const cpu = /\ncpu-us=(\d+)\n/.exec(r.err);
+    assert.ok(cpu, `el freno no anotó su tiempo de procesador: ${primeras(r.err)}`);
+    return { ...r, reloj, ms: Number(cpu[1]) / 1000 };
+  };
+  // el menor de tres: una demora suelta de la máquina sólo puede alargar una medición, nunca acortarla
+  const menor = (cmd) => Math.min(...[0, 1, 2].map(() => medir(cmd).ms));
+  const arranque = menor('echo hola');
+  for (const armar of comandos) {
+    const corto = armar(1 / 4);
+    const largo = armar(1);
+    assert.ok(largo.length < 32 * 1024, `el caso tiene que medir menos de 32 KB (${largo.length})`);
+    const r = medir(largo);
     assert.strictEqual(r.status, 2, `frena por el servidor de producción del final: ${primeras(r.err)}`);
+    assert.ok(!/sin tiempo/.test(r.err), `frenó porque se le acabó el reloj, sin juzgar (${Math.round(r.reloj)} ms): ${primeras(r.err)}`);
+    // sin lo que cuesta arrancar, y nunca menos de 50 ms en el corto: en Windows el tiempo de procesador avanza de a
+    // ~15 ms (Fable), y con un corto de pocos milisegundos un error de un paso duplica la proporción. Lo cuadrático
+    // no se esconde detrás del piso: el largo pasa los 4 s
+    const proporcion = (largoMs, cortoMs) => (largoMs - arranque) / Math.max(cortoMs - arranque, 50);
+    const cortoMs = menor(corto);
+    let p = proporcion(r.ms, cortoMs);
+    // pasado el tope se mide otra vez: una demora de la máquina en la única medición del largo no alcanza para fallar
+    if (p >= TOPE_PROPORCION) p = Math.min(p, proporcion(menor(largo), menor(corto)));
+    t.diagnostic(`${largo.length} caracteres: ${Math.round(r.reloj)} ms de reloj, ${Math.round(r.ms)} de procesador (un cuarto: ${Math.round(cortoMs)}; arrancar: ${Math.round(arranque)}), ${p.toFixed(1)} veces el de un cuarto`);
+    assert.ok(p < TOPE_PROPORCION,
+      `con el largo por cuatro (${corto.length} → ${largo.length} caracteres) tardó ${p.toFixed(1)} veces más: crece con el cuadrado del largo`);
   }
 });
 

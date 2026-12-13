@@ -22,6 +22,7 @@ const fs = require('fs');
 process.env.TYCON_PACKS_DEFAULT = (process.env.TYCON_PACKS_DEFAULT || '').trim() || 'all';   // recortada, como el cargador
 const os = require('os');
 const path = require('path');
+const { fakeHomeEnv } = require(path.join(__dirname, 'lib', 'fake-home.js'));
 const { spawnSync, execFileSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
@@ -56,7 +57,7 @@ function reloop(repo, home, archivo = 'src/PluginManager.cs') {
   const r = spawnSync(process.execPath,
     [PIPELINE, 'smart-reloop', '--iter', '2', '--repo', repo, '--story', path.join(repo, 'story.md'),
       '--files', archivo],
-    { encoding: 'utf8', env: { ...process.env, HOME: home, CLAUDE_CODE_SESSION_ID: SID } });
+    { encoding: 'utf8', env: { ...process.env, ...fakeHomeEnv(home), CLAUDE_CODE_SESSION_ID: SID } });
   assert.equal(r.status, 0, `stderr: ${r.stderr}`);
   return JSON.parse(r.stdout);
 }
@@ -130,7 +131,7 @@ test('snapshot-iter deja los probes del pase adversarial FUERA de la foto', () =
     iterations: {},
   });
   const r = spawnSync(process.execPath, [MARKER, 'snapshot-iter', '1'],
-    { encoding: 'utf8', env: { ...process.env, HOME: home, CLAUDE_CODE_SESSION_ID: SID } });
+    { encoding: 'utf8', env: { ...process.env, ...fakeHomeEnv(home), CLAUDE_CODE_SESSION_ID: SID } });
   assert.equal(r.status, 0, `stderr: ${r.stderr}`);
   const out = JSON.parse(r.stdout);
   assert.equal(out.snapshot_size, 1, 'sólo el archivo real entra a la foto');
@@ -148,7 +149,7 @@ test('snapshot-iter sin probes no reporta exclusiones (nada de ruido cuando no p
     iterations: {},
   });
   const r = spawnSync(process.execPath, [MARKER, 'snapshot-iter', '1'],
-    { encoding: 'utf8', env: { ...process.env, HOME: home, CLAUDE_CODE_SESSION_ID: SID } });
+    { encoding: 'utf8', env: { ...process.env, ...fakeHomeEnv(home), CLAUDE_CODE_SESSION_ID: SID } });
   const out = JSON.parse(r.stdout);
   assert.equal(out.snapshot_size, 1);
   assert.equal(out.probes_excluidos, undefined);
@@ -232,7 +233,7 @@ test('la story en un repo de specs aparte SÍ cuenta en el delta (no es «fuera 
   fs.writeFileSync(real, '// fix\n');
   const r = spawnSync(process.execPath,
     [PIPELINE, 'smart-reloop', '--iter', '2', '--repo', repo, '--story', story, '--files', 'src/PluginManager.cs'],
-    { encoding: 'utf8', env: { ...process.env, HOME: home, CLAUDE_CODE_SESSION_ID: SID } });
+    { encoding: 'utf8', env: { ...process.env, ...fakeHomeEnv(home), CLAUDE_CODE_SESSION_ID: SID } });
   assert.equal(r.status, 0, `stderr: ${r.stderr}`);
   const out = JSON.parse(r.stdout);
   assert.ok(out.delta_files.includes(story), `editar la story es trabajo de la corrida: ${out.delta_files.join(', ')}`);
@@ -274,7 +275,7 @@ test('un `--repo` relativo no inventa ceguera (force-full falso en cada iteraci�
   const r = spawnSync(process.execPath,
     [PIPELINE, 'smart-reloop', '--iter', '2', '--repo', '.', '--story', path.join(repo, 'story.md'),
       '--files', 'src/PluginManager.cs'],
-    { encoding: 'utf8', cwd: repo, env: { ...process.env, HOME: home, CLAUDE_CODE_SESSION_ID: SID } });
+    { encoding: 'utf8', cwd: repo, env: { ...process.env, ...fakeHomeEnv(home), CLAUDE_CODE_SESSION_ID: SID } });
   const out = JSON.parse(r.stdout);
   assert.notEqual(out.ledger_blind, true,
     'comparar strings sin resolver hacía que `--repo .` no matcheara ninguna entrada del registro');
@@ -460,7 +461,7 @@ function vueltaDel15({ archivo = path.join('src', 'PluginManager.cs'), contenido
   ]);
   const r = spawnSync(process.execPath,
     [PIPELINE, 'smart-reloop', '--iter', '2', '--repo', repo, '--story', story, '--files', 'src/PluginManager.cs'],
-    { encoding: 'utf8', env: { ...process.env, HOME: home, CLAUDE_CODE_SESSION_ID: SID } });
+    { encoding: 'utf8', env: { ...process.env, ...fakeHomeEnv(home), CLAUDE_CODE_SESSION_ID: SID } });
   assert.equal(r.status, 0, `stderr: ${r.stderr}`);
   const log = (() => { try { return fs.readFileSync(path.join(home, '.claude', '.tycon-pipeline', 'gates.log'), 'utf8'); } catch { return ''; } })();
   return { out: JSON.parse(r.stdout), stderr: r.stderr, editado, story, A, B, cerroSola: log.split('\n').some((l) => l.includes('smart-reloop-sin-codigo')) };
@@ -670,7 +671,7 @@ const leerMarcador = (home) => JSON.parse(fs.readFileSync(path.join(home, '.clau
 function reloopIter(repo, home, iter) {
   const r = spawnSync(process.execPath,
     [PIPELINE, 'smart-reloop', '--iter', String(iter), '--repo', repo, '--story', path.join(repo, 'story.md'), '--files', 'src/PluginManager.cs'],
-    { encoding: 'utf8', env: { ...process.env, HOME: home, CLAUDE_CODE_SESSION_ID: SID } });
+    { encoding: 'utf8', env: { ...process.env, ...fakeHomeEnv(home), CLAUDE_CODE_SESSION_ID: SID } });
   assert.equal(r.status, 0, `stderr: ${r.stderr}`);
   return { out: JSON.parse(r.stdout), stderr: r.stderr };
 }
@@ -702,7 +703,7 @@ test('SnapshotIter_AtLaunch_NeverOverwritesAnExistingPhoto', () => {
   const ts = new Date(Date.now() - 60000).toISOString();
   const home = mkHome({ storyId: '9.3.1', repoPath: repo, filesTouched: ['src/a.js', 'src/b.js'], fotosAlLanzar: { 2: { ts, story: '9.3.1', filesSnapshot: ['src/a.js'] } } });
   // a mano, sin el sello de la vuelta 2, no se toma; y la que había queda igual
-  const r = spawnSync(process.execPath, [MARKER, 'snapshot-iter', '2', '--at-launch'], { encoding: 'utf8', env: { ...process.env, HOME: home, CLAUDE_CODE_SESSION_ID: SID } });
+  const r = spawnSync(process.execPath, [MARKER, 'snapshot-iter', '2', '--at-launch'], { encoding: 'utf8', env: { ...process.env, ...fakeHomeEnv(home), CLAUDE_CODE_SESSION_ID: SID } });
   assert.equal(r.status, 2, r.stderr);
   assert.match(r.stderr, /no tiene su sello/);
   assert.deepStrictEqual(leerMarcador(home).fotosAlLanzar['2'], { ts, story: '9.3.1', filesSnapshot: ['src/a.js'] });

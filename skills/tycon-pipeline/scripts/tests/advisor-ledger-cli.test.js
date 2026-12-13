@@ -17,6 +17,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { fakeHomeEnv } = require(path.join(__dirname, 'lib', 'fake-home.js'));
 const { spawnSync } = require('child_process');
 
 const SCRIPTS = path.resolve(__dirname, '..');
@@ -42,7 +43,7 @@ function lab() {
 function run(bin, args, l, extraEnv) {
   return spawnSync(process.execPath, [bin, ...args], {
     cwd: l.fixture, encoding: 'utf8', timeout: 30000,
-    env: Object.assign({ PATH: process.env.PATH, HOME: l.home, LANG: 'en_US.UTF-8' }, extraEnv || {}),
+    env: Object.assign({ PATH: process.env.PATH, ...fakeHomeEnv(l.home), LANG: 'en_US.UTF-8' }, extraEnv || {}),
   });
 }
 
@@ -154,7 +155,7 @@ test('el hook estampa repo y story en cada spawn', () => {
       session_id: 'sid1', tool_name: 'Task', cwd: l.fixture,
       tool_input: { subagent_type: 'tycon-plugin-security-basics', model: 'sonnet' },
     }),
-    env: { PATH: process.env.PATH, HOME: l.home, TYCON_AUTO_SNAPSHOT: '0' },
+    env: { PATH: process.env.PATH, ...fakeHomeEnv(l.home), TYCON_AUTO_SNAPSHOT: '0' },
   });
   assert.equal(r.status, 0);
   // el renglón del lanzamiento (el que tiene `advisor`): el registro lleva otros, como el aviso de un revisor lanzado
@@ -176,7 +177,7 @@ test('el hook estampa el repo por raíz de git cuando no hay marker', () => {
       session_id: 'sid2', tool_name: 'Task', cwd: l.fixture,
       tool_input: { subagent_type: 'tycon-plugin-react-conventions' },
     }),
-    env: { PATH: process.env.PATH, HOME: l.home, TYCON_AUTO_SNAPSHOT: '0' },
+    env: { PATH: process.env.PATH, ...fakeHomeEnv(l.home), TYCON_AUTO_SNAPSHOT: '0' },
   });
   assert.equal(r.status, 0);
   const linea = JSON.parse(fs.readFileSync(path.join(l.state, 'advisor-runs', 'sid2.jsonl'), 'utf8').trim());

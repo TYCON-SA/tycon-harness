@@ -698,7 +698,7 @@ function decidir(entrada) {
   // contraseña de producción del Llavero sin que nada frenara (revisores, 2026-09-15).
   const escondidos = textosEscondidos(cmd, partes, tokens, PREFIJOS, vars, expandir);
   const textos = [{ texto: cmd, partes, shell: true },
-    ...escondidos.map((t) => ({ texto: t.texto, partes: segmentos(t.texto), shell: t.shell, contenido: t.contenido, ps: t.ps, codigo: t.codigo, osascript: t.osascript, pasado: t.pasado }))];
+    ...escondidos.map((t) => ({ texto: t.texto, partes: segmentos(t.texto), shell: t.shell, contenido: t.contenido, ps: t.ps, codigo: t.codigo, osascript: t.osascript, pasado: t.pasado, delDisco: t.delDisco }))];
   // lo que se juzga como algo que corre: el contenido de un archivo que el comando no ejecuta queda afuera
   const ejecutados = textos.filter((x) => !x.contenido);
 
@@ -1049,8 +1049,14 @@ function decidir(entrada) {
     const escritoYCorrido = correGuion && textos.find((x) => x !== textos[0] && !x.shell && !x.ps && !x.codigo && nombraBorradoAzure(x.texto));
     if (escritoYCorrido) borrado = { frena: true, que: 'desde un guion que este comando escribe y corre algo que puede ser un grupo, un candado o un servidor' };
   }
+  // La mención suelta en el código de un intérprete frena aunque el programa no la corra: la duda frena en lo que el
+  // comando escribe (`node -e`, un heredoc, un `echo > x.py`) y en lo que corre desde la carpeta temporal. No en lo que
+  // un archivo del repo ya tenía antes del comando y que el comando sólo vuelve a escribir (`cat >> x.test.js <<EOF`,
+  // `git show HEAD:x > x`): ese mismo archivo, corrido sin escribirlo, pasa, y su contenido viejo frenaba un archivo de
+  // pruebas que lleva un borrado como dato. Lo que ese contenido le pasa al shell (un `execSync` con el borrado) se sigue
+  // leyendo como comando, y frena arriba.
   if (!borrado || !borrado.frena) {
-    const enCodigo = ejecutados.find((x) => x.codigo && nombraBorradoAzure(x.texto));
+    const enCodigo = ejecutados.find((x) => x.codigo && !x.delDisco && nombraBorradoAzure(x.texto));
     if (enCodigo) borrado = { frena: true, que: 'desde el programa de un intérprete (python, node…) algo que puede ser un grupo, un candado o un servidor' };
   }
   if (borrado) {
@@ -2078,17 +2084,19 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
   let opaco = false;
   // `contenido`: el texto sólo se guarda en un archivo que este comando no ejecuta (`heredocSoloAArchivo`); no se lee
   // buscando servidores ni el Llavero
-  const agregar = (t, shell, contenido = false, ps = false, codigo = false) => {
+  // `delDisco`: lo que un archivo fuera de la carpeta temporal ya tenía antes del comando, leído porque el comando lo
+  // escribe y lo corre (c2). Se juzga como siempre, salvo en el borrado en Azure por la mención suelta (ver el paso 3b)
+  const agregar = (t, shell, contenido = false, ps = false, codigo = false, delDisco = false) => {
     if (t === null || t === undefined) { opaco = true; return; }
     const v = String(t);
     if (!v.trim()) return;
     if (v.length > MAX_ESCONDIDO) { opaco = true; return; }
     // el mismo texto que vuelve como shell sube la marca: un heredoc a un archivo con el mismo texto que un `bash -c`
     // posterior dejaba al `bash -c` como «contenido» (pase adversarial de la 8.14 A, #42); por la misma razón, un texto
-    // que llega también por otra vía deja de ser contenido
+    // que llega también por otra vía deja de ser contenido, y deja de ser sólo lo que había en el disco
     const previo = out.find((x) => x.texto === v);
-    if (previo) { if (shell) previo.shell = true; if (ps) previo.ps = true; if (codigo) previo.codigo = true; if (!contenido) previo.contenido = false; }
-    else out.push({ texto: v, shell: !!shell, contenido, ps: !!ps, codigo: !!codigo });
+    if (previo) { if (shell) previo.shell = true; if (ps) previo.ps = true; if (codigo) previo.codigo = true; if (!contenido) previo.contenido = false; if (!delDisco) previo.delDisco = false; }
+    else out.push({ texto: v, shell: !!shell, contenido, ps: !!ps, codigo: !!codigo, delDisco: !!delDisco });
   };
 
   // (a) cuerpos de heredoc: `bash <<EOF … EOF` — `sinHeredocs` los borra del análisis normal. El cierre es el del shell
@@ -2341,7 +2349,17 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
           // pero sus escrituras son suyas, no de este comando.
           if (st.isFile() && st.size <= MAX_ESCONDIDO) {
             const texto = fs.readFileSync(abs, 'utf8');
-            agregar(texto, false, false, false, !porShell);
+            // fuera de la carpeta temporal, lo leído es lo que el archivo tenía ANTES del comando. La carpeta temporal se
+            // mira acá más ancha que arriba (sin distinguir mayúsculas, que el disco de la Mac no distingue, y con
+            // /var/tmp): un guion temporal que el comando escribe sigue juzgado entero. Se mira también adónde lleva un
+            // enlace: uno del repo que apunta a la carpeta temporal lee un archivo temporal
+            let real = abs;
+            try { real = fs.realpathSync(abs); } catch { /* sin resolver: la ruta tal cual */ }
+            const temporalAmplio = esTemporal || [abs, real].some((r) =>
+              /^(?:\/private)?\/(?:tmp|var\/tmp|var\/folders)\//i.test(r)
+              || (process.env.TMPDIR && r.toLowerCase().startsWith(require('path').resolve(process.env.TMPDIR).toLowerCase()))
+              || /\/scratchpad\//i.test(r));
+            agregar(texto, false, false, false, !porShell, !temporalAmplio);
             const e = out.find((y) => y.texto === texto);
             if (e && porShell) e.guion = true;
           }
