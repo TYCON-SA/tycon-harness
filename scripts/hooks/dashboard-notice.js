@@ -24,6 +24,8 @@
  * TYCON_DASHBOARD_GIT (binario de git).
  */
 'use strict';
+// en una sesión, lo verde no se dice y lo que no se sabe de cuándo es va a la coordinadora (scripts/lib/startup-audience.js, T-1028)
+if (require.main === module) try { require('../lib/startup-audience.js').install({ name: 'dashboard-notice', script: __filename, classify: (h) => (/: no sé si (se generó|está publicado)/.test(h) ? 'machine' : 'all') }); } catch { /* sin la pieza, el aviso sale entero */ }
 const fs = require('fs');
 const path = require('path');
 
