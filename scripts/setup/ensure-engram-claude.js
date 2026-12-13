@@ -25,6 +25,9 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
  *     Claude Code pide permiso en cada recuerdo que guarda, que el protocolo de engram pide guardar solo. La entrada va
  *     vacía y con tope: nunca queda esperando a alguien. Un engram que no conoce la opción se reintenta sin ella.
  *   · Mide el resultado en el registro de Claude Code (`mcpServers.engram` de `~/.claude.json`), no en la salida.
+ *   · Deja la pausa del recordatorio de guardar memoria del gancho de engram en una hora (`ENGRAM_NUDGE_COOLDOWN_SECS`
+ *     en `env` de settings.json; engram trae 15 minutos y salía 1.024 veces por semana en una máquina, T-1033). No pisa
+ *     un valor de la persona, no crea un settings.json que no existe y no toca uno ilegible.
  * Nunca hace fallar la instalación: lo que no pudo lo dice con el paso exacto.
  *
  * CUÁNDO. `harness.js install` lo corre y muestra lo que dice (`forInstall`). El arranque de cada sesión, una vez por día,
@@ -32,7 +35,7 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
  * actualización. `engram-upgrade.js` lo corre al terminar de cambiar de versión. `harness.js doctor` muestra el estado
  * (`doctorItems`). Nunca corre con una carpeta de usuario que no es la de la persona: es un laboratorio de prueba.
  *
- * Apagar: TYCON_ENGRAM_CLAUDE_SETUP=0.
+ * Apagar: TYCON_ENGRAM_CLAUDE_SETUP=0 (todo) · TYCON_ENGRAM_NUDGE_SPACING=0 (sólo la pausa del recordatorio).
  *
  * A mano: node scripts/setup/ensure-engram-claude.js  (sale 0 si quedó conectado, 1 si no)
  * De fondo: node scripts/setup/ensure-engram-claude.js --background --state-dir <carpeta>
@@ -220,6 +223,56 @@ function claudePlugged(home, env) {
   } catch (_) { return true; }
 }
 
+// El gancho de engram, en cada mensaje, recuerda guardar memoria si pasaron 15 minutos del último guardado, y se calla
+// `ENGRAM_NUDGE_COOLDOWN_SECS` segundos (900 por defecto) después de cada recordatorio. Medido (T-1033): 1.024
+// recordatorios en 70 sesiones de una semana, uno cada 21 minutos de mediana. Con una hora quedan unos 400.
+const NUDGE_KEY = 'ENGRAM_NUDGE_COOLDOWN_SECS';
+const NUDGE_SECS = '3600';
+
+function settingsPath(home, env) {
+  return path.join(env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'settings.json');
+}
+
+/** El settings.json de Claude Code leído, o null si no existe o no se puede leer: ninguno de los dos se toca. */
+function readSettings(home, env) {
+  try {
+    const s = JSON.parse(fs.readFileSync(settingsPath(home, env), 'utf8'));
+    return s && typeof s === 'object' && !Array.isArray(s) ? s : null;
+  } catch (_) { return null; }
+}
+
+/** ¿Falta la pausa del recordatorio? Sólo si hay un settings.json legible y su `env` no la tiene. */
+function nudgeSpacingMissing(home, env) {
+  if (env.TYCON_ENGRAM_NUDGE_SPACING === '0') return false;
+  const s = readSettings(home, env);
+  if (!s || (s.env !== undefined && (typeof s.env !== 'object' || s.env === null || Array.isArray(s.env)))) return false;
+  return !(s.env && NUDGE_KEY in s.env);
+}
+
+/**
+ * Deja la pausa del recordatorio de guardar memoria en una hora, en `env` del settings.json de Claude Code (de ahí la
+ * heredan los ganchos de los plugins). Un valor que la persona ya puso no se toca; un settings.json que no existe no se
+ * crea (lo crea el instalador de los ganchos); uno ilegible no se pisa. Escribe por un temporal con los permisos del
+ * archivo. Devuelve si escribió. Nunca tira.
+ */
+function ensureNudgeSpacing(home, env, log) {
+  try {
+    if (!nudgeSpacingMissing(home, env)) return false;
+    const file = settingsPath(home, env);
+    const s = readSettings(home, env);
+    s.env = { ...(s.env || {}), [NUDGE_KEY]: NUDGE_SECS };
+    const mode = fs.statSync(file).mode & 0o777;
+    const tmp = path.join(path.dirname(file), `.settings.${process.pid}.${Date.now()}.tmp`);
+    try {
+      fs.writeFileSync(tmp, `${JSON.stringify(s, null, 2)}\n`, { mode });
+      fs.chmodSync(tmp, mode);
+      fs.renameSync(tmp, file);
+    } catch (e) { try { fs.unlinkSync(tmp); } catch (_) { /* no quedó */ } throw e; }
+    log(`▸ tycon: el recordatorio de guardar memoria de engram sale como mucho una vez por hora (${NUDGE_KEY}=${NUDGE_SECS} en ${file}); lo toman las sesiones nuevas. Otro valor tuyo en esa variable no se toca`);
+    return true;
+  } catch (_) { return false; }
+}
+
 /** El comando que instala jq sin administrador, o null; y el que se le dice a la persona. */
 function jqInstaller(platform, which) {
   if (platform === 'win32') {
@@ -285,6 +338,9 @@ function ensure({ home = os.homedir(), env = process.env, platform = process.pla
   const t = now();
   const stampOf = (k) => (stateDir ? path.join(stateDir, STAMP[k]) : null);
   let problems = 0;
+
+  // 0. la pausa del recordatorio de guardar memoria (no depende de lo que sigue)
+  ensureNudgeSpacing(home, env, log);
 
   // 1. jq
   let jqDirs = [];
@@ -397,7 +453,7 @@ function launchIfNeeded({ home, stateDir, env = process.env, platform = process.
     stamp(checkStamp, now());
     // jq recién instalado en una carpeta que este PATH no tiene todavía también cuenta: si no, se lanzaría cada día sin efecto
     const jqSeen = find('jq') || (!which && whichIn(withPath(env, [], newJqDirs(platform, env, home)), platform)('jq'));
-    if (jqSeen && engramRegistered(home, env, find) !== false) return false;
+    if (jqSeen && engramRegistered(home, env, find) !== false && !nudgeSpacingMissing(home, env)) return false;
     // separado de la consola que lo lanzó y sin nada atado: termina solo, y el freno de firmas no lo cuenta como una
     // consola de fondo viva. Corre desde la casa: en Windows `cmd` busca primero en la carpeta actual
     const child = spawn(process.execPath, [__filename, '--background', '--state-dir', stateDir], { detached: true, stdio: 'ignore', windowsHide: true, cwd: home, env });
