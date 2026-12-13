@@ -32,9 +32,14 @@ function herramientasDeTexto() {
   return out;
 }
 
-/** La ruta real que nombra la palabra, escrita entera o desde la casa; null si es relativa o lleva otra cosa. */
-function rutaReal(palabra) {
+/**
+ * La ruta real que nombra la palabra, escrita entera o desde la casa; null si es relativa o lleva otra cosa. Desde la
+ * casa (`~`, `$HOME`) vale sólo si el comando no toca `HOME` en otro lado (`HOME=/otra;` antes, `printf -v HOME`): el
+ * shell usa la casa de ese momento, no la del freno (lo encontró el pase adversarial).
+ */
+function rutaReal(palabra, casaConfiable) {
   const casa = os.homedir();
+  if (!casaConfiable && /^(?:~|\$HOME|\$\{HOME\})/.test(String(palabra))) return null;
   const p = String(palabra).replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/)/, casa);
   if (!path.isAbsolute(p) || /[$`*?[\]{}~]/.test(p)) return null;
   try { return fs.realpathSync(p); } catch (_) { return null; }
@@ -71,10 +76,11 @@ function paraVerSiCorreTexto(cmd, lector) {
   const confiables = herramientasDeTexto();
   if (!confiables.size) return out;
   const g = lector.posicionesFueraDeComillas(out);
+  const casaConfiable = !/\bHOME\b/.test(s.replace(/\$\{HOME\}|\$HOME\b/g, ''));
   return out.replace(/(^|[;&|\n(){}`]|\$\()([ \t]*)node[ \t]+([^\s;&|<>()`'"]+)(?=[ \t]|$)/g, (m, antes, blancos, ruta, en) => {
     const donde = en + antes.length + blancos.length;
     if (!g(donde) || (g.esComentario && g.esComentario(donde))) return m;
-    const real = rutaReal(ruta);
+    const real = rutaReal(ruta, casaConfiable);
     return real && confiables.has(real) ? `${antes}${blancos}echo` : m;
   });
 }

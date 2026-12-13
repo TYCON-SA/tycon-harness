@@ -168,6 +168,10 @@ test('Constancias_DetalleDeUnPendiente_NoCorre', () => {
       `NODE_OPTIONS=--require=./x.js node ${PENDING} create --detail "tar -xf falta.tar -C sub"`,
       `node ${PENDING} create --detail "tar -xf falta.tar -C sub" | sh`,
       'node -e "require(\'child_process\').execSync(process.argv[1])" "tar -xf falta.tar -C sub"',
+      // la casa cambiada antes en el comando: el shell corre otro guion (el pase adversarial)
+      // casa-de-prueba: el HOME= de abajo es el texto del comando que se le da al freno; no corre ni cambia la casa
+      'HOME=/tmp/otra; node $HOME/.tycon/harness/scripts/tools/pending.js create --detail "tar -xf falta.tar -C sub"',
+      'printf -v HOME /tmp/otra; node ~/.tycon/harness/scripts/tools/pending.js create --detail "tar -xf falta.tar -C sub"',
     ];
     for (const c of frenan) assert.ok(frena(correr(c)), `frena: ${c}`);
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }
