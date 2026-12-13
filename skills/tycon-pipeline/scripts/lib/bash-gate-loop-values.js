@@ -11,7 +11,7 @@
  */
 const { expandirLlaves } = require('./bash-gate-words.js');
 const { heredocs, tramos } = require('./bash-gate-targets.js');
-const { ansiC, cortarEnNul, palabraDelShell } = require('./bash-gate-expansions.js');
+const { ansiC, ansiCZsh, cortarEnNul, palabraDelShell } = require('./bash-gate-expansions.js');
 
 // una variable dentro de una ruta: `$f`, `${f}`
 const VARIABLE_EN_RUTA = /\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*/g;
@@ -247,8 +247,10 @@ function asignacionesDe(cmd) {
     for (const a of String(tramo).matchAll(/(?:^|[\s(])(?:(?:export|local|declare|readonly|typeset)\s+(?:-\w+\s+)*)?([A-Za-z_]\w*)=((?:'[^']*'|"(?:\\.|[^"\\])*"|\$'(?:\\.|[^'\\])*'|\\.|[^\s'"\\;&|()])*)/g)) {
       // `$'…'` con sus escapes (palabraDelShell no lee el citado ANSI-C y dejaría el `$` delante)
       const v = /^\$'((?:\\.|[^'\\])*)'$/.exec(a[2]);
-      // (un NUL corta el valor: bash ahí; zsh lo guarda y corta la palabra donde se usa, que da lo mismo sin nada detrás)
-      m.set(a[1], [...(m.get(a[1]) || []), v ? cortarEnNul(ansiC(v[1])) : palabraDelShell(a[2])]);
+      // (un NUL: bash corta el valor ahí; zsh lo guarda entero, con sus escapes, y una palabra lo corta donde se usa
+      // pero un `<<<` lo deja: `xargs -0` parte en él. Las dos, la de bash al final, que es la que rige)
+      const valores = v ? [...new Set([ansiCZsh(v[1]), cortarEnNul(ansiC(v[1]))])] : [palabraDelShell(a[2])];
+      m.set(a[1], [...(m.get(a[1]) || []), ...valores]);
     }
   }
   return m;

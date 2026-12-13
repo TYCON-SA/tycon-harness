@@ -4,6 +4,7 @@
 //     historia.
 //   · zsh guarda el NUL, y al pasar la palabra a un programa o a una ruta la corta ENTERA ahí: `$'<historia>\0'x`
 //     es la historia. En un here-string (`<<<`) zsh guarda el NUL: `xargs -0` lo usa para partir.
+//   · cada shell con sus escapes: en bash `\c@` es el NUL; en zsh es `c@`, y el NUL es `\C-@`.
 // El lector común corta igual (scripts/tests/shell-parse-expand.test.js). `printf` y `xargs -d` leen sus escapes ellos
 // mismos, y ahí el NUL no corta.
 const test = require('node:test');
@@ -57,7 +58,7 @@ test('T1 AnsiC_NulAdentro_CortaLaRuta', () => {
   const c = corral();
   for (const cmd of [`echo x > $'${H}\\0'`, `echo x > $'${H}\\0.txt'`, `echo x >> $'${H}\\x00zz'`, `echo x > $'${H}\\000zz'`,
     `echo x > $'${H}\\c@zz'`, `echo x > $'${H}\\u0000zz'`, `sed -i s/a/b/ $'${H}\\0zz'`, `cp README.md $'${H}\\0zz'`,
-    `tee $'${H}\\0zz' < README.md`]) frena(c, cmd);
+    `tee $'${H}\\0zz' < README.md`, `echo x > $'${H}\\C-@zz'`]) frena(c, cmd);
 });
 
 // T2 · bash corta sólo el pedazo y sigue con el resto de la palabra; zsh corta la palabra entera
@@ -72,12 +73,14 @@ test('T2 AnsiC_NulConTextoDetras_LasDosLecturas', () => {
 });
 
 // T3 · el NUL de un valor de variable, del cuerpo de un `sh -c` y de un here-string a `xargs`
-// 🔴 Falla con: el decodificador de las asignaciones, del cuerpo del shell y de la entrada del xargs dejando el NUL.
+// 🔴 Falla con: el decodificador de las asignaciones, del cuerpo del shell y de la entrada del xargs dejando el NUL, o
+//    cortando la lectura de zsh con los escapes de bash (`\c@` no corta en zsh, y su valor con NUL va entero a un `<<<`).
 test('T3 AnsiC_NulEnVariableCuerpoYEntrada_Frena', () => {
   const c = corral();
   for (const cmd of [`F=$'${H}\\0zz'; sh -c 'rm $F'`, `F=$'${H}\\0zz'; sh -c 'echo x > "$F"'`, `bash -c $'rm ${H}\\0 README.md'`,
     `bash -c $'echo x > ${H}\\0zz'`, `sh -c $'rm specs/story-1.\\0zz'1.md`, `sh -c $'rm ${H}\\0'zz`,
-    `xargs rm <<< $'${H}\\0zz'`, `xargs -0 rm <<< $'README.md\\0${H}'`]) frena(c, cmd);
+    `xargs rm <<< $'${H}\\0zz'`, `xargs -0 rm <<< $'README.md\\0${H}'`, `bash -c $'true \\c@; rm ${H}'`,
+    `F=$'a\\0${H}\\0'; xargs -0 rm <<< "$F"`, `pwsh -c $'rm ${H}\\0'`]) frena(c, cmd);
 });
 
 // T4 · lo que no es la historia sigue pasando, aunque lleve un NUL
