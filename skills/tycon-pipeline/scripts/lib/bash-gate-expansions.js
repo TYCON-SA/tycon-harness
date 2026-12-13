@@ -80,6 +80,10 @@ function ansiCZsh(s) {
   }
   return out;
 }
+/** `ansiC` como bash 3.2, que no conoce `\u` ni `\U`: quedan tal cual (`$'\u0027'` es `\u0027`). */
+function ansiC32(s) {
+  return String(s).split(/(\\\\|\\[uU])/).map((x) => (/^\\[uU]$/.test(x) ? x : ansiC(x))).join('');
+}
 /** Un texto hasta su primer NUL: un argumento o una ruta no lo llevan, el programa recibe lo de antes. */
 function cortarEnNul(s) {
   const t = String(s);
@@ -1469,12 +1473,14 @@ const PALABRA_CON_ANSI = /(?:\$'(?:\\[\s\S]|[^'\\])*'|'[^']*'|\$?"(?:\\.|[^"\\])
  * Las palabras de un tramo como las lee el shell, con sus comillas, sus escapes y los `$'…'` resueltos. Un NUL de un
  * `$'…'`: 'bash' corta el pedazo, 'zsh' corta la palabra entera (ver `palabraConAnsi`) y 'texto' lo deja, como
  * zsh en lo que va a la entrada de un programa (`<<< $'a\0b'`), que no es un argumento. 'zsh' y 'texto', con los
- * escapes de zsh (`ansiCZsh`).
+ * escapes de zsh (`ansiCZsh`). 'bash32' es bash 3.2 (el /bin/bash de la Mac): corta como bash, pero no conoce `\u` ni
+ * `\U` y los deja tal cual.
  */
 function palabrasConAnsi(tramo, lectura = 'bash') {
   return (String(tramo).match(PALABRA_CON_ANSI) || []).map((w) => {
     const s = w.replace(/\$'((?:\\[\s\S]|[^'\\])*)'|'([^']*)'|\$?"((?:\\.|[^"\\])*)"|\\(.)/g,
-      (m, ansi, simple, doble, escapado) => (ansi !== undefined ? (lectura === 'bash' ? cortarEnNul(ansiC(ansi)) : ansiCZsh(ansi))
+      (m, ansi, simple, doble, escapado) => (ansi !== undefined ? (lectura === 'bash' ? cortarEnNul(ansiC(ansi))
+        : lectura === 'bash32' ? cortarEnNul(ansiC32(ansi)) : ansiCZsh(ansi))
         : simple !== undefined ? simple : doble !== undefined ? doble.replace(/\\(["\\$`])/g, '$1') : escapado));
     return lectura === 'zsh' ? cortarEnNul(s) : s;
   });
