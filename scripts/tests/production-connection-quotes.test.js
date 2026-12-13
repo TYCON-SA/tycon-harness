@@ -301,3 +301,24 @@ test('T6 LoQueNoEsProduccion_SiguePasando — local, archivos y no producción, 
     `H=localhost; ${EF}Server=""$H`,
   ]);
 });
+
+test('T6c ServidorLocalEnUnaAsignacion_SiguePasando — LocalDB, (local) y el punto, como el caso G1 de prod-access-guard', (t) => {
+  const m = mundo(t);
+  // la lectura como la arma el shell corta el valor en el `)` (`(localdb`) y lo juzgaba desconocido
+  const LOCALDB = '(local' + 'db)';
+  pasan(m, [
+    `CONN="Server=${LOCALDB}\\\\MSSQLLocalDB;Database=a" dotnet test`,
+    `CONN="Server=${LOCALDB}\\MSSQLLocalDB;Database=a" dotnet test`,
+    `CONN="Server=""${LOCALDB}\\MSSQLLocalDB;Database=a" dotnet test`,
+    `CONN="Server=(local);Database=a" dotnet test`,
+    `CONN="Server=.;Database=a" dotnet test`,
+    `CONN="Server=tcp:.,1433;Database=a" dotnet test`,
+  ]);
+  // lo local se saltea sólo si es el servidor entero, y no tapa a otra clave de la misma cadena
+  frenan(m, [
+    `CONN="Server=${LOCALDB}\\MSSQLLocalDB;Server=""${PROD}" dotnet test`,
+    `CONN="Server=.;Failover Partner=""${PROD}" dotnet test`,
+    `CONN="Server=""${LOCALDB}.${PROD}" dotnet test`,
+    `CONN="Server=""${P1}""${P2}" dotnet test`,
+  ]);
+});

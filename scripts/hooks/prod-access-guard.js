@@ -4699,6 +4699,11 @@ const CLAVE_SOLO_SERVIDOR = /^(?:server|failover partner)$/i;
 // La posición del `=` de la clave de un acierto de CONEXION: ahí se sigue buscando cuando la clave es el nombre de una
 // asignación (`SERVER=Server=<host>`, `ADDRESS="Server=<host>"`), así la cadena de adentro se lee
 const igualDeLaClave = (m) => m.index + m[0].indexOf('=');
+// El servidor de una cadena que es esta misma máquina: `.`, `(local)`, `(localdb)\<instancia>`, `[::1]`, `:memory:`, con
+// su instancia o su puerto detrás. CONEXION corta el valor en el `)`, por eso el paréntesis de cierre es opcional. Sólo
+// el servidor entero: `(localdb).<host>` o `.<host>` no son locales
+const esServidorLocalDeCadena = (valor) => /^(?:\.|\(local\)?|\(localdb\)?|\[::1\]?|:memory:)$/
+  .test(String(valor).split(/[\\,]/)[0].replace(/^(?:tcp|np|lpc):/i, '').trim().toLowerCase());
 // la cadena como valor de una asignación del principio del comando (`CONN=Server=x dotnet run`, también con la clave
 // después de otra: `CONN="Database=a;Server=x"`), que PREFIJOS saca del tramo: se lee con CONEXION, salvo la clave que
 // es el nombre de la asignación
@@ -5178,6 +5183,14 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
       if (esPrefijo && m.index === 0 && !m[1]) { re.lastIndex = igualDeLaClave(m); continue; }
       let valor = sinComillas(m[3]).trim();
       if (enProsa(todas, m[2], valor)) continue;
+      // CONEXION corta el valor en el `)`: el de `(local)` y `(localdb)` se lee entero, hasta el `;`, así lo de detrás
+      // del paréntesis (`(localdb).<host>`) se juzga y el nombre local no lo tapa
+      if (/^\((?:local|localdb)$/i.test(valor) && w[m.index + m[0].length] === ')') {
+        const despues = w.slice(m.index + m[0].length);
+        let fin = 0;
+        while (fin < despues.length && !/[;"'\s]/.test(despues[fin])) fin++;
+        valor += despues.slice(0, fin);
+      }
       // un archivo con espacio en el nombre (`Data Source=data\my app.db`) es una sola palabra: se lee hasta el `;`
       if (!/^["']/.test(m[3]) && valor.includes('\\')) {
         const despues = w.slice(m.index + m[0].length);
@@ -5572,8 +5585,7 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
         // el nombre de la asignación, no su valor; el valor se sigue leyendo desde su `=`
         if (!m[1] || /\s/.test(m[1])) { CONEXION.lastIndex = igualDeLaClave(m); continue; }
         const valorAsignado = sinComillas(m[3]).trim();
-        const servidorAsignado = valorAsignado.split(/[\\,]/)[0].replace(/^(?:tcp|np|lpc):/i, '').trim().toLowerCase();
-        if (/^(?:\.|\(local\)?|\(localdb\)?|\[::1\]?|:memory:)$/.test(servidorAsignado)) continue;
+        if (esServidorLocalDeCadena(valorAsignado)) continue;
         if (valorAsignado && !LLAMADA_DE_CODIGO.test(valorAsignado)) agregar(valorAsignado.replace(/^tcp:/i, ''), 'cadena', CLAVE_SOLO_SERVIDOR.test(m[2]));
       }
       CONEXION.lastIndex = 0;
@@ -5612,9 +5624,10 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
       }
       // y la cadena como la arma el shell, que junta los pedazos pegados de una palabra: `Server=""<host>`,
       // `"Server="<host>`, `Ser\ver=<host>` le llegan al programa como `Server=<host>`, y la lectura del texto crudo
-      // veía un valor vacío o un pedazo (T-1040). Sólo suma servidores: lo que la lectura cruda ya nombró sigue nombrado
+      // veía un valor vacío o un pedazo (T-1040). Sólo suma servidores: lo que la lectura cruda ya nombró sigue nombrado.
+      // El servidor local se saltea como en las asignaciones del principio: `CONN="Server=(localdb)\…" dotnet test` pasa
       for (const { valor, clave } of conexionesComoLasArmaElShell(texto, vars, expandir)) {
-        if (!valor || LLAMADA_DE_CODIGO.test(valor)) continue;
+        if (!valor || LLAMADA_DE_CODIGO.test(valor) || esServidorLocalDeCadena(valor)) continue;
         agregar(valor.replace(/^tcp:/i, ''), 'cadena', CLAVE_SOLO_SERVIDOR.test(clave));
       }
       const url = URL_SQL.exec(sinPrefijo);
