@@ -262,7 +262,7 @@ function cmdAdhocAllowForeignSave(io) {
     propia: PROPIA, anotar: anotarFirma });
   if (r.codigo !== 0) {
     console.error(`🔒 marker.js adhoc allow-foreign-save: una persona no lo dejó pasar — ${r.motivo}`);
-    console.error('   Lo deja pasar sólo el click de una persona, en esta pestaña o en la de la coordinadora, o en su terminal:');
+    console.error('   Lo deja pasar el click de una persona, en esta pestaña o en la de la coordinadora, su terminal, o la coordinadora por delegación si el perfil se la da:');
     console.error(`     node ${citar(MARKER_JS)} adhoc allow-foreign-save --terminal --for-session ${citar(estado.SID)}`);
     process.exit(r.codigo === 2 ? 2 : 1);
   }

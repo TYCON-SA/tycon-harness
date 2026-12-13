@@ -1070,9 +1070,10 @@ y se puede ver entero, el freno anota el pedido y le da a la sesión `marker.js 
 pide la firma `adhoc-lane:guardado-ajeno`. El cuadro dice a qué servidor, repo y rama empuja, cuántos hooks y ajustes de
 la máquina corren al guardar, y el commit. Lo entero (el comando, los archivos del commit o los commits del push, cada
 hook y cada ajuste) va al detalle y a un archivo de la máquina. La aprueba
-sólo el click del dueño, en la pestaña de la sesión o en la tuya, o su terminal: no vale la delegación, «hecho y avisado»
-ni un «aprobado» escrito. Pasa una vez ese mismo comando, en esa carpeta y con el repo como estaba, por 30 minutos desde
-el click; cualquier cambio vuelve a frenar. No se ofrece el click, y frena como siempre, para lo que no se ve entero o
+el click del dueño, en la pestaña de la sesión o en la tuya, su terminal, o vos por delegación si el perfil te la da
+(`approvals.delegated_signing`). Nunca sale como firma de trámite, y no valen «hecho y avisado» ni un «aprobado»
+escrito. Pasa una vez ese mismo comando, en esa carpeta y con el repo como estaba, por 30 minutos desde la firma;
+cualquier cambio vuelve a frenar. No se ofrece el click, y frena como siempre, para lo que no se ve entero o
 puede tocar la rama del carril: un guardado del carril, un pedido, su propia ruta de riesgo alto, más de un repo,
 `--amend`, un push a un remoto del carril, a una ruta o con `--force` y sus parientes, opciones de git que corren
 programas, un hook que no es del repo, una carpeta de hooks de la máquina que no es la que instala el arnés (o con un hook

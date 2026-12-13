@@ -1090,9 +1090,10 @@ not part of the lane and can be seen whole, the brake writes down the request an
 allow-foreign-save`. That command asks for the signature `adhoc-lane:guardado-ajeno`. The box says which server, repo
 and branch it pushes to, how many hooks and machine settings run on saving, and the commit. The whole of it (the
 command, the commit's files or the push's commits, each hook and each setting) goes to the detail and to a file on the
-machine. Only the owner's click approves it, in the session's tab or in yours, or their terminal:
-delegation, «hecho y avisado» and a written «aprobado» do not count. It lets that same command through once, in that
-folder and with the repo as it was, for 30 minutes from the click; any change stops it again. The click is not offered,
+machine. It is approved by the owner's click, in the session's tab or in yours, their terminal, or you by delegation
+when the profile gives it to you (`approvals.delegated_signing`). It never comes out as a routine signature, and «hecho
+y avisado» and a written «aprobado» do not count. It lets that same command through once, in that folder and with the
+repo as it was, for 30 minutes from the signature; any change stops it again. The click is not offered,
 and it stops as always, for what cannot be seen whole or can touch the lane's branch: a save of the lane, a pull request,
 its own high-risk path, more than one repo, `--amend`, a push to a remote of the lane, to a path or with `--force` and its
 relatives, git options that run programs, a hook that is not the repo's, a machine hooks folder that is not the one the
