@@ -365,6 +365,10 @@ test('T16 @fix-T-1053 lo que dejó el corredor: el resumen, una entrada por suit
   assert.deepStrictEqual(o.red, [{ name: 'b.test.sh', line: 'tests/b.test.sh (exit 1) — ❌ caso 3' }]);
   assert.strictEqual(o.wallMs, 61000);
   assert.deepStrictEqual(o.times.map((t) => t.name), ['b.test.sh', 'a.test.js']);
+  assert.deepStrictEqual(o.green, ['a.test.js']);
+  // la lista de rojas termina donde termina: los renglones del control del árbol que vienen después no son suites
+  const conArbol = W.suitesOutcome(`${out}\n❌ suites-portables: una suite cambió skills/…\n   · apareció: /x/skills/y.txt`);
+  assert.deepStrictEqual(conArbol.red.map((x) => x.name), ['b.test.sh']);
   // sin el renglón final no hay veredicto: no pudo correr
   assert.ok(W.suitesOutcome('❌ suites-portables: no quedó node en el PATH armado').problem);
 });
@@ -383,6 +387,13 @@ test('T17 @fix-T-1053 una suite roja en Windows se anota en `suites` y vale en l
   assert.strictEqual(W.verdict(r, { known: list.known, isWin: true }).code, 0);
   W.step(r, 'suite:otra.test.js', 'finding', 'tests/otra.test.js (exit 1)');
   assert.strictEqual(W.verdict(r, { known: list.known, isWin: true }).code, 1);
+  // la anotada que corrió verde (su paso `ok`) sobra: con block frena
+  const verde = W.newReport(sc, 'block');
+  W.step(verde, 'suite:windows-pr.test.js', 'ok', 'windows-pr.test.js dio verde');
+  W.step(verde, 'portable-suites', 'ok', '1 corridas');
+  const vv = W.verdict(verde, { known: list.known, isWin: true });
+  assert.strictEqual(vv.code, 1);
+  assert.strictEqual(vv.staleBlocks.length, 1);
   // la anotación no vale en un escenario que no es de suites, y una suite que no está en suites.json no se anota
   assert.strictEqual(W.verdict(Object.assign(W.newReport('edges', 'block'), { steps: r.steps.slice(0, 1) }), { known: list.known, isWin: true }).code, 1);
   fs.writeFileSync(file, JSON.stringify({ known: [Object.assign({}, entry, { step: 'suite:no-existe.test.js' })] }));

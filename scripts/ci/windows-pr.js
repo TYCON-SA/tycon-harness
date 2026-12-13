@@ -126,7 +126,7 @@ function run(cmd, args, { cwd = ROOT, env = process.env, capS = 120 } = {}) {
   const timedOut = Boolean(r.error && r.error.code === 'ETIMEDOUT');
   // cortado por el plazo del escenario y no por el tope del paso: no es un hallazgo del arnés
   if (timedOut && cap < capS) throw new Error(`se acabó el plazo del escenario (${SCENARIO_CAP_S / 60} min) mientras corría ${path.basename(String(cmd))}: lo que faltaba no corrió`);
-  return { code: r.status, out: `${stdout}${stderr}`, stdout, ms: Date.now() - t0, timedOut, error: r.error && !timedOut ? r.error.message : null };
+  return { code: r.status, out: `${stdout}${stderr}`, stdout, ms: Date.now() - t0, timedOut, pid: r.pid, error: r.error && !timedOut ? r.error.message : null };
 }
 const tail = (s, n = 12) => String(s || '').replace(/\r/g, '').trim().split('\n').slice(-n).join('\n');
 
@@ -842,15 +842,20 @@ function suitesOutcome(out, { mark = '' } = {}) {
   }
   if (!summary) return { problem: `el corredor no llegó a su renglón final:\n${tail(out)}`, times, wallMs };
   const at = lines.findIndex((l) => /^❌ portables que en una HOME vacía/.test(l));
-  const red = at < 0 ? [] : lines.slice(at + 1).filter((l) => /^ {3}· /.test(l)).map((l) => {
+  // la lista termina en el primer renglón que no es de ella (después puede venir el control del árbol, con los suyos)
+  const after = at < 0 ? [] : lines.slice(at + 1);
+  const end = after.findIndex((l) => !/^ {3}· /.test(l));
+  const red = (end < 0 ? after : after.slice(0, end)).map((l) => {
     const line = l.replace(/^ {3}· /, '');
     return { name: path.posix.basename(line.split(' ')[0].replace(/\\/g, '/')), line };
   });
-  return { summary: summary.replace(/^suites-portables: /, ''), red, times, wallMs };
+  // las que dieron verde, por su renglón «✅ <nombre> (<n>s)»
+  const green = lines.map((l) => /^✅ (\S+) \(\d+s\)$/.exec(l)).filter(Boolean).map((m) => m[1]);
+  return { summary: summary.replace(/^suites-portables: /, ''), red, green, times, wallMs };
 }
 
 /** Una parte de las suites portables con el bash de Git: un hallazgo por suite roja, con su nombre de paso propio. */
-function scenarioSuites(report, work, { i, n }) {
+function scenarioSuites(report, work, { i, n }, known = []) {
   const bash = IS_WIN ? gitBash() : 'bash';
   if (!bash) return blocked(report, 'no encontré el bash de Git');
   const skip = Object.keys(NOT_ON_WINDOWS);
@@ -872,9 +877,14 @@ function scenarioSuites(report, work, { i, n }) {
   fs.writeFileSync(path.join(work, 'suites.log'), r.out);
   const o = suitesOutcome(r.stdout, { mark });
   report.suites = { part: `${i}/${n}`, wall_ms: o.wallMs || r.ms, slowest: (o.times || []).slice(0, 15) };
+  // vencido el tope, en Windows el corredor no se entera de que mataron a su bash: se corta su árbol entero
+  if (r.timedOut && IS_WIN && r.pid) spawnSync('taskkill', ['/T', '/F', '/PID', String(r.pid)], { stdio: 'ignore', windowsHide: true, timeout: 15000 });
   if (r.timedOut) return step(report, 'portable-suites', 'finding', `la parte ${i} de ${n} no terminó en ${CAP.suites / 60} min: hacen falta más partes\n${tail(r.out)}`, r.ms);
   if (o.problem) return blocked(report, `la parte ${i} de ${n} de las suites: ${o.problem}`);
   for (const x of o.red) step(report, `suite:${x.name}`, 'finding', x.line);
+  // una suite anotada como falla conocida que corrió verde es un paso `ok`: así el veredicto ve que la anotación sobra
+  const annotated = new Set(known.filter((k) => k.scenario === 'suites').map((k) => k.step));
+  for (const name of o.green || []) if (annotated.has(`suite:${name}`)) step(report, `suite:${name}`, 'ok', `${name} dio verde`);
   // salió rojo sin ninguna suite roja: lo que controla el corredor al final (una suite cambió el árbol)
   if (r.code !== 0 && !o.red.length) return step(report, 'portable-suites', 'finding', `${o.summary}\n${tail(r.out)}`, r.ms);
   step(report, 'portable-suites', 'ok', o.summary, r.ms);
@@ -950,7 +960,7 @@ async function main(argv) {
     if (scenario === 'install-pwsh') await scenarioInstall(report, dir, 'pwsh');
     else if (scenario === 'install-gitbash') await scenarioInstall(report, dir, 'gitbash');
     else if (scenario === 'update-published') await scenarioUpdate(report, dir);
-    else if (suitePart(scenario)) scenarioSuites(report, dir, suitePart(scenario));
+    else if (suitePart(scenario)) scenarioSuites(report, dir, suitePart(scenario), list.known || []);
     else {
       stepSqlite(report, dir);
       if (!report.blocked) stepWaiverKey(report);
