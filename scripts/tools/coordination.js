@@ -509,16 +509,37 @@ function leftInPr(home, live, now, problems) {
 
 /**
  * Las sesiones vivas que traspasaron su pedido al cuidador (T-980, `pr-keeper.js hand-off`): `Map<sid, traspaso>`. Sólo con
- * el cuidador vivo: sin él, nadie mira el pedido y la sesión no se cierra. Lo que no puede leer va a `problems`.
+ * el cuidador vivo: sin él, nadie mira el pedido y la sesión no se cierra. Un traspaso anterior al último relanzamiento de
+ * esa sesión no cuenta (T-1017): se la relanzó para seguir con el pedido, y cerrarla corta el arreglo. El relanzamiento se
+ * ve en su renglón del registro de aperturas o en la hora de arranque de su proceso, por si `relaunch` no la anotó. Sin el
+ * registro no se sabe si se la relanzó: ningún traspaso cuenta. Lo que no puede leer va a `problems`.
  */
 function handedOff(home, live, now, problems) {
   const out = new Map();
-  const sids = new Set(live.filter((x) => x && x.sid).map((x) => String(x.sid)));
-  if (!sids.size) return out;
+  const vivas = new Map(live.filter((x) => x && x.sid).map((x) => [String(x.sid), x]));
+  if (!vivas.size) return out;
   try {
     const K = require('./pr-keeper.js');
     if (!K.alive({ home, now })) return out;
-    for (const t of K.handoffs({ home, now })) if (t.sid && sids.has(String(t.sid)) && !out.has(String(t.sid))) out.set(String(t.sid), t);
+    const propios = K.handoffs({ home, now }).filter((t) => t.sid && vivas.has(String(t.sid)));
+    if (!propios.length) return out;
+    let lanzadas;
+    try { lanzadas = readLaunched(home); } catch (e) {
+      problems.push(`el registro de aperturas, para saber si se relanzó una sesión que traspasó su pedido (${label(e.message, 120)}): no mando cerrarla`);
+      return out;
+    }
+    // el arranque de su proceso: relanzada, arranca otro, aunque `relaunch` no la haya visto viva a tiempo para anotarla
+    const sesiones = sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null);
+    // la última apertura o relanzamiento anotado con su nombre (`relaunch` anota uno nuevo cada vez), o el arranque
+    const ultima = (sid, nombre) => Math.max(-Infinity, Number((sesiones.get(sid) || {}).startedAt) || -Infinity,
+      ...lanzadas.filter((r) => r && typeof r.name === 'string' && nombre && listedName(r.name) === listedName(nombre) && Number.isFinite(r.at)).map((r) => r.at));
+    for (const t of propios) {
+      const sid = String(t.sid);
+      if (out.has(sid)) continue;
+      const at = Date.parse(t.at);
+      if (!Number.isFinite(at) || at <= ultima(sid, vivas.get(sid).session)) continue;
+      out.set(sid, t);
+    }
   } catch (e) { problems.push(`los traspasos al cuidador de pedidos (${label(e.message, 120)})`); }
   return out;
 }
