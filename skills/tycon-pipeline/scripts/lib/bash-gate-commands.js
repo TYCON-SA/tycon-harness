@@ -1053,7 +1053,7 @@ function guionesDeShellEscritos(cmd, bases) {
 }
 
 // lo que puede ir delante del shell sin cambiar el guion que corre, con las opciones que llevan valor
-const ENVOLTORIOS_DEL_GUION = { env: /^-(?:u|C|S)$|^--(?:unset|chdir|split-string)$/, time: /^-[fo]$/, nice: /^-n$|^--adjustment$/,
+const ENVOLTORIOS_DEL_GUION = { env: /^-[iv0]*[uCSPa]$|^--(?:unset|chdir|split-string|argv0)$/, time: /^-[fo]$/, nice: /^-n$|^--adjustment$/,
   nohup: null, command: null, exec: /^-a$/, xargs: /^-[IinLPdEsaJRS]$|^--(?:replace|max-args|max-lines|max-procs|delimiter|eof|max-chars|arg-file)$/ };
 const SHEBANG_DE_SHELL = /^#!\s*\S*?(?:\/|\benv\s+(?:-\S+\s+)*)(?:sh|bash|zsh|dash|ksh)\b/;
 
@@ -1114,7 +1114,7 @@ function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, t
       if (!Object.prototype.hasOwnProperty.call(ENVOLTORIOS_DEL_GUION, w)) break;
       const valor = ENVOLTORIOS_DEL_GUION[w];
       let i = 1;
-      while (i < words.length && (words[i].startsWith('-') || (w === 'env' && /^[A-Za-z_]\w*=/.test(words[i])))) i += valor && valor.test(words[i]) ? 2 : 1;
+      while (i < words.length && (words[i].startsWith('-') || (w === 'env' && words[i].includes('=')))) i += valor && valor.test(words[i]) ? 2 : 1;
       words = words.slice(i);
     }
     if (!words.length) continue;

@@ -31,6 +31,7 @@ const { CONTROL, ENVOLTORIOS, MARKER_LEE, VARIABLE_DEL_SHELL, anotarBorradosDeLa
 const { carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, deshacenEnBloque, destinosBorrados, guionesDeShellEscritos, sinCuerposDeTexto } = require('./bash-gate-commands.js');
 const { valoresDeLaVariable } = require('./bash-gate-loop-values.js');
 const { carpetasPosibles, escritoTrasUnCd } = require('./bash-gate-cd-parts.js');
+const { cambiaElShell, cartelDeCambiaElShell } = require('./bash-gate-env-functions.js');
 
 // programas que no corren sus argumentos: un guion que aparece entre ellos se lee o se nombra, no se ejecuta. Son los
 // lectores y vecinos que el freno ya conoce (LEE_ARCHIVOS, VECINOS, sin los intérpretes ni `cd`) más estos
@@ -951,12 +952,21 @@ function soloLee(cmd, shell, cwd) {
   });
 }
 
+// una función o un guion de arranque que el comando le pasa al shell por el entorno (lib/bash-gate-env-functions.js):
+// frena lo que no sólo lee (T-1095)
+function funcionExportada(cmd, event) {
+  if (!cambiaElShell(cmd) || soloLee(cmd, event?.tool_name === 'PowerShell' ? 'powershell' : 'bash', nativePath(event?.cwd || process.cwd()))) return null;
+  return { block: cartelDeCambiaElShell(`Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}`) };
+}
+
 // La ejecución de la sesión perdió una pieza (lib/open-runs.js): frena todo lo que no es leer o la salida, antes de mirar
 // destinos. No poder preguntar no es estar sana.
 function ejecucionPerdida(event) {
   if (event?.tool_name && event.tool_name !== 'Bash' && event.tool_name !== 'PowerShell') return null;
   const cmd = event?.tool_input?.command;
   if (!cmd) return null;
+  const exportada = funcionExportada(cmd, event);
+  if (exportada) return exportada;
   const or = require('./open-runs.js');
   const sessionId = resolveSessionId(event?.session_id);
   let p;
@@ -1022,7 +1032,7 @@ function carpetasQueBorraOMueve(cmd) {
         if (CONTROL.has(w0) || /^[A-Za-z_]\w*=/.test(w0)) { k0++; continue; }
         if (!ENVOLTORIOS.has(nombreDeComando(w0))) break;
         k0++;
-        while (k0 < words.length && (words[k0].startsWith('-') || /^[A-Za-z_]\w*=/.test(words[k0]) || /^\d+(?:\.\d+)?[smhd]?$/.test(words[k0]))) {
+        while (k0 < words.length && (words[k0].startsWith('-') || words[k0].includes('=') || /^\d+(?:\.\d+)?[smhd]?$/.test(words[k0]))) {
           const op = words[k0++];
           if (/^-[ugnc]$/.test(op) && k0 < words.length) k0++;
         }

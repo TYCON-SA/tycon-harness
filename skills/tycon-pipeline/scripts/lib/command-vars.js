@@ -739,4 +739,10 @@ function expandirRutaSinRed(cmd, raw, opts) {
   return { valor: resultados[0].valor, sinResolver: [], ...(resultados.some((r) => r.temporal) ? { temporal: true } : {}), ...(alternativas.length ? { alternativas } : {}) };
 }
 
-module.exports = { asignaciones, expandirRuta, carpetaDeMktemp, sinCuerposDeHeredoc, abreComillasDobles, cadenaAnsiC, sinEscapesDelShell, sinComillasPegadas };
+// Lo que `env` toma por asignación: toda palabra con un `=` antes del programa, también entre comillas o escapado
+// (`BASH_FUNC_x%%=…`, `'A B=1'`, `A\ B=1`, `$'a\'b=1'`). Sólo mira adelante hasta el `=`, sin consumir nada: la palabra
+// la come quien la usa. Cada pedazo se lee de una sola forma (un `$` suelto no va seguido de comilla), sin caminos que
+// crezcan al doble con cada `$'…'` (T-1095)
+const ASIGNACION_DE_ENV = String.raw`(?=(?:\$'(?:\\[^=]|[^'\\=])*'|'[^'=]*'|"(?:\\[^=]|[^"\\=])*"|\\[^=]|\$(?!')|[^\s'"\\=$])*(?:\\?=|\$'(?:\\[^=]|[^'\\=])*\\?=|'[^'=]*=|"(?:\\[^=]|[^"\\=])*\\?=))`;
+
+module.exports = { ASIGNACION_DE_ENV, asignaciones, expandirRuta, carpetaDeMktemp, sinCuerposDeHeredoc, abreComillasDobles, cadenaAnsiC, sinEscapesDelShell, sinComillasPegadas };
