@@ -47,8 +47,35 @@
  */
 
 const os = require('os');
+const path = require('path');
 
 const NO_SE = Symbol('no-se');
+
+// El decodificador de `$'…'` es el del lector compartido: se carga al primer uso, y sin él (una instalación a medias)
+// una cadena `$'…'` queda en «no sé»
+let lectorCompartido;
+/**
+ * El cuerpo de una cadena `$'…'` (lo de adentro de las comillas) como lo deja bash: los escapes decodificados y cortado en
+ * el primer NUL. `conNul` dice si había uno: zsh no corta el pedazo sino la palabra entera, y lo que sigue a la cadena en
+ * la misma palabra queda distinto en los dos. Null si el lector compartido no está.
+ */
+function cadenaAnsiC(cuerpo) {
+  if (lectorCompartido === undefined) {
+    try { lectorCompartido = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'shell-parse.js')); } catch { lectorCompartido = null; }
+  }
+  if (!lectorCompartido || typeof lectorCompartido.cutAtNul !== 'function') return null;
+  const entero = lectorCompartido.decodeAnsiC(String(cuerpo));
+  return { valor: lectorCompartido.cutAtNul(entero), conNul: entero.includes('\0') };
+}
+
+/** Dónde cierra la cadena `$'…'` que abre en `i` (el índice de su `$`): el de su comilla final, o -1 si no cierra. */
+function cierreAnsiC(s, i) {
+  for (let j = i + 2; j < s.length; j++) {
+    if (s[j] === '\\') { j++; continue; }
+    if (s[j] === "'") return j;
+  }
+  return -1;
+}
 
 /** El texto con cada `$(…)` en blanco (mismo largo): lo que corre adentro va en otro shell. */
 function sinSubcomandos(s) {
@@ -69,15 +96,58 @@ function sinSubcomandos(s) {
 const BLOQUE_ABRE = new Set(['if', 'while', 'until', 'for', 'case', 'select']);
 const BLOQUE_CIERRA = new Set(['fi', 'done', 'esac']);
 
+// Vive acá, al lado del decodificador de `$'…'`, para que el módulo del freno que la usa quede debajo del tope de tamaño
+/**
+ * El comando con las comillas pegadas en medio de una palabra resueltas, como las deja el shell: `sp""ecs/h.md` y
+ * `specs/"h".md` son `specs/h.md`. Sólo las que van fuera de otras comillas, pegadas a la palabra por algún lado y con un
+ * texto sin espacios ni caracteres del shell adentro; lo demás queda como está. Las de una opción (`sed -i''`) también:
+ * ahí la forma escrita decide cómo la lee el programa. Una cadena `$'…'` pegada queda decodificada y cortada en el NUL:
+ * `sp$'\x65cs'/h.md` es `specs/h.md`. Con `zsh`, el NUL corta también lo que sigue pegado: zsh corta la palabra entera.
+ */
+function sinComillasPegadas(cmd, { zsh = false } = {}) {
+  const s = String(cmd);
+  const deLaPalabra = (ch) => ch !== undefined && !/[\s'"`;&|<>()]/.test(ch);
+  const SIN_NADA_DEL_SHELL = /^[^\s'"`$\\;&|<>(){}*?[\]!#~]*$/;
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '\\') { out += ch + (s[i + 1] ?? ''); i++; continue; }
+    if (ch === '$' && s[i + 1] === "'") {
+      const j = cierreAnsiC(s, i);
+      if (j < 0) { out += s.slice(i); break; }
+      const cadena = cadenaAnsiC(s.slice(i + 2, j));
+      const pegada = deLaPalabra(s[i - 1]) || deLaPalabra(s[j + 1]);
+      const deUnaOpcion = /(?:^|[\s;&|<>()])-[^\s;&|<>()]*$/.test(out);
+      if (!cadena || !pegada || deUnaOpcion || !SIN_NADA_DEL_SHELL.test(cadena.valor)) { out += s.slice(i, j + 1); i = j; continue; }
+      out += cadena.valor;
+      i = j;
+      if (zsh && cadena.conNul) while (deLaPalabra(s[i + 1])) i++;
+      continue;
+    }
+    if (ch !== "'" && ch !== '"') { out += ch; continue; }
+    let j = i + 1;
+    if (ch === "'") { while (j < s.length && s[j] !== "'") j++; } else { while (j < s.length && s[j] !== '"') j += s[j] === '\\' ? 2 : 1; }
+    if (j >= s.length) { out += s.slice(i); break; }
+    const adentro = s.slice(i + 1, j);
+    const pegada = deLaPalabra(s[i - 1]) || deLaPalabra(s[j + 1]);
+    const deUnaOpcion = /(?:^|[\s;&|<>()])-[^\s;&|<>()]*$/.test(out);
+    out += pegada && !deUnaOpcion && SIN_NADA_DEL_SHELL.test(adentro) ? adentro : s.slice(i, j + 1);
+    i = j;
+  }
+  return out;
+}
+
 /**
  * El valor de una asignación como lo deja bash: fuera de comillas `\x` es `x`; entre comillas dobles la contrabarra sólo
  * escapa `$`, `` ` ``, `"`, `\` y el salto de línea; entre comillas simples todo es literal. Un `$` o un `` ` `` literal (escapado o
- * entre comillas simples) no se puede representar para la expansión que sigue: da null («no sé»). Lineal.
+ * entre comillas simples) no se puede representar para la expansión que sigue: da null («no sé»). Una cadena `$'…'` fuera
+ * de comillas se decodifica como en bash, cortada en el NUL; con un NUL y algo pegado detrás, bash y zsh dejan valores
+ * distintos: «no sé». Lineal.
  */
 function sinEscapesDelShell(v) {
   const s = String(v);
-  // `$'…'`, `$"…"` (comillas de bash con escapes propios) y `$\x` (un `$` literal pegado a lo que sigue): «no sé»
-  if (/\$["'\\]/.test(s)) return null;
+  // `$"…"` (comillas de bash con traducción) y `$\x` (un `$` literal pegado a lo que sigue): «no sé»
+  if (/\$["\\]/.test(s)) return null;
   let out = '';
   let modo = '';
   // un `$nombre` que se está escribiendo ('' no, 'empieza' recién el `$`, 'sigue' ya con letras) y si lo último fue una
@@ -119,6 +189,18 @@ function sinEscapesDelShell(v) {
     }
     if (modo === '"' && c === '"') { modo = ''; corte = true; continue; }
     if (modo === '' && (c === "'" || c === '"')) { modo = c; corte = true; continue; }
+    if (c === '$' && s[i + 1] === "'") {
+      // adentro de comillas dobles `$'…'` es texto con un `$` de verdad, que la expansión que sigue no puede representar
+      if (modo === '"') return null;
+      const fin = cierreAnsiC(s, i);
+      const cadena = fin < 0 ? null : cadenaAnsiC(s.slice(i + 2, fin));
+      if (!cadena || (cadena.conNul && fin + 1 < s.length) || /[$`]/.test(cadena.valor)) return null;
+      corte = true;
+      for (const ch of cadena.valor) if (!emitir(ch)) return null;
+      corte = true;
+      i = fin;
+      continue;
+    }
     if (!emitir(c, c === '$')) return null;
   }
   return out;
@@ -619,4 +701,4 @@ function expandirRutaSinRed(cmd, raw, opts) {
   return { valor: resultados[0].valor, sinResolver: [], ...(resultados.some((r) => r.temporal) ? { temporal: true } : {}), ...(alternativas.length ? { alternativas } : {}) };
 }
 
-module.exports = { asignaciones, expandirRuta, carpetaDeMktemp, sinCuerposDeHeredoc, abreComillasDobles };
+module.exports = { asignaciones, expandirRuta, carpetaDeMktemp, sinCuerposDeHeredoc, abreComillasDobles, cadenaAnsiC, sinEscapesDelShell, sinComillasPegadas };

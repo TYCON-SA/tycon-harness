@@ -22,7 +22,7 @@ const { isCodeFile, isManifestFile, NEVER_CODE_SEGMENTS } = require('./story-gat
 // para que el mensaje diga que no se pudo resolver en vez de presentarlo como código del repo sin más.
 // (Un lector compartido, `scripts/lib/shell-parse.js`, no sirve acá:
 // da rutas falsas — la cabecera de command-vars.js dice por qué.)
-const { expandirRuta } = require('./command-vars.js');
+const { expandirRuta, cadenaAnsiC } = require('./command-vars.js');
 const { logHookError } = require('./bash-gate-net.js');
 const { versionadoEnElArbolPropio, versionadoSinMemo } = require('./bash-gate-git-batch.js');
 
@@ -163,10 +163,7 @@ function palabrasDelComando(seg, { conVacias = false } = {}) {
   const sinRedir = sinComentario
     .replace(REDIRECCION_DE_SALIDA_CON_PALABRA, blanco)
     .replace(REDIRECCION_DE_ENTRADA_CON_PALABRA, blanco);
-  const words = (sinRedir.trim().match(new RegExp(Q, 'g')) || []).map((w) => {
-    const mm = w.match(new RegExp(`^${Q}$`));
-    return mm ? tok(mm, 1) : null;
-  }).filter((w) => w != null && (conVacias || w !== ''));
+  const words = palabras(sinRedir.trim()).filter((w) => conVacias || w !== '');
   if (words[words.length - 1] === '\\') words.pop();
   words.sinCerrar = abierta;
   return words;
@@ -570,11 +567,20 @@ const INTERPRETES = 'node|nodejs|python[0-9.]*|perl|ruby|pwsh|powershell';
 // perl, PowerShell y el shell interpolan entre comillas dobles
 const DESTINO_LITERAL = /^(?:(['"])[^'"$]*\1|`[^`$]*`|\d+|process\.std(?:out|err)(?:\.fd)?|sys\.std(?:out|err)|['"]?\/dev\/std(?:out|err)['"]?)$/;
 
-/** Las palabras de un tramo de comando, con sus comillas resueltas (`'a b'` es una palabra). */
+// una palabra para `palabras`: una cadena `$'…'`, `'x'`, `"x"` o suelta. El `$` que abre una `$'…'` no es una suelta
+const Q_CON_ANSI_C = String.raw`(?:\$'((?:\\[\s\S]|[^'\\])*)'|'([^']*)'|"([^"]*)"|((?:[^\s'"|;&<>$]|\$(?!'))+))`;
+
+/**
+ * Las palabras de un tramo de comando, con sus comillas resueltas (`'a b'` es una palabra). Una cadena `$'…'` queda como
+ * la deja bash: sus escapes decodificados (`$'sp\x65cs'` es `specs`) y cortada en el primer NUL.
+ */
 function palabras(tramo) {
-  return (String(tramo).match(new RegExp(Q, 'g')) || []).map((w) => {
-    const mm = w.match(new RegExp(`^${Q}$`));
-    return mm ? tok(mm, 1) : null;
+  return (String(tramo).match(new RegExp(Q_CON_ANSI_C, 'g')) || []).map((w) => {
+    const mm = w.match(new RegExp(`^${Q_CON_ANSI_C}$`));
+    if (!mm) return null;
+    if (mm[1] === undefined) return tok(mm, 2);
+    const cadena = cadenaAnsiC(mm[1]);
+    return cadena ? cadena.valor : w;
   }).filter((w) => w != null);
 }
 

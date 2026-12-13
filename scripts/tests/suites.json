@@ -1435,6 +1435,12 @@
       "no_coverage": "su T13 mide que una lectura tarde menos de 1,5 s, y con la medición de la cobertura tardó 1,8 s en la CI (#2395)"
     },
     {
+      "__nota": "El freno de la consola lee una ruta escrita en una cadena $'…' como bash: decodifica sus escapes y la corta en el NUL, en el borrado, el truncado, el valor de una variable y una cadena pegada; con un NUL y algo detrás, también como zsh. La que nombra una historia frena; la de otro archivo pasa (T-1061).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-dollar-quotes.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Con un cd a una carpeta que el freno de la consola no sabe resolver, un comando sin ninguna forma de escribir pasa con un aviso y uno con cualquier forma de escribir, también disfrazada, sigue frenando; cada decisión del freno va a frenos.jsonl con su regla, sólo con la huella (T-1027).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-unresolved-folder-read-only.test.js",
