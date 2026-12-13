@@ -115,6 +115,59 @@ function normalizar(valor) {
 }
 const esLocal = (host) => !!host && (LOCALES.has(host) || /^127\./.test(host));
 
+// Los nombres inventados de la convención: los que no pueden llegar a un servidor real. Es la única lista, cerrada, y
+// la lee el freno a través de `clasificar`. Son los finales reservados para pruebas y documentación: los de nivel más
+// alto `.invalid`, `.example` y `.test`, que no existen en la red pública, y los dominios `example.com`, `example.net` y
+// `example.org`, con sus subdominios. Se mira el final del nombre ya normalizado, etiqueta por etiqueta: `myexample.com`,
+// `example.com.evil.net` o un servidor de Azure con `.test.` en el medio no son inventados. Un prefijo como `acme-` no entra: con
+// cualquier final real (o sin final, que el índice completa a `.database.windows.net`) el nombre puede ser de alguien.
+const FINALES_INVENTADOS = Object.freeze(['invalid', 'example', 'test']);
+const DOMINIOS_INVENTADOS = Object.freeze(['example.com', 'example.net', 'example.org']);
+function esInventado(host) {
+  if (typeof host !== 'string' || !host.includes('.')) return false;
+  const h = host.toLowerCase();
+  if (FINALES_INVENTADOS.includes(h.slice(h.lastIndexOf('.') + 1))) return true;
+  return DOMINIOS_INVENTADOS.some((d) => h === d || h.endsWith(`.${d}`));
+}
+
+// ¿El texto que recibe el cliente ES el nombre `h`, entero? `normalizar` corta en la barra de la instancia y en la coma
+// del puerto, y lo cortado puede ser otro servidor: `sql.test\.<dominio real>` (una barra que el shell se come), o
+// `x.invalid,<servidor real>` (una lista de servidores para algunos clientes). La excepción de los inventados vale sólo
+// con el nombre solo: entre comillas enteras, con `tcp:` delante, un punto final o un puerto numérico detrás, y nada más.
+function esElNombreEntero(valor, h) {
+  if (typeof valor !== 'string' || !h) return false;
+  let v = valor.trim();
+  const entreComillas = /^"([^"]*)"$/.exec(v) || /^'([^']*)'$/.exec(v);
+  if (entreComillas) v = entreComillas[1].trim();
+  v = v.replace(/^tcp:/i, '').replace(/,\d+$/, '').replace(/\.$/, '').toLowerCase();
+  return v === h;
+}
+
+// ¿El nombre `h` está escrito entero en los textos del comando? Los lectores del freno cortan un valor en una comilla, una
+// barra, una sustitución o una llave, y lo que sigue llega igual al cliente: `db.example.com""pany.io` es
+// `db.example.companyio`, `x.test$(…)` le pega la salida. La excepción vale sólo si el nombre aparece al menos una vez y
+// TODAS sus apariciones tienen un borde limpio a los dos lados: delante, el principio, un espacio, `=`, `:`, una comilla,
+// `/` o `@`; detrás, el final, un espacio, `;`, un operador del shell, `/`, un punto final, un puerto (`,1433` o
+// `:1433`) o una comilla que cierra la palabra. Lo demás (una letra, `.`, `-`, una barra, `$`, `{`, `(`, `*`) puede seguir el nombre.
+// una comilla cuenta como borde sólo si cierra la palabra (detrás, el final, un espacio o un operador del shell): sola,
+// detrás del punto final o detrás del puerto. Se mira al principio de lo que sigue al nombre, con el resto entero
+const FIN_LIMPIO = /^(?:$|[\s;&|<>/]|["'](?=$|[\s;&|<>])|\.(?=$|[\s;&|<>]|["'](?=$|[\s;&|<>]))|[,:]\d+(?=$|[\s;&|<>/]|["'](?=$|[\s;&|<>])))/;
+const INICIO_LIMPIO = /(?:^|[\s=:"'/@])$/;
+function escritoEntero(h, textos) {
+  if (!h || !Array.isArray(textos)) return false;
+  let visto = false;
+  for (const t of textos) {
+    if (typeof t !== 'string') continue;
+    const bajo = t.toLowerCase();
+    for (let i = bajo.indexOf(h); i !== -1; i = bajo.indexOf(h, i + 1)) {
+      visto = true;
+      if (!INICIO_LIMPIO.test(bajo.slice(Math.max(0, i - 1), i)) || !FIN_LIMPIO.test(bajo.slice(i + h.length))) return false;
+    }
+  }
+  return visto;
+}
+
+
 const huellaDe = (obj) => crypto.createHash('sha256').update(JSON.stringify(obj)).digest('hex');
 
 /** Los repos git bajo `raiz`, hasta PROFUNDIDAD niveles, sin entrar a node_modules y compañía. */
@@ -394,13 +447,25 @@ function leer(opts = {}) {
   return guardar(construir({ home, raiz: opts.raiz }), home);
 }
 
-/** @returns {{estado:'produccion'|'no-produccion'|'desconocido', repos:string[], llavero?:string, base?:string}} */
-function clasificar(host, indice) {
+/**
+ * `valor`: el texto tal cual lo recibe el cliente; `textos`: los textos del comando donde se lo nombra. Sólo con los dos
+ * puede valer la excepción de los nombres inventados: el freno los pasa; la puerta no, y para ella un nombre sin
+ * declarar sigue desconocido.
+ * @returns {{estado:'produccion'|'no-produccion'|'desconocido', repos:string[], llavero?:string, base?:string, inventado?:true}}
+ */
+function clasificar(host, indice, opciones) {
+  const { valor, textos } = opciones || {};
   const h = normalizar(host);
   if (!h) return { estado: 'desconocido', repos: [] };
   if (esLocal(h)) return { estado: 'no-produccion', repos: [], local: true };
   const e = indice && indice.hosts && indice.hosts[h];
-  if (!e) return { estado: 'desconocido', repos: [] };
+  // Lo declarado manda, también para un nombre inventado: sólo el que nadie declaró deja de contar como servidor. Con un
+  // catálogo que no se pudo leer, no: lo que declara (quizás ese mismo nombre, como producción) no se miró
+  const sinErrores = !(indice && Array.isArray(indice.errores) && indice.errores.length);
+  if (!e) {
+    return esInventado(h) && esElNombreEntero(valor, h) && escritoEntero(h, textos) && sinErrores
+      ? { estado: 'no-produccion', repos: [], inventado: true } : { estado: 'desconocido', repos: [] };
+  }
   return { estado: e.ambiente, repos: e.repos || [], llavero: e.llavero, base: e.base, puerto: e.puerto, desde: e.desde };
 }
 
@@ -420,4 +485,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { construir, leer, guardar, resolverViejos, clasificar, normalizar, esLocal, huellaDe, rutaIndice, rutaMemoria, rutaIndiceVieja, rutaMemoriaVieja, reposBajo, CATALOGO, CATALOGO_VIEJO };
+module.exports = { construir, leer, guardar, resolverViejos, clasificar, normalizar, esLocal, esInventado, huellaDe, rutaIndice, rutaMemoria, rutaIndiceVieja, rutaMemoriaVieja, reposBajo, CATALOGO, CATALOGO_VIEJO };
