@@ -2241,6 +2241,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1056: desinstalar quita la pausa del recordatorio de engram que puso el arnés, sólo con su marca y si sigue con su valor.",
+      "raiz": "arnes",
+      "ruta": "tests/engram-nudge-uninstall.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/prod-guard-test-homes.test.js",
       "requiere": []

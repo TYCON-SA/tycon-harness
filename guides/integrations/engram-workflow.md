@@ -172,6 +172,7 @@ guardar sigue siendo proactivo.
 
 - Un valor que pusiste vos en esa variable no se toca. Para otro número, cambialo ahí.
 - `TYCON_ENGRAM_NUDGE_SPACING=0` deja que el arnés no la escriba.
+- Desinstalar el arnés la quita, si la puso el arnés y sigue en `3600`. La tuya, o una que cambiaste, queda.
 - Lo toman las sesiones nuevas: una sesión abierta sigue con la pausa que tenía.
 - Codex lee la misma variable, pero de su propio entorno: el arnés no la escribe ahí.
 

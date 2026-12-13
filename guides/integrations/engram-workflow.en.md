@@ -184,6 +184,7 @@ saving stays proactive.
 
 - A value you set yourself in that variable is left alone. For another number, change it there.
 - `TYCON_ENGRAM_NUDGE_SPACING=0` keeps the harness from writing it.
+- Uninstalling the harness removes it, if the harness set it and it is still `3600`. Yours, or one you changed, stays.
 - New sessions pick it up: a session already open keeps the pause it had.
 - Codex reads the same variable, but from its own environment: the harness does not write it there.
 
