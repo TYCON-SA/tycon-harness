@@ -38,19 +38,55 @@ function relativos(raw, texto) {
   return extractWriteTargets(texto, { keep: () => true }).filter((t) => esRelativa(String(expandirRuta(raw, t).valor)));
 }
 
-/** Dónde termina lo que corre en la carpeta de un `cd` que termina en `desde`: el `)` que cierra su nivel, o el final. */
-function finDelNivel(s, desde) {
-  let nivel = 0;
-  for (let i = desde; i < s.length; i++) {
+/**
+ * Recorre `s` de `a` a `b` con la pila de paréntesis y de `case` (fuera de comillas y de comentarios): el `)` de un patrón
+ * de `case` no cierra nada. `alCerrar(i)` recibe cada `)` que cierra un nivel abierto antes de `a`; si devuelve true, el
+ * recorrido para. Devuelve la pila.
+ */
+function recorrer(s, a, b, alCerrar = null) {
+  const pila = [];
+  for (let i = a; i < b; i++) {
     const c = s[i];
     if (c === '\\') { i++; continue; }
-    if (c === "'") { const j = s.indexOf("'", i + 1); if (j < 0) return s.length; i = j; continue; }
+    if (c === "'") { const j = s.indexOf("'", i + 1); if (j < 0) return pila; i = j; continue; }
     if (c === '"') { let j = i + 1; while (j < s.length && s[j] !== '"') j += s[j] === '\\' ? 2 : 1; i = j; continue; }
-    if (c === '(') nivel++;
-    else if (c === ')' && nivel-- === 0) return i;
+    const enPalabra = i === 0 || /[\s;&|()]/.test(s[i - 1]);
+    if (c === '#' && enPalabra) { const j = s.indexOf('\n', i); if (j < 0) return pila; i = j; continue; }
+    const w = enPalabra && /^(case|esac)(?=[\s;&|)]|$)/.exec(s.slice(i, i + 5));
+    if (w) {
+      if (w[1] === 'case') pila.push('case');
+      else { const k = pila.lastIndexOf('case'); if (k >= 0) pila.length = k; }
+      i += 3;
+      continue;
+    }
+    if (c === '(') pila.push('(');
+    else if (c === ')') {
+      if (pila[pila.length - 1] === '(') pila.pop();
+      else if (pila[pila.length - 1] !== 'case' && alCerrar && alCerrar(i)) return pila;
+    }
   }
-  return s.length;
+  return pila;
 }
+
+/** Dónde termina lo que corre en la carpeta de un `cd` que termina en `desde`: el `)` que cierra su nivel, o el final. */
+function finDelNivel(s, desde, inicio) {
+  // afuera de todo paréntesis alcanza hasta el final
+  if (!recorrer(s, 0, inicio).includes('(')) return s.length;
+  let fin = s.length;
+  recorrer(s, desde, s.length, (i) => { fin = i; return true; });
+  return fin;
+}
+
+// lo que puede quedar entre dos `cd` de un nivel para que el segundo corra siempre (sin `&&`, `||`, condicionales ni
+// bucles), y lo que puede seguir al segundo para que su carpeta quede (no en una tubería, no de fondo, sin `||`)
+const CONDICIONAL = /&&|\|\||(?<![\w-])(?:if|then|else|elif|fi|for|while|until|do|done|case|esac|select)(?![\w-])|[{}]/;
+const CORRE_SIEMPRE_ANTES = /(?:^|[;\n])[ \t]*$/;
+const QUEDA_DESPUES = /^[ \t]*(?:;|\n|&&|$)/;
+// lo que vuelve a una carpeta de antes
+const VUELVE = /(?<![\w./$-])(?:popd|cd[ \t]+-)(?=[\s;&|)]|$)/;
+
+/** Las palabras de una carpeta sin las comillas ni los escapes, como las lee el shell. */
+const sinComillas = (w) => w.replace(/'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)/g, (m, a, b, c) => (a !== undefined ? a : b !== undefined ? b.replace(/\\([$`"\\])/g, '$1') : c));
 
 /**
  * Los `cd` que corren en `s` (el comando con los cuerpos de heredoc en blanco, las posiciones de `raw`):
@@ -73,8 +109,9 @@ function cdsDe(raw, s, baseCwd) {
     const desde = m.index + m[0].length;
     // un `cd` solo va a la casa
     let tok = palabras.length ? palabras[0] : '~';
-    const literal = /^'[^']*'$/.test(tok);
-    tok = tok.replace(/^'([^']*)'$/, '$1').replace(/^"((?:[^"\\]|\\.)*)"$/, '$1');
+    // (entre comillas simples no se expande nada: si toda la palabra lo está, la carpeta es ese texto)
+    const literal = /^(?:'[^']*'|[^$`'"\\])+$/.test(tok) && tok.includes("'");
+    tok = sinComillas(tok);
     const dirs = [];
     if (tok !== '-' && !/\$\(|`/.test(tok)) {
       // (`~` es la casa de `$HOME`, también si el comando lo asignó antes; sin `$HOME` en el ambiente, la del sistema)
@@ -86,12 +123,17 @@ function cdsDe(raw, s, baseCwd) {
         dirs.push(previa, resolveTarget(ex.valor, baseCwd, process.platform, { homeVariable: true }));
       }
     }
-    out.push({ tok, literal, dirs, desde, hasta: finDelNivel(s, desde) });
+    out.push({ tok, literal, dirs, inicio: m.index, desde, hasta: finDelNivel(s, desde, m.index) });
   }
-  // el próximo `cd` de su mismo nivel que se resuelve corta el alcance del anterior
+  // el próximo `cd` de su mismo nivel que se resuelve y corre siempre corta el alcance del anterior, salvo que después
+  // algo vuelva a la carpeta de antes (`cd -`, `popd`)
   for (let i = 0; i < out.length; i++) {
     const otro = out.slice(i + 1).find((c) => c.hasta === out[i].hasta && c.dirs.length);
-    if (otro) out[i].hasta = otro.desde;
+    if (!otro || /^pushd/.test(s.slice(otro.inicio))) continue;
+    const entre = s.slice(out[i].desde, otro.inicio);
+    if (CONDICIONAL.test(entre) || !CORRE_SIEMPRE_ANTES.test(entre) || !QUEDA_DESPUES.test(s.slice(otro.desde))) continue;
+    if (VUELVE.test(s.slice(otro.desde, out[i].hasta))) continue;
+    out[i].hasta = otro.desde;
   }
   return out;
 }

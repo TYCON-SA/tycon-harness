@@ -676,6 +676,18 @@ test('BashWrite_InstalledTree_CdSinSeguir @T-1054', () => {
     `pushd ${tree}; echo x > a.txt`,
     `cd ${scr}; pushd ${tree}; echo x > a.txt`,
     `HOME=${base}; git status; cd; echo x > .tycon/harness/a.txt`,
+    // el alcance del cd no lo corta un `)` de comentario o de case, ni un cd que puede no correr o que se deshace
+    `git status\ncd ${tree}\n# 1) marca\necho x > a.txt`,
+    `git status; cd ${tree}; case x in x) echo x > a.txt;; esac`,
+    `cd ${tree}; false && cd /tmp; echo x > a.txt`,
+    `cd ${tree}; cd /tmp; cd -; echo x > a.txt`,
+    `cd ${tree}; pushd /tmp; popd; echo x > a.txt`,
+    `cd ${tree}; cd /tmp || true; echo x > a.txt`,
+    `cd ${tree}; cd /tmp & echo x > a.txt`,
+    `cd ${tree}; if true; then cd /tmp; fi; echo x > a.txt`,
+    // la carpeta con comillas en una parte de la palabra
+    `git status; cd "${tree}"/; echo x > a.txt`,
+    `T=${tree}; git status; cd "$T"/; echo x > a.txt`,
   ]) assert.ok(frena(cmd), cmd);
   // con la sesión parada en el arnés: lo de antes del cd cae en el arnés
   assert.ok(frena(`cp x a.txt; cd ${scr}; echo x > c.txt`, tree));
@@ -691,6 +703,7 @@ test('BashWrite_InstalledTree_CdSinSeguir @T-1054', () => {
     `git status; (cd ${tree} && git status -s) > estado.txt`,
     `cd ${tree}; git log > /tmp/x; cd ${scr}; echo > a.txt`,
     `echo 'cd ${tree}'; echo x > a.txt`,
+    `git status; (cd ${tree} && case x in x) git log;; esac) > v.txt`,
   ]) assert.equal(bash.handle(ev(cmd), opts), null, cmd);
 });
 
