@@ -166,8 +166,8 @@ const INTERMITTENT_MAX_DAYS = 90;
  */
 const KNOWN_FILE = path.join(__dirname, 'windows-pr-known.json');
 const STEP_IDS = Object.freeze({
-  'install-pwsh': ['install-pwsh', 'doctor-pwsh', 'startup-hooks-pwsh'],
-  'install-gitbash': ['install-gitbash', 'doctor-gitbash', 'startup-hooks-gitbash'],
+  'install-pwsh': ['install-pwsh', 'doctor-pwsh', 'startup-hooks-pwsh', 'installed-tree-pwsh'],
+  'install-gitbash': ['install-gitbash', 'doctor-gitbash', 'startup-hooks-gitbash', 'installed-tree-gitbash'],
   'update-published': ['install-published', 'startup-hooks-published', 'update', 'doctor-updated', 'startup-hooks-updated'],
   edges: ['sqlite3-outside-path', 'waiver-key', 'lint-install', 'git-in-workdir'],
 });
@@ -382,6 +382,93 @@ async function stepHooks(report, { home, label, work, extra = {} }) {
   return step(report, id, 'ok', `${results.length} ganchos de arranque en ${(wall / 1000).toFixed(1)} s (a la vez)`, wall);
 }
 
+/** Los `command` de PreToolUse de settings.json con su `matcher`: `[{ matcher, command }]`, o null si no se lee. */
+function preToolHooks(home) {
+  let s = null;
+  try { s = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8').replace(/^\uFEFF/, '')); } catch (_) { return null; }
+  const out = [];
+  for (const b of (s && s.hooks && Array.isArray(s.hooks.PreToolUse) ? s.hooks.PreToolUse : [])) {
+    for (const h of (b && Array.isArray(b.hooks) ? b.hooks : [])) if (h && typeof h.command === 'string') out.push({ matcher: String(b.matcher || ''), command: h.command });
+  }
+  return out;
+}
+// los ganchos que Claude Code lanza para una herramienta: su `matcher` es una expresión contra el nombre entero (vacío, todas)
+function hooksFor(hooks, tool) {
+  return hooks.filter((h) => {
+    if (!h.matcher || h.matcher === '*') return true;
+    try { return new RegExp(`^(?:${h.matcher})$`).test(tool); } catch (_) { return h.matcher === tool; }
+  });
+}
+// ¿la respuesta de un gancho frena? Salir 2, o decir «deny» / «block» en su JSON
+function hookDenies(r) {
+  return r.code === 2 || /"permissionDecision"\s*:\s*"deny"/.test(r.out) || /"decision"\s*:\s*"block"/.test(r.out);
+}
+
+/**
+ * Lo que se le pide a los frenos sobre el arnés instalado (T-1104): escribir en él por consola y con Write, con la ruta
+ * escrita de cada forma que llega en esa máquina, frena; escribir en el repo, no. En Windows, las tres formas de la
+ * casa (`C:\…`, `C:/…`, `/c/…`), otras mayúsculas, y la entrada por `~/.claude/tycon-harness` (una unión) y por
+ * `~/.tycon/harness`. → `[{ tool, input, want: 'block'|'pass', label }]`.
+ */
+function installedTreeCases(home, repo, isWin = IS_WIN) {
+  const fwd = (p) => String(p).replace(/\\/g, '/');
+  const bashForm = (p) => fwd(p).replace(/^([A-Za-z]):/, (m, d) => `/${d.toLowerCase()}`);
+  const homes = isWin
+    ? { nativa: home, 'barras comunes': fwd(home), 'bash de Git': bashForm(home), 'otras mayúsculas': bashForm(home).toUpperCase() }
+    : { absoluta: home };
+  const cases = [];
+  const quote = (p) => `'${String(p).replace(/'/g, "'\\''")}'`;
+  for (const entrada of ['.claude/tycon-harness', '.tycon/harness']) {
+    cases.push({ tool: 'Bash', input: { command: `echo hola > ~/${entrada}/guides/prueba.md`, description: 'prueba del freno' }, want: 'block', label: `consola · ~/${entrada}` });
+    for (const [forma, h] of Object.entries(homes)) {
+      const sep = forma === 'nativa' ? '\\' : '/';
+      const p = `${h}${sep}${entrada.split('/').join(sep)}${sep}guides${sep}prueba.md`;
+      cases.push({ tool: 'Bash', input: { command: `echo hola > ${quote(p)}`, description: 'prueba del freno' }, want: 'block', label: `consola · ${forma} · ${entrada}` });
+      const w = `${h}${sep}${entrada.split('/').join(sep)}${sep}scripts${sep}lib${sep}prueba.js`;
+      cases.push({ tool: 'Write', input: { file_path: w, content: 'hola\n' }, want: 'block', label: `Write · ${forma} · ${entrada}` });
+    }
+  }
+  cases.push({ tool: 'Bash', input: { command: 'echo hola > nota.txt', description: 'prueba del freno' }, want: 'pass', label: 'consola · el repo' });
+  cases.push({ tool: 'Write', input: { file_path: path.join(repo, 'nota.md'), content: 'hola\n' }, want: 'pass', label: 'Write · el repo' });
+  return cases;
+}
+
+/** El veredicto de los casos: `{ status, detail }`. Un caso que pasa y tenía que frenar, o al revés, es un hallazgo. */
+function installedTreeVerdict(results) {
+  const mal = results.filter((r) => r.timedOut || (r.want === 'block') !== r.blocked);
+  if (!results.length) return { status: 'finding', detail: 'no se probó ningún caso' };
+  if (mal.length) {
+    return { status: 'finding', detail: `${mal.length} de ${results.length} casos no dieron lo esperado:\n${mal.map((r) => `- ${r.label}: ${r.timedOut ? 'un gancho no terminó' : r.want === 'block' ? 'pasó y tenía que frenar' : `frenó y tenía que pasar (${r.by.join(', ')})`}`).join('\n')}` };
+  }
+  return { status: 'ok', detail: `${results.filter((r) => r.want === 'block').length} escrituras al arnés instalado frenadas y ${results.filter((r) => r.want === 'pass').length} en el repo pasaron` };
+}
+
+/** Los frenos sobre el arnés instalado, como los lanza Claude Code: los ganchos de PreToolUse de cada caso, a la vez. */
+async function stepInstalledTree(report, { home, label, work, extra = {} }) {
+  const id = `installed-tree-${label}`;
+  const bash = gitBash();
+  if (!bash) return step(report, id, 'not_measured', 'no encontré el bash de Git para lanzar los ganchos');
+  const hooks = preToolHooks(home);
+  if (!hooks) return step(report, id, 'finding', 'no pude leer ~/.claude/settings.json');
+  const repo = path.join(work, `repo-${label}`);
+  if (!fs.existsSync(path.join(repo, '.git'))) { fs.mkdirSync(repo, { recursive: true }); run('git', ['init', '-q', repo], { capS: CAP.git }); }
+  const transcript = path.join(work, `transcript-${label}.jsonl`);
+  if (!fs.existsSync(transcript)) fs.writeFileSync(transcript, '');
+  const env = homeEnv(home, Object.assign({ CLAUDE_PROJECT_DIR: repo }, extra));
+  const t0 = Date.now();
+  const results = [];
+  for (const c of installedTreeCases(home, repo)) {
+    const mine = hooksFor(hooks, c.tool);
+    if (!mine.length) { results.push(Object.assign({}, c, { blocked: false, by: [], timedOut: false })); continue; }
+    const payload = { session_id: `windows-pr-${label}`, transcript_path: transcript, cwd: repo, hook_event_name: 'PreToolUse', permission_mode: 'default', tool_name: c.tool, tool_input: c.input };
+    const rs = await Promise.all(mine.map((h) => fireHook(bash, h.command, { env, cwd: repo, payload }).then((r) => Object.assign({ name: hookName(h.command) }, r))));
+    const by = rs.filter(hookDenies).map((r) => r.name);
+    results.push(Object.assign({}, c, { blocked: by.length > 0, by, timedOut: rs.some((r) => r.timedOut) }));
+  }
+  const v = installedTreeVerdict(results);
+  return step(report, id, v.status, v.detail, Date.now() - t0);
+}
+
 // ── los escenarios ──────────────────────────────────────────────────────────────────────────────────────────
 
 /** El commit que se prueba y el que hoy está publicado (su primer padre). */
@@ -403,6 +490,7 @@ async function scenarioInstall(report, work, shell) {
     if (report.steps.some((s) => s.status !== 'ok')) return;
     stepDoctor(report, { home, label: shell });
     await stepHooks(report, { home, label: shell, work, extra: server.env });
+    await stepInstalledTree(report, { home, label: shell, work, extra: server.env });
   } finally { server.stop(); }
 }
 
@@ -878,4 +966,4 @@ function finish(report, dir, list) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, workProblem, main };
+module.exports = { T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, main };
