@@ -5190,10 +5190,50 @@ function finDeExpansion(t, i) {
   }
   return j;
 }
+// si el grupo que abre en i puede quedar vacío: tiene una coma a su nivel y una alternativa sin letras ni números a su
+// nivel, cuyos grupos de adentro también pueden quedar vacíos (`{,}`, `{{,1},2}`, `{';',1}`). Devuelve dónde termina
+// (-1 sin cierre). Cada nivel lee sólo lo suyo y salta los grupos de adentro: lineal. Más de 16 niveles: puede
+function grupoVaciable(t, i, b, prof = 0) {
+  if (prof > 16) {
+    let nivel = 0;
+    for (let j = i; j < b; j++) {
+      if (t[j] === '\\') { j++; continue; }
+      if (t[j] === '{') nivel++;
+      else if (t[j] === '}') { nivel--; if (nivel === 0) return { fin: j + 1, vacia: true }; }
+    }
+    return { fin: -1, vacia: false };
+  }
+  let coma = false;
+  let vacia = false;
+  let nula = true;
+  for (let j = i + 1; j < b; j++) {
+    const x = t[j];
+    if (x === '\\') { j++; if (/[a-z0-9]/.test(t[j] || '')) nula = false; continue; }
+    if (x === '{') {
+      const g = grupoVaciable(t, j, b, prof + 1);
+      if (g.fin < 0) return g;
+      if (!g.vacia) nula = false;
+      j = g.fin - 1;
+      continue;
+    }
+    if (x === ',' || x === '}') {
+      if (nula) vacia = true;
+      nula = true;
+      if (x === '}') return { fin: j + 1, vacia: coma && vacia };
+      coma = true;
+      continue;
+    }
+    if (/[a-z0-9]/.test(x)) nula = false;
+  }
+  return { fin: -1, vacia: false };
+}
 // las piezas del tramo [a, b): lo escrito entre lo que se expande
 function piezasDelTramo(t, a, b) {
   const pedazos = [''];
   let comodines = 0;
+  let vacios = 0;
+  const cortes = [];                                       // los grupos que pueden cortar la palabra (8 como mucho)
+  let muchosCortes = false;
   let grupoConLetras = false;
   let empiezaEscrito = true;
   const comodin = (i, hasta) => {
@@ -5215,27 +5255,68 @@ function piezasDelTramo(t, a, b) {
       let coma = false;
       let limpia = false;
       let hasta = -1;
-      let alt = { largo: 0, letras: false, blanco: false };
+      // `sep`: la alternativa trae un `;` o un blanco a su nivel; `cola`: letras o números después del último. Con un
+      // separador y sin cola (`{';',1}`, `{'App=x; ',1}`), lo que sigue al grupo puede empezar una clave nueva
+      let corta = false;
+      let cortaConBlanco = false;
+      // con cola (`{';Ser',1}`), la clave nueva puede empezar con ella: su texto, sin comillas (4 como mucho), o
+      // `colaLibre` si no se sabe (un grupo de adentro o una variable después del separador)
+      const colas = [];
+      let colaLibre = false;
+      const nueva = () => ({ largo: 0, letras: false, blanco: false, sep: false, cola: false, ultimoBlanco: false, texto: '' });
+      let alt = nueva();
       const cierraAlternativa = () => {
         if (alt.largo && alt.letras && !alt.blanco) limpia = true;
-        alt = { largo: 0, letras: false, blanco: false };
+        if (alt.sep && !alt.cola) { corta = true; if (alt.ultimoBlanco) cortaConBlanco = true; }
+        if (alt.sep && alt.cola) { if (alt.texto !== null && colas.length < 4) colas.push(alt.texto); else colaLibre = true; }
+        alt = nueva();
+      };
+      const separa = (x) => { alt.sep = true; alt.cola = false; alt.ultimoBlanco = /\s/.test(x); alt.texto = ''; };
+      const sumaCola = (x) => {
+        if (!alt.sep || x === '\'' || x === '"') return;
+        // lo de un grupo de adentro (`{';'{Ser,1},2}`) o una variable: una cola que no se sabe
+        if (nivel > 1 || x === '$' || x === '\x60') { alt.texto = null; if (x !== '{' && x !== '}' && x !== ',') alt.cola = true; }
+        else if (alt.texto !== null) alt.texto += x;
       };
       for (let j = i; j < b; j++) {
         const x = t[j];
-        if (x === '\\') { j++; alt.largo += 2; continue; }
+        if (x === '\\') {
+          const y = t[j + 1] || '';
+          if (/[\s;]/.test(y)) separa(y);
+          else { if (nivel === 1 && /[a-z0-9]/.test(y)) alt.cola = true; sumaCola(y); }
+          j++;
+          alt.largo += 2;
+          continue;
+        }
         if (x === '{') { nivel++; if (nivel === 1) continue; }
         else if (x === '}' && nivel === 1) { cierraAlternativa(); hasta = j + 1; break; }
         else if (x === '}') nivel--;
         else if (nivel === 1 && x === ',') { coma = true; cierraAlternativa(); continue; }
         else if (nivel === 1 && x === '.' && t[j + 1] === '.') rango = true;
         alt.largo++;
+        // el separador cuenta en cualquier nivel (`{{';',1},2}`); la cola, sólo a su nivel: lo de un grupo de adentro
+        // puede no salir
+        if (/[\s;]/.test(x)) separa(x);
+        else { if (nivel === 1 && /[a-z0-9]/.test(x)) alt.cola = true; sumaCola(x); }
         if (/\s/.test(x)) { if (nivel === 1) alt.blanco = true; }
         else if (/[a-z$]/.test(x)) alt.letras = true;
       }
       // sin cierre (no debería pasar: el tramo tiene sus llaves parejas): lo que queda va escrito, de una vez
       if (hasta < 0) { pedazos[pedazos.length - 1] += t.slice(i, b); break; }
+      // sin coma el shell no abre el grupo (`for(;;){i++;}`): no corta. Más de 8 cortes: puede
+      if ((corta || colas.length || colaLibre) && coma) {
+        if (cortes.length < 8) cortes.push({ desde: i, hasta, vacio: corta, blanco: cortaConBlanco, colas, colaLibre });
+        else muchosCortes = true;
+      }
       const variable = t[i - 1] === '$';
-      if (!(variable || ((rango || coma) && limpia))) { pedazos[pedazos.length - 1] += t.slice(i, hasta); i = hasta - 1; continue; }
+      if (!(variable || ((rango || coma) && limpia))) {
+        // un grupo sin letras que puede quedar vacío (`{,}`, `{2,}`) no deja nada escrito: se saltea y se pegan los
+        // lados, sin un comodín (el `\s{2,}=` de una expresión regular no es `s…=`)
+        if (coma && grupoVaciable(t, i, b).vacia) { vacios++; i = hasta - 1; continue; }
+        pedazos[pedazos.length - 1] += t.slice(i, hasta);
+        i = hasta - 1;
+        continue;
+      }
       if (limpia && !variable) grupoConLetras = true;      // `${pass}` es una variable: su nombre no se escribe
       i = comodin(i, hasta);
       continue;
@@ -5244,7 +5325,7 @@ function piezasDelTramo(t, a, b) {
     if (c === '\\') { i++; if (i < b) pedazos[pedazos.length - 1] += t[i]; continue; }
     pedazos[pedazos.length - 1] += c;
   }
-  return { pedazos, comodines, grupoConLetras, empiezaEscrito };
+  return { pedazos, comodines, vacios, cortes, muchosCortes, grupoConLetras, empiezaEscrito };
 }
 // si las piezas pueden ser la clave. `libre`: su principio no es el de la clave (un tramo cortado)
 function calzaClave(pz, clave, libre = false) {
@@ -5269,9 +5350,10 @@ function calzaClave(pz, clave, libre = false) {
 // más que se expanda
 function tramoArmaClave(t, a, b, forzado = false, libre = false) {
   const pz = piezasDelTramo(t, a, b);
+  if (pz.muchosCortes) return true;
   // la palabra de antes, para las claves de dos palabras: tras un blanco, desde el separador anterior de su mismo
   // nivel de llaves (64 letras como mucho; `da{ta,x} source=`)
-  let antes = null;
+  let antes = [null];
   if (!libre && /\s/.test(t[a - 1] || '')) {
     let k = a - 2;
     let nivel = 0;
@@ -5280,11 +5362,37 @@ function tramoArmaClave(t, a, b, forzado = false, libre = false) {
       else if (t[k] === '{') { if (nivel === 0) break; nivel--; }
       else if (nivel === 0 && /[\s;,"'()|&<>=]/.test(t[k])) break;
     }
-    antes = piezasDelTramo(t, k + 1, a - 1);
+    antes = palabrasDesdeLosCortes(t, k + 1, a - 1);
   }
+  if (antes.some((x) => piezasArmanClave(pz, x, forzado, libre))) return true;
+  // un grupo que puede dejar un `;` o un blanco (`x{';',1}{…,Server}=`): lo que lo sigue es una clave nueva, ya
+  // expandida; tras un blanco, con lo de delante del grupo como la primera palabra (`Data{' ',1}Sou{…,rce}=`), que
+  // también puede empezar en un corte anterior (`x{';',1}Data{' ',1}Sou{…,rce}=`)
+  return pz.cortes.some((c) => {
+    const primeras = c.blanco && !libre ? palabrasDesdeLosCortes(t, a, c.desde) : [null];
+    return lecturasDesdeElCorte(t, c, b).some((resto) => primeras.some((x) => piezasArmanClave(resto, x, true, false)));
+  });
+}
+// lo que sigue al corte c hasta b: sin nada delante si el grupo puede dejar el separador solo; con la cola delante
+// (`{';Ser',1}ver=`); o con lo que no se sabe delante, como un comodín
+function lecturasDesdeElCorte(t, c, b) {
+  const resto = piezasDelTramo(t, c.hasta, b);
+  const lecturas = c.vacio ? [resto] : [];
+  for (const cola of c.colas) lecturas.push({ ...resto, pedazos: [cola + resto.pedazos[0], ...resto.pedazos.slice(1)], empiezaEscrito: true });
+  if (c.colaLibre) lecturas.push({ ...resto, pedazos: ['', ...resto.pedazos], comodines: resto.comodines + 1, empiezaEscrito: false });
+  return lecturas;
+}
+// las lecturas de la palabra [a, b): entera, y desde cada grupo que puede cortarla
+function palabrasDesdeLosCortes(t, a, b) {
+  const pz = piezasDelTramo(t, a, b);
+  return [pz, ...pz.cortes.flatMap((c) => lecturasDesdeElCorte(t, c, b))];
+}
+// si las piezas (con la palabra de antes, para las claves de dos palabras) pueden ser una clave de servidor
+function piezasArmanClave(pz, antes, forzado, libre) {
   const conLetras = (x) => x && (x.grupoConLetras || x.pedazos.some((y) => /[a-z]/.test(y)));
-  const unaPalabra = (pz.comodines || forzado) && conLetras(pz);
-  const dosPalabras = antes && (pz.comodines || antes.comodines || forzado) && (conLetras(pz) || conLetras(antes));
+  const seExpande = (x) => x.comodines || x.vacios;
+  const unaPalabra = (seExpande(pz) || forzado) && conLetras(pz);
+  const dosPalabras = antes && (seExpande(pz) || seExpande(antes) || forzado) && (conLetras(pz) || conLetras(antes));
   // sólo variables, sin una letra escrita ni un grupo con letras (`${pass}=`, `$!`): el código está lleno de esos
   if (!unaPalabra && !dosPalabras) return false;
   return CLAVES_DE_SERVIDOR.some((clave) => {

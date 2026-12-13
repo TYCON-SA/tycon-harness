@@ -219,7 +219,8 @@ test('T8 MasDe32KB_ConExpansiones_Frena — el tope de tamaño no deja pasar una
     `git commit -m "un mensaje largo, sin claves" -m "${relleno}"`,
     // el cuerpo de un heredoc es la entrada del programa: el shell no le abre llaves ni comodines
     `cat > f.json <<'E'\n{"a":"${relleno}","b":[1,2],"c":"$V?"}\nE`,
-  ]);
+    // un cuantificador de una expresión regular puede quedar vacío, pero no es una letra de la clave (revisión de Fable)
+    `cat > x.py <<'E'\n# ${relleno}\ns = re.sub(r'\\s{2,}=', '=', s)\nm = re.match(r'\\d{3,}=', s)\nE`,  ]);
 });
 
 test('T9 MasDe32KB_SinCerrar_SeDecideRapido — miles de `${` sin cerrar no hacen crecer la lectura con el cuadrado', (t) => {
@@ -238,6 +239,13 @@ test('T9b MasDe32KB_LlavesEscapadas_SeDecideRapido — miles de `{\\{}` delante 
   // y miles de índices de zsh sin cerrar (`$a[$a[…=`)
   const r2 = decide(m, `cat > x.sh <<'E'\n${'$a['.repeat(20000)}=x{a,b}\nE`);
   assert.ok(r2.status === 0 || r2.status === 2, `salió con ${r2.status}`);
+  // y ocho grupos que cortan la palabra alrededor de un grupo enorme (revisión de Fable)
+  const corta = `{';',1}`;
+  const r3 = decide(m, `cat > x.sh <<'E'\n${corta}{${'a'.repeat(400 * 1024)},b}${corta.repeat(7)}=x\nE`);
+  assert.ok(r3.status === 0 || r3.status === 2, `salió con ${r3.status}`);
+  // y ocho cortes con colas delante de miles de variables: las lecturas por la palabra de antes no se multiplican
+  const r4 = decide(m, `cat > x.sh <<'E'\n${"{' ',';a',';b',';c',';d',';$e',1}".repeat(8)}${'$a'.repeat(200000)}z=x\nE`);
+  assert.ok(r4.status === 0 || r4.status === 2, `salió con ${r4.status}`);
   assert.ok(Date.now() - t0 < 8000, `tardó ${Date.now() - t0} ms`);
 });
 
@@ -256,6 +264,31 @@ test('T10 TopeDeCopiasPasado_ConUnIgual_Frena — las alternativas que no se lee
     `set -- S; dotnet run $1er{${n(600)},ver}=${PROD}`,
     // un rango demasiado largo para abrirlo
     `dotnet run Serve{r..r..0000000000000000000001}=${PROD}$Z`,
+    // un grupo sin letras que el shell vacía (`{,}`, `{{,},}`) no es una letra escrita de la clave (pase adversarial)
+    `dotnet run -- {,}{${n(300)},Server}=${PROD}`,
+    `dotnet run -- Ser{,}{${n(300)},ver}=${PROD}`,
+    `dotnet run -- {,}{,}{${n(300)},Server}=${PROD}`,
+    `dotnet run -- {{,},}{${n(300)},Server}=${PROD}`,
+    // vacío anidado con un hermano sin letras, y alternativas sin letras ni números que no estorban (revisión de Fable)
+    `dotnet run -- {{,1},2}{${n(300)},Server}=${PROD}`,
+    `dotnet run -- Ser{{1,},2}{${n(300)},ver}=${PROD}`,
+    `dotnet run -- {{,1},2}{Server=${PROD},${n(300)}}`,
+    `dotnet run -- {';',1}{${n(300)},Server}=${PROD}`,
+    `dotnet run -- {' ',1}{${n(300)},Server}=${PROD}`,
+    // un grupo que deja un `;` o un blanco corta la palabra: lo que sigue es una clave nueva (revisión de Fable)
+    `dotnet run -- App=x{';',1}{${n(300)},Server}=${PROD}`,
+    `dotnet run -- Data{' ',1}Sou{${n(300)},rce}=${PROD}`,
+    `dotnet run -- {'App=x; ',1}{${n(300)},Server}=${PROD}`,
+    // el corte dentro de un grupo de adentro, dos cortes seguidos, y más de 8 cortes (revisión de Fable)
+    `dotnet run -- App=x{{';',1},2}{${n(300)},Server}=${PROD}`,
+    `dotnet run -- App=x{';'{,2},1}{${n(300)},Server}=${PROD}`,
+    `dotnet run -- App=x{';',1}Data{' ',1}Sou{${n(300)},rce}=${PROD}`,
+    `dotnet run -- App=x{';',1}Data' 'Sou{${n(300)},rce}=${PROD}`,
+    `dotnet run -- ${'abcdefghi'.split('').map((l) => `${l}{';',1}`).join('')}{${n(300)},Server}=${PROD}`,
+    // la clave empieza dentro de la alternativa, después de su separador (revisión de Fable)
+    `dotnet run -- App=x{';Ser',1}{${n(300)},ver}=${PROD}`,
+    `dotnet run -- App=x{'; Ser',1}{${n(300)},ver}=${PROD}`,
+    `dotnet run -- App=x{';'{Ser,1},2}v{${n(300)},er}=${PROD}`,
   ]);
   pasan(m, [
     `echo {${n(600)}} {1..600}`,
@@ -264,6 +297,10 @@ test('T10 TopeDeCopiasPasado_ConUnIgual_Frena — las alternativas que no se lee
     `node -e "const {spawn}=require('child_process'); const l = {${n(600)}};"`,
     `node -e "if (x) {\n  a(1, 2); b = 3;\n}{${n(600)}}=1"`,
     `dotnet run Ser{${n(20)},ver}=${STAGING}`,
+    // los cortes no frenan lo que no arma una clave de servidor (con el tope pasado, una clave de servidor frena con
+    // cualquier valor: no se puede leer)
+    `dotnet run -- App=x{';Po',1}{${n(300)},rt}=1433`,
+    `dotnet run -- App=x{';',1}Data{' ',1}Ba{${n(300)},se}=db1`,
   ]);
 });
 
