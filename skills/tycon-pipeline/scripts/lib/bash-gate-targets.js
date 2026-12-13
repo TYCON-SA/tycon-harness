@@ -24,7 +24,7 @@ const path = require('path');
 // con variables llega como está escrito y lo expande command-vars.js (`palabrasDelDestino`).
 const { expandirRuta } = require('./command-vars.js');
 const { isCodeFile, isManifestFile } = require('./story-gate.js');
-const { logHookError } = require('./bash-gate-net.js');
+const { archivosQueCreaVacios, logHookError } = require('./bash-gate-net.js');
 const { ABRE_O_CIERRA, CON_PALABRA_PROPIA, DELIMITADOR_DE_HEREDOC, MARCA_DE_CUERPO, DESTINO_LITERAL, EMPIEZA_REDIRECCION, ESCRIBE_LO_QUE_NOMBRA, INTERPRETES, MODIFICADORES_DE_ZSH, PREFIJO, Q, SIGUE_UN_COMANDO, antesDeUnaRedireccion, archivoQueAbre, archivosDeRsync, argumentosDe, carpetaDeCd, cierresDe, variantesConSeparador, corredoresDeLaOrganizacion, empiezaCuenta, finDeCuenta, guionDeSedSinEfectos, guionesInternos, leerArmado, nombresDelPrograma, palabras, palabrasDelComando, piezasDeTramo, primerArgumento, programasPorEntrada, sinEscapesDeComillas, sinBlancosAlBorde, sinCuentasSueltas, sinPalabrasDeBloque, sinRedireccionesDelante, sinSustitucionesCerradas, splitSegments, textosCitados, tok, ultimosArgumentos } = require('./bash-gate-words.js');
 const { TOPE_DE_CARPETAS_DE_CD, abreParaEscribir, cpMvDest, destinosDeCpMv, nombreDeComando, opcionesDelEnvoltorio, palabraConAnsi, palabraDelShell, palabrasEnteras, partidorComun, pelarEnv, resolveTarget, sinPalabrasDelShell } = require('./bash-gate-expansions.js');
 
@@ -353,11 +353,11 @@ const ANTES_DEL_CD_COMPLEJO = /['"`(){}|<>#\\]|\$\(|(?:^|[^&])&(?!&)|\b(?:if|the
  * un programa por dentro (`open(…, 'w')`, PowerShell, `truncate`, `git --output`), `destinosDeEscritura`. Con un
  * `for ((…)) do` sin `;`, cuentan también las lecturas con el `;` detrás (`variantesConSeparador`).
  */
-function extractWriteTargets(cmd, { keep = null, cuentas = false } = {}) {
+function extractWriteTargets(cmd, { keep = null, cuentas = false, vacios } = {}) {
   const out = new Set();
   const tal = String(cmd || '');
   for (const raw of [tal, ...variantesConSeparador(tal)]) {
-    destinosDelLector(paraElLector(raw, cuentas), keep, out);
+    destinosDelLector(paraElLector(raw, cuentas), keep, out, vacios);
     const s = stripNonCommandText(raw, 0, { cuentas });
     const lecturas = [s];
     // los cuerpos de los heredocs ya no están (`stripNonCommandText`): se puede unir aunque el comando tenga uno
@@ -495,18 +495,18 @@ function cierreDoble(t, i) {
  * y corrido no se lee como comandos (`seguirLoEscrito: false`). Los heredocs, de las dos maneras del lector, como en el
  * freno de producción (`echo 'a <<E'` y `$((1<<2))` no abren ninguno): si no coinciden, cuentan las dos.
  */
-function destinosDelLector(raw, keep, out) {
+function destinosDelLector(raw, keep, out, vacios) {
   const p = partidorComun();
   if (!p || typeof p.leerComando !== 'function') throw new Error('el lector común (scripts/lib/shell-parse.js) no trae leerComando');
   // `>!` (y `>>!`, `&>!`, `2>!`) pisa en zsh; en bash es `>` con el archivo `!`, y lo que sigue es el comando: las dos
   for (const texto of /[>]!/.test(raw) ? [raw, raw.replace(/(>>?|&>>?|\d>>?)!/g, '$1 !')] : [raw]) {
     const leer = () => p.leerComando(texto, { cwd: null, home: os.homedir(), env: {}, seguirLoEscrito: false });
-    destinosDeUnaLectura(leer(), keep, out);
-    if (!p.lecturasCoinciden(texto)) destinosDeUnaLectura(p.conLectura('comillas', leer), keep, out);
+    destinosDeUnaLectura(leer(), keep, out, vacios);
+    if (!p.lecturasCoinciden(texto)) destinosDeUnaLectura(p.conLectura('comillas', leer), keep, out, vacios);
   }
 }
 
-function destinosDeUnaLectura(r, keep, out) {
+function destinosDeUnaLectura(r, keep, out, vacios) {
   const sumar = (t) => { if (t && !/^\/dev\//.test(t)) out.add(t); };
   // lo de un texto que corre otro shell (`bash -c '…'`, `eval`, un heredoc a un shell) lo mira el freno aparte, con la
   // carpeta de ese shell (`comandosAnidados`, los guiones y los heredocs a un shell): acá no cuenta
@@ -529,6 +529,7 @@ function destinosDeUnaLectura(r, keep, out) {
     // con `-t`, cuenta también cada archivo que llega: copiar código a una carpeta del repo es escribir código
     if (c.conT) for (const h of palabrasDelDestino(c.hasta)) for (const d of c.desde) for (const t of palabrasDelDestino(d)) sumar(`${h.replace(/\/$/, '')}/${t.replace(/^.*\//, '')}`);
   }
+  if (vacios && keep) for (const t of archivosQueCreaVacios(r.comandos, palabraConAnsi)) if (keep(t)) sumar(t);
   for (const c of r.comandos) {
     // `truncate … f` escribe el último (también tras `sudo`, `nohup` o `env -S`)
     const pal = c.palabras || [];

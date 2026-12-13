@@ -12,15 +12,19 @@
  *
  * Medida contra el último mes de conversaciones de una máquina (6/11 al 6/12/2026, sólo la sesión principal): 715 de
  * 1701 corridas de pruebas, en 95 sesiones. Después de cortar, la sesión dio las pruebas por verdes en 158, y en 12 de
- * ésas lo que vio mostraba fallas. No dio 0: entra EN SOMBRA, con su entrada en el perfil del equipo (fecha de salida y quién
- * decide). Pregunta al modo sombra (scripts/lib/shadow-mode.js) antes de frenar; sin la entrada en el perfil, frena.
+ * ésas lo que vio mostraba fallas. Después, en sombra, habría frenado 851 veces en 64 sesiones: frenar corta demasiadas
+ * corridas que estaban bien, y el rojo tapado ya lo ataja el cierre de pruebas. Por eso SÓLO AVISA, nunca frena, y no
+ * está en el modo sombra (scripts/lib/shadow-mode.js la deja fuera aunque un perfil viejo la nombre).
  *
- * Para decidir la sombra: `node scripts/lib/test-output-cut.js green-report [--since AAAA-MM-DD] [--json]` cruza cada salida
- * cortada anotada con la conversación de su sesión y cuenta cuántas veces la sesión dio la corrida por verde después, y
- * en cuántas de ésas lo que vio mostraba fallas (`afterCut`).
+ * El aviso sale una vez por sesión (sin sesión, una vez por día): repetido en cada comando sería ruido. Cada corte se
+ * anota igual, como `aviso`, en el registro de frenos.
  *
- * CLI (lo llama test-scope-guard-pre.sh): el evento PreToolUse por stdin. Sale 0 (pasa) o 2 (frena, el motivo por
- * stderr). Un error propio deja pasar y lo dice: este freno cuida la máquina, no la seguridad.
+ * El dato que juntó la sombra: `node scripts/lib/test-output-cut.js green-report [--since AAAA-MM-DD] [--json]` cruza cada
+ * salida cortada anotada con la conversación de su sesión y cuenta cuántas veces la sesión dio la corrida por verde
+ * después, y en cuántas de ésas lo que vio mostraba fallas (`afterCut`).
+ *
+ * CLI (lo llama test-scope-guard-pre.sh): el evento PreToolUse por stdin. Sale siempre 0; con el aviso, lo escribe por
+ * stdout como JSON (el mensaje a la persona y el contexto del modelo) y por stderr. Un error propio deja pasar y lo dice.
  * Apagado: TYCON_TEST_OUTPUT_CUT=0.
  */
 if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
@@ -153,16 +157,34 @@ function outputCut(cmd, { cwd = process.cwd(), tool = 'Bash', correPruebas = nul
 }
 
 /**
- * `{ frena, regla?, motivo? }` para un evento PreToolUse. `blocks` (el modo sombra) se inyecta en las pruebas.
+ * ¿Es la primera salida cortada de esta sesión (o de este día, sin sesión)? Deja la marca. Un subagente lleva la sesión de
+ * la principal: con `agente`, la marca es suya y no gasta el aviso de la principal. Sin poder anotar, avisa.
  */
-function decidir(evento, { blocks = null, env = process.env, home = os.homedir() } = {}) {
+function primeraVez(sesion, home, agente = null) {
+  const limpio = (x) => String(x).replace(/[^A-Za-z0-9._-]/g, '_');
+  const base = sesion ? limpio(sesion) : `dia-${new Date().toISOString().slice(0, 10)}`;
+  const key = agente ? `${base}--${limpio(agente)}` : base;
+  try {
+    const dir = path.join(require('../setup/harness/tycon-home.js').stateDir(home), 'salida-cortada');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, key), `${new Date().toISOString()}\n`, { flag: 'wx' });
+    return true;
+  } catch (e) {
+    return !(e && e.code === 'EEXIST');
+  }
+}
+
+/**
+ * `{ frena: false, corte?, avisa?, regla?, motivo? }` para un evento PreToolUse: nunca frena. `corte`: el comando corta la
+ * salida de una corrida de pruebas; `avisa`: es el primero de la sesión, y `motivo` es el aviso.
+ */
+function decidir(evento, { env = process.env, home = os.homedir() } = {}) {
   if (String(env.TYCON_TEST_OUTPUT_CUT || '') === '0') return { frena: false, apagado: true };
   const e = evento && typeof evento === 'object' ? evento : {};
   const cmd = e.tool_input && e.tool_input.command;
   if (typeof cmd !== 'string' || !cmd) return { frena: false };
   const cwd = e.cwd || process.cwd();
   const tool = e.tool_name || 'Bash';
-  const preguntar = blocks || ((o) => require('./shadow-mode.js').blocks(o));
   const sesion = e.session_id || null;
 
   const cut = outputCut(cmd, { cwd, tool });
@@ -170,14 +192,14 @@ function decidir(evento, { blocks = null, env = process.env, home = os.homedir()
   if (cut) {
     try { const v = require('./test-scope.js').analizar(cmd, { cwd, powershell: tool === 'PowerShell' }); if (v && v.veredicto === 'frena') return { frena: false }; } catch (_) { /* sin el lector, se sigue */ }
   }
-  if (cut && preguntar({ guard: GUARD, rule: RULE_CUT, cmd, session: sesion, home })) {
-    return {
-      frena: true, regla: RULE_CUT,
-      motivo: `🛑 TYCON test-scope-guard [${RULE_CUT}]: las pruebas pasan por «${cut.corte}». El tubo devuelve el código de salida de «${cut.corte}» y tapa el rojo, y no se ve nada hasta el final. `
-        + 'Cómo seguir: mandá la salida a un archivo y leé el archivo: <comando> > /tmp/run.log 2>&1; echo "salida=$?"; y después tail o grep sobre /tmp/run.log (guides/test-execution-discipline.md).',
-    };
-  }
-  return { frena: false };
+  if (!cut) return { frena: false };
+  if (!primeraVez(sesion, home, e.agent_id || null)) return { frena: false, corte: true, avisa: false, regla: RULE_CUT };
+  return {
+    frena: false, corte: true, avisa: true, regla: RULE_CUT,
+    motivo: `ℹ️ TYCON test-scope-guard [${RULE_CUT}]: las pruebas pasan por «${cut.corte}». El tubo devuelve el código de salida de «${cut.corte}» y tapa el rojo, y no se ve nada hasta el final. `
+      + 'Mejor: mandá la salida a un archivo y leé el archivo: <comando> > /tmp/run.log 2>&1; echo "salida=$?"; y después tail o grep sobre /tmp/run.log (guides/test-execution-discipline.md). '
+      + 'Esto no frena, y no se repite en esta sesión.',
+  };
 }
 
 // ── ¿la sesión dio algo por verde después de la salida cortada? ─────────────────────────────────────────────────
@@ -269,7 +291,7 @@ function greenReport({ home = os.homedir(), desde = null } = {}) {
   return out;
 }
 
-module.exports = { decidir, afterCut, greenReport, diceVerde, VERDE, ROJO, textoDe, outputCut, programa, GUARD, RULE_CUT };
+module.exports = { decidir, primeraVez, afterCut, greenReport, diceVerde, VERDE, ROJO, textoDe, outputCut, programa, GUARD, RULE_CUT };
 
 if (require.main === module && process.argv[2] === 'green-report') {
   const i = process.argv.indexOf('--since');
@@ -284,10 +306,12 @@ if (require.main === module && process.argv[2] === 'green-report') {
     try {
       const evento = JSON.parse(entrada.replace(new RegExp(`^${String.fromCharCode(0xfeff)}`), ''));
       const r = decidir(evento);
-      if (r.frena) {
-        try { require('./guard-record.js').anotar({ freno: GUARD, regla: r.regla, veredicto: 'bloqueo', cmd: evento.tool_input.command, sesion: evento.session_id }); } catch (_) { /* anotar nunca cambia el veredicto */ }
+      if (r.corte) {
+        try { require('./guard-record.js').anotar({ freno: GUARD, regla: r.regla, veredicto: 'aviso', cmd: evento.tool_input.command, sesion: evento.session_id }); } catch (_) { /* anotar nunca cambia el veredicto */ }
+      }
+      if (r.avisa) {
+        process.stdout.write(`${JSON.stringify({ systemMessage: r.motivo, hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: r.motivo } })}\n`);
         process.stderr.write(`${r.motivo}\n`);
-        process.exit(2);
       }
       process.exit(0);
     } catch (e) {

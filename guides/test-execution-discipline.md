@@ -93,12 +93,12 @@ Se agrava cuando, **al mismo tiempo**, el agente tiene **8–11 subagentes (advi
 5. **Gatear sobre el exit code real, NO sobre output pipeado.** `npm test | tail` devuelve el exit del
    `tail` (0), enmascarando el rojo. Capturar `$?` del comando directo o leer el resumen real. Las pruebas con la
    salida por `| tail` o `| head` las mira el freno de pruebas (regla `salida-cortada`,
-   `scripts/lib/test-output-cut.js`; prueba: `test-output-cut.test.js`). Está **en sombra si el perfil del equipo la
-   declara** (`shadow.rules`): anota lo que habría frenado sin frenar, con su fecha de salida y quién decide. Sin esa
-   entrada, frena. Con `set -o pipefail` o `PIPESTATUS` el código de salida no se pierde, y pasa. Se apaga con
-   `TYCON_TEST_OUTPUT_CUT=0`. Para decidir,
-   `node scripts/lib/test-output-cut.js green-report` cuenta cuántas veces la sesión dio las pruebas por verdes después
-   de cortar su salida, y en cuántas lo que vio mostraba fallas.
+   `scripts/lib/test-output-cut.js`; prueba: `test-output-cut.test.js`). **Sólo avisa, nunca frena**: la primera vez
+   de cada sesión dice el riesgo y cómo correrlo bien, y después calla; cada corte queda anotado. En sombra habría
+   frenado 851 veces en 64 sesiones, y el rojo tapado ya lo ataja el cierre de pruebas. Con `set -o pipefail` o
+   `PIPESTATUS` el código de salida no se pierde, y no avisa. Se apaga con `TYCON_TEST_OUTPUT_CUT=0`.
+   `node scripts/lib/test-output-cut.js green-report` cuenta, con lo que anotó la sombra, cuántas veces la sesión dio
+   las pruebas por verdes después de cortar su salida, y en cuántas lo que vio mostraba fallas.
 
 6. **Flakes que pasan en aislamiento = no re-confirmar** corriendo la suite de nuevo. Correr el archivo
    solo; si pasa aislado, es flake de carga, se documenta, no se re-corre el conjunto.
@@ -244,7 +244,7 @@ test: {
 
 **Gotcha de observabilidad**: una ejecución larga pipeada a `tail`/`head` deja ciego hasta el final.
 Conviene mandarla a un archivo (`> /tmp/run.log 2>&1`) y leer el log. Lo mira la regla `salida-cortada` del freno de
-pruebas, hoy en sombra (regla 5).
+pruebas, que avisa sin frenar (regla 5).
 
 ### .NET (`dotnet test`)
 

@@ -91,11 +91,12 @@ It gets worse when, **at the same time**, the agent has **8–11 subagents (advi
 5. **Gate on the real exit code, NOT on piped output.** `npm test | tail` returns the exit of
    `tail` (0), masking the red. Capture `$?` from the command itself or read the real summary. Tests with their output
    piped to `| tail` or `| head` are watched by the test brake (rule `salida-cortada`, `scripts/lib/test-output-cut.js`;
-   test: `test-output-cut.test.js`). It is **in shadow mode if the team profile declares it** (`shadow.rules`): it
-   records what it would have blocked without blocking, with its end date and who decides. Without that entry, it
-   blocks. With `set -o pipefail` or `PIPESTATUS` the exit code is kept, and it passes. Turn it off with
-   `TYCON_TEST_OUTPUT_CUT=0`. To decide, `node scripts/lib/test-output-cut.js green-report` counts how many times the
-   session called the tests green after cutting their output, and in how many of those what it saw showed failures.
+   test: `test-output-cut.test.js`). **It only warns, it never blocks**: the first time in each session it says the risk
+   and how to run it properly, and then stays quiet; every cut is recorded. In shadow mode it would have blocked 851
+   times in 64 sessions, and the masked red is already caught by the test close. With `set -o pipefail` or
+   `PIPESTATUS` the exit code is kept, and it does not warn. Turn it off with `TYCON_TEST_OUTPUT_CUT=0`.
+   `node scripts/lib/test-output-cut.js green-report` counts, from what the shadow recorded, how many times the session
+   called the tests green after cutting their output, and in how many of those what it saw showed failures.
 
 6. **Flakes that pass in isolation = do not re-confirm** by running the suite again. Run the file
    alone; if it passes in isolation, it is a load flake, it is documented, the whole set is not re-run.
@@ -234,7 +235,7 @@ test: {
   in `node` (without jsdom), and fake timers in the slow files that wait for real timers.
 
 **Observability gotcha**: a long run piped to `tail`/`head` leaves you blind until the end. Better to send it to a
-file (`> /tmp/run.log 2>&1`) and read the log. The `salida-cortada` rule of the test brake watches it (rule 5).
+file (`> /tmp/run.log 2>&1`) and read the log. The `salida-cortada` rule of the test brake warns about it, without blocking (rule 5).
 
 ### .NET (`dotnet test`)
 

@@ -1507,6 +1507,12 @@
       "requiere": []
     },
     {
+      "__nota": "Crear o vaciar un archivo en la carpeta del estado es escribirlo: touch, la redirección vacía, truncate, install, cp de /dev/null frenan ahí y pasan en una carpeta temporal. El botón de pánico vale sólo con el motivo adentro, y un marcador vacío es un marcador que falta (T-1039).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-touch-state.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Nombrar un guion no es correrlo: la lista de archivos de un comando de sólo lectura de pipeline.js, o lo que lee un programa que sólo lee, no cuenta; el guion que corre sigue frenando, con cualquier envoltura, encadenado o en una variable.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-named-script.test.js",
@@ -2360,6 +2366,12 @@
     {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/config-lint.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el aviso temprano al escribir un archivo del arnés (on-publish-write.js): índice aparte, --preview, el código que avisa y los que callan. Controles de mentira y HOME de prueba.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/publish-write.test.js",
       "requiere": []
     },
     {
@@ -3625,7 +3637,7 @@
       "requiere": []
     },
     {
-      "__nota": "T-551: la regla salida-cortada del freno de pruebas (scripts/lib/test-output-cut.js): una corrida de pruebas por tail/head se reconoce (también con grep en el medio, |&, un grupo o Select-Object) y un tail de otra cosa o la prueba mandada a un archivo no; en sombra deja pasar; el dato «dio por verde» de la sombra; el gancho entero con casa de juguete.",
+      "__nota": "T-551: la regla salida-cortada del freno de pruebas (scripts/lib/test-output-cut.js): una corrida de pruebas por tail/head se reconoce (también con grep en el medio, |&, un grupo o Select-Object) y un tail de otra cosa o la prueba mandada a un archivo no; nunca frena y avisa una vez por sesión; fuera de la sombra aunque un perfil viejo la nombre; el dato «dio por verde» de la sombra; el gancho entero con casa de juguete.",
       "raiz": "arnes",
       "ruta": "tests/test-output-cut.test.js",
       "requiere": []
@@ -4170,6 +4182,12 @@
       "__nota": "story 7.53: los avisos que trae una extensión en su notices.json; el lector rechaza rutas fuera de la carpeta y formas mal escritas, y el gancho de arranque los dice sólo donde aplican, una vez por sesión.",
       "raiz": "arnes",
       "ruta": "tests/extension-notices.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1028: a quién y cuántas veces se dice un aviso de arranque: lo verde y lo que es sólo información no se dicen, lo de la máquina va a la coordinadora una vez por día, lo de los productos a sus repos, lo largo en una línea con el comando del detalle; fuera de una sesión sale entero.",
+      "raiz": "arnes",
+      "ruta": "tests/startup-audience.test.js",
       "requiere": []
     },
     {
