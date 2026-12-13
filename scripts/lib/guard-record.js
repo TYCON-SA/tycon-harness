@@ -116,6 +116,13 @@ const FRENOS = {
     reglas: ['escritura-manual', 'archivo-exento'],
     veredictos: ['bloqueo', 'paso', 'aviso'],
   },
+  // El freno de escrituras por consola (skills/tycon-pipeline/scripts/lib/bash-gate-decision-record.js). Anota cada
+  // freno con la regla de su cartel, cada `aviso` de una carpeta que no pudo mirar en un comando que no escribe, y cada
+  // `paso` de un comando con una forma de escribir: el denominador es «comandos que escriben», no todos los comandos.
+  'on-bash-write-gate': {
+    reglas: ['historia-por-consola', 'estado-del-pipeline', 'constancia', 'carril', 'guardar', 'otra', 'carpeta-sin-resolver', 'escritura'],
+    veredictos: ['bloqueo', 'aviso', 'paso'],
+  },
   // El freno de nombres reales nuevos en lo que se publica (scripts/publishing/new-names.js). Anota en
   // cada commit que tuvo algo que mirar (un archivo que sale o un disparador), también los `paso`: el denominador es
   // «commits que tocaron lo que se publica», y es el número que dice, dos semanas después, cuánto frena de verdad.

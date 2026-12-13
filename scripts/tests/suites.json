@@ -1435,6 +1435,12 @@
       "no_coverage": "su T13 mide que una lectura tarde menos de 1,5 s, y con la medición de la cobertura tardó 1,8 s en la CI (#2395)"
     },
     {
+      "__nota": "Con un cd a una carpeta que el freno de la consola no sabe resolver, un comando sin ninguna forma de escribir pasa con un aviso y uno con cualquier forma de escribir, también disfrazada, sigue frenando; cada decisión del freno va a frenos.jsonl con su regla, sólo con la huella (T-1027).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-unresolved-folder-read-only.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Lo que escriben git apply, git am, git checkout -- <rutas> y git restore cuenta contra el camino corto en la copia donde corren (-C, --work-tree o un cd), también en otra copia del mismo repo; lo que no escribe la copia de trabajo pasa, y lo que no se puede ver antes frena con una lista.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-git-other-copy.test.js",
