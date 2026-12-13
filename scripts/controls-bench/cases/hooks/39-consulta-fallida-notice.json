@@ -912,6 +912,52 @@
               "VACÍO"
             ]
           }
+        },
+        {
+          "id": "for-con-substitucion-que-imprime-datos-no-avisa",
+          "type": "must-stay-quiet",
+          "_por_que": "T-1041: el `for` que imprime «$n $(gh pr view $n …)» trajo cinco renglones con datos y el aviso salió igual: el `echo $n` quedaba como cabecera y su variable se comía el renglón entero.",
+          "setup": [
+            "mkdir -p tcg/scripts/hooks && cp $TCG/scripts/hooks/failed-query-notice.js tcg/scripts/hooks/ && mkdir -p tcg/scripts/lib && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/legacy-names.js tcg/scripts/lib/ && mkdir -p tcg/integrations/azure-devops/scripts tcg/integrations/github/scripts && cp $TCG/integrations/azure-devops/scripts/query-notice.js tcg/integrations/azure-devops/scripts/ && cp $TCG/integrations/github/scripts/query-notice.js tcg/integrations/github/scripts/"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "for n in 2740 2742 2743; do echo $n $(gh pr view $n --repo org-del-equipo/repo --json state --jq .state); done"
+            },
+            "tool_response": {
+              "stdout": "2740 MERGED\n2742 MERGED\n2743 OPEN\n",
+              "stderr": ""
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "for-con-substitucion-vacia-sigue-avisando",
+          "type": "must-block",
+          "_por_que": "T-1041, la otra mitad: si el $(…) no trajo nada, el renglón queda sólo con el número del `for` y el código de salida está tapado: no se sabe si no hay o si falló.",
+          "setup": [
+            "mkdir -p tcg/scripts/hooks && cp $TCG/scripts/hooks/failed-query-notice.js tcg/scripts/hooks/ && mkdir -p tcg/scripts/lib && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/legacy-names.js tcg/scripts/lib/ && mkdir -p tcg/integrations/azure-devops/scripts tcg/integrations/github/scripts && cp $TCG/integrations/azure-devops/scripts/query-notice.js tcg/integrations/azure-devops/scripts/ && cp $TCG/integrations/github/scripts/query-notice.js tcg/integrations/github/scripts/"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "for n in 2740 2742 2743; do echo $n $(gh pr view $n --repo org-del-equipo/repo --json state --jq .state); done"
+            },
+            "tool_response": {
+              "stdout": "2740\n2742\n2743\n",
+              "stderr": ""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "VACÍO",
+              "dentro de un"
+            ]
+          }
         }
       ]
     },
