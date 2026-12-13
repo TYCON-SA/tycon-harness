@@ -364,3 +364,20 @@ test('T16 Replay_HeavyTurn_ReleasedOnFailure — si la repetición falla a mitad
   await assert.rejects(main(['--corpus', file, '--old', writeModule(h, 'a.js', OLD), '--new', writeModule(h, 'b.js', OLD)], { env: {}, home: h, out: { write() { return true; } }, err, cpus: 2, turn }), /se cortó la salida/);
   assert.deepStrictEqual(calls, [['take', 'command-replay: 2 comando(s)'], ['release']]);
 });
+
+test('T17 Replay_WorkerFails_OthersStop — con un trabajador caído, los demás no siguen repitiendo sin turno', async (t) => {
+  const { main } = require(TOOL);
+  const h = home(t);
+  const file = corpus(h, Array.from({ length: 12 }, (_, i) => `echo ${i}`));
+  const slow = writeModule(h, 'slow.js', `let calls = 0;
+module.exports = { calls: () => calls, async decide() { calls += 1; await new Promise((r) => setTimeout(r, 20)); return 'pasa'; } };\n`);
+  const err = { write: (d) => { if (/repetidos/.test(d)) throw new Error('se cortó la salida'); return true; } };
+  const turn = { take: () => ({ ok: true, taken: true }), release() {} };
+  const counted = () => require(slow.slice('module:'.length)).calls();
+  await assert.rejects(main(['--corpus', file, '--old', slow, '--new', slow], { env: {}, home: h, out: { write() { return true; } }, err, cpus: 8, turn }), /se cortó/);
+  const atCut = counted();
+  await new Promise((r) => setTimeout(r, 300));
+  // con tope 4, al corte quedan a lo sumo 3 trabajadores con un comando a medias: cada uno pregunta, como mucho, al
+  // segundo freno de ese comando, y no toma otro
+  assert.ok(counted() - atCut <= 3, `siguió repitiendo después del corte: ${atCut} preguntas al corte, ${counted()} después`);
+});

@@ -258,12 +258,16 @@ async function pool(items, jobs, fn, onDone) {
   const out = new Array(items.length);
   let next = 0;
   let done = 0;
+  // con un trabajador caído, los demás no toman el siguiente: el que llama ya soltó el turno y borró las casas de juguete
+  let stopped = false;
   const worker = async () => {
-    while (next < items.length) {
+    while (!stopped && next < items.length) {
       const k = next++;
-      out[k] = await fn(items[k]);
-      done += 1;
-      if (onDone) onDone(done, items.length);
+      try {
+        out[k] = await fn(items[k]);
+        done += 1;
+        if (onDone) onDone(done, items.length);
+      } catch (e) { stopped = true; throw e; }
     }
   };
   const workers = [];
