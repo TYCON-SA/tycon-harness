@@ -116,14 +116,12 @@ test('T3 Escapes_Frena — la barra que el shell se come delante o en el medio d
   ]);
 });
 
-test('T4 OtrosNombresDeLaClave_Frena — Failover Partner y los nombres sin espacio', (t) => {
+test('T4 OtrosNombresDeLaClave_Frena — Failover Partner, el servidor al que el cliente se conecta si el principal no contesta', (t) => {
   const m = mundo(t);
   frenan(m, [
     `${EF}"Server=localhost;Failover Partner=${PROD};Database=App"`,
     `${EF}"Failover Partner=${PROD}"`,
-    `${EF}"FailoverPartner=${PROD}"`,
-    `${EF}"DataSource=${PROD}"`,
-    `${EF}"NetworkAddress=${PROD}"`,
+    `${EF}"FAILOVER PARTNER=${PROD}"`,
     `${EF}"Server=localhost;Failover Partner=""${PROD}"`,
   ]);
 });
@@ -162,6 +160,34 @@ test('T4c MuchasAlternativas_Frena — una palabra con llaves que se abre en má
   frenan(m, [`${EF}Server=""{${dieciseis},${PROD}}`]);
 });
 
+test('T4d AsignacionDelPrincipio_Frena — la clave con su espacio entre comillas y el nombre de la variable que parece clave', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    // el pase adversarial: el quitador de asignaciones cortaba la palabra en el espacio entre comillas
+    `CONN=Failover' 'Partner=${PROD} dotnet run`,
+    `CONN='Failover Partner'=${PROD} dotnet run`,
+    `CONN=''Failover" "Partner=${PROD} dotnet run`,
+    `CONN=Data' 'Source=""${PROD} dotnet run`,
+    // la variable que se llama como una clave lleva la cadena adentro
+    `SERVER=Server=${PROD} dotnet run`,
+    `SERVER="Server=${PROD};Database=App" dotnet run`,
+    `ADDRESS=Server=""${PROD} dotnet run`,
+  ]);
+});
+
+test('T4e LoQueElLectorNoDejaLiteral_Frena — comodines de zsh, llaves sin comillas, variables y $\'…\'', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `${EF}Server=""${PROD}\\;Database=App#1`,
+    `${EF}Server=""${PROD}\\;Database=App^x`,
+    `${EF}Server=""${PROD}\\;Database=App~`,
+    `${EF}{Server=${PROD},-v}`,
+    `${EF}Ser\${NADA}ver=${PROD}`,
+    `${EF}"Ser\${NADA}ver="${PROD}`,
+    `${EF}$'\\x53erver='${PROD}\\;$Z`,
+  ]);
+});
+
 test('T5 LoQueYaFrenaba_SigueFrenando — las formas enteras de siempre', (t) => {
   const m = mundo(t);
   frenan(m, [
@@ -185,5 +211,11 @@ test('T6 LoQueNoEsProduccion_SiguePasando — local, archivos y no producción, 
     `${EF}"Data Source=data\\my app.db"`,
     `${EF}"Database=App;Server=localhost" --project "My App"`,
     `SERVER=localhost dotnet run`,
+    // Fable: un identificador de código no es una clave (los nombres juntos no se suman)
+    `node -e "const dataSource = new DataSource(o); dataSource.initialize()"`,
+    `node -e "const failoverPartner = new Partner(o); failoverPartner.go()"`,
+    // la variable conocida se resuelve, no se vacía
+    `H=localhost; ${EF}"Server=$H,1433"`,
+    `H=localhost; ${EF}Server=""$H`,
   ]);
 });
