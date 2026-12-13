@@ -1645,6 +1645,19 @@ They come from a whole day of coordinating several sessions. Each says what to d
   change something, it measures whether it is used. Why: a false statement costs the owner a badly made decision.
 - **A change that promises speed is measured before and after on a loaded day.** Not only with the machine idle. Why:
   with the machine idle everything is fast, and the difference shows when several things run at once.
+- **When in doubt, the work is done in the same session.** A subagent is launched only with a named reason: real
+  parallel work, or a large search whose result is enough as a summary. A task is never split into tests,
+  documentation and code. It applies to the coordinator and to every session, and a request to a session does not ask
+  it to split its work that way. Reviews stay the same: Fable's, the adversarial pass and the pipeline reviewers. Why:
+  each subagent loads the whole startup instructions before reading anything, and a task split into three agents
+  pays that startup three times and loses the thread between the parts. The detail of the reasons:
+  `workflow-orchestration.en.md` §2.2.
+
+  **How it is measured.** With the machine's Claude Code conversation logs: the sessions and their subagents. Three
+  numbers are counted: the spend per single-task session, the subagents per session and the share of the spend that
+  goes to subagents. The baseline is the coordinator's spend report of 12/12/2026, measured over twelve and a half
+  hours. Then another similar window is measured, on a loaded day, with the same scripts as the report. The rule pays
+  off if subagents per session and spend per session go down, with no more reds and no more review rounds.
 
 ## How the coordinator works with the owner
 
@@ -1758,6 +1771,7 @@ product's. Each one, with its why.
 | Ask the owner before running another session's signature | nadie | No control tells a delegated signature the owner wanted to see from a routine one. |
 | The record, with the folder still | nadie | The session confirms it in a message; a record that no longer matches is stopped by its control. |
 | The record, with the script from the installed copy | nadie | Which copy of the script runs is chosen by whoever writes the command. |
+| When in doubt, in the same session; a subagent only with a reason | nadie | What «real parallel work» or «large search» means is judgment. It is measured by windows, against the 12/12/2026 baseline: spend per session, subagents per session and the share of the spend in subagents. |
 
 The "Measured by" column keeps the Spanish words the harness uses everywhere: **aviso** (a notice), **freno** (a brake)
 and **nadie** (nobody).

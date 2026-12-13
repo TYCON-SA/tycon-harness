@@ -41,6 +41,7 @@
 
 const fs = require('fs');
 const path = require('path');
+if (require.main === module) try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const { stateDir: stateDirOf } = require('./lib/state-dir.js');   // la carpeta del estado, de una sola pieza
 const { homeCommand, homePath, pipelineRel } = require('./lib/home-command.js');
 const os = require('os');

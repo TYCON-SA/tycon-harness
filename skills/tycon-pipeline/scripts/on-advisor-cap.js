@@ -49,6 +49,7 @@ if (require.main === module) {
   });
 }
 // ── fin de la red de arranque
+if (require.main === module) try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 
 // El reloj común (lib/gate-clock.js): el análisis corre en un hilo y, si no alcanza a decidir en su tope (50 s,
 // TYCON_ADVISOR_CAP_TIMEOUT_S, de 1 a 50), el revisor no se lanza. Sin el reloj, la herramienta lo cortaría a los 600 s

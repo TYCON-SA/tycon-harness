@@ -755,7 +755,10 @@ function cuerpoConValores(cuerpo, asignados) {
 let partidor;
 function partidorComun() {
   if (partidor === undefined) {
-    try { partidor = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'shell-parse.js')); } catch (e) { logHookError(e); partidor = null; }
+    // (un clon de skills aparte no lo trae al lado: el del arnés instalado, por harness-path.js; uno al lado que no carga
+    // no se reemplaza, y el freno frena todo)
+    const alLado = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'shell-parse.js');
+    try { partidor = require(alLado); } catch (e) { partidor = fs.existsSync(alLado) ? null : require('./harness-path.js').lib('scripts/lib/shell-parse.js'); if (!partidor) logHookError(e); }
     if (partidor && typeof partidor.ejecutaTexto !== 'function') partidor = null;
   }
   return partidor;

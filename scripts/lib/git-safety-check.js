@@ -31,8 +31,8 @@
  * programa), lo dice con `duda=`: el freno juzga además lo que lee el de hoy. Una duda es «no sé», nunca «nada».
  * También es duda una palabra de git que no se sabe (`--git-dir="$R/.git"`, `"$SHA":main`), y, hasta que el lector las
  * lea (se van con T-998): el código de un intérprete que corre, un guion escrito con texto que no se sabe y corrido, y
- * git como palabra de un lanzador que el lector no conoce (`xcrun git …`). Y, como límite conocido, un renglón de texto
- * que arranca con un git que frena (un heredoc a un archivo): falso positivo sabido, se afloja con firma del dueño.
+ * git como palabra de un lanzador que el lector no conoce (`xcrun git …`). Y un renglón de texto que arranca con un git
+ * que frena, salvo que el comando sea sólo un `cat` o un `tee` que escribe ese heredoc a un archivo.
  *
  * Uso: echo "<comando>" | node git-safety-check.js --cwd <carpeta>
  *   sale 0 con un renglón por regla que frena (`frena=GIT-C1`, `frena=GIT-C2:no-verify`, `frena=GIT-C2:n`,
@@ -166,16 +166,31 @@ function cleanBorraIgnorado(resto) {
  * Lo que frena el comando: `{ frena: ['GIT-C1', 'GIT-C2:no-verify', …], dudas: [...] }`, en el orden de las reglas del
  * freno y sin repetir.
  */
+// Un archivo de destino: una palabra sin nada que la shell expanda ni que abra otro comando (`>(…)`, `$(…)`, `|`), y
+// que no arranca con `#` (sería un comentario y el texto correría).
+const DESTINO = '(?!#)[^\\s|;&<>()`$\'"\\\\]+';
+// El comando es sólo un `cat` o un `tee` que escribe un heredoc entre comillas a un archivo, y nada más después.
+const HEREDOC_A_UN_ARCHIVO = new RegExp(String.raw`^\s*(?:cat\s+>>?\s*${DESTINO}\s+<<-?\s*(['"])(\w+)\1|cat\s+<<-?\s*(['"])(\w+)\3\s+>>?\s*${DESTINO}|tee\s+(?:-a\s+)?(?!-)${DESTINO}(?:\s+>\s*/dev/null)?\s+<<-?\s*(['"])(\w+)\5)\s*$`);
+function esHeredocAUnArchivo(cmd) {
+  const renglones = String(cmd).replace(/\n+$/, '').split('\n');
+  const m = HEREDOC_A_UN_ARCHIVO.exec(renglones[0]);
+  if (!m || renglones.length < 2) return false;
+  const delim = m[2] || m[4] || m[6];
+  const cierre = renglones.findIndex((r, i) => i > 0 && r.replace(/^\t+/, '') === delim);
+  return cierre === renglones.length - 1;
+}
+
 function decidir(cmd, { cwd, home } = {}, { enUnTexto = false } = {}) {
   const lectura = SP.leerComando(String(cmd || ''), { cwd: cwd || null, home: home || os.homedir() });
   const gits = [];
   const dudas = [...(lectura.dudas || [])];
-  // Límite conocido, parche local: un renglón de texto (un heredoc a un archivo, el mensaje de un commit) que ARRANCA
-  // con un git que frena es duda, y el freno lo frena como hoy. Falso positivo sabido; se afloja con firma del dueño
-  // (caso del banco block-heredoc-cuya-linea-arranca-con-un-force-push).
-  if (!enUnTexto && (lectura.textos || []).some((t) => String(t).split('\n')
+  // Un renglón de texto que ARRANCA con un git que frena es duda: el texto puede ir a algo que lo corre y que el lector
+  // no ve (un shell detrás de `eval`, de `{ }` o de un lanzador, una sustitución `>(…)`, `parallel`, `make -f -`). Pasa
+  // sólo el heredoc que un `cat` o un `tee` escriben a un archivo, que no corre (caso del banco
+  // block-heredoc-cuya-linea-arranca-con-un-force-push).
+  if (!enUnTexto && !esHeredocAUnArchivo(cmd) && (lectura.textos || []).some((t) => String(t).split('\n')
     .some((r) => /^\s*git\s/.test(r) && decidir(r, { cwd, home }, { enUnTexto: true }).frena.length > 0))) {
-    dudas.push('un renglón de texto que arranca con un git que frena: falso positivo sabido, se afloja con firma del dueño');
+    dudas.push('un renglón de texto que arranca con un git que frena, y el texto puede ir a algo que lo corre');
   }
   // Límite conocido del lector, parche que se queda (T-1010). El lector da la duda cuando el código de un intérprete
   // (de `-c`/`-e`, de la entrada, de un archivo escrito y corrido) llama a un shell por sus formas conocidas (execSync,

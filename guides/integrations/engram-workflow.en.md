@@ -169,6 +169,40 @@ as something worth remembering across sessions shows up.
 - Source code (it is already in git)
 - Information that already lives in `CLAUDE.md` or in a skill
 - Production credentials or secrets
+- Personal notes, in the repo's project (see below)
+
+### Personal notes are not uploaded
+
+**What is personal.** What talks about the person and not about the project: their preferences ("prefers the
+summary first"), their machine (paths, installed programs, how their terminal starts) and their accounts (users,
+timers, their own services). If the note helps someone else working in the same repo, it belongs to the project. If
+it only helps whoever wrote it, it is personal.
+
+**Where it goes.** Each person has their own engram project, for example `personal-<your user>`. No repo names it in
+`.engram-project`, so it is never synced and never travels with a commit. Save with that project and with personal
+scope: `mem_save` with `project: "personal-<your user>"` and `scope: "personal"`.
+
+**The guard.** Before `.engram/` is uploaded, the commit hook looks at the memory about to travel. If a file holds a
+note with `"scope": "personal"`, the commit is not created, the memory is not staged and the message names the note.
+It blocks from the first commit, with no shadow mode: the field is exact, so there are no false positives to measure.
+Also, a note that gets in stays in the repo's history. engram 3.7 no longer exports personal notes; the guard covers
+older versions and anything someone stages by hand.
+
+**How to remove it.** The guard prints the command with its path. It removes the personal notes from the pending
+files and keeps the rest:
+
+```bash
+node <harness>/scripts/lib/engram-chunk-secrets.js --repo . --strip-personal          # says what it would remove
+node <harness>/scripts/lib/engram-chunk-secrets.js --repo . --strip-personal --apply  # removes them
+git add .engram/    # and commit again
+```
+
+To keep the note, save it first in your personal project (`engram save "<title>" "<text>" --project
+personal-<your user> --scope personal`).
+
+**The ones already uploaded.** `--personal-committed` lists the personal notes in the memory already committed.
+`--strip-personal --committed --apply` removes them from those files and lowers the count in the index. That changes
+memory already uploaded: it goes in its own pull request for the repo, and the git history keeps the old version.
 
 ### Session end — the memories travel with the next authorized commit
 

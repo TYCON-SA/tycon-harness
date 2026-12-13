@@ -297,3 +297,11 @@ test('T1010_Fable5_ParentesisDeSustitucion_YAperturaQueEsArgumento', () => {
     assert.ok(de(r, 'git').length, `${JSON.stringify(cmd)}: ${ver(r)}`);
   }
 });
+
+// 🔴 Falla con (al traer main): un `#` pegado a un `(` que está dentro de una palabra (el calificador de zsh `*(#qN)`)
+// tomado por comentario: lo que seguía no se leía. Pegado a un `(` que abre una subshell sí es comentario.
+test('T1010_Main_NumeralTrasParentesisDeUnaPalabra_NoEsComentario', () => {
+  assert.ok(de(leer('ls *(#qN); npm test'), 'npm').length);
+  assert.ok(de(leer('ls -d *(#q/); git push'), 'git').length);
+  assert.ok(!de(leer('(# nada\necho hola)'), 'nada').length);
+});

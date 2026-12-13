@@ -18,6 +18,7 @@ que usa `scripts/ci/suites-for-change.js` con los mismos argumentos que la CI de
 | `suites-coverage.test.js` | Empuje, regla del repo | Sí |
 | Las suites portables que elige el selector | Empuje: las mismas elegidas, pero sólo las de menos de 15 s y hasta 90 s en total | No: informa |
 | Los casos de contrato de suites largas (ver abajo) | Empuje, regla del repo | Sí |
+| T34b de `install-guard.test.sh`: la copia propia del freno de producción (ver abajo) | Empuje, regla del repo: `guard-libs-check.js` | Sí |
 | Las 33 suites que piden sólo las skills | No corren | — |
 | El banco de controles entero, si el pedido toca lo que lee | Empuje: sólo el banco de cada gancho tocado | No: informa |
 | El banco con los casos de la base (puede pedir firma) | Empuje: el aviso de la firma dice si la puede pedir y arma el comando | No: avisa |
@@ -55,6 +56,18 @@ pidió todavía: quedan en la CI.
 Frenan como la CI: el mismo caso ya frena el pedido o la cola. Medido en la Mac mini de 10 núcleos con carga 13, tres
 vueltas: las reglas de antes tardaban de 3 a 4,6 s y los casos nuevos suman de 5,4 a 6,4 s al empuje. Casi todo es
 `env-switches.test.js` (4,4 s), que recorre el código entero buscando lecturas de variables.
+
+## La copia propia del freno de producción
+
+El empuje corre también `scripts/production/guard-libs-check.js` entero (T-1023). Mira que la copia propia del freno de
+producción (`scripts/production/guard-libs/`) siga al día con las bibliotecas compartidas que copia. Es el mismo
+control que corre T34b de `install-guard.test.sh`, una suite larga que el empuje no corre. Pasó dos veces en 7 horas
+(#2730 y #2734): un cambio a `scripts/lib/shell-parse.js` dejó vieja la copia y el rojo salió recién en la CI.
+
+No es una prueba sino el control mismo: sale 0 con la copia al día y 1 cuando alguien tiene que decidir. En rojo dice
+qué copia quedó vieja y los dos arreglos (`refresh` o `keep`). Tarda menos de 1 s, así que corre siempre y no sólo
+cuando se toca una compartida: así ve también el freno que empieza a usar algo que la copia no tiene. Lo que decide el
+freno de producción no cambia.
 
 ## Lo que sigue corriendo sólo en la CI
 
