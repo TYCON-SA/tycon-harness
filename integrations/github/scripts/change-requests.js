@@ -485,9 +485,10 @@ function conAnalisis(ctx, repo, pedidos, llamar = gh, { hasta = Infinity, ahora 
 // base-controls, un hallazgo de calidad nuevo, las suites en rojo o el paso rojo de la CI pública. null si no dice
 // ninguna de esas cosas.
 // El trabajo «Calidad del pedido» (pr-quality-gate.js) dice su rojo en una línea de error, que el registro trae como
-// `##[error]`: un hallazgo nuevo, o la cuenta del análisis que no es cero, es del pedido y relanzarlo da el mismo rojo.
+// `##[error]`: un hallazgo nuevo, la cuenta del análisis que no es cero o una página de anotaciones llena es del pedido, y
+// relanzarlo da el mismo rojo.
 // Que la calidad no se midió no es del pedido: queda sin motivo.
-const ERROR_DE_CALIDAD = /^(?:##\[error\]|::error[^:]*::)\s*(\d+ hallazgo\(s\) de calidad nuevo\(s\) .+|la cuenta del análisis no es cero.+)$/;
+const ERROR_DE_CALIDAD = /^(?:##\[error\]|::error[^:]*::)\s*(\d+ hallazgo\(s\) de calidad nuevo\(s\) .+|la cuenta del análisis no es cero.+|el análisis tiene \d+ anotaciones o más.+)$/;
 function motivoDelRegistro(texto) {
   const lineas = String(texto).split(/\r?\n/).map((l) => l.replace(/\x1b\[[0-9;]*m/g, '').replace(/^\S*\d{4}-\d\d-\d\dT[\d:.]+Z\s/, ''));
   const base = lineas.map((l) => /❌ base-controls: rojo — (.+)$/.exec(l)).find(Boolean);

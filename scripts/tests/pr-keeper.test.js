@@ -552,6 +552,15 @@ test('T1070 PrKeeper_QualityFindingInTheLog_IsTheRedOfThePr @T-1070 — un halla
   world(qualityLog);
   const quality = await P.run('ci.why', { commit: head }, opts);
   assert.deepStrictEqual([quality.value.kind, quality.value.text], ['calidad', finding], JSON.stringify(quality));
+  // los otros rojos del pedido que dice el control, y la orden tal como la escribe (sin pasar por el registro)
+  const { motivoDelRegistro } = require(path.join(ROOT, 'integrations', 'github', 'scripts', 'change-requests.js'));
+  for (const line of [
+    '2026-12-13T17:13:43.7623043Z ##[error]la cuenta del análisis no es cero y sus avisos no están (la ejecución 9): mirá el resumen de esa ejecución, arreglá el renglón y empujá',
+    '2026-12-13T17:13:43.7623043Z ##[error]el análisis tiene 100 anotaciones o más y se leyó una página: no sé si hay hallazgos',
+    `::error title=Calidad del pedido::${finding}`,
+  ]) assert.strictEqual((motivoDelRegistro(line) || {}).kind, 'calidad', line);
+  // que la calidad no se midió no es del pedido
+  assert.strictEqual(motivoDelRegistro('##[error]la calidad del pedido no se midió: el análisis de JavaScript terminó en failure (la ejecución 9). Volvé a correr esa ejecución y después este trabajo'), null);
   // el cuidador lo avisa con el renglón exacto, como un rojo del pedido, y no lo relanza
   const w = mundo();
   const fromLog = opsDePrueba({ why: quality });
