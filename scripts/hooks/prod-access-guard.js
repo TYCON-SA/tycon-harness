@@ -5109,7 +5109,7 @@ function sinComillasDelShell(raw, { zsh = false, marcar = false } = {}) {
  * principio con su principio, y lo del final con su final. `Ser{1,2,…,600,ver}=`, `{r..t}er{…}=`, `Ser$A{…}=` y
  * `$1er{…}=` pueden. No pueden `x{a,b}…=1`, `{1,2,…,600}=`, un tramo de sólo variables (`${pass}=`), unas llaves sin
  * coma (`{spawn}`) ni un bloque de código con blancos en cada alternativa. Un `=` dentro de grupos
- * (`Ser{v{er=<host>,x},y}`) se mira también con lo de delante de cada grupo, hasta 64 letras por nivel. Una clave de
+ * (`Ser{v{er=<host>,x},y}`) se mira también con lo de delante de cada grupo, hasta 4 niveles y 64 letras por nivel. Una clave de
  * dos palabras, con la primera en el tramo de antes o con el blanco escapado. Y todo se mira dos veces: con `$(…)` y
  * la comilla invertida como algo que se expande, y con lo de adentro como comando (`x=$(dotnet run Ser{ver,a}=…)`).
  * Cada pasada es lineal: cada letra está en a lo sumo 17 tramos (más de 16 niveles de llaves cuenta como que puede).
@@ -5283,9 +5283,9 @@ function pasadaDeClaves(t, saltarSustituciones) {
       const d = inicios.length - 1;
       if (tramoArmaClave(t, inicios[d], i)) return true;
       // dentro de grupos, la clave puede empezar antes de cada llave: lo de delante de cada grupo, de adentro hacia
-      // afuera, más esta alternativa
+      // afuera y hasta 4 niveles, más esta alternativa
       let acumulado = t.slice(inicios[d], i);
-      for (let k = d - 1; k >= 0; k--) {
+      for (let k = d - 1; k >= 0 && k >= d - 4; k--) {
         const cola = colaDeDelante(t, inicios[k], aperturas[k + 1]);
         acumulado = cola.texto + acumulado;
         if (tramoArmaClave(acumulado, 0, acumulado.length, true, cola.libre)) return true;
