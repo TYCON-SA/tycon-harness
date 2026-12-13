@@ -17,8 +17,8 @@
  *           una casa de juguete (una carpeta temporal como HOME, sin las variables TYCON_* de la sesión): no ven firmas
  *           ni ejecuciones en curso, y lo que anotan queda en esa carpeta, que se borra. Sí ven lo que el gancho real
  *           usa para decidir y no anota (T-1094): dónde está instalado el arnés (enlaces a sus carpetas, así un guion
- *           del arnés instalado se juzga como en el gancho) y una copia de la configuración de la máquina y del estado
- *           del mecanismo. Con `-- <comando…>` la terminal ya partió el comando en palabras y les sacó las comillas:
+ *           del arnés instalado se juzga como en el gancho) y una copia de la configuración de la máquina (sin credenciales)
+ *           y del estado del mecanismo. Con `-- <comando…>` la terminal ya partió el comando en palabras y les sacó las comillas:
  *           cada palabra vuelve con las suyas, y una redirección de entrada (`< archivo`) se la quedó la terminal, que
  *           se avisa; con --stdin el comando llega tal cual.
  *           Los ganchos que hacen trabajo además de decidir (exportar la memoria, correr controles al commitear) y el
@@ -257,7 +257,7 @@ function toyEnv(home, env = process.env) {
 function quoteWord(w) {
   if (/^[A-Za-z0-9_@%+:,./=-]+$/.test(w) && !/^=/.test(w)) return w;
   const q = (s) => `'${s.replace(/'/g, "'\\''")}'`;
-  const asig = /^([A-Za-z_][A-Za-z0-9_]*=)([\s\S]*)$/.exec(w);
+  const asig = /^([A-Za-z_][A-Za-z0-9_]*(?:\[[A-Za-z0-9_]*\])?\+?=)([\s\S]*)$/.exec(w);
   return asig ? asig[1] + (asig[2] === '' ? '' : quoteWord(asig[2]) === asig[2] ? asig[2] : q(asig[2])) : q(w);
 }
 
@@ -279,7 +279,7 @@ function stdinIsFile() {
  * Lo que la casa de juguete necesita de la máquina para decidir como el gancho real, sin que los frenos anoten en la
  * casa de quien pregunta: dónde está instalado el arnés (enlaces a sus carpetas, que los frenos leen y no escriben; sin
  * ellos un guion del arnés instalado, que el gancho no lee, salía frenado) y una copia de dos archivos chicos, la
- * configuración de la máquina y el estado del mecanismo (si bajó una versión, que decide qué carpetas cuentan como
+ * configuración de la máquina (sin sus credenciales) y el estado del mecanismo (si bajó una versión, que decide qué carpetas cuentan como
  * instaladas). El resto del estado (firmas, ejecuciones en curso, los registros) no se copia. Lo que no se puede
  * enlazar o copiar se deja: la consulta sigue, con menos parecido.
  */
@@ -302,15 +302,35 @@ function mirrorMachine(home, toy) {
   const toyState = TH.livesInOwnHome(home) ? path.join(toy, '.tycon', 'state') : TH.legacyStateDir(toy);
   fs.mkdirSync(toyState, { recursive: true });
   copy(path.join(TH.stateDir(home), 'harness-state.json'), path.join(toyState, 'harness-state.json'));
-  copy(TH.configFile(home), TH.configFile(toy));
+  // la configuración sin sus credenciales: la copia puede quedar si cortan la consulta antes de borrar la casa
+  try {
+    const cfg = withoutSecrets(JSON.parse(fs.readFileSync(TH.configFile(home), 'utf8')));
+    fs.mkdirSync(path.dirname(TH.configFile(toy)), { recursive: true });
+    fs.writeFileSync(TH.configFile(toy), JSON.stringify(cfg, null, 2), { mode: 0o600 });
+  } catch { /* sin configuración legible: la casa de juguete no la tiene */ }
   const place = TH.resolvePlace({ home });
   if (place.dir) link(place.dir, TH.placePath(toy));
   link(TH.installedSkillsDir(home), TH.installedSkillsDir(toy));
-  // las demás carpetas instaladas viven al lado del estado propio, con el mismo nombre
-  for (const r of INSTALLED.roots({ home })) {
-    if (place.dir && INSTALLED.realPath(place.dir) === r) continue;
-    link(r, path.join(toy, '.tycon', path.basename(r)));
+  // las demás carpetas instaladas viven al lado del estado propio: se enlazan con el nombre que tienen ahí, que no es
+  // el de su carpeta real cuando son un enlace (una versión guardada, por ejemplo)
+  const roots = INSTALLED.roots({ home });
+  const ownRoot = path.dirname(TH.ownStateDir(home));
+  let names = [];
+  try { names = fs.readdirSync(ownRoot); } catch { /* sin casa propia */ }
+  for (const n of names) {
+    const r = INSTALLED.realPath(path.join(ownRoot, n));
+    if (n === 'state' || !roots.includes(r) || (place.dir && INSTALLED.realPath(place.dir) === r)) continue;
+    link(r, path.join(toy, '.tycon', n));
   }
+}
+
+/** Una copia de la configuración sin lo que parece una credencial (token, secreto, clave, contraseña), a cualquier profundidad. */
+function withoutSecrets(v) {
+  if (Array.isArray(v)) return v.map(withoutSecrets);
+  if (!v || typeof v !== 'object') return v;
+  const out = {};
+  for (const [k, x] of Object.entries(v)) if (!/token|secret|password|passwd|credential|api.?key/i.test(k)) out[k] = withoutSecrets(x);
+  return out;
 }
 
 function check(argv, { env = process.env, home = os.homedir(), out = process.stdout, readStdin = () => fs.readFileSync(0, 'utf8'), inputIsFile = stdinIsFile } = {}) {
@@ -378,6 +398,6 @@ function main(argv) {
   return usage(sub ? `no conozco «${sub}»` : 'falta qué hacer: recent o check');
 }
 
-module.exports = { recent, check, ruleReasons, ruleOf, howOf, saidOf, consoleHooks, verdictOf, findTranscript, commandOfWords, quoteWord, DECIDERS };
+module.exports = { recent, check, ruleReasons, ruleOf, howOf, saidOf, consoleHooks, verdictOf, findTranscript, commandOfWords, quoteWord, withoutSecrets, DECIDERS };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

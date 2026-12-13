@@ -170,6 +170,11 @@ function labMachine(t) {
   fs.mkdirSync(path.join(installed, 'scripts', 'hooks'), { recursive: true });
   fs.writeFileSync(path.join(installed, 'scripts', 'install-tycon-hooks.sh'), '#!/bin/bash\n');
   fs.writeFileSync(path.join(installed, 'scripts', 'hooks', 'change.sh'), `#!/bin/bash\necho "$(${CHANGE})"\n`);
+  // la versión guardada: `previous` es un enlace a una carpeta con otro nombre, como en Windows
+  const saved = path.join(h, '.tycon', 'versions', 'v1');
+  fs.mkdirSync(path.join(saved, 'scripts', 'hooks'), { recursive: true });
+  fs.writeFileSync(path.join(saved, 'scripts', 'hooks', 'change.sh'), `#!/bin/bash\necho "$(${CHANGE})"\n`);
+  fs.symlinkSync(saved, path.join(h, '.tycon', 'previous'), process.platform === 'win32' ? 'junction' : 'dir');
   fs.mkdirSync(path.join(h, '.tycon', 'state'), { recursive: true });
   fs.writeFileSync(path.join(h, '.tycon', 'state', 'harness-state.json'), JSON.stringify({ sources: [{ name: 'harness', kind: 'release' }] }));
   fs.mkdirSync(path.join(h, '.claude'), { recursive: true });
@@ -211,6 +216,8 @@ test('T8 Check_SameAsTheRealHook_Corpus — sobre un corpus, cada freno dice en 
     'bash change.sh',
     // el guion del arnés instalado: el gancho no lo lee; `check`, en una casa que no sabía dónde estaba instalado, lo frenaba
     `bash "${path.join(lab.installed, 'scripts', 'hooks', 'change.sh')}"`,
+    // el de la versión guardada, que la casa tiene que ver con su nombre (`previous`), no con el de su carpeta real
+    `bash "${path.join(lab.h, '.tycon', 'previous', 'scripts', 'hooks', 'change.sh')}"`,
     "echo 'x; bash change.sh'",
     'echo x; bash change.sh',
     'git commit --no-verify -m x',
@@ -223,6 +230,7 @@ test('T8 Check_SameAsTheRealHook_Corpus — sobre un corpus, cada freno dice en 
   }
   assert.ok(seen.has('frena') && seen.has('pasa'), 'el corpus tiene de los dos');
   assert.strictEqual(realVerdicts(lab, corpus[2])[0], 'pasa', 'el gancho no lee un guion del arnés instalado');
+  assert.strictEqual(realVerdicts(lab, corpus[3])[0], 'pasa', 'ni uno de la versión guardada');
   assert.strictEqual(realVerdicts(lab, 'bash change.sh')[0], 'frena', 'y sí el mismo guion en el repo');
 });
 
@@ -236,6 +244,9 @@ test('T9 Check_WordsKeepTheirQuotes — con `-- <comando…>` cada palabra vuelv
   assert.strictEqual(WBT.commandOfWords(['env', 'FOO=a b', 'BASH_FUNC_f%%=() { :; }', 'bash', 'g.sh']), "env FOO='a b' 'BASH_FUNC_f%%=() { :; }' bash g.sh");
   assert.strictEqual(WBT.commandOfWords(["it's"]), "it's", 'una sola palabra es el comando entero, tal cual');
   assert.strictEqual(WBT.commandOfWords(['echo', "it's", '']), "echo 'it'\\''s' ''");
+  assert.strictEqual(WBT.commandOfWords(['FOO+=a b', 'arr[0]=c d', 'cmd']), "FOO+='a b' arr[0]='c d' cmd", 'también `+=` y un índice siguen siendo asignaciones');
+  // la configuración que ve la casa de juguete va sin credenciales
+  assert.deepStrictEqual(WBT.withoutSecrets({ github: { token: 'x', repo: 'r' }, list: [{ apiKey: 'k', n: 1 }], profile: 'p' }), { github: { repo: 'r' }, list: [{ n: 1 }], profile: 'p' });
   // `-- … < archivo`: la terminal se quedó con la redirección del comando
   const file = path.join(lab.h, 'entrada.json');
   fs.writeFileSync(file, '{}\n');
