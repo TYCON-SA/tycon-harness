@@ -218,7 +218,7 @@ test('T10 TopeDeCopiasPasado_ConUnIgual_Frena — las alternativas que no se lee
     `dotnet run Ser{${n(600)},ver}=${PROD}`,
     `dotnet run {${n(600)}}"; "{Server,{x},$Z}=${PROD}`,
     `dotnet run {${n(600)}}"; "Serve{r..r}=${PROD}`,
-    `dotnet run Ser{0..999}{ver,x}=${PROD}$Z`,
+    `dotnet run Se{a..z}{a..z}{er,x}=${PROD}`,
     // las letras de la clave que no están escritas: un rango, `$'\\x53'`, una variable (revisión de Fable)
     `dotnet run {r..t}er{${n(600)},ver}=${PROD}`,
     `dotnet run $'\\x53'er{${n(600)},ver}=${PROD}`,
@@ -229,6 +229,10 @@ test('T10 TopeDeCopiasPasado_ConUnIgual_Frena — las alternativas que no se lee
   ]);
   pasan(m, [
     `echo {${n(600)}} {1..600}`,
+    // código con muchas llaves (las formas del corpus real que frenaban de más): unas llaves sin coma, y un bloque con
+    // blancos adentro, no son letras de una clave
+    `node -e "const {spawn}=require('child_process'); const l = {${n(600)}};"`,
+    `node -e "if (x) {\n  a(1, 2); b = 3;\n}{${n(600)}}=1"`,
     `dotnet run Ser{${n(20)},ver}=${STAGING}`,
   ]);
 });

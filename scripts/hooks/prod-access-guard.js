@@ -5099,37 +5099,119 @@ function sinComillasDelShell(raw, { zsh = false, marcar = false } = {}) {
 }
 
 /**
- * Si las letras de alguna clave de servidor de CONEXION (sin los espacios) aparecen en orden, salteando lo que haya en
- * el medio, antes del último `=` de la palabra: lo que unas llaves sin abrir pueden volver esa clave. Un rango de
- * letras (`{r..t}`) vale por cualquiera de las suyas, y una variable sin resolver (`$X`, `$1`, `${X}`, `$(…)`) por cualquier
- * tramo: puede valer `ver`. Se mira en cada lectura de la palabra (la de `$'\x53'` ya dice `S`). Una pasada por clave,
- * sin volver atrás.
+ * Si unas llaves sin abrir pueden volver una clave de servidor de CONEXION el tramo pegado a un `=`: el que va desde el
+ * último separador de su mismo nivel de llaves (un blanco, `;`, `,`, una comilla, un paréntesis, otro `=`, o la `{`
+ * que lo abre). El tramo tiene que tener algo que el shell expande (un grupo de llaves con una coma, un rango, una
+ * variable sin resolver, `$(…)`): cada uno vale por cualquier tramo de letras. Unas llaves sin coma (`{spawn}`) quedan
+ * escritas. Y lo escrito tiene que calzar, en orden, con la
+ * clave: lo del principio, con su principio; lo del final, con su final. `Ser{1,2,…,600,ver}=`, `{r..t}er{…}=`,
+ * `Ser$A{…}=` y `$1er{…}=` pueden; `x{a,b}…=1` y el código de un heredoc (`p = {a:1}`, `a=s.index(…)`) no. Se
+ * mira en cada lectura de la palabra (la de `$'\x53'` ya dice `S`). Una pasada; cada letra está en a lo sumo 17
+ * tramos (más de 16 niveles de llaves cuenta como que puede).
  */
-const LETRAS_DE_CLAVES = ['server', 'datasource', 'addr', 'failoverpartner'];
-const RANGO_DE_LETRAS = /\{(.)\.\.(.)(?:\.\.[-+]?\d+)?\}/y;
-function puedeArmarUnaClave(palabra) {
-  const s = String(palabra);
-  const hasta = s.lastIndexOf('=');
-  if (hasta < 0) return false;
-  const t = s.slice(0, hasta).toLowerCase();
-  if (/\$[A-Za-z0-9_{(@*#?!-]/.test(t)) return true;
-  return LETRAS_DE_CLAVES.some((clave) => {
-    let k = 0;
-    for (let i = 0; i < t.length && k < clave.length; i++) {
-      if (t[i] === '{') {
-        RANGO_DE_LETRAS.lastIndex = i;
-        const r = RANGO_DE_LETRAS.exec(t);
-        if (r) {
-          const [a, b] = [r[1], r[2]].sort();
-          if (clave[k] >= a && clave[k] <= b) k++;
-          i += r[0].length - 1;
-          continue;
-        }
-      }
-      if (t[i] === clave[k]) k++;
+const CLAVES_DE_SERVIDOR = ['server', 'data source', 'addr', 'address', 'network address', 'failover partner'];
+// lo que el shell expande en un tramo: el final de una variable o de una sustitución, desde su `$`
+function finDeExpansion(t, i) {
+  const c = t[i + 1];
+  if (c === '(') {
+    let nivel = 0;
+    for (let j = i + 1; j < t.length; j++) {
+      if (t[j] === '(') nivel++;
+      else if (t[j] === ')') { nivel--; if (nivel === 0) return j + 1; }
     }
-    return k === clave.length;
+    return t.length;
+  }
+  if (c === '{' || c === undefined) return -1;            // `${…}` es un grupo de llaves: lo lee el tramo
+  if (/[a-z_]/.test(c)) { let j = i + 2; while (j < t.length && /\w/.test(t[j])) j++; return j; }
+  if (/[0-9@*#?!-]/.test(c)) return i + 2;
+  return -1;
+}
+// el tramo [a, b): sus pedazos escritos y si tiene algo que se expande
+function tramoArmaClave(t, a, b) {
+  const pedazos = [''];
+  let comodines = 0;
+  let empiezaEscrito = true;
+  for (let i = a; i < b; i++) {
+    const c = t[i];
+    let hasta = -1;
+    if (c === '{') {
+      // un grupo se abre si tiene una coma a su nivel, es un rango o es de una variable (`${X}`); si no (`{spawn}`,
+      // `{x}`) el shell lo deja escrito. Vale por letras si tiene letras, o una variable adentro. Y con un blanco adentro no vale por letras de una clave: unas llaves que el
+      // shell abre no tienen blancos sueltos (cortan la palabra), y los de unas comillas no van en una clave de una
+      // palabra. Así un bloque de código (`{\n  if (x) continue;\n  const a = 1, b = 2;\n}`) queda escrito. Un grupo
+      // solo con una clave de dos palabras (`{"Data Source",…}=`) igual se lee: lo abre `cadaGrupoSolo`
+      let nivel = 0;
+      let rango = false;
+      let coma = false;
+      let blanco = false;
+      let letras = false;
+      for (let j = i; j < b; j++) {
+        const x = t[j];
+        if (x === '{') nivel++;
+        else if (x === '}' && nivel === 1) { hasta = j + 1; break; }
+        else if (x === '}') nivel--;
+        else if (nivel === 1 && x === ',') coma = true;
+        else if (nivel === 1 && x === '.' && t[j + 1] === '.') rango = true;
+        else if (/\s/.test(x)) blanco = true;
+        else if (/[a-z$]/.test(x)) letras = true;
+      }
+      // sin letras (`{1,2,…,600}`, `{0..999}`) sus alternativas no ponen letras de una clave: queda escrito
+      const abre = !blanco && (t[i - 1] === '$' || (letras && (rango || coma)));
+      if (!abre && hasta > i) { pedazos[pedazos.length - 1] += t.slice(i, hasta); i = hasta - 1; continue; }
+    } else if (c === '$') hasta = finDeExpansion(t, i);
+    if (hasta > i) {
+      if (i === a) empiezaEscrito = false;
+      comodines++;
+      pedazos.push('');
+      i = hasta - 1;
+      continue;
+    }
+    if (c === '\\') { i++; if (i < b) pedazos[pedazos.length - 1] += t[i]; continue; }
+    pedazos[pedazos.length - 1] += c;
+  }
+  if (!comodines) return false;
+  const terminaEscrito = pedazos[pedazos.length - 1] !== '';
+  const escritos = pedazos.filter((x, k) => x !== '' || k === 0 || k === pedazos.length - 1);
+  const calza = (clave) => {
+    let pos = 0;
+    for (let k = 0; k < escritos.length; k++) {
+      const f = escritos[k];
+      if (k === 0 && empiezaEscrito) { if (!clave.startsWith(f)) return false; pos = f.length; continue; }
+      if (k === escritos.length - 1 && terminaEscrito) return clave.length - f.length >= pos && clave.endsWith(f);
+      if (f === '') continue;
+      const j = clave.indexOf(f, pos);
+      if (j < 0) return false;
+      pos = j + f.length;
+    }
+    return true;
+  };
+  return CLAVES_DE_SERVIDOR.some((clave) => {
+    const blanco = clave.indexOf(' ');
+    if (blanco < 0) return calza(clave);
+    // una clave de dos palabras: el tramo es la segunda, y la primera va escrita justo antes, tras un blanco
+    const primera = clave.slice(0, blanco);
+    return /\s/.test(t[a - 1] || '') && t.slice(Math.max(0, a - 1 - primera.length), a - 1) === primera
+      && calza(clave.slice(blanco + 1));
   });
+}
+function puedeArmarUnaClave(palabra) {
+  const t = String(palabra).toLowerCase();
+  const inicios = [0];                                     // por nivel de llaves, dónde empieza el tramo de ahora
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (c === '\\') { i++; continue; }
+    if (c === '$' && t[i + 1] === '(') { i = finDeExpansion(t, i) - 1; continue; }
+    if (c === '{') {
+      if (inicios.length > 16) return true;
+      inicios.push(i + 1);
+    } else if (c === '}') {
+      if (inicios.length > 1) inicios.pop();
+    } else if (c === '=') {
+      if (tramoArmaClave(t, inicios[inicios.length - 1], i)) return true;
+      inicios[inicios.length - 1] = i + 1;
+    } else if (/[\s;,"'()|&<>]/.test(c)) inicios[inicios.length - 1] = i + 1;
+  }
+  return false;
 }
 
 // Lo que PREFIJOS saca delante del programa además de las asignaciones: después de estos, una asignación sigue siendo
