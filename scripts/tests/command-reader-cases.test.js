@@ -163,6 +163,21 @@ test('LectorComun_CopiaConT — `-t carpeta`, `-tcarpeta` y `--target-directory`
 
 // 🔴 Falla con: tomar por opción un nombre que empieza con `-` después de `--` (pase adversarial de U1c): `mv -- -a src/b.js`
 //    no tenía destino, y el freno de escrituras lo dejaba pasar.
+// 🔴 Falla con: buscar el cierre de cada heredoc en todo lo que sigue, una vez por renglón: con miles de `<<X` sin cerrar
+//    crece al cuadrado, y el freno de escrituras pasaba su tope en la CI (bash-write-variables T26).
+test('LectorComun_HeredocsSinCierre_CreceEnLineaRecta — miles de `<<X` sin cerrar', () => {
+  const medir = (n) => {
+    const texto = 'cat <<X1\n'.repeat(n) + 'SP=/tmp/x; cat > $SP/a.cs';
+    P.heredocsLeidos(texto, {});
+    const t0 = process.hrtime.bigint();
+    P.heredocsLeidos(texto, {});
+    return Number(process.hrtime.bigint() - t0) / 1e6;
+  };
+  const chico = medir(1250);
+  const grande = medir(10000);
+  assert.ok(grande < chico * 24 + 50, `10000 tardó ${grande.toFixed(0)} ms y 1250 tardó ${chico.toFixed(0)} ms: no crece en línea recta`);
+});
+
 test('LectorComun_Copia_DobleGuion — después de `--`, un nombre con `-` es un archivo, esté donde esté', () => {
   for (const [cmd, desde, hasta] of [
     ['mv -- -a src/b.js', ['-a'], '/w/src/b.js'],

@@ -178,19 +178,26 @@ function heredocsLeidos(texto, avisos) {
   let pendientes = [];
   const enComando = () => tope().t === 'cmd';
   const re = new RegExp(OPERADOR_HEREDOC.source, 'y');
+  // de cada delimitador, desde dónde ya se sabe que no tiene renglón de cierre: tampoco lo tiene más adelante, y no se
+  // vuelve a buscar (con miles de `<<X` sin cerrar, buscarlo en cada renglón crecía al cuadrado)
+  const sinCierreDesde = new Map();
   // al salto de línea de un comando: los cuerpos de los heredocs pendientes, en orden. Devuelve dónde sigue la lectura
   const leerCuerpos = (nl) => {
     let desde = nl;                                        // el salto de línea anterior al cuerpo
     for (const p of pendientes) {
       let cierre = null;
-      for (let ini = desde + 1; ini <= s.length;) {
+      const sabido = sinCierreDesde.get(p.delim);
+      if (sabido === undefined || desde + 1 < sabido) for (let ini = desde + 1; ini <= s.length;) {
         let fin = s.indexOf('\n', ini); if (fin < 0) fin = s.length;
         if (sinBlancosDeLasPuntas(s.slice(ini, fin)) === p.delim) { cierre = [ini, fin]; break; }
         if (fin >= s.length) break;
         ini = fin + 1;
       }
       // sin cierre no sale, como en la otra lectura: lo que sigue se lee como comandos
-      if (!cierre) { if (avisos) avisos.sinCierre = true; pendientes = []; return nl; }
+      if (!cierre) {
+        if (sabido === undefined || desde + 1 < sabido) sinCierreDesde.set(p.delim, desde + 1);
+        if (avisos) avisos.sinCierre = true; pendientes = []; return nl;
+      }
       out.push({
         indice: p.indice, fin: cierre[1], delim: p.delim, comillas: p.comillas,
         resto: s.slice(p.restoDesde, nl), cuerpo: cierre[0] > desde + 1 ? s.slice(desde + 1, cierre[0] - 1) : '',
