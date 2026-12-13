@@ -131,6 +131,8 @@ test('la suite rápida del arranque pasa con las skills en un clon aparte, sin e
     assert.equal(r.status, 0,
       'la suite rápida falló con las skills en un clon aparte, corrida como en el arranque: alguna lee algo de fuera de '
       + `las skills o no encuentra el arnés instalado. Diagnóstico: node --test ${suites.join(' ')}\n${(r.stderr || '').slice(0, 800)}`);
+    // el lanzador también sale 0 sin correr (el candado o el turno de otro): la marca de corrida verde dice que corrió
+    assert.ok(fs.existsSync(path.join(estado, 'quick-suite-ok')), `el lanzador salió 0 sin correr las suites: ${fs.existsSync(path.join(estado, 'quick-suite.log')) ? fs.readFileSync(path.join(estado, 'quick-suite.log'), 'utf8').slice(-400) : 'sin registro'}`);
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });
