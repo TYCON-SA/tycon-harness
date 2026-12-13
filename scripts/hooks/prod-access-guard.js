@@ -183,7 +183,12 @@ function nombraBorradoAzure(texto) {
 // registro mataba el proceso primero, y un `timeout` vencido DEJA PASAR (pase adversarial 2026-09-15,
 // reproducido con un comando de 275 KB que nombraba producción). Un comando real de más de 32 KB que
 // no nombra bases pasa sin parsear; si nombra bases, se frena sin parsear.
+// Las llaves que el shell abre esconden la clave del texto crudo (`Ser{ver,a}=<host>` es `Server=<host>`): pasado
+// el tope, un texto con una `{` que no es de `${` y un `=` también se frena sin parsear. Toda clave de conexión
+// lleva su `=`, y sin abrir las llaves no se sabe si está partida entre ellas (T-1057). En el corpus de comandos
+// reales no hay ninguno de más de 32 KB: el costo es partir el comando, nunca uno de todos los días.
 const MAX_CMD = 32 * 1024;
+const LLAVE_QUE_ABRE = /(^|[^$])\{/;
 
 function emergencia(texto, e) {
   let dir = 'la carpeta del estado';
@@ -679,6 +684,15 @@ function decidir(entrada) {
   const nombraBases = CRUDO.test(cmd);
   if (cmd.length > MAX_CMD) {
     if (nombraBases || nombraBorradoAzure(cmd)) frenar(`ese comando mide ${Math.round(cmd.length / 1024)} KB (más de ${MAX_CMD / 1024} KB) y nombra algo de bases o un borrado en Azure: es demasiado largo para analizarlo a tiempo.`, [
+      'Partilo en comandos más cortos, o pasá la consulta por la puerta.',
+    ], { cmd: cmd.slice(0, 4096) });
+    // la clave partida con comillas, barras o una variable vacía (`Ser""ver=`, `Ser\ver=`, `Ser${NADA}ver=`) tampoco
+    // está en el texto crudo: se mira sin ellas, con una lectura de una pasada
+    const sinPartir = sinComillasDelShell(cmd).replace(/\$\{[^}]*\}|\$(?:[A-Za-z_]\w*|\d+|[@*#?!-])/g, '');
+    if (CRUDO.test(sinPartir)) frenar(`ese comando mide ${Math.round(cmd.length / 1024)} KB (más de ${MAX_CMD / 1024} KB) y, sin las comillas, las barras y las variables, nombra algo de bases: es demasiado largo para analizarlo a tiempo.`, [
+      'Partilo en comandos más cortos, o pasá la consulta por la puerta.',
+    ], { cmd: cmd.slice(0, 4096) });
+    if (LLAVE_QUE_ABRE.test(cmd) && cmd.includes('=')) frenar(`ese comando mide ${Math.round(cmd.length / 1024)} KB (más de ${MAX_CMD / 1024} KB), tiene llaves que el shell abre y un «=»: una clave de conexión puede estar partida entre las llaves, y es demasiado largo para abrirlas a tiempo.`, [
       'Partilo en comandos más cortos, o pasá la consulta por la puerta.',
     ], { cmd: cmd.slice(0, 4096) });
     process.exit(0);

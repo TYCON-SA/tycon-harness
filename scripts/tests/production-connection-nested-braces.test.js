@@ -147,6 +147,27 @@ test('T7 LlaveConBarraOEntreComillas_YRangos_Frena — lo que el shell no toma p
   ]);
 });
 
+test('T8 MasDe32KB_ConLlavesYUnIgual_Frena — el tope de tamaño no deja pasar una clave escondida entre llaves (T-1057)', (t) => {
+  const m = mundo(t);
+  const relleno = 'x'.repeat(33 * 1024);
+  frenan(m, [
+    `dotnet run Ser{ver,a}=${PROD} ${'{x}'.repeat(12000)}`,
+    `dotnet run {Server,{x},$Z}=${PROD} ${relleno}`,
+    `dotnet run Serve{r..r}=${PROD} ${relleno}`,
+    // la misma clave partida con comillas, barras o una variable vacía
+    `dotnet run Ser""ver=${PROD} ${relleno}`,
+    `dotnet run Ser\\ver=${PROD} ${relleno}`,
+    `dotnet run Ser\${NADA}ver=${PROD} ${relleno}`,
+  ]);
+  pasan(m, [
+    `echo ${relleno}`,
+    `git commit -m "un mensaje largo, sin claves" -m "${relleno}"`,
+    `echo "$USUARIO" a=b ${relleno}`,
+    `echo \${USUARIO} a=b ${relleno}`,
+    `echo {a,b} ${relleno}`,
+  ]);
+});
+
 test('T4 ComandoLargoDeLlaves_SeDecideRapido — miles de llaves sin coma no hacen crecer la lectura con el cuadrado', (t) => {
   const m = mundo(t);
   const relleno = '{x}'.repeat(4000);
