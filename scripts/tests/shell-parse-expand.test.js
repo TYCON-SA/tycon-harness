@@ -177,14 +177,17 @@ test('ExpandWord_AnsiCAndLocaleQuotes', () => {
 });
 
 // ── T5b · el NUL corta la comilla `$'…'` (T-1051) ───────────────────────────────────────────────
-// Medido con /bin/bash 3.2: `a=$'ab\0cd'` da `ab` (largo 2) con `\0`, `\x00`, `\000`, `\400` y `\c@`; `x$'ab\0cd'y` da
-// `xaby`. zsh -f guarda el NUL en la variable, pero `touch $'ab\0cd'` crea `ab`: al programa le llega cortado.
-test('ExpandWord_AnsiCNul_CutsLikeBash', () => {
+// Medido con /bin/bash 3.2: `a=$'ab\0cd'` da `ab` (largo 2) con `\0`, `\x00`, `\000`, `\400` y `\c@`, y corta sólo el
+// pedazo: `x$'ab\0cd'y` da `xaby`. zsh -f guarda el NUL, pero al pasar la palabra a un programa la corta ENTERA:
+// `/bin/echo x$'ab\0cd'y` da `xab` y `/bin/echo /$'\0'tmp/x` da `/`. El lector lleva las dos lecturas.
+test('ExpandWord_AnsiCNul_CutsLikeBashAndZsh', () => {
   for (const escape of ['\\0', '\\x00', '\\000', '\\400']) assert.deepEqual(lits(`$'a${escape}b'`), ['a'], escape);
   assert.deepEqual(lits("$'a\\c@b'"), ['a', 'ac@b'], 'bash corta en \\c@; zsh no conoce \\c y deja la letra');
-  assert.deepEqual(lits("x$'a\\x00b'y"), ['xay'], 'sólo se corta el pedazo $\'…\'');
-  assert.deepEqual(lits("$'a\\0b'$'cd'"), ['acd']);
+  assert.deepEqual(lits("x$'a\\x00b'y"), ['xa', 'xay'], 'zsh corta la palabra entera; bash sólo el pedazo $\'…\'');
+  assert.deepEqual(lits("$'a\\0b'$'cd'"), ['a', 'acd']);
+  assert.deepEqual(lits("/$'\\0'tmp/x"), ['/', '/tmp/x'], 'en zsh `rm -rf /$\'\\0\'tmp/x` borra /');
   assert.deepEqual(tokens("rm -rf $'/\\0x'"), ['rm', '-rf', '/']);
+  assert.deepEqual(tokens("rm x$'a\\0b'y"), ['rm', 'xay'], 'tokens lleva una sola lectura: la de bash');
   assert.match(sp.sinHeredocs("cat <<$'E\\0F'\nhola\nE\necho fuera"), /^cat +__HEREDOC__\necho fuera$/, 'el delimitador es E');
 });
 

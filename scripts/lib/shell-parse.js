@@ -848,9 +848,13 @@ function decodeAnsiC(s) {
 }
 
 /**
- * Una comilla `$'…'` decodificada hasta su primer NUL (`\0`, `\x00`, `\000`, `\400`, `\c@`, `\u0000`): bash corta ahí
- * la cadena, y zsh la guarda entera pero la corta al pasarla a un programa o a una ruta. Sólo el pedazo `$'…'` se corta:
- * lo que sigue en la palabra queda (`x$'a\0b'y` es `xay`). echo -e y printf NO cortan: imprimen el NUL y siguen.
+ * Un texto hasta su primer NUL (`\0`, `\x00`, `\000`, `\400`, `\c@`, `\u0000` en `$'…'`). Medido con /bin/bash 3.2 y
+ * `zsh -f` 5.9, los dos cortan distinto:
+ *   · bash corta sólo el pedazo `$'…'`, y lo que sigue en la palabra queda: `x$'a\0b'y` es `xay`.
+ *   · zsh guarda el NUL, y al pasar la palabra a un programa o a una ruta la corta ENTERA ahí: `x$'a\0b'y` es `xa`, y
+ *     `/$'\0'tmp/x` es `/`.
+ * `expandWord` lleva las dos lecturas; `tokens` y el delimitador de heredoc, una sola: la de bash. echo -e y printf
+ * NO cortan: imprimen el NUL y siguen.
  */
 function cutAtNul(s) {
   const k = s.indexOf('\0');
@@ -1012,6 +1016,9 @@ const EXPANSION_LIMIT = 4096;
 const DESCONOCIDO = '\u0001';        // marca interna: «acá hay algo que no sé» → `*`
 const PARTIR = '\u0000';             // marca interna: bash parte acá (variable sin comillas con blancos)
 const EXTENDIDO = '\u0002';          // marca interna: operador de glob extendido → el componente es `*`
+// marca interna: un NUL de `$'…'` en la lectura zsh, que corta la palabra entera (T-1051). No es un carácter de control
+// porque `$'\x01'`, `$'\x02'` y el NUL mismo los arma cualquiera, y el NUL ya es PARTIR.
+const ZSH_NUL_MARK = '<<NUL-DE-ZSH>>';
 const escLit = (s) => String(s).replace(/[\\*?[\]~]/g, '\\$&');
 
 /** El presupuesto GLOBAL de expansiones de un comando: se calcula antes de generar, nunca se materializa de más. */
@@ -1140,7 +1147,8 @@ function parsear(raw, ctx, asignacion, subst) {
       if (s[f - 1] !== "'" || f - 1 <= i + 1) throw new Indecidible('una comilla $\'…\' sin cerrar');
       // bash y zsh leen distinto los escapes que no conocen: las dos lecturas (8.14 #34)
       const inner = s.slice(i + 2, f - 1);
-      const bash = cutAtNul(decodeAnsiC(inner)); const zsh = cutAtNul(decodeAnsiCZsh(inner));
+      // el NUL: bash corta acá el pedazo; zsh lo deja y corta la palabra entera al final (`expandWord`)
+      const bash = cutAtNul(decodeAnsiC(inner)); const zsh = decodeAnsiCZsh(inner).replace(/\0/g, ZSH_NUL_MARK);
       dst.push(bash === zsh ? lit(escLit(bash)) : alt([[lit(escLit(bash))], [lit(escLit(zsh))]])); return f;
     }
     if (nx === '"' && !entreComillas) {
@@ -1457,7 +1465,9 @@ function expandWord(raw, ctx, opts) {
   }
   // bash parte una variable sin comillas en sus blancos; zsh no: las dos lecturas
   const lecturas = [];
-  for (const c of crudos) {
+  for (const crudo of crudos) {
+    const k = crudo.indexOf(ZSH_NUL_MARK);             // zsh corta la palabra entera en el NUL
+    const c = k < 0 ? crudo : crudo.slice(0, k);
     if (!c.includes(PARTIR)) { lecturas.push(c); continue; }
     lecturas.push(c.split(PARTIR).join(''));
     for (const pedazo of c.split(new RegExp(PARTIR + '\\s+'))) if (pedazo) lecturas.push(pedazo);
