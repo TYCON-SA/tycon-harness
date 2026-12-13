@@ -183,6 +183,9 @@ test('T8 MasDe32KB_ConExpansiones_Frena — el tope de tamaño no deja pasar una
     `(cat <<E\n${relleno}\ndotnet run Ser{ver,a}=${PROD}\nE\n) | bash`,
     `cat <<E\\ F\n${relleno}\nE F\ndotnet run Ser{ver,a}=${PROD}`,
     `((cat<<2))\n${relleno}\ndotnet run Ser{ver,a}=${PROD}`,
+    // el cuerpo de un `cat` puede ser un guion que se corre después: corto ya frena, largo también
+    `cat > x.sh <<'E'\n${relleno}\ndotnet run Ser{ver,a}=${PROD}\nE`,
+    `tee -p x.sh <<E\n${relleno}\ndotnet run Ser$A=${PROD}\nE`,
   ]);
   pasan(m, [
     `echo ${relleno}`,

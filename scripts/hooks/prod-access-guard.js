@@ -718,7 +718,12 @@ function decidir(entrada) {
     if (CRUDO.test(sinComillasDelShell(cmd)) || CRUDO.test(cmd.replace(VARIABLE_SIMPLE, ''))) frenar(`ese comando mide ${Math.round(cmd.length / 1024)} KB (más de ${MAX_CMD / 1024} KB) y, sin las comillas, las barras o las variables, nombra algo de bases: es demasiado largo para analizarlo a tiempo.`, [
       'Partilo en comandos más cortos, o pasá la consulta por la puerta.',
     ], { cmd: cmd.slice(0, 4096) });
-    if (EXPANSION_QUE_ARMA.test(sinCuerposDeHeredoc(cmd))) frenar(`ese comando mide ${Math.round(cmd.length / 1024)} KB (más de ${MAX_CMD / 1024} KB) y tiene llaves, variables, sustituciones o comodines que el shell expande: pueden armar una clave de conexión o el nombre de un cliente de base, y es demasiado largo para expandirlas a tiempo.`, [
+    // el cuerpo de un `cat` también se mira, línea por línea: lo que copia puede ser un guion que después se corre
+    // (`cat > x.sh <<E`), y corto ya se frena. Una línea con expansiones y las letras de una clave antes de un `=`
+    const sinCuerpo = sinCuerposDeHeredoc(cmd);
+    const cuerpoQueArma = sinCuerpo !== cmd
+      && cmd.slice(sinCuerpo.length).split('\n').some((l) => EXPANSION_QUE_ARMA.test(l) && puedeArmarUnaClave(l));
+    if (EXPANSION_QUE_ARMA.test(sinCuerpo) || cuerpoQueArma) frenar(`ese comando mide ${Math.round(cmd.length / 1024)} KB (más de ${MAX_CMD / 1024} KB) y tiene llaves, variables, sustituciones o comodines que el shell expande: pueden armar una clave de conexión o el nombre de un cliente de base, y es demasiado largo para expandirlas a tiempo.`, [
       'Partilo en comandos más cortos, o pasá la consulta por la puerta.',
     ], { cmd: cmd.slice(0, 4096) });
     process.exit(0);
