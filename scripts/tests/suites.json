@@ -3038,6 +3038,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/production-invented-names.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/install-guard.test.sh",
       "requiere": []
     },
@@ -4188,6 +4193,12 @@
       "__nota": "story 7.53: los avisos que trae una extensión en su notices.json; el lector rechaza rutas fuera de la carpeta y formas mal escritas, y el gancho de arranque los dice sólo donde aplican, una vez por sesión.",
       "raiz": "arnes",
       "ruta": "tests/extension-notices.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1028: a quién y cuántas veces se dice un aviso de arranque: lo verde y lo que es sólo información no se dicen, lo de la máquina va a la coordinadora una vez por día, lo de los productos a sus repos, lo largo en una línea con el comando del detalle; fuera de una sesión sale entero.",
+      "raiz": "arnes",
+      "ruta": "tests/startup-audience.test.js",
       "requiere": []
     },
     {

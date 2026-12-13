@@ -29,8 +29,10 @@
  * `{path, blob}` de TODO lo que el pedido cambia (salvo las constancias): un gancho puede correr por una copia que arma
  * su caso o por un envoltorio, y leer datos que ninguna lectura de rutas ve, así que un ancla más angosta dejaría afuera
  * un aflojamiento que una firma vieja taparía. Vale sólo una constancia del dueño (`by: "dueño"`, sin `via`): ni la
- * delegación ni la sesión designada firmando por su ventana la cubren. Si el pedido cambia algo después, cambia el hash y
- * vuelve a pedirla. La excepción es traer main: si el clasificador de la BASE (scripts/lib/refresh-after-main.js)
+ * delegación ni la sesión designada firmando por su ventana la cubren. La firma cubre los archivos firmados, no la punta
+ * (T-1025): cada `{path, blob}` tiene que estar en una constancia del dueño que agregó el pedido (una con ficha, sólo en un
+ * pedido de esa ficha: la regla de run-base-controls.sh); si el pedido cambia un archivo después, se pide la firma de ése
+ * solo. La otra excepción es traer main: si el clasificador de la BASE (scripts/lib/refresh-after-main.js)
  * comprueba que lo que cambia es lo que el dueño firmó más lo que trajo main con fusión limpia, su constancia lo cubre
  * sin firma nueva, como en run-base-controls.sh run, siempre que la constancia cuadre y cubra todo lo que firmó.
  * El límite: un pedido que trae main quedándose con su versión del archivo firmado descarta lo que main endureció en ese
@@ -198,6 +200,26 @@ function refreshedFrom(root, base, tip, entries, ownerApprovals, approvalFiles) 
 const ownerSigned = (a, hash) => a && a.hash === hash && Array.isArray(a.rules)
   && a.rules.every((r) => r && typeof r.path === 'string' && typeof r.blob === 'string') && hashOf(a.rules) === hash
   && a.by === 'dueño' && a.via === undefined && a.clase === undefined;
+// La firma cubre los archivos firmados, no la punta (T-1025), con la regla de run-base-controls.sh: un archivo está
+// firmado si lo trae con su blob una constancia del dueño que agregó el pedido (su hash no está en la base). Una con
+// `ficha` cubre así sólo en un pedido que declara esa ficha («Ficha: T-n» o «Cierra: T-n» en un commit). Lo que falta
+// firmar es lo único que se pide.
+function fichasDelPedido(root, desde, hasta) {
+  const r = git(root, ['log', '-z', '--format=%B', `${desde}..${hasta}`], { allowFail: true });
+  const out = new Set();
+  if (r.status !== 0) return out;
+  for (const m of String(r.stdout).replace(/\0/g, '\n').matchAll(/^[ \t]*(?:Ficha|Cierra)[ \t]*:[ \t]*(.*)$/gim)) for (const id of m[1].match(/\bT-\d+\b/g) || []) out.add(id);
+  return out;
+}
+// todo lo que firmó una constancia tiene que seguir entre lo que cambia el pedido: un gancho y el dato que lee firmados
+// juntos no quedan cubiertos de a uno si el pedido vuelve el otro a la base
+function faltanFirmar(entries, approvals, baseHashes, fichas) {
+  const cambia = new Set(entries.map((e) => e.path));
+  const firmas = approvals.filter((x) => x && ownerSigned(x, x.hash) && !baseHashes.has(x.hash)
+    && (x.ficha === undefined || (typeof x.ficha === 'string' && fichas.has(x.ficha)))
+    && x.rules.every((r) => cambia.has(r.path)));
+  return entries.filter((e) => !firmas.some((x) => x.rules.some((r) => r.path === e.path && r.blob === e.blob)));
+}
 
 // ── el árbol armado ──────────────────────────────────────────────────────────────────────────────────────────────────
 // la punta del pedido con el banco y la lista de huecos de la base: lo que la base no trae, no queda
@@ -329,15 +351,19 @@ function main(argv) {
   const entries = changed.sort().map((p) => ({ path: p, blob: blobOf(root, prHead, p) || 'borrado' }));
   const hash = hashOf(entries);
   const approvals = readApprovals(root, prHead, approvalFiles);
-  const signed = approvals.some((x) => ownerSigned(x, hash));
+  const baseHashes = new Set(readApprovals(root, base, approvalFiles).map((x) => x && x.hash).filter((h) => typeof h === 'string'));
+  const faltan = faltanFirmar(entries, approvals, baseHashes, fichasDelPedido(root, mb, prHead));
+  const signed = (entries.length > 0 && !faltan.length) || approvals.some((x) => ownerSigned(x, hash));
   // sin constancia para este hash: la del dueño cubre lo que trajo main, si el clasificador de la base lo comprueba
   // la anterior cuadra y todo lo que firmó sigue entre lo que cambia: si una parte volvió a main, lo que queda no es lo
   // que el dueño vio
   const cambia = new Set(entries.map((e) => e.path));
   const anteriores = approvals.filter((x) => x && ownerSigned(x, x.hash) && x.rules.every((r) => cambia.has(r.path)));
-  const viaMain = signed ? null : refreshedFrom(root, base, prHead, entries, anteriores, approvalFiles);
+  const viaMain = signed ? null : refreshedFrom(root, base, prHead, faltan, anteriores, approvalFiles);
   if (signed && !unmeasured.length) {
-    say(`✅ con la constancia del dueño (${short(hash)}…) para todo lo que cambia el pedido: ${entries.map((e) => e.path).join(', ')}`);
+    say(faltan.length
+      ? `✅ con la constancia del dueño (${short(hash)}…) para todo lo que cambia el pedido: ${entries.map((e) => e.path).join(', ')}`
+      : `✅ el dueño firmó cada archivo que cambia el pedido tal como está (en constancias de este pedido): ${entries.map((e) => e.path).join(', ')}`);
     return 0;
   }
   if (viaMain && !unmeasured.length) {
@@ -345,10 +371,10 @@ function main(argv) {
     return 0;
   }
   if (signed || viaMain) return 1;
-  say(`El pedido afloja ${loose.length === 1 ? 'un freno' : `${loose.length} frenos`} sin la constancia del dueño. La firma es del dueño, en la ventana del dueño o en su terminal: ni la delegación ni la sesión designada la cubren. Cubre todo lo que cambia el pedido (${entries.length} archivo(s)): si cambia algo más, se vuelve a pedir.`);
-  const command = signCommand(entries, approvalFiles[0]);
+  say(`El pedido afloja ${loose.length === 1 ? 'un freno' : `${loose.length} frenos`} sin la constancia del dueño. La firma es del dueño, en la ventana del dueño o en su terminal: ni la delegación ni la sesión designada la cubren. Cubre lo que cambia el pedido y el dueño todavía no firmó (${faltan.length} de ${entries.length} archivo(s)): lo ya firmado no se vuelve a pedir mientras no cambie, y traer main no lo vence; un archivo que cambia después pide su propia firma.`);
+  const command = signCommand(faltan, approvalFiles[0]);
   if (command) say(`El comando, en la rama del pedido:\n   ${command}`);
-  else say(`Una ruta del pedido no se puede mostrar tal cual en un comando: armá las entradas de --entries a mano con ${entries.length} archivo(s) (${hash}).`);
+  else say(`Una ruta del pedido no se puede mostrar tal cual en un comando: armá las entradas de --entries a mano con ${faltan.length} archivo(s) (${hashOf(faltan)}).`);
   return 1;
 }
 
