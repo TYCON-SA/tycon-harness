@@ -231,6 +231,18 @@ test('T6b ComasSinLlaves_SiguenPasando — una coma delante de la clave fuera de
   pasan(m, [
     'java -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:$PORT -jar app.jar',
     'mitool --opts a=1,server=$H',
+    // más de 256 alternativas de llaves, un igual y una variable, sin clave: el código de un heredoc (la forma de dos
+    // comandos del corpus real que el freno frenaba de más con un tope que juzgaba desconocida la palabra entera)
+    "python3 - <<'E'\np='x.js';s=open(p).read()\na=\"\"\"o = {a:1,b:2}; p = {c:3,d:4}; q = {e:5,f:6}; r = {g:7,h:8}; "
+      + 's = {i:9,j:1}; t = {k:1,l:2}; u = {m:3,n:4}; v = {o:5,p:6}; w = {q:7,r:8}; x = `${story}`;"""\n'
+      + "open(p,'w').write(s.replace(a,a))\nE",
+  ]);
+});
+
+test('T4j MasDe256Alternativas_UnGrupoEnLaClave_Frena — pasado el tope, cada grupo de llaves se abre solo', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `${EF}x{a,b}{c,d}{e,f}{g,h}{i,j}{k,l}{m,n}{o,p}{q,r}"; "Ser{ver,x}=${PROD}`,
   ]);
 });
 

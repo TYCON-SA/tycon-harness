@@ -5080,29 +5080,41 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
     return x;
   }).filter((x) => x !== s);
   // Las llaves que el shell abre, en una lectura que las dejó sin abrir (`Ser{ver,a,…}=<host>` con más de 16
-  // alternativas, o con una variable al lado): la de más adentro primero, hasta 256 palabras. Más que eso no se lee
-  // (null), y la palabra se juzga como un servidor desconocido. Las de una expansión (`${…}`) no se abren
+  // alternativas, o con una variable al lado): la de más adentro primero, hasta 256 palabras. Pasado eso (el código de
+  // un heredoc, lleno de llaves), cada grupo se abre solo, con los demás como están: una clave partida por UN grupo se
+  // sigue viendo. Las de una expansión (`${…}`) no se abren
+  const grupoDeLlaves = (x, desde) => {
+    // un recorrido, sin expresiones que vuelvan atrás: la primera `{` (no de `${`) desde `desde` cuya `}` llega sin
+    // otra `{` en el medio y con una coma adentro
+    let ini = -1;
+    for (let i = desde; i < x.length; i++) {
+      if (x[i] === '{' && x[i - 1] !== '$') ini = i;
+      else if (x[i] === '{') ini = -1;
+      else if (x[i] === '}' && ini >= 0) {
+        if (x.slice(ini + 1, i).includes(',')) return { ini, fin: i };
+        ini = -1;
+      }
+    }
+    return null;
+  };
+  const cadaGrupoSolo = (s) => {
+    const out = [];
+    for (let g = grupoDeLlaves(s, 0); g && out.length < 512; g = grupoDeLlaves(s, g.fin + 1)) {
+      for (const alt of s.slice(g.ini + 1, g.fin).split(',')) out.push(s.slice(0, g.ini) + alt + s.slice(g.fin + 1));
+    }
+    return out;
+  };
   const abrirLlaves = (s) => {
     let lista = [s];
     for (let vuelta = 0; vuelta < 16; vuelta++) {
       let abrio = false;
       const nueva = [];
       for (const x of lista) {
-        // un recorrido, sin expresiones que vuelvan atrás: la primera `{` (no de `${`) cuya `}` llega sin otra `{` en el
-        // medio y con una coma adentro
-        let ini = -1;
-        let fin = -1;
-        for (let i = 0; i < x.length && fin < 0; i++) {
-          if (x[i] === '{' && x[i - 1] !== '$') ini = i;
-          else if (x[i] === '{') ini = -1;
-          else if (x[i] === '}' && ini >= 0) {
-            if (x.slice(ini + 1, i).includes(',')) fin = i; else ini = -1;
-          }
-        }
-        if (fin < 0) { nueva.push(x); continue; }
+        const g = grupoDeLlaves(x, 0);
+        if (!g) { nueva.push(x); continue; }
         abrio = true;
-        for (const alt of x.slice(ini + 1, fin).split(',')) nueva.push(x.slice(0, ini) + alt + x.slice(fin + 1));
-        if (nueva.length > 256) return null;
+        for (const alt of x.slice(g.ini + 1, g.fin).split(',')) nueva.push(x.slice(0, g.ini) + alt + x.slice(g.fin + 1));
+        if (nueva.length > 256) return cadaGrupoSolo(s);
       }
       lista = nueva;
       if (!abrio) break;
@@ -5110,7 +5122,6 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
     return lista;
   };
   const palabras = [];
-  const sinLeer = [];           // lecturas con más llaves de las que se abren: se juzgan como un servidor desconocido
   let delPrincipio = true;
   for (let k = 0; k < crudas.length; k++) {
     const raw = crudas[k];
@@ -5136,7 +5147,6 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
       palabras.push({ w: l, esPrefijo, conLlaves: l.includes('{') });
       if (!l.includes('{')) continue;
       const abiertas = abrirLlaves(l);
-      if (abiertas === null) { if (l.includes('=')) sinLeer.push(l); continue; }
       for (const a of abiertas) if (a !== l) palabras.push({ w: a, esPrefijo });
     }
   }
@@ -5167,8 +5177,6 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
       out.push({ valor, clave: m[2] });
     }
   }
-  // con sus llaves sin abrir, `agregar` la juzga desconocida
-  for (const l of sinLeer) out.push({ valor: l, clave: 'server' });
   return out;
 }
 
