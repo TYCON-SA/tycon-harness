@@ -4384,6 +4384,8 @@ function cmdDoctor(ctx) {
     doctorBranchApprovalItems(ctx, tree, add, extra);
     // el Node propio del arnés: dato o aviso, nunca rojo
     doctorHarnessNodeItems(ctx, tree, add, extra);
+    // cuánto tarda en arrancar un freno (el antivirus): dato o aviso, nunca rojo
+    doctorHookSpeedItems(ctx, tree, add, extra);
     doctorClaudeVersionItems(ctx, add);
     doctorPrKeeperItems(ctx, tree, add);
     if (withClaude) doctorEngramClaudeItems(ctx, tree, add);
@@ -4531,6 +4533,8 @@ function cmdDoctor(ctx) {
   doctorBranchApprovalItems(ctx, tree, add, extra);
   // el Node propio del arnés: dato o aviso, nunca rojo
   doctorHarnessNodeItems(ctx, tree, add, extra);
+  // cuánto tarda en arrancar un freno (el antivirus): dato o aviso, nunca rojo
+  doctorHookSpeedItems(ctx, tree, add, extra);
   doctorClaudeVersionItems(ctx, add);
   doctorPrKeeperItems(ctx, tree, add);
   if (withClaude) doctorEngramClaudeItems(ctx, tree, add);
@@ -4883,6 +4887,21 @@ function doctorHarnessNodeItems(ctx, tree, add, extra) {
     return;
   }
   extra.harness_node = f.json;
+  add(f.level === 'warn' ? 'warn' : 'ok', f.line);
+}
+
+/**
+ * Cuánto tarda en arrancar un freno con el Node del arnés (harness-node.js `hookSpeedFacts`): en Windows siempre, en Mac
+ * y Linux sólo si es lento. Nunca rojo; bajo la comprobación de salud no mide. La clave `hook_speed` va a `--json`.
+ */
+function doctorHookSpeedItems(ctx, tree, add, extra) {
+  let f;
+  try { f = mod('harness-node').hookSpeedFacts({ tree, env: ctx.env, platform: ctx.platform, health: ctx.env.TYCON_HARNESS_HEALTH === '1' }); } catch (e) {
+    add('warn', `arranque de los frenos: no se pudo medir (${e.message})`);
+    return;
+  }
+  if (!f) return;
+  extra.hook_speed = f.json;
   add(f.level === 'warn' ? 'warn' : 'ok', f.line);
 }
 

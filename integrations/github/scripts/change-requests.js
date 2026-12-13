@@ -482,7 +482,13 @@ function conAnalisis(ctx, repo, pedidos, llamar = gh, { hasta = Infinity, ahora 
 
 /** Con `queue: true` y sin rama: los abiertos de una sola consulta GraphQL, sin leer los controles de cada uno. */
 // Lo que dice el registro de un trabajo de la cola que salió en rojo: que falta la constancia del dueño, otro rojo de
-// base-controls, las suites en rojo o el paso rojo de la CI pública. null si no dice ninguna de esas cosas.
+// base-controls, un hallazgo de calidad nuevo, las suites en rojo o el paso rojo de la CI pública. null si no dice
+// ninguna de esas cosas.
+// El trabajo «Calidad del pedido» (pr-quality-gate.js) dice su rojo en una línea de error, que el registro trae como
+// `##[error]`: un hallazgo nuevo, la cuenta del análisis que no es cero o una página de anotaciones llena es del pedido, y
+// relanzarlo da el mismo rojo.
+// Que la calidad no se midió no es del pedido: queda sin motivo.
+const ERROR_DE_CALIDAD = /^(?:##\[error\]|::error[^:]*::)\s*(\d+ hallazgo\(s\) de calidad nuevo\(s\) .+|la cuenta del análisis no es cero.+|el análisis tiene \d+ anotaciones o más.+)$/;
 function motivoDelRegistro(texto) {
   const lineas = String(texto).split(/\r?\n/).map((l) => l.replace(/\x1b\[[0-9;]*m/g, '').replace(/^\S*\d{4}-\d\d-\d\dT[\d:.]+Z\s/, ''));
   const base = lineas.map((l) => /❌ base-controls: rojo — (.+)$/.exec(l)).find(Boolean);
@@ -490,6 +496,8 @@ function motivoDelRegistro(texto) {
     return { kind: 'constancia', text: 'falta la constancia: la cola mide contra el main de hoy, que ya frena lo que el pedido afloja; traé main y corré `bash scripts/ci/run-base-controls.sh pending --root . --base origin/main --range origin/main...HEAD`' };
   }
   if (base) return { kind: 'controles', text: `base-controls: ${base[1].slice(0, 160)}` };
+  const calidad = lineas.map((l) => ERROR_DE_CALIDAD.exec(l)).find(Boolean);
+  if (calidad) return { kind: 'calidad', text: calidad[1].slice(0, 300) };
   const suites = [...new Set(lineas.map((l) => /^\s*·\s+(?:tests\/)?(\S+)\s+\(exit\b/.exec(l)).filter(Boolean).map((x) => x[1]))];
   if (suites.length) return { kind: 'suites', text: `en rojo: ${suites.slice(0, 3).join(', ')}${suites.length > 3 ? ` y ${suites.length - 3} más` : ''}` };
   const paso = lineas.map((l) => /❌ public-ci: (\S+) — rojo/.exec(l)).find(Boolean);

@@ -412,6 +412,8 @@ function sinComentariosDeGuion(texto) {
   const pila = ['arriba'];
   const tope = () => pila[pila.length - 1];
   const marcas = [];
+  // los paréntesis abiertos de cada `[[…]]` abierto: con uno sin cerrar, un `]]` es parte del patrón de un `=~`
+  const parentesisDeCondicion = [];
   let out = '';
   let inicioDePalabra = true;
   let continuado = false;
@@ -472,8 +474,18 @@ function sinComentariosDeGuion(texto) {
     const sig = s[i + 1];
     // `$'…'` sin `\'` adentro termina en la misma comilla para bash, zsh y dash (que lo lee como `$` y `'…'`); con
     // `\'`, no: no se sabe dónde termina. Entre comillas dobles es texto
-    // adentro de `"${…}"` cada shell lee distinto las comillas simples (`"${y%'…'}"`): no se sabe
-    if ((c === "'" || (c === '$' && sig === "'")) && tope() === 'parametro' && pila[pila.length - 2] === 'dobles') return s;
+    // adentro de `"${…}"` cada shell lee distinto las comillas simples (`"${y%'…'}"`): no se sabe, salvo que lo de adentro
+    // no tenga nada que cambie la lectura (`}`, comillas, `$`, comillas invertidas, un salto, una barra que no sea la de
+    // una letra en `$'\n'`): ahí, sean comillas o texto, el `${…}` termina en el mismo lugar (T-1088)
+    if ((c === "'" || (c === '$' && sig === "'")) && tope() === 'parametro' && pila[pila.length - 2] === 'dobles') {
+      const desde = c === '$' ? i + 2 : i + 1;
+      const cierre = s.indexOf("'", desde);
+      const adentro = cierre < 0 ? null : s.slice(desde, cierre);
+      if (adentro === null || /[}"`$\n]/.test(adentro) || /\\(?![A-Za-z0-9])/.test(c === '$' ? adentro : adentro.replace(/\\/g, '\\\\'))) return s;
+      out += s.slice(i, cierre + 1);
+      i = cierre;
+      continue;
+    }
     if (c === '$' && sig === "'" && tope() !== 'dobles') {
       const cierre = s.indexOf("'", i + 2);
       if (cierre < 0 || s.slice(i + 2, cierre + 1).includes("\\'")) return s;
@@ -496,20 +508,30 @@ function sinComentariosDeGuion(texto) {
     }
     if (tope() === 'cuenta' || tope() === 'condicion') {
       // lo que en una cuenta o en `[[…]]` no tiene un sentido solo (en dash `((…))` son dos subshells; `[[` puede ser un
-      // argumento): una comilla simple, un `<<`, un `#` que empieza palabra
-      if (c === "'" || (c === '<' && sig === '<') || (c === '#' && /[\s;&|(]/.test(s[i - 1] || ' '))) return s;
+      // argumento): una comilla simple, un `<<`, un `#` que empieza palabra. En `[[…]]` la comilla simple es comilla para
+      // todos (en dash `[[` es una palabra más), y se lee (T-1088)
+      if (c === "'" && tope() === 'condicion') { pila.push('simples'); out += c; continue; }
+      // el `#` pegado a un `)` también puede empezar un comentario (`[[ (a) ]] && (true)#…`)
+      if (c === "'" || (c === '<' && sig === '<') || (c === '#' && /[\s;&|()]/.test(s[i - 1] || ' '))) return s;
       out += c;
+      if (tope() === 'condicion' && c === '(') parentesisDeCondicion[parentesisDeCondicion.length - 1]++;
+      else if (tope() === 'condicion' && c === ')') parentesisDeCondicion[parentesisDeCondicion.length - 1]--;
       if (tope() === 'cuenta' && c === '(') pila.push('cuenta');
       else if (tope() === 'cuenta' && c === ')') {
         pila.pop();
         if (tope() !== 'cuenta') { if (sig !== ')') return s; out += ')'; i++; }
-      } else if (tope() === 'condicion' && c === ']' && sig === ']') { out += ']'; i++; pila.pop(); }
+      } else if (tope() === 'condicion' && c === ']' && sig === ']' && /[ \t]/.test(s[i - 1] || '') && !conBarraAntes && /^(?:[\s;&|)]|$)/.test(s[i + 2] || '')) {
+        // `]]` cierra sólo como palabra suelta: el de `[[:space:]]` en un `=~` es parte del patrón (T-1088). Con un
+        // paréntesis sin cerrar (`[[ a =~ (x ]] … ) ]]`), el shell sigue adentro: no se sabe
+        if (parentesisDeCondicion.pop() !== 0) return s;
+        out += ']'; i++; pila.pop();
+      }
       continue;
     }
     // en código: el de arriba o el de adentro de un `$(…)`
     if (c === "'") { pila.push('simples'); out += c; inicioDePalabra = false; continue; }
     if (inicioDePalabra && c === '(' && sig === '(') { pila.push('cuenta'); out += '(('; i++; continue; }
-    if (inicioDePalabra && c === '[' && sig === '[') { pila.push('condicion'); out += '[['; i++; continue; }
+    if (inicioDePalabra && c === '[' && sig === '[') { pila.push('condicion'); parentesisDeCondicion.push(0); out += '[['; i++; continue; }
     // un paréntesis de código (subshell, arreglo, `f()`) se cuenta para cerrar bien el `$(…)`; un `case` adentro, con
     // sus patrones `a)` sin abrir, no se sabe contar
     if ((tope() === 'sustitucion' || tope() === 'parentesis') && !/[\w.-]/.test(s[i - 1] || '') && /^case(?![\w.-])/.test(s.slice(i, i + 5))) return s;

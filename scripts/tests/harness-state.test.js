@@ -33,6 +33,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { fakeHomeEnv, ponerCarpetaPersonal } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'fake-home.js'));
 const { spawnSync, execFileSync } = require('child_process');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
@@ -53,7 +54,7 @@ function run(args, { home = casa('h-' + Math.random().toString(36).slice(2, 8)),
   const r = spawnSync(node, [HARNESS, ...args], {
     encoding: 'utf8', timeout: 30000,
     env: Object.assign({}, process.env, {
-      HOME: home, TMPDIR: path.join(BASE, 'tmp'), TYCON_PROFILE: '0', TYCON_NO_NIGHTLY_EXAM: '1', TYCON_NO_GUI_ENV: '1',
+      ...fakeHomeEnv(home), TMPDIR: path.join(BASE, 'tmp'), TYCON_PROFILE: '0', TYCON_NO_NIGHTLY_EXAM: '1', TYCON_NO_GUI_ENV: '1',
       TYCON_SETTINGS_PATH: path.join(home, '.claude', 'settings.json'), CLAUDE_MD_PATH: path.join(home, '.claude', 'CLAUDE.md'),
     }, env),
   });
@@ -367,12 +368,12 @@ const GIT_ENV = {
 /** El ambiente que recibe un módulo: HOME de juguete, nada del arnés real, git aislado. */
 function labEnv(home, extra) {
   return Object.assign({
-    PATH: process.env.PATH, HOME: home, TMPDIR: path.join(BASE, 'tmp'), TYCON_PROFILE: '0', TYCON_NO_NIGHTLY_EXAM: '1', TYCON_NO_GUI_ENV: '1',
+    PATH: process.env.PATH, ...fakeHomeEnv(home), TMPDIR: path.join(BASE, 'tmp'), TYCON_PROFILE: '0', TYCON_NO_NIGHTLY_EXAM: '1', TYCON_NO_GUI_ENV: '1',
   }, GIT_ENV, extra || {});
 }
 function git(dir, args, extra) {
   return execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-C', dir, ...args], {
-    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({ PATH: process.env.PATH, HOME: BASE }, GIT_ENV, extra || {}),
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({ PATH: process.env.PATH, ...fakeHomeEnv(BASE) }, GIT_ENV, extra || {}),
   }).trim();
 }
 const sha7 = (s) => String(s).slice(0, 7);
@@ -799,11 +800,11 @@ test('T6 RunCheckLock_Unchanged @story-8.223 @ac-6 — con staleMs null, pid viv
 /** El lanzador, cargado de nuevo con HOME en `home`: sus rutas salen del HOME al cargarse. */
 function bootstrapFor(home) {
   const file = path.join(MODULES, 'bootstrap.js');
-  const saved = { HOME: process.env.HOME, TYCON_HOME: process.env.TYCON_HOME };
-  process.env.HOME = home; delete process.env.TYCON_HOME;
+  const savedTyconHome = process.env.TYCON_HOME;
+  const restoreHome = ponerCarpetaPersonal(home); delete process.env.TYCON_HOME;
   try { delete require.cache[require.resolve(file)]; return require(file); } finally {
-    process.env.HOME = saved.HOME;
-    if (saved.TYCON_HOME === undefined) delete process.env.TYCON_HOME; else process.env.TYCON_HOME = saved.TYCON_HOME;
+    restoreHome();
+    if (savedTyconHome === undefined) delete process.env.TYCON_HOME; else process.env.TYCON_HOME = savedTyconHome;
   }
 }
 

@@ -23,6 +23,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { fakeHomeEnv } = require(path.join(__dirname, 'lib', 'fake-home.js'));
 const { spawnSync } = require('child_process');
 
 const MARKER = path.join(__dirname, '..', 'marker.js');
@@ -47,7 +48,7 @@ function correrMarker(args, raiz, extra) {
     encoding: 'utf8',
     env: {
       ...process.env,
-      HOME: path.join(raiz, 'home'),
+      ...fakeHomeEnv(path.join(raiz, 'home')),
       CLAUDE_CODE_SESSION_ID: 'sesion-de-prueba',
       TYCON_GUIDES_DIR: path.join(raiz, 'guides'),
       TYCON_LANE_LLM: '0',

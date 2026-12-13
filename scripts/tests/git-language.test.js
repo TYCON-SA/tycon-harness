@@ -19,6 +19,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { emptyGitConfig } = require('./lib/empty-git-config.js');
 const { spawnSync } = require('child_process');
 const { idiomaFijo, IDIOMA_DE_GIT, sinGitDelPadre } = require('../lib/clean-git-env.js');
 const INV = require('./git-language-inventory.js');
@@ -47,7 +48,7 @@ const GIT = gitDeVerdad();
 function entornoLimpio(extra = {}) {
   const env = sinGitDelPadre();
   for (const k of ['LC_ALL', 'LC_MESSAGES', 'LANGUAGE', 'LANG', 'NODE_TEST_CONTEXT']) delete env[k];
-  return { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull, ...extra };
+  return { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(), ...extra };
 }
 /** Con el sustituto primero en el PATH y git en castellano (o en C, con `idioma: 'C'`). */
 function entornoSustituto({ idioma = 'castellano', extra = {} } = {}) {

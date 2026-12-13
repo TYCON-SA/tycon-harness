@@ -1435,6 +1435,12 @@
       "no_coverage": "su T13 mide que una lectura tarde menos de 1,5 s, y con la medición de la cobertura tardó 1,8 s en la CI (#2395)"
     },
     {
+      "__nota": "El freno de la consola lee una ruta escrita en una cadena $'…' como bash: decodifica sus escapes y la corta en el NUL, en el borrado, el truncado, el valor de una variable y una cadena pegada; con un NUL y algo detrás, también como zsh. La que nombra una historia frena; la de otro archivo pasa (T-1061).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-dollar-quotes.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Con un cd a una carpeta que el freno de la consola no sabe resolver, un comando sin ninguna forma de escribir pasa con un aviso y uno con cualquier forma de escribir, también disfrazada, sigue frenando; cada decisión del freno va a frenos.jsonl con su regla, sólo con la huella (T-1027).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-unresolved-folder-read-only.test.js",
@@ -2233,6 +2239,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/prod-guard-stale-content.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/bmad7-readiness.test.js",
       "requiere": []
     },
@@ -2244,6 +2255,12 @@
     {
       "raiz": "arnes",
       "ruta": "tests/ensure-engram-claude.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1056: desinstalar quita la pausa del recordatorio de engram que puso el arnés, sólo con su marca y si sigue con su valor.",
+      "raiz": "arnes",
+      "ruta": "tests/engram-nudge-uninstall.test.js",
       "requiere": []
     },
     {
@@ -2396,6 +2413,12 @@
       "__nota": "story 8.95 (T11-T17b): lo deprecado en el contexto de los revisores, DEPR-W1, VAL-C9 y el freno de edición (también por la terminal). Con HOME y estado de prueba por caso.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/deprecated-gates.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1068 (T1-T3): el freno de lo deprecado le pregunta a git una vez por carpeta y por repo en cada comando, no una vez por destino; la lectura guardada de un comando no se confunde de comando. Con HOME de prueba.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/deprecated-git-once.test.js",
       "requiere": []
     },
     {
@@ -3044,7 +3067,17 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/production-connection-quotes.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/production-invented-names.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/production-host-substitution.test.js",
       "requiere": []
     },
     {
@@ -6619,6 +6652,12 @@
       "__nota": "T-991: el freno de seguridad frena un heredoc que se cerró antes de tiempo (CMD-C2): el texto trae un renglón igual a la palabra de cierre, la consola correría lo que sigue y el cierre que se quería queda suelto. Un heredoc bien cerrado, dos seguidos con la misma palabra, una cadena <<<, una cuenta con << y un heredoc que alimenta a un shell pasan.",
       "raiz": "arnes",
       "ruta": "tests/heredoc-early-close.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1093: las reglas de borrado del freno de seguridad (FS-C1…FS-C5) no leen como comandos el texto de un heredoc entre comillas que un cat o un tee escriben a un documento (.md, .txt): una nota con «(del pase de …): … su -c / bash …» pasa. Lo que borra sigue frenado: el heredoc que alimenta a un shell, un python o un | sh, el que no lleva comillas, el guion escrito y corrido, el documento que se vuelve a nombrar (también dentro de comillas dobles), el tee sin > /dev/null en un grupo que va a un shell, el heredoc sin cierre, el << dentro de un pwsh -c y el borrado fuera de todo heredoc.",
+      "raiz": "arnes",
+      "ruta": "tests/fs-heredoc-text.test.js",
       "requiere": []
     },
     {

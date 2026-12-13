@@ -29,6 +29,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { emptyGitConfig } = require('./lib/empty-git-config.js');
 const { spawnSync } = require('child_process');
 
 const REPO = path.resolve(__dirname, '..', '..');
@@ -97,7 +98,7 @@ const cleanEnv = () => {
 function git(cwd, args, { who = GOOD, committer = who, env = {}, tolerate = false } = {}) {
   const r = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', '-c', 'protocol.file.allow=always', ...args], {
     cwd, encoding: 'utf8',
-    env: { ...cleanEnv(), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull, HOME: cwd,
+    env: { ...cleanEnv(), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(), HOME: cwd,
       GIT_AUTHOR_NAME: who.name, GIT_AUTHOR_EMAIL: who.email, GIT_COMMITTER_NAME: committer.name, GIT_COMMITTER_EMAIL: committer.email, ...env },
   });
   if (r.status !== 0 && !tolerate) throw new Error(`git ${args.join(' ')} salió ${r.status}: ${r.stderr}`);
@@ -170,7 +171,7 @@ function guard(fx, input, { remote = 'origin', url = fx.publicUrl, env = {}, lis
     cwd, input, encoding: 'utf8',
     // GIT_ALLOW_PROTOCOL=file: el freno le pregunta al remoto qué tiene; con una dirección de otro servidor (las de
     // ejemplo de estas pruebas) git se niega enseguida, sin salir a la red
-    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull,
+    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(),
       GIT_ALLOW_PROTOCOL: 'file', TYCON_PUBLIC_PUSH_TREAT_AS_PUBLIC: fx.publicDir, ...(list ? { TYCON_PUBLISH_DENYLIST: list } : {}), ...env },
   });
   let json = null;
@@ -889,7 +890,7 @@ test('T56_Status_SaysWhereTheListComesFrom_AndFailsWhenSomethingIsMissing', (t) 
   git(fx.work, ['config', 'core.hooksPath', hooks]);
   const status = (env = {}, list = fx.list) => spawnSync(process.execPath, [path.join(fx.harness, 'scripts/hooks/public-push-guard.js'), 'status'], {
     cwd: fx.work, encoding: 'utf8',
-    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull,
+    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(),
       ...(list ? { TYCON_PUBLISH_DENYLIST: list } : {}), ...env },
   });
   // sin el pre-push puesto: 1, y lo dice
@@ -946,7 +947,7 @@ test('T22_UnreadableInput_IsNotAnEmptyPush', (t) => {
     'const g = require(process.argv[1]); const r = g.prePush({ remoteName: "origin", url: process.argv[2], input: JSON.parse(process.argv[3]) }); process.stdout.write(JSON.stringify(r));',
     path.join(fx.harness, 'scripts/hooks/public-push-guard.js'), fx.publicUrl, JSON.stringify(input)], {
     cwd: fx.work, encoding: 'utf8',
-    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull,
+    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(),
       TYCON_PUBLIC_PUSH_TREAT_AS_PUBLIC: fx.publicDir, TYCON_PUBLISH_DENYLIST: fx.list },
   });
   const unreadable = JSON.parse(call(null).stdout);
@@ -966,7 +967,7 @@ test('T22_UnreadableInput_IsNotAnEmptyPush', (t) => {
     'const g = require(process.argv[1]); process.stdout.write(String(g.prePush({ remoteName: "x", url: process.argv[2], input: null }).code));',
     path.join(fx.harness, 'scripts/hooks/public-push-guard.js'), fx.localUrl], {
     cwd: fx.work, encoding: 'utf8',
-    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull },
+    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig() },
   });
   assert.strictEqual(local.stdout, '0', local.stderr);
 });
@@ -1147,7 +1148,7 @@ test('T22_HistoryControl_BrokenIsCouldNotLook_AbsentIsSaidOutLoud', (t) => {
   assert.match(guard(fx, input, { args: [] }).stderr, /números de pedido .* NO se miraron/);
   const status = spawnSync(process.execPath, [path.join(fx.harness, 'scripts/hooks/public-push-guard.js'), 'status'], {
     cwd: fx.work, encoding: 'utf8',
-    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull, TYCON_PUBLISH_DENYLIST: fx.list },
+    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(), TYCON_PUBLISH_DENYLIST: fx.list },
   });
   assert.strictEqual(status.status, 1, status.stdout);
   assert.match(status.stdout, /números de pedido: NO se miden/);
@@ -1206,7 +1207,7 @@ function rangeGuard(fx, { base = 'main', head, branch, title, body, titleFile, b
   const r = spawnSync(process.execPath, [path.join(fx.harness, 'scripts/hooks/public-push-guard.js'), ...argv, ...args], {
     cwd, encoding: 'utf8',
     // sin GIT_ALLOW_PROTOCOL ni TYCON_PUBLIC_PUSH_TREAT_AS_PUBLIC: este modo no habla con ningún remoto
-    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull,
+    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(),
       ...(list ? { TYCON_PUBLISH_DENYLIST: list } : {}), ...env },
   });
   let json = null;
@@ -1435,7 +1436,7 @@ test('T67_PrNumber_InAGhTitle_AndInARefName_WithTheRealControl', (t) => {
   git(fx.work, ['remote', 'set-url', 'origin', 'https://github.com/acme/widgets.git']);
   const hook = (command) => spawnSync(process.execPath, [path.join(fx.harness, 'scripts/hooks/public-push-guard.js')], {
     cwd: fx.work, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: fx.work }), encoding: 'utf8',
-    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull, TYCON_PUBLISH_DENYLIST: fx.list },
+    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(), TYCON_PUBLISH_DENYLIST: fx.list },
   });
   for (const title of ['fix: lo que quedó del PR 1234', 'Sigue el Pull request 1234', 'cierra el pull request #1234']) {
     const r = hook(`gh pr create --title "${title}" --body "un cuerpo"`);
@@ -1451,7 +1452,7 @@ test('T67_PrNumber_InAGhTitle_AndInARefName_WithTheRealControl', (t) => {
   // y `status`, con el control en su lugar, dice que los números de pedido SE MIDEN (sin él dice que no: T22)
   const status = spawnSync(process.execPath, [path.join(fx.harness, 'scripts/hooks/public-push-guard.js'), 'status'], {
     cwd: fx.work, encoding: 'utf8',
-    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull, TYCON_PUBLISH_DENYLIST: fx.list },
+    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(), TYCON_PUBLISH_DENYLIST: fx.list },
   });
   assert.match(status.stdout, /números de pedido: se miden/);
   assert.doesNotMatch(status.stdout, /números de pedido: NO/);
@@ -1473,7 +1474,7 @@ test('T57_LineFacts_TheVariablesThatMoveTheGuard_AreSeenQuotedAndTheWayPowerShel
   // `push` no son asunto de este freno (frenarlas ahí sería frenar a un repo de producto)
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ppg-prod-')));
   try {
-    const sh = (dir, args) => spawnSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: dir, encoding: 'utf8', env: { ...cleanEnv(), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull, HOME: dir } });
+    const sh = (dir, args) => spawnSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: dir, encoding: 'utf8', env: { ...cleanEnv(), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(), HOME: dir } });
     const product = path.join(root, 'producto');
     const harness = path.join(root, 'arnes');
     for (const d of [product, harness]) { fs.mkdirSync(d); sh(d, ['init', '--quiet']); }
@@ -1492,7 +1493,7 @@ test('T57_LineFacts_TheVariablesThatMoveTheGuard_AreSeenQuotedAndTheWayPowerShel
     // de punta a punta, como lo llama la herramienta (en un proceso aparte: el freno deja constancia en la casa de quien corre)
     const hook = (cwd) => spawnSync(process.execPath, [path.join(REPO, 'scripts', 'hooks', 'public-push-guard.js')], {
       cwd, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: cmd }, cwd }), encoding: 'utf8',
-      env: { ...cleanEnv(), HOME: root, USERPROFILE: root, TYCON_HOME: path.join(root, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull },
+      env: { ...cleanEnv(), HOME: root, USERPROFILE: root, TYCON_HOME: path.join(root, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig() },
     });
     assert.strictEqual(hook(product).status, 0, 'en el repo de producto no frena');
     assert.strictEqual(hook(harness).status, 2, 'en el clon del arnés, sí');
@@ -1530,7 +1531,7 @@ test('T57_HookMode_AnEventItCannotRead_IsSaid_AndWithAPublishingGhInSight_DoesNo
   const fx = lab(t);
   const hook = (stdin) => spawnSync(process.execPath, [path.join(fx.harness, 'scripts/hooks/public-push-guard.js')], {
     cwd: fx.work, input: stdin, encoding: 'utf8',
-    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull, TYCON_PUBLISH_DENYLIST: fx.list },
+    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(), TYCON_PUBLISH_DENYLIST: fx.list },
   });
   const event = (command) => JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: fx.work });
   // no es JSON, y su texto trae un `gh` que publica: no corre
@@ -1567,7 +1568,7 @@ test('T57_GhFromAFolderGitWillNotOpen_IsNotAFolderThatIsNotAClone', (t) => {
   git(fx.work, ['remote', 'set-url', 'origin', 'https://github.com/acme/widgets.git']);
   const hook = (command, env = {}, cwd = fx.work) => spawnSync(process.execPath, [path.join(fx.harness, 'scripts/hooks/public-push-guard.js')], {
     cwd, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd }), encoding: 'utf8',
-    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull,
+    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(),
       TYCON_PUBLISH_DENYLIST: fx.list, ...env },
   });
   const dirty = `gh pr create --title "lo de ${TERM}" --body "un cuerpo"`;
@@ -1592,7 +1593,7 @@ test('T57_GhFromAFolderGitWillNotOpen_IsNotAFolderThatIsNotAClone', (t) => {
   // obligatoria.
   const noList = (command, cwd) => spawnSync(process.execPath, [path.join(fx.harness, 'scripts/hooks/public-push-guard.js')], {
     cwd, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd }), encoding: 'utf8',
-    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull },
+    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig() },
   });
   const unknownClean = noList('cd "$DESTINO" && gh pr create --title "un título" --body "un cuerpo"', nowhere);
   assert.strictEqual(unknownClean.status, 0, unknownClean.stderr);
@@ -1633,7 +1634,7 @@ test('T18_MergeSubject_TopicThenNumber_Passes_AndTheOtherServersFormIsInternalHi
   git(fx.work, ['remote', 'set-url', 'origin', 'https://github.com/acme/widgets.git']);
   const hook = (command, env = {}, cwd = fx.work) => spawnSync(process.execPath, [path.join(fx.harness, 'scripts/hooks/public-push-guard.js')], {
     cwd, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd }), encoding: 'utf8',
-    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull,
+    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(),
       TYCON_PUBLISH_DENYLIST: fx.list, ...env },
   });
   write(fx.root, 'cuerpo-del-merge.md', 'feat(x): una cosa\n\nEl detalle del cambio.\n');
@@ -1669,7 +1670,7 @@ test('T18b_BodyFileUnreadable_Blocks_AndTeachesTheReadableForm', (t) => {
   git(fx.work, ['remote', 'set-url', 'origin', 'https://github.com/acme/widgets.git']);
   const hook = (command, cwd = fx.work) => spawnSync(process.execPath, [path.join(fx.harness, 'scripts/hooks/public-push-guard.js')], {
     cwd, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd }), encoding: 'utf8',
-    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull,
+    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(),
       TYCON_PUBLISH_DENYLIST: fx.list },
   });
   const missing = path.join(fx.root, 'no-existe', 'cuerpo.md').split(path.sep).join('/');
@@ -1736,7 +1737,7 @@ function publishToMaint(fx, n, { changeList = true } = {}) {
   }
   git(fx.author, ['push', '--quiet', 'origin', fx.main]);
 }
-const labEnv = (fx, extra = {}) => ({ ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull,
+const labEnv = (fx, extra = {}) => ({ ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(),
   GIT_ALLOW_PROTOCOL: 'file', ...extra });
 function statusOf(fx, { args = [], env = {} } = {}) {
   const r = spawnSync(process.execPath, [path.join(fx.harness, 'scripts/hooks/public-push-guard.js'), 'status', ...args], { cwd: fx.work, encoding: 'utf8', env: labEnv(fx, env) });
@@ -2401,7 +2402,7 @@ test('T83 ElArbolEmpujado_NoDiceDeQueOrganizacionEsLaMaquina', (t) => {
 
 test('T84 Status_DiceDeQueOrganizacionEsElPerfil', (t) => {
   const other = orgLab(t, OTHER_ORG_REPOS);
-  const env = { ...cleanEnv(), HOME: other.home, TYCON_HOME: path.join(other.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull };
+  const env = { ...cleanEnv(), HOME: other.home, TYCON_HOME: path.join(other.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig() };
   const run = (fx) => spawnSync(process.execPath, [path.join(fx.harness, 'scripts/hooks/public-push-guard.js'), 'status'], { cwd: fx.root, encoding: 'utf8', env: { ...env, HOME: fx.home, TYCON_HOME: path.join(fx.home, '.tycon') } });
   assert.match(run(other).stdout, /otra organización/);
   assert.match(run(orgLab(t, OWNER_REPOS)).stdout, /máquina del equipo: sí/);
@@ -2627,7 +2628,7 @@ test('T93 ApiDeContenidos_EscribirEsUnEmpuje_LeerPasa', (t) => {
   git(fx.work, ['remote', 'set-url', 'origin', 'https://github.com/acme/widgets.git']);
   const hook = (command, cwd = fx.work) => spawnSync(process.execPath, [path.join(fx.harness, 'scripts/hooks/public-push-guard.js')], {
     cwd, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd }), encoding: 'utf8',
-    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull,
+    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(),
       TYCON_PUBLISH_DENYLIST: fx.list },
   });
   // el contenido limpio, en base64 como lo pide la API: el freno no lo puede leer y tampoco hace falta

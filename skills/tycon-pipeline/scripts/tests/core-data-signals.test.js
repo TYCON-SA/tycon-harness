@@ -20,13 +20,14 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { emptyGitConfig } = require('../../../../scripts/tests/lib/empty-git-config.js');
 const { spawnSync, execFileSync } = require('child_process');
 
 // git sin la configuración global ni la del sistema de la máquina, en este proceso y en los que lanza (la biblioteca que
 // mide también corre git): un `core.autocrlf=input` global de quien corre la prueba cambia lo que guarda el primer commit
 // de un repo de juguete, y T20 vería cambiado un renglón que no cambió. Tampoco la que llega por el ambiente
 // (`GIT_CONFIG_COUNT` y sus pares, `GIT_CONFIG_PARAMETERS`)
-process.env.GIT_CONFIG_GLOBAL = os.devNull;
+process.env.GIT_CONFIG_GLOBAL = emptyGitConfig();
 process.env.GIT_CONFIG_NOSYSTEM = '1';
 for (const k of Object.keys(process.env)) if (/^GIT_CONFIG_(?:COUNT|KEY_\d+|VALUE_\d+|PARAMETERS)$/.test(k)) delete process.env[k];
 

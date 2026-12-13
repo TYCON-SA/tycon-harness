@@ -26,6 +26,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { fakeHomeEnv } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'fake-home.js'));
 const { spawnSync } = require('child_process');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
@@ -63,7 +64,7 @@ function volcado(home, nombre, marker) {
 }
 const CERRADA = (id = '1.1') => ({ storyId: id, stepsPending: [], stepsCompleted: [0, 1, 2, 3, 4, 5, 6, 7, 8] });
 /** El ambiente de una persona delante: sin nada de la sesión real ni de integración continua. */
-const ENV = (home, extra = {}) => Object.assign({ PATH: process.env.PATH, HOME: home, TMPDIR: path.join(BASE, 'tmp'), TYCON_PROFILE: '0' }, extra);
+const ENV = (home, extra = {}) => Object.assign({ PATH: process.env.PATH, ...fakeHomeEnv(home), TMPDIR: path.join(BASE, 'tmp'), TYCON_PROFILE: '0' }, extra);
 fs.mkdirSync(path.join(BASE, 'tmp'), { recursive: true });
 
 /** Corre `marker.js clear` con un marcador activo de juguete en el HOME dado. */
