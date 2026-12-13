@@ -1094,7 +1094,7 @@ test('SuitesRed_NamesThePullRequestsSinceItsLastGreenNight', () => {
 /** Sólo los números de pedido que nombra la línea: el resto (la carpeta del clon, los identificadores del rango) cambia
  * en cada corrida y puede llevar cualquier dígito. */
 function prList(extra) {
-  const m = /privado: (.*?)(?: \(la lista entera|, y \d+ commit|$)/.exec(extra);
+  const m = /privado: (.*?)(?: \(la lista entera|,? y \d+ commit| · |$)/.exec(extra);
   assert.ok(m && m[1], `la línea nombra los pedidos del privado:\n${extra}`);
   return m[1];
 }
