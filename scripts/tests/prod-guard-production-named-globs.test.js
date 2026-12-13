@@ -151,6 +151,8 @@ test('NombreProtegidoDeletreadoConComodines_Frena @fix-T-1069', (t) => {
     // zsh sí cierra una clase con una barra adentro: `.tyco[n/]` es `.tycon`
     [`rm -rf ${T.slice(0, -1)}[n/]`, m.casa],
     [`rm ${e}/[p/]roduction-index.json`],
+    // si la lectura de bash del tramo sale ilegible, queda la de zsh
+    [`rm -rf .tyc[o/${'{a},b}'.repeat(7)}x]n`, m.casa],
     [`rm ${e}/["\$(echo "p]")"]roduction-index.json`],
     [`rm ${e}/[\`echo ]\`p]roduction-index.json`],
     // fuera de la carpeta del estado cuenta el nombre, como el literal

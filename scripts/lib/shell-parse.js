@@ -1363,9 +1363,11 @@ function parsear(raw, ctx, asignacion, subst) {
         // Las dos lecturas: la de bash sigue letra por letra hasta ese cierre, la de zsh es cualquier letra
         const cierreZsh = cierre > 0 ? -1 : cierreDeClase(s, k0, saltarCerrado, cierresCrudosZsh, true);
         if (cierreZsh > 0 && cierreZsh < fin) {
+          // si la lectura de bash del tramo sale ilegible, queda la de zsh: la de bash tiene el `[` como letra
           const deBash = [lit('\\[')];
-          secuencia(i + 1, cierreZsh + 1, deBash);
-          dst.push(alt([deBash, [lit('?')]])); i = cierreZsh; continue;
+          let bashSeLee = true;
+          try { secuencia(i + 1, cierreZsh + 1, deBash); } catch (e) { if (!(e instanceof Indecidible)) throw e; bashSeLee = false; }
+          dst.push(bashSeLee ? alt([deBash, [lit('?')]]) : lit('?')); i = cierreZsh; continue;
         }
         dst.push(lit('\\[')); continue;
       }
