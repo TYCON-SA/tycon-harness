@@ -133,3 +133,48 @@ test('FailedQuery_VerboYaVisto_LaOpcionCorta: la opción del conector se saltea 
     'az repos pr --org u list', 'gh pr -R o/r list']) assert.strictEqual(clase(c), 'consulta', c);
   for (const c of ['az repos pr set-vote -p x show', 'az repos pr create --org u list', 'gh pr create -R o/r list']) assert.strictEqual(clase(c), 'otro', c);
 });
+
+// Corre el gancho entero como lo corre Claude Code, con el comando y lo que imprimió
+const runHook = (command, stdout) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fq-for-'));
+  const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command }, tool_response: { stdout, stderr: '' } });
+  return spawnSync(process.execPath, [HOOK], { input, encoding: 'utf8', windowsHide: true, env: { ...process.env, HOME: home, USERPROFILE: home } });
+};
+const FOR_WITH_QUERY = 'for n in 2740 2742 2743; do echo $n $(gh pr view $n --repo o/r --json state --jq .state); done';
+
+// 🔴 Falla con: el `echo $n` que imprime el `$(…)` quedaba como cabecera, su variable cubría el renglón entero y los
+// renglones con datos se descontaban como «del echo»: el aviso de vacío salía igual (T-1041)
+test('FailedQuery_ForConSubstitucionQueImprimeDatos_NoAvisa: el for que imprime «$n $(consulta)» con datos calla', () => {
+  for (const command of [FOR_WITH_QUERY, FOR_WITH_QUERY.replace('; do ', '; do\n  ').replace('; done', '\ndone'),
+    'for n in 2740 2742; do echo "$n" $(gh pr view $n --json state --jq .state 2>/dev/null); done']) {
+    const r = runHook(command, '2740 MERGED\n2742 MERGED\n2743 OPEN\n');
+    assert.strictEqual(r.status, 0, `${command}: ${r.stderr}`);
+  }
+  assert.strictEqual(runHook(FOR_WITH_QUERY, '2740\n2742 OPEN\n2743\n').status, 0, 'con un renglón con datos ya no es vacío');
+  // la misma causa con la consulta en una variable, con la lista del for de otra consulta, y con palabras entre comillas
+  for (const [command, stdout] of [
+    ['for n in 2740 2742; do s=$(gh pr view $n --json state --jq .state); echo "$n $s"; done', '2740 MERGED\n2742 OPEN\n'],
+    ['for n in $(cat list); do echo $n $(gh pr view $n --json state --jq .state); done', '2740 MERGED\n'],
+    ['for t in "a b" "c d"; do echo $t $(gh pr list --search "$t" --jq .x); done', 'a b 12\nc d\n'],
+  ]) assert.strictEqual(runHook(command, stdout).status, 0, command);
+});
+
+// 🔴 Falla con: el arreglo de T-1041 tomaba cualquier renglón del echo como dato y dejaba de avisar el vacío de verdad
+test('FailedQuery_SubstitucionVaciaConCodigoTapado_SigueAvisando: si el $(…) no trajo nada, avisa', () => {
+  for (const stdout of ['2740\n2742\n2743\n', '2740 \n2742 \n2743 \n']) {
+    const r = runHook(FOR_WITH_QUERY, stdout);
+    assert.strictEqual(r.status, 2, JSON.stringify(stdout));
+    assert.match(r.stderr, /VACÍO/);
+    assert.match(r.stderr, /dentro de un \$\(…\)/);
+  }
+  const alone = runHook('echo $(gh pr list --json number --jq .[].number)', '\n');
+  assert.strictEqual(alone.status, 2, alone.stderr);
+  // cuando no se sabe cuánto ocupa la variable del echo (`echo -n` pega las vueltas, `read` trae varias palabras, la
+  // palabra del for lleva espacios), el renglón entero sigue siendo del echo: el vacío se avisa
+  for (const [command, stdout] of [
+    ['for n in 2740 2742; do echo -n $n $(gh pr view $n --json state --jq .state); done', '2740 2742 '],
+    ['while read n t; do echo $n $t $(gh pr view $n --json state --jq .state); done < f', '2740 arreglo del lector\n2742 otra cosa\n'],
+    ['for t in "a b" "c d"; do echo $t $(gh pr list --search "$t" --jq .x); done', 'a b\nc d\n'],
+    ['for n in 2740 2742; do s=$(gh pr view $n --json state --jq .state); echo "$n $s"; done', '2740\n2742\n'],
+  ]) assert.strictEqual(runHook(command, stdout).status, 2, command);
+});

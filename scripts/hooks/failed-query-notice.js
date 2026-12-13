@@ -23,7 +23,8 @@
  *     comando falla, el modelo ve «Exit code N» igual (el harness lo devuelve así); sólo pierde el
  *     mensaje. Y si la respuesta ya dice que falló, el hook calla — el modelo lo está viendo.
  *     La salida se ATRIBUYE: las líneas que imprimió un `echo`/`printf` del mismo comando (los
- *     encabezados «== SR ==» de ejemplo) se descuentan antes de decidir si quedó vacío.
+ *     encabezados «== SR ==» de ejemplo) se descuentan antes de decidir si quedó vacío. Un `echo $n $(consulta)`
+ *     imprime la consulta en su mismo renglón: lo que sigue al texto del echo es salida de la consulta, no cabecera.
  *  2. Lo propio de cada plataforma, como «ese proyecto no existe en la organización». Lo dice su conector.
  *
  * LO DE CADA PLATAFORMA lo trae su conector, en `integrations/<conector>/scripts/query-notice.js` del mismo árbol:
@@ -206,23 +207,58 @@ function salidaAtribuida(cmd, stdout) {
     const m = seg.sep === '$(' && segs[i + 1] && /(?:^|[\s;])([A-Za-z_][A-Za-z0-9_]*)=$/.exec(seg.texto);
     if (m && clasificar(segs[i + 1].texto).clase === 'consulta') deConsulta.add(m[1]);
   });
-  for (const seg of segs) {
+  // La variable de un `for` vale lo que dice su lista: con palabras escritas, una de ellas («for n in 2740 2742»); con
+  // una expansión sin comillas (`$LISTA`, `$(…)`), una palabra sin espacios. Con comillas alrededor de una expansión
+  // o un comodín de archivos, no se sabe: queda afuera y vale cualquier texto, como cualquier otra variable.
+  const delFor = new Map();
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  segs.forEach((seg) => {
+    const m = /^(?:do\s+)?for\s+([A-Za-z_]\w*)\s+in(?:\s+(\S.*))?$/.exec(seg.texto.trim());
+    if (!m) return;
+    const lista = m[2] || '';
+    if (!lista.trim()) { if (seg.sep === '$(') delFor.set(m[1], '(?:\\S*)'); return; }
+    if (/["'][^"']*\$/.test(lista)) return;
+    const vals = tokens(lista);
+    if (!vals.length || vals.some((v) => !v || /[*?[\\]/.test(v))) return;
+    delFor.set(m[1], vals.some((v) => /[$`]/.test(v)) ? '(?:\\S*)' : `(?:${vals.map(esc).join('|')})`);
+  });
+  const variable = /\\\$(?:\\\{)?(\w+)(?:[^}]*\\\})?/g;
+  // el espacio pegado a una variable es opcional: «etiqueta: $R» con R vacío imprime «etiqueta:» (el trim se lo come)
+  const espacioOpcional = (re) => re.replace(/ (\((?:\?:)?(?:\.|\\S)\*\))/g, ' ?$1').replace(/(\((?:\?:)?(?:\.|\\S)\*\)) /g, '$1 ?');
+  segs.forEach((seg, i) => {
     const c = clasificar(seg.texto);
-    if (c.clase !== 'echo') continue;
+    if (c.clase !== 'echo') return;
+    const banderas = c.argv.slice(1).filter((a) => /^-[neE]+$/.test(a));
     const args = c.argv.slice(1).filter((a) => !/^-[neE]+$/.test(a));
     const lit = (c.cmd === 'printf' ? (args[0] || '') : args.join(' ')).replace(/\\n/g, '\n');
+    // `echo $n $(<consulta> $n …)`: el cortador deja el echo en `echo $n` y la consulta aparte, pero lo que imprime la
+    // consulta sale en el MISMO renglón del echo: lo que sigue al texto del echo es salida de la consulta (la captura
+    // del final). Sólo cuando se sabe cuánto ocupa cada variable del echo (la de un `for`, o una llena con una
+    // consulta) y el echo termina el renglón (sin `-n`); si no, el renglón entero se toma como del echo, como antes:
+    // un vacío de verdad no se deja de avisar.
+    // `echo -n` no corta el renglón: lo de varias vueltas queda pegado y el renglón no dice qué es de cada variable
+    const sinCorte = c.cmd === 'echo' && banderas.some((b) => b.includes('n'));
+    const conSuConsulta = c.cmd === 'echo' && seg.sep === '$(' && segs[i + 1] && clasificar(segs[i + 1].texto).clase === 'consulta' && !sinCorte;
+    if (conSuConsulta) {
+      let sabido = true;
+      const pre = esc(lit.trim()).replace(variable, (_, nombre) => {
+        if (deConsulta.has(nombre)) return '(.*)';
+        if (delFor.has(nombre)) return delFor.get(nombre);
+        sabido = false;
+        return '';
+      });
+      if (sabido) { literales.add(espacioOpcional('^' + (pre ? pre + ' ' : '') + '(.*)$')); return; }
+    }
     for (const l of lit.split('\n')) {
       if (!l.trim()) continue;
       // Una variable se captura: la línea es «del echo» sólo si la variable NO trajo nada. «tok=$TOK» con
       // «tok=» en pantalla → texto del echo (la consulta devolvió vacío); «resultado: $R» con
       // «resultado: succeeded» → ESO es la salida de la consulta, y no se descuenta.
-      // el espacio pegado a una variable es opcional: «etiqueta: $R» con R vacío imprime «etiqueta:» (el trim se lo come)
-      const re = '^' + l.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-        .replace(/\\\$(?:\\\{)?(\w+)(?:[^}]*\\\})?/g, (_, nombre) => (deConsulta.has(nombre) ? '(.*)' : '(?:.*)'))
-        .replace(/ (\((?:\?:)?\.\*\))/g, ' ?$1').replace(/(\((?:\?:)?\.\*\)) /g, '$1 ?') + '$';
-      literales.add(re);
+      const re = '^' + esc(l.trim())
+        .replace(variable, (_, nombre) => (deConsulta.has(nombre) ? '(.*)' : ((!sinCorte && delFor.get(nombre)) || '(?:.*)'))) + '$';
+      literales.add(espacioOpcional(re));
     }
-  }
+  });
   const patrones = [...literales].map((r) => new RegExp(r));
   const delEcho = (l) => patrones.some((re) => { const m = re.exec(l); return m && m.slice(1).every((g) => !g || !g.trim()); });
   return lineas.filter((l) => l.trim() && !delEcho(l.trim())).join('\n');
