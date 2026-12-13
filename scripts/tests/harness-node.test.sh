@@ -517,7 +517,7 @@ SPEED="$(node -e '
 const H = require(process.argv[1]); const fs = require("fs"); const path = require("path"); const base = process.argv[2]; const raiz = process.argv[3];
 const bad = [];
 const t = (cond, what) => { if (!cond) bad.push(what); };
-const env = Object.assign({}, process.env, { TYCON_HARNESS_NODE: "0" });
+const env = Object.assign({}, process.env, { TYCON_HARNESS_NODE: "0", PATH: "", Path: "" });
 const at = (s) => () => ({ seconds: s });
 const f = (o) => H.hookSpeedFacts(Object.assign({ tree: raiz, env, execPath: "C:/Program Files/nodejs/node.exe" }, o));
 const winFast = f({ platform: "win32", measure: at(0.08) });
@@ -530,6 +530,20 @@ t(winSlow && /el Node que usan los frenos/.test(winSlow.line), "sin Node propio 
 t(f({ platform: "darwin", measure: at(0.08) }) === null && f({ platform: "linux", measure: at(0.25) }) === null, "Mac y Linux rápidos: no dicen nada (el tope no cuenta como lento)");
 const macSlow = f({ platform: "darwin", measure: at(0.3), execPath: "/usr/local/bin/node" });
 t(macSlow && macSlow.level === "warn" && macSlow.line.includes("(/usr/local/bin/node)"), "Mac lento: aviso con la ruta");
+// sin el Node del arnés en los hooks, se mide y se nombra el primer node del PATH
+fs.mkdirSync(path.join(base, "pn", "bin"), { recursive: true }); fs.writeFileSync(path.join(base, "pn", "bin", "node"), "");
+const conPath = f({ platform: "linux", measure: at(0.4), env: Object.assign({}, env, { PATH: path.join(base, "nada") + ":" + path.join(base, "pn", "bin") }) });
+t(conPath && conPath.line.includes("el Node que usan los frenos (" + fs.realpathSync(path.join(base, "pn", "bin", "node")) + ")") && conPath.json.own === false, "sin Node propio: el node del PATH");
+// el Node del arnés presente pero los hooks con node (casa con espacio en Windows): no se nombra el del arnés
+let medido = null;
+const presente = f({ platform: "win32", measure: (o) => { medido = o.bin; return { seconds: 0.4 }; }, interpret: () => ({ own: false, present: true, bin: "C:/Users/Juan Perez/.tycon/node/current/node.exe" }) });
+t(presente && !/Juan Perez/.test(presente.line) && medido === "C:/Program Files/nodejs/node.exe" && /el Node que usan los frenos/.test(presente.line), "Node del arnés presente sin los hooks: se mide y se nombra el que usan");
+// con los hooks en el Node del arnés: su ruta real y la carpeta de sus versiones
+const propio = f({ platform: "linux", measure: at(0.4), env: Object.assign({}, env, { TYCON_HOME: path.join(base, "casa") }), interpret: () => ({ own: true, present: true, bin: "/no/existe/node" }) });
+t(propio && propio.line.includes("el Node del arnés (/no/existe/node; para que valga también con las versiones que vengan, la carpeta " + path.join(base, "casa", "node") + ")") && propio.json.own === true, "Node propio: el binario y la carpeta de sus versiones");
+let pidio = null;
+f({ platform: "linux", measure: at(0.1), env: Object.assign({}, env, { TYCON_NODE_BIN: "/atajo" }), interpret: (o) => { pidio = o.env.TYCON_NODE_BIN; return { own: false }; } });
+t(pidio === "", "sin el atajo TYCON_NODE_BIN: el intérprete se mira de verdad");
 const vencido = f({ platform: "linux", measure: () => ({ seconds: null, timeout: true }) });
 t(vencido && vencido.level === "warn" && /pasó los 10 s/.test(vencido.line) && vencido.json.slow === true, "plazo vencido: muy lento");
 const roto = (p) => f({ platform: p, measure: () => ({ seconds: null, error: "ENOENT" }) });

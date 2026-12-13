@@ -649,28 +649,52 @@ function measureHookSpeed({ bin, hookFile, runs = HOOK_SPEED_RUNS, run = timeHoo
   return { seconds: times[Math.floor(times.length / 2)] };
 }
 
+/** El primer `node` del PATH del ambiente (el que arranca un hook escrito como `node "<guion>"`), o null. */
+function pathNode(env, platform) {
+  const raw = (env && (env.PATH || env.Path)) || '';
+  const name = platform === 'win32' ? 'node.exe' : 'node';
+  for (const dir of raw.split(platform === 'win32' ? ';' : ':')) {
+    if (!dir) continue;
+    const f = path.join(dir, name);
+    try { if (fs.statSync(f).isFile()) return f; } catch (_) { /* no está en esta carpeta */ }
+  }
+  return null;
+}
+
 /**
  * La línea de `doctor` sobre el arranque de los frenos: en Windows siempre (dato si es rápido, aviso si es lento); en Mac
  * y Linux sólo cuando es lento. Nunca rojo y nunca toca el antivirus: dice qué Node excluir y quién lo hace. Bajo la
- * comprobación de salud no mide (`null`). → `{ level, line, json }` o `null` si no hay nada que decir.
+ * comprobación de salud no mide (`null`). `measure`, `execPath` e `interpret` se reemplazan en las pruebas.
+ * → `{ level, line, json }` o `null` si no hay nada que decir.
  */
-function hookSpeedFacts({ tree = DEFAULT_TREE, env = process.env, platform = process.platform, health = false, measure = measureHookSpeed, execPath = process.execPath } = {}) {
+function hookSpeedFacts({ tree = DEFAULT_TREE, env = process.env, platform = process.platform, health = false, measure = measureHookSpeed, execPath = process.execPath, interpret = interpreter } = {}) {
   if (health) return null;
   const hookFile = path.join(tree, ...HOOK_SPEED_REL);
   if (!fs.existsSync(hookFile)) return null;
   const windows = platform === 'win32';
-  let bin = execPath;
+  const native = (p) => (windows ? String(p).replace(/\//g, '\\') : fwd(p));
+  // el Node con el que se escriben los hooks: el del arnés sólo si los hooks lo usan (`own`); si no, el `node` del PATH
+  let bin = null;
   let own = false;
-  try { const interp = interpreter({ tree, env, platform }); if (interp.present && interp.bin) { bin = interp.bin; own = true; } } catch (_) { bin = execPath; }
-  const shown = windows ? String(bin).replace(/\//g, '\\') : fwd(bin);
-  const json = { seconds: null, slow_over: HOOK_SPEED_SLOW_S, slow: null, node: shown, reason: null };
+  let nodeDir = null;
+  try {
+    const interp = interpret({ tree, env: Object.assign({}, env, { TYCON_NODE_BIN: '' }), platform });
+    if (interp.own && interp.bin) { bin = interp.bin; own = true; nodeDir = TH.harnessNode({ env, platform }).dir; }
+  } catch (_) { bin = null; }
+  if (!bin) bin = pathNode(env, platform) || execPath;
+  // la ruta real del binario (en Windows `current` es una unión) y, con el del arnés, la carpeta que trae todas sus versiones
+  let realBin = bin;
+  try { realBin = fs.realpathSync(bin); } catch (_) { realBin = bin; }
+  const shown = native(realBin);
+  const target = own ? `el Node del arnés (${shown}; para que valga también con las versiones que vengan, la carpeta ${native(nodeDir)})` : `el Node que usan los frenos (${shown})`;
+  const json = { seconds: null, slow_over: HOOK_SPEED_SLOW_S, slow: null, node: shown, own, reason: null };
   let m;
   try { m = measure({ bin, hookFile }); } catch (e) { m = { seconds: null, error: e.message }; }
   if (m.error) {
     json.reason = `no arrancó (${m.error})`;
     return windows ? { level: 'warn', line: `arranque de los frenos: no lo pude medir (${json.reason})`, json } : null;
   }
-  const advice = `casi siempre es el antivirus, que revisa cada arranque de Node. Arreglo: pedile a quien administra la máquina que excluya del análisis en tiempo real ${own ? 'el Node del arnés' : 'el Node que usan los frenos'} (${shown}). El arnés no toca el antivirus`;
+  const advice = `casi siempre es el antivirus, que revisa cada arranque de Node. Arreglo: pedile a quien administra la máquina que excluya del análisis en tiempo real ${target}. El arnés no toca el antivirus`;
   if (m.timeout) {
     json.slow = true;
     json.reason = `pasó los ${HOOK_SPEED_TIMEOUT_MS / 1000} s`;
