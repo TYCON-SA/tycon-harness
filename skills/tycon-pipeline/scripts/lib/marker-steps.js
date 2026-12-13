@@ -914,7 +914,8 @@ function cmdResumeAutonomy(argv) {
   }
   const no = (codigo, motivo) => { console.error(`🔒 marker.js resume-autonomy: ${motivo}`); process.exit(codigo); };
   const cual = ad.panico(STATE_DIR, process.env);
-  if (cual) no(1, `el botón de pánico sigue puesto (${cual}): sacalo antes. No pido la firma.`);
+  // no dice cómo se levanta: lo lee el agente detenido, y el botón lo levanta la persona
+  if (cual) no(1, `el botón de pánico sigue puesto (${cual}): lo levanta la persona, no el agente. No pido la firma.`);
   // la detención puede ser de un marcador sin historia: se lee tal como está
   let marker = null;
   try { marker = readOwnMarkerRaw(); } catch (e) { no(2, `no pude leer el marcador de esta sesión (${e.code || e.message}): no pido la firma.`); }

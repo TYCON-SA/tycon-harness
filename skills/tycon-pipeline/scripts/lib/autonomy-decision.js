@@ -401,9 +401,12 @@ function textoDelBloqueo({ anotado }) {
     + 'corré `marker.js resume-autonomy`, que te da el cuadro para mostrarle en esta pestaña; si esta sesión la abrió la coordinadora, avisale que hay un cuadro esperando acá.';
 }
 
-/** Lo que dice la detención por el botón de pánico: ese freno lo levanta una persona a mano. */
-const textoDelPanico = (cual) => `Este freno es el botón de pánico (${cual}): se levanta sacando el archivo STOP_AUTONOMY de la carpeta del estado o la variable ` +
-  'STOP_AUTONOMY=1. No deja renglón en la lista de firmas de la persona, y resume-autonomy no lo saca.';
+/**
+ * Lo que dice la detención por el botón de pánico: ese freno lo levanta una persona a mano. El texto no dice cómo: lo lee
+ * el agente detenido, y con la receta a la vista se lo levantaría solo.
+ */
+const textoDelPanico = (cual) => `Este freno es el botón de pánico (${cual}): lo levanta la persona, a mano, no el agente: no le dictes cómo. ` +
+  'No deja renglón en la lista de firmas de la persona, y resume-autonomy no lo saca.';
 
 /** El recordatorio a una sesión detenida que despierta con un mensaje que no es de la persona. */
 function recordatorio({ casa, sesion, marker }) {

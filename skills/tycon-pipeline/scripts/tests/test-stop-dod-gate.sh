@@ -226,8 +226,9 @@ fi
 # con ver la palabra STOP_AUTONOMY en cualquier contexto, así que una pista vieja y una nueva pasarían igual.
 echo '{"storyId":"X","autonomous":true,"iter":0,"checks":{"tests":"green","acmatrix":"red:exit=1"}}' > "$MK"
 OUTN=$(run)
-if echo "$OUTN" | grep -q '"decision":"block"' && echo "$OUTN" | grep -q 'runtime-waiver' && echo "$OUTN" | grep -q 'waitingForHuman'; then
-  echo "✓ N sólo acmatrix rojo → block CON pista del waiver TTY y del tercer estado"
+if echo "$OUTN" | grep -q '"decision":"block"' && echo "$OUTN" | grep -q 'runtime-waiver' && echo "$OUTN" | grep -q 'waitingForHuman' \
+  && ! echo "$OUTN" | grep -q 'STOP_AUTONOMY'; then
+  echo "✓ N sólo acmatrix rojo → block CON pista del waiver TTY y del tercer estado, sin nombrar el apagado de la máquina (T-1024)"
 else
   echo "✗ N — el bloqueo por acmatrix no dice cómo salir (waiver TTY / waitingForHuman)"; fail=1
 fi

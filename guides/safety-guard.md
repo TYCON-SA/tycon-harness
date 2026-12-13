@@ -345,6 +345,26 @@ nada, ya nada las pide, y su fila de [las firmas del dueño](owner-signatures.md
 ahí porque sin ellas un perfil del equipo que las nombra en `approvals.owner_only` se leería roto; sacarlas pide migrar
 ese perfil.
 
+### Los salteos de los otros frenos
+
+Algunos frenos fuera de este tienen una salida puntual, para un comando. Su cartel no la nombra: con la receta a la
+vista, el agente la usaba solo en vez de arreglar lo que el freno le marcaba. El cartel le dice que saltearlo lo decide la
+persona y que no le dicte cómo. Esta lista es para la persona: decide ella, y si dice que sí, el agente pega la salida
+al comando, o lo corre ella en su terminal. Cada uso queda en `bypass.log` de la carpeta de estado.
+
+| Freno | Qué frena | La salida puntual |
+|---|---|---|
+| `pr-auto-complete-guard.js` | El pedido a `main` armado a mano sin las banderas de cierre, o un update que las apaga (retener una entrega) | `TYCON_PR_BY_HAND=1` pegado al comando |
+| `engram-pre-commit.sh` | El commit cuyo índice de memoria pierde entradas | `TYCON_ENGRAM_MANIFEST_OK=1` pegado al `git commit` |
+| `stash-guard.js` | El `git stash` que se llevaría archivos de otra sesión viva | `TYCON_STASH_GUARD_OK=1` pegado al comando |
+| `session-collision-guard.js` | Tocar git con otra sesión viva en la misma copia | `TYCON_SESSION_GUARD_OK=1` pegado al comando |
+| `test-scope-guard-pre.sh` | La suite completa fuera del portón | `TYCON_FULL_SUITE=1` con el comando ([test-execution-discipline.md](test-execution-discipline.md)) |
+
+Los interruptores que apagan un control para toda la sesión (`TYCON_ROSTER_GATE`, `TYCON_ADVISORS_GATE`,
+`TYCON_ATDD_COMMIT_GATE` y los demás de la lista de variables, `scripts/lib/env-switches.json`) los lee el gancho del
+entorno de la herramienta: pegados al comando no hacen nada. Los pone la persona antes de abrir la sesión. Que el agente
+los persista lo frenan `HARNESS-C1` (el `.zshrc`) y `HARNESS-C2` (la configuración de la herramienta).
+
 ### El estado de la historia y el marcador
 
 Cuando el freno le niega cerrar una ejecución en rojo, un agente puede buscar otro camino: escribir el estado de la

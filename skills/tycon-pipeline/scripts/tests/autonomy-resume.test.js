@@ -554,12 +554,14 @@ test('T11 BotonDePanico_SinRenglon_YNoSeRetoma @story-8.298 @ac-11', (t) => {
   const h = cierre(c);
   assert.ok(h.out && h.out.decision === 'block', JSON.stringify(h.out));
   assert.match(h.out.reason, /hard-escape/);
-  assert.match(h.out.reason, /botón de pánico \(el archivo STOP_AUTONOMY\).*sacando el archivo/);
+  assert.match(h.out.reason, /botón de pánico \(el archivo STOP_AUTONOMY\): lo levanta la persona/);
+  // T-1024: no le dice al agente detenido cómo levantarlo
+  assert.doesNotMatch(h.out.reason, /sacando|carpeta del estado|STOP_AUTONOMY=1/);
   assert.strictEqual(filas(c).length, 0, 'sin renglón');
   assert.strictEqual(leerMarcador(c).needs_human, true);
   let r = marker(c, ['resume-autonomy'], { preload: VIGIA, env: { SENTINEL: sentinel } });
   assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
-  assert.match(r.stderr, /el botón de pánico sigue puesto \(el archivo STOP_AUTONOMY\): sacalo antes/);
+  assert.match(r.stderr, /el botón de pánico sigue puesto \(el archivo STOP_AUTONOMY\): lo levanta la persona, no el agente/);
   assert.ok(!fs.existsSync(sentinel), 'no pide la firma');
   fs.unlinkSync(path.join(c.estado, 'STOP_AUTONOMY'));
   // la variable, en el entorno de cada proceso
@@ -571,7 +573,7 @@ test('T11 BotonDePanico_SinRenglon_YNoSeRetoma @story-8.298 @ac-11', (t) => {
   assert.strictEqual(filas(c2).length, 0);
   r = marker(c2, ['resume-autonomy'], { env: { STOP_AUTONOMY: '1', SENTINEL: sentinel }, preload: VIGIA });
   assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
-  assert.match(r.stderr, /el botón de pánico sigue puesto \(la variable STOP_AUTONOMY=1\): sacalo antes/);
+  assert.match(r.stderr, /el botón de pánico sigue puesto \(la variable STOP_AUTONOMY=1\): lo levanta la persona, no el agente/);
   assert.ok(!fs.existsSync(sentinel));
 });
 
