@@ -74,6 +74,8 @@
 
 // Antes de todo módulo del arnés: el hilo principal sólo mira el reloj, y este mismo archivo corre en un hilo aparte
 const { isMainThread, workerData, parentPort } = require('worker_threads');
+// la salida llega entera, en el hilo que escribe
+if (require.main === module && isMainThread) try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, como estaba */ }
 let relojRoto = null;
 if (require.main === module && isMainThread) {
   try {
@@ -226,8 +228,7 @@ const { expandirRuta } = require('./lib/command-vars.js');
 // nombre y deja su renglón, como un `require` de arriba del freno entero
 const { BORRA_O_MUEVE, MENCIONA_HISTORIA, RAIZ_DEL_ARNES, SHELL_CON_C, archivoQueNoCompila, TOPE_DE_CABECERAS, variantesConSeparador, archivoQueNoEsElInstalado, blancoPorRedireccion, corredoresDeLaOrganizacion, esPiezaDelArnes, expandirLlaves, leadingCd, nativePath, programasPorEntrada, repoConHistorias, splitSegments, subcomandosComoComodin, vaAUnShell } = parte(() => require('./lib/bash-gate-words.js'));
 const { algunOpenEscribe, comodinDelShell, estadoDeHistoria, expandirComodin, inlineStoryText, resolveTarget, sinCierre, sinComentarioAlFinal } = parte(() => require('./lib/bash-gate-expansions.js'));
-// el lector común (scripts/lib/shell-parse.js, al lado o en el arnés instalado) dice qué escribe cada comando: sin él,
-// frena todo y lo nombra
+// el lector común (scripts/lib/shell-parse.js) dice qué escribe cada comando: sin él, frena todo y lo nombra
 if (typeof (require('./lib/bash-gate-expansions.js').partidorComun() || {}).leerComando !== 'function') {
   throw new Error('scripts/lib/shell-parse.js no trae el lector común de comandos (leerComando)');
 }

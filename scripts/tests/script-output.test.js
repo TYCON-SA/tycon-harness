@@ -141,11 +141,8 @@ const FUERA_DE_LA_REGLA = {
   'skills/tycon-pipeline/scripts/lib/coverage-wrapper.js': 'envoltorio de la cobertura',
 };
 // Los frenos (deciden si un comando o una edición pasa) que faltan: los toca un pedido abierto, y tocarlos ahora choca.
-// Entran con ese pedido, con su suite: T-1003.
-const FRENOS_PARA_DESPUES = [
-  // va con el #2734, que lo pasa al lector común
-  'skills/tycon-pipeline/scripts/on-bash-write-gate.js',
-];
+// Entran con ese pedido, con su suite (T-1003). Hoy no falta ninguno.
+const FRENOS_PARA_DESPUES = [];
 const AFUERA = new Set([...Object.keys(FUERA_DE_LA_REGLA), ...FRENOS_PARA_DESPUES]);
 
 // renglón por renglón, sin comentarios: un `/*` dentro de un texto no abre un bloque que tape el resto
