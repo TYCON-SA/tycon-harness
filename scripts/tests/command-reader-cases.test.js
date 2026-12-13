@@ -3,6 +3,7 @@
 // command-reader-cases.test.js — la tabla de casos del lector común de comandos (U1b): cada falla vieja de la familia
 // «lector de comandos» es un caso, y el lector común los pasa todos. Más el contrato de los nombres viejos, que reenvían
 // al lector común y devuelven lo mismo que antes. Sólo lee texto: no corre ningún comando.
+// stable-data: no crea commits ni lee el reloj; los `git commit` de los casos son texto que el lector lee.
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
@@ -120,4 +121,90 @@ test('LectorComun_NombresViejos_Reenvian — command-tokens y command-readers de
   assert.deepStrictEqual(P.segmentos('a && b').map((s) => s.texto), ['a', 'b']);
   assert.strictEqual(typeof lectores.buscarLector('programa-que-no-existe'), 'object');
   assert.strictEqual(path.basename(require.resolve('../lib/command-tokens.js')), 'command-tokens.js');
+});
+
+// ── lo que el lector le da a un freno que pasa a leer con él (U1c: el freno de guardar) ─────────────────────────────
+
+// 🔴 Falla con: un freno que no puede decir qué redirección es de qué comando, ni de qué palabra escrita sale cada palabra
+// (una variable, `~`, una llave), ni cuán hondo corre un comando, ni qué sale sólo de leer lo escrito y corrido.
+test('LectorComun_ParaUnFreno_PasoYHeredoc — cada comando dice su orden y el heredoc que recibe', () => {
+  const r = P.leerComando('echo a > x.txt; cat x.txt', { cwd: CARPETA, home: CASA });
+  const [echo, cat] = r.comandos;
+  const w = r.escrituras.find((e) => e.nombre === 'x.txt' || e.ruta === '/w/x.txt');
+  assert.ok(w, JSON.stringify(r.escrituras));
+  assert.ok(echo.paso < w.paso && w.paso < cat.paso, 'la redirección va después de su comando y antes del siguiente');
+  const h = P.leerComando("python3 - <<'E'\nprint(1)\nE", { cwd: CARPETA, home: CASA }).comandos[0];
+  assert.strictEqual(h.heredoc, 'print(1)');
+  assert.strictEqual(P.leerComando('python3 x.py', { cwd: CARPETA, home: CASA }).comandos[0].heredoc, undefined);
+});
+
+test('LectorComun_ParaUnFreno_CrudaDe — lo escrito de cada palabra, también con una llave; null si un envoltorio parte un texto', () => {
+  const c = P.leerComando('git -C "$D" log {a,b} ~/x', { cwd: CARPETA, home: CASA }).comandos[0];
+  assert.strictEqual(c.crudaDe.length, c.palabras.length);
+  assert.deepStrictEqual(c.crudaDe, ['git', '-C', '"$D"', 'log', '{a,b}', '{a,b}', '~/x']);
+  const e = P.leerComando("env -S 'git commit -m x'", { cwd: CARPETA, home: CASA }).comandos.find((x) => x.programa === 'git');
+  assert.ok(e, 'env -S corre git');
+  assert.strictEqual(e.crudaDe, null);
+});
+
+test('LectorComun_ParaUnFreno_Hondo — cuántos textos hay entre el comando de arriba y cada uno', () => {
+  const r = P.leerComando('echo $(echo $(git status))', { cwd: CARPETA, home: CASA });
+  assert.deepStrictEqual(r.comandos.map((c) => `${c.programa}:${c.hondo}`).sort(), ['echo:0', 'echo:1', 'git:2']);
+});
+
+test('LectorComun_ParaUnFreno_LoEscritoAparte — las dudas y los comandos que salen sólo de lo escrito y corrido', () => {
+  const r = P.leerComando("printf '%s\\n' '$X push' > s.sh; bash s.sh", { cwd: CARPETA, home: CASA });
+  assert.ok(r.dudas.length, JSON.stringify(r.dudas));
+  assert.deepStrictEqual(r.dudasDeLoEscrito, r.dudas, 'la duda sale de leer el guion');
+  assert.strictEqual(r.comandosDeArriba, 2, 'printf y bash');
+  assert.ok(r.comandos.slice(2).every((c) => c.via === 'escrito'), JSON.stringify(r.comandos.map((c) => c.via)));
+  const solo = P.leerComando('$X push', { cwd: CARPETA, home: CASA });
+  assert.deepStrictEqual(solo.dudasDeLoEscrito, []);
+  assert.strictEqual(solo.comandosDeArriba, solo.comandos.length);
+});
+
+test('LectorComun_ParaUnFreno_AsignacionDelEnvoltorio — env A="$A" cmd: la asignación de valor no sabido no es el programa', () => {
+  const r = P.leerComando('env PATH="$PATH" node x.js', { cwd: CARPETA, home: CASA });
+  assert.deepStrictEqual(r.comandos.map((c) => c.programa), ['node']);
+  assert.deepStrictEqual(r.dudas, []);
+});
+
+test('LectorComun_ParaUnFreno_DestinoComoSeEscribio — una redirección trae su destino escrito; tee no', () => {
+  const r = P.leerComando('T=/tmp/z; echo a > "$T/d.log"; echo b | tee c.txt', { cwd: CARPETA, home: CASA });
+  const red = r.escrituras.find((e) => e.como === '>');
+  assert.strictEqual(red.ruta, '/tmp/z/d.log');
+  assert.strictEqual(red.cruda, '"$T/d.log"');
+  assert.strictEqual(r.escrituras.find((e) => e.como === 'tee').cruda, undefined);
+});
+
+test('LectorComun_ComentarioEnComillasInvertidas — termina en la comilla que cierra: lo de después corre', () => {
+  const r = P.leerComando('echo `echo hi # x`; git status', { cwd: CARPETA, home: CASA });
+  assert.ok(r.comandos.some((c) => c.programa === 'git' && c.via === 'directo'), JSON.stringify(r.comandos.map((c) => c.programa)));
+  const s = P.leerComando('echo hi # `x`; git status', { cwd: CARPETA, home: CASA });
+  assert.ok(!s.comandos.some((c) => c.programa === 'git'), 'arriba, el comentario llega al fin del renglón');
+  // pegado a la comilla invertida que cierra, `#` es parte de la palabra: no comenta
+  const u = P.leerComando('echo `echo a`#x; git status', { cwd: CARPETA, home: CASA });
+  assert.ok(u.comandos.some((c) => c.programa === 'git' && c.via === 'directo'), JSON.stringify(u.comandos.map((c) => c.programa)));
+});
+
+test('LectorComun_ParentesisEnUnComentario — el `)` de un comentario no cierra la sustitución', () => {
+  const r = P.leerComando('echo "$(# nota )\ngit status)"', { cwd: CARPETA, home: CASA });
+  assert.ok(r.comandos.some((c) => c.programa === 'git' && c.via === 'sustitucion'), JSON.stringify(r.comandos.map((c) => [c.via, c.programa])));
+});
+
+test('LectorComun_HeredocEnUnaSustitucion — el apóstrofo del cuerpo no abre una comilla: se lee una vez, sin dudas', () => {
+  const r = P.leerComando("git commit -m \"$(cat <<'EOF'\nun \"mensaje\" que dice it's\nEOF\n)\" && git status", { cwd: CARPETA, home: CASA });
+  assert.deepStrictEqual(r.dudas, []);
+  assert.deepStrictEqual(r.comandos.map((c) => c.programa), ['cat', 'git', 'git']);
+  // `$((1<<2))` no es un heredoc: lo de abajo se lee
+  const s = P.leerComando('echo "$((1<<2))"\ngit status', { cwd: CARPETA, home: CASA });
+  assert.ok(s.comandos.some((c) => c.programa === 'git'), JSON.stringify(s.comandos.map((c) => c.programa)));
+});
+
+test('LectorComun_FlockConElTextoAntesDelCandado — `flock -c texto candado` corre el texto en un shell', () => {
+  for (const cmd of ["flock -c 'git status' /tmp/l", "flock -n -c 'git status' /tmp/l", "flock -w 5 -c 'git status' /tmp/l",
+    "flock --command='git status' /tmp/l", "flock /tmp/l -c 'git status'"]) {
+    const r = P.leerComando(cmd, { cwd: CARPETA, home: CASA });
+    assert.ok(r.comandos.some((c) => c.programa === 'git'), `«${cmd}»: ${JSON.stringify(r.comandos.map((c) => c.programa))}`);
+  }
 });
