@@ -5048,7 +5048,7 @@ function enProsaLeida(t, k, valor, ctx) {
  * palabra que `expandWord` no puede dejar literal, así `agregar` la resuelve con las variables del comando, como al
  * valor escrito sin comillas.
  */
-function sinComillasDelShell(raw, { zsh = false } = {}) {
+function sinComillasDelShell(raw, { zsh = false, cortarNul = true } = {}) {
   const sp = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
   const s = String(raw);
   let out = '';
@@ -5063,9 +5063,10 @@ function sinComillasDelShell(raw, { zsh = false } = {}) {
       while (j < s.length && s[j] !== "'") j += s[j] === '\\' ? 2 : 1;
       const adentro = s.slice(i + 2, Math.min(j, s.length));
       // el NUL, como en `expandWord` (T-1051): bash corta sólo este pedazo (`Ser$'\0x'ver=` es `Server=`); zsh lo deja y
-      // corta la palabra entera al final
+      // corta la palabra entera al final. Con `cortarNul` falso, sin cortar: el bash 3.2 de macOS no conoce `\u` y
+      // `\u0000` no le es un NUL, así que lo que sigue llega al programa (Fable)
       if (zsh) out += sp.decodeAnsiCZsh(adentro);
-      else { const d = sp.decodeAnsiC(adentro); const k = d.indexOf('\0'); out += k < 0 ? d : d.slice(0, k); }
+      else { const d = sp.decodeAnsiC(adentro); const k = cortarNul ? d.indexOf('\0') : -1; out += k < 0 ? d : d.slice(0, k); }
       i = j; continue;
     }
     if (c === '"') {
@@ -5077,7 +5078,7 @@ function sinComillasDelShell(raw, { zsh = false } = {}) {
     }
     out += c;
   }
-  const nul = zsh ? out.indexOf('\0') : -1;
+  const nul = zsh && cortarNul ? out.indexOf('\0') : -1;
   return nul < 0 ? out : out.slice(0, nul);
 }
 
@@ -5246,7 +5247,9 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
     if (literal) for (const p of e.patterns) sumar(sp.patternToLiteral(p), esPrefijo);
     // leída entera y sin comodines, la de `expandWord` alcanza: con llaves, la otra lectura las juzgaría desconocidas
     if (literal && !e.glob) continue;
-    const lecturas = new Set([sinComillasDelShell(raw), sinComillasDelShell(raw, { zsh: true })]);
+    // cortadas en el NUL como bash y zsh, y también sin cortar (un shell que no lee ese escape como NUL): sólo suman
+    const lecturas = new Set([sinComillasDelShell(raw), sinComillasDelShell(raw, { zsh: true }),
+      sinComillasDelShell(raw, { cortarNul: false }), sinComillasDelShell(raw, { zsh: true, cortarNul: false })]);
     for (const l of [...lecturas]) if (l.includes('$')) for (const x of lecturasDeLaClave(l)) lecturas.add(x);
     for (const l of lecturas) {
       // estas lecturas conservan las llaves sin abrir (`{Server=<host>,$X}`): con llaves, la clave también va detrás de

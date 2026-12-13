@@ -189,6 +189,8 @@ test('T4e LoQueElLectorNoDejaLiteral_Frena — comodines de zsh, llaves sin comi
     `dotnet run Ser$'\\0'ver=${PROD}$Z`,
     `dotnet run Ser$'\\0x'ver=${PROD}$Z`,
     `dotnet run Ser$'\\x00'ver=${PROD}$Z`,
+    // y sin cortar: el bash 3.2 de macOS no conoce `\u`, y lo que sigue al «NUL» le llega al programa
+    `dotnet run $'Database=\\u0000;Ser\\x76er=${PROD}'$Z`,
     // una letra que en minúscula cambia de largo (`İ`): la clave se busca en la palabra pasada letra por letra
     `${EF}"İ;Server=${PROD};Database=a"`,
     `${EF}"İ SERVER=${PROD};Database=a" --x`,
