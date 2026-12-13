@@ -153,6 +153,42 @@ function run(cmd, args, { cwd = ROOT, env = process.env, capS = 120 } = {}) {
   if (timedOut && cap < capS) throw new Error(`se acabó el plazo del escenario (${SCENARIO_CAP_S / 60} min) mientras corría ${path.basename(String(cmd))}: lo que faltaba no corrió`);
   return { code: r.status, out: `${stdout}${stderr}`, stdout, ms: Date.now() - t0, timedOut, pid: r.pid, error: r.error && !timedOut ? r.error.message : null };
 }
+/**
+ * Como run(), con su propio reloj, para lo que lanza un árbol de procesos (el corredor de portables): vencido el tope, en
+ * Windows corta el árbol entero (`taskkill /T`) mientras la raíz vive, porque con la raíz muerta ya no lo encuentra y el
+ * corredor no vigila a su padre en Windows. Devuelve lo mismo que run().
+ */
+function runTree(cmd, args, { cwd = ROOT, env = process.env, capS = 120 } = {}) {
+  const t0 = Date.now();
+  const left = Math.floor((deadline - t0) / 1000);
+  if (left <= 0) return Promise.reject(new Error(`se acabó el plazo del escenario (${SCENARIO_CAP_S / 60} min): lo que faltaba no corrió`));
+  if (!logDir) logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'windows-pr-logs-'));
+  const base = path.join(logDir, `run-${++logSeq}`);
+  const fo = fs.openSync(`${base}.out`, 'w');
+  const fe = fs.openSync(`${base}.err`, 'w');
+  const cap = Math.min(capS, left);
+  return new Promise((resolve, reject) => {
+    let timedOut = false;
+    let child;
+    const close = () => { for (const f of [fo, fe]) { try { fs.closeSync(f); } catch (_) { /* ya cerrado */ } } };
+    try { child = spawn(cmd, args, { cwd, env, stdio: ['ignore', fo, fe], windowsHide: true }); } catch (e) { close(); return resolve({ code: null, out: '', stdout: '', ms: Date.now() - t0, timedOut: false, pid: null, error: e.message }); }
+    const timer = setTimeout(() => {
+      timedOut = true;
+      if (IS_WIN && child.pid) spawnSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore', windowsHide: true, timeout: 15000 });
+      try { child.kill(); } catch (_) { /* ya terminó */ }
+    }, cap * 1000);
+    child.on('error', (e) => { clearTimeout(timer); close(); resolve({ code: null, out: '', stdout: '', ms: Date.now() - t0, timedOut, pid: child.pid, error: e.message }); });
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      close();
+      const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (_) { return ''; } };
+      const stdout = read(`${base}.out`);
+      const stderr = read(`${base}.err`);
+      if (timedOut && cap < capS) return reject(new Error(`se acabó el plazo del escenario (${SCENARIO_CAP_S / 60} min) mientras corría ${path.basename(String(cmd))}: lo que faltaba no corrió`));
+      resolve({ code, out: `${stdout}${stderr}`, stdout, ms: Date.now() - t0, timedOut, pid: child.pid, error: null });
+    });
+  });
+}
 const tail = (s, n = 12) => String(s || '').replace(/\r/g, '').trim().split('\n').slice(-n).join('\n');
 
 /** El reporte del escenario: lo que se anota mientras corre y el veredicto al final. */
@@ -951,14 +987,12 @@ async function scenarioSuites(report, work, { i, n, only }, known = []) {
     // la salida entera de cada suite roja queda en esta carpeta, y el registro de tiempos sale en su renglón marcado
     TYCON_PUBLIC_CI_OUT: out,
   });
-  const r = run(bash, [path.join(ROOT, 'scripts', 'tests', 'portable-suites.test.sh').replace(/\\/g, '/')], { cwd: ROOT, env, capS: CAP.suites });
+  const r = await runTree(bash, [path.join(ROOT, 'scripts', 'tests', 'portable-suites.test.sh').replace(/\\/g, '/')], { cwd: ROOT, env, capS: CAP.suites });
   fs.writeFileSync(path.join(work, 'suites.log'), r.out);
   const o = suitesOutcome(r.stdout, { mark });
   // por qué falló cada roja, a la salida del trabajo: el registro del corredor queda en la máquina, que se borra
   for (const x of partialSuites(r.stdout).red) console.log([`::group::roja ${x.name} (${x.s} s)`, ...x.block, '::endgroup::'].join('\n'));
   report.suites = { part: only ? 'frenos' : `${i}/${n}`, wall_ms: o.wallMs || r.ms, slowest: (o.times || []).slice(0, 15) };
-  // vencido el tope, en Windows el corredor no se entera de que mataron a su bash: se corta su árbol entero
-  if (r.timedOut && IS_WIN && r.pid) spawnSync('taskkill', ['/T', '/F', '/PID', String(r.pid)], { stdio: 'ignore', windowsHide: true, timeout: 15000 });
   if (r.timedOut) {
     // cortada: lo que alcanzó a terminar igual se dice, con el tiempo de cada suite (en la salida, para medir el reparto)
     const part = partialSuites(r.stdout);
@@ -966,7 +1000,8 @@ async function scenarioSuites(report, work, { i, n, only }, known = []) {
     report.suites.slowest = [...part.green, ...part.red].map((x) => ({ name: x.name, ms: x.s * 1000, exit: part.red.includes(x) ? 'roja' : 0 })).sort((a, b) => b.ms - a.ms).slice(0, 15);
     for (const x of part.red) step(report, `suite:${x.name}`, 'finding', x.line);
     const done = part.green.length + part.red.length;
-    return step(report, 'portable-suites', 'finding', `${label} no terminó en ${CAP.suites / 60} min: terminaron ${done} de ${part.planned === null ? '?' : part.planned} (${part.green.length} verdes, ${part.red.length} rojas)${only ? '' : '; hacen falta más partes'}`, r.ms);
+    // una corrida cortada no midió lo que faltaba: no puede salir verde, ni en el modo aviso
+    return blocked(report, `${label} no terminó en ${CAP.suites / 60} min: terminaron ${done} de ${part.planned === null ? '?' : part.planned} (${part.green.length} verdes, ${part.red.length} rojas)${only ? '' : '; hacen falta más partes'}`);
   }
   if (o.problem) return blocked(report, `${label}: ${o.problem}`);
   for (const x of o.red) step(report, `suite:${x.name}`, 'finding', x.line);
@@ -975,6 +1010,9 @@ async function scenarioSuites(report, work, { i, n, only }, known = []) {
   for (const name of o.green || []) if (annotated.has(`suite:${name}`)) step(report, `suite:${name}`, 'ok', `${name} dio verde`);
   // salió rojo sin ninguna suite roja: lo que controla el corredor al final (una suite cambió el árbol)
   if (r.code !== 0 && !o.red.length) return step(report, 'portable-suites', 'finding', `${o.summary}\n${tail(r.out)}`, r.ms);
+  // las que el corredor no midió (las de agent-skills sin su árbol) no son verdes: el paso no midió
+  const unmeasured = Number((/(\d+) no medidas/.exec(o.summary) || [])[1] || 0);
+  if (unmeasured > 0) return step(report, 'portable-suites', 'not_measured', `${unmeasured} suites no medidas: ${o.summary}`, r.ms);
   step(report, 'portable-suites', 'ok', o.summary, r.ms);
 }
 

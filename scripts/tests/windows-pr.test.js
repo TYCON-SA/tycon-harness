@@ -453,3 +453,21 @@ test('T19 @fix-T-1053 las suites de los frenos avisan hasta llegar a 0 rojas; la
     assert.ok(W.BRAKE_SUITES.test(k.step.replace(/^suite:/, '')), k.step);
   }
 });
+
+test('T20 @fix-T-1053 revisión de Fable: lo no medido no es verde, una corrida cortada no mide y la firma de las anotadas es la salida de la suite', () => {
+  // un paso no medido en Windows pone rojo aunque el escenario avise
+  const r = W.newReport('brake-suites', 'warn');
+  W.step(r, 'portable-suites', 'not_measured', '34 suites no medidas');
+  assert.strictEqual(W.verdict(r, { isWin: true }).code, 1);
+  // cortada: no pudo ensayar, también en aviso
+  const c = W.newReport('brake-suites', 'warn');
+  W.blocked(c, 'las suites de los frenos no terminó en 33 min');
+  assert.strictEqual(W.verdict(c, { isWin: true }).code, 1);
+  // la firma tapa «<suite> (exit N)» al principio, y no otra falla que nombre un exit más adelante
+  const list = W.readKnown();
+  const k = list.known.find((x) => x.step === 'suite:bash-write-nested.test.js');
+  assert.ok(new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-nested.test.js (exit 1) — ✖ T49'));
+  assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-nested.test.js — terminó (exit 0) pero su salida seguía abierta'));
+  assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-nested.test.js — se agotó el tope de 900s (exit 1)'));
+  for (const x of list.known) assert.strictEqual(x.match, k.match, x.step);
+});
