@@ -163,7 +163,7 @@ uno de los tres motivos de `guides/workflow-orchestration.md` §2.2, tal cual: `
   sobrevivientes → aviso. Saltearlo pide la firma `escape:no-mutation` (`--no-mutation --reason`; o `TYCON_MUTATION_CHECK=off`).
 - **Modo autónomo Nivel 1 (default ON)**: el Stop-hook `on-stop-dod-gate.js` no deja cerrar el turno con
   un check registrado en rojo (cap 6 iteraciones, no-progreso → escala). Opt-out `--no-autonomous` /
-  `TYCON_PIPELINE_NO_AUTONOMOUS=1`; el botón de pánico lo pone una persona, nunca la sesión (`guides/autonomous-mode.md` §«El botón de pánico»). Los checks se
+  `TYCON_PIPELINE_NO_AUTONOMOUS=1`; el pánico lo pone una persona (`guides/autonomous-mode.md`). Los checks se
   pueblan con `marker.js run-check <name> -- <cmd>`; `set-check` exige `--manual`. No automatiza aprobar
   CRITICAL, commit, push ni scope firmado.
 
