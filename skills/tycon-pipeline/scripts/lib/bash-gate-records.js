@@ -1008,7 +1008,8 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
     enteros.set(abs, [...(enteros.get(abs) || []), h.body]);
   }
   const sinResolver = cdSinResolver.map((t) => `(la carpeta de \`${t}\`, que no sé resolver: puede tener historias)`);
-  return [...sinResolver, ...[...vistos].filter((abs) => {
+  // sin una forma de escribir a la vista, la carpeta sin resolver avisa y no frena (bash-gate-unresolved.js)
+  const halladas = [...vistos].filter((abs) => {
     const estado = estadoDeHistoria(abs);
     if (estado === null) return false;
     // un `sed` que deja el encabezado como estaba no la cierra: pasa como el cuerpo editado con Edit. Los `status:` de
@@ -1030,7 +1031,9 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
       const estados = fm ? [...fm[1].matchAll(/^["']?status["']?\s*:\s*["']?([\w-]+)/gm)].map((m) => m[1].toLowerCase()) : [];
       return !(estados.length && estados.every((e) => e === 'draft'));
     });
-  })];
+  });
+  if (hondo > 0) return [...sinResolver, ...halladas];
+  return require('./bash-gate-unresolved.js').conLasCarpetasSinResolver(sinResolver, halladas, cmd, { borrados: destinosB, deGit });
 }
 
 // La coordinadora no cambia archivos de los repos (scripts/lib/coordination-writes.js): lo que el comando escribe o
