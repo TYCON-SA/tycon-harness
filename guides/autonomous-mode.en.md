@@ -100,6 +100,24 @@ Autonomous mode does not give the coordinator anything it did not have. With the
 - **It does not decide the product.** What gets built and in what order is the owner's call; at night, work moves on
   with what is already decided.
 
+## The panic button
+
+Each story run also works in autonomous mode: the closing control does not let it end the turn with a control in red.
+If that mode has to stop in every run on the machine at once, a person does it, in their terminal, by writing the reason
+into the `STOP_AUTONOMY` file of the state folder:
+
+```bash
+echo "<why I am stopping them>" > ~/.tycon/state/STOP_AUTONOMY
+```
+
+- **It counts only with the reason inside.** An empty file, a folder or a link with that name stops nothing: any command
+  can create one by accident, and it says neither who nor why. Each one that does not count is written to `gates.log`
+  (`autonomy-panic`, `ignored`), and so is each stop (`stopped`, with the reason).
+- **A session cannot set it.** The write brake stops every way of creating or emptying a file in the state folder,
+  `touch` included.
+- **It is lifted by hand.** The person deletes the file; `resume-autonomy` does not remove it. The other form, the
+  variable `STOP_AUTONOMY=1`, counts only in the environment the tool starts with.
+
 ## An example night
 
 Made up, to show the shape.

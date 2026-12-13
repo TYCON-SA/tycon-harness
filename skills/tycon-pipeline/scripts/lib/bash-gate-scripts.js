@@ -547,7 +547,8 @@ function estadoPorOtroPrograma(cmd, cwd, sesion, enElEstado) {
   const porOtro = [...guionesDeShellEscritos(cmd, [...new Set([cwd, sesion])]), ...comandosPorOtroPrograma(cmd, cwd)];
   const adentro = [cmd, ...porOtro].flatMap((t) => comandosAnidados(sinCuerposDeTexto(t)).slice(1));
   for (const texto of new Set([...porOtro, ...adentro])) {
-    for (const d of destinosResueltos(texto, cwd, process.platform, { keep: () => true })) if (enElEstado(d.abs)) return d.abs;
+    // (un `touch` cuenta: sólo frena lo que cae en el estado)
+    for (const d of destinosResueltos(texto, cwd, process.platform, { keep: () => true, vacios: true })) if (enElEstado(d.abs)) return d.abs;
   }
   return null;
 }
@@ -824,9 +825,9 @@ function cuerposDistintos(hs) {
   return unicos.length <= CUERPOS_A_JUZGAR ? unicos : [...unicos.slice(0, mitad), ...unicos.slice(-mitad)];
 }
 
-function destinosResueltos(cmd, cwd, platform = process.platform, { keep = null, cuentas = false } = {}) {
+function destinosResueltos(cmd, cwd, platform = process.platform, { keep = null, cuentas = false, vacios = null } = {}) {
   // con una variable de una asignación condicional, también el destino de la otra rama (la variable vacía), como uno más
-  return extractWriteTargets(cmd, { keep, cuentas }).flatMap((raw) => {
+  return extractWriteTargets(cmd, { keep, cuentas, vacios }).flatMap((raw) => {
     const { valor, sinResolver, temporal, alternativas = [] } = expandirRuta(cmd, raw, { alternativas: true });
     return [{ raw, abs: resolveTarget(valor, cwd, platform, { homeVariable: true }), sinResolver, ...(temporal ? { temporal } : {}) },
       ...alternativas.map((alt) => ({ raw, abs: resolveTarget(alt, cwd, platform, { homeVariable: true }), sinResolver: [], alternativa: true }))];

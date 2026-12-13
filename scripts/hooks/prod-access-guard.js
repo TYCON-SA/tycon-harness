@@ -619,8 +619,12 @@ function barrerFirewallVencido() {
     const vencida = reglas.some((r) => { const t = Date.parse((r && r.abierta) || ''); return !Number.isFinite(t) || Date.now() - t > TOPE_FIREWALL_MS; });
     if (!vencida) return;
     const marca = `${estado}.barrido-por-tope`;
-    try { if (Date.now() - fs.statSync(marca).mtimeMs < 10 * 60 * 1000) return; } catch (_) { /* sin marca: va */ }
-    fs.writeFileSync(marca, '');
+    // la hora del último barrido va escrita adentro, no en la fecha del archivo: tocarlo (`touch`) no lo saltea (T-1039)
+    try {
+      const ultimo = Date.parse(fs.readFileSync(marca, 'utf8').trim());
+      if (Number.isFinite(ultimo) && ultimo <= Date.now() && Date.now() - ultimo < 10 * 60 * 1000) return;
+    } catch (_) { /* sin marca: va */ }
+    fs.writeFileSync(marca, new Date().toISOString());
     const cierre = path.join(__dirname, 'prod-firewall-close.js');
     if (!fs.existsSync(cierre)) return;
     const { spawn } = require('child_process');
@@ -3396,7 +3400,7 @@ function juzgarSecurity(t0) {
 // `cd repo/.tycon && printf … > production.json`, un comodín `production-*` o `rm -rf
 // ~/.tycon/state` el texto literal no aparecía y la escritura pasaba (revisores,
 // 2026-09-15). OJO: NO se protege toda `.tycon-pipeline/` contra escrituras puntuales —el botón de
-// pánico del arnés es `touch ~/.tycon/state/STOP_AUTONOMY`—, sólo estos archivos y el
+// pánico del arnés es un archivo del estado que escribe una persona—, sólo estos archivos y el
 // borrado o movido de la carpeta entera.
 // 🔴 LOS DOS NOMBRES de cada uno (story 8.9, tanda P): el renombre a inglés deja convivir, hasta que todas las máquinas
 // autorizadas reinstalen, el catálogo con su nombre viejo en los repos de producto y el índice y la memoria escritos con

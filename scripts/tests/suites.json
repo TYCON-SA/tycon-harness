@@ -1507,6 +1507,12 @@
       "requiere": []
     },
     {
+      "__nota": "Crear o vaciar un archivo en la carpeta del estado es escribirlo: touch, la redirección vacía, truncate, install, cp de /dev/null frenan ahí y pasan en una carpeta temporal. El botón de pánico vale sólo con el motivo adentro, y un marcador vacío es un marcador que falta (T-1039).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-touch-state.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Nombrar un guion no es correrlo: la lista de archivos de un comando de sólo lectura de pipeline.js, o lo que lee un programa que sólo lee, no cuenta; el guion que corre sigue frenando, con cualquier envoltura, encadenado o en una variable.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-named-script.test.js",

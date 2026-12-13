@@ -100,4 +100,30 @@ let registro = null;
 function usarRegistro(f) { registro = f; }
 function logHookError(...a) { if (registro) registro(...a); }
 
-module.exports = { NOMBRA_RUTA_DE_HISTORIA, GUION_ESCRIBE, guionEscribe,FORMAS_DE_ESCRIBIR, LA_RED_ESCRIBE, LA_RED_NOMBRA, frenaLaRed, textoDeUnaEntradaRota, usarRegistro, logHookError };
+/**
+ * Los archivos que crean vacíos los `touch` de una lectura del lector común (`comandos`), salvo los `.md` y lo que corre
+ * en otro shell (T-1039). Con `vacios`, `extractWriteTargets` los cuenta si `keep` los mira: en el freno, si caen en una
+ * zona protegida (el estado, el árbol instalado). Lo que el freno decide sobre un código o una historia tocados no cambia.
+ * El valor de `-r`, `-d`, `-t` y `-A` es lo que `touch` lee, no lo que crea. `conAnsi` lee una palabra cruda del shell.
+ */
+function archivosQueCreaVacios(comandos, conAnsi) {
+  const out = [];
+  for (const c of comandos || []) {
+    if (c.adentro || !/^g?touch$/.test(String(c.programa || ''))) continue;
+    const pal = c.palabras || [];
+    const crudas = c.crudas || [];
+    const desfase = crudas.length - pal.length;
+    let sinOpciones = false;
+    for (let i = 1; i < pal.length; i++) {
+      const w = typeof pal[i] === 'string' ? pal[i] : (desfase >= 0 ? conAnsi(crudas[i + desfase] || '') : '');
+      if (!w) continue;
+      if (!sinOpciones && w === '--') { sinOpciones = true; continue; }
+      if (!sinOpciones && /^-[A-Za-z]*[rdtA]$|^--(?:reference|date|time)$/.test(w)) { i++; continue; }
+      if (!sinOpciones && w.startsWith('-') && w !== '-') continue;
+      if (!/\.md$/i.test(w)) out.push(w);
+    }
+  }
+  return out;
+}
+
+module.exports = { archivosQueCreaVacios, NOMBRA_RUTA_DE_HISTORIA, GUION_ESCRIBE, guionEscribe,FORMAS_DE_ESCRIBIR, LA_RED_ESCRIBE, LA_RED_NOMBRA, frenaLaRed, textoDeUnaEntradaRota, usarRegistro, logHookError };

@@ -36,6 +36,10 @@ const gatesPath = (home) => path.join(stateDir(home || os.homedir()), 'gates.log
 // la misma clave de archivo que los ganchos (decisión 11): una distinta frenaría una ejecución sana
 const { sessionIdFileKey } = require('./session-id.js');
 const markerPath = (sid, home) => path.join(stateDir(home || os.homedir()), 'active', `${sessionIdFileKey(sid)}.json`);
+// el marcador se lee como un objeto JSON; vacío, ilegible o con otra forma, no es un marcador
+const marcadorLegible = (p) => {
+  try { const m = JSON.parse(fs.readFileSync(p, 'utf8')); return Boolean(m) && typeof m === 'object' && !Array.isArray(m); } catch (_) { return false; }
+};
 const copiaPath = (runDir) => path.join(runDir, 'run-open.json');
 
 /** La misma carpeta, comparada como el sistema: en Windows sin distinguir barras ni mayúsculas. */
@@ -211,7 +215,8 @@ function perdida({ sid, cwd, home, platform = process.platform } = {}) {
   }
   const ult = mios[mios.length - 1];
   if (!ult || ult.name !== 'run-open') return null;
-  if (!hayMarcador) return r('a', 'marcador', ult);
+  // un archivo vacío o ilegible en el lugar del marcador es un marcador que falta: crearlo así no tapa la pérdida (T-1039)
+  if (!hayMarcador || !marcadorLegible(markerPath(s, home))) return r('a', 'marcador', ult);
   let copia;
   try { copia = JSON.parse(fs.readFileSync(copiaPath(ult.runDir), 'utf8')); } catch (e) {
     return r('c', e && e.code === 'ENOENT' ? 'copia' : 'copia-ilegible', ult);
