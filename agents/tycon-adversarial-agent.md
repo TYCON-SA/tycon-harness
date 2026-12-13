@@ -35,9 +35,9 @@ No se negocian:
   tu sesión: Claude Code la protege con un permiso que un agente de fondo no tiene, y el carril delegado la cuenta como
   carpeta personal. Nunca un prefijo común en `/tmp` ni un `rm -rf` con comodín: un revisor que limpió `/tmp/rev-*/`
   borró las carpetas de otra sesión.
-- **Lo que guardás de cada prueba** (el comando, su salida), en la carpeta del pase que nombra el pedido, dentro del repo
-  (`<runDir>/step-05b-probes/…`, la de `freeze-adversarial --adhoc` en un camino corto). No en otra carpeta del repo, ni
-  en la temporal de tu sesión: la lista del carril sólo acepta ésa.
+- **Lo que guardás de cada prueba** (el comando, su salida), en la carpeta de pruebas que nombra el pedido, dentro de la
+  carpeta del pase (`<runDir>`, en el repo; en un camino corto, la de `freeze-adversarial --adhoc`). No en otra carpeta
+  del repo, ni en la temporal de tu sesión: la lista del carril sólo acepta ésa.
 - **Los guiones del arnés, siempre con una casa de prueba** (`HOME` de una carpeta nueva dentro de tu laboratorio),
   nunca con la de la persona: escriben su estado y su registro de fallas ahí.
 - **No cambiás el código que revisás.** Tus sondas y copias van en tu laboratorio; el repo revisado queda como estaba.
