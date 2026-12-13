@@ -292,6 +292,55 @@ test('T17 ClaveDeUnaVariableArmada_Frena — la clave sale de una variable que e
   ]);
 });
 
+test('T19 ClaveMuyHonda_Frena — una clave armada con más de 8 sustituciones, una dentro de otra, no se lee: puede ser la del servidor', (t) => {
+  const m = mundo(t);
+  let clave = 'Server';
+  for (let k = 0; k < 10; k++) clave = `$(${ECO} ${clave})`;
+  frenan(m, [
+    `${EF}"${clave}=$(${ECO} ${PROD})"`,
+  ]);
+});
+
+test('T20 SegundoPase_Frena — comillas simples y dobles pegadas, here-string, eval, clave con tubería u operador', (t) => {
+  const m = mundo(t);
+  frenan(m, [
+    `dotnet run --connection 'Database=a;'"Server=$(${ECO} ${PROD})"`,
+    `dotnet run <<< "Server=$(${ECO} ${PROD})"`,
+    `eval "dotnet run --connection 'Server=$(${ECO} ${PROD})'"`,
+    `${EF}"$(${ECO} Server | cat)=$(${ECO} ${PROD})"`,
+    `${EF}"$(${ECO} Server 2>&1)=$(${ECO} ${PROD})"`,
+    `${EF}"$(${ECO} Server; true)=$(${ECO} ${PROD})"`,
+    `${EF}"$(${ECO} Server && true)=$(${ECO} ${PROD})"`,
+    `K=Serverx; ${EF}"\${K%x}=$(${ECO} ${PROD})"`,
+    `${EF}"\${A:-\${B:-\${C:-\${D:-\${E:-\${F:-\${G:-\${H:-\${I:-Server}}}}}}}}}=$(${ECO} ${PROD})"`,
+    // la mirada de Fable: un $'…' o una barra tras el corte, una sustitución con paréntesis adentro, un here-string
+    // pegado delante del programa
+    `dotnet run --connection 'Database=a;'$'Server='"$(${ECO} ${PROD})"`,
+    `dotnet run --connection 'Database=a;'\\Server="$(${ECO} ${PROD})"`,
+    `${EF}"$((${ECO} Server) )=$(${ECO} ${PROD})"`,
+    `${EF}"$(${ECO} Server; (:))=$(${ECO} ${PROD})"`,
+    `<<<Server=$(${ECO} ${PROD}) dotnet run`,
+    // un pedazo escrito pegado a lo que no se lee, y los escapes de $'…' tras el corte
+    `K=verx; ${EF}"Ser\${K%x}=$(${ECO} ${PROD})"`,
+    `K=Serx; ${EF}"\${K%x}ver=$(${ECO} ${PROD})"`,
+    `${EF}"\${K:-\${J%x}}=$(${ECO} ${PROD})"`,
+    `${EF}"Ser$( (${ECO} ver) )=$(${ECO} ${PROD})"`,
+    `${EF}"\${A[0]}=$(${ECO} ${PROD})"`,
+    `dotnet run --connection 'Database=a;'$'\\x53erver'="$(${ECO} ${PROD})"`,
+    // la clave dentro de una sustitución que trae algo sin leer, y muchos pedazos sin leer seguidos (no cuelga)
+    `K=Serverx; ${EF}"$(${ECO} -n \${K%x})=$(${ECO} ${PROD})"`,
+    `K=Serverx; ${EF}"$(printf %s \${K%x})=$(${ECO} ${PROD})"`,
+    `K=Serverx; ${EF}"$(${ECO} -n $(${ECO} \${K%x}))=$(${ECO} ${PROD})"`,
+    `set -- Server; ${EF}"$(${ECO} -n \${1})=$(${ECO} ${PROD})"`,
+    `K=Ser; K="\${K}ver"; ${EF}"$K=$(${ECO} ${PROD})"`,
+    // la clave armada pegada a una opción con dos puntos (tercer pase)
+    `sqlpackage /a:Publish /tcs:Se$(${ECO} rver)=$(${ECO} ${PROD})`,
+    `sqlpackage /a:Publish /tcs:Server$(true)=$(${ECO} ${PROD})`,
+    `dotnet build -p:Server\${X}=$(${ECO} ${PROD})`,
+    `dotnet ef database update --tag "${'${A%x}'.repeat(30)}z=1" --connection "Server=$(${ECO} ${PROD})"`,
+  ]);
+});
+
 test('T18 NombreDeVariableNoEsCadena_Pasa — export, make, y un echo que no es palabra de nadie', (t) => {
   const m = mundo(t);
   pasan(m, [
@@ -300,6 +349,20 @@ test('T18 NombreDeVariableNoEsCadena_Pasa — export, make, y un echo que no es 
     'make ADDRESS=$(pwd) all',
     `cat <(${ECO} address=1)`,
     `${ECO} $(${PRINTF} '%s' address=1)`,
+    // una aritmética en la clave no es una sustitución sin leer
+    'docker run -e "VAR$((1+1))=valor" imagen',
+    // eval y here-string de todos los días
+    'eval "$(ssh-agent -s)"',
+    'eval "export PATH=$HOME/bin:$PATH"',
+    'jq .server <<< "$JSON"',
+    'docker run -e "${K:-MODO}=$V" imagen',
+    // llaves con operador que no son la clave entera
+    'curl "${BASE%/}/api?id=$ID"',
+    'docker build --label "${IMG##*/}.rev=$SHA" .',
+    'curl "$(echo ${X%/})/api?id=$ID"',
+    // una variable que se usa a sí misma, y una función flecha de JavaScript (=>( sin cerrar en la clave)
+    'line=x; for b in a c; do s=$(wc -c < $b); line="$line $b=$((s-1))"; done; echo "$line"',
+    `node -e "console.log([1,2].reduce((o,e)=>(o[e]=(o[e]||0)+1,o),{}))"`,
   ]);
 });
 
