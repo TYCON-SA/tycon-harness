@@ -191,6 +191,8 @@ function add(ctx, state, H) {
 function removal(ctx, state, tool, H, { codexStays = false } = {}) {
   const fixedDir = S.paths(ctx.home).bootstrapDir;
   const pieces = (Array.isArray(state.managed) ? state.managed : []).filter((p) => ownerOf(p, fixedDir) === tool);
+  // la pausa del recordatorio de engram vive en el settings.json de Claude Code y no está en el registro: se va con Claude
+  if (tool === 'claude') pieces.push(...require('./uninstall.js').engramNudgePieces(ctx.home, ctx.env, pieces));
   const links = [];
   const notes = [];
   if (tool === 'claude' && S.isRelease(state)) {

@@ -292,7 +292,13 @@ function markNudgeSpacing(home, env, stateDir) {
   if (!stateDir) return;
   try {
     fs.mkdirSync(stateDir, { recursive: true });
-    fs.writeFileSync(path.join(stateDir, NUDGE_MARK), `${JSON.stringify({ file: settingsPath(home, env), key: NUDGE_KEY, value: NUDGE_SECS, at: new Date().toISOString() })}\n`);
+    const mark = path.join(stateDir, NUDGE_MARK);
+    // una por cada settings.json en que la escribió (con y sin CLAUDE_CONFIG_DIR): la marca suma, no pisa
+    let files = [];
+    try { const m = JSON.parse(fs.readFileSync(mark, 'utf8')); if (m && Array.isArray(m.files)) files = m.files.filter((f) => typeof f === 'string'); } catch (_) { /* la primera */ }
+    const file = settingsPath(home, env);
+    if (!files.includes(file)) files.push(file);
+    fs.writeFileSync(mark, `${JSON.stringify({ key: NUDGE_KEY, value: NUDGE_SECS, files, at: new Date().toISOString() })}\n`);
   } catch (_) { /* sin marca: desinstalar deja la clave */ }
 }
 

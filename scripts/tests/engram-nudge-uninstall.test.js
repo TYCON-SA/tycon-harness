@@ -33,11 +33,11 @@ function writeSettings(home, obj) {
 const readSettings = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
 /** engram ya conectado y jq a mano: `ensure` sólo deja la pausa del recordatorio. */
-function runEnsure(home) {
+function runEnsure(home, more = {}) {
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { engram: { command: 'engram' } } }));
   const which = (n) => ({ engram: '/bin/engram', jq: '/bin/jq' })[n] || null;
   const run = () => ({ status: 1, stdout: '', stderr: '' });
-  return EC().ensure({ home, env: { PATH: '/usr/bin' }, platform: 'darwin', run, which, stateDir: stateDirOf(home), claudeInUse: () => true, log: () => {}, warn: () => {} });
+  return EC().ensure({ home, env: { PATH: '/usr/bin', ...more }, platform: 'darwin', run, which, stateDir: stateDirOf(home), claudeInUse: () => true, log: () => {}, warn: () => {} });
 }
 
 /** Un estado instalado mínimo, sin piezas registradas: lo que quita `uninstall` sale de la marca. */
@@ -96,4 +96,50 @@ test('EngramNudge_Desinstalar_MarcaConOtraClave_NoBorraNada', (t) => {
   const res = U().run(ctxOf(home), state);
   assert.ok(res.ok, res.lines.join('\n'));
   assert.deepStrictEqual(readSettings(file).env, { OTRA: 'x' });
+});
+
+test('EngramNudge_LaMarca_TieneElMismoNombreEnLosDosLados', () => {
+  assert.strictEqual(EC().NUDGE_MARK, U().NUDGE_MARK);
+});
+
+test('EngramNudge_Desinstalar_EscritaEnDosCarpetasDeClaude_SeQuitaDeLasDos', (t) => {
+  const home = tempHome(t);
+  const file = writeSettings(home, { env: {} });
+  runEnsure(home);
+  const otra = path.join(home, 'otra-claude', 'settings.json');
+  fs.mkdirSync(path.dirname(otra), { recursive: true });
+  fs.writeFileSync(otra, '{"env":{}}');
+  runEnsure(home, { CLAUDE_CONFIG_DIR: path.dirname(otra) });
+  assert.strictEqual(readSettings(otra).env.ENGRAM_NUDGE_COOLDOWN_SECS, '3600');
+  const state = installedState(home);
+  const res = U().run(ctxOf(home), state);
+  assert.ok(res.ok, res.lines.join('\n'));
+  assert.deepStrictEqual(readSettings(file).env || {}, {});
+  assert.deepStrictEqual(readSettings(otra).env || {}, {});
+});
+
+test('EngramNudge_Desinstalar_MarcaConOtraRutaAlMismoArchivo_NoVuelveLoQuitado', (t) => {
+  const home = tempHome(t);
+  const file = writeSettings(home, { env: { OTRA: '1', ENGRAM_NUDGE_COOLDOWN_SECS: '3600' } });
+  // la misma carpeta escrita con otras mayúsculas: en un disco que no las distingue es el mismo archivo
+  const shout = path.join(home, '.CLAUDE', 'settings.json');
+  if (!fs.existsSync(shout)) { t.skip('este disco distingue mayúsculas'); return; }
+  const state = installedState(home);
+  state.managed = [{ kind: 'setting', where: file, id: 'env.OTRA', value: '1' }];
+  fs.writeFileSync(path.join(stateDirOf(home), 'harness-state.json'), JSON.stringify(state));
+  fs.writeFileSync(path.join(stateDirOf(home), U().NUDGE_MARK), JSON.stringify({ key: 'ENGRAM_NUDGE_COOLDOWN_SECS', value: '3600', files: [shout] }));
+  const res = U().run(ctxOf(home), state);
+  assert.ok(res.ok, res.lines.join('\n'));
+  assert.deepStrictEqual(readSettings(file).env || {}, {}, 'se van las dos claves, ninguna escritura pisa a la otra');
+});
+
+test('EngramNudge_DesenchufarClaude_LaPausaSeVaConClaude', (t) => {
+  const home = tempHome(t);
+  const file = writeSettings(home, { env: {} });
+  runEnsure(home);
+  const TC = require(path.join(SETUP, 'harness', 'tool-change.js'));
+  const state = installedState(home);
+  const p = TC.removal(ctxOf(home), state, 'claude', {});
+  assert.ok(p.pieces.some((x) => x.kind === 'setting' && x.id === 'env.ENGRAM_NUDGE_COOLDOWN_SECS' && x.where === path.resolve(file)), JSON.stringify(p.pieces));
+  assert.ok(!TC.removal(ctxOf(home), state, 'codex', {}).pieces.some((x) => x.id === 'env.ENGRAM_NUDGE_COOLDOWN_SECS'));
 });

@@ -149,23 +149,41 @@ function ownExtras(home, registered) {
 }
 
 // La pausa del recordatorio de engram que deja ensure-engram-claude.js (T-1033) en `env` de settings.json: no la escribe el
-// aplicador, así que no está en `managed`. Ese paso anota en la carpeta del estado que la escribió él (NUDGE_MARK, el
-// mismo nombre que allá); con esa marca es del arnés y se quita como un ajuste más: sólo si sigue con el valor anotado.
-// Sin marca (la persona la tenía antes) queda. La clave es fija: una marca con otra clave no borra nada (T-1056).
+// aplicador, así que no está en `managed`. Ese paso anota en la carpeta del estado en qué settings.json la escribió él
+// (NUDGE_MARK, el mismo nombre que allá; uno por cada carpeta de Claude Code en que corrió); con esa marca es del arnés y
+// se quita como un ajuste más: sólo si sigue con el valor anotado. Sin marca (la persona la tenía antes) queda. La clave
+// es fija: una marca con otra clave no borra nada (T-1056).
 const NUDGE_MARK = 'engram-nudge-spacing.json';
 const NUDGE_KEY = 'ENGRAM_NUDGE_COOLDOWN_SECS';
 
-/** La pieza `setting` de la pausa del recordatorio, si la marca dice que la puso el arnés; si no, null. */
-function engramNudgePiece(home, env) {
+/**
+ * Las piezas `setting` de la pausa del recordatorio que la marca dice que puso el arnés ([] sin marca). `known`: las piezas
+ * que ya se van a quitar; un settings.json que es el mismo archivo que el de una de ellas (o el del arnés) toma SU ruta,
+ * comparado por el archivo y no por el nombre (mayúsculas, enlaces, `C:` y `c:`): remove.js carga y escribe cada ruta por
+ * separado, y dos rutas al mismo archivo se pisarían.
+ */
+function engramNudgePieces(home, env, known = []) {
   let m;
-  try { m = JSON.parse(fs.readFileSync(path.join(paths(home).dir, NUDGE_MARK), 'utf8')); } catch (_) { return null; }
-  if (!isObject(m) || m.key !== NUDGE_KEY || typeof m.value !== 'string' || typeof m.file !== 'string' || path.basename(m.file) !== 'settings.json') return null;
-  // el mismo archivo que el de las otras piezas, con la misma ruta: remove.js lo carga y lo escribe una sola vez
+  try { m = JSON.parse(fs.readFileSync(path.join(paths(home).dir, NUDGE_MARK), 'utf8')); } catch (_) { return []; }
+  if (!isObject(m) || m.key !== NUDGE_KEY || typeof m.value !== 'string') return [];
+  const files = [...(Array.isArray(m.files) ? m.files : []), ...(typeof m.file === 'string' ? [m.file] : [])]
+    .filter((f) => typeof f === 'string' && f && path.basename(f) === 'settings.json');
+  const idOf = (p) => { try { const st = fs.statSync(p); return `${st.dev}:${st.ino}`; } catch (_) { return null; } };
   const ours = path.resolve(env.TYCON_SETTINGS_PATH || path.join(home, '.claude', 'settings.json'));
-  const realOf = (p) => { try { return fs.realpathSync(p); } catch (_) { return null; } };
-  const marked = path.resolve(m.file);
-  const where = realOf(marked) && realOf(marked) === realOf(ours) ? ours : marked;
-  return { kind: 'setting', where, id: `env.${NUDGE_KEY}`, value: m.value };
+  const candidates = [...known.filter((p) => isObject(p) && typeof p.where === 'string' && path.basename(p.where) === 'settings.json').map((p) => p.where), ours];
+  const out = [];
+  const seen = new Set();
+  for (const f of files) {
+    const id = idOf(path.resolve(f));
+    const twin = id && candidates.find((c) => idOf(c) === id);
+    const where = twin || path.resolve(f);
+    const key = id || where;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (known.some((p) => p.kind === 'setting' && p.id === `env.${NUDGE_KEY}` && p.where === where)) continue;
+    out.push({ kind: 'setting', where, id: `env.${NUDGE_KEY}`, value: m.value });
+  }
+  return out;
 }
 
 /**
@@ -182,8 +200,7 @@ function plan(ctx, state) {
   const treeMissing = !tree || !fs.existsSync(tree);
   const base = baseline(home, env);
   const managed = (Array.isArray(state.managed) ? state.managed : []).filter((p) => isObject(p) && p.kind && typeof p.where === 'string' && typeof p.id === 'string');
-  const nudge = engramNudgePiece(home, env);
-  if (nudge && !managed.some((p) => p.kind === 'setting' && p.id === nudge.id && path.resolve(p.where) === nudge.where)) managed.push(nudge);
+  managed.push(...engramNudgePieces(home, env, managed));
   const dry = removePieces(managed, { home, env, tree, restoreIfEqual: base.map, afterSha: base.after, platform: (ctx && ctx.platform) || process.platform, dryRun: true });
   const remove = [...dry.removed, ...ownExtras(home, managed)];
   // lo que hoy no se puede ni leer (un settings.json ilegible, un permiso): `run` lo vuelve a intentar y, si sigue
@@ -367,4 +384,4 @@ function run(ctx, state, { log = null } = {}) {
   return { ok: errors.length === 0, lines: L };
 }
 
-module.exports = { plan, run, describePlan, planLines: describePlan, baseline, baselineProblemLine, findPointers, reposRoot, productionGuard, HOOK_STORES };
+module.exports = { plan, run, describePlan, planLines: describePlan, baseline, baselineProblemLine, findPointers, reposRoot, productionGuard, HOOK_STORES, engramNudgePieces, NUDGE_MARK };
