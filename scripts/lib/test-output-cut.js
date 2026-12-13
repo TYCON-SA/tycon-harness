@@ -156,9 +156,14 @@ function outputCut(cmd, { cwd = process.cwd(), tool = 'Bash', correPruebas = nul
   return null;
 }
 
-/** ¿Es la primera salida cortada de esta sesión (o de este día, sin sesión)? Deja la marca. Sin poder anotar, avisa. */
-function primeraVez(sesion, home) {
-  const key = sesion ? String(sesion).replace(/[^A-Za-z0-9._-]/g, '_') : `dia-${new Date().toISOString().slice(0, 10)}`;
+/**
+ * ¿Es la primera salida cortada de esta sesión (o de este día, sin sesión)? Deja la marca. Un subagente lleva la sesión de
+ * la principal: con `agente`, la marca es suya y no gasta el aviso de la principal. Sin poder anotar, avisa.
+ */
+function primeraVez(sesion, home, agente = null) {
+  const limpio = (x) => String(x).replace(/[^A-Za-z0-9._-]/g, '_');
+  const base = sesion ? limpio(sesion) : `dia-${new Date().toISOString().slice(0, 10)}`;
+  const key = agente ? `${base}--${limpio(agente)}` : base;
   try {
     const dir = path.join(require('../setup/harness/tycon-home.js').stateDir(home), 'salida-cortada');
     fs.mkdirSync(dir, { recursive: true });
@@ -188,7 +193,7 @@ function decidir(evento, { env = process.env, home = os.homedir() } = {}) {
     try { const v = require('./test-scope.js').analizar(cmd, { cwd, powershell: tool === 'PowerShell' }); if (v && v.veredicto === 'frena') return { frena: false }; } catch (_) { /* sin el lector, se sigue */ }
   }
   if (!cut) return { frena: false };
-  if (!primeraVez(sesion, home)) return { frena: false, corte: true, avisa: false, regla: RULE_CUT };
+  if (!primeraVez(sesion, home, e.agent_id || null)) return { frena: false, corte: true, avisa: false, regla: RULE_CUT };
   return {
     frena: false, corte: true, avisa: true, regla: RULE_CUT,
     motivo: `ℹ️ TYCON test-scope-guard [${RULE_CUT}]: las pruebas pasan por «${cut.corte}». El tubo devuelve el código de salida de «${cut.corte}» y tapa el rojo, y no se ve nada hasta el final. `

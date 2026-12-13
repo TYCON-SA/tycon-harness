@@ -341,7 +341,7 @@ if [[ "$_MIRA_CORTE" == "1" ]]; then
   if [[ -f "$_CORTE" ]]; then
     # con `|| true`: la trampa de ERR de arriba no tiene nada que hacer acá; el aviso es lo que la regla escribe
     _AVISO_CORTE="$(printf '%s' "$INPUT" | "$HNODE" "$_CORTE")" || true
-    [[ -n "$_AVISO_CORTE" ]] && printf '%s\n' "$_AVISO_CORTE"
+    if [[ -n "$_AVISO_CORTE" ]]; then printf '%s\n' "$_AVISO_CORTE"; fi
   fi
 fi
 

@@ -86,6 +86,10 @@ test('T3 SoloAvisa_UnaVezPorSesion — nunca frena; avisa la primera vez de la s
   assert.equal(otra.avisa, true, 'otra sesión vuelve a avisar');
   assert.equal(r.decidir(ev('node --test a.test.js | tail -3', { session_id: 's3' }), { env: { TYCON_TEST_OUTPUT_CUT: '0' }, home }).avisa, undefined);
   assert.equal(r.decidir(ev('git log | tail -3', { session_id: 's4' }), { env: {}, home }).avisa, undefined);
+  // un subagente con la sesión de la principal tiene su propio aviso: no gasta el de la sesión principal
+  assert.equal(r.decidir(ev('node --test a.test.js | tail -3', { session_id: 's5', agent_id: 'a1' }), { env: {}, home }).avisa, true);
+  assert.equal(r.decidir(ev('node --test a.test.js | tail -3', { session_id: 's5' }), { env: {}, home }).avisa, true, 'la principal todavía no se enteró');
+  assert.equal(r.decidir(ev('node --test a.test.js | tail -3', { session_id: 's5', agent_id: 'a1' }), { env: {}, home }).avisa, false);
 });
 
 // T3b FueraDeLaSombra
@@ -157,6 +161,11 @@ test('T5 Gancho_AvisaYAnota — test-scope-guard-pre.sh deja pasar, avisa una ve
   assert.doesNotMatch(b.stdout + b.stderr, /salida-cortada/, 'la segunda vez de la sesión calla');
   assert.equal(run('node --test a.test.js > /tmp/x.log 2>&1', {}, { session_id: 's9' }).stdout, '');
   assert.equal(run('node --test a.test.js | tail -3', { TYCON_TEST_OUTPUT_CUT: '0' }, { session_id: 's8' }).stdout, '');
+  // una suite sin filtro con la salida cortada la sigue frenando la regla del alcance, sin el aviso ni su anotación
+  const suite = run('npm test | tail -5', {}, { session_id: 's7' });
+  assert.equal(suite.status, 2, suite.stderr);
+  assert.equal(suite.stdout, '');
+  assert.doesNotMatch(suite.stderr, /salida-cortada/);
   const stateDir = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(home);
   const lineas = fs.readFileSync(path.join(stateDir, 'frenos.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
     .filter((l) => l.freno === 'test-scope-guard' && l.regla === 'salida-cortada');
