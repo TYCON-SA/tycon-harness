@@ -26,7 +26,7 @@ const { expandirRuta } = require('./command-vars.js');
 const { isCodeFile, isManifestFile } = require('./story-gate.js');
 const { archivosQueCreaVacios, logHookError } = require('./bash-gate-net.js');
 const { ABRE_O_CIERRA, CON_PALABRA_PROPIA, DELIMITADOR_DE_HEREDOC, MARCA_DE_CUERPO, DESTINO_LITERAL, EMPIEZA_REDIRECCION, ESCRIBE_LO_QUE_NOMBRA, INTERPRETES, MODIFICADORES_DE_ZSH, PREFIJO, Q, SIGUE_UN_COMANDO, antesDeUnaRedireccion, archivoQueAbre, archivosDeRsync, argumentosDe, carpetaDeCd, cierresDe, variantesConSeparador, corredoresDeLaOrganizacion, empiezaCuenta, finDeCuenta, guionDeSedSinEfectos, guionesInternos, leerArmado, nombresDelPrograma, palabras, palabrasDelComando, piezasDeTramo, primerArgumento, programasPorEntrada, sinEscapesDeComillas, sinBlancosAlBorde, sinCuentasSueltas, sinPalabrasDeBloque, sinRedireccionesDelante, sinSustitucionesCerradas, splitSegments, textosCitados, tok, ultimosArgumentos } = require('./bash-gate-words.js');
-const { TOPE_DE_CARPETAS_DE_CD, abreParaEscribir, cpMvDest, destinosDeCpMv, nombreDeComando, opcionesDelEnvoltorio, palabraConAnsi, palabraDelShell, palabrasEnteras, partidorComun, pelarEnv, resolveTarget, sinPalabrasDelShell } = require('./bash-gate-expansions.js');
+const { TOPE_DE_CARPETAS_DE_CD, abreParaEscribir, cpMvDest, destinosDeCpMv, nombreDeComando, opcionesDelEnvoltorio, palabraConAnsi, lecturasConAnsi, palabraDelShell, palabrasEnteras, partidorComun, pelarEnv, resolveTarget, sinPalabrasDelShell } = require('./bash-gate-expansions.js');
 
 /**
  * El tramo desde el programa que corre, con el programa por su nombre (`/bin/cp` y `\cp` son `cp`): sin las variables de
@@ -79,7 +79,8 @@ function programaEntre(piezas, info = null) {
     if (/^[A-Za-z_]\w*=/.test(crudo)) continue;
     // si la palabra puede nombrar dos programas, cuenta el que escribe; si no, un envoltorio; si no, el de siempre. Una
     // sustitución pegada al nombre (`nohup$(:/ )`) puede no dar nada: el nombre sin ella también vale
-    const nombres = nombresDelPrograma(w);
+    // (con un NUL en un `$'…'`, el nombre de las dos lecturas: bash y zsh lo cortan distinto)
+    const nombres = [...new Set(lecturasConAnsi(crudo).flatMap((x) => nombresDelPrograma(x)))];
     const todos = [...nombres, ...nombres.map(sinSustitucionesCerradas)];
     const n = todos.find((x) => ESCRIBE_LO_QUE_NOMBRA.test(x)) || todos.find((x) => x === 'busybox' || ENVOLTORIOS.has(x) || MODIFICADORES_DE_ZSH.has(x)) || nombres[0];
     if (n === 'busybox' || MODIFICADORES_DE_ZSH.has(n)) continue;
@@ -386,7 +387,7 @@ function palabrasDelDestino(lugar) {
     const m = PRIMERA_PALABRA.exec(c);
     const out = m && tok(m, 1) ? [tok(m, 1)] : [];
     // (en un comodín la barra escapa: `.oculta/\\.*` no es `.oculta/.*`)
-    if (!otra && !(/\\/.test(c) && /[*?[]/.test(c))) out.push(palabraConAnsi(c));
+    if (!otra && !(/\\/.test(c) && /[*?[]/.test(c))) out.push(...lecturasConAnsi(c));
     return out;
   }
   return lugar.nombre == null ? [] : [String(lugar.nombre)];
@@ -533,16 +534,19 @@ function destinosDeUnaLectura(r, keep, out, vacios) {
   for (const c of r.comandos) {
     // `truncate … f` escribe el último (también tras `sudo`, `nohup` o `env -S`)
     const pal = c.palabras || [];
-    const ult = pal.length < 2 ? '' : typeof pal[pal.length - 1] === 'string' ? pal[pal.length - 1] : palabraConAnsi((c.crudas || []).slice(-1)[0] || '');
-    if (!c.adentro && c.programa === 'truncate' && ult && ult !== 'truncate' && !ult.startsWith('-')) sumar(ult);
+    const ults = pal.length < 2 ? [] : typeof pal[pal.length - 1] === 'string' ? [pal[pal.length - 1]] : lecturasConAnsi((c.crudas || []).slice(-1)[0] || '');
+    for (const ult of ults) if (!c.adentro && c.programa === 'truncate' && ult && ult !== 'truncate' && !ult.startsWith('-')) sumar(ult);
     if (c.adentro || !OTRO_COPIADOR.test(String(c.programa || ''))) continue;
-    const crudas = (c.crudas || []).map((w) => palabraConAnsi(w));
-    // (el programa disfrazado, `rsync$x`: la primera palabra que lo nombra)
-    let k = crudas.findIndex((w) => w.replace(/^.*\//, '') === c.programa);
-    if (k < 0) k = crudas.findIndex((w) => w.includes(c.programa));
-    if (k < 0) continue;
-    const palabras = [c.programa, ...crudas.slice(k + 1)];
-    for (const t of /^rsync$/.test(c.programa) ? [...destinosDeCpMv(palabras), ...archivosDeRsync(palabras)] : destinosDeCpMv(palabras)) sumar(t);
+    // (las dos lecturas de un NUL en un `$'…'`)
+    for (const lectura of ['bash', 'zsh']) {
+      const crudas = (c.crudas || []).map((w) => palabraConAnsi(w, lectura));
+      // (el programa disfrazado, `rsync$x`: la primera palabra que lo nombra)
+      let k = crudas.findIndex((w) => w.replace(/^.*\//, '') === c.programa);
+      if (k < 0) k = crudas.findIndex((w) => w.includes(c.programa));
+      if (k < 0) continue;
+      const palabras = [c.programa, ...crudas.slice(k + 1)];
+      for (const t of /^rsync$/.test(c.programa) ? [...destinosDeCpMv(palabras), ...archivosDeRsync(palabras)] : destinosDeCpMv(palabras)) sumar(t);
+    }
   }
 }
 

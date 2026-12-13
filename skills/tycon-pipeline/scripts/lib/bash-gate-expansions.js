@@ -39,9 +39,24 @@ const MAS_OPCIONES_CON_VALOR = {
 };
 let opcionesConValor = null;
 const opcionesDelEnvoltorio = (n) => (opcionesConValor ||= { ...ENVOLTORIOS_CON_VALOR, ...MAS_OPCIONES_CON_VALOR })[n];
-/** `palabraDelShell`, también con el citado ANSI-C y sus escapes: `$'\x63p'` es `cp`. */
-function palabraConAnsi(w) {
-  return palabraDelShell(String(w).replace(/\$'((?:\\[\s\S]|[^'\\])*)'/g, (m, x) => `'${ansiC(x).replace(/'/g, "'\\''")}'`));
+/**
+ * `palabraDelShell`, también con el citado ANSI-C y sus escapes: `$'\x63p'` es `cp`. Un NUL adentro (`\0`, `\x00`, `\c@`…)
+ * corta distinto en cada shell (medido con /bin/bash 3.2 y `zsh -f` 5.9): bash corta sólo el pedazo `$'…'` y
+ * sigue con el resto de la palabra (`$'a\0b'c` es `ac`); zsh guarda el NUL y, al pasar la palabra a un programa o a una
+ * ruta, la corta entera ahí (`$'a\0b'c` es `a`). `lectura` elige cuál: 'bash' (la de siempre) o 'zsh'.
+ */
+function palabraConAnsi(w, lectura = 'bash') {
+  const zsh = lectura === 'zsh';
+  const s = palabraDelShell(String(w).replace(/\$'((?:\\[\s\S]|[^'\\])*)'/g, (m, x) => `'${(zsh ? ansiC(x) : cortarEnNul(ansiC(x))).replace(/'/g, "'\\''")}'`));
+  return zsh ? cortarEnNul(s) : s;
+}
+/** Las lecturas de bash y de zsh de una palabra (una sola si coinciden): ver `palabraConAnsi`. */
+const lecturasConAnsi = (w) => [...new Set([palabraConAnsi(w), palabraConAnsi(w, 'zsh')])];
+/** Un texto hasta su primer NUL: un argumento o una ruta no lo llevan, el programa recibe lo de antes. */
+function cortarEnNul(s) {
+  const t = String(s);
+  const k = t.indexOf('\0');
+  return k < 0 ? t : t.slice(0, k);
 }
 
 /**
@@ -1086,7 +1101,7 @@ function cumplePatronDeFind(patron, sinMayusculas) {
   if (/\$(?!')|`/.test(crudo)) return () => true;
   // `$'…'` es el citado ANSI-C del shell: se lee su contenido
   const ansi = /^\$'((?:\\.|[^'\\])*)'$/.exec(crudo);
-  if (ansi) crudo = ansiC(ansi[1]);
+  if (ansi) crudo = cortarEnNul(ansiC(ansi[1]));
   // sin comillas, el shell saca la barra antes de pasárselo a find (`\*.md` llega como `*.md`): se prueban las dos lecturas
   const formas = [...new Set([crudo, crudo.replace(/\\(.)/g, '$1')])];
   try {
@@ -1421,11 +1436,18 @@ function entradasAlternativas(words, asignados) {
 // una palabra del shell entera: también con `$'…'`, `$"…"` y con tramos citados pegados (`'a'"'"'b'` es `a'b`)
 const PALABRA_CON_ANSI = /(?:\$'(?:\\[\s\S]|[^'\\])*'|'[^']*'|\$?"(?:\\.|[^"\\])*"|\\.|[^\s'"|;&<>\\])+/g;
 
-/** Las palabras de un tramo como las lee el shell, con sus comillas, sus escapes y los `$'…'` resueltos. */
-function palabrasConAnsi(tramo) {
-  return (String(tramo).match(PALABRA_CON_ANSI) || []).map((w) => w.replace(/\$'((?:\\[\s\S]|[^'\\])*)'|'([^']*)'|\$?"((?:\\.|[^"\\])*)"|\\(.)/g,
-    (m, ansi, simple, doble, escapado) => (ansi !== undefined ? ansiC(ansi) : simple !== undefined ? simple
-      : doble !== undefined ? doble.replace(/\\(["\\$`])/g, '$1') : escapado)));
+/**
+ * Las palabras de un tramo como las lee el shell, con sus comillas, sus escapes y los `$'…'` resueltos. Un NUL de un
+ * `$'…'`: 'bash' corta el pedazo, 'zsh' corta la palabra entera (ver `palabraConAnsi`) y 'texto' lo deja, como
+ * zsh en lo que va a la entrada de un programa (`<<< $'a\0b'`), que no es un argumento.
+ */
+function palabrasConAnsi(tramo, lectura = 'bash') {
+  return (String(tramo).match(PALABRA_CON_ANSI) || []).map((w) => {
+    const s = w.replace(/\$'((?:\\[\s\S]|[^'\\])*)'|'([^']*)'|\$?"((?:\\.|[^"\\])*)"|\\(.)/g,
+      (m, ansi, simple, doble, escapado) => (ansi !== undefined ? (lectura === 'bash' ? cortarEnNul(ansiC(ansi)) : ansiC(ansi))
+        : simple !== undefined ? simple : doble !== undefined ? doble.replace(/\\(["\\$`])/g, '$1') : escapado));
+    return lectura === 'zsh' ? cortarEnNul(s) : s;
+  });
 }
 
 
@@ -1449,4 +1471,4 @@ function cuerpoDePowerShell(tramo) {
   return w.slice(i + 1).join(' ');
 }
 
-module.exports = { PALABRA_CON_ANSI, palabrasConAnsi, cuerpoDePowerShell, TOPE_DE_VARIANTES, variantesDeVariables, entradasAlternativas, MAS_OPCIONES_CON_VALOR, opcionesDelEnvoltorio, palabraConAnsi, cpMvDest, destinosDeCpMv, programaEscrito, interpreteDe, abreParaEscribir, algunOpenEscribe, sedConEfectos, guionConVariablesComoNumeros, comodinSimple, ensayarSeds, FORMAS_DE_ESCRIBIR_RE, ESCRIBE, nombreDeComando, LECTORES_DE_XARGS, ANTES_DEL_ENV, ENVOLTORIOS_CON_VALOR, pelarEnv, TOPE_DE_CARPETAS_DE_CD, PALABRA_ENTERA, palabrasEnteras, sinCierreDeGrupo, posicionales, palabraDelShell, yaHayOrigin: origen.yaHayOrigin, constanciasDeOtraRama, archivoDeTar, contenidoDelArchivo, nombresDeConstancia, PALABRA_DEL_SHELL, sinPalabrasDelShell, sinRedireccionesDeSalida, HEREDOC_ENTERO, GRUPO_O_CONTROL, CAT_O_TEE_REDEFINIDO, DETRAS_DE_LA_MARCA, REDIRECCION_A_DESCRIPTOR, LEE_EL_CUERPO_COMO_TEXTO, ansiC, EXPANSION_DE_VARIABLE, SHELLS_CON_DASH_C, cuerpoConValores, partidorComun, ejecutaTexto, citados, posicionesFueraDeComillas, dentroDeUnRepo, conGuiones, OPCIONES_CON_VALOR, argumentosDeCopia, corcheteDelShell, comodinDelShell, expandirComodin, mdAdentro, SHELLS_QUE_LEEN_COMANDOS, LECTORES_DE_HISTORIA, XARGS_CON_VALOR, PALABRA_ANTES_DE_XARGS, REDIRECCION, guionDelShell, moverCds, formatoDePrintf, LA_ENTRADA_COMO_ARCHIVO, shellLeeEntrada, renglonesDelShell, FIN_DE_EXEC, citarParaElShell, cumplePatronDeFind, ordenesDeFind, ordenesDeXargs, marcaDeXargs, PARALLEL_CON_VALOR, ordenesDeParallel, sinComentarioAlFinal, sinCierre, NO_VA_FUERA_DEL_FOR, estadoDeHistoria, seguidos, CUERPOS_A_JUZGAR, inlineStoryText, resolveTarget, conCarpetaDelComando, alcanzadasPorFind };
+module.exports = { PALABRA_CON_ANSI, palabrasConAnsi, lecturasConAnsi, cortarEnNul, cuerpoDePowerShell, TOPE_DE_VARIANTES, variantesDeVariables, entradasAlternativas, MAS_OPCIONES_CON_VALOR, opcionesDelEnvoltorio, palabraConAnsi, cpMvDest, destinosDeCpMv, programaEscrito, interpreteDe, abreParaEscribir, algunOpenEscribe, sedConEfectos, guionConVariablesComoNumeros, comodinSimple, ensayarSeds, FORMAS_DE_ESCRIBIR_RE, ESCRIBE, nombreDeComando, LECTORES_DE_XARGS, ANTES_DEL_ENV, ENVOLTORIOS_CON_VALOR, pelarEnv, TOPE_DE_CARPETAS_DE_CD, PALABRA_ENTERA, palabrasEnteras, sinCierreDeGrupo, posicionales, palabraDelShell, yaHayOrigin: origen.yaHayOrigin, constanciasDeOtraRama, archivoDeTar, contenidoDelArchivo, nombresDeConstancia, PALABRA_DEL_SHELL, sinPalabrasDelShell, sinRedireccionesDeSalida, HEREDOC_ENTERO, GRUPO_O_CONTROL, CAT_O_TEE_REDEFINIDO, DETRAS_DE_LA_MARCA, REDIRECCION_A_DESCRIPTOR, LEE_EL_CUERPO_COMO_TEXTO, ansiC, EXPANSION_DE_VARIABLE, SHELLS_CON_DASH_C, cuerpoConValores, partidorComun, ejecutaTexto, citados, posicionesFueraDeComillas, dentroDeUnRepo, conGuiones, OPCIONES_CON_VALOR, argumentosDeCopia, corcheteDelShell, comodinDelShell, expandirComodin, mdAdentro, SHELLS_QUE_LEEN_COMANDOS, LECTORES_DE_HISTORIA, XARGS_CON_VALOR, PALABRA_ANTES_DE_XARGS, REDIRECCION, guionDelShell, moverCds, formatoDePrintf, LA_ENTRADA_COMO_ARCHIVO, shellLeeEntrada, renglonesDelShell, FIN_DE_EXEC, citarParaElShell, cumplePatronDeFind, ordenesDeFind, ordenesDeXargs, marcaDeXargs, PARALLEL_CON_VALOR, ordenesDeParallel, sinComentarioAlFinal, sinCierre, NO_VA_FUERA_DEL_FOR, estadoDeHistoria, seguidos, CUERPOS_A_JUZGAR, inlineStoryText, resolveTarget, conCarpetaDelComando, alcanzadasPorFind };

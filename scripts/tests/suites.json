@@ -1531,6 +1531,12 @@
       "requiere": []
     },
     {
+      "__nota": "el freno de escrituras lee un $'…' con un NUL como bash (corta el pedazo) y como zsh (corta la palabra entera); un here-string a xargs guarda el NUL en zsh.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-escaped-nul.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.278: correr una prueba con su corredor no es una escritura invisible; lo que escribe código o una historia en el mismo comando frena como siempre.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-read-only.test.js",
