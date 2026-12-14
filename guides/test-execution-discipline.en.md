@@ -153,6 +153,14 @@ The `TYCON_FULL_SUITE=1` escape hatch works when it goes with the test command: 
   timing log, so a long one is not picked again. A red does not block yet: it is recorded in shadow mode (`node scripts/lib/shadow-mode.js report`), and the owner decides. A test without its
   line in `suites.json` or a script without the Node floor guard is blocked already at commit time.
 
+- **To save a short path, the tests of what you touched.** `marker.js adhoc test -- node scripts/tools/test-changed.js
+  --lane` runs, from the pull request's list, only the touched suites and the ones that name a touched code file: all
+  of them, with no budget (usually tens, not hundreds). The ones that walk the whole repo, or that are picked because the
+  change touches how tests run, are left out: each pull request's CI runs them, and the merge queue runs all of them
+  before `main`. It exits 0 when green; if no suite names what changed, it says «no medido» and does not save: the
+  test of the change is missing. The cost: a red in a distant suite shows up in the pull request (about 30 minutes) and
+  not earlier. `--lane` does not go with `--budget` or `--pre-push`.
+
 - **How many at once.** The gate (`test-gate.sh`) and the portable suites run `min(núcleos menos dos, núcleos menos la
   carga de 1 min)` (min of cores minus two, cores minus the 1-minute load) suites at once, never fewer than four (or cores minus two on a small machine). The load is measured
   before launching the first one: it is everyone else's. Two cores are left for the person, who keeps using the machine; with the

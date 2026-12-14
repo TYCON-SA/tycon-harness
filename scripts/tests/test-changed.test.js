@@ -476,3 +476,89 @@ test('T15 TestChanged_AnotaElUso @story-10.3 @ac-15', () => {
   assert.equal(pp.llamadas.gates[0].mode, 'pre-push');
   assert.equal(pp.llamadas.rules.length, 0, 'con --pre-push no repite las cuatro reglas');
 });
+
+test('T16 TestChanged_Lane_SoloLasSuitesDeLoTocado (T-1172)', () => {
+  const suites = {
+    diarias: [
+      { raiz: 'arnes', ruta: 'tests/nombra.test.js', requiere: [] },
+      { raiz: 'arnes', ruta: 'tests/ajena.test.js', requiere: [] },
+      { raiz: 'arnes', ruta: 'tests/tocada.test.js', requiere: [] },
+      { raiz: 'arnes', ruta: 'tests/ilegible.test.js', requiere: [] },
+      { raiz: 'arnes', ruta: 'tests/grande.p1.test.js', requiere: [] },
+      { raiz: 'agent-skills', ruta: 'tycon-pipeline/scripts/tests/p.test.js', requiere: [] },
+    ],
+    semanales: [],
+  };
+  const textos = {
+    '/r/scripts/tests/nombra.test.js': "require('../lib/a.js');",
+    '/r/scripts/tests/ajena.test.js': "require('../lib/otra.js');",
+    '/r/scripts/tests/tocada.test.js': "require('../lib/otra.js');",
+    '/r/scripts/tests/grande.p1.test.js': "require('./lib/suite-parts.js').runPart(__filename);",
+    '/r/scripts/tests/grande.test.js': "const a = require('../lib/a.js');",
+    '/r/skills/tycon-pipeline/scripts/tests/p.test.js': "require('../lib/nada.js');",
+  };
+  const { names } = require(path.join(RAIZ, 'scripts', 'ci', 'suites-for-change.js'));
+  const elegir = (files) => tc.laneSuites({
+    rutas: suites.diarias.map((e) => e.ruta), files, suites, dirs: DIRS, repo: '/r', names, ambiguous: null,
+    read: (abs) => { if (!(abs in textos)) throw new Error('no se deja leer'); return textos[abs]; },
+    exists: (abs) => abs in textos,
+  });
+  // la que nombra lo tocado, la tocada, la que no se deja leer (ante la duda corre) y la partida cuyo entero lo nombra
+  assert.deepStrictEqual(elegir(['scripts/lib/a.js', 'scripts/tests/tocada.test.js']),
+    ['tests/nombra.test.js', 'tests/tocada.test.js', 'tests/ilegible.test.js', 'tests/grande.p1.test.js']);
+  // tocar el entero de una partida elige su parte; la ajena y la de skills no nombran nada de lo tocado
+  assert.deepStrictEqual(elegir(['scripts/tests/grande.test.js']), ['tests/ilegible.test.js', 'tests/grande.p1.test.js']);
+});
+
+test('T17 TestChanged_Lane_TodasLasDeLoTocadoSinTope_VerdeConLaCIDeRed (T-1172)', () => {
+  const pedidas = [];
+  const lane = (run) => (rutas, files) => { pedidas.push({ rutas, files }); return { run }; };
+  // con pesos que no entrarían en ningún presupuesto: el carril no los mira y corre todas las de lo tocado
+  const d = deps({
+    changedFiles: () => ({ files: ['scripts/lib/a.js', 'guides/x.md'] }),
+    plan: () => ({ planText: 'RUN\t/r/scripts/tests/a.test.js\nRUN\t/r/scripts/tests/b.test.js\n' }),
+    weights: () => ({ default: 900, weights: {} }),
+    laneSuites: lane(['tests/a.test.js']),
+  });
+  const r = tc.runAll({ ...OPTS, lane: true }, d);
+  assert.equal(r.code, 0, r.lines.join('\n'));
+  assert.deepStrictEqual(d.llamadas.runner, [['tests/a.test.js']]);
+  assert.deepStrictEqual(pedidas[0].files, ['scripts/lib/a.js'], 'los .md no eligen suites');
+  assert.ok(pedidas[0].rutas.includes('tests/b.test.js'), 'elige de la lista del pedido');
+  assert.match(r.lines.join('\n'), /las demás las corre la CI del pedido/);
+  assert.match(r.lines[r.lines.length - 1], /verde .*de lo tocado.*el resto de las pruebas lo corre la CI del pedido/);
+  assert.equal(d.llamadas.gates[0].mode, 'lane');
+  assert.equal(d.llamadas.gates[0].left, 0);
+  // sin ninguna suite de lo tocado no hay con qué guardar: no medido, sin correr nada
+  const vacio = deps({ laneSuites: lane([]) });
+  const rv = tc.runAll({ ...OPTS, lane: true }, vacio);
+  assert.equal(rv.code, 77);
+  assert.match(rv.lines.join('\n'), /ninguna suite del pedido nombra lo tocado/);
+  assert.equal(vacio.llamadas.runner.length, 0);
+  // un rojo de lo tocado sigue siendo rojo
+  const rojo = deps({ laneSuites: lane(['tests/a.test.js']), runPortables: () => ({ code: 1, red: [{ ruta: 'tests/a.test.js', tail: 'falló' }] }) });
+  assert.equal(tc.runAll({ ...OPTS, lane: true }, rojo).code, 1);
+  // lo que esta máquina no puede medir (una suite ⏭, un banco sin casos en este sistema) lo mide la CI: no saca 3
+  const aMedias = deps({
+    changedFiles: () => ({ files: ['scripts/lib/a.js', 'scripts/hooks/g.sh'] }),
+    benchHooks: () => [{ hook: 'g', script: '${TCG}/scripts/hooks/g.sh' }],
+    runBench: () => ({ code: 3, cases: 0 }),
+    laneSuites: lane(['tests/a.test.js', 'tests/b.test.js']),
+    runPortables: () => ({ code: 0, red: [], notMeasured: ['b.test.js'] }),
+  });
+  const rm = tc.runAll({ ...OPTS, lane: true }, aMedias);
+  assert.equal(rm.code, 0, rm.lines.join('\n'));
+  assert.match(rm.lines.join('\n'), /las mide la CI del pedido/);
+  assert.match(rm.lines.join('\n'), /lo mide la CI del pedido/);
+  // sin ninguna medida en esta máquina: no medido
+  const ninguna = deps({ laneSuites: lane(['tests/a.test.js']), runPortables: () => ({ code: 0, red: [], notMeasured: ['a.test.js'] }) });
+  assert.equal(tc.runAll({ ...OPTS, lane: true }, ninguna).code, 77);
+  // fuera del camino corto sigue igual: lo no medido queda para la CI y sale 3
+  assert.equal(tc.runAll(OPTS, deps({ runPortables: () => ({ code: 0, red: [], notMeasured: ['a.test.js'] }) })).code, 3);
+});
+
+test('T18 TestChanged_Lane_NoVaConTopeNiConElEmpuje (T-1172)', () => {
+  assert.deepStrictEqual(tc.parseArgs(['--lane']), { ok: true, opts: { base: 'origin/main', budget: 120, repo: null, prePush: false, lane: true } });
+  assert.match(tc.parseArgs(['--lane', '--budget', '600']).error, /--lane .*--budget/);
+  assert.match(tc.parseArgs(['--pre-push', '--lane']).error, /--lane .*--pre-push/);
+});

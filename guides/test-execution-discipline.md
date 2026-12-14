@@ -161,6 +161,14 @@ sombra (regla `pase-abierto`, `scripts/lib/pass-open-tests.js`): anota sin frena
   en el registro de tiempos, para no elegir de nuevo una larga. Un rojo no frena todavía: queda anotado en la sombra (`node scripts/lib/shadow-mode.js report`), y decide el dueño. Una
   prueba sin su renglón en `suites.json` o un guion sin la guarda del piso de Node frenan ya en el commit.
 
+- **Para guardar un camino corto, las pruebas de lo tocado.** `marker.js adhoc test -- node scripts/tools/test-changed.js
+  --lane` corre, de la lista del pedido, sólo las suites tocadas y las que nombran un archivo de código tocado: todas,
+  sin presupuesto (suelen ser decenas, no cientos). Las que recorren el repo entero, o las que se eligen porque el cambio
+  toca cómo corren las pruebas, no van: las corre la CI de cada pedido, y la cola de merge corre todas antes de `main`.
+  Sale 0 en verde; si ninguna suite nombra lo tocado, sale «no medido» y no guarda: falta la prueba de lo cambiado. El
+  costo: un rojo de una suite lejana aparece en el pedido (unos 30 minutos) y no antes. `--lane` no va con `--budget`
+  ni con `--pre-push`.
+
 - **Cuántas a la vez.** El portón (`test-gate.sh`) y las portables corren `min(núcleos menos dos, núcleos menos la
   carga de 1 min)` suites a la vez, nunca menos de cuatro (o de núcleos menos dos en una máquina chica). La carga se mide
   antes de lanzar la primera: es la de los demás. Dos núcleos quedan para la persona, que sigue usando la máquina; con la

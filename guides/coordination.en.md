@@ -1114,6 +1114,11 @@ of a `.sql` with a `DROP`, a `TRUNCATE`, or a `DELETE FROM` or an `UPDATE … SE
 in every mode. It stops too much with the `WHERE` on another line, with a foreign key's `ON UPDATE SET NULL` or `ON
 UPDATE SET DEFAULT` and with a `DROP … IF EXISTS`: that is the accepted cost, and the same click decides it.
 
+**In the harness repo, the tests of what you touched.** The command is `marker.js adhoc test -- node
+scripts/tools/test-changed.js --lane`: the touched suites and the ones that name what changed, all of them. Each pull
+request's CI does the wide run, and the merge queue runs all of them before `main`. Details in
+`test-execution-discipline.en.md`.
+
 **No tests is not green.** `marker.js adhoc test` reads the command's output. If it exits 0 without running any test
 (`node --test`, vitest, jest, `dotnet test`, pytest or `go test`), it says «sin pruebas», exits 1 and saving does not go
 through, in a multi-repo lane too. If it does not recognize the runner, or the saved output is not enough to tell, it

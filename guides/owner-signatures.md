@@ -972,7 +972,9 @@ dicen de qué parte es cada archivo (`story-format.md` §1.1, «La parte que val
 
 - Si cambiaste código, no guarda sin una ejecución de pruebas en verde sobre lo que guardás. La corrés vos con
   `marker.js adhoc test -- <el comando de las pruebas>`, que anota el resultado y la huella de lo probado. Si cambiás
-  código después, esa ejecución se vence y hay que repetirla. Si sólo tocaste guías o datos, no la pide.
+  código después, esa ejecución se vence y hay que repetirla. Si sólo tocaste guías o datos, no la pide. En el repo del
+  arnés el comando es `node scripts/tools/test-changed.js --lane`, las pruebas de lo tocado: la ejecución amplia la hace la
+  CI del pedido.
 - Si pasaste el tope de archivos con tu click, el código no se guarda en la rama principal del repo (la que el remoto
   tiene por defecto; si no se puede leer, `main` y `master`): creá vos una rama con `git switch -c <nombre>` y guardá
   ahí, con las pruebas en verde. Dentro del tope, esta regla no mira la rama.
