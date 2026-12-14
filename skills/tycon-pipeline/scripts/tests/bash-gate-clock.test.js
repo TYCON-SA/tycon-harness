@@ -285,6 +285,24 @@ test('T3b BashGateClock_ClockDoesNotLoad_RunsAsToday @story-8.308 @ac-3 — sin 
   }
 });
 
+// 🔴 Falla con: la segunda lectura (`modo: 'net'`) corre antes de que carguen las partes, y `salirPorLaRed` pedía
+//    `archivoQueNoEsElInstalado`, declarado más abajo: un error de referencia que frenaba todo comando como una pieza
+//    rota. El hilo del análisis se cae de verdad: una precarga lo termina con 1 apenas arranca.
+test('T3d BashGateClock_RealGate_AnalysisDies_NetDecides @T-1060 — con el análisis caído, el freno de verdad decide por la red', (t) => {
+  const c = corral(t);
+  const previa = path.join(c.dir, 'tumba-el-analisis.js');
+  fs.writeFileSync(previa, "const { isMainThread, workerData } = require('worker_threads'); if (!isMainThread && workerData && workerData.modo === 'analysis') process.exit(1);\n");
+  const f = freno(t, ['-r', previa]);
+  let r = f.correr('ls -la');
+  assert.strictEqual(r.status, 0, `lo que no escribe una historia pasa:\n${r.stderr}`);
+  assert.doesNotMatch(r.stderr, /NO PUDO CARGARSE/);
+  assert.match(f.registro(), /on-bash-write-gate FAILED OPEN/, 'y queda anotado');
+  r = f.correr('rm specs/story-1.1.md');
+  assert.strictEqual(r.status, 2, 'lo que escribe una historia frena');
+  assert.match(r.stderr, /EL FRENO FALLÓ Y ESTE COMANDO ESCRIBE UNA HISTORIA/);
+  assert.doesNotMatch(f.registro(), /ReferenceError/);
+});
+
 // 🔴 Falla con: un freno que tarda más de la mitad de su reloj no deja rastro, o el corte no dice en qué paso estaba.
 test('T7 BashGateClock_SlowOrCut_LogsWhereItWas — el freno lento o cortado anota cuánto tardó y en qué paso', (t) => {
   const c = corral(t);
