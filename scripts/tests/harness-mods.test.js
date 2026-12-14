@@ -191,11 +191,13 @@ test('T24 Installer_PluginDirs_ShellAndCosmetic — suma las carpetas de la term
   const SH = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'shared.js'));
   const home = labHome();
   const dir = PD.ourDir(home);
+  // el separador y la plataforma de esta máquina: con «:» la carpeta temporal de Windows («D:\\…») se partiría
+  const sep = PD.separator();
   writeSettings(home, { env: {} });
-  SH.applyShared({ home, env: { HOME: home, TYCON_NO_COMMANDS_SYNC: '1', CLAUDE_CODE_PLUGIN_DIRS: '/opt/mis-mods' }, tree: RAIZ, backup: false, platform: 'darwin' });
-  assert.strictEqual(settingsOf(home).env.CLAUDE_CODE_PLUGIN_DIRS, `/opt/mis-mods:${dir}`, 'la de la terminal queda');
-  const raro = ` /opt/a :: ${dir} `;
-  const r = PD.addDir(raro, dir, { sep: ':', home });
+  SH.applyShared({ home, env: { HOME: home, TYCON_NO_COMMANDS_SYNC: '1', CLAUDE_CODE_PLUGIN_DIRS: '/opt/mis-mods' }, tree: RAIZ, backup: false, platform: process.platform });
+  assert.strictEqual(settingsOf(home).env.CLAUDE_CODE_PLUGIN_DIRS, `/opt/mis-mods${sep}${dir}`, 'la de la terminal queda');
+  const raro = ` /opt/a ${sep}${sep} ${dir} `;
+  const r = PD.addDir(raro, dir, { sep, home });
   assert.strictEqual(r.changed, false);
   assert.strictEqual(r.value, raro, 'el valor del dev queda tal cual');
 });
@@ -267,22 +269,22 @@ test('T12 Installer_PluginDirs_AddIdempotent — sin la variable, la crea; dos e
   const home = labHome();
   writeSettings(home, { model: 'x', env: { OTRA: '1' } });
   const env = { HOME: home, TYCON_NO_COMMANDS_SYNC: '1' };
-  const r1 = SH.applyShared({ home, env, tree: RAIZ, backup: false, platform: 'darwin' });
+  const r1 = SH.applyShared({ home, env, tree: RAIZ, backup: false, platform: process.platform });
   assert.ok(r1.ok, r1.reason);
   const dir = PD.ourDir(home);
   assert.strictEqual(settingsOf(home).env.CLAUDE_CODE_PLUGIN_DIRS, dir);
   assert.ok(r1.pieces.some((p) => p.id === PD.PLUGIN_DIRS_ID && p.value === dir), 'la pieza queda registrada');
   assert.ok(SH.isShared({ kind: 'setting', id: PD.PLUGIN_DIRS_ID }), 'isShared la reconoce');
-  SH.applyShared({ home, env, tree: RAIZ, backup: false, platform: 'darwin' });
+  SH.applyShared({ home, env, tree: RAIZ, backup: false, platform: process.platform });
   const s = settingsOf(home);
   assert.strictEqual(s.env.CLAUDE_CODE_PLUGIN_DIRS, dir, 'sin duplicar');
   assert.strictEqual(s.model, 'x');
   assert.strictEqual(s.env.OTRA, '1');
 
   // el camino suelto (apply-hooks.js sin harness.js) usa la misma unión
-  const v = PD.addDir(undefined, dir, { sep: ':', home });
+  const v = PD.addDir(undefined, dir, { sep: PD.separator(), home });
   assert.strictEqual(v.value, dir);
-  assert.strictEqual(PD.addDir(dir, dir, { sep: ':', home }).changed, false);
+  assert.strictEqual(PD.addDir(dir, dir, { sep: PD.separator(), home }).changed, false);
 });
 
 test('T19 Installer_NoModsSwitch_LeavesVariable — con TYCON_NO_MODS=1 el arnés no suma su carpeta ni la anota', () => {
@@ -301,19 +303,21 @@ test('T13 Installer_PluginDirs_JoinAndDropOldMod — suma a lo del dev; saca só
   const dir = PD.ourDir(home);
   const viejo = '~/.claude/tycon-mods/tablero-corrida';
   const suyo = '/opt/otros-mods';
+  // el separador de esta máquina: con «:» la carpeta temporal de Windows («D:\\…») se partiría
+  const sep = PD.separator();
 
-  assert.strictEqual(PD.addDir(suyo, dir, { sep: ':', home }).value, `${suyo}:${dir}`, 'el del dev primero');
+  assert.strictEqual(PD.addDir(suyo, dir, { sep, home }).value, `${suyo}${sep}${dir}`, 'el del dev primero');
   assert.strictEqual(PD.addDir(`${suyo};C:\\x`, dir, { sep: ';', home }).value, `${suyo};C:\\x;${dir}`, 'Windows con ;');
 
-  const sin = PD.addDir(`${viejo}:${suyo}`, dir, { sep: ':', home });
-  assert.strictEqual(sin.value, `${suyo}:${dir}`, 'el mod viejo que no existe sale');
+  const sin = PD.addDir(`${viejo}${sep}${suyo}`, dir, { sep, home });
+  assert.strictEqual(sin.value, `${suyo}${sep}${dir}`, 'el mod viejo que no existe sale');
   assert.deepStrictEqual(sin.dropped, [viejo]);
 
   fs.mkdirSync(path.join(home, '.claude', 'tycon-mods', 'tablero-corrida'), { recursive: true });
-  assert.strictEqual(PD.addDir(`${viejo}:${suyo}`, dir, { sep: ':', home }).value, `${viejo}:${suyo}:${dir}`, 'si existe, se respeta');
+  assert.strictEqual(PD.addDir(`${viejo}${sep}${suyo}`, dir, { sep, home }).value, `${viejo}${sep}${suyo}${sep}${dir}`, 'si existe, se respeta');
 
-  assert.strictEqual(PD.hasDir(`${suyo}:${dir}`, dir, { sep: ':', home }), true);
-  assert.strictEqual(PD.hasDir(suyo, dir, { sep: ':', home }), false);
+  assert.strictEqual(PD.hasDir(`${suyo}${sep}${dir}`, dir, { sep, home }), true);
+  assert.strictEqual(PD.hasDir(suyo, dir, { sep, home }), false);
 });
 
 test('T14 Uninstall_PluginDirs_RemovesOnlyOurs — la desinstalación saca sólo la carpeta del arnés', () => {
@@ -323,22 +327,75 @@ test('T14 Uninstall_PluginDirs_RemovesOnlyOurs — la desinstalación saca sólo
   const home = labHome();
   const dir = PD.ourDir(home);
   const file = path.join(home, '.claude', 'settings.json');
+  // el separador de esta máquina: con «:» la carpeta temporal de Windows («D:\\…») se partiría
+  const sep = PD.separator();
   const piece = { kind: 'setting', where: file, id: PD.PLUGIN_DIRS_ID, value: dir };
 
-  writeSettings(home, { env: { CLAUDE_CODE_PLUGIN_DIRS: `/opt/otros-mods:${dir}`, OTRA: '1' } });
+  writeSettings(home, { env: { CLAUDE_CODE_PLUGIN_DIRS: `/opt/otros-mods${sep}${dir}`, OTRA: '1' } });
   assert.strictEqual(M.present(piece, { home, env: { HOME: home } }), true, 'en su lugar aunque convive con otra carpeta');
-  RM.removePieces([piece], { home, env: { HOME: home }, platform: 'darwin' });
+  RM.removePieces([piece], { home, env: { HOME: home }, platform: process.platform });
   let s = settingsOf(home);
   assert.strictEqual(s.env.CLAUDE_CODE_PLUGIN_DIRS, '/opt/otros-mods');
   assert.strictEqual(s.env.OTRA, '1');
 
   writeSettings(home, { env: { CLAUDE_CODE_PLUGIN_DIRS: dir } });
-  RM.removePieces([piece], { home, env: { HOME: home }, platform: 'darwin' });
+  RM.removePieces([piece], { home, env: { HOME: home }, platform: process.platform });
   s = settingsOf(home);
   assert.ok(!s.env || !('CLAUDE_CODE_PLUGIN_DIRS' in s.env), 'sin nada más, la clave se borra');
 
   writeSettings(home, { env: { CLAUDE_CODE_PLUGIN_DIRS: '/opt/otros-mods' } });
   assert.strictEqual(M.present(piece, { home, env: { HOME: home } }), false, 'sin la carpeta, no está');
+});
+
+// El instalador de consola pasa `--platform posix` también en Git Bash de Windows (la forma de los comandos), pero la
+// lista la separa Claude Code según la máquina: con «:» una ruta «C:\\…» se parte y la carpeta se suma en cada pasada.
+test('T44 Installer_PluginDirs_PosixApplierOnWindows_OneEntry — el aplicador de consola en Windows separa con «;» y no duplica', () => {
+  const PD = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'plugin-dirs.js'));
+  const AH = require(path.join(RAIZ, 'scripts', 'setup', 'apply-hooks.js'));
+  assert.strictEqual(PD.separator(AH.pluginDirsPlatform('posix', 'win32')), ';', 'en Windows la lista va con «;» aunque el aplicador sea el de consola');
+  assert.strictEqual(PD.separator(AH.pluginDirsPlatform('windows', 'win32')), ';');
+  assert.strictEqual(PD.separator(AH.pluginDirsPlatform('posix', 'darwin')), ':', 'en Mac y Linux, «:»');
+  assert.strictEqual(PD.separator(AH.pluginDirsPlatform('windows', 'darwin')), ';', 'el aplicador de Windows probado en una Mac sigue con «;»');
+  const home = 'C:\\Users\\dev';
+  const dir = 'C:\\Users\\dev\\.claude\\tycon-harness\\mods\\harness-mods';
+  const sep = PD.separator(AH.pluginDirsPlatform('posix', 'win32'));
+  const exists = () => true;
+  const r1 = PD.addDir(undefined, dir, { sep, home, exists });
+  assert.strictEqual(r1.value, dir);
+  const r2 = PD.addDir(r1.value, dir, { sep, home, exists });
+  assert.strictEqual(r2.changed, false, `la segunda pasada no la suma otra vez: ${r2.value}`);
+  assert.strictEqual(PD.hasDir(`D:\\otros${sep}${dir}`, dir, { sep, home }), true, 'la reconoce al lado de otra carpeta con letra de unidad');
+  // el cableado: las dos llamadas del aplicador (sumar y anotar la pieza) separan con la plataforma de la máquina
+  const fuente = fs.readFileSync(path.join(RAIZ, 'scripts', 'setup', 'apply-hooks.js'), 'utf8');
+  assert.strictEqual((fuente.match(/PD\.separator\(pluginDirsPlatform\(platform\)\)/g) || []).length, 2, 'addDir y hasDir del aplicador usan pluginDirsPlatform');
+  assert.doesNotMatch(fuente, /PD\.separator\(platform\)/, 'ninguna llamada del aplicador separa con la plataforma del shell');
+});
+
+// Una máquina Windows que ya pasó por el defecto tiene la carpeta pegada a sí misma con «:»: instalar la deja una vez y
+// desinstalar la saca, sin tocar las carpetas del dev.
+test('T45 Installer_PluginDirs_GluedOnWindows_Healed — la carpeta pegada con «:» se cura al instalar y sale al desinstalar', () => {
+  const PD = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'plugin-dirs.js'));
+  const home = 'C:\\Users\\dev';
+  const dir = 'C:\\Users\\dev\\.claude\\tycon-harness\\mods\\harness-mods';
+  const exists = () => true;
+  const pegada = `${dir}:${dir}:${dir}`;
+  assert.strictEqual(PD.addDir(pegada, dir, { sep: ';', home, exists }).value, dir, 'sola: queda una vez');
+  const r = PD.addDir(`D:\\mios;${pegada};E:\\otros`, dir, { sep: ';', home, exists });
+  assert.strictEqual(r.value, `D:\\mios;${dir};E:\\otros`, 'en su lugar, con las del dev intactas');
+  assert.strictEqual(r.changed, true);
+  assert.strictEqual(PD.addDir(r.value, dir, { sep: ';', home, exists }).changed, false, 'curada, no cambia más');
+  assert.strictEqual(PD.hasDir(pegada, dir, { sep: ';', home }), true, 'la pegada cuenta como la del arnés');
+  assert.deepStrictEqual(PD.removeDir(`D:\\mios;${pegada}`, dir, { sep: ';', home }), { value: 'D:\\mios', changed: true }, 'desinstalar la saca');
+  // la forma que dejaba el defecto con carpetas del dev: la propia pegada detrás de la última («D:\\mios:dir:dir»)
+  const conDev = `D:\\mios;E:\\otros:${dir}:${dir}`;
+  assert.strictEqual(PD.addDir(conDev, dir, { sep: ';', home, exists }).value, `D:\\mios;E:\\otros;${dir}`, 'la del dev se despega y queda');
+  assert.strictEqual(PD.hasDir(conDev, dir, { sep: ';', home }), true);
+  assert.deepStrictEqual(PD.removeDir(conDev, dir, { sep: ';', home }), { value: 'D:\\mios;E:\\otros', changed: true }, 'desinstalar deja las del dev sanas');
+  assert.deepStrictEqual(PD.removeDir(`D:\\mios:${dir}`, dir, { sep: ';', home }), { value: 'D:\\mios', changed: true });
+  // una carpeta del dev que sólo empieza igual no es la del arnés
+  assert.strictEqual(PD.hasDir(`${dir}:D:\\otra`, dir, { sep: ';', home }), false);
+  // con «:» (Mac y Linux) no se cura nada: la lista ya se parte ahí
+  assert.strictEqual(PD.addDir('/opt/a', '/u/x/mods', { sep: ':', home: '/u/x', exists }).value, '/opt/a:/u/x/mods');
 });
 
 test('T15 InstallEffects_DeclaresPluginDirs — la pieza nueva declarada en los dos catálogos', () => {

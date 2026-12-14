@@ -72,15 +72,19 @@ new_home() { # new_home <dir> → agent-skills de juguete con un archivo por hoo
 }
 home_mold() {
   mkdir -p "$1/.claude/agent-skills/skills/tycon-pipeline"
-  python3 - "$FIX" "$1/.claude/agent-skills/skills" <<'PY'
+  python3 - "$FIX" "$1/.claude/agent-skills/skills" <<'PY' || { echo "❌ harness-profile: no pude armar el agent-skills de laboratorio"; exit 1; }
 import json, os, sys
 fix, skills = sys.argv[1], sys.argv[2]
 for p in json.load(open(fix, encoding="utf-8"))["pieces"]:
     if p["kind"] != "hook" or "id" not in p or p["when"] == "platform:windows":
         continue
     rel = p["id"].split(":", 1)[1]
-    if rel.startswith("@tcg:"):
+    # `@tcg:` vive en scripts/hooks/ del árbol y `@int:<n>/` en integrations/<n>/: ninguno va en agent-skills
+    if rel.startswith(("@tcg:", "@int:")):
         continue
+    # un nombre que Windows no acepta («:», «*», «?»…) rompe el laboratorio allá: que se vea también acá
+    if any(c in rel for c in '<>:"|?*'):
+        sys.exit("nombre que Windows no acepta en el laboratorio: " + rel)
     os.makedirs(os.path.dirname(os.path.join(skills, rel)), exist_ok=True)
     open(os.path.join(skills, rel), "a").close()
 PY

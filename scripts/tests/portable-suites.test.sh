@@ -31,6 +31,12 @@
 # como excepción declarada, con este motivo.
 # Correr: bash scripts/tests/portable-suites.test.sh  (para probar la lista entera, no sólo las portables: TYCON_PORTABLE_ALL=1)
 #
+# EN WINDOWS (el bash de Git): lo corre Windows en cada pedido (scripts/ci/windows-pr.js, los escenarios
+# suites-<i>-of-<n>). El PATH de cada suite no se arma con enlaces (ahí `ln -s` copia): es el de verdad, con cada carpeta
+# que trae alguna de las cinco herramientas cambiada por una copia sin ellas (enlaces duros y «junctions»). Cada suite recibe además las variables del sistema sin las que Windows no
+# arranca nada (SystemRoot, ComSpec, PATHEXT…), su TEMP/TMP y su APPDATA en la HOME vacía; las .sh corren con el bash
+# de Git (scripts/lib/git-bash.js), y un corte mata el árbol entero de la suite con taskkill.
+#
 # UNA PARTE de las portables (TYCON_PORTABLE_SHARD=<i>/<n>): la CI pública de GitHub reparte este paso en
 # <n> trabajos que corren a la vez (scripts/ci/public-ci.sh, TYCON_PUBLIC_CI_PART=suites-<i>-of-<n>). El reparto es el
 # de la validación de Azure: scripts/ci/suites-shard.js, por peso, con el juego `pr` de scripts/ci/suites-weights.json;
@@ -43,7 +49,8 @@
 # usa la parte installer-floor de la CI pública (el Node más viejo que acepta el instalador). Una ruta que no es una
 # portable declarada es rojo.
 #
-# MENOS ALGUNAS (TYCON_PORTABLE_SKIP=<ruta>,<ruta>…): no corre esas portables, y las nombra. Lo usa la CI pública en un
+# MENOS ALGUNAS (TYCON_PORTABLE_SKIP=<ruta>,<ruta>…): no corre esas portables, y las nombra (con el motivo de
+# TYCON_PORTABLE_SKIP_WHY, si quien las saltea trae otro: Windows en cada pedido, las que no corren en Windows). Lo usa la CI pública en un
 # pedido para las del instalador que el cambio no toca (scripts/ci/public-ci.sh); las corre el banco nocturno. Se
 # sacan antes del reparto en partes. Una ruta que no es una portable no saltea nada: escrita mal, corre de más.
 # En un pedido public-ci la usa también para las portables que el cambio no toca (T-625), y pasa además
@@ -97,20 +104,27 @@ fi
 rm -rf "$CASA"; mkdir -p "$CASA" "$T/tmp"
 
 # ── el PATH sin las herramientas del vocabulario ──────────────────────────────────────────────────
+#    En el bash de Git (Windows) no se arma con enlaces: ahí `ln -s` COPIA cada archivo (las miles de la carpeta del
+#    sistema), y una copia de un programa pierde las bibliotecas de su carpeta. Ahí lo arma el node de abajo: el PATH de
+#    verdad con cada carpeta que trae alguna de las cinco cambiada por una copia sin ellas, y él mismo verifica que no
+#    quede ninguna y que quede node.
 BIN="$T/bin"; mkdir -p "$BIN"
-IFS=':' read -r -a DIRS <<< "$PATH"
-for d in "${DIRS[@]}"; do
-  [ -d "$d" ] || continue
-  for f in "$d"/*; do
-    b="${f##*/}"
-    case "$b" in az|engram|codegraph|codex|claude) continue ;; esac
-    [ -e "$BIN/$b" ] || ln -s "$f" "$BIN/$b" 2>/dev/null || true
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_GIT_BASH=1 ;; *) EN_GIT_BASH=0 ;; esac
+if [ "$EN_GIT_BASH" = 0 ]; then
+  IFS=':' read -r -a DIRS <<< "$PATH"
+  for d in "${DIRS[@]}"; do
+    [ -d "$d" ] || continue
+    for f in "$d"/*; do
+      b="${f##*/}"
+      case "$b" in az|engram|codegraph|codex|claude) continue ;; esac
+      [ -e "$BIN/$b" ] || ln -s "$f" "$BIN/$b" 2>/dev/null || true
+    done
   done
-done
-for b in az engram codegraph codex claude; do
-  if PATH="$BIN" command -v "$b" >/dev/null 2>&1; then echo "❌ suites-portables: $b sigue en el PATH armado — la medición no vale"; exit 1; fi
-done
-PATH="$BIN" command -v node >/dev/null 2>&1 || { echo "❌ suites-portables: no quedó node en el PATH armado"; exit 1; }
+  for b in az engram codegraph codex claude; do
+    if PATH="$BIN" command -v "$b" >/dev/null 2>&1; then echo "❌ suites-portables: $b sigue en el PATH armado — la medición no vale"; exit 1; fi
+  done
+  PATH="$BIN" command -v node >/dev/null 2>&1 || { echo "❌ suites-portables: no quedó node en el PATH armado"; exit 1; }
+fi
 
 # ── ninguna suite escribe en el árbol: skills/ ni el .bench/ del banco ──────────────────────────────────────────
 #    La foto se toma antes de lanzar nada y se compara al final: una suite que deja (o borra) algo ahí le cambia el
@@ -130,7 +144,53 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
-const [RAIZ, SK, HAY_SKILLS, CASA, BIN, T, SUITES, SK_WHY] = process.argv.slice(2);
+// En Windows cada carpeta va con su nombre largo: la temporal de la máquina puede venir corta (C:\Users\RUNNER~1, en la
+// CI de GitHub) y git devuelve la larga, así que una suite que compara su carpeta con la de git no la reconocería
+const largo = (p) => { if (process.platform !== 'win32' || !p) return p; try { return fs.realpathSync.native(p); } catch (_) { return p; } };
+const [RAIZ, SK, HAY_SKILLS, CASA, BIN, T, SUITES, SK_WHY] = process.argv.slice(2).map((v, k) => ([2, 7].includes(k) ? v : largo(v)));
+// En Windows (el bash de Git) el PATH de cada suite es el de verdad menos las carpetas que traen alguna de las cinco
+// herramientas, con cualquiera de sus formas (`az`, `az.cmd`, `az.exe`…): ver el armado del PATH, arriba
+const WIN = process.platform === 'win32';
+const VOCABULARIO = ['az', 'engram', 'codegraph', 'codex', 'claude'];
+const FORMAS = ['', '.exe', '.cmd', '.bat', '.ps1'];
+let PATH_SUITES = BIN;
+let BASH_SUITES = 'bash';
+if (WIN) {
+  const real = String(process.env.PATH || process.env.Path || '').split(';').filter(Boolean);
+  const trae = (d, nombres) => nombres.some((b) => FORMAS.some((x) => { try { return fs.statSync(path.join(d, b + x)).isFile(); } catch (_) { return false; } }));
+  const esDelVocabulario = (f) => VOCABULARIO.some((b) => FORMAS.some((x) => f.toLowerCase() === (b + x).toLowerCase()));
+  // Una carpeta que trae alguna de las cinco se reemplaza por una copia SIN ellas, no se saca: `claude` instalado con
+  // npm queda al lado de node.exe (C:\Program Files\nodejs, medido en la VM de Windows), y sacar la carpeta se llevaría
+  // node. La copia: un enlace duro por archivo (sin permisos especiales; si no se puede, una copia) y una «junction» por
+  // carpeta (npm.cmd busca su node_modules al lado)
+  const sacadas = real.filter((d) => trae(d, VOCABULARIO));
+  const sombras = new Map();
+  for (const [k, d] of sacadas.entries()) {
+    const sombra = path.join(T, `path-${k}`);
+    fs.mkdirSync(sombra, { recursive: true });
+    for (const f of fs.readdirSync(d, { withFileTypes: true })) {
+      if (esDelVocabulario(f.name)) continue;
+      const de = path.join(d, f.name); const a = path.join(sombra, f.name);
+      try {
+        if (f.isDirectory()) fs.symlinkSync(de, a, 'junction');
+        else { try { fs.linkSync(de, a); } catch (_) { fs.copyFileSync(de, a); } }
+      } catch (e) { console.log(`⚠️  suites-portables: no pude pasar ${de} a la copia sin herramientas (${e.code || e.message})`); }
+    }
+    sombras.set(d, sombra);
+  }
+  const quedan = real.map((d) => sombras.get(d) || d);
+  if (quedan.some((d) => trae(d, VOCABULARIO))) { console.log('❌ suites-portables: una de las cinco sigue en el PATH armado — la medición no vale'); process.exit(1); }
+  if (!quedan.some((d) => trae(d, ['node']))) { console.log('❌ suites-portables: no quedó node en el PATH armado'); process.exit(1); }
+  PATH_SUITES = quedan.join(';');
+  // el bash de las suites `.sh` es el de Git, el que busca LA función del arnés: `bash` a secas puede ser el lanzador de WSL
+  const gb = require(path.join(RAIZ, 'scripts', 'lib', 'git-bash.js')).findGitBash();
+  if (!gb.path) { console.log(`❌ suites-portables: no encontré el bash de Git (${gb.reason})`); process.exit(1); }
+  BASH_SUITES = gb.path;
+  // el bash de Git sin login no carga su profile, que suma usr\bin\core_perl (shasum vive ahí): se suma a mano
+  const perl = path.join(path.dirname(path.dirname(gb.path)), 'usr', 'bin', 'core_perl');
+  if (fs.existsSync(perl)) PATH_SUITES += `;${perl}`;
+  console.log(`suites-portables: Windows — ${sacadas.length ? `cambié en el PATH ${sacadas.join(', ')} por una copia sin` : 'ninguna carpeta del PATH trae'} ${VOCABULARIO.join('/')}; las .sh corren con ${BASH_SUITES}`);
+}
 const cfg = JSON.parse(fs.readFileSync(SUITES, 'utf8'));
 const todas = [...(cfg.diarias || []), ...(cfg.semanales || [])].filter((e) => e && e.ruta);
 const esYo = (e) => /portable-suites\.test\.sh$/.test(e.ruta);
@@ -147,7 +207,9 @@ const salteadas = portables.filter((e) => SKIP.includes(e.ruta)).map((e) => e.ru
 if (salteadas.length) {
   portables = portables.filter((e) => !SKIP.includes(e.ruta));
   const quien = process.env.TYCON_PORTABLE_EMPTY_OK === '1' ? 'la cola de merge' : 'el banco nocturno';
-  console.log(`suites-portables: salteo ${salteadas.length} que el cambio no toca (las corre ${quien}): ${salteadas.join(', ')}`);
+  // quien saltea por otro motivo lo dice (TYCON_PORTABLE_SKIP_WHY): Windows en cada pedido, las que no corren en Windows
+  const porque = process.env.TYCON_PORTABLE_SKIP_WHY || `que el cambio no toca (las corre ${quien})`;
+  console.log(`suites-portables: salteo ${salteadas.length} ${porque}: ${salteadas.join(', ')}`);
   if (!portables.length) { console.log('❌ suites-portables: salteadas todas, no queda ninguna portable: cero no es verde'); process.exit(1); }
 }
 // una parte de las portables (TYCON_PORTABLE_SHARD=<i>/<n>, ver la cabecera): el reparto de scripts/ci/suites-shard.js
@@ -236,10 +298,22 @@ let nCasa = 0;
 function casaVacia() {
   const h = path.join(CASA, `h${++nCasa}`);
   fs.mkdirSync(path.join(h, '.claude'), { recursive: true });
-  if (HAY_SKILLS === '1') { fs.symlinkSync(SK, path.join(h, '.claude', 'agent-skills')); fs.symlinkSync(path.join(SK, 'agents'), path.join(h, '.claude', 'agents')); }
+  // en Windows, un enlace de carpeta sin permisos especiales es una «junction»
+  const tipo = WIN ? 'junction' : undefined;
+  if (HAY_SKILLS === '1') { fs.symlinkSync(SK, path.join(h, '.claude', 'agent-skills'), tipo); fs.symlinkSync(path.join(SK, 'agents'), path.join(h, '.claude', 'agents'), tipo); }
   const tmp = path.join(T, 'tmp', `t${nCasa}`); fs.mkdirSync(tmp, { recursive: true });
+  // Windows no arranca casi nada sin las variables del sistema (SystemRoot, ComSpec, PATHEXT…): ésas van como están; las
+  // de la carpeta de usuario y la temporal, a la HOME vacía de la suite (node lee la temporal de TEMP/TMP, no de TMPDIR)
+  const deWindows = WIN ? Object.assign(Object.fromEntries(['SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'NUMBER_OF_PROCESSORS',
+    'PROCESSOR_ARCHITECTURE', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'ProgramData', 'CommonProgramFiles', 'USERNAME', 'OS']
+    .filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]])),
+  { TEMP: tmp, TMP: tmp, APPDATA: path.join(h, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(h, 'AppData', 'Local'),
+    HOMEDRIVE: h.slice(0, 2), HOMEPATH: h.slice(2),
+    // Python en Windows escribe en cp1252 a un archivo o una tubería: los acentos salen rotos o tira un error
+    PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' }) : {};
   return { home: h, env: {
-    HOME: h, USERPROFILE: h, PATH: BIN, TMPDIR: tmp, LANG: process.env.LANG || 'en_US.UTF-8',
+    ...deWindows,
+    HOME: h, USERPROFILE: h, PATH: PATH_SUITES, TMPDIR: tmp, LANG: process.env.LANG || 'en_US.UTF-8',
     TYCON_PROFILE: '0', TYCON_GUIDES_DIR: RAIZ, TYCON_SKILLS_DIR: SK ? path.join(SK, 'skills') : '', TYCON_MAILBOX_JSON: path.join(h, 'no-hay-llave.json'),
     // la máquina vacía tampoco tiene navegador: Chrome sin sesión se queda colgado para siempre en una HOME sin perfil
     // (medido con dashboard-runs.test.sh); el caso que lo necesita sale NO MEDIDO, no se cuelga
@@ -300,7 +374,10 @@ function seg(ms) { return `${Math.round(ms / 1000)}s`; }
 const enCurso = new Map();
 function cortar(motivo, codigo) {
   const sinTerminar = [...enCurso.values()].map((x) => ({ s: x.s, ms: Date.now() - x.t0 }));
-  for (const p of enCurso.keys()) { try { process.kill(-p.pid, 'SIGKILL'); } catch (_) { try { p.kill('SIGKILL'); } catch (__) { /* ya murió */ } } }
+  for (const p of enCurso.keys()) {
+    if (WIN) { try { require('child_process').spawnSync('taskkill', ['/T', '/F', '/PID', String(p.pid)], { stdio: 'ignore', windowsHide: true, timeout: 15000 }); } catch (_) { /* ya murió */ } continue; }
+    try { process.kill(-p.pid, 'SIGKILL'); } catch (_) { try { p.kill('SIGKILL'); } catch (__) { /* ya murió */ } }
+  }
   anotarTiempos(sinTerminar);
   // el trap de salida del bash no corre si lo mataron con SIGKILL (el tope del empuje): sin esto, cada corte dejaba sus
   // carpetas temporales
@@ -362,7 +439,7 @@ function siguiente() {
     const abs = path.join(raizDe(e), e.ruta);
     if (!fs.existsSync(abs)) { rojas.push(`${e.ruta} (no existe en disco)`); console.log(`❌ ${path.basename(e.ruta)} — no existe en disco`); continue; }
     vivos++;
-    const ej = /\.js$/.test(e.ruta) ? 'node' : 'bash';
+    const ej = /\.js$/.test(e.ruta) ? (WIN ? process.execPath : 'node') : BASH_SUITES;
     const t0 = Date.now();
     let salida = '';
     let agotado = false;
@@ -374,10 +451,14 @@ function siguiente() {
     // `detached`: la suite es el líder de su propio grupo de procesos. Al agotarse el tope se mata EL GRUPO (-pid): matar
     // sólo al bash de la suite deja vivos a sus hijos, que retienen la salida y el `close` no llega nunca (medido: una
     // suite colgada en la máquina vacía dejó la corrida entera esperando, con el tope «vencido» y sin veredicto).
-    const p = spawn(ej, [abs], { cwd: RAIZ, env: casa.env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    const p = spawn(ej, [abs], { cwd: RAIZ, env: casa.env, stdio: ['ignore', 'pipe', 'pipe'], detached: true, windowsHide: true });
     enCurso.set(p, { s: e.ruta, t0 });
     avisarGuardian('+', p.pid);
-    const matar = () => { try { process.kill(-p.pid, 'SIGKILL'); } catch (_) { try { p.kill('SIGKILL'); } catch (__) { /* ya murió */ } } };
+    // En Windows no hay grupos: se mata el árbol entero de la suite con taskkill, y se cierran sus salidas (un nieto
+    // vivo las retiene y el `close` no llegaría nunca)
+    const matar = WIN
+      ? () => { try { require('child_process').spawnSync('taskkill', ['/T', '/F', '/PID', String(p.pid)], { stdio: 'ignore', windowsHide: true, timeout: 15000 }); } catch (_) { /* ya murió */ } try { p.stdout.destroy(); p.stderr.destroy(); } catch (_) { /* ya cerradas */ } }
+      : () => { try { process.kill(-p.pid, 'SIGKILL'); } catch (_) { try { p.kill('SIGKILL'); } catch (__) { /* ya murió */ } } };
     let retenida = null, salioCon = null, gracia = null;
     const timer = setTimeout(() => { agotado = true; retenida = retenida || vivosDelGrupo(p.pid); matar(); }, TOPE_MS);
     p.stdout.on('data', (d) => { salida += d; });
