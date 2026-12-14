@@ -252,3 +252,157 @@ test('Tooling_AbsolutePathOnWindows_TriesExecutableExtensions', async (t) => {
     }
   });
 });
+
+// ── az, claude y codex por su nombre (T-1118), rutas que se copian (T-1116) y el número del portón (T-1119) ─────────
+// Las marcadas @windows-launch miden en un Windows de verdad lo que acá se inyecta: fuera de Windows, la del .cmd se
+// saltea con «NO MEDIDO fuera de Windows», y las otras corren igual con el bash del sistema.
+
+const GIT_BASH = require(path.join(HARNESS, 'scripts', 'lib', 'git-bash.js'));
+/** El bash con que se prueba un command copiado: en Windows el de Git (el primero del PATH puede ser el de WSL). */
+function machineBash() {
+  if (process.platform !== 'win32') return 'bash';
+  const b = GIT_BASH.findGitBash();
+  return b && b.path;
+}
+const tempDir = (t, prefix) => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  return d;
+};
+
+// 🔴 Falla con: en Windows `az`/`claude`/`codex` (un .cmd) se lanzan por su nombre y Node no los encuentra o sale EINVAL.
+test('Tooling_SpawnTool_CmdOnWindowsGoesThroughGitBash @fix-T-1118', () => {
+  const win = (files, bash = 'C:\\Git\\bin\\bash.exe') => ({
+    platform: 'win32', env: { PATH: 'C:\\tools', PATHEXT: '.COM;.EXE;.BAT;.CMD' },
+    exists: (p) => files.includes(p), findGitBash: () => (bash ? { path: bash } : { path: null, reason: 'no hay bash de Git' }),
+  });
+  // az.cmd: por el bash de Git, cada argumento como parámetro
+  assert.deepStrictEqual(portable.toolLaunch('az', ['repos', 'pr', 'list'], win(['C:\\tools\\az.cmd'])),
+    { file: 'C:\\Git\\bin\\bash.exe', args: ['-c', 'exec "$0" "$@"', 'C:/tools/az.cmd', 'repos', 'pr', 'list'], error: null });
+  // claude de npm: el guion sin extensión que deja al lado del .cmd, sin pasar por cmd.exe
+  assert.deepStrictEqual(portable.toolLaunch('claude', ['--version'], win(['C:\\tools\\claude.cmd', 'C:\\tools\\claude'])).args,
+    ['-c', 'exec "$0" "$@"', 'C:/tools/claude', '--version']);
+  // un .exe y lo que no está, tal cual (lo que no está lo dice el error de spawn)
+  assert.deepStrictEqual(portable.toolLaunch('codex', ['exec'], win(['C:\\tools\\codex.exe'])), { file: 'codex', args: ['exec'], error: null });
+  assert.deepStrictEqual(portable.toolLaunch('az', [], win([])), { file: 'az', args: [], error: null });
+  // el doble .js de las pruebas, con Node, en cualquier sistema
+  assert.deepStrictEqual(portable.toolLaunch('/x/az-doble.js', ['a'], { platform: 'darwin' }), { file: process.execPath, args: ['/x/az-doble.js', 'a'], error: null });
+  // fuera de Windows, tal cual
+  assert.deepStrictEqual(portable.toolLaunch('az', ['a'], { platform: 'linux' }), { file: 'az', args: ['a'], error: null });
+  // sin bash de Git no se lanza: el motivo vuelve como error de spawn, y execTool lo tira
+  const noBash = win(['C:\\tools\\az.cmd'], null);
+  const r = portable.spawnTool('az', ['account', 'show'], { encoding: 'utf8' }, noBash);
+  assert.strictEqual(r.status, null);
+  assert.strictEqual(r.error.code, 'ENOLAUNCH');
+  assert.match(r.error.message, /az\.cmd.*no hay bash de Git/);
+  assert.strictEqual(r.stdout, '');
+  assert.throws(() => portable.execTool('az', ['account', 'show'], { encoding: 'utf8' }, noBash), (e) => e.code === 'ENOLAUNCH');
+  // se busca en el PATH del proceso que se lanza (opts.env) y se lanza lo que dice la búsqueda, escondido
+  const seen = [];
+  const spawnSync = (file, args, opts) => { seen.push({ file, args, opts }); return { status: 0, stdout: '[]', stderr: '' }; };
+  const ctx = { platform: 'win32', exists: (p) => p === 'D:\\az\\az.cmd', findGitBash: () => ({ path: 'B:\\bash.exe' }), spawnSync };
+  assert.strictEqual(portable.execTool('az', ['x'], { encoding: 'utf8', env: { Path: 'D:\\az' } }, ctx), '[]');
+  assert.deepStrictEqual(seen[0].args, ['-c', 'exec "$0" "$@"', 'D:/az/az.cmd', 'x']);
+  assert.strictEqual(seen[0].file, 'B:\\bash.exe');
+  assert.strictEqual(seen[0].opts.windowsHide, true);
+  // por el bash de Git, sin convertir los argumentos que empiezan con «/» (el `--scope /subscriptions/…` del sitio)
+  assert.strictEqual(seen[0].opts.env.MSYS_NO_PATHCONV, '1');
+  assert.strictEqual(seen[0].opts.env.MSYS2_ARG_CONV_EXCL, '*');
+  assert.strictEqual(seen[0].opts.env.Path, 'D:\\az');
+  // execTool: una salida distinta de 0 tira, con la salida a mano
+  const failing = { ...ctx, spawnSync: () => ({ status: 3, stdout: 'o', stderr: 'e' }) };
+  assert.throws(() => portable.execTool('az', ['x'], { encoding: 'utf8', env: { Path: 'D:\\az' } }, failing), (e) => e.status === 3 && e.stderr === 'e');
+});
+
+// 🔴 Falla con: un lugar del producto vuelve a lanzar az, claude o codex por su nombre, sin el ayudante.
+test('Tooling_AzClaudeCodexCallers_UseTheHelper @fix-T-1118', () => {
+  const callers = {
+    'scripts/nightly/deployments/azure.js': /spawnTool\(cmd,/,
+    'scripts/nightly/open-prs/open-prs.js': /spawnTool\(cmd,/,
+    'scripts/nightly/assigned/assigned-items.js': /spawnTool\(cmd,/,
+    'scripts/nightly/main-entries/main-entries.js': /spawnTool\(cmd,/,
+    'scripts/site/deploy/azure-container-apps.js': /spawnTool\(AZ\(\),/,
+    'scripts/instincts/instinct-observer.js': /spawnTool\(bin, \['--version'\][\s\S]*spawnTool\('claude',[\s\S]*spawnTool\('codex',/,
+    'scripts/hooks/pr-one-per-repo-guard.js': /execTool\('az',/,
+    'integrations/azure-devops/scripts/query-notice.js': /execTool\('az', \['devops', 'project'/,
+  };
+  // (el `bin` de la vuelta a lo de siempre, en una copia suelta sin la skill, no cuenta: lo nombran las de arriba)
+  const direct = /(spawnSync|execFileSync|spawn)\(\s*('az'|'claude'|'codex'|cmd\b|AZ\(\))/;
+  for (const [relPath, uses] of Object.entries(callers)) {
+    const source = fs.readFileSync(path.join(HARNESS, relPath), 'utf8');
+    assert.match(source, uses, `${relPath} no lanza por el ayudante`);
+    assert.doesNotMatch(source, direct, `${relPath} lanza una herramienta por su nombre sin el ayudante`);
+  }
+});
+
+// 🔴 Falla con: en Windows el .cmd de verdad no corre por el ayudante (lo que las pruebas con un doble .exe no ven).
+test('Tooling_SpawnTool_RealCmdRuns @windows-launch @fix-T-1118', (t) => {
+  if (process.platform !== 'win32') return t.skip('NO MEDIDO fuera de Windows: un .cmd de verdad sólo se lanza en Windows');
+  const dir = tempDir(t, 'herramienta-cmd-');
+  fs.writeFileSync(path.join(dir, 'herramienta-solo.cmd'), '@echo off\r\necho cmd-ok %*\r\n');
+  fs.writeFileSync(path.join(dir, 'herramienta-npm.cmd'), '@echo off\r\necho cmd-no-tenia-que-correr\r\n');
+  fs.writeFileSync(path.join(dir, 'herramienta-npm'), '#!/bin/sh\necho "guion-ok $*"\n');
+  const env = { ...process.env };
+  const k = Object.keys(env).find((x) => x.toLowerCase() === 'path') || 'PATH';
+  env[k] = `${dir};${env[k] || ''}`;
+  const onlyCmd = portable.spawnTool('herramienta-solo', ['uno', 'dos'], { encoding: 'utf8', env, timeout: 60000 });
+  assert.strictEqual(onlyCmd.error, undefined, String(onlyCmd.error));
+  assert.strictEqual(onlyCmd.status, 0, onlyCmd.stderr);
+  assert.match(onlyCmd.stdout, /cmd-ok uno dos/);
+  // un argumento que empieza con «/» llega tal cual, sin que el bash de Git lo convierta en una ruta de Windows
+  const scope = portable.spawnTool('herramienta-solo', ['--scope', '/subscriptions/abc/resourceGroups/rg'], { encoding: 'utf8', env, timeout: 60000 });
+  assert.match(scope.stdout, /--scope \/subscriptions\/abc\/resourceGroups\/rg/, scope.stdout);
+  const npmShim = portable.spawnTool('herramienta-npm', ['tres', 'cuatro cinco'], { encoding: 'utf8', env, timeout: 60000 });
+  assert.strictEqual(npmShim.status, 0, `${npmShim.stderr} ${npmShim.error || ''}`);
+  assert.match(npmShim.stdout, /guion-ok tres cuatro cinco/);
+  // por su nombre, sin el ayudante, Node no lo lanza: lo que pasaba antes
+  const before = spawnSync('herramienta-solo', ['uno'], { encoding: 'utf8', env, windowsHide: true });
+  assert.ok(before.error || before.status !== 0, 'sin el ayudante el .cmd corrió: la prueba no mide nada');
+});
+
+// 🔴 Falla con: el aviso da «node D:\a\…\marker.js …» y en el bash de Git la ruta se deshace (cada `\` es un escape).
+test('Tooling_ConsolePath_CopiedCommandRunsInBash @windows-launch @fix-T-1116', (t) => {
+  assert.strictEqual(portable.consolePath('D:\\a\\tycon\\marker.js', 'win32'), 'D:/a/tycon/marker.js');
+  assert.strictEqual(portable.consolePath('C:\\Program Files\\tycon\\marker.js', 'win32'), '"C:/Program Files/tycon/marker.js"');
+  assert.strictEqual(portable.consolePath('/opt/arnes/marker.js', 'darwin'), '/opt/arnes/marker.js');
+  assert.strictEqual(portable.consolePath('/opt/mi arnes/marker.js', 'darwin'), '"/opt/mi arnes/marker.js"');
+  assert.strictEqual(portable.consolePath("/tmp/a$b/o'c.js", 'linux'), "'/tmp/a$b/o'\\''c.js'");
+  assert.strictEqual(portable.consolePath('C:\\100%\\x.js', 'win32'), "'C:/100%/x.js'");
+  // el comando entero, copiado en bash, corre: con la ruta del repo (en la CI de Windows, D:\a\…) y con una con espacios
+  const bash = machineBash();
+  assert.ok(bash, 'no encontré el bash de Git: en Windows esta prueba tiene que correr');
+  const runInBash = (command) => spawnSync(bash, ['-c', command], { encoding: 'utf8', windowsHide: true, timeout: 60000 });
+  const sessionCut = require(path.join(SCRIPTS, 'lib', 'session-cut.js'));
+  const fromNotice = runInBash(sessionCut.comandoDe('lib/portable-tools.js', 'can-launch node'));
+  assert.strictEqual(fromNotice.status, 0, `${sessionCut.comandoDe('lib/portable-tools.js', 'can-launch node')}: ${fromNotice.stderr}`);
+  const dir = path.join(tempDir(t, 'ruta-copiada-'), 'con espacio');
+  fs.mkdirSync(dir);
+  const script = path.join(dir, 'eco.js');
+  fs.writeFileSync(script, 'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n');
+  const r = runInBash(`node ${portable.consolePath(script)} uno dos`);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(JSON.parse(r.stdout), ['uno', 'dos']);
+});
+
+// 🔴 Falla con: el portón le pasa al corredor el número de bash de MSYS; Windows no lo conoce, el corredor lo da por
+// muerto a los 2 s y corta las suites (salida 143).
+test('Tooling_TestGatePid_IsOneNodeCanSee @windows-launch @fix-T-1119', async (t) => {
+  const source = fs.readFileSync(path.join(SCRIPTS, 'test-gate.sh'), 'utf8');
+  const m = /\n([ \t]*TG_GATE_PID=\$\$\n[\s\S]*?\n[ \t]*fi)\n/.exec(source);
+  assert.ok(m, 'test-gate.sh no arma TG_GATE_PID');
+  assert.doesNotMatch(source, /TYCON_GATE_PROCESS=\$\$/, 'test-gate.sh sigue pasando $$');
+  assert.strictEqual((source.match(/TYCON_GATE_PROCESS=\$TG_GATE_PID /g) || []).length, 2);
+  const bash = machineBash();
+  assert.ok(bash, 'no encontré el bash de Git: en Windows esta prueba tiene que correr');
+  // el mismo trozo del portón, en un bash que queda vivo mientras Node mira el número
+  const child = require('child_process').spawn(bash, ['-c', `${m[1]}\necho "$TG_GATE_PID"\nsleep 20`], { windowsHide: true });
+  t.after(() => { try { child.kill(); } catch { /* ya terminó */ } });
+  const pid = await new Promise((resolve, reject) => {
+    let buffered = '';
+    child.stdout.on('data', (d) => { buffered += d; if (buffered.includes('\n')) resolve(Number(buffered.trim())); });
+    child.on('error', reject);
+    child.on('exit', (c) => reject(new Error(`bash salió ${c} sin decir el número`)));
+  });
+  assert.ok(Number.isInteger(pid) && pid > 1, String(pid));
+  assert.doesNotThrow(() => process.kill(pid, 0), `Node no ve el proceso ${pid} que dio el portón`);
+});

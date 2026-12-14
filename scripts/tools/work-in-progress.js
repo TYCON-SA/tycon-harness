@@ -95,6 +95,8 @@ const WAIT_EXPIRED_MS = 12 * 3600 * 1000;
 // una sesión quieta que tocó un archivo hace menos que esto sigue con algo: no está libre
 const RECENT_FILE_MS = 30 * 60 * 1000;
 const MARKER_JS = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+// marker.js en los comandos que se muestran: en Windows con `/` y con comillas si hacen falta, para que corra copiado
+const MARKER_CMD = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'portable-tools.js')).consolePath(MARKER_JS);
 // lo terminado sin cerrar: qué ejecución terminó y qué camino corto tiene su pedido, sin salir a la red
 const FINISHED_OPEN = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'finished-open.js');
 // los renglones de una corrida: la columna Estado trae el del paso en curso o el del último en rojo
@@ -1462,7 +1464,7 @@ function buildWip(opts = {}) {
       if (awaits === 'plan') halfway.push(`${work} · ${nameOf(sid)} · ${mark ? `${mark} · ` : ''}Tu firma: que apruebes el plan`);
       else if (mark || save) halfway.push(`${work} · ${nameOf(sid)} · ${mark && save === 'waits' ? `${mark} · ${SAVE_WAITS}` : step}`);
       else {
-        halfway.push(`${work} · ${nameOf(sid)} · quedó en: ${step} · limpiar: node ${MARKER_JS} clear-session ${sid}`);
+        halfway.push(`${work} · ${nameOf(sid)} · quedó en: ${step} · limpiar: node ${MARKER_CMD} clear-session ${sid}`);
         if (typeof m.repoPath === 'string') Object.assign(item, leftInMain(sid, [path.join(m.repoPath, 'x')], null));
       }
       halfwayItems.push(item);
@@ -1532,8 +1534,8 @@ function buildWip(opts = {}) {
       const openPr = open ? (open.entro ? 'su rama ya entró a main' : `pedido ${open.pedido} abierto`) : null;
       const parts = openPr ? [`terminado, falta cerrar · ${openPr}`] : ['Trabajo suelto'];
       if (last !== undefined) parts.push(`sin tocar desde ${hhmm(last)}`);
-      if (openPr) parts.push(`cerralo desde su sesión: node ${MARKER_JS} adhoc clear`);
-      else if (last !== undefined && nowMs - last > LOOSE_STALE_MS) parts.push(`¿terminó? cerralo desde su sesión: node ${MARKER_JS} adhoc clear`);
+      if (openPr) parts.push(`cerralo desde su sesión: node ${MARKER_CMD} adhoc clear`);
+      else if (last !== undefined && nowMs - last > LOOSE_STALE_MS) parts.push(`¿terminó? cerralo desde su sesión: node ${MARKER_CMD} adhoc clear`);
       const until = Date.parse(a.until);
       const declared = Number.isFinite(until);
       // cuándo se declaró la hora: la promesa es de esa declaración, y una declaración vieja ya no dice nada
@@ -1555,7 +1557,7 @@ function buildWip(opts = {}) {
         }
       }
       const how = nowMs - touched > STALE_MS
-        ? `limpiar: node ${MARKER_JS} adhoc clear-orphan ${sid}`
+        ? `limpiar: node ${MARKER_CMD} adhoc clear-orphan ${sid}`
         : `se podrá limpiar después de las ${hhmm(touched + STALE_MS)}`;
       halfway.push(`ad-hoc «${work}» · ${nameOf(sid)} · ${how}`);
       halfwayItems.push({ kind: 'adhoc', text: String(a.reason || ''), cleanAfter: nowMs - touched > STALE_MS ? null : touched + STALE_MS, sid, ...leftInMain(sid, [...(a.files || []), ...(a.rutas || [])], a.cwd) });
@@ -1640,7 +1642,7 @@ function buildWip(opts = {}) {
       // como el ad-hoc: se borra con `doing clear-orphan`, que sólo borra pasadas las 24 h sin tocarse
       let touched = at;
       if (!Number.isFinite(touched)) { try { touched = fs.statSync(file).mtimeMs; } catch { touched = nowMs; } }
-      const how = nowMs - touched > STALE_MS ? `borrar: node ${MARKER_JS} doing clear-orphan ${sid}` : `se podrá borrar después de las ${hhmm(touched + STALE_MS)}`;
+      const how = nowMs - touched > STALE_MS ? `borrar: node ${MARKER_CMD} doing clear-orphan ${sid}` : `se podrá borrar después de las ${hhmm(touched + STALE_MS)}`;
       halfway.push(`nota «${work}» · ${nameOf(sid)} · ${how}`);
       halfwayItems.push({ kind: 'note', text: String(d.text || ''), cleanAfter: nowMs - touched > STALE_MS ? null : touched + STALE_MS, sid, ...leftInMain(sid, [], null) });
       continue;
@@ -1648,7 +1650,7 @@ function buildWip(opts = {}) {
     busy.add(sid);
     const parts = ['Anotado por la sesión'];
     if (Number.isFinite(at)) parts.push(`sin tocar desde ${hhmm(at)}`);
-    if (Number.isFinite(at) && nowMs - at > LOOSE_STALE_MS) parts.push(`¿terminó? borrala desde su sesión: node ${MARKER_JS} doing clear`);
+    if (Number.isFinite(at) && nowMs - at > LOOSE_STALE_MS) parts.push(`¿terminó? borrala desde su sesión: node ${MARKER_CMD} doing clear`);
     const until = Date.parse(d.endAt);
     const declared = Number.isFinite(until);
     addRow({ work, state: parts.join(' · '), end: d.waitingFor ? waitingEnd(d) : expired && !declared ? expiredEnd(expired) : hourVerdict({ endAt: until, hourAt: at, nowMs }) || declaredEnd(d.endAt, until), session: label, folder: folderOf(sid) }, sid,

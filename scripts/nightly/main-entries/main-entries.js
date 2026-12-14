@@ -45,7 +45,8 @@
 'use strict';
 
 const fs = require('fs');
-const { spawnSync } = require('child_process');
+// `az` es un .cmd en Windows: se lanza por el ayudante común, que lo resuelve (portable-tools.js)
+const { spawnTool } = require('../../../skills/tycon-pipeline/scripts/lib/portable-tools.js');
 
 const POR_PAGINA = 100;
 const MAX_PAGINAS_GH = 10;
@@ -145,7 +146,7 @@ async function medirGithub({ repo, workflow, branch, hours, now, api }) {
 
 function az(args) {
   const cmd = process.env.TYCON_ADO_CMD || 'az';
-  const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 120000, env: process.env });
+  const r = spawnTool(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 120000, env: process.env });
   if (r.error) throw new NoSePudo(`${cmd} no se pudo ejecutar (${r.error.code || r.error.message})`);
   if (r.status !== 0) throw new NoSePudo(`az salió ${r.status}: ${recortar(r.stderr || r.stdout)}`);
   try { return JSON.parse(r.stdout); } catch (_) { throw new NoSePudo(`la respuesta de az no es JSON: ${recortar(r.stdout, 120)}`); }

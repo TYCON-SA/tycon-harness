@@ -45,7 +45,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+// `az` es un .cmd en Windows: se lanza por el ayudante común, que lo resuelve (portable-tools.js)
+const { spawnTool } = require('../../../skills/tycon-pipeline/scripts/lib/portable-tools.js');
 
 // lo asignado se lee en Azure DevOps: con las mismas llamadas y categorías que el aviso de dependencias de su conector
 const { crearAz, cacheDeCategorias } = require(path.join(__dirname, '..', '..', '..', 'integrations', require('../../lib/team-repos.js').connectorOf('azure'), 'scripts', 'dependency-notices.js'));
@@ -64,7 +65,7 @@ const recortar = (t, n = 200) => String(t || '').replace(/\s+/g, ' ').trim().sli
 const esFecha = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
 
 function az(cmd, org, args) {
-  const r = spawnSync(cmd, [...args, '--org', org, '-o', 'json'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 120000, env: process.env });
+  const r = spawnTool(cmd, [...args, '--org', org, '-o', 'json'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 120000, env: process.env });
   if (r.error) throw new NoSePudo(`${cmd} no se pudo ejecutar (${r.error.code || r.error.message})`);
   if (r.status !== 0) throw new NoSePudo(`az salió ${r.status}: ${recortar(r.stderr || r.stdout)}`);
   try { return JSON.parse(r.stdout); } catch { throw new NoSePudo(`la respuesta no es JSON: ${recortar(r.stdout, 120)}`); }
