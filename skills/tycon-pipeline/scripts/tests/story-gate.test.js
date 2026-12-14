@@ -2803,3 +2803,17 @@ test('CdSinSeguir_NoFrenaLoQueMainDejaPasar @T-1054', () => {
     `for d in a; do cd ${tree}; echo x > a.txt; done`,
   ]) assert.ok(frena(cmd), cmd);
 });
+
+// 🔴 Falla con: un comando de unos 6 mil caracteres con un cd tardaba 3 segundos en decidirse (main, 40 milésimas), y
+//    bajo carga pasaba de los 20 segundos (comparación con los comandos reales de T-1054). Por cada carácter se
+//    recortaba de nuevo todo lo de antes, y los blancos largos (el cuerpo de un heredoc en blanco) lo hacían cuadrático.
+test('CdSinSeguir_ComandoLargo_SinDemora @T-1054', () => {
+  const { tree, frena } = arnesCdSinSeguir();
+  const cuerpo = Array.from({ length: 150 }, (_, i) => `  const v${i} = 'un renglón de un guion de prueba ${i}';`).join('\n');
+  const cmd = `S=/tmp/sondas; cat > $S/a.js <<'EOF2'\n${cuerpo}\nEOF2\ncd $S && node a.js > salida.txt`;
+  const t = process.hrtime.bigint();
+  assert.ok(!frena(cmd));
+  const ms = Number(process.hrtime.bigint() - t) / 1e6;
+  assert.ok(ms < 1500, `${cmd.length} caracteres en ${ms.toFixed(0)} ms`);
+  assert.ok(frena(`git status; ${cmd.replace('cd $S', `cd ${tree}`)}`), 'y lo que escribe en el arnés sigue frenando');
+});

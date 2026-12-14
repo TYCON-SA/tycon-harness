@@ -113,12 +113,34 @@ function enAlcance(d, c) {
 }
 
 /**
+ * Para cada posición de `s`, la del último carácter antes de ella que no es un espacio ni un tabulador (-1 si no hay):
+ * lo que queda de lo anterior sin los blancos del final, sin recortarlo de nuevo en cada carácter.
+ */
+function anteriores(s) {
+  const a = new Int32Array(s.length + 1);
+  let u = -1;
+  for (let i = 0; i <= s.length; i++) { a[i] = u; if (i < s.length && s[i] !== ' ' && s[i] !== '\t') u = i; }
+  return a;
+}
+
+/** Si lo que hay antes (hasta la posición `p`, la de `anteriores`) deja empezar un comando: nada, un separador o una de `palabras`. */
+function empiezaComando(s, p, palabras) {
+  if (p < 0 || /[;&|({\n]/.test(s[p])) return true;
+  for (const w of palabras) {
+    const d = p - w.length + 1;
+    if (d >= 0 && s.startsWith(w, d) && (d === 0 || !/[\w-]/.test(s[d - 1]))) return true;
+  }
+  return false;
+}
+
+/**
  * Los paréntesis de `s` (también los de `$(…)`), como `[abre, cierra]`, fuera de comillas y de comentarios: el `)` de un
  * patrón de `case` no cierra nada, y uno sin cerrar llega hasta el final.
  */
 function grupos(s) {
   const out = [];
   const pila = [];
+  const prev = anteriores(s);
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (c === '\\') { i++; continue; }
@@ -126,8 +148,7 @@ function grupos(s) {
     if (c === '"') { let j = i + 1; while (j < s.length && s[j] !== '"') j += s[j] === '\\' ? 2 : 1; i = j; continue; }
     const enPalabra = i === 0 || /[\s;&|()]/.test(s[i - 1]);
     if (c === '#' && enPalabra) { const j = s.indexOf('\n', i); if (j < 0) break; i = j; continue; }
-    const antes = s.slice(0, i).replace(/[ \t]+$/, '');
-    const enComando = !antes || /[;&|({\n]$/.test(antes) || /(?:^|[^\w-])(?:then|do|else)$/.test(antes);
+    const enComando = empiezaComando(s, prev[i], ['then', 'do', 'else']);
     const w = enPalabra && enComando && /^(case|esac)(?=[\s;&|)]|$)/.exec(s.slice(i, i + 5));
     if (w) {
       if (w[1] === 'case') pila.push('case');
@@ -160,13 +181,13 @@ function redireccionesDeBloques(s) {
   const pila = [];
   // (el freno pasa el comando con un `;` después del cierre del bloque: `{ …; };> v.txt`)
   const redir = new RegExp(String.raw`^;?(?:[ \t]*(?:\d*|&)[<>]+&?[ \t]*(?:` + PALABRA + '))+');
+  const prev = anteriores(s);
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (c === '\\') { i++; continue; }
     if (c === "'") { const j = s.indexOf("'", i + 1); if (j < 0) break; i = j; continue; }
     if (c === '"') { let j = i + 1; while (j < s.length && s[j] !== '"') j += s[j] === '\\' ? 2 : 1; i = j; continue; }
-    const antes = s.slice(0, i).replace(/[ \t]+$/, '');
-    const enComando = !antes || /[;&|({\n]$/.test(antes) || /(?:^|[^\w-])(?:then|do|else|in)$/.test(antes);
+    const enComando = empiezaComando(s, prev[i], ['then', 'do', 'else', 'in']);
     if (c === '#' && (i === 0 || /\s/.test(s[i - 1]))) { const j = s.indexOf('\n', i); if (j < 0) break; i = j; continue; }
     if (!enComando) continue;
     const w = /^(\{|do|if|\}|done|fi)(?=[\s;&|)<>]|$)/.exec(s.slice(i, i + 5));
