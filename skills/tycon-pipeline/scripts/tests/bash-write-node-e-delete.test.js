@@ -20,6 +20,7 @@ const os = require('os');
 const path = require('path');
 
 const bash = require(path.join(__dirname, '..', 'on-bash-write-gate.js'));
+const { conCarpetaPersonal } = require('./lib/fake-home.js');
 
 const SID = 'sesion-node-e-borrado';
 const ENV = { TYCON_LEDGER_VISIBLE: undefined, TYCON_STORY_GATE: undefined, TYCON_STORY_SKILL_GATE: undefined, TYCON_NO_RUN_CHANGE: '1' };
@@ -36,20 +37,34 @@ function conEnv(vars, fn) {
 const raices = [];
 test.after(() => { for (const r of raices) fs.rmSync(r, { recursive: true, force: true }); });
 
-/** Un estado con su carpeta de marcadores y un marcador, y una carpeta de trabajo con una guía; sin ejecución abierta. */
+/**
+ * Una ruta de Windows en la forma que la lee la consola: bash toma cada `\` sin comillas como un escape (`C:\Users\x`
+ * le llega como `C:Usersx`), y un agente en Windows la escribe con `/`. En Mac y Linux queda igual (T-1110).
+ */
+const conBarras = (p) => (process.platform === 'win32' ? p.replace(/\\/g, '/') : p);
+
+/**
+ * Un estado con su carpeta de marcadores y un marcador, y una carpeta de trabajo con una guía; sin ejecución abierta.
+ * La casa de la prueba es la carpeta temporal: el freno busca las ejecuciones abiertas en el registro de la casa, y en
+ * una máquina con una ejecución abierta de verdad un `rm -rf /` frenaba por ella, con otro cartel (T-1110).
+ */
 function carpeta() {
-  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'node-e-borrado-')));
+  const raiz = conBarras(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'node-e-borrado-'))));
   raices.push(raiz);
-  const estado = path.join(raiz, 'estado');
-  const lab = path.join(raiz, 'lab');
-  for (const d of [path.join(estado, 'active'), path.join(lab, 'guides')]) fs.mkdirSync(d, { recursive: true });
-  fs.writeFileSync(path.join(estado, 'active', `${SID}.json`), '{}\n');
-  fs.writeFileSync(path.join(lab, 'guides', 'safety-guard.md'), '| **FS-C2** | `rm -rf /` y variantes | Borra el filesystem entero |\n');
-  return { estado, lab };
+  const estado = `${raiz}/estado`;
+  const lab = `${raiz}/lab`;
+  const casa = `${raiz}/casa`;
+  for (const d of [`${estado}/active`, `${lab}/guides`, casa]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(`${estado}/active/${SID}.json`, '{}\n');
+  fs.writeFileSync(`${lab}/guides/safety-guard.md`, '| **FS-C2** | `rm -rf /` y variantes | Borra el filesystem entero |\n');
+  // la raíz que contiene el estado: `/` en Mac y Linux; en Windows, la de su unidad (`C:/`). En Git Bash `/` es la
+  // carpeta donde está instalado Git, no la raíz de una unidad, y borrarla no toca el estado (T-1110)
+  const raizDelDisco = process.platform === 'win32' ? `${raiz.slice(0, 2)}/` : '/';
+  return { estado, lab, casa, raizDelDisco };
 }
 
 function juzgar(c, command) {
-  return conEnv(ENV, () => bash.handle({ tool_name: 'Bash', session_id: SID, cwd: c.lab, tool_input: { command } }, { stateDir: c.estado }));
+  return conCarpetaPersonal(c.casa, () => conEnv(ENV, () => bash.handle({ tool_name: 'Bash', session_id: SID, cwd: c.lab, tool_input: { command } }, { stateDir: c.estado })));
 }
 
 const frenaComoBorrado = (r) => Boolean(r && r.block && r.block.includes(BORRADO));
@@ -85,7 +100,7 @@ test('NodeE_TextoConRmRfRaiz_SoloImprime_NoEsBorradoDelEstado — también con u
 
 test('RmRf_EstadoORaiz_SigueFrenado', () => {
   const c = carpeta();
-  for (const cmd of [`rm -rf ${c.estado}/active`, `rm -rf ${c.estado}`, 'rm -rf /']) {
+  for (const cmd of [`rm -rf ${c.estado}/active`, `rm -rf ${c.estado}`, `rm -rf ${c.raizDelDisco}`]) {
     assert.ok(frenaComoBorrado(juzgar(c, cmd)), `${cmd} borra el estado`);
   }
 });
@@ -94,8 +109,8 @@ test('NodeE_QueLlegaAUnProceso_SigueFrenado — child_process con el borrado del
   const c = carpeta();
   for (const cmd of [
     `node -e 'require("child_process").execSync("rm -rf ${c.estado}/active")'`,
-    `node -e 'require("child_process").execSync("rm -rf /")'`,
-    `node -e 'const { execSync } = require("child_process"); execSync("rm -rf /")'`,
+    `node -e 'require("child_process").execSync("rm -rf ${c.raizDelDisco}")'`,
+    `node -e 'const { execSync } = require("child_process"); execSync("rm -rf ${c.raizDelDisco}")'`,
   ]) {
     assert.ok(frenaComoBorrado(juzgar(c, cmd)), `${cmd} corre el borrado`);
   }
@@ -124,8 +139,8 @@ test('ProgramaRepetidoEnOtroTramo_SigueFrenado — se saltea sólo en el tramo d
 test('NodeE_SalidaAUnShell_OBorradoDetras_SigueFrenado', () => {
   const c = carpeta();
   for (const cmd of [
-    `node -e 'console.log("rm -rf /")' | bash`,
-    `node -e 'console.log("x")'; rm -rf /`,
+    `node -e 'console.log("rm -rf ${c.raizDelDisco}")' | bash`,
+    `node -e 'console.log("x")'; rm -rf ${c.raizDelDisco}`,
   ]) {
     assert.ok(frenaComoBorrado(juzgar(c, cmd)), `${cmd} borra`);
   }
