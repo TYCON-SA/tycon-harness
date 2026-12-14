@@ -378,6 +378,18 @@ test('T15 @fix-T-1053 las partes de las suites: todas en el guion, del 1 al n, y
   for (const [ruta, why] of Object.entries(W.NOT_ON_WINDOWS)) { assert.ok(rutas.has(ruta), ruta); assert.ok(String(why).trim().length > 10, ruta); }
 });
 
+test('NotOnWindows_InstallGuard_DeclaredWithReason_NotAKnownFailure @fix-T-1120 el instalador del freno de producción no corre en Windows, con su motivo', () => {
+  const ruta = 'tests/install-guard.test.sh';
+  assert.ok(Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, ruta), 'la suite del instalador no está declarada fuera de Windows');
+  assert.match(W.NOT_ON_WINDOWS[ruta], /no se instala en Windows/);
+  assert.match(W.NOT_ON_WINDOWS[ruta], /sólo desde una Mac/);
+  // es una decisión, no una falla anotada: no va en las dos listas
+  const { known } = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'windows-pr-known.json'), 'utf8'));
+  assert.ok(!known.some((k) => k.step === 'suite:install-guard.test.sh'));
+  // el catálogo de producción sí se revisa en Windows: su suite corre
+  assert.ok(!Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, 'tests/lint-production-json.test.sh'));
+});
+
 test('T16 @fix-T-1053 lo que dejó el corredor: el resumen, una entrada por suite roja y los tiempos del renglón marcado', () => {
   const out = [
     'suites-portables: parte 1 de 8 …',
