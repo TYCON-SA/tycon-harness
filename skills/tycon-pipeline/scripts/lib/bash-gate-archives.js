@@ -180,7 +180,7 @@ function argumentoTemporal(texto, en, n) {
   if (!cierre || def.index + def[0].length + cierre.index < en) return null;
   // un `shift` o un `set --` en la función cambian qué argumento es `$n`
   if (/(?:^|[\s;&|(])(?:shift|set[ \t]+--)(?=$|[\s;&|)])/.test(t.slice(def.index, def.index + def[0].length + cierre.index))) return null;
-  const nombre = def[1].replace(/-/g, '\\-');
+  const nombre = def[1].replace(/[\\^$.*+?()[\]{}|-]/g, '\\$&');
   // sin la definición ni lo que la nombra en un comentario (`f() { # f <dir>`)
   const enComentario = (i) => /(?:^|[ \t])#[^'"\n]*$/.test(t.slice(t.lastIndexOf('\n', i - 1) + 1, i));
   const llamadas = [...t.matchAll(new RegExp(`(?<![\\w-])${nombre}((?:[ \\t]+[^\\s;&|)]+)*)`, 'g'))]
