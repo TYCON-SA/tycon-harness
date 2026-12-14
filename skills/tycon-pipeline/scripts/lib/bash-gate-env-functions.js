@@ -93,8 +93,14 @@ function envSinCarpeta(cmd) {
   const t = String(cmd);
   if (!/env/.test(t.replace(/['"\\[\]]/g, ''))) return false;
   const { RUTA_LISA } = require('./bash-gate-cd-parts.js');
-  const desdeCadaEnv = (tramo) => [...tramo.matchAll(/(?:^|[\s;&|(){}])(?=(?:\S*\/)?env(?:\s|$))/g)].map((m) => tramo.slice(m.index + m[0].length));
-  return comandosAnidados(t).flatMap((x) => tramos(x)).flatMap(desdeCadaEnv).some((tramo) => {
+  // el tramo entero (`pelarEnv` resuelve un `env` escrito con comillas o barras: `\env`, `"env"`) y desde cada `env` que
+  // no está adentro de unas comillas (el texto de un `-m` que lo nombra no corre); los de adentro de otro shell
+  // (`bash -c "…"`) los trae `comandosAnidados`
+  const desdeCadaEnv = (tramo) => {
+    const tapado = tramo.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, (m) => ' '.repeat(m.length));
+    return [tramo, ...[...tapado.matchAll(/(?:^|[\s;&|(){}])(?=(?:\S*\/)?env(?:\s|$))/g)].map((m) => tramo.slice(m.index + m[0].length))];
+  };
+  return comandosAnidados(t).flatMap((x) => tramos(x)).flatMap((x) => x.split(/(?<![&>|])&(?![&>])/)).flatMap(desdeCadaEnv).some((tramo) => {
     let r = pelarEnv(tramo);
     let dudosa = false;
     let armada = false;
