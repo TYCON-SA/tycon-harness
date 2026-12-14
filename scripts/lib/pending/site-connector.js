@@ -47,6 +47,8 @@ const SEP = ' · ';
 const NOTA_MAX = 2000;
 // la fila de trabajo que acompaña una deuda enlazada: al principio de la nota, como la escribe quien la enlaza
 const ENLACE = /^enlazada a (T-\d+)(?![\w-])/;
+// el número provisorio de un alta que espera en la cola de la máquina
+const EN_COLA = /^pendiente-\d+$/;
 // la historia al final de la nota, como la escribe `crear`
 const HISTORIA = /(?:^|\s·\s)historia (\S+)$/;
 // los estados en que una fila tiene dueño, si su `quien` no es el «Sin sesión» que deja una sesión parada
@@ -204,11 +206,33 @@ function crear(a, opts) {
   const aviso = recortado ? { warnings: [`el título corto salió recortado («${corto}»): ponelo en llano con board.js set <T-n> corto="…", o pasá short al anotarlo`] } : {};
   if (r.code !== 0) return no('rechazado', `el tablero no lo sumó: ${primera(r)}`);
   // el número sale del tablero y no de la salida: en el sitio, la salida trae antes lo que se vació de la cola (otros
-  // T-n y pendiente-n). Sin red, la cola lo da como pendiente-n
+  // T-n y pendiente-n). Un alta que quedó en la cola (un pedido cortado, o el sitio frenando por ritmo) es un pendiente-n
+  // que sólo conoce esta máquina: antes de contestar se vuelve a leer el sitio, que vacía la cola, y se da el T-n que el
+  // sitio le dio a ese pendiente-n. Sólo si sigue en la cola va el pendiente-n, dicho como provisorio
+  const BR = require(path.join(__dirname, '..', '..', 'tools', 'office', 'board-remote.js'));
+  let enCola = null;
+  let sigue = false;
   for (const fresco of [false, true]) {
     const otra = abiertos(sdir, { fresco, todas: true });
     const fila = otra.ok ? otra.value.find(esta) : null;
-    if (fila) return { ok: true, value: { id: fila.id, created: true, ...aviso } };
+    if (fila && !EN_COLA.test(fila.id)) return { ok: true, value: { id: fila.id, created: true, ...aviso } };
+    if (fila) enCola = enCola || fila.id;
+    sigue = !!fila;
+  }
+  if (enCola) {
+    // el número que recibió ese pendiente-n al salir, esté abierto o haya nacido cerrado; no una fila de la misma clave,
+    // que puede ser otra (un pendiente viejo ya cerrado)
+    let dado = null;
+    try { dado = (BR.leerNombres(sdir)[enCola] || {}).id || null; } catch { /* sin los nombres, se sigue mirando la cola */ }
+    if (dado) return { ok: true, value: { id: dado, created: true, ...aviso } };
+    let frenada = null;
+    try { frenada = BR.pendientesDeCola(sdir).find((p) => p.pendiente === enCola && p.estado !== 'pendiente') || null; } catch { /* sin la cola legible, no se sabe */ }
+    if (frenada) return no('rechazado', `el alta esperó en la cola como ${enCola} y el sitio no la aceptó (quedó ${frenada.estado}): node "${BOARD_JS}" queue dice por qué`);
+    if (sigue) {
+      const nota = `el sitio no la recibió todavía: quedó en la cola de esta máquina como ${enCola}, un número provisorio que sólo conoce esta máquina; sale sola, y entonces pending.js list la muestra con su T-n (clave ${a.key})`;
+      return { ok: true, value: { id: enCola, created: true, warnings: [...(aviso.warnings || []), nota] } };
+    }
+    return no('no_medido', `el alta esperó en la cola como ${enCola} y salió, pero no encontré qué número le dio el sitio`);
   }
   // una deuda enlazada a una fila de trabajo ya terminada nace cerrada en el tablero: su número está igual
   try {
