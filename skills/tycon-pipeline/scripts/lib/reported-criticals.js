@@ -650,7 +650,7 @@ function renglones(r, { marker, sesion = null }) {
     out.push(`   ${sinPedir.length ? 'Si no lo da, lo exime una' : 'Lo exime una'} persona: corré esto solo, y ella lo aprueba en la ventana o en el cuadro que da el freno:`);
     const { enLaTerminal, SIN_SESION_TERMINAL } = require('./home-command.js');
     for (const p of sinReporte) {
-      const cmd = `node ${marker} waive-critical --rule ${NO_REPORT_RULE} --file ${p.advisor} --reason '<por qué>'`;
+      const cmd = `node ${require('./portable-tools.js').consolePath(marker)} waive-critical --rule ${NO_REPORT_RULE} --file ${p.advisor} --reason '<por qué>'`;
       out.push(`     ${cmd}`);
       const terminal = enLaTerminal(cmd, sesion);
       out.push(terminal ? `       o en su terminal: ${terminal}` : `       (en su terminal: ${SIN_SESION_TERMINAL}; va con --terminal --for-session <sesión de la corrida>)`);
