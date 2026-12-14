@@ -285,16 +285,18 @@ function paso(texto) {
 }
 
 /**
- * El cuerpo de un `for ((…)) do …` sin `;` antes del `do` corre como un comando, y el de un `if (…) then …`, un
- * `while (…) do …`, un `for x do …` o las formas cortas de zsh también (`puntosDeOtrasCabeceras`): si el comando tiene
- * una de esas cabeceras, se lee
- * también con el `;` detrás de las cabeceras (`variantesConSeparador`: con todas y con cada una sola), y frena si
- * cualquiera de las lecturas frena. La de tal cual ve lo que un `;` cortaría (un `for ((` citado en un argumento); las
- * otras, el `for` donde corra, también con un señuelo citado en su cuerpo. Con más cabeceras sin `;` que el tope, frena
- * sin leerlas. Las de más sólo deciden y no vuelven a juzgar lo de la coordinadora, que ya leyó todas las versiones con
- * el click del dueño al comando que llegó (`comandoTalCual`).
+ * Con una cabecera de bloque sin `;` antes de lo que corre (`for ((…)) do`, `if (…) then`, `while (…) do`, `for x do`,
+ * las cortas de zsh: `puntosDeOtrasCabeceras`), el cuerpo corre como un comando: se lee también con el `;`
+ * tras las cabeceras (`variantesConSeparador`: todas y cada una sola), y frena si cualquier lectura frena. La de
+ * tal cual ve lo que un `;` cortaría (un `for ((` citado en un argumento); las otras, el `for` donde corra, también con
+ * un señuelo citado en su cuerpo. Con más cabeceras sin `;` que el tope, frena sin leerlas. Las de más sólo deciden y
+ * no juzgan otra vez lo de la coordinadora, que leyó todas con el click del dueño (`comandoTalCual`).
  */
 function handle(event, opts = {}) {
+  return require('./lib/bash-gate-decision-memo.js').conMemoriaDeUnaDecision(() => decidir(event, opts));
+}
+
+function decidir(event, opts = {}) {
   const r = handleConComentarios(event, opts);
   if (r && r.block) return r;
   const original = event?.tool_input?.command;
