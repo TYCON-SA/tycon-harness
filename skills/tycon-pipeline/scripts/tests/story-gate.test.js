@@ -2737,7 +2737,7 @@ test('CdSinSeguir_EspacioEscapado_EsLaCarpeta @T-1054', () => {
   const { tree, frena } = arnesCdSinSeguir();
   const conEspacio = path.join(tree, 'con espacio');
   fs.mkdirSync(conEspacio);
-  assert.ok(frena(`git status; cd ${conEspacio.replace(/ /g, '\\ ')}; echo x > a.txt`));
+  assert.ok(frena(`git status; cd ${conEspacio.replace(/[\\ ]/g, '\\$&')}; echo x > a.txt`));
 });
 
 // 🔴 Falla con: cada cd releía su alcance entero (el tiempo crecía con el cuadrado de la cantidad de cd: con 80, 62 s
