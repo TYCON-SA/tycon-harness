@@ -82,6 +82,18 @@ test('T3 Trash_DestinationWithCommandSubstitution_Passes @fila-A477 — un $(…
   }
 });
 
+// 🔴 Falla con: en Windows la casa es `C:\\Users\\x` y un agente escribe la Papelera con `/` (`C:/Users/x/.Trash/…`): el
+// destino no se reconocía, y mover una copia vieja a la Papelera con la fecha en el nombre frenaba.
+test('T3b Trash_WindowsHomeWithForwardSlashes_IsTheTrash @fila-A477 — la casa de Windows, escrita con / , es la misma', (t) => {
+  t.mock.method(os, 'homedir', () => 'C:\\Users\\x');
+  const { destinoEnLaPapeleraConSubcomando: destino } = require('../lib/bash-gate-folders.js');
+  const bien = 'C:/Users/x/.Trash/copia-$(date +%s)';
+  assert.strictEqual(destino(bien), bien);
+  for (const otro of ['C:/otra/x/.Trash/copia-$(date +%s)', 'C:/Users/x/.Trash/sub/copia-$(date +%s)', 'C:/Users/x/.Trash/$(echo viejo .)', 'C:Usersx/.Trash/copia-$(date +%s)']) {
+    assert.strictEqual(destino(otro), null, otro);
+  }
+});
+
 // …y un destino con `$(…)` dentro de un repo sigue frenando, con comillas o sin ellas; el que no se cerraba también
 test('T4 Trash_SubstitutionIntoARepo_StillBlocks @fila-A477 — cp o mv a un $(…) dentro de un repo sigue frenando', (t) => {
   const c = corral(t);
