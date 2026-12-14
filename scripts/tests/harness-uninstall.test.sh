@@ -60,6 +60,7 @@ suite_parts 2
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=lib/tree-sums.sh
 source "$RAIZ/scripts/tests/lib/tree-sums.sh"   # la huella del HOME, antes de armar el laboratorio
+source "$RAIZ/scripts/tests/lib/copy-tree.sh"
 INST="$RAIZ/scripts/install-tycon-hooks.sh"
 PS1="$RAIZ/scripts/install-tycon-hooks.ps1"
 SYNC_PS1="$RAIZ/scripts/setup/sync-claude-md-blocks.ps1"
@@ -598,7 +599,7 @@ fi
 # README): así se puede borrar el clon, que es lo que hay que probar. Nunca el clon real ni ~/.claude.
 lab_tree() { # lab_tree <dir> → una copia del árbol bajo prueba, con git propio (sin el .git del clon)
   rm -rf "$1"; mkdir -p "$1"
-  ( cd "$RAIZ" && tar cf - --exclude=scripts/tests --exclude=node_modules scripts claude-md-blocks commands README.md ) | ( cd "$1" && tar xf - )
+  copy_scripts "$RAIZ" "$1"; cp -Rp "$RAIZ/claude-md-blocks" "$RAIZ/commands" "$RAIZ/README.md" "$1/"
   env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=Lab GIT_AUTHOR_EMAIL=lab@example.com \
     GIT_COMMITTER_NAME=Lab GIT_COMMITTER_EMAIL=lab@example.com sh -c \
     'git -C "$1" init -q -b main && git -C "$1" add -A && git -C "$1" -c core.hooksPath=/dev/null commit -q -m "arbol de laboratorio"' _ "$1"
