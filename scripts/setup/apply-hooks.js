@@ -1123,6 +1123,10 @@ function applyToSettings(settings, o) {
       if (mch) { r.notInstalled.push({ kind: 'unsafe-path', event: h.event, relpath: nameOf(m.spec), repo: repoOf(m.spec), path: maCmd, char: mch }); continue; }
       groupMembers.push({ spec: m.spec, file: maCmd, matcher: m.matcher });
     }
+    // los frenos que la entrada única lleva de verdad en su línea: el informe nombra éstos, no los que pidió la lista
+    // (uno que falta en el disco o con una ruta insegura no va en la línea, y tampoco al informe, como un gancho suelto)
+    // (fuera de la enumeración: el informe en JSON que lee el .ps1 queda igual)
+    if (Array.isArray(h.members)) Object.defineProperty(r, 'preBashWritten', { value: groupMembers.map((m) => m.spec), enumerable: false, configurable: true });
     const memberArgs = groupMembers.map((m) => ` --member "${m.file}" "${m.matcher}"`).join('');
     const command = `${headOf(h, runner)} "${absCmd}"${memberArgs}`;
     // la entrada del grupo no pasa por `reform` (que la rearmaría sin sus argumentos): se compara entera. La cabeza (el
@@ -1416,7 +1420,7 @@ function main(argv = process.argv.slice(2), env = process.env, { runConfig = nul
   // como antes, y desinstalar un freno lo saca de la entrada (la entrada se va con el último)
   const groupEntry = decision.active.find((h) => h.spec === PRE_BASH_SPEC && Array.isArray(h.members));
   const withMembers = (ids) => [...new Set(ids.flatMap((id) => (groupEntry && id === `PreToolUse:${PRE_BASH_SPEC}`
-    ? groupEntry.members.map((m) => `PreToolUse:${m.spec}`) : [id])))];
+    ? (r.preBashWritten || groupEntry.members.map((m) => m.spec)).map((spec) => `PreToolUse:${spec}`) : [id])))];
   appendLines(env.TYCON_REPORT_PIECES, [
     ...withMembers(r.present.filter((id) => !outOfReport.includes(id))).map((id) => `hook\t${where}\t${id}`),
     ...(sharedDone ? [] : [

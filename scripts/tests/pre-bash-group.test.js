@@ -584,3 +584,120 @@ test('T17 PreBash_ProductionAndMemoryUntouched @story-10.27 @ac-17', (t) => {
   const list = JSON.parse(fs.readFileSync(LIST, 'utf8'));
   assert.ok(!list.hooks.some((h) => h.group && /engram-pre-commit|prod-access-guard/.test(h.spec)));
 });
+
+// ── Lo que encontró el pase adversarial ─────────────────────────────────────────────────────────────────────────────
+// 🔴 Falla con: que, si uno sale 2, se pierda el motivo de otro que negó en JSON con salida 0 (como
+// background-question-guard.js), o el motivo de uno que pidió parar.
+test('T5 PreBash_Block_KeepsJsonDenyReason @story-10.27 @ac-5', (t) => {
+  const L = lab(t);
+  const sale2 = L.toy('sale-dos.js', "process.stderr.write('MOTIVO-SALIDA-DOS\\n'); process.exit(2);");
+  const niega = L.toy('niega-json.js', "process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'MOTIVO-JSON' } }));");
+  const para = L.toy('para.js', "process.stdout.write(JSON.stringify({ continue: false, stopReason: 'MOTIVO-PARAR' }));");
+  const text = blockText(launch(L, [[sale2, 'Bash'], [niega, 'Bash'], [para, 'Bash']], ev('Bash')));
+  assert.ok(text, 'frena');
+  for (const m of ['MOTIVO-SALIDA-DOS', 'MOTIVO-JSON', 'MOTIVO-PARAR']) assert.ok(text.includes(m), `${m} en: ${text}`);
+});
+
+// 🔴 Falla con: que la salida de un freno con letras de varios bytes llegue rota cuando pasa de un pedazo de la tubería
+// (unos 64 KB): el camino de los dos frenos en bash y el de respaldo.
+test('T5 PreBash_LongOutput_AccentsIntact @story-10.27 @ac-5', async (t) => {
+  const L = lab(t);
+  const group = require(GROUP);
+  // el juguete escribe entero antes de salir (con process.stderr.write y salir en el acto, la tubería se corta sola)
+  const eco = L.toy('eco.js', "const b = Buffer.from(ev); for (let i = 0; i < b.length;) { try { i += fs.writeSync(2, b, i); } catch (e) { if (e.code !== 'EAGAIN') throw e; } } process.exit(2);");
+  for (let k = 0; k < 6; k++) {
+    const input = 'a'.repeat(k) + 'ñandú 中文 😀 €'.repeat(5000);
+    const r = await group.runApart({ file: eco }, input, { env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home), MARKS: L.marks }, cwd: L.base, ms: 30000 });
+    assert.strictEqual(r.code, 2);
+    assert.ok(r.stderr === input, `corrimiento ${k}: ${r.stderr.length} letras contra ${input.length}`);
+  }
+});
+
+// 🔴 Falla con: que un freno con reloj propio, que en su hilo no lo arranca, quede cortado por el plazo del grupo
+// antes de que su reloj decida (y el comando pase), o que un hilo trabado en una llamada que no vuelve trabe al grupo.
+test('T13 PreBash_OwnClock_DecidesApart_HungThreadDoesNotHold @story-10.27 @ac-13', async (t) => {
+  const L = lab(t);
+  const group = require(GROUP);
+  const conReloj = L.toy('con-reloj.js', "if (!require('worker_threads').isMainThread) setInterval(() => {}, 1000); else setTimeout(() => { process.stderr.write('DECIDIO-SU-RELOJ\\n'); process.exit(2); }, 1500);");
+  const policy = new Map([['con-reloj.js', { ms: 1000, frenaAlVencer: false, reloj: true }]]);
+  const stateDir = path.join(L.home, 'estado');
+  const env = { PATH: process.env.PATH, ...fakeHomeEnv(L.home), MARKS: L.marks };
+  const [r] = await group.run({ input: ev('Bash'), members: [{ file: conReloj, matcher: 'Bash' }], dir: path.join(L.base, 'e1'), stateDir, env, policy, relojMs: 10000 });
+  assert.strictEqual(r.code, 2, JSON.stringify(r));
+  assert.match(r.stderr, /DECIDIO-SU-RELOJ/);
+  assert.strictEqual(r.how, 'aparte');
+  // sin reloj propio, el plazo de aparte es el mismo de su hilo: vence y pasa con aviso, como un gancho vencido
+  const sinReloj = await group.run({ input: ev('Bash'), members: [{ file: conReloj, matcher: 'Bash' }], dir: path.join(L.base, 'e2'), stateDir, env, policy: new Map([['con-reloj.js', { ms: 1000, frenaAlVencer: false, reloj: false }]]), relojMs: 10000 });
+  assert.ok(sinReloj[0].timedOut, JSON.stringify(sinReloj[0]));
+  // un hilo trabado en una llamada que no vuelve: el grupo contesta al vencer, sin esperarlo
+  const trabado = L.toy('trabado.js', "if (!require('worker_threads').isMainThread) require('child_process').execFileSync('sleep', ['6']); else process.exit(0);");
+  // stable-data: el reloj sólo mide cuánto tardó el grupo con un hilo trabado, no una fecha
+  const t0 = Date.now();
+  const [tr] = await group.run({ input: ev('Bash'), members: [{ file: trabado, matcher: 'Bash' }], dir: path.join(L.base, 'e3'), stateDir, env, policy: new Map([['trabado.js', { ms: 1000, frenaAlVencer: false, reloj: false }]]), relojMs: 10000 });
+  assert.ok(Date.now() - t0 < 5000, `no esperó al hilo trabado: ${Date.now() - t0} ms`);
+  assert.strictEqual(tr.code, 0, JSON.stringify(tr));
+  assert.strictEqual(tr.how, 'aparte');
+});
+
+// 🔴 Falla con: que, sin Node, el lanzador corra un freno en bash para una herramienta que su matcher no nombra, o
+// aplique la regla de publicación a una herramienta que no es del freno de publicación.
+test('T14 PreBash_NoNode_RespectsEachMatcher @story-10.27 @ac-3 @ac-14', { skip: EN_WINDOWS ? 'el lanzador sin Node no se registra en Windows' : false }, (t) => {
+  const L = lab(t);
+  const hooks = path.join(ROOT, 'scripts', 'hooks');
+  const line = ['/no/existe/node', path.join(hooks, 'pre-bash.js'),
+    '--member', path.join(hooks, 'safety-guard-pre.sh'), 'Bash|PowerShell|Monitor',
+    '--member', path.join(hooks, 'test-scope-guard-pre.sh'), 'Bash|PowerShell',
+    '--member', path.join(hooks, 'public-push-guard.js'), 'Bash|PowerShell'];
+  const lanzar = (evento) => spawnSync('bash', [path.join(hooks, 'node-missing-launcher.sh'), ...line], {
+    input: JSON.stringify(evento), cwd: L.base, encoding: 'utf8', timeout: 60000, env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home) },
+  });
+  const de = (tool, command) => ({ session_id: 'prueba', cwd: L.base, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command } });
+  assert.strictEqual(lanzar(de('Monitor', 'npm test')).status, 0, 'el de pruebas no es de Monitor');
+  assert.strictEqual(lanzar(de('Monitor', 'git push origin x')).status, 0, 'el de publicación no es de Monitor');
+  assert.strictEqual(lanzar(de('Monitor', 'rm -rf /')).status, 2, 'el de seguridad sí es de Monitor');
+  assert.strictEqual(lanzar(de('Bash', 'npm test')).status, 2, 'con Bash, como antes');
+  assert.strictEqual(lanzar(de('Bash', 'git push origin x')).status, 2, 'con Bash, como antes');
+  // sin herramienta en el evento, corren todos, como en el grupo
+  assert.strictEqual(lanzar({ tool_input: { command: 'npm test' } }).status, 2);
+});
+
+// 🔴 Falla con: que en Windows un freno en bash que falta o termina con otra cosa que 0, 1 o 2 deje pasar el comando
+// (el lanzador de los .sh en modo freno lo frenaba).
+test('T22 PreBash_Windows_ShMember_OddExitBlocks @story-10.27 @ac-9', { skip: EN_WINDOWS ? 'el bash de juguete es /bin/bash' : false }, async (t) => {
+  const L = lab(t);
+  const group = require(GROUP);
+  const correr = (file, n) => group.run({ input: ev('Bash', 'rm -rf /'), members: [{ file, matcher: 'Bash' }], dir: path.join(L.base, `w${n}`), stateDir: path.join(L.home, 'estado'), env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home) }, platform: 'win32', findBash: () => ({ path: 'bash' }) });
+  const raro = L.toy('raro.sh', '#!/bin/bash\ncat > /dev/null\nexit 127\n');
+  const [r1] = await correr(raro, 1);
+  assert.strictEqual(r1.code, 2, JSON.stringify(r1));
+  assert.match(r1.stderr, /terminó con el código 127/);
+  const [r2] = await correr(path.join(L.base, 'no-esta.sh'), 2);
+  assert.strictEqual(r2.code, 2);
+  assert.match(r2.stderr, /no está en el disco/);
+  const uno = L.toy('uno.sh', '#!/bin/bash\ncat > /dev/null\necho aviso >&2\nexit 1\n');
+  const [r3] = await correr(uno, 3);
+  assert.strictEqual(r3.code, 1, '1 sigue siendo un aviso');
+  // fuera de Windows, como hoy: un código raro no frena
+  const [r4] = await group.run({ input: ev('Bash'), members: [{ file: raro, matcher: 'Bash' }], dir: path.join(L.base, 'w4'), stateDir: path.join(L.home, 'estado'), env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home) }, platform: 'darwin' });
+  assert.strictEqual(r4.code, 127);
+});
+
+// 🔴 Falla con: que el informe de piezas anote un freno que la línea de la entrada no lleva (porque falta en el disco):
+// el estado del arnés lo daría por instalado.
+test('T26 PreBash_Report_OnlyWrittenMembers @story-10.27 @ac-15 @ac-16', (t) => {
+  const C = casa(t);
+  const hooksDir = path.join(C.base, 'copia', 'scripts', 'hooks');
+  fs.cpSync(path.join(ROOT, 'scripts', 'hooks'), hooksDir, { recursive: true });
+  fs.rmSync(path.join(hooksDir, 'session-cap-guard.js'));
+  const piezas = path.join(C.base, 'piezas.tsv');
+  const r = spawnSync(process.execPath, [APPLY, '--settings', C.settings, '--hooks-dir', hooksDir, '--skills', path.join(ROOT, 'skills'),
+    '--list', LIST, '--effects', EFFECTS, '--report-out', path.join(C.base, 'r.txt'), '--json-out', path.join(C.base, 'r.json')], {
+    encoding: 'utf8', timeout: 120000, env: { PATH: process.env.PATH, ...fakeHomeEnv(C.home), TYCON_PROFILE: '0', TYCON_NO_NIGHTLY_EXAM: '1', TYCON_REPORT_PIECES: piezas },
+  });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const G = antes(leer(C)).find((x) => ah.isPreBashCmd(x.command)).command;
+  assert.ok(!/session-cap-guard\.js/.test(G), 'la línea no lo lleva');
+  const ids = fs.readFileSync(piezas, 'utf8').split('\n').filter((l) => l.startsWith('hook\t')).map((l) => l.split('\t')[2]);
+  assert.ok(!ids.some((id) => /session-cap-guard/.test(id)), `el informe tampoco: ${ids.join(', ')}`);
+  assert.ok(ids.some((id) => /safety-guard-pre\.sh/.test(id)), 'los que sí van, en el informe');
+});

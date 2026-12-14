@@ -32,28 +32,39 @@ leido="$(printf '%s' "$raw" | sed 's/\\[nrt]/ /g' 2>/dev/null)"
 
 # delante de la entrada única de los frenos de consola (pre-bash.js, historia 10.27): sin Node, los frenos en bash de
 # sus argumentos (`--member "<freno>.sh" "<matcher>"`) corren igual, cada uno con la entrada cruda, como corrían
-# sueltos. Si alguno sale 2, el comando no corre, con su texto
+# sueltos: sólo para las herramientas que nombra su matcher, como el grupo. Si alguno sale 2, el comando no corre, con
+# su texto. La herramienta sale del evento crudo; sin ella (un evento que no se lee), corren todos, como en el grupo
+herramienta="$(printf '%s' "$raw" | grep -o '"tool_name"[[:space:]]*:[[:space:]]*"[^"]*"' 2>/dev/null | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/' 2>/dev/null)"
+le_toca() { [ -z "$herramienta" ] || [[ "$herramienta" =~ ^($1)$ ]]; }
 frenaron=0
+publicacion_aplica=1
 while [ "$#" -gt 0 ]; do
-  if [ "$1" = "--member" ] && [ "$#" -ge 2 ]; then
+  if [ "$1" = "--member" ] && [ "$#" -ge 3 ]; then
     case "$2" in
       *.sh)
-        salida="$(printf '%s' "$raw" | bash "$2" 2>&1 >/dev/null)"
-        if [ "$?" -eq 2 ]; then
-          frenaron=1
-          printf '%s\n' "$salida" >&2
+        if le_toca "$3"; then
+          salida="$(printf '%s' "$raw" | bash "$2" 2>&1 >/dev/null)"
+          if [ "$?" -eq 2 ]; then
+            frenaron=1
+            printf '%s\n' "$salida" >&2
+          fi
         fi
         ;;
+      */public-push-guard.js | public-push-guard.js)
+        le_toca "$3" || publicacion_aplica=0
+        ;;
     esac
-    shift 2
+    shift 3
     continue
   fi
   shift
 done
+# en la entrada única, la regla del freno de publicación vale sólo para las herramientas de su matcher (suelto, la
+# herramienta ya lo lanzaba sólo para ésas)
 sep='["'"'"', 	\\]+'
 tok='[^"'"'"', 	\;&|()<>]+'
 gh_publica="(^|[^A-Za-z0-9_.-])gh(\\.exe)?${sep}(${tok}${sep})*(pr|issue|release|api|gist|repo|label)([\"', 	\\\;&|()<>]|\$)"
-if printf '%s\n%s' "$raw" "$leido" | grep -Eiq "$gh_publica" || printf '%s' "$raw" | grep -q 'push'; then
+if [ "$publicacion_aplica" -eq 1 ] && { printf '%s\n%s' "$raw" "$leido" | grep -Eiq "$gh_publica" || printf '%s' "$raw" | grep -q 'push'; }; then
   echo "⛔ FRENADO — el freno de publicación no pudo arrancar: no encuentro ${runner} (Node). Este comando puede publicar y lo que no se pudo mirar no sale." >&2
   echo "Cómo seguir: instalá Node o reinstalá el arnés, y volvé a correr el comando." >&2
   exit 2

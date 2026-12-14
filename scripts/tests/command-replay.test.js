@@ -509,3 +509,30 @@ test('T21 Replay_SaidAndRepeated — cada diferencia trae lo que dijo el freno, 
   assert.match(text.out, /nuevo dijo: falla pasajera \/ no pude leer/);
   assert.ok(!text.out.includes(FAKE_TOKEN));
 });
+
+// 🔴 Falla con (historia 10.27, T8): que la entrada única de los frenos de consola decida distinto que los frenos que sólo
+// deciden, sueltos, en algún comando de la muestra, o que deje uno «sin decidir»; que deciders: tome un freno de menos o
+// se quede con el más débil; o una muestra que no hace frenar a nadie (un verde que no compara).
+test('T22 Replay_Deciders_ZeroDiff_Sample @story-10.27 @ac-8 — los frenos que sólo deciden, sueltos, contra la entrada única: 0 diferencias en la muestra', { skip: process.platform === 'win32' && 'los dos frenos en bash van con el bash de Git; la repetición los lanza con bash a secas' }, (t) => {
+  const h = home(t);
+  const sample = path.join(ROOT, 'scripts', 'tests', 'fixtures', 'pre-bash', 'corpus-muestra.jsonl');
+  const total = fs.readFileSync(sample, 'utf8').split('\n').filter((l) => l.trim()).length;
+  const r = run(h, ['--corpus', sample, '--old', `deciders:${ROOT}`, '--new', `group:${ROOT}`, '--timeout', '45', '--json']);
+  assert.strictEqual(r.status, 0, `${r.err}\n${r.out}`);
+  const j = JSON.parse(r.out);
+  assert.match(j.old, /los 8 frenos que sólo deciden, sueltos/);
+  assert.match(j.new, /la entrada única con los 8 frenos/);
+  assert.deepStrictEqual({ stricter: j.stricter.length, looser: j.looser.length, failed: j.failed.length, unstable: j.unstable.length, same: j.same },
+    { stricter: 0, looser: 0, failed: 0, unstable: 0, same: total });
+
+  // la muestra hace frenar: contra un freno que deja pasar todo, los sueltos frenan el borrado, el empuje forzado y la
+  // prueba sin filtro (cada uno de otro freno), y el más fuerte gana
+  const pasa = writeModule(h, 'pasa.js', "module.exports = { decide() { return 'pasa'; } };\n");
+  const few = corpus(h, ['rm -rf /', 'npm test', 'az repos pr create --source-branch a --target-branch main --title t', 'ls']);
+  const loose = run(h, ['--corpus', few, '--old', `deciders:${ROOT}`, '--new', pasa, '--timeout', '45', '--json']);
+  assert.strictEqual(loose.status, 1, loose.err);
+  const k = JSON.parse(loose.out);
+  assert.deepStrictEqual(k.looser.map((x) => [x.command, x.old.verdict]).sort(), [
+    ['az repos pr create --source-branch a --target-branch main --title t', 'frena'], ['npm test', 'frena'], ['rm -rf /', 'frena']]);
+  assert.strictEqual(k.same, 1);
+});

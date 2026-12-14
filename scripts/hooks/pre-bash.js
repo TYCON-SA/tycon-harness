@@ -73,9 +73,16 @@ function combine(results, { platform = process.platform } = {}) {
       const h = j.hookSpecificOutput || {};
       if (typeof h.additionalContext === 'string') out.push(h.additionalContext);
       if (typeof j.systemMessage === 'string') out.push(j.systemMessage);
+      if (j.continue === false && typeof j.stopReason === 'string') out.push(j.stopReason);
     } else if (String(r.stdout || '').trim()) out.push(r.stdout);
     if (r.code !== 2 && r.code !== 0 && String(r.stderr || '').trim()) out.push(r.stderr);
     return out;
+  };
+  // el motivo de un freno que negó en JSON (salida 0, como background-question-guard.js): también frenó, y su texto va
+  // con el de los que salieron 2
+  const negoEnJson = (r) => {
+    const h = (jsonOf(r.stdout) || {}).hookSpecificOutput || {};
+    return h.permissionDecision === 'deny' && typeof h.permissionDecisionReason === 'string' ? h.permissionDecisionReason : null;
   };
   const murio = (r) => r.code === null && !r.timedOut;
   const frena = (r) => r.code === 2 || ((r.timedOut || murio(r)) && r.frenaAlVencer);
@@ -83,6 +90,7 @@ function combine(results, { platform = process.platform } = {}) {
   if (frenaron.length) {
     const texto = join([
       ...frenaron.map((r) => (r.timedOut && r.code !== 2 ? `⛔ tycon: el freno ${path.basename(r.file)} no decidió a tiempo y su regla es frenar: el comando no corre.` : murio(r) ? `⛔ tycon: el freno ${path.basename(r.file)} no pudo correr y su regla es frenar: el comando no corre.` : (String(r.stderr || '').trim() || `⛔ tycon: el freno ${path.basename(r.file)} frenó este comando, sin decir el motivo.`))),
+      ...results.filter((r) => !frena(r)).map(negoEnJson).filter(Boolean),
       ...results.filter((r) => !frena(r)).flatMap(avisosDe),
     ]);
     if (platform === 'win32') {
@@ -167,11 +175,13 @@ function apartSinGrupo(member, input, { env, cwd, platform }) {
     const { spawn } = require('child_process');
     let child;
     try { child = spawn(program, [member.file], { env, cwd, windowsHide: true }); } catch (e) { resolve({ code: null, stdout: '', stderr: '', error: e.message }); return; }
-    let stdout = ''; let stderr = '';
-    child.stdout.on('data', (d) => { stdout += d; });
-    child.stderr.on('data', (d) => { stderr += d; });
-    child.on('error', (e) => resolve({ code: null, stdout, stderr, error: e.message }));
-    child.on('close', (code, signal) => resolve({ code, stdout, stderr, error: code === null ? `señal ${signal}` : null }));
+    // como bytes, leídos al final: una letra partida entre dos pedazos no se rompe
+    const o = []; const e2 = [];
+    const text = (a) => Buffer.concat(a).toString('utf8');
+    child.stdout.on('data', (d) => { o.push(d); });
+    child.stderr.on('data', (d) => { e2.push(d); });
+    child.on('error', (e) => resolve({ code: null, stdout: text(o), stderr: text(e2), error: e.message }));
+    child.on('close', (code, signal) => resolve({ code, stdout: text(o), stderr: text(e2), error: code === null ? `señal ${signal}` : null }));
     child.stdin.on('error', () => {});
     child.stdin.end(input);
     void spawnSync;
@@ -233,9 +243,16 @@ if (require.main === module) {
     if (padre.stdout) process.stdout.write(padre.stdout);
     process.exitCode = padre.code;
   } else main({ argv: process.argv.slice(2).filter((a) => a !== CHILD_MARK) }).then((r) => {
-    if (r.stdout) process.stdout.write(r.stdout);
-    if (r.stderr) process.stderr.write(r.stderr);
-    process.exitCode = r.code;
+    // la respuesta se escribe entera y se sale: un hilo de freno que venció trabado en una llamada que no vuelve dejaría
+    // al proceso abierto hasta que la herramienta lo corte (y entonces el comando pasaría)
+    const escribir = (fd, s) => {
+      if (!s) return;
+      const b = Buffer.from(s);
+      // una tubería sin bloqueo contesta EAGAIN cuando está llena: se reintenta hasta que entre
+      for (let i = 0; i < b.length;) { try { i += fs.writeSync(fd, b, i); } catch (e) { if (e.code !== 'EAGAIN') throw e; } }
+    };
+    try { escribir(1, r.stdout); escribir(2, r.stderr); } catch { /* sin a quién escribir */ }
+    process.exit(r.code);
   }, (e) => {
     process.stderr.write(`⛔ tycon: los frenos de consola no pudieron correr (${e && e.message}): por seguridad, el comando no sigue.\n`);
     process.exitCode = 2;
