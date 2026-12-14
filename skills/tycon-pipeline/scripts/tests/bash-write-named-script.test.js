@@ -272,8 +272,11 @@ test('T9 DiskFailureReadingAScript_CountsAsUnreadable', () => {
   const roto = path.join(c.repo, 'scripts', 'roto.js');
   fs.writeFileSync(roto, '#!/usr/bin/env node\nprocess.exit(0);\n', { mode: 0o755 });
   for (const cmd of ['./scripts/roto.js', 'node scripts/roto.js']) assert.strictEqual(freno(cmd), '', `${cmd} sin falla`);
+  // el freno lo abre por su ruta real: en Windows, con otras barras, otra caja o la carpeta temporal escrita de otra forma
+  const forma = (p) => (process.platform === 'win32' ? path.resolve(String(p)).replace(/\\/g, '/').toLowerCase() : String(p));
+  const formasDelRoto = new Set([roto, fs.realpathSync.native(roto)].map(forma));
   const falla = (orig) => function (p, ...resto) {
-    if (String(p) === roto) throw Object.assign(new Error(`EIO: i/o error, open '${p}'`), { code: 'EIO' });
+    if (typeof p !== 'number' && formasDelRoto.has(forma(p))) throw Object.assign(new Error(`EIO: i/o error, open '${p}'`), { code: 'EIO' });
     return orig.call(this, p, ...resto);
   };
   const { openSync, readFileSync } = fs;
@@ -285,4 +288,17 @@ test('T9 DiskFailureReadingAScript_CountsAsUnreadable', () => {
     fs.openSync = openSync;
     fs.readFileSync = readFileSync;
   }
+});
+
+test('T10 ProgramPlace_WithoutTheExecBit_OnWindows @fix-T-1107', () => {
+  // en Windows no hay bit de ejecución: el guion cuenta si está en el lugar del programa, también detrás de una palabra
+  // de bloque, de `!`, de `time -p` o de un `&` suelto; no si es el argumento de otro programa
+  const { enElLugarDelPrograma } = require(path.join(SCRIPTS, 'lib', 'bash-gate-loop-values.js'));
+  const casos = [
+    ['./x.js', 0, true], ['do ./x.js a', 1, true], ['if ./x.js', 1, true], ['! ./x.js', 1, true],
+    ['time -p ./x.js', 2, true], ['sleep 1 & ./x.js', 3, true], ['A=1 env ./x.js', 2, true], ['nice -n 5 ./x.js', 3, true],
+    ['if timeout 5 ./x.js', 3, true], ['if env -u VAR ./x.js', 4, true], ['case x in a) ./x.js', 4, true],
+    ['cp ./x.js d', 1, false], ['sleep 1 ./x.js', 2, false], ['cat a & cp ./x.js d', 4, false], ['case x in a) cp ./x.js d', 5, false],
+  ];
+  for (const [cmd, k, espera] of casos) assert.strictEqual(enElLugarDelPrograma(cmd.split(' '), k), espera, cmd);
 });

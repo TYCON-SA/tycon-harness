@@ -202,12 +202,14 @@ function entregarEntrada(puerto, datos, entrada) {
  * si no devuelve eso, el comando no corre. `notas`: lo que dejó el análisis con `dejarNota` y llegó antes de vencer (una nota del último instante puede no
  * llegar); a los hilos ya se les pidió parar, y un hilo trabado en JavaScript para enseguida.
  * No lee el comando con expresiones que puedan no terminar: corre en este hilo.
+ * `hijo`: en Windows, el freno corre como hijo de este proceso (comoHijo), y una caída suya frena (T-1108).
  */
 function vigilar({
   archivo, archivoRed = archivo, segundos = segundosDelFrenoDeEscrituras(),
   nombre = 'on-bash-write-gate', que = 'el freno de escrituras', siCae = 'red', despuesDelComando = false,
-  entrada: entradaLeida = null, alVencer = null,
+  entrada: entradaLeida = null, alVencer = null, hijo = false,
 }) {
+  if (hijo) comoHijo({ archivo, nombre, que, segundos });
   let cerrado = false;
   // los hilos del análisis y de la red: al vencer el reloj se paran antes de cortar lo que lanzaron (salirConDos)
   const hilos = new Set();
@@ -301,4 +303,33 @@ function vigilar({
   });
 }
 
-module.exports = { vigilar, segundosDelReloj, segundosDelFrenoDeEscrituras, entregarEntrada, anotarPaso, dejarNota, cargaDeLaMaquina, porcentajeLibreDeLaMac };
+// El argumento con que el padre lanza al freno en Windows (`comoHijo`): con él, el freno ya es el hijo.
+const MARCA_DE_HIJO = '--gate-child';
+/**
+ * En Windows, el freno corre como hijo de un padre que sólo lo lanza y mira cómo salió. Un fallo de Node
+ * mismo (una violación de acceso, salida 3221225477) termina el proceso entero, con su hilo del análisis y su reloj:
+ * ningún `try` lo ve, y la herramienta toma toda salida que no sea 0 ni 2 como una falla que no frena, así que el
+ * comando corría (bash-write-nested T49, una vez en la CI de Windows). Con el padre, 0 y 2 son la decisión del freno, y
+ * cualquier otra salida o un corte frena el comando y queda en hook-errors.log. Fuera de Windows no hace nada: ahí no
+ * se vio, y cada proceso de más se paga en cada comando. Devuelve `false` si el freno sigue en este proceso; si no,
+ * termina el proceso con la salida que corresponde. La entrada la lee el hijo, bajo su reloj (el padre no la toca: una
+ * entrada que no se cierra lo dejaría esperando sin tope), y el padre le da al hijo el reloj y `margen` segundos más:
+ * un hilo trabado en una llamada del sistema no lo corta el reloj en Windows.
+ */
+function comoHijo({ archivo, nombre = 'on-bash-write-gate', que = 'el freno de escrituras', plataforma = process.platform, argv = process.argv, segundos = segundosDelFrenoDeEscrituras(), margen = 20 } = {}) {
+  if (plataforma !== 'win32' || argv.includes(MARCA_DE_HIJO)) return false;
+  const frenar = (motivo) => {
+    anotar(motivo, 'FRENÓ POR FALLA', nombre);
+    try { fs.writeSync(2, `⛔ tycon-pipeline — ${que} ${motivo}: el comando no corrió. Reintentalo; si se repite, decíselo a la persona.\n`); } catch { /* sin dónde decirlo, frena igual */ }
+    process.exit(2);
+  };
+  const r = require('child_process').spawnSync(process.execPath, [...process.execArgv, archivo, MARCA_DE_HIJO], {
+    stdio: 'inherit', windowsHide: true, timeout: (segundos + margen) * 1000,
+  });
+  if (r.status === 0 || r.status === 2) process.exit(r.status);
+  if (r.error && r.error.code === 'ETIMEDOUT') return frenar(`no contestó en ${segundos + margen} s`);
+  if (r.error && r.status === null && !r.signal) return frenar(`no pudo arrancar (${r.error.code || r.error.message})`);
+  return frenar(`se cayó (${r.status === null ? `señal ${r.signal || '?'}` : `salida ${r.status}`})`);
+}
+
+module.exports = { comoHijo, MARCA_DE_HIJO, vigilar, segundosDelReloj, segundosDelFrenoDeEscrituras, entregarEntrada, anotarPaso, dejarNota, cargaDeLaMaquina, porcentajeLibreDeLaMac };

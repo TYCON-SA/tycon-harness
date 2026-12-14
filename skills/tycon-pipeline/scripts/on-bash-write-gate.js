@@ -79,7 +79,7 @@ if (require.main === module && isMainThread) try { require('./lib/script-output.
 let relojRoto = null;
 if (require.main === module && isMainThread) {
   try {
-    require('./lib/gate-clock.js').vigilar({ archivo: __filename });
+    require('./lib/gate-clock.js').vigilar({ archivo: __filename, hijo: true });
     return;
   } catch (e) { relojRoto = e; }
 }

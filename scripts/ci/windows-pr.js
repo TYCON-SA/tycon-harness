@@ -103,8 +103,10 @@ const WARN_UNTIL_GREEN = Object.freeze(['brake-suites']);
 const modeFor = (scenario, mode) => (WARN_UNTIL_GREEN.includes(scenario) ? 'warn' : mode);
 const IS_WIN = process.platform === 'win32';
 // los topes, en segundos: cada paso el suyo, y el escenario entero el suyo (`SCENARIO_CAP_S`), debajo del tope del
-// trabajo en el ci.yml (40 minutos)
-const CAP = Object.freeze({ git: 120, install: 600, update: 600, doctor: 180, hook: 60, sqlite: 300, tests: 300, suites: 33 * 60 });
+// trabajo en el ci.yml (50 minutos)
+// la parte de los frenos corre todas las de los frenos juntas: con una colgada cortada a su tope tardó 29 min, y con
+// otra más no entraba en los 33 de una parte (T-1108)
+const CAP = Object.freeze({ git: 120, install: 600, update: 600, doctor: 180, hook: 60, sqlite: 300, tests: 300, suites: 33 * 60, brakeSuites: 40 * 60 });
 // los comandos de instalar de la página pública (getting-started/windows.md), sin el --dry-run
 const INSTALL_ARGS = Object.freeze(['--profile', 'full', '--integrations', 'none', '--packs', 'all', '--yes']);
 // la versión anterior y la nueva, con números que cualquier árbol acepta (más altos que el piso de version.json)
@@ -130,8 +132,9 @@ function opt(argv, name) {
 }
 
 // el plazo del escenario entero: los pasos que no llegan a correr antes son «no pude ensayar», y el reporte sale igual
-// (el tope del trabajo en el ci.yml es de 40 minutos: éste deja margen para el checkout y el reporte)
-const SCENARIO_CAP_S = 35 * 60;
+// (el tope del trabajo en el ci.yml es de 50 minutos: éste deja margen para el checkout y el reporte, y entra la parte
+// de los frenos con sus 40, CAP.brakeSuites)
+const SCENARIO_CAP_S = 45 * 60;
 let deadline = Date.now() + SCENARIO_CAP_S * 1000;
 let logSeq = 0;
 // la carpeta de los registros de cada programa: la fija main (o quien llama, con logsIn); sin ella, una propia nueva,
@@ -1116,7 +1119,7 @@ async function scenarioSuites(report, work, { i, n, only }, known = []) {
     // la salida entera de cada suite roja queda en esta carpeta, y el registro de tiempos sale en su renglón marcado
     TYCON_PUBLIC_CI_OUT: out,
   });
-  const r = await runTree(bash, [path.join(ROOT, 'scripts', 'tests', 'portable-suites.test.sh').replace(/\\/g, '/')], { cwd: ROOT, env, capS: CAP.suites });
+  const r = await runTree(bash, [path.join(ROOT, 'scripts', 'tests', 'portable-suites.test.sh').replace(/\\/g, '/')], { cwd: ROOT, env, capS: only ? CAP.brakeSuites : CAP.suites });
   fs.writeFileSync(path.join(work, 'suites.log'), r.out);
   const o = suitesOutcome(r.stdout, { mark });
   // por qué falló cada roja, a la salida del trabajo: el registro del corredor queda en la máquina, que se borra
@@ -1130,7 +1133,7 @@ async function scenarioSuites(report, work, { i, n, only }, known = []) {
     for (const x of part.red) step(report, `suite:${x.name}`, 'finding', x.line);
     const done = part.green.length + part.red.length;
     // una corrida cortada no midió lo que faltaba: no puede salir verde, ni en el modo aviso
-    return blocked(report, `${label} no terminó en ${CAP.suites / 60} min: terminaron ${done} de ${part.planned === null ? '?' : part.planned} (${part.green.length} verdes, ${part.red.length} rojas)${only ? '' : '; hacen falta más partes'}`);
+    return blocked(report, `${label} no terminó en ${(only ? CAP.brakeSuites : CAP.suites) / 60} min: terminaron ${done} de ${part.planned === null ? '?' : part.planned} (${part.green.length} verdes, ${part.red.length} rojas)${only ? '' : '; hacen falta más partes'}`);
   }
   if (o.problem) return blocked(report, `${label}: ${o.problem}`);
   for (const x of o.red) step(report, `suite:${x.name}`, 'finding', x.line);

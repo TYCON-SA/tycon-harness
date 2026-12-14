@@ -29,7 +29,7 @@ const { ANTES_DEL_PROGRAMA, BORRA_O_MUEVE, CORRE_ARCHIVO, EXTENSION_DE, GUION_TO
 const { CUERPOS_A_JUZGAR, LECTORES_DE_HISTORIA, NO_VA_FUERA_DEL_FOR, comodinDelShell, expandirComodin, interpreteDe, nombreDeComando, programaEscrito, resolveTarget, seguidos, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { CONTROL, ENVOLTORIOS, MARKER_LEE, VARIABLE_DEL_SHELL, anotarBorradosDeLaStory, anotarEscriturasConsola, destinosArmados, esteGuion, extractWriteTargets, gitQueLee, gitQueNombra, heredocs, opcionesDelInterprete, origenesMovidos, programaDelSistema, sedQueLee, sinContinuaciones, stripNonCommandText, tramos } = require('./bash-gate-targets.js');
 const { carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, deshacenEnBloque, destinosBorrados, guionesDeShellEscritos, sinCuerposDeTexto } = require('./bash-gate-commands.js');
-const { valoresDeLaVariable } = require('./bash-gate-loop-values.js');
+const { enElLugarDelPrograma, valoresDeLaVariable } = require('./bash-gate-loop-values.js');
 const { carpetasPosibles, escritoTrasUnCd } = require('./bash-gate-cd-parts.js');
 const { cambiaElShell, cartelDeCambiaElShell, envSinCarpeta, cartelDeEnvSinCarpeta } = require('./bash-gate-env-functions.js');
 
@@ -370,7 +370,10 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
         let ejecutable = false;
         try {
           const st = fs.statSync(real);
-          if (!st.isFile() || !(st.mode & 0o111)) { if (posibles.dudoso) continue; break; }
+          // en Windows Node no da el bit de ejecución, y el bash de Git corre igual un `./x.js` con su `#!`: ahí cuenta el
+          // archivo en el lugar del programa
+          const corre = process.platform === 'win32' ? enElLugarDelPrograma(words, k) : Boolean(st.mode & 0o111);
+          if (!st.isFile() || !corre) { if (posibles.dudoso) continue; break; }
           ejecutable = true;
           const linea = comienzoDe(real, 200).split('\n')[0];
           // `#!/usr/bin/python3` · `#!/usr/bin/env -S python3 -u`: con `env`, el intérprete es su primera palabra
