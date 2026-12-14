@@ -336,8 +336,9 @@ test('T7 2.78-SinCerrar_MismaForma @story-2.78 @ac-7 @ac-13: las firmas de su se
     via: 'delegation', delegated: true, signer: 'coordinadora (sesión dddddddd-0000-4000-8000-0000000000d1)', ordered_by: 'dddddddd-0000-4000-8000-0000000000d1', target: S, machine: 'm', reason, source: 'pipeline.js' });
   fs.writeFileSync(log, [firma(46.5, `vuelta extra, ver ${path.join(os.homedir(), 'secreto.txt')}`), firma(45, 'después del renglón sin story'), firma(39, 'de la corrida siguiente')].join('\n') + '\n');
 
-  const runs = U.findUnclosed(opts(m)).runs;
-  assert.deepStrictEqual(runs.map((x) => x.key), ['5.1'], JSON.stringify(runs.map((x) => x.key)));
+  const found = U.findUnclosed(opts(m));
+  const runs = found.runs;
+  assert.deepStrictEqual(runs.map((x) => x.key), ['5.1'], JSON.stringify(found));
   const d = U.buildDump(runs[0], { casasFirmas: [casa] });
   assert.strictEqual(d.firmas.estado, 'leido', JSON.stringify(d.firmas));
   assert.deepStrictEqual(d.firmas.lineas.map((l) => l.razon.replace(/<ruta>.*$/, '<ruta>')), ['vuelta extra, ver <ruta>', 'después del renglón sin story']);
@@ -346,7 +347,11 @@ test('T7 2.78-SinCerrar_MismaForma @story-2.78 @ac-7 @ac-13: las firmas de su se
   assert.ok(!('aprobaciones' in d) && !('aprobaciones' in d.no_medido));
   assert.ok(d.gates.every((g) => !('reason' in g) && !('motivo' in g)), 'los portones siguen sin motivos');
 
-  const d2 = U.buildDump(U.findUnclosed(opts(n)).runs[0], { casasFirmas: [casa] });
+  // 🔴 Falla con (T-1138): con la máquina cargada, el git que dice que 5.2 nunca entró a git no contestaba a tiempo, la
+  //    corrida quedaba afuera y esto daba «Cannot read properties of undefined». Si vuelve a pasar, el mensaje dice por qué.
+  const found2 = U.findUnclosed(opts(n));
+  assert.strictEqual(found2.runs.length, 1, JSON.stringify(found2));
+  const d2 = U.buildDump(found2.runs[0], { casasFirmas: [casa] });
   assert.strictEqual(d2.firmas.estado, 'no_medido');
   assert.match(d2.firmas.motivo, /la sesión no se conoce/);
   assert.ok(!('aprobaciones' in d2) && !('aprobaciones' in d2.no_medido));
@@ -404,4 +409,31 @@ test('F21-3b Volcado_TraeElRepoReal', () => {
   runDir(r, '8.181', 48);
   const d = U.buildDump(U.findUnclosed(opts(m)).runs[0]);
   assert.deepStrictEqual(d.repo && d.repo.remote, 'Equipo/tycon-harness');
+});
+
+// 🔴 Falla con (T-1138, 14/12): con la máquina cargada, el git que dice qué ejecuciones conoce un repo no contestaba
+//    (no arrancaba o pasaba su tope), y sus ejecuciones sin renglones quedaban fuera por un apretón de la máquina. Un git
+//    que no contestó se repite una vez; uno que contestó con error, no.
+test('T1138 GitSinContestar_SeRepiteUnaVez', () => {
+  const llamadas = [];
+  const respuestas = [
+    { status: null, error: Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' }), stdout: '', stderr: '' },
+    { status: 0, stdout: '.advisors/pipeline-runs/5.2-20261018120000/approvals.jsonl\0', stderr: '' },
+  ];
+  const spawn = (...args) => { llamadas.push(args); return respuestas[llamadas.length - 1]; };
+  const problems = [];
+  const names = U.__test.trackedRuns('/repo', problems, { spawn });
+  assert.strictEqual(llamadas.length, 2, 'se le preguntó otra vez');
+  assert.deepStrictEqual([...names], ['5.2-20261018120000']);
+  assert.deepStrictEqual(problems, []);
+  // un git que contestó con error no se repite, y se dice
+  const otra = [];
+  const noRepo = (...args) => { otra.push(args); return { status: 128, stdout: '', stderr: 'fatal: not a git repository\n' }; };
+  assert.strictEqual(U.__test.trackedRuns('/repo', problems, { spawn: noRepo }), null);
+  assert.strictEqual(otra.length, 1);
+  assert.match(problems[0], /not a git repository/);
+  // dos veces sin contestar: se dice, sin inventar la lista
+  const problems2 = [];
+  assert.strictEqual(U.__test.trackedRuns('/repo', problems2, { spawn: () => respuestas[0] }), null);
+  assert.match(problems2[0], /ETIMEDOUT/);
 });
