@@ -25,8 +25,8 @@
     {
       "scenario": "suites",
       "step": "suite:bash-write-big-script.test.js",
-      "task": "T-1148",
-      "why": "en Windows el freno deja pasar comandos con un guion grande que no puede leer entero y que tenía que frenar",
+      "task": "T-1150",
+      "why": "falla abierta del freno, no de la prueba: en Windows el freno de escrituras deja pasar comandos con un guion grande que no puede leer entero, y tenía que frenarlos",
       "match": "^\\S+ \\(exit \\d+\\)"
     },
     {
