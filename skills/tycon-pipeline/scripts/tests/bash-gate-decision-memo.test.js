@@ -28,20 +28,20 @@ test('FueraDeUnaDecision_PreguntaSiempre', () => {
 
 test('DentroDeUnaDecision_UnaVezPorClave_YCadaDecisionEmpiezaVacia', () => {
   let n = 0;
-  const v = memo.conMemoriaDeUnaDecision(() => [memo.recordado('x', 'k', () => ++n), memo.recordado('x', 'k', () => ++n), memo.recordado('y', 'k', () => ++n)]);
+  const v = memo.unaDecision(() => [memo.recordado('x', 'k', () => ++n), memo.recordado('x', 'k', () => ++n), memo.recordado('y', 'k', () => ++n)]);
   assert.deepStrictEqual(v, [1, 1, 2], 'la misma clave una vez; otro espacio, aparte');
-  memo.conMemoriaDeUnaDecision(() => memo.recordado('x', 'k', () => ++n));
+  memo.unaDecision(() => memo.recordado('x', 'k', () => ++n));
   assert.strictEqual(n, 3, 'la decisión siguiente pregunta de nuevo');
 });
 
 test('DecisionAdentroDeOtra_UsaLaMisma_YUnErrorNoDejaMemoria', () => {
   let n = 0;
-  memo.conMemoriaDeUnaDecision(() => {
+  memo.unaDecision(() => {
     memo.recordado('x', 'k', () => ++n);
-    memo.conMemoriaDeUnaDecision(() => memo.recordado('x', 'k', () => ++n));
+    memo.unaDecision(() => memo.recordado('x', 'k', () => ++n));
   });
   assert.strictEqual(n, 1);
-  assert.throws(() => memo.conMemoriaDeUnaDecision(() => { memo.recordado('x', 'k', () => ++n); throw new Error('cae'); }));
+  assert.throws(() => memo.unaDecision(() => { memo.recordado('x', 'k', () => ++n); throw new Error('cae'); }));
   memo.recordado('x', 'k', () => ++n);
   assert.strictEqual(n, 3, 'después del error no quedó memoria');
 });

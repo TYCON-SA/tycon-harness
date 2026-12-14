@@ -183,7 +183,45 @@ function nombraBorradoAzure(texto) {
 // registro mataba el proceso primero, y un `timeout` vencido DEJA PASAR (pase adversarial 2026-09-15,
 // reproducido con un comando de 275 KB que nombraba producción). Un comando real de más de 32 KB que
 // no nombra bases pasa sin parsear; si nombra bases, se frena sin parsear.
+// Lo que el shell expande esconde la clave del texto crudo: `Ser{ver,a}=<host>`, `Ser${X:-ver}=<host>` y
+// `A=ver; … Ser$A=<host>` son `Server=<host>`, y `sql${NADA}cmd` es `sqlcmd`. Pasado el tope, un texto con llaves,
+// una variable, una sustitución o un comodín (`{`, `$`, la comilla invertida, `*`, `?`, `[`; `sqlcm?` puede ser
+// `sqlcmd`) también se frena sin parsear: sin expandir no se sabe qué arman (T-1057). Cuando el comando entero es un
+// `cat` o un `tee` con un heredoc, su cuerpo no se mira para eso: es texto que se copia, y el shell no le abre llaves
+// ni comodines (un JSON largo en `cat > f.json <<E` pasa). Sí se mira, con el resto, sin comillas ni barras y sin las
+// variables vacías. En el corpus de comandos reales no hay ninguno de más de 32 KB.
 const MAX_CMD = 32 * 1024;
+const EXPANSION_QUE_ARMA = /[{$\x60*?[]/;   // \x60 es la comilla invertida
+// las variables, sin recorrer de más: `[^{}$]*` se corta en la próxima `$`, así miles de `${` sin cerrar no crecen
+// con el cuadrado del largo
+const VARIABLE_SIMPLE = /\$\{[^{}$]*\}|\$(?:[A-Za-z_]\w*|\d+|[@*#?!-])/g;
+
+/**
+ * El texto sin el cuerpo de su heredoc, sólo en el caso seguro: el comando ENTERO es un `cat` o un `tee` con un heredoc
+ * y, a lo sumo, palabras simples y la redirección a un archivo (`cat > f.json <<'E'`), su fin es una palabra simple
+ * (o entera entre comillas), y la primera línea que lo dice es la última del comando. Ahí el cuerpo es texto que se
+ * copia, no un comando: el shell no le abre llaves ni comodines. En cualquier otro caso (otro programa, un caño, un
+ * `;`, `&`, `(`, una sustitución, algo después del fin) el texto vuelve entero: ante la duda, se mira. Lineal.
+ */
+const COPIA_CON_HEREDOC = /^[ \t]*(?:cat|tee)(?:[ \t]+(?:>>?[ \t]*)?[A-Za-z0-9_.\/=:@%+,-]+)*?[ \t]+<<(-?)[ \t]*(?:([A-Za-z0-9_.-]+)|'([A-Za-z0-9_.-]+)'|"([A-Za-z0-9_.-]+)")(?:[ \t]+(?:>>?[ \t]*)?[A-Za-z0-9_.\/=:@%+,-]+)*[ \t]*$/;
+function sinCuerposDeHeredoc(texto) {
+  const t = String(texto);
+  const corte = t.indexOf('\n');
+  if (corte < 0) return t;
+  const m = COPIA_CON_HEREDOC.exec(t.slice(0, corte));
+  if (!m) return t;
+  const fin = m[2] || m[3] || m[4];
+  const cuerpo = t.slice(corte + 1);
+  // con el fin sin comillas el shell sí procesa el cuerpo: corre `$(…)` y la comilla invertida, y una barra al final
+  // junta la línea con la siguiente (también antes de comparar el fin). Y `${…}` puede reevaluar texto (en zsh,
+  // `${(e)X}` arma un `$(` que no está escrito), y `$[…]` es aritmética vieja, que evalúa el valor de una variable.
+  // Ahí se saltea sólo si no hay nada de eso: un `$V` suelto, sí
+  if (m[2] && /\$[({[]|\x60|\\\r?$/m.test(cuerpo)) return t;
+  const lineas = cuerpo.split('\n');
+  if (lineas.length > 1 && lineas[lineas.length - 1] === '') lineas.pop();
+  const k = lineas.findIndex((l) => (m[1] ? l.replace(/^\t+/, '') : l) === fin);
+  return k === lineas.length - 1 ? t.slice(0, corte) : t;
+}
 
 function emergencia(texto, e) {
   let dir = 'la carpeta del estado';
@@ -679,6 +717,22 @@ function decidir(entrada) {
   const nombraBases = CRUDO.test(cmd);
   if (cmd.length > MAX_CMD) {
     if (nombraBases || nombraBorradoAzure(cmd)) frenar(`ese comando mide ${Math.round(cmd.length / 1024)} KB (más de ${MAX_CMD / 1024} KB) y nombra algo de bases o un borrado en Azure: es demasiado largo para analizarlo a tiempo.`, [
+      'Partilo en comandos más cortos, o pasá la consulta por la puerta.',
+    ], { cmd: cmd.slice(0, 4096) });
+    // la clave o el cliente partidos con comillas, barras o una variable vacía (`Ser""ver=`, `Ser\ver=`,
+    // `sql${NADA}cmd`) tampoco están en el texto crudo: se mira sin ellos, con lecturas de una pasada
+    if (CRUDO.test(sinComillasDelShell(cmd)) || CRUDO.test(cmd.replace(VARIABLE_SIMPLE, ''))) frenar(`ese comando mide ${Math.round(cmd.length / 1024)} KB (más de ${MAX_CMD / 1024} KB) y, sin las comillas, las barras o las variables, nombra algo de bases: es demasiado largo para analizarlo a tiempo.`, [
+      'Partilo en comandos más cortos, o pasá la consulta por la puerta.',
+    ], { cmd: cmd.slice(0, 4096) });
+    // el cuerpo de un `cat` también se mira, línea por línea: lo que copia puede ser un guion que después se corre
+    // (`cat > x.sh <<E`), y corto ya se frena. Una línea con expansiones y las letras de una clave antes de un `=`;
+    // las líneas que una barra al final junta, juntas, como las va a leer el shell que corra el guion
+    const sinCuerpo = sinCuerposDeHeredoc(cmd);
+    const cuerpoQueArma = sinCuerpo !== cmd
+      && cmd.slice(sinCuerpo.length).replace(/\\\r?\n/g, '').split('\n')
+        .some((l) => EXPANSION_QUE_ARMA.test(l)
+          && [l, l.replace(/['"]/g, ''), sinComillasDelShell(l)].some(puedeArmarUnaClave));
+    if (EXPANSION_QUE_ARMA.test(sinCuerpo) || cuerpoQueArma) frenar(`ese comando mide ${Math.round(cmd.length / 1024)} KB (más de ${MAX_CMD / 1024} KB) y tiene llaves, variables, sustituciones o comodines que el shell expande: pueden armar una clave de conexión o el nombre de un cliente de base, y es demasiado largo para expandirlas a tiempo.`, [
       'Partilo en comandos más cortos, o pasá la consulta por la puerta.',
     ], { cmd: cmd.slice(0, 4096) });
     process.exit(0);
@@ -5242,7 +5296,14 @@ function enProsaLeida(t, k, valor, ctx) {
       if (palabra[i] !== '=') continue;
       i++;
       while (i < palabra.length && /\s/.test(palabra[i])) i++;
-      if (valor && !palabra.startsWith(valor, i)) continue;
+      if (valor && !palabra.startsWith(valor, i)) {
+        // el valor entre comillas (`Server="<host>"`) es una cadena: no se saltea, y la otra aparición no la vuelve
+        // prosa (`Ser\ver='"<host>"' Ser\ver=<host>" foo"`)
+        let q = i;
+        while (q < palabra.length && /["'`\s]/.test(palabra[q])) q++;
+        if (q > i && /["'`]/.test(palabra.slice(i, q)) && palabra.startsWith(valor, q)) return false;
+        continue;
+      }
       vistas++;
       if (!conBlanco) return false;                          // sola en su palabra: una cadena
       // el resto del valor, hasta un blanco o un `;`
@@ -5261,14 +5322,20 @@ function enProsaLeida(t, k, valor, ctx) {
  * palabra que `expandWord` no puede dejar literal, así `agregar` la resuelve con las variables del comando, como al
  * valor escrito sin comillas.
  */
-function sinComillasDelShell(raw, { zsh = false, cortarNul = true } = {}) {
+// Con `marcar`, las llaves y comas que el shell no lee como llaves (con barra, `\{`, o entre comillas, `"{"`) salen
+// con estas marcas: así la apertura de llaves no las toma por un grupo (`{Server,\{,$Z}=<host>` es `Server=<host>`,
+// `{=<host>` y `$Z=<host>`), y después vuelven a ser lo que eran
+const LLAVE_CITADA = { '{': '', '}': '', ',': '' };
+const SIN_MARCA_DE_LLAVE = (s) => s.replace(/[-]/g, (c) => '{},'[''.indexOf(c)]);
+function sinComillasDelShell(raw, { zsh = false, marcar = false, cortarNul = true } = {}) {
   const sp = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
   const s = String(raw);
+  const citado = (x) => (marcar ? x.replace(/[{},]/g, (c) => LLAVE_CITADA[c]) : x);
   let out = '';
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
-    if (c === '\\') { out += s[i + 1] || ''; i++; continue; }
-    if (c === "'") { const fin = s.indexOf("'", i + 1); out += fin < 0 ? s.slice(i + 1) : s.slice(i + 1, fin); i = fin < 0 ? s.length : fin; continue; }
+    if (c === '\\') { out += citado(s[i + 1] || ''); i++; continue; }
+    if (c === "'") { const fin = s.indexOf("'", i + 1); out += citado(fin < 0 ? s.slice(i + 1) : s.slice(i + 1, fin)); i = fin < 0 ? s.length : fin; continue; }
     // `$'…'` con sus escapes decodificados: `$'\x53erver='` es `Server=`. Un escape que bash no conoce deja la barra
     // (`\S`) y zsh deja la letra (`S`): con `zsh`, la lectura de zsh
     if (c === '$' && s[i + 1] === "'") {
@@ -5278,14 +5345,14 @@ function sinComillasDelShell(raw, { zsh = false, cortarNul = true } = {}) {
       // el NUL, como en `expandWord` (T-1051): bash corta sólo este pedazo (`Ser$'\0x'ver=` es `Server=`); zsh lo deja y
       // corta la palabra entera al final. Con `cortarNul` falso, sin cortar: el bash 3.2 de macOS no conoce `\u` y
       // `\u0000` no le es un NUL, así que lo que sigue llega al programa (Fable)
-      if (zsh) out += sp.decodeAnsiCZsh(adentro);
-      else { const d = sp.decodeAnsiC(adentro); const k = cortarNul ? d.indexOf('\0') : -1; out += k < 0 ? d : d.slice(0, k); }
+      if (zsh) out += citado(sp.decodeAnsiCZsh(adentro));
+      else { const d = sp.decodeAnsiC(adentro); const k = cortarNul ? d.indexOf('\0') : -1; out += citado(k < 0 ? d : d.slice(0, k)); }
       i = j; continue;
     }
     if (c === '"') {
       let j = i + 1;
       for (; j < s.length && s[j] !== '"'; j++) {
-        if (s[j] === '\\' && '"\\$`'.includes(s[j + 1] || '')) { out += s[j + 1]; j++; } else out += s[j];
+        if (s[j] === '\\' && '"\\$`'.includes(s[j + 1] || '')) { out += s[j + 1]; j++; } else out += citado(s[j]);
       }
       i = j; continue;
     }
@@ -5293,6 +5360,315 @@ function sinComillasDelShell(raw, { zsh = false, cortarNul = true } = {}) {
   }
   const nul = zsh && cortarNul ? out.indexOf('\0') : -1;
   return nul < 0 ? out : out.slice(0, nul);
+}
+
+/**
+ * Si unas llaves sin abrir pueden volver una clave de servidor de CONEXION el tramo pegado a un `=`: el que va desde el
+ * último separador de su mismo nivel de llaves (un blanco, `;`, `,`, una comilla, un paréntesis, otro `=`, o la `{`
+ * que lo abre). El tramo tiene que tener algo que el shell expande: un grupo con coma, o un rango, con una alternativa
+ * con letras y sin blancos a su nivel; una variable (`$X`, `$1`, `${X}`, `$X[1,3]`, `$X:l`), `$(…)` o la comilla
+ * invertida. Cada uno vale por cualquier tramo de letras. Lo escrito tiene que calzar, en orden, con la clave: lo del
+ * principio con su principio, y lo del final con su final. `Ser{1,2,…,600,ver}=`, `{r..t}er{…}=`, `Ser$A{…}=` y
+ * `$1er{…}=` pueden. No pueden `x{a,b}…=1`, `{1,2,…,600}=`, un tramo de sólo variables (`${pass}=`), unas llaves sin
+ * coma (`{spawn}`) ni un bloque de código con blancos en cada alternativa. Un `=` dentro de grupos
+ * (`Ser{v{er=<host>,x},y}`) se mira también con lo de delante de cada grupo, hasta 4 niveles y 64 letras por nivel. Una clave de
+ * dos palabras, con la primera en el tramo de antes o con el blanco escapado. Y todo se mira dos veces: con `$(…)` y
+ * la comilla invertida como algo que se expande, y con lo de adentro como comando (`x=$(dotnet run Ser{ver,a}=…)`).
+ * Cada pasada es lineal: cada letra está en a lo sumo 17 tramos (más de 16 niveles de llaves cuenta como que puede).
+ */
+const CLAVES_DE_SERVIDOR = ['server', 'data source', 'addr', 'address', 'network address', 'failover partner'];
+// lo que el shell expande en un tramo: el final de una variable o de una sustitución, desde su `$`
+function finDeExpansion(t, i) {
+  const c = t[i + 1];
+  if (c === '(') {
+    let nivel = 0;
+    for (let j = i + 1; j < t.length; j++) {
+      if (t[j] === '(') nivel++;
+      else if (t[j] === ')') { nivel--; if (nivel === 0) return j + 1; }
+    }
+    return t.length;
+  }
+  if (c === undefined || c === '{') return -1;            // `${…}` es un grupo de llaves: lo lee el tramo
+  let j;
+  if (/[a-z_]/.test(c)) { j = i + 2; while (j < t.length && /\w/.test(t[j])) j++; }
+  else if (/[0-9@*#?!-]/.test(c)) j = i + 2;
+  else return -1;
+  // lo que zsh le agrega a una variable: un índice (`$X[1,3]`, buscado en 64 letras) o un modificador (`$X:l`)
+  for (;;) {
+    if (t[j] === '[') {
+      let k = j + 1;
+      while (k < t.length && k - j <= 64 && t[k] !== ']') k++;
+      if (t[k] !== ']') break;
+      j = k + 1;
+    } else if (t[j] === ':' && /[a-z&]/.test(t[j + 1] || '')) { j += 2; while (j < t.length && /[a-z]/.test(t[j])) j++; }
+    else break;
+  }
+  return j;
+}
+// si el grupo que abre en i puede quedar vacío: tiene una coma a su nivel y una alternativa sin letras ni números a su
+// nivel, cuyos grupos de adentro también pueden quedar vacíos (`{,}`, `{{,1},2}`, `{';',1}`). Devuelve dónde termina
+// (-1 sin cierre). Cada nivel lee sólo lo suyo y salta los grupos de adentro: lineal. Más de 16 niveles: puede
+function grupoVaciable(t, i, b, prof = 0) {
+  if (prof > 16) {
+    let nivel = 0;
+    for (let j = i; j < b; j++) {
+      if (t[j] === '\\') { j++; continue; }
+      if (t[j] === '{') nivel++;
+      else if (t[j] === '}') { nivel--; if (nivel === 0) return { fin: j + 1, vacia: true }; }
+    }
+    return { fin: -1, vacia: false };
+  }
+  let coma = false;
+  let vacia = false;
+  let nula = true;
+  for (let j = i + 1; j < b; j++) {
+    const x = t[j];
+    if (x === '\\') { j++; if (/[a-z0-9]/.test(t[j] || '')) nula = false; continue; }
+    if (x === '{') {
+      const g = grupoVaciable(t, j, b, prof + 1);
+      if (g.fin < 0) return g;
+      if (!g.vacia) nula = false;
+      j = g.fin - 1;
+      continue;
+    }
+    if (x === ',' || x === '}') {
+      if (nula) vacia = true;
+      nula = true;
+      if (x === '}') return { fin: j + 1, vacia: coma && vacia };
+      coma = true;
+      continue;
+    }
+    if (/[a-z0-9]/.test(x)) nula = false;
+  }
+  return { fin: -1, vacia: false };
+}
+// las piezas del tramo [a, b): lo escrito entre lo que se expande
+function piezasDelTramo(t, a, b) {
+  const pedazos = [''];
+  let comodines = 0;
+  let vacios = 0;
+  const cortes = [];                                       // los grupos que pueden cortar la palabra (8 como mucho)
+  let muchosCortes = false;
+  let grupoConLetras = false;
+  let empiezaEscrito = true;
+  const comodin = (i, hasta) => {
+    if (i === a || (i === a + 1 && t[a] === '$')) empiezaEscrito = false;
+    comodines++;
+    pedazos.push('');
+    return hasta - 1;
+  };
+  for (let i = a; i < b; i++) {
+    const c = t[i];
+    if (c === '$' && t[i + 1] === '{') continue;          // el `$` de `${…}`: el grupo que sigue es la variable
+    if (c === '\x60') { const k = t.indexOf('\x60', i + 1); i = comodin(i, k < 0 || k >= b ? b : k + 1); continue; }
+    if (c === '{') {
+      // un grupo se abre si tiene una coma a su nivel, es un rango o es de una variable (`${X}`); si no (`{spawn}`,
+      // `{x}`) el shell lo deja escrito. Vale por letras si alguna alternativa tiene letras y ningún blanco a su nivel:
+      // las de un bloque de código (`{\n  if (x) continue;\n  const a = 1, b = 2;\n}`) tienen blancos todas
+      let nivel = 0;
+      let rango = false;
+      let coma = false;
+      let limpia = false;
+      let hasta = -1;
+      // `sep`: la alternativa trae un `;` o un blanco a su nivel; `cola`: letras o números después del último. Con un
+      // separador y sin cola (`{';',1}`, `{'App=x; ',1}`), lo que sigue al grupo puede empezar una clave nueva
+      let corta = false;
+      let cortaConBlanco = false;
+      // con cola (`{';Ser',1}`), la clave nueva puede empezar con ella: su texto, sin comillas (4 como mucho), o
+      // `colaLibre` si no se sabe (un grupo de adentro o una variable después del separador)
+      const colas = [];
+      let colaLibre = false;
+      const nueva = () => ({ largo: 0, letras: false, blanco: false, sep: false, cola: false, ultimoBlanco: false, texto: '' });
+      let alt = nueva();
+      const cierraAlternativa = () => {
+        if (alt.largo && alt.letras && !alt.blanco) limpia = true;
+        if (alt.sep && !alt.cola) { corta = true; if (alt.ultimoBlanco) cortaConBlanco = true; }
+        if (alt.sep && alt.cola) { if (alt.texto !== null && colas.length < 4) colas.push(alt.texto); else colaLibre = true; }
+        alt = nueva();
+      };
+      const separa = (x) => { alt.sep = true; alt.cola = false; alt.ultimoBlanco = /\s/.test(x); alt.texto = ''; };
+      const sumaCola = (x) => {
+        if (!alt.sep || x === '\'' || x === '"') return;
+        // lo de un grupo de adentro (`{';'{Ser,1},2}`) o una variable: una cola que no se sabe
+        if (nivel > 1 || x === '$' || x === '\x60') { alt.texto = null; if (x !== '{' && x !== '}' && x !== ',') alt.cola = true; }
+        else if (alt.texto !== null) alt.texto += x;
+      };
+      for (let j = i; j < b; j++) {
+        const x = t[j];
+        if (x === '\\') {
+          const y = t[j + 1] || '';
+          if (/[\s;]/.test(y)) separa(y);
+          else { if (nivel === 1 && /[a-z0-9]/.test(y)) alt.cola = true; sumaCola(y); }
+          j++;
+          alt.largo += 2;
+          continue;
+        }
+        if (x === '{') { nivel++; if (nivel === 1) continue; }
+        else if (x === '}' && nivel === 1) { cierraAlternativa(); hasta = j + 1; break; }
+        else if (x === '}') nivel--;
+        else if (nivel === 1 && x === ',') { coma = true; cierraAlternativa(); continue; }
+        else if (nivel === 1 && x === '.' && t[j + 1] === '.') rango = true;
+        alt.largo++;
+        // el separador cuenta en cualquier nivel (`{{';',1},2}`); la cola, sólo a su nivel: lo de un grupo de adentro
+        // puede no salir
+        if (/[\s;]/.test(x)) separa(x);
+        else { if (nivel === 1 && /[a-z0-9]/.test(x)) alt.cola = true; sumaCola(x); }
+        if (/\s/.test(x)) { if (nivel === 1) alt.blanco = true; }
+        else if (/[a-z$]/.test(x)) alt.letras = true;
+      }
+      // sin cierre (no debería pasar: el tramo tiene sus llaves parejas): lo que queda va escrito, de una vez
+      if (hasta < 0) { pedazos[pedazos.length - 1] += t.slice(i, b); break; }
+      // sin coma el shell no abre el grupo (`for(;;){i++;}`): no corta. Más de 8 cortes: puede
+      if ((corta || colas.length || colaLibre) && coma) {
+        if (cortes.length < 8) cortes.push({ desde: i, hasta, vacio: corta, blanco: cortaConBlanco, colas, colaLibre });
+        else muchosCortes = true;
+      }
+      const variable = t[i - 1] === '$';
+      if (!(variable || ((rango || coma) && limpia))) {
+        // un grupo sin letras que puede quedar vacío (`{,}`, `{2,}`) no deja nada escrito: se saltea y se pegan los
+        // lados, sin un comodín (el `\s{2,}=` de una expresión regular no es `s…=`)
+        if (coma && grupoVaciable(t, i, b).vacia) { vacios++; i = hasta - 1; continue; }
+        pedazos[pedazos.length - 1] += t.slice(i, hasta);
+        i = hasta - 1;
+        continue;
+      }
+      if (limpia && !variable) grupoConLetras = true;      // `${pass}` es una variable: su nombre no se escribe
+      i = comodin(i, hasta);
+      continue;
+    }
+    if (c === '$') { const hasta = finDeExpansion(t, i); if (hasta > i) { i = comodin(i, hasta); continue; } }
+    if (c === '\\') { i++; if (i < b) pedazos[pedazos.length - 1] += t[i]; continue; }
+    pedazos[pedazos.length - 1] += c;
+  }
+  return { pedazos, comodines, vacios, cortes, muchosCortes, grupoConLetras, empiezaEscrito };
+}
+// si las piezas pueden ser la clave. `libre`: su principio no es el de la clave (un tramo cortado)
+function calzaClave(pz, clave, libre = false) {
+  const { pedazos, comodines } = pz;
+  const empiezaEscrito = pz.empiezaEscrito && !libre;
+  if (!comodines) return libre ? clave.endsWith(pedazos[0]) : clave === pedazos[0];
+  const terminaEscrito = pedazos[pedazos.length - 1] !== '';
+  const escritos = pedazos.filter((x, k) => x !== '' || k === 0 || k === pedazos.length - 1);
+  let pos = 0;
+  for (let k = 0; k < escritos.length; k++) {
+    const f = escritos[k];
+    if (k === 0 && empiezaEscrito) { if (!clave.startsWith(f)) return false; pos = f.length; continue; }
+    if (k === escritos.length - 1 && terminaEscrito) return clave.length - f.length >= pos && clave.endsWith(f);
+    if (f === '') continue;
+    const j = clave.indexOf(f, pos);
+    if (j < 0) return false;
+    pos = j + f.length;
+  }
+  return true;
+}
+// el tramo [a, b) pegado a un `=`. `forzado`: está dentro de un grupo que se abre (`{…=…,…}`), aunque no tenga nada
+// más que se expanda
+function tramoArmaClave(t, a, b, forzado = false, libre = false) {
+  const pz = piezasDelTramo(t, a, b);
+  if (pz.muchosCortes) return true;
+  // la palabra de antes, para las claves de dos palabras: tras un blanco, desde el separador anterior de su mismo
+  // nivel de llaves (64 letras como mucho; `da{ta,x} source=`)
+  let antes = [null];
+  if (!libre && /\s/.test(t[a - 1] || '')) {
+    let k = a - 2;
+    let nivel = 0;
+    for (; k >= 0 && a - 2 - k < 64; k--) {
+      if (t[k] === '}') nivel++;
+      else if (t[k] === '{') { if (nivel === 0) break; nivel--; }
+      else if (nivel === 0 && /[\s;,"'()|&<>=]/.test(t[k])) break;
+    }
+    antes = palabrasDesdeLosCortes(t, k + 1, a - 1);
+  }
+  if (antes.some((x) => piezasArmanClave(pz, x, forzado, libre))) return true;
+  // un grupo que puede dejar un `;` o un blanco (`x{';',1}{…,Server}=`): lo que lo sigue es una clave nueva, ya
+  // expandida; tras un blanco, con lo de delante del grupo como la primera palabra (`Data{' ',1}Sou{…,rce}=`), que
+  // también puede empezar en un corte anterior (`x{';',1}Data{' ',1}Sou{…,rce}=`)
+  return pz.cortes.some((c) => {
+    const primeras = c.blanco && !libre ? palabrasDesdeLosCortes(t, a, c.desde) : [null];
+    return lecturasDesdeElCorte(t, c, b).some((resto) => primeras.some((x) => piezasArmanClave(resto, x, true, false)));
+  });
+}
+// lo que sigue al corte c hasta b: sin nada delante si el grupo puede dejar el separador solo; con la cola delante
+// (`{';Ser',1}ver=`); o con lo que no se sabe delante, como un comodín
+function lecturasDesdeElCorte(t, c, b) {
+  const resto = piezasDelTramo(t, c.hasta, b);
+  const lecturas = c.vacio ? [resto] : [];
+  for (const cola of c.colas) lecturas.push({ ...resto, pedazos: [cola + resto.pedazos[0], ...resto.pedazos.slice(1)], empiezaEscrito: true });
+  if (c.colaLibre) lecturas.push({ ...resto, pedazos: ['', ...resto.pedazos], comodines: resto.comodines + 1, empiezaEscrito: false });
+  return lecturas;
+}
+// las lecturas de la palabra [a, b): entera, y desde cada grupo que puede cortarla
+function palabrasDesdeLosCortes(t, a, b) {
+  const pz = piezasDelTramo(t, a, b);
+  return [pz, ...pz.cortes.flatMap((c) => lecturasDesdeElCorte(t, c, b))];
+}
+// si las piezas (con la palabra de antes, para las claves de dos palabras) pueden ser una clave de servidor
+function piezasArmanClave(pz, antes, forzado, libre) {
+  const conLetras = (x) => x && (x.grupoConLetras || x.pedazos.some((y) => /[a-z]/.test(y)));
+  const seExpande = (x) => x.comodines || x.vacios;
+  const unaPalabra = (seExpande(pz) || forzado) && conLetras(pz);
+  const dosPalabras = antes && (seExpande(pz) || seExpande(antes) || forzado) && (conLetras(pz) || conLetras(antes));
+  // sólo variables, sin una letra escrita ni un grupo con letras (`${pass}=`, `$!`): el código está lleno de esos
+  if (!unaPalabra && !dosPalabras) return false;
+  return CLAVES_DE_SERVIDOR.some((clave) => {
+    // también `data\ sou{rce,x}`: el blanco escapado va escrito
+    if (unaPalabra && calzaClave(pz, clave, libre)) return true;
+    const blanco = clave.indexOf(' ');
+    if (blanco < 0 || !dosPalabras) return false;
+    return calzaClave(antes, clave.slice(0, blanco)) && calzaClave(pz, clave.slice(blanco + 1), libre);
+  });
+}
+// el final de lo de delante de un grupo, de 64 letras como mucho: si el corte cae dentro de otro grupo, desde su cierre
+function colaDeDelante(t, desde, hasta) {
+  if (hasta - desde <= 64) return { texto: t.slice(desde, hasta), libre: false };
+  let x = t.slice(hasta - 64, hasta);
+  let nivel = 0;
+  let corte = 0;
+  for (let k = 0; k < x.length; k++) {
+    if (x[k] === '{') nivel++;
+    else if (x[k] === '}') { if (nivel === 0) corte = k + 1; else nivel--; }
+  }
+  x = x.slice(corte);
+  return { texto: x, libre: true };
+}
+function pasadaDeClaves(t, saltarSustituciones) {
+  const inicios = [0];                                     // por nivel de llaves, dónde empieza el tramo de ahora
+  const aperturas = [-1];                                  // por nivel, dónde está la `{` que lo abrió
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (c === '\\') { i++; continue; }
+    if (c === '$' && t[i + 1] !== '(' && t[i + 1] !== '{') {
+      const f = finDeExpansion(t, i);                      // una variable con su índice (`$X[1,3]`): la coma no corta
+      if (f > i) { i = f - 1; continue; }
+    }
+    if (saltarSustituciones && c === '$' && t[i + 1] === '(') { i = finDeExpansion(t, i) - 1; continue; }
+    if (saltarSustituciones && c === '\x60') { const k = t.indexOf('\x60', i + 1); i = k < 0 ? t.length : k; continue; }
+    if (c === '{') {
+      if (inicios.length > 16) return true;
+      inicios.push(i + 1);
+      aperturas.push(i);
+    } else if (c === '}') {
+      if (inicios.length > 1) { inicios.pop(); aperturas.pop(); }
+    } else if (c === '=') {
+      const d = inicios.length - 1;
+      if (tramoArmaClave(t, inicios[d], i)) return true;
+      // dentro de grupos, la clave puede empezar antes de cada llave: lo de delante de cada grupo, de adentro hacia
+      // afuera y hasta 4 niveles, más esta alternativa
+      let acumulado = t.slice(inicios[d], i);
+      for (let k = d - 1; k >= 0 && k >= d - 4; k--) {
+        const cola = colaDeDelante(t, inicios[k], aperturas[k + 1]);
+        acumulado = cola.texto + acumulado;
+        if (tramoArmaClave(acumulado, 0, acumulado.length, true, cola.libre)) return true;
+        if (cola.libre || acumulado.length > 1024) break;
+      }
+      inicios[d] = i + 1;
+    } else if (/[\s;,"'()|&<>\x60]/.test(c)) inicios[inicios.length - 1] = i + 1;
+  }
+  return false;
+}
+function puedeArmarUnaClave(palabra) {
+  const t = String(palabra).toLowerCase();
+  return pasadaDeClaves(t, true) || pasadaDeClaves(t, false);
 }
 
 // Lo que PREFIJOS saca delante del programa además de las asignaciones: después de estos, una asignación sigue siendo
@@ -5386,54 +5762,152 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
     return x;
   }).filter((x) => x !== s);
   // Las llaves que el shell abre, en una lectura que las dejó sin abrir (`Ser{ver,a,…}=<host>` con más de 16
-  // alternativas, o con una variable al lado): la de más adentro primero, hasta 256 palabras. Pasado eso (el código de
+  // alternativas, o con una variable al lado): de a un grupo por vuelta, hasta 256 palabras. Pasado eso (el código de
   // un heredoc, lleno de llaves), cada grupo se abre solo, con los demás como están: una clave partida por UN grupo se
   // sigue viendo. Las de una expansión (`${…}`) no se abren
-  const grupoDeLlaves = (x, desde) => {
-    // un recorrido, sin expresiones que vuelvan atrás: la primera `{` (no de `${`) desde `desde` cuya `}` llega sin
-    // otra `{` en el medio y con una coma adentro
-    let ini = -1;
-    for (let i = desde; i < x.length; i++) {
-      if (x[i] === '{' && x[i - 1] !== '$') ini = i;
-      else if (x[i] === '{') ini = -1;
-      else if (x[i] === '}' && ini >= 0) {
-        if (x.slice(ini + 1, i).includes(',')) return { ini, fin: i };
-        ini = -1;
-      }
+  // Un grupo es una `{` con su `}` pareja y una coma a su mismo nivel. Una llave sin coma (`{x}`, `{}`) el shell la deja
+  // literal, y no corta el grupo de afuera: `{Server,{x},$Z}=<host>` es `Server=<host>`, `{x}=<host>` y `$Z=<host>`.
+  // La de una expansión (`${…}`) no se abre y su coma no cuenta. Un solo recorrido con una pila, sin volver atrás:
+  // lineal en el largo. Salen primero los PLANOS (sin otra llave adentro), en orden, y después los que tienen llaves
+  // adentro, en el orden en que cierran. Los planos son los que se abrían antes de leer los de adentro: si van primero,
+  // los nuevos no les gastan los topes (`{1,{x},2,…,600}"; "Ser{ver,x}=<host>` se seguía viendo y se sigue viendo)
+  // Un rango `{a..b}` o `{a..b..paso}` como lo abren zsh y bash 3.2 (la unión): números, con el relleno de ceros que
+  // pide un extremo con un cero delante, o un carácter (`Serve{r..r}=<host>` es `Server=<host>`). Si uno de los dos lo
+  // deja como está, también va así. null si no es un rango, o si da más de 256: ahí queda como está, como antes
+  // Un tope que se pasa (más de 256 palabras, 16 vueltas, un rango de más de 256) deja llaves sin abrir: `recorte` lo
+  // anota, y una palabra recortada con un `=` cuenta como un servidor desconocido (T-1057)
+  let recorte = false;
+  const rangoDeLlaves = (contenido) => {
+    const num = /^([-+]?\d+)\.\.([-+]?\d+)(?:\.\.([-+]?\d+))?$/.exec(contenido);
+    const car = /^([^\\-])\.\.([^\\-])(?:\.\.([-+]?\d+))?$/.exec(contenido);
+    const serie = (a, b, paso) => {
+      const p = Math.abs(paso) || 1;
+      const n = Math.floor(Math.abs(b - a) / p) + 1;
+      if (!(n <= 256)) { recorte = true; return null; }
+      return Array.from({ length: n }, (_, k) => a + (b >= a ? k * p : -k * p));
+    };
+    if (num) {
+      const [, a, b, paso] = num;
+      const lista = serie(parseInt(a, 10), parseInt(b, 10), paso === undefined ? 1 : parseInt(paso, 10));
+      if (!lista) return null;
+      const ancho = /^[-+]?0\d/.test(a) || /^[-+]?0\d/.test(b) ? Math.max(a.length, b.length) : 0;
+      const fmt = (v) => (v < 0 ? '-' : '') + String(Math.abs(v)).padStart(ancho ? ancho - (v < 0 ? 1 : 0) : 0, '0');
+      const out = new Set(lista.map(fmt));
+      for (const v of lista) out.add(String(v));                                 // bash 3.2 no rellena
+      if (paso !== undefined || contenido.includes('+')) out.add(`{${contenido}}`);
+      return [...out];
+    }
+    if (car && !(/\d/.test(car[1]) && /\d/.test(car[2]))) {
+      // con paso lo abre bash 4 o más (zsh y bash 3.2 lo dejan como está)
+      const lista = serie(car[1].codePointAt(0), car[2].codePointAt(0), car[3] === undefined ? 1 : parseInt(car[3], 10));
+      if (!lista) return null;
+      const out = lista.map((c) => String.fromCodePoint(c));
+      if (car[3] !== undefined || !(/[a-zA-Z]/.test(car[1]) && /[a-zA-Z]/.test(car[2]))) out.push(`{${contenido}}`);
+      return out;
     }
     return null;
   };
+  // Los rangos, como los grupos con llaves adentro, no se abrían antes: van con éstos, después de los planos
+  const PARECE_RANGO = /^(?:[-+]?\d+\.\.[-+]?\d+|[^\\]\.\.[^\\])(?:\.\.[-+]?\d+)?$/;
+  const PARECE_RANGO_ACA = /(?:[-+]?\d+\.\.[-+]?\d+|[^\\]\.\.[^\\])(?:\.\.[-+]?\d+)?/y;
+  const gruposDeLlaves = (x, tope, soloPlanos = false) => {
+    const pila = [];
+    const planos = [];
+    const conLlaves = [];
+    for (let i = 0; i < x.length && planos.length < tope; i++) {
+      if (x[i] === '{') {
+        if (pila.length) pila[pila.length - 1].plano = false;
+        pila.push({ ini: i, expansion: x[i - 1] === '$', coma: false, plano: true });
+      } else if (x[i] === ',' && pila.length) pila[pila.length - 1].coma = true;
+      else if (x[i] === '}' && pila.length) {
+        const g = pila.pop();
+        if (g.expansion || soloPlanos && !g.coma) continue;
+        if (!g.coma) {
+          // un rango de 256 o menos entra en 26 caracteres entre sus llaves: lo más largo ni se copia
+          if (!g.plano || conLlaves.length >= tope) continue;
+          if (i - g.ini > 27) {
+            // un rango tan largo no se abre (`{r..r..0000000000000000000001}`): queda anotado como un tope pasado.
+            // Se mira en el mismo texto, sin copiarlo
+            PARECE_RANGO_ACA.lastIndex = g.ini + 1;
+            const r = PARECE_RANGO_ACA.exec(x);
+            if (r && r.index + r[0].length === i) recorte = true;
+            continue;
+          }
+          const contenido = x.slice(g.ini + 1, i);
+          const alts = PARECE_RANGO.test(contenido) ? rangoDeLlaves(contenido) : null;
+          if (alts) conLlaves.push({ ini: g.ini, fin: i, alts });
+        } else if (g.plano) planos.push({ ini: g.ini, fin: i });
+        else if (!soloPlanos && conLlaves.length < tope) conLlaves.push({ ini: g.ini, fin: i });
+      }
+    }
+    return planos.concat(conLlaves).slice(0, tope);
+  };
+  const grupoDeLlaves = (x, soloPlanos) => gruposDeLlaves(x, 1, soloPlanos)[0] || null;
+  // Las alternativas de un grupo: lo que separan sus comas de su mismo nivel. Las de una llave de adentro (`${X:-a,b}`,
+  // o un grupo que se abre aparte) no lo parten. Entre `ini` y `fin` las llaves están parejas: la pila las cerró todas
+  const alternativas = (x, g) => {
+    if (g.alts) return g.alts;
+    const out = [];
+    let nivel = 0;
+    let desde = g.ini + 1;
+    for (let i = g.ini + 1; i < g.fin; i++) {
+      if (x[i] === '{') nivel++;
+      else if (x[i] === '}') nivel--;
+      else if (x[i] === ',' && nivel === 0) { out.push(x.slice(desde, i)); desde = i + 1; }
+    }
+    out.push(x.slice(desde, g.fin));
+    return out;
+  };
   const cadaGrupoSolo = (s) => {
     const out = [];
-    for (let g = grupoDeLlaves(s, 0); g && out.length < 512; g = grupoDeLlaves(s, g.fin + 1)) {
+    for (const g of gruposDeLlaves(s, 512)) {
+      if (out.length >= 512) break;
       // el tope también dentro del grupo: uno plano con miles de comas (un JSON en un heredoc) no hace miles de copias
-      for (const alt of s.slice(g.ini + 1, g.fin).split(',')) {
+      for (const alt of alternativas(s, g)) {
         if (out.length >= 512) break;
         out.push(s.slice(0, g.ini) + alt + s.slice(g.fin + 1));
       }
     }
     return out;
   };
-  const abrirLlaves = (s) => {
-    let lista = [s];
+  // De a un grupo por vuelta en cada palabra, hasta 16 vueltas y 256 palabras; `desbordo` dice si llegó al tope, y
+  // entonces `lista` es la última vuelta entera
+  const abrirEnVueltas = (inicio, soloPlanos) => {
+    let lista = inicio;
     for (let vuelta = 0; vuelta < 16; vuelta++) {
       let abrio = false;
       const nueva = [];
       for (const x of lista) {
-        const g = grupoDeLlaves(x, 0);
+        const g = grupoDeLlaves(x, soloPlanos);
         if (!g) { nueva.push(x); continue; }
         abrio = true;
-        for (const alt of x.slice(g.ini + 1, g.fin).split(',')) {
-          if (nueva.length >= 256) return cadaGrupoSolo(s);
+        for (const alt of alternativas(x, g)) {
+          if (nueva.length >= 256) { recorte = true; return { lista, desbordo: true }; }
           nueva.push(x.slice(0, g.ini) + alt + x.slice(g.fin + 1));
         }
       }
       lista = nueva;
-      if (!abrio) break;
+      if (!abrio) return { lista, desbordo: false };
     }
-    return lista;
+    // 16 vueltas y todavía quedan grupos en alguna palabra
+    if (lista.some((x) => grupoDeLlaves(x, soloPlanos))) recorte = true;
+    return { lista, desbordo: false };
+  };
+  // En dos fases. La primera abre sólo los grupos planos: es la lectura de antes de mirar los de adentro, y lo que da
+  // se lee siempre. La segunda sigue desde ahí con los que tienen llaves adentro, y lo que da se SUMA: un grupo nuevo
+  // nunca le quita a la primera fase lo que ya veía (`{$,}{Ser,a}ver=<host>` seguido de un grupo grande con `{x}`).
+  // Al llegar al tope también se lee la última vuelta entera y cada grupo solo
+  const abrirLlaves = (s) => {
+    const planos = abrirEnVueltas([s], true);
+    if (planos.desbordo) return planos.lista.concat(cadaGrupoSolo(s));
+    const todos = abrirEnVueltas(planos.lista, false);
+    const out = new Set(planos.lista);
+    for (const x of todos.lista) out.add(x);
+    if (todos.desbordo) for (const x of cadaGrupoSolo(s)) out.add(x);
+    return [...out];
   };
   const palabras = [];
+  let llavesSinAbrir = false;
   // sin repetidas: unas llaves con la misma alternativa muchas veces (`{a,a,…}`) dan cientos de copias iguales de una
   // palabra larga, y cada una se volvía a leer entera
   const yaSumadas = new Set();
@@ -5460,6 +5934,7 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
     if (literal) for (const p of e.patterns) sumar(sp.patternToLiteral(p), esPrefijo);
     // leída entera y sin comodines, la de `expandWord` alcanza: con llaves, la otra lectura las juzgaría desconocidas
     if (literal && !e.glob) continue;
+    recorte = false;
     // cortadas en el NUL como bash y zsh, y también sin cortar (un shell que no lee ese escape como NUL): sólo suman
     const lecturas = new Set([sinComillasDelShell(raw), sinComillasDelShell(raw, { zsh: true }),
       sinComillasDelShell(raw, { cortarNul: false }), sinComillasDelShell(raw, { zsh: true, cortarNul: false })]);
@@ -5474,6 +5949,23 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
       const abiertas = abrirLlaves(l);
       for (const a of abiertas) if (a !== l) sumar(a, esPrefijo);
     }
+    // las llaves o comas con barra o entre comillas no son llaves para el shell: con ellas, las llaves se abren también
+    // en la lectura que las marca, y lo que da se suma (`{Server,\{,$Z}=<host>`, `{a\},Server,$Z}=<host>`)
+    if (/[\\'"]/.test(raw) && /[{},]/.test(raw)) {
+      const marcadas = new Set([sinComillasDelShell(raw, { marcar: true }), sinComillasDelShell(raw, { zsh: true, marcar: true })]);
+      for (const l of [...marcadas]) if (l.includes('$')) for (const x of lecturasDeLaClave(l)) marcadas.add(x);
+      for (const l of marcadas) {
+        if (!/[-]/.test(l) || !/(^|[^$])\{/.test(l)) continue;
+        for (const a of abrirLlaves(l)) {
+          const w = SIN_MARCA_DE_LLAVE(a);
+          if (!lecturas.has(w)) sumar(w, esPrefijo);
+        }
+      }
+    }
+    // un tope pasado deja alternativas sin leer: si las letras de una clave aparecen en orden antes de un `=`, una de
+    // ellas puede armarla (`Ser{1,2,…,600,ver}=<host>`). Un tope que se pasa no deja pasar sin mirar; una palabra sin
+    // esas letras (`x{a,b}{c,d}…{q,r}=1`, el código de un heredoc) sigue pasando
+    if (recorte && [raw, ...lecturas].some(puedeArmarUnaClave)) llavesSinAbrir = true;
   }
   const todas = palabras.map(({ w }) => w);
   // las mismas palabras para cada clave de cada copia: `enProsa` recuerda lo ya mirado (ver su `ctx`)
@@ -5515,6 +6007,8 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
       if (!vistos.has(llave)) { vistos.add(llave); out.push({ valor, clave: m[2] }); }
     }
   }
+  // el servidor de lo que quedó sin abrir no se sabe: una sustitución, que ninguna variable del comando resuelve
+  if (llavesSinAbrir) out.push({ valor: '$(llaves sin abrir: demasiadas alternativas)', clave: 'Server' });
   return out;
 }
 

@@ -216,8 +216,6 @@ if (require.main === module && !isMainThread && workerData && workerData.modo ==
 const { isCodeFile, isManifestFile } = require('./lib/story-gate.js');
 const { resolveSessionId } = require('./lib/session-id.js');
 // ── variables del comando ─────────────────────────────────────
-// `SP=<scratchpad>; python3 -c "open('$SP/x.cs','w')"` sale frenado como «EDICIÓN INVISIBLE»: el destino se resuelve
-// tal cual, `<repo>/$SP/x.cs`, y queda adentro del repo de la corrida.
 // Las variables las expande `lib/command-vars.js`: con el valor que tenían EN ESE PUNTO del comando, y si el comando no
 // las asignó, con el ambiente. Lo que no se puede saber sin ejecutar (`$(…)`, `${VAR:-x}`, una variable que nadie
 // define) queda «sin resolver»: se resuelve como siempre (del lado seguro: si cae en el repo, frena) y queda marcado,
@@ -240,6 +238,7 @@ const { constanciasSinHuella, constanciasTocadas, coordinadoraPorConsola, histor
 const { escriturasDeGitParaElFreno, frenoDeGitIlegible } = parte(() => require('./lib/bash-gate-git-batch.js'));
 const { listasCongeladasPorConsola } = parte(() => require('./lib/bash-gate-frozen.js'));
 const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS } = parte(() => require('./lib/bash-gate-signed-folders.js'));
+const { protegidosEnOtrasCarpetas, trasCdSinResolver } = parte(() => require('./lib/bash-gate-cd-folders.js'));
 
 // ── hook ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -287,13 +286,13 @@ function paso(texto) {
 /**
  * Con una cabecera de bloque sin `;` antes de lo que corre (`for ((…)) do`, `if (…) then`, `while (…) do`, `for x do`,
  * las cortas de zsh: `puntosDeOtrasCabeceras`), el cuerpo corre como un comando: se lee también con el `;`
- * tras las cabeceras (`variantesConSeparador`: todas y cada una sola), y frena si cualquier lectura frena. La de
+ * tras las cabeceras (`variantesConSeparador`: todas y cada una sola), y frena si alguna lectura frena. La de
  * tal cual ve lo que un `;` cortaría (un `for ((` citado en un argumento); las otras, el `for` donde corra, también con
  * un señuelo citado en su cuerpo. Con más cabeceras sin `;` que el tope, frena sin leerlas. Las de más sólo deciden y
  * no juzgan otra vez lo de la coordinadora, que leyó todas con el click del dueño (`comandoTalCual`).
  */
 function handle(event, opts = {}) {
-  return require('./lib/bash-gate-decision-memo.js').conMemoriaDeUnaDecision(() => decidir(event, opts));
+  return require('./lib/bash-gate-decision-memo.js').unaDecision(() => decidir(event, opts));
 }
 
 function decidir(event, opts = {}) {
@@ -470,6 +469,7 @@ function handleCarrilEHistoria(event, opts = {}) {
   // empieza con `.` y nombra `..` sube hasta la raíz. Lo que el comodín nombra hoy en el disco, ocultos incluidos, se mira
   // por ruta real (un enlace al estado). Frena de más un comodín escrito en la casa o en la carpeta del arnés.
   const zonas = () => [stateDir, stateReal, ...installedRoots, ...installedRoots.map((r) => installedTree.realPath(r))];
+  protegido.zonas = zonas;
   const zonaQueAlcanzaElComodin = (abs) => {
     // lo que no se sabe (un `$(…)`, comillas invertidas, una variable sin resolver) puede ser cualquier texto: cuenta como
     // `*`. Un `$(…)` sin cerrar es una palabra que el lector cortó en un blanco (`$(date +%F).log` llega como `$(date`):
@@ -909,7 +909,7 @@ function handleCarrilEHistoria(event, opts = {}) {
     };
     const texto = String(cmd);
     // sin `$` ni comillas invertidas no hay destino sin resolver: no se vuelve a leer el comando (leerlo cuesta)
-    for (const t of /[$`]/.test(texto) ? extractWriteTargets(cmd, { keep: () => true, cuentas: event?.tool_name === 'Bash' }) : []) {
+    for (const t of /[$`]/.test(texto) ? [...extractWriteTargets(cmd, { keep: () => true, cuentas: event?.tool_name === 'Bash' }), ...trasCdSinResolver(cmd)] : []) {
       if (!/[$`]/.test(t)) continue;
       const ex = expandirRuta(cmd, t);
       const palabras = [];
@@ -959,6 +959,7 @@ function handleCarrilEHistoria(event, opts = {}) {
   const targets = extractWriteTargets(cmdDestinos, { keep, cuentas: leeCuentas(event), vacios: 1 });
   // lo que escriben git apply, am, checkout -- y restore en la copia donde corren: un destino más (bash-gate-git-batch.js)
   const deGit = escriturasDeGitParaElFreno(cmdDestinos, baseCwd, logHookError);
+  const enOtras = protegidosEnOtrasCarpetas(cmdDestinos, carpetas, cwd, protegido);
   if (!skillOff) {
     // una historia que existe y no está en borrador no se escribe por consola (con o sin ejecución abierta)
     const historias = historiasPorConsola(cmd, cwd, targets, baseCwd, sub.destinos, 0, installedRoots, deGit.destinos);
@@ -985,12 +986,12 @@ function handleCarrilEHistoria(event, opts = {}) {
     if (a.ext && !isCodeFile(`x${a.ext}`) && !isManifestFile(a.cola)) continue;
     armadosSinLeer.push(a.expr);
   }
-  if (!targets.length && !armadosAbs.length && !armadosSinLeer.length && !deGit.destinos.length && !deGit.ilegibles.length) return null;
+  if (!targets.length && !enOtras.length && !armadosAbs.length && !armadosSinLeer.length && !deGit.destinos.length && !deGit.ilegibles.length) return null;
 
   const sessionId = resolveSessionId(event?.session_id);
   // Con las variables del comando y del ambiente expandidas; lo no resuelto queda anotado para el mensaje
   const resueltos = destinosResueltos(cmdDestinos, cwd, process.platform, { keep, cuentas: leeCuentas(event), vacios: 1 });
-  const absTargets = [...new Set([...resueltos.map((d) => d.abs), ...armadosAbs, ...deGit.destinos])];
+  const absTargets = [...new Set([...resueltos.map((d) => d.abs), ...enOtras, ...armadosAbs, ...deGit.destinos])];
   // un comodín en el destino (`>> /p/est?do/x`, `{a,b}`, `**` y `(a|b)` de zsh): el shell lo expande y puede nombrar un
   // archivo del estado o del árbol instalado. Sin mirar el disco: si el comodín puede llegar adentro de una zona, frena
   // las llaves antes que las variables, como el shell: `{<estado>,$NOSE}` tiene una alternativa que se resuelve
@@ -1033,8 +1034,8 @@ function handleCarrilEHistoria(event, opts = {}) {
     if (zona && !absTargets.includes(path.join(zona, 'comodin'))) absTargets.push(path.join(zona, 'comodin'));
   }
   const sinResolverDe = new Map(resueltos.filter((d) => d.sinResolver.length).map((d) => [d.abs, d]));
-  // los destinos relativos, si el comando cambia de carpeta con un `cd` (o `pushd`/`popd`) que no es el que se sigue: el
-  // del principio, o el de la forma mínima de `resolverCd`. Ahí la carpeta de esos destinos no se sabe
+  // los destinos relativos, si el comando cambia de carpeta con un `cd` (o `pushd`/`popd`) que `resolverCd` no sigue: su
+  // carpeta no se sabe
   const relativosConCdSinSeguir = new Map();
   try {
     const sinCuerpos = String(cmdDestinos).replace(/'[^']*'|"[^"]*"/g, '""');

@@ -6,16 +6,16 @@
  * del guion (924 llamadas, 75 distintas, 15 s; T-1106). Mientras el freno decide no corre nada del comando, así que el
  * repo no cambia y la respuesta es la misma. Sólo se guardan lecturas de git: el disco sí puede cambiar durante una
  * decisión (el freno crea carpetas suyas entre una lectura y otra). Entre dos decisiones el repo cambia: fuera de
- * `conMemoriaDeUnaDecision` no se guarda nada, y cada decisión empieza vacía.
+ * `unaDecision` no se guarda nada, y cada decisión empieza vacía.
  *
- *   conMemoriaDeUnaDecision(() => decidir(evento))
+ *   unaDecision(() => decidir(evento))
  *   recordado('git', clave, () => preguntarle(...))   // fuera de una decisión, pregunta siempre
  */
 
 let memoria = null;
 
 /** Corre `fn` con una memoria nueva; si ya hay una (una decisión adentro de otra), usa la misma. */
-function conMemoriaDeUnaDecision(fn) {
+function unaDecision(fn) {
   if (memoria) return fn();
   memoria = new Map();
   try { return fn(); } finally { memoria = null; }
@@ -32,4 +32,4 @@ function recordado(espacio, clave, calcular) {
   return v;
 }
 
-module.exports = { conMemoriaDeUnaDecision, recordado };
+module.exports = { unaDecision, recordado };

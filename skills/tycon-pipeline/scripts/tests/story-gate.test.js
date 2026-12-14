@@ -649,6 +649,100 @@ test('BashWrite_InstalledTree_SigueElCd @T-1048', () => {
   assert.equal(bash.handle(enElArbol(`echo hola; cd ${scr}; echo x > a.txt`), opts), null);
 });
 
+// 🔴 Falla con: un `cd` que el lector no sigue (lo de antes no es sólo de programas que leen) dejaba los relativos de
+//    después resueltos contra la carpeta de la sesión (`git status; cd <arnés>; echo x > a.txt` escribe en el arnés y
+//    pasaba); con algo relativo escrito antes del cd, el freno miraba una sola de las dos carpetas posibles; y un `cd` a
+//    una carpeta que no se resuelve pero nombra el arnés no se juzgaba (T-1054).
+test('BashWrite_InstalledTree_CdSinSeguir @T-1054', () => {
+  const { base, tree } = mkInstalled();
+  const stateDir = tmpState();
+  const repo = fs.realpathSync(mkRepo(false));
+  const scr = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scr-')));
+  const ev = (command, cwd = repo) => ({ tool_name: 'Bash', session_id: 's1', cwd, tool_input: { command } });
+  const opts = { stateDir, installedRoots: [tree] };
+  const frena = (cmd, cwd) => Boolean((bash.handle(ev(cmd, cwd), opts) || {}).block);
+  for (const cmd of [
+    `git status; cd ${tree}; echo x > a.txt`,
+    `touch b; cd ${tree}; echo x > a.txt`,
+    `git status\ncd ${tree}\nsed -n 1p x > a.txt`,
+    `git status; cd ${tree} && echo x > a.txt`,
+    `cp x a.txt; cd ${tree}; echo x > c.txt`,
+    `git fetch; cd ${scr}; cd ${tree}; echo x > c.txt`,
+    `T=${tree}; git status; cd $T/$NOSE; echo x > a.txt`,
+    // las formas de cd que la revisión de Fable encontró sin leer: opciones, la carpeta en un $(…), pushd, cd solo
+    `git status; cd -- ${tree}; echo x > a.txt`,
+    `git status; cd -P ${tree}; echo x > a.txt`,
+    `git status; cd $(echo ${tree}); echo x > a.txt`,
+    `pushd ${tree}; echo x > a.txt`,
+    `cd ${scr}; pushd ${tree}; echo x > a.txt`,
+    `USERPROFILE=${base} HOME=${base}; git status; cd; echo x > .tycon/harness/a.txt`,
+    // el alcance del cd no lo corta un `)` de comentario o de case, ni un cd que puede no correr o que se deshace
+    `git status\ncd ${tree}\n# 1) marca\necho x > a.txt`,
+    `git status; cd ${tree}; case x in x) echo x > a.txt;; esac`,
+    `cd ${tree}; false && cd /tmp; echo x > a.txt`,
+    `cd ${tree}; cd /tmp; cd -; echo x > a.txt`,
+    `cd ${tree}; pushd /tmp; popd; echo x > a.txt`,
+    `cd ${tree}; cd /tmp || true; echo x > a.txt`,
+    `cd ${tree}; cd /tmp & echo x > a.txt`,
+    `cd ${tree}; if true; then cd /tmp; fi; echo x > a.txt`,
+    // la carpeta con comillas en una parte de la palabra
+    `git status; cd "${tree}"/; echo x > a.txt`,
+    `T=${tree}; git status; cd "$T"/; echo x > a.txt`,
+    // tercera revisión: un case abierto antes del cd, un cd relativo después de un paréntesis, lo escrito antes que
+    // corre después (bucle, función), comillas invertidas, pushd en cadena, volver atrás con $OLDPWD o ~-
+    `(case a in a) cd ${tree};; b) :;; esac; echo x > a.txt)`,
+    `cd ${tree}; (cd /tmp; ls); cd skills; echo x > a.txt`,
+    `for i in 1 2; do echo x > a.txt; cd ${tree}; done`,
+    `f() { echo x > a.txt; }; git status; cd ${tree}; f`,
+    `git status; cd \`echo ${tree}\`; echo x > a.txt`,
+    `cd /tmp && pushd ${tree} && echo x > a.txt`,
+    `cd ${tree}; cd /tmp; cd "$OLDPWD"; echo x > a.txt`,
+    `cd ${tree}; cd /tmp; cd ~-; echo x > a.txt`,
+    // un cd siguiente no corta el alcance: puede fallar y dejar la escritura en el arnés
+    `cd ${tree}; git log > /tmp/x; cd ${scr}; echo > a.txt`,
+  ]) assert.ok(frena(cmd), cmd);
+  // con la sesión parada en el arnés: lo de antes del cd cae en el arnés
+  assert.ok(frena(`cp x a.txt; cd ${scr}; echo x > c.txt`, tree));
+  // las que no tocan el arnés siguen pasando: el cd no seguido va afuera, o no se sabe adónde y no nombra el arnés
+  for (const cmd of [
+    `git status; cd ${scr}; echo x > a.txt`,
+    `touch b; cd ${scr}; echo x > a.txt`,
+    `git status; cd $NOSE; echo x > a.txt`,
+    `git status; cd ${tree}; echo x > ${scr}/a.txt`,
+    // el cd del arnés no alcanza la escritura: adentro de un heredoc o adentro del paréntesis
+    `cat <<EOF\ncd ${tree}/$NOSE\nEOF\ndate > marca.txt`,
+    `(cd ${tree} && git log -1) > version.txt`,
+    `git status; (cd ${tree} && git status -s) > estado.txt`,
+    `echo 'cd ${tree}'; echo x > a.txt`,
+    `git status; (cd ${tree} && case x in x) git log;; esac) > v.txt`,
+    `git status; cd ${scr}; (cd ${tree} && git log -1) > v.txt; echo x > b.txt`,
+    // lo escrito antes del cd, sin bucles ni funciones, corre antes: en la carpeta de la sesión
+    `git status > e.txt; cd ${tree}; git log -1`,
+  ]) assert.equal(bash.handle(ev(cmd), opts), null, cmd);
+  // una función definida se puede llamar desde adentro del paréntesis del cd
+  assert.ok(frena(`f() { echo x > a.txt; }; (cd ${tree}; f)`));
+  // un comando con muchos cd relativos no hace crecer las carpetas sin tope
+  const muchas = require('../lib/bash-gate-commands.js').carpetasDelComando('cd a; cd b; cd c; cd d; cd e; cd f; cd g; cd h; echo x > o.txt', repo);
+  assert.ok(muchas.length <= 32, `${muchas.length} carpetas`);
+});
+
+// 🔴 Falla con: un cd después del cd del principio que el freno sigue (`cd <repo>; …; cd -`) le sacaba su carpeta: el
+//    carril juzgaba los relativos contra la carpeta de la sesión (cuarta revisión de Fable de T-1054).
+test('BashWrite_CdDelPrincipioSigueDecidiendo @T-1054', () => {
+  const stateDir = tmpState();
+  const repo = fs.realpathSync(mkRepo(true));
+  const fuera = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fuera-')));
+  const scr = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scr-')));
+  const ev = (command, cwd) => ({ tool_name: 'Bash', session_id: 's1', cwd, tool_input: { command } });
+  const frena = (cmd, cwd) => Boolean((bash.handle(ev(cmd, cwd), { stateDir, installedRoots: [] }) || {}).block);
+  // código del repo sin carril: frena igual con `&&` que con `;` y un `cd -` después
+  assert.ok(frena(`cd ${repo} && echo x > src/a.js`, fuera));
+  assert.ok(frena(`cd ${repo}; echo x > src/a.js; cd -`, fuera));
+  // una sonda fuera del repo: pasa igual con las dos formas
+  assert.ok(!frena(`cd ${scr} && echo x > probe.js`, repo));
+  assert.ok(!frena(`cd ${scr}; echo x > probe.js; cd -`, repo));
+});
+
 test('BashWrite_InstalledTree_OtherForms', () => {
   // otras formas posibles: sed/perl en sitio sobre un archivo que no es código, el
   // destino de cp/mv escondido por una redirección final o dado con -t, y las redirecciones &> >| >&
@@ -989,6 +1083,32 @@ test('Freno_CdEnElMedio_SeSigue @T-1048', () => {
   ]) assert.equal(bash.cwdDelComando(cmd, repo), esperado, cmd);
   // lo de antes escribe algo relativo: cae en la de la sesión, y lo de después en la del cd
   assert.deepEqual(require('../lib/bash-gate-commands.js').carpetasDelComando(`cp x a; cd ${F}; echo x > c.txt`, repo).sort(), [repo, F].sort());
+});
+
+// 🔴 Falla con: un `cd` que no se sigue (lo de antes escribe, adentro de un paréntesis, detrás de un `||`) que no suma su
+//    carpeta a las posibles: los relativos de después se juzgaban sólo contra la de la sesión (T-1054).
+test('Freno_CdSinSeguir_SumaSuCarpeta @T-1054', () => {
+  const { carpetasDelComando } = require('../lib/bash-gate-commands.js');
+  const repo = fs.realpathSync(mkRepo(false));
+  const F = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fuera-')));
+  for (const cmd of [
+    `git status; cd ${F}; echo x > c.txt`,
+    `touch b; cd ${F}; echo x > c.txt`,
+    `git status; (cd ${F}; echo x > c.txt)`,
+    `git status; cd ${F} || exit; echo x > c.txt`,
+  ]) assert.deepEqual(carpetasDelComando(cmd, repo).sort(), [repo, F].sort(), cmd);
+  // los que se siguen, o sin cd, siguen dando una sola
+  for (const [cmd, esperado] of [
+    [`cd ${F}; touch b; echo x > c.txt`, F],
+    [`echo hola; cd ${F}; echo x > c.txt`, F],
+    [`git status; echo x > c.txt`, repo],
+    [`(cd ${F} && git log -1) > v.txt`, repo],   // el cd no alcanza la escritura de afuera del paréntesis
+  ]) assert.deepEqual(carpetasDelComando(cmd, repo), [esperado], cmd);
+  // la carpeta que no se resuelve no se suma: sus relativos los juzga el freno como destinos sin resolver
+  assert.deepEqual(carpetasDelComando(`git status; cd $NOSE; echo x > c.txt`, repo), [repo]);
+  const { trasCdSinResolver } = require('../lib/bash-gate-cd-folders.js');
+  assert.deepEqual(trasCdSinResolver(`git status; cd $T/$NOSE; echo x > a.txt`), ['$T/$NOSE/a.txt']);
+  assert.deepEqual(trasCdSinResolver(`cd ${F}; echo x > a.txt`), []);
 });
 
 // 🔴 Falla con: contar como segundo `cd` uno que está entre comillas (el texto de un `sed`). Con uno de verdad después,
@@ -2584,4 +2704,116 @@ test('PlanReview_Corredor_ConEntradaDeDevNull_Pasa (T-803)', () => {
     frena(`${corredor} < /tmp/otro-pedido.json`);
     frena(`${corredor} < /dev/null > '${res}'`);
   });
+});
+
+// ── T-1054, lo que encontró el pase adversarial en el lector de los cd que el freno no sigue ──
+function arnesCdSinSeguir() {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'inst-')));
+  const tree = path.join(base, '.tycon', 'harness');
+  fs.mkdirSync(path.join(tree, 'skills'), { recursive: true });
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-'));
+  fs.mkdirSync(path.join(stateDir, 'active'), { recursive: true });
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'repo-')));
+  fs.mkdirSync(path.join(repo, '.git'));
+  const frena = (command) => Boolean((bash.handle({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } }, { stateDir, installedRoots: [tree] }) || {}).block);
+  return { tree, repo, frena };
+}
+
+// 🔴 Falla con: un `touch` después de un cd no seguido que no cuenta como escritura relativa (el lector de los relativos
+//    no lo veía): `git status; cd <arnés>; touch a.txt` pasaba, y `touch <arnés>/a.txt` frena.
+test('CdSinSeguir_TouchDespues_Frena @T-1054', () => {
+  const { tree, frena } = arnesCdSinSeguir();
+  assert.ok(frena(`touch ${tree}/a.txt`), 'el touch directo frena');
+  assert.ok(frena(`git status; cd ${tree}; touch a.txt`), 'el touch después del cd no seguido frena igual');
+  assert.ok(frena(`git status\ncd ${tree}\ntouch a.txt b.txt`));
+});
+
+// 🔴 Falla con: el espacio escapado con barra invertida (`cd /a\ b`) leído como la carpeta `/a\` y una palabra suelta.
+test('CdSinSeguir_EspacioEscapado_EsLaCarpeta @T-1054', () => {
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'repo-')));
+  assert.deepEqual(require('../lib/bash-gate-commands.js').carpetasDelComando('echo x; cd /prot\\ dir; echo > a.txt', repo), [repo, '/prot dir']);
+  assert.deepEqual(require('../lib/bash-gate-commands.js').carpetasDelComando('echo x; cd "/prot dir"; echo > a.txt', repo), [repo, '/prot dir']);
+  // en el arnés con un espacio en el nombre
+  const { tree, frena } = arnesCdSinSeguir();
+  const conEspacio = path.join(tree, 'con espacio');
+  fs.mkdirSync(conEspacio);
+  assert.ok(frena(`git status; cd ${conEspacio.replace(/[\\ ]/g, '\\$&')}; echo x > a.txt`));
+});
+
+// 🔴 Falla con: cada cd releía su alcance entero (el tiempo crecía con el cuadrado de la cantidad de cd: con 80, 62 s
+//    contra 4,7 s de main en la misma máquina). Se mide contra el mismo comando sin cd, no con un tope de tiempo fijo.
+test('CdSinSeguir_MuchosCd_CreceParejo @T-1054', () => {
+  const { frena } = arnesCdSinSeguir();
+  const conCd = (n) => Array.from({ length: n }, (_, i) => `cd d${i}; echo x > f${i}.txt`).join('\n');
+  const medir = (cmd) => { const t = process.hrtime.bigint(); assert.ok(!frena(cmd)); return Number(process.hrtime.bigint() - t) / 1e6; };
+  medir(conCd(3));
+  const chico = Math.max(medir(conCd(10)), 1);
+  const grande = medir(conCd(80));
+  // 8 veces más cd: main da ~10 veces más tiempo; el cuadrado daba más de 100. Con margen para una máquina cargada
+  assert.ok(grande / chico < 40, `con 80 cd ${grande.toFixed(0)} ms, con 10 ${chico.toFixed(0)} ms`);
+});
+
+// 🔴 Falla con: un tope en la lectura (200 `cd`, 200 destinos relativos, 50 apariciones de un mismo nombre) que dejaba
+//    afuera el `cd` o el relativo que importa, y la escritura en el arnés pasaba (revisor de seguridad de T-1054).
+test('CdSinSeguir_SinTopeQueDejeAfuera @T-1054', () => {
+  const { tree, frena } = arnesCdSinSeguir();
+  const cds = Array.from({ length: 205 }, () => 'cd /tmp').join('; ');
+  assert.ok(frena(`git status; ${cds}; cd ${tree}; echo x > a.txt`), 'más de 200 cd antes');
+  const rel = Array.from({ length: 205 }, (_, i) => `echo x > r${i}.txt`).join('; ');
+  assert.ok(frena(`git status; ${rel}; cd ${tree}; echo x > a.txt`), 'más de 200 relativos antes');
+  const mismo = Array.from({ length: 60 }, () => 'echo x > /tmp/a.txt').join('; ');
+  assert.ok(frena(`git status; ${mismo}; cd ${tree}; echo x > a.txt`), 'el mismo nombre más de 50 veces antes');
+});
+
+// 🔴 Falla con: lo que encontró el segundo pase adversarial de T-1054 y el revisor de seguridad. Un destino escrito con
+//    comillas partidas o escapes no caía en el alcance del cd (su texto sin comillas no está en el comando); `\cd`,
+//    `"cd"` y `'cd'` no contaban como cd; una redirección antes de la carpeta se leía como la carpeta; con más de 64 cd de
+//    relleno, el del arnés quedaba afuera del tope de carpetas por destino; y `echo case` abría un case.
+test('CdSinSeguir_SegundoPase @T-1054', () => {
+  const { tree, frena } = arnesCdSinSeguir();
+  for (const d of ['"a".txt', "a''.txt", 'a\\ b.txt', '"a b".txt']) assert.ok(frena(`git status; cd ${tree}; echo x > ${d}`), d);
+  for (const n of ['\\cd', '"cd"', "'cd'"]) assert.ok(frena(`git status; ${n} ${tree}; echo x > a.txt`), n);
+  for (const r of ['>/dev/null', '2>&1', '> /dev/null']) assert.ok(frena(`git status; cd ${r} ${tree}; echo x > a.txt`), r);
+  const relleno = Array.from({ length: 70 }, (_, i) => `cd /tmp/x${i}`).join('; ');
+  assert.ok(frena(`git status; ${relleno}; cd ${tree}; echo x > a.txt`), '70 cd de relleno');
+  // pasan: el cd entre comillas de un echo no corre, y una redirección después de la carpeta no la cambia
+  assert.ok(!frena(`echo "cd ${tree}"; echo x > a.txt`));
+  assert.ok(!frena('git status; cd /tmp 2>/dev/null; echo x > a.txt'));
+  const { carpetasDelComando } = require('../lib/bash-gate-commands.js');
+  assert.deepEqual(carpetasDelComando('(echo case; cd /x) ; echo > a.txt', '/tmp/base'), ['/tmp/base']);
+});
+
+// 🔴 Falla con: frenar lo que main deja pasar (tercer pase de T-1054). Un cd adentro de comillas invertidas alcanzaba el
+//    comando entero, y la redirección de un bloque (`{ cd X; …; } > v.txt`, `done > x`, `fi > x`), que se abre antes de
+//    que el bloque corra y en la carpeta de antes, caía en el alcance del cd de adentro.
+test('CdSinSeguir_NoFrenaLoQueMainDejaPasar @T-1054', () => {
+  const { tree, frena } = arnesCdSinSeguir();
+  for (const cmd of [
+    `v=\`cd ${tree} && git rev-parse HEAD\`; echo $v > ver.txt`,
+    `echo \`cd ${tree}; pwd\` > ver.txt`,
+    `{ cd ${tree}; git log; } > v.txt`,
+    `for d in a b; do cd ${tree}; git log; done > out.txt`,
+    `if true; then cd ${tree}; git log; fi > out.txt`,
+  ]) assert.ok(!frena(cmd), cmd);
+  // y lo que escribe en el arnés sigue frenando
+  for (const cmd of [
+    `{ cd ${tree}; git log; } > v.txt; echo x > a.txt`,
+    `git status; { cd ${tree}; echo x > a.txt; }`,
+    `git status; v=\`cd ${tree} && echo x > a.txt\``,
+    `for d in a; do cd ${tree}; echo x > a.txt; done`,
+  ]) assert.ok(frena(cmd), cmd);
+});
+
+// 🔴 Falla con: un comando de unos 6 mil caracteres con un cd tardaba 3 segundos en decidirse (main, 40 milésimas), y
+//    bajo carga pasaba de los 20 segundos (comparación con los comandos reales de T-1054). Por cada carácter se
+//    recortaba de nuevo todo lo de antes, y los blancos largos (el cuerpo de un heredoc en blanco) lo hacían cuadrático.
+test('CdSinSeguir_ComandoLargo_SinDemora @T-1054', () => {
+  const { tree, frena } = arnesCdSinSeguir();
+  const cuerpo = Array.from({ length: 150 }, (_, i) => `  const v${i} = 'un renglón de un guion de prueba ${i}';`).join('\n');
+  const cmd = `S=/tmp/sondas; cat > $S/a.js <<'EOF2'\n${cuerpo}\nEOF2\ncd $S && node a.js > salida.txt`;
+  const t = process.hrtime.bigint();
+  assert.ok(!frena(cmd));
+  const ms = Number(process.hrtime.bigint() - t) / 1e6;
+  assert.ok(ms < 1500, `${cmd.length} caracteres en ${ms.toFixed(0)} ms`);
+  assert.ok(frena(`git status; ${cmd.replace('cd $S', `cd ${tree}`)}`), 'y lo que escribe en el arnés sigue frenando');
 });
