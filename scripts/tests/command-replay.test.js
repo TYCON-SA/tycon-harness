@@ -475,3 +475,37 @@ let s = ''; process.stdin.on('data', (d) => { s += d; }).on('end', () => {
   assert.deepStrictEqual([j.same, j.stricter.length, j.looser.length, j.failed.length], [1, 0, 0, 0], r.out);
   assert.strictEqual(fs.readFileSync(path.join(installed, 'marca.txt'), 'utf8'), 'instalado', 'borrar la casa de juguete no toca el arnés instalado');
 });
+
+// 🔴 Falla con (T-1144): guardar de un freno que frena sólo el veredicto y la regla, y descartar lo que dijo; o contar
+// como diferencia un comando que, preguntado otra vez, da otra cosa (una falla pasajera del freno).
+test('T21 Replay_SaidAndRepeated — cada diferencia trae lo que dijo el freno, tapado; la que no se repite va aparte', (t) => {
+  const h = home(t);
+  const contador = path.join(h, 'veces');
+  // el nuevo frena con su motivo (que cita una clave); «flaky» frena sólo la primera vez que se le pregunta
+  const NUEVO = `const fs = require('fs'); module.exports = { name: 'nuevo', decide(c) {
+  if (/flaky/.test(c)) { const n = fs.existsSync(${JSON.stringify(contador)}) ? 1 : 0; fs.writeFileSync(${JSON.stringify(contador)}, 'x'); return n ? 'pasa' : { verdict: 'frena', message: 'falla pasajera\\nno pude leer' }; }
+  if (/largo/.test(c)) return { verdict: 'frena', message: '${'x'.repeat(285)} ${FAKE_TOKEN}' };
+  if (/rm -rf/.test(c)) return { verdict: 'frena', rule: 'FS-C2', message: 'Motivo: borra todo\\nclave ${FAKE_TOKEN}\\nlínea 3\\nlínea 4 que no va' };
+  return 'pasa';
+} };\n`;
+  const file = corpus(h, ['rm -rf /tmp/x', 'echo flaky', 'ls', 'echo largo']);
+  const viejo = writeModule(h, 'old.js', "module.exports = { decide() { return 'pasa'; } };\n");
+  const r = run(h, ['--corpus', file, '--old', viejo, '--new', writeModule(h, 'new.js', NUEVO), '--json']);
+  assert.strictEqual(r.status, 1, r.err);
+  const j = JSON.parse(r.out);
+  assert.deepStrictEqual(j.stricter.map((x) => x.command).sort(), ['echo largo', 'rm -rf /tmp/x']);
+  // la clave que el corte de 300 letras partía: se tapa antes de cortar, no queda ni la mitad
+  const largo = j.stricter.find((x) => x.command === 'echo largo').new.said;
+  assert.ok(!largo.includes(FAKE_TOKEN.slice(0, 12)), largo);
+  const said = j.stricter.find((x) => x.command === 'rm -rf /tmp/x').new.said;
+  assert.match(said, /^Motivo: borra todo \/ clave .* \/ línea 3$/, said);
+  assert.ok(!said.includes(FAKE_TOKEN), 'la clave del motivo va tapada');
+  assert.deepStrictEqual(j.unstable.map((x) => [x.command, x.new.verdict, x.again.new.verdict]), [['echo flaky', 'frena', 'pasa']]);
+  assert.strictEqual(j.same, 1);
+  fs.rmSync(contador, { force: true });
+  const text = run(h, ['--corpus', file, '--old', viejo, '--new', writeModule(h, 'new.js', NUEVO)]);
+  assert.match(text.out, /No se repiten \(preguntados otra vez, uno de los dos cambió de respuesta\): 1/);
+  assert.match(text.out, /nuevo dijo: Motivo: borra todo/);
+  assert.match(text.out, /nuevo dijo: falla pasajera \/ no pude leer/);
+  assert.ok(!text.out.includes(FAKE_TOKEN));
+});

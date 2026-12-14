@@ -22,7 +22,9 @@
  * «Pregunta» cuenta entre «pasa» y «frena». Si uno de los dos no pudo decidir (un error, un plazo vencido), el comando
  * va aparte: no se lo cuenta como igual. Cada diferencia sale con su comando, tapado lo que parezca un secreto (los
  * valores de los secretos de esta máquina, las claves con forma de proveedor, lo que sigue a un nombre de credencial,
- * el usuario y la clave de una dirección).
+ * el usuario y la clave de una dirección), y con lo que dijo el freno que frenó o preguntó (sus primeras líneas, tapadas
+ * igual): una diferencia sin su motivo no se puede investigar. Cada diferencia se pregunta otra vez antes de contarla:
+ * si uno de los dos cambia de respuesta, va aparte («no se repiten»), con las dos respuestas.
  *
  * 🔴 NO EJECUTA NINGÚN COMANDO DEL CORPUS. Sólo pregunta a los frenos qué harían.
  *
@@ -67,6 +69,9 @@ const COMMAND_MAX = 300;
 const HIDDEN = KS.COVERED;
 const RANK = { pasa: 0, pregunta: 1, frena: 2 };
 const SYNONYMS = { allow: 'pasa', ask: 'pregunta', deny: 'frena', block: 'frena' };
+// del motivo de un freno se guardan sus primeras líneas, cortadas
+const SAID_LINES = 3;
+const SAID_MAX = 300;
 
 function usage(msg) {
   if (msg) process.stderr.write(`command-replay.js: ${msg}\n`);
@@ -146,7 +151,19 @@ function normalize(answer) {
   const raw = answer && typeof answer === 'object' ? answer.verdict : answer;
   const v = SYNONYMS[String(raw)] || String(raw);
   if (!(v in RANK)) return { verdict: 'no-pude', rule: null, problem: `respuesta que no entiendo: ${String(raw).slice(0, 40)}` };
-  return { verdict: v, rule: answer && typeof answer === 'object' && answer.rule ? String(answer.rule) : null };
+  const obj = answer && typeof answer === 'object' ? answer : {};
+  return { verdict: v, rule: obj.rule ? String(obj.rule) : null, ...(v !== 'pasa' && (obj.message || obj.reason) ? { said: saidLines(obj.message || obj.reason) } : {}) };
+}
+
+/** Lo que el freno dijo al frenar o preguntar: sus primeras líneas con texto. Se corta al informe, ya tapado. */
+function saidLines(message) {
+  return String(message || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, SAID_LINES).join(' / ');
+}
+
+/** Lo dicho, cortado después de tapar: un corte antes partiría un secreto y quedaría a la vista la mitad. */
+function saidShown(said, known) {
+  const t = maskSecrets(said, known);
+  return t.length > SAID_MAX ? `${t.slice(0, SAID_MAX)}…` : t;
 }
 
 /** El ambiente de la casa de juguete: nada de la sesión salvo el PATH y el idioma. */
@@ -201,7 +218,8 @@ function hookVerdict(r) {
   const v = WHY.verdictOf(r);
   if (v.verdict === 'no-pude') return { verdict: 'no-pude', rule: null, problem: v.message };
   if (v.verdict === 'pasa' && r.status !== 0) return { verdict: 'no-pude', rule: null, problem: `el guion salió con ${r.status}: ${String(r.stderr || '').trim().split('\n')[0].slice(0, 120)}` };
-  return { verdict: v.verdict, rule: v.verdict === 'pasa' ? null : WHY.ruleOf(v.message) };
+  if (v.verdict === 'pasa') return { verdict: 'pasa', rule: null };
+  return { verdict: v.verdict, rule: WHY.ruleOf(v.message), said: saidLines(v.message) };
 }
 
 /** La promesa, o «no pude» si no contesta en el plazo. */
@@ -312,26 +330,37 @@ async function replay(entries, oldDecider, newDecider, { jobs = jobsCap(), onDon
     const after = await newDecider.decide(e);
     return { entry: e, before, after };
   }, onDone);
-  const groups = { stricter: [], looser: [], same: 0, failed: [] };
+  const groups = { stricter: [], looser: [], same: 0, failed: [], unstable: [] };
+  const differ = [];
   for (const r of results) {
     if (r.before.verdict === 'no-pude' || r.after.verdict === 'no-pude') groups.failed.push(r);
-    else if (RANK[r.after.verdict] > RANK[r.before.verdict]) groups.stricter.push(r);
-    else if (RANK[r.after.verdict] < RANK[r.before.verdict]) groups.looser.push(r);
+    else if (RANK[r.after.verdict] !== RANK[r.before.verdict]) differ.push(r);
     else groups.same += 1;
   }
+  // cada diferencia se pregunta otra vez antes de contarla: una que no da lo mismo (un freno que frenó una vez por una
+  // falla pasajera) va aparte, con las dos respuestas
+  const again = await pool(differ, jobs, async (r) => ({ before: await oldDecider.decide(r.entry), after: await newDecider.decide(r.entry) }));
+  differ.forEach((r, k) => {
+    if (again[k].before.verdict !== r.before.verdict || again[k].after.verdict !== r.after.verdict) groups.unstable.push({ ...r, again: again[k] });
+    else (RANK[r.after.verdict] > RANK[r.before.verdict] ? groups.stricter : groups.looser).push(r);
+  });
   // primero los que más se repitieron: son los que más se notan
-  for (const g of [groups.stricter, groups.looser, groups.failed]) g.sort((a, b) => b.entry.count - a.entry.count);
+  for (const g of [groups.stricter, groups.looser, groups.failed, groups.unstable]) g.sort((a, b) => b.entry.count - a.entry.count);
   return groups;
 }
 
 // el motivo de un «no pude» puede traer el comando crudo (un lector que dice qué no entendió): va tapado como el comando
-const side = (d, known) => ({ verdict: d.verdict, rule: d.rule || null, ...(d.problem ? { problem: maskSecrets(d.problem, known) } : {}) });
+// (lo mismo el motivo de un freno, que puede citar el comando)
+const side = (d, known) => ({ verdict: d.verdict, rule: d.rule || null, ...(d.said ? { said: saidShown(d.said, known) } : {}),
+  ...(d.problem ? { problem: maskSecrets(d.problem, known) } : {}) });
 
 function report(groups, { corpus, oldName, newName, total, requests, show, known }) {
-  const item = (r) => ({ command: shown(r.entry.command, known), cwd: maskSecrets(r.entry.cwd, known), count: r.entry.count, old: side(r.before, known), new: side(r.after, known) });
+  const item = (r) => ({ command: shown(r.entry.command, known), cwd: maskSecrets(r.entry.cwd, known), count: r.entry.count, old: side(r.before, known), new: side(r.after, known),
+    ...(r.again ? { again: { old: side(r.again.before, known), new: side(r.again.after, known) } } : {}) });
   return {
     corpus, old: oldName, new: newName, commands: total, requests,
     stricter: groups.stricter.map(item), looser: groups.looser.map(item), same: groups.same, failed: groups.failed.map(item),
+    unstable: (groups.unstable || []).map(item),
     show,
   };
 }
@@ -343,20 +372,27 @@ function text(r) {
     `· El nuevo deja pasar donde el de hoy frenaba: ${r.looser.length}`,
     `· Los dos igual: ${r.same}`];
   if (r.failed.length) L.push(`· Sin decidir (uno de los dos falló; no cuentan como iguales): ${r.failed.length}`);
+  const unstable = r.unstable || [];
+  if (unstable.length) L.push(`· No se repiten (preguntados otra vez, uno de los dos cambió de respuesta): ${unstable.length}`);
+  const rule = (d) => `${d.verdict}${d.rule ? ` [${d.rule}]` : ''}${d.problem ? ` (${d.problem})` : ''}`;
+  // lo que dijo cada freno que frenó o preguntó: con eso se ve por qué
+  const said = (x) => [['hoy', x.old], ['nuevo', x.new], ['hoy, la otra vez', x.again && x.again.old], ['nuevo, la otra vez', x.again && x.again.new]]
+    .filter(([, d]) => d && d.said).map(([quien, d]) => `      ${quien} dijo: ${d.said}`);
   const block = (title, list) => {
     if (!list.length) return;
     L.push('', `${title} (${list.length}):`);
     const cut = r.show === Infinity ? list : list.slice(0, r.show);
     for (const x of cut) {
-      const rule = (d) => `${d.verdict}${d.rule ? ` [${d.rule}]` : ''}${d.problem ? ` (${d.problem})` : ''}`;
-      L.push(`  · ${rule(x.old)} → ${rule(x.new)}${x.count > 1 ? ` · ${x.count} veces` : ''}`, `    ${x.command}`);
+      L.push(`  · ${rule(x.old)} → ${rule(x.new)}${x.again ? `; la otra vez ${rule(x.again.old)} → ${rule(x.again.new)}` : ''}${x.count > 1 ? ` · ${x.count} veces` : ''}`,
+        `    ${x.command}`, ...said(x));
     }
     if (cut.length < list.length) L.push(`  … y ${list.length - cut.length} más (--show all para verlos todos).`);
   };
   block('El nuevo frena donde el de hoy no', r.stricter);
   block('El nuevo deja pasar donde el de hoy frenaba', r.looser);
+  block('No se repiten', unstable);
   block('Sin decidir', r.failed);
-  L.push('', r.stricter.length || r.looser.length || r.failed.length
+  L.push('', r.stricter.length || r.looser.length || r.failed.length || unstable.length
     ? 'Los comandos van tapados donde parecía haber un secreto. Cada diferencia es para mirar: puede ser un arreglo (una falla vieja que el nuevo acierta) o una regresión.'
     : 'Deciden igual en todo el corpus.');
   return `${L.join('\n')}\n`;
@@ -441,7 +477,7 @@ async function main(argv, { env = process.env, home = os.homedir(), out = proces
   try { known = KS.readKnownSecrets({ home, env }).secrets; } catch { /* sin los de la máquina: quedan las formas */ }
   const r = report(groups, { corpus, oldName: deciders[0].name, newName: deciders[1].name, total: entries.length, requests: entries.reduce((s, e) => s + e.count, 0), show, known });
   out.write(o.json ? `${JSON.stringify({ ...r, show: undefined }, null, 2)}\n` : text(r));
-  return r.stricter.length || r.looser.length || r.failed.length ? 1 : 0;
+  return r.stricter.length || r.looser.length || r.failed.length || r.unstable.length ? 1 : 0;
 }
 
 module.exports = { maskSecrets, normalize, loadDecider, replay, jobsCap, main, BUSY_EXIT };
