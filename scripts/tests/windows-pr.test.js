@@ -295,6 +295,22 @@ test('T12 @story-10.4 @ac-12 lint-install: las pruebas de la instalación corren
   assert.strictEqual((src.match(/^test\('[^']*@lint-install /gm) || []).length, 4);
 });
 
+// 🔴 Falla con: el Windows del pedido no corre las pruebas de los lanzamientos (un .cmd de verdad, el comando copiado,
+//    el número del portón), o cuenta como verde una salteada.
+test('T12b @fix-T-1118 windows-launch: las pruebas de los lanzamientos corren todas en Windows, y salteadas no son verde', () => {
+  const tap = (pass, fail = 0, skipped = 0) => `# pass ${pass}\n# fail ${fail}\n# skipped ${skipped}\n`;
+  assert.ok(W.STEP_IDS.edges.includes('windows-launch'), 'el paso es del escenario edges');
+  assert.strictEqual(W.WINDOWS_LAUNCH, '@windows-launch');
+  assert.strictEqual(W.windowsLaunchVerdict(tap(3), 0).status, 'ok');
+  assert.strictEqual(W.windowsLaunchVerdict(tap(2, 0, 1), 0).status, 'not_measured', 'el .cmd salteado no es verde');
+  assert.strictEqual(W.windowsLaunchVerdict(tap(2), 0).status, 'not_measured', 'faltan pruebas');
+  assert.strictEqual(W.windowsLaunchVerdict(tap(2, 1), 1).status, 'finding');
+  assert.ok(W.windowsLaunchVerdict(tap(0), 1).blocked, 'ninguna corrió');
+  // el filtro encuentra las tres en la suite de verdad
+  const src = fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'tests', 'tooling-portable.test.js'), 'utf8');
+  assert.strictEqual((src.match(/^test\('[^']*@windows-launch/gm) || []).length, 3);
+});
+
 test('T13 @fix-T-908 git-in-workdir: qué git contestó, y el veredicto de la variable en cada Node', () => {
   assert.ok(W.STEP_IDS.edges.includes('git-in-workdir'), 'el paso es del escenario edges');
   assert.strictEqual(W.whichGit('git version 2.47.1.windows.1'), 'real');
@@ -465,11 +481,18 @@ test('T20 @fix-T-1053 revisión de Fable: lo no medido no es verde, una corrida 
   assert.strictEqual(W.verdict(c, { isWin: true }).code, 1);
   // la firma tapa «<suite> (exit N)» al principio, y no otra falla que nombre un exit más adelante
   const list = W.readKnown();
-  const k = list.known.find((x) => x.step === 'suite:bash-write-nested.test.js');
-  assert.ok(new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-nested.test.js (exit 1) — ✖ T49'));
-  assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-nested.test.js — terminó (exit 0) pero su salida seguía abierta'));
-  assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-nested.test.js — se agotó el tope de 900s (exit 1)'));
-  for (const x of list.known) assert.strictEqual(x.match, k.match, x.step);
+  const k = list.known.find((x) => x.step === 'suite:bash-write-named-script.test.js');
+  assert.ok(new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-named-script.test.js (exit 1) — ✖ T9'));
+  assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-named-script.test.js — terminó (exit 0) pero su salida seguía abierta'));
+  assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-named-script.test.js (se agotó el tope de 900s; seguían vivos: x)'));
+  // bash-write-nested (T-1108) tapa también su colgada hasta el tope de la suite; las demás, sólo su salida con error
+  const nested = list.known.find((x) => x.step === 'suite:bash-write-nested.test.js');
+  assert.ok(new RegExp(nested.match).test('bash-write-nested.test.js (se agotó el tope de 600s; seguían vivos: no se puede saber en Windows)'));
+  assert.ok(new RegExp(nested.match).test('tycon-pipeline/scripts/tests/bash-write-nested.test.js (exit 1) — ✖ T49'));
+  assert.ok(!new RegExp(nested.match).test('bash-write-nested.test.js — terminó (exit 0) pero su salida seguía abierta'));
+  for (const x of list.known) if (x !== nested) assert.strictEqual(x.match, k.match, x.step);
+  // y la parte de los frenos corre cada suite con su tope propio, más chico que el de fábrica del corredor
+  assert.ok(W.BRAKE_SUITE_CAP_S > 0 && W.BRAKE_SUITE_CAP_S < 900);
 });
 
 test('T15 @fix-T-1104 installed-tree: los ganchos de PreToolUse se leen con su matcher y se eligen como Claude Code', () => {

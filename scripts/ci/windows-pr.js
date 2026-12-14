@@ -22,7 +22,10 @@
  *                     pruebas de la firma con `C:\…` firmada como `C:/…` (`@fix-T-389-T`), y las de la instalación de
  *                     las herramientas de lint (`@lint-install`: npm por su .cmd, el tope, dos a la vez), en Windows, y
  *                     si `NoDefaultCurrentDirectoryInExePath` hace que un `git` sin carpeta no corra el `git.exe` dejado
- *                     en la carpeta de trabajo, con el Node del agente, el 22 del piso y el 24 del arnés (T-908)
+ *                     en la carpeta de trabajo, con el Node del agente, el 22 del piso y el 24 del arnés (T-908); y las
+ *                     de los lanzamientos de Windows (`@windows-launch`: un .cmd de verdad por el ayudante común, un
+ *                     comando `node <ruta>` copiado en el bash de Git y el número del portón visto desde Node; T-1118,
+ *                     T-1116 y T-1119)
  *   brake-suites      las suites portables de los frenos (BRAKE_SUITES: el lector común, escrituras, seguridad, producción,
  *                     guard-libs) con el corredor de las portables (scripts/tests/portable-suites.test.sh) y el bash de Git
  *   suites-<i>-of-14  una de las partes de TODAS las suites portables, para la corrida de cada noche; no va en el pedido
@@ -61,6 +64,10 @@ const ROOT = path.join(__dirname, '..', '..');
 const SUITE_PARTS = 14;
 const SUITE_SCENARIOS = Object.freeze(Array.from({ length: SUITE_PARTS }, (_, i) => `suites-${i + 1}-of-${SUITE_PARTS}`));
 // las de los frenos, por el nombre de su archivo: una suite nueva de un freno entra sola
+// El tope de cada suite en la parte de los frenos: bash-write-nested tarda de 411 a 573 s en Windows y una vez se colgó
+// los 900 s de fábrica del corredor, y la parte entera no terminó en su tope (T-1108). Con 600 s una colgada se corta
+// antes y deja lugar a las demás.
+const BRAKE_SUITE_CAP_S = 600;
 const BRAKE_SUITES = /^(shell-parse|bash-write|bash-gate|safety-guard|safety-escape|prod-access-guard|prod-guard|guard-libs|jq-carriage)/;
 // los escenarios de la matriz del pedido (ci.yml, job windows-pr); las partes de la noche se aceptan aparte
 const SCENARIOS = Object.freeze(['install-pwsh', 'install-gitbash', 'update-published', 'edges', 'brake-suites']);
@@ -113,6 +120,9 @@ const T389_DECLARED_SKIP = 'NO MEDIDO en Windows';
 // las pruebas de la instalación de las herramientas de lint (lint-baseline.test.js): ninguna puede saltearse en Windows
 const LINT_INSTALL = '@lint-install';
 const LINT_INSTALL_MIN = 4;
+// las pruebas de los lanzamientos de Windows (tooling-portable.test.js, T-1118/T-1116/T-1119): ninguna puede saltearse
+const WINDOWS_LAUNCH = '@windows-launch';
+const WINDOWS_LAUNCH_MIN = 3;
 
 function opt(argv, name) {
   const i = argv.indexOf(name);
@@ -247,7 +257,7 @@ const STEP_IDS = Object.freeze({
   'install-pwsh': ['install-pwsh', 'doctor-pwsh', 'startup-hooks-pwsh', 'installed-tree-pwsh'],
   'install-gitbash': ['install-gitbash', 'doctor-gitbash', 'startup-hooks-gitbash', 'installed-tree-gitbash'],
   'update-published': ['install-published', 'startup-hooks-published', 'update', 'doctor-updated', 'startup-hooks-updated'],
-  edges: ['sqlite3-outside-path', 'waiver-key', 'lint-install', 'git-in-workdir'],
+  edges: ['sqlite3-outside-path', 'waiver-key', 'lint-install', 'windows-launch', 'git-in-workdir'],
   // las suites de los frenos y cada parte de la noche: la corrida; cada suite roja es además su propio paso, `suite:<nombre>`
   'brake-suites': ['portable-suites'],
   ...Object.fromEntries(SUITE_SCENARIOS.map((sc) => [sc, ['portable-suites']])),
@@ -801,15 +811,28 @@ function failingTests(out) {
  * una salteada en Windows es «no medido». Devuelve { blocked } si no corrió ninguna, o { status, detail }.
  */
 function lintInstallVerdict(out, code) {
+  return taggedVerdict(out, code, { tag: LINT_INSTALL, min: LINT_INSTALL_MIN, what: 'de la instalación' });
+}
+
+/**
+ * El veredicto de unas pruebas filtradas por su marca (`tag`), de la salida TAP: tienen que correr las `min` y pasar
+ * todas; una salteada es «no medido». { blocked } si no corrió ninguna, o { status, detail }.
+ */
+function taggedVerdict(out, code, { tag, min, what }) {
   const n = (k) => { const m = new RegExp(`^# ${k} (\\d+)`, 'm').exec(out); return m ? Number(m[1]) : 0; };
   const pass = n('pass');
   const fail = n('fail');
   const skipped = n('skipped');
-  if (!pass && !fail && !skipped) return { blocked: `las pruebas ${LINT_INSTALL} no corrieron ninguna (salió ${code}): el filtro no encontró nada que medir` };
+  if (!pass && !fail && !skipped) return { blocked: `las pruebas ${tag} no corrieron ninguna (salió ${code}): el filtro no encontró nada que medir` };
   if (fail || code !== 0) return { status: 'finding', detail: [`${fail} prueba(s) en rojo de ${pass + fail}`, ...failingTests(out)].join('\n') };
-  if (skipped) return { status: 'not_measured', detail: `${skipped} prueba(s) de la instalación salteadas: en Windows tienen que correr` };
-  if (pass < LINT_INSTALL_MIN) return { status: 'not_measured', detail: `corrieron ${pass} de las ${LINT_INSTALL_MIN} pruebas de la instalación` };
-  return { status: 'ok', detail: `${pass} prueba(s) de la instalación en verde` };
+  if (skipped) return { status: 'not_measured', detail: `${skipped} prueba(s) ${what} salteadas: en Windows tienen que correr` };
+  if (pass < min) return { status: 'not_measured', detail: `corrieron ${pass} de las ${min} pruebas ${what}` };
+  return { status: 'ok', detail: `${pass} prueba(s) ${what} en verde` };
+}
+
+/** Las pruebas de los lanzamientos de Windows (@windows-launch) sobre un Windows de verdad. */
+function windowsLaunchVerdict(out, code) {
+  return taggedVerdict(out, code, { tag: WINDOWS_LAUNCH, min: WINDOWS_LAUNCH_MIN, what: 'de los lanzamientos de Windows' });
 }
 
 /** Las pruebas de la instalación de las herramientas de lint, en Windows: npm por su .cmd, el tope y dos a la vez. */
@@ -819,6 +842,18 @@ function stepLintInstall(report) {
   const v = lintInstallVerdict(r.out, r.code);
   if (v.blocked) return blocked(report, `${v.blocked}\n${tail(r.out, 4)}`);
   return step(report, 'lint-install', v.status, v.status === 'finding' ? `${v.detail}\n${tail(r.out)}` : v.detail, r.ms);
+}
+
+/**
+ * Los lanzamientos de Windows (T-1118, T-1116, T-1119): un .cmd de verdad por el ayudante común, un comando
+ * `node <ruta>` copiado en el bash de Git y el número del portón que Node tiene que ver.
+ */
+function stepWindowsLaunch(report) {
+  const r = run(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern', WINDOWS_LAUNCH, path.join('skills', 'tycon-pipeline', 'scripts', 'tests', 'tooling-portable.test.js')], { capS: CAP.tests });
+  if (r.timedOut) return step(report, 'windows-launch', 'finding', `las pruebas no terminaron en ${CAP.tests} s`, r.ms);
+  const v = windowsLaunchVerdict(r.out, r.code);
+  if (v.blocked) return blocked(report, `${v.blocked}\n${tail(r.out, 4)}`);
+  return step(report, 'windows-launch', v.status, v.status === 'finding' ? `${v.detail}\n${tail(r.out)}` : v.detail, r.ms);
 }
 
 // ── git en la carpeta de trabajo (T-908) ────────────────────────────────────────────────────────────────────
@@ -1072,7 +1107,7 @@ async function scenarioSuites(report, work, { i, n, only }, known = []) {
     try { env.TEMP = env.TMP = fs.realpathSync.native(os.tmpdir()); } catch (e) { /* queda la que trae la máquina */ }
   }
   // las de los frenos por su ruta, o una parte de todas
-  Object.assign(env, only ? { TYCON_PORTABLE_ONLY: only.join(',') } : { TYCON_PORTABLE_SHARD: `${i}/${n}` });
+  Object.assign(env, only ? { TYCON_PORTABLE_ONLY: only.join(','), TYCON_PORTABLE_CAP_MS: String(BRAKE_SUITE_CAP_S * 1000) } : { TYCON_PORTABLE_SHARD: `${i}/${n}` });
   Object.assign(env, {
     TYCON_PORTABLE_SKIP: skip.join(','),
     TYCON_PORTABLE_SKIP_WHY: 'que no corren en Windows por diseño (scripts/ci/windows-pr.js, NOT_ON_WINDOWS)',
@@ -1187,6 +1222,7 @@ async function main(argv) {
       stepSqlite(report, dir);
       if (!report.blocked) stepWaiverKey(report);
       if (!report.blocked) stepLintInstall(report);
+      if (!report.blocked) stepWindowsLaunch(report);
       if (!report.blocked) await stepGitWorkdir(report, dir);
     }
   } catch (e) {
@@ -1213,4 +1249,4 @@ function finish(report, dir, list) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { WARN_UNTIL_GREEN, modeFor, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SUITES, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, main };
+module.exports = { BRAKE_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SUITES, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, main };

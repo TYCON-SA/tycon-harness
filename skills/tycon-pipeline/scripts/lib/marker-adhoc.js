@@ -439,7 +439,7 @@ function cmdAdhocSuccessor(payloadJson) {
   const d = { de, a, nombradaPor: propio, firma: firmaDelCarril(carril), at: nowIso() };
   fs.writeFileSync(f, `${JSON.stringify(d, null, 2)}\n`);
   appendLog('adhoc.log', { kind: 'ADHOC_SUCCESSOR', desde: de, a, nombradaPor: propio });
-  process.stdout.write(`adhoc: la sesión ${a} queda nombrada sucesora del camino corto de ${de}. La adopta ella con: node ${MARKER_JS} adhoc adopt ${de}\n`);
+  process.stdout.write(`adhoc: la sesión ${a} queda nombrada sucesora del camino corto de ${de}. La adopta ella con: node ${require('./portable-tools.js').consolePath(MARKER_JS)} adhoc adopt ${de}\n`);
   process.exit(0);
 }
 

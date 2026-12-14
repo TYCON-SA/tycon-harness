@@ -39,6 +39,13 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
+// claude y codex instalados con npm son .cmd en Windows: se lanzan por el ayudante común (portable-tools.js). En una copia
+// suelta de scripts/ sin la skill del pipeline no está: ahí se lanzan como siempre
+function spawnTool(bin, args, opts) {
+  let tools = null;
+  try { tools = require('../../skills/tycon-pipeline/scripts/lib/portable-tools.js'); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; }
+  return tools ? tools.spawnTool(bin, args, opts) : spawnSync(bin, args, { ...opts, windowsHide: true });
+}
 
 // ============================================================
 // Config
@@ -149,7 +156,7 @@ function existingHashes({ lugares } = {}) {
 
 function binAvailable(bin) {
   try {
-    return spawnSync(bin, ['--version'], { windowsHide: true, encoding: 'utf-8' }).status === 0;
+    return spawnTool(bin, ['--version'], { windowsHide: true, encoding: 'utf-8' }).status === 0;
   } catch (_) {
     return false;
   }
@@ -250,7 +257,7 @@ function respuestaVacia(body) {
 // lectura de la respuesta que la noche. `fetchImpl` es para las pruebas.
 async function callModel(prompt, executor, { fetchImpl } = {}) {
   if (executor === 'claude') {
-    const r = spawnSync('claude', ['--model', CLAUDE_MODEL, '--print', '--output-format', 'text',
+    const r = spawnTool('claude', ['--model', CLAUDE_MODEL, '--print', '--output-format', 'text',
       // Effort explícito, para no depender del que tenga la sesión interactiva del dev.
       '--effort', 'medium',
       // Proponer y revisar no usa herramientas ni el contexto del arnés (todo va en el prompt, como para
@@ -271,7 +278,7 @@ async function callModel(prompt, executor, { fetchImpl } = {}) {
     // un repo), -s read-only (solo genera texto, no ejecuta nada — exec ya es no-interactivo, no
     // pide aprobación), -o escribe SOLO el mensaje final a un archivo (evita el ruido de eventos).
     const outFile = path.join(os.tmpdir(), `instinct-codex-${process.pid}.txt`);
-    const r = spawnSync('codex', [
+    const r = spawnTool('codex', [
       'exec', '-m', CODEX_MODEL, '--skip-git-repo-check', '-s', 'read-only', '-o', outFile,
     ], {
       windowsHide: true,
