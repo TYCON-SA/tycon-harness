@@ -23,7 +23,7 @@ const path = require('path');
 const { expandirRuta } = require('./command-vars.js');
 const { logHookError } = require('./bash-gate-net.js');
 const { BORRA_O_MUEVE, LECTORES_DE_FIND, PREFIJO, variantesConSeparador, PS_CON_VALOR, SED_W_EN_COMANDO, SED_W_EN_GUION, TOPE_ANIDADOS, blancoPorRedireccion, expandirLlaves, guionDeSedSinEfectos, guionesInternos, leadingCd, palabras, posicionesDeComando, programaDePerlSoloSustituye, programasSinProcesos, sinComillasDeLosBordes, textosCitados } = require('./bash-gate-words.js');
-const { partidorComun, PALABRA_CON_ANSI, palabrasConAnsi, cuerpoDePowerShell, variantesDeVariables, entradasAlternativas, CAT_O_TEE_REDEFINIDO, DETRAS_DE_LA_MARCA, EXPANSION_DE_VARIABLE, GRUPO_O_CONTROL, HEREDOC_ENTERO, LEE_EL_CUERPO_COMO_TEXTO, PALABRA_ANTES_DE_XARGS, REDIRECCION_A_DESCRIPTOR, SHELLS_CON_DASH_C, XARGS_CON_VALOR, ansiC, argumentosDeCopia, citarParaElShell, comodinDelShell, comodinSimple, cuerpoConValores, expandirComodin, formatoDePrintf, guionDelShell, moverCds, nombreDeComando, ordenesDeFind, ordenesDeParallel, ordenesDeXargs, marcaDeXargs, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, renglonesDelShell, resolveTarget, sedConEfectos, guionConVariablesComoNumeros, shellLeeEntrada, sinCierre, sinComentarioAlFinal, sinPalabrasDelShell, conCarpetaDelComando, LECTORES_DE_XARGS, alcanzadasPorFind } = require('./bash-gate-expansions.js');
+const { partidorComun, PALABRA_CON_ANSI, palabrasConAnsi, cortarEnNul, LECTURAS, cuerpoDePowerShell, variantesDeVariables, entradasAlternativas, CAT_O_TEE_REDEFINIDO, DETRAS_DE_LA_MARCA, EXPANSION_DE_VARIABLE, GRUPO_O_CONTROL, HEREDOC_ENTERO, LEE_EL_CUERPO_COMO_TEXTO, PALABRA_ANTES_DE_XARGS, REDIRECCION_A_DESCRIPTOR, SHELLS_CON_DASH_C, XARGS_CON_VALOR, ansiC, argumentosDeCopia, citarParaElShell, comodinDelShell, comodinSimple, cuerpoConValores, expandirComodin, formatoDePrintf, guionDelShell, moverCds, nombreDeComando, ordenesDeFind, ordenesDeParallel, ordenesDeXargs, marcaDeXargs, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, renglonesDelShell, resolveTarget, sedConEfectos, guionConVariablesComoNumeros, shellLeeEntrada, sinCierre, sinComentarioAlFinal, sinPalabrasDelShell, conCarpetaDelComando, LECTORES_DE_XARGS, alcanzadasPorFind } = require('./bash-gate-expansions.js');
 const { adentroDeUnaCuenta, ANTES_DEL_CD_COMPLEJO, delimitadoresQueAbre, destinosArmados, extractWriteTargets, heredocs, heredocsCerrados, origenesMovidos, palabrasProfundas, tramos } = require('./bash-gate-targets.js');
 const { findsEnSustituciones, shellNoEjecuta, tramosConSustituciones } = require('./bash-gate-blocks.js');
 // los `cd` que corren: fuera de comillas y de comentarios (el de `sed 's/cd a/b/'` es texto y no cambia de carpeta)
@@ -47,26 +47,13 @@ function cwdDelComando(cmd, baseCwd) {
 
 /**
  * Las carpetas donde puede caer una escritura relativa del comando: una sola, salvo que sea ambiguo (un segundo `cd`
- * antes de una escritura relativa, fuera de la forma mínima). Ahí, la de la sesión, la del `cd` del principio y la de
- * cada `cd` que se pueda resolver (seguido del anterior, o desde la sesión).
+ * antes de una escritura relativa, fuera de la forma mínima, o un `cd` que no se sigue: T-1054). Ahí, la de la sesión,
+ * la del `cd` del principio y la de cada `cd` que se pueda resolver (bash-gate-cd-folders.js).
  */
 function carpetasDelComando(cmd, baseCwd) {
   const r = resolverCd(cmd, baseCwd);
-  if (r.forma !== 'ambiguo') return [r.dir];
-  const raw = String(cmd || '');
-  const out = [baseCwd];
-  const d = leadingCd(raw);
-  if (d) out.push(resolveTarget(d, baseCwd));
-  let previa = baseCwd;
-  for (const m of cdsQueCorren(r.s, /\bcd[ \t]+(?:'([^']*)'|"([^"]*)"|([^\s;&|()<>'"`]+))/g)) {
-    const tok = m[1] ?? m[2] ?? m[3];
-    if (!tok || tok.startsWith('-')) continue;
-    const ex = expandirRuta(raw.slice(0, m.index + m[0].length), tok);
-    if (ex.sinResolver.length) continue;
-    previa = resolveTarget(ex.valor, previa, process.platform, { homeVariable: true });
-    out.push(previa, resolveTarget(ex.valor, baseCwd, process.platform, { homeVariable: true }));
-  }
-  return [...new Set(out)];
+  if ((r.forma === 'minima' || r.forma === 'medio') && !/(?:pushd|popd)/.test(r.s)) return [r.dir];
+  return require('./bash-gate-cd-folders.js').carpetasPosibles(String(cmd || ''), r, baseCwd);
 }
 
 /** Los destinos relativos que escribe un tramo de un comando (con las variables de `raw`); null si alguno no se sabe. */
@@ -842,8 +829,8 @@ const CADENA_A_LA_ENTRADA = new RegExp(`<<<[ \\t]*(${PALABRA_CON_ANSI.source})`)
  * El cuerpo de un shell con `-c` y lo que lo sigue (sus `$0`, `$1`…), leídos como el shell: `bash -c $'…'` y
  * `sh -c 'sh -c '"'"'…'"'"''` dan el cuerpo entero. null sin `-c`.
  */
-function cuerpoDelShell(tramo) {
-  const w = palabrasConAnsi(sinPalabrasDelShell(pelarEnv(tramo).resto)).filter((x) => x !== '');
+function cuerpoDelShell(tramo, lectura = 'bash') {
+  const w = palabrasConAnsi(sinPalabrasDelShell(pelarEnv(tramo).resto), lectura).filter((x) => x !== '');
   let k0 = w.findIndex((x) => !/^[A-Za-z_]\w*=/.test(x));
   while (k0 >= 0 && k0 < w.length - 1 && ['builtin', 'command', 'busybox', 'toybox'].includes(nombreDeComando(w[k0]))) k0++;
   if (!SHELLS_CON_DASH_C.has(nombreDeComando(w[k0]))) return null;
@@ -967,13 +954,11 @@ function comandosAnidados(comando, hondo = 0, valores = null, vistos = new Map()
           .replace(/"?\$\{?[@*]\}?"?/g, () => resto.slice(1).join(' ')));
       }
     }
-    // el cuerpo como lo lee el shell (`$'…'`, las comillas pegadas), con lo que vale afuera: `$PWD` y las variables del
-    // comando. Lo de arriba sigue: las palabras de este lector no cortan lo que aquél sí lee
-    const cuerpo = cuerpoDelShell(tramo);
-    if (cuerpo !== null) for (const b of cuerpoConValores(cuerpo, asignados)) sumarConCd(b);
-    // lo que corre PowerShell con `-Command` (`pwsh -Command '((cp a h.md))'`)
-    const dePowerShell = cuerpoDePowerShell(tramo);
-    if (dePowerShell !== null) for (const b of cuerpoConValores(dePowerShell, asignados)) sumarConCd(b);
+    // el cuerpo como lo lee cada shell (`$'…'`, comillas pegadas), con `$PWD` y las variables del comando. Lo de
+    // arriba sigue: las palabras de este lector no cortan lo que aquél sí lee
+    for (const l of LECTURAS) { const b = cuerpoDelShell(tramo, l); if (b !== null) cuerpoConValores(b, asignados).forEach(sumarConCd); }
+    // lo que corre `pwsh -Command`
+    for (const l of LECTURAS) { const b = cuerpoDePowerShell(tramo, l); if (b !== null) cuerpoConValores(b, asignados).forEach(sumarConCd); }
     // `busybox` y `toybox` corren el programa que les sigue (`busybox rm h.md`, `sudo busybox sh -c '…'`): se mira el
     // tramo sin ellos, con lo que vale afuera
     if (w.some((x) => /^(?:\S*\/)?(?:busybox|toybox)$/.test(x))) {
@@ -1054,35 +1039,31 @@ function guionesDeShellEscritos(cmd, bases) {
 }
 
 // lo que puede ir delante del shell sin cambiar el guion que corre, con las opciones que llevan valor
-const ENVOLTORIOS_DEL_GUION = { env: /^-[iv0]*[uCSPa]$|^--(?:unset|chdir|split-string|argv0)$/, time: /^-[fo]$/, nice: /^-n$|^--adjustment$/,
+const ENVOLTORIOS_DEL_GUION = { env: /^-[iv0]*[uCSPa]$|^--[ucsa][\w-]*$/, time: /^-[fo]$/, nice: /^-n$|^--adjustment$/,
   nohup: null, command: null, exec: /^-a$/, xargs: /^-[IinLPdEsaJRS]$|^--(?:replace|max-args|max-lines|max-procs|delimiter|eof|max-chars|arg-file)$/ };
 const SHEBANG_DE_SHELL = /^#!\s*\S*?(?:\/|\benv\s+(?:-\S+\s+)*)(?:sh|bash|zsh|dash|ksh)\b/;
 
 /**
- * Los guiones de shell que ya están en el disco y el comando corre: con `sh`, `bash`, `zsh`, `dash`
- * o `ksh` (también detrás de `env`, `time`, `nice`, `nohup`, `command`, `exec` o `xargs`), con `.` o `source`, como
- * programa (`./g.sh`, si empieza con `#!` de un shell o termina en `.sh`) o por la entrada (`sh < g.sh`, `bash -s < g.sh`).
- * Devuelve [{ archivo, texto, grande, argv }]: `grande` si pasa de `tope` (su texto, hasta `topeDuro`, sólo sirve para buscar
- * un nombre; vacío si pasa de ese tope); `argv`, las palabras que el comando le pasa, sin comillas. Los del árbol instalado del
- * arnés no cuentan. Los de un `-c` los lee `comandosAnidados`; los escritos en el mismo comando, `guionesDeShellEscritos`.
+ * Los guiones de shell del disco que el comando corre: con un shell (también detrás de `env`, `time`, `nice`, `nohup`,
+ * `command`, `exec` o `xargs`), `.` o `source`, como programa (`./g.sh`, con `#!` de un shell o `.sh`) o por la entrada.
+ * Devuelve [{ archivo, texto, grande, argv }]: `grande` si pasa de `tope` (su texto, hasta `topeDuro`, sólo para buscar un
+ * nombre; vacío más allá); `argv`, las palabras que le pasa, sin comillas. El hallado en otra carpeta posible (`env -C sub`,
+ * T-1096) lleva delante un `cd` a ella. Los del árbol instalado no cuentan; los de un `-c` los lee `comandosAnidados`, y los
+ * escritos en el mismo comando, `guionesDeShellEscritos`.
  */
 function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, topeDuro = 64 * 1024 * 1024) {
   const out = [];
   const vistos = new Set();
   const resolver = (raw, base) => resolveTarget(expandirRuta(cmd, raw).valor, base, process.platform, { homeVariable: true });
-  // `$PWD` o `${PWD}` delante del guion es la carpeta desde donde corre: `bash $PWD/g.sh` se lee también como
-  // `bash ./g.sh`, y la ruta tal cual también. Acá no hace falta la regla del lector de intérpretes (sin cambios de
-  // carpeta ni `PWD` tocado): el guion se lee en cada una de las carpetas que recibe, como el de `./g.sh`, y uno de más
-  // sólo puede frenar de más
+  // `bash $PWD/g.sh` se lee también como `bash ./g.sh`, y tal cual: en cada carpeta posible (uno de más sólo frena de más)
   const formas = (raw) => {
     const desdeAca = palabraDelShell(raw).replace(/^\$(?:PWD\b|\{PWD\})(?=[\\/]|$)/, '.');
     return desdeAca === palabraDelShell(raw) ? [raw] : [raw, desdeAca];
   };
   // las palabras detrás de la del guion, con las variables que el comando asigna antes (`F=…; bash g.sh "$F"`)
   const argumentosDe = (words, i) => words.slice(i + 1).map((w) => String(expandirRuta(cmd, w).valor ?? w));
-  // el que corre un shell que no es interactivo lee sus comentarios como comentarios; el de un `source` corre en el
-  // shell de la consola, que se lee como siempre
-  const leer = (archivo, comentarios = true, argv = []) => {
+  // un shell no interactivo toma sus comentarios por comentarios; el de un `source` corre en la consola, y se lee como siempre
+  const leer = (archivo, comentarios = true, argv = [], base = null) => {
     if (vistos.has(archivo)) return;
     vistos.add(archivo);
     let st;
@@ -1095,16 +1076,20 @@ function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, t
     try {
       const fd = fs.openSync(archivo, 'r');
       try {
-        // uno grande se lee hasta el tope duro, sólo para buscar si nombra una constancia; más grande, no se lee
+        // uno grande, hasta el tope duro y sólo para buscar si nombra una constancia
         const hasta = st.size > tope ? (st.size > topeDuro ? 0 : st.size) : st.size;
         const buf = Buffer.alloc(hasta);
         fs.readSync(fd, buf, 0, buf.length, 0);
         texto = buf.toString('utf8');
       } finally { fs.closeSync(fd); }
     } catch (_) { texto = ''; }
-    out.push({ archivo, texto: st.size > tope || !comentarios ? texto : require('./bash-gate-heredoc-shell.js').sinComentariosDeGuion(texto), grande: st.size > tope, argv });
+    const sin = st.size > tope || !comentarios ? texto : require('./bash-gate-heredoc-shell.js').sinComentariosDeGuion(texto);
+    out.push({ archivo, texto: base && !dadas.includes(base) && st.size <= tope ? `cd ${citarParaElShell(base)}\n${sin}` : sin, grande: st.size > tope, argv });
   };
-  for (const tramo of [String(cmd), ...anidadosHasta(cmd).leidos].flatMap((t) => tramosConSustituciones(t))) {
+  const textos = [String(cmd), ...anidadosHasta(cmd).leidos];
+  const dadas = bases;
+  bases = require('./bash-gate-cd-parts.js').basesDelGuion(textos, bases);
+  for (const tramo of textos.flatMap((t) => tramosConSustituciones(t))) {
     // la entrada desde un archivo (`sh < g.sh`), antes de sacar las redirecciones
     const entrada = /(?<![<\d])<(?![<(&])\s*((?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s;&|<>()])+)/.exec(tramo);
     let words = palabras(sinPalabrasDelShell(String(tramo).replace(/(?<![^\s;&|(])\d*(?:<<<|<<-?|&>>?|[<>]{1,2}&?)[ \t]*(?:'[^']*'|"(?:[^"\\]|\\.)*"|[^\s;&|()<>]+)?/g, ' '))).filter((w) => w !== '');
@@ -1136,7 +1121,7 @@ function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, t
           const a = resolver(forma, base);
           let cabeza = '';
           try { const fd = fs.openSync(a, 'r'); try { const b = Buffer.alloc(128); fs.readSync(fd, b, 0, 128, 0); cabeza = b.toString('utf8'); } finally { fs.closeSync(fd); } } catch (_) { continue; }
-          if (/\.sh$/i.test(a) || SHEBANG_DE_SHELL.test(cabeza)) { leer(a, true, argumentosDe(words, 0)); break; }
+          if (/\.sh$/i.test(a) || SHEBANG_DE_SHELL.test(cabeza)) leer(a, true, argumentosDe(words, 0), base);
         }
       }
       continue;
@@ -1144,7 +1129,7 @@ function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, t
     if (!guion || /^-/.test(guion)) continue;
     // lo que sigue al guion son sus argumentos; por la entrada (`sh < g.sh`) no lleva
     const argv = words.indexOf(guion, 1) > 0 ? argumentosDe(words, words.indexOf(guion, 1)) : [];
-    for (const forma of formas(guion)) for (const base of bases) leer(resolver(forma, base), c !== 'source', argv);
+    for (const forma of formas(guion)) for (const base of bases) leer(resolver(forma, base), c !== 'source', argv, base);
   }
   return out;
 }
@@ -1200,10 +1185,10 @@ function shellDelHeredoc(linea, indice) {
  */
 /** Las entradas de un `<<<` a un `xargs`: una por cada forma de la palabra (ver `variantesDeVariables`). */
 function entradasPorCadena(cadena, crudas, asignados) {
-  const { variantes, pasado } = variantesDeVariables(palabrasConAnsi(cadena)[0] || '', asignados);
-  const out = variantes.map((v) => entradaPorCadena(cadena, crudas, asignados, v));
-  // pasado el tope, lo que llega no se ve: el comodín suelto, como con una fuente que no se lee
-  if (pasado) out.push(['*']);
+  const vs = ['bash', 'texto'].map((l) => variantesDeVariables(palabrasConAnsi(cadena, l)[0] || '', asignados));
+  const out = vs.flatMap((v) => v.variantes.map((x) => entradaPorCadena(cadena, crudas, asignados, x)));
+  // pasado el tope, lo que llega no se ve: el comodín suelto
+  if (vs.some((v) => v.pasado)) out.push(['*']);
   return out;
 }
 
@@ -1223,7 +1208,7 @@ function entradaPorCadena(cadena, crudas, asignados, resuelta = null) {
     else if (XARGS_CON_VALOR.has(x)) i++;
   }
   palabra = String(palabra);
-  return [...new Set([...(sep ? palabra.split(sep) : []), ...palabra.split(/\s+/)].map((x) => x.trim()).filter(Boolean))];
+  return [...new Set([...(sep ? palabra.split(sep) : []), ...palabra.split(/\s+/)].map((x) => cortarEnNul(x).trim()).filter(Boolean))];
 }
 
 /**
