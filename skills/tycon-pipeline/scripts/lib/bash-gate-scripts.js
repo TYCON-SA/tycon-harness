@@ -190,6 +190,7 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
   const todasLasPalabras = () => todas || (todas = todosLosTramos.flatMap(palabrasDe));
   // la ruta real del guion tal como la abre el intérprete: unida a la carpeta sin normalizar, para que `enlace/..` se
   // resuelva por donde lleva el enlace y no por el texto (la versión nativa: la otra normaliza el `..` antes)
+  // En Windows, `/c/x` (la ruta de Git Bash) se abre como `C:\x`: Node solo la leería como `C:\c\x`, que no existe
   const rutaReal = rutaRealDelGuion;
   // lo que git contestó, por esta llamada: un módulo que importan varios se pregunta una vez
   const memo = { porRuta: new Map() };

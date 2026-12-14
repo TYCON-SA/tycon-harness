@@ -303,3 +303,36 @@ test('T10 ProgramPlace_WithoutTheExecBit_OnWindows @fix-T-1107', () => {
   ];
   for (const [cmd, k, espera] of casos) assert.strictEqual(enElLugarDelPrograma(cmd.split(' '), k), espera, cmd);
 });
+
+// T11 GitBashPath_ScriptIsFoundAndRead_OnWindows
+// 🔴 Falla con: tomar `/c/Users/x/a.js` como absoluta tal cual. Node en Windows la lee como `C:\c\Users\x\a.js`, que no
+// existe: el guion no se abre y el freno calla, también en el lugar del programa.
+test('T11 GitBashPath_ScriptIsFoundAndRead_OnWindows @fix-T-1151', () => {
+  const { rutaRealDelGuion } = require(path.join(SCRIPTS, 'lib', 'bash-gate-words.js'));
+  // la ruta que se abre, sin el disco (realpath devuelve lo que recibe), con la plataforma que lee la traducción de rutas
+  const { native } = fs.realpathSync;
+  const plataforma = Object.getOwnPropertyDescriptor(process, 'platform');
+  const como = (p, fn) => { Object.defineProperty(process, 'platform', { ...plataforma, value: p }); try { return fn(); } finally { Object.defineProperty(process, 'platform', plataforma); } };
+  fs.realpathSync.native = (p) => p;
+  try {
+    const casos = [
+      ['/c/Users/x/a.js', 'C:\\Users\\x\\a.js'], ['/cygdrive/d/a.js', 'D:\\a.js'], ['/c/x/sub/../a.js', 'C:\\x\\a.js'],
+      ['scripts/a.js', `C:\\repo${path.sep}scripts/a.js`],
+    ];
+    for (const [valor, espera] of casos) assert.strictEqual(como('win32', () => rutaRealDelGuion(valor, 'C:\\repo')), espera, valor);
+    // fuera de Windows `/c/…` es una carpeta, no una unidad
+    assert.strictEqual(como('linux', () => rutaRealDelGuion('/c/Users/x/a.js', '/repo')), '/c/Users/x/a.js');
+  } finally {
+    fs.realpathSync.native = native;
+  }
+  if (process.platform !== 'win32') return;
+  // en Windows, con el guion de verdad: nombrado con la ruta de Git Bash se lee igual que con la nativa
+  const c = corral();
+  const freno = juzgador(c);
+  const nativa = path.join(c.repo, 'scripts', 'otro-grande.js');
+  const deGitBash = nativa.replace(/^([A-Za-z]):[\\/]/, (_, unidad) => `/${unidad.toLowerCase()}/`).split('\\').join('/');
+  for (const ruta of [nativa.split('\\').join('/'), deGitBash]) {
+    assert.strictEqual(freno(sh`node ${ruta}`), GRANDE, `node ${ruta}`);
+    assert.strictEqual(freno(sh`${ruta}`), GRANDE, `${ruta} en el lugar del programa`);
+  }
+});
