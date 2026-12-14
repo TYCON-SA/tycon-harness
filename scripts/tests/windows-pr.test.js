@@ -526,7 +526,7 @@ test('T22 @fix-T-1149 el corte por tiempo de prod-access-guard y bash-write-afte
 
 test('T23 @fix-T-1180 una suite de los frenos que va en partes: cada parte con su peso de Windows, y lejos de su tope', () => {
   const { partitioned, PART_FILE } = require('./lib/suite-parts.js');
-  const { weights } = require('../ci/suites-shard.js').readWeights(path.join(ROOT, 'scripts', 'ci', 'suites-weights.json'), 'windows');
+  const { weights, ownNames } = require('../ci/suites-shard.js').readWeights(path.join(ROOT, 'scripts', 'ci', 'suites-weights.json'), 'windows');
   const split = [...partitioned(__dirname)].filter(([base]) => W.BRAKE_SUITES.test(base));
   assert.ok(split.some(([base]) => base === 'safety-escape.test.js'), 'safety-escape va en partes');
   const run = new Set(W.brakeSuites().map((r) => path.posix.basename(r)));
@@ -536,8 +536,8 @@ test('T23 @fix-T-1180 una suite de los frenos que va en partes: cada parte con s
     for (let k = 1; k <= parts; k++) {
       const part = base.replace(/\.test\.(js|sh)$/, `.p${k}.test.$1`);
       assert.ok(PART_FILE.test(part) && run.has(part), `${part} no corre en Windows`);
-      // sin peso llevaría el de fábrica, y una parte en el borde no se vería
-      assert.ok(Object.hasOwn(weights, part), `${part} no tiene peso en el juego «windows»`);
+      // sin peso propio llevaría el del nocturno, mucho menor, y una parte en el borde no se vería
+      assert.ok(ownNames.has(part), `${part} no tiene peso en el juego «windows»`);
       assert.ok(weights[part] <= most, `${part} tarda ${weights[part]} s en Windows: pasa de ${most} s y su tope es de ${W.BRAKE_SUITE_CAP_S} s; sumale una parte a ${base} en suite-parts.json`);
     }
   }
