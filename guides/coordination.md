@@ -91,6 +91,12 @@ abrir, mira dos cosas, en orden, y si una falla no abre y dice por qué:
 1. El nombre: sólo letras, números, guion y guion bajo, y que no lo use otra sesión viva.
 2. El tope: si ya trabajan tantas como el tope, no abre.
 
+**El encargo en un archivo.** Cuando el encargo nombra comandos (el texto de una ficha sobre un freno, un «sed -i»), va
+en un archivo con `--task-file <archivo>`, en lugar de `-- <encargo>`. Escrito en la consola, el freno de las escrituras
+lo lee como un comando de la coordinadora y puede frenar el `open`. Con el archivo, el texto no pasa por la consola. El
+archivo va en UTF-8, o en UTF-16 con su marca (el que escribe PowerShell 5.1). Un archivo que no se lee, vacío, que no es
+texto o junto con un encargo después de `--` es un error, y no abre.
+
 **Los nombres de las sesiones nuevas.** Sin `--name` (o con `--name auto`), `open` toma el primer nombre libre de
 `coordination.session_names`. Agotada la lista, sigue con número: `Tero-2`, `Hornero-2`, y después `Tero-3`. Sin esa
 configuración no abre y pide el nombre, como siempre; por eso «auto» ya no sirve como nombre de una sesión. Con
