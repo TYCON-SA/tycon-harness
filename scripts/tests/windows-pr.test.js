@@ -295,6 +295,22 @@ test('T12 @story-10.4 @ac-12 lint-install: las pruebas de la instalación corren
   assert.strictEqual((src.match(/^test\('[^']*@lint-install /gm) || []).length, 4);
 });
 
+// 🔴 Falla con: el Windows del pedido no corre las pruebas de los lanzamientos (un .cmd de verdad, el comando copiado,
+//    el número del portón), o cuenta como verde una salteada.
+test('T12b @fix-T-1118 windows-launch: las pruebas de los lanzamientos corren todas en Windows, y salteadas no son verde', () => {
+  const tap = (pass, fail = 0, skipped = 0) => `# pass ${pass}\n# fail ${fail}\n# skipped ${skipped}\n`;
+  assert.ok(W.STEP_IDS.edges.includes('windows-launch'), 'el paso es del escenario edges');
+  assert.strictEqual(W.WINDOWS_LAUNCH, '@windows-launch');
+  assert.strictEqual(W.windowsLaunchVerdict(tap(3), 0).status, 'ok');
+  assert.strictEqual(W.windowsLaunchVerdict(tap(2, 0, 1), 0).status, 'not_measured', 'el .cmd salteado no es verde');
+  assert.strictEqual(W.windowsLaunchVerdict(tap(2), 0).status, 'not_measured', 'faltan pruebas');
+  assert.strictEqual(W.windowsLaunchVerdict(tap(2, 1), 1).status, 'finding');
+  assert.ok(W.windowsLaunchVerdict(tap(0), 1).blocked, 'ninguna corrió');
+  // el filtro encuentra las tres en la suite de verdad
+  const src = fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'tests', 'tooling-portable.test.js'), 'utf8');
+  assert.strictEqual((src.match(/^test\('[^']*@windows-launch/gm) || []).length, 3);
+});
+
 test('T13 @fix-T-908 git-in-workdir: qué git contestó, y el veredicto de la variable en cada Node', () => {
   assert.ok(W.STEP_IDS.edges.includes('git-in-workdir'), 'el paso es del escenario edges');
   assert.strictEqual(W.whichGit('git version 2.47.1.windows.1'), 'real');

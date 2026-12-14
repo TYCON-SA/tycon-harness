@@ -13,6 +13,10 @@
  *   · En Windows `npx` (y `npm`, `jest`…) es un `npx.cmd`, que Node no lanza sin shell: vitest y jest nunca correrían y
  *     el gate daría un rojo con totales vacíos. `runCheckLaunch()` lo lanza por el bash de
  *     Git, y `canLaunch()` —lo que mira test-gate.sh antes de la salida 5— usa la misma búsqueda.
+ *   · Lo mismo pasa con `az`, `claude` y `codex` en el resto del arnés (los procesos de la noche, el alta del sitio, el
+ *     observador de instintos, los ganchos de Azure): `spawnTool()` los lanza por la misma búsqueda.
+ *   · Un comando `node <ruta>` que el arnés le da a una persona tiene que correr copiado en el bash de Git, donde una `\`
+ *     es un escape: `consolePath()` escribe la ruta para que se pueda copiar.
  *
  * ── CÓMO SE PRUEBA SIN WINDOWS ──────────────────────────────────────────────────────────────────
  * Nada lee `process.platform` por su cuenta: la plataforma, el `execFileSync`, el disco y la búsqueda del bash se
@@ -196,6 +200,67 @@ function runCheckLaunch(cmdArgv, ctx = {}) {
 }
 
 /**
+ * Con qué se lanza una herramienta de afuera por su nombre (`az`, `claude`, `codex`), sin shell. En Windows `az` es un
+ * `az.cmd`, y `claude` y `codex` instalados con npm son `.cmd`: lanzarlos por su nombre con `spawnSync` sale ENOENT o
+ * EINVAL, y la herramienta, aunque esté instalada, «no está». Va por `runCheckLaunch()`: un `.cmd` por el bash de Git, un
+ * `.exe` tal cual. Un `.js` (el doble de las pruebas) corre con el Node de este proceso, en todos los sistemas.
+ * @returns {{file: string|null, args: string[], error: string|null}}  `file: null` = no se lanza; `error` dice por qué
+ */
+function toolLaunch(bin, args = [], ctx = {}) {
+  if (/\.[cm]?js$/i.test(String(bin || ''))) return { file: ctx.nodePath || process.execPath, args: [bin, ...args], error: null };
+  return runCheckLaunch([bin, ...args], ctx);
+}
+
+/**
+ * `spawnSync` de una herramienta lanzada por `toolLaunch()`, con `windowsHide`. Si no se puede lanzar, devuelve lo que
+ * devolvería `spawnSync` con un error: `status: null` y `error` con `code: 'ENOLAUNCH'` y el motivo en el mensaje.
+ * `ctx.spawnSync` es para las pruebas.
+ */
+function spawnTool(bin, args = [], opts = {}, ctx = {}) {
+  // la herramienta se busca en el PATH del proceso que se va a lanzar: el de `opts.env` si lo trae
+  const l = toolLaunch(bin, args, ctx.env || !opts.env ? ctx : { ...ctx, env: opts.env });
+  if (!l.file) {
+    const empty = opts.encoding ? '' : Buffer.alloc(0);
+    return { pid: 0, output: [null, empty, empty], stdout: empty, stderr: empty, status: null, signal: null,
+      error: Object.assign(new Error(l.error), { code: 'ENOLAUNCH' }) };
+  }
+  // Por el bash de Git, un argumento que empieza con `/` (`--scope /subscriptions/…`) se convertiría en una ruta de Windows
+  // (`C:/Program Files/Git/subscriptions/…`): con MSYS_NO_PATHCONV y MSYS2_ARG_CONV_EXCL cada argumento llega tal cual
+  const viaBash = l.file !== bin && l.args[0] === '-c' && l.args[1] === 'exec "$0" "$@"';
+  const env = viaBash ? { ...(opts.env || process.env), MSYS_NO_PATHCONV: '1', MSYS2_ARG_CONV_EXCL: '*' } : opts.env;
+  return (ctx.spawnSync || require('child_process').spawnSync)(l.file, l.args, { ...opts, ...(env ? { env } : {}), windowsHide: true });
+}
+
+/**
+ * Como `execFileSync`, por `toolLaunch()`: devuelve la salida y tira si no se pudo lanzar (`code: 'ENOLAUNCH'`), si
+ * no arrancó o si salió con otro código que 0 (con `status`, `stdout` y `stderr`, como el error de `execFileSync`).
+ */
+function execTool(bin, args = [], opts = {}, ctx = {}) {
+  const r = spawnTool(bin, args, opts, ctx);
+  if (r.error) throw r.error;
+  if (r.status !== 0) {
+    throw Object.assign(new Error(`${bin} salió ${r.status === null ? `por ${r.signal || 'una señal'}` : r.status}`),
+      { status: r.status, signal: r.signal, stdout: r.stdout, stderr: r.stderr });
+  }
+  return r.stdout;
+}
+
+/**
+ * La ruta de un archivo para un comando que el arnés le da a una persona o a un agente (`node <ruta> …`), escrita para
+ * que se pueda copiar tal cual. En Windows las `\` van como `/`: el bash de Git lee cada `\` como un escape y la ruta
+ * `D:\a\…\marker.js` llega como `D:a…marker.js`; node, PowerShell y cmd leen igual la `/`. Una ruta con caracteres
+ * comunes va sin comillas; una con espacios u otros, entre comillas dobles (las leen igual bash, zsh, PowerShell y cmd);
+ * una con `"`, `$`, comilla invertida, `%`, `!` o `\`, entre comillas simples, como la lee bash.
+ */
+function consolePath(p, platform = process.platform) {
+  let s = String(p == null ? '' : p);
+  if (platform === 'win32') s = s.replace(/\\/g, '/');
+  if (/^[A-Za-z0-9_./:@+=,-]+$/.test(s)) return s;
+  if (!/["$`%!\\\r\n]/.test(s)) return `"${s}"`;
+  return `'${s.replace(/'/g, "'\\''")}'`;
+}
+
+/**
  * ¿`run-check` puede lanzar `cmd`? Lo mira test-gate.sh ANTES de correr la suite, para salir 5 («no pude correr las
  * pruebas») en vez de dejar un rojo con totales vacíos (`command -v npx` en
  * Git Bash encuentra el guion `npx`, pero run-check no lo podría lanzar sin esta búsqueda). Usa la MISMA búsqueda que `runCheckLaunch()`.
@@ -222,7 +287,7 @@ function canLaunch(cmd, ctx = {}) {
   return { ok: false, reason: seen.length ? `«${cmd}» está en ${seen[0]} pero no se puede ejecutar` : `«${cmd}» no está en el PATH` };
 }
 
-module.exports = { whichCommand, findBinary, windowsLookup, runCheckLaunch, canLaunch };
+module.exports = { whichCommand, findBinary, windowsLookup, runCheckLaunch, canLaunch, toolLaunch, spawnTool, execTool, consolePath };
 
 // A mano (y desde test-gate.sh):  node lib/portable-tools.js can-launch <programa>   → 0 se puede · 1 no (motivo a stderr)
 if (require.main === module) {

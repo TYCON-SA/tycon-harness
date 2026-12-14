@@ -73,7 +73,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+// `az` es un .cmd en Windows: se lanza por el ayudante común, que lo resuelve (portable-tools.js)
+const { spawnTool } = require('../../../skills/tycon-pipeline/scripts/lib/portable-tools.js');
 
 const API = '2024-03-01';
 const CUOTA_MIN = 0.023;
@@ -199,7 +200,7 @@ function corredor({ ensayo, salida, dirTmp }) {
    * con su código: nunca «sin motivo», y nunca como si Azure hubiera contestado.
    */
   const az = (args) => {
-    const r = spawnSync(AZ(), args, { encoding: 'utf8', timeout: 900000, env: azEnv() });
+    const r = spawnTool(AZ(), args, { encoding: 'utf8', timeout: 900000, env: azEnv() });
     if (r.error) return { status: null, stdout: '', stderr: `no pude correr az (${r.error.code || r.error.message})` };
     return { status: r.status, stdout: String(r.stdout || ''), stderr: String(r.stderr || '') };
   };
@@ -639,7 +640,7 @@ function main(argv) {
   }
   const ensayo = modo === 'dry-run';
   if (!ensayo) {
-    const s = spawnSync(AZ(), ['account', 'show', '-o', 'json'], { encoding: 'utf8', timeout: 60000, env: azEnv() });
+    const s = spawnTool(AZ(), ['account', 'show', '-o', 'json'], { encoding: 'utf8', timeout: 60000, env: azEnv() });
     // que az no corra (no está, o se cortó) no es «sin sesión»: se dice cuál de las dos es
     if (s.error) {
       process.stderr.write(`🔴 no pude correr az (${s.error.code || s.error.message}): instalalo o revisá el PATH y volvé a lanzarlo\n`);
