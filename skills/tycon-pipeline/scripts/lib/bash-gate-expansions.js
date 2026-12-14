@@ -255,11 +255,14 @@ function pelarEnv(tramo) {
   if (k >= piezas.length || path.basename(palabra(k).replace(/^\(+/, '')) !== 'env') return { carpetas: [], resto: t };
   const carpetas = [];
   let j = k + 1;
+  // `env` toma por asignación toda palabra con `=` (`BASH_FUNC_x%%=…`), también después de `--`
+  let opciones = true;
   while (j < piezas.length) {
     const w = palabra(j);
     let m;
-    if (/^[A-Za-z_]\w*=/.test(w)) { j++; continue; }
-    if (w === '--') { j++; break; }
+    if (opciones && w === '--') { opciones = false; j++; continue; }
+    if ((!opciones || !w.startsWith('-')) && w.includes('=')) { j++; continue; }
+    if (!opciones) break;
     // `-S` lleva la orden en su valor, pegado (`-S"…"`, `--split-string=…`) o en la palabra siguiente: el tramo queda
     // como está y la orden de adentro va en `partida`, para mirarla como un comando anidado
     if ((m = /^-[iv0]*S(.*)$|^--split-string(?:=(.*))?$/s.exec(w))) {

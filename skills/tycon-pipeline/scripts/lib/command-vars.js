@@ -695,13 +695,24 @@ function expandirRuta(cmd, raw, opts = {}) {
     return { valor: raw, sinResolver: nombres.length ? nombres : ['$(…)'] };
   };
   try {
-    const h = analizarHeredocs(cmd);
-    if (noSeLee(h.texto, h.sinCierre)) return todas();
+    const { h, sinLeer } = lecturaDe(cmd);
+    if (sinLeer) return todas();
     const r = expandirRutaSinRed(cmd, raw, opts);
     // un destino escrito entre comillas simples (a nivel del shell) es literal: no se expande nada
     if ((!r.sinResolver.length || r.parcial !== undefined) && posicionesDe(h.texto, raw).some((p) => p < h.texto.length && enComillasSimples(h.texto, p))) return todas();
     return r;
   } catch { return todas(); }
+}
+
+// Los heredocs del comando y si se lee, del último comando pedido: las dos dependen sólo del texto. Un guion de shell
+// que se lee entero pide una ruta por cada destino, siempre con el mismo texto: sin esto, uno de 170 KB se recorre mil
+// veces por comando
+let ultimaLectura = null;
+function lecturaDe(cmd) {
+  if (ultimaLectura && ultimaLectura.cmd === cmd) return ultimaLectura;
+  const h = analizarHeredocs(cmd);
+  ultimaLectura = { cmd, h, sinLeer: noSeLee(h.texto, h.sinCierre) };
+  return ultimaLectura;
 }
 
 function posicionesDe(s, raw) {
@@ -739,4 +750,10 @@ function expandirRutaSinRed(cmd, raw, opts) {
   return { valor: resultados[0].valor, sinResolver: [], ...(resultados.some((r) => r.temporal) ? { temporal: true } : {}), ...(alternativas.length ? { alternativas } : {}) };
 }
 
-module.exports = { asignaciones, expandirRuta, carpetaDeMktemp, sinCuerposDeHeredoc, abreComillasDobles, cadenaAnsiC, sinEscapesDelShell, sinComillasPegadas };
+// Lo que `env` toma por asignación: toda palabra con un `=` antes del programa, también entre comillas o escapado
+// (`BASH_FUNC_x%%=…`, `'A B=1'`, `A\ B=1`, `$'a\'b=1'`). Sólo mira adelante hasta el `=`, sin consumir nada: la palabra
+// la come quien la usa. Cada pedazo se lee de una sola forma (un `$` suelto no va seguido de comilla), sin caminos que
+// crezcan al doble con cada `$'…'` (T-1095)
+const ASIGNACION_DE_ENV = String.raw`(?=(?:\$'(?:\\[^=]|[^'\\=])*'|'[^'=]*'|"(?:\\[^=]|[^"\\=])*"|\\[^=]|\$(?!')|[^\s'"\\=$])*(?:\\?=|\$'(?:\\[^=]|[^'\\=])*\\?=|'[^'=]*=|"(?:\\[^=]|[^"\\=])*\\?=))`;
+
+module.exports = { ASIGNACION_DE_ENV, asignaciones, expandirRuta, carpetaDeMktemp, sinCuerposDeHeredoc, abreComillasDobles, cadenaAnsiC, sinEscapesDelShell, sinComillasPegadas };

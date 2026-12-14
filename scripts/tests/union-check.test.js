@@ -36,6 +36,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { emptyGitConfig } = require('./lib/empty-git-config.js');
 const { spawnSync } = require('child_process');
 const { sinGitDelPadre } = require('../lib/clean-git-env.js');
 
@@ -51,7 +52,7 @@ test.after(() => { for (const d of created) fs.rmSync(d, { recursive: true, forc
 const HOME = tmp('uc-home-');
 const ENV = sinGitDelPadre({
   HOME,
-  GIT_CONFIG_GLOBAL: os.devNull,
+  GIT_CONFIG_GLOBAL: emptyGitConfig(),
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_AUTHOR_NAME: 'lab',
   GIT_AUTHOR_EMAIL: 'lab@example.invalid',

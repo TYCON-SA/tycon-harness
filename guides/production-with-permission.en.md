@@ -29,7 +29,9 @@ Two causes, and both are fixed with the same thing:
   statement: Claude Code does not ask about the gate on top of that.
 - **A brake** forbids every other path to that database: direct `sqlcmd`, `az sql`, a connection
   string (the server is recognized in `Server`, `Data Source`, `Address`, `Network Address` and `Failover Partner`,
-  also with the quotes or backslashes stuck to it that the shell joins), reading the key from the Keychain, writing the
+  also with the quotes or backslashes stuck to it that the shell joins; a server that comes from a substitution, a
+  variable or braces, `Server=$(…)`, is treated as production, and a key built that way, `$(…)=<server>`, stops a
+  production server), reading the key from the Keychain, writing the
   catalog, or invoking the gate in any form other than the canonical one. It also looks inside the scripts the command runs, even if they were already
   on disk, and inside what `npm run` and `make` run. Naming the gate to read it or search for it
   (`cat`, `grep`, `less`, `git log`) is not invoking it; with a program that can run it, it is: `find -exec`,

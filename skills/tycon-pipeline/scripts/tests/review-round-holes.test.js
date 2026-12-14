@@ -26,6 +26,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { emptyGitConfig } = require('../../../../scripts/tests/lib/empty-git-config.js');
 const { execFileSync, spawnSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
@@ -51,7 +52,7 @@ function repoDeJuguete(nombre, archivos) {
   fs.mkdirSync(repo, { recursive: true });
   const git = (...a) => execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', repo, ...a], {
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
-    env: { ...process.env, GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' },
+    env: { ...process.env, GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA, GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1' },
   }).trim();
   git('init', '-q', '-b', 'feat/x');
   git('config', 'user.email', 't@t');
@@ -90,7 +91,7 @@ function corrida(sid, { tope = 3 } = {}) {
   const story = path.join(historias.repo, 'specs', 'story-9.9-sello.md');
   const env = {
     ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_LANE_LLM: '0', TYCON_HOME: '',
-    TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1',
+    TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1',
   };
   for (const k of ['NODE_TEST_CONTEXT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'TYCON_STATE_DIR', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[k];
   const correr = (script, args) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env, input: '', cwd: codigo.repo, windowsHide: true });
@@ -252,7 +253,7 @@ test('T2c VueltaDeMain_ClonSinOriginMain_MainLocalAtrasada (T-784) — la mezcla
   // otro pedido entra a main en el remoto
   const otro = path.join(tmp('rrh-otro-'), 'otro');
   execFileSync('git', ['clone', '-q', '-b', 'main', bare, otro], { windowsHide: true });
-  const go = (...a) => execFileSync('git', ['-c', 'maintenance.auto=false', '-C', otro, ...a], { windowsHide: true, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+  const go = (...a) => execFileSync('git', ['-c', 'maintenance.auto=false', '-C', otro, ...a], { windowsHide: true, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
   fs.writeFileSync(path.join(otro, 'src', 'a.js'), CINCO.replace('const cuatro = 4;', 'const cuatro = 40;'));
   go('commit', '-qam', 'otro pedido');
   go('push', '-q', 'origin', 'main');
@@ -285,7 +286,7 @@ test('T2e PuntoComunConMain_ConOriginMain_LaLocalNoCuenta (T-784) — sólo orig
   // la main de otro clon, traída con un pull, tampoco
   const otro = path.join(tmp('rrh-otro-'), 'otro');
   execFileSync('git', ['clone', '-q', '-b', 'feat/x', r.repo, otro], { windowsHide: true });
-  const go = (...a) => execFileSync('git', ['-c', 'maintenance.auto=false', '-C', otro, ...a], { windowsHide: true, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+  const go = (...a) => execFileSync('git', ['-c', 'maintenance.auto=false', '-C', otro, ...a], { windowsHide: true, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
   go('checkout', '-q', '-b', 'main');
   fs.writeFileSync(path.join(otro, 'src', 'b.js'), 'module.exports = 9;\n');
   go('add', '.');

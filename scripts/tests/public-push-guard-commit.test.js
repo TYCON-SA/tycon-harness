@@ -14,6 +14,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { emptyGitConfig } = require('./lib/empty-git-config.js');
 const { spawnSync } = require('child_process');
 
 const REPO = path.resolve(__dirname, '..', '..');
@@ -41,7 +42,7 @@ function lab(t, { esPublico = true, lista = true } = {}) {
   fs.writeFileSync(archivoLista, JSON.stringify({ terminos: [{ patron: TERMINO, categoria: 'cliente' }], permitidos: [] }));
   const env = {
     ...Object.fromEntries(['PATH', 'SystemRoot', 'TEMP', 'TMP', 'TMPDIR', 'ComSpec', 'PATHEXT', 'LANG'].filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]])),
-    HOME: home, USERPROFILE: home, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull,
+    HOME: home, USERPROFILE: home, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(),
     // `lista: null` es una máquina sin lista declarada; `false`, una declarada que no está
     ...(lista === null ? {} : { TYCON_PUBLISH_DENYLIST: lista ? archivoLista : path.join(root, 'no-esta.json') }),
     ...(esPublico ? { TYCON_PUBLIC_PUSH_TREAT_AS_PUBLIC: publico } : {}),

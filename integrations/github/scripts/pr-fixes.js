@@ -9,7 +9,7 @@
 //                           ninguna así, `no_encontrado`. Una cancelada no se relanza nunca: alguien la cortó a propósito
 //   ci.why                  por qué salió en rojo la CI de una punta (`commit`), del registro de sus trabajos en rojo, con
 //                           el mismo lector que la caída de la cola: `{ kind, text, jobs }`. `kind` es `constancia` (falta
-//                           la del dueño), `controles`, `suites` o `paso` (un rojo que el informe de la CI explica), o
+//                           la del dueño), `controles`, `calidad`, `suites` o `paso` (un rojo que el informe de la CI explica), o
 //                           `azar` si ningún trabajo en rojo dice por qué (se cayó la máquina, se cortó, la red): ése es
 //                           el que se puede relanzar. `cancelado` si las únicas en rojo son canceladas: no es azar. Sin
 //                           corrida fallada, `no_encontrado`. De cada flujo cuenta sólo la ejecución más nueva, y

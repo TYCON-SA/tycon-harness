@@ -108,6 +108,109 @@ function pruebaRevisadaDe(cmd, cwd, sesion) {
   };
 }
 
+// ── El laboratorio de una prueba de shell ───────────────────────────────────────────────────────────────────────
+// Una prueba que arma un repo en una carpeta de `mktemp -d` y mergea ahí (`( cd "$LAB/repo" && git merge -q rama )`) no
+// le trae nada a un repo real. Juzgado en la carpeta desde la que corre la prueba, donde `rama` no existe, ese merge
+// frena con «no pude ver qué constancias trae rama», y una prueba cambiada no se puede correr fuera de la CI.
+
+// lo que mueve la historia, el índice o el árbol del repo donde corre, escrito tal cual: sin opciones de git antes del
+// subcomando (`-C`, `-c`, `--git-dir`) ni una variable delante
+const INTEGRA = /^git[ \t]+(?:merge|rebase|cherry-pick|revert|reset|read-tree|stash|switch|checkout|branch|update-ref|pull)(?=[ \t]|$)/;
+// lo que corre otro programa desde git (`rebase --exec`): ése se sigue mirando
+const CORRE_OTRO = /(?:^|[ \t])(?:-x|--exec)(?=[ \t=]|$)/;
+// lo que puede hacer que la carpeta del laboratorio sea otro repo, en cualquier renglón: un repo o un árbol puesto con
+// una variable o una opción de git, un `.git` que dice `gitdir:`, o un enlace o un montaje
+const OTRO_REPO = /\bGIT_(?:DIR|WORK_TREE|COMMON_DIR|OBJECT_DIRECTORY|NAMESPACE)\b|core\.worktree|--work-tree|--git-dir|gitdir|separate-git-dir|(?:^|[;&|({])[ \t]*(?:sudo[ \t]+)?(?:ln|mount)(?=[ \t])/im;
+// un grupo que empieza entrando a una subcarpeta del laboratorio: `( cd "$LAB/repo" && …`
+const GRUPO_EN_CARPETA = /^([ \t]*\([ \t]*)(cd[ \t]+("?)\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))((?:\/[\w.-]+){1,2})\3[ \t]*&&.*)$/;
+// un cambio de carpeta más adentro de la cadena, también adentro de un texto que corre otro shell o con la opción de un
+// programa (`env -C`, `sudo -D`): lo que va después ya no corre en el laboratorio
+const OTRO_CD = /(?:^|[\s;&|("'])(?:cd|pushd|popd|chdir)(?=[\s;&|)"']|$)|OLDPWD|(?:^|\s)(?:-C|-D|--chdir)(?=[\s=]|$)/;
+// el renglón que abre un heredoc, con su marca
+const ABRE_HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1/;
+
+/**
+ * El texto de una prueba de shell (`x.test.sh`) sin los git de `INTEGRA` que corren sólo en su laboratorio, para el
+ * freno de las constancias. Corren ahí los que van encadenados con `&&` desde el `cd` que abre un grupo
+ * (`( cd "$V/sub" && … && git merge rama; … )`): si el `cd` falla, no corren, y lo de después de un `;` no cuenta. La
+ * cadena no puede cambiar otra vez de carpeta (otro `cd`, `pushd`, `popd`, `$OLDPWD`, `env -C`), tampoco adentro de un
+ * texto (`bash -c "cd …"`).
+ * La carpeta es del laboratorio cuando `$V` se asigna una sola vez en toda la prueba, con `V=$(mktemp -d)`
+ * (`carpetaDeMktemp`, la misma regla que el freno usa para lo que se descomprime), no se borra, ni se lee, ni se
+ * cambia de otro modo, y ningún renglón que la nombra hace de ella una copia enlazada de otro repo (`git worktree
+ * add`). `sub` es obligatoria, tiene a lo sumo dos partes, sin `..`, y la primera no existe en la raíz del disco: si
+ * `$V` quedara vacío (falla `mktemp`, o se asignó en una función o en un subshell), el `cd` va a una carpeta que no
+ * existe y no corre nada (`cd ""`, en cambio, no falla). Con cualquier señal de otro repo (`OTRO_REPO`, en la prueba o
+ * en el comando que la corre) el texto queda como está. Un grupo partido en renglones con `\` se lee unido, salvo que
+ * alguno traiga un comentario o un heredoc; un renglón del cuerpo de un heredoc no abre un grupo. Lo demás del texto
+ * no cambia, y lo que no es un git de `INTEGRA` (lo que escribe el grupo, un `git push`) se sigue mirando como siempre.
+ * Límite conocido: una copia enlazada armada en otra carpeta y llevada después al laboratorio (`mv`, `cp -R`) no se ve.
+ */
+function sinIntegracionesDelLaboratorio(archivo, texto, cmd = '') {
+  if (typeof texto !== 'string' || !PRUEBA_DE_SHELL.test(path.basename(String(archivo || '')))) return texto;
+  if (!texto.includes('mktemp') || OTRO_REPO.test(texto) || OTRO_REPO.test(String(cmd))) return texto;
+  const { carpetaDeMktemp } = require('./bash-gate-archives.js');
+  const { partesDelCd } = require('./bash-gate-cd-parts.js');
+  const fisicas = texto.split('\n');
+  // para buscar una copia enlazada, cada renglón con sus continuaciones (`git worktree add \` y la carpeta abajo)
+  const unidos = texto.replace(/\\\r?\n/g, ' ').split('\n');
+  const delLab = new Map();
+  const esDelLab = (v) => {
+    if (!delLab.has(v)) {
+      const cambiada = new RegExp(`\\b(?:unset|declare|typeset|readonly|printf[ \\t]+-v)[ \\t]+(?:-\\w+[ \\t]+)*${v}\\b|\\$\\{${v}:?[=?]|\\b${v}\\+=`).test(texto)
+        || unidos.some((l) => /worktree/i.test(l) && new RegExp(`\\$\\{?${v}\\b`).test(l));
+      delLab.set(v, !cambiada && carpetaDeMktemp(texto, `$${v}`) !== null);
+    }
+    return delLab.get(v);
+  };
+  const sigue = (l) => /(?:^|[^\\])(?:\\\\)*\\$/.test(l);
+  const salida = [];
+  let cambio = false;
+  let marca = null;
+  for (let i = 0; i < fisicas.length; i++) {
+    const l = fisicas[i];
+    // el cuerpo de un heredoc es texto hasta su marca: pasa tal cual
+    if (marca !== null) { salida.push(l); if (l.trim() === marca) marca = null; continue; }
+    const abre = ABRE_HEREDOC.exec(l);
+    if (abre) { marca = abre[2]; salida.push(l); continue; }
+    // el grupo con sus renglones de continuación, si ninguno trae un comentario o un heredoc
+    let fin = i;
+    while (sigue(fisicas[fin]) && fin + 1 < fisicas.length) fin++;
+    const rango = fisicas.slice(i, fin + 1);
+    const unido = rango.map((x, k) => (k < rango.length - 1 ? x.slice(0, -1) : x)).join('');
+    const m = GRUPO_EN_CARPETA.exec(unido);
+    const limpio = m && !rango.some((x) => x.includes('#') || x.includes('<<'));
+    const nuevo = limpio ? delLaboratorio(m) : null;
+    if (nuevo === null) { salida.push(l); continue; }
+    salida.push(nuevo);
+    i = fin;
+    cambio = true;
+  }
+  return cambio ? salida.join('\n') : texto;
+
+  // el grupo sin sus git de INTEGRA, o null si no corre sólo en el laboratorio o no tiene ninguno
+  function delLaboratorio([, abre, resto, , v1, v2, sub]) {
+    const partes = sub.split('/').filter(Boolean);
+    if (partes.includes('..') || fs.existsSync(path.join(path.parse(process.cwd()).root, partes[0]))) return null;
+    const corte = partesDelCd(resto);
+    if (!corte) return null;
+    const enLaCadena = tramos(corte.antes).map((t) => t.trim());
+    if (enLaCadena.slice(1).some((t) => OTRO_CD.test(t))) return null;
+    const quitar = enLaCadena.filter((t) => INTEGRA.test(t) && !CORRE_OTRO.test(t));
+    if (!quitar.length || !esDelLab(v1 || v2)) return null;
+    // cada tramo en su lugar, en orden: el mismo texto en otro tramo (adentro de un `bash -c "…"`) queda como está
+    let antes = '';
+    let desde = 0;
+    for (const t of enLaCadena) {
+      const en = corte.antes.indexOf(t, desde);
+      if (en < 0) return null;
+      antes += corte.antes.slice(desde, en) + (quitar.includes(t) ? 'true' : t);
+      desde = en + t.length;
+    }
+    return `${abre}${antes}${corte.antes.slice(desde)}${corte.despues}`;
+  }
+}
+
 /**
  * Los guiones de shell que ya están en el disco y el comando corre (`bash g.sh`, `. g.sh`, `./g.sh`), y los que ellos
  * corren, hasta tres niveles: [{ archivo, texto, grande }]. El freno de historias mira sus renglones como comandos de la
@@ -291,4 +394,4 @@ function renglonesQueLanzan(guiones) {
   return [...new Set(guiones.filter((g) => !g.grande).flatMap((g) => comandosAnidados(g.texto).flatMap((sub) => tramos(sub))).filter((t) => LANZA_GUION.test(t)))];
 }
 
-module.exports = { PRUEBA_DE_SHELL, pruebasQueSoloCorre, pruebaRevisadaDe, guionesDeShellQueCorre, renglonesQueLanzan, conArgumentos, conPalabrasDeLosFor, renglonesQueEscriben };
+module.exports = { PRUEBA_DE_SHELL, pruebasQueSoloCorre, pruebaRevisadaDe, sinIntegracionesDelLaboratorio, guionesDeShellQueCorre, renglonesQueLanzan, conArgumentos, conPalabrasDeLosFor, renglonesQueEscriben };

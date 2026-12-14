@@ -10,7 +10,8 @@
  *   T1  `juntar` acepta la repetición de un camino corto sobre el mismo cambio: sin sellos, la misma huella del carril
  *       (`huella_del_carril`) hace las veces del sello; otra huella, o ninguna, no junta
  *   T2  `mark-adversarial-skipped` en un camino corto da el salteo que firma el dueño, no «no hay corrida»
- *   T3  `freeze-adversarial --adhoc` da los args del pase de un camino corto: el laboratorio, la base y la huella
+ *   T3  `freeze-adversarial --adhoc` da los args del pase de un camino corto: el laboratorio, la base, la huella y la
+ *       carpeta de las constancias (`runDir`)
  *   T4  la huella que viene en los args sale en el resultado: con la herramienta Workflow también se puede juntar
  *   T6  (T-867) una huella escrita a mano en el pase y en la repetición no alcanza: vale la que anotó el arnés al lanzar
  *   T7  (T-867) `juntar` por la línea de comandos toma la huella anotada en el carril y la pone en el resultado
@@ -31,6 +32,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { emptyGitConfig } = require('../../../../scripts/tests/lib/empty-git-config.js');
 const { execFileSync, spawnSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
@@ -97,7 +99,7 @@ function repo() {
   const dir = tmp('adhoc-repo-');
   const git = (...a) => execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', dir, ...a], {
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
-    env: { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: '2026-01-01T10:00:00', GIT_COMMITTER_DATE: '2026-01-01T10:00:00' },
+    env: { ...process.env, GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: '2026-01-01T10:00:00', GIT_COMMITTER_DATE: '2026-01-01T10:00:00' },
   });
   git('init', '-q', '-b', 'main');
   fs.mkdirSync(path.join(dir, 'scripts', 'lib'), { recursive: true });
@@ -126,7 +128,7 @@ test('T2 Salteo_CaminoCorto_Firmable (T-753) — en un camino corto, el salteo d
   const dir = repo();
   const sid = 's-adhoc-753';
   conCarril(home, sid, path.join(dir, 'scripts', 'lib', 'plan-review.js'));
-  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_HOME: '', TYCON_LANE_LLM: '0', GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_HOME: '', TYCON_LANE_LLM: '0', GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1' };
   for (const k of ['NODE_TEST_CONTEXT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'TYCON_STATE_DIR']) delete env[k];
   const r = spawnSync(process.execPath, [MARKER, 'mark-adversarial-skipped', '--adhoc', '--reason', 'una lente no puede correr: el freno de escrituras frena su laboratorio'],
     { cwd: dir, env, encoding: 'utf8', input: '', windowsHide: true });
@@ -140,7 +142,7 @@ test('T2 Salteo_CaminoCorto_Firmable (T-753) — en un camino corto, el salteo d
 // ── T3 y T4: los args del pase en un camino corto ──────────────────────────────────────────────────────────────────
 
 const entornoDe = (home, sid, extra = {}) => {
-  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_HOME: '', TYCON_LANE_LLM: '0', GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', ...extra };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_HOME: '', TYCON_LANE_LLM: '0', GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1', ...extra };
   for (const k of ['NODE_TEST_CONTEXT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'TYCON_STATE_DIR']) delete env[k];
   return env;
 };
@@ -160,6 +162,8 @@ test('T3 Congelar_CaminoCorto_DaElLaboratorioYLaHuella (T-753) — sin ejecució
   assert.ok(fs.existsSync(o.laboratorio) && /hunter-lab\.js$/.test(o.laboratorio), r.stdout);
   assert.match(o.huella_del_carril, /^[0-9a-f]{16,}$/);
   assert.deepEqual(o.repos.map((x) => x.repo), [dir]);
+  // la carpeta de las constancias del pase va declarada: la que acepta la lista del carril, no la temporal de la sesión (T-1092)
+  assert.equal(o.runDir, path.join(dir, '.advisors', 'pipeline-runs', 'adversarial-sin-corrida').replace(/\\/g, '/'));
   assert.equal(o.sellos, undefined, 'el camino corto no congela: no inventa sellos');
   // la hora del pase queda en el carril: la prueba de un pase anterior sobre otro código no cuenta
   const deLaHora = () => JSON.parse(fs.readFileSync(path.join(state, 'adhoc', `${sid}.json`), 'utf8')).paseLanzado;

@@ -15,6 +15,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { emptyGitConfig } = require('./lib/empty-git-config.js');
 const { spawn, spawnSync } = require('child_process');
 
 const lab = require('./lib/product-lab.js');
@@ -513,7 +514,7 @@ test('T47 Lab_EntornoSinCredenciales @story-8.193 @ac-31', () => {
 
 test('T48 Lab_ConVariablesDeGit_NoTocaElRepoDelPadre @story-8.193 @ac-31', () => {
   const control = carpeta();
-  const fecha = { GIT_AUTHOR_DATE: '1790000000 +0000', GIT_COMMITTER_DATE: '1790000000 +0000', GIT_CONFIG_GLOBAL: os.devNull };
+  const fecha = { GIT_AUTHOR_DATE: '1790000000 +0000', GIT_COMMITTER_DATE: '1790000000 +0000', GIT_CONFIG_GLOBAL: emptyGitConfig() };
   const g = (args) => spawnSync('git', ['-c', 'user.name=Lab', '-c', 'user.email=lab@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', ...args], { cwd: control, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: control, ...fecha } });
   g(['init', '-q', '-b', 'main']);
   fs.writeFileSync(path.join(control, 'x.txt'), 'x\n');

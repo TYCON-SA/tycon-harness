@@ -20,6 +20,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { emptyGitConfig } = require('./lib/empty-git-config.js');
 const http = require('http');
 const { spawn, spawnSync } = require('child_process');
 
@@ -60,7 +61,7 @@ function lab(t) {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const out = path.join(root, 'salida');
   const clone = path.join(root, 'clon');
-  spawnSync('git', ['init', '--quiet', clone], { encoding: 'utf8', env: { ...cleanEnv(), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull, HOME: root } });
+  spawnSync('git', ['init', '--quiet', clone], { encoding: 'utf8', env: { ...cleanEnv(), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(), HOME: root } });
   return { root, out, clone, title: path.join(out, 'pr-title.txt'), body: path.join(out, 'pr-body.txt') };
 }
 
@@ -72,7 +73,7 @@ function persistCredential(fx, url = 'https://github.com/', header = HEADER) {
 
 function run(fx, args, env = {}) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [SCRIPT, ...args], { env: { ...cleanEnv(), HOME: fx.root, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull, ...env } });
+    const child = spawn(process.execPath, [SCRIPT, ...args], { env: { ...cleanEnv(), HOME: fx.root, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(), ...env } });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d) => { stdout += d; });
