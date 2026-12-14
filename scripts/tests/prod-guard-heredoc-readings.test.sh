@@ -174,8 +174,9 @@ const COMO_TEMP_DE_WINDOWS = `${COMO_WINDOWS} --require ${JSON.stringify(path.jo
 const TEMP_LAB = '/win-temp-lab/Temp';   // no existe ni se crea: está fuera de la casa y de las temporales de la Mac
 const enWindows = (cmd, entorno = {}) => corre(cmd, { NODE_OPTIONS: COMO_TEMP_DE_WINDOWS, TEMP: TEMP_LAB, CLAUDE_JOB_DIR: JOB.replace(/\//g, '\\'), ...entorno });
 const aArchivo = (destino) => `cat > ${destino} <<${q}EOF${q}\n${cuerpo}\nEOF`;
+// la sesión de laboratorio vive en `/tmp` en Linux, y la de un Windows real en `C:\…`: con TEMP en `/tmp` queda donde está
 const CASOS4D = [
-  ['carpeta de la sesión con barras invertidas', enWindows(aArchivo('$CLAUDE_JOB_DIR/tmp/pr.md')), 0],
+  ['carpeta de la sesión con barras invertidas', enWindows(aArchivo('$CLAUDE_JOB_DIR/tmp/pr.md'), { TEMP: '/tmp' }), 0],
   ['/tmp es la temporal de Windows', enWindows(aArchivo('/tmp/hr-t4d/pr.md')), 0],
   ['la temporal de Windows por su ruta', enWindows(aArchivo(`${TEMP_LAB}/hr-t4d/pr.md`)), 0],
   ['/tmp con la temporal en una carpeta oculta', enWindows(aArchivo('/tmp/hr-t4d/pr.md'), { TEMP: path.join(CASA, '.oculta') }), 2],
