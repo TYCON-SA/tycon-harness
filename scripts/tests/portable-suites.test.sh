@@ -367,6 +367,42 @@ let verdes = 0, vivos = 0;
 const inicio = Date.now();
 const tiempos = [];
 function seg(ms) { return `${Math.round(ms / 1000)}s`; }
+
+/**
+ * El motivo de cada caso rojo de una suite de node: el informe de node:test los junta al final, bajo «✖ failing tests:»,
+ * cada uno con su error y su `actual/expected`; la cola de la salida trae sólo los del último (T-1085: en Windows, 98
+ * rojas quedaron sin motivo legible). Devuelve un Map del renglón «✖ <caso>» (recortado) a sus renglones de motivo:
+ * dónde está, el error, hasta seis renglones más de su mensaje (de una comparación, sólo los que difieren: ahí se lee lo
+ * que `actual` resume como [Object]) y, si los trae, `actual`, `expected` y un `code` que no sea el de los assert. Las
+ * propiedades se leen sólo del bloque `{ … }` que sigue al error o a la pila, con su sangría: un mensaje que cita la
+ * salida de otro proceso trae renglones iguales. Sin renglones vacíos: windows-pr.js corta el bloque de una roja en el
+ * primero.
+ */
+function motivosNode(renglones) {
+  const motivos = new Map();
+  const desde = renglones.findIndex((l) => /^✖ failing tests:?\s*$/.test(l.trim()));
+  if (desde < 0) return motivos;
+  let caso = null;
+  let donde = '';
+  for (const crudo of renglones.slice(desde + 1)) {
+    const l = crudo.trim();
+    const at = /^test at (.+)$/.exec(l);
+    if (at && !/^\s/.test(crudo)) { caso = null; donde = at[1]; continue; }
+    if (/^✖ /.test(l) && !caso) { caso = { error: null, mensaje: [], compara: false, enProps: false, props: [], donde }; motivos.set(l, caso); continue; }
+    if (!caso || !l) continue;
+    if (caso.enProps) {
+      const prop = /^ {4}(actual|expected|code): (.*?),?$/.exec(crudo.trimEnd());
+      if (prop && !(prop[1] === 'code' && prop[2] === "'ERR_ASSERTION'")) caso.props.push(`${prop[1]}: ${prop[2]}`);
+      continue;
+    }
+    if (caso.error === null) { caso.enProps = /\s\{$/.test(l); caso.error = l.replace(/\s*\{$/, ''); continue; }
+    if (/^at /.test(l)) { caso.enProps = /\s\{$/.test(l); continue; }
+    if (l === '+ actual - expected') { caso.compara = true; continue; }
+    if (!caso.compara || /^[+-] /.test(l)) caso.mensaje.push(l);
+  }
+  for (const [k, c] of motivos) motivos.set(k, [c.donde && `en ${c.donde}`, c.error, ...c.mensaje.slice(0, 6), ...c.props].filter(Boolean));
+  return motivos;
+}
 // Cortar la corrida corta también sus suites. Cada suite es líder de su propio grupo (`detached`, abajo), así que una
 // señal al grupo de la terminal no les llega, y matar al bash de arriba dejaba a este proceso huérfano: seguía
 // lanzando suites y reteniendo memoria. Al recibir la señal, o al quedar sin el bash que lo lanzó, mata el grupo de
@@ -494,11 +530,17 @@ function siguiente() {
         const corte = (l, n) => Array.from(l.slice(0, 2 * n)).slice(0, n).join('');
         const fallas = [...new Set(renglones.map((l) => l.trim()).filter((l) => /^(❌|✖|✗|MAL\s+—|not ok\b)/.test(l)
           && !/^✖ failing tests:?$/.test(l) && !/^not ok\b.*#\s*(TODO|SKIP)\b/i.test(l)))];
-        const primera = fallas.length ? ` — ${corte(fallas[0], 200)}` : '';
+        const motivos = motivosNode(renglones);
+        // al resumen final, la primera falla y, si es de node, su error: el motivo se lee sin abrir el bloque
+        const deLaPrimera = fallas.length ? (motivos.get(fallas[0]) || []).filter((m) => !/^en /.test(m)) : [];
+        // «AssertionError [ERR_ASSERTION]:» o «Expected values to be strictly equal:» solos no dicen nada: va el que sigue
+        const errorPrimera = /:$/.test(deLaPrimera[0] || '') ? deLaPrimera.slice(0, 2).join(' ') : deLaPrimera[0];
+        const primera = fallas.length ? ` — ${corte(fallas[0], 200)}${errorPrimera ? ` — ${corte(errorPrimera, 200)}` : ''}` : '';
         rojas.push(`${e.ruta} (${motivo})${primera}`);
         const cola8 = renglones.slice(-8).map((l) => `     ${l}`).join('\n');
+        const conMotivo = (l) => [`       ${corte(l, 300)}`, ...(motivos.get(l) || []).map((m) => `         ${corte(m, 300)}`)].join('\n');
         const bloqueFallas = fallas.length
-          ? `     lo que falló (${fallas.length > 10 ? `los primeros 10 de ${fallas.length}` : fallas.length}):\n${fallas.slice(0, 10).map((l) => `       ${corte(l, 300)}`).join('\n')}\n     el final de su salida:\n`
+          ? `     lo que falló (${fallas.length > 10 ? `los primeros 10 de ${fallas.length}` : fallas.length}):\n${fallas.slice(0, 10).map(conMotivo).join('\n')}\n     el final de su salida:\n`
           : '';
         console.log(`❌ ${b} — ${motivo} (${seg(Date.now() - t0)})\n${bloqueFallas}${cola8}`);
         // En la CI pública, la salida ENTERA de la suite roja queda como un .log más en la carpeta que el último paso del
