@@ -292,10 +292,10 @@ jobs:
   # del pedido y antes de que entre. Un escenario por trabajo, todos a la vez: la instalación de cero desde
   # PowerShell 7 y desde el bash de Git, la actualización desde la versión publicada con el estado en el lugar de
   # siempre y BMAD 7, y los bordes (sqlite3 fuera del PATH, la firma con la carpeta escrita de otra forma). Cada uno
-  # termina con doctor sin rojos y los ganchos de arranque con su tiempo. Y `brake-suites` (T-1053): las suites portables
-  # de los frenos, con el bash de Git y el mismo corredor que las de Linux; todas juntas no entran en un pedido (en
-  # Windows tardan unas 10 veces lo de Linux) y van de noche. Las que no corren en Windows por diseño las declara el
-  # guion con su motivo. Sin setup-node, como el ensayo de arriba.
+  # termina con doctor sin rojos y los ganchos de arranque con su tiempo. Y `brake-suites-<i>-of-2` (T-1053, T-1149): las
+  # suites portables de los frenos, repartidas en dos máquinas, con el bash de Git y el mismo corredor que las de Linux;
+  # todas las portables no entran en un pedido (en Windows tardan unas 10 veces lo de Linux) y van de noche. Las que no
+  # corren en Windows por diseño las declara el guion con su motivo. Sin setup-node, como el ensayo de arriba.
   # Sin `if:` propio: espera a `checks` y corre donde ella corre (en cada pedido que no es borrador, en la cola y en el
   # push a main que no hizo la cola) y si terminó bien; si `checks` falla, el pedido ya está rojo.
   # Rojo siempre es no haber podido ensayar. Lo que encuentra pone rojo sólo con TYCON_WINDOWS_PR_MODE en `block`;
@@ -305,7 +305,7 @@ jobs:
     name: Windows en cada pedido · ${{ matrix.scenario }}
     needs: [checks]
     runs-on: windows-latest
-    # 40 min de la parte de los frenos (CAP.brakeSuites) más lo que tarda en prepararse la máquina
+    # 40 min de cada parte de los frenos (CAP.brakeSuites) más lo que tarda en prepararse la máquina
     timeout-minutes: 50
     # leer la ejecución de la punta anterior (T-737), como `checks`
     permissions:
@@ -314,7 +314,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [install-pwsh, install-gitbash, update-published, edges, brake-suites]
+        scenario: [install-pwsh, install-gitbash, update-published, edges, brake-suites-1-of-2, brake-suites-2-of-2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
