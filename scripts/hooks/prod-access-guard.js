@@ -21,12 +21,14 @@
  * —excepción, JSON ilegible, su propio reloj vencido—, sale 2 y lo anota. Con cualquier otro
  * comando deja pasar. El reloj propio vence ANTES que el `timeout` del registro, porque un
  * `timeout` vencido DEJA PASAR el comando (medido en la Task 0b: 8 s con `timeout: 3` → corrió).
+ * Y como no toda capa mira el reloj, el juicio de lo que menciona algo protegido corre vigilado en
+ * otro proceso, y con el reloj vencido no se deja pasar lo que lo menciona (T-1071: `juzgarVigilado`).
  *
  * Salida: 2 = frena (motivo por stderr) · 0 y sin salida = deja pasar.
  */
 'use strict';
 
-const RELOJ_MS = 5000;                    // el registro lo envuelve en timeout: 10
+const RELOJ_MS = 5000;                    // el lanzador de /opt lo corta a los 7 s (node-shim.sh)
 // La segunda lectura de los heredocs (S247e): cuando un `<<` puede ser texto (adentro de una comilla, de un comentario
 // o del cuerpo de otro heredoc), el freno juzga el comando dos veces, una con cada lectura, y frena si una frena. La
 // segunda la juzga este mismo archivo en un proceso aparte, con esta marca en sus argumentos (la configuración que lo
@@ -45,14 +47,76 @@ const TOPE_SEGUNDA_MS = 3000;
 const INSTALADO = (() => { try { return require('fs').statSync('/opt/tycon').isDirectory(); } catch { return false; } })();
 const costura = (nombre) => (INSTALADO ? undefined : process.env[nombre]);
 let t0 = Date.now();
-const vencido = () => Date.now() - t0 > RELOJ_MS;
+// `seVencio`: alguna capa vio el reloj vencido, aunque después siguió con una lectura gruesa. Al dejar pasar se mira
+// (`antesDePasar`): con el reloj vencido y algo protegido mencionado, el freno no decidió, y frena.
+let seVencio = false;
+const vencido = () => { const v = Date.now() - t0 > RELOJ_MS; if (v) seVencio = true; return v; };
+// `seRindio`: la lectura de las escrituras agotó su presupuesto de expansiones y siguió con una lectura gruesa, que sólo
+// frena lo que cae en una carpeta protegida o es un comodín. Con `rm -rf .tycon` detrás de `a{0..3000}` y mil palabras,
+// eso dejaba pasar. Es el motivo, para el cartel; al dejar pasar cuenta igual que el reloj vencido (`antesDePasar`).
+// Una palabra que el freno no sabe leer NO cuenta acá: la juzga ella misma (frena si cae en lo protegido) y, fuera de lo
+// protegido, «no sé» no frena a propósito (8.14, T24 de prod-access-guard.test.sh).
+let seRindio = null;
+// ¿La palabra tiene un corchete que encierra una llave, fuera de las comillas? (`z[x{a],/a]}`: el lector cierra el
+// corchete y bash abre antes la llave). Una llave con comillas o con barra no se abre, y `${…}` y `$(…)` no son llaves:
+// `sed 's/[{}]//g'`, un JSON entre comillas y `[${i}]` no cuentan. El corchete cierra como en `expandWord`: en el primer
+// `]` después de un `!` o `^` y de un `]` pegados a la apertura. En una pasada: con miles de `[` sin cerrar, una
+// expresión regular con dos tramos libres tardaba 6 s.
+const llaveEnCorchete = (w) => {
+  if (!w.includes('[') || !/[{}]/.test(w)) return false;
+  const n = w.length;
+  const abiertas = [];                              // los `[` fuera de comillas
+  const llaves = new Uint32Array(n + 1);            // cuántas llaves fuera de comillas hay antes de cada posición
+  // lo que está abierto en cada posición, de afuera hacia adentro: una comilla, `${…}`, `$(…)` o la comilla invertida. Un
+  // `}` citado adentro de `${x#'}'}` no lo cierra. Sin nada abierto, el `[` y las llaves son los de la palabra
+  const pila = [];
+  const CIERRA = { "'": "'", "$'": "'", '"': '"', '\x60': '\x60', '${': '}', '$(': ')', '(': ')' };
+  let cuenta = 0;
+  for (let i = 0; i < n; i++) {
+    llaves[i] = cuenta;
+    const c = w[i];
+    const en = pila[pila.length - 1];
+    if (c === '\\' && en !== "'") { if (i + 1 < n) llaves[++i] = cuenta; continue; }
+    if (en && c === CIERRA[en]) { pila.pop(); continue; }
+    if (en === "'" || en === "$'" || en === '\x60') continue;
+    if (c === '$' && (w[i + 1] === '{' || w[i + 1] === '(' || (w[i + 1] === "'" && en !== '"'))) { pila.push(c + w[i + 1]); llaves[++i] = cuenta; continue; }
+    if (c === '"' || c === '\x60' || (c === "'" && en !== '"')) { pila.push(c); continue; }
+    // un comentario adentro de `$(…)` llega hasta el fin del renglón: su comilla no abre nada
+    if (c === '#' && (en === '$(' || en === '(') && /[\s(;&|]/.test(w[i - 1])) { while (i + 1 < n && w[i + 1] !== '\n') llaves[++i] = cuenta; continue; }
+    if (c === '(' && (en === '$(' || en === '(')) { pila.push('('); continue; }
+    if (en) continue;
+    if (c === '[') abiertas.push(i);
+    else if (c === '{' || c === '}') cuenta++;
+  }
+  llaves[n] = cuenta;
+  let cierre = -1;
+  for (const a of abiertas) {
+    let k = a + 1;
+    if (w[k] === '!' || w[k] === '^') k++;
+    if (w[k] === ']') k++;
+    if (cierre < k) cierre = w.indexOf(']', k);
+    if (cierre < 0) return false;                   // sin un `]` más adelante, ningún corchete cierra
+    if (llaves[cierre] > llaves[a]) return true;
+  }
+  return false;
+};
+
+// 🔴 El tope de afuera (T-1071). Lo que corre el freno no siempre mira el reloj: una expansión de llaves de 30 mil
+// letras tardó 9-20 s en una sola llamada. El lanzador de /opt (node-shim.sh) lo corta a los 7 s y frena todo, pero el
+// freno también corre sin ese lanzador (el registro de ganchos de Codex lo llama directo), y un freno cortado por el
+// registro no sale 2: la herramienta deja pasar lo que no sale 2. Por eso, cuando el comando menciona algo protegido, el
+// juicio corre en un proceso aparte (`--under-watch`) y este proceso lo vigila: si no contestó a los `TOPE_VIGILADO_MS`
+// desde que arrancó el freno, frena con «no pudo decidir», con su motivo. Lo que no menciona nada protegido se juzga acá
+// mismo, como siempre: sin el costo de otro proceso.
+const VIGILADO = process.argv.includes('--under-watch');
+const TOPE_VIGILADO_MS = 6000;            // debajo de los 7 s del lanzador (node-shim.sh) y de los 10 s del registro
 
 let raw = '';
 process.stdin.on('data', (d) => { raw += d; });
 process.stdin.on('end', () => {
   try {
     if (SEGUNDA_LECTURA) require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js')).conLectura('comillas', () => decidir(raw));
-    else decidir(raw);
+    else if (VIGILADO || !juzgarVigilado(raw)) decidir(raw);
   } catch (e) { emergencia(raw, e); }
 });
 process.stdin.on('error', (e) => emergencia(raw, e));
@@ -232,8 +296,15 @@ function emergencia(texto, e) {
     fs.appendFileSync(path.join(dir, 'hook-errors.log'),
       `[${new Date().toISOString()}] prod-access-guard FALLÓ: ${(e && e.stack) || e}\n\n`, 'utf8');
   } catch { /* si ni eso se puede, queda el mensaje de abajo */ }
-  if (CRUDO.test(String(texto || '')) || nombraBorradoAzure(texto)) {
-    process.stderr.write(mensaje('el freno de producción no pudo decidir (falla propia) y este comando nombra una base o un borrado en Azure.',
+  // el criterio ancho (T-1071): una caída del juicio vigilado sale por acá, y lo que lo mandó a vigilar es la mención
+  // se busca en el evento entero y en el comando ya decodificado: en el JSON un renglón cortado o una comilla van con
+  // barras de más, y un nombre partido con ellos no se ve
+  let protegido;
+  let dicho = '';
+  try { const ti = JSON.parse(texto).tool_input || {}; dicho = String(ti.command || ti.script || ''); } catch { /* ilegible: queda el texto crudo */ }
+  try { protegido = mencionaProtegido(texto) || mencionaProtegido(dicho); } catch { protegido = CRUDO.test(String(texto || '')) || MENCION_PARCIAL.test(String(texto || '')) || nombraBorradoAzure(texto); }
+  if (protegido) {
+    process.stderr.write(mensaje('el freno de producción no pudo decidir (falla propia) y este comando nombra una base, un borrado en Azure o algo protegido.',
       [`El motivo quedó en hook-errors.log, en ${dir}.`,
        'Un freno que no pudo mirar NO deja pasar: «no sé» no es «no hay producción acá».']));
     // 🔴 Éste es el OTRO camino de bloqueo, y era el único que no dejaba línea: el freno frenó,
@@ -687,12 +758,153 @@ function segundaLectura(entrada, cmd, nombraBases) {
     process.stderr.write(r.stderr || mensaje('la otra lectura de los heredocs de este comando frena.'));
     process.exit(2);
   }
-  if (r.status !== 0 && (nombraBases || nombraBorradoAzure(cmd))) {
-    frenar('un `<<` de este comando puede ser texto o un heredoc, y la lectura que lo toma por texto no terminó; el comando nombra algo de bases.', [
+  if (r.status !== 0 && (nombraBases || mencionaProtegido(cmd))) {
+    frenar('un `<<` de este comando puede ser texto o un heredoc, y la lectura que lo toma por texto no terminó; el comando menciona algo protegido.', [
       'Escribí el comando sin un `<<` adentro de comillas o de un comentario, o partilo en dos.',
     ], { cmd }, 'no-pude-mirar');
   }
   t0 = Date.now();                                   // el reloj propio vuelve a empezar para la primera lectura
+}
+
+// ── lo protegido, en el texto crudo (T-1071) ──────────────────────────────────────────────────────────────────────
+// Lo que decide si un freno que no llegó a juzgar frena: los clientes y las cadenas de conexión (CRUDO), un borrado en
+// Azure, el catálogo, el índice, la memoria y el firewall de producción aunque sea por un pedazo del nombre, la carpeta
+// del estado, el Llavero de producción y los servidores de producción que guarda el índice (también por su primer
+// nombre). Es una búsqueda barata, sin la lectura del shell: corre justo cuando esa lectura no terminó. Sólo pesa con el
+// reloj vencido o para decidir si el juicio va vigilado; que `.tycon/harness/…` no cuente es a propósito, porque lo
+// nombran casi todos los comandos del arnés y cada uno pagaría otro proceso.
+// `.tyco` cuenta siempre, salvo `.tycon/harness` seguido de una ruta llana sin `..` que termina en un blanco, en un
+// separador del shell o en una comilla de cierre: así entran `.tycon/s''tate`, `.tycon/./state`,
+// `.tycon/harness/../state`, `.tycon/harness/$x` y `.tyco?/state`, y no paga otro proceso cada `node ~/.tycon/harness/…`.
+// La ruta llana se toma entera de una vez (el `(?=(…))\1`) y no cruza otro `.tyco` (esa ruta ya cuenta como mención):
+// cada aparición se mira hasta la siguiente, y la búsqueda no crece con el cuadrado del largo.
+const CARPETA_PROTEGIDA = /\.tyco(?!n\/harness(?:\/(?=((?:(?!\.\.|\.tyco)[\w./-])*))\1)?["']?(?:$|[\s;|&)]))/i;
+const MENCION_PARCIAL = new RegExp(`production|produccion|tycon-prod|-(?:index|memory|firewall)\\.json|${CARPETA_PROTEGIDA.source}`, 'i');
+// `cd ~/.tycon/harness && cd .. && rm -rf state`: la carpeta del arnés no cuenta, pero con un `..` más adelante se sale de
+// ella. Se busca el nombre y, desde ahí, el `..`: dos búsquedas de una pasada
+const SUBE_DE_CARPETA = /(?:^|[\s/;&|("'=])\.\.(?:$|[\s/;&|)"'])/;
+const saleDelArnes = (t) => { const k = t.toLowerCase().indexOf('.tycon'); return k >= 0 && SUBE_DE_CARPETA.test(t.slice(k + 6)); };
+// el índice está pero no se pudo leer acá (pesa demasiado, o no es un archivo común): no se sabe qué servidores guarda, y
+// cualquier nombre con dos puntos o más cuenta como un servidor
+let indiceSinLeer = false;
+const NOMBRE_DE_SERVIDOR = /(?<![a-z0-9.-])[a-z0-9-]+\.[a-z0-9-]+\.[a-z0-9]/i;
+let hostsGuardadosCache;
+function hostsGuardados() {
+  if (hostsGuardadosCache) return hostsGuardadosCache;
+  hostsGuardadosCache = [];
+  try {
+    const fs = require('fs');
+    const ruta = require(require('path').join(__dirname, '..', 'production', 'production-index.js')).rutaIndice(process.env.HOME);
+    // esto corre en el proceso que vigila, fuera del tope del juicio: sólo un archivo común y chico (una tubería o un
+    // archivo enorme colgarían al vigía). Un enlace se sigue, como lo sigue el juicio
+    const st = fs.statSync(ruta);
+    if (!st.isFile() || st.size > 1024 * 1024) { indiceSinLeer = true; return hostsGuardadosCache; }
+    const doc = JSON.parse(fs.readFileSync(ruta, 'utf8'));
+    const hosts = [...Object.entries(doc.hosts || {}).filter(([, h]) => h && h.ambiente === 'produccion').map(([h]) => h),
+      ...(Array.isArray(doc.memoria) ? doc.memoria : [])];
+    for (const h of hosts) {
+      const host = String(h || '').toLowerCase();
+      if (!host) continue;
+      hostsGuardadosCache.push({ h: host, borde: false });
+      // el primer nombre, con borde de palabra: `acme-sql` dentro de `acme-sql-staging` es otro servidor
+      const primero = host.split('.')[0];
+      if (primero !== host && primero.length >= 4) hostsGuardadosCache.push({ h: primero, borde: true });
+    }
+  } catch (e) { if (!e || e.code !== 'ENOENT') indiceSinLeer = true; /* sin índice quedan los nombres fijos */ }
+  return hostsGuardadosCache;
+}
+/**
+ * Lo protegido que el texto menciona (el pedazo, para el motivo), o null. Se busca también sin lo que parte un nombre
+ * sin cambiarlo: la barra al final de un renglón, las comillas, las barras y las variables (`.t''ycon`, `.t${X}ycon`).
+ */
+function mencionaProtegido(texto) {
+  const t = String(texto || '');
+  const directo = mencionEscrita(t);
+  if (directo) return directo;
+  const junto = t.replace(/\\\r?\n/g, '');
+  const pelado = sinComillasDelShell(junto);
+  for (const otro of new Set([junto, pelado, junto.replace(VARIABLE_SIMPLE, ''), pelado.replace(VARIABLE_SIMPLE, '')])) {
+    const m = otro === t ? null : mencionEscrita(otro);
+    if (m) return m;
+  }
+  return null;
+}
+function mencionEscrita(t) {
+  const m = CRUDO.exec(t) || MENCION_PARCIAL.exec(t);
+  if (m) return m[0];
+  if (nombraBorradoAzure(t)) return 'un borrado en Azure';
+  if (saleDelArnes(t)) return '.tycon y ..';
+  const bajo = t.toLowerCase();
+  const borde = (c) => c === undefined || !/[\w-]/.test(c);
+  for (const { h, borde: conBorde } of hostsGuardados()) {
+    for (let k = bajo.indexOf(h); k >= 0; k = bajo.indexOf(h, k + 1)) if (!conBorde || (borde(bajo[k - 1]) && borde(bajo[k + h.length]))) return h;
+  }
+  if (indiceSinLeer) { const servidor = NOMBRE_DE_SERVIDOR.exec(t); if (servidor) return servidor[0]; }
+  return null;
+}
+/**
+ * La carpeta de trabajo cuenta sólo por la carpeta protegida: un repo con «production» en el nombre no es mención. Parado
+ * en la carpeta del arnés, cuenta si el comando sube con un `..`.
+ */
+function carpetaProtegida(cwd, cmd) {
+  const aca = String(cwd || '');
+  return CARPETA_PROTEGIDA.test(aca) || (/\.tycon/i.test(aca) && saleDelArnes(`${aca}\n${cmd}`)) ? `la carpeta de trabajo ${String(cwd).slice(0, 120)}` : null;
+}
+
+/**
+ * El juicio vigilado: si el comando menciona algo protegido, lo juzga este mismo archivo en un proceso aparte y este
+ * proceso espera hasta `TOPE_VIGILADO_MS` desde que arrancó. El veredicto del juicio pasa tal cual; si no contestó, o se
+ * cayó, frena. Devuelve false cuando no hay nada que vigilar (el comando se juzga acá, como siempre).
+ */
+function juzgarVigilado(entrada) {
+  let cmd; let cwd;
+  try {
+    const p = JSON.parse(entrada || '{}');
+    cmd = String((p && p.tool_input && (p.tool_input.command || p.tool_input.script)) || '');
+    cwd = p && typeof p.cwd === 'string' ? p.cwd : '';
+  } catch { return false; }                         // ilegible: `decidir` tiene su camino, y es instantáneo
+  if (!cmd.trim() || cmd.length > MAX_CMD) return false;   // vacío o de más de 32 KB: `decidir` lo resuelve sin leerlo
+  // la carpeta de trabajo cuenta: `ls` dentro de la carpeta del estado la toca tanto como `ls <esa carpeta>`
+  const protegido = mencionaProtegido(cmd) || carpetaProtegida(cwd, cmd);
+  if (!protegido) return false;
+  const queda = TOPE_VIGILADO_MS - Math.round(process.uptime() * 1000);
+  const r = queda > 0
+    ? require('child_process').spawnSync(process.execPath, [__filename, '--under-watch'], { input: entrada, encoding: 'utf8', timeout: queda, killSignal: 'SIGKILL', windowsHide: true, maxBuffer: 1 << 20 })
+    : null;
+  if (r && !r.error && (r.status === 0 || r.status === 2)) {
+    if (r.stdout) process.stdout.write(r.stdout);
+    if (r.status === 2) process.stderr.write(r.stderr || mensaje('el juicio de este comando frena.'));
+    else if (r.stderr) process.stderr.write(r.stderr);
+    process.exit(r.status);
+  }
+  const mencion = protegido.length > 80 ? `${protegido.slice(0, 77)}…` : protegido;
+  const sinTiempo = !r || (r.error && r.error.code === 'ETIMEDOUT');
+  const porque = sinTiempo ? `se quedó sin tiempo (no contestó en ${TOPE_VIGILADO_MS / 1000} s)`
+    : `no pude terminar el juicio (${r.signal ? `lo cortó la señal ${r.signal}` : `salió con el código ${r.status}`}${r.error ? `, ${r.error.code || r.error.message}` : ''})`;
+  frenar(`el freno no pudo decidir: ${porque}, y el comando menciona algo protegido («${mencion}»).`, [
+    'Un freno que no llegó a mirar NO deja pasar: «no sé» no es «no hay producción acá».',
+    'Si fue la carga de la máquina, reintentá en un momento; si no, partilo en comandos más cortos o más simples, o pasá la',
+    'consulta por la puerta.',
+  ], { cmd }, 'no-pude-mirar');
+  return true;
+}
+
+/**
+ * Antes de dejar pasar (T-1071): si el freno se rindió en alguna capa —su reloj se venció o se agotó el presupuesto de
+ * expansiones— y el comando menciona algo protegido, frena.
+ */
+function antesDePasar(cmd) {
+  const sinTiempo = seVencio || vencido();
+  if (!sinTiempo && !seRindio) return;
+  const protegido = mencionaProtegido(cmd) || carpetaProtegida(carpetaDelComando, cmd);
+  if (!protegido) return;
+  const mencion = protegido.length > 80 ? `${protegido.slice(0, 77)}…` : protegido;
+  const porque = sinTiempo ? `se quedó sin tiempo (su reloj de ${RELOJ_MS / 1000} s se venció mientras miraba)` : `no pude mirarlo entero: ${seRindio}`;
+  frenar(`el freno no pudo decidir: ${porque}, y el comando menciona algo protegido («${mencion}»).`, [
+    'Un freno que no llegó a mirar NO deja pasar: «no sé» no es «no hay producción acá».',
+    'Si fue la carga de la máquina, reintentá en un momento; si no, partilo en comandos más cortos o más simples, o pasá la',
+    'consulta por la puerta.',
+  ], { cmd }, 'no-pude-mirar');
 }
 
 function decidir(entrada) {
@@ -716,7 +928,10 @@ function decidir(entrada) {
 
   const nombraBases = CRUDO.test(cmd);
   if (cmd.length > MAX_CMD) {
-    if (nombraBases || nombraBorradoAzure(cmd)) frenar(`ese comando mide ${Math.round(cmd.length / 1024)} KB (más de ${MAX_CMD / 1024} KB) y nombra algo de bases o un borrado en Azure: es demasiado largo para analizarlo a tiempo.`, [
+    // el criterio ancho (T-1071): sin analizarlo, lo que menciona algo protegido tampoco pasa (`rm` de la carpeta del
+    // estado y 33 mil letras de relleno), ni lo que corre parado en la carpeta protegida. El cuerpo que un `cat` copia
+    // no cuenta para esto: una nota larga que dice «production» pasa, y el destino va en la primera línea
+    if (nombraBases || nombraBorradoAzure(cmd) || mencionaProtegido(sinCuerposDeHeredoc(cmd)) || carpetaProtegida(carpetaDelComando, cmd)) frenar(`ese comando mide ${Math.round(cmd.length / 1024)} KB (más de ${MAX_CMD / 1024} KB) y nombra algo de bases, un borrado en Azure o algo protegido: es demasiado largo para analizarlo a tiempo.`, [
       'Partilo en comandos más cortos, o pasá la consulta por la puerta.',
     ], { cmd: cmd.slice(0, 4096) });
     // la clave o el cliente partidos con comillas, barras o una variable vacía (`Ser""ver=`, `Ser\ver=`,
@@ -1079,6 +1294,7 @@ function decidir(entrada) {
         'persona qué cuadro va a aparecer y qué tiene que hacer en él.',
       ], { cmd }, 'puerta-de-fondo');
     }
+    antesDePasar(cmd);
     recordDecision({ freno: 'prod-access-guard', regla: 'puerta-no-canonica', veredicto: 'paso', cmd });
     process.exit(0);                                    // forma canónica y limpia: que decida el cuadro
   }
@@ -1202,6 +1418,7 @@ function decidir(entrada) {
     // 🔴 Ninguna marca de «algo ya se analizó» calla esta red: un tramo inofensivo del MISMO comando (un
     // `sqlcmd -S localhost`) le compraría permiso al tramo opaco de al lado (revisión final, 2026-09-15).
     frenarSiOpaco();
+    antesDePasar(cmd);
     process.exit(0);                                    // AC 15: silencio
   }
 
@@ -1312,6 +1529,7 @@ function decidir(entrada) {
     ], { cmd, host: n.host }, 'host-no-declarado');
   }
   if (!hayDeVerdad) frenarSiOpaco();
+  antesDePasar(cmd);
   if (clasificados) recordDecision({ freno: 'prod-access-guard', regla: 'produccion', veredicto: 'paso', cmd });
   process.exit(0);
 }
@@ -3743,7 +3961,12 @@ function escrituraProtegida(cmd, payload) {
   const expandir = (raw, opts) => {
     // el reloj se mira dentro del bucle: vencido, lo que queda se lee grueso y sólo frena si está en alcance (AC 15)
     if (vencido()) { ctx.budget.limit = ctx.budget.used; ctx.budget.exhausted = true; }
-    return sp.expandWord(raw, ctx, opts);
+    const r = sp.expandWord(raw, ctx, opts);
+    if (!seRindio && r && r.exhausted) seRindio = 'se agotó su presupuesto de expansiones';
+    // un corchete con una llave adentro (`z[x{a],/a]}`): el lector cierra primero el corchete y bash abre primero la
+    // llave, así que la profundidad de la ruta que lee puede no ser la del shell
+    if (!seRindio && llaveEnCorchete(String(raw))) seRindio = 'leyó un corchete con una llave adentro, que bash lee al revés';
+    return r;
   };
   const existeCarpeta = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 

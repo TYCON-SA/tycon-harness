@@ -2262,6 +2262,17 @@
       "requiere": []
     },
     {
+      "__nota": "T-1071: el freno de producción con un reloj vencido (el propio o el de quien lo lanza) frena lo que menciona algo protegido; lo que no, pasa como antes.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-slow-clock.test.js",
+      "requiere": [],
+      "gate_only_when_touching": [
+        "scripts/hooks/**",
+        "scripts/production/**",
+        "scripts/lib/**"
+      ]
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/prod-guard-stale-content.test.js",
       "requiere": []
