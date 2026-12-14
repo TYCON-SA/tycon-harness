@@ -3893,7 +3893,19 @@ function escrituraProtegida(cmd, payload) {
       }
       return { tipo: 'carpeta', ruta, alcance, literal };
     }
-    return { tipo: null, ruta, alcance, literal };
+    // `sinNombreProtegido`: el comodín está en alcance sólo porque empieza con «production» (no por su carpeta), y no casa
+    // con ningún nombre protegido (`production-*.test.js`). Cada nombre en el que se expande es como el literal que sólo
+    // EMPIEZA con production (X7): quien lo lee dentro de una sustitución no nombra el alcance (T-1067)
+    // con la carpeta escrita entera: una carpeta con comodines (`~/.tycon/*/…`) o desconocida puede ser la del estado.
+    // Desconocida también con barras (`cd "$D" && … ./production-*.bak`): la ruta no llega a empezar con `/`
+    const sinNombreProtegido = alcance && !i.enRaizTycon && !i.enRaizPipeline && !i.enEstado && NOMBRA_PRODUCCION.test(baseTxt)
+      && !i.dirDesconocida && i.ruta.startsWith('/') && sp.patternIsLiteral(i.dir)
+      // sólo con `*` y `?`: una clase (`[[:alpha:]]` no la lee patternToRegExp), unas llaves o una alternativa pueden casar
+      // con un nombre protegido sin que la comparación de arriba lo vea
+      && !/[[\](){}|]/.test(i.base)
+      // ni adentro de un árbol protegido
+      && !i.dir.split('/').some((c) => /^\.tycon(?:-pipeline)?$/i.test(c));
+    return { tipo: null, ruta, alcance, literal, ...(sinNombreProtegido ? { sinNombreProtegido } : {}) };
   };
 
   const motivoEscribe = (ruta, raw) => {
@@ -3941,13 +3953,14 @@ function escrituraProtegida(cmd, payload) {
     const r = expandir(raw, opts);
     // (AC 13c) una sustitución como argumento: si su texto nombra el alcance, el argumento cuenta como protegido
     for (const t of r.substitutions) {
-      const v = nombraAlcance(t, cwd, 1);
+      const v = nombraAlcance(t, cwd, 1, marcoDe(raw, t));
       if (v && typeof v !== 'string') return v;                                  // pasó el tope de anidamiento, en alcance
       if (v) return { motivo: `ese comando ESCRIBE sobre un nombre que arma una sustitución, y esa sustitución nombra ${v} («${corto(raw)}»).` };
     }
     // …también cuando la sustitución llega por una variable (`F=$(…); rm "$F"`, #5)
     for (const n of variablesUsedIn(raw)) {
       for (const t of (ctx.substitutionsOf[n] || [])) {
+        // por una variable, sin la excepción de `basename`: la asignación pudo pegarle texto (`g=x$(…)`) que no se ve acá
         const v = nombraAlcance(t, cwd, 1);
         if (v && typeof v !== 'string') return v;
         if (v) return { motivo: `ese comando ESCRIBE sobre un nombre que sale de la variable ${n}, y la sustitución que le dio su valor nombra ${v} («${corto(raw)}»).` };
@@ -3987,24 +4000,86 @@ function escrituraProtegida(cmd, payload) {
    * ¿Esta palabra NOMBRA el alcance (para lo que alimenta a un `xargs` o arma una sustitución)? → la ruta, o null; o el
    * veredicto indecidible (un objeto) si una sustitución adentro pasó el tope de anidamiento en alcance.
    */
-  const alimenta = (raw, cwd, prof, opts, sinAlternativas) => {
+  const alimenta = (raw, cwd, prof, opts, sinAlternativas, soloElNombre) => {
     if (isUncutSubshell(raw)) return unreadTextVerdict(raw, cwd, 'una subshell que el freno no supo separar del comando');
-    if (!sinAlternativas) for (const alt of parameterDefaultReadings(raw)) { const v = alimenta(alt, cwd, prof, opts, true); if (v) return v; }
+    if (!sinAlternativas) for (const alt of parameterDefaultReadings(raw)) { const v = alimenta(alt, cwd, prof, opts, true, soloElNombre); if (v) return v; }
     const r = expandir(raw, opts);
-    for (const t of r.substitutions) { const v = nombraAlcance(t, cwd, prof + 1); if (v) return v; }
+    for (const t of r.substitutions) { const v = nombraAlcance(t, cwd, prof + 1, marcoDe(raw, t)); if (v) return v; }
+    // por una variable, sin la excepción de `basename`: la asignación pudo pegarle texto que no se ve acá
     for (const n of variablesUsedIn(raw)) for (const t of (ctx.substitutionsOf[n] || [])) { const v = nombraAlcance(t, cwd, prof + 1); if (v) return v; }
     for (const p of r.patterns) {
       if (p === '') continue;
       const v = veredicto(p, cwd, false);
       if (!v) continue;
       if (v.tipo === 'archivo' || v.tipo === 'carpeta') return v.ruta;
-      // un comodín o algo sin resolver en alcance; un nombre literal que sólo EMPIEZA con production, no (X7)
-      if (v.alcance && (!v.literal || r.undecidable || r.unknown)) return v.ruta;
+      // un comodín o algo sin resolver en alcance; un nombre literal que sólo EMPIEZA con production, no (X7), ni un
+      // comodín que empieza con production y no casa con ningún nombre protegido cuando lo lee `basename` (T-1067:
+      // `"t-$(basename $f).log"` con `for f in scripts/tests/production-*.test.js`)
+      if (v.alcance && ((!v.literal && !(soloElNombre && v.sinNombreProtegido && !armaProtegido(p, soloElNombre)))
+        || r.undecidable || r.unknown)) return v.ruta;
     }
     return null;
   };
+  /**
+   * La excepción de T-1067, en su forma mínima: `basename "$f" [sufijo]` como único comando de una sustitución, con `f` la
+   * variable de un `for f in …` del mismo comando, nunca reasignada, y `basename` sin redefinir. Cada vuelta del bucle le
+   * da UN nombre, y `basename` devuelve sólo su último nombre: sin carpeta, la salida no sube hasta una carpeta protegida.
+   * Con una opción, un comodín escrito (puede expandirse a dos nombres, y el segundo sería el sufijo) o un sufijo que no
+   * es letras simples, o con `$f` sin comillas, no hay excepción. `{ sufijo }` o null.
+   */
+  const soloElNombreDe = (prog, args) => {
+    if (prog !== 'basename' || !args.length || args.length > 2 || args.some((a) => a.startsWith('-'))) return null;
+    if (args.length === 2 && !/^[A-Za-z0-9._-]+$/.test(args[1])) return null;
+    // entre comillas: sin ellas, un nombre con espacios (o un `IFS` cambiado) se parte y `basename` toma un pedazo
+    const m = /^"\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})"$/.exec(args[0]);
+    if (!m) return null;
+    const n = m[1] || m[2];
+    // una lista de lo permitido, no de las asignaciones (hay muchas: `printf -v`, `mapfile`, `${f:=…}`, `((f=…))`, `eval`…):
+    // `f` aparece una sola vez como variable de un `for` y después sólo leída entera (`$f`, `${f}`); ninguna orden del
+    // comando asigna por un nombre armado, ni redefine `basename`
+    const todo = String(cmd);
+    const delFor = new RegExp(`\\bfor\\s+${n}\\s+in\\b`, 'g');
+    if ((todo.match(delFor) || []).length !== 1) return null;
+    const resto = todo.replace(delFor, ' ').replace(new RegExp(`\\$(?:${n}|\\{${n}\\})(?!\\w)`, 'g'), ' ');
+    if (new RegExp(`(?<![\\w-])${n}(?!\\w)`).test(resto)) return null;
+    if (/\b(?:eval|source|printf|read|mapfile|readarray|getopts|declare|typeset|local|export|readonly|let|select|alias|function|trap|IFS)\b|\(\(|(?:^|[\s;&|(\x60])\.\s|\bbasename\s*\(/.test(todo)) return null;
+    return { sufijo: args.length === 2 ? args[1] : '' };
+  };
+  /**
+   * El texto que la palabra pega a los dos lados de `$(<texto>)`, si es letras simples (de la izquierda, sólo lo que
+   * sigue a la última `/`): `{ izq, der }`, o null si no está una sola vez, está entre comillas simples o en una comilla
+   * invertida, fuera de comillas dobles, o lo pegado no se lee (otra expansión, un comodín, una barra a la derecha).
+   * Sin marco no hay excepción.
+   */
+  const marcoDe = (raw, texto) => {
+    const s = String(raw); const hueco = `$(${texto})`; const i = s.indexOf(hueco);
+    if (i < 0 || s.indexOf(hueco, i + 1) >= 0) return null;
+    // entre comillas dobles: sin ellas, un nombre con espacios se parte en varias palabras (una puede ser protegida)
+    if (/['\\]/.test(s) || (s.slice(0, i).match(/"/g) || []).length % 2 !== 1) return null;
+    const izq = s.slice(0, i).replace(/"/g, ''); const der = s.slice(i + hueco.length).replace(/"/g, '');
+    const izqUltimo = izq.slice(izq.lastIndexOf('/') + 1);
+    const LETRAS = /^[A-Za-z0-9._@%+=:,-]*$/;
+    return LETRAS.test(izqUltimo) && LETRAS.test(der) ? { izq: izqUltimo, der } : null;
+  };
+  /**
+   * ¿El nombre que arma la palabra puede ser uno protegido? Es lo pegado a la izquierda, lo que devuelve `basename` (un
+   * nombre del comodín `p`, o ese nombre sin el sufijo) y lo pegado a la derecha (T-1067, tercera vuelta del pase:
+   * `"$(basename "$f").json"` con `production-ind?x`).
+   */
+  const armaProtegido = (p, { sufijo, marco }) => {
+    if (!marco) return true;
+    const sinBarra = sp.sinBarrasFinales(String(p)); const base = sinBarra.slice(sinBarra.lastIndexOf('/') + 1);
+    let re; try { re = sp.patternToRegExp(base, { nocase: true }); } catch { return true; }
+    const izq = marco.izq.toLowerCase(); const der = marco.der.toLowerCase();
+    return NOMBRES_PROTEGIDOS.some((n0) => {
+      const n = n0.toLowerCase();
+      if (n.length < izq.length + der.length || !n.startsWith(izq) || !n.endsWith(der)) return false;
+      const medio = n.slice(izq.length, n.length - der.length);
+      return re.test(medio) || (!!sufijo && re.test(medio + sufijo));
+    });
+  };
   /** ¿El texto (de una sustitución) nombra el alcance protegido en alguna de sus palabras? (la ruta, o un veredicto al tope) */
-  const nombraAlcance = (texto, cwd0, prof) => {
+  const nombraAlcance = (texto, cwd0, prof, marco) => {
     if (prof > MAX_NESTING) return unreadTextVerdict(texto, cwd0, NESTING_REASON);
     let cwd = cwd0;
     const segsT = sp.segmentos(texto, { keepSubst: true });
@@ -4012,7 +4087,10 @@ function escrituraProtegida(cmd, payload) {
       const pp = sp.parseSimpleCommand(segsT[k].texto);
       const i0 = programa(pp.words); const prog = progDe(pp.words[i0]);
       if (CAMBIAN_CARPETA.has(prog)) { cwd = nuevaCarpeta(prog, pp.words.slice(i0 + 1), cwd); continue; }
-      for (const raw of pp.words.slice(i0 + 1)) { const v = alimenta(raw, cwd, prof); if (v) return v; }
+      const args = pp.words.slice(i0 + 1);
+      const deBasename = marco && segsT.length === 1 ? soloElNombreDe(prog, args) : null;
+      const soloElNombre = deBasename ? { ...deBasename, marco } : null;
+      for (const raw of args) { const v = alimenta(raw, cwd, prof, undefined, false, soloElNombre); if (v) return v; }
       for (const red of pp.redirections) {
         if (red.target === null || red.dup) continue;
         const v = alimenta(red.target, cwd, prof, red.op === '<<<' ? { hereString: true } : undefined);
