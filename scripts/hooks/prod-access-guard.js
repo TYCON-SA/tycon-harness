@@ -3739,7 +3739,7 @@ function heredocSoloAArchivo(cmd, indice, partes, tokens, PREFIJOS, vars, expand
   // Las variables de la sesión que el freno ve con el mismo valor que el shell (las dos las hereda de Claude Code): la
   // carpeta de trabajo de una sesión de fondo, la temporal y la casa. Sólo rutas absolutas sin nada que el shell vuelva a
   // leer; las del comando no llegan acá, porque un comando con una asignación ya no es sólo contenido
-  // En Windows esa carpeta llega con barras invertidas (`C:\…\.claude\jobs\abc`): es la misma ruta que con `/`
+  // En Windows esa carpeta llega con barras invertidas (`C:\…\jobs\abc`): es la misma ruta que con `/`
   const enWindows = process.platform === 'win32';
   const delEntorno = {};
   for (const n of ['CLAUDE_JOB_DIR', 'TMPDIR', 'HOME']) {
