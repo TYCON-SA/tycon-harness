@@ -61,6 +61,7 @@
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
+source "$RAIZ/scripts/tests/lib/copy-tree.sh"
 ONLY=""; [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 FALLOS=0
@@ -1018,7 +1019,7 @@ capa_lab() { # capa_lab <dir>  — la máquina del equipo con la copia pública 
   printf '{ "remotes": ["%s"] }\n' "$LAB_REMOTE_TREE" > "$a/scripts/setup/public-remotes.json"
   export INTERNAL="$LAB/author/internal" INTERNAL_REMOTE="$LAB/remotes/internal.git"
   export READ="$LAB_HOME/.claude/.tycon-pipeline/harness/sources/internal"
-  mkdir -p "$INTERNAL"; ( cd "$a" && tar cf - --exclude=.git . ) | ( cd "$INTERNAL" && tar xf - )
+  copy_tree "$a" "$INTERNAL" .git
   rm -f "$INTERNAL/LICENSE" "$INTERNAL/scripts/setup/public-remotes.json"
   printf 'una línea que el exportador saca\n' >> "$INTERNAL/guides/public.md"
   mkdir -p "$INTERNAL/tasks" "$INTERNAL/skills/projects/acme"

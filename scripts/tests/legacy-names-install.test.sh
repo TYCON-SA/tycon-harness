@@ -41,6 +41,7 @@ if ! SKILLS_REPO="$(node -e 'try { process.stdout.write(require(process.argv[1])
   exit 2
 fi
 source "$RAIZ/scripts/tests/lib/fake-home.sh"
+source "$RAIZ/scripts/tests/lib/copy-tree.sh"
 ONLY=""
 [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 [ "${1:-}" = "--old-machine" ] && ONLY="T55"
@@ -375,9 +376,8 @@ EOF
   else echo "  (sin pwsh en esta máquina: el bloque del .ps1 queda revisado por lectura)"; fi
 fi
 
-# La copia del árbol al laboratorio tiene que quedar ENTERA: el `2>/dev/null` de tar es necesario (avisa por los archivos
-# borrados del árbol y sigue), pero sin este conteo una copia partida correría la prueba sobre otro árbol. Imprime
-# cuántos archivos que existen en <raíz> faltan en <copia>: 0 es entera.
+# La copia del árbol al laboratorio (copy_listed) tiene que quedar ENTERA: sin este conteo, una copia partida correría la
+# prueba sobre otro árbol. Imprime cuántos archivos que existen en <raíz> faltan en <copia>: 0 es entera.
 faltan_en_copia() { # faltan_en_copia <raíz> <copia>
   ( cd "$1" && git ls-files -co --exclude-standard -z ) | python3 -c '
 import os, sys
@@ -396,12 +396,7 @@ elif corre T27; then
   T="$BASE/t27"; mkdir -p "$T"
   # 1 · un arnés de laboratorio con el árbol de trabajo de este (lo nuevo incluido), en un remoto propio
   SRC="$T/src"; mkdir -p "$SRC"
-  # 🔴 La lista va a tar por su entrada (`--null -T -`), nunca por `xargs -0 tar cf -`: en Linux xargs parte una
-  #    lista de ~4000 archivos en varias tandas, cada tanda es un tar aparte, y el `tar xf -` que extrae se detiene al final
-  #    del primero. El laboratorio queda con 2700 de 3999 archivos (sin tycon-home.js ni hooks-list.json), el instalador
-  #    falla y T27 sale con 7 MAL en el agente de Azure; en la Mac, con un límite más alto, entra en una sola tanda.
-  #    `--null` va ANTES de `-T -`: en GNU tar (Linux y Git Bash) al revés lee la lista mal; así, un archivo «-x» es un archivo.
-  ( cd "$RAIZ" && git ls-files -co --exclude-standard -z | tar --null -T - -cf - 2>/dev/null ) | ( cd "$SRC" && tar xf - )
+  copy_listed "$RAIZ" "$SRC"
   n_faltan="$(faltan_en_copia "$RAIZ" "$SRC")"; [ "$n_faltan" = 0 ] || mal "T27: la copia del árbol al laboratorio quedó incompleta (faltan ${n_faltan:-?} archivos)"
   G0() { git -C "$1" -c core.hooksPath=/dev/null -c user.email=lab@example.com -c user.name=Lab "${@:2}"; }
   git init -q -b main "$SRC" && G0 "$SRC" add -A && G0 "$SRC" commit -q -m "antes del renombre"
@@ -691,7 +686,7 @@ if corre T55; then
     # 1 · el arnés (el árbol de trabajo de éste, en un remoto propio) y agent-skills (clon local), donde los tiene una
     #     máquina del equipo: en una carpeta de repos, con los enlaces de ~/.claude
     SRC="$T/src"; mkdir -p "$SRC"
-    ( cd "$RAIZ" && git ls-files -co --exclude-standard -z | tar --null -T - -cf - 2>/dev/null ) | ( cd "$SRC" && tar xf - )
+    copy_listed "$RAIZ" "$SRC"
     n_faltan="$(faltan_en_copia "$RAIZ" "$SRC")"; [ "$n_faltan" = 0 ] || mal "T55: la copia del árbol al laboratorio quedó incompleta (faltan ${n_faltan:-?} archivos)"
     G0() { git -C "$1" -c core.hooksPath=/dev/null -c user.email=lab@example.com -c user.name=Lab "${@:2}"; }
     git init -q -b main "$SRC" && G0 "$SRC" add -A && G0 "$SRC" commit -q -m "el arnés de hoy"
