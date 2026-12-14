@@ -219,11 +219,11 @@ test('T26 BashWrite_LectorConservador_NoSeAnteLoQueNoLeeDelTodo', () => {
   const cadena = (n) => Array.from({ length: n }, (_, i) => (i ? `A${i}=$A${i - 1}` : 'A0=/tmp')).join('; ') + `; cat > $A${n - 1}/x.cs`;
   const aperturas = (n) => 'cat <<X1\n'.repeat(n) + 'SP=/tmp/x; cat > $SP/a.cs';
   const enUnRenglon = (n) => `cat ${'<<A '.repeat(n)}\nSP=/tmp/x; cat > $SP/a.cs`;
-  const medir = (texto) => {
+  const medir = (texto, leer = (t) => bash.destinosResueltos(t, '/repo', 'linux')) => {
     let min = Infinity;
     for (let i = 0; i < 3; i++) {
       const t0 = process.hrtime.bigint();
-      assert.doesNotThrow(() => bash.destinosResueltos(texto, '/repo', 'linux'));
+      assert.doesNotThrow(() => leer(texto));
       min = Math.min(min, Number(process.hrtime.bigint() - t0) / 1e6);
     }
     return min;
@@ -234,6 +234,14 @@ test('T26 BashWrite_LectorConservador_NoSeAnteLoQueNoLeeDelTodo', () => {
     const ms = medir(entrada(10000));
     assert.ok(ms < chico * 24 + 100, `${nombre}: la entrada entera tardó ${ms.toFixed(0)} ms y la de un octavo ${chico.toFixed(0)} ms: no crece lineal`);
     assert.ok(ms < 15000, `${nombre}: tardó ${ms.toFixed(0)} ms`);
+  }
+  // y qué posiciones son texto de comando, medido solo: adentro del lector entero, lo demás tapaba cuánto crecía. Con
+  // 20000 aperturas, buscar el cuerpo de cada una en todo el resto tardaba unas 60 veces lo de 2500
+  const { posicionesDeComando } = require('../lib/bash-gate-words.js');
+  for (const [nombre, entrada] of [['las aperturas de heredoc', aperturas], ['las aperturas en un renglón', enUnRenglon]]) {
+    const chico = medir(entrada(2500), posicionesDeComando);
+    const ms = medir(entrada(20000), posicionesDeComando);
+    assert.ok(ms < chico * 24 + 100, `posicionesDeComando, ${nombre}: la entrada entera tardó ${ms.toFixed(0)} ms y la de un octavo ${chico.toFixed(0)} ms: no crece lineal`);
   }
 });
 
