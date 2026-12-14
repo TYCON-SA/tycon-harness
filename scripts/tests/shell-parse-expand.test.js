@@ -540,7 +540,10 @@ test('ExpandWord_AnsiC_ZshReading', () => {
 
 // Bash 3.2: una `}` sin coma ni rango en su grupo NO cierra la llave; sigue hasta la próxima `}` después de una coma
 // (`{x},y}` da `x}` y `y`). La referencia son los shells de verdad, como en T1.
-const PALABRAS_BASH_SIN_COMA = ['a{x},y}b', 'p{a}q,r}s', '{x},y}{c,d}', 'p{x\\},y}', 'p{a{x},y}', 'q{x}{a,b}', 'w{x},{a,b}'];
+const PALABRAS_BASH_SIN_COMA = ['a{x},y}b', 'p{a}q,r}s', '{x},y}{c,d}', 'p{x\\},y}', 'p{a{x},y}', 'q{x}{a,b}', 'w{x},{a,b}',
+  // T-1058: el cierre a lo bash sale de un índice de la palabra entera; estas lo cruzan con comillas, una `}` sin pareja
+  // antes de la coma y llaves anidadas dentro de la alternativa
+  "a{'x}',y}b", 'a{x}},y}b', 'p{x}"}",y}b', 'p{x{a,b}y},z}b'];
 test('ExpandWord_BashBraceWithoutComma_KeepsScanning', { skip: OFF_REFERENCE }, () => {
   const shells = shellsDeReferencia();
   const faltan = shells.filter((s) => !s.ok).map((s) => s.nombre);
@@ -561,6 +564,31 @@ test('ExpandWord_BashBraceWithoutComma_KeepsScanning', { skip: OFF_REFERENCE }, 
   const t0 = Date.now(); const r = expandWord('{a}'.repeat(40) + ',}');
   // exponencial serían 2^40 lecturas: no termina; el tope sólo cuida que no se cuelgue (A76)
   assert.ok(Date.now() - t0 < 5000); assert.equal(r.undecidable, true);
+});
+
+// T-1058: el cierre a lo bash de cada llave se buscaba recorriendo la palabra hasta el final, y llaves anidadas sin coma
+// partían el contenido entero en cada nivel: crecía con el cuadrado del largo (8 mil `{x}` pasaban el segundo, 12 mil
+// llaves anidadas los quince). Se mide cuánto crece al cuadruplicar el largo: lineal es ~4 veces, cuadrático ~16. Un
+// tiempo bajo de por sí también vale, para que una máquina cargada no dé rojo por ruido.
+test('ExpandWord_ManyBraces_GrowsLinearly', () => {
+  const medir = (w) => { let mejor = Infinity; for (let r = 0; r < 3; r++) { const t0 = process.hrtime.bigint(); expandWord(w, { home: '/h' }); mejor = Math.min(mejor, Number(process.hrtime.bigint() - t0) / 1e6); } return mejor; };
+  const casos = {
+    'una llave con una x': (k) => '{x}'.repeat(k),
+    'con una coma al final': (k) => '{x}'.repeat(k) + ',',
+    'llaves abiertas solas': (k) => '{'.repeat(k),
+    'dos abiertas y una cerrada': (k) => '{{x}'.repeat(k),
+    'anidadas sin coma': (k) => '{'.repeat(k) + 'x' + '}'.repeat(k),
+    // el índice del cierre no se calcula adentro de unas comillas largas que el recorrido saltea (revisión de T-1058)
+    // (más largo que los otros, 48 KB: lo que costaba de más es poco por carácter y con 24 KB no pasaba el piso)
+    'comillas escapadas adentro de comillas': (k) => '{x}"' + '\\"'.repeat(k * 4) + '"',
+  };
+  const lentos = [];
+  for (const [nombre, f] of Object.entries(casos)) {
+    medir(f(200));
+    const chico = medir(f(1500)); const grande = medir(f(6000));
+    if (grande > 250 && grande / Math.max(chico, 1) > 8) lentos.push(`${nombre}: ${chico.toFixed(0)} ms con 1500, ${grande.toFixed(0)} ms con 6000`);
+  }
+  assert.deepEqual(lentos, [], lentos.join('\n'));
 });
 
 // Una barra invertida al final del comando entero: el shell la descarta (continuación contra el fin del texto).

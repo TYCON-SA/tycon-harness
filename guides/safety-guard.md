@@ -69,7 +69,7 @@ Cada regla tiene un rule ID estable (citado en el mensaje de bloqueo).
 | Rule ID | Patrón | Por qué |
 |---|---|---|
 | **FS-C1** | `sudo rm ...` | sudo rm es irrecuperable + indica permission issue mal diagnosticado |
-| **FS-C2** | `rm -rf /` y variantes | Borra el filesystem entero |
+| **FS-C2** | `rm -rf /` y variantes, también `Remove-Item` (o un alias) sobre la raíz. Las reglas de borrado (FS-C1…FS-C5) no leen como comandos el texto de un heredoc entre comillas que un `cat` o un `tee` escriben a un `.md` o un `.txt`; el que alimenta a un intérprete sí | Borra el filesystem entero |
 | **FS-C3** | `rm -rf ~` / `rm -rf $HOME` | Te borra ssh keys, .zshrc, repos sin pushear |
 | **FS-C4** | `rm -rf .` / `rm -rf ..` | Borra el cwd (típicamente un repo entero) |
 | **FS-C5** | `chmod -R 777` / `chmod 777 /` | Abre todos los permisos — workaround a permission issue real |
@@ -571,9 +571,12 @@ node ~/.tycon/harness/scripts/tools/why-blocked.js check -- git push --force ori
 ```
 
 `recent` lee el hilo de la sesión y muestra, por freno, la hora, el comando, la regla con su motivo (el de la tabla de
-arriba), qué dijo y cómo se sigue. `check` le pasa el comando a los frenos que sólo deciden, en una casa vacía, y dice
-cuál frenaría y cómo se sigue. No corre el comando, no firma ni gasta una firma, y no ve las firmas ni la ejecución en
-curso de la sesión: al correrlo de verdad la respuesta puede cambiar. Los ganchos que hacen algo más que decidir (la
+arriba), qué dijo y cómo se sigue. `check` le pasa el comando a los frenos que sólo deciden, en una casa aparte que
+sabe dónde está instalado el arnés y tiene una copia de la configuración de la máquina, y dice cuál frenaría y cómo se
+sigue. No corre el comando, no firma ni gasta una firma, y no ve las firmas ni la ejecución en curso de la sesión: al
+correrlo de verdad la respuesta puede cambiar. Un comando con comillas o con `< archivo` se pasa entero por la entrada,
+con `--stdin`: después de `--` la terminal ya le sacó las comillas (`check` se las vuelve a poner) y se quedó con la
+redirección (`check` lo avisa). Los ganchos que hacen algo más que decidir (la
 memoria al commitear, los controles del cierre) y el freno de producción no se adelantan: dicen lo suyo al correr.
 Probar otras formas del comando hasta que pase es esquivar el freno: el camino es el que dice su mensaje.
 

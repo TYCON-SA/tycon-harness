@@ -407,13 +407,13 @@ if [[ "$CMD" =~ ^[[:space:]]*TYCON_SAFETY_OFF=1[[:space:]] ]]; then
   SAFETY_OFF_PEDIDO=1
 fi
 
-# ps_match <regex> — ¿el comando matchea, SIN distinguir mayúsculas? Para las formas de PowerShell, que
-# no las distingue (`Remove-Item` = `remove-item`, `$env:` = `$Env:`). Sólo mientras mira: después
+# ps_match <regex> [texto] — ¿el comando (o el texto dado) matchea, SIN distinguir mayúsculas? Para las formas de
+# PowerShell, que no las distingue (`Remove-Item` = `remove-item`, `$env:` = `$Env:`). Sólo mientras mira: después
 # vuelve a distinguir, como el resto de las reglas.
 ps_match() {
-  local r=1
+  local r=1 texto="${2-$CMD}"
   shopt -s nocasematch
-  [[ "$CMD" =~ $1 ]] && r=0
+  [[ "$texto" =~ $1 ]] && r=0
   shopt -u nocasematch
   return $r
 }
@@ -1580,64 +1580,319 @@ if [[ "$_esc_hit" == "1" ]]; then
     "Las conversaciones se leen, no se escriben. Para leer, tail, grep o un guion que sólo lee; para guardar lo leído, la salida a otra carpeta desde un guion en un archivo. ¿Sólo nombrabas la ruta en un texto? Este freno mira el comando entero: escribí ese texto en un archivo."
 fi
 
+# --- La máscara del comando: lo que el shell no corre ---------------------------------------------------------------
+# La usan GIT-C4 (más abajo) y las reglas de borrado (FS-C1…FS-C5), para no leer como comandos el texto de un
+# heredoc de texto. Va antes de las dos.
+GIT_C4_SQ="'"
+GIT_C4_DQ='"'
+GIT_C4_BS='\'
+GIT_C4_NL=$'\n'
+# Lo que el enmascarador (git_c4_mask) tiene que mirar de a uno: comillas, barra invertida, `#`, `<`, `$`
+# y salto de línea; qué cierra unas comillas dobles o un `$'…'`; y la palabra de cierre de un heredoc
+# (`<<'EOF'`, `<<EOF`, `<<"EOF"`, `<<\EOF`).
+GIT_C4_SPECIAL="[${GIT_C4_SQ}${GIT_C4_DQ}${GIT_C4_BS}${GIT_C4_BS}#<\$${GIT_C4_NL}]"
+GIT_C4_IN_DQ="[${GIT_C4_DQ}${GIT_C4_BS}${GIT_C4_BS}]"
+GIT_C4_IN_ANSI="[${GIT_C4_SQ}${GIT_C4_BS}${GIT_C4_BS}]"
+GIT_C4_HEREDOC_TAG="^[${GIT_C4_DQ}${GIT_C4_SQ}${GIT_C4_BS}${GIT_C4_BS}]?([A-Za-z0-9_.-]+)[${GIT_C4_DQ}${GIT_C4_SQ}]?"
+GIT_C4_MASK_MAX=12000
+
+# git_c4_mask — deja en GIT_C4_MASK una copia de $CMD, DEL MISMO LARGO (cada posición de una es la misma
+# posición de la otra), con lo que el shell NO va a ejecutar acá reemplazado por un relleno sin espacios ni
+# separadores (`x`): el contenido de las comillas simples, de las dobles y de `$'…'`, el carácter que sigue
+# a una barra invertida, los comentarios y el cuerpo de los heredocs. Las comillas mismas quedan.
+# Por qué: un recorrido ciego a las comillas dejaría pasar, parado en el árbol, `echo "; cd /tmp" >/dev/null;
+# git add -A`: el `cd` del texto se tomaría por un movimiento real y descontaría la carpeta de la sesión. Lo
+# mismo `git -c x=" -C /tmp" add -A`. Para DESCONTAR
+# (lo que deja pasar) sólo cuenta lo que en esta copia sigue a la vista; para FRENAR se sigue mirando el
+# comando crudo, que es de más y nunca de menos.
+# Una comilla que queda abierta tapa todo lo que sigue; un heredoc cuya palabra de cierre no se puede leer
+# (`<< $x`), también; y un comando de más de GIT_C4_MASK_MAX caracteres se tapa entero (el recorrido es
+# cuadrático: medido, 25 ms con 4.000 caracteres de un guion común, 0,3–0,5 s en los peores 4.000 armados
+# a propósito). Tapar de más es no descontar: frena, nunca suelta.
+# Sólo expansión de parámetros y `[[ … ]]`: nada del PATH.
+git_c4_mask() {
+  local rest="$CMD" out="" chunk="" ch="" closer="" inside="" fill="xxxxxxxxxxxxxxxx" pending="" word="" strip="" bare="" tab=$'\t'
+  while (( ${#fill} < ${#CMD} )); do fill="${fill}${fill}"; done
+  if (( ${#CMD} > GIT_C4_MASK_MAX )); then GIT_C4_MASK="${fill:0:${#CMD}}"; return 0; fi
+  while [[ -n "$rest" ]]; do
+    chunk="${rest%%$GIT_C4_SPECIAL*}"
+    out="${out}${chunk}"
+    rest="${rest:${#chunk}}"
+    if [[ -z "$rest" ]]; then break; fi
+    ch="${rest:0:1}"
+    closer=""
+    case "$ch" in
+      "$GIT_C4_BS")
+        # `\x`: el carácter escapado no abre ni cierra ni separa nada.
+        if (( ${#rest} > 1 )); then out="${out}${GIT_C4_BS}x"; else out="${out}${GIT_C4_BS}"; fi
+        rest="${rest:2}"
+        ;;
+      "$GIT_C4_SQ")
+        # Comillas simples: hasta la próxima, sin escapes.
+        rest="${rest:1}"
+        chunk="${rest%%${GIT_C4_SQ}*}"
+        if [[ "$chunk" == "$rest" ]]; then
+          out="${out}${GIT_C4_SQ}${fill:0:${#rest}}"
+          rest=""
+        else
+          out="${out}${GIT_C4_SQ}${fill:0:${#chunk}}${GIT_C4_SQ}"
+          rest="${rest:$(( ${#chunk} + 1 ))}"
+        fi
+        ;;
+      "$GIT_C4_DQ")
+        closer="$GIT_C4_DQ"
+        inside="$GIT_C4_IN_DQ"
+        out="${out}${GIT_C4_DQ}"
+        rest="${rest:1}"
+        ;;
+      '$')
+        # `$'…'`: ahí adentro `\'` NO cierra. Cualquier otro `$` queda como está.
+        if [[ "${rest:1:1}" == "$GIT_C4_SQ" ]]; then
+          closer="$GIT_C4_SQ"
+          inside="$GIT_C4_IN_ANSI"
+          out="${out}\$${GIT_C4_SQ}"
+          rest="${rest:2}"
+        else
+          out="${out}\$"
+          rest="${rest:1}"
+        fi
+        ;;
+      '#')
+        # Un comentario: el `#` que arranca una palabra, hasta el fin del renglón. (`a#b`, `$#`, `${#x}` no lo son.)
+        bare=""
+        if [[ -n "$out" ]]; then bare="${out:$(( ${#out} - 1 )):1}"; fi
+        if [[ -z "$bare" || "$bare" == [[:space:]\;\&\|\(\)] ]]; then
+          chunk="${rest%%${GIT_C4_NL}*}"
+          out="${out}${fill:0:${#chunk}}"
+          rest="${rest:${#chunk}}"
+        else
+          out="${out}#"
+          rest="${rest:1}"
+        fi
+        ;;
+      '<')
+        # Un heredoc (`<<`, no el `<<<` de una cadena): se anota su palabra de cierre; el cuerpo arranca
+        # en el renglón siguiente.
+        if [[ "$rest" == '<<<'* ]]; then
+          out="${out}<<<"
+          rest="${rest:3}"
+        elif [[ "$rest" == '<<'* ]]; then
+          out="${out}<<"
+          rest="${rest:2}"
+          strip=0
+          if [[ "$rest" == -* ]]; then strip=1; out="${out}-"; rest="${rest:1}"; fi
+          while [[ "$rest" == [[:blank:]]* ]]; do out="${out}${rest:0:1}"; rest="${rest:1}"; done
+          if [[ "$rest" =~ $GIT_C4_HEREDOC_TAG ]]; then
+            pending="${pending}${strip}${BASH_REMATCH[1]}${GIT_C4_NL}"
+            out="${out}${fill:0:${#BASH_REMATCH[0]}}"
+            rest="${rest:${#BASH_REMATCH[0]}}"
+          else
+            out="${out}${fill:0:${#rest}}"
+            rest=""
+          fi
+        else
+          out="${out}<"
+          rest="${rest:1}"
+        fi
+        ;;
+      "$GIT_C4_NL")
+        # Fin de renglón: si hay heredocs anotados, lo que sigue es su cuerpo, hasta el renglón que es
+        # sólo la palabra de cierre (con `<<-`, sin sus tabulaciones de adelante).
+        out="${out}${GIT_C4_NL}"
+        rest="${rest:1}"
+        while [[ -n "$pending" && -n "$rest" ]]; do
+          word="${pending%%${GIT_C4_NL}*}"
+          pending="${pending#*${GIT_C4_NL}}"
+          strip="${word:0:1}"
+          word="${word:1}"
+          while [[ -n "$rest" ]]; do
+            chunk="${rest%%${GIT_C4_NL}*}"
+            bare="$chunk"
+            if [[ "$strip" == "1" ]]; then
+              while [[ "$bare" == "$tab"* ]]; do bare="${bare:1}"; done
+            fi
+            out="${out}${fill:0:${#chunk}}"
+            rest="${rest:${#chunk}}"
+            if [[ -n "$rest" ]]; then out="${out}${GIT_C4_NL}"; rest="${rest:1}"; fi
+            if [[ "$bare" == "$word" ]]; then break; fi
+          done
+        done
+        ;;
+      *)
+        out="${out}${ch}"
+        rest="${rest:1}"
+        ;;
+    esac
+    # El cuerpo de unas comillas dobles o de un `$'…'`: hasta la comilla que cierra; `\x` no cierra.
+    while [[ -n "$closer" ]]; do
+      chunk="${rest%%$inside*}"
+      out="${out}${fill:0:${#chunk}}"
+      rest="${rest:${#chunk}}"
+      if [[ -z "$rest" ]]; then break; fi
+      if [[ "${rest:0:1}" == "$closer" ]]; then
+        out="${out}${closer}"
+        rest="${rest:1}"
+        break
+      fi
+      if (( ${#rest} > 1 )); then out="${out}xx"; else out="${out}x"; fi
+      rest="${rest:2}"
+    done
+  done
+  # Si algo salió mal y las dos copias no miden lo mismo, no se confía en ninguna posición: se tapa todo.
+  if (( ${#out} != ${#CMD} )); then out="${fill:0:${#CMD}}"; fi
+  GIT_C4_MASK="$out"
+  return 0
+}
+
 # --- Filesystem destructivo --------------------------------------------------
 
-# rm -rf de raíz / home / cwd / parent. Bloqueamos cualquier `rm -rf` con
-# targets críticos. Detección con regex tolerante a espacios y flags mezclados.
-if [[ "$CMD" =~ (^|[[:space:]])sudo[[:space:]]+rm[[:space:]] ]]; then
-  block "FS-C1" \
+# El texto de un heredoc no es un comando de borrado. Un heredoc entre comillas (`<<'EOF'`, `<<"EOF"`, `<<\EOF`) es
+# texto literal: ni sus variables ni sus `$(…)` se expanden. Si un `cat` o un `tee` lo escribe a un documento y nada más
+# lo usa, nada lo corre. Leerlo como comandos frenaba una nota que decía «(del pase de …): … su -c / bash …»: `del` es
+# un alias de Remove-Item y la `/` de más adelante, la raíz.
+# fs_strip_text_heredocs deja en FS_CMD el comando con el cuerpo de esos heredocs vacío (sus renglones quedan, sin texto), y sale
+# 0 sólo si sacó alguno. Un cuerpo sale sólo si se cumple todo esto:
+#   · en la máscara (git_c4_mask), el renglón que lo abre es entero `cat > doc <<'X'`, `cat >> doc <<'X'`,
+#     `cat <<'X' > doc` o `tee [-a] doc > /dev/null <<'X'`: el `cat` o el `tee` arranca el renglón y nada lo sigue (ni
+#     un `|`, ni un `&&`, ni otro heredoc). Dentro de unas comillas o del cuerpo de otro heredoc la máscara tapa el `<<`,
+#     y ahí no se saca nada. El `tee` sin `> /dev/null` repite el cuerpo por su salida, que un `( … ) | sh` lee: no;
+#   · la palabra de cierre va entre comillas o con barra: sin comillas, un `$(…)` del cuerpo corre;
+#   · el documento termina en .md o .txt (un guion que se escribe y después se corre se sigue leyendo entero), y el
+#     comando no lo vuelve a nombrar en ningún lado, ni entre comillas (`bash notas.md`, `ssh h "$(cat notas.md)"`);
+#   · el cuerpo cierra con su palabra y la máscara también lo ve como cuerpo.
+# Un heredoc que alimenta a un intérprete (`bash <<'EOF'`, `python3 - <<'EOF'`, `cat <<'EOF' | sh`) se sigue leyendo.
+# En PowerShell no hay heredocs: no se saca nada. Las reglas miran primero el comando entero, y esta copia sólo si una
+# frena y el comando trae un heredoc: la máscara cuesta, y casi ningún comando la necesita.
+# Casos: scripts/tests/fs-heredoc-text.test.js.
+FS_CMD=""
+FS_DOC='[A-Za-z0-9_./~+@%,:=-]+\.([Mm][Dd]|[Tt][Xx][Tt])'
+# los grupos: CAT1 1 apertura · 2 documento · 4 guion · 5 palabra; CAT2 1 · 2 guion · 3 palabra · 4 documento;
+# TEE 1 · 3 documento · 5 guion · 6 palabra. La palabra, en la máscara, es una tira de `x`.
+FS_OPEN_CAT1="^([[:blank:]]*cat[[:blank:]]+>>?[[:blank:]]*(${FS_DOC})[[:blank:]]+<<(-?)[[:blank:]]*)(x+)[[:blank:]]*\$"
+FS_OPEN_CAT2="^([[:blank:]]*cat[[:blank:]]+<<(-?)[[:blank:]]*)(x+)[[:blank:]]+>>?[[:blank:]]*(${FS_DOC})[[:blank:]]*\$"
+FS_OPEN_TEE="^([[:blank:]]*tee[[:blank:]]+(-a[[:blank:]]+)?(${FS_DOC})[[:blank:]]+>[[:blank:]]*/dev/null[[:blank:]]+<<(-?)[[:blank:]]*)(x+)[[:blank:]]*\$"
+fs_strip_text_heredocs() {
+  FS_CMD="$CMD"
+  case "$CMD" in *'<<'*$'\n'*) ;; *) return 1 ;; esac
+  if tool_is_ps; then return 1; fi
+  git_c4_mask
+  local mask="$GIT_C4_MASK" rest="$CMD" mrest="" out="" line="" mline="" open="" tag="" dash="" doc="" real="" word=""
+  local base="" others="" body="" mbody="" r2="" m2="" bline="" bare="" closed=0 removed=0 nl=$'\n' tab=$'\t'
+  (( ${#mask} == ${#CMD} )) || return 1
+  mrest="$mask"
+  while [[ -n "$rest" ]]; do
+    line="${rest%%${nl}*}"
+    mline="${mrest:0:${#line}}"
+    rest="${rest:${#line}}"; mrest="${mrest:${#line}}"
+    out="${out}${line}"
+    if [[ -z "$rest" ]]; then break; fi
+    out="${out}${nl}"; rest="${rest:1}"; mrest="${mrest:1}"
+    if [[ "$mline" =~ $FS_OPEN_CAT1 ]]; then
+      open="${BASH_REMATCH[1]}"; doc="${BASH_REMATCH[2]}"; dash="${BASH_REMATCH[4]}"; tag="${BASH_REMATCH[5]}"
+    elif [[ "$mline" =~ $FS_OPEN_CAT2 ]]; then
+      open="${BASH_REMATCH[1]}"; dash="${BASH_REMATCH[2]}"; tag="${BASH_REMATCH[3]}"; doc="${BASH_REMATCH[4]}"
+    elif [[ "$mline" =~ $FS_OPEN_TEE ]]; then
+      open="${BASH_REMATCH[1]}"; doc="${BASH_REMATCH[3]}"; dash="${BASH_REMATCH[5]}"; tag="${BASH_REMATCH[6]}"
+    else
+      continue
+    fi
+    # la palabra como está escrita: entre comillas simples o dobles parejas, o con la barra delante
+    real="${line:${#open}:${#tag}}"
+    case "$real" in
+      "'"*"'" | '"'*'"') ;;
+      '\'*) [[ "$real" != *[\'\"] ]] || continue ;;
+      *) continue ;;
+    esac
+    [[ "$real" =~ $GIT_C4_HEREDOC_TAG ]] && (( ${#BASH_REMATCH[0]} == ${#tag} )) || continue
+    word="${BASH_REMATCH[1]}"
+    # el documento no se vuelve a nombrar: en el comando entero, comillas y cuerpos incluidos, sólo en este renglón
+    base="${doc##*/}"
+    others="${CMD//"$base"/}"
+    (( (${#CMD} - ${#others}) / ${#base} == 1 )) || continue
+    body=""; mbody=""; r2="$rest"; m2="$mrest"; closed=0
+    while [[ -n "$r2" ]]; do
+      bline="${r2%%${nl}*}"
+      bare="$bline"
+      if [[ -n "$dash" ]]; then while [[ "$bare" == "$tab"* ]]; do bare="${bare:1}"; done; fi
+      if [[ "$bare" == "$word" ]]; then closed=1; break; fi
+      mbody="${mbody}${m2:0:${#bline}}"
+      r2="${r2:${#bline}}"; m2="${m2:${#bline}}"
+      if [[ -z "$r2" ]]; then break; fi
+      r2="${r2:1}"; m2="${m2:1}"; body="${body}${nl}"
+    done
+    if [[ "$closed" == "1" && -z "${mbody//x/}" ]]; then
+      out="${out}${body}"; rest="$r2"; mrest="$m2"; removed=1
+    fi
+  done
+  FS_CMD="$out"
+  [[ "$removed" == "1" ]]
+}
+
+# fs_rule <texto> — deja en FS_RULE la primera regla de borrado que el texto dispara (vacío si ninguna). Cada regla,
+# con su forma de PowerShell (`:ps`), en el orden de siempre.
+FS_RULE=""
+fs_rule() {
+  local c="$1"
+  FS_RULE=""
+  # rm -rf de raíz / home / cwd / parent. Bloqueamos cualquier `rm -rf` con
+  # targets críticos. Detección con regex tolerante a espacios y flags mezclados.
+  if [[ "$c" =~ (^|[[:space:]])sudo[[:space:]]+rm[[:space:]] ]]; then
+    FS_RULE="FS-C1"
+  # `rm -rf /` o variantes con paths críticos absolutos
+  elif [[ "$c" =~ (^|[[:space:]])rm[[:space:]]+(-[rRfF]+[[:space:]]+|-[-rfRF]*[[:space:]]+)*/([[:space:]]|$|\*) ]]; then
+    FS_RULE="FS-C2"
+  # …y su forma de PowerShell: Remove-Item (o un alias) sobre `/`, `\` o la raíz de una unidad (`C:\`).
+  elif ps_match "${_PS_DEL}"'(/|\\|[a-z]:[\\/]?|\$env:SystemDrive[\\/]?|\$\{env:SystemDrive\}[\\/]?)\*?'"${_PS_END}" "$c"; then
+    FS_RULE="FS-C2:ps"
+  # `rm -rf ~` / `rm -rf $HOME` (raíz del home).
+  # El target debe ser EXACTAMENTE `~` / `~/` / `$HOME` / `$HOME/` (la raíz del home, nada después):
+  # `/?([[:space:]]|$)` exige que tras `~`/`$HOME` venga fin-de-token, no un path. Sin esto, un
+  # `rm -f ~/.cache/foo` (archivo puntual bajo $HOME) daría falso positivo.
+  elif [[ "$c" =~ (^|[[:space:]])rm[[:space:]]+(-[rRfF]+[[:space:]]+)*(\~|\$HOME)/?([[:space:]]|$) ]]; then
+    FS_RULE="FS-C3"
+  # …y su forma de PowerShell: Remove-Item sobre `~`, `$HOME` o `$env:USERPROFILE` (la raíz, nada después).
+  elif ps_match "${_PS_DEL}"'(~|\$home|\$env:userprofile|\$env:home|\$\{env:userprofile\}|\$\{env:home\})[\\/]?'"${_PS_END}" "$c"; then
+    FS_RULE="FS-C3:ps"
+  # `rm -rf .` o `rm -rf ./` o `rm -rf ..` (cwd o parent wipe)
+  elif [[ "$c" =~ (^|[[:space:]])rm[[:space:]]+(-[rRfF]+[[:space:]]+)*(\.|\.\/|\.\.|\.\.\/)([[:space:]]|$) ]]; then
+    FS_RULE="FS-C4"
+  # …y su forma de PowerShell: Remove-Item sobre `.` o `..` (con o sin la barra de cualquiera de los dos lados).
+  elif ps_match "${_PS_DEL}"'(\.|\.\.)[\\/]?'"${_PS_END}" "$c"; then
+    FS_RULE="FS-C4:ps"
+  # `chmod -R 777` o `chmod 777 /`
+  elif [[ "$c" =~ chmod[[:space:]]+(-R[[:space:]]+)?777([[:space:]]+/|[[:space:]]+\~|[[:space:]]+\$HOME)?([[:space:]]|$) ]]; then
+    FS_RULE="FS-C5"
+  fi
+}
+
+fs_rule "$CMD"
+if [[ -n "$FS_RULE" ]] && fs_strip_text_heredocs; then fs_rule "$FS_CMD"; fi
+case "$FS_RULE" in
+  FS-C1) block "FS-C1" \
     "sudo rm es irrecuperable y suele indicar workaround a un permission issue real." \
-    "Diagnosticá el permiso o pediendo elevación puntual, no borres con sudo."
-fi
-
-# `rm -rf /` o variantes con paths críticos absolutos
-if [[ "$CMD" =~ (^|[[:space:]])rm[[:space:]]+(-[rRfF]+[[:space:]]+|-[-rfRF]*[[:space:]]+)*/([[:space:]]|$|\*) ]]; then
-  block "FS-C2" \
+    "Diagnosticá el permiso o pediendo elevación puntual, no borres con sudo." ;;
+  FS-C2) block "FS-C2" \
     "rm -rf sobre raíz '/'. Irreversible y catastrófico." \
-    "Si querés borrar algo, especificá el path completo (ej: /tmp/foo, ~/Downloads/bar)."
-fi
-# …y su forma de PowerShell: Remove-Item (o un alias) sobre `/`, `\` o la raíz de una unidad (`C:\`).
-if ps_match "${_PS_DEL}"'(/|\\|[a-z]:[\\/]?|\$env:SystemDrive[\\/]?|\$\{env:SystemDrive\}[\\/]?)\*?'"${_PS_END}"; then
-  block "FS-C2" \
+    "Si querés borrar algo, especificá el path completo (ej: /tmp/foo, ~/Downloads/bar)." ;;
+  FS-C2:ps) block "FS-C2" \
     "Remove-Item sobre la raíz ('/', '\\' o la de una unidad). Irreversible y catastrófico." \
-    "Si querés borrar algo, especificá la ruta completa (ej: C:\\Users\\vos\\proyecto\\bin)."
-fi
-
-# `rm -rf ~` / `rm -rf $HOME` (raíz del home).
-# El target debe ser EXACTAMENTE `~` / `~/` / `$HOME` / `$HOME/` (la raíz del home, nada después):
-# `/?([[:space:]]|$)` exige que tras `~`/`$HOME` venga fin-de-token, no un path. Sin esto, un
-# `rm -f ~/.cache/foo` (archivo puntual bajo $HOME) daría falso positivo.
-if [[ "$CMD" =~ (^|[[:space:]])rm[[:space:]]+(-[rRfF]+[[:space:]]+)*(\~|\$HOME)/?([[:space:]]|$) ]]; then
-  block "FS-C3" \
+    "Si querés borrar algo, especificá la ruta completa (ej: C:\\Users\\vos\\proyecto\\bin)." ;;
+  FS-C3) block "FS-C3" \
     "rm -rf sobre \$HOME. Te borra todo el laburo, ssh keys, .zshrc, etc." \
-    "Si querés limpiar algo específico bajo \$HOME, nombralo (ej: ~/.cache/foo)."
-fi
-# …y su forma de PowerShell: Remove-Item sobre `~`, `$HOME` o `$env:USERPROFILE` (la raíz, nada después).
-if ps_match "${_PS_DEL}"'(~|\$home|\$env:userprofile|\$env:home|\$\{env:userprofile\}|\$\{env:home\})[\\/]?'"${_PS_END}"; then
-  block "FS-C3" \
+    "Si querés limpiar algo específico bajo \$HOME, nombralo (ej: ~/.cache/foo)." ;;
+  FS-C3:ps) block "FS-C3" \
     "Remove-Item sobre la carpeta del usuario. Te borra todo el laburo, las llaves ssh, la configuración." \
-    "Si querés limpiar algo específico ahí adentro, nombralo (ej: \$HOME\\.cache\\foo)."
-fi
-
-# `rm -rf .` o `rm -rf ./` o `rm -rf ..` (cwd o parent wipe)
-if [[ "$CMD" =~ (^|[[:space:]])rm[[:space:]]+(-[rRfF]+[[:space:]]+)*(\.|\.\/|\.\.|\.\.\/)([[:space:]]|$) ]]; then
-  block "FS-C4" \
+    "Si querés limpiar algo específico ahí adentro, nombralo (ej: \$HOME\\.cache\\foo)." ;;
+  FS-C4) block "FS-C4" \
     "rm -rf sobre . o .. Borra el cwd completo (típicamente un repo entero)." \
-    "Especificá qué borrar (ej: rm -rf node_modules, rm -rf bin obj)."
-fi
-# …y su forma de PowerShell: Remove-Item sobre `.` o `..` (con o sin la barra de cualquiera de los dos lados).
-if ps_match "${_PS_DEL}"'(\.|\.\.)[\\/]?'"${_PS_END}"; then
-  block "FS-C4" \
+    "Especificá qué borrar (ej: rm -rf node_modules, rm -rf bin obj)." ;;
+  FS-C4:ps) block "FS-C4" \
     "Remove-Item sobre . o .. Borra la carpeta actual completa (típicamente un repo entero)." \
-    "Especificá qué borrar (ej: Remove-Item -Recurse -Force node_modules)."
-fi
-
-# `chmod -R 777` o `chmod 777 /`
-if [[ "$CMD" =~ chmod[[:space:]]+(-R[[:space:]]+)?777([[:space:]]+/|[[:space:]]+\~|[[:space:]]+\$HOME)?([[:space:]]|$) ]]; then
-  block "FS-C5" \
+    "Especificá qué borrar (ej: Remove-Item -Recurse -Force node_modules)." ;;
+  FS-C5) block "FS-C5" \
     "chmod 777 abre todos los permisos. Es señal de workaround a un permission issue mal diagnosticado." \
-    "Diagnosticá quién falla con permisos y dale solo lo necesario (chmod u+x, chown deva, etc.)."
-fi
+    "Diagnosticá quién falla con permisos y dale solo lo necesario (chmod u+x, chown deva, etc.)." ;;
+esac
 
 # --- Git destructivo ---------------------------------------------------------
 
@@ -1988,9 +2243,6 @@ fi
 # no pasa callado.
 
 # Una PALABRA del shell: trozos entre comillas, caracteres escapados, o texto sin espacios ni separadores.
-GIT_C4_SQ="'"
-GIT_C4_DQ='"'
-GIT_C4_BS='\'
 GIT_C4_BT='`'
 GIT_C4_MAX=64
 GIT_C4_MAX_TRIES=512
@@ -2014,167 +2266,9 @@ GIT_C4_KNOWN_HEAD='^(/|[A-Za-z]:/)[^$`*?[]*/'
 # Cuándo un `cd`/`pushd` ARRANCA un comando (y entonces puede mover al shell): lo que tiene delante termina
 # en el principio, un separador, un salto de línea, o una palabra que abre un bloque. Una comilla no abre
 # un comando (`echo "cd <otro>"` es texto); `$(` tampoco cuenta: es un subshell, el shell de afuera no se mueve.
-GIT_C4_NL=$'\n'
 GIT_C4_STARTS="(^|[;&|({!${GIT_C4_NL}])[[:blank:]]*\$"
 GIT_C4_STARTS_WORD="(^|[[:space:];&|(])(then|do|else|command|builtin|time)[[:blank:]]+\$"
 GIT_C4_SUBST='[$][(][[:blank:]]*$'
-# Lo que el enmascarador (git_c4_mask) tiene que mirar de a uno: comillas, barra invertida, `#`, `<`, `$`
-# y salto de línea; qué cierra unas comillas dobles o un `$'…'`; y la palabra de cierre de un heredoc
-# (`<<'EOF'`, `<<EOF`, `<<"EOF"`, `<<\EOF`).
-GIT_C4_SPECIAL="[${GIT_C4_SQ}${GIT_C4_DQ}${GIT_C4_BS}${GIT_C4_BS}#<\$${GIT_C4_NL}]"
-GIT_C4_IN_DQ="[${GIT_C4_DQ}${GIT_C4_BS}${GIT_C4_BS}]"
-GIT_C4_IN_ANSI="[${GIT_C4_SQ}${GIT_C4_BS}${GIT_C4_BS}]"
-GIT_C4_HEREDOC_TAG="^[${GIT_C4_DQ}${GIT_C4_SQ}${GIT_C4_BS}${GIT_C4_BS}]?([A-Za-z0-9_.-]+)[${GIT_C4_DQ}${GIT_C4_SQ}]?"
-GIT_C4_MASK_MAX=12000
-
-# git_c4_mask — deja en GIT_C4_MASK una copia de $CMD, DEL MISMO LARGO (cada posición de una es la misma
-# posición de la otra), con lo que el shell NO va a ejecutar acá reemplazado por un relleno sin espacios ni
-# separadores (`x`): el contenido de las comillas simples, de las dobles y de `$'…'`, el carácter que sigue
-# a una barra invertida, los comentarios y el cuerpo de los heredocs. Las comillas mismas quedan.
-# Por qué: un recorrido ciego a las comillas dejaría pasar, parado en el árbol, `echo "; cd /tmp" >/dev/null;
-# git add -A`: el `cd` del texto se tomaría por un movimiento real y descontaría la carpeta de la sesión. Lo
-# mismo `git -c x=" -C /tmp" add -A`. Para DESCONTAR
-# (lo que deja pasar) sólo cuenta lo que en esta copia sigue a la vista; para FRENAR se sigue mirando el
-# comando crudo, que es de más y nunca de menos.
-# Una comilla que queda abierta tapa todo lo que sigue; un heredoc cuya palabra de cierre no se puede leer
-# (`<< $x`), también; y un comando de más de GIT_C4_MASK_MAX caracteres se tapa entero (el recorrido es
-# cuadrático: medido, 25 ms con 4.000 caracteres de un guion común, 0,3–0,5 s en los peores 4.000 armados
-# a propósito). Tapar de más es no descontar: frena, nunca suelta.
-# Sólo expansión de parámetros y `[[ … ]]`: nada del PATH.
-git_c4_mask() {
-  local rest="$CMD" out="" chunk="" ch="" closer="" inside="" fill="xxxxxxxxxxxxxxxx" pending="" word="" strip="" bare="" tab=$'\t'
-  while (( ${#fill} < ${#CMD} )); do fill="${fill}${fill}"; done
-  if (( ${#CMD} > GIT_C4_MASK_MAX )); then GIT_C4_MASK="${fill:0:${#CMD}}"; return 0; fi
-  while [[ -n "$rest" ]]; do
-    chunk="${rest%%$GIT_C4_SPECIAL*}"
-    out="${out}${chunk}"
-    rest="${rest:${#chunk}}"
-    if [[ -z "$rest" ]]; then break; fi
-    ch="${rest:0:1}"
-    closer=""
-    case "$ch" in
-      "$GIT_C4_BS")
-        # `\x`: el carácter escapado no abre ni cierra ni separa nada.
-        if (( ${#rest} > 1 )); then out="${out}${GIT_C4_BS}x"; else out="${out}${GIT_C4_BS}"; fi
-        rest="${rest:2}"
-        ;;
-      "$GIT_C4_SQ")
-        # Comillas simples: hasta la próxima, sin escapes.
-        rest="${rest:1}"
-        chunk="${rest%%${GIT_C4_SQ}*}"
-        if [[ "$chunk" == "$rest" ]]; then
-          out="${out}${GIT_C4_SQ}${fill:0:${#rest}}"
-          rest=""
-        else
-          out="${out}${GIT_C4_SQ}${fill:0:${#chunk}}${GIT_C4_SQ}"
-          rest="${rest:$(( ${#chunk} + 1 ))}"
-        fi
-        ;;
-      "$GIT_C4_DQ")
-        closer="$GIT_C4_DQ"
-        inside="$GIT_C4_IN_DQ"
-        out="${out}${GIT_C4_DQ}"
-        rest="${rest:1}"
-        ;;
-      '$')
-        # `$'…'`: ahí adentro `\'` NO cierra. Cualquier otro `$` queda como está.
-        if [[ "${rest:1:1}" == "$GIT_C4_SQ" ]]; then
-          closer="$GIT_C4_SQ"
-          inside="$GIT_C4_IN_ANSI"
-          out="${out}\$${GIT_C4_SQ}"
-          rest="${rest:2}"
-        else
-          out="${out}\$"
-          rest="${rest:1}"
-        fi
-        ;;
-      '#')
-        # Un comentario: el `#` que arranca una palabra, hasta el fin del renglón. (`a#b`, `$#`, `${#x}` no lo son.)
-        bare=""
-        if [[ -n "$out" ]]; then bare="${out:$(( ${#out} - 1 )):1}"; fi
-        if [[ -z "$bare" || "$bare" == [[:space:]\;\&\|\(\)] ]]; then
-          chunk="${rest%%${GIT_C4_NL}*}"
-          out="${out}${fill:0:${#chunk}}"
-          rest="${rest:${#chunk}}"
-        else
-          out="${out}#"
-          rest="${rest:1}"
-        fi
-        ;;
-      '<')
-        # Un heredoc (`<<`, no el `<<<` de una cadena): se anota su palabra de cierre; el cuerpo arranca
-        # en el renglón siguiente.
-        if [[ "$rest" == '<<<'* ]]; then
-          out="${out}<<<"
-          rest="${rest:3}"
-        elif [[ "$rest" == '<<'* ]]; then
-          out="${out}<<"
-          rest="${rest:2}"
-          strip=0
-          if [[ "$rest" == -* ]]; then strip=1; out="${out}-"; rest="${rest:1}"; fi
-          while [[ "$rest" == [[:blank:]]* ]]; do out="${out}${rest:0:1}"; rest="${rest:1}"; done
-          if [[ "$rest" =~ $GIT_C4_HEREDOC_TAG ]]; then
-            pending="${pending}${strip}${BASH_REMATCH[1]}${GIT_C4_NL}"
-            out="${out}${fill:0:${#BASH_REMATCH[0]}}"
-            rest="${rest:${#BASH_REMATCH[0]}}"
-          else
-            out="${out}${fill:0:${#rest}}"
-            rest=""
-          fi
-        else
-          out="${out}<"
-          rest="${rest:1}"
-        fi
-        ;;
-      "$GIT_C4_NL")
-        # Fin de renglón: si hay heredocs anotados, lo que sigue es su cuerpo, hasta el renglón que es
-        # sólo la palabra de cierre (con `<<-`, sin sus tabulaciones de adelante).
-        out="${out}${GIT_C4_NL}"
-        rest="${rest:1}"
-        while [[ -n "$pending" && -n "$rest" ]]; do
-          word="${pending%%${GIT_C4_NL}*}"
-          pending="${pending#*${GIT_C4_NL}}"
-          strip="${word:0:1}"
-          word="${word:1}"
-          while [[ -n "$rest" ]]; do
-            chunk="${rest%%${GIT_C4_NL}*}"
-            bare="$chunk"
-            if [[ "$strip" == "1" ]]; then
-              while [[ "$bare" == "$tab"* ]]; do bare="${bare:1}"; done
-            fi
-            out="${out}${fill:0:${#chunk}}"
-            rest="${rest:${#chunk}}"
-            if [[ -n "$rest" ]]; then out="${out}${GIT_C4_NL}"; rest="${rest:1}"; fi
-            if [[ "$bare" == "$word" ]]; then break; fi
-          done
-        done
-        ;;
-      *)
-        out="${out}${ch}"
-        rest="${rest:1}"
-        ;;
-    esac
-    # El cuerpo de unas comillas dobles o de un `$'…'`: hasta la comilla que cierra; `\x` no cierra.
-    while [[ -n "$closer" ]]; do
-      chunk="${rest%%$inside*}"
-      out="${out}${fill:0:${#chunk}}"
-      rest="${rest:${#chunk}}"
-      if [[ -z "$rest" ]]; then break; fi
-      if [[ "${rest:0:1}" == "$closer" ]]; then
-        out="${out}${closer}"
-        rest="${rest:1}"
-        break
-      fi
-      if (( ${#rest} > 1 )); then out="${out}xx"; else out="${out}x"; fi
-      rest="${rest:2}"
-    done
-  done
-  # Si algo salió mal y las dos copias no miden lo mismo, no se confía en ninguna posición: se tapa todo.
-  if (( ${#out} != ${#CMD} )); then out="${fill:0:${#CMD}}"; fi
-  GIT_C4_MASK="$out"
-  return 0
-}
-
 # git_c4_is_tree <carpeta> — sale 0 si ES (mismo dispositivo e inodo) la raíz de un árbol frenado:
 # $SKILLS_TREE o las skills instaladas (tycon_skills_dir). Con una carpeta que no existe, `-ef` da falso.
 git_c4_is_tree() {

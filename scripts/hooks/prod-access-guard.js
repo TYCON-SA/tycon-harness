@@ -1185,6 +1185,8 @@ function decidir(entrada) {
       ], { cmd, crudo: n.crudo, causa: 'servidor-no-literal' }, 'produccion');   // el motivo cita el texto del comando
     }
     const c = clasificar(n.host, indice, { valor: n.valor, textos: [cmd, ...ejecutados.map((x) => x.texto)] });
+    // un valor detrás de una clave armada que no se sabe si es la del servidor: frena sólo si es de producción (T-1045)
+    if (n.soloSiProduccion && c.estado !== 'produccion') { clasificados = true; continue; }
     // 🔴 story 2.6 · ESTO es un `paso` y hay que anotarlo: se miró un servidor y NO era producción.
     //    Anotar sólo los bloqueos hacía que la ficha mostrara este freno bloqueando casi siempre,
     //    cuando en realidad deja pasar casi todo — un numerador sin su denominador (revisor de
@@ -5321,6 +5323,407 @@ function conexionesComoLasArmaElShell(texto, vars, expandir) {
   return out;
 }
 
+// Las claves de servidor de una cadena de conexión, sin comillas y con un solo blanco en el medio
+const CLAVE_DE_SERVIDOR = /^(?:server|data source|addr|address|network address|failover partner)$/i;
+// Las otras claves de una cadena de conexión de SqlClient: una palabra con un `;` que lleva alguna escrita tal cual es una
+// cadena
+const CLAVE_DE_CADENA = /^(?:database|initial catalog|user id|uid|user|password|pwd|integrated security|trusted_connection|encrypt|trustservercertificate|trust server certificate|connect timeout|connection timeout|multipleactiveresultsets|application name|persist security info|pooling|authentication)$/i;
+// Lo que puede traer una expansión del shell: el filtro barato antes de leer la palabra (`paresDeLaPalabra` dice si de
+// verdad expande: entre comillas simples no)
+const EXPANSION = /\$[({[A-Za-z_0-9@*#?!-]|`|[<>]\(/;
+// Una clave cuyo final, leído de alguna forma, es la del servidor: sola o detrás de un blanco (`echo Server`, `%s Server`).
+// Detrás de otro signo no (`&address` es un parámetro de una dirección, `.server` un campo de jq)
+// (también detrás de un `:` que la pega a una opción, como acepta esClaveDeServidor con la clave escrita: `-p:Server${X}`)
+const TERMINA_EN_CLAVE_DE_SERVIDOR = /(?:^|[\s:])(?:server|data source|addr|address|network address|failover partner)$/;
+// Las piezas de una sustitución, hasta cuántos niveles de una adentro de otra se leen
+const MAX_NIVELES_DE_SUSTITUCION = 8;
+
+/**
+ * Los pares `clave=valor` de una palabra del shell como los ve el programa que la recibe: cortados en cada `;` y en cada
+ * `=` que no estén dentro de una expansión (`$(…)`, comillas invertidas, `<(…)`, `${…}`). Las comillas no cortan: el
+ * shell se las come y la cadena queda pegada (`"Database=a;"Server=x` es `Database=a;Server=x`). La clave va desde el
+ * corte anterior y el valor hasta el corte siguiente (así cada pedazo se mira una vez: con el valor hasta el `;`, una
+ * palabra de miles de `=` sin `;` se miraba con el cuadrado de su largo). Cada par dice si su clave y su valor expanden
+ * algo de verdad: lo de adentro de comillas simples o de `$'…'` no expande. Adentro de comillas dobles, una comilla
+ * simple es un carácter, también en unas llaves (`"${X:-'}"`). Un `\=` o un `\;` sin comillas cortan: el programa recibe
+ * el signo. Un `$'…'` con un escape que da un `=` o un `;` (`$'\x3d'`) se reescribe entre comillas simples con lo que
+ * da, y la palabra se lee otra vez. Si las comillas no cierran (el shell no la aceptaría), la palabra se lee otra vez
+ * sin ellas, y valen los pares de las dos lecturas.
+ * @returns {{clave:string, valor:string, primero:boolean, claveExpande:boolean, valorExpande:boolean, conPuntoYComa:boolean}[]}
+ */
+function paresDeLaPalabra(raw, sinComillas = false, reescrita = false) {
+  const s = String(raw);
+  const pila = [];                                   // 'sq', 'ansi', 'dq', 'sub', 'paren', 'bt', 'param'
+  // por cada nivel de la pila, ¿lo más cercano que lo encierra (salteando las llaves) son comillas dobles?; y cuántos
+  // niveles son expansiones. Se llevan al meter y al sacar: recorrer la pila en cada signo crecía con el cuadrado
+  const dobles = [];
+  let niveles = 0;
+  const esExpansion = (k) => k === 'sub' || k === 'bt' || k === 'param';
+  const meter = (k) => {
+    pila.push(k);
+    dobles.push(k === 'param' ? dobles.length > 0 && dobles[dobles.length - 1] : k === 'dq');
+    if (esExpansion(k)) niveles++;
+  };
+  const sacar = () => { if (esExpansion(pila.pop())) niveles--; dobles.pop(); };
+  const enDobles = () => dobles.length > 0 && dobles[dobles.length - 1];
+  const cortes = [];
+  const expansiones = [];                            // dónde empieza cada expansión de verdad
+  const reescrituras = [];
+  const corta = (c, i) => { if ((c === ';' || c === '=') && niveles === 0) cortes.push({ i, c }); };
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    const n = s[i + 1];
+    const k = pila[pila.length - 1];
+    if (k === 'sq') { if (c === "'") sacar(); else corta(c, i); continue; }
+    if (k === 'ansi') { if (c === '\\') i++; else if (c === "'") sacar(); else corta(c, i); continue; }
+    if (c === '\\') {
+      if (k === 'dq' && !(n === '$' || n === '`' || n === '"' || n === '\\' || n === '\n')) continue;   // la barra queda
+      if (n === ';' || n === '=') corta(n, i + 1);
+      i++;
+      continue;
+    }
+    if (k === 'bt') { if (c === '`') sacar(); continue; }
+    if (c === '$' && (n === '(' || n === '{' || n === '[')) {
+      expansiones.push(i);
+      if (n !== '[') meter(n === '(' ? 'sub' : 'param');
+      i++;
+      continue;
+    }
+    if (c === '$' && n !== undefined && /[A-Za-z_0-9@*#?!-]/.test(n)) { expansiones.push(i); continue; }
+    if (c === '`') { expansiones.push(i); meter('bt'); continue; }
+    // entre comillas dobles `<(…)` no es una sustitución de proceso, pero se cuenta como una: del lado seguro, un valor
+    // así (`"Server=>(echo <host>)"`) no es un servidor que se pueda leer
+    if (k === 'dq') {
+      if (c === '"' && !sinComillas) sacar();
+      else if ((c === '<' || c === '>') && n === '(') expansiones.push(i);
+      else corta(c, i);
+      continue;
+    }
+    if (!sinComillas && c === '$' && n === "'" && !enDobles()) {
+      if (!reescrita) {
+        let f = i + 2;
+        while (f < s.length && s[f] !== "'") f += s[f] === '\\' ? 2 : 1;
+        const cuerpo = s.slice(i + 2, f);
+        const sp = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
+        const bash = sp.decodeAnsiC(cuerpo);
+        const zsh = sp.decodeAnsiCZsh(cuerpo);
+        const entreSimples = (x) => `'${x.replace(/'/g, "'\\''")}'`;
+        if (cuerpo.includes('\\') && f < s.length && (/[;=]/.test(bash) || /[;=]/.test(zsh))) {
+          reescrituras.push({ desde: i, hasta: f + 1, bash: entreSimples(bash), zsh: entreSimples(zsh) });
+        }
+      }
+      meter('ansi');
+      i++;
+      continue;
+    }
+    if (!sinComillas && c === "'" && !enDobles()) { meter('sq'); continue; }
+    if (!sinComillas && c === '"') { meter('dq'); continue; }
+    if ((c === '<' || c === '>') && n === '(' && !enDobles()) { expansiones.push(i); meter('sub'); i++; continue; }
+    if (k === 'param') { if (c === '}') sacar(); else corta(c, i); continue; }
+    if (k === 'sub' || k === 'paren') {
+      if (c === '(') meter('paren');
+      else if (c === ')') sacar();
+      continue;
+    }
+    corta(c, i);
+  }
+  // la palabra con cada `$'…'` reescrito como lo lee bash, y como lo lee zsh: valen los pares de las dos
+  if (reescrituras.length) {
+    const reescribir = (cual) => {
+      let nueva = '';
+      let desde = 0;
+      for (const r of reescrituras) { nueva += s.slice(desde, r.desde) + r[cual]; desde = r.hasta; }
+      return nueva + s.slice(desde);
+    };
+    const comoBash = reescribir('bash');
+    const comoZsh = reescribir('zsh');
+    const pares = paresDeLaPalabra(comoBash, sinComillas, true);
+    return comoZsh === comoBash ? pares : pares.concat(paresDeLaPalabra(comoZsh, sinComillas, true));
+  }
+  const conPuntoYComa = cortes.some((x) => x.c === ';');
+  const out = [];
+  let desde = 0;
+  let primero = true;
+  let e = 0;                                          // la primera expansión que todavía no quedó atrás
+  const expandeEntre = (a, b) => {
+    while (e < expansiones.length && expansiones[e] < a) e++;
+    return e < expansiones.length && expansiones[e] < b;
+  };
+  for (let j = 0; j < cortes.length; j++) {
+    const { i, c } = cortes[j];
+    if (c === '=') {
+      const fin = j + 1 < cortes.length ? cortes[j + 1].i : s.length;
+      const claveExpande = expandeEntre(desde, i);
+      const valorExpande = expandeEntre(i + 1, fin);
+      out.push({ clave: s.slice(desde, i), valor: s.slice(i + 1, fin), primero, claveExpande, valorExpande, conPuntoYComa });
+      primero = false;
+    }
+    desde = i + 1;
+  }
+  if (!sinComillas && pila.some((x) => x === 'sq' || x === 'dq' || x === 'ansi')) return out.concat(paresDeLaPalabra(s, true, reescrita));
+  return out;
+}
+
+/** La clave escrita tal cual, leída como la deja bash y como la deja zsh (`$'\Server'` es `\Server` en bash y `Server` en zsh). */
+function lecturasDeLaClaveEscrita(clave) {
+  // y sin ninguna comilla: el corte de un `;` entre comillas simples deja la clave siguiente empezando a mitad de unas
+  // comillas (`'Database=a;'"Server=…"` da la clave `'"Server`)
+  const lecturas = new Set([sinComillasDelShell(clave), sinComillasDelShell(clave, { zsh: true }), String(clave).replace(/\$'/g, "'").replace(/['"\\]/g, '')]);
+  // y con la comilla que pudo quedar abierta delante del corte (`'Database=a;'$'\\x53erver'=…` da la clave
+  // `'$'\\x53erver'`, que el shell lee `Server`)
+  for (const abierta of ["'", '"']) {
+    for (const zsh of [false, true]) {
+      try { lecturas.add(sinComillasDelShell(abierta + clave, { zsh })); } catch { /* sin lectura con esa comilla */ }
+    }
+  }
+  return [...lecturas].map((l) => l.replace(/\s+/g, ' ').trim());
+}
+
+/**
+ * ¿Es la clave del servidor? Entera, o detrás de un `:` que la pega a una opción (`/cs:Server=…`, `-p:Server=…`): pegada,
+ * sin blancos delante ni justo detrás de los dos puntos (`/cs:Data Source=…` sí). Con un blanco es un mensaje
+ * (`fix: server=…`), no una opción.
+ */
+function esClaveDeServidor(clave) {
+  return lecturasDeLaClaveEscrita(clave).some((l) => {
+    if (CLAVE_DE_SERVIDOR.test(l)) return true;
+    const dos = l.lastIndexOf(':');
+    const resto = l.slice(dos + 1);
+    return dos > 0 && !/\s/.test(l.slice(0, dos)) && !/^\s/.test(resto) && CLAVE_DE_SERVIDOR.test(resto);
+  });
+}
+
+/**
+ * ¿La clave, que el shell arma con una expansión, puede ser la del servidor? Se lee de tres formas y alcanza con una:
+ * cada sustitución por su texto (`$(echo Server)` → `echo Server`) o por su texto sin la primera palabra (lo que
+ * imprime un `echo`: `Ser$(echo ver)` → `Server`), y cada variable por el valor que le da el comando, por su valor por
+ * omisión (`${X:-Server}`) o vacía (`Ser${NADA}ver`). Las de más adentro primero, hasta 8 niveles. Lo que sigue a la
+ * clave (un `;` del final de la sustitución, un blanco) no cuenta.
+ */
+// Unas llaves del shell que la lectura de la clave no resuelve: con un operador que no es el del valor por omisión
+// (`${K%x}`, `${K:0:6}`, `${A[0]}`), con # o ! delante, o un parámetro especial (`${1}`, y la marca `${@}` de una
+// sustitución de más adentro que ya quedó sin leer)
+const SIN_LEER_ADENTRO = /\$\{(?:[#!]?(?:[A-Za-z_]\w*|\d+|[@*?$!-])(?:[%#/,^@[]|:(?![-=+?]))|[#!][A-Za-z_]\w*\}|(?:\d+|[@*?$!-])\})/;
+
+// Las claves de servidor que una clave armada puede terminar siendo (las de TERMINA_EN_CLAVE_DE_SERVIDOR)
+const CLAVES_QUE_TERMINAN_EN_SERVIDOR = ['server', 'data source', 'addr', 'address', 'network address', 'failover partner'];
+
+/**
+ * ¿Puede una clave con pedazos sin leer terminar en una clave de servidor? Cada pedazo que el shell expande y el freno
+ * no leyó (unas llaves del shell, una sustitución con paréntesis adentro, una comilla invertida, un `<(…)`) es un
+ * comodín; lo escrito queda tal cual. Calza si, desde el principio o desde un `;` o un `:` escrito, el resto
+ * puede ser una clave de servidor entera (un texto escrito delante y un blanco no se descartan: la clave es todo). Sin pedazos sin leer, no calza (eso lo lee la lectura de siempre).
+ */
+function calzaConComodines(resto) {
+  const t = String(resto).replace(/\$\(\([^()]*\)\)/g, '0');     // una aritmética da un número
+  const piezas = [];                                                  // { comodin } o { letra }
+  let hay = false;
+  const cierre = (i, abre, cierra) => {                               // el cierre que le corresponde, o -1
+    let n = 0;
+    for (let j = i; j < t.length; j++) {
+      if (t[j] === abre) n++;
+      else if (t[j] === cierra && --n === 0) return j;
+    }
+    return -1;
+  };
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    // unas llaves del shell: un nombre (o #, ! delante) seguido de su cierre o de un operador; `${obj.campo}` no es eso
+    if (c === '$' && t[i + 1] === '{' && /^[#!]?(?:[A-Za-z_]\w*|\d+|[@*?$!-])(?:[}:%#/,^@[]|$)/.test(t.slice(i + 2, i + 80))) {
+      const j = cierre(i + 1, '{', '}');
+      i = j < 0 ? t.length - 1 : j; piezas.push({ comodin: true }); hay = true; continue;
+    }
+    // una `$(` sin cerrar sigue hasta el final (del lado seguro); un `<(` o `>(` sin cerrar no es una sustitución de
+    // proceso, es texto (el `=>(` de una función flecha)
+    if ((c === '$' || c === '<' || c === '>') && t[i + 1] === '(') {
+      const j = cierre(i + 1, '(', ')');
+      if (j >= 0 || c === '$') { i = j < 0 ? t.length - 1 : j; piezas.push({ comodin: true }); hay = true; continue; }
+    }
+    if (c === '`') {
+      const j = t.indexOf('`', i + 1);
+      i = j < 0 ? t.length - 1 : j; piezas.push({ comodin: true }); hay = true; continue;
+    }
+    piezas.push({ letra: c.toLowerCase() });
+  }
+  if (!hay) return false;
+  // los comodines seguidos son uno solo: si no, un patrón que no calza prueba todas las reparticiones y cuelga
+  for (let k = piezas.length - 1; k > 0; k--) if (piezas[k].comodin && piezas[k - 1].comodin) piezas.splice(k, 1);
+  // los cortes: el principio y cada `;` o `:` escrito; desde el final, mientras lo escrito alcance para una clave
+  const largo = Math.max(...CLAVES_QUE_TERMINAN_EN_SERVIDOR.map((k) => k.length));
+  let escritas = 0;
+  for (let corte = piezas.length; corte >= 0; corte--) {
+    const p = piezas[corte];
+    const esCorte = corte === 0 || (p && p.letra !== undefined && /[;:]/.test(p.letra));
+    if (p && p.letra !== undefined && corte < piezas.length) escritas++;
+    if (escritas > largo + 1) break;
+    if (!esCorte) continue;
+    const desde = corte === 0 && !(p && p.letra !== undefined && /[;:]/.test(p.letra)) ? 0 : corte + 1;
+    const cola = piezas.slice(desde);
+    if (!cola.some((q) => q.comodin)) continue;
+    const patron = new RegExp('^' + cola.map((q) => (q.comodin ? '[^]*' : q.letra.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'))).join('') + '$');
+    if (CLAVES_QUE_TERMINAN_EN_SERVIDOR.some((k) => patron.test(k))) return true;
+  }
+  return false;
+}
+
+function claveQuePuedeSerDelServidor(clave, vars) {
+  // el valor de una variable, con ella misma adentro como comodín: `line="$line $b=…"` usa el valor de antes, que no
+  // se sabe (`K="${K}ver"` puede dar `Server`); leída otra vez, la lectura crecería en cada vuelta y gastaría los niveles
+  const propio = (v) => String(vars[v]).replace(new RegExp('\\$(?:' + v + '\\b|\\{' + v + '\\})', 'g'), () => '${@}');
+  const leer = (s, conPrimera, vacias, recortar = false) => {
+    let x = String(s);
+    let quieto = false;
+    for (let n = 0; n < 8 && !quieto; n++) {
+      const antes = x;
+      // recortada: sólo el primer comando, sin su tubería ni sus redirecciones (`$(echo Server | cat)` imprime `Server`)
+      const primero = (a) => (recortar ? a.replace(/\s*(?:\|\||&&|[|;&<>]|\d+>)[^]*$/, '') : a);
+      // una sustitución con algo que no se lee adentro (`$(echo -n ${K%x})`) es entera un comodín (`${@}`, que
+      // calzaConComodines toma por tal): lo que imprime puede ser cualquier cosa
+      const sust = (_, adentro) => (SIN_LEER_ADENTRO.test(adentro) ? '${@}'
+        : conPrimera ? primero(adentro) : primero(adentro).replace(/^\s*\S+\s*/, ''));
+      x = x.replace(/\$\(([^()]*)\)/g, sust).replace(/`([^`]*)`/g, sust).replace(/[<>]\(([^()]*)\)/g, sust)
+        .replace(/\$\{([A-Za-z_]\w*)(?::?[-=+?]([^{}]*))?\}/g, (_, v, omision) => (vacias ? '' : v in vars ? propio(v) : omision || ''))
+        .replace(/\$([A-Za-z_]\w*)/g, (_, v) => (!vacias && v in vars ? propio(v) : ''));
+      quieto = x === antes;
+    }
+    // lo que quedó sin leer puede ser la clave del servidor (del lado seguro): cada pedazo sin leer es un comodín, y si
+    // con eso una clave de servidor calza (`Ser${K%x}`, `${A[0]}`, `$( (echo Server) )`), la clave puede ser esa.
+    // Una aritmética `$((i))` o una plantilla de JavaScript `${obj.campo}` no son pedazos del shell sin leer
+    if (calzaConComodines(x.replace(/['"\\]/g, '').trim())) return 'server';
+    if (!quieto && /\$\{|\$\(|`|[<>]\(/.test(x)) return 'server';
+    return x.replace(/['"\\]/g, '').replace(/\s+/g, ' ').replace(/[;\s]+$/, '').trim().toLowerCase();
+  };
+  return [leer(clave, true, false), leer(clave, false, false), leer(clave, false, true), leer(clave, false, false, true)]
+    .some((l) => TERMINA_EN_CLAVE_DE_SERVIDOR.test(l));
+}
+
+/**
+ * Los servidores de una cadena de conexión que el shell arma con una expansión, leídos en las palabras del comando con las
+ * sustituciones adentro (T-1045). El lector parte el comando en tramos y saca las sustituciones a otro tramo: sin
+ * comillas, `Server=$(echo <host>)` dejaba la clave sin valor, y entre comillas el blanco de adentro de la sustitución
+ * hacía que la cadena pareciera prosa; una clave armada (`$(echo Server)=<host>`, `$CLAVE=<host>`) no se veía nunca.
+ *   - clave de servidor escrita tal cual y valor que expande: el valor, que `agregar` resuelve con las variables del
+ *     comando o juzga desconocido (lo que no es literal se trata como producción);
+ *   - clave que expande y puede ser la del servidor (`claveQuePuedeSerDelServidor`), o en una palabra que es una cadena
+ *     (con un `;` y otra clave de cadena escrita tal cual): el valor, como si la clave fuera la del servidor;
+ *   - cualquier otra clave que expande (`-e "$K=<valor>"`): el valor sólo si está escrito tal cual, y frena sólo si es un
+ *     servidor declarado de producción (`soloSiProduccion`). Juzgarlo entero frenaba todo `-e "$K=valor"`.
+ * Lo que corre adentro de una sustitución también se lee, como comando, hasta 8 niveles
+ * (`R=$(dotnet ef … "Server=$(echo <host>)")`). Ahí un `echo` o un `printf` imprimen la palabra del comando de afuera:
+ * su clave de servidor con un valor escrito tal cual también se juzga (`--connection $(true; echo Server=<host>)`).
+ * Las herramientas de texto no cuentan (salvo esas dos adentro de una sustitución), ni el nombre de una asignación del
+ * principio del comando (`SERVER=$(…) npm start`), ni el destino de una redirección (`>cat dotnet …` corre dotnet).
+ * @returns {{valor:string, clave:string|null, soloSiProduccion:boolean}[]}
+ */
+// Los programas cuyas palabras `NOMBRE=valor` son asignaciones de variables, no cadenas (`export SERVER=$(hostname)`,
+// `make ADDRESS=$(pwd) all`)
+const DECLARAN_VARIABLES = new Set(['export', 'declare', 'typeset', 'local', 'readonly', 'make', 'gmake']);
+
+function conexionesConExpansion(textoEntero, vars, nivel = 0, imprimeParaAfuera = false, crudas = {}) {
+  const sp = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
+  const out = [];
+  // más hondo no se lee: lo que no se leyó y puede tener un par es un servidor desconocido
+  const DESCONOCIDO = { valor: '$(…)', clave: null, soloSiProduccion: false };
+  if (nivel > MAX_NIVELES_DE_SUSTITUCION) return /=|\$'/.test(String(textoEntero || '')) ? [DESCONOCIDO] : out;
+  let segs;
+  // lo que el lector no puede partir y puede tener un par es un servidor desconocido, como lo de más hondo
+  try { segs = sp.segmentos(String(textoEntero || ''), { keepSubst: true }); } catch { return /=|\$'/.test(String(textoEntero || '')) ? [DESCONOCIDO] : out; }
+  for (const { texto } of segs) {
+    if (!EXPANSION.test(texto) && !imprimeParaAfuera) continue;
+    let fichas;
+    try { fichas = sp.lexWords(texto); } catch { fichas = [{ type: 'word', raw: texto }]; }
+    // las palabras sin las redirecciones ni sus destinos
+    // (una `=(…)` de zsh corre aunque sea el destino: se guarda aparte para leerla por dentro)
+    const palabras = [];
+    const deZsh = [];
+    // la palabra de un here-string (`<<<`) no es un archivo: es lo que el programa lee. Se mira como una palabra más,
+    // y nunca como una asignación (`<<<Server=$(…) dotnet run`)
+    const deHereString = [];
+    let destino = false;
+    let hereString = false;
+    for (const f of fichas) {
+      // el lector deja el destino en la palabra que sigue
+      if (f.type === 'redir') { destino = f.op !== '<<<'; hereString = f.op === '<<<'; continue; }
+      if (f.type === 'word' && f.raw.startsWith('=(')) deZsh.push(f.raw);
+      if (destino) { destino = false; continue; }
+      if (hereString) { hereString = false; if (f.type === 'word') deHereString.push(f.raw); continue; }
+      if (f.type === 'word') palabras.push(f.raw);
+    }
+    let delPrincipio = true;
+    let prog = '';
+    const lista = [];
+    for (let k = 0; k < palabras.length; k++) {
+      const raw = palabras[k];
+      let asignacion = false;
+      if (delPrincipio) {
+        if (PALABRA_DE_ASIGNACION.test(raw)) asignacion = true;
+        else if (PREFIJOS_SUELTOS.has(raw)) continue;
+        else if (raw === 'timeout') { k++; continue; }
+        else { delPrincipio = false; prog = basename(sinComillasDelShell(raw)); }
+      }
+      lista.push({ raw, asignacion });
+    }
+    for (const raw of deHereString) lista.push({ raw, asignacion: false });
+    for (const x of lista) if (DECLARAN_VARIABLES.has(prog) && PALABRA_DE_ASIGNACION.test(x.raw)) x.asignacion = true;
+    // el valor crudo de cada variable que el comando arma con una expansión (`K=$(echo Server)`): el lector de las
+    // variables del comando corta ese valor en el primer blanco, y la clave `$K` se leía vacía
+    for (const { raw, asignacion } of lista) {
+      if (!asignacion) continue;
+      const igual = raw.indexOf('=');
+      const valor = raw.slice(igual + 1);
+      if (EXPANSION.test(valor)) crudas[raw.slice(0, igual)] = valor;
+      else delete crudas[raw.slice(0, igual)];
+    }
+    // `eval` vuelve a leer sus palabras como un comando: se leen otra vez sin ninguna comilla (las de afuera ya
+    // expandieron lo que llevan, aunque adentro haya unas simples: `eval "x 'S=$(…)'"`)
+    if (prog === 'eval') {
+      const desde = lista.findIndex((x) => !x.asignacion);
+      const cuerpo = lista.slice(desde + 1).map((x) => String(x.raw).replace(/['"]/g, '')).join(' ');
+      if (cuerpo) out.push(...conexionesConExpansion(cuerpo, vars, nivel + 1, false, crudas));
+    }
+    const imprime = prog === 'echo' || prog === 'printf';
+    const textual = TEXTUALES.has(prog) && !(imprimeParaAfuera && imprime);
+    // lo que corre adentro de cada sustitución del tramo, como comando: lo que imprime es una palabra de este tramo, salvo
+    // que este tramo sea una herramienta de texto
+    let adentro = [];
+    try { adentro = sp.substitutions(texto); } catch { adentro = []; if (/=|\$'/.test(texto)) out.push(DESCONOCIDO); }
+    // la de zsh `=(…)`: el lector la deja en la palabra
+    for (const raw of deZsh) {
+      try { adentro.push(...sp.substitutions(`$${raw.slice(1)}`)); } catch { if (/=|\$'/.test(raw)) out.push(DESCONOCIDO); }
+    }
+    for (const cuerpo of adentro) out.push(...conexionesConExpansion(cuerpo, vars, nivel + 1, !TEXTUALES.has(prog) || (imprimeParaAfuera && imprime), crudas));
+    if (textual) continue;
+    for (const { raw, asignacion } of lista) {
+      // sin un `=` escrito puede haber uno en un escape de `$'…'` (`$'\x3d'`)
+      if ((!raw.includes('=') && !raw.includes("$'")) || (!EXPANSION.test(raw) && !(imprimeParaAfuera && imprime))) continue;
+      const pares = paresDeLaPalabra(raw);
+      const esCadena = pares.some((p) => p.conPuntoYComa && !p.claveExpande
+        && lecturasDeLaClaveEscrita(p.clave).some((l) => CLAVE_DE_CADENA.test(l) || CLAVE_DE_SERVIDOR.test(l)));
+      for (const p of pares) {
+        if (asignacion && p.primero) continue;                   // el nombre de la variable, no una clave
+        const valor = sinComillasDelShell(p.valor).trim();
+        if (!valor) {
+          // la clave impresa sola adentro de una sustitución: el valor lo imprime otro comando (`$(echo -n Server=; echo
+          // <host>)`), y ése no se puede leer
+          if (!p.claveExpande && imprimeParaAfuera && imprime && esClaveDeServidor(p.clave)) out.push(DESCONOCIDO);
+          continue;
+        }
+        if (!p.claveExpande) {
+          // la clave del servidor escrita tal cual: con un valor que expande, o lo que imprime un echo adentro de una
+          // sustitución (el freno de los tramos no mira esas herramientas)
+          if (esClaveDeServidor(p.clave) && (p.valorExpande || (imprimeParaAfuera && imprime))) {
+            out.push({ valor, clave: lecturasDeLaClaveEscrita(p.clave)[0], soloSiProduccion: false });
+          }
+          continue;
+        }
+        if (esCadena || claveQuePuedeSerDelServidor(p.clave, { ...vars, ...crudas })) out.push({ valor, clave: null, soloSiProduccion: false });
+        else if (!p.valorExpande) out.push({ valor, clave: null, soloSiProduccion: true });
+      }
+    }
+  }
+  return out;
+}
+
 /** @returns {{host:string|null, crudo:string, via:string}[]} los servidores que el comando nombra */
 function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '', posix = false, textoEntero = '') {
   const out = [];
@@ -5687,8 +6090,23 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
       }
     }
 
-    // 3. cadenas de conexión y URLs, en cualquier comando que no sea una herramienta de texto
-    if (!TEXTUALES.has(prog)) {
+    // 3. cadenas de conexión y URLs, en cualquier comando que no sea una herramienta de texto. Un `echo` o un `printf`
+    // adentro de una sustitución sí cuentan: lo que imprimen son sus palabras, y son palabras del comando de afuera
+    // (`--connection $(echo Server=<host>)`); el lector los deja en un tramo propio, detrás del `$(` o de la comilla
+    // invertida. Las demás herramientas de texto no imprimen sus palabras (`$(grep -o 'Server=…' x)` es un patrón). No
+    // cuentan detrás de un `<(` o un `>(` (lo que imprimen va a un archivo, no a una palabra), ni cuando el comando de
+    // afuera es otra herramienta de texto (`echo $(printf …)` sólo vuelve a imprimir). El de afuera se sabe sólo si el
+    // tramo anterior empieza el comando: si viene de otra sustitución (una hermana, `$(a) $(b)`, o la que lo encierra),
+    // su primera palabra puede no ser el programa, y la salida cuenta
+    const antes = iParte > 0 ? partes[iParte - 1] : null;
+    // (y ninguna sustitución quedó abierta antes: `$(true; echo $(printf …))` corre adentro de otra)
+    let abiertas = 0;
+    for (let q = 0; q < iParte - 1; q++) abiertas += partes[q].sep === '$(' || partes[q].sep === '(' ? 1 : partes[q].sep === ')' ? -1 : 0;
+    const empiezaElComando = abiertas <= 0 && (iParte <= 1 || !['$(', '(', ')'].includes(partes[iParte - 2].sep));
+    const afuera = antes && empiezaElComando ? basename(sinComillasDelShell(String(antes.texto).trim().split(/\s+/)[0] || '')) : '';
+    const salidaDeUnaSustitucion = antes !== null && (prog === 'echo' || prog === 'printf')
+      && (antes.sep === '$(' || antes.sep === '(') && !/[<>]\s*$/.test(String(antes.texto)) && !TEXTUALES.has(afuera);
+    if (!TEXTUALES.has(prog) || salidaDeUnaSustitucion) {
       let m; CONEXION.lastIndex = 0;
       // las palabras del tramo entero, con las asignaciones del principio: una cadena ahí no es prosa
       const palabrasDelTramo = tokens(texto);
@@ -5754,9 +6172,24 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
   // No se sabe qué valor toma: es desconocido
   const escondida = banderaDeServidorEscondida(textoEntero, vars, expandir);
   if (escondida !== null) out.push({ host: null, crudo: escondida, via: 'cliente' });
+  // 5. la cadena de conexión que el shell arma con una expansión, en la clave o en el valor (T-1045)
+  for (const { valor, clave, soloSiProduccion } of conexionesConExpansion(textoEntero, vars)) {
+    if (LLAMADA_DE_CODIGO.test(valor)) continue;
+    const desde = out.length;
+    // una sustitución de proceso (`<(…)`) no es una variable que se pueda resolver: desconocido
+    if (/[<>]\(/.test(valor) && !soloSiProduccion) out.push({ host: null, crudo: valor, via: 'cadena' });
+    else agregar(valor.replace(/^tcp:/i, ''), 'cadena', clave !== null && CLAVE_SOLO_SERVIDOR.test(clave));
+    // con una clave que no se sabe si es la del servidor, frena sólo un servidor declarado de producción
+    if (soloSiProduccion) {
+      for (let k = desde; k < out.length; k++) {
+        if (out[k].host === null) out[k].benigno = true;
+        else out[k].soloSiProduccion = true;
+      }
+    }
+  }
   // el mismo host nombrado dos veces se decide una sola
   const vistos = new Set();
-  return out.filter((n) => { const k = `${n.host}|${n.crudo}`; if (vistos.has(k)) return false; vistos.add(k); return true; });
+  return out.filter((n) => { const k = `${n.host}|${n.crudo}|${!!n.soloSiProduccion}`; if (vistos.has(k)) return false; vistos.add(k); return true; });
 }
 
 /**

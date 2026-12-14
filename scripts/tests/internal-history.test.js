@@ -18,6 +18,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { emptyGitConfig } = require('./lib/empty-git-config.js');
 const { spawnSync } = require('child_process');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
@@ -140,7 +141,7 @@ const FECHA_FIJA = '2026-10-15T00:00:00Z';
 function gitIn(cwd, args) {
   const r = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...args], {
     cwd, encoding: 'utf8',
-    env: { PATH: process.env.PATH, HOME: cwd, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull,
+    env: { PATH: process.env.PATH, HOME: cwd, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(),
       GIT_AUTHOR_NAME: 'Prueba', GIT_AUTHOR_EMAIL: '1+prueba@users.noreply.github.com', GIT_COMMITTER_NAME: 'Prueba', GIT_COMMITTER_EMAIL: '1+prueba@users.noreply.github.com',
       GIT_AUTHOR_DATE: FECHA_FIJA, GIT_COMMITTER_DATE: FECHA_FIJA },
   });

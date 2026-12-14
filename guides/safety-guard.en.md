@@ -69,7 +69,7 @@ Each rule has a stable rule ID (quoted in the block message).
 | Rule ID | Pattern | Why |
 |---|---|---|
 | **FS-C1** | `sudo rm ...` | sudo rm cannot be undone + points to a misdiagnosed permission issue |
-| **FS-C2** | `rm -rf /` and variants | Deletes the whole filesystem |
+| **FS-C2** | `rm -rf /` and variants, also `Remove-Item` (or an alias) on the root. The delete rules (FS-C1…FS-C5) do not read as commands the text of a quoted heredoc that a `cat` or a `tee` writes to a `.md` or `.txt`; one that feeds an interpreter they do read | Deletes the whole filesystem |
 | **FS-C3** | `rm -rf ~` / `rm -rf $HOME` | Deletes your ssh keys, .zshrc, unpushed repos |
 | **FS-C4** | `rm -rf .` / `rm -rf ..` | Deletes the cwd (usually a whole repo) |
 | **FS-C5** | `chmod -R 777` / `chmod 777 /` | Opens all permissions — a workaround for a real permission issue |
