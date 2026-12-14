@@ -1084,7 +1084,7 @@ function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, t
       } finally { fs.closeSync(fd); }
     } catch (_) { texto = ''; }
     const sin = st.size > tope || !comentarios ? texto : require('./bash-gate-heredoc-shell.js').sinComentariosDeGuion(texto);
-    out.push({ archivo, texto: base && !dadas.includes(base) && st.size <= tope ? `cd ${citarParaElShell(base)}\n${sin}` : sin, grande: st.size > tope, argv });
+    out.push({ archivo, texto: base && !dadas.includes(base) && st.size <= tope ? `${require('./bash-gate-cd-parts.js').cdDeLaCarpeta(base, dadas[0])}\n${sin}` : sin, grande: st.size > tope, argv });
   };
   const textos = [String(cmd), ...anidadosHasta(cmd).leidos];
   const dadas = bases;

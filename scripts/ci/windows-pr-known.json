@@ -10,13 +10,6 @@
     },
     {
       "scenario": "suites",
-      "step": "suite:bash-write-after.test.js",
-      "task": "T-1148",
-      "why": "en Windows la mirada de después deshace lo que trajo git y lo que escribió un guion del arnés nombrado con una variable, no frena con la carpeta de fotos sin permiso de escritura, el renglón del modo que anota no trae lo esperado y la firma de prueba no pasa por la ventana",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
       "step": "suite:bash-write-big-script.test.js",
       "task": "T-1150",
       "why": "falla abierta del freno, no de la prueba: en Windows el freno de escrituras deja pasar comandos con un guion grande que no puede leer entero, y tenía que frenarlos",
@@ -24,37 +17,9 @@
     },
     {
       "scenario": "suites",
-      "step": "suite:bash-write-false-story.test.js",
-      "task": "T-1148",
-      "why": "en Windows un perl en el lugar sobre un .sh de la carpeta temporal frena como historia escrita por consola",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:bash-write-trash.test.js",
-      "task": "T-1148",
-      "why": "en Windows un mv a la Papelera con un $(…) en el destino frena, y tenía que pasar",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:bash-write-unresolved-path.test.js",
-      "task": "T-1148",
-      "why": "en Windows el freno no sabe dónde queda la carpeta de mktemp, y frena en una carpeta que se sabe",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
       "step": "suite:prod-guard-test-homes.test.js",
       "task": "T-1148",
       "why": "en Windows una casa de prueba o un catálogo de juguete en la carpeta temporal cuentan como producción, y el freno de producción frena",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:safety-escape.p7.test.js",
-      "task": "T-1148",
-      "why": "en Windows el cartel de ESC-C7 de la firma por delegación le da a la sesión el comando de la terminal, y un renglón forjado se rechaza con otro motivo: el proceso que lo lanza no tiene la forma de la consola",
       "match": "^\\S+ \\(exit \\d+\\)"
     },
     {
@@ -76,20 +41,6 @@
       "step": "suite:bash-write-node-e-delete.test.js",
       "task": "T-1110",
       "why": "RmRf_EstadoORaiz_SigueFrenado falla en Windows y en la MacBook, pasa en la Mac mini",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:bash-write-shell-script-on-disk.test.js",
-      "task": "T-1134",
-      "why": "T8 GuionDeShellEnDisco_EnvConCarpeta_Frena (env -C) falla en Windows",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:bash-write-escaped-nul.test.js",
-      "task": "T-1135",
-      "why": "T4 AnsiC_NulSinHistoria_Pasa falla en Windows",
       "match": "^\\S+ \\(exit \\d+\\)"
     },
     {
