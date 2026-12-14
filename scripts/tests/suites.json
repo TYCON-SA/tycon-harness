@@ -6688,6 +6688,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1109/T-1074: los ayudantes de rutas para Windows de las pruebas. tests/lib/shell-path.js pone con / la ruta C:\\ dentro del texto de un comando (bash lee cada \\ sin comillas como escape) y tests/lib/native-path.sh da la forma que lee node de una ruta de bash (/tmp, /c/). Fuera de Windows no cambian nada. Lanza un bash por caso.",
+      "raiz": "arnes",
+      "ruta": "tests/shell-path.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.115 (T12): los tres frenos de shell que leen la entrada (safety-guard-pre.sh, test-scope-guard-pre.sh, engram-pre-commit.sh) con un jq que imita al de Windows (escribe \\r\\n salvo con -b), uno que no conoce -b y el respaldo con node: los comandos de varios renglones frenan como en la Mac, todo \\r en el comando (y en PowerShell los separadores raros) frena por CMD-C1 en los tres, también con el freno de seguridad apagado, y el freno no se relanza a sí mismo. Cada llamada con tope de 60 s.",
       "raiz": "arnes",
       "ruta": "tests/jq-carriage-return.test.js",

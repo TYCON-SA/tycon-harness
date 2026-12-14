@@ -80,7 +80,7 @@ test('T3 AdhocSet_ForSession_RelativeFromDestinationFolder @story-8.276 @ac-4', 
   assert.strictEqual(r.status, 0, r.stderr + r.stdout);
   assert.match(r.stdout, /tycon-sign-precheck: ok/);
   assert.doesNotMatch(r.stderr, SIN_REPO, 'resuelta contra la carpeta de la coordinadora, cae fuera de todo repo');
-  assert.match(r.stderr, /la lista \(1 archivos\): a\/b\.js/);
+  assert.match(r.stderr, /la lista \(1 archivos\): a[\\/]b\.js/);
   // el freno mira el riesgo alto con la misma carpeta: una ruta de auth en el repo de la sesión destino
   const palabras = (sesion) => [MARKER, 'adhoc', 'set', JSON.stringify({ reason: 'arreglo del texto del botón', datos: 'sin-cambio', allowedFiles: ['src/auth/login.js'] }), '--for-session', sesion];
   const carpeta = ow.carpetaDelPedido({ palabras: palabras('ses-d'), cwd: E.ajena, casa: E.home, sesion: 'ses-coord' });
@@ -146,7 +146,7 @@ test('T6 AdhocSet_TerminalForSession_AnchorsInSessionFolder', () => {
   assert.strictEqual(r.status, 0, r.stderr + r.stdout);
   assert.match(r.stdout, /tycon-sign-precheck: ok/);
   assert.doesNotMatch(r.stderr, SIN_REPO, 'anclada en la carpeta de la terminal');
-  assert.match(r.stderr, /la lista \(1 archivos\): a\/b\.js/);
+  assert.match(r.stderr, /la lista \(1 archivos\): a[\\/]b\.js/);
   // la carpeta de la sesión manda aunque la terminal esté en otro repo que también tiene ese archivo
   const otro = path.join(path.dirname(E.destino), 'otro-repo');
   fs.mkdirSync(path.join(otro, 'a'), { recursive: true });

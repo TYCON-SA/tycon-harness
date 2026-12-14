@@ -25,7 +25,9 @@ GUION="$AQUI/scripts/production/update-guard.sh"
 PLANTILLA="$AQUI/scripts/production/sudoers.tycon-guard.template"
 AVISO="$AQUI/scripts/hooks/guard-update-notice.js"
 GUIA="$AQUI/guides/production-with-permission.md"
-TMP="$(mktemp -d)"
+# las rutas de la prueba van dentro de JSON, archivos y código de node: en Windows, en la forma que lee node
+. "$AQUI/scripts/tests/lib/native-path.sh"
+TMP="$(native_path "$(mktemp -d)")"
 SRV_PID=""
 trap '[ -n "$SRV_PID" ] && kill "$SRV_PID" 2>/dev/null; rm -rf "$TMP"' EXIT
 source "$AQUI/scripts/tests/lib/fake-home.sh"
@@ -37,7 +39,7 @@ YO="$(id -un)"
 
 mkdir -p "$TMP/bin"
 printf '#!/usr/bin/env bash\necho "doble de sqlcmd"; exit 0\n' > "$TMP/bin/sqlcmd"; chmod +x "$TMP/bin/sqlcmd"
-TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+TEST_PATH="$(bash_path "$TMP")/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 
 # la huella de todo lo que hay en una raíz falsa: «intacto» = la misma huella antes y después
 # los permisos de un archivo, en macOS (stat -f) y en Linux (stat -c), donde corre la CI pública
@@ -161,7 +163,7 @@ else no "T36d · la segunda corrida: $(salida)"; fi
 mkdir -p "$TMP/hostil"
 for p in python3 git node; do printf '#!/bin/sh\ntouch "%s/usado-%s"\nexit 0\n' "$TMP/hostil" "$p" > "$TMP/hostil/$p"; chmod +x "$TMP/hostil/$p"; done
 F1="$(foto "$SYS")"
-PATH="$TMP/hostil:$PATH" TYCON_PROD_ACCEPT_ORIGIN=1 TYCON_ADO_ORG="https://dev.azure.com/ajena" TYCON_PROD_ORIGIN_MOVES="$TMP/mudanzas-ajenas.json" upd; rc=$?
+PATH="$(bash_path "$TMP")/hostil:$PATH" TYCON_PROD_ACCEPT_ORIGIN=1 TYCON_ADO_ORG="https://dev.azure.com/ajena" TYCON_PROD_ORIGIN_MOVES="$TMP/mudanzas-ajenas.json" upd; rc=$?
 if [ "$rc" = 0 ] && dice "sin versión nueva" && [ -z "$(ls "$TMP/hostil" | grep usado-)" ] && [ "$(foto "$SYS")" = "$F1" ]; then
   ok "T29 · con variables TYCON_* y un PATH hostiles el resultado es el mismo y no se usa nada del PATH"
 else no "T29 · rc=$rc, usados: $(ls "$TMP/hostil" | grep usado- | tr '\n' ' ') — $(salida)"; fi

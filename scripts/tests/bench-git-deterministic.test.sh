@@ -17,7 +17,9 @@
 # 🔴 Sin pipes sobre el corredor: el exit code real es parte del veredicto.
 set -u
 TCG="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-TMP="$(mktemp -d)"
+# las rutas de la prueba van dentro de JSON y de código de node: en Windows, en la forma que lee node
+. "$TCG/scripts/tests/lib/native-path.sh"
+TMP="$(native_path "$(mktemp -d)")"
 trap 'rm -rf "$TMP"' EXIT
 fallos=0
 ok()  { echo "✅ $1"; }
