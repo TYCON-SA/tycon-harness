@@ -6,8 +6,9 @@
  * del guion (924 llamadas, 75 distintas, 15 s; T-1106). Mientras el freno decide no corre nada del comando, así que el
  * repo no cambia y la respuesta es la misma. Se guardan lecturas de git y lo que sale sólo de un texto ya leído
  * (`guionUnaVez`), nunca una consulta al disco: puede cambiar durante una decisión (el freno crea carpetas suyas entre
- * una lectura y otra). Entre dos decisiones el repo cambia: fuera de `unaDecision` no se guarda nada, y cada decisión
- * empieza vacía.
+ * una lectura y otra). Hay una excepción, el recorrido que busca las historias de un repo (`repoConHistorias`): lo que el
+ * freno escribe mientras decide son registros y carpetas de su estado, nunca un `.md`, así que no agrega ni saca una
+ * historia. Entre dos decisiones el repo cambia: fuera de `unaDecision` no se guarda nada, y cada decisión empieza vacía.
  *
  *   unaDecision(() => decidir(evento))
  *   recordado('git', clave, () => preguntarle(...))   // fuera de una decisión, pregunta siempre
@@ -22,14 +23,17 @@ function unaDecision(fn) {
   try { return fn(); } finally { memoria = null; }
 }
 
-/** El valor guardado de `clave` en `espacio`, o el que da `calcular()` (y se guarda, si hay una decisión en curso). */
-function recordado(espacio, clave, calcular) {
+/**
+ * El valor guardado de `clave` en `espacio`, o el que da `calcular()`. Se guarda si hay una decisión en curso y
+ * `sirve(valor)`: una respuesta a medias no se guarda, y la próxima vez se calcula de nuevo.
+ */
+function recordado(espacio, clave, calcular, sirve = () => true) {
   if (!memoria) return calcular();
   let m = memoria.get(espacio);
   if (!m) { m = new Map(); memoria.set(espacio, m); }
   if (m.has(clave)) return m.get(clave);
   const v = calcular();
-  m.set(clave, v);
+  if (sirve(v)) m.set(clave, v);
   return v;
 }
 

@@ -88,6 +88,70 @@ test('EditaEnElLugar_UnaHistoriaDetrasDeVariosCd_SigueFrenando', (t) => {
   assert.ok(r && r.block, 'la historia que edita el sed frena');
 });
 
+// ── si el repo tiene historias, una vez por comando (T-1175) ─────────────────────────────────────────────────────────
+
+const descubridor = require(path.join(__dirname, '..', 'lib', 'story-discovery.js'));
+const { GUION_TOPE } = require(path.join(__dirname, '..', 'lib', 'bash-gate-words.js'));
+// más grande que lo que el freno lee entero: si escribe y dice «historia», el freno pregunta si el repo tiene historias
+const GUION_GRANDE = `# arma la historia de cada alumno\nopen('salida.csv', 'w').write('x')\n${`# ${'x'.repeat(200)}\n`.repeat(Math.ceil((GUION_TOPE + 44 * 1024) / 203))}`;
+
+/** Las raíces que se recorren buscando historias mientras corre `fn`; `contestar`, si está, reemplaza al recorrido. */
+function recorridosDe(fn, contestar) {
+  const orig = descubridor.discoverStories;
+  const raices = [];
+  descubridor.discoverStories = function (raiz) {
+    raices.push(raiz);
+    return contestar ? { stories: [], excluded: [], warnings: [], partial: false, ...contestar(raices.length) } : orig.apply(this, arguments);
+  };
+  try { return { salida: fn(), raices }; } finally { descubridor.discoverStories = orig; }
+}
+
+/** Un repo con `n` guiones grandes, cada uno en su carpeta, y el comando que los corre a todos. */
+function conGuionesGrandes(t, n) {
+  const l = laboratorio(t);
+  fs.mkdirSync(path.join(l.raiz, '.git'));
+  const guiones = Array.from({ length: n }, (_, i) => `g${i}/barrido.py`);
+  for (const g of guiones) l.poner(g, GUION_GRANDE);
+  return { ...l, command: guiones.map((g) => `python3 ${g}`).join('; ') };
+}
+
+test('GuionesGrandes_VariosEnUnComando_ElRepoSeRecorreUnaVez', (t) => {
+  const l = conGuionesGrandes(t, 6);
+  const { salida, raices } = recorridosDe(() => l.juzgar(l.command));
+  assert.strictEqual(salida, null, 'en un repo sin historias, la palabra suelta no frena');
+  assert.deepStrictEqual(raices, [l.raiz], 'seis guiones del mismo repo, en seis carpetas: un solo recorrido');
+});
+
+test('GuionesGrandes_DosRepos_CadaUnoSeRecorreUnaVez_YElQueTieneHistoriasFrena', (t) => {
+  const l = conGuionesGrandes(t, 2);
+  const otro = conGuionesGrandes(t, 2);
+  otro.poner('specs/story-1-1.md', HISTORIA);
+  const command = `${l.command}; python3 ${otro.raiz}/g0/barrido.py`;
+  const { salida, raices } = recorridosDe(() => l.juzgar(command));
+  assert.ok(salida && salida.block, 'lo contestado de un repo no vale para otro');
+  assert.deepStrictEqual(raices, [l.raiz, otro.raiz]);
+});
+
+test('GuionesGrandes_LaPrimeraHistoriaEntreDosComandos_SeVe', (t) => {
+  const l = conGuionesGrandes(t, 2);
+  assert.strictEqual(l.juzgar(l.command), null);
+  l.poner('docs/story-1-1.md', HISTORIA);
+  assert.ok((l.juzgar(l.command) || {}).block, 'lo guardado dura un comando: el siguiente recorre de nuevo');
+});
+
+test('GuionesGrandes_UnRecorridoQueNoTermino_NoSeGuarda', (t) => {
+  const l = conGuionesGrandes(t, 2);
+  // el primero y su reintento no terminan; el siguiente encuentra una historia
+  const { salida } = recorridosDe(() => l.juzgar(l.command), (n) => (n <= 2 ? { partial: true } : { stories: [{ id: '1.1', path: '/x/story-1.1.md' }] }));
+  assert.ok(salida && salida.block, 'un «ninguna» de un recorrido cortado no contesta por los demás guiones');
+});
+
+test('GuionesGrandes_LaCarpetaTyconCreadaEnElMedio_SeVe', (t) => {
+  const l = conGuionesGrandes(t, 2);
+  const { salida } = recorridosDe(() => l.juzgar(l.command), () => { fs.mkdirSync(path.join(l.raiz, '.tycon'), { recursive: true }); return {}; });
+  assert.ok(salida && salida.block, 'si hay `.tycon/` se mira en el disco cada vez: sólo se guarda el recorrido');
+});
+
 // ── lo guardado de un guion ──────────────────────────────────────────────────────────────────────────────────────────
 
 const memo = require(path.join(__dirname, '..', 'lib', 'bash-gate-decision-memo.js'));
