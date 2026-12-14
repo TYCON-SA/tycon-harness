@@ -771,7 +771,8 @@ function sinContinuaciones(cmd, { sinCuerpos = false } = {}) {
  * (`argparse`, un desempaquetado): con una historia entre los argumentos, cuenta esa historia. Los demás textos del
  * guion no cuentan: un guion que sólo lee una historia no la escribe.
  */
-function escritosDelGuion(g) {
+const escritosDelGuion = (g) => require('./bash-gate-decision-memo.js').guionUnaVez(g, leerGuion, modoDeLectura);
+function leerGuion(g) {
   const comillas = (a) => `'${String(a).replace(/'/g, `'\\''`)}'`;
   const forma = `${g.interprete} - ${g.argv.map(comillas).join(' ')} <<'__TYCON_GUION__'\n${g.texto}\n__TYCON_GUION__`;
   const armados = destinosArmados('', [{ script: g.texto, argv: g.argv }]);
