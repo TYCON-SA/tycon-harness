@@ -26,6 +26,7 @@ set -uo pipefail
 suite_parts 2
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/scripts/tests/lib/harness-lab.sh"
+source "$ROOT/scripts/tests/lib/copy-tree.sh"
 export TYCON_UPDATE_APPLY=auto
 ONLY=""; [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 runs() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
@@ -300,7 +301,7 @@ if suite_part 1 && runs T48; then
   # un árbol de laboratorio: el de este repo sin las pruebas, con la subida, la bajada y la recolección de mentira (anotan
   # que corrieron, sin red)
   TREE48="$BASE/tree48"; mkdir -p "$TREE48"
-  ( cd "$ROOT" && tar --exclude='./scripts/tests' -cf - ./scripts ) | ( cd "$TREE48" && tar -xf - )
+  copy_scripts "$ROOT" "$TREE48"
   for f in upload-runs download-runs collect-findings sdlc-stage-metrics tokens-digest; do
     printf 'require("fs").appendFileSync(require("path").join(process.env.HOME, "corrio.txt"), "%s\\n");\n' "$f" > "$TREE48/scripts/metrics/$f.js"
   done
@@ -323,7 +324,7 @@ if suite_part 1 && runs T54; then
   # un árbol de laboratorio: el de este repo sin las pruebas, con las piezas de mentira (anotan que corrieron, sin red ni
   # servicios), y unido (skills/ con tycon-pipeline y agents/), como una versión bajada
   TREE54="$BASE/tree54"; mkdir -p "$TREE54"
-  ( cd "$ROOT" && tar --exclude='./scripts/tests' -cf - ./scripts ) | ( cd "$TREE54" && tar -xf - )
+  copy_scripts "$ROOT" "$TREE54"
   anota54() { printf 'require("fs").appendFileSync(require("path").join(process.env.HOME, "corrio.txt"), "%s\\n");\n' "$1"; }
   anota54 refresco-azure > "$TREE54/scripts/hooks/failed-query-notice.js"
   for f in check-engram-version ensure-sqlite3 check-engram-project; do

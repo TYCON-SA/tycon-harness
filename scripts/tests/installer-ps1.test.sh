@@ -76,7 +76,11 @@ brief() { tail -2 "$1" 2>/dev/null | sed $'s/\x1b\\[[0-9;]*m//g' | tr '\n' ' ' |
 # De integrations/ sólo los query-notice.js de cada conector: sin ellos el refresco de la lista de proyectos no tiene
 # quién lo haga (AC 36). Los manifiestos no: con ellos el instalador sumaría los ganchos de cada integración.
 CLONE="$T/clone"; mkdir -p "$CLONE/agents" "$CLONE/skills/tycon-pipeline"
-( cd "$ROOT" && tar cf - --exclude=scripts/tests --exclude=node_modules --exclude=.bench scripts claude-md-blocks integrations/*/scripts/query-notice.js ) | ( cd "$CLONE" && tar xf - )
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/copy-tree.sh"   # de esta suite: $ROOT puede ser otro clon
+copy_scripts "$ROOT" "$CLONE"; cp -Rp "$ROOT/claude-md-blocks" "$CLONE/"
+for f in "$ROOT"/integrations/*/scripts/query-notice.js; do
+  d="$CLONE/${f#"$ROOT"/}"; mkdir -p "$(dirname "$d")"; cp -p "$f" "$d"
+done
 [ -f "$CLONE/scripts/install-tycon-hooks.ps1" ] || { echo "❌ installer-ps1: no pude armar el clon de laboratorio"; exit 1; }
 printf '# skill de juguete\n' > "$CLONE/skills/tycon-pipeline/SKILL.md"
 printf '# revisor de juguete\n' > "$CLONE/agents/lab-reviewer.md"
@@ -1394,7 +1398,7 @@ else no "(v) T26 instalado (rc $RC): ${R} · $(brief "$T/v2.out" 200)"; fi
 # T69 · con una herramienta de horas elegida y sus filas en la tabla de nombres de tools, el plan predice el bloque igual
 # que lo escribe el sync: instalado, «keep» (no «update» por el lugar de las filas sin expandir)
 # el clon ya trae integrations/ (los query-notice.js): se copia su CONTENIDO, no la carpeta adentro de la que ya está
-CINT="$T/clone-int"; mkdir -p "$CINT/integrations"; ( cd "$CLONE" && tar cf - . ) | ( cd "$CINT" && tar xf - ); cp -R "$ROOT/integrations/." "$CINT/integrations/"
+CINT="$T/clone-int"; copy_tree "$CLONE" "$CINT"; mkdir -p "$CINT/integrations"; cp -R "$ROOT/integrations/." "$CINT/integrations/"
 TT_ONE="$(node -e 'const I=require(process.argv[1]);const ms=I.listManifests({dir:process.argv[2]}).manifests.filter((m)=>m.kind==="timeTracking"&&require("fs").existsSync(process.argv[2]+"/"+m.name+"/tool-names.md"));console.log(ms.length?ms[0].name:"")' "$ROOT/scripts/lib/integrations.js" "$ROOT/integrations")"
 HT="$(new_home plan-time)"
 LAB_INSTALLER="$CINT/scripts/install-tycon-hooks.ps1" installer "$HT" "${HELD[@]}" "${TEAM[@]}" TYCON_NO_CLAUDEMD_SYNC=0 "TYCON_TIME_TRACKING=$TT_ONE" > "$T/vt1.out" 2>&1

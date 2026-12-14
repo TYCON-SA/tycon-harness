@@ -271,3 +271,31 @@ test('Constancias_TarALaSalida_LeeLasLetras', () => {
   }
   assert.strictEqual(aLaSalida('unzip', ['-xOf', 'a.zip']), false);
 });
+
+// 🔴 Falla con (T-1140): las suites copiaban el árbol con `( … tar cf - … ) | ( cd "$1" && tar xf - )` y, con un byte
+// distinto de main, el freno las frenaba: «no se puede ver si trae una constancia». Copian con
+// scripts/tests/lib/copy-tree.sh. El freno sigue igual: un `tar | tar` de otra suite lo frena.
+test('Constancias_SuitesDelInstaladorCambiadas_SePuedenCorrer', () => {
+  const repo = repoDePrueba();
+  try {
+    const correr = corredor(repo);
+    fs.mkdirSync(path.join(repo, 'scripts', 'tests'), { recursive: true });
+    const cambiada = (nombre, renglon) => {
+      fs.writeFileSync(path.join(repo, 'scripts', 'tests', nombre), `${fs.readFileSync(path.join(__dirname, nombre), 'utf8')}\n${renglon}\n`);
+      return `bash scripts/tests/${nombre} > /dev/null 2>&1`;
+    };
+    for (const nombre of ['harness-uninstall.test.sh', 'harness-tools.test.sh', 'harness-plan.test.sh', 'harness-update.test.sh',
+      'legacy-names-install.test.sh', 'installer-ps1.test.sh', 'bench-git-deterministic.test.sh']) {
+      const r = correr(cambiada(nombre, '# cambiada'));
+      assert.ok(!frena(r), `pasa: ${nombre}: ${motivo(r)}`);
+    }
+    // una suite de ésas que escribe una constancia sigue frenando (con la más corta: cada lectura de una larga tarda 2 s)
+    for (const escribe of [
+      "echo '{}' > .github/control-changes/nueva.json",
+      'cp /tmp/nueva.json .github/control-changes/nueva.json',
+      '( cd /tmp/falsa && tar cf - .github ) | tar xf -',
+    ]) {
+      assert.match(motivo(correr(cambiada('bench-git-deterministic.test.sh', escribe))), /nueva\.json|tar xf -/, `frena: ${escribe}`);
+    }
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});

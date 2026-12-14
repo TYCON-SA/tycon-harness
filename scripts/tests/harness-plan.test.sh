@@ -38,6 +38,7 @@ export PYTHONDONTWRITEBYTECODE=1
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=lib/tree-sums.sh
 source "$RAIZ/scripts/tests/lib/tree-sums.sh"   # la huella del HOME, antes de armar el laboratorio
+source "$RAIZ/scripts/tests/lib/copy-tree.sh"
 FIX="$RAIZ/scripts/tests/fixtures/harness-managed-pieces.json"
 ONLY=""; [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
@@ -53,7 +54,7 @@ j() { python3 -c "import json,sys; d=json.load(open(sys.argv[1], encoding='utf-8
 # ══ La parte REAL (T15, T17): el aplicador de verdad sobre una copia del árbol y una HOME de juguete ══════════════════
 lab_tree() { # lab_tree <dir> → una copia del árbol bajo prueba, con git propio
   rm -rf "$1"; mkdir -p "$1"
-  ( cd "$RAIZ" && tar cf - --exclude=scripts/tests --exclude=node_modules scripts claude-md-blocks commands README.md ) | ( cd "$1" && tar xf - )
+  copy_scripts "$RAIZ" "$1"; cp -Rp "$RAIZ/claude-md-blocks" "$RAIZ/commands" "$RAIZ/README.md" "$1/"
   lab_commit "$1" "arbol de laboratorio"
 }
 # lab_commit <repo> <mensaje> → git init + un commit, con fecha fija y SIN el mantenimiento automático de git.
@@ -481,7 +482,7 @@ if corre REG; then
   # con Codex prendido, el plan trae las piezas del despliegue (hooks.json, config.toml), no sólo AGENTS.md
   if [ -d "$RAIZ/build" ] && [ -d "$RAIZ/adapters/codex" ]; then
     A2="$T/regr/tree-codex"; H2="$T/regr/home-codex"
-    lab_tree "$A2"; ( cd "$RAIZ" && tar cf - build adapters ) | ( cd "$A2" && tar xf - )
+    lab_tree "$A2"; cp -Rp "$RAIZ/build" "$RAIZ/adapters" "$A2/"
     new_home "$H2"; base "$H2"; RUN_ENV=("${RUN_ENV[@]/TYCON_CODEX=0/TYCON_CODEX=1}"); mkdir -p "$H2/.codex"
     RC=0; "${RUN_ENV[@]}" bash "$A2/scripts/install-tycon-hooks.sh" --check --plan-json "$T/regr/plan2.json" > /dev/null 2>&1 || RC=$?
     # El mensaje dice QUÉ buscaba y qué no encontró. Si mostrara las primeras cuatro piezas `codex` del plan, por
