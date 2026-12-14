@@ -77,8 +77,13 @@ function gateIsStory(g, key) {
  * Los run dirs que git conoce en ese repo (una sola llamada por repo: un repo puede tener cientos). Un run dir que no
  * está nunca entró a git (sin seguimiento o ignorado). Sin git o sin repo no se puede decir: null.
  */
-function trackedRuns(repo, problems) {
-  const r = spawnSync('git', ['-C', repo, 'ls-files', '-z', '--', '.advisors/pipeline-runs'], { encoding: 'utf8', windowsHide: true, timeout: 20000, maxBuffer: 64 * 1024 * 1024 });
+function trackedRuns(repo, problems, { spawn = spawnSync } = {}) {
+  const ask = () => spawn('git', ['-C', repo, 'ls-files', '-z', '--', '.advisors/pipeline-runs'], { encoding: 'utf8', windowsHide: true, timeout: 20000, maxBuffer: 64 * 1024 * 1024 });
+  let r = ask();
+  // git que no llegó a contestar (no arrancó, o se cortó por el tope con la máquina muy cargada) no dijo nada del repo:
+  // se le pregunta una vez más. Sin esto, sus ejecuciones sin renglones quedaban fuera de la noche por un apretón de la
+  // máquina, y las pruebas que lo miran salían rojas al azar. Un git que contestó con error no se repite.
+  if (r.status === null) r = ask();
   if (r.status !== 0) {
     const why = r.error ? r.error.message : String(r.stderr || '').trim().split('\n')[0] || `salió ${r.status}`;
     problems.push(`${repo}: no pude preguntarle a git qué ejecuciones conoce (${why}); sus ejecuciones sin renglones en el gates.log no se miraron`);
@@ -304,7 +309,7 @@ function materialize(opts = {}) {
   return { written, runs: found.runs, problems: found.problems };
 }
 
-module.exports = { findUnclosed, buildDump, materialize, sameRepo, SUFFIX };
+module.exports = { findUnclosed, buildDump, materialize, sameRepo, SUFFIX, __test: { trackedRuns } };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

@@ -41,7 +41,7 @@ function programa(dir, nombre, cuerpo) {
 const real = (nombre) => spawnSync('sh', ['-c', `command -v ${nombre}`], { encoding: 'utf8' }).stdout.trim();
 
 /** Un repo con memoria (índice local) y el gancho corrido sobre un `git commit`; `engram` es lo que hace el de mentira. */
-function correr(nombre, { engram }) {
+function correr(nombre, { engram, env = {}, fotoTrabadaDespues = false }) {
   const dir = path.join(BASE, nombre);
   const repo = path.join(dir, 'repo');
   const bin = path.join(dir, 'bin');
@@ -59,14 +59,19 @@ function correr(nombre, { engram }) {
   fs.writeFileSync(path.join(chunks, 'de-antes.jsonl.gz'), trozo); // ya estaba, sin preparar: no es del sync
   const llamadas = path.join(dir, 'cksum.log');
   fs.writeFileSync(llamadas, '');
-  programa(bin, 'cksum', `echo x >> '${llamadas}'\nexec '${real('cksum')}' "$@"`);
-  programa(bin, 'engram', engram);
+  // con `fotoTrabadaDespues`, la foto de después de exportar se traba: el freno se corta después de la exportación
+  const exportada = path.join(dir, 'exportada');
+  programa(bin, 'cksum', `echo x >> '${llamadas}'\n${fotoTrabadaDespues ? `[ -e '${exportada}' ] && sleep 40\n` : ''}exec '${real('cksum')}' "$@"`);
+  programa(bin, 'engram', `${engram}\ntouch '${exportada}'`);
+  // stable-data: lo que se mide es cuánto tardó el gancho en salir; no es una fecha
+  const t0 = Date.now();
   const r = spawnSync('bash', [HOOK], {
-    cwd: repo, encoding: 'utf8', timeout: 90000, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git commit -m x' } }),
-    env: { ...GIT_ENV, HOME: path.join(dir, 'casa'), PATH: `${bin}${path.delimiter}${process.env.PATH}`, TYCON_ENGRAM: '1', TYCON_ENGRAM_HOOK: '1', ENGRAM_BIN: path.join(bin, 'engram') },
+    cwd: repo, encoding: 'utf8', timeout: 90000, killSignal: 'SIGKILL', windowsHide: true, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git commit -m x' } }),
+    env: { ...GIT_ENV, HOME: path.join(dir, 'casa'), PATH: `${bin}${path.delimiter}${process.env.PATH}`, TYCON_ENGRAM: '1', TYCON_ENGRAM_HOOK: '1', ENGRAM_BIN: path.join(bin, 'engram'), ...env },
   });
   return {
     ...r,
+    ms: Date.now() - t0,
     procesos: fs.readFileSync(llamadas, 'utf8').split('\n').filter(Boolean).length,
     preparado: git(repo, 'diff', '--cached', '--name-only').split('\n').filter(Boolean).sort(),
   };
@@ -83,4 +88,33 @@ test('Photo_SeesTheSame · prepara lo que el sync creó o cambió, y no lo que y
   const r = correr('igual', { engram: 'printf nuevo > .engram/chunks/nuevo.jsonl.gz\nprintf "dos\\n" > ".engram/con espacio.txt"' });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(r.preparado, ['.engram/chunks/nuevo.jsonl.gz', '.engram/con espacio.txt']);
+});
+
+// 🔴 Falla con (T-1128, 14/12): `engram sync` relee todos los trozos de memoria del repo en cada commit; con la máquina
+//    muy cargada tardó 56 s, más que el tope entero del freno (50 s), y el commit no salía (2 de 2 intentos). Con un tope
+//    de 5 s, una exportación de 7 s es la misma cuenta (el tope es de todo el gancho: lo de antes de exportar ya gasta
+//    uno o dos segundos con la máquina cargada).
+test('Export_SlowerThanTheClock_GetsItsExtension · una exportación lenta termina y su trozo va en el commit', SKIP, () => {
+  const r = correr('lenta', { engram: 'sleep 7\nprintf nuevo > .engram/chunks/lento.jsonl.gz', env: { TYCON_ENGRAM_HOOK_TIMEOUT_S: '5' } });
+  assert.equal(r.status, 0, `la exportación lenta no frena el commit (salió ${r.status} a los ${r.ms} ms)\n${r.stderr}`);
+  assert.deepEqual(r.preparado, ['.engram/chunks/lento.jsonl.gz']);
+});
+
+// 🔴 Falla con: una prórroga sin fin. Una exportación trabada se sigue cortando, con el tope más la prórroga (3 + 9 s),
+//    y el aviso dice que lo que no terminó fue la exportación.
+test('Export_Stuck_StillCut · una exportación trabada se corta y frena, y lo dice', SKIP, () => {
+  const r = correr('trabada', { engram: 'sleep 40', env: { TYCON_ENGRAM_HOOK_TIMEOUT_S: '3' } });
+  assert.equal(r.status, 2, `frena (salió ${r.status} a los ${r.ms} ms)\n${r.stderr}`);
+  assert.ok(r.ms < 30000, `se cortó solo, a los ${r.ms} ms`);
+  assert.match(r.stderr, /la exportación de la memoria \(engram sync\) no terminó en 12 s/, r.stderr);
+});
+
+// 🔴 Falla con (revisión de Fable de T-1128): con la exportación ya terminada, una traba después (la foto, el cruce del
+//    índice) se cortaba con el aviso de que no había terminado la exportación. Ahora dice que el freno no contestó.
+test('AfterExport_Stuck_DoesNotBlameTheExport · lo que se traba después de exportar no se le atribuye a la exportación', SKIP, () => {
+  const r = correr('despues', { engram: 'true', env: { TYCON_ENGRAM_HOOK_TIMEOUT_S: '3' }, fotoTrabadaDespues: true });
+  assert.equal(r.status, 2, `frena (salió ${r.status} a los ${r.ms} ms)\n${r.stderr}`);
+  assert.ok(r.ms < 30000, `se cortó solo, a los ${r.ms} ms`);
+  assert.match(r.stderr, /no contestó en 12 s/, r.stderr);
+  assert.doesNotMatch(r.stderr, /exportación/, r.stderr);
 });

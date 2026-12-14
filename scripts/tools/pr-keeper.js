@@ -570,8 +570,13 @@ async function handoff({ home = os.homedir(), repo, number, folder = process.cwd
   // el repo principal de la carpeta: si la carpeta cambia de rama (un puesto que se soltó), el aviso ofrece una copia nueva
   let principal = null;
   try { principal = require(path.join(ROOT, 'scripts', 'lib', 'sibling-copy.js')).mainOf(carpeta) || null; } catch { principal = null; }
+  // la rama de la carpeta al traspasar: con ella, `coordination.js close` deja cerrar la sesión aunque la rama no haya
+  // entrado a main, porque la sigue el cuidador (T-1127). Sólo si es la rama del pedido: otra no la sigue nadie
+  const enCarpeta = ramaDeLaCarpeta(carpeta);
+  const delPedido = typeof x.value.sourceBranch === 'string' ? x.value.sourceBranch.replace(/^refs\/heads\//, '') : null;
+  const rama = enCarpeta && (!delPedido || delPedido === enCarpeta) ? enCarpeta : null;
   escribirJson(traspasoArchivo(home, clave, n), {
-    repo: clave, number: n, folder: carpeta, main: principal, session: session ? limpio(session, 80) : null, sid: sid ? limpio(sid, 80) : null,
+    repo: clave, number: n, folder: carpeta, main: principal, branch: rama ? limpio(rama, 200) : null, session: session ? limpio(session, 80) : null, sid: sid ? limpio(sid, 80) : null,
     task: task ? limpio(task, 40) : null, at: new Date(now).toISOString(),
   });
   // lo ya avisado de este pedido se vuelve a avisar, ahora con el traspaso: la coordinadora lo leyó creyendo que la

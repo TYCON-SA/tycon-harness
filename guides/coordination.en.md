@@ -199,6 +199,15 @@ why `relaunch` watches how the session comes back: if it comes back with a dialo
 session is needed, with the `stop` and the `open` in the same folder, and the path of its conversation so the new task
 can say where it left off.
 
+**A background session of another account.** If the machine switches Claude accounts, Claude Code sends nothing on
+behalf of a background session that started with the other one. Every message it receives ends in an error («This
+session belongs to another account, so nothing was sent») and the session stays idle, with no dialog in its session
+file. It happened on 14/12 with nine sessions on the MacBook: messages were lost for an hour and a half. `status`, the
+notice and `owner-wait` count it among the stuck ones, «no recibe mensajes» (gets no messages), by reading the last line
+of its conversation. The person unblocks it with `claude attach <name>`, choosing the account; if nobody can, a new
+session is needed. What Claude Code's background record says it needs from the person also counts as a dialog, unless it
+is the wait the session recorded itself.
+
 `open` passes the task to the launcher as is, without reviewing it: nothing it says signs anything (see «The owner's
 signatures»).
 
@@ -248,8 +257,14 @@ closing it checks four things, and if one is missing it does not close and says 
    another session took in that slot afterwards is not the closing one's, even if the other started in another folder:
    every time a slot is taken or released, who did it is recorded, and closing reads it. For the same reason, a slot the
    session took away from its starting folder is checked too: if it is still taken or holds a branch that did not get
-   in, it does not close.
+   in, it does not close. The exception is the session that handed its pull request off to the keeper (below, «The pull
+   request is handed off when opened»): the pull request's branch does not have to be in, because the keeper follows it.
+   It holds if the keeper is alive, if the handoff recorded that branch from this same folder and if the branch is
+   pushed. The close says so.
 4. That it has no open run and no open quick fix.
+
+When `close` does not close, its «no» is recorded for the turn notice: while the session does not move, the notice
+does not ask you to close it again, and says why it cannot be closed.
 
 What it cannot look at (a folder it did not record or that is gone, git not answering, an unreadable record) comes out
 as «no sé» (I don't know), and it does not close either. With everything clean it runs `claude stop` and `claude rm`
@@ -372,7 +387,9 @@ Six rules for the coordinator, for any organization:
   will watch the pull request: with the keeper alive on this machine, the repo among the ones it watches and the pull
   request open and not a draft, read from the platform at that moment. Otherwise it exits 1 and the session keeps its pull request until it is green or queued, as
   before. A pull request that waits for a signature is handed off after committing the record. The coordinator's turn
-  says once «traspasó su pedido al cuidador: cerrala ya», and that session is not offered light work.
+  says once «traspasó su pedido al cuidador: cerrala ya», and that session is not offered light work. If it is still
+  working, it says to close it once it is idle. If its folder has uncommitted changes, or `close` already refused, it
+  says not to close it yet, and why.
 - **Sessions write to the coordinator in four cases and no more**: a pull request handed off or ready to queue, a
   signature, a block or a decision (asking for a turn is one), and a new harness failure. Never to give their status ("received", "still waiting for the CI"). Why: each
   message wakes the coordinator and makes her reread all her context. `coordination.js open` puts it in the task of

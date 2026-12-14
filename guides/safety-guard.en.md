@@ -161,7 +161,7 @@ permission).
 | `on-bash-write-gate.js` | 50 s (`TYCON_BASH_GATE_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `safety-guard-pre.sh` | 50 s (`TYCON_SAFETY_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `test-scope-guard-pre.sh` | 50 s (`TYCON_TEST_SCOPE_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
-| `engram-pre-commit.sh` | 50 s (`TYCON_ENGRAM_HOOK_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
+| `engram-pre-commit.sh` | 50 s (`TYCON_ENGRAM_HOOK_TIMEOUT_S`, from 1 to 50); once it starts exporting the memory it adds three times that (200 s in all), because on a loaded machine the export alone takes more than 50 s | Stops and asks to retry |
 | `session-collision-guard.js` | 50 s (`TYCON_SESSION_COLLISION_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `background-question-guard.js` | 50 s (`TYCON_BACKGROUND_QUESTION_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `on-bash-write-after.js` | 50 s (`TYCON_BASH_WRITE_AFTER_TIMEOUT_S`, from 1 to 50) | Stops the session: exits 2 and says that what the command wrote was not checked |
