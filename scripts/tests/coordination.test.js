@@ -4034,6 +4034,23 @@ test('T46 CapNotice_QueueWithOneRunning @story-8.291 @ac-12: con gente en la fil
   assert.match(C.capNotice(opts(62)), /^Coordinación: corren Uma \(.*\) y Bea \(.*\); cuando termine una, sigue Ana\.$/m);
 });
 
+// 🔴 mutación: ofrecer el segundo turno a la que espera un pase (el aviso mandaba reservárselo y `reserve` lo negaba).
+test('T46B CapNotice_PassWaitingBesideRun @T-1176: con una corriendo y la memoria sobre el piso, el pase que espera no entra al lado', () => {
+  const t = coordinated();
+  const opts = (pct) => ({ ...t.opts, sessionId: 'coord-1', readMemory: reader(pct) });
+  session(t, 's-ana', 'Ana', { status: 'idle', statusUpdatedAt: mins(30) });
+  const waits = path.join(t.state, 'coordination', 'suite-waits');
+  fs.mkdirSync(waits, { recursive: true });
+  fs.writeFileSync(path.join(waits, 's-ana.json'), JSON.stringify({ sid: 's-ana', what: 'pase adversarial (Workflow)', at: mins(10) }));
+  slot(t, 0, { sid: 's-uma', session: 'Uma', what: '229 suites de repo' });
+  const n = C.capNotice(opts(62));
+  assert.match(n, /^Coordinación: corre Uma \(.*\); la segunda no entra \(un pase no va al lado de una ejecución grande\): cuando termine, sigue Ana\.$/m);
+  assert.doesNotMatch(n, /reserve --for|hay lugar para una segunda/);
+  // la regla es la de heavy-turn.js: lo que espera una ejecución grande sí entra
+  fs.writeFileSync(path.join(waits, 's-ana.json'), JSON.stringify({ sid: 's-ana', what: 'test-changed: 40 suite(s)', at: mins(10) }));
+  assert.match(C.capNotice(opts(62)), /hay lugar para una segunda \(memoria libre 62 %, piso 40 %\): dale el «arrancá» a Ana: heavy-turn\.js grant --to [\w-]+\./);
+});
+
 // 🔴 mutación: dar el segundo lugar con el otro ilegible, frenar por el lector caído, o medir sin coordinadora.
 test('T47 Status_UnreadableSlot_And_NoCoordinator @story-8.291 @ac-14 @ac-15: lo que no se lee no da el segundo turno y se dice; sin coordinadora, nada', (t) => {
   const m = coordinated();

@@ -3555,10 +3555,16 @@ function capNotice(opts = {}) {
     // con la reserva de otra sesión, el otro lugar lo decide la reserva: hay segundo lugar a su lado, o se dice por qué no
     // (el 12/12 el aviso ofrecía «una segunda» que la reserva no dejaba tomar, T-1015)
     const foreignRsv = rsv && rsv.inForce && rsv.ownerAlive !== false && !owns(rsv, queue[0].sid) && !given;
-    const a = st && st.open ? arranca(queue[0]) : null;
-    lines.push(st && st.open && !(foreignRsv && besideWhy)
+    // lo que espera la primera de la fila decide si entra al lado: un pase no (la regla de heavy-turn.js, la misma que
+    // aplican `grant` y `reserve`; el 14/12 el aviso mandaba reservarle el segundo turno a un Workflow, T-1176)
+    let paseWhy = null;
+    if (st && st.open && !foreignRsv) {
+      try { paseWhy = require('./heavy-turn.js').secondTurnBlocked({ what: queue[0].what, pass: queue[0].pass }); } catch (e) { problems.push(`la regla del segundo turno (${oneLine(e.message)})`); }
+    }
+    const a = st && st.open && !paseWhy ? arranca(queue[0]) : null;
+    lines.push(st && st.open && !paseWhy && !(foreignRsv && besideWhy)
       ? `Coordinación: corre ${runText(runs[0])}; ${foreignRsv ? a : `hay lugar para una segunda (${closedText(st)}): ${a}`}.`
-      : `Coordinación: corre ${runText(runs[0])}; la segunda no entra (${foreignRsv && besideWhy ? besideWhy : closedText(st)}): ${foreignRsv && a ? a : `cuando termine, sigue ${queue[0].session}`}.`);
+      : `Coordinación: corre ${runText(runs[0])}; la segunda no entra (${paseWhy || (foreignRsv && besideWhy ? besideWhy : closedText(st))}): ${foreignRsv && a ? a : `cuando termine, sigue ${queue[0].session}`}.`);
   }
   unaVez(lines.slice(antesDeLaFila));
   // una vez por espera (T-824): la pregunta ya se hizo; si la sesión anota otra espera, sale de nuevo

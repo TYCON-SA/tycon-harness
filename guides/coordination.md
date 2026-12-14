@@ -529,7 +529,11 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   sesión no lo toma, o al cerrarse esa sesión, y la fila pasa a la siguiente. La sesión que lo dejó vencer sale de la
   fila: no lo vuelve a recibir hasta que se anote de nuevo (otro «esperá»). Por qué: el 13/12 Armani-6 quedó sola en la
   fila y el turno se le dio otra vez en cada vuelta durante 25 minutos sin que corriera nada. Una sesión que nunca recibió un «esperá»
-  toma el turno libre como siempre. La espera anotada vale tres horas; una sesión que ya no va a correr sale de la fila con `heavy-turn.js drop-wait` (o al soltar con `release --process`), y a otra la saca sólo la coordinadora, con `drop-wait --session <sesión>`. La suite rápida del arranque no es un portón: no se
+  toma el turno libre como siempre, salvo que otra espere en la fila: entonces sale con el «esperá» y queda anotada
+  detrás. Por qué: el 14/12 el turno quedó libre unos segundos y una sesión encadenó otra tanda con otra esperando desde
+  hacía media hora (T-1176). Tampoco guarda su lugar para el paso siguiente (`next`) con otra esperando. La coordinadora
+  no frena: ella reparte el turno. Si la primera de la fila espera un pase, el segundo lugar queda sin usar: el pase
+  arranca apenas termine lo que corre, sin otra ejecución grande al lado que lo atrase. La espera anotada vale tres horas; una sesión que ya no va a correr sale de la fila con `heavy-turn.js drop-wait` (o al soltar con `release --process`), y a otra la saca sólo la coordinadora, con `drop-wait --session <sesión>`. La suite rápida del arranque no es un portón: no se
   anota ni gasta el «arrancá» de su sesión. Las pruebas de lo tocado que corre el empuje respetan la fila y el
   «arrancá», pero su «esperá» no anota a la sesión: esperar la CI no es pedir el turno, y con el turno ocupado el
   empuje sale sin medirlas. Si la coordinadora se cierra o deja de estar designada, todo vuelve a lo
@@ -544,7 +548,10 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   qué y hasta cuándo; se pisa sólo con `--replace`, y el mensaje dice a quién avisarle. El 8/12 la coordinadora reservó
   encima de la reserva de otra sesión sin enterarse. La reserva es una sola: el segundo pase y los que siguen van con
   el pase extra (arriba), no con otra reserva. El segundo lugar del turno, el que se da con memoria libre, es sólo para
-  ejecuciones grandes de pruebas: no sirve para un segundo pase ni para reservar dos veces.
+  ejecuciones grandes de pruebas: no sirve para un segundo pase ni para reservar dos veces. Con una ejecución grande
+  corriendo, a la sesión que espera un pase o un Workflow el aviso no le ofrece el segundo turno y `grant` no le da el
+  «arrancá»: espera que termine. Los dos leen la misma regla (`heavy-turn.js secondTurnBlocked`); el 14/12 el aviso
+  mandaba reservarle el segundo turno y `reserve` lo negaba (T-1176).
   El 12/12 la coordinadora creyó que la memoria daba para reservar a dos sesiones (T-975). La del mismo dueño (y la propia de la coordinadora, sin `--to`) se
   cambia como siempre, y la de una sesión ya cerrada se reemplaza diciéndolo. Se suelta con `heavy-turn.js release --reserve`, vence a los 90 minutos (una tanda de revisores o un
   pase; las tres horas son las de una suite) y, si se cerraron la sesión que la puso y la sesión para la que es, a los 10.
