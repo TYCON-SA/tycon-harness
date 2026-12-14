@@ -16,7 +16,7 @@
  *   hook:<guion>         el guion de un freno de consola que sólo decide (los que consulta why-blocked.js check): recibe
  *                        el evento que la herramienta le pasa antes de un comando, como al correr de verdad. Corre en una
  *                        casa de juguete (una carpeta temporal como HOME, sin las variables de la sesión) que se borra al
- *                        terminar. Un gancho que además hace trabajo (correr controles al commitear, exportar memoria) no
+ *                        terminar y que sabe dónde está instalado el arnés, como la de why-blocked.js check. Un gancho que además hace trabajo (correr controles al commitear, exportar memoria) no
  *                        se acepta: al ver un commit lo ejecutaría.
  * Informa tres grupos: el nuevo frena donde el de hoy no; el nuevo deja pasar donde el de hoy frenaba; los dos igual.
  * «Pregunta» cuenta entre «pasa» y «frena». Si uno de los dos no pudo decidir (un error, un plazo vencido), el comando
@@ -215,7 +215,7 @@ function withTimeout(promise, timeoutMs) {
  * Un freno de la línea de comandos: `{ name, decide(entry) → Promise<{ verdict, rule, problem? }>, close() }`.
  * Tira con un motivo en castellano si no se puede usar.
  */
-function loadDecider(spec, { env = process.env, timeoutMs = DECIDE_TIMEOUT_MS } = {}) {
+function loadDecider(spec, { env = process.env, home = os.homedir(), timeoutMs = DECIDE_TIMEOUT_MS } = {}) {
   const m = /^(module|hook):(.+)$/.exec(String(spec || ''));
   if (!m) throw new Error(`«${spec}» no es un freno: va module:<archivo.js> o hook:<guion>`);
   const file = path.resolve(m[2]);
@@ -239,6 +239,10 @@ function loadDecider(spec, { env = process.env, timeoutMs = DECIDE_TIMEOUT_MS } 
     throw new Error(`${base} no es un freno que sólo decide (${Object.keys(WHY.DECIDERS).join(', ')}): repetirlo podría ejecutar trabajo. Para otro freno, escribí un module: con su decide`);
   }
   const toy = fs.mkdtempSync(path.join(os.tmpdir(), 'command-replay-'));
+  // la casa de juguete sabe dónde está instalado el arnés, como la de why-blocked.js check: sin eso, un freno corrido
+  // desde una copia frenaba los guiones del arnés instalado (`pending.js take`, `marker.js doing`), que el instalado no
+  // lee porque son suyos, y la comparación «instalado contra mi copia» mostraba frenados nuevos que no venían del cambio
+  try { WHY.mirrorMachine(home, toy); } catch { /* sin espejo: la comparación sigue, con menos parecido */ }
   const toyRun = toyEnv(toy, env);
   return {
     name: `${WHY.DECIDERS[base]} (${file})`,
@@ -414,7 +418,7 @@ async function main(argv, { env = process.env, home = os.homedir(), out = proces
   }
   const deciders = [];
   try {
-    for (const spec of [o.old, o.new]) deciders.push(loadDecider(spec, { env, timeoutMs }));
+    for (const spec of [o.old, o.new]) deciders.push(loadDecider(spec, { env, home, timeoutMs }));
   } catch (e) {
     for (const d of deciders) d.close();
     process.stderr.write(`command-replay.js: ${e.message}\n`);

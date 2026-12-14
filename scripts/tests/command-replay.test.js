@@ -436,3 +436,42 @@ test('T19 Replay_SafetyGuard_NoLooseClocks — el freno de seguridad de verdad n
   assert.strictEqual(JSON.parse(r.out).same, 2);
   assert.deepStrictEqual(left, [], 'quedaron relojes del freno vivos');
 });
+
+// 🔴 Falla con (T-1132, 14/12): la casa de juguete no sabía dónde está instalado el arnés. Un freno corrido desde una copia
+//    frenaba los guiones del arnés instalado (`pending.js take`, `marker.js doing`), que el instalado no lee porque son
+//    suyos: 21 frenados nuevos falsos en la comparación «instalado contra mi copia». Ahora la casa de juguete trae el
+//    arnés instalado enlazado y el estado del mecanismo, como la de why-blocked.js check; y al borrarla, el instalado queda.
+test('T20 Replay_HookMode_ToyHomeKnowsTheInstall — el freno ve dónde está instalado el arnés, y el instalado no se borra', (t) => {
+  const h = home(t);
+  const state = path.join(h, '.tycon', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, 'harness-state.json'), JSON.stringify({ sources: [{ kind: 'release' }] }));
+  const installed = path.join(h, '.tycon', 'harness');
+  fs.mkdirSync(installed, { recursive: true });
+  fs.writeFileSync(path.join(installed, 'marca.txt'), 'instalado');
+  // un arnés se reconoce por su instalador
+  fs.mkdirSync(path.join(installed, 'scripts'));
+  fs.writeFileSync(path.join(installed, 'scripts', 'install-tycon-hooks.sh'), '');
+  // como en una máquina instalada: la carpeta de Claude Code entra al arnés por un enlace
+  fs.mkdirSync(path.join(h, '.claude'), { recursive: true });
+  fs.symlinkSync(installed, path.join(h, '.claude', 'tycon-harness'), process.platform === 'win32' ? 'junction' : 'dir');
+  const file = corpus(h, ['node ~/.tycon/harness/scripts/tools/pending.js take --id T-1']);
+  // un freno de juguete que frena si su casa no sabe dónde está el arnés instalado ni que la máquina bajó una versión
+  const p = path.join(h, 'copia', 'public-push-guard.js');
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, `const fs = require('fs'); const path = require('path');
+let s = ''; process.stdin.on('data', (d) => { s += d; }).on('end', () => {
+  const casa = process.env.HOME;
+  const sabe = fs.existsSync(path.join(casa, '.claude', 'tycon-harness', 'marca.txt')) && fs.existsSync(path.join(casa, '.tycon', 'state', 'harness-state.json'));
+  if (!sabe) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'BLOCK [PUB-C1] no sé dónde está el arnés' } }));
+});\n`);
+  // el de hoy deja pasar siempre: si la copia frena, es que su casa no sabía
+  const hoy = path.join(h, 'instalado', 'public-push-guard.js');
+  fs.mkdirSync(path.dirname(hoy), { recursive: true });
+  fs.writeFileSync(hoy, `process.stdin.resume(); process.stdin.on('end', () => {});\n`);
+  const r = run(h, ['--corpus', file, '--old', `hook:${hoy}`, '--new', `hook:${p}`, '--json']);
+  assert.strictEqual(r.status, 0, r.out + r.err);
+  const j = JSON.parse(r.out);
+  assert.deepStrictEqual([j.same, j.stricter.length, j.looser.length, j.failed.length], [1, 0, 0, 0], r.out);
+  assert.strictEqual(fs.readFileSync(path.join(installed, 'marca.txt'), 'utf8'), 'instalado', 'borrar la casa de juguete no toca el arnés instalado');
+});
