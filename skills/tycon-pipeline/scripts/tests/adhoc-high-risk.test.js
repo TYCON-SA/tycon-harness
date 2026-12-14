@@ -1629,3 +1629,82 @@ test('T51 SelloViejo_MainTraeMuchosArchivos_LosProcesosDeGitNoCrecen (T-1016)', 
   assert.deepEqual(muchos.veredicto, { distintos: [], choques: [] });
   assert.equal(muchos.lsTree, pocos.lsTree, `con 40 archivos traídos, ${muchos.lsTree} ls-tree; con 3, ${pocos.lsTree}`);
 });
+
+// 🔴 Falla con: el commit de una unión con main (`git commit --no-edit` con el merge en curso) volvía a comparar lo revisado
+// con lo de ahora por cada constancia y por cada mirada del freno del riesgo: la de prueba, la que registra, la de los
+// choques. Cada comparación sella la carpeta, busca el punto con main y mezcla de a un archivo; con la máquina cargada, el
+// freno de guardar pasaba su tope de 20 s (T-1115, lo vio Guazu10 con 75 commits de main). Dentro de una decisión, con la
+// misma medida, se compara una vez por sello (acá los revisores y el pase comparten el suyo), y la decisión es la misma.
+test('T52 UnionConMain_LoRevisadoSeComparaUnaVezPorDecision (T-1115)', () => {
+  const c = carrilSellado('t52', 's52');
+  // main cambia el último renglón del archivo del carril: la huella cambia y lo que la deja pasar es el sello
+  c.mainCambia(DIEZ.replace('const v9 = 9;', 'const v9 = 900;'));
+  git(c.dir, 'fetch', '-q', 'origin', 'main');
+  git(c.dir, '-c', 'user.email=a@b', '-c', 'user.name=a', 'merge', '-q', '--no-commit', '--no-ff', 'FETCH_HEAD');
+  const traza = path.join(c.home, 'traza-de-git');
+  // en otro proceso, como el gancho: la traza de git tiene que llegarle a cada proceso que lanza la decisión
+  const r = spawnSync(process.execPath, ['-e', 'const [lib, dir, home] = process.argv.slice(1); console.log(JSON.stringify(require(lib).decidir({ command: "git commit --no-edit", cwd: dir, sid: "s52", home })));',
+    path.join(SCRIPTS, 'lib', 'save-brake.js'), c.dir, c.home],
+  { encoding: 'utf8', windowsHide: true, env: { ...process.env, HOME: c.home, USERPROFILE: c.home, GIT_TRACE: traza } });
+  assert.equal(r.status, 0, r.stderr);
+  // el commit de la rama de trabajo pasa sin preguntar (null) o con un aviso, nunca con un freno
+  const d = JSON.parse(r.stdout.trim().split('\n').pop());
+  assert.ok(!d || (!d.texto && !d.pregunta), JSON.stringify(d));
+  // cada comparación de lo revisado con lo de ahora es un `git diff-tree` del sello: una sola en toda la decisión
+  const comparaciones = fs.readFileSync(traza, 'utf8').split('\n').filter((l) => l.includes('built-in: git diff-tree')).length;
+  assert.equal(comparaciones, 1, `lo revisado se comparó ${comparaciones} veces en una sola decisión`);
+});
+
+// 🔴 Falla con: una memoria que dura de más daría por vigente una comparación vieja: la que sobrevive a su decisión
+// (también si la decisión lanza), la que no se olvida al traer main, la de otra medida o la de un error (T-1115). Adentro
+// de una decisión el resultado es el mismo que sin memoria, con lo revisado vigente y con un cambio propio que lo vence.
+test('T53 MemoriaDeLaDecision_NoTapaUnaComparacionNueva (T-1115)', () => {
+  const c = carrilSellado('t53', 's53');
+  c.mainCambia(DIEZ.replace('const v9 = 9;', 'const v9 = 900;'));
+  assert.ok(!c.traerMain().choque);
+  const ft = require('../lib/frozen-tree.js');
+  const carril = leerCarril(c.state, 's53');
+  const { sello } = carril.revisores;
+  const medir = () => adhocBase.medirLoPropio(carril);
+  const sellar = ft.seal;
+  let sellados = 0;
+  let falla = null;
+  // cada comparación sella la carpeta una vez: contar los sellos es contar las comparaciones
+  ft.seal = (...a) => { sellados += 1; return falla ? { error: falla } : sellar(...a); };
+  const comparar = (m) => adhocBase.loQueVenceDesdeElSello(sello, carril, m);
+  const cuantas = (fn) => { const antes = sellados; fn(); return sellados - antes; };
+  try {
+    const m = medir();
+    const vigente = { distintos: [], choques: [] };
+    assert.deepEqual(comparar(m), vigente);
+    assert.equal(cuantas(() => { comparar(m); comparar(m); }), 2, 'fuera de una decisión no se recuerda nada');
+
+    adhocBase.conMemoria(() => {
+      assert.equal(cuantas(() => { assert.deepEqual(comparar(m), vigente); assert.deepEqual(comparar(m), vigente); }), 1, 'la misma medida se compara una vez');
+      assert.equal(cuantas(() => adhocBase.conMemoria(() => comparar(m))), 0, 'una decisión adentro de otra usa la misma memoria');
+      assert.equal(cuantas(() => comparar(m)), 0, 'y al salir no le borra la memoria a la de afuera');
+      assert.equal(cuantas(() => comparar(medir())), 1, 'otra medida se compara de nuevo');
+      assert.ok(adhocBase.traerBase(c.dir).traida);
+      assert.equal(cuantas(() => comparar(m)), 1, 'traer main olvida lo comparado');
+    });
+    assert.equal(cuantas(() => comparar(m)), 1, 'la memoria no sale de su decisión');
+    assert.throws(() => adhocBase.conMemoria(() => { comparar(m); throw new Error('la decisión se cortó'); }), /se cortó/);
+    assert.equal(cuantas(() => comparar(m)), 1, 'tampoco cuando la decisión lanza');
+
+    adhocBase.conMemoria(() => {
+      falla = 'git no contestó';
+      assert.equal(comparar(m).error, 'git no contestó');
+      falla = null;
+      assert.deepEqual(comparar(m), vigente, 'un error no se recuerda: la mirada siguiente compara de nuevo');
+    });
+
+    // un cambio propio después de la revisión la vence igual con memoria que sin ella, también en la segunda mirada
+    fs.writeFileSync(c.f, fs.readFileSync(c.f, 'utf8').replace('const v5 = 5;', 'const v5 = 55;'));
+    const m2 = medir();
+    const vencida = comparar(m2);
+    assert.deepEqual(vencida.distintos, [{ repo: c.dir, f: 'src/auth/x.ts' }]);
+    adhocBase.conMemoria(() => { assert.deepEqual(comparar(m2), vencida); assert.deepEqual(comparar(m2), vencida); });
+  } finally { ft.seal = sellar; }
+  const d = c.guardar();
+  assert.ok(d && d.texto, `un cambio propio sin revisar se guardó: ${JSON.stringify(d)}`);
+});
