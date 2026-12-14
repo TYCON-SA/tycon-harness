@@ -1549,6 +1549,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1112: el ayudante de las pruebas de los frenos que escribe las rutas de laboratorio de un comando con / en Windows (bash deshace una C:\\ sin comillas); fuera de Windows no cambia nada.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/console-paths.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "pieza 2 de los frenos que leen texto: un comentario de un guion de shell, el programa de un heredoc de Python con argumentos y un módulo hondo igual a main no corren; `$PWD` delante de un guion es la carpeta donde corre.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-text-not-run.test.js",

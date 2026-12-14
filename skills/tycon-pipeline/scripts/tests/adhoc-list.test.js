@@ -1432,3 +1432,30 @@ test('T66 Lista_MarcaEscritaEnUnRepoDeVerdad_Frena — fuera de la raíz, copia 
     hunterLab.borrar(deVerdad.lab);
   }
 });
+
+// T67 Lista_MayusculasDelDisco_NoCuentan
+// 🔴 Falla con: comparar la lista con las letras como vinieron. En Windows y en la Mac el disco no distingue mayúsculas: la
+//    lista pedida con `C:\Windows\TEMP\…` (la de `os.tmpdir()`) frenaba el mismo archivo cuando git lo daba como
+//    `C:\Windows\Temp\…` (T-1112, bash-write-git-other-copy en Windows). Las dos se llevan a las letras que tiene el disco.
+//    En un disco que sí distingue mayúsculas (Linux) no hay nada que probar: la otra forma es otra ruta.
+test('T67 Lista_MayusculasDelDisco_NoCuentan', (t) => {
+  const { fueraDeLaLista } = require(path.join(SCRIPTS, 'lib', 'adhoc-list.js'));
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'mayus-')));
+  try {
+    const repo = path.join(base, 'RepoMayus');
+    fs.mkdirSync(path.join(repo, 'Src'), { recursive: true });
+    execFileSync('git', ['init', '-q', repo]);
+    const archivo = path.join(repo, 'Src', 'Uno.js');
+    fs.writeFileSync(archivo, 'x\n');
+    if (!fs.existsSync(archivo.toLowerCase())) { t.skip('el disco distingue mayúsculas'); return; }
+    // la lista con otras letras; el archivo y su repo, con las del disco
+    assert.equal(fueraDeLaLista({ lista: [archivo.toLowerCase()], filePath: archivo, real: archivo, repoRoot: repo }), null);
+    assert.equal(fueraDeLaLista({ lista: [archivo], filePath: archivo.toUpperCase(), real: archivo.toUpperCase(), repoRoot: repo.toUpperCase() }), null);
+    // otro archivo del mismo repo sigue afuera
+    fs.writeFileSync(path.join(repo, 'Src', 'Dos.js'), 'x\n');
+    const fuera = fueraDeLaLista({ lista: [archivo.toLowerCase()], filePath: path.join(repo, 'Src', 'Dos.js'), real: path.join(repo, 'Src', 'Dos.js'), repoRoot: repo });
+    assert.ok(fuera && /no está en la lista/.test(fuera.motivo), JSON.stringify(fuera));
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});

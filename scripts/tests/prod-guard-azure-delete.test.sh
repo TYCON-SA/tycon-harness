@@ -44,6 +44,9 @@ const no = (m) => { console.log(`❌ azure-delete: ${m}`); fallos++; };
 
 // ── el mundo de laboratorio: HOME falso y una raíz de repos con el catálogo que pide cada fila ──────────────────────
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'azure-delete-'));
+// la ruta de un guion va al comando con `/`, como la escribe un agente en Windows: una `C:\…` sin comillas, bash la
+// deshace y el freno no encuentra el guion (T-1112, igual que lib/console-paths.js de las pruebas del freno de escrituras)
+const enLaConsola = (p) => p.split(path.sep).join('/');
 const CASA = path.join(TMP, 'casa'); const REPOS = path.join(TMP, 'repos');
 const ESTADO = path.join(CASA, '.claude', '.tycon-pipeline');
 function mundo(catalogo) {
@@ -60,11 +63,15 @@ function mundo(catalogo) {
   fs.writeFileSync(path.join(r, '.tycon', 'production.json'), JSON.stringify({ servers }));
 }
 const payload = (cmd, tool = 'Bash') => JSON.stringify({ tool_name: tool, hook_event_name: 'PreToolUse', cwd: TMP, tool_input: { command: cmd } });
+// Node en Windows saca la casa de USERPROFILE, no de HOME: la casa de laboratorio va en las dos, y el freno corre con
+// os.homedir() como en Windows (fixtures/node-home-like-windows.js). Sin USERPROFILE, en Windows el freno escribía
+// su constancia en la casa de verdad de la máquina y la prueba no la encontraba (T-1112).
+const COMO_WINDOWS = `${process.env.NODE_OPTIONS ? `${process.env.NODE_OPTIONS} ` : ''}--require ${JSON.stringify(path.join(AQUI, 'scripts', 'tests', 'fixtures', 'node-home-like-windows.js'))}`;
 function corre(entrada, extra = {}) {
   const t = Date.now();
   const r = spawnSync(process.execPath, [HOOK], {
     input: entrada, encoding: 'utf8',
-    env: { ...process.env, HOME: CASA, TYCON_REPOS_ROOT: REPOS, TYCON_PROD_SESSION_SINCE: '0', ...extra },
+    env: { ...process.env, HOME: CASA, USERPROFILE: CASA, NODE_OPTIONS: COMO_WINDOWS, TYCON_REPOS_ROOT: REPOS, TYCON_PROD_SESSION_SINCE: '0', ...extra },
   });
   return { rc: r.status, err: r.stderr || '', ms: Date.now() - t };
 }
@@ -97,13 +104,13 @@ for (const [t, nombre] of Object.entries(NOMBRES)) {
   mundo('prod');
   const guion = path.join(TMP, 'borra.sh');
   fs.writeFileSync(guion, `${FIX.family.block[0]}\n`);
-  const { rc } = corre(payload(`bash ${guion}`));
+  const { rc } = corre(payload(`bash ${enLaConsola(guion)}`));
   if (rc === 2) ok('T4 GroupDelete_NonLiteralOrHidden_Exit2 (el guion que corre bash)');
   else no(`T4 GroupDelete_NonLiteralOrHidden_Exit2: el guion que corre bash salió ${rc}, esperaba 2`);
   // y el guion de PowerShell que ya estaba escrito y corre pwsh
   const ps1 = path.join(TMP, 'borra.ps1');
   fs.writeFileSync(ps1, `${FIX.family.block.find((c) => /^Remove-/.test(c))}\n`);
-  const r2 = corre(payload(`pwsh -File ${ps1}`));
+  const r2 = corre(payload(`pwsh -File ${enLaConsola(ps1)}`));
   if (r2.rc === 2) ok('T10 PowerShell_AzRemoveCmdlets_Exit2 (el guion que corre pwsh)');
   else no(`T10 PowerShell_AzRemoveCmdlets_Exit2: el guion que corre pwsh salió ${r2.rc}, esperaba 2`);
 }
@@ -116,9 +123,9 @@ for (const [t, nombre] of Object.entries(NOMBRES)) {
   const conBorrado = FIX.rows.find((f) => f.test === 'T21' && f.expect === 'block').cmd;
   const guion = path.join(TMP, 'pruebas.sh');
   fs.writeFileSync(guion, `B=/bin/bash\nS=/tmp\n${comun}\n`);
-  const a = corre(payload(`bash ${guion}`)).rc;
+  const a = corre(payload(`bash ${enLaConsola(guion)}`)).rc;
   fs.writeFileSync(guion, `${comun}\n${conBorrado}\n`);
-  const b = corre(payload(`bash ${guion}`)).rc;
+  const b = corre(payload(`bash ${enLaConsola(guion)}`)).rc;
   if (a === 0 && b === 2) ok('T21 VariableProgram_OnlyWrittenDeleteBlocks_RedirectionsAreNotArgs (el guion temporal que corre bash)');
   else no(`T21 VariableProgram_OnlyWrittenDeleteBlocks_RedirectionsAreNotArgs: el guion común salió ${a} (esperaba 0) y con el borrado ${b} (esperaba 2)`);
 }
@@ -205,7 +212,7 @@ const herramienta = (c) => (/^(Remove|Invoke)-/.test(c) ? 'PowerShell' : 'Bash')
   fs.mkdirSync(raiz, { recursive: true });
   mundo('prod');
   const lanzador = (texto) => spawnSync('bash', [SHIM], { input: texto, encoding: 'utf8',
-    env: { ...process.env, HOME: CASA, TYCON_PROD_ROOT: raiz } }).status;
+    env: { ...process.env, HOME: CASA, USERPROFILE: CASA, NODE_OPTIONS: COMO_WINDOWS, TYCON_PROD_ROOT: raiz } }).status;
   const { edges } = FIX.family;
   for (const [lista, rc] of [[[...FIX.family.block, ...edges.block], 2], [[...FIX.family.pass, ...edges.pass], 0]]) {
     for (const c of lista) {

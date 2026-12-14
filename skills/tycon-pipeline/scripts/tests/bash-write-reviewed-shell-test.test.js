@@ -13,6 +13,10 @@ const { execFileSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const ORIGEN = path.join(SCRIPTS, '..', '..', '..');
+// en Windows las rutas de laboratorio van al comando con `/`, como las escribe un agente: con `\` sin comillas bash las
+// deshace y el freno no ve la carpeta (T-1112, lib/console-paths.js)
+const { comoEnLaConsola } = require('./lib/console-paths.js');
+const TEMPORALES = [os.tmpdir(), fs.realpathSync(os.tmpdir())];
 const ENV = { TYCON_LEDGER_VISIBLE: undefined, TYCON_STORY_GATE: undefined, TYCON_NO_RUN_CHANGE: '1' };
 
 function conEnv(vars, fn) {
@@ -75,7 +79,7 @@ function escena() {
   }
   const freno = (command) => conEnv(ENV, () => {
     const r = require(path.join(clon, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js'))
-      .handle({ tool_name: 'Bash', session_id: 'sesion-prueba-sh', cwd: copia, tool_input: { command } }, { stateDir: estado, installedRoots: [] });
+      .handle({ tool_name: 'Bash', session_id: 'sesion-prueba-sh', cwd: copia, tool_input: { command: comoEnLaConsola(command, TEMPORALES) } }, { stateDir: estado, installedRoots: [] });
     return r && r.block ? r.block.split('\n').find((l) => l.trim()).trim() : '';
   });
   return { raiz, clon, copia, freno };
@@ -280,4 +284,26 @@ test('T8 MergeFueraDelLaboratorio_Frena', () => {
   fs.writeFileSync(guion, LAB(MERGE_EN_EL_LAB));
   assert.match(e.freno('bash scripts/tools/lab.sh'), /⛔/, 'guion que no es una prueba');
   assert.match(e.freno(`GIT_DIR=${e.copia}/.git ${conLaPrueba(e, 'lab.test.sh', LAB(MERGE_EN_EL_LAB))}`), /⛔/, 'GIT_DIR en el comando');
+});
+
+// T8b RaizDeGitBash_NoEsDelLaboratorio
+// 🔴 Falla con: mirar sólo la raíz del disco (`C:\`) en Windows. En el bash de Git `/` es la carpeta de Git (`/usr`,
+//    `/mingw64`, `/tmp`…) y cada letra es un disco (`/c` es `C:\`): con `$LAB` vacío, `cd "$LAB/mingw64/x"` entra y el merge
+//    corre ahí. En Windows la prueba `raiz-del-disco.test.sh` de T8 pasaba sin frenar (T-1112). Se imita Windows en
+//    cualquier sistema cambiando la plataforma del proceso; la carpeta de la Mac o de Linux no tiene ni `/mingw64` ni `/c`.
+test('T8b RaizDeGitBash_NoEsDelLaboratorio', () => {
+  const { sinIntegracionesDelLaboratorio } = require(path.join(SCRIPTS, 'lib', 'bash-gate-shell-test.js'));
+  const plataforma = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { ...plataforma, value: 'win32' });
+  try {
+    for (const sub of ['mingw64/x', 'c/Users', 'USR/local', 'tmp']) {
+      const texto = LAB(`( cd "$LAB/${sub}" && git merge -q rama )`);
+      assert.equal(sinIntegracionesDelLaboratorio('lab.test.sh', texto), texto, sub);
+    }
+    // una subcarpeta propia del laboratorio sigue valiendo
+    const propio = LAB('( cd "$LAB/repo" && git merge -q rama )');
+    assert.notEqual(sinIntegracionesDelLaboratorio('lab.test.sh', propio), propio, 'repo');
+  } finally {
+    Object.defineProperty(process, 'platform', plataforma);
+  }
 });

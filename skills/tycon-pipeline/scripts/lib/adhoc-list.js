@@ -28,13 +28,25 @@ const norm = (p) => String(p || '').replace(/\\/g, '/');
 // Linux empieza con `/` y no cambia.
 const unidadEnMayuscula = (p) => String(p).replace(/^([a-z]):(?=[\\/]|$)/, (_, l) => `${l.toUpperCase()}:`);
 
+// La ruta real con las letras que tiene el disco. En Windows y en la Mac el disco no distingue mayúsculas, y
+// `realpathSync` de JS devuelve las letras como vinieron: la lista pedida con `C:\Windows\TEMP\…` frenaba el mismo archivo
+// que git daba como `C:\Windows\Temp\…` (T-1112). `realpathSync.native` las trae del disco; si falla por otra cosa que
+// «no existe» (algún disco raro de Windows), queda la de JS, como antes.
+function rutaReal(p) {
+  if (typeof fs.realpathSync.native !== 'function') return fs.realpathSync(p);
+  try { return fs.realpathSync.native(p); } catch (e) {
+    if (e && e.code === 'ENOENT') throw e;
+    return fs.realpathSync(p);
+  }
+}
+
 /** La ruta con los enlaces resueltos, aunque el final todavía no exista. */
 function sinEnlaces(p) {
   const abs = unidadEnMayuscula(path.resolve(String(p)));
   const resto = [];
   let cabeza = abs;
   for (;;) {
-    try { return unidadEnMayuscula(path.join(fs.realpathSync(cabeza), ...resto)); } catch (_) { /* no existe: se sube uno */ }
+    try { return unidadEnMayuscula(path.join(rutaReal(cabeza), ...resto)); } catch (_) { /* no existe: se sube uno */ }
     const arriba = path.dirname(cabeza);
     if (arriba === cabeza) return abs;
     resto.unshift(path.basename(cabeza));
@@ -45,7 +57,23 @@ function sinEnlaces(p) {
 /** La ruta con sus carpetas reales y el último nombre tal cual (sin seguir el enlace del final). */
 function escritoDe(p) {
   const r = path.resolve(String(p));
-  return path.join(sinEnlaces(path.dirname(r)), path.basename(r));
+  const dir = sinEnlaces(path.dirname(r));
+  return path.join(dir, nombreDelDisco(dir, path.basename(r)));
+}
+
+// El nombre con las letras que le da la carpeta, sin seguir un enlace: en un disco que no distingue mayúsculas `uno.js` es
+// `Uno.js` (T-1112). Cambia sólo si la carpeta tiene un único nombre así y el disco dice que es el mismo archivo; en un
+// disco que sí las distingue, la otra forma no existe y el nombre queda como vino.
+function nombreDelDisco(dir, nombre) {
+  try {
+    const entradas = fs.readdirSync(dir);
+    if (entradas.includes(nombre)) return nombre;
+    const iguales = entradas.filter((x) => x.toLowerCase() === nombre.toLowerCase());
+    if (iguales.length !== 1) return nombre;
+    const a = fs.lstatSync(path.join(dir, nombre));
+    const b = fs.lstatSync(path.join(dir, iguales[0]));
+    return a.ino === b.ino && a.dev === b.dev ? iguales[0] : nombre;
+  } catch (_) { return nombre; }
 }
 
 /** Las entradas de una lista pedida: `{ lista }` con las rutas absolutas reales, ordenadas y sin repetir, o `{ problema }`. */

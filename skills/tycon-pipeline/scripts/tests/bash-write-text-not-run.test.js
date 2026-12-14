@@ -15,6 +15,10 @@ const { execFileSync } = require('child_process');
 const SCRIPTS = path.join(__dirname, '..');
 const ORIGEN = path.join(SCRIPTS, '..', '..', '..');
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
+// en Windows las rutas de laboratorio van al comando con `/`, como las escribe un agente: con `\` sin comillas bash las
+// deshace y el freno no ve la carpeta (T-1112, lib/console-paths.js)
+const { comoEnLaConsola } = require('./lib/console-paths.js');
+const TEMPORALES = [os.tmpdir(), fs.realpathSync(os.tmpdir())];
 
 const SID = 'sesion-texto-que-no-corre';
 const CONSTANCIA = '⛔ una constancia de cambio de control no se escribe a mano';
@@ -56,7 +60,7 @@ function corral(archivos) {
     stepsCompleted: [0, 1, 2, 3], stepsPending: [4, 5, 6, 7, 8],
   }));
   const freno = (command) => conEnv(ENV, () => {
-    const r = bash.handle({ tool_name: 'Bash', session_id: SID, cwd: repo, tool_input: { command } }, { stateDir: estado, installedRoots: [path.join(raiz, 'instalado')] });
+    const r = bash.handle({ tool_name: 'Bash', session_id: SID, cwd: repo, tool_input: { command: comoEnLaConsola(command, TEMPORALES) } }, { stateDir: estado, installedRoots: [path.join(raiz, 'instalado')] });
     return r && r.block ? r.block.split('\n').find((l) => l.trim()).trim() : '';
   });
   return { raiz, repo, freno };
@@ -228,7 +232,7 @@ function escena(archivos) {
   }
   const freno = (command, cwd = repo) => conEnv(ENV, () => {
     const r = require(path.join(clon, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js'))
-      .handle({ tool_name: 'Bash', session_id: SID, cwd, tool_input: { command } }, { stateDir: estado, installedRoots: [] });
+      .handle({ tool_name: 'Bash', session_id: SID, cwd, tool_input: { command: comoEnLaConsola(command, TEMPORALES) } }, { stateDir: estado, installedRoots: [] });
     return r && r.block ? r.block.split('\n').find((l) => l.trim()).trim() : '';
   });
   return { raiz, repo, clon, copia, freno };
