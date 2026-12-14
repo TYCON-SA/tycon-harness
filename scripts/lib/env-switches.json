@@ -650,6 +650,7 @@
   {"nombre":"TYCON_MIRROR_INSTALLATION_ID","por":"credencial de la App que publica el espejo público: la lee sólo la herramienta de publicación de quien mantiene el arnés, nunca una máquina del equipo"},
   {"nombre":"TYCON_NO_CAMBIO_DE_CORRIDA","por":"nombre viejo de TYCON_NO_RUN_CHANGE: lo lee readEnv con el nombre nuevo (legacy-names.js)"},
   {"nombre":"TYCON_NO_RESCATE_HILO","por":"nombre viejo de TYCON_NO_THREAD_RESCUE: lo lee readEnv con el nombre nuevo (legacy-names.js)"},
+  {"nombre":"TYCON_PORTABLE_CAP_MS","por":"la pone el arnés para un proceso hijo (Windows en cada pedido: el tope de cada suite en la parte de los frenos); no es una configuración de la persona"},
   {"nombre":"TYCON_PORTABLE_ONLY","por":"la pone el arnés para un proceso hijo (la prueba de las suites portables de la CI); no es una configuración de la persona"},
   {"nombre":"TYCON_PORTABLE_SHARD","por":"la pone el arnés para un proceso hijo (la prueba de las suites portables de la CI); no es una configuración de la persona"},
   {"nombre":"TYCON_PORTABLE_SKIP","por":"la pone el arnés para un proceso hijo (la prueba de las suites portables de la CI); no es una configuración de la persona"},
