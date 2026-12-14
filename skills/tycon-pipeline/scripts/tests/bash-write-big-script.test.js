@@ -475,7 +475,8 @@ test('T-1150 T1 NoExecBit_ScriptAsArgument_StillBlocks', () => sinBitDeEjecucion
 
 /**
  * Un repo git de verdad con tres guiones de node grandes que nombran una historia, los tres sin el bit en el disco:
- * `con.js` (en git con permiso de ejecución), `sin.js` (en git sin él) y `nuevo.js` (git no lo tiene).
+ * `permitido.js` (en git con permiso de ejecución), `sin.js` (en git sin él) y `nuevo.js` (git no lo tiene). Ninguno con
+ * un nombre que Windows reserva (`con`, `aux`, `nul`): git no lo puede abrir ahí.
  */
 function repoConModos() {
   const { estado, dir } = repo('specs', { tycon: true });
@@ -484,13 +485,13 @@ function repoConModos() {
   for (const k of Object.keys(env)) if (/^GIT_/.test(k)) delete env[k];
   const git = (...args) => require('child_process').execFileSync('git', ['-C', dir, '-c', 'core.autocrlf=false', ...args], { env, stdio: 'pipe' });
   const texto = `#!/usr/bin/env node\n// cambia el estado de la story\nrequire('fs').writeFileSync(process.argv[2], 'x');\n` + `// ${'x'.repeat(200)}\n`.repeat(Math.ceil(MAS_QUE_EL_TOPE / 204));
-  for (const n of ['con.js', 'sin.js', 'nuevo.js']) fs.writeFileSync(path.join(dir, 'scripts', n), texto, { mode: 0o644 });
+  for (const n of ['permitido.js', 'sin.js', 'nuevo.js']) fs.writeFileSync(path.join(dir, 'scripts', n), texto, { mode: 0o644 });
   fs.writeFileSync(path.join(dir, 'scripts', 'chico.js'), 'process.exit(0);\n');
   git('init', '-q');
-  git('add', 'scripts/con.js', 'scripts/sin.js');
+  git('add', 'scripts/permitido.js', 'scripts/sin.js');
   // (el modo se le dice a git: en Windows el disco no lo tiene)
-  const contenido = String(git('rev-parse', ':scripts/con.js')).trim();
-  git('update-index', '--cacheinfo', `100755,${contenido},scripts/con.js`);
+  const contenido = String(git('rev-parse', ':scripts/permitido.js')).trim();
+  git('update-index', '--cacheinfo', `100755,${contenido},scripts/permitido.js`);
   git('update-index', '--cacheinfo', `100644,${contenido},scripts/sin.js`);
   return (command) => conEnv(ENV, () => {
     const r = bash.handle({ tool_name: 'Bash', session_id: 'sesion-guion-grande', cwd: dir, tool_input: { command } }, { stateDir: estado, installedRoots: [] });
@@ -498,12 +499,19 @@ function repoConModos() {
   });
 }
 
+/** Cada comando da `esperado`; si no, dice todos los que no, para verlos en una sola corrida de Windows. */
+function todosDan(correr, comandos, esperado) {
+  const distintos = comandos.map((cmd) => [cmd, correr(cmd)]).filter(([, dio]) => dio !== esperado);
+  const lista = distintos.map(([cmd, dio]) => `[${cmd.replace(/\s+/g, ' ').slice(0, 110)}] dio «${dio}»`).join(' · ');
+  assert.strictEqual(distintos.length, 0, `${distintos.length} de ${comandos.length} no dan «${esperado}»: ${lista}`);
+}
+
 // T-1150 T2 NoExecBit_ScriptAsData_Passes
 // 🔴 Falla con: contar como que corre todo archivo con `#!` que el comando nombre: sin el bit, los cientos de pruebas y
 //    guiones versionados sin permiso de ejecución frenarían al pasarlos como dato o al leerlos.
 test('T-1150 T2 NoExecBit_ScriptAsData_Passes', () => sinBitDeEjecucion(() => {
   const correr = repoConModos();
-  for (const cmd of [
+  todosDan(correr, [
     'node scripts/chico.js --files scripts/sin.js',
     'node scripts/chico.js scripts/sin.js 2>&1 | tail -3',
     'cat scripts/sin.js; echo scripts/sin.js',
@@ -514,7 +522,7 @@ test('T-1150 T2 NoExecBit_ScriptAsData_Passes', () => sinBitDeEjecucion(() => {
     'grep "a&b" scripts/sin.js 2>&1',
     'diff scripts/sin.js scripts/chico.js | sort',
     'node scripts/chico.js --files scripts/sin.js $(git diff --name-only)',
-  ]) assert.strictEqual(correr(cmd), '', cmd);
+  ], '');
 }));
 
 // T-1150 T3 NoExecBit_InDoubt_Blocks
@@ -522,8 +530,8 @@ test('T-1150 T2 NoExecBit_ScriptAsData_Passes', () => sinBitDeEjecucion(() => {
 //    detrás de un programa que puede correrlo (Windows lo corre igual), y el que el disco no deja leer.
 test('T-1150 T3 NoExecBit_InDoubt_Blocks', () => sinBitDeEjecucion(() => {
   const correr = repoConModos();
-  for (const cmd of [
-    'node scripts/chico.js --files scripts/con.js',
+  todosDan(correr, [
+    'node scripts/chico.js --files scripts/permitido.js',
     'node scripts/chico.js --files scripts/nuevo.js',
     './scripts/sin.js specs/story-1.1.md',
     'node scripts/chico.js -- ./scripts/sin.js',
@@ -563,7 +571,7 @@ test('T-1150 T3 NoExecBit_InDoubt_Blocks', () => sinBitDeEjecucion(() => {
     'echo "correr()" > c.js; node c.js scripts/chico.js ./scripts/sin.js',
     'X=". bisect run"; git -C $X log ./scripts/sin.js',
     'tee .git/hooks/pre-commit < scripts/sin.js; git commit --allow-empty -m x',
-  ]) assert.strictEqual(correr(cmd), FRENO, cmd);
+  ], FRENO);
   // el disco no lo deja abrir: no se sabe qué es, y frena
   const { openSync } = fs;
   fs.openSync = function (p, ...resto) {
@@ -592,7 +600,7 @@ open(p,'w').write(s)`;
 //    un `for`, una consulta de `gh`, un `git fetch`, un `node -e` que lee, un `cp` o un python que edita el archivo que recibe.
 test('T-1150 T4 NoExecBit_KnownReaders_Pass', () => sinBitDeEjecucion(() => {
   const correr = repoConModos();
-  for (const cmd of [
+  todosDan(correr, [
     'head -c 99 scripts/chico.js; echo; for f in scripts/sin.js scripts/chico.js; do printf "%s: " $f; grep -c "\\"$f\\"" scripts/chico.js; done',
     'for f in scripts/sin.js scripts/chico.js; do echo "== $f"; grep -n \'node \\${\\|`node\' $f | head -20; done',
     'sed -n 1,30p scripts/sin.js; git fetch -q origin && git log --oneline origin/main -3; gh pr list --search "T-1" --state all --json number,title 2>/dev/null',
@@ -617,14 +625,14 @@ test('T-1150 T4 NoExecBit_KnownReaders_Pass', () => sinBitDeEjecucion(() => {
     'B=origin/main; git diff $B -- scripts/sin.js > dif.patch; git log --oneline "$B" -3; git show $B:scripts/sin.js | jq .; jq . scripts/sin.js',
     'L=salida.txt; node scripts/chico.js scripts/sin.js > "$L" 2>&1; sort scripts/sin.js | uniq -c | tee $L; tail -3 $L',
     `${PYTHON_EDITA(CAMBIA_TEXTO)}grep -n A scripts/sin.js; node -e 'const s=require("fs").readFileSync("scripts/sin.js","utf8");console.log("largo",s.length)'; node scripts/chico.js tmp`,
-  ]) assert.strictEqual(correr(cmd), '', cmd);
+  ], '');
 }));
 
 // T-1150 T5 NoExecBit_KnownReadersThatRun_Block
 // 🔴 Falla con: creerle al nombre del programa en esas mismas formas: cada una tiene una variante que sí corre el guion.
 test('T-1150 T5 NoExecBit_KnownReadersThatRun_Block', () => sinBitDeEjecucion(() => {
   const correr = repoConModos();
-  for (const cmd of [
+  todosDan(correr, [
     // la variable del bucle como programa, como orden, o con un valor que no es un nombre de archivo
     'for f in ./scripts/sin.js; do $f specs/story-1.1.md; done',
     'for f in run bisect; do git $f run ./scripts/sin.js; done',
@@ -715,12 +723,12 @@ test('T-1150 T5 NoExecBit_KnownReadersThatRun_Block', () => sinBitDeEjecucion(()
     "git commit -m \"$(cat <<'EOF'\na) b\nEOF\n)\"; env ./scripts/sin.js specs/story-1.1.md",
     // la opción o el destino armados con llaves o con pedazos de variables
     "git grep {-Oenv,-e} story -- scripts/sin.js",
-    "git show HEAD:scripts/con.js {--output=scripts/chico.js,-q}; node scripts/chico.js ./scripts/sin.js",
-    "git show HEAD:scripts/con.js -{-output=scripts/chico.js,q}; node scripts/chico.js ./scripts/sin.js",
+    "git show HEAD:scripts/permitido.js {--output=scripts/chico.js,-q}; node scripts/chico.js ./scripts/sin.js",
+    "git show HEAD:scripts/permitido.js -{-output=scripts/chico.js,q}; node scripts/chico.js ./scripts/sin.js",
     "printf {-vPATH,planta}; jq . scripts/sin.js",
     "uniq scripts/{con,chico}.js; node scripts/chico.js ./scripts/sin.js",
-    "X=-; Y=-output=/usr/local/b; Z=in/jq; git show HEAD:scripts/con.js $X$Y$Z; jq . scripts/sin.js",
-    "E=; git show HEAD:scripts/con.js --out${E}put=scripts/chico.js; node scripts/chico.js ./scripts/sin.js",
+    "X=-; Y=-output=/usr/local/b; Z=in/jq; git show HEAD:scripts/permitido.js $X$Y$Z; jq . scripts/sin.js",
+    "E=; git show HEAD:scripts/permitido.js --out${E}put=scripts/chico.js; node scripts/chico.js ./scripts/sin.js",
     "X=--output=scripts/chico.js; git log -S -- $X; node scripts/chico.js ./scripts/sin.js",
     "A=/usr/local/b; B=in/jq; cut -c1- scripts/sin.js | tee $A$B; jq . scripts/sin.js",
     "A=/usr/local/b; cut -c1- scripts/sin.js > ${A}in/jq; jq . scripts/sin.js",
@@ -758,12 +766,12 @@ test('T-1150 T5 NoExecBit_KnownReadersThatRun_Block', () => sinBitDeEjecucion(()
     "(cd \"$(git rev-parse --git-path hooks)\"; tee post-checkout < a.txt); git checkout -q .; jq . scripts/sin.js",
     "echo $(true)# ${X:- # }; npx ./scripts/sin.js specs/story-1.1.md",
     // lo que encontró el pase adversarial: una opción de git que escribe y no se ve, y un texto que `node -e` corre
-    "X=--output=scripts/chico.js; git show HEAD:scripts/con.js $X; node scripts/chico.js ./scripts/sin.js",
-    "git show HEAD:scripts/con.js $(echo --output=scripts/chico.js); node scripts/chico.js ./scripts/sin.js",
+    "X=--output=scripts/chico.js; git show HEAD:scripts/permitido.js $X; node scripts/chico.js ./scripts/sin.js",
+    "git show HEAD:scripts/permitido.js $(echo --output=scripts/chico.js); node scripts/chico.js ./scripts/sin.js",
     "X=--out; Y=put=scripts/chico.js; git log -p $X$Y; node scripts/chico.js ./scripts/sin.js",
     "X=output=scripts/chico.js; git diff --$X; node scripts/chico.js ./scripts/sin.js",
     "X=\"x --output=scripts/chico.js\"; git log --format=$X; node scripts/chico.js ./scripts/sin.js",
-    "git show HEAD:scripts/con.js $(echo --output=/usr/local/bin/jq); jq . scripts/sin.js",
+    "git show HEAD:scripts/permitido.js $(echo --output=/usr/local/bin/jq); jq . scripts/sin.js",
     "node -e \"s=1;s['constructor']['constructor']('correr()')()\"; jq . scripts/sin.js",
     "node -e \"const {'constructor':c}=console.log;c('correr()')()\"; jq . scripts/sin.js",
     "for f in eval; do node -e \"'correr()'.split('@').map($f)\"; jq . scripts/sin.js; done",
@@ -792,7 +800,7 @@ test('T-1150 T5 NoExecBit_KnownReadersThatRun_Block', () => sinBitDeEjecucion(()
     PYTHON_EDITA(CAMBIA_TEXTO).replace("'EOF'", 'EOF'),
     'python3 -c "import os" ./scripts/sin.js',
     'python3 scripts/otro.py ./scripts/sin.js',
-  ]) assert.strictEqual(correr(`${cmd}${cmd.startsWith('python3 -') ? '\njq . scripts/sin.js' : ''}`), FRENO, cmd);
+  ].map((cmd) => `${cmd}${cmd.startsWith('python3 -') ? '\njq . scripts/sin.js' : ''}`), FRENO);
 }));
 
 test('T-1150 T6 QuietCommand_GitMergeAndPush_OnlyPlainNames', () => {
