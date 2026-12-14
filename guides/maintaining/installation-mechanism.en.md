@@ -235,7 +235,7 @@ recognizes the re-pointed clone by its record.
 `scripts/lib/skills-dir.js`, in two ways. To **write** on the machine (the hooks of `settings.json`, the
 third-party step, the pieces report) they use what is installed (`~/.claude/agent-skills`) while it exists, and they do not read
 `TYCON_SKILLS_DIR`: a variable that points to a working clone does not re-point a machine's hooks. To **run**
-the six quick suites of each startup, the `.sh` follows the reader's rule —the variable › the clone itself if it brings the
+the quick suites of each startup, the `.sh` follows the reader's rule —the variable › the clone itself if it brings the
 skills › what is installed—, and if they come out red the line says which root they came from. In the transition that means: the hooks
 keep running from the old clone, and the quick suites test the skills the harness's clone brings.
 
@@ -768,7 +768,9 @@ file. When the layer removes a reviewer, its two files are deleted **at that sam
 the layer's commit, so a layer-only change redeploys— and only if they are still the ones that were written; one edited
 by hand stays and it is said. Without a readable `.tycon-team.json` or with a refresh left halfway nothing is deleted. Parity
 (`harness-audit.js --parity`) compares each layer reviewer against what the generator would write now, and `uninstall` and
-`doctor` count those files as Codex pieces. A machine with a clone (`generate.js --deploy`) does the usual.
+`doctor` count those files as Codex pieces. `uninstall` deletes a reviewer's two files —from the layer or from the
+version— only if they are byte for byte the ones the harness wrote: the log proves it, or the hash the piece kept when it was
+registered, or what the tree deploys. One edited by hand, or with none of the three proofs, stays and it is said. A machine with a clone (`generate.js --deploy`) does the usual.
 
 **Publishing the layer.** The team repo is filled from the internal one with `node scripts/publishing/team-repo.js plan`
 (it does not write: it says what goes in, changes or goes out and on which tip of the team repo it was computed) and `push --expect <esa punta>` (that tip)

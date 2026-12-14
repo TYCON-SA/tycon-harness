@@ -291,7 +291,7 @@ if [[ "$HNODE" != "node" ]]; then node() { "$HNODE" "$@"; }; fi
 
 # ── Dónde están las skills: lo contesta la regla, no una ruta escrita ───────────────────────────────────────────────
 # Una ruta escrita (`AGENT_SKILLS=<las skills instaladas>/skills`) de la que salga todo —los hooks que registra y
-# las seis suites rápidas que corre en cada arranque— haría que, con un clon de trabajo que trae sus propias skills, el
+# las suites rápidas que corre en cada arranque— haría que, con un clon de trabajo que trae sus propias skills, el
 # instalador corrido desde él probara las INSTALADAS: daría verde sin haber probado el cambio. La regla vive
 # en scripts/lib/skills-dir.js (contrato C3) y acá se le pregunta de las dos formas que tiene:
 #   _skills_dir read  <campo>   para CORRER (las suites rápidas): la variable TYCON_SKILLS_DIR › el propio clon si es
@@ -771,7 +771,11 @@ fi
 # 🔴 Este bloque tiene que ser rápido: corre en CADA arranque de sesión, y una demora se paga entera cada vez que
 # alguien abre Claude (la extensión de VS Code se rinde a los 60 s). `unit.test.js` lanza herramientas reales (lo dice
 # el comentario de su propia separación) y por la doctrina de este archivo eso va al throttle diario (BACKFILL_TESTS),
-# no acá. Lo que queda en línea son las seis rápidas, que sí son milisegundos.
+# no acá. Lo que queda en línea son las cinco rápidas, que sí son milisegundos o pocos segundos.
+# `story-gate.test.js` NO está acá, por el mismo motivo: además de la parte pura del portón trae los casos del freno de
+# escrituras de consola, y cada uno le pregunta a git. Medido en una Mac (14/12): unos 950 procesos por corrida, de 32 s
+# con la máquina tranquila a 90 s con carga, y el arranque esperaba la corrida entera. La corre la CI en cada pedido
+# (scripts/tests/suites.json), igual que en Windows.
 # De DÓNDE salen lo dice la regla para quien lee (`_skills_dir read`: la variable › el
 # propio clon si es unido › lo instalado), no la ruta donde se registran los hooks: corridas desde un clon de trabajo
 # probarían las instaladas, un verde que no habría probado nada. La línea del rojo dice de qué raíz salieron. Si la
@@ -792,7 +796,6 @@ fi
 if [[ -n "$UT_SKILLS" ]]; then
   UNIT_TESTS=(
     "$UT_SKILLS/tycon-pipeline/scripts/tests/story-discovery.test.js"
-    "$UT_SKILLS/tycon-pipeline/scripts/tests/story-gate.test.js"
     "$UT_SKILLS/tycon-pipeline/scripts/tests/advisor-ledger.test.js"
     "$UT_SKILLS/tycon-pipeline/scripts/tests/config-lint.test.js"
     "$UT_SKILLS/tycon-pipeline/scripts/tests/navigation-drift.test.js"
@@ -837,7 +840,7 @@ if [[ "$CLAUDE_OFF" != "1" ]]; then
 # una suite nueva acá, agregarla también a esta lista.
 # `story-gate-cli.test.js` (portón de carril — la parte que lanza git + marker.js CLI) va
 # acá, en el throttle diario, y NO en UNIT_TESTS: tarda ~1 min bajo carga en SessionStart.
-# La parte pura del portón (story-gate.test.js) sí corre en cada arranque.
+# story-gate.test.js tampoco corre en el arranque (ver el bloque UNIT_TESTS): la corre la CI.
 # 🔴 Las suites "backfill" (descubrimiento de stories, lints, métricas, examen, freno de story-a-mano…) y "matrix" (la
 # matriz runtime) NO se lanzan desde las máquinas: están en scripts/tests/suites.json y corren en Azure DevOps con el
 # resto (job `Suites`), donde lanzar git y procesos de verdad no le cuesta a nadie. Su reporte viaja en
