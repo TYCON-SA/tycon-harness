@@ -508,5 +508,47 @@
       "sdlc-transitions.test.js": 10,
       "test-gate-report.test.js": 10
     }
+  },
+  "windows": {
+    "__doc": "Los pesos de las suites de los frenos en Windows en cada pedido (scripts/ci/windows-pr.js, los escenarios brake-suites-<i>-of-2, T-1149). En Windows tardan unas 10 veces lo de Linux y no en la misma proporción: con el juego `github` las dos partes quedaban parejas de casualidad. Cada peso es la mediana, en segundos, de lo que cada suite tardó en seis corridas del 2026-12-14 en windows-latest, de a cuatro a la vez; las que llegan a 600 las cortó su tope. Trae las de 20 s o más (y safety-escape.p1, que arriba pesa más de lo que tarda); las demás, el `default`.",
+    "default": 5,
+    "weights": {
+      "bash-write-nested.test.js": 600,
+      "prod-access-guard.test.sh": 600,
+      "bash-write-after.test.js": 576,
+      "safety-escape.p6.test.js": 551,
+      "safety-escape.p8.test.js": 425,
+      "safety-escape.p4.test.js": 403,
+      "safety-escape.p5.test.js": 387,
+      "safety-escape.p7.test.js": 339,
+      "safety-escape.p2.test.js": 338,
+      "jq-carriage-return.test.js": 334,
+      "bash-write-reviewed-copy.test.js": 249,
+      "safety-escape.p3.test.js": 247,
+      "bash-gate-clock.test.js": 210,
+      "bash-write-reviewed-shell-test.test.js": 164,
+      "bash-write-gate-failures-logged.test.js": 158,
+      "bash-write-variables.test.js": 149,
+      "bash-write-bracket.test.js": 132,
+      "safety-guard-sign.test.sh": 102,
+      "prod-guard-azure-delete.test.sh": 100,
+      "bash-write-own-tree-git.test.js": 77,
+      "bash-write-escaped-nul.test.js": 63,
+      "safety-guard-processes.test.js": 52,
+      "prod-guard-reassigned-variable.test.js": 50,
+      "bash-write-misread-text.test.js": 45,
+      "bash-write-trash.test.js": 45,
+      "bash-write-unresolved-path.test.js": 43,
+      "bash-write-long-blanks.test.js": 41,
+      "bash-write-git-other-copy.test.js": 41,
+      "prod-guard-production-named-globs.test.js": 37,
+      "prod-guard-heredoc-readings.test.sh": 33,
+      "bash-write-text-not-run.test.js": 31,
+      "bash-write-signed-folders.test.js": 30,
+      "prod-guard-test-homes.test.js": 27,
+      "prod-guard-shell-forms.test.sh": 26,
+      "bash-write-touch-state.test.js": 21,
+      "safety-escape.p1.test.js": 18
+    }
   }
 }
