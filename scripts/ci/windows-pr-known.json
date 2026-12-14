@@ -38,34 +38,6 @@
     },
     {
       "scenario": "suites",
-      "step": "suite:safety-guard-sign.test.sh",
-      "task": "T-1111",
-      "why": "la regla del retorno de carro (CMD-C1) no sale en Windows",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:safety-escape.p1.test.js",
-      "task": "T-1111",
-      "why": "la regla del retorno de carro (CMD-C1) no sale en Windows",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:safety-escape.p8.test.js",
-      "task": "T-1111",
-      "why": "la regla del retorno de carro (CMD-C1) no sale en Windows",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:jq-carriage-return.test.js",
-      "task": "T-1111",
-      "why": "la regla del retorno de carro (CMD-C1) no sale en Windows",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
       "step": "suite:bash-write-signed-folders.test.js",
       "task": "T-1109",
       "why": "la prueba arma el comando con una ruta C:\\ sin comillas y bash la deshace",
@@ -206,51 +178,9 @@
     },
     {
       "scenario": "suites",
-      "step": "suite:bash-write-git-other-copy.test.js",
-      "task": "T-1112",
-      "why": "en Windows el freno frena de más, con otra regla o sin su constancia",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:safety-guard-err-trap.test.js",
-      "task": "T-1112",
-      "why": "en Windows el freno frena de más, con otra regla o sin su constancia",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:bash-write-reviewed-shell-test.test.js",
-      "task": "T-1112",
-      "why": "en Windows el freno frena de más, con otra regla o sin su constancia",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:bash-write-read-only.test.js",
-      "task": "T-1112",
-      "why": "en Windows el freno frena de más, con otra regla o sin su constancia",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:bash-write-text-not-run.test.js",
-      "task": "T-1112",
-      "why": "en Windows el freno frena de más, con otra regla o sin su constancia",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
       "step": "suite:prod-guard-heredoc-readings.test.sh",
-      "task": "T-1112",
-      "why": "en Windows el freno frena de más, con otra regla o sin su constancia",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:prod-guard-azure-delete.test.sh",
-      "task": "T-1112",
-      "why": "en Windows el freno frena de más, con otra regla o sin su constancia",
+      "task": "T-1124",
+      "why": "el freno de producción no reconoce en Windows la carpeta temporal (/tmp) ni la de la sesión (CLAUDE_JOB_DIR con \\)",
       "match": "^\\S+ \\(exit \\d+\\)"
     }
   ]
