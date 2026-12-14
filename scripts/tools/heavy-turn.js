@@ -27,6 +27,9 @@
  *   release --reserve                           suelta la reserva (la coordinadora, la sesión que la puso o la sesión
  *                                               para la que es)
  *   drop-wait [--session <sesión>]              saca de la fila la espera propia; la de otra sesión, sólo la coordinadora
+ *   next --for "<qué>"                          la sesión que corre con turno guarda su lugar para su paso siguiente: al
+ *                                               soltarlo queda suyo 10 min (2 = no se puede, y dice por qué; T-1123)
+ *   release --held                              la sesión suelta su lugar guardado antes de que venza
  *   grant --to <sesión>                         el «arrancá» de la coordinadora para una sesión de la fila (2 = no se puede)
  *   reserve --for "<qué>" [--to <sesión>] [--replace]
  *                                               la coordinadora reserva el turno para revisores o un pase, de una sesión
@@ -54,6 +57,11 @@
  * todo, owner-wait de la coordinadora se lo da a la primera de la fila (`giveTurn`: la reserva para un pase, el «arrancá»
  * para un portón), y la despierta cuando una reserva vence sin soltarse o se reemplaza por la de otra sesión
  * (`lastReserve`), para que le avise a la sesión dueña (@T-580).
+ *
+ * Una sesión que encadena dos tareas pesadas guarda su lugar para la segunda mientras corre la primera (`next`, T-1123):
+ * al soltarlo, el lugar queda suyo diez minutos sin proceso (`hold`), cuenta como una ejecución grande suya y su próxima
+ * toma lo usa sin mirar la reserva, el «arrancá» ni la memoria. Es para un solo paso siguiente, nunca para un pase, y sin
+ * usarse se libera solo y la toma siguiente lo dice.
  *
  * Un portón que no toma el turno (acotado, de menos suites que el corte) igual borra la espera anotada de su sesión al
  * arrancar (`gateStarted`) y, con coordinadora, se anota en `<estado>/coordination/gates/<pid>.json` mientras corre: la
@@ -151,7 +159,9 @@ function coordinator({ home, env, arnes }) {
 // sin la marca de orden de bytes del principio: un archivo escrito en Windows (PowerShell, un editor) la puede traer
 const readTurn = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); } catch { return null; } };
 // Vale el turno de un proceso vivo y de menos de TURN_MAX_MS: una suite colgada o un pid reusado no frenan para siempre.
-const inForce = (t, now) => Boolean(t && alive(Number(t.pid)) && !(Number.isFinite(t.at) && now - t.at >= TURN_MAX_MS));
+// El lugar guardado para el paso siguiente de una sesión (`hold`, T-1123) no tiene proceso: vale hasta su `until`.
+const inForce = (t, now) => Boolean(t && (t.hold ? Number.isFinite(t.until) && now < t.until
+  : alive(Number(t.pid)) && !(Number.isFinite(t.at) && now - t.at >= TURN_MAX_MS)));
 
 // Un lugar del turno: `{ file, turn, unreadable }`. Un archivo que está y no se puede leer no es lo mismo que «no hay
 // turno»: con `problems`, se anota ahí.
@@ -246,7 +256,9 @@ function sessionName(home, sid) {
 }
 
 // Lo que dice el registro se sanea al leerlo: el archivo queda en la carpeta del estado y su texto llega al contexto de un agente.
-const describe = (t) => `${oneLine(t.session) || 'una sesión sin nombre'} (${oneLine(t.what) || 'ejecución grande'}, desde las ${hhmm(t.at)})`;
+const describe = (t) => (t.hold
+  ? `${oneLine(t.session) || 'una sesión sin nombre'} (guarda el lugar para «${oneLine(t.what) || 'su paso siguiente'}», hasta las ${hhmm(t.until)})`
+  : `${oneLine(t.session) || 'una sesión sin nombre'} (${oneLine(t.what) || 'ejecución grande'}, desde las ${hhmm(t.at)})`);
 
 // Publica el turno entero y de una: `link` falla si el archivo ya está, y nadie puede leerlo a medio escribir.
 function publish(file, turn) {
@@ -273,6 +285,23 @@ function evict(file, now) {
     if (!fs.existsSync(file) || inForce(readTurn(file), now)) return;
     try { fs.unlinkSync(file); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   } finally { try { fs.rmdirSync(lock); } catch { /* vence solo */ } }
+}
+
+// Corre `fn` con el candado de `file` puesto, el mismo de `evict`: lo usan quienes reescriben un lugar que ya existe (el
+// lugar guardado para el paso siguiente, T-1123), para que nadie lo saque o lo publique en el medio. Espera un poco a que
+// se suelte; uno de una toma que murió vence solo. `{ ran, value }`: ran false = no se pudo poner.
+function underLock(file, fn) {
+  const lock = `${file}.evict`;
+  for (let i = 0; i < 40; i += 1) {
+    try { fs.mkdirSync(lock); } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      try { if (Date.now() - fs.statSync(lock).mtimeMs > EVICT_LOCK_MS) fs.rmdirSync(lock); } catch { /* otro lo sacó */ }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+      continue;
+    }
+    try { return { ran: true, value: fn() }; } finally { try { fs.rmdirSync(lock); } catch { /* vence solo */ } }
+  }
+  return { ran: false, value: undefined };
 }
 
 // La sesión que toma el turno ya no lo espera: su espera anotada (`marker.js doing --waiting-for`) se va, para que /wip y
@@ -355,12 +384,36 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
   const refuse = (r) => { if (lined && enqueue) noteWait(home, sid, what, now); return r; };
   if (lined) renoteAfterLapsedGrant({ home, sid, what, now, enqueue });
   const view = turnView({ home, env, now, sid });
-  const { pass, passNote: note } = view;
+  const { pass } = view;
+  // el lugar guardado que venció sin usarse se dice una vez y se saca (T-1123)
+  const note = [view.passNote, lapsedHolds(home, now)].filter(Boolean).join('; ') || null;
   if (note) process.stderr.write(`heavy-turn: ${note}\n`);
   if (view.reserveNote) process.stderr.write(`heavy-turn: ${view.reserveNote}\n`);
   if (pass) {
     return refuse({ ok: false, taken: false, note, holder: { kind: 'pass', storyId: pass.storyId, session: pass.session, since: pass.since },
       message: `Hay un pase adversarial en vuelo en esta máquina: pase adversarial de la ${oneLine(pass.storyId) || 'sin story'} (${oneLine(pass.session)}, desde las ${hhmmIso(pass.since)}). Va una tarea pesada por vez (guides/coordination.md, «Lo pesado, con turno»): esperá que su sesión anote el resultado, o pedile turno a la ${role}.` });
+  }
+  // el lugar que esta sesión guardó para su paso siguiente (T-1123) es suyo: no mira la reserva, el «arrancá» ni la
+  // memoria, porque nunca dejó de ocupar ese lugar. La suite rápida (`queue: false`) no lo gasta: es del paso guardado.
+  // Un pase no entra por ahí: no va al lado de una ejecución grande, y va con la reserva
+  const held = queue && sid ? heldPlace(home, sid, now) : null;
+  if (held && PARA_UN_PASE.test(String(what || ''))) {
+    return refuse({ ok: false, taken: false, note, holder: held.turn,
+      message: `El lugar que guardaste es para «${oneLine(held.turn.what)}», no para un pase: un pase no ocupa un lugar del turno ni va al lado de una ejecución grande. Soltalo (heavy-turn.js release --held) y pedile a la ${role} la reserva para el pase (heavy-turn.js reserve --for "${oneLine(what)}" --to ${sid}).` });
+  }
+  if (held) {
+    const claimed = underLock(held.file, () => {
+      const t = readTurn(held.file);
+      if (!(t && t.hold && t.sid === sid && inForce(t, Date.now()))) return false;
+      writeWhole(held.file, { pid, sid, session: sessionName(home, sid), what: oneLine(what) || 'ejecución grande', at: now, fromHold: true });
+      return true;
+    });
+    if (claimed.value) {
+      clearWait(home, sid);
+      if (lined) dropWait(home, sid);
+      process.stderr.write(`heavy-turn: paso siguiente: uso el lugar que esta sesión guardó para «${oneLine(held.turn.what)}»\n`);
+      return { ok: true, taken: true, message: null, note };
+    }
   }
   const reserved = view.reserve;
   // la reserva con `--to` es de esa sesión: la toma ella como la toma la coordinadora, sin «arrancá» aparte
@@ -399,7 +452,10 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
     return { ok: true, taken: true, message: null, note };
   };
   const wait = `esperá que termine, o pedile turno a la ${role} (guides/coordination.md, «Lo pesado, con turno»)`;
-  const unstick = (ts) => `Si quedó colgada, se destraba con ${ts.map((t) => `heavy-turn.js release --process ${Number(t.pid)}`).join(' o con ')}.`;
+  // el lugar guardado (T-1123) no tiene proceso que se cuelgue: vence solo, o lo suelta su sesión
+  const unstick = (ts) => ts.map((t) => (t.hold
+    ? `El lugar guardado de ${oneLine(t.session) || 'una sesión'} vence solo a las ${hhmm(t.until)}, o lo suelta su sesión con heavy-turn.js release --held.`
+    : `Si quedó colgada, se destraba con heavy-turn.js release --process ${Number(t.pid)}.`)).join(' ');
   let floor = null;
   let mem = null;
   // unos pocos intentos: entre contar, sacar un lugar vencido y publicar el propio puede entrar otro
@@ -408,7 +464,7 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
     const slots = files.map((f) => readSlot(f));
     const running = slots.filter((s) => inForce(s.turn, now)).map((s) => s.turn).sort(byAge);
     // quien ya tiene un lugar no es otra ejecución: no mide ni ocupa el otro
-    if (running.some((t) => Number(t.pid) === pid)) return taken();
+    if (running.some((t) => !t.hold && Number(t.pid) === pid)) return taken();
     // al lado de la reserva, la reserva ocupa un lugar: se mira de nuevo, con lo que corre ahora, si queda el otro
     if (besideRsv) {
       const b = besideReserve({ home, env, arnes, now, reserve: reserved, readMemory, running });
@@ -773,7 +829,12 @@ function reserve({ home = require('os').homedir(), env = process.env, arnes, wha
     return { ok: false, code: 2, message: `${priorityText(pg.head)}: el turno es para ${oneLine(pg.head.session)}. Reservaselo con heavy-turn.js reserve --for "${oneLine(suyo)}" --to ${pg.head.sid}` };
   }
   const running = holders({ home, now });
-  if (running.length) return { ok: false, code: BUSY_EXIT, message: `No reservo: ya corre ${running.map(describe).join(' y ')}. La reserva no la pisa: esperá que termine.` };
+  if (running.length) {
+    // el paso siguiente de la sesión que corre lo guarda ella mientras corre (T-1123): la reserva no lo puede tomar
+    const self = para && running.some((t) => t.sid && t.sid === para.sid)
+      ? ` Si es el paso siguiente de ${sessionName(home, para.sid)}, que guarde su lugar mientras corre: heavy-turn.js next --for "${oneLine(what)}".` : '';
+    return { ok: false, code: BUSY_EXIT, message: `No reservo: ya corre ${running.map(describe).join(' y ')}. La reserva no la pisa: esperá que termine.${self}` };
+  }
   // la escrita, vigente o vencida sin soltar: lo que reservó puede seguir corriendo (@T-580)
   const prev = lastReserve({ home, now });
   const owner = para ? para.sid : sid;
@@ -804,6 +865,81 @@ function releaseReserve({ home = require('os').homedir(), env = process.env, arn
   if (!r) return false;
   if (reserveRelation(r, sid) === 'other' && coordinatorSession({ home, env, arnes, sid }).why) return false;
   try { fs.unlinkSync(reserveFile(home)); return true; } catch { return false; }
+}
+
+// ── El paso siguiente de una misma sesión (T-1123) ─────────────────────────────────────────────────────────────────
+// Una sesión que encadena dos tareas pesadas (la repetición del corpus y después las pruebas de lo tocado) toma y suelta
+// un lugar con cada proceso: el «arrancá» se gastaba en la primera y la segunda competía por el lugar, que otra podía
+// tomar en el medio o que pedía memoria para un segundo. Mientras corre la primera, la sesión guarda su lugar para el paso
+// siguiente (`keepNext`, `next --for`): al soltarlo (`release`), queda suyo HOLD_MS sin proceso, y su próxima toma lo usa
+// sin mirar la reserva, el «arrancá» ni la memoria. Las tres condiciones que puso la coordinadora: es para un solo paso
+// siguiente (la tarea que entró con él, `fromHold`, no lo guarda de nuevo); no se guarda para un pase, y el guardado
+// cuenta como una ejecución grande de la sesión, así que su pase espera y, con su pase en vuelo, la segunda no arranca;
+// sin usarse en HOLD_MS se libera solo, y la toma siguiente lo dice (`lapsedHolds`).
+const HOLD_MS = GRANT_MS;
+
+/** El lugar guardado vigente de `sid`, `{ file, turn }`, o null. Quien lo usa lo vuelve a mirar con el candado puesto. */
+function heldPlace(home, sid, now) {
+  return slotFiles(home).map((f) => readSlot(f)).find((s) => s.turn && s.turn.hold && s.turn.sid === sid && inForce(s.turn, now)) || null;
+}
+
+/** Suelta el lugar guardado de la sesión de `env` antes de que venza: true si había uno. */
+function releaseHeld({ home = require('os').homedir(), env = process.env } = {}) {
+  const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
+  if (!sid) return false;
+  let done = false;
+  for (const file of slotFiles(home)) {
+    const r = underLock(file, () => {
+      const t = readTurn(file);
+      if (!(t && t.hold && t.sid === sid)) return false;
+      fs.unlinkSync(file);
+      return true;
+    });
+    if (r.value) done = true;
+  }
+  return done;
+}
+
+/** Los lugares guardados que vencieron sin usarse: los saca y devuelve qué decir, o null. */
+function lapsedHolds(home, now) {
+  const said = [];
+  for (const s of slotFiles(home).map((f) => readSlot(f))) {
+    if (!s.turn || !s.turn.hold || inForce(s.turn, now)) continue;
+    said.push(`el lugar que ${oneLine(s.turn.session) || 'una sesión'} guardó para «${oneLine(s.turn.what) || 'su paso siguiente'}» venció sin usarse a las ${hhmm(s.turn.until)}: quedó libre`);
+    evict(s.file, now);
+  }
+  return said.length ? said.join('; ') : null;
+}
+
+/**
+ * Guarda el lugar de la sesión que corre (la de `env`) para su paso siguiente, `what`: `{ ok, code, message }` (code 2 = no
+ * se puede). Sin coordinadora no hay turno que guardar y sale bien sin hacer nada.
+ */
+function keepNext({ home = require('os').homedir(), env = process.env, arnes, what, now = Date.now(), priorityHead } = {}) {
+  const role = coordinator({ home, env, arnes });
+  if (!role) return { ok: true, code: 0, message: 'sin coordinadora no hay turno que guardar: el paso siguiente corre como siempre' };
+  const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
+  if (!sid) return { ok: false, code: 2, message: 'next: no sé de qué sesión es el lugar (falta la sesión en el entorno)' };
+  const next = oneLine(what);
+  if (!next) return { ok: false, code: 2, message: 'next: falta --for "<qué corre después>"' };
+  if (PARA_UN_PASE.test(next)) {
+    return { ok: false, code: 2, message: `next: no guardo el lugar para un pase: un pase no va al lado de una ejecución grande ni ocupa un lugar del turno. Cuando termine lo que corre, pedile a la ${role} la reserva para lanzarlo (heavy-turn.js reserve --for "${next}" --to ${sid}).` };
+  }
+  const mine = slotFiles(home).map((f) => readSlot(f)).filter((s) => s.turn && !s.turn.hold && s.turn.sid === sid && inForce(s.turn, now)).sort((a, b) => byAge(a.turn, b.turn));
+  if (!mine.length) return { ok: false, code: 2, message: `next: no tenés una ejecución grande corriendo con turno: el lugar se guarda mientras corre la primera tarea. Si ya terminó, pedile turno a la ${role}.` };
+  const last = mine[mine.length - 1];
+  if (last.turn.fromHold) return { ok: false, code: 2, message: `next: esta tarea ya entró con el lugar guardado, y se guarda para un solo paso siguiente. Para otra tarea más, pedile turno a la ${role}.` };
+  const pg = priorityGate({ home, env, arnes, now, priorityHead });
+  if (pg.head && pg.head.sid !== sid) return { ok: false, code: 2, message: `next: ${priorityText(pg.head)}: cuando termine lo tuyo, el turno va para ella; no guardo el lugar.` };
+  // con el candado: si la primera terminó en el medio y otra sesión publicó en ese archivo, no se pisa su turno
+  const kept = underLock(last.file, () => {
+    const t = readTurn(last.file);
+    if (!(t && !t.hold && t.sid === sid && Number(t.pid) === Number(last.turn.pid) && t.at === last.turn.at)) return false;
+    writeWhole(last.file, { ...t, next: { what: next, at: now } });
+    return true;
+  });
+  if (!kept.value) return { ok: false, code: 2, message: `next: ${kept.ran ? 'la tarea terminó mientras guardaba el lugar' : 'no pude poner el candado del lugar'}: no quedó guardado. Pedile turno a la ${role}.` };
+  return { ok: true, code: 0, message: `lugar guardado para «${next}»: cuando termine ${oneLine(last.turn.what) || 'lo que corre'}, el lugar queda tuyo ${HOLD_MS / 60000} min para arrancarlo; sin usarse, se libera solo. Es para un solo paso siguiente${pg.problem ? ` (no pude mirar la prioridad de la fila: ${pg.problem})` : ''}.` };
 }
 
 // ── El pase extra: varios pases a la vez (T-977, T-978) ─────────────────────────────────────────────────────────────
@@ -1287,12 +1423,30 @@ function besideRecheck({ home = require('os').homedir(), pid = process.pid, now 
   return { ok: false, message: `Al lado del pase adversarial o de lo reservado ya arrancó otro portón: ${describeGate(first)}. Al lado va uno solo: esperá que termine (guides/coordination.md, «Lo pesado, con turno»).` };
 }
 
-/** Suelta el lugar del turno de `pid`, el que sea. El de otro proceso no se toca. */
-function release({ home = require('os').homedir(), pid = process.pid } = {}) {
+/**
+ * Suelta el lugar del turno de `pid`, el que sea. El de otro proceso no se toca, ni un lugar guardado (ése se suelta con
+ * `releaseHeld`). El que tiene guardado el paso siguiente (`next`, T-1123) no se borra: queda guardado para esa sesión
+ * HOLD_MS. Su `pid` pasa a ser el del proceso de la sesión, que sigue vivo: una copia del arnés de antes de este cambio
+ * (el corredor carga el heavy-turn.js del repo que prueba) lo ve como una ejecución que corre y no lo saca, y un proceso
+ * nuevo que reciba el número del primer paso no se confunde con él.
+ */
+function release({ home = require('os').homedir(), pid = process.pid, now = Date.now() } = {}) {
   let done = false;
   for (const file of slotFiles(home)) {
     const t = readTurn(file);
-    if (!t || Number(t.pid) !== pid) continue;
+    if (!t || t.hold || Number(t.pid) !== pid) continue;
+    if (t.next && t.sid) {
+      const s = sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null).get(String(t.sid));
+      const keeper = s && s.alive && Number.isInteger(Number(s.pid)) && Number(s.pid) > 0 ? Number(s.pid) : null;
+      const r = keeper ? underLock(file, () => {
+        const cur = readTurn(file);
+        if (!(cur && !cur.hold && Number(cur.pid) === pid)) return false;
+        writeWhole(file, { pid: keeper, step: pid, sid: cur.sid, session: cur.session, what: oneLine(cur.next ? cur.next.what : t.next.what), after: oneLine(cur.what), at: now, hold: true, until: now + HOLD_MS });
+        return true;
+      }) : { ran: false, value: false };
+      if (r.value) { done = true; continue; }
+      process.stderr.write(`heavy-turn: no pude guardar el lugar para el paso siguiente (${keeper ? 'no pude poner el candado del lugar' : 'no encontré viva la sesión que lo guardó'}): lo suelto\n`);
+    }
     try { fs.unlinkSync(file); done = true; } catch (e) {
       // ya no está: otro lo sacó. Si está y no se pudo borrar, queda tomado hasta vencer: se dice
       if (e.code !== 'ENOENT') process.stderr.write(`heavy-turn: no pude soltar el lugar del turno ${file} (${e.code || oneLine(e.message)}): queda tomado hasta que el proceso termine o venza\n`);
@@ -1309,6 +1463,11 @@ function main(argv) {
   if (cmd === 'take' && val('--process') === undefined) {
     process.stderr.write('heavy-turn.js take: falta --process <pid>, el proceso que corre lo pesado (en un guion, --process $$). Sin él, el turno quedaría atado a la consola de este comando, que termina enseguida, y se soltaría solo.\n');
     return 2;
+  }
+  if (cmd === 'release' && rest.includes('--held')) {
+    const done = releaseHeld();
+    process.stdout.write(done ? 'lugar guardado suelto\n' : 'no había un lugar guardado de esta sesión\n');
+    return 0;
   }
   if (cmd === 'release' && !rest.includes('--reserve') && !rest.includes('--extra-pass') && val('--process') === undefined) {
     process.stderr.write('heavy-turn.js release: falta --process <pid>, el proceso que tomó el turno (el mismo de su take). Sin él no se suelta nada.\n');
@@ -1351,6 +1510,11 @@ function main(argv) {
     if (sid) dropWait(require('os').homedir(), sid);
     return 0;
   }
+  if (cmd === 'next') {
+    const r = keepNext({ what: val('--for') });
+    (r.ok ? process.stdout : process.stderr).write(`${r.message}\n`);
+    return r.code;
+  }
   if (cmd === 'drop-wait') {
     const r = leaveQueue({ session: rest.includes('--session') ? (/^--/.test(val('--session') || '--') ? '' : val('--session')) : undefined });
     (r.ok ? process.stdout : process.stderr).write(`${r.message}\n`);
@@ -1378,12 +1542,12 @@ function main(argv) {
     process.stdout.write(`${lines.length ? lines.join('\n') : 'nadie'}\n`);
     return 0;
   }
-  process.stderr.write('uso: heavy-turn.js take --what <qué> --process <pid> | release --process <pid> | release --reserve | drop-wait [--session <sesión>] | grant --to <sesión> | reserve --for "<qué>" [--to <sesión>] [--replace] | extra-pass --to <sesión> [--for "<qué>"] | release --extra-pass [--to <sesión>] | passes [--json] | holder [--json] | holders [--json]\n');
+  process.stderr.write('uso: heavy-turn.js take --what <qué> --process <pid> | release --process <pid> | release --held | release --reserve | drop-wait [--session <sesión>] | next --for "<qué>" | grant --to <sesión> | reserve --for "<qué>" [--to <sesión>] [--replace] | extra-pass --to <sesión> [--for "<qué>"] | release --extra-pass [--to <sesión>] | passes [--json] | holder [--json] | holders [--json]\n');
   return 2;
 }
 
 // las exportaciones van antes del comando: `grant` y `reserve` piden la fila a coordination.js, que carga este módulo de
 // vuelta; con el comando primero, recibiría un módulo vacío y la prioridad no frenaría desde la consola
-module.exports = { besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, lastGrant, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, lastGrant, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
