@@ -144,8 +144,42 @@ test('T4 SuiteDeNodeConVariosRojos_CadaCasoConSuMotivo — el mensaje y el actua
     // y el resumen final lleva el error de la primera, no sólo su nombre
     const resumen = salida.slice(salida.lastIndexOf('NO dieron verde'));
     assert.ok(/· tests\/varias\.test\.js \(exit 1\) — ✖ T1 PrimerCaso_Rompe[^\n]* — AssertionError[^\n]*el freno no salió para cp/.test(resumen), `el resumen no trae el error de la primera:\n${aviso}`);
-    // el bloque de cada roja no lleva renglones vacíos: windows-pr.js lo corta en el primero
-    assert.ok(!/\n\n/.test(bloque.trimEnd()), `el bloque tiene un renglón vacío:\n${aviso}`);
+    // los motivos no llevan renglones vacíos, tampoco con sólo la sangría: windows-pr.js corta el bloque en el primero (la
+    // cola de la salida sí los trae, y va última)
+    const motivos = bloque.split('el final de su salida:')[0];
+    assert.ok(motivos !== bloque && !/\n\s*\n/.test(motivos), `los motivos tienen un renglón vacío:\n${aviso}`);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const NODE_ROJA_DE_VARIOS_RENGLONES = [
+  "const { test } = require('node:test');",
+  "const assert = require('node:assert');",
+  "test('T1 CompararObjetos', () => { assert.deepStrictEqual({ a: { b: { c: { salida: 'dio-esto' } } } }, { a: { b: { c: { salida: 'esperaba-aquello' } } } }); });",
+  "test('T2 MensajeConSalidaAjena', () => { assert.strictEqual(128, 0, 'la salida:\\nactual: de-otro-proceso\\n\\ncode: 7'); });",
+  "test('T3 MensajeQueEmpiezaVacio', () => { assert.ok(false, '\\nla causa va en el segundo renglón'); });",
+  "test('T4 UltimoCaso', () => { assert.ok(false, 'cierra'); });",
+  '',
+].join('\n');
+
+test('T5 SuiteDeNodeConMensajesDeVariosRenglones — lo que difiere de un objeto se lee, y el mensaje no se confunde con actual/expected', () => {
+  // 🔴 mutación: quedarse con el primer renglón del mensaje (T1 muestra sólo [Object] y T3 un error sin texto), o leer
+  //    `actual:` y `code:` de cualquier renglón (T2 suma dos que son de la salida de otro proceso).
+  const root = juguete({ 'renglones.test.js': NODE_ROJA_DE_VARIOS_RENGLONES });
+  try {
+    const r = correr(root);
+    const salida = `${r.stdout}${r.stderr}`;
+    const aviso = citar(salida);
+    assert.strictEqual(r.status, 1, aviso);
+    const motivos = salida.slice(salida.indexOf('❌ renglones.test.js')).split('el final de su salida:')[0];
+    const caso = (nombre) => (motivos.split(`✖ ${nombre}`)[1] || '').split('✖ ')[0];
+    assert.ok(/\+ .*dio-esto/.test(caso('T1 CompararObjetos')) && /- .*esperaba-aquello/.test(caso('T1 CompararObjetos')), `T1 sin lo que difiere:\n${aviso}`);
+    const t2 = caso('T2 MensajeConSalidaAjena').split('\n').map((l) => l.trim()).filter(Boolean);
+    assert.deepStrictEqual(t2.slice(-2), ['actual: 128', 'expected: 0'], `T2 no cierra con su actual/expected:\n${aviso}`);
+    assert.strictEqual(t2.filter((l) => l === 'code: 7').length, 1, `T2 repite como propiedad un renglón de su mensaje:\n${aviso}`);
+    assert.ok(/la causa va en el segundo renglón/.test(caso('T3 MensajeQueEmpiezaVacio')), `T3 sin su mensaje:\n${aviso}`);
+    assert.ok(!/\n\s*\n/.test(motivos), `los motivos tienen un renglón vacío:\n${aviso}`);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
