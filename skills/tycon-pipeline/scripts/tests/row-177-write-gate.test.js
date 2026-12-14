@@ -220,7 +220,10 @@ test('T7 Camino6_RutaArmada_Frena', (t) => {
 
 test('T8 NoFrenaDeMas', (t) => {
   const l = lab(t);
-  for (const cmd of ['cp -R src/ dist/', 'rsync -a build/ out/', 'cp -R "$SRC/." .', 'rm -f *.log', 'cat .tycon/exemptions.jsonl',
+  // `cp -R "$SRC/." .` ya no pasa: el contenido entero de una carpeta que no se ve, copiado a la raíz de un repo, puede
+  // traer constancias (T-1142, control-changes-false-readings.test.js)
+  frena(l, 'cp -R "$SRC/." .', 'cp -R "$SRC/." .');
+  for (const cmd of ['cp -R src/ dist/', 'rsync -a build/ out/', 'rm -f *.log', 'cat .tycon/exemptions.jsonl',
     'ln -s src enlace', 'cd .tycon && ls', 'echo x | tee $(mktemp)', 'echo x > "$OUT/$NAME"', 'echo x > "$RUN/plan.md"']) {
     pasa(l, cmd);
   }
