@@ -206,3 +206,65 @@ test('T1001c Relaunch_CuadroQueApareceDespues: con cuadro pendiente en la ficha 
   const r2 = C.relaunch({ ...t2.opts, env: {}, id: 'dddd0001', waitMs: 2000, dialogWaitMs: 4000, launcher: relauncher(t2, { status: 'busy' }, { ms: 1500, estado: { status: 'waiting', waitingFor: 'dialog open' } }) });
   assert.strictEqual(r2.ok, true, r2.message);
 });
+
+// T-1137: tras un cambio de cuenta de Claude en la máquina, Claude Code no manda nada a nombre de una sesión de fondo que
+// arrancó con la otra. Cada mensaje termina en un error de la API en su conversación y la sesión queda quieta, sin cuadro
+// en su archivo de sesión: owner-wait no la marcaba (nueve sesiones de la MacBook, ~1,5 h, 14/12).
+function conversation(t, sid, entries) {
+  const dir = path.join(claudeDir(t.home), 'projects', t.root.replace(/[^A-Za-z0-9-]/g, '-'));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${sid}.jsonl`), `${entries.map((e) => JSON.stringify(e)).join('\n')}\n`);
+}
+const userMsg = (min, text = 'COORD → Tero: ¿seguís?') => ({ type: 'user', timestamp: new Date(NOW - min * 60000).toISOString(), message: { role: 'user', content: text } });
+const apiError = (min, text, apiError) => ({ type: 'assistant', isApiErrorMessage: true, apiError, error: 'unknown', timestamp: new Date(NOW - min * 60000).toISOString(), message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text }] } });
+const OWNER_TEXT = 'This session belongs to another account, so nothing was sent. Send a message to choose which account to use.';
+
+test('T1137a OwnerWait_SesionDeOtraCuenta: la de fondo que Claude Code no deja hablar por la cuenta es una trabada, y owner-wait lo dice', () => {
+  // 🔴 mutación: sin mirar su conversación, la quieta de otra cuenta no sale entre las trabadas y nadie se entera
+  const t = toy();
+  confirmar(t);
+  job(t, 'cccc0011', { name: 'Tero' });
+  session(t, 'sid-tero', 'Tero', { kind: 'bg', jobId: 'cccc0011', status: 'idle', statusUpdatedAt: NOW - 40 * 60000 });
+  conversation(t, 'sid-tero', [userMsg(41), apiError(40, OWNER_TEXT, 'stored_login_refused'), { type: 'system', subtype: 'turn_duration', timestamp: new Date(NOW - 40 * 60000).toISOString() }]);
+  // 🔴 mutación: tomar cualquier error de la API como trabada (el tope de uso se levanta solo)
+  job(t, 'cccc0012', { name: 'Tope' });
+  session(t, 'sid-tope', 'Tope', { kind: 'bg', jobId: 'cccc0012', status: 'idle' });
+  conversation(t, 'sid-tope', [userMsg(30), apiError(29, "You've hit your weekly limit", 'usage_limit_reached')]);
+  // con una persona delante, la ve ella
+  session(t, 'sid-ana', 'Ana', { kind: 'interactive', status: 'idle' });
+  conversation(t, 'sid-ana', [userMsg(30), apiError(29, OWNER_TEXT, 'stored_login_refused')]);
+  const s = C.status({ ...t.opts, noTranscripts: true });
+  assert.deepStrictEqual(s.stalled.map((x) => x.session), ['Tero'], JSON.stringify(s.stalled));
+  assert.strictEqual(s.stalled[0].cuenta, true);
+  assert.strictEqual(s.stalled[0].since, NOW - 40 * 60000, 'desde el error, no desde que se puso quieta');
+  assert.ok(!s.quiet.some((x) => x.session === 'Tero'), 'tampoco «quieta»: cerrarla o darle trabajo no la destraba');
+  assert.match(C.statusText(s), /Trabadas: Tero: sin recibir mensajes, Claude Code no manda nada a su nombre \(«This session belongs to another account/);
+  const r = vuelta(t);
+  assert.strictEqual(r.wake, true);
+  const txt = r.lines.join('\n');
+  assert.match(txt, /^Tero no recibe mensajes desde las \d\d:\d\d: Claude Code no manda nada a su nombre \(«This session belongs to another account/);
+  assert.match(txt, /Arrancó con otra cuenta de Claude que la de ahora, y lo que le escribas se pierde\. La destraba la persona: claude attach Tero y elegir la cuenta\. Si nadie puede, relaunch no alcanza: hace falta una sesión nueva/);
+  assert.doesNotMatch(txt, /Tope|Ana/);
+  assert.deepStrictEqual(vuelta(t, NOW + 2000).lines, [], 'una vez');
+  // la persona eligió la cuenta y la sesión contestó: siguió
+  conversation(t, 'sid-tero', [userMsg(41), apiError(40, OWNER_TEXT, 'stored_login_refused'), userMsg(1, 'sigo'), { type: 'assistant', timestamp: new Date(NOW).toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: 'Sigo con T-41.' }] } }]);
+  const r2 = vuelta(t, NOW + 4000);
+  assert.deepStrictEqual(r2.lines, ['Tero siguió: el cuadro ya no está abierto']);
+});
+
+test('T1137b Status_FichaDeFondoQueNecesitaALaPersona: lo que Claude Code anota que necesita es un cuadro; lo que la sesión anotó para el dueño, no', () => {
+  // 🔴 mutación: sin mirar la ficha de fondo, un cuadro que no pasa por el archivo de sesión no se ve
+  const t = toy();
+  const ficha = (jobId, extra) => {
+    const dir = path.join(claudeDir(t.home), 'jobs', jobId);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ state: 'blocked', tempo: 'blocked', updatedAt: new Date(NOW - 15 * 60000).toISOString(), ...extra }));
+  };
+  ficha('cccc0021', { needs: 'choose which account to use' });
+  session(t, 'sid-ficha', 'Ficha', { kind: 'bg', jobId: 'cccc0021', status: 'idle' });
+  // 🔴 mutación: tomar la espera que anotó la propia sesión (needsAsk) como un cuadro
+  ficha('cccc0022', { needs: 'que el dueño apruebe T-1129', needsAsk: { id: 'x', text: 'que el dueño apruebe T-1129' } });
+  session(t, 'sid-propia', 'Propia', { kind: 'bg', jobId: 'cccc0022', status: 'idle' });
+  const s = C.status({ ...t.opts, noTranscripts: true });
+  assert.deepStrictEqual(s.stalled.map((x) => [x.session, x.cuadro, x.since]), [['Ficha', 'choose which account to use', NOW - 15 * 60000]], JSON.stringify(s.stalled));
+});

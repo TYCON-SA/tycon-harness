@@ -44,7 +44,20 @@ const TOPE_SEGUNDA_MS = 3000;
 // sesión hija lanzada por el asistente con TYCON_PROD_ROOT=<raíz falsa> apagaba el freno entero, y
 // una costura de falla salteaba el análisis (revisores, 2026-09-15). Es la misma regla que ya
 // tenían la puerta y el aviso; acá faltaba.
-const INSTALADO = (() => { try { return require('fs').statSync('/opt/tycon').isDirectory(); } catch { return false; } })();
+// «Instalado» lo decide LA COPIA QUE CORRE, no la máquina (T-1129). La configuración administrada corre siempre
+// /opt/tycon/hooks/prod-access-guard.js (lo nombra fijo node-shim.sh, de root, que no acepta otra raíz con el freno
+// instalado): esa copia no honra ninguna costura. La copia de un clon sí, aunque la máquina tenga /opt/tycon: así su
+// suite corre entera en una máquina con el freno instalado. Ante cualquier duda, la copia cuenta como instalada.
+const INSTALADO = (() => {
+  const fs = require('fs');
+  // la copia de /opt/tycon es instalada aunque mirar la carpeta falle
+  if (__filename.startsWith('/opt/tycon/')) return true;
+  try { if (!fs.statSync('/opt/tycon').isDirectory()) return false; } catch { return false; }
+  try {
+    const raiz = `${fs.realpathSync('/opt/tycon')}/`;
+    return fs.realpathSync(__filename).startsWith(raiz);
+  } catch { return true; }
+})();
 const costura = (nombre) => (INSTALADO ? undefined : process.env[nombre]);
 let t0 = Date.now();
 // `seVencio`: alguna capa vio el reloj vencido, aunque después siguió con una lectura gruesa. Al dejar pasar se mira
