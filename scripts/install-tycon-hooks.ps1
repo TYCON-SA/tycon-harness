@@ -42,8 +42,7 @@
 # este archivo, settings.json, los nombres viejos, los bloques de CLAUDE.md, el despliegue de Codex en este archivo— no
 # corre, y nada se escribe en la carpeta de Claude Code: lo que va al estado va a la carpeta del estado de la casa propia.
 # Las skills de esa máquina llegan por la versión bajada y harness.js las enlaza en la carpeta de Codex. Cada parte
-# saltada lleva la guarda `CLAUDE_OFF`. (Las suites rápidas del .sh corren acá también, salvo story-gate, que en Windows
-# tarda minutos y corre en la CI de Windows: el bloque está más abajo.)
+# saltada lleva la guarda `CLAUDE_OFF`. (Las suites rápidas del .sh corren acá también: el bloque está más abajo.)
 
 # -Enlace es el nombre viejo de -Link (en castellano): sigue andando por el alias de PowerShell hasta el
 # retiro, y su uso se anota (más abajo, con la biblioteca ya cargada).
@@ -1208,8 +1207,8 @@ if ($Check) {
 # Cada corrida, con cambios o sin ellos, sigue hasta el final; con -Check, revisando todo sin escribir nada.
 
 # ============================================================
-# Las suites rápidas de la capa determinista (espejo del bloque UNIT_TESTS del .sh), salvo story-gate: en Windows tarda
-# unos 128 s (en Mac 18 s) y corre en la CI de Windows; las de acá suman unos 17 s. Por quick-suite-run.js, como el .sh:
+# Las suites rápidas de la capa determinista (espejo del bloque UNIT_TESTS del .sh); suman unos 17 s. story-gate no está
+# en ninguno de los dos arranques (en Windows tardaba unos 128 s, en Mac hasta 90): la corre la CI. Por quick-suite-run.js, como el .sh:
 # sólo si cambió lo que prueban desde la última corrida verde, con tope de núcleos y una corrida por máquina. De dónde
 # salen lo dice la regla para quien lee (skills-dir.js, sin --installed), como en el .sh. Con -Check no corren: escriben
 # en la carpeta del estado.

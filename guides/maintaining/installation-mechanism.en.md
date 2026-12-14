@@ -235,7 +235,7 @@ recognizes the re-pointed clone by its record.
 `scripts/lib/skills-dir.js`, in two ways. To **write** on the machine (the hooks of `settings.json`, the
 third-party step, the pieces report) they use what is installed (`~/.claude/agent-skills`) while it exists, and they do not read
 `TYCON_SKILLS_DIR`: a variable that points to a working clone does not re-point a machine's hooks. To **run**
-the six quick suites of each startup, the `.sh` follows the reader's rule —the variable › the clone itself if it brings the
+the quick suites of each startup, the `.sh` follows the reader's rule —the variable › the clone itself if it brings the
 skills › what is installed—, and if they come out red the line says which root they came from. In the transition that means: the hooks
 keep running from the old clone, and the quick suites test the skills the harness's clone brings.
 

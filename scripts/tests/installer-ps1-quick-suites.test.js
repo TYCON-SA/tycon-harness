@@ -1,13 +1,16 @@
 'use strict';
-// installer-ps1-quick-suites.test.js — el instalador de Windows corre las suites rápidas del arranque, salvo story-gate.
+// installer-ps1-quick-suites.test.js — los dos instaladores corren las mismas suites rápidas del arranque, y story-gate
+// no está en ninguno.
 //
 // Lo que no se puede perder:
-//   · install-tycon-hooks.ps1 corre, por quick-suite-run.js (como el .sh), las suites rápidas del bloque UNIT_TESTS del
-//     .sh MENOS story-gate: en Windows story-gate tarda unos 128 s (en Mac 18 s) y corre en la CI de Windows; las demás
-//     suman unos 17 s y no alargan la actualización;
-//   · una suite que el .sh suma a ese bloque aparece acá: o entra también en el .ps1, o se declara afuera con su motivo;
+//   · install-tycon-hooks.ps1 corre, por quick-suite-run.js (como el .sh), las mismas suites rápidas del bloque
+//     UNIT_TESTS del .sh: una suite que el .sh suma a ese bloque aparece acá, y o entra también en el .ps1, o se declara
+//     afuera con su motivo;
+//   · story-gate no corre en el arranque, ni en Windows ni en Mac o Linux: trae los casos del freno de escrituras de
+//     consola, que le preguntan a git en cada uno. En Windows tardaba unos 128 s; en una Mac, de 32 s con la máquina
+//     tranquila a 90 s con carga, y el arranque la esperaba entera. La corre la CI en cada pedido;
 //   · con -Check no corren (no escriben nada), y un rojo se dice con la misma línea que en el .sh.
-// Lee los dos instaladores como texto; no corre nada.
+// Lee los dos instaladores y la lista de suites como texto; no corre nada.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -16,8 +19,8 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..');
 const SH = fs.readFileSync(path.join(ROOT, 'scripts', 'install-tycon-hooks.sh'), 'utf8');
 const PS1 = fs.readFileSync(path.join(ROOT, 'scripts', 'install-tycon-hooks.ps1'), 'utf8');
-// las que el .ps1 deja afuera a propósito, con su motivo
-const AFUERA_EN_WINDOWS = { 'story-gate': 'en Windows tarda unos 128 s; corre en la CI de Windows' };
+// las que el .ps1 deja afuera a propósito y el .sh corre, con su motivo
+const AFUERA_EN_WINDOWS = {};
 
 function delSh() {
   const m = SH.match(/UNIT_TESTS=\(\n([\s\S]*?)\n\s*\)/);
@@ -30,12 +33,18 @@ function delPs1() {
   return [...m[1].matchAll(/'([\w-]+)'/g)].map((x) => x[1]);
 }
 
-test('InstaladorWindows_CorreLasRapidasMenosStoryGate', () => {
+test('InstaladorWindows_CorreLasMismasRapidasQueElSh', () => {
   const sh = delSh();
   const ps = delPs1();
-  assert.ok(sh.includes('story-gate'), 'el .sh sigue corriendo story-gate');
+  assert.ok(sh.length > 0, 'el .sh corre alguna suite rápida');
   assert.deepStrictEqual(ps.slice().sort(), sh.filter((s) => !AFUERA_EN_WINDOWS[s]).sort(), 'el .ps1 corre las del .sh menos las declaradas afuera');
-  assert.ok(!ps.includes('story-gate'), 'story-gate no corre en el arranque de Windows');
+});
+
+test('StoryGate_NoCorreEnNingunArranque_LaCorreLaCI', () => {
+  assert.ok(!delSh().includes('story-gate'), 'story-gate no corre en el arranque de Mac y Linux');
+  assert.ok(!delPs1().includes('story-gate'), 'story-gate no corre en el arranque de Windows');
+  const suites = fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'suites.json'), 'utf8');
+  assert.match(suites, /"ruta": "tycon-pipeline\/scripts\/tests\/story-gate\.test\.js"/, 'la CI la sigue corriendo');
 });
 
 test('InstaladorWindows_LasCorrePorElCorredorYNoConCheck', () => {

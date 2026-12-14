@@ -32,7 +32,7 @@
 #   T30 · settings.json y ~/.codex/hooks.json quedan iguales, por nombre y por valor, antes y después;
 #         los hooks de la ruta fija ~/.claude/agent-skills y los enlaces de ~/.codex/skills, intactos.
 #         Las dos usan `harness_lab_team_machine … real` (el árbol de trabajo de verdad, historia de juguete unida).
-#   CANARY · (la parte del instalador de T11) las seis suites rápidas que el aplicador corre en cada
+#   CANARY · (la parte del instalador de T11) las suites rápidas que el aplicador corre en cada
 #         arranque salen de donde diga la regla de `scripts/lib/skills-dir.js` (la variable › el propio clon si es unido ›
 #         lo instalado): con una de ellas ROTA sólo en un clon de trabajo y un agent-skills instalado verde, el aplicador
 #         de ese clon da rojo y la línea dice de qué raíz salió. Y el espejo: lo que ESCRIBE (los hooks de settings.json)
@@ -681,7 +681,7 @@ for c in sorted(c.get("command","") for ev in s.get("hooks",{}).values() for h i
 fi
 
 # ═══ CANARY · Installer_FastSuites_RunOwnClone_WritesInstalled (la parte del instalador de T11) ════
-# El aplicador corre en cada arranque seis suites rápidas de las skills («la capa determinista»). Si las buscara en una
+# El aplicador corre en cada arranque unas suites rápidas de las skills («la capa determinista»). Si las buscara en una
 # ruta escrita, ~/.claude/agent-skills/skills, corrido desde un clon de trabajo del repo unido correría las INSTALADAS y
 # daría verde sin haber probado el cambio. Las busca por la regla de scripts/lib/skills-dir.js (la variable › el
 # propio clon si es unido › lo instalado) y la línea del rojo dice de qué raíz salieron.
@@ -693,7 +693,7 @@ fi
 #    dice nada (corre la instalada, verde); la línea del rojo no dice de qué raíz salió; y con la variable
 #    apuntando al clon de trabajo seguía corriendo la instalada.
 if suite_part 2 && corre CANARY; then
-  CANARY_REL="skills/tycon-pipeline/scripts/tests/ledger-honesty.test.js"   # una de las seis suites rápidas
+  CANARY_REL="skills/tycon-pipeline/scripts/tests/ledger-honesty.test.js"   # una de las suites rápidas
   break_canary() { printf "'use strict';\nconst { test } = require('node:test');\ntest('canario: rota a propósito (harness-install.test.sh)', () => { throw new Error('canario'); });\n" > "$1/$CANARY_REL"; }
   suite_line() { printf '%s\n' "$1" | grep 'la suite de la capa determinista FALLÓ'; }   # <salida>: la línea del rojo, si está
   # los comandos de settings.json que nombran esa carpeta, ordenados (uno por línea)
