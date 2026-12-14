@@ -22,6 +22,7 @@ export TYCON_TODAY=2026-10-15
 export GIT_COMMITTER_NAME=fixture GIT_COMMITTER_EMAIL=fixture@ejemplo.test
 GITQ=(git -c maintenance.auto=false -c gc.auto=0)
 FALLOS=0
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; *) EN_WINDOWS=0 ;; esac
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 
@@ -151,6 +152,8 @@ mkdir -p "$TMP/t19/ro"; chmod 555 "$TMP/t19/ro"
 node "$CONC" --scan "$TMP/t18/scan" --products "$TMP/t18/repos.json" --out "$TMP/t19/ro/d.json" >/dev/null 2>"$TMP/t19/err"; r4=$?
 chmod 755 "$TMP/t19/ro"
 if [ "$(id -u)" = "0" ]; then echo "  (T19 sin permiso: corriendo como root no se puede medir; constancia, no verde)"; r4=2; fi
+# Windows no tiene los permisos de archivo de POSIX: chmod 555 no quita la escritura y la carpeta se escribe igual
+if [ "$EN_WINDOWS" = 1 ]; then echo "  ⏭    — T19 --out en una carpeta sin permiso NO MEDIDO en Windows: chmod 555 no quita la escritura"; r4=2; rm -f "$TMP/t19/ro/d.json"; fi
 [ "$r1$r2$r3$r4" = "1222" ] && ok "T19 exit 1 / 2 / 2 / 2" || mal "T19 exits: $r1 $r2 $r3 $r4"
 [ -z "$(ls -A "$TMP/t19/ro")" ] && [ ! -e "$TMP/t19/b.json" ] && [ ! -e "$TMP/t19/c.json" ] && ok "T19 ningún archivo a medias" || mal "T19 quedó un archivo"
 
@@ -233,6 +236,7 @@ case "$M" in *"no pude leer sources.json"*) ok "adv sources.json ilegible: el mo
 # La carpeta de las copias que existe y no se puede listar: el motivo lo dice, no «no está entre los clones».
 # Mutación: tragar el error de readdirSync(scan) → todos «no está entre los clones del nocturno».
 if [ "$(id -u)" = "0" ]; then echo "  (adv carpeta ilegible: como root no se puede negar el permiso; constancia, no verde)"
+elif [ "$EN_WINDOWS" = 1 ]; then echo "  ⏭    — adv carpeta de copias ilegible NO MEDIDO en Windows: Windows no tiene los permisos de archivo de POSIX (chmod 300 deja la carpeta legible)"
 else
   chmod 300 "$S"
   correr "$S" "$TMP/adv2/repos.json" "$TMP/adv2/out3.json" >/dev/null 2>&1

@@ -60,8 +60,10 @@ function shellsDeReferencia() {
 // En la plataforma de referencia, un shell que falta sigue rojo.
 // la versión, con el idioma fijo: con LANG=es_ES.UTF-8 bash escribe «versión» y la lectura no la encontraba
 const BASH_VERSION = require('./lib/bash-version.js').versionDeBash();
-const OFF_REFERENCE = BASH_VERSION !== null && BASH_VERSION !== '3.2'
-  && `no se mide acá: /bin/bash es ${BASH_VERSION} y la referencia es zsh + bash 3.2 (las Mac del equipo)`;
+// En Windows tampoco: no hay zsh, y el bash de Git no es el 3.2 de las Mac
+const OFF_REFERENCE = (process.platform === 'win32' && 'NO MEDIDO en Windows: no hay zsh ni el bash 3.2 de las Mac, los shells de referencia')
+  || (BASH_VERSION !== null && BASH_VERSION !== '3.2'
+  && `no se mide acá: /bin/bash es ${BASH_VERSION} y la referencia es zsh + bash 3.2 (las Mac del equipo)`);
 
 test('ExpandWord_BraceForms_MatchZshAndBash', { skip: OFF_REFERENCE }, () => {
   const shells = shellsDeReferencia();

@@ -681,7 +681,7 @@ test('T22 Subtraction_GuidePieceCases_GradersTellGoodFromBad @T-446: los cinco c
   assert.match(R.validarCaso({ pieza: Object.assign({ nombre: 'p' }, pieza, { con: { arnes: '../afuera.md' } }), historias: [] }, dirCaso, arnes).motivo, /no es un archivo común del caso o del arnés/);
 });
 
-test('T23 Subtraction_CopySkipsSockets @T-446: la copia del arnés salta un socket (el del índice de código) en vez de caerse', async () => {
+test('T23 Subtraction_CopySkipsSockets @T-446: la copia del arnés salta un socket (el del índice de código) en vez de caerse', { skip: process.platform === 'win32' && 'Windows no tiene sockets de unix en el disco: listen sobre una ruta de archivo da EACCES (allá son tuberías con nombre, fuera de la carpeta)' }, async () => {
   const arnes = arnesDeJuguete();
   // la ruta de un socket tiene un largo máximo: se arma en una carpeta corta
   const corta = fs.mkdtempSync(path.join(os.tmpdir(), 's-'));

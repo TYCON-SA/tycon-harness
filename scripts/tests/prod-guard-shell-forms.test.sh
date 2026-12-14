@@ -142,7 +142,10 @@ function ejecuta(f) {
 // la versión, con el idioma fijo: con LANG=es_ES.UTF-8 bash escribe «versión» y la lectura no la encontraba
 const bashVersion = require(path.join(AQUI, 'scripts/tests/lib/bash-version.js')).versionDeBash();
 const offReference = bashVersion !== null && bashVersion !== '3.2';
-if (offReference) console.log(`⏭ shell-forms: T16 ShellFormsTable_TouchColumn_StillHolds no se mide acá: /bin/bash es ${bashVersion} y la referencia es zsh + bash 3.2 (las Mac del equipo). T7-T15 sí corrieron.`);
+// En Windows tampoco hay referencia: no hay zsh, y el bash de Git no es el 3.2 de las Mac. Se dice y T7-T15 cuentan igual
+const enWindows = process.platform === 'win32';
+if (enWindows) console.log('⏭ shell-forms: T16 ShellFormsTable_TouchColumn_StillHolds NO MEDIDO en Windows: no hay zsh ni el bash 3.2 de las Mac, los shells de referencia. T7-T15 sí corrieron.');
+else if (offReference) console.log(`⏭ shell-forms: T16 ShellFormsTable_TouchColumn_StillHolds no se mide acá: /bin/bash es ${bashVersion} y la referencia es zsh + bash 3.2 (las Mac del equipo). T7-T15 sí corrieron.`);
 else if (faltan.length) nm(`T16 ShellFormsTable_TouchColumn_StillHolds: falta ${faltan.join(', ')}`);
 else {
   const mal = []; let medidas = 0;

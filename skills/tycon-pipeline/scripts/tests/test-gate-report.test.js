@@ -28,6 +28,8 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const { spawn, spawnSync, execFileSync } = require('child_process');
+// en Windows Node no lanza un guion sin extensión: cada herramienta falsa lleva su lanzador .exe al lado (T-1076)
+const { windowsShim } = require('../../../../scripts/tests/lib/fake-tool.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 const REPORT = path.join(SCRIPTS, 'lib', 'test-gate-report.js');
@@ -187,6 +189,7 @@ function binDeJuguete() {
     "printf '{\"%s/src/acme.js\":{\"statementMap\":{\"0\":{\"start\":{\"line\":1,\"column\":0},\"end\":{\"line\":1,\"column\":5}},\"1\":{\"start\":{\"line\":2,\"column\":0},\"end\":{\"line\":2,\"column\":5}}},\"s\":{\"0\":1,\"1\":0}}}' \"$PWD\" > coverage/coverage-final.json",
     'exit 0', '',
   ].join('\n'), { mode: 0o755 });
+  windowsShim(path.join(dir, 'npx'));
   return dir;
 }
 
@@ -988,6 +991,7 @@ test('T78 TestGate_ToolExits3_IsRed — una herramienta de pruebas que sale 3 es
   //    («no hay suite») y quien llama lo cuenta como «sin pruebas» y no como rojo.
   const bin = tmpReal('tgr-fakebin3-');
   fs.writeFileSync(path.join(bin, 'npx'), '#!/usr/bin/env bash\n# npx de juguete (test-gate-report.test.js): vitest que sale 3\nexit 3\n', { mode: 0o755 });
+  windowsShim(path.join(bin, 'npx'));
   const repo = repoDeJuguete('vitest');
   const r = correrGate(repo, '9.12', bin + path.delimiter + process.env.PATH, tmpReal('tgr-home-'));
   assert.strictEqual(r.status, 1, `salió ${r.status}\n${r.stderr}`);

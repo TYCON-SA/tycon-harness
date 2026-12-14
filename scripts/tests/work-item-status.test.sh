@@ -39,7 +39,8 @@ fallos=0; pasaron=0
 ok(){ echo "✅ estado-de-pedidos: $1"; pasaron=$((pasaron+1)); }
 no(){ echo "❌ estado-de-pedidos: $1"; fallos=$((fallos+1)); }
 
-if [ -f "$DOBLE" ]; then cp "$DOBLE" "$TMP/az"; chmod +x "$TMP/az"; fi
+if [ -f "$DOBLE" ]; then cp "$DOBLE" "$TMP/az"; chmod +x "$TMP/az"; node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/az" || exit 1; fi
+# Windows: Node no lanza un guion sin extensión; el doble lleva su lanzador .exe (scripts/tests/lib/fake-tool.js)
 HOY=2026-09-10
 export BACKUP_OWNER_ID=7bb1c00b-0000-0000-0000-00000000a41e
 BACKUP_OWNER_MAIL=respaldo@prueba   # el fixture de la API de identidades se llama por el mail

@@ -1579,6 +1579,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1106: lo que el freno de escrituras averigua mientras decide un comando (las respuestas de git) se guarda sólo durante esa decisión; un guion con muchos git pregunta la rama principal una vez, y la decisión siguiente pregunta de nuevo.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-gate-decision-memo.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-412, T-416, T-417: un texto que sólo nombra `sed -i` o `perl -pi` (un mensaje, un patrón de grep con `\\|`), la plantilla y los ejemplos de prueba, un `tar` a una carpeta de `mktemp -d` y un guion grande que nombra una historia sólo en un comentario no frenan; lo que escribe una historia o una constancia sigue frenando.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-misread-text.test.js",
@@ -6395,6 +6401,12 @@
       "__nota": "story 8.17, tanda W1 (T18): scripts/lib/git-bash.js con la plataforma, el PATH, las variables y el sistema de archivos inyectados — la variable CLAUDE_CODE_GIT_BASH_PATH, el bash.exe de la instalación del git del PATH, las dos carpetas por defecto, nunca el lanzador de WSL (System32, WindowsApps), null con su motivo, y fuera de Windows el bash del PATH. No usa bash.",
       "raiz": "arnes",
       "ruta": "tests/git-bash.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1076: scripts/tests/lib/fake-tool.js — la herramienta falsa de una prueba se lanza con Node como la de verdad: por su ruta sin extensión y por su nombre en el PATH, con sus argumentos, su entrada y su código de salida, también con un #! de node; borrada, no queda nada que lanzar. En Windows deja al lado del guion un lanzador .exe que lo corre con el bash de Git; fuera de Windows no cambia nada.",
+      "raiz": "arnes",
+      "ruta": "tests/fake-tool.test.js",
       "requiere": []
     },
     {

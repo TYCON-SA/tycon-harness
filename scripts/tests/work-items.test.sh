@@ -54,6 +54,8 @@ if [ -f "$DOBLE" ]; then
   [ -f "$RES/listo" ] || { echo "❌ pedidos: el node residente no arrancó — $(cat "$RES/error" 2>/dev/null)"; exit 1; }
   . "$RES/cliente.sh"
   cp "$RES/az" "$TMP/az"
+  # Windows: Node no lanza un guion sin extensión; el doble lleva su lanzador .exe (scripts/tests/lib/fake-tool.js)
+  node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/az" || exit 1
 fi
 nodo(){ residente e "$@"; } # como `node -e '<código>' <args…>`, sin arrancar un node
 

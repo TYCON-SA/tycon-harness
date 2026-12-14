@@ -26,6 +26,7 @@ function mundo({ repos = [{ producto: 'Acme', ado: 'Proy/Back' }], deployments, 
   const doble = path.join(d, 'az');
   fs.copyFileSync(path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-az.sh'), doble);
   fs.chmodSync(doble, 0o755);
+  require('./lib/fake-tool.js').windowsShim(doble); // en Windows Node no lanza un guion sin extensión: el doble lleva su .exe
   const reposFile = path.join(d, 'repos.json');
   fs.writeFileSync(reposFile, JSON.stringify({ azure: { org: ORG }, repos: repos.map((r) => ({ ruta: 'x', activo: true, ...r })) }));
   const ops = path.join(d, 'operations.json');
