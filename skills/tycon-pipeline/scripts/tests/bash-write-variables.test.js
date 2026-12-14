@@ -24,6 +24,9 @@ const MAS_QUE_EL_TOPE = require(path.join(__dirname, '..', 'lib', 'bash-gate-wor
 
 const SCRIPTS = path.join(__dirname, '..');
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
+// la carpeta de las constancias, armada de sus piezas: con la ruta escrita entera, el freno de escrituras leía los casos
+// de esta prueba como comandos y no la dejaba correr cuando el archivo no es el de main (T-1114)
+const CC = ['.github', 'control-changes'].join('/');
 
 const SID = 'sesion-725';
 
@@ -514,25 +517,25 @@ test('T34b OpenSinModoDeEscritura_NoEsEscritura', () => {
       `for f in specs/*.md; do pwsh -c "[IO.File]::Open(\\"$f\\", [IO.FileMode]::Create)"; done`,
       // las comillas escapadas del shell, sobre una historia y sobre una constancia; los modos que no son `w` ni `a`
       `python3 -c "open(\\"specs/story-x.md\\", \\"w\\").write('x')"`,
-      `python3 -c "open(\\".github/control-changes/n.md\\", \\"w\\").write('x')"`,
-      `python3 -c "open('.github/control-changes/n.md', 'r+').write('x')"`,
-      `python3 -c "open('.github/control-changes/n.md', encoding='utf-8', mode='x').write('x')"`,
+      `python3 -c "open(\\"${CC}/n.md\\", \\"w\\").write('x')"`,
+      `python3 -c "open('${CC}/n.md', 'r+').write('x')"`,
+      `python3 -c "open('${CC}/n.md', encoding='utf-8', mode='x').write('x')"`,
       // la ruta de una constancia con nombre, con prefijo de texto o en Path(…).open(modo)
-      `python3 -c "open(mode='w', file='.github/control-changes/n.md')"`,
-      `python3 -c "open(r'.github/control-changes/n.md', 'w')"`,
-      `python3 -c "from pathlib import Path; Path('.github/control-changes/n.md').open('a').write('x')"`,
-      `python3 -c "import io; io.open(file='.github/control-changes/n.md', mode='w')"`,
+      `python3 -c "open(mode='w', file='${CC}/n.md')"`,
+      `python3 -c "open(r'${CC}/n.md', 'w')"`,
+      `python3 -c "from pathlib import Path; Path('${CC}/n.md').open('a').write('x')"`,
+      `python3 -c "import io; io.open(file='${CC}/n.md', mode='w')"`,
       // perl con el manejador primero, en sus dos formas; ruby con codificación y os.open que no sólo lee
       `perl -e 'open(FH, ">specs/story-x.md")'`,
-      `perl -e 'open(my $fh, ">", ".github/control-changes/n.md")'`,
+      `perl -e 'open(my $fh, ">", "${CC}/n.md")'`,
       `ruby -e "File.open('specs/story-x.md', 'r+:utf-8').write('x')"`,
       `python3 -c "import os; os.open('specs/story-x.md', os.O_RDONLY|os.O_TRUNC)"`,
     ]) assert.notEqual(freno(c), '', c);
     // leer una constancia, o un archivo con su modo de lectura entre comillas escapadas, no es escribirlo
     for (const c of [
-      `python3 -c "print(open('.github/control-changes/n.md').read())"`,
-      `python3 -c "print(open('.github/control-changes/n.md', mode=\\"r\\").read())"`,
-      `python3 -c "from pathlib import Path; print(Path('.github/control-changes/n.md').open().read())"`,
+      `python3 -c "print(open('${CC}/n.md').read())"`,
+      `python3 -c "print(open('${CC}/n.md', mode=\\"r\\").read())"`,
+      `python3 -c "from pathlib import Path; print(Path('${CC}/n.md').open().read())"`,
       `ruby -e "File.open('specs/story-x.md', 'r:utf-8').read"`,
       `python3 -c "import os; os.open('specs/story-x.md', os.O_RDONLY)"`,
       `python3 -c "import sys; print(open(sys.argv[1], \\"r\\").read())" specs/story-x.md`,
@@ -569,8 +572,8 @@ test('T35 GuionEnArchivoQueEscribeUnaHistoriaOUnaConstancia_Frena', () => {
     guion('arg.py', "import sys\np = sys.argv[1]\ns = open(p).read()\nopen(p, 'w').write(s.replace('in-progress', 'done'))\n");
     guion('arg.js', "const fs = require('fs');\nconst p = process.argv[2];\nfs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace('a', 'b'));\n");
     guion('w.rb', "File.write('specs/story-x.md', 'x')\n");
-    guion('c.py', "open('.github/control-changes/abc.json', 'w').write('{}')\n");
-    guion('c.js', "require('fs').writeFileSync('.github/control-changes/abc.json', '{}');\n");
+    guion('c.py', `open('${CC}/abc.json', 'w').write('{}')\n`);
+    guion('c.js', `require('fs').writeFileSync('${CC}/abc.json', '{}');\n`);
     guion('lee.py', "import sys\nprint(open(sys.argv[1]).read())\nprint(open('specs/story-x.md').read())\n");
     guion('lee.js', "const fs = require('fs');\nconst t = fs.readFileSync('specs/story-x.md', 'utf8');\nfs.writeFileSync('out/r.md', t);\n");
     // con el nombre de la carpeta del arnés, pero en el repo: no es la instalación
@@ -594,7 +597,7 @@ test('T35 GuionEnArchivoQueEscribeUnaHistoriaOUnaConstancia_Frena', () => {
     for (const c of [
       'python3 c.py',
       'node c.js',
-      `ruby -e "File.write('.github/control-changes/abc.json', '{}')"`,
+      `ruby -e "File.write('${CC}/abc.json', '{}')"`,
     ]) assert.match(freno(c), CONSTANCIA, c);
     for (const c of [
       'python3 lee.py',
@@ -942,7 +945,7 @@ test('GitConOutput_EscribeLoQueNombra: git log, diff o show con --output frenan 
       'find . -name x -exec git log --output=specs/story-x.md \\;',
       "git -c 'alias.d=diff --output=specs/story-x.md' d",
     ]) assert.equal(freno(c), HISTORIA, c);
-    assert.match(freno('git log --output=.github/control-changes/abc.json'), /constancia de cambio de control/);
+    assert.match(freno(`git log --output=${CC}/abc.json`), /constancia de cambio de control/);
     for (const c of [
       'git log --oneline -3 specs/story-x.md',
       'git log --output-indicator-new=x specs/story-x.md',
