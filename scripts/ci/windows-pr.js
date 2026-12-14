@@ -72,12 +72,15 @@ function suitePart(scenario) {
 }
 /** ¿Corre suites portables? Las partes de la noche y las de los frenos. */
 const runsSuites = (scenario) => scenario === 'brake-suites' || Boolean(suitePart(scenario));
+// TEMPORAL T-1085: se saca antes de encolar
+const DIAG_T1085 = ["apply-hooks.test.js", "planning-controls.test.js", "delegated-approval-person.test.js", "lost-marker.test.js", "commit-trailers.test.js", "browser-test-offer.test.js", "story-gate-cli.test.js", "pipeline-command-paths.test.js", "save-brake-common-reader.test.js", "large-output.test.js", "waiver-merge-union.test.js", "smoke-measure.test.sh", "mockup.test.js", "session-cut.test.js", "codex-launch-texts.test.js", "pr-auto-complete-guard.test.sh", "trimmed-close.test.sh", "run-lines.test.js", "story-headings.test.js", "mirror.p2.test.js", "mirror.p4.test.js", "mirror.p6.test.js", "mirror.p8.test.js", "mirror.p10.test.js", "install-third-party.test.sh", "new-names.p1.test.js", "new-names.p3.test.js", "dev-behind-main-notice.test.sh", "no-hardcoded-paths.p2.test.js", "prune.test.sh", "base-controls.test.sh", "branch-guard-notice.test.sh", "legacy-names.test.js", "canonical-path.test.sh", "harness-profile.test.sh", "harness-team-a2.test.sh", "trigger-without-docs.test.sh", "harness-uninstall.p1.test.sh", "harness-doctor.test.sh", "harness-team-codex.test.sh", "suite-parts.test.js", "site-workdays.test.js", "dod-hook-smoke-test.sh"];
 /** Las rutas de suites.json de las portables de los frenos (BRAKE_SUITES). */
 function brakeSuites() {
   try {
     const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'suites.json'), 'utf8'));
     return [...(cfg.diarias || []), ...(cfg.semanales || [])]
-      .filter((e) => e && typeof e.ruta === 'string' && Array.isArray(e.requiere) && e.requiere.length === 0 && BRAKE_SUITES.test(path.posix.basename(e.ruta)))
+      // TEMPORAL T-1085 (se saca antes de encolar): una vez, las suites rojas sin motivo legible en vez de las de los frenos
+      .filter((e) => e && typeof e.ruta === 'string' && Array.isArray(e.requiere) && e.requiere.length === 0 && DIAG_T1085.includes(path.posix.basename(e.ruta)))
       .map((e) => e.ruta);
   } catch (_) { return []; }
 }
