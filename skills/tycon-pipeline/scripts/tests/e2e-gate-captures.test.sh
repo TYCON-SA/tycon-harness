@@ -49,6 +49,8 @@ JSON
 exit 0
 NPX
   chmod +x "$T/bin/npx"
+  # Windows: Node no lanza un guion sin extensión; el npx falso lleva su lanzador .exe (scripts/tests/lib/fake-tool.js)
+  node "$AQUI/../../../../scripts/tests/lib/fake-tool.js" shim "$T/bin/npx" || exit 1
 }
 
 # correr <T> [filtro...] — imprime el exit code; la salida queda en $T/out.txt y la evidencia en $T/ev/

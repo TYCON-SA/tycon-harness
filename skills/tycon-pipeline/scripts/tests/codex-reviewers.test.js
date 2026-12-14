@@ -23,6 +23,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync, spawn, execFileSync } = require('child_process');
+// en Windows Node no lanza un guion sin extensión: el codex falso lleva su lanzador .exe al lado (T-1076)
+const { windowsShim } = require('../../../../scripts/tests/lib/fake-tool.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 const PIPELINE = path.join(SCRIPTS, 'pipeline.js');
@@ -71,6 +73,7 @@ function mkEnv(opts = {}) {
   git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'init');
   if (opts.withCodex !== false) {
     fs.writeFileSync(path.join(bin, 'codex'), FAKE_CODEX, { mode: 0o755 });
+    windowsShim(path.join(bin, 'codex'));
   }
   const advisors = opts.advisors || ['tycon-plugin-security-basics', 'tycon-silent-failure-hunter', 'tycon-spec-first-checker'];
   for (const a of advisors) if (!(opts.missingProfile || []).includes(a)) fs.writeFileSync(path.join(codexHome, `${a}.config.toml`), 'model = "x"\n');
@@ -535,6 +538,7 @@ test('T6 CodexReviewers_ModoConNivelYEsfuerzo @story-9.13 @ac-6', () => {
     const primero = JSON.parse(adv.stdout).all[0];
     const bin = MR.tmp('cxrev-bin-');
     fs.writeFileSync(path.join(bin, 'codex'), FAKE_CODEX, { mode: 0o755 });
+    windowsShim(path.join(bin, 'codex'));
     const codexHome = path.join(E.casa, '.codex');
     fs.mkdirSync(codexHome, { recursive: true });
     for (const a of JSON.parse(adv.stdout).all) fs.writeFileSync(path.join(codexHome, `${a}.config.toml`), 'model = "x"\n');

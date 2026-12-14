@@ -339,7 +339,38 @@ touch "$ST/lab-daily-$(date +%F)"
 exit 0
 SH
   chmod +x "$d/scripts/install-tycon-hooks.sh"
-  printf '# gemelo de Windows del aplicador de juguete: no se ejecuta en el laboratorio\nexit 0\n' > "$d/scripts/install-tycon-hooks.ps1"
+  # el gemelo de Windows: en Windows harness.js corre el aplicador con pwsh (install-tycon-hooks.ps1). Pasa la corrida al
+  # de bash de arriba con las mismas opciones escritas a la manera de bash, y sale con su código (T-1076)
+  cat > "$d/scripts/install-tycon-hooks.ps1" <<'PS1'
+# install-tycon-hooks.ps1 DE JUGUETE (harness-lab.sh): corre el install-tycon-hooks.sh de al lado con el bash de Git
+# Lo que harness.js lee de este archivo para saber qué conoce el aplicador está escrito igual que en el de bash, una cosa
+# por renglón (los ayudantes que arman un aplicador viejo borran el renglón que la nombra): las opciones de abajo y
+# el modo sin Claude Code, TYCON_HARNESS_CLAUDE, una variable que el de bash lee del entorno
+param(
+    [switch]$Check,
+    [switch]$ToolOnly,
+    [Alias('report-json')][string]$ReportJson,
+    [Alias('plan-json')][string]$PlanJson,
+    [Parameter(ValueFromRemainingArguments = $true)]$Rest
+)
+$bash = $env:CLAUDE_CODE_GIT_BASH_PATH
+if (-not $bash) {
+    $git = Get-Command git -ErrorAction SilentlyContinue
+    if ($git) {
+        $root = Split-Path (Split-Path $git.Source)
+        foreach ($c in @((Join-Path $root 'bin\bash.exe'), (Join-Path $root 'usr\bin\bash.exe'))) { if (Test-Path $c) { $bash = $c; break } }
+    }
+}
+if (-not $bash) { $bash = Join-Path $env:ProgramFiles 'Git\bin\bash.exe' }
+$a = @()
+if ($Check) { $a += '--check' }
+if ($ToolOnly) { $a += '--tool-only' }
+if ($ReportJson) { $a += '--report-json'; $a += $ReportJson }
+if ($PlanJson) { $a += '--plan-json'; $a += $PlanJson }
+if ($Rest) { $a += $Rest }
+& $bash (Join-Path $PSScriptRoot 'install-tycon-hooks.sh') @a
+exit $LASTEXITCODE
+PS1
 }
 
 _harness_lab_toy_skills() { # _harness_lab_toy_skills <dir>
@@ -439,8 +470,10 @@ harness() { node "$LAB_TREE/scripts/setup/harness.js" "$@"; }
 # harness_lab_old_applier  — el aplicador de juguete pasa a ser uno viejo: no conoce
 # --plan-json (sin las líneas que la nombran ni su bloque). harness.js lo tiene que decir en el plan y preguntar igual.
 harness_lab_old_applier() {
-  local f="$LAB_TREE/scripts/install-tycon-hooks.sh"
+  local f="$LAB_TREE/scripts/install-tycon-hooks.sh" p="$LAB_TREE/scripts/install-tycon-hooks.ps1"
   sed -e '/# >>> plan-json/,/# <<< plan-json/d' -e '/plan-json/d' "$f" > "$f.old" && mv "$f.old" "$f" && chmod +x "$f"
+  # el gemelo de Windows tampoco la nombra: en Windows harness.js lee el .ps1
+  sed -e '/plan-json/d' "$p" > "$p.old" && mv "$p.old" "$p"
 }
 
 # harness_lab_applier_without_claude_off [<árbol>]  — el aplicador de juguete pasa a ser uno anterior al modo sin Claude Code: no
@@ -449,6 +482,8 @@ harness_lab_old_applier() {
 harness_lab_applier_without_claude_off() {
   local f="${1:-$LAB_TREE}/scripts/install-tycon-hooks.sh"
   sed -e 's/^CLAUDE_OFF=0; .*$/CLAUDE_OFF=0/' -e 's/ claude=\${TYCON_HARNESS_CLAUDE:-on}/ claude=sin-modo/' "$f" > "$f.old" && mv "$f.old" "$f" && chmod +x "$f"
+  # el gemelo de Windows tampoco la nombra: en Windows harness.js lee el .ps1
+  local p="${f%.sh}.ps1"; [ -f "$p" ] && { sed -e '/TYCON_HARNESS_CLAUDE/d' "$p" > "$p.old" && mv "$p.old" "$p"; }
   ! grep -q 'TYCON_HARNESS_CLAUDE' "$f"
 }
 

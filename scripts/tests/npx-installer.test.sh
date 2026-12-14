@@ -54,6 +54,11 @@ FAILURES=0; TOTAL=0
 ok() { TOTAL=$((TOTAL+1)); echo "✅ npx-installer: $1"; }
 no() { TOTAL=$((TOTAL+1)); FAILURES=$((FAILURES+1)); echo "❌ npx-installer: $1"; }
 brief() { tail -4 "$1" 2>/dev/null | tr '\n' ' ' | cut -c1-"${2:-300}"; }
+# En Windows no existe la terminal de juguete (el Python de Windows no tiene pty.fork ni termios) ni los permisos de archivo
+# de POSIX: los casos que contestan en una terminal, o que miran el 0600, se saltean ahí con su motivo (nunca en silencio)
+# y no cuentan como falla. El resto de la suite corre igual.
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; *) EN_WINDOWS=0 ;; esac
+con_terminal() { [ "$EN_WINDOWS" = 0 ] && return 0; echo "⏭ npx-installer: $1 NO MEDIDO en Windows: Windows no tiene la terminal simulada de Python (pty y termios no existen)"; return 1; }
 
 BASE="$(mktemp -d /tmp/npx-installer.XXXXXX)" && BASE="$(cd "$BASE" && pwd -P)" || { echo "❌ npx-installer: no pude crear la carpeta temporal"; exit 1; }
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$BASE"' EXIT
@@ -101,6 +106,7 @@ run_ix_tty() { local a="$1"; shift; harness_lab_pty "$a" env -u TYCON_GITHUB_TOK
 
 # ══ T1 · npx desde el paquete: baja por las rutas públicas e instala, la pregunta llega ═══════════════════════════
 SHA7="$(harness_lab_remote_head main | cut -c1-7)"   # (antes de vaciar el registro del git testigo: esto es de la prueba)
+if con_terminal "T1/T18 (npx con la pregunta en una terminal)"; then
 harness_lab_release_fresh_home; : > "$LAB_RELEASE_LOG"; : > "$LAB_GIT_WITNESS_LOG"
 LAB_PTY_DELAY=6 run_npx_tty s --audience me --profile minimal --integrations none --packs none > "$BASE/t1.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && installed_ok && grep -q '¿Instalo? \[s/N\]' "$BASE/t1.out"; then ok "T1 npx --package <tgz> tycon-harness instala en una terminal: la pregunta «¿Instalo?» llega y la respuesta también (estado release, ~/.tycon/harness)"
@@ -114,6 +120,7 @@ else no "T1 las consultas: info/refs $(requests 'info/refs') · tar.gz $(request
 if [ ! -s "$LAB_GIT_WITNESS_LOG" ]; then ok "T1 git no se invocó ni una vez"; else no "T1 git se invocó: $(head -3 "$LAB_GIT_WITNESS_LOG" | tr '\n' ' ')"; fi
 if [ "$(tmp_left)" = 0 ]; then ok "T1 la carpeta temporal del instalador se borró"; else no "T1 quedaron $(tmp_left) carpeta(s) temporal(es) en $LAB_TMP"; fi
 if ! grep -q 'Para quién es' "$BASE/t1.out"; then ok "T18 con --audience me no pregunta para quién es"; else no "T18 --audience me preguntó igual"; fi
+fi
 # el hijo corre con process.execPath: un node de mentira adelante en el PATH anota cada invocación (y corre el de verdad,
 # porque install y su aplicador sí lanzan `node` por nombre para sus hooks); ninguna puede ser harness.js del instalador
 mkdir -p "$LAB/fake-node-bin"; printf '#!/bin/sh\necho "node de mentira: $*" >> "%s"\nexec "%s" "$@"\n' "$LAB/fake-node.log" "$REAL_NODE" > "$LAB/fake-node-bin/node"; chmod +x "$LAB/fake-node-bin/node"
@@ -133,25 +140,31 @@ state_commit() { node -e 'try{const s=require(process.argv[1]);console.log((s.so
 harness_lab_publish_stable 2026.10.09.1 >/dev/null 2>&1; TIP="$(harness_lab_remote_head main)"
 ino() { node -e 'console.log(require("fs").statSync(process.argv[1]).ino)' "$(TYCON_DIR)/harness"; }
 INO0="$(ino)"
+if con_terminal "T41 «n» y Enter a «¿Actualizo?»"; then
 LAB_PTY_DELAY=4 run_ix_tty n > "$BASE/t41n.out" 2>&1; RC=$?
 LAB_PTY_DELAY=4 run_ix_tty '' > "$BASE/t41e.out" 2>&1; RC2=$?
 if [ "$RC" -eq 0 ] && [ "$RC2" -eq 0 ] && grep -q '¿Actualizo? \[s/N\]' "$BASE/t41n.out" && grep -q 'no actualicé' "$BASE/t41n.out" && grep -q 'no actualicé' "$BASE/t41e.out" && grep -qF 'npx @tyconsa/harness@latest' "$BASE/t41n.out" && [ "$(state_commit)" != "$TIP" ] && [ "$(ino)" = "$INO0" ]; then
   ok "T41 con una versión nueva: pregunta «¿Actualizo? [s/N]»; «n» y Enter salen 0 «no actualicé» con la línea que aplica (update --yes), y el árbol instalado queda el mismo"
 else no "T41 «n»/Enter (rc $RC/$RC2, inodo $INO0 → $(ino)): $(brief "$BASE/t41n.out" 400) · $(brief "$BASE/t41e.out" 200)"; fi
+fi
 run_ix > "$BASE/t41t.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && grep -q 'hay una versión nueva' "$BASE/t41t.out" && ! grep -q 'Actualizo' "$BASE/t41t.out" && grep -qF 'npx @tyconsa/harness@latest' "$BASE/t41t.out" && [ "$(state_commit)" != "$TIP" ]; then
   ok "T41 sin terminal: no pregunta, dice que hay una versión nueva y cómo actualizar (npx en una terminal), sale 0"
 else no "T41 sin terminal (rc $RC): $(brief "$BASE/t41t.out" 400)"; fi
 # «s» con la política de FÁBRICA («ask», sin TYCON_UPDATE_APPLY): el sí tiene que aplicar, no sólo mirar (`update` sin --yes
 # saldría 3 sin cambiar nada); y «y» vale como sí, como en «¿Instalo?»
+if con_terminal "T41 «s» a «¿Actualizo?»"; then
 LAB_PTY_DELAY=4 harness_lab_pty s env -u TYCON_GITHUB_TOKEN -u TYCON_UPDATE_APPLY "$REAL_NODE" "$PKG/index.js" --repo "$REPO" > "$BASE/t41s.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && grep -q '¿Actualizo?' "$BASE/t41s.out" && [ "$(state_commit)" = "$TIP" ] && ! grep -q 'Para quién es\|¿Instalo?' "$BASE/t41s.out"; then
   ok "T41 con «s» y la política de fábrica: corre el update del árbol bajado y lo aplica (el estado queda en la punta nueva), sin reinstalar de cero"
 else no "T41 con «s» (rc $RC, estado $(state_commit | cut -c1-7), punta ${TIP:0:7}): $(brief "$BASE/t41s.out" 500)"; fi
+fi
 harness_lab_publish_stable 2026.10.09.2 >/dev/null 2>&1; TIP="$(harness_lab_remote_head main)"
+if con_terminal "T41 «y» a «¿Actualizo?»"; then
 LAB_PTY_DELAY=4 harness_lab_pty y env -u TYCON_GITHUB_TOKEN -u TYCON_UPDATE_APPLY "$REAL_NODE" "$PKG/index.js" --repo "$REPO" > "$BASE/t41y.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && [ "$(state_commit)" = "$TIP" ]; then ok "T41 «y» vale como sí, como en «¿Instalo?»"
 else no "T41 con «y» (rc $RC, estado $(state_commit | cut -c1-7), punta ${TIP:0:7}): $(brief "$BASE/t41y.out" 400)"; fi
+fi
 # T42: si no pudo mirar la punta, lo dice y da la línea de update; nunca «al día» sin haberlo medido
 t42() { # t42 <nombre> <descripción> <env…>
   local name="$1" what="$2" rc; shift 2
@@ -220,22 +233,28 @@ else no "T2 opciones y --dry-run (rc $RC, HOME $([ "$(harness_lab_home_hash)" = 
 
 # ══ T9 · el «no» y la entrada que se termina ═══════════════════════════════════════════════════════════════════════
 harness_lab_release_fresh_home
+if con_terminal "T9/T17 el «no» en una terminal"; then
 LAB_PTY_DELAY=5 run_npx_tty n --profile minimal --integrations none --packs none > "$BASE/t9.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && ! grep -q 'Para quién es' "$BASE/t9.out" && grep -q 'no se instaló nada' "$BASE/t9.out" && nothing_installed && [ "$(tmp_left)" = 0 ]; then
   ok "T9/T17 en una terminal no pregunta para quién es, y el «no» al plan sale 0 «no se instaló nada» sin arnés, sin estado y sin temporal"
 else no "T9 el no (rc $RC, ~/.tycon: $(tycon_left)): $(brief "$BASE/t9.out" 500)"; fi
+fi
 tycon_note "$BASE/t9.out" "el «no»"
 harness_lab_release_fresh_home
+if con_terminal "T9 la entrada que se termina en una terminal"; then
 LAB_PTY_DELAY=5 run_ix_tty $'\x04' --profile minimal --integrations none --packs none > "$BASE/t9b.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && grep -q 'no se instaló nada' "$BASE/t9b.out" && nothing_installed && [ "$(tmp_left)" = 0 ]; then ok "T9 la entrada que se termina en el plan: «no se instaló nada», sale 0, sin arnés ni estado"
 else no "T9 entrada cerrada (rc $RC, ~/.tycon: $(tycon_left)): $(brief "$BASE/t9b.out" 400)"; fi
+fi
 # para la organización (--audience org): install sale 0 SIN instalar (el «no», --dry-run) → sale 0 «no se
 # instaló nada» y el alta NO arranca (no hay árbol instalado del que correrla)
 harness_lab_release_fresh_home
+if con_terminal "T9/T17 --audience org y el «no» en una terminal"; then
 LAB_PTY_DELAY=5 run_ix_tty n --audience org --profile minimal --integrations none --packs none > "$BASE/t9org.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && grep -q 'no se instaló nada' "$BASE/t9org.out" && nothing_installed && ! grep -q 'team-init\|nombre de la organización' "$BASE/t9org.out" && [ "$(tmp_left)" = 0 ]; then
   ok "T9/T17 con --audience org y el «no» al plan: sale 0 «no se instaló nada», sin arnés y sin arrancar el alta"
 else no "T9 org + no (rc $RC, ~/.tycon: $(tycon_left)): $(brief "$BASE/t9org.out" 400)"; fi
+fi
 harness_lab_release_fresh_home; H0="$(harness_lab_home_hash)"
 run_ix --audience org --profile minimal --integrations none --packs none --dry-run > "$BASE/t9orgdry.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && grep -q 'no se instaló nada' "$BASE/t9orgdry.out" && [ "$(harness_lab_home_hash)" = "$H0" ] && ! grep -q 'team-init\|nombre de la organización' "$BASE/t9orgdry.out"; then
@@ -249,6 +268,7 @@ fresh846() { harness_lab_release_fresh_home; rm -f "$LAB_HOME/.claude/tycon.json
 PROFILE_BEFORE_846="${TYCON_PROFILE-}"; export TYCON_PROFILE=0
 # (T1, T10) sin opciones, con terminal: no pregunta nada salvo «¿Instalo?», y antes muestra los cinco renglones
 fresh846; : > "$LAB_RELEASE_LOG"
+if con_terminal "8.46 T1/T10 y 8.54 T7 (el único sí en una terminal)"; then
 LAB_PTY_DELAY=5 run_ix_tty n > "$BASE/t17a.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && ! grep -q 'Para quién es' "$BASE/t17a.out" && ! grep -q 'Elegí 1, 2' "$BASE/t17a.out" && ! grep -q 'integraciones prendo' "$BASE/t17a.out" \
    && ! grep -q 'paquete del stack en todos' "$BASE/t17a.out" && [ "$(grep -o '¿Instalo? \[s/N\]' "$BASE/t17a.out" | wc -l | tr -d ' ')" = 1 ] && grep -q 'no se instaló nada' "$BASE/t17a.out" && nothing_installed && [ "$(tmp_left)" = 0 ]; then
@@ -269,6 +289,7 @@ else no "8.46 T10 el sí (rc $RC, estado $(estado_kind)): $(brief "$BASE/t10s.ou
 # (8.54 T7, el camino de la versión bajada) la primera instalación deja first_install fresca en el estado
 FI854="$(node -e 'try{const f=require(process.argv[1]).first_install;console.log(f&&f.fresh===true&&f.version?"ok":JSON.stringify(f))}catch(e){console.log("sin-estado")}' "$LAB_HOME/.claude/.tycon-pipeline/harness-state.json" 2>/dev/null)"
 [ "$FI854" = ok ] && ok "8.54 T7 con la versión bajada: el estado nuevo trae first_install fresca, con su versión" || no "8.54 T7 first_install con la versión bajada: ${FI854}"
+fi
 # (T3) npx pasa --defaults y las opciones de la persona llegan: --packs all sin --profile, sin terminal con --yes
 fresh846
 run_ix --packs all --yes > "$BASE/t3.out" 2>&1; RC=$?
@@ -338,11 +359,13 @@ else no "T17 URL de GitHub en --team (rc $RC): $(brief "$BASE/t17url.out" 400)";
 # el permiso PEDIDO para el repo del equipo no se usa para bajar el arnés público: el comprimido del instalador sigue por
 # codeload, sin credencial (la primera bajada del registro es la del instalador; las de install vienen después)
 harness_lab_release_fresh_home; : > "$LAB_RELEASE_LOG"
+if con_terminal "T4 el permiso del equipo pedido en una terminal"; then
 LAB_PTY_DELAY=4 run_ix_tty permiso-del-equipo-de-laboratorio --team "$ORG/example-team" --profile minimal --yes > "$BASE/t4teamask.out" 2>&1; RC=$?
 FIRST_DL="$(grep -m1 -E '/tar\.gz/|/tarball/' "$LAB_RELEASE_LOG")"
 if [ "$RC" -eq 0 ] && grep -q 'pegá el permiso' "$BASE/t4teamask.out" && [[ "$FIRST_DL" == *'"host":"codeload"'* ]] && [[ "$FIRST_DL" == *'"auth":false'* ]] && ! grep -qF 'permiso-del-equipo-de-laboratorio' "$BASE/t4teamask.out"; then
   ok "T4 el permiso pedido para el repo del equipo no se reusa para el arnés público: el instalador baja por codeload sin credencial"
 else no "T4 permiso del equipo reusado (rc $RC; primera bajada: ${FIRST_DL:-ninguna}): $(brief "$BASE/t4teamask.out" 400)"; fi
+fi
 # mirar el repo del equipo distingue: el tope de la API dice hasta qué hora (no pide permiso ni sigue a bajar)
 RESET_T=$(( $(date +%s) + 2700 )); HORA_T="$(node -e 'const d=new Date(Number(process.argv[1])*1000);console.log(`${d.getHours()}`.padStart(2,"0")+":"+`${d.getMinutes()}`.padStart(2,"0"))' "$RESET_T")"
 harness_lab_release_control "{ \"auth\": \"none\", \"auth_by_repo\": { \"$ORG/example-team\": \"token:permiso-del-equipo-de-laboratorio\" }, \"ratelimit\": true, \"ratelimit_reset\": $RESET_T }"
@@ -375,7 +398,9 @@ chain() { # chain <nombre> <respuestas> <opciones…>
   else no "T17/T18 $name, la cadena install → alta (rc $rc, estado $(estado_kind), carpeta: $(ls "$d" 2>/dev/null | tr '\n' ' ')): $(brief "$BASE/chain-$name.out" 500)"; fi
 }
 # la última respuesta («no») es la del repo de historias, que el alta pregunta al final
+if con_terminal "T17/T18 org, la cadena con el nombre contestado en una terminal"; then
 chain org $'acme-org\ngithub\nacme/harness-team-profile\n'"$BASE/perfil-org"$'\nn\nno' --audience org
+fi
 
 # ══ T4 · el repo del arnés privado ════════════════════════════════════════════════════════════════════════════════
 LAB_PERMIT="permiso-de-laboratorio-$(date +%s)"   # no es un secreto
@@ -388,6 +413,10 @@ else no "T4 privado sin permiso (rc $RC): $(brief "$BASE/t4a.out" 400)"; fi
 harness_lab_release_fresh_home; : > "$LAB_RELEASE_LOG"
 env TYCON_GITHUB_TOKEN="$LAB_PERMIT" "$REAL_NODE" "$PKG/index.js" --repo "$REPO" --profile minimal --yes < /dev/null > "$BASE/t4b.out" 2>&1; RC=$?
 PERM="$(python3 -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777)[2:])' "$(TYCON_DIR)/config.json" 2>/dev/null)"
+if [ "$EN_WINDOWS" = 1 ] && [ -f "$(TYCON_DIR)/config.json" ]; then
+  echo "⏭ npx-installer: T4 el 0600 de config.json NO MEDIDO en Windows: Windows no tiene los permisos de archivo de POSIX (chmod no cambia nada); el resto del caso sí se mide"
+  PERM=600
+fi
 if [ "$RC" -eq 0 ] && installed_ok && [ "$PERM" = 600 ] && grep -qF "$LAB_PERMIT" "$(TYCON_DIR)/config.json"; then ok "T4 con TYCON_GITHUB_TOKEN: instala y el permiso queda en ~/.tycon/config.json con 0600"
 else no "T4 con TYCON_GITHUB_TOKEN (rc $RC, config.json $PERM): $(brief "$BASE/t4b.out" 400)"; fi
 if [ "$(grep -c '"host":"codeload".*"auth":true' "$LAB_RELEASE_LOG")" = 0 ] && [ "$(requests '/tarball/')" -ge 1 ]; then ok "T4 con permiso baja por la API y la redirección a codeload va sin la credencial"
@@ -395,9 +424,11 @@ else no "T4 la redirección: codeload con credencial $(grep -c '"host":"codeload
 LEAKS="$(grep -rlF "$LAB_PERMIT" "$LAB_HOME" "$BASE/t4b.out" "$LAB_RELEASE_LOG" 2>/dev/null | grep -v '/.tycon/config.json$' || true)"
 if [ -z "$LEAKS" ]; then ok "T4 el valor del permiso no aparece en nada de lo escrito salvo config.json"; else no "T4 el permiso quedó escrito en: $(echo "$LEAKS" | tr '\n' ' ')"; fi
 harness_lab_release_fresh_home
+if con_terminal "T4 el permiso pedido sin eco en una terminal"; then
 LAB_PTY_DELAY=4 run_ix_tty "$LAB_PERMIT" --audience me --profile minimal --yes > "$BASE/t4c.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && installed_ok && grep -q 'pegá el permiso' "$BASE/t4c.out" && ! grep -qF "$LAB_PERMIT" "$BASE/t4c.out"; then ok "T4 en una terminal sin permiso: lo pide sin eco, lo guarda e instala"
 else no "T4 por terminal (rc $RC, eco $(grep -cF "$LAB_PERMIT" "$BASE/t4c.out")): $(brief "$BASE/t4c.out" 400)"; fi
+fi
 harness_lab_release_control '{ "auth": "none" }'
 
 # ══ T7 · sin red, 500, cortado, el tope: sale 1 con la causa y no deja nada ════════════════════════════════════════

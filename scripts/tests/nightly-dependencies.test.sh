@@ -14,7 +14,9 @@
 set -uo pipefail
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 NOC="$AQUI/scripts/nightly/dependencies/nightly-dependencies.js"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+# las rutas de la prueba van dentro de JSON, archivos y código de node: en Windows, en la forma que lee node
+. "$AQUI/scripts/tests/lib/native-path.sh"
+TMP="$(native_path "$(mktemp -d)")"; trap 'rm -rf "$TMP"' EXIT
 fallos=0; pasaron=0
 ok(){ echo "✅ nocturno-deps: $1"; pasaron=$((pasaron+1)); }
 no(){ echo "❌ nocturno-deps: $1"; fallos=$((fallos+1)); }

@@ -122,7 +122,12 @@ else no "T54 --help (rc $RC; pedidos $((($(log_lines)) - N0))): $(brief "$BASE/h
 PKG_CALLS="$LAB/package-manager-calls.log"
 make_path() { # make_path <carpeta> <herramienta…> — un PATH de mentira con esas herramientas reales y los gestores de paquetes de mentira
   local dir="$1" t real; shift; mkdir -p "$dir"
-  for t in "$@"; do real="$(command -v "$t")" && ln -sf "$real" "$dir/$t"; done
+  # En el bash de Git de Windows, ln -s copia, y un programa copiado fuera de su carpeta no encuentra sus .dll: ahí cada
+  # herramienta es un guion que corre la real en su lugar (como el git testigo de harness-lab.sh)
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) for t in "$@"; do real="$(command -v "$t")" && { printf '#!/bin/sh\nexec "%s" "$@"\n' "$real" > "$dir/$t"; chmod +x "$dir/$t"; }; done ;;
+    *) for t in "$@"; do real="$(command -v "$t")" && ln -sf "$real" "$dir/$t"; done ;;
+  esac
   for t in brew apt apt-get sudo winget; do printf '#!/bin/sh\necho "%s $*" >> "%s"\nexit 0\n' "$t" "$PKG_CALLS" > "$dir/$t"; chmod +x "$dir/$t"; done
 }
 BASICS=(bash uname rm mktemp tr env ls curl grep head printf)

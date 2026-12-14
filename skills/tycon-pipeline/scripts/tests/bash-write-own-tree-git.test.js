@@ -112,7 +112,7 @@ test('T3 OwnTreeScript_LocalCommits_FewGitCallsSameAnswer @fila-A364 — con com
 
 // 🔴 Falla con (lo encontró la revisión): separar las rutas de los commits propios con un carácter que puede estar en un
 //    nombre de archivo: la ruta cortada no aparece como tocada y el archivo cambiado pasa como el de main.
-test('T4 OwnTreeScript_OddFileName_StillSeenAsTouched @fila-A364 — un archivo cargado con un carácter de control en el nombre, cambiado en un commit propio, frena', (t) => {
+test('T4 OwnTreeScript_OddFileName_StillSeenAsTouched @fila-A364 — un archivo cargado con un carácter de control en el nombre, cambiado en un commit propio, frena', { skip: process.platform === 'win32' && 'Windows no permite caracteres de control en un nombre de archivo: el archivo raro no se puede crear (ni existir) ahí' }, (t) => {
   const L = lab(t);
   const guiones = path.join(L.clon, 'skills', 'tycon-pipeline', 'scripts');
   const raro = `mod-${String.fromCharCode(1)}raro.js`;

@@ -51,6 +51,8 @@ SK_ANTES="$(ls -A "$SK_REPO")"
 FAKEBIN="$T/bin"; mkdir -p "$FAKEBIN"
 for b in az engram curl codex claude codegraph; do
   printf '#!/bin/sh\necho "%s $*" >> "${LLAMADAS:?}"\nexit 0\n' "$b" > "$FAKEBIN/$b"; chmod +x "$FAKEBIN/$b"
+  # Windows: Node no lanza un guion sin extensión; cada binario de mentira lleva su lanzador .exe (scripts/tests/lib/fake-tool.js)
+  node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$FAKEBIN/$b" || exit 1
 done
 
 # ── el ambiente «de afuera»: nada configurado, nada del ambiente de quien corre ────────────────────

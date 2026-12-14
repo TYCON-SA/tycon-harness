@@ -73,6 +73,7 @@ fi
 echo "\$YAML"; exit 0
 STUB
   chmod +x "$LAB/bin/$1"
+  node "$TCG/scripts/tests/lib/fake-tool.js" shim "$LAB/bin/$1" || exit 1   # Windows: Node no lanza un guion sin extensión; el stub lleva su .exe
 }
 
 run_observer() { # $1=PATH-extra  -> imprime el proposed_by del instinct escrito
@@ -90,7 +91,7 @@ run_observer() { # $1=PATH-extra  -> imprime el proposed_by del instinct escrito
 mk_stub claude claude
 R=$(run_observer); ESPERADAS=$((ESPERADAS+1))
 echo "$R" | grep "claude/claude-haiku" >/dev/null && ok "solo-claude → Haiku" || bad "solo-claude" "esperaba claude/haiku, dio: $R"
-rm -f "$LAB/bin/claude"
+rm -f "$LAB/bin/claude" "$LAB/bin/claude.exe"
 
 # ── 2. Solo codex en PATH (dev SOLO-Codex) → proposed_by codex/gpt-5.4-mini ──
 mk_stub codex codex
@@ -137,7 +138,7 @@ else
 fi
 
 # ── 5. Ningún CLI de modelo → exit 0 limpio, no escribe nada (borra SOLO los stubs, no node/curl) ──
-rm -f "$LAB/bin/claude" "$LAB/bin/codex" "$LAB/bin/ollama"
+rm -f "$LAB/bin/claude" "$LAB/bin/codex" "$LAB/bin/ollama" "$LAB/bin/claude.exe" "$LAB/bin/codex.exe" "$LAB/bin/ollama.exe"
 HOME="$LAB" TYCON_INSTINCT_OBS_DIR="$OBSDIR" PATH="$LAB/bin:/usr/bin:/bin" \
   node "$OBS" --since "$MONTH" >/dev/null 2>&1; RC=$?
 [ "$RC" = "0" ] && ok "sin ejecutor → exit 0 limpio" || bad "sin-ejecutor" "exit $RC, esperaba 0"

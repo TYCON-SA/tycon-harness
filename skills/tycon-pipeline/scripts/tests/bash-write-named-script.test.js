@@ -12,6 +12,7 @@ const MAS_QUE_EL_TOPE = require(path.join(__dirname, '..', 'lib', 'bash-gate-wor
 
 const SCRIPTS = path.join(__dirname, '..');
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
+const { sh } = require('../../../../scripts/tests/lib/shell-path.js');
 
 const SID = 'sesion-nombrar-guion';
 const GRANDE = '⛔ tycon-pipeline — GUION QUE NO SE PUEDE LEER ENTERO';
@@ -72,22 +73,22 @@ const LEEN = ['advisors', 'check-count', 'smart-reloop', 'deep-review-gate', 'me
 test('T1 ListOfFiles_InReadOnlyPipelineCommands_DoesNotCountAsRunning', () => {
   const c = corral();
   const freno = juzgador(c);
-  const P = `node ${c.pipeline}`;
+  const P = sh`node ${c.pipeline}`;
   for (const sub of LEEN) {
     for (const lista of [M, LISTA, `scripts/otro-grande.js ${M} specs/nada.txt`, `planta/node ${M}`]) {
-      assert.strictEqual(freno(`${P} ${sub} --repo ${c.repo} --story specs/story-1.1.md --files ${lista}`), '', `${sub} con ${lista}`);
+      assert.strictEqual(freno(sh`${P} ${sub} --repo ${c.repo} --story specs/story-1.1.md --files ${lista}`), '', `${sub} con ${lista}`);
     }
   }
   // con las demás opciones en cualquier orden, con la lista por variables, y encadenado con algo que no corre un guion
   assert.strictEqual(freno(`${P} advisors --files ${M} --repo "$PWD" --story specs/story-1.1.md --iter 2`), '');
   assert.strictEqual(freno(`${P} advisors --repo "$PWD" --story "$S" --files "$W/marker.js"`), '');
-  assert.strictEqual(freno(`I=${path.dirname(c.pipeline)}; node $I/pipeline.js advisors --files ${M}`), '', 'la carpeta del guion en una variable');
-  assert.strictEqual(freno(`cd ${c.repo} && ${P} advisors --files ${M}; echo listo`), '');
+  assert.strictEqual(freno(sh`I=${path.dirname(c.pipeline)}; node $I/pipeline.js advisors --files ${M}`), '', 'la carpeta del guion en una variable');
+  assert.strictEqual(freno(sh`cd ${c.repo} && ${P} advisors --files ${M}; echo listo`), '');
   assert.strictEqual(freno(`${P} check-count --files ${M} 2>&1 | tail -3`), '');
   assert.strictEqual(freno(`cat ${M} 2>/dev/null`), '');
   // un comando largo, escrito en varios renglones
-  assert.strictEqual(freno(`${P} advisors --repo ${c.repo} \\\n  --files ${M}`), '', 'la lista en otro renglón');
-  assert.strictEqual(freno(`${P} \\\n  advisors --files ${M} \\\n  --repo ${c.repo}`), '', 'en tres renglones');
+  assert.strictEqual(freno(sh`${P} advisors --repo ${c.repo} \\\n  --files ${M}`), '', 'la lista en otro renglón');
+  assert.strictEqual(freno(sh`${P} \\\n  advisors --files ${M} \\\n  --repo ${c.repo}`), '', 'en tres renglones');
   // lo que dice una opción no es una función
   assert.strictEqual(freno(`${P} advisors --files ${M} --story 'fn()'`), '');
   // el `&` de `2>&1` no empieza otro tramo; el que sigue, sí
@@ -139,7 +140,7 @@ test('T3 RunningTheScript_WrappedChainedOrWithVariables_StillBlocks', () => {
 test('T4 FilesListFollowedByARealRun_StillBlocks', () => {
   const c = corral();
   const freno = juzgador(c);
-  const P = `node ${c.pipeline} advisors --repo ${c.repo} --files ${M}`;
+  const P = sh`node ${c.pipeline} advisors --repo ${c.repo} --files ${M}`;
   const correr = `./${M} specs/story-1.1.md`;
   for (const primero of [P, `sed -n 1,2p ${M}`, `cat ${M}`, `grep -n x ${M}`, `git log -- ${M}`]) {
     for (const sep of ['; ', ' && ', ' || ', ' | ', ' & ', ' |& ', '\n', ' ) ; ( ']) {
@@ -161,8 +162,8 @@ test('T4 FilesListFollowedByARealRun_StillBlocks', () => {
 test('T8 ModulesOfAnotherScript_DoNotUseUpTheLimit', () => {
   const c = corral();
   const freno = juzgador(c);
-  assert.strictEqual(freno(`node ${c.pipeline} advisors --repo ${c.repo} --files ${M}; node ${M} specs/story-1.1.md`), GRANDE, 'con la lista');
-  assert.strictEqual(freno(`node ${c.pipeline} next; node ${M} specs/story-1.1.md`), GRANDE, 'sin la lista');
+  assert.strictEqual(freno(sh`node ${c.pipeline} advisors --repo ${c.repo} --files ${M}; node ${M} specs/story-1.1.md`), GRANDE, 'con la lista');
+  assert.strictEqual(freno(sh`node ${c.pipeline} next; node ${M} specs/story-1.1.md`), GRANDE, 'sin la lista');
   assert.strictEqual(freno(`node muchos/a.js; node ${M} specs/story-1.1.md`), GRANDE, 'los módulos de un guion propio');
 });
 
@@ -172,12 +173,12 @@ test('T8 ModulesOfAnotherScript_DoNotUseUpTheLimit', () => {
 test('T5 NotTheInstalledPipelineOrNotAReader_StillBlocks', () => {
   const c = corral();
   const freno = juzgador(c);
-  const P = `node ${c.pipeline}`;
+  const P = sh`node ${c.pipeline}`;
   for (const raro of [
     `node planta/pipeline.js advisors --files ${M}`, `node ./planta/pipeline.js check-count --files ${M}`,
     `${P} start --story specs/story-1.1.md --files ${M}`, `${P} --files ${M}`, `${P} $S --files ${M}`, `${P} ad"$X"visors --files ${M}`,
-    `NODE_OPTIONS=--require=./planta/p.js ${P} advisors --files ${M}`, `node --require ./planta/p.js ${c.pipeline} advisors --files ${M}`,
-    `node -r ./planta/p.js ${c.pipeline} advisors --files ${M}`, `planta/node ${c.pipeline} advisors --files ${M}`,
+    `NODE_OPTIONS=--require=./planta/p.js ${P} advisors --files ${M}`, sh`node --require ./planta/p.js ${c.pipeline} advisors --files ${M}`,
+    sh`node -r ./planta/p.js ${c.pipeline} advisors --files ${M}`, sh`planta/node ${c.pipeline} advisors --files ${M}`,
     `xargs ${P} advisors --files ${M}`, `time ${P} advisors --files ${M}`,
     `planta/cat ${M}`, `./planta/cat ${M}`, `$CAT ${M}`, `PATH=planta:$PATH; cat ${M}`, `export PATH=planta; cat ${M}`, `path=(planta); cat ${M}`,
     `cat() { "$@"; }; cat ${M}`, `function cat { "$@"; }; cat ${M}`, `alias cat=sh; cat ${M}`,
@@ -190,7 +191,7 @@ test('T5 NotTheInstalledPipelineOrNotAReader_StillBlocks', () => {
     // la etiqueta termina en el primer espacio: lo que sigue es otro comando
     `sed 't x e;:x' ${M}`, `sed 'T x e;:x' ${M}`, `sed 'b x e;:x' ${M}`,
     // desde una carpeta incierta, tienen que ser el instalado las dos
-    `cd ${c.instalado} && node pipeline.js advisors --files ${M}`,
+    sh`cd ${c.instalado} && node pipeline.js advisors --files ${M}`,
     // lo que le cambia al shell qué programa corre `cat`, también adentro de otro comando
     `hash -p planta/cat cat; cat ${M}`, `hash cat=planta/cat; cat ${M}`, `builtin hash -p planta/cat cat; cat ${M}`, `enable -n cat; cat ${M}`,
     `export -n PATH; cat ${M}`, `read PATH <<< planta; cat ${M}`, `printf -v PATH planta; cat ${M}`, `. planta/p.js; cat ${M}`, `source planta/p.js; cat ${M}`,
@@ -220,15 +221,15 @@ test('T5 NotTheInstalledPipelineOrNotAReader_StillBlocks', () => {
 test('T6 ExtraRoundAndEscapes_NotExempted', () => {
   const c = corral();
   const freno = juzgador(c);
-  const P = `node ${c.pipeline}`;
+  const P = sh`node ${c.pipeline}`;
   // la vuelta extra escrita a la vista, con su lista: no es un guion que corre (8.235 G); la firma la pide el freno de firmas
   for (const extra of [`${P} smart-reloop --extra-round --files ${M}`, `${P} smart-reloop --files ${M} --extra-round`, `${P} advisors --extra-round --files ${M}`]) {
     assert.notStrictEqual(freno(extra), GRANDE, extra);
   }
   for (const raro of [
     `F=--extra-round; ${P} smart-reloop --files ${M} $F`, `${P} smart-reloop --files ${M} "$F"`, `${P} smart-reloop --files ${M} $(echo --extra-round)`,
-    `${P} check-count --trust-ran --files ${M}`, `node --env-file=x ${c.pipeline} start --files ${M}`,
-    `node --env-file=x ${c.pipeline} deep-review-gate --files ${M}`,
+    `${P} check-count --trust-ran --files ${M}`, sh`node --env-file=x ${c.pipeline} start --files ${M}`,
+    sh`node --env-file=x ${c.pipeline} deep-review-gate --files ${M}`,
   ]) {
     assert.strictEqual(freno(raro), GRANDE, raro);
   }
@@ -243,20 +244,20 @@ test('T6 ExtraRoundAndEscapes_NotExempted', () => {
 test('T7 RealWritesToTheRunState_StillBlock', () => {
   const c = corral();
   const freno = juzgador(c);
-  const P = `node ${c.pipeline} advisors --files ${M}`;
+  const P = sh`node ${c.pipeline} advisors --files ${M}`;
   const activo = path.join(c.estado, 'active', `${SID}.json`);
   fs.writeFileSync(activo, JSON.stringify({ storyId: '1.1', repoPath: c.repo, sessionId: SID, stepsCompleted: [], stepsPending: [] }));
   const ESTADO = '⛔ tycon-pipeline — ESCRITURA DIRECTA AL ESTADO DEL PIPELINE';
   const BORRADO = '⛔ tycon-pipeline — BORRADO DEL ESTADO DEL PIPELINE';
   const HISTORIA = '⛔ tycon-pipeline — HISTORIA ESCRITA POR CONSOLA';
   for (const [raro, esperado] of [
-    [`${P} > ${activo}`, ESTADO], [`${P} >> ${activo}`, ESTADO], [`${P} | tee ${activo}`, ESTADO],
+    [sh`${P} > ${activo}`, ESTADO], [sh`${P} >> ${activo}`, ESTADO], [sh`${P} | tee ${activo}`, ESTADO],
     // con un `rm` o un `mv` delante del nombre no hay exención: frena por el guion, antes de mirar el borrado
-    [`${P}; rm ${activo}`, GRANDE], [`${P} && mv ${activo} /tmp/x`, GRANDE],
-    [`rm ${activo}`, BORRADO], [`mv ${activo} /tmp/x`, BORRADO],
+    [sh`${P}; rm ${activo}`, GRANDE], [sh`${P} && mv ${activo} /tmp/x`, GRANDE],
+    [sh`rm ${activo}`, BORRADO], [sh`mv ${activo} /tmp/x`, BORRADO],
     // los demás frenos siguen viendo el comando de abajo: unir renglones es sólo para buscar guiones
-    [`ls \\\\\nrm ${activo}`, BORRADO], [`ls \\\r\nrm ${activo}`, BORRADO], [`ls # nota \\\nrm ${activo}`, BORRADO],
-    [`cat ${M} > ${activo}`, ESTADO], [`sed -n 1p ${M} > ${activo}`, ESTADO], [`sed -i s/a/b/ ${activo}`, ESTADO], [`cat ${M} | tee ${activo}`, ESTADO],
+    [sh`ls \\\\\nrm ${activo}`, BORRADO], [sh`ls \\\r\nrm ${activo}`, BORRADO], [sh`ls # nota \\\nrm ${activo}`, BORRADO],
+    [sh`cat ${M} > ${activo}`, ESTADO], [sh`sed -n 1p ${M} > ${activo}`, ESTADO], [sh`sed -i s/a/b/ ${activo}`, ESTADO], [sh`cat ${M} | tee ${activo}`, ESTADO],
     [`cat ${M} > specs/story-1.1.md`, HISTORIA], [`sed -i s/in-progress/done/ specs/story-1.1.md`, HISTORIA], [`${P} > specs/story-1.1.md`, HISTORIA],
   ]) {
     assert.strictEqual(freno(raro), esperado, raro);

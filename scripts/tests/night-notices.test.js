@@ -267,7 +267,8 @@ test('T85 CopyAge_StalePhotoWithOldCopyIsUnknown_FreshCopyIsNotRunning_FreshPhot
     assert.ok(copyDays.some((d) => u[k].includes(d)), `${k}: no dice de cuándo es la copia (${copyDays.join(' o ')}):\n${u[k]}`);
     assert.doesNotMatch(u[k], /NO EST[ÁA]N? CORRIENDO|NO SE ESTÁ GENERANDO|no dejó snapshot/, `${k}: acusa al nocturno con una copia vieja`);
   }
-  assert.match(unknown.deps, /git -C .* fetch origin/, 'no dice cómo traer la copia');
+  // con una barra invertida en la carpeta (Windows) el aviso dice dónde pararse en vez de ponerla entre comillas
+  assert.match(unknown.deps, /git -C .* fetch origin|git fetch origin, parado en /, 'no dice cómo traer la copia');
   assert.strictEqual((unknown.all.match(/fetch origin/g) || []).length, 1, 'el comando para traerla se dice una sola vez');
 
   // la misma foto vencida con la copia traída recién: ahí sí, el nocturno no corrió

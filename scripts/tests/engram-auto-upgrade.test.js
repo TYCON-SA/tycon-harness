@@ -428,7 +428,8 @@ test('takeLock_ElDeUnProcesoMuertoSeRetoma_yCadaUnoSueltaSoloElPropio', () => {
     assert.ok(soltar, 'el candado de un proceso muerto se retoma');
     assert.strictEqual(fs.readFileSync(path.join(st, A.LOCK), 'utf8'), String(process.pid));
     assert.strictEqual(A.takeLock(st), null, 'el propio, vivo, no se toma dos veces');
-    fs.writeFileSync(path.join(st, A.LOCK), '1');   // otro lo tomó en el medio
+    // otro lo tomó en el medio: un proceso vivo que no es éste (el que lanzó la prueba; el pid 1 no existe en Windows)
+    fs.writeFileSync(path.join(st, A.LOCK), String(process.ppid));
     soltar();
     assert.ok(fs.existsSync(path.join(st, A.LOCK)), 'no borra el candado de otro');
     // un candado de más de una hora es viejo aunque su número lo tenga hoy otro proceso vivo

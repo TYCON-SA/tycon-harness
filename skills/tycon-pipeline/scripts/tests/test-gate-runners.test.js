@@ -15,6 +15,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// en Windows Node no lanza un guion sin extensión: cada herramienta falsa lleva su lanzador .exe al lado (T-1076)
+const { windowsShim } = require('../../../../scripts/tests/lib/fake-tool.js');
 
 const SCRIPTS = path.resolve(__dirname, '..');
 const TEST_GATE = path.join(SCRIPTS, 'test-gate.sh');
@@ -30,7 +32,7 @@ const junit = (casos, fallas = 0) => `<?xml version="1.0"?><testsuites><testsuit
 /** Una carpeta de herramientas falsas. Leen FAKE_CASES y FAKE_FAILURES; python rechaza --cov si FAKE_SIN_COV=1. */
 function herramientas() {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-bin-'));
-  const sh = (nombre, cuerpo) => { const f = path.join(bin, nombre); fs.writeFileSync(f, `#!/usr/bin/env bash\n${cuerpo}\n`); fs.chmodSync(f, 0o755); };
+  const sh = (nombre, cuerpo) => { const f = path.join(bin, nombre); fs.writeFileSync(f, `#!/usr/bin/env bash\n${cuerpo}\n`); fs.chmodSync(f, 0o755); windowsShim(f); };
   const nodeEscribe = `node -e 'const n=+(process.env.FAKE_CASES||2),f=+(process.env.FAKE_FAILURES||0);require("fs").mkdirSync(require("path").dirname(process.argv[1]),{recursive:true});require("fs").writeFileSync(process.argv[1], ${JSON.stringify('<?xml version="1.0"?><testsuites><testsuite name="s">')}+Array.from({length:n},(_,i)=>i<f?"<testcase name=\\"t"+i+"\\"><failure/></testcase>":"<testcase name=\\"t"+i+"\\"/>").join("")+"</testsuite></testsuites>")'`;
   sh('python', `
 for a in "$@"; do
@@ -145,6 +147,7 @@ test('@story-8.48 @ac-9 T11 TestGate_DeclaredRunner_UsedWithPlaceholder', () => 
     stack: { code_extensions: ['.ex'], test_runners: [{ name: 'elixir', detect: 'mix.exs', command: 'mix test --junit {results}/j.xml', results: { format: 'junit', path: '{results}/j.xml' } }] } }));
   fs.writeFileSync(path.join(bin, 'mix'), `#!/usr/bin/env bash\nnode -e 'require("fs").writeFileSync(process.argv[1], ${JSON.stringify(junit(4))})' "$3"\n`);
   fs.chmodSync(path.join(bin, 'mix'), 0o755);
+  windowsShim(path.join(bin, 'mix'));
   const d = repo({ 'mix.exs': 'defmodule X do end\n', 'lib/a.ex': 'x\n' }, ['lib/a.ex']);
   const r = correr(d, { bin, extra: { TYCON_GUIDES_DIR: arbol } });
   assert.equal(r.status, 0, r.out);
@@ -342,6 +345,7 @@ ${cuerpo}
 echo "npx falso: no sé correr $*" >&2; exit 127
 `);
   fs.chmodSync(path.join(bin, 'npx'), 0o755);
+  windowsShim(path.join(bin, 'npx'));
   return bin;
 }
 const ANGULAR = {
@@ -468,6 +472,7 @@ ${cuerpo}
 echo "npx falso: no sé correr $*" >&2; exit 127
 `);
   fs.chmodSync(path.join(bin, 'npx'), 0o755);
+  windowsShim(path.join(bin, 'npx'));
   return bin;
 }
 

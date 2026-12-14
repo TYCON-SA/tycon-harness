@@ -23,6 +23,8 @@ test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 // el doble no es ejecutable en el repo (se corre con bash): el alta lo lanza por un envoltorio
 const AZ_DOBLE = path.join(tmp, 'az');
 fs.writeFileSync(AZ_DOBLE, `#!/usr/bin/env bash\nexec bash ${JSON.stringify(FAKE_AZ)} "$@"\n`, { mode: 0o755 });
+// en Windows Node no lanza un guion sin extensión: el envoltorio lleva su lanzador .exe al lado
+require('./lib/fake-tool.js').windowsShim(AZ_DOBLE);
 
 // identificadores con la forma de un GUID, armados acá (no escritos enteros: un GUID suelto en un archivo es lo que T15 busca)
 const guid = (c) => [8, 4, 4, 4, 12].map((n) => c.repeat(n)).join('-');

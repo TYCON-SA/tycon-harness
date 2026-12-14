@@ -21,7 +21,7 @@ no(){ casos=$((casos+1)); echo "❌ auditar-deps: $1"; fallos=$((fallos+1)); }
 # ── El comando externo, de mentira ────────────────────────────────────────────────────────────
 # El guión le pasa al hijo TYCON_DEP_REAL con el nombre del comando que reemplaza, así que el
 # doble sabe si le tocó ser npm o dotnet. Sin esto haría falta red y una versión concreta de npm.
-cat > "$TMP/doble.sh" <<'DOBLE'
+cat > "$TMP/doble" <<'DOBLE'
 #!/usr/bin/env bash
 case "${TYCON_DEP_REAL}:$1" in
   npm:audit)      [ -f "$FIX/npm.json" ] && cat "$FIX/npm.json";     exit "${NPM_EXIT:-0}" ;;
@@ -35,10 +35,13 @@ case "${TYCON_DEP_REAL}:$1" in
 esac
 exit 0
 DOBLE
-chmod +x "$TMP/doble.sh"
+chmod +x "$TMP/doble"
+# en Windows Node no lanza un guion de sh: cada doble lleva su lanzador .exe (scripts/tests/lib/fake-tool.js), y por eso
+# los dobles no llevan extensión (con «.sh», Node prueba ese archivo tal cual y sale EFTYPE)
+node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/doble" || exit 1
 
 repo(){ rm -rf "$TMP/repo"; mkdir -p "$TMP/repo"; : > "$TMP/repo/package-lock.json"; }
-corre(){ FIX="$TMP" TYCON_DEP_CMD="$TMP/doble.sh" TYCON_DEP_TODAY="${HOY:-2026-09-01}" \
+corre(){ FIX="$TMP" TYCON_DEP_CMD="$TMP/doble" TYCON_DEP_TODAY="${HOY:-2026-09-01}" \
          node "$GUION" --repo "$TMP/repo" "$@" >"$TMP/out.txt" 2>&1; echo $?; }
 
 limpio='{"vulnerabilidades":0,"vulnerabilities":{},"metadata":{"vulnerabilities":{"critical":0,"high":0,"moderate":0,"low":0}}}'
@@ -209,7 +212,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 # ── 13. un repo que no existe no se lee como limpio ──────────────────────────────────────────
-rc=$(FIX="$TMP" TYCON_DEP_CMD="$TMP/doble.sh" node "$GUION" --repo "$TMP/no-existe" --type npm >"$TMP/out.txt" 2>&1; echo $?)
+rc=$(FIX="$TMP" TYCON_DEP_CMD="$TMP/doble" node "$GUION" --repo "$TMP/no-existe" --type npm >"$TMP/out.txt" 2>&1; echo $?)
 [ "$rc" -eq 2 ] && ok "un repo inexistente sale 2" || no "repo inexistente salió $rc"
 
 # ── 14. faltar argumentos es error de uso, no un verde ───────────────────────────────────────
@@ -267,16 +270,17 @@ rc=$(corre --type npm --block)
 # imágenes de análisis, el ingreso al host); sin reintento, un tropiezo de red frena un cambio sano.
 # 🔴 Lo que NO cambia: si tras los reintentos sigue sin poder, es "no pude medir" (exit 2). El
 # reintento acorta la ventana del tropiezo; no convierte un no-medido en un verde.
-cat > "$TMP/npm-flaky.sh" <<'FLAKY'
+cat > "$TMP/npm-flaky" <<'FLAKY'
 #!/usr/bin/env bash
 # falla las primeras N veces (contador en un archivo) y después contesta bien
 C="$FIX/intentos"; n=$(cat "$C" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "$C"
 if [ "$n" -le "${FALLAR_HASTA:-1}" ]; then echo '{"error":{}}'; exit 1; fi
 cat "$FIX/npm.json"; exit 0
 FLAKY
-chmod +x "$TMP/npm-flaky.sh"
+chmod +x "$TMP/npm-flaky"
+node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/npm-flaky" || exit 1
 repo; echo "$limpio" > "$TMP/npm.json"; rm -f "$TMP/intentos"
-rc=$(FIX="$TMP" FALLAR_HASTA=1 TYCON_DEP_CMD="$TMP/npm-flaky.sh" TYCON_DEP_TODAY=2026-09-01 TYCON_DEP_WAIT_MS=50 \
+rc=$(FIX="$TMP" FALLAR_HASTA=1 TYCON_DEP_CMD="$TMP/npm-flaky" TYCON_DEP_TODAY=2026-09-01 TYCON_DEP_WAIT_MS=50 \
      node "$GUION" --repo "$TMP/repo" --type npm --block >"$TMP/out.txt" 2>&1; echo $?)
 { [ "$rc" -eq 0 ] && [ "$(cat "$TMP/intentos")" -ge 2 ]; } \
   && ok "🔴 un tropiezo del registro se reintenta y la medición sale (intentos: $(cat "$TMP/intentos"))" \
@@ -288,15 +292,16 @@ rc=$(FIX="$TMP" FALLAR_HASTA=1 TYCON_DEP_CMD="$TMP/npm-flaky.sh" TYCON_DEP_TODAY
 # espera, el paso por formulario de un producto —33 llamadas— se come 40 minutos contra un techo
 # de 60 por trabajo. Lo normal es ~1 segundo por formulario: el corte se pone treinta veces más
 # arriba, y lo que se corta es "no pude medir" con su motivo, nunca un verde.
-cat > "$TMP/npm-colgado.sh" <<'COLGADO'
+cat > "$TMP/npm-colgado" <<'COLGADO'
 #!/usr/bin/env bash
 sleep 30
 echo '{"vulnerabilities":{},"metadata":{"vulnerabilities":{"critical":0,"high":0,"moderate":0,"low":0}}}'
 COLGADO
-chmod +x "$TMP/npm-colgado.sh"
+chmod +x "$TMP/npm-colgado"
+node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/npm-colgado" || exit 1
 repo
 INICIO=$(date +%s)
-rc=$(FIX="$TMP" TYCON_DEP_CMD="$TMP/npm-colgado.sh" TYCON_DEP_TODAY=2026-09-01 \
+rc=$(FIX="$TMP" TYCON_DEP_CMD="$TMP/npm-colgado" TYCON_DEP_TODAY=2026-09-01 \
      TYCON_DEP_TIMEOUT_MS=400 TYCON_DEP_ATTEMPTS=1 \
      node "$GUION" --repo "$TMP/repo" --type npm --block >"$TMP/out.txt" 2>&1; echo $?)
 TARDO=$(( $(date +%s) - INICIO ))
@@ -306,7 +311,7 @@ TARDO=$(( $(date +%s) - INICIO ))
 
 # …y el corte NO se lleva puesta una medición legítima que tarda un poco
 repo; echo "$limpio" > "$TMP/npm.json"
-rc=$(FIX="$TMP" TYCON_DEP_CMD="$TMP/doble.sh" TYCON_DEP_TODAY=2026-09-01 TYCON_DEP_TIMEOUT_MS=30000 \
+rc=$(FIX="$TMP" TYCON_DEP_CMD="$TMP/doble" TYCON_DEP_TODAY=2026-09-01 TYCON_DEP_TIMEOUT_MS=30000 \
      node "$GUION" --repo "$TMP/repo" --type npm --block >"$TMP/out.txt" 2>&1; echo $?)
 [ "$rc" -eq 0 ] && ok "…y una medición normal no se corta" || no "🔴 el corte se llevó una medición buena (rc=$rc)"
 
@@ -318,7 +323,7 @@ rc=$(FIX="$TMP" TYCON_DEP_CMD="$TMP/doble.sh" TYCON_DEP_TODAY=2026-09-01 TYCON_D
 # no amplificar una caída.
 rm -f "$TMP/intentos"
 INICIO=$(date +%s)
-rc=$(FIX="$TMP" FALLAR_HASTA=99 TYCON_DEP_CMD="$TMP/npm-flaky.sh" TYCON_DEP_TODAY=2026-09-01 \
+rc=$(FIX="$TMP" FALLAR_HASTA=99 TYCON_DEP_CMD="$TMP/npm-flaky" TYCON_DEP_TODAY=2026-09-01 \
      TYCON_DEP_WAIT_MS=5000 TYCON_DEP_BUDGET_MS=300 \
      node "$GUION" --repo "$TMP/repo" --type npm >"$TMP/out.txt" 2>&1; echo $?)
 TARDO=$(( $(date +%s) - INICIO ))
@@ -327,7 +332,7 @@ TARDO=$(( $(date +%s) - INICIO ))
   || no "🔴 el reintento se estiró sin techo: ${TARDO}s (rc=$rc)"
 
 rm -f "$TMP/intentos"
-rc=$(FIX="$TMP" FALLAR_HASTA=99 TYCON_DEP_CMD="$TMP/npm-flaky.sh" TYCON_DEP_TODAY=2026-09-01 TYCON_DEP_WAIT_MS=50 \
+rc=$(FIX="$TMP" FALLAR_HASTA=99 TYCON_DEP_CMD="$TMP/npm-flaky" TYCON_DEP_TODAY=2026-09-01 TYCON_DEP_WAIT_MS=50 \
      node "$GUION" --repo "$TMP/repo" --type npm --block >"$TMP/out.txt" 2>&1; echo $?)
 { [ "$rc" -eq 2 ] && grep -q "NO MEDIDO" "$TMP/out.txt"; } \
   && ok "…y si NUNCA contesta, sigue siendo NO MEDIDO (exit 2), no un verde" \
@@ -346,7 +351,7 @@ cat > "$TMP/repo/sub/pending-vulnerabilities.json" <<'D'
 { "revision": "2026-12-31", "paquetes": [ {"paquete":"browserslist","advisories":["GHSA-73wf"]}, {"paquete":"handlebars","advisories":["GHSA-2qvq"]} ] }
 D
 ( cd "$TMP/repo" && git init -q . && git add -A >/dev/null 2>&1 && git -c user.email=t@t -c user.name=t commit -qm x ) >/dev/null 2>&1   # la raíz ES un repo git: la declaración igual se busca en --repo
-rc=$(FIX="$TMP" TYCON_DEP_CMD="$TMP/doble.sh" TYCON_DEP_TODAY=2026-09-01 node "$GUION" --repo "$TMP/repo/sub" --type npm --block >"$TMP/out.txt" 2>&1; echo $?)
+rc=$(FIX="$TMP" TYCON_DEP_CMD="$TMP/doble" TYCON_DEP_TODAY=2026-09-01 node "$GUION" --repo "$TMP/repo/sub" --type npm --block >"$TMP/out.txt" 2>&1; echo $?)
 [ "$rc" -eq 0 ] && ok "con --repo en una subcarpeta la deuda declarada se lee AHÍ (el gateway entra en silencio)" \
   || no "subcarpeta: no leyó la declaración de la subcarpeta — rc=$rc: $(head -3 "$TMP/out.txt" | tr '\n' ' ')"
 rm -f "$TMP/repo/sub/pending-vulnerabilities.json"
@@ -354,7 +359,7 @@ cp "$TMP/repo/sub/../package-lock.json" /dev/null 2>&1 || true
 cat > "$TMP/repo/pending-vulnerabilities.json" <<'D'
 { "revision": "2026-12-31", "paquetes": [ {"paquete":"browserslist","advisories":["GHSA-73wf"]}, {"paquete":"handlebars","advisories":["GHSA-2qvq"]} ] }
 D
-rc=$(FIX="$TMP" TYCON_DEP_CMD="$TMP/doble.sh" TYCON_DEP_TODAY=2026-09-01 node "$GUION" --repo "$TMP/repo/sub" --type npm --block >"$TMP/out.txt" 2>&1; echo $?)
+rc=$(FIX="$TMP" TYCON_DEP_CMD="$TMP/doble" TYCON_DEP_TODAY=2026-09-01 node "$GUION" --repo "$TMP/repo/sub" --type npm --block >"$TMP/out.txt" 2>&1; echo $?)
 [ "$rc" -eq 1 ] && ok "…y la declaración de la RAÍZ no ampara a la subcarpeta: cada programa declara su deuda" \
   || no "subcarpeta: la declaración de la raíz amparó a la subcarpeta — rc=$rc"
 
@@ -377,7 +382,7 @@ v = {f"paquete-numero-{i:03d}": {"severity": "high",
 json.dump({"vulnerabilities": v, "metadata": {"vulnerabilities":
           {"critical": 0, "high": 60, "moderate": 0, "low": 0}}}, open(sys.argv[1], "w"))
 GRANDE
-salida=$(FIX="$TMP" TYCON_DEP_CMD="$TMP/doble.sh" TYCON_DEP_TODAY=2026-09-01 \
+salida=$(FIX="$TMP" TYCON_DEP_CMD="$TMP/doble" TYCON_DEP_TODAY=2026-09-01 \
   node -e '
     const {spawnSync} = require("child_process");
     const r = spawnSync(process.execPath, [process.argv[1], "--repo", process.argv[2], "--type", "npm", "--json"],
@@ -540,7 +545,7 @@ v=$(corre_win "$W/solo")
 case "$v" in *'"ok":false'*'no se pudo ejecutar npm: hay npm.cmd en'*'npm-cli.js'*) ok "T14 8.319 Windows con npm.cmd sin npm-cli.js: no mide y lo dice" ;; *) no "T14 8.319 sin npm-cli.js: $v" ;; esac
 v=$(corre_win "$W/solo" darwin)
 case "$v" in *'npm-cli.js'*) no "T14 8.319 fuera de Windows buscó npm-cli.js: $v" ;; *) ok "T14 8.319 fuera de Windows, npm como hoy" ;; esac
-v=$( TYCON_DEP_CMD="$TMP/doble.sh" PATH="$W/vacio:$PATH" node -e '
+v=$( TYCON_DEP_CMD="$TMP/doble" PATH="$W/vacio:$PATH" node -e '
   const a = require(process.argv[1]); console.log(JSON.stringify(a.correr("npm", ["--version"], process.cwd(), 0, { plataforma: "win32" })));' "$GUION" )
 case "$v" in *'no hay npm.cmd'*) no "T14 8.319 con TYCON_DEP_CMD igual buscó npm.cmd: $v" ;; *) ok "T14 8.319 con TYCON_DEP_CMD, como hoy" ;; esac
 

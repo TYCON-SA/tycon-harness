@@ -50,7 +50,7 @@ function corral() {
 // T1 BashWriteGateFailures_AreLoggedNotSwallowed
 // 🔴 Falla con: cualquiera de los tres `catch` sin rastro (el lector de historias, la copia de una historia, el cupo
 //    ad-hoc).
-test('T1 BashWriteGateFailures_AreLoggedNotSwallowed', () => {
+test('T1 BashWriteGateFailures_AreLoggedNotSwallowed', (t) => {
   const { home, repo } = corral();
   try {
     // el lector de historias no carga: al crear un .md nuevo y al mirar una historia que se escribe
@@ -82,7 +82,8 @@ test('T1 BashWriteGateFailures_AreLoggedNotSwallowed', () => {
     fs.writeFileSync(path.join(repo, 'cerrado'), '#!/usr/bin/env python3\nprint(1)\n');
     fs.chmodSync(path.join(repo, 'cerrado'), 0o111);
     r = correr({ home, cwd: repo, command: './cerrado specs/story-x.md', romper: [] });
-    if (!(typeof process.getuid === 'function' && process.getuid() === 0)) assert.match(r.log, /EACCES/, 'el guion que no se pudo leer queda dicho');
+    if (process.platform === 'win32') t.diagnostic('NO MEDIDO en Windows: el guion ilegible — Windows no tiene permisos de POSIX, chmod 0o111 no quita la lectura y no hay EACCES');
+    else if (!(typeof process.getuid === 'function' && process.getuid() === 0)) assert.match(r.log, /EACCES/, 'el guion que no se pudo leer queda dicho');
     fs.rmSync(path.join(home, '.claude'), { recursive: true, force: true });
     r = correr({ home, cwd: repo, command: './no-existe specs/story-x.md', romper: [] });
     assert.strictEqual(r.log, '', 'el que no existe no es una falla');

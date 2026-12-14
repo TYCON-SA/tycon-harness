@@ -15,6 +15,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// en Windows Node no lanza un guion sin extensión: cada herramienta falsa lleva su lanzador .exe al lado (T-1076)
+const { windowsShim } = require('../../../../scripts/tests/lib/fake-tool.js');
 
 const SCRIPTS = path.resolve(__dirname, '..');
 const RAIZ = path.resolve(SCRIPTS, '..', '..', '..');
@@ -74,6 +76,7 @@ done
 exit "\${FAKE_EXIT:-0}"
 `);
   fs.chmodSync(f, 0o755);
+  windowsShim(f);
   fs.writeFileSync(path.join(bin, 'trx.js'), `module.exports = ${trx.toString()};\n`);
   return bin;
 }
@@ -279,6 +282,7 @@ printf '<?xml version="1.0"?><TestRun xmlns="http://microsoft.com/schemas/Visual
 exit 0
 `);
   fs.chmodSync(path.join(dotnetBin, 'dotnet'), 0o755);
+  windowsShim(path.join(dotnetBin, 'dotnet'));
   const sdk = repo(SDK, { tocar: ['App/A.cs'] });
   const rd = correr(sdk, { bin: dotnetBin, tree: arbol([]) });
   assert.ok(rd.art, rd.out);

@@ -590,7 +590,7 @@ async function hasta(cond, ms) {
   return cond();
 }
 for (const senal of ['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGKILL']) {
-  test(`T31 Porton_CortadoCortaSuCorredor — con ${senal}, a los 10 s no queda vivo ni el corredor ni la suite`, async () => {
+  test(`T31 Porton_CortadoCortaSuCorredor — con ${senal}, a los 10 s no queda vivo ni el corredor ni la suite`, { skip: process.platform === 'win32' && `Windows no tiene señales POSIX: no se puede mandar ${senal} a un grupo de procesos (ni hay pgrep)` }, async () => {
     const lenta = suite('b', 'echo $$ > "$FF_STATE/b.pid"; sleep 60');
     const l = lab({ suiteB: lenta });
     const { spawn } = require('child_process');

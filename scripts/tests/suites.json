@@ -1579,6 +1579,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1106: lo que el freno de escrituras averigua mientras decide un comando (las respuestas de git) se guarda sólo durante esa decisión; un guion con muchos git pregunta la rama principal una vez, y la decisión siguiente pregunta de nuevo.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-gate-decision-memo.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-412, T-416, T-417: un texto que sólo nombra `sed -i` o `perl -pi` (un mensaje, un patrón de grep con `\\|`), la plantilla y los ejemplos de prueba, un `tar` a una carpeta de `mktemp -d` y un guion grande que nombra una historia sólo en un comentario no frenan; lo que escribe una historia o una constancia sigue frenando.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-misread-text.test.js",
@@ -6398,6 +6404,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1076: scripts/tests/lib/fake-tool.js — la herramienta falsa de una prueba se lanza con Node como la de verdad: por su ruta sin extensión y por su nombre en el PATH, con sus argumentos, su entrada y su código de salida, también con un #! de node; borrada, no queda nada que lanzar. En Windows deja al lado del guion un lanzador .exe que lo corre con el bash de Git; fuera de Windows no cambia nada.",
+      "raiz": "arnes",
+      "ruta": "tests/fake-tool.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "los frenos de Codex en Windows: el lanzador que falla cerrado, la forma escrita en hooks.json, la medición viva de la auditoría y el enchufe sin Git",
       "raiz": "arnes",
       "ruta": "tests/run-sh-hook.test.js",
@@ -6673,6 +6685,12 @@
       "__nota": "story 8.115 (T1): una carpeta personal de juguete cambia HOME y USERPROFILE juntas en las suites que corren en Windows (en Windows os.homedir() lee USERPROFILE: con HOME solo, el guion escribe en la carpeta personal real), y el ayudante tests/lib/fake-home.js restaura las dos. Sólo lee archivos; no lanza procesos.",
       "raiz": "arnes",
       "ruta": "tests/fake-home-userprofile.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1109/T-1074: los ayudantes de rutas para Windows de las pruebas. tests/lib/shell-path.js pone con / la ruta C:\\ dentro del texto de un comando (bash lee cada \\ sin comillas como escape) y tests/lib/native-path.sh da la forma que lee node de una ruta de bash (/tmp, /c/). Fuera de Windows no cambian nada. Lanza un bash por caso.",
+      "raiz": "arnes",
+      "ruta": "tests/shell-path.test.js",
       "requiere": []
     },
     {
