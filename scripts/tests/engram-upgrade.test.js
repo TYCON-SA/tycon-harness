@@ -57,13 +57,17 @@ exit 0
 }
 function escribirEjecutable(p, txt) { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, txt); fs.chmodSync(p, 0o755); }
 
+// borrar el laboratorio reintenta: en Linux, con varias suites a la vez, el borrado de una carpeta recién vaciada puede
+// contestar «no está vacía» (ENOTEMPTY) y el caso salía rojo con sus aserciones ya pasadas
+const borrar = (dir) => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+
 // lo que abre cada caso se cierra al terminar el caso, aunque un assert falle antes de su s.close() o su limpiar()
 const abiertos = new Set();
 afterEach(() => { for (const cerrar of abiertos) cerrar(); abiertos.clear(); });
 
 function lab({ procesos = '', casa = 'home', wal = false, sinSyncId = false } = {}) {
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'engup-'));
-  abiertos.add(() => fs.rmSync(raiz, { recursive: true, force: true }));
+  abiertos.add(() => borrar(raiz));
   const L = { raiz, home: path.join(raiz, casa), bin: path.join(raiz, 'bin'), repos: path.join(raiz, 'repos'), pub: path.join(raiz, 'publicado') };
   L.db = path.join(L.home, '.engram', 'engram.db');
   L.respaldos = path.join(L.home, '.claude', '.tycon-pipeline', 'engram-backups');
@@ -130,8 +134,9 @@ http.createServer((q,r)=>{const f=path.join(raiz,decodeURIComponent(q.url));
   return { url: `http://127.0.0.1:${port}`, close: () => { try { proc.kill(); } catch (_e) { /* ya murió */ } } };
 }
 
-function correr(L, args, { url = 'http://127.0.0.1:9', env = {}, path: PATH, cwd } = {}) {
-  return spawnSync(process.execPath, [GUION, ...args], {
+function correr(L, args, { url = 'http://127.0.0.1:9', env = {}, path: PATH, cwd, antes } = {}) {
+  // `antes`: un módulo que Node carga antes del guion, en su mismo proceso (node -r)
+  return spawnSync(process.execPath, [...(antes ? ['-r', antes] : []), GUION, ...args], {
     encoding: 'utf8', timeout: 60000, cwd,
     env: { HOME: L.home, PATH: PATH || `${L.bin}:/usr/bin:/bin`, TYCON_REPOS_ROOT: L.repos, TYCON_ENGRAM: '1', TYCON_ENGRAM_RELEASES_URL: url, LANG: 'en_US.UTF-8', ...env },
   });
@@ -139,7 +144,7 @@ function correr(L, args, { url = 'http://127.0.0.1:9', env = {}, path: PATH, cwd
 const cuenta = (db) => execFileSync('sqlite3', [db, "SELECT count(*) FROM observations WHERE deleted_at IS NULL;"], { encoding: 'utf8' }).trim();
 const version = (bin) => spawnSync(bin, ['version'], { encoding: 'utf8' }).stdout.trim();
 const respaldos = (L) => (fs.existsSync(L.respaldos) ? fs.readdirSync(L.respaldos) : []);
-const limpiar = (L) => fs.rmSync(L.raiz, { recursive: true, force: true });
+const limpiar = (L) => borrar(L.raiz);
 
 // ── los casos ───────────────────────────────────────────────────────────────────────────────────
 test('respalda, instala el número exacto del archivo publicado y cuenta lo mismo después', SKIP, () => {
@@ -929,10 +934,27 @@ test('la versión instalada más nueva que la pedida: no instala', SKIP, () => {
   limpiar(L);
 });
 
+// ps simulado dentro del proceso del guion: la llamada a `ps` contesta «falló» sin lanzar ningún programa, y anota
+// que se la pidió. Un programa lanzado depende de la máquina y de su carga; lo simulado contesta siempre lo mismo
+const PS_QUE_NO_CONTESTA = `'use strict';
+const cp = require('child_process');
+const real = cp.spawnSync;
+cp.spawnSync = function (cmd, ...resto) {
+  if (cmd !== 'ps') return real.call(this, cmd, ...resto);
+  require('fs').appendFileSync(process.env.TEST_PS_CALLED_FILE, 'ps\\n');
+  return { pid: 0, status: 1, signal: null, stdout: '', stderr: 'ps: no contesta (simulado)\\n', output: [null, '', ''] };
+};
+`;
+
 test('si ps no contesta, no sabe si alguien escribe: no toca nada', SKIP, () => {
   const L = lab();
-  escribirEjecutable(path.join(L.bin, 'ps'), '#!/bin/sh\nexit 1\n');
-  const r = correr(L, ['--to', NUEVA]);
+  const simulado = path.join(L.raiz, 'ps-que-no-contesta.js');
+  fs.writeFileSync(simulado, PS_QUE_NO_CONTESTA);
+  // sin ningún ps en la carpeta del laboratorio: si el guion lanzara uno de verdad, sería el del sistema, que contesta
+  fs.rmSync(path.join(L.bin, 'ps'));
+  const pedido = path.join(L.raiz, 'ps-pedido');
+  const r = correr(L, ['--to', NUEVA], { antes: simulado, env: { TEST_PS_CALLED_FILE: pedido } });
+  assert.ok(fs.existsSync(pedido), `el guion no le pidió la lista de procesos a ps: ${r.stdout}${r.stderr}`);
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stderr, /no pude ver qué procesos andan/);
   assert.deepEqual(respaldos(L), []);
@@ -1300,7 +1322,7 @@ function sqliteLab() {
     fs.writeFileSync(p, ok ? '#!/bin/sh\necho "3.47.0 2024-10-21 16:30:22"\n' : '#!/bin/sh\nexit 1\n', { mode: 0o755 });
     return p;
   };
-  return { root, put, env: { LOCALAPPDATA: path.join(root, 'local'), ProgramFiles: path.join(root, 'pf') }, done: () => fs.rmSync(root, { recursive: true, force: true }) };
+  return { root, put, env: { LOCALAPPDATA: path.join(root, 'local'), ProgramFiles: path.join(root, 'pf') }, done: () => borrar(root) };
 }
 const PKG = path.join('local', 'Microsoft', 'WinGet', 'Packages', 'SQLite.SQLite_Microsoft.Winget.Source_8wekyb3d8bbwe');
 

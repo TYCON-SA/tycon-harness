@@ -83,6 +83,13 @@ if (require.main === module && require('worker_threads').isMainThread) {
   }
 }
 const { execFileSync } = require('child_process');
+// `az` es un .cmd en Windows: se lanza por el ayudante común, que lo resuelve (portable-tools.js). En una copia suelta sin
+// la skill del pipeline no está: ahí se lanza como siempre
+function execTool(bin, args, opts) {
+  let tools = null;
+  try { tools = require('../../skills/tycon-pipeline/scripts/lib/portable-tools.js'); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; }
+  return tools ? tools.execTool(bin, args, opts) : execFileSync(bin, args, { ...opts, windowsHide: true });
+}
 const fs = require('fs');
 
 // El tope de todas las consultas: el 80 % del reloj, contado desde que arrancó el proceso. El resto queda para decidir.
@@ -98,7 +105,7 @@ function quedaMs() { return Math.floor(TOPE_DE_CONSULTAS_MS - process.uptime() *
 function consultarAz(args, cwd) {
   const queda = quedaMs();
   if (queda <= 0) throw Object.assign(new Error('se acabó el tiempo de las consultas'), { sinTiempo: true });
-  return JSON.parse(execFileSync('az', args, { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: Math.min(POR_CONSULTA_MS, queda), ...(cwd ? { cwd } : {}) }) || '[]');
+  return JSON.parse(execTool('az', args, { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: Math.min(POR_CONSULTA_MS, queda), ...(cwd ? { cwd } : {}) }) || '[]');
 }
 
 // 🔴 SE LEE LA ENTRADA ANTES DE DECIDIR NADA, incluso para apagarse. Salir sin drenar stdin le

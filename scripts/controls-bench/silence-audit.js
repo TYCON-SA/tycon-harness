@@ -25,7 +25,8 @@ const fs = require('fs');
 const path = require('path');
 
 const FLAG = 'TYCON_EVAL_SANDBOX';
-const SPAWN = /\b(?:spawnP|spawnSync|spawn|execFileSync|execFile)\s*\(\s*(['"`])(claude|codex)\1/g;
+// spawnTool/execTool: el ayudante que lanza claude y codex también en Windows (portable-tools.js)
+const SPAWN = /\b(?:spawnP|spawnSync|spawnTool|spawn|execFileSync|execFile|execTool)\s*\(\s*(['"`])(claude|codex)\1/g;
 
 /** Texto completo de la llamada, balanceando paréntesis desde el `(` de apertura. */
 function callText(src, openIdx) {
@@ -136,6 +137,10 @@ const CASOS = [
     src: `const env = Object.assign({}, process.env);\nspawnSync('claude', ['-p'], { cwd: f, env });` },
   { nombre: 'llamada sin env — hereda todo', rojo: true,
     src: `spawnSync('codex', ['exec', PROMPT], { cwd: fixture, encoding: 'utf8' });` },
+  { nombre: 'por el ayudante de Windows sin el flag: también se audita', rojo: true,
+    src: `spawnTool('claude', ['--print'], { input: p, env: process.env });` },
+  { nombre: 'por el ayudante de Windows con el flag: pasa', rojo: false,
+    src: `spawnTool('codex', ['exec'], { input: p, env: Object.assign({}, process.env, { ${FLAG}: '1' }) });` },
   { nombre: 'spawn de otra cosa: no es asunto de esta auditoría', rojo: false,
     src: `spawnSync('git', ['status'], { cwd: f, env: process.env });` },
   { nombre: 'escotilla declarada con motivo: pasa', rojo: false,

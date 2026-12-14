@@ -535,6 +535,16 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   portón toma el turno sin otro «arrancá», aunque estuviera en la fila. Es para una cosa por vez: si su portón ya corre,
   el gancho del pase lo frena; con el pase en vuelo, nada frena a su portón, así que la sesión no lo corre hasta que el
   pase termine. Las demás sesiones esperan hasta que se suelte. La suelta también la sesión para la que es, al terminar.
+- **Dos tareas pesadas seguidas de una misma sesión: el lugar guardado.** El 14/12 Carrizo-8 encadenó la repetición del
+  corpus y las pruebas de lo tocado. Cada una toma y suelta su lugar con su propio proceso: el «arrancá» se gastó en la
+  primera y la segunda salió con 77, porque el otro lugar estaba ocupado. La reserva no servía: no se pone mientras corre
+  una ejecución grande (T-1123). Ahora la sesión guarda su lugar mientras corre la primera, con
+  `heavy-turn.js next --for "<qué corre después>"`. Al terminar la primera, el lugar queda suyo diez minutos y la segunda
+  lo usa sin «arrancá» ni memoria. Es para un solo paso siguiente: para una tercera, se le pide turno a la coordinadora.
+  No se guarda para un pase, y el lugar guardado cuenta como una ejecución grande de la sesión: su pase espera, y con su
+  pase en vuelo la segunda no arranca. Sin usarse en diez minutos se libera solo, y la toma siguiente lo dice. La sesión lo
+  suelta antes con `heavy-turn.js release --held`. La coordinadora que quiere reservarle el paso
+  siguiente a una sesión que corre recibe ese mismo camino en el mensaje.
 - **La reserva que vence avisa, y el turno libre se da solo.** El 6/12 Pinola-2 tenía reservado el turno para su pase: la
   reserva venció a los 90 minutos sin que nadie se enterara, y la sesión quedó 63 minutos trabada creyendo que esperaba.
   Ahora `owner-wait` despierta a la coordinadora cuando una reserva vence sin soltarse o se reemplaza por la de otra

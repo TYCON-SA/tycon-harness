@@ -30,7 +30,8 @@
  * «not authorized» → `sin_permiso`; otra salida ≠ 0 → `az_fallo`; algo que no es JSON → `respuesta_no_json`; sin tiempo
  * → `presupuesto_agotado`. Siempre `--org` y `-o json`, por TYCON_ADO_CMD (como open-prs.js), con maxBuffer de 64 MB.
  */
-const { spawnSync } = require('child_process');
+// `az` es un .cmd en Windows: se lanza por el ayudante común, que lo resuelve (portable-tools.js)
+const { spawnTool } = require('../../../skills/tycon-pipeline/scripts/lib/portable-tools.js');
 
 const CUENTA = new Set(['succeeded', 'succeededwithissues']);
 const MAIN = 'refs/heads/main';
@@ -44,7 +45,7 @@ const fecha = (s) => { const t = Date.parse(s || ''); return Number.isNaN(t) ? 0
 function crear({ env = process.env, cmd = env.TYCON_ADO_CMD || 'az', org, deadline, ventana = 30 }) {
   function az(args, { vacio } = {}) {
     if (Date.now() >= deadline) throw noMedido('presupuesto_agotado', 'se agotó el tiempo de la noche antes de consultar');
-    const r = spawnSync(cmd, [...args, '--org', org, '-o', 'json'], {
+    const r = spawnTool(cmd, [...args, '--org', org, '-o', 'json'], {
       encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: Math.max(1000, Math.min(120000, deadline - Date.now())), env,
     });
     if (r.error) throw noMedido('az_fallo', `${cmd} no se pudo ejecutar (${r.error.code || r.error.message})`);

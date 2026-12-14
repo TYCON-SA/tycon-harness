@@ -145,7 +145,8 @@ const QUEUE_ONLY_JOBS = ['installer-floor', 'windows'];
  * los del guion, y el modo lo decidió el dueño el 8/12: `block` (lo nuevo frena; lo que main ya tenía se anota con su
  * tarea en scripts/ci/windows-pr-known.json). Cambiar el modo es cambiar esta línea y la del ci.yml, con su firma.
  */
-const WINDOWS_PR_SCENARIOS = ['install-pwsh', 'install-gitbash', 'update-published', 'edges'];
+// T-1053: más las suites portables de los frenos en Windows (BRAKE_SUITES de windows-pr.js; todas van de noche)
+const WINDOWS_PR_SCENARIOS = ['install-pwsh', 'install-gitbash', 'update-published', 'edges', 'brake-suites'];
 const WINDOWS_PR_MODE = 'block';
 // la variable del evento es la misma de la condición de la cola (su primer tramo): así el nombre de la plataforma no se
 // escribe otra vez en el núcleo

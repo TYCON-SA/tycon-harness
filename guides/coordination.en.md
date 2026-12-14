@@ -547,6 +547,16 @@ The harness controls this, not anyone's memory:
   one thing at a time: if its gate is already running, the pass hook blocks; with the pass in flight nothing stops its
   gate, so the session does not run it until the pass ends. Other sessions wait until it is released. The session it is
   for can also release it when it is done.
+- **Two heavy tasks in a row from one session: the kept place.** On 14/12 Carrizo-8 chained the corpus replay and the
+  tests of what changed. Each takes and frees its place with its own process: the «arrancá» was spent on the first, and
+  the second exited 77 because the other place was taken. The reservation did not help: it is not set while a large run
+  is going (T-1123). Now the session keeps its place while the first runs, with
+  `heavy-turn.js next --for "<what runs next>"`. When the first ends, the place stays its own for ten minutes and the
+  second uses it with no «arrancá» and no memory check. It is for a single next step: for a third, ask the coordinator
+  for a turn. It is not kept for a pass, and the kept place counts as a large run of the session: its pass waits, and
+  with its pass in flight the second does not start. Unused for ten minutes it frees itself, and the next take says so.
+  The session frees it earlier with `heavy-turn.js release --held`. A coordinator who tries to reserve the
+  next step for a session that is running gets this same path in the message.
 - **A reservation that expires warns, and the free turn is given by itself.** On 6/12 Pinola-2 had the turn reserved for
   its pass: the reservation expired after 90 minutes without anyone knowing, and the session stayed stuck for 63 minutes
   believing it was waiting. Now `owner-wait` wakes the coordinator when a reservation expires without being released or

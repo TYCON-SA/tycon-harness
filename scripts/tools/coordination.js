@@ -1255,7 +1255,8 @@ function status(opts = {}) {
   let planWaits = [];
   try { planWaits = plansWaiting({ ...opts, home, now }, problems); } catch (e) { problems.push(`los planes que esperan su aprobación (${e.code || e.message})`); }
   const gone = retiredOf(home, now, sessions);
-  const suiteRows = suites.map((x) => ({ session: x.session ? label(x.session) : null, what: label(x.what), since: x.at }));
+  // el lugar guardado para el paso siguiente de una sesión (heavy-turn.js, T-1123) no corre: se dice que está guardado
+  const suiteRows = suites.map((x) => ({ session: x.session ? label(x.session) : null, what: label(x.hold ? `lugar guardado para «${x.what}»` : x.what), since: x.at, ...(x.hold ? { held: true, until: x.until } : {}) }));
   // `suite` sigue siendo la más vieja: lo leen los que ya lo leían
   const suiteRow = suiteRows[0] || null;
   const secondTurn = secondTurnOf({ home, env, arnes: opts.arnes, readMemory: opts.readMemory, running: suites.length,

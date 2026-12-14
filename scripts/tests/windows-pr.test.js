@@ -152,7 +152,7 @@ test('T7 el ci.yml corre los escenarios del guion, y cada escenario tiene sus pa
   const m = /^ {2}windows-pr:\n(?: {4}.*\n|\n)*? {8}scenario: \[([^\]]*)\]/m.exec(yml);
   assert.ok(m, 'el ci.yml no tiene el job windows-pr con su matriz');
   assert.deepStrictEqual(m[1].split(',').map((s) => s.trim()), [...W.SCENARIOS]);
-  assert.deepStrictEqual(Object.keys(W.STEP_IDS), [...W.SCENARIOS]);
+  assert.deepStrictEqual(Object.keys(W.STEP_IDS), [...W.ALL_SCENARIOS]);
 });
 
 test('T8 intermitente: tapa su falla hasta su fecha y nunca frena por pasar; avisa antes de vencer; vencida, deja de tapar', () => {
@@ -209,8 +209,10 @@ test('T9 el repo de juguete: la versión publicada lleva su etiqueta y la nueva 
   const src = path.join(d, 'src');
   fs.mkdirSync(src);
   const env = Object.assign({}, process.env, { GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' });
-  // sin la configuración de git de la máquina (ganchos globales, firma de commits): sólo este repo
-  env.GIT_CONFIG_GLOBAL = os.devNull;
+  // sin la configuración de git de la máquina (ganchos globales, firma de commits): sólo este repo. Un archivo vacío y no
+  // os.devNull, que en Windows es \\.\nul y git no lo abre como configuración
+  env.GIT_CONFIG_GLOBAL = path.join(d, 'gitconfig-vacia');
+  fs.writeFileSync(env.GIT_CONFIG_GLOBAL, '');
   env.GIT_CONFIG_NOSYSTEM = '1';
   const g = (...a) => {
     const r = spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-C', src, ...a], { encoding: 'utf8', env, timeout: 30000 });
@@ -293,6 +295,22 @@ test('T12 @story-10.4 @ac-12 lint-install: las pruebas de la instalación corren
   assert.strictEqual((src.match(/^test\('[^']*@lint-install /gm) || []).length, 4);
 });
 
+// 🔴 Falla con: el Windows del pedido no corre las pruebas de los lanzamientos (un .cmd de verdad, el comando copiado,
+//    el número del portón), o cuenta como verde una salteada.
+test('T12b @fix-T-1118 windows-launch: las pruebas de los lanzamientos corren todas en Windows, y salteadas no son verde', () => {
+  const tap = (pass, fail = 0, skipped = 0) => `# pass ${pass}\n# fail ${fail}\n# skipped ${skipped}\n`;
+  assert.ok(W.STEP_IDS.edges.includes('windows-launch'), 'el paso es del escenario edges');
+  assert.strictEqual(W.WINDOWS_LAUNCH, '@windows-launch');
+  assert.strictEqual(W.windowsLaunchVerdict(tap(3), 0).status, 'ok');
+  assert.strictEqual(W.windowsLaunchVerdict(tap(2, 0, 1), 0).status, 'not_measured', 'el .cmd salteado no es verde');
+  assert.strictEqual(W.windowsLaunchVerdict(tap(2), 0).status, 'not_measured', 'faltan pruebas');
+  assert.strictEqual(W.windowsLaunchVerdict(tap(2, 1), 1).status, 'finding');
+  assert.ok(W.windowsLaunchVerdict(tap(0), 1).blocked, 'ninguna corrió');
+  // el filtro encuentra las tres en la suite de verdad
+  const src = fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'tests', 'tooling-portable.test.js'), 'utf8');
+  assert.strictEqual((src.match(/^test\('[^']*@windows-launch/gm) || []).length, 3);
+});
+
 test('T13 @fix-T-908 git-in-workdir: qué git contestó, y el veredicto de la variable en cada Node', () => {
   assert.ok(W.STEP_IDS.edges.includes('git-in-workdir'), 'el paso es del escenario edges');
   assert.strictEqual(W.whichGit('git version 2.47.1.windows.1'), 'real');
@@ -338,6 +356,136 @@ test('T14 @fix-T-908 git-in-workdir: la medición corre en un Node y contesta to
     // sin git falso en la carpeta, el del PATH, en todos los casos (el nieto incluido)
     for (const c of W.GIT_PROBE_CASES) assert.strictEqual(W.whichGit(got[c]), 'real', `${c}: ${got[c]}`);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('T15 @fix-T-1053 las partes de las suites: todas en el guion, del 1 al n, y nada más es una parte', () => {
+  assert.strictEqual(W.SUITE_SCENARIOS.length, W.SUITE_PARTS);
+  // en el pedido, sólo las de los frenos; las partes de la noche se aceptan pero no van en la matriz
+  assert.ok(W.SCENARIOS.includes('brake-suites'));
+  for (const sc of W.SUITE_SCENARIOS) { assert.ok(!W.SCENARIOS.includes(sc), sc); assert.ok(W.ALL_SCENARIOS.includes(sc), sc); assert.ok(W.runsSuites(sc), sc); }
+  assert.ok(W.runsSuites('brake-suites'));
+  assert.ok(!W.runsSuites('edges'));
+  assert.strictEqual(W.suitePart('brake-suites'), null);
+  // las de los frenos: portables de suites.json, todas con el nombre de un freno, y ninguna de otra cosa
+  const brakes = W.brakeSuites();
+  assert.ok(brakes.length >= 40, `sólo ${brakes.length}`);
+  for (const r of brakes) assert.ok(W.BRAKE_SUITES.test(path.posix.basename(r)), r);
+  assert.ok(brakes.some((r) => /safety-escape/.test(r)) && brakes.some((r) => /bash-write/.test(r)) && brakes.some((r) => /shell-parse/.test(r)));
+  assert.ok(!brakes.some((r) => /windows-pr\.test\.js$/.test(r)));
+  W.SUITE_SCENARIOS.forEach((sc, k) => assert.deepStrictEqual(W.suitePart(sc), { i: k + 1, n: W.SUITE_PARTS }));
+  for (const no of ['edges', `suites-0-of-${W.SUITE_PARTS}`, `suites-${W.SUITE_PARTS + 1}-of-${W.SUITE_PARTS}`, 'suites-1-of-99', 'suites-1-of-8x']) assert.strictEqual(W.suitePart(no), null, no);
+  // lo que no corre en Windows por diseño lleva su motivo, y es una suite declarada
+  const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'suites.json'), 'utf8'));
+  const rutas = new Set([...(cfg.diarias || []), ...(cfg.semanales || [])].map((e) => e && e.ruta));
+  for (const [ruta, why] of Object.entries(W.NOT_ON_WINDOWS)) { assert.ok(rutas.has(ruta), ruta); assert.ok(String(why).trim().length > 10, ruta); }
+});
+
+test('T16 @fix-T-1053 lo que dejó el corredor: el resumen, una entrada por suite roja y los tiempos del renglón marcado', () => {
+  const out = [
+    'suites-portables: parte 1 de 8 …',
+    '✅ a.test.js (2s)',
+    'SUITE-TIMES {"v":1,"wall_ms":61000,"suites":[{"s":"tests/a.test.js","ms":2000,"exit":0},{"s":"tests/b.test.sh","ms":9000,"exit":1}]}',
+    '',
+    'suites-portables: 2 corridas · 1 verdes · 1 rojas · 0 no medidas · 61s con 4 a la vez',
+    '❌ portables que en una HOME vacía y sin herramientas NO dieron verde — se corrige su `requiere`…',
+    '   · tests/b.test.sh (exit 1) — ❌ caso 3',
+  ].join('\r\n');
+  const o = W.suitesOutcome(out, { mark: 'SUITE-TIMES ' });
+  assert.match(o.summary, /^2 corridas · 1 verdes · 1 rojas/);
+  assert.deepStrictEqual(o.red, [{ name: 'b.test.sh', line: 'tests/b.test.sh (exit 1) — ❌ caso 3' }]);
+  assert.strictEqual(o.wallMs, 61000);
+  assert.deepStrictEqual(o.times.map((t) => t.name), ['b.test.sh', 'a.test.js']);
+  assert.deepStrictEqual(o.green, ['a.test.js']);
+  // la lista de rojas termina donde termina: los renglones del control del árbol que vienen después no son suites
+  const conArbol = W.suitesOutcome(`${out}\n❌ suites-portables: una suite cambió skills/…\n   · apareció: /x/skills/y.txt`);
+  assert.deepStrictEqual(conArbol.red.map((x) => x.name), ['b.test.sh']);
+  // sin el renglón final no hay veredicto: no pudo correr
+  assert.ok(W.suitesOutcome('❌ suites-portables: no quedó node en el PATH armado').problem);
+});
+
+test('T17 @fix-T-1053 una suite roja en Windows se anota en `suites` y vale en la parte que la corra; otra suite frena', () => {
+  const dir = tmp();
+  const file = path.join(dir, 'known.json');
+  const entry = { scenario: 'suites', step: 'suite:windows-pr.test.js', task: 'T-1', why: 'falla en Windows', match: 'exit 1' };
+  fs.writeFileSync(file, JSON.stringify({ known: [entry] }));
+  const list = W.readKnown(file);
+  assert.ok(list.known, list.problem);
+  const sc = W.SUITE_SCENARIOS[W.SUITE_SCENARIOS.length - 1];
+  const r = W.newReport(sc, 'block');
+  W.step(r, 'suite:windows-pr.test.js', 'finding', 'tests/windows-pr.test.js (exit 1)');
+  W.step(r, 'portable-suites', 'ok', '1 corridas');
+  assert.strictEqual(W.verdict(r, { known: list.known, isWin: true }).code, 0);
+  W.step(r, 'suite:otra.test.js', 'finding', 'tests/otra.test.js (exit 1)');
+  assert.strictEqual(W.verdict(r, { known: list.known, isWin: true }).code, 1);
+  // la anotada que corrió verde (su paso `ok`) sobra: con block frena
+  const verde = W.newReport(sc, 'block');
+  W.step(verde, 'suite:windows-pr.test.js', 'ok', 'windows-pr.test.js dio verde');
+  W.step(verde, 'portable-suites', 'ok', '1 corridas');
+  const vv = W.verdict(verde, { known: list.known, isWin: true });
+  assert.strictEqual(vv.code, 1);
+  assert.strictEqual(vv.staleBlocks.length, 1);
+  // la anotación no vale en un escenario que no es de suites, y una suite que no está en suites.json no se anota
+  assert.strictEqual(W.verdict(Object.assign(W.newReport('edges', 'block'), { steps: r.steps.slice(0, 1) }), { known: list.known, isWin: true }).code, 1);
+  fs.writeFileSync(file, JSON.stringify({ known: [Object.assign({}, entry, { step: 'suite:no-existe.test.js' })] }));
+  assert.ok(W.readKnown(file).problem);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('T18 @fix-T-1053 una parte cortada por el tope dice cuántas terminó, cuáles en rojo y cuánto tardó cada una', () => {
+  const out = [
+    'suites-portables: parte 2 de 8 (repartidas por peso con scripts/ci/suites-shard.js, juego github): 147 de 1174 portables · ~1319 s de peso',
+    '✅ a.test.js (12s)',
+    '❌ b.test.sh — exit 1 (40s)',
+    '     lo que falló (1):',
+    '       ❌ caso 3',
+    '✅ c.test.js (3s)',
+  ].join('\r\n');
+  const p = W.partialSuites(out);
+  assert.strictEqual(p.planned, 147);
+  assert.deepStrictEqual(p.green, [{ name: 'a.test.js', s: 12 }, { name: 'c.test.js', s: 3 }]);
+  assert.deepStrictEqual(p.red, [{ name: 'b.test.sh', s: 40, line: 'b.test.sh (exit 1)', block: ['     lo que falló (1):', '       ❌ caso 3'] }]);
+  assert.deepStrictEqual(W.partialSuites('nada').planned, null);
+});
+
+test('T19 @fix-T-1053 las suites de los frenos avisan hasta llegar a 0 rojas; las otras siguen el modo del ci.yml', () => {
+  assert.deepStrictEqual([...W.WARN_UNTIL_GREEN], ['brake-suites']);
+  assert.strictEqual(W.modeFor('brake-suites', 'block'), 'warn');
+  for (const sc of ['install-pwsh', 'edges', W.SUITE_SCENARIOS[0]]) assert.strictEqual(W.modeFor(sc, 'block'), 'block', sc);
+  // una roja de los frenos anotada con su ficha avisa; una nueva también avisa (modo warn), y queda en el reporte
+  const list = W.readKnown();
+  assert.ok(list.known, list.problem);
+  const r = W.newReport('brake-suites', W.modeFor('brake-suites', 'block'));
+  W.step(r, 'suite:bash-write-nested.test.js', 'finding', 'tycon-pipeline/scripts/tests/bash-write-nested.test.js (exit 1) — ✖ T49');
+  W.step(r, 'suite:bash-write-otra.test.js', 'finding', 'x.test.js (exit 1)');
+  W.step(r, 'portable-suites', 'ok', '60 corridas');
+  const v = W.verdict(r, { known: list.known, isWin: true });
+  assert.strictEqual(v.code, 0);
+  assert.strictEqual(v.knownFindings.length, 1);
+  assert.strictEqual(v.knownFindings[0].task, 'T-1108');
+  assert.strictEqual(v.findings.length, 1);
+  // cada anotada es de una suite de los frenos y tiene la ficha de su causa
+  for (const k of list.known) {
+    assert.strictEqual(k.scenario, 'suites');
+    assert.ok(W.BRAKE_SUITES.test(k.step.replace(/^suite:/, '')), k.step);
+  }
+});
+
+test('T20 @fix-T-1053 revisión de Fable: lo no medido no es verde, una corrida cortada no mide y la firma de las anotadas es la salida de la suite', () => {
+  // un paso no medido en Windows pone rojo aunque el escenario avise
+  const r = W.newReport('brake-suites', 'warn');
+  W.step(r, 'portable-suites', 'not_measured', '34 suites no medidas');
+  assert.strictEqual(W.verdict(r, { isWin: true }).code, 1);
+  // cortada: no pudo ensayar, también en aviso
+  const c = W.newReport('brake-suites', 'warn');
+  W.blocked(c, 'las suites de los frenos no terminó en 33 min');
+  assert.strictEqual(W.verdict(c, { isWin: true }).code, 1);
+  // la firma tapa «<suite> (exit N)» al principio, y no otra falla que nombre un exit más adelante
+  const list = W.readKnown();
+  const k = list.known.find((x) => x.step === 'suite:bash-write-nested.test.js');
+  assert.ok(new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-nested.test.js (exit 1) — ✖ T49'));
+  assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-nested.test.js — terminó (exit 0) pero su salida seguía abierta'));
+  assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-nested.test.js — se agotó el tope de 900s (exit 1)'));
+  for (const x of list.known) assert.strictEqual(x.match, k.match, x.step);
 });
 
 test('T15 @fix-T-1104 installed-tree: los ganchos de PreToolUse se leen con su matcher y se eligen como Claude Code', () => {
