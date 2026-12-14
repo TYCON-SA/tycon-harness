@@ -2277,7 +2277,9 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida } = {}) {
       const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
       require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `camino corto: faltan las pruebas${nombre ? ` de ${nombre}` : ''} (${porque})` });
     }
-    return { texto: textoFaltanLasPruebas({ porque, archivos: enRepo, comando, repo: nombre }) };
+    // en el repo del arnés el comando es uno: las pruebas de lo tocado (`test-changed.js --lane`)
+    const harness = (() => { try { return require('./story-gate-io.js').isHarnessRepo(enRepo[0]) === true; } catch (_) { return false; } })();
+    return { texto: textoFaltanLasPruebas({ porque, archivos: enRepo, comando, repo: nombre, harness }) };
   };
   // una corrida que salió 0 sin correr ninguna prueba no es verde (@story-9.3); si no se sabe cuántas, sigue como antes
   const { cuantasPruebas } = require('./zero-tests.js');
@@ -2314,16 +2316,20 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida } = {}) {
 
 /**
  * «Faltan las pruebas»: lo mismo en los dos perfiles (habla de vos y no nombra las piezas de mantenimiento). Con `repo`,
- * las de ese repo de un carril de varios.
+ * las de ese repo de un carril de varios. En el repo del arnés (`harness`) el comando es las pruebas de lo tocado
+ * (`test-changed.js --lane`): el resto de las pruebas lo corre la CI del pedido, y repetir otro comando de la sesión (el
+ * `test-changed` sin `--lane`, que deja suites para la CI) no guardaría nunca.
  */
-function textoFaltanLasPruebas({ porque = 'no hay una corrida de pruebas', archivos = [], comando = null, repo = null } = {}) {
+const PRUEBAS_DEL_ARNES = 'node scripts/tools/test-changed.js --lane';
+function textoFaltanLasPruebas({ porque = 'no hay una corrida de pruebas', archivos = [], comando = null, repo = null, harness = false } = {}) {
   const marker = require('./story-gate.js').MARKER_JS;
   const tope = require('./story-gate.js').TOPE_DE_NOMBRES;
   return [
     `🔒 GUARDAR: faltan las pruebas${repo ? ` de ${repo}` : ''}. Este camino corto cambió código${repo ? ` en ${repo}` : ''} y ${porque} en verde sobre lo que se guarda:`,
     ...archivos.slice(0, tope).map((f) => `   · ${f}`),
     '  Corré vos las pruebas con el arnés, que anota el resultado, y guardá de nuevo:',
-    `   node ${marker} adhoc test${repo ? ` --repo ${repo}` : ''} -- ${comando || '<el comando de las pruebas>'}`,
+    `   node ${marker} adhoc test${repo ? ` --repo ${repo}` : ''} -- ${harness ? PRUEBAS_DEL_ARNES : (comando || '<el comando de las pruebas>')}`,
+    ...(harness ? ['  Son las pruebas de lo tocado (las suites que nombran lo que cambiaste); el resto de las pruebas lo corre la CI del pedido.'] : []),
     '  Si cambiás código después, la corrida se vence y hay que repetirla.',
   ].join('\n');
 }

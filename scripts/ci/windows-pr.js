@@ -107,7 +107,9 @@ function brakeSuites(part = null) {
  * pasan al corredor (TYCON_PORTABLE_SKIP) antes del reparto y van al reporte de cada parte. Una suite que falla en Windows
  * por un defecto NO va acá: va a windows-pr-known.json con su tarea (escenario `suites`, paso `suite:<nombre>`).
  */
-const NOT_ON_WINDOWS = Object.freeze({});
+const NOT_ON_WINDOWS = Object.freeze({
+  'tests/install-guard.test.sh': 'el freno de producción no se instala en Windows: su instalador es de macOS (root, el Llavero, /opt/tycon) y producción se toca sólo desde una Mac con el freno (guides/production-with-permission.md, «Sólo en una Mac»)',
+});
 const MODES = Object.freeze(['warn', 'block']);
 // Escenarios que avisan y no frenan aunque el ci.yml diga `block` (decisión de la coordinadora, 13/12, T-1053): las suites
 // de los frenos en Windows salieron con 36 rojas, todas anotadas con su ficha. Pasan a frenar cuando lleguen a 0: esta

@@ -32,6 +32,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *                            si contesta que la carpeta no está aprobada: la deja, con su rama, para que una persona la
  *                            apruebe, y con --reuse la reintenta en esa misma carpeta (la copia de ese nombre, o el
  *                            puesto que está en esa rama)
+ *   open … --task-file <archivo>
+ *                            en las dos formas, el encargo sale del archivo en vez de ir después de `--`: así no pasa
+ *                            por la consola, y un encargo que nombra comandos no frena como uno de esta sesión
  *   close --name <n>         cierra una sesión de fondo si quedó limpia; si falta algo, o no pudo mirarlo, no cierra y dice
  *                            qué. A una interactiva la verifica y avisa
  *   stop --name <n>          para una sesión de fondo con el id que anotó (claude stop no la encuentra por el nombre ni
@@ -3552,10 +3555,16 @@ function capNotice(opts = {}) {
     // con la reserva de otra sesión, el otro lugar lo decide la reserva: hay segundo lugar a su lado, o se dice por qué no
     // (el 12/12 el aviso ofrecía «una segunda» que la reserva no dejaba tomar, T-1015)
     const foreignRsv = rsv && rsv.inForce && rsv.ownerAlive !== false && !owns(rsv, queue[0].sid) && !given;
-    const a = st && st.open ? arranca(queue[0]) : null;
-    lines.push(st && st.open && !(foreignRsv && besideWhy)
+    // lo que espera la primera de la fila decide si entra al lado: un pase no (la regla de heavy-turn.js, la misma que
+    // aplican `grant` y `reserve`; el 14/12 el aviso mandaba reservarle el segundo turno a un Workflow, T-1176)
+    let paseWhy = null;
+    if (st && st.open && !foreignRsv) {
+      try { paseWhy = require('./heavy-turn.js').secondTurnBlocked({ what: queue[0].what, pass: queue[0].pass }); } catch (e) { problems.push(`la regla del segundo turno (${oneLine(e.message)})`); }
+    }
+    const a = st && st.open && !paseWhy ? arranca(queue[0]) : null;
+    lines.push(st && st.open && !paseWhy && !(foreignRsv && besideWhy)
       ? `Coordinación: corre ${runText(runs[0])}; ${foreignRsv ? a : `hay lugar para una segunda (${closedText(st)}): ${a}`}.`
-      : `Coordinación: corre ${runText(runs[0])}; la segunda no entra (${foreignRsv && besideWhy ? besideWhy : closedText(st)}): ${foreignRsv && a ? a : `cuando termine, sigue ${queue[0].session}`}.`);
+      : `Coordinación: corre ${runText(runs[0])}; la segunda no entra (${paseWhy || (foreignRsv && besideWhy ? besideWhy : closedText(st))}): ${foreignRsv && a ? a : `cuando termine, sigue ${queue[0].session}`}.`);
   }
   unaVez(lines.slice(antesDeLaFila));
   // una vez por espera (T-824): la pregunta ya se hizo; si la sesión anota otra espera, sale de nuevo
@@ -6269,6 +6278,43 @@ function flags(argv) {
   return out;
 }
 
+/**
+ * El encargo de `open`: el texto después de `--`, o el del archivo de `--task-file <archivo>`. Con el archivo, el
+ * encargo no pasa por la consola: un encargo que nombra comandos (un «sed -i», por ejemplo) no lo lee el freno de las
+ * escrituras como un comando de esta sesión. Un archivo que no se lee, vacío, que no es texto o junto con un encargo
+ * después de `--` es un error. `{ task }` o `{ error }`.
+ */
+function taskOf(f, read = fs.readFileSync) {
+  const file = f['task-file'];
+  if (file === undefined) return { task: f.rest.join(' ') };
+  if (f.rest.length) return { error: '--task-file y un encargo después de «--» no van juntos: uno de los dos. No la abrí.' };
+  let bytes;
+  try { bytes = Buffer.from(read(path.resolve(String(file)))); } catch (e) {
+    return { error: `no pude leer el encargo de ${file} (${e.code || e.message}): no la abrí.` };
+  }
+  // UTF-8 o, con su marca de orden de bytes, UTF-16: el que escribe PowerShell 5.1 con `>` o Out-File
+  let text;
+  const utf16 = (bytes[0] === 0xFF && bytes[1] === 0xFE) || (bytes[0] === 0xFE && bytes[1] === 0xFF);
+  // UTF-16 va de a dos bytes: un archivo cortado a la mitad de uno no es texto
+  if (utf16 && bytes.length % 2) return { error: `${file} no es texto (UTF-8 o UTF-16 con su marca): no la abrí.` };
+  if (bytes[0] === 0xFF && bytes[1] === 0xFE) text = bytes.subarray(2).toString('utf16le');
+  else if (bytes[0] === 0xFE && bytes[1] === 0xFF) text = Buffer.from(bytes.subarray(2)).swap16().toString('utf16le');
+  else text = bytes.toString('utf8');
+  // la marca de orden de bytes de UTF-8 no es parte del encargo, ni los finales de renglón \r\n
+  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+  if (text.includes(String.fromCharCode(0))) return { error: `${file} no es texto (UTF-8 o UTF-16 con su marca): no la abrí.` };
+  text = text.replace(/\r\n/g, '\n').replace(/\s+$/, '');
+  if (!text.trim()) return { error: `${file} está vacío: falta el encargo de la sesión. No la abrí.` };
+  return { task: text };
+}
+
+/** Lo que `open` recibe de la línea de comandos: `{ opts }`, o `{ error }` si el encargo no se pudo armar. */
+function openArgs(f, base = {}) {
+  const t = taskOf(f);
+  if (t.error) return { error: t.error };
+  return { opts: { ...base, name: f.name, cwd: f.cwd, repo: f.repo, branch: f.branch, slot: f.slot === true, reuse: f.reuse === true, task: t.task, timeoutMs: f['timeout-ms'] ? Number(f['timeout-ms']) : undefined, ...(f['mode-choice'] !== undefined ? { modeChoice: f['mode-choice'] } : {}), ...(f.proposal !== undefined ? { proposal: f.proposal, why: f.why } : {}) } };
+}
+
 function main(argv) {
   const [cmd, ...more] = argv;
   let f;
@@ -6347,7 +6393,9 @@ function main(argv) {
       process.stderr.write('coordination.js: open no elige el modo de permisos: copia el de la sesión que lo llama.\n');
       return 2;
     }
-    const r = open({ ...base, name: f.name, cwd: f.cwd, repo: f.repo, branch: f.branch, slot: f.slot === true, reuse: f.reuse === true, task: f.rest.join(' '), timeoutMs: f['timeout-ms'] ? Number(f['timeout-ms']) : undefined, ...(f['mode-choice'] !== undefined ? { modeChoice: f['mode-choice'] } : {}), ...(f.proposal !== undefined ? { proposal: f.proposal, why: f.why } : {}) });
+    const a = openArgs(f, base);
+    if (a.error) { process.stderr.write(`coordination.js: ${a.error}\n`); return 2; }
+    const r = open(a.opts);
     process.stdout.write(`${r.message}\n`);
     return r.ok ? 0 : 1;
   }
@@ -6415,11 +6463,11 @@ function main(argv) {
     (r.code === 0 ? process.stdout : process.stderr).write(`${r.code === 0 ? '' : 'coordination.js: '}${r.message}\n`);
     return r.code;
   }
-  process.stderr.write('uso: coordination.js status [--json] | coordinate | signature --kind <tema> --title <qué> --cwd <carpeta> -- <comando...> | signature-done <id> | owner-next [--after <id>] | owner-reject <id> | open [--name <n>|auto] (--cwd <carpeta> | --repo <repo> [--branch <rama>]) [--mode-choice <tarea> | --proposal <modo> --why "<porqué>"] -- <encargo> | propose-modes (--task "<encargo>" --mode <id> --why "<porqué>")… | drop-mode-task <id> --why "<por qué>" | close --name <n> | stop --name <n> | relaunch --id <id> [--mode <modo>] | owner-wait | pr-wait --repo <org/repo> (--number <n> | --story <historia>) [--interval <s>] | keep-free --reason "<por qué>" | keep-idle --reason "<por qué>" | watch-tasks [<ruta> | --off]\n');
+  process.stderr.write('uso: coordination.js status [--json] | coordinate | signature --kind <tema> --title <qué> --cwd <carpeta> -- <comando...> | signature-done <id> | owner-next [--after <id>] | owner-reject <id> | open [--name <n>|auto] (--cwd <carpeta> | --repo <repo> [--branch <rama>]) [--mode-choice <tarea> | --proposal <modo> --why "<porqué>"] (-- <encargo> | --task-file <archivo>) | propose-modes (--task "<encargo>" --mode <id> --why "<porqué>")… | drop-mode-task <id> --why "<por qué>" | close --name <n> | stop --name <n> | relaunch --id <id> [--mode <modo>] | owner-wait | pr-wait --repo <org/repo> (--number <n> | --story <historia>) [--interval <s>] | keep-free --reason "<por qué>" | keep-idle --reason "<por qué>" | watch-tasks [<ruta> | --off]\n');
   return 2;
 }
 
-module.exports = { saidLineKey, forgetSaidLines, extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, withOpenLock, fullSessionName, ownerReplyLines,
+module.exports = { saidLineKey, forgetSaidLines, extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, taskOf, openArgs, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, withOpenLock, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };
 

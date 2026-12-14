@@ -99,6 +99,18 @@ test('SedEnLugar_ComillaSimpleMetida_ArchivoEnVariable_NoEsHistoria', () => {
   assert.ok(!frenaComoHistoria(r), `el sed nombra sólo el guion de prueba: ${r && r.block}`);
 });
 
+test('CoordinationOpen_TaskFileNamesSedI_NoEsHistoria @T-1171 — el encargo en un archivo no pasa por la consola', () => {
+  const c = carpeta();
+  fs.writeFileSync(path.join(c.lab, 'encargo.txt'), 'Arreglá el freno de sed -i sobre las historias.\n');
+  const abre = `node scripts/tools/coordination.js open --name n1 --cwd ${c.lab}`;
+  for (const cmd of [sh`${abre} --task-file ${path.join(c.lab, 'encargo.txt')}`, sh`cd ${c.lab} && ${abre} --task-file encargo.txt`]) {
+    const r = juzgar(c, cmd);
+    assert.ok(!frenaComoHistoria(r), `el encargo está en el archivo, no en el comando: ${r && r.block}`);
+  }
+  // el mismo encargo escrito después de `--` frena: por eso va en un archivo
+  assert.ok(frenaComoHistoria(juzgar(c, sh`cd ${c.lab} && ${abre} -- "Arreglá el freno de sed -i sobre las historias."`)));
+});
+
 // ── lo que tiene que seguir frenando ─────────────────────────────────────────────────────────────────────────────────
 
 test('NodeE_LanzaSedISobreHistoria_Frena', () => {
@@ -232,15 +244,15 @@ test('Programa_QuePuedeCorrerElTexto_Frena — el pase adversarial: otro intérp
 test('PerlEnLugar_SoloSustituye_NoEsHistoria — sobre un .sh, con la carpeta del cd llena de historias', () => {
   const c = carpeta();
   for (const cmd of [
-    `cd ${c.lab} && perl -pi -e 's/x/y/g' medir.sh`,
-    `cd ${c.lab} && perl -i -pe 's/PROG=x/PROG=y/' medir.sh`,
-    `cd ${c.lab} && perl -pi.bak -e 's#a#b#g; s/c/d/' scripts/tests/guard.test.sh`,
-    `cd ${c.lab} && perl -0777 -pi -e 's/\\n+/\\n/g' medir.sh`,
+    sh`cd ${c.lab} && perl -pi -e 's/x/y/g' medir.sh`,
+    sh`cd ${c.lab} && perl -i -pe 's/PROG=x/PROG=y/' medir.sh`,
+    sh`cd ${c.lab} && perl -pi.bak -e 's#a#b#g; s/c/d/' scripts/tests/guard.test.sh`,
+    sh`cd ${c.lab} && perl -0777 -pi -e 's/\\n+/\\n/g' medir.sh`,
     // las palabras del programa no son destinos: un espacio, un punto suelto, una historia nombrada en el texto
-    `cd ${c.lab} && perl -pi -e 's/^ *//' scripts/tests/guard.test.sh`,
-    `cd ${c.lab} && perl -pi -e 's/fin . x/fin. x/' medir.sh`,
-    `cd ${c.lab} && perl -pi -e 's/ver s9001.md antes/ver s9002.md antes/' medir.sh`,
-    `cd ${c.lab} && perl -pi -e 's/"plantillas"/"modelos"/' medir.sh`,
+    sh`cd ${c.lab} && perl -pi -e 's/^ *//' scripts/tests/guard.test.sh`,
+    sh`cd ${c.lab} && perl -pi -e 's/fin . x/fin. x/' medir.sh`,
+    sh`cd ${c.lab} && perl -pi -e 's/ver s9001.md antes/ver s9002.md antes/' medir.sh`,
+    sh`cd ${c.lab} && perl -pi -e 's/"plantillas"/"modelos"/' medir.sh`,
   ]) {
     const r = juzgar(c, cmd);
     assert.ok(!frenaComoHistoria(r), `${cmd}: ${r && r.block}`);

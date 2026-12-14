@@ -85,3 +85,95 @@ test('Freno_GuionConMuchosGit_PreguntaLaRamaPrincipalUnaVez', (t) => {
   const segunda = contarGit(juzgar);
   assert.ok(principal(segunda) >= 1, 'la decisión siguiente no usa lo que guardó la anterior');
 });
+
+// ── las preguntas a git de un comando que escribe (T-1154) ────────────────────────────────────────────────────────────
+
+/** Un error como el de `execFileSync` cuando git contesta con un código distinto de 0, o cuando no contesta. */
+const salioCon = (status) => Object.assign(new Error('git salió con error'), { status, signal: null });
+const noContesto = () => Object.assign(new Error('plazo vencido'), { status: null, signal: 'SIGTERM', code: 'ETIMEDOUT' });
+
+test('GitRecordado_FueraDeUnaDecision_PreguntaSiempre', () => {
+  let n = 0;
+  memo.gitRecordado(os.tmpdir(), ['remote', 'get-url', 'origin'], () => `u${++n}`);
+  memo.gitRecordado(os.tmpdir(), ['remote', 'get-url', 'origin'], () => `u${++n}`);
+  assert.strictEqual(n, 2);
+});
+
+test('GitRecordado_LaRespuestaYElErrorDeGitUnaVez_ElQueNoContestoSeVuelveAPreguntar', () => {
+  const dir = os.tmpdir();
+  let n = 0;
+  memo.unaDecision(() => {
+    const a = memo.gitRecordado(dir, ['rev-parse', '--show-toplevel'], () => { n++; return '/r\n'; });
+    const b = memo.gitRecordado(dir, ['rev-parse', '--show-toplevel'], () => { n++; return '/otra\n'; });
+    assert.deepStrictEqual([a, b, n], ['/r\n', '/r\n', 1], 'la misma pregunta, una vez');
+    // «no hay origin»: git contestó con un error, que se recuerda y se vuelve a tirar igual
+    const sinOrigin = salioCon(2);
+    assert.throws(() => memo.gitRecordado(dir, ['remote', 'get-url', 'origin'], () => { n++; throw sinOrigin; }), (e) => e === sinOrigin);
+    assert.throws(() => memo.gitRecordado(dir, ['remote', 'get-url', 'origin'], () => { n++; return 'no se pregunta'; }), (e) => e === sinOrigin);
+    assert.strictEqual(n, 2, 'el error de git se recuerda');
+    // un git que no contestó no es una respuesta: la próxima vez se pregunta
+    assert.throws(() => memo.gitRecordado(dir, ['rev-parse', 'HEAD'], () => { n++; throw noContesto(); }), /plazo vencido/);
+    assert.strictEqual(memo.gitRecordado(dir, ['rev-parse', 'HEAD'], () => { n++; return 'abc'; }), 'abc');
+    assert.strictEqual(n, 4, 'el plazo vencido no queda recordado');
+  });
+});
+
+test('GitRecordado_PorUnEnlaceEsLaMismaCarpetaSoloParaElRemoto_YOtraVarianteOtraPregunta', (t) => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'decision-memo-enlace-')));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const real = path.join(base, 'arnes');
+  const enlace = path.join(base, 'skills');
+  fs.mkdirSync(real);
+  fs.symlinkSync(real, enlace, 'junction');
+  let n = 0;
+  memo.unaDecision(() => {
+    const remoto = (dir, variante) => memo.gitRecordado(dir, ['remote', 'get-url', 'origin'], () => `u${++n}`, { variante, porCarpetaReal: true });
+    assert.deepStrictEqual([remoto(real), remoto(enlace)], ['u1', 'u1'], 'el remoto por el enlace: la misma respuesta sin preguntar');
+    assert.strictEqual(remoto(real, 'sin-gancho'), 'u2', 'con otras variables de entorno, se pregunta aparte');
+    // lo que imprime una ruta puede salir escrito por el enlace: por el enlace es otra pregunta
+    const raiz = (dir) => memo.gitRecordado(dir, ['rev-parse', '--show-toplevel'], () => `${dir}#${++n}`);
+    assert.deepStrictEqual([raiz(real), raiz(enlace)], [`${real}#3`, `${enlace}#4`]);
+  });
+});
+
+// lo que hace un freno instalado: un comando que escribe código, decidido por el guion del freno en su propio proceso,
+// con el criterio de los repos del arnés de este mismo árbol y las skills instaladas como un enlace a él
+test('Freno_ComandoQueEscribeCodigo_NingunaPreguntaAGitDosVeces', (t) => {
+  const arbol = path.join(__dirname, '..', '..', '..', '..');
+  const casa = require(path.join(arbol, 'scripts', 'lib', 'lab-home.js')).casaDePrueba('decision-memo-git');
+  const r = repo();
+  // la ruta larga (en Windows, sin los nombres cortos de una carpeta temporal), como las preguntas de abajo
+  const raizDelLab = fs.realpathSync.native(r.raiz);
+  const traza = path.join(casa.dir, 'git.jsonl');
+  const espia = path.join(casa.dir, 'espia.js');
+  t.after(() => { fs.rmSync(r.raiz, { recursive: true, force: true }); casa.limpiar(); });
+  r.git('remote', 'add', 'origin', 'https://example.invalid/equipo/producto.git');
+  fs.mkdirSync(path.join(casa.home, '.claude'), { recursive: true });
+  fs.symlinkSync(fs.realpathSync(arbol), path.join(casa.home, '.claude', 'agent-skills'), 'junction');
+  // el espía anota cada git que contestó, del proceso del freno y del hilo que decide. Uno que no contestó a tiempo no
+  // es una respuesta: se vuelve a preguntar, y eso no es repetir
+  fs.writeFileSync(espia, [
+    "const cp = require('child_process'); const fs = require('fs');",
+    "const note = (args) => fs.appendFileSync(process.env.SPY_GIT_LOG, JSON.stringify(args || []) + '\\n');",
+    "const timedOut = (e) => !!e && (e.code === 'ETIMEDOUT' || !!e.signal);",
+    "for (const fn of ['spawnSync', 'execFileSync']) { const orig = cp[fn];",
+    "  cp[fn] = function (cmd, args) {",
+    "    if (cmd !== 'git') return orig.apply(this, arguments);",
+    "    let r; try { r = orig.apply(this, arguments); } catch (e) { if (!timedOut(e)) note(args); throw e; }",
+    "    if (fn === 'execFileSync' || !timedOut(r.error || (r.signal ? r : null))) note(args);",
+    "    return r; }; }",
+  ].join('\n'));
+  const evento = JSON.stringify({ tool_name: 'Bash', session_id: 'decision-memo-git', cwd: r.raiz, tool_input: { command: 'echo x > src/a.js' } });
+  const corrida = cp.spawnSync(process.execPath, ['-r', espia, path.join(__dirname, '..', 'on-bash-write-gate.js')], {
+    input: evento, cwd: r.raiz, encoding: 'utf8', windowsHide: true, timeout: 60000,
+    env: { ...casa.env, TYCON_GUIDES_DIR: arbol, SPY_GIT_LOG: traza },
+  });
+  assert.strictEqual(corrida.status, 0, `el freno deja pasar: ${corrida.stderr}`);
+  const preguntas = fs.readFileSync(traza, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    .filter((a) => a[0] === '-C').map((a) => { let d = a[1]; try { d = fs.realpathSync.native(d); } catch (_) { /* no existe */ } return [d, ...a.slice(2)].join(' '); });
+  const raizDelArbol = fs.realpathSync.native(arbol);
+  assert.ok(preguntas.includes(`${raizDelLab} remote get-url origin`) && preguntas.includes(`${raizDelArbol} remote get-url origin`),
+    `el criterio de los repos del arnés preguntó por el repo y por el arnés: ${preguntas.join(' · ')}`);
+  const repetidas = preguntas.filter((p, i) => preguntas.indexOf(p) !== i);
+  assert.deepStrictEqual(repetidas, [], `ninguna pregunta a git dos veces en un comando: ${preguntas.join(' · ')}`);
+});

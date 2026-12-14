@@ -313,11 +313,13 @@ regla. El freno corta la forma como a toda invocación de la puerta. Caso del ba
 `codex-frena-abrir-firewall` (`40-prod-access-guard.json`). La consulta desde un archivo (`--file`) no pasa en
 ninguna herramienta; en Codex se corta como toda invocación de la puerta. Caso: `codex-frena-archivo`.
 
-**Windows**: el binario lee `%PROGRAMDATA%\ClaudeCode\managed-settings.json`; el aviso de arranque
-(`production-notice.js`) se registra por el `.ps1`, y el `.ps1` instala los ganchos globales de git en
-el perfil completo, así que el lint del catálogo (`.tycon/production.json`) corre también ahí. El freno
-en sí no se instala en Windows: el aviso de arranque lo dice y manda a tocar producción sólo desde una
-Mac con el freno.
+**Windows**: el freno no se instala ahí, por decisión del dueño: producción se toca sólo desde una Mac con el freno. El
+binario lee `%PROGRAMDATA%\ClaudeCode\managed-settings.json`, pero con Claude Code el freno no corre, porque lo registra
+sólo su instalador, que es de macOS; con Codex corre por el lanzador común de Windows (`run-sh-hook.js --gate`), sin copia
+protegida ni reloj. Sí corren el aviso de arranque (`production-notice.js`), que registra el `.ps1` y que dice que el
+freno no se instala y manda a tocar producción sólo desde una Mac con el freno, y el lint del catálogo
+(`.tycon/production.json`), por los ganchos globales de git que el `.ps1` instala en el perfil completo. Dicho en
+`guides/production-with-permission.md`, «Sólo en una Mac».
 
 ## Revisores sin el CLAUDE.md — ③ asimetría DECLARADA (2026-09-19)
 

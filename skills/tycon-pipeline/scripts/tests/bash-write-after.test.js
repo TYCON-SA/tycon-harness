@@ -613,12 +613,19 @@ test('WriteAfter_PhotoAndRecordDeleted_Stops_DuplicateEventDoesNot @story-8.320 
   assert.strictEqual(require('../lib/protected-photo.js').readBrake(l2.estado, 's1'), null, 'el evento repetido no frena');
 });
 
+// Una carpeta donde no se puede crear nada. En Windows `chmod` no le saca la escritura a una carpeta: se la saca su lista de
+// permisos (a todos, crear archivos y carpetas adentro).
+const TODOS = '*S-1-1-0';
+const icacls = (...a) => execFileSync('icacls', a, { stdio: 'ignore', windowsHide: true });
+const sinEscritura = (d) => (process.platform === 'win32' ? icacls(d, '/deny', `${TODOS}:(WD,AD)`) : fs.chmodSync(d, 0o555));
+const conEscritura = (d) => (process.platform === 'win32' ? icacls(d, '/remove:d', TODOS) : fs.chmodSync(d, 0o755));
+
 // 🔴 Falla con: con la carpeta de las fotos sin permiso de escritura, el comando corre sin foto y lo escrito queda.
 test('WriteAfter_PhotosFolderNotWritable_CommandDoesNotRun @story-8.320 @ac-7', () => {
   const l = lab();
   const fotos = path.join(l.estado, 'write-photos');
   fs.mkdirSync(path.join(fotos, 'in-progress'), { recursive: true });
-  fs.chmodSync(fotos, 0o555);
+  sinEscritura(fotos);
   try {
     const r = antes(l, 'cosa');
     assert.strictEqual(r.status, 2, r.err);
@@ -633,24 +640,24 @@ test('WriteAfter_PhotosFolderNotWritable_CommandDoesNotRun @story-8.320 @ac-7', 
     const lib = spawnSync(process.execPath, [MARKER, 'release-write-after', '--for-session', 's1', '--reason', 'x'], { env: { ...l.env, CLAUDE_CODE_SESSION_ID: 'otra' }, encoding: 'utf8', cwd: l.repo });
     assert.strictEqual(lib.status, 1, lib.stderr);
     assert.match(lib.stderr, /no se saca con una firma/);
-  } finally { fs.chmodSync(fotos, 0o755); }
+  } finally { conEscritura(fotos); }
   // sólo la del freno sin escritura: también frena
   fs.mkdirSync(path.join(fotos, 'stopped'), { recursive: true });
-  fs.chmodSync(path.join(fotos, 'stopped'), 0o555);
-  try { assert.ok(require('../lib/protected-photo.js').readBrake(l.estado, 's1')); } finally { fs.chmodSync(path.join(fotos, 'stopped'), 0o755); }
+  sinEscritura(path.join(fotos, 'stopped'));
+  try { assert.ok(require('../lib/protected-photo.js').readBrake(l.estado, 's1')); } finally { conEscritura(path.join(fotos, 'stopped')); }
   // `stopped` como enlace colgado: el freno se prueba escribiendo, y frena
   fs.rmSync(path.join(fotos, 'stopped'), { recursive: true });
   fs.symlinkSync(path.join(l.base, 'no-existe'), path.join(fotos, 'stopped'));
   assert.ok(require('../lib/protected-photo.js').readBrake(l.estado, 's1'), 'un enlace colgado en el lugar del freno frena');
   fs.rmSync(path.join(fotos, 'stopped'));
   // sólo `in-progress` sin escritura: un comando que escribe no corre, y uno que lee sí
-  fs.chmodSync(path.join(fotos, 'in-progress'), 0o555);
+  sinEscritura(path.join(fotos, 'in-progress'));
   try {
     const r2 = antes(l, 'cosa');
     assert.strictEqual(r2.status, 2, r2.err);
     assert.match(r2.err, /no puedo guardar la foto/);
     assert.strictEqual(antes(l, 'ls').status, 0, 'leer sigue');
-  } finally { fs.chmodSync(path.join(fotos, 'in-progress'), 0o755); }
+  } finally { conEscritura(path.join(fotos, 'in-progress')); }
 });
 
 // 🔴 Falla con: la limpieza diaria borra la foto de un comando que espera su permiso una noche, o no borra las viejas.
@@ -767,7 +774,8 @@ test('WriteAfter_Release_ByAPerson_ClearsTheBrake_NotByTramite @story-8.320 @ac-
   }
   const l = lab();
   foto.setBrake(l.estado, 's1', 'prueba');
-  const r = liberar(l, undefined);
+  // en Windows no hay ventana de permiso: la persona aprueba con un click o con un «aprobado» escrito
+  const r = liberar(l, process.platform === 'win32' ? 'mensaje' : undefined);
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(foto.readBrake(l.estado, 's1'), null, 'liberada');
   assert.match(fs.readFileSync(path.join(l.estado, 'gates.log'), 'utf8'), /"name":"write-after-release","status":"ok","sesion":"s1"/);
@@ -1055,6 +1063,24 @@ test('T30 · WriteAfter_GitWithPipeOrOtherProgram_EqualToHead_NotUndone @story-8
   assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: done/, 'lo que no es lo commiteado vuelve');
 });
 
+// 🔴 Falla con: git que convierte los fines de línea al traer (`core.autocrlf`, lo común en Windows) deja CRLF en el disco,
+// y el freno lo compara byte a byte con lo commiteado, que tiene LF: cambiar de rama deshace las historias que trajo git.
+test('T30b · WriteAfter_GitConvertsLineEndings_NotUndone @story-8.320 @ac-2', () => {
+  const l = lab();
+  const git = gitDe(l);
+  git('config', 'core.autocrlf', 'true');
+  git('add', '-A'); git('commit', '-qm', 'base'); git('checkout', '-qb', 'otra');
+  fs.writeFileSync(l.f('specs/story-1.1-hecha.md'), historia('1.1', 'done'));
+  git('add', '-A'); git('commit', '-qm', 'otra'); git('checkout', '-q', '-');
+  correr(l, 'git checkout -q otra');
+  const quedo = fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8');
+  assert.match(quedo, /\r\n/, 'precondición: git dejó CRLF en el disco');
+  assert.match(quedo, /status: done/, 'lo que trajo git con otros fines de línea queda');
+  // otro contenido con CRLF no es lo commiteado: vuelve
+  correr(l, 'git status', { hacer: () => fs.writeFileSync(l.f('specs/story-1.1-hecha.md'), historia('1.1', 'otra-cosa').replace(/\n/g, '\r\n')) });
+  assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: done/, 'lo que no es lo commiteado vuelve');
+});
+
 // 🔴 Falla con: un merge con choque (o a medias) deja lo que trae la otra rama, y se deshace como si lo hubiera escrito el comando.
 test('T31 · WriteAfter_MatchesMergeHeadOrOriginMain_NotUndone @story-8.320 @ac-2', () => {
   const l = lab();
@@ -1172,7 +1198,7 @@ test('T35 · WriteAfter_HarnessScriptPathInVariable_Recognized @story-8.320 @ac-
   const escribe = (s) => () => fs.writeFileSync(l.f('specs/story-1.1-hecha.md'), historia('1.1', s));
   alrededor(l, sh`P=${scripts}; node $P/pipeline.js status --story specs/story-1.1-hecha.md 2>&1 | tail -3`, escribe('review'));
   assert.match(historiaDe(), /status: review/, 'el guion del arnés con la ruta en una variable no se reconoció');
-  alrededor(l, sh`R=${path.resolve(scripts, '..', '..', '..')}; D="$R/skills/tycon-pipeline/scripts" && node "\${D}/marker.js" status`, escribe('done'));
+  alrededor(l, sh`R=${path.resolve(scripts, '..', '..', '..')}; S="$R/skills/tycon-pipeline/scripts" && node "\${S}/marker.js" status`, escribe('done'));
   assert.match(historiaDe(), /status: done/, 'una variable armada con otra no se reconoció');
   // un marker.js de mentira en un repo, por variable, sigue sin contar
   const falso = path.join(l.base, 'falso');
