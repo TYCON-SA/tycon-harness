@@ -30,10 +30,12 @@ function registroDe(home) {
 }
 const leer = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
 
-function correr(guard, command, home) {
+function correr(guard, command, home, cwd) {
   const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command }, session_id: 'sg-err-trap', cwd: os.tmpdir() });
-  return spawnSync('bash', [guard], { input, encoding: 'utf8', timeout: 60000, env: envDe(home) });
+  return spawnSync('bash', [guard], { input, encoding: 'utf8', timeout: 60000, env: envDe(home), cwd });
 }
+// una ruta como la escribe un agente en el bash de Git: con `/` (`C:/Users/…`); con `\` sin comillas, bash la deshace
+const deConsola = (p) => p.split(path.sep).join('/');
 
 // copia del freno en <tmp>/scripts/hooks con el renglón que falla (o el bloque que lo contiene), y sus ayudantes en
 // <tmp>/scripts/lib; `linea` es el renglón del que falla
@@ -107,6 +109,26 @@ test('T14d ErrTrap_LongTextCut_AskedWindowStillOut @story-8.257 @ac-10', () => {
   assert.equal(m[1].length, 200, `el texto tiene ${m[1].length} caracteres`);
 });
 
+test('T14e ErrTrap_GuardCalledWithAWindowsPath_FindsItsHelpers @story-8.257 @ac-10', () => {
+  // 🔴 rojo si: llamado con una ruta de Windows (`bash C:\\…\\hooks\\safety-guard-pre.sh`, sin ninguna `/`), el freno
+  // toma «.» por su carpeta y corre sin sus ayudantes: no deja el registro (T-1112, rojo en la CI de Windows). En la Mac
+  // y en Linux se imita con un archivo que se llama `hooks\safety-guard-pre.sh`, corrido desde `scripts`: la ruta no
+  // trae `/` y la carpeta `hooks` existe al lado, como en Windows.
+  const { guard, linea } = copiaConFalla();
+  const scripts = path.dirname(path.dirname(guard));
+  let comoWindows = guard;
+  let cwd;
+  if (process.platform !== 'win32') {
+    comoWindows = 'hooks\\safety-guard-pre.sh';
+    fs.copyFileSync(guard, path.join(scripts, comoWindows));
+    cwd = scripts;
+  }
+  const home = tmp('home-');
+  const r = correr(comoWindows, 'ls', home, cwd);
+  assert.equal(r.status, 0, `salió ${r.status}\n${r.stderr}`);
+  assert.match(leer(registroDe(home)), new RegExp(`ERR-FAIL-OPEN línea ${linea}: `), 'el freno no encontró su ayudante de la carpeta');
+});
+
 test('T15 NormalExit_NoErrLine @story-8.257 @ac-16', () => {
   // 🔴 rojo si: la salida normal del final (o un freno que frena) escribe una línea de falla.
   const home = tmp('home-');
@@ -125,7 +147,7 @@ test('T16 GitC4_MasCarpetasQueElTope_Frena @story-8.159', () => {
   for (let i = 0; i < 70; i++) {
     const d = path.join(raiz, `d${i}`);
     fs.mkdirSync(d);
-    cds.push(`cd ${d}`);
+    cds.push(`cd ${deConsola(d)}`);
   }
   const r = correr(GUARD, `${cds.join('; ')}; git add -A`, tmp('home-'));
   assert.equal(r.status, 2, `salió ${r.status}\n${r.stderr}`);

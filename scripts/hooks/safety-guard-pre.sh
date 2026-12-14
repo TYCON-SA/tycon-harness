@@ -210,8 +210,15 @@ salida_ok() {
 # un bloque; si el texto del comando aparece una sola vez en el guion, vale ese renglón.
 # La carpeta de este guion, sin abrir un proceso (este freno corre antes de cada comando): lo de antes de la última barra,
 # o «.» si se lo llamó sin carpeta
+# Llamado con una ruta de Windows (`bash C:\…\hooks\safety-guard-pre.sh`, o mezclada: `C:/…/arnes\scripts\hooks\…`), se
+# corta en el último separador, sea `/` o `\`: el corte más largo. Sin eso la carpeta quedaba «.» (o la de más arriba) y
+# el freno corría sin sus ayudantes: sin registro y frenando el `git add -A` por «falta state-dir.sh» (T-1112). El nombre
+# del guion no trae ninguno de los dos, así que en la Mac y en Linux el corte es el de siempre.
 _SG_SELF="${BASH_SOURCE[0]}"
 _SG_DIR="${_SG_SELF%/*}"
+_sg_dir_win="${_SG_SELF%\\*}"
+[[ "$_SG_DIR" == "$_SG_SELF" || ( "$_sg_dir_win" != "$_SG_SELF" && ${#_sg_dir_win} -gt ${#_SG_DIR} ) ]] && _SG_DIR="$_sg_dir_win"
+unset _sg_dir_win
 [[ "$_SG_DIR" == "$_SG_SELF" ]] && _SG_DIR="."
 [[ -n "$_SG_DIR" ]] || _SG_DIR="/"
 _SG_STATE_SH="$_SG_DIR/../lib/state-dir.sh"
@@ -351,7 +358,7 @@ sg_leer_campos() {
     # el programa en un solo renglón: así lo anota entero quien mira los argumentos de jq (jq-carriage-return.test.js).
     # Con `$(…)` y no con `read` desde un proceso: si el reloj del freno vence mientras jq está trabado, el freno espera a
     # que el reloj corte a jq (y a lo que jq lanzó) antes de salir, y no queda nada colgado con la salida abierta
-    local prog='if length == 1 then .[0] else error("la entrada no es UN documento JSON") end | [getpath(["tool_input","command"]), getpath(["cwd"]), getpath(["tool_name"])] | map(if . == null or . == false then "" elif type == "string" then (split("\u0000") | join("")) else error("no es texto") end) | (map(@sh | split("\r") | join("\u0027$\u0027\\r\u0027\u0027")) | join(" ")) + " ok"'
+    local prog='if length == 1 then .[0] else error("la entrada no es UN documento JSON") end | [getpath(["tool_input","command"]), getpath(["cwd"]), getpath(["tool_name"])] | map(if . == null or . == false then "" elif type == "string" then (split("\u0000") | join("")) else error("no es texto") end) | (map(@sh | split("\r") | join("\u0027\"$_SG_CR\"\u0027")) | join(" ")) + " ok"'
     # la entrada, por un proceso y no por un here-string: el here-string escribe un archivo temporal, que dentro del
     # encierro del sistema puede no estar permitido (test-run-isolation F214)
     out="$(exec jq -b -r -s "$prog" 2>/dev/null < <(printf '%s' "$INPUT"))" || out=""
@@ -372,13 +379,17 @@ sg_leer_campos() {
         return v.split("\u0000").join("");
       };
       const q = String.fromCharCode(39);
-      const sh = (s) => q + s.split(q).join(q + "\\" + q + q).split("\r").join(q + "$" + q + "\\r" + q + q) + q;
+      const sh = (s) => q + s.split(q).join(q + "\\" + q + q).split("\r").join(q + "\"$_SG_CR\"" + q) + q;
       process.stdout.write([campo(["tool_input", "command"]), campo(["cwd"]), campo(["tool_name"])].map(sh).join(" ") + " ok\n");
     ' 2>/dev/null < <(printf '%s' "$INPUT"))" || out=""
   fi
   # lo que viene son textos entre comillas simples (`@sh`), con «ok» al final: sin eso, se lee como siempre. Cada `\r` va
-  # escrito como `'$'\r''`: el bash de Git para Windows borra todo `\r` del código que interpreta, y el `eval` de abajo
-  # lo es. Sin esto, el `\r` del comando no llegaba a CMD-C1 (jq-carriage-return.test.js lo mide con ese bash imitado)
+  # escrito como `'"$_SG_CR"'`: el bash de Git para Windows borra todo `\r` del código que interpreta, y el `eval` de abajo
+  # lo es; dentro de un eval borra también el que arma `$'\r'` (medido en Windows, bash 5.3). El de una variable que se
+  # expande al correr llega entero. Sin esto, el `\r` del comando no llegaba a CMD-C1 (jq-carriage-return.test.js lo mide
+  # con ese bash imitado)
+  local _SG_CR
+  printf -v _SG_CR '\r'
   [[ "$out" == *" ok" ]] || return 1
   eval "v=($out)" 2>/dev/null || return 1
   [[ "${#v[@]}" == "4" && "${v[3]}" == "ok" ]] || return 1

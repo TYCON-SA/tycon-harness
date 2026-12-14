@@ -8,6 +8,10 @@ const os = require('os');
 const path = require('path');
 
 const bash = require(path.join(__dirname, '..', 'on-bash-write-gate.js'));
+// en Windows las rutas de laboratorio van al comando con `/`, como las escribe un agente: con `\` sin comillas bash las
+// deshace y el freno no ve la carpeta (T-1112, lib/console-paths.js)
+const { comoEnLaConsola } = require('./lib/console-paths.js');
+const TEMPORALES = [os.tmpdir(), fs.realpathSync(os.tmpdir())];
 
 const SID = 'sesion-solo-lee';
 const ENV = { TYCON_LEDGER_VISIBLE: undefined, TYCON_STORY_GATE: undefined, TYCON_STORY_SKILL_GATE: undefined, TYCON_NO_RUN_CHANGE: '1' };
@@ -61,7 +65,7 @@ const erroresDe = (casa) => (fs.readdirSync(casa, { recursive: true }).filter((f
 
 function juzgador({ estado, repo, instalado, casa }) {
   return (c) => conEnv({ ...ENV, HOME: casa, USERPROFILE: casa }, () => {
-    const r = bash.handle({ tool_name: 'Bash', session_id: SID, cwd: repo, tool_input: { command: c } }, { stateDir: estado, installedRoots: [instalado] });
+    const r = bash.handle({ tool_name: 'Bash', session_id: SID, cwd: repo, tool_input: { command: comoEnLaConsola(c, TEMPORALES) } }, { stateDir: estado, installedRoots: [instalado] });
     assert.strictEqual(erroresDe(casa), '', `el control falló por dentro con: ${c}`);
     return r && r.block ? r.block.split('\n').find((l) => l.trim()).trim() : '';
   });

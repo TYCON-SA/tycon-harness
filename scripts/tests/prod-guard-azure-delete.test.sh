@@ -60,11 +60,15 @@ function mundo(catalogo) {
   fs.writeFileSync(path.join(r, '.tycon', 'production.json'), JSON.stringify({ servers }));
 }
 const payload = (cmd, tool = 'Bash') => JSON.stringify({ tool_name: tool, hook_event_name: 'PreToolUse', cwd: TMP, tool_input: { command: cmd } });
+// Node en Windows saca la casa de USERPROFILE, no de HOME: la casa de laboratorio va en las dos, y el freno corre con
+// os.homedir() como en Windows (fixtures/node-home-like-windows.js). Sin USERPROFILE, en Windows el freno escribía
+// su constancia en la casa de verdad de la máquina y la prueba no la encontraba (T-1112).
+const COMO_WINDOWS = `${process.env.NODE_OPTIONS ? `${process.env.NODE_OPTIONS} ` : ''}--require ${JSON.stringify(path.join(AQUI, 'scripts', 'tests', 'fixtures', 'node-home-like-windows.js'))}`;
 function corre(entrada, extra = {}) {
   const t = Date.now();
   const r = spawnSync(process.execPath, [HOOK], {
     input: entrada, encoding: 'utf8',
-    env: { ...process.env, HOME: CASA, TYCON_REPOS_ROOT: REPOS, TYCON_PROD_SESSION_SINCE: '0', ...extra },
+    env: { ...process.env, HOME: CASA, USERPROFILE: CASA, NODE_OPTIONS: COMO_WINDOWS, TYCON_REPOS_ROOT: REPOS, TYCON_PROD_SESSION_SINCE: '0', ...extra },
   });
   return { rc: r.status, err: r.stderr || '', ms: Date.now() - t };
 }
@@ -205,7 +209,7 @@ const herramienta = (c) => (/^(Remove|Invoke)-/.test(c) ? 'PowerShell' : 'Bash')
   fs.mkdirSync(raiz, { recursive: true });
   mundo('prod');
   const lanzador = (texto) => spawnSync('bash', [SHIM], { input: texto, encoding: 'utf8',
-    env: { ...process.env, HOME: CASA, TYCON_PROD_ROOT: raiz } }).status;
+    env: { ...process.env, HOME: CASA, USERPROFILE: CASA, NODE_OPTIONS: COMO_WINDOWS, TYCON_PROD_ROOT: raiz } }).status;
   const { edges } = FIX.family;
   for (const [lista, rc] of [[[...FIX.family.block, ...edges.block], 2], [[...FIX.family.pass, ...edges.pass], 0]]) {
     for (const c of lista) {

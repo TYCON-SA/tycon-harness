@@ -25,6 +25,10 @@ const { execFileSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
+// en Windows las rutas de laboratorio van al comando con `/`, como las escribe un agente: con `\` sin comillas bash las
+// deshace y el freno no ve la carpeta (T-1112, lib/console-paths.js)
+const { comoEnLaConsola } = require('./lib/console-paths.js');
+const TEMPORALES = [os.tmpdir(), fs.realpathSync(os.tmpdir())];
 const { escriturasDeGit, rutasDeParche } = require(path.join(SCRIPTS, 'lib', 'bash-gate-git-batch.js'));
 
 const SID = 'session-git-copy';
@@ -66,7 +70,7 @@ function setup({ withList = true, extraListed = [] } = {}) {
   }));
   fs.appendFileSync(path.join(state, 'gates.log'), `${JSON.stringify({ ts, name: 'adhoc-lane-signed', status: 'ok', destino: SID })}\n`);
   const gate = (command, sessionId = SID) => {
-    const r = bash.handle({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: sessionId, cwd: own, tool_input: { command } },
+    const r = bash.handle({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: sessionId, cwd: own, tool_input: { command: comoEnLaConsola(command, TEMPORALES) } },
       { stateDir: state, installedRoots: [] });
     return r && r.block ? r.block : '';
   };
@@ -317,7 +321,7 @@ test('T14 StoryRestoredWithDashC_FromAnotherFolder_Blocks — restore y checkout
   const state = path.join(tmp('git-copy-story-home-'), '.claude', '.tycon-pipeline');
   fs.mkdirSync(path.join(state, 'adhoc'), { recursive: true });
   const gateFrom = (cwd, command) => {
-    const r = bash.handle({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: 'session-story', cwd, tool_input: { command } },
+    const r = bash.handle({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: 'session-story', cwd, tool_input: { command: comoEnLaConsola(command, TEMPORALES) } },
       { stateDir: state, installedRoots: [] });
     return r && r.block ? r.block : '';
   };
@@ -424,7 +428,7 @@ test('T17 CheckoutFromARef_KeepsWhatTheRefLacks — checkout <rama> -- . no toca
   const state = path.join(tmp('git-copy-ref-home-'), '.claude', '.tycon-pipeline');
   fs.mkdirSync(path.join(state, 'adhoc'), { recursive: true });
   const gateHere = (command) => {
-    const r = bash.handle({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: 'session-ref', cwd: repo, tool_input: { command } },
+    const r = bash.handle({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: 'session-ref', cwd: repo, tool_input: { command: comoEnLaConsola(command, TEMPORALES) } },
       { stateDir: state, installedRoots: [] });
     return r && r.block ? r.block : '';
   };

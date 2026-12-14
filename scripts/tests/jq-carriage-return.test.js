@@ -126,11 +126,12 @@ test('T12 LectoresDeLosFrenos_SinRetornoDeCarro @story-8.115 @ac-11 — CMD-C1: 
 });
 
 // El bash de Git para Windows borra todo `\r` del código que interpreta (el script, `bash -c` y lo que pasa por `eval`),
-// sin opción para apagarlo. Acá se imita con un `eval` que lo borra antes de interpretar: lo que el freno lee tiene que
-// llegar al comando sin pasar un `\r` por el intérprete.
+// sin opción para apagarlo, y dentro de un `eval` borra también el que arma `$'\r'` (medido en Windows con bash 5.3,
+// T-1111: con T-1077, que lo escribía así, el `\r` se seguía perdiendo). Acá se imita con un `eval` que borra los dos
+// antes de interpretar: lo que el freno lee tiene que llegar al comando sin pasar un `\r` por el intérprete.
 test('T12 LectoresDeLosFrenos_SinRetornoDeCarro @story-8.115 @ac-11 — CMD-C1: con el bash de Windows, que borra el \\r del código', (t) => {
   avisarSinJq(t);
-  const bashDeWindows = { 'BASH_FUNC_eval%%': `() { builtin eval "\${*//$'\\r'/}"; }` };
+  const bashDeWindows = { 'BASH_FUNC_eval%%': "() { local _x=\"${*//$'\\r'/}\"; _x=\"${_x//\"\\$'\\\\r'\"/}\"; builtin eval \"$_x\"; }" };
   const casos = [['Bash', 'r\rm -rf ~'], ['Bash', 'ls\r'], ['Bash', "cat <<EOF\r\nhola\nEOF\ncd /tmp"], ['Bash', 'echo listo\r\nls'],
     ['PowerShell', 'Get-ChildItem\rRemove-Item -Recurse -Force ~'], ['PowerShell', 'Write-Output a\r\nGet-Date'],
     // muchos: el reemplazo de cada \r no puede crecer más rápido que el comando (con un gsub de jq, 20.000 tardaban 6 s)

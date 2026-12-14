@@ -13,6 +13,10 @@ const { execFileSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const ORIGEN = path.join(SCRIPTS, '..', '..', '..');
+// en Windows las rutas de laboratorio van al comando con `/`, como las escribe un agente: con `\` sin comillas bash las
+// deshace y el freno no ve la carpeta (T-1112, lib/console-paths.js)
+const { comoEnLaConsola } = require('./lib/console-paths.js');
+const TEMPORALES = [os.tmpdir(), fs.realpathSync(os.tmpdir())];
 const ENV = { TYCON_LEDGER_VISIBLE: undefined, TYCON_STORY_GATE: undefined, TYCON_NO_RUN_CHANGE: '1' };
 
 function conEnv(vars, fn) {
@@ -75,7 +79,7 @@ function escena() {
   }
   const freno = (command) => conEnv(ENV, () => {
     const r = require(path.join(clon, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js'))
-      .handle({ tool_name: 'Bash', session_id: 'sesion-prueba-sh', cwd: copia, tool_input: { command } }, { stateDir: estado, installedRoots: [] });
+      .handle({ tool_name: 'Bash', session_id: 'sesion-prueba-sh', cwd: copia, tool_input: { command: comoEnLaConsola(command, TEMPORALES) } }, { stateDir: estado, installedRoots: [] });
     return r && r.block ? r.block.split('\n').find((l) => l.trim()).trim() : '';
   });
   return { raiz, clon, copia, freno };
