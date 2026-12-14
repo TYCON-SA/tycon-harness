@@ -541,14 +541,16 @@ test('Guion_ForSession_PlanSinCita_DiceQueFaltaYElComando: el plan de otra sesi�
   const antes = { [DESTINO]: lab.leer(DESTINO), [COORD]: lab.leer(COORD) };
   const gatesAntes = lab.gates().length;
   // el plan con su nombre y con el número viejo: es la firma que se pide para otra sesión, sólo le falta la cita
+  // la ruta, como la da el aviso: en Windows con «/», para el bash de Git (T-1121)
+  const cli = require('../lib/portable-tools.js').consolePath(MARKER);
   for (const paso of ['approve-plan', '3']) {
     const r = lab.correr(['complete-step', paso, '--for-session', DESTINO]);
     assert.strictEqual(r.status, 2, `${r.stdout}${r.stderr}`);
     assert.doesNotMatch(r.stderr, /no es una firma que se pida/);
     assert.match(r.stderr, /falta la cita de la persona/);
     // el comando exacto: con la cita para que el freno arme el cuadro, o con --terminal en la terminal de la persona
-    assert.ok(r.stderr.includes(`node ${MARKER} complete-step ${paso} --approved '<la cita de la persona>' --for-session ${DESTINO}`), r.stderr);
-    assert.ok(r.stderr.includes(`node ${MARKER} complete-step ${paso} --terminal --for-session ${DESTINO}`), r.stderr);
+    assert.ok(r.stderr.includes(`node ${cli} complete-step ${paso} --approved '<la cita de la persona>' --for-session ${DESTINO}`), r.stderr);
+    assert.ok(r.stderr.includes(`node ${cli} complete-step ${paso} --terminal --for-session ${DESTINO}`), r.stderr);
     assert.match(r.stderr, /No se escribió nada\./);
   }
   // sin la cita sigue sin firmarse: nada escrito en ninguna de las dos corridas, ni en gates.log, ni un pedido de ventana

@@ -105,6 +105,8 @@ const SKILL_LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', '
 const FS = require(path.join(__dirname, '..', 'lib', 'free-slots.js'));
 const { stateDir, claudeDir } = require(path.join(SKILL_LIB, 'state-dir.js'));
 const { adversarialInFlight } = require(path.join(SKILL_LIB, 'codex-reviewers.js'));
+// la ruta de un comando que se le da a una persona, para que se pueda copiar en el bash de Git de Windows
+const rutaDeConsola = (p) => require(path.join(SKILL_LIB, 'portable-tools.js')).consolePath(p);
 const { rolDeCoordinar, designacionVigente } = require(path.join(SKILL_LIB, 'critical-waivers.js'));
 const { sessionsBySid, SAFE_SID, listedName } = require('./work-in-progress.js');
 const tyconConfig = require(path.join(__dirname, '..', 'lib', 'tycon-config.js'));
@@ -1541,7 +1543,7 @@ function coordinate(opts = {}) {
   const d = designacionVigente({ home });
   if (d && d.error) return { code: 1, text: `No pude saber cuál es la coordinadora: ${d.error}.` };
   if (!d || !sid || d.sesion !== sid) {
-    const marker = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+    const marker = rutaDeConsola(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
     // con perfil o sin él se nombra con el click (sin el rol en el perfil, el de fábrica: ordena y no firma)
     return { code: 1, text: [
       `Esta sesión no es la ${rol.valor} de esta máquina${d ? ' (hay otra designada)' : ''}.`,
@@ -1656,7 +1658,7 @@ function lostDesignation(opts, sid) {
   const r = rolDeCoordinar({ env: opts.env || process.env, home, arnes: opts.arnes });
   const rol = { valor: r.rol };
   if (titleIn(path.join(path.dirname(opts.transcript), `${d.sesion}.jsonl`)) !== opts.title) return null;
-  const marker = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+  const marker = rutaDeConsola(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
   // con perfil o sin él se recupera con el click
   return [
     `Coordinación: esta sesión era la ${rol.valor} de esta máquina y dejó de serlo al limpiar la conversación: para el arnés es otra conversación.`,
