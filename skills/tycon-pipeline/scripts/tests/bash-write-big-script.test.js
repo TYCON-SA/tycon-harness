@@ -646,7 +646,7 @@ test('T-1150 T5 NoExecBit_KnownReadersThatRun_Block', () => sinBitDeEjecucion(()
     `node -e 'fs.writeFileSync("c.txt",""); console.log(1)'; jq . scripts/sin.js`,
     `node -e 'const r=require; r("child_" + "process")'; jq . scripts/sin.js`,
     `node -e 'const k="constr"+"uctor"; console.log[k][k]("correr()")()'; jq . scripts/sin.js`,
-    'node -e "console.log(`${correr()}`)"; jq . scripts/sin.js',
+    'node -e "console.log(`${planta()}`)"; jq . scripts/sin.js',
     `node -e 'console.log("./scripts/sin.js")' | sh; jq . scripts/sin.js`,
     `node -e 'console.log("correr()")' | node; jq . scripts/sin.js`,
     'node -e "$(jq . scripts/sin.js)"; jq . scripts/sin.js',
