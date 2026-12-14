@@ -3,8 +3,8 @@
 /**
  * quick-suite-machine-independent.test.js — la suite rápida del arranque prueba el ARNÉS, no el disco del dev.
  *
- * El instalador corre en cada arranque seis suites rápidas, y la actualización automática rechaza toda versión cuya
- * salida diga «FALLÓ» (vuelve sola a la anterior). Una de esas seis, `config-lint.test.js`, tiene un caso que recorre
+ * El instalador corre en cada arranque cinco suites rápidas, y la actualización automática rechaza toda versión cuya
+ * salida diga «FALLÓ» (vuelve sola a la anterior). Una de esas cinco, `config-lint.test.js`, tiene un caso que recorre
  * `~/SourceCode` y exige que la configuración de CADA proyecto de la máquina use sólo llaves conocidas. En una
  * notebook con un proyecto viejo (una llave `advisors:` en la raíz) ese caso fallaría siempre: la máquina rechazaría
  * cada versión nueva y quedaría atrás sin que el arnés tuviera nada roto. Una configuración vieja de un proyecto es un
@@ -41,7 +41,7 @@ function quickSuites() {
   const m = sh.match(/UNIT_TESTS=\(\n([\s\S]*?)\n\s*\)/);
   assert.ok(m, 'no encontré el bloque UNIT_TESTS=( … ) en el instalador');
   const rutas = [...m[1].matchAll(/"\$UT_SKILLS\/([^"]+)"/g)].map((x) => path.join(SKILLS, x[1]));
-  assert.ok(rutas.length >= 6, `el instalador lista ${rutas.length} suites rápidas; esperaba al menos seis`);
+  assert.ok(rutas.length >= 5, `el instalador lista ${rutas.length} suites rápidas; esperaba al menos cinco`);
   for (const r of rutas) assert.ok(fs.existsSync(r), `el instalador lista una suite rápida que no existe: ${r}`);
   return rutas;
 }

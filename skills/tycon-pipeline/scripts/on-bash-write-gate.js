@@ -226,7 +226,7 @@ const { expandirRuta } = require('./lib/command-vars.js');
 // las partes, después del manejador de fallas del arranque y de la carpeta del estado: una que no carga frena con su
 // nombre y deja su renglón, como un `require` de arriba del freno entero
 const { BORRA_O_MUEVE, MENCIONA_HISTORIA, RAIZ_DEL_ARNES, SHELL_CON_C, archivoQueNoCompila, TOPE_DE_CABECERAS, variantesConSeparador, archivoQueNoEsElInstalado, blancoPorRedireccion, corredoresDeLaOrganizacion, esPiezaDelArnes, expandirLlaves, leadingCd, nativePath, programasPorEntrada, repoConHistorias, splitSegments, subcomandosComoComodin, vaAUnShell } = parte(() => require('./lib/bash-gate-words.js'));
-const { algunOpenEscribe, comodinDelShell, estadoDeHistoria, expandirComodin, inlineStoryText, resolveTarget, sinCierre, sinComentarioAlFinal } = parte(() => require('./lib/bash-gate-expansions.js'));
+const { algunOpenEscribe, estadoDeHistoria, expandirComodin, inlineStoryText, resolveTarget, sinCierre, sinComentarioAlFinal } = parte(() => require('./lib/bash-gate-expansions.js'));
 // el lector común (scripts/lib/shell-parse.js) dice qué escribe cada comando: sin él, frena todo y lo nombra
 if (typeof (require('./lib/bash-gate-expansions.js').partidorComun() || {}).leerComando !== 'function') {
   throw new Error('scripts/lib/shell-parse.js no trae el lector común de comandos (leerComando)');
@@ -239,6 +239,7 @@ const { escriturasDeGitParaElFreno, frenoDeGitIlegible } = parte(() => require('
 const { listasCongeladasPorConsola } = parte(() => require('./lib/bash-gate-frozen.js'));
 const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS } = parte(() => require('./lib/bash-gate-signed-folders.js'));
 const { protegidosEnOtrasCarpetas, trasCdSinResolver } = parte(() => require('./lib/bash-gate-cd-folders.js'));
+const { zonaProtegida } = parte(() => require('./lib/bash-gate-zones.js'));
 
 // ── hook ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -458,133 +459,7 @@ function handleCarrilEHistoria(event, opts = {}) {
   // cambios de control, por su final
   const stateReal = installedTree.realPath(stateDir);
   const { signedRecordKind } = require('./lib/story-gate.js');
-  const protegido = (abs) => {
-    const real = installedTree.realPath(abs);
-    return isInside(stateDir, abs) || isInside(stateReal, real) || installedTree.inside(installedRoots, real, { real: true })
-      || signedRecordKind(abs) !== null || signedRecordKind(real) !== null;
-  };
-  // La zona protegida (el estado o el árbol instalado) adonde puede llegar un destino con un carácter que el shell expande
-  // (`*`, `?`, `[`, `{`, `(` de zsh), o null. Sin contar tramos: cualquiera de esos caracteres a la altura de una zona, de
-  // una carpeta que la contiene o adentro de ella llega (llaves de secuencia, `(o)` y `**` de zsh, `~+`…). Un tramo que
-  // empieza con `.` y nombra `..` sube hasta la raíz. Lo que el comodín nombra hoy en el disco, ocultos incluidos, se mira
-  // por ruta real (un enlace al estado). Frena de más un comodín escrito en la casa o en la carpeta del arnés.
-  const zonas = () => [stateDir, stateReal, ...installedRoots, ...installedRoots.map((r) => installedTree.realPath(r))];
-  protegido.zonas = zonas;
-  const zonaQueAlcanzaElComodin = (abs) => {
-    // lo que no se sabe (un `$(…)`, comillas invertidas, una variable sin resolver) puede ser cualquier texto: cuenta como
-    // `*`. Un `$(…)` sin cerrar es una palabra que el lector cortó en un blanco (`$(date +%F).log` llega como `$(date`):
-    // se juzga con la palabra entera, más abajo
-    let texto = String(abs);
-    if ((texto.match(/\$\(/g) || []).length > (texto.match(/\)/g) || []).length || (texto.match(/`/g) || []).length % 2) return null;
-    // lo desconocido cuenta como `*` sólo si el destino ya tiene un comodín (`est?do$(true)`); sin comodín (`$R/src/x.cs`)
-    // es un destino sin resolver, que juzga la opción B
-    const DESCONOCIDO = '\u0001';
-    for (let v = 0; v < 8 && /\$\(/.test(texto); v++) texto = texto.replace(/\$\([^()]*\)/g, DESCONOCIDO);
-    texto = texto.replace(/`[^`]*`/g, DESCONOCIDO).replace(/\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*/g, DESCONOCIDO);
-    // (en cualquier tramo, si algún tramo trae comodín: `~/.c*/estado$NOSE/x` también llega)
-    // un tramo entero desconocido puede quedar vacío (y volver absoluta la ruta: `$NOSE/Users/…`), traer barras o `..`:
-    // cuenta como si subiera hasta la raíz
-    let desconocidoEntero = false;
-    if (/[*?[{(]/.test(texto)) {
-      // (también sólo con puntos al lado: `$NOSE.` puede quedar `.` o `..`)
-      const ENTERO = /(^|[\\/])(?=[.\u0001]*\u0001)[.\u0001]+(?=[\\/]|$)/g;
-      desconocidoEntero = new RegExp(ENTERO.source).test(texto);
-      texto = texto.replace(ENTERO, '$1**').split(DESCONOCIDO).join('*');
-    }
-    const partes = texto.split(process.platform === 'win32' ? /[\\/]+/ : /\/+/);
-    const i = partes.findIndex((p) => /[*?[{(]/.test(p));
-    if (i < 0) return null;
-    const nombraPadre = (p) => /^\./.test(p) && /[*?[]/.test(p) && (() => { try { return comodinDelShell(p).test('..'); } catch { return true; } })();
-    const P = process.platform === 'win32' ? path.win32 : path;
-    // un `..` después del comodín sube desde donde el comodín cayó (un enlace: `l?/../x` sube desde el destino del enlace)
-    // unas llaves con una barra adentro Y otras llaves anidadas (`{x,l{1..1}/active}`: la expansión de llaves con coma no
-    // las abre), o más de cuatro niveles: nombran tramos que no se pueden contar, como si subieran hasta la raíz. Con una
-    // barra y sin anidar (`{v1/a.txt,v2/a.txt}`) cada alternativa ya se juzga por su cuenta
-    let hondo = 0;
-    let llaveRara = false;
-    let barraEnGrupo = false;
-    let anidado = false;
-    for (const ch of String(abs)) {
-      if (ch === '{') { hondo++; if (hondo > 1) anidado = true; if (hondo > 4) llaveRara = true; }
-      else if (ch === '}') {
-        hondo = Math.max(0, hondo - 1);
-        if (hondo === 0) { if (barraEnGrupo && anidado) llaveRara = true; barraEnGrupo = false; anidado = false; }
-      } else if (hondo > 0 && (ch === '/' || ch === '\\')) barraEnGrupo = true;
-    }
-    if (hondo > 0 && barraEnGrupo && anidado) llaveRara = true;
-    const sube = llaveRara || desconocidoEntero || partes.slice(i).some((p) => nombraPadre(p) || p === '..');
-    const fijo = sube ? P.parse(texto).root || P.sep : P.normalize(partes.slice(0, i).join(P.sep) || P.sep);
-    const resto = partes.slice(i).filter(Boolean);
-    // `**` y `(a|b)` de zsh (o un `(` sin cerrar: el `|` corta la palabra) llegan a cualquier profundidad
-    const anda = resto.some((p) => p.includes('**') || /\([^)]*(?:\||$)/.test(p));
-    const sinMay = process.platform === 'darwin' || process.platform === 'win32';
-    const igual = (a1, b1) => (sinMay ? String(a1).toLowerCase() === String(b1).toLowerCase() : a1 === b1);
-    // un tramo del patrón puede nombrar ese tramo de la zona: llaves y paréntesis cuentan como `*` (de más, nunca de menos)
-    // las llaves con coma se abren en sus alternativas (`{repo,muchos}` no nombra `estado`); las de secuencia, como `*`
-    const puedeNombrar = (seg, comp) => (/\{[^{}]*,[^{}]*\}/.test(seg) ? expandirLlaves(seg) : [seg]).some((alt) => puedeNombrarUno(alt, comp));
-    const puedeNombrarUno = (seg, comp) => {
-      let patron = seg;
-      for (let v = 0; v < 8 && /[{(]/.test(patron); v++) patron = patron.replace(/\{[^{}]*\}/g, '*').replace(/\([^()]*\)?/g, '*');
-      patron = patron.replace(/[{}()]/g, '*');
-      if (!/[*?[]/.test(patron)) return igual(seg, comp);
-      // el comodín del shell compara con los nombres del disco tal cual (`[!E]stado` nombra `estado`); lo que dan las
-      // llaves es texto literal, que en Mac y Windows llega igual con otras mayúsculas (`ESTAD{O..O}`)
-      try {
-        if (comodinDelShell(patron).test(comp)) return true;
-        if (!sinMay) return false;
-        // en Mac y Windows, además, sin distinguir mayúsculas y de más: una clase negada (`[!E]`) cuenta como cualquier
-        // carácter, así ninguna lectura sin mayúsculas nombra de menos
-        let re = '';
-        for (let k = 0; k < patron.length; k++) {
-          const ch = patron[k];
-          if (ch === '*') { re += '.*'; continue; }
-          if (ch === '?') { re += '.'; continue; }
-          if (ch === '\\' && k + 1 < patron.length) { re += patron[++k].replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'); continue; }
-          if (ch === '[') {
-            const cierre = patron.indexOf(']', k + 2);
-            if (cierre > 0) {
-              const cuerpo = patron.slice(k + 1, cierre);
-              k = cierre;
-              if (/^[!^]/.test(cuerpo) || cuerpo.includes('[:')) { re += '.'; continue; }
-              re += `[${cuerpo.replace(/\\/g, '\\\\').replace(/\]/g, '\\]')}]`;
-              continue;
-            }
-          }
-          re += ch.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-        }
-        return new RegExp(`^${re}$`, 'i').test(comp);
-      } catch { return true; }
-    };
-    for (const z of zonas()) {
-      if (!z) continue;
-      if (isInside(z, fijo)) return z;
-      if (!isInside(fijo, z)) continue;
-      if (sube || anda) return z;
-      // la zona queda a `rel` tramos del tramo fijo: el patrón llega si tiene esa cantidad o más y cada tramo puede nombrar
-      // el de la zona (`*.log` en la casa no nombra `.tycon`; `est?do` sí nombra `estado`)
-      const rel = P.relative(fijo, z).split(P.sep).filter(Boolean);
-      if (resto.length >= rel.length && rel.every((comp, k) => puedeNombrar(resto[k], comp))) return z;
-    }
-    // en el disco, las llaves y los paréntesis de zsh se miran como `*` (nombran de más, nunca de menos)
-    let enDisco = texto;
-    // de adentro hacia afuera (`{x,l{1..1}}`), con tope: cada vuelta saca un nivel
-    for (let v = 0; v < 8 && /[{(]/.test(enDisco); v++) enDisco = enDisco.replace(/\{[^{}]*\}/g, '*').replace(/\([^()]*(?:\)|$)/g, '*');
-    enDisco = enDisco.replace(/\*{2,}/g, '*');
-    try { for (const m of expandirComodin(enDisco, cwd, {}, { ocultos: true })) if (protegido(m)) return stateDir; } catch (e) { logHookError(e); }
-    return null;
-  };
-  // Las rutas de un destino con llaves (`{a,b}`, `{..,x}`, `{<estado>,x}`): cada alternativa, resuelta por su cuenta
-  const conLlaves = (valor) => (/\{[^{}]*,[^{}]*\}/.test(String(valor))
-    ? expandirLlaves(String(valor)).map((x) => resolveTarget(x, cwd, process.platform, { homeVariable: true })) : []);
-  // un `.md` también se mira en un `sed -i`: puede ser una historia en borrador (el freno de historia sin validar)
-  // (con las variables del comando expandidas: `sed -i … "$F"` con `F=story.md`)
-  const keep = (t) => {
-    const { valor, parcial } = expandirRuta(cmd, t, { alternativas: true, parcial: true });
-    const abs = resolveTarget(valor, cwd, process.platform, { homeVariable: true });
-    return /\.md$/i.test(t) || /\.md$/i.test(String(valor)) || protegido(abs) || zonaQueAlcanzaElComodin(abs) !== null
-      || (parcial != null && protegido(resolveTarget(parcial, cwd, process.platform, { homeVariable: true })))
-      || conLlaves(valor).some((x) => protegido(x) || zonaQueAlcanzaElComodin(x) !== null);
-  };
+  const { protegido, zonas, zonaQueAlcanzaElComodin, conLlaves, keep } = zonaProtegida({ cmd, cwd, stateDir, stateReal, installedRoots });
   // las constancias de cambio de control, sin interruptor: como el freno de Edit y Write. Si el lector se cae (un guion
   // que corre el comando y no puede leer), no se sabe qué escribe: frena y lo dice, en vez de dejar pasar sin mirar
   let constancias;

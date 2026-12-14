@@ -245,7 +245,7 @@ reconoce el clon re-apuntado por su constancia.
 `scripts/lib/skills-dir.js`, de dos formas. Para **escribir** en la máquina (los hooks de `settings.json`, el paso de
 terceros, el informe de piezas) usan lo instalado (`~/.claude/agent-skills`) mientras exista, y no leen
 `TYCON_SKILLS_DIR`: una variable que apunta a un clon de trabajo no re-apunta los hooks de una máquina. Para **correr**
-las seis suites rápidas de cada arranque, el `.sh` sigue la regla de quien lee —la variable › el propio clon si trae las
+las suites rápidas de cada arranque, el `.sh` sigue la regla de quien lee —la variable › el propio clon si trae las
 skills › lo instalado—, y si dan rojo la línea dice de qué raíz salieron. En la transición eso quiere decir: los hooks
 siguen corriendo desde el clon viejo, y las suites rápidas prueban las skills que trae el clon del arnés.
 
