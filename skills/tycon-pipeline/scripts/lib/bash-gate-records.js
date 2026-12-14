@@ -906,7 +906,9 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
       expandirRuta(sinEscapesDeComillas(cmd), limpio, { posibles: true }).valor]
       .flatMap((v) => (v ? expandirLlaves(v) : [v])))];
   };
-  for (const raw of crudos) for (const valor of valoresDe(raw)) {
+  // cada palabra y cada carpeta una vez: con muchos `cd` se repiten, y cada par es una consulta al disco (T-1130)
+  const lugares = [...new Set(bases)];
+  for (const raw of new Set(crudos)) for (const valor of valoresDe(raw)) {
     // una palabra que no nombra un archivo no es un destino: el `))` que cierra una cuenta queda vacío sin sus
     // paréntesis, y la `/` suelta de un guion (`'s/^a /b /'`) no es la raíz que el editor escribe; la raíz que se
     // borra o que es destino de una escritura sigue contando
@@ -917,7 +919,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
       if (!deSed.has(raw)) noSoloSed.add(abs);
       else sedsDe.set(abs, [...(sedsDe.get(abs) || []), ...seds.filter((x) => x.archivo === raw)]);
     };
-    for (const base of bases) {
+    for (const base of lugares) {
       // el comodín de un `sed` que nombra sus archivos cuenta sólo por lo que expande: recortado, puede dejar una
       // historia afuera
       const aviso = {};
@@ -926,7 +928,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
       if (aviso.recortado && deSed.has(raw)) cdSinResolver.push(`${raw} (más de 200 coincidencias desde ${base})`);
       for (const abs of rutas) {
         let esCarpeta = false;
-        try { esCarpeta = porCarpeta.has(raw) && !NEVER_CODE_SEGMENTS.has(path.basename(abs)) && fs.statSync(abs).isDirectory(); } catch { /* no existe */ }
+        try { esCarpeta = porCarpeta.has(raw) && !NEVER_CODE_SEGMENTS.has(path.basename(abs)) && Boolean(fs.statSync(abs, { throwIfNoEntry: false })?.isDirectory()); } catch { /* no se puede mirar */ }
         if (esCarpeta) { for (const md of adentro(abs)) anotar(md); continue; }
         if (/\.md$/i.test(abs) && fs.existsSync(abs)) anotar(abs);
       }

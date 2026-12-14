@@ -1585,6 +1585,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1130: un comando que el freno de escrituras lee de varias maneras analiza cada guion una vez por decisión, y el que edita en el lugar con muchos cd mira cada palabra una vez por carpeta; lo que escribe una historia sigue frenando. Cuenta el trabajo, no los segundos.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-gate-repeated-work.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-412, T-416, T-417: un texto que sólo nombra `sed -i` o `perl -pi` (un mensaje, un patrón de grep con `\\|`), la plantilla y los ejemplos de prueba, un `tar` a una carpeta de `mktemp -d` y un guion grande que nombra una historia sólo en un comentario no frenan; lo que escribe una historia o una constancia sigue frenando.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-misread-text.test.js",
