@@ -1852,6 +1852,83 @@ function nombreDeClienteEn(w) {
   return formas.find((x) => FORMAS_DE_SERVIDOR[x] || CLIENTES[x]) || null;
 }
 
+/**
+ * Las palabras de un tramo con sus llaves abiertas, como las abre el shell antes de correr el programa, para buscar en
+ * ellas el cliente de base. `sq{l,l}cmd -S <servidor>` corre `sqlcmd sqlcmd -S <servidor>`: leído tal cual, el nombre
+ * partido no era ningún cliente y el comando pasaba sin mirar su servidor (T-1097).
+ *  - `palabras`: la palabra con una llave sin escapar que, abierta, da un cliente, cambiada por las que salen de abrirla;
+ *    las demás, como estaban (las llaves de un argumento, como el servidor, se juzgan aparte, como siempre). Las palabras
+ *    ya vienen sin comillas, así que una llave que iba entre comillas también se abre: del lado del freno.
+ *  - `dudosos`: la palabra con llaves que no se pudo abrir del todo (una variable adentro, demasiadas copias, el
+ *    reloj), con los clientes que podría nombrar: en posición de programa, los que su patrón alcanza; en otra posición
+ *    (detrás de `flock`, `timeout -s KILL 5` o `sudo --user root` también corre), sólo si una alternativa es el nombre
+ *    exacto de un cliente. Se mira su servidor como el de
+ *    cualquiera de esos clientes: frena si nombra uno de producción o uno desconocido. Si no trae ningún servidor, no
+ *    frena por eso, salvo que esté en `exactos`. Una palabra que sólo da comodines (`{$A,}`) es como `$A`: no se adivina.
+ *  - `exactos`: las dudosas con una alternativa que es el nombre exacto de un cliente (`{sqlcmd,$X}`): sin servidor
+ *    frenan como el cliente escrito entero, que toma el servidor del entorno.
+ * @returns {{ palabras: string[], dudosos: Map<number, string[]>, exactos: Set<number> }}
+ */
+// `${` abre una variable, no unas llaves: una ruta con `${TOOLS}/` delante del cliente se lee como siempre
+const LLAVE_SIN_ESCAPAR = /(?:^|[^\\$])(?:\\\\)*\{/;
+function llavesAbiertas(t) {
+  const palabras = []; const dudosos = new Map(); const exactos = new Set();
+  if (!t.some((w) => LLAVE_SIN_ESCAPAR.test(String(w)))) return { palabras: t, dudosos, exactos };
+  const sp = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
+  const nombres = Object.keys(FORMAS_DE_SERVIDOR);
+  // la posición del programa: la primera palabra, o la que queda detrás de los envoltorios (`stdbuf -o0`, `xargs`…)
+  const delPrograma = t.length - sinEnvoltorios(t).length;
+  for (const [k, w] of t.entries()) {
+    // la palabra que tal cual ya nombra un cliente se lee como siempre (con la regla del cliente sin servidor)
+    if (!LLAVE_SIN_ESCAPAR.test(String(w)) || CLIENTES[nombreDeClienteEn(w)]) { palabras.push(w); continue; }
+    let e = null;
+    try { e = sp.expandWord(String(w), { budget: new sp.ExpansionBudget(MAX_PATRONES), expired: vencido }); } catch { e = null; }
+    if (e && !e.undecidable && !e.exhausted && !e.unknown && !e.glob && e.patterns.length) {
+      // una alternativa vacía sin comillas no llega al programa: `{,x}` deja `x` como primera palabra
+      const abiertas = e.patterns.map((p) => sp.patternToLiteral(p)).filter((x) => x !== '');
+      if (abiertas.some((x) => CLIENTES[nombreDeClienteEn(x)])) palabras.push(...abiertas);
+      else palabras.push(w);
+      continue;
+    }
+    palabras.push(w);
+    const posibles = new Set();
+    // con demasiadas copias (`{sqlcmd,{,}{,}…}`) la lectura gruesa da sólo comodines: el nombre exacto de un cliente
+    // entre los pedazos de la palabra cuenta igual, en cualquier posición
+    const pedazos = !e || e.exhausted || e.undecidable ? String(w).split(/[{},]/).filter(Boolean) : [];
+    for (const pedazo of pedazos) {
+      const n = nombreDeClienteEn(pedazo);
+      if (FORMAS_DE_SERVIDOR[n]) posibles.add(n);
+    }
+    // una alternativa que es el nombre exacto de un cliente (`{sqlcmd,$X}`, `sq{l,$X}cmd`): sin servidor, frena como el
+    // cliente escrito entero, que toma el servidor del entorno
+    const literales = e ? e.patterns.filter((p) => sp.patternIsLiteral(p)).map((p) => sp.patternToLiteral(p)) : [];
+    if ([...literales, ...pedazos].some((x) => FORMAS_DE_SERVIDOR[nombreDeClienteEn(x)])) exactos.add(palabras.length - 1);
+    // Fuera de la posición del programa, sólo la palabra que no se pudo abrir (una variable, el presupuesto) y que
+    // abierta da el nombre exacto de un cliente (`flock /tmp/l {sqlcmd,$X} -S …`): un comodín con llaves de un argumento
+    // (`find . -name '*{sql,dump}*' -size +1M`, `rg -g '{sql,db}*' -S`) no es un cliente
+    if (k !== 0 && k !== delPrograma) {
+      for (const p of (e && (e.unknown || e.undecidable) ? e.patterns : [])) {
+        if (!sp.patternIsLiteral(p)) continue;
+        const n = nombreDeClienteEn(sp.patternToLiteral(p));
+        if (FORMAS_DE_SERVIDOR[n]) posibles.add(n);
+      }
+      if (posibles.size) dudosos.set(palabras.length - 1, [...posibles]);
+      continue;
+    }
+    for (const p of (e ? e.patterns : [String(w).replace(/[{},]/g, '*')])) {
+      const base = String(p).split('/').pop();
+      // el nombre del programa hecho sólo de comodines (`{$A,}`, `${R}/${T}`) es como `$A`: no se adivina
+      if (/^[*?\\]*$/.test(base)) continue;
+      let re;
+      // un patrón que no se deja leer puede ser cualquier cliente: del lado del freno
+      try { re = sp.patternToRegExp(base, { nocase: true }); } catch { for (const n of nombres) posibles.add(n); continue; }
+      for (const n of nombres) if (re.test(n) || re.test(`${n}.exe`)) posibles.add(n);
+    }
+    if (posibles.size) dudosos.set(palabras.length - 1, [...posibles]);
+  }
+  return { palabras, dudosos, exactos };
+}
+
 // Programas que corren, en otras máquinas o en otra sesión, el comando que reciben en una palabra con blancos
 // (`pdsh -w h 'sqlcmd …'`, `ansible all -a 'sqlcmd …'`, `tmux new-session -d '…'`): cada una de esas palabras se lee
 const LANZADORES_DE_TEXTO = new Set(['pdsh', 'pssh', 'parallel-ssh', 'ansible', 'runas', 'psexec', 'psexec64', 'paexec',
@@ -6309,10 +6386,12 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
     // el nombre del cliente también con `.exe` (`sqlcmd.exe`, en Windows o en WSL), que corre el mismo cliente
     // y con la ruta de Windows, de barras invertidas (`"C:\…\SQLCMD.EXE"`), que corre igual desde PowerShell o cmd
     const nombreDeCliente = (w) => nombreDeClienteEn(w);
-    const clientes = t.map((w, k) => (CLIENTES[nombreDeCliente(w)] ? k : -1)).filter((k) => k >= 0);
-    for (const i of clientes) {
+    // el nombre partido en llaves (`sq{l,l}cmd`) se busca con las llaves abiertas, como lo corre el shell (T-1097)
+    const { palabras: tc, dudosos, exactos } = llavesAbiertas(t);
+    const clientes = tc.map((w, k) => (CLIENTES[nombreDeCliente(w)] || dudosos.has(k) ? k : -1)).filter((k) => k >= 0);
+    for (const i of clientes) for (const cliente of dudosos.get(i) || [nombreDeCliente(tc[i])]) {
+      const t = tc;
       const antesNombrados = out.length;
-      const cliente = nombreDeCliente(t[i]);
       // cuántas veces ve el lector esta bandera (sola o pegada a su valor): el texto crudo tiene que ver las mismas
       const vecesDeLaBandera = (x) => t.filter((w) => w === x || (String(w).startsWith(x) && String(w).length > x.length)).length;
       const desescapado = (v, bandera) => (posix ? comoLoDejaElShell(texto, v, bandera, vecesDeLaBandera(bandera)) : v);
@@ -6353,7 +6432,9 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
       // 🔴 En POSICIÓN DE PROGRAMA (el cliente es lo que se ejecuta, no una palabra suelta): así
       // `command -v sqlcmd mssql-cli bcp` —preguntar si están instalados— no se frena, y medido
       // sobre 4.000 comandos reales ése aparece de verdad (2026-09-15).
-      if (i === 0 && out.length === antesDelEntorno && antesNombrados === out.length) {
+      // Una palabra con llaves que no se pudo abrir del todo (`dudosos`) no se frena por esto, porque puede no ser un
+      // cliente; sí, si una de sus alternativas es el nombre exacto de un cliente (`exactos`).
+      if (i === 0 && (!dudosos.has(i) || exactos.has(i)) && out.length === antesDelEntorno && antesNombrados === out.length) {
         out.push({ host: null, crudo: `${basename(t[i]).toLowerCase()} sin servidor explícito`, via: 'sin-servidor' });
       }
     }
