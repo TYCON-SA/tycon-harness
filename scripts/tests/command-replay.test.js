@@ -436,3 +436,76 @@ test('T19 Replay_SafetyGuard_NoLooseClocks — el freno de seguridad de verdad n
   assert.strictEqual(JSON.parse(r.out).same, 2);
   assert.deepStrictEqual(left, [], 'quedaron relojes del freno vivos');
 });
+
+// 🔴 Falla con (T-1132, 14/12): la casa de juguete no sabía dónde está instalado el arnés. Un freno corrido desde una copia
+//    frenaba los guiones del arnés instalado (`pending.js take`, `marker.js doing`), que el instalado no lee porque son
+//    suyos: 21 frenados nuevos falsos en la comparación «instalado contra mi copia». Ahora la casa de juguete trae el
+//    arnés instalado enlazado y el estado del mecanismo, como la de why-blocked.js check; y al borrarla, el instalado queda.
+test('T20 Replay_HookMode_ToyHomeKnowsTheInstall — el freno ve dónde está instalado el arnés, y el instalado no se borra', (t) => {
+  const h = home(t);
+  const state = path.join(h, '.tycon', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, 'harness-state.json'), JSON.stringify({ sources: [{ kind: 'release' }] }));
+  const installed = path.join(h, '.tycon', 'harness');
+  fs.mkdirSync(installed, { recursive: true });
+  fs.writeFileSync(path.join(installed, 'marca.txt'), 'instalado');
+  // un arnés se reconoce por su instalador
+  fs.mkdirSync(path.join(installed, 'scripts'));
+  fs.writeFileSync(path.join(installed, 'scripts', 'install-tycon-hooks.sh'), '');
+  // como en una máquina instalada: la carpeta de Claude Code entra al arnés por un enlace
+  fs.mkdirSync(path.join(h, '.claude'), { recursive: true });
+  fs.symlinkSync(installed, path.join(h, '.claude', 'tycon-harness'), process.platform === 'win32' ? 'junction' : 'dir');
+  const file = corpus(h, ['node ~/.tycon/harness/scripts/tools/pending.js take --id T-1']);
+  // un freno de juguete que frena si su casa no sabe dónde está el arnés instalado ni que la máquina bajó una versión
+  const p = path.join(h, 'copia', 'public-push-guard.js');
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, `const fs = require('fs'); const path = require('path');
+let s = ''; process.stdin.on('data', (d) => { s += d; }).on('end', () => {
+  const casa = process.env.HOME;
+  const sabe = fs.existsSync(path.join(casa, '.claude', 'tycon-harness', 'marca.txt')) && fs.existsSync(path.join(casa, '.tycon', 'state', 'harness-state.json'));
+  if (!sabe) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'BLOCK [PUB-C1] no sé dónde está el arnés' } }));
+});\n`);
+  // el de hoy deja pasar siempre: si la copia frena, es que su casa no sabía
+  const hoy = path.join(h, 'instalado', 'public-push-guard.js');
+  fs.mkdirSync(path.dirname(hoy), { recursive: true });
+  fs.writeFileSync(hoy, `process.stdin.resume(); process.stdin.on('end', () => {});\n`);
+  const r = run(h, ['--corpus', file, '--old', `hook:${hoy}`, '--new', `hook:${p}`, '--json']);
+  assert.strictEqual(r.status, 0, r.out + r.err);
+  const j = JSON.parse(r.out);
+  assert.deepStrictEqual([j.same, j.stricter.length, j.looser.length, j.failed.length], [1, 0, 0, 0], r.out);
+  assert.strictEqual(fs.readFileSync(path.join(installed, 'marca.txt'), 'utf8'), 'instalado', 'borrar la casa de juguete no toca el arnés instalado');
+});
+
+// 🔴 Falla con (T-1144): guardar de un freno que frena sólo el veredicto y la regla, y descartar lo que dijo; o contar
+// como diferencia un comando que, preguntado otra vez, da otra cosa (una falla pasajera del freno).
+test('T21 Replay_SaidAndRepeated — cada diferencia trae lo que dijo el freno, tapado; la que no se repite va aparte', (t) => {
+  const h = home(t);
+  const contador = path.join(h, 'veces');
+  // el nuevo frena con su motivo (que cita una clave); «flaky» frena sólo la primera vez que se le pregunta
+  const NUEVO = `const fs = require('fs'); module.exports = { name: 'nuevo', decide(c) {
+  if (/flaky/.test(c)) { const n = fs.existsSync(${JSON.stringify(contador)}) ? 1 : 0; fs.writeFileSync(${JSON.stringify(contador)}, 'x'); return n ? 'pasa' : { verdict: 'frena', message: 'falla pasajera\\nno pude leer' }; }
+  if (/largo/.test(c)) return { verdict: 'frena', message: '${'x'.repeat(285)} ${FAKE_TOKEN}' };
+  if (/rm -rf/.test(c)) return { verdict: 'frena', rule: 'FS-C2', message: 'Motivo: borra todo\\nclave ${FAKE_TOKEN}\\nlínea 3\\nlínea 4 que no va' };
+  return 'pasa';
+} };\n`;
+  const file = corpus(h, ['rm -rf /tmp/x', 'echo flaky', 'ls', 'echo largo']);
+  const viejo = writeModule(h, 'old.js', "module.exports = { decide() { return 'pasa'; } };\n");
+  const r = run(h, ['--corpus', file, '--old', viejo, '--new', writeModule(h, 'new.js', NUEVO), '--json']);
+  assert.strictEqual(r.status, 1, r.err);
+  const j = JSON.parse(r.out);
+  assert.deepStrictEqual(j.stricter.map((x) => x.command).sort(), ['echo largo', 'rm -rf /tmp/x']);
+  // la clave que el corte de 300 letras partía: se tapa antes de cortar, no queda ni la mitad
+  const largo = j.stricter.find((x) => x.command === 'echo largo').new.said;
+  assert.ok(!largo.includes(FAKE_TOKEN.slice(0, 12)), largo);
+  const said = j.stricter.find((x) => x.command === 'rm -rf /tmp/x').new.said;
+  assert.match(said, /^Motivo: borra todo \/ clave .* \/ línea 3$/, said);
+  assert.ok(!said.includes(FAKE_TOKEN), 'la clave del motivo va tapada');
+  assert.deepStrictEqual(j.unstable.map((x) => [x.command, x.new.verdict, x.again.new.verdict]), [['echo flaky', 'frena', 'pasa']]);
+  assert.strictEqual(j.same, 1);
+  fs.rmSync(contador, { force: true });
+  const text = run(h, ['--corpus', file, '--old', viejo, '--new', writeModule(h, 'new.js', NUEVO)]);
+  assert.match(text.out, /No se repiten \(preguntados otra vez, uno de los dos cambió de respuesta\): 1/);
+  assert.match(text.out, /nuevo dijo: Motivo: borra todo/);
+  assert.match(text.out, /nuevo dijo: falla pasajera \/ no pude leer/);
+  assert.ok(!text.out.includes(FAKE_TOKEN));
+});

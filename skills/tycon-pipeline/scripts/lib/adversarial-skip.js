@@ -64,7 +64,9 @@ const huellaCorta = (m) => sha([m.story, m.carpeta, m.ejecucion, m.camino].map(v
 
 /** Los dos comandos de firma: el que pide la ventana y el de la terminal del dueño. */
 function comandos(story) {
-  const base = `node ${MARKER} sign-adversarial-skip --story ${story} --reason "<motivo>"`;
+  // la ruta y la story citadas, para que el comando se pueda copiar también en el bash de Git de Windows (T-1155)
+  const { consolePath, consoleArg } = require('./portable-tools.js');
+  const base = `node ${consolePath(MARKER)} sign-adversarial-skip --story ${consoleArg(story)} --reason "<motivo>"`;
   return [base, `${base} --terminal`];
 }
 

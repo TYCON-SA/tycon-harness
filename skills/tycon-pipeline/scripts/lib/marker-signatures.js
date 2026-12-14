@@ -15,6 +15,11 @@ const {
   reposParaComparar, resolveStoryPath, trabajarSobreElDestino, writeMarker,
 } = require('./marker-shared.js');
 
+// la ruta de marker.js en los comandos que se le dan a una persona: en Windows con «/» y citada si hace falta, para que se
+// pueda copiar en el bash de Git, donde una «\» es un escape
+const { consolePath, consoleArg } = require('./portable-tools.js');
+const MARKER_CLI = consolePath(MARKER_JS);
+
 // La carpeta de la corrida, creada si falta. En el chequeo antes de la ventana no se crea: alcanza con que la story dé
 // su clave (la crea el comando de verdad, después de la firma). Null si la story no da clave.
 // `marker`: el de la corrida que se firma (puede ser de otra sesión, con --for-session): su carpeta es la de la regla.
@@ -84,7 +89,7 @@ function pedidoDeFirma(storyPath, argv, m) {
     // sin corrida, la constancia queda en el repo de la historia (`.tycon/runtime-waivers.jsonl`), para commitearla: el
     // mismo repo que la matriz toma como `repoRoot`. Fuera de git no hay dónde, y la firma va a la terminal
     return no(2, `🚫 marker.js runtime-waiver: no se firmó — ${storyPath} no está en un repo git: sin una corrida abierta, la firma desde la sesión deja su constancia en el repo de la historia, para commitearla.`,
-      `   La firma una persona en su terminal: node ${MARKER_JS} runtime-waiver ${storyPath} --terminal`);
+      `   La firma una persona en su terminal: node ${MARKER_CLI} runtime-waiver ${consolePath(storyPath)} --terminal`);
   }
   // la matriz de «Preparar el pull request»: con tanda anotada, los criterios sin correr de las otras tandas no niegan la firma.
   // Sin corrida, la tanda pedida con --batch, medida igual (el cuadro calcula la misma: scripts/lib/owner-window.js)
@@ -134,7 +139,7 @@ function runtimeWaiverConOk(storyPath, argv, m) {
   // la persona lo aprueba en la ventana de permiso; la cita en la conversación ya no alcanza
   if (val('--quote')) {
     console.error('🚫 marker.js runtime-waiver: no se firmó — la cita ya no firma un criterio que no se puede probar en vivo: lo aprueba la persona');
-    console.error(`   en la ventana de permiso (este comando sin --quote) o en su terminal: node ${MARKER_JS} runtime-waiver ${storyPath} --terminal`);
+    console.error(`   en la ventana de permiso (este comando sin --quote) o en su terminal: node ${MARKER_CLI} runtime-waiver ${consolePath(storyPath)} --terminal`);
     process.exit(1);
   }
   const firma = firmaDelDueno('runtime-waiver', `criterios ${pedidos.join(', ')} de ${matrix.sid}, imposibles de probar en vivo`);
@@ -387,7 +392,8 @@ function cmdWaiveCritical(argv) {
     if (waiver.esWindows()) waiver.dentroDeLaVentana();
     if (!waiver.hasTty()) {
       console.error('🔒 marker.js waive-critical --terminal BLOQUEADO — necesita una terminal de verdad: lo corre el dev, no el agente.');
-      console.error(`     node ${MARKER_JS} waive-critical ${argv.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`);
+      // cada argumento citado: un motivo con «"», «$» o una comilla invertida llega igual al comando copiado (T-1155)
+      console.error(`     node ${MARKER_CLI} waive-critical ${argv.map(consoleArg).join(' ')}`);
       process.exit(2);
     }
     let resp;
@@ -818,8 +824,8 @@ function cmdSaveCheck(argv) {
 // Los dos respaldos cuando el click no se pudo comprobar (o no se puede pedir): la terminal del dueño, o la frase.
 function respaldosDeDesignar(sesion) {
   const ds = path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'delegated-signing.js');
-  return [`   Respaldos: en la terminal de la persona, node ${MARKER_JS} designate-relay --terminal${sesion && sesion !== '_nosession' ? ` --for-session ${sesion}` : ''};`,
-    `   o con su frase: node ${MARKER_JS} designate-relay --approved-by '<el dev>' --quote '<su frase>' y después node ${ds} confirm-designation --terminal`];
+  return [`   Respaldos: en la terminal de la persona, node ${MARKER_CLI} designate-relay --terminal${sesion && sesion !== '_nosession' ? ` --for-session ${sesion}` : ''};`,
+    `   o con su frase: node ${MARKER_CLI} designate-relay --approved-by '<el dev>' --quote '<su frase>' y después node ${consolePath(ds)} confirm-designation --terminal`];
 }
 
 // La firma de nombrar o retirar: sólo el click del dueño en la pestaña de esa sesión, o su terminal (signatures.js
@@ -850,7 +856,7 @@ function cmdDesignateRelay(argv) {
   const r = cw.designar({ approvedBy: val('--approved-by'), quote: val('--quote') });
   if (!r.ok) {
     console.error(`🚫 marker.js designate-relay: no se designó nada — ${r.motivo}.`);
-    console.error(`   Con una frase que nombra el rol (por ejemplo «Esta sesión es la coordinadora», con o sin tildes): node ${MARKER_JS} designate-relay --approved-by '<el dev>' --quote '<la frase>'`);
+    console.error(`   Con una frase que nombra el rol (por ejemplo «Esta sesión es la coordinadora», con o sin tildes): node ${MARKER_CLI} designate-relay --approved-by '<el dev>' --quote '<la frase>'`);
     process.exit(1);
   }
   const e = r.entrada;
@@ -883,7 +889,7 @@ function cmdDesignateRelay(argv) {
 function confirmadaEnPie(cw, sesion, firma) {
   const confirmada = cw.designacionConfirmada();
   if (!confirmada || confirmada.error || confirmada.sesion === sesion || firma()) return null;
-  return `la sesión ${confirmada.sesion} es la coordinadora confirmada, y sin approvals.relay_session en el perfil esta designación no se puede confirmar. Primero hay que retirarla: desde su pestaña, node ${MARKER_JS} withdraw-relay; si ya no vive, desde ésta, node ${MARKER_JS} withdraw-relay --session ${confirmada.sesion}`;
+  return `la sesión ${confirmada.sesion} es la coordinadora confirmada, y sin approvals.relay_session en el perfil esta designación no se puede confirmar. Primero hay que retirarla: desde su pestaña, node ${MARKER_CLI} withdraw-relay; si ya no vive, desde ésta, node ${MARKER_CLI} withdraw-relay --session ${confirmada.sesion}`;
 }
 
 // Por qué la sesión ordena y no firma: lo que no se pudo leer del perfil, o que el perfil no tiene la clave.
@@ -1059,7 +1065,7 @@ function cmdMarkTested(argv) {
     if (waiver.esWindows()) waiver.dentroDeLaVentana();
     if (!waiver.hasTty()) {
       console.error('🔒 marker.js mark-tested --terminal BLOQUEADO — necesita una terminal de verdad: lo corre la persona que probó, no el agente.');
-      console.error(`     node ${MARKER_JS} mark-tested ${argv.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`);
+      console.error(`     node ${MARKER_CLI} mark-tested ${argv.map(consoleArg).join(' ')}`);
       process.exit(2);
     }
     let resp;
@@ -1140,7 +1146,7 @@ function cmdRuntimeWaiver(storyArg, argv = []) {
     console.error('marker.js runtime-waiver: no encuentro la story.');
     console.error(`  Recibido: ${nn(crudo, '(nada — ni argumento ni marker)')}`);
     console.error('  El path va POSICIONAL (no hay flag `--story`) y conviene ABSOLUTO:');
-    console.error(`    node ${MARKER_JS} runtime-waiver /abs/path/a/la-story.md`);
+    console.error(`    node ${MARKER_CLI} runtime-waiver /abs/path/a/la-story.md`);
     process.exit(2);
   }
 
@@ -1181,7 +1187,7 @@ function cmdRuntimeWaiver(storyArg, argv = []) {
     console.error('   (a) Desde la sesión: el agente corre este comando sin --terminal y vos lo aprobás en la ventana de permiso.');
     // con tanda anotada, la terminal mide esa tanda sólo si nombra la sesión de la corrida
     const conSesion = m && m.batch && estado.SID !== '_nosession' ? ` --for-session ${estado.SID}` : '';
-    console.error(`   (b) En tu terminal: node ${MARKER_JS} runtime-waiver ${storyPath} --terminal${conSesion}${waiver.esWindows() ? '  (en Windows abre una ventana para firmar)' : ''}`);
+    console.error(`   (b) En tu terminal: node ${MARKER_CLI} runtime-waiver ${consolePath(storyPath)} --terminal${conSesion}${waiver.esWindows() ? '  (en Windows abre una ventana para firmar)' : ''}`);
     console.error(`   Versión del arnés: ${version}. Si no está al día (en Windows la firma por ventana llegó el 2026-10-15), actualizalo con /tycon-harness.`);
     process.exit(2);
   }

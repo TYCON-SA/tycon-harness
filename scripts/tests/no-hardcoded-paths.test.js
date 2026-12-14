@@ -461,7 +461,7 @@ test('T25/T31 — --check sobre una HOME ya instalada: tampoco escribe nada (ni 
   assert.ok(!fs.existsSync(path.join(clone, '.dashboard')), 'con --check tampoco se lanza el barrido de métricas (no hay .dashboard/ en el clon)');
 });
 
-test('T31 — --check con el tycon-pipeline REAL en el clon (el instalador corre sus seis suites rápidas también con --check): nada escrito', (t) => {
+test('T31 — --check con el tycon-pipeline REAL en el clon (el instalador corre sus suites rápidas también con --check): nada escrito', (t) => {
   const src = resolveSkillsDirs().repo;   // un clon de agent-skills que sólo se lee
   if (!fs.existsSync(path.join(src, 'skills', 'tycon-pipeline'))) {
     console.log(`  ℹ NO MEDIDO — agent-skills no está en ${src} (TYCON_SKILLS_DIR o ~/.claude/agent-skills). No se juzga acá.`);

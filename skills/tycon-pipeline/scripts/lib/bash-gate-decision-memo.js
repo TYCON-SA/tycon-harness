@@ -34,6 +34,34 @@ function recordado(espacio, clave, calcular) {
 }
 
 /**
+ * Lo que contesta git a `args` en la carpeta `dir`, una vez por decisión. `correr()` le pregunta y devuelve su salida, o
+ * tira si git no salió con 0. Se recuerda lo que git contestó, también una salida con error («no es un repo», «no hay
+ * origin»), que se vuelve a tirar igual; un git que no contestó (plazo vencido, no está en el PATH) no se recuerda, y la
+ * próxima vez se le pregunta de nuevo, como antes. Un comando que escribe código le preguntaba lo mismo varias veces:
+ * la raíz del repo el freno de lo deprecado y el criterio de los repos del arnés, y el remoto del arnés tres veces, una
+ * por el enlace de las skills instaladas (11 llamadas, 3 repetidas; T-1154). Opciones:
+ *   · `variante`: lo que distingue a quien pregunta con otras variables de entorno (sin las de un gancho de git, por
+ *     ejemplo), que puede recibir otra respuesta;
+ *   · `porCarpetaReal`: la respuesta no depende de cómo se escribe la carpeta (el remoto), y la misma carpeta por un
+ *     enlace es la misma pregunta. Sin eso, la clave es la carpeta tal como se escribió: lo que imprime una ruta (la raíz
+ *     del repo) puede salir escrito por el enlace.
+ * Fuera de una decisión, pregunta siempre.
+ */
+function gitRecordado(dir, args, correr, { variante = '', porCarpetaReal = false } = {}) {
+  if (!memoria) return correr();
+  let carpeta = require('path').resolve(String(dir));
+  if (porCarpetaReal) try { carpeta = require('fs').realpathSync.native(carpeta); } catch (_) { /* no existe: git dirá */ }
+  const v = recordado('git-respuesta', [variante, porCarpetaReal ? 'real' : 'escrita', carpeta, ...args].join('\0'), () => {
+    try { return { salida: correr() }; } catch (e) {
+      if (e && typeof e.status === 'number' && !e.signal) return { error: e };
+      throw e;
+    }
+  });
+  if (v.error) throw v.error;
+  return v.salida;
+}
+
+/**
  * `analizar(g)`, una vez por guion en cada decisión: un comando con varias lecturas (`variantesConSeparador`) analizaba
  * en cada una los mismos guiones y sus módulos (1.200 análisis de 120 guiones, 15 s; T-1130). El resultado sale sólo del
  * texto, del intérprete, de los argumentos y de si se leen los comentarios: todo eso es la clave. `modo` es
@@ -56,4 +84,4 @@ function guionUnaVez(g, analizar, modo) {
   return valor;
 }
 
-module.exports = { unaDecision, recordado, guionUnaVez };
+module.exports = { unaDecision, recordado, gitRecordado, guionUnaVez };

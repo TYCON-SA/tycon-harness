@@ -34,6 +34,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const configSource = require('./config-source.js');
+const { gitRecordado } = require('./bash-gate-decision-memo.js');
 const { matchGlob } = require('./match-glob.js');
 const { stateDir: stateDirOf } = require('./state-dir.js');
 
@@ -303,7 +304,9 @@ function raizDelRepo(ruta, opts = {}) {
 }
 
 function raizDeLaCarpeta(dir, ruta, opts) {
-  try { return git(dir, ['rev-parse', '--show-toplevel']).trim() || null; } catch (_e) { /* sigue abajo */ }
+  // la misma pregunta que hace después el criterio de los repos del arnés: dentro de una decisión del freno de
+  // escrituras, git la contesta una vez (lib/bash-gate-decision-memo.js, T-1154)
+  try { return gitRecordado(dir, ['rev-parse', '--show-toplevel'], () => git(dir, ['rev-parse', '--show-toplevel'])).trim() || null; } catch (_e) { /* sigue abajo */ }
   for (let d = dir; ; d = path.dirname(d)) {
     if (configSource.NOMBRES.some((n) => fs.existsSync(path.join(d, '.tycon', n)))) {
       anotar(opts, { status: 'unknown-sin-git', repoPath: d, file: ruta, reason: 'la carpeta tiene .tycon/advisors.yaml y no es un repo git: no hay lista commiteada que leer' });

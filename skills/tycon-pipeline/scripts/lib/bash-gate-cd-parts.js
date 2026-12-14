@@ -5,7 +5,7 @@
 const os = require('os');
 const path = require('path');
 const { extractWriteTargets, quitarCuerposDeHeredoc } = require('./bash-gate-targets.js');
-const { partidorComun, pelarEnv, resolveTarget } = require('./bash-gate-expansions.js');
+const { citarParaElShell, partidorComun, pelarEnv, resolveTarget } = require('./bash-gate-expansions.js');
 
 /**
  * Las dos partes de un comando que empieza con un `cd` (o `pushd`, `chdir`) encadenado con `&&`: `antes`, lo que va
@@ -58,6 +58,21 @@ const NOMBRA_UN_CAMBIO = /(?:^|[^\w$-])(?:cd|pushd|popd|chdir)(?![\w-])/g;
 // una carpeta que se lee tal cual: sin variables, comodines, llaves, barras invertidas ni las formas de la pila (`~-`,
 // `-2`, `+1`); `--`, `-L` o `-P` delante no dejan saber cuál es
 const RUTA_LISA = /^(?:~(?=\/|$))?[^$`*?[\]{}\\~]*$/;
+
+/**
+ * El `cd` a una carpeta del disco, para ponerlo delante del guion que corre en ella, escrito de un modo que
+ * `carpetasPosibles` sigue: si no, el guion que ese guion corre quedaría sin leer. En Windows va con `/` (`C:/lab/sub`, la
+ * misma carpeta para bash). Si una carpeta de arriba trae algo que no se lee tal cual (`~`, `$`, una comilla, un comodín),
+ * va relativa a `desde`, la carpeta del comando. Si tampoco así se lee, queda entera.
+ */
+function cdDeLaCarpeta(carpeta, desde, platform = process.platform) {
+  const win = platform === 'win32';
+  const conBarras = (p) => (win ? p.split('\\').join('/') : p);
+  const seSigue = (p) => p !== '' && !p.startsWith('-') && RUTA_LISA.test(p) && !/['"]/.test(p);
+  const entera = conBarras(String(carpeta));
+  const relativa = conBarras((win ? path.win32 : path.posix).relative(String(desde), String(carpeta)));
+  return `cd ${citarParaElShell(!seSigue(entera) && seSigue(relativa) ? relativa : entera)}`;
+}
 
 /**
  * Las carpetas donde puede correr un guion nombrado por su ruta relativa en `textos` (el comando y lo que corre adentro),
@@ -182,4 +197,4 @@ function basesDelGuion(textos, bases) {
   return [...out];
 }
 
-module.exports = { partesDelCd, carpetasPosibles, escritoTrasUnCd, basesDelGuion, RUTA_LISA };
+module.exports = { partesDelCd, carpetasPosibles, escritoTrasUnCd, basesDelGuion, cdDeLaCarpeta, RUTA_LISA };

@@ -164,7 +164,7 @@ comando no corre ([producción con permiso](production-with-permission.md)).
 | `on-bash-write-gate.js` | 50 s (`TYCON_BASH_GATE_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `safety-guard-pre.sh` | 50 s (`TYCON_SAFETY_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `test-scope-guard-pre.sh` | 50 s (`TYCON_TEST_SCOPE_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
-| `engram-pre-commit.sh` | 50 s (`TYCON_ENGRAM_HOOK_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
+| `engram-pre-commit.sh` | 50 s (`TYCON_ENGRAM_HOOK_TIMEOUT_S`, de 1 a 50); si llega a exportar la memoria, suma el triple (200 s en total), porque con la máquina cargada la exportación sola pasa los 50 s | Frena y pide reintentar |
 | `session-collision-guard.js` | 50 s (`TYCON_SESSION_COLLISION_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `background-question-guard.js` | 50 s (`TYCON_BACKGROUND_QUESTION_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `on-bash-write-after.js` | 50 s (`TYCON_BASH_WRITE_AFTER_TIMEOUT_S`, de 1 a 50) | Frena la sesión: sale 2 y dice que lo que escribió el comando no se miró |

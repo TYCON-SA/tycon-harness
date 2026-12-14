@@ -231,10 +231,13 @@ function carpetaSinEnlaces(foto, abs) {
   return false;
 }
 
+const sinCrDeFinDeLinea = (b) => Buffer.from(b.toString('latin1').replace(/\r\n/g, '\n'), 'latin1');
+
 /**
  * Las diferencias que trajo git y no un guion: lo que quedó es igual a lo commiteado (`HEAD` después del comando), a lo
  * que trae el merge en curso (`MERGE_HEAD`) o a `origin/main` (un merge con choque o a medias deja eso en el árbol), o lo
- * borrado no está en `HEAD`. Un gancho de git o un guion que escribe otra cosa no coincide con ninguna.
+ * borrado no está en `HEAD`. Un gancho de git o un guion que escribe otra cosa no coincide con ninguna. Los fines de
+ * línea no cuentan: con `core.autocrlf` (lo común en Windows) git guarda LF y deja CRLF en el disco.
  */
 function traidasPorGit(foto, diferencias) {
   const raizDe = (abs) => foto.roots.find((r) => abs.startsWith(r + path.sep));
@@ -251,7 +254,7 @@ function traidasPorGit(foto, diferencias) {
     if (!m.contenido) return false;
     for (const ref of ['HEAD', 'MERGE_HEAD', 'origin/main']) {
       const c = ref === 'HEAD' ? enHead : show(raiz, ref, rel);
-      if (c && Buffer.compare(c, m.contenido) === 0) return true;
+      if (c && (c.equals(m.contenido) || sinCrDeFinDeLinea(c).equals(sinCrDeFinDeLinea(m.contenido)))) return true;
     }
     return false;
   });

@@ -148,6 +148,12 @@ const ARNES = process.env.TYCON_GUIDES_DIR || path.resolve(__dirname, '..', '..'
 const SECURITY = path.join(RAIZ, 'usr', 'bin', 'security');
 const LLAVERO_PROPIO = path.join(HOME, 'Library', 'Keychains', 'tycon-prod.keychain-db');
 const INSTALADOR = path.join(ARNES, 'scripts', 'production', 'install-guard.command');
+// En Windows el freno no se instala: el instalador es de Mac (`open`, la contraseña del Mac, /opt y /Library). Ahí el aviso
+// no da el comando de Mac: dice que no se instala y desde dónde se toca producción. Se mira al juzgar, no al cargar, para
+// que las pruebas simulen la plataforma.
+const enWindows = () => process.platform === 'win32';
+const TEXTO_WINDOWS = '🔴 esta máquina trabaja con un proyecto que tiene servidores de producción, y el FRENO DE PRODUCCIÓN no se instala en Windows.';
+const TEXTO_WINDOWS_DONDE = '   No toques producción desde esta máquina: hacelo sólo desde una Mac con el freno instalado.';
 
 const sha256 =(f) => { try { return crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex'); } catch { return null; } };
 const existe = (f) => { try { fs.statSync(f); return true; } catch { return false; } };
@@ -419,7 +425,12 @@ function juzgar({ soloLeer = false, reporte = REPORTE, reindex = false } = {}) {
   const bibliotecasFaltan = bibliotecas.filter((b) => !existe(b.instalado));
   const aMediasPorBibliotecas = () => avisos.push(`🔴 el freno está instalado A MEDIAS: falta ${bibliotecasFaltan.map((f) => f.nombre).join(', ')}. Reinstalalo: open ${INSTALADOR}`);
   let administradaVieja = false;   // la administrada es de antes del renombre: «quedó viejo» ya lo dice todo
-  if (faltan.length === piezas.length) {
+  if (enWindows()) {
+    // el freno no se instala en Windows: su instalador es de Mac y no hay comando que dar. Lo que sirve es decir
+    // desde dónde se toca producción.
+    avisos.push(TEXTO_WINDOWS);
+    avisos.push(TEXTO_WINDOWS_DONDE);
+  } else if (faltan.length === piezas.length) {
     avisos.push('🔴 el FRENO DE PRODUCCIÓN no está instalado en esta máquina, y esta máquina tiene acceso a producción.');
     avisos.push(`   Instalalo (pide tu contraseña del Mac, una vez): open ${INSTALADOR}`);
   } else if (faltan.length) {
@@ -533,7 +544,8 @@ function juzgar({ soloLeer = false, reporte = REPORTE, reindex = false } = {}) {
   }
 
   // ── 4. la memoria de producción alterada (queda a la vista hasta que se revise) ──────────────
-  if (indice && indice.memoria_alterada) {
+  // En Windows no hay freno ni puerta que la lean, y el aviso de arriba ya manda a tocar producción desde una Mac
+  if (indice && indice.memoria_alterada && !enWindows()) {
     avisos.push('🔴 la memoria de producción fue tocada a mano (su huella no cierra). Mientras tanto el freno no decide nada sobre bases.');
     // Este aviso llega con la actualización del arnés; la puerta, recién cuando la máquina reinstala. La opción se nombra
     // como la entiende la puerta instalada: se lee de su texto la que abre el modo de verificar (como install-guard.sh
@@ -574,7 +586,9 @@ function juzgar({ soloLeer = false, reporte = REPORTE, reindex = false } = {}) {
     try {
       fs.mkdirSync(path.dirname(SELLO_SIN_LLAVERO), { recursive: true });
       fs.writeFileSync(SELLO_SIN_LLAVERO, new Date().toISOString().slice(0, 10) + '\n');
-      avisos.push('   Este aviso sale una sola vez: esta máquina no tiene el llavero de producción. Si te toca producción, instalá el freno con el comando de arriba.');
+      avisos.push(enWindows()
+        ? '   Este aviso sale una sola vez.'
+        : '   Este aviso sale una sola vez: esta máquina no tiene el llavero de producción. Si te toca producción, instalá el freno con el comando de arriba.');
     } catch { /* sin sello, vuelve a salir: mejor que callarlo */ }
   }
   return { autorizada: true, avisos, lineas, viejo, viejoLineas };
@@ -619,7 +633,7 @@ function pieDeRaiz(indice, prod, cwd, reporte) {
 
 if (COMO_MODULO) {
   // para las pruebas: el juicio contra lo publicado, sin correr el aviso
-  module.exports = { abrirInstalador, juzgar, pieDeRaiz, sesionDentro, estadoContraPublicado, estadoContraVersionBajada, blobsDe, rutasViejas, AVISO_VIEJO, BIBLIOTECAS_DEL_FRENO, COPIA_PROPIA, TEXTO_COPIA_PROPIA, instaladoConCopiaPropia, actualizacionSinTerminar };
+  module.exports = { abrirInstalador, juzgar, pieDeRaiz, TEXTO_WINDOWS, TEXTO_WINDOWS_DONDE, sesionDentro, estadoContraPublicado, estadoContraVersionBajada, blobsDe, rutasViejas, AVISO_VIEJO, BIBLIOTECAS_DEL_FRENO, COPIA_PROPIA, TEXTO_COPIA_PROPIA, instaladoConCopiaPropia, actualizacionSinTerminar };
 } else {
   try { main(); } catch (e) {
     // un aviso que se rompe no puede romper el arranque de la sesión

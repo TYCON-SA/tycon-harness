@@ -255,3 +255,40 @@ test('T8 GuionDeShellEnDisco_EnvConCarpeta_Frena — el guion se busca en la car
     }
   } finally { fs.rmSync(c.raiz, { recursive: true, force: true }); }
 });
+
+// T9 GuionDeShellEnDisco_CdALaCarpeta_SeVuelveALeer
+// 🔴 Falla con: el `cd` que el lector pone delante de un guion de otra carpeta lleva la ruta de Windows con `\`
+// (`cd 'C:\lab\sub'`), o entera con un `~`, un `$` o una comilla en una carpeta de arriba: el lector de carpetas no la
+// sigue, el guion que ese guion corre no se lee, y pasa (T-1134).
+test('T9 GuionDeShellEnDisco_CdALaCarpeta_SeVuelveALeer — el cd a la carpeta del guion se puede seguir', () => {
+  const { cdDeLaCarpeta, carpetasPosibles } = require(path.join(SCRIPTS, 'lib', 'bash-gate-cd-parts.js'));
+  assert.strictEqual(cdDeLaCarpeta('C:\\lab\\sub', 'C:\\lab', 'win32'), 'cd C:/lab/sub');
+  assert.strictEqual(cdDeLaCarpeta('C:\\mi lab\\sub', 'C:\\mi lab', 'win32'), "cd 'C:/mi lab/sub'");
+  assert.strictEqual(cdDeLaCarpeta('C:\\RUNNER~1\\lab\\sub', 'C:\\RUNNER~1\\lab', 'win32'), 'cd sub');
+  assert.strictEqual(cdDeLaCarpeta('/lab/sub', '/lab', 'linux'), 'cd /lab/sub');
+  // en Mac y Linux la barra invertida es parte del nombre: no se cambia por `/`
+  assert.strictEqual(cdDeLaCarpeta('/lab/a\\b', '/lab', 'darwin'), "cd '/lab/a\\b'");
+  for (const arriba of ['/lab', '/mi lab', '/RUNNER~1', '/a$b', "/o'b", '/a{b', '/a[b']) {
+    const r = carpetasPosibles([`${cdDeLaCarpeta(`${arriba}/sub`, arriba, 'linux')}\nbash b.sh`], arriba);
+    assert.ok(!r.sinResolver && r.carpetas.some((d) => path.basename(d) === 'sub'), `${arriba}: ${JSON.stringify(r)}`);
+  }
+});
+
+// 🔴 Falla con: el mismo hueco, visto desde el freno entero.
+test('T10 GuionDeShellEnDisco_CarpetaDeArribaRara_SegundoNivelFrena — con un ~, un $, una comilla o un espacio arriba del repo', () => {
+  const c = corral();
+  try {
+    for (const nombre of ['RUNNER~1', 'a$b', "o'b", 'mi lab', 'a[b']) {
+      const repo = path.join(c.raiz, nombre, 'repo');
+      const sub = path.join(repo, 'sub');
+      for (const d of [path.join(repo, '.git'), path.join(repo, '.tycon'), sub]) fs.mkdirSync(d, { recursive: true });
+      // stable-data: ningún guion corre; el freno sólo los lee
+      fs.writeFileSync(path.join(sub, 'a.sh'), '#!/bin/sh\nbash b.sh\n');
+      fs.writeFileSync(path.join(sub, 'b.sh'), '#!/bin/sh\ngit remote set-url origin https://example.invalid/otro.git\n');
+      fs.writeFileSync(path.join(sub, 'bien.sh'), '#!/bin/sh\necho hola > notas.txt\n');
+      const freno = juzgador({ ...c, repo });
+      assert.strictEqual(freno('env -C sub bash a.sh'), '⛔ cambiar a dónde apunta origin, así escrito, no se puede firmar', nombre);
+      assert.strictEqual(freno('env -C sub bash bien.sh'), '', nombre);
+    }
+  } finally { fs.rmSync(c.raiz, { recursive: true, force: true }); }
+});

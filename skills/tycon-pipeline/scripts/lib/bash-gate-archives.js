@@ -111,6 +111,85 @@ function carpetaDeMktemp(cmd, palabra) {
   return path.join(carpeta, `${plantilla ? path.basename(plantilla).replace(/X+$/, '') : 'tmp.'}mktemp`);
 }
 
+/**
+ * La carpeta temporal a la que lleva `palabra` (`$V`, `"$V/sub"`) según `texto` (el comando y los guiones que corre), o
+ * null: { carpeta, conSub }. `V` es temporal si cada una de sus asignaciones en el texto es `$(mktemp -d)` (con plantilla
+ * absoluta), `$(cd "$V" && pwd)` (la misma carpeta, sin enlaces) o `"$W/sub"` con `W` temporal, y nada más la cambia
+ * (`read`, `for`, `select`, `unset`, `declare`, `local` sin valor, `+=`, `${V:=…}`, `printf -v`). Una suite que arma su laboratorio
+ * así no copia a un repo (T-1141). Cada subcarpeta tiene a lo sumo tres partes, sin `.` ni `..`, y la primera no existe en
+ * la raíz del disco: con `V` vacío (falló `mktemp`) la ruta no llega a un repo. `conSub` dice si hay una: un `cd "$V"`
+ * con `V` vacío no falla y se queda donde está.
+ */
+function carpetaTemporal(texto, palabra, hondo = 0) {
+  const m = /^(["']?)\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))((?:\/[\w.-]+){0,3})\/?\1$/.exec(String(palabra || ''));
+  if (!m || hondo > 4) return null;
+  const v = m[2] || m[3];
+  const partes = m[4].split('/').filter(Boolean);
+  if (partes.some((p) => p === '.' || p === '..') || (partes.length && fs.existsSync(path.join(path.parse(process.cwd()).root, partes[0])))) return null;
+  const t = String(texto || '');
+  // el nombre como variable que se escribe, no su valor (`for f in "$V"/*` lee `V`)
+  const nombre = `(?<![$\\w{/.-])${v}\\b(?!=)`;
+  if (new RegExp(`\\b(?:read|unset|declare|typeset|readonly|mapfile|readarray|getopts|local)\\b[^\\n;&|]*${nombre}|\\b(?:for|select)[ \\t]+${v}\\b|\\bprintf[ \\t]+-v[ \\t]*${v}\\b|\\$\\{${v}:?[=?]|\\b${v}\\+=`).test(t)) return null;
+  // cada asignación, también varias en un renglón (`LAB=$(mktemp -d) || LAB=.`) y entre comillas (`export "LAB=…"`)
+  const asignaciones = [...t.matchAll(new RegExp(`(?<![\\w$])${v}=(?=([^\\n]*))`, 'g'))].map((a) => a[1]);
+  if (!asignaciones.length) return null;
+  const FIN = '(?=$|[\\s;&|)])';
+  let base = null;
+  let conSub = false;
+  for (const a of asignaciones) {
+    // la plantilla, absoluta o en la carpeta temporal del sistema (`"${TMPDIR:-/tmp}/x.XXXXXX"`)
+    const tmp = new RegExp(`^(["']?)\\$\\(\\s*mktemp\\s+-d(?:\\s+("?)(\\$\\{TMPDIR(?::-/tmp)?\\}|\\$TMPDIR|/[\\w./-]*)/[\\w.-]*X{3,}\\2)?\\s*\\)\\1${FIN}`).exec(a);
+    const mismo = new RegExp(`^"?\\$\\(\\s*cd\\s+("?)\\$\\{?${v}\\}?\\1\\s*&&\\s*pwd(?:\\s+-P)?\\s*\\)"?${FIN}`).test(a);
+    const deOtra = new RegExp(`^("?)(\\$(?:\\{[A-Za-z_]\\w*\\}|[A-Za-z_]\\w*)(?:/[\\w.-]+){1,3})\\1${FIN}`).exec(a);
+    const otra = deOtra && !new RegExp(`^\\$\\{?${v}\\b`).test(deOtra[2]) ? carpetaTemporal(t, deOtra[2], hondo + 1) : null;
+    if (tmp) { base ??= path.join(tmp[3] && tmp[3].startsWith('/') ? tmp[3] : os.tmpdir(), 'tmp.mktemp'); continue; }
+    if (mismo) continue;
+    if (!otra || !otra.conSub) return null;
+    base ??= otra.carpeta;
+    conSub = true;
+  }
+  if (!base) return null;
+  return { carpeta: path.join(base, ...partes), conSub: conSub || partes.length > 0 };
+}
+
+/**
+ * La carpeta temporal donde corre `tramo` cuando en `texto` siempre va detrás de `cd <carpeta> &&` (`( cd "$LAB/x" &&
+ * tar xf - )`), con la carpeta temporal y con subcarpeta (`carpetaTemporal`); null si alguna vez no.
+ */
+function carpetaDelCd(texto, tramo) {
+  const t = String(tramo || '').trim();
+  if (!t) return null;
+  const escapado = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const veces = [...String(texto || '').matchAll(new RegExp(`(?:cd[ \\t]+(\\S+)[ \\t]*&&[ \\t]*)?${escapado}`, 'g'))];
+  if (!veces.length) return null;
+  const carpetas = veces.map((x) => (!x[1] ? null : /^"?\$\{?[1-9]\}?"?$/.test(x[1]) ? argumentoTemporal(texto, x.index, x[1].replace(/\D/g, '')) : carpetaTemporal(texto, x[1])));
+  return carpetas.every((c) => c && c.conSub) ? carpetas[0].carpeta : null;
+}
+
+/**
+ * El argumento `n` de la función de shell que encierra la posición `en` de `texto` (`f() {` en su renglón, hasta el `}`
+ * del principio de un renglón), cuando cada llamada a la función le pasa una carpeta temporal con subcarpeta
+ * (`lab_tree "$TREE"`, con `TREE="$T/tree"`); null si no.
+ */
+function argumentoTemporal(texto, en, n) {
+  const t = String(texto || '');
+  const defs = [...t.slice(0, en).matchAll(/(?:^|\n)[ \t]*(?:function[ \t]+)?([A-Za-z_][\w-]*)[ \t]*\(\)[ \t]*\{/g)];
+  const def = defs[defs.length - 1];
+  if (!def) return null;
+  const cierre = /\n\}/.exec(t.slice(def.index + def[0].length));
+  if (!cierre || def.index + def[0].length + cierre.index < en) return null;
+  // un `shift` o un `set --` en la función cambian qué argumento es `$n`
+  if (/(?:^|[\s;&|(])(?:shift|set[ \t]+--)(?=$|[\s;&|)])/.test(t.slice(def.index, def.index + def[0].length + cierre.index))) return null;
+  const nombre = def[1].replace(/[\\^$.*+?()[\]{}|-]/g, '\\$&');
+  // sin la definición ni lo que la nombra en un comentario (`f() { # f <dir>`)
+  const enComentario = (i) => /(?:^|[ \t])#[^'"\n]*$/.test(t.slice(t.lastIndexOf('\n', i - 1) + 1, i));
+  const llamadas = [...t.matchAll(new RegExp(`(?<![\\w-])${nombre}((?:[ \\t]+[^\\s;&|)]+)*)`, 'g'))]
+    .filter((m) => m.index !== def.index + def[0].indexOf(def[1]) && !enComentario(m.index));
+  if (!llamadas.length) return null;
+  const cs = llamadas.map((m) => carpetaTemporal(t, m[1].trim().split(/[ \t]+/)[Number(n) - 1]));
+  return cs.every((c) => c && c.conSub) ? cs[0] : null;
+}
+
 // El guion de las firmas de control de una copia (el del instalado no se lee): una constancia la escribe sólo el
 // instalado (T-469). Con un comando que nombra una constancia, el motivo dice esa causa y la ruta del instalado, no lo que
 // el lector encuentre en el texto del guion (sus comentarios citan `bash <(git show …)`). Vale igual para la entrada de
@@ -177,4 +256,4 @@ function grandeQueNombraConstancia(g) {
   return g.grande && (!g.texto || /control-changes|exemptions|runtime-waivers|approvals\.jsonl|adversarial-skips/i.test(g.texto));
 }
 
-module.exports = { firmaConGuionDeCopia, entradasDeNodeDeCopia, grandeQueNombraConstancia, dejaConstancia, estaEnOtraCarpeta, carpetaDeMktemp, aLaSalida };
+module.exports = { firmaConGuionDeCopia, entradasDeNodeDeCopia, grandeQueNombraConstancia, dejaConstancia, estaEnOtraCarpeta, carpetaDeMktemp, carpetaTemporal, carpetaDelCd, aLaSalida };

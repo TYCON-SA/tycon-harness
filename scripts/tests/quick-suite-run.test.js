@@ -4,7 +4,7 @@
 /**
  * quick-suite-run.test.js — la suite rápida del arranque no traba la máquina.
  *
- * El aplicador corre en cada arranque de cada sesión, y con él seis suites de las skills. Corrían enteras cada vez, con
+ * El aplicador corre en cada arranque de cada sesión, y con él unas suites de las skills. Corrían enteras cada vez, con
  * un proceso por suite y sin candado: medido en una Mac, 15 s y 440 MB por arranque; cinco sesiones que abren juntas,
  * treinta procesos. Lo que sostiene esta suite, contra `scripts/lib/quick-suite-run.js` de verdad:
  *   · versión: con lo mismo en disco, una suite que ya salió verde no se vuelve a correr; si cambia un archivo, sí;

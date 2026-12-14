@@ -103,9 +103,27 @@ const GIT_OF_A_HOOK = /^GIT_(DIR|WORK_TREE|INDEX_FILE|PREFIX|COMMON_DIR|NAMESPAC
 // un solo intento. `PLAZOS_GIT` se cambia en las pruebas
 const PLAZOS_GIT = { corto: 3000, largo: 7000, reintentos: 7000 };
 let gastadoEnReintentos = 0;
+// Mientras el freno de escrituras decide un comando, cada pregunta a git se contesta una vez (T-1154): el remoto del
+// arnés se pedía tres veces por comando. Fuera de esa decisión, o en una copia de scripts/lib sin las skills al lado,
+// se pregunta siempre, como antes.
+// Una memoria que no está, no carga o no trae la función (un árbol a medio actualizar): se pregunta siempre.
+const gitRecordado = (() => {
+  const lib = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'bash-gate-decision-memo.js');
+  try {
+    const fn = fs.existsSync(lib) ? require(lib).gitRecordado : null;
+    if (typeof fn === 'function') return fn;
+  } catch (_) { /* sin memoria */ }
+  return (dir, args, correr) => correr();
+})();
 function gitConPlazo(cwd, args) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !GIT_OF_A_HOOK.test(k)));
-  const correr = (ms) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: ms, env, windowsHide: true }).trim();
+  // sin las variables de un gancho la respuesta puede ser otra: no se mezcla con la de quien las deja puestas.
+  // El remoto no depende de cómo se escribe la carpeta: por el enlace de las skills es la misma pregunta
+  const variante = Object.keys(env).length === Object.keys(process.env).length ? '' : 'sin-gancho';
+  return gitRecordado(cwd, args, () => gitPreguntar(cwd, args, env), { variante, porCarpetaReal: args[0] === 'remote' }).trim();
+}
+function gitPreguntar(cwd, args, env) {
+  const correr = (ms) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: ms, env, windowsHide: true });
   try { return correr(PLAZOS_GIT.corto); } catch (e) {
     const queda = PLAZOS_GIT.reintentos - gastadoEnReintentos;
     if (!e || e.code !== 'ETIMEDOUT' || queda <= 0) throw e;
