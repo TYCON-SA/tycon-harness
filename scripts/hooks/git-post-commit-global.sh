@@ -27,8 +27,8 @@
 #
 # Un rebase/cherry-pick de N commits no lo dispara N veces (se mira el estado de git). Si el dev ya tenía un
 # post-commit global propio, el instalador lo conserva como `post-commit.local` y este hook lo invoca primero.
-# Apagado del aviso: TYCON_POST_COMMIT_NOTICE=0 (los ganchos de la persona y del repo siguen corriendo). Windows: el instalador `.ps1` no instala hooks de git (deuda
-# declarada, la misma que el pre-commit global). Red: controls-bench/cases/hooks/21-hooks-sueltos.json
+# Apagado del aviso: TYCON_POST_COMMIT_NOTICE=0 (los ganchos de la persona y del repo siguen corriendo). Windows: el instalador `.ps1` lo instala
+# igual que el pre-commit global, en el perfil completo (`Install-GitHook`). Red: controls-bench/cases/hooks/21-hooks-sueltos.json
 # y scripts/tests/githook-livefire.test.sh (commits de verdad).
 set -u
 # git les exporta GIT_DIR a sus ganchos, y desde una copia enlazada vale `<repo>/.git/worktrees/<copia>`: un hijo que hace
