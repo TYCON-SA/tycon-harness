@@ -30,6 +30,12 @@ HOOK="$AQUI/scripts/hooks/prod-access-guard.js"
 INDICE="$AQUI/scripts/production/production-index.js"
 GUIA="$AQUI/guides/production-with-permission.md"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+# La raíz que mira el freno para la puerta y sus huellas (TYCON_PROD_ROOT): una carpeta vacía de la prueba, nunca la
+# /opt/tycon de verdad. La copia del clon honra la costura aunque la máquina tenga el freno instalado (T-1129), así que
+# la suite corre entera también ahí; en la CI, sin el freno instalado, da lo mismo que sin la variable. Todo lanzamiento
+# del freno de abajo la hereda.
+export TYCON_PROD_ROOT="$TMP/raiz-de-prueba"
+mkdir -p "$TYCON_PROD_ROOT"
 fallos=0; pasaron=0
 ok(){ echo "✅ prod-guard: $1"; pasaron=$((pasaron+1)); }
 no(){ echo "❌ prod-guard: $1"; fallos=$((fallos+1)); }
@@ -77,13 +83,6 @@ pasa(){ local etiqueta="$1" cmd="$2"; shift 2
   if [ "$rc" = 0 ]; then ok "$etiqueta"; else no "$etiqueta (rc=$rc, esperaba 0) — err: $(head -c 120 "$TMP/err")"; fi
 }
 
-# Con el freno INSTALADO las costuras de prueba no existen (a propósito), así que estos casos no se
-# pueden fabricar ahí. La suite no corre, y lo dice con la marca de los corredores de suites («⏭ <suite>: NO MEDIDO —
-# <motivo>», exit 0): sin la marca, un exit 0 cuenta como verde.
-if [ -d /opt/tycon ]; then
-  echo "⏭ prod-guard: NO MEDIDO — esta máquina tiene el freno instalado (/opt/tycon): sin costuras de prueba, esta suite corre en el nocturno."
-  exit 0
-fi
 if [ ! -f "$HOOK" ] || [ ! -f "$INDICE" ]; then
   no "el freno o el índice no existen todavía ($HOOK / $INDICE)"
   echo "— prod-guard: $pasaron ok, $fallos fallos —"; exit 1
@@ -393,6 +392,16 @@ snapshot "" ""
 PUERTA="/opt/tycon/bin/tycon-prod-sql"
 pasa  "T6a · la forma canónica pasa" "$PUERTA $PROD 'select 1'"
 pasa  "T6b · canónica con --max-rows" "$PUERTA $PROD 'select 1' --max-rows 50"
+# T-1129 · la copia del clon honra la raíz de prueba aunque la máquina tenga el freno instalado: con una puerta cuya
+# huella no coincide en esa raíz, la forma canónica frena. Si la costura se ignorara, el freno miraría la /opt/tycon de
+# verdad (o ninguna, en la CI) y la dejaría pasar.
+RAIZ_CAMBIADA="$TMP/raiz-con-puerta-cambiada"
+mkdir -p "$RAIZ_CAMBIADA/opt/tycon/bin"
+printf '#!/bin/sh\necho puerta cambiada\n' > "$RAIZ_CAMBIADA$PUERTA"
+printf '{"%s":"%s"}' "$PUERTA" "0000000000000000000000000000000000000000000000000000000000000000" > "$RAIZ_CAMBIADA/opt/tycon/huellas.json"
+rc="$(corre "$PUERTA $PROD 'select 1'" TYCON_PROD_ROOT="$RAIZ_CAMBIADA")"
+if [ "$rc" = 2 ] && grep -q "la puerta NO coincide" "$TMP/err"; then ok "T-1129 · la copia del clon honra la raíz de prueba: una puerta cambiada frena"
+else no "T-1129 · la copia del clon no honró la raíz de prueba (rc=$rc) — err: $(head -c 160 "$TMP/err")"; fi
 # 6.4 · T10: `--locks` sola es una forma canónica (pasa al cuadro); con cualquier argumento más, se corta
 pasa  "6.4 T10 · la puerta --locks sola pasa al cuadro" "$PUERTA --locks"
 frena "6.4 T10 · la puerta --locks con un argumento se corta" "$PUERTA --locks acme-sql"

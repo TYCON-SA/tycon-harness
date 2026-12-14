@@ -12,8 +12,8 @@
       "scenario": "suites",
       "step": "suite:bash-write-after.test.js",
       "task": "T-1148",
-      "why": "en Windows la mirada de después deshace lo que trajo git y lo que escribió un guion del arnés nombrado con una variable, no frena con la carpeta de fotos sin permiso de escritura, el renglón del modo que anota no trae lo esperado y la firma de prueba no pasa por la ventana",
-      "match": "^\\S+ \\(exit \\d+\\)"
+      "why": "en Windows la mirada de después deshace lo que trajo git y lo que escribió un guion del arnés nombrado con una variable, no frena con la carpeta de fotos sin permiso de escritura, el renglón del modo que anota no trae lo esperado y la firma de prueba no pasa por la ventana; o tarda más que el tope de la suite (T-1149)",
+      "match": "^\\S+ \\((?:exit \\d+\\)|se agotó el tope de \\d+s)"
     },
     {
       "scenario": "suites",
@@ -103,8 +103,8 @@
       "scenario": "suites",
       "step": "suite:prod-access-guard.test.sh",
       "task": "T-1104",
-      "why": "el freno no reconoce una carpeta protegida escrita en la forma de Windows",
-      "match": "^\\S+ \\(exit \\d+\\)"
+      "why": "el freno no reconoce una carpeta protegida escrita en la forma de Windows, o la suite tarda más que su tope (T-1149)",
+      "match": "^\\S+ \\((?:exit \\d+\\)|se agotó el tope de \\d+s)"
     },
     {
       "scenario": "suites",
