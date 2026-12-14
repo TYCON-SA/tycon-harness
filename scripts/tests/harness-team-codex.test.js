@@ -346,6 +346,96 @@ test('T30u codexPieces suma los dos archivos de cada revisor que el despliegue d
   for (const p of TOOLS.codexPieces({ tree: root, home, env })) assert.equal(p.kind, 'codex');
 });
 
+// ── desinstalar no borra el revisor que la persona cambió (T-1139) ──────────────────────────────────────
+const { removePieces } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'remove.js'));
+const BOTH = (n) => [`${n}.config.toml`, `agents/${n}.toml`];
+/** Una máquina de juguete con la capa desplegada, y las piezas que el registro anotó en ese momento. */
+function deployed(name) {
+  const root = toyTree(casa(name));
+  const home = casa(`home-${name}`);
+  const codex = path.join(home, '.codex');
+  const env = { CODEX_HOME: codex };
+  const deploy = () => GEN.deployTeam({ root, codexHome: codex, recordFile: TOOLS.codexTeamRecordPath({ home }) });
+  deploy();
+  const at = (rel) => path.join(codex, ...rel.split('/'));
+  return { root, home, codex, env, deploy, at, pieces: TOOLS.codexPieces({ tree: root, home, env }) };
+}
+
+test('T-1139 el editado a mano queda —el que la capa ya sacó y el que todavía trae— y lo demás se borra', () => {
+  const m = deployed('editado');
+  fs.appendFileSync(m.at('agents/rev-capa-dos.toml'), '# editado a mano\n');
+  // la capa saca rev-capa-dos: el despliegue respeta el editado y lo suelta de su registro
+  toyTree(m.root, { team: ['rev-capa-uno'] });
+  fs.rmSync(path.join(m.root, 'agents', 'rev-capa-dos.md'));
+  assert.deepEqual(m.deploy().kept, ['agents/rev-capa-dos.toml']);
+  fs.appendFileSync(m.at('rev-capa-uno.config.toml'), '# editado a mano\n');
+  const out = removePieces(m.pieces, { home: m.home, env: m.env, tree: m.root });
+  assert.deepEqual(out.kept.map((k) => k.piece.id).sort(), ['agents/rev-capa-dos.toml', 'rev-capa-uno.config.toml']);
+  for (const k of out.kept) { assert.ok(!k.error, 'que quede no es una falla'); assert.ok(k.why.includes(k.piece.where), k.why); }
+  assert.match(fs.readFileSync(m.at('agents/rev-capa-dos.toml'), 'utf8'), /# editado a mano\n$/);
+  assert.match(fs.readFileSync(m.at('rev-capa-uno.config.toml'), 'utf8'), /# editado a mano\n$/);
+  assert.ok(!fs.existsSync(m.at('agents/rev-capa-uno.toml')), 'el que nadie tocó se borra');
+});
+
+test('T-1139 el plan (dryRun) dice lo mismo que hace', () => {
+  const m = deployed('seco');
+  fs.appendFileSync(m.at('agents/rev-capa-dos.toml'), '# editado a mano\n');
+  const out = removePieces(m.pieces, { home: m.home, env: m.env, tree: m.root, dryRun: true });
+  assert.deepEqual(out.kept.map((k) => k.piece.id), ['agents/rev-capa-dos.toml']);
+  assert.ok(fs.existsSync(m.at('agents/rev-capa-uno.toml')), 'el plan no borra nada');
+});
+
+test('T-1139 sin registro de la capa ni árbol, el hash de la pieza alcanza; sin hash, el archivo queda', () => {
+  const m = deployed('sin-registro');
+  fs.rmSync(TOOLS.codexTeamRecordPath({ home: m.home }));
+  const bare = ({ sha256: _, ...p }) => p;
+  const [uno, dos] = ['rev-capa-uno', 'rev-capa-dos'].map((n) => m.pieces.filter((p) => BOTH(n).includes(p.id)));
+  const out = removePieces([...uno, ...dos.map(bare)], { home: m.home, env: m.env, tree: null });
+  assert.deepEqual(out.removed.map((p) => p.id).sort(), BOTH('rev-capa-uno').sort());
+  assert.deepEqual(out.kept.map((k) => k.piece.id).sort(), BOTH('rev-capa-dos').sort());
+});
+
+test('T-1139 codexPieces no anota el hash de un archivo editado: su edición no pasa por ser del arnés', () => {
+  const m = deployed('hash');
+  for (const p of m.pieces) assert.equal(p.sha256, sha256(fs.readFileSync(p.where)), p.id);
+  fs.appendFileSync(m.at('agents/rev-capa-dos.toml'), '# editado a mano\n');
+  const again = TOOLS.codexPieces({ tree: m.root, home: m.home, env: m.env });
+  assert.equal(again.find((p) => p.id === 'agents/rev-capa-dos.toml').sha256, undefined);
+});
+
+test('T-1139 el revisor de la versión: con el modelo de la organización se borra, editado queda', () => {
+  const root = treeConModelos('version', equipoModels({ reviewers: 'haiku' }));
+  // el generador de ESE árbol: el real, con lo que pide
+  write(path.join(root, 'build', 'generate.js'), `module.exports = require(${JSON.stringify(path.join(ROOT, 'build', 'generate.js'))});\n`);
+  // y su lector de la configuración: el real, contando las veces que se lee sin anotar los nombres viejos
+  write(path.join(root, 'scripts', 'lib', 'tycon-config.js'), `const C = require(${JSON.stringify(path.join(ROOT, 'scripts', 'lib', 'tycon-config.js'))});
+module.exports = Object.assign({}, C, { quiet: 0, sinAnotar(fn) { module.exports.quiet++; return C.sinAnotar(fn); } });\n`);
+  const g = GEN.generateOne(root, 'rev-version');
+  write(path.join(root, 'adapters', 'codex', 'agents', 'rev-version.toml'), g.toml);
+  write(path.join(root, 'adapters', 'codex', 'agents-native', 'rev-version.toml'), g.nativeToml);
+  const home = casa('home-version');
+  const codex = path.join(home, '.codex');
+  const org = GEN.orgCodexModel(root, 'rev-version');
+  assert.notEqual(GEN.deployedContent(g.toml, org), g.toml, 'el caso pide un modelo distinto del de la traducción');
+  write(path.join(codex, 'rev-version.config.toml'), GEN.deployedContent(g.toml, org));
+  write(path.join(codex, 'agents', 'rev-version.toml'), `${GEN.deployedContent(g.nativeToml, org)}# editado a mano\n`);
+  // una máquina instalada antes de este cambio: las piezas, sin hash
+  const pieces = BOTH('rev-version').map((id) => ({ kind: 'codex', where: path.join(codex, ...id.split('/')), id }));
+  const out = removePieces(pieces, { home, env: { CODEX_HOME: codex }, tree: root });
+  assert.deepEqual(out.removed.map((p) => p.id), ['rev-version.config.toml']);
+  assert.deepEqual(out.kept.map((k) => k.piece.id), ['agents/rev-version.toml']);
+  assert.equal(require(path.join(fs.realpathSync(root), 'scripts', 'lib', 'tycon-config.js')).quiet, 2, 'las dos comparaciones con el generador leen la configuración sin anotar');
+});
+
+test('T-1139 una carpeta puesta en el lugar de un revisor no se borra, y no deja la desinstalación en error', () => {
+  const m = deployed('carpeta');
+  fs.rmSync(m.at('agents/rev-capa-uno.toml'));
+  write(path.join(m.at('agents/rev-capa-uno.toml'), 'nota.txt'), 'de la persona\n');
+  const out = removePieces(m.pieces, { home: m.home, env: m.env, tree: m.root });
+  assert.equal(fs.readFileSync(path.join(m.at('agents/rev-capa-uno.toml'), 'nota.txt'), 'utf8'), 'de la persona\n');
+  assert.deepEqual(out.kept.map((k) => [k.piece.id, Boolean(k.error)]), [['agents/rev-capa-uno.toml', false]]);
+});
+
 // ── el modelo de la organización en lo que se despliega a Codex ─────────────────────────────────────────
 const equipoModels = (models) => JSON.stringify({
   version: 1, public: { platform: 'github', org: 'acme', repo: 'h' }, profile: { platform: 'github', org: 'acme', repo: 'p' },

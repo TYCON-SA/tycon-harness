@@ -26,8 +26,9 @@
 //   · launch-agent  `$LAUNCHCTL_BIN bootout gui/<uid> <plist>` (o `unload`), y se borra el plist.
 //   · codex         sólo bajo CODEX_HOME o el espejo AGENTS.md (afuera: no se toca). `AGENTS.md`: sus bloques;
 //                   `hooks.json`/`config.toml`: se borran sólo si la copia `install` dice que no existían Y siguen byte a
-//                   byte como los dejó esa instalación (`afterSha`), si no → «revisalo»; lo demás que genera el despliegue
-//                   (perfiles, skills) se borra.
+//                   byte como los dejó esa instalación (`afterSha`), si no → «revisalo»; los dos archivos de un revisor
+//                   (`<r>.config.toml`, `agents/<r>.toml`) se borran sólo si son los que escribió el arnés
+//                   (tools.js#codexReviewerIsOurs): uno que la persona cambió queda, y se dice; las skills se borran.
 //   · third-party   no se toca: vive dentro del árbol.
 //   · file          se borra, sólo si cae bajo la carpeta de la copia fija (~/.tycon/state/harness/).
 //
@@ -484,6 +485,21 @@ function removePieces(pieces, { home = os.homedir(), env = process.env, tree = n
             let head = '';
             try { head = fs.readFileSync(piece.where, 'utf8').slice(0, 64); } catch (_) { head = ''; }
             if (!head.startsWith('# harness-deny: ')) { keep(piece, `${piece.where} ya no es el archivo del arnés (no empieza con su renglón): no lo toco`); break; }
+            rm(piece, piece.where);
+            break;
+          }
+          // los dos archivos de un revisor: uno que la persona cambió es suyo, aunque siga en el registro de piezas (el
+          // arranque ya lo respeta cuando la capa del equipo saca ese revisor)
+          const T = require('./tools.js');
+          if (T.codexReviewerOf(piece.id)) {
+            let content;
+            try {
+              // una carpeta, o un enlace que no lleva a ningún archivo: no lo puso el arnés, y reintentar no lo cambia
+              const st = fs.statSync(piece.where, { throwIfNoEntry: false });
+              if (!st || !st.isFile()) { keep(piece, `${piece.where} ya no es un archivo: no lo puso el arnés, lo dejo`); break; }
+              content = fs.readFileSync(piece.where);
+            } catch (e) { keep(piece, `no pude leer ${piece.where} (${(e && e.code) || e}): no sé si lo cambiaste, no lo toco`, true); break; }
+            if (!T.codexReviewerIsOurs({ piece, content, tree, home, env })) { keep(piece, `${piece.where}: no es el archivo que escribió el arnés (lo cambiaste, o no hay con qué saberlo): lo dejo`); break; }
             rm(piece, piece.where);
             break;
           }

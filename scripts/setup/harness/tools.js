@@ -264,11 +264,57 @@ function writeCodexTeamRecord(file, { codexHome: ch, files, keep = {} }) {
   } catch (e) { try { fs.rmSync(tmp, { force: true }); } catch (_) { /* queda el temporal */ } throw e; }
 }
 
+// ── ¿el archivo de un revisor en Codex sigue siendo el que escribió el arnés? ─────────────────────────────────────────
+const sha256Of = (buf) => require('crypto').createHash('sha256').update(buf).digest('hex');
+
+/** El revisor de una pieza de Codex: `<n>.config.toml` o `agents/<n>.toml` → `n`; cualquier otra pieza → null. */
+function codexReviewerOf(rel) {
+  const m = /^(?:agents\/([^/\\]+)\.toml|([^/\\]+)\.config\.toml)$/.exec(String(rel));
+  const n = m && (m[1] || m[2]);
+  return n && TEAM_AGENT_NAME.test(n) && !n.includes('..') ? n : null;
+}
+
+/** ¿`content` es lo que el árbol despliega para ese revisor de la versión: su traducción, con o sin el modelo de la organización? */
+function isVersionReviewer(tree, rel, content) {
+  const name = codexReviewerOf(rel);
+  if (!tree || !name) return false;
+  // con el generador del árbol, el mismo que desplegó; un árbol que no lo trae, o que no carga, no prueba nada
+  try {
+    const raw = fs.readFileSync(path.join(tree, 'adapters', 'codex', rel.startsWith('agents/') ? 'agents-native' : 'agents', `${name}.toml`));
+    if (raw.equals(content)) return true;
+    const root = fs.realpathSync(tree);
+    const G = require(path.join(root, 'build', 'generate.js'));
+    const C = require(path.join(root, 'scripts', 'lib', 'tycon-config.js'));
+    // el generador lee la configuración, y leerla anota los nombres viejos que encuentra: esto sólo mira (lo usan `doctor` y
+    // el plan de `uninstall`), así que no anota
+    return C.sinAnotar(() => Buffer.from(G.deployedContent(raw.toString('utf8'), G.orgCodexModel(root, name))).equals(content));
+  } catch (_) { return false; }
+}
+
+/**
+ * ¿`content`, lo que hay hoy en la pieza de un revisor (`piece.id` = su ruta en la carpeta de Codex), es byte a byte algo que
+ * escribió el arnés? Vale cualquiera de tres pruebas: el hash del registro de la capa, el hash que la pieza guardó al
+ * registrarse (`sha256`, de `codexPieces`) o lo que el árbol despliega. Sin ninguna, no: lo cambió la persona, o no hay
+ * cómo saberlo. Nunca tira.
+ */
+function codexReviewerIsOurs({ piece, content, tree = null, home = os.homedir(), env = process.env }) {
+  const sha = sha256Of(content);
+  if (piece.sha256 === sha) return true;
+  const rec = readCodexTeamRecord(codexTeamRecordPath({ home }));
+  // (las rutas, sin caja: en Mac y Windows `Rev-Uno` y `rev-uno` son el mismo archivo)
+  if (!rec.codex_home || path.resolve(rec.codex_home) === path.resolve(codexHome({ home, env }))) {
+    if (Object.entries(rec.files).some(([rel, f]) => rel.toLowerCase() === String(piece.id).toLowerCase() && f.sha256 === sha)) return true;
+  }
+  return isVersionReviewer(tree, String(piece.id), content);
+}
+
 /**
  * Lo que el enchufe de Codex deja en la máquina y es del arnés, con la forma del registro (`{ kind: 'codex', where, id }`):
  * un perfil y un subagente por cada revisor que el árbol trae generado, y los de la capa del equipo que el despliegue
  * escribió (su registro), `hooks.json` y `config.toml`, los enlaces de `~/.codex/skills` que apuntan a las skills del arnés
- * (los que la persona puso a mano no), y `AGENTS.md` si trae bloques. Sólo lo que EXISTE. Nunca tira.
+ * (los que la persona puso a mano no), y `AGENTS.md` si trae bloques. Sólo lo que EXISTE. La pieza de un revisor lleva
+ * además `sha256`, el hash de su archivo, si es el que escribió el arnés: con él se sabe después si la persona lo cambió,
+ * aunque ni la capa ni el árbol lo traigan ya. Uno editado va sin hash. Nunca tira.
  */
 function codexPieces({ tree, home = os.homedir(), env = process.env } = {}) {
   const dir = codexHome({ home, env });
@@ -295,6 +341,10 @@ function codexPieces({ tree, home = os.homedir(), env = process.env } = {}) {
     let target = null;
     try { target = fs.readlinkSync(path.join(dir, 'skills', n)); } catch (_) { continue; }   // no es un enlace: de la persona
     if (roots.some((r) => target.startsWith(r + path.sep))) add(`skills/${n}`);
+  }
+  for (const p of out) {
+    if (!codexReviewerOf(p.id)) continue;
+    try { const content = fs.readFileSync(p.where); if (codexReviewerIsOurs({ piece: p, content, tree, home, env })) p.sha256 = sha256Of(content); } catch (_) { /* no se lee: va sin hash */ }
   }
   const agents = agentsMdPath({ home, env });
   try { if (fs.readFileSync(agents, 'utf8').includes('<!-- TYCON_BLOCK:')) out.push({ kind: 'codex', where: agents, id: 'AGENTS.md' }); } catch (_) { /* no está */ }
@@ -409,6 +459,6 @@ function recorded(state) {
 module.exports = { throughLink,
   TOOLS, LABELS, DETECT,
   codexHome, runnableAt, findIn, ownConfig, detect, parseOption, choose, reason, planLine, names, agentLines, noneFound, codexDeployed, plugged, recorded, same,
-  agentsMdPath, codexPieces, plugCodex, unplugged, unpluggedNotice, NOTICE_HEAD, NOTICE_TAIL, NOTICE_RE,
+  agentsMdPath, codexPieces, codexReviewerOf, codexReviewerIsOurs, plugCodex, unplugged, unpluggedNotice, NOTICE_HEAD, NOTICE_TAIL, NOTICE_RE,
   CODEX_TEAM_RECORD, TEAM_AGENT_NAME, codexTeamRecordPath, readCodexTeamRecord, writeCodexTeamRecord,
 };
