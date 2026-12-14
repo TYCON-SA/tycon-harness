@@ -314,9 +314,10 @@ rule. The brake cuts the form as it does every invocation of the door. Bench cas
 either tool; in Codex it is cut like every invocation of the door. Case: `codex-frena-archivo`.
 
 **Windows**: the binary reads `%PROGRAMDATA%\ClaudeCode\managed-settings.json`; the startup notice
-(`production-notice.js`) is registered by the `.ps1`, but the `.ps1` **does not install git hooks**, so
-the catalog's lint (`.tycon/production.json`) does not run there — debt already declared of the Windows
-installer, not new to this brake.
+(`production-notice.js`) is registered by the `.ps1`, and the `.ps1` installs the global git hooks in
+the full profile, so the catalog's lint (`.tycon/production.json`) runs there too. The brake itself is
+not installed on Windows: the startup notice says so and sends production work only to a Mac with the
+brake.
 
 ## Reviewers without the CLAUDE.md — ③ asymmetry DECLARED (2026-09-19)
 

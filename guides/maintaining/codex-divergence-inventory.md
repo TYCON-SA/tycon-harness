@@ -314,9 +314,10 @@ regla. El freno corta la forma como a toda invocación de la puerta. Caso del ba
 ninguna herramienta; en Codex se corta como toda invocación de la puerta. Caso: `codex-frena-archivo`.
 
 **Windows**: el binario lee `%PROGRAMDATA%\ClaudeCode\managed-settings.json`; el aviso de arranque
-(`production-notice.js`) se registra por el `.ps1`, pero el `.ps1` **no instala hooks de git**, así
-que el lint del catálogo (`.tycon/production.json`) no corre ahí — deuda ya declarada del instalador
-de Windows, no nueva de este freno.
+(`production-notice.js`) se registra por el `.ps1`, y el `.ps1` instala los ganchos globales de git en
+el perfil completo, así que el lint del catálogo (`.tycon/production.json`) corre también ahí. El freno
+en sí no se instala en Windows: el aviso de arranque lo dice y manda a tocar producción sólo desde una
+Mac con el freno.
 
 ## Revisores sin el CLAUDE.md — ③ asimetría DECLARADA (2026-09-19)
 
