@@ -41,7 +41,7 @@ function programa(dir, nombre, cuerpo) {
 const real = (nombre) => spawnSync('sh', ['-c', `command -v ${nombre}`], { encoding: 'utf8' }).stdout.trim();
 
 /** Un repo con memoria (índice local) y el gancho corrido sobre un `git commit`; `engram` es lo que hace el de mentira. */
-function correr(nombre, { engram, env = {} }) {
+function correr(nombre, { engram, env = {}, fotoTrabadaDespues = false }) {
   const dir = path.join(BASE, nombre);
   const repo = path.join(dir, 'repo');
   const bin = path.join(dir, 'bin');
@@ -59,8 +59,10 @@ function correr(nombre, { engram, env = {} }) {
   fs.writeFileSync(path.join(chunks, 'de-antes.jsonl.gz'), trozo); // ya estaba, sin preparar: no es del sync
   const llamadas = path.join(dir, 'cksum.log');
   fs.writeFileSync(llamadas, '');
-  programa(bin, 'cksum', `echo x >> '${llamadas}'\nexec '${real('cksum')}' "$@"`);
-  programa(bin, 'engram', engram);
+  // con `fotoTrabadaDespues`, la foto de después de exportar se traba: el freno se corta después de la exportación
+  const exportada = path.join(dir, 'exportada');
+  programa(bin, 'cksum', `echo x >> '${llamadas}'\n${fotoTrabadaDespues ? `[ -e '${exportada}' ] && sleep 40\n` : ''}exec '${real('cksum')}' "$@"`);
+  programa(bin, 'engram', `${engram}\ntouch '${exportada}'`);
   // stable-data: lo que se mide es cuánto tardó el gancho en salir; no es una fecha
   const t0 = Date.now();
   const r = spawnSync('bash', [HOOK], {
@@ -105,4 +107,14 @@ test('Export_Stuck_StillCut · una exportación trabada se corta y frena, y lo d
   assert.equal(r.status, 2, `frena (salió ${r.status} a los ${r.ms} ms)\n${r.stderr}`);
   assert.ok(r.ms < 30000, `se cortó solo, a los ${r.ms} ms`);
   assert.match(r.stderr, /la exportación de la memoria \(engram sync\) no terminó en 12 s/, r.stderr);
+});
+
+// 🔴 Falla con (revisión de Fable de T-1128): con la exportación ya terminada, una traba después (la foto, el cruce del
+//    índice) se cortaba con el aviso de que no había terminado la exportación. Ahora dice que el freno no contestó.
+test('AfterExport_Stuck_DoesNotBlameTheExport · lo que se traba después de exportar no se le atribuye a la exportación', SKIP, () => {
+  const r = correr('despues', { engram: 'true', env: { TYCON_ENGRAM_HOOK_TIMEOUT_S: '3' }, fotoTrabadaDespues: true });
+  assert.equal(r.status, 2, `frena (salió ${r.status} a los ${r.ms} ms)\n${r.stderr}`);
+  assert.ok(r.ms < 30000, `se cortó solo, a los ${r.ms} ms`);
+  assert.match(r.stderr, /no contestó en 12 s/, r.stderr);
+  assert.doesNotMatch(r.stderr, /exportación/, r.stderr);
 });

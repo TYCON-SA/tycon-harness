@@ -64,11 +64,15 @@ if ! [[ "$EP_CLOCK_S" =~ ^[1-9][0-9]?$ ]] || (( EP_CLOCK_S > 50 )); then EP_CLOC
 EP_SYNC_EXTRA_S=$(( EP_CLOCK_S * 3 ))
 EP_PRORROGA=""
 ep_clock_fired() {
-  local dir="" tope="$EP_CLOCK_S" que="no contestó"
-  if [ -n "$EP_PRORROGA" ] && [ -e "$EP_PRORROGA" ]; then
-    tope=$(( EP_CLOCK_S + EP_SYNC_EXTRA_S )); que="la exportación de la memoria (engram sync) no terminó"
-    rm -f "$EP_PRORROGA" 2>/dev/null
+  # el tope y la etapa salen de lo que vio el reloj al cortar (`.corte`), no de mirar la marca ahora: el freno pudo
+  # llegar a exportar entre la mirada del reloj y esta trampa
+  local dir="" tope="$EP_CLOCK_S" que="no contestó" etapa=""
+  if [ -n "$EP_PRORROGA" ] && [ -s "$EP_PRORROGA.corte" ]; then
+    read -r tope etapa < "$EP_PRORROGA.corte" 2>/dev/null || true
+    [[ "$tope" =~ ^[0-9]+$ ]] || tope="$EP_CLOCK_S"
+    [ "$etapa" = "exportando" ] && que="la exportación de la memoria (engram sync) no terminó"
   fi
+  [ -n "$EP_PRORROGA" ] && rm -f "$EP_PRORROGA" "$EP_PRORROGA.corte" 2>/dev/null
   if [ -f "$SCRIPT_DIR/../lib/state-dir.sh" ] && . "$SCRIPT_DIR/../lib/state-dir.sh" 2>/dev/null; then dir="$(tycon_state_dir 2>/dev/null)" || dir=""; fi
   if [ -n "$dir" ]; then
     { mkdir -p "$dir" && printf '[%s] engram-pre-commit FRENÓ POR FALLA: %s en %s s\n\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$que" "$tope" >> "$dir/hook-errors.log"; } 2>/dev/null || true
@@ -90,17 +94,21 @@ ep_armar_reloj() {
   # la marca de la prórroga: la pone el freno al empezar a exportar y la mira el reloj al vencer el tope
   EP_PRORROGA="${TMPDIR:-/tmp}/tycon-engram-prorroga.$$"
   rm -f "$EP_PRORROGA" 2>/dev/null
-  trap 'rm -f "$EP_PRORROGA" 2>/dev/null' EXIT
+  rm -f "$EP_PRORROGA.corte" 2>/dev/null
+  trap 'rm -f "$EP_PRORROGA" "$EP_PRORROGA.corte" 2>/dev/null' EXIT
   ( (
     _ep_id="$(ep_identity "$_ep_pid")"
     [[ "$_ep_id" == *engram-pre-commit.sh* ]] || exit 0
     sleep "$EP_CLOCK_S" || exit 0
-    if [ -e "$EP_PRORROGA" ]; then sleep "$EP_SYNC_EXTRA_S" || exit 0; fi
+    _ep_tope="$EP_CLOCK_S"
+    if [ -e "$EP_PRORROGA" ]; then sleep "$EP_SYNC_EXTRA_S" || exit 0; _ep_tope=$(( EP_CLOCK_S + EP_SYNC_EXTRA_S )); fi
     # el número del proceso pudo pasar a otro: sólo se corta si sigue siendo este freno
     _ep_now="$(ep_identity "$_ep_pid")"
     [[ -n "$_ep_now" && "$_ep_now" == "$_ep_id" ]] || exit 0
     # lo trabado son los hijos de antes del TERM: los que lance la trampa (la fecha, la carpeta del registro) no se tocan
     _ep_kids="$(pgrep -P "$_ep_pid" 2>/dev/null)"
+    # lo que vio al cortar, para el aviso de la trampa: el tope que usó y la etapa que dice la marca
+    printf '%s %s\n' "$_ep_tope" "$(cat "$EP_PRORROGA" 2>/dev/null)" > "$EP_PRORROGA.corte" 2>/dev/null
     kill -TERM "$_ep_pid" 2>/dev/null
     _ep_tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do _ep_tree "$c"; kill -KILL "$c" 2>/dev/null; done; }
     for _ep_c in $_ep_kids; do _ep_tree "$_ep_c"; kill -KILL "$_ep_c" 2>/dev/null; done
@@ -408,7 +416,7 @@ else
     # Cada vuelta sale 0 o 2; el aviso del destino sin ubicar lo da esta, una sola vez, si ninguna frenó.
     WORST=0
     # cada vuelta exporta con su propio reloj y su prórroga: el de esta invocación también se la da
-    [ -n "$EP_PRORROGA" ] && { : > "$EP_PRORROGA"; } 2>/dev/null
+    [ -n "$EP_PRORROGA" ] && { printf 'repartiendo' > "$EP_PRORROGA"; } 2>/dev/null
     while IFS= read -r d; do
       [ -n "$d" ] || continue
       printf '%s' "$INPUT" | ENGRAM_HOOK_COMMIT_DIR="$d" bash "${BASH_SOURCE[0]}"; rc=$?
@@ -520,9 +528,11 @@ ARCHIVOS_ANTES=$(find "$REPO/.engram" -type f 2>/dev/null | wc -l | tr -d ' ')
 ANTES_FOTO=$(foto_engram)
 
 # desde acá el reloj tiene la prórroga de la exportación (ver EP_SYNC_EXTRA_S, arriba)
-[ -n "$EP_PRORROGA" ] && { : > "$EP_PRORROGA"; } 2>/dev/null
+# (la marca dice la etapa: «exportando» y, al terminar, «hecha»; con «hecha», un corte no culpa a la exportación)
+[ -n "$EP_PRORROGA" ] && { printf 'exportando' > "$EP_PRORROGA"; } 2>/dev/null
 "$ENGRAM_BIN" sync --project "$PROJECT" >/dev/null 2>&1
 SYNC_RC=$?
+[ -n "$EP_PRORROGA" ] && { printf 'hecha' > "$EP_PRORROGA"; } 2>/dev/null
 log "engram sync rc=$SYNC_RC"
 # 🔴 Un sync que falla deja stdout/stderr vacíos y el commit/push sigue como si nada
 # El rc sólo va al log de debug, que nadie mira. No se
