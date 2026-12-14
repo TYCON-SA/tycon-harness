@@ -166,7 +166,7 @@
         "T25 — skills/ y agents/ ENLAZADAS a una carpeta propia (los archivos de configuración de la persona): el enlace no se mueve, adentro va un enlace por entrada, lo propio intacto y la línea dice «carpeta propia»; la segunda corrida, muda": 2.7,
         "T25/T31 — --check en una HOME limpia: no sale 1, dice qué haría y NO escribe nada (el listado completo de la HOME, idéntico)": 1.4,
         "T25/T31 — --check sobre una HOME ya instalada: tampoco escribe nada (ni el sello de las métricas ni ~/.claude/commands)": 2.7,
-        "T31 — --check con el tycon-pipeline REAL en el clon (el instalador corre sus seis suites rápidas también con --check): nada escrito": 1.5,
+        "T31 — --check con el tycon-pipeline REAL en el clon (el instalador corre sus suites rápidas también con --check): nada escrito": 1.5,
         "T31 — el clon del equipo sin agent-skills sigue saliendo 1 (el espejo: --check no tapa una máquina a medio instalar)": 0.5,
         "T31 — sin python3 en el PATH: UNA línea que lo nombra y remite a los requisitos de la portada, salida 1, nada escrito": 0.1,
         "T31 — sin node en el PATH: UNA línea que lo nombra y remite a los requisitos de la portada, salida 1, nada escrito": 0.1,
