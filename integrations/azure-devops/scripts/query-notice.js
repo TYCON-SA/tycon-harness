@@ -115,15 +115,19 @@ function avisos(cmd, ayuda) {
 
 /** Guarda la lista de proyectos de la organización (`org`, o la configurada en az). Código de salida. */
 function refrescar(org, { stateDir }) {
-  const { execFileSync } = require('child_process');
+  // `az` es un .cmd en Windows: se lanza por el ayudante común, que lo resuelve (portable-tools.js). En una copia suelta sin
+  // la skill del pipeline no está: ahí se lanza como siempre
+  let tools = null;
+  try { tools = require(path.join(__dirname, '..', '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'portable-tools.js')); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; }
+  const execTool = tools ? tools.execTool : require('child_process').execFileSync;
   let o = org;
   if (!o) {
-    try { const m = execFileSync('az', ['devops', 'configure', '-l'], { windowsHide: true, encoding: 'utf8', timeout: 15000 }).match(/organization\s*=\s*(\S+)/); o = m && m[1]; } catch { /* sin az */ }
+    try { const m = execTool('az', ['devops', 'configure', '-l'], { windowsHide: true, encoding: 'utf8', timeout: 15000 }).match(/organization\s*=\s*(\S+)/); o = m && m[1]; } catch { /* sin az */ }
   }
   if (!o) { console.error('consulta-fallida-notice: no sé la organización (pasá --org <url>)'); return 2; }
   let lista;
   try {
-    const raw = JSON.parse(execFileSync('az', ['devops', 'project', 'list', '--org', o, '--top', '500', '-o', 'json'], { windowsHide: true, encoding: 'utf8', timeout: 60000 }));
+    const raw = JSON.parse(execTool('az', ['devops', 'project', 'list', '--org', o, '--top', '500', '-o', 'json'], { windowsHide: true, encoding: 'utf8', timeout: 60000 }));
     lista = (Array.isArray(raw) ? raw : raw.value).map((p) => p.name).filter((n) => typeof n === 'string');
   } catch (e) { console.error(`consulta-fallida-notice: no pude listar los proyectos (${(e.message || '').slice(0, 120)})`); return 2; }
   if (!lista.length) { console.error('consulta-fallida-notice: la lista vino vacía; no piso la cache'); return 2; }

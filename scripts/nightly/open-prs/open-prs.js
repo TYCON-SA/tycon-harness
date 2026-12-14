@@ -54,7 +54,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+// `az` es un .cmd en Windows: se lanza por el ayudante común, que lo resuelve (portable-tools.js)
+const { spawnTool } = require('../../../skills/tycon-pipeline/scripts/lib/portable-tools.js');
 
 const DIA_MS = 86400000;
 const POR_PAGINA = 100;
@@ -75,7 +76,7 @@ const esFecha = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !Number.is
 class NoSePudo extends Error {}
 
 function consultarPagina({ cmd, org }, skip) {
-  const r = spawnSync(cmd, ['devops', 'invoke', '--area', 'git', '--resource', 'pullRequests',
+  const r = spawnTool(cmd, ['devops', 'invoke', '--area', 'git', '--resource', 'pullRequests',
     '--query-parameters', 'searchCriteria.status=active', `$top=${POR_PAGINA}`, `$skip=${skip}`,
     '--api-version', '7.1', '--org', org, '-o', 'json'], {
     encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 120000, env: process.env,

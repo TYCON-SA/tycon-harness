@@ -33,8 +33,9 @@ const NOMBRE_DEL_PASO = Object.freeze({ 'approve-plan': 'Aprobar el plan', findi
 const ARCHIVO_DEL_PASO = Object.freeze({ 'approve-plan': 'steps/step-04-approve-plan.md', findings: 'steps/step-09-findings.md' });
 
 const seguro = (s) => String(s).replace(/[/\\]/g, '_');
-const conComillas = (p) => (/\s/.test(p) ? `"${p}"` : p);
-const comandoDe = (script, args) => `node ${conComillas(path.join(SCRIPTS, script))} ${args}`;
+// la ruta como se copia en cualquier consola: en Windows con `/` (el bash de Git lee la `\` como escape) y con comillas
+// si hacen falta (portable-tools.js)
+const comandoDe = (script, args) => `node ${require('./portable-tools.js').consolePath(path.join(SCRIPTS, script))} ${args}`;
 const comandoDeCorte = () => comandoDe('marker.js', 'cut');
 const estadoPorDefecto = (home) => require('./state-dir.js').stateDir(home);
 

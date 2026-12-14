@@ -2767,7 +2767,8 @@ function heavyTurns(sdir, nowMs, problems) {
       const e = {};
       const name = typeof t.session === 'string' ? t.session.trim() : '';
       if (name) e.sesion = name;
-      const suites = HT.suitesOf(t);
+      // el lugar guardado para el paso siguiente (T-1123) no corre suites todavía
+      const suites = t.hold ? null : HT.suitesOf(t);
       if (Number.isInteger(suites) && suites >= 0) e.suites = suites;
       return e;
     });

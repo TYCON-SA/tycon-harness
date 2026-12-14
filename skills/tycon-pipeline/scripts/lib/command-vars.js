@@ -246,9 +246,7 @@ function analizarHeredocs(cmd) {
       continue;
     }
     const re = /<<-?[ \t]*(['"]?)([^\s'"<>;&|()$`\\]+)\1/g;
-    // el que el shell no abre como heredoc (entre comillas, `<<<`, `$((`, la palabra pegada a una comilla)
-    const abre = /(?<=(?:^|\n)(?:[^"'\n]|"[^"\n]*"|'[^'\n]*')*)(?<!\$\(\([^\n]*)(?<!<)<<(?!<)-?[ \t]*(['"]?)([^\s'"<>;&|()$`\\-][^\s'"<>;&|()$`\\]*)\1(?=[\s;&|()<>]|$)/g;
-    const abiertos = new Set([...lineas[i].matchAll(abre)].map((x) => x.index));
+    const abiertos = aperturasQueAbren(lineas[i]);
     let m;
     while ((m = re.exec(lineas[i]))) {
       pendientes.push(m[2]);
@@ -259,6 +257,38 @@ function analizarHeredocs(cmd) {
   return { texto: lineas.join('\n'), sinCierre: pendientes.length > 0 || dudoso };
 }
 function sinCuerposDeHeredoc(cmd) { return analizarHeredocs(cmd).texto; }
+
+// lo que va detrás del `<<` de un heredoc que el shell abre: el delimitador, sin pegarse a una comilla
+const RESTO_DE_APERTURA = /<<(?!<)-?[ \t]*(['"]?)([^\s'"<>;&|()$`\\-][^\s'"<>;&|()$`\\]*)\1(?=[\s;&|()<>]|$)/y;
+
+/**
+ * Dónde empieza cada `<<` de una línea que el shell abre como heredoc: no entre comillas, no en `<<<`, no detrás de un
+ * `$((` de la misma línea, y con la palabra sin pegarse a una comilla. Lee lo mismo que
+ * `/(?<=(?:^|\n)(?:[^"'\n]|"[^"\n]*"|'[^'\n]*')*)(?<!\$\(\([^\n]*)(?<!<)<<(?!<)…/g`, pero esas miradas hacia atrás
+ * recorren la línea desde el principio por cada `<<`: con miles en una línea tardan el cuadrado. Acá la línea se recorre
+ * una vez, llevando si se está entre comillas y si ya pasó un `$((`.
+ */
+function aperturasQueAbren(linea) {
+  const out = new Set();
+  let comilla = null;
+  let trasCuenta = false;
+  for (let j = 0; j < linea.length; j++) {
+    const c = linea[j];
+    if (c === '<' && linea[j + 1] === '<' && linea[j - 1] !== '<' && !comilla && !trasCuenta) {
+      RESTO_DE_APERTURA.lastIndex = j;
+      const m = RESTO_DE_APERTURA.exec(linea);
+      if (m) {
+        out.add(j);
+        // como la búsqueda global: sigue detrás de lo que leyó (sus comillas van de a par, y no hay `$` ni otro `<<`)
+        j += m[0].length - 1;
+        continue;
+      }
+    }
+    if (comilla) { if (c === comilla) comilla = null; } else if (c === '"' || c === "'") comilla = c;
+    if (c === '$' && linea[j + 1] === '(' && linea[j + 2] === '(') trasCuenta = true;
+  }
+  return out;
+}
 
 /** ¿El comando tiene algo que este lector no sabe leer del todo? (comillas escapadas, comentarios, comillas sin cerrar) */
 function ilegible(s) {

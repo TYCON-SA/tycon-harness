@@ -189,7 +189,9 @@ test('T5 Pendientes_Contrato_TresOperacionesYSuArea @T-596', () => {
 
 /**
  * El sitio de prueba en un hilo aparte (las funciones de board.js corren board.js como proceso hijo, sincrónico): verifica
- * la firma como /live/board y atiende con el tablero real del sitio. `caido(true)` corta cada pedido.
+ * la firma como /live/board y atiende con el tablero real del sitio. `caido(true)` corta cada pedido; `cortarUnAlta()`
+ * corta sólo el próximo alta, sin aplicarlo (un corte de un pedido: la red sigue); `rechazarUnAlta()` contesta el alta
+ * siguiente a ésa con un 422.
  */
 async function sitioEnHilo() {
   const { Worker } = require('worker_threads');
@@ -204,17 +206,21 @@ async function sitioEnHilo() {
     const tablero = SB.crearTableroCompartido({ dataDir: workerData.dataDir, log: () => {} });
     let base = '';
     let caido = false;
+    let cortarAlta = false;
+    let rechazarAlta = 0;
     const server = http.createServer((req, res) => {
       if (caido) { req.socket.destroy(); return; }
       const partes = [];
       req.on('data', (c) => partes.push(c));
       req.on('end', async () => {
         const texto = Buffer.concat(partes).toString('utf8');
+        if (cortarAlta && JSON.parse(texto).comando === 'add') { cortarAlta = false; req.socket.destroy(); return; }
         const con = (status, cuerpo) => { res.writeHead(status, { 'content-type': 'application/json', [F.SITE_HEADER]: '1' }); res.end(JSON.stringify(cuerpo)); };
         const k = claves.get(req.headers[F.BOARD_HEADERS.key]);
         if (!k) return con(401, { ok: false, codigo: 'clave_desconocida', motivo: 'no conozco la clave' });
         const firma = Buffer.from(String(req.headers[F.BOARD_HEADERS.signature] || ''), 'base64');
         if (!crypto.verify(null, Buffer.from(F.boardSignedText(base, Number(req.headers[F.BOARD_HEADERS.time]), F.bodyHash(texto))), crypto.createPublicKey(k.privateKey), firma)) return con(401, { ok: false, codigo: 'firma', motivo: 'la firma no vale' });
+        if (rechazarAlta && JSON.parse(texto).comando === 'add' && --rechazarAlta === 0) return con(422, { ok: false, codigo: 'invalido', motivo: 'el sitio no acepta esta fila' });
         const r = await tablero.atender(JSON.parse(texto), { persona: k.persona, maquina: k.maquina, huella: k.fingerprint });
         con(r.status, r.cuerpo);
       });
@@ -222,6 +228,8 @@ async function sitioEnHilo() {
     parentPort.on('message', (m) => {
       if (m.registrar) { claves.set(m.registrar.fingerprint, m.registrar); parentPort.postMessage({ registrado: m.registrar.fingerprint }); }
       if (m.caido !== undefined) { caido = m.caido; parentPort.postMessage({ caido }); }
+      if (m.cortarAlta) { cortarAlta = true; parentPort.postMessage({ cortarAlta: true }); }
+      if (m.rechazarAlta) { rechazarAlta = 1; parentPort.postMessage({ rechazarAlta: true }); }
       if (m.cerrar) server.close(() => parentPort.postMessage({ cerrado: true }));
     });
     server.listen(0, '127.0.0.1', () => { base = 'http://127.0.0.1:' + server.address().port; parentPort.postMessage({ base }); });
@@ -233,6 +241,8 @@ async function sitioEnHilo() {
     dataDir, base,
     registrar: (key, quien) => { const p = esperar((m) => m.registrado === key.fingerprint); w.postMessage({ registrar: { fingerprint: key.fingerprint, privateKey: key.privateKey, ...quien } }); return p; },
     caido: (v) => { const p = esperar((m) => m.caido === v); w.postMessage({ caido: v }); return p; },
+    rechazarUnAlta: () => { const p = esperar((m) => m.rechazarAlta); w.postMessage({ rechazarAlta: true }); return p; },
+    cortarUnAlta: () => { const p = esperar((m) => m.cortarAlta); w.postMessage({ cortarAlta: true }); return p; },
     cerrar: async () => { const p = esperar((m) => m.cerrado); w.postMessage({ cerrar: true }); await p; await w.terminate(); },
   };
 }
@@ -271,6 +281,7 @@ test('T7 Pendientes_EnElSitio_SinDuplicarNiTomarOtroNumero @T-596', async () => 
     const enCola = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-20', title: 'Sin red' }, a);
     assert.strictEqual(enCola.ok, true, enCola.detail);
     assert.match(enCola.value.id, /^pendiente-\d+$/);
+    assert.match(enCola.aviso || '', /provisorio que sólo conoce esta máquina/, 'dice que el número es provisorio');
     await sitio.caido(false);
     const nuevo = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-21', title: 'Con red' }, a);
     assert.strictEqual(nuevo.ok, true, nuevo.detail);
@@ -279,6 +290,23 @@ test('T7 Pendientes_EnElSitio_SinDuplicarNiTomarOtroNumero @T-596', async () => 
     assert.ok(del21, JSON.stringify(filas.map((r) => r.titulo)));
     assert.strictEqual(nuevo.value.id, del21.id);
     assert.ok(filas.some((r) => r.titulo === 'DEF-20 · Sin red'), 'lo de la cola llegó');
+    // un corte de un solo pedido (la red sigue) deja el alta en la cola; antes de contestar, create vacía la cola y
+    // devuelve el T-n que le dio el sitio, no el pendiente-n provisorio que nadie más conoce
+    await sitio.cortarUnAlta();
+    const cortado = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-22', title: 'Con un corte' }, a);
+    assert.strictEqual(cortado.ok, true, cortado.detail);
+    const filas22 = JSON.parse(fs.readFileSync(path.join(b, 'tablero.json'), 'utf8')).pendientes;
+    const del22 = filas22.find((r) => r.titulo === 'DEF-22 · Con un corte');
+    assert.ok(del22, 'el alta llegó al sitio al vaciar la cola');
+    assert.strictEqual(cortado.value.id, del22.id, 'devuelve el número del sitio, no el de la cola');
+    // si el sitio rechaza el alta al vaciar la cola, no devuelve el número de otro pendiente de la misma clave ya cerrado
+    const viejo = await PD.run('pending.close', { id: cortado.value.id, outcome: 'hecho', reason: 'listo' }, a);
+    assert.strictEqual(viejo.ok, true, viejo.detail);
+    await sitio.cortarUnAlta();
+    await sitio.rechazarUnAlta();
+    const rechazada = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-22', title: 'Con un corte' }, a);
+    assert.deepStrictEqual([rechazada.ok, rechazada.reason], [false, 'rechazado'], JSON.stringify(rechazada));
+    assert.match(rechazada.detail, /pendiente-\d+ y el sitio no la aceptó/);
   } finally { await sitio.cerrar(); }
 
   // una máquina aprobada que nunca leyó el sitio (y no lo puede leer) no tiene lista: no lee su tablero local
