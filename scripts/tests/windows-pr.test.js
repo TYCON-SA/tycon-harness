@@ -361,11 +361,9 @@ test('T14 @fix-T-908 git-in-workdir: la medición corre en un Node y contesta to
 test('T15 @fix-T-1053 las partes de las suites: todas en el guion, del 1 al n, y nada más es una parte', () => {
   assert.strictEqual(W.SUITE_SCENARIOS.length, W.SUITE_PARTS);
   // en el pedido, sólo las de los frenos; las partes de la noche se aceptan pero no van en la matriz
-  assert.ok(W.SCENARIOS.includes('brake-suites'));
+  for (const sc of W.BRAKE_SCENARIOS) { assert.ok(W.SCENARIOS.includes(sc), sc); assert.ok(W.runsSuites(sc), sc); assert.strictEqual(W.suitePart(sc), null, sc); }
   for (const sc of W.SUITE_SCENARIOS) { assert.ok(!W.SCENARIOS.includes(sc), sc); assert.ok(W.ALL_SCENARIOS.includes(sc), sc); assert.ok(W.runsSuites(sc), sc); }
-  assert.ok(W.runsSuites('brake-suites'));
   assert.ok(!W.runsSuites('edges'));
-  assert.strictEqual(W.suitePart('brake-suites'), null);
   // las de los frenos: portables de suites.json, todas con el nombre de un freno, y ninguna de otra cosa
   const brakes = W.brakeSuites();
   assert.ok(brakes.length >= 40, `sólo ${brakes.length}`);
@@ -448,13 +446,13 @@ test('T18 @fix-T-1053 una parte cortada por el tope dice cuántas terminó, cuá
 });
 
 test('T19 @fix-T-1053 las suites de los frenos avisan hasta llegar a 0 rojas; las otras siguen el modo del ci.yml', () => {
-  assert.deepStrictEqual([...W.WARN_UNTIL_GREEN], ['brake-suites']);
-  assert.strictEqual(W.modeFor('brake-suites', 'block'), 'warn');
+  assert.deepStrictEqual([...W.WARN_UNTIL_GREEN], [...W.BRAKE_SCENARIOS]);
+  for (const sc of W.BRAKE_SCENARIOS) assert.strictEqual(W.modeFor(sc, 'block'), 'warn', sc);
   for (const sc of ['install-pwsh', 'edges', W.SUITE_SCENARIOS[0]]) assert.strictEqual(W.modeFor(sc, 'block'), 'block', sc);
   // una roja de los frenos anotada con su ficha avisa; una nueva también avisa (modo warn), y queda en el reporte
   const list = W.readKnown();
   assert.ok(list.known, list.problem);
-  const r = W.newReport('brake-suites', W.modeFor('brake-suites', 'block'));
+  const r = W.newReport(W.BRAKE_SCENARIOS[0], W.modeFor(W.BRAKE_SCENARIOS[0], 'block'));
   W.step(r, 'suite:bash-write-nested.test.js', 'finding', 'tycon-pipeline/scripts/tests/bash-write-nested.test.js (exit 1) — ✖ T49');
   W.step(r, 'suite:bash-write-otra.test.js', 'finding', 'x.test.js (exit 1)');
   W.step(r, 'portable-suites', 'ok', '60 corridas');
@@ -472,11 +470,11 @@ test('T19 @fix-T-1053 las suites de los frenos avisan hasta llegar a 0 rojas; la
 
 test('T20 @fix-T-1053 revisión de Fable: lo no medido no es verde, una corrida cortada no mide y la firma de las anotadas es la salida de la suite', () => {
   // un paso no medido en Windows pone rojo aunque el escenario avise
-  const r = W.newReport('brake-suites', 'warn');
+  const r = W.newReport(W.BRAKE_SCENARIOS[0], 'warn');
   W.step(r, 'portable-suites', 'not_measured', '34 suites no medidas');
   assert.strictEqual(W.verdict(r, { isWin: true }).code, 1);
   // cortada: no pudo ensayar, también en aviso
-  const c = W.newReport('brake-suites', 'warn');
+  const c = W.newReport(W.BRAKE_SCENARIOS[0], 'warn');
   W.blocked(c, 'las suites de los frenos no terminó en 33 min');
   assert.strictEqual(W.verdict(c, { isWin: true }).code, 1);
   // la firma tapa «<suite> (exit N)» al principio, y no otra falla que nombre un exit más adelante
@@ -485,14 +483,45 @@ test('T20 @fix-T-1053 revisión de Fable: lo no medido no es verde, una corrida 
   assert.ok(new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-named-script.test.js (exit 1) — ✖ T9'));
   assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-named-script.test.js — terminó (exit 0) pero su salida seguía abierta'));
   assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-named-script.test.js (se agotó el tope de 900s; seguían vivos: x)'));
-  // bash-write-nested (T-1108) tapa también su colgada hasta el tope de la suite; las demás, sólo su salida con error
-  const nested = list.known.find((x) => x.step === 'suite:bash-write-nested.test.js');
-  assert.ok(new RegExp(nested.match).test('bash-write-nested.test.js (se agotó el tope de 600s; seguían vivos: no se puede saber en Windows)'));
-  assert.ok(new RegExp(nested.match).test('tycon-pipeline/scripts/tests/bash-write-nested.test.js (exit 1) — ✖ T49'));
-  assert.ok(!new RegExp(nested.match).test('bash-write-nested.test.js — terminó (exit 0) pero su salida seguía abierta'));
-  for (const x of list.known) if (x !== nested) assert.strictEqual(x.match, k.match, x.step);
+  // las que en Windows llegan al tope de la suite (T-1108, T-1149) tapan también ese corte; las demás, sólo su salida con
+  // error. Una que se arregló y salió de la lista no rompe esta prueba
+  const slow = ['bash-write-nested.test.js', 'bash-write-after.test.js', 'prod-access-guard.test.sh'];
+  for (const x of list.known) {
+    const name = x.step.replace(/^suite:/, '');
+    if (!slow.includes(name)) { assert.strictEqual(x.match, k.match, x.step); continue; }
+    assert.ok(new RegExp(x.match).test(`tests/${name} (se agotó el tope de 600s; seguían vivos: no se puede saber en Windows)`), name);
+    assert.ok(new RegExp(x.match).test(`tests/${name} (exit 1) — ✖ T49`), name);
+    assert.ok(!new RegExp(x.match).test(`tests/${name} — terminó (exit 0) pero su salida seguía abierta`), name);
+  }
   // y la parte de los frenos corre cada suite con su tope propio, más chico que el de fábrica del corredor
   assert.ok(W.BRAKE_SUITE_CAP_S > 0 && W.BRAKE_SUITE_CAP_S < 900);
+});
+
+test('T21 @fix-T-1149 las suites de los frenos en dos partes: entre las dos están todas, ninguna repetida, y con cargas parejas', () => {
+  assert.deepStrictEqual([...W.BRAKE_SCENARIOS], ['brake-suites-1-of-2', 'brake-suites-2-of-2']);
+  const parts = W.BRAKE_SCENARIOS.map((sc) => W.brakeSuites(W.brakePart(sc)));
+  const together = parts.flat();
+  assert.strictEqual(new Set(together).size, together.length, 'una suite quedó en las dos partes');
+  assert.deepStrictEqual([...together].sort(), [...W.brakeSuites()].sort(), 'entre las dos partes están todas');
+  // parejas por lo que tardan en Windows: con una que se lleva casi todo volvería a llegar a su tope
+  const { weights, fallback } = require('../ci/suites-shard.js').readWeights(path.join(ROOT, 'scripts', 'ci', 'suites-weights.json'), 'windows');
+  const load = parts.map((p) => p.reduce((sum, r) => { const b = path.posix.basename(r); return sum + (Object.hasOwn(weights, b) ? weights[b] : fallback); }, 0));
+  assert.ok(Math.max(...load) / (load[0] + load[1]) < 0.51, `cargas desparejas: ${load.join(' y ')} s`);
+  // el nombre viejo y una parte que no existe no son una parte
+  for (const no of ['brake-suites', 'brake-suites-0-of-2', 'brake-suites-3-of-2', 'brake-suites-1-of-3', 'edges']) assert.strictEqual(W.brakePart(no), null, no);
+  for (const sc of W.BRAKE_SCENARIOS) assert.deepStrictEqual(W.STEP_IDS[sc], ['portable-suites']);
+});
+
+test('T22 @fix-T-1149 el corte por tiempo de prod-access-guard y bash-write-after sale como falla conocida, no como nueva', () => {
+  const list = W.readKnown();
+  assert.ok(list.known, list.problem);
+  const r = W.newReport(W.BRAKE_SCENARIOS[0], 'block');
+  const cut = ['prod-access-guard.test.sh', 'bash-write-after.test.js'].filter((n) => list.known.some((k) => k.step === `suite:${n}`));
+  for (const n of cut) W.step(r, `suite:${n}`, 'finding', `tests/${n} (se agotó el tope de 600s; seguían vivos: no se puede saber en Windows)`);
+  W.step(r, 'portable-suites', 'ok', '33 corridas');
+  const v = W.verdict(r, { known: list.known, isWin: true });
+  assert.deepStrictEqual(v.findings.map((f) => f.id), []);
+  assert.strictEqual(v.knownFindings.length, cut.length);
 });
 
 test('T15 @fix-T-1104 installed-tree: los ganchos de PreToolUse se leen con su matcher y se eligen como Claude Code', () => {
