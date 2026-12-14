@@ -285,3 +285,25 @@ test('T8 MergeFueraDelLaboratorio_Frena', () => {
   assert.match(e.freno('bash scripts/tools/lab.sh'), /⛔/, 'guion que no es una prueba');
   assert.match(e.freno(`GIT_DIR=${e.copia}/.git ${conLaPrueba(e, 'lab.test.sh', LAB(MERGE_EN_EL_LAB))}`), /⛔/, 'GIT_DIR en el comando');
 });
+
+// T8b RaizDeGitBash_NoEsDelLaboratorio
+// 🔴 Falla con: mirar sólo la raíz del disco (`C:\`) en Windows. En el bash de Git `/` es la carpeta de Git (`/usr`,
+//    `/mingw64`, `/tmp`…) y cada letra es un disco (`/c` es `C:\`): con `$LAB` vacío, `cd "$LAB/mingw64/x"` entra y el merge
+//    corre ahí. En Windows la prueba `raiz-del-disco.test.sh` de T8 pasaba sin frenar (T-1112). Se imita Windows en
+//    cualquier sistema cambiando la plataforma del proceso; la carpeta de la Mac o de Linux no tiene ni `/mingw64` ni `/c`.
+test('T8b RaizDeGitBash_NoEsDelLaboratorio', () => {
+  const { sinIntegracionesDelLaboratorio } = require(path.join(SCRIPTS, 'lib', 'bash-gate-shell-test.js'));
+  const plataforma = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { ...plataforma, value: 'win32' });
+  try {
+    for (const sub of ['mingw64/x', 'c/Users', 'USR/local', 'tmp']) {
+      const texto = LAB(`( cd "$LAB/${sub}" && git merge -q rama )`);
+      assert.equal(sinIntegracionesDelLaboratorio('lab.test.sh', texto), texto, sub);
+    }
+    // una subcarpeta propia del laboratorio sigue valiendo
+    const propio = LAB('( cd "$LAB/repo" && git merge -q rama )');
+    assert.notEqual(sinIntegracionesDelLaboratorio('lab.test.sh', propio), propio, 'repo');
+  } finally {
+    Object.defineProperty(process, 'platform', plataforma);
+  }
+});

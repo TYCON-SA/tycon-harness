@@ -138,7 +138,7 @@ const ABRE_HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1/;
  * La carpeta es del laboratorio cuando `$V` se asigna una sola vez en toda la prueba, con `V=$(mktemp -d)`
  * (`carpetaDeMktemp`, la misma regla que el freno usa para lo que se descomprime), no se borra, ni se lee, ni se
  * cambia de otro modo, y ningún renglón que la nombra hace de ella una copia enlazada de otro repo (`git worktree
- * add`). `sub` es obligatoria, tiene a lo sumo dos partes, sin `..`, y la primera no existe en la raíz del disco: si
+ * add`). `sub` es obligatoria, tiene a lo sumo dos partes, sin `..`, y la primera no existe en la raíz del disco (en Windows, tampoco en la del bash de Git: `existeEnLaRaiz`): si
  * `$V` quedara vacío (falla `mktemp`, o se asignó en una función o en un subshell), el `cd` va a una carpeta que no
  * existe y no corre nada (`cd ""`, en cambio, no falla). Con cualquier señal de otro repo (`OTRO_REPO`, en la prueba o
  * en el comando que la corre) el texto queda como está. Un grupo partido en renglones con `\` se lee unido, salvo que
@@ -146,6 +146,16 @@ const ABRE_HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1/;
  * no cambia, y lo que no es un git de `INTEGRA` (lo que escribe el grupo, un `git push`) se sigue mirando como siempre.
  * Límite conocido: una copia enlazada armada en otra carpeta y llevada después al laboratorio (`mv`, `cp -R`) no se ve.
  */
+// En el bash de Git para Windows `/` no es la raíz del disco sino la carpeta de Git (`/usr`, `/etc`, `/tmp`, `/mingw64`…),
+// y cada letra es un disco (`/c` es `C:\`): con `$V` vacío, `cd "$V/usr/local"` entra. Ahí se cuentan también esas, sin
+// mirar mayúsculas, como el disco de Windows (T-1112).
+const RAIZ_DE_GIT_BASH = new Set(['bin', 'cmd', 'cygdrive', 'dev', 'etc', 'home', 'mnt', 'opt', 'proc', 'tmp', 'usr', 'var',
+  'mingw32', 'mingw64', 'clang32', 'clang64', 'clangarm64', 'ucrt64']);
+function existeEnLaRaiz(nombre) {
+  if (fs.existsSync(path.join(path.parse(process.cwd()).root, nombre))) return true;
+  return process.platform === 'win32' && (/^[a-z]$/i.test(nombre) || RAIZ_DE_GIT_BASH.has(nombre.toLowerCase()));
+}
+
 function sinIntegracionesDelLaboratorio(archivo, texto, cmd = '') {
   if (typeof texto !== 'string' || !PRUEBA_DE_SHELL.test(path.basename(String(archivo || '')))) return texto;
   if (!texto.includes('mktemp') || OTRO_REPO.test(texto) || OTRO_REPO.test(String(cmd))) return texto;
@@ -191,7 +201,7 @@ function sinIntegracionesDelLaboratorio(archivo, texto, cmd = '') {
   // el grupo sin sus git de INTEGRA, o null si no corre sólo en el laboratorio o no tiene ninguno
   function delLaboratorio([, abre, resto, , v1, v2, sub]) {
     const partes = sub.split('/').filter(Boolean);
-    if (partes.includes('..') || fs.existsSync(path.join(path.parse(process.cwd()).root, partes[0]))) return null;
+    if (partes.includes('..') || existeEnLaRaiz(partes[0])) return null;
     const corte = partesDelCd(resto);
     if (!corte) return null;
     const enLaCadena = tramos(corte.antes).map((t) => t.trim());
