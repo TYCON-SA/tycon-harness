@@ -688,7 +688,7 @@ function decidir(entrada) {
     segundaLectura(entrada, cmd, nombraBases);
   }
 
-  const { segmentos, tokens, PREFIJOS, expandir, variablesDelComando, parseSimpleCommand } = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
+  const { segmentos, tokens, PREFIJOS, expandir, variablesDelComando, parseSimpleCommand, SIN_RESOLVER } = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
   const partes = segmentos(cmd);
   const vars = variablesDelComando(cmd);
 
@@ -1084,9 +1084,49 @@ function decidir(entrada) {
   // expresión, una lista), no un cliente que corre sin servidor: lo que el código le pasa al shell ya se lee aparte, como
   // comando. Las cadenas de conexión y las banderas de servidor del código se siguen juzgando
   const soloCodigo = (x) => x.codigo && !x.shell && !x.ps && !x.pasado;
-  const candidatos = ejecutados.flatMap((x) => servidoresNombrados(x.partes, tokens, PREFIJOS, vars, expandir,
-    x === textos[0] && escritoPorUnShell ? x.texto : '', x === textos[0] && escritoPorUnShell, x.texto)
-    .filter((c) => !(soloCodigo(x) && c.via === 'sin-servidor')));
+  // `vars` guarda el último valor de cada variable; un uso anterior a una reasignación ve otro valor, y se juzga
+  // también con ése, en su tramo o en el comando entero (fotosDeVariables)
+  const fotos = fotosDeVariables(cmd, vars, partes, expandir, SIN_RESOLVER);
+  const conJuego = (x, j) => servidoresNombrados(j.partes, tokens, PREFIJOS, j.vs, expandir,
+    x === textos[0] && escritoPorUnShell ? j.texto : '', x === textos[0] && escritoPorUnShell, j.texto);
+  // primero la lectura con el último valor; si ya vio un cliente o un servidor, lo que no se llegue a juzgar con los
+  // otros valores (por el tope o por el reloj) frena aunque el texto crudo no nombre bases (`sq""lcmd`)
+  const conBase = ejecutados.map((x) => ({ x, base: conJuego(x, { vs: vars, partes: x.partes, texto: x.texto }) }));
+  const vioBases = nombraBases || conBase.some((e) => e.base.length);
+  const demasiados = () => frenar('ese comando le da a sus variables más valores de los que puedo juzgar uno por uno, y alguno puede ser un servidor de base.', [
+    'No puedo saber con qué valor se usa cada variable. Escribí el servidor de forma directa, o pasá la consulta por la puerta.',
+  ], { cmd });
+  // demasiados valores: con bases a la vista se frena; sin ellas se juzga cada valor de a uno, y si son más, se frena
+  if (fotos === null || (fotos.desbordado && vioBases)) demasiados();
+  // lo que el comando le pasa a otro programa (ssh, bash -c…) no tiene tramo: va con cada juego distinto, entero
+  const juegosParaEscondidos = [...new Map((fotos || []).map((f) => [JSON.stringify(f.vars), f.vars])).values()];
+  if (juegosParaEscondidos.length > MAX_FOTOS.entero && ejecutados.length > 1) demasiados();
+  const delTramo = (x, f) => (f.parte < 0 ? { vs: f.vars, partes: x.partes, texto: x.texto }
+    : { vs: f.vars, partes: [x.partes[f.parte]], texto: x.partes[f.parte].texto });
+  let sinReloj = false;
+  const candidatos = conBase.flatMap(({ x, base }) => {
+    const juegos = [];
+    if (x === textos[0]) for (const f of fotos || []) juegos.push(delTramo(x, f));
+    else {
+      for (const vs of juegosParaEscondidos) juegos.push({ vs, partes: x.partes, texto: x.texto });
+      // y sus propias asignaciones: el cuerpo de un heredoc que va a un shell, o lo que se le pasa a ssh, también asigna
+      // y reasigna
+      const propias = x.partes && !x.codigo && !x.ps ? fotosDeVariables(x.texto, vars, x.partes, expandir, SIN_RESOLVER) : [];
+      if (propias === null || (propias.desbordado && vioBases)) demasiados();
+      for (const f of propias || []) juegos.push(delTramo(x, f));
+    }
+    const otros = juegos.flatMap((j) => {
+      if (sinReloj || vencido()) {
+        // sin tiempo: si ya se vio algo de bases, se frena; si no, no queda nada que juzgar con los otros valores
+        // pasado el tope, los valores que faltan pueden ser el de producción: se frena igual
+        if (vioBases || (fotos && fotos.desbordado)) frenar('el freno se quedó sin tiempo para decidir y el comando nombra un servidor de base.', [], { cmd });
+        sinReloj = true;
+        return [];
+      }
+      return conJuego(x, j);
+    });
+    return [...base, ...otros].filter((c) => !(soloCodigo(x) && c.via === 'sin-servidor'));
+  });
   let clasificados = false;   // ¿se llegó a clasificar algún servidor? (story 2.6)
   const nombrados = candidatos.filter((c) => !c.benigno);
   const frenarSiOpaco = () => {
@@ -5725,6 +5765,313 @@ function conexionesConExpansion(textoEntero, vars, nivel = 0, imprimeParaAfuera 
 }
 
 /** @returns {{host:string|null, crudo:string, via:string}[]} los servidores que el comando nombra */
+// Una asignación del comando, con lo que tiene delante capturado: un separador, una llave o una palabra del shell
+// (`then H=x`), y `export`, `declare`, `typeset`, `readonly` o `local` con sus opciones. Lee más formas que
+// `variablesDelComando` (shell-parse.js): las que ésta no ve también cambian el valor que ve un uso. Sólo blancos de
+// renglón tras el separador: con `\s*`, una tira de renglones vacíos se volvía a recorrer desde cada uno
+const ASIGNACION_DEL_COMANDO = /(^|[;&|\n({]|\b(?:then|else|elif|do)\b)[ \t]*(?:(?:export|declare|typeset|readonly|local)(?:[ \t]+-[A-Za-z]+)*[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|[^\s;&|)]*)/g;
+// `A=1 H=x`: otra asignación pegada a la anterior
+const ASIGNACION_PEGADA = /^[ \t]+([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|[^\s;&|)]*)/;
+// `for H in a b` (también `select` y el `foreach` de zsh), y `read H` con lo que lee (un here-string o nada que se conozca)
+const FOR_DEL_COMANDO = /\b(?:for|select|foreach)\s+([A-Za-z_][A-Za-z0-9_]*)\s+(?:in\b([^;\n]*)|\(([^)]*)\))/g;
+// `${H:=x}` y `${H=x}`: asignan sólo si H estaba vacía o sin definir, así que el valor puede ser ése o el de antes. El
+// valor admite un nivel de llaves (`${H:=${Y}}`) y se lee hasta el próximo `${`: una tira de `${a=` sin cerrar no se relee
+const DEFECTO_DEL_COMANDO = /\$\{([A-Za-z_][A-Za-z0-9_]*):?=((?:[^}$]|\$(?!\{)|\$\{[^{}]*\})*)\}/g;
+// `printf -v H …` (el valor no se conoce) y `declare "H=x"` (la asignación entera entre comillas)
+const PRINTF_V_DEL_COMANDO = /\bprintf\s+-v\s*([A-Za-z_][A-Za-z0-9_]*)/g;
+const DECLARA_CITADA = /\b(?:export|declare|typeset|readonly|local)(?:\s+-[A-Za-z]+)*\s+(["'])([A-Za-z_][A-Za-z0-9_]*)=([^"']*)\1/g;
+const READ_DEL_COMANDO = /\bread((?:\s+-[A-Za-z]+(?:\s+[^\s;&|<>-][^\s;&|<>]*)?)*)((?:\s+[A-Za-z_][A-Za-z0-9_]*)+)(?:\s*<<<\s*("[^"]*"|'[^']*'|[^\s;&|)]*))?/g;
+// Lo que hace que el texto no diga qué valor ve un uso: una función, un bucle (también los de zsh), un condicional, una
+// trampa, eval o source, una variable exportada o declarada. Se busca fuera de las comillas; la referencia indirecta
+// `${!x}` se mira aparte, también entre comillas. Cada palabra cuenta sólo donde empieza un comando y seguida de un blanco
+// o un separador: el host `local.example.com` no es un `local`, ni `--for` ni `set-x` son del shell
+const PALABRA_DEL_SHELL = '(?:export|declare|typeset|local|readonly|eval|source|trap|alias|function|for|foreach|repeat|select|coproc|while|until|do|done|if|then|else|elif|fi|case|esac|set|read|printf)(?=[\\s;&|()]|$)';
+// La palabra cuenta donde empieza un comando: al principio, tras ; & | o un renglón, y tras `(`, `{`, then, else, elif
+// o do que no vengan pegados a otra cosa (`a={`, `a=do` no abren nada: cada uno sería otro arranque que relee la tira).
+// Delante pueden ir asignaciones (`A=1 eval`) y `!`, cada una tomada entera y sin volver atrás (`(?=(…))\\1`). Tras un
+// envoltorio (`sudo`, `env`, `nice`, `timeout`…) la palabra puede venir después de cualquier argumento suyo
+// (`sudo -u root eval`, `nice -n -5 eval`, `xargs -I{} eval`): cuenta en cualquier lugar de ese comando. Frena de más en
+// `sudo grep for x`, y eso está aceptado. Un envoltorio sólo lo toma la segunda parte, para que no se pisen
+const ARRANQUE_DE_COMANDO = '(?:^|[;&|\\n]|(?<![^\\s;&|({])(?:[({]|(?:then|else|elif|do)(?=[ \\t])))';
+const DELANTE_DE_LA_PALABRA = '(?:(?=([A-Za-z_][A-Za-z0-9_]*=[^\\s;&|(){}]*|!(?=[ \\t])))\\1[ \\t]+)*';
+const TRAS_UN_ENVOLTORIO = '(?:sudo|env|exec|nohup|nice|xargs|stdbuf|timeout|time|command|builtin)(?:[ \\t]+(?:[^\\s;&|(){}]|\\{\\})+)*?[ \\t]+';
+const USO_INCIERTO = new RegExp([
+  `${ARRANQUE_DE_COMANDO}[ \\t]*${DELANTE_DE_LA_PALABRA}(?:${TRAS_UN_ENVOLTORIO})?${PALABRA_DEL_SHELL}`,
+  // el nombre de una función entero: sin el arranque fijo, una tira `a-a-a-…` se volvía a recorrer desde cada guion
+  '(?<![\\w-])[A-Za-z_][\\w-]*[ \\t]*\\([ \\t]*\\)', '(?:^|[;&|\\n(])[ \\t]*\\.\\s',
+].join('|'));
+// los juegos del comando entero cuestan una lectura entera cada uno; los de un tramo, la de ese tramo
+// `sueltos`: pasado el tope, cada valor distinto de cada variable mirada, de a uno (sin sus combinaciones)
+const MAX_FOTOS = { entero: 64, tramo: 1000, sueltos: 256 };
+// los otros valores posibles que se prueban al armar una asignación con una variable dudosa (`S=$H` tras `a && H=x`)
+const MAX_OTROS = 64;
+const MAX_OTROS_DEL_COMANDO = 256;
+const USO_EN_VALOR = /\$\{?([A-Za-z_][A-Za-z0-9_]*)/g;
+
+/**
+ * Una marca por letra del texto: 1 si no es código del shell — entre comillas (simples, `$'…'` o dobles), en un
+ * comentario, o en el cuerpo de un heredoc.
+ */
+function marcasDeComillas(s) {
+  const dentro = new Uint8Array(s.length);
+  const heredocs = [];   // los delimitadores que esperan su cuerpo, en orden, desde el próximo renglón
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\n' && heredocs.length) {
+      let j = i + 1;
+      while (heredocs.length && j < s.length) {
+        const { fin, sinTabs } = heredocs.shift();
+        for (;;) {
+          const k = s.indexOf('\n', j);
+          const renglon = s.slice(j, k < 0 ? s.length : k);
+          const listo = (sinTabs ? renglon.replace(/^\t+/, '') : renglon) === fin;
+          for (let x = j; x < (k < 0 ? s.length : k); x++) dentro[x] = 1;
+          j = k < 0 ? s.length : k + 1;
+          if (listo || k < 0) break;
+        }
+      }
+      i = j - 1;
+      continue;
+    }
+    if (c === '\\') { i++; continue; }
+    if (c === '#' && (i === 0 || /[\s;&|(]/.test(s[i - 1]))) {
+      while (i < s.length && s[i] !== '\n') dentro[i++] = 1;
+      i--;
+      continue;
+    }
+    if (c === '<' && s[i + 1] === '<' && s[i + 2] !== '<') {
+      const h = /^<<(-?)\s*(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|<>()'"]+))/.exec(s.slice(i));
+      // sólo si más adelante está su renglón de cierre: `$((1<<2))` es una cuenta, no un heredoc
+      const fin = h && (h[2] ?? h[3] ?? h[4]);
+      const cierre = fin && new RegExp(`\\n${h[1] === '-' ? '\\t*' : ''}${fin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\n|$)`).test(s.slice(i));
+      if (cierre) { heredocs.push({ fin, sinTabs: h[1] === '-' }); i += h[0].length - 1; continue; }
+    }
+    const ansi = c === '$' && s[i + 1] === "'";
+    if (c !== "'" && c !== '"' && !ansi) continue;
+    const cierre = c === '"' ? '"' : "'";
+    let j = ansi ? i + 2 : i + 1;
+    while (j < s.length && s[j] !== cierre) { if ((ansi || c === '"') && s[j] === '\\') j++; j++; }
+    for (let k = i + 1; k < Math.min(j, s.length); k++) dentro[k] = 1;
+    i = j;
+  }
+  return dentro;
+}
+
+/**
+ * Los juegos de variables con que se juzga el comando además del último valor de cada una (T-1086).
+ * `variablesDelComando` guarda un valor por nombre, el último; pero `H=<prod>; sqlcmd -S "$H"; H=otro` corre contra
+ * producción, porque el uso ve el valor vigente en ese punto. Mira las variables que el comando asigna con más de un
+ * valor (o que `variablesDelComando` leyó distinto), y las que usa antes de asignarlas (ésas salen del entorno):
+ *   · si el texto dice qué valor ve cada uso (una secuencia plana: sin subshells, llaves, tuberías ni procesos de fondo,
+ *     y con las asignaciones sueltas), cada uso se juzga con el juego vigente justo antes de él, en su tramo; lo que el
+ *     comando todavía no asignó queda sin valor;
+ *   · si no (una función, un bucle, un condicional, `&&` antes de una asignación, una tubería, un subshell, una variable
+ *     exportada o pasada a un programa, eval, una variable que el cliente lee del entorno), se juzga el comando entero
+ *     con el juego vigente después de cada asignación: todo valor que tuvo alguna variable cuenta.
+ * Devuelve `[{ vars, parte }]`, con `parte` el índice del tramo de `partes` al que se aplica o -1 si es el comando
+ * entero; sólo los juegos que cambian algo. Si pasan de MAX_FOTOS, cada valor distinto de a uno con la marca
+ * `desbordado`, o `null` si ésos también son demasiados: no se juzgan uno por uno. Lineal en el largo
+ * del comando más los juegos por las variables que mira.
+ */
+function fotosDeVariables(cmd, vars, partes, expandir, SIN_RESOLVER) {
+  const comillas = marcasDeComillas(cmd);
+  const vigente = {};
+  const pasos = [];
+  const valores = new Map();
+  // lo que una variable puede valer además del vigente: el de antes de un paso que puede no ocurrir (`a && H=x`, un
+  // `for`, `${H:=x}`). Lo que se arma después con ella (`S=$H`) se calcula también con esos valores
+  const otros = new Map();
+  // las que pudieron quedar sin asignar: su primer paso puede no ocurrir (`H=x cmd`, `(H=x)`, `a && H=x`)
+  const sinAsignarPosible = new Set();
+  const anotar = (inicio, fin, nombre, valor, suelta) => {
+    const antes = vigente[nombre];
+    vigente[nombre] = valor === null ? SIN_RESOLVER : valor;
+    if (suelta) { otros.delete(nombre); sinAsignarPosible.delete(nombre); }
+    else if (antes === undefined) sinAsignarPosible.add(nombre);
+    else if (antes !== vigente[nombre]) otros.set(nombre, (otros.get(nombre) || new Set()).add(antes));
+    if (otros.has(nombre)) otros.get(nombre).delete(vigente[nombre]);
+    if (!valores.has(nombre)) valores.set(nombre, new Set());
+    valores.get(nombre).add(vigente[nombre]);
+    pasos.push({ inicio, fin, nombre, valor: vigente[nombre], suelta });
+  };
+  // una asignación con su texto: el valor con lo vigente y, antes, como pasos no sueltos, los que sale con lo que cada
+  // variable usada puede valer además (hasta MAX_OTROS; se cambia una variable por vez, sin copiar lo vigente)
+  // pasado el presupuesto de todo el comando, lo armado con una variable dudosa vale «no se sabe», sin probar cada valor
+  let presupuesto = MAX_OTROS_DEL_COMANDO;
+  const asignar = (inicio, fin, nombre, texto, suelta) => {
+    const valor = expandir(texto, vigente);
+    const alternos = new Set();
+    for (const [, n] of texto.matchAll(USO_EN_VALOR)) {
+      const posibles = otros.get(n);
+      if (!posibles || !posibles.size) continue;
+      // pasado el tope de la asignación o el presupuesto del comando, lo que falta probar vale «no se sabe»
+      if (presupuesto <= 0 || alternos.size + posibles.size > MAX_OTROS) { alternos.add(null); break; }
+      for (const otro of posibles) {
+        presupuesto--;
+        const tenia = vigente[n];
+        vigente[n] = otro;
+        alternos.add(expandir(texto, vigente));
+        if (tenia === undefined) delete vigente[n]; else vigente[n] = tenia;
+      }
+    }
+    alternos.delete(valor);
+    for (const a of alternos) anotar(inicio, fin, nombre, a, false);
+    anotar(inicio, fin, nombre, valor, suelta);
+    for (const a of alternos) if (a !== vigente[nombre]) otros.set(nombre, (otros.get(nombre) || new Set()).add(a === null ? SIN_RESOLVER : a));
+  };
+  // las asignaciones, los `for` y los `read`, en el orden del texto
+  const hallados = [];
+  for (const m of cmd.matchAll(ASIGNACION_DEL_COMANDO)) hallados.push({ tipo: 'asig', m, en: m.index + m[0].length - m[2].length - 1 - m[3].length });
+  for (const m of cmd.matchAll(FOR_DEL_COMANDO)) hallados.push({ tipo: 'for', m, en: m.index });
+  for (const m of cmd.matchAll(READ_DEL_COMANDO)) hallados.push({ tipo: 'read', m, en: m.index });
+  for (const m of cmd.matchAll(PRINTF_V_DEL_COMANDO)) hallados.push({ tipo: 'printf', m, en: m.index });
+  for (const m of cmd.matchAll(DECLARA_CITADA)) hallados.push({ tipo: 'citada', m, en: m.index });
+  for (const m of cmd.matchAll(DEFECTO_DEL_COMANDO)) hallados.push({ tipo: 'defecto', m, en: m.index });
+  hallados.sort((a, b) => a.en - b.en);
+  for (const { tipo, m, en } of hallados) {
+    // `echo "listo; H=x"`, un comentario o un heredoc no asignan nada; pero `eval "…; H=x"`, un heredoc que va a un
+    // shell o un `#` que no es comentario sí. No se descartan: cuentan como un valor que puede o no tener, y vuelven
+    // incierto el uso (se juzga con todos los valores)
+    const dudosa = comillas[en] === 1;
+    const fin = m.index + m[0].length;
+    if (tipo === 'for') {
+      for (const w of (m[2] ?? m[3]).trim().split(/\s+/).filter(Boolean)) asignar(en, fin, m[1], w, false);
+      continue;
+    }
+    if (tipo === 'printf') { anotar(en, fin, m[1], null, false); continue; }
+    if (tipo === 'defecto') {
+      // `${H:=x}` no toca una H con valor, ni `${H=x}` una H asignada, salvo que antes pudiera haber quedado vacía o
+      // sin asignar
+      const v = vigente[m[1]];
+      const conDosPuntos = m[0][m[1].length + 2] === ':';
+      const tiene = (x) => (conDosPuntos ? typeof x === 'string' && x !== '' : x !== undefined) && x !== SIN_RESOLVER;
+      if (tiene(v) && !sinAsignarPosible.has(m[1]) && [...(otros.get(m[1]) || [])].every(tiene)) continue;
+      asignar(en, fin, m[1], m[2], false);
+      continue;
+    }
+    if (tipo === 'citada') { asignar(en, fin, m[2], `'${m[3]}'`, false); continue; }
+    if (tipo === 'read') {
+      for (const n of m[2].trim().split(/\s+/)) {
+        if (m[3] === undefined) anotar(en, fin, n, null, false); else asignar(en, fin, n, m[3], false);
+      }
+      continue;
+    }
+    // `H=x cmd` le pasa H a un programa; `a && H=x`, `a | H=x`, `H=x | b`, `(H=x)`, `{ H=x; }` y `H=x &` pueden no
+    // cambiar el H de lo que sigue
+    const resto = cmd.slice(fin, fin + 200);
+    // tras un renglón, lo que cierra el renglón de antes: `a &&⏎H=x` sigue siendo condicional, y `a \\⏎H=x` es un argumento
+    let atras = m.index - 1;
+    while (atras >= 0 && /\s/.test(cmd[atras])) atras--;   // sin tope: cada tira de blancos se recorre una vez
+    const trasRenglon = m[1] === '\n' && atras >= 0 && /[&|(\\]/.test(cmd[atras]);
+    const suelta = !dudosa && !trasRenglon && (m[1] === '' || m[1] === ';' || m[1] === '\n') && cmd[m.index - 1] !== ';'
+      && !/^[ \t]+[^\s;&|)]/.test(resto) && !/^[ \t]*(?:&(?!&)|\|(?!\|))/.test(resto);
+    asignar(en, fin, m[2], m[3], suelta);
+    // `A=1 H=x`: las pegadas también asignan
+    let pos = fin;
+    let p;
+    while ((p = ASIGNACION_PEGADA.exec(cmd.slice(pos, pos + 4096)))) {
+      asignar(pos, pos + p[0].length, p[1], p[2], false);
+      pos += p[0].length;
+    }
+  }
+  if (!pasos.length) return [];
+  const primera = new Map();
+  for (const p of pasos) if (!primera.has(p.nombre)) primera.set(p.nombre, p.inicio);
+  const usos = [];
+  for (const u of cmd.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)) if (primera.has(u[1])) usos.push({ en: u.index, nombre: u[1] });
+  // sólo las que llegan a algún lado: las que el comando usa (`$n`) o las que un cliente lee del entorno. Un `href=` o
+  // un `className=` del cuerpo de un heredoc no llegan a ningún cliente. Con una referencia indirecta (`${!x}`, eval,
+  // declare -n) no se sabe cuáles se usan: cuentan todas
+  const usadas = new Set(usos.map((u) => u.nombre));
+  const todas = /\$\{!|\beval\b|\b(?:declare|typeset|local)\s+-[A-Za-z]*n/.test(cmd);
+  const llega = (n) => todas || usadas.has(n) || VARIABLES_SERVIDOR.includes(n);
+  // también la que `variablesDelComando` leyó distinto (una asignación entre comillas que no asigna nada)
+  const varios = new Set([...valores.keys()].filter((n) => llega(n) && (valores.get(n).size > 1 || (n in vars && vars[n] !== vigente[n]))));
+  const antesDeAsignar = new Set(usos.filter((u) => u.en < primera.get(u.nombre)).map((u) => u.nombre));
+  if (!varios.size && !antesDeAsignar.size) return [];
+
+  // la barra de fin de renglón une los renglones (`\\⏎for` es un `for`, no un `_for`), pero sólo una barra de código
+  // y sin pareja: `\\\\⏎` es una barra literal y un salto. La de un comentario o entre comillas no une nada: queda un
+  // espacio en su lugar, para que la limpieza de comillas no la lea como escape del salto. Con un CR en el medio
+  // (`\\␍⏎`) la barra escapa el CR y el salto sigue separando: no se toca
+  const fuera = sinTextoEntreComillas(cmd.replace(/(\\+)(\n)/g, (m, barras, salto, en) => {
+    if (barras.length % 2 === 0) return m;
+    return comillas[en + barras.length - 1] ? `${barras.slice(1)} ${salto}` : `${barras.slice(1)} `;
+  }));
+  const plano = !/[(){}|&`]|\$\(/.test(fuera.replace(/\$\{[A-Za-z_][A-Za-z0-9_]*\}/g, '').replace(/\d*>&\d*-?|&>>?|\|\||&&/g, ' '));
+  const incierto = !plano || USO_INCIERTO.test(fuera) || /\$\{!/.test(cmd) || [...varios].some((n) => VARIABLES_SERVIDOR.includes(n))
+    || pasos.some((p) => !p.suelta && varios.has(p.nombre));
+  // un uso antes de la asignación, dentro de una función o de un bucle, puede ver la de después: se deja como hoy
+  const mirados = incierto ? [...varios] : [...new Set([...varios, ...antesDeAsignar])];
+  if (!mirados.length) return [];
+  // la clave de un juego: los valores de las variables miradas (el resto es el de `vars` en todos)
+  const claveDe = (juego) => JSON.stringify(mirados.map((n) => (n in juego ? juego[n] : null)));
+  const vistos = new Set([claveDe(vars)]);
+  const out = [];
+  let enteros = 0;
+  const agregar = (estado, parte, sinValorLoNoAsignado) => {
+    const juego = { ...vars };
+    for (const n of mirados) {
+      if (n in estado) juego[n] = estado[n];
+      else if (sinValorLoNoAsignado) delete juego[n];
+    }
+    const clave = claveDe(juego);
+    if (vistos.has(clave) || vistos.has(`${parte}|${clave}`)) return;
+    vistos.add(parte < 0 ? clave : `${parte}|${clave}`);
+    if (parte < 0) enteros++;
+    out.push({ vars: juego, parte });
+  };
+  const miradoSet = new Set(mirados);
+  const estado = {};
+  // pasado el tope: cada valor distinto de cada variable mirada, de a uno, con el comando entero; marcado `desbordado`
+  // para que el llamador frene si ya vio bases. Más que eso, `null`: no se juzga
+  const desbordado = () => {
+    // se cuentan antes de armarlos: cada uno copia `vars`
+    let cuantos = 0;
+    for (const n of mirados) cuantos += (valores.get(n) || new Set()).size;
+    if (cuantos > MAX_FOTOS.sueltos) return null;
+    const sueltos = [];
+    for (const n of mirados) for (const v of valores.get(n) || []) sueltos.push({ vars: { ...vars, [n]: v }, parte: -1 });
+    sueltos.desbordado = true;
+    return sueltos;
+  };
+  if (incierto) {
+    for (const p of pasos) {
+      if (!miradoSet.has(p.nombre)) continue;
+      estado[p.nombre] = p.valor;
+      agregar(estado, -1, false);
+      if (enteros > MAX_FOTOS.entero) return desbordado();
+    }
+    return out;
+  }
+  // el tramo de cada uso: los tramos de una secuencia plana están en orden en el texto
+  const tramos = [];
+  let cursor = 0;
+  for (const p of partes) {
+    const desde = cmd.indexOf(p.texto, cursor);
+    if (desde < 0) { tramos.length = 0; break; }
+    tramos.push([desde, desde + p.texto.length]);
+    cursor = desde + p.texto.length;
+  }
+  let t = 0;
+  let k = 0;
+  for (const u of usos) {
+    while (k < pasos.length && pasos[k].fin <= u.en) {
+      if (miradoSet.has(pasos[k].nombre)) estado[pasos[k].nombre] = pasos[k].valor;
+      k++;
+    }
+    if (!miradoSet.has(u.nombre)) continue;
+    let parte = -1;
+    if (tramos.length === partes.length) {
+      while (t < tramos.length && tramos[t][1] <= u.en) t++;
+      if (t < tramos.length && u.en >= tramos[t][0]) parte = t;
+    }
+    agregar(estado, parte, true);
+    if (enteros > MAX_FOTOS.entero || out.length - enteros > MAX_FOTOS.tramo) return desbordado();
+  }
+  return out;
+}
+
 function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '', posix = false, textoEntero = '') {
   const out = [];
   const { normalizar, esLocal } = require(require('path').join(__dirname, '..', 'production', 'production-index.js'));

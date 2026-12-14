@@ -3077,6 +3077,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/prod-guard-reassigned-variable.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/production-host-substitution.test.js",
       "requiere": []
     },
