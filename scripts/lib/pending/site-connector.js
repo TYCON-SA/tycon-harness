@@ -211,13 +211,11 @@ function crear(a, opts) {
   // sitio le dio a ese pendiente-n. Sólo si sigue en la cola va el pendiente-n, dicho como provisorio
   const BR = require(path.join(__dirname, '..', '..', 'tools', 'office', 'board-remote.js'));
   let enCola = null;
-  let sigue = false;
   for (const fresco of [false, true]) {
     const otra = abiertos(sdir, { fresco, todas: true });
     const fila = otra.ok ? otra.value.find(esta) : null;
     if (fila && !EN_COLA.test(fila.id)) return { ok: true, value: { id: fila.id, created: true, ...aviso } };
     if (fila) enCola = enCola || fila.id;
-    sigue = !!fila;
   }
   if (enCola) {
     // el número que recibió ese pendiente-n al salir, esté abierto o haya nacido cerrado; no una fila de la misma clave,
@@ -225,10 +223,12 @@ function crear(a, opts) {
     let dado = null;
     try { dado = (BR.leerNombres(sdir)[enCola] || {}).id || null; } catch { /* sin los nombres, se sigue mirando la cola */ }
     if (dado) return { ok: true, value: { id: dado, created: true, ...aviso } };
-    let frenada = null;
-    try { frenada = BR.pendientesDeCola(sdir).find((p) => p.pendiente === enCola && p.estado !== 'pendiente') || null; } catch { /* sin la cola legible, no se sabe */ }
+    // la cola dice si ese pendiente-n sigue esperando o el sitio lo frenó (aunque la relectura haya fallado)
+    let renglon = null;
+    try { renglon = BR.pendientesDeCola(sdir).find((p) => p.pendiente === enCola) || null; } catch { /* sin la cola legible, no se sabe */ }
+    const frenada = renglon && renglon.estado !== 'pendiente' ? renglon : null;
     if (frenada) return no('rechazado', `el alta esperó en la cola como ${enCola} y el sitio no la aceptó (quedó ${frenada.estado}): node "${BOARD_JS}" queue dice por qué`);
-    if (sigue) {
+    if (renglon) {
       const nota = `el sitio no la recibió todavía: quedó en la cola de esta máquina como ${enCola}, un número provisorio que sólo conoce esta máquina; sale sola, y entonces pending.js list la muestra con su T-n (clave ${a.key})`;
       return { ok: true, value: { id: enCola, created: true, warnings: [...(aviso.warnings || []), nota] } };
     }
