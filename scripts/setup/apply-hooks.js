@@ -1161,6 +1161,16 @@ function appendLines(file, lines) {
   }
 }
 
+/**
+ * La plataforma con que se separa CLAUDE_CODE_PLUGIN_DIRS. Esa lista la lee Claude Code con el separador de la máquina,
+ * no con el del shell del aplicador: el instalador de consola pasa `--platform posix` también en Git Bash de Windows (por
+ * la forma de los comandos), y con «:» una ruta «C:\…» se parte y la carpeta del arnés se suma de nuevo en cada pasada.
+ * `machine` es para las pruebas.
+ */
+function pluginDirsPlatform(platform, machine = process.platform) {
+  return machine === 'win32' ? 'win32' : platform;
+}
+
 function main(argv = process.argv.slice(2), env = process.env, { runConfig = null } = {}) {
   const a = parseArgs(argv);
   const platform = a.platform || (process.platform === 'win32' ? 'windows' : 'posix');
@@ -1266,11 +1276,11 @@ function main(argv = process.argv.slice(2), env = process.env, { runConfig = nul
   const PD = sharedDone || env.TYCON_NO_MODS === '1' ? null : PDmod();
   if (!sharedDone) {
     for (const [k, v] of Object.entries(ENV_CANONICAL)) if (!(k in envObj)) { envObj[k] = v; r.envAdded.push(k); }
-    const dirs = !PD ? { changed: false } : PD.addDir(envObj[PD.PLUGIN_DIRS_KEY], PD.ourDir(home), { sep: PD.separator(platform), home, inherited: env[PD.PLUGIN_DIRS_KEY] });
+    const dirs = !PD ? { changed: false } : PD.addDir(envObj[PD.PLUGIN_DIRS_KEY], PD.ourDir(home), { sep: PD.separator(pluginDirsPlatform(platform)), home, inherited: env[PD.PLUGIN_DIRS_KEY] });
     if (dirs.changed) { envObj[PD.PLUGIN_DIRS_KEY] = dirs.value; r.envAdded.push(PD.PLUGIN_DIRS_KEY); r.pluginDirsAdded = true; }
     if (r.envAdded.length) added.push(['env', '', `env:${r.envAdded.join(',')}`, 'variable canónica del arnés']);
   }
-  const modsPiece = Boolean(PD) && PD.hasDir(envObj[PD.PLUGIN_DIRS_KEY], PD.ourDir(home), { sep: PD.separator(platform), home });
+  const modsPiece = Boolean(PD) && PD.hasDir(envObj[PD.PLUGIN_DIRS_KEY], PD.ourDir(home), { sep: PD.separator(pluginDirsPlatform(platform)), home });
 
   const where = settingsPath;
   const outOfReport = env.TYCON_REPORT_PIECES ? r.present.filter((id) => !reportableHookId(id, env)) : [];
@@ -1374,6 +1384,6 @@ function cli(argv, opts = {}) {
   }
 }
 
-module.exports = { startupDispatchOn, withStartupDispatch, STARTUP_DISPATCHER, STARTUP_SPEC, relocateLegacyHooks, legacyMoves, OLD_JUDGE_PREFIXES, OLD_JUDGE_EVENTS, reportableHookId, scriptOf, NODE_FLOOR, TOP_CANONICAL, ENV_CANONICAL, lugarCanonico, harnessIndexOf, validateList, loadList, loadMinimalIds, readConfig, envWithOrgSwitches, decide, applyToSettings, normMatcher, invokesRepoPath, namesFile, runnerFor, normalizePullLine, main, cli, ApplyError };
+module.exports = { startupDispatchOn, withStartupDispatch, STARTUP_DISPATCHER, STARTUP_SPEC, relocateLegacyHooks, legacyMoves, OLD_JUDGE_PREFIXES, OLD_JUDGE_EVENTS, reportableHookId, scriptOf, NODE_FLOOR, TOP_CANONICAL, ENV_CANONICAL, lugarCanonico, harnessIndexOf, validateList, loadList, loadMinimalIds, readConfig, envWithOrgSwitches, decide, applyToSettings, normMatcher, invokesRepoPath, namesFile, runnerFor, normalizePullLine, pluginDirsPlatform, main, cli, ApplyError };
 
 if (require.main === module) process.exitCode = cli(process.argv.slice(2));

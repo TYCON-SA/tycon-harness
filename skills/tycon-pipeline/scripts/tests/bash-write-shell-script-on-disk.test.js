@@ -197,3 +197,61 @@ test('T7 GuionDeShellEnDisco_EnvConCualquierAsignacion_Frena — env no corta la
     }
   } finally { fs.rmSync(c.raiz, { recursive: true, force: true }); }
 });
+
+// T8 GuionDeShellEnDisco_EnvConCarpeta_Frena
+// 🔴 Falla con: el guion de un `env -C carpeta` (también `--chdir`, pegado, detrás de otras letras, repetido, anidado o
+// con otro envoltorio) buscado sólo en la carpeta del comando, sin leerlo en la del `-C`; lo que escribe con su ruta
+// relativa resuelto desde la carpeta del comando; el guion que ese guion corre buscado fuera de la carpeta del `-C`;
+// `env --unset X` o `--chdir sub` (también abreviadas) tomando el valor por el programa; o una carpeta que no se lee tal
+// cual (`"$D"`, `$(…)`, un comodín), también detrás de `then`, `while` o `!` o con un `nice -n 5` delante del shell, que
+// deja correr el guion sin mirarlo (T-1096).
+test('T8 GuionDeShellEnDisco_EnvConCarpeta_Frena — el guion se busca en la carpeta de env -C, y si no se lee, frena', () => {
+  const c = corral();
+  try {
+    const freno = juzgador(c);
+    const sub = path.join(c.repo, 'sub');
+    fs.mkdirSync(path.join(sub, 'otra'), { recursive: true });
+    // stable-data: ningún guion corre; el freno sólo los lee
+    fs.writeFileSync(path.join(sub, 'o.sh'), '#!/bin/sh\ngit remote set-url origin https://example.invalid/otro.git\n');
+    fs.writeFileSync(path.join(sub, 'otra', 'o2.sh'), '#!/bin/sh\ngit remote set-url origin https://example.invalid/otro.git\n');
+    fs.writeFileSync(path.join(sub, 'h.sh'), '#!/bin/sh\necho x > ../specs/story-1.1.md\n');
+    fs.writeFileSync(path.join(sub, 'bien.sh'), '#!/bin/sh\necho hola > notas.txt\n');
+    // el que corre otro guion de su carpeta (segundo nivel)
+    fs.writeFileSync(path.join(sub, 'a.sh'), '#!/bin/sh\nbash b.sh\n');
+    fs.writeFileSync(path.join(sub, 'b.sh'), '#!/bin/sh\ngit remote set-url origin https://example.invalid/otro.git\n');
+    // uno inocente con el mismo nombre en la carpeta del comando no tapa al de la del `-C`
+    fs.writeFileSync(path.join(c.repo, 'o.sh'), '#!/bin/sh\necho hola\n', { mode: 0o755 });
+    const ORIGIN = '⛔ cambiar a dónde apunta origin, así escrito, no se puede firmar';
+    const SIN_CARPETA = '⛔ tycon-pipeline — GUION EN UNA CARPETA QUE NO SE PUEDE LEER';
+    // el env de GNU acepta una opción larga abreviada mientras no sea ambigua: la entera, recortada
+    const abbreviate = (option) => option.slice(0, 5);
+    for (const cmd of ['env -C sub bash o.sh', 'env --chdir=sub bash o.sh', 'env --chdir sub bash o.sh', 'env -Csub bash o.sh',
+      'env -i -C sub bash o.sh', 'env -iC sub sh o.sh', 'env -C sub A=1 bash o.sh', 'env -C sub ./o.sh', "env -C 'sub' bash o.sh",
+      'env -C sub -- bash o.sh', 'env -u X -C sub bash o.sh', 'env -C sub/otra bash o2.sh', 'env -C sub bash otra/o2.sh',
+      'env -C sub env -C otra bash o2.sh', 'nice env -C sub bash o.sh', 'env -C sub nice bash o.sh', 'cd sub && env -C otra bash o2.sh',
+      'env -C x -C sub bash o.sh', 'bash -c "env -C sub bash o.sh"', 'cd sub && env --unset X bash o.sh', 'cd x && cd ../sub && bash o.sh',
+      'env -C sub bash a.sh', `env ${abbreviate('--chdir')}=sub bash o.sh`, `env ${abbreviate('--chdir')} sub bash o.sh`,
+      `cd sub && env ${abbreviate('--unset')} X bash o.sh`, 'if true; then env -C sub bash o.sh; fi']) {
+      assert.strictEqual(freno(cmd), ORIGIN, cmd);
+    }
+    for (const cmd of ['env -C sub bash h.sh', 'env --chdir=sub sh h.sh']) assert.strictEqual(freno(cmd), HISTORIA, cmd);
+    for (const cmd of ['env -C "$D" bash o.sh', 'env -C $(echo sub) bash o.sh', 'env -C "$D" ./o.sh', 'env --chdir="$D" sh o.sh',
+      'env -C sub env -C "$D" bash o2.sh', 'env -C sub* bash o.sh', 'env -C "$D" A=1 nohup bash o.sh',
+      'if true; then env -C "$D" bash o.sh; fi', 'env -C "$D" nice -n 5 bash o.sh', 'env -C "$D" timeout 5 bash o.sh',
+      'while env -C "$D" bash o.sh; do :; done', '! env -C "$D" ./o.sh', 'env -C $(git rev-parse --show-toplevel)/sub bash o.sh',
+      'env -C "$(cd "$(dirname x)" && pwd)" bash o.sh', 'sleep 1 & env -C "$D" bash o.sh', 'case x in x) env -C "$D" bash o.sh;; esac',
+      'f() { env -C "$D" bash o.sh; }; f', 'echo o.sh | env -C "$D" xargs bash', '\\env -C "$D" bash o.sh', '"env" -C "$D" bash o.sh',
+      "en''v -C \"$D\" bash o.sh"]) {
+      assert.strictEqual(freno(cmd), SIN_CARPETA, cmd);
+    }
+    // lo inocente pasa: el guion que no escribe nada que importe, y otro programa en una carpeta que no se lee
+    for (const cmd of ['env -C sub bash bien.sh', 'env -C sub true; bash ok.sh', 'env -C "$D" ls', 'env -C "$D" node -e 1',
+      'grep -rn "env -C" .', 'bash o.sh', 'env -C "$D" nice -n 5 ls',
+      'env -C "$(git rev-parse --show-toplevel)" npm test -- tests/x.test.js', 'env -C $(echo sub) ls', 'env -C "$D" xargs ls',
+      'env CI=1 npm test --coverage', "echo 'env -C \"$D\" ./run.sh' >> notas.md",
+      // stable-data: el comando sólo se le pasa al freno como texto; no corre ni crea un commit
+      "git commit -q -m 'usar env -C \"$D\" bash o.sh'"]) {
+      assert.strictEqual(freno(cmd), '', cmd);
+    }
+  } finally { fs.rmSync(c.raiz, { recursive: true, force: true }); }
+});

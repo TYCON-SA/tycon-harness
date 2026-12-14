@@ -5,7 +5,7 @@
 const os = require('os');
 const path = require('path');
 const { extractWriteTargets, quitarCuerposDeHeredoc } = require('./bash-gate-targets.js');
-const { partidorComun, resolveTarget } = require('./bash-gate-expansions.js');
+const { partidorComun, pelarEnv, resolveTarget } = require('./bash-gate-expansions.js');
 
 /**
  * Las dos partes de un comando que empieza con un `cd` (o `pushd`, `chdir`) encadenado con `&&`: `antes`, lo que va
@@ -36,13 +36,23 @@ function partesDelCd(cmd) {
   return encadenado ? { antes: s, despues: '' } : null;
 }
 
-// un cambio de carpeta: `cd`, `pushd`, `popd`, `chdir` (con su carpeta o sin ella), la carpeta de `env -C`, `sudo -D`
-// o `--chdir`, y el `-execdir` de `find`, que corre en la carpeta de cada cosa que encuentra
 // una palabra del shell, con sus comillas: `"my dir"` es una sola
 const PALABRA = String.raw`(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s;&|()<>'"\\])+`;
-// un cambio de carpeta: `cd`, `pushd`, `popd`, `chdir` (con su carpeta o sin ella), la carpeta de `env -C`, `sudo -D`
-// o `--chdir`, y el `-execdir` de `find`, que corre en la carpeta de cada cosa que encuentra
-const CAMBIO_DE_CARPETA = new RegExp(String.raw`(?:^|[\s;&|({])(?:(cd|pushd|popd|chdir)(?=[\s;&|)}]|$)(?:[ \t]+(${PALABRA}))?|(env|sudo)\b[^;&|\n]*?[ \t](?:-C|-D|--chdir)(?:=|[ \t]+)(${PALABRA})|find\b((?:[ \t]+(?!-)${PALABRA})*)[^;&|\n]*?[ \t]-execdir\b)`, 'g');
+// un cambio de carpeta: `cd`, `pushd`, `popd`, `chdir` (con su carpeta o sin ella), la carpeta de `env -C` (también
+// pegada, `-Csub`, o detrás de otras letras, `-iC sub`), `sudo -D` o `--chdir` (también abreviada: `--chd`), y el `-execdir` de `find`, que corre en
+// la carpeta de cada cosa que encuentra
+const CAMBIO_DE_CARPETA = new RegExp(String.raw`(?:^|[\s;&|({])(?:(cd|pushd|popd|chdir)(?=[\s;&|)}]|$)(?:[ \t]+(${PALABRA}))?|(env|sudo)\b[^;&|\n]*?[ \t](?:-[iv0]*C|-D|--c(?:h(?:d(?:ir?)?)?)?(?![\w-]))(?:=|[ \t]*)(${PALABRA})|find\b((?:[ \t]+(?!-)${PALABRA})*)[^;&|\n]*?[ \t]-execdir\b)`, 'g');
+
+/**
+ * Las carpetas de los `env` que empiezan en `t`, en orden: todas las `-C`/`--chdir` de cada uno (`env -C a -C b`) y las de
+ * un `env` que corre detrás de otro (`env -C a env -C b`, que corre en `a/b`). Las lee `pelarEnv`, con sus comillas.
+ */
+function carpetasDeLosEnv(t) {
+  const out = [];
+  let r = pelarEnv(t);
+  for (let k = 0; k < 8 && r.carpetas.length; k++, r = pelarEnv(r.resto)) out.push(...r.carpetas);
+  return out;
+}
 // lo que el shell ve como un cambio de carpeta aunque lo escriba raro (`c\d`, `c''d`)
 const NOMBRA_UN_CAMBIO = /(?:^|[^\w$-])(?:cd|pushd|popd|chdir)(?![\w-])/g;
 // una carpeta que se lee tal cual: sin variables, comodines, llaves, barras invertidas ni las formas de la pila (`~-`,
@@ -84,7 +94,15 @@ function carpetasPosibles(textos, base) {
         previa = d || previa;
       } else if (m[3]) {
         siempre = true;
-        for (const d of [a(m[4], previa), a(m[4], base)]) if (d) carpetas.add(d);
+        // las de `env`, cada una desde la anterior (un `env` detrás de otro) y también desde la de partida (con dos `-C`
+        // en el mismo `env` vale la última, desde la de partida): leer de más sólo frena de más
+        const dirs = m[3] === 'env' ? carpetasDeLosEnv(t.slice(m.index + m[0].indexOf('env'))) : [m[4]];
+        let desde = previa;
+        for (const crudo of dirs.length ? dirs : [m[4]]) {
+          const encadenada = a(crudo, desde);
+          for (const d of [encadenada, a(crudo, previa), a(crudo, base)]) if (d) carpetas.add(d);
+          desde = encadenada || desde;
+        }
       } else {
         // `-execdir` corre en la carpeta de lo que encuentra: la de partida de `find`, su carpeta de arriba y la base
         siempre = true;
@@ -149,4 +167,19 @@ function escritoTrasUnCd(cmd, textos, desde, enZona) {
   return null;
 }
 
-module.exports = { partesDelCd, carpetasPosibles, escritoTrasUnCd };
+/**
+ * Las carpetas donde se busca un guion de shell que `textos` corre (el comando y lo que corre adentro): `bases` y las
+ * posibles desde cada una (`carpetasPosibles`), hasta el tope: también la de un solo `cd`, que es la que el guion de un
+ * `env -C sub` lleva delante para los guiones que él corre (`sub/a.sh` que corre `bash b.sh`), y las de cambios que no se
+ * siguen (`env -C sub bash o.sh`, `cd x && cd ../sub && bash o.sh`). Leer de más sólo puede frenar de más (T-1096).
+ */
+function basesDelGuion(textos, bases) {
+  const out = new Set(bases);
+  for (const b of bases) {
+    const p = carpetasPosibles(textos, b);
+    for (const c of p.carpetas) if (out.size < TOPE_DE_CARPETAS) out.add(c);
+  }
+  return [...out];
+}
+
+module.exports = { partesDelCd, carpetasPosibles, escritoTrasUnCd, basesDelGuion, RUTA_LISA };

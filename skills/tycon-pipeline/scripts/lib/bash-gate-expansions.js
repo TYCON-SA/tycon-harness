@@ -25,13 +25,15 @@ const { NEVER_CODE_SEGMENTS } = require('./story-gate.js');
 const { expandirRuta } = require('./command-vars.js');
 const { FORMAS_DE_ESCRIBIR, logHookError } = require('./bash-gate-net.js');
 const { noEsHistoriaPorSuLugar, COMANDO_DE_POWERSHELL, COMANDO_CODIFICADO_DE_POWERSHELL, REDIRECCION_DE_ENTRADA_O_PROCESO, ARCHIVO_DE_POWERSHELL, ANTES_DEL_PROGRAMA, ARGUMENTOS_DE_LECTURA, ARGUMENTO_CON_NOMBRE, CLASES_POSIX, CORCHETE_TOPE, MODO_SOLO_LEE, OPEN_LLAMADA, PREFIJO, SOLO_VARIABLE, argumentosDeLlamada, guionDeSedSinEfectos, nativePath, noSeLeeElPrograma, palabras, palabrasDelComando, posicionesDeComando, sinComillasDeLosBordes, sinEscapesDeComillas, sinGrupo, sinRedireccionesDelante, ultimosArgumentos } = require('./bash-gate-words.js');
+// los `$'…'` y las palabras del shell, en su módulo
+const { LECTURAS, PALABRA_CON_ANSI, conLecturas, desdeElProgramaEnLecturas, ansiC, ansiC32, ansiCZsh, cortarEnNul, lecturasConAnsi, palabraConAnsi, palabraDelShell, palabrasConAnsi } = require('./bash-gate-dollar-quotes.js');
 
 // Las opciones de un envoltorio que llevan su valor en la palabra siguiente: las de `ENVOLTORIOS_CON_VALOR` (más abajo en
 // el archivo: se juntan la primera vez que se piden) y las de estos
 const MAS_OPCIONES_CON_VALOR = {
   // (las de sudo de `ENVOLTORIOS_CON_VALOR`, y el tiempo y la raíz: `-T 5`, `-R /`)
   sudo: /^-[ugCDhprtTUR]$|^--(?:user|group|close-from|chdir|host|prompt|role|type|other-user|command-timeout|chroot)$/,
-  env: /^-[uCSPa]$|^--(?:unset|chdir|split-string|argv0)$/,
+  env: /^-[uCSPa]$|^--[ucsa][\w-]*$/,
   doas: /^-[uC]$/,
   ionice: /^-[cnpPu]$|^--(?:class|classdata|pid|pgid|uid)$/,
   exec: /^-a$/,
@@ -39,10 +41,6 @@ const MAS_OPCIONES_CON_VALOR = {
 };
 let opcionesConValor = null;
 const opcionesDelEnvoltorio = (n) => (opcionesConValor ||= { ...ENVOLTORIOS_CON_VALOR, ...MAS_OPCIONES_CON_VALOR })[n];
-/** `palabraDelShell`, también con el citado ANSI-C y sus escapes: `$'\x63p'` es `cp`. */
-function palabraConAnsi(w) {
-  return palabraDelShell(String(w).replace(/\$'((?:\\[\s\S]|[^'\\])*)'/g, (m, x) => `'${ansiC(x).replace(/'/g, "'\\''")}'`));
-}
 
 /**
  * Los destinos de un cp / mv: con `-t` / `--target-directory` (también `-rt`, `-t<carpeta>`), la carpeta y cada archivo
@@ -222,7 +220,7 @@ const nombreDeComando = (w) => path.basename(String(w || '').replace(/^\\/, ''))
 const LECTORES_DE_XARGS = new Set(['cat', 'grep', 'egrep', 'fgrep', 'rg', 'head', 'tail', 'wc', 'ls', 'stat', 'file', 'jq',
   'sha1sum', 'sha256sum', 'shasum', 'md5', 'md5sum', 'echo', 'printf']);
 // lo que puede ir delante de un `env` sin cambiar qué corre: un paréntesis, `sudo` y sus opciones, una variable, …
-const ANTES_DEL_ENV = /^(?:\(*|\{|nohup|command|exec|time|builtin|[A-Za-z_]\w*=.*)$/;
+const ANTES_DEL_ENV = /^(?:\(*|\{|!|then|do|else|elif|if|while|until|nohup|command|exec|time|builtin|[A-Za-z_]\w*=.*)$/;
 // los envoltorios con opciones que llevan valor: cuál lleva valor en la palabra siguiente
 const ENVOLTORIOS_CON_VALOR = {
   sudo: /^-[ugCDhprtU]$|^--(?:user|group|close-from|chdir|host|prompt|role|type|other-user)$/,
@@ -265,16 +263,16 @@ function pelarEnv(tramo) {
     if (!opciones) break;
     // `-S` lleva la orden en su valor, pegado (`-S"…"`, `--split-string=…`) o en la palabra siguiente: el tramo queda
     // como está y la orden de adentro va en `partida`, para mirarla como un comando anidado
-    if ((m = /^-[iv0]*S(.*)$|^--split-string(?:=(.*))?$/s.exec(w))) {
+    if ((m = /^-[iv0]*S(.*)$|^--s[\w-]*(?:=(.*))?$/s.exec(w))) {
       const pegada = m[1] !== undefined ? m[1] : m[2];
       const valor = pegada !== undefined && pegada !== '' ? pegada : (j + 1 < piezas.length ? palabra(j + 1) : '');
       const siguiente = pegada !== undefined && pegada !== '' ? j + 1 : j + 2;
       const cola = siguiente < piezas.length ? ` ${t.slice(piezas[siguiente].index)}` : '';
       return { carpetas, resto: t, partida: `${valor}${cola}`.trim() || null };
     }
-    if (/^-[iv0]*C$|^--chdir$/.test(w)) { if (j + 1 < piezas.length) carpetas.push(palabra(j + 1)); j += 2; continue; }
-    if ((m = /^-[iv0]*C(.+)$|^--chdir=(.*)$/.exec(w))) { carpetas.push(m[1] ?? m[2]); j++; continue; }
-    if (/^-[iv0]*[uPa]$|^--(?:unset|argv0)$/.test(w)) { j += 2; continue; }
+    if (/^-[iv0]*C$|^--c[\w-]*$/.test(w)) { if (j + 1 < piezas.length) carpetas.push(palabra(j + 1)); j += 2; continue; }
+    if ((m = /^-[iv0]*C(.+)$|^--c[\w-]*=(.*)$/.exec(w))) { carpetas.push(m[1] ?? m[2]); j++; continue; }
+    if (/^-[iv0]*[uPa]$|^--[ua][\w-]*$/.test(w)) { j += 2; continue; }
     if (w.startsWith('-')) { j++; continue; }
     break;
   }
@@ -312,11 +310,6 @@ function posicionales(args, conValor) {
   return out;
 }
 
-/** Una palabra del shell con sus comillas y sus escapes resueltos: `.tycon/'control-changes.jsonl'` es una sola ruta. */
-function palabraDelShell(w) {
-  return String(w).replace(/'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)/g, (m, simple, doble, escapado) => (simple !== undefined ? simple
-    : doble !== undefined ? doble.replace(/\\(["\\$`])/g, '$1') : escapado));
-}
 
 /**
  * Las constancias que un comando de git trae de otra ref al árbol, al índice o a la historia de una rama, con el motivo:
@@ -700,17 +693,6 @@ const REDIRECCION_A_DESCRIPTOR = /\d*>&\d+/g;
 // los programas que leen el cuerpo de un heredoc como texto (un mensaje o el texto de un pedido): no lo corren
 const LEE_EL_CUERPO_COMO_TEXTO = /^(?:git(?: -[cC] \S+)* commit|gh \S+|az \S+|grep|egrep|fgrep|rg|wc)(?: |$)/;
 
-/** El texto de un `$'…'` como lo deja el shell: `\n`, `\t`, `\xHH`, `\uHHHH`, `\NNN` (octal), `\cX`, `\'` y `\\`. */
-function ansiC(s) {
-  const simples = { n: '\n', t: '\t', r: '\r', a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', v: '\v' };
-  return String(s).replace(/\\(?:x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3})|c(.)|([\s\S]))/g,
-    (m, x, u, U, oct, ctl, otro) => {
-      if (x || u || U) { const n = parseInt(x || u || U, 16); return n <= 0x10ffff ? String.fromCodePoint(n) : ''; }
-      if (oct) return String.fromCharCode(parseInt(oct, 8) & 0xff);
-      if (ctl) return String.fromCharCode(ctl.charCodeAt(0) & 0x1f);
-      return Object.prototype.hasOwnProperty.call(simples, otro) ? simples[otro] : otro;
-    });
-}
 
 // una variable del shell: `$V`, `${V}` y las formas con operador (`${V:-x}`, `${V#p}`), que se leen como su valor
 const EXPANSION_DE_VARIABLE = /\$\{([A-Za-z_]\w*)(?:[:#%/^,@][^}]*)?\}|\$([A-Za-z_]\w*)/g;
@@ -725,6 +707,13 @@ const SHELLS_CON_DASH_C = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'mksh', '
  * porque una variable ya exportada cambia de valor con la asignación.
  */
 function cuerpoConValores(cuerpo, asignados) {
+  // con las lecturas de cada shell (`asignacionesDe`): cada una arma el cuerpo con la suya en todas las variables, y
+  // 'zsh-arg' lo corta en el NUL, como zsh el argumento entero de un `sh -c "…${F}…"`
+  const por = asignados && asignados.porLectura;
+  if (!por) return cuerpoConLosValores(cuerpo, asignados);
+  return [...new Set(Object.entries(por).flatMap(([l, a]) => cuerpoConLosValores(cuerpo, a).map((b) => (l === 'zsh-arg' ? cortarEnNul(b) : b))))];
+}
+function cuerpoConLosValores(cuerpo, asignados) {
   // `$PWD` es la carpeta de los `cd` que el cuerpo hizo antes (`cd /tmp && echo x > $PWD/a` escribe en /tmp), o la de partida
   const conPwd = String(cuerpo).replace(/\$\{PWD\}|\$PWD(?!\w)|\$\(pwd\)|`pwd`/g, (m, donde, s) => {
     let dir = '.';
@@ -1089,9 +1078,10 @@ function cumplePatronDeFind(patron, sinMayusculas) {
   if (/\$(?!')|`/.test(crudo)) return () => true;
   // `$'…'` es el citado ANSI-C del shell: se lee su contenido
   const ansi = /^\$'((?:\\.|[^'\\])*)'$/.exec(crudo);
-  if (ansi) crudo = ansiC(ansi[1]);
+  // (con las lecturas de bash y de zsh de sus escapes: cada una corta en su NUL)
+  const crudos = ansi ? [cortarEnNul(ansiC(ansi[1])), cortarEnNul(ansiCZsh(ansi[1]))] : [crudo];
   // sin comillas, el shell saca la barra antes de pasárselo a find (`\*.md` llega como `*.md`): se prueban las dos lecturas
-  const formas = [...new Set([crudo, crudo.replace(/\\(.)/g, '$1')])];
+  const formas = [...new Set(crudos.flatMap((x) => [x, x.replace(/\\(.)/g, '$1')]))];
   try {
     const cs = formas.map((f) => comodinDelShell(sinMayusculas ? f.toLowerCase() : f));
     return (nombre) => cs.some((c) => c.test(sinMayusculas ? String(nombre).toLowerCase() : nombre));
@@ -1421,28 +1411,20 @@ function entradasAlternativas(words, asignados) {
   return { alternativas, pasado: vs.some((v) => v.pasado) };
 }
 
-// una palabra del shell entera: también con `$'…'`, `$"…"` y con tramos citados pegados (`'a'"'"'b'` es `a'b`)
-const PALABRA_CON_ANSI = /(?:\$'(?:\\[\s\S]|[^'\\])*'|'[^']*'|\$?"(?:\\.|[^"\\])*"|\\.|[^\s'"|;&<>\\])+/g;
-
-/** Las palabras de un tramo como las lee el shell, con sus comillas, sus escapes y los `$'…'` resueltos. */
-function palabrasConAnsi(tramo) {
-  return (String(tramo).match(PALABRA_CON_ANSI) || []).map((w) => w.replace(/\$'((?:\\[\s\S]|[^'\\])*)'|'([^']*)'|\$?"((?:\\.|[^"\\])*)"|\\(.)/g,
-    (m, ansi, simple, doble, escapado) => (ansi !== undefined ? ansiC(ansi) : simple !== undefined ? simple
-      : doble !== undefined ? doble.replace(/\\(["\\$`])/g, '$1') : escapado)));
-}
 
 
 /**
  * Lo que corre `pwsh` o `powershell` con `-Command` (o `-c`, `-cwa`, `-EncodedCommand`): las palabras que siguen,
  * juntas, como las junta PowerShell (`pwsh -Command cp a b` corre `cp a b`). null sin esa opción. Se lee como un comando
- * más, y como lo lee el freno en la herramienta PowerShell: `((cp a b))` copia.
+ * más, y como lo lee el freno en la herramienta PowerShell: `((cp a b))` copia. `lectura`: cómo corta un NUL de un `$'…'`
+ * (bash o zsh, ver `palabrasConAnsi`).
  */
-function cuerpoDePowerShell(tramo) {
+function cuerpoDePowerShell(tramo, lectura = 'bash') {
   // (sin las redirecciones del tramo, fuera de comillas: `pwsh -c 'cp a b' 2>&1` no copia a `1`, ni `</dev/null` a él)
   const resto = sinPalabrasDelShell(pelarEnv(tramo).resto);
   const es = posicionesDeComando(resto);
   const sinEntradas = resto.replace(REDIRECCION_DE_ENTRADA_O_PROCESO, (m, en) => (es[en] ? ' '.repeat(m.length) : m));
-  const w = palabrasConAnsi(sinRedireccionesDeSalida(sinEntradas)).filter((x) => x !== '');
+  const w = palabrasConAnsi(sinRedireccionesDeSalida(sinEntradas), lectura).filter((x) => x !== '');
   let k0 = w.findIndex((x) => !/^[A-Za-z_]\w*=/.test(x));
   while (k0 >= 0 && k0 < w.length - 1 && ['builtin', 'command', 'busybox', 'toybox'].includes(nombreDeComando(w[k0]))) k0++;
   if (!['pwsh', 'powershell'].includes(nombreDeComando(w[k0]))) return null;
@@ -1452,4 +1434,4 @@ function cuerpoDePowerShell(tramo) {
   return w.slice(i + 1).join(' ');
 }
 
-module.exports = { PALABRA_CON_ANSI, palabrasConAnsi, cuerpoDePowerShell, TOPE_DE_VARIANTES, variantesDeVariables, entradasAlternativas, MAS_OPCIONES_CON_VALOR, opcionesDelEnvoltorio, palabraConAnsi, cpMvDest, destinosDeCpMv, programaEscrito, interpreteDe, abreParaEscribir, algunOpenEscribe, sedConEfectos, guionConVariablesComoNumeros, comodinSimple, ensayarSeds, FORMAS_DE_ESCRIBIR_RE, ESCRIBE, nombreDeComando, LECTORES_DE_XARGS, ANTES_DEL_ENV, ENVOLTORIOS_CON_VALOR, pelarEnv, TOPE_DE_CARPETAS_DE_CD, PALABRA_ENTERA, palabrasEnteras, sinCierreDeGrupo, posicionales, palabraDelShell, yaHayOrigin: origen.yaHayOrigin, constanciasDeOtraRama, archivoDeTar, contenidoDelArchivo, nombresDeConstancia, PALABRA_DEL_SHELL, sinPalabrasDelShell, sinRedireccionesDeSalida, HEREDOC_ENTERO, GRUPO_O_CONTROL, CAT_O_TEE_REDEFINIDO, DETRAS_DE_LA_MARCA, REDIRECCION_A_DESCRIPTOR, LEE_EL_CUERPO_COMO_TEXTO, ansiC, EXPANSION_DE_VARIABLE, SHELLS_CON_DASH_C, cuerpoConValores, partidorComun, ejecutaTexto, citados, posicionesFueraDeComillas, dentroDeUnRepo, conGuiones, OPCIONES_CON_VALOR, argumentosDeCopia, corcheteDelShell, comodinDelShell, expandirComodin, mdAdentro, SHELLS_QUE_LEEN_COMANDOS, LECTORES_DE_HISTORIA, XARGS_CON_VALOR, PALABRA_ANTES_DE_XARGS, REDIRECCION, guionDelShell, moverCds, formatoDePrintf, LA_ENTRADA_COMO_ARCHIVO, shellLeeEntrada, renglonesDelShell, FIN_DE_EXEC, citarParaElShell, cumplePatronDeFind, ordenesDeFind, ordenesDeXargs, marcaDeXargs, PARALLEL_CON_VALOR, ordenesDeParallel, sinComentarioAlFinal, sinCierre, NO_VA_FUERA_DEL_FOR, estadoDeHistoria, seguidos, CUERPOS_A_JUZGAR, inlineStoryText, resolveTarget, conCarpetaDelComando, alcanzadasPorFind };
+module.exports = { PALABRA_CON_ANSI, palabrasConAnsi, lecturasConAnsi, cortarEnNul, ansiCZsh, ansiC32, LECTURAS, conLecturas, desdeElProgramaEnLecturas, cuerpoDePowerShell, TOPE_DE_VARIANTES, variantesDeVariables, entradasAlternativas, MAS_OPCIONES_CON_VALOR, opcionesDelEnvoltorio, palabraConAnsi, cpMvDest, destinosDeCpMv, programaEscrito, interpreteDe, abreParaEscribir, algunOpenEscribe, sedConEfectos, guionConVariablesComoNumeros, comodinSimple, ensayarSeds, FORMAS_DE_ESCRIBIR_RE, ESCRIBE, nombreDeComando, LECTORES_DE_XARGS, ANTES_DEL_ENV, ENVOLTORIOS_CON_VALOR, pelarEnv, TOPE_DE_CARPETAS_DE_CD, PALABRA_ENTERA, palabrasEnteras, sinCierreDeGrupo, posicionales, palabraDelShell, yaHayOrigin: origen.yaHayOrigin, constanciasDeOtraRama, archivoDeTar, contenidoDelArchivo, nombresDeConstancia, PALABRA_DEL_SHELL, sinPalabrasDelShell, sinRedireccionesDeSalida, HEREDOC_ENTERO, GRUPO_O_CONTROL, CAT_O_TEE_REDEFINIDO, DETRAS_DE_LA_MARCA, REDIRECCION_A_DESCRIPTOR, LEE_EL_CUERPO_COMO_TEXTO, ansiC, EXPANSION_DE_VARIABLE, SHELLS_CON_DASH_C, cuerpoConValores, partidorComun, ejecutaTexto, citados, posicionesFueraDeComillas, dentroDeUnRepo, conGuiones, OPCIONES_CON_VALOR, argumentosDeCopia, corcheteDelShell, comodinDelShell, expandirComodin, mdAdentro, SHELLS_QUE_LEEN_COMANDOS, LECTORES_DE_HISTORIA, XARGS_CON_VALOR, PALABRA_ANTES_DE_XARGS, REDIRECCION, guionDelShell, moverCds, formatoDePrintf, LA_ENTRADA_COMO_ARCHIVO, shellLeeEntrada, renglonesDelShell, FIN_DE_EXEC, citarParaElShell, cumplePatronDeFind, ordenesDeFind, ordenesDeXargs, marcaDeXargs, PARALLEL_CON_VALOR, ordenesDeParallel, sinComentarioAlFinal, sinCierre, NO_VA_FUERA_DEL_FOR, estadoDeHistoria, seguidos, CUERPOS_A_JUZGAR, inlineStoryText, resolveTarget, conCarpetaDelComando, alcanzadasPorFind };
