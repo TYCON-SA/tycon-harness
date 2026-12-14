@@ -1579,6 +1579,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1106: lo que el freno de escrituras averigua mientras decide un comando (las respuestas de git) se guarda sólo durante esa decisión; un guion con muchos git pregunta la rama principal una vez, y la decisión siguiente pregunta de nuevo.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-gate-decision-memo.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-412, T-416, T-417: un texto que sólo nombra `sed -i` o `perl -pi` (un mensaje, un patrón de grep con `\\|`), la plantilla y los ejemplos de prueba, un `tar` a una carpeta de `mktemp -d` y un guion grande que nombra una historia sólo en un comentario no frenan; lo que escribe una historia o una constancia sigue frenando.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-misread-text.test.js",
