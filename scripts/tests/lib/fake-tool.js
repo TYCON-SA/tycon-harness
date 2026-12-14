@@ -49,13 +49,16 @@ const TRAMPOLINE = [
   '',
 ].join('\n');
 
-// El lanzador. Pasa la línea de comando tal cual llegó (sin el nombre del programa): rearmarla argumento por argumento
-// cambiaría las comillas de lo que la prueba mandó.
+// El lanzador. Vuelve a escribir cada argumento SIEMPRE entre comillas dobles: el bash de Git, cuando lo lanza un programa
+// de Windows, expande lo que llega sin comillas (`@archivo` por el contenido del archivo, `{a,b}`, `*`) y toma el
+// apóstrofo como comilla; Node deja sin comillas todo argumento sin espacios. Las barras invertidas siguen la regla de
+// Windows: sólo se duplican las que van delante de una comilla o al final.
 function shimSource(bash, trampoline) {
   const lit = (s) => '@"' + s.replace(/"/g, '""') + '"';
   return `using System;
 using System.Diagnostics;
 using System.IO;
+using System.Text;
 static class FakeToolShim {
   const string Bash = ${lit(bash)};
   const string Trampoline = ${lit(trampoline)};
@@ -64,16 +67,24 @@ static class FakeToolShim {
     if (!self.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) { Console.Error.WriteLine("fake-tool: no termina en .exe: " + self); return 127; }
     string script = self.Substring(0, self.Length - 4);
     if (!File.Exists(script)) { Console.Error.WriteLine("fake-tool: no está el guion " + script); return 127; }
-    string line = Environment.CommandLine;
-    int i = 0;
-    if (line.Length > 0 && line[0] == '"') { int j = line.IndexOf('"', 1); i = j < 0 ? line.Length : j + 1; }
-    else { while (i < line.Length && line[i] != ' ' && line[i] != '\\t') i++; }
-    string rest = line.Substring(i);
-    ProcessStartInfo psi = new ProcessStartInfo(Bash, "\\"" + Trampoline.Replace('\\\\', '/') + "\\" \\"" + script.Replace('\\\\', '/') + "\\"" + rest);
+    string[] argv = Environment.GetCommandLineArgs();
+    StringBuilder rest = new StringBuilder();
+    for (int k = 1; k < argv.Length; k++) rest.Append(' ').Append(Quote(argv[k]));
+    ProcessStartInfo psi = new ProcessStartInfo(Bash, Quote(Trampoline.Replace('\\\\', '/')) + " " + Quote(script.Replace('\\\\', '/')) + rest.ToString());
     psi.UseShellExecute = false;
     try {
       using (Process p = Process.Start(psi)) { p.WaitForExit(); return p.ExitCode; }
     } catch (Exception e) { Console.Error.WriteLine("fake-tool: no pude lanzar " + Bash + ": " + e.Message); return 127; }
+  }
+  static string Quote(string a) {
+    StringBuilder sb = new StringBuilder("\\"");
+    int bs = 0;
+    foreach (char c in a) {
+      if (c == '\\\\') { bs++; continue; }
+      if (c == '"') { sb.Append('\\\\', bs * 2 + 1).Append('"'); bs = 0; continue; }
+      sb.Append('\\\\', bs).Append(c); bs = 0;
+    }
+    return sb.Append('\\\\', bs * 2).Append('"').ToString();
   }
 }
 `;

@@ -22,11 +22,16 @@ function run(file, args, opts = {}) {
 }
 
 test('T1 FakeTool_ByPathWithoutExtension_RunsWithArgsInputAndExitCode @fix-T-1076', () => {
-  const tool = fakeTool(path.join(work, 't1'), 'sqlcmd', ECHO_TOOL);
-  const r = run(tool, ['-S', 'srv x', 'a"b', ''], { input: 'entrada\n' });
+  const dir = path.join(work, 't1');
+  const tool = fakeTool(dir, 'sqlcmd', ECHO_TOOL);
+  // lo que el bash de Git expandiría si le llegara sin comillas: un @archivo que existe, llaves, un asterisco, un apóstrofo
+  const body = path.join(dir, 'body.json');
+  fs.writeFileSync(body, '{"x":1}');
+  const args = ['-S', 'srv x', 'a"b', '', `@${body}`, '{a,b}', '*', "it's", 'c:\\x\\'];
+  const r = run(tool, args, { input: 'entrada\n', cwd: dir });
   assert.strictEqual(r.error, undefined, String(r.error));
   assert.strictEqual(r.status, 7, r.stderr);
-  assert.strictEqual(r.stdout, 'arg=[-S]\narg=[srv x]\narg=[a"b]\narg=[]\nentrada\n');
+  assert.strictEqual(r.stdout, `${args.map((a) => `arg=[${a}]\n`).join('')}entrada\n`);
 });
 
 test('T2 FakeTool_ByNameOnThePath_IsFound @fix-T-1076', () => {
