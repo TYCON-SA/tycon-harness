@@ -38,8 +38,10 @@ test('T3 Sh_Template_OnlyTheValuesChange — la plantilla pasa cada valor por sh
 });
 
 test('T4 NativePath_Shell — native_path da la forma de Windows en el bash de Git, y la deja como está en Mac y Linux', () => {
-  const lib = path.join(__dirname, 'lib', 'native-path.sh');
-  const r = spawnSync('bash', ['-c', '. "$1"; native_path "/tmp/a b/c"', '_', lib], { encoding: 'utf8', windowsHide: true });
+  // el guion va por la entrada y la carpeta del ayudante como cwd: ninguna ruta entra al texto del comando
+  const r = spawnSync('bash', ['--noprofile', '--norc', '-s'], {
+    cwd: path.join(__dirname, 'lib'), input: '. ./native-path.sh\nnative_path "/tmp/a b/c"\n', encoding: 'utf8', windowsHide: true,
+  });
   assert.strictEqual(r.status, 0, r.stderr);
   if (process.platform === 'win32') assert.match(r.stdout, /^[A-Za-z]:\/.*\/a b\/c\n$/, 'la carpeta temporal de bash, en la forma que lee node');
   else assert.strictEqual(r.stdout, '/tmp/a b/c\n');
