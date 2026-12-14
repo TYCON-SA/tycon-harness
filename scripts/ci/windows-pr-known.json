@@ -66,83 +66,6 @@
     },
     {
       "scenario": "suites",
-      "step": "suite:bash-write-signed-folders.test.js",
-      "task": "T-1109",
-      "why": "la prueba arma el comando con una ruta C:\\ sin comillas y bash la deshace",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:bash-write-big-script.test.js",
-      "task": "T-1109",
-      "why": "la prueba arma el comando con una ruta C:\\ sin comillas y bash la deshace",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:bash-write-trash.test.js",
-      "task": "T-1109",
-      "why": "la prueba arma el comando con una ruta C:\\ sin comillas y bash la deshace",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:bash-write-after.test.js",
-      "task": "T-1109",
-      "why": "la prueba arma el comando con una ruta C:\\ sin comillas y bash la deshace",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:prod-guard-test-homes.test.js",
-      "task": "T-1109",
-      "why": "la prueba arma el comando con una ruta C:\\ sin comillas y bash la deshace",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:bash-write-unresolved-path.test.js",
-      "task": "T-1109",
-      "why": "la prueba arma el comando con una ruta C:\\ sin comillas y bash la deshace",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:bash-write-touch-state.test.js",
-      "task": "T-1109",
-      "why": "la prueba arma el comando con una ruta C:\\ sin comillas y bash la deshace",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:bash-write-false-story.test.js",
-      "task": "T-1109",
-      "why": "la prueba arma el comando con una ruta C:\\ sin comillas y bash la deshace",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:safety-escape.p3.test.js",
-      "task": "T-1109",
-      "why": "la prueba arma el comando con una ruta C:\\ sin comillas y bash la deshace",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:safety-escape.p4.test.js",
-      "task": "T-1109",
-      "why": "la prueba arma el comando con una ruta C:\\ sin comillas y bash la deshace",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:safety-escape.p7.test.js",
-      "task": "T-1109",
-      "why": "la prueba arma el comando con una ruta C:\\ sin comillas y bash la deshace",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
       "step": "suite:bash-write-own-tree-git.test.js",
       "task": "T-1084",
       "why": "la prueba usa algo que Windows no tiene (nombres con caracteres prohibidos, chmod, pids, zsh)",
@@ -188,20 +111,6 @@
       "step": "suite:safety-guard-processes.test.js",
       "task": "T-1084",
       "why": "la prueba usa algo que Windows no tiene (nombres con caracteres prohibidos, chmod, pids, zsh)",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:bash-write-and-chain.test.js",
-      "task": "T-1074",
-      "why": "la prueba compara una ruta a la manera de bash (/tmp, /var/tmp) que en Windows es otra",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:prod-guard-stale-content.test.js",
-      "task": "T-1074",
-      "why": "la prueba compara una ruta a la manera de bash (/tmp, /var/tmp) que en Windows es otra",
       "match": "^\\S+ \\(exit \\d+\\)"
     },
     {

@@ -59,7 +59,7 @@ test('T11 SesionNueva_RecibeElAviso @story-7.57 @ac-11 @ac-17', (t) => {
     assert.match(o, /Aprobar el plan/);
     assert.ok(o.includes(`marker.js adopt-session ${VIEJA}`), o);
     assert.match(o, /SKILL\.md/);
-    assert.match(o, /steps\/step-04-approve-plan\.md/);
+    assert.match(o, /steps[\\/]step-04-approve-plan\.md/);
     assert.match(o, /no abras pedidos/);
     assert.ok(o.indexOf('no toques el instalador') < o.indexOf('pruebas sólo de lo tocado'), 'las órdenes en orden');
     // cada orden con el paso en que llegó (criterio 17)
@@ -72,7 +72,7 @@ test('T11 SesionNueva_RecibeElAviso @story-7.57 @ac-11 @ac-17', (t) => {
   // en «Hallazgos», el paso 9
   const c2 = casa(t);
   corte(c2, { paso: 'findings' });
-  assert.match(correr(c2, ev(c2)).stdout, /steps\/step-09-findings\.md/);
+  assert.match(correr(c2, ev(c2)).stdout, /steps[\\/]step-09-findings\.md/);
 });
 
 // T13 RegistroNoVigente_CallaYVariosElMasNuevo

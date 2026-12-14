@@ -51,8 +51,8 @@ FAILURES=0
 ok()  { suite_check; echo "  ok   — $1"; }
 bad() { suite_check; echo "  MAL  — $1"; FAILURES=$((FAILURES+1)); }
 BASE="$(mktemp -d)"
-VIEJO="$(node -p "require('${ROOT}/scripts/setup/harness/place.js').LEGACY_PLACE_NAME")"
-PLACE="$(node -p "require('${ROOT}/scripts/setup/harness/place.js').PLACE_NAME")"
+VIEJO="$(node -p "require(process.argv[1]).LEGACY_PLACE_NAME" "${ROOT}/scripts/setup/harness/place.js")"
+PLACE="$(node -p "require(process.argv[1]).PLACE_NAME" "${ROOT}/scripts/setup/harness/place.js")"
 case "$BASE" in *"${VIEJO}"*|*agent-skills*|*/.claude*|*/.tycon*) echo "❌ harness-move-home: el laboratorio cayó en ${BASE}"; exit 1 ;; esac
 # el freno de producción de la máquina de verdad (/opt/tycon) no entra: la raíz de sistema es de juguete y vacía (sin
 # freno), salvo donde una prueba arma uno

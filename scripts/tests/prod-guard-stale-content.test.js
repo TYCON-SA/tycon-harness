@@ -24,6 +24,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { sh } = require('./lib/shell-path.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const HOOK = path.join(ROOT, 'scripts', 'hooks', 'prod-access-guard.js');
@@ -77,51 +78,51 @@ const CON_EJECUCION = `require('child_process').execSync(${JSON.stringify(BORRAD
 //    borra en Azure, aunque el borrado sea una cadena que nadie corre.
 caso('T1 StaleContent_AppendThenRun_DataStringPasses — agregar al archivo y correrlo con node --test', () => {
   const f = escribir('consulta.test.js', CON_DATO);
-  assert.strictEqual(corre(`node --test ${f}`).rc, 0, 'correrlo sin escribirlo ya pasaba');
-  const r = corre(`echo '// otra' >> ${f} && node --test ${f}`);
+  assert.strictEqual(corre(sh`node --test ${f}`).rc, 0, 'correrlo sin escribirlo ya pasaba');
+  const r = corre(sh`echo '// otra' >> ${f} && node --test ${f}`);
   assert.strictEqual(r.rc, 0, `agregar una línea y correrlo frenó: ${r.motivo}`);
 });
 
 caso('T2 StaleContent_HeredocAppendThenRun_DataStringPasses — el heredoc que agrega pruebas, seguido de node --test', () => {
   const f = escribir('heredoc.test.js', CON_DATO);
   const cuerpo = "test('otra', () => { assert.strictEqual(clase('gh pr list'), 'consulta'); });";
-  const r = corre(`cat >> ${f} <<'EOF'\n${cuerpo}\nEOF\nnode --test ${f} 2>&1 | tail -5`);
+  const r = corre(sh`cat >> ${f} <<'EOF'\n${cuerpo}\nEOF\nnode --test ${f} 2>&1 | tail -5`);
   assert.strictEqual(r.rc, 0, `el heredoc que agrega pruebas frenó: ${r.motivo}`);
 });
 
 caso('T3 StaleContent_GitShowOverwriteThenRun_Passes — volcar la versión de HEAD sobre el archivo y correrlo', () => {
   const f = escribir('volcado.test.js', CON_DATO);
-  const r = corre(`git show HEAD:${f} > ${f} && node --test ${f}`);
+  const r = corre(sh`git show HEAD:${f} > ${f} && node --test ${f}`);
   assert.strictEqual(r.rc, 0, `el volcado de git show frenó: ${r.motivo}`);
-  const r2 = corre(`cp ${f} ${f}.bak; git show HEAD:${f} > ${f}\nnode --test ${f}`);
+  const r2 = corre(sh`cp ${f} ${f}.bak; git show HEAD:${f} > ${f}\nnode --test ${f}`);
   assert.strictEqual(r2.rc, 0, `el volcado en dos renglones frenó: ${r2.motivo}`);
 });
 
 // 🔴 Falla con: el arreglo deja de leer el contenido viejo, y un borrado que el programa sí le pasa al shell pasa.
 caso('T4 StaleContent_ExecutedDeleteStillBlocks — el contenido viejo que le pasa el borrado al shell sigue frenado', () => {
   const f = escribir('borra.js', CON_EJECUCION);
-  const r = corre(`echo '// otra' >> ${f} && node ${f}`);
+  const r = corre(sh`echo '// otra' >> ${f} && node ${f}`);
   assert.strictEqual(r.rc, 2, 'el borrado que el programa corre pasó');
   assert.match(r.motivo, /Azure/);
   // lo agregado al archivo que ya tenía contenido inofensivo, con un heredoc, también: como código y como dato
   const inocente = escribir('inocente.js', "console.log('hola');\n");
-  assert.strictEqual(corre(`cat >> ${inocente} <<'EOF'\n${CON_EJECUCION}EOF\nnode ${inocente}`).rc, 2, 'el borrado agregado con un heredoc pasó');
+  assert.strictEqual(corre(sh`cat >> ${inocente} <<'EOF'\n${CON_EJECUCION}EOF\nnode ${inocente}`).rc, 2, 'el borrado agregado con un heredoc pasó');
   const py = escribir('inocente.py', "print('hola')\n");
-  assert.strictEqual(corre(`cat >> ${py} <<'EOF'\nimport os\nos.system(${JSON.stringify(BORRADO)})\nEOF\npython3 ${py}`).rc, 2, 'el borrado agregado a un .py pasó');
-  assert.strictEqual(corre(`cat >> ${inocente} <<'EOF'\n${CON_DATO}EOF\nnode --test ${inocente}`).rc, 2, 'el borrado agregado como dato pasó');
+  assert.strictEqual(corre(sh`cat >> ${py} <<'EOF'\nimport os\nos.system(${JSON.stringify(BORRADO)})\nEOF\npython3 ${py}`).rc, 2, 'el borrado agregado a un .py pasó');
+  assert.strictEqual(corre(sh`cat >> ${inocente} <<'EOF'\n${CON_DATO}EOF\nnode --test ${inocente}`).rc, 2, 'el borrado agregado como dato pasó');
 });
 
 caso('T5 WrittenByThisCommand_StillBlocks — lo que el mismo comando escribe y corre se juzga entero', () => {
   // como dato también: lo escrito por el comando es código nuevo, y la duda frena
-  const conDato = corre(`cat >> ${escribir('nuevo.test.js', '')} <<'EOF'\n${CON_DATO}EOF\nnode --test nuevo.test.js`);
+  const conDato = corre(sh`cat >> ${escribir('nuevo.test.js', '')} <<'EOF'\n${CON_DATO}EOF\nnode --test nuevo.test.js`);
   assert.strictEqual(conDato.rc, 2, 'un borrado escrito por el mismo comando que lo corre pasó');
-  const ejecutado = corre(`cat > corre.js <<'EOF'\n${CON_EJECUCION}EOF\nnode corre.js`);
+  const ejecutado = corre(sh`cat > corre.js <<'EOF'\n${CON_EJECUCION}EOF\nnode corre.js`);
   assert.strictEqual(ejecutado.rc, 2, 'un borrado escrito y corrido por el mismo comando pasó');
   // el mismo texto que ya estaba en el disco y el comando vuelve a escribir: lo escrito manda
   escribir('igual.js', CON_DATO);
-  const igual = corre(`cat > igual.js <<'EOF'\n${CON_DATO}EOF\nnode igual.js`);
+  const igual = corre(sh`cat > igual.js <<'EOF'\n${CON_DATO}EOF\nnode igual.js`);
   assert.strictEqual(igual.rc, 2, 'volver a escribir el mismo texto que ya estaba lo dejó pasar');
-  assert.strictEqual(corre(`node -e ${JSON.stringify(CON_EJECUCION.trim())}`).rc, 2, 'el código de node -e pasó');
+  assert.strictEqual(corre(sh`node -e ${JSON.stringify(CON_EJECUCION.trim())}`).rc, 2, 'el código de node -e pasó');
 });
 
 caso('T6 TempFolder_Unchanged — un guion de la carpeta temporal se sigue leyendo entero', () => {
@@ -129,19 +130,22 @@ caso('T6 TempFolder_Unchanged — un guion de la carpeta temporal se sigue leyen
   try {
     const f = path.join(d, 'dato.js');
     fs.writeFileSync(f, CON_DATO);
-    assert.strictEqual(corre(`node ${f}`).rc, 2, 'el guion temporal con el borrado como dato pasó');
+    assert.strictEqual(corre(sh`node ${f}`).rc, 2, 'el guion temporal con el borrado como dato pasó');
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
-  // /var/tmp, y en la Mac la carpeta temporal escrita con mayúsculas, también: lo que el comando escribe ahí no es del repo
-  const v = fs.mkdtempSync(path.join('/var/tmp', 'stale-content-'));
-  try {
-    const f = path.join(v, 'dato.js');
-    fs.writeFileSync(f, CON_DATO);
-    assert.strictEqual(corre(`echo '// otra' >> ${f} && node ${f}`).rc, 2, 'el guion de /var/tmp con el borrado como dato pasó');
-    if (process.platform === 'darwin') {
-      const mayus = f.replace(/^\/var\/tmp\//, '/VAR/TMP/');
-      assert.strictEqual(corre(`echo '// otra' >> ${mayus} && node ${mayus}`).rc, 2, 'la carpeta temporal en mayúsculas pasó');
-    }
-  } finally { fs.rmSync(v, { recursive: true, force: true }); }
+  // /var/tmp, y en la Mac la carpeta temporal escrita con mayúsculas, también: lo que el comando escribe ahí no es del repo.
+  // Windows no tiene /var/tmp (node la leería en la unidad del repo, y el bash de Git no la monta)
+  if (process.platform !== 'win32') {
+    const v = fs.mkdtempSync(path.join('/var/tmp', 'stale-content-'));
+    try {
+      const f = path.join(v, 'dato.js');
+      fs.writeFileSync(f, CON_DATO);
+      assert.strictEqual(corre(sh`echo '// otra' >> ${f} && node ${f}`).rc, 2, 'el guion de /var/tmp con el borrado como dato pasó');
+      if (process.platform === 'darwin') {
+        const mayus = f.replace(/^\/var\/tmp\//, '/VAR/TMP/');
+        assert.strictEqual(corre(sh`echo '// otra' >> ${mayus} && node ${mayus}`).rc, 2, 'la carpeta temporal en mayúsculas pasó');
+      }
+    } finally { fs.rmSync(v, { recursive: true, force: true }); }
+  }
   // un enlace del repo que lleva a la carpeta temporal se lee como lo que es: un guion temporal
   const t = fs.mkdtempSync(path.join(os.tmpdir(), 'stale-content-enlace-'));
   try {
@@ -160,7 +164,7 @@ caso('T8 StaleContent_SameTextByAnotherWay_Blocks — el mismo texto del disco, 
   assert.ok(texto.includes(BORRADO), 'el programa del fixture no lleva el borrado de family.block[0]');
   assert.doesNotMatch(texto, /['\n]/, 'el programa del fixture va sin comillas simples ni salto: se pasa entre comillas simples a node -e');
   escribir('una-linea.js', texto);
-  const r = corre(`echo '// otra' >> una-linea.js && node una-linea.js; node -e '${texto}'`);
+  const r = corre(sh`echo '// otra' >> una-linea.js && node una-linea.js; node -e '${texto}'`);
   assert.strictEqual(r.rc, 2, 'el código de node -e, igual al contenido viejo del archivo, pasó');
 });
 
@@ -169,7 +173,7 @@ caso('T7 Blocks_LeaveARecord — cada freno de borrado en Azure deja su línea e
   const otro = path.join(CASA, '.tycon', 'state', 'frenos.jsonl');
   const lineas = () => [reg, otro].flatMap((p) => { try { return fs.readFileSync(p, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse); } catch { return []; } });
   const antes = lineas().length;
-  assert.strictEqual(corre(`echo '// otra' >> ${escribir('reg.js', CON_EJECUCION)} && node reg.js`).rc, 2);
+  assert.strictEqual(corre(sh`echo '// otra' >> ${escribir('reg.js', CON_EJECUCION)} && node reg.js`).rc, 2);
   const nuevas = lineas().slice(antes);
   assert.ok(nuevas.some((l) => l.freno === 'prod-access-guard' && l.regla === 'borrado-de-azure' && l.veredicto === 'bloqueo'),
     `no quedó la línea del freno: ${JSON.stringify(nuevas)}`);

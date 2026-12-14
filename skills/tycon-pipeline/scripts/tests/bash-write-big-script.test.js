@@ -3,6 +3,7 @@
 // «Nombra una historia» es la palabra entera, no un pedazo («historial», «storage», «restore»), y en un repo sin
 // historias sólo cuenta una ruta de historia o una constancia, no la palabra suelta.
 const test = require('node:test');
+const { sh } = require('../../../../scripts/tests/lib/shell-path.js');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -206,14 +207,14 @@ test('T8 BigScript_GitAdd_OnlyNamesIt', () => {
 //    `--`, un `marker.js` que no es el instalado, o la vuelta extra de revisores.
 test('T9 BigScript_RunCheckOfReadOnlyList_OnlyNamesIt', () => {
   const lista = '--files scripts/marker.js';
-  assert.strictEqual(frenoDeComando(`node ${MARKER} run-check advisors -- node ${PIPELINE} check-count ${lista}`), '');
-  assert.strictEqual(frenoDeComando(`node ${MARKER} run-check advisors -- ./scripts/marker.js specs/x.md`), FRENO, 'otro programa detrás del --');
-  assert.strictEqual(frenoDeComando(`node ${MARKER} run-check advisors -- node scripts/marker.js specs/x.md`), FRENO, 'otro guion detrás del --');
-  assert.strictEqual(frenoDeComando(`node scripts/plantado.js run-check advisors -- node ${PIPELINE} check-count ${lista}`, { plantado: true }), FRENO, 'un marker que no es el instalado');
+  assert.strictEqual(frenoDeComando(sh`node ${MARKER} run-check advisors -- node ${PIPELINE} check-count ${lista}`), '');
+  assert.strictEqual(frenoDeComando(sh`node ${MARKER} run-check advisors -- ./scripts/marker.js specs/x.md`), FRENO, 'otro programa detrás del --');
+  assert.strictEqual(frenoDeComando(sh`node ${MARKER} run-check advisors -- node scripts/marker.js specs/x.md`), FRENO, 'otro guion detrás del --');
+  assert.strictEqual(frenoDeComando(sh`node scripts/plantado.js run-check advisors -- node ${PIPELINE} check-count ${lista}`, { plantado: true }), FRENO, 'un marker que no es el instalado');
   // la vuelta extra con su lista ya no es un guion que corre (8.235 G): su firma la sigue pidiendo el freno de firmas
-  assert.strictEqual(frenoDeComando(`node ${MARKER} run-check advisors -- node ${PIPELINE} smart-reloop --extra-round ${lista}`), '', 'la vuelta extra');
-  assert.strictEqual(frenoDeComando(`node ${MARKER} run-check advisors -- node ${PIPELINE} complete-step reviewers ${lista}`), FRENO, 'un subcomando que no es de sólo lectura');
-  assert.strictEqual(frenoDeComando(`node ${MARKER} run-check $PASO -- node ${PIPELINE} check-count ${lista}`), FRENO, 'un paso que no se lee');
+  assert.strictEqual(frenoDeComando(sh`node ${MARKER} run-check advisors -- node ${PIPELINE} smart-reloop --extra-round ${lista}`), '', 'la vuelta extra');
+  assert.strictEqual(frenoDeComando(sh`node ${MARKER} run-check advisors -- node ${PIPELINE} complete-step reviewers ${lista}`), FRENO, 'un subcomando que no es de sólo lectura');
+  assert.strictEqual(frenoDeComando(sh`node ${MARKER} run-check $PASO -- node ${PIPELINE} check-count ${lista}`), FRENO, 'un paso que no se lee');
 });
 
 // T10 BigScript_OverHardCap_BlocksWithoutReading
@@ -234,13 +235,13 @@ test('T10 BigScript_OverHardCap_BlocksWithoutReading', () => {
 // 🔴 Falla con: leer como guiones que corren los archivos de la lista de la vuelta extra, o dejar de pedir su firma.
 test('8.235 T4 BashWrite_ExtraRoundConGuionesGrandesEnFiles_Pasa @story-8.235 @ac-4', () => {
   for (const cmd of [
-    `node ${PIPELINE} smart-reloop --extra-round --files scripts/marker.js ${MARKER} ${PIPELINE}`,
-    `node ${PIPELINE} smart-reloop --files scripts/marker.js ${MARKER} --extra-round`,
+    sh`node ${PIPELINE} smart-reloop --extra-round --files scripts/marker.js ${MARKER} ${PIPELINE}`,
+    sh`node ${PIPELINE} smart-reloop --files scripts/marker.js ${MARKER} --extra-round`,
   ]) assert.strictEqual(frenoDeComando(cmd), '', cmd);
   const ow = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'owner-window.js'));
-  assert.match(JSON.stringify(ow.firmasDelComando(`node ${PIPELINE} smart-reloop --extra-round --files scripts/marker.js ${MARKER}`)), /extra-round/, 'la firma de la vuelta extra sigue');
+  assert.match(JSON.stringify(ow.firmasDelComando(sh`node ${PIPELINE} smart-reloop --extra-round --files scripts/marker.js ${MARKER}`)), /extra-round/, 'la firma de la vuelta extra sigue');
   // la bandera escondida (una variable, un `$(…)`) sigue sin exención
-  for (const cmd of [`F=--extra-round; node ${PIPELINE} smart-reloop --files scripts/marker.js $F`, `node ${PIPELINE} smart-reloop --files scripts/marker.js $(echo --extra-round)`]) {
+  for (const cmd of [sh`F=--extra-round; node ${PIPELINE} smart-reloop --files scripts/marker.js $F`, sh`node ${PIPELINE} smart-reloop --files scripts/marker.js $(echo --extra-round)`]) {
     assert.strictEqual(frenoDeComando(cmd), FRENO, cmd);
   }
 });
@@ -293,7 +294,7 @@ test('T10 BigScript_InterpreterInVariable_StillBlocks', () => {
   const correr = conGuionesGrandes();
   for (const command of [
     'node --test scripts/grande.test.js',
-    `N=${process.execPath}; $N --test scripts/grande.test.js`,
+    sh`N=${process.execPath}; $N --test scripts/grande.test.js`,
     'N=$(command -v node); HOME=/tmp/x $N --test scripts/grande.test.js',
     'NODE="$(which node)"; "$NODE" scripts/grande.test.js > /tmp/salida.txt',
     'X=$(command -v node); ${X} scripts/grande.test.js',

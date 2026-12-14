@@ -13,6 +13,7 @@
  */
 
 const { test } = require('node:test');
+const { sh } = require('../../../../scripts/tests/lib/shell-path.js');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -48,9 +49,11 @@ function conEnv(vars, fn) {
 
 const ENV = { TYCON_LEDGER_VISIBLE: undefined, TYCON_STORY_GATE: undefined, TYCON_NO_RUN_CHANGE: '1', LAB: undefined };
 const ev = (command, cwd) => ({ tool_name: 'Bash', session_id: SID, cwd, tool_input: { command } });
-// el destino principal; los de la otra rama (la variable vacía) vienen después, marcados como `alternativa`
-const uno = (cmd, cwd = '/repo') => { const r = bash.destinosResueltos(cmd, cwd); assert.ok(r.length >= 1, cmd); return r[0]; };
-const todos = (cmd, cwd = '/repo') => bash.destinosResueltos(cmd, cwd);
+// el destino principal; los de la otra rama (la variable vacía) vienen después, marcados como `alternativa`. Miden cómo
+// lee el shell las asignaciones, con rutas de bash (`/tmp`, `/c/repo`): se resuelven como en Mac y Linux también en
+// Windows, donde node las pasaría a la forma nativa (`D:\tmp`) y la comparación con `/tmp/` no diría nada del shell
+const uno = (cmd, cwd = '/repo') => { const r = bash.destinosResueltos(cmd, cwd, 'linux'); assert.ok(r.length >= 1, cmd); return r[0]; };
+const todos = (cmd, cwd = '/repo') => bash.destinosResueltos(cmd, cwd, 'linux');
 const enElRepo = (p) => p === '/repo' || p.startsWith('/repo/');
 
 // 🔴 Falla con: tomar una asignación después de `&&` por «puede no haber corrido» aunque la escritura esté en la misma
@@ -104,12 +107,12 @@ test('T3 LaboratorioPasa_ElRepoFrena_YElRenglonGuardaElDestino', (t) => {
   conEnv(ENV, () => {
     const lab = bash.handle(ev(`mkdir -p /tmp && LAB=$(mktemp -d /tmp/probe.XXXXXX) && cat > $LAB/probe.js <<'${FIN}'\nx\n${FIN}\nnode $LAB/probe.js`, repo), { stateDir: estado });
     assert.equal(lab, null, `el laboratorio en /tmp no es código del repo: ${lab && lab.block}`);
-    const r = bash.handle(ev(`cd ${repo} && LAB=$(mktemp -d /tmp/probe.XXXXXX) && cat > src/x.cs <<'${FIN}'\nint x;\n${FIN}`, repo), { stateDir: estado });
+    const r = bash.handle(ev(sh`cd ${repo} && LAB=$(mktemp -d /tmp/probe.XXXXXX) && cat > src/x.cs <<'${FIN}'\nint x;\n${FIN}`, repo), { stateDir: estado });
     assert.ok(r && r.block, 'una edición del repo sigue frenando');
-    const porVariable = bash.handle(ev(`cd ${repo} && D=${repo}/src && cat > $D/y.cs <<'${FIN}'\nint y;\n${FIN}`, repo), { stateDir: estado });
+    const porVariable = bash.handle(ev(sh`cd ${repo} && D=${repo}/src && cat > $D/y.cs <<'${FIN}'\nint y;\n${FIN}`, repo), { stateDir: estado });
     assert.ok(porVariable && porVariable.block, 'y por una variable que cae en el repo, también');
     // la otra rama: si la asignación no corre, la variable queda vacía y el destino cae en el repo
-    const otraRama = bash.handle(ev(`false && D=/tmp; cat > $D${repo}/src/z.cs <<'${FIN}'\nint z;\n${FIN}`, repo), { stateDir: estado });
+    const otraRama = bash.handle(ev(sh`false && D=/tmp; cat > \${D}${repo}/src/z.cs <<'${FIN}'\nint z;\n${FIN}`, repo), { stateDir: estado });
     assert.ok(otraRama && otraRama.block, 'la rama de la variable vacía también se juzga');
   });
   const lineas = fs.readFileSync(path.join(estado, 'gates.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
