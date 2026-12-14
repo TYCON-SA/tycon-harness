@@ -3084,12 +3084,17 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/production-invented-names.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/production-connection-quotes.test.js",
       "requiere": []
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/production-invented-names.test.js",
+      "ruta": "tests/production-connection-nested-braces.test.js",
       "requiere": []
     },
     {
