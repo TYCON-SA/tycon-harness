@@ -30,6 +30,12 @@ HOOK="$AQUI/scripts/hooks/prod-access-guard.js"
 INDICE="$AQUI/scripts/production/production-index.js"
 GUIA="$AQUI/guides/production-with-permission.md"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+# La raíz que mira el freno para la puerta y sus huellas (TYCON_PROD_ROOT): una carpeta vacía de la prueba, nunca la
+# /opt/tycon de verdad. La copia del clon honra la costura aunque la máquina tenga el freno instalado (T-1129), así que
+# la suite corre entera también ahí; en la CI, sin el freno instalado, da lo mismo que sin la variable. Todo lanzamiento
+# del freno de abajo la hereda.
+export TYCON_PROD_ROOT="$TMP/raiz-de-prueba"
+mkdir -p "$TYCON_PROD_ROOT"
 fallos=0; pasaron=0
 ok(){ echo "✅ prod-guard: $1"; pasaron=$((pasaron+1)); }
 no(){ echo "❌ prod-guard: $1"; fallos=$((fallos+1)); }
@@ -77,13 +83,6 @@ pasa(){ local etiqueta="$1" cmd="$2"; shift 2
   if [ "$rc" = 0 ]; then ok "$etiqueta"; else no "$etiqueta (rc=$rc, esperaba 0) — err: $(head -c 120 "$TMP/err")"; fi
 }
 
-# Con el freno INSTALADO las costuras de prueba no existen (a propósito), así que estos casos no se
-# pueden fabricar ahí. La suite no corre, y lo dice con la marca de los corredores de suites («⏭ <suite>: NO MEDIDO —
-# <motivo>», exit 0): sin la marca, un exit 0 cuenta como verde.
-if [ -d /opt/tycon ]; then
-  echo "⏭ prod-guard: NO MEDIDO — esta máquina tiene el freno instalado (/opt/tycon): sin costuras de prueba, esta suite corre en el nocturno."
-  exit 0
-fi
 if [ ! -f "$HOOK" ] || [ ! -f "$INDICE" ]; then
   no "el freno o el índice no existen todavía ($HOOK / $INDICE)"
   echo "— prod-guard: $pasaron ok, $fallos fallos —"; exit 1
@@ -383,6 +382,61 @@ pasa  "T-1097ab · un comodín con llaves en un argumento de find no es un clien
 pasa  "T-1097ac · un comodín con llaves en un argumento de rg no es un cliente" "rg TODO -g '{sql,db}*' -S"
 pasa  "T-1097ad · una variable en las llaves de un argumento sin el nombre entero" "find . -name \"{sql,\$X}*\" -size +1M"
 
+# ── T-1105 · las banderas de un prefijo según su tabla ────────────────────────────────────────
+# Sin esto, `time -p sqlcmd -S <producción>` pasaba: el freno tomaba `-p` como una bandera con valor y el cliente quedaba
+# escondido como si fuera ese valor. Qué bandera lleva valor lo dice la tabla de cada prefijo (`time` y `command`, ninguna).
+mundo
+frena "T-1105a · time -p delante del cliente" "time -p sqlcmd -S $PROD -Q \"select 1\""
+frena "T-1105b · time -p con el cliente partido en llaves" "time -p sq{l,l}cmd -S $PROD"
+frena "T-1105c · time -p con lo dudoso en llaves" "time -p {sqlcmd,\$X} -S $PROD"
+frena "T-1105d · time -p sin servidor" "time -p sqlcmd -Q \"select 1\""
+frena "T-1105e · sudo -E delante" "sudo -E sqlcmd -S $PROD"
+frena "T-1105f · env -i delante" "env -i sqlcmd -S $PROD"
+frena "T-1105g · env -i con una variable" "env -i A=b sqlcmd -S $PROD"
+frena "T-1105h · sudo -u con su valor" "sudo -u deva sqlcmd -S $PROD"
+frena "T-1105i · nice -n con su valor" "nice -n 5 sqlcmd -S $PROD"
+frena "T-1105j · sudo -R con su valor" "sudo -R /x sqlcmd -S $PROD"
+frena "T-1105k · time solo, como antes" "time sqlcmd -S $PROD"
+frena "T-1105l · command -p delante" "command -p sqlcmd -S $PROD"
+pasa  "T-1105m · time -p contra no-producción" "time -p sqlcmd -S $STAGING -Q \"select 1\""
+pasa  "T-1105n · time -p de un programa que no es cliente" "time -p git status"
+pasa  "T-1105o · time -p de un grep que nombra el cliente" "time -p grep sqlcmd notas.txt"
+# revisión de Fable: otro prefijo detrás de las banderas, y una bandera con valor que la tabla no tiene
+frena "T-1105p · time -p y sudo encadenados" "time -p sudo sqlcmd -Q \"select 1\""
+frena "T-1105q · sudo -E y env encadenados" "sudo -E env sqlcmd -Q \"select 1\""
+frena "T-1105r · time -p, nice y su valor" "time -p nice -n 5 sqlcmd -S $PROD"
+frena "T-1105s · time -p y timeout con su duración" "time -p timeout -s KILL 5 sqlcmd -S $PROD"
+frena "T-1105t · env -a, una bandera con valor que la tabla no tiene" "env -a echo az group delete -n acme-rg --yes"
+frena "T-1105u · el programa time con -o y su archivo" "command time -o echo az group delete -n acme-rg --yes"
+frena "T-1105v · una asignación detrás de time -p" "time -p X=1 sqlcmd -Q \"select 1\""
+frena "T-1105w · time -p y -o con su archivo" "time -p -o /tmp/t.txt sqlcmd -S $PROD"
+pasa  "T-1105x · command -v sólo pregunta si el cliente está instalado" "command -v sqlcmd"
+pasa  "T-1105y · command -pv, igual" "command -pv sqlcmd"
+# un prefijo de otra tabla (caffeinate, setsid…) detrás de otro sigue frenando como en main
+frena "T-1105z · caffeinate detrás de nice -n" "nice -n 5 caffeinate -i sqlcmd -S $PROD -Q \"select 1\""
+frena "T-1105ab · setsid -f detrás de nice -n" "nice -n 5 setsid -f sqlcmd -S $PROD -Q \"select 1\""
+# un prefijo de tabla incompleta comido por la bandera de time lee sus banderas como en main
+frena "T-1105ar · time -p y sudo -u con su valor" "time -p sudo -u deva sqlcmd -Q \"select 1\""
+frena "T-1105as · time -p y nice -n con su valor" "time -p nice -n 5 sqlcmd -Q \"select 1\""
+# y una bandera que la tabla de un env encadenado no conoce no deja su valor como programa
+frena "T-1105ad · env -a encadenado detrás de time -p" "time -p env -a echo az group delete -n acme-rg --yes"
+frena "T-1105ae · env -a encadenado detrás de nice -n" "nice -n 5 env -a echo az group delete -n acme-rg --yes"
+frena "T-1105af · env -iu encadenado detrás de nice -n" "nice -n 5 env -iu echo az group delete -n acme-rg --yes"
+# las banderas de time con valor también juntas o largas, y un prefijo no se come como valor de la bandera de otro
+frena "T-1105ag · time -po encadenado" "nice -n 5 time -po echo az group delete -n acme-rg --yes"
+frena "T-1105ah · time --output encadenado" "nice -n 5 time --output echo az group delete -n acme-rg --yes"
+frena "T-1105ai · el programa time con -po" "command time -po echo az group delete -n acme-rg --yes"
+frena "T-1105aj · sudo -E y time -p -o" "sudo -E time -p -o echo az group delete -n acme-rg --yes"
+frena "T-1105ak · exec -c y time -a -o" "exec -c time -a -o echo az group delete -n acme-rg --yes"
+# pase adversarial: el prefijo que viene detrás de la bandera lee sus banderas con su tabla
+pasa  "T-1105al · time -p command -v sólo pregunta si el cliente está instalado" "time -p command -v sqlcmd"
+pasa  "T-1105am · time -p command -V, igual" "time -p command -V sqlcmd"
+frena "T-1105an · time -p command -p delante del cliente" "time -p command -p sqlcmd -S $PROD"
+# los otros prefijos de tabla completa
+frena "T-1105ao · nohup delante del cliente" "nohup sqlcmd -S $PROD -Q \"select 1\""
+frena "T-1105ap · time -p y nohup delante del cliente" "time -p nohup sqlcmd -S $PROD -Q \"select 1\""
+frena "T-1105aq · builtin delante del cliente" "builtin time -p sqlcmd -S $PROD"
+
 # ── T6 · la puerta sólo en su forma canónica ──────────────────────────────────────────────────
 # Sin esto, una lista negra de envoltorios deja pasar los cinco que la esquivan.
 mundo
@@ -393,6 +447,16 @@ snapshot "" ""
 PUERTA="/opt/tycon/bin/tycon-prod-sql"
 pasa  "T6a · la forma canónica pasa" "$PUERTA $PROD 'select 1'"
 pasa  "T6b · canónica con --max-rows" "$PUERTA $PROD 'select 1' --max-rows 50"
+# T-1129 · la copia del clon honra la raíz de prueba aunque la máquina tenga el freno instalado: con una puerta cuya
+# huella no coincide en esa raíz, la forma canónica frena. Si la costura se ignorara, el freno miraría la /opt/tycon de
+# verdad (o ninguna, en la CI) y la dejaría pasar.
+RAIZ_CAMBIADA="$TMP/raiz-con-puerta-cambiada"
+mkdir -p "$RAIZ_CAMBIADA/opt/tycon/bin"
+printf '#!/bin/sh\necho puerta cambiada\n' > "$RAIZ_CAMBIADA$PUERTA"
+printf '{"%s":"%s"}' "$PUERTA" "0000000000000000000000000000000000000000000000000000000000000000" > "$RAIZ_CAMBIADA/opt/tycon/huellas.json"
+rc="$(corre "$PUERTA $PROD 'select 1'" TYCON_PROD_ROOT="$RAIZ_CAMBIADA")"
+if [ "$rc" = 2 ] && grep -q "la puerta NO coincide" "$TMP/err"; then ok "T-1129 · la copia del clon honra la raíz de prueba: una puerta cambiada frena"
+else no "T-1129 · la copia del clon no honró la raíz de prueba (rc=$rc) — err: $(head -c 160 "$TMP/err")"; fi
 # 6.4 · T10: `--locks` sola es una forma canónica (pasa al cuadro); con cualquier argumento más, se corta
 pasa  "6.4 T10 · la puerta --locks sola pasa al cuadro" "$PUERTA --locks"
 frena "6.4 T10 · la puerta --locks con un argumento se corta" "$PUERTA --locks acme-sql"

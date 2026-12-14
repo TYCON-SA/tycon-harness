@@ -970,6 +970,20 @@ test('T980 PrKeeper_Handoff_OnlyWhenSomeoneWatches @T-980 — sin cuidador, en o
     { repo: REPO, number: 7, folder: path.resolve(folder), session: 'Ana', sid: 's-ana', task: 'T-1' });
 });
 
+// 🔴 Falla con: el traspaso no anota la rama de la carpeta, y close no puede saber que la sigue el cuidador (T-1127); o
+//    anota una rama que no es la del pedido, y close cerraría una sesión con trabajo que nadie mira.
+test('T1127c PrKeeper_Handoff_AnotaLaRamaDelPedido @T-1127 — la rama de la carpeta, sólo si es la del pedido', async () => {
+  const w = mundo();
+  cuidadorVivo(w);
+  const folder = tmp('prk-rama-');
+  spawnSync('git', ['-c', 'maintenance.auto=false', 'init', '-q', '-b', 'wt/7', folder]);
+  const base = { home: w.home, arbol: w.tree, maquina: () => ({ otra: false }), folder, session: 'Ana', task: 'T-1', repo: REPO };
+  assert.strictEqual((await K.handoff({ ...base, number: 7, leer: leido({ sourceBranch: 'refs/heads/wt/7' }) })).code, 0);
+  assert.strictEqual(K.handoffs({ home: w.home }).find((t) => t.number === 7).branch, 'wt/7');
+  assert.strictEqual((await K.handoff({ ...base, number: 8, leer: async () => ({ ok: true, value: { number: 8, state: 'open', draft: false, sourceBranch: 'wt/otra' } }) })).code, 0);
+  assert.strictEqual(K.handoffs({ home: w.home }).find((t) => t.number === 8).branch, null);
+});
+
 // 🔴 Falla con: un repo de Azure DevOps (org/proyecto/repo, con espacios en el proyecto) no se puede traspasar, o
 //    <org>/<repo> no lo encuentra.
 test('T980e PrKeeper_Handoff_AzureKey @T-980 — la clave de tres partes con espacios, y <org>/<repo> si un solo repo declarado la tiene', async () => {

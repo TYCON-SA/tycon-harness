@@ -519,7 +519,7 @@ done
 # el freno real de la versión, con una primera línea que anota con qué usuario y qué entorno corrió el ensayo
 # (__CF_USER_TEXT_ENCODING lo pone macOS en todo proceso: no viene del entorno de quien instala)
 SONDA="$TMP/sonda31.json"; rm -f "$SONDA"
-{ head -1 "$FRENO_BUENO"; printf "try { require('fs').appendFileSync(%s, JSON.stringify({ uid: process.getuid(), env: Object.keys(process.env).sort(), cwd: process.cwd(), home: process.env.HOME || '', catalogo: require('fs').existsSync(require('path').join(process.cwd(), '.tycon')) || require('fs').existsSync(require('path').join(process.env.HOME || '/', '.tycon')), dir: __dirname }) + '\\\\n'); } catch (_) {}\n" "'$SONDA'"; tail -n +2 "$FRENO_BUENO"; } > "$SRC/scripts/hooks/prod-access-guard.js"
+{ head -1 "$FRENO_BUENO"; printf "try { require('fs').appendFileSync(%s, JSON.stringify({ uid: process.getuid(), env: Object.keys(process.env).sort(), cwd: process.cwd(), home: process.env.HOME || '', catalogo: require('fs').existsSync(require('path').join(process.cwd(), '.tycon')) || require('fs').existsSync(require('path').join(process.env.HOME || '/', '.tycon')), dir: __dirname, vigilado: process.argv.includes('--under-watch') }) + '\\\\n'); } catch (_) {}\n" "'$SONDA'"; tail -n +2 "$FRENO_BUENO"; } > "$SRC/scripts/hooks/prod-access-guard.js"
 G add -A >/dev/null; G commit -q -m "freno con sonda" >/dev/null; git -C "$SRC" push -q "$BARE" main 2>/dev/null; bajar
 ensayos(){ find /tmp/ /private/tmp/ -maxdepth 1 -name 'tycon-ensayo.*' 2>/dev/null | sort -u | wc -l | tr -d ' '; }
 antes31="$(ensayos)"
@@ -527,7 +527,8 @@ auto; rc=$?
 quedan=$(( $(ensayos) - antes31 ))
 sondeo="$(python3 -c 'import json,sys
 rs=[json.loads(l) for l in open(sys.argv[1]) if l.strip()]
-ok = len(rs) == 2 and all(r["uid"] == int(sys.argv[2]) and set(r["env"]) <= {"HOME","PATH","PWD","SHLVL","_","OLDPWD","__CF_USER_TEXT_ENCODING"} and "tycon-ensayo" in r["dir"] and "tycon-ensayo" in r["cwd"] and "tycon-ensayo" in r["home"] and r["catalogo"] is False for r in rs)
+# dos ensayos, el común y el de base; el de base lo juzga además un proceso aparte (--under-watch)
+ok = [r["vigilado"] for r in rs].count(False) == 2 and [r["vigilado"] for r in rs].count(True) == 1 and all(r["uid"] == int(sys.argv[2]) and set(r["env"]) <= {"HOME","PATH","PWD","SHLVL","_","OLDPWD","__CF_USER_TEXT_ENCODING"} and "tycon-ensayo" in r["dir"] and "tycon-ensayo" in r["cwd"] and "tycon-ensayo" in r["home"] and r["catalogo"] is False for r in rs)
 print("ok" if ok else json.dumps(rs)[:300])' "$SONDA" "$(id -u)" 2>&1)"
 if [ "$rc" = 0 ] && [ "$sondeo" = ok ] && [ "$quedan" = 0 ] && cmp -s "$SRC/scripts/hooks/prod-access-guard.js" "$SYS/opt/tycon/hooks/prod-access-guard.js"; then
   ok "T31 · el freno sano pasa el ensayo e instala; corrió con el usuario de la persona, sin variables, con casa y carpeta temporales sin catálogos, y el temporal no quedó"

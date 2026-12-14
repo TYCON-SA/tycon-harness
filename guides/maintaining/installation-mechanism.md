@@ -245,7 +245,7 @@ reconoce el clon re-apuntado por su constancia.
 `scripts/lib/skills-dir.js`, de dos formas. Para **escribir** en la máquina (los hooks de `settings.json`, el paso de
 terceros, el informe de piezas) usan lo instalado (`~/.claude/agent-skills`) mientras exista, y no leen
 `TYCON_SKILLS_DIR`: una variable que apunta a un clon de trabajo no re-apunta los hooks de una máquina. Para **correr**
-las seis suites rápidas de cada arranque, el `.sh` sigue la regla de quien lee —la variable › el propio clon si trae las
+las suites rápidas de cada arranque, el `.sh` sigue la regla de quien lee —la variable › el propio clon si trae las
 skills › lo instalado—, y si dan rojo la línea dice de qué raíz salieron. En la transición eso quiere decir: los hooks
 siguen corriendo desde el clon viejo, y las suites rápidas prueban las skills que trae el clon del arnés.
 
@@ -776,7 +776,9 @@ archivo. Cuando la capa saca un revisor, sus dos archivos se borran **en ese mis
 el commit de la capa, así un cambio sólo de la capa redespliega— y sólo si siguen siendo los que se escribieron; uno editado
 a mano queda y se dice. Sin un `.tycon-team.json` legible o con un refresco a medias no se borra nada. La paridad
 (`harness-audit.js --parity`) compara cada revisor de la capa contra lo que el generador escribiría ahora, y `uninstall` y
-`doctor` cuentan esos archivos como piezas de Codex. Una máquina con clon (`generate.js --deploy`) hace lo de siempre.
+`doctor` cuentan esos archivos como piezas de Codex. `uninstall` borra los dos archivos de un revisor —de la capa o de la
+versión— sólo si son byte a byte los que escribió el arnés: lo prueba el registro, el hash que la pieza guardó al registrarse o
+lo que el árbol despliega. Uno editado a mano, o sin ninguna de las tres pruebas, queda y se dice. Una máquina con clon (`generate.js --deploy`) hace lo de siempre.
 
 **Publicar la capa.** El repo del equipo se llena desde el interno con `node scripts/publishing/team-repo.js plan`
 (no escribe: dice qué entra, cambia o sale y sobre qué punta del repo del equipo se calculó) y `push --expect <esa punta>`

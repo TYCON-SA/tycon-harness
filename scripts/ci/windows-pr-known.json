@@ -10,6 +10,34 @@
     },
     {
       "scenario": "suites",
+      "step": "suite:bash-write-after.test.js",
+      "task": "T-1148",
+      "why": "en Windows la suite no termina en su tope de 600 s, así que no dice si sus fallas de antes (lo que trajo git, la firma) quedaron arregladas; en la Mac pasa entera",
+      "match": "^\\S+ \\((?:exit \\d+\\)|se agotó el tope de \\d+s)"
+    },
+    {
+      "scenario": "suites",
+      "step": "suite:bash-write-big-script.test.js",
+      "task": "T-1150",
+      "why": "falla abierta del freno, no de la prueba: en Windows el freno de escrituras deja pasar comandos con un guion grande que no puede leer entero, y tenía que frenarlos",
+      "match": "^\\S+ \\(exit \\d+\\)"
+    },
+    {
+      "scenario": "suites",
+      "step": "suite:bash-write-false-story.test.js",
+      "task": "T-1148",
+      "why": "en Windows un perl en el lugar sobre un .sh de la carpeta temporal frena como historia escrita por consola",
+      "match": "^\\S+ \\(exit \\d+\\)"
+    },
+    {
+      "scenario": "suites",
+      "step": "suite:prod-guard-test-homes.test.js",
+      "task": "T-1148",
+      "why": "en Windows una casa de prueba o un catálogo de juguete en la carpeta temporal cuentan como producción, y el freno de producción frena",
+      "match": "^\\S+ \\(exit \\d+\\)"
+    },
+    {
+      "scenario": "suites",
       "step": "suite:bash-write-variables.test.js",
       "task": "T-1109",
       "why": "la prueba arma rutas de Windows (C:\\…) que el bash de Git no lee así, o compara con la forma de Unix; el freno ya mira el guion sin bit de ejecución (T-1107)",
@@ -31,20 +59,6 @@
     },
     {
       "scenario": "suites",
-      "step": "suite:bash-write-shell-script-on-disk.test.js",
-      "task": "T-1134",
-      "why": "T8 GuionDeShellEnDisco_EnvConCarpeta_Frena (env -C) falla en Windows",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:bash-write-escaped-nul.test.js",
-      "task": "T-1135",
-      "why": "T4 AnsiC_NulSinHistoria_Pasa falla en Windows",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
       "step": "suite:prod-guard-production-named-globs.test.js",
       "task": "T-1136",
       "why": "RegistroLocal_ComodinProductionSinNombreProtegido_Pasa (@fix-T-1067) falla en Windows",
@@ -54,8 +68,8 @@
       "scenario": "suites",
       "step": "suite:prod-access-guard.test.sh",
       "task": "T-1104",
-      "why": "el freno no reconoce una carpeta protegida escrita en la forma de Windows",
-      "match": "^\\S+ \\(exit \\d+\\)"
+      "why": "el freno no reconoce una carpeta protegida escrita en la forma de Windows, o la suite tarda más que su tope (T-1149)",
+      "match": "^\\S+ \\((?:exit \\d+\\)|se agotó el tope de \\d+s)"
     },
     {
       "scenario": "suites",

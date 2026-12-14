@@ -274,7 +274,8 @@ test('Constancias_TarALaSalida_LeeLasLetras', () => {
 
 // 🔴 Falla con (T-1140): las suites copiaban el árbol con `( … tar cf - … ) | ( cd "$1" && tar xf - )` y, con un byte
 // distinto de main, el freno las frenaba: «no se puede ver si trae una constancia». Copian con
-// scripts/tests/lib/copy-tree.sh. El freno sigue igual: un `tar | tar` de otra suite lo frena.
+// scripts/tests/lib/copy-tree.sh. Un `tar | tar` que extrae en el repo sigue frenando; uno al laboratorio de la suite,
+// no (`Constancias_TarAlLaboratorioDeLaSuite_Pasa`).
 test('Constancias_SuitesDelInstaladorCambiadas_SePuedenCorrer', () => {
   const repo = repoDePrueba();
   try {
@@ -297,5 +298,87 @@ test('Constancias_SuitesDelInstaladorCambiadas_SePuedenCorrer', () => {
     ]) {
       assert.match(motivo(correr(cambiada('bench-git-deterministic.test.sh', escribe))), /nueva\.json|tar xf -/, `frena: ${escribe}`);
     }
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con (T-1141): una suite que copia el árbol a su laboratorio con un `tar | tar` frenaba con «no se puede ver si
+// trae una constancia» apenas era distinta de main: la carpeta de destino es una variable que el guion arma con `mktemp
+// -d` (asignada varias veces, con una subcarpeta, pasada a una función), y el freno la resolvía contra el repo.
+test('Constancias_TarAlLaboratorioDeLaSuite_Pasa', () => {
+  const repo = repoDePrueba();
+  try {
+    const correr = corredor(repo);
+    fs.mkdirSync(path.join(repo, 'scripts', 'tests'), { recursive: true });
+    const guion = (nombre, texto) => {
+      fs.writeFileSync(path.join(repo, 'scripts', 'tests', nombre), `${texto}\n`);
+      return `bash scripts/tests/${nombre}`;
+    };
+    // las suites del arnés que copian así, con un renglón distinto de main
+    for (const nombre of ['harness-profile.test.sh', 'harness-parity.test.sh', 'profile-equivalence.test.sh', 'installer-ps1-codex-only.test.sh',
+      'claude-md-blocks.test.sh', 'installer-shared-pieces.test.sh']) {
+      const r = correr(guion(nombre, `${fs.readFileSync(path.join(__dirname, nombre), 'utf8')}\n# cambiada`));
+      assert.ok(!frena(r), `pasa: ${nombre}: ${motivo(r)}`);
+    }
+    const pasan = [
+      'LAB=$(mktemp -d); mkdir -p "$LAB/a"\nLAB=$(mktemp -d)\ntar -C sub -cf - . | tar -C "$LAB/tree" -xf -',
+      'T="$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX")" && T="$(cd "$T" && pwd -P)"\nCLONE="$T/clone"\n( cd sub && tar cf - . ) | ( cd "$CLONE" && tar xf - )',
+      'T=$(mktemp -d)\ncopia() { # copia <dir>\n  ( cd sub && tar cf - . ) | ( cd "$1" && tar xf - )\n}\nA="$T/a"; copia "$A"\ncopia "$T/b"',
+      'T=$(mktemp -d)\nfor f in "$T"/*; do echo "$f"; done\nD="$T/eq/repo"\ntar -C sub -cf - . | tar -xf - -C "$D"',
+    ];
+    for (const [i, t] of pasan.entries()) { const r = correr(guion(`pasa-${i}.test.sh`, t)); assert.ok(!frena(r), `pasa: ${t}: ${motivo(r)}`); }
+    const frenan = [
+      // la carpeta puede ser el repo: otra asignación, un `read`, un `for` que la cambia, un `cd` sin subcarpeta
+      'LAB=$(mktemp -d)\nLAB=.\ntar -C sub -cf - . | tar -C "$LAB/tree" -xf -',
+      'LAB=$(mktemp -d)\nread -r LAB < lista\ntar -C sub -cf - . | tar -C "$LAB/tree" -xf -',
+      'for LAB in . sub; do tar -C sub -cf - . | tar -C "$LAB/tree" -xf -; done',
+      'T=$(mktemp -d)\n( cd sub && tar cf - . ) | ( cd "$T" && tar xf - )',
+      'T=$(mktemp -d)\nD="$T/../sub"\n( cd sub && tar cf - . ) | ( cd "$D" && tar xf - )',
+      'T=$(mktemp -d "$PWD/x.XXXXXX")\ntar -C sub -cf - . | tar -C "$T/a" -xf -',
+      'D="$X/repo"\ntar -C sub -cf - . | tar -xf - -C "$D"',
+      // la función también se llama con una carpeta que no es del laboratorio
+      'T=$(mktemp -d)\ncopia() {\n  ( cd sub && tar cf - . ) | ( cd "$1" && tar xf - )\n}\ncopia "$T/a"\ncopia "$PWD/b"',
+      // el mismo `tar` también sin el `cd` delante
+      'T=$(mktemp -d)\n( cd sub && tar cf - . ) | ( cd "$T/a" && tar xf - )\n( cd sub && tar cf - . ) | tar xf - )',
+      // otra asignación en el mismo renglón, entre comillas, un `select`, o un `shift` en la función (revisión de Fable)
+      'LAB=$(mktemp -d) || LAB=.\ntar -C sub -cf - . | tar -C "$LAB/tree" -xf -',
+      'T=$(mktemp -d); D="$T/a"; D=sub\ntar -C sub -cf - . | tar -xf - -C "$D"',
+      'LAB=$(mktemp -d)\nexport "LAB=$PWD"\ntar -C sub -cf - . | tar -C "$LAB/tree" -xf -',
+      'LAB=$(mktemp -d)\nselect LAB in . sub; do break; done\ntar -C sub -cf - . | tar -C "$LAB/tree" -xf -',
+      'T=$(mktemp -d)\ncopia() {\n  shift\n  ( cd sub && tar cf - . ) | ( cd "$1" && tar xf - )\n}\ncopia "$T/a" "$PWD/b"',
+    ];
+    for (const [i, t] of frenan.entries()) assert.ok(frena(correr(guion(`frena-${i}.test.sh`, t))), `frena: ${t}`);
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con (T-1142): una copia de carpeta con un origen que no se puede ver pasaba, y la CI la miraba recién después:
+// una `.github` o `.tycon` copiada adentro de un repo, o el contenido entero de una carpeta (`"$V/."`, `"$V/"`) copiado a
+// la raíz de un repo, pueden traer constancias. Una subcarpeta cualquiera, un archivo, o una copia a otra subcarpeta o a
+// una carpeta temporal siguen pasando.
+test('Constancias_CopiaDeCarpetaSinOrigen_Frena', () => {
+  const repo = repoDePrueba();
+  try {
+    const correr = corredor(repo);
+    const frenan = [
+      'cp -R "$F/.github" .',
+      'V="$(mktemp -d)"; cp -R "$V/.github" .',
+      'V="$(mktemp -d)"; cp -R "$V/." .',
+      'V="$(mktemp -d)"; rsync -a "$V/" ./',
+      'cp -R "$F" .',
+      'cp -R "$F/.tycon" sub/',
+    ];
+    for (const c of frenan) assert.ok(frena(correr(c)), `frena: ${c}`);
+    const pasan = [
+      'cp -R "$F/scripts" .',
+      'cp "$F/plantilla.md" .',
+      'cp -R "$F/." sub/',
+      'cp -R /tmp/no-existe/x .',
+      'V=$(mktemp -d); cp -R "$V/." "$V/copia"',
+      // mover o enlazar no es copiar una carpeta entera, y un comodín no trae una carpeta con punto (revisión de Fable)
+      'mv "$F" .',
+      'ln -s "$X" .',
+      'mv build/* .',
+      'cp -r plantillas/* .',
+    ];
+    for (const c of pasan) assert.ok(!frena(correr(c)), `pasa: ${c} — ${motivo(correr(c))}`);
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }
 });

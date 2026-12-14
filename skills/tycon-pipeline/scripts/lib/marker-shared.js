@@ -157,7 +157,7 @@ function paraOtraSesion(argv) {
   // el plan sin --approved ni --terminal es la firma de otra sesión sin su cita: se dice qué falta y el comando, sin firmar
   if (t && t.si && !t.si(argv) && t.sinCita && t.sinCita(argv) && s && s.otherSession === 'yes') {
     const paso = `${argv[2]} ${argv[3]}`;
-    no(`«${paso}» firma el plan de otra sesión y le falta la cita de la persona que lo aprobó. Con la cita, el freno arma el cuadro: node ${MARKER_JS} ${paso} --approved '<la cita de la persona>' --for-session ${PEDIDA}; o en la terminal de la persona: node ${MARKER_JS} ${paso} --terminal --for-session ${PEDIDA}`);
+    no(`«${paso}» firma el plan de otra sesión y le falta la cita de la persona que lo aprobó. Con la cita, el freno arma el cuadro: node ${require('./portable-tools.js').consolePath(MARKER_JS)} ${paso} --approved '<la cita de la persona>' --for-session ${PEDIDA}; o en la terminal de la persona: node ${require('./portable-tools.js').consolePath(MARKER_JS)} ${paso} --terminal --for-session ${PEDIDA}`);
   }
   if (!t || (t.si && !t.si(argv)) || !s || s.otherSession !== 'yes') no(`«${argv.slice(2, 4).join(' ')}» no es una firma que se pida para otra sesión`);
   if (t.nombra && String(argv[t.nombra] || '').replace(/[/\\]/g, '_') !== PEDIDA) no(`el comando nombra la sesión ${argv[t.nombra]}, y la firma es para ${PEDIDA}`);

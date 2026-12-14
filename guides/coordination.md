@@ -91,6 +91,12 @@ abrir, mira dos cosas, en orden, y si una falla no abre y dice por qué:
 1. El nombre: sólo letras, números, guion y guion bajo, y que no lo use otra sesión viva.
 2. El tope: si ya trabajan tantas como el tope, no abre.
 
+**El encargo en un archivo.** Cuando el encargo nombra comandos (el texto de una ficha sobre un freno, un «sed -i»), va
+en un archivo con `--task-file <archivo>`, en lugar de `-- <encargo>`. Escrito en la consola, el freno de las escrituras
+lo lee como un comando de la coordinadora y puede frenar el `open`. Con el archivo, el texto no pasa por la consola. El
+archivo va en UTF-8, o en UTF-16 con su marca (el que escribe PowerShell 5.1). Un archivo que no se lee, vacío, que no es
+texto o junto con un encargo después de `--` es un error, y no abre.
+
 **Los nombres de las sesiones nuevas.** Sin `--name` (o con `--name auto`), `open` toma el primer nombre libre de
 `coordination.session_names`. Agotada la lista, sigue con número: `Tero-2`, `Hornero-2`, y después `Tero-3`. Sin esa
 configuración no abre y pide el nombre, como siempre; por eso «auto» ya no sirve como nombre de una sesión. Con
@@ -191,6 +197,14 @@ cuadro pendiente en su ficha, y una sesión relanzada puede volver con él (se v
 `relaunch` mira cómo vuelve la sesión: si vuelve con un cuadro abierto, sale con 1 y dice que hace falta una sesión nueva,
 con el `stop` y el `open` en la misma carpeta, y la ruta de su conversación para que el encargo nuevo diga dónde quedó.
 
+**Una sesión de fondo de otra cuenta.** Si la máquina cambia de cuenta de Claude, Claude Code no manda nada a nombre de
+una sesión de fondo que arrancó con la otra. Cada mensaje que le llega termina en un error («This session belongs to
+another account, so nothing was sent») y la sesión queda quieta, sin cuadro en su archivo de sesión. Pasó el 14/12 con
+nueve sesiones de la MacBook: los mensajes se perdieron durante una hora y media. `status`, el aviso y `owner-wait` la
+cuentan entre las trabadas, «no recibe mensajes», leyendo el último renglón de su conversación. La destraba la persona,
+con `claude attach <nombre>`, eligiendo la cuenta; si nadie puede, hace falta una sesión nueva. También cuenta como
+cuadro lo que la ficha de fondo de Claude Code dice que necesita de la persona, si no es la espera que anotó la sesión.
+
 `open` pasa el encargo tal cual al lanzador, sin revisarlo: lo que diga no firma nada (ver «Las firmas del dueño»).
 
 Con Codex, las sesiones las abre el dueño: Codex no tiene un lanzador de sesiones de fondo con nombre.
@@ -238,8 +252,13 @@ cerrar mira cuatro cosas, y si falta una no cierra y dice cuál:
    suelto. Lo que otra sesión tomó en ese puesto después no es de la que cierra, aunque la otra haya arrancado en otra
    carpeta: cada vez que se toma o se suelta un puesto queda anotado quién lo hizo, y el cierre lo lee. Por lo mismo, un
    puesto que la sesión tomó lejos de su carpeta de arranque se mira igual: si sigue tomado o dejó ahí una rama sin
-   entrar, no cierra.
+   entrar, no cierra. La excepción es la sesión que traspasó su pedido al cuidador (abajo, «El pedido se traspasa al
+   abrirlo»): la rama del pedido no tiene que haber entrado, porque la sigue el cuidador. Vale si el cuidador está vivo,
+   si el traspaso anotó esa rama desde esta misma carpeta y si la rama está empujada. El cierre lo dice.
 4. Que no tenga una corrida ni un arreglo rápido abiertos.
+
+Cuando `close` no cierra, su «no» queda anotado para el aviso de cada turno: mientras la sesión no se mueva, el aviso no
+vuelve a pedir que la cierres, y dice por qué no se puede.
 
 Lo que no puede mirar (una carpeta que no anotó o que ya no está, git que no contesta, un registro ilegible) sale como
 «no sé», y tampoco cierra. Con todo limpio corre `claude stop` y `claude rm` con el id de la sesión.
@@ -360,7 +379,8 @@ Seis reglas de la coordinadora, para cualquier organización:
   plataforma en ese momento. Si no, sale 1
   y la sesión sigue con su pedido hasta que quede en verde o encolado, como antes. Un pedido que espera una firma se
   traspasa después de commitear la constancia. El turno de la coordinadora dice una vez «traspasó su pedido al
-  cuidador: cerrala ya», y a esa sesión no le ofrece lo liviano.
+  cuidador: cerrala ya», y a esa sesión no le ofrece lo liviano. Si todavía trabaja, dice que la cierres cuando quede
+  quieta. Si su carpeta tiene cambios sin commitear, o `close` ya se negó, dice que no la cierres todavía y por qué.
 - **Las sesiones le escriben a la coordinadora en cuatro casos y nada más**: un pedido traspasado o listo para encolar,
   una firma, una traba o una decisión (pedir un turno es una), y una falla nueva del arnés. Nunca para dar el estado («recibido», «sigo esperando la CI»). Por
   qué: cada mensaje despierta a la coordinadora y le hace releer todo su contexto. `coordination.js open` lo pone en el
@@ -509,7 +529,11 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   sesión no lo toma, o al cerrarse esa sesión, y la fila pasa a la siguiente. La sesión que lo dejó vencer sale de la
   fila: no lo vuelve a recibir hasta que se anote de nuevo (otro «esperá»). Por qué: el 13/12 Armani-6 quedó sola en la
   fila y el turno se le dio otra vez en cada vuelta durante 25 minutos sin que corriera nada. Una sesión que nunca recibió un «esperá»
-  toma el turno libre como siempre. La espera anotada vale tres horas; una sesión que ya no va a correr sale de la fila con `heavy-turn.js drop-wait` (o al soltar con `release --process`), y a otra la saca sólo la coordinadora, con `drop-wait --session <sesión>`. La suite rápida del arranque no es un portón: no se
+  toma el turno libre como siempre, salvo que otra espere en la fila: entonces sale con el «esperá» y queda anotada
+  detrás. Por qué: el 14/12 el turno quedó libre unos segundos y una sesión encadenó otra tanda con otra esperando desde
+  hacía media hora (T-1176). Tampoco guarda su lugar para el paso siguiente (`next`) con otra esperando. La coordinadora
+  no frena: ella reparte el turno. Si la primera de la fila espera un pase, el segundo lugar queda sin usar: el pase
+  arranca apenas termine lo que corre, sin otra ejecución grande al lado que lo atrase. La espera anotada vale tres horas; una sesión que ya no va a correr sale de la fila con `heavy-turn.js drop-wait` (o al soltar con `release --process`), y a otra la saca sólo la coordinadora, con `drop-wait --session <sesión>`. La suite rápida del arranque no es un portón: no se
   anota ni gasta el «arrancá» de su sesión. Las pruebas de lo tocado que corre el empuje respetan la fila y el
   «arrancá», pero su «esperá» no anota a la sesión: esperar la CI no es pedir el turno, y con el turno ocupado el
   empuje sale sin medirlas. Si la coordinadora se cierra o deja de estar designada, todo vuelve a lo
@@ -524,7 +548,10 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   qué y hasta cuándo; se pisa sólo con `--replace`, y el mensaje dice a quién avisarle. El 8/12 la coordinadora reservó
   encima de la reserva de otra sesión sin enterarse. La reserva es una sola: el segundo pase y los que siguen van con
   el pase extra (arriba), no con otra reserva. El segundo lugar del turno, el que se da con memoria libre, es sólo para
-  ejecuciones grandes de pruebas: no sirve para un segundo pase ni para reservar dos veces.
+  ejecuciones grandes de pruebas: no sirve para un segundo pase ni para reservar dos veces. Con una ejecución grande
+  corriendo, a la sesión que espera un pase o un Workflow el aviso no le ofrece el segundo turno y `grant` no le da el
+  «arrancá»: espera que termine. Los dos leen la misma regla (`heavy-turn.js secondTurnBlocked`); el 14/12 el aviso
+  mandaba reservarle el segundo turno y `reserve` lo negaba (T-1176).
   El 12/12 la coordinadora creyó que la memoria daba para reservar a dos sesiones (T-975). La del mismo dueño (y la propia de la coordinadora, sin `--to`) se
   cambia como siempre, y la de una sesión ya cerrada se reemplaza diciéndolo. Se suelta con `heavy-turn.js release --reserve`, vence a los 90 minutos (una tanda de revisores o un
   pase; las tres horas son las de una suite) y, si se cerraron la sesión que la puso y la sesión para la que es, a los 10.
@@ -1729,7 +1756,7 @@ la de un producto. Cada una, con su porqué.
 | Mirar la sesión que pasó el doble de lo que dijo | nadie | La duración la dijo en un mensaje, no en un dato. |
 | Dimensionar antes de asignar | nadie | Es criterio de la coordinadora. |
 | Una sesión que termina se cierra | aviso | El aviso de las sesiones de fondo quietas, pasados 15 minutos; a la que dejó su ficha en un pedido le dice que la cierre cuando entre, y a la que lo traspasó al cuidador, que la cierre ya, sin ofrecerle trabajo. |
-| Una ficha por sesión | aviso | El aviso de cada turno de la coordinadora, una vez por sesión: la que lo último que anotó es que espera su pedido (la CI, la cola, que entre o que lo encolen; no un turno, un pase, los revisores, una firma ni una decisión) «dejó su ficha en un pedido», y la que después anotó otro número T-n, «anotó T-n». La que traspasó su pedido (`pr-keeper.js hand-off`, con el cuidador vivo): «cerrala ya». A ésas no les ofrece lo liviano, y el freno de nadie quieto no las cuenta. Lee el registro de `marker.js doing` del último día, la nota de ahora y los traspasos del cuidador; no frena. El traspaso no se anota si nadie miraría el pedido (sin cuidador vivo, otro repo o un borrador). |
+| Una ficha por sesión | aviso | El aviso de cada turno de la coordinadora, una vez por sesión: la que lo último que anotó es que espera su pedido (la CI, la cola, que entre o que lo encolen; no un turno, un pase, los revisores, una firma ni una decisión) «dejó su ficha en un pedido», y la que después anotó otro número T-n, «anotó T-n». La que traspasó su pedido (`pr-keeper.js hand-off`, con el cuidador vivo): «cerrala ya»; si trabaja, cuando quede quieta, y con cambios sin commitear o un «no» de `close`, todavía no. A ésas no les ofrece lo liviano, y el freno de nadie quieto no las cuenta. Lee el registro de `marker.js doing` del último día, la nota de ahora y los traspasos del cuidador; no frena. El traspaso no se anota si nadie miraría el pedido (sin cuidador vivo, otro repo o un borrador). |
 | Las sesiones le escriben a la coordinadora sólo en cuatro casos | nadie | `coordination.js open` lo pone en el encargo de cada sesión que abre; ningún control mira los mensajes. |
 | Una sesión que espera una firma recibe lo liviano | aviso | El aviso de cada turno de la coordinadora: nombra a la sesión de fondo que anotó que espera algo de afuera, con hasta tres filas livianas del tablero; a la que dejó su ficha en un pedido, no, y propone una sesión nueva para una historia si hay lugar y memoria. Con dos o más en la fila del portón, dice a cuáles parar y qué ejecución detenida con plan firmado reabrir. Una sesión que no anotó su espera no se ve. |
 | Ordenar los trabajos que tocan el mismo archivo | aviso | `/wip`, `coordination.js status` y el aviso de cada turno de la coordinadora (una vez por cada cambio) dicen «Mismo archivo: A y B declaran X» (un renglón por cada juego de trabajos) cuando dos trabajos vivos de la máquina declaran el mismo archivo: los de su historia (`files_to_modify`, `files_to_create`) o la lista de su arreglo rápido. Se compara por el repo principal, así que dos copias del mismo repo coinciden. No cuentan la lista de suites, el estado del sprint ni `todo.md`. No frena ni ordena: el orden lo decide la coordinadora. Lo de otra máquina no se ve (`scripts/lib/shared-files.js`). |

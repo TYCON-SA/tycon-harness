@@ -199,6 +199,15 @@ why `relaunch` watches how the session comes back: if it comes back with a dialo
 session is needed, with the `stop` and the `open` in the same folder, and the path of its conversation so the new task
 can say where it left off.
 
+**A background session of another account.** If the machine switches Claude accounts, Claude Code sends nothing on
+behalf of a background session that started with the other one. Every message it receives ends in an error («This
+session belongs to another account, so nothing was sent») and the session stays idle, with no dialog in its session
+file. It happened on 14/12 with nine sessions on the MacBook: messages were lost for an hour and a half. `status`, the
+notice and `owner-wait` count it among the stuck ones, «no recibe mensajes» (gets no messages), by reading the last line
+of its conversation. The person unblocks it with `claude attach <name>`, choosing the account; if nobody can, a new
+session is needed. What Claude Code's background record says it needs from the person also counts as a dialog, unless it
+is the wait the session recorded itself.
+
 `open` passes the task to the launcher as is, without reviewing it: nothing it says signs anything (see «The owner's
 signatures»).
 
@@ -248,8 +257,14 @@ closing it checks four things, and if one is missing it does not close and says 
    another session took in that slot afterwards is not the closing one's, even if the other started in another folder:
    every time a slot is taken or released, who did it is recorded, and closing reads it. For the same reason, a slot the
    session took away from its starting folder is checked too: if it is still taken or holds a branch that did not get
-   in, it does not close.
+   in, it does not close. The exception is the session that handed its pull request off to the keeper (below, «The pull
+   request is handed off when opened»): the pull request's branch does not have to be in, because the keeper follows it.
+   It holds if the keeper is alive, if the handoff recorded that branch from this same folder and if the branch is
+   pushed. The close says so.
 4. That it has no open run and no open quick fix.
+
+When `close` does not close, its «no» is recorded for the turn notice: while the session does not move, the notice
+does not ask you to close it again, and says why it cannot be closed.
 
 What it cannot look at (a folder it did not record or that is gone, git not answering, an unreadable record) comes out
 as «no sé» (I don't know), and it does not close either. With everything clean it runs `claude stop` and `claude rm`
@@ -372,7 +387,9 @@ Six rules for the coordinator, for any organization:
   will watch the pull request: with the keeper alive on this machine, the repo among the ones it watches and the pull
   request open and not a draft, read from the platform at that moment. Otherwise it exits 1 and the session keeps its pull request until it is green or queued, as
   before. A pull request that waits for a signature is handed off after committing the record. The coordinator's turn
-  says once «traspasó su pedido al cuidador: cerrala ya», and that session is not offered light work.
+  says once «traspasó su pedido al cuidador: cerrala ya», and that session is not offered light work. If it is still
+  working, it says to close it once it is idle. If its folder has uncommitted changes, or `close` already refused, it
+  says not to close it yet, and why.
 - **Sessions write to the coordinator in four cases and no more**: a pull request handed off or ready to queue, a
   signature, a block or a decision (asking for a turn is one), and a new harness failure. Never to give their status ("received", "still waiting for the CI"). Why: each
   message wakes the coordinator and makes her reread all her context. `coordination.js open` puts it in the task of
@@ -518,7 +535,7 @@ The harness controls this, not anyone's memory:
   expires after 10 minutes if its session does not take it, or when that session closes, and the queue moves to the next
   one. The session that let it expire leaves the queue: it does not get it again until it is noted anew (another
   «wait»). Why: on 13/12 Armani-6 was alone in the queue and got the turn again on every round for 25 minutes with
-  nothing running. A session that never got a «wait» takes a free turn as always. A noted wait lasts three hours; a session that will not run anymore leaves the queue with `heavy-turn.js drop-wait` (or when it lets go with `release --process`), and only the coordinator removes another one, with `drop-wait --session <session>`. The startup quick
+  nothing running. A session that never got a «wait» takes a free turn as always, unless another one waits in the queue: then it gets the «wait» and is noted behind. Why: on 14/12 the turn was free for a few seconds and a session chained another batch while another one had been waiting for half an hour (T-1176). Nor does it keep its place for the next step (`next`) while another one waits. The coordinator is not held: she hands out the turn. If the first in the queue waits for a pass, the second place stays unused: the pass starts as soon as the run ends, with no other large run beside it to delay it. A noted wait lasts three hours; a session that will not run anymore leaves the queue with `heavy-turn.js drop-wait` (or when it lets go with `release --process`), and only the coordinator removes another one, with `drop-wait --session <session>`. The startup quick
   suite is not a gate: it is not noted and does not spend its session's «arrancá». The tests of what changed that a
   push runs respect the queue and the «arrancá», but their «wait» does not note the session: waiting for CI is not
   asking for the turn, and with the turn taken the push goes out without measuring them. If the coordinator closes or stops
@@ -534,7 +551,7 @@ The harness controls this, not anyone's memory:
   exits 77 and says whose it is, what for and until when; it is overwritten only with `--replace`, and the message says
   whom to tell. On 8/12 the coordinator reserved over another session's reservation without noticing. There is a single
   reservation: the second pass and the ones after it go with the extra pass (above), not with another reservation. The second place of the turn, given with free memory, is only for large
-  test runs: it does not serve for a second pass nor for reserving twice. On 12/12 the coordinator believed the memory allowed reserving for two sessions
+  test runs: it does not serve for a second pass nor for reserving twice. With a large run going, the notice does not offer the second turn to a session waiting for a pass or a Workflow, and `grant` does not give it the «go»: it waits until the run ends. Both read the same rule (`heavy-turn.js secondTurnBlocked`); on 14/12 the notice said to reserve the second turn for it and `reserve` refused (T-1176). On 12/12 the coordinator believed the memory allowed reserving for two sessions
   (T-975). One with the same
   owner (and the coordinator's own, without `--to`) changes as always, and one of a closed session is replaced saying
   so. `heavy-turn.js release --reserve` frees it; it expires after 90 minutes (a round of

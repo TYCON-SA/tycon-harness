@@ -570,6 +570,13 @@ function abreComillasDobles(s, pos) {
   return fin === '' || fin === '(';
 }
 
+// una carpeta absoluta para mktemp, con `/`: en Windows también la que trae unidad (`C:\Temp`, `C:/Temp`; `C:Temp` es
+// relativa a la carpeta de esa unidad). null si es relativa
+const absolutaConBarras = (v) => {
+  if (v.startsWith('/')) return v;
+  return process.platform === 'win32' && /^[A-Za-z]:[\\/]/.test(v) ? v.split('\\').join('/') : null;
+};
+
 /**
  * La carpeta que crea un `$(mktemp …)` asignado a una variable, con sus `X` sin reemplazar (`/tmp/probe.XXXXXX`), o
  * null si no se sabe. Lo que importa es DÓNDE queda: la cantidad de carpetas es la misma que la del molde, así que un
@@ -595,7 +602,7 @@ function carpetaDeMktemp(crudo, pos, asigs, env) {
     if (p === '-t' || p === '-p') {
       const v = w[i + 1];
       if (!v || v.startsWith('-')) return null;
-      if (p === '-t') prefijo = v; else if (v.startsWith('/')) carpeta = v; else return null;
+      if (p === '-t') prefijo = v; else { carpeta = absolutaConBarras(v); if (!carpeta) return null; }
       i++;
       continue;
     }
@@ -606,8 +613,8 @@ function carpetaDeMktemp(crudo, pos, asigs, env) {
     if (asigs.some((x) => x.nombre === 'TMPDIR' && x.pos < pos)) return null;
     const v = Object.prototype.hasOwnProperty.call(env, 'TMPDIR') ? String(env.TMPDIR || '') : '';
     // un TMPDIR relativo mktemp lo usa relativo (cae en la carpeta del comando): no se sabe
-    if (v && !v.startsWith('/')) return null;
-    return (v || '/tmp').replace(/\/+$/, '') || null;
+    const abs = v ? absolutaConBarras(v) : '/tmp';
+    return abs && abs.replace(/\/+$/, '') || null;
   };
   if (carpeta) return `${carpeta.replace(/\/+$/, '')}/${molde && !molde.includes('/') ? molde : 'tmp.XXXXXXXXXX'}`;
   if (prefijo !== null) { const b = tmpdir(); return b && !prefijo.includes('/') ? `${b}/${prefijo}.XXXXXXXX` : null; }

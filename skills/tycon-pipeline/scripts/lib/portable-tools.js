@@ -255,7 +255,17 @@ function execTool(bin, args = [], opts = {}, ctx = {}) {
 function consolePath(p, platform = process.platform) {
   let s = String(p == null ? '' : p);
   if (platform === 'win32') s = s.replace(/\\/g, '/');
-  if (/^[A-Za-z0-9_./:@+=,-]+$/.test(s)) return s;
+  return consoleArg(s);
+}
+
+/**
+ * Un argumento de un comando que el arnés le da a una persona, citado con la regla de `consolePath()` pero sin tocar
+ * sus `\`: un motivo o una regla llegan al comando copiado tal cual se escribieron. Uno vacío va como `""`.
+ */
+function consoleArg(a) {
+  const s = String(a == null ? '' : a);
+  // sin comillas sólo lo común; un «=» al principio no, porque zsh lo lee como la ruta de un programa
+  if (/^[A-Za-z0-9_./:@+,-][A-Za-z0-9_./:@+=,-]*$/.test(s)) return s;
   if (!/["$`%!\\\r\n]/.test(s)) return `"${s}"`;
   return `'${s.replace(/'/g, "'\\''")}'`;
 }
@@ -287,7 +297,7 @@ function canLaunch(cmd, ctx = {}) {
   return { ok: false, reason: seen.length ? `«${cmd}» está en ${seen[0]} pero no se puede ejecutar` : `«${cmd}» no está en el PATH` };
 }
 
-module.exports = { whichCommand, findBinary, windowsLookup, runCheckLaunch, canLaunch, toolLaunch, spawnTool, execTool, consolePath };
+module.exports = { whichCommand, findBinary, windowsLookup, runCheckLaunch, canLaunch, toolLaunch, spawnTool, execTool, consolePath, consoleArg };
 
 // A mano (y desde test-gate.sh):  node lib/portable-tools.js can-launch <programa>   → 0 se puede · 1 no (motivo a stderr)
 if (require.main === module) {

@@ -1852,7 +1852,11 @@ function carrilAbierto(sid, home) {
  * lo que se guarda. Su repo es el de los archivos que el carril anotó; si todavía no anotó ninguno, cualquier repo. Sin
  * carril, nada pregunta, como siempre fuera de una corrida.
  */
-function decidirCarril({ command, cwd, sid, home }) {
+// una decisión del carril recuerda lo que vence desde cada sello (adhoc-base.js `conMemoria`, T-1115)
+function decidirCarril(args) {
+  return require('./adhoc-base.js').conMemoria(() => decidirCarrilUnaVez(args));
+}
+function decidirCarrilUnaVez({ command, cwd, sid, home }) {
   let a = null;
   let ilegible = null;
   try { a = carrilAbierto(sid, home); } catch (e) { a = null; ilegible = e; }
