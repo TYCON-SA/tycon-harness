@@ -26,7 +26,8 @@
  *                       «aprobado» escrito) en vez de `ventana`. Con `automatica`, la firma de trámite: el guion la
  *                       recibe como la delegación, con `automatica: true` (con `delegadaPor`, a pedido de esa sesión)
  *   arbolDelFreno() / arbolDelGuion(casa, cmd) → los árboles de procesos de la prueba: el del freno, para `decidir`
- *                       (pid 201), y el del guion que corre `cmd` (pid 301)
+ *                       (pid 201), y el del guion que corre `cmd` (pid 301), con la consola de la plataforma: en Windows,
+ *                       la Bash de Git medida
  */
 const fs = require('fs');
 const os = require('os');
@@ -59,9 +60,26 @@ const envolver = (casa, cmd) => `/bin/zsh -c source ${casa}/.claude/shell-snapsh
 const arbolDelFreno = () => [...BASE_DEL_ARBOL,
   { pid: 200, ppid: 100, inicio: INICIO, comando: '/bin/bash /h/scripts/hooks/safety-guard-pre.sh' },
   { pid: 201, ppid: 200, inicio: INICIO, comando: 'node /h/scripts/lib/owner-window.js gate' }];
-const arbolDelGuion = (casa, cmd) => [...BASE_DEL_ARBOL,
+// En Windows (`consolaDeWindows` de owner-window.js): la herramienta, con el mismo pid y la misma hora, y sus tres consolas
+const GIT_DE_WINDOWS = 'C:\\Program Files\\Git';
+const CLAUDE_DE_WINDOWS = 'C:\\tools\\claude.exe';
+const citarEnWindows = (s) => `"${s.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
+function arbolDelGuionEnWindows(casa, cmd) {
+  const enBash = String(casa).replace(/^([A-Za-z]):/, (_, u) => `/${u.toLowerCase()}`).replace(/\\/g, '/');
+  const temporal = `${casa}\\AppData\\Local\\Temp`;
+  const texto = `source ${enBash}/.claude/shell-snapshots/snapshot-bash-1793-ab12.sh 2>/dev/null || true && export TEMP='${temporal}' TMP='${temporal}'`
+    + ` && shopt -u extglob 2>/dev/null || true && eval '${cmd.replace(/'/g, `'"'"'`)}' < /dev/null && pwd -P >| ${enBash}/AppData/Local/Temp/claude-0ab1-cwd`;
+  const nivel = (pid, ppid, rel) => {
+    const programa = `${GIT_DE_WINDOWS}\\${rel}`;
+    return { pid, ppid, inicio: INICIO, ejecutable: programa, comando: `"${programa}" -c ${citarEnWindows(texto)}` };
+  };
+  return [{ pid: 100, ppid: 1, inicio: INICIO, ejecutable: CLAUDE_DE_WINDOWS, comando: `${CLAUDE_DE_WINDOWS} --output-format stream-json --verbose` },
+    nivel(298, 100, 'bin\\bash.exe'), nivel(299, 298, 'bin\\..\\usr\\bin\\bash.exe'), nivel(300, 299, 'bin\\..\\usr\\bin\\bash.exe'),
+    { pid: 301, ppid: 300, inicio: INICIO, ejecutable: 'C:\\Program Files\\nodejs\\node.exe', comando: cmd }];
+}
+const arbolDelGuion = (casa, cmd, plataforma = process.platform) => (plataforma === 'win32' ? arbolDelGuionEnWindows(casa, cmd) : [...BASE_DEL_ARBOL,
   { pid: 300, ppid: 100, inicio: INICIO, comando: envolver(casa, cmd) },
-  { pid: 301, ppid: 300, inicio: INICIO, comando: cmd }];
+  { pid: 301, ppid: 300, inicio: INICIO, comando: cmd }]);
 
 // La ruta con los enlaces resueltos, aunque el final todavía no exista.
 function sinEnlaces(p) {

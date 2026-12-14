@@ -571,4 +571,55 @@ function sinComentariosDeGuion(texto) {
   return pila.length === 1 && !marcas.length ? out : s;
 }
 
-module.exports = { sinComentariosDeGuion, cuerposSinLeer, sinTextosQueSeBuscan };
+// los intérpretes que no corren una comilla invertida ni un `$(…)` de su programa (perl, ruby y php sí las corren)
+const SIN_SUSTITUCIONES = /^(?:node|nodejs|python[0-9.]*|bun|deno|tsx|ts-node)$/;
+// lo que puede ir delante del intérprete en su renglón: un `then`/`do`/`{`/`(`, y `V="$(` o `$(` (su salida a una variable)
+const DELANTE = /^\s*(?:(?:then|else|do|\{|\()\s+)*(?:[A-Za-z_]\w*=)?(?:"?\$\(\s*)?/;
+
+/**
+ * El comando con el cuerpo de cada heredoc de marca entre comillas que es el programa de uno de esos intérpretes en
+ * blanco, con el mismo largo y sus saltos de renglón: el shell no expande ese cuerpo y el intérprete no corre sus
+ * `` `…` `` ni sus `$(…)`, ni lee sus comillas como textos del shell (T-1153: el `` `git pull` `` de un texto de Python
+ * frenaba harness-install.test.sh). Los heredocs los dicen las dos lecturas del partidor común (shell-parse.js): un
+ * cuerpo se blanquea sólo si las dos lo ven igual. Con algo raro delante del intérprete en su renglón (otro `<<`, un
+ * `#`, una tubería, otra sustitución, otro comando delante o detrás) el cuerpo queda.
+ */
+function sinCuerposDeInterprete(cmd) {
+  const s = String(cmd);
+  // sin un heredoc de marca entre comillas en el renglón de uno de esos intérpretes no hay nada que buscar
+  if (!/(?:^|[\s;&|({\/])(?:node|nodejs|python[0-9.]*|bun|deno|tsx|ts-node)\s[^\n]*<<-?[ \t]*['"\\]/.test(s)) return s;
+  const E = require('./bash-gate-expansions.js');
+  const p = E.partidorComun();
+  if (!p || typeof p.heredocsLeidos !== 'function' || typeof p.heredocsPorOperador !== 'function') return s;
+  // el mismo guion se lee varias veces en una decisión: las últimas respuestas se recuerdan
+  if (yaLeidos.has(s)) return yaLeidos.get(s);
+  const { palabras } = require('./bash-gate-words.js');
+  const porOperador = new Set(p.heredocsPorOperador(s).map((h) => `${h.indice}:${h.fin}:${h.comillas}`));
+  let out = '';
+  let hasta = 0;
+  for (const h of p.heredocsLeidos(s)) {
+    if (!h.comillas || !h.cuerpo || h.indice < hasta || !porOperador.has(`${h.indice}:${h.fin}:${h.comillas}`)) continue;
+    const ini = s.lastIndexOf('\n', h.indice - 1) + 1;
+    const antes = s.slice(ini, h.indice);
+    const resto = antes.replace(DELANTE, '');
+    // tampoco con otro comando en el renglón, delante (`node -v; bash <<'SH'`) o detrás (`… <<'E' | sh`): el heredoc
+    // puede ser de él, o su salida llegar a un shell
+    const fin = s.indexOf('\n', h.indice);
+    // (una redirección, `2>&1` o `> x`, no es otro comando)
+    const detras = s.slice(h.indice, fin < 0 ? s.length : fin).replace(/^<<-?[ \t]*(['"]?)[^\s'"]*\1/, '')
+      .replace(/(?:^|[ \t])(?:\d*>&\d+|\d*>>?[ \t]*[\w./-]+)(?=[ \t]|$)/g, ' ');
+    if (/[#|`<;&]|\$\(|>\(/.test(resto) || /[|`<;&]|\$\(|>\(/.test(detras) || s.slice(0, ini).endsWith('\\\n')) continue;
+    const w = palabras(E.sinPalabrasDelShell(resto)).filter((x) => x !== '');
+    if (!SIN_SUSTITUCIONES.test(E.nombreDeComando(w[0]))) continue;
+    const en = s.indexOf(h.cuerpo, h.indice);
+    if (en < 1 || s[en - 1] !== '\n' || en + h.cuerpo.length > h.fin) continue;
+    out += s.slice(hasta, en) + h.cuerpo.replace(/[^\n]/g, ' ');
+    hasta = en + h.cuerpo.length;
+  }
+  if (yaLeidos.size >= 16) yaLeidos.delete(yaLeidos.keys().next().value);
+  yaLeidos.set(s, out + s.slice(hasta));
+  return yaLeidos.get(s);
+}
+const yaLeidos = new Map();
+
+module.exports = { sinComentariosDeGuion, cuerposSinLeer, sinTextosQueSeBuscan, sinCuerposDeInterprete };
