@@ -1337,13 +1337,44 @@ const desescapar = (tok) => String(tok).replace(/\\(?=.)/g, '');
 const basename = (p) => desescapar(p).split('/').pop();
 const sinComillas = (s) => String(s).replace(/['"]/g, '');
 
+// Los prefijos cuyas banderas se conocen todas, con las que llevan valor aparte (null: ninguna). `time` es la palabra del
+// shell (`-p`) o el programa de GNU o de BSD: `-o <archivo>` y `-f <formato>` llevan valor, también al final de un grupo
+// (`-po`) y en su forma larga (`--output`, `--format`); en `-of` o `-pof` la primera toma el resto pegado y no lleva otro.
+const BANDERAS_COMPLETAS = {
+  time: /^-(?:[A-Za-eg-np-z]*[of]|-output|-format)$/, command: null, nohup: null, builtin: null, noglob: null, nocorrect: null,
+};
+
 /** Tokens del segmento sin los prefijos (variables, sudo/env/nice…) ni sus banderas sueltas. */
 function tokensDeSegmento(texto, tokens, PREFIJOS) {
+  const comido = (String(texto).match(PREFIJOS) || [''])[0];
   const t = tokens(texto.replace(PREFIJOS, ''));
   // `nice -n 5 security …` y `sudo -u deva security …`: PREFIJOS come la palabra pero no su bandera
-  // con argumento, y el programa quedaba escondido detrás (pase adversarial 2026-09-15).
+  // con argumento, y el programa quedaba escondido detrás (pase adversarial 2026-09-15). Una bandera de una letra seguida
+  // de una palabra se toma como bandera con su valor.
+  // La excepción es un prefijo cuyas banderas se conocen todas (BANDERAS_COMPLETAS): ahí decide su tabla, y `time -p
+  // sqlcmd` ya no esconde el cliente como si fuera el valor de `-p` (T-1105). Si lo que sigue a la bandera es otro prefijo
+  // (`time -p nice -5 sqlcmd`), se lee como siempre: la regla de siempre ya lo cubría.
+  const esPrefijo = (w) => Object.prototype.hasOwnProperty.call(PREFIJOS_DE_PROGRAMA, w);
+  const tablaDe = (p) => (p && Object.prototype.hasOwnProperty.call(BANDERAS_COMPLETAS, p) ? BANDERAS_COMPLETAS[p] : undefined);
+  let ultimo = tokens(comido).filter(esPrefijo).pop();
+  let completa = tablaDe(ultimo);
   let i = 0;
-  while (i < t.length && /^-/.test(t[i])) { i += (/^-[a-zA-Z]$/.test(t[i]) && t[i + 1] !== undefined && !/^-/.test(t[i + 1])) ? 2 : 1; }
+  let porTabla = false;
+  while (i < t.length && /^-/.test(t[i])) {
+    // `command -v sqlcmd` sólo pregunta si está instalado: no corre nada
+    if (ultimo === 'command' && /^-[a-zA-Z]*[vV]/.test(t[i])) return [];
+    const siguiente = t[i + 1];
+    const deLaTabla = completa !== undefined && !(siguiente !== undefined && esPrefijo(basename(siguiente)));
+    const conValor = deLaTabla ? !!(completa && completa.test(t[i])) && siguiente !== undefined
+      : /^-[a-zA-Z]$/.test(t[i]) && siguiente !== undefined && !/^-/.test(siguiente);
+    porTabla = porTabla || deLaTabla;
+    // la regla de siempre se comió otro prefijo como valor: sus banderas se leen como las de él (`time -p command -v
+    // sqlcmd` con la tabla de command; `time -p sudo -u deva sqlcmd` con la regla de siempre, como en main)
+    if (!deLaTabla && conValor) { ultimo = basename(siguiente); completa = tablaDe(ultimo); }
+    i += conValor ? 2 : 1;
+  }
+  // con la tabla, una asignación detrás de las banderas (`time -p X=1 sqlcmd`) no es el programa
+  if (porTabla) while (i < t.length && ASIGNACION.test(t[i])) i++;
   return t.slice(i);
 }
 
@@ -3684,7 +3715,7 @@ const CAMBIAN_CARPETA = new Set(['cd', 'pushd', 'chdir', 'popd']);
 // `stdbuf`, `caffeinate`, `arch`, `ionice`, `setsid` y `unbuffer` escondían a `xargs` y a `find` (pase adversarial de la
 // 8.14 A, #21): `ls … | stdbuf -oL xargs rm` no se leía como xargs.
 const PREFIJOS_DE_PROGRAMA = {
-  sudo: /^-[ugChpDrtUT]$/, doas: /^-[uC]$/, nice: /^-n$/, env: /^-[uSCP]$/, timeout: /^-[sk]$/, exec: /^-a$/,
+  sudo: /^-[ugChpDrRtUT]$/, doas: /^-[uC]$/, nice: /^-n$/, env: /^-[uSCP]$/, timeout: /^-[sk]$/, exec: /^-a$/,
   nohup: null, time: null, command: null, builtin: null, noglob: null, nocorrect: null,
   stdbuf: /^-[ioe]$/, caffeinate: /^-[tw]$/, arch: /^-(?:arch|d|e)$/, ionice: /^-[cnp]$/, setsid: null, unbuffer: null,
 };
