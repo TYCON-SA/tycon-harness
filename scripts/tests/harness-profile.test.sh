@@ -138,6 +138,9 @@ for ev, groups in (s.get("hooks") or {}).items():
         for h in g.get("hooks", []):
             for q in re.findall(r'"([^"]+)"', h.get("command", "")):
                 r = os.path.realpath(q)
+                # la entrada única de los frenos de consola (historia 10.27) no es un hook más: sus frenos van como
+                # argumentos y cuentan cada uno
+                if r == tcg + "pre-bash.js": continue
                 if r.startswith(tcg): print("%s:@tcg:%s" % (ev, r[len(tcg):]))
                 elif r.startswith(sk): print("%s:%s" % (ev, r[len(sk):]))
 PY

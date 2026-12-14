@@ -68,6 +68,16 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptshookssession-collision-guardjs)
 
+## scripts/hooks/pre-bash.js
+
+**What it is:** The single entry for Claude Code's console brakes: before each Bash, PowerShell or Monitor command it runs, in one process, the brakes the installer names on its line (`--member "<brake>" "<matcher>"`). Each JS brake runs in its own thread, with its file untouched (`scripts/lib/pre-bash-group.js` and `scripts/lib/pre-bash-member.js`); the two bash ones, as child processes.
+
+**Why it exists:** On Windows with the antivirus, every process that starts gets scanned: eleven brakes in eleven processes meant waiting about 5 s before each command. Together, the wait happens once. They all run even when one blocks, and the answer is combined the way Claude Code combined it: a «no» from any of them wins.
+
+**Who uses it:** The installer (`scripts/setup/apply-hooks.js`) writes it instead of the separate entries of the brakes the list (`hooks-list.json`) marks with `"group": "pre-bash"`. If the group does not load or crashes, each brake that left no result runs on its own, as before, and it goes to `hook-errors.log`. Turning a group brake off is the usual way: its variable, which the installer reads. Going back to a version without the group removes the entry before registering the separate brakes. In Codex the brakes are still registered one by one: the divergence is declared in `adapters/codex/hooks.json`.
+
+**Where it is tested:** `scripts/tests/pre-bash-group.test.js`, `scripts/tests/pre-bash-parity.test.js` and `controls-bench/cases/hooks/frenos-de-consola-en-un-proceso.json`
+
 ## scripts/lib/canonical-path.js
 
 **What it is:** It warns if the harness clone is not in the canonical path where the rest of the harness thinks it is.

@@ -62,6 +62,12 @@ El installer detecta el `=0` explícito y **remueve el hook**:
 
 **Re-activarlo después**: quitá la línea del `.zshrc` (o seteala a `1`), `source`, y corré el installer. Vuelve a instalarlo.
 
+**Con la entrada única de los frenos de consola** (en Claude Code, `scripts/hooks/pre-bash.js`), este freno y los otros
+de consola no tienen una entrada propia en `settings.json`: van nombrados en la línea de esa entrada, uno por cada
+`--member`. Se apagan igual, con su variable y el instalador: el instalador vuelve a escribir la línea sin ese freno, y
+los demás siguen corriendo. Para ver qué frenos tiene la línea, `node scripts/tools/why-blocked.js check -- <comando>`
+los nombra uno por uno.
+
 ## Denylist v1 — qué bloquea
 
 Cada regla tiene un rule ID estable (citado en el mensaje de bloqueo).

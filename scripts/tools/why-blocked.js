@@ -218,6 +218,21 @@ function consoleHooks(home = os.homedir()) {
     if (!re.test('Bash')) continue;
     for (const h of m.hooks || []) {
       if (!h || typeof h.command !== 'string') continue;
+      // la entrada única de los frenos de consola (pre-bash.js, historia 10.27) se abre en sus frenos: cada uno se
+      // consulta solo, como cuando estaban sueltos. Su línea nombra a todos; con el último nombre de la línea, se lanzaría
+      // el grupo entero rotulado con el nombre de un solo freno
+      if (/[\\/]pre-bash\.js"(?=\s|$)/.test(h.command)) {
+        for (const x of h.command.matchAll(/--member\s+"([^"]*)"\s+"([^"]*)"/g)) {
+          let mre;
+          try { mre = new RegExp(`^(?:${x[2] || '.*'})$`); } catch { continue; }
+          if (!mre.test('Bash')) continue;
+          const script = path.basename(x[1]);
+          // un freno en bash, en Windows, por el lanzador que busca el bash de Git (como lo registraba el instalador)
+          const sh = process.platform === 'win32' ? `"${process.execPath}" "${path.join(__dirname, '..', 'lib', 'run-sh-hook.js')}" "${x[1]}"` : `bash "${x[1]}"`;
+          out.push({ command: /\.sh$/i.test(script) ? sh : `"${process.execPath}" "${x[1]}"`, script });
+        }
+        continue;
+      }
       const names = [...h.command.matchAll(/([^\s"'\\/]+\.(?:js|sh))["']?(?=\s|$)/g)].map((x) => x[1]);
       out.push({ command: h.command, script: names.length ? names[names.length - 1] : h.command.slice(0, 60) });
     }

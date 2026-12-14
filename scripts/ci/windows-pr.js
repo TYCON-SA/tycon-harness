@@ -457,7 +457,9 @@ function fireHook(bash, command, { env, cwd, payload }) {
 }
 // el nombre corto de un gancho para el reporte: el archivo que corre
 function hookName(command) {
-  const m = String(command).replace(/\\/g, '/').match(/([A-Za-z0-9._-]+\.(?:js|sh|ps1|cjs|mjs))(?=["'\s]|$)/g);
+  // la entrada única de los frenos de consola (pre-bash.js) lleva sus frenos detrás, `--member "<ruta>" "<matcher>"`:
+  // el archivo que corre es pre-bash.js, no el último freno
+  const m = String(command).replace(/\\/g, '/').replace(/(?:\s+--member\s+"[^"]*"\s+"[^"]*")+\s*$/, '').match(/([A-Za-z0-9._-]+\.(?:js|sh|ps1|cjs|mjs))(?=["'\s]|$)/g);
   return m ? m[m.length - 1] : String(command).slice(0, 60);
 }
 

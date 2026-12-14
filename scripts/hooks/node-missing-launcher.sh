@@ -29,6 +29,27 @@ fi
 # siendo un `gh`. Se mira el texto tal cual y el leído así: sin `sed`, queda el texto tal cual
 raw="$(cat 2>/dev/null)"
 leido="$(printf '%s' "$raw" | sed 's/\\[nrt]/ /g' 2>/dev/null)"
+
+# delante de la entrada única de los frenos de consola (pre-bash.js, historia 10.27): sin Node, los frenos en bash de
+# sus argumentos (`--member "<freno>.sh" "<matcher>"`) corren igual, cada uno con la entrada cruda, como corrían
+# sueltos. Si alguno sale 2, el comando no corre, con su texto
+frenaron=0
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "--member" ] && [ "$#" -ge 2 ]; then
+    case "$2" in
+      *.sh)
+        salida="$(printf '%s' "$raw" | bash "$2" 2>&1 >/dev/null)"
+        if [ "$?" -eq 2 ]; then
+          frenaron=1
+          printf '%s\n' "$salida" >&2
+        fi
+        ;;
+    esac
+    shift 2
+    continue
+  fi
+  shift
+done
 sep='["'"'"', 	\\]+'
 tok='[^"'"'"', 	\;&|()<>]+'
 gh_publica="(^|[^A-Za-z0-9_.-])gh(\\.exe)?${sep}(${tok}${sep})*(pr|issue|release|api|gist|repo|label)([\"', 	\\\;&|()<>]|\$)"
@@ -37,5 +58,6 @@ if printf '%s\n%s' "$raw" "$leido" | grep -Eiq "$gh_publica" || printf '%s' "$ra
   echo "Cómo seguir: instalá Node o reinstalá el arnés, y volvé a correr el comando." >&2
   exit 2
 fi
+[ "$frenaron" -eq 1 ] && exit 2
 echo "[public-push-guard] no pude arrancar (no encuentro ${runner}, Node): este comando no publica, así que pasa. Instalá Node o reinstalá el arnés." >&2
 exit 0

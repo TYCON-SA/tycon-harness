@@ -523,6 +523,13 @@
       ]
     },
     {
+      "log": "PreToolUse · Bash|PowerShell|Monitor · pre-bash.js — SOLO Claude Code por ahora (la entrada única de los frenos de consola, historia 10.27)",
+      "verdict": "ASIMETRÍA POR TANDAS (2026-12-14, historia 10.27, tanda A): en Claude Code el instalador junta los frenos de consola en una sola entrada (pre-bash.js), que los corre en un solo proceso, cada uno en su hilo. En Codex los mismos frenos siguen registrados uno por uno, como hasta hoy: deciden lo mismo y sólo tardan más en arrancar. La entrada única llega a Codex en la tanda B de la historia (criterio 18), con su forma de negar en JSON y su medición propia.",
+      "scripts": [
+        "pre-bash.js"
+      ]
+    },
+    {
       "log": "PreToolUse · Agent|Task|Workflow — SOLO Claude Code (un pase lanzado sin el pipeline pasa por el turno de tarea pesada)",
       "verdict": "ASIMETRÍA A PROPÓSITO (2026-11-23, fila 126 a): agile-pass-turn.js frena a una sesión de Claude Code sin el pipeline que lanza un pase adversarial (todo Workflow, o un Agent que se dice adversarial) sin el turno de tarea pesada que da la coordinadora. Codex no tiene las herramientas Agent ni Workflow (sus subagentes no pasan por un evento que el arnés vea) y no coordina, así que de su lado no hay lanzamiento que mirar y el gancho no se registra.",
       "scripts": [

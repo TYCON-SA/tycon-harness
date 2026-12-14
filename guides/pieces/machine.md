@@ -68,6 +68,16 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptshookssession-collision-guardjs)
 
+## scripts/hooks/pre-bash.js
+
+**Qué es:** La entrada única de los frenos de consola de Claude Code: antes de cada comando por Bash, PowerShell o Monitor corre, en un solo proceso, los frenos que el instalador nombra en su línea (`--member "<freno>" "<matcher>"`). Cada freno en JS corre en su hilo, sin tocar su archivo (`scripts/lib/pre-bash-group.js` y `scripts/lib/pre-bash-member.js`); los dos en bash, como procesos hijos.
+
+**Por qué existe:** En Windows con el antivirus, cada proceso que arranca se revisa: once frenos en once procesos hacían esperar unos 5 s antes de cada comando. Juntos se espera una vez. Corren todos aunque uno frene, y la respuesta se junta como la juntaba Claude Code: un «no» de cualquiera gana.
+
+**Quién la usa:** El instalador (`scripts/setup/apply-hooks.js`) la escribe en lugar de las entradas sueltas de los frenos que la lista (`hooks-list.json`) marca con `"group": "pre-bash"`. Si el grupo no carga o se cae, cada freno que no dejó su resultado corre aparte, como antes, y queda en `hook-errors.log`. Apagar un freno del grupo es lo de siempre: su variable, que el instalador lee. La vuelta a una versión sin el grupo saca la entrada antes de registrar los frenos sueltos. En Codex los frenos siguen sueltos, uno por uno: la divergencia está declarada en `adapters/codex/hooks.json`.
+
+**Dónde se prueba:** `scripts/tests/pre-bash-group.test.js`, `scripts/tests/pre-bash-parity.test.js` y `controls-bench/cases/hooks/frenos-de-consola-en-un-proceso.json`
+
 ## scripts/lib/canonical-path.js
 
 **Qué es:** Avisa si el clon del arnés no está en la ruta canónica donde el resto del arnés cree que está.

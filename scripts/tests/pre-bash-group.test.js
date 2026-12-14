@@ -1,0 +1,586 @@
+'use strict';
+/**
+ * pre-bash-group.test.js — los frenos de consola en un solo proceso (historia 10.27): el lanzador
+ * (scripts/hooks/pre-bash.js), el despachador (scripts/lib/pre-bash-group.js) y el envoltorio de cada freno
+ * (scripts/lib/pre-bash-member.js), con frenos de juguete en carpetas temporales; y lo que el instalador escribe.
+ *
+ * POR QUÉ. En Windows con el antivirus, once frenos en once procesos hacían esperar unos 5 s antes de cada comando. En
+ * un proceso se espera una vez; pero juntar respuestas es donde un freno podía perder su voto: estas pruebas miran que
+ * corran todos, que un «no» de uno gane, que ningún aviso se pierda y que un grupo roto no deje pasar nada.
+ *
+ * Correr:   node --test scripts/tests/pre-bash-group.test.js
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..', '..');
+const LAUNCHER = path.join(ROOT, 'scripts', 'hooks', 'pre-bash.js');
+const GROUP = path.join(ROOT, 'scripts', 'lib', 'pre-bash-group.js');
+const { fakeHomeEnv } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'fake-home.js'));
+const EN_WINDOWS = process.platform === 'win32';
+
+/** Una carpeta de juguete con su casa: `{ base, home, marks, toy(name, body) }`. */
+function lab(t) {
+  const base = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'pre-bash-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const home = path.join(base, 'home');
+  fs.mkdirSync(home, { recursive: true });
+  const marks = path.join(base, 'marks.txt');
+  const toy = (name, body) => {
+    const file = path.join(base, name);
+    fs.writeFileSync(file, name.endsWith('.sh') ? body : `'use strict';\nconst fs = require('fs');\nconst ev = fs.readFileSync(0, 'utf8');\nfs.appendFileSync(process.env.MARKS, ${JSON.stringify(name)} + '|' + ev.length + '\\n');\n${body}\n`);
+    return file;
+  };
+  return { base, home, marks, toy };
+}
+
+const ev = (tool, command = 'ls') => JSON.stringify({ session_id: 'prueba', hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command } });
+const argsOf = (members) => members.flatMap(([file, matcher]) => ['--member', file, matcher]);
+
+function launch(L, members, input, extraEnv = {}) {
+  const r = spawnSync(process.execPath, [LAUNCHER, ...argsOf(members)], {
+    input, cwd: L.base, encoding: 'utf8', timeout: 60000,
+    env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home), MARKS: L.marks, ...extraEnv },
+  });
+  return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
+}
+const marksOf = (L) => (fs.existsSync(L.marks) ? fs.readFileSync(L.marks, 'utf8').split('\n').filter(Boolean).map((l) => l.split('|')[0]) : []);
+/** Si el grupo frenó: 2 con el texto en la salida de error; en Windows, la negativa en JSON con 0. */
+function blockText(r) {
+  if (!EN_WINDOWS) return r.code === 2 ? r.stderr : null;
+  try { const j = JSON.parse(r.stdout); return j.hookSpecificOutput.permissionDecision === 'deny' ? j.hookSpecificOutput.permissionDecisionReason : null; } catch { return null; }
+}
+// el lector del aviso de fallas del arranque: lo que el grupo anota tiene que poder contarse
+const { clasificar } = require(path.join(ROOT, 'scripts', 'hooks', 'hook-failures-notice.js'));
+/** Los renglones del registro, sin su sello de hora. */
+const renglones = (log) => String(log).split(/\n\n/).map((b) => b.trim()).filter(Boolean).map((b) => b.replace(/^\[[^\]]+\] /, ''));
+const hookErrors = (L) => {
+  const dirs = [path.join(L.home, '.tycon', 'state'), path.join(L.home, '.claude', '.tycon-pipeline')];
+  return dirs.map((d) => path.join(d, 'hook-errors.log')).filter((f) => fs.existsSync(f)).map((f) => fs.readFileSync(f, 'utf8')).join('');
+};
+
+// ── T3 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+test('T3 PreBash_MatcherPerMember @story-10.27 @ac-3', (t) => {
+  const L = lab(t);
+  const a = L.toy('solo-bash.js', '');
+  const b = L.toy('bash-powershell.js', '');
+  const c = L.toy('con-monitor.js', '');
+  const members = [[a, 'Bash'], [b, 'Bash|PowerShell'], [c, 'Bash|PowerShell|Monitor']];
+  const cases = [
+    ['Monitor', ['con-monitor.js']],
+    ['PowerShell', ['bash-powershell.js', 'con-monitor.js']],
+    ['Bash', ['solo-bash.js', 'bash-powershell.js', 'con-monitor.js']],
+  ];
+  for (const [tool, want] of cases) {
+    fs.rmSync(L.marks, { force: true });
+    const r = launch(L, members, ev(tool));
+    assert.strictEqual(r.code, 0, `${tool}: ${r.stderr}`);
+    assert.deepStrictEqual(marksOf(L).sort(), want.slice().sort(), `con ${tool} corren los que lo nombran`);
+  }
+  // un evento que no se lee: corren todos, con la entrada cruda
+  fs.rmSync(L.marks, { force: true });
+  const crudo = 'esto no es JSON';
+  const r = launch(L, members, crudo);
+  assert.strictEqual(r.code, 0, r.stderr);
+  const lines = fs.readFileSync(L.marks, 'utf8').split('\n').filter(Boolean);
+  assert.strictEqual(lines.length, 3, 'con un evento ilegible corren todos');
+  for (const l of lines) assert.strictEqual(Number(l.split('|')[1]), crudo.length, 'cada uno recibe la entrada cruda, entera');
+});
+
+// ── T4 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+test('T4 PreBash_AllRunWhenOneBlocks @story-10.27 @ac-4', (t) => {
+  const L = lab(t);
+  const a = L.toy('frena.js', "process.stderr.write('frena el primero\\n'); process.exit(2);");
+  const b = L.toy('segundo.js', '');
+  const c = L.toy('tercero.sh', '#!/bin/bash\nentrada="$(cat)"\necho "tercero.sh|${#entrada}" >> "$MARKS"\nexit 0\n');
+  const r = launch(L, [[a, 'Bash'], [b, 'Bash'], [c, 'Bash']], ev('Bash'));
+  assert.ok(blockText(r), `frena: ${r.code} ${r.stderr}`);
+  assert.deepStrictEqual(marksOf(L).sort(), ['frena.js', 'segundo.js', 'tercero.sh'], 'los tres corren aunque el primero frene');
+});
+
+// ── T5 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+test('T5 PreBash_Block_CombinesMessages @story-10.27 @ac-5', (t) => {
+  const L = lab(t);
+  const a = L.toy('uno.js', "process.stderr.write('MOTIVO-UNO\\n'); process.exit(2);");
+  const b = L.toy('avisa.js', "process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'AVISO-TRES' } }));");
+  const c = L.toy('dos.js', "require('fs').writeSync(2, 'MOTIVO-DOS\\n'); process.exit(2);");
+  const r = launch(L, [[a, 'Bash'], [b, 'Bash'], [c, 'Bash']], ev('Bash'));
+  const text = blockText(r);
+  assert.ok(text, `frena: ${r.code} ${r.stdout} ${r.stderr}`);
+  const i1 = text.indexOf('MOTIVO-UNO'); const i2 = text.indexOf('MOTIVO-DOS'); const i3 = text.indexOf('AVISO-TRES');
+  assert.ok(i1 >= 0 && i2 > i1, 'los dos motivos, en el orden de la línea');
+  assert.ok(i3 > i2, 'el aviso del que no frenó, debajo');
+});
+
+// ── T6 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+test('T6 PreBash_JsonDecision_Precedence @story-10.27 @ac-6', (t) => {
+  const L = lab(t);
+  const dec = (name, d, why) => L.toy(name, `process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: '${d}', permissionDecisionReason: '${why}' } }));`);
+  const allow = dec('permite.js', 'allow', 'R-ALLOW');
+  const ask1 = dec('pregunta.js', 'ask', 'R-ASK-1');
+  const ask2 = dec('pregunta2.js', 'ask', 'R-ASK-2');
+  const deny = dec('niega.js', 'deny', 'R-DENY');
+  const decisionOf = (r) => JSON.parse(r.stdout).hookSpecificOutput;
+  let r = launch(L, [[allow, 'Bash'], [ask1, 'Bash'], [ask2, 'Bash']], ev('Bash'));
+  assert.strictEqual(r.code, 0, r.stderr);
+  let h = decisionOf(r);
+  assert.strictEqual(h.permissionDecision, 'ask', 'ask le gana a allow');
+  assert.match(h.permissionDecisionReason, /R-ASK-1[\s\S]*R-ASK-2/, 'los motivos de los dos que preguntaron, en orden');
+  assert.doesNotMatch(h.permissionDecisionReason, /R-ALLOW/, 'el motivo de una decisión más débil no se mezcla');
+  r = launch(L, [[ask1, 'Bash'], [deny, 'Bash'], [allow, 'Bash']], ev('Bash'));
+  h = decisionOf(r);
+  assert.strictEqual(h.permissionDecision, 'deny', 'deny le gana a todo');
+  assert.match(h.permissionDecisionReason, /R-DENY/);
+  r = launch(L, [[allow, 'Bash']], ev('Bash'));
+  assert.strictEqual(decisionOf(r).permissionDecision, 'allow');
+});
+
+// ── T7 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+test('T7 PreBash_Warnings_NoneLost_SilentWhenNone @story-10.27 @ac-7', (t) => {
+  const L = lab(t);
+  const ctx = L.toy('contexto.js', "process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'A-LA-SESION' } }));");
+  const msg = L.toy('mensaje.js', "process.stdout.write(JSON.stringify({ systemMessage: 'A-LA-PERSONA' }));");
+  const one = L.toy('uno.js', "process.stderr.write('SALE-CON-UNO\\n'); process.exit(1);");
+  const quiet = L.toy('callado.js', '');
+  const r = launch(L, [[ctx, 'Bash'], [msg, 'Bash'], [one, 'Bash'], [quiet, 'Bash']], ev('Bash'));
+  assert.strictEqual(r.code, 0, r.stderr);
+  const j = JSON.parse(r.stdout);
+  assert.match(j.hookSpecificOutput.additionalContext, /A-LA-SESION/);
+  assert.match(j.systemMessage, /A-LA-PERSONA/);
+  assert.match(j.systemMessage, /SALE-CON-UNO/, 'el texto de un freno que sale con 1 llega a la persona');
+  const silent = launch(L, [[quiet, 'Bash'], [quiet, 'Bash']], ev('Bash'));
+  assert.strictEqual(silent.code, 0);
+  assert.strictEqual(silent.stdout, '', 'todos callados: sin salida');
+  assert.strictEqual(silent.stderr, '');
+});
+
+// ── T11 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+test('T11 PreBash_MemberFails_RunsApartAndLogs @story-10.27 @ac-11', (t) => {
+  const L = lab(t);
+  // cada uno anda aparte y falla en su hilo, de una forma distinta
+  const noCarga = L.toy('no-carga.js', "if (require('worker_threads').threadId !== 0) throw new Error('no cargo en un hilo');\nprocess.stderr.write('FRENA-NO-CARGA\\n'); process.exit(2);");
+  const tira = L.toy('tira.js', "process.chdir(require('os').tmpdir());\nprocess.stderr.write('FRENA-TIRA\\n'); process.exit(2);");
+  const sinResultado = L.toy('sin-resultado.js', "if (require('worker_threads').threadId !== 0) Promise.reject(new Error('sin resultado'));\nelse { process.stderr.write('FRENA-SIN-RESULTADO\\n'); process.exit(2); }");
+  const r = launch(L, [[noCarga, 'Bash'], [tira, 'Bash'], [sinResultado, 'Bash']], ev('Bash'));
+  const text = blockText(r);
+  assert.ok(text, `frena con lo que cada uno decide aparte: ${r.code} ${r.stderr}`);
+  for (const m of ['FRENA-NO-CARGA', 'FRENA-TIRA', 'FRENA-SIN-RESULTADO']) assert.match(text, new RegExp(m));
+  const log = hookErrors(L);
+  // el aviso de fallas del arranque los cuenta, cada uno con el nombre de su freno
+  const vistos = renglones(log).map(clasificar).filter(Boolean);
+  for (const n of ['no-carga', 'tira', 'sin-resultado']) assert.ok(vistos.some((v) => v.control === n && v.frena === false), `${n} anotado con su nombre y FAILED OPEN: ${log}`);
+});
+
+// ── T12 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+test('T12 PreBash_GroupBroken_LauncherRunsEachApart @story-10.27 @ac-12', async (t) => {
+  const L = lab(t);
+  const { main } = require(LAUNCHER);
+  const cuenta = L.toy('cuenta.js', '');
+  const sano = L.toy('sano.js', '');
+  const safety = path.join(ROOT, 'scripts', 'hooks', 'safety-guard-pre.sh');
+  const members = [[cuenta, 'Bash'], [sano, 'Bash'], [safety, 'Bash']];
+  const input = ev('Bash', 'rm -rf /');
+  const env = { PATH: process.env.PATH, ...fakeHomeEnv(L.home), MARKS: L.marks };
+  // (a) el grupo con un error de sintaxis
+  const roto = path.join(L.base, 'grupo-roto.js');
+  fs.writeFileSync(roto, 'module.exports = {{;\n');
+  let r = await main({ argv: argsOf(members), env, cwd: L.base, home: L.home, groupPath: roto, readInput: () => input });
+  assert.ok(EN_WINDOWS ? /deny/.test(r.stdout) : r.code === 2, `el comando se frena igual: ${JSON.stringify(r)}`);
+  assert.deepStrictEqual(marksOf(L).sort(), ['cuenta.js', 'sano.js'], 'cada freno corre aparte, una vez');
+  assert.match(hookErrors(L), /pre-bash FAILED OPEN: el grupo no cargó/);
+  assert.deepStrictEqual(clasificar(renglones(hookErrors(L))[0]), { control: 'pre-bash', frena: false }, 'el aviso de fallas lo cuenta');
+  // (b) el grupo que se cae después del segundo freno: el que ya dejó su resultado no corre dos veces
+  fs.rmSync(L.marks, { force: true });
+  const aMedias = path.join(L.base, 'grupo-a-medias.js');
+  fs.writeFileSync(aMedias, `'use strict';
+const real = require(${JSON.stringify(GROUP)});
+module.exports = Object.assign({}, real, {
+  async run(o) {
+    await real.run(Object.assign({}, o, { members: o.members.slice(0, 2).concat(o.members.slice(2).map((m) => Object.assign({}, m, { matcher: 'NadieLoNombra' }))) }));
+    throw new Error('el grupo se cayó a mitad');
+  },
+});
+`);
+  r = await main({ argv: argsOf(members), env, cwd: L.base, home: L.home, groupPath: aMedias, readInput: () => input });
+  assert.ok(EN_WINDOWS ? /deny/.test(r.stdout) : r.code === 2, `el comando se frena: ${JSON.stringify(r)}`);
+  assert.deepStrictEqual(marksOf(L).sort(), ['cuenta.js', 'sano.js'], 'los que ya corrieron no corren dos veces');
+  assert.match(hookErrors(L), /se cayó a mitad/);
+  // (c) en Windows el grupo corre como hijo: una falla de Node mismo (3221225477) mata el hijo y el padre frena
+  const { asChild } = require(LAUNCHER);
+  const falla = asChild({ argv: ['node', LAUNCHER], platform: 'win32', home: L.home, spawn: () => ({ status: 3221225477, signal: null }) });
+  assert.strictEqual(falla.code, 0);
+  assert.strictEqual(JSON.parse(falla.stdout).hookSpecificOutput.permissionDecision, 'deny', 'una caída del hijo frena');
+  assert.match(hookErrors(L), /salida 3221225477/);
+  const caida = renglones(hookErrors(L)).find((l) => /3221225477/.test(l));
+  assert.deepStrictEqual(clasificar(caida), { control: 'pre-bash', frena: true }, 'la caída que frena se cuenta como FRENÓ POR FALLA');
+  const hijoQueFrena = asChild({ argv: ['node', LAUNCHER], platform: 'win32', home: L.home, spawn: () => ({ status: 2, signal: null }) });
+  assert.deepStrictEqual(hijoQueFrena, { code: 2, stdout: '', stderr: '' }, 'un 2 del hijo es su respuesta');
+  assert.strictEqual(asChild({ argv: ['node', LAUNCHER], platform: 'darwin' }), null, 'fuera de Windows, en el mismo proceso');
+});
+
+// ── T13 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+test('T13 PreBash_MemberTimeout_DoesNotHoldOthers @story-10.27 @ac-13', async (t) => {
+  const L = lab(t);
+  const group = require(GROUP);
+  const cuelga = L.toy('cuelga.js', 'setInterval(() => {}, 1000);');
+  const frena = L.toy('frena.js', "process.stderr.write('FRENA-A-TIEMPO\\n'); process.exit(2);");
+  const policy = new Map([['cuelga.js', { ms: 2000, frenaAlVencer: false }], ['frena.js', { ms: 2000, frenaAlVencer: false }]]);
+  const stateDir = path.join(L.home, 'estado');
+  // stable-data: el reloj sólo mide cuánto tardó el grupo (que el plazo cortó al colgado), no una fecha
+  const t0 = Date.now();
+  const results = await group.run({ input: ev('Bash'), members: [{ file: cuelga, matcher: 'Bash' }, { file: frena, matcher: 'Bash' }], dir: path.join(L.base, 'evento'), stateDir, env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home), MARKS: L.marks }, policy });
+  const took = Date.now() - t0;
+  assert.ok(took < 15000, `a tiempo: ${took} ms`);
+  const { combine } = require(LAUNCHER);
+  const r = combine(results, { platform: process.platform });
+  assert.ok(EN_WINDOWS ? /FRENA-A-TIEMPO/.test(r.stdout) : (r.code === 2 && /FRENA-A-TIEMPO/.test(r.stderr)), 'frena por el otro');
+  const vencido = results.find((x) => x.file === cuelga);
+  assert.ok(vencido.timedOut, 'el colgado venció');
+  const log13 = fs.readFileSync(path.join(stateDir, 'hook-errors.log'), 'utf8');
+  assert.match(log13, /cuelga\.js FAILED OPEN: en el grupo de los frenos de consola \(pre-bash\), no decidió/);
+  assert.deepStrictEqual(clasificar(renglones(log13)[0]), { control: 'cuelga', frena: false }, 'el aviso de fallas lo cuenta con su nombre');
+  // sin política de frenar al vencer, el vencido solo pasa (con su aviso)
+  const solo = combine([vencido], { platform: 'darwin' });
+  assert.strictEqual(solo.code, 0);
+  assert.match(JSON.parse(solo.stdout).systemMessage, /cuelga\.js no decidió a tiempo/);
+  // con la política de frenar al vencer, frena
+  const frenaAlVencer = combine([Object.assign({}, vencido, { frenaAlVencer: true })], { platform: 'darwin' });
+  assert.strictEqual(frenaAlVencer.code, 2);
+  // un freno que muere sin código (una señal, o no arrancó) no pasa callado: deja su renglón y avisa, y con la política
+  // de frenar, frena, como uno vencido
+  if (!EN_WINDOWS) {
+    const muere = path.join(L.base, 'muere.sh');
+    fs.writeFileSync(muere, 'kill -9 $$\n');
+    const pol2 = new Map([['muere.sh', { ms: 5000, frenaAlVencer: false }]]);
+    const [muerto] = await group.run({ input: ev('Bash'), members: [{ file: muere, matcher: 'Bash' }], dir: path.join(L.base, 'evento2'), stateDir, env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home), MARKS: L.marks }, policy: pol2 });
+    assert.strictEqual(muerto.code, null, JSON.stringify(muerto));
+    assert.ok(!muerto.timedOut, 'no venció: murió');
+    assert.match(fs.readFileSync(path.join(stateDir, 'hook-errors.log'), 'utf8'), /muere\.sh FAILED OPEN: en el grupo de los frenos de consola \(pre-bash\), no pudo correr/);
+    const pasa = combine([muerto], { platform: 'darwin' });
+    assert.strictEqual(pasa.code, 0);
+    assert.match(JSON.parse(pasa.stdout).systemMessage, /muere\.sh no pudo correr/);
+    assert.strictEqual(combine([Object.assign({}, muerto, { frenaAlVencer: true })], { platform: 'darwin' }).code, 2, 'con la política de frenar, frena');
+  }
+});
+
+// ── T14 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+test('T14 PreBash_NoNode_DecidesAsToday @story-10.27 @ac-14', { skip: EN_WINDOWS ? 'el lanzador sin Node no se registra en Windows' : false }, (t) => {
+  const L = lab(t);
+  const hooks = path.join(ROOT, 'scripts', 'hooks');
+  const line = ['/no/existe/node', path.join(hooks, 'pre-bash.js'),
+    '--member', path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js'), 'Bash|PowerShell|Monitor',
+    '--member', path.join(hooks, 'safety-guard-pre.sh'), 'Bash|PowerShell|Monitor',
+    '--member', path.join(hooks, 'test-scope-guard-pre.sh'), 'Bash|PowerShell',
+    '--member', path.join(hooks, 'public-push-guard.js'), 'Bash|PowerShell'];
+  const lanzar = (command) => spawnSync('bash', [path.join(hooks, 'node-missing-launcher.sh'), ...line], {
+    input: JSON.stringify({ session_id: 'prueba', cwd: L.base, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } }), cwd: L.base, encoding: 'utf8', timeout: 60000,
+    env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home) },
+  });
+  for (const [command, why] of [['rm -rf /', 'el freno de seguridad'], ['npm test', 'pruebas sin alcance'], ['gh pr create --title x --body y', 'falta Node en el terreno de publicación']]) {
+    const r = lanzar(command);
+    assert.strictEqual(r.status, 2, `${command}: frena (${why}): ${r.stderr}`);
+  }
+  const ls = lanzar('ls');
+  assert.strictEqual(ls.status, 0, ls.stderr);
+  assert.match(ls.stderr, /no encuentro/, 'pasa y lo dice');
+});
+
+// ── T22 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+test('T22 PreBash_Windows_ShMembers_NoExtraNode @story-10.27 @ac-1', { skip: EN_WINDOWS ? 'el bash de juguete es un guion de sh' : false }, async (t) => {
+  const L = lab(t);
+  const group = require(GROUP);
+  const llamado = path.join(L.base, 'llamado.txt');
+  const bashDeJuguete = path.join(L.base, 'bash-de-git');
+  fs.writeFileSync(bashDeJuguete, `#!/bin/sh\nprintf '%s\\n' "$@" > ${JSON.stringify(llamado)}\ncat > /dev/null\nexit 0\n`);
+  fs.chmodSync(bashDeJuguete, 0o755);
+  const sh = L.toy('freno.sh', '#!/bin/bash\nexit 0\n');
+  const results = await group.run({ input: ev('Bash'), members: [{ file: sh, matcher: 'Bash' }], dir: path.join(L.base, 'evento'), stateDir: path.join(L.home, 'estado'), env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home) }, platform: 'win32', findBash: () => ({ path: bashDeJuguete }) });
+  assert.strictEqual(results[0].code, 0);
+  assert.deepStrictEqual(fs.readFileSync(llamado, 'utf8').split('\n').filter(Boolean), [sh], 'el bash de Git recibe el freno directo, sin run-sh-hook.js');
+  // sin bash de Git, frena y lo dice (como hoy run-sh-hook.js)
+  const sinBash = await group.run({ input: ev('Bash'), members: [{ file: sh, matcher: 'Bash' }], dir: path.join(L.base, 'evento2'), stateDir: path.join(L.home, 'estado'), env: {}, platform: 'win32', findBash: () => ({ path: null, reason: 'no hay Git' }) });
+  assert.strictEqual(sinBash[0].code, 2);
+  assert.match(sinBash[0].stderr, /no hay Git/);
+});
+
+// ── El instalador: la entrada del grupo en settings.json ────────────────────────────────────────────────────────────
+const APPLY = path.join(ROOT, 'scripts', 'setup', 'apply-hooks.js');
+const LIST = path.join(ROOT, 'scripts', 'setup', 'hooks-list.json');
+const EFFECTS = path.join(ROOT, 'scripts', 'setup', 'install-effects.json');
+const ah = require(APPLY);
+// la versión de antes de la historia (la base de su rama): su aplicador y su lista, sacados de git
+const BASE = '8f34dbc84c647df2c12a01e1d4161328f36a8e9b';
+
+/** Una casa de juguete para el instalador, con la lista de hoy sin agrupar al lado. */
+function casa(t) {
+  const base = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'pre-bash-inst-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const home = path.join(base, 'home');
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  const settings = path.join(home, '.claude', 'settings.json');
+  const list = JSON.parse(fs.readFileSync(LIST, 'utf8'));
+  // los mismos registros, sueltos: así los escribe el instalador de antes de la historia
+  const suelta = path.join(base, 'lista-suelta.json');
+  fs.writeFileSync(suelta, JSON.stringify(Object.assign({}, list, { hooks: list.hooks.map(({ group, ...h }) => h) })));
+  return { base, home, settings, list, suelta };
+}
+/** Corre un aplicador como lo corren los instaladores, con la casa de juguete. */
+function aplicar(C, { applier = APPLY, list = LIST, args = [], env = {} } = {}) {
+  const r = spawnSync(process.execPath, [applier, '--settings', C.settings, '--hooks-dir', path.join(ROOT, 'scripts', 'hooks'), '--skills', path.join(ROOT, 'skills'),
+    '--list', list, '--effects', EFFECTS, '--report-out', path.join(C.base, 'r.txt'), '--json-out', path.join(C.base, 'r.json'), ...args], {
+    encoding: 'utf8', timeout: 120000,
+    env: { PATH: process.env.PATH, ...fakeHomeEnv(C.home), TYCON_PROFILE: '0', TYCON_NO_NIGHTLY_EXAM: '1', ...env },
+  });
+  assert.strictEqual(r.status, 0, `el aplicador: ${r.stderr}`);
+  return r;
+}
+const leer = (C) => JSON.parse(fs.readFileSync(C.settings, 'utf8'));
+/** Los comandos de PreToolUse con su matcher. */
+const antes = (s) => ((s.hooks && s.hooks.PreToolUse) || []).flatMap((b) => (b.hooks || []).map((h) => ({ matcher: b.matcher || '', command: h.command })));
+const alcanzaConsola = (m) => !m || m === '*' || m.split('|').some((x) => ['Bash', 'PowerShell', 'Monitor'].includes(x));
+/** Cuántas veces corre cada guion antes de un comando de consola: dentro del grupo y suelto. */
+function vecesPorGuion(s) {
+  const n = new Map();
+  const sumar = (f) => n.set(f, (n.get(f) || 0) + 1);
+  for (const x of antes(s)) {
+    const miembros = [...x.command.matchAll(/--member\s+"([^"]*)"/g)].map((m) => path.basename(m[1]));
+    if (miembros.length) { miembros.forEach(sumar); continue; }
+    if (!alcanzaConsola(x.matcher)) continue;
+    const q = [...x.command.matchAll(/"([^"]+\.(?:js|sh))"/g)].map((m) => path.basename(m[1])).filter((f) => !/^(node-floor|run-sh-hook)\.js$|^node-missing-launcher\.sh$/.test(f));
+    if (q.length) sumar(q[q.length - 1]);
+  }
+  return n;
+}
+const MANO = { matcher: 'Bash', hooks: [{ type: 'command', command: 'echo "gancho escrito a mano"' }] };
+
+// ── T1 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+test('T1 PreBash_OneEntry_ReplacesLooseOnes @story-10.27 @ac-1 @ac-15', (t) => {
+  const C = casa(t);
+  fs.writeFileSync(C.settings, `${JSON.stringify({ hooks: { PreToolUse: [MANO] } }, null, 2)}\n`);
+  aplicar(C, { list: C.suelta });
+  const hoy = vecesPorGuion(leer(C));
+  assert.ok(hoy.size >= 8, `la configuración de hoy registra los frenos sueltos (${hoy.size})`);
+  aplicar(C);
+  const s = leer(C);
+  const grupo = antes(s).filter((x) => ah.isPreBashCmd(x.command));
+  assert.strictEqual(grupo.length, 1, 'una sola entrada del grupo');
+  assert.strictEqual(grupo[0].matcher, 'Bash|PowerShell|Monitor');
+  const veces = vecesPorGuion(s);
+  for (const [f, n] of veces) assert.strictEqual(n, 1, `${f} corre ${n} veces antes de un comando`);
+  assert.deepStrictEqual([...veces.keys()].sort(), [...hoy.keys()].sort(), 'los mismos frenos que hoy');
+  // el gancho escrito a mano, intacto
+  assert.ok(s.hooks.PreToolUse.some((b) => JSON.stringify(b) === JSON.stringify(MANO)), 'el gancho a mano queda como estaba');
+  // la parte Edit|Write de on-bash-write-after.js, suelta
+  assert.ok(antes(s).some((x) => x.matcher === 'Edit|Write|MultiEdit|NotebookEdit' && /on-bash-write-after\.js"/.test(x.command)), 'la parte de Edit|Write queda suelta');
+  // otra vez: no cambia nada
+  const bytes = fs.readFileSync(C.settings, 'utf8');
+  aplicar(C);
+  assert.strictEqual(fs.readFileSync(C.settings, 'utf8'), bytes, 'aplicar dos veces da lo mismo');
+});
+
+// ── T2 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+test('T2 PreBash_Members_SameAsInstallerToday @story-10.27 @ac-2', () => {
+  const list = JSON.parse(fs.readFileSync(LIST, 'utf8'));
+  const miembros = list.hooks.filter((h) => h.group === 'pre-bash');
+  let combinaciones = 0;
+  for (const value of ['full', 'minimal']) {
+    for (const platform of ['windows', 'posix']) {
+      for (const llaves of [{}, { TYCON_SAFETY_GUARD: '0' }, { TYCON_TEST_SCOPE_GUARD: '1', TYCON_SESSION_COLLISION_GUARD: '1' }]) {
+        for (const values of [{}, { engram: '1' }]) {
+          const ctx = { env: llaves, integ: { state: 'ok', values }, profile: { state: 'ok', value }, minimalIds: new Set(['PreToolUse:@tcg:safety-guard-pre.sh', 'PreToolUse:tycon-pipeline/scripts/on-bash-write-gate.js']), platform, has: () => false };
+          const hoy = ah.decide(list, ctx);
+          const sueltos = hoy.active.filter((h) => miembros.includes(h)).map((h) => h.spec);
+          const { decision } = ah.withPreBashGroup(hoy, { list });
+          const entrada = decision.active.find((h) => h.spec === ah.PRE_BASH_SPEC);
+          const deLaEntrada = entrada ? entrada.members.map((m) => m.spec) : [];
+          assert.deepStrictEqual(deLaEntrada, sueltos, `${value} · ${platform} · ${JSON.stringify(llaves)} · ${JSON.stringify(values)}`);
+          assert.ok(!decision.active.some((h) => miembros.includes(h)), 'ningún freno del grupo queda suelto');
+          combinaciones += 1;
+        }
+      }
+    }
+  }
+  assert.strictEqual(combinaciones, 24);
+});
+
+// ── T13 (la entrada que escribe el instalador) ─────────────────────────────────────────────────────────────────────
+test('T13 PreBash_EntryTimeout_OnlyWithNumbers @story-10.27 @ac-13', () => {
+  const H = (spec, extra = {}) => ({ event: 'PreToolUse', matcher: 'Bash', spec, group: 'pre-bash', when: 'always', platforms: { windows: true }, steps: ['all'], effect: 'blocks', label: spec, ...extra });
+  const decision = (hooks) => ({ active: hooks, known: hooks.map((h) => h.spec), leaveKeys: new Set() });
+  const sinNumero = [H('@tcg:a.js'), H('@tcg:b.js')];
+  let e = ah.withPreBashGroup(decision(sinNumero), { list: { hooks: sinNumero } }).decision.active.find((h) => h.spec === ah.PRE_BASH_SPEC);
+  assert.ok(!('timeout' in e), 'sin un freno con número, la entrada no escribe timeout');
+  const conNumero = [H('@tcg:a.js', { timeout: 30 }), H('@tcg:b.js'), H('@tcg:c.js', { timeout: 90 })];
+  e = ah.withPreBashGroup(decision(conNumero), { list: { hooks: conNumero } }).decision.active.find((h) => h.spec === ah.PRE_BASH_SPEC);
+  assert.strictEqual(e.timeout, 90, 'escribe el mayor de los que tienen número');
+});
+
+// ── T15 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/** El aplicador y la lista de antes de la historia, en una carpeta que ve las bibliotecas de hoy; null sin git. */
+function versionDeAntes(C) {
+  const show = (rel) => spawnSync('git', ['-C', ROOT, 'show', `${BASE}:${rel}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const ap = show('scripts/setup/apply-hooks.js');
+  const li = show('scripts/setup/hooks-list.json');
+  if (ap.status !== 0 || li.status !== 0) return null;
+  const setup = path.join(C.base, 'antes', 'scripts', 'setup');
+  fs.mkdirSync(setup, { recursive: true });
+  fs.writeFileSync(path.join(setup, 'apply-hooks.js'), ap.stdout);
+  fs.writeFileSync(path.join(setup, 'hooks-list.json'), li.stdout);
+  const enlace = process.platform === 'win32' ? 'junction' : 'dir';
+  fs.symlinkSync(path.join(ROOT, 'scripts', 'setup', 'harness'), path.join(setup, 'harness'), enlace);
+  fs.symlinkSync(path.join(ROOT, 'scripts', 'lib'), path.join(C.base, 'antes', 'scripts', 'lib'), enlace);
+  return { applier: path.join(setup, 'apply-hooks.js'), list: path.join(setup, 'hooks-list.json'), tree: path.join(C.base, 'antes') };
+}
+
+test('T15 PreBash_Upgrade_NoDuplicates_Rollback @story-10.27 @ac-15', (t) => {
+  const C = casa(t);
+  const vieja = versionDeAntes(C);
+  if (!vieja) { t.skip(`sin el commit ${BASE.slice(0, 9)} en este clon: no hay versión de antes`); return; }
+  fs.writeFileSync(C.settings, `${JSON.stringify({ hooks: { PreToolUse: [MANO] } }, null, 2)}\n`);
+  // la versión de hoy
+  aplicar(C, { applier: vieja.applier, list: vieja.list });
+  const deHoy = leer(C).hooks.PreToolUse;
+  // actualizar: ningún freno dos veces
+  aplicar(C);
+  for (const [f, n] of vecesPorGuion(leer(C))) assert.strictEqual(n, 1, `al actualizar, ${f} corre ${n} veces`);
+  // volver atrás: la vuelta saca la entrada única antes del aplicador de antes, que registra cada freno suelto
+  const dichos = [];
+  require(path.join(ROOT, 'scripts', 'setup', 'harness', 'rollback.js')).dropPreBashEntry(C.home, vieja.tree, (l) => dichos.push(l));
+  assert.match(dichos.join('\n'), /saqué la entrada única/);
+  aplicar(C, { applier: vieja.applier, list: vieja.list });
+  assert.deepStrictEqual(leer(C).hooks.PreToolUse, deHoy, 'al volver, las entradas sueltas como estaban');
+  // con la versión nueva como destino, no se saca nada
+  aplicar(C);
+  const conGrupo = fs.readFileSync(C.settings, 'utf8');
+  require(path.join(ROOT, 'scripts', 'setup', 'harness', 'rollback.js')).dropPreBashEntry(C.home, ROOT, () => {});
+  assert.strictEqual(fs.readFileSync(C.settings, 'utf8'), conGrupo, 'una versión que trae el grupo lo deja');
+});
+
+// ── T16 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+test('T16 Health_GroupRecognized_MissingOrLooseWarned @story-10.27 @ac-16', (t) => {
+  const M = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'managed.js'));
+  const C = casa(t);
+  aplicar(C);
+  const sano = leer(C);
+  const gate = { event: 'PreToolUse', relpath: 'tycon-pipeline/scripts/on-bash-write-gate.js', matcher: 'Bash|PowerShell|Monitor' };
+  // con el grupo completo: cada freno registrado, con su matcher, y ninguno dos veces
+  assert.deepStrictEqual(M.controlState(gate, sano), { ok: true, why: null });
+  assert.deepStrictEqual(M.preBashDoubles(sano), []);
+  // le falta un freno: no está registrado, con su nombre
+  const falta = JSON.parse(JSON.stringify(sano));
+  for (const b of falta.hooks.PreToolUse) for (const h of b.hooks) h.command = h.command.replace(/\s+--member\s+"[^"]*on-bash-write-gate\.js"\s+"[^"]*"/, '');
+  assert.strictEqual(M.controlState(gate, falta).ok, false, 'el freno que falta no cuenta como registrado');
+  // un freno del grupo además suelto: el aviso lo nombra
+  const doble = JSON.parse(JSON.stringify(sano));
+  const grupo = antes(sano).find((x) => ah.isPreBashCmd(x.command));
+  const suelto = `node "${grupo.command.match(/--member\s+"([^"]*on-bash-write-gate\.js)"/)[1]}"`;
+  doble.hooks.PreToolUse.push({ matcher: 'Bash', hooks: [{ type: 'command', command: suelto }] });
+  assert.deepStrictEqual(M.preBashDoubles(doble), ['on-bash-write-gate.js']);
+  // el control de salud lo dice
+  fs.writeFileSync(C.settings, `${JSON.stringify(doble, null, 2)}\n`);
+  const c = M.expectedControls({ platform: process.platform, tree: ROOT, home: C.home, env: fakeHomeEnv(C.home), profile: 'full' });
+  assert.ok(c.problems.some((p) => /on-bash-write-gate\.js está en la entrada única/.test(p)), c.problems.join('\n'));
+});
+
+// ── T26 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+test('T26 PreBash_Readers_SeeTheEntry @story-10.27 @ac-15 @ac-16', (t) => {
+  const C = casa(t);
+  const piezas = path.join(C.base, 'piezas.tsv');
+  aplicar(C, { env: { TYCON_REPORT_PIECES: piezas } });
+  const s = leer(C);
+  const G = antes(s).find((x) => ah.isPreBashCmd(x.command)).command;
+  const fwd = (p) => p.replace(/\\/g, '/');
+  // el reporte de Windows nombra a la entrada por su guion, no por su último freno
+  assert.strictEqual(require(path.join(ROOT, 'scripts', 'ci', 'windows-pr.js')).hookName(G), 'pre-bash.js');
+  // la comparación de perfiles, lo mismo
+  const pe = require(path.join(ROOT, 'scripts', 'publishing', 'profile-equivalence.js')).hooksDeSettings(s);
+  const nombres = Object.values(pe.hooks).filter((h) => h.event === 'PreToolUse' && h.command === G).map((h) => h.name);
+  assert.deepStrictEqual(nombres, ['hooks/pre-bash.js']);
+  // el doctor cuenta la entrada entre los ganchos del arnés
+  const HN = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'harness-node.js'));
+  const soloGrupo = path.join(C.base, 'solo-grupo.json');
+  fs.writeFileSync(soloGrupo, JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell|Monitor', hooks: [{ type: 'command', command: G }] }] } }));
+  assert.strictEqual(HN.countHooks(soloGrupo, null, HN.listedHookPaths(ROOT)).total, 1, 'la entrada cuenta como un gancho del arnés');
+  // los repetidos: otro gancho con el lanzador delante, en el mismo evento y matcher, no es la misma entrada
+  const R = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'report.js'));
+  const hooks = path.join(ROOT, 'scripts', 'hooks');
+  const otro = `bash "${fwd(path.join(hooks, 'node-missing-launcher.sh'))}" node "${fwd(path.join(hooks, 'prod-access-guard.js'))}"`;
+  const conOtro = { hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell|Monitor', hooks: [{ type: 'command', command: G }, { type: 'command', command: otro }] }] } };
+  if (/node-missing-launcher\.sh/.test(G)) assert.deepStrictEqual(R.repeatedHooks(conOtro, [ROOT]), [], 'dos ganchos con el mismo lanzador no son repetidos');
+  // desinstalar saca la entrada entera; con texto agregado detrás, es de la persona y queda
+  const RM = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'remove.js'));
+  assert.ok(RM.isHarnessCommand(G, '@tcg:pre-bash.js', [ROOT], C.home), 'la entrada con sus frenos es del arnés');
+  assert.ok(!RM.isHarnessCommand(`${G} # mío`, '@tcg:pre-bash.js', [ROOT], C.home), 'con texto agregado, no');
+  assert.ok(!RM.isHarnessCommand(`node "${fwd(path.join(hooks, 'session-cap-guard.js'))}" --member "x" "Bash"`, '@tcg:session-cap-guard.js', [ROOT], C.home), 'los pares de frenos sólo detrás de pre-bash.js');
+  // el informe de piezas nombra la entrada y, aparte, cada freno que lleva: el estado del arnés los ve como antes
+  const hookIds = fs.readFileSync(piezas, 'utf8').split('\n').filter((l) => l.startsWith('hook\t')).map((l) => l.split('\t')[2]);
+  const enLaEntrada = [...G.matchAll(/--member\s+"([^"]*)"/g)].map((m) => path.basename(m[1]));
+  // la entrada no es una pieza más (no suma a la cuenta de los controles): el informe trae sus frenos
+  assert.ok(!hookIds.includes('PreToolUse:@tcg:pre-bash.js'), hookIds.join('\n'));
+  for (const f of enLaEntrada) assert.ok(hookIds.some((id) => id.startsWith('PreToolUse:') && id.endsWith(`/${f}`) || id === `PreToolUse:@tcg:${f}`), `el informe nombra ${f}`);
+  assert.strictEqual(new Set(hookIds).size, hookIds.length, 'sin repetidos');
+  const M = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'managed.js'));
+  const pieces = hookIds.map((id) => ({ kind: 'hook', where: C.settings, id }));
+  assert.deepStrictEqual(pieces.filter((p) => !M.present(p)).map((p) => p.id), [], 'cada freno de la entrada cuenta como presente');
+  // desinstalar con las piezas del informe saca cada freno de la entrada, y la entrada se va con el último (en los dos
+  // órdenes): ninguno queda como «ya no estaba» ni como «lo cambiaste»
+  const opts = { home: C.home, env: fakeHomeEnv(C.home), tree: ROOT };
+  const grupo = (r) => r.filter((p) => p.id.startsWith('PreToolUse:') && (/pre-bash\.js$/.test(p.id) || enLaEntrada.some((f) => p.id.endsWith(`/${f}`) || p.id.endsWith(`:${f}`))));
+  const alReves = RM.removePieces(pieces.slice().reverse(), Object.assign({ dryRun: true }, opts));
+  assert.deepStrictEqual([grupo(alReves.absent).length, alReves.review.length], [0, 0], JSON.stringify({ absent: alReves.absent, review: alReves.review }));
+  // sacar un solo freno deja la entrada con los demás
+  const uno = grupo(pieces)[0];
+  const solo = RM.removePieces([uno], opts);
+  assert.deepStrictEqual(solo.removed.map((p) => p.id), [uno.id], JSON.stringify(solo));
+  const sigue = antes(leer(C)).filter((x) => /pre-bash\.js"/.test(x.command));
+  assert.strictEqual(sigue.length, 1, 'la entrada sigue');
+  const restantes = [...sigue[0].command.matchAll(/--member\s+"([^"]*)"/g)].map((m) => path.basename(m[1]));
+  assert.strictEqual(restantes.length, enLaEntrada.length - 1, restantes.join(', '));
+  assert.ok(!restantes.includes(uno.id.split(/[:/]/).pop()), `${uno.id} ya no está en la entrada`);
+  const res = RM.removePieces(pieces.filter((p) => p !== uno), opts);
+  assert.deepStrictEqual([grupo(res.absent).length, res.review.length], [0, 0], JSON.stringify({ absent: res.absent, review: res.review }));
+  assert.strictEqual(grupo(res.removed).length, enLaEntrada.length - 1, JSON.stringify(res.removed));
+  assert.deepStrictEqual(antes(leer(C)).filter((x) => /pre-bash\.js"/.test(x.command)).map((x) => x.command), [], 'no queda la entrada');
+  // mudar la casa: la entrada del árbol viejo se apunta al nuevo, aunque otro gancho del árbol nuevo lleve el mismo lanzador
+  const viejo = path.join(C.base, 'viejo');
+  const nuevo = path.join(C.base, 'nuevo');
+  for (const d of [viejo, nuevo]) {
+    fs.mkdirSync(path.join(d, 'scripts', 'hooks'), { recursive: true });
+    for (const f of ['pre-bash.js', 'node-missing-launcher.sh', 'a.js', 'b.js']) fs.writeFileSync(path.join(d, 'scripts', 'hooks', f), '');
+  }
+  const h = (d, f) => fwd(path.join(d, 'scripts', 'hooks', f));
+  const enViejo = `bash "${h(viejo, 'node-missing-launcher.sh')}" node "${h(viejo, 'pre-bash.js')}" --member "${h(viejo, 'a.js')}" "Bash"`;
+  const sueltoNuevo = `bash "${h(nuevo, 'node-missing-launcher.sh')}" node "${h(nuevo, 'b.js')}"`;
+  const mudanza = path.join(C.base, 'mudanza.json');
+  fs.writeFileSync(mudanza, JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: enViejo }, { type: 'command', command: sueltoNuevo }] }] } }));
+  const MH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'move-home.js'));
+  const m = MH.dropOldHooks(mudanza, fs.realpathSync(viejo), { newTree: nuevo });
+  assert.strictEqual(m.repointed, 1, `la entrada se apunta al árbol nuevo: ${JSON.stringify(m)}`);
+  const quedan = JSON.parse(fs.readFileSync(mudanza, 'utf8')).hooks.PreToolUse[0].hooks.map((x) => x.command);
+  assert.ok(quedan.some((c) => c.includes(h(nuevo, 'pre-bash.js')) && c.includes(h(nuevo, 'a.js'))), quedan.join('\n'));
+});
+
+// ── T17 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+test('T17 PreBash_ProductionAndMemoryUntouched @story-10.27 @ac-17', (t) => {
+  const C = casa(t);
+  // el freno de producción vive en la configuración administrada, que el instalador no toca; el de memoria, suelto
+  const administrada = path.join(C.base, 'managed-settings.json');
+  const prod = `${JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: `node "${path.join(ROOT, 'scripts', 'hooks', 'prod-access-guard.js')}"` }] }] } }, null, 2)}\n`;
+  fs.writeFileSync(administrada, prod);
+  const memoria = { matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: `bash "${path.join(ROOT, 'scripts', 'hooks', 'engram-pre-commit.sh')}"` }] };
+  fs.writeFileSync(C.settings, `${JSON.stringify({ hooks: { PreToolUse: [memoria] } }, null, 2)}\n`);
+  aplicar(C, { env: { TYCON_ENGRAM_HOOK: '1' } });
+  assert.strictEqual(fs.readFileSync(administrada, 'utf8'), prod, 'la configuración administrada, igual byte a byte');
+  const s = leer(C);
+  const grupo = antes(s).find((x) => ah.isPreBashCmd(x.command));
+  assert.ok(grupo, 'la entrada del grupo está');
+  assert.doesNotMatch(grupo.command, /engram-pre-commit|prod-access-guard/, 'ninguno de los dos entra al grupo');
+  assert.ok(antes(s).some((x) => x.command === memoria.hooks[0].command && x.matcher === memoria.matcher), 'la entrada de memoria, igual');
+  // ninguno de los dos tiene el campo del grupo en la lista
+  const list = JSON.parse(fs.readFileSync(LIST, 'utf8'));
+  assert.ok(!list.hooks.some((h) => h.group && /engram-pre-commit|prod-access-guard/.test(h.spec)));
+});
