@@ -68,6 +68,8 @@
 # LAB_APPLIER_PLAN_LOST=1 (dice que no pudo anotar una pieza en el plan y lo deja igual),
 # harness_lab_old_applier (un aplicador que no conoce la opción), LAB_PTY_DELAY y la respuesta «EOF» de harness_lab_pty.
 # Con --check no escribe nada en la HOME: su corrida se anota en $LAB/lab-applier-check.log.
+# LAB_QUICK_SUITES=toy (al armar la máquina del equipo con `real`): las suites rápidas que el aplicador real corre en cada
+# arranque son mínimas. Para los casos que miran otra cosa; las de verdad corren como suites propias.
 
 # raíz del repo bajo prueba: scripts/tests/lib → ../../..
 HARNESS_LAB_RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -783,9 +785,28 @@ PY
   rm -f "$list"
 }
 
+# harness_lab_quick_suites <install-tycon-hooks.sh>  — las suites rápidas que ese aplicador corre en cada arranque, una
+# por renglón, relativas a la raíz que trae skills/. Salen del instalador: una que se sume ahí entra sola.
+harness_lab_quick_suites() { sed -n 's/^ *"\$UT_SKILLS\/\(.*\.test\.js\)" *$/skills\/\1/p' "$1"; }
+
+# con LAB_QUICK_SUITES=toy, cada suite rápida pasa a ser una mínima que da verde: el aplicador real las vuelve a correr
+# enteras cada vez que cambia lo que prueban o de dónde salen, y una que tarda más de un minuto se paga en cada corrida
+_harness_lab_toy_quick_suites() { # _harness_lab_toy_quick_suites <install-tycon-hooks.sh> <raíz que trae skills/>
+  local rel total=0 listed
+  listed="$(grep -v '^[[:space:]]*#' "$1" | grep -c 'UT_SKILLS.*\.test\.js')"   # sin mirar el formato del renglón
+  while IFS= read -r rel; do
+    [ -f "$2/$rel" ] || { echo "harness-lab: el aplicador lista $rel y las skills del laboratorio no lo traen" >&2; return 1; }
+    printf "'use strict';\n// suite rápida mínima del laboratorio (harness-lab.sh, LAB_QUICK_SUITES=toy)\nrequire('node:test').test('verde', () => {});\n" > "$2/$rel" || return 1
+    total=$((total + 1))
+  done < <(harness_lab_quick_suites "$1")
+  [ "$total" -gt 0 ] && [ "$total" = "$listed" ] \
+    || { echo "harness-lab: no pude leer en $1 qué suites rápidas corre el aplicador (leí ${total} de ${listed}): ¿cambió el formato de su lista?" >&2; return 1; }
+}
+
 harness_lab_team_machine() { # harness_lab_team_machine <dir> [toy|real]
   local dir="${1:-}" kind="${2:-toy}"
   case "$kind" in toy|real) ;; *) echo "harness-lab: harness_lab_team_machine <dir> [toy|real] — «${kind}» no existe" >&2; return 2 ;; esac
+  case "${LAB_QUICK_SUITES:-}" in ''|toy) ;; *) echo "harness-lab: LAB_QUICK_SUITES=«${LAB_QUICK_SUITES}» no existe (toy, o sin poner)" >&2; return 2 ;; esac
   case "$dir" in /*) ;; *) echo "harness-lab: «${dir}» no es una ruta absoluta — pasá una carpeta de mktemp -d" >&2; return 2 ;; esac
   node "$HARNESS_LAB_RAIZ/scripts/tests/lib/lab-guard.js" "$dir" harness-lab >&2 || return 2
   mkdir -p "$dir" || return 1
@@ -824,6 +845,7 @@ harness_lab_team_machine() { # harness_lab_team_machine <dir> [toy|real]
     _harness_lab_copy_real "$ss" skills agents packs || return 1
     [ -d "$ss/skills/tycon-pipeline" ] && [ -d "$ss/agents" ] \
       || { echo "harness-lab: el repo bajo prueba no trae skills/tycon-pipeline y agents/ en su raíz: el laboratorio «real» no se puede armar acá" >&2; return 1; }
+    if [ "${LAB_QUICK_SUITES:-}" = toy ]; then _harness_lab_toy_quick_suites "$hs/scripts/install-tycon-hooks.sh" "$ss" || return 1; fi
     printf '# agent-skills del laboratorio (harness-lab.sh, real)\n' > "$ss/README.md"
     printf '1\n' > "$ss/VERSION"
   else
