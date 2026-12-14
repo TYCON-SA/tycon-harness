@@ -6688,6 +6688,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1176: la regla del segundo turno, una sola para el aviso de la coordinadora y heavy-turn.js (un pase no va al lado de una ejecución grande: grant no da ese «arrancá»), y la fila al liberarse el turno (take y next no se adelantan a la que espera; la coordinadora no frena; la espera declarada con la nota también es fila). Con HOME de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/heavy-turn-second-rule.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.17, tandas W3 y W4 (T33-T37 y los casos del pase adversarial): el aplicador de la lista única de hooks (scripts/setup/apply-hooks.js) — qué decide con cada integración, perfil y opt-in, que deja el mismo settings.json que el instalador de antes, las dos reglas de identidad (Mac/Linux por archivo, Windows por la ruta del repo), la marca de codificación, los permisos, los matchers repetidos, la sección de rutas que no se pueden registrar y la desinstalación de un bash entre comillas y de los enlaces duros anotados. Con HOME y settings.json de prueba; no usa bash ni pwsh.",
       "raiz": "arnes",
       "ruta": "tests/apply-hooks.test.js",
