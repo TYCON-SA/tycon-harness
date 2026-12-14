@@ -161,3 +161,39 @@ test('T6 GuionDeShellEnDisco_ForYCdPropio_Frena — el for con comodín y el cd 
     assert.strictEqual(freno('bash cd-funcion.sh'), '', 'el cd de una función no sigue afuera de su cuerpo');
   } finally { fs.rmSync(c.raiz, { recursive: true, force: true }); }
 });
+
+// T7 GuionDeShellEnDisco_EnvConCualquierAsignacion_Frena
+// 🔴 Falla con: `env` con una asignación que no es un nombre válido del shell (`BASH_FUNC_x%%=…`, `A%=1`, `'A B=1'`,
+// `A\ B=1`) o con una opción que lleva valor (`-u X`, `-P dir`) tomada como el programa, sin leer el guion que corre
+// detrás; o una función o un guion de arranque pasados por el entorno (`BASH_FUNC_…`, `BASH_ENV`, un nombre armado detrás
+// de `env`) que pasan, aunque pueden cambiar lo que hace cualquier comando del guion (T-1095).
+test('T7 GuionDeShellEnDisco_EnvConCualquierAsignacion_Frena — env no corta la lectura y la función por el entorno frena', () => {
+  const c = corral();
+  try {
+    const freno = juzgador(c);
+    fs.writeFileSync(path.join(c.repo, 'o.sh'), '#!/bin/sh\ngit remote set-url origin https://example.invalid/otro.git\n');
+    const ORIGIN = '⛔ cambiar a dónde apunta origin, así escrito, no se puede firmar';
+    const ENTORNO = '⛔ tycon-pipeline — FUNCIÓN O GUION DE ARRANQUE POR EL ENTORNO';
+    for (const cmd of ['env A%=1 bash g.sh', "env 'A B=1' bash g.sh", 'env -u X bash g.sh', 'env -- A%=1 bash g.sh', 'env A\\=1 sh g.sh']) {
+      assert.strictEqual(freno(cmd), HISTORIA, cmd);
+    }
+    for (const cmd of ['bash o.sh', 'env A%=1 bash o.sh', 'env "A B=1" bash o.sh', 'env -u X bash o.sh', 'env A\\ B=1 bash o.sh',
+      'env "a\\"b c=1" bash o.sh', 'env -iu X bash o.sh', 'env -P /usr/bin bash o.sh', 'env "A\\=1" bash o.sh']) {
+      assert.strictEqual(freno(cmd), ORIGIN, cmd);
+    }
+    for (const cmd of ["env 'BASH_FUNC_x%%=() { :; }' bash o.sh", 'env BASH_FUNC_x%%=1 bash ok.sh', "env -u X 'BASH_FUNC_y()=() { :; }' sh ok.sh",
+      'env BASH_"FUNC"_git%%=1 bash ok.sh', "env $'BASH_\\x46UNC_git%%=1' bash ok.sh", 'P=BASH_FUN; env "${P}C_git%%=1" bash ok.sh',
+      'env "$(cat f)" bash ok.sh', 'BASH_ENV=o.sh bash ok.sh', 'export BASH_ENV=o.sh; bash ok.sh', 'bash -c "env BASH_FUNC_x%%=1 bash ok.sh"',
+      'env -S "BASH_FUNC_x%%=1 bash ok.sh"', 'BASH_ENV+=o.sh bash ok.sh', '(BASH_ENV=o.sh bash ok.sh)', '/usr/bin/[e]nv "$(cat f)" bash ok.sh',
+      // una cadena `$'…'` detrás de `env` se lee como un nombre armado: frena aunque sea una asignación común
+      "env $'A\\=1' bash o.sh", "N='BASH_FUNC_x%%=() { :; }'; env \"$N\" bash ok.sh"]) {
+      assert.strictEqual(freno(cmd), ENTORNO, cmd);
+    }
+    // nombrarla en un texto que no es una asignación no frena, y una asignación común tampoco
+    // stable-data: los comandos sólo se le pasan al freno como texto; ninguno corre ni crea un commit
+    for (const cmd of ['grep -rn BASH_FUNC_ .', 'rg BASH_FUNC_ lib', 'env | grep BASH_FUNC_', 'git commit -q -m "frena BASH_FUNC_"',
+      'env A%=1 bash ok.sh', 'ENV=prod node -e 1', 'env FOO=$(pwd) node -e 1', 'T=bash; env -u X "$T" ok.sh']) {
+      assert.strictEqual(freno(cmd), '', cmd);
+    }
+  } finally { fs.rmSync(c.raiz, { recursive: true, force: true }); }
+});
