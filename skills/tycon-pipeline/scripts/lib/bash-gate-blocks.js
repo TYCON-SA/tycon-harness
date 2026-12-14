@@ -24,14 +24,73 @@ const NO_ES_UN_COMANDO = /^(?:[;\n|)}#]|&(?!>))/;
  * en el texto de comando (un `(` citado no se empareja con el `)` de verdad). Como en el `for ((`, lo citado sigue siendo
  * texto para quien lo lee, y un señuelo que corta argumentos se ve en la lectura de tal cual o en la de su punto solo.
  */
-// el cuerpo de un heredoc, como lo lee `posicionesDeComando` (bash-gate-words.js)
-const HEREDOC = /(?<!<)<<(?!<)-?[ \t]*(['"]?)([A-Za-z_]\w*)\1[^\n]*\n((?:[\s\S]*?\n)??)[ \t]*\2[ \t]*(?=\n|$)/g;
+// la cabecera de un heredoc: su delimitador, con o sin comillas (el resto del renglón se salta aparte)
+const CABECERA_DE_HEREDOC = /(?<!<)<<(?!<)-?[ \t]*(['"]?)([A-Za-z_]\w*)/g;
 
-/** Qué posiciones de `t` son el cuerpo de un heredoc (1) y cuáles no (0). */
+/**
+ * Qué posiciones de `t` son el cuerpo de un heredoc (1) y cuáles no (0), como lo lee `posicionesDeComando`
+ * (bash-gate-words.js). Lee lo mismo que
+ * `/(?<!<)<<(?!<)-?[ \t]*(['"]?)([A-Za-z_]\w*)\1[^\n]*\n((?:[\s\S]*?\n)??)[ \t]*\2[ \t]*(?=\n|$)/g`, incluso su vuelta
+ * atrás: sin comillas, si el nombre entero no cierra en ningún renglón, prueba los nombres más cortos que empiezan igual
+ * (`<<EOFX` cierra en `EOF`). Pero esa expresión busca el cierre de cada apertura en todo el resto: con miles de
+ * aperturas sin cierre tarda el cuadrado. Acá cada renglón que podría cerrar se anota una vez, con su nombre, y cada
+ * apertura busca el primero detrás suyo con una búsqueda binaria. El fin del renglón de una apertura se busca una vez
+ * por renglón: miles de aperturas en un mismo renglón no lo recorren cada una.
+ */
 function cuerposDeHeredoc(t) {
   const en = new Uint8Array(t.length);
   if (!t.includes('<<')) return en;
-  for (const m of t.matchAll(HEREDOC)) en.fill(1, m.index + m[0].indexOf('\n') + 1, m.index + m[0].length);
+  // los renglones que podrían cerrar: nombre → dónde empieza y termina cada uno, en orden
+  const cierres = new Map();
+  const largos = new Set();
+  for (let ini = 0; ini <= t.length;) {
+    let fin = t.indexOf('\n', ini);
+    if (fin < 0) fin = t.length;
+    const m = /^[ \t]*([A-Za-z_]\w*)[ \t]*$/.exec(t.slice(ini, fin));
+    if (m) {
+      if (!cierres.has(m[1])) cierres.set(m[1], []);
+      cierres.get(m[1]).push([ini, fin]);
+      largos.add(m[1].length);
+    }
+    ini = fin + 1;
+  }
+  const largosDeMayorAMenor = [...largos].sort((a, b) => b - a);
+  // el primer renglón de `nombre` que empieza en `desde` o después
+  const primerCierre = (nombre, desde) => {
+    const lista = cierres.get(nombre);
+    if (!lista) return null;
+    let lo = 0;
+    let hi = lista.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (lista[mid][0] < desde) lo = mid + 1; else hi = mid; }
+    return lo < lista.length ? lista[lo] : null;
+  };
+  CABECERA_DE_HEREDOC.lastIndex = 0;
+  let finDelRenglon = -1;
+  let m;
+  while ((m = CABECERA_DE_HEREDOC.exec(t))) {
+    if (m.index > finDelRenglon) { finDelRenglon = t.indexOf('\n', m.index); if (finDelRenglon < 0) finDelRenglon = t.length; }
+    // sin `\n` detrás, la cabecera no abre nada
+    if (finDelRenglon === t.length) break;
+    const cuerpo = finDelRenglon + 1;
+    const palabra = m[2];
+    let cierre = null;
+    if (m[1]) {
+      // con comillas, el nombre es la palabra entera y la misma comilla tiene que cerrarla
+      if (t[m.index + m[0].indexOf(palabra) + palabra.length] === m[1]) cierre = primerCierre(palabra, cuerpo);
+    } else {
+      for (const largo of largosDeMayorAMenor) {
+        if (largo > palabra.length) continue;
+        cierre = primerCierre(palabra.slice(0, largo), cuerpo);
+        if (cierre) break;
+      }
+    }
+    if (cierre) {
+      en.fill(1, cuerpo, cierre[1]);
+      CABECERA_DE_HEREDOC.lastIndex = cierre[1];
+    } else {
+      CABECERA_DE_HEREDOC.lastIndex = m.index + 1;
+    }
+  }
   return en;
 }
 

@@ -203,13 +203,29 @@ test('T26 BashWrite_LectorConservador_NoSeAnteLoQueNoLeeDelTodo', () => {
     assert.equal(uno('SP=/tmp/x; cat > $SP/a.cs').abs, '/tmp/x/a.cs');
     assert.equal(uno('SP=/tmp/x\ncat > $SP/a.cs').abs, '/tmp/x/a.cs');
   });
-  // entradas hostiles: ni se cuelga ni tira
-  const cadena = Array.from({ length: 5000 }, (_, i) => (i ? `A${i}=$A${i - 1}` : 'A0=/tmp')).join('; ') + '; cat > $A4999/x.cs';
-  const aperturas = 'cat <<X1\n'.repeat(5000) + 'SP=/tmp/x; cat > $SP/a.cs';
-  for (const cmd of [cadena, aperturas]) {
-    const t0 = Date.now();
-    assert.doesNotThrow(() => bash.destinosResueltos(cmd, '/repo'));
-    assert.ok(Date.now() - t0 < 1500, `tardó ${Date.now() - t0} ms`);
+  // entradas hostiles: ni se cuelga ni tira. Se mide cómo crece (la entrada entera contra una de un octavo), no contra un
+  // tope fijo: en la cola de merge el tope de 1,5 s falló con 1542 ms sin que nada creciera de más. Lineal da unas 8
+  // veces; cuadrático, 64 (las 10000 aperturas de heredoc tardaban 47 veces lo de 1250 cuando su cuerpo se buscaba en
+  // todo el resto por cada una, y las de un mismo renglón cuando cada una miraba el renglón desde el principio). El
+  // mínimo de tres vueltas saca el ruido de una máquina cargada
+  const cadena = (n) => Array.from({ length: n }, (_, i) => (i ? `A${i}=$A${i - 1}` : 'A0=/tmp')).join('; ') + `; cat > $A${n - 1}/x.cs`;
+  const aperturas = (n) => 'cat <<X1\n'.repeat(n) + 'SP=/tmp/x; cat > $SP/a.cs';
+  const enUnRenglon = (n) => `cat ${'<<A '.repeat(n)}\nSP=/tmp/x; cat > $SP/a.cs`;
+  const medir = (texto) => {
+    let min = Infinity;
+    for (let i = 0; i < 3; i++) {
+      const t0 = process.hrtime.bigint();
+      assert.doesNotThrow(() => bash.destinosResueltos(texto, '/repo'));
+      min = Math.min(min, Number(process.hrtime.bigint() - t0) / 1e6);
+    }
+    return min;
+  };
+  for (const [nombre, entrada] of [['la cadena de asignaciones', cadena], ['las aperturas de heredoc', aperturas],
+    ['las aperturas en un renglón', enUnRenglon]]) {
+    const chico = medir(entrada(1250));
+    const ms = medir(entrada(10000));
+    assert.ok(ms < chico * 24 + 100, `${nombre}: la entrada entera tardó ${ms.toFixed(0)} ms y la de un octavo ${chico.toFixed(0)} ms: no crece lineal`);
+    assert.ok(ms < 15000, `${nombre}: tardó ${ms.toFixed(0)} ms`);
   }
 });
 
