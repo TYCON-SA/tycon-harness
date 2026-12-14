@@ -773,11 +773,13 @@ const CX = env.CODEX_HOME;
 const ag = W(path.join(CX, 'AGENTS.md'), `# de Codex\n${IMPORT}\n\n${B('a', 'A')}\n`);   // el espejo copia también el @import
 const hj = W(path.join(CX, 'hooks.json'), '{}\n'); const ct = W(path.join(CX, 'config.toml'), 'x = 1\n');
 const at = W(path.join(CX, 'agents/lab.toml'), 'y = 2\n');
-r = run([{ kind: 'import', where: path.join(dir, 'sin-claude-md', 'CLAUDE.md'), id: IMPORT }, { kind: 'codex', where: ag, id: 'AGENTS.md' }, { kind: 'codex', where: hj, id: 'hooks.json' }, { kind: 'codex', where: ct, id: 'config.toml' }, { kind: 'codex', where: at, id: 'agents/lab.toml' }],
+const atSha = require('crypto').createHash('sha256').update('y = 2\n').digest('hex');   // como lo registró el despliegue
+const at2 = W(path.join(CX, 'agents/lab-editado.toml'), 'y = 2\n# a mano\n');            // registrado igual, y cambiado después
+r = run([{ kind: 'import', where: path.join(dir, 'sin-claude-md', 'CLAUDE.md'), id: IMPORT }, { kind: 'codex', where: ag, id: 'AGENTS.md' }, { kind: 'codex', where: hj, id: 'hooks.json' }, { kind: 'codex', where: ct, id: 'config.toml' }, { kind: 'codex', where: at, id: 'agents/lab.toml', sha256: atSha }, { kind: 'codex', where: at2, id: 'agents/lab-editado.toml', sha256: atSha }],
   { restoreIfEqual: { [hj]: null, [ct]: W(path.join(dir, 'copia', 'config.toml'), 'x = 0\n') },
     afterSha: { [hj]: require('crypto').createHash('sha256').update('{}\n').digest('hex') } });   // como lo dejó la instalación
-say(T(ag) === '# de Codex\n' && !ex(hj) && !ex(at) && T(ct) === 'x = 1\n' && r.review.some((v) => v.piece.id === 'config.toml'),
-  'Codex: AGENTS.md sin bloques ni la copia del @import, hooks.json (no existía) y agents/*.toml borrados, config.toml que ya existía a «revisalo»');
+say(T(ag) === '# de Codex\n' && !ex(hj) && !ex(at) && T(at2) === 'y = 2\n# a mano\n' && r.kept.some((k) => k.piece.id === 'agents/lab-editado.toml' && !k.error) && T(ct) === 'x = 1\n' && r.review.some((v) => v.piece.id === 'config.toml'),
+  'Codex: AGENTS.md sin bloques ni la copia del @import, hooks.json (no existía) y agents/*.toml borrados, el agents/*.toml editado a mano queda, config.toml que ya existía a «revisalo»');
 
 // 9. terceros: no se tocan (viven dentro del árbol); file: se borra; nunca tira (JSON roto, tipo desconocido)
 const tp = path.join(claude, 'agent-skills/skills/lab-tercero'); fs.mkdirSync(tp, { recursive: true });
