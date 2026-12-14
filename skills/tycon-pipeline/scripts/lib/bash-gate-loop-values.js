@@ -11,7 +11,8 @@
  */
 const { expandirLlaves } = require('./bash-gate-words.js');
 const { heredocs, tramos } = require('./bash-gate-targets.js');
-const { ansiC, palabraDelShell } = require('./bash-gate-expansions.js');
+const { ansiC, ansiC32, ansiCZsh, cortarEnNul, palabraDelShell } = require('./bash-gate-expansions.js');
+const { valorEnLecturas } = require('./bash-gate-dollar-quotes.js');
 
 // una variable dentro de una ruta: `$f`, `${f}`
 const VARIABLE_EN_RUTA = /\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*/g;
@@ -239,15 +240,27 @@ function valoresDeLaVariable(cmd, valor) {
   return out;
 }
 
-/** Los valores asignados a cada variable en el comando (`A='x'`, `export A=x`, `local A="x"`), todos los que tenga. */
+/**
+ * Los valores asignados a cada variable en el comando (`A='x'`, `export A=x`, `local A="x"`), todos los que tenga. En
+ * `porLectura`, lo mismo para cada lectura del shell (`valorEnLecturas`): un valor por asignación, para armar el cuerpo
+ * de un shell anidado con la misma lectura en todas sus variables.
+ */
 function asignacionesDe(cmd) {
   // la palabra entera del shell, leída del texto: `palabras` parte `c='a b'` en `c=` y `a b`
   const m = new Map();
+  const porLectura = { bash: new Map(), bash32: new Map(), zsh: new Map(), 'zsh-arg': new Map() };
+  m.porLectura = porLectura;
   for (const tramo of tramos(String(cmd))) {
     for (const a of String(tramo).matchAll(/(?:^|[\s(])(?:(?:export|local|declare|readonly|typeset)\s+(?:-\w+\s+)*)?([A-Za-z_]\w*)=((?:'[^']*'|"(?:\\.|[^"\\])*"|\$'(?:\\.|[^'\\])*'|\\.|[^\s'"\\;&|()])*)/g)) {
       // `$'…'` con sus escapes (palabraDelShell no lee el citado ANSI-C y dejaría el `$` delante)
       const v = /^\$'((?:\\.|[^'\\])*)'$/.exec(a[2]);
-      m.set(a[1], [...(m.get(a[1]) || []), v ? ansiC(v[1]) : palabraDelShell(a[2])]);
+      // (un NUL: bash corta el valor ahí; zsh lo guarda entero, con sus escapes: un `<<<` lo deja así y `xargs -0` parte
+      // en él, y una palabra o lo que exporta lo corta en el NUL. bash 3.2 deja `\u` y `\U` tal cual. Todas, la de bash
+      // al final, que es la que rige)
+      const valores = v ? [...new Set([ansiCZsh(v[1]), cortarEnNul(ansiCZsh(v[1])), cortarEnNul(ansiC32(v[1])), cortarEnNul(ansiC(v[1]))])] : [palabraDelShell(a[2])];
+      m.set(a[1], [...(m.get(a[1]) || []), ...valores]);
+      const cada = v ? valorEnLecturas(v[1]) : null;
+      for (const [l, lm] of Object.entries(porLectura)) lm.set(a[1], [...(lm.get(a[1]) || []), cada ? cada[l] : valores[0]]);
     }
   }
   return m;
