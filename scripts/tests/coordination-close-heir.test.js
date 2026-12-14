@@ -274,3 +274,78 @@ test('T558h Close_SameNameEarlierSession_NotHers @T-558: un puesto que tomó ant
   assert.doesNotMatch(r.message, /wt\/de-ayer/, r.message);
   assert.strictEqual(r.closed, true, r.message);
 });
+
+// El traspaso al cuidador (T-1127): el aviso manda cerrar ya a la sesión que traspasó su pedido, y close se negaba porque
+// su rama no entró a main. El cuidador vivo, con la rama del pedido anotada desde esta carpeta, la sigue por ella.
+function traspaso(t, { branch, folder = t.repo, keeper = true, number = 2601 } = {}) {
+  const dir = path.join(stateDir(t.home), 'pr-keeper');
+  fs.mkdirSync(path.join(dir, 'handoffs'), { recursive: true });
+  if (keeper) fs.writeFileSync(path.join(dir, 'keeper.json'), JSON.stringify({ pid: process.pid, interval: 540, beatAt: new Date(NOW).toISOString() }));
+  else fs.rmSync(path.join(dir, 'keeper.json'), { force: true });
+  fs.writeFileSync(path.join(dir, 'handoffs', `${encodeURIComponent('acme/harness')}#${number}.json`),
+    JSON.stringify({ repo: 'acme/harness', number, folder, branch, session: 'Pedido', sid: 'sid-Pedido', task: 'T-41', at: new Date(NOW - 5 * 60000).toISOString() }));
+}
+const holdOf = (t, sid) => { try { return JSON.parse(fs.readFileSync(path.join(stateDir(t.home), 'coordination', 'close-hold.json'), 'utf8'))[sid] || null; } catch { return null; } };
+
+// 🔴 Falla con: close se niega a cerrar la que traspasó su pedido porque su rama no entró a main, mientras el aviso manda
+//    cerrarla ya (Loustau-7, Mas-7 y DiStefano-7, 14/12); o la cierra con otra rama, con un commit sin empujar o con el
+//    cuidador muerto; o su «no» no le queda al aviso.
+test('T1127 Close_TraspasoAlCuidador @T-1127: la rama del pedido traspasado no tiene que haber entrado a main', () => {
+  const t = closeLab();
+  git(t.repo, 'checkout', '-q', '-b', 'wt/pedido');
+  commitIn(t.repo);
+  git(t.repo, 'push', '-q', 'origin', 'wt/pedido');
+  bg(t, 'Pedido', t.repo);
+  // sin traspaso, como siempre; y el «no» queda anotado para el aviso
+  let r = closeIt(t, 'Pedido');
+  assert.strictEqual(r.closed, false, r.message);
+  assert.match(r.message, /la rama wt\/pedido de .* no entró a main/);
+  assert.match(String((holdOf(t, 'sid-Pedido') || {}).why), /^close no la cerró: falta: la rama wt\/pedido/);
+  // el traspaso anotó otra rama: ésa no es la que sigue el cuidador
+  traspaso(t, { branch: 'wt/otra' });
+  assert.strictEqual(closeIt(t, 'Pedido').closed, false);
+  // el traspaso es de otra carpeta
+  traspaso(t, { branch: 'wt/pedido', folder: path.join(t.root, 'otra-carpeta') });
+  assert.strictEqual(closeIt(t, 'Pedido').closed, false);
+  // el cuidador no corre: nadie mira el pedido
+  traspaso(t, { branch: 'wt/pedido', keeper: false });
+  assert.strictEqual(closeIt(t, 'Pedido').closed, false);
+  // un traspaso viejo sin la rama anotada: como antes
+  traspaso(t, { branch: undefined });
+  assert.strictEqual(closeIt(t, 'Pedido').closed, false);
+  // la rama del pedido, con un commit sin empujar después del traspaso: eso no lo sigue nadie
+  traspaso(t, { branch: 'wt/pedido' });
+  commitIn(t.repo, 'c.txt');
+  r = closeIt(t, 'Pedido');
+  assert.strictEqual(r.closed, false, r.message);
+  assert.match(r.message, /1 commit\(s\) sin empujar/);
+  assert.doesNotMatch(r.message, /no entró a main/, 'la rama del pedido ya no frena');
+  // empujado: cierra, y dice que la rama la sigue el cuidador
+  git(t.repo, 'push', '-q', 'origin', 'wt/pedido');
+  r = closeIt(t, 'Pedido');
+  assert.strictEqual(r.closed, true, r.message);
+  assert.match(r.message, /Su rama wt\/pedido no entró a main: la sigue el cuidador con el pedido 2601 \(harness\)\./);
+  assert.deepStrictEqual(closed(t), ['stop job-Pedido', 'rm job-Pedido']);
+  assert.strictEqual(holdOf(t, 'sid-Pedido'), null, 'cerrada, su «no» se borra');
+});
+
+// 🔴 Falla con: la que traspasó su pedido desde un puesto fijo y lo soltó (la carpeta queda sobre main y la rama del pedido
+//    queda como rama dejada) no se deja cerrar, porque la excepción miraba sólo la rama de ahora (revisión de Fable de
+//    T-1127); o la rama dejada se perdona con commits sin empujar.
+test('T1127d Close_TraspasoAlCuidador_RamaDejadaAlSoltar @T-1127: la rama del pedido que quedó al soltar el puesto también la sigue el cuidador', () => {
+  const t = closeLab();
+  git(t.repo, 'checkout', '-q', '-b', 'wt/pedido');
+  commitIn(t.repo);
+  git(t.repo, 'push', '-q', 'origin', 'wt/pedido');
+  commitIn(t.repo, 'c.txt');
+  git(t.repo, 'checkout', '-q', '--detach', 'origin/main');
+  bg(t, 'Pedido', t.repo);
+  traspaso(t, { branch: 'wt/pedido' });
+  let r = closeIt(t, 'Pedido');
+  assert.strictEqual(r.closed, false, r.message);
+  assert.match(r.message, /1 commit\(s\) sin empujar en la rama wt\/pedido/);
+  git(t.repo, 'push', '-q', 'origin', 'wt/pedido');
+  r = closeIt(t, 'Pedido');
+  assert.strictEqual(r.closed, true, r.message);
+  assert.match(r.message, /Su rama wt\/pedido no entró a main: la sigue el cuidador con el pedido 2601 \(harness\)\./);
+});

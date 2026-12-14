@@ -3032,13 +3032,13 @@ function handedOffTo(t, sid, number, session, { keeper = true } = {}) {
 }
 
 // 🔴 Falla con: la que traspasó su pedido sigue abierta esperando que entre, o el aviso se repite en cada turno.
-test('T980c UnaFicha_TraspasoAlCuidador_CerralaYa @T-980 — la que traspasó su pedido se cierra ya, una vez; sin cuidador vivo, como antes', () => {
+test('T980c UnaFicha_TraspasoAlCuidador_CerralaYa @T-980 @T-1127 — la que traspasó su pedido se cierra cuando quede quieta, una vez; sin cuidador vivo, como antes', () => {
   const t = toy();
   busy(t, 's-busy', 'Busy', 5);
   doingLog(t, 's-busy', 30, 'T-41 · pedido abierto', 'CI del pedido #2601');
   handedOffTo(t, 's-busy', 2601, 'Busy');
   const first = oneTaskLinesOf(C.capNotice(t.opts));
-  assert.deepStrictEqual(first, ['Coordinación: Busy traspasó su pedido 2601 (harness) al cuidador: cerrala ya (close --name Busy). Un rojo o un choque te lo avisa el cuidador, con su carpeta. La ficha siguiente va a una sesión nueva.'], JSON.stringify(first));
+  assert.deepStrictEqual(first, ['Coordinación: Busy traspasó su pedido 2601 (harness) al cuidador: no le des otra; cuando quede quieta, cerrala (close --name Busy). Un rojo o un choque te lo avisa el cuidador, con su carpeta. La ficha siguiente va a una sesión nueva.'], JSON.stringify(first));
   assert.deepStrictEqual(oneTaskLinesOf(C.capNotice(t.opts)), []);
   // el cuidador murió: la sesión vuelve a contar como la que espera su pedido, y el renglón de siempre sale entonces
   fs.rmSync(path.join(t.state, 'pr-keeper', 'keeper.json'));
@@ -3063,6 +3063,36 @@ test('T980d UnaFicha_QuietaQueTraspaso_NoRecibeLoLivianoNiCuentaEnElFreno @T-980
   const r = C.idleCheck({ ...t.opts, readMemory: mem(55) });
   assert.strictEqual(r.block, false, JSON.stringify(r));
   assert.deepStrictEqual(r.idle, [], JSON.stringify(r));
+});
+
+// 🔴 Falla con: el aviso manda cerrar ya a la que traspasó su pedido con cambios sin commitear (Passarella-7 y Carrizo-8
+//    guardaban trabajo para el click del dueño, 14/12), o repite «cerrala ya» después de que close se negó; o, ya limpia
+//    y movida, no lo vuelve a decir; o mide la carpeta en cada turno aunque la sesión no se movió.
+test('T1127b UnaFicha_TraspasoConCambiosSinCommitear_NoMandaCerrar @T-1127', () => {
+  const t = toy();
+  const dir = path.join(t.root, 'carpeta');
+  fs.mkdirSync(dir);
+  spawnSync('git', ['-c', 'maintenance.auto=false', 'init', '-q', dir]);
+  fs.writeFileSync(path.join(dir, 'a-medio.txt'), 'x\n');
+  bg(t, 's-quiet', 'Quieta', 30, { cwd: dir });
+  handedOffTo(t, 's-quiet', 2599, 'Quieta');
+  const quietLines = () => (C.capNotice({ ...t.opts, readMemory: mem(55) }) || '').split('\n').filter((l) => /Quieta/.test(l));
+  const holdFile = path.join(t.state, 'coordination', 'close-hold.json');
+  assert.deepStrictEqual(quietLines(), [`Coordinación: Quieta está quieta hace 30 min y traspasó su pedido 2599 (harness) al cuidador: no le des otra, pero no la cierres todavía: tiene 1 archivo(s) sin commitear en ${dir}. Preguntale qué es.`]);
+  // la sesión no se movió: lo medido vale, aunque la carpeta haya cambiado por fuera (no se mide en cada turno)
+  const medido = fs.readFileSync(holdFile, 'utf8');
+  fs.rmSync(path.join(dir, 'a-medio.txt'));
+  quietLines();
+  assert.strictEqual(fs.readFileSync(holdFile, 'utf8'), medido);
+  // se movió y quedó limpia: cerrala ya
+  bg(t, 's-quiet', 'Quieta', 25, { cwd: dir });
+  assert.deepStrictEqual(quietLines(), ['Coordinación: Quieta está quieta hace 25 min y traspasó su pedido 2599 (harness) al cuidador: no le des otra; cerrala ya.']);
+  // close se negó después, sin que ella se moviera: el aviso dice su «no» en vez de mandar cerrarla otra vez
+  fs.writeFileSync(holdFile, JSON.stringify({ 's-quiet': { statusAt: mins(25), at: NOW, why: 'close no la cerró: falta: la rama local wt/x no entró a main' } }));
+  assert.deepStrictEqual(quietLines(), ['Coordinación: Quieta está quieta hace 25 min y traspasó su pedido 2599 (harness) al cuidador: no le des otra, pero no la cierres todavía: close no la cerró: falta: la rama local wt/x no entró a main. Preguntale qué es.']);
+  // el «no» de close no vence a la media hora: git status no ve la rama dejada, y volvería «cerrala ya» (revisión de Fable)
+  fs.writeFileSync(holdFile, JSON.stringify({ 's-quiet': { statusAt: mins(25), at: NOW - 90 * 60000, why: 'close no la cerró: falta: 2 commit(s) sin empujar', porClose: true } }));
+  assert.deepStrictEqual(quietLines(), ['Coordinación: Quieta está quieta hace 25 min y traspasó su pedido 2599 (harness) al cuidador: no le des otra, pero no la cierres todavía: close no la cerró: falta: 2 commit(s) sin empujar. Preguntale qué es.']);
 });
 
 // 🔴 Falla con: el cuidador deja de correr con pedidos traspasados y el turno sólo dice «lanzalo», sin decir que esos
@@ -3101,7 +3131,7 @@ test('T1017 UnaFicha_TraspasoAnteriorAlRelanzamiento_NoMandaCerrar @T-1017', () 
   const dir = path.join(t.state, 'pr-keeper', 'handoffs');
   fs.writeFileSync(path.join(dir, `${encodeURIComponent('acme/harness')}#2601.json`),
     JSON.stringify({ repo: 'acme/harness', number: 2601, folder: t.root, session: 'Busy', sid: 's-busy', task: 'T-41', at: new Date(mins(1)).toISOString() }));
-  assert.deepStrictEqual(oneTaskLinesOf(C.capNotice(t.opts)), ['Coordinación: Busy traspasó su pedido 2601 (harness) al cuidador: cerrala ya (close --name Busy). Un rojo o un choque te lo avisa el cuidador, con su carpeta. La ficha siguiente va a una sesión nueva.']);
+  assert.deepStrictEqual(oneTaskLinesOf(C.capNotice(t.opts)), ['Coordinación: Busy traspasó su pedido 2601 (harness) al cuidador: no le des otra; cuando quede quieta, cerrala (close --name Busy). Un rojo o un choque te lo avisa el cuidador, con su carpeta. La ficha siguiente va a una sesión nueva.']);
   // el registro de aperturas no se lee: no se sabe si la relanzaron, no se manda cerrarla y se dice por qué
   const roto = toy();
   busy(roto, 's-busy', 'Busy', 5);
