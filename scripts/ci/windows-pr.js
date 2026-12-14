@@ -23,6 +23,9 @@
  *                     las herramientas de lint (`@lint-install`: npm por su .cmd, el tope, dos a la vez), en Windows, y
  *                     si `NoDefaultCurrentDirectoryInExePath` hace que un `git` sin carpeta no corra el `git.exe` dejado
  *                     en la carpeta de trabajo, con el Node del agente, el 22 del piso y el 24 del arnés (T-908)
+ *   brake-suites      las suites portables de los frenos (BRAKE_SUITES: el lector común, escrituras, seguridad, producción,
+ *                     guard-libs) con el corredor de las portables (scripts/tests/portable-suites.test.sh) y el bash de Git
+ *   suites-<i>-of-14  una de las partes de TODAS las suites portables, para la corrida de cada noche; no va en el pedido
  * Las versiones salen de un servidor de juguete (scripts/tests/fixtures/toy-release-server.js) que sirve un repo bare con
  * los commits que se ensayan, con el nombre del repo público: el instalador no sabe que no habla con el de verdad. Cada
  * escenario usa su propia carpeta de usuario (`USERPROFILE`, `HOME`) dentro de `--work`: nunca la de la máquina.
@@ -50,12 +53,51 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
-const SCENARIOS = Object.freeze(['install-pwsh', 'install-gitbash', 'update-published', 'edges']);
+// Las suites portables también en Windows (T-1053, decisión del dueño, opción d). En cada pedido, sólo las de los frenos
+// (`brake-suites`): una máquina, unos 10 minutos. Todas, cada noche, repartidas en SUITE_PARTS partes: en Windows tardan
+// unas 9 a 10 veces lo de Linux (medido en windows-latest: ~315 min de máquina), y SUITE_PARTS es lo que hace falta
+// para que cada parte entre en su tope (CAP.suites). Las partes usan el mismo corredor que las de Linux
+// (scripts/tests/portable-suites.test.sh) y el mismo reparto por peso (scripts/ci/suites-shard.js)
+const SUITE_PARTS = 14;
+const SUITE_SCENARIOS = Object.freeze(Array.from({ length: SUITE_PARTS }, (_, i) => `suites-${i + 1}-of-${SUITE_PARTS}`));
+// las de los frenos, por el nombre de su archivo: una suite nueva de un freno entra sola
+const BRAKE_SUITES = /^(shell-parse|bash-write|bash-gate|safety-guard|safety-escape|prod-access-guard|prod-guard|guard-libs|jq-carriage)/;
+// los escenarios de la matriz del pedido (ci.yml, job windows-pr); las partes de la noche se aceptan aparte
+const SCENARIOS = Object.freeze(['install-pwsh', 'install-gitbash', 'update-published', 'edges', 'brake-suites']);
+const ALL_SCENARIOS = Object.freeze([...SCENARIOS, ...SUITE_SCENARIOS]);
+/** ¿Es una parte de las suites? `{ i, n }`, o null. */
+function suitePart(scenario) {
+  const m = /^suites-([1-9]\d*)-of-([1-9]\d*)$/.exec(String(scenario || ''));
+  return m && SUITE_SCENARIOS.includes(scenario) ? { i: Number(m[1]), n: Number(m[2]) } : null;
+}
+/** ¿Corre suites portables? Las partes de la noche y las de los frenos. */
+const runsSuites = (scenario) => scenario === 'brake-suites' || Boolean(suitePart(scenario));
+/** Las rutas de suites.json de las portables de los frenos (BRAKE_SUITES). */
+function brakeSuites() {
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'suites.json'), 'utf8'));
+    return [...(cfg.diarias || []), ...(cfg.semanales || [])]
+      .filter((e) => e && typeof e.ruta === 'string' && Array.isArray(e.requiere) && e.requiere.length === 0 && BRAKE_SUITES.test(path.posix.basename(e.ruta)))
+      .map((e) => e.ruta);
+  } catch (_) { return []; }
+}
+/**
+ * Las suites portables que NO corren en Windows por diseño, cada una con su motivo: no se saltean en silencio. Se le
+ * pasan al corredor (TYCON_PORTABLE_SKIP) antes del reparto y van al reporte de cada parte. Una suite que falla en Windows
+ * por un defecto NO va acá: va a windows-pr-known.json con su tarea (escenario `suites`, paso `suite:<nombre>`).
+ */
+const NOT_ON_WINDOWS = Object.freeze({});
 const MODES = Object.freeze(['warn', 'block']);
+// Escenarios que avisan y no frenan aunque el ci.yml diga `block` (decisión de la coordinadora, 13/12, T-1053): las suites
+// de los frenos en Windows salieron con 36 rojas, todas anotadas con su ficha. Pasan a frenar cuando lleguen a 0: se saca
+// el escenario de esta lista en el pedido que arregla la última
+const WARN_UNTIL_GREEN = Object.freeze(['brake-suites']);
+/** El modo que vale para un escenario: el del ci.yml, salvo los de WARN_UNTIL_GREEN, que avisan. */
+const modeFor = (scenario, mode) => (WARN_UNTIL_GREEN.includes(scenario) ? 'warn' : mode);
 const IS_WIN = process.platform === 'win32';
 // los topes, en segundos: cada paso el suyo, y el escenario entero el suyo (`SCENARIO_CAP_S`), debajo del tope del
 // trabajo en el ci.yml (40 minutos)
-const CAP = Object.freeze({ git: 120, install: 600, update: 600, doctor: 180, hook: 60, sqlite: 300, tests: 300 });
+const CAP = Object.freeze({ git: 120, install: 600, update: 600, doctor: 180, hook: 60, sqlite: 300, tests: 300, suites: 33 * 60 });
 // los comandos de instalar de la página pública (getting-started/windows.md), sin el --dry-run
 const INSTALL_ARGS = Object.freeze(['--profile', 'full', '--integrations', 'none', '--packs', 'all', '--yes']);
 // la versión anterior y la nueva, con números que cualquier árbol acepta (más altos que el piso de version.json)
@@ -109,7 +151,43 @@ function run(cmd, args, { cwd = ROOT, env = process.env, capS = 120 } = {}) {
   const timedOut = Boolean(r.error && r.error.code === 'ETIMEDOUT');
   // cortado por el plazo del escenario y no por el tope del paso: no es un hallazgo del arnés
   if (timedOut && cap < capS) throw new Error(`se acabó el plazo del escenario (${SCENARIO_CAP_S / 60} min) mientras corría ${path.basename(String(cmd))}: lo que faltaba no corrió`);
-  return { code: r.status, out: `${stdout}${stderr}`, stdout, ms: Date.now() - t0, timedOut, error: r.error && !timedOut ? r.error.message : null };
+  return { code: r.status, out: `${stdout}${stderr}`, stdout, ms: Date.now() - t0, timedOut, pid: r.pid, error: r.error && !timedOut ? r.error.message : null };
+}
+/**
+ * Como run(), con su propio reloj, para lo que lanza un árbol de procesos (el corredor de portables): vencido el tope, en
+ * Windows corta el árbol entero (`taskkill /T`) mientras la raíz vive, porque con la raíz muerta ya no lo encuentra y el
+ * corredor no vigila a su padre en Windows. Devuelve lo mismo que run().
+ */
+function runTree(cmd, args, { cwd = ROOT, env = process.env, capS = 120 } = {}) {
+  const t0 = Date.now();
+  const left = Math.floor((deadline - t0) / 1000);
+  if (left <= 0) return Promise.reject(new Error(`se acabó el plazo del escenario (${SCENARIO_CAP_S / 60} min): lo que faltaba no corrió`));
+  if (!logDir) logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'windows-pr-logs-'));
+  const base = path.join(logDir, `run-${++logSeq}`);
+  const fo = fs.openSync(`${base}.out`, 'w');
+  const fe = fs.openSync(`${base}.err`, 'w');
+  const cap = Math.min(capS, left);
+  return new Promise((resolve, reject) => {
+    let timedOut = false;
+    let child;
+    const close = () => { for (const f of [fo, fe]) { try { fs.closeSync(f); } catch (_) { /* ya cerrado */ } } };
+    try { child = spawn(cmd, args, { cwd, env, stdio: ['ignore', fo, fe], windowsHide: true }); } catch (e) { close(); return resolve({ code: null, out: '', stdout: '', ms: Date.now() - t0, timedOut: false, pid: null, error: e.message }); }
+    const timer = setTimeout(() => {
+      timedOut = true;
+      if (IS_WIN && child.pid) spawnSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore', windowsHide: true, timeout: 15000 });
+      try { child.kill(); } catch (_) { /* ya terminó */ }
+    }, cap * 1000);
+    child.on('error', (e) => { clearTimeout(timer); close(); resolve({ code: null, out: '', stdout: '', ms: Date.now() - t0, timedOut, pid: child.pid, error: e.message }); });
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      close();
+      const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (_) { return ''; } };
+      const stdout = read(`${base}.out`);
+      const stderr = read(`${base}.err`);
+      if (timedOut && cap < capS) return reject(new Error(`se acabó el plazo del escenario (${SCENARIO_CAP_S / 60} min) mientras corría ${path.basename(String(cmd))}: lo que faltaba no corrió`));
+      resolve({ code, out: `${stdout}${stderr}`, stdout, ms: Date.now() - t0, timedOut, pid: child.pid, error: null });
+    });
+  });
 }
 const tail = (s, n = 12) => String(s || '').replace(/\r/g, '').trim().split('\n').slice(-n).join('\n');
 
@@ -127,7 +205,7 @@ function blocked(report, why) { if (!report.blocked) report.blocked = why; }
  * hay hallazgos con `block`. Fuera de Windows, «no medido» es lo esperado.
  */
 function verdict(report, { isWin = IS_WIN, known = [], today = new Date().toISOString().slice(0, 10) } = {}) {
-  const mine = known.filter((k) => k.scenario === report.scenario);
+  const mine = known.filter((k) => k.scenario === report.scenario || (k.scenario === 'suites' && runsSuites(report.scenario)));
   // una intermitente (`intermittent: true`) tapa su falla hasta su fecha de revisión (`until`); vencida, deja de taparla
   // (la falla frena como nueva) y avisa. Nunca frena por pasar: a veces pasa y a veces no
   const expired = mine.filter((k) => k.intermittent === true && !(k.until >= today));
@@ -170,7 +248,23 @@ const STEP_IDS = Object.freeze({
   'install-gitbash': ['install-gitbash', 'doctor-gitbash', 'startup-hooks-gitbash', 'installed-tree-gitbash'],
   'update-published': ['install-published', 'startup-hooks-published', 'update', 'doctor-updated', 'startup-hooks-updated'],
   edges: ['sqlite3-outside-path', 'waiver-key', 'lint-install', 'git-in-workdir'],
+  // las suites de los frenos y cada parte de la noche: la corrida; cada suite roja es además su propio paso, `suite:<nombre>`
+  'brake-suites': ['portable-suites'],
+  ...Object.fromEntries(SUITE_SCENARIOS.map((sc) => [sc, ['portable-suites']])),
 });
+// Una suite que falla en Windows se anota en el escenario `suites` (vale para la parte que la corra: el reparto cambia
+// con los pesos) y en el paso `suite:<nombre>`, el de su archivo, que tiene que estar en suites.json
+const SUITE_STEP = /^suite:([^/\\\s]+)$/;
+function suiteNames() {
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'suites.json'), 'utf8'));
+    return new Set([...(cfg.diarias || []), ...(cfg.semanales || [])].filter((e) => e && e.ruta).map((e) => path.posix.basename(e.ruta)));
+  } catch (_) { return new Set(); }
+}
+function knownStepOk(k) {
+  if (k.scenario === 'suites') { const m = SUITE_STEP.exec(String(k.step || '')); return Boolean(m && suiteNames().has(m[1])); }
+  return Boolean(STEP_IDS[k.scenario] && STEP_IDS[k.scenario].includes(k.step));
+}
 // los pasos que cortan su escenario y que el pedido que los arregla pasa solo
 const NOT_ANNOTATED = Object.freeze(['install-pwsh', 'install-gitbash']);
 function readKnown(file = KNOWN_FILE, { today = new Date().toISOString().slice(0, 10) } = {}) {
@@ -180,7 +274,7 @@ function readKnown(file = KNOWN_FILE, { today = new Date().toISOString().slice(0
   const seen = new Set();
   for (const k of d.known) {
     const where = JSON.stringify(k);
-    if (!k || !STEP_IDS[k.scenario] || !STEP_IDS[k.scenario].includes(k.step)) return { problem: `${path.basename(file)}: ${where} no nombra un escenario y un paso que existan` };
+    if (!k || !knownStepOk(k)) return { problem: `${path.basename(file)}: ${where} no nombra un escenario y un paso que existan` };
     if (!/^T-\d+$/.test(String(k.task || ''))) return { problem: `${path.basename(file)}: ${where} no trae su tarea (\`task\`: T-<número>)` };
     if (!String(k.why || '').trim()) return { problem: `${path.basename(file)}: ${where} no dice qué falla (\`why\`)` };
     if (NOT_ANNOTATED.includes(k.step)) return { problem: `${path.basename(file)}: ${where} anota la instalación de cero, que no se anota (corta su escenario; el pedido que la arregla pasa solo)` };
@@ -880,6 +974,142 @@ async function stepGitWorkdir(report, work) {
 // ── el reporte ──────────────────────────────────────────────────────────────────────────────────────────────
 
 const ICON = { ok: '✅', finding: '🔴', not_measured: '⚪' };
+// ── las suites (T-1053) ─────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Lo que dejó una parte del corredor de portables: `{ summary, red, times, wallMs }`, o `{ problem }` si no llegó a su
+ * renglón final (no corrió, se cortó). `red`: una entrada por suite roja, `{ name, line }`. `times`: los segundos de cada
+ * suite, del renglón marcado del registro de tiempos (`st.MARK`), de la más lenta a la más rápida.
+ */
+function suitesOutcome(out, { mark = '' } = {}) {
+  const lines = String(out || '').replace(/\r/g, '').split('\n');
+  const summary = lines.find((l) => /^suites-portables: \d+ corridas · /.test(l));
+  let times = [];
+  let wallMs = null;
+  if (mark) {
+    const m = lines.find((l) => l.startsWith(mark));
+    if (m) {
+      try {
+        const e = JSON.parse(m.slice(mark.length));
+        wallMs = e.wallMs || e.wall_ms || null;
+        times = (e.suites || []).map((x) => ({ name: path.posix.basename(String(x.s || '').replace(/\\/g, '/')), ms: x.ms, exit: x.exit })).sort((a, b) => b.ms - a.ms);
+      } catch (_) { /* sin tiempos: el veredicto no depende de ellos */ }
+    }
+  }
+  if (!summary) return { problem: `el corredor no llegó a su renglón final:\n${tail(out)}`, times, wallMs };
+  const at = lines.findIndex((l) => /^❌ portables que en una HOME vacía/.test(l));
+  // la lista termina en el primer renglón que no es de ella (después puede venir el control del árbol, con los suyos)
+  const after = at < 0 ? [] : lines.slice(at + 1);
+  const end = after.findIndex((l) => !/^ {3}· /.test(l));
+  const red = (end < 0 ? after : after.slice(0, end)).map((l) => {
+    const line = l.replace(/^ {3}· /, '');
+    return { name: path.posix.basename(line.split(' ')[0].replace(/\\/g, '/')), line };
+  });
+  const { green } = partialSuites(out);
+  return { summary: summary.replace(/^suites-portables: /, ''), red, green: green.map((g) => g.name), times, wallMs };
+}
+
+/**
+ * Lo que el corredor alcanzó a terminar, renglón por renglón, aunque lo hayan cortado: `{ green, red, planned }`. `green`
+ * y `red`: `{ name, s }` (y `line` las rojas), de los renglones «✅ <nombre> (<n>s)» y «❌ <nombre> — <motivo> (<n>s)».
+ * `planned`: cuántas le tocaron a la parte (del renglón «parte <i> de <n> … : <m> de <k> portables»), o null.
+ */
+function partialSuites(out) {
+  const lines = String(out || '').replace(/\r/g, '').split('\n');
+  const green = lines.map((l) => /^✅ (\S+) \((\d+)s\)$/.exec(l)).filter(Boolean).map((m) => ({ name: m[1], s: Number(m[2]) }));
+  // cada roja con su bloque: los renglones con sangría que la siguen (lo que falló y el final de su salida)
+  const red = [];
+  lines.forEach((l, k) => {
+    const m = /^❌ (\S+) — (.*) \((\d+)s\)$/.exec(l);
+    if (!m) return;
+    const block = [];
+    for (let j = k + 1; j < lines.length && /^\s+\S/.test(lines[j]); j++) block.push(lines[j]);
+    red.push({ name: m[1], s: Number(m[3]), line: `${m[1]} (${m[2]})`, block });
+  });
+  const p = lines.map((l) => /^suites-portables: parte \d+ de \d+ .*: (\d+) de \d+ portables/.exec(l)).find(Boolean);
+  return { green, red, planned: p ? Number(p[1]) : null };
+}
+
+/**
+ * El node.exe del arnés (scripts/production/node-official.json), bajado y verificado por su huella en `<work>/nodes`: las
+ * suites corren con el Node que el arnés se instala, como en Linux, y no con el que trae la máquina. `{ dir }` o `{ error }`.
+ */
+async function harnessNode(work) {
+  const arch = process.arch === 'arm64' ? 'win-arm64' : 'win-x64';
+  let list;
+  try { list = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'production', 'node-official.json'), 'utf8')); } catch (e) { return { error: `no pude leer node-official.json: ${e.code || e.message}` }; }
+  const entry = list.files && list.files[arch];
+  if (!entry || !entry.exe || !entry.sha256) return { error: `node-official.json no trae ${arch}` };
+  const file = path.join(work, 'nodes', list.version, 'node.exe');
+  const why = await download(`${list.base_url || 'https://nodejs.org/dist/'}${list.version}/${entry.exe}`, file, entry.sha256);
+  return why ? { error: why } : { dir: path.dirname(file), version: list.version };
+}
+
+/**
+ * Suites portables con el bash de Git: una parte de todas (`{ i, n }`, la noche) o las de los frenos (`{ only }`). Un
+ * hallazgo por suite roja, con su nombre de paso propio.
+ */
+async function scenarioSuites(report, work, { i, n, only }, known = []) {
+  const label = only ? 'las suites de los frenos' : `la parte ${i} de ${n}`;
+  if (only && !only.length) return blocked(report, 'no encontré ninguna suite de los frenos en suites.json');
+  const bash = IS_WIN ? gitBash() : 'bash';
+  if (!bash) return blocked(report, 'no encontré el bash de Git');
+  const skip = Object.keys(NOT_ON_WINDOWS);
+  report.declared = skip.map((ruta) => ({ suite: ruta, why: NOT_ON_WINDOWS[ruta] }));
+  const out = path.join(work, 'suites-out');
+  fs.mkdirSync(out, { recursive: true });
+  let mark = '';
+  try { mark = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'suite-times.js')).MARK || ''; } catch (_) { /* sin tiempos */ }
+  const env = Object.assign({}, process.env);
+  if (IS_WIN) {
+    const node = await harnessNode(work);
+    if (node.error) return blocked(report, `no pude bajar el Node del arnés: ${node.error}`);
+    // la variable del PATH en Windows puede llamarse Path: se cambia la que hay, no se suma otra
+    const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+    env[key] = `${node.dir};${env[key] || ''}`;
+    report.suites_node = node.version;
+    // la temporal con su nombre largo: en la CI viene corta (RUNNER~1) y git devuelve la larga; el corredor arma ahí sus casas
+    try { env.TEMP = env.TMP = fs.realpathSync.native(os.tmpdir()); } catch (e) { /* queda la que trae la máquina */ }
+  }
+  // las de los frenos por su ruta, o una parte de todas
+  Object.assign(env, only ? { TYCON_PORTABLE_ONLY: only.join(',') } : { TYCON_PORTABLE_SHARD: `${i}/${n}` });
+  Object.assign(env, {
+    TYCON_PORTABLE_SKIP: skip.join(','),
+    TYCON_PORTABLE_SKIP_WHY: 'que no corren en Windows por diseño (scripts/ci/windows-pr.js, NOT_ON_WINDOWS)',
+    // cuántas a la vez en cada parte: las mismas cuatro que en la CI de Linux
+    TYCON_PORTABLE_PARALLEL: '4',
+    // la salida entera de cada suite roja queda en esta carpeta, y el registro de tiempos sale en su renglón marcado
+    TYCON_PUBLIC_CI_OUT: out,
+  });
+  const r = await runTree(bash, [path.join(ROOT, 'scripts', 'tests', 'portable-suites.test.sh').replace(/\\/g, '/')], { cwd: ROOT, env, capS: CAP.suites });
+  fs.writeFileSync(path.join(work, 'suites.log'), r.out);
+  const o = suitesOutcome(r.stdout, { mark });
+  // por qué falló cada roja, a la salida del trabajo: el registro del corredor queda en la máquina, que se borra
+  for (const x of partialSuites(r.stdout).red) console.log([`::group::roja ${x.name} (${x.s} s)`, ...x.block, '::endgroup::'].join('\n'));
+  report.suites = { part: only ? 'frenos' : `${i}/${n}`, wall_ms: o.wallMs || r.ms, slowest: (o.times || []).slice(0, 15) };
+  if (r.timedOut) {
+    // cortada: lo que alcanzó a terminar igual se dice, con el tiempo de cada suite (en la salida, para medir el reparto)
+    const part = partialSuites(r.stdout);
+    for (const x of [...part.green, ...part.red]) console.log(`suite-time\t${x.name}\t${x.s}`);
+    report.suites.slowest = [...part.green, ...part.red].map((x) => ({ name: x.name, ms: x.s * 1000, exit: part.red.includes(x) ? 'roja' : 0 })).sort((a, b) => b.ms - a.ms).slice(0, 15);
+    for (const x of part.red) step(report, `suite:${x.name}`, 'finding', x.line);
+    const done = part.green.length + part.red.length;
+    // una corrida cortada no midió lo que faltaba: no puede salir verde, ni en el modo aviso
+    return blocked(report, `${label} no terminó en ${CAP.suites / 60} min: terminaron ${done} de ${part.planned === null ? '?' : part.planned} (${part.green.length} verdes, ${part.red.length} rojas)${only ? '' : '; hacen falta más partes'}`);
+  }
+  if (o.problem) return blocked(report, `${label}: ${o.problem}`);
+  for (const x of o.red) step(report, `suite:${x.name}`, 'finding', x.line);
+  // una suite anotada como falla conocida que corrió verde es un paso `ok`: así el veredicto ve que la anotación sobra
+  const annotated = new Set(known.filter((k) => k.scenario === 'suites').map((k) => k.step));
+  for (const name of o.green || []) if (annotated.has(`suite:${name}`)) step(report, `suite:${name}`, 'ok', `${name} dio verde`);
+  // salió rojo sin ninguna suite roja: lo que controla el corredor al final (una suite cambió el árbol)
+  if (r.code !== 0 && !o.red.length) return step(report, 'portable-suites', 'finding', `${o.summary}\n${tail(r.out)}`, r.ms);
+  // las que el corredor no midió (las de agent-skills sin su árbol) no son verdes: el paso no midió
+  const unmeasured = Number((/(\d+) no medidas/.exec(o.summary) || [])[1] || 0);
+  if (unmeasured > 0) return step(report, 'portable-suites', 'not_measured', `${unmeasured} suites no medidas: ${o.summary}`, r.ms);
+  step(report, 'portable-suites', 'ok', o.summary, r.ms);
+}
+
 function renderMarkdown(report, v) {
   const head = report.blocked ? '❌ NO PUDE ENSAYAR'
     : v.code ? `❌ ${v.findings.length ? `${v.findings.length} hallazgo(s) nuevo(s), modo block` : v.staleBlocks.length ? 'una falla anotada ya no falla: sacá su anotación' : 'no midió'}`
@@ -896,6 +1126,14 @@ function renderMarkdown(report, v) {
   for (const k of v.stale.filter((x) => x.intermittent === true && !v.expired.includes(x))) out.push('', `ℹ️ ${k.scenario}/${k.step} hoy pasó; sigue anotada como intermitente hasta el ${k.until} (${k.task}).`);
   for (const k of v.expiring) out.push('', `⚠️ la revisión de ${k.scenario}/${k.step} (intermitente, ${k.task}) vence el ${k.until}: firmá una fecha nueva si sigue fallando a veces, o sacá la anotación si se arregló.`);
   for (const k of v.expired) out.push('', `⚠️ la revisión de ${k.scenario}/${k.step} (intermitente, ${k.task}) venció el ${k.until} y ya no tapa su falla: firmá una fecha nueva si sigue fallando a veces, o sacá la anotación si se arregló.`);
+  if (report.declared && report.declared.length) {
+    out.push('', '### No corren en Windows, por diseño', '');
+    for (const d of report.declared) out.push(`- ${d.suite}: ${d.why}`);
+  }
+  if (report.suites && report.suites.slowest.length) {
+    out.push('', `### Suites · ${report.suites.part === 'frenos' ? 'las de los frenos' : `parte ${report.suites.part}`}${report.suites_node ? ` (Node ${report.suites_node})` : ''}: ${(report.suites.wall_ms / 1000 / 60).toFixed(1)} min, las más lentas`, '', '| suite | s | salida |', '|---|---|---|');
+    for (const e of report.suites.slowest) out.push(`| ${e.name} | ${(e.ms / 1000).toFixed(1)} | ${e.exit} |`);
+  }
   for (const [label, h] of Object.entries(report.hooks || {})) {
     out.push('', `### Ganchos de arranque · ${label}: ${h.count}, ${(h.wall_ms / 1000).toFixed(1)} s a la vez`, '', '| gancho | s | salida |', '|---|---|---|');
     for (const e of [...h.each].sort((a, b) => b.ms - a.ms)) out.push(`| ${e.name} | ${(e.ms / 1000).toFixed(1)} | ${e.timed_out ? 'tope' : e.code} |`);
@@ -923,8 +1161,8 @@ async function main(argv) {
   const work = opt(argv, '--work');
   // sin modo no se supone ninguno: «avisar» por descuido dejaría pasar lo que el dueño eligió frenar
   const mode = opt(argv, '--mode');
-  if (!SCENARIOS.includes(scenario) || !work || !MODES.includes(mode)) {
-    console.error(`uso: node scripts/ci/windows-pr.js --scenario <${SCENARIOS.join('|')}> --work <carpeta> --mode <${MODES.join('|')}>`);
+  if (!ALL_SCENARIOS.includes(scenario) || !work || !MODES.includes(mode)) {
+    console.error(`uso: node scripts/ci/windows-pr.js --scenario <${SCENARIOS.join('|')}|suites-<i>-of-${SUITE_PARTS}> --work <carpeta> --mode <${MODES.join('|')}>`);
     return 2;
   }
   const dir = path.resolve(work);
@@ -933,7 +1171,8 @@ async function main(argv) {
   fs.mkdirSync(dir, { recursive: true });
   logsIn(path.join(dir, 'logs'));
   deadline = Date.now() + SCENARIO_CAP_S * 1000;
-  const report = newReport(scenario, mode);
+  const report = newReport(scenario, modeFor(scenario, mode));
+  if (report.mode !== mode) console.log(`windows-pr: ${scenario} avisa y no frena hasta que sus rojas lleguen a 0 (WARN_UNTIL_GREEN)`);
   const list = readKnown();
   if (list.problem) blocked(report, list.problem);
   // sin la lista de lo conocido no se sabe qué frena: no se ensaya
@@ -942,6 +1181,8 @@ async function main(argv) {
     if (scenario === 'install-pwsh') await scenarioInstall(report, dir, 'pwsh');
     else if (scenario === 'install-gitbash') await scenarioInstall(report, dir, 'gitbash');
     else if (scenario === 'update-published') await scenarioUpdate(report, dir);
+    else if (scenario === 'brake-suites') await scenarioSuites(report, dir, { only: brakeSuites() }, list.known || []);
+    else if (suitePart(scenario)) await scenarioSuites(report, dir, suitePart(scenario), list.known || []);
     else {
       stepSqlite(report, dir);
       if (!report.blocked) stepWaiverKey(report);
@@ -972,4 +1213,4 @@ function finish(report, dir, list) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, main };
+module.exports = { WARN_UNTIL_GREEN, modeFor, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SUITES, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, main };
