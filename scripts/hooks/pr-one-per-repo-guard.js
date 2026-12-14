@@ -88,7 +88,7 @@ const { execFileSync } = require('child_process');
 function execTool(bin, args, opts) {
   let tools = null;
   try { tools = require('../../skills/tycon-pipeline/scripts/lib/portable-tools.js'); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; }
-  return tools ? tools.execTool(bin, args, opts) : execFileSync(bin, args, opts);
+  return tools ? tools.execTool(bin, args, opts) : execFileSync(bin, args, { ...opts, windowsHide: true });
 }
 const fs = require('fs');
 
