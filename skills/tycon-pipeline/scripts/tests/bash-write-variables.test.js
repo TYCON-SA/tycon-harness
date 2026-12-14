@@ -24,6 +24,7 @@ const MAS_QUE_EL_TOPE = require(path.join(__dirname, '..', 'lib', 'bash-gate-wor
 
 const SCRIPTS = path.join(__dirname, '..');
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
+const { sh } = require('../../../../scripts/tests/lib/shell-path.js');
 
 const SID = 'sesion-725';
 
@@ -61,7 +62,8 @@ test('T5 BashWrite_VariableDefinidaEnElComando_Resuelve — VAR=, ${VAR} y expor
       [`export SP=/tmp/y; cp src/a.cs $SP/c.cs`, '/tmp/y/c.cs'],
     ];
     for (const [cmd, esperado] of casos) {
-      const r = bash.destinosResueltos(cmd, repo);
+      // mide cómo se expande la variable: la ruta, leída como la lee el shell (`/tmp/x`), en cualquier sistema
+      const r = bash.destinosResueltos(cmd, repo, 'linux');
       assert.deepEqual(r.map((d) => d.abs), [esperado], `comando: ${cmd}`);
       assert.deepEqual(r[0].sinResolver, [], `nada sin resolver en: ${cmd}`);
     }
@@ -71,7 +73,7 @@ test('T5 BashWrite_VariableDefinidaEnElComando_Resuelve — VAR=, ${VAR} y expor
 test('T6 BashWrite_ScratchpadConPipelineAbierto_NoFrena', () => {
   const { estado, repo, scratch } = corral();
   conEnv(ENV, () => {
-    const r = bash.handle(ev(`SP=${scratch}; python3 -c "open('$SP/servicetests-head.cs','w').write('x')"`, repo), { stateDir: estado });
+    const r = bash.handle(ev(sh`SP=${scratch}; python3 -c "open('$SP/servicetests-head.cs','w').write('x')"`, repo), { stateDir: estado });
     assert.equal(r, null, `el scratchpad no es código del repo de la corrida: ${r && r.block}`);
   });
 });
@@ -79,10 +81,12 @@ test('T6 BashWrite_ScratchpadConPipelineAbierto_NoFrena', () => {
 test('T7 BashWrite_VariableAlRepoConPipelineAbierto_Frena — expandir no abre un hueco', () => {
   const { estado, repo } = corral();
   conEnv(ENV, () => {
-    const r = bash.handle(ev(`R=${repo}; cat > $R/src/x.cs <<'EOF'\nint x;\nEOF`, repo), { stateDir: estado });
+    const r = bash.handle(ev(sh`R=${repo}; cat > $R/src/x.cs <<'EOF'\nint x;\nEOF`, repo), { stateDir: estado });
     assert.ok(r && r.block, 'una escritura al repo por variable sigue siendo invisible para el registro');
     assert.match(r.block, /EDICIÓN INVISIBLE/);
-    assert.match(r.block, new RegExp(`${repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/src/x\\.cs`));
+    // la ruta, con la barra que muestre el sistema
+    const enRuta = repo.split(/[\\/]/).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\\\/]');
+    assert.match(r.block, new RegExp(`${enRuta}[\\\\/]src[\\\\/]x\\.cs`));
   });
 });
 
@@ -112,7 +116,7 @@ test('T9 BashWrite_EscapeDelDev_DejaConstancia — el escape pasa y queda en gat
   const lineas = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   const esc = lineas.find((l) => l.name === 'ledger-visible' && l.status === 'escaped');
   assert.ok(esc, `falta la línea escaped: ${JSON.stringify(lineas)}`);
-  assert.ok((esc.paths || []).some((p) => p.endsWith('/src/y.cs')), 'con el archivo que pasó');
+  assert.ok((esc.paths || []).some((p) => /[\\/]src[\\/]y\.cs$/.test(p)), 'con el archivo que pasó');
 });
 
 // T19 — casos límite. Expandir con el lector compartido (`shell-parse.js`) no sirve: está hecho para otro freno,
@@ -121,7 +125,7 @@ test('T9 BashWrite_EscapeDelDev_DejaConstancia — el escape pasa y queda en gat
 test('T19 BashWrite_CasosDelPaseAdversarial_ResuelveComoElShellONoResuelve', () => {
   const home = os.homedir();
   conEnv({ ...ENV, SP: '/tmp/out', REPO: undefined, TMPDIR: '/tmp/zz' }, () => {
-    const uno = (cmd) => { const r = bash.destinosResueltos(cmd, '/repo'); assert.equal(r.length, 1, cmd); return r[0]; };
+    const uno = (cmd) => { const r = bash.destinosResueltos(cmd, '/repo', 'linux'); assert.equal(r.length, 1, cmd); return r[0]; };
     // un `$(mktemp -d)` solo se sabe dónde queda (en $TMPDIR), aunque no su nombre: lib/command-vars.js `carpetaDeMktemp`
     assert.deepEqual(uno('SP=$(mktemp -d); echo hi > "$SP/x.cs"'), { raw: '$SP/x.cs', abs: '/tmp/zz/tmp.XXXXXXXXXX/x.cs', sinResolver: [], temporal: true });
     // otra sustitución de comando: no se sabe el valor → sin resolver, adentro del repo (lado seguro) y avisado
@@ -158,10 +162,10 @@ test('T19 BashWrite_CasosDelPaseAdversarial_ResuelveComoElShellONoResuelve', () 
 // subshell, después de `||` o dentro de un `then`/`else`/`do` puede no haber pasado. Esos casos son «no sé», nunca un valor.
 test('T24 BashWrite_SoloCuentanLasAsignacionesQueQuedanPuestas', () => {
   conEnv({ ...ENV, SP: '/repo' }, () => {
-    const uno = (cmd) => { const r = bash.destinosResueltos(cmd, '/repo'); assert.equal(r.length, 1, cmd); return r[0]; };
+    const uno = (cmd) => { const r = bash.destinosResueltos(cmd, '/repo', 'linux'); assert.equal(r.length, 1, cmd); return r[0]; };
     // entre comillas y en un heredoc: texto, no asignación → vale el ambiente (SP=/repo)
     assert.equal(uno('echo "SP=/tmp/x"; cat > $SP/a.cs').abs, '/repo/a.cs');
-    const conHeredoc = bash.destinosResueltos("cat > /tmp/nota.txt <<'EOF'\nSP=/tmp/x\nEOF\ncp a.cs $SP/a.cs", '/repo');
+    const conHeredoc = bash.destinosResueltos("cat > /tmp/nota.txt <<'EOF'\nSP=/tmp/x\nEOF\ncp a.cs $SP/a.cs", '/repo', 'linux');
     assert.equal(conHeredoc.find((d) => d.raw === '$SP/a.cs').abs, '/repo/a.cs');
     // prefijo, subshell, después de ||, dentro de then: no se sabe si quedó puesta → sin resolver
     for (const cmd of ['SP=/tmp/x make; cat > $SP/a.cs', '(SP=/tmp/x); cat > $SP/a.cs', 'false || SP=/tmp/x; cat > $SP/a.cs',
@@ -175,7 +179,7 @@ test('T24 BashWrite_SoloCuentanLasAsignacionesQueQuedanPuestas', () => {
   // un tope fijo: en la cola de merge, con cuatro suites a la vez, el tope de 1 s falló sin que nada creciera de más (acá
   // tarda menos de 100 ms). Lineal da unas 8 veces; cuadrático, 64
   const heredoc = (k) => `SP=/tmp/x; cat > $SP/a.cs <<'EOF'\n${'linea con  espacios\n'.repeat(k)}EOF`;
-  const medir = (texto) => { const t0 = process.hrtime.bigint(); bash.destinosResueltos(texto, '/repo'); return Number(process.hrtime.bigint() - t0) / 1e6; };
+  const medir = (texto) => { const t0 = process.hrtime.bigint(); bash.destinosResueltos(texto, '/repo', 'linux'); return Number(process.hrtime.bigint() - t0) / 1e6; };
   medir(heredoc(20000 / 8));
   const chico = medir(heredoc(20000 / 8));
   const ms = medir(heredoc(20000));
@@ -188,7 +192,7 @@ test('T24 BashWrite_SoloCuentanLasAsignacionesQueQuedanPuestas', () => {
 // error adentro del freno es un freno apagado (el hook falla abierto).
 test('T26 BashWrite_LectorConservador_NoSeAnteLoQueNoLeeDelTodo', () => {
   conEnv({ ...ENV, SP: '/repo' }, () => {
-    const uno = (cmd) => { const r = bash.destinosResueltos(cmd, '/repo'); return r.find((d) => /\$/.test(d.raw)); };
+    const uno = (cmd) => { const r = bash.destinosResueltos(cmd, '/repo', 'linux'); return r.find((d) => /\$/.test(d.raw)); };
     for (const cmd of [
       'true && SP=/tmp/x; cat > $SP/a.cs',          // condicional
       'echo hola | SP=/tmp/x; cat > $SP/a.cs',      // del lado de un caño: subshell
@@ -208,7 +212,7 @@ test('T26 BashWrite_LectorConservador_NoSeAnteLoQueNoLeeDelTodo', () => {
   const aperturas = 'cat <<X1\n'.repeat(5000) + 'SP=/tmp/x; cat > $SP/a.cs';
   for (const cmd of [cadena, aperturas]) {
     const t0 = Date.now();
-    assert.doesNotThrow(() => bash.destinosResueltos(cmd, '/repo'));
+    assert.doesNotThrow(() => bash.destinosResueltos(cmd, '/repo', 'linux'));
     assert.ok(Date.now() - t0 < 1500, `tardó ${Date.now() - t0} ms`);
   }
 });
@@ -217,7 +221,7 @@ test('T26 BashWrite_LectorConservador_NoSeAnteLoQueNoLeeDelTodo', () => {
 // demás es «no sé». Cada caso de abajo resolvería afuera un destino que el shell escribe adentro.
 test('T28 BashWrite_SoloLaFormaSimple_TodoLoDemasNoSe', () => {
   conEnv({ ...ENV, SP: '/tmp/viejo', PWD: '/otra' }, () => {
-    const uno = (cmd) => bash.destinosResueltos(cmd, '/repo').find((d) => /\$/.test(d.raw));
+    const uno = (cmd) => bash.destinosResueltos(cmd, '/repo', 'linux').find((d) => /\$/.test(d.raw));
     for (const cmd of [
       'cat <<< x; SP=/repo; cat > $SP/a.cs',                 // here-string
       'echo "a << b"; SP=/repo; cat > $SP/a.cs',              // << entre comillas
@@ -248,7 +252,7 @@ test('T28 BashWrite_SoloLaFormaSimple_TodoLoDemasNoSe', () => {
 // escribe con `python3 -c "…f.close()"`, y `f.close()` no es una función de shell).
 test('T29 BashWrite_BuclesPosicionalesYLoQueEstaEntreComillas', () => {
   conEnv({ ...ENV, SP: '/tmp/viejo' }, () => {
-    const uno = (cmd) => bash.destinosResueltos(cmd, '/repo').find((d) => /\$/.test(d.raw));
+    const uno = (cmd) => bash.destinosResueltos(cmd, '/repo', 'linux').find((d) => /\$/.test(d.raw));
     for (const cmd of [
       'SP=/tmp/x; for SP in /repo/src; do cat > $SP/a.cs; done',
       'SP=/tmp/x; case y in y) SP=/repo;; esac; cat > $SP/a.cs',
@@ -467,7 +471,7 @@ test('T34 GuionPorEntradaQueEscribeSusArgumentos_Frena', () => {
       `/usr/bin/env python3 - specs/story-x.md <<'EOF'\n${escribePy}\nEOF`,
       `python3 - specs/story-x.md <<'EOF'\nimport os, sys\nopen('/tmp/t', 'w').write('x')\nos.replace('/tmp/t', sys.argv[1])\nEOF`,
       // el `cd` y la variable separados con `;`, y la ruta del argumento abierta para escribir: escribe la historia
-      `cd ${repo}; S=specs/story-x.md; python3 - "$S" <<'EOF'\n${escribePy}\nEOF`,
+      sh`cd ${repo}; S=specs/story-x.md; python3 - "$S" <<'EOF'\n${escribePy}\nEOF`,
     ]) assert.equal(freno(c), HISTORIA, c);
     for (const c of [
       `f=specs/story-x.md; python3 - "$f" <<'EOF'\n${leePy}\nEOF`,
@@ -601,7 +605,7 @@ test('T35 GuionEnArchivoQueEscribeUnaHistoriaOUnaConstancia_Frena', () => {
       'node lee.js',
       'python3 arg.py out/r.md',
       'python3 no-existe.py specs/story-x.md',
-      `node ${path.join(instalado, 'orq.js')}`,
+      sh`node ${path.join(instalado, 'orq.js')}`,
     ]) assert.equal(freno(c, [instalado]), '', c);
   });
 });
@@ -643,7 +647,8 @@ test('T36 GuionEnArchivoDetrasDeEnvoltoriosOpcionesYEnlaces_Frena', () => {
       'node --require=./p.js -e 1', 'python3 pkg', './x.py', 'perl pl.pl', 'perl -Ilib pl.pl', 'python3 big.py',
       'node nul.js', 'python3 imp.py', 'python3 ap.py specs/story-x.md', 'npx tsx p.js',
     ]) assert.notEqual(freno(c), '', c);
-    assert.equal(freno('python3 M/../evil2.py', [instalado]), HISTORIA, 'el enlace no exime lo que corre afuera de la instalación');
+    // en Windows el sistema saca el `..` del texto antes de seguir el enlace: `M/../evil2.py` es `evil2.py`, como lee el freno
+    if (process.platform !== 'win32') assert.equal(freno('python3 M/../evil2.py', [instalado]), HISTORIA, 'el enlace no exime lo que corre afuera de la instalación');
     assert.equal(freno('node evil2.py', [instalado]), '', 'el enlace a la instalación, sin `..`, sí');
     for (const c of ['node lee.js out/r.md', 'python3 -m json.tool specs/story-x.md', 'python3 -I -E lee.py']) assert.equal(freno(c), '', c);
     assert.equal(freno('node lee.js specs/story-x.md'), HISTORIA, 'con la historia de argumento cuenta como escrita');
@@ -696,7 +701,7 @@ test('T37 GuionDelArbolPropio_SoloLoVersionadoSinCambios_Pasa', () => {
   fs.writeFileSync(path.join(bajada, 'skills', 'tycon-pipeline', 'scripts', 'orq-x.js'), ESCRIBE);
   conEnv(ENV, () => {
     const freno = (arbol, archivo) => tituloDe(require(path.join(arbol, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js'))
-      .handle(ev(`node ${path.join(arbol, 'skills', 'tycon-pipeline', 'scripts', archivo)}`, repo), { stateDir: estado, installedRoots: [] }));
+      .handle(ev(sh`node ${path.join(arbol, 'skills', 'tycon-pipeline', 'scripts', archivo)}`, repo), { stateDir: estado, installedRoots: [] }));
     assert.equal(freno(clon, 'orq-x.js'), '', 'versionado y sin cambios: es el orquestador');
     assert.equal(freno(clon, 'nuevo-x.js'), HISTORIA, 'un guion nuevo en el clon no es del arnés');
     assert.equal(freno(clon, 'orq-y.js'), HISTORIA, 'lo que importa un guion eximido pasa la misma prueba');
@@ -736,7 +741,7 @@ test('T37b GuionDelArbolPropio_CommitLocalDeOtroArchivo_Pasa', () => {
   git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   conEnv(ENV, () => {
     const freno = (archivo) => tituloDe(require(path.join(guiones, 'on-bash-write-gate.js'))
-      .handle(ev(`node ${path.join(guiones, archivo)}`, repo), { stateDir: estado, installedRoots: [] }));
+      .handle(ev(sh`node ${path.join(guiones, archivo)}`, repo), { stateDir: estado, installedRoots: [] }));
     fs.appendFileSync(path.join(clon, 'LEAME.md'), 'b\n');
     git('commit', '-q', '-am', 'otro archivo');
     assert.equal(freno('orq-x.js'), '', 'un commit sin empujar de otro archivo no lo toca');
@@ -783,7 +788,7 @@ test('T37c GuionDelArbolPropio_CommitLocalIgualAMain_Pasa', () => {
   git('checkout', '-q', '-b', 'trabajo', 'refs/remotes/origin/main');
   conEnv(ENV, () => {
     const freno = (archivo) => tituloDe(require(path.join(guiones, 'on-bash-write-gate.js'))
-      .handle(ev(`node ${path.join(guiones, archivo)}`, repo), { stateDir: estado, installedRoots: [] }));
+      .handle(ev(sh`node ${path.join(guiones, archivo)}`, repo), { stateDir: estado, installedRoots: [] }));
     fs.writeFileSync(path.join(guiones, 'orq-x.js'), `${ESCRIBE}// local\n`);
     git('commit', '-q', '-am', 'cambiado');
     assert.equal(freno('orq-x.js'), HISTORIA, 'distinto de main: frena');
@@ -821,7 +826,7 @@ test('T37d GuionDelArbolPropio_EnUnaRamaDelServidorQueNoEsMain_Frena', () => {
     git('init', '-q', '.'); git('add', '-A'); git('commit', '-q', '-m', 'base');
     git('update-ref', `refs/remotes/origin/${principal}`, 'HEAD');
     const freno = () => tituloDe(require(path.join(guiones, 'on-bash-write-gate.js'))
-      .handle(ev(`node ${path.join(guiones, 'orq-x.js')}`, repo), { stateDir: estado, installedRoots: [] }));
+      .handle(ev(sh`node ${path.join(guiones, 'orq-x.js')}`, repo), { stateDir: estado, installedRoots: [] }));
     return { guiones, git, freno };
   };
   conEnv(ENV, () => {
@@ -879,7 +884,7 @@ test('T37e GuionDelArbolPropio_UnaConsultaPorArchivo', () => {
   const freno = () => {
     fs.rmSync(traza, { force: true });
     return conEnv({ ...ENV, GIT_TRACE: traza }, () => tituloDe(require(path.join(guiones, 'on-bash-write-gate.js'))
-      .handle(ev(`node ${path.join(guiones, 'orq-z.js')}`, repo), { stateDir: estado, installedRoots: [] })));
+      .handle(ev(sh`node ${path.join(guiones, 'orq-z.js')}`, repo), { stateDir: estado, installedRoots: [] })));
   };
   const llamadas = (re) => (fs.existsSync(traza) ? fs.readFileSync(traza, 'utf8').split('\n').filter((l) => /trace: built-in: git /.test(l) && re.test(l)).length : 0);
   assert.equal(freno(), '', 'todo versionado, sin cambios y en main: es el orquestador');

@@ -33,7 +33,7 @@ FAILURES=0
 ok()  { suite_check; echo "  ok   — $1"; }
 bad() { suite_check; echo "  MAL  — $1"; FAILURES=$((FAILURES+1)); }
 BASE="$(mktemp -d)"
-VIEJO="$(node -p "require('${ROOT}/scripts/setup/harness/place.js').LEGACY_PLACE_NAME")"
+VIEJO="$(node -p "require(process.argv[1]).LEGACY_PLACE_NAME" "${ROOT}/scripts/setup/harness/place.js")"
 case "$BASE" in *"${VIEJO}"*|*agent-skills*|*/.claude*|*/.codex*|*/.tycon*) echo "❌ harness-tools: el laboratorio cayó en ${BASE}"; exit 1 ;; esac
 trap 'rm -rf "$BASE"; kill $(jobs -p) 2>/dev/null' EXIT
 j() { python3 -c "import json,sys; d=json.load(open(sys.argv[1], encoding='utf-8')); print($2)" "$1" 2>/dev/null; }

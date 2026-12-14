@@ -12,7 +12,9 @@
 set -u
 TCG="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RUNNER="${RUNNER:-$TCG/scripts/controls-bench/runner.js}"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+# las rutas de la prueba van dentro de JSON y de código de node: en Windows, en la forma que lee node
+. "$TCG/scripts/tests/lib/native-path.sh"
+TMP="$(native_path "$(mktemp -d)")"; trap 'rm -rf "$TMP"' EXIT
 fallos=0; ok(){ echo "✅ $1"; }; mal(){ echo "❌ $1"; fallos=$((fallos+1)); }
 mkdir -p "$TMP/casos" "$TMP/bin" "$TMP/base"
 printf '#!/usr/bin/env bash\necho hola\n' > "$TMP/bin/saluda.sh"; chmod +x "$TMP/bin/saluda.sh"

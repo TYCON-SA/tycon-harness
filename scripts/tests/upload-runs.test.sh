@@ -24,7 +24,9 @@ mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 echo "== upload-runs.test.sh =="
 [ -f "${SUBIR}" ] || { mal "no existe ${SUBIR} (rojo previo: el script todavía no está)"; echo; echo "${FALLOS} fallo(s)"; exit 1; }
 
-BASE="$(mktemp -d)"
+# las rutas de la prueba van dentro de JSON, archivos y código de node: en Windows, en la forma que lee node
+. "$RAIZ/scripts/tests/lib/native-path.sh"
+BASE="$(native_path "$(mktemp -d)")"
 PIDS=""
 # 🔴 AISLAMIENTO: HOME falso para todo lo que corra acá. Sin él, un guion que lee el
 #    ~/.claude/.tycon-pipeline/corridas.json REAL empujaría datos de prueba al repo privado de verdad.
@@ -222,10 +224,10 @@ subir "${T}" "${T}/h" "maq-a"
 if [ "$(uname -s)" = "Darwin" ]; then
   T="${BASE}/t1c"; mkdir -p "${T}/bin"
   printf '#!/bin/sh\n[ "$2" = HostName ] && { echo "HostName: not set" >&2; exit 1; }\n[ "$2" = LocalHostName ] && { echo "Devbs-MacBook-Pro"; exit 0; }\nexit 1\n' > "${T}/bin/scutil"; chmod +x "${T}/bin/scutil"
-  N="$(env -u TYCON_MACHINE PATH="${T}/bin:${PATH}" node -e "console.log(require('${SUBIR}').nombreDeMaquina())")"
+  N="$(env -u TYCON_MACHINE PATH="$(bash_path "${T}")/bin:${PATH}" node -e "console.log(require('${SUBIR}').nombreDeMaquina())")"
   [ "${N}" = "devbs-macbook-pro" ] && ok "T1c sin HostName → LocalHostName (devbs-macbook-pro), no el nombre que da la red" || mal "T1c nombre: «${N}»"
   printf '#!/bin/sh\n[ "$2" = HostName ] && { echo "equipo-deva"; exit 0; }\nexit 1\n' > "${T}/bin/scutil"
-  N="$(env -u TYCON_MACHINE PATH="${T}/bin:${PATH}" node -e "console.log(require('${SUBIR}').nombreDeMaquina())")"
+  N="$(env -u TYCON_MACHINE PATH="$(bash_path "${T}")/bin:${PATH}" node -e "console.log(require('${SUBIR}').nombreDeMaquina())")"
   [ "${N}" = "equipo-deva" ] && ok "T1c con HostName fijado → ése (equipo-deva)" || mal "T1c con HostName: «${N}»"
 else
   ok "T1c (no es macOS: el nombre sale de os.hostname())"
@@ -509,7 +511,7 @@ subir_reg "${T}" "${T}/h" "${T}/no-hay-carpeta" 2026-09-15 "maq-a"
 # 🔴 Atrapa: dejar el camino de git vivo «por las dudas» → dos vehículos para lo mismo.
 T="${BASE}/t18"; buzon "${T}/b"; config "${T}/cfg.json"; corrida "${T}/h" "8.1-2026-09-08T0400"
 mkdir -p "${T}/bin"; printf '#!/bin/sh\necho "$@" >> "%s/git.log"\nexit 0\n' "${T}" > "${T}/bin/git"; chmod +x "${T}/bin/git"
-PATH="${T}/bin:${PATH}" subir "${T}" "${T}/h" "maq-a"
+PATH="$(bash_path "${T}")/bin:${PATH}" subir "${T}" "${T}/h" "maq-a"
 [ "${RC}" -eq 0 ] && [ ! -s "${T}/git.log" ] && ok "T18 una subida completa no invoca git" || mal "T18 rc=${RC}, git invocado: $(cat "${T}/git.log" 2>/dev/null | head -3)"
 grep -q "corridas\.json\|corridas-remoto\|spawnSync('git'" "${SUBIR}" && mal "T18 el script todavía nombra corridas.json / el clon / git" || ok "T18 el script no nombra corridas.json, el clon ni git"
 
@@ -1342,7 +1344,7 @@ printf '%s' "${MOTIVOS}" | grep 'archivo incluido, que no se sigue' > /dev/null 
 # ── T3 · Place_SinRutasYSinInvocarGit ── 🔴 Atrapa: spawnSync('git', ['config', …]).
 T="${BASE}/t228-3"; buzon "${T}/b"; config "${T}/cfg.json"; registros "${T}/reg"; casa228 "${T}/casa" "${T}/clon" '[user]\n\temail = dev.uno@ejemplo.test\n'
 mkdir -p "${T}/bin"; printf '#!/bin/sh\necho "$@" >> "%s/git.log"\nexit 0\n' "${T}" > "${T}/bin/git"; chmod +x "${T}/bin/git"
-PATH="${T}/bin:${PATH}" place_dryrun "${T}"
+PATH="$(bash_path "${T}")/bin:${PATH}" place_dryrun "${T}"
 O="$(owner_de "${T}")"
 [ "${RC}" -eq 0 ] && [ ! -s "${T}/git.log" ] && ok "2.28-T3 leer el correo no invoca git" || mal "2.28-T3 rc=${RC} git invocado: $(head -3 "${T}/git.log" 2>/dev/null)"
 case "${O}" in *"${T}"*|*/Users/*|*/home/*|*casa*) mal "2.28-T3 owner trae una ruta: ${O}" ;; *) ok "2.28-T3 owner sin rutas de la máquina" ;; esac
@@ -1370,7 +1372,7 @@ folder_de() { python3 -c "import json,sys; print(json.dumps(json.load(open(sys.a
 T="${BASE}/t228-30"; buzon "${T}/b"; config "${T}/cfg.json"; registros "${T}/reg"; corrida "${T}/h" "9.1-2026-10-15T0900"; casa228 "${T}/casa" "${T}/clon" '[user]\n\temail = Dev.Uno@Ejemplo.test\n'
 mkdir -p "${T}/bin"; for x in ioreg system_profiler wmic; do printf '#!/bin/sh\necho "%s $@" >> "%s/espia.log"\nexit 0\n' "${x}" "${T}" > "${T}/bin/${x}"; chmod +x "${T}/bin/${x}"; done
 printf 'const os=require("os"),fs=require("fs");const o=os.networkInterfaces;os.networkInterfaces=function(){fs.appendFileSync(%s,"networkInterfaces\\n");return o.apply(this,arguments)};\n' "'${T}/espia.log'" > "${T}/espia.js"
-PATH="${T}/bin:${PATH}" NODE_OPTIONS="--require ${T}/espia.js" subir_base "${T}" "MacBook-Pro"
+PATH="$(bash_path "${T}")/bin:${PATH}" NODE_OPTIONS="--require ${T}/espia.js" subir_base "${T}" "MacBook-Pro"
 CARPETA="$(codigo_de "${T}")"
 [ "${RC}" -eq 0 ] && echo "${CARPETA}" | grep -E '^macbook-pro-[0-9a-f]{8}$' > /dev/null && [ "$(campo "${T}" maquina)" = "${CARPETA}" ] \
   && ok "2.28-T30 la carpeta es macbook-pro-<8 hex> (${CARPETA}) y la subida la usa" || mal "2.28-T30 rc=${RC} carpeta=«${CARPETA}» maquina=$(campo "${T}" maquina): $(head -3 "${T}/err.txt")"

@@ -15,6 +15,7 @@
  * Correr: node --test skills/tycon-pipeline/scripts/tests/bash-write-false-story.test.js
  */
 const test = require('node:test');
+const { sh } = require('../../../../scripts/tests/lib/shell-path.js');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -68,7 +69,7 @@ const frenaComoHistoria = (r) => Boolean(r && r.block && r.block.includes(HISTOR
 
 test('NodeE_DestinoEnVariable_TextoConSedI_NoEsHistoria', () => {
   const c = carpeta();
-  const cmd = `cd ${c.lab} && node -e '
+  const cmd = sh`cd ${c.lab} && node -e '
 const fs=require("fs"); const f="scripts/tests/guard.test.sh"; let t=fs.readFileSync(f,"utf8");
 const rep=(a,b)=>{ if (t.split(a).length!==2) throw new Error("no único: "+a.slice(0,50)); t=t.replace(a,()=>b); };
 rep("frena \\"T21 Xargs_Cero_Frena\\" \\"echo $P/$NM | xargs -0 sed -i s/a/b/\\"\\n", "");
@@ -85,7 +86,7 @@ test('NodeE_ComillasDobles_TextoConSedI_NoEsHistoria', () => {
 
 test('SedEnLugar_ComillaSimpleMetida_SobreSh_NoEsHistoria', () => {
   const c = carpeta();
-  const cmd = `cd ${c.lab} && sed -e 's|^PROG=.*|PROG="rm $P/$N"|' -e '/^CASOS$/,$d' medir.sh > medir-shell.sh `
+  const cmd = sh`cd ${c.lab} && sed -e 's|^PROG=.*|PROG="rm $P/$N"|' -e '/^CASOS$/,$d' medir.sh > medir-shell.sh `
     + `&& printf '%s\\n' 'bash|bash -c {}' 'sh|sh -c {}' 'CASOS' >> medir-shell.sh `
     + `&& sed ${EN_LUGAR} 's|^done <<.CASOS.$|done <<${Q}CASOS${Q}|' medir-shell.sh`;
   const r = juzgar(c, cmd);
@@ -94,7 +95,7 @@ test('SedEnLugar_ComillaSimpleMetida_SobreSh_NoEsHistoria', () => {
 
 test('SedEnLugar_ComillaSimpleMetida_ArchivoEnVariable_NoEsHistoria', () => {
   const c = carpeta();
-  const r = juzgar(c, `cd ${c.lab}; f=scripts/tests/guard.test.sh; sed ${EN_LUGAR} 's/    ${Q}case "${'$'}{1:-} $\\*" in${Q},/    ${Q}case "$*" in${Q},/' $f; grep -n x $f`);
+  const r = juzgar(c, sh`cd ${c.lab}; f=scripts/tests/guard.test.sh; sed ${EN_LUGAR} 's/    ${Q}case "${'$'}{1:-} $\\*" in${Q},/    ${Q}case "$*" in${Q},/' $f; grep -n x $f`);
   assert.ok(!frenaComoHistoria(r), `el sed nombra sólo el guion de prueba: ${r && r.block}`);
 });
 
@@ -103,9 +104,9 @@ test('SedEnLugar_ComillaSimpleMetida_ArchivoEnVariable_NoEsHistoria', () => {
 test('NodeE_LanzaSedISobreHistoria_Frena', () => {
   const c = carpeta();
   for (const cmd of [
-    `cd ${c.lab} && node -e 'require("child_process").execSync("sed -i s/ready-for-dev/done/ s9001.md")'`,
-    `cd ${c.lab} && python3 -c 'import os; os.system("sed -i s/ready-for-dev/done/ s9001.md")'`,
-    `cd ${c.lab} && pwsh -Command 'sed -i s/ready-for-dev/done/ s9001.md'`,
+    sh`cd ${c.lab} && node -e 'require("child_process").execSync("sed -i s/ready-for-dev/done/ s9001.md")'`,
+    sh`cd ${c.lab} && python3 -c 'import os; os.system("sed -i s/ready-for-dev/done/ s9001.md")'`,
+    sh`cd ${c.lab} && pwsh -Command 'sed -i s/ready-for-dev/done/ s9001.md'`,
   ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `un programa que corre un sed -i sobre una historia frena: ${cmd}`);
 });
 
@@ -114,16 +115,16 @@ test('NodeE_EscribeHistoria_Frena — literal, en variable del shell o con «sed
   for (const cmd of [
     `node -e "require('fs').writeFileSync('s9001.md','x')"`,
     `F=s9001.md; node -e "require('fs').writeFileSync(process.argv[1],'x')" "$F"`,
-    `cd ${c.lab} && node -e 'const f="s9001.md"; require("fs").writeFileSync(f, "sed -i")'`,
+    sh`cd ${c.lab} && node -e 'const f="s9001.md"; require("fs").writeFileSync(f, "sed -i")'`,
   ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `escribir una historia desde un programa frena: ${cmd}`);
 });
 
 test('SedEnLugar_CambiaEstadoDeHistoria_Frena — también con la comilla simple metida', () => {
   const c = carpeta();
   for (const cmd of [
-    `cd ${c.lab} && sed -i '' 's/ready-for-dev/done/' s9001.md`,
-    `cd ${c.lab} && sed -i '' 's/^status: ready-for-dev/status: d${Q}one/' s9001.md`,
-    `cd ${c.lab} && sed -i '' 's/x/y/' medir.sh; sed -i '' 's/ready-for-dev/done/' s9001.md`,
+    sh`cd ${c.lab} && sed -i '' 's/ready-for-dev/done/' s9001.md`,
+    sh`cd ${c.lab} && sed -i '' 's/^status: ready-for-dev/status: d${Q}one/' s9001.md`,
+    sh`cd ${c.lab} && sed -i '' 's/x/y/' medir.sh; sed -i '' 's/ready-for-dev/done/' s9001.md`,
   ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `un sed que cambia el estado de una historia frena: ${cmd}`);
 });
 
@@ -131,9 +132,9 @@ test('SedEnLugar_GuionOArchivoQueNoSeLee_Frena — con la carpeta del cd llena d
   const c = carpeta();
   for (const cmd of [
     // una variable pegada al guion: no se sabe qué hace
-    `X=done; cd ${c.lab} && sed -i '' 's/ready-for-dev/'"$X"'/' s9001.md`,
+    sh`X=done; cd ${c.lab} && sed -i '' 's/ready-for-dev/'"$X"'/' s9001.md`,
     // una variable pegada a otro pedazo del nombre: no se sabe dónde termina
-    `s=s900; cd ${c.lab} && sed -i '' 's/a/b/' "$s"1.md`,
+    sh`s=s900; cd ${c.lab} && sed -i '' 's/a/b/' "$s"1.md`,
     // la comilla metida no esconde un `w` que escribe una historia
     `cd ${c.lab} && sed -i '' 's/a/${Q}b/w s9001.md' medir.sh`,
   ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `frena: ${cmd}`);
@@ -148,7 +149,7 @@ test('SedEnLugar_CarpetaQueElShellExpande_Frena — ~+, ~-, ~usuario y CDPATH, c
   for (const cmd of [
     `cd ~+ && sed ${EN_LUGAR} 's/ready-for-dev/done/' s9001.md`,
     `cd ~- && sed ${EN_LUGAR} 's/ready-for-dev/done/' s9001.md`,
-    `cd ~${usuario}/../..${c.lab} && sed ${EN_LUGAR} 's/ready-for-dev/done/' s9001.md`,
+    sh`cd ~${usuario}/../..${c.lab} && sed ${EN_LUGAR} 's/ready-for-dev/done/' s9001.md`,
   ]) {
     const r = conEnv({ ...ENV, OLDPWD: c.lab }, () => bash.handle({ tool_name: 'Bash', session_id: SID, cwd: c.lab, tool_input: { command: cmd } }, { stateDir: c.estado }));
     assert.ok(frenaComoHistoria(r), `frena: ${cmd}`);
@@ -203,24 +204,24 @@ test('Programa_QuePuedeCorrerElTexto_Frena — el pase adversarial: otro intérp
   const sed = 'sed -i \\"\\" s/ready-for-dev/done/ s9001.md';
   for (const cmd of [
     // perl y ruby corren un comando sin paréntesis
-    `cd ${c.lab} && perl -e 'system "${sed}"'`,
-    `cd ${c.lab} && perl -e 'exec "${sed}"'`,
-    `cd ${c.lab} && ruby -e 'system "${sed}"'`,
-    `cd ${c.lab} && perl -e 'open my $f, "|-", "${sed}"; close $f'`,
+    sh`cd ${c.lab} && perl -e 'system "${sed}"'`,
+    sh`cd ${c.lab} && perl -e 'exec "${sed}"'`,
+    sh`cd ${c.lab} && ruby -e 'system "${sed}"'`,
+    sh`cd ${c.lab} && perl -e 'open my $f, "|-", "${sed}"; close $f'`,
     // un módulo pedido con un nombre armado, o una forma de llegar a uno sin require
-    `cd ${c.lab} && node -e 'const c=require("child"+"_process"); c["execSync"]("${sed}")'`,
-    `cd ${c.lab} && node -e 'process.getBuiltinModule("child_process").execSync("${sed}")'`,
-    `cd ${c.lab} && node -e '"".constructor.constructor("return process")().binding("spawn_sync"); "${sed}"'`,
-    `cd ${c.lab} && python3 -c 'import importlib; getattr(importlib.import_module("o"+"s"),"sys"+"tem")("${sed}")'`,
+    sh`cd ${c.lab} && node -e 'const c=require("child"+"_process"); c["execSync"]("${sed}")'`,
+    sh`cd ${c.lab} && node -e 'process.getBuiltinModule("child_process").execSync("${sed}")'`,
+    sh`cd ${c.lab} && node -e '"".constructor.constructor("return process")().binding("spawn_sync"); "${sed}"'`,
+    sh`cd ${c.lab} && python3 -c 'import importlib; getattr(importlib.import_module("o"+"s"),"sys"+"tem")("${sed}")'`,
     // un programa que sólo imprime, con la salida a un shell o a un guion que se corre después
     `cd ${c.lab} && node -e 'console.log("${sed}")' | sh`,
     `cd ${c.lab} && python3 -c 'print("${sed}")' | bash`,
-    `cd ${c.lab} && bash <(node -e 'console.log("${sed}")')`,
+    sh`cd ${c.lab} && bash <(node -e 'console.log("${sed}")')`,
     `cd ${c.lab} && node -e 'console.log("${sed}")' > x.sh && sh x.sh`,
     `cd ${c.lab} && node -e 'require("fs").writeFileSync("x.sh", "${sed}")' && sh x.sh`,
     // node con una opción que carga otro código antes del programa
-    `cd ${c.lab} && node -e 'const t="${sed}"' -r ./pre.js`,
-    `cd ${c.lab} && NODE_OPTIONS=--require=./pre.js node -e 'const t="${sed}"'`,
+    sh`cd ${c.lab} && node -e 'const t="${sed}"' -r ./pre.js`,
+    sh`cd ${c.lab} && NODE_OPTIONS=--require=./pre.js node -e 'const t="${sed}"'`,
   ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `el texto puede correr: frena: ${cmd}`);
 });
 
@@ -249,8 +250,8 @@ test('PerlEnLugar_SoloSustituye_NoEsHistoria — sobre un .sh, con la carpeta de
 test('PerlEnLugar_CambiaEstadoDeHistoria_Frena', () => {
   const c = carpeta();
   for (const cmd of [
-    `cd ${c.lab} && perl -pi -e 's/ready-for-dev/done/' s9001.md`,
-    `cd ${c.lab} && perl -pi -e 's/x/y/' medir.sh; perl -pi -e 's/ready-for-dev/done/' s9001.md`,
+    sh`cd ${c.lab} && perl -pi -e 's/ready-for-dev/done/' s9001.md`,
+    sh`cd ${c.lab} && perl -pi -e 's/x/y/' medir.sh; perl -pi -e 's/ready-for-dev/done/' s9001.md`,
   ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `un perl que cambia el estado de una historia frena: ${cmd}`);
 });
 
@@ -269,7 +270,7 @@ test('PerlEnLugar_ProgramaQuePuedeHacerOtraCosa_Frena — con la carpeta del cd 
     `cd ${c.lab} && perl -pi -Mstrict -e 's/a/b/' medir.sh`,
     `cd ${c.lab} && perl -pie 's/a/b/' medir.sh`,
     `X=done; cd ${c.lab} && perl -pi -e "s/a/$X/" medir.sh`,
-    `cd ${c.lab} && perl -pi -e 's/a/b/' $(ls)`,
+    sh`cd ${c.lab} && perl -pi -e 's/a/b/' $(ls)`,
     `cd ${c.lab} && perl -pi -e 's/a/\`touch s9001.md\`/' medir.sh`,
     `cd ${c.lab} && perl -pi -e 's/a/$x[system "touch s9001.md"]/' medir.sh`,
     `cd ${c.lab} && perl -pi -e 's/a/$1[unlink "s9001.md"]/' medir.sh`,
@@ -301,7 +302,7 @@ test('PerlEnLugar_ProgramaQuePuedeHacerOtraCosa_Frena — con la carpeta del cd 
     `cd ${c.lab} && echo \\'; export PERL5OPT=-M5\\;@ARGV=\\(q\\(s9001.md\\)\\); echo \\'; perl -pi -e 's/ready-for-dev/done/' medir.sh`,
     `cd ${c.lab} && functions[perl]='rm s9001.md'; perl -pi -e 's/x/y/' medir.sh`,
     `cd ${c.lab} && path[1,0]=$PWD/bin; perl -pi -e 's/x/y/' medir.sh`,
-    `cd ${c.lab} && perl -pi -e 's/x/y/' medir.sh; rm s9001.md`,
+    sh`cd ${c.lab} && perl -pi -e 's/x/y/' medir.sh; rm s9001.md`,
     `cd ${c.lab} && perl -pi -e 's/x/y/' *.sh`,
     // lo que confirmó la vuelta completa: una barra con una cifra en el reemplazo (perl la lee como un grupo), una
     // carpeta del cd que el shell expande y nombres que zsh lee como comodines
@@ -309,7 +310,7 @@ test('PerlEnLugar_ProgramaQuePuedeHacerOtraCosa_Frena — con la carpeta del cd 
     `cd ~+ && perl -pi -e 's/ready-for-dev/done/' s9001.md`,
     `cd ~- && perl -pi -e 's/ready-for-dev/done/' s9001.md`,
     `cd ${c.lab} && perl -pi -e 's/ready-for-dev/done/' ^medir.sh`,
-    `cd ${c.lab} && perl -pi -e 's/ready-for-dev/done/' s9#001.md`,
+    sh`cd ${c.lab} && perl -pi -e 's/ready-for-dev/done/' s9#001.md`,
   ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `frena: ${cmd}`);
   // con CDPATH, un cd relativo puede ir a una carpeta que no está debajo de la sesión
   const cmd = `cd plantillas && perl -pi -e 's/ready-for-dev/done/' template.md`;
@@ -324,11 +325,11 @@ test('PerlEnLugar_NombraHistoria_FrenaSinCorrerSuPrograma', () => {
   const c = carpeta();
   const marca = path.join(c.lab, 'CORRIO');
   for (const cmd of [
-    `cd ${c.lab} && perl -pi -e 's/Cuerpo/Texto/' s9001.md`,
-    `cd ${c.lab} && perl -pi -e 's/rea[^$~]y-for-dev/done/i' s9001.md`,
-    `cd ${c.lab} && perl -pi -e 's/ready-for-dev(?!$!)/done/' s9001.md`,
-    `cd ${c.lab} && perl -pi -e 's/zzz/zzz/' s9001.md; perl -pi -e 's/ready-for-dev/ready-for-dev!/' ./s9001.md; perl -pi -e 's/ready-for-dev!/done/' s9001.md`,
-    `cd ${c.lab} && perl -pi -e 's/Cuerpo/$)[system q(touch ${marca})]/' s9001.md`,
+    sh`cd ${c.lab} && perl -pi -e 's/Cuerpo/Texto/' s9001.md`,
+    sh`cd ${c.lab} && perl -pi -e 's/rea[^$~]y-for-dev/done/i' s9001.md`,
+    sh`cd ${c.lab} && perl -pi -e 's/ready-for-dev(?!$!)/done/' s9001.md`,
+    sh`cd ${c.lab} && perl -pi -e 's/zzz/zzz/' s9001.md; perl -pi -e 's/ready-for-dev/ready-for-dev!/' ./s9001.md; perl -pi -e 's/ready-for-dev!/done/' s9001.md`,
+    sh`cd ${c.lab} && perl -pi -e 's/Cuerpo/$)[system q(touch ${marca})]/' s9001.md`,
   ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `frena: ${cmd}`);
   assert.ok(!fs.existsSync(marca), 'el freno corrió el programa de perl');
 });
@@ -340,40 +341,40 @@ test('PerlEnLugar_NombraHistoria_FrenaSinCorrerSuPrograma', () => {
 test('GuionQueSoloLee_ReplaceCopyRemoveDeTextos_NoEsHistoria (A467 10.6a)', () => {
   const c = carpeta();
   for (const cmd of [
-    `cd ${c.lab} && node -e "const t=require('fs').readFileSync('s9001.md','utf8'); console.log(t.replace('a','b'))"`,
-    `cd ${c.lab} && python3 -c "t=open('s9001.md').read(); print(t.replace('a','b'))"`,
-    `cd ${c.lab} && python3 -c "import copy; d={'f':'s9001.md'}; e=d.copy(); print(open(e['f']).read())"`,
-    `cd ${c.lab} && python3 -c "l=open('s9001.md').read().split(); l.remove('Cuerpo.'); print(l)"`,
-    `cd ${c.lab} && node -e "import('fs').then((fs) => console.log(fs.readFileSync('s9001.md','utf8').replace('a','b')))"`,
-    `cd ${c.lab} && node -e "const fs=require('fs'); const t=fs.readFileSync('s9001.md','utf8'); console.log(t.replace('a','b'))"`,
+    sh`cd ${c.lab} && node -e "const t=require('fs').readFileSync('s9001.md','utf8'); console.log(t.replace('a','b'))"`,
+    sh`cd ${c.lab} && python3 -c "t=open('s9001.md').read(); print(t.replace('a','b'))"`,
+    sh`cd ${c.lab} && python3 -c "import copy; d={'f':'s9001.md'}; e=d.copy(); print(open(e['f']).read())"`,
+    sh`cd ${c.lab} && python3 -c "l=open('s9001.md').read().split(); l.remove('Cuerpo.'); print(l)"`,
+    sh`cd ${c.lab} && node -e "import('fs').then((fs) => console.log(fs.readFileSync('s9001.md','utf8').replace('a','b')))"`,
+    sh`cd ${c.lab} && node -e "const fs=require('fs'); const t=fs.readFileSync('s9001.md','utf8'); console.log(t.replace('a','b'))"`,
   ]) assert.ok(!frenaComoHistoria(juzgar(c, cmd)), `sólo lee la historia: ${cmd}`);
 });
 
 test('GuionQueEscribe_ReplaceCopyRemoveDeArchivos_Frena (A467 10.6a)', () => {
   const c = carpeta();
   for (const cmd of [
-    `cd ${c.lab} && python3 -c "import os; os.replace('medir.sh','s9001.md')"`,
-    `cd ${c.lab} && python3 -c "import os; os.remove('s9001.md')"`,
-    `cd ${c.lab} && python3 -c "from shutil import copy; copy('medir.sh','s9001.md')"`,
-    `cd ${c.lab} && python3 -c "import shutil; shutil.copy('medir.sh','s9001.md')"`,
-    `cd ${c.lab} && python3 -c "from pathlib import Path; Path('medir.sh').replace('s9001.md')"`,
-    `cd ${c.lab} && python3 -c "import pathlib; p=pathlib.Path('medir.sh'); p.replace('s9001.md')"`,
-    `cd ${c.lab} && node -e "require('fs').writeFileSync('s9001.md','x')"`,
+    sh`cd ${c.lab} && python3 -c "import os; os.replace('medir.sh','s9001.md')"`,
+    sh`cd ${c.lab} && python3 -c "import os; os.remove('s9001.md')"`,
+    sh`cd ${c.lab} && python3 -c "from shutil import copy; copy('medir.sh','s9001.md')"`,
+    sh`cd ${c.lab} && python3 -c "import shutil; shutil.copy('medir.sh','s9001.md')"`,
+    sh`cd ${c.lab} && python3 -c "from pathlib import Path; Path('medir.sh').replace('s9001.md')"`,
+    sh`cd ${c.lab} && python3 -c "import pathlib; p=pathlib.Path('medir.sh'); p.replace('s9001.md')"`,
+    sh`cd ${c.lab} && node -e "require('fs').writeFileSync('s9001.md','x')"`,
     // el módulo de archivos con otro nombre también cuenta (revisión de la A467)
-    `cd ${c.lab} && python3 -c "import shutil as sh; sh.copy('medir.sh','s9001.md')"`,
-    `cd ${c.lab} && python3 -c "import os as o; o.remove('s9001.md')"`,
-    `cd ${c.lab} && python3 -c "import sys, os as o2; o2.replace('medir.sh','s9001.md')"`,
-    `cd ${c.lab} && python3 -c "__import__('os').remove('s9001.md')"`,
-    `cd ${c.lab} && python3 -c "from pathlib import Path as P; P('medir.sh').replace('s9001.md')"`,
-    `cd ${c.lab} && node -e "const fsExtra=require('fs-extra'); fsExtra.remove('s9001.md')"`,
-    `cd ${c.lab} && node -e "require('fs-extra').copy('medir.sh','s9001.md')"`,
-    `cd ${c.lab} && node -e "import('fs-extra').then((m) => m.remove('s9001.md'))"`,
+    sh`cd ${c.lab} && python3 -c "import shutil as sh; sh.copy('medir.sh','s9001.md')"`,
+    sh`cd ${c.lab} && python3 -c "import os as o; o.remove('s9001.md')"`,
+    sh`cd ${c.lab} && python3 -c "import sys, os as o2; o2.replace('medir.sh','s9001.md')"`,
+    sh`cd ${c.lab} && python3 -c "__import__('os').remove('s9001.md')"`,
+    sh`cd ${c.lab} && python3 -c "from pathlib import Path as P; P('medir.sh').replace('s9001.md')"`,
+    sh`cd ${c.lab} && node -e "const fsExtra=require('fs-extra'); fsExtra.remove('s9001.md')"`,
+    sh`cd ${c.lab} && node -e "require('fs-extra').copy('medir.sh','s9001.md')"`,
+    sh`cd ${c.lab} && node -e "import('fs-extra').then((m) => m.remove('s9001.md'))"`,
     // el alias con un comentario detrás, sin `const`, o en una declaración con coma (segunda revisión)
-    `cd ${c.lab} && python3 -c "import shutil as sh  # copia
+    sh`cd ${c.lab} && python3 -c "import shutil as sh  # copia
 sh.copy('medir.sh','s9001.md')"`,
-    `cd ${c.lab} && node -e "fx=require('fs-extra'); fx.remove('s9001.md')"`,
-    `cd ${c.lab} && node -e "const p=require('path'), fx=require('fs-extra'); fx.remove('s9001.md')"`,
-    `cd ${c.lab} && python3 -c "o = __import__('os'); o.remove('s9001.md')"`,
+    sh`cd ${c.lab} && node -e "fx=require('fs-extra'); fx.remove('s9001.md')"`,
+    sh`cd ${c.lab} && node -e "const p=require('path'), fx=require('fs-extra'); fx.remove('s9001.md')"`,
+    sh`cd ${c.lab} && python3 -c "o = __import__('os'); o.remove('s9001.md')"`,
   ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `escribe la historia: ${cmd}`);
 });
 
@@ -394,14 +395,14 @@ for k,v in d.items():
 test('A467_TuberiaAGuionConFor_NoEsHistoria', () => {
   const c = carpeta();
   for (const cmd of [
-    `cd ${c.lab} && node ~/x/pipeline.js write-findings --story s9001.md --repo . 2>&1 | python -c ${CUERPO_PY}`,
-    `cd ${c.lab} && node ~/x/pipeline.js write-findings --story ${c.lab}/s9001.md --repo ${c.lab} 2>&1 | python3 -c ${CUERPO_PY}`,
-    `cd ${c.lab} && node ~/x/pipeline.js write-findings --story s9001.md 2>&1 | node -e "
+    sh`cd ${c.lab} && node ~/x/pipeline.js write-findings --story s9001.md --repo . 2>&1 | python -c ${CUERPO_PY}`,
+    sh`cd ${c.lab} && node ~/x/pipeline.js write-findings --story ${c.lab}/s9001.md --repo ${c.lab} 2>&1 | python3 -c ${CUERPO_PY}`,
+    sh`cd ${c.lab} && node ~/x/pipeline.js write-findings --story s9001.md 2>&1 | node -e "
 const d = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 for (const k in d) console.log(k, '=>', d[k]);
 // for x in [1]: un texto, no un bucle
 "`,
-    `cd ${c.lab} && node ~/x/pipeline.js write-findings --story s9001.md > out.json; python3 - <<'PY'\nimport json\nd = json.load(open("out.json"))\nfor k, v in d.items():\n    print(k, '=>', v)\nPY`,
+    sh`cd ${c.lab} && node ~/x/pipeline.js write-findings --story s9001.md > out.json; python3 - <<'PY'\nimport json\nd = json.load(open("out.json"))\nfor k, v in d.items():\n    print(k, '=>', v)\nPY`,
   ]) {
     const r = juzgar(c, cmd);
     assert.ok(!frenaComoHistoria(r), `el guion sólo lee lo que llega por la tubería: ${cmd.slice(0, 90)}\n${r && r.block}`);
@@ -412,54 +413,54 @@ test('A467_ForDelShell_ConOSinOtroShell_Frena', () => {
   const c = carpeta();
   const bucle = 'for f in s9001.md; do echo x > \\$f; done';
   for (const cmd of [
-    `cd ${c.lab} && echo "x" > "s9001.md"`,
-    `cd ${c.lab} && for f in s9001.md; do echo x > $f; done`,
-    `cd ${c.lab} && bash -c "${bucle}"`,
-    `cd ${c.lab} && sh -c "${bucle}"`,
-    `cd ${c.lab} && eval "${bucle}"`,
-    `cd ${c.lab} && bash -c 'for f in s9001.md; do echo x > $f; done'`,
-    `cd ${c.lab} && echo "$(for f in s9001.md; do echo x > $f; done)"`,
+    sh`cd ${c.lab} && echo "x" > "s9001.md"`,
+    sh`cd ${c.lab} && for f in s9001.md; do echo x > $f; done`,
+    sh`cd ${c.lab} && bash -c "${bucle}"`,
+    sh`cd ${c.lab} && sh -c "${bucle}"`,
+    sh`cd ${c.lab} && eval "${bucle}"`,
+    sh`cd ${c.lab} && bash -c 'for f in s9001.md; do echo x > $f; done'`,
+    sh`cd ${c.lab} && echo "$(for f in s9001.md; do echo x > $f; done)"`,
     // lo que no es el programa de otro intérprete se lee como siempre (revisión): un comentario con apóstrofo, un
     // `$'…'`, un guion de shell por heredoc con la historia como argumento, un `$(…)` con paréntesis adentro, una tubería
     // a un `bash -c`
-    `cd ${c.lab}\n# don't touch\nfor f in s9001.md; do echo x > $f; done`,
-    `cd ${c.lab} && echo $'it\\'s'; for f in s9001.md; do echo x > $f; done`,
-    `cd ${c.lab} && cat > x.sh <<'EOF'\nfor f in "$@"; do echo x > "$f"; done\nEOF\nbash x.sh s9001.md`,
-    `cd ${c.lab} && bash -s s9001.md <<'EOF'\nfor f in "$@"; do echo x > "$f"; done\nEOF`,
-    `cd ${c.lab} && x="$(for f in s9001.md; do (cd . && (echo x > $f)); done)"`,
-    `cd ${c.lab} && echo s9001.md | bash -c 'read l; for f in $l; do echo x > $f; done'`,
+    sh`cd ${c.lab}\n# don't touch\nfor f in s9001.md; do echo x > $f; done`,
+    sh`cd ${c.lab} && echo $'it\\'s'; for f in s9001.md; do echo x > $f; done`,
+    sh`cd ${c.lab} && cat > x.sh <<'EOF'\nfor f in "$@"; do echo x > "$f"; done\nEOF\nbash x.sh s9001.md`,
+    sh`cd ${c.lab} && bash -s s9001.md <<'EOF'\nfor f in "$@"; do echo x > "$f"; done\nEOF`,
+    sh`cd ${c.lab} && x="$(for f in s9001.md; do (cd . && (echo x > $f)); done)"`,
+    sh`cd ${c.lab} && echo s9001.md | bash -c 'read l; for f in $l; do echo x > $f; done'`,
     // y lo que parece el programa de un intérprete sin serlo (segunda vuelta de la revisión): un texto que termina en
     // «node -e», un comentario que lo nombra, un heredoc de python seguido de un bucle, un heredoc de shell después de
     // un python en el mismo renglón, un `$(…)` que el shell corre dentro de las comillas dobles del programa
-    `cd ${c.lab} && echo "probando node -e"; for f in s9001.md; do echo "x" > $f; done`,
-    `cd ${c.lab} && printf '%s\\n' "docs: usar python -c" && for f in s9001.md; do echo "x" > $f; done`,
-    `cd ${c.lab}\n# antes: node -e "\nfor f in s9001.md; do echo "x" > $f; done`,
-    `cd ${c.lab} && python3 - <<'__PY__'\nprint(1)\n__PY__\nfor f in s9001.md; do echo x > $f; done\necho fin`,
-    `cd ${c.lab} && python3 gen.py && bash -s s9001.md <<'EOF'\nfor f in "$@"; do echo x > "$f"; done\nEOF`,
-    `cd ${c.lab} && python3 -c "print('$(for f in s9001.md; do (cd . && (echo x > $f)); done)')"`,
+    sh`cd ${c.lab} && echo "probando node -e"; for f in s9001.md; do echo "x" > $f; done`,
+    sh`cd ${c.lab} && printf '%s\\n' "docs: usar python -c" && for f in s9001.md; do echo "x" > $f; done`,
+    sh`cd ${c.lab}\n# antes: node -e "\nfor f in s9001.md; do echo "x" > $f; done`,
+    sh`cd ${c.lab} && python3 - <<'__PY__'\nprint(1)\n__PY__\nfor f in s9001.md; do echo x > $f; done\necho fin`,
+    sh`cd ${c.lab} && python3 gen.py && bash -s s9001.md <<'EOF'\nfor f in "$@"; do echo x > "$f"; done\nEOF`,
+    sh`cd ${c.lab} && python3 -c "print('$(for f in s9001.md; do (cd . && (echo x > $f)); done)')"`,
     // tercera vuelta: dos heredocs en un renglón, un comentario pegado a un `)`, un `$'…'` con comilla escapada, el
     // intérprete como argumento de `eval`, y un renglón que sigue al anterior con `\`
-    `cd ${c.lab} && bash -s s9001.md <<'SH' | python3 - <<'PY'\nfor f in "$@"; do echo x > "$f"; done\nSH\nprint(1)\nPY`,
-    `cd ${c.lab}\n(true)# usar node -e "\nfor f in s9001.md; do echo "x" > $f; done`,
-    `cd ${c.lab} && echo $'don\\'t'; echo 'usar node -e '; for f in s9001.md; do echo 'x' > $f; done`,
-    `cd ${c.lab} && set -- s9001.md; eval node -e '1; for f in "$@"; do echo x > "$f"; done'`,
-    `cd ${c.lab} && bash -s s9001.md \\\npython3 - <<'PY'\nfor f in "$@"; do echo x > "$f"; done\nPY`,
+    sh`cd ${c.lab} && bash -s s9001.md <<'SH' | python3 - <<'PY'\nfor f in "$@"; do echo x > "$f"; done\nSH\nprint(1)\nPY`,
+    sh`cd ${c.lab}\n(true)# usar node -e "\nfor f in s9001.md; do echo "x" > $f; done`,
+    sh`cd ${c.lab} && echo $'don\\'t'; echo 'usar node -e '; for f in s9001.md; do echo 'x' > $f; done`,
+    sh`cd ${c.lab} && set -- s9001.md; eval node -e '1; for f in "$@"; do echo x > "$f"; done'`,
+    sh`cd ${c.lab} && bash -s s9001.md \\\npython3 - <<'PY'\nfor f in "$@"; do echo x > "$f"; done\nPY`,
     // cuarta vuelta: una marca de heredoc que no es una palabra simple, y la continuación antes de un `-e`
-    `cd ${c.lab} && cat <<D-C\nnode -e '\nD-C\nfor f in s9001.md; do echo 'x' > $f; done`,
-    `cd ${c.lab} && set -- s9001.md; eval \\\nnode -e '1; for f in "$@"; do echo x > "$f"; done'`,
+    sh`cd ${c.lab} && cat <<D-C\nnode -e '\nD-C\nfor f in s9001.md; do echo 'x' > $f; done`,
+    sh`cd ${c.lab} && set -- s9001.md; eval \\\nnode -e '1; for f in "$@"; do echo x > "$f"; done'`,
     // un guion que escribe y nombra una historia en un texto sigue frenando: no se sabe a qué escribe (por diseño)
-    `cd ${c.lab} && python - <<'PY'\nimport json, io\np = "findings.json"\nd = {"file": "s9001.md"}\njson.dump(d, io.open(p, "w", encoding="utf-8"))\nPY`,
+    sh`cd ${c.lab} && python - <<'PY'\nimport json, io\np = "findings.json"\nd = {"file": "s9001.md"}\njson.dump(d, io.open(p, "w", encoding="utf-8"))\nPY`,
   ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `escribe en la historia o no se sabe: ${cmd.slice(0, 90)}`);
   // el cartel da la salida de un guion que escribe otro archivo, y las dos salidas pasan
-  const r = juzgar(c, `cd ${c.lab} && python - <<'PY'\nimport io\nio.open("findings.json", "w").write("s9001.md")\nPY`);
+  const r = juzgar(c, sh`cd ${c.lab} && python - <<'PY'\nimport io\nio.open("findings.json", "w").write("s9001.md")\nPY`);
   assert.match(r.block, /como argumento/);
   assert.match(r.block, /archivo aparte/);
   for (const salida of [
-    `cd ${c.lab} && python - "s9001.md" <<'PY'\nimport io, sys\nio.open("findings.json", "w").write(sys.argv[1])\nPY`,
-    `cd ${c.lab} && python - <<'PY'\nimport io\nio.open("findings.json", "w").write(io.open("nuevos.json").read())\nPY`,
+    sh`cd ${c.lab} && python - "s9001.md" <<'PY'\nimport io, sys\nio.open("findings.json", "w").write(sys.argv[1])\nPY`,
+    sh`cd ${c.lab} && python - <<'PY'\nimport io\nio.open("findings.json", "w").write(io.open("nuevos.json").read())\nPY`,
   ]) assert.ok(!frenaComoHistoria(juzgar(c, salida)), `la salida del cartel pasa: ${salida.slice(0, 60)}`);
   // …y escribir en la ruta que llega como argumento sigue frenando
-  const abre = juzgar(c, `cd ${c.lab} && python - "s9001.md" <<'PY'\nimport sys\nopen(sys.argv[1], "w").write("x")\nPY`);
+  const abre = juzgar(c, sh`cd ${c.lab} && python - "s9001.md" <<'PY'\nimport sys\nopen(sys.argv[1], "w").write("x")\nPY`);
   assert.ok(frenaComoHistoria(abre));
   // T-860: el cartel dice que el argumento sirve sólo si la ruta es un dato: si el guion la abre para escribir, está
   // escribiendo la historia, frena igual y va con Edit/Write

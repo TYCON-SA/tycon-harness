@@ -19,6 +19,7 @@
  */
 
 const { test } = require('node:test');
+const { sh } = require('../../../../scripts/tests/lib/shell-path.js');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -67,25 +68,25 @@ test('T1 VariableDelComando_SeJuzgaLaRutaReal — con un bucle en el comando tam
   const pasan = [
     'D=src; cat > $D/a.js',
     'D="src"; cat > "$D/a.js"',
-    `D=${scratch}; cat > $D/x.js`,
+    sh`D=${scratch}; cat > $D/x.js`,
     // las formas de la lente de anoche: un bucle antes o después, y heredocs
-    `D=${scratch}\ncat > $D/m7.pl <<'EOF'\ns/; \\[ "\\$\\(banco\\)" = no \\] && B=0//\nEOF\nfor m in m7 m8; do echo "== $m"; done`,
-    `D=${scratch}; mkdir -p $D && S=${scratch}; for f in a b; do echo $S/$f; done\ncat > $D/COMO-SE-CORRIO.txt <<'EOF'\nx\nEOF`,
+    sh`D=${scratch}\ncat > $D/m7.pl <<'EOF'\ns/; \\[ "\\$\\(banco\\)" = no \\] && B=0//\nEOF\nfor m in m7 m8; do echo "== $m"; done`,
+    sh`D=${scratch}; mkdir -p $D && S=${scratch}; for f in a b; do echo $S/$f; done\ncat > $D/COMO-SE-CORRIO.txt <<'EOF'\nx\nEOF`,
     // la segunda asignación manda
-    `D=src; D=${scratch}; cat > $D/b.js`,
+    sh`D=src; D=${scratch}; cat > $D/b.js`,
     // lo que el shell pone y no trae barras: la carpeta se sabe
-    `cat > ${scratch}/salida-$$.txt`,
+    sh`cat > ${scratch}/salida-$$.txt`,
   ];
   for (const c of pasan) assert.equal(freno(c), '', c);
   const fuera = [
     'D=src; cat > $D/b.js',
     "D='src'; cat > \"$D/b.js\"",
-    `D=${scratch}; D=src; cat > $D/b.js`,
-    `D=${scratch}; cat > $D/x.md; D=src; cat > $D/b.js`,
+    sh`D=${scratch}; D=src; cat > $D/b.js`,
+    sh`D=${scratch}; cat > $D/x.md; D=src; cat > $D/b.js`,
     'D=src/../src; cat > $D/b.js',
     'D=../producto/src; cat > $D/b.js',
     'export D=src; cat > $D/b.js',
-    `D=${scratch}; for f in a; do echo $f; done; D=src; cat > $D/b.js`,
+    sh`D=${scratch}; for f in a; do echo $f; done; D=src; cat > $D/b.js`,
   ];
   for (const c of fuera) {
     const b = freno(c);
@@ -105,25 +106,25 @@ test('T2 VariableQueNoSeResuelve_FrenaDiciendoQueNoPudo — $(…), bucles, afue
     'cat > $NADIE_DEFINIDA/a.js',
     "D='$X'; cat > $D/a.js",
     // la variable del bucle, y lo que se asigna adentro, puede ser cualquier cosa después
-    `D=${scratch}; for D in src; do :; done; cat > $D/b.js`,
-    `D=${scratch}; time for D in src; do :; done; cat > $D/b.js`,
-    `D=${scratch}; for x in a; do D=src; done; cat > $D/b.js`,
-    `D=${scratch}; time for x in a; do D=src; done; cat > $D/b.js`,
-    `D=${scratch}; for ((i=0;i<1;i++)); do D=src; done; cat > $D/b.js`,
-    `D=${scratch}; for f in ../producto/src/b.js; do echo 1 > ${scratch}/$f; done`,
+    sh`D=${scratch}; for D in src; do :; done; cat > $D/b.js`,
+    sh`D=${scratch}; time for D in src; do :; done; cat > $D/b.js`,
+    sh`D=${scratch}; for x in a; do D=src; done; cat > $D/b.js`,
+    sh`D=${scratch}; time for x in a; do D=src; done; cat > $D/b.js`,
+    sh`D=${scratch}; for ((i=0;i<1;i++)); do D=src; done; cat > $D/b.js`,
+    sh`D=${scratch}; for f in ../producto/src/b.js; do echo 1 > ${scratch}/$f; done`,
     // una reasignación más adelante en el mismo cuerpo vale desde la segunda vuelta
-    `D=${scratch}; for i in 1 2; do cp src/a.js $D/b.js; D=src; done`,
-    `D=${scratch}; while true; do cp src/a.js $D/b.js; D=src; done`,
+    sh`D=${scratch}; for i in 1 2; do cp src/a.js $D/b.js; D=src; done`,
+    sh`D=${scratch}; while true; do cp src/a.js $D/b.js; D=src; done`,
     // `$$` al lado de una variable que no se sabe no la esconde
     'D=$(echo src); cat > $D/b$$.js',
     // puede no haber pasado, o corre en otro lado
-    `D=${scratch}; true && D=src; cat > $D/b.js`,
-    `D=${scratch}; (D=src; cat > $D/b.js)`,
-    `D=${scratch}; eval D=src; cat > $D/b.js`,
-    `D=${scratch}; read D <<< src; cat > $D/b.js`,
+    sh`D=${scratch}; true && D=src; cat > $D/b.js`,
+    sh`D=${scratch}; (D=src; cat > $D/b.js)`,
+    sh`D=${scratch}; eval D=src; cat > $D/b.js`,
+    sh`D=${scratch}; read D <<< src; cat > $D/b.js`,
     'D=src cat > $D/a.js',
     // una carpeta fija con una variable que no se sabe: la variable puede traer `..`
-    `cat > ${scratch}/$F_DE_AFUERA`,
+    sh`cat > ${scratch}/$F_DE_AFUERA`,
   ];
   for (const c of casos) {
     const b = freno(c);
@@ -148,12 +149,12 @@ test('T3 ListaQueNombraElTexto_NoAbre — ni el papeleo por su texto', () => {
 // 🔴 Falla con: dejar pasar cualquier variable desconocida, o una mezcla de `$$` con una que puede traer `..`.
 test('T3b SinBarras_SoloLoQueElShellPone — $$, $! y $? pasan; $RANDOM u otra variable, no', () => {
   const { scratch, freno } = corral();
-  for (const c of [`cat > ${scratch}/x-$$.txt`, `cat > ${scratch}/x-$!.txt`, `cat > ${scratch}/x-$$-$?.txt`]) {
+  for (const c of [sh`cat > ${scratch}/x-$$.txt`, sh`cat > ${scratch}/x-$!.txt`, sh`cat > ${scratch}/x-$$-$?.txt`]) {
     assert.equal(freno(c), '', c);
   }
   // con `unset RANDOM`, `$RANDOM` es una variable común y puede traer `..`
-  for (const c of [`cat > ${scratch}/x-$$-$OTRA_DE_AFUERA.txt`, `cat > ${scratch}/$ID_DE_AFUERA`, `cat > ${scratch}/x-$RANDOM.txt`,
-    `unset RANDOM; RANDOM=../producto/src; cat > ${scratch}/$RANDOM/b.js`]) {
+  for (const c of [sh`cat > ${scratch}/x-$$-$OTRA_DE_AFUERA.txt`, sh`cat > ${scratch}/$ID_DE_AFUERA`, sh`cat > ${scratch}/x-$RANDOM.txt`,
+    sh`unset RANDOM; RANDOM=../producto/src; cat > ${scratch}/$RANDOM/b.js`]) {
     assert.match(freno(c), SIN_RESOLVER, c);
   }
 });
@@ -207,23 +208,23 @@ test('T6 LoQueEncontroElPase_Frena — operadores, condición del while, done fa
   const { scratch, freno } = corral();
   const casos = [
     // el `${…}` del shell va en un texto entre comillas simples, para que JavaScript no lo interpole
-    `cat > ${scratch}/` + '${RANDOM:+..}/producto/src/b.js',
-    `cat > ${scratch}/` + '${LINENO:+..}/producto/src/b.js',
-    `cat > ${scratch}/` + '${RANDOM/#*/..}/producto/src/b.js',
-    `X=../producto/src; D=X; cat > ${scratch}/` + '${!D}/b.js',
-    `D=${scratch}; while cp src/a.js $D/b.js; do D=src; done`,
-    `D=${scratch}; until ! cp src/a.js $D/b.js; do D=src; done`,
-    `D=${scratch}; while cp src/a.js $D/b.js && D=src; do :; done`,
-    `D=${scratch}; for i in 1 2; do cp src/a.js $D/b.js; echo y\\\ndone; D=src; done`,
-    `D=${scratch}; while D=src; false; do :; done; cp src/a.js $D/b.js`,
-    `D=${scratch}; if D=src; then :; fi; cat > $D/b.js`,
+    sh`cat > ${scratch}/` + '${RANDOM:+..}/producto/src/b.js',
+    sh`cat > ${scratch}/` + '${LINENO:+..}/producto/src/b.js',
+    sh`cat > ${scratch}/` + '${RANDOM/#*/..}/producto/src/b.js',
+    sh`X=../producto/src; D=X; cat > ${scratch}/` + '${!D}/b.js',
+    sh`D=${scratch}; while cp src/a.js $D/b.js; do D=src; done`,
+    sh`D=${scratch}; until ! cp src/a.js $D/b.js; do D=src; done`,
+    sh`D=${scratch}; while cp src/a.js $D/b.js && D=src; do :; done`,
+    sh`D=${scratch}; for i in 1 2; do cp src/a.js $D/b.js; echo y\\\ndone; D=src; done`,
+    sh`D=${scratch}; while D=src; false; do :; done; cp src/a.js $D/b.js`,
+    sh`D=${scratch}; if D=src; then :; fi; cat > $D/b.js`,
     // un bucle adentro de otro, y `!` delante de una asignación (que queda puesta igual)
-    `D=${scratch}; while true; do for i in 1; do cp src/a.js $D/b.js; done; D=src; done`,
-    `D=${scratch}; ! D=src; cat > $D/b.js`,
+    sh`D=${scratch}; while true; do for i in 1; do cp src/a.js $D/b.js; done; D=src; done`,
+    sh`D=${scratch}; ! D=src; cat > $D/b.js`,
   ];
   for (const c of casos) assert.notEqual(freno(c), '', c);
   // y lo de todos los días sigue pasando
-  assert.equal(freno(`D=${scratch}; cat > $D/x.md; for i in a b; do echo $i; done`), '');
+  assert.equal(freno(sh`D=${scratch}; cat > $D/x.md; for i in a b; do echo $i; done`), '');
 });
 
 // T7 LoQueEncontroLaSegundaPasada_Frena
@@ -243,16 +244,16 @@ test('T7 LoQueEncontroLaSegundaPasada_Frena — do(, (sed …), &, sed -i $f, \\
     "echo hi & sed -i '' s/a/b/ src/b.js",
     "for f in src/b.js; do sed -i '' 's/x/y/' $f; done",
     "f=src/b.js; sed -i '' s/x/y/ $f",
-    `D=${scratch}; echo a; D\\\n=src; cat > $D/b.js`,
-    `D=${scratch}; export D\\\n=src; cat > $D/b.js`,
+    sh`D=${scratch}; echo a; D\\\n=src; cat > $D/b.js`,
+    sh`D=${scratch}; export D\\\n=src; cat > $D/b.js`,
     "echo hi |& sed -i '' s/a/b/ src/b.js",
     // `$$` al lado de una variable resuelta: el portón vería el texto (que acá parece papeleo), no la ruta real
     'D=../../../../src; cat > .advisors/pipeline-runs/x-1/step-05b-probes/$D/b$$.js',
   ];
   for (const c of casos) assert.notEqual(freno(c), '', c);
   // lo de todos los días sigue pasando: una redirección con `&` no corta, y lo que va en segundo plano se juzga igual
-  assert.equal(freno(`ls 2>&1 > ${scratch}/salida.txt`), '');
-  assert.equal(freno(`sleep 1 & cp src/a.js ${scratch}/copia.txt`), '');
+  assert.equal(freno(sh`ls 2>&1 > ${scratch}/salida.txt`), '');
+  assert.equal(freno(sh`sleep 1 & cp src/a.js ${scratch}/copia.txt`), '');
   assert.equal(freno("(sed -i '' s/a/b/ src/a.js)"), '', 'el archivo de la lista, entre paréntesis, pasa');
 });
 
@@ -264,12 +265,12 @@ test('T7 LoQueEncontroLaSegundaPasada_Frena — do(, (sed …), &, sed -i $f, \\
 test('T8 LoQueEncontroLaTerceraPasada_Frena — \\\\+salto, trap, \\&, bucle en $(…)', () => {
   const { scratch, freno } = corral();
   const casos = [
-    `D=${scratch}; echo \\\\\n D=src; cat > $D/b.js`,
-    `D=${scratch}; for i in 1 2; do cat > $D/b.js; echo \\\\\n  D=src; done`,
-    `D=${scratch}; trap 'D=src' DEBUG; for i in 1; do :; done; cat > $D/b.js`,
+    sh`D=${scratch}; echo \\\\\n D=src; cat > $D/b.js`,
+    sh`D=${scratch}; for i in 1 2; do cat > $D/b.js; echo \\\\\n  D=src; done`,
+    sh`D=${scratch}; trap 'D=src' DEBUG; for i in 1; do :; done; cat > $D/b.js`,
     'sed -i s/foo/x\\&y/ src/b.js',
     'perl -pi -e s/foo/x\\&y/ src/b.js',
-    `D=${scratch}; while true && cp src/a.js $D/b.js && x=$(for i in 1; do :; done); do D=src; done`,
+    sh`D=${scratch}; while true && cp src/a.js $D/b.js && x=$(for i in 1; do :; done); do D=src; done`,
   ];
   for (const c of casos) assert.notEqual(freno(c), '', c);
 });
@@ -287,7 +288,7 @@ test('T9 CdQueElFrenoNoSigue_FrenaLoRelativo — cd en un paréntesis o en un bu
   // el `cd` del principio se sigue como siempre, y una ruta entera no depende de la carpeta
   assert.match(freno('cd docs && cp src/a.js src/a.js'), FUERA);
   assert.equal(freno('cp src/a.js src/a.js'), '');
-  assert.equal(freno(`(cd docs && cp src/a.js ${scratch}/copia.js)`), '');
+  assert.equal(freno(sh`(cd docs && cp src/a.js ${scratch}/copia.js)`), '');
 });
 
 // T11 CarpetaDeMktemp_SeSabeDondeQueda
