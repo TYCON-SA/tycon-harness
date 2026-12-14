@@ -469,6 +469,7 @@ fi
 exit 0
 STUB
   chmod +x "$LAB/bin-$nombre/$ejecutor"
+  node "$TCG/scripts/tests/lib/fake-tool.js" shim "$LAB/bin-$nombre/$ejecutor" || exit 1   # Windows: Node no lanza un guion sin extensión; el stub lleva su .exe
   mkdir -p "$LAB/tmp-$nombre"
   HOME="$E/home" PATH="$LAB/bin-$nombre:/usr/bin:/bin" TMPDIR="$LAB/tmp-$nombre" TYCON_INSTINCT_OBS_DIR="$LAB/obs-$nombre" TYCON_OBSERVER_EXECUTOR="$ejecutor" \
     con_limite node "$E/scripts/instincts/instinct-observer.js" --since "$MES" $extra > /dev/null 2> "$LAB/$nombre.log"

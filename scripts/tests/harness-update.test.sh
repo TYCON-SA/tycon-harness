@@ -154,6 +154,7 @@ if corre T6; then
   harness_lab_create "$BASE/t6" >/dev/null
   # un engram de mentira que anota cada llamada
   printf '#!/bin/sh\necho "$*" >> "%s/engram-calls.log"\nexit 0\n' "$LAB" > "$LAB_BIN/engram"; chmod +x "$LAB_BIN/engram"
+  node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$LAB_BIN/engram" || mal "sin el lanzador de Windows del engram de mentira"  # Windows: Node no lanza un guion sin extensión
   export PATH="$LAB_BIN:$PATH"
   harness install --yes >/dev/null 2>&1 || mal "T6 install previo falló"
   harness startup >/dev/null 2>&1
@@ -180,6 +181,7 @@ fi
 if corre T131; then
   harness_lab_create "$BASE/t131" >/dev/null
   printf '#!/bin/sh\nn=$(node -e '"'"'try{process.stdout.write(String(JSON.parse(require("fs").readFileSync(".engram/manifest.json","utf8")).chunks.length))}catch(e){process.stdout.write("sin-indice")}'"'"')\necho "$* entradas=$n" >> "%s/engram-calls.log"\nexit 0\n' "$LAB" > "$LAB_BIN/engram"; chmod +x "$LAB_BIN/engram"
+  node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$LAB_BIN/engram" || mal "sin el lanzador de Windows del engram de mentira"  # Windows: Node no lanza un guion sin extensión
   export PATH="$LAB_BIN:$PATH"
   harness install --yes >/dev/null 2>&1 || mal "T131 install previo falló"
   chunk131(){  # $1 repo · $2 id · el chunk como lo escribe engram

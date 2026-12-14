@@ -283,9 +283,9 @@ test('restore FALLIDO end-to-end: exit 2 gritando, motivo con path y backup, y b
     runTests: ({ mutant }) => { if (mutant) corridas += 1; return { code: 0 }; },
     fsOps: {
       // Los mutantes corren sobre una COPIA: el path que llega es el de la copia, así
-      // que el archivo se reconoce por nombre, no por el path del repo original.
+      // que el archivo se reconoce por nombre, no por el path del repo original (por basename: en Windows la ruta va con «\»).
       writeFileSync: (p, data, ...rest) => {
-        if (p.endsWith('/calc.js') && Buffer.isBuffer(data)) {
+        if (path.basename(p) === 'calc.js' && Buffer.isBuffer(data)) {
           // La escritura de restauración, corrompida a propósito.
           return fs.writeFileSync(p, Buffer.concat([data, Buffer.from('RESTORE CORRUPTO')]));
         }
@@ -323,7 +323,7 @@ test('camino feliz del restore: el runner LEE el archivo para verificar byte a b
     runTests: ({ mutant }) => { if (mutant) corridas += 1; return { code: mutant ? 1 : 0 }; },
     fsOps: {
       readFileSync: (p, ...rest) => {
-        if (p.endsWith('/calc.js') && rest.length === 0) lecturasBinarias += 1;   // el path es el de la COPIA
+        if (path.basename(p) === 'calc.js' && rest.length === 0) lecturasBinarias += 1;   // el path es el de la COPIA
         return fs.readFileSync(p, ...rest);
       },
     },
@@ -812,7 +812,7 @@ test('H1a: target sin permiso de escritura → exit 2 con el motivo REAL y archi
       repo,
       storyPath: path.join(repo, 'story-con-tests.md'),
       runTests: ({ mutant }) => ({ code: mutant ? 1 : 0 }),
-      fsOps: { writeFileSync: (p, ...rest) => { if (p.endsWith('/calc.js')) throw eacces; return fs.writeFileSync(p, ...rest); } },
+      fsOps: { writeFileSync: (p, ...rest) => { if (path.basename(p) === 'calc.js') throw eacces; return fs.writeFileSync(p, ...rest); } },
       log: () => {},
     });
     assert.equal(r.exitCode, 2, 'un problema del chequeo es exit 2, JAMÁS exit 1 (acusaría a los tests)');
@@ -854,7 +854,7 @@ test('H1b2: gate con exit 1 pero result INCOHERENTE (killed>0) → fail-open, no
 });
 
 // Señal en medio de un mutante: restore sincrónico + grito + exit 2 (proceso REAL).
-test('H2a: SIGTERM con un mutante APLICADO → el handler restaura byte a byte, grita y sale 2', async () => {
+test('H2a: SIGTERM con un mutante APLICADO → el handler restaura byte a byte, grita y sale 2', { skip: process.platform === 'win32' && 'Windows no tiene señales POSIX: SIGTERM mata el proceso sin correr su handler' }, async () => {
   const repo = mkRepo();
   const target = path.join(repo, 'calc.js');
   // Suite lenta a propósito: da ventana para matar el proceso con el mutante en disco.

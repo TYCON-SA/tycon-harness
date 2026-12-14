@@ -228,6 +228,10 @@ fresh_lab() { # fresh_lab <nombre> → un laboratorio nuevo, sin ~/.claude/.tyco
   rm -rf "$LAB_HOME/.claude/.tycon-pipeline"
 }
 home_now() { harness_lab_home_hash; }
+# En Windows no existe la terminal de juguete (el Python de Windows no tiene pty.fork ni termios): los casos que contestan
+# en una terminal se saltean ahí con su motivo, nunca en silencio, y no cuentan como falla. El resto corre igual.
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; *) EN_WINDOWS=0 ;; esac
+con_terminal() { [ "$EN_WINDOWS" = 0 ] && return 0; echo "  ⏭    — $1 NO MEDIDO en Windows: Windows no tiene la terminal simulada de Python (pty y termios no existen)"; return 1; }
 
 if corre T14; then
   echo "T14 · Install_NoConsent_HomeIdentical_DryRunNoAnswerNoTtyEof"
@@ -235,6 +239,7 @@ if corre T14; then
   ANTES="$(home_now)"
   for caso in "dry-run|0" "n|0" "notty|2" "eof|0" "invalid|2"; do
     name="${caso%%|*}"; want="${caso##*|}"; RC=0
+    case "$name" in n|eof) con_terminal "T14 ${name}" || continue ;; esac
     case "$name" in
       dry-run) harness install --dry-run > "$T/t14-$name.out" 2>&1 < /dev/null || RC=$? ;;
       n)       harness_lab_pty n harness install > "$T/t14-$name.out" 2>&1 || RC=$? ;;
@@ -246,11 +251,13 @@ if corre T14; then
       ok "T14 ${name}: sale ${RC}, la HOME igual por hash y sin ~/.claude/.tycon-pipeline/"
     else mal "T14 ${name}: salió ${RC} (esperaba ${want}); HOME $( [ "$(home_now)" = "$ANTES" ] && echo igual || echo CAMBIADA ); $(tail -n 2 "$T/t14-$name.out" | tr '\n' ' ')"; fi
   done
-  grep -q '¿Instalo? \[s/N\]' "$T/t14-n.out" && grep -q 'no se instaló nada' "$T/t14-n.out" && ok "T14 con «n»: pregunta y dice «no se instaló nada»" || mal "T14 con «n»: $(tr '\n' ' ' < "$T/t14-n.out" | tail -c 300)"
+  if [ "$EN_WINDOWS" = 0 ]; then
+    grep -q '¿Instalo? \[s/N\]' "$T/t14-n.out" && grep -q 'no se instaló nada' "$T/t14-n.out" && ok "T14 con «n»: pregunta y dice «no se instaló nada»" || mal "T14 con «n»: $(tr '\n' ' ' < "$T/t14-n.out" | tail -c 300)"
+  fi
   ! grep -q '¿Instalo?' "$T/t14-notty.out" && grep -q 'sin `--yes` y sin terminal no escribo nada' "$T/t14-notty.out" && ok "T14 sin terminal: el plan y la línea, sin pregunta" || mal "T14 sin terminal: $(tail -n 3 "$T/t14-notty.out" | tr '\n' ' ')"
 fi
 
-if corre T18; then
+if corre T18 && con_terminal "T18 (la pregunta en una terminal)"; then
   echo "T18 · Install_Tty_AsksOnce_YesInstalls_NothingToWriteDoesNotAsk"
   fresh_lab t18 || true
   RC=0; harness_lab_pty s harness install > "$T/t18-1.out" 2>&1 || RC=$?
@@ -298,8 +305,10 @@ if corre T20; then
   harness_lab_old_applier
   RC=0; harness install > "$T/t20-old.out" 2>&1 < /dev/null || RC=$?
   [ "$RC" = 2 ] && grep -q 'este aplicador no sabe mostrar su plan' "$T/t20-old.out" && [ "$(home_now)" = "$ANTES" ] && ok "T20 aplicador viejo: el plan lo dice y sin terminal pide --yes igual (2)" || mal "T20 aplicador viejo: salió ${RC}: $(tail -n 3 "$T/t20-old.out" | tr '\n' ' ')"
-  RC=0; harness_lab_pty n harness install > "$T/t20-old-tty.out" 2>&1 || RC=$?
-  [ "$RC" = 0 ] && grep -q '¿Instalo?' "$T/t20-old-tty.out" && ok "T20 aplicador viejo con terminal: pregunta (nunca «sin cambios»)" || mal "T20 aplicador viejo con terminal: salió ${RC}: $(tail -n 3 "$T/t20-old-tty.out" | tr '\n' ' ')"
+  if con_terminal "T20 aplicador viejo con terminal"; then
+    RC=0; harness_lab_pty n harness install > "$T/t20-old-tty.out" 2>&1 || RC=$?
+    [ "$RC" = 0 ] && grep -q '¿Instalo?' "$T/t20-old-tty.out" && ok "T20 aplicador viejo con terminal: pregunta (nunca «sin cambios»)" || mal "T20 aplicador viejo con terminal: salió ${RC}: $(tail -n 3 "$T/t20-old-tty.out" | tr '\n' ' ')"
+  fi
   fresh_lab t20b || true
   ANTES="$(home_now)"
   for knob in LAB_APPLIER_CHECK_FAIL LAB_APPLIER_BAD_PLAN LAB_APPLIER_PLAN_LOST; do
@@ -308,7 +317,7 @@ if corre T20; then
   done
 fi
 
-if corre T21; then
+if corre T21 && con_terminal "T21 (la respuesta en una terminal mientras otra instalación termina)"; then
   echo "T21 · Install_StateChangedWhileConfirming_AbortsUnderLock"
   fresh_lab t21 || true
   # la primera espera 15 s su respuesta; mientras, otra instalación termina (en una máquina cargada tarda varios segundos:

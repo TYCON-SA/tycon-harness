@@ -101,6 +101,10 @@ qlab() {
   unset TYCON_CODEX TYCON_INSTALL_PROFILE TYCON_CLOCKIFY TYCON_TIME_TRACKING TYCON_ENGRAM TYCON_CODEGRAPH TYCON_PACKS_DEFAULT
 }
 home_now() { harness_lab_home_hash; }
+# En Windows no existe la terminal de juguete (el Python de Windows no tiene pty.fork ni termios): los casos que contestan
+# en una terminal se saltean ahí con su motivo, nunca en silencio, y no cuentan como falla. Los casos sin terminal corren igual.
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; *) EN_WINDOWS=0 ;; esac
+con_terminal() { [ "$EN_WINDOWS" = 0 ] && return 0; echo "  ⏭    — $1 NO MEDIDO en Windows: Windows no tiene la terminal simulada de Python (pty y termios no existen)"; return 1; }
 cfg() { python3 -c "
 import json,sys
 try: d=json.load(open(sys.argv[1], encoding='utf-8'))
@@ -118,6 +122,7 @@ NL=$'\n'
 # ══ T43 · el perfil: sin valor por defecto, sin terminal 2 (también con --yes) ══════════════════════════════════════════
 if corre T43; then
   echo "T43 · Install_ProfileQuestion_NoDefault_EmptyReasks_NoTtyExit2_YesDoesNotChoose"
+  if con_terminal "T43 Enter, Enter, «2» en una terminal"; then
   qlab t43a || true
   # Enter, Enter, «2» → full; después Enter a las integraciones, Enter al paquete y «s» a la conformidad
   RC=0; harness_lab_pty "${NL}${NL}2${NL}${NL}${NL}s" harness install > "$T/t43-ask.out" 2>&1 || RC=$?
@@ -135,16 +140,20 @@ print(sum(1 for x in e if x['kind']=='hook' and 'minimal' in x['profiles'] and x
   grep -q "^  1) minimal: ${N7} hooks" "$T/t43-ask.out" && ok "T43 el renglón de minimal cuenta sus hooks desde la lista de efectos (${N7})" || mal "T43 el renglón de minimal: $(grep -m1 '1) minimal' "$T/t43-ask.out")"
   [ "$(python3 -c "import json,sys; print((json.load(open(sys.argv[1])).get('profile') or {}).get('value'))" "$LAB_HOME/.claude/.tycon-pipeline/harness-state.json" 2>/dev/null)" = full ] \
     && ok "T43 el estado guarda el perfil elegido" || mal "T43 el estado no guarda el perfil elegido"
+  fi
 
   for caso in "empty3|${NL}${NL}" "eof|EOF" "invalid3|3${NL}medio${NL}tres"; do
     name="${caso%%|*}"; answer="${caso#*|}"
+    con_terminal "T43 ${name}" || continue
     qlab "t43-$name" || true; ANTES="$(home_now)"
     RC=0; harness_lab_pty "$answer" harness install > "$T/t43-$name.out" 2>&1 || RC=$?
     if [ "$RC" = 2 ] && grep -q 'sin perfil elegido no escribo nada' "$T/t43-$name.out" && [ "$(home_now)" = "$ANTES" ] && [ ! -e "$LAB_HOME/.claude/.tycon-pipeline" ]; then
       ok "T43 ${name}: 2 «sin perfil elegido no escribo nada», la HOME igual"
     else mal "T43 ${name}: rc ${RC}; HOME $( [ "$(home_now)" = "$ANTES" ] && echo igual || echo CAMBIADA ); $(tail -n 2 "$T/t43-$name.out" | tr '\n' ' ')"; fi
   done
+  if con_terminal "T43 la respuesta inválida en una terminal"; then
   grep -q '«medio» no es una opción' "$T/t43-invalid3.out" && ok "T43 una respuesta inválida se nombra y se vuelve a preguntar" || mal "T43 la respuesta inválida: $(grep -m2 -i 'opción' "$T/t43-invalid3.out" | tr '\n' ' ')"
+  fi
 
   qlab t43-notty || true; ANTES="$(home_now)"
   for args in "install" "install --yes" "install --dry-run"; do
@@ -157,15 +166,18 @@ print(sum(1 for x in e if x['kind']=='hook' and 'minimal' in x['profiles'] and x
     else mal "T43 sin terminal (${args}): rc ${RC}; $(head -n 3 "$T/t43-$tag.out" | tr '\n' ' ')"; fi
   done
   # --dry-run con terminal: pregunta (preguntar no es escribir), muestra el plan con el perfil elegido, 0, nada escrito
+  if con_terminal "T43 --dry-run con terminal"; then
   RC=0; harness_lab_pty "minimal${NL}${NL}" harness install --dry-run > "$T/t43-dry.out" 2>&1 || RC=$?
   if [ "$RC" = 0 ] && grep -q '^perfil: minimal (respuesta)' "$T/t43-dry.out" && grep -q '^escribe:' "$T/t43-dry.out" && ! grep -q '¿Instalo?' "$T/t43-dry.out" && [ "$(home_now)" = "$ANTES" ]; then
     ok "T43 --dry-run con terminal: pregunta, «minimal» en palabras vale, el plan con «perfil: minimal (respuesta)», 0, nada escrito"
   else mal "T43 --dry-run con terminal: rc ${RC}; $(grep -m3 -e '^perfil' -e 'Instalo' -e 'escribe' "$T/t43-dry.out" | tr '\n' ' ')"; fi
+  fi
 fi
 
 # ══ T44 · las integraciones y el paquete: nada marcado, sólo lo ofrecido ═════════════════════════════════════════════════
 if corre T44; then
   echo "T44 · Install_IntegrationsAndPackQuestions_NothingPreselected_OnlyOffered"
+  if con_terminal "T44 las preguntas de integraciones y paquete en una terminal"; then
   qlab t44a || true
   RC=0; harness_lab_pty "1${NL}${NL}${NL}s" harness install > "$T/t44-none.out" 2>&1 || RC=$?
   if [ "$RC" = 0 ] && [ "$(cfg "sorted(d.keys())")" = "['install']" ]; then ok "T44 Enter en las dos: sólo queda install.profile (nada escrito de más)"
@@ -203,11 +215,13 @@ if corre T44; then
     ok "T44 un nombre desconocido (y mailbox, que no se ofrece) vuelve a preguntar nombrándolo"
   else mal "T44 nombre desconocido: ${N} preguntas; $(grep -m2 'no es una de' "$T/t44-unknown.out" | tr '\n' ' ')"; fi
   [ "$RC" = 0 ] && [ ! -e "$LAB_HOME/.claude/tycon.json" ] && ok "T44 …y con «n» a la conformidad no queda nada" || mal "T44 con «n»: rc ${RC}, tycon.json $(cfg "d")"
+  fi
 
   # T68 · con las integraciones reales: la herramienta de horas se elige en la misma pregunta, una sola, y
   # guarda integrations.timeTracking; a quien ya tiene la llave vieja no se le ofrece y queda con la suya
   TIME_NAMES="$(node -e 'const I=require(process.argv[1]);console.log(I.listManifests({dir:process.argv[2]}).manifests.filter((m)=>m.kind==="timeTracking").map((m)=>m.name).sort().join(" "))' "$RAIZ/scripts/lib/integrations.js" "$RAIZ/integrations")"
   ONE="${TIME_NAMES##* }"; OLD="${TIME_NAMES%% *}"
+  if con_terminal "T68 la herramienta de horas elegida en una terminal (casa nueva y llave vieja)"; then
   qlab t68a || true
   cp -R "$RAIZ/integrations" "$LAB_TREE/integrations"
   RC=0; harness_lab_pty "2${NL}${OLD},${ONE}${NL}${ONE}${NL}${NL}s" harness install > "$T/t68-new.out" 2>&1 || RC=$?
@@ -225,6 +239,7 @@ if corre T44; then
      && [ "$(cfg "[(d.get('integrations') or {}).get(k) for k in ('timeTracking', '${OLD}')]")" = "[None, True]" ]; then
     ok "T68 con la llave vieja: no se le ofrece ninguna herramienta de horas, lo dice y queda con ${OLD}"
   else mal "T68 con la llave vieja: rc ${RC}; ofrecidas «${OFF68}»; $(grep -m1 'herramienta de horas' "$T/t68-old.out"); tycon.json $(cfg "d")"; fi
+  fi
   # por opción: --integrations elige la herramienta sin preguntar; contra la variable que dice otra, 2 sin escribir nada
   qlab t68c || true
   cp -R "$RAIZ/integrations" "$LAB_TREE/integrations"
@@ -245,12 +260,14 @@ if corre T44; then
   { [ "$RC" = 0 ] && ! grep -q 'le ganaría' "$T/t68-oldvar.out" && [ "$(cfg "(d.get('integrations') or {}).get('timeTracking')")" = "$ONE" ]; } \
     && ok "T68 con la variable vieja ${OLDVAR}=1 y --integrations ${ONE}: escribe timeTracking, sin el choque falso" || mal "T68 variable vieja: rc ${RC}; $(head -c 300 "$T/t68-oldvar.out"); tycon.json $(cfg "d")"
   # un manifiesto de horas roto no se ofrece, y el plan lo dice
+  if con_terminal "T68 el manifiesto de horas roto en una terminal"; then
   qlab t68e || true
   cp -R "$RAIZ/integrations" "$LAB_TREE/integrations"
   mkdir -p "$LAB_TREE/integrations/rota" && printf '{ "name": "rota", "label": "Rota", "kind": "timeTracking", "hooks": "x" }\n' > "$LAB_TREE/integrations/rota/integration.json"
   RC=0; harness_lab_pty "2${NL}rota${NL}${NL}${NL}${NL}n" harness install > "$T/t68-rota.out" 2>&1 || RC=$?
   { grep -q 'la integración rota tiene el manifiesto roto' "$T/t68-rota.out" && grep -q '«rota» no es una de las que se ofrecen' "$T/t68-rota.out"; } \
     && ok "T68 un manifiesto de horas roto: no se ofrece y el plan lo dice" || mal "T68 manifiesto roto: rc ${RC}; $(grep -m2 -e 'rota' "$T/t68-rota.out" | tr '\n' ' ')"
+  fi
 fi
 
 # ══ T45 · las cuatro opciones: ninguna pregunta; un valor inválido sale 2 ════════════════════════════════════════════════
@@ -269,9 +286,11 @@ if corre T45; then
   else mal "T45 sólo --profile: rc ${RC}; tycon.json $(cfg "d")"; fi
 
   # con terminal y las cuatro: ninguna pregunta
+  if con_terminal "T45 con terminal y las cuatro opciones"; then
   qlab t45c || true
   RC=0; harness_lab_pty - harness install --profile minimal --integrations none --packs none --yes > "$T/t45-tty.out" 2>&1 || RC=$?
   [ "$RC" = 0 ] && ! grep -q '¿' "$T/t45-tty.out" && ok "T45 con terminal y las cuatro opciones: ninguna pregunta" || mal "T45 con terminal y las cuatro: rc ${RC}; $(grep -m2 '¿' "$T/t45-tty.out" | tr '\n' ' ')"
+  fi
 
   qlab t45d || true; ANTES="$(home_now)"
   RC=0; harness install --profile full --integrations foo --yes > "$T/t45-foo.out" 2>&1 < /dev/null || RC=$?
@@ -291,7 +310,7 @@ if corre T45; then
 fi
 
 # ══ T46 · el orden: preguntas → plan → conformidad → escritura ══════════════════════════════════════════════════════════
-if corre T46; then
+if corre T46 && con_terminal "T46 (el orden preguntas, plan y conformidad en una terminal)"; then
   echo "T46 · Install_Order_QuestionsPlanConsentWrite_DeclinedLeavesNothing_RerunAsksNothing"
   qlab t46a || true; ANTES="$(home_now)"
   RC=0; harness_lab_pty "2${NL}engram${NL}s${NL}n" harness install > "$T/t46-no.out" 2>&1 || RC=$?
@@ -340,6 +359,7 @@ HINT='para cambiar el perfil o las integraciones:'
 if corre REV; then
   echo "REV · segunda vuelta: fin de entrada, --yes, perfil fijado, instalación existente, --integrations, el remedio"
   # ^D en las integraciones: no, y la conformidad no vuelve a leer la terminal (sin esto se quedaría esperando)
+  if con_terminal "REV fin de entrada, --yes, --profile y perfil fijado en una terminal"; then
   qlab rev-eof || true; ANTES="$(home_now)"
   RC=0; harness_lab_pty "2${NL}"$'\x04' harness install > "$T/rev-eof.out" 2>&1 || RC=$?
   { [ "$RC" = 0 ] && grep -q 'no se instaló nada' "$T/rev-eof.out" && ! grep -q '¿Instalo?' "$T/rev-eof.out" && [ "$(home_now)" = "$ANTES" ]; } \
@@ -369,12 +389,15 @@ if corre REV; then
       && ok "REV perfil fijado por ${via}: no pregunta las integraciones y da UNA línea con cómo cambiar perfil e integraciones" \
       || mal "REV perfil fijado por ${via}: rc ${RC}; $(grep -m3 -e 'Nombres' -e "$HINT" -e 'Elegí' "$T/rev-fixed-$via.out" | tr '\n' '|')"
   done
+  fi
   # una instalación que ya existe con el perfil sin elegir: no pregunta nada y dice cómo cambiarlo
   qlab rev-existing || true
   TYCON_INSTALL_PROFILE=full harness install --yes >/dev/null 2>&1 < /dev/null || mal "REV instalación previa falló"
+  if con_terminal "REV instalación existente en una terminal"; then
   RC=0; harness_lab_pty - harness install > "$T/rev-existing.out" 2>&1 || RC=$?
   { [ "$RC" = 0 ] && ! grep -q -e 'Elegí 1, 2' -e 'Nombres separados por coma' "$T/rev-existing.out" && grep -q 'perfil: full (sin elegir)' "$T/rev-existing.out" && grep -q "$HINT" "$T/rev-existing.out"; } \
     && ok "REV instalación existente sin perfil elegido: no pregunta, dice «full (sin elegir)» y cómo cambiarlo" || mal "REV instalación existente: rc ${RC}; $(tail -n 6 "$T/rev-existing.out" | tr '\n' ' ')"
+  fi
   # sobre esa instalación sana, --integrations escribe la llave y el plan la nombra
   RC=0; harness install --integrations codegraph --dry-run > "$T/rev-int-dry.out" 2>&1 < /dev/null || RC=$?
   grep -q 'tycon.json: .*respuesta de la instalación' "$T/rev-int-dry.out" && ok "REV install --integrations sobre una instalación sana: el plan nombra la escritura en tycon.json" || mal "REV el plan de --integrations: rc ${RC}; $(grep -m3 -e 'escribe' -e 'tycon.json' -e 'sin cambios' "$T/rev-int-dry.out" | tr '\n' '|')"
@@ -453,6 +476,7 @@ fi
 if corre DEFAULTS; then
   echo "8.46 · T4 Defaults_SinPreguntas · T5 PerfilDelEquipoGana · T6 OpcionExplicitaGana · T7 Clon_SinDefaultsPregunta · T8/T9 PlanCorto"
   # (T4) con terminal y nada fijado: ninguna de las tres preguntas; queda minimal, ninguna conexión y sin paquete
+  if con_terminal "T4 --defaults con terminal"; then
   qlab d4 || true
   RC=0; harness_lab_pty "s" harness install --defaults > "$T/d4.out" 2>&1 || RC=$?
   if [ "$RC" = 0 ] && [ "$(count 'Elegí 1, 2' "$T/d4.out")" = 0 ] && [ "$(count 'integraciones prendo' "$T/d4.out")" = 0 ] \
@@ -461,6 +485,7 @@ if corre DEFAULTS; then
     ok "T4 --defaults con terminal: ninguna pregunta, sólo install.profile = minimal en tycon.json"
   else mal "T4 --defaults: rc ${RC}; tycon.json $(cfg "d"); $(grep -m3 -e 'Elegí' -e 'integraciones prendo' -e 'paquete del stack' "$T/d4.out" | tr '\n' '|')"; fi
   grep -q 'perfil: minimal (por defecto)' "$T/d4.out" && ok "T4 el plan dice que la mínima vino por defecto" || mal "T4 el plan: $(grep -m1 '^perfil' "$T/d4.out")"
+  fi
   # …y sin terminal con --yes: no frena pidiendo el perfil
   qlab d4y || true
   RC=0; harness install --defaults --yes > "$T/d4y.out" 2>&1 < /dev/null || RC=$?
@@ -484,10 +509,12 @@ if corre DEFAULTS; then
     && ok "T6 --defaults --profile full --packs all --integrations engram: full, all y engram prendida" || mal "T6 opción explícita: rc ${RC}; tycon.json $(cfg "d")"
 
   # (T7) el clon sin --defaults pregunta el perfil
+  if con_terminal "T7 el clon pregunta el perfil en una terminal"; then
   qlab d7 || true
   RC=0; harness_lab_pty "minimal${NL}${NL}${NL}n" harness install > "$T/d7.out" 2>&1 || RC=$?
   { [ "$RC" = 0 ] && [ "$(count 'Elegí 1, 2, minimal o full' "$T/d7.out")" = 1 ] && grep -q 'no hay uno por defecto' "$T/d7.out"; } \
     && ok "T7 sin --defaults el clon pregunta el perfil como hoy" || mal "T7 sin --defaults: rc ${RC}; $(grep -m1 'perfil' "$T/d7.out")"
+  fi
 
   # (T8) el plan corto: cinco renglones, con cómo cambiarlo y cómo sacarlo
   PC="$(node -e '

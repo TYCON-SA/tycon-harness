@@ -1355,15 +1355,19 @@ test('8.101-Demo_ConfigDeCadaRepo_SeLeeYProponerMuestra', async () => {
   });
 });
 
-test('8.273-Demo_EsperaColgada_SaleRojaConMotivo', { timeout: 120000 }, async () => {
+test('8.273-Demo_EsperaColgada_SaleRojaConMotivo', { timeout: 120000 }, async (t) => {
   // un hijo que no sale con SIGTERM: la espera de su cierre sale roja diciendo qué esperaba, y el hijo queda muerto
-  const terco = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); process.stdout.write('listo\\n'); setInterval(() => {}, 1000)"], { stdio: ['ignore', 'pipe', 'ignore'] });
-  await conTope(new Promise((r) => terco.stdout.once('data', r)), 'que el hijo de prueba arranque', () => { terco.kill('SIGKILL'); }, 10000);
-  const t0 = Date.now();
-  await assert.rejects(esperarCierre(terco, 'el cierre del hijo que ignora SIGTERM', 500), /se colgó esperando el cierre del hijo que ignora SIGTERM \(0\.5 s\)/);
-  assert.ok(Date.now() - t0 < 120000, 'sale rojo antes de los 2 minutos');
-  await conTope(new Promise((r) => (terco.exitCode !== null || terco.signalCode !== null ? r() : terco.once('close', r))), 'el fin del hijo matado', null, 5000);
-  assert.strictEqual(terco.signalCode, 'SIGKILL', 'el hijo quedó muerto');
+  if (process.platform === 'win32') {
+    t.diagnostic('NO MEDIDO en Windows: el hijo que ignora SIGTERM — Windows no tiene señales POSIX, SIGTERM lo mata sin pasar por su manejador');
+  } else {
+    const terco = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); process.stdout.write('listo\\n'); setInterval(() => {}, 1000)"], { stdio: ['ignore', 'pipe', 'ignore'] });
+    await conTope(new Promise((r) => terco.stdout.once('data', r)), 'que el hijo de prueba arranque', () => { terco.kill('SIGKILL'); }, 10000);
+    const t0 = Date.now();
+    await assert.rejects(esperarCierre(terco, 'el cierre del hijo que ignora SIGTERM', 500), /se colgó esperando el cierre del hijo que ignora SIGTERM \(0\.5 s\)/);
+    assert.ok(Date.now() - t0 < 120000, 'sale rojo antes de los 2 minutos');
+    await conTope(new Promise((r) => (terco.exitCode !== null || terco.signalCode !== null ? r() : terco.once('close', r))), 'el fin del hijo matado', null, 5000);
+    assert.strictEqual(terco.signalCode, 'SIGKILL', 'el hijo quedó muerto');
+  }
   // un hijo que ya salió solo: su cierre ya pasó, y la espera no se queda escuchándolo
   const caido = spawn(process.execPath, ['-e', 'process.exit(1)'], { stdio: 'ignore' });
   await conTope(new Promise((r) => caido.once('close', r)), 'que el hijo de prueba salga solo', () => { caido.kill('SIGKILL'); }, 10000);

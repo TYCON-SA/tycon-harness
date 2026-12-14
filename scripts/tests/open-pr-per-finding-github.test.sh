@@ -64,6 +64,8 @@ montar() { # deja el directorio de trabajo en $T
   # El `git` de mentira: anota cada invocación y, con GIT_LS_REMOTE_FAILS=<rama>, hace fallar el `ls-remote` de esa rama.
   printf '#!/usr/bin/env bash\n[ -n "${GIT_LOG:-}" ] && echo "$*" >> "$GIT_LOG"\nif [ -n "${GIT_LS_REMOTE_FAILS:-}" ]; then case " $* " in *" ls-remote "*"refs/heads/${GIT_LS_REMOTE_FAILS}"*) echo "fatal: no pude hablar con el remoto (de prueba)" >&2; exit 128 ;; esac; fi\nexec %s "$@"\n' "$REALGIT" > "$T/bin/git"
   chmod +x "$T/bin/git"
+  # Windows: Node busca git.exe en el PATH y salta el guion sin extensión; el de mentira lleva su lanzador .exe
+  node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$T/bin/git" || exit 1
   git init -q --bare "$T/remoto.git"
   git -C "$T/remoto.git" symbolic-ref HEAD refs/heads/main
   git clone -q "$T/remoto.git" "$T/semilla" 2>/dev/null

@@ -370,12 +370,15 @@ test('T12 RunSuites_ExclusiveRunsAlone — la exclusiva corre sola, después del
   assert.equal(path.basename(r.resumen.suites[0].ruta), 'x.test.sh', 'y el resumen conserva el orden de la lista');
 });
 
-test('T13 RunSuites_RedDoesNotStopOthers — roja, ausente y matada por señal cuentan; las verdes corren igual', () => {
+test('T13 RunSuites_RedDoesNotStopOthers — roja, ausente y matada por señal cuentan; las verdes corren igual', (t) => {
   // 🔴 mutación: cortar al primer rojo (Promise.all que rechaza) → las verdes de atrás no corren.
+  // En Windows la matada por señal no se mide (lo dice el diagnóstico); la roja, la ausente y las verdes sí
+  const sinSenales = process.platform === 'win32';
+  if (sinSenales) t.diagnostic('NO MEDIDO en Windows: la suite matada por señal — Windows no tiene señales POSIX, un kill -9 de bash no llega como señal al corredor');
   const f = armar({ diarias: [
     { raiz: 'arnes', ruta: 'tests/roja.test.sh' },
     { raiz: 'arnes', ruta: 'tests/no-existe.test.sh' },
-    { raiz: 'arnes', ruta: 'tests/matada.test.sh' },
+    ...(sinSenales ? [] : [{ raiz: 'arnes', ruta: 'tests/matada.test.sh' }]),
     { raiz: 'arnes', ruta: 'tests/v1.test.sh' },
     { raiz: 'arnes', ruta: 'tests/v2.test.sh' },
   ] });
@@ -390,10 +393,10 @@ test('T13 RunSuites_RedDoesNotStopOthers — roja, ausente y matada por señal c
   const roja = r.resumen.fallas.find((x) => /roja/.test(x.ruta));
   assert.equal(roja.exit, 5);
   assert.match(roja.cola, /falló la roja/);
-  assert.equal(r.resumen.fallas.find((x) => /matada/.test(x.ruta)).exit, 124);
+  if (!sinSenales) assert.equal(r.resumen.fallas.find((x) => /matada/.test(x.ruta)).exit, 124);
 });
 
-test('T14 RunSuites_InterruptKillsChildren — cortar el runner no deja suites huérfanas ni un resumen verde', async () => {
+test('T14 RunSuites_InterruptKillsChildren — cortar el runner no deja suites huérfanas ni un resumen verde', { skip: process.platform === 'win32' && 'Windows no tiene señales POSIX: SIGTERM mata al corredor sin correr su manejador' }, async () => {
   // 🔴 mutación: no manejar SIGTERM → el runner muere y las suites (y sus hijos) siguen corriendo.
   const f = armar({ diarias: ['s1', 's2'].map((n) => ({ raiz: 'arnes', ruta: `tests/${n}.test.sh` })) });
   const pids = path.join(f.root, 'pids.txt');

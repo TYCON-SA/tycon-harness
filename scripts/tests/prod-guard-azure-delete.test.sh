@@ -225,7 +225,7 @@ const herramienta = (c) => (/^(Remove|Invoke)-/.test(c) ? 'PowerShell' : 'Bash')
   fs.writeFileSync(path.join(bin, 'az'), `#!/bin/sh\ntouch ${JSON.stringify(marca)}\n`, { mode: 0o755 });
   const mal = [];
   for (const c of FIX.family.block) {
-    const r = corre(payload(c, herramienta(c)), { PATH: `${bin}:${process.env.PATH}` });
+    const r = corre(payload(c, herramienta(c)), { PATH: `${bin}${path.delimiter}${process.env.PATH}` });
     if (r.rc !== 2) mal.push(`${JSON.stringify(c)} salió ${r.rc}`);
     if (r.ms > 5000) mal.push(`${JSON.stringify(c)} tardó ${r.ms} ms (el reloj del freno es de 5 s)`);
   }

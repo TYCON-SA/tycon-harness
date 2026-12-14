@@ -37,6 +37,8 @@ case "${SQLCMD_FALSO_MODO:-ok}" in
 esac
 SH
 chmod +x "$TMP/sqlcmd"
+# en Windows Node no lanza un guion sin extensión: el doble lleva su lanzador .exe (scripts/tests/lib/fake-tool.js)
+node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/sqlcmd" || exit 1
 
 repo(){ # repo nuevo con un commit inicial; deja el cwd ahí
   rm -rf "$TMP/r" "$TMP/h" "$TMP"/argv.log "$TMP"/entrada.log "$TMP"/env.log

@@ -339,7 +339,35 @@ touch "$ST/lab-daily-$(date +%F)"
 exit 0
 SH
   chmod +x "$d/scripts/install-tycon-hooks.sh"
-  printf '# gemelo de Windows del aplicador de juguete: no se ejecuta en el laboratorio\nexit 0\n' > "$d/scripts/install-tycon-hooks.ps1"
+  # el gemelo de Windows: en Windows harness.js corre el aplicador con pwsh (install-tycon-hooks.ps1). Pasa la corrida al
+  # de bash de arriba con las mismas opciones escritas a la manera de bash, y sale con su código (T-1076)
+  cat > "$d/scripts/install-tycon-hooks.ps1" <<'PS1'
+# install-tycon-hooks.ps1 DE JUGUETE (harness-lab.sh): corre el install-tycon-hooks.sh de al lado con el bash de Git
+param(
+    [switch]$Check,
+    [switch]$ToolOnly,
+    [Alias('report-json')][string]$ReportJson,
+    [Alias('plan-json')][string]$PlanJson,
+    [Parameter(ValueFromRemainingArguments = $true)]$Rest
+)
+$bash = $env:CLAUDE_CODE_GIT_BASH_PATH
+if (-not $bash) {
+    $git = Get-Command git -ErrorAction SilentlyContinue
+    if ($git) {
+        $root = Split-Path (Split-Path $git.Source)
+        foreach ($c in @((Join-Path $root 'bin\bash.exe'), (Join-Path $root 'usr\bin\bash.exe'))) { if (Test-Path $c) { $bash = $c; break } }
+    }
+}
+if (-not $bash) { $bash = Join-Path $env:ProgramFiles 'Git\bin\bash.exe' }
+$a = @()
+if ($Check) { $a += '--check' }
+if ($ToolOnly) { $a += '--tool-only' }
+if ($ReportJson) { $a += '--report-json'; $a += $ReportJson }
+if ($PlanJson) { $a += '--plan-json'; $a += $PlanJson }
+if ($Rest) { $a += $Rest }
+& $bash (Join-Path $PSScriptRoot 'install-tycon-hooks.sh') @a
+exit $LASTEXITCODE
+PS1
 }
 
 _harness_lab_toy_skills() { # _harness_lab_toy_skills <dir>

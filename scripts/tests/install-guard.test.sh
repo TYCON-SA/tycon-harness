@@ -40,6 +40,9 @@ matar_arbol(){ local c; for c in $(pgrep -P "$1" 2>/dev/null); do matar_arbol "$
 apagar_carga(){ local p; for p in $CARGA_PIDS; do matar_arbol "$p"; wait "$p" 2>/dev/null; done; CARGA_PIDS=""; }
 trap 'apagar_carga; rm -rf "$TMP"' EXIT
 source "$AQUI/scripts/tests/lib/fake-home.sh"
+# Las carpetas de node y de git, al final de cada TYCON_PROD_TEST_PATH de abajo: en el bash de Git de Windows no están
+# en ninguna de las fijas. Al final, en una Mac no cambian cuál se encuentra.
+NODO_Y_GIT=":$(dirname "$(command -v node)"):$(dirname "$(command -v git)")"
 fallos=0; pasaron=0
 # La foto del registro REAL antes de empezar: T33g exige que al final valga lo mismo.
 REAL_LOG_0="${HOME}/.claude/.tycon-pipeline/production.log"
@@ -491,7 +494,7 @@ SH
   fi
   # managed ajeno preexistente (de la organización): no se pisa
   printf '{"permissions":{"allow":["Bash(ls *)"]},"organizacion":true}' > "$TMP/sys2/Library/Application Support/ClaudeCode/managed-settings.json"
-  PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$ORG_T19" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$TMP/sys2" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/inst-out" 2>&1
+  PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$ORG_T19" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin$NODO_Y_GIT" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$TMP/sys2" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/inst-out" 2>&1
   rc1=$?
   if [ "$rc1" -eq 0 ] && grep -q '"organizacion"' "$TMP/sys2/Library/Application Support/ClaudeCode/managed-settings.json" 2>/dev/null; then
     ok "T19a · el instalador no pisa el managed de la organización"
@@ -557,7 +560,7 @@ SH
   else no "T33o · los datos del intérprete en huellas.json no coinciden: anotado «${o_anotado}», archivo «${o_esperado}»"; fi
 
   antes="$(find "$TMP/sys2" -type f -print0 | sort -z | xargs -0 shasum 2>/dev/null | shasum | cut -d' ' -f1)"
-  PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$ORG_T19" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$TMP/sys2" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/inst-out" 2>&1
+  PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$ORG_T19" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin$NODO_Y_GIT" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$TMP/sys2" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/inst-out" 2>&1
   despues="$(find "$TMP/sys2" -type f -print0 | sort -z | xargs -0 shasum 2>/dev/null | shasum | cut -d' ' -f1)"
   [ "$antes" = "$despues" ] && ok "T19d · la segunda ejecución no cambia nada (idempotente)" || no "T19d · la segunda ejecución cambió archivos"
 
@@ -580,12 +583,12 @@ SH
   else
     for forma in "https://dev.azure.com/${ORG_K}/" "https://${ORG_K}.visualstudio.com" " https://dev.azure.com/${ORG_K} "; do
       rm -rf "$TMP/sys5"; mkdir -p "$TMP/sys5/Library/Application Support/ClaudeCode" "$TMP/sys5/opt"
-      PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$forma" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$TMP/sys5" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/inst-out-k" 2>&1; rc=$?
+      PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$forma" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin$NODO_Y_GIT" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$TMP/sys5" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/inst-out-k" 2>&1; rc=$?
       if [ "$rc" -eq 0 ]; then ok "T19k · la organización escrita «${forma}» es la del equipo: el instalador acepta el clon"
       else no "T19k · con la organización «${forma}» el instalador rechazó el clon del equipo (rc=$rc): $(grep -m1 -i 'remoto\|organización' "$TMP/inst-out-k")"; fi
     done
     rm -rf "$TMP/sys5"; mkdir -p "$TMP/sys5/Library/Application Support/ClaudeCode" "$TMP/sys5/opt"
-    PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="https://dev.azure.com/otra-organizacion" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$TMP/sys5" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/inst-out-k" 2>&1; rc=$?
+    PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="https://dev.azure.com/otra-organizacion" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin$NODO_Y_GIT" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$TMP/sys5" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/inst-out-k" 2>&1; rc=$?
     if [ "$rc" -ne 0 ] && grep -q "no es el del equipo" "$TMP/inst-out-k"; then ok "T19k · control: con otra organización configurada, el clon se rechaza diciéndolo"
     else no "T19k · control: con otra organización el instalador aceptó el clon (rc=$rc)"; fi
   fi
@@ -606,7 +609,7 @@ SH
     ( cd "$FALSO" && git init -q . && git remote add origin "https://uno@dev.azure.com/${ORG_REAL}/tycon-claude-guides/_git/tycon-claude-guides" ) >/dev/null 2>&1
     rm -rf "$TMP/sys6"; mkdir -p "$TMP/sys6/Library/Application Support/ClaudeCode" "$TMP/sys6/opt"
     FIJADO6="$TMP/sys6/opt/tycon/production/trusted-origin.json"
-    inst6(){ local acepta="$1"; shift; env PATH="$TMP/bin:$PATH" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$TMP/sys6" TYCON_PROD_HARNESS="$FALSO" TYCON_PROD_ACCEPT_ORIGIN="$acepta" bash "$INSTALADOR" --no-sudo "$@"; }
+    inst6(){ local acepta="$1"; shift; env PATH="$TMP/bin:$PATH" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin$NODO_Y_GIT" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$TMP/sys6" TYCON_PROD_HARNESS="$FALSO" TYCON_PROD_ACCEPT_ORIGIN="$acepta" bash "$INSTALADOR" --no-sudo "$@"; }
     inst6 0 >"$TMP/o6" 2>&1; rc=$?
     if [ "$rc" -ne 0 ] && grep -q "no confirmado" "$TMP/o6" && [ ! -f "$FIJADO6" ]; then ok "T19l · primera instalación sin persona que confirme: no instala ni fija nada"
     else no "T19l · sin confirmación instaló o fijó algo (rc=$rc): $(tail -1 "$TMP/o6")"; fi
@@ -695,7 +698,7 @@ if [ -f "$INSTALADOR" ] && [ -n "${HARNESS_T19:-}" ] && [ "$HARNESS_T19" = "$TMP
       ambos) printf '{ "ado": { "org": "%s" } }\n' "$ORG_T19" > "$HARNESS_T19/team-profile.json"; printf '{ roto' > "$HARNESS_T19/perfil-equipo.json" ;;
     esac
     rm -rf "$TMP/sysq"; mkdir -p "$TMP/sysq/Library/Application Support/ClaudeCode" "$TMP/sysq/opt"
-    env -u TYCON_ADO_ORG -u ADO_ORG PATH="$TMP/bin:$PATH" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$TMP/sysq" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/oq" 2>&1; rc=$?
+    env -u TYCON_ADO_ORG -u ADO_ORG PATH="$TMP/bin:$PATH" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin$NODO_Y_GIT" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$TMP/sysq" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/oq" 2>&1; rc=$?
     if [ "$rc" -eq 0 ] && grep -q "\"org\": \"$ORG_T19\"" "$TMP/sysq/opt/tycon/production/trusted-origin.json" 2>/dev/null; then ok "T19q · perfil «${caso}»: la organización sale del perfil y el freno se instala"
     else no "T19q · perfil «${caso}»: no instaló o no tomó la organización del perfil (rc=$rc): $(tail -1 "$TMP/oq")"; fi
   done
@@ -721,7 +724,7 @@ if [ -f "$INSTALADOR" ] && [ -x "$TMP/bin/sudo" ]; then
     local casa="$1" raiz="$2"; shift 2
     rm -rf "$raiz"; mkdir -p "$raiz/Library/Application Support/ClaudeCode" "$raiz/opt"
     if [ -n "${PREVIO9:-}" ]; then mkdir -p "$raiz/opt/tycon"; printf '%s' "$PREVIO9" > "$raiz/opt/tycon/places.json"; fi
-    env -u TYCON_ADO_ORG -u ADO_ORG "$@" HOME="$casa" TYCON_PROD_TEST_HOME="$casa" PATH="$TMP/bin:$PATH" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$raiz" TYCON_PROD_HARNESS="$ARNES9" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/inst-9" 2>&1
+    env -u TYCON_ADO_ORG -u ADO_ORG "$@" HOME="$casa" TYCON_PROD_TEST_HOME="$casa" PATH="$TMP/bin:$PATH" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin$NODO_Y_GIT" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$raiz" TYCON_PROD_HARNESS="$ARNES9" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/inst-9" 2>&1
   }
   clave9(){ node -e 'try { const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.stdout.write(String(d[process.argv[2]])); } catch (_) {}' "$1" "$2"; }
   # (a) casa mudada con la organización sólo en la configuración vieja; la raíz trae los lugares de un freno de antes
@@ -777,7 +780,7 @@ if [ -f "$INSTALADOR" ]; then
 
   # respaldo: un archivo administrado distinto del nuestro se respalda antes de pisarse
   printf '{"viejo":true}' > "$MANAGED_D/tycon-production.json"
-  PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$ORG_T19" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$TMP/sys2" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/inst-out" 2>&1
+  PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$ORG_T19" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin$NODO_Y_GIT" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$TMP/sys2" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/inst-out" 2>&1
   if ls "$MANAGED_D"/tycon-production.json.bak-* >/dev/null 2>&1 && grep -q '"viejo"' "$MANAGED_D"/tycon-production.json.bak-* 2>/dev/null; then
     ok "T19f · un archivo administrado distinto se respalda antes de reemplazarse"
   else no "T19f · no dejó respaldo del archivo administrado anterior"; fi
@@ -801,7 +804,7 @@ if [ -f "$INSTALADOR" ]; then
   # puerta o, si no puede (acá no hay az), lo dice en rojo con el comando de cierre, y la instalación sigue
   CASA34="$TMP/casa34"; rm -rf "$CASA34"; mkdir -p "$CASA34/.claude/.tycon-pipeline"
   printf '{"reglas":[{"host":"acme-sql.database.windows.net","regla":"tycon-gate-0a1b2c3d","ip":"203.0.113.25","abierta":"2026-10-21T00:00:00Z","sesiones":[]}]}\n' > "$CASA34/.claude/.tycon-pipeline/production-firewall.json"
-  HOME="$CASA34" PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$ORG_T19" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$TMP/sys2" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/inst34" 2>&1; rc34=$?
+  HOME="$CASA34" PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$ORG_T19" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin$NODO_Y_GIT" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$TMP/sys2" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/inst34" 2>&1; rc34=$?
   if [ "$rc34" = 0 ] && grep -q -- "--close-firewall acme-sql.database.windows.net" "$TMP/inst34" && grep -q "🔴" "$TMP/inst34"; then
     ok "6.2-T34 · con una regla abierta y sin poder cerrarla, el instalador lo dice en rojo con el comando y termina"
   else no "6.2-T34 · rc=$rc34 · $(grep -i firewall "$TMP/inst34" | head -2)"; fi
@@ -814,7 +817,7 @@ if [ -f "$INSTALADOR" ]; then
   { printf '#!/usr/bin/env bash\n# doble de la puerta instalada: sabe --close-firewall, anota lo que recibe y cierra bien\n'
     printf 'printf "%%s\\n" "$*" >> "%s/cierre-vieja.log"\nexit 0\n' "$TMP"; } > "$PUERTA_INST"; chmod 755 "$PUERTA_INST"
   rm -f "$TMP/cierre-vieja.log"
-  HOME="$CASA34" PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$ORG_T19" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$TMP/sys2" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/inst-m1" 2>&1; rcm1=$?
+  HOME="$CASA34" PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$ORG_T19" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin$NODO_Y_GIT" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$TMP/sys2" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/inst-m1" 2>&1; rcm1=$?
   if [ "$rcm1" = 0 ] && [ "$(cat "$TMP/cierre-vieja.log" 2>/dev/null)" = "--close-firewall acme-sql.database.windows.net" ] \
      && grep -q "regla de firewall de acme-sql.database.windows.net cerrada antes de reinstalar" "$TMP/inst-m1" \
      && ! grep -i firewall "$TMP/inst-m1" | grep "🔴" >/dev/null && ! grep -q 'cierre-vieja.log' "$PUERTA_INST"; then
@@ -898,7 +901,7 @@ elif [ -f "$INSTALADOR" ]; then
   done
   [ -n "$NODE31" ] && ln -sf "$NODE31" "$TMP/bin31/node"
   # el mismo clon del que instala T19: con el de quien corre, sin un origin https de Azure DevOps no instalaría
-  PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$ORG_T19" TYCON_PROD_TEST_PATH="$TMP/bin31:$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 \
+  PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$ORG_T19" TYCON_PROD_TEST_PATH="$TMP/bin31:$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin$NODO_Y_GIT" TYCON_PROD_NODE_LOCAL=1 \
     TYCON_PROD_ROOT="$R31" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/inst-31" 2>&1
   inst31=$?
   if [ -z "$NODE31" ]; then
@@ -1125,7 +1128,7 @@ json.dump({"schema": 1, "version": "2026.10.08.1", "ref": "main", "commit": sys.
     printf '{ "schema": 1, "mode": "managed", "source": "public", "tree": "%s", "sources": [ { "name": "harness", "kind": "release", "url": "https://github.com/lab-org/arnes-lab", "repo": "lab-org/arnes-lab", "ref": "main", "commit": "%s", "tree": "%s", "version": "%s" } ], "channel": "stable", "version": { "number": "%s" }, "managed": [] }\n' "$ARNES30" "${2:-$(G30 rev-parse HEAD)}" "$1" "${3:-2026.10.08.1}" "${3:-2026.10.08.1}" > "$ESTADO30"
   }
   estado30 "$ARBOL30"
-  instala30(){ PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="https://dev.azure.com/lab-org" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$SYS30" TYCON_PROD_HARNESS="$ARNES30" TYCON_PROD_STATE="$ESTADO30" TYCON_RELEASE_API="$API30" TYCON_PROD_ACCEPT_ORIGIN=1 HOME="$CASA30" bash "$INSTALADOR" --no-sudo >"$TMP/inst-30" 2>&1; }
+  instala30(){ PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="https://dev.azure.com/lab-org" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin$NODO_Y_GIT" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$SYS30" TYCON_PROD_HARNESS="$ARNES30" TYCON_PROD_STATE="$ESTADO30" TYCON_RELEASE_API="$API30" TYCON_PROD_ACCEPT_ORIGIN=1 HOME="$CASA30" bash "$INSTALADOR" --no-sudo >"$TMP/inst-30" 2>&1; }
   # (a) la versión bajada verificada se instala, con el repo de GitHub fijado y tycon-home.js en /opt
   if instala30; then ok "T30a · instala desde ~/.tycon/harness verificada (sin git)"
   else no "T30a · no instaló desde la versión bajada: $(grep '⛔' "$TMP/inst-30" | head -2 | tr '\n' ' ') — últimas líneas: $(tail -3 "$TMP/inst-30" | tr '\n' ' ' | cut -c1-400)"; fi
@@ -1426,7 +1429,7 @@ json.dump(m, open(p, "w"), indent=1)' "$COMPARTIDA32/.tycon-release.json"
   rm -rf "$CANDADO30"; mkdir -p "$CANDADO30"; printf '%s\n%s\nt\n' "$VIVO30" "$(hostname)" > "$CANDADO30/pid"
   printf '{}\n' > "$SYS30/opt/tycon/production/auto-update.json"
   rm -f "$SYS30/opt/tycon/production/update-log.jsonl"
-  TYCON_GUARD_UPDATE_WAIT_S=2 PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="https://dev.azure.com/lab-org" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$SYS30" TYCON_PROD_HARNESS="$ARNES30" TYCON_PROD_STATE="$ESTADO30" TYCON_RELEASE_API="$API30" HOME="$CASA30" bash "$INSTALADOR" --no-sudo --auto-update >"$TMP/inst-30" 2>&1
+  TYCON_GUARD_UPDATE_WAIT_S=2 PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="https://dev.azure.com/lab-org" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin$NODO_Y_GIT" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$SYS30" TYCON_PROD_HARNESS="$ARNES30" TYCON_PROD_STATE="$ESTADO30" TYCON_RELEASE_API="$API30" HOME="$CASA30" bash "$INSTALADOR" --no-sudo --auto-update >"$TMP/inst-30" 2>&1
   rc30=$?
   if [ "$rc30" != 0 ] && grep -q 'se está actualizando' "$TMP/inst-30" && [ ! -e "$SYS30/opt/tycon/production/update-log.jsonl" ] && [ ! -d "$SYS30/opt/tycon/production/update.lock" ]; then
     ok "T30s2 · sin contraseña, con la actualización del arnés corriendo: espera, frena sin anotarlo como intento fallido y suelta su candado"
@@ -1601,7 +1604,7 @@ fs.writeFileSync(p, JSON.stringify(m, null, 1) + "\n");' "$ARNES30"
   # una máquina no mudada no tiene ~/.tycon/state: la carpeta se aparta entera (con lo que dejaron los casos de antes, que
   # rmdir no borraba y la hacían parecer mudada) y vuelve después
   rm -rf "$TMP/estado30-aparte"; mv "$CASA30/.tycon/state" "$TMP/estado30-aparte"
-  if ! PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="https://dev.azure.com/lab-org" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$SYS30" TYCON_PROD_HARNESS="$ARNES30" TYCON_RELEASE_API="$API30" TYCON_PROD_ACCEPT_ORIGIN=1 HOME="$CASA30" bash "$INSTALADOR" --no-sudo >"$TMP/inst-30" 2>&1 \
+  if ! PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="https://dev.azure.com/lab-org" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin$NODO_Y_GIT" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$SYS30" TYCON_PROD_HARNESS="$ARNES30" TYCON_RELEASE_API="$API30" TYCON_PROD_ACCEPT_ORIGIN=1 HOME="$CASA30" bash "$INSTALADOR" --no-sudo >"$TMP/inst-30" 2>&1 \
      && grep -q 'actualizá el arnés para que se mude a ~/.tycon' "$TMP/inst-30" && [ ! -d "$SYS30/opt/tycon/bin" ]; then
     ok "T30s · con el estado en la carpeta de siempre y sin freno anterior, frena y dice que se actualice el arnés"
   else no "T30s · estado en la carpeta de siempre sin freno anterior: $(grep '⛔' "$TMP/inst-30" | head -1 | cut -c1-240)"; fi
@@ -1618,7 +1621,7 @@ fs.writeFileSync(p, JSON.stringify(m, null, 1) + "\n");' "$ARNES30"
   MUD30="$TMP/origin-moves-30.json"
   mudanzas30(){ printf '{ "moves": [ { "from": { "azure_path": "tycon-claude-guides/_git/tycon-claude-guides" }, "to": { "github_repo": "%s" }, "message": "el arnés se mudó a GitHub: actualizo el origen fijado" } ] }\n' "$1" > "$MUD30"; }
   fijado30(){ printf '{ "url": "%s", "org": "%s", "fijado": "2026-09-01T00:00:00Z" }\n' "$1" "$2" > "$FIJ30"; }
-  instala30m(){ PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="https://dev.azure.com/lab-org" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$SYS30" TYCON_PROD_HARNESS="$ARNES30" TYCON_PROD_STATE="$ESTADO30" TYCON_RELEASE_API="$API30" TYCON_PROD_ACCEPT_ORIGIN=0 TYCON_PROD_ORIGIN_MOVES="$MUD30" HOME="$CASA30" bash "$INSTALADOR" --no-sudo >"$TMP/inst-30" 2>&1; }
+  instala30m(){ PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="https://dev.azure.com/lab-org" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin$NODO_Y_GIT" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$SYS30" TYCON_PROD_HARNESS="$ARNES30" TYCON_PROD_STATE="$ESTADO30" TYCON_RELEASE_API="$API30" TYCON_PROD_ACCEPT_ORIGIN=0 TYCON_PROD_ORIGIN_MOVES="$MUD30" HOME="$CASA30" bash "$INSTALADOR" --no-sudo >"$TMP/inst-30" 2>&1; }
   mudanzas30 lab-org/arnes-lab; USR30='alguien@'   # el usuario de la URL, armado por partes (escrito junto parece un correo al freno de publicación)
   fijado30 "https://${USR30}dev.azure.com/lab-org/tycon-claude-guides/_git/tycon-claude-guides" "https://dev.azure.com/lab-org"
   if instala30m && grep -q 'el arnés se mudó a GitHub: actualizo el origen fijado' "$TMP/inst-30" && grep -q '"repo": "lab-org/arnes-lab"' "$FIJ30" && grep -q '"url": "https://github.com/lab-org/arnes-lab"' "$FIJ30"; then ok "T30u · la mudanza oficial (clon de Azure fijado → el repo de GitHub declarado): instala sin teclado, lo dice y re-fija el origen"
@@ -1796,7 +1799,7 @@ if [ -n "${HARNESS_T19:-}" ]; then
   sellar40 "$B40/production-memory.json" "a.example.com"; printf '{"memoria":["a.example.com"]}' > "$B40/production-index.json"
   sellar40 "$B40/$OLDMEM40" "a.example.com,c.example.com"; printf '{"memoria":["a.example.com","c.example.com"]}' > "$B40/$OLDIDX40"
   touch -t 202601010000 "$B40/$OLDMEM40" "$B40/$OLDIDX40"
-  inst40(){ PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$ORG_T19" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$TMP/sys2" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 TYCON_PROD_TEST_HOME="$CASA40" bash "$INSTALADOR" --no-sudo >"$TMP/inst-40" 2>&1; }
+  inst40(){ PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$ORG_T19" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin$NODO_Y_GIT" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$TMP/sys2" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 TYCON_PROD_TEST_HOME="$CASA40" bash "$INSTALADOR" --no-sudo >"$TMP/inst-40" 2>&1; }
   inst40; rc40=$?
   if [ "$rc40" = 0 ] && [ ! -e "$A40/$OLDMEM40" ] && [ ! -e "$A40/$OLDIDX40" ] && [ ! -e "$A40/$OLDLOG40" ]; then
     ok "RetireD_OldMemoryMergedBeforeDelete · el instalador borra la memoria, el índice y el registro de antes cuando ya están en lo nuevo @story-8.15 @ac-14 @ac-33"
@@ -1897,7 +1900,7 @@ SH
   rm -rf "$TMP/sys-procesos" "$TMP/casa-procesos"; mkdir -p "$TMP/sys-procesos/Library/Application Support/ClaudeCode" "$TMP/sys-procesos/opt" "$TMP/casa-procesos"
   # una casa vacía: sin ella, el registro de producción de la casa real suma el python que cierra las reglas abiertas
   HOME="$TMP/casa-procesos" HOME_USUARIO="$TMP/casa-procesos" CONTEO_PROC="$CONTEO_PROC" BASH_ENV="$TMP/conteo-procesos.bash" PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$ORG_T19" \
-    TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 \
+    TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin$NODO_Y_GIT" TYCON_PROD_NODE_LOCAL=1 \
     TYCON_PROD_ROOT="$TMP/sys-procesos" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 \
     bash "$INSTALADOR" --no-sudo > "$TMP/inst-procesos" 2>&1
   rc_proc=$?

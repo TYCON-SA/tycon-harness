@@ -26,6 +26,11 @@ SES_B=22222222-bbbb-4bbb-8bbb-222222222222
 # cobertura y con otras suites a la vez (en una de 4 núcleos, 20 s pueden no alcanzar dentro del portón).
 AZ_TOPE_COMUN=120
 
+# La puerta, en el árbol, busca node en TYCON_PROD_TEST_PATH (sin ella, /usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin).
+# En el bash de Git de Windows node no está en ninguna de esas: la carpeta del node que corre la suite va al final, donde
+# en una Mac no cambia cuál se usa.
+export TYCON_PROD_TEST_PATH="${TYCON_PROD_TEST_PATH:-/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:$(dirname "$(command -v node)")}"
+
 mundo(){ # arma la raíz falsa, la casa y los repos, y deja los dobles listos
   # una casa nueva por mundo: un cierre que el freno lanzó de fondo en la prueba anterior, y que con la máquina cargada
   # termina tarde, escribe en la casa de esa prueba y no en la de ésta (issue #1855, T21)

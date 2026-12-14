@@ -1,0 +1,77 @@
+'use strict';
+// fake-tool.test.js — scripts/tests/lib/fake-tool.js: la herramienta falsa de una prueba se lanza con Node igual que la
+// de verdad, por su ruta sin extensión y por su nombre en el PATH, con sus argumentos, su entrada y su código de salida.
+// En Mac y Linux mide que el ayudante no cambia nada; en Windows, el lanzador `.exe` de verdad (T-1076).
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+const { fakeTool, windowsShim, removeFakeTool } = require('./lib/fake-tool.js');
+
+const IS_WIN = process.platform === 'win32';
+const work = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-tool-test-'));
+test.after(() => fs.rmSync(work, { recursive: true, force: true }));
+
+// anota cada argumento en su renglón, copia la entrada a la salida y sale con 7
+const ECHO_TOOL = '#!/bin/sh\nfor a in "$@"; do printf "arg=[%s]\\n" "$a"; done\ncat\nexit 7\n';
+
+function run(file, args, opts = {}) {
+  return spawnSync(file, args, { encoding: 'utf8', windowsHide: true, timeout: 60000, ...opts });
+}
+
+test('T1 FakeTool_ByPathWithoutExtension_RunsWithArgsInputAndExitCode @fix-T-1076', () => {
+  const tool = fakeTool(path.join(work, 't1'), 'sqlcmd', ECHO_TOOL);
+  const r = run(tool, ['-S', 'srv x', 'a"b', ''], { input: 'entrada\n' });
+  assert.strictEqual(r.error, undefined, String(r.error));
+  assert.strictEqual(r.status, 7, r.stderr);
+  assert.strictEqual(r.stdout, 'arg=[-S]\narg=[srv x]\narg=[a"b]\narg=[]\nentrada\n');
+});
+
+test('T2 FakeTool_ByNameOnThePath_IsFound @fix-T-1076', () => {
+  const dir = path.join(work, 't2');
+  fakeTool(dir, 'az', ECHO_TOOL);
+  const sep = IS_WIN ? ';' : ':';
+  const env = { ...process.env, PATH: `${dir}${sep}${process.env.PATH || process.env.Path || ''}` };
+  if (IS_WIN) delete env.Path;
+  const r = run('az', ['repos', 'pr', 'list'], { env, input: '' });
+  assert.strictEqual(r.error, undefined, String(r.error));
+  assert.strictEqual(r.status, 7, r.stderr);
+  assert.match(r.stdout, /arg=\[repos\]\narg=\[pr\]\narg=\[list\]/);
+});
+
+test('T3 FakeTool_NodeShebang_RunsWithNode @fix-T-1076', () => {
+  const tool = fakeTool(path.join(work, 't3'), 'claude', '#!/usr/bin/env node\nprocess.stdout.write("node:" + process.argv.slice(2).join("|"));\nprocess.exit(3);\n');
+  const r = run(tool, ['-p', 'hola mundo']);
+  assert.strictEqual(r.error, undefined, String(r.error));
+  assert.strictEqual(r.status, 3, r.stderr);
+  assert.strictEqual(r.stdout, 'node:-p|hola mundo');
+});
+
+test('T4 RemoveFakeTool_LeavesNothingToLaunch @fix-T-1076', () => {
+  const tool = fakeTool(path.join(work, 't4'), 'engram', ECHO_TOOL);
+  removeFakeTool(tool);
+  assert.ok(!fs.existsSync(tool) && !fs.existsSync(`${tool}.exe`));
+  const r = run(tool, []);
+  assert.strictEqual(r.error && r.error.code, 'ENOENT');
+});
+
+test('T5 WindowsShim_OutsideWindows_DoesNothing @fix-T-1076', () => {
+  const dir = path.join(work, 't5');
+  fs.mkdirSync(dir, { recursive: true });
+  const tool = path.join(dir, 'gh');
+  fs.writeFileSync(tool, ECHO_TOOL, { mode: 0o755 });
+  assert.strictEqual(windowsShim(tool, { platform: 'linux' }), null);
+  assert.ok(!fs.existsSync(`${tool}.exe`));
+});
+
+test('T6 WindowsShim_OnWindows_LeavesTheExeNextToTheScript @fix-T-1076', { skip: !IS_WIN && 'el lanzador .exe sólo se arma en Windows (en Mac y Linux el guion se lanza solo por su #!)' }, () => {
+  const tool = fakeTool(path.join(work, 't6'), 'npm', ECHO_TOOL);
+  assert.ok(fs.existsSync(`${tool}.exe`));
+  // el mismo guion reescrito después: el lanzador lo lee cada vez
+  fs.writeFileSync(tool, '#!/bin/sh\necho otro\nexit 0\n');
+  const r = run(tool, []);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.stdout.trim(), 'otro');
+});

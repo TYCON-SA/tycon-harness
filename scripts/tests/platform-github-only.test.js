@@ -47,6 +47,7 @@ function organizacion(conector) {
   const bin = tmp('bin-');
   const azLog = path.join(bin, 'az.log');
   fs.writeFileSync(path.join(bin, 'az'), `#!/bin/sh\necho "$*" >> "${azLog}"\nexit 1\n`, { mode: 0o755 });
+  require('./lib/fake-tool.js').windowsShim(path.join(bin, 'az')); // en Windows Node no lanza un guion sin extensión: lleva su .exe
   const ghDir = tmp('gh-');
   const ghState = path.join(ghDir, 'estado.json');
   const ghLog = path.join(ghDir, 'llamadas.log');
