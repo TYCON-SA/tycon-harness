@@ -319,14 +319,28 @@ function modoEnGit(real, memo) {
 // las órdenes de git que no corren los archivos que nombran
 const GIT_SOLO_NOMBRA = /^(?:add|blame|cat-file|check-ignore|checkout|commit|diff|grep|hash-object|log|ls-files|ls-tree|merge-base|mv|reset|restore|rev-list|rev-parse|rm|show|stash|status|switch|update-index)$/;
 // las opciones de node que no corren un programa escrito en la línea ni cargan otro
-const NODE_SIN_PROGRAMA = /^--(?:check|test|test-(?:only|force-exit)|test-reporter=(?:dot|spec|tap|junit|lcov)|test-(?:name-pattern|skip-pattern|timeout|concurrency|shard|isolation)=.*)$/;
+const NODE_SIN_PROGRAMA = /^-c$|^--(?:check|test|test-(?:only|force-exit)|test-reporter=(?:dot|spec|tap|junit|lcov)|test-(?:name-pattern|skip-pattern|timeout|concurrency|shard|isolation)=.*)$/;
 // una asignación suelta que cambia qué programa corre otro, o de dónde lee su configuración (`GIT_PAGER=…`, `HOME=…`)
 const VARIABLE_QUE_CORRE = /^(?:git|gh|node|python|bash|xdg|lc)_|^(?:home|userprofile|shell|prompt_command|ps4)$|pager|editor|visual|browser|askpass|ssh/i;
 // lo que puede correr algo aunque vaya entre comillas simples: una cuenta del shell evalúa el texto de una variable
 const CORRE_ADENTRO = /\$\(|`/;
 const EN_CARPETA_DE_PROGRAMAS = /(?:^|[\\/=])s?bin(?:[\\/]|$)/i;
+// un destino que puede ser un gancho: una carpeta terminada en `hooks`, o un archivo sin extensión ahí adentro
+// (`scripts/hooks/x.js` es un guion más)
+const ES_UN_GANCHO = /hooks(?:\/[^./]*)?\/?$/i;
+const puedeSerUnGancho = (f) => f.split(/\s+/).some((x) => ES_UN_GANCHO.test(path.posix.normalize(x.replace(/\\/g, '/'))));
+// con un `cd`, lo que se escribe después ya no nombra la carpeta; uno que no se ve entero puede ser cualquiera de las que
+// el comando nombra
+const CARPETA_DE_GANCHOS = /hooks[\\/.]*(?=["'`\s;&|)}]|$)/i;
+// `awk` corre o escribe algo con `system`, una tubería, `getline`, una salida de `print` o lo que carga con `@`
+const awkHaceAlgo = (p) => /system|getline|@|\\\n|\|/.test(p.replace(/\|\|/g, ' ')) || (p.includes('print') && p.includes('>', p.indexOf('print')));
+/** Las palabras sin el reloj de adelante (`time`, `timeout 600`): corre lo que sigue. */
+function sinReloj(w) {
+  const n = !w[0] || !w[0].literal ? 0 : w[0].texto === 'time' ? 1 : w[0].texto === 'timeout' && w[1] && /^\d+[smh]?$/.test(w[1].texto) ? 2 : 0;
+  return w.length > n ? w.slice(n) : w;
+}
 // los ganchos y la configuración de git, y una carpeta de programas como destino de una salida
-const CAMBIA_LO_QUE_CORRE = /hooks|husky|\.git(?:$|[^\w-]|config|attributes)|\bgit[\\/]config|>[>|]?\s*["']?[^\s;&|]*[\\/]s?bin[\\/]/i;
+const CAMBIA_LO_QUE_CORRE = /githooks|hookspath|--git-(?:path|dir|common-dir)|husky|\.git(?:$|[^\w-]|config|attributes)|\bgit[\\/]config|>[>|]?\s*["']?[^\s;&|]*[\\/]s?bin[\\/]/i;
 
 // `node -e` se acepta sólo con estas palabras, o nombres de una letra: leen un archivo y lo muestran
 const NODE_QUE_LEE = new Set(['const', 'let', 'console', 'log', 'require', 'readFileSync', 'existsSync', 'statSync', 'size', 'length', 'split', 'trim', 'slice', 'JSON', 'parse', 'stringify', 'filter', 'map', 'join', 'includes']);
@@ -473,9 +487,10 @@ function opcionesOcultas(palabras) {
 /**
  * ¿El comando puede dejar escrito un programa que después corre? Con lo que vale cada variable que él asigna, ninguna
  * salida cae en una carpeta de programas ni en los ganchos de git, y ninguna palabra de git da `--output`.
- * Tampoco corre con `node` un archivo que él mismo deja: lo que se leyó de ese guion no es lo que corre. Se mira el comando entero, también lo de adentro de `$(…)`: si corre un guion, todo lo que escribe (una salida,
- * `tee`, `cp`, `mv`, `git mv`, `uniq A B`, `sort -o`, python sobre sus argumentos) tiene que tener un nombre que se vea y
- * que no sea el del guion. Una variable que el comando asigna vale lo que le asigna; con otra cosa adentro el nombre no se
+ * Tampoco corre con `node` un archivo que él mismo deja: lo que se leyó de ese guion no es lo que corre. Se mira el
+ * comando entero, también lo de adentro de `$(…)`: si corre un guion, todo lo que escribe (una salida, `tee`, `cp`, `mv`,
+ * `git mv`, `uniq A B`, `sort -o`, python sobre sus argumentos) tiene que tener un nombre que se vea y que no sea el del
+ * guion. Una variable que el comando asigna vale lo que le asigna; con otra cosa adentro el nombre no se
  * ve, y sólo vale si termina como un dato (`> $J/x.log`). Un módulo que el guion carga queda como donde el bit se ve.
  */
 function correLoQueEscribe(cmd) {
@@ -484,6 +499,7 @@ function correLoQueEscribe(cmd) {
   const guiones = [];
   const destinos = [];
   const opciones = [];
+  const entra = [];
   const valores = new Map();
   const mirar = (crudo, hondo) => {
     const texto = crudo.replace(DA_UN_COMMIT, 'abc1234');
@@ -495,7 +511,7 @@ function correLoQueEscribe(cmd) {
     // (un `$(…)` sin comillas puede dar varias palabras, con cualquier nombre)
     const visto = (x) => (!x.literal && ((x.citada && CORRE_ADENTRO.test(texto)) || /\$\(…\)|`…`/.test(x.texto)) ? '\0' : x.texto);
     for (const t of lista) {
-      const w = t.palabras[0] && t.palabras[0].texto === 'do' ? t.palabras.slice(1) : t.palabras;
+      const w = sinReloj(t.palabras[0] && t.palabras[0].texto === 'do' ? t.palabras.slice(1) : t.palabras);
       if (!w.length) continue;
       const asignada = /^([A-Za-z_]\w*)(\+?)=/.exec(w[0].texto);
       const vale = asignada ? [asignada[1], [asignada[2] ? '\0' : visto(w[0]).slice(asignada[0].length) || '\0']]
@@ -505,6 +521,7 @@ function correLoQueEscribe(cmd) {
       const resto = w.slice(1);
       const corte = resto.findIndex((x) => x.texto === '--');
       if (programa === 'git') opciones.push(...opcionesOcultas(resto).map(visto));
+      if (programa === 'cd') entra.push(...resto.map(visto));
       const operandos = resto.filter((x, k) => (corte !== -1 && k > corte) || x.texto === '-' || !x.texto.startsWith('-'));
       if (programa === 'node' || programa === 'nodejs') {
         if (/^(?:-e|-p)$/.test(resto[0] ? resto[0].texto : '')) continue;
@@ -532,8 +549,10 @@ function correLoQueEscribe(cmd) {
   // (una variable que el comando no asigna no la arma él: vacía, no esconde nada)
   const seVe = (f) => f.replace(/\$\w+|\$\{\w+\}/g, '').replace(/\$\{[^}]*\}|\$\([^()]*\)|`[^`]*`/g, '\0');
   if (opciones.flatMap(formasDe).flatMap((f) => seVe(f).split(/\s+/)).some((f) => /^--ou(?!r)|^-*[\w-]*\0/.test(f))) return true;
-  if (destinos.flatMap(formasDe).map(seVe).some((f) => EN_CARPETA_DE_PROGRAMAS.test(f) || CAMBIA_LO_QUE_CORRE.test(f)
+  if (destinos.flatMap(formasDe).map(seVe).some((f) => EN_CARPETA_DE_PROGRAMAS.test(f) || CAMBIA_LO_QUE_CORRE.test(f) || puedeSerUnGancho(f)
     || (f.includes('\0') && !ES_UN_DATO.test(f)))) return true;
+  const nombraGanchos = CARPETA_DE_GANCHOS.test(cmd);
+  if ([...new Set(entra)].flatMap(formasDe).some((f) => /hooks/i.test(f) || (nombraGanchos && /[\0*?[{`]|\$\(/.test(f)))) return true;
   if (!guiones.length || !destinos.length) return false;
   // los nombres que puede tener una ruta, en minúsculas; lo que no se ve queda como `\0`
   const nombres = (ruta) => {
@@ -556,8 +575,9 @@ function correLoQueEscribe(cmd) {
  *   cuentan las formas que corren otra cosa: una orden de git que no sólo nombra (un `-c`, `bisect run`, `grep -O`), node
  *   por la entrada, con algo detrás de un `--` o con un guion que el mismo comando escribe (`correLoQueEscribe`), `sort
  *   --compress-program`, `sed` con `e` o `w`;
- * - `node -e` que sólo lee, `git fetch` de un remoto por su nombre, una consulta de `gh`, `cp` o `mv` de archivos que no
- *   quedan con el nombre de un programa, y python sobre los archivos que recibe.
+ * - `mkdir`, `rm`, `uptime`, `awk` y `node -e` que sólo leen, `git fetch` y `git push` con un remoto por su nombre,
+ *   `git merge` de una rama (cambia archivos como `git checkout`), una consulta de `gh`, `cp` o `mv`
+ *   de archivos que no quedan con el nombre de un programa, y python sobre los archivos que recibe.
  * Tampoco si nombra los ganchos o la configuración de git. Una variable donde va la orden o el guion puede valer varias
  * palabras: sólo se aceptan `$HOME/…` y `$PWD/…`, y en `node -e` la de un `for` sobre nombres de archivo.
  */
@@ -565,7 +585,7 @@ function comandoQuieto(cmd, deAfuera = new Set(), hondo = 0) {
   const { tramos: lista, subs, abierta } = require('./marker-command.js').tramos(sinRedireccionesDeSalida(cmd), 'bash');
   if (abierta || hondo > 3 || CAMBIA_LO_QUE_CORRE.test(cmd) || !seLeeComoBash(cmd)) return false;
   const { VECINOS } = require('./bash-gate-scripts.js');
-  const conocido = (n) => VECINOS.has(n) || /^(?:gh|cp|mv|python[\d.]*)$/.test(n);
+  const conocido = (n) => VECINOS.has(n) || /^(?:gh|cp|mv|rm|mkdir|uptime|awk|pgrep|memory_pressure|wait|python[\d.]*)$/.test(n);
   // el lector saca de una palabra entre comillas dobles el `$(…)` que lleva adentro, sin dejar rastro: no se ve entera
   const recortada = (x) => !x.literal && x.citada && CORRE_ADENTRO.test(cmd);
   const seSabe = (x) => x.literal || !recortada(x) && /^\$(?:HOME|PWD|\{HOME\}|\{PWD\})\/[^$`]*$/.test(x.texto);
@@ -574,7 +594,7 @@ function comandoQuieto(cmd, deAfuera = new Set(), hondo = 0) {
   // un archivo que queda escrito no toma el nombre de un programa ni cae en una carpeta de programas
   const archivoSuelto = (x) => x.literal && /^[\w./~:@+,-]+$/.test(x.texto) && !EN_CARPETA_DE_PROGRAMAS.test(x.texto)
     && !conocido(nombreDeComando(x.texto).toLowerCase().replace(/\.(?:exe|cmd|bat|com)$/, ''));
-  const nuevos = lista.map((t) => ({ ...t, w: t.palabras[0] && t.palabras[0].texto === 'do' ? t.palabras.slice(1) : t.palabras }));
+  const nuevos = lista.map((t) => ({ ...t, w: sinReloj(t.palabras[0] && t.palabras[0].texto === 'do' ? t.palabras.slice(1) : t.palabras) }));
   // las variables de un `for` que sólo pueden valer un nombre de archivo
   const listas = new Set(deAfuera);
   const otras = new Set();
@@ -584,6 +604,16 @@ function comandoQuieto(cmd, deAfuera = new Set(), hondo = 0) {
     else if (w.length > 3 && w[0].texto === 'for') (w.slice(3).every((x) => /^[\w./*-]+$/.test(x.texto)) ? listas : otras).add(w[1].texto);
   }
   for (const n of otras) listas.delete(n);
+  // las variables que el comando asigna y que sólo pueden valer la ruta de un archivo: ni una opción ni varias palabras
+  const rutas = new Map();
+  const asignaAdentro = /\$\{\w+:?=/.test(cmd);
+  for (const { w } of nuevos) {
+    const a = w.length && /^([A-Za-z_]\w*)\+?=([^]*)$/.exec(w[0].texto);
+    const [n, vale] = a ? [a[1], [a[2]]] : w.length > 1 && w[0].texto === 'for' ? [w[1].texto, w.slice(3).map((x) => x.texto)] : [];
+    // (`$_` la cambia bash en cada orden, y `${F:=x}` asigna sin que se vea)
+    if (n && n !== '_' && !asignaAdentro) rutas.set(n, rutas.get(n) !== false && vale.every((v) => /^(?:\$HOME\/|\$PWD\/)?[\w.~/][\w./~@+-]*$/.test(v)));
+  }
+  const esUnaRuta = (x) => { const m = !recortada(x) && /^\$(?:(\w+)|\{(\w+)\})(?:\/[\w./@+-]*)?$/.exec(x.texto); return Boolean(m) && rutas.get(m[1] || m[2]) === true; };
   const deLista = (texto) => (texto.match(/\$\w*/g) || []).every((v) => listas.has(v.slice(1)));
   const tramoQuieto = ({ w, heredocs: entradas }) => {
     if (!w.length || (w.length === 1 && w[0].texto === 'done')) return true;
@@ -601,7 +631,13 @@ function comandoQuieto(cmd, deAfuera = new Set(), hondo = 0) {
       let i = 1;
       while (w[i] && /^(?:-C|-P|--no-pager)$/.test(w[i].texto)) i += w[i].texto === '-C' ? 2 : 1;
       if (!w[i] || !w.slice(0, i + 1).every(seSabe)) return false;
-      if (w[i].texto === 'fetch') return w.slice(i + 1).every((x) => x.literal && /^(?:-q|--quiet|-p|--prune|--tags|\w[\w.-]*)$/.test(x.texto));
+      // el primero que no es una opción es el remoto, y va por su nombre: una dirección puede correr un programa (`ext::`)
+      if (w[i].texto === 'fetch' || w[i].texto === 'push') {
+        const opcion = w[i].texto === 'push' ? /^(?:-q|--quiet|-u|--set-upstream)$/ : /^(?:-q|--quiet|-p|--prune|--tags)$/;
+        return w.slice(i + 1).every((x) => x.literal && (opcion.test(x.texto) || /^\w[\w./:-]*$/.test(x.texto)))
+          && !/[/:]/.test((w.slice(i + 1).find((x) => !x.texto.startsWith('-')) || { texto: '' }).texto);
+      }
+      if (w[i].texto === 'merge') return w.slice(i + 1).every((x) => x.literal && /^(?:-q|--quiet|--no-edit|--ff-only|--no-ff|--no-commit|--abort|--continue|\w[\w./~^-]*)$/.test(x.texto));
       if (w[i].texto === 'grep' && w.some((x) => puedeSerOpcion(x) || x.partida)) return false;
       return GIT_SOLO_NOMBRA.test(w[i].texto) && !w.some((x) => /^(?:-\w*O|--op|--ou(?!r)|--cacheinfo|--index-info)/.test(x.texto));
     }
@@ -615,7 +651,19 @@ function comandoQuieto(cmd, deAfuera = new Set(), hondo = 0) {
     }
     if (programa === 'cd') return !resto.some((x) => EN_CARPETA_DE_PROGRAMAS.test(x.texto));
     if (programa === 'sort') return w.every((x) => seSabe(x) && !x.texto.startsWith('--c'));
-    if (programa === 'sed') return sedQueLee(w);
+    if (programa === 'sed') {
+      const guion = w.findIndex((x, k) => k > 0 && !x.texto.startsWith('-'));
+      return sedQueLee(w.map((x, k) => (k > guion && guion > 0 && esUnaRuta(x) ? { ...x, literal: true, texto: 'x' } : x)));
+    }
+    if (programa === 'awk') {
+      let i = 1;
+      // (el valor, también escrito: una variable sin comillas puede traer otra opción)
+      while (w[i] && w[i].literal && /^-[Fv]/.test(w[i].texto)) {
+        if (w[i].texto.length === 2 && !(w[i + 1] && w[i + 1].literal)) return false;
+        i += w[i].texto.length === 2 ? 2 : 1;
+      }
+      return Boolean(w[i]) && w[i].literal && !w[i].texto.startsWith('-') && !awkHaceAlgo(w[i].texto);
+    }
     if (programa === 'gh') {
       return w.length > 2 && w.slice(0, 3).every((x) => x.literal) && /^(?:pr|issue|run|release|workflow)$/.test(w[1].texto)
         && /^(?:list|view|checks|diff|status)$/.test(w[2].texto) && !w.some((x) => puedeSerOpcion(x) || /^(?:-\w*w|--web)/.test(x.texto));

@@ -603,6 +603,13 @@ test('T-1150 T4 NoExecBit_KnownReaders_Pass', () => sinBitDeEjecucion(() => {
     "node scripts/chico.js --files scripts/sin.js && git commit -q -m \"$(cat <<'EOF'\nfix(freno): arregla el freno (T-1)\nEOF\n)\"",
     'cd "$(dirname "$0")" && node scripts/chico.js --files scripts/sin.js',
     "# mira los dos\ngrep -v '^$' scripts/sin.js | grep -c \"a \\\"b\\\" $(echo x)\"; echo \"${X:-nada}\"",
+    "cd scripts; ls hooks; cd ..; jq . scripts/sin.js",
+    "awk -F: '$1>3 && $1<9 || /^const/{p=1} p{print NR\": \"$0}' scripts/sin.js",
+    "F=scripts/sin.js; sed -n 1,9p $F; sed -n 5p \"$F\"",
+    "git fetch -q origin wt/otra; rm -f a.txt; jq . scripts/sin.js",
+    "timeout 600 node scripts/chico.js scripts/sin.js > a.txt; time node scripts/chico.js --files scripts/sin.js",
+    "mkdir -p sal/x; uptime; node -c scripts/sin.js && node scripts/chico.js --files scripts/sin.js > sal/x/a.txt",
+    "pgrep -fl sin.js; memory_pressure | head -3; wait; jq . scripts/sin.js",
     "git diff --stat $(git merge-base main HEAD); node scripts/chico.js --files scripts/sin.js",
     "B=$(git merge-base origin/main HEAD); git diff --stat $B..HEAD -- scripts; node scripts/chico.js --files scripts/sin.js",
     "git log --oneline -3 $BASE..HEAD; git diff --stat \"$BASE\"..HEAD; node scripts/chico.js --files scripts/sin.js",
@@ -720,6 +727,35 @@ test('T-1150 T5 NoExecBit_KnownReadersThatRun_Block', () => sinBitDeEjecucion(()
     "A=.gi; B=t/ho; C=oks/post-checkout; cut -c1- scripts/sin.js | tee $A$B$C; git checkout -q .",
     "cut -c1- scripts/sin.js | tee $(echo /usr/local/b)in/jq; jq . scripts/sin.js",
     "(cd /usr/local/bin; uniq planta jq); jq . scripts/sin.js",
+    "cut -c1- scripts/sin.js > hooks/post-checkout; git checkout -q .",
+    "uptime; env ./scripts/sin.js; mkdir -p sal",
+    "awk '{system(FILENAME)}' ./scripts/sin.js",
+    "awk '{print | \"sh\"}' scripts/sin.js",
+    "awk '{print > \"c.js\"}' scripts/sin.js; node c.js",
+    "awk -f scripts/x.awk scripts/sin.js",
+    "X='a=1 -e {system(FILENAME)}'; awk -v $X 1 scripts/sin.js",
+    "awk 'BEGIN{while((getline x < \"a.txt\")>0) n++}' scripts/sin.js",
+    "awk '@load \"x\"; {n++}' scripts/sin.js",
+    "F='-f x.sed'; sed -n 1,9p $F scripts/sin.js",
+    "F=scripts/a.js; F=$(cat a.txt); sed -n 1,9p $F scripts/sin.js",
+    "F=e; sed $F scripts/sin.js",
+    "sed -n 1,9p $NADA scripts/sin.js",
+    "echo ${F:=-e}; sed -n 1p $F e scripts/sin.js; F=a.txt",
+    "_=a.txt; echo -e; sed -n 1p $_ e scripts/sin.js",
+    "git fetch otra/copia main; jq . scripts/sin.js",
+    "timeout 600 ./scripts/sin.js",
+    "time env ./scripts/sin.js",
+    "cut -c1- scripts/sin.js | tee scripts/chico.js; timeout 60 node scripts/chico.js scripts/sin.js",
+    "ls hooks; (cd hook?; tee post-checkout < a.txt); jq . scripts/sin.js",
+    "node -c; jq . scripts/sin.js",
+    "cp scripts/sin.js hooks; git commit -q -m x; jq . scripts/sin.js",
+    "(cd hooks; tee post-checkout < a.txt); git checkout -q .; jq . scripts/sin.js",
+    "X=hooks; (cd $X; tee post-checkout < a.txt); git checkout -q .; jq . scripts/sin.js",
+    "cut -c1- scripts/sin.js > .githooks/pre-commit; git commit -q -m x",
+    "cp scripts/sin.js git-hooks/pre-commit; git commit -q -m x",
+    "cut -c1- scripts/sin.js | tee .hooks//x/../pre-commit; git commit -q -m x",
+    "(cd hooks/x; tee ../pre-commit < a.txt); git commit -q -m x; jq . scripts/sin.js",
+    "(cd \"$(git rev-parse --git-path hooks)\"; tee post-checkout < a.txt); git checkout -q .; jq . scripts/sin.js",
     "echo $(true)# ${X:- # }; npx ./scripts/sin.js specs/story-1.1.md",
     // lo que encontró el pase adversarial: una opción de git que escribe y no se ve, y un texto que `node -e` corre
     "X=--output=scripts/chico.js; git show HEAD:scripts/con.js $X; node scripts/chico.js ./scripts/sin.js",
@@ -758,3 +794,13 @@ test('T-1150 T5 NoExecBit_KnownReadersThatRun_Block', () => sinBitDeEjecucion(()
     'python3 scripts/otro.py ./scripts/sin.js',
   ]) assert.strictEqual(correr(`${cmd}${cmd.startsWith('python3 -') ? '\njq . scripts/sin.js' : ''}`), FRENO, cmd);
 }));
+
+test('T-1150 T6 QuietCommand_GitMergeAndPush_OnlyPlainNames', () => {
+  const { comandoQuieto } = require(path.join(SCRIPTS, 'lib', 'bash-gate-loop-values.js'));
+  for (const cmd of ['git merge --no-edit -q origin/main', 'git push -q', 'git push -u origin HEAD:wt/otra']) assert.ok(comandoQuieto(`${cmd}; jq . scripts/sin.js`), cmd);
+  // una estrategia con otro nombre corre el programa `git-merge-<nombre>`, y una dirección o una opción de `push`, otro
+  for (const cmd of ['git merge -s otra origin/main', 'git merge --strategy=otra origin/main', 'git merge $X',
+    'git push ext::programa main', 'git push ../copia main', 'git push --receive-pack=programa origin main', 'git push $X main']) {
+    assert.strictEqual(comandoQuieto(`${cmd}; jq . scripts/sin.js`), false, cmd);
+  }
+});
