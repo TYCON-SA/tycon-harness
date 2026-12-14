@@ -543,9 +543,9 @@ function zonaTocada(cmd, cwd, stateDir, { carpeta, nombres, pieza, enTexto = nul
  * dentro del guion de `sed` no corta) y también detrás de `xargs`, `find -exec`, las palabras del shell (`{`, `if`…) y
  * adentro de `bash -c '…'`, `$(…)` y las comillas invertidas. El programa de un `node -e '…'` que no puede correr
  * otro proceso, en un comando donde nada corre lo que imprime o escribe, no se lee como comandos: un `sed -i` adentro
- * de uno de sus textos es texto (`programasSinProcesos`).
+ * de uno de sus textos es texto (`programasSinProcesos`), y tampoco los `textos` que se pasan (bash-gate-editor-words.js).
  */
-function editaEnSitio(cmd) {
+function editaEnSitio(cmd, { textos = null } = {}) {
   const opcionI = (w) => /^-[A-Za-z0-9]*i/.test(w) || /^--in-place\b/.test(w);
   const programas = programasSinProcesos(cmd);
   const ver = (texto, nivel) => {
@@ -563,7 +563,7 @@ function editaEnSitio(cmd) {
         if (k === 0 && (c === 'ed' || c === 'ex')) return true;
       }
       const citados = textosCitados(tramo, cmd);
-      if (nivel < 2) for (const w of words) if (/\s/.test(w) && !citados.has(w) && !programas.has(w) && ver(w, nivel + 1)) return true;
+      if (nivel < 2) for (const w of words) if (/\s/.test(w) && !citados.has(w) && !(textos && textos.has(w)) && !programas.has(w) && ver(w, nivel + 1)) return true;
     }
     return false;
   };

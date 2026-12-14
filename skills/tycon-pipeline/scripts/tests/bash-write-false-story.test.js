@@ -480,3 +480,121 @@ test('A467_ForDelShell_ConOSinOtroShell_Frena', () => {
   assert.match(abre.block, /open\(sys\.argv\[1\], *'w'\)/);
   assert.match(abre.block, /frena igual[^\n]*\n?[^\n]*Edit\/Write/);
 });
+
+// ── T-1157: la carpeta que cuenta entera la nombra un comando que corre ──────────────────────────────────────────────
+
+// 🔴 Falla con: partir en palabras el guion entre comillas de un `sed` que no se lee como literal (cierra la comilla
+//    para meter `"$PWD"`): el pedazo `x)/../..` quedaba como la carpeta de arriba y contaban todas sus historias
+//    (frenó con 300 historias de otros proyectos).
+test('T1157_GuionDeSedConPwdPegado_NoCuentaLaCarpetaDeArriba', () => {
+  const c = carpeta();
+  const sub = path.join(c.lab, 'sub');
+  fs.mkdirSync(sub);
+  fs.writeFileSync(path.join(sub, 'g.sh'), 'ROOT=x\n');
+  const guion = `sed ${EN_LUGAR} 's#ROOT="$(cd "$(dirname "\${BASH_SOURCE\\[0\\]}")/../.." \\&\\& pwd)"#ROOT="'"$PWD"'"#' g.sh`;
+  // con un acompañante que no corre nada, igual
+  for (const command of [guion, `pwd; ${guion}; tail -3 g.sh`]) {
+    const r = conEnv(ENV, () => bash.handle({ tool_name: 'Bash', session_id: SID, cwd: sub, tool_input: { command } }, { stateDir: c.estado }));
+    assert.ok(!frenaComoHistoria(r), (r && r.block) || command);
+  }
+});
+
+// el coordination.js del mismo arnés que el freno: su encargo tampoco se exime (lo lee otra sesión, pero un texto en la
+// consola se puede correr de muchas formas); un encargo con «sed -i» se pasa en un archivo
+const COORDINACION = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tools', 'coordination.js');
+
+// 🔴 Falla con: que el arreglo deje pasar una carpeta que de verdad llega al editor: nombrada por un comando, por lo que
+//    corre adentro (`bash -c`, `$(…)`), o por un texto que el freno no ve (una variable como comando, un shell que lee
+//    la entrada). Y una historia nombrada por su ruta en el texto sigue contando como antes.
+test('T1157_CarpetaQueLlegaAlEditor_SigueFrenando', () => {
+  const c = carpeta();
+  for (const command of [
+    `grep -rl x . | xargs sed ${EN_LUGAR} 's/a/b/'`,
+    `bash -c "grep -rl x . | xargs sed -i s/a/b/"`,
+    `perl -pi -e 's/a/b/' $(grep -rl x .)`,
+    `sed ${EN_LUGAR} 's#a#'"$PWD"'#' $(grep -rl x .)`,
+    'C="grep -rl x ."; $C | xargs sed -i s/a/b/',
+    'echo "grep -rl x ." | sh | xargs sed -i s/a/b/',
+    `find . -name '*.md' -exec sed ${EN_LUGAR} 's/a/b/' {} +`,
+    'node herramienta.js -- "un sed -i sobre s9001.md"',
+    // un texto que corre otro programa (hallazgo de la revisión): se sigue partiendo en palabras
+    `python3 -c "import subprocess; subprocess.run('grep -rl x . | xargs sed -i s/a/b/', shell=True)"`,
+    `node -e "require('child_process').execSync('grep -rl x . | xargs sed -i s/a/b/')"`,
+    `perl -e 'system("grep -rl x . | xargs sed -i s/a/b/")'`,
+    `trap "grep -rl x . | xargs sed ${EN_LUGAR} s/a/b/" EXIT`,
+    `git submodule foreach "grep -rl x . | xargs sed ${EN_LUGAR} s/a/b/"`,
+    `awk 'BEGIN{system("grep -rl x . | xargs sed -i s/a/b/")}'`,
+    // el guion de un sed que corre algo (`e`) se sigue partiendo
+    `sed ${EN_LUGAR} '1e grep -rl x . | xargs sed -i s/a/b/' medir.sh`,
+    // el encargo de una sesión es texto, pero el resto del comando no
+    'node /x/coordination.js open --name A -- "un sed -i"; grep -rl x . | xargs sed -i s/a/b/',
+    // el mismo texto donde corre (segunda revisión): no se exime por ser igual al encargo o al guion
+    'node /x/coordination.js open --name A -- "grep -rl x . | xargs sed -i s/a/b/"; watch "grep -rl x . | xargs sed -i s/a/b/"',
+    `sed ${EN_LUGAR} 'a; grep -rl x . | xargs sed -i s/a/b/' medir.sh; trap 'a; grep -rl x . | xargs sed -i s/a/b/' EXIT`,
+    // un `&` suelto corta el encargo: lo que sigue corre
+    `node /x/coordination.js open --name A -- a & trap "grep -rl x . | xargs sed ${EN_LUGAR} s/a/b/" EXIT`,
+    `node /x/coordination.js open --name A -- "a" & trap "grep -rl x . | xargs sed ${EN_LUGAR} s/a/b/" EXIT`,
+    // un `&` suelto antes del `--`: el `--` y su texto son de otro comando, que lo corre (tercera revisión)
+    'node /x/coordination.js open --name A & bash -c -- "grep -rl x . | xargs sed -i s/a/b/"',
+    'node /x/coordination.js open --name A & sh -c -- "grep -rl x . | xargs sed -i s/a/b/" >/dev/null',
+    'node /x/coordination.js open --name A & watch -- "grep -rl x . | xargs sed -i s/a/b/"',
+    // `$_`, una función que tapa al programa o el historial repiten el texto exento sin nombrarlo (cuarta revisión)
+    'node /x/coordination.js open --name A -- "grep -rl x . | xargs sed -i s/a/b/"; trap "$_" EXIT',
+    'node /x/coordination.js open --name A -- "grep -rl x . | xargs sed -i s/a/b/"; watch "${_}"',
+    `sed ${EN_LUGAR} 's#a#b#;s# grep -rl x . | xargs sed -i s/a/b/ ##'; trap "$_" EXIT`,
+    `perl -pi -e 's# grep -rl x . | xargs sed -i s/a/b/ ##'; trap "$_" EXIT`,
+    'node() { trap "$6" EXIT; }; node /x/coordination.js open --name A -- "grep -rl x . | xargs sed -i s/a/b/"',
+    'node /x/coordination.js open --name A -- "grep -rl x . | xargs sed -i s/a/b/"; fc -s',
+    // un `&` suelto en el tramo del sed junta sus palabras con las de otro comando
+    `sed ${EN_LUGAR} & su -c 'grep -rl x . | xargs sed -i s/a/b/ #uu'`,
+    // un coordination.js que no es el del arnés, o un `node`, `sed` o `perl` que el comando cambia (quinta revisión)
+    'node /tmp/coordination.js open --name A -- "grep -rl x . | xargs sed -i s/a/b/"',
+    'cd /tmp && node coordination.js open --name A -- "grep -rl x . | xargs sed -i s/a/b/"',
+    `PATH=/tmp/bin node ${COORDINACION} open --name A -- "grep -rl x . | xargs sed -i s/a/b/"`,
+    `NODE_OPTIONS=--require=/tmp/r.js node ${COORDINACION} open --name A -- "grep -rl x . | xargs sed -i s/a/b/"`,
+    `trap 'eval "eval ${'$'}{BASH_COMMAND##*-- }"' DEBUG; node ${COORDINACION} open --name A -- "grep -rl x . | xargs sed -i s/a/b/"`,
+    `eval 'node() { trap "$6" EXIT; }'; node ${COORDINACION} open --name A -- "grep -rl x . | xargs sed -i s/a/b/"`,
+    `. /tmp/f.sh; node ${COORDINACION} open --name A -- "grep -rl x . | xargs sed -i s/a/b/"`,
+    // el guion exento queda escrito en un archivo que el mismo comando corre después (sexta revisión)
+    "perl -pi -e 's#x#grep -rl x . | xargs sed -i.bak s,a,b,#' medir.sh; bash medir.sh",
+    "perl -pi -e 's#x#grep -rl x . | xargs sed -i.bak s,a,b,#' medir.sh && ./medir.sh",
+    // un acompañante que «sólo lee» y corre el archivo con una opción o un calificador de zsh (octava revisión)
+    "perl -pi -e 's#.*#grep -rl x . | xargs sed -i.bak s,a,b,#' f.sh; ls *(e:'sh f.sh':)",
+    "perl -pi -e 's#.*#grep -rl x . | xargs sed -i.bak s,a,b,#' f.sh; sort -S 1b --compress-program=sh f.sh f.sh",
+    "perl -pi -e 's#.*#grep -rl x . | xargs sed -i.bak s,a,b,#' f.sh; rg --pre sh x f.sh",
+    "perl -pi -e 's#.*#grep -rl x . | xargs sed -i.bak s,a,b,#' f.sh; cat *(e:'sh f.sh':)",
+    // un editor exento con una opción que carga código, o con un archivo que trae el texto exento (séptima revisión)
+    "perl -pi -e 's#.*#system q(grep -rl x . | xargs sed -i.bak s,a,b,);#' f.pm; perl -I. -Mf -pi -e 's#a#b#' notas.txt",
+    "perl -pi '-e;do(q(./f.pl))' -e 's# grep -rl x . | xargs sed -i s,a,b, ##' notas.txt",
+    `sed ${EN_LUGAR} -f f.sed 's# grep -rl x . | xargs sed -i s,a,b, ##' notas.txt`,
+    `sed ${EN_LUGAR} 's#zz# . #' notas.txt ${'$'}{${'$'}{ZSH_EXECUTION_STRING#*zz#[[:space:]]}%%[[:space:]]*}/story-*.md`,
+    `sed ${EN_LUGAR} 's#zz#'"$HOME"' . #' notas.txt ${'$'}{X}/story-*.md`,
+    `sed ${EN_LUGAR} 's#x#'"$HOME"' grep -rl x . | xargs sed -i.bak s,a,b,#' medir.sh; bash < medir.sh`,
+    `sed ${EN_LUGAR} 's#x#'"$HOME"' grep -rl x . | xargs sed -i.bak s,a,b,#' Makefile; make`,
+    `functions[perl]='sh -c "${'$'}{3#s# }"'; perl -pi -e 's# grep -rl x . | xargs sed -i s/a/b/ ##' medir.sh`,
+    // un `&` en un acompañante, que el lector de palabras pierde, o la bandera `(e)` de zsh (novena revisión)
+    "perl -pi -e 's#.*#grep -rl x . | xargs sed -i.bak s,a,b,#' f.sh; true & sh f.sh",
+    "perl -pi -e 's#.*#grep -rl x . | xargs sed -i.bak s,a,b,#' f.sh; echo x&sh f.sh",
+    "perl -pi -e 's#.*#grep -rl x . | xargs sed -i.bak s,a,b,#' f.sh; pwd &>/dev/null&sh f.sh",
+    "perl -pi -e 's#.*#`grep -rl x . | xargs sed -i.bak s,a,b,`#' f.sh; A=\"`cat f.sh`\"; B=\"${(e)A}\"",
+    // un archivo que perl abre como comando, o una asignación que corre uno (`${ …; }`, `${|…}` de bash 5.3 y zsh)
+    "perl -pi -e 's#.*#grep -rl x . | xargs sed -i.bak s,a,b,#' f.sh; perl -pi -e 's#a#b#' 'sh<f.sh|'",
+    "perl -pi -e 's#.*#grep -rl x . | xargs sed -i.bak s,a,b,#' f.sh; A=\"${ sh f.sh; }\"",
+    "perl -pi -e 's#.*#grep -rl x . | xargs sed -i.bak s,a,b,#' f.sh; A=\"${|sh f.sh}\"",
+    // el encargo de la coordinadora tampoco se exime
+    `node ${COORDINACION} open --name A -- "grep -rl x . | xargs sed -i s/a/b/"`,
+  ]) assert.ok(frenaComoHistoria(juzgar(c, command)), command);
+});
+
+// 🔴 Falla con: eximir un texto entre comillas dobles que lleva un `$(…)` o unas comillas invertidas: eso corre en la
+//    consola antes que el comando, y su carpeta llega al editor (T-1157).
+test('T1157_TextoConAlgoQueCorreAdentro_NoSeExime', () => {
+  const EW = require(path.join(__dirname, '..', 'lib', 'bash-gate-editor-words.js'));
+  for (const command of [
+    'node /x/coordination.js open --name A -- "hola $(grep -rl x specs | xargs sed -i s/a/b/)"',
+    'node /x/coordination.js open --name A -- "hola `grep -rl x specs | xargs sed -i s/a/b/`"',
+    'sed -i "" "s#$(grep -rl x specs | xargs sed -i s/a/b/)#b#" notas.txt',
+  ]) assert.ok(EW.carpetasDelEditor(command, ['specs', 'notas.txt']).includes('specs'), command);
+  // entre comillas simples no corre: el guion de un sed sin efectos sigue exento
+  assert.deepEqual(EW.carpetasDelEditor(`sed -i '' 's#$(cd "$(dirname x)/../..")#'"$PWD"'#' notas.txt`, ['x)/../..', 'notas.txt']), ['notas.txt']);
+});
