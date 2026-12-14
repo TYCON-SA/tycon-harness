@@ -17,7 +17,8 @@
 #   (f) con .tycon-team.json ilegible no se borra nada de la capa en Codex, y se dice.
 #   (g) un cambio sólo de la capa cambia la huella, que sigue teniendo cinco partes y nombra el commit de la capa.
 #   (h) sin capa, la huella de esta rama es la MISMA cadena que la de main sobre el mismo árbol.
-#   (i) uninstall: ningún .toml de la capa queda en $CODEX_HOME.
+#   (i) uninstall: ningún .toml de la capa queda en $CODEX_HOME, salvo los que editó la persona (T-1139): el de un revisor que
+#       la capa ya sacó —que el registro ya no nombra— y el de uno que la capa todavía trae. Los dos se dicen.
 #
 # Laboratorio: scripts/tests/lib/harness-lab.sh. Nunca ~/.claude, ~/.codex ni el checkout real. Sin pipes sobre el comando medido.
 # Uso: bash scripts/tests/harness-team-codex.test.sh
@@ -164,10 +165,19 @@ rm -f "$MAINFP"
 # (i) uninstall: lo que el registro dice que escribió la capa (el editado a mano de (e) ya es del dev y no está ahí)
 REGISTRADOS="$(j "$(REC)" "' '.join(sorted(d['files']))")"
 [ -n "$REGISTRADOS" ] && ok "(i) antes de desinstalar, el registro nombra: $REGISTRADOS" || mal "(i) el registro está vacío antes de desinstalar"
+# los dos editados: el de (e), que salió del registro, y el perfil de uno que sigue en la capa
+cp "$CODEX_HOME/agents/rev-capa-dos.toml" "$BASE/editado-afuera.toml" 2>/dev/null || mal "(i) el editado de (e) ya no está antes de desinstalar"
+printf '# editado a mano\n' >> "$CODEX_HOME/rev-capa-cinco.config.toml"
+cp "$CODEX_HOME/rev-capa-cinco.config.toml" "$BASE/editado-adentro.toml"
+[ -f "$CODEX_HOME/lab-advisor.config.toml" ] && [ -f "$CODEX_HOME/agents/lab-advisor.toml" ] && ok "(i) antes de desinstalar están los dos archivos del revisor de la versión" || mal "(i) falta el revisor de la versión antes de desinstalar"
 OUT="$(harness_release uninstall --yes 2>&1)"; RC=$?
 [ "$RC" = 0 ] && ok "(i) uninstall sale 0" || mal "(i) uninstall salió $RC: $OUT"
-QUEDAN=""; for r in $REGISTRADOS; do [ -e "$CODEX_HOME/$r" ] && QUEDAN="$QUEDAN $r"; done
-[ -z "$QUEDAN" ] && ok "(i) ningún .toml que escribió la capa queda en \$CODEX_HOME" || mal "(i) quedan:$QUEDAN"
+QUEDAN=""; for r in $REGISTRADOS lab-advisor.config.toml agents/lab-advisor.toml; do [ "$r" != rev-capa-cinco.config.toml ] && [ -e "$CODEX_HOME/$r" ] && QUEDAN="$QUEDAN $r"; done
+[ -z "$QUEDAN" ] && ok "(i) ningún .toml sin editar que escribió el arnés queda en \$CODEX_HOME" || mal "(i) quedan:$QUEDAN"
+cmp -s "$BASE/editado-afuera.toml" "$CODEX_HOME/agents/rev-capa-dos.toml" && ok "(i) el editado a mano de un revisor que la capa ya sacó queda, byte a byte" || mal "(i) uninstall borró o cambió agents/rev-capa-dos.toml, editado a mano"
+cmp -s "$BASE/editado-adentro.toml" "$CODEX_HOME/rev-capa-cinco.config.toml" && ok "(i) …y el de uno que la capa todavía trae, también" || mal "(i) uninstall borró o cambió rev-capa-cinco.config.toml, editado a mano"
+DEJA="${OUT#*deja:}"
+case "$DEJA" in *agents/rev-capa-dos.toml*) case "$DEJA" in *rev-capa-cinco.config.toml*) ok "(i) …y los dos se dicen en «deja»" ;; *) mal "(i) no dice que deja rev-capa-cinco.config.toml: $OUT" ;; esac ;; *) mal "(i) no dice que deja agents/rev-capa-dos.toml: $OUT" ;; esac
 [ "$(cat "$CODEX_HOME/rev-capa-tres.config.toml" 2>/dev/null)" = "# el perfil propio del dev" ] && ok "(i) …y el del dev sigue" || mal "(i) uninstall se llevó el archivo del dev"
 
 echo
