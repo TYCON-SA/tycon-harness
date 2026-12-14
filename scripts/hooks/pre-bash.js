@@ -38,7 +38,9 @@ function parseArgs(argv) {
 }
 
 function stateDirOf(home = os.homedir()) {
-  try { return require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')).stateDir(home); } catch { return path.join(home, '.claude', '.tycon-pipeline'); }
+  // sin el lector de la carpeta del estado, los frenos corren igual: su carpeta de trabajo y el registro van a la
+  // carpeta temporal (un freno que no arranca por eso dejaría pasar el comando)
+  try { return require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')).stateDir(home); } catch { return path.join(os.tmpdir(), 'tycon-pre-bash'); }
 }
 
 // con la marca que lee el aviso de fallas del arranque (scripts/hooks/hook-failures-notice.js): FAILED OPEN cuando los
