@@ -17,7 +17,7 @@ const {
 
 // la ruta de marker.js en los comandos que se le dan a una persona: en Windows con «/» y citada si hace falta, para que se
 // pueda copiar en el bash de Git, donde una «\» es un escape
-const { consolePath } = require('./portable-tools.js');
+const { consolePath, consoleArg } = require('./portable-tools.js');
 const MARKER_CLI = consolePath(MARKER_JS);
 
 // La carpeta de la corrida, creada si falta. En el chequeo antes de la ventana no se crea: alcanza con que la story dé
@@ -392,7 +392,8 @@ function cmdWaiveCritical(argv) {
     if (waiver.esWindows()) waiver.dentroDeLaVentana();
     if (!waiver.hasTty()) {
       console.error('🔒 marker.js waive-critical --terminal BLOQUEADO — necesita una terminal de verdad: lo corre el dev, no el agente.');
-      console.error(`     node ${MARKER_CLI} waive-critical ${argv.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`);
+      // cada argumento citado: un motivo con «"», «$» o una comilla invertida llega igual al comando copiado (T-1155)
+      console.error(`     node ${MARKER_CLI} waive-critical ${argv.map(consoleArg).join(' ')}`);
       process.exit(2);
     }
     let resp;
@@ -1064,7 +1065,7 @@ function cmdMarkTested(argv) {
     if (waiver.esWindows()) waiver.dentroDeLaVentana();
     if (!waiver.hasTty()) {
       console.error('🔒 marker.js mark-tested --terminal BLOQUEADO — necesita una terminal de verdad: lo corre la persona que probó, no el agente.');
-      console.error(`     node ${MARKER_CLI} mark-tested ${argv.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`);
+      console.error(`     node ${MARKER_CLI} mark-tested ${argv.map(consoleArg).join(' ')}`);
       process.exit(2);
     }
     let resp;
