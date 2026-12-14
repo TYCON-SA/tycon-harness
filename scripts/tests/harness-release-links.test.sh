@@ -60,7 +60,7 @@ ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 BASE="$(mktemp -d)"
 # (los nombres del lugar salen de su definición: no se escriben a mano)
-LEGACY_NAME="$(node -p "require('$RAIZ/scripts/setup/harness/tycon-home.js').LEGACY_PLACE_NAME")"
+LEGACY_NAME="$(node -p "require(process.argv[1]).LEGACY_PLACE_NAME" "$RAIZ/scripts/setup/harness/tycon-home.js")"
 case "$BASE" in *"$LEGACY_NAME"*|*agent-skills*|*/.claude*) echo "❌ harness-release-links: el laboratorio cayó en ${BASE}"; exit 1 ;; esac
 # al salir, también lo que quedó suelto del laboratorio (un servidor de juguete que no llegó a morir): todo lo que nombra
 # su carpeta, antes de borrarla
@@ -71,7 +71,7 @@ estado() { j "$(ESTADO)" "$1"; }
 LOG() { printf '%s' "$LAB_HOME/.claude/.tycon-pipeline/harness/startup.log"; }
 TYCON_DIR() { printf '%s' "$LAB_HOME/.tycon"; }
 PROGRAM() { printf '%s' "$LAB_HOME/.claude/.tycon-pipeline/harness"; }
-PLACE_NAME="$(node -p "require('$RAIZ/scripts/setup/harness/tycon-home.js').PLACE_NAME")"
+PLACE_NAME="$(node -p "require(process.argv[1]).PLACE_NAME" "$RAIZ/scripts/setup/harness/tycon-home.js")"
 # a dónde apunta un enlace, sin seguirlo (vacío si no es un enlace)
 destino() { [ -L "$1" ] && readlink "$1"; }
 # la versión del árbol al que lleva un nombre (siguiendo el enlace)

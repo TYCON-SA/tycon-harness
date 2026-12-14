@@ -19,6 +19,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { sh, shellPath } = require('./lib/shell-path.js');
 
 const RAIZ = path.join(__dirname, '..', '..');
 const HOOK = path.join(RAIZ, 'scripts', 'hooks', 'safety-guard-pre.sh');
@@ -1861,11 +1862,11 @@ test('8.140 T7 SafetyEscape_PasoCubierto_NoPasaPorLaFrase @story-8.140 @ac-1 @ac
 test('CatalogScripts_ReachTheWindow_IncludesDesignateAndUndesignate (T30) @story-8.207 @ac-25', () => {
   const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
   const M = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
-  assert.deepStrictEqual([...ow.firmasDelComando(`node ${M} designate-relay`)], ['designation-set']);
-  assert.deepStrictEqual([...ow.firmasDelComando(`node ${M} withdraw-relay`)], ['designation-withdraw']);
+  assert.deepStrictEqual([...ow.firmasDelComando(sh`node ${M} designate-relay`)], ['designation-set']);
+  assert.deepStrictEqual([...ow.firmasDelComando(sh`node ${M} withdraw-relay`)], ['designation-withdraw']);
   // con la frase de respaldo no hay firma acá: la pide después confirm-designation
-  assert.deepStrictEqual([...ow.firmasDelComando(`node ${M} designate-relay --approved-by 'el dev' --quote 'Esta sesión es la coordinadora'`)], []);
-  assert.strictEqual(ow.canonicaDe(`node ${M} designate-relay`).id, 'designation-set');
+  assert.deepStrictEqual([...ow.firmasDelComando(sh`node ${M} designate-relay --approved-by 'el dev' --quote 'Esta sesión es la coordinadora'`)], []);
+  assert.strictEqual(ow.canonicaDe(sh`node ${M} designate-relay`).id, 'designation-set');
 });
 
 // FrenoDeSeguridad_RenglonForjado_NoApruebaNada
@@ -2135,23 +2136,23 @@ test('T11 EscC1_MutationCheckOff_AsksSignature @story-8.256 @ac-10 @ac-15 @ac-26
   const pasada = arbolConCorte('2000-01-01');
   const futura = arbolConCorte('2099-01-01');
   const m = path.join(pasada.dir, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
-  const linea = `TYCON_MUTATION_CHECK=off node ${m} complete-step run-tests`;
-  for (const cmd of [linea, `export TYCON_MUTATION_CHECK=off; node ${m} complete-step run-tests`, `TYCON_MUTATION_CHECK=OFF node ${m} complete-step run-tests`]) {
+  const linea = sh`TYCON_MUTATION_CHECK=off node ${m} complete-step run-tests`;
+  for (const cmd of [linea, sh`export TYCON_MUTATION_CHECK=off; node ${m} complete-step run-tests`, sh`TYCON_MUTATION_CHECK=OFF node ${m} complete-step run-tests`]) {
     for (const permisos of ['bypassPermissions', 'default']) {
       const r = freno(cmd, { hook: pasada.hook, permisos });
       assert.notStrictEqual(veredicto(r), 'allow', `${cmd} (${permisos}): ${r.stderr}`);
       if (veredicto(r) === 'deny') assert.match(r.stderr, /ESC-C1/, cmd);
     }
   }
-  const envFile = freno(`node --env-file=f ${m} complete-step run-tests`, { hook: pasada.hook });
+  const envFile = freno(sh`node --env-file=f ${m} complete-step run-tests`, { hook: pasada.hook });
   assert.strictEqual(envFile.status, 2, envFile.stderr);
   assert.match(envFile.stderr, /ESC-C1/);
   // `=0` no apaga nada: ni firma ni renglón
-  const cero = freno(`TYCON_MUTATION_CHECK=0 node ${m} complete-step run-tests`, { hook: pasada.hook });
+  const cero = freno(sh`TYCON_MUTATION_CHECK=0 node ${m} complete-step run-tests`, { hook: pasada.hook });
   assert.strictEqual(veredicto(cero), 'allow', cero.stderr);
   assert.strictEqual(renglonesDe(cero.home).filter((x) => x.kind === 'ESCAPE_NOTICE_PERIOD').length, 0);
   // antes del corte: pasa, le avisa a la persona y deja el renglón
-  const antes = freno(linea.replace(pasada.dir, futura.dir), { hook: futura.hook, permisos: 'bypassPermissions' });
+  const antes = freno(linea.replace(shellPath(pasada.dir), shellPath(futura.dir)), { hook: futura.hook, permisos: 'bypassPermissions' });
   assert.strictEqual(veredicto(antes), 'allow', antes.stderr);
   assert.match(antes.stdout, /desde 2099-01-01 esto pide la firma del dueño/);
   assert.deepStrictEqual(renglonesDe(antes.home).filter((x) => x.kind === 'ESCAPE_NOTICE_PERIOD').map((x) => x.variable), ['TYCON_MUTATION_CHECK']);
@@ -2166,8 +2167,8 @@ test('T11b EscC1_ExportSameAsInline @story-8.256 @ac-10 @ac-12', () => {
   const m = path.join(pasada.dir, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
   const p = path.join(pasada.dir, 'skills', 'tycon-pipeline', 'scripts', 'pipeline.js');
   const casos = [
-    [`TYCON_MUTATION_CHECK=off node ${m} complete-step run-tests`, [`export TYCON_MUTATION_CHECK=off; node ${m} complete-step run-tests`, `export TYCON_MUTATION_CHECK=off && node ${m} complete-step run-tests`]],
-    [`TYCON_STORY_REVIEW=0 node ${p} validators --story s.md --repo .`, [`export TYCON_STORY_REVIEW=0 && node ${p} validators --story s.md --repo .`]],
+    [sh`TYCON_MUTATION_CHECK=off node ${m} complete-step run-tests`, [sh`export TYCON_MUTATION_CHECK=off; node ${m} complete-step run-tests`, sh`export TYCON_MUTATION_CHECK=off && node ${m} complete-step run-tests`]],
+    [sh`TYCON_STORY_REVIEW=0 node ${p} validators --story s.md --repo .`, [sh`export TYCON_STORY_REVIEW=0 && node ${p} validators --story s.md --repo .`]],
   ];
   for (const [enLinea, conExport] of casos) {
     for (const permisos of ['bypassPermissions', 'default']) {
@@ -2187,12 +2188,12 @@ test('T11b EscC1_ExportSameAsInline @story-8.256 @ac-10 @ac-12', () => {
 test('T13 EscC1_StoryReviewZero_AsksSignature @story-8.256 @ac-12', () => {
   const pasada = arbolConCorte('2000-01-01');
   const p = path.join(pasada.dir, 'skills', 'tycon-pipeline', 'scripts', 'pipeline.js');
-  const r = freno(`TYCON_STORY_REVIEW=0 node ${p} validators --story s.md --repo .`, { hook: pasada.hook });
+  const r = freno(sh`TYCON_STORY_REVIEW=0 node ${p} validators --story s.md --repo .`, { hook: pasada.hook });
   assert.notStrictEqual(veredicto(r), 'allow', r.stderr);
   if (veredicto(r) === 'deny') assert.match(r.stderr, /ESC-C1/);
   else assert.match(r.stdout, /permissionDecision/);
   for (const sub of ['validators', 'validadores']) {
-    const e = freno(`node --env-file=f ${p} ${sub} --story s.md --repo .`, { hook: pasada.hook });
+    const e = freno(sh`node --env-file=f ${p} ${sub} --story s.md --repo .`, { hook: pasada.hook });
     assert.strictEqual(e.status, 2, `${sub}: ${e.stderr}`);
     assert.match(e.stderr, /ESC-C1/, sub);
   }

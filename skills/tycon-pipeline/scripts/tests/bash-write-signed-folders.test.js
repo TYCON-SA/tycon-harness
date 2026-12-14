@@ -23,6 +23,7 @@ process.env.HOME = CASA;
 process.env.USERPROFILE = CASA;
 process.on('exit', () => fs.rmSync(CASA, { recursive: true, force: true }));
 
+const { sh } = require('../../../../scripts/tests/lib/shell-path.js');
 const bash = require(path.join(__dirname, '..', 'on-bash-write-gate.js'));
 const SID = 'sesion-t572';
 const FECHA = '2026-01-01T10:00:00';
@@ -75,7 +76,7 @@ test('T1 BorrarOMoverLaCarpetaDeExenciones_Frena — rm, mv, git rm, git mv, fin
     'rm -rf .tycon/exemptions', 'rm -rf .tycon/exemptions/', 'rm -r ./.tycon/exemptions', 'sudo rm -rf .tycon/exemptions',
     'mv .tycon/exemptions /tmp/x', 'mv .tycon/exemptions .tycon/viejas', 'git rm -r .tycon/exemptions', 'git rm -r -q .tycon/exemptions/',
     'git mv .tycon/exemptions .tycon/x', "find .tycon/exemptions -name '*.json' -delete", 'trash .tycon/exemptions',
-    "bash -c 'rm -rf .tycon/exemptions'", `rm -rf ${lab.repo}/.tycon/exemptions`, 'rm -rf "$PWD/.tycon/exemptions"',
+    "bash -c 'rm -rf .tycon/exemptions'", sh`rm -rf ${lab.repo}/.tycon/exemptions`, 'rm -rf "$PWD/.tycon/exemptions"',
   ]) frena(lab, cmd, EXENCION);
   assert.ok(fs.existsSync(path.join(lab.repo, '.tycon', 'exemptions', 'abc.json')), 'la firma sigue ahí');
 });
@@ -121,7 +122,7 @@ test('T6 LeerCopiarOBorrarOtraCosa_Pasa — mirar las firmas, copiarlas afuera, 
 
 test('T7 ElRepoEnteroOFueraDeUnRepo_Pasa — las firmas commiteadas siguen en el historial; sin git no son de un repo', (t) => {
   const lab = laboratorio(t);
-  pasa(lab, `rm -rf ${lab.repo}`, lab.raiz);
+  pasa(lab, sh`rm -rf ${lab.repo}`, lab.raiz);
   pasa(lab, 'rm -rf repo', lab.raiz);
   const suelta = path.join(lab.raiz, 'sin-git');
   fs.mkdirSync(path.join(suelta, '.tycon', 'exemptions'), { recursive: true });
@@ -140,7 +141,7 @@ test('T8 CopiaConUnaFirmaSinCommitear_Frena — borrar la copia entera pierde la
   const wt = path.join(lab.raiz, 'repo-wt');
   git(lab.repo, 'worktree', 'add', '-q', '-b', 'wt/x', wt);
   fs.writeFileSync(path.join(wt, '.tycon', 'exemptions', 'nueva.json'), '{"firma":"sin commitear"}\n');
-  for (const cmd of [`rm -rf ${wt}`, `git worktree remove --force ${wt}`]) {
+  for (const cmd of [sh`rm -rf ${wt}`, sh`git worktree remove --force ${wt}`]) {
     const r = decidir(lab, cmd);
     assert.ok(r && r.block, `${cmd}: tiene que frenar`);
     assert.match(r.block, /CONSTANCIA SIN COMMITEAR/, r.block);
@@ -148,7 +149,7 @@ test('T8 CopiaConUnaFirmaSinCommitear_Frena — borrar la copia entera pierde la
   }
   git(wt, 'add', '-A');
   git(wt, 'commit', '-qm', 'la firma');
-  pasa(lab, `rm -rf ${wt}`);
+  pasa(lab, sh`rm -rf ${wt}`);
 });
 
 // Windows: los comandos de cmd y de PowerShell que el freno lee (`del`, `rd`, `rmdir /s`, `move`, `Remove-Item`,
@@ -236,7 +237,7 @@ test('T15 TerceraVueltaDelPase — & al fondo, git rm -n, una ruta con .. y ls |
   const suelta = path.join(lab.raiz, 'plana');
   fs.mkdirSync(path.join(suelta, '.tycon', 'exemptions'), { recursive: true });
   fs.writeFileSync(path.join(suelta, '.tycon', 'exemptions', 'a.json'), '{}\n');
-  pasa(lab, `rm -rf ${lab.repo}/../plana/.tycon/exemptions`, lab.raiz);
+  pasa(lab, sh`rm -rf ${lab.repo}/../plana/.tycon/exemptions`, lab.raiz);
 });
 
 // CodeQL (js/incomplete-sanitization): el nombre de cada carpeta entra a las expresiones escapado entero, barra invertida

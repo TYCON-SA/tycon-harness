@@ -345,13 +345,15 @@ function formaDeGitConfig(args) {
 
 // si el repo de un `git remote add origin` ya tiene origin, o es uno de juguete que el mismo comando acaba de crear
 const origen = require('./bash-gate-origin.js');
+const { recordado } = require('./bash-gate-decision-memo.js');
 
 function constanciasDeOtraRama(c, args, base, isControlApproval, extra = {}) {
   const { spawnSync } = require('child_process');
-  const git = (argv) => {
+  // todas son lecturas: dentro de una decisión, la misma pregunta se contesta una vez (lib/bash-gate-decision-memo.js, T-1106)
+  const git = (argv) => recordado('git', [base, ...argv].join('\0'), () => {
     const r = spawnSync('git', ['-C', base, ...argv], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
     return r.error || r.status !== 0 ? null : String(r.stdout);
-  };
+  });
   const tramo = String(extra.tramo || '');
   const anidado = extra.anidado || (() => []);
   const commit = (ref) => (git(['rev-parse', '--verify', '-q', '--end-of-options', `${ref}^{commit}`]) || '').trim() || null;

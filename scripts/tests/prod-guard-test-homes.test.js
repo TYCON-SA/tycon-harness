@@ -14,6 +14,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { sh } = require('./lib/shell-path.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const GUARD = path.join(ROOT, 'scripts', 'hooks', 'prod-access-guard.js');
@@ -44,10 +45,10 @@ test('CasaDePrueba_CopiasAfuera_NoSonEscrituras — una casa de prueba en la car
   const m = mundo(t);
   const prueba = path.join(m.lab, 'casa-de-prueba', T);
   for (const cmd of [
-    `cp README.md ${prueba}/`,
-    `mkdir -p ${prueba} && cp README.md ${prueba}/`,
-    `cp README.md ${prueba}/state/${IDX}`,
-    `cp README.md ${prueba}/${CAT}`,
+    sh`cp README.md ${prueba}/`,
+    sh`mkdir -p ${prueba} && cp README.md ${prueba}/`,
+    sh`cp README.md ${prueba}/state/${IDX}`,
+    sh`cp README.md ${prueba}/${CAT}`,
   ]) {
     const r = decide(m, cmd);
     assert.ok(!r.frena, `pasa: ${cmd}\n${r.err.split('\n').slice(0, 3).join('\n')}`);
@@ -58,8 +59,8 @@ test('CasaDePrueba_LoDeVerdad_SigueFrenando — la casa, un repo y lo que no se 
   const m = mundo(t);
   for (const cmd of [
     `cp README.md ~/${T}/${CAT}`,
-    `cp README.md ${m.casa}/${T}/state/${IDX}`,
-    `echo x > ${m.repo}/${T}/${CAT}`,
+    sh`cp README.md ${m.casa}/${T}/state/${IDX}`,
+    sh`echo x > ${m.repo}/${T}/${CAT}`,
     `cp README.md "$X"/${T}/state/${IDX}`,
   ]) assert.ok(decide(m, cmd).frena, `frena: ${cmd}`);
 });
@@ -68,20 +69,20 @@ test('ProgramaQueLee_ElIndice_NoEsEscritura — python o node que sólo leen; lo
   const m = mundo(t);
   const indice = path.join(m.casa, T, 'state', IDX);
   for (const cmd of [
-    `python3 -c "import json; print(len(json.load(open('${indice}'))))"`,
-    `python3 -c "import json; d = json.load(open('${indice}', 'r')); print(sorted(d))"`,
-    `node -e "console.log(Object.keys(JSON.parse(require('fs').readFileSync('${indice}', 'utf8'))))"`,
+    sh`python3 -c "import json; print(len(json.load(open('${indice}'))))"`,
+    sh`python3 -c "import json; d = json.load(open('${indice}', 'r')); print(sorted(d))"`,
+    sh`node -e "console.log(Object.keys(JSON.parse(require('fs').readFileSync('${indice}', 'utf8'))))"`,
   ]) {
     const r = decide(m, cmd);
     assert.ok(!r.frena, `pasa: ${cmd}\n${r.err.split('\n').slice(0, 3).join('\n')}`);
   }
   for (const cmd of [
-    `python3 -c "open('${indice}', 'w').write('x')"`,
-    `python3 -c "import os; os.remove('${indice}')"`,
-    `python3 -c "import json; json.dump({}, open('${indice}', mode='w'))"`,
-    `node -e "require('fs').writeFileSync('${indice}', 'x')"`,
-    `node -e "require('fs').unlinkSync('${indice}')"`,
-    `perl -e "unlink '${indice}'"`,
+    sh`python3 -c "open('${indice}', 'w').write('x')"`,
+    sh`python3 -c "import os; os.remove('${indice}')"`,
+    sh`python3 -c "import json; json.dump({}, open('${indice}', mode='w'))"`,
+    sh`node -e "require('fs').writeFileSync('${indice}', 'x')"`,
+    sh`node -e "require('fs').unlinkSync('${indice}')"`,
+    sh`perl -e "unlink '${indice}'"`,
   ]) assert.ok(decide(m, cmd).frena, `frena: ${cmd}`);
 });
 
@@ -104,9 +105,9 @@ test('LaboratorioDelPase_CatalogoDeJuguete_NoEsProduccion @fix-T-882', (t) => {
   const lab = laboratorio(t);
   const cat = path.join(lab, 'repo', T, CAT);
   for (const cmd of [
-    `cp README.md ${cat}`,
-    `printf '{}' > ${cat}`,
-    `mkdir -p ${path.join(lab, 'repo', T)} && printf '{}' > ${cat}`,
+    sh`cp README.md ${cat}`,
+    sh`printf '{}' > ${cat}`,
+    sh`mkdir -p ${path.join(lab, 'repo', T)} && printf '{}' > ${cat}`,
   ]) {
     const r = decide(m, cmd);
     assert.ok(!r.frena, `pasa: ${cmd}\n${r.err.split('\n').slice(0, 3).join('\n')}`);
@@ -115,12 +116,12 @@ test('LaboratorioDelPase_CatalogoDeJuguete_NoEsProduccion @fix-T-882', (t) => {
   if (process.platform !== 'win32' && fs.existsSync('/tmp')) {
     const enTmp = laboratorio(t, { raiz: '/tmp' });
     const corto = path.join('/tmp', path.basename(enTmp), 'repo', T, CAT);
-    for (const cmd of [`printf '{}' > ${corto}`, `printf '{}' > ${path.join(enTmp, 'repo', T, CAT)}`]) {
+    for (const cmd of [sh`printf '{}' > ${corto}`, sh`printf '{}' > ${path.join(enTmp, 'repo', T, CAT)}`]) {
       assert.ok(!decide(m, cmd).frena, `pasa: ${cmd}`);
     }
   }
   // un programa que lo escribe frena, como en una casa de prueba: su texto no es una ruta, y el freno no lo lee como una
-  assert.ok(decide(m, `node -e "require('fs').writeFileSync('${cat}', '{}')"`).frena, 'un programa que escribe el catálogo sigue frenando');
+  assert.ok(decide(m, sh`node -e "require('fs').writeFileSync('${cat}', '{}')"`).frena, 'un programa que escribe el catálogo sigue frenando');
 });
 
 test('LaboratorioDelPase_FueraDeLaCarpeta_SigueFrenando @fix-T-882 — sin marca, con remoto, anidado, con enlace o con comodín', (t) => {
@@ -136,19 +137,19 @@ test('LaboratorioDelPase_FueraDeLaCarpeta_SigueFrenando @fix-T-882 — sin marca
   // un enlace adentro del laboratorio que lleva al repo de verdad
   fs.symlinkSync(m.repo, path.join(bueno, 'otro'));
   for (const cmd of [
-    `cp README.md ${path.join(sinMarca, 'repo', T, CAT)}`,
-    `cp README.md ${path.join(conRemoto, 'repo', T, CAT)}`,
-    `cp README.md ${path.join(anidado, 'repo', T, CAT)}`,
-    `cp README.md ${path.join(bueno, 'otro', T, CAT)}`,
-    `cp README.md ${path.join(bueno, 'repo', T)}/*`,
-    `cp README.md ${path.join(m.repo, T, CAT)}`,
+    sh`cp README.md ${path.join(sinMarca, 'repo', T, CAT)}`,
+    sh`cp README.md ${path.join(conRemoto, 'repo', T, CAT)}`,
+    sh`cp README.md ${path.join(anidado, 'repo', T, CAT)}`,
+    sh`cp README.md ${path.join(bueno, 'otro', T, CAT)}`,
+    sh`cp README.md ${path.join(bueno, 'repo', T)}/*`,
+    sh`cp README.md ${path.join(m.repo, T, CAT)}`,
     `cp README.md ~/${T}/${CAT}`,
     // `..` detrás de un enlace: el texto se normaliza a la carpeta del laboratorio, el shell escribe en el repo
-    `cp README.md ${path.join(bueno, 'otro')}/../${T}/${CAT}`,
-    `cp README.md ${path.join(bueno, 'otro')}/../repo/${T}/${CAT}`,
+    sh`cp README.md ${path.join(bueno, 'otro')}/../${T}/${CAT}`,
+    sh`cp README.md ${path.join(bueno, 'otro')}/../repo/${T}/${CAT}`,
     // un enlace que el mismo comando crea, o una carpeta que todavía no existe
-    `ln -s ${m.repo} ${path.join(bueno, 'h')} && cp README.md ${path.join(bueno, 'h', T, CAT)}`,
-    `mkdir -p ${path.join(bueno, 'nueva', T)} && cp README.md ${path.join(bueno, 'nueva', T, CAT)}`,
+    sh`ln -s ${m.repo} ${path.join(bueno, 'h')} && cp README.md ${path.join(bueno, 'h', T, CAT)}`,
+    sh`mkdir -p ${path.join(bueno, 'nueva', T)} && cp README.md ${path.join(bueno, 'nueva', T, CAT)}`,
   ]) assert.ok(decide(m, cmd).frena, `frena: ${cmd}`);
 });
 
@@ -160,25 +161,25 @@ test('PaseT882_EnlaceEnElMismoComando_EnlaceArriba_Remotos_Frenan @fix-T-882', (
   const cat = path.join(lab, 'repo', T, CAT);
   const casaCat = path.join(m.lab, 'casa-de-prueba', T, CAT);
   for (const cmd of [
-    `rm -r ${path.join(lab, 'repo')} && ln -s ${m.repo} ${path.join(lab, 'repo')} && printf '{}' > ${cat}`,
-    `mv ${path.join(lab, 'repo')} ${path.join(lab, 'r0')}; ln -sfn ${m.repo} ${path.join(lab, 'repo')}; printf '{}' > ${cat}`,
-    `rm -r ${path.join(m.lab, 'casa-de-prueba')} && ln -s ${m.repo} ${path.join(m.lab, 'casa-de-prueba')} && cp README.md ${casaCat}`,
+    sh`rm -r ${path.join(lab, 'repo')} && ln -s ${m.repo} ${path.join(lab, 'repo')} && printf '{}' > ${cat}`,
+    sh`mv ${path.join(lab, 'repo')} ${path.join(lab, 'r0')}; ln -sfn ${m.repo} ${path.join(lab, 'repo')}; printf '{}' > ${cat}`,
+    sh`rm -r ${path.join(m.lab, 'casa-de-prueba')} && ln -s ${m.repo} ${path.join(m.lab, 'casa-de-prueba')} && cp README.md ${casaCat}`,
     // `cp -R` copia un enlace como enlace
-    `cp -R ${path.join(m.raiz, 'enlaces')} ${path.join(lab, 'repo')} && printf '{}' > ${cat}`,
-    `/bin/ln -s ${m.repo} ${path.join(lab, 'x')}; printf '{}' > ${cat}`,
+    sh`cp -R ${path.join(m.raiz, 'enlaces')} ${path.join(lab, 'repo')} && printf '{}' > ${cat}`,
+    sh`/bin/ln -s ${m.repo} ${path.join(lab, 'x')}; printf '{}' > ${cat}`,
   ]) assert.ok(decide(m, cmd).frena, `frena: ${cmd}`);
   // un enlace ya hecho en la carpeta temporal hacia arriba de la casa: la ruta real de la dueña es la casa
   fs.symlinkSync(m.raiz, path.join(m.lab, 'arriba'));
-  assert.ok(decide(m, `cp README.md ${path.join(m.lab, 'arriba', 'casa', T, CAT)}`).frena, 'frena: por el enlace, es la casa');
+  assert.ok(decide(m, sh`cp README.md ${path.join(m.lab, 'arriba', 'casa', T, CAT)}`).frena, 'frena: por el enlace, es la casa');
   // los remotos: la sección con mayúscula, o traída por un include
   for (const extra of ['[Remote "o"]\n\turl = https://example.invalid/x.git\n', '[include]\n\tpath = /otro/config\n']) {
     const otro = laboratorio(t);
     fs.appendFileSync(path.join(otro, 'repo', '.git', 'config'), extra);
-    assert.ok(decide(m, `cp README.md ${path.join(otro, 'repo', T, CAT)}`).frena, `frena con ${extra.split('\n')[0]}`);
+    assert.ok(decide(m, sh`cp README.md ${path.join(otro, 'repo', T, CAT)}`).frena, `frena con ${extra.split('\n')[0]}`);
   }
   // lo de siempre sigue pasando: crear la carpeta y escribir, en el laboratorio y en la casa de prueba
-  assert.ok(!decide(m, `mkdir -p ${path.join(lab, 'repo', T)} && printf '{}' > ${cat}`).frena, 'pasa: mkdir y escribir');
-  assert.ok(!decide(m, `cp README.md ${casaCat}`).frena, 'pasa: la casa de prueba');
+  assert.ok(!decide(m, sh`mkdir -p ${path.join(lab, 'repo', T)} && printf '{}' > ${cat}`).frena, 'pasa: mkdir y escribir');
+  assert.ok(!decide(m, sh`cp README.md ${casaCat}`).frena, 'pasa: la casa de prueba');
 });
 
 // la casa de prueba tampoco acepta `..` (con un enlace delante, el shell escribe fuera de ella) ni una carpeta dueña que el
@@ -186,6 +187,6 @@ test('PaseT882_EnlaceEnElMismoComando_EnlaceArriba_Remotos_Frenan @fix-T-882', (
 test('CasaDePrueba_PuntoPuntoOEnlaceNuevo_Frena @fix-T-882', (t) => {
   const m = mundo(t);
   fs.symlinkSync(m.repo, path.join(m.lab, 'enlace'));
-  assert.ok(decide(m, `cp README.md ${path.join(m.lab, 'enlace', 'sub')}/../${T}/${CAT}`).frena, 'frena: el enlace lleva al repo');
-  assert.ok(decide(m, `ln -s ${m.repo} ${path.join(m.lab, 'nuevo')} && cp README.md ${path.join(m.lab, 'nuevo', T, CAT)}`).frena, 'frena: el enlace lo crea el mismo comando');
+  assert.ok(decide(m, sh`cp README.md ${path.join(m.lab, 'enlace', 'sub')}/../${T}/${CAT}`).frena, 'frena: el enlace lleva al repo');
+  assert.ok(decide(m, sh`ln -s ${m.repo} ${path.join(m.lab, 'nuevo')} && cp README.md ${path.join(m.lab, 'nuevo', T, CAT)}`).frena, 'frena: el enlace lo crea el mismo comando');
 });

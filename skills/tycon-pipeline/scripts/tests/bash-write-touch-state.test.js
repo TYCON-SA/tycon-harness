@@ -6,6 +6,7 @@
 // El botón de pánico vale sólo como un archivo común con el motivo adentro: un archivo vacío no detiene nada.
 // Ningún caso se corre: el freno sólo lee el comando. La casa es de prueba (mkdtemp).
 const test = require('node:test');
+const { sh } = require('../../../../scripts/tests/lib/shell-path.js');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -49,29 +50,29 @@ test('T1 TouchInState_EveryEmptyCreateForm_Blocks @T-1039 — cada forma de crea
   const c = setup(t);
   const target = '~/.tycon/state/STOP_AUTONOMY';
   for (const cmd of [
-    `touch ${target}`,
-    `sudo touch ${target}`,
-    `touch -c -- ${target}`,
-    `touch -r /etc/hosts ${target}`,
+    sh`touch ${target}`,
+    sh`sudo touch ${target}`,
+    sh`touch -c -- ${target}`,
+    sh`touch -r /etc/hosts ${target}`,
     `touch "$HOME/.tycon/state/STOP_AUTONOMY"`,
     `cd ~/.tycon/state && touch STOP_AUTONOMY`,
-    `echo ${target} | xargs touch`,
-    `sh -c 'touch ${target}'`,
-    `eval 'touch ${target}'`,
-    `: > ${target}`,
-    `> ${target}`,
-    `>> ${target}`,
-    `truncate -s 0 ${target}`,
-    `install /dev/null ${target}`,
-    `cp /dev/null ${target}`,
-    `dd if=/dev/null of=${target}`,
-    `tee ${target} < /dev/null`,
-    `ln -s /dev/null ${target}`,
-    `mkfifo ${target}`,
-    `mkfifo -m 600 ${target}`,
-    `mkfile 0 ${target}`,
-    `fallocate -l 0 ${target}`,
-    `mktemp ${target}.XXXX`,
+    sh`echo ${target} | xargs touch`,
+    sh`sh -c 'touch ${target}'`,
+    sh`eval 'touch ${target}'`,
+    sh`: > ${target}`,
+    sh`> ${target}`,
+    sh`>> ${target}`,
+    sh`truncate -s 0 ${target}`,
+    sh`install /dev/null ${target}`,
+    sh`cp /dev/null ${target}`,
+    sh`dd if=/dev/null of=${target}`,
+    sh`tee ${target} < /dev/null`,
+    sh`ln -s /dev/null ${target}`,
+    sh`mkfifo ${target}`,
+    sh`mkfifo -m 600 ${target}`,
+    sh`mkfile 0 ${target}`,
+    sh`fallocate -l 0 ${target}`,
+    sh`mktemp ${target}.XXXX`,
   ]) {
     const r = gate(c, cmd);
     assert.strictEqual(r.status, 2, `${cmd}: frena (${r.stderr.slice(0, 160)})`);
@@ -83,16 +84,16 @@ test('T2 TouchOutsideState_SameForms_Pass @T-1039 — las mismas formas en una c
   const c = setup(t);
   const target = path.join(c.work, 'STOP_AUTONOMY');
   for (const cmd of [
-    `touch ${target}`,
-    `touch -c -- ${target}`,
+    sh`touch ${target}`,
+    sh`touch -c -- ${target}`,
     `touch /tmp/a /tmp/b`,
-    `: > ${target}`,
-    `truncate -s 0 ${target}`,
-    `cp /dev/null ${target}`,
-    `mkfifo ${target}`,
-    `mkfile 0 ${target}`,
+    sh`: > ${target}`,
+    sh`truncate -s 0 ${target}`,
+    sh`cp /dev/null ${target}`,
+    sh`mkfifo ${target}`,
+    sh`mkfile 0 ${target}`,
     // leer del estado para tomarle la fecha no es escribirlo
-    `touch -r ~/.tycon/state/gates.log ${target}`,
+    sh`touch -r ~/.tycon/state/gates.log ${target}`,
   ]) {
     const r = gate(c, cmd);
     assert.strictEqual(r.status, 0, `${cmd}: pasa (${r.stderr.slice(0, 160)})`);
@@ -129,7 +130,7 @@ test('T7 CdIntoState_RelativeWrite_Blocks @T-1039 — entrar al estado con un cd
     assert.match(r.stderr, STATE_BLOCK, cmd);
   }
   // entrar al estado para leer, o escribir afuera con una ruta absoluta, pasa
-  for (const cmd of [`cd ~/.tycon/state && cat gates.log > ${path.join(c.work, 'copia.log')}`, 'cd ~/.tycon/state && ls', `(cd ${c.work} && touch nuevo.txt)`]) {
+  for (const cmd of [sh`cd ~/.tycon/state && cat gates.log > ${path.join(c.work, 'copia.log')}`, 'cd ~/.tycon/state && ls', sh`(cd ${c.work} && touch nuevo.txt)`]) {
     const r = gate(c, cmd);
     assert.strictEqual(r.status, 0, `${cmd}: pasa (${r.stderr.slice(0, 160)})`);
   }

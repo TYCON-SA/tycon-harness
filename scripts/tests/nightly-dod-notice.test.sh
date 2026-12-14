@@ -25,7 +25,9 @@ mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 echo "== nightly-dod-notice.test.sh =="
 [ -f "${GUION}" ] || { mal "no existe ${GUION}"; echo; echo "${FALLOS} fallo(s)"; exit 1; }
 
-BASE="$(mktemp -d)"
+# las rutas de la prueba van dentro de JSON, archivos y código de node: en Windows, en la forma que lee node
+. "$RAIZ/scripts/tests/lib/native-path.sh"
+BASE="$(native_path "$(mktemp -d)")"
 trap 'rm -rf "${BASE}"' EXIT
 mkdir -p "${BASE}/home"; export HOME="${BASE}/home"
 export TELEGRAM_BOT_TOKEN=""
@@ -396,7 +398,7 @@ chmod +x "${BASE}/gitfalso/git"
 # fetch_falla <veces> <texto del error>
 fetch_falla() { echo "$1" > "${BASE}/fetch-fallas"; printf '%s\n' "$2" > "${BASE}/fetch-error"; rm -f "${BASE}/fetch-n"; }
 fetches() { cat "${BASE}/fetch-n" 2>/dev/null || echo 0; }
-correr_gitfalso() { PATH="${BASE}/gitfalso:${PATH}" TYCON_NOTICE_FETCH_WAIT_S=0 TYCON_GUIDES_DIR="${CO}" /bin/bash "${GUION}" > "${OUT}" 2>&1; RC=$?; }
+correr_gitfalso() { PATH="$(bash_path "${BASE}")/gitfalso:${PATH}" TYCON_NOTICE_FETCH_WAIT_S=0 TYCON_GUIDES_DIR="${CO}" /bin/bash "${GUION}" > "${OUT}" 2>&1; RC=$?; }
 DNS="fatal: unable to access 'https://dev.azure.com/equipo/_git/arnes/': Could not resolve host: dev.azure.com"
 
 echo "T28 FetchFallaUnaVezPorRed_ReintentaYCompara (story 8.3.1 T7)"
@@ -419,14 +421,14 @@ else mal "T30 rc=${RC} fetches=$(fetches) enviado=[$(enviado)] salida=[$(cat "${
 echo "T31 FetchReintentosInvalidos_VuelveAlDefault (story 8.3.1 AC 6)"
 # el fetch anda al primero: la espera inválida no llega a esperarse (con el default serían 60 s por intento)
 armar "$(repo A__A 10)"; publicar "${HOY}" 20 "$(repo A__A 20)"; fetch_falla 0 "${DNS}"; codigos 0
-PATH="${BASE}/gitfalso:${PATH}" TYCON_NOTICE_FETCH_RETRIES=0 TYCON_NOTICE_FETCH_WAIT_S=x TYCON_GUIDES_DIR="${CO}" /bin/bash "${GUION}" > "${OUT}" 2>&1; RC=$?
+PATH="$(bash_path "${BASE}")/gitfalso:${PATH}" TYCON_NOTICE_FETCH_RETRIES=0 TYCON_NOTICE_FETCH_WAIT_S=x TYCON_GUIDES_DIR="${CO}" /bin/bash "${GUION}" > "${OUT}" 2>&1; RC=$?
 if [ "${RC}" = 0 ] && [ "$(fetches)" = 1 ] && contiene "$(cat "${OUT}")" "TYCON_NOTICE_FETCH_RETRIES inválido" && contiene "$(cat "${OUT}")" "TYCON_NOTICE_FETCH_WAIT_S inválido"; then ok "T31 valores inválidos vuelven al default y lo dicen"
 else mal "T31 rc=${RC} fetches=$(fetches) salida=[$(cat "${OUT}")]"; fi
 
 # La validación acepta hasta 3 dígitos, igual que su hermana TYCON_NOTICE_RETRIES.
 echo "T32 FetchReintentosDeTresDigitos_SeRespetan (story 8.3.1 AC 6)"
 armar "$(repo A__A 10)"; publicar "${HOY}" 20 "$(repo A__A 20)"; fetch_falla 99 "${DNS}"; codigos 0
-PATH="${BASE}/gitfalso:${PATH}" TYCON_NOTICE_FETCH_RETRIES=100 TYCON_NOTICE_FETCH_WAIT_S=0 TYCON_GUIDES_DIR="${CO}" /bin/bash "${GUION}" > "${OUT}" 2>&1; RC=$?
+PATH="$(bash_path "${BASE}")/gitfalso:${PATH}" TYCON_NOTICE_FETCH_RETRIES=100 TYCON_NOTICE_FETCH_WAIT_S=0 TYCON_GUIDES_DIR="${CO}" /bin/bash "${GUION}" > "${OUT}" 2>&1; RC=$?
 if [ "${RC}" = 0 ] && [ "$(fetches)" = 100 ] && ! contiene "$(cat "${OUT}")" "inválido" && contiene "$(cat "${OUT}")" "anduvo al intento 100"; then ok "T32 un valor de tres dígitos se respeta como el de la variable hermana"
 else mal "T32 rc=${RC} fetches=$(fetches) salida=[$(tail -3 "${OUT}")]"; fi
 
@@ -550,7 +552,7 @@ SIN_NODE="${BASE}/bin-sin-node"; rm -rf "${SIN_NODE}"; mkdir -p "${SIN_NODE}"
 for t in bash sh git python3 date dirname basename cat sed tail head mkdir rm sleep tr wc mktemp grep awk printf env sort cut; do
   p="$(command -v "$t" 2>/dev/null)"; case "$p" in /*) ln -s "$p" "${SIN_NODE}/$t" ;; esac
 done
-( unset TYCON_NOTICE_NOTIFY TYCON_GUIDES_DIR; PATH="${SIN_NODE}" TYCON_HOME="${BASE}/home/.tycon" TYCON_NIGHTLY=1 /bin/bash "${IN}/scripts/ci/nightly-dod-notice.sh" > "${OUT}" 2>&1 ); RC=$?
+( unset TYCON_NOTICE_NOTIFY TYCON_GUIDES_DIR; PATH="$(bash_path "${SIN_NODE}")" TYCON_HOME="${BASE}/home/.tycon" TYCON_NIGHTLY=1 /bin/bash "${IN}/scripts/ci/nightly-dod-notice.sh" > "${OUT}" 2>&1 ); RC=$?
 if [ "${RC}" = 2 ] && grep -q "no encontré node" "${OUT}" && ! grep -q "fetch de main falló" "${OUT}" && ! grep -q "se declara con" "${OUT}" && [ ! -e "${D}/propio" ] && [ "$(llamadas)" = 0 ]; then
   ok "T37 sin node en el PATH sale 2 diciendo la causa (y sin recetar una declaración que no arregla nada), sin hacer fetch ni mandar nada"
 else mal "T37 rc=${RC} salida=[$(cat "${OUT}")]"; fi

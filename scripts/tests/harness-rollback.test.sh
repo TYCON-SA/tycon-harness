@@ -236,9 +236,10 @@ if corre T23b; then
   LOG() { printf '%s' "$LAB_HOME/.claude/.tycon-pipeline/harness/startup.log"; }
   v1_a_v2 "$BASE/t23b"
   # la forma heredada sale de place.js (T38 de harness-place: la ruta del lugar viejo no se escribe a mano)
-  LEGACY="@~/.claude/$(node -p "require('$RAIZ/scripts/setup/harness/place.js').LEGACY_PLACE_NAME")/README.md"
+  LEGACY="@~/.claude/$(node -p "require(process.argv[1]).LEGACY_PLACE_NAME" "$RAIZ/scripts/setup/harness/place.js")/README.md"
   # el CLAUDE.md y el registro con la forma heredada (como la dejaban las instalaciones con el nombre viejo del lugar)
-  python3 - "$CLAUDE_MD_PATH" "$(ESTADO)" "$LEGACY" <<'PY'
+  # en Windows MSYS reescribe el argumento `@~/…` como si fuera una ruta (`@~C:/Program Files/Git/…`): ése va tal cual
+  MSYS2_ARG_CONV_EXCL='@~' python3 - "$CLAUDE_MD_PATH" "$(ESTADO)" "$LEGACY" <<'PY'
 import json, sys, re
 md, st, legacy = sys.argv[1], sys.argv[2], sys.argv[3]
 t = open(md, encoding='utf-8').read()

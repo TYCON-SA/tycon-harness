@@ -82,5 +82,5 @@ test('T12 Dispatch_GuideOutsideLane_Blocks @story-8.278 @ac-17 — una guía que
   const r = editar(c, 'guides/otra.md');
   assert.equal(r.status, 2, `frena: ${r.stderr}`);
   assert.match(r.stderr, /FUERA DE LA LISTA/);
-  assert.match(r.stderr, /guides\/otra\.md no está en la lista/);
+  assert.match(r.stderr, /guides[\\/]otra\.md no está en la lista/);
 });

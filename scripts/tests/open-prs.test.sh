@@ -24,6 +24,8 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 # Como las demás suites: el doble se copia y se hace ejecutable (en el repo no tiene el bit).
 DOBLE="$TMP/az"; cp "$RAIZ/scripts/tests/lib/fake-az.sh" "$DOBLE"; chmod +x "$DOBLE"
+# Windows: Node no lanza un guion sin extensión; el doble lleva su lanzador .exe (scripts/tests/lib/fake-tool.js)
+node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$DOBLE" || exit 1
 
 FALLOS=0; TOTAL=0
 ok() { TOTAL=$((TOTAL+1)); echo "✅ prs-abiertos: $1"; }
@@ -208,6 +210,7 @@ RC=$(correr "$D")
   || no "2.30-T24 cantidad: rc=$RC · [$(tr '\n' '|' < "$D/seccion.txt")]"
 D="$TMP/t2430b"; mundo "$D"
 printf '#!/usr/bin/env bash\necho "ERROR: TF400813: la organización OrgMarcador ($*) rechazó el pedido" >&2\nexit 1\n' > "$D/az-que-nombra"; chmod +x "$D/az-que-nombra"
+node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$D/az-que-nombra" || exit 1
 TYCON_ADO_CMD="$D/az-que-nombra" node "$GUION" --today "$HOY" --org https://dev.azure.com/OrgMarcador --out "$D/seccion.txt" > "$D/out.txt" 2>&1; RC=$?
 [ "$RC" != 0 ] && [ "$(cat "$D/seccion.txt")" = "PR abiertos hace más de 2 días: ? (no se pudo consultar)" ] && ! grep -q 'OrgMarcador\|prueba' "$D/seccion.txt" \
   && ok "2.30-T24 con az fallando y la organización en su error: «? (no se pudo consultar)», sin el motivo ni la organización" \

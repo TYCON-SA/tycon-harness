@@ -16,6 +16,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { sh } = require('./lib/shell-path.js');
 
 const ow = require('../lib/owner-window.js');
 const oa = require('../lib/owner-approvals.js');
@@ -75,7 +76,7 @@ const conFirma = (firma) => (c, cmd) => ow.cuadroPara({ firma, comando: cmd, pal
 const PLAN = ['# Plan', '', '## Qué hace', '', 'Nombra a la coordinadora con un click.', 'Las preguntas de firma dicen qué se aprueba.', '',
   '## Archivos', '', '- scripts/lib/owner-window.js', '- scripts/lib/signatures.js', '', '## Pasos', '', '1. uno', ''].join('\n');
 const escribirPlan = (c, texto = PLAN) => { const f = path.join(c.runDir, 'step-02-bmad-plan.md'); fs.writeFileSync(f, texto); return f; };
-const APRUEBA_PLAN = `node ${MARKER} complete-step approve-plan --approved "pido el click del dueño para el plan de la opción A"`;
+const APRUEBA_PLAN = sh`node ${MARKER} complete-step approve-plan --approved "pido el click del dueño para el plan de la opción A"`;
 const posicion = (texto, parte) => { const i = texto.indexOf(parte); assert.ok(i >= 0, `falta «${parte}» en: ${texto}`); return i; };
 
 // 🔴 Falla con: una pregunta que empieza con «¿Aprobás», o un `approves` que no empieza con su verbo.
@@ -97,7 +98,7 @@ test('SignatureQuestion_EveryFirma_VerbOnce_NoAprobas (T32)', (t) => {
 // 🔴 Falla con: la historia nombrada sólo por su número, o una línea de historia sin corrida.
 test('SignatureQuestion_StoryWithTitle_NamesTitle (T33)', (t) => {
   const pendiente = conFirma('write-after-release');
-  const cmd = () => `node ${MARKER} release-write-after --for-session ses-a --reason probado`;
+  const cmd = () => sh`node ${MARKER} release-write-after --for-session ses-a --reason probado`;
   const con = corrida(t);
   assert.match(pendiente(con, cmd()).pregunta, new RegExp(`Historia 9\\.99, «${TITULO}», sesión ses-a\\.`));
   const sin = corrida(t, { titulo: null });
@@ -166,17 +167,17 @@ test('SignatureQuestion_ControlChange_DiffStatAndDiffFile (T36)', (t) => {
   const blob = (p) => git('rev-parse', `HEAD:${p}`).stdout.trim();
   const entries = JSON.stringify(['scripts/ci/a.sh', 'scripts/ci/b.sh'].map((p) => ({ path: p, blob: blob(p) })));
   // el cuadro de un cambio de control dice qué cambia, por qué y su riesgo; el tamaño, las zonas y el diff van al detalle
-  const q = conDetalle(conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${c.repo} --base ${base} --entries '${entries}'`));
+  const q = conDetalle(conFirma('control-change')(c, sh`bash ${CONTROLES} approve --root ${c.repo} --base ${base} --entries '${entries}'`));
   assert.match(q, /Qué hace: Cambia 2 archivo\(s\) de control: \+1 −1 líneas\./);
   assert.match(q, /Archivos: 2 archivos: 2 de código \(a y b\)\./);
   // 8.275: la ruta del diff, en el detalle
-  const ruta = (conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${c.repo} --base ${base} --entries '${entries}'`).detalle.find((l) => l.startsWith('Completo en: ')) || '').slice('Completo en: '.length);
+  const ruta = (conFirma('control-change')(c, sh`bash ${CONTROLES} approve --root ${c.repo} --base ${base} --entries '${entries}'`).detalle.find((l) => l.startsWith('Completo en: ')) || '').slice('Completo en: '.length);
   assert.ok(ruta && fs.existsSync(ruta), q);
   const diff = fs.readFileSync(ruta, 'utf8');
   assert.match(diff, /\+nuevo/);
   assert.match(diff, /-tres/);
   // sin --base no hay contra qué comparar, y lo dice
-  const sinBase = conDetalle(conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${c.repo} --entries '${entries}'`));
+  const sinBase = conDetalle(conFirma('control-change')(c, sh`bash ${CONTROLES} approve --root ${c.repo} --entries '${entries}'`));
   assert.match(sinBase, /Firma 2 archivo\(s\) de control en su versión de la punta \(sin base para comparar\)/);
 });
 
@@ -200,13 +201,13 @@ test('SignatureQuestion_ControlChange_RevisionIsNeverAnOption', (t) => {
   const entries = JSON.stringify([{ path: 'scripts/ci/ctl.sh', blob: 'x' }]);
   // --rev con --file, y --base con --entries: los dos salen de lo que escribió la sesión
   for (const [opcion, resto] of [['--rev', '--file scripts/ci/ctl.sh'], ['--base', `--entries '${entries}'`]]) {
-    const q = conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${c.repo} ${opcion} --output=${victima} ${resto}`).pregunta;
+    const q = conFirma('control-change')(c, sh`bash ${CONTROLES} approve --root ${c.repo} ${opcion} --output=${victima} ${resto}`).pregunta;
     assert.strictEqual(fs.readFileSync(victima, 'utf8'), 'DATOS\n', `${opcion}: git pisó el archivo al armar el cuadro`);
     assert.match(q, /Qué hace: no pude leer el cambio de 1 archivo\(s\) de control: «--output=/, `${opcion}: ${q}`);
   }
   // una carpeta que no es un repo: git no pudo contestar, que no es lo mismo que una versión que no existe
   const suelta = temporal(t, 'sigq-suelta-');
-  const q = conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${suelta} --file scripts/ci/ctl.sh`).pregunta;
+  const q = conFirma('control-change')(c, sh`bash ${CONTROLES} approve --root ${suelta} --file scripts/ci/ctl.sh`).pregunta;
   assert.match(q, /no pude leer el cambio de 1 archivo\(s\) de control: git no pudo leer /, q);
   assert.doesNotMatch(q, /no es una versión/);
 });
@@ -214,7 +215,7 @@ test('SignatureQuestion_ControlChange_RevisionIsNeverAnOption', (t) => {
 // 🔴 Falla con: con --file, una pregunta que muestra otra versión de la que se firma, o que no cambia cuando cambia el archivo.
 test('SignatureQuestion_ControlChange_FileShowsTheSignedVersion', (t) => {
   const { c } = repoDeControles(t, ['a=1\n', 'a=2\n', 'a=999\n', 'a=5\n']);
-  const preguntar = (extra) => conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${c.repo} --file scripts/ci/ctl.sh ${extra}`);
+  const preguntar = (extra) => conFirma('control-change')(c, sh`bash ${CONTROLES} approve --root ${c.repo} --file scripts/ci/ctl.sh ${extra}`);
   // sin --rev firma la punta: muestra el cambio de la punta (a=999 → a=5)
   const punta = preguntar('');
   // 8.275: la ruta del diff está en el detalle, no en la pregunta
@@ -225,25 +226,25 @@ test('SignatureQuestion_ControlChange_FileShowsTheSignedVersion', (t) => {
   assert.match(diffDe(conRev), /-a=1\n\+a=2/, conRev.pregunta);
   // en un repo de un solo commit no hay padre: la huella lleva el contenido, y cambia si el archivo cambia
   const solo = repoDeControles(t, ['a=1\n']);
-  const una = conFirma('control-change')(solo.c, `bash ${CONTROLES} approve --root ${solo.c.repo} --file scripts/ci/ctl.sh`);
+  const una = conFirma('control-change')(solo.c, sh`bash ${CONTROLES} approve --root ${solo.c.repo} --file scripts/ci/ctl.sh`);
   assert.match(conDetalle(una), /en su versión de [0-9a-f]{12} \(sin base para comparar\)/);
   fs.writeFileSync(path.join(solo.c.repo, 'scripts', 'ci', 'ctl.sh'), 'a=2\n');
   solo.git('commit', '-qam', 'a=2', '--amend');
-  assert.notStrictEqual(conFirma('control-change')(solo.c, `bash ${CONTROLES} approve --root ${solo.c.repo} --file scripts/ci/ctl.sh`).sello, una.sello);
+  assert.notStrictEqual(conFirma('control-change')(solo.c, sh`bash ${CONTROLES} approve --root ${solo.c.repo} --file scripts/ci/ctl.sh`).sello, una.sello);
 });
 
 // 🔴 Falla con: una exención o una vuelta extra que no dice qué exime ni dónde está lo completo.
 test('SignatureQuestion_WaiversAndExtraRound_FromTheirSource (T37)', (t) => {
   const c = corrida(t, { extraHistoria: ['runtime_not_verifiable:', '  - ac: 1', '    reason: "el servicio externo no tiene ambiente de prueba"', '    covered_by: T1'] });
-  const rw = conFirma('runtime-waiver')(c, `node ${MARKER} runtime-waiver ${c.ruta} --acs 1`).pregunta;
+  const rw = conFirma('runtime-waiver')(c, sh`node ${MARKER} runtime-waiver ${c.ruta} --acs 1`).pregunta;
   assert.match(rw, /Qué hace: AC 1: .*servicio externo/);
   // 8.275: «Completo en» en palabras; la ruta, en el detalle
   assert.ok(rw.includes('Completo en: la historia 9.99.'), rw);
-  const mt = conFirma('manual-test')(c, `node ${MARKER} mark-tested --acs 2`).pregunta;
+  const mt = conFirma('manual-test')(c, sh`node ${MARKER} mark-tested --acs 2`).pregunta;
   assert.match(mt, /Qué hace: AC 2: .*se ve en la lista/);
   assert.ok(mt.includes('Completo en: la historia 9.99.'), mt);
   // el crítico: sin informe, sin coincidencia, con una y con varias
-  const crit = (cmd) => conFirma('critical-waiver')(c, `node ${MARKER} waive-critical ${cmd} --reason "lo cubre otra capa"`).pregunta;
+  const crit = (cmd) => conFirma('critical-waiver')(c, sh`node ${MARKER} waive-critical ${cmd} --reason "lo cubre otra capa"`).pregunta;
   // T-615: sin el código de la regla ni el nombre del archivo en la pregunta (van al detalle)
   assert.match(crit('--rule SEC-C1 --file a.js'), /Qué hace: Eximir una regla en un archivo: no hay informe de hallazgos en esta ejecución\./);
   const informe = path.join(c.runDir, 'findings.json');
@@ -259,7 +260,7 @@ test('SignatureQuestion_WaiversAndExtraRound_FromTheirSource (T37)', (t) => {
   assert.match(sinArchivo, /Qué hace: una regla: secreto en el código 6\./);
   assert.doesNotMatch(sinArchivo, /a\.js|b\.js/);
   // la vuelta extra: la vuelta, lo abierto del informe y su nota, con ella y sin ella
-  const extra = () => conFirma('extra-round')(c, `node ${PIPELINE} smart-reloop --iter 3 --extra-round`).pregunta;
+  const extra = () => conFirma('extra-round')(c, sh`node ${PIPELINE} smart-reloop --iter 3 --extra-round`).pregunta;
   // 8.275: dos renglones, la vuelta con lo abierto y la nota
   assert.match(extra(), /Qué hace: Vuelta 3 de revisores: Sigue abierto: 6 \(6 bloquean\): «secreto en el código 1», bloquea.* · Sin nota de repensar de la vuelta 3\./);
   assert.ok(extra().includes('Completo en: la carpeta de la ejecución.'), extra());
@@ -281,7 +282,7 @@ const lineaDeCriterios = (q) => (q.match(/Criterios: [^.]*\./) || [null])[0];
 // 🔴 Falla con: un cuadro de exención con criterios largos que no nombra a todos (el caso de la 8.198: el AC 63 no se vio).
 test('SignatureQuestion_WaiverTresCriteriosLargos_NombraLosTres', (t) => {
   const c = corrida(t, eximibles([32, 56, 63]));
-  const q = conFirma('runtime-waiver')(c, `node ${MARKER} runtime-waiver ${c.ruta}`);
+  const q = conFirma('runtime-waiver')(c, sh`node ${MARKER} runtime-waiver ${c.ruta}`);
   assert.ok(!q.error, q.error);
   for (const s of [q.pregunta, q.texto]) {
     assert.strictEqual(lineaDeCriterios(s), 'Criterios: AC 32, 56 y 63.', s);
@@ -292,7 +293,7 @@ test('SignatureQuestion_WaiverTresCriteriosLargos_NombraLosTres', (t) => {
 // 🔴 Falla con: del cuarto criterio en adelante sólo se ve «y N más», sin los números.
 test('SignatureQuestion_WaiverCincoCriterios_NombraLosCincoAunqueResuma', (t) => {
   const c = corrida(t, eximibles([2, 7, 9, 13, 40]));
-  const r = conFirma('runtime-waiver')(c, `node ${MARKER} runtime-waiver ${c.ruta} --acs 9,2,40,7,13`);
+  const r = conFirma('runtime-waiver')(c, sh`node ${MARKER} runtime-waiver ${c.ruta} --acs 9,2,40,7,13`);
   assert.ok(!r.error, r.error);
   const q = r.pregunta;
   assert.strictEqual(lineaDeCriterios(q), 'Criterios: AC 2, 7, 9, 13 y 40.', q);
@@ -358,7 +359,7 @@ test('OwnerWindow_WaiverManyReasons_EachLineStartsWithItsReason (T7) @story-8.23
 // cuadro que no usa la razón declarada en la historia.
 test('OwnerWindow_WaiverBox_SameQuestionAndPrintTwice (T8) @story-8.237 @ac-6 @ac-9', (t) => {
   const c = corrida(t, conRazones({ 2: OTRA_CORRIDA }));
-  const cmd = `node ${MARKER} runtime-waiver ${c.ruta}`;
+  const cmd = sh`node ${MARKER} runtime-waiver ${c.ruta}`;
   const a = conFirma('runtime-waiver')(c, cmd);
   const b = conFirma('runtime-waiver')(c, cmd);
   assert.ok(!a.error, a.error);
@@ -435,7 +436,7 @@ test('ApprovePlan_PlanWithoutTwoSections_BoxNamesBoth_DoesNotBlock (T13) @story-
 // 🔴 Falla con: la prueba a mano que no nombra todos sus criterios.
 test('SignatureQuestion_PruebaAMano_NombraTodos', (t) => {
   const c = corrida(t, { criterios: [1, 4, 5, 8].map((n) => ({ n, texto: largo(n) })) });
-  const q = conFirma('manual-test')(c, `node ${MARKER} mark-tested --acs 1,4,5,8`).pregunta;
+  const q = conFirma('manual-test')(c, sh`node ${MARKER} mark-tested --acs 1,4,5,8`).pregunta;
   assert.strictEqual(lineaDeCriterios(q), 'Criterios: AC 1, 4, 5 y 8.', q);
 });
 
@@ -445,7 +446,7 @@ test('SignatureQuestion_PruebaAManoSinHistoria_ComoHoy', (t) => {
   const marcador = path.join(c.estado, 'active', 'ses-a.json');
   const { storyPath, ...sinHistoria } = JSON.parse(fs.readFileSync(marcador, 'utf8'));
   fs.writeFileSync(marcador, JSON.stringify(sinHistoria));
-  const q = conFirma('manual-test')(c, `node ${MARKER} mark-tested --acs 1,4`).pregunta;
+  const q = conFirma('manual-test')(c, sh`node ${MARKER} mark-tested --acs 1,4`).pregunta;
   assert.doesNotMatch(q, /Criterios:/);
   assert.match(q, /Qué hace: /);
 });
@@ -453,7 +454,7 @@ test('SignatureQuestion_PruebaAManoSinHistoria_ComoHoy', (t) => {
 // 🔴 Falla con: una prueba a mano sin criterios que muestra una línea vacía.
 test('SignatureQuestion_PruebaAManoSinAcs_ComoHoy', (t) => {
   const c = corrida(t);
-  const q = conFirma('manual-test')(c, `node ${MARKER} mark-tested`).pregunta;
+  const q = conFirma('manual-test')(c, sh`node ${MARKER} mark-tested`).pregunta;
   assert.doesNotMatch(q, /Criterios:/);
   assert.match(q, /Qué hace: /);
 });
@@ -462,12 +463,12 @@ test('SignatureQuestion_PruebaAManoSinAcs_ComoHoy', (t) => {
 test('SignatureQuestion_BrokenSource_SaysItCouldNotRead', (t) => {
   const c = corrida(t);
   fs.writeFileSync(path.join(c.runDir, 'findings.json'), '{ roto');
-  const crit = conFirma('critical-waiver')(c, `node ${MARKER} waive-critical --rule SEC-C1 --file a.js --reason "x"`).pregunta;
+  const crit = conFirma('critical-waiver')(c, sh`node ${MARKER} waive-critical --rule SEC-C1 --file a.js --reason "x"`).pregunta;
   assert.match(crit, /Eximir una regla en un archivo: no pude leer el informe de hallazgos \(no se entiende.*Completo en: el informe de hallazgos de la ejecución\./);
   assert.doesNotMatch(crit, /no hay informe/);
   fs.mkdirSync(path.join(c.runDir, 'rethink'), { recursive: true });
   fs.writeFileSync(path.join(c.runDir, 'rethink', 'iter-2.json'), '{ roto');
-  const vuelta = conFirma('extra-round')(c, `node ${PIPELINE} smart-reloop --iter 2 --extra-round`).pregunta;
+  const vuelta = conFirma('extra-round')(c, sh`node ${PIPELINE} smart-reloop --iter 2 --extra-round`).pregunta;
   assert.match(vuelta, /Vuelta 2 de revisores: No pude leer el informe de hallazgos.* · Nota de la vuelta 2: no se entiende \(.*Completo en: la nota de la vuelta, en la carpeta de la ejecución\./);
   // un plan que es una carpeta: está, pero no se puede leer
   fs.mkdirSync(path.join(c.runDir, 'step-02-bmad-plan.md'));
@@ -507,8 +508,8 @@ test('SignatureQuestion_SessionQuote_GoesLast (T39)', (t) => {
   escribirPlan(c);
   const casos = [
     ['plan-approval', APRUEBA_PLAN, 'pido el click del dueño para el plan de la opción A'],
-    ['critical-waiver', `node ${MARKER} waive-critical --rule SEC-C1 --file a.js --reason "lo cubre otra capa"`, 'lo cubre otra capa'],
-    ['adhoc-lane', `node ${MARKER} adhoc set '{"reason":"arreglo el aviso roto de la noche"}'`, 'arreglo el aviso roto de la noche'],
+    ['critical-waiver', sh`node ${MARKER} waive-critical --rule SEC-C1 --file a.js --reason "lo cubre otra capa"`, 'lo cubre otra capa'],
+    ['adhoc-lane', sh`node ${MARKER} adhoc set '{"reason":"arreglo el aviso roto de la noche"}'`, 'arreglo el aviso roto de la noche'],
   ];
   for (const [firma, cmd, cita] of casos) {
     const q = conFirma(firma)(c, cmd).pregunta;
@@ -543,13 +544,13 @@ test('SignatureQuestion_WindowBoxAndList_SameText (T40)', (t) => {
 test('SignatureQuestion_Case8205_IsDecidable (T41)', (t) => {
   const c = corrida(t, { story: '8.205', titulo: 'El click del dueño vale en sesiones sin foto' });
   const f = escribirPlan(c);
-  const q = cuadro(c, `node ${MARKER} complete-step approve-plan --approved "pido el click del dueño para el plan de la opción A"`, { firma: 'plan-approval' }).pregunta;
+  const q = cuadro(c, sh`node ${MARKER} complete-step approve-plan --approved "pido el click del dueño para el plan de la opción A"`, { firma: 'plan-approval' }).pregunta;
   assert.doesNotMatch(q, /¿Aprobás aprobar/);
   // 8.275: el título si entra en el tope; «Completo en» en palabras, con la ruta en el detalle
   assert.match(q, /Historia 8\.205(, «El click del dueño vale en sesiones sin foto»)?, sesión ses-a\./);
   assert.match(q, /Qué hace: Nombra a la coordinadora con un click/);
   assert.ok(q.includes('Completo en: el plan, en la carpeta de la ejecución.'), q);
-  assert.ok(cuadro(c, `node ${MARKER} complete-step approve-plan --approved "pido el click del dueño para el plan de la opción A"`, { firma: 'plan-approval' }).detalle.includes(`Completo en: ${f}`));
+  assert.ok(cuadro(c, sh`node ${MARKER} complete-step approve-plan --approved "pido el click del dueño para el plan de la opción A"`, { firma: 'plan-approval' }).detalle.includes(`Completo en: ${f}`));
   assert.ok(q.indexOf('Cita de la sesión: «pido el click del dueño para el plan de la opción A»') > q.indexOf('Si sale mal:'), q);
 });
 
@@ -585,7 +586,7 @@ test('SignatureQuestion_RealSessionId_LongQuote_KeepsCompleteIn (T41c)', (t) => 
     'pido el click del dueño para el plan de la opción A, que deja la cita a la vista y manda la ruta entera al detalle',
     'pido el click del dueño para el plan de la opción A, que deja la cita a la vista, manda la ruta entera al detalle y no toca el sello',
   ]) {
-    const r = cuadro(c, `node ${MARKER} complete-step approve-plan --approved "${cita}"`, { firma: 'plan-approval' });
+    const r = cuadro(c, sh`node ${MARKER} complete-step approve-plan --approved "${cita}"`, { firma: 'plan-approval' });
     const q = r.pregunta;
     assert.ok(q.length <= r.tope, `pasa el tope: ${q.length} de ${r.tope}: ${q}`);
     // si la cita no entra, «Completo en» vuelve a la pregunta: alguna de las dos queda a la vista
@@ -631,7 +632,7 @@ test('SignatureQuestion_SourceChangedAfterBox_ClickDoesNotCount (T43)', (t) => {
   assert.strictEqual(oa.buscar({ casa: c.casa, sesion: 'ses-a', cuadro: antes, ahora, validar: () => ({ ok: true }) }).ok, true);
   // ídem con el diff de un control: otro contenido en la punta, otro sello y la misma frase
   const { c: cc, git } = repoDeControles(t, ['a=1\n', 'a=2\n']);
-  const cmd = `bash ${CONTROLES} approve --root ${cc.repo} --file scripts/ci/ctl.sh`;
+  const cmd = sh`bash ${CONTROLES} approve --root ${cc.repo} --file scripts/ci/ctl.sh`;
   const visto = conFirma('control-change')(cc, cmd);
   fs.writeFileSync(path.join(cc.repo, 'scripts', 'ci', 'ctl.sh'), 'a=3\n');
   git('commit', '-qam', 'a=3');
@@ -658,7 +659,7 @@ test('SignatureQuestion_LongFields_CutWithMark (T44)', () => {
 /** La pregunta y su detalle juntos: el cuadro de un cambio de control manda al detalle lo que antes contaba en la pregunta. */
 function conDetalle(r) { return [r.pregunta, ...(r.detalle || []).map((l) => `${l}.`)].join(' '); }
 
-const pideControl = (c, base, ruta = 'scripts/ci/ctl.sh') => conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${c.repo} --base ${base} --entries '${JSON.stringify([{ path: ruta, blob: 'x' }])}'`);
+const pideControl = (c, base, ruta = 'scripts/ci/ctl.sh') => conFirma('control-change')(c, sh`bash ${CONTROLES} approve --root ${c.repo} --base ${base} --entries '${JSON.stringify([{ path: ruta, blob: 'x' }])}'`);
 
 // 🔴 Falla con: armar el cuadro de un cambio de control con el diff vacío (la sesión soltó su puesto y la punta volvió a
 //    la base): el dueño firmaría «+0 −0 líneas» a ciegas.
@@ -674,7 +675,7 @@ test('SignatureQuestion_ControlChange_EmptyDiff_NoBox (T45) @fix-T-227 @story-8.
   // con --file, un commit que no toca el control tampoco trae nada que firmar
   fs.writeFileSync(path.join(c.repo, 'LEEME.md'), 'x\n');
   git('add', 'LEEME.md'); git('commit', '-qm', 'otro');
-  const conArchivo = conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${c.repo} --file scripts/ci/ctl.sh --rev HEAD`);
+  const conArchivo = conFirma('control-change')(c, sh`bash ${CONTROLES} approve --root ${c.repo} --file scripts/ci/ctl.sh --rev HEAD`);
   assert.match(String(conArchivo.error), /está vacío/);
 });
 
@@ -796,7 +797,7 @@ test('SignatureQuestion_ControlChange_EntriesWithoutBase_ReadsTheBranch (T-976)'
   git('add', 'otro.txt');
   git('commit', '-qm', 'docs: sin explicación');
   const entradas = JSON.stringify([{ path: 'scripts/ci/ctl.sh', blob: git('rev-parse', 'HEAD:scripts/ci/ctl.sh').stdout.trim() }]);
-  const q = conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${c.repo} --out .tycon/control-changes/ --entries '${entradas}'`);
+  const q = conFirma('control-change')(c, sh`bash ${CONTROLES} approve --root ${c.repo} --out .tycon/control-changes/ --entries '${entradas}'`);
   assert.ok(!q.error, q.error);
   assert.ok(q.pregunta.startsWith('¿Aprobar un cambio de los controles del repo? Qué cambia: el control deja de frenar b=2. Por qué: b=2 frenaba una prueba legítima. Riesgo: bajo.'), q.pregunta);
   assert.ok(!q.pregunta.includes('lo de main') && !q.pregunta.includes('ALTO'), q.pregunta);
@@ -813,7 +814,7 @@ test('SignatureQuestion_ControlChange_EntriesWithoutBase_ReadsTheBranch (T-976)'
   fs.writeFileSync(path.join(c.repo, 'scripts', 'ci', 'ctl.sh'), 'a=1\nc=3\n');
   git('commit', '-qam', ['ctl: deja pasar c', '', 'Cambia-control: el control deja de frenar c=3', 'Por-que: lo pide la rama de dev', 'Riesgo: bajo'].join('\n'));
   git('merge', '-q', '--no-edit', 'main');
-  const deDev = conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${c.repo} --entries '${entradas}'`);
+  const deDev = conFirma('control-change')(c, sh`bash ${CONTROLES} approve --root ${c.repo} --entries '${entradas}'`);
   assert.match(deDev.pregunta, /Qué cambia: el control deja de frenar c=3\./, deDev.pregunta);
   assert.ok(!deDev.pregunta.includes('lo de dev') && !deDev.pregunta.includes('ALTO'), deDev.pregunta);
   git('checkout', '-q', 'trabajo');
@@ -821,7 +822,7 @@ test('SignatureQuestion_ControlChange_EntriesWithoutBase_ReadsTheBranch (T-976)'
   git('checkout', '-q', 'main');
   git('merge', '-q', '--ff-only', deMain);
   git('branch', '-f', 'dev', base);
-  const enMain = conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${c.repo} --entries '${JSON.stringify([{ path: 'LEEME.md', blob: 'x' }])}'`);
+  const enMain = conFirma('control-change')(c, sh`bash ${CONTROLES} approve --root ${c.repo} --entries '${JSON.stringify([{ path: 'LEEME.md', blob: 'x' }])}'`);
   assert.match(enMain.pregunta, /Qué cambia: lo de main\./);
 });
 
@@ -860,7 +861,7 @@ function repoConArchivos(t, rutas, { fijas = [], config = [] } = {}) {
   const base = git('rev-parse', 'HEAD').stdout.trim();
   escribir('a=1\nb=2\n'); git('add', '.'); git('commit', '-qm', 'cambio');
   const entradas = (lista = rutas) => JSON.stringify(lista.map((p) => ({ path: p, blob: git('rev-parse', `HEAD:${p}`).stdout.trim() })));
-  const comando = (lista, extra = '') => `bash ${CONTROLES} approve --root ${c.repo} --base ${base}${extra} --entries '${lista}'`;
+  const comando = (lista, extra = '') => sh`bash ${CONTROLES} approve --root ${c.repo} --base ${base}${extra} --entries '${lista}'`;
   return { c, git, base, entradas, comando };
 }
 const archivosDe = (q) => (q.match(/Archivos: ([^]*?)\. (?:Completo en|Si sale mal)/) || [])[1];
@@ -874,7 +875,7 @@ test('8.176-Cuadro_NombraTodasLasRutas (T1) @story-8.176 @ac-1', (t) => {
   assert.match(conDetalle(r), /Qué hace: Cambia 3 archivo\(s\) de control: \+3 −0 líneas\./);
   assert.strictEqual(archivosDe(conDetalle(r)), '3 archivos: 3 de código (a, b y c)', r.pregunta);
   for (const x of rutas) assert.ok(!r.pregunta.includes(x) && !r.detalle.some((l) => l.includes(x)), x);
-  const uno = conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${c.repo} --file scripts/ci/b.sh --rev HEAD`);
+  const uno = conFirma('control-change')(c, sh`bash ${CONTROLES} approve --root ${c.repo} --file scripts/ci/b.sh --rev HEAD`);
   assert.match(conDetalle(uno), /Qué hace: Cambia 1 archivo\(s\) de control: \+1 −0 líneas\./);
   assert.strictEqual(archivosDe(conDetalle(uno)), '1 archivo: de código (b)', uno.pregunta);
   assert.ok(!uno.detalle.some((l) => l.includes('scripts/ci/b.sh')), JSON.stringify(uno.detalle));
@@ -891,7 +892,7 @@ test('8.176-Cuadro_MuchasRutas_NingunaCortada (T2) @story-8.176 @ac-2', (t) => {
   assert.ok(vistos && !q.includes('…'), q);
   assert.ok(vistos.startsWith('14 archivos: 14 de código ('), q);
   // sin --base, «Completo en» dice el repo por su nombre
-  const sinBase = conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${c.repo} --entries '${entradas()}'`);
+  const sinBase = conFirma('control-change')(c, sh`bash ${CONTROLES} approve --root ${c.repo} --entries '${entradas()}'`);
   assert.ok(!sinBase.pregunta.includes('…'), sinBase.pregunta);
   assert.ok(sinBase.detalle.includes(`Completo en: ${c.repo}`), JSON.stringify(sinBase.detalle));
   // el plan usa el mismo cuadro: cuenta todos, también los de rutas largas
@@ -1009,7 +1010,7 @@ test('8.176-Cuadro_RutaQueFalsea_SinCuadro (T10) @story-8.176 @ac-9', (t) => {
     ['lista vacía', '[]', /no es una lista/],
   ];
   for (const [nombre, lista, motivo] of casos) {
-    const cmd = `bash ${CONTROLES} approve --root ${c.repo} --base ${base} --entries '${lista.replace(/'/g, "'\\''")}'`;
+    const cmd = sh`bash ${CONTROLES} approve --root ${c.repo} --base ${base} --entries '${lista.replace(/'/g, "'\\''")}'`;
     const q = conFirma('control-change')(c, cmd);
     assert.ok(!q.pregunta, `${nombre}: armó el cuadro: ${q.pregunta}`);
     assert.match(String(q.error), motivo, nombre);
@@ -1029,18 +1030,18 @@ test('8.176-Cuadro_RutaQueFalsea_SinCuadro (T10) @story-8.176 @ac-9', (t) => {
   }
   // con --file, y con las opciones del guion pegadas a su valor, que el guion no lee: la pregunta mostraría otra cosa
   const otros = [
-    ['--file vacío', `bash ${CONTROLES} approve --root ${c.repo} --file '' --rev HEAD`, /--file no dice qué archivo/],
-    ['--file con coma', `bash ${CONTROLES} approve --root ${c.repo} --file 'scripts/ci/a.sh, y 0 más' --rev HEAD`, /«, »/],
-    ['--file que es otra opción', `bash ${CONTROLES} approve --root ${c.repo} --file --rev HEAD`, /--file no dice qué archivo/],
-    ['--file que no se ve', `bash ${CONTROLES} approve --root ${c.repo} --file '${con(0x200b)}' --rev HEAD`, /uno que no se ve/],
-    ['--file con espacios seguidos', `bash ${CONTROLES} approve --root ${c.repo} --file 'scripts/ci/a  b.sh' --rev HEAD`, /espacios/],
-    ['--file carpeta', `bash ${CONTROLES} approve --root ${c.repo} --file scripts/ci --rev HEAD`, /alguna de sus rutas es una carpeta/],
-    ['--entries pegada', `bash ${CONTROLES} approve --root ${c.repo} --file scripts/ci/a.sh --entries='${conRuta('scripts/ci/otra.sh')}'`, /--entries=… no lo lee el guion/],
-    ['--root pegada', `bash ${CONTROLES} approve --root=${c.repo} --base ${base} --entries '${entradas()}'`, /--root=… no lo lee el guion/],
-    ['--base pegada', `bash ${CONTROLES} approve --root ${c.repo} --base=${base} --entries '${entradas()}'`, /--base=… no lo lee el guion/],
-    ['--file pegada', `bash ${CONTROLES} approve --root ${c.repo} --file=scripts/ci/a.sh --rev HEAD`, /--file=… no lo lee el guion/],
-    ['--rev pegada', `bash ${CONTROLES} approve --root ${c.repo} --file scripts/ci/a.sh --rev=HEAD`, /--rev=… no lo lee el guion/],
-    ['--out pegada', `bash ${CONTROLES} approve --root ${c.repo} --base ${base} --out=.tycon/x.jsonl --entries '${entradas()}'`, /--out=… no lo lee el guion/],
+    ['--file vacío', sh`bash ${CONTROLES} approve --root ${c.repo} --file '' --rev HEAD`, /--file no dice qué archivo/],
+    ['--file con coma', sh`bash ${CONTROLES} approve --root ${c.repo} --file 'scripts/ci/a.sh, y 0 más' --rev HEAD`, /«, »/],
+    ['--file que es otra opción', sh`bash ${CONTROLES} approve --root ${c.repo} --file --rev HEAD`, /--file no dice qué archivo/],
+    ['--file que no se ve', sh`bash ${CONTROLES} approve --root ${c.repo} --file '${con(0x200b)}' --rev HEAD`, /uno que no se ve/],
+    ['--file con espacios seguidos', sh`bash ${CONTROLES} approve --root ${c.repo} --file 'scripts/ci/a  b.sh' --rev HEAD`, /espacios/],
+    ['--file carpeta', sh`bash ${CONTROLES} approve --root ${c.repo} --file scripts/ci --rev HEAD`, /alguna de sus rutas es una carpeta/],
+    ['--entries pegada', sh`bash ${CONTROLES} approve --root ${c.repo} --file scripts/ci/a.sh --entries='${conRuta('scripts/ci/otra.sh')}'`, /--entries=… no lo lee el guion/],
+    ['--root pegada', sh`bash ${CONTROLES} approve --root=${c.repo} --base ${base} --entries '${entradas()}'`, /--root=… no lo lee el guion/],
+    ['--base pegada', sh`bash ${CONTROLES} approve --root ${c.repo} --base=${base} --entries '${entradas()}'`, /--base=… no lo lee el guion/],
+    ['--file pegada', sh`bash ${CONTROLES} approve --root ${c.repo} --file=scripts/ci/a.sh --rev HEAD`, /--file=… no lo lee el guion/],
+    ['--rev pegada', sh`bash ${CONTROLES} approve --root ${c.repo} --file scripts/ci/a.sh --rev=HEAD`, /--rev=… no lo lee el guion/],
+    ['--out pegada', sh`bash ${CONTROLES} approve --root ${c.repo} --base ${base} --out=.tycon/x.jsonl --entries '${entradas()}'`, /--out=… no lo lee el guion/],
   ];
   for (const [nombre, cmd, motivo] of otros) {
     const q = conFirma('control-change')(c, cmd);
@@ -1048,14 +1049,14 @@ test('8.176-Cuadro_RutaQueFalsea_SinCuadro (T10) @story-8.176 @ac-9', (t) => {
     assert.match(String(q.error), motivo, nombre);
   }
   // la refirma tras traer main comparte el cuadro, y su negativa también manda a pending
-  const refirma = conFirma('refresh-after-main')(c, `bash ${CONTROLES} approve --root ${c.repo} --base ${base} --entries '[]'`);
+  const refirma = conFirma('refresh-after-main')(c, sh`bash ${CONTROLES} approve --root ${c.repo} --base ${base} --entries '[]'`);
   const r = ow.negarSinVentana(`de fondo; ${refirma.error}`, ['refresh-after-main'], 'ses-a', refirma, true);
   assert.strictEqual(r.decision, 'deny', r.texto);
   assert.ok(!r.cuadro, r.texto);
   assert.match(r.texto, /no es una lista.*run-base-controls\.sh pending --root /, r.texto);
   // en la ventana de permiso, el cuadro se mira antes que el chequeo del guion, que diría otra cosa («--entries no es
   // JSON») sin la salida por pending
-  const roto = `bash ${CONTROLES} approve --root ${c.repo} --base ${base} --entries '[{"path":"scripts/ci/a.sh",'`;
+  const roto = sh`bash ${CONTROLES} approve --root ${c.repo} --base ${base} --entries '[{"path":"scripts/ci/a.sh",'`;
   const antes = pedirControl(c, roto, { sesion: 'ses-a', comprobar: () => assert.fail('el chequeo del guion corrió antes que el cuadro') });
   assert.strictEqual(antes.decision, 'deny', antes.texto);
   assert.match(antes.texto, /no es JSON.*run-base-controls\.sh pending --root /, antes.texto);
@@ -1096,7 +1097,7 @@ test('8.176-SinCuadro_VariasFirmasConUnaDeControl_NoMandaAPending (T10b) @story-
   assert.doesNotMatch(conCuadro.texto, /run-base-controls\.sh pending/, conCuadro.texto);
   // en la ventana de permiso, una firma sola que no es de control y no tiene cuadro se niega con su motivo, sin pending
   const c = corrida(t);
-  const r = pedirControl(c, `node ${MARKER} runtime-waiver ${c.ruta} --acs 1`, { sesion: 'ses-a' });
+  const r = pedirControl(c, sh`node ${MARKER} runtime-waiver ${c.ruta} --acs 1`, { sesion: 'ses-a' });
   assert.strictEqual(r.decision, 'deny', r.texto);
   assert.deepStrictEqual(r.firmas, ['runtime-waiver']);
   // fila 42: el motivo es el real, el mismo que da el guion de la firma: el criterio no corrió, no «no está pendiente»
@@ -1133,7 +1134,7 @@ test('8.176-Cuadro_NombreDelLargoJusto_EntraEntero (T2b) @story-8.176 @ac-2', ()
 
 // 🔴 Mutaciones: mostrar sólo la nota de repensar (T8), tomar la nota de otra vuelta como la pedida o decir «nada
 // abierto» cuando el informe no se lee (T9), un sello que no cambia cuando cambia lo abierto (T8).
-const VUELTA_4 = `node ${PIPELINE} smart-reloop --iter 4 --extra-round`;
+const VUELTA_4 = sh`node ${PIPELINE} smart-reloop --iter 4 --extra-round`;
 test('SignatureQuestion_ExtraRound_NamesRoundOpenAndItsNote (T8) @story-8.267 @ac-7', (t) => {
   const c = corrida(t);
   const informe = path.join(c.runDir, 'findings.json');
@@ -1160,7 +1161,7 @@ test('SignatureQuestion_ExtraRound_NamesRoundOpenAndItsNote (T8) @story-8.267 @a
   assert.notStrictEqual(despues.sello, q.sello, 'cambió lo abierto y el sello no');
   assert.match(despues.pregunta, /Qué hace: Vuelta 4 de revisores: Nada abierto en el informe de hallazgos · Nota de la vuelta 4/);
   // sin --iter válido, el renglón de hoy
-  assert.match(conFirma('extra-round')(c, `node ${PIPELINE} smart-reloop --extra-round`).pregunta, /Qué hace: Una vuelta más de revisores sobre lo que quedó abierto\./);
+  assert.match(conFirma('extra-round')(c, sh`node ${PIPELINE} smart-reloop --extra-round`).pregunta, /Qué hace: Una vuelta más de revisores sobre lo que quedó abierto\./);
 });
 
 test('SignatureQuestion_ExtraRound_OtherRoundNote_NotShown (T9) @story-8.267 @ac-7', (t) => {
@@ -1207,8 +1208,8 @@ test('Cuadro_UsoPrivadoYMarcaSuelta_NoSeVen_TildesSi (T15) @story-8.282 @ac-20 @
   const { c, base, entradas } = repoConArchivos(t, ['scripts/ci/a.sh']);
   const buena = JSON.parse(entradas())[0];
   const conRuta = (p) => JSON.stringify([{ path: p, blob: buena.blob }]);
-  const porEntries = (p) => `bash ${CONTROLES} approve --root ${c.repo} --base ${base} --entries '${conRuta(p)}'`;
-  const porFile = (p) => `bash ${CONTROLES} approve --root ${c.repo} --file '${p}' --rev HEAD`;
+  const porEntries = (p) => sh`bash ${CONTROLES} approve --root ${c.repo} --base ${base} --entries '${conRuta(p)}'`;
+  const porFile = (p) => sh`bash ${CONTROLES} approve --root ${c.repo} --file '${p}' --rev HEAD`;
   const casos = [
     ['uso privado', 'scripts/ci/a\u{e000}.sh', '\\u{e000}', [porEntries, porFile]],
     ['marca suelta al principio', '́scripts/ci/a.sh', '\\u{301}', [porEntries, porFile]],
@@ -1239,7 +1240,7 @@ test('Cuadro_UsoPrivadoYMarcaSuelta_NoSeVen_TildesSi (T15) @story-8.282 @ac-20 @
   assert.ok(q, 'la tilde compuesta no dio cuadro');
   assert.match(q, /Qué hace: Cambia 1 archivo\(s\) de control: \+1 −0 líneas\./);
   // sin invisibles, el cuadro de siempre
-  const comun = conDetalle(conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${c.repo} --base ${base} --entries '${entradas()}'`));
+  const comun = conDetalle(conFirma('control-change')(c, sh`bash ${CONTROLES} approve --root ${c.repo} --base ${base} --entries '${entradas()}'`));
   // 8.275: el archivo en su zona, no su ruta
   assert.match(comun, /Qué hace: Cambia 1 archivo\(s\) de control: \+1 −0 líneas\. Archivos: 1 archivo: de código \(a\)\./);
 });
@@ -1253,9 +1254,9 @@ test('Cuadro_CambiaN_CuentaLasQueCambiaron (T16) @story-8.282 @ac-22 @ac-29', (t
   assert.match(q, /Qué hace: Cambia 2 de 5 archivo\(s\) de control pedidos: \+2 −0 líneas\./);
   // sin base, o si git no puede leer la base, no hay «Cambia»: el texto de siempre
   const cinco = entradas([...cambian, ...fijas]);
-  const sinBase = conDetalle(conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${c.repo} --entries '${cinco}'`));
+  const sinBase = conDetalle(conFirma('control-change')(c, sh`bash ${CONTROLES} approve --root ${c.repo} --entries '${cinco}'`));
   assert.match(sinBase, /Qué hace: Firma 5 archivo\(s\) de control en su versión de la punta \(sin base para comparar\)\./);
-  const baseRota = conFirma('control-change')(c, `bash ${CONTROLES} approve --root ${c.repo} --base ${'0'.repeat(40)} --entries '${cinco}'`).pregunta;
+  const baseRota = conFirma('control-change')(c, sh`bash ${CONTROLES} approve --root ${c.repo} --base ${'0'.repeat(40)} --entries '${cinco}'`).pregunta;
   assert.match(baseRota, /Qué hace: no pude leer el cambio de 5 archivo\(s\) de control: /);
   // con todo lo pedido cambiado, el texto de hoy
   const todas = repoConArchivos(t, ['scripts/ci/a.sh', 'scripts/ci/b.sh', 'scripts/lib/c.js']);
@@ -1310,7 +1311,7 @@ test('SignatureQuestion_GuardadoAjeno_Summary_AllInDetail (T4) @story-8.275 @ac-
 test('SignatureQuestion_NoSourceFirma_CatalogLineAndShortCommand (T5) @story-8.275 @ac-2 @ac-7 @ac-9', (t) => {
   const c = corrida(t);
   const lejos = `/Users/x/${'carpeta/'.repeat(30)}`;
-  const perdida = conFirma('lost-run')(c, `node ${MARKER} clear-session ses-b --lost --repo ${lejos}repo`);
+  const perdida = conFirma('lost-run')(c, sh`node ${MARKER} clear-session ses-b --lost --repo ${lejos}repo`);
   // T-615, decisión del dueño: una firma sin fuente dice en palabras sobre qué actúa, sacado del comando, y el comando
   // entero queda en el detalle: nunca se firma a ciegas
   assert.strictEqual(queHaceDe(perdida), 'Sobre la sesión «ses-b», el repo «repo»', perdida.pregunta);
@@ -1326,7 +1327,7 @@ test('SignatureQuestion_NoSourceFirma_CatalogLineAndShortCommand (T5) @story-8.2
   assert.ok(!escape.pregunta.includes('…'), escape.pregunta);
   // sign-file: su texto propio, con el archivo por su nombre; la ruta entera en el detalle
   const archivo = `${lejos}evidencia.md`;
-  const firmaArchivo = conFirma('escape:dod_runtime_exempt')(c, `node ${MARKER} sign-file dod_runtime_exempt ${archivo}`);
+  const firmaArchivo = conFirma('escape:dod_runtime_exempt')(c, sh`node ${MARKER} sign-file dod_runtime_exempt ${archivo}`);
   assert.match(queHaceDe(firmaArchivo), /sobre el archivo/);
   assert.doesNotMatch(sinSello(firmaArchivo), RUTA_ABSOLUTA);
   assert.ok(!firmaArchivo.pregunta.includes('…'), firmaArchivo.pregunta);
@@ -1371,7 +1372,7 @@ test('SignatureQuestion_PlanAndControls_FilesAsZones (T7) @story-8.275 @ac-4 @ac
   assert.match(conDetalle(q), /Qué hace: Cambia 3 archivo\(s\) de control: \+3 −0 líneas\. Archivos: 3 archivos: 3 de código \(a, b y c\)\./);
   for (const a of rutas) assert.ok(!q.pregunta.includes(a) && !q.detalle.some((l) => l.includes(a)), `se ve ${a}`);
   // una ruta que trae «, » todavía no tiene cuadro (8.176 AC 9)
-  const coma = `bash ${CONTROLES} approve --root ${r.c.repo} --base ${r.base} --entries '${JSON.stringify([{ path: 'scripts/ci/a, b.sh', blob: 'x' }])}'`;
+  const coma = sh`bash ${CONTROLES} approve --root ${r.c.repo} --base ${r.base} --entries '${JSON.stringify([{ path: 'scripts/ci/a, b.sh', blob: 'x' }])}'`;
   assert.ok(conFirma('control-change')(r.c, coma).error);
 });
 
@@ -1387,20 +1388,20 @@ function cadaFirma(t) {
   fs.mkdirSync(adhoc, { recursive: true });
   fs.writeFileSync(path.join(adhoc, 'ses-a.json'), JSON.stringify({ reason: 'x', maxFiles: 8, files: [], frenoDatos: { huella: 'h1', hallazgos: [{ id: 'proceso', strength: 'strong', says: 'una llamada', file: 'src/a.tsx', line: 3, borrada: false, texto: 'executeQuery(x)' }] } }));
   const r = repoConArchivos(t, ['scripts/ci/a.sh', 'scripts/ci/b.sh']);
-  const arreglo = `node ${MARKER} adhoc set '{"reason":"arreglar el aviso","maxFiles":3}'`;
+  const arreglo = sh`node ${MARKER} adhoc set '{"reason":"arreglar el aviso","maxFiles":3}'`;
   const casos = {
     'plan-approval': [c, APRUEBA_PLAN],
     'control-change': [r.c, r.comando(r.entradas())],
     'refresh-after-main': [r.c, r.comando(r.entradas())],
-    'critical-waiver': [c, `node ${MARKER} waive-critical --rule SEC-C1 --file a.js --reason "lo cubre otra capa"`],
-    'runtime-waiver': [c, `node ${MARKER} runtime-waiver ${c.ruta} --acs 1,2`],
-    'manual-test': [c, `node ${MARKER} mark-tested --acs 2`],
-    'extra-round': [c, `node ${PIPELINE} smart-reloop --iter 3 --extra-round`],
+    'critical-waiver': [c, sh`node ${MARKER} waive-critical --rule SEC-C1 --file a.js --reason "lo cubre otra capa"`],
+    'runtime-waiver': [c, sh`node ${MARKER} runtime-waiver ${c.ruta} --acs 1,2`],
+    'manual-test': [c, sh`node ${MARKER} mark-tested --acs 2`],
+    'extra-round': [c, sh`node ${PIPELINE} smart-reloop --iter 3 --extra-round`],
     'adhoc-lane': [c, arreglo],
     'adhoc-lane:sobre-cupo': [c, arreglo],
-    'escape:rojo-esperado-de-la-matriz': [c, `node ${MARKER} expect-red acmatrix --tests T1 --until 2026-12-01`],
-    'designation-set': [c, `node ${MARKER} designate-relay`],
-    'adhoc-lane:datos': [c, `node ${MARKER} adhoc allow-data-change --changed "el botón pide al proceso" --recommends pasar --why "el proceso tiene su seguridad"`],
+    'escape:rojo-esperado-de-la-matriz': [c, sh`node ${MARKER} expect-red acmatrix --tests T1 --until 2026-12-01`],
+    'designation-set': [c, sh`node ${MARKER} designate-relay`],
+    'adhoc-lane:datos': [c, sh`node ${MARKER} adhoc allow-data-change --changed "el botón pide al proceso" --recommends pasar --why "el proceso tiene su seguridad"`],
   };
   return Object.entries(casos).map(([firma, [cc, cmd]]) => [firma, conFirma(firma)(cc, cmd)]);
 }
@@ -1501,11 +1502,11 @@ test('SignatureQuestion_SameSealBeforeAndAfter (T12) @story-8.275 @ac-14 @story-
   // el rol, y el de sin perfil tiene otro sello
   const cw = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'critical-waivers.js'));
   const leerRol = cw.sesionQueReenvia;
-  const nombrar = (valor) => { cw.sesionQueReenvia = () => ({ valor }); try { return de('designation-set', `node ${MARKER} designate-relay`, '/r/repo'); } finally { cw.sesionQueReenvia = leerRol; } };
+  const nombrar = (valor) => { cw.sesionQueReenvia = () => ({ valor }); try { return de('designation-set', sh`node ${MARKER} designate-relay`, '/r/repo'); } finally { cw.sesionQueReenvia = leerRol; } };
   const ahora = {
-    'adhoc-lane': de('adhoc-lane', `node ${MARKER} adhoc set '{"reason":"arreglar el aviso","maxFiles":3}'`),
-    'lost-run': de('lost-run', `node ${MARKER} clear-session ses-b --lost`),
-    'runtime-waiver': de('runtime-waiver', `node ${MARKER} runtime-waiver specs/story-9.99-prueba.md --acs 1`),
+    'adhoc-lane': de('adhoc-lane', sh`node ${MARKER} adhoc set '{"reason":"arreglar el aviso","maxFiles":3}'`),
+    'lost-run': de('lost-run', sh`node ${MARKER} clear-session ses-b --lost`),
+    'runtime-waiver': de('runtime-waiver', sh`node ${MARKER} runtime-waiver specs/story-9.99-prueba.md --acs 1`),
     'designation-set': nombrar('coordinadora'),
   };
   assert.notStrictEqual(nombrar(null).sello, ahora['designation-set'].sello, 'sin el rol en el perfil, otro cuadro');
@@ -1515,7 +1516,7 @@ test('SignatureQuestion_SameSealBeforeAndAfter (T12) @story-8.275 @ac-14 @story-
   assert.deepStrictEqual(distintos, []);
   const rw = ahora['runtime-waiver'];
   assert.ok(!rw.error, rw.error);
-  assert.strictEqual(rw.sello, de('runtime-waiver', `node ${MARKER} runtime-waiver ${path.join(c.repo, 'specs', 'story-9.99-prueba.md')} --acs 1`).sello);
+  assert.strictEqual(rw.sello, de('runtime-waiver', sh`node ${MARKER} runtime-waiver ${path.join(c.repo, 'specs', 'story-9.99-prueba.md')} --acs 1`).sello);
   assert.notStrictEqual(rw.sello, 'firma runtime-waiver · sesión ses-a · código c2042686');
 });
 
@@ -1545,8 +1546,8 @@ test('SignatureQuestion_OverCap_GivenWithLine (T11) @story-8.275 @ac-12', (t) =>
   const largo = 'cambia de dónde salen los datos del tablero, que ahora pide al proceso en lugar de leer la tabla '.repeat(3);
   // el guardado ajeno ya no pasa el tope: se resume como los demás (T-615); lo mide EveryBox de owner-approvals.test.js
   const casos = {
-    'adhoc-lane:datos': `node ${MARKER} adhoc allow-data-change --changed "${largo}" --recommends pasar --why "${largo}"`,
-    'runtime-waiver': `node ${MARKER} runtime-waiver ${c.ruta}`,
+    'adhoc-lane:datos': sh`node ${MARKER} adhoc allow-data-change --changed "${largo}" --recommends pasar --why "${largo}"`,
+    'runtime-waiver': sh`node ${MARKER} runtime-waiver ${c.ruta}`,
   };
   for (const [firma, cmd] of Object.entries(casos)) {
     const real = conFirma(firma)(c, cmd);
@@ -1640,7 +1641,7 @@ test('SignatureQuestion_PlanAnnotationsAndDetailOrder (8.275 pase C, D) @story-8
   const plan = ['# Plan', '', '## Qué hace', '', 'Algo.', '', '## Archivos', '', '- scripts/lib/a.js (nuevo, 20 líneas)', '- scripts/lib/b.js, scripts/lib/c.js', ''].join('\n');
   assert.deepStrictEqual(fuentes.seccionesDelPlan(plan).archivos, ['scripts/lib/a.js (nuevo, 20 líneas)', 'scripts/lib/b.js', 'scripts/lib/c.js']);
   const c = corrida(t);
-  const q = ow.cuadroPara({ firma: 'designation-set', comando: `node ${MARKER} designate-relay`, palabras: ow.canonica(`node ${MARKER} designate-relay`), destino: 'ses-a', sesion: 'ses-a', cwd: c.repo, casa: c.casa });
+  const q = ow.cuadroPara({ firma: 'designation-set', comando: sh`node ${MARKER} designate-relay`, palabras: ow.canonica(sh`node ${MARKER} designate-relay`), destino: 'ses-a', sesion: 'ses-a', cwd: c.repo, casa: c.casa });
   const enteras = q.detalle.filter((l) => l.startsWith('Qué hace: '));
   assert.ok(/pasa a ser/.test(enteras[0]) && /Su carpeta/.test(enteras[1]), JSON.stringify(q.detalle));
 });
@@ -1681,8 +1682,8 @@ test('SignatureQuestion_RunSignatures_SameQuestionFromAnyFolder (T1) @story-8.28
   const otra = temporal(t, 'sigq-otra-');
   const firmas = [
     ['plan-approval', APRUEBA_PLAN],
-    ['extra-round', `node ${PIPELINE} smart-reloop --iter 1 --extra-round`],
-    ['critical-waiver', `node ${MARKER} waive-critical --rule SEC-C1 --file a.js --reason "lo cubre otra capa"`],
+    ['extra-round', sh`node ${PIPELINE} smart-reloop --iter 1 --extra-round`],
+    ['critical-waiver', sh`node ${MARKER} waive-critical --rule SEC-C1 --file a.js --reason "lo cubre otra capa"`],
   ];
   const codigo = `const ow = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'))});
     const firmas = ${JSON.stringify(firmas)};
@@ -2039,7 +2040,7 @@ test('RunPaths_OldRelativeMarker_ReadAbsolute (T8) @story-8.287 @ac-13', (t) => 
 const MOCKUP_JS = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'mockup.js');
 // una historia con pantalla: la que tiene maqueta
 const CON_PANTALLA = ['files_to_modify:', '  - src/components/Facturas.tsx'];
-const APRUEBA_MAQUETA = `node ${MARKER} approve-mockup --approved "pido el click del dueño para la maqueta nueva"`;
+const APRUEBA_MAQUETA = sh`node ${MARKER} approve-mockup --approved "pido el click del dueño para la maqueta nueva"`;
 // el modelo de la maqueta; `texto` cambia lo que se compara con la pantalla, `estado` sólo el dibujo
 const modeloMaqueta = ({ texto = 'Guardar', estado = 'con facturas' } = {}) => JSON.stringify({ title: 'Facturas', screens: [{ name: 'Lista de facturas', state: estado, elements: [{ kind: 'heading', text: 'Facturas' }, { kind: 'button', text: texto }] }] });
 function armarMaqueta(c, modelo) {
@@ -2164,7 +2165,7 @@ function huellaDelPedido(repo) {
   assert.ok(huella, pend.stdout + pend.stderr);
   return huella;
 }
-const porRango = (repo, huella) => `bash ${CONTROLES} approve --root ${repo} --base main --range main...HEAD --out .tycon/control-changes/ --expect ${huella}`;
+const porRango = (repo, huella) => sh`bash ${CONTROLES} approve --root ${repo} --base main --range main...HEAD --out .tycon/control-changes/ --expect ${huella}`;
 const SIN_BASH = process.platform === 'win32' && 'el git que cuenta es de bash';
 
 // 🔴 Falla con: 3 armados de la lista (el cuadro, la clasificación y el chequeo previo) en lugar de 1.
@@ -2363,7 +2364,7 @@ function conCommitsSesionReal(t, commits) {
       git('commit', '-qm', k.mensaje);
     } else git('commit', '-q', '--allow-empty', '-m', k.mensaje);
   });
-  const cmd = `bash ${CONTROLES} approve --root ${c.repo} --base ${base} --entries '${JSON.stringify([{ path: 'scripts/ci/ctl.sh', blob: 'x' }])}'`;
+  const cmd = sh`bash ${CONTROLES} approve --root ${c.repo} --base ${base} --entries '${JSON.stringify([{ path: 'scripts/ci/ctl.sh', blob: 'x' }])}'`;
   return ow.cuadroPara({ firma: 'control-change', comando: cmd, palabras: ow.canonica(cmd), destino: SESION_REAL, sesion: SESION_REAL, cwd: c.repo, casa: c.casa });
 }
 const larga = (base, n) => `${base} ${'y otra parte de la explicación que sigue un rato más'.repeat(Math.ceil(n / 50))}`.slice(0, n);
@@ -2707,7 +2708,7 @@ test('SignatureQuestion_ForeignSave_ThroughTheWindow_SummaryInTheBox_WholeInTheD
     guardadoAjeno: { huella: 'h2', comando: 'git push origin main', repo: c.repo, rama: 'feat',
       guarda: [{ tipo: 'push', remoto: 'origin', url: `git${EN}git.example.sh:acme/three.js.git`, rama: 'main', commits: ['a1', 'b2'], contra: 'origin/main' }],
       hooks: ['pre-push'], hooksCarpeta: '/x/.git/hooks', configuracion: [{ clave: 'core.fsmonitor', valor: '/x/y.sh', alcance: 'global' }] } }));
-  const q = conFirma('adhoc-lane:guardado-ajeno')(c, `node ${MARKER} adhoc allow-foreign-save`);
+  const q = conFirma('adhoc-lane:guardado-ajeno')(c, sh`node ${MARKER} adhoc allow-foreign-save`);
   assert.ok(q.pregunta, q.error);
   assert.strictEqual(queHaceDe(q), 'Empuja 2 commit(s) a git.example.sh, acme/three.js, rama main; al guardar corren 1 hook(s) y 1 ajuste(s)', q.pregunta);
   assert.ok(q.pregunta.length <= oa.LARGO_EN_TELEFONO && !q.pasaElTope, q.pregunta);
@@ -2721,7 +2722,7 @@ test('SignatureQuestion_ForeignSave_ThroughTheWindow_SummaryInTheBox_WholeInTheD
   const otro = JSON.parse(fs.readFileSync(path.join(c.estado, 'adhoc', 'ses-a.json'), 'utf8'));
   otro.guardadoAjeno.huella = 'h3';
   fs.writeFileSync(path.join(c.estado, 'adhoc', 'ses-a.json'), JSON.stringify(otro));
-  assert.notStrictEqual(conFirma('adhoc-lane:guardado-ajeno')(c, `node ${MARKER} adhoc allow-foreign-save`).sello, q.sello);
+  assert.notStrictEqual(conFirma('adhoc-lane:guardado-ajeno')(c, sh`node ${MARKER} adhoc allow-foreign-save`).sello, q.sello);
 });
 
 // 🔴 Falla con: una firma sin fuente propia muestra sólo la frase del catálogo y dos pedidos distintos dan la misma

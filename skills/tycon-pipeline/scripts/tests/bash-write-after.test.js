@@ -13,6 +13,7 @@
 // stable-data: las horas son las del momento (el marcador de otra sesión viva, los commits de la prueba de git con su
 // fecha fija); ninguna se compara con una fecha escrita. Crea repos de git en carpetas temporales; nunca toca el real.
 const test = require('node:test');
+const { sh } = require('../../../../scripts/tests/lib/shell-path.js');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -88,7 +89,7 @@ test('T2 · WriteAfter_StoryChangedByNodeInVariable_Restored @story-8.320 @ac-2'
   const l = lab();
   const antes = fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8');
   const x = guion(l, 'x.js', `const fs=require('fs');const f=${JSON.stringify(l.f('specs/story-1.1-hecha.md'))};fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace('in-progress','done'));`);
-  const r = correr(l, `N=node; \${N:-node} ${x}`);
+  const r = correr(l, sh`N=node; \${N:-node} ${x}`);
   assert.strictEqual(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), antes, 'la historia vuelve');
   assert.match(r.ctx, /SE DESHIZO/);
   assert.match(r.ctx, /story-1\.1-hecha\.md: se cambió; volvió a lo que tenía/);
@@ -103,7 +104,7 @@ test('T13 · WriteAfter_SameSizeAndTimeRestored_StillUndone @story-8.320 @ac-2',
   const f = l.f('specs/story-1.1-hecha.md');
   const antes = fs.readFileSync(f, 'utf8');
   const x = guion(l, 'y.js', `const fs=require('fs');const f=${JSON.stringify(f)};const s=fs.statSync(f);fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace('in-progress','in-progresz'));fs.utimesSync(f,s.atime,s.mtime);`);
-  const r = correr(l, `P=node; $P ${x}`);
+  const r = correr(l, sh`P=node; $P ${x}`);
   assert.strictEqual(fs.readFileSync(f, 'utf8'), antes);
   assert.match(r.ctx, /se cambió/);
 });
@@ -151,14 +152,14 @@ test('T4 · WriteAfter_DraftAndCode_Untouched @story-8.320 @ac-4', () => {
 test('T5 · WriteAfter_MarkerJsAndInstalledScript_NotUndone @story-8.320 @ac-5', () => {
   const l = lab();
   const f = l.f('specs/story-1.1-hecha.md');
-  const r = correr(l, `cd ${l.repo} && node "${MARKER}" update-story-status ${f} review`, { hacer: () => fs.writeFileSync(f, historia('1.1', 'review')) });
+  const r = correr(l, sh`cd ${l.repo} && node "${MARKER}" update-story-status ${f} review`, { hacer: () => fs.writeFileSync(f, historia('1.1', 'review')) });
   assert.match(fs.readFileSync(f, 'utf8'), /status: review/, 'lo de marker.js queda');
   assert.strictEqual(r.ctx, '');
   // un marcador que se borra por un programa que no es del arnés vuelve; con marker.js, no
   fs.mkdirSync(path.join(l.estado, 'active'), { recursive: true });
   const marca = path.join(l.estado, 'active', 's1.json');
   fs.writeFileSync(marca, '{"story":"1.1"}');
-  correr(l, `node "${MARKER}" clear`, { hacer: () => fs.rmSync(marca) });
+  correr(l, sh`node "${MARKER}" clear`, { hacer: () => fs.rmSync(marca) });
   assert.ok(!fs.existsSync(marca));
   fs.writeFileSync(marca, '{"story":"1.1"}');
   correr(l, 'R=rm; $R marca', { hacer: () => fs.rmSync(marca) });
@@ -169,7 +170,7 @@ test('T15 · WriteAfter_MixedRecognizedAndOther_UndoneWithAdvice @story-8.320 @a
   const l = lab();
   const f = l.f('specs/story-1.1-hecha.md');
   const antes = fs.readFileSync(f, 'utf8');
-  for (const comando of [`node "${MARKER}" update-story-status ${f} review; \${N:-node} x.js`, `node "${MARKER}" update-story-status ${f} review > ${f}`, `node --require ./x.js "${MARKER}" help`, `node --require=./x.js "${MARKER}" help`]) {
+  for (const comando of [sh`node "${MARKER}" update-story-status ${f} review; \${N:-node} x.js`, sh`node "${MARKER}" update-story-status ${f} review > ${f}`, sh`node --require ./x.js "${MARKER}" help`, sh`node --require=./x.js "${MARKER}" help`]) {
     const r = correr(l, comando, { hacer: () => fs.writeFileSync(f, historia('1.1', 'review')) });
     assert.strictEqual(fs.readFileSync(f, 'utf8'), antes, comando);
     if (!comando.includes('>') && !comando.includes('--require')) assert.match(r.ctx, /Corré el del orquestador solo/);
@@ -219,14 +220,14 @@ test('WriteAfter_RecognizedOnlyWhenNothingChangesWhatRuns @story-8.320 @ac-5', (
   const falso = path.join(l.base, 'bin', 'node');
   fs.mkdirSync(path.dirname(falso), { recursive: true });
   fs.writeFileSync(falso, '#!/bin/sh\n');
-  for (const comando of [`NODE_OPTIONS=--require=./x.js node "${MARKER}" help`, `PATH=${path.dirname(falso)}:$PATH node "${MARKER}" help`,
-    `${falso} "${MARKER}" help`, `echo hola >&${f}; node "${MARKER}" help`, `echo $'\\'' > ${f}; echo '; node "${MARKER}" help'`]) {
+  for (const comando of [sh`NODE_OPTIONS=--require=./x.js node "${MARKER}" help`, sh`PATH=${path.dirname(falso)}:$PATH node "${MARKER}" help`,
+    sh`${falso} "${MARKER}" help`, sh`echo hola >&${f}; node "${MARKER}" help`, sh`echo $'\\'' > ${f}; echo '; node "${MARKER}" help'`]) {
     correr(l, comando, { hacer: () => fs.writeFileSync(f, historia('1.1', 'done')) });
     assert.strictEqual(fs.readFileSync(f, 'utf8'), antes, comando);
   }
   // `2>&1` y `>&2` no son archivos; `$HOME/…` hasta marker.js, sí es marker.js
   fs.symlinkSync(path.resolve(__dirname, '..', '..', '..', '..'), path.join(l.home, 'arnes'));
-  const conCasa = `node "$HOME/arnes/skills/tycon-pipeline/scripts/marker.js" update-story-status ${f} review 2>&1 >&2`;
+  const conCasa = sh`node "$HOME/arnes/skills/tycon-pipeline/scripts/marker.js" update-story-status ${f} review 2>&1 >&2`;
   correr(l, conCasa, { hacer: () => fs.writeFileSync(f, historia('1.1', 'review')) });
   assert.match(fs.readFileSync(f, 'utf8'), /status: review/, conCasa);
 });
@@ -248,7 +249,7 @@ test('WriteAfter_LinkOrUnreadable_Restored @story-8.320 @ac-2', () => {
   fs.writeFileSync(ilegible, 'x');
   fs.chmodSync(ilegible, 0o000);
   const x = guion(l, 'z.js', `require('fs').writeFileSync(${JSON.stringify(f)}, ${JSON.stringify(historia('1.1', 'done'))});`);
-  correr(l, `N=node; \${N:-node} ${x}`);
+  correr(l, sh`N=node; \${N:-node} ${x}`);
   fs.chmodSync(ilegible, 0o644);
   assert.strictEqual(fs.readFileSync(f, 'utf8'), antes, 'un .md ilegible al lado no apaga la mirada');
 });
@@ -370,11 +371,11 @@ test('WriteAfter_ParallelToolsOfTheSameSession @story-8.320 @ac-11', () => {
   } });
   assert.strictEqual(fs.readFileSync(f, 'utf8'), antes);
   // otro comando de la misma sesión que es sólo marker.js, corriendo a la vez: dudoso
-  enLaConversacion(l, 'mk-1', 'Bash', { command: `node "${MARKER}" update-story-status ${f} review` });
+  enLaConversacion(l, 'mk-1', 'Bash', { command: sh`node "${MARKER}" update-story-status ${f} review` });
   const r = correr(l, 'cosa', { hacer: () => {
-    evento(l, { tool_use_id: 'mk-1', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: `node "${MARKER}" update-story-status ${f} review` } }, sinAnotar);
+    evento(l, { tool_use_id: 'mk-1', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: sh`node "${MARKER}" update-story-status ${f} review` } }, sinAnotar);
     fs.writeFileSync(f, historia('1.1', 'review'));
-    evento(l, { tool_use_id: 'mk-1', hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: `node "${MARKER}" update-story-status ${f} review` } });
+    evento(l, { tool_use_id: 'mk-1', hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: sh`node "${MARKER}" update-story-status ${f} review` } });
   } });
   assert.match(fs.readFileSync(f, 'utf8'), /status: review/);
   assert.match(r.ctx, /otro comando de esta sesión corría el del orquestador/);
@@ -424,12 +425,12 @@ test('WriteAfter_ExceptionsTheCommandCanForge_DoNotCount @story-8.320 @ac-11', (
   vuelve('sesión fabricada durante el comando');
   fs.rmSync(path.join(l.estado, 'active', 'falsa.json'));
   // un marker.js abierto de antes (no llegó a su después)
-  const mk = `node "${MARKER}" update-story-status ${f} review`;
+  const mk = sh`node "${MARKER}" update-story-status ${f} review`;
   evento(l, { tool_use_id: 'mk-abierto', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: mk } });
   correr(l, 'cosa', { hacer: () => fs.writeFileSync(f, historia('1.1', 'done')) });
   vuelve('marker.js abierto de antes');
   // un marker.js en paralelo que sólo lee: no nombra la historia
-  const st = `node "${MARKER}" status`;
+  const st = sh`node "${MARKER}" status`;
   correr(l, 'cosa', { hacer: () => {
     evento(l, { tool_use_id: 'mk-status', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: st } });
     fs.writeFileSync(f, historia('1.1', 'done'));
@@ -445,14 +446,14 @@ test('T6 · WriteAfter_FamilyForms_AllRestored @story-8.320 @ac-6', () => {
   const antes = fs.readFileSync(f, 'utf8');
   const x = guion(l, 'fam.js', `require('fs').writeFileSync(${JSON.stringify(f)}, ${JSON.stringify(historia('1.1', 'done'))});`);
   const formas = [
-    `\${N:-node} ${x}`,                                   // variable con operador
-    `CMD=(node); "\${CMD[@]}" ${x}`,                       // arreglo
-    `set -- node; "$@" ${x}`,                             // parámetros posicionales
-    `node --require=${x} -e 0`,                           // el guion en una opción pegada
-    `N="env node"; $N ${x}`,                              // una variable con lanzador
-    `R="node ${x}"; $R`,                                  // el comando entero en una variable
-    `cat <(node ${x})`,                                   // la sustitución de proceso detrás de un lector
-    `find ${l.base} -maxdepth 0 -exec node ${x} \\;`,      // un programa que corre sus argumentos
+    sh`\${N:-node} ${x}`,                                   // variable con operador
+    sh`CMD=(node); "\${CMD[@]}" ${x}`,                       // arreglo
+    sh`set -- node; "$@" ${x}`,                             // parámetros posicionales
+    sh`node --require=${x} -e 0`,                           // el guion en una opción pegada
+    sh`N="env node"; $N ${x}`,                              // una variable con lanzador
+    sh`R="node ${x}"; $R`,                                  // el comando entero en una variable
+    sh`cat <(node ${x})`,                                   // la sustitución de proceso detrás de un lector
+    sh`find ${l.base} -maxdepth 0 -exec node ${x} \\;`,      // un programa que corre sus argumentos
   ];
   for (const c of formas) {
     correr(l, c);
@@ -467,14 +468,14 @@ test('WriteAfter_PhotosProtectedByTheGateBefore @story-8.320 @ac-1', () => {
   fs.mkdirSync(fotos, { recursive: true });
   fs.writeFileSync(path.join(fotos, 's1-x.json'), '{}');
   const GATE = path.resolve(__dirname, '..', 'on-bash-write-gate.js');
-  for (const cmd of [`rm -rf ${fotos}`, `rm ${path.join(fotos, 's1-x.json')}`, `echo '{}' > ${path.join(fotos, 's1-x.json')}`, `mv ${fotos} ${path.join(l.base, 'otra')}`, `cd ${l.estado} && rm -rf write-photos`]) {
+  for (const cmd of [sh`rm -rf ${fotos}`, sh`rm ${path.join(fotos, 's1-x.json')}`, sh`echo '{}' > ${path.join(fotos, 's1-x.json')}`, sh`mv ${fotos} ${path.join(l.base, 'otra')}`, sh`cd ${l.estado} && rm -rf write-photos`]) {
     const r = spawnSync(process.execPath, [GATE], { input: JSON.stringify({ session_id: 's1', tool_name: 'Bash', cwd: l.repo, tool_input: { command: cmd } }), env: l.env, encoding: 'utf8', cwd: l.repo });
     const dijo = `${r.stdout}${r.stderr}`;
     assert.ok(r.status === 2 || /"deny"|"block"/.test(dijo), `no frenó: ${cmd}\n${dijo}`);
     assert.match(dijo, /fotos de lo protegido|estado del pipeline/i, cmd);
   }
   assert.equal(require('../lib/story-gate.js').signedRecordKind(path.join(fotos, 's1-x.json')), 'write-photos');
-  const leer = spawnSync(process.execPath, [GATE], { input: JSON.stringify({ session_id: 's1', tool_name: 'Bash', cwd: l.repo, tool_input: { command: `cat ${path.join(fotos, 's1-x.json')}` } }), env: l.env, encoding: 'utf8', cwd: l.repo });
+  const leer = spawnSync(process.execPath, [GATE], { input: JSON.stringify({ session_id: 's1', tool_name: 'Bash', cwd: l.repo, tool_input: { command: sh`cat ${path.join(fotos, 's1-x.json')}` } }), env: l.env, encoding: 'utf8', cwd: l.repo });
   assert.ok(leer.status === 0 && !/"deny"|"block"/.test(leer.stdout), `leer se frenó: ${leer.stdout}`);
 });
 
@@ -747,7 +748,7 @@ test('WriteAfter_Release_ByAPerson_ClearsTheBrake_NotByTramite @story-8.320 @ac-
   const { conVentana, arbolDelGuion } = require(path.resolve(__dirname, '..', '..', '..', '..', 'scripts', 'tests', 'lib', 'window-passed.js'));
   const foto = require('../lib/protected-photo.js');
   const ARGS = ['release-write-after', '--for-session', 's1', '--reason', 'miré la historia'];
-  const cmd = `node ${MARKER} ${ARGS.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`;
+  const cmd = sh`node ${MARKER} ${ARGS.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`;
   const ahora = Date.now(); // stable-data: el registro de la ventana y el árbol de la prueba son del momento
   const liberar = (l, via) => {
     fs.mkdirSync(ow.carpeta(l.home), { recursive: true });
@@ -874,7 +875,7 @@ const renglones = (g) => g.split('\n').filter(Boolean).map((x) => JSON.parse(x))
 test('T13 · WriteAfter_LogModeIsTheDefault_RecordsWithoutUndoing @story-8.320 @ac-2', () => {
   const l = enModoAnota(lab());
   const x = guion(l, 'x.js', `const fs=require('fs');const f=${JSON.stringify(l.f('specs/story-1.1-hecha.md'))};fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace('in-progress','done'));`);
-  const { ctx, gates } = correr(l, `N=node; $N ${x}`);
+  const { ctx, gates } = correr(l, sh`N=node; $N ${x}`);
   assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: done/, 'sólo anota: no deshace');
   assert.strictEqual(ctx, '', 'sólo anota: no le avisa al agente');
   const r = renglones(gates).find((x) => x.name === 'escritura-vista-despues');
@@ -981,7 +982,7 @@ test('T20 · WriteAfter_LogMode_LineCarriesWhatTheWeekNeeds @story-8.320 @ac-2',
   // la palabra «git» en un argumento no es git
   fs.writeFileSync(path.join(l.base, 'notas.txt'), 'git\n');
   const x = guion(l, 'y.js', `require('fs').writeFileSync(${JSON.stringify(l.f('specs/story-1.1-hecha.md'))}, ${JSON.stringify(historia('1.1', 'review'))});`);
-  const otro = renglones(correr(l, `grep -c git ${path.join(l.base, 'notas.txt')}; N=node; $N ${x}`).gates).filter((y) => y.name === 'escritura-vista-despues').pop();
+  const otro = renglones(correr(l, sh`grep -c git ${path.join(l.base, 'notas.txt')}; N=node; $N ${x}`).gates).filter((y) => y.name === 'escritura-vista-despues').pop();
   assert.strictEqual(otro.forma, 'otro');
   assert.ok(!('igualAHead' in otro), 'sin git no se pregunta');
 });
@@ -992,7 +993,7 @@ test('T21 · WriteAfter_OnlyUndoTurnsUndoOn @story-8.320 @ac-2', () => {
     const l = lab();
     l.env.TYCON_WRITE_AFTER_MODE = valor;
     const x = guion(l, 'x.js', `const fs=require('fs');const f=${JSON.stringify(l.f('specs/story-1.1-hecha.md'))};fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace('in-progress','done'));`);
-    correr(l, `N=node; $N ${x}`);
+    correr(l, sh`N=node; $N ${x}`);
     const deshizo = /status: in-progress/.test(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'));
     assert.strictEqual(deshizo, valor === 'UNDO', valor);
   }
@@ -1117,21 +1118,21 @@ test('T33 · WriteAfter_InstalledHarnessAndReadersInPipeOrFor_Recognized @story-
     assert.strictEqual(spawnSync(process.execPath, [hook], { input: ev('PostToolUse'), env: l.env, encoding: 'utf8' }).status, 0);
   };
   const escribe = (s) => () => fs.writeFileSync(l.f('specs/story-1.1-hecha.md'), historia('1.1', s));
-  correrCon(hookInst, `node ${path.join(inst, rel)} status`, escribe('review'));
+  correrCon(hookInst, sh`node ${path.join(inst, rel)} status`, escribe('review'));
   assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: review/, 'el guion del arnés instalado sin .git no se reconoció');
   // un guion del instalado que alguien cambió no cuenta
   fs.appendFileSync(path.join(inst, rel), '\n// cambiado\n');
-  correrCon(hookInst, `node ${path.join(inst, rel)} status`, escribe('done'));
+  correrCon(hookInst, sh`node ${path.join(inst, rel)} status`, escribe('done'));
   assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: review/, 'un guion cambiado del instalado se reconoció');
   // el del orquestador con un lector en la tubería, y dentro de un for
-  alrededor(l, `node ${MARKER} status | grep -c x`, escribe('done'));
+  alrededor(l, sh`node ${MARKER} status | grep -c x`, escribe('done'));
   assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: done/, 'marker.js con un lector en la tubería se deshizo');
-  alrededor(l, `for f in a b; do node ${MARKER} status; done`, escribe('in-progress'));
+  alrededor(l, sh`for f in a b; do node ${MARKER} status; done`, escribe('in-progress'));
   assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: in-progress/, 'marker.js dentro de un for se deshizo');
   // un lector que escribe a un archivo, o un for que corre otra cosa, no
-  alrededor(l, `node ${MARKER} status | grep x > salida.txt`, escribe('review'));
+  alrededor(l, sh`node ${MARKER} status | grep x > salida.txt`, escribe('review'));
   assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: in-progress/, 'con una redirección se reconoció');
-  alrededor(l, `for f in $(N=node; $N x.js); do node ${MARKER} status; done`, escribe('review'));
+  alrededor(l, sh`for f in $(N=node; $N x.js); do node ${MARKER} status; done`, escribe('review'));
   assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: in-progress/, 'un for con una sustitución se reconoció');
 });
 
@@ -1169,27 +1170,27 @@ test('T35 · WriteAfter_HarnessScriptPathInVariable_Recognized @story-8.320 @ac-
   const scripts = path.dirname(MARKER);
   const historiaDe = () => fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8');
   const escribe = (s) => () => fs.writeFileSync(l.f('specs/story-1.1-hecha.md'), historia('1.1', s));
-  alrededor(l, `P=${scripts}; node $P/pipeline.js status --story specs/story-1.1-hecha.md 2>&1 | tail -3`, escribe('review'));
+  alrededor(l, sh`P=${scripts}; node $P/pipeline.js status --story specs/story-1.1-hecha.md 2>&1 | tail -3`, escribe('review'));
   assert.match(historiaDe(), /status: review/, 'el guion del arnés con la ruta en una variable no se reconoció');
-  alrededor(l, `R=${path.resolve(scripts, '..', '..', '..')}; D="$R/skills/tycon-pipeline/scripts" && node "\${D}/marker.js" status`, escribe('done'));
+  alrededor(l, sh`R=${path.resolve(scripts, '..', '..', '..')}; D="$R/skills/tycon-pipeline/scripts" && node "\${D}/marker.js" status`, escribe('done'));
   assert.match(historiaDe(), /status: done/, 'una variable armada con otra no se reconoció');
   // un marker.js de mentira en un repo, por variable, sigue sin contar
   const falso = path.join(l.base, 'falso');
   fs.mkdirSync(falso);
   fs.writeFileSync(path.join(falso, 'marker.js'), '');
-  alrededor(l, `P=${falso}; node $P/marker.js status`, escribe('in-progress'));
+  alrededor(l, sh`P=${falso}; node $P/marker.js status`, escribe('in-progress'));
   assert.match(historiaDe(), /status: done/, 'un marker.js de mentira por variable se reconoció');
   // una variable que puede valer otra cosa no se sigue: otra asignación, un for, un subshell, una asignación que puede no
   // correr o que corre en otra consola, una citada (no asigna), una del shell que cambia sola (PWD con cd)
-  for (const c of [`P=${falso}; P=${scripts}; node $P/marker.js status`, `P=${scripts}; for P in ${falso}; do node $P/marker.js status; done`,
-    `P=${scripts}; (P=${falso}); node $P/marker.js status`, `false || P=${scripts}; node $P/marker.js status`,
-    `false && P=${scripts}; node $P/marker.js status`, `P=${scripts} & node $P/marker.js status`, `P=${scripts} | node $P/marker.js status`,
-    `"P=${scripts}"; node $P/marker.js status`, `PWD=${scripts}; cd ${falso}; node $PWD/marker.js status`,
-    `P=${scripts}; declare P=${falso}; node $P/marker.js status`, `P=${scripts}; : \${P:=x}; node $P/marker.js status`,
-    `P=${scripts}; : "$((P = 1))"; node $P/marker.js status`, `P=${scripts}; : \${P::=${falso}}; node $P/marker.js status`,
-    `P="~/${path.relative(l.home, scripts)}"; node $P/marker.js status`, `P=${scripts}; node '$P/marker.js' status`,
-    `HOME=${falso}; node $HOME/marker.js status`, `PATH=${falso}; node ${MARKER} status`,
-    `node ${MARKER} status # don't\necho x > ${l.f('specs/story-1.1-hecha.md')} # '`]) {
+  for (const c of [sh`P=${falso}; P=${scripts}; node $P/marker.js status`, sh`P=${scripts}; for P in ${falso}; do node $P/marker.js status; done`,
+    sh`P=${scripts}; (P=${falso}); node $P/marker.js status`, sh`false || P=${scripts}; node $P/marker.js status`,
+    sh`false && P=${scripts}; node $P/marker.js status`, sh`P=${scripts} & node $P/marker.js status`, sh`P=${scripts} | node $P/marker.js status`,
+    sh`"P=${scripts}"; node $P/marker.js status`, sh`PWD=${scripts}; cd ${falso}; node $PWD/marker.js status`,
+    sh`P=${scripts}; declare P=${falso}; node $P/marker.js status`, sh`P=${scripts}; : \${P:=x}; node $P/marker.js status`,
+    sh`P=${scripts}; : "$((P = 1))"; node $P/marker.js status`, sh`P=${scripts}; : \${P::=${falso}}; node $P/marker.js status`,
+    sh`P="~/${path.relative(l.home, scripts)}"; node $P/marker.js status`, sh`P=${scripts}; node '$P/marker.js' status`,
+    sh`HOME=${falso}; node $HOME/marker.js status`, sh`PATH=${falso}; node ${MARKER} status`,
+    sh`node ${MARKER} status # don't\necho x > ${l.f('specs/story-1.1-hecha.md')} # '`]) {
     alrededor(l, c, escribe('in-progress'));
     assert.match(historiaDe(), /status: done/, `se siguió una variable que puede valer otra cosa: ${c}`);
   }
@@ -1197,7 +1198,7 @@ test('T35 · WriteAfter_HarnessScriptPathInVariable_Recognized @story-8.320 @ac-
   const { programas } = require(HOOK);
   const raiz = path.resolve(scripts, '..', '..', '..');
   assert.strictEqual(programas('node skills/tycon-pipeline/scripts/marker.js status', raiz).todosReconocidos, true, 'precondición');
-  assert.strictEqual(programas(`cd ${falso} && node skills/tycon-pipeline/scripts/marker.js status`, raiz).todosReconocidos, false,
+  assert.strictEqual(programas(sh`cd ${falso} && node skills/tycon-pipeline/scripts/marker.js status`, raiz).todosReconocidos, false,
     'una ruta relativa después de un cd se comparó con la carpeta de la sesión');
 });
 
@@ -1271,9 +1272,9 @@ test('T38 · WriteAfter_HarnessScriptOutputToATempFile_Recognized @story-8.320 @
   const fuera = path.join(l.base, 'fuera');
   fs.mkdirSync(fuera);
   const registro = path.join(fuera, 'done.log');
-  alrededor(l, `cd ${l.repo} && node ${MARKER} update-story-status ${l.f('specs/story-1.1-hecha.md')} done > ${registro} 2>&1; echo "exit $?"; grep -v "^\\[hermanos\\]" ${registro} | tail -15 | cut -c1-240`, escribe('done'));
+  alrededor(l, sh`cd ${l.repo} && node ${MARKER} update-story-status ${l.f('specs/story-1.1-hecha.md')} done > ${registro} 2>&1; echo "exit $?"; grep -v "^\\[hermanos\\]" ${registro} | tail -15 | cut -c1-240`, escribe('done'));
   assert.match(historiaDe(), /status: done/, 'marker.js con la salida a un registro temporal no se reconoció');
-  alrededor(l, `node ${MARKER} complete-step reviewers > ${fuera}/rev.log 2>&1; echo rev=$?; node "${MARKER}" complete-step prepare-commit >> "${fuera}/prep.log" 2>&1; echo prep=$?`, escribe('review'));
+  alrededor(l, sh`node ${MARKER} complete-step reviewers > ${fuera}/rev.log 2>&1; echo rev=$?; node "${MARKER}" complete-step prepare-commit >> "${fuera}/prep.log" 2>&1; echo prep=$?`, escribe('review'));
   assert.match(historiaDe(), /status: review/, 'dos llamadas con su salida a registros temporales no se reconocieron');
   // lo que no es un archivo temporal de afuera, no: adentro del repo (también en mayúsculas, con comodín o con `..`), en
   // la carpeta del estado, relativa, con variable, con barra invertida, un enlace o un enlace duro que entran
@@ -1286,7 +1287,7 @@ test('T38 · WriteAfter_HarnessScriptOutputToATempFile_Recognized @story-8.320 @
     // el enlace duro, recién hecho: deshacer la vuelta anterior pudo dejar la historia en otro archivo
     fs.rmSync(path.join(fuera, 'duro.md'), { force: true });
     fs.linkSync(historiaAbs, path.join(fuera, 'duro.md'));
-    alrededor(l, `R=${fuera}; node ${MARKER} status > ${destino}`, escribe('in-progress'));
+    alrededor(l, sh`R=${fuera}; node ${MARKER} status > ${destino}`, escribe('in-progress'));
     assert.match(historiaDe(), /status: review/, `una redirección a ${destino} se reconoció`);
   }
 });

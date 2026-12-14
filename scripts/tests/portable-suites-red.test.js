@@ -109,3 +109,78 @@ test('T3 SuiteDeBashConMAL_NombraElCasoYNoElConteo — «MAL  —» es una falla
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+// una suite de node con varios casos rojos: el informe de node:test los junta al final, bajo «✖ failing tests:», cada uno
+// con su mensaje; la cola de ocho renglones trae sólo el `actual/expected` del último (T-1085: 98 rojas de Windows sin
+// motivo legible por eso)
+const NODE_ROJA = [
+  "const { test } = require('node:test');",
+  "const assert = require('node:assert');",
+  "test('T1 PrimerCaso_Rompe', () => { assert.strictEqual('dio-esto', 'esperaba-aquello', 'el freno no salió para cp'); });",
+  "test('T2 SegundoCaso_SinMensaje', () => { assert.strictEqual(128, 0); });",
+  "test('T3 TercerCaso_Tira', () => { throw new Error('ENOENT: no such file or directory, open tercer-archivo'); });",
+  "for (let i = 0; i < 12; i++) test(`verde ${i}`, () => {});",
+  "test('T4 UltimoCaso', () => { assert.match('lo de siempre', /FUERA DE LA LISTA/); });",
+  '',
+].join('\n');
+
+test('T4 SuiteDeNodeConVariosRojos_CadaCasoConSuMotivo — el mensaje y el actual/expected de cada caso, no sólo del último', () => {
+  // 🔴 mutación: dejar en el bloque sólo los renglones «✖ <caso>» (sin leer «✖ failing tests:»), o cortar el motivo de
+  //    cada caso al nombre: el primero y el segundo quedan sin su mensaje ni su actual/expected. O no sumar el error de
+  //    la primera al resumen final.
+  const root = juguete({ 'varias.test.js': NODE_ROJA });
+  try {
+    const r = correr(root);
+    const salida = `${r.stdout}${r.stderr}`;
+    const aviso = citar(salida);
+    assert.strictEqual(r.status, 1, aviso);
+    const bloque = salida.slice(salida.indexOf('❌ varias.test.js')).split('\nsuites-portables:')[0].split('\n❌ portables')[0];
+    const caso = (nombre) => { const i = bloque.indexOf(`✖ ${nombre}`); return i < 0 ? '' : bloque.slice(i, i + 400); };
+    assert.ok(/el freno no salió para cp/.test(caso('T1 PrimerCaso_Rompe')), `T1 sin su mensaje en el bloque:\n${aviso}`);
+    assert.ok(/'dio-esto'/.test(caso('T1 PrimerCaso_Rompe')) && /'esperaba-aquello'/.test(caso('T1 PrimerCaso_Rompe')), `T1 sin actual/expected:\n${aviso}`);
+    assert.ok(/128/.test(caso('T2 SegundoCaso_SinMensaje')) && /\b0\b/.test(caso('T2 SegundoCaso_SinMensaje')), `T2 sin actual/expected:\n${aviso}`);
+    assert.ok(/ENOENT: no such file or directory, open tercer-archivo/.test(caso('T3 TercerCaso_Tira')), `T3 sin su error:\n${aviso}`);
+    assert.ok(/FUERA DE LA LISTA/.test(caso('T4 UltimoCaso')), `T4 sin su motivo:\n${aviso}`);
+    // y el resumen final lleva el error de la primera, no sólo su nombre
+    const resumen = salida.slice(salida.lastIndexOf('NO dieron verde'));
+    assert.ok(/· tests\/varias\.test\.js \(exit 1\) — ✖ T1 PrimerCaso_Rompe[^\n]* — AssertionError[^\n]*el freno no salió para cp/.test(resumen), `el resumen no trae el error de la primera:\n${aviso}`);
+    // los motivos no llevan renglones vacíos, tampoco con sólo la sangría: windows-pr.js corta el bloque en el primero (la
+    // cola de la salida sí los trae, y va última)
+    const motivos = bloque.split('el final de su salida:')[0];
+    assert.ok(motivos !== bloque && !/\n\s*\n/.test(motivos), `los motivos tienen un renglón vacío:\n${aviso}`);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const NODE_ROJA_DE_VARIOS_RENGLONES = [
+  "const { test } = require('node:test');",
+  "const assert = require('node:assert');",
+  "test('T1 CompararObjetos', () => { assert.deepStrictEqual({ a: { b: { c: { salida: 'dio-esto' } } } }, { a: { b: { c: { salida: 'esperaba-aquello' } } } }); });",
+  "test('T2 MensajeConSalidaAjena', () => { assert.strictEqual(128, 0, 'la salida:\\nactual: de-otro-proceso\\n\\ncode: 7'); });",
+  "test('T3 MensajeQueEmpiezaVacio', () => { assert.ok(false, '\\nla causa va en el segundo renglón'); });",
+  "test('T4 UltimoCaso', () => { assert.ok(false, 'cierra'); });",
+  '',
+].join('\n');
+
+test('T5 SuiteDeNodeConMensajesDeVariosRenglones — lo que difiere de un objeto se lee, y el mensaje no se confunde con actual/expected', () => {
+  // 🔴 mutación: quedarse con el primer renglón del mensaje (T1 muestra sólo [Object] y T3 un error sin texto), o leer
+  //    `actual:` y `code:` de cualquier renglón (T2 suma dos que son de la salida de otro proceso).
+  const root = juguete({ 'renglones.test.js': NODE_ROJA_DE_VARIOS_RENGLONES });
+  try {
+    const r = correr(root);
+    const salida = `${r.stdout}${r.stderr}`;
+    const aviso = citar(salida);
+    assert.strictEqual(r.status, 1, aviso);
+    const motivos = salida.slice(salida.indexOf('❌ renglones.test.js')).split('el final de su salida:')[0];
+    const caso = (nombre) => (motivos.split(`✖ ${nombre}`)[1] || '').split('✖ ')[0];
+    assert.ok(/\+ .*dio-esto/.test(caso('T1 CompararObjetos')) && /- .*esperaba-aquello/.test(caso('T1 CompararObjetos')), `T1 sin lo que difiere:\n${aviso}`);
+    const t2 = caso('T2 MensajeConSalidaAjena').split('\n').map((l) => l.trim()).filter(Boolean);
+    assert.deepStrictEqual(t2.slice(-2), ['actual: 128', 'expected: 0'], `T2 no cierra con su actual/expected:\n${aviso}`);
+    assert.strictEqual(t2.filter((l) => l === 'code: 7').length, 1, `T2 repite como propiedad un renglón de su mensaje:\n${aviso}`);
+    assert.ok(/la causa va en el segundo renglón/.test(caso('T3 MensajeQueEmpiezaVacio')), `T3 sin su mensaje:\n${aviso}`);
+    assert.ok(!/\n\s*\n/.test(motivos), `los motivos tienen un renglón vacío:\n${aviso}`);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

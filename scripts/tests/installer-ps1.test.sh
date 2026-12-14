@@ -146,8 +146,11 @@ listing() { # <carpeta>: todo lo que hay, con la suma de cada archivo — «no e
 GUARD="$(new_home guard)"
 printf '"$HOME|$env:USERPROFILE"\n' > "$T/guard.ps1"
 SEEN="$(lab_env "$GUARD" -- pwsh -NoProfile -NonInteractive -File "$T/guard.ps1" 2>&1)"
-if [ "$SEEN" != "$GUARD|$GUARD" ]; then
-  echo "❌ installer-ps1: pwsh no ve la HOME de laboratorio (ve «${SEEN}», esperaba «${GUARD}|${GUARD}») — no corro el instalador"
+# pwsh la ve en la forma de Windows (`C:/…`); bash la escribe `/c/…`: se compara la misma forma
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/native-path.sh"
+GUARD_NATIVE="$(native_path "$GUARD")"
+if [ "$SEEN" != "$GUARD|$GUARD" ] && [ "$SEEN" != "$GUARD_NATIVE|$GUARD_NATIVE" ]; then
+  echo "❌ installer-ps1: pwsh no ve la HOME de laboratorio (ve «${SEEN}», esperaba «${GUARD_NATIVE}|${GUARD_NATIVE}») — no corro el instalador"
   exit 1
 fi
 if [ -n "$(find "$GUARD" -mindepth 1 | head -1)" ]; then

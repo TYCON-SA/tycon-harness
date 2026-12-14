@@ -204,7 +204,7 @@ test('T8 TestEnvironment_Name_SkipsAlreadyPrepared', () => {
   assert.equal(spawnSync(process.execPath, [ENV_JS, 'name', d], { encoding: 'utf8', env: { ...env, TYCON_TEST_ENV_READY: 'otro:acme-local' } }).stdout.trim(), '');
 });
 
-test('T9 TestGate_Environment_LeftoverProcess_StoppedAtTheEnd', () => {
+test('T9 TestGate_Environment_LeftoverProcess_StoppedAtTheEnd', { skip: process.platform === 'win32' && 'Windows no tiene grupos de procesos ni señales POSIX: lo que la preparación deja andando no se corta por grupo, y el pid de bash ($!) no es el de Windows' }, () => {
   const registro = path.join(tmp('te-reg-'), 'log');
   const bin = herramientas(registro);
   const pidFile = path.join(tmp('te-pid-'), 'pid');
