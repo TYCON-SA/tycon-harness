@@ -68,10 +68,10 @@ function arg(flag) {
 function readFrontmatter(storyPath) {
   let raw;
   try { raw = fs.readFileSync(storyPath, 'utf8'); } catch (e) { return {}; }
-  const m = raw.match(/^---\n([\s\S]*?)\n---/);
+  const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!m) return {};
   const fm = {};
-  for (const line of m[1].split('\n')) {
+  for (const line of m[1].split(/\r?\n/)) {
     const mm = line.match(/^([a-zA-Z_]+):\s*(.*)$/);
     if (mm) fm[mm[1]] = mm[2].replace(/^["']|["']$/g, '').trim();
   }

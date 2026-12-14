@@ -667,7 +667,7 @@ function aprobacionesEnElRepoDeLaStory({ runDir, storyPath, storyId, codeRepo, m
     }
   }
   const exenta = (() => {
-    try { return /^advisors_exempt:\s*true\b/m.test((fs.readFileSync(storyPath, 'utf8').match(/^---\n([\s\S]*?)\n---/) || [])[1] || ''); } catch { return false; }
+    try { return /^advisors_exempt:\s*true\b/m.test((fs.readFileSync(storyPath, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1] || ''); } catch { return false; }
   })();
   const juzgar = (dir, abiertaAca) => {
     let roster = null;

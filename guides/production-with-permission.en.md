@@ -117,6 +117,21 @@ in the NEXT** Claude Code session.
 The order when adding someone is **first the brake, then the key**: a machine with the key and
 without the brake is the dangerous state (and the startup notice shouts it).
 
+### Only on a Mac: it is not installed on Windows
+
+**Production is touched only from a Mac with the brake installed.** The brake and the gate use macOS pieces: the Mac's
+administrator password, the Keychain and the system boxes. They are not installed on Windows, not through WSL either.
+
+- **With Claude Code on Windows, the brake does not run**: its installer registers it and nothing else does. Nothing
+  there stops a query to production, and the gate does not exist.
+- **With Codex on Windows, it runs without protection**: it can be edited and, if it hangs, the command runs. Do not
+  count on it as a barrier.
+- **Do not load a production key on a Windows machine.** It is the dangerous state above: the key without the brake.
+- The catalog check (`.tycon/production.json`) does run on Windows, on each commit.
+
+That is why `install-guard.test.sh` does not run in the Windows CI: it is declared with its reason in `NOT_ON_WINDOWS`,
+in `scripts/ci/windows-pr.js`.
+
 ### Update it without a password (if the organization chose it)
 
 By default, each brake update asks for your password. If the organization chose «solo, desde la versión publicada»

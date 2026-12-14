@@ -118,6 +118,22 @@ en la sesión SIGUIENTE** de Claude Code.
 El orden al sumar a alguien es **primero el freno, después la clave**: una máquina con la clave y
 sin el freno es el estado peligroso (y el aviso de arranque lo grita).
 
+### Sólo en una Mac: en Windows no se instala
+
+**Producción se toca sólo desde una Mac con el freno instalado.** El freno y la puerta usan piezas de macOS: la
+contraseña de administrador de la Mac, el Llavero y los cuadros del sistema. En Windows no se instalan, tampoco por WSL.
+
+- **Con Claude Code en Windows, el freno no corre**: lo registra su instalador y nadie más. Nada frena ahí una consulta a
+  producción, y la puerta no existe.
+- **Con Codex en Windows, corre sin protección**: se puede editar y, si se cuelga, el comando corre. No lo cuentes
+  como una barrera.
+- **No cargues una clave de producción en una máquina con Windows.** Es el estado peligroso de arriba: la clave sin el
+  freno.
+- El control del catálogo (`.tycon/production.json`) sí corre en Windows, en cada commit.
+
+Por eso `install-guard.test.sh` no corre en la CI de Windows: está declarada con su motivo en `NOT_ON_WINDOWS`, en
+`scripts/ci/windows-pr.js`.
+
 ### Actualizarlo sin contraseña (si la organización lo eligió)
 
 De fábrica, cada actualización del freno pide tu contraseña. Si la organización eligió en el sitio «solo, desde la

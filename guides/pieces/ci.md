@@ -358,7 +358,7 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 
 **Por qué existe:** El primer aviso de un rojo llegaba entre 30 y 70 minutos después de la edición.
 
-**Quién la usa:** Quien trabaja sobre el arnés, y el empuje (`pre-push-repo-rules.js`): suites de menos de 15 s, tope de 90 s, sólo informa.
+**Quién la usa:** Quien trabaja sobre el arnés; el camino corto, con `--lane` (las suites tocadas y las que nombran lo tocado, sin tope; lo demás, la CI del pedido); y el empuje (`pre-push-repo-rules.js`): suites de menos de 15 s, tope de 90 s, sólo informa.
 
 **Dónde se prueba:** `scripts/tests/test-changed.test.js`; el empuje, en `scripts/tests/pre-push-repo-rules.test.js`
 
