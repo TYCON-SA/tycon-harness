@@ -4,7 +4,8 @@
  *
  * 🔴 Las mutaciones que más pesan: T5 (ejecutar un comando del corpus, o repetir un gancho que hace trabajo), T3 (mostrar
  * un secreto en una diferencia), T1 (contar como igual un comando que uno de los dos no pudo decidir, o confundir el
- * grupo que frena de más con el que deja pasar), T4 (correr el guion del freno con la casa de quien pregunta).
+ * grupo que frena de más con el que deja pasar), T4 (correr el guion del freno con la casa de quien pregunta), T18 y T19
+ * (dejar vivo lo que cada consulta lanzó de fondo: con un corpus entero se agotan los procesos de la máquina).
  *
  * Cada caso arma su casa en una carpeta temporal, con un corpus de juguete y frenos de juguete.
  *
@@ -380,4 +381,58 @@ module.exports = { calls: () => calls, async decide() { calls += 1; await new Pr
   // con tope 4, al corte quedan a lo sumo 3 trabajadores con un comando a medias: cada uno pregunta, como mucho, al
   // segundo freno de ese comando, y no toma otro
   assert.ok(counted() - atCut <= 3, `siguió repitiendo después del corte: ${atCut} preguntas al corte, ${counted()} después`);
+});
+
+// los procesos vivos que cumplen `match({ pid, command })`: uno que ya terminó y nadie recogió (Z) no cuenta
+function alive(match) {
+  const r = spawnSync('ps', ['-axo', 'pid=,stat=,command='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  assert.strictEqual(r.status, 0, `ps no contestó: ${r.stderr}`);
+  return r.stdout.split('\n').map((l) => /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(l)).filter(Boolean)
+    .map((m) => ({ pid: Number(m[1]), stat: m[2], command: m[3] }))
+    .filter((p) => !p.stat.startsWith('Z') && match(p));
+}
+// los que siguen vivos pasado un margen corto (un proceso cortado tarda un instante en irse); al terminar no queda ninguno
+async function leftAlive(t, match) {
+  t.after(() => { for (const p of alive(match)) { try { process.kill(p.pid, 'SIGKILL'); } catch { /* ya terminó */ } } });
+  const until = performance.now() + 3000;
+  let left = alive(match);
+  while (left.length && performance.now() < until) {
+    await new Promise((r) => setTimeout(r, 100));
+    left = alive(match);
+  }
+  return left;
+}
+
+test('T18 Replay_HookMode_NothingLeftRunning — lo que el freno deja de fondo se cierra con cada consulta', { skip: process.platform === 'win32' && 'sin grupos de procesos' }, async (t) => {
+  const h = home(t);
+  const file = corpus(h, ['ls', 'pwd', 'git status']);
+  const clocks = path.join(h, 'clocks');
+  const brake = path.join(h, 'loose', 'safety-guard-pre.sh');
+  fs.mkdirSync(path.dirname(brake), { recursive: true });
+  // un freno que deja un reloj suelto, como el de seguridad, y contesta recién cuando el reloj ya corre
+  fs.writeFileSync(brake, `cat >/dev/null
+( ( sleep 50 & echo "$!" >> '${clocks}'; echo x > "$HOME/started-$$"; wait ) </dev/null >/dev/null 2>&1 & )
+until [ -s "$HOME/started-$$" ]; do sleep 0.05; done
+exit 0
+`);
+  const r = run(h, ['--corpus', file, '--old', `hook:${brake}`, '--new', `hook:${brake}`, '--json']);
+  const pids = new Set(fs.readFileSync(clocks, 'utf8').trim().split('\n').map(Number));
+  const left = await leftAlive(t, (p) => (pids.has(p.pid) && /sleep 50/.test(p.command)) || p.command.includes(brake));
+  assert.strictEqual(r.status, 0, r.err);
+  assert.strictEqual(JSON.parse(r.out).same, 3);
+  assert.strictEqual(pids.size, 6, 'cada consulta dejó su reloj');
+  assert.deepStrictEqual(left, [], 'quedaron procesos del freno vivos');
+});
+
+test('T19 Replay_SafetyGuard_NoLooseClocks — el freno de seguridad de verdad no deja sus relojes corriendo', { skip: process.platform === 'win32' && 'sin grupos de procesos' }, async (t) => {
+  const h = home(t);
+  const file = corpus(h, ['ls', 'rm -rf /']);
+  // por un enlace propio: en la lista de procesos, los relojes de esta prueba se distinguen de los de la máquina
+  fs.symlinkSync(ROOT, path.join(h, 'repo'));
+  const brake = path.join(h, 'repo', 'scripts', 'hooks', 'safety-guard-pre.sh');
+  const r = run(h, ['--corpus', file, '--old', `hook:${brake}`, '--new', `hook:${brake}`, '--jobs', '1', '--timeout', '45', '--json']);
+  const left = await leftAlive(t, (p) => p.command.includes(brake));
+  assert.strictEqual(r.status, 0, `${r.err}\n${r.out}`);
+  assert.strictEqual(JSON.parse(r.out).same, 2);
+  assert.deepStrictEqual(left, [], 'quedaron relojes del freno vivos');
 });

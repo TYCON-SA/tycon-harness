@@ -162,7 +162,9 @@ function toyEnv(home, env = process.env) {
 /**
  * Corre el guion de un freno con el evento por la entrada; `{ status, stdout, stderr, error }` como spawnSync. Corre en
  * su propio grupo de procesos: al vencer el plazo se corta el grupo entero, no sólo el intérprete (un `sleep` o un `git`
- * hijo que quedara vivo dejaría la herramienta esperando). La salida se guarda hasta un tope.
+ * hijo que quedara vivo dejaría la herramienta esperando). También se corta cuando el freno ya contestó: el de seguridad
+ * deja un reloj de fondo de 50 s por consulta, y en un corpus entero se juntan hasta agotar los procesos de la máquina.
+ * En Windows no hay grupos: ahí esos relojes terminan solos. La salida se guarda hasta un tope.
  */
 function runHook(script, payload, cwd, env, timeoutMs) {
   return new Promise((resolve) => {
@@ -175,15 +177,19 @@ function runHook(script, payload, cwd, env, timeoutMs) {
     let done = false;
     const keep = (acc, d) => (acc.length >= OUTPUT_MAX ? acc : acc + String(d).slice(0, OUTPUT_MAX - acc.length));
     const finish = (r) => { if (!done) { done = true; clearTimeout(timer); resolve(r); } };
+    const killGroup = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* no quedó ninguno */ } };
     const timer = setTimeout(() => {
-      try { if (ownGroup) process.kill(-child.pid, 'SIGKILL'); else child.kill('SIGKILL'); } catch { /* ya terminó */ }
+      if (ownGroup) killGroup(); else { try { child.kill('SIGKILL'); } catch { /* ya terminó */ } }
       for (const s of [child.stdin, child.stdout, child.stderr]) { try { s.destroy(); } catch { /* cerrado */ } }
       finish({ status: null, stdout, stderr, error: null, timedOut: true });
     }, timeoutMs);
     child.stdout.on('data', (d) => { stdout = keep(stdout, d); });
     child.stderr.on('data', (d) => { stderr = keep(stderr, d); });
     child.on('error', (error) => finish({ status: null, stdout, stderr, error }));
-    child.on('close', (status) => finish({ status, stdout, stderr, error: null }));
+    child.on('close', (status) => {
+      if (ownGroup && !done) killGroup();
+      finish({ status, stdout, stderr, error: null });
+    });
     child.stdin.on('error', () => { /* el freno no leyó la entrada entera */ });
     child.stdin.end(payload);
   });
