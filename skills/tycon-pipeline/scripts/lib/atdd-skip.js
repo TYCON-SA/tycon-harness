@@ -73,7 +73,9 @@ function carpetaDe(marker) {
 
 /** Los dos comandos de firma: el que pide la ventana y el de la terminal del dueño. */
 function comandos(story) {
-  const base = `node ${MARKER} sign-atdd-skip --story ${story} --reason "<motivo>"`;
+  // la ruta y la story citadas, para que el comando se pueda copiar también en el bash de Git de Windows (T-1155)
+  const { consolePath, consoleArg } = require('./portable-tools.js');
+  const base = `node ${consolePath(MARKER)} sign-atdd-skip --story ${consoleArg(story)} --reason "<motivo>"`;
   return [base, `${base} --terminal`];
 }
 
