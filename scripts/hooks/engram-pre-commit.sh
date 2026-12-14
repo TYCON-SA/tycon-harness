@@ -57,13 +57,23 @@ log() {
 # para un commit (más abajo, al leer la entrada). Sin `ps` ni /proc, sin `pgrep` o sin `sleep`, no hay corte.
 EP_CLOCK_S="${TYCON_ENGRAM_HOOK_TIMEOUT_S:-50}"
 if ! [[ "$EP_CLOCK_S" =~ ^[1-9][0-9]?$ ]] || (( EP_CLOCK_S > 50 )); then EP_CLOCK_S=50; fi
+# La prórroga de la exportación: `engram sync` relee todos los trozos de memoria del repo en cada commit (con 1802
+# trozos son 269 MB de texto) y con la máquina muy cargada tarda más que el tope entero: 46 a 56 s medidos el 14/12
+# con carga 57 a 118, sin nada nuevo que exportar. No es una traba: es trabajo. Cuando el freno llega a exportar, el
+# reloj suma el triple de su tope (150 s con el de siempre). Un freno trabado se sigue cortando: a los 200 s.
+EP_SYNC_EXTRA_S=$(( EP_CLOCK_S * 3 ))
+EP_PRORROGA=""
 ep_clock_fired() {
-  local dir=""
+  local dir="" tope="$EP_CLOCK_S" que="no contestó"
+  if [ -n "$EP_PRORROGA" ] && [ -e "$EP_PRORROGA" ]; then
+    tope=$(( EP_CLOCK_S + EP_SYNC_EXTRA_S )); que="la exportación de la memoria (engram sync) no terminó"
+    rm -f "$EP_PRORROGA" 2>/dev/null
+  fi
   if [ -f "$SCRIPT_DIR/../lib/state-dir.sh" ] && . "$SCRIPT_DIR/../lib/state-dir.sh" 2>/dev/null; then dir="$(tycon_state_dir 2>/dev/null)" || dir=""; fi
   if [ -n "$dir" ]; then
-    { mkdir -p "$dir" && printf '[%s] engram-pre-commit FRENÓ POR FALLA: no contestó en %s s\n\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$EP_CLOCK_S" >> "$dir/hook-errors.log"; } 2>/dev/null || true
+    { mkdir -p "$dir" && printf '[%s] engram-pre-commit FRENÓ POR FALLA: %s en %s s\n\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$que" "$tope" >> "$dir/hook-errors.log"; } 2>/dev/null || true
   fi
-  echo "⛔ TYCON engram-pre-commit no alcanzó a decidir (no contestó en ${EP_CLOCK_S} s): el comando no corrió. Reintentalo; si se repite, decíselo a la persona." >&2
+  echo "⛔ TYCON engram-pre-commit no alcanzó a decidir (${que} en ${tope} s): el comando no corrió. Reintentalo; si se repite, decíselo a la persona." >&2
   exit 2
 }
 # cómo se ve el freno en la lista de procesos; sin `ps` (algunos contenedores), su línea de /proc
@@ -77,10 +87,15 @@ ep_armar_reloj() {
   # la trampa va con el reloj: sin reloj (un comando que no es un commit), un TERM de afuera no es «no alcanzó a decidir»
   trap 'ep_clock_fired' TERM
   _ep_pid=$$
+  # la marca de la prórroga: la pone el freno al empezar a exportar y la mira el reloj al vencer el tope
+  EP_PRORROGA="${TMPDIR:-/tmp}/tycon-engram-prorroga.$$"
+  rm -f "$EP_PRORROGA" 2>/dev/null
+  trap 'rm -f "$EP_PRORROGA" 2>/dev/null' EXIT
   ( (
     _ep_id="$(ep_identity "$_ep_pid")"
     [[ "$_ep_id" == *engram-pre-commit.sh* ]] || exit 0
     sleep "$EP_CLOCK_S" || exit 0
+    if [ -e "$EP_PRORROGA" ]; then sleep "$EP_SYNC_EXTRA_S" || exit 0; fi
     # el número del proceso pudo pasar a otro: sólo se corta si sigue siendo este freno
     _ep_now="$(ep_identity "$_ep_pid")"
     [[ -n "$_ep_now" && "$_ep_now" == "$_ep_id" ]] || exit 0
@@ -392,6 +407,8 @@ else
     # Si alguna frena (el índice de ESE repo pierde entradas), el comando se frena.
     # Cada vuelta sale 0 o 2; el aviso del destino sin ubicar lo da esta, una sola vez, si ninguna frenó.
     WORST=0
+    # cada vuelta exporta con su propio reloj y su prórroga: el de esta invocación también se la da
+    [ -n "$EP_PRORROGA" ] && { : > "$EP_PRORROGA"; } 2>/dev/null
     while IFS= read -r d; do
       [ -n "$d" ] || continue
       printf '%s' "$INPUT" | ENGRAM_HOOK_COMMIT_DIR="$d" bash "${BASH_SOURCE[0]}"; rc=$?
@@ -502,6 +519,8 @@ fi
 ARCHIVOS_ANTES=$(find "$REPO/.engram" -type f 2>/dev/null | wc -l | tr -d ' ')
 ANTES_FOTO=$(foto_engram)
 
+# desde acá el reloj tiene la prórroga de la exportación (ver EP_SYNC_EXTRA_S, arriba)
+[ -n "$EP_PRORROGA" ] && { : > "$EP_PRORROGA"; } 2>/dev/null
 "$ENGRAM_BIN" sync --project "$PROJECT" >/dev/null 2>&1
 SYNC_RC=$?
 log "engram sync rc=$SYNC_RC"
