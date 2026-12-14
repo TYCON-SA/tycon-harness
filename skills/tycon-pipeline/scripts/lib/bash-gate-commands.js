@@ -853,7 +853,10 @@ function cuerpoDelShell(tramo, lectura = 'bash') {
  */
 function comandosAnidados(comando, hondo = 0, valores = null, vistos = new Map()) {
   const cmd = sinTextoDeHeredocs(comando);
-  const out = [cmd];
+  // el programa de un intérprete no es del shell: ni sus renglones son comandos ni sus `$(…)` corren
+  // (bash-gate-heredoc-shell.js); las sustituciones se toman igual del comando entero
+  const sc = require('./bash-gate-heredoc-shell.js').sinCuerposDeInterprete(cmd);
+  const out = [sc];
   if (hondo > 3) return out;
   // sin `...` en el push: una lista larga no entra como argumentos de una llamada
   const juntar = (lista) => { for (const x of lista) out.push(x); };
@@ -878,7 +881,7 @@ function comandosAnidados(comando, hondo = 0, valores = null, vistos = new Map()
   // entre comillas simples (fuera de las dobles) `$(…)` y las comillas invertidas son texto: no corren
   let sinSimples = '';
   let q = null;
-  for (let i = 0, s = String(cmd); i < s.length; i++) {
+  for (let i = 0, s = sc; i < s.length; i++) {
     const ch = s[i];
     if (q === "'") { sinSimples += ch === "'" ? (q = null, ch) : ' '; continue; }
     // la barra se come el carácter que sigue: un `$` o una comilla invertida escapados quedan como espacio (no abren una
@@ -889,7 +892,7 @@ function comandosAnidados(comando, hondo = 0, valores = null, vistos = new Map()
     sinSimples += ch;
   }
   // una comilla simple que no cierra no deja leer el comando: no se sabe qué es texto, y se mira todo
-  if (q === "'") sinSimples = String(cmd);
+  if (q === "'") sinSimples = sc;
   // un `\$(` o una comilla invertida escapada también son texto
   // se busca sobre el texto sin lo de comillas simples (mismo largo) y se toma del original: un `sh -c '…'` adentro de
   // un `$(…)` conserva su cuerpo. Lo de adentro de una sustitución corre; una variable que ahí sólo se NOMBRA como

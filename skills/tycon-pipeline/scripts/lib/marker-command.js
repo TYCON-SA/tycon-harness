@@ -594,6 +594,8 @@ const guionDe = (t) => { const m = /^(marker|pipeline)(\.js)?$/.exec(base(t)); r
 const NOMBRA_GUION = /marker|pipeline/i;
 const CORRE_NODE = /(^|[\s;&|(]|\/)(node|nodejs|bun)(\.exe)?\s/i;
 const NODES = new Set(['node', 'nodejs', 'bun']);
+// el valor de una variable que no se ve, pero que el shell no parte (ver `llamadas`)
+const SIN_PARTIR = Object.freeze({ sinPartir: true });
 // las opciones de `node` que llevan su valor en la palabra siguiente: ese valor no es el guion
 const NODE_CON_VALOR = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions']);
 // las opciones de `node` cuyo valor es el código que corre: con ellas no hay guion, y lo que sigue son argumentos del
@@ -638,17 +640,39 @@ function llamadas(cmd, { shell = 'bash' } = {}, hondo = 0) {
   const asig = {};
   const anotar = (nombre, v) => { asig[nombre] = Object.prototype.hasOwnProperty.call(asig, nombre) && asig[nombre] !== v ? null : v; };
   const DECLARA = new Set(['export', 'declare', 'local', 'readonly', 'typeset']);
+  // Un valor que no se ve pero que el shell no parte en palabras ni arma como un comodín (SIN_PARTIR): variables de la
+  // sesión con texto fijo, sin espacios (`T=$CLAUDE_JOB_DIR/tmp`), o la carpeta de un `mktemp` (`T=$(mktemp -d)`). Con
+  // eso `node $T/uno.js` corre un guion de nombre a la vista, como `node $CLAUDE_JOB_DIR/tmp/uno.js`. No vale si el
+  // comando escribe un texto que nombra marker o pipeline (un heredoc, o un tramo que no corre node): el guion que
+  // escribe puede ser la firma, y se sigue leyendo como cualquiera de los dos (T-1145)
+  const s = String(cmd);
+  const escribeGuion = lista.some((t) => (t.heredocs || []).some((h) => NOMBRA_GUION.test(h))
+    || (!NODES.has(programa(t.palabras).nombre) && t.palabras.some((w) => NOMBRA_GUION.test(w.texto))));
+  // cada asignación, también entre comillas (`export "T=…"`), es un `mktemp` de verdad (no una función con ese nombre)
+  const deMktemp = (nombre) => {
+    if (/(?:^|[\s;&|(){])(?:function\s+mktemp\b|mktemp\s*\(\s*\)|alias\s+mktemp=)/.test(s)) return false;
+    const hallados = [...s.matchAll(new RegExp(`(?<![\\w$])${nombre}\\+?=`, 'g'))];
+    return hallados.length > 0 && hallados.every((m) => /^"?\$\(\s*mktemp(?:\s+-[A-Za-z]+)*(?:\s+[\w./-]+)?\s*\)"?(?=[\s;&|)]|$)/.test(s.slice(m.index + m[0].length)));
+  };
+  const fija = (n) => !Object.prototype.hasOwnProperty.call(asig, n) || asig[n] === SIN_PARTIR
+    || (typeof asig[n] === 'string' && !/[\s*?[]/.test(asig[n]));
+  const sinPartir = (nombre, v) => {
+    if (escribeGuion) return false;
+    if (v === '$(…)') return deMktemp(nombre);
+    if (/[\s*?[\]`]|\$\(/.test(v) || v.replace(/\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\})/g, '').includes('$')) return false;
+    return [...v.matchAll(/\$\{?([A-Za-z_]\w*)/g)].every((x) => fija(x[1]));
+  };
   for (const t of lista) {
     const p = programa(t.palabras);
     const pal = t.palabras;
     const comoAsignacion = (w) => {
       const m = /^([A-Za-z_][A-Za-z0-9_]*)(\+?)=([\s\S]*)$/.exec(w.texto);
-      if (m) anotar(m[1], w.literal && !m[2] ? m[3] : null);
+      if (m) anotar(m[1], m[2] ? null : w.literal ? m[3] : sinPartir(m[1], m[3]) ? SIN_PARTIR : null);
     };
     pal.slice(0, p.i).forEach(comoAsignacion);
     if (DECLARA.has(p.nombre)) pal.slice(p.i + 1).forEach(comoAsignacion);
     // los nombres que toman valor sin `=`: quedan sin valor conocido
-    if (p.nombre === 'for' && pal[p.i + 1]) anotar(pal[p.i + 1].texto, null);
+    if (['for', 'select'].includes(p.nombre) && pal[p.i + 1]) anotar(pal[p.i + 1].texto, null);
     if (['read', 'mapfile', 'readarray', 'getopts'].includes(p.nombre)) pal.slice(p.i + 1).forEach((w) => { if (/^[A-Za-z_]\w*$/.test(w.texto)) anotar(w.texto, null); });
     pal.forEach((w, k) => { if (w.texto === '-v' && pal[k + 1] && /^[A-Za-z_]\w*$/.test(pal[k + 1].texto)) anotar(pal[k + 1].texto, null); });
     // `F+=b` en cualquier lugar del tramo (el lector de programas no lo toma por asignación)
