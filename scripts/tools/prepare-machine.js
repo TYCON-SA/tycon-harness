@@ -149,8 +149,16 @@ function guardItems({ judge, cfg, prodRoot, arnes, platform, home }) {
   // los avisos del freno tal cual, salvo el de «quedó viejo», que va con el comando de este caso. Un renglón que empieza
   // con espacios sigue al aviso de arriba; uno 🟠 dice que el aviso no pudo mirar algo
   const delViejo = new Set(j.viejoLineas || []);
+  // en Windows el freno no se instala: el aviso lo dice y no queda nada por hacer en esta máquina, así que es una nota y no
+  // un pendiente, y no lleva los comandos de Mac de abajo
+  const enWindows = platform === 'win32';
   let anterior = null;
   for (const a of j.avisos || []) {
+    if (enWindows && /no se instala en Windows/.test(a)) {
+      anterior = { ok: 'nota', text: `freno de producción: ${a.replace(/^🔴\s*/, '').trim()}` };
+      items.push(anterior);
+      continue;
+    }
     if (j.viejo && (delViejo.has(a) || /quedó viejo|Actualizalo \(pide tu contraseña/.test(a))) { anterior = null; continue; }
     if (/^\s*(→|Este aviso sale)/.test(a)) continue;
     if (/^\s/.test(a)) {
@@ -161,6 +169,7 @@ function guardItems({ judge, cfg, prodRoot, arnes, platform, home }) {
     anterior = { ok: /^🟠/.test(t) ? null : /^🔴/.test(t) ? false : null, text: `freno de producción: ${t}` };
     items.push(anterior);
   }
+  if (enWindows) return items;
   if (gu.value === 'auto' && !permission) {
     items.push({ ok: false, text: 'freno de producción: la organización eligió que se actualice solo y esta máquina no tiene el permiso. Instalalo una vez (pide tu contraseña):', command: `sudo bash ${quote(installer, platform)} --allow-auto-update` });
   }

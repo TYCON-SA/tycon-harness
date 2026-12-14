@@ -331,3 +331,24 @@ test('8.187 T15c Preparar_UnaParteQueSeCae_NoTiraAbajoLoDemas @story-8.187 @ac-1
   assert.strictEqual(r.code, 2);
   assert.match(text(r), /no pude saber si el freno.*sin lector/);
 });
+
+// 🔴 Falla con el paso de antes (T-1164): en Windows el renglón «no se instala en Windows» salía como pendiente («Todavía
+// falta: 1 cosa»), y con guard.update: auto debajo venía el comando de Mac `sudo bash …install-guard.sh`. En Windows no
+// hay nada que hacer: es una nota y la máquina queda lista.
+test('T-1164 Preparar_Windows_ElFrenoQueNoSeInstalaEsNota: sin pendiente ni comandos de Mac, también con guard.update: auto o quedó viejo', () => {
+  const avisos = [
+    '🔴 esta máquina trabaja con un proyecto que tiene servidores de producción, y el FRENO DE PRODUCCIÓN no se instala en Windows.',
+    '   No toques producción desde esta máquina: hacelo sólo desde una Mac con el freno instalado.',
+  ];
+  for (const prod of [{ avisos }, { avisos, viejo: true }]) {
+    const t = toy({ profile: { guard: { update: 'auto' } }, prod });
+    const a = repo(t, 'a');
+    fs.writeFileSync(path.join(t.home, '.claude.json'), JSON.stringify(trusted(a)));
+    const r = PM.check({ ...t.opts, platform: 'win32', repos: [a] });
+    const out = text(r);
+    assert.strictEqual(r.code, 0, out);
+    assert.match(out, /no se instala en Windows\. No toques producción desde esta máquina/);
+    assert.doesNotMatch(out, /sudo|install-guard/);
+    assert.deepStrictEqual(r.items.filter((i) => /freno/.test(i.text)).map((i) => i.ok), ['nota'], out);
+  }
+});

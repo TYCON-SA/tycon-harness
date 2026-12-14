@@ -758,8 +758,13 @@ function partidorComun() {
   return partidor;
 }
 const ejecutaTexto = (cmd) => { const p = partidorComun(); return p ? p.ejecutaTexto(cmd) : true; };
-// (sin el texto que sólo se busca: bash-gate-heredoc-shell.js)
-const citados = (cmd) => { const p = partidorComun(); return p ? p.citados(require('./bash-gate-heredoc-shell.js').sinTextosQueSeBuscan(cmd, p.posicionesFueraDeComillas(String(cmd)))) : []; };
+// (sin el texto que sólo se busca ni el programa de un intérprete: bash-gate-heredoc-shell.js)
+const citados = (cmd) => {
+  const p = partidorComun();
+  const HS = require('./bash-gate-heredoc-shell.js');
+  const t = HS.sinCuerposDeInterprete(cmd);
+  return p ? p.citados(HS.sinTextosQueSeBuscan(t, p.posicionesFueraDeComillas(t))) : [];
+};
 const posicionesFueraDeComillas = (texto) => { const p = partidorComun(); return p ? p.posicionesFueraDeComillas(texto) : () => true; };
 
 /** ¿La ruta queda adentro de un repo de git? Sube desde la carpeta que exista más cerca. */

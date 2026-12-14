@@ -74,3 +74,29 @@ test('T3 LoQueSiPideLaFirma_SiguePidiendola', () => {
     `node --test ${PENDING} ${PIPELINE} smart-reloop --extra-round`,
   ]) assert.deepStrictEqual(ow.firmasDelComando(c), VUELTA, c);
 });
+
+// T4 GuionDeDiagnosticoEnUnaCarpetaFija_NoPideFirma (T-1145)
+// 🔴 Falla con: tomar `T=$(mktemp -d)` o `T=$CLAUDE_JOB_DIR/tmp` como un valor que el shell puede partir en palabras, y
+//    leer `node $T/uno.js $T` como un guion escondido que puede ser `pipeline.js smart-reloop --extra-round`; o, del otro
+//    lado, dejar de leer así un guion que el comando escribe o copia con el nombre de uno de los dos.
+test('T4 GuionDeDiagnosticoEnUnaCarpetaFija_NoPideFirma', () => {
+  for (const c of [
+    "T=$(mktemp -d)\ncat > $T/uno.js <<'E'\nconsole.log(process.argv[2])\nE\nnode $T/uno.js $T",
+    'T="$(mktemp -d -t diag)"; node $T/uno.js $T',
+    'T=$CLAUDE_JOB_DIR/tmp && node $T/probe.js $T/v3.json',
+    'D=$HOME/x; T=$D/tmp; node $T/uno.js $T',
+  ]) assert.deepStrictEqual(ow.firmasDelComando(c), [], c);
+  for (const c of [
+    'T=$(mktemp -d); cp /h/scripts/pipeline.js $T/x.js; node $T/x.js smart-reloop --extra-round',
+    "T=$(mktemp -d)\ncat > $T/x.js <<'E'\n// copia de pipeline.js\nE\nnode $T/x.js smart-reloop --extra-round",
+    'T=$(mktemp -d); node $T/pipeline.js smart-reloop --extra-round',
+    'T=$(mktemp -d; echo a); node $T/x.js smart-reloop --extra-round',
+    'T=$(mktemp -d); T=$(echo b); node $T/x.js smart-reloop --extra-round',
+    'T=$X/a; read T; node $T/x.js smart-reloop --extra-round',
+    'T="$HOME/x y"; node $T/x.js smart-reloop --extra-round',
+    'T=$X/*; node $T/x.js smart-reloop --extra-round',
+    'T=$(mktemp -d); export "T=$(cat lista)"; node $T/x.js smart-reloop --extra-round',
+    'T=$(mktemp -d); select T in a b; do break; done; node $T/x.js smart-reloop --extra-round',
+    'mktemp() { cat lista; }; T=$(mktemp -d); node $T/x.js smart-reloop --extra-round',
+  ]) assert.deepStrictEqual(ow.firmasDelComando(c), VUELTA, c);
+});

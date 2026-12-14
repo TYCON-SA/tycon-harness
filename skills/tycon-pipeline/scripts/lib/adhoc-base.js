@@ -24,6 +24,8 @@
  *                             sigue valiendo: traer main sin choque, un comentario o una prueba no la vencen.
  *   anotarGuardadoDelCarril(…) la constancia de un guardado del carril que el freno dejó pasar.
  *   ramasDelCarril(…)         las ramas en que el carril guardó en un repo, según esas constancias.
+ *   conMemoria(fn)            corre una decisión del freno de guardar recordando lo que vence desde cada sello: con la
+ *                             misma medida, lo revisado se compara con lo de ahora una vez por sello.
  *   puntaConConstancia(repo, M) el commit más nuevo de la rama con constancia (un guardado de otro carril o la foto de
  *                             una corrida cerrada completa): lo propio se mide desde ahí, no desde M. Con main traído
  *                             después de esa punta, desde la punta juntada con main (`puntaJuntadaConMain`).
@@ -109,6 +111,8 @@ function origenDe(repo) {
 }
 
 function traerBase(repo) {
+  // traer main mueve `origin/main`: el punto con main y lo que se comparó con él ya no valen
+  olvidarLoComparado();
   const ts = new Date().toISOString();
   let origen = null;
   try { origen = origenDe(repo); } catch (_) { /* git que no contesta: el fetch lo dice */ }
@@ -1058,9 +1062,34 @@ function constanciaDelCarril(adhoc, medida) {
  * un archivo del carril con una bandera del índice, lo de adentro de un repo anidado, un repo del carril sin sello o un
  * repo sellado que hoy no se mide, una medida con fallas.
  */
+// La memoria de una decisión del freno de guardar (T-1115). El freno del riesgo pregunta por las dos constancias, y lo
+// hace en la mirada de prueba, en la que registra y en la de los choques: en el commit de una unión con main eran cuatro
+// comparaciones iguales, cada una con su sello de la carpeta, su punto con main y su mezcla de a un archivo, y con la
+// máquina cargada el freno pasaba su tope de 20 s. Dentro de `conMemoria`, lo que vence desde un sello se recuerda por
+// medida (la misma medida es la misma carpeta, vista en la misma vuelta) y por sello; traer main lo olvida, y fuera de
+// una decisión no se recuerda nada. Un error no se recuerda.
+let memoria = null;
+function conMemoria(fn) {
+  if (memoria) return fn();
+  memoria = { porMedida: new WeakMap() };
+  try { return fn(); } finally { memoria = null; }
+}
+function olvidarLoComparado() { if (memoria) memoria.porMedida = new WeakMap(); }
+
 function loQueVenceDesdeElSello(sello, adhoc, medida) {
-  const ft = require('./frozen-tree.js');
   const m = medida || module.exports.medirLoPropio(adhoc);
+  if (!memoria || !m || typeof m !== 'object') return compararConElSello(sello, adhoc, m);
+  // los repos del carril eligen qué rutas se comparan: entran en la llave junto con el sello
+  const clave = JSON.stringify([sello || null, reposDelCarril(adhoc)]);
+  let deLaMedida = memoria.porMedida.get(m);
+  if (!deLaMedida) { deLaMedida = new Map(); memoria.porMedida.set(m, deLaMedida); }
+  if (deLaMedida.has(clave)) return deLaMedida.get(clave);
+  const r = compararConElSello(sello, adhoc, m);
+  if (!r.error) deLaMedida.set(clave, r);
+  return r;
+}
+function compararConElSello(sello, adhoc, m) {
+  const ft = require('./frozen-tree.js');
   if (m.fallas.length) return { error: m.fallas[0] };
   const porRepo = rutasDe(m, adhoc, { como: 'todo', repos: reposDelCarril(adhoc) });
   // cada repo sellado tiene que estar medido hoy: una copia que se fue no da verde sin comparar
@@ -1177,4 +1206,4 @@ const huellaCompleta = (h) => typeof h === 'string' && !h.startsWith('incompleta
 
 module.exports = { traerBase, conBase, conBasesAlDia, mismoOrigen, formaDeLaRemota, repoConoce, medirLoPropio, rutasDe, reposQueSeMiden, marcaSinSustento,
   anotarGuardadoDelCarril, ramasDelCarril, idDelCarril, puntaConConstancia, reposDelCarril, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA, copiasQueSeReemplazan,
-  selloDelCarril, constanciaDelCarril, constanciaVigente, estadoDeLaConstancia, choquesEnTexto, loQueVenceDesdeElSello, pruebaQueNoVence };
+  selloDelCarril, constanciaDelCarril, constanciaVigente, estadoDeLaConstancia, choquesEnTexto, loQueVenceDesdeElSello, pruebaQueNoVence, conMemoria };

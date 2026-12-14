@@ -1138,6 +1138,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/production-notice-windows.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/guard-false-positives.test.js",
       "requiere": []
     },

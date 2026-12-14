@@ -306,7 +306,9 @@ test('T11 CarpetaDeMktemp_SeSabeDondeQueda — la carpeta temporal pasa; un mold
   // un molde relativo cae en la carpeta del comando (el repo): fuera de la lista
   assert.match(freno('T=$(mktemp -d lab.XXXX); echo x > $T/a.js'), FUERA);
   // con `..` la cuenta de carpetas es la del molde: vuelve al repo
-  const subir = path.relative('/tmp/x.XXXX', path.join(repo, 'src', 'b.js'));
+  // (en Windows, desde `/tmp` se llega por la forma del bash de Git: `C:\\x` es `/c/x`)
+  const enBash = path.join(repo, 'src', 'b.js').replace(/^([A-Za-z]):/, (_, u) => `/${u.toLowerCase()}`).replace(/\\/g, '/');
+  const subir = path.posix.relative('/tmp/x.XXXX', enBash);
   assert.match(freno(`T=$(mktemp -d /tmp/x.XXXX); echo x > $T/${subir}`), FUERA);
   // un TMPDIR del mismo comando, una forma que no se lee o un mktemp con otro comando adentro: no se sabe
   // y un PATH del mismo comando, que puede hacer de `mktemp` otro programa (hallazgo del pase adversarial)
@@ -321,6 +323,27 @@ test('T11 CarpetaDeMktemp_SeSabeDondeQueda — la carpeta temporal pasa; un mold
   assert.equal(expandirRuta('D=/tmp/fija; cat > $D/x', '$D/x').temporal, undefined);
   // un TMPDIR relativo en el ambiente: mktemp lo usa relativo, no `/tmp`
   assert.deepStrictEqual(expandirRuta('T=$(mktemp -d); cat > $T/x', '$T/x', { env: { TMPDIR: 'src' } }).sinResolver, ['T']);
+});
+
+// T11b MktempInWindows_AbsoluteTmpdir
+// 🔴 Falla con: en Windows el TMPDIR es `C:\\…` o `C:/…`, y el freno lo tomaba por relativo: `T=$(mktemp -d)` era «no sé», y
+// escribir en la carpeta temporal frenaba. En Mac y Linux `C:/…` sí es una carpeta relativa.
+test('T11b MktempInWindows_AbsoluteTmpdir — un TMPDIR con unidad es absoluto sólo en Windows', () => {
+  const v = (cmd, TMPDIR) => expandirRuta(cmd, '$T/x', { env: { TMPDIR } });
+  const plataforma = Object.getOwnPropertyDescriptor(process, 'platform');
+  const en = (value, fn) => { Object.defineProperty(process, 'platform', { ...plataforma, value }); try { return fn(); } finally { Object.defineProperty(process, 'platform', plataforma); } };
+  en('win32', () => {
+    for (const t of ['C:\\Temp', 'C:/Temp', 'C:/Temp/', 'C:\\Temp\\']) {
+      assert.deepStrictEqual(v('T=$(mktemp -d); cat > $T/x', t), { valor: 'C:/Temp/tmp.XXXXXXXXXX/x', sinResolver: [], temporal: true }, t);
+      assert.equal(v('T=$(mktemp -d -t lab); cat > $T/x', t).valor, 'C:/Temp/lab.XXXXXXXX/x', t);
+    }
+    assert.equal(v('T=$(mktemp -d -p C:/otra); cat > $T/x', '').valor, 'C:/otra/tmp.XXXXXXXXXX/x');
+    // sin la barra es relativa a la carpeta de esa unidad, y una sin unidad a la del comando: no se sabe
+    for (const t of ['C:Temp', 'src', '..\\src']) assert.deepStrictEqual(v('T=$(mktemp -d); cat > $T/x', t).sinResolver, ['T'], t);
+  });
+  en('linux', () => {
+    for (const t of ['C:\\Temp', 'C:/Temp']) assert.deepStrictEqual(v('T=$(mktemp -d); cat > $T/x', t).sinResolver, ['T'], t);
+  });
 });
 
 // T12 EscapesEnElValor_ComoLosQuitaBash
@@ -379,8 +402,8 @@ test('T10 CdSinResolverConEditorEnElLugar_PuedeTenerHistorias — la carpeta que
   fs.writeFileSync(path.join(repo, 'notas.md'), 'a\n');
   // la ruta entera: el camino corto no frena por no saber la carpeta
   const notas = path.join(repo, 'notas.md');
-  const b = freno(`echo hola; cd $NADIE_DEFINIDA; sed -i 's/a/b/' ${notas}`);
+  const b = freno(sh`echo hola; cd $NADIE_DEFINIDA; sed -i 's/a/b/' ${notas}`);
   assert.match(b, /HISTORIA ESCRITA POR CONSOLA/, b);
   assert.match(b, /la carpeta de `cd \$NADIE_DEFINIDA`, que no sé resolver: puede tener historias/, b);
-  assert.equal(freno(`echo hola; cd src; sed -i 's/a/b/' ${notas}`), '', 'una carpeta que se sabe y no tiene historias pasa');
+  assert.equal(freno(sh`echo hola; cd src; sed -i 's/a/b/' ${notas}`), '', 'una carpeta que se sabe y no tiene historias pasa');
 });
