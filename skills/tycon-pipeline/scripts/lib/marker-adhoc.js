@@ -1086,6 +1086,9 @@ function cmdAdhoc(sub, payloadJson) {
     process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
     // el aviso de las pruebas, al abrir y no recién al guardar; por la salida de errores: el JSON queda igual (@story-8.319)
     console.error(`Si este camino corto cambia código, guardar pide una corrida en verde: ${require('./open-runs.js').markerEstable(os.homedir())} adhoc test -- <el comando de las pruebas>. Si cambiás código después, se vence.`);
+    // en el repo del arnés el comando es uno, las pruebas de lo tocado (save-brake.js `textoFaltanLasPruebas`). Se mira si
+    // el comando está en la carpeta, no el criterio del arnés: leerlo avisa cuando el arnés no está instalado
+    if (fs.existsSync(path.join(carpetaDeLaLista, 'scripts', 'tools', 'test-changed.js'))) console.error('En el repo del arnés, el comando es node scripts/tools/test-changed.js --lane: las pruebas de lo tocado; el resto de las pruebas lo corre la CI del pedido.');
     if (ciRojo) console.error(`Arreglo del rojo de CI del pedido #${ciRojo.pedido}: sin plan ni revisores. Antes de guardar corre el control «${ciRojo.control}»; después de empujar, ${require('./open-runs.js').markerEstable(os.homedir())} adhoc ci-wait espera la compilación y cierra el arreglo con el verde.`);
     process.exit(0);
   }

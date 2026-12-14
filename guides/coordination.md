@@ -1092,6 +1092,10 @@ renglón de un `.sql` con un `DROP`, un `TRUNCATE`, o un `DELETE FROM` o un `UPD
 renglón frena en cualquier modo. Frena de más con el `WHERE` en otro renglón, con `ON UPDATE SET NULL` o `ON UPDATE SET
 DEFAULT` de una clave foránea y con un `DROP … IF EXISTS`: es el costo aceptado, y lo decide el mismo click.
 
+**En el repo del arnés, las pruebas de lo tocado.** El comando es `marker.js adhoc test -- node
+scripts/tools/test-changed.js --lane`: las suites tocadas y las que nombran lo tocado, todas. La ejecución amplia la hace
+la CI de cada pedido, y la cola de merge corre todas antes de `main`. Detalle en `test-execution-discipline.md`.
+
 **Sin pruebas no es verde.** `marker.js adhoc test` lee la salida del comando. Si sale 0 sin correr ninguna prueba
 (`node --test`, vitest, jest, `dotnet test`, pytest o `go test`), dice «sin pruebas», sale 1 y guardar no pasa, también
 en un carril de varios repos. Si no reconoce el corredor, o lo guardado de la salida no alcanza para saberlo, anota el
