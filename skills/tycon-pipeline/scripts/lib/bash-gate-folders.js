@@ -291,7 +291,8 @@ const FECHA_SIN_BLANCOS = /\$\(date\s+\+(?:[A-Za-z0-9_:+-]|%[YmdHMSsyjFT%])+\)/g
 function destinoEnLaPapeleraConSubcomando(palabra) {
   if (!palabra || !/\$\(/.test(palabra) || /\.\./.test(palabra)) return null;
   const v = palabra.replace(/^(["']?)([\s\S]*)\1$/, '$2');
-  const casa = os.homedir().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // en Windows la casa es `C:\Users\x`, y en un comando se escribe con `/`
+  const casa = os.homedir().replace(/^[A-Za-z]:\\.*/, (c) => c.split('\\').join('/')).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const m = new RegExp(`^(?:~|\\$HOME|\\$\\{HOME\\}|${casa})/(?:\\.Trash|\\.local/share/Trash/files)/([^/]+)$`).exec(v);
   if (!m) return null;
   // fuera de las fechas no queda ningún `$(`, comilla invertida, blanco ni comilla
