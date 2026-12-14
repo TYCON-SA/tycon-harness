@@ -33,7 +33,7 @@ const { LECTURAS, PALABRA_CON_ANSI, conLecturas, desdeElProgramaEnLecturas, ansi
 const MAS_OPCIONES_CON_VALOR = {
   // (las de sudo de `ENVOLTORIOS_CON_VALOR`, y el tiempo y la raíz: `-T 5`, `-R /`)
   sudo: /^-[ugCDhprtTUR]$|^--(?:user|group|close-from|chdir|host|prompt|role|type|other-user|command-timeout|chroot)$/,
-  env: /^-[uCSPa]$|^--(?:unset|chdir|split-string|argv0)$/,
+  env: /^-[uCSPa]$|^--[ucsa][\w-]*$/,
   doas: /^-[uC]$/,
   ionice: /^-[cnpPu]$|^--(?:class|classdata|pid|pgid|uid)$/,
   exec: /^-a$/,
@@ -220,7 +220,7 @@ const nombreDeComando = (w) => path.basename(String(w || '').replace(/^\\/, ''))
 const LECTORES_DE_XARGS = new Set(['cat', 'grep', 'egrep', 'fgrep', 'rg', 'head', 'tail', 'wc', 'ls', 'stat', 'file', 'jq',
   'sha1sum', 'sha256sum', 'shasum', 'md5', 'md5sum', 'echo', 'printf']);
 // lo que puede ir delante de un `env` sin cambiar qué corre: un paréntesis, `sudo` y sus opciones, una variable, …
-const ANTES_DEL_ENV = /^(?:\(*|\{|nohup|command|exec|time|builtin|[A-Za-z_]\w*=.*)$/;
+const ANTES_DEL_ENV = /^(?:\(*|\{|!|then|do|else|elif|if|while|until|nohup|command|exec|time|builtin|[A-Za-z_]\w*=.*)$/;
 // los envoltorios con opciones que llevan valor: cuál lleva valor en la palabra siguiente
 const ENVOLTORIOS_CON_VALOR = {
   sudo: /^-[ugCDhprtU]$|^--(?:user|group|close-from|chdir|host|prompt|role|type|other-user)$/,
@@ -263,16 +263,16 @@ function pelarEnv(tramo) {
     if (!opciones) break;
     // `-S` lleva la orden en su valor, pegado (`-S"…"`, `--split-string=…`) o en la palabra siguiente: el tramo queda
     // como está y la orden de adentro va en `partida`, para mirarla como un comando anidado
-    if ((m = /^-[iv0]*S(.*)$|^--split-string(?:=(.*))?$/s.exec(w))) {
+    if ((m = /^-[iv0]*S(.*)$|^--s[\w-]*(?:=(.*))?$/s.exec(w))) {
       const pegada = m[1] !== undefined ? m[1] : m[2];
       const valor = pegada !== undefined && pegada !== '' ? pegada : (j + 1 < piezas.length ? palabra(j + 1) : '');
       const siguiente = pegada !== undefined && pegada !== '' ? j + 1 : j + 2;
       const cola = siguiente < piezas.length ? ` ${t.slice(piezas[siguiente].index)}` : '';
       return { carpetas, resto: t, partida: `${valor}${cola}`.trim() || null };
     }
-    if (/^-[iv0]*C$|^--chdir$/.test(w)) { if (j + 1 < piezas.length) carpetas.push(palabra(j + 1)); j += 2; continue; }
-    if ((m = /^-[iv0]*C(.+)$|^--chdir=(.*)$/.exec(w))) { carpetas.push(m[1] ?? m[2]); j++; continue; }
-    if (/^-[iv0]*[uPa]$|^--(?:unset|argv0)$/.test(w)) { j += 2; continue; }
+    if (/^-[iv0]*C$|^--c[\w-]*$/.test(w)) { if (j + 1 < piezas.length) carpetas.push(palabra(j + 1)); j += 2; continue; }
+    if ((m = /^-[iv0]*C(.+)$|^--c[\w-]*=(.*)$/.exec(w))) { carpetas.push(m[1] ?? m[2]); j++; continue; }
+    if (/^-[iv0]*[uPa]$|^--[ua][\w-]*$/.test(w)) { j += 2; continue; }
     if (w.startsWith('-')) { j++; continue; }
     break;
   }

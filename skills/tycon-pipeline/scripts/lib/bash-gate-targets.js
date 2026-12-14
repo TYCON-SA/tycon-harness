@@ -66,7 +66,7 @@ function programaEntre(piezas, info = null) {
     const w = palabraConAnsi(crudo);
     if (opciones !== null && w.startsWith('-')) {
       // el texto de `env -S`, que quien llama lee como otro comando: en qué pieza está y lo que va pegado
-      const s = envoltorio === 'env' && /^(?:-[i0v]*S|--split-string=?)([\s\S]*)$/.exec(w);
+      const s = envoltorio === 'env' && /^(?:-[i0v]*S|--s[\w-]*=?)([\s\S]*)$/.exec(w);
       if (s && info) info.envS = { k, pegado: s[1] };
       // también con las opciones juntas (`-iu root`), si la primera que lleva valor es la última; antes, el resto de la
       // palabra es su valor (`-uroot`, `-uP`) y el programa es la palabra que sigue
