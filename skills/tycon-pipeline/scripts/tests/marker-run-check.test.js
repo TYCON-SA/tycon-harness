@@ -269,7 +269,7 @@ test('T10 RunCheck_ChildEnds_LockGone @story-8.124 @ac-9 — hijo verde y hijo r
   assert.deepEqual(candados(home), [], 'quedó el candado tras el rojo');
 });
 
-test('T11 RunCheck_Signal_ForwardsAndFrees @story-8.124 @ac-10 — SIGTERM, SIGINT y SIGHUP: el hijo la recibe, no queda candado, sale 128 + señal', async () => {
+test('T11 RunCheck_Signal_ForwardsAndFrees @story-8.124 @ac-10 — SIGTERM, SIGINT y SIGHUP: el hijo la recibe, no queda candado, sale 128 + señal', { skip: process.platform === 'win32' && 'Windows no tiene señales POSIX: SIGTERM, SIGINT y SIGHUP matan a run-check sin pasar por su manejador ni llegar al hijo' }, async () => {
   for (const [sig, n] of [['SIGTERM', 15], ['SIGINT', 2], ['SIGHUP', 1]]) {
     const home = casa(); const d = repo();
     const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rcl-s-')), 'senal');
@@ -367,7 +367,7 @@ test('T20 RunCheck_CompanionRun_MarkedInGatesLog @story-8.297 @ac-10 — la corr
   assert.deepEqual([marcas().length, marcas().pop().cmd], [2, roja.cmd]);
 });
 
-test('T20 RunCheck_Signal_SlowChild_HeldUntilItCloses @story-8.124 @ac-10 — con la señal, el candado sigue hasta que el hijo cierra', async () => {
+test('T20 RunCheck_Signal_SlowChild_HeldUntilItCloses @story-8.124 @ac-10 — con la señal, el candado sigue hasta que el hijo cierra', { skip: process.platform === 'win32' && 'Windows no tiene señales POSIX: SIGTERM mata a run-check sin reenviarla al hijo (no hay 143)' }, async () => {
   const home = casa(); const d = repo();
   const hijo = ['node', '-e', 'process.on("SIGTERM", () => setTimeout(() => process.exit(0), 1500)); setTimeout(() => {}, 60000);'];
   const bg = deFondo(home, d, 'tests', hijo);

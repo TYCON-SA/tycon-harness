@@ -316,10 +316,14 @@ TYCON_STATES_PATH="$TMP/estados-roto.json" foto --repo "$R/P__S" --out "$TMP/t11
 D="$(j "$TMP/t11-b/P__S.json" 'j.metricas+"|"+j.cobertura.transiciones.estado+"|"+(j.cobertura.transiciones.motivo||"").includes("diccionario")+"|"+j.stories[0].grupo' 2>/dev/null)"
 [ "$RC" = 0 ] && [ "$D" = "null|no_medido|true|desconocido" ] \
   && ok "T11 diccionario roto: archivo con metricas null y el motivo, exit 0" || mal "T11 diccionario roto: exit $RC, $D"
-mkdir -p "$TMP/t11-c"; chmod 555 "$TMP/t11-c"
-foto --repo "$R/P__S" --out "$TMP/t11-c" >/dev/null 2>&1; RC=$?
-chmod 755 "$TMP/t11-c"
-[ "$RC" = 2 ] && ok "T11 --out sin permiso: exit 2" || mal "T11 --out sin permiso: exit $RC"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) echo "  ⏭    — T11 --out sin permiso NO MEDIDO en Windows: Windows no tiene los permisos de archivo de POSIX (chmod 555 no quita la escritura)" ;;
+  *)
+    mkdir -p "$TMP/t11-c"; chmod 555 "$TMP/t11-c"
+    foto --repo "$R/P__S" --out "$TMP/t11-c" >/dev/null 2>&1; RC=$?
+    chmod 755 "$TMP/t11-c"
+    [ "$RC" = 2 ] && ok "T11 --out sin permiso: exit 2" || mal "T11 --out sin permiso: exit $RC" ;;
+esac
 foto --out "$TMP/t11-d" >/dev/null 2>&1; RC=$?
 [ "$RC" = 1 ] && ok "T11 sin --repo ni --scan: exit 1" || mal "T11 argumentos faltantes: exit $RC"
 # Todos sin stories NO es una falla; una raíz sin repos, sí.

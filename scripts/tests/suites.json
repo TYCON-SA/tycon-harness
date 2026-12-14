@@ -6398,6 +6398,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1076: scripts/tests/lib/fake-tool.js — la herramienta falsa de una prueba se lanza con Node como la de verdad: por su ruta sin extensión y por su nombre en el PATH, con sus argumentos, su entrada y su código de salida, también con un #! de node; borrada, no queda nada que lanzar. En Windows deja al lado del guion un lanzador .exe que lo corre con el bash de Git; fuera de Windows no cambia nada.",
+      "raiz": "arnes",
+      "ruta": "tests/fake-tool.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "los frenos de Codex en Windows: el lanzador que falla cerrado, la forma escrita en hooks.json, la medición viva de la auditoría y el enchufe sin Git",
       "raiz": "arnes",
       "ruta": "tests/run-sh-hook.test.js",

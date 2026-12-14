@@ -222,15 +222,19 @@ test('T11 Glob_StarsBetweenLetters_DoesNotHang', () => {
 
 // T12 Glob_InsideClass_IsLiteral
 // 🔴 Falla con: leer `*` como comodín adentro de un corchete, donde es un carácter.
-test('T12 Glob_InsideClass_IsLiteral', () => {
+test('T12 Glob_InsideClass_IsLiteral', (t) => {
   const c = corral();
   fs.rmSync(path.join(c.dir, 'specs', 'story-1.1.md'));
   const historia = '---\nstory: "1.2"\nepic: "1"\ntitle: "x"\nstatus: in-progress\n---\n\n# x\n';
-  fs.writeFileSync(path.join(c.dir, 'specs', 'h*.md'), historia);
-  const r = correr(c, `sed -i '' 's/a/b/' 'specs/h[*].md'`);
-  assert.strictEqual(r.salida, 2, 'h[*].md nombra la historia h*.md');
-  assert.match(r.stderr, HISTORIA);
-  fs.rmSync(path.join(c.dir, 'specs', 'h*.md'));
+  if (process.platform === 'win32') {
+    t.diagnostic('NO MEDIDO en Windows: la historia h*.md — Windows no permite «*» en un nombre de archivo; que h[*].md no nombre hx.md sí se mide');
+  } else {
+    fs.writeFileSync(path.join(c.dir, 'specs', 'h*.md'), historia);
+    const r = correr(c, `sed -i '' 's/a/b/' 'specs/h[*].md'`);
+    assert.strictEqual(r.salida, 2, 'h[*].md nombra la historia h*.md');
+    assert.match(r.stderr, HISTORIA);
+    fs.rmSync(path.join(c.dir, 'specs', 'h*.md'));
+  }
   fs.writeFileSync(path.join(c.dir, 'specs', 'hx.md'), historia);
   assert.strictEqual(correr(c, `sed -i '' 's/a/b/' 'specs/h[*].md'`).salida, 0, 'h[*].md no nombra hx.md');
 });

@@ -39,8 +39,13 @@ export TYCON_ENGRAM=1
 ENGRAM_REAL="$(command -v engram 2>/dev/null || true)"
 # PATH sin engram: node va por symlink (con nvm vive fuera de /usr/bin); git, gzip y cmp salen de
 # /usr/bin y /bin en macOS y en Linux. La rama «no hay importador» se prueba por el camino REAL.
-mkdir -p "$TMP/bin"; ln -s "$(command -v node)" "$TMP/bin/node"
-export PATH="$TMP/bin:/usr/bin:/bin"
+# En el bash de Git de Windows, ln -s copia, y el node copiado fuera de su carpeta no arranca; git tampoco está en
+# /usr/bin: ahí van las carpetas de node y de git, al final.
+mkdir -p "$TMP/bin"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) export PATH="$TMP/bin:/usr/bin:/bin:$(dirname "$(command -v node)"):$(dirname "$(command -v git)")" ;;
+  *) ln -s "$(command -v node)" "$TMP/bin/node"; export PATH="$TMP/bin:/usr/bin:/bin" ;;
+esac
 unset ENGRAM_BIN ENGRAM_DATA_DIR TYCON_REPOS_ROOT 2>/dev/null || true
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 # Sin los ganchos del dev: estos repos son de mentira (mismo motivo que label-prs.test.sh).

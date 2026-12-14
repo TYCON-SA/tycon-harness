@@ -123,6 +123,7 @@ fi
 exit 0
 STUB
   chmod +x "$B/claude"
+  node "$TCG/scripts/tests/lib/fake-tool.js" shim "$B/claude" >&2 || exit 1   # Windows: Node no lanza un guion sin extensión; el stub lleva su .exe
   echo "$B"
 }
 # $1=árbol $2=carpeta de usuario $3=carpeta del modelo $4..=argumentos del observador → rc en RC, registro en $LAB/<nombre del árbol>.log

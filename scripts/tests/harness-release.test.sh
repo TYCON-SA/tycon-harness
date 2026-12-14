@@ -50,6 +50,7 @@ no_medido() {
 FALLOS=0
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; *) EN_WINDOWS=0 ;; esac
 BASE="$(mktemp -d)"
 node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" harness-release || exit 1
 trap 'rm -rf "$BASE"; kill $(jobs -p) 2>/dev/null' EXIT
@@ -210,7 +211,10 @@ if corre T11; then
   printf '%s' "$LAB_PERMIT" | harness config set github.token >/dev/null 2>&1; rc=$?
   [ "$rc" = 0 ] && ok "config set github.token sale 0" || mal "config set salió $rc"
   perm="$(python3 -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777)[2:])' "$(TYCON_DIR)/config.json" 2>/dev/null)"
-  [ "$perm" = 600 ] && ok "config.json queda 0600" || mal "config.json con permisos $perm"
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) echo "  ⏭    — config.json 0600 NO MEDIDO en Windows: Windows no tiene los permisos de archivo de POSIX (chmod no cambia nada)" ;;
+    *) [ "$perm" = 600 ] && ok "config.json queda 0600" || mal "config.json con permisos $perm" ;;
+  esac
   : > "$LAB_RELEASE_LOG"
   out="$(harness install --version latest --yes 2>&1)"; rc=$?
   [ "$rc" = 0 ] && ok "con el permiso, install sale 0" || mal "install con permiso salió $rc: $out"
@@ -865,6 +869,7 @@ if corre T46; then
   [ "$(cfg "d.get('github',{}).get('token')")" = None ] && ok "…y no escribió el secreto" || mal "escribió el secreto pasado por argumento"
   case "$out" in *un-valor-que-no-va*) mal "la salida repite el valor" ;; *) ok "…ni lo repite" ;; esac
   # la terminal de juguete: el secreto pegado con marcas de pegado, sin eco; queda limpio y nunca aparece en la salida
+  if [ "$EN_WINDOWS" = 1 ]; then echo "  ⏭    — el secreto pegado sin eco y Ctrl-C en la terminal NO MEDIDO en Windows: Windows no tiene la terminal simulada de Python (pty y termios no existen)"; else
   SECRETO="permiso-pty-$(date +%s)"
   # la persona pega DESPUÉS de ver la pregunta (LAB_PTY_DELAY): escrito antes de que el programa tome la terminal, el eco
   # lo haría la terminal misma, no el programa (así no se mide nada del programa)
@@ -877,6 +882,7 @@ if corre T46; then
   # Ctrl-C en la terminal: 130 y nada escrito
   out="$(LAB_PTY_DELAY=1.5 harness_lab_pty "$(printf '\003')" node "$LAB_HOME/.tycon/harness/scripts/setup/harness.js" config set github.token 2>&1)"; rc=$?
   [ "$rc" = 130 ] && [ "$(cfg "d.get('github',{}).get('token')")" = None ] && ok "Ctrl-C: sale 130 sin escribir" || mal "Ctrl-C: rc $rc, token «$(cfg "d.get('github',{}).get('token')")»: $out"
+  fi
   # doctor rotula el archivo de la máquina por su ruta REAL. En esta máquina —una versión bajada instalada
   # con Claude Code, sin mudanza— el estado sigue donde siempre y la configuración de la máquina es ~/.claude/tycon.json
   # (tycon-home.js: la máquina «vive en ~/.tycon» sólo con ~/.tycon/state); la mudada dice ~/.tycon/config.json (T28y)
@@ -887,9 +893,11 @@ if corre T46; then
   # el doctor de una versión bajada SIN mudar también imprime la línea del perfil de instalación (como el de un clon)
   case "$out" in *"perfil: full ("*) ok "doctor en una versión bajada sin mudar imprime la línea del perfil de instalación" ;; *) mal "sin la línea del perfil: $(printf '%s\n' "$out" | grep -i perfil)" ;; esac
   # una clave NO secreta por la terminal: con eco, como siempre (la persona ve lo que tipea), y guarda
+  if [ "$EN_WINDOWS" = 1 ]; then echo "  ⏭    — paths.maintained pedido en la terminal NO MEDIDO en Windows: Windows no tiene la terminal simulada de Python (pty y termios no existen)"; else
   out="$(LAB_PTY_DELAY=1.5 harness_lab_pty "$LAB_TREE" node "$LAB_HOME/.tycon/harness/scripts/setup/harness.js" config set paths.maintained 2>&1)"; rc=$?
   [ "$rc" = 0 ] && [ "$(cfg "d['paths']['maintained']")" = "$LAB_TREE" ] && ok "paths.maintained pedido en la terminal guarda" || mal "paths.maintained por terminal: rc $rc: $out"
   case "$out" in *"valor para paths.maintained"*"$LAB_TREE"*) ok "…y con eco (la ruta se ve en la terminal, como siempre)" ;; *) mal "sin eco o sin la pregunta: $out" ;; esac
+  fi
   # el cierre de `install` rotula igual que doctor (misma pieza): sobre la máquina ya instalada, install --dry-run lo muestra
   node "$T/harness/scripts/lib/tycon-config.js" set integrations.engram true >/dev/null 2>&1
   out="$(harness_release install --dry-run 2>&1)"

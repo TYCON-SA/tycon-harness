@@ -223,9 +223,11 @@ const herramienta = (c) => (/^(Remove|Invoke)-/.test(c) ? 'PowerShell' : 'Bash')
   const bin = path.join(TMP, 'bin'); const marca = path.join(TMP, 'az-corrio');
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(path.join(bin, 'az'), `#!/bin/sh\ntouch ${JSON.stringify(marca)}\n`, { mode: 0o755 });
+  // en Windows Node no lanza un guion sin extensión: el az de mentira lleva su lanzador .exe, si no «no corrió» pasa solo
+  require(path.join(AQUI, 'scripts/tests/lib/fake-tool.js')).windowsShim(path.join(bin, 'az'));
   const mal = [];
   for (const c of FIX.family.block) {
-    const r = corre(payload(c, herramienta(c)), { PATH: `${bin}:${process.env.PATH}` });
+    const r = corre(payload(c, herramienta(c)), { PATH: `${bin}${path.delimiter}${process.env.PATH}` });
     if (r.rc !== 2) mal.push(`${JSON.stringify(c)} salió ${r.rc}`);
     if (r.ms > 5000) mal.push(`${JSON.stringify(c)} tardó ${r.ms} ms (el reloj del freno es de 5 s)`);
   }

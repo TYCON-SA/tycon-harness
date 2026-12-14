@@ -27,6 +27,8 @@ const { execFileSync, spawnSync } = require('child_process');
 const SCRIPTS = path.join(__dirname, '..');
 const RAIZ = path.join(SCRIPTS, '..', '..', '..');
 const ES_ROOT = typeof process.getuid === 'function' && process.getuid() === 0;
+// Windows no tiene los permisos de archivo de POSIX: chmod 0o000 no cierra una carpeta y nunca hay EACCES
+const SIN_EACCES_WINDOWS = process.platform === 'win32' && 'Windows no tiene permisos de POSIX: chmod 0o000 no quita la lectura de una carpeta y no hay EACCES';
 
 function historia() {
   return ['---', 'story: "9.9"', 'title: "juguete"', 'status: ready-for-dev', '---', '# Story 9.9', '', '## Acceptance Criteria', '',
@@ -101,7 +103,7 @@ test('S2 PruebaEnRojo_FallaSinRuta_NoMedida — una falla del reporte sin ruta d
   assert.match(d.motivo, /no dice su ruta/);
 });
 
-test('S3 CarpetaDeCorrida_SinPermiso_NoEsYaNoEsta — un EACCES no se toma por una carpeta que falta', { skip: ES_ROOT && 'como root no hay EACCES' }, () => {
+test('S3 CarpetaDeCorrida_SinPermiso_NoEsYaNoEsta — un EACCES no se toma por una carpeta que falta', { skip: (ES_ROOT && 'como root no hay EACCES') || SIN_EACCES_WINDOWS }, () => {
   const RD = require(path.join(SCRIPTS, 'lib', 'run-dir.js'));
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'run-dir-eacces-'));
   const cerrada = path.join(repo, '.advisors', 'pipeline-runs');
@@ -116,7 +118,7 @@ test('S3 CarpetaDeCorrida_SinPermiso_NoEsYaNoEsta — un EACCES no se toma por u
   } finally { fs.chmodSync(cerrada, 0o755); }
 });
 
-test('S4 CarpetaDeCorrida_Ilegible_LoDiceAlElegir — una carpeta que no se lee no cuenta callada como vacía', { skip: ES_ROOT && 'como root no hay EACCES' }, () => {
+test('S4 CarpetaDeCorrida_Ilegible_LoDiceAlElegir — una carpeta que no se lee no cuenta callada como vacía', { skip: (ES_ROOT && 'como root no hay EACCES') || SIN_EACCES_WINDOWS }, () => {
   const RD = require(path.join(SCRIPTS, 'lib', 'run-dir.js'));
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'run-dir-ilegible-'));
   const runs = path.join(repo, '.advisors', 'pipeline-runs');
