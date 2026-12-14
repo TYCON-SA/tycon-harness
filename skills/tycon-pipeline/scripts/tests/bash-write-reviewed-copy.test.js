@@ -474,3 +474,16 @@ test('T14 VariasPruebasIgualesAMain_UnSoloComando @T-698', () => {
   fs.writeFileSync(path.join(e.copia, 'scripts', 'tests', 'nueva.test.js'), datos(9));
   assert.equal(e.freno(`node --test ${rutas[0]} ${rutas[1]} ${path.join(e.copia, 'scripts', 'tests', 'nueva.test.js')}`), CONSTANCIA, 'una que no está en main: frena');
 });
+
+// T15 SuiteDelFrenoCambiada_SusCasosNoSonEscrituras (T-1114)
+// La suite de las variables del freno, cambiada en una copia (el que la está arreglando), no es lo revisado: el freno la
+// lee entera. Sus casos son comandos que la prueba le pasa al freno como datos; si nombran la carpeta de las constancias
+// escrita entera, el freno los toma por escrituras y no deja correr la suite. Por eso la arman de sus piezas.
+// 🔴 Falla con: volver a escribir entera la ruta de la carpeta de las constancias en un caso de esa suite.
+test('T15 SuiteDelFrenoCambiada_SusCasosNoSonEscrituras @T-1114', () => {
+  const e = escena();
+  const suite = path.join(e.copia, 'scripts', 'tests', 'bash-write-variables.test.js');
+  fs.copyFileSync(path.join(SCRIPTS, 'tests', 'bash-write-variables.test.js'), suite);
+  fs.appendFileSync(suite, '// cambiada\n');
+  assert.equal(e.freno(`node --test ${suite}`), '', 'la suite cambiada corre: sus casos son datos');
+});
