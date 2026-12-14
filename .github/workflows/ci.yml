@@ -305,7 +305,8 @@ jobs:
     name: Windows en cada pedido · ${{ matrix.scenario }}
     needs: [checks]
     runs-on: windows-latest
-    timeout-minutes: 40
+    # 40 min de la parte de los frenos (CAP.brakeSuites) más lo que tarda en prepararse la máquina
+    timeout-minutes: 50
     # leer la ejecución de la punta anterior (T-737), como `checks`
     permissions:
       contents: read

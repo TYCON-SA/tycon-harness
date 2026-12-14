@@ -1031,7 +1031,7 @@ else
   altered "la instalación de lint antes del paso que decide" "fast-path" 'const lint = "      - name: Las herramientas de lint, con las versiones fijas\n        run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint\n"; return t.replace(lint, "").replace(/^(      - name: El verde de la punta anterior, si este commit sólo suma una constancia)$/m, lint + "$1");'
   altered "el token en el paso que corre la parte" "secrets" 'return t.replace(/^(          TYCON_CI_JOB: Node .*)$/m, "$1").replace(/^(          TYCON_PUBLIC_CI_OUT:.*)$/m, "$1\n          GH_TOKEN: ${{ github.token }}");'
   altered "checks con permiso de escribir" "permissions" 'return t.replace(/^(    timeout-minutes: 90\n(?:    # [^\n]*\n)+    permissions:\n      contents:) read$/m, "$1 write");'
-  altered "windows-pr con un permiso de más" "permissions" 'return t.replace(/^(    timeout-minutes: 40\n(?:    # [^\n]*\n)+    permissions:\n      contents: read\n      actions: read)$/m, "$1\n      pull-requests: write");'
+  altered "windows-pr con un permiso de más" "permissions" 'return t.replace(/^(    timeout-minutes: 50\n(?:    # [^\n]*\n)+    permissions:\n      contents: read\n      actions: read)$/m, "$1\n      pull-requests: write");'
 
   # lo que el control no encuentra es rojo, nunca limpio: una regla cuyo bloque no existe no se da por cumplida
   altered "sin on ni jobs" "after-queue aggregate-job base-controls clean-machine fast-path fetch-depth node-matrix parts permissions quality range triggers windows windows-pr" 'return "name: x\n";'

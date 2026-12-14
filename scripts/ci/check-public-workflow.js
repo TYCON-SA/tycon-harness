@@ -403,7 +403,7 @@ const SHAPE = [
   '    name: Windows en cada pedido · ${{ matrix.scenario }}',
   '    needs: [checks]',
   '    runs-on: windows-latest',
-  '    timeout-minutes: 40',
+  '    timeout-minutes: 50',
   ...READ_RUNS_PERMISSIONS,
   '    strategy:',
   '      fail-fast: false',

@@ -281,4 +281,15 @@ function primeraYUltima(lista) {
   return lista.filter((x, i) => (MUEVE_LA_CARPETA.test(String(x)) || (vista.has(x) ? ultima.get(x) === i : (vista.add(x), true))));
 }
 
-module.exports = { valoresDeLaVariable, partirComoElShell, palabrasDeLaLista, variableQueCambia, asignacionesDe, primeraYUltima };
+// ¿La palabra k está en el lugar del programa? (En Windows, donde no hay bit de ejecución, así se sabe que `./x.js` corre.)
+// Delante sólo van asignaciones, envoltorios (env, exec, nohup, time, command, nice, sudo, con sus opciones), palabras
+// de bloque (`if`, `do`, `!`…), timeout con su plazo, el valor de una opción corta (`env -u VAR`), o lo que termina
+// en un `&` suelto o en el `)` de un brazo de case: `sleep 1 & ./x.js`, `a) ./x.js` (T-1107).
+function enElLugarDelPrograma(words, k) {
+  let desde = 0;
+  for (let j = 0; j < k; j++) if (words[j] === '&' || /\)$/.test(words[j])) desde = j + 1;
+  return words.slice(desde, k).every((w, j, antes) => /^[A-Za-z_]\w*=/.test(w) || /^-[A-Za-z]$/.test(antes[j - 1] || '')
+    || /^(?:env|exec|nohup|time|timeout|command|nice|sudo|if|then|else|elif|do|while|until|!|-\w+|\d+[smhd]?)$/.test(w));
+}
+
+module.exports = { enElLugarDelPrograma, valoresDeLaVariable, partirComoElShell, palabrasDeLaLista, variableQueCambia, asignacionesDe, primeraYUltima };

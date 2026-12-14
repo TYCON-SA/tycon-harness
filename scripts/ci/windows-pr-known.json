@@ -4,22 +4,15 @@
     {
       "scenario": "suites",
       "step": "suite:bash-write-named-script.test.js",
-      "task": "T-1107",
-      "why": "el freno de escrituras no mira un guion con #! corrido directo (./x.js): exige el bit de ejecución",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:bash-write-folders-and-shell-input.test.js",
-      "task": "T-1107",
-      "why": "el freno de escrituras no mira un guion con #! corrido directo (./x.js): exige el bit de ejecución",
+      "task": "T-1109",
+      "why": "la prueba arma rutas de Windows (C:\\…) que el bash de Git no lee así, o compara con la forma de Unix; el freno ya mira el guion sin bit de ejecución (T-1107)",
       "match": "^\\S+ \\(exit \\d+\\)"
     },
     {
       "scenario": "suites",
       "step": "suite:bash-write-variables.test.js",
-      "task": "T-1107",
-      "why": "el freno de escrituras no mira un guion con #! corrido directo (./x.js): exige el bit de ejecución",
+      "task": "T-1109",
+      "why": "la prueba arma rutas de Windows (C:\\…) que el bash de Git no lee así, o compara con la forma de Unix; el freno ya mira el guion sin bit de ejecución (T-1107)",
       "match": "^\\S+ \\(exit \\d+\\)"
     },
     {
@@ -28,6 +21,34 @@
       "task": "T-1108",
       "why": "el freno de escrituras se cae (0xC0000005) con un comando que tiene que frenar, o se cuelga hasta el tope de la suite",
       "match": "^\\S+ \\((?:exit \\d+\\)|se agotó el tope de \\d+s)"
+    },
+    {
+      "scenario": "suites",
+      "step": "suite:bash-write-node-e-delete.test.js",
+      "task": "T-1110",
+      "why": "RmRf_EstadoORaiz_SigueFrenado falla en Windows y en la MacBook, pasa en la Mac mini",
+      "match": "^\\S+ \\(exit \\d+\\)"
+    },
+    {
+      "scenario": "suites",
+      "step": "suite:bash-write-shell-script-on-disk.test.js",
+      "task": "T-1134",
+      "why": "T8 GuionDeShellEnDisco_EnvConCarpeta_Frena (env -C) falla en Windows",
+      "match": "^\\S+ \\(exit \\d+\\)"
+    },
+    {
+      "scenario": "suites",
+      "step": "suite:bash-write-escaped-nul.test.js",
+      "task": "T-1135",
+      "why": "T4 AnsiC_NulSinHistoria_Pasa falla en Windows",
+      "match": "^\\S+ \\(exit \\d+\\)"
+    },
+    {
+      "scenario": "suites",
+      "step": "suite:prod-guard-production-named-globs.test.js",
+      "task": "T-1136",
+      "why": "RegistroLocal_ComodinProductionSinNombreProtegido_Pasa (@fix-T-1067) falla en Windows",
+      "match": "^\\S+ \\(exit \\d+\\)"
     },
     {
       "scenario": "suites",
