@@ -510,7 +510,7 @@
     }
   },
   "windows": {
-    "__doc": "Los pesos de las suites de los frenos en Windows en cada pedido (scripts/ci/windows-pr.js, los escenarios brake-suites-<i>-of-2, T-1149). En Windows tardan unas 10 veces lo de Linux y no en la misma proporción: con el juego `github` las dos partes quedaban parejas de casualidad. Cada peso es la mediana, en segundos, de lo que cada suite tardó en seis corridas del 2026-12-14 en windows-latest, de a cuatro a la vez; las que llegan a 600 las cortó su tope. Trae las de 20 s o más (y safety-escape.p1, que arriba pesa más de lo que tarda); las demás, el `default`.",
+    "__doc": "Los pesos de las suites de los frenos en Windows en cada pedido (scripts/ci/windows-pr.js, los escenarios brake-suites-<i>-of-2, T-1149). En Windows tardan unas 10 veces lo de Linux y no en la misma proporción: con los pesos de la CI pública en Linux las dos partes quedaban parejas de casualidad. Cada peso es la mediana, en segundos, de lo que cada suite tardó en seis corridas del 2026-12-14 en windows-latest, de a cuatro a la vez; las que llegan a 600 las cortó su tope. Trae las de 20 s o más (y safety-escape.p1, que arriba pesa más de lo que tarda); las demás, el `default`.",
     "default": 5,
     "weights": {
       "bash-write-nested.test.js": 600,
