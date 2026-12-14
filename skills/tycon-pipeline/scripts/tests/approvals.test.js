@@ -870,6 +870,18 @@ test('Cierre_AdvisorsExempt_NoFrenaPorFalta @story-8.133 @ac-18', () => {
   assert.deepEqual(r.faltas.map((f) => f.regla), ['registro-de-aprobaciones-invalido']);
 });
 
+test('Cierre_AdvisorsExemptEnCRLF_IgualQueEnLF', () => {
+  const { codeRepo, story } = dosRepos();
+  const exenta = fs.readFileSync(story, 'utf8').replace('status: in-progress', 'status: in-progress\nadvisors_exempt: true\nadvisors_exempt_reason: "juguete"');
+  const runDir = corridaEn(codeRepo, CORRIDA, { registro: maqueta });
+  for (const texto of [exenta, exenta.replace(/\n/g, '\r\n')]) {
+    fs.writeFileSync(story, texto);
+    const r = pl().aprobacionesEnElRepoDeLaStory({ runDir, storyPath: story, storyId: '9.95', codeRepo, maquetaAprobada: false });
+    assert.equal(r.medido, true);
+    assert.deepEqual(r.faltas, [], texto.includes('\r') ? 'en CRLF' : 'en LF');
+  }
+});
+
 test('Proyeccion_DestinoCRLF_NoDuplica @story-8.133 @ac-19', () => {
   const origen = tmp('apr-crlf-o-');
   const destino = tmp('apr-crlf-d-');
