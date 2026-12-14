@@ -1432,6 +1432,15 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
       echo "[test-gate] ⚠️  no pude sumar las suites que esperan a main a lo tocado: pueden quedar diferidas y su espera sigue" >&2
     fi
   fi
+  # El número de este portón para el corredor (`TYCON_GATE_PROCESS`), que lo vigila desde Node con process.kill. En el
+  # bash de Git `$$` es el número de MSYS, que Windows no conoce: el corredor daría el portón por muerto a los 2 s y
+  # cortaría las suites (salida 143). Ahí va el de Windows, que MSYS deja en /proc/<pid>/winpid.
+  TG_GATE_PID=$$
+  if [[ -r "/proc/$$/winpid" ]]; then
+    _tg_winpid=""
+    read -r _tg_winpid < "/proc/$$/winpid" || true
+    [[ "$_tg_winpid" =~ ^[0-9]+$ ]] && TG_GATE_PID=$_tg_winpid
+  fi
   [[ "$TG_CLOSE_MODE" == "same" ]] || echo "[test-gate] suites.json — corriendo scripts/tests/suites.json en paralelo, con cobertura (1 sola corrida, resumen → $RESULTS_DIR/suites.json)"
   if [[ "$TG_CLOSE_MODE" == "same" ]]; then
     ( cd "$_TG_CLOSE_CWD" && node "$MARKER_JS" run-check tests -- \
@@ -1441,7 +1450,7 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
     # `set -m` el trabajo de fondo tiene su propio grupo de procesos, que el trap corta entero.
     # El marcador es el del privado: run-check corre desde él; el corredor mide el árbol.
     set -m
-    ( cd "$REPO" && TYCON_GATE_PROCESS=$$ node "$MARKER_JS" run-check tests -- \
+    ( cd "$REPO" && TYCON_GATE_PROCESS=$TG_GATE_PID node "$MARKER_JS" run-check tests -- \
         node "$SCRIPT_DIR/lib/run-suites-json.js" "$REPO_RUN" "$RESULTS_DIR/suites.json" ${TOUCHED_ARGS[@]+"${TOUCHED_ARGS[@]}"} "${TG_TREE_ARGS[@]}" --coverage "$RESULTS_DIR/coverage" --run-check tests ) &
     TG_SUITES_PID=$!
     set +m
@@ -1455,7 +1464,7 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
     trap 'cortar_corrida 130' INT
     trap 'cortar_corrida 129' HUP
     set -m
-    ( cd "$REPO_RUN" && TYCON_GATE_PROCESS=$$ node "$MARKER_JS" run-check tests -- \
+    ( cd "$REPO_RUN" && TYCON_GATE_PROCESS=$TG_GATE_PID node "$MARKER_JS" run-check tests -- \
         node "$SCRIPT_DIR/lib/run-suites-json.js" "$REPO_RUN" "$RESULTS_DIR/suites.json" ${TOUCHED_ARGS[@]+"${TOUCHED_ARGS[@]}"} ${LIGHT_ARGS[@]+"${LIGHT_ARGS[@]}"} --coverage "$RESULTS_DIR/coverage" --run-check tests ) &
     TG_SUITES_PID=$!
     set +m
