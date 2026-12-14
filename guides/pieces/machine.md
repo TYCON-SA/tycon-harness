@@ -70,13 +70,13 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 ## scripts/hooks/pre-bash.js
 
-**Qué es:** La entrada única de los frenos de consola de Claude Code: antes de cada comando por Bash, PowerShell o Monitor corre, en un solo proceso, los frenos que el instalador nombra en su línea (`--member "<freno>" "<matcher>"`). Cada freno en JS corre en su hilo, sin tocar su archivo (`scripts/lib/pre-bash-group.js` y `scripts/lib/pre-bash-member.js`); los dos en bash, como procesos hijos.
+**Qué es:** La entrada única de los frenos de consola de Claude Code (Bash, PowerShell, Monitor): corre en un proceso los frenos de su línea, cada freno en JS en su hilo y sin tocar su archivo.
 
-**Por qué existe:** En Windows con el antivirus, cada proceso que arranca se revisa: once frenos en once procesos hacían esperar unos 5 s antes de cada comando. Juntos se espera una vez. Corren todos aunque uno frene, y la respuesta se junta como la juntaba Claude Code: un «no» de cualquiera gana.
+**Por qué existe:** En Windows el antivirus revisa cada proceso que arranca: once frenos sueltos hacían esperar unos 5 s por comando. Corren todos y un «no» de cualquiera gana, como antes.
 
-**Quién la usa:** El instalador (`scripts/setup/apply-hooks.js`) la escribe en lugar de las entradas sueltas de los frenos que la lista (`hooks-list.json`) marca con `"group": "pre-bash"`. Si el grupo no carga o se cae, cada freno que no dejó su resultado corre aparte, como antes, y queda en `hook-errors.log`. Apagar un freno del grupo es lo de siempre: su variable, que el instalador lee. La vuelta a una versión sin el grupo saca la entrada antes de registrar los frenos sueltos. En Codex los frenos siguen sueltos, uno por uno: la divergencia está declarada en `adapters/codex/hooks.json`.
+**Quién la usa:** El instalador la escribe en lugar de los frenos que la lista marca con `"group": "pre-bash"`. Si un freno no deja su resultado, corre aparte y queda en `hook-errors.log`. Codex los sigue registrando sueltos.
 
-**Dónde se prueba:** `scripts/tests/pre-bash-group.test.js`, `scripts/tests/pre-bash-parity.test.js` y `controls-bench/cases/hooks/frenos-de-consola-en-un-proceso.json`
+**Dónde se prueba:** `scripts/tests/pre-bash-group.test.js` y `scripts/tests/pre-bash-parity.test.js`
 
 ## scripts/lib/canonical-path.js
 
