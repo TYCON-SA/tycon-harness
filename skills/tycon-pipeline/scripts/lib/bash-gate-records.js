@@ -261,7 +261,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
     for (const t of [...new Set([cmd, ...comandosPorOtroPrograma(cmd, cwd)])]) {
       // con el lector que abre también adentro de comillas (`eval "$(cat <<EOF`); la marca con barra (`<<\EOF`) es la
       // marca entre comillas
-      const sinTexto = sinCuerposDeTexto(String(t).replace(/<<(-?)[ \t]*\\([A-Za-z_]\w*)/g, "<<$1'$2'"));
+      const sinTexto = require('./bash-gate-heredoc-shell.js').sinCuerposDeInterprete(sinCuerposDeTexto(String(t).replace(/<<(-?)[ \t]*\\([A-Za-z_]\w*)/g, "<<$1'$2'")));
       // con otro heredoc en el mismo renglón no se sabe de cuál es cada texto: todo lo que sigue a ese renglón cuenta. El
       // de un intérprete (`python3 - <<'EOF'`) es su programa, no comandos del shell: lo mira el lector de programas
       const deUnInterprete = (antes) => CORRE_ARCHIVO.test(nombreDeComando(palabras(sinPalabrasDelShell(String(tramos(antes).pop() || '').replace(/^[\s"'`$(]+/, ''))).filter((x) => x !== '')[0] || '') || '');
@@ -276,6 +276,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
   // renglones se miran como comandos de la consola, en la carpeta del comando; también los guiones que él corre. Uno que
   // no se lee entero cuenta si nombra una constancia
   // la prueba de shell revisada no se lee renglón por renglón: lib/bash-gate-shell-test.js dice cuándo
+  const leidos = [cmd];
   {
     const instalados = require('./story-gate-io.js').defaultInstalledRoots();
     out.push(...AR.entradasDeNodeDeCopia(cmd, [cwd, sesion], instalados));
@@ -292,6 +293,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
           if (g.grande) continue;
           // sin los merges que una prueba hace en su laboratorio de mktemp
           const texto = SH_TEST.sinIntegracionesDelLaboratorio(g.archivo, g.texto, cmd);
+          leidos.push(texto);
           todos.push(...[...comandosAnidados(texto), ...comandosPorOtroPrograma(texto, cwd)].flatMap((sub) => tramos(sub)).flatMap((t) => t.split(/(?<![&>|])&(?![&>])/)));
           siguientes.push(g.texto);
         }
@@ -473,7 +475,9 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
           : args.some((w, k) => /^-[A-Za-z]*x/.test(w) || (k === 0 && /^[A-Za-z]*x[A-Za-z]*$/.test(w)) || w === '--extract' || w === '--get');
       if (!extrae || AR.aLaSalida(c, args)) continue;
       const dirs = lleva(c === 'unzip' ? ['-d'] : c === 'cpio' ? ['-D', '--directory'] : ['-C', '--directory']);
-      const destinos = dirs.length ? dirs.map((d) => AR.carpetaDeMktemp(cmd, d) || abs(d)) : [raiz];
+      // una carpeta del laboratorio de una suite (`carpetaTemporal`), también la de un `cd` delante
+      const enLeidos = leidos.join('\n');
+      const destinos = dirs.length ? dirs.map((d) => AR.carpetaDeMktemp(cmd, d) || AR.carpetaTemporal(enLeidos, d)?.carpeta || abs(d)) : [AR.carpetaDelCd(enLeidos, tramo) || raiz];
       const enFirma = destinos.find(carpetaDeFirma);
       if (enFirma) { out.push(`${enFirma} (no se puede ver qué trae lo que se descomprime)`); continue; }
       // con los nombres cambiados al extraer (`tar -s`, `--transform`, `--strip-components`), lo que se lista no es lo
@@ -582,6 +586,11 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
           // a la raíz con un origen armado pasa, y la mira la CI
           const remoto = /^[^\\/]*[^\\/:]:/.test(String(o)) && !/^[A-Za-z]:[\\/]/.test(String(o));
           if (remoto ? dentroDeUnRepo(destino) : (sg.isRecordsDir(destino) || sg.isRecordsDir(lugar) || esRuta(path.join(lugar, 'x')))) { out.push(`${o} (no se puede ver qué trae)`); break; }
+          // ni una carpeta de constancias a un repo, ni una carpeta entera (`"$V/."`, `"$F"`) copiada a su raíz (T-1142)
+          const nombre = path.basename(String(o).replace(/["']/g, '').replace(/[\\/]\.?$/, ''));
+          const deConstancias = require('./control-change-prints.js').CARPETAS.some((d) => d.split('/')[0] === nombre.toLowerCase());
+          if (c !== 'ln' && ((deConstancias && dentroDeUnRepo(lugar))
+            || (['cp', 'rsync', 'ditto'].includes(c) && (adentro || /[$`]/.test(nombre)) && fs.existsSync(path.join(destino, '.git'))))) { out.push(`${o} (no se puede ver qué trae)`); break; }
           continue;
         }
         if (!st.isDirectory()) continue;

@@ -14,7 +14,9 @@
  *      nombra la guía del formato (`story-format.md`);
  *   5. «constancia a mano» con un chequeo que sólo lee y busca el texto `git pull` (el patrón de un `grep`, de un `rg` o
  *      de un `-match` de PowerShell; también un `grep` corrido por `xargs` o por `find -exec`, y el `-Pattern` de
- *      `Select-String`), y el aviso de un `git pull` de verdad, que no escribe ninguna constancia.
+ *      `Select-String`), y el aviso de un `git pull` de verdad, que no escribe ninguna constancia;
+ *   6. «baja cambios» con un `` `git pull` `` escrito en el programa de Python o de Node de un heredoc con la marca entre
+ *      comillas (la suite del instalador con `--only LAB`), y los cuerpos que sí corren sus comillas invertidas.
  *
  * Correr: node --test skills/tycon-pipeline/scripts/tests/bash-write-misread-text.test.js
  */
@@ -490,4 +492,52 @@ test('T16 BuscadorDeXargsFindYSelectString_LoQueCorre_SigueFrenando', () => {
     "filter Select-String { iex $args[1] }; Select-String -Pattern 'git pull'",
   ];
   for (const c of enPowerShell) assert.ok(juzgarCon(e, 'PowerShell', c, e.producto).includes(QUE_BAJA), `sigue frenando en PowerShell: ${c}`);
+});
+
+// T17 ProgramaDeInterprete_ComillasInvertidas_NoSonUnComando
+// 🔴 Falla con: leer como un comando del shell la comilla invertida o el `$(…)` del programa de Python o de Node que
+//    entra por un heredoc de marca entre comillas: el shell no lo expande y el intérprete no lo corre. El `` `git pull` ``
+//    de un texto de Python frenaba `bash scripts/tests/harness-install.test.sh --only LAB`, también corrida sola (T-1153).
+test('T17 ProgramaDeInterprete_ComillasInvertidas_NoSonUnComando', () => {
+  const e = escena();
+  const tilde = String.fromCharCode(96);
+  const conTilde = (t) => t.replace(/~/g, tilde);
+  const soloTexto = [
+    "python3 - <<'PY'\nx = \"con su ~git pull~\"\nPY",
+    "python3 - \"$R\" > \"$B/t.out\" 2> \"$B/t.err\" <<'PY'\n    # el ~\"command\"~ con el ~git pull~ de los repos\nprint(1)\nPY",
+    "python3 <<\"PY\"\nx = \"$(git pull)\"\nPY",
+    "node - <<'JS'\nconst a = ~git pull~;\nJS",
+    "if true; then\n  python3 - <<'PY'\nprint(\"it's ~git pull~\")\nPY\nfi",
+  ].map(conTilde);
+  for (const c of soloTexto) assert.strictEqual(juzgarCon(e, 'Bash', c, e.producto), '', `es el programa del intérprete: ${c}`);
+  // el mismo programa en un guion que el comando corre, como la suite del instalador
+  const guion = path.join(e.producto, 'specs', 'suite.sh');
+  fs.writeFileSync(guion, `${soloTexto.join('\n')}\necho listo\n`);
+  assert.strictEqual(juzgarCon(e, 'Bash', `bash ${guion} --only LAB`, e.producto), '', 'el guion con esos programas');
+});
+
+// T18 ComillasInvertidas_QueCorrenDeVerdad_SiguenFrenando
+// 🔴 Falla con: tomar por texto el cuerpo de un heredoc que el shell expande (marca sin comillas), el de un shell, el de
+//    un intérprete que sí corre las comillas invertidas (perl, ruby, php), el de un heredoc dentro de un texto de varios
+//    renglones, o lo que corre el shell fuera del heredoc.
+test('T18 ComillasInvertidas_QueCorrenDeVerdad_SiguenFrenando', () => {
+  const e = escena();
+  const tilde = String.fromCharCode(96);
+  const corren = [
+    'python3 - <<PY\nx = "~git pull~"\nPY',
+    "bash <<'SH'\necho ~git pull~\nSH",
+    "perl - <<'PL'\nmy $x = ~git pull~;\nPL",
+    "ruby <<'RB'\nx = ~git pull~\nRB",
+    "php <<'PHP'\n<?php echo ~git pull~;\nPHP",
+    "x=\"\npython3 - <<'PY'\n~git pull~\nPY\n\"",
+    "python3 - <<'PY'\nprint(1)\nPY\necho ~git pull~",
+    "python3 - <<'PY' && echo $(git pull)\nprint(1)\nPY",
+    // otro comando en el renglón del intérprete: el heredoc es de él, o la salida va a un shell (revisión de Fable)
+    "node -v; bash <<'SH'\necho ~git pull~\nSH",
+    "node -v && sh <<'EOF'\necho ~git pull~\nEOF",
+    "if node -v; then bash <<'EOF'\necho ~git pull~\nEOF\nfi",
+    "python3 --version; perl - <<'PL'\nmy $x = ~git pull~;\nPL",
+    "python3 -c 'import sys; print(sys.stdin.read())' <<'EOF' | sh\necho ~git pull~\nEOF",
+  ].map((t) => t.replace(/~/g, tilde));
+  for (const c of corren) assert.ok(juzgarCon(e, 'Bash', c, e.producto).includes(QUE_BAJA), `sigue frenando: ${c}`);
 });
