@@ -29,7 +29,7 @@ const { ANTES_DEL_PROGRAMA, BORRA_O_MUEVE, CORRE_ARCHIVO, EXTENSION_DE, GUION_TO
 const { CUERPOS_A_JUZGAR, LECTORES_DE_HISTORIA, NO_VA_FUERA_DEL_FOR, comodinDelShell, expandirComodin, interpreteDe, nombreDeComando, programaEscrito, resolveTarget, seguidos, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { CONTROL, ENVOLTORIOS, MARKER_LEE, VARIABLE_DEL_SHELL, anotarBorradosDeLaStory, anotarEscriturasConsola, destinosArmados, esteGuion, extractWriteTargets, gitQueLee, gitQueNombra, heredocs, opcionesDelInterprete, origenesMovidos, programaDelSistema, sedQueLee, sinContinuaciones, stripNonCommandText, tramos } = require('./bash-gate-targets.js');
 const { carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, deshacenEnBloque, destinosBorrados, guionesDeShellEscritos, sinCuerposDeTexto } = require('./bash-gate-commands.js');
-const { enElLugarDelPrograma, valoresDeLaVariable } = require('./bash-gate-loop-values.js');
+const { PLATAFORMA, comandoQuieto, cuentaComoArgumento, enElLugarDelPrograma, valoresDeLaVariable } = require('./bash-gate-loop-values.js');
 const { carpetasPosibles, escritoTrasUnCd } = require('./bash-gate-cd-parts.js');
 const { cambiaElShell, cartelDeCambiaElShell, envSinCarpeta, cartelDeEnvSinCarpeta } = require('./bash-gate-env-functions.js');
 
@@ -357,6 +357,7 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
     return otras.slice(0, desde).join('\0') === words.slice(0, desde).join('\0') ? otras : words;
   };
   const noTocaElShell = comandoNoTocaElShell(cmd);
+  const sinBit = { quieto: PLATAFORMA.sinBit && comandoQuieto(cmd), memo: new Map() };
   for (const tramo of todosLosTramos) {
     const words = palabrasDe(tramo);
     const soloNombra = noTocaElShell && tramoQueSoloNombra(cmd, tramo, esGuionInstalado);
@@ -368,20 +369,19 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
         const real = rutaReal(valor, base);
         if (!real) continue;
         let ejecutable = false;
+        const corre = () => (ejecutable === 'argumento' ? cuentaComoArgumento(real, sinBit) : ejecutable);
         try {
           const st = fs.statSync(real);
-          // en Windows Node no da el bit de ejecución, y el bash de Git corre igual un `./x.js` con su `#!`: ahí cuenta el
-          // archivo en el lugar del programa
-          const corre = process.platform === 'win32' ? enElLugarDelPrograma(words, k) : Boolean(st.mode & 0o111);
-          if (!st.isFile() || !corre) { if (posibles.dudoso) continue; break; }
-          ejecutable = true;
+          // en Windows Node no da el bit de ejecución, y el bash de Git corre igual un `./x.js` con su `#!`
+          if (!st.isFile() || !(PLATAFORMA.sinBit || st.mode & 0o111)) { if (posibles.dudoso) continue; break; }
+          ejecutable = !PLATAFORMA.sinBit || enElLugarDelPrograma(words, k) || 'argumento';
           const linea = comienzoDe(real, 200).split('\n')[0];
           // `#!/usr/bin/python3` · `#!/usr/bin/env -S python3 -u`: con `env`, el intérprete es su primera palabra
           const partes = linea.startsWith('#!') ? linea.slice(2).trim().split(/\s+/) : [];
           const interprete = nombreDeComando(partes[0]) === 'env'
             ? nombreDeComando(partes.slice(1).find((x) => !x.startsWith('-') && !x.includes('=')))
             : nombreDeComando(partes[0]);
-          if (interprete && CORRE_ARCHIVO.test(interprete)) {
+          if (interprete && CORRE_ARCHIVO.test(interprete) && corre()) {
             const leido = leer(real);
             // con la carpeta dudosa, lo que escribe se resuelve desde la carpeta donde se lo halló
             carpetaDelGuion = posibles.dudoso ? base : null;
@@ -390,7 +390,7 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
         } catch (e) {   // no se lee: no es un guion, salvo un ejecutable que el disco no deja leer, que cuenta como ilegible
           if (!NO_ES_UN_ARCHIVO.includes(e && e.code)) {
             logHookError(e);
-            if (ejecutable && !vistos.has(real) && !instalado(real)) {
+            if (corre() && !vistos.has(real) && !instalado(real)) {
               vistos.add(real);
               out.push({ interprete: '', archivo: real, texto: '', argv: [], grande: true });
             }
