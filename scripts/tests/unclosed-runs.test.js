@@ -341,7 +341,9 @@ test('T7 2.78-SinCerrar_MismaForma @story-2.78 @ac-7 @ac-13: las firmas de su se
   assert.deepStrictEqual(runs.map((x) => x.key), ['5.1'], JSON.stringify(found));
   const d = U.buildDump(runs[0], { casasFirmas: [casa] });
   assert.strictEqual(d.firmas.estado, 'leido', JSON.stringify(d.firmas));
-  assert.deepStrictEqual(d.firmas.lineas.map((l) => l.razon.replace(/<ruta>.*$/, '<ruta>')), ['vuelta extra, ver <ruta>', 'después del renglón sin story']);
+  // 🔴 Falla con (T-1138): con la casa en la carpeta temporal (la de las pruebas del empuje), el saneador tapa la ruta
+  //    como «<carpeta temporal>», no como «<ruta>»: la prueba salía roja siempre ahí y verde corrida sola. Las dos tapan.
+  assert.deepStrictEqual(d.firmas.lineas.map((l) => l.razon.replace(/<(ruta|carpeta temporal)>.*$/, '<ruta>')), ['vuelta extra, ver <ruta>', 'después del renglón sin story']);
   assert.ok(!JSON.stringify(d.firmas).includes(os.homedir()), 'saneada');
   assert.strictEqual(d.firmas.lineas[0].delegada, true);
   assert.ok(!('aprobaciones' in d) && !('aprobaciones' in d.no_medido));
