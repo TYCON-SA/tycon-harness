@@ -298,10 +298,9 @@ const DESTINO_CON_SUBCOMANDO = new RegExp(String.raw`((?:^|[^<>&])(?:>{1,2}|\bte
 function posicionesDeComando(cmd) {
   const s = String(cmd || '');
   const es = new Array(s.length).fill(true);
-  for (const m of s.matchAll(/(?<!<)<<(?!<)-?[ \t]*(['"]?)([A-Za-z_]\w*)\1[^\n]*\n((?:[\s\S]*?\n)??)[ \t]*\2[ \t]*(?=\n|$)/g)) {
-    const desde = m.index + m[0].indexOf('\n') + 1;
-    for (let i = desde; i < m.index + m[0].length; i++) es[i] = false;
-  }
+  // (el cuerpo de cada heredoc lo lee cuerposDeHeredoc, en una pasada; require diferido: bash-gate-blocks.js carga este)
+  const cuerpo = require('./bash-gate-blocks.js').cuerposDeHeredoc(s);
+  for (let i = 0; i < s.length; i++) if (cuerpo[i]) es[i] = false;
   let q = null;
   for (let i = 0; i < s.length; i++) {
     if (!es[i]) continue;
