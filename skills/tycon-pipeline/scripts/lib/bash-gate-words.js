@@ -659,7 +659,8 @@ function noEsHistoriaPorSuLugar(abs) {
  * termina, cuenta como que no y queda dicho: la ruta de una historia y la constancia frenan igual.
  *
  * El repo se recorre una vez por comando (lib/bash-gate-decision-memo.js), aunque el comando corra muchos guiones grandes.
- * Un recorrido que no terminó y no encontró ninguna no contesta por los demás guiones, y `.tycon/` se mira cada vez.
+ * Un recorrido que no terminó y no encontró ninguna que cuente no contesta por los demás guiones, y `.tycon/` se mira
+ * cada vez.
  */
 function repoConHistorias(carpeta) {
   try {
@@ -667,13 +668,14 @@ function repoConHistorias(carpeta) {
     const raiz = sd.findRepoRoot(carpeta) || carpeta;
     if (fs.existsSync(path.join(raiz, '.tycon'))) return true;
     const noSeSabe = (x) => x.partial && !x.stories.length;
+    const tiene = (x) => x.stories.some((h) => !noEsHistoriaPorSuLugar(typeof h === 'string' ? h : h && (h.path || h.file)));
     const r = require('./bash-gate-decision-memo.js').recordado('historias-del-repo', raiz, () => {
       let x = sd.discoverStories(raiz, { cache: false });
       if (noSeSabe(x)) x = sd.discoverStories(raiz, { cache: false, budgetMs: ESCANEO_REINTENTO_MS });
       if (noSeSabe(x)) logHookError(new Error(`el escaneo de historias de ${raiz} no terminó en ${ESCANEO_REINTENTO_MS} ms`));
       return x;
-    }, (x) => !noSeSabe(x));
-    return r.stories.some((h) => !noEsHistoriaPorSuLugar(typeof h === 'string' ? h : h && (h.path || h.file)));
+    }, (x) => !x.partial || tiene(x));
+    return tiene(r);
   } catch (e) { logHookError(e); return true; }
 }
 const EXTENSION_DE = { python: /\.py$/i, node: /\.(?:[cm]?js|[cm]?ts)$/i, perl: /\.p[lm]$/i, ruby: /\.rb$/i };

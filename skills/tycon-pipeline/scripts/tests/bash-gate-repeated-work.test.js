@@ -146,6 +146,15 @@ test('GuionesGrandes_UnRecorridoQueNoTermino_NoSeGuarda', (t) => {
   assert.ok(salida && salida.block, 'un «ninguna» de un recorrido cortado no contesta por los demás guiones');
 });
 
+test('GuionesGrandes_UnRecorridoCortadoQueSoloVioEjemplos_NoSeGuarda', (t) => {
+  const l = conGuionesGrandes(t, 2);
+  // el primero se corta y sólo vio una historia de ejemplo, que no cuenta; el siguiente encuentra una de verdad
+  const { salida } = recorridosDe(() => l.juzgar(l.command), (n) => (n === 1
+    ? { partial: true, stories: [{ id: '9.9', path: '/x/tests/fixtures/story-9.9.md' }] }
+    : { stories: [{ id: '1.1', path: '/x/story-1.1.md' }] }));
+  assert.ok(salida && salida.block, 'lo que vio un recorrido cortado no alcanza para decir que no hay historias');
+});
+
 test('GuionesGrandes_LaCarpetaTyconCreadaEnElMedio_SeVe', (t) => {
   const l = conGuionesGrandes(t, 2);
   const { salida } = recorridosDe(() => l.juzgar(l.command), () => { fs.mkdirSync(path.join(l.raiz, '.tycon'), { recursive: true }); return {}; });
