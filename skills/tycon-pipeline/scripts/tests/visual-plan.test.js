@@ -11,7 +11,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 const SK = path.join(__dirname, '..');
 const v = require(path.join(SK, 'visual-plan.js'));
@@ -62,4 +64,24 @@ test('T5 Abrir_DevuelveSiPudoLanzar', () => {
   try {
     assert.strictEqual(v.openInBrowser('/tmp/p.html', 'el plan', { platform: 'linux', spawn: roto }), false);
   } finally { console.error = original; }
+});
+
+test('T6 Render_HistoriaEnCRLF_LeeLosMismosCampos', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'visual-plan-crlf-'));
+  try {
+    const historia = ['---', 'story: "9.9"', 'title: "Historia de juguete"', 'priority: P1', 'sprint: 4', '---', '# Story 9.9', ''].join('\n');
+    const render = (nombre, texto) => {
+      const story = path.join(dir, `${nombre}.md`);
+      const out = path.join(dir, `${nombre}.html`);
+      fs.writeFileSync(story, texto);
+      const r = spawnSync(process.execPath, [path.join(SK, 'visual-plan.js'), 'render', '--data', '-', '--out', out, '--story', story], { encoding: 'utf8', input: '{}' });
+      assert.strictEqual(r.status, 0, r.stderr);
+      return { storyId: JSON.parse(r.stdout).storyId, html: fs.readFileSync(out, 'utf8') };
+    };
+    const lf = render('lf', historia);
+    assert.strictEqual(lf.storyId, '9.9');
+    assert.match(lf.html, /Historia de juguete/);
+    assert.match(lf.html, /Sprint 4/);
+    assert.deepStrictEqual(render('crlf', historia.replace(/\n/g, '\r\n')), lf);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
