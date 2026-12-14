@@ -708,7 +708,8 @@ const sinGrupo = (w) => {
 };
 
 function rutaRealDelGuion(valor, base) {
-  const crudo = valor.startsWith('~/') ? os.homedir() + valor.slice(1) : path.isAbsolute(valor) ? valor : `${base}${path.sep}${valor}`;
+  const v = /^[\\/]/.test(valor) ? nativePath(valor) : valor;
+  const crudo = valor.startsWith('~/') ? os.homedir() + valor.slice(1) : v !== valor || path.isAbsolute(v) ? v : `${base}${path.sep}${valor}`;
   try { return fs.realpathSync.native(crudo); } catch { return null; }
 }
 
