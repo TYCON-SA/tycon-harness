@@ -105,6 +105,16 @@ j() { python3 -c "import json,sys; d=json.load(open(sys.argv[1], encoding='utf-8
 estado() { j "$LAB_HOME/.claude/.tycon-pipeline/harness-state.json" "$1"; }
 settings() { j "$TYCON_SETTINGS_PATH" "$1"; }
 sha_de() { shasum -a 256 < "$1" | cut -d' ' -f1; }
+# cuántas de las suites rápidas que el aplicador lista son las mínimas del laboratorio (LAB_QUICK_SUITES=toy): «todas»,
+# «ninguna», o cuántas; «sin lista» si no se pudo leer cuáles son
+quick_suites_toy() { # quick_suites_toy <raíz que trae skills/>
+  local rel total=0 toy=0
+  while IFS= read -r rel; do
+    total=$((total + 1)); grep -q 'suite rápida mínima del laboratorio' "$1/$rel" 2>/dev/null && toy=$((toy + 1))
+  done < <(harness_lab_quick_suites "$RAIZ/scripts/install-tycon-hooks.sh")
+  if [ "$total" = 0 ]; then printf 'sin lista'; elif [ "$toy" = "$total" ]; then printf 'todas'; elif [ "$toy" = 0 ]; then printf 'ninguna'
+  else printf '%s de %s' "$toy" "$total"; fi
+}
 # un PATH mínimo: sólo lo que se nombra (enlaces en una carpeta propia), para simular «sin python3» / «sin git»
 path_con() { # path_con <carpeta> <cmd…>
   local d="$1"; shift; mkdir -p "$d"
@@ -553,6 +563,25 @@ if suite_part 1 && corre LAB; then
       [ "$RC" = 2 ] && ok "LAB (toy) (error) el aplicador real se niega en el laboratorio de juguete" || mal "LAB (toy) el aplicador real corrió en el laboratorio de juguete (rc $RC)"
     fi
   done
+  # las suites rápidas mínimas (LAB_QUICK_SUITES=toy): en el agent-skills instalado y en la unión; sin la opción, las de verdad
+  [ "$(quick_suites_toy "$BASE/lab-real/home/.claude/agent-skills")" = "ninguna" ] \
+    && ok "LAB (real) sin LAB_QUICK_SUITES las suites rápidas son las de verdad" || mal "LAB (real) sin LAB_QUICK_SUITES: $(quick_suites_toy "$BASE/lab-real/home/.claude/agent-skills") mínimas"
+  if ! LAB_QUICK_SUITES=toy harness_lab_team_machine "$BASE/lab-quick" real >/dev/null; then mal "LAB (real) con LAB_QUICK_SUITES=toy no se pudo armar la máquina"; else
+    harness_lab_cut && harness_lab_pull_tree || mal "LAB (real) con LAB_QUICK_SUITES=toy el corte falló"
+    [ "$(quick_suites_toy "$LAB_SKILLS")" = "todas" ] && [ "$(quick_suites_toy "$LAB_TREE")" = "todas" ] \
+      && ok "LAB (real) con LAB_QUICK_SUITES=toy las suites rápidas son mínimas, en lo instalado y en la unión" \
+      || mal "LAB (real) con LAB_QUICK_SUITES=toy: $(quick_suites_toy "$LAB_SKILLS") en lo instalado y $(quick_suites_toy "$LAB_TREE") en la unión"
+    QUICK=(); while IFS= read -r rel; do QUICK+=("$LAB_SKILLS/$rel"); done < <(harness_lab_quick_suites "$RAIZ/scripts/install-tycon-hooks.sh")
+    # sin la variable: heredada de un `node --test` de afuera, éste le reporta a aquél y sale 0 sin correr nada
+    env -u NODE_TEST_CONTEXT node --test "${QUICK[@]}" >/dev/null 2>&1 && ok "LAB (real) …y pasan" || mal "LAB (real) las suites rápidas mínimas no pasan"
+  fi
+  mkdir -p "$BASE/lab-list/skills"; : > "$BASE/lab-list/skills/a.test.js"
+  printf '%s\n' '  "$UT_SKILLS/a.test.js"' '  "$UT_SKILLS/b.test.js"  # nota' > "$BASE/lab-list/applier.sh"
+  SALIDA="$(_harness_lab_toy_quick_suites "$BASE/lab-list/applier.sh" "$BASE/lab-list" 2>&1)"; RC=$?
+  [ "$RC" = 1 ] && case "$SALIDA" in *"leí 1 de 2"*) true ;; *) false ;; esac \
+    && ok "LAB (error) una suite rápida listada con otro formato no pasa callada: sale 1 y dice cuántas leyó" || mal "LAB lista con otro formato: rc $RC: $SALIDA"
+  SALIDA="$(LAB_QUICK_SUITES=other harness_lab_team_machine "$BASE/lab-quick-odd" real 2>&1)"; RC=$?
+  [ "$RC" = 2 ] && ok "LAB (error) un LAB_QUICK_SUITES que no existe sale 2" || mal "LAB LAB_QUICK_SUITES desconocido: rc $RC: $SALIDA"
   SALIDA="$(harness_lab_team_machine "$BASE/lab-odd" other 2>&1)"; RC=$?
   [ "$RC" = 2 ] && ok "LAB (error) una variante que no existe sale 2" || mal "LAB variante desconocida: rc $RC: $SALIDA"
 fi
@@ -700,11 +729,14 @@ if suite_part 2 && corre CANARY; then
   hooks_naming() { python3 -c 'import json,sys
 s=json.load(open(sys.argv[1], encoding="utf-8"))
 for c in sorted(c.get("command","") for ev in s.get("hooks",{}).values() for h in ev for c in h.get("hooks",[]) if sys.argv[2] in c.get("command","")): print(c)' "$TYCON_SETTINGS_PATH" "$1"; }
-  if ! harness_lab_team_machine "$BASE/canary" real >/dev/null; then mal "CANARY no pude armar la máquina del equipo de laboratorio"; else
+  if ! LAB_QUICK_SUITES=toy harness_lab_team_machine "$BASE/canary" real >/dev/null; then mal "CANARY no pude armar la máquina del equipo de laboratorio"; else
   INSTALLED="$LAB_HOME/.claude/agent-skills/skills"
   [ -f "$LAB_SKILLS/$CANARY_REL" ] && grep -qF "/${CANARY_REL#skills/}" "$LAB_TREE/scripts/install-tycon-hooks.sh" \
     && ok "CANARY la vara: la canario es una de las suites rápidas que el aplicador lista, y está en el agent-skills instalado" \
     || mal "CANARY la vara: ${CANARY_REL} no está en el agent-skills instalado, o el aplicador ya no la lista"
+  [ "$(quick_suites_toy "$LAB_SKILLS")" = "todas" ] \
+    && ok "CANARY la vara: las suites rápidas del laboratorio son mínimas (acá importa de dónde salen, y el aplicador las corre una decena de veces)" \
+    || mal "CANARY la vara: el aplicador del laboratorio corre las suites rápidas de verdad ($(quick_suites_toy "$LAB_SKILLS") mínimas): una lenta se paga una decena de veces y la parte se pasa de su tope"
   harness_lab_real_applier >/dev/null 2>&1   # lo que haya que decir una sola vez se dice acá
   SALIDA="$(harness_lab_real_applier 2>&1)"; RC=$?
   [ "$RC" = 0 ] && [ -z "$(suite_line "$SALIDA")" ] && [ "$(hooks_naming "$INSTALLED/" | grep -c .)" -ge 5 ] \
@@ -1354,7 +1386,7 @@ fi
 # por el nombre viejo como la de una persona que corrió el aplicador por el enlace viejo: se arma con `--reroot` de la
 # ruta real al nombre viejo.
 if suite_part 2 && corre RELOCATE; then
-  if ! harness_lab_team_machine "$BASE/trel" real >/dev/null; then mal "RELOCATE no pude armar la máquina del equipo de laboratorio"; else
+  if ! LAB_QUICK_SUITES=toy harness_lab_team_machine "$BASE/trel" real >/dev/null; then mal "RELOCATE no pude armar la máquina del equipo de laboratorio"; else
   harness_lab_isolated harness install --yes >/dev/null 2>&1 || mal "RELOCATE install previo falló"
   harness_lab_real_applier >/dev/null 2>&1
   REL_OLD="$LAB_HOME/.claude/$LEGACY_PLACE_NAME"; REL_PLACE="$LAB_HOME/.claude/$PLACE_NAME"
@@ -1404,7 +1436,7 @@ fi
 # El gemelo de Windows se mide en installer-ps1.test.sh, sección (gh).
 if suite_part 2 && corre T79; then
   echo "T79 · el aviso de la carpeta global de hooks de git: cuatro respuestas, y nunca la cambia"
-  if ! harness_lab_team_machine "$BASE/t79" real >/dev/null; then mal "T79 no pude armar la máquina del equipo de laboratorio"; else
+  if ! LAB_QUICK_SUITES=toy harness_lab_team_machine "$BASE/t79" real >/dev/null; then mal "T79 no pude armar la máquina del equipo de laboratorio"; else
   [ "$HOME" = "$LAB_HOME" ] && [ "$HOME" != "${REAL_HOME:-}" ] || { echo "❌ harness-install: T79 la HOME no es la de juguete (${HOME})"; exit 1; }
   # las carpetas y la configuración de git de cada caso, fuera de la HOME de juguete
   GH_DIR="$LAB/global-hooks"; mkdir -p "$GH_DIR" || mal "T79 no pude crear la carpeta de los casos"
@@ -1539,7 +1571,7 @@ fi
 #   · el perfil mínimo y `uninstall` la sacan si sigue siendo la que puso el arnés; si la persona la cambió, no.
 if suite_part 2 && corre HP; then
   echo "HP · la carpeta global de hooks de git: install y apply la ponen, y nada más"
-  if ! harness_lab_team_machine "${BASE}/hp" real >/dev/null; then mal "HP no pude armar la máquina del equipo de laboratorio"; else
+  if ! LAB_QUICK_SUITES=toy harness_lab_team_machine "${BASE}/hp" real >/dev/null; then mal "HP no pude armar la máquina del equipo de laboratorio"; else
   [ "${HOME}" = "${LAB_HOME}" ] && [ "${HOME}" != "${REAL_HOME:-}" ] || { echo "❌ harness-install: HP la HOME no es la de juguete (${HOME})"; exit 1; }
   HP_CFG="${LAB}/hp-gitconfig"; : > "${HP_CFG}"
   HP_OURS="${TYCON_GIT_HOOKS_DIR}"
