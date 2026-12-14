@@ -23,6 +23,8 @@ if (isMainThread) {
     archivo: process.env.TOY_FILE || __filename,
     archivoRed: process.env.TOY_NET_FILE || undefined,
     segundos: Number(process.env.TOY_SECONDS),
+    // el juguete mide el reloj solo: sin el padre de Windows (lo mide T10)
+    hijo: false,
   });
   return;
 }

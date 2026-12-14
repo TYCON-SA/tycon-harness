@@ -202,12 +202,13 @@ function entregarEntrada(puerto, datos, entrada) {
  * si no devuelve eso, el comando no corre. `notas`: lo que dejó el análisis con `dejarNota` y llegó antes de vencer (una nota del último instante puede no
  * llegar); a los hilos ya se les pidió parar, y un hilo trabado en JavaScript para enseguida.
  * No lee el comando con expresiones que puedan no terminar: corre en este hilo.
- * `hijo`: en Windows, el freno corre como hijo de este proceso (comoHijo), y una caída suya frena (T-1108).
+ * `hijo`: en Windows, el freno corre como hijo de este proceso (comoHijo), y una caída suya frena (T-1108). De fábrica
+ * sólo el de escrituras (el que no pasa `nombre`): su despachador no tiene lugar para decirlo (tope de letras).
  */
 function vigilar({
   archivo, archivoRed = archivo, segundos = segundosDelFrenoDeEscrituras(),
   nombre = 'on-bash-write-gate', que = 'el freno de escrituras', siCae = 'red', despuesDelComando = false,
-  entrada: entradaLeida = null, alVencer = null, hijo = false,
+  entrada: entradaLeida = null, alVencer = null, hijo = nombre === 'on-bash-write-gate',
 }) {
   if (hijo) comoHijo({ archivo, nombre, que, segundos });
   let cerrado = false;
