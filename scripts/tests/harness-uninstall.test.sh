@@ -79,15 +79,19 @@ trap 'rm -rf "$T"' EXIT
 # registrado y nada sale MISENV_UNSETG; y el estado del mecanismo ya escrito, para que el aplicador no lance `install --from-existing`.
 new_home() { # new_home <dir>
   rm -rf "$1"; mkdir -p "$1/.claude/agent-skills/skills/tycon-pipeline" "$1/.claude/.tycon-pipeline"
-  python3 - "$FIX" "$1/.claude/agent-skills/skills" <<'PY'
+  python3 - "$FIX" "$1/.claude/agent-skills/skills" <<'PY' || { echo "❌ harness-uninstall: no pude armar el agent-skills de laboratorio"; exit 1; }
 import json, os, sys
 fix, skills = sys.argv[1], sys.argv[2]
 for p in json.load(open(fix, encoding="utf-8"))["pieces"]:
     if p["kind"] != "hook" or "id" not in p or p["when"] == "platform:windows":
         continue
     rel = p["id"].split(":", 1)[1]
-    if rel.startswith("@tcg:"):
+    # `@tcg:` vive en scripts/hooks/ del árbol y `@int:<n>/` en integrations/<n>/: ninguno va en agent-skills
+    if rel.startswith(("@tcg:", "@int:")):
         continue
+    # un nombre que Windows no acepta («:», «*», «?»…) rompe el laboratorio allá: que se vea también acá
+    if any(c in rel for c in '<>:"|?*'):
+        sys.exit("nombre que Windows no acepta en el laboratorio: " + rel)
     os.makedirs(os.path.dirname(os.path.join(skills, rel)), exist_ok=True)
     open(os.path.join(skills, rel), "a").close()
 PY

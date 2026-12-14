@@ -382,12 +382,13 @@ if corre T9N; then
   [ "$INSTALL_RC" = 0 ] && ok "instalada con la capa" || mal "install: rc $INSTALL_RC: $INSTALL_OUT"
   C0="$(team_head)"
   # la versión nueva: su lista cerrada de la capa acepta notes/<nombre>.md; la instalada no
-  TEAM_NEW="$(python3 - "$LAB_AUTHOR_TREE/scripts/setup/harness/team.js" <<'PY'
+  TEAM_NEW="$(PYTHONIOENCODING=cp1252 python3 - "$LAB_AUTHOR_TREE/scripts/setup/harness/team.js" <<'PY'
 import sys
 t = open(sys.argv[1], encoding='utf-8').read()
 a = 'const LAYER_PATTERNS = Object.freeze([\n'
 assert t.count(a) == 1, 'LAYER_PATTERNS no está una sola vez'
-sys.stdout.write(t.replace(a, a + '  new RegExp(`^notes/${SEG}\\\\.md$`),\n'))
+# los bytes en UTF-8, no por la codificación de la consola: en Windows es cp1252, no tiene «→» y saldría vacío
+sys.stdout.buffer.write(t.replace(a, a + '  new RegExp(`^notes/${SEG}\\\\.md$`),\n').encode('utf-8'))
 PY
 )"
   [ -n "$TEAM_NEW" ] && ok "la versión nueva acepta notes/<nombre>.md" || mal "no pude armar el team.js de la versión nueva"
@@ -421,13 +422,13 @@ if corre T9P; then
   echo "T9P · update: las plantillas de un paquete que sólo acepta la versión nueva llegan antes de enlazar las piezas"
   lab_team "$BASE/lab9p"
   TEAM_ORIG="$(cat "$LAB_AUTHOR_TREE/scripts/setup/harness/team.js")"
-  TEAM_OLD="$(python3 - "$LAB_AUTHOR_TREE/scripts/setup/harness/team.js" <<'PY'
+  TEAM_OLD="$(PYTHONIOENCODING=cp1252 python3 - "$LAB_AUTHOR_TREE/scripts/setup/harness/team.js" <<'PY'
 import sys
 lines = open(sys.argv[1], encoding='utf-8').read().split('\n')
 hit = [i for i, l in enumerate(lines) if l.lstrip().startswith('new RegExp(`^packs/${SEG}/templates/')]
 assert len(hit) == 1, 'la línea de las plantillas no está una sola vez'
 del lines[hit[0]]
-sys.stdout.write('\n'.join(lines))
+sys.stdout.buffer.write('\n'.join(lines).encode('utf-8'))  # en UTF-8: la consola de Windows es cp1252
 PY
 )"
   [ -n "$TEAM_OLD" ] && ok "la versión instalada no acepta packs/<p>/templates/" || mal "no pude armar el team.js de la versión instalada"

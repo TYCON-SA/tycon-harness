@@ -1134,8 +1134,11 @@ function missingBeforeStartLine(faltas) {
  * @param {string} repo
  * @param {object} [opts] skillsDir · manifestPath (las skills de terceros) · integrations: objeto del lector o `null`
  *   («no se sabe»), para las pruebas; sin la clave se le pregunta al arnés (`env` y `home` van a esa pregunta).
+ *   `home` es también la carpeta donde se buscan `~/.local/bin` y `~/.claude.json` (default `os.homedir()`).
  */
 function computeToolingExpected(repo, opts = {}) {
+  // la carpeta del usuario: `opts.home` para las pruebas; en Windows `os.homedir()` lee USERPROFILE, no HOME
+  const home = opts.home || os.homedir();
   const integrations = 'integrations' in opts ? opts.integrations : harnessIntegrations(opts);
   const integrationOff = (name) => !!integrations && integrations[name] === false;
   // `where` en Windows y `which` en Mac y Linux, sin ruta fija: con el `which` de Unix por su ruta, en
@@ -1154,7 +1157,7 @@ function computeToolingExpected(repo, opts = {}) {
       raise_install: 'el instalador del arnés: bash scripts/setup/install-codegraph.sh desde la carpeta del arnés (en Windows, install-codegraph.ps1) — registra el servidor sin escribir en el repo; carga recién en la próxima sesión o tras /mcp',
     },
     'codebase_memory': {
-      bin: path.join(os.homedir(), '.local', 'bin', 'codebase-memory-mcp'),
+      bin: path.join(home, '.local', 'bin', 'codebase-memory-mcp'),
       cli: 'codebase-memory-mcp cli <tool> [json] — tools: search_graph, search_code, trace_path, get_code_snippet, get_architecture, index_status — vía Bash, mismo store que el MCP',
       raise_install: '`codebase-memory-mcp install` (re-cablea el MCP server) — carga en la próxima sesión o tras /mcp',
     },
@@ -1225,7 +1228,7 @@ function computeToolingExpected(repo, opts = {}) {
   if (repoMcp && repoMcp.mcpServers) {
     for (const [n, cfg] of Object.entries(repoMcp.mcpServers)) declared[n] = { src: '.mcp.json del repo', command: (cfg && cfg.command) || null };
   }
-  const userCfg = readJsonSafe(path.join(os.homedir(), '.claude.json'));
+  const userCfg = readJsonSafe(path.join(home, '.claude.json'));
   const projCfg = userCfg && userCfg.projects && userCfg.projects[path.resolve(repo)];
   if (projCfg && projCfg.mcpServers) {
     for (const [n, cfg] of Object.entries(projCfg.mcpServers)) {
