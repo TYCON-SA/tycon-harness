@@ -481,11 +481,18 @@ test('T20 @fix-T-1053 revisión de Fable: lo no medido no es verde, una corrida 
   assert.strictEqual(W.verdict(c, { isWin: true }).code, 1);
   // la firma tapa «<suite> (exit N)» al principio, y no otra falla que nombre un exit más adelante
   const list = W.readKnown();
-  const k = list.known.find((x) => x.step === 'suite:bash-write-nested.test.js');
-  assert.ok(new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-nested.test.js (exit 1) — ✖ T49'));
-  assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-nested.test.js — terminó (exit 0) pero su salida seguía abierta'));
-  assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-nested.test.js — se agotó el tope de 900s (exit 1)'));
-  for (const x of list.known) assert.strictEqual(x.match, k.match, x.step);
+  const k = list.known.find((x) => x.step === 'suite:bash-write-named-script.test.js');
+  assert.ok(new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-named-script.test.js (exit 1) — ✖ T9'));
+  assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-named-script.test.js — terminó (exit 0) pero su salida seguía abierta'));
+  assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-named-script.test.js (se agotó el tope de 900s; seguían vivos: x)'));
+  // bash-write-nested (T-1108) tapa también su colgada hasta el tope de la suite; las demás, sólo su salida con error
+  const nested = list.known.find((x) => x.step === 'suite:bash-write-nested.test.js');
+  assert.ok(new RegExp(nested.match).test('bash-write-nested.test.js (se agotó el tope de 600s; seguían vivos: no se puede saber en Windows)'));
+  assert.ok(new RegExp(nested.match).test('tycon-pipeline/scripts/tests/bash-write-nested.test.js (exit 1) — ✖ T49'));
+  assert.ok(!new RegExp(nested.match).test('bash-write-nested.test.js — terminó (exit 0) pero su salida seguía abierta'));
+  for (const x of list.known) if (x !== nested) assert.strictEqual(x.match, k.match, x.step);
+  // y la parte de los frenos corre cada suite con su tope propio, más chico que el de fábrica del corredor
+  assert.ok(W.BRAKE_SUITE_CAP_S > 0 && W.BRAKE_SUITE_CAP_S < 900);
 });
 
 test('T15 @fix-T-1104 installed-tree: los ganchos de PreToolUse se leen con su matcher y se eligen como Claude Code', () => {
