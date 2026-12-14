@@ -32,7 +32,9 @@ const TEMPORALES = [os.tmpdir(), fs.realpathSync(os.tmpdir())];
 const { escriturasDeGit, rutasDeParche } = require(path.join(SCRIPTS, 'lib', 'bash-gate-git-batch.js'));
 
 const SID = 'session-git-copy';
-const tmp = (prefix) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+// con las letras del disco (`realpathSync.native`): en Windows `os.tmpdir()` da `C:\Windows\TEMP` y git y el freno dan
+// `C:\Windows\Temp`, y las rutas que la prueba compara no coincidían (T-1112)
+const tmp = (prefix) => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim();
 
 /**

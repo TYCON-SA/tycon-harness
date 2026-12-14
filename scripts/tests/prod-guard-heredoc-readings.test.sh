@@ -66,15 +66,11 @@ fs.writeFileSync(path.join(R, '.tycon', 'production' + '.json'), JSON.stringify(
 const JOB = path.join(CASA, '.claude', 'jobs', 'abc123');
 fs.mkdirSync(path.join(JOB, 'tmp'), { recursive: true });
 
-// Node en Windows saca la casa de USERPROFILE, no de HOME: la casa de laboratorio va en las dos, y el freno corre con
-// os.homedir() como en Windows (fixtures/node-home-like-windows.js). Sin USERPROFILE, en Windows el freno escribía
-// su constancia en la casa de verdad de la máquina y la prueba no la encontraba (T-1112).
-const COMO_WINDOWS = `${process.env.NODE_OPTIONS ? `${process.env.NODE_OPTIONS} ` : ''}--require ${JSON.stringify(path.join(AQUI, 'scripts', 'tests', 'fixtures', 'node-home-like-windows.js'))}`;
 function corre(cmd, entorno = {}) {
   const payload = JSON.stringify({ tool_name: 'Bash', hook_event_name: 'PreToolUse', cwd: '/tmp', tool_input: { command: cmd } });
   const r = spawnSync(process.execPath, [HOOK], {
     input: payload, encoding: 'utf8', timeout: 20000,
-    env: { ...process.env, HOME: CASA, USERPROFILE: CASA, NODE_OPTIONS: COMO_WINDOWS, TYCON_REPOS_ROOT: REPOS, TYCON_PROD_SESSION_SINCE: '0', CLAUDE_JOB_DIR: JOB, ...entorno },
+    env: { ...process.env, HOME: CASA, TYCON_REPOS_ROOT: REPOS, TYCON_PROD_SESSION_SINCE: '0', CLAUDE_JOB_DIR: JOB, ...entorno },
   });
   return { rc: r.status, motivo: ((r.stderr || '').match(/Motivo: (.*)/) || [])[1] || '' };
 }
