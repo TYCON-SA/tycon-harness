@@ -230,9 +230,10 @@ test('Tooling_AbsolutePathOnWindows_TriesExecutableExtensions', async (t) => {
     assert.strictEqual(portable.findBinary('/u/x/.local/bin/codebase-memory-mcp', { platform: 'linux', exists: (f) => f.endsWith('.exe'), exec }), null);
   });
 
+  // En Windows `os.homedir()` lee USERPROFILE y no HOME: la prueba no toca HOME (en Windows no movería nada) y le pasa
+  // la carpeta del usuario a la función, como la recibe el arranque.
   await t.test('tooling-expected en Windows: codebase_memory instalado con .exe sale encontrado', () => {
     const lab = fs.mkdtempSync(path.join(os.tmpdir(), 'tooling-portable-cbm-'));
-    const homeAntes = process.env.HOME;
     try {
       const home = path.join(lab, 'home');
       const repo = path.join(lab, 'repo');
@@ -240,14 +241,12 @@ test('Tooling_AbsolutePathOnWindows_TriesExecutableExtensions', async (t) => {
       fs.mkdirSync(repo);
       fs.writeFileSync(path.join(home, '.local', 'bin', 'codebase-memory-mcp.exe'), '');
       fs.writeFileSync(path.join(repo, '.mcp.json'), JSON.stringify({ mcpServers: { codebase_memory: { command: 'codebase-memory-mcp.exe' } } }));
-      process.env.HOME = home;
-      const r = computeToolingExpected(repo, { platform: 'win32', integrations: { engram: false }, exec: () => { throw new Error('no está'); } });
+      const r = computeToolingExpected(repo, { platform: 'win32', home, integrations: { engram: false }, exec: () => { throw new Error('no está'); } });
       const e = r.expected.find((x) => x.name === 'codebase_memory');
       assert.ok(e, 'codebase_memory no aparece como esperado');
       assert.strictEqual(e.binary_found, path.join(home, '.local', 'bin', 'codebase-memory-mcp.exe'), e.raise_it);
       assert.doesNotMatch(e.raise_it, /NO está en esta máquina/);
     } finally {
-      if (homeAntes === undefined) delete process.env.HOME; else process.env.HOME = homeAntes;
       fs.rmSync(lab, { recursive: true, force: true });
     }
   });

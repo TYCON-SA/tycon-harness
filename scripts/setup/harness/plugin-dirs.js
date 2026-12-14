@@ -37,10 +37,28 @@ const expand = (entry, home) => (entry === '~' ? home : /^~[\\/]/.test(entry) ? 
 const norm = (entry, home) => path.normalize(expand(entry, home)).replace(/[\\/]+$/, '');
 const split = (value, sep) => (typeof value === 'string' ? value.split(sep).map((x) => x.trim()).filter(Boolean) : []);
 
+/**
+ * La carpeta propia pegada con «:» al final de una entrada, como la dejaba en Windows el aplicador de consola cuando
+ * separaba con «:» y sumaba al final: «C:\\…:C:\\…» o «D:\\mios:C:\\…:C:\\…». Para «;» es una sola entrada que no
+ * coincide con la carpeta. Devuelve `{ rest }` (lo que queda del dev, '' si era sólo la propia) o null. Sólo con «;»: en
+ * Windows una ruta válida no lleva «:» después de la letra de unidad, así que la cola no puede ser de una carpeta del dev.
+ */
+function unglue(entry, dir, { sep, home }) {
+  if (sep !== ';') return null;
+  for (const [e, d] of [[entry, dir], [norm(entry, home), norm(dir, home)]]) {
+    const tail = `:${d}`;
+    let rest = e;
+    while (rest.endsWith(tail)) rest = rest.slice(0, -tail.length);
+    if (rest === e) continue;
+    return { rest: rest === d ? '' : rest };
+  }
+  return null;
+}
+const isOurs = (entry, dir, o) => norm(entry, o.home) === norm(dir, o.home) || Boolean(unglue(entry, dir, o));
+
 /** ¿La lista tiene `dir`? (compara con `~` expandido y sin la barra final). */
 function hasDir(value, dir, { sep = separator(), home }) {
-  const want = norm(dir, home);
-  return split(value, sep).some((e) => norm(e, home) === want);
+  return split(value, sep).some((e) => isOurs(e, dir, { sep, home }));
 }
 
 /**
@@ -54,12 +72,20 @@ function addDir(value, dir, { sep = separator(), home, exists = fs.existsSync, i
   const base = typeof value === 'string' && value.trim() !== '' ? value : typeof inherited === 'string' ? inherited : value;
   const old = norm(path.join(claudeDir(home), OLD_MOD), home);
   const dropped = [];
-  const kept = split(base, sep).filter((e) => {
+  let healed = false;
+  let kept = split(base, sep).filter((e) => {
     if (norm(e, home) === old && !exists(expand(e, home))) { dropped.push(e); return false; }
     return true;
+  }).flatMap((e) => {
+    const u = unglue(e, dir, { sep, home });
+    if (!u) return [e];
+    healed = true;
+    return u.rest ? [u.rest, dir] : [dir];
   });
+  // la carpeta pegada se cura: queda una vez, en el lugar de la primera
+  if (healed) kept = kept.filter((e, i, all) => norm(e, home) !== norm(dir, home) || all.findIndex((x) => norm(x, home) === norm(dir, home)) === i);
   const has = kept.some((e) => norm(e, home) === norm(dir, home));
-  if (has && !dropped.length && base === value) return { value, changed: false, dropped };
+  if (has && !dropped.length && !healed && base === value) return { value, changed: false, dropped };
   const next = (has ? kept : [...kept, dir]).join(sep);
   return { value: next, changed: next !== (typeof value === 'string' ? value : ''), dropped };
 }
@@ -67,8 +93,12 @@ function addDir(value, dir, { sep = separator(), home, exists = fs.existsSync, i
 /** Saca `dir` de la lista. `value: null` = no queda nada (borrar la clave). */
 function removeDir(value, dir, { sep = separator(), home }) {
   const before = split(value, sep);
-  const after = before.filter((e) => norm(e, home) !== norm(dir, home));
-  return { value: after.length ? after.join(sep) : null, changed: after.length !== before.length };
+  const after = before.flatMap((e) => {
+    if (norm(e, home) === norm(dir, home)) return [];
+    const u = unglue(e, dir, { sep, home });
+    return u ? (u.rest ? [u.rest] : []) : [e];
+  });
+  return { value: after.length ? after.join(sep) : null, changed: after.join(sep) !== before.join(sep) };
 }
 
 module.exports = { PLUGIN_DIRS_KEY, PLUGIN_DIRS_ID, ourDir, separator, hasDir, addDir, removeDir };

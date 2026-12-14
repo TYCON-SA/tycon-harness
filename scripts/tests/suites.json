@@ -1537,6 +1537,12 @@
       "requiere": []
     },
     {
+      "__nota": "el freno de escrituras lee un $'…' con un NUL como bash (corta el pedazo) y como zsh (corta la palabra entera); un here-string a xargs guarda el NUL en zsh.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-escaped-nul.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.278: correr una prueba con su corredor no es una escritura invisible; lo que escribe código o una historia en el mismo comando frena como siempre.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-read-only.test.js",
@@ -2266,6 +2272,12 @@
     {
       "raiz": "arnes",
       "ruta": "tests/prod-guard-test-homes.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1067: un registro local con «production» en el nombre, armado con un comodín que no puede ser un nombre protegido, no es una escritura sobre producción.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-production-named-globs.test.js",
       "requiere": []
     },
     {
@@ -3072,12 +3084,22 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/production-invented-names.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/production-connection-quotes.test.js",
       "requiere": []
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/production-invented-names.test.js",
+      "ruta": "tests/production-connection-nested-braces.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-reassigned-variable.test.js",
       "requiere": []
     },
     {
