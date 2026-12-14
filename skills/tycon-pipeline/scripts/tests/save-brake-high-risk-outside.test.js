@@ -1,14 +1,17 @@
 'use strict';
 /**
- * save-brake-high-risk-outside.test.js — un commit que guarda una ruta de riesgo alto no guarda fuera de una ejecución
- * sin un camino corto vigente (T-1102). Con un carril abierto, el freno ya pide los revisores y el pase; sin carril, o con
- * el carril vencido, el mismo commit pasaba sin pedir nada, y en una pestaña que no pide permisos (bypass) ni siquiera
- * había una ventana. Tres casos reales del 13/12: Guazu8 sin carril (T-1067), Guazu9 con el carril vencido (T-1071) y
- * Francescoli-7 sin carril (T-1105), los tres sobre scripts/hooks/prod-access-guard.js.
+ * save-brake-high-risk-outside.test.js — fuera de una ejecución y sin un camino corto vigente, lo que lleva una ruta de
+ * riesgo alto no sale de la máquina (T-1102, opción D del dueño). Con un carril abierto, el freno ya pide los revisores y
+ * el pase; sin carril, o con el carril vencido, el empuje sólo preguntaba, y en una pestaña que no pide permisos (bypass)
+ * la ventana se aprobaba sola. Tres casos reales del 13/12: Guazu8 sin carril (T-1067), Guazu9 con el carril vencido
+ * (T-1071) y Francescoli-7 sin carril (T-1105), los tres sobre scripts/hooks/prod-access-guard.js.
  *
- * Laboratorio por caso: una HOME vacía con la carpeta del estado y un repo con una rama de trabajo. El gancho corre como
- * lo corre Claude Code, con el evento por la entrada. La ruta de riesgo alto del laboratorio es de producción
- * (`scripts/production/…`), que es de riesgo alto en cualquier repo.
+ * El commit de la rama de trabajo guarda, con un aviso: el trabajo queda a salvo en la máquina. El empuje y el pedido que
+ * llevan la ruta, sin carril vigente, no salen, en ningún modo.
+ *
+ * Laboratorio por caso: una HOME vacía con la carpeta del estado, un repo con su `origin` (un repo desnudo local) y una
+ * rama de trabajo. El gancho corre como lo corre Claude Code, con el evento por la entrada. La ruta de riesgo alto del
+ * laboratorio es de producción (`scripts/production/…`), que es de riesgo alto en cualquier repo.
  *
  * stable-data: la hora del carril vencido se arma restando 7 h al reloj, contra un vencimiento de 6 h.
  */
@@ -30,7 +33,7 @@ const FRENA = /riesgo alto/i;
 const GIT_ENV = { GIT_AUTHOR_NAME: 'p', GIT_AUTHOR_EMAIL: 'p@example.invalid', GIT_COMMITTER_NAME: 'p', GIT_COMMITTER_EMAIL: 'p@example.invalid',
   GIT_AUTHOR_DATE: '2026-12-13T10:00:00Z', GIT_COMMITTER_DATE: '2026-12-13T10:00:00Z' };
 const sinSesion = (env) => Object.fromEntries(Object.keys(env)
-  .filter((k) => !/^(CLAUDE_CODE_SESSION_ID|TYCON_SESSION_ID|CODEX_SESSION_ID|NODE_TEST_CONTEXT)$/.test(k))
+  .filter((k) => !/^(CLAUDE_CODE_SESSION_ID|TYCON_SESSION_ID|CODEX_SESSION_ID|NODE_TEST_CONTEXT|GIT_INDEX_FILE)$/.test(k))
   .map((k) => [k, env[k]]));
 
 function git(dir, ...args) {
@@ -47,18 +50,30 @@ function lab(t) {
   t.after(casa.limpiar);
   const home = fs.realpathSync(casa.home);
   fs.mkdirSync(path.join(home, '.claude', '.tycon-pipeline', 'active'), { recursive: true });
-  const repo = path.join(fs.realpathSync(casa.repos), 'repo');
+  const repos = fs.realpathSync(casa.repos);
+  const repo = path.join(repos, 'repo');
+  const origen = path.join(repos, 'origen.git');
   fs.mkdirSync(repo);
+  spawnSync('git', ['-c', 'maintenance.auto=false', 'init', '-q', '--bare', origen]);
   git(repo, 'init', '-q', '-b', 'main');
   escribir(repo, 'app.js', 'module.exports = 1;\n');
   escribir(repo, RIESGO, 'module.exports = "consulta";\n');
   git(repo, 'add', '-A');
   git(repo, 'commit', '-q', '-m', 'el primer commit del laboratorio');
+  git(repo, 'remote', 'add', 'origin', origen);
+  git(repo, 'push', '-q', '-u', 'origin', 'main');
   git(repo, 'switch', '-q', '-c', RAMA);
+  git(repo, 'push', '-q', '-u', 'origin', RAMA);
   return { home, repo, env: casa.env };
 }
 const estado = (h) => path.join(h, '.claude', '.tycon-pipeline');
 const decide = (L, command) => BRAKE().decidir({ command, cwd: L.repo, sid: SID, home: L.home });
+/** La ruta de riesgo alto cambiada y commiteada en la rama de trabajo. */
+function commitDeRiesgo(L) {
+  escribir(L.repo, RIESGO, 'module.exports = "consulta cambiada";\n');
+  git(L.repo, 'add', RIESGO);
+  git(L.repo, 'commit', '-q', '-m', 'cambiar la consulta');
+}
 /** El carril firmado como lo deja `marker.js adhoc set`, tocado por última vez en `lastTouch`. */
 function carril(L, lastTouch) {
   fs.mkdirSync(path.join(estado(L.home), 'adhoc'), { recursive: true });
@@ -76,60 +91,144 @@ function gancho(L, command, modo) {
   return { status: r.status, stdout: String(r.stdout || ''), stderr: String(r.stderr || '') };
 }
 const frena = (d, que) => {
-  assert.ok(d && d.texto, `${que}: no guarda (${JSON.stringify(d)})`);
+  assert.ok(d && d.texto, `${que}: no sale (${JSON.stringify(d)})`);
   assert.match(d.texto, FRENA, que);
   assert.ok(d.texto.includes('consulta.js'), `${que}: nombra la ruta`);
 };
 
-// T1 SinCarril_RiesgoAltoNoGuarda @T-1102
-// 🔴 Falla con: el freno de guardar que fuera de una ejecución y sin carril deja pasar todo commit: una ruta de riesgo
-// alto se guarda sin revisores, sin pase y sin el click de una persona (T-1067, T-1105).
-test('T1 SinCarril_RiesgoAltoNoGuarda @T-1102', (t) => {
+// T1 SinCarril_RiesgoAltoNoSale @T-1102
+// 🔴 Falla con: el freno de guardar que fuera de una ejecución y sin carril sólo pregunta por el empuje: una ruta de
+// riesgo alto sale de la máquina sin revisores, sin pase y, en bypass, sin el click de una persona (T-1067, T-1105).
+test('T1 SinCarril_RiesgoAltoNoSale @T-1102', (t) => {
   const L = lab(t);
-  escribir(L.repo, RIESGO, 'module.exports = "consulta cambiada";\n');
-  git(L.repo, 'add', RIESGO);
-  frena(decide(L, 'git commit -m "cambiar la consulta"'), 'el cambio preparado');
-  // lo que `-a` suma al commit también cuenta, aunque no esté preparado
-  git(L.repo, 'reset', '-q');
-  frena(decide(L, 'git commit -am "cambiar la consulta"'), 'git commit -am');
+  commitDeRiesgo(L);
+  for (const cmd of ['git push', `git push -u origin ${RAMA}`, 'git push origin HEAD', 'git status && git push',
+    'gh pr create --fill', 'gh pr create --draft --fill', 'gh pr merge --squash']) frena(decide(L, cmd), cmd);
+  // un empuje de prueba no manda nada: no se frena
+  const prueba = decide(L, `git push --dry-run origin ${RAMA}`);
+  assert.ok(!prueba || !prueba.texto, JSON.stringify(prueba));
+  // lo ya empujado con un carril sigue contando: lo que sale en el pedido es todo lo que la rama le trae a main
+  git(L.repo, 'push', '-q', 'origin', RAMA);
+  frena(decide(L, 'git push'), 'la rama ya empujada');
 });
 
-// T2 CarrilVencido_RiesgoAltoNoGuarda @T-1102
-// 🔴 Falla con: un carril vencido que se lee como «no hay carril» y deja pasar el commit: la firma de hace horas no
-// cubre lo que se guarda ahora (T-1071).
-test('T2 CarrilVencido_RiesgoAltoNoGuarda @T-1102', (t) => {
-  const L = lab(t);
-  carril(L, new Date(Date.now() - 7 * 3600 * 1000).toISOString());
-  escribir(L.repo, RIESGO, 'module.exports = "consulta cambiada";\n');
-  git(L.repo, 'add', RIESGO);
-  frena(decide(L, 'git commit -m "cambiar la consulta"'), 'con el carril vencido');
-});
-
-// T3 Bypass_RiesgoAltoNoGuarda @T-1102
-// 🔴 Falla con: un freno que, sin carril, sólo abre la ventana de permiso: en una pestaña que no pide permisos la
-// ventana se aprueba sola, y la pestaña cuenta como el sí de una persona.
-test('T3 Bypass_RiesgoAltoNoGuarda @T-1102', (t) => {
+// T6 SinCarril_CommitYEmpujeJuntos_NoSale @T-1102
+// 🔴 Falla con: un freno que mide el empuje antes de que corra el commit del mismo comando: `git add -A && git commit
+// && git push`, la forma más común de guardar y empujar, sale sin carril (Fable).
+test('T6 SinCarril_CommitYEmpujeJuntos_NoSale @T-1102', (t) => {
   const L = lab(t);
   escribir(L.repo, RIESGO, 'module.exports = "consulta cambiada";\n');
-  git(L.repo, 'add', RIESGO);
-  const antes = git(L.repo, 'rev-parse', 'HEAD');
-  const r = gancho(L, 'git commit -m "cambiar la consulta"', 'bypassPermissions');
-  assert.strictEqual(r.status, 2, `frena en bypass: ${r.stdout} ${r.stderr}`);
-  assert.match(r.stderr, FRENA);
-  assert.strictEqual(git(L.repo, 'rev-parse', 'HEAD'), antes, 'el gancho no commitea');
+  for (const cmd of ['git add -A && git commit -m x && git push', 'git commit -am x && git push',
+    'git add -A && git commit -m x && git push && gh pr create --fill']) frena(decide(L, cmd), cmd);
+  // un archivo nuevo, que git todavía no sigue, también sale con el `add`
+  const nuevo = path.join('scripts', 'production', 'nueva.js');
+  git(L.repo, 'checkout', '-q', '--', RIESGO);
+  escribir(L.repo, nuevo, 'module.exports = "nueva";\n');
+  const d = decide(L, 'git add -A && git commit -m x && git push');
+  assert.ok(d && d.texto && d.texto.includes('nueva.js'), JSON.stringify(d));
+  // el `add` de una carpeta, o con un comodín, lleva lo que hay adentro (Fable)
+  for (const cmd of ['git add scripts/ && git commit -m x && git push', 'git add scripts && git commit -m x && git push',
+    'git add *.js scripts/* && git commit -m x && git push']) {
+    const e = decide(L, cmd);
+    assert.ok(e && e.texto && e.texto.includes('nueva.js'), `${cmd}: ${JSON.stringify(e)}`);
+  }
+  // lo que el commit no lleva no cuenta: sólo `app.js` preparado, con la ruta de riesgo sin seguir al lado (Fable)
+  escribir(L.repo, 'app.js', 'module.exports = 3;\n');
+  for (const cmd of ['git add app.js && git commit -m x && git push', 'git commit -m x && git push']) {
+    if (cmd.startsWith('git commit')) git(L.repo, 'add', 'app.js');
+    const e = decide(L, cmd);
+    assert.ok(e && !e.texto, `${cmd}: ${JSON.stringify(e)}`);
+  }
 });
 
-// T4 SinCarril_LoDemasGuardaComoSiempre @T-1102
-// 🔴 Falla con: un freno que frena todo commit fuera de una ejecución, o uno que cuenta una ruta de riesgo alto cambiada
-// pero no preparada en un commit que no la lleva.
-test('T4 SinCarril_LoDemasGuardaComoSiempre @T-1102', (t) => {
+// T8 SinCarril_MergeAntesDelEmpuje_NoSale @T-1102
+// 🔴 Falla con: un freno que mide el empuje con la rama de antes del comando: un `merge` o un cambio de rama en el mismo
+// comando trae la ruta de riesgo alto y sale sin carril (Fable).
+test('T8 SinCarril_MergeAntesDelEmpuje_NoSale @T-1102', (t) => {
+  const L = lab(t);
+  commitDeRiesgo(L);
+  git(L.repo, 'switch', '-q', 'main');
+  for (const cmd of [`git merge ${RAMA} && git push origin main`, `git switch ${RAMA} && git push`,
+    `git checkout main && git merge --no-ff ${RAMA} && git push origin main`]) frena(decide(L, cmd), cmd);
+  // traer main antes de empujar no trae nada propio
+  git(L.repo, 'switch', '-q', RAMA);
+  git(L.repo, 'reset', '-q', '--hard', 'main');
+  const d = decide(L, 'git pull --rebase && git merge origin/main && git push');
+  assert.ok(!d || !d.texto, JSON.stringify(d));
+});
+
+// T7 SinCarril_RamaConSubcomando_MideLaActual @T-1102
+// 🔴 Falla con: un freno que no sabe medir la rama escrita con `$(…)` y frena el empuje sin riesgo alto (Fable).
+test('T7 SinCarril_RamaConSubcomando_MideLaActual @T-1102', (t) => {
   const L = lab(t);
   escribir(L.repo, 'app.js', 'module.exports = 2;\n');
   git(L.repo, 'add', 'app.js');
-  const d = decide(L, 'git commit -m "cambiar la app"');
-  assert.ok(!d || !d.texto, JSON.stringify(d));
-  // la ruta de riesgo alto cambiada sin preparar no va en `git commit -m`
+  git(L.repo, 'commit', '-q', '-m', 'cambiar la app');
+  for (const cmd of ['git push -u origin "$(git branch --show-current)"', 'git push origin $(git rev-parse --abbrev-ref HEAD)']) {
+    const d = decide(L, cmd);
+    assert.ok(!d || !d.texto, `${cmd}: ${JSON.stringify(d)}`);
+  }
+  commitDeRiesgo(L);
+  frena(decide(L, 'git push -u origin "$(git branch --show-current)"'), 'con la ruta de riesgo alto');
+});
+
+// T2 CarrilVencido_RiesgoAltoNoSale @T-1102
+// 🔴 Falla con: un carril vencido que se lee como «no hay carril» y deja salir el empuje con una pregunta: la firma de
+// hace horas no cubre lo que sale ahora (T-1071).
+test('T2 CarrilVencido_RiesgoAltoNoSale @T-1102', (t) => {
+  const L = lab(t);
+  carril(L, new Date(Date.now() - 7 * 3600 * 1000).toISOString());
+  commitDeRiesgo(L);
+  frena(decide(L, `git push -u origin ${RAMA}`), 'con el carril vencido');
+});
+
+// T3 Bypass_RiesgoAltoNoSale @T-1102
+// 🔴 Falla con: un freno que, sin carril, sólo abre la ventana de permiso: en una pestaña que no pide permisos la
+// ventana se aprueba sola, y la pestaña cuenta como el sí de una persona.
+test('T3 Bypass_RiesgoAltoNoSale @T-1102', (t) => {
+  const L = lab(t);
+  commitDeRiesgo(L);
+  const antes = git(L.repo, 'ls-remote', 'origin', RAMA);
+  for (const modo of ['bypassPermissions', 'default']) {
+    const r = gancho(L, `git push origin ${RAMA}`, modo);
+    assert.strictEqual(r.status, 2, `${modo}: frena: ${r.stdout} ${r.stderr}`);
+    assert.match(r.stderr, FRENA, modo);
+  }
+  assert.strictEqual(git(L.repo, 'ls-remote', 'origin', RAMA), antes, 'el gancho no empuja');
+});
+
+// T4 SinCarril_ElCommitGuardaConAviso @T-1102
+// 🔴 Falla con: un freno que frena el commit de la rama de trabajo (el trabajo de la noche queda sin guardar en una copia
+// que se puede borrar), o uno que lo guarda callado: quien commitea no se entera de que el empuje no va a salir.
+test('T4 SinCarril_ElCommitGuardaConAviso @T-1102', (t) => {
+  const L = lab(t);
   escribir(L.repo, RIESGO, 'module.exports = "consulta cambiada";\n');
+  git(L.repo, 'add', RIESGO);
+  const d = decide(L, 'git commit -m "cambiar la consulta"');
+  assert.ok(d && !d.texto && !d.pregunta, JSON.stringify(d));
+  assert.match(String(d.aviso), FRENA);
+  assert.ok(String(d.aviso).includes('consulta.js'), 'nombra la ruta');
+  // lo que `-a` suma al commit también avisa, aunque no esté preparado
+  git(L.repo, 'reset', '-q');
+  assert.match(String((decide(L, 'git commit -am "cambiar la consulta"') || {}).aviso), FRENA, 'git commit -am');
+  // la ruta cambiada sin preparar no va en `git commit -m`: sin aviso
+  escribir(L.repo, 'app.js', 'module.exports = 2;\n');
+  git(L.repo, 'add', 'app.js');
   const d2 = decide(L, 'git commit -m "cambiar la app"');
-  assert.ok(!d2 || !d2.texto, JSON.stringify(d2));
+  assert.ok(!d2 || (!d2.texto && !d2.aviso), JSON.stringify(d2));
+  const r = gancho(L, 'git commit -m "cambiar la app"', 'bypassPermissions');
+  assert.strictEqual(r.status, 0, r.stderr);
+});
+
+// T5 SinCarril_LoDemasComoSiempre @T-1102
+// 🔴 Falla con: un freno que frena todo empuje fuera de una ejecución, o uno que cuenta una ruta de riesgo alto de main
+// (no la trae la rama): el empuje sin riesgo alto sigue preguntando, como siempre.
+test('T5 SinCarril_LoDemasComoSiempre @T-1102', (t) => {
+  const L = lab(t);
+  escribir(L.repo, 'app.js', 'module.exports = 2;\n');
+  git(L.repo, 'add', 'app.js');
+  git(L.repo, 'commit', '-q', '-m', 'cambiar la app');
+  const d = decide(L, `git push -u origin ${RAMA}`);
+  assert.ok(d && d.pregunta && !d.texto, JSON.stringify(d));
+  assert.match(d.pregunta, /¿EMPUJO\?/);
 });
