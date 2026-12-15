@@ -34,7 +34,7 @@ const { partidorComun } = require('./bash-gate-expansions.js');
 const { guionesDeShellQueCorre, pruebaRevisadaDe } = require('./bash-gate-shell-test.js');
 const SH_TEST = require('./bash-gate-shell-test.js');
 const { partesDelCd } = require('./bash-gate-cd-parts.js');
-const { ESCRIBE, HEREDOC_ENTERO, archivoDeTar, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, citarParaElShell, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
+const { ESCRIBE, HEREDOC_ENTERO, archivoDeTar, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { carpetasDelGit, raizDelRepo, unirCarpetas } = require('./bash-gate-git-batch.js');
 const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, quitarCuerposDeHeredoc, scriptsInline, tramos } = require('./bash-gate-targets.js');
 const { anidadosHasta, carpetasDelComando, cdInicial, comandosAnidados, comandosPorOtroPrograma, destinosBorrados, destinosDeCopia, destinosDeGuionDeSed, editaEnSitio, guionesDeShellEscritos, guionesDeShellEnDisco, movidosFueraDeMd, palabrasDelEditor, sedsLiterales, sinCuerposDeTexto } = require('./bash-gate-commands.js');
@@ -757,7 +757,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
       const nombra = (t) => NOMBRA_RUTA_DE_HISTORIA.test(t) || asignadas.some((m) => new RegExp(`\\$\\{?${m[1]}\\b`).test(t));
       const delante = asignadas.map((m) => `${m[1]}=${m[2]}`).join('\n');
       const mirar = (r, carpeta) => {
-        const t = [delante, carpeta ? `cd ${citarParaElShell(carpeta)}` : '', r].filter(Boolean).join('\n');
+        const t = [delante, carpeta ? SH_TEST.cdDesde(carpeta, cwd) : '', r].filter(Boolean).join('\n');
         return historiasPorConsola(t, cwd, extractWriteTargets(t, { keep: () => true }), sesion, [], hondo + 1, instalados);
       };
       for (const { renglon, carpeta } of SH_TEST.renglonesQueEscriben(g.texto, cwd, { escribe, nombra })) {
@@ -782,10 +782,12 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
   // cada `cd` o `pushd` desde la sesión y también desde el anterior (`cd sub && cd ../specs`); `cd -` vuelve al de antes.
   // La carpeta de un `env -C` también es una base
   const visitadas = [cwd];
-  for (const m of String(cmd).matchAll(/(?:^|[\s;&|(])(?:cd|pushd)\s+(['"]?)([^\s'";&|)]+)\1/g)) {
-    if (m[2] === '-') { if (visitadas.length > 1) visitadas.pop(); continue; }
-    const encadenada = resolver(m[2], visitadas[visitadas.length - 1]);
-    bases.push(resolver(m[2], cwd), encadenada);
+  // entre comillas, la carpeta puede llevar espacios (`cd '/Users/Ana Paz/repo/specs'`, T-1158)
+  for (const m of String(cmd).matchAll(/(?:^|[\s;&|(])(?:cd|pushd)\s+(?:'(?=[^'\n]*[ \t])([^'\n]*)'|"(?=[^"\n$`\\]*[ \t])([^"\n$`\\]*)"|(['"]?)([^\s'";&|)]+)\3)/g)) {
+    const carpeta = m[1] ?? m[2] ?? m[4];
+    if (carpeta === '-') { if (visitadas.length > 1) visitadas.pop(); continue; }
+    const encadenada = resolver(carpeta, visitadas[visitadas.length - 1]);
+    bases.push(resolver(carpeta, cwd), encadenada);
     visitadas.push(encadenada);
   }
   for (const t of tramos(String(cmd))) for (const d of pelarEnv(t).carpetas) bases.push(resolver(d, cwd));
