@@ -11,6 +11,7 @@
  * Uso: node scripts/ci/check-profile-levels.js [--profile <ruta>]
  *   Sin --profile mira team-profile.json (o el nombre viejo, perfil-equipo.json) en la raíz del árbol, que es donde la
  *   capa del equipo lo deja; TYCON_PROFILE_ROOT cambia esa raíz.
+ * También rechaza `approvals.suspended_until` (el modo suspendido) con una fecha a más de 7 días de hoy, o que no es fecha.
  * Sale 0 si sólo delega lo delegable, o si no hay perfil (y lo dice: no midió); 1 si delega de más; 2 si no se pudo leer.
  */
 const fs = require('fs');
@@ -19,8 +20,11 @@ const cat = require('../lib/signatures.js');
 
 const NOMBRES = ['team-profile.json', 'perfil-equipo.json'];
 
-/** Las firmas delegadas de nivel 2 o más: `{ rejected: [{ id, level, via }] }`, `via` es el valor del perfil que la trae. */
-function check(profile) {
+/**
+ * Las firmas delegadas de nivel 2 o más: `{ rejected: [{ id, level, via }], suspension? }`, `via` es el valor del perfil que
+ * la trae; `suspension`, por qué no vale `approvals.suspended_until` (`ahora`, Date, para las pruebas).
+ */
+function check(profile, { ahora } = {}) {
   const a = profile && typeof profile === 'object' && profile.approvals && typeof profile.approvals === 'object' ? profile.approvals : {};
   const v = a.delegated_signing;
   const valores = Array.isArray(v) ? v : typeof v === 'string' ? [v] : [];
@@ -33,7 +37,9 @@ function check(profile) {
       if ((!cat.delegable(id) || (level >= 2 && via !== id)) && !rejected.some((r) => r.id === id)) rejected.push({ id, level, via });
     }
   }
-  return { rejected };
+  // el modo suspendido (suspension.js) vale sólo con una fecha a 7 días o menos de hoy
+  const suspension = a.suspended_until === undefined ? null : require('../lib/suspension.js').motivo(a.suspended_until, ahora);
+  return { rejected, ...(suspension ? { suspension } : {}) };
 }
 
 function main(argv) {
@@ -50,7 +56,11 @@ function main(argv) {
     console.error(`check-profile-levels: no se pudo leer ${ruta}: ${e.message}`);
     return 2;
   }
-  const { rejected } = check(profile);
+  const { rejected, suspension } = check(profile);
+  if (suspension) {
+    console.error(`check-profile-levels: ${path.basename(ruta)}: approvals.suspended_until ${suspension} (guides/owner-signatures.md, «El modo suspendido»).`);
+    return 1;
+  }
   if (!rejected.length) { console.log(`check-profile-levels: ${path.basename(ruta)} sólo delega rutina (nivel 1) y excepciones de trámite`); return 0; }
   console.error(`check-profile-levels: ${path.basename(ruta)} delega firmas que la coordinadora no puede dar sola:`);
   for (const r of rejected) {

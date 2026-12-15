@@ -155,6 +155,15 @@ function criterioDelPase(args) {
   };
   // los avisos del techo los dice la línea de comandos (una vez por corrida): se dejan a mano, sin tocar la salida
   estadoPipeline.avisosDelPorton = avisos;
+  // 1b) El modo suspendido (scripts/lib/suspension.js, `approvals.suspended_until` del perfil, que lee la línea de
+  //     comandos): hasta la fecha, en los repos que nombra, no corre el pase en ningún cambio, tampoco en lo delicado ni
+  //     con el `always` del repo o de la organización. Sólo un pedido explícito de la corrida lo corre. En los demás
+  //     repos no cambia nada.
+  const susp = args.suspension;
+  if (susp && susp.activa && !args.deepReview && !args.ultracode && suspendidoEn(susp, args.repo)) {
+    return { run: false, risk: 'suspendido', model: null, decision: 'skip', suspended_until: susp.hasta,
+      reason: `modo suspendido hasta el ${susp.hasta} (approvals.suspended_until del perfil del equipo): sin pase adversarial; override: --deep-review` };
+  }
   // 2) Config por repo (`off` es un pedido: lo mira computeDeepReviewGate).
   const cfg = deepReviewConfig(args.repo);
   if (cfg === 'always') return { run: true, model, ...extras, reason: '.tycon/advisors.yaml deep_review: always' };
@@ -196,6 +205,11 @@ function criterioDelPase(args) {
   const delegacion = pd ? { delegation: { ok: false, motivo: pd.motivo } } : {};
   const veredicto = criterioDeLaMatriz(args, { model, extras });
   return veredicto && typeof veredicto === 'object' ? { ...veredicto, ...delegacion } : veredicto;
+}
+
+// ¿La suspensión rige en la carpeta `repo`? La regla vive en scripts/lib/suspension.js; sin esa biblioteca, no rige.
+function suspendidoEn(susp, repo) {
+  try { return require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'suspension.js')).rigeEn(susp, repo); } catch (_) { return false; }
 }
 
 // La matriz de la organización (lib/review-policy.js `codeReview`): delicada o no, chica o grande, con la densidad.
