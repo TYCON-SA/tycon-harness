@@ -697,12 +697,14 @@ test('T17 Nucleo_SinNombresNuevos @story-1.6 @ac-11', (t) => {
   const wf = '.github/workflows/ci.yml';
   for (const linea of ["        if: github.event_name == 'pull_request' && github.event.action == 'synchronize'",
     '          GH_TOKEN: ${{ github.token }}',
-    "run-name: ${{ github.event_name == 'pull_request' && format('{0} · {1}', github.event.pull_request.title, github.base_ref) || '' }}"]) {
+    "run-name: ${{ github.event_name == 'pull_request' && format('{0} · {1}', github.event.pull_request.title, github.base_ref) || '' }}",
+    "    if: github.event.pull_request.draft != true && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')"]) {
     assert.deepStrictEqual(nombresNuevos(lab(wf, linea), names, core), [], `el contexto del workflow no es un nombre: ${linea}`);
   }
   for (const linea of ['# las acciones de GitHub', '          echo "subo a GitHub"', '          curl -s https://github.com/acme/x', '        if: always() # en GitHub',
     "          X: ${{ format('https://github.com/{0}', x) }}", "          X: ${{ 'api.github.com' }}", "          X: ${{ 'GitHub.Actions' }}",
-    '        if: always() # ver github.com/acme/x', "        if: contains(x, 'github.com/acme')", '          X: ${{ github.com }}', '          X: ${{ GitHub.token }}']) {
+    '        if: always() # ver github.com/acme/x', "        if: contains(x, 'github.com/acme')", '          X: ${{ github.com }}', '          X: ${{ GitHub.token }}',
+    "        if: contains(x, 'github-merge-queue[bot]')", "          echo 'github-merge-queue[bot]'"]) {
     assert.deepStrictEqual(nombresNuevos(lab(wf, linea), names, core).map((x) => x.archivo), [wf], `en un workflow, fuera del contexto, sí cuenta: ${linea}`);
   }
   assert.deepStrictEqual(nombresNuevos(lab('.github/otro.yml', '  x: ${{ github.token }}'), names, core).map((x) => x.archivo), ['.github/otro.yml'], 'fuera de los workflows, el contexto sí cuenta');
@@ -1483,7 +1485,10 @@ function nombresNuevos(diff, names, core) {
       const PROPIEDAD = /\bgithub\.(?=(?:event_name|event|token|base_ref|head_ref|ref|ref_name|sha|actor|repository|run_id|run_attempt|workspace)\b)/g;
       const contexto = (s) => s.split(/('(?:[^']|'')*')/).map((p, i) => (i % 2 ? p : p.replace(PROPIEDAD, '<contexto>.'))).join('');
       sinRutas = sinRutas.replace(/\$\{\{[\s\S]*?\}\}/g, contexto)
-        .replace(/^([+-]\s*(?:-\s+)?if:)(.*?)(\s#.*)?$/, (_m, k, v, com) => k + contexto(v) + (com || ''));
+        .replace(/^([+-]\s*(?:-\s+)?if:)(.*?)(\s#.*)?$/, (_m, k, v, com) => k + contexto(v) + (com || ''))
+        // quién empuja, comparado con el bot de la cola de merge: ese nombre lo pone la plataforma, y cada trabajo que se
+        // saltea en el empuje de la cola lo repite. Sólo comparado con el actor del contexto; suelto, sigue contando
+        .replace(/(<contexto>\.actor\s*[!=]=\s*)'github-merge-queue\[bot\]'/g, "$1'<bot de la cola>'");
     }
     if (!re.test(sinRutas)) continue;
     const c = porArchivo.get(archivo) || { entran: [], salen: 0, porNombre: new Map() };
