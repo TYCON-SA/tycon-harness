@@ -43,7 +43,7 @@
 #   · el ensayo de Windows (`windows`): un trabajo windows-latest por escenario, los cuatro de
 #     scripts/ci/windows-rehearsal.js. Los escenarios y el job los exige la regla `windows` del control;
 #   · Windows en cada pedido (`windows-pr`, T-712): un trabajo windows-latest por escenario de scripts/ci/windows-pr.js
-#     (los ensayos y, desde T-1053, las suites portables de los frenos), que SÍ corre en cada pedido que no es borrador, en la cola y en el push a main (después de `checks`), y el veredicto
+#     (los ensayos y, desde T-1053, las suites portables de los frenos), que SÍ corre en cada pedido que no es borrador, en la cola y en el push a main, a la par de `checks` (no la espera), y el veredicto
 #     lo exige en verde.
 #     Su modo (`TYCON_WINDOWS_PR_MODE`) lo decidió el dueño: `block`. Lo exige la regla `windows-pr` del control;
 #   · la calidad del pedido (`quality`, T-862): rojo si el análisis de CodeQL anotó un hallazgo de calidad en un renglón
@@ -59,8 +59,8 @@
 #     la base). `checks` (la firma, el portón) y `controls-bench-base` corren siempre, y la cola corre todo. Para leer
 #     la ejecución anterior esos trabajos llevan `actions: read`, y el token se le pasa sólo al paso que decide, que
 #     corre antes que nada del pedido. El título de cada ejecución termina en «· pedido <n> → <base>» (`run-name`):
-#     así se sabe de qué pedido es una ejecución. Windows en cada pedido espera a `checks`: si en la punta anterior
-#     `checks` salió rojo (falta de firma, el caso de siempre), Windows quedó salteado y en la nueva corre entero;
+#     así se sabe de qué pedido es una ejecución. Windows en cada pedido no espera a `checks`: si en la punta anterior
+#     `checks` salió rojo (falta de firma, el caso de siempre), Windows igual corrió y su verde se hereda;
 #
 # CAMBIAR ESTE ARCHIVO ES CAMBIAR DOS: ese control lleva adentro la forma EXACTA de este archivo —sus líneas de código,
 # una por una y en orden (la lista `SHAPE`); los comentarios y las líneas vacías no cuentan, y en las líneas `uses:`
@@ -292,18 +292,20 @@ jobs:
   # del pedido y antes de que entre. Un escenario por trabajo, todos a la vez: la instalación de cero desde
   # PowerShell 7 y desde el bash de Git, la actualización desde la versión publicada con el estado en el lugar de
   # siempre y BMAD 7, y los bordes (sqlite3 fuera del PATH, la firma con la carpeta escrita de otra forma). Cada uno
-  # termina con doctor sin rojos y los ganchos de arranque con su tiempo. Y `brake-suites-<i>-of-2` (T-1053, T-1149): las
-  # suites portables de los frenos, repartidas en dos máquinas, con el bash de Git y el mismo corredor que las de Linux;
+  # termina con doctor sin rojos y los ganchos de arranque con su tiempo. Y `brake-suites-<i>-of-4` (T-1053, T-1149): las
+  # suites portables de los frenos, repartidas en cuatro máquinas, con el bash de Git y el mismo corredor que las de Linux;
   # todas las portables no entran en un pedido (en Windows tardan unas 10 veces lo de Linux) y van de noche. Las que no
   # corren en Windows por diseño las declara el guion con su motivo. Sin setup-node, como el ensayo de arriba.
-  # Sin `if:` propio: espera a `checks` y corre donde ella corre (en cada pedido que no es borrador, en la cola y en el
-  # push a main que no hizo la cola) y si terminó bien; si `checks` falla, el pedido ya está rojo.
+  # Lleva la misma condición que `checks` y NO la espera: arranca en el minuto 0, a la par (esperarla sumaba de 11 a 17
+  # minutos a cada corrida, y Windows no usa nada de lo que hace Linux). Corre donde ella corre: en cada pedido que no es
+  # borrador, en la cola y en el push a main que no hizo la cola. Si `checks` sale rojo, Windows igual corre y el pedido
+  # ya está rojo por `checks`.
   # Rojo siempre es no haber podido ensayar. Lo que encuentra pone rojo sólo con TYCON_WINDOWS_PR_MODE en `block`;
   # con `warn` es un aviso en la corrida (el modo lo decide el dueño). El tope de cada paso está en el guion, y juntos
   # entran en el del trabajo. Obligatorio: el chequeo `public-ci` lo espera, y en un pedido no acepta que se saltee.
   windows-pr:
     name: Windows en cada pedido · ${{ matrix.scenario }}
-    needs: [checks]
+    if: github.event.pull_request.draft != true && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
     runs-on: windows-latest
     # 40 min de cada parte de los frenos (CAP.brakeSuites) más lo que tarda en prepararse la máquina
     timeout-minutes: 50
@@ -314,7 +316,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [install-pwsh, install-gitbash, update-published, edges, brake-suites-1-of-2, brake-suites-2-of-2]
+        scenario: [install-pwsh, install-gitbash, update-published, edges, brake-suites-1-of-4, brake-suites-2-of-4, brake-suites-3-of-4, brake-suites-4-of-4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
