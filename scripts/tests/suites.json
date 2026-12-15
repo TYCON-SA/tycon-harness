@@ -3975,9 +3975,21 @@
       "requiere": []
     },
     {
-      "__nota": "story 1.20: la revisión de un pedido corre los controles de la BASE (scripts/ci/run-base-controls.sh) sobre repos de juguete armados con git, sin red: un pedido que vacía el pre-commit, borra el guion de un control, suma su excepción o baja un modo sale rojo; un control nuevo del pedido corre igual; endurecer entra solo y aflojar pide la constancia del dueño; la base que no se lee es «no pude correr»; el inventario real cuadra con el pre-commit; la alarma a posteriori y la lista de excepciones que se suman. ~40 s. Viaja.",
+      "__nota": "story 1.20: la revisión de un pedido corre los controles de la BASE (scripts/ci/run-base-controls.sh) sobre repos de juguete armados con git, sin red: un pedido que vacía el pre-commit, borra el guion de un control, suma su excepción o baja un modo sale rojo; un control nuevo del pedido corre igual; endurecer entra solo y aflojar pide la constancia del dueño; la base que no se lee es «no pude correr»; el inventario real cuadra con el pre-commit; la alarma a posteriori y la lista de excepciones que se suman (T1-T18; el resto, desde T-1244, en base-controls-approvals.test.sh y base-controls-signed-rules.test.sh). Viaja.",
       "raiz": "arnes",
       "ruta": "tests/base-controls.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1244: la parte de base-controls.test.sh de las constancias del dueño (T19-T127): un archivo por constancia y el jsonl viejo, lo que no firma nada, la línea delegada y la refirma, lo que entra en lo que se firma y las reglas con «sign_on_change». Se partió porque la suite entera tardaba de 6 a 11 min en una Mac y con la máquina cargada pasaba el tope de 900 s del corredor; el juguete es scripts/tests/lib/base-controls-lab.sh. Repos de juguete, sin red. Viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/base-controls-approvals.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1244: la parte de base-controls.test.sh de lo que pide la constancia en cada cambio: borrar o reescribir una constancia, los catálogos de quién firma qué, main que se mueve después de que salió el pedido, una regla que afloja a otra, lo sensible del freno local, el cambio de control declarado, la pausa y el banco de la base. Se partió porque la suite entera pasaba el tope de 900 s con la máquina cargada; el juguete es scripts/tests/lib/base-controls-lab.sh. Repos de juguete, sin red. Viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/base-controls-signed-rules.test.sh",
       "requiere": []
     },
     {

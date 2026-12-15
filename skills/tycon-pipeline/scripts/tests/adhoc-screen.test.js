@@ -715,6 +715,38 @@ test('adhoc set con maqueta sigue pidiendo la firma', (t) => {
   assert.ok(!fs.existsSync(path.join(estado(h), 'adhoc', `${SID}.json`)));
 });
 
+// 🔴 Falla con: un camino corto que toca una pantalla y se abre sin maqueta sin decirlo antes de la firma: el freno la
+//    pedía recién al commit, y anotarla obligaba a firmar de nuevo (T-1218). Lo dice la ventana (el resumen que firma
+//    la persona) y la terminal; con la maqueta anotada, o sin pantalla en la lista, no lo dice.
+test('T-1218 adhoc set: abrir sobre una pantalla sin maqueta lo avisa antes de la firma', (t) => {
+  const r = repo(t);
+  const h = home(t);
+  const m = maqueta(r);
+  const set = (o, hh = h) => cli(hh, ['adhoc', 'set', JSON.stringify({ reason: 'el combo muestra el nombre', datos: 'sin-cambio', ...o })], { ventana: true, cwd: r });
+  const firmas = (hh) => fs.readFileSync(path.join(estado(hh), 'gates.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.name === 'adhoc-lane-signed');
+  const ultima = (hh) => firmas(hh)[firmas(hh).length - 1].resumen;
+  const sin = set({ allowedFiles: ['src/Combo.tsx'] });
+  assert.strictEqual(sin.status, 0, sin.stderr);
+  assert.match(ultima(h), /, pantalla sin maqueta, .*: «el combo/, 'la ventana lo dice, antes del motivo');
+  assert.match(sin.stderr, /El motivo, entero: «el combo muestra el nombre»/);
+  assert.match(sin.stderr, /src\/Combo\.tsx/);
+  assert.match(sin.stderr, /mockupApproved/, 'la terminal dice cómo sumarla a la misma firma');
+  const h2 = home(t);
+  const con = set({ allowedFiles: ['src/Combo.tsx'], mockup: m, mockupApproved: 'la aprobó Ana en el chat' }, h2);
+  assert.strictEqual(con.status, 0, con.stderr);
+  assert.doesNotMatch(ultima(h2), /sin maqueta/);
+  assert.doesNotMatch(con.stderr, /toca una pantalla/);
+  const h3 = home(t);
+  const api = set({ allowedFiles: ['Api/Precio.cs'] }, h3);
+  assert.strictEqual(api.status, 0, api.stderr);
+  assert.doesNotMatch(ultima(h3), /sin maqueta/);
+  assert.doesNotMatch(api.stderr, /toca una pantalla/);
+  // ampliar una lista que ya tiene su maqueta anotada no lo vuelve a decir
+  const otra = set({ allowedFiles: ['src/Combo.tsx'], maxFiles: 6 }, h2);
+  assert.strictEqual(otra.status, 0, otra.stderr);
+  assert.doesNotMatch(otra.stderr, /toca una pantalla/);
+});
+
 // 🔴 Falla con: la evidencia del propio arnés (`.advisors/`, `.tycon/`, `.engram/`) tomada por una pantalla. En un repo
 //    que se llama FrontEnd todo archivo cuenta como del frente, y una captura sin seguimiento en `.advisors/dod-runtime/`
 //    frenaba el guardar de un carril que sólo tocaba tipos (A72).
