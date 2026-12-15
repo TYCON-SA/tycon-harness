@@ -386,10 +386,10 @@ const CIERRE_REINTENTO_MS = 60000;
 function negadasConReintento(marca, desde, { marcar, reintento = CIERRE_REINTENTO_MS, ...opts } = {}) {
   marcar();
   const primera = negadasDelEncierro(marca, desde, opts);
-  if (!primera || !primera.error || !/marca de cierre/.test(primera.error)) return primera;
+  if (!primera.error || !/marca de cierre/.test(primera.error)) return primera;
   marcar();
   const segunda = negadasDelEncierro(marca, desde, { ...opts, espera: reintento });
-  if (segunda && segunda.error && /marca de cierre/.test(segunda.error)) {
+  if (segunda.error && /marca de cierre/.test(segunda.error)) {
     const total = Math.round(((opts.espera || CIERRE_ESPERA_MS) + reintento) / 1000);
     return { error: `el registro del sistema no mostró la marca de cierre ni en ${total} s, con dos marcas` };
   }
