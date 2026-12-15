@@ -225,10 +225,11 @@ adversarial. El pase también corre en las partes chicas de una historia grande.
 riesgo bajo, de hasta 6 archivos, ni en un cambio que es sólo documentación o pruebas. En un camino rápido también
 hay pruebas: se escribe la prueba antes del código y se corren antes de guardar, porque para saber si quedó bien
 alcanza con mirar el resultado y sus pruebas. No hay revisores ni pase, salvo en lo grave: producción (su freno, su
-configuración, una migración, un pipeline con paso a producción), seguridad (las rutas de secretos y permisos, el freno de
-mano, lo que corre comandos de afuera), las firmas del dueño (la lista de firmas, su ventana, las aprobaciones delegadas,
-la constancia y los ganchos que las cobran), el portón y el instalador. Tocar otro freno o control del arnés, la
-coordinación o los avisos no los pide: sigue pidiendo la revisión de sólo lectura de la coordinadora, la CI entera y la
+configuración, una migración, un pipeline con paso a producción), las rutas de secretos y permisos, y
+las firmas del dueño (la lista de firmas, su ventana, las aprobaciones delegadas, la constancia y los ganchos que las
+cobran, entre ellos el freno de mano y lo que decide qué saltea la cola o la CI), el portón y el instalador. Lo que
+sigue vale sólo para el desarrollo del arnés: tocar otro freno o control (los otros frenos de comandos, el freno de
+guardar), la coordinación o los avisos no los pide: sigue pidiendo la revisión de Fable, la CI entera y la
 constancia del dueño cuando cambia un control. La historia no cambia: ahí cualquier control es riesgo alto. Las pruebas van antes del código: en una historia, el arnés frena el primer
 archivo de código si antes no se tocó una prueba; en un camino rápido, avisa al guardar si fue al revés.
 
