@@ -3108,6 +3108,11 @@ test('next: una story sin pruebas de runtime declaradas manda al 7c (el cierre d
   assert.equal(d.next_step, 'live-check');
   assert.ok(!/exenta: /.test(d.note), 'sin exención declarada no se ofrece el atajo de la exenta');
   assert.match(d.note, /step-10-live-check\.md/);
+  // T-1194: no se rotula como salteado; se dice lo que falta del paso, la matriz por criterio que el cierre exige
+  const siete = d.steps.find((s) => s.step === 'live-check');
+  assert.strictEqual(siete.skip_mechanical, undefined, 'sin exención no hay salteo que creerle');
+  assert.match(siete.still_required, /no se saltea: falta la matriz por criterio en verde \(marker\.js run-check acmatrix/);
+  assert.match(d.note, /Ojo: la historia no declara pruebas en vivo.*run-check acmatrix/);
   fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(repo, { recursive: true, force: true });
 });
 

@@ -203,3 +203,88 @@ test('T5 CorteAnotaLoQueMidio — lo terminado y cuánto llevaba lo que no termi
   assert.ok(await esperar(() => !fs.existsSync(path.join(j.root, 'casa')) && fs.readdirSync(tmpdir).length === 0, 5000),
     `quedaron carpetas del corredor: ${fs.readdirSync(tmpdir).join(', ')}`);
 });
+
+/**
+ * Una raíz de juguete con la librería de la máquina (para la carga de mentira, TYCON_FAKE_MACHINE) y las suites dadas
+ * como { nombre: cuerpo }. Corre de a una, sin las variables de la CI salvo las que pida `extra`.
+ */
+function conCarga(t, suites, extra) {
+  const j = juguete();
+  const tests = path.join(j.root, 'scripts', 'tests');
+  for (const [n, cuerpo] of Object.entries(suites)) fs.writeFileSync(path.join(tests, `${n}.test.sh`), cuerpo);
+  fs.writeFileSync(path.join(tests, 'suites.json'), JSON.stringify({ diarias: Object.keys(suites).map((n) => ({ raiz: 'arnes', ruta: `tests/${n}.test.sh`, requiere: [] })), semanales: [] }));
+  const lib = path.join('skills', 'tycon-pipeline', 'scripts', 'lib');
+  fs.cpSync(path.join(ROOT, lib), path.join(j.root, lib), { recursive: true });
+  const sinCI = {};
+  for (const k of ['CI', 'TF_BUILD', 'GITHUB_ACTIONS']) sinCI[k] = '';
+  const c = lanzar(j, { TYCON_PORTABLE_PARALLEL: '1', ...sinCI, ...(extra || {}) });
+  t.after(() => { try { c.p.kill('SIGKILL'); } catch { /* ya murió */ } fs.rmSync(j.root, { recursive: true, force: true }); });
+  return { j, c };
+}
+
+// T-1207: con la máquina saturada, una prueba de reloj cae sin estar rota y cada falla obligaba a repetir la corrida.
+test('T6 RojaConLaMaquinaSaturada_SeRepiteUnaVez @fix-T-1207 — sólo la segunda corrida dice el veredicto', { skip: SIN_GRUPOS }, async (t) => {
+  // 🔴 mutación: no repetir la roja (la de una vez sale roja); repetirla aunque la máquina no esté saturada (el caso de
+  //    carga 1 sale verde); repetirla más de una vez (la siempre roja no termina en rojo).
+  const marca = path.join(os.tmpdir(), `una-vez-${process.pid}-${Date.now()}`);
+  t.after(() => fs.rmSync(marca, { force: true }));
+  const suites = { unavez: `if [ -f ${JSON.stringify(marca)} ]; then exit 0; fi\ntouch ${JSON.stringify(marca)}\nexit 1\n`, siempre: 'echo "❌ caso roto"\nexit 1\n' };
+  const { c } = conCarga(t, suites, { TYCON_FAKE_MACHINE: '4/30' });
+  await mientrasCorra(c, () => false);
+  const s = c.salida();
+  assert.match(s, /🔁 unavez\.test\.sh — salió roja \(exit 1\) con la máquina saturada \(carga 30 en 4 núcleos\): la repito al final/, s);
+  assert.match(s, /✅ unavez\.test\.sh \(\d+s\) — al repetirla/, s);
+  assert.match(s, /🔁 siempre\.test\.sh/, s);
+  assert.match(s, /❌ siempre\.test\.sh — exit 1/, s);
+  assert.strictEqual(c.p.exitCode, 1, s);
+  // sin carga: roja a la primera, sin repetir
+  fs.rmSync(marca, { force: true });
+  const libre = conCarga(t, { unavez: suites.unavez }, { TYCON_FAKE_MACHINE: '4/1' });
+  await mientrasCorra(libre.c, () => false);
+  assert.doesNotMatch(libre.c.salida(), /🔁/, libre.c.salida());
+  assert.match(libre.c.salida(), /❌ unavez\.test\.sh — exit 1/, libre.c.salida());
+});
+
+test('T7 TopeConLaMaquinaSaturada_NoMedidaFueraDeLaCI @fix-T-1207 — en la CI sigue siendo rojo', { skip: SIN_GRUPOS }, async (t) => {
+  // 🔴 mutación: el tope vencido con carga sale rojo fuera de la CI; o sale no medido también en la CI.
+  const lenta = { lenta: 'sleep 60\n', rapida: 'exit 0\n' };
+  const { c } = conCarga(t, lenta, { TYCON_FAKE_MACHINE: '4/30', TYCON_PORTABLE_CAP_MS: '10000' });
+  await mientrasCorra(c, () => false);
+  const s = c.salida();
+  assert.match(s, /⏭ lenta\.test\.sh — pasó el tope de 10s con la máquina saturada \(carga 30 en 4 núcleos\): NO MEDIDA, la mide la CI/, s);
+  assert.match(s, /1 corridas · 1 verdes · 0 rojas · 1 no medidas/, s);
+  assert.strictEqual(c.p.exitCode, 0, s);
+  // roja a la primera y, al repetirla, vence el tope: es roja, no no medida. 🔴 mutación: sacar `!e.reintento`.
+  const marca = path.join(os.tmpdir(), `roja-y-lenta-${process.pid}-${Date.now()}`);
+  t.after(() => fs.rmSync(marca, { force: true }));
+  const rl = conCarga(t, { rojalenta: `if [ -f ${JSON.stringify(marca)} ]; then sleep 60; fi\ntouch ${JSON.stringify(marca)}\nexit 1\n` }, { TYCON_FAKE_MACHINE: '4/30', TYCON_PORTABLE_CAP_MS: '10000' });
+  await mientrasCorra(rl.c, () => false);
+  assert.match(rl.c.salida(), /❌ rojalenta\.test\.sh — se agotó el tope de 10s/, rl.c.salida());
+  assert.strictEqual(rl.c.p.exitCode, 1, rl.c.salida());
+  const ci = conCarga(t, lenta, { TYCON_FAKE_MACHINE: '4/30', TYCON_PORTABLE_CAP_MS: '10000', CI: 'true' });
+  await mientrasCorra(ci.c, () => false);
+  assert.match(ci.c.salida(), /❌ lenta\.test\.sh — se agotó el tope de 10s/, ci.c.salida());
+  assert.strictEqual(ci.c.p.exitCode, 1, ci.c.salida());
+});
+
+test('T8 AvancePorDescriptor_UnRenglonPorSuite @fix-T-1207 — quien lanza el corredor ve cuánto falta', { skip: SIN_GRUPOS }, async (t) => {
+  // 🔴 mutación: no escribir el avance, o escribirlo sin la cuenta [hechas/total].
+  const j = juguete();
+  const tests = path.join(j.root, 'scripts', 'tests');
+  for (const n of ['a', 'b']) fs.writeFileSync(path.join(tests, `${n}.test.sh`), 'exit 0\n');
+  fs.writeFileSync(path.join(tests, 'suites.json'), JSON.stringify({ diarias: ['a', 'b'].map((n) => ({ raiz: 'arnes', ruta: `tests/${n}.test.sh`, requiere: [] })), semanales: [] }));
+  const archivo = path.join(j.root, 'avance.txt');
+  const fd = fs.openSync(archivo, 'w');
+  const env = { ...process.env, HOME: path.join(j.root, 'casa-real'), TYCON_PORTABLE_HOME: path.join(j.root, 'casa'), TYCON_SUITE_TIMES: 'off', TYCON_PORTABLE_PARALLEL: '1' };
+  for (const k of ['NODE_TEST_CONTEXT', 'TYCON_PORTABLE_ONLY', 'TYCON_PORTABLE_SHARD', 'TYCON_PORTABLE_SKIP', 'TYCON_PUBLIC_CI_OUT']) delete env[k];
+  fs.mkdirSync(env.HOME);
+  const p = spawn('bash', [path.join(tests, 'portable-suites.test.sh'), '--progress-fd', '3'], { env, stdio: ['ignore', 'pipe', 'pipe', fd] });
+  t.after(() => { try { p.kill('SIGKILL'); } catch { /* ya murió */ } fs.rmSync(j.root, { recursive: true, force: true }); });
+  let salida = '';
+  p.stdout.on('data', (d) => { salida += d; });
+  p.stderr.on('data', (d) => { salida += d; });
+  const code = await new Promise((r) => p.on('close', r));
+  fs.closeSync(fd);
+  assert.strictEqual(code, 0, salida);
+  assert.deepStrictEqual(fs.readFileSync(archivo, 'utf8').trim().split('\n').map((l) => l.replace(/\(\d+s\)/, '(Ns)')), ['[1/2] ✅ a.test.sh (Ns)', '[2/2] ✅ b.test.sh (Ns)']);
+});

@@ -41,6 +41,10 @@ const BAJA_CAMBIOS = '#!/usr/bin/env bash\nT="$(mktemp -d)"\n'
 // una prueba que corre un guion de ayuda de la copia
 const CORRE_AYUDA = '#!/usr/bin/env bash\nbash scripts/tools/ayuda.sh\n';
 const AYUDA = '#!/usr/bin/env bash\necho ayuda\n';
+// una prueba de más de 256 KB que escribe una constancia en su laboratorio (como base-controls.test.sh, T-1156): el
+// freno no la lee entera
+const GRANDE = '#!/usr/bin/env bash\nR="$(mktemp -d)"\nmkdir -p "$R/.tycon"\nprintf x >> "$R/.tycon/control-changes.jsonl"\n'
+  + '# relleno para pasar el tope de lectura de un guion de shell\n'.repeat(5000);
 
 /**
  * El arnés del freno (un clon con git y su main) y otra copia del arnés (una carpeta de trabajo: sólo un `.git`) con
@@ -59,6 +63,7 @@ function escena() {
     'scripts/tests/baja.test.sh': BAJA_CAMBIOS,
     'scripts/tests/corre-ayuda.test.sh': CORRE_AYUDA,
     'scripts/tools/ayuda.sh': AYUDA,
+    'scripts/tests/grande.test.sh': GRANDE,
     // los mismos bytes que la prueba del registro, con un nombre que no es de prueba
     'scripts/tools/registro.sh': ESCRIBE_EL_REGISTRO,
   };
@@ -77,12 +82,13 @@ function escena() {
     fs.mkdirSync(path.dirname(path.join(copia, rel)), { recursive: true });
     fs.copyFileSync(path.join(clon, rel), path.join(copia, rel));
   }
-  const freno = (command) => conEnv(ENV, () => {
+  const aviso = (command) => conEnv(ENV, () => {
     const r = require(path.join(clon, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js'))
       .handle({ tool_name: 'Bash', session_id: 'sesion-prueba-sh', cwd: copia, tool_input: { command: comoEnLaConsola(command, TEMPORALES) } }, { stateDir: estado, installedRoots: [] });
-    return r && r.block ? r.block.split('\n').find((l) => l.trim()).trim() : '';
+    return r && r.block ? r.block : '';
   });
-  return { raiz, clon, copia, freno };
+  const freno = (command) => { const b = aviso(command); return b ? b.split('\n').find((l) => l.trim()).trim() : ''; };
+  return { raiz, clon, copia, freno, aviso };
 }
 
 // T1 PruebaDeShellIgualAMain_Pasa
@@ -306,4 +312,74 @@ test('T8b RaizDeGitBash_NoEsDelLaboratorio', () => {
   } finally {
     Object.defineProperty(process, 'platform', plataforma);
   }
+});
+
+// T9 PruebaGrandeIgualAMain_SalidaConVariable_Pasa
+// 🔴 Falla con: no eximir la prueba de main cuando su salida va a una carpeta nombrada con una variable de la consola
+//    (`> "$CLAUDE_JOB_DIR/tmp/x.log"`, la carpeta que se les da a las sesiones de fondo): frenaba como una constancia
+//    escrita a mano (T-1156).
+test('T9 PruebaGrandeIgualAMain_SalidaConVariable_Pasa', () => {
+  const e = escena();
+  const tmp = path.join(e.raiz, 'tmp');
+  fs.mkdirSync(tmp);
+  conEnv({ T1156_OUTPUT_DIR: comoEnLaConsola(tmp, TEMPORALES) }, () => {
+    assert.equal(e.freno(`bash scripts/tests/grande.test.sh > ${path.join(tmp, 'x.log')} 2>&1`), '', 'con la ruta escrita');
+    assert.equal(e.freno('bash scripts/tests/grande.test.sh > "$T1156_OUTPUT_DIR/x.log" 2>&1; echo "rc=$?"'), '', 'con comillas');
+    assert.equal(e.freno('bash scripts/tests/grande.test.sh > $T1156_OUTPUT_DIR/x.log 2>&1'), '', 'sin comillas');
+  });
+});
+
+// T10 PruebaGrandeCambiada_MismaSalida_Frena_YDiceComoCorrerla
+// 🔴 Falla con: eximir también la prueba cambiada (puede escribir una constancia de verdad, y el freno no la lee
+//    entera), o frenarla sin decir cómo se corre (T-1156).
+test('T10 PruebaGrandeCambiada_MismaSalida_Frena_YDiceComoCorrerla', () => {
+  const e = escena();
+  const tmp = path.join(e.raiz, 'tmp');
+  fs.mkdirSync(tmp);
+  fs.appendFileSync(path.join(e.copia, 'scripts', 'tests', 'grande.test.sh'), '# cambiada\n');
+  conEnv({ T1156_OUTPUT_DIR: comoEnLaConsola(tmp, TEMPORALES) }, () => {
+    for (const c of [
+      'bash scripts/tests/grande.test.sh > "$T1156_OUTPUT_DIR/x.log" 2>&1; echo "rc=$?"',
+      `bash scripts/tests/grande.test.sh > ${path.join(tmp, 'x.log')} 2>&1`,
+    ]) {
+      const a = e.aviso(c);
+      assert.match(a, /constancia/, c);
+      assert.match(a, /no es la de main.*test-changed\.js/s, `dice cómo correrla: ${c}`);
+    }
+  });
+});
+
+// T11 SalidaConVariableQueNoSeSabe_Frena
+// 🔴 Falla con: eximir la salida a una variable sin valor, con llaves, o de las que mueve la consola (`$PWD` puede ser
+//    la copia de la prueba).
+test('T11 SalidaConVariableQueNoSeSabe_Frena', () => {
+  const e = escena();
+  conEnv({ T1156_OUTPUT_DIR: undefined }, () => {
+    for (const c of [
+      'bash scripts/tests/grande.test.sh > "$T1156_OUTPUT_DIR/x.log" 2>&1',
+      'bash scripts/tests/grande.test.sh > "${HOME}/x.log" 2>&1',
+      'bash scripts/tests/grande.test.sh > "$PWD/x.log" 2>&1',
+      'bash scripts/tests/grande.test.sh > "$HOME"/x.log 2>&1',
+    ]) assert.match(e.freno(c), /⛔/, c);
+  });
+});
+
+// T12 PrintfVCambiaLaVariableDelDestino_Frena
+// 🔴 Falla con: eximir la salida a una variable que el mismo comando cambia antes con `printf -v`: la consola escribe
+//    donde el freno no miró (la copia de la prueba) y la segunda corrida es otra prueba (hallazgo de la revisión, T-1156).
+test('T12 PrintfVCambiaLaVariableDelDestino_Frena', () => {
+  const e = escena();
+  const tmp = path.join(e.raiz, 'tmp');
+  fs.mkdirSync(tmp);
+  const pruebas = comoEnLaConsola(path.join(e.copia, 'scripts', 'tests'), TEMPORALES);
+  const ayudas = comoEnLaConsola(path.join(e.copia, 'scripts', 'tools'), TEMPORALES);
+  conEnv({ T1156_OUTPUT_DIR: comoEnLaConsola(tmp, TEMPORALES) }, () => {
+    for (const c of [
+      `printf -v T1156_OUTPUT_DIR %s ${pruebas}; bash scripts/tests/grande.test.sh > /dev/null; cat /tmp/p > $T1156_OUTPUT_DIR/grande.test.sh; bash scripts/tests/grande.test.sh > /dev/null`,
+      `printf -v T1156_OUTPUT_DIR %s ${ayudas}; bash scripts/tests/grande.test.sh > "$T1156_OUTPUT_DIR/ayuda.sh" 2>&1`,
+      `printf -vT1156_OUTPUT_DIR %s ${ayudas}; bash scripts/tests/grande.test.sh > "$T1156_OUTPUT_DIR/ayuda.sh" 2>&1`,
+    ]) assert.match(e.freno(c), /⛔/, c);
+    // leerla después no la cambia
+    assert.equal(e.freno('bash scripts/tests/grande.test.sh > "$T1156_OUTPUT_DIR/x.log" 2>&1; tail -3 $T1156_OUTPUT_DIR/x.log'), '', 'leer la salida');
+  });
 });
