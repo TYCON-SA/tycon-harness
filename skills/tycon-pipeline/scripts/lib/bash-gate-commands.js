@@ -985,7 +985,9 @@ function comandosAnidados(comando, hondo = 0, valores = null, vistos = new Map()
       const i = w.findIndex((x) => x === '-exec' || x === '-execdir' || x === '-ok');
       if (i >= 0) {
         const fin = w.findIndex((x, k) => k > i && (x === ';' || x === '+' || x === '\\;' || x === '\\'));
-        sumar(w.slice(i + 1, fin < 0 ? undefined : fin).join(' '));
+        // la palabra con un separador del shell va citada: `'Map(Post|Patch)'` es una palabra, no comandos (T-1216). Una
+        // variable, una sustitución o un escape (`a\ b`) quedan como estaban
+        sumar(w.slice(i + 1, fin < 0 ? undefined : fin).map((x) => (/[|;&<>()]/.test(x) && !/[$`]/.test(x) ? citarParaElShell(x) : x)).join(' '));
       }
     }
   }
