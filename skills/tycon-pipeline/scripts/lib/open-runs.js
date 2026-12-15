@@ -360,6 +360,24 @@ function formasDeSalida(r, { home } = {}) {
   return { salidas, renglones };
 }
 
+/**
+ * El cartel de «cerrá la ejecución antes» del freno de borrar o mover (bash-gate-scripts.js `borraEjecucionAbierta`):
+ * cada ejecución con su historia, su sesión y cómo se cierra.
+ */
+function cartelBorraAbierta(abiertas, sid, via) {
+  const lineas = [`🔒 CERRÁ LA EJECUCIÓN ANTES — ${via} borra o mueve la carpeta de una ejecución abierta. Si se va, la ejecución queda perdida y para salir hace falta la firma de una persona.`];
+  for (const a of abiertas) {
+    const propia = a.sesion === String(sid);
+    const f = formaDeMarker(propia ? 'clear' : `clear-session ${a.sesion}`, a.sesion);
+    lineas.push(`  · story ${a.story || '?'} (sesión ${a.sesion}), su carpeta ${a.runDir}, dentro de ${a.en}.`);
+    lineas.push(propia
+      ? `    Cerrala antes, después del último push y del último pedido: ${f.ventana}`
+      : `    Es de otra sesión: se cierra desde esa sesión, con ${f.ventana}. Si esa sesión ya no está, la cierra una persona en su terminal: ${f.terminal}`);
+  }
+  lineas.push('Con la ejecución cerrada, el mismo comando pasa.');
+  return lineas.join('\n');
+}
+
 /** El cartel del freno: qué pieza falta, de qué historia, desde cuándo y la salida, con sus dos formas. */
 function cartel(r, { home } = {}) {
   return [
@@ -501,4 +519,4 @@ function dentroDe(hijo, padre, platform = process.platform) {
   return false;
 }
 
-module.exports = { CAMPOS_DE_CIERRE, markerRel, markerEstable, mismaRuta, leerEventos, vigente, abrir, cerrar, raizDeGit, copiasDe, perdida, aperturaParaSalida, cartel, formaDeMarker, formasDeSalida, abiertasDentro, hayAbiertas, dentroDe, casaConComodin, gatesPath, markerPath, marcaDeEstacionada };
+module.exports = { CAMPOS_DE_CIERRE, markerRel, markerEstable, mismaRuta, leerEventos, vigente, abrir, cerrar, raizDeGit, copiasDe, perdida, aperturaParaSalida, cartel, cartelBorraAbierta, formaDeMarker, formasDeSalida, abiertasDentro, hayAbiertas, dentroDe, casaConComodin, gatesPath, markerPath, marcaDeEstacionada };
