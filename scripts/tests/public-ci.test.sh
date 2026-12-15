@@ -1112,15 +1112,17 @@ else
   #       veredicto lo exija en verde
   altered "sin el job windows-pr" "fast-path windows-pr" 'return t.replace(/^  windows-pr:\n(?:(?:    .*)?\n)*/m, "").replace("windows, windows-pr, quality, coverage-xml]", "windows, quality, coverage-xml]");'
   altered "windows-pr sin un escenario" "windows-pr" 'return t.replace("scenario: [install-pwsh, install-gitbash, update-published, edges,", "scenario: [install-pwsh, install-gitbash, edges,");'
-  altered "windows-pr sin las suites de los frenos" "windows-pr" 'return t.replace(", edges, brake-suites-1-of-2, brake-suites-2-of-2]", ", edges]");'
-  altered "windows-pr con una sola parte de las suites de los frenos" "windows-pr" 'return t.replace(", brake-suites-2-of-2]", "]");'
+  altered "windows-pr sin las suites de los frenos" "windows-pr" 'return t.replace(", edges, brake-suites-1-of-4, brake-suites-2-of-4, brake-suites-3-of-4, brake-suites-4-of-4]", ", edges]");'
+  altered "windows-pr con una sola parte de las suites de los frenos" "windows-pr" 'return t.replace(", brake-suites-4-of-4]", "]");'
   altered "windows-pr en otra máquina" "windows-pr" 'return t.replace(/^(  windows-pr:\n(?:    .*\n)*?)    runs-on: windows-latest/m, "$1    runs-on: ubuntu-latest");'
   altered "windows-pr en modo avisar" "windows-pr" 'return t.replace("TYCON_WINDOWS_PR_MODE: block", "TYCON_WINDOWS_PR_MODE: warn");'
   altered "windows-pr sin el modo en la llamada" "windows-pr" 'return t.replace(/ --mode "\$env:TYCON_WINDOWS_PR_MODE"/, "");'
   altered "windows-pr que no sale con el código del guion" "windows-pr" 'return t.replace(/(--mode "\$env:TYCON_WINDOWS_PR_MODE"\n) *exit \$LASTEXITCODE\n/, "$1");'
-  altered "windows-pr sólo en la cola" "after-queue windows-pr" 'return t.replace(/^(  windows-pr:\n    name: .*\n)/m, "$1    if: github.event_name != \x27pull_request\x27 && (github.event_name != \x27push\x27 || github.actor != \x27github-merge-queue[bot]\x27)\n");'
-  altered "windows-pr que no espera a checks" "after-queue windows-pr" 'return t.replace(/^(  windows-pr:\n    name: .*\n)    needs: \[checks\]\n/m, "$1");'
-  altered "windows-pr que espera a otro trabajo" "after-queue windows-pr" 'return t.replace(/^(  windows-pr:\n    name: .*\n)    needs: \[checks\]$/m, "$1    needs: [checks, installer-floor]");'
+  altered "windows-pr sólo en la cola" "after-queue windows-pr" 'return t.replace(/^(  windows-pr:\n    name: .*\n)    if: .*$/m, "$1    if: github.event_name != \x27pull_request\x27 && (github.event_name != \x27push\x27 || github.actor != \x27github-merge-queue[bot]\x27)");'
+  # T29 · decisión del dueño del 15/12: Windows arranca a la par de Linux. Volver a esperar a `checks` le suma de 11 a
+  #       17 minutos a cada corrida; sin la condición de `checks`, correría también en un pedido en borrador
+  altered "windows-pr vuelve a esperar a checks" "windows-pr" 'return t.replace(/^(  windows-pr:\n    name: .*\n    if: .*\n)/m, "$1    needs: [checks]\n");'
+  altered "windows-pr sin la condición de checks" "after-queue windows-pr" 'return t.replace(/^(  windows-pr:\n    name: .*\n)    if: .*\n/m, "$1");'
   altered "un paso de windows-pr mira el evento" "windows-pr" 'return t.replace(/^( *)(node scripts\/ci\/windows-pr\.js )/m, "$1if ($env:GITHUB_EVENT_NAME -eq \x27pull_request\x27) { exit 0 }\n$1$2");'
   altered "el veredicto acepta windows-pr salteado en un pedido" "windows-pr" 'return t.replace(/^ *\[ "\$\{WINDOWS_PR\}" = "success" \] \|\| exit 1\n/m, "");'
   # T30 · la calidad del pedido (T-862): el trabajo, su paso con el guion de la base, sus permisos, cuándo corre, y que el

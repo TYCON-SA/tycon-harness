@@ -33,6 +33,8 @@
  *                 u otro si es un escape que hace lo mismo que otra firma.
  *   level         el mayor nivel de lo que cubre.
  *   profiles      a quién se le pide: 'dev' (el dev de producto) y 'mant' (quien mantiene el arnés).
+ *   noLongerAsked true en una firma que ya no se pide: su guion corre sin firma. Sigue en el catálogo con su id para
+ *                 que un perfil que la nombra se lea igual.
  *   retired       sólo en un escape que ya no apaga nada (RETIRADAS): el comando de la salida que queda en su lugar, la
  *                 emergencia. Sigue en el catálogo con su id y su comando para que un perfil que lo nombra se lea
  *                 igual; la guía lo muestra como retirado.
@@ -70,7 +72,7 @@ const LEVELS_EN = Object.freeze({
   'plan-approval': 'approve the plan (level 2 if the story is sensitive: risk-class works it out, and then the plan and its mockup are approved only by the owner, with a click or an «approved», even if the profile names plan-approval:delicada; level 1 is also approved by the approved verdict of the automatic review, with or without a coordinator, unless plan_review.routine_approval is person)',
   'extra-round': 'one more round of reviewers past the cap (the first of the run goes without a signature if nothing about security or data is open; from the second on, the owner signs it)',
   'save': 'save: commit, push and pull requests, if no commit touches anything sensitive',
-  'browser-test:prepare': 'prepare the browser test',
+  'browser-test:prepare': 'prepare the browser test (no longer asked: the story decides, and e2e-setup.js runs without a signature)',
   'adhoc-lane': 'open a quick fix without a story, within the quota (a low-risk one, only tests, documentation or harness scripts with no data change, is signed by the designated coordinator by default; the profile makes it the owner\'s only with approvals.owner_only)',
   'compare-waiver': 'exempt a command the story modifies from the comparison with main (the designated coordinator signs it by default; the profile makes it the owner\'s only with approvals.owner_only)',
   'write-after-release': 'release the brake that follows a failed look at what a command wrote (never the stopped session: the person, or the designated coordinator by default)',
@@ -85,7 +87,7 @@ const LEVELS_EN = Object.freeze({
   'critical-waiver': 'waive a critical finding',
   'runtime-waiver': 'accept a criterion that cannot be tested live, or exempt the whole story',
   'manual-test': 'mark a criterion as tested by hand',
-  'browser-test:no': 'say no to the browser test',
+  'browser-test:no': 'say no to the browser test (no longer asked: the person\'s answer goes into the story, without a signature)',
   'adversarial-skip': 'skip the adversarial pass',
   'atdd-skip': 'skip "tests first" for a run',
   'review-skip': 'answer «skip» to the question of whether to run the adversarial pass on the code (only the owner: their window, click or typed «approved»)',
@@ -119,7 +121,7 @@ const LEVELS_EN = Object.freeze({
 const LEVELS = Object.freeze([
   ['plan-approval', 1, AMBOS, 'aprobar el plan (nivel 2 si la historia es delicada: lo calcula risk-class, y entonces el plan y su maqueta los aprueba sólo el dueño, con su click o su «aprobado», aunque el perfil nombre plan-approval:delicada; el nivel 1 lo aprueba también el veredicto aprobado de la revisión automática, con o sin coordinadora, salvo con plan_review.routine_approval: person)'],
   ['save', 1, AMBOS, 'guardar: commit, push y pull requests, si ningún commit toca algo de lo sensible'],
-  ['browser-test:prepare', 1, AMBOS, 'preparar la prueba con navegador'],
+  ['browser-test:prepare', 1, AMBOS, 'preparar la prueba con navegador (ya no se pide: lo decide la historia, y e2e-setup.js corre sin firma)'],
   ['adhoc-lane', 1, AMBOS, 'abrir un arreglo rápido sin historia, dentro del cupo (el de riesgo bajo, sólo pruebas, documentación o guiones del arnés sin cambio de datos, lo firma la coordinadora designada por defecto; el perfil lo vuelve sólo del dueño con approvals.owner_only)'],
   ['adhoc-lane:ci-rojo', 1, AMBOS, 'abrir el arreglo de un rojo de CI de un pull request abierto, sin plan ni revisores (hasta 3 archivos, pruebas incluidas; antes de guardar corren los controles de CI en local y las pruebas tocadas; el de su propio pull request lo abre la sesión sin firma, y esta firma se pide sólo para otra sesión)'],
   ['compare-waiver', 1, AMBOS, 'eximir de la comparación con main a un comando que la historia modifica (la firma la coordinadora designada por defecto; el perfil la vuelve sólo del dueño con approvals.owner_only)'],
@@ -136,7 +138,7 @@ const LEVELS = Object.freeze([
   ['critical-waiver', 2, AMBOS, 'eximir un hallazgo crítico'],
   ['runtime-waiver', 2, AMBOS, 'aceptar un criterio imposible de probar en vivo, o eximir la historia entera'],
   ['manual-test', 2, AMBOS, 'marcar un criterio como probado a mano'],
-  ['browser-test:no', 2, AMBOS, 'decir que no a la prueba con navegador'],
+  ['browser-test:no', 2, AMBOS, 'decir que no a la prueba con navegador (ya no se pide: la respuesta de la persona queda en la historia, sin firma)'],
   ['adversarial-skip', 2, AMBOS, 'saltear el pase adversarial'],
   ['atdd-skip', 2, AMBOS, 'saltear «pruebas primero» en una ejecución'],
   ['review-skip', 2, AMBOS, 'contestar «skip» a la pregunta de si correr el pase adversarial sobre el código (sólo el dueño: su ventana, su click o su «aprobado»)'],
@@ -392,7 +394,7 @@ const SIGNATURES = Object.freeze([
   { id: 'compare-waiver', approves: 'eximir de la comparación con main a un comando que la historia modifica', command: 'marker.js compare-waiver --story <S> --command <candidato> --reason <R>', otherSession: 'yes', terminal: 'marker.js compare-waiver --story <S> --command <candidato> --reason <R> --terminal' },
   { id: 'write-after-release', approves: 'liberar el freno que sigue a una mirada fallida de lo que escribió un comando', command: 'marker.js release-write-after --for-session <S> --reason <R>', otherSession: 'yes', terminal: 'marker.js release-write-after --for-session <S> --reason <R> --terminal' },
   { id: 'manual-test', approves: 'marcar un criterio como probado a mano', command: 'marker.js mark-tested --acs', otherSession: 'yes', terminal: 'marker.js mark-tested --acs --terminal' },
-  { id: 'browser-test', approves: 'preparar la prueba con navegador, o decirle que no', command: 'e2e-setup.js prepare (o defer --no)', otherSession: 'yes', terminal: 'e2e-setup.js prepare --terminal (o defer --no --terminal)' },
+  { id: 'browser-test', approves: 'preparar la prueba con navegador, o decirle que no', command: 'e2e-setup.js prepare (o defer --no), sin firma: ya no se pide', otherSession: 'yes', terminal: 'no hace falta: corre sin firma', noLongerAsked: true },
   { id: 'lost-run', approves: 'dar por perdida una ejecución y cerrarla', command: 'marker.js clear-session --lost (o restore)', otherSession: 'yes', terminal: 'marker.js clear-session --lost --terminal (o restore --terminal)' },
   // la ejecución que la partición de su historia dejó sin objeto: el freno la elige por la bandera, y el guion comprueba
   // antes de la firma que la historia se partió después de la apertura

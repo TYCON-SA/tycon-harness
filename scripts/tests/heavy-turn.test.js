@@ -1658,3 +1658,26 @@ test('HT-T853 BesideReserve_PortonGrandeEspera_ChicoCorre (T-853) — con el tur
   assert.strictEqual(HT.releaseReserve({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD } }), true);
   assert.strictEqual(besideAs(m, 84, memory(90)).ok, true);
 });
+
+// 🔴 Falla con: correr pruebas en un repo suspendido que todavía pide el turno pesado (T-1295), un pase que deja de
+// pedirlo con la suspensión, o una casa de prueba que lee la suspensión del perfil instalado.
+test('HT-T1295 SuiteTurn_Suspended_RunsWithoutTurn — con el modo suspendido en el repo, las pruebas corren sin turno; un pase, no', (t) => {
+  const m = toy();
+  const other = otherProcess(t);
+  const a = HT.take({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-uma' }, pid: other, what: 'suites portables' });
+  assert.deepStrictEqual([a.ok, a.taken], [true, true]);
+  const suspendida = () => ({ hasta: '2026-12-22' });
+  const b = HT.take({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 'otra', ...ONE_TURN }, pid: process.pid, what: 'suites.json', suspended: suspendida });
+  assert.deepStrictEqual([b.ok, b.taken, b.suspended], [true, false, '2026-12-22']);
+  // el turno de la otra sigue siendo suyo: la suspensión no lo pisa
+  assert.strictEqual(HT.holder({ home: m.home }).pid, other);
+  // un pase no entra por la suspensión: frena como siempre
+  const p = HT.take({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 'otra', ...ONE_TURN }, pid: process.pid, what: 'pase adversarial', suspended: suspendida });
+  assert.strictEqual(p.ok, false);
+  // el portón al lado de lo que haya, también sin turno
+  assert.strictEqual(HT.besidePass({ home: m.home, arnes: m.arnes, env: {}, suites: 500, suspended: suspendida }).ok, true);
+  // sin suspensión inyectada, la casa de prueba no lee la del perfil instalado: frena como siempre
+  const c = HT.take({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 'otra', ...ONE_TURN }, pid: process.pid, what: 'suites.json' });
+  assert.strictEqual(c.ok, false);
+  assert.ok(!fs.existsSync(path.join(stateDir(m.home), 'suspension')), 'la casa de prueba no anota nada');
+});

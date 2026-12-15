@@ -2612,3 +2612,31 @@ test('SaveBrake_SinCarril_RiesgoAlto_ConElModoSuspendido_Sale (T-1281)', (t) => 
   const otro = brake().decidir({ command: `git push otro ${RAMA}`, cwd: d, sid: SID, home: h });
   assert.match((otro || {}).texto || '', /NO SALE/);
 });
+
+// 🔴 Falla con: un pedido de una corrida en un repo suspendido que todavía pide «Preparar el pull request» (T-1295), uno
+// fuera de la suspensión que deja de pedirlo, o el salteo que no queda anotado para la medición del dueño.
+test('SaveBrake_Pedido_ConElModoSuspendido_SaleSinPreparar (T-1295)', (t) => {
+  const h = home(t);
+  const a = repoConOrigin(t);
+  abrir(h, corrida(a));
+  const ruta = path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'suspension.js');
+  const real = require(ruta);
+  const conSuspension = (rige) => {
+    require.cache[require.resolve(ruta)].exports = { ...real, delPerfil: () => ({ activa: true, hasta: '2026-12-22', repos: ['repo'] }), rigeEn: () => rige };
+  };
+  t.after(() => { require.cache[require.resolve(ruta)].exports = real; });
+  // fuera de la suspensión, frena sin preparar como siempre
+  conSuspension(false);
+  assert.match((decide(h, 'gh pr create --fill', a) || {}).texto || '', SIN_PREPARAR);
+  // con la suspensión en el repo, el pedido no pide el paso: pregunta como cualquier pedido, y queda anotado
+  conSuspension(true);
+  const d = decide(h, 'gh pr create --fill', a);
+  assert.ok(d && !d.texto && d.pregunta, `sale sin preparar: ${JSON.stringify(d)}`);
+  assert.match(d.pregunta, ABRO);
+  const anotado = fs.readFileSync(path.join(real.carpeta(h), 'salteados.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.ok(anotado.some((f) => f.freno === 'preparar' && f.detalle === corrida(a).storyId), JSON.stringify(anotado));
+  // el empuje a la rama de trabajo, con código cambiado después de preparar, tampoco frena
+  abrir(h, preparada(a));
+  escribir(a, 'src/otro.js', 'module.exports = 2;\n');
+  assert.ok(!(decide(h, 'git push origin HEAD:refs/heads/wt/x', a) || {}).texto);
+});

@@ -351,10 +351,14 @@ function constanciasDeOtraRama(c, args, base, isControlApproval, extra = {}) {
   const { spawnSync } = require('child_process');
   // todas son lecturas: dentro de una decisión, la misma pregunta se contesta una vez (lib/bash-gate-decision-memo.js, T-1106)
   const git = (argv) => recordado('git', [base, ...argv].join('\0'), () => {
-    const r = spawnSync('git', ['-C', base, ...argv], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+    // (con lugar para la lista de un repo de formularios, donde main trae miles de archivos: pasado el tope de lectura,
+    // git no contestaba y el merge de main frenaba con «no pude ver qué constancias trae», T-1223)
+    const r = spawnSync('git', ['-C', base, ...argv], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, maxBuffer: 64 * 1024 * 1024 });
     return r.error || r.status !== 0 ? null : String(r.stdout);
   });
   const tramo = String(extra.tramo || '');
+  // en una carpeta donde git no puede correr no trae nada (`cd /repo; git merge …` desde fuera de todo repo, T-1223)
+  if (require('./bash-gate-no-repo.js').fueraDeTodoRepo({ c, carpeta: base, tramo, comando: extra.comando, unico: (extra.bases || {}).unico })) return [];
   const anidado = extra.anidado || (() => []);
   const commit = (ref) => (git(['rev-parse', '--verify', '-q', '--end-of-options', `${ref}^{commit}`]) || '').trim() || null;
   const out = [];

@@ -902,7 +902,7 @@ _firma_solo_lee() {
   _lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/skills/tycon-pipeline/scripts/lib/marker-command.js" || return 1
   [[ -f "$_lib" ]] && command -v "$HNODE" >/dev/null 2>&1 || return 1
   _salida="$(mktemp "${TMPDIR:-/tmp}/safety-guard-firma.XXXXXX" 2>/dev/null || env -u TMPDIR mktemp 2>/dev/null)" || return 1
-  printf '%s' "$CMD" | "$HNODE" "$_lib" --sign-gate >"$_salida" 2>/dev/null &
+  printf '%s' "$_c3_lee" | "$HNODE" "$_lib" --sign-gate >"$_salida" 2>/dev/null &
   _pid=$!
   # sin `sleep` (un PATH mínimo) no corta: matar al node antes de que conteste frenaría lo que sólo lee
   ( sleep 5 && kill -9 "$_pid" 2>/dev/null ) >/dev/null 2>&1 &
@@ -917,6 +917,8 @@ _sign_re='harness(\.js)?[^;&|]*[^[:alnum:]_-]sign([^[:alnum:]_-]|$)'
 # sin distinguir mayúsculas: en un disco que no las distingue, `HARNESS-SIGN.js` abre el mismo archivo
 shopt -s nocasematch
 _c3_firma=0; _c3_lib=0
+# lo que mira el lector de la biblioteca: el comando, o lo que queda sin los textos que sólo se escriben (T-1251)
+_c3_lee="$CMD"
 [[ "$_esc_cmd" =~ $_sign_re ]] && _c3_firma=1
 [[ "$_esc_cmd" == *harness-sign* ]] && _c3_lib=1
 shopt -u nocasematch
@@ -945,7 +947,7 @@ _sin_textos_que_se_escriben() {
 if [[ "$_c3_firma" == 1 || "$_c3_lib" == 1 ]] && [[ "$CMD" == *"<<"* ]] && _sin_textos_que_se_escriben; then
   # lo que queda se mira igual que el comando: sin continuaciones de renglón ni comillas
   _c3_resto="${_c3_sin_textos//$_esc_bscrlf/}"; _c3_resto="${_c3_resto//$_esc_bsnl/}"; _c3_resto="${_c3_resto//[\"\'\\\`]/}"
-  _c3_firma=0; _c3_lib=0
+  _c3_firma=0; _c3_lib=0; _c3_lee="$_c3_sin_textos"
   shopt -s nocasematch
   [[ "$_c3_resto" =~ $_sign_re ]] && _c3_firma=1
   [[ "$_c3_resto" == *harness-sign* ]] && _c3_lib=1

@@ -23,4 +23,5 @@ module.exports = Object.freeze([
   'approvals.local_commit',
   'coordination.max_running_prs',
   'approvals.suspended_until',
+  'short_path.harness_tests',
 ]);

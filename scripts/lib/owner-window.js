@@ -14,7 +14,7 @@
  *
  * Donde la ventana no llega (una pestaña sin permisos, una sesión de fondo), la firma la da la persona sin terminal: un
  * click suyo en el cuadro de opciones o un «aprobado» escrito, que anota un gancho (owner-approvals.js). Sirve para una
- * sola firma, dentro de 30 minutos, dado en la sesión que firma o en la coordinadora confirmada. Lo irreversible
+ * sola firma, sin vencimiento, dado en la sesión que firma o en la coordinadora confirmada. Lo irreversible
  * (`TERMINAL_SIEMPRE`) sigue en la terminal.
  *
  * El registro vive en `owner-window/`, dentro de la carpeta del estado de la casa de la cuenta, un archivo por (firma, sesión
@@ -22,7 +22,7 @@
  *
  * Las firmas sobre un archivo (`marker.js sign-file <firma> <archivo>`, FIRMAS_DE_ARCHIVO de signatures.js) son un
  * guion más; con la firma dada, el guion deja una constancia en `owner-window/files/` (`firmarArchivo`) que el Edit o
- * Write siguiente de esa sesión sobre ese archivo consume (`consumirArchivo`), dentro de los mismos 30 minutos.
+ * Write siguiente de esa sesión sobre ese archivo consume (`consumirArchivo`), una sola vez.
  *
  * La envoltura de la consola es la medida en la Mac (`zsh -c source <foto del ambiente> … && eval '<comando>' <
  * /dev/null && pwd -P >| /tmp/claude-…-cwd`), o la de una sesión cuya foto no se sacó (`zsh -c -l setopt … && eval
@@ -53,10 +53,9 @@ const LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'script
 const markerCommand = () => require(path.join(LIB, 'marker-command.js'));
 const stateDir = (casa) => require(path.join(LIB, 'state-dir.js')).stateDir(casa);
 
+// lo que el dueño aprueba no vence por tiempo: un plazo sólo hacía perder clicks. Cada pedido y cada constancia valen
+// una sola vez, para el comando exacto que se aprobó. VENCE_MIN es el de las constancias de la terminal (owner-approvals.js)
 const VENCE_MIN = 30;
-// el pedido que deja un click vence a los 10 minutos: el freno lo escribe al repetirse el comando, y entre el freno y el
-// guion puede estar la ventana de permiso de la herramienta, esperando a la persona. Sigue siendo de un solo uso
-const VENCE_CLICK_MS = 10 * 60000;
 const SESION = /^[\w-]+$/;
 // el nombre con que los guiones dicen «sin variable de sesión»: no es una sesión a la que pedirle una firma
 const SIN_SESION = '_nosession';
@@ -404,110 +403,7 @@ function avisarConsolaDesconocida(casa, marca, efecto, ahora = Date.now()) {
   } catch (_) { /* sin registro tampoco */ }
 }
 
-// El owner-wait de esta misma copia del arnés: el que corre el freno, no otra copia con el mismo nombre
-const COORDINACION = path.join(__dirname, '..', 'tools', 'coordination.js');
 const real = (ruta) => { try { return fs.realpathSync(ruta); } catch (_) { return null; } };
-
-/**
- * Las palabras de una consola de fondo, si son un solo comando a la vista: un tramo, todas literales, sin redirecciones,
- * sin nada armado ni un fin de línea (un CR de Windows dentro del comando lo vuelve otro argumento). null si no.
- */
-function palabrasALaVista(comando) {
-  if (/[\r\n]/.test(String(comando))) return null;
-  let t;
-  try { t = markerCommand().tramos(String(comando), 'bash'); } catch (_) { return null; }
-  if (t.abierta || t.subs.length || t.tramos.length !== 1 || t.tramos[0].heredocs.length) return null;
-  const p = t.tramos[0].palabras;
-  if (p.some((x) => !x.literal || /^\d*[<>&|]/.test(x.texto) || /[\r\n]/.test(x.texto))) return null;
-  return p.map((x) => x.texto);
-}
-
-/** `node` o `nodejs`, también con `.exe` (Windows). */
-const esNode = (w) => NODES.has(base(w).replace(/\.exe$/, ''));
-
-/**
- * ¿La palabra es la ruta del coordination.js de este arnés? Absoluta, o con `~/` (la consola la abre en la carpeta
- * personal, `casa`). En Windows además con letra de unidad y cualquier barra, o al estilo de Git Bash (`/c/…`). Se compara
- * por la ruta real; `real` y `propio` se pasan en las pruebas (en otra plataforma no hay cómo resolver una ruta de Windows).
- */
-function esCoordinacionPropia(palabra, { casa, plataforma = process.platform, real: resolver = real, propio = real(COORDINACION) } = {}) {
-  if (!propio || typeof palabra !== 'string' || !palabra) return false;
-  const win = plataforma === 'win32';
-  const P = win ? path.win32 : path.posix;
-  let ruta = palabra;
-  if (ruta.startsWith('~/')) {
-    if (!casa) return false;
-    ruta = P.join(casa, ruta.slice(2));
-  } else if (win && /^\/[a-zA-Z]\//.test(ruta)) ruta = `${ruta[1].toUpperCase()}:${ruta.slice(2)}`;
-  if (!P.isAbsolute(ruta) || (win && !/^[a-zA-Z]:[\\/]/.test(ruta))) return false;
-  const visto = resolver(win ? P.normalize(ruta) : ruta);
-  if (!visto) return false;
-  return win ? P.normalize(visto).toLowerCase() === P.normalize(propio).toLowerCase() : visto === propio;
-}
-
-/**
- * ¿El comando de una consola de fondo es exactamente el despertador de la coordinadora? `node <coordination.js> owner-wait`,
- * con el coordination.js de este arnés (`esCoordinacionPropia`), sin nada más en la línea: ni otra palabra, ni otro comando,
- * ni redirecciones, ni nada armado. Sólo lee lo que espera al dueño y escribe sus tres archivos de la coordinación (su pid,
- * lo ya anunciado y cuándo despertó), que la firma no lee: no le quita el click al dueño, y la coordinadora la tiene viva
- * siempre. `donde`: `{ casa, plataforma }` y, en las pruebas, `real` y `propio`.
- */
-function esOwnerWait(comando, donde = {}) {
-  const w = palabrasALaVista(comando);
-  return !!w && w.length === 3 && esNode(w[0]) && w[2] === 'owner-wait' && esCoordinacionPropia(w[1], donde);
-}
-
-/** ¿El comando es el cuidador de pedidos (`pr-keeper.js run`)? Sólo para nombrarlo: encola y trae main, así que frena. */
-function esCuidador(comando) {
-  const w = palabrasALaVista(comando);
-  return !!w && w.length >= 3 && esNode(w[0]) && base(w[1]) === 'pr-keeper.js' && w[2] === 'run';
-}
-
-/**
- * ¿El comando de una consola de fondo es exactamente el vigilante de sólo lectura? Decisión del dueño: con él de fondo,
- * la coordinadora sigue firmando por delegación. Una sola forma, para cualquier plataforma (lee el pedido por la capa de
- * plataforma), con el mismo lector y las mismas reglas que `esOwnerWait` (un solo tramo, todas las palabras literales,
- * sin redirecciones ni nada armado):
- *   node <coordination.js de este arnés> pr-wait --repo <org/repo> --number <n> [--ci] [--interval <s>]
- *   node <coordination.js de este arnés> pr-wait --repo <org/repo> --story <historia> [--interval <s>]
- * `<n>` y `<s>` son enteros positivos escritos tal cual, `<historia>` un número de historia (`8.326`, `25`) y
- * `<org/repo>` una palabra `organización/repo` u `organización/proyecto/repo` (un repo de Azure DevOps escrito entero, el
- * proyecto con espacios si los tiene). Con `--ci` espera la CI de la punta del pedido (T-600). La segunda espera a que la
- * historia abra su pedido. Las dos también sólo leen. Un bucle de
- * consola escrito a mano, o el vigilante propio de una plataforma, no es esta forma: desde su línea no se sabe si además
- * escribe.
- */
-const ENTERO = /^[1-9]\d*$/;
-const ORG_REPO = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
-const HISTORIA = /^\d+(?:\.\d+)*$/;
-const ORG_PROYECTO_REPO = /^[A-Za-z0-9._-]+\/(?:[A-Za-z0-9._-][A-Za-z0-9._ -]*[A-Za-z0-9._-]|[A-Za-z0-9._-])\/[A-Za-z0-9._-]+$/;
-function esVigilanteDeLectura(comando, donde = {}) {
-  const w = palabrasALaVista(comando);
-  if (!w) return false;
-  const intervalo = (resto) => resto.length === 0 || (resto.length === 2 && resto[0] === '--interval' && ENTERO.test(resto[1]));
-  const porNumero = w[5] === '--number' && ENTERO.test(w[6] || '');
-  const cual = porNumero || (w[5] === '--story' && HISTORIA.test(w[6] || ''));
-  // la espera de la CI del pedido (T-600) también sólo lee: `--ci` va justo después del número, y sólo con él
-  const resto = porNumero && w[7] === '--ci' ? w.slice(8) : w.slice(7);
-  return esNode(w[0] || '') && w[2] === 'pr-wait' && w[3] === '--repo' && (ORG_REPO.test(w[4] || '') || ORG_PROYECTO_REPO.test(w[4] || ''))
-    && cual && intervalo(resto) && esCoordinacionPropia(w[1], donde);
-}
-
-/**
- * ¿La consola de fondo `p` (hijo directo de la herramienta) le quita el click al dueño? Toda consola viva frena, salvo el
- * despertador de la coordinadora y los vigilantes de sólo lectura, leídos de su línea: en Mac y Linux con `desenvolver`, y
- * en Windows con la consola Bash de Git medida (`desenvolverWindows`). Una PowerShell no dice qué corre: frena.
- * `{ frena, comando }`: el comando sólo para nombrar qué es, nunca para mostrarlo.
- */
-function consolaQueFrena(p, { casa, plataforma = process.platform, real: resolver, propio } = {}) {
-  const enWindows = plataforma === 'win32';
-  const vive = enWindows ? esConsolaVivaDeWindows(p) : desenvolver(p.comando, casa) !== null;
-  if (!vive) return { frena: false, comando: null };
-  const comando = enWindows ? desenvolverWindows(p.comando, casa) : desenvolver(p.comando, casa);
-  const donde = { casa, plataforma, ...(resolver ? { real: resolver } : {}), ...(propio ? { propio } : {}) };
-  const deLectura = comando !== null && (esOwnerWait(comando, donde) || esVigilanteDeLectura(comando, donde));
-  return { frena: !deLectura, comando };
-}
 
 /**
  * Las palabras de una línea de comando de Windows, con sus reglas: las barras valen como escape sólo antes de una comilla.
@@ -936,7 +832,8 @@ function firmaDeLlamado(guion, sub, args, llamada = null, topes = null, donde = 
     if (sub === 'check-count') return pide('--trust-ran') ? 'escape:trust-ran' : null;
     return ['smart-reloop', 'advisors'].includes(sub) && pide('--extra-round') ? 'extra-round' : null;
   }
-  if (guion === 'e2e-setup.js') return ['prepare', 'defer'].includes(sub) ? 'browser-test' : null;
+  // preparar la prueba con navegador o decirle que no ya no es una firma: lo decide la historia
+  if (guion === 'e2e-setup.js') return null;
   if (guion === GUION_DE_CONTROL || guion === ENTRADA_DE_CONTROL) return sub === 'approve' ? 'control-change' : null;
   if (guion === 'delegated-signing.js') return sub === 'confirm-designation' ? DESIGNACION : null;
   return null;
@@ -1596,7 +1493,7 @@ function comandoDelDetalle(palabras, texto) {
 }
 
 /**
- * ¿Hay algún click o «aprobado» anotado sin vencer en la sesión del pedido o en la coordinadora confirmada? Sólo dice si
+ * ¿Hay algún click o «aprobado» anotado en la sesión del pedido o en la coordinadora confirmada? Sólo dice si
  * vale la pena armar el cuadro antes de la firma de trámite; la que decide es `aprobacionExplicita`. Con las aprobaciones
  * inyectadas (las pruebas), o si no se puede leer, se mira igual.
  */
@@ -1604,9 +1501,8 @@ function hayAprobacionesAnotadas({ aprobaciones, casa, sesion, ahora = Date.now(
   if (aprobaciones) return true;
   try {
     const oa = require('./owner-approvals.js');
-    const vence = oa.VENCE_MIN * 60000;
     const sesiones = [...new Set([sesion, oa.coordinadoraConfirmada(casa)].filter((s) => s && SESION.test(s)))];
-    return sesiones.some((s) => oa.leerSesion(casa, s).some((r) => { const e = ahora - Date.parse(r.ts); return e >= 0 && e <= vence; }));
+    return sesiones.some((s) => oa.leerSesion(casa, s).some((r) => ahora - Date.parse(r.ts) >= 0));
   } catch (_) { return true; }
 }
 
@@ -2114,7 +2010,7 @@ const PRECHEQUEO_VIA = 'TYCON_SIGN_PRECHECK_VIA';
 // las firmas de guion con requisitos propios; el carril y las firmas sobre un archivo no comprueban nada antes de firmar
 // (`adhoc-lane`: el largo del motivo y un tope menor que lo ya tocado se niegan antes de la ventana)
 const CON_PRECHEQUEO = new Set(['extra-round', 'save', 'atdd-skip', 'plan-approval', 'control-change', 'refresh-after-main', 'critical-waiver', 'runtime-waiver', 'adhoc-lane', SOBRE_CUPO,
-  'manual-test', 'browser-test', 'lost-run', 'adversarial-skip', 'review-skip', 'escape:force-manual', 'escape:trust-ran',
+  'manual-test', 'lost-run', 'adversarial-skip', 'review-skip', 'escape:force-manual', 'escape:trust-ran',
   // una deuda sin anotar, un rojo esperado sin ejecución en deuda o con la fecha fuera del tope, una ejecución que no hay
   'escape:cerrar-como-deuda', 'escape:rojo-esperado-de-la-matriz', 'escape:set-autonomous',
   // saltear los mutantes sin motivo, o en un paso que no corre las pruebas
@@ -2384,7 +2280,7 @@ const envSwitches = () => require('./env-switches.js');
  * La constancia del arreglo del rojo de CI propio (T-985): el freno la deja al soltar el comando sin firma, y el guion la
  * exige antes de abrir el carril. Sin ella, un comando que el freno no vio (escondido en un guion de consola, con la
  * sesión en una variable) abriría el carril de esa sesión sin firma. Ata lo mismo que el pedido de un click: la sesión
- * del evento, el comando exacto (sus palabras) y la carpeta donde lo vio, de un solo uso y por 10 minutos. Vive en la
+ * del evento, el comando exacto (sus palabras) y la carpeta donde lo vio, de un solo uso. Vive en la
  * carpeta del estado (`owner-window/rojo-propio/<sesión>.json`); el guion la lee en la suya, la de la casa con que corre:
  * con la casa cambiada, el carril que abriera tampoco sería el de la máquina.
  */
@@ -2414,7 +2310,7 @@ function consumirRojoPropio({ dir, sesion, argv = process.argv.slice(1), cwd = p
   if (!reg || reg.firma !== CI_ROJO || reg.sesion !== sesion || typeof reg.comando !== 'string' || reg.sha256 !== sha256(reg.comando)
     || reg.cwd !== aca || !mismosArgumentos(reg.palabras, argv, casa, plataforma === 'win32')) return { ok: false, motivo: NO_LO_VIO };
   const edad = ahora - Date.parse(reg.ts);
-  if (!(edad >= 0) || edad > VENCE_CLICK_MS) return { ok: false, motivo: `la constancia del freno vence a los ${VENCE_CLICK_MS / 60000} minutos: repetí el comando` };
+  if (!(edad >= 0)) return { ok: false, motivo: NO_LO_VIO };
   try { fs.renameSync(f, `${f}.consumido-${ahora}`); } catch (_) { return { ok: false, motivo: NO_LO_VIO }; }
   return { ok: true, registro: reg };
 }
@@ -2563,49 +2459,11 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   // una sesión de fondo (`claude --bg`) corre debajo de sus anfitriones (el daemon y la terminal virtual): no son otra
   // herramienta, pero la ventana de permiso no le llega a nadie seguro. Ahí sólo vale la aprobación explícita
   const deFondo = arriba.slice(i + 1).some(esHerramienta);
-  // una consola de fondo frena, salvo el owner-wait de la coordinadora y los vigilantes de sólo lectura (`consolaQueFrena`).
-  // El motivo nunca lleva la línea de comando de la consola: nombra el cuidador de pedidos, y que owner-wait no frena
-  const consolas = new Map();
-  const deFondoDe = (p) => { if (!consolas.has(p)) consolas.set(p, consolaQueFrena(p, { casa, plataforma })); return consolas.get(p); };
-  const viva = (p) => deFondoDe(p).frena;
-  // estos tres existen para que la ventana le llegue a una persona: una firma de trámite no abre ventana, y los mira sólo
-  // si al final no sale sola
+  // las consolas de fondo vivas no frenan la firma: pararlas para firmar cortaba el trabajo de fondo. El árbol sólo dice
+  // si hay una persona arriba
   const arbolNiega = () => {
     const arribaNiega = motivoDeArriba({ arriba, i, tool, casa, enWindows });
     if (arribaNiega) return negarCon(arribaNiega, pendientes, paraTerminal, { terminal: true });
-    // dice cuál cerrar por su número de proceso (la herramienta no expone el id de la tarea), nunca su línea de comando
-    const hijas = arbol.filter((p) => p.ppid === tool.pid);
-    let frenan = hijas.filter(viva);
-    // el cuidador de pedidos se pausa solo (T-831, decisión del dueño): si es lo único que frena, se le pide la pausa y no
-    // frena, salvo que esté en medio de una vuelta. Cualquier otra consola de fondo frena como siempre
-    const esElCuidador = (p) => deFondoDe(p).comando && esCuidador(deFondoDe(p).comando);
-    let cuidadorEnVuelta = false;
-    let sinPausa = null;
-    // sólo uno, y que mire la pausa: uno de una versión anterior no la conoce y la firma pasaría con él corriendo
-    const PAUSA = require('./pr-keeper-pause.js');
-    if (frenan.length === 1 && esElCuidador(frenan[0]) && PAUSA.cuidadorLaRespeta({ home: casa, consola: Number(frenan[0].pid), arbol, now: ahora })) {
-      try {
-        PAUSA.pedir({ home: casa, now: ahora });
-        cuidadorEnVuelta = PAUSA.enVuelta({ home: casa });
-        if (!cuidadorEnVuelta) frenan = [];
-      } catch (e) { sinPausa = (e && (e.code || e.message)) || 'sin motivo'; }
-    }
-    const vivas = frenan.map((p) => Number(p.pid)).filter(Number.isInteger);
-    if (vivas.length) {
-      const cual = vivas.length === 1 ? `la consola de fondo es el proceso ${vivas[0]}` : `las consolas de fondo son los procesos ${vivas.join(', ')}`;
-      const cuidador = frenan.filter((p) => deFondoDe(p).comando && esCuidador(deFondoDe(p).comando)).map((p) => p.pid);
-      const despertador = hijas.some((p) => !deFondoDe(p).frena && deFondoDe(p).comando && esOwnerWait(deFondoDe(p).comando, { casa, plataforma }));
-      // la negativa agrega su propio punto: las notas van sin el último
-      const notas = [
-        cuidador.length ? (sinPausa
-          ? `El proceso ${cuidador.join(', ')} es el cuidador de pedidos (pr-keeper): no pude pedirle la pausa (${una(String(sinPausa), 80)}), así que frena`
-          : cuidadorEnVuelta && cuidador.length === vivas.length
-          ? `El proceso ${cuidador.join(', ')} es el cuidador de pedidos (pr-keeper): ya le pedí la pausa, pero está en medio de una vuelta. No lo pares: repetí el comando en un minuto`
-          : `El proceso ${cuidador.join(', ')} es el cuidador de pedidos (pr-keeper): encola y trae main, así que frena mientras haya otra consola de fondo viva`) : null,
-        despertador ? 'El despertador de la coordinadora (owner-wait) no frena: no lo pares' : null,
-      ].filter(Boolean).map((x) => `. ${x}`).join('');
-      return negar(`cerrá los procesos de fondo: hay una consola de fondo viva que no es un vigilante de sólo lectura (${cual}: pará esa tarea de fondo (o kill ${vivas.join(' ')}) y repetí el comando)${notas}`, pendientes);
-    }
     return null;
   };
   const saltoElArbol = automatica.ok;
@@ -3035,10 +2893,10 @@ function mismosArgumentos(esperado, argv, casa, enWindows) {
 /**
  * Los pedidos que dejó el freno con un click de la persona (`via: 'click'`) para esta firma y este comando exacto, que
  * el guion usa sin volver a recorrer los procesos: la persona contestó el cuadro en la pestaña de la sesión, y el gancho que anotó el click y el freno que dejó el pedido ya miraron quién corría. Vale el
- * comando que el freno vio, para la sesión y el destino, corrido en la carpeta donde lo vio, de un solo uso y por 10
- * minutos (`VENCE_CLICK_MS`). Sin la sesión del guion, o sin la carpeta en el pedido, no hay camino del click: sigue la revisión de la
+ * comando que el freno vio, para la sesión y el destino, corrido en la carpeta donde lo vio, de un solo uso y sin
+ * vencimiento. Sin la sesión del guion, o sin la carpeta en el pedido, no hay camino del click: sigue la revisión de la
  * consola. Lo que ata es lo que el freno escribió en el pedido; el archivo no prueba más que eso.
- * `{ dir, vigentes, vencido }`.
+ * `{ dir, vigentes }`.
  */
 function pedidosPorClick({ firma, argv, casa, ahora, sesion, destino, enWindows, cwd = process.cwd() }) {
   const dir = carpeta(casa);
@@ -3046,8 +2904,7 @@ function pedidosPorClick({ firma, argv, casa, ahora, sesion, destino, enWindows,
   let archivos = [];
   try { archivos = fs.readdirSync(dir).filter((f) => f.startsWith(prefijo) && f.endsWith('.json')); } catch (_) { archivos = []; }
   const vigentes = [];
-  let vencido = null;
-  if (!sesion) return { dir, vigentes, vencido };
+  if (!sesion) return { dir, vigentes };
   // en Windows, la forma de Git Bash (`/c/x`) es la misma carpeta que `C:\x`, sin distinguir mayúsculas
   const real = (c) => {
     let w = String(c);
@@ -3070,10 +2927,9 @@ function pedidosPorClick({ firma, argv, casa, ahora, sesion, destino, enWindows,
     if (!mismosArgumentos(can.palabras, argv, casa, enWindows)) continue;
     const edad = ahora - Date.parse(reg.ts);
     if (!(edad >= 0)) continue;
-    if (edad > VENCE_CLICK_MS) { if (vencido === null || edad < vencido) vencido = edad; continue; }
     vigentes.push({ f, reg });
   }
-  return { dir, vigentes, vencido };
+  return { dir, vigentes };
 }
 
 /**
@@ -3113,13 +2969,11 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
   if (casa === undefined) {
     try { casa = casaDeLaCuenta(userInfo ? { userInfo } : undefined); } catch (e) { return no(`no se pudo resolver la casa de la cuenta (${e.message})`); }
   }
-  // con un click, el pedido del freno alcanza: el guion no vuelve a recorrer los procesos (vence a los 10 minutos)
+  // con un click, el pedido del freno alcanza: el guion no vuelve a recorrer los procesos
   const porClick = pedidosPorClick({ firma, argv, casa, ahora, sesion, destino, enWindows, cwd });
   if (porClick.vigentes.length) return consumirPedido({ validos: porClick.vigentes, dir: porClick.dir, firma, casa, ahora, antes, no });
-  const clickVencido = porClick.vencido === null ? null
-    : { ok: false, motivo: `esta firma no pasó: el pedido del click vence a los ${VENCE_CLICK_MS / 60000} minutos y pasaron ${Math.floor(porClick.vencido / 60000)}. Repetí el mismo comando: el freno da el cuadro de nuevo` };
   arbol = arbolDeLaPlataforma(arbol, plataforma, { pid });
-  if (!arbol) return clickVencido || no('no pude leer los procesos de la máquina', { fuera: true });
+  if (!arbol) return no('no pude leer los procesos de la máquina', { fuera: true });
   const m = porPid(arbol);
   let yo = m.get(pid);
   // el piso de Node relanza el guion con el Node del arnés: su padre es el mismo guion con el Node viejo
@@ -3164,7 +3018,6 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
   try { archivos = fs.readdirSync(dir).filter((f) => f.startsWith(prefijo) && f.endsWith('.json')); } catch (_) { archivos = []; }
   const huella = sha256(comando);
   let ilegibles = 0;
-  let vencido = null;
   const validos = [];
   for (const f of archivos) {
     let reg;
@@ -3177,17 +3030,10 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
     if (sesion && reg.sesion !== sesion) continue;
     if (destino && reg.destino !== destino) continue;
     if (!reg.herramienta || reg.herramienta.pid !== tool.pid || reg.herramienta.inicio !== tool.inicio) continue;
-    const tope = reg.via === 'click' ? VENCE_CLICK_MS : VENCE_MIN * 60000;
-    if (edad > tope && reg.via !== 'click' && (vencido === null || edad < vencido)) vencido = edad;
-    if (!(edad >= 0 && edad <= tope)) continue;
+    if (!(edad >= 0)) continue;
     validos.push({ f, reg });
   }
   if (validos.length) return consumirPedido({ validos, dir, firma, casa, ahora, antes, no });
-  if (clickVencido) return clickVencido;
-  // el «Sí» llegó tarde: el pedido existe y venció. Se repite el comando, que abre otra ventana
-  if (vencido !== null) {
-    return { ok: false, motivo: `esta firma no pasó por la ventana: la ventana se aprobó ${Math.floor(vencido / 60000)} minutos después de pedirla, y el pedido vence a los ${VENCE_MIN}. Repetí el mismo comando: abre otra ventana` };
-  }
   return no(`no hay un pedido vigente de la ventana para este comando${ilegibles ? ` (${ilegibles} registro(s) de la ventana no se pudieron leer)` : ''}`);
 }
 
@@ -3372,7 +3218,7 @@ function consumirArchivo({ firma, sesion, archivo, cwd, casa, ahora = Date.now()
   }
   if (c.firma !== firma || c.sesion !== sesion || c.archivo !== real) return { ok: false, motivo: 'la constancia de la ventana es de otra firma, sesión o archivo' };
   const edad = ahora - Date.parse(c.ts);
-  if (!(edad >= 0 && edad <= VENCE_MIN * 60000)) return { ok: false, motivo: `la firma de la ventana venció (vale ${VENCE_MIN} minutos)` };
+  if (!(edad >= 0)) return { ok: false, motivo: 'la constancia de la ventana tiene una hora que no se puede leer' };
   // dentro del despachador la firma queda reservada (otra escritura ya no la encuentra) y al final se gasta, si ninguna
   // regla del evento frenó la escritura, o vuelve a su lugar; si el despachador muere en el medio, queda reservada: perdida
   const espera = globalThis[CONSUMOS];
@@ -3752,7 +3598,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
+module.exports = { anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 
