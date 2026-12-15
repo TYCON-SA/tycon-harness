@@ -4,9 +4,7 @@
  *
  * Responsabilidad: los comandos dentro de otros: los `sed` y las zonas que tocan, las carpetas de los `cd` y lo que borra un comando.
  *
- * El código viene de on-bash-write-gate.js tal cual, salvo dos reescrituras mecánicas: los `require` locales van
- * relativos a esta carpeta, y las rutas que salían de la carpeta de los guiones suben un nivel más. Cada parte carga
- * sólo las de abajo (la red primero; el despachador, todas).
+ * Cada parte carga sólo las de abajo (la red primero; el despachador, todas).
  */
 
 const fs = require('fs');
