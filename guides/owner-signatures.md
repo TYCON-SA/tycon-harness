@@ -78,7 +78,7 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | --- | --- | --- | --- | --- |
 | `plan-approval` | 1 · rutina | dev y mantenimiento | aprobar el plan (nivel 2 si la historia es delicada: lo calcula risk-class, y entonces el plan y su maqueta los aprueba sólo el dueño, con su click o su «aprobado», aunque el perfil nombre plan-approval:delicada; el nivel 1 lo aprueba también el veredicto aprobado de la revisión automática, con o sin coordinadora, salvo con plan_review.routine_approval: person) | `plan-approval` |
 | `save` | 1 · rutina | dev y mantenimiento | guardar: commit, push y pull requests, si ningún commit toca algo de lo sensible | `save` |
-| `browser-test:prepare` | 1 · rutina | dev y mantenimiento | preparar la prueba con navegador | `browser-test` |
+| `browser-test:prepare` | 1 · rutina | dev y mantenimiento | preparar la prueba con navegador (ya no se pide: lo decide la historia, y e2e-setup.js corre sin firma) | `browser-test` |
 | `adhoc-lane` | 1 · rutina | dev y mantenimiento | abrir un arreglo rápido sin historia, dentro del cupo (el de riesgo bajo, sólo pruebas, documentación o guiones del arnés sin cambio de datos, lo firma la coordinadora designada por defecto; el perfil lo vuelve sólo del dueño con approvals.owner_only) | `adhoc-lane` |
 | `adhoc-lane:ci-rojo` | 1 · rutina | dev y mantenimiento | abrir el arreglo de un rojo de CI de un pull request abierto, sin plan ni revisores (hasta 3 archivos, pruebas incluidas; antes de guardar corren los controles de CI en local y las pruebas tocadas; el de su propio pull request lo abre la sesión sin firma, y esta firma se pide sólo para otra sesión) | `adhoc-lane:ci-rojo` |
 | `compare-waiver` | 1 · rutina | dev y mantenimiento | eximir de la comparación con main a un comando que la historia modifica (la firma la coordinadora designada por defecto; el perfil la vuelve sólo del dueño con approvals.owner_only) | `compare-waiver` |
@@ -95,7 +95,7 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | `critical-waiver` | 2 · excepción | dev y mantenimiento | eximir un hallazgo crítico | `critical-waiver` |
 | `runtime-waiver` | 2 · excepción | dev y mantenimiento | aceptar un criterio imposible de probar en vivo, o eximir la historia entera | `runtime-waiver`, `escape:dod_runtime_exempt` |
 | `manual-test` | 2 · excepción | dev y mantenimiento | marcar un criterio como probado a mano | `manual-test`, `escape:ALLOW_DOD_EVIDENCE_WRITE` |
-| `browser-test:no` | 2 · excepción | dev y mantenimiento | decir que no a la prueba con navegador | `browser-test` |
+| `browser-test:no` | 2 · excepción | dev y mantenimiento | decir que no a la prueba con navegador (ya no se pide: la respuesta de la persona queda en la historia, sin firma) | `browser-test` |
 | `adversarial-skip` | 2 · excepción | dev y mantenimiento | saltear el pase adversarial | `adversarial-skip`, `escape:TYCON_NO_DEEP_REVIEW`, `escape:no-deep-review` |
 | `atdd-skip` | 2 · excepción | dev y mantenimiento | saltear «pruebas primero» en una ejecución | `atdd-skip` |
 | `review-skip` | 2 · excepción | dev y mantenimiento | contestar «skip» a la pregunta de si correr el pase adversarial sobre el código (sólo el dueño: su ventana, su click o su «aprobado») | `review-skip` |
@@ -191,7 +191,7 @@ Quedan sólo del dueño, aunque un perfil las liste: `control-change` y todo el 
 `designation-confirm` y `designation-withdraw`; `adhoc-lane:datos` y `adhoc-lane:sobre-cupo`; `escape:DOD_BYPASS`; `adversarial-skip` (con
 `escape:TYCON_NO_DEEP_REVIEW` y `escape:no-deep-review`); `atdd-skip`; `escape:TYCON_TEST_GATE`; `escape:story-skill-bypass`;
 `escape:dod_runtime_exempt`; `escape:advisors_exempt`; `runtime-waiver` (aceptar un criterio imposible de probar
-en vivo: tampoco sale como trámite); y decir que no a la prueba con navegador (`browser-test`).
+en vivo: tampoco sale como trámite).
 
 La firma de una exención (`escape:dod_runtime_exempt`, `escape:advisors_exempt`) deja además su constancia en el repo de
 la historia, en `.tycon/exemptions.jsonl`, y se commitea con ella: el portón del commit y el de CI frenan una exención
@@ -643,7 +643,7 @@ vuelve a pedir la firma del dueño.
 | `compare-waiver` | eximir de la comparación con main a un comando que la historia modifica | `marker.js compare-waiver --story <S> --command <candidato> --reason <R>` | sí | `marker.js compare-waiver --story <S> --command <candidato> --reason <R> --terminal` |
 | `write-after-release` | liberar el freno que sigue a una mirada fallida de lo que escribió un comando | `marker.js release-write-after --for-session <S> --reason <R>` | sí | `marker.js release-write-after --for-session <S> --reason <R> --terminal` |
 | `manual-test` | marcar un criterio como probado a mano | `marker.js mark-tested --acs` | sí | `marker.js mark-tested --acs --terminal` |
-| `browser-test` | preparar la prueba con navegador, o decirle que no | `e2e-setup.js prepare (o defer --no)` | sí | `e2e-setup.js prepare --terminal (o defer --no --terminal)` |
+| `browser-test` | preparar la prueba con navegador, o decirle que no | `e2e-setup.js prepare (o defer --no), sin firma: ya no se pide` | sí | `no hace falta: corre sin firma` |
 | `lost-run` | dar por perdida una ejecución y cerrarla | `marker.js clear-session --lost (o restore)` | sí | `marker.js clear-session --lost --terminal (o restore --terminal)` |
 | `lost-run:particion` | cerrar una ejecución perdida que la partición de su historia en tandas dejó sin objeto | `marker.js clear-session <S> --lost --partition` | sí | `marker.js clear-session <S> --lost --partition --terminal` |
 | `adversarial-skip` | saltear el pase adversarial con constancia | `marker.js sign-adversarial-skip --story <S> --reason <R>` | no, en la pestaña de esa sesión | `marker.js sign-adversarial-skip --story <S> --reason <R> --terminal` |
@@ -1060,7 +1060,7 @@ arreglo rápido. Pasan por los mismos controles que la delegación de la coordin
 
 La regla vale para toda firma que sale sin persona, por «hecho y avisado» o por la delegación: pasa por el control
 previo de su guion, y una firma cuyo guion no trae ese control no sale por esas vías (pide el click). Lo que el perfil
-puede delegar y no tenía control propio (eximir de la comparación con main, preparar la prueba con navegador, cerrar
+puede delegar y no tenía control propio (eximir de la comparación con main, cerrar
 una ejecución que la partición de su historia dejó sin objeto) sale sólo con una historia de rutina. Un evento de la
 herramienta que no dice el modo de la pestaña cuenta como una pestaña sin permisos.
 

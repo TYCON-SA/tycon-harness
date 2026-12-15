@@ -512,7 +512,6 @@ test('T21 FrenoDeSeguridad_FirmasPasanPorOwnerWindow @story-8.139 @ac-7 @ac-13 @
     [`${marker} clear-session ses-b --lost`, null],
     [`${marker} restore ses-b`, null],
     [`node ${skills}/pipeline.js smart-reloop --iter 3 --extra-round`, 'pipeline.js'],
-    [`node ${skills}/e2e-setup.js prepare --repo /r --story s.md`, 'e2e-setup.js'],
     // con barras normales: sin comillas, bash borra las barras invertidas de Windows y el comando no correría el guion
     [`bash ${path.join(RAIZ, 'scripts', 'ci', 'run-base-controls.sh').split(path.sep).join('/')} approve`, 'run-base-controls.sh approve'],
   ];
@@ -529,8 +528,9 @@ test('T21 FrenoDeSeguridad_FirmasPasanPorOwnerWindow @story-8.139 @ac-7 @ac-13 @
     const esc = freno(`cd /tmp && ${c}`, { home: nuevaHome() });
     assert.strictEqual(esc.status, 2, `cd …&& ${c}: ${esc.stdout}${esc.stderr}`);
   }
-  // un paso que no es una firma sigue pasando
+  // un paso que no es una firma sigue pasando, y preparar la prueba con navegador ya no es una firma
   assert.strictEqual(freno(`${marker} complete-step implement`, { home: nuevaHome() }).status, 0);
+  assert.strictEqual(freno(`node ${skills}/e2e-setup.js prepare --repo /r --story s.md`, { home: nuevaHome() }).status, 0);
 });
 
 test('T15 SafetyEscape_SinEscape_NoLlamaANode — la ventana sólo se consulta cuando el comando trae un escape', () => {
@@ -1881,7 +1881,6 @@ test('T28 FrenoDeSeguridad_RenglonForjado_NoApruebaNada @story-8.139 @ac-28 — 
   const SCRIPTS = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts');
   const M = path.join(SCRIPTS, 'marker.js');
   const P = path.join(SCRIPTS, 'pipeline.js');
-  const E = path.join(SCRIPTS, 'e2e-setup.js');
   const C = path.join(RAIZ, 'scripts', 'ci', 'run-base-controls.sh');
   const D = path.join(RAIZ, 'scripts', 'lib', 'delegated-signing.js');
   const { arbolDelGuion } = require('./lib/window-passed.js');
@@ -1894,7 +1893,6 @@ test('T28 FrenoDeSeguridad_RenglonForjado_NoApruebaNada @story-8.139 @ac-28 — 
     ['critical-waiver', ['node', M, 'waive-critical', '--rule', 'SEC-C1', '--reason', 'lo cubre otra capa']],
     ['runtime-waiver', ['node', M, 'runtime-waiver', '/r/specs/story-9.99.md', '--acs', '1']],
     ['manual-test', ['node', M, 'mark-tested', '--acs', '3']],
-    ['browser-test', ['node', E, 'prepare', '--repo', '/r', '--story', 's.md']],
     ['lost-run', ['node', M, 'clear-session', 'ses-b', '--lost']],
     ['lost-run:particion', ['node', M, 'clear-session', 'ses-b', '--lost', '--partition']],
     ['adversarial-skip', ['node', M, 'sign-adversarial-skip', '--story', '9.99', '--reason', 'la cubre otra corrida']],
@@ -1924,7 +1922,7 @@ test('T28 FrenoDeSeguridad_RenglonForjado_NoApruebaNada @story-8.139 @ac-28 — 
       .map((n) => [`escape:${n}`, ['node', M, 'sign-file', n, '/r/specs/story-9.99.md']]),
   ];
   // todas las del catálogo que ya tienen comando están en la lista
-  const conComando = SIGNATURES.filter((x) => x.kind === 'guion').map((x) => x.id);
+  const conComando = SIGNATURES.filter((x) => x.kind === 'guion' && !x.noLongerAsked).map((x) => x.id);
   assert.deepStrictEqual([...new Set(GUIONES.map(([id]) => id))].sort(), conComando.sort());
   for (const [firma, palabras] of GUIONES) {
     // un JSON (el del arreglo rápido) va entre comillas simples, como lo escribe el agente; la ruta, con barras comunes,
@@ -1951,11 +1949,10 @@ test('FrenoDeSeguridad_CadaGuionDeFirma_ConsultaLaVentana — cada guion del cat
   const LLAMADOS = {
     'marker.js': 'waive-critical --rule SEC-C1 --reason "lo cubre otra capa"',
     'pipeline.js': 'smart-reloop --iter 3 --extra-round',
-    'e2e-setup.js': 'prepare --repo /r --story s.md',
     'run-base-controls.sh': 'approve',
     'delegated-signing.js': 'confirm-designation',
   };
-  const delCatalogo = [...new Set(SIGNATURES.filter((s) => s.kind === 'guion').map((s) => s.command.split(' ')[0]))];
+  const delCatalogo = [...new Set(SIGNATURES.filter((s) => s.kind === 'guion' && !s.noLongerAsked).map((s) => s.command.split(' ')[0]))];
   assert.deepStrictEqual(Object.keys(LLAMADOS).sort(), delCatalogo.sort(), 'un guion de firma nuevo tiene que estar en esta tabla');
   for (const [guion, llamado] of Object.entries(LLAMADOS)) {
     const programa = guion.endsWith('.sh') ? 'bash' : 'node';

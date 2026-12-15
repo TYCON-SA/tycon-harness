@@ -6,14 +6,14 @@ if (require.main === module) { try { require('./lib/node-floor.js').guard(); } c
  * e2e-setup.js — prepara la prueba con navegador en el repo, la deshace, o deja anotado el «no» de la persona.
  *
  * Lo pide la oferta que el arnés le muestra a la persona (lib/browser-test.js) cuando una historia cambia una pantalla
- * y el repo no tiene cómo probar en un navegador. Preparar y anotar el «no» los aprueba la persona en la ventana de
- * permiso (o los corre ella con --terminal): ni el agente ni otra sesión deciden por ella.
+ * y el repo no tiene cómo probar en un navegador. Preparar y anotar el «no» no llevan firma: lo decide la historia, y
+ * el «no» queda escrito en ella con la respuesta de la persona.
  *
  * Uso:
  *   e2e-setup.js status  --repo <r>
- *   e2e-setup.js prepare --repo <r> --story <spec.md> [--approved-by "<el dev>"] [--url <dirección>] [--terminal]
+ *   e2e-setup.js prepare --repo <r> --story <spec.md> [--approved-by "<el dev>"] [--url <dirección>]
  *   e2e-setup.js undo    --repo <r>
- *   e2e-setup.js defer   --repo <r> --story <spec.md> --no "<su respuesta>" [--approved-by "<el dev>"] [--terminal]
+ *   e2e-setup.js defer   --repo <r> --story <spec.md> --no "<su respuesta>" [--approved-by "<el dev>"]
  *
  * Qué escribe `prepare`, en el repo: `@playwright/test` como dependencia de desarrollo en el package.json más cercano
  * a la pantalla (si no hay ninguno, crea uno en la raíz), Chromium en la carpeta de navegadores de Playwright (fuera
@@ -22,11 +22,10 @@ if (require.main === module) { try { require('./lib/node-floor.js').guard(); } c
  * `e2e: { frontend_dir: … }` de `.tycon/advisors.yaml`. Lo anota en `.tycon/e2e-setup.json` con la huella de cada
  * archivo: `undo` borra sólo lo que nadie cambió, y nunca fuera del repo.
  *
- * `defer` pide además que la respuesta sea posterior a la oferta mostrada para esa historia. Escribe en la historia
- * `browser_test: deferred` y `browser_test_reason`, y deja la constancia en `gates.log` junto a la línea de la firma;
- * cada freno del cierre vuelve a buscar esa línea (la constancia sola no alcanza).
+ * `defer` pide además que haya una oferta mostrada para esa historia. Escribe en la historia `browser_test: deferred` y
+ * `browser_test_reason`, y deja la constancia en `gates.log`, que es lo que leen los frenos del cierre.
  *
- * Sale: 0 hecho · 1 no había nada que hacer (o falló un paso: lo dice) · 2 sin el ok de la persona, o uso.
+ * Sale: 0 hecho · 1 no había nada que hacer (o falló un paso: lo dice) · 2 algo que no se puede hacer, o uso.
  */
 const crypto = require('crypto');
 const fs = require('fs');
@@ -87,27 +86,17 @@ function dentroDeVerdad(repo, p) {
 }
 
 /**
- * La aprobación de la persona en la ventana de permiso (o con --terminal, en su terminal). La cita y el reenvío ya no
- * firman. `{ codigo: 0, via }` o `{ codigo, motivo }`.
+ * Lo que decide la historia, sin firma: preparar la prueba con navegador o decirle que no ya no pasa por la ventana de
+ * permiso ni por el dueño. Con `--for-session`, el proceso pasa a trabajar sobre la sesión destino, que tiene que tener
+ * una ejecución abierta. `{ codigo: 0, via, destino, constancia }` o `{ codigo, motivo }`.
  */
-function firmaDeLaPersona(argv, resumen, propia = PROPIA, { sub, story, repo } = {}) {
-  if (argv.includes('--relayed-by') || argv.includes('--ok')) {
-    return { codigo: 2, motivo: 'la cita o el reenvío ya no firman: la persona lo aprueba en la ventana de permiso (este comando sin --ok ni --relayed-by) o en su terminal (--terminal)' };
-  }
+function firmaDeLaPersona(argv, resumen, propia = PROPIA) {
   const ow = require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'owner-window.js'));
-  // por la delegación: preparar, sólo en una historia de rutina; decir que no (nivel 2), nunca
-  const antes = (via) => {
-    if (via !== 'delegacion') return null;
-    if (sub !== 'prepare') return { codigo: 1, motivo: 'decir que no a la prueba con navegador lo decide una persona: por delegación no se firma' };
-    return require('./lib/plan-review.js').rutinaParaDelegar({ story, repo });
-  };
-  const r = ow.exigir({ firma: 'browser-test', argv: process.argv.slice(1), resumen,
-    propia, antes,
-    anotar: (renglon) => bt.anotar(stateDir(), { ts: new Date().toISOString(), ...renglon }) });
-  if (r.codigo !== 0) return { codigo: 2, motivo: r.motivo };
-  // recién con la firma dada, el proceso pasa a trabajar sobre la sesión destino
-  const f = ow.fijarDestino({ r, propia, necesitaMarcador: !!paraOtra, leerMarcador: leerMarcador });
-  return f.codigo === 0 ? { ...r, constancia: f.constancia } : { codigo: 2, motivo: f.motivo };
+  const destino = paraOtra ? paraOtra.pedida : null;
+  const f = ow.fijarDestino({ r: { destino, via: 'historia' }, propia, necesitaMarcador: !!paraOtra, leerMarcador: leerMarcador });
+  if (f.codigo !== 0) return { codigo: 2, motivo: f.motivo };
+  bt.anotar(stateDir(), { ts: new Date().toISOString(), name: 'browser-test-decided', via: 'historia', destino: f.destino || propia, resumen });
+  return { codigo: 0, via: 'historia', destino: f.destino, constancia: f.constancia };
 }
 const porDe = (firma) => (firma && firma.constancia && firma.constancia.por ? { por: firma.constancia.por } : {});
 // null sin marcador; lanza si existe y no se puede leer
@@ -122,8 +111,6 @@ let paraOtra = null;   // { pedida, storyId } mientras el guion trabaja para otr
 function paraOtraSesion(cmd, argv) {
   const pedida = opcion(argv, '--for-session');
   if (!pedida || pedida === PROPIA) return null;
-  // sin variable de sesión y sin terminal no hay quién pida la firma para otra sesión
-  if (PROPIA === '_nosession' && !argv.includes('--terminal')) return 'sin variable de sesión, la firma para una sesión se da en la terminal de la persona (--terminal). No escribí nada.';
   // en la terminal del dueño, --for-session dice la sesión de su agente, que puede preparar fuera de una corrida: no
   // la pide otra sesión, así que no se exige la ejecución abierta
   if (PROPIA === '_nosession') return null;
@@ -256,7 +243,7 @@ function cmdPrepare(argv) {
   const id = bt.storyIdDe(content, h.path);
   const ajena = historiaAjena(id);
   if (ajena) { process.stderr.write(`e2e-setup.js prepare: ${ajena}\n`); return 2; }
-  // todo lo que se comprueba va antes de la firma: después, una negativa pierde el «Sí» de la persona
+  // todo lo que se comprueba va antes de escribir
   if (fs.existsSync(path.join(repo, MANIFEST))) { process.stderr.write('e2e-setup.js prepare: este repo ya tiene una preparación anotada (.tycon/e2e-setup.json)\n'); return 1; }
   if (bt.repoReady(repo).ready) { process.stdout.write('El repo ya tiene la prueba con navegador: no hace falta preparar nada.\n'); return 1; }
   const clave = bt.claveDe(h.path, content);
@@ -270,7 +257,7 @@ function cmdPrepare(argv) {
   if (paginaRel && !CARPETA_SEGURA.test(paginaRel)) { process.stderr.write(`e2e-setup.js prepare: la carpeta de la página (${paginaRel}) tiene caracteres que no puedo poner en un comando\n`); return 2; }
   // el lector del bloque e2e: corta en el primer espacio: una carpeta con espacios quedaría mal leída
   if (!CARPETA_SEGURA.test(rel(repo, pkg))) { process.stderr.write(`e2e-setup.js prepare: la carpeta del package.json (${rel(repo, pkg)}) tiene caracteres que .tycon/advisors.yaml no puede leer\n`); return 2; }
-  const ok = firmaDeLaPersona(argv, `preparar la prueba con navegador de la historia ${id} en ${repo}`, PROPIA, { sub: 'prepare', story: h.path, repo });
+  const ok = firmaDeLaPersona(argv, `preparar la prueba con navegador de la historia ${id} en ${repo}`, PROPIA);
   if (ok.codigo !== 0) { process.stderr.write(`e2e-setup.js prepare: no preparo nada — ${ok.motivo}\n`); return 2; }
   const advisors = path.join(repo, '.tycon', 'advisors.yaml');
   const yaTeniaE2e = fs.existsSync(advisors) && /^e2e\s*:/m.test(fs.readFileSync(advisors, 'utf8'));
@@ -381,21 +368,21 @@ function cmdDefer(argv) {
   if (bt.repoReady(repo).ready) { process.stderr.write('e2e-setup.js defer: el repo ya tiene prueba con navegador: se corre, no se deja pendiente.\n'); return 2; }
   const oferta = bt.lastOffer(stateDir(), id, repo);
   if (!oferta) { process.stderr.write(`e2e-setup.js defer: no hay constancia de que el arnés le haya mostrado la oferta a la persona para la historia ${id}: sin la oferta, el «no» no vale.\n`); return 2; }
-  // la respuesta de la persona va a la historia; firmarla, la firma ella en la ventana de permiso, que muestra el comando
+  // la respuesta de la persona va a la historia
   const cita = bt.citaEnUnRenglon(opcion(argv, '--no'));
   // tiene que ser un no: el ok de otra cosa («aprobado el plan») no declara que la prueba queda pendiente
   if (!/\bno\b/i.test(cita)) { process.stderr.write(`e2e-setup.js defer: «${cita}» no dice que no: poné en --no la respuesta de la persona a la oferta.\n`); return 2; }
-  // en la terminal del dueño no hay variable de sesión: el «no» contesta la oferta, y la firma es para su sesión
+  // en la terminal del dueño no hay variable de sesión: el «no» contesta la oferta de su sesión
   const propia = PROPIA === '_nosession' && oferta.sessionId ? oferta.sessionId : PROPIA;
   const m = txt.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!m) { process.stderr.write('e2e-setup.js defer: la historia no tiene frontmatter\n'); return 2; }
-  const ok = firmaDeLaPersona(argv, `dejar pendiente la prueba con navegador de la historia ${id}: «${cita}»`, propia, { sub: 'defer', story: h.path, repo });
+  const ok = firmaDeLaPersona(argv, `dejar pendiente la prueba con navegador de la historia ${id}: «${cita}»`, propia);
   if (ok.codigo !== 0) { process.stderr.write(`e2e-setup.js defer: no anoto nada — ${ok.motivo}\n`); return 2; }
   const fecha = new Date().toISOString().slice(0, 10);
   const motivo = `${fecha} — la persona: «${cita}»`.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   const fm = m[1].split(/\r?\n/).filter((l) => !/^browser_test(_reason)?\s*:/.test(l));
   fm.push('browser_test: deferred', `browser_test_reason: "${motivo}"`);
-  // la constancia primero, después de la línea de la firma que dejó la ventana (o la terminal), para la sesión firmada
+  // la constancia primero, para la sesión que contestó la oferta
   bt.anotar(stateDir(), {
     ts: new Date().toISOString(), sessionId: ok.destino || propia, repoPath: repo, storyPath: fs.realpathSync(h.path),
     name: bt.DEFERRED, status: 'ok', story: id, cita, quoteSha: bt.huella(cita), offerTs: oferta.ts,
