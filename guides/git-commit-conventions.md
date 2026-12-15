@@ -29,6 +29,11 @@ preparado o si el código cambió desde entonces.
   Lo hace el freno de guardar (`skills/tycon-pipeline/scripts/lib/save-brake.js`, que llama `on-pre-commit.js`); un
   empuje de prueba (`--dry-run`) no pregunta. En una pestaña que no pide permisos la ventana se aprobaría sola: el freno
   lo dice en pantalla y empuja.
+- Fuera de una ejecución y sin un camino corto vigente (ninguno, o vencido), lo de riesgo alto (frenos, firmas,
+  producción, el portón) no sale de la máquina: el empuje y el pedido que lo llevan frenan, en cualquier modo de la
+  pestaña. Lo que sale se mide contra la rama principal del remoto, así que lo ya empujado cuenta igual. El commit guarda,
+  con un aviso en pantalla: el trabajo queda a salvo, y sale después con el carril que la persona aprueba con su click
+  (`marker.js adhoc set`).
 - Fuera de una ejecución, "arreglá el bug Y" / "agregá la feature Z" **NO** implica commitear: implica dejar los archivos modificados y esperar review. "Implementá la story X" arranca una ejecución, y ahí vale lo de arriba.
 - El usuario pide explícitamente con frases como: "commiteá", "hacé commit", "llevalo a main", "pusheá", "mergeá a main". Sin esas palabras (o equivalentes claros), no se toca el historial git.
 - Si tenés dudas de si corresponde commitear, **preguntá antes**. Un commit no solicitado cuesta más revertir que un "¿querés que commitee?" cuesta responder.

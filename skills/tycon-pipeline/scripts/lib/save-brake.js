@@ -1873,7 +1873,13 @@ function decidirCarrilUnaVez({ command, cwd, sid, home }) {
     if (!haciaElEquipo) return { aviso: `no pude leer el registro del camino rápido de esta sesión (${ilegible.message}): «${cs[0].forma}» guarda sin preguntar.` };
     return { pregunta: `¿GUARDO? no pude leer el registro del camino rápido de esta sesión (${ilegible.message}): no sé si le faltan los revisores. ${COMO_SE_AUTORIZA}` };
   }
-  if (!a) return decidirFuera({ command, cwd, home });
+  if (!a) {
+    // sin carril vigente, lo de riesgo alto no sale (T-1102); lo demás, como siempre afuera
+    const riesgo = frenoDelRiesgoSinCarril({ command, cwd, home, sid });
+    if (riesgo && riesgo.texto) return riesgo;
+    const fuera = decidirFuera({ command, cwd, home });
+    return riesgo && riesgo.aviso ? { ...(fuera || {}), aviso: riesgo.aviso } : fuera;
+  }
   const donde = cwd || process.cwd();
   const { cs, dudas, segura } = leerComando(command, donde, 0, [], home);
   if (!cs.length && !dudas.length) return null;
@@ -2095,6 +2101,158 @@ function decidirFuera({ command, cwd, home }) {
   }))];
   return { pregunta: `¿EMPUJO? «git push» (${donde.join('; ')}), fuera de una ejecución: lo que sale de la máquina sale con el sí de la persona. Con el sí, empuja.`, ...sombra };
 }
+
+/**
+ * Sin un camino corto vigente (ninguno, o vencido), lo que lleva una ruta de riesgo alto no sale de la máquina (T-1102,
+ * opción D del dueño): el empuje y el pedido frenan en cualquier modo de la pestaña, porque en una que no pide permisos
+ * la ventana se aprobaría sola y la pestaña contaría como el sí de una persona. El commit guarda, con un aviso: el
+ * trabajo queda a salvo en la máquina. Lo que sale se mide contra la rama principal del remoto (lo que la rama le trae,
+ * `base...origen`), así que lo ya empujado cuenta igual: es lo que el pedido le lleva a main. Sin esa rama, los commits
+ * que ningún remoto tiene. Lo que no se puede medir no sale. Devuelve `{ texto }`, `{ aviso }` o null. No ve lo mismo que
+ * no ve el freno de guardar (arriba): un comando que no se lee, o un pedido de otra rama, se mide por la rama actual.
+ */
+function frenoDelRiesgoSinCarril({ command, cwd, home, sid }) {
+  if (!/push|commit|pr|repos/i.test(String(command || ''))) return null;
+  const donde = cwd || process.cwd();
+  const { cs } = leerComando(command, donde, 0, [], home);
+  const gits = gitsDelShell(command, donde, home);
+  const guardaAntes = loQueGuardaAntes(gits);
+  for (const c of cs.filter((x) => x.tipo === 'pr' || (x.tipo === 'push' && !x.simulado && !x.borrado))) {
+    let r;
+    try { r = riesgoQueSale(c, guardaAntes); } catch (e) { r = { archivo: null, motivo: `no pude medir lo que sale (${e.message})` }; }
+    if (!r) continue;
+    try {
+      const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
+      require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `riesgo alto sin carril: ${r.archivo || r.motivo}` });
+    } catch (_) { /* el freno frena igual */ }
+    return { texto: textoNoSale(c, r) };
+  }
+  for (const g of gits) {
+    if (g.otro || g.sub !== 'commit') continue;
+    let r = null;
+    try { r = riesgoDelCommit(g); } catch (_) { r = null; }
+    if (r) return { aviso: `«git commit» guarda ${r.archivo}, de riesgo alto (${r.motivo}), sin un camino corto vigente: el commit queda en la máquina, y el empuje y el pedido no salen hasta abrir el carril con el click de la persona (marker.js adhoc set '<json>', con el archivo en su lista).` };
+  }
+  return null;
+}
+const RAIZ = (dir) => { const r = dir ? SO().raizDe(dir) : null; return r || null; };
+/** La primera ruta de riesgo alto de lo que manda un empuje o un pedido: `{ repo, archivo, motivo }`, o null. */
+// los subcomandos que, antes del empuje del mismo comando, traen a la rama lo de otra rama o de otro commit
+const TRAEN_OTRA_RAMA = new Set(['merge', 'cherry-pick', 'switch', 'checkout', 'rebase', 'reset']);
+/**
+ * Lo que el mismo comando guarda antes de que salga, porque el empuje se mide con el estado de antes: con un `commit` o un
+ * `add`, lo preparado; con `commit -a` o `add -A`/`-u`/`.`, lo cambiado; con `add -A`/`.`, lo que git no sigue; las rutas
+ * que nombra un `add`; y las ramas o commits que nombran un `merge`, un `cherry-pick` o un cambio de rama (`refs`).
+ */
+function loQueGuardaAntes(gits) {
+  const g0 = { preparado: false, cambiado: false, sinSeguir: false, rutas: [], refs: [] };
+  for (const g of gits) {
+    if (g.otro) continue;
+    const resto = (g.resto || []).map(String);
+    if (g.sub === 'commit') { g0.preparado = true; if (sumaTodo(resto)) g0.cambiado = true; continue; }
+    if (g.sub === 'add') {
+      g0.preparado = true;
+      let opciones = true;
+      for (const w of resto) {
+        if (opciones && w === '--') { opciones = false; continue; }
+        if (opciones && /^(-A|--all|--no-ignore-removal)$/.test(w)) { g0.cambiado = true; g0.sinSeguir = true; continue; }
+        if (opciones && /^(-u|--update)$/.test(w)) { g0.cambiado = true; continue; }
+        if (opciones && w.startsWith('-')) continue;
+        // lo que el shell abre después de decidir (`*`, `$X`) puede ser cualquier cosa: cuenta todo
+        if (w === '.' || w === ':/' || w === './' || /[*?[$`]/.test(w)) { g0.cambiado = true; g0.sinSeguir = true; continue; }
+        g0.rutas.push(path.resolve((g.dirs && g.dirs[0]) || process.cwd(), w));
+      }
+      continue;
+    }
+    if (TRAEN_OTRA_RAMA.has(g.sub)) {
+      for (const w of resto) { if (w === '--') break; if (!w.startsWith('-')) g0.refs.push(w); }
+    }
+  }
+  return g0;
+}
+function riesgoQueSale(c, guardaAntes = {}) {
+  const raiz = RAIZ(c.dir);
+  // una carpeta que no es un repo no manda nada; la que no se sabe, no se mide
+  if (!raiz) { if (c.dir) return null; return { archivo: null, motivo: 'no sé en qué repo corre' }; }
+  const salen = archivosQueSalen(raiz, c);
+  if (!salen) return { repo: raiz, archivo: null, motivo: 'git no dijo qué archivos salen' };
+  const ver = ['-c', 'core.quotepath=false'];
+  const listas = [salen];
+  // una ruta del `add` puede ser una carpeta: git dice qué hay bajo ella, cambiado o sin seguir
+  const rutas = guardaAntes.rutas || [];
+  if (rutas.length) {
+    listas.push(nombres(gitEn(raiz, [...ver, 'diff', 'HEAD', '--name-only', '--no-renames', '-z', '--', ...rutas])));
+    listas.push(nombres(gitEn(raiz, [...ver, 'ls-files', '--others', '--exclude-standard', '-z', '--', ...rutas])));
+  }
+  if (guardaAntes.preparado) listas.push(nombres(gitEn(raiz, [...ver, 'diff', '--cached', '--name-only', '--no-renames', '-z'])));
+  if (guardaAntes.cambiado) listas.push(nombres(gitEn(raiz, [...ver, 'diff', 'HEAD', '--name-only', '--no-renames', '-z'])));
+  if (guardaAntes.sinSeguir) listas.push(nombres(gitEn(raiz, [...ver, 'ls-files', '--others', '--exclude-standard', '-z'])));
+  // una rama o un commit que se trae antes de empujar: lo que le trae a main. Lo que no es un commit (la ruta de un
+  // `checkout -- archivo`) no trae nada; lo que el shell expande no se sabe, y no sale
+  for (const ref of guardaAntes.refs || []) {
+    if (/[$`]/.test(ref)) { listas.push(null); continue; }
+    if (!gitEn(raiz, ['rev-parse', '--verify', '-q', `${ref}^{commit}`])) continue;
+    listas.push(archivosQueSalen(raiz, { tipo: 'push', origen: ref, remoto: c.remoto }));
+  }
+  if (listas.some((l) => !l)) return { repo: raiz, archivo: null, motivo: 'git no dijo qué guarda el comando antes de que salga' };
+  const archivos = listas.flat();
+  if (!archivos.length) return null;
+  const r = require('./risk-paths.js').riesgoDeArchivos(archivos, { repo: raiz, carril: 'corto' });
+  return r.value ? { repo: raiz, archivo: r.file, motivo: r.reason } : null;
+}
+// los nombres de una salida de git con `-z`, o null si git no la dio
+const nombres = (out) => (out === null ? null : out.split(/[\0\n]/).filter(Boolean));
+function archivosQueSalen(raiz, c) {
+  let origen = c.tipo === 'pr' ? 'HEAD' : c.origen;
+  // una rama escrita con lo que el shell expande (`"$(git branch --show-current)"`) es casi siempre la actual: se mide HEAD
+  if (origen && /[$`]/.test(origen)) origen = 'HEAD';
+  if (origen && origen.startsWith('-')) return null;
+  const remoto = c.remoto && /^[\w.-]+$/.test(c.remoto) ? c.remoto : 'origin';
+  let base = null;
+  for (const ref of [`refs/remotes/${remoto}/HEAD`, `refs/remotes/${remoto}/main`, `refs/remotes/${remoto}/master`]) {
+    base = gitEn(raiz, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]);
+    if (base) break;
+  }
+  const ver = ['-c', 'core.quotepath=false'];
+  if (base && origen) return nombres(gitEn(raiz, [...ver, 'diff', '--name-only', '--no-renames', '-z', `${base}...${origen}`, '--']));
+  return nombres(gitEn(raiz, [...ver, 'log', '--name-only', '--no-renames', '-z', '--format=', ...(origen ? [origen] : ['--branches']), '--not', '--remotes', '--']));
+}
+// ¿el commit suma lo cambiado sin preparar (`-a`, `--all`, o la `a` en un grupo de letras antes de una que lleva valor)?
+const CON_VALOR = new Set(['m', 'F', 'c', 'C', 't']);
+function sumaTodo(resto) {
+  for (let i = 0; i < resto.length; i++) {
+    const w = String(resto[i]);
+    if (w === '--') return false;
+    if (w === '--all' || (w.length >= 4 && '--all'.startsWith(w) && w.startsWith('--a'))) return true;
+    if (w.startsWith('--')) continue;
+    const m = /^-([A-Za-z]+)$/.exec(w);
+    if (!m) continue;
+    for (const ch of m[1]) {
+      if (ch === 'a') return true;
+      if (CON_VALOR.has(ch)) { if (ch === m[1][m[1].length - 1]) i++; break; }
+    }
+  }
+  return false;
+}
+/** La primera ruta de riesgo alto que guarda un commit (lo preparado, y con `-a` lo cambiado): `{ archivo, motivo }`. */
+function riesgoDelCommit(g) {
+  const raiz = RAIZ(g.dirs && g.dirs[0]);
+  if (!raiz) return null;
+  const ver = ['-c', 'core.quotepath=false'];
+  const archivos = [...(nombres(gitEn(raiz, [...ver, 'diff', '--cached', '--name-only', '--no-renames', '-z'])) || []),
+    ...(sumaTodo(g.resto) ? nombres(gitEn(raiz, [...ver, 'diff', '--name-only', '--no-renames', '-z'])) || [] : [])];
+  if (!archivos.length) return null;
+  const r = require('./risk-paths.js').riesgoDeArchivos(archivos, { repo: raiz, carril: 'corto' });
+  return r.value && r.rule !== 'no-pude-saber' ? { archivo: r.file, motivo: r.reason } : null;
+}
+function textoNoSale(c, r) {
+  let rama = null;
+  try { rama = c.tipo === 'push' ? destinoDelEmpuje(c).rama : null; } catch (_) { rama = null; }
+  const donde = r.repo ? `${path.basename(r.repo)}${rama ? `, rama ${rama}` : ''}` : 'un repo';
+  const que = r.archivo ? `lleva ${r.archivo}, de riesgo alto (${r.motivo})` : `puede llevar algo de riesgo alto: ${r.motivo}`;
+  return `🔒 NO SALE: «${c.forma}» (${donde}) ${que}, y esta sesión no tiene un camino corto vigente. Lo de riesgo alto sale de la máquina con el click de la persona: pedí el carril (marker.js adhoc set '<json>', con el archivo en su lista); con sus revisores y su pase, sale. Lo commiteado queda guardado en la máquina.`;
+}
+
 
 /**
  * El guardado ajeno frenado por el riesgo del carril: null (pasa, con el permiso de un click, que se gasta), el freno con
