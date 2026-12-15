@@ -1295,12 +1295,16 @@ test('T1185a LaMismaTareaDeFondoViva_CadaCierrePasa @T-1185', (t) => {
   const c = casaNueva(t);
   escribirMarcador(c, conMedida());
   const conv = conversacion(c, [{ id: 'toolu_humo', at: haceSeg(120) }]);
-  for (let i = 1; i <= 5; i++) {
+  for (let i = 1; i <= 3; i++) {
     const x = cierreCon(c, conv);
     assert.ok(!x.detenida, `cierre ${i} con el humo vivo: ${x.r.stdout}`);
     assert.notStrictEqual((x.out || {}).decision, 'block', `cierre ${i}: ${x.r.stdout}`);
   }
   assert.strictEqual(leerMarcador(c).autonomous, true);
+  // una tarea que no termina nunca (un servidor) no tapa el rojo: pasados 3 cierres con ella, cuentan y escalan
+  let x;
+  for (let i = 0; i < 3; i++) x = cierreCon(c, conv);
+  assert.ok(x.detenida, `la misma tarea viva no deja pasar más de 3 cierres: ${x.r.stdout}`);
 });
 
 test('T1185b AgenteDeFondoVivo_Cuenta; TerminadoNo @T-1185', (t) => {

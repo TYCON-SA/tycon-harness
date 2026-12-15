@@ -481,6 +481,8 @@ function exec({ argv, raices = [], env = process.env, userInfo, cwd = process.cw
       for (const s of senales) process.removeListener(s, reenviar);
       let codigo = code !== null ? code : 128 + ((os.constants.signals || {})[signal] || 1);
       if (error && code === null) { err(`[aislada] ⛔ no pude correr el comando: ${error.message}\n`); codigo = 127; }
+      // cómo salió el comando en sí, antes de que la red o el encierro lo vuelvan 3
+      const salio = codigo;
       const intentos = intentosDe(log);
       if (intentos.error) {
         err(`[aislada] ⛔ no pude leer el registro de la red de escritura (${intentos.error}): no sé si el comando intentó escribir en la casa de la cuenta\n`);
@@ -492,7 +494,6 @@ function exec({ argv, raices = [], env = process.env, userInfo, cwd = process.cw
       }
       if (marca) {
         // lo que la red no vio: un proceso sin NODE_OPTIONS que quiso escribir en una carpeta vigilada
-        const salio = codigo;
         const negadas = negadasConReintento(marca, desde, { marcar: () => marcarCierre(base, marca) });
         if (negadas.error) {
           err(`[aislada] ⛔ no pude leer el registro del encierro (${negadas.error}): no sé si el comando intentó escribir en la casa de la cuenta. `

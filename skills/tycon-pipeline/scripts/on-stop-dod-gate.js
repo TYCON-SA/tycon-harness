@@ -108,6 +108,9 @@ function runInFlight(sessionId, now = Date.now()) {
 // corre (T-1185: una historia con humos de staging de 5 min esperaba sus propias tareas y se detenía a los 3 cierres);
 // una espera de turno, uno por espera. 12 alcanza para una tanda de humos y E2E de fondo sin dejar un bucle sin tope.
 const MAX_FORGIVEN_PER_MEASURE = 12;
+// La misma tarea de fondo deja pasar como mucho estos cierres: una que no termina nunca (un servidor, un watcher) no
+// tapa el rojo hasta la hora de vida de la tarea.
+const MAX_FORGIVEN_PER_TASK = 3;
 
 /**
  * Trabajo de la sesión que todavía no volvió a medir nada, o null (T-449). Dos señales, de menos de una hora:
@@ -563,7 +566,7 @@ function main() {
     if (last.length || marker.noProgressStreak || 'lastTestsFailed' in marker || marker.lastMeasure || marker.sameMeasureStreak || marker.waitedRun || marker.waitedWork || marker.waitedFullSuite) {
       marker.lastFailures = []; marker.noProgressStreak = 0; delete marker.lastTestsFailed;
       delete marker.lastMeasure; delete marker.sameMeasureStreak; delete marker.waitedRun;
-      delete marker.waitedWork; delete marker.forgivenSameMeasure; delete marker.waitedFullSuite;
+      delete marker.waitedWork; delete marker.waitedWorkCount; delete marker.forgivenSameMeasure; delete marker.waitedFullSuite;
       writeMarker(sessionId, marker);
     }
     // el tope de las esperas de la completa se reinicia sólo con la suite completa en verde: la corrida que dejó el check
@@ -619,10 +622,13 @@ function main() {
   const medida = measureOf(marker, failedNow, gate.failures);
   if (last.length && marker.lastMeasure === medida) {
     // Con una tarea de fondo viva o una espera de turno, la sesión no está ociosa: este cierre pasa, hasta
-    // MAX_FORGIVEN_PER_MEASURE por medición (T-449). La tarea de fondo, en cada cierre mientras siga viva (T-1185); la
-    // espera de turno, una vez por espera.
+    // MAX_FORGIVEN_PER_MEASURE por medición (T-449). La tarea de fondo, hasta MAX_FORGIVEN_PER_TASK cierres mientras
+    // siga viva (T-1185); la espera de turno, una vez por espera.
     const work = workInFlight(event, sessionId);
-    if (work && (work.background || marker.waitedWork !== work.key) && (marker.forgivenSameMeasure || 0) < MAX_FORGIVEN_PER_MEASURE) {
+    const vecesEstaTarea = marker.waitedWork === work?.key ? (marker.waitedWorkCount || 1) : 0;
+    const otraVez = work && (work.background ? vecesEstaTarea < MAX_FORGIVEN_PER_TASK : vecesEstaTarea === 0);
+    if (otraVez && (marker.forgivenSameMeasure || 0) < MAX_FORGIVEN_PER_MEASURE) {
+      marker.waitedWorkCount = vecesEstaTarea + 1;
       marker.waitedWork = work.key;
       marker.forgivenSameMeasure = (marker.forgivenSameMeasure || 0) + 1;
       writeMarker(sessionId, marker);
@@ -645,7 +651,7 @@ function main() {
   }
   marker.lastMeasure = medida;
   marker.sameMeasureStreak = 0;
-  delete marker.waitedWork; delete marker.forgivenSameMeasure;
+  delete marker.waitedWork; delete marker.waitedWorkCount; delete marker.forgivenSameMeasure;
   // Sólo falta la suite completa (T-876): las rojas salieron verdes repetidas solas y queda el rojo de la completa vieja,
   // que se va sólo con otra completa, en el turno pesado. No es una vuelta sin progreso ni gasta una vuelta: con la
   // espera real de la completa (el turno pedido o tomado, o la completa corriendo) el cierre pasa; sin ella, el agente
@@ -703,7 +709,7 @@ function main() {
       'Para poder cerrar el turno y esperar, corré `marker.js set-flag waitingForHuman true` — deja pasar ESE ' +
       'cierre, no apaga la autonomía, se consume solo y no saltea la matriz: «Preparar» la sigue pidiendo. Esa marca es ' +
       'para esperar a una persona: si esperás tus propias tareas de fondo (humos, E2E, un revisor), no hace falta, porque ' +
-      'mientras sigan vivas el cierre pasa solo.'
+      'mientras sigan vivas el cierre pasa solo (cada una, hasta 3 cierres).'
     : '';
   blockStop(
     `⛔ DoD todavía rojo (iter ${marker.iter}/${CAP}). NO cierres — arreglá y re-corré:\n` +
