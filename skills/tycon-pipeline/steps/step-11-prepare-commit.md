@@ -261,8 +261,12 @@ firma de control del dueño, que no cambia.
 
 1. Primero, **exportar la memoria** del proyecto (y sumarla al stage), si el proyecto la usa.
 2. **Cerrar este paso** (`marker.js complete-step prepare-commit`): corre los controles del commit y toma la foto.
-3. **commitear** con el mensaje: no pregunta.
-4. Después, **empujar** la rama de trabajo: tampoco pregunta.
+3. **Pasar la historia a `review`** (`marker.js update-story-status <ruta de la historia> review`, la sección de abajo)
+   y, si hay un `sprint-status.yaml` manual, su renglón. Va antes del commit y entra en él: un commit después de abrir el
+   pedido deja vieja su compilación, y con auto-completar el pedido se traba esperando una que nadie encola (T-1209).
+   La foto de este paso no mira el estado de la historia: pasarla a `review` después de cerrarlo no la vence.
+4. **commitear** con el mensaje, la historia adentro: no pregunta. Después, **empujar** la rama de trabajo: tampoco
+   pregunta.
 5. Recién ahí, **abrir los pull requests**: la ventana de permiso pregunta, con la evidencia. Antes de pedir la
    aprobación, mostrale a la persona los renglones de la corrida, uno por paso con su motivo
    (`node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/lib/run-lines.js --story <ruta de la story>`), tal cual.
@@ -331,7 +335,7 @@ cierre (regla COMM.ii). El bloque de 5 líneas que estaba acá quedó consolidad
 - `status: prepared | committed | committed-and-pushed`
 
 Fin de la preparación del commit. 🔴 **El step NO termina acá**: faltan las tres secciones de abajo
-(el registro de horas NO se cierra · `marker.js clear` · dejar la story en `status: review`). Recién
+(el registro de horas NO se cierra · dejar la story en `status: review` antes del commit · `marker.js clear`). Recién
 con las tres el step está cerrado.
 
 ## 🚨 CRITICAL — NO cerrar el registro de horas
@@ -457,7 +461,9 @@ solo renglón con la orden (sesión sin persona delante), no se pregunta: se dej
 
 ## 🟢 Setear `status: review` en el frontmatter (MANDATORY fix robusto 2026-05-20)
 
-Tras `marker.js clear`, mutar el frontmatter de la story de `in-progress` a `review`. Source of truth durable cross-sesión:
+Después de cerrar este paso y **antes del commit de la rama** (el tercer punto de «El orden del cierre»), mutar el frontmatter
+de la story de `in-progress` a `review`, para que el cambio vaya en ese commit y no en uno posterior al pedido. Source of
+truth durable cross-sesión:
 
 ```bash
 node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js update-story-status \

@@ -386,6 +386,22 @@ function hasFreshDoing(home, sid, now, { waitMs } = {}) {
   return (Number.isFinite(desde) ? now - desde : edad) < waitMs;
 }
 
+// ¿La sesión anotó que espera un turno pesado (la suite, el portón, su pase) hace menos de un día? Su nota dice
+// `--kind turno`, o nombra el turno o el pase. No la pone en la fila (eso lo decide `suiteWaitSince`, sólo con
+// `--kind turno`): sólo dice que no está quieta. Esperar la máquina no es estar ociosa, y darle trabajo liviano carga la
+// máquina que se quiere vaciar (T-1227). Pasado el día no protege: una espera olvidada vuelve a ser una quieta.
+const TURN_WORDS = /(?<![\p{L}\p{N}])(turnos?|pases?|adversari\p{L}*)(?![\p{L}\p{N}])/iu;
+const TURN_WAIT_MAX_MS = 24 * 3600000;
+function waitsTurn(home, sid, now) {
+  // una nota rota no la calla: sale como quieta, como sin nota
+  let note = null;
+  try { note = readJson(path.join(stateDir(home), 'doing', `${sid}.json`), null); } catch { return false; }
+  const what = note && typeof note.waitingFor === 'string' ? note.waitingFor.trim() : '';
+  if (!what || !(note.waitingKind === 'turno' || TURN_WORDS.test(what))) return false;
+  const since = Date.parse(note.waitingSince || note.at);
+  return Number.isFinite(since) && now - since < TURN_WAIT_MAX_MS;
+}
+
 // Desde cuándo la sesión espera el turno de la suite completa o del portón, según lo que declaró con `marker.js doing
 // --waiting-for "<qué>" --kind turno`; null si no declaró una espera así (las palabras de una nota libre no cuentan). Sin nota no se supone nada: una sesión quieta no está «esperando turno».
 // La espera de un pase no cuenta: a quien debe su pase lo despierta el aviso de `passWaiting`, no la fila de la suite.
@@ -1326,7 +1342,8 @@ function status(opts = {}) {
         // anotada vale media hora), ni con su espera de turno o de afuera ya dicha, ni con una ejecución grande
         if (!agentes.pendientes && s.kind === 'bg' && s.status === 'idle' && Number.isFinite(s.statusAt) && now - s.statusAt >= QUIET_MS
           && !(m && passOccupiesMachine(m, { home, sid })) && !hasFreshDoing(home, sid, now, { waitMs: WAIT_NOTE_FRESH_MS })
-          && !suites.some((x) => x.sid === sid) && !suiteWaiting.some((x) => x.sid === sid) && !outsideWaiting.some((x) => x.sid === sid)) {
+          && !suites.some((x) => x.sid === sid) && !suiteWaiting.some((x) => x.sid === sid) && !outsideWaiting.some((x) => x.sid === sid)
+          && !waitsTurn(home, sid, now)) {
           quiet.push({ session: nameOf(sid), sid, minutes: Math.floor((now - s.statusAt) / 60000) });
         }
       }

@@ -813,7 +813,8 @@ function viaQueAnda(f, { casa, sesion, nombre, delegacion, arnes, env, coord }) 
   const otra = f.destino !== sesion;
   let d = null;
   if (otra) try {
-    d = (delegacion || ((o) => require('./delegated-signing.js').delegaSinVentana(o)))({ firma: f.firma, sesion, destino: f.destino, home: casa, estado: stateDir(casa), ...(arnes ? { arnes } : {}), ...(env ? { env } : {}) });
+    // la carpeta de la fila es la de la sesión que la pidió: con ella la delegación sabe si rige el modo suspendido
+    d = (delegacion || ((o) => require('./delegated-signing.js').delegaSinVentana(o)))({ firma: f.firma, sesion, destino: f.destino, home: casa, estado: stateDir(casa), ...(f.cwd ? { repo: f.cwd } : {}), ...(arnes ? { arnes } : {}), ...(env ? { env } : {}) });
   } catch (_) { d = null; }
   // el plan de una historia delicada, o el camino corto que el freno no deja abrir por delegación (T-813), lo da una
   // persona aunque el perfil lo delegue: le llega su cuadro, como siempre

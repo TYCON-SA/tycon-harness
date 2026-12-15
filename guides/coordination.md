@@ -408,7 +408,10 @@ El mismo aviso trae dos cosas más:
   quieta hace N min: cerrala o dale trabajo». No sale la que espera su pase adversarial, la que anotó hace poco qué hace
   (`marker.js doing`) ni la que tiene la suite completa de la máquina. Una espera anotada (`--waiting-for`) la calla sólo
   media hora desde que empezó a esperar: una sesión esperó así 7 h 40 min a un agente trabado y nadie se enteró. La espera
-  de turno o de afuera (la CI, la cola) no sale como quieta, porque ya tiene su propio aviso.
+  de turno o de afuera (la CI, la cola) no sale como quieta, porque ya tiene su propio aviso. Tampoco la que anotó que
+  espera un turno pesado o su pase (con `--kind turno`, o una nota que nombra el turno o el pase), hasta un día desde que
+  empezó a esperar: esperar la máquina no es estar ociosa, y darle trabajo liviano carga la máquina que se quiere vaciar.
+  Por eso tampoco la cuenta el freno de «nadie quieto» al cerrar el turno de la coordinadora.
 - **La sesión que espera a su agente callado.** Una sesión de fondo quieta que lanzó un agente que no avisó que terminó,
   y cuyo archivo (`<conversación>/subagents/agent-<id>.jsonl`) no cambió en 20 minutos, sale como «X espera a su agente Y,
   que no escribe hace N min (su último paso: …)». `owner-wait` lo dice una vez por agente. Por qué: un comando del agente
@@ -1177,8 +1180,10 @@ click. Mira cada 2 segundos y termina con una línea por novedad, y terminar la 
   se lo había pedido. «Siguió» no pide nada y no la despierta, igual que «… ya no espera a la persona»: esas líneas
   quedan guardadas y salen delante de la próxima novedad que sí la despierta.
 - «<sesión>: la cerró Claude Code a las HH:MM por falta de memoria, quieta N min. Para levantarla: coordination.js relaunch --id <id>»:
-  Claude Code cierra solo las sesiones de fondo quietas cuando la máquina se queda sin memoria, y no se puede evitar
-  desde el arnés. La coordinadora decide si la levanta: levantarla vuelve a ocupar memoria y cuenta para el tope.
+  Claude Code cierra solo las sesiones de fondo quietas cuando la máquina se queda sin memoria, y también, «por llevar
+  horas quieta», a las que pasan 8 h sin un mensaje, aunque hayan anotado que esperan su turno o las corridas de la
+  noche. Ninguno de los dos se puede evitar desde el arnés. La coordinadora decide si la levanta: levantarla vuelve a
+  ocupar memoria y cuenta para el tope. La que esperaba su turno se levanta cuando le toca: la línea dice qué esperaba.
 
 - «un permiso para la persona: «<sesión>» pide «<herramienta>» en «<carpeta>» (<renglón>). Te da el cuadro owner-next…»:
   el permiso de una sesión de fondo llegó como cuadro (la sección que sigue). Cada renglón se anuncia una vez.
