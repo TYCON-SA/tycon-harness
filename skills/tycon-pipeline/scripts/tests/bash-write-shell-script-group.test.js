@@ -145,3 +145,33 @@ test('T5 CdDesde_SeSigueDesdeLaCarpetaDelComando — relativo si se puede, y con
   assert.strictEqual(cdDesde('C:\\Users\\Ana Paz\\repo\\specs', 'C:\\Users\\Ana Paz\\repo', 'win32'), 'cd specs');
   assert.strictEqual(cdDesde('D:\\repo\\specs', 'C:\\Users\\Ana Paz\\repo', 'win32'), 'cd D:/repo/specs');
 });
+
+// T6 CierresDeGrupo_ConMuchosTramos_CrecenConElLargo
+// 🔴 Falla con: contar los cierres de cada tramo recorriendo el comando entero, o buscando el tramo desde el principio:
+// con muchos tramos el freno tarda con el cuadrado del largo (18 s en la CI con `cp a b <<<x;` repetido, contra un
+// tope de 5). Con 8 veces más tramos tiene que tardar del orden de 8 veces más, no 64.
+test('T6 CierresDeGrupo_ConMuchosTramos_CrecenConElLargo @fix-T-1158 — el lector de cierres no crece con el cuadrado del largo', () => {
+  const { sinElCierre } = require(path.join(SCRIPTS, 'lib', 'bash-gate-shell-test.js'));
+  const medir = (n, forma) => {
+    const tramos = Array.from({ length: n }, (_, i) => forma(i));
+    const cmd = tramos.join('; ');
+    let mejor = Infinity;
+    for (let vuelta = 0; vuelta < 3; vuelta++) {
+      const t0 = process.hrtime.bigint();
+      for (const t of tramos) sinElCierre(t, t.split(' '), cmd);
+      mejor = Math.min(mejor, Number(process.hrtime.bigint() - t0) / 1e6);
+    }
+    return mejor;
+  };
+  for (const [nombre, forma] of [['grupos distintos', (i) => `(echo ${i})`], ['grupos iguales', () => '(true)'], ['sin cierre', () => 'cp a b <<<x']]) {
+    const corto = medir(1500, forma);
+    const largo = medir(12000, forma);
+    assert.ok(largo < 5000, `${nombre}: tardó ${Math.round(largo)} ms con 12000 tramos`);
+    // con poco tiempo el cociente es ruido: sólo cuenta si el largo pasa de 50 ms
+    if (largo > 50) assert.ok(largo / Math.max(corto, 1) < 24, `${nombre}: ${Math.round(corto)} ms → ${Math.round(largo)} ms, crece ${(largo / corto).toFixed(1)} veces con 8 veces el largo`);
+  }
+  // y sigue sacando el cierre de cada grupo, también repetido
+  const cmd = '(bash g.sh); (bash g.sh)';
+  assert.deepStrictEqual(sinElCierre('(bash g.sh)', ['(bash', 'g.sh)'], cmd), ['(bash', 'g.sh']);
+  assert.deepStrictEqual(sinElCierre('(bash g.sh)', ['(bash', 'g.sh)'], cmd), ['(bash', 'g.sh']);
+});

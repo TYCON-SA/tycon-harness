@@ -460,16 +460,15 @@ function cdDesde(carpeta, desde, platform = process.platform) {
   return elegida ? `cd '${elegida}'` : `cd ${citarParaElShell(entera)}`;
 }
 
-/**
- * Cuántos `)` del final de `tramo` cierran un grupo de `cmd`: el que abre un `(` en el lugar de un comando (al principio,
- * después de `;`, `&`, `|`, `(`, `!`, `{`, un renglón o `if`, `then`, `do`…), no el de `$(`, `<(`, `=(`, una función o un
- * texto entre comillas. Con un `case` en el comando, ninguno: su patrón puede llevar paréntesis.
- */
-function cierresDeGrupo(tramo, cmd) {
-  const s = String(cmd).replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, (m) => ' '.repeat(m.length));
-  const t = String(tramo);
-  const ini = String(cmd).indexOf(t);
-  if (ini < 0 || /(?:^|[\s;&|(])case\s/.test(s)) return 0;
+// La tabla de los `)` que cierran un grupo, de un comando: se arma una vez por comando y la usan todos sus tramos, y
+// `desde` es donde terminó el último tramo encontrado. Armarla, o buscar el tramo desde el principio, en cada tramo
+// recorre el comando entero por tramo, y un comando largo con muchos tramos tardaría con el cuadrado de su
+// largo (18 s en la CI con `cp a b <<<x;` repetido, contra un tope de 5).
+let gruposGuardados = { cmd: null, valor: null };
+function gruposDelComando(cmd) {
+  const c = String(cmd);
+  if (gruposGuardados.cmd === c) return gruposGuardados.valor;
+  const s = c.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, (m) => ' '.repeat(m.length));
   const cierraGrupo = [];
   const pila = [];
   for (let i = 0; i < s.length; i++) {
@@ -483,6 +482,28 @@ function cierresDeGrupo(tramo, cmd) {
     pila.push(j < 0 || (/[;&|\n(!{]/.test(delante) && !(delante === '(' && s[j - 1] === '$'))
       || /^(?:if|then|else|elif|do|while|until|time)$/.test(s.slice(k + 1, j + 1)));
   }
+  const valor = { c, s, conCase: /(?:^|[\s;&|(])case\s/.test(s), cierraGrupo, desde: 0 };
+  gruposGuardados = { cmd: c, valor };
+  return valor;
+}
+
+/**
+ * Cuántos `)` del final de `tramo` cierran un grupo de `cmd`: el que abre un `(` en el lugar de un comando (al principio,
+ * después de `;`, `&`, `|`, `(`, `!`, `{`, un renglón o `if`, `then`, `do`…), no el de `$(`, `<(`, `=(`, una función o un
+ * texto entre comillas. Con un `case` en el comando, ninguno: su patrón puede llevar paréntesis.
+ */
+function cierresDeGrupo(tramo, cmd) {
+  const t = String(tramo);
+  // sin un `)` al final no hay nada que contar: la mayoría de los tramos sale acá, sin mirar el comando
+  if (!/\)[\s&]*$/.test(t)) return 0;
+  const grupos = gruposDelComando(cmd);
+  const { s, conCase, cierraGrupo } = grupos;
+  if (conCase) return 0;
+  // los tramos llegan en orden: se busca desde donde terminó el anterior, y desde el principio si no está (otra pasada)
+  let ini = grupos.c.indexOf(t, grupos.desde);
+  if (ini < 0) ini = grupos.c.indexOf(t);
+  if (ini < 0) return 0;
+  grupos.desde = ini + t.length;
   let n = 0;
   for (let i = ini + t.length - 1; i >= ini; i--) {
     if (/[\s&]/.test(s[i])) continue;
