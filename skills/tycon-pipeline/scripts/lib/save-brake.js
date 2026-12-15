@@ -1706,7 +1706,7 @@ function decidir({ command, cwd, sid, home, arnes }) {
   const markerPath = require('./open-runs.js').markerPath(sid, home);
   let crudo = null;
   try { crudo = fs.readFileSync(markerPath, 'utf8'); } catch (e) {
-    if (e.code === 'ENOENT') return decidirCarril({ command, cwd, sid, home });
+    if (e.code === 'ENOENT') return decidirCarril({ command, cwd, sid, home, arnes });
   }
   const { cs, dudas } = leerComando(command, cwd || process.cwd(), 0, [], home);
   if (!cs.length && !dudas.length) return null;
@@ -1861,7 +1861,7 @@ function carrilAbierto(sid, home) {
 function decidirCarril(args) {
   return require('./adhoc-base.js').conMemoria(() => decidirCarrilUnaVez(args));
 }
-function decidirCarrilUnaVez({ command, cwd, sid, home }) {
+function decidirCarrilUnaVez({ command, cwd, sid, home, arnes }) {
   let a = null;
   let ilegible = null;
   try { a = carrilAbierto(sid, home); } catch (e) { a = null; ilegible = e; }
@@ -1925,7 +1925,7 @@ function decidirCarrilUnaVez({ command, cwd, sid, home }) {
     // las pruebas y la rama: las reglas del carril con lista (uno viejo, sin ella, sigue como antes)
     const rama = esDelCarril ? frenoDeLaRama(carril, sid, home, cs, { registrar }) : null;
     if (registrar && rama) return { freno: rama };
-    const pruebas = esDelCarril ? frenoDeLasPruebas(carril, sid, home, { registrar, medida: m }) : null;
+    const pruebas = esDelCarril ? frenoDeLasPruebas(carril, sid, home, { registrar, medida: m, arnes }) : null;
     if (registrar && pruebas) return { freno: pruebas };
     // el arreglo de un rojo de CI: el control que falló, otra vez, en local
     const ciRojo = esDelCarril && carril.ciRojo ? require('./ci-red-lane.js').frenoAlGuardar(carril) : null;
@@ -2437,13 +2437,22 @@ function frenoDeLaLista(a, sid, home, { registrar = true, medida, sinSeguir = tr
  * Un carril con lista que cambió código no guarda sin una corrida de pruebas en verde con la huella de hoy
  * (`marker.js adhoc test`): cambiar código después la vence. Sin código (sólo guías o datos), no la pide. `{ texto }` o null.
  */
-function frenoDeLasPruebas(a, sid, home, { registrar = true, medida } = {}) {
+function frenoDeLasPruebas(a, sid, home, { registrar = true, medida, arnes } = {}) {
   if (!a || !Array.isArray(a.allowedFiles)) return null;
   const base = require('./adhoc-base.js');
   const m = medida || base.medirLoPropio(a);
   // lo que no se pudo medir lo frena el tope, con su motivo
   if (m.fallas && m.fallas.length) return null;
-  const { archivos } = base.cuentaDelCarril(a, { medida: m });
+  const todos = base.cuentaDelCarril(a, { medida: m }).archivos;
+  // el código del repo del arnés no pide corrida local si el perfil deja las pruebas a la CI del pedido
+  const ci = todos.length ? pruebasDelArnesEnLaCI({ home, arnes }) : null;
+  const esDelArnes = ci ? esDelArnesVersionado(arnes, a.bases) : () => false;
+  const archivos = todos.filter((f) => !esDelArnes(f));
+  if (registrar && archivos.length < todos.length) {
+    const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
+    // no es el veredicto del guardado: sólo dice que esta regla no pidió la corrida; los otros frenos deciden aparte
+    require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'pruebas-del-arnes-en-la-ci', status: 'ok', reason: 'camino corto: al código del arnés no se le pide corrida local; las pruebas las corre la CI del pedido (short_path.harness_tests)' });
+  }
   if (!archivos.length) return null;
   const frenar = (porque, enRepo, comando, nombre) => {
     if (registrar) {
@@ -2494,6 +2503,77 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida } = {}) {
  * `test-changed` sin `--lane`, que deja suites para la CI) no guardaría nunca.
  */
 const PRUEBAS_DEL_ARNES = 'node scripts/tools/test-changed.js --lane';
+
+/**
+ * ¿El perfil del equipo deja las pruebas del repo del arnés a la CI del pedido? `short_path.harness_tests`: `ci` o sin
+ * valor, true; `local`, false. Cuenta sólo el perfil del árbol, como `commitLocalDelPerfil`. Un perfil que no se lee o un
+ * valor que no se entiende pide la corrida local (false): lo que no se sabe no afloja un freno. `arnes`: otra raíz del
+ * árbol, para las pruebas. Nunca tira.
+ */
+/**
+ * Quién es el repo del arnés para no pedirle la corrida: un archivo cuyo repo tiene, siguiendo su `origin`, la identidad
+ * del árbol del perfil o una de las que el árbol declara en sus archivos versionados. No cuentan lo que dice la máquina
+ * (`paths.maintainers`), la variable de identidades ni el nombre de la carpeta: el agente los puede poner, y con eso un
+ * producto guardaría sin pruebas. Sin identidad legible, nadie es el arnés. El origen que el carril anotó al firmarse
+ * (`bases[repo].origen`) también tiene que ser una dirección del arnés: un `origin` cambiado después de la firma no
+ * exime, y un origen anotado que es una carpeta tampoco, porque esa carpeta se puede reapuntar. Devuelve
+ * `(archivo) => boolean`; nunca tira.
+ */
+function esDelArnesVersionado(arnes, bases) {
+  let ids = [];
+  let HR = null;
+  try {
+    HR = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'harness-repo.js'));
+    const raiz = arnes || require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'tycon-config.js')).RAIZ_ARNES;
+    const propia = HR.resolverRemoto(raiz).id;
+    ids = [propia, ...((HR.declaradas() || {}).ids || [])].filter(Boolean);
+  } catch (_) { ids = []; }
+  if (!HR || !ids.length) return () => false;
+  // el origen anotado al firmar vale sólo como dirección: una carpeta (un origen local) se podría reapuntar después
+  const esIdDelArnes = (url) => { const id = HR.identidadRemoto(url); return !!id && ids.some((x) => HR.mismaIdentidad(x, id)); };
+  // a dónde empuja de verdad (`pushurl`, `pushInsteadOf`): una dirección de empuje que no es del arnés no exime
+  const empujaAlArnes = (f) => {
+    const dir = path.dirname(String(f));
+    const raiz = require('child_process').execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'],
+      { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const urls = require('child_process').execFileSync('git', ['-C', raiz, 'remote', 'get-url', '--push', '--all', 'origin'],
+      { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      .split('\n').map((s) => s.trim()).filter(Boolean);
+    return urls.length > 0 && urls.every(esIdDelArnes);
+  };
+  const anotadoEsDelArnes = (f) => {
+    // la base del repo más adentro: un producto metido en la carpeta del arnés no hereda la base del arnés
+    const clave = Object.keys(bases || {}).filter((k) => String(f).startsWith(k + path.sep)).sort((x, y) => y.length - x.length)[0];
+    const origen = clave && bases[clave] ? bases[clave].origen : null;
+    if (typeof origen !== 'string' || !origen) return false;
+    const id = HR.identidadRemoto(origen);
+    return !!id && ids.some((x) => HR.mismaIdentidad(x, id));
+  };
+  return (f) => {
+    try {
+      const j = HR.juzgarRuta(f, { identidades: ids });
+      return j.arnes === true && j.por === 'remoto' && anotadoEsDelArnes(f) && empujaAlArnes(f);
+    } catch (_) { return false; }
+  };
+}
+
+function pruebasDelArnesEnLaCI({ home, arnes } = {}) {
+  try {
+    const TC = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'tycon-config.js'));
+    const raiz = arnes || TC.RAIZ_ARNES;
+    const delArbol = TC.perfilDelArbol(raiz).ruta;
+    const c = TC.cargar({ env: {}, ...(home ? { home } : {}), arnes: raiz });
+    // la ruta se compara resuelta (un enlace no la disfraza); la clave mal escrita cuenta venga de donde venga
+    const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(String(p || '')); } };
+    const malo = c.errores.some((e) => e.clave === 'short_path' || e.clave === 'short_path.harness_tests'
+      || (e.clave === null && real(e.archivo) === real(delArbol)));
+    if (malo) return false;
+    const v = c.valores && c.valores.short_path ? c.valores.short_path.harness_tests : undefined;
+    return v === undefined || v === null || v === 'ci';
+  } catch (_) {
+    return false;
+  }
+}
 function textoFaltanLasPruebas({ porque = 'no hay una corrida de pruebas', archivos = [], comando = null, repo = null, harness = false } = {}) {
   const marker = require('./story-gate.js').MARKER_JS;
   const tope = require('./story-gate.js').TOPE_DE_NOMBRES;

@@ -2957,6 +2957,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1239: en el repo del arnés el camino corto guarda sin la corrida local de pruebas (las corre la CI del pedido); un producto sigue pidiéndola; short_path.harness_tests: local del perfil vuelve a pedirla.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-harness-tests-ci.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Parte 1 de 4 de tycon-pipeline/scripts/tests/adhoc-foreign-save.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta). story 8.236: un guardado ajeno a un camino corto que espera sus revisores pide el click de una persona, con lo que guarda a la vista; vale una vez y para eso; lo que no se puede ver entero frena como siempre; el chequeo en seco no trae la base.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adhoc-foreign-save.p1.test.js",
@@ -5050,6 +5056,12 @@
       "__nota": "lecturas falsas del freno de las constancias: git archive a tar con rutas sin constancias, un texto entre comillas simples que va a un .md y el detalle de un pendiente pasan; lo que sí corre sigue frenando.",
       "raiz": "arnes",
       "ruta": "tests/control-changes-false-readings.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "frenos de más del freno de las constancias (T-1216, T-1223): un grep cuya expresión nombra Patch y traer main a una rama propia (un repo de formularios grande, o la sesión fuera de todo repo) pasan; lo que corre un shell o trae otra rama con constancias sigue frenando.",
+      "raiz": "arnes",
+      "ruta": "tests/control-changes-false-blocks.test.js",
       "requiere": []
     },
     {

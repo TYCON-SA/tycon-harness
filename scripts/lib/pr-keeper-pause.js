@@ -30,8 +30,8 @@ function stateDir(home) {
   return require(lectura).stateDir(home);
 }
 
-// lo que dura una pausa: el click del dueño vale 10 minutos (owner-window.js VENCE_CLICK_MS), y dos más para correr el
-// comando firmado; vencida, el cuidador sigue solo
+// lo que dura una pausa; vencida, el cuidador sigue solo. La ventana de firmas ya no la pide (las consolas de fondo no
+// frenan una firma): queda para quien la pida a mano
 const PAUSA_MS = 12 * 60 * 1000;
 
 const carpeta = (home) => path.join(stateDir(home), 'pr-keeper');

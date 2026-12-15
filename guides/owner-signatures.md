@@ -181,7 +181,7 @@ archivo de un repo (`marker.js sign-file <firma> <archivo>`) la pide siempre par
 `--for-session <sesión>` al final. Las de trámite salen solas. Las que son sólo del dueño, como
 `escape:dod_runtime_exempt`, `escape:advisors_exempt` o `escape:story-skill-bypass`, le llegan en la pestaña de la
 coordinadora: no tiene que ir a la de la sesión. La constancia la usa sólo el próximo Edit o Write de esa sesión sobre
-ese archivo, una vez y dentro de 30 minutos. Sin `--for-session`, o con la sesión de la coordinadora, el freno y el
+ese archivo, una vez y sin vencimiento. Sin `--for-session`, o con la sesión de la coordinadora, el freno y el
 guion la niegan antes del cuadro: a nombre de la coordinadora no le serviría a nadie. El aviso nombra la sesión que trabaja en la copia del archivo y da el
 comando exacto.
 
@@ -342,7 +342,7 @@ la conversación.
 **A distancia, igual.** Si la sesión tiene el control remoto encendido, el cuadro lo podés contestar desde claude.ai o
 desde el teléfono, en la sesión que firma o en la coordinadora: tu click firma el plan, también el de una historia
 delicada. Es el mismo cuadro con la misma prueba: la pregunta la arma el freno, el agente no puede contestarla, el click
-sirve una vez para ese plan y vence a los 30 minutos. Está probado el click desde el teléfono y, desde el 6/12/2026,
+sirve una vez para ese plan y no vence. Está probado el click desde el teléfono y, desde el 6/12/2026,
 también desde claude.ai en un navegador: el dueño firmó así el cuadro de un cambio de control y la constancia quedó
 escrita. Tu «aprobado» escrito sobre esa pregunta también sigue valiendo.
 Lo que hoy sólo se firma en la terminal (la emergencia) sigue ahí, con o sin control remoto. Las demás firmas de nivel 3
@@ -365,7 +365,8 @@ cuadro o escribir «aprobado», y el arnés no distingue si fuiste vos. Por eso:
 
 Lo que tiene que cumplir esa aprobación:
 
-- **Sirve para una sola firma y vence a los 30 minutos.** Un comando que pide dos firmas no la usa.
+- **Sirve para una sola firma y no vence.** Un comando que pide dos firmas no la usa. Lo que aprobás vale hasta que se
+  usa, para el comando exacto que contestaste: no hay que apurarse ni repetirlo porque pasó el tiempo.
 - **La pregunta la arma el freno.** Se la da al agente al negar el comando, con el sello «firma <id> · sesión <id> · código
   <huella>», y el agente la muestra sin cambiarle una letra. Tu click vale sólo con esa pregunta entera. Tu
   «aprobado» vale si lo último que te dijo el agente trae ese sello y no nombra otra sesión.
@@ -475,10 +476,6 @@ La terminal también es la salida cuando el freno no puede decidir:
 - con el comando escondido detrás de otro (`cd … && <firma>`);
 - con la herramienta lanzada por otra herramienta o por su consola;
 - en una sesión sin pantalla (`-p`);
-- con una consola de fondo viva: se cierra, o se firma en la terminal. No frenan, salvo en una PowerShell de Windows: el
-  `owner-wait` de la coordinadora, con el coordination.js de este mismo arnés (la ruta completa, con `~/`, o en Windows
-  con letra de unidad o `/c/…` desde la consola Bash de Git) y nada más en la línea, y el vigilante de sólo lectura de
-  «Aprobar en nombre del dueño».
 
 ### En Codex
 
@@ -549,10 +546,7 @@ niega sin usar tu aprobación y le da el comando de node. Vale sólo la entrada 
 trabajo se niega, como el guion de una copia. En Mac y Linux la firma sigue con el guion de bash, y la entrada de node
 no firma desde una pestaña; en tu terminal pide «apruebo», igual que el guion de bash.
 
-Una consola de fondo viva frena, y también una PowerShell viva, porque no se puede leer qué corre. Se cierra, o se firma en
-la terminal. El `owner-wait` y el vigilante de sólo lectura, corridos desde la consola Bash de Git, no frenan. El cuidador
-de pedidos (`pr-keeper.js run`) sí frena, porque encola y trae main a los pedidos: la negativa lo nombra por su número de
-proceso, y dice que el `owner-wait` no hace falta pararlo.
+Una consola de fondo viva no frena la firma, tampoco una PowerShell: no hace falta cerrar nada antes de pedir el cuadro.
 
 **El freno ofrece sólo lo que anda en tu consola.** En Windows la firma por cuadro o por «aprobado» anda sólo desde la
 consola Bash de Git. Si el agente pidió la firma desde la consola PowerShell, el freno no le ofrece la ventana, el cuadro
@@ -590,7 +584,7 @@ Los límites de esto:
   procesos tardaba segundos en Windows, y cada versión nueva de Claude Code que cambiaba cómo los lanza hacía perder
   clicks. Si una versión deja de pasar esas marcas, se vuelven a leer los procesos y queda anotado en el registro de
   fallas. El guion de la firma no lo vuelve a mirar: usa el pedido que dejó el freno, que vale para ese comando exacto,
-  esa sesión, una sola vez y por 10 minutos. Con un «aprobado» escrito, el guion sigue mirando su consola. En Windows
+  esa sesión y una sola vez, sin vencimiento. Con un «aprobado» escrito, el guion sigue mirando su consola. En Windows
   el freno lee sólo los procesos cercanos (los padres y sus hijos): la lista entera tardaba 25 segundos en una máquina
   de 4 procesadores y tu click se perdía. Si igual no se pueden leer a tiempo, el agente te lo dice y repite el comando.
 - Los comandos de un agente de fondo en tu pestaña no vencen el pedido que el freno dejó con tu click o tu «aprobado»
@@ -889,28 +883,9 @@ ventana sólo si se cumple todo esto:
 - esta máquina está en `approvals.delegated_machines`;
 - la sesión que la corre es la designada, y el dueño confirmó la designación (con su click en esa pestaña, o en su terminal);
 - la sesión destino no es la propia, ni trabaja la misma historia que una ejecución abierta de la sesión designada;
-- ninguna consola de fondo viva de la designada, salvo un vigilante de sólo lectura (abajo).
 
-**El vigilante de sólo lectura no quita la firma por delegación.** La coordinadora puede tener de fondo, y firmar
-igual, sólo esta forma exacta, para cualquier plataforma:
-
-- `node <coordination.js> pr-wait --repo <organización/repo> --number <número>`, con `--interval <segundos>` opcional y
-  el `coordination.js` de este mismo arnés: repite sólo la lectura del pedido por la capa de plataforma, y termina
-  cuando deja de estar abierto.
-- `node <coordination.js> pr-wait --repo <organización/repo> --story <historia>`, con el mismo `--interval` opcional:
-  espera a que la historia abra su pedido. Lee sólo la lista de pedidos abiertos, y termina con el número y el título
-  del pedido cuando aparece uno de la rama `story/<historia>`, o con la historia al principio del título («8.32 A: …»)
-  o al principio de un paréntesis («(8.32 A)»). Un título que sólo la cita no cuenta, ni un revert, ni el de la rama
-  de un bot de dependencias.
-- En las dos, `--repo` también va como `<organización>/<proyecto>/<repo>`: un repo de Azure DevOps que `team-repos.json`
-  no declara, leído con su proyecto, sin mirar el perfil.
-
-Los números van escritos tal cual, y la línea no lleva nada más: ni tubos, ni `&&` o `;`, ni redirecciones, ni nada
-armado con `$`. Cualquier otra consola de fondo sigue frenando, también el vigilante propio de una plataforma o un bucle
-escrito a mano que sólo consulta: desde la línea de comando el freno no puede saber si además escribe, y por eso la
-lectura de un pedido va por `pr-wait`. Una ejecución suelta de la CI no se vigila de fondo. El
-freno, al negar, dice que hay una consola de fondo viva que no es un vigilante de sólo lectura, y nunca muestra su línea
-de comando. En Windows no cambia nada.
+**Las consolas de fondo no quitan la firma por delegación.** La coordinadora firma igual con cualquier consola de fondo
+viva: su `owner-wait`, un `pr-wait`, el cuidador de pedidos o cualquier otra.
 
 **La firma que pide la sesión que trabaja, para sí, va sola a la coordinadora.** Si la sesión que implementa corre una
 firma que el perfil delega, sin `--for-session`, y la coordinadora la podría firmar por delegación, el freno la niega
