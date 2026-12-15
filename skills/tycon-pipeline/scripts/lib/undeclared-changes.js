@@ -86,6 +86,26 @@ function generadosDelArnes(storyPath) {
   } catch (e) { return { rutas: [], error: e.message }; }
 }
 
+/**
+ * ¿`rel` es una firma que escribe el arnés en la carpeta de una constancia del repo (`marker.js runtime-waiver` en
+ * `.tycon/runtime-waivers/`, lib/signed-record-folder.js)? Un `.json` hijo directo de la carpeta cuyo nombre es la huella
+ * de su contenido, como los escribe `escribir`. Otro archivo ahí, o uno editado a mano, sigue contando (T-1202).
+ */
+function firmaDelArnes(repoReal, rel) {
+  const SRF = require('./signed-record-folder.js');
+  const carpeta = path.posix.dirname(rel);
+  if (!Object.values(SRF.CARPETAS).includes(carpeta)) return false;
+  try {
+    const abs = path.join(repoReal, rel);
+    if (fs.lstatSync(abs).isSymbolicLink()) return false;
+    const texto = fs.readFileSync(abs, 'utf8');
+    if (!texto.endsWith('\n')) return false;
+    const renglon = texto.slice(0, -1);
+    JSON.parse(renglon);
+    return path.posix.basename(rel) === SRF.nombreDe(renglon);
+  } catch (_) { return false; }
+}
+
 function lockDeclarado(rel, declarados) {
   const base = path.posix.basename(rel);
   const fuentes = LOCK_OF[base];
@@ -180,7 +200,10 @@ function computeUndeclared({ repo, baseSha, storyPath, startedAt = null, registr
   const generados = new Set(gen.rutas.map(relSinSeguir).filter(Boolean));
   const delArnes = cambiados.filter((f) => generados.has(f));
   if (delArnes.length) avisos.push(`generado(s) por el arnés para la historia (no cuenta(n)): ${delArnes.join(', ')}`);
-  const sinDeclarar = cambiados.filter((f) => !f.split('/').includes('.advisors') && f !== historiaRel && !memoria.includes(f) && !generados.has(f)
+  // las firmas que el arnés escribió en la carpeta de una constancia (la exención en vivo de un criterio)
+  const firmas = cambiados.filter((f) => firmaDelArnes(repoReal, f));
+  if (firmas.length) avisos.push(`firma(s) escrita(s) por el arnés (no cuenta(n)): ${firmas.join(', ')}`);
+  const sinDeclarar = cambiados.filter((f) => !f.split('/').includes('.advisors') && f !== historiaRel && !memoria.includes(f) && !generados.has(f) && !firmas.includes(f)
     && !declarados.has(f) && !lockDeclarado(f, declarados) && !(path.posix.basename(f) === '.gitignore' && gitignoreDelArranque(repo, baseSha)));
   const previos = sinDeclarar.filter(previo).sort();
   if (previos.length) avisos.push(`ya estaba(n) cambiado(s) antes de arrancar (no cuenta(n) como de esta ejecución): ${previos.join(', ')}`);
