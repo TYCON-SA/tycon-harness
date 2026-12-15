@@ -2,6 +2,14 @@
 
 **Objetivo**: pedir aprobación explícita del usuario antes de ejecutar el plan.
 
+> 🔴 **La firma se pide de una sola forma.** Cuando el plan lo aprueba una persona, corré
+> `marker.js complete-step approve-plan --approved "<cita>"` **solo**, en su propia llamada: sin `&&`, `;`, tuberías
+> ni otro comando en la misma línea (con algo al lado lo frena ESC-C6 y no queda nada firmado). La única pregunta al
+> dueño es el cuadro que da el freno al correr ese comando. No le preguntes antes con un cuadro tuyo ni por texto si
+> aprueba: ese click no firma, y el dueño termina aprobando dos veces. Lo que sí va antes es mostrar el plan (abajo,
+> «El plan se muestra siempre»). Donde el freno no da cuadro (Codex, o sin conversación legible), se pide en texto y se
+> cita su «aprobado».
+
 
 > ⏱️ **Espera humana**: este paso es uno de los dos que miden cuánto se esperó a una
 > persona. Antes de presentar el plan: cerrá el paso anterior y consultá `pipeline.js next` (anota el
@@ -163,11 +171,13 @@ otra corrida o de otra sesión no cuenta.
 Presentar al usuario:
 1. El plan escrito en «Armar el plan»
 2. La lista de archivos que va a modificar/crear
-3. Pregunta explícita. Aprobar un plan es una decisión importante (fija el diseño de la story), así que lleva su forma:
+3. Tu recomendación. Aprobar un plan es una decisión importante (fija el diseño de la story), así que lleva su forma:
    «Recomiendo aprobarlo: {por qué}. {El contexto: qué hace el plan y qué deja afuera.} {Si hay caminos alternativos,
-   cada uno con lo que gana y lo que cuesta.} ¿Apruebo el plan para proceder con la implementación?»
+   cada uno con lo que gana y lo que cuesta.} Te llega el cuadro de la firma.»
 
-Usar la tool `AskUserQuestion` si está disponible, o simplemente pedir respuesta en texto.
+La pregunta es el cuadro del freno: se corre `complete-step approve-plan --approved "<cita>"` solo, en su propia
+llamada, y el freno le muestra a la persona el cuadro con todo lo de arriba. No se arma antes otro cuadro propio
+(`AskUserQuestion`) para la misma aprobación: su click no firma. En texto, sólo donde el freno no da cuadro.
 
 ## La maqueta (stories con pantalla)
 

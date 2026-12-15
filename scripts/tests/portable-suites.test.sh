@@ -20,7 +20,13 @@
 #   · Cada suite corre en su proceso, desde la raíz del arnés (como en el portón y el nocturno), con SU PROPIA
 #     HOME vacía y su TMPDIR (cuatro a la vez sobre una misma HOME se pisan: settings.json, sellos, registros),
 #     con un tope de tiempo. Cuántas a la vez: TYCON_PORTABLE_PARALLEL; en la CI, 4; a mano, la misma regla que el
-#     portón (núcleos y carga, lib/suite-times.js), y la línea de arranque lo dice. Un tope agotado es rojo, no «no medido».
+#     portón (núcleos y carga, lib/suite-times.js), y la línea de arranque lo dice. Un tope agotado es rojo, no «no medido»,
+#     salvo fuera de la CI con la máquina saturada al vencer (carga de un minuto sobre los núcleos): ahí la suite sale
+#     NO MEDIDA y la mide la CI, porque con 20-30 de carga una suite de 40 s tarda 13 min sin estar rota (T-1207).
+#     Igual, fuera de la CI: una suite roja con la máquina saturada al terminar se repite una vez, al final de la
+#     corrida; sólo la segunda dice el veredicto (con 20-58 de carga caían topes de reloj de casos distintos cada vez).
+#   · --progress-fd <n>: además, un renglón de avance por suite terminada («[12/99] ✅ x.test.js (34s)»)
+#     a ese descriptor; lo usa test-changed.js para mostrar el avance mientras corre.
 #
 # Dice cuántas corrió: CERO portables es un rojo, no un verde (una lista sin `requiere` daría 0 y silencio).
 # Las entradas de agent-skills se declaran NO MEDIDAS si el árbol no está; nunca se cuentan como verdes.
@@ -60,6 +66,9 @@
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SUITES="$RAIZ/scripts/tests/suites.json"
+# --progress-fd <n>: el descriptor del avance (ver arriba); sin la opción, no hay avance
+PROGRESS_FD=""
+if [ "${1:-}" = "--progress-fd" ]; then PROGRESS_FD="${2:-}"; fi
 T="$(mktemp -d)"
 # 🔴 La HOME vacía NO va bajo /tmp ni /var/folders: va bajo .advisors/ del clon (git la ignora: `**/.advisors/*`).
 #    Motivo: deploy-codex-copies.test.sh distingue «un Codex temporal» de «el de la máquina» por la ruta
@@ -138,7 +147,7 @@ skills_foto() { local d; for d in "$RAIZ/skills" ${SK_REPO:+"$SK_REPO/skills"} "
 skills_foto > "$T/skills-antes.txt"
 
 # ── correr las portables, de a 4, con tope ────────────────────────────────────────────────────────
-node - "$RAIZ" "${SK_REPO:-}" "$HAY_SKILLS" "$CASA" "$BIN" "$T" "$SUITES" "${SK_WHY:-}" <<'JS'
+node - "$RAIZ" "${SK_REPO:-}" "$HAY_SKILLS" "$CASA" "$BIN" "$T" "$SUITES" "${SK_WHY:-}" "$PROGRESS_FD" <<'JS'
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -147,7 +156,7 @@ const { spawn } = require('child_process');
 // En Windows cada carpeta va con su nombre largo: la temporal de la máquina puede venir corta (C:\Users\RUNNER~1, en la
 // CI de GitHub) y git devuelve la larga, así que una suite que compara su carpeta con la de git no la reconocería
 const largo = (p) => { if (process.platform !== 'win32' || !p) return p; try { return fs.realpathSync.native(p); } catch (_) { return p; } };
-const [RAIZ, SK, HAY_SKILLS, CASA, BIN, T, SUITES, SK_WHY] = process.argv.slice(2).map((v, k) => ([2, 7].includes(k) ? v : largo(v)));
+const [RAIZ, SK, HAY_SKILLS, CASA, BIN, T, SUITES, SK_WHY, PROGRESS_FD] = process.argv.slice(2).map((v, k) => ([2, 7, 8].includes(k) ? v : largo(v)));
 // En Windows (el bash de Git) el PATH de cada suite es el de verdad menos las carpetas que traen alguna de las cinco
 // herramientas, con cualquiera de sus formas (`az`, `az.cmd`, `az.exe`…): ver el armado del PATH, arriba
 const WIN = process.platform === 'win32';
@@ -365,10 +374,27 @@ const raizDe = (e) => (e.raiz === 'arnes' ? path.join(RAIZ, 'scripts') : path.jo
 const cola = portables.slice();
 const rojas = [];
 const noMedidas = [];
+const repetir = [];
 let verdes = 0, vivos = 0;
 const inicio = Date.now();
 const tiempos = [];
 function seg(ms) { return `${Math.round(ms / 1000)}s`; }
+// El avance, a un descriptor aparte (--progress-fd): quien lanza el corredor lee su salida al final, y una
+// corrida de cientos de suites no decía cuánto faltaba. Si no se puede escribir, se deja de avisar; no cambia el veredicto.
+const TOTAL = cola.length;
+let avanceFd = /^[3-9]$/.test(String(PROGRESS_FD || '')) ? Number(PROGRESS_FD) : null;
+function avance(renglon) {
+  if (avanceFd === null) return;
+  try { fs.writeSync(avanceFd, `[${verdes + rojas.length + noMedidas.length}/${TOTAL}] ${renglon}\n`); } catch (_) { avanceFd = null; }
+}
+// Fuera de la CI, con la carga de un minuto sobre los núcleos, un tope vencido no dice que la suite esté rota (T-1207):
+// devuelve la carga para decirla, o null si la máquina no está saturada o si es la CI (ahí el tope sigue siendo rojo).
+const EN_CI = ST ? (ST.isCI(process.env) || Boolean(process.env.TYCON_PUBLIC_CI_OUT)) : true;
+function saturada() {
+  if (EN_CI) return null;
+  const c = ST.loadNow(process.env);
+  return c > MAQUINA.nucleos ? Math.round(c * 100) / 100 : null;
+}
 
 /**
  * El motivo de cada caso rojo de una suite de node: el informe de node:test los junta al final, bajo «✖ failing tests:»,
@@ -497,8 +523,8 @@ function siguiente() {
     const matar = WIN
       ? () => { try { require('child_process').spawnSync('taskkill', ['/T', '/F', '/PID', String(p.pid)], { stdio: 'ignore', windowsHide: true, timeout: 15000 }); } catch (_) { /* ya murió */ } try { p.stdout.destroy(); p.stderr.destroy(); } catch (_) { /* ya cerradas */ } }
       : () => { try { process.kill(-p.pid, 'SIGKILL'); } catch (_) { try { p.kill('SIGKILL'); } catch (__) { /* ya murió */ } } };
-    let retenida = null, salioCon = null, gracia = null;
-    const timer = setTimeout(() => { agotado = true; retenida = retenida || vivosDelGrupo(p.pid); matar(); }, TOPE_MS);
+    let retenida = null, salioCon = null, gracia = null, cargaAlCortar = null;
+    const timer = setTimeout(() => { agotado = true; cargaAlCortar = saturada(); retenida = retenida || vivosDelGrupo(p.pid); matar(); }, TOPE_MS);
     p.stdout.on('data', (d) => { salida += d; });
     p.stderr.on('data', (d) => { salida += d; });
     p.on('exit', (code) => {
@@ -519,8 +545,19 @@ function siguiente() {
       if (dirCobertura) medirCobertura(dirCobertura);
       const b = path.basename(e.ruta);
       tiempos.push({ s: e.ruta, ms: Date.now() - t0, exit: agotado ? 124 : (code === null ? 124 : code) });
-      if (code === 0 && !agotado) { verdes++; console.log(`✅ ${b} (${seg(Date.now() - t0)})`); }
-      else {
+      const cargaAlTerminar = agotado || (code === 0 && !agotado) || e.reintento ? null : saturada();
+      if (code === 0 && !agotado) { verdes++; console.log(`✅ ${b} (${seg(Date.now() - t0)})${e.reintento ? ' — al repetirla' : ''}`); avance(`✅ ${b} (${seg(Date.now() - t0)})${e.reintento ? ' — al repetirla' : ''}`); }
+      else if (cargaAlTerminar !== null) {
+        // roja con la máquina saturada: se repite una vez al final; un rojo de verdad falla las dos veces
+        repetir.push({ ...e, reintento: true });
+        console.log(`🔁 ${b} — salió roja (${retenida !== null ? 'salida retenida' : `exit ${code}`}) con la máquina saturada (carga ${cargaAlTerminar} en ${MAQUINA.nucleos} núcleos): la repito al final`);
+      } else if (agotado && cargaAlCortar !== null && !e.reintento) {
+        // la repetida ya salió roja una vez: si vuelve a vencer el tope, es roja
+        noMedidas.push(e.ruta);
+        const l = `⏭ ${b} — pasó el tope de ${seg(TOPE_MS)} con la máquina saturada (carga ${cargaAlCortar} en ${MAQUINA.nucleos} núcleos): NO MEDIDA, la mide la CI`;
+        console.log(l);
+        avance(l);
+      } else {
         const motivo = agotado ? `se agotó el tope de ${seg(TOPE_MS)}${retenida ? `; seguían vivos: ${retenida}` : ''}`
           : retenida !== null ? `terminó (exit ${salioCon}) pero ${seg(GRACIA_MS)} después su salida seguía abierta; la retenían: ${retenida}`
             : `exit ${code}`;
@@ -545,6 +582,7 @@ function siguiente() {
           ? `     lo que falló (${fallas.length > 10 ? `los primeros 10 de ${fallas.length}` : fallas.length}):\n${fallas.slice(0, 10).map(conMotivo).join('\n')}\n     el final de su salida:\n`
           : '';
         console.log(`❌ ${b} — ${motivo} (${seg(Date.now() - t0)})\n${bloqueFallas}${cola8}`);
+        avance(`❌ ${b} — ${motivo} (${seg(Date.now() - t0)})${primera}`);
         // En la CI pública, la salida ENTERA de la suite roja queda como un .log más en la carpeta que el último paso del
         // workflow imprime cuando algo sale rojo: con las últimas ocho líneas, el caso que falló quedaba afuera (las dos
         // suites del instalador que fallan de a ratos, 2026-10-13, no se pudieron diagnosticar por eso).
@@ -553,6 +591,7 @@ function siguiente() {
         }
       }
       siguiente();
+      if (!vivos && !cola.length && repetir.length) { cola.push(...repetir.splice(0)); siguiente(); }
       if (!vivos && !cola.length) fin();
     });
   }

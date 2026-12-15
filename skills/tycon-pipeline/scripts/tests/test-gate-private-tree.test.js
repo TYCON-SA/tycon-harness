@@ -62,6 +62,9 @@ function repoGit(dir, archivos) {
   return dir;
 }
 const tmp = (pre) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), pre)));
+// El tope de cada proceso que lanza la suite: sólo evita colgarse para siempre. Con 2 min, una carga de 20-30 en la
+// máquina lo pasaba sin que nada estuviera roto (T-1207); la suite entera tiene su propio tope en el corredor.
+const TOPE_PROCESO_MS = 600000;
 
 // El guion de superposición de juguete: el mismo contrato de línea de comandos que scripts/ci/overlay-harness.js
 // --after-cut. Pone el público encima (lo que el privado ya tiene gana: es su forma propia), deja un commit local y
@@ -138,7 +141,7 @@ function laboratorio({ instalada = SKILL_SANA, conSkills = true, declarar = true
 
 function portón(lab, extra) {
   const r = spawnSync('bash', [TEST_GATE, lab.priv, lab.story], { encoding: 'utf8', cwd: lab.priv,
-    env: entorno(lab.home, { TYCON_PRIVATE_TREE_TMP: path.join(lab.raiz, 'tmp'), ...(extra || {}) }), timeout: 120000 });
+    env: entorno(lab.home, { TYCON_PRIVATE_TREE_TMP: path.join(lab.raiz, 'tmp'), ...(extra || {}) }), timeout: TOPE_PROCESO_MS });
   fs.mkdirSync(path.join(lab.raiz, 'tmp'), { recursive: true });
   const salida = `${r.stdout}\n${r.stderr}`;
   let resumen = null;
@@ -307,7 +310,7 @@ test('PrivateTree_ServerVersion_StoryDeclaresPublic_Red', () => {
 test('TestGate_StoryNotFound_Stops', () => {
   const lab = laboratorio();
   const r = spawnSync('bash', [TEST_GATE, lab.priv, 'specs/s.md'], { encoding: 'utf8', cwd: lab.raiz,
-    env: entorno(lab.home, { TYCON_PRIVATE_TREE_TMP: path.join(lab.raiz, 'tmp') }), timeout: 120000 });
+    env: entorno(lab.home, { TYCON_PRIVATE_TREE_TMP: path.join(lab.raiz, 'tmp') }), timeout: TOPE_PROCESO_MS });
   const salida = `${r.stdout}\n${r.stderr}`;
   assert.strictEqual(r.status, 2, salida);
   assert.match(salida, /no encontré la story «specs\/s\.md»/, salida);
@@ -885,7 +888,7 @@ test('T14 PrivateTree_GreenAndRedSaved_ComparedPerRepo @story-8.263 @ac-8 @ac-9 
   assert.ok((mr.leer().testsRedFull || []).length === 1, `guarda la completa roja del árbol\n${r.salida}`);
   fs.writeFileSync(path.join(roja.pub, 'scripts/lib/pub-lib.js'), 'module.exports = 1;\n');
   const sola = spawnSync('bash', [TEST_GATE, roja.priv, roja.story, '--suite', 'tests/pub-lib.test.js'], { encoding: 'utf8', cwd: roja.priv,
-    env: entorno(roja.home, { TYCON_PRIVATE_TREE_TMP: path.join(roja.raiz, 'tmp'), CLAUDE_CODE_SESSION_ID: mr.CLAUDE_CODE_SESSION_ID }), timeout: 120000 });
+    env: entorno(roja.home, { TYCON_PRIVATE_TREE_TMP: path.join(roja.raiz, 'tmp'), CLAUDE_CODE_SESSION_ID: mr.CLAUDE_CODE_SESSION_ID }), timeout: TOPE_PROCESO_MS });
   assert.strictEqual(sola.status, 0, `${sola.stdout}${sola.stderr}`);
   r = portón(roja, { CLAUDE_CODE_SESSION_ID: mr.CLAUDE_CODE_SESSION_ID });
   assert.strictEqual(r.code, 0, r.salida);
@@ -942,7 +945,7 @@ test('PrivateTree_SavedRun_ClosesWhenNothingReadsTheChange @story-8.263 @ac-6 @a
   assert.notStrictEqual(r.code, 0, r.salida);
   fs.writeFileSync(path.join(roja.pub, 'scripts/lib/pub-lib.js'), 'module.exports = 1;\n');
   const sola = spawnSync('bash', [TEST_GATE, roja.priv, roja.story, '--suite', 'tests/pub-lib.test.js'], { encoding: 'utf8', cwd: roja.priv,
-    env: entorno(roja.home, { TYCON_PRIVATE_TREE_TMP: path.join(roja.raiz, 'tmp'), CLAUDE_CODE_SESSION_ID: mr.CLAUDE_CODE_SESSION_ID }), timeout: 120000 });
+    env: entorno(roja.home, { TYCON_PRIVATE_TREE_TMP: path.join(roja.raiz, 'tmp'), CLAUDE_CODE_SESSION_ID: mr.CLAUDE_CODE_SESSION_ID }), timeout: TOPE_PROCESO_MS });
   assert.strictEqual(sola.status, 0, `${sola.stdout}${sola.stderr}`);
   r = portón(roja, { CLAUDE_CODE_SESSION_ID: mr.CLAUDE_CODE_SESSION_ID });
   assert.strictEqual(r.code, 0, r.salida);
@@ -1208,7 +1211,7 @@ function labDosMain({ enMain, conOrigenPublico = true }) {
 }
 function juez({ lab, resumen }) {
   const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'lib', 'inherited-reds.js'), 'apply', lab.priv, resumen,
-    '--assembled', '--private', lab.priv, '--public', lab.pub], { encoding: 'utf8', cwd: lab.priv, env: entorno(lab.home), timeout: 120000 });
+    '--assembled', '--private', lab.priv, '--public', lab.pub], { encoding: 'utf8', cwd: lab.priv, env: entorno(lab.home), timeout: TOPE_PROCESO_MS });
   return { status: r.status, out: `${r.stdout}\n${r.stderr}`, resumen: JSON.parse(fs.readFileSync(resumen, 'utf8')) };
 }
 
@@ -1234,7 +1237,7 @@ test('T23 PrivateGate_NewCase_BaseUnreadable_Blocks @story-8.279 @ac-35 — sin 
   // sin las raíces de los dos repos, el «no medido» de antes
   const s = labDosMain({ enMain: 2 });
   const viejo = spawnSync(process.execPath, [path.join(SCRIPTS, 'lib', 'inherited-reds.js'), 'apply', s.lab.priv, s.resumen, '--assembled'],
-    { encoding: 'utf8', cwd: s.lab.priv, env: entorno(s.lab.home), timeout: 60000 });
+    { encoding: 'utf8', cwd: s.lab.priv, env: entorno(s.lab.home), timeout: TOPE_PROCESO_MS });
   assert.equal(viejo.status, 1, viejo.stderr);
   assert.match(viejo.stderr, /mezcla dos repos/, viejo.stderr);
 });
