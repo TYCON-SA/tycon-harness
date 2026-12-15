@@ -649,7 +649,7 @@ test('WriteAfter_PhotosFolderNotWritable_CommandDoesNotRun @story-8.320 @ac-7', 
   fs.rmSync(path.join(fotos, 'stopped'), { recursive: true });
   fs.symlinkSync(path.join(l.base, 'no-existe'), path.join(fotos, 'stopped'));
   assert.ok(require('../lib/protected-photo.js').readBrake(l.estado, 's1'), 'un enlace colgado en el lugar del freno frena');
-  fs.rmSync(path.join(fotos, 'stopped'));
+  fs.unlinkSync(path.join(fotos, 'stopped'));
   // sólo `in-progress` sin escritura: un comando que escribe no corre, y uno que lee sí
   sinEscritura(path.join(fotos, 'in-progress'));
   try {
