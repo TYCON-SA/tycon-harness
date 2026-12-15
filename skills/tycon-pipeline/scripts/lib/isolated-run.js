@@ -375,6 +375,27 @@ function negadasDelEncierro(marca, desde, { leer = leerRegistro, espera = CIERRE
   return [...new Set(rutas)];
 }
 
+// Si la marca de cierre no llegó en la primera espera, se deja otra y se espera de nuevo, más tiempo: con la máquina
+// cargada el registro del sistema llegó a pasar los 30 s (T-1186, 4 de ~40 humos de una historia de un cliente dieron «sin medir» con la
+// prueba en verde). Recién sin ninguna de las dos marcas es «no sé».
+const CIERRE_REINTENTO_MS = 60000;
+/**
+ * Lo negado por el encierro, con un reintento de la marca de cierre: lo mismo que `negadasDelEncierro`. Para las pruebas:
+ * `marcar` (deja la marca) y las opciones de `negadasDelEncierro`.
+ */
+function negadasConReintento(marca, desde, { marcar, reintento = CIERRE_REINTENTO_MS, ...opts } = {}) {
+  marcar();
+  const primera = negadasDelEncierro(marca, desde, opts);
+  if (!primera || !primera.error || !/marca de cierre/.test(primera.error)) return primera;
+  marcar();
+  const segunda = negadasDelEncierro(marca, desde, { ...opts, espera: reintento });
+  if (segunda && segunda.error && /marca de cierre/.test(segunda.error)) {
+    const total = Math.round(((opts.espera || CIERRE_ESPERA_MS) + reintento) / 1000);
+    return { error: `el registro del sistema no mostró la marca de cierre ni en ${total} s, con dos marcas` };
+  }
+  return segunda;
+}
+
 /** Corre el comando aislado. Devuelve una promesa con el código de salida. */
 function exec({ argv, raices = [], env = process.env, userInfo, cwd = process.cwd(), err = (t) => process.stderr.write(t) } = {}) {
   return new Promise((resolve) => {
@@ -471,10 +492,11 @@ function exec({ argv, raices = [], env = process.env, userInfo, cwd = process.cw
       }
       if (marca) {
         // lo que la red no vio: un proceso sin NODE_OPTIONS que quiso escribir en una carpeta vigilada
-        marcarCierre(base, marca);
-        const negadas = negadasDelEncierro(marca, desde);
+        const salio = codigo;
+        const negadas = negadasConReintento(marca, desde, { marcar: () => marcarCierre(base, marca) });
         if (negadas.error) {
-          err(`[aislada] ⛔ no pude leer el registro del encierro (${negadas.error}): no sé si el comando intentó escribir en la casa de la cuenta\n`);
+          err(`[aislada] ⛔ no pude leer el registro del encierro (${negadas.error}): no sé si el comando intentó escribir en la casa de la cuenta. `
+            + `El comando en sí salió ${salio}${salio === 0 ? ' (la prueba pasó): queda «sin medir» sólo por el registro' : ''}\n`);
           if (codigo === 0) codigo = 3;
         } else if (negadas.length) {
           err(`[aislada] ⛔ un proceso sin la red de escritura quiso escribir en la casa de la cuenta (el encierro lo mató): ${negadas.join(' · ')}\n`);
@@ -486,7 +508,7 @@ function exec({ argv, raices = [], env = process.env, userInfo, cwd = process.cw
   });
 }
 
-module.exports = { decide, exec, programas, esLaboratorio, sinEnvolturas, envolturas, noSeAdmite, negadasDelEncierro };
+module.exports = { decide, exec, programas, esLaboratorio, sinEnvolturas, envolturas, noSeAdmite, negadasDelEncierro, negadasConReintento };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

@@ -236,11 +236,27 @@ function loQueSeCorre(codigo) {
   return { palabras, corre: new Set(conTest ? noOpciones : noOpciones.slice(0, 1)) };
 }
 
+// «## Suposiciones sobre el código» cita el código que el plan leyó para comprobarlo (`archivo:línea`), no lo que
+// cambia: lo que cambia va en «## Archivos» (steps/step-03-plan.md). Con esa lista, sus rutas no cuentan.
+const TITULO_CITAS = /^##\s+Suposiciones sobre el c[oó]digo\s*$/i;
+
+/** El plan sin la sección de las suposiciones: de su título hasta el título siguiente de nivel 1 o 2. */
+function sinCitas(texto) {
+  const fuera = [];
+  let enCitas = false;
+  for (const renglon of String(texto || '').split(/\r?\n/)) {
+    if (/^#{1,2}\s/.test(renglon.trim())) enCitas = TITULO_CITAS.test(renglon.trim());
+    if (!enCitas) fuera.push(renglon);
+  }
+  return fuera.join('\n');
+}
+
 /**
  * Las rutas del plan que cuentan para la marca de delicada. Sin «## Archivos», o sin ninguna ruta en ella, todas: sin la
- * lista de lo que se cambia no se sabe qué sólo se corre. Una ruta que sólo se corre se descuenta si, sola, no es
- * delicada, o lo es por los controles o por el gancho de git: correr un instalador, una migración, algo de producción o
- * de la superficie compartida escribe en lo que el plan no declaró, y cuenta.
+ * lista de lo que se cambia no se sabe qué sólo se corre. Con ella, las citas de «## Suposiciones sobre el código» no.
+ * Una ruta que sólo se corre se descuenta si, sola, no es delicada, o lo es por los controles o por el gancho de git:
+ * correr un instalador, una migración, algo de producción o de la superficie compartida escribe en lo que el plan no
+ * declaró, y cuenta.
  */
 function rutasQueCuentanDelPlan(texto, { repo = null, raices = [] } = {}) {
   const { seccion } = require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'signature-sources.js'));
@@ -249,7 +265,7 @@ function rutasQueCuentanDelPlan(texto, { repo = null, raices = [] } = {}) {
   if (!deArchivos.length) return rutasDelPlan(texto);
   const cuentan = new Set(deArchivos);
   const seCorren = new Set();
-  for (const pieza of piezasDelPlan(texto)) {
+  for (const pieza of piezasDelPlan(sinCitas(texto))) {
     const corrida = pieza.codigo ? loQueSeCorre(pieza.texto) : null;
     if (!corrida) { for (const r of rutasDelPlan(pieza.texto)) cuentan.add(r); continue; }
     // lo que se ejecuta es una ruta entera: código en línea (`node -e "…"`) o rutas unidas por coma la nombran y cuentan
