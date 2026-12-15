@@ -68,4 +68,95 @@ r="$(nuevo_repo)"; config "$r" totora; : > "$r/.engram-project"
 out="$(bash "$SCRIPT" --strict "$r" 2>&1)"; rc=$?
 check "archivo vacío: exit 1 en --strict" 1 "$rc"; contiene "archivo vacío: lo dice" "VACÍO" "$out"
 
+# 9-13. Carpeta madre (no es un repo, agrupa varios): engram rechaza todo guardado ahí si no hay
+# `.engram/config.json` en la madre. El chequeo lo fija con el nombre ya decidido.
+madre() { local d; d="$(mktemp -d)"; mkdir -p "$d/RepoA/.git" "$d/RepoB/.git"; echo "$d"; }
+proyecto_de() { sed -n 's/.*"project_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1/.engram/config.json" 2>/dev/null; }
+
+# 9. El CLAUDE.md de la madre lo declara → ése, aunque los repos digan otro.
+r="$(madre)"; printf '# X\n\n## Engram: proyecto = "MadreDecl"\n' > "$r/CLAUDE.md"
+mkdir -p "$r/RepoA/.engram"; config "$r/RepoA" otro
+out="$(bash "$SCRIPT" --strict "$r" 2>&1)"; rc=$?
+check "madre con CLAUDE.md: exit 0" 0 "$rc"; check "madre con CLAUDE.md: usa el declarado" MadreDecl "$(proyecto_de "$r")"
+contiene "madre con CLAUDE.md: lo avisa" "MadreDecl" "$out"
+r="$(madre)"; printf 'TODAS las llamadas MCP de engram DEBEN incluir `project: "acmeforms"`.\nengram sync --project Otro\n' > "$r/CLAUDE.md"
+bash "$SCRIPT" "$r" >/dev/null 2>&1
+check "madre con CLAUDE.md: forma project: \"x\"" acmeforms "$(proyecto_de "$r")"
+r="$(madre)"; printf 'dotnet run --project Api/Api.csproj\n' > "$r/CLAUDE.md"
+bash "$SCRIPT" "$r" >/dev/null 2>&1
+check "madre: un --project que no es de engram no cuenta" "$(basename "$r")" "$(proyecto_de "$r")"
+
+# 10. Sin CLAUDE.md, los repos de adentro coinciden → ése.
+r="$(madre)"; mkdir -p "$r/RepoA/.engram" "$r/RepoB/.engram"; config "$r/RepoA" acme; config "$r/RepoB" Acme
+bash "$SCRIPT" "$r" >/dev/null 2>&1
+check "madre: repos que coinciden" acme "$(proyecto_de "$r")"
+
+# 11. Los repos no coinciden y no hay CLAUDE.md → el nombre de la carpeta.
+r="$(madre)"; mkdir -p "$r/RepoA/.engram" "$r/RepoB/.engram"; config "$r/RepoA" uno; config "$r/RepoB" dos
+bash "$SCRIPT" "$r" >/dev/null 2>&1
+check "madre: repos distintos → nombre de la carpeta" "$(basename "$r")" "$(proyecto_de "$r")"
+
+# 12. La madre ya lo fija → no se toca y no avisa.
+r="$(madre)"; mkdir -p "$r/.engram"; config "$r" fijado; printf 'engram project: "otro"\n' > "$r/CLAUDE.md"
+out="$(bash "$SCRIPT" --strict "$r" 2>&1)"; rc=$?
+check "madre ya fijada: exit 0" 0 "$rc"; check "madre ya fijada: sin aviso" "" "$out"; check "madre ya fijada: no la cambia" fijado "$(proyecto_de "$r")"
+
+# 13. Un solo repo adentro → no es ambiguo para engram: no se escribe nada.
+r="$(mktemp -d)"; mkdir -p "$r/RepoA/.git"
+out="$(bash "$SCRIPT" --strict "$r" 2>&1)"; rc=$?
+check "un solo repo: sin aviso" "" "$out"; check "un solo repo: no escribe" "" "$(ls -A "$r" | grep -F .engram)"
+
+# 14. La carpeta personal agrupa repos, pero su .engram/ es la base de engram → no se toca.
+r="$(madre)"
+FAKE_HOME_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/fake-home.sh"
+out="$(source "$FAKE_HOME_LIB"; fake_home_create "$r" >/dev/null 2>&1; bash "$SCRIPT" --strict "$r" 2>&1)"; rc=$?
+check "carpeta personal: sin aviso" "" "$out"; check "carpeta personal: no escribe" "" "$(ls -A "$r" | grep -F .engram)"
+
+# 15. La madre tiene un config.json sin nombre legible → no se pisa.
+r="$(madre)"; mkdir -p "$r/.engram"; printf '{ "otra": 1 }\n' > "$r/.engram/config.json"
+bash "$SCRIPT" "$r" >/dev/null 2>&1
+check "config.json sin nombre: no lo pisa" '{ "otra": 1 }' "$(cat "$r/.engram/config.json")"
+
+# 16. Un solo repo de adentro lo fija → no se hereda: va el nombre de la carpeta.
+r="$(madre)"; mkdir -p "$r/RepoA/.engram"; config "$r/RepoA" ajeno
+bash "$SCRIPT" "$r" >/dev/null 2>&1
+check "un solo repo lo fija: no lo hereda" "$(basename "$r")" "$(proyecto_de "$r")"
+
+# 17. Dentro de un repo git de verdad que contiene otros → no es carpeta madre: no escribe.
+r="$(madre)"; git -C "$r" init -q 2>/dev/null
+out="$(bash "$SCRIPT" --strict "$r" 2>&1)"; rc=$?
+check "dentro de un repo: sin aviso" "" "$out"; check "dentro de un repo: no escribe" "" "$(ls -A "$r" | grep -F .engram)"
+
+# 18. La madre no deja escribir → avisa, --strict sale 1 y no queda ningún temporal.
+r="$(madre)"; chmod 555 "$r"
+out="$(bash "$SCRIPT" --strict "$r" 2>&1)"; rc=$?
+chmod 755 "$r"
+if [ "$(id -u)" != "0" ]; then
+  check "sin permiso: exit 1 en --strict" 1 "$rc"; contiene "sin permiso: lo dice" "No pude escribir" "$out"
+  check "sin permiso: sin temporales" "" "$(ls -A "$r" | grep -F .engram)"
+fi
+
+# 19. El nombre de la carpeta no sirve como proyecto → lo dice así, sin escribir.
+d="$(mktemp -d)"; r="$d/Mis Proyectos"; mkdir -p "$r/RepoA/.git" "$r/RepoB/.git"
+out="$(bash "$SCRIPT" --strict "$r" 2>&1)"; rc=$?
+check "nombre inválido: exit 1 en --strict" 1 "$rc"; contiene "nombre inválido: lo dice" "no sirve como proyecto" "$out"
+check "nombre inválido: no escribe" "" "$(ls -A "$r" | grep -F .engram)"
+
+# 20-24. Lo que encontró el pase adversarial: la prosa no es un nombre.
+r="$(madre)"; printf 'Engram guarda por proyecto: cada repo tiene lo suyo.\nengram: proyecto: no mezclar\nengram subproject: foo\n' > "$r/CLAUDE.md"
+bash "$SCRIPT" "$r" >/dev/null 2>&1
+check "prosa sin comillas: no es un nombre" "$(basename "$r")" "$(proyecto_de "$r")"
+r="$(madre)"; printf 'Usar engram con project: "primero", no el project: "segundo"\n' > "$r/CLAUDE.md"
+bash "$SCRIPT" "$r" >/dev/null 2>&1
+check "dos en el renglón: vale el primero" primero "$(proyecto_de "$r")"
+r="$(madre)"; printf 'Antes de commitear: engram sync --project DeComando\n' > "$r/CLAUDE.md"
+bash "$SCRIPT" "$r" >/dev/null 2>&1
+check "comando engram --project: cuenta" DeComando "$(proyecto_de "$r")"
+r="$(madre)"; out="$(cd "$r" && bash "$SCRIPT" . 2>&1)"
+check "argumento «.»: usa el nombre real de la carpeta" "$(basename "$(cd "$r" && pwd -P)")" "$(proyecto_de "$r")"
+r1="$(madre)"; mkdir -p "$r1/RepoA/.engram" "$r1/RepoB/.engram"; config "$r1/RepoA" Foo; config "$r1/RepoB" foo
+r2="$(madre)"; mkdir -p "$r2/RepoA/.engram" "$r2/RepoB/.engram"; config "$r2/RepoA" Foo; config "$r2/RepoB" foo
+LC_ALL=C bash "$SCRIPT" "$r1" >/dev/null 2>&1; LC_ALL=en_US.UTF-8 bash "$SCRIPT" "$r2" >/dev/null 2>&1
+check "mayúsculas: el mismo nombre con cualquier idioma" "$(proyecto_de "$r1")" "$(proyecto_de "$r2")"
+
 echo; if [ "$fallos" -eq 0 ]; then echo "engram-project-check: todo verde"; exit 0; else echo "engram-project-check: $fallos fallo(s)"; exit 1; fi
