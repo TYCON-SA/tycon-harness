@@ -422,22 +422,6 @@ test('T1c Freno_SignFile_ClickComoEnMac_TerminalDeEmergencia @story-8.319 @ac-1 
   } finally { fs.rmSync(casa, { recursive: true, force: true }); }
 });
 
-// ── T-581: el despertador de la coordinadora (owner-wait) vivo no frena la firma, en Mac, Linux y Windows ────────────
-// La coordinadora lo apagaba antes de cada constancia y una sesión trabada quedaba sin aviso. owner-wait sólo lee y
-// escribe sus tres archivos de la coordinación, que la firma no lee. El cuidador de pedidos (pr-keeper) encola y trae
-// main: sigue frenando, y la negativa lo nombra.
-const COORD_REAL = fs.realpathSync(path.join(RAIZ, 'scripts', 'tools', 'coordination.js'));
-const fondoMac = (casa, cmd) => ({ pid: 500, ppid: 100, comando: `/bin/zsh -c source ${casa}/.claude/shell-snapshots/snapshot-zsh-1793030721191-z5n7vi.sh 2>/dev/null || true`
-  + ' && setopt NO_EXTENDED_GLOB NO_BARE_GLOB_QUAL 2>/dev/null || true'
-  + ` && eval '${cmd.replace(/'/g, `'"'"'`)}' && pwd -P >| /tmp/claude-b725-cwd` });
-const WG = 'C:\\Program Files\\Git\\bin\\bash.exe';
-const WCASA = 'C:\\Users\\x';
-const WCOORD = `${WCASA}\\.tycon\\harness\\scripts\\tools\\coordination.js`;
-const msys = (c) => String(c).replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`).replace(/\\/g, '/');
-const citaW = (s) => `"${s.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
-const fondoWin = (cmd) => ({ pid: 500, ppid: 100, ejecutable: WG, comando: `"${WG}" -c ${citaW(`source ${msys(WCASA)}/.claude/shell-snapshots/snapshot-bash-1793-ab12.sh 2>/dev/null || true && export TEMP='${WCASA}\\AppData\\Local\\Temp' TMP='${WCASA}\\AppData\\Local\\Temp' && shopt -u extglob 2>/dev/null || true && eval '${cmd.replace(/'/g, `'"'"'`)}' && pwd -P >| ${msys(WCASA)}/AppData/Local/Temp/claude-0ab1-cwd`)}` });
-const enWin = { casa: WCASA, plataforma: 'win32', real: (r) => r, propio: WCOORD };
-
 test('T21 OwnerWait_DeFondo_NoFrena_EnSusFormas — @T-581', (t) => {
   const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'ow-581-'));
   t.after(() => fs.rmSync(casa, { recursive: true, force: true }));
