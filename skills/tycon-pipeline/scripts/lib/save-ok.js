@@ -275,9 +275,35 @@ function raizDe(p, recordadas) {
   return raiz;
 }
 
+// La raíz de cada repo, por su entrada `.git` en el disco (T-1212, T-1266): una corrida trae archivos de muchas carpetas de
+// pocos repos, y en Windows cada `rev-parse` cuesta un cuarto de segundo (13 carpetas, más de 4 s). Las carpetas de un mismo
+// repo comparten la respuesta mientras su `.git` más cercano siga siendo el mismo, que se mira sin llamar a git: un
+// `git init` o un repo borrado en la misma corrida vuelven a preguntar. Adentro de `.git` no hay árbol: pregunta siempre.
+const RAICES = new Map();
+function repoDeLaCarpeta(d) {
+  let marca;
+  try { marca = require('./path-resolver.js').nearestGitFolder(d); } catch (_) { return null; }
+  if (!marca) return null;
+  const rel = path.relative(marca, real(d));
+  if (rel.split(path.sep).includes('.git')) return null;
+  // un repo pelado entre la carpeta y su `.git` (tiene HEAD, objects y refs, sin `.git`): no es el repo de afuera
+  const tramos = rel ? rel.split(path.sep) : [];
+  for (let i = tramos.length; i > 0; i--) {
+    const c = path.join(marca, ...tramos.slice(0, i));
+    if (['HEAD', 'objects', 'refs'].every((n) => fs.existsSync(path.join(c, n)))) return null;
+  }
+  return marca;
+}
+
 function raizDeCarpeta(d) {
+  const marca = repoDeLaCarpeta(d);
+  if (marca && RAICES.has(marca)) return RAICES.get(marca);
   const r = git(d, ['rev-parse', '--show-toplevel']);
-  if (r.ok && r.out) return real(r.out);
+  if (r.ok && r.out) {
+    const raiz = real(r.out);
+    if (marca) RAICES.set(marca, raiz);
+    return raiz;
+  }
   if (/not a git repository/i.test(r.err)) return null;
   throw new Error(`no pude preguntarle a git por ${d} (${r.err || 'sin salida'})`);
 }

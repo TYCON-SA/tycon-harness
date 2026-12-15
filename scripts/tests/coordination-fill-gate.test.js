@@ -972,3 +972,33 @@ test('FillGate_TrabajoYaEnMain_NoSeOfrece — @T-577', () => {
   snapshot(t, [proyecto([story('A', { enMain: { commit: 'abc123def456', repo: 'repo' } })])]);
   assert.strictEqual(C.fillCheck(opts(t)).why, 'sin-trabajo', 'sin otra lista, no hay trabajo');
 });
+
+test('NadieQuieto_EsperaDeTurno_NoEsQuieta @T-1227: la que anotó que espera su turno pesado o su pase no está quieta ni frena; sin nota, o con la espera de más de 24 h, sí', () => {
+  // 🔴 mutación: contar como quieta a la que espera el turno del pase o un turno anotado sin `--kind turno` → la
+  //    coordinadora queda frenada en cada cierre y le carga trabajo liviano a la máquina que quiere vaciar
+  const espera = (t, sid, nota, horas = 0.75) => {
+    fs.mkdirSync(path.join(t.state, 'doing'), { recursive: true });
+    fs.writeFileSync(path.join(t.state, 'doing', `${sid}.json`), JSON.stringify({ text: 'espera', at: iso(t.nowMs - horas * 3600000), waitingSince: iso(t.nowMs - horas * 3600000), ...nota }));
+  };
+  const casos = {
+    pase: { waitingFor: 'el turno del pase que reparte la coordinadora', waitingKind: 'turno' },
+    turnoSinTipo: { waitingFor: 'el turno pesado de la coordinadora' },
+    suite: { waitingFor: 'el turno de suite de la coordinadora', waitingKind: 'turno' },
+  };
+  for (const [k, nota] of Object.entries(casos)) {
+    const t = toy({ nowMs: Date.now() });
+    session(t, 's-u', 'Uma', { statusUpdatedAt: t.nowMs - 50 * 60000 });
+    espera(t, 's-u', nota);
+    assert.strictEqual(idleRun(t, { transcript: transcript(t) }).stdout, '', `${k}: no frena`);
+    const s = C.status({ home: t.home, arnes: t.arnes, env: t.env, now: t.nowMs, sessionId: COORD, noTranscripts: true, readMemory: mem(10) });
+    assert.deepStrictEqual(s.quiet.map((q) => q.session), [], `${k}: no está quieta`);
+  }
+  // la que espera otra cosa de hace 45 min sigue contando, y una espera de turno de más de 24 h ya no protege
+  for (const [k, nota, horas] of [['agente', { waitingFor: 'que vuelva mi agente' }, 0.75], ['vieja', casos.pase, 30]]) {
+    const t = toy({ nowMs: Date.now() });
+    session(t, 's-u', 'Uma', { statusUpdatedAt: t.nowMs - 50 * 60000 });
+    espera(t, 's-u', nota, horas);
+    const d = idleRun(t, { transcript: transcript(t) }).stdout;
+    assert.match(d, /"block"/, `${k}: frena`);
+  }
+});

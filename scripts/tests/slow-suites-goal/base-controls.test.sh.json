@@ -8,6 +8,18 @@
     "cambio": "run-base-controls.sh recuerda cada commit:ruta y cada versión escrita entera: las preguntas a git bajaron de 23 986 a 14 320. Los casos no cambiaron.",
     "rompi": "recordar «no está» (salida 1) de un commit entero aunque no se sepa que existe: la corrida crea commits después",
     "caso_rojo": "T36 (con T26 y MainChangedSignedFileWithCleanMerge, 21 casos en rojo)",
-    "excepcion": null
+    "excepcion": null,
+    "partida_en": [
+      {
+        "archivo": "scripts/tests/base-controls-approvals.test.sh",
+        "historia": "T-1244",
+        "motivo": "entera tardaba de 6 a 11 min en una Mac y, con cinco suites completas a la vez (carga de 17 a 76 en 10 núcleos), pasaba el tope de 900 s del corredor en todas las copias (15/12, mismos commits que antes pasaban). Los casos se movieron enteros, con el juguete y los ayudantes en scripts/tests/lib/base-controls-lab.sh"
+      },
+      {
+        "archivo": "scripts/tests/base-controls-signed-rules.test.sh",
+        "historia": "T-1244",
+        "motivo": "entera tardaba de 6 a 11 min en una Mac y, con cinco suites completas a la vez (carga de 17 a 76 en 10 núcleos), pasaba el tope de 900 s del corredor en todas las copias (15/12, mismos commits que antes pasaban). Los casos se movieron enteros, con el juguete y los ayudantes en scripts/tests/lib/base-controls-lab.sh"
+      }
+    ]
   }
 ]

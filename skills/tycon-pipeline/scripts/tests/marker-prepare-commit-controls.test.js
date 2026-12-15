@@ -190,6 +190,25 @@ test('T605-PrepararElPedido_SinSeguirEnLaFoto_NoCierraYLosNombra', { skip: proce
   assert.strictEqual(g.r.status, 0, g.salida);
 });
 
+// 🔴 Falla con: un hermano que la historia no toca, y que sólo tiene archivos sueltos de antes, frenando el cierre (el
+// checkout compartido de otro repo con 123 archivos sin seguir, T-1200). Con un cambio propio, o tocado por la ejecución,
+// sus sueltos se siguen mirando.
+test('T1200-SinSeguirEnLaFoto_HermanoNoTocado_NoFrena', { skip: process.platform === 'win32' }, (t) => {
+  const { sinSeguirEnLaFoto } = require('../lib/marker-complete-step.js');
+  const hermano = repo(t);
+  sh(hermano, 'add', 'app.js');
+  sh(hermano, 'commit', '-q', '-m', 'app');
+  sh(hermano, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  fs.writeFileSync(path.join(hermano, 'viejo.txt'), 'de antes\n');
+  const desde = new Date(Date.now() + 60 * 1000).toISOString();
+  const foto = () => [SO.huella(hermano)];
+  assert.strictEqual(sinSeguirEnLaFoto(foto(), desde, { tocados: new Set() }), null, 'sin nada propio y sin tocar: no frena');
+  assert.match(String(sinSeguirEnLaFoto(foto(), desde, { tocados: new Set([hermano]) })), /viejo\.txt/, 'tocado por la ejecución: frena');
+  assert.match(String(sinSeguirEnLaFoto(foto(), desde)), /viejo\.txt/, 'sin saber qué toca: frena, como antes');
+  fs.writeFileSync(path.join(hermano, 'app.js'), 'module.exports = 2;\n');
+  assert.match(String(sinSeguirEnLaFoto(foto(), desde, { tocados: new Set() })), /viejo\.txt/, 'con un cambio propio: frena');
+});
+
 /**
  * Un privado adelgazado de juguete con su hermano público declarado, y un gancho que corre `scripts/x.js` del arnés que
  * le toque (`TYCON_GUIDES_DIR` o el «instalado», que no lo trae). `ramaPublica` es la rama del público.

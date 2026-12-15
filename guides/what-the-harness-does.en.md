@@ -225,11 +225,11 @@ pass. The pass also runs on the small parts of a big story. It does not run on a
 of up to 6 files, nor on a change that is only documentation or tests. On a fast path there are also
 tests: the test is written before the code and they run before saving, because to know whether it came out right
 looking at the result and its tests is enough. There are no reviewers or pass, except for the serious things: production (its
-brake, its configuration, a migration, a pipeline with a production step), security (the secret and permission paths, the
-safety guard, what runs outside commands), the owner's signatures (the list of signatures, their window, the delegated
-approvals, the owner's record and the hooks that ask for them), the CI gate and the installer. Touching another brake or
-control of the harness, the coordination or the notices does not ask for them: it still asks for the coordinator's
-read-only review, the whole CI and the owner's record when a control changes. The story does not change: there any
+brake, its configuration, a migration, a pipeline with a production step), the secret and permission
+paths, and the owner's signatures (the list of signatures, their window, the delegated approvals, the owner's record
+and the hooks that ask for them, among them the safety guard and what decides what skips the queue or the CI), the CI
+gate and the installer. What follows applies only to the development of the harness: touching another brake or control
+(the other command brakes, the save brake), the coordination or the notices does not ask for them: it still asks for Fable's review, the whole CI and the owner's record when a control changes. The story does not change: there any
 control is high risk. Tests go before the code: in a story, the harness stops the first
 code file if no test was touched before; on a fast path, it warns on saving if it went the other way round.
 

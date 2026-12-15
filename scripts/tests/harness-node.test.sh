@@ -528,8 +528,10 @@ t(winSlow && winSlow.line.includes("(C:\\Program Files\\nodejs\\node.exe)"), "Wi
 t(winSlow && /quien administra la máquina/.test(winSlow.line) && /no toca el antivirus/.test(winSlow.line), "Windows lento: qué hacer y que el arnés no toca el antivirus");
 t(winSlow && /el Node que usan los frenos/.test(winSlow.line), "sin Node propio nombra el que usan los frenos");
 t(f({ platform: "darwin", measure: at(0.08) }) === null && f({ platform: "linux", measure: at(0.25) }) === null, "Mac y Linux rápidos: no dicen nada (el tope no cuenta como lento)");
-const macSlow = f({ platform: "darwin", measure: at(0.3), execPath: "/usr/local/bin/node" });
-t(macSlow && macSlow.level === "warn" && macSlow.line.includes("(/usr/local/bin/node)"), "Mac lento: aviso con la ruta");
+// una ruta que no existe en ninguna máquina: la función muestra la ruta real, y una que exista puede ser un enlace
+// (en muchas Mac /usr/local/bin/node apunta al Node de Homebrew)
+const macSlow = f({ platform: "darwin", measure: at(0.3), execPath: "/no/existe/usr/local/bin/node" });
+t(macSlow && macSlow.level === "warn" && macSlow.line.includes("(/no/existe/usr/local/bin/node)"), "Mac lento: aviso con la ruta");
 // sin el Node del arnés en los hooks, se mide y se nombra el primer node del PATH
 fs.mkdirSync(path.join(base, "pn", "bin"), { recursive: true }); fs.writeFileSync(path.join(base, "pn", "bin", "node"), "");
 const conPath = f({ platform: "linux", measure: at(0.4), env: Object.assign({}, env, { PATH: path.join(base, "nada") + ":" + path.join(base, "pn", "bin") }) });

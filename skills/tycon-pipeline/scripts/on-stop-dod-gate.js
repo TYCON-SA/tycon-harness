@@ -103,9 +103,14 @@ function runInFlight(sessionId, now = Date.now()) {
   return null;
 }
 
-// Cierres con la misma medición que se dejan pasar por trabajo en marcha (`workInFlight`), como mucho, por medición: cada
-// tarea nueva deja pasar uno, y sin este tope lanzar algo trivial en cada cierre no escalaría nunca.
-const MAX_FORGIVEN_PER_MEASURE = 3;
+// Cierres con la misma medición que se dejan pasar por trabajo en marcha (`workInFlight`), como mucho, por medición: sin
+// este tope lanzar algo trivial en cada cierre no escalaría nunca. Una tarea de fondo viva deja pasar cada cierre mientras
+// corre (T-1185: una historia con humos de staging de 5 min esperaba sus propias tareas y se detenía a los 3 cierres);
+// una espera de turno, uno por espera. 12 alcanza para una tanda de humos y E2E de fondo sin dejar un bucle sin tope.
+const MAX_FORGIVEN_PER_MEASURE = 12;
+// La misma tarea de fondo deja pasar como mucho estos cierres: una que no termina nunca (un servidor, un watcher) no
+// tapa el rojo hasta la hora de vida de la tarea.
+const MAX_FORGIVEN_PER_TASK = 3;
 
 /**
  * Trabajo de la sesión que todavía no volvió a medir nada, o null (T-449). Dos señales, de menos de una hora:
@@ -113,7 +118,8 @@ const MAX_FORGIVEN_PER_MEASURE = 3;
  *   `run_in_background` cuyo resultado dice que arrancó y sin su `<task-notification>`. Cubre las repeticiones acotadas
  *   y el portón antes de tomar el candado de `run-check`, que `runInFlight` no ve;
  * - la espera de turno de esta sesión en la fila del turno pesado (heavy-turn.js `readWait`).
- * Sin conversación legible ni fila, null: el cierre cuenta como siempre. `{ key, what, since }`.
+ * Un agente lanzado de fondo (`Agent` con `run_in_background`) cuenta igual, hasta su `<task-notification>`. Sin
+ * conversación legible ni fila, null: el cierre cuenta como siempre. `{ key, what, since, background }`.
  */
 function workInFlight(event, sessionId, now = Date.now()) {
   const fresh = (ms) => Number.isFinite(ms) && now - ms <= RUN_IN_FLIGHT_MAX_MS;
@@ -127,21 +133,26 @@ function workInFlight(event, sessionId, now = Date.now()) {
     for (const r of records) {
       const c = r && r.message && r.message.content;
       if (r.type === 'assistant' && Array.isArray(c)) {
-        for (const b of c) if (b && b.type === 'tool_use' && b.name === 'Bash' && b.input && b.input.run_in_background === true) launched.set(b.id, { at: Date.parse(r.timestamp), what: b.input.description || 'tarea de fondo', started: false });
+        // un Bash de fondo arrancó si su resultado lo dice; un agente de fondo, si su resultado no es un error (T-1185)
+        for (const b of c) {
+          if (!b || b.type !== 'tool_use' || !b.input || b.input.run_in_background !== true) continue;
+          if (b.name === 'Bash' || b.name === 'Agent') launched.set(b.id, { at: Date.parse(r.timestamp), what: b.input.description || 'tarea de fondo', started: false, agent: b.name === 'Agent' });
+        }
       } else if (r.type === 'user') {
         const text = typeof c === 'string' ? c : JSON.stringify(c || '');
         if (Array.isArray(c)) {
           for (const b of c) {
             if (!b || b.type !== 'tool_result' || !launched.has(b.tool_use_id)) continue;
             const body = typeof b.content === 'string' ? b.content : JSON.stringify(b.content || '');
-            if (/running in background/i.test(body)) launched.get(b.tool_use_id).started = true; else launched.delete(b.tool_use_id);
+            const l = launched.get(b.tool_use_id);
+            if (l.agent ? b.is_error !== true : /running in background/i.test(body)) l.started = true; else launched.delete(b.tool_use_id);
           }
         }
         if (text.includes('<task-notification>')) for (const m of text.matchAll(/<tool-use-id>([^<]+)<\/tool-use-id>/g)) launched.delete(m[1]);
       }
     }
     const alive = [...launched].filter(([, v]) => v.started && fresh(v.at)).sort((a, b) => b[1].at - a[1].at);
-    if (alive.length) return { key: `fondo:${alive[0][0]}`, what: alive[0][1].what, since: new Date(alive[0][1].at).toISOString() };
+    if (alive.length) return { key: `fondo:${alive[0][0]}`, what: alive[0][1].what, since: new Date(alive[0][1].at).toISOString(), background: true };
   }
   try {
     const ht = require(path.join(__dirname, '..', '..', '..', 'scripts', 'tools', 'heavy-turn.js'));
@@ -555,7 +566,7 @@ function main() {
     if (last.length || marker.noProgressStreak || 'lastTestsFailed' in marker || marker.lastMeasure || marker.sameMeasureStreak || marker.waitedRun || marker.waitedWork || marker.waitedFullSuite) {
       marker.lastFailures = []; marker.noProgressStreak = 0; delete marker.lastTestsFailed;
       delete marker.lastMeasure; delete marker.sameMeasureStreak; delete marker.waitedRun;
-      delete marker.waitedWork; delete marker.forgivenSameMeasure; delete marker.waitedFullSuite;
+      delete marker.waitedWork; delete marker.waitedWorkCount; delete marker.forgivenSameMeasure; delete marker.waitedFullSuite;
       writeMarker(sessionId, marker);
     }
     // el tope de las esperas de la completa se reinicia sólo con la suite completa en verde: la corrida que dejó el check
@@ -610,10 +621,14 @@ function main() {
   // vueltas sin progreso; tres seguidas escalan, para que el rojo no quede sin mirar.
   const medida = measureOf(marker, failedNow, gate.failures);
   if (last.length && marker.lastMeasure === medida) {
-    // Con una tarea de fondo viva o una espera de turno, la sesión no está ociosa: este cierre pasa, una vez por tarea o
-    // espera y hasta MAX_FORGIVEN_PER_MEASURE por medición (T-449).
+    // Con una tarea de fondo viva o una espera de turno, la sesión no está ociosa: este cierre pasa, hasta
+    // MAX_FORGIVEN_PER_MEASURE por medición (T-449). La tarea de fondo, hasta MAX_FORGIVEN_PER_TASK cierres mientras
+    // siga viva (T-1185); la espera de turno, una vez por espera.
     const work = workInFlight(event, sessionId);
-    if (work && marker.waitedWork !== work.key && (marker.forgivenSameMeasure || 0) < MAX_FORGIVEN_PER_MEASURE) {
+    const vecesEstaTarea = marker.waitedWork === work?.key ? (marker.waitedWorkCount || 1) : 0;
+    const otraVez = work && (work.background ? vecesEstaTarea < MAX_FORGIVEN_PER_TASK : vecesEstaTarea === 0);
+    if (otraVez && (marker.forgivenSameMeasure || 0) < MAX_FORGIVEN_PER_MEASURE) {
+      marker.waitedWorkCount = vecesEstaTarea + 1;
       marker.waitedWork = work.key;
       marker.forgivenSameMeasure = (marker.forgivenSameMeasure || 0) + 1;
       writeMarker(sessionId, marker);
@@ -636,7 +651,7 @@ function main() {
   }
   marker.lastMeasure = medida;
   marker.sameMeasureStreak = 0;
-  delete marker.waitedWork; delete marker.forgivenSameMeasure;
+  delete marker.waitedWork; delete marker.waitedWorkCount; delete marker.forgivenSameMeasure;
   // Sólo falta la suite completa (T-876): las rojas salieron verdes repetidas solas y queda el rojo de la completa vieja,
   // que se va sólo con otra completa, en el turno pesado. No es una vuelta sin progreso ni gasta una vuelta: con la
   // espera real de la completa (el turno pedido o tomado, o la completa corriendo) el cierre pasa; sin ella, el agente
@@ -692,7 +707,9 @@ function main() {
       'de la persona, vos no podés ponerla en verde. Pedila corriendo vos ' +
       `\`${waiverCommand(marker)}\`: deja el renglón en la lista de firmas de la persona, que la aprueba con su cuadro. ` +
       'Para poder cerrar el turno y esperar, corré `marker.js set-flag waitingForHuman true` — deja pasar ESE ' +
-      'cierre, no apaga la autonomía, se consume solo y no saltea la matriz: «Preparar» la sigue pidiendo.'
+      'cierre, no apaga la autonomía, se consume solo y no saltea la matriz: «Preparar» la sigue pidiendo. Esa marca es ' +
+      'para esperar a una persona: si esperás tus propias tareas de fondo (humos, E2E, un revisor), no hace falta, porque ' +
+      'mientras sigan vivas el cierre pasa solo (cada una, hasta 3 cierres).'
     : '';
   blockStop(
     `⛔ DoD todavía rojo (iter ${marker.iter}/${CAP}). NO cierres — arreglá y re-corré:\n` +

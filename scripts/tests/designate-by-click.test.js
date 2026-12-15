@@ -311,14 +311,12 @@ function click(lab, cuadro, { sesion = SES, min = 1, tipo = 'click' } = {}) {
 }
 const buscar = (lab, cuadro, o = {}) => oa.buscar({ casa: lab.casa, sesion: SES, destino: SES, cuadro, ahora: AHORA, validar: () => ({ ok: true }), ...o });
 
-// 🔴 Falla con: un click viejo que todavía nombra.
-test('DesignationSet_ClickOlderThan30Min_DoesNotCount (T22)', (t) => {
+// 🔴 Falla con: un click sin usar que deja de nombrar porque pasó el tiempo.
+test('DesignationSet_OldClick_StillCounts (T22)', (t) => {
   const lab = laboratorio(t);
   const c = cuadroDe(lab, 'designation-set', `node ${MARKER} designate-relay`);
-  click(lab, c, { min: 31 });
-  assert.strictEqual(buscar(lab, c).ok, false);
-  click(lab, c, { min: 29 });
-  assert.strictEqual(buscar(lab, c).ok, true, 'el de hace 29 minutos sí');
+  click(lab, c, { min: 5 * 60 });
+  assert.strictEqual(buscar(lab, c).ok, true, 'un click de hace 5 horas sin usar nombra');
 });
 
 // 🔴 Falla con: el mismo click que nombra dos veces.

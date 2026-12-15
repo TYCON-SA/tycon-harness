@@ -216,7 +216,7 @@ const VOCABULARIO = Object.freeze({
   // en vivo. Sin valor, nadie. Vale SÓLO desde el perfil del equipo (PROFILE_ONLY).
   // `delegated_signing`, `delegated_machines`, `owner_only`, `levels` (firmas por delegación, sólo del dueño y el nivel
   // que sube el equipo) y `signature_list`: el freno no las usa, pero las acepta para no leer como ROTO un perfil que las trae.
-  approvals: Object.freeze({ relay_session: 'texto', delegated_signing: 'aceptada', delegated_machines: 'aceptada', owner_only: 'aceptada', levels: 'aceptada', signature_list: 'aceptada', delegation_wait_minutes: 'aceptada', local_commit: 'aceptada' }),
+  approvals: Object.freeze({ relay_session: 'texto', delegated_signing: 'aceptada', delegated_machines: 'aceptada', owner_only: 'aceptada', levels: 'aceptada', signature_list: 'aceptada', delegation_wait_minutes: 'aceptada', local_commit: 'aceptada', suspended_until: 'aceptada' }),
   // Si, además del arnés, una persona tiene que marcar cada criterio de la guía del tester como probado a mano antes de
   // cerrar la historia: `off` (o sin valor) = no; `required` = el cierre frena sin esa marca. Cerrada, para sumar un
   // valor sin romper archivos. Vale SÓLO desde el perfil del equipo (PROFILE_ONLY): el agente podría apagarse el freno.
@@ -242,7 +242,7 @@ const VOCABULARIO = Object.freeze({
   // freno no lo usa, pero lo acepta
   maintenance: Object.freeze({ worktree_idle_hours: 'aceptada', temp_days: 'aceptada', disk_warn_percent: 'aceptada' }),
   // los topes de archivos del camino corto (sólo del perfil del equipo): el freno no los usa, pero los acepta
-  short_path: Object.freeze({ coordinator_max_files: 'aceptada', max_files: 'aceptada' }),
+  short_path: Object.freeze({ coordinator_max_files: 'aceptada', max_files: 'aceptada', harness_tests: 'aceptada' }),
   // el proyecto global de engram y las preferencias del medidor de contexto de la organización: el freno no las usa,
   // pero las acepta
   engram: Object.freeze({ global_project: 'aceptada' }),

@@ -113,11 +113,12 @@ test('T4 TestChanged_Entorno_CasaVaciaBaseYTmpdir @story-10.3 @ac-3', () => {
   assert.equal(env.TYCON_DIFF_BASE, undefined, 'el corredor no la pasa a las suites: no se promete');
   assert.ok(!/\.claude/.test(env.TMPDIR), env.TMPDIR);
   assert.ok(!env.TMPDIR.endsWith('/') && !env.TMPDIR.includes('//'), env.TMPDIR);
-  assert.equal(env.PATH, '/bin');
+  // el Node que corre el comando va primero (T-1231): el corredor enlaza el primer `node` del PATH
+  assert.equal(env.PATH, [path.dirname(process.execPath), '/bin'].join(path.delimiter));
   // la carpeta interna de git que git antepone al PATH (rebase -x, bisect run, un gancho) va al final: el corredor enlaza
   // el primer git, y el de ahí no encuentra sus plantillas
   const conInterna = tc.runnerEnv({ PATH: ['/x/git-core', '/usr/bin'].join(path.delimiter), GIT_EXEC_PATH: '/x/git-core', HOME: '/h' }, { only: ['tests/a.test.js'] });
-  assert.equal(conInterna.PATH, ['/usr/bin', '/x/git-core'].join(path.delimiter));
+  assert.equal(conInterna.PATH, [path.dirname(process.execPath), '/usr/bin', '/x/git-core'].join(path.delimiter));
   assert.equal(conInterna.GIT_EXEC_PATH, undefined);
   assert.match(tc.upstreamWarning('origin/wt/otra-rama') || '', /origin\/main/);
   assert.equal(tc.upstreamWarning('origin/main'), null);
@@ -553,6 +554,15 @@ test('T17 TestChanged_Lane_TodasLasDeLoTocadoSinTope_VerdeConLaCIDeRed (T-1172)'
   // sin ninguna medida en esta máquina: no medido
   const ninguna = deps({ laneSuites: lane(['tests/a.test.js']), runPortables: () => ({ code: 0, red: [], notMeasured: ['a.test.js'] }) });
   assert.equal(tc.runAll({ ...OPTS, lane: true }, ninguna).code, 77);
+  // T-1207: el corredor sale 1 («cero no es verde») cuando todas quedaron no medidas (topes con la máquina saturada):
+  // no es un rojo de lo tocado. 🔴 mutación: sacar `todasSinMedir` (sale 1 con «el corredor portable»).
+  const saturadas = deps({ laneSuites: lane(['tests/a.test.js']), runPortables: () => ({ code: 1, red: [], notMeasured: ['a.test.js'], message: '❌ suites-portables: no se corrió ninguna (todas NO MEDIDAS): cero no es verde' }) });
+  // otro rojo del corredor con todas no medidas (la foto de skills/ cambiada) sigue siendo rojo
+  const otroRojo = deps({ laneSuites: lane(['tests/a.test.js']), runPortables: () => ({ code: 1, red: [], notMeasured: ['a.test.js'], message: '❌ suites-portables: una suite cambió skills/' }) });
+  assert.equal(tc.runAll({ ...OPTS, lane: true }, otroRojo).code, 1);
+  const rs = tc.runAll({ ...OPTS, lane: true }, saturadas);
+  assert.equal(rs.code, 77, rs.lines.join('\n'));
+  assert.doesNotMatch(rs.lines.join('\n'), /❌ el corredor portable/);
   // fuera del camino corto sigue igual: lo no medido queda para la CI y sale 3
   assert.equal(tc.runAll(OPTS, deps({ runPortables: () => ({ code: 0, red: [], notMeasured: ['a.test.js'] }) })).code, 3);
 });
@@ -561,4 +571,26 @@ test('T18 TestChanged_Lane_NoVaConTopeNiConElEmpuje (T-1172)', () => {
   assert.deepStrictEqual(tc.parseArgs(['--lane']), { ok: true, opts: { base: 'origin/main', budget: 120, repo: null, prePush: false, lane: true } });
   assert.match(tc.parseArgs(['--lane', '--budget', '600']).error, /--lane .*--budget/);
   assert.match(tc.parseArgs(['--pre-push', '--lane']).error, /--lane .*--pre-push/);
+});
+
+test('T19 TestChanged_MismoNodeQueLosGanchos (T-1231)', (t) => {
+  // con Node propio del arnés y otro en el PATH: se vuelve a lanzar con el del arnés
+  const casa = tmpDir(t, 'tc-node-');
+  const bin = require(path.join(RAIZ, 'scripts', 'lib', 'node-floor.js')).harnessBin({ TYCON_HOME: casa });
+  const env = { TYCON_HOME: casa };
+  const igual = (p) => p;
+  assert.deepStrictEqual(tc.harnessNodeChoice({ env, execPath: '/opt/homebrew/bin/node', realpath: igual, exists: () => true }), { relaunch: bin });
+  // ya corre con ese (por el enlace `current`): sigue acá
+  const real = (p) => (p === bin ? '/v24/bin/node' : p);
+  assert.strictEqual(tc.harnessNodeChoice({ env, execPath: '/v24/bin/node', realpath: real, exists: () => true }), null);
+  // sin Node propio (la CI): corre con el que arrancó
+  assert.strictEqual(tc.harnessNodeChoice({ env, execPath: '/opt/homebrew/bin/node', realpath: igual, exists: () => false }), null);
+  // la carpeta de este Node va primera en el PATH de los hijos, sin repetirse
+  const d = path.dirname('/v24/bin/node');
+  const out = tc.sameNodeFirst({ PATH: ['/opt/homebrew/bin', d, '/usr/bin'].join(path.delimiter), X: '1' }, '/v24/bin/node');
+  assert.strictEqual(out.PATH, [d, '/opt/homebrew/bin', '/usr/bin'].join(path.delimiter));
+  assert.strictEqual(out.X, '1');
+  // el corredor portable recibe el mismo Node que corre el comando
+  const re = tc.runnerEnv({ PATH: '/opt/homebrew/bin', HOME: casa }, { only: ['a.test.js'] });
+  assert.strictEqual(re.PATH.split(path.delimiter)[0], path.dirname(process.execPath));
 });

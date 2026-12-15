@@ -1228,15 +1228,26 @@ function repoConControles(raiz, nombre) {
   return dir;
 }
 
-// 🔴 Falla con: el camino corto que toca un freno común (un archivo de control que no es de producción, de seguridad ni de
-// las firmas) pide los tres revisores y el pase entero, como una historia.
+// 🔴 Falla con: el camino corto que toca un freno común (un archivo de control que no deja entrar a producción ni es de
+// las firmas: un freno de comandos, lo que corre acciones de afuera) pide los tres revisores y el pase entero, como una
+// historia.
 test('T32 CaminoCorto_FrenoComun_NoPideRevisoresNiPase', () => {
   const d = repoConControles(tmp('t32-'), 'arnes');
-  for (const rel of ['scripts/hooks/pr-one-per-repo-guard.js', 'scripts/tools/coordination.js']) {
+  for (const rel of ['scripts/hooks/pr-one-per-repo-guard.js', 'scripts/tools/coordination.js',
+    'skills/tycon-pipeline/scripts/lib/extra-actions.js']) {
     // la historia no cambia: sigue siendo riesgo alto por los controles
     assert.equal(riskPaths.riesgoDeArchivos([rel], { repo: d }).rule, 'controles', rel);
     const corto = riskPaths.riesgoDeArchivos([rel], { repo: d, carril: 'corto' });
     assert.equal(corto.value, false, `${rel}: ${corto.reason}`);
+  }
+  // lo de seguridad sigue siendo de una persona al abrir el camino corto: la coordinadora no lo abre por su cuenta
+  for (const rel of ['scripts/lib/shell-parse.js', 'scripts/lib/controls-off.js', '.claude/settings.json',
+    'skills/tycon-pipeline/scripts/lib/extra-actions.js']) {
+    assert.equal(riskPaths.esControlGrave(rel), false, rel);
+    assert.equal(riskPaths.esControlGraveODeSeguridad(rel), true, rel);
+    const c = require(path.join(SCRIPTS, 'lib', 'adhoc-list.js')).clasificarCarril({ lista: [path.join(d, rel)], datos: 'sin-cambio',
+      cwd: d, riesgo: () => null, esBajo: () => true, delArnes: () => true });
+    assert.deepStrictEqual([c.nivel, c.regla], ['alto', 'decide-el-carril'], `${rel}: ${c.motivo}`);
   }
   // por la herramienta no se marca, y al commitear guarda sin las constancias
   const home = tmp('home-');
@@ -1254,12 +1265,13 @@ test('T32 CaminoCorto_FrenoComun_NoPideRevisoresNiPase', () => {
 test('T33 CaminoCorto_LoGrave_SigueFrenando', () => {
   const d = repoConControles(tmp('t33-'), 'arnes');
   const graves = {
-    'scripts/hooks/prod-access-guard.js': 'controles', 'scripts/hooks/safety-guard-pre.sh': 'controles',
-    'scripts/ci/run-base-controls.sh': 'controles', 'skills/tycon-pipeline/scripts/lib/extra-actions.js': 'controles',
+    'scripts/hooks/prod-access-guard.js': 'controles', 'scripts/ci/run-base-controls.sh': 'controles',
+    'scripts/hooks/safety-guard-pre.sh': 'controles',
     'scripts/lib/signatures.js': 'controles', 'scripts/lib/owner-window.js': 'controles', 'scripts/ci/controls-from-base.json': 'controles',
     '.tycon/production.json': 'produccion', 'scripts/production/install-guard.sh': 'produccion', 'src/auth/login.js': 'rutas-sensibles',
     'db/migrations/001.sql': 'porton-instalador-migracion', 'scripts/setup/install.sh': 'porton-instalador-migracion',
-    'team-profile.json': 'controles', '.claude/settings.json': 'controles',
+    'scripts/tycon-ci-gate.js': 'porton-instalador-migracion', '.githooks/pre-commit': 'porton-instalador-migracion',
+    'team-profile.json': 'controles',
   };
   for (const [rel, regla] of Object.entries(graves)) {
     const r = riskPaths.riesgoDeArchivos([rel], { repo: d, carril: 'corto' });
@@ -1269,12 +1281,17 @@ test('T33 CaminoCorto_LoGrave_SigueFrenando', () => {
   // frenos siguen frenando; un freno común no
   const arnes = path.join(SCRIPTS, '..', '..', '..');
   for (const rel of ['scripts/hooks/prod-access-guard.js', 'scripts/hooks/prod-firewall-close.js', 'scripts/hooks/safety-guard-pre.sh',
-    'skills/tycon-pipeline/scripts/lib/risk-paths.js', 'skills/tycon-pipeline/scripts/lib/topics.js', 'scripts/lib/guard-record.js',
+    'scripts/lib/ci-bypass.js', 'skills/tycon-pipeline/scripts/lib/risk-paths.js', 'skills/tycon-pipeline/scripts/lib/topics.js', 'scripts/lib/guard-record.js',
     'skills/tycon-pipeline/scripts/dispatch.js', 'scripts/ci/run-base-controls.sh', 'scripts/lib/owner-window.js']) {
     const r = riskPaths.riesgoDeArchivos([rel], { repo: arnes, superficie: () => null, carril: 'corto' });
     assert.equal(r.value, true, `${rel} en el arnés: ${r.reason}`);
   }
-  assert.equal(riskPaths.riesgoDeArchivos(['scripts/hooks/pr-one-per-repo-guard.js'], { repo: arnes, superficie: () => null, carril: 'corto' }).value, false);
+  // lo que salió de lo grave: en la historia sigue siendo de los controles, en el camino corto no
+  for (const rel of ['scripts/hooks/pr-one-per-repo-guard.js', 'scripts/lib/shell-parse.js', 'hooks/hooks.json', '.claude/settings.json']) {
+    assert.equal(riskPaths.riesgoDeArchivos([rel], { repo: arnes, superficie: () => null }).rule, 'controles', `${rel} en la historia`);
+    const r = riskPaths.riesgoDeArchivos([rel], { repo: arnes, superficie: () => null, carril: 'corto' });
+    assert.equal(r.value, false, `${rel} en el arnés: ${r.reason}`);
+  }
   // junto con un freno común, lo grave decide
   const dos = riskPaths.riesgoDeArchivos(['scripts/hooks/pr-one-per-repo-guard.js', 'scripts/lib/signatures.js'], { repo: d, carril: 'corto' });
   assert.equal(dos.file, 'scripts/lib/signatures.js');
