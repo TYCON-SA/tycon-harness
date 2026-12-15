@@ -461,7 +461,7 @@ solo renglón con la orden (sesión sin persona delante), no se pregunta: se dej
 
 ## 🟢 Setear `status: review` en el frontmatter (MANDATORY fix robusto 2026-05-20)
 
-Después de cerrar este paso y **antes del commit de la rama** (el paso 3 de «El orden del cierre»), mutar el frontmatter
+Después de cerrar este paso y **antes del commit de la rama** (el tercer punto de «El orden del cierre»), mutar el frontmatter
 de la story de `in-progress` a `review`, para que el cambio vaya en ese commit y no en uno posterior al pedido. Source of
 truth durable cross-sesión:
 
