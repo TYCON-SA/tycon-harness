@@ -13,7 +13,6 @@
     "scripts/tests/ask-window-probe.test.js",
     "scripts/tests/author-concentration.test.sh",
     "scripts/tests/background-question-guard.test.js",
-    "scripts/tests/base-controls.test.sh",
     "scripts/tests/bash-version-language.test.js",
     "scripts/tests/behavior-probes.test.sh",
     "scripts/tests/bench-against-base.test.js",

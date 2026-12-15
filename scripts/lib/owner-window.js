@@ -2708,10 +2708,19 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   const clickDelDueno = pendientes.length === 1 && !!(firmaDe(pendientes[0]) || {}).clickDelDueno;
   // una firma de click que no es de esas no llega a preguntarle a la delegación, diga lo que diga el perfil
   // y la que es sólo del dueño aunque se pida para otra sesión no le pregunta nunca, diga lo que diga la delegación
-  const clickDelegable = (!(soloClick || clickDelDueno) || DELEGABLE_EXCEPTIONS.includes(pendientes[0])) && !pendientes.some((id) => PARA_OTRA_SESION_SIN_DELEGAR.includes(id)) && !pideCuadro;
+  // en el modo suspendido (suspension.js) toda firma le pregunta a la delegación, que dice cuáles siguen del dueño; lo que
+  // pide el cuadro del dueño en la CI sigue sin delegarse
+  // rige sólo en los repos que nombra, mirados en la carpeta de la sesión que trabaja (la propia, o la de destino)
+  let repoDelPedido = null;
+  try {
+    repoDelPedido = destino === sesion ? donde.cwd : ((require('./signature-list.js').sesiones(casa).mapa.get(destino) || {}).cwd || null);
+  } catch (_) { repoDelPedido = null; }
+  let suspendido = false;
+  try { const SUS = require('./suspension.js'); suspendido = SUS.rigeEn(SUS.delPerfil({ home: casa }), repoDelPedido); } catch (_) { suspendido = false; }
+  const clickDelegable = ((!(soloClick || clickDelDueno) || DELEGABLE_EXCEPTIONS.includes(pendientes[0])) && !pendientes.some((id) => PARA_OTRA_SESION_SIN_DELEGAR.includes(id)) || suspendido) && !pideCuadro;
   if (!enWindows && clickDelegable) try {
     const estado = stateDir(casa);
-    const rs = pendientes.map((id) => delegacion({ firma: id, sesion, destino, home: casa, estado }));
+    const rs = pendientes.map((id) => delegacion({ firma: id, sesion, destino, home: casa, estado, ...(repoDelPedido ? { repo: repoDelPedido } : {}) }));
     if (rs.every((r) => r && r.ok)) delegada = rs[0];
     // una firma que el perfil delega y no se delegó lleva su motivo a la ventana; la que no se delega, no (es lo normal)
     // las que la coordinadora firma de fábrica, en un equipo sin coordinadora acá, tampoco (T-949)

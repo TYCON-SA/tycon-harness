@@ -230,3 +230,13 @@ test('T10 Veredicto_CaminoRapido_SoloAvisa', (t) => {
   const ok = CT.verdictForCommit({ words: ['-m', 'fix: algo\n\nHarness-Lane: fast-path\nHarness-Run: fast-path-20261205131415'], dir: j.repo, sessionId: SID, env: {}, stateDir: j.estado });
   assert.equal(ok.warn, null);
 });
+
+// 🔴 Falla con: la raíz compartida (save-ok `raizDe`, T-1266) que sube desde una carpeta que todavía no existe hasta el
+// repo de la ejecución: el commit de un repo nuevo (`mkdir sub && cd sub && git init && git commit`) pide su rastro.
+test('T13 Veredicto_CarpetaQueNoExiste_NoOpina (T-1266)', (t) => {
+  const j = armar(t, { marcador: false, carril: true });
+  const v = CT.verdictForCommit({ words: ['-m', 'fix: algo'], dir: path.join(j.repo, 'sub-nueva'), sessionId: SID, env: {}, stateDir: j.estado });
+  assert.deepEqual([v.block, v.warn], [null, null]);
+  // la carpeta del repo, como siempre
+  assert.match(CT.verdictForCommit({ words: ['-m', 'fix: algo'], dir: j.repo, sessionId: SID, env: {}, stateDir: j.estado }).warn || '', /camino rápido/);
+});

@@ -105,6 +105,11 @@ otro criterio que el tamaño, cuenta como grande. Lo de siempre sigue ganando: l
 `always` del repo o de la organización, las banderas que lo fuerzan y la superficie compartida. Una ejecución de sólo
 documentación no tiene pase.
 
+**El modo suspendido** (`approvals.suspended_until` del perfil del equipo, `guides/owner-signatures.md`, «El modo
+suspendido»): hasta su fecha, en los repos que nombra, el pase no corre en ningún cambio, tampoco en lo delicado ni con el
+`always` del repo o de la organización. Sólo lo corre un pedido explícito de la ejecución (`--deep-review`). En los demás
+repos la matriz sigue igual.
+
 ## Matriz 3: con qué corre la revisión (las dos)
 
 | Opción (`review_runner.order`) | Qué corre | Dónde se declara |

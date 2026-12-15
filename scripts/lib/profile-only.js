@@ -22,4 +22,5 @@ module.exports = Object.freeze([
   'pull_requests.team_authors',
   'approvals.local_commit',
   'coordination.max_running_prs',
+  'approvals.suspended_until',
 ]);
