@@ -204,12 +204,30 @@ for (const h of list.hooks) {
   const file = h.spec.startsWith('@tcg:') ? path.join(clone, 'scripts', 'hooks', h.spec.slice(5)) : path.join(clone, 'skills', h.spec);
   if (!fs.existsSync(file)) continue;                       // el guion no está en el clon: no se espera
   if (!isOn(h)) continue;                                   // su integración o su variable lo deja apagado
-  expected.push({ event: h.event, matcher: h.matcher || '', relpath: h.spec });
+  expected.push({ event: h.event, matcher: h.matcher || '', relpath: h.spec, group: h.group || '' });
 }
 if (expected.length < 10) { console.log(`sólo ${expected.length} hooks esperados: no leí bien ${listFile}`); process.exit(2); }
 
 const norm = (m) => String(m || '').split('|').map((x) => x.trim()).filter(Boolean).sort().join('|');
 const isCmdOf = (cmd, e) => cmd.startsWith(headOf(e.relpath)) && cmd.endsWith(tailOf(e.relpath));
+// la entrada única de los frenos de consola (historia 10.27) lleva sus frenos como `--member "<ruta>" "<matcher>"`: cada
+// uno cuenta como su registro, con su matcher y la forma de un gancho suelto
+const expandPreBash = (settings) => {
+  for (const bucket of Object.values((settings && settings.hooks) || {})) {
+    if (!Array.isArray(bucket)) continue;
+    for (const entry of bucket.slice()) {
+      if (!entry || !Array.isArray(entry.hooks)) continue;
+      const group = entry.hooks.find((h) => h && typeof h.command === 'string' && /\/scripts\/hooks\/pre-bash\.js"/.test(h.command));
+      if (!group) continue;
+      entry.hooks = entry.hooks.filter((h) => h !== group);
+      for (const m of group.command.matchAll(/--member\s+"([^"]*)"\s+"([^"]*)"/g)) {
+        bucket.push({ matcher: m[2], hooks: [{ type: 'command', command: `${m[1].endsWith('.sh') ? 'bash' : 'node'} "${m[1]}"` }] });
+      }
+      if (!entry.hooks.length) bucket.splice(bucket.indexOf(entry), 1);
+    }
+  }
+  return settings;
+};
 const isOurs = (event, hook) => {
   const cmd = hook && typeof hook.command === 'string' ? hook.command : '';
   return expected.some((e) => e.event === event && isCmdOf(cmd, e));
@@ -220,13 +238,16 @@ if (mode === 'listing') {
   const out = fs.readFileSync(a, 'utf8');
   const head = /(\d+) hooks faltan en/.exec(out);
   const listed = [...out.matchAll(/^ {2}\+ (\S+) \(matcher='([^']*)'\) \S+ (\S+) {2}\[/gm)].map((m) => `${m[1]}|${m[2] === '*' ? '' : norm(m[2])}|${m[3]}`).sort();
-  const want = expected.map((e) => `${e.event}|${norm(e.matcher)}|${e.relpath}`).sort();
+  // los frenos de la entrada única no se listan uno por uno: falta la entrada, una vez
+  const grouped = expected.filter((e) => e.group === 'pre-bash');
+  const want = [...expected.filter((e) => e.group !== 'pre-bash').map((e) => `${e.event}|${norm(e.matcher)}|${e.relpath}`),
+    ...(grouped.length ? ['PreToolUse|Bash|Monitor|PowerShell|@tcg:pre-bash.js'] : [])].sort();
   if (!head) bad.push('no dice «N hooks faltan»');
   else if (Number(head[1]) !== want.length) bad.push(`dice que faltan ${head[1]} y son ${want.length}`);
   for (const w of want) if (!listed.includes(w)) bad.push(`no nombra ${w}`);
   for (const l of listed) if (!want.includes(l)) bad.push(`nombra de más ${l}`);
 } else if (mode === 'settings') {
-  const got = JSON.parse(fs.readFileSync(a, 'utf8'));
+  const got = expandPreBash(JSON.parse(fs.readFileSync(a, 'utf8')));
   const hooks = (got && got.hooks) || {};
   for (const e of expected) {
     let n = 0;
@@ -639,9 +660,16 @@ let s;
 try { s = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { console.log(`ilegible\t${e.message}`); process.exit(0); }
 const found = [];
 for (const entry of ((s && s.hooks) || {})[event] || []) {
-  if (matcher !== '*' && norm(entry.matcher) !== norm(matcher)) continue;
   for (const h of entry.hooks || []) {
     const cmd = h && typeof h.command === 'string' ? h.command : '';
+    // la entrada única de los frenos de consola (historia 10.27): cada freno cuenta con su matcher, como `<intérprete> "<ruta>"`
+    if (/\/scripts\/hooks\/pre-bash\.js"/.test(cmd)) {
+      for (const m of cmd.matchAll(/--member\s+"([^"]*)"\s+"([^"]*)"/g)) {
+        if ((matcher === '*' || norm(m[2]) === norm(matcher)) && m[1].endsWith('/' + relpath)) found.push(`${m[1].endsWith('.sh') ? 'bash' : 'node'} "${m[1]}"`);
+      }
+      continue;
+    }
+    if (matcher !== '*' && norm(entry.matcher) !== norm(matcher)) continue;
     if (cmd.endsWith('/' + relpath + '"')) found.push(cmd);
   }
 }
@@ -1216,6 +1244,16 @@ const [mode, a, b] = process.argv.slice(2);
 const s = JSON.parse(fs.readFileSync(a, 'utf8'));
 const ours = (c) => /^(node|bash) "/.test(String(c || ''));   // un .js con node, un .sh con bash (W3W4)
 if (mode === 'old') {
+  // antes no había entrada única de los frenos de consola (historia 10.27): cada freno iba suelto, con su matcher
+  for (const e of s.hooks.PreToolUse || []) {
+    const group = (e.hooks || []).find((h) => /\/pre-bash\.js"/.test(h.command));
+    if (!group) continue;
+    e.hooks = e.hooks.filter((h) => h !== group);
+    for (const m of group.command.matchAll(/--member\s+"([^"]*)"\s+"([^"]*)"/g)) {
+      s.hooks.PreToolUse.push({ matcher: m[2], hooks: [{ type: 'command', command: `${m[1].endsWith('.sh') ? 'bash' : 'node'} "${m[1]}"` }] });
+    }
+  }
+  s.hooks.PreToolUse = (s.hooks.PreToolUse || []).filter((e) => (e.hooks || []).length);
   // antes había un solo bloque `Bash`: el del freno (que hoy suma Monitor) se junta con el resto
   for (const ev of ['PreToolUse', 'PostToolUse']) {
     const shell = (s.hooks[ev] || []).filter((e) => /^Bash\|PowerShell(\|Monitor)?$/.test(e.matcher));
@@ -1228,8 +1266,11 @@ if (mode === 'old') {
   }
   fs.writeFileSync(b, JSON.stringify(s, null, 2) + '\n');
 } else if (mode === 'both') {
-  const sg = s.hooks.PreToolUse.flatMap((e) => e.hooks).find((h) => /safety-guard-pre\.sh"$/.test(h.command));
-  s.hooks.PreToolUse.push({ matcher: 'Bash', hooks: [{ type: 'command', command: sg.command }] });
+  // el freno va dentro de la entrada única (historia 10.27): el viejo es su forma suelta, `bash "<ruta>"`
+  const all = s.hooks.PreToolUse.flatMap((e) => e.hooks);
+  const loose = all.find((h) => /safety-guard-pre\.sh"$/.test(h.command));
+  const member = all.map((h) => /--member\s+"([^"]*safety-guard-pre\.sh)"/.exec(h.command)).find(Boolean);
+  s.hooks.PreToolUse.push({ matcher: 'Bash', hooks: [{ type: 'command', command: loose ? loose.command : `bash "${member[1]}"` }] });
   fs.writeFileSync(b, JSON.stringify(s, null, 2) + '\n');
 } else {
   let narrow = 0, foreignBash = 0, foreign = 0;

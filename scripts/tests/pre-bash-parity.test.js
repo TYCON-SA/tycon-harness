@@ -100,7 +100,7 @@ function loadedFiles(entries) {
     const dir = path.dirname(f);
     const add = (p) => { const abs = path.resolve(dir, p); queue.push(/\.(js|json)$/.test(abs) ? abs : `${abs}.js`); };
     for (const m of text.matchAll(/require\(\s*['"`](\.{1,2}\/[^'"`$]+)['"`]\s*\)/g)) add(m[1]);
-    for (const m of text.matchAll(/path\.join\(\s*__dirname\s*,\s*((?:['"`][^'"`$]+['"`]\s*,?\s*)+)\)/g)) {
+    for (const m of text.matchAll(/path\.join\(\s*__dirname\s*,\s*((?:['"`][^'"`$]+['"`](?:\s*,\s*)?)+)\s*\)/g)) {
       const parts = [...m[1].matchAll(/['"`]([^'"`$]+)['"`]/g)].map((x) => x[1]);
       if (parts.length && /\.js$/.test(parts[parts.length - 1])) add(path.join(...parts));
     }

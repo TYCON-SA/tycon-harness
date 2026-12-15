@@ -154,7 +154,7 @@ function runThread(member, input, { dir, idx, ms, env }) {
           if (c === 'o') stdout += t; else stderr += t;
         }
       } catch { /* no escribió nada */ }
-      if (thrown) resolve({ fallo: `se cayó en su hilo (${String(thrown && thrown.message).split('\n')[0].slice(0, 200)})` });
+      if (thrown) resolve({ fallo: `se cayó en su hilo (${String(thrown.message).split('\n')[0].slice(0, 200)})` });
       else if (!Number.isInteger(code)) resolve({ fallo: 'terminó su hilo sin código' });
       else resolve({ code, stdout, stderr, how: 'grupo' });
     });
