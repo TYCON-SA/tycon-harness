@@ -13,7 +13,9 @@
  * primera regla que se cumple en algún archivo decide. `antesDeLosControles` es un paso que pone el llamador entre el
  * portón y lo sensible del arnés (la historia pone ahí su `sensible:`). `carril: 'corto'` lo pasa el camino corto (el
  * freno de guardar y la marca al escribir): ahí, de lo sensible del arnés y los archivos de control cuenta sólo lo grave
- * (`esControlGrave`: producción, seguridad y las firmas del dueño). Las otras reglas no cambian con él.
+ * (`esControlGrave`: lo que deja entrar a producción y las firmas del dueño). Lo sensible del arnés y sus archivos de
+ * control existen sólo en el repo del arnés: el cambio vale sólo para su desarrollo. Las otras reglas (el portón, el
+ * instalador, las migraciones, producción) valen también en los productos y no cambian con él.
  *
  * También: lo que la historia declara en `riesgo_alto_por:` (`leerRiesgoAltoPor`) y los archivos de dependencias
  * (`esManifiesto`), que son reglas de la historia y no de una ruta.
@@ -68,21 +70,17 @@ function leerRiesgoAltoPor(fmTexto) {
 }
 
 // Lo grave de los controles: lo único de «lo sensible del arnés» y de los archivos de control que en un camino corto
-// (`carril: 'corto'`) sigue pidiendo los revisores y el pase. Lo demás (otros frenos de consola, la coordinación, el
-// turno, la matriz, los avisos) pide la CI entera y la constancia del dueño cuando cambia un control, no revisores. Se
-// compara en minúsculas, sobre la ruta relativa al repo.
+// (`carril: 'corto'`) sigue pidiendo los revisores y el pase. Lo decidió el dueño el 14/12: sólo lo que deja entrar a
+// producción y las firmas. Lo demás de los controles del arnés (los otros frenos de comandos, el freno de guardar, la
+// coordinación, el turno, la matriz, los avisos) va con la revisión de Fable, la CI entera y la constancia del dueño
+// cuando cambia un control, no con revisores. El portón y el instalador siguen pidiéndolos por su propia regla
+// (RE_PORTON), que vale también en los productos. Se compara en minúsculas, sobre la ruta relativa al repo.
 const RE_CONTROL_GRAVE = Object.freeze([
   // esta regla misma: un camino corto que la achica no se revisa con la regla achicada
   /(^|\/)skills\/tycon-pipeline\/scripts\/lib\/(risk-paths|topics)\.js$/,
   // producción: sus frenos que viven entre los ganchos y el registro de lo que frenan
   /^scripts\/hooks\/prod-[^/]*$/,
   /(^|\/)guard-record\.js$/,
-  // seguridad: el freno de mano, lo que lee el comando, lo que apaga un control, los permisos, los ganchos que se
-  // instalan y lo que corre comandos de afuera
-  /(^|\/)safety-guard[^/]*$/,
-  /(^|\/)(ci-bypass|shell-parse|controls-off)\.js$/,
-  /(^|\/)(settings[^/]*|hooks)\.json$/,
-  /(^|\/)extra-actions\.js$/,
   // las firmas del dueño: la lista y quién firma qué, su ventana, las aprobaciones delegadas, lo que saltea con firma, la
   // marca de ausente, el registro del modo de trabajo, el perfil del equipo, la constancia y los ganchos que las cobran
   /(^|\/)[^/]*(signature|signed-|-signed|signing|harness-sign|owner-|deleg|approv|save-ok|adversarial-skip|atdd-skip|work-mode-|profile-only)[^/]*$/,
@@ -90,14 +88,34 @@ const RE_CONTROL_GRAVE = Object.freeze([
   /(^|\/)sensitive-paths\.json$/,
   /^scripts\/ci\/(run-base-controls[^/]*|controls-from-base\.json)$/,
   /(^|\/)(team-profile|perfil-equipo)\.json$/,
+  // el freno de mano y lo que decide qué saltea la cola o la CI: cobran las firmas que da sólo el dueño
+  /(^|\/)safety-guard[^/]*$/,
+  /(^|\/)ci-bypass\.js$/,
   // lo que lanza la revisión de la CI: entre los archivos de control, los YAML son los de la plataforma
   /\.ya?ml$/,
 ]);
 
-/** ¿Un archivo de control es de lo grave (producción, seguridad o las firmas del dueño)? */
+// Lo que en el camino corto ya no pide revisores pero sí decide qué abre la coordinadora por su cuenta (adhoc-list.js):
+// lo que lee el comando, lo que apaga un control, los permisos y los ganchos que se instalan, y lo que corre acciones
+// de afuera. Achicar lo grave no le da a la coordinadora un camino corto que antes abría una persona.
+const RE_CONTROL_DE_SEGURIDAD = Object.freeze([
+  /(^|\/)(shell-parse|controls-off)\.js$/,
+  /(^|\/)(settings[^/]*|hooks)\.json$/,
+  /(^|\/)extra-actions\.js$/,
+]);
+
+const comoSeCompara = (rel) => String(rel || '').replace(/\\/g, '/').toLowerCase();
+
+/** ¿Un archivo de control es de lo grave (lo que deja entrar a producción o las firmas del dueño)? */
 function esControlGrave(rel) {
-  const r = String(rel || '').replace(/\\/g, '/').toLowerCase();
+  const r = comoSeCompara(rel);
   return RE_CONTROL_GRAVE.some((re) => re.test(r));
+}
+
+/** ¿Un archivo de control es de lo grave o de la seguridad del arnés? Lo usa la clasificación de un camino corto. */
+function esControlGraveODeSeguridad(rel) {
+  const r = comoSeCompara(rel);
+  return esControlGrave(r) || RE_CONTROL_DE_SEGURIDAD.some((re) => re.test(r));
 }
 
 /** La superficie compartida de pipeline.js, pedida recién cuando hace falta (es un archivo grande). */
@@ -176,5 +194,6 @@ function riesgoDeRuta(abs, { repo, superficie, carril = null } = {}) {
 
 module.exports = {
   riesgoDeArchivos, riesgoDeRuta, archivosDeControles, leerRiesgoAltoPor, esManifiesto, esControlGrave,
+  esControlGraveODeSeguridad,
   VALORES_RIESGO_ALTO_POR, RE_RUTA_SENSIBLE, RE_PORTON, RE_PRODUCCION, RE_PIPELINE_YML, RE_STAGE_PROD,
 };
