@@ -15,7 +15,7 @@
 # `NIGHTLY_SHAPE` en el mismo commit. Las pruebas: scripts/tests/windows-nightly-workflow.test.js.
 name: windows-nightly
 on:
-  # 06:17 UTC (03:17 en Argentina): lejos de la hora en punto, cuando GitHub demora más las corridas programadas
+  # 06:17 UTC: lejos de la hora en punto, cuando más se demoran las corridas programadas
   schedule:
     - cron: '17 6 * * *'
   workflow_dispatch:

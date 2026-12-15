@@ -63,7 +63,7 @@ const ROOT = path.join(__dirname, '..', '..');
 // unas 9 a 10 veces lo de Linux (medido en windows-latest: ~315 min de máquina), y SUITE_PARTS es lo que hace falta
 // para que cada parte entre en su tope (CAP.suites). Las partes usan el mismo corredor que las de Linux
 // (scripts/tests/portable-suites.test.sh) y el mismo reparto por peso (scripts/ci/suites-shard.js). La noche las corre en
-// .github/workflows/windows-nightly.yml (T-1101), una máquina por parte
+// el workflow windows-nightly.yml (T-1101), una máquina por parte
 const SUITE_PARTS = 14;
 const SUITE_SCENARIOS = Object.freeze(Array.from({ length: SUITE_PARTS }, (_, i) => `suites-${i + 1}-of-${SUITE_PARTS}`));
 // las de los frenos, por el nombre de su archivo: una suite nueva de un freno entra sola
