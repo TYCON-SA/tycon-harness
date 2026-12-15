@@ -4741,6 +4741,12 @@
       "requiere": []
     },
     {
+      "__nota": "la decisión del dueño con un código (scripts/lib/owner-decisions.js y el gancho owner-approval-record.js): el cuadro lleva su sello, el click la aplica una vez sin repetir el comando, y no vale con un pedido cambiado, otra sesión, un «No», un pase sin click o un gancho corrido a mano. Sin red, milisegundos.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-decisions.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "si la conversación guardada de Codex distingue lo que tipeó la persona (scripts/lib/codex-typed-verdict.js y scripts/tests/fixtures/codex-typed/): los renglones medidos de cada forma de llegar un mensaje, sin datos reales, y su veredicto leído con falla cerrada; la guía de firmas trae la medición. Sin red, milisegundos.",
       "raiz": "arnes",
       "ruta": "tests/codex-typed-fixtures.test.js",
