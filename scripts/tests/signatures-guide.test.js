@@ -400,7 +400,7 @@ test('Coordinadora_FirmasPorClick_ReglasEnLaGuia — el dueño firma desde el ce
   assert.match(en, /`node "<harness>\/scripts\/tools\/coordination\.js" owner-wait`/);
   assert.doesNotMatch(es + en, /`node scripts\/tools\/coordination\.js owner-wait`/, 'sin la ruta relativa');
   const guia = fs.readFileSync(GUIA, 'utf8');
-  assert.match(guia, /con una consola de fondo viva[^\n]*\n?[^\n]*salvo[^\n]*\n?[^\n]*owner-wait/, 'owner-signatures.md: la excepción de owner-wait');
+  assert.match(guia, /Una consola de fondo viva no frena la firma/, 'owner-signatures.md: las consolas de fondo no frenan');
   // el plan se aprueba con el cuadro: no se pega en el chat, salvo que el dueño lo pida o falten las dos secciones
   assert.match(guia, /\*\*El plan se aprueba con el cuadro\.\*\*[\s\S]*?Qué hace[\s\S]*?Archivos[\s\S]*?plan completo[\s\S]*?si lo pedís[\s\S]*?Vale sólo el click/, 'owner-signatures.md');
   assert.match(r, /El plan no se pega en el chat antes de su firma[\s\S]*?ruta del plan completo[\s\S]*?sólo si el dueño lo\s+pide/i, 'coordination.md');
