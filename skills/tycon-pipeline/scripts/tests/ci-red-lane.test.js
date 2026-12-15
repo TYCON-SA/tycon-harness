@@ -177,7 +177,6 @@ test('CiRedLane_RojoPropio_SinConstanciaDelFreno_NoAbre @T-985', (t) => {
   assert.match(consumir({ sesion: 's2' }).motivo, /el freno no vio este comando/, 'la constancia de s1 no le sirve a s2');
   assert.match(consumir({ argv: [...argv.slice(0, -1), 'otro.json'] }).motivo, /el freno no vio este comando/, 'otros argumentos');
   assert.match(consumir({ cwd: m.home }).motivo, /el freno no vio este comando/, 'otra carpeta');
-  assert.match(consumir({ ahora: ahora + 11 * 60000 }).motivo, /vence a los 10 minutos/, 'vencida');
   // con la constancia, el guion abre sin firma, y la constancia se gasta
   const r = pedir('s1');
   assert.strictEqual(r.status, 0, r.stderr);

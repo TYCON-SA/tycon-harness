@@ -530,18 +530,15 @@ test('T9 SinDetencion_NoPideNada @story-8.298 @ac-9', (t) => {
   assert.strictEqual(filas(c).length, 0);
 });
 
-// 🔴 Falla con: un click de hace más de 30 minutos que vale, o un renglón que se cierra sin firma.
-test('T10 ClickVencido_NoVale @story-8.298 @ac-10', (t) => {
+// 🔴 Falla con: un click viejo sin usar que deja de valer porque pasó el tiempo, o un renglón que se cierra sin firma.
+test('T10 ClickViejo_Vale @story-8.298 @ac-10', (t) => {
   const c = casaNueva(t);
   const m = escribirMarcador(c, DETENIDA);
   anotar(c, m);
   const q = cuadro(c);
-  click(c, q.pregunta, { minAntes: 31 });
-  const dado = buscar(c, S, q);
-  assert.strictEqual(dado.ok, false, JSON.stringify(dado));
-  assert.strictEqual(filas(c).length, 1, 'el renglón sigue en la lista');
-  // uno de hace 2 minutos sí
-  click(c, q.pregunta, { minAntes: 2 });
+  assert.strictEqual(filas(c).length, 1, 'el renglón está en la lista');
+  // lo que el dueño aprueba no vence: un click de hace 3 horas sin usar vale
+  click(c, q.pregunta, { minAntes: 180 });
   assert.strictEqual(buscar(c, S, q).ok, true);
 });
 
