@@ -38,6 +38,12 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * verde aunque la lista del pedido sea más larga: lo demás no queda pendiente acá, lo mide el pedido. Si ninguna suite
  * nombra lo tocado, no hay con qué guardar: «no medido».
  *
+ * ── EL MISMO NODE QUE LOS GANCHOS ────────────────────────────────────────────────────────────────────────────────
+ * Los ganchos corren con el Node propio del arnés (`~/.tycon/node/current`). Si este comando arranca con otro (el del
+ * PATH: en una sesión de fondo de la Mac puede ser uno de Homebrew más nuevo), se vuelve a lanzar con el del arnés y lo
+ * dice en una línea. Sus suites, el corredor portable y el banco corren con ese mismo Node: su carpeta va primera en el
+ * PATH de cada hijo. Sin Node propio del arnés (la CI), corre con el que arrancó.
+ *
  * Lo que NO hace: no elige las suites con un criterio propio, no toca el corredor ni la CI, no frena nada.
  *
  * Uso:   node scripts/tools/test-changed.js [--base <ref>] [--budget <segundos> | --lane] [--repo <carpeta>] [--pre-push]
@@ -269,7 +275,8 @@ function runnerEnv(env, { only }) {
   for (const k of Object.keys(base)) if (!/^(GIT_|TYCON_)/.test(k)) out[k] = base[k];
   out.TYCON_PORTABLE_ONLY = only.join(',');
   out.TMPDIR = safeTmp(env);
-  return out;
+  // el corredor enlaza el primer `node` del PATH: el de este proceso, no otro
+  return sameNodeFirst(out);
 }
 
 /** Las suites que miran el diff toman su base de la rama que sigue la actual: si no es origin/main, se dice. */
@@ -502,7 +509,39 @@ function cleanEnv(env) {
   const out = {};
   const base = require('../lib/clean-git-env.js').gitCoreLast(env);
   for (const k of Object.keys(base)) if (!/^(GIT_|TYCON_)/.test(k) && k !== 'NODE_TEST_CONTEXT') out[k] = base[k];
-  return out;
+  return sameNodeFirst(out);
+}
+
+/** El entorno con la carpeta de este Node primera en el PATH: un `node` a secas en un hijo es el mismo que corre esto. */
+function sameNodeFirst(env, execPath) {
+  const dir = path.dirname(execPath || process.execPath);
+  const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+  const resto = String(env[key] || '').split(path.delimiter).filter((d) => d && path.resolve(d) !== path.resolve(dir));
+  return { ...env, [key]: [dir].concat(resto).join(path.delimiter) };
+}
+
+/**
+ * Con qué Node correr: `{ relaunch: <bin> }` si el arnés tiene Node propio y este proceso corre con otro, o null.
+ * Compara las rutas reales, con la caja del disco (`realpathSync.native`): `current` es un enlace a la versión, y una
+ * casa escrita con otras mayúsculas no puede hacer que el hijo vuelva a decidir relanzar sin fin.
+ */
+function harnessNodeChoice({ env, execPath, realpath, exists }) {
+  const bin = require('../lib/node-floor.js').harnessBin(env || process.env);
+  const real = realpath || ((p) => fs.realpathSync.native(p));
+  const hay = exists || ((p) => fs.existsSync(p));
+  if (!hay(bin)) return null;
+  try { return real(bin) === real(execPath || process.execPath) ? null : { relaunch: bin }; } catch (_) { return null; }
+}
+
+/** Vuelve a lanzar este comando con el Node del arnés, si corresponde. Devuelve el código de salida, o null si sigue acá. */
+function relaunchWithHarnessNode(argv, env) {
+  const c = harnessNodeChoice({ env });
+  if (!c) return null;
+  const v = spawnSync(c.relaunch, ['--version'], { encoding: 'utf8', windowsHide: true });
+  console.error(`test-changed: corro con el Node del arnés (${String(v.stdout || '?').trim()}), no con el del PATH (${process.version}): el mismo que los ganchos`);
+  const r = spawnSync(c.relaunch, [__filename].concat(argv), { stdio: 'inherit', env, windowsHide: true });
+  if (r.error) { console.error(`⏸ test-changed: no medido — no pude lanzar el Node del arnés (${r.error.code || r.error.message})`); return 77; }
+  return r.status === null ? 77 : r.status;
 }
 
 /** Las opciones del tope de un proceso hijo: con un tope (el empuje), SIGKILL al vencer; sin tope, ninguna. */
@@ -666,10 +705,13 @@ function main(argv, env) {
   }
 }
 
-if (require.main === module) process.exitCode = main(process.argv.slice(2), process.env);
+if (require.main === module) {
+  const otro = relaunchWithHarnessNode(process.argv.slice(2), process.env);
+  process.exitCode = otro === null ? main(process.argv.slice(2), process.env) : otro;
+}
 
 module.exports = {
   REPO_RULES, TURN_FROM_SUITES, PRE_PUSH_MAX_EACH_MS, parseArgs, changedFiles, splitLists, selectorArgs, portablesToRun,
   touchesRunner, laneSuites, estimateMs, pickByBudget, runnerEnv, safeTmp, upstreamWarning, touchedHooks, benchArgs, exitCode, runAll,
-  knownTimes, readRunner, isHarness, main,
+  knownTimes, readRunner, isHarness, main, sameNodeFirst, harnessNodeChoice,
 };
