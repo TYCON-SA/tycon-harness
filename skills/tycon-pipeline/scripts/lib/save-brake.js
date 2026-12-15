@@ -2534,9 +2534,10 @@ function esDelArnesVersionado(arnes, bases) {
   // a dónde empuja de verdad (`pushurl`, `pushInsteadOf`): una dirección de empuje que no es del arnés no exime
   const empujaAlArnes = (f) => {
     const dir = path.dirname(String(f));
-    const opts = { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] };
-    const raiz = require('child_process').execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], opts).trim();
-    const urls = require('child_process').execFileSync('git', ['-C', raiz, 'remote', 'get-url', '--push', '--all', 'origin'], opts)
+    const raiz = require('child_process').execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'],
+      { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const urls = require('child_process').execFileSync('git', ['-C', raiz, 'remote', 'get-url', '--push', '--all', 'origin'],
+      { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
       .split('\n').map((s) => s.trim()).filter(Boolean);
     return urls.length > 0 && urls.every(esIdDelArnes);
   };
