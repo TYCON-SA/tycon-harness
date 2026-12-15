@@ -32,6 +32,9 @@ function mundo(t) {
   for (const d of [path.join(c.home, '.claude', 'shell-snapshots'), path.join(repo, '.git'), path.join(repo, '.tycon'), path.join(repo, 'guides'), path.join(repo, 'scripts'), w]) fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(repo, 'guides', 'a.md'), 'x\n');
   fs.writeFileSync(path.join(repo, 'scripts', 'lint.js'), 'console.log(process.argv)\n');
+  fs.writeFileSync(path.join(repo, 'scripts', 'lint.py'), 'import sys\nprint(sys.argv)\n');
+  // un guion recién hecho en la carpeta temporal: puede correr lo que recibe
+  fs.writeFileSync(path.join(w, 'g.js'), 'console.log(process.argv)\n');
   fs.writeFileSync(path.join(repo, '.tycon', 'production.json'), JSON.stringify({
     servers: [{ host: PROD, environment: 'production', keychain: 'tycon-prod-acme' }],
   }));
@@ -87,6 +90,11 @@ test('ProgramaPorEntrada_PuedeTocarElCatalogo — la ruta suelta, la lista o un 
     nl('node - <<EOF', `require('fs').writeFileSync('guides/a.md', 'El catálogo ${CATALOGO} $(date) se edita');`, 'EOF'),
     // un intérprete que el freno no sabe leer
     porEntrada('ruby', `File.write('guides/a.md', 'El catálogo ${CATALOGO} se edita con el editor')`),
+    // la mención es la cola de una ruta con blancos: las palabras de la carpeta no hacen una oración
+    porEntrada('python3 -', `open('/Volumes/Disco de Ana Maria/repo/${CATALOGO}', 'w').write('{}')`),
+    porEntrada('python3 -', 'import shutil', `shutil.copy('nuevo.json', 'copia de respaldo/${CATALOGO}')`),
+    // un programa que corre otro con un nombre que lleva el verbo adentro
+    porEntrada('python3 -', 'import os', `os.posix_spawn('/bin/sh', ['sh', '-c', 'cp el archivo nuevo ${CATALOGO}'], os.environ)`),
   ], 2);
 });
 
@@ -126,6 +134,8 @@ test('HeredocAArchivo_QueDespuesCorre — el cuerpo que algo puede correr sigue 
     aArchivo(m, consulta, `node --require ${m.w}/x.md scripts/lint.js`),
     // un archivo de código al lado de un intérprete: lo puede cargar
     aArchivo(m, consulta, 'node scripts/lint.js', `${m.w}/x.js`),
+    // un guion de la carpeta temporal, recién hecho, puede correr el archivo que recibe
+    aArchivo(m, consulta, `node ${m.w}/g.js ${m.w}/x.md`),
     nl("bash <<'EOF'", consulta, 'EOF', 'git status --short'),
   ], 2);
 });

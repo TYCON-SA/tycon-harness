@@ -66,6 +66,21 @@ test('GuionTemporal_ConSuCarpeta — la carpeta del comando de afuera y la de su
     `cd ${m.w} && bash -c 'python3 r.py'`,
     `cd ${m.w}/sub && bash -c 'cd .. && bash n.md'`,
     `cd ${m.w} && bash -c "bash -c 'bash n.md'"`,
+    // el texto de adentro corre después de un cd, aunque se lea antes o se repita en otra carpeta
+    `cd ${m.w} && bash <<'EOF'\nbash n.md\nEOF`,
+    `bash -c 'bash n.md'; cd ${m.w} && bash -c 'bash n.md'`,
+    `cd ${m.w} && echo 'bash n.md' | bash; cd / && ls`,
+    // con muchas carpetas antes, la última cuenta
+    `cd /usr; cd /bin; cd /etc; cd /var; cd /opt; cd /sbin; cd /dev; cd /tmp; cd ${m.w} && bash -c 'bash n.md'`,
+  ], 2);
+});
+
+test('GuionTemporal_EnUnaSustitucionOUnLanzador — adentro de $(…), de find -exec o de xargs también corre', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    `bash -c 'echo $(bash ${m.w}/n.md)'`,
+    `find ${m.w} -name n.md -exec bash -c 'bash ${m.w}/n.md' \\;`,
+    `echo x | xargs -I{} bash -c 'bash ${m.w}/n.md'`,
   ], 2);
 });
 
@@ -82,6 +97,12 @@ test('GuionTemporal_EnvConCarpeta — env -C busca el guion en esa carpeta', (t)
     `cd ${m.w} && env -C sub bash ../n.md`,
     `bash -c 'env -C ${m.w} bash n.md'`,
     `env -C ${m.w} bash -c 'bash n.md'`,
+    // con otras opciones de env, juntas o con su valor aparte, y detrás de sudo o time
+    `env -C ${m.w} -P /usr/bin bash -c 'bash n.md'`,
+    `env -C ${m.w} -u X bash n.md`,
+    `env -iC ${m.w} bash n.md`,
+    `sudo env -C ${m.w} bash n.md`,
+    `time env -C ${m.w} bash n.md`,
   ], 2);
 });
 
@@ -97,5 +118,7 @@ test('GuionTemporal_Sano — un guion sin nada de producción, o uno que sólo s
     `env -C ${m.w} ls; python3 r.py`,
     // lo que corre del otro lado de un ssh no es un guion de esta máquina
     `ssh otra 'bash ${m.w}/n.md'`,
+    // muchas carpetas y un texto adentro que no corre ningún guion: no queda en duda, y un cliente local pasa
+    `cd /usr; cd /bin; cd /etc; cd /var; cd /opt; cd /sbin; cd /dev; cd /tmp; cd ${m.w}; bash -c 'echo fin'; sqlcmd -S localhost -Q "select 1"`,
   ], 0);
 });
