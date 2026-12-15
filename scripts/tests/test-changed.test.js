@@ -553,6 +553,15 @@ test('T17 TestChanged_Lane_TodasLasDeLoTocadoSinTope_VerdeConLaCIDeRed (T-1172)'
   // sin ninguna medida en esta máquina: no medido
   const ninguna = deps({ laneSuites: lane(['tests/a.test.js']), runPortables: () => ({ code: 0, red: [], notMeasured: ['a.test.js'] }) });
   assert.equal(tc.runAll({ ...OPTS, lane: true }, ninguna).code, 77);
+  // T-1207: el corredor sale 1 («cero no es verde») cuando todas quedaron no medidas (topes con la máquina saturada):
+  // no es un rojo de lo tocado. 🔴 mutación: sacar `todasSinMedir` (sale 1 con «el corredor portable»).
+  const saturadas = deps({ laneSuites: lane(['tests/a.test.js']), runPortables: () => ({ code: 1, red: [], notMeasured: ['a.test.js'], message: '❌ suites-portables: no se corrió ninguna (todas NO MEDIDAS): cero no es verde' }) });
+  // otro rojo del corredor con todas no medidas (la foto de skills/ cambiada) sigue siendo rojo
+  const otroRojo = deps({ laneSuites: lane(['tests/a.test.js']), runPortables: () => ({ code: 1, red: [], notMeasured: ['a.test.js'], message: '❌ suites-portables: una suite cambió skills/' }) });
+  assert.equal(tc.runAll({ ...OPTS, lane: true }, otroRojo).code, 1);
+  const rs = tc.runAll({ ...OPTS, lane: true }, saturadas);
+  assert.equal(rs.code, 77, rs.lines.join('\n'));
+  assert.doesNotMatch(rs.lines.join('\n'), /❌ el corredor portable/);
   // fuera del camino corto sigue igual: lo no medido queda para la CI y sale 3
   assert.equal(tc.runAll(OPTS, deps({ runPortables: () => ({ code: 0, red: [], notMeasured: ['a.test.js'] }) })).code, 3);
 });
