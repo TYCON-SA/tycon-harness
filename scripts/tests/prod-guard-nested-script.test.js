@@ -81,6 +81,13 @@ test('GuionTemporal_EnUnaSustitucionOUnLanzador — adentro de $(…), de find -
     `bash -c 'echo $(bash ${m.w}/n.md)'`,
     `find ${m.w} -name n.md -exec bash -c 'bash ${m.w}/n.md' \\;`,
     `echo x | xargs -I{} bash -c 'bash ${m.w}/n.md'`,
+    // el guion como argumento del shell que corre el lanzador
+    `xargs bash ${m.w}/n.md </dev/null`,
+    `find ${m.w} -name n.md -exec bash ${m.w}/n.md \\;`,
+    `parallel bash ${m.w}/n.md ::: 1`,
+    // un heredoc a un shell escrito adentro de un bash -c
+    `bash -c 'bash <<EOF\nbash ${m.w}/n.md\nEOF'`,
+    `bash -c 'cd ${m.w} && bash <<EOF\nbash n.md\nEOF'`,
   ], 2);
 });
 
@@ -100,6 +107,9 @@ test('GuionTemporal_EnvConCarpeta — env -C busca el guion en esa carpeta', (t)
     // con otras opciones de env, juntas o con su valor aparte, y detrás de sudo o time
     `env -C ${m.w} -P /usr/bin bash -c 'bash n.md'`,
     `env -C ${m.w} -u X bash n.md`,
+    // GNU env acepta la opción larga abreviada
+    `env ${'--chdir'.slice(0, 5)}=${m.w} bash n.md`,
+    `env ${'--chdir'.slice(0, 6)} ${m.w} bash n.md`,
     `env -iC ${m.w} bash n.md`,
     `sudo env -C ${m.w} bash n.md`,
     `time env -C ${m.w} bash n.md`,

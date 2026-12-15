@@ -2716,6 +2716,15 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
         const p = desde < 0 ? -1 : t.findIndex((w, n) => n > desde && SHELLS_CON_C.has(nombreDePrograma(w)));
         const v = p > 0 ? comandoDeShell(t, p) : null;
         if (v !== null) aRecorrer.push(String(v));
+        else {
+          // sin `-c`: el shell o el intérprete que el lanzador corre con su guion de argumento (`xargs bash x.sh`,
+          // `find … -exec bash x.sh \;`, `parallel bash x.sh ::: 1`), hasta el fin de lo que corre
+          const q = desde < 0 ? -1 : t.findIndex((w, n) => n > desde && CORRE_ARCHIVO.has(nombreDePrograma(w)));
+          if (q > 0) {
+            const fin = t.findIndex((w, n) => n > q && /^(?:\\?;|\+|:::+|::::)$/.test(String(w)));
+            aRecorrer.push(t.slice(q, fin < 0 ? t.length : fin).map((w) => citarParaShell(String(w))).join(' '));
+          }
+        }
       }
       const progN = nombreDePrograma(t[0]);
       // (d) el CONTENIDO del script que este comando ejecuta (el camino fácil: escribirlo y correrlo)
@@ -3006,6 +3015,15 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
     if (carpetas.length > MAX_CARPETAS_VISTAS && correGuionRelativo(partesX)) opaco = true;
     for (const c of carpetas.slice(0, MAX_CARPETAS_VISTAS)) recorrer(partesX, c, true);
   };
+  // los cuerpos de heredoc que un texto de esta máquina le da a un shell (`bash -c 'bash <<EOF … EOF'`): el lector de
+  // tramos los saca, así que sus guiones se buscan aparte
+  const cuerposAUnShell = (texto) => {
+    for (const h of heredocs(String(texto))) {
+      const linea = String(texto).slice(String(texto).lastIndexOf('\n', h.indice) + 1, h.indice);
+      const tl = tokensDeSegmento(linea.split(/[;&|]/).pop() || '', tokens, PREFIJOS);
+      if (h.cuerpo && tl.length && ES_SHELL.has(nombreDePrograma(tl[0]))) aRecorrer.push(h.cuerpo);
+    }
+  };
   const correGuionRelativo = (partesX) => partesX.some(({ texto }) => {
     const t = tokensDeSegmento(texto, tokens, PREFIJOS);
     if (!t.length) return false;
@@ -3020,7 +3038,9 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
     if (k >= out.length) {
       k--;
       if (++mirados > MAX_ANIDADOS) { opaco = true; break; }
-      recorrerEnLasCarpetas(segmentosEscondidos(aRecorrer[kR++]));
+      const y = aRecorrer[kR++];
+      cuerposAUnShell(y);
+      recorrerEnLasCarpetas(segmentosEscondidos(y));
       continue;
     }
     const x = out[k];
@@ -3036,7 +3056,7 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
     if (++mirados > MAX_ANIDADOS) { opaco = true; break; }
     const partesEscondidas = segmentosEscondidos(x.texto);
     // leyendo los guiones que corre si corre en esta máquina, en cada carpeta por la que pasa el comando (T-1177)
-    if (x.shell) recorrerEnLasCarpetas(partesEscondidas);
+    if (x.shell) { cuerposAUnShell(x.texto); recorrerEnLasCarpetas(partesEscondidas); }
     else recorrer(partesEscondidas, null, false);
     entradas(partesEscondidas, x.shell);
     loEscritoQueSeCorre(x.texto, x.shell);
@@ -3188,11 +3208,13 @@ function programaDeEnvConCarpeta(texto, carpeta) {
   for (i++; i < w.length; i++) {
     const a = w[i];
     if (a === '--') { i++; break; }
-    const larga = /^--(chdir|unset|split-string|argv0)(?:=([\s\S]*))?$/.exec(a);
-    if (larga) {
+    // las opciones largas con valor, también abreviadas mientras no sean ambiguas (`--chd=…`, como las acepta GNU env)
+    const larga = /^--([\w-]+)(?:=([\s\S]*))?$/.exec(a);
+    const nombre = larga ? ['chdir', 'unset', 'split-string', 'argv0'].filter((o) => o.startsWith(larga[1])) : [];
+    if (nombre.length === 1 && !'ignore-environment'.startsWith(larga[1]) && !'null'.startsWith(larga[1])) {
       const v = larga[2] !== undefined ? larga[2] : w[++i];
-      if (larga[1] === 'chdir') dir = v === undefined ? null : v;
-      if (larga[1] === 'split-string') dividido = v === undefined ? null : v;
+      if (nombre[0] === 'chdir') dir = v === undefined ? null : v;
+      if (nombre[0] === 'split-string') dividido = v === undefined ? null : v;
       continue;
     }
     if (a.startsWith('--')) continue;
