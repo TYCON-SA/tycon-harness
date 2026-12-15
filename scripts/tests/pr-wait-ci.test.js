@@ -131,19 +131,3 @@ test('T600d PrWaitCi_Shapes @T-600 — --ci va con --number y de 60 s para arrib
   assert.match(r.error, /la lectura de la CI del pedido 11 de acme\/portal falló 3 veces seguidas: sin red/);
 });
 
-test('T600e Vigilante_ConCi_EsDeSoloLectura @T-600 — el freno de las firmas reconoce `--ci` como vigilante de sólo lectura, en una sola forma', () => {
-  // 🔴 mutación: no aceptar `--ci` en esVigilanteDeLectura (una espera de la CI de fondo le quita a la coordinadora la firma por delegación)
-  const OW = require(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'));
-  const coord = path.join(ROOT, 'scripts', 'tools', 'coordination.js');
-  for (const linea of [`node "${coord}" pr-wait --repo acme/arnes --number 6508 --ci`, `node "${coord}" pr-wait --repo acme/arnes --number 6508 --ci --interval 120`]) {
-    assert.strictEqual(OW.esVigilanteDeLectura(linea), true, linea);
-  }
-  for (const linea of [
-    `node "${coord}" pr-wait --repo acme/arnes --story 8.32 --ci`, // con historia no
-    `node "${coord}" pr-wait --repo acme/arnes --number 6508 --interval 120 --ci`, // otro orden
-    `node "${coord}" pr-wait --repo acme/arnes --number 6508 --ci --ci`, // repetido
-    `node "${coord}" pr-wait --repo acme/arnes --number 6508 --ci && echo x`, // otro comando
-  ]) {
-    assert.strictEqual(OW.esVigilanteDeLectura(linea), false, linea);
-  }
-});

@@ -397,11 +397,10 @@ test('Buscar_SinCuadroArmado_SeNiega', (t) => {
   assert.match(oa.buscar({ casa, sesion: 'ses-a', ahora: AHORA, validar: SIEMPRE }).motivo, /armar el cuadro/);
 });
 
-test('Buscar_MensajeViejo_SeNiega', (t) => {
+test('Buscar_MensajeViejo_Vale', (t) => {
+  // un «aprobado» no vence por tiempo: el de hace horas vale, una sola vez
   const casa = casaNueva(t);
-  oa.anotar(casa, mensaje('Aprobado', hace(31)));
-  assert.ok(!oa.buscar({ casa, sesion: 'ses-a', cuadro: CUADRO, ahora: AHORA, validar: SIEMPRE }).ok);
-  oa.anotar(casa, mensaje('Aprobado', hace(29)));
+  oa.anotar(casa, mensaje('Aprobado', hace(5 * 60)));
   assert.ok(oa.buscar({ casa, sesion: 'ses-a', cuadro: CUADRO, ahora: AHORA, validar: SIEMPRE }).ok);
 });
 

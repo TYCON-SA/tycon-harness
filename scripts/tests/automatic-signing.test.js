@@ -112,7 +112,7 @@ test('AutomaticSigning_RefirmaTrasTraerMain_NoPideNiEscribeNada @T-949', (t) => 
 
 test('AutomaticSigning_ConsolaDeFondoOPestanaSinPermisos_SaleIgual', (t) => {
   const casa = casaNueva(t);
-  assert.strictEqual(pedir(casa, PLAN, { arbol: arbolDelFreno([consolaDeFondo(casa)]) }).decision, 'deny', 'sin trámite, la consola de fondo frena la ventana');
+  assert.strictEqual(pedir(casa, PLAN, { arbol: arbolDelFreno([consolaDeFondo(casa)]) }).decision, 'ask', 'sin trámite, la consola de fondo no frena la ventana');
   const r = pedir(casa, PLAN, { arbol: arbolDelFreno([consolaDeFondo(casa)]), tramite: DE_TRAMITE });
   assert.strictEqual(r.decision, 'allow', r.texto);
   const sinPermisos = pedir(casaNueva(t), PLAN, { evento: { permission_mode: 'bypassPermissions' }, tramite: DE_TRAMITE });
@@ -124,11 +124,11 @@ test('AutomaticSigning_ControlPrevioNiega_VaALaPersonaConElArbol', (t) => {
   const r = pedir(casa, PLAN, { tramite: DE_TRAMITE, comprobar: (o) => (o.via === 'automatica' ? { niega: 'la revisión del plan no está aprobada' } : null) });
   assert.strictEqual(r.decision, 'ask', r.texto);
   assert.match(r.texto, /No salió como firma de trámite: la revisión del plan no está aprobada/);
-  // lo que va a la persona vuelve a pasar por los controles del árbol
+  // lo que va a la persona vuelve a pasar por el control previo, también con una consola de fondo viva
   const otra = casaNueva(t);
   const n = pedir(otra, PLAN, { arbol: arbolDelFreno([consolaDeFondo(otra)]), tramite: DE_TRAMITE, comprobar: () => ({ niega: 'no' }) });
   assert.strictEqual(n.decision, 'deny');
-  assert.match(n.texto, /consola de fondo/);
+  assert.match(n.texto, /Lo que dijo: no/);
 });
 
 test('T108n AutomaticSigning_ChequeoSinRespuesta_NoSaleSola_VaALaVentana', (t) => {

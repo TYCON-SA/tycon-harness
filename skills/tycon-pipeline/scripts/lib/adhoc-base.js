@@ -104,7 +104,7 @@ function raizDe(p) { return ubicar(p).raiz || null; }
 
 /** El `origin` del repo, o null si no tiene. Git que no contesta, sube. */
 function origenDe(repo) {
-  try { return git(repo, ['remote', 'get-url', 'origin']); } catch (e) {
+  try { return deLaDecision(null, `origen\0${repo}`, () => git(repo, ['remote', 'get-url', 'origin'])); } catch (e) {
     if (/no such remote/i.test(String(e.stderr || e.message))) return null;
     throw e;
   }
@@ -404,7 +404,7 @@ const ENCADENADAS_MAX = 3;
 const DESDE_LA_FOTO_MAX = 5;
 const estadoDelArnes = () => require('./state-dir.js').stateDir(os.homedir());
 const noPudeLeer = (que, e) => `camino corto: no pude leer las constancias de las puntas (${que}: ${(e && e.code) || primeraLinea(e)}): se mide desde main`;
-const ramaDe = (repo) => { const r = git(repo, ['rev-parse', '--abbrev-ref', 'HEAD']); return r === 'HEAD' ? null : r; };
+const ramaDe = (repo) => { const r = deLaDecision(null, `rama\0${repo}`, () => git(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])); return r === 'HEAD' ? null : r; };
 
 /**
  * Quién es el carril: sus guardados no le sirven de punta a él mismo (si no, partir el trabajo en varios commits esquivaría
@@ -702,7 +702,7 @@ function puntaJuntadaConMain(repo, M, { adhoc = null, dir = estadoDelArnes() } =
  */
 function traeDeIntegracion(repo) {
   let puntas;
-  try { puntas = fs.readFileSync(path.resolve(repo, git(repo, ['rev-parse', '--git-path', 'MERGE_HEAD'])), 'utf8').split('\n').filter(Boolean); } catch (e) {
+  try { puntas = fs.readFileSync(path.resolve(repo, deLaDecision(null, `merge\0${repo}`, () => git(repo, ['rev-parse', '--git-path', 'MERGE_HEAD']))), 'utf8').split('\n').filter(Boolean); } catch (e) {
     if (e.code === 'ENOENT') return false;
     throw e;
   }
@@ -750,7 +750,7 @@ function medirCadaRepo(adhoc, { repos: extra = [] } = {}) {
       // la carpeta de la persona como repo de dotfiles no es del arreglo: el portón de edición tampoco la cuenta, y se dice
       if (repo === casa) { avisos.push(`camino corto: ${repo} es tu carpeta personal: no se cuenta en el arreglo`); continue; }
       let nacido = true;
-      try { git(repo, ['rev-parse', '--verify', '-q', 'HEAD']); } catch (e) { if (e.status === 1) nacido = false; else throw e; }
+      try { deLaDecision(null, `nacido\0${repo}`, () => git(repo, ['rev-parse', '--verify', '-q', 'HEAD'])); } catch (e) { if (e.status === 1) nacido = false; else throw e; }
       const base = laBase(repo, adhoc, nacido);
       if (base.falla) { fallas.push(base.falla); sinMedir.push(repo); continue; }
       if (base.aviso) avisos.push(base.aviso);
@@ -1071,10 +1071,29 @@ function constanciaDelCarril(adhoc, medida) {
 let memoria = null;
 function conMemoria(fn) {
   if (memoria) return fn();
-  memoria = { porMedida: new WeakMap() };
+  memoria = { porMedida: new WeakMap(), sueltas: new Map(), deMedida: new WeakMap() };
   try { return fn(); } finally { memoria = null; }
 }
 function olvidarLoComparado() { if (memoria) memoria.porMedida = new WeakMap(); }
+/**
+ * Lo que no cambia en una decisión del freno de guardar, contestado una vez (T-1212): el freno mide dos veces lo mismo (la
+ * vuelta de prueba y la que registra, o la de después de traer main) y cada git cuesta décimas con la máquina cargada.
+ * Con `medida` (un objeto), se recuerda con esa medida: otra medida pregunta de nuevo. Sin ella, para toda la decisión:
+ * sólo lo que traer main no mueve (el origen, la rama, si HEAD existe, dónde vive MERGE_HEAD). Fuera de `conMemoria` no
+ * se recuerda nada, y un error tampoco.
+ */
+function deLaDecision(medida, clave, fn) {
+  if (!memoria) return fn();
+  let m = memoria.sueltas;
+  if (medida && typeof medida === 'object') {
+    m = memoria.deMedida.get(medida);
+    if (!m) { m = new Map(); memoria.deMedida.set(medida, m); }
+  }
+  if (m.has(clave)) return m.get(clave);
+  const r = fn();
+  m.set(clave, r);
+  return r;
+}
 
 function loQueVenceDesdeElSello(sello, adhoc, medida) {
   const m = medida || module.exports.medirLoPropio(adhoc);
@@ -1206,4 +1225,4 @@ const huellaCompleta = (h) => typeof h === 'string' && !h.startsWith('incompleta
 
 module.exports = { traerBase, conBase, conBasesAlDia, mismoOrigen, formaDeLaRemota, repoConoce, medirLoPropio, rutasDe, reposQueSeMiden, marcaSinSustento,
   anotarGuardadoDelCarril, ramasDelCarril, idDelCarril, puntaConConstancia, reposDelCarril, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA, copiasQueSeReemplazan,
-  selloDelCarril, constanciaDelCarril, constanciaVigente, estadoDeLaConstancia, choquesEnTexto, loQueVenceDesdeElSello, pruebaQueNoVence, conMemoria };
+  selloDelCarril, constanciaDelCarril, constanciaVigente, estadoDeLaConstancia, choquesEnTexto, loQueVenceDesdeElSello, pruebaQueNoVence, conMemoria, deLaDecision };

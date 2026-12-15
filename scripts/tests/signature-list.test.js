@@ -182,7 +182,7 @@ test('Lista_SeCierraPorLoQuePaso (T7) — @story-8.153 @ac-7', (t) => {
   assert.strictEqual(abiertos(toy).filas.length, 1, 'otra firma no lo cierra');
 
   toy = conFirma({ ahora: AHORA - 24 * 3600000 - 60000 });
-  assert.strictEqual(abiertos(toy).filas.length, 0, '24 h y 1 min');
+  assert.strictEqual(abiertos(toy).filas.length, 1, 'no vence: un día después sigue abierto');
 
   toy = casaNueva(t);
   sesion(toy.casa, 'ses-a', { viva: false });
@@ -987,12 +987,11 @@ test('Lista_AprobadasSinRepetir_NoAprobadaONoLeida (G2) — @story-8.234 @ac-15'
   let a = aprobadas(toy, () => ({ ok: true }));
   assert.strictEqual(a.ids.size, 0);
   assert.deepStrictEqual(a.problemas, []);
-  // vencida (31 minutos): igual
+  // de hace horas: no vence, está aprobada
   toy = nueva();
-  click(toy, preguntaDe(toy), { min: 31 });
+  click(toy, preguntaDe(toy), { min: 5 * 60 });
   a = aprobadas(toy, () => ({ ok: true }));
-  assert.strictEqual(a.ids.size, 0);
-  assert.deepStrictEqual(a.problemas, []);
+  assert.strictEqual(a.ids.size, 1, 'un click viejo sin usar vale');
   // un click de otra firma que no se pudo leer no es de ésta: sin aviso
   toy = nueva();
   click(toy, '¿Otra cosa? (firma otra · sesión ses-a · código abc)');
@@ -1394,8 +1393,8 @@ test('Lista_MismoPedidoOtraEscritura_ElClickSeMiraSinProcesos — @fix-T-389-T-b
   assert.ok(filaDe(toy, primera.id).comando.includes(`'${real}'`), 'sin clicks sin usar, la fila no tomó el comando nuevo');
 });
 
-test('Lista_MismoPedidoOtraEscritura_UnClickVencidoNoRetieneLaFila — @fix-T-389-T-bajos', (t) => {
-  // 🔴 mutación: contar un click de hace más de 30 minutos (ya no se usa) como si retuviera la fila
+test('Lista_MismoPedidoOtraEscritura_UnClickViejoRetieneLaFila — @fix-T-389-T-bajos', (t) => {
+  // un click no vence: uno sin usar, posterior a la fila, la retiene aunque sea de hace casi una hora
   if (process.platform === 'win32') { t.skip(NO_WIN); return; }
   const toy = casaNueva(t);
   sesion(toy.casa, 'ses-coord');
@@ -1406,7 +1405,7 @@ test('Lista_MismoPedidoOtraEscritura_UnClickVencidoNoRetieneLaFila — @fix-T-38
   const fila = pedir(enlace, 60);
   click(toy, 'otra pregunta', { min: 50, ses: 'ses-coord' });   // después de la fila, y 40 minutos antes del pedido nuevo
   pedir(real, 10);
-  assert.ok(filaDe(toy, fila.id).comando.includes(`'${real}'`), 'un click vencido retuvo la fila');
+  assert.ok(filaDe(toy, fila.id).comando.includes(`'${enlace}'`), 'el click sin usar no retuvo la fila');
 });
 
 // 🔴 Falla con: owner-next ofreciéndole a la coordinadora, como delegada, un camino corto que el freno le niega (T-813).

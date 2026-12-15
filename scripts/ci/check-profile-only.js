@@ -51,6 +51,12 @@ function deLaboratorio(C, firmas, tipo, hoy) {
   if (rango) { const out = []; for (let n = Number(rango[1]); n <= Number(rango[2]); n += 1) out.push(n); return distinto(out); }
   if (t === 'firmas') return distinto(['off', ...firmas.groupNames(), ...firmas.ids()]);
   if (t === 'firmas-ids') return distinto(firmas.ids().map((id) => [id]));
+  if (t === 'fecha-suspension') {
+    // hoy, que siempre está a 7 días o menos
+    const d = new Date();
+    const dia = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return distinto([{ until: dia, repos: ['repo-de-laboratorio'] }, { until: dia, repos: ['otro-repo'] }]);
+  }
   if (t === 'niveles') return distinto(firmas.ids().filter((id) => firmas.effectiveLevel(id) !== null).map((id) => ({ [id]: 3 })));
   return undefined;
 }
