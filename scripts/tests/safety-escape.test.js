@@ -113,9 +113,9 @@ function noFirmaLaFrase(comando, conFrase, sinFrase = { conversacion: [deLaPerso
   assert.notStrictEqual(veredicto(con), 'allow', `${comando}: la frase dejó pasar: ${con.stderr}`);
   assert.strictEqual(veredicto(con), veredicto(sin), `${comando}: con la frase decide distinto que sin ella`);
   assert.ok(!constancias(con.home).some((c) => c.via === 'persona'), `${comando}: anotó a la persona`);
-  // sin la herramienta en el árbol (la CI) niega con la terminal; desde una sesión, por su consola de fondo, niega sin
-  // darle la terminal a la sesión (T-453)
-  if (veredicto(con) === 'deny') assert.match(con.stderr, /Esta firma se da en tu terminal|firma la emergencia en su terminal|No se firmó nada/, comando);
+  // sin la herramienta en el árbol (la CI) niega con la terminal; desde una sesión de fondo niega y manda la firma al
+  // cuadro de la persona, sin darle la terminal a la sesión (T-453)
+  if (veredicto(con) === 'deny') assert.match(con.stderr, /Esta firma se da en tu terminal|firma la emergencia en su terminal|No se firmó nada|Esto lo aprueba la persona con el cuadro/, comando);
   return con;
 }
 
@@ -356,7 +356,7 @@ test('T21 SafetyEscape_SinSesion_NoAutoriza — el freno sin la sesión en la en
     env: { ...process.env, HOME: home, USERPROFILE: home, TYCON_SAFETY_OFF: '' }, encoding: 'utf8' });
   const v = veredicto({ status: sin.status, stdout: sin.stdout || '' });
   assert.notStrictEqual(v, 'allow', sin.stderr);
-  if (v === 'deny') assert.match(sin.stderr, /Esta firma se da en tu terminal|firma la emergencia en su terminal|No se firmó nada/);
+  if (v === 'deny') assert.match(sin.stderr, /Esta firma se da en tu terminal|firma la emergencia en su terminal|No se firmó nada|Esto lo aprueba la persona con el cuadro/);
 });
 
 test('T22 SafetyEscape_ReenvioPorElFreno_NoFirma — el freno entero, con un árbol que declara la sesión que reenvía', () => {

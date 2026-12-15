@@ -475,13 +475,15 @@ test('T9 BashGateClock_InputWithoutClose_StillDecides @DEF-8.308-espera-de-lectu
   sinCorte(r, f.registro(), 'sin el cierre de la entrada');
   // 🔴 Falla con: el reloj fijo de 20 s para 1 MB. Analizar 1 MB tarda lo que da la máquina: 21 s en la de 4 núcleos de
   // la CI, con otras suites al lado (#2713), y el corte no era por esperar el cierre (T-1012). El reloj sale de lo que
-  // tarda el mismo freno con la misma entrada cerrada, ahora y acá: el doble, entre los 20 s de fábrica y el máximo de
-  // 50. Lo que se mide no cambia: un freno que espera el cierre no decide con ningún reloj, y el corte da rojo
+  // tarda el mismo freno con la misma entrada cerrada, ahora y acá: el cuádruple, entre los 20 s de fábrica y el máximo
+  // de 50. El doble no alcanzaba con carga 20-30 (T-1207: 12,9 s cerrada, y sin cerrar pasó los 26 s): la carga cambia
+  // entre las dos corridas. Lo que se mide no cambia: un freno que espera el cierre no decide con ningún reloj, y el
+  // corte da rojo
   const mega = `rm specs/story-1.1.md # ${'a'.repeat(1024 * 1024)}`;
   const inicio = performance.now();
   sinCorte(f.correr(mega, { TYCON_BASH_GATE_TIMEOUT_S: '50' }), f.registro(), 'con 1 MB y la entrada cerrada');
   const cerrada = (performance.now() - inicio) / 1000;
-  const reloj = Math.min(50, Math.max(20, Math.ceil(2 * cerrada)));
+  const reloj = Math.min(50, Math.max(20, Math.ceil(4 * cerrada)));
   r = await sinCerrar(mega, 7, reloj);
   sinCorte(r, f.registro(), `sin el cierre, con 1 MB (cerrada tardó ${cerrada.toFixed(1)} s; reloj de ${reloj} s)`);
   // el primer tramo termina en una llave que no cierra el pedido (la de `tool_input`), y otro dentro del comando: el

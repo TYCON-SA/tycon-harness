@@ -258,6 +258,28 @@ test('T35 Cierre_LoQueGeneraElArnes_NoSobra', () => {
   fs.rmSync(c.home, { recursive: true, force: true });
 });
 
+// 🔴 Falla con: la firma que escribe `marker.js runtime-waiver` en `.tycon/runtime-waivers/` frenada como «cambio sin
+// declarar» (T-1202). Un archivo con otro nombre, o editado a mano después, sigue contando.
+test('T1202 Cierre_LaFirmaQueEscribeElArnes_NoSobra', () => {
+  const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
+  const SRF = require(path.join(SCRIPTS, 'lib', 'signed-record-folder.js'));
+  const c = corral({ modificar: ['src/a.ts'] });
+  fs.writeFileSync(path.join(c.repo, 'src', 'a.ts'), 'export const a = 2;\n');
+  const firma = SRF.escribir(c.repo, '.tycon/runtime-waivers.jsonl', { story: '9.9', acs: [1], chain: 'x' });
+  const rel = path.relative(c.repo, firma).split(path.sep).join('/');
+  const otra = path.join(c.repo, '.tycon', 'runtime-waivers', 'a-mano.json');
+  fs.writeFileSync(otra, '{"story":"9.9"}\n');
+  const medir = () => uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, registrados: [path.join(c.repo, 'src', 'a.ts')] });
+  const r = medir();
+  assert.equal(r.medido, true);
+  assert.deepEqual(r.sobra, ['.tycon/runtime-waivers/a-mano.json'], JSON.stringify(r));
+  assert.match(r.avisos.join('\n'), /firma\(s\) escrita\(s\) por el arnés/);
+  // editada a mano después: su nombre ya no es la huella de su contenido
+  fs.writeFileSync(firma, '{"story":"9.9","acs":[1,2],"chain":"x"}\n');
+  assert.ok(medir().sobra.includes(rel), 'editada, cuenta');
+  fs.rmSync(c.home, { recursive: true, force: true });
+});
+
 test('T35 Cierre_RepoEnUnaSubcarpeta_YFileListConSubtitulos', () => {
   const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
   const c = corral();

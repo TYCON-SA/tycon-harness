@@ -394,6 +394,24 @@ test('PlanDelicado_ControlQueSeCambiaEnLaProsa_SigueDelicado (T2) @story-8.285 @
   assert.deepStrictEqual([prod.value, prod.rule], [true, 'produccion'], JSON.stringify(prod));
 });
 
+test('PlanDelicado_LoQueSoloCitaLaSuposicion_NoCuenta (T-1192)', (t) => {
+  // un plan que cita, para comprobarlo, un archivo con candados que no cambia: la marca mira lo que cambia
+  const { r, w, story } = repoConReglas(t);
+  w('src/Cola.cs', 'private readonly SemaphoreSlim _s = new(1);\n');
+  w('src/Precio.cs', 'public class Precio { }\n');
+  const s = story('cita', ['src/Precio.cs']);
+  const plan = (archivos) => `# Plan\n\n## Qué hace\n\nCambia el precio.\n\n## Archivos\n\n${archivos}\n\n`
+    + '## Suposiciones sobre el código\n- `src/Cola.cs:1` — usa un candado y no cambia\n\n## Riesgos o ambigüedades\n- ninguno\n';
+  const cita = computeDelicate({ story: s, repo: r, planText: plan('- src/Precio.cs') });
+  assert.deepStrictEqual([cita.value, cita.reason], [false, 'ninguna'], JSON.stringify(cita));
+  // el mismo archivo en «## Archivos» sí cuenta
+  const cambia = computeDelicate({ story: s, repo: r, planText: plan('- src/Precio.cs\n- src/Cola.cs') });
+  assert.deepStrictEqual([cambia.value, cambia.rule], [true, 'concurrencia'], JSON.stringify(cambia));
+  // y nombrado en otra sección, también: sólo las suposiciones son citas
+  const enPasos = computeDelicate({ story: s, repo: r, planText: `${plan('- src/Precio.cs')}\n## Pasos\n1. Ajusto src/Cola.cs.\n` });
+  assert.deepStrictEqual([enPasos.value, enPasos.rule], [true, 'concurrencia'], JSON.stringify(enPasos));
+});
+
 test('PlanDelicado_FirmaDelegada_RutinaQueCorreElGancho (T3) @story-8.285 @ac-1 @ac-3 @ac-6', (t) => {
   // un plan de rutina que sólo corre el gancho: la coordinadora lo firma por delegación con la revisión aprobada
   const corre = `${PLAN}3. Correr \`sh .githooks/pre-commit\` antes del commit.\n`;
@@ -415,6 +433,18 @@ test('GuiaPlan_LoQueSeCorre_ComoComando (T4) @story-8.285 @ac-7', () => {
   const guia = fs.readFileSync(path.join(SCRIPTS, '..', 'steps', 'step-03-plan.md'), 'utf8');
   assert.match(guia, /todo lo que el plan cambia va en «## Archivos»/i);
   assert.match(guia, /`sh \.githooks\/pre-commit`/);
+});
+
+test('GuiaAprobar_DeEntrada_ComandoSoloYCuadroDelFreno (T-1193)', () => {
+  // el dueño aprobaba dos veces: un cuadro propio de la sesión (no firma) y después el del freno
+  const guia = fs.readFileSync(path.join(SCRIPTS, '..', 'steps', 'step-04-approve-plan.md'), 'utf8');
+  const entrada = guia.slice(0, guia.indexOf('## Quién aprueba el plan'));
+  assert.match(entrada, /complete-step approve-plan --approved "<cita>"` \*\*solo\*\*, en su propia llamada/);
+  assert.match(entrada, /La única pregunta al\s+> dueño es el cuadro que da el freno/);
+  assert.match(entrada, /No le preguntes antes con un cuadro tuyo/);
+  const accion = guia.slice(guia.indexOf('## Acción'), guia.indexOf('## La maqueta'));
+  assert.doesNotMatch(accion, /Usar la tool `AskUserQuestion` si está disponible/);
+  assert.match(accion, /La pregunta es el cuadro del freno/);
 });
 
 test('PlanReview_ResultadoYComandoDelPase (pase adversarial) @story-1.29 @ac-3 @ac-6', (t) => {

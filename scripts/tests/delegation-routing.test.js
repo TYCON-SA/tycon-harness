@@ -854,73 +854,26 @@ test('CambioDeOrigin_DeFondo_RenglonConLaDireccionEnElCuadro (T32) — @T-546', 
   assert.match(e.texto, /escondido/, e.texto);
 });
 
-// 🔴 Falla con (T-581): la coordinadora apagaba su despertador (owner-wait) antes de firmar, porque el freno lo contaba
-// como una consola de fondo cuando lo lanzaba con `~/`, y la negativa no decía cuál frenaba. Ahora owner-wait vivo, en
-// cualquiera de sus formas, no frena; el cuidador de pedidos (pr-keeper) sí, y la negativa lo nombra y dice que
-// owner-wait no hace falta pararlo.
-test('Firma_ConOwnerWaitDeFondo_NoFrena_ConElCuidadorSi (T34) — @T-581', (t) => {
+// Las consolas de fondo vivas no frenan la firma: ni el despertador de la coordinadora, ni el
+// cuidador de pedidos, ni cualquier otra. La firma por delegación sale igual, y al cuidador no se le pide la pausa.
+test('Firma_ConConsolasDeFondo_NoFrena (T34) — @T-581', (t) => {
   const COORD = fs.realpathSync(path.join(RAIZ, 'scripts', 'tools', 'coordination.js'));
   const KEEPER = path.join(RAIZ, 'scripts', 'tools', 'pr-keeper.js');
   const fondo = (casa, cmd, pid) => ({ pid, ppid: 100, inicio: INICIO, comando: `/bin/zsh -c source ${casa}/.claude/shell-snapshots/snapshot-zsh-1793030721191-z5n7vi.sh 2>/dev/null || true`
     + ` && setopt NO_EXTENDED_GLOB NO_BARE_GLOB_QUAL 2>/dev/null || true && eval '${cmd}' && pwd -P >| /tmp/claude-b725-cwd` });
   const cmd = `node ${MARKER} compare-waiver --story specs/s.md --command c --reason r --for-session ses-a`;
   const firma = (L, consolas) => ow.decidir(pedido(L, 'ses-coord', cmd, { cwd: L.propio, arbol: [...DE_PESTANA, ...consolas], modo: 'default' }));
-  for (const forma of ['abs', 'casa']) {
-    const L = laboratorio(t);
-    let ruta = COORD;
-    if (forma === 'casa') {
-      fs.mkdirSync(path.join(L.casa, 'arnes'), { recursive: true });
-      fs.symlinkSync(COORD, path.join(L.casa, 'arnes', 'coordination.js'));
-      ruta = '~/arnes/coordination.js';
-    }
-    const r = firma(L, [fondo(L.casa, `node ${ruta} owner-wait`, 500)]);
-    assert.deepStrictEqual([r.decision, r.via], ['allow', 'delegacion'], `${forma}: ${r.texto}`);
-  }
-  // el cuidador solo se pausa y no frena, salvo en medio de una vuelta; con otra consola de fondo viva, frena como siempre
-  // y la negativa lo nombra
-  // 🔴 mutación: no pedir la pausa (frena como antes), o no mirar la vuelta en curso (deja firmar con una vuelta corriendo)
   const PAUSA = require(path.join(RAIZ, 'scripts', 'lib', 'pr-keeper-pause.js'));
-  // el cuidador anota en su latido que mira la pausa, con su número de proceso: el de la prueba, hijo de la consola 501
-  const respeta = (L, pid = process.pid) => {
-    fs.mkdirSync(path.dirname(PAUSA.pausaDe(L.casa)), { recursive: true });
-    fs.writeFileSync(path.join(path.dirname(PAUSA.pausaDe(L.casa)), 'keeper.json'), JSON.stringify({ pid: process.pid, respetaPausa: pid, beatAt: new Date(AHORA - 60000).toISOString() }));
-  };
-  const nodoDelCuidador = { pid: process.pid, ppid: 501, inicio: INICIO, comando: 'node pr-keeper.js run' };
-  const solo = laboratorio(t);
-  respeta(solo);
-  const conCuidador = (L, mas = []) => firma(L, [fondo(L.casa, `node "${COORD}" owner-wait`, 500), fondo(L.casa, `node "${KEEPER}" run`, 501), nodoDelCuidador, ...mas]);
-  const r0 = conCuidador(solo);
-  assert.deepStrictEqual([r0.decision, r0.via], ['allow', 'delegacion'], r0.texto);
-  assert.ok(fs.existsSync(PAUSA.pausaDe(solo.casa)), 'le pidió la pausa al cuidador');
-  // en medio de una vuelta (la anotó un proceso vivo): frena, y dice que no lo pare
-  // otra consola con el nombre del cuidador, que no es el proceso del latido: frena
-  // 🔴 mutación: no atar la consola al proceso del latido (la firma pasa con una consola cualquiera llamada pr-keeper.js)
-  const disfrazada = laboratorio(t);
-  respeta(disfrazada);
-  const rd = firma(disfrazada, [fondo(disfrazada.casa, `node "${KEEPER}" run`, 501), { ...nodoDelCuidador, ppid: 999 }]);
-  assert.strictEqual(rd.decision, 'deny', rd.texto);
-  // uno que no mira la pausa (de una versión anterior: el campo heredado con otro número) frena como siempre
-  const viejo = laboratorio(t);
-  respeta(viejo, 12345);
-  const rv = conCuidador(viejo);
-  assert.strictEqual(rv.decision, 'deny', rv.texto);
-  assert.strictEqual(fs.existsSync(PAUSA.pausaDe(viejo.casa)), false, 'a un cuidador que no la mira no se le pide la pausa');
-  const enVuelta = laboratorio(t);
-  respeta(enVuelta);
-  fs.mkdirSync(require('path').dirname(PAUSA.vueltaDe(enVuelta.casa)), { recursive: true });
-  fs.writeFileSync(PAUSA.vueltaDe(enVuelta.casa), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
-  const r1 = conCuidador(enVuelta);
-  assert.strictEqual(r1.decision, 'deny', r1.texto);
-  assert.match(r1.texto, /El proceso 501 es el cuidador de pedidos \(pr-keeper\): ya le pedí la pausa, pero está en medio de una vuelta\. No lo pares/, r1.texto);
-  // con otra consola de fondo viva: frena como siempre, sin pedir la pausa
-  const L = laboratorio(t);
-  const r = conCuidador(L, [fondo(L.casa, 'sleep 100', 502)]);
-  assert.strictEqual(r.decision, 'deny', r.texto);
-  assert.match(r.texto, /las consolas de fondo son los procesos 501, 502/, r.texto);
-  assert.match(r.texto, /El proceso 501 es el cuidador de pedidos \(pr-keeper\): encola y trae main, así que frena mientras haya otra consola de fondo viva/, r.texto);
-  assert.match(r.texto, /owner-wait\) no frena: no lo pares/, r.texto);
-  assert.doesNotMatch(r.texto, /pr-keeper\.js|coordination\.js/, 'sin la línea de comando');
-  assert.strictEqual(fs.existsSync(PAUSA.pausaDe(L.casa)), false, 'con otra consola no se pausa al cuidador');
+  for (const consolas of [
+    [`node ${COORD} owner-wait`],
+    [`node "${KEEPER}" run`],
+    [`node ${COORD} owner-wait`, `node "${KEEPER}" run`, 'sleep 100'],
+  ]) {
+    const L = laboratorio(t);
+    const r = firma(L, consolas.map((c, k) => fondo(L.casa, c, 500 + k)));
+    assert.deepStrictEqual([r.decision, r.via], ['allow', 'delegacion'], `${consolas.join(' + ')}: ${r.texto}`);
+    assert.ok(!fs.existsSync(PAUSA.pausaDe(L.casa)), 'no le pide la pausa al cuidador');
+  }
 });
 
 // 🔴 Falla con (T-577): la sesión que cierra su ejecución con un control en rojo (la 8.346, que ya había entrado a main)

@@ -10,6 +10,7 @@
  *   problemaDeLaCaptura(ruta) el problema en una frase, o null: que sea una imagen de verdad y no esté vacía.
  *   pedidoPorBanderas(args)   `{ payload }` o `{ problema }`: el pedido de `adhoc set --reason …`, sin JSON.
  *   motivoSeCita(motivo)      ¿el motivo va en `--reason "<motivo>"`, y `pedidoPorBanderas` lo acepta?
+ *   pantallasDeLaLista(lista) las pantallas de la lista que se abre: `adhoc set` avisa antes de la firma si van sin maqueta.
  *
  * Qué es una pantalla lo dice el pipeline (`ui-signal.js`, con la regla `screen_test` de la organización), archivo por
  * archivo; una prueba no lo es. La captura vale si es más nueva que el último cambio de los archivos del carril.
@@ -284,4 +285,22 @@ function revisar(adhoc, repos = [], medida) {
   return { pantallas, faltan: [], mostrar: [mostrar, ...registro].join(' '), registro, avisos };
 }
 
-module.exports = { revisar, problemaDeLaMaqueta, problemaDeLaCaptura, enUnRenglon, pedidoPorBanderas, motivoSeCita };
+/**
+ * Las pantallas de la lista de un camino corto que se abre (rutas absolutas): con el mismo criterio que el freno de
+ * guardar, para avisarlo antes de la firma (T-1218). Sin una pantalla no hay nada que avisar; si no se puede saber, tira.
+ */
+function pantallasDeLaLista(lista) {
+  const { fileTouchesUi } = require('./ui-signal.js');
+  const { raizDe } = require('./adhoc-list.js');
+  const regla = reglaDePantalla();
+  const nombres = new Map();
+  return (lista || []).filter((abs) => {
+    const repo = raizDe(abs);
+    if (!repo) return false;
+    const rel = path.relative(repo, abs).split(path.sep).join('/');
+    if (!nombres.has(repo)) nombres.set(repo, nombreDelRepo(repo));
+    return !esPrueba(rel) && fileTouchesUi(rel, repo, regla, nombres.get(repo));
+  });
+}
+
+module.exports = { revisar, pantallasDeLaLista, problemaDeLaMaqueta, problemaDeLaCaptura, enUnRenglon, pedidoPorBanderas, motivoSeCita };

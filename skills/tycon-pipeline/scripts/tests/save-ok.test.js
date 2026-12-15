@@ -1269,3 +1269,57 @@ test('Delegada_HuellaDeLaFotoSinMedir_NoFirmaYLoDice (T-885)', { skip: process.p
   assert.ok(l.falta, JSON.stringify(l));
   assert.match(l.falta, /no pude medirlo con la regla de la foto del pedido/);
 });
+
+// Las carpetas de un mismo repo comparten la respuesta de git (T-1212, T-1266: en Windows, 13 carpetas eran más de 4 s
+// del freno del commit). Mutación: preguntar por carpeta → cinco preguntas en vez de una; recordar sin mirar el `.git`
+// más cercano → el repo anidado nuevo da la raíz del de afuera.
+test('raizDe pregunta una vez por repo, y un repo anidado nuevo pregunta de nuevo (T-1266)', (t) => {
+  const a = repo(t);
+  for (const c of ['src', 'src/x', 'docs', 'specs']) escribir(a, `${c}/uno.js`, '1\n');
+  const programa = `
+    const cp = require('child_process');
+    const orig = cp.spawnSync;
+    let n = 0;
+    cp.spawnSync = function (cmd, args, ...resto) { if (cmd === 'git' && args.includes('--show-toplevel')) n += 1; return orig.call(this, cmd, args, ...resto); };
+    const SO = require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'save-ok.js'))});
+    const a = ${JSON.stringify(a)};
+    const raices = ['src', 'src/x', 'docs', 'specs', ''].map((c) => SO.raizDe(require('path').join(a, c, 'uno.js')));
+    const antes = n;
+    cp.execFileSync('git', ['init', '-q', require('path').join(a, 'docs')], { windowsHide: true });
+    const anidado = SO.raizDe(require('path').join(a, 'docs', 'uno.js'));
+    const deAfuera = SO.raizDe(require('path').join(a, 'src', 'uno.js'));
+    let adentroDeGit;
+    try { adentroDeGit = SO.raizDe(require('path').join(a, '.git', 'hooks', 'x')); } catch (_) { adentroDeGit = 'no contesta'; }
+    process.stdout.write(JSON.stringify({ raices, antes, anidado, deAfuera, adentroDeGit, despues: n }));
+  `;
+  const r = spawnSync(process.execPath, ['-e', programa], { encoding: 'utf8', windowsHide: true, timeout: 60000 });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const v = JSON.parse(r.stdout);
+  assert.deepStrictEqual(v.raices, [a, a, a, a, a], 'todas las carpetas son del mismo repo');
+  assert.strictEqual(v.antes, 1, 'cinco carpetas de un repo: una sola pregunta');
+  assert.strictEqual(v.anidado, fs.realpathSync(path.join(a, 'docs')), 'el repo anidado nuevo tiene su raíz');
+  assert.strictEqual(v.deAfuera, a, 'el de afuera sigue igual');
+  assert.strictEqual(v.adentroDeGit, 'no contesta', 'adentro de .git no hay árbol de trabajo: no toma la raíz recordada del repo');
+  assert.strictEqual(v.despues, 3, 'el anidado y lo de adentro de .git preguntan; el de afuera, recordado');
+});
+
+// Mutación: compartir la raíz con un repo pelado que vive adentro del árbol → el pelado recibe la raíz del de afuera.
+test('raizDe no le da a un repo pelado adentro del árbol la raíz del de afuera (T-1266)', (t) => {
+  const a = repo(t);
+  escribir(a, 'src/uno.js', '1\n');
+  const pelado = path.join(a, 'pelado.git');
+  spawnSync('git', ['init', '-q', '--bare', pelado], { windowsHide: true });
+  const programa = `
+    const SO = require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'save-ok.js'))});
+    const p = require('path');
+    const deAfuera = SO.raizDe(p.join(${JSON.stringify(a)}, 'src', 'uno.js'));
+    let delPelado;
+    try { delPelado = SO.raizDe(p.join(${JSON.stringify(pelado)}, 'refs', 'x')); } catch (_) { delPelado = 'no contesta'; }
+    process.stdout.write(JSON.stringify({ deAfuera, delPelado }));
+  `;
+  const r = spawnSync(process.execPath, ['-e', programa], { encoding: 'utf8', windowsHide: true, timeout: 60000 });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const v = JSON.parse(r.stdout);
+  assert.strictEqual(v.deAfuera, a);
+  assert.notStrictEqual(v.delPelado, a, 'el pelado no es el repo de afuera');
+});

@@ -121,7 +121,7 @@ const FUERA_DE_LA_REGLA = {
   'scripts/hooks/prod-access-guard.js': 'copiado al freno de producción',
   // la forma de máquina sólo carga módulos de Node, igual que upload-runs: team-repos.test.js T23
   'scripts/lib/operations-config.js': 'sólo módulos de Node',
-  // una pieza nueva que carga la biblioteca del click del dueño pide decidir si firma: base-controls.test.sh T115c
+  // una pieza nueva que carga la biblioteca del click del dueño pide decidir si firma: base-controls-signed-rules.test.sh T115c
   'scripts/lib/owner-window.js': 'biblioteca del click del dueño',
   // se copia al freno de producción (sources.json de guard-libs): cambiarla pide reinstalarlo
   'scripts/lib/legacy-names.js': 'copiado al freno de producción',

@@ -95,8 +95,13 @@ function cuerposSinLeer(lineas, { heredocsCerrados, heredocVaAUnShell, tuberiasD
 // comando; un programa que corre lo que recibe con un programa propio (`awk '{system($0)}'`, `sed e`, `perl -ne 'system $_'`);
 // el `)` de un `case` adentro de una sustitución; el filtro de PowerShell con su salida a `iex` o a `cmd`; y la regla
 // de `Select-String`, que no sabe qué herramienta corre el comando (en bash, `Select-String` sería otro programa).
-// (una cita de un solo renglón y sin comillas del otro tipo adentro: con ellas, vaciarla cambia el emparejado del resto)
+// (la del filtro y de `Select-String` de PowerShell: una cita de un solo renglón y sin comillas del otro tipo adentro;
+// con ellas, vaciarla puede cambiar el emparejado del resto)
 const CITA = '(\'[^\'"\\n]*\'|"[^"\'$`\\\\\\n]*")';
+// la de los buscadores de bash y de git, que también lleva la comilla del otro tipo adentro (`'Map(Post|Patch)\("x'`,
+// `"it's"`): adentro de unas comillas, la otra es una letra más. Se vacía sólo si el lector del shell lee la cita igual
+// (`citaComoLaLeeElShell`); si no, vaciarla cambiaría el emparejado del resto, y queda como está (T-1216)
+const CITA_CON_LA_OTRA = '(\'[^\'\\n]*\'|"[^"$`\\\\\\n]*")';
 // el programa, donde podría empezar un comando; si empieza uno de verdad lo decide `empiezaUnComando`
 const AL_EMPEZAR = '(?<![^\\s;&|({!])';
 // `git`, quizás sin paginador, y nada más entre `git` y lo que corre: `git -c` y `git -C` dan configuración
@@ -345,17 +350,17 @@ const buscadorSinTexto = (antes, t, fin) => SALIDA_SIN_TEXTO.test(antes.replace(
 
 const TEXTOS_QUE_SE_BUSCAN = [
   {
-    re: new RegExp(`(${AL_EMPEZAR}(?:[ef]?grep|rg)(?:\\s+-[A-Za-z0-9]+(?:\\s+\\d+)?)*\\s+)${CITA}(?=[\\s;&|)]|$)`, 'g'),
+    re: new RegExp(`(${AL_EMPEZAR}(?:[ef]?grep|rg)(?:\\s+-[A-Za-z0-9]+(?:\\s+\\d+)?)*\\s+)${CITA_CON_LA_OTRA}(?=[\\s;&|)]|$)`, 'g'),
     buscador: true,
   },
   { re: new RegExp(`(\\|\\s*(?:\\?|where|where-object)\\s*\\{\\s*\\$_(?:\\.\\w+)*\\s+-[ic]?(?:not)?(?:match|like)\\s+)${CITA}(?=\\s*\\})`, 'gi'), filtro: true },
   {
-    re: new RegExp(`(${AL_EMPEZAR}${GIT}grep(?:[ \\t]+-[A-NP-Za-z0-9]+(?:[ \\t]+\\d+)?)*[ \\t]+)${CITA}(?=[\\s;&|)]|$)`, 'g'),
+    re: new RegExp(`(${AL_EMPEZAR}${GIT}grep(?:[ \\t]+-[A-NP-Za-z0-9]+(?:[ \\t]+\\d+)?)*[ \\t]+)${CITA_CON_LA_OTRA}(?=[\\s;&|)]|$)`, 'g'),
     buscador: true,
     vale: (cita, t) => !ABRE_LOS_ARCHIVOS.test(sinComillas(t)),
   },
   {
-    re: new RegExp(`(${AL_EMPEZAR}${GIT}log(?:[ \\t]+${PALABRA})*?[ \\t]+(?:--grep=|--grep[ \\t]+|-S[ \\t]*))${CITA}(?=[\\s;&|)]|$)`, 'g'),
+    re: new RegExp(`(${AL_EMPEZAR}${GIT}log(?:[ \\t]+${PALABRA})*?[ \\t]+(?:--grep=|--grep[ \\t]+|-S[ \\t]*))${CITA_CON_LA_OTRA}(?=[\\s;&|)]|$)`, 'g'),
   },
   // el `-Pattern` de `Select-String` de PowerShell, con opciones delante (T-724). No es `buscador`: `-SimpleMatch` o
   // `-AllMatches` no son el `-c` o el `-l` de grep. Y vale sólo sin nada en el comando que pueda correr un texto
@@ -379,6 +384,21 @@ function seBuscaNomas(t, { antes, cita, lugar, fin }, { buscador, vale }, fuera)
 }
 
 /**
+ * ¿La cita que empieza en `desde` es, para el lector del shell, un solo texto entre comillas que termina donde termina
+ * la cita? Sólo se pregunta por la que lleva la comilla del otro tipo adentro: con ella, un lector que empareja distinto
+ * (un apóstrofo de antes que abrió otra cita) dejaría el resto desparejo al vaciarla.
+ */
+function citaComoLaLeeElShell(cita, desde, fuera, largo) {
+  const otra = cita[0] === "'" ? '"' : "'";
+  if (!cita.slice(1, -1).includes(otra)) return true;
+  // (el lector cuenta las comillas como parte de la cita: adentro va de la que abre a la que cierra, y lo que sigue ya
+  // está afuera)
+  const fin = desde + cita.length;
+  for (let i = desde; i < fin; i++) if (fuera(i)) return false;
+  return fin >= largo || fuera(fin);
+}
+
+/**
  * El comando con el texto que sólo se busca vaciado (sus comillas quedan), para no leerlo como un comando (T-722).
  * `fuera(i)` dice si el lugar `i` del comando está fuera de comillas: un `grep` escrito adentro de un texto (el que
  * corre `ssh`, `watch` o `su -c`) no cuenta, porque ahí sus comillas son las del texto de afuera y vaciarlas las
@@ -392,7 +412,8 @@ function sinTextosQueSeBuscan(cmd, fuera) {
     // las posiciones son las del comando original: cada pasada conserva el largo de lo que no vacía, y lo vaciado se
     // rellena con blancos adentro de sus comillas
     return t.replace(regla.re, (m, antes, cita, lugar) => {
-      const sirve = fuera(lugar + antes.length - 1) && (regla.filtro || seBuscaNomas(t, { antes, cita, lugar, fin: lugar + m.length }, regla, fuera));
+      const sirve = fuera(lugar + antes.length - 1) && citaComoLaLeeElShell(cita, lugar + antes.length, fuera, t.length)
+        && (regla.filtro || seBuscaNomas(t, { antes, cita, lugar, fin: lugar + m.length }, regla, fuera));
       return sirve ? antes + cita[0] + ' '.repeat(cita.length - 2) + cita[0] : m;
     });
   }, String(cmd));
