@@ -347,7 +347,10 @@ const VOCABULARIO = Object.freeze({
   // una persona (la coordinadora por delegación, o una pestaña sin permisos); `max_files`: hasta dónde alcanza la firma
   // común, y más es la firma de sobre cupo. Sin valor, 5 y 8. Los rangos salen de SHORT_PATH_MAX. Valen SÓLO desde el
   // perfil del equipo (PROFILE_ONLY): si la máquina o una variable pudieran decirlos, el agente se subiría el tope.
-  short_path: Object.freeze({ coordinator_max_files: 'entero:1-6', max_files: 'entero:1-12' }),
+  // `harness_tests`: en el repo del arnés, si el camino corto guarda sin su corrida local de pruebas. `ci` (o sin valor),
+  // sí: las corre la CI del pedido, sin cuyo verde nada entra a main; `local`,
+  // pide la corrida como en un producto. Sólo del perfil: si la máquina pudiera decirlo, el agente se sacaría el freno.
+  short_path: Object.freeze({ coordinator_max_files: 'entero:1-6', max_files: 'entero:1-12', harness_tests: 'opcion:ci|local' }),
   // La dirección del sitio de la organización, la que abre el comando de barra org-site. Vale SÓLO desde el perfil del
   // equipo (PROFILE_ONLY): es una para toda la organización, y si la máquina pudiera decirla, el agente podría mandar a
   // la persona a otra página. Sin valor, el comando dice cómo cargarla (desde el sitio o con un pedido al perfil).
