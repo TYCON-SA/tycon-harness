@@ -549,7 +549,9 @@ la carpeta de una ejecución abierta, o sobre una de arriba: `git worktree remov
 un git que no dice qué poda (anterior a 2.31) frena si hay una ejecución abierta en la máquina. «Abierta» se lee en
 `gates.log`: el último renglón de la sesión es `run-open`. Una copia vieja sin apertura vigente no frena. La salida es
 cerrar la ejecución con `marker.js clear` antes de borrar o mover la carpeta (`clear-session <sesión>` desde su sesión, si
-es de otra), y repetir el comando. Si `gates.log` no se puede leer, frena con el motivo. El barrido de las carpetas ya
+es de otra), y repetir el comando. Si `gates.log` no se puede leer, frena con el motivo. Una ruta con una variable que
+el freno no puede expandir (`../$w` dentro de un `for`) no dice qué carpeta es: si dentro de su parte fija hay una
+ejecución abierta, frena con «🔒 RUTA CON UNA VARIABLE», sin nombrar esa ejecución, y pide la ruta escrita entera. El barrido de las carpetas ya
 mergeadas (`worktree-sweep.js`) tampoco borra una carpeta con una ejecución abierta: la nombra con la historia y la
 sesión. Lo que no ve: un guion que borra por dentro (`tycon-worktree.sh rm`, `node -e`), `git clean -fdx` dentro de la
 carpeta, y el Explorador o el IDE. Ahí sigue la cura de siempre: la ejecución perdida.

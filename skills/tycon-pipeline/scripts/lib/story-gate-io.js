@@ -111,10 +111,12 @@ function readMarker(stateDir, sessionId) {
   return m && m.storyId ? m : null;
 }
 
+// El arreglo rápido vence a las STALE_HOURS sin tocarse, salvo que la sesión haya anotado que espera su turno: como a
+// las ejecuciones, la espera lo protege hasta su tope (WAIT_TURN_MAX_MS). Si no, al llegar el turno pide otra firma.
 function readAdhoc(stateDir, sessionId) {
   const a = readJson(adhocPath(stateDir, sessionId));
   if (!a || !a.reason) return null;
-  if (isStale(a)) return null;
+  if (isStale(a) && !waitingTurn(stateDir, sessionId)) return null;
   return a;
 }
 
