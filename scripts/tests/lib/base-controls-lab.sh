@@ -94,6 +94,10 @@ run() {
 hash_de() { node -e 'const e=JSON.parse(process.argv[1]);const t=e.map(x=>`${x.path}\t${x.blob}\n`).sort().join("");console.log(require("crypto").createHash("sha256").update(t).digest("hex"))' "$1"; }
 # firma '<entradas json>': la constancia de esas entradas, en una línea, como la escribe el dueño desde su terminal
 firma() { node -e 'console.log(JSON.stringify({hash:process.argv[2],rules:JSON.parse(process.argv[1]),at:"2026-10-17",by:"dueño"}))' "$1" "$(hash_de "$1")"; }
+# la carpeta de constancias del juguete (una firma por archivo)
+CARPETA='.tycon/control-changes/'
+# pendiente <repo> <salida>: lo que la revisión va a pedir firmar (`pending`); deja la salida en el archivo
+pendiente() { bash "${SCRIPT}" pending --root "$1" --base main --range main...pedido > "$2" 2>&1; }
 # inv <carpeta> <cuerpo JS sobre j>: edita el inventario del juguete
 inv() { node -e 'const f=process.argv[1];const j=JSON.parse(require("fs").readFileSync(f,"utf8"));new Function("j",process.argv[2])(j);require("fs").writeFileSync(f,JSON.stringify(j,null,2))' "$1/scripts/ci/controls-from-base.json" "$2"; }
 # la ventana de prueba (8.176): una copia de scripts/ donde lib/owner-window.js contesta el click de la persona

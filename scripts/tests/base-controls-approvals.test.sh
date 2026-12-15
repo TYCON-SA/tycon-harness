@@ -61,7 +61,7 @@ set -uo pipefail
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # carpeta_base <carpeta>: el juguete con la carpeta de constancias primero y el jsonl viejo después; el pedido afloja la
 # lista y deja en ENTRIES lo que hay que firmar
-CARPETA='.tycon/control-changes/'
+# (CARPETA, la carpeta de constancias, está en lib/base-controls-lab.sh: la usa también base-controls-signed-rules.test.sh)
 carpeta_base() {
   local r="$1"; make_base "${r}"; inv "${r}" "j.approvals=[\"${CARPETA}\",\".tycon/control-changes.jsonl\"]"; commit "${r}" "carpeta de constancias"; pr "${r}"
   printf '%s\n' '{ "mode": "block", "allow": ["docs/permitido.txt", "docs/malo.txt"] }' > "${r}/scripts/ci/toy-rules.json"
@@ -644,7 +644,7 @@ firmado_base() {
   bash "${SCRIPT}" pending --root "${r}" --base main --range main...pedido > "${r}.p0" 2>&1
   E1="$(sed -n "s/^.* --entries '\(.*\)'\$/\1/p" "${r}.p0" | head -n 1)"; H1="$(hash_de "${E1}")"
 }
-pendiente() { bash "${SCRIPT}" pending --root "$1" --base main --range main...pedido > "$2" 2>&1; }
+# (pendiente está en lib/base-controls-lab.sh: la usa también base-controls-signed-rules.test.sh)
 YA='no hace falta firmar: el dueño ya firmó este mismo cambio'
 
 # BaseControls_PendingSaysAlreadySigned @story-8.226 @ac-13
