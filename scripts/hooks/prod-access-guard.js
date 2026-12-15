@@ -1552,6 +1552,10 @@ function decidir(entrada) {
 // Sin des-escapar, el freno miraba un programa llamado «\security» y se salteaba la regla entera
 // (pase adversarial 2026-09-15).
 const desescapar = (tok) => String(tok).replace(/\\(?=.)/g, '');
+// Lo mismo para una palabra que se lee como ruta: en Windows, en una con la letra del disco (`"C:\…\r.py"`), la barra
+// invertida separa carpetas, y borrarla rompía la ruta. Sólo para rutas: en un comando escapado cambiaría lo que corre.
+const desescaparRuta = (tok) => desescapar(process.platform === 'win32' && /^[A-Za-z]:\\/.test(String(tok))
+  ? String(tok).replace(/\\+(?=[\w.~-])/g, '/') : tok);
 const basename = (p) => desescapar(p).split('/').pop();
 const sinComillas = (s) => String(s).replace(/['"]/g, '');
 
@@ -2659,7 +2663,7 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
       else if (destino === undefined) carpeta = process.env.HOME || null;
       else if (NO_LITERAL.test(destino) || /[*?[\]{}]/.test(destino)) carpeta = null;
       else {
-        const d = desescapar(sinComillas(destino)).replace(/^~(?=\/|$)/, process.env.HOME || '~');
+        const d = guionComoLoLeeBash(desescaparRuta(sinComillas(destino)).replace(/^~(?=\/|$)/, process.env.HOME || '~'));
         carpeta = pathM.isAbsolute(d) ? d : (carpeta === null ? null : pathM.resolve(carpeta, d));
       }
       continue;
@@ -2670,13 +2674,13 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
     // (d) el CONTENIDO del script que este comando ejecuta (el camino fácil: escribirlo y correrlo)
     // el shell busca por ruta todo programa cuyo nombre lleva una barra (`scripts/x.sh`, `../x.sh`, `/abs/x.sh`) o empieza
     // con `~/`: todos esos corren un archivo, no sólo los que empiezan con `./`
-    const porRuta = t[0].includes('/') || /^~\//.test(t[0]);
+    const porRuta = desescaparRuta(t[0]).includes('/') || /^~\//.test(t[0]);
     if (CORRE_ARCHIVO.has(progN) || porRuta) {
       for (let i = CORRE_ARCHIVO.has(progN) ? 1 : 0; i < t.length; i++) {
         const a = t[i];
         if (!a || a.startsWith('-')) continue;
-        if (!/[./]/.test(a)) continue;
-        const ruta = a.replace(/^~(?=\/)/, process.env.HOME || '');
+        if (!/[./]/.test(desescaparRuta(a))) continue;
+        const ruta = guionComoLoLeeBash(a.replace(/^~(?=\/)/, process.env.HOME || ''));
         // 🔴 Sólo se mira ADENTRO de un guion RECIÉN FABRICADO: uno en una carpeta temporal, o uno que
         // este mismo comando acaba de escribir. El camino que esto cierra es «escribo un script y lo
         // corro»; mirar adentro de CUALQUIER guion del disco frena el trabajo normal — el día de la
@@ -2697,6 +2701,7 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
         const esTemporal = !esDelFreno && (
              /^(?:\/tmp\/|\/private\/tmp\/|\/var\/folders\/|\/private\/var\/folders\/)/.test(abs)
           || (process.env.TMPDIR && abs.startsWith(require('path').resolve(process.env.TMPDIR)))
+          || enLaTemporalDeWindows(abs)
           || /\/scratchpad\//.test(abs));
         const loEscribeEsteComando = new RegExp(`>\\s*['"]?${esc}`).test(cmd)
           || new RegExp(`(?:tee|cp|mv|install)\\b[^\\n]*${esc}`).test(cmd);
@@ -3029,6 +3034,36 @@ function sinEnvoltorios(palabras) {
   return t;
 }
 
+/**
+ * Una ruta como la lee el bash de Git para Windows, que monta `/tmp` sobre la temporal del usuario (Node la lee como
+ * `C:\tmp`). Los `..` se resuelven antes: `/tmp/../etc/x` es el `/etc/x` de ese bash, no una carpeta al lado de la
+ * temporal. `//x` es una carpeta de la red y queda igual. Ese montaje no distingue mayúsculas. Fuera de Windows no
+ * cambia nada.
+ */
+function comoLaLeeBash(ruta) {
+  if (process.platform !== 'win32' || !/^\/(?!\/)/.test(ruta)) return ruta;
+  const limpia = require('path').posix.normalize(ruta);
+  return /^\/tmp(?:\/|$)/i.test(limpia) ? require('os').tmpdir() + limpia.slice('/tmp'.length) : limpia;
+}
+
+/**
+ * La ruta de un guion que corre, o de su carpeta, leída por ese bash: también `/c/x`, que es `C:/x`. Sin esto el freno
+ * no encontraba en Windows el guion recién escrito en `/tmp`, y lo daba por inexistente.
+ */
+function guionComoLoLeeBash(ruta) {
+  const r = comoLaLeeBash(ruta);
+  return process.platform === 'win32' ? r.replace(/^\/([A-Za-z])(?:\/|$)/, '$1:/') : r;
+}
+
+/** ¿Está en la temporal de Windows? También por la ruta real: TEMP puede venir con el nombre corto (`RUNNER~1`). */
+function enLaTemporalDeWindows(abs) {
+  if (process.platform !== 'win32') return false;
+  const path = require('path');
+  const formas = (p) => { try { return [p, require('fs').realpathSync.native(p)]; } catch { return [p]; } };
+  const temporales = formas(path.resolve(require('os').tmpdir())).map((p) => p.toLowerCase() + path.sep);
+  return formas(abs).some((p) => temporales.some((raiz) => p.toLowerCase().startsWith(raiz)));
+}
+
 /** Las carpetas en que puede correr lo que sigue a un `cd`: el `cd` pudo fallar o vivir en una subshell, así que se suma. */
 function carpetasTrasCd(carpetas, prog, t) {
   const path = require('path');
@@ -3038,7 +3073,7 @@ function carpetasTrasCd(carpetas, prog, t) {
   else if (destino === undefined) out.push(process.env.HOME || null);
   else if (NO_LITERAL.test(destino) || /[*?[\]{}]/.test(destino)) out.push(null);
   else {
-    const d = desescapar(sinComillas(destino)).replace(/^~(?=\/|$)/, process.env.HOME || '~');
+    const d = guionComoLoLeeBash(desescaparRuta(sinComillas(destino)).replace(/^~(?=\/|$)/, process.env.HOME || '~'));
     if (path.isAbsolute(d)) out.push(d);
     else for (const c of carpetas) if (c !== null) out.push(path.resolve(c, d));
   }
@@ -3051,7 +3086,7 @@ function carpetasTrasCd(carpetas, prog, t) {
  */
 function archivosDePalabras(t) {
   const prog = nombreDePrograma(t[0]);
-  if (!CORRE_ARCHIVO.has(prog) && prog !== 'bun') return t[0].includes('/') || /^~\//.test(t[0]) ? [{ ruta: t[0], prog: 'ruta' }] : [];
+  if (!CORRE_ARCHIVO.has(prog) && prog !== 'bun') return desescaparRuta(t[0]).includes('/') || /^~\//.test(t[0]) ? [{ ruta: t[0], prog: 'ruta' }] : [];
   const conTexto = INTERPRETES[prog] || [];
   const out = [];
   const esShell = ES_SHELL.has(prog) || prog === 'source' || prog === '.';
@@ -3112,7 +3147,7 @@ function esCompilado(buf) {
 /** Lee un guion que ya vivía en el disco; lo que no se puede leer va a `noMirados`, nunca frena. */
 function leerGuardado(ruta, carpeta) {
   const fs = require('fs'); const path = require('path');
-  const abs = path.resolve(carpeta || carpetaDelComando || process.cwd(), ruta.replace(/^~(?=\/)/, process.env.HOME || ''));
+  const abs = path.resolve(carpeta || carpetaDelComando || process.cwd(), guionComoLoLeeBash(ruta.replace(/^~(?=\/)/, process.env.HOME || '')));
   let st;
   try { st = fs.statSync(abs); } catch (e) {
     if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')) return {};   // no existe: no corre nada
@@ -3152,7 +3187,7 @@ function crearMirador() {
   const palabras = (s) => sinEnvoltorios(tokensDeSegmento(s, tokens, PREFIJOS));
 
   function archivo({ ruta, prog, porShell }, carpetas) {
-    const r = desescapar(ruta).replace(/^~(?=\/|$)/, process.env.HOME || '~').replace(/^\$(?:PWD|\{PWD\}|\(pwd\))(?=\/)/, '.');
+    const r = guionComoLoLeeBash(desescaparRuta(ruta).replace(/^~(?=\/|$)/, process.env.HOME || '~').replace(/^\$(?:PWD|\{PWD\}|\(pwd\))(?=\/)/, '.'));
     if (NO_LITERAL.test(r) || /[*?[\]{}]/.test(r)) { anotar(r, 'la ruta lleva una variable o un comodín'); return; }
     const absoluta = path.isAbsolute(r);
     let hallado = false;
@@ -3246,9 +3281,9 @@ function scriptsDelComando(t, prog, base) {
   let trasBandera = false;
   for (let i = 1; i < t.length; i++) {
     const x = t[i];
-    if (CON_CARPETA.has(x) && t[i + 1] !== undefined) { carpeta = path.resolve(base, t[++i]); continue; }
+    if (CON_CARPETA.has(x) && t[i + 1] !== undefined) { carpeta = path.resolve(base, guionComoLoLeeBash(t[++i])); continue; }
     const pegada = /^--(?:prefix|dir|cwd)=(.+)$/.exec(x);
-    if (pegada) { carpeta = path.resolve(base, pegada[1]); continue; }
+    if (pegada) { carpeta = path.resolve(base, guionComoLoLeeBash(pegada[1])); continue; }
     if (OTRO_PAQUETE.test(x)) { otroPaquete = true; i++; continue; }
     if (OTRO_PAQUETE_SOLO.test(x)) { otroPaquete = true; continue; }
     if (x === '--') continue;
@@ -3292,9 +3327,9 @@ function recetasDelComando(t, base) {
   const archivos = []; const objetivos = [];
   for (let i = 1; i < t.length; i++) {
     const x = t[i];
-    if ((x === '-C' || x === '--directory') && t[i + 1] !== undefined) { carpeta = path.resolve(carpeta, t[++i]); continue; }
-    if (/^-C./.test(x)) { carpeta = path.resolve(carpeta, x.slice(2)); continue; }
-    if (x.startsWith('--directory=')) { carpeta = path.resolve(carpeta, x.slice('--directory='.length)); continue; }
+    if ((x === '-C' || x === '--directory') && t[i + 1] !== undefined) { carpeta = path.resolve(carpeta, guionComoLoLeeBash(t[++i])); continue; }
+    if (/^-C./.test(x)) { carpeta = path.resolve(carpeta, guionComoLoLeeBash(x.slice(2))); continue; }
+    if (x.startsWith('--directory=')) { carpeta = path.resolve(carpeta, guionComoLoLeeBash(x.slice('--directory='.length))); continue; }
     if ((x === '-f' || x === '--file') && t[i + 1] !== undefined) { archivos.push(t[++i]); continue; }
     const f = /^(?:-f(.+)|--file=(.+))$/.exec(x);
     if (f) { archivos.push(f[1] || f[2]); continue; }
@@ -3308,7 +3343,7 @@ function recetasDelComando(t, base) {
     objetivos.push(x);
   }
   const candidatos = ['GNUmakefile', 'makefile', 'Makefile'].map((n) => path.join(carpeta, n));
-  const rutas = archivos.length ? archivos.map((a) => path.resolve(carpeta, a)) : [candidatos.find(existeExacto) || candidatos[candidatos.length - 1]];
+  const rutas = archivos.length ? archivos.map((a) => path.resolve(carpeta, guionComoLoLeeBash(a))) : [candidatos.find(existeExacto) || candidatos[candidatos.length - 1]];
   const ruta = rutas.join(' + ');
   let fuente = '';
   for (const r of rutas) {
@@ -3704,14 +3739,18 @@ function heredocSoloAArchivo(cmd, indice, partes, tokens, PREFIJOS, vars, expand
   // Las variables de la sesión que el freno ve con el mismo valor que el shell (las dos las hereda de Claude Code): la
   // carpeta de trabajo de una sesión de fondo, la temporal y la casa. Sólo rutas absolutas sin nada que el shell vuelva a
   // leer; las del comando no llegan acá, porque un comando con una asignación ya no es sólo contenido
+  // En Windows esa carpeta llega con barras invertidas (`C:\…\jobs\abc`): es la misma ruta que con `/`
+  const enWindows = process.platform === 'win32';
   const delEntorno = {};
   for (const n of ['CLAUDE_JOB_DIR', 'TMPDIR', 'HOME']) {
-    const v = process.env[n];
+    const v = enWindows ? (process.env[n] || '').replace(/\\/g, '/') : process.env[n];
     if (v && path.isAbsolute(v) && !/[$`*?[\]{}\\\s'"]/.test(v)) delEntorno[n] = v;
   }
   const resolver = (x) => {
-    const r = NO_LITERAL.test(x) ? (expandir ? expandir(x, { ...delEntorno, ...vars }) : null) : x;
-    if (r === null || NO_LITERAL.test(r) || /[*?[\]{}\\]/.test(r)) return null;
+    const escrita = NO_LITERAL.test(x) ? (expandir ? expandir(x, { ...delEntorno, ...vars }) : null) : x;
+    if (escrita === null || NO_LITERAL.test(escrita) || /[*?[\]{}\\]/.test(escrita)) return null;
+    if (enWindows && escrita.startsWith('//')) return null;          // una carpeta de la red
+    const r = comoLaLeeBash(escrita);
     if (/^~(?!\/|$)/.test(r)) return null;                           // `~otro/x`: la carpeta de otro usuario
     if (!path.isAbsolute(r) && !/^~/.test(r) && (!carpetaDelComando || conCd)) return null;   // relativa sin la carpeta del evento
     const abs = path.resolve(carpetaDelComando || '/', r.replace(/^~(?=\/|$)/, casa));
@@ -3728,6 +3767,11 @@ function heredocSoloAArchivo(cmd, indice, partes, tokens, PREFIJOS, vars, expand
     return dir === null ? null : path.join(dir, path.basename(abs));
   };
   const casaReal = real(casa) || casa;
+  // en Windows la carpeta temporal es la del usuario; su ruta real puede ser otra, como la de la casa
+  if (enWindows) {
+    const temporal = path.resolve(os.tmpdir());
+    raices.push(temporal, real(temporal) || temporal);
+  }
   // `/dev/null` no es un destino: sin otro, el cuerpo no va a ningún archivo y no hay nada que liberar
   const rutas = destinos.map(resolver).filter((r) => r !== '/dev/null');
   if (!rutas.length) return false;

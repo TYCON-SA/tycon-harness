@@ -29,8 +29,9 @@ function historia({ tandas = [], extra = [] } = {}) {
   ].join('\n');
 }
 
-// Escribe `antes` en el repo, lo commitea y le pasa al gancho la escritura de `despues` (Write).
-function escribir(antes, despues) {
+// Escribe `antes` en el repo, lo commitea y le pasa al gancho la escritura de `despues` (Write), o el parche de Codex
+// `parche` (sus renglones `@@`) sobre ese archivo.
+function escribir(antes, despues, { parche } = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'fm-batch-done-'));
   const home = path.join(base, 'home');
   const repo = path.join(base, 'repo');
@@ -51,7 +52,9 @@ function escribir(antes, despues) {
   delete env.TYCON_HOME; delete env.NODE_TEST_CONTEXT;
   const r = spawnSync(process.execPath, [HOOK], {
     cwd: repo, env, encoding: 'utf8',
-    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's-fm', tool_name: 'Write', tool_input: { file_path: story, content: despues } }),
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's-fm', cwd: repo, ...(parche
+      ? { tool_name: 'Edit', tool_name_raw: 'apply_patch', tool_input: { file_path: story, command: `*** Begin Patch\n*** Update File: ${story}\n${parche}\n*** End Patch` } }
+      : { tool_name: 'Write', tool_input: { file_path: story, content: despues } }) }),
   });
   fs.rmSync(base, { recursive: true, force: true });
   return r;
@@ -187,4 +190,47 @@ test('T10 FrontmatterWrite_IllegibleStatus_Blocks — un estado que no es una pa
 test('T11 FrontmatterWrite_AnchorChangedOutsideBlock_Blocks — con un alias en el bloque, cambiar el ancla de afuera cuenta como cambio y frena', () => {
   const r = escribir(conEstado('*d', 'x: &d pending\n'), conEstado('*d', 'x: &d done\n'));
   assert.strictEqual(r.status, 2, salida(r));
+});
+
+// Los fines de renglón de Windows: git deja la historia en CRLF con core.autocrlf=true.
+const crlf = (t) => t.replace(/\n/g, '\r\n');
+
+test('T12 FrontmatterWrite_CrlfStory_SameDecisionAsLf — la historia en CRLF se mide igual que en LF', async (t) => {
+  const conTanda = (estado) => historia({ tandas: [['A', estado, 1], ['B', 'pending', 2]] });
+  const CASOS = [
+    ['una tanda pasa a done: frena', conTanda('pending'), conTanda('done'), 2],
+    ['la historia pasa a review: frena', historia(), historia().replace('status: in-progress', 'status: review'), 2],
+    ['la historia pasa a done, entre comillas: frena', historia(), historia().replace('status: in-progress', 'status: "done"'), 2],
+    ['sin cambio de estado: pasa', conTanda('done'), conTanda('done').replace('title: "paraguas"', 'title: "otro"'), 0],
+    ['el estado ya estaba en review: pasa', historia().replace('status: in-progress', 'status: review'),
+      historia().replace('status: in-progress', 'status: review').replace('title: "paraguas"', 'title: "otro"'), 0],
+  ];
+  for (const [caso, antes, despues, espera] of CASOS) {
+    for (const [forma, a, d] of [['LF', antes, despues], ['CRLF', crlf(antes), crlf(despues)], ['de CRLF a LF', crlf(antes), despues]]) {
+      await t.test(`${caso} (${forma})`, () => {
+        const r = escribir(a, d);
+        if (espera === 0) pasa(r);
+        else { assert.strictEqual(r.status, 2, salida(r)); assert.match(salida(r), /Story: 9\.9$/m); }
+      });
+    }
+  }
+});
+
+test('T13 FrontmatterWrite_CodexPatchOnCrlfStory_SameDecisionAsLf — el parche de Codex se aplica sobre la historia en CRLF', async (t) => {
+  const antes = historia({ tandas: [['A', 'done', 1], ['B', 'pending', 2]] });
+  const CASOS = [
+    ['una tanda pasa a in-progress: pasa', '@@\n   - name: B\n-    status: pending\n+    status: in-progress\n     acs: [2]', 0],
+    ['se agrega una tanda pendiente: pasa', '@@\n     status: pending\n     acs: [2]\n+  - name: C\n+    status: pending\n+    acs: [3]\n ---', 0],
+    ['una tanda pasa a done: frena', '@@\n   - name: B\n-    status: pending\n+    status: done\n     acs: [2]', 2],
+    ['un tramo que no calza y escribe done: frena', '@@\n   - name: Z\n-    status: pending\n+    status: done\n     acs: [9]', 2],
+  ];
+  for (const [caso, parche, espera] of CASOS) {
+    for (const [forma, a] of [['LF', antes], ['CRLF', crlf(antes)]]) {
+      await t.test(`${caso} (${forma})`, () => {
+        const r = escribir(a, null, { parche });
+        if (espera === 0) pasa(r);
+        else { assert.strictEqual(r.status, 2, salida(r)); assert.match(salida(r), /Story: 9\.9$/m); }
+      });
+    }
+  }
 });

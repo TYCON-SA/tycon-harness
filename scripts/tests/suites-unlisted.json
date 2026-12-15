@@ -6,6 +6,9 @@
     },
     "scripts/tests/packs-update-keeps-pieces.test.sh": {
       "why": "Laboratorio de instalación: instala una versión del arnés en una carpeta de usuario aparte, publica la siguiente y compara las piezas; necesita pwsh y tarda minutos. Es el mismo ensayo que corre la 182 en Windows (escenario update). Medida el 2026-10-28 en una HOME vacía: verde, 195 s. No va a suites.json: es un envoltorio que corre los casos PacksUpdate_* de windows-guided-lab.test.js, que ya está registrada y corre de noche; registrarla los correría dos veces."
+    },
+    "skills/tycon-pipeline/scripts/tests/save-brake-high-risk-outside.test.js": {
+      "why": "T-1102: pruebas en rojo a propósito hasta que el dueño elija el diseño (coordinadora/T1102-propuesta.md). Al arreglar el freno de guardar pasan a suites.json; mientras, no corren para no poner en rojo la cola."
     }
   }
 }

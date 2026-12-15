@@ -17,13 +17,6 @@
     },
     {
       "scenario": "suites",
-      "step": "suite:bash-write-big-script.test.js",
-      "task": "T-1150",
-      "why": "falla abierta del freno, no de la prueba: en Windows el freno de escrituras deja pasar comandos con un guion grande que no puede leer entero, y tenía que frenarlos",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
       "step": "suite:bash-write-false-story.test.js",
       "task": "T-1148",
       "why": "en Windows un perl en el lugar sobre un .sh de la carpeta temporal frena como historia escrita por consola",
@@ -118,13 +111,6 @@
       "step": "suite:safety-guard-processes.test.js",
       "task": "T-1084",
       "why": "la prueba usa algo que Windows no tiene (nombres con caracteres prohibidos, chmod, pids, zsh)",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:prod-guard-heredoc-readings.test.sh",
-      "task": "T-1124",
-      "why": "el freno de producción no reconoce en Windows la carpeta temporal (/tmp) ni la de la sesión (CLAUDE_JOB_DIR con \\)",
       "match": "^\\S+ \\(exit \\d+\\)"
     }
   ]
