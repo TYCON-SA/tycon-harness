@@ -156,11 +156,12 @@ function criterioDelPase(args) {
   // los avisos del techo los dice la línea de comandos (una vez por corrida): se dejan a mano, sin tocar la salida
   estadoPipeline.avisosDelPorton = avisos;
   // 1b) El modo suspendido (scripts/lib/suspension.js, `approvals.suspended_until` del perfil, que lee la línea de
-  //     comandos): hasta la fecha, en los repos que nombra, no corre el pase en ningún cambio, tampoco en lo delicado ni
-  //     con el `always` del repo o de la organización. Sólo un pedido explícito de la corrida lo corre. En los demás
-  //     repos no cambia nada.
+  //     comandos): hasta la fecha, en los repos que nombra, no corre el pase en lo de los controles (firmas, frenos,
+  //     perfil) ni con el `always` del repo o de la organización. Producción, rutas sensibles y lo demás de riesgo alto
+  //     lo corren igual (T-1281: el dueño quiere la producción controlada). Un pedido explícito de la corrida lo corre.
+  //     En los demás repos no cambia nada.
   const susp = args.suspension;
-  if (susp && susp.activa && !args.deepReview && !args.ultracode && suspendidoEn(susp, args.repo)) {
+  if (susp && susp.activa && !args.deepReview && !args.ultracode && suspendidoEn(susp, args.repo) && !riesgoQueNoSaltea(args)) {
     return { run: false, risk: 'suspendido', model: null, decision: 'skip', suspended_until: susp.hasta,
       reason: `modo suspendido hasta el ${susp.hasta} (approvals.suspended_until del perfil del equipo): sin pase adversarial; override: --deep-review` };
   }
@@ -207,6 +208,18 @@ function criterioDelPase(args) {
   return veredicto && typeof veredicto === 'object' ? { ...veredicto, ...delegacion } : veredicto;
 }
 
+// Lo de riesgo alto que la suspensión no saltea (T-1281): todo menos los controles. Lo mide la regla del freno de guardar
+// (risk-paths.js, carril corto) sobre los archivos del cambio; sin archivos, lo delicado de la historia. Si no se puede
+// medir, no saltea.
+function riesgoQueNoSaltea(args) {
+  let r;
+  try {
+    r = Array.isArray(args.files) && args.files.length
+      ? require('./risk-paths.js').riesgoDeArchivos(args.files, { repo: args.repo, carril: 'corto' })
+      : (args.delicate || computeDelicate({ story: args.story, repo: args.repo, planText: '' }));
+  } catch (_) { return true; }
+  return !!(r && r.value && r.rule !== 'controles');
+}
 // ¿La suspensión rige en la carpeta `repo`? La regla vive en scripts/lib/suspension.js; sin esa biblioteca, no rige.
 function suspendidoEn(susp, repo) {
   try { return require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'suspension.js')).rigeEn(susp, repo); } catch (_) { return false; }

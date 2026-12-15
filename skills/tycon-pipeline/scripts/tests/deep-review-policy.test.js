@@ -300,7 +300,7 @@ test('DeepReviewGate_Suspendido_SoloEnElRepoDeLaLista (T-1257) — suspendido, e
   const arnes = conOrigin(repoCon(t, { yaml: 'deep_review: always\n' }), 'tycon-harness');
   const producto = conOrigin(repoCon(t, { yaml: 'deep_review: always\n' }), 'acme-product');
   const caso = (repo, extra = {}) => pipeline.computeDeepReviewGate({ story: historia(repo, ['src/a.js']), repo, files: [], filesDeclarado: true,
-    delicate: { value: true, reason: 'prueba' }, orgDeepReview: 'always', suspension, ...extra });
+    delicate: { value: true, rule: 'controles', reason: 'prueba' }, orgDeepReview: 'always', suspension, ...extra });
   const enElArnes = caso(arnes);
   assert.strictEqual(enElArnes.run, false, enElArnes.reason);
   assert.strictEqual(enElArnes.risk, 'suspendido');
@@ -308,4 +308,11 @@ test('DeepReviewGate_Suspendido_SoloEnElRepoDeLaLista (T-1257) — suspendido, e
   assert.strictEqual(caso(arnes, { deepReview: true }).run, true, 'un pedido explícito lo corre igual');
   assert.strictEqual(caso(producto).run, true, 'en un repo de producto corre como siempre');
   assert.strictEqual(caso(arnes, { suspension: { ...suspension, activa: false } }).run, true, 'vencida corre como siempre');
+  // 🔴 T-1281: producción y lo demás de riesgo alto corren el pase con la suspensión; sólo los controles lo saltean
+  for (const rule of ['produccion', 'rutas-sensibles', 'no-pude-saber']) {
+    assert.strictEqual(caso(arnes, { delicate: { value: true, rule, reason: 'prueba' } }).run, true, `${rule}: corre con la suspensión`);
+  }
+  // en el camino corto (con archivos), la misma regla del freno de guardar
+  const deProd = caso(arnes, { delicate: undefined, files: [require('path').join(arnes, 'scripts', 'production', 'consulta.js')] });
+  assert.strictEqual(deProd.run, true, `producción del carril: corre (${deProd.reason})`);
 });
