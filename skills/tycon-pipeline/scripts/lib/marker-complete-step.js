@@ -121,15 +121,25 @@ function frenarSinTurno(marker, n) {
  * el motivo del freno, o null si no hay ninguno. Lo que la ejecución escribió sin seguir (su evidencia, lo nuevo que se
  * va a commitear) lo mira el control de lo no declarado; esto es lo que nadie de la ejecución puso ahí, como el tablero
  * de otra herramienta, que nunca llega al remoto. Lo que no se puede mirar también frena. Sin arranque legible no mide.
+ * `tocados`: las raíces de los repos que la ejecución toca (el de la historia, el de la ejecución y los de sus
+ * ediciones). Un hermano que no está ahí y no tiene nada propio (ni un cambio seguido ni un commit contra main) entra en
+ * la foto sólo por sus archivos sueltos: no lleva pedido y no se mira (T-1200). Si no se puede saber, se mira.
  */
-function sinSeguirEnLaFoto(huellas, startedAt) {
+function sinSeguirEnLaFoto(huellas, startedAt, { tocados = null } = {}) {
   const desde = Date.parse(startedAt || '');
   if (!Number.isFinite(desde)) return null;
   const git = (repo, args) => require('child_process').spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  const sinNadaPropio = (repo) => {
+    const st = git(repo, ['status', '--porcelain', '--untracked-files=no']);
+    if (st.status !== 0 || st.stdout.trim()) return false;
+    const d = git(repo, ['diff', '--name-only', 'origin/main...HEAD']);
+    return d.status === 0 && !d.stdout.trim();
+  };
   const partes = [];
   for (const h of huellas || []) {
     // un repo sin commits (el que inicia la ejecución) tiene todo sin seguir: no hay remoto que lo deje afuera
     if (!h || !h.repo || !h.arbol || !h.cabeza) continue;
+    if (tocados && !tocados.has(h.repo) && sinNadaPropio(h.repo)) continue;
     const sin = git(h.repo, ['ls-files', '-z', '--others', '--exclude-standard']);
     const lt = sin.status === 0 ? git(h.repo, ['ls-tree', '-r', '-z', '--name-only', h.arbol]) : sin;
     if (sin.status !== 0 || lt.status !== 0) return `no pude mirar los archivos sin seguir de ${h.repo} (${String(lt.stderr || '').trim() || 'git falló'})`;
@@ -1469,7 +1479,14 @@ function cmdCompleteStep(nRaw, flags) {
     // un archivo sin seguir que entraría en la foto: el remoto no lo va a tener nunca si nadie lo commitea, y el freno de
     // guardar lo descubre recién al abrir el pedido. La sesión lo decide ahora (T-605)
     if (!foto.codigo) {
-      const sueltos = sinSeguirEnLaFoto(foto.huellas, marker.startedAt);
+      // los repos que la ejecución toca, por su raíz (la misma forma que la huella); uno que no se ubica no entra
+      const tocados = new Set();
+      const recordadas = new Map();
+      for (const p of [marker.storyPath, marker.repoPath, ...(Array.isArray(marker.fileEvents) ? marker.fileEvents : []).map((e) => e && e.path)]) {
+        if (!p) continue;
+        try { const r = so.raizDe(p, recordadas); if (r) tocados.add(r); } catch (_) { /* sin raíz: no está en ningún repo */ }
+      }
+      const sueltos = sinSeguirEnLaFoto(foto.huellas, marker.startedAt, { tocados });
       if (sueltos) foto = { codigo: 2, motivo: sueltos };
     }
     if (foto.codigo) {
@@ -1607,5 +1624,5 @@ function decirRenglonDelPaso(marker, paso) {
 
 module.exports = {
   pruebasQueFallan, portonAcotadoPorElRepo, frenarSinTurno, cmdCompleteStep, avisarContextoAlCerrar,
-  markerStoryHasScreens, decirRenglonDelPaso, modoDeLaGuiaDelRepo,
+  markerStoryHasScreens, decirRenglonDelPaso, modoDeLaGuiaDelRepo, sinSeguirEnLaFoto,
 };

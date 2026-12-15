@@ -217,7 +217,8 @@ function delegable({ firma, destino, casa, palabras, cwd, delegacion, plataforma
   const w = ruteo.palabras || null;
   let r;
   try {
-    r = (delegacion || ((o) => require('./delegated-signing.js').delegaSinVentana(o)))({ firma, sesion: coord, destino, home: casa, estado: stateDir(casa) });
+    // `cwd` es la carpeta de la sesión que pide: con ella la delegación sabe si rige el modo suspendido
+    r = (delegacion || ((o) => require('./delegated-signing.js').delegaSinVentana(o)))({ firma, sesion: coord, destino, home: casa, estado: stateDir(casa), ...(cwd ? { repo: cwd } : {}) });
   } catch (e) { r = { ok: false, motivo: `no pude consultar la delegación del perfil (${e.message})` }; }
   const motivo = (r && r.motivo) || 'la delegación no contestó';
   if (r && !r.ok && /no delega|sólo del dueño/.test(motivo)) return no(motivo, true);

@@ -113,7 +113,12 @@ function conModelosDeLaCorrida(args) {
   const politica = orgDeepReview();
   const marker = readSessionMarker();
   return { ...args, orgModels: orgModels(), modelRequests: pedidosDeModelos(marker), orgDeepReview: politica.value, orgDeepReviewProblem: politica.problem,
-    modo: modoDeLaCorrida(marker), ...revisionDeLaOrganizacion() };
+    modo: modoDeLaCorrida(marker), ...revisionDeLaOrganizacion(), suspension: suspensionDelPerfil() };
+}
+
+/** El modo suspendido del perfil del equipo (scripts/lib/suspension.js); en un clon sin esa biblioteca, no rige. */
+function suspensionDelPerfil() {
+  try { return require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'suspension.js')).delPerfil(); } catch (_) { return { activa: false }; }
 }
 
 /**
