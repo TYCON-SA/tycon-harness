@@ -968,12 +968,13 @@ test('T14 Office_FirmaAprobadaSinRepetir_EsperaALaSesion (la foto) @story-8.234 
   assert.doesNotMatch(data.meta.teToca.join(' | '), /marcar un criterio/);
 });
 
-test('T15 Office_FirmaSinAprobar_ComoHoy (la foto) @story-8.234 @ac-15: vencida o sin poder leerla, sale como hoy y el motivo va a los avisos', async (t) => {
-  // vencida (31 minutos): en «Tu firma», sin aviso
+test('T15 Office_FirmaSinAprobar_ComoHoy (la foto) @story-8.234 @ac-15: sin poder leerla, sale como hoy y el motivo va a los avisos', async (t) => {
+  // un click de hace 31 minutos no vence: la firma está aprobada
   let m = homeConFirma();
   t.after(() => fs.rmSync(m.home, { recursive: true, force: true }));
   m.clickHace(31);
   let data = await fotoG(m.home, { validarAprobacion: () => ({ ok: true }) });
+  assert.doesNotMatch(firmaG(data), /marcar un criterio/);
   // como hoy: en «Tu firma», contada, en «Te toca» y con la mano «Espera tu firma» en Ana
   const comoHoy = (d) => {
     assert.match(firmaG(d), /marcar un criterio/);
@@ -981,8 +982,6 @@ test('T15 Office_FirmaSinAprobar_ComoHoy (la foto) @story-8.234 @ac-15: vencida 
     assert.match(d.meta.teToca.join(' | '), /marcar un criterio/);
     assert.strictEqual(byName(d, 'Ana').mano, 'dueno', JSON.stringify(d.agents.map((a) => [a.nombre, a.estado, a.mano])));
   };
-  comoHoy(data);
-  assert.doesNotMatch(data.unreadable.join(' | '), /está aprobada/);
   // el click de esta firma que no se pudo leer: en «Tu firma», con el motivo en los avisos de la foto
   m = homeConFirma();
   t.after(() => fs.rmSync(m.home, { recursive: true, force: true }));
