@@ -731,7 +731,9 @@ if [ "$ES_COMMIT" = "1" ]; then
         echo "🛑 tycon: .engram/manifest.json tiene MARCADORES DE CONFLICTO — no lo stageo (el commit va a fallar hasta resolver). Recuperación: guides/integrations/engram-workflow.md §manifest. 🔴 NO borres el manifest esperando que se regenere: \`engram sync\` EXPORTA lo pendiente, no reconstruye el índice (medido 2026-08-22 — dejó 1 entrada con 19 chunks en disco, sin dar error)." >&2
         # Con el índice en git, cada pedido abierto a la vez que suma memoria choca por estas líneas. La salida que
         # no vuelve a chocar es el índice local (la guía, §«Índice local»); la decide la persona, en una rama nueva.
-        echo "    Para que no vuelva a pasar: con el índice en git, dos pedidos abiertos a la vez que suman memoria chocan siempre por este archivo. La salida es el índice local, decisión de la persona, en una rama nueva desde main: node \"$LIB_MANIFEST\" adopt --repo \"$REPO\" (en seco dice qué haría). Más en guides/integrations/engram-workflow.md §«Índice local»." >&2
+        if [ -f "$LIB_MANIFEST" ]; then
+          echo "    Para que no vuelva a pasar: con el índice en git, dos pedidos abiertos a la vez que suman memoria chocan siempre por este archivo. La salida es el índice local, decisión de la persona, en una rama nueva desde main: node \"$(cd "$(dirname "$LIB_MANIFEST")" && pwd)/$(basename "$LIB_MANIFEST")\" adopt --repo \"$REPO\" (en seco dice qué haría). Más en guides/integrations/engram-workflow.md §«Índice local»." >&2
+        fi
         no_pude_medir "el índice tiene marcadores de conflicto (ya avisado arriba)"
       elif [ -f "$MANIFEST" ] && ! json_valido "$MANIFEST"; then
         log "manifest JSON inválido — NO se stagea"
