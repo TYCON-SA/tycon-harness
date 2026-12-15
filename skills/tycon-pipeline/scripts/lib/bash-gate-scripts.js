@@ -1190,6 +1190,9 @@ function borraEjecucionAbierta(event) {
   const esCarpeta = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
   const carpetas = new Set();
   const comodines = [];
+  // la parte fija de una ruta con una variable sin resolver, con la ruta tal cual se escribió: lo que se borra es alguna
+  // carpeta de adentro, y no se sabe cuál
+  const aproximadas = new Map();
   for (const desde of cwds) {
     for (const d of rutas) {
       for (const raw of expandirLlaves(conRangos(d.raw))) {
@@ -1197,6 +1200,7 @@ function borraEjecucionAbierta(event) {
         if (!r.abs) continue;
         // un comodín no se expande (la lista tiene tope y su orden depende del disco): se compara con cada ejecución
         if (/[*?[]/.test(r.abs)) comodines.push(r.abs);
+        else if (r.aproximada) { if (esCarpeta(r.abs) && !aproximadas.has(r.abs)) aproximadas.set(r.abs, d.raw); }
         else if (esCarpeta(r.abs)) carpetas.add(r.abs);
       }
     }
@@ -1228,7 +1232,7 @@ function borraEjecucionAbierta(event) {
       `saca una constancia sin commitear: ${sueltas.join(', ')}`);
     }
   }
-  if (!carpetas.size && !motivos.length && !comodines.length) return null;
+  if (!carpetas.size && !motivos.length && !comodines.length && !aproximadas.size) return null;
   const or = require('./open-runs.js');
   const r = or.abiertasDentro([...carpetas], { comodines });
   if (!r.ok) {
@@ -1236,6 +1240,17 @@ function borraEjecucionAbierta(event) {
   }
   if (r.abiertas.length) {
     return frena(cartelBorraAbierta(r.abiertas, sid, via), `borra o mueve la carpeta de ${r.abiertas.map((a) => `la ejecución de la story ${a.story} (sesión ${a.sesion})`).join(', ')}`, r.abiertas[0].story);
+  }
+  // una ruta con una variable sin resolver (`../$w` en un `for`) no dice qué carpeta borra: si dentro de su parte fija
+  // hay una ejecución abierta, frena diciendo que no sabe cuál es, sin nombrar esa ejecución, que puede no tener nada
+  // que ver (la de otra sesión en la carpeta de al lado)
+  if (aproximadas.size) {
+    const a = or.abiertasDentro([...aproximadas.keys()]);
+    if (!a.ok || a.abiertas.length) {
+      const escritas = [...new Set(aproximadas.values())].join(', ');
+      return frena(`🔒 RUTA CON UNA VARIABLE — ${via}: no sé qué carpeta borra o mueve (${escritas}): la ruta trae una variable que el freno no puede expandir, y dentro de ${[...aproximadas.keys()].join(', ')} hay ${a.ok ? 'alguna ejecución abierta' : 'quizás una ejecución abierta (no pude leer el registro de aperturas)'}. Escribí cada ruta entera, sin variables: si no es la carpeta de una ejecución abierta, pasa.`,
+        `ruta con una variable sin resolver: ${escritas}`);
+    }
   }
   if (motivos.length) {
     // sin saber qué se poda, pesa sólo si hay alguna ejecución abierta en la máquina
