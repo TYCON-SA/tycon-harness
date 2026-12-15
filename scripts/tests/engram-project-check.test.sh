@@ -127,4 +127,36 @@ r="$(madre)"; git -C "$r" init -q 2>/dev/null
 out="$(bash "$SCRIPT" --strict "$r" 2>&1)"; rc=$?
 check "dentro de un repo: sin aviso" "" "$out"; check "dentro de un repo: no escribe" "" "$(ls -A "$r" | grep -F .engram)"
 
+# 18. La madre no deja escribir → avisa, --strict sale 1 y no queda ningún temporal.
+r="$(madre)"; chmod 555 "$r"
+out="$(bash "$SCRIPT" --strict "$r" 2>&1)"; rc=$?
+chmod 755 "$r"
+if [ "$(id -u)" != "0" ]; then
+  check "sin permiso: exit 1 en --strict" 1 "$rc"; contiene "sin permiso: lo dice" "No pude escribir" "$out"
+  check "sin permiso: sin temporales" "" "$(ls -A "$r" | grep -F .engram)"
+fi
+
+# 19. El nombre de la carpeta no sirve como proyecto → lo dice así, sin escribir.
+d="$(mktemp -d)"; r="$d/Mis Proyectos"; mkdir -p "$r/RepoA/.git" "$r/RepoB/.git"
+out="$(bash "$SCRIPT" --strict "$r" 2>&1)"; rc=$?
+check "nombre inválido: exit 1 en --strict" 1 "$rc"; contiene "nombre inválido: lo dice" "no sirve como proyecto" "$out"
+check "nombre inválido: no escribe" "" "$(ls -A "$r" | grep -F .engram)"
+
+# 20-24. Lo que encontró el pase adversarial: la prosa no es un nombre.
+r="$(madre)"; printf 'Engram guarda por proyecto: cada repo tiene lo suyo.\nengram: proyecto: no mezclar\nengram subproject: foo\n' > "$r/CLAUDE.md"
+bash "$SCRIPT" "$r" >/dev/null 2>&1
+check "prosa sin comillas: no es un nombre" "$(basename "$r")" "$(proyecto_de "$r")"
+r="$(madre)"; printf 'Usar engram con project: "primero", no el project: "segundo"\n' > "$r/CLAUDE.md"
+bash "$SCRIPT" "$r" >/dev/null 2>&1
+check "dos en el renglón: vale el primero" primero "$(proyecto_de "$r")"
+r="$(madre)"; printf 'Antes de commitear: engram sync --project DeComando\n' > "$r/CLAUDE.md"
+bash "$SCRIPT" "$r" >/dev/null 2>&1
+check "comando engram --project: cuenta" DeComando "$(proyecto_de "$r")"
+r="$(madre)"; out="$(cd "$r" && bash "$SCRIPT" . 2>&1)"
+check "argumento «.»: usa el nombre real de la carpeta" "$(basename "$(cd "$r" && pwd -P)")" "$(proyecto_de "$r")"
+r1="$(madre)"; mkdir -p "$r1/RepoA/.engram" "$r1/RepoB/.engram"; config "$r1/RepoA" Foo; config "$r1/RepoB" foo
+r2="$(madre)"; mkdir -p "$r2/RepoA/.engram" "$r2/RepoB/.engram"; config "$r2/RepoA" Foo; config "$r2/RepoB" foo
+LC_ALL=C bash "$SCRIPT" "$r1" >/dev/null 2>&1; LC_ALL=en_US.UTF-8 bash "$SCRIPT" "$r2" >/dev/null 2>&1
+check "mayúsculas: el mismo nombre con cualquier idioma" "$(proyecto_de "$r1")" "$(proyecto_de "$r2")"
+
 echo; if [ "$fallos" -eq 0 ]; then echo "engram-project-check: todo verde"; exit 0; else echo "engram-project-check: $fallos fallo(s)"; exit 1; fi

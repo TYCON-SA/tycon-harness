@@ -25,6 +25,7 @@
 # Red: scripts/tests/engram-project-check.test.sh
 # =============================================================================
 set -uo pipefail
+export LC_ALL=C  # el orden de las carpetas y las mayúsculas no dependen del idioma de la máquina
 [[ "${TYCON_NO_ENGRAM_PROJECT_CHECK:-0}" == "1" ]] && exit 0
 
 STRICT=0
@@ -58,17 +59,24 @@ leer_archivo() {
 # RECHAZA todo guardado, aunque la llamada nombre el proyecto: el resumen de la sesión se pierde
 # entero. Lo único que engram acepta ahí es `.engram/config.json` en la carpeta madre. Si falta, se
 # escribe con el nombre que ya está decidido, en este orden: el que declara el CLAUDE.md de la
-# carpeta (un renglón que nombra engram con `project: "X"`, `proyecto = "X"` o `--project X`), el
+# carpeta (un renglón que nombra engram con `project: "X"` o `proyecto = "X"`, el nombre entre comillas, o con un
+# comando `engram … --project X`; vale el primero del renglón), el
 # que comparten todos los repos de adentro que lo fijan (al menos dos), o el nombre de la carpeta (el mismo que
 # engram usaría si hubiera un solo repo). Sólo crea ese archivo si no existe, en una carpeta que no es un repo;
 # los repos de adentro no lo heredan (engram los resuelve por su propia raíz).
-nombre_valido() { [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]]; }
+# Sin comillas no cuenta: «Engram guarda por proyecto: cada repo…» es prosa, no un nombre.
+nombre_valido() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; }
 nombre_de_claude_md() {
-  local f linea n
+  local f linea n comilla='[`"'"'"']'
+  local con_comillas="(^|[^A-Za-z])[Pp]ro(ject|yecto)(_name)?[\`*]*[[:space:]]*[:=][[:space:]]*${comilla}([A-Za-z0-9._-]+)${comilla}"
+  local de_comando="(^|[^A-Za-z])engram[[:space:]]+[a-z-]+[[:space:]]+([^[:space:]]+[[:space:]]+)*--project[[:space:]]+${comilla}?([A-Za-z0-9._-]+)"
   for f in "$REPO/CLAUDE.md" "$REPO/.claude/CLAUDE.md"; do
     [[ -f "$f" ]] || continue
     while IFS= read -r linea; do
-      n="$(printf '%s\n' "$linea" | sed -nE 's/.*(--project[[:space:]]+|[Pp]ro(ject|yecto)(_name)?[`"*]*[[:space:]]*[:=][[:space:]]*)[`"'"'"']?([A-Za-z0-9._-]+).*/\4/p' | head -1)"
+      # La captura se copia antes de validar: nombre_valido usa =~ y pisa BASH_REMATCH.
+      n=""
+      if [[ "$linea" =~ $con_comillas ]]; then n="${BASH_REMATCH[4]}"
+      elif [[ "$linea" =~ $de_comando ]]; then n="${BASH_REMATCH[3]}"; fi
       if [[ -n "$n" ]] && nombre_valido "$n"; then printf '%s' "$n"; return 0; fi
     done < <(grep -iE 'engram' "$f" 2>/dev/null)
   done
@@ -94,8 +102,13 @@ if [[ -z "${top:-}" && -n "$real_repo" && "$real_repo" != "/" && "$real_repo" !=
   if (( repos_adentro >= 2 )) && [[ ! -e "$REPO/.engram/config.json" ]]; then
     nombre="$(nombre_de_claude_md)"; origen="lo declara su CLAUDE.md"
     [[ -n "$nombre" ]] || { nombre="$(nombre_de_los_repos)"; origen="lo fijan los repos de adentro"; }
-    [[ -n "$nombre" ]] || { nombre="$(basename "$REPO")"; origen="es el nombre de la carpeta"; }
-    if nombre_valido "$nombre" && mkdir -p "$REPO/.engram" 2>/dev/null \
+    [[ -n "$nombre" ]] || { nombre="$(basename "$real_repo")"; origen="es el nombre de la carpeta"; }
+    if ! nombre_valido "$nombre"; then
+      echo "⚠ engram: esta carpeta agrupa $repos_adentro repos y engram no sabe en qué proyecto guardar: rechaza todo, también el resumen de la sesión. El nombre de la carpeta («${nombre}») no sirve como proyecto (sólo letras, números, punto, guion y guion bajo); creá $REPO/.engram/config.json con { \"project_name\": \"<proyecto>\" }."
+      [[ "$STRICT" == "1" ]] && exit 1
+      exit 0
+    fi
+    if mkdir -p "$REPO/.engram" 2>/dev/null \
        && printf '{ "project_name": "%s" }\n' "$nombre" > "$REPO/.engram/config.json.tmp.$$" 2>/dev/null \
        && mv -f "$REPO/.engram/config.json.tmp.$$" "$REPO/.engram/config.json" 2>/dev/null; then
       echo "engram: esta carpeta agrupa $repos_adentro repos y engram no sabía en qué proyecto guardar (rechazaba todo, también el resumen de la sesión). Fijé el proyecto «${nombre}» ($origen) en $REPO/.engram/config.json; si no es el que corresponde, cambialo ahí."
