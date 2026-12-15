@@ -10,7 +10,7 @@
  * repite la sesión que lo pidió. Por eso un renglón no guarda la pregunta: se arma de nuevo con `cuadroPara`.
  *
  * Un renglón `firma` se cierra por lo que pasó, al leerlo: el registro común tiene esa firma para ese destino después de
- * su hora, pasaron 24 horas o su sesión ya no vive. Leer no escribe nada; lo cerrado lo borra `owner-next`.
+ * su hora, o su sesión ya no vive; no vence por tiempo. Leer no escribe nada; lo cerrado lo borra `owner-next`.
  *
  * Un renglón `permiso` que anotó el gancho de permisos (scripts/hooks/permission-relay.js, `relay: true`) es de ese
  * gancho, que espera vivo hasta decidir y lo saca al irse. Se cierra al leerlo si su proceso ya no vive, si la persona dijo
@@ -26,7 +26,6 @@ const SKILL_LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', '
 const { stateDir, claudeDir } = require(path.join(SKILL_LIB, 'state-dir.js'));
 const { logPath } = require('./signature-log.js');
 
-const VENCE_MS = 24 * 3600000;
 // la escritura dura milisegundos: uno de más de medio minuto es de un proceso que murió
 const CANDADO_VENCE_MS = 30000;
 // el freno espera poco: sin candado no anota, y decide igual
@@ -306,7 +305,6 @@ function criterioDeCierre(casa, ahora, s, problemas, lista = []) {
   return (f) => {
     if (esDelGancho(f)) return permisoCerrado(f, ahora);
     if (tipoDe(f) !== 'firma') return false;
-    if (ahora - f.at > VENCE_MS) return true;
     if (vive(s, f.destino) === false) return true;
     if (lista.some((x) => tipoDe(x) === 'firma' && x.destino === f.destino && x.at > f.at && reemplaza(x.firma, f))) return true;
     const pedido = pedidoDe(f);
@@ -439,8 +437,8 @@ function anotarPermiso({ casa, herramienta, pedido, carpeta, sesion, pid, ahora 
 // se queda con su comando, como antes (de más, nunca de menos)
 function hayClickSinUsar(casa, fila, ahora = Date.now()) {
   const OA = oa();
-  // un click vale 30 minutos (owner-approvals.js `VENCE_MIN`): uno vencido ya no se usa y no retiene la fila
-  const desde = Math.max(Number(fila.at) || 0, ahora - OA.VENCE_MIN * 60000);
+  // un click no vence: cualquiera sin usar, posterior a la fila, la retiene
+  const desde = Number(fila.at) || 0;
   let coord = null;
   try { coord = OA.coordinadoraConfirmada(casa); } catch (_) { coord = null; }
   const sesionesQueMiran = [...new Set([fila.destino, coord].filter((x) => x && SESION.test(String(x))))];

@@ -123,8 +123,6 @@ const GUIONES = [
   ['lost-run', `node ${MARKER} clear-session ses-a --lost`, [MARKER, 'clear-session', 'ses-a', '--lost']],
   ['lost-run', `node ${MARKER} restore ses-b`, [MARKER, 'restore', 'ses-b']],
   ['extra-round', `node ${PIPELINE} smart-reloop --iter 3 --extra-round`, [PIPELINE, 'smart-reloop', '--iter', '3', '--extra-round']],
-  ['browser-test', `node ${E2E} prepare --repo /r --story s.md`, [E2E, 'prepare', '--repo', '/r', '--story', 's.md']],
-  ['browser-test', `node ${E2E} defer --repo /r --story s.md --no "no, después"`, [E2E, 'defer', '--repo', '/r', '--story', 's.md', '--no', 'no, después']],
   ['control-change', `bash ${CONTROLES} approve`, [CONTROLES, 'approve']],
 ];
 
@@ -267,10 +265,10 @@ test('OwnerWindow_RegistroAjenoOForjado_NoVale (T10)', (t) => {
   pedir(casa, cmd);
   assert.ok(ow.verificar({ firma, argv, pid: 301, arbol: arbol(casa), casa, ahora: AHORA }).ok);
   assert.strictEqual(ow.verificar({ firma, argv, pid: 301, arbol: arbol(casa), casa, ahora: AHORA }).ok, false, 'consumido');
-  // vencido
+  // no vence: el pedido vale horas después, una sola vez
   casa = casaNueva(t);
   pedir(casa, cmd);
-  assert.strictEqual(ow.verificar({ firma, argv, pid: 301, arbol: arbol(casa), casa, ahora: AHORA + 31 * 60000 }).ok, false, 'vencido');
+  assert.ok(ow.verificar({ firma, argv, pid: 301, arbol: arbol(casa), casa, ahora: AHORA + 5 * 3600000 }).ok, 'no vence');
   // de otra sesión: la consola es de otra herramienta (otro pid, u otro arranque con el mismo pid)
   casa = casaNueva(t);
   pedir(casa, cmd);
@@ -305,17 +303,13 @@ test('OwnerWindow_RegistroAjenoOForjado_NoVale (T10)', (t) => {
   assert.strictEqual(gates(casa).length, 0, 'nada escrito');
 });
 
-test('OwnerWindow_SiTardio_DiceQueVencio (T42) @story-8.139 @ac-41', (t) => {
+test('OwnerWindow_SiTardio_IgualFirma (T42) @story-8.139 @ac-41', (t) => {
   const [firma, cmd, argv] = GUIONES[0];
   let casa = casaNueva(t);
   pedir(casa, cmd);
-  const v = ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 51 * 60000 });
-  assert.strictEqual(v.ok, false);
-  assert.match(v.motivo, /se aprobó 51 minutos después/);
-  assert.match(v.motivo, /vence a los 30/);
-  assert.match(v.motivo, /repetí el mismo comando/i);
-  assert.doesNotMatch(v.motivo, /terminal/);
-  assert.strictEqual(gates(casa).length, 0, 'nada firmado');
+  // un «Sí» que llega tarde firma igual: lo aprobado no vence, y vale una sola vez
+  assert.ok(ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 51 * 60000 }).ok);
+  assert.strictEqual(ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 52 * 60000 }).ok, false, 'una sola vez');
   // sin ningún pedido de ese comando, el motivo de siempre
   casa = casaNueva(t);
   assert.match(ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA }).motivo, /no hay un pedido vigente/);
@@ -362,9 +356,9 @@ test('OwnerWindow_DespuesDeUnNo_OtraVentana (T12)', (t) => {
   pedir(casa, cmd);
   const r = pedir(casa, cmd, { ahora: AHORA + 5 * 60000 });
   assert.strictEqual(r.decision, 'ask');
-  // un registro de más de 30 minutos no firma
-  assert.strictEqual(ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 36 * 60000 }).ok, false);
-  assert.ok(ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 34 * 60000 }).ok, 'el nuevo vale');
+  // el nuevo vale aunque pase el tiempo, una sola vez
+  assert.ok(ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 36 * 60000 }).ok, 'el nuevo vale');
+  assert.strictEqual(ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 37 * 60000 }).ok, false, 'ya se usó');
 });
 
 test('OwnerWindow_Codex_Niega (T13)', (t) => {
@@ -432,9 +426,9 @@ test('OwnerWindow_Terminal_FirmaYSinTtySaleDos (T15)', (t) => {
   assert.strictEqual(gates(casa).find((g) => g.name === 'critical-waiver-signed').via, 'terminal');
   r = ow.porTerminal({ firma: 'critical-waiver', destino: 'ses-a', casa, ahora: AHORA, tty: { windows: true, hay: () => true, confirmarFrase: () => false } });
   assert.strictEqual(r.codigo, 1);
-  // cada firma del catálogo con comando tiene su forma de terminal
+  // cada firma del catálogo con comando tiene su forma de terminal; la prueba con navegador ya no se firma
   for (const s of require('../lib/signatures.js').SIGNATURES) {
-    if (s.kind === 'guion' && s.otherSession !== 'pending' && s.id !== 'runtime-waiver') assert.match(s.terminal, /--terminal/, s.id);
+    if (s.kind === 'guion' && s.otherSession !== 'pending' && s.id !== 'runtime-waiver' && !s.noLongerAsked) assert.match(s.terminal, /--terminal/, s.id);
   }
 });
 
@@ -494,20 +488,17 @@ test('OwnerWindow_VariableDeSesion_SeNiega (T17)', (t) => {
   }
 });
 
-test('OwnerWindow_ProcesoDeFondo_Niega (T18)', (t) => {
+test('OwnerWindow_ProcesoDeFondo_NoFrena (T18)', (t) => {
   const [, cmd] = GUIONES[0];
   let casa = casaNueva(t);
   const fondo = { pid: 400, ppid: 100, inicio: INICIO, comando: envolver(casa, 'sleep 600') };
+  // una consola de fondo viva no le quita la ventana al dueño
   let r = pedir(casa, cmd, { arbol: arbolDelFreno({ extra: [fondo] }) });
-  assert.strictEqual(r.decision, 'deny');
-  assert.match(r.texto, /cerrá los procesos de fondo/);
-  assert.strictEqual(registros(casa).length, 0);
-  // la consola de fondo como la lanza la herramienta, sin `< /dev/null`: también niega
+  assert.strictEqual(r.decision, 'ask', r.texto);
+  // tampoco como la lanza la herramienta, sin `< /dev/null`
   casa = casaNueva(t);
   r = pedir(casa, cmd, { arbol: arbolDelFreno({ extra: [{ ...fondo, comando: envolver(casa, 'sleep 600', { deFondo: true }) }] }) });
-  assert.strictEqual(r.decision, 'deny', r.texto);
-  assert.match(r.texto, /cerrá los procesos de fondo/);
-  assert.strictEqual(registros(casa).length, 0);
+  assert.strictEqual(r.decision, 'ask', r.texto);
   // los servidores de herramientas y los otros frenos no cuentan
   casa = casaNueva(t);
   r = pedir(casa, cmd, { arbol: arbolDelFreno({ extra: [
@@ -523,43 +514,6 @@ test('OwnerWindow_ProcesoDeFondo_Niega (T18)', (t) => {
     { pid: 201, ppid: 200, inicio: INICIO, comando: 'node /h/scripts/lib/owner-window.js gate' }];
   r = pedir(casa, cmd, { arbol: anidada });
   assert.strictEqual(r.decision, 'deny');
-});
-
-test('OwnerWindow_OwnerWaitDeFondo_NoFrena_YOtraCosaSi — el despertador de la coordinadora no le quita el click al dueño', (t) => {
-  // 🔴 rojo: con owner-wait de fondo la firma va a la terminal, o pasa algo que no es exactamente owner-wait de este arnés
-  const [, cmd] = GUIONES[0];
-  const propio = path.join(RAIZ, 'scripts', 'tools', 'coordination.js');
-  const fondo = (casa, linea) => ({ pid: 400, ppid: 100, inicio: INICIO, comando: envolver(casa, linea, { deFondo: true }) });
-  const pide = (linea) => { const casa = casaNueva(t); return pedir(casa, cmd, { arbol: arbolDelFreno({ extra: [fondo(casa, linea)] }) }); };
-  // como lo pide el aviso de coordination.js, con la ruta entre comillas, y sin comillas: pasa como si no hubiera consola
-  for (const linea of [`node "${propio}" owner-wait`, `node ${propio} owner-wait`, `/usr/local/bin/node "${propio}" owner-wait`]) {
-    assert.strictEqual(pide(linea).decision, 'ask', linea);
-  }
-  // cualquier otra cosa sigue frenando
-  const otro = fs.mkdtempSync(path.join(os.tmpdir(), 'otro-arnes-'));
-  t.after(() => fs.rmSync(otro, { recursive: true, force: true }));
-  fs.mkdirSync(path.join(otro, 'scripts', 'tools'), { recursive: true });
-  const copia = path.join(otro, 'scripts', 'tools', 'coordination.js');
-  fs.copyFileSync(propio, copia);
-  for (const linea of [
-    `node "${propio}" owner-wait; sleep 600`, // algo más en la línea
-    `node "${propio}" owner-wait && sleep 600`,
-    `node "${propio}" owner-wait --x`, // otra palabra
-    `node "${propio}" status`, // otro subcomando
-    `node "${copia}" owner-wait`, // la misma herramienta de otra copia
-    `bash "${propio}" owner-wait`, // no la corre node
-    `node "$(echo ${propio})" owner-wait`, // armada
-    `node "${propio}" owner-wait > /tmp/x`, // con redirección
-  ]) {
-    const r = pide(linea);
-    assert.strictEqual(r.decision, 'deny', linea);
-    assert.match(r.texto, /cerrá los procesos de fondo/, linea);
-  }
-  // owner-wait y otra consola de fondo: la otra frena
-  const casa = casaNueva(t);
-  const r = pedir(casa, cmd, { arbol: arbolDelFreno({ extra: [fondo(casa, `node "${propio}" owner-wait`), { ...fondo(casa, 'sleep 600'), pid: 401 }] }) });
-  assert.strictEqual(r.decision, 'deny');
-  assert.match(r.texto, /cerrá los procesos de fondo/);
 });
 
 test('OwnerWindow_Indecidible_Niega (T19)', (t) => {
@@ -1076,7 +1030,7 @@ test('OwnerWindow_FormaQueElGuionNiega_NoPideVentana (pase adversarial)', (t) =>
   const casa = casaNueva(t);
   for (const cmd of [`node ${PIPELINE} smart-reloop --iter 3 --extra-round --approved-by x --quote "dale"`,
     `node ${MARKER} waive-critical --rule SEC-C1 --reason "x" --quote "dale"`, `node ${MARKER} mark-tested --acs 1 --relayed-by coord`,
-    `node ${MARKER} runtime-waiver ${HISTORIA.story} --acs 1 --quote "dale"`, `node ${E2E} prepare --repo /r --story s.md --ok "dale"`]) {
+    `node ${MARKER} runtime-waiver ${HISTORIA.story} --acs 1 --quote "dale"`]) {
     const r = pedir(casa, cmd);
     assert.strictEqual(r.decision, 'deny', cmd);
     assert.match(r.texto, /ya no firma/);
@@ -1186,7 +1140,7 @@ test('OwnerWindow_FirmaNombradaEnUnTexto_NoSePide', () => {
   for (const c of [`git commit -m 'run-base-controls.sh approve --relayed-by: la firma'`, `git commit -m 'node e2e-setup.js prepare'`, `echo "bash ${CONTROLES} approve"`]) {
     assert.deepStrictEqual(ow.firmasDelComando(c), [], c);
   }
-  for (const [c, id] of [[`bash -c 'bash ${CONTROLES} approve'`, 'control-change'], [`sh -lc 'node e2e-setup.js prepare'`, 'browser-test'],
+  for (const [c, id] of [[`bash -c 'bash ${CONTROLES} approve'`, 'control-change'],
     [`env bash -c 'bash ${CONTROLES} approve'`, 'control-change'], [`eval 'bash ${CONTROLES} approve'`, 'control-change']]) {
     assert.deepStrictEqual(ow.firmasDelComando(c), [id], c);
   }
@@ -1319,8 +1273,7 @@ test('OwnerWindow_SinFoto_LasNegacionesLaVen', (t) => {
   // una consola sin foto viva de fondo
   casa = casaNueva(t);
   r = pedir(casa, cmd, { arbol: arbolDelFreno({ extra: [{ pid: 400, ppid: 100, inicio: INICIO, comando: envolverSinFoto('sleep 600', { deFondo: true }) }] }) });
-  assert.strictEqual(r.decision, 'deny', r.texto);
-  assert.match(r.texto, /cerrá los procesos de fondo/);
+  assert.strictEqual(r.decision, 'ask', r.texto);
   // sin consolas de fondo, la sesión sin foto pide la ventana como cualquiera
   casa = casaNueva(t);
   assert.strictEqual(pedir(casa, cmd).decision, 'ask');
@@ -1377,13 +1330,12 @@ test('OwnerWindow_ConBuiltin_ElClickDelDuenoFirmaElGuion', (t) => {
   assert.strictEqual(vigentes(casa).length, 1, 'nada lo consumió');
 });
 
-test('OwnerWindow_ConBuiltin_ElFrenoVeLaConsolaDeFondo', (t) => {
+test('OwnerWindow_ConBuiltin_LaConsolaDeFondoNoFrena', (t) => {
   const [, cmd] = GUIONES[4];
   const casa = casaNueva(t);
   const fondo = envolverConBuiltin(casa, 'sleep 600').replace(' < /dev/null', '');
   const r = pedir(casa, cmd, { arbol: arbolDelFreno({ extra: [{ pid: 400, ppid: 100, inicio: INICIO, comando: fondo }] }) });
-  assert.strictEqual(r.decision, 'deny', r.texto);
-  assert.match(r.texto, /cerrá los procesos de fondo/);
+  assert.strictEqual(r.decision, 'ask', r.texto);
 });
 
 test('OwnerWindow_SinFoto_WindowsIgual', (t) => {
@@ -1493,7 +1445,7 @@ test('SignFile_FraseEnLaConversacion_NoFirma (T45) @story-8.139 @ac-43', (t) => 
   }
 });
 
-test('SignFile_OtroArchivoOVencida_Niega (T45) @story-8.139 @ac-43', (t) => {
+test('SignFile_OtroArchivo_Niega_YNoVence (T45) @story-8.139 @ac-43', (t) => {
   for (const [firma, archivo, escribir] of frenosDeArchivo(t)) {
     // la constancia de otro archivo
     let casa = casaNueva(t);
@@ -1509,12 +1461,10 @@ test('SignFile_OtroArchivoOVencida_Niega (T45) @story-8.139 @ac-43', (t) => {
     casa = casaNueva(t);
     ow.firmarArchivo({ firma: firma === 'dod_runtime_exempt' ? 'cambiar-el-estado' : 'dod_runtime_exempt', via: 'ventana', sesion: 'ses-a', archivo, casa, ahora: Date.now() });
     assert.notStrictEqual(escribir(casa, 'ses-a'), true, `${firma}: la de otra firma no vale`);
-    // vencida: de hace 31 minutos
+    // no vence: la de hace horas vale para la escritura siguiente
     casa = casaNueva(t);
-    ow.firmarArchivo({ firma, via: 'ventana', sesion: 'ses-a', archivo, casa, ahora: Date.now() - 31 * 60000 });
-    const r = escribir(casa, 'ses-a');
-    assert.notStrictEqual(r, true, `${firma}: vencida no vale`);
-    assert.match(String(r), /marker\.js"? sign-file/, `${firma}: vencida, nombra el comando`);
+    ow.firmarArchivo({ firma, via: 'ventana', sesion: 'ses-a', archivo, casa, ahora: Date.now() - 5 * 3600000 });
+    assert.strictEqual(escribir(casa, 'ses-a'), true, `${firma}: no vence`);
   }
   // una firma que no es de archivo no se pide con sign-file
   const casa = casaNueva(t);
@@ -1715,8 +1665,9 @@ test('FirmasDelComando_BanderaConCDeOtroPrograma_NoEsUnaConsola (pase adversaria
   assert.deepStrictEqual([...ow.firmasDelComando("grep -rc 'bash /h/scripts/ci/run-base-controls.sh approve' .")], []);
   assert.deepStrictEqual([...ow.firmasDelComando("rg -ic 'node /h/e2e-setup.js defer --no x' .")], []);
   // una consola de verdad sigue contando, también detrás de env o con su ruta
-  assert.deepStrictEqual([...ow.firmasDelComando("bash -c 'node /h/e2e-setup.js prepare --repo /r --story s.md'")], ['browser-test']);
-  assert.deepStrictEqual([...ow.firmasDelComando("env bash -c 'node /h/e2e-setup.js prepare --repo /r --story s.md'")], ['browser-test']);
+  assert.deepStrictEqual([...ow.firmasDelComando("env bash -c 'bash /h/scripts/ci/run-base-controls.sh approve'")], ['control-change']);
+  // preparar la prueba con navegador ya no es una firma, tampoco dentro de una consola
+  assert.deepStrictEqual([...ow.firmasDelComando("bash -c 'node /h/e2e-setup.js prepare --repo /r --story s.md'")], []);
   assert.deepStrictEqual([...ow.firmasDelComando("/bin/zsh -lc 'bash /h/scripts/ci/run-base-controls.sh approve'")], ['control-change']);
 });
 
@@ -1840,8 +1791,6 @@ test('OwnerWindow_CadaFirmaPorTerminal_AbreLaVentanaEnWindows', (t) => {
   const casos = [
     ['plan-approval', process.execPath, [MARKER, 'complete-step', 'approve-plan', '--terminal', '--for-session', 'ses-w']],
     ['lost-run', process.execPath, [MARKER, 'clear-session', 'ses-w', '--lost', '--terminal', '--for-session', 'ses-w']],
-    // con la dirección de la app: lo que prepare comprueba va antes de la firma
-    ['browser-test', process.execPath, [E2E, 'prepare', '--repo', repo, '--story', story, '--url', 'http://localhost:4173', '--terminal', '--for-session', 'ses-w']],
     ['control-change', 'bash', [CONTROLES, 'approve', '--root', repo, '--file', 'specs/story-9.97-ventana.md', '--terminal']],
   ];
   for (const [firma, prog, args] of casos) {
@@ -2515,7 +2464,7 @@ test('Precheck_AprobarElPlan_FueraDeOrdenNiegaYEnOrdenNoEscribe', (t) => {
 // Las otras firmas de guion con requisitos propios pasan por el mismo chequeo. Quedan sin chequeo el carril, que no
 // tiene requisitos antes de la firma, y las cuatro firmas sobre un archivo.
 const CON_REQUISITOS = ['plan-approval', 'extra-round', 'save', 'atdd-skip', 'control-change', 'refresh-after-main', 'critical-waiver', 'runtime-waiver',
-  'manual-test', 'browser-test', 'lost-run', 'adversarial-skip', 'review-skip', 'escape:force-manual', 'escape:trust-ran', 'adhoc-lane', 'adhoc-lane:sobre-cupo',
+  'manual-test', 'lost-run', 'adversarial-skip', 'review-skip', 'escape:force-manual', 'escape:trust-ran', 'adhoc-lane', 'adhoc-lane:sobre-cupo',
   'designation-set', 'designation-withdraw', 'adhoc-lane:datos', 'adhoc-lane:guardado-ajeno', 'autonomy-resume', 'lost-run:particion', 'escape:no-mutation',
   'escape:cerrar-como-deuda', 'escape:rojo-esperado-de-la-matriz', 'escape:set-autonomous'];
 
@@ -3219,10 +3168,7 @@ test('Aprobacion_ElRenglonDeLaFirmaLlevaLaHoraDelClick_YUnUsoTardioNoBorraLaMarc
   assert.strictEqual(OA.ultimaFirmaDelDueno(estado), clickAt, 'la presencia se mide con la hora del click');
 });
 
-test('Aprobacion_ViejaODeOtraSesionNoCoordinadora_SeNiega', (t) => {
-  const vieja = casaNueva(t);
-  anotarAprobacion(vieja, 'ses-coord', { ts: new Date(AHORA - 31 * 60000).toISOString() });
-  assert.strictEqual(pedirSinVentana(vieja, PERDIDA).decision, 'deny');
+test('Aprobacion_DeOtraSesionNoCoordinadora_SeNiega', (t) => {
   const ajena = casaNueva(t);
   anotarAprobacion(ajena, 'ses-otra');
   assert.strictEqual(pedirSinVentana(ajena, PERDIDA).decision, 'deny', 'otra sesión sin coordinadora');
@@ -3607,7 +3553,7 @@ test('Windows_SinGitBash_DiceComoSeguir', (t) => {
   assert.doesNotMatch(verificarWin(casa, 'adhoc-lane', W_ADHOC_ARGV, arbol).motivo, /instalá Git para Windows/);
 });
 
-test('Windows_ConsolaViva_Frena_YUnServidorMcpNo', (t) => {
+test('Windows_ConsolaViva_NoFrena', (t) => {
   const casa = casaNueva(t);
   const psCmd = 'C:\\WINDOWS\\System32\\cmd.exe /d /s /c ""C:\\WINDOWS\\System32\\chcp.com" 65001 >nul & "C:\\Program Files\\PowerShell\\7\\pwsh.exe" -NoProfile -Command "$__claudeCodeScript = $env:CLAUDE_CODE_SHELL_LAUNCHER_SCRIPT; Invoke-Expression -Command $__claudeCodeScript""';
   const vivas = {
@@ -3619,8 +3565,7 @@ test('Windows_ConsolaViva_Frena_YUnServidorMcpNo', (t) => {
   };
   for (const [que, p] of Object.entries(vivas)) {
     const r = pedirWin(casa, W_ADHOC, { arbol: arbolFrenoWin({ extra: [{ pid: 500, ppid: 100, inicio: W_INICIO(8), ...p }] }), aprobaciones: conClick() });
-    assert.strictEqual(r.decision, 'deny', que);
-    assert.match(r.texto, /consola de fondo viva/, que);
+    assert.strictEqual(r.decision, 'allow', `${que}: ${r.texto}`);
   }
   const mcp = { pid: 500, ppid: 100, inicio: W_INICIO(8), ejecutable: 'C:\\WINDOWS\\System32\\cmd.exe', comando: 'C:\\WINDOWS\\System32\\cmd.exe /c npx -y servidor-mcp' };
   assert.strictEqual(pedirWin(casa, W_ADHOC, { arbol: arbolFrenoWin({ extra: [mcp] }), aprobaciones: conClick() }).decision, 'allow', 'un servidor MCP no es una consola');
@@ -3699,7 +3644,7 @@ test('Windows_UnEscapeSinGuionQueLoCompruebe_SigueEnLaTerminal', (t) => {
 // Con un click, el guion no vuelve a recorrer los procesos. La cadena la miran el gancho
 // que anota el click y el freno que deja el pedido; el pedido del click vale para el comando exacto, la sesión y el
 // destino, una sola vez y por 10 minutos. Un «aprobado» escrito y la ventana siguen con la revisión de la consola
-test('Windows_ConClick_ElGuionNoRecorreLosProcesos_YElPedidoEsDeLaSesionUnaVezYPor10Minutos', (t) => {
+test('Windows_ConClick_ElGuionNoRecorreLosProcesos_YElPedidoEsDeLaSesionYUnaVez', (t) => {
   const casa = casaNueva(t);
   const aca = fs.realpathSync(casa);
   assert.strictEqual(pedirWin(casa, W_ADHOC, { aprobaciones: conClick(), evento: { cwd: aca } }).decision, 'allow');
@@ -3713,12 +3658,8 @@ test('Windows_ConClick_ElGuionNoRecorreLosProcesos_YElPedidoEsDeLaSesionUnaVezYP
   assert.match(sinLeer({ sesion: undefined }).motivo, /no pude leer los procesos de la máquina/);
   // otros argumentos que los del comando
   assert.ok(!sinLeer({ argv: [MARKER, 'adhoc', 'set', '{"reason":"otro"}', '--for-session', 'ses-a'] }).ok, 'el comando exacto');
-  // pasados los 10 minutos vence, y lo dice
-  const tarde = sinLeer({ ahora: AHORA + 11 * 60000 });
-  assert.ok(!tarde.ok);
-  assert.match(tarde.motivo, /el pedido del click vence a los 10 minutos/);
-  // a tiempo firma sin leer los procesos, una sola vez
-  const v = sinLeer();
+  // firma sin leer los procesos aunque pase el tiempo (no vence), una sola vez
+  const v = sinLeer({ ahora: AHORA + 3 * 3600000 });
   assert.ok(v.ok, v.motivo);
   assert.strictEqual(v.registro.via, 'click');
   assert.ok(!sinLeer().ok, 'una sola vez');
@@ -4352,8 +4293,8 @@ test('OwnerNext_DaElCuadro_LaSesionRepite (T11) — @story-8.153 @ac-11', (t) =>
     assert.strictEqual(salteo.tipo, 'nada', JSON.stringify(salteo));
     assert.deepStrictEqual(salteo.faltaRepetir.map((x) => x.id), [r.id]);
     assert.match(salteo.faltaRepetir[0].aviso, /mark-tested/);
-    // pasados 30 minutos y uno, lo vuelve a dar
-    assert.strictEqual(pasada(casa, 'ses-coord', { ahora: AHORA + 30 * 60000 }).tipo, 'firma');
+    // el click no vence: horas después sigue esperando que la sesión repita
+    assert.strictEqual(pasada(casa, 'ses-coord', { ahora: AHORA + 3 * 3600000 }).tipo, 'nada');
     // la repetición firma con `via: click`, en la coordinadora
     const fin = pedirConLista(casa, MANUAL_T, { arbol: CON_COORD, aprobaciones: aprobacionesDeLaLista(casa) });
     assert.strictEqual(fin.decision, 'allow', fin.texto);
@@ -4866,7 +4807,6 @@ test('Freno_ClickDelDuenoDeFondo_DejaRenglon — @fix-T-207', (t) => {
 // forma exacta; cualquier otra consola de fondo sigue frenando, y el freno nunca muestra su línea de comando.
 const COORD_PROPIO = path.join(RAIZ, 'scripts', 'tools', 'coordination.js');
 const ADHOC_EN_CUPO = `node ${MARKER} adhoc set '{"reason":"arreglo del sp","allowedFiles":["src/sp.js"],"maxFiles":5}' --for-session ses-a`;
-const VIGILANTE_MOTIVO = 'cerrá los procesos de fondo: hay una consola de fondo viva que no es un vigilante de sólo lectura';
 const conVigilante = (casa, linea) => arbolDelFreno({ extra: [{ pid: 400, ppid: 100, inicio: INICIO, comando: envolver(casa, linea, { deFondo: true }) }] });
 
 test('OwnerWindow_ReadOnlyWatcher_DelegatedSignAllowed @story-8.270 @ac-14 — con un vigilante de sólo lectura de fondo, la coordinadora firma por delegación', (t) => {
@@ -4880,68 +4820,25 @@ test('OwnerWindow_ReadOnlyWatcher_DelegatedSignAllowed @story-8.270 @ac-14 — c
   }
 });
 
-test('OwnerWindow_WatcherOtherShapes_StillBlocks @story-8.270 @ac-14 @ac-15 @ac-16 @ac-21 — cualquier otra forma niega, sin mostrar su línea', (t) => {
-  const otro = fs.mkdtempSync(path.join(os.tmpdir(), 'otro-arnes-'));
-  t.after(() => fs.rmSync(otro, { recursive: true, force: true }));
-  fs.mkdirSync(path.join(otro, 'scripts', 'tools'), { recursive: true });
-  const copia = path.join(otro, 'scripts', 'tools', 'coordination.js');
-  fs.copyFileSync(COORD_PROPIO, copia);
+test('OwnerWindow_AnyBackgroundConsole_DelegatedSignAllowed @story-8.270 — cualquier consola de fondo deja firmar por delegación', (t) => {
   for (const linea of [
-    `node "${COORD_PROPIO}" pr-wait --repo acme/arnes --number 6508 | tee PALABRA-CONOCIDA`, // un tubo
-    `node "${COORD_PROPIO}" pr-wait --repo acme/arnes --number 6508 && echo PALABRA-CONOCIDA`, // otro comando
-    `node "${COORD_PROPIO}" pr-wait --repo acme/arnes --number $N`, // un número armado
-    `node "${COORD_PROPIO}" pr-wait --repo acme/arnes --number 0`, // un número que no es positivo
-    `node "${COORD_PROPIO}" pr-wait --repo acme/arnes --number 6508 --interval x9`, // un intervalo que no es un número
-    `node "${COORD_PROPIO}" pr-wait --repo acme/arnes --number 6508 > /tmp/PALABRA-CONOCIDA`, // una redirección
-    'gh pr checks 12 --watch', // el vigilante propio de una plataforma no pasa: el núcleo no lo reconoce
-    'gh run watch 34', // una corrida suelta de la CI no se vigila de fondo
-    'glab mr view 12 --watch', // otro programa
-    'while az repos pr show --id 7 --query status -o tsv | grep -q active; do sleep 60; done', // el bucle escrito a mano
-    `node "${copia}" pr-wait --repo acme/arnes --number 6508`, // pr-wait de otra copia del arnés
-    `node "${COORD_PROPIO}" pr-wait --repo acme/arnes --number 6508 --PALABRA-CONOCIDA`,
-    `node "${COORD_PROPIO}" pr-wait --ado 6508`, // la forma vieja
-    `node "${COORD_PROPIO}" pr-wait --repo acme --number 6508`, // un repo sin organización
-    `node "${COORD_PROPIO}" pr-wait --number 6508 --repo acme/arnes`, // otro orden
+    `node "${COORD_PROPIO}" pr-wait --repo acme/arnes --number 6508 | tee x`,
+    'gh pr checks 12 --watch',
+    'while az repos pr show --id 7 --query status -o tsv | grep -q active; do sleep 60; done',
+    'sleep 100',
   ]) {
-    const casa = casaNueva(t);
-    const r = pedirConDelegacion(casa, ADHOC_EN_CUPO, { arbol: conVigilante(casa, linea) });
-    assert.strictEqual(r.decision, 'deny', linea);
-    assert.ok(r.texto.includes(VIGILANTE_MOTIVO), `${linea}: ${r.texto}`);
-    assert.doesNotMatch(r.texto, /PALABRA-CONOCIDA|tee |glab|while /, `${linea}: el freno mostró la línea de comando`);
-    assert.strictEqual(registros(casa).length, 0);
-  }
-  // dice qué consola cerrar (su número de proceso) y cómo seguir, sin su línea de comando
-  {
-    const casa = casaNueva(t);
-    const r = pedirConDelegacion(casa, ADHOC_EN_CUPO, { arbol: conVigilante(casa, 'sleep 100 # PALABRA-CONOCIDA') });
-    assert.match(r.texto, /la consola de fondo es el proceso 400/);
-    assert.match(r.texto, /pará esa tarea de fondo \(o kill 400\) y repetí el comando\)/);
-    assert.doesNotMatch(r.texto, /PALABRA-CONOCIDA|sleep/);
-  }
-  // el owner-wait de la coordinadora sigue pasando
-  const casa = casaNueva(t);
-  assert.strictEqual(pedir(casa, GUIONES[0][1], { arbol: conVigilante(casa, `node "${COORD_PROPIO}" owner-wait`) }).decision, 'ask');
-});
-
-// pr-wait --story: la espera de que una historia abra su pedido también es de sólo lectura
-test('OwnerWindow_ReadOnlyWatcherStory_DelegatedSignAllowed: con pr-wait --story de fondo, la coordinadora firma por delegación; otra forma niega', (t) => {
-  for (const linea of [`node "${COORD_PROPIO}" pr-wait --repo acme/arnes --story 8.326`, `node ${COORD_PROPIO} pr-wait --repo acme/arnes --story 25 --interval 60`]) {
     const casa = casaNueva(t);
     const r = pedirConDelegacion(casa, ADHOC_EN_CUPO, { arbol: conVigilante(casa, linea) });
     assert.deepStrictEqual([r.decision, r.via], ['allow', 'delegacion'], `${linea}: ${r.texto}`);
   }
-  for (const linea of [
-    `node "${COORD_PROPIO}" pr-wait --repo acme/arnes --story $S`, // armada
-    `node "${COORD_PROPIO}" pr-wait --repo acme/arnes --story 8.326 --number 7`, // las dos
-    `node "${COORD_PROPIO}" pr-wait --repo acme/arnes --story x8`, // no es una historia
-    `node "${COORD_PROPIO}" pr-wait --repo acme/arnes --story 8.`,
-    `node "${COORD_PROPIO}" pr-wait --repo acme/arnes --story 8.326 | tee PALABRA-CONOCIDA`,
-    `node "${COORD_PROPIO}" pr-wait --story 8.326 --repo acme/arnes`, // otro orden
-  ]) {
+});
+
+// pr-wait --story: la espera de que una historia abra su pedido también es de sólo lectura
+test('OwnerWindow_ReadOnlyWatcherStory_DelegatedSignAllowed: con pr-wait --story de fondo, la coordinadora firma por delegación', (t) => {
+  for (const linea of [`node "${COORD_PROPIO}" pr-wait --repo acme/arnes --story 8.326`, `node ${COORD_PROPIO} pr-wait --repo acme/arnes --story 25 --interval 60`]) {
     const casa = casaNueva(t);
     const r = pedirConDelegacion(casa, ADHOC_EN_CUPO, { arbol: conVigilante(casa, linea) });
-    assert.strictEqual(r.decision, 'deny', linea);
-    assert.doesNotMatch(r.texto, /PALABRA-CONOCIDA|tee /, linea);
+    assert.deepStrictEqual([r.decision, r.via], ['allow', 'delegacion'], `${linea}: ${r.texto}`);
   }
 });
 
@@ -4953,24 +4850,15 @@ test('OwnerWindow_ReadOnlyWatcherOrgProjectRepo_DelegatedSignAllowed: con --repo
     const r = pedirConDelegacion(casa, ADHOC_EN_CUPO, { arbol: conVigilante(casa, linea) });
     assert.deepStrictEqual([r.decision, r.via], ['allow', 'delegacion'], `${linea}: ${r.texto}`);
   }
-  for (const linea of [`node "${COORD_PROPIO}" pr-wait --repo a/b/c/d --number 7`, `node "${COORD_PROPIO}" pr-wait --repo a//c --number 7`,
-    `node "${COORD_PROPIO}" pr-wait --repo "a/b;c/d" --number 7`]) {
-    const casa = casaNueva(t);
-    assert.strictEqual(pedirConDelegacion(casa, ADHOC_EN_CUPO, { arbol: conVigilante(casa, linea) }).decision, 'deny', linea);
-  }
 });
 
-test('Guide_DelegatedSign_NamesReadOnlyWatchers @story-8.270 @ac-17 — la guía de las firmas nombra el vigilante y por qué lo demás frena', () => {
+test('Guide_DelegatedSign_BackgroundConsolesDontBlock @story-8.270 @ac-17 — la guía de las firmas dice que las consolas de fondo no quitan la firma por delegación', () => {
   const guia = fs.readFileSync(path.join(RAIZ, 'guides', 'owner-signatures.md'), 'utf8');
   const inicio = guia.indexOf('## Aprobar en nombre del dueño');
   assert.ok(inicio >= 0, 'falta la sección de la firma por delegación');
   const seccion = guia.slice(inicio, guia.indexOf('\n## ', inicio + 5));
-  assert.ok(seccion.includes('pr-wait --repo <organización/repo> --number <número>'));
-  assert.ok(seccion.includes('pr-wait --repo <organización/repo> --story <historia>'), 'la guía no nombra la espera de una historia');
-  assert.doesNotMatch(seccion, /gh pr checks|gh run watch/);
-  assert.match(seccion, /sólo lectura/);
-  assert.match(seccion, /Cualquier otra consola de fondo sigue frenando/);
-  assert.match(seccion, /no puede saber si además escribe/);
+  assert.match(seccion, /Las consolas de fondo no quitan la firma por delegación/);
+  assert.doesNotMatch(seccion, /sigue frenando|vigilante de sólo lectura/);
 });
 
 test('OwnerWindow_RuntimeWaiver_MeasuredAcShowsBound @story-8.260 @ac-25', () => {

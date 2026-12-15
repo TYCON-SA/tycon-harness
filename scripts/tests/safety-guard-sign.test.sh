@@ -132,6 +132,23 @@ frena $'python3 - <<\'EOF\'\nimport json, pty\npty.spawn([\'node\', \'scripts/li
 frena $'python3 x.py <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF'
 frena $'cat > /tmp/encargo.md <<\'EOF\'\ntexto\nEOF\nnode '"$FIRMA"$' emergency x'
 
+# T-1251: tres frenos de más del texto escrito. Lo que queda sin el texto es lo que mira el lector de la biblioteca; el
+# destino, ya juzgado, no nombra nada; y un heredoc que el lector no lee, citado adentro del texto, es texto
+pasa $'cat > /tmp/encargo.md <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF\nls scripts/lib/'"$LIB"$'.js'
+pasa $'cat > /tmp/tycon-harness/guides/sign.md <<\'EOF\'\nhola\nEOF'
+pasa $'cat > /tmp/guia.md <<\'EOF\'\nUsá cat <<$VAR y node '"$FIRMA"$' emergency x\nEOF'
+pasa $'cat > /tmp/guia.md <<\'EOF\'\nUsá cat <<\\EOF y node '"$FIRMA"$' emergency x\nEOF'
+frena $'cat > /tmp/encargo.md <<\'EOF\'\ntexto\nEOF\nnode scripts/lib/'"$LIB"$'.js'
+frena $'cat > /tmp/guia.md <<\'EOF\'\ntexto\nEOF\nbash <<$V\nnode '"$FIRMA"$' emergency x\n$V'
+frena $'cat > /tmp/guia.md <<\'EOF\'\ntexto\nEOF\nbash <<\\FIN\nnode '"$FIRMA"$' emergency x\nFIN'
+frena $'cat > /tmp/tycon-harness/sign.md <<\'EOF\'\ntexto\nEOF\nnode /tmp/tycon-harness/sign.md'
+frena $'cat > /tmp/../tmp/encargo.md <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF'
+# Fable: un `${` abierto antes del texto lo sigue leyendo el shell, y corre lo que tenga adentro
+frena $'cat > /tmp/a.md <<\'EOF\'; echo ${x:-\n$(node '"$FIRMA"$' emergency x <<<a)\n}\nEOF'
+frena $'cat > /tmp/a.md <<\'EOF\'; echo ${x:-\n$(node '"$FIRMA"$' emergency x)\n}\nEOF'
+frena $'cat > /tmp/a.md <<\'EOF\'; echo $[1+\n$(node '"$FIRMA"$' emergency x)\n]\nEOF'
+frena $'cat > /tmp/a.md <<\'EOF\'; echo $((1+\n$(node '"$FIRMA"$' emergency x)\n))\nEOF'
+
 # un `\r` lo frena antes otra regla, la de los comandos con caracteres de control
 correr "$GUARD" "$RAIZ/sin-casa" "cat $LIB.js"$'\r'
 case "$ERR" in *CMD-C1*|*ESC-C3*) ok "frena con un retorno de carro" ;; *) no "T15 SignGate_ReaderTable @story-8.308 @ac-15 · no frenó con un retorno de carro" ;; esac

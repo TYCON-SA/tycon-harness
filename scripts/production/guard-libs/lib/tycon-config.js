@@ -242,7 +242,7 @@ const VOCABULARIO = Object.freeze({
   // freno no lo usa, pero lo acepta
   maintenance: Object.freeze({ worktree_idle_hours: 'aceptada', temp_days: 'aceptada', disk_warn_percent: 'aceptada' }),
   // los topes de archivos del camino corto (sólo del perfil del equipo): el freno no los usa, pero los acepta
-  short_path: Object.freeze({ coordinator_max_files: 'aceptada', max_files: 'aceptada' }),
+  short_path: Object.freeze({ coordinator_max_files: 'aceptada', max_files: 'aceptada', harness_tests: 'aceptada' }),
   // el proyecto global de engram y las preferencias del medidor de contexto de la organización: el freno no las usa,
   // pero las acepta
   engram: Object.freeze({ global_project: 'aceptada' }),

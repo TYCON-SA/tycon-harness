@@ -324,31 +324,19 @@ test('T13 DelegatedLevelOne_DelicateStory_Denied @story-8.255 @ac-12', (t) => {
   const cwr = comparacion(t, { sensible: false });
   const cr = cwr.correr(DELEGADA);
   assert.strictEqual(cr.status, 0, salida(cr));
-  // preparar la prueba con navegador
-  const bd = tienda(t, { sensible: true });
-  const pd = bd.correr(['prepare', '--approved-by', 'Dev'], 's-bt', DELEGADA);
-  assert.notStrictEqual(pd.status, 0, salida(pd));
-  assert.match(pd.stderr, DELICADA);
-  assert.ok(!fs.existsSync(path.join(bd.repo, '.tycon', 'e2e-setup.json')), 'prepare delicada: no prepara nada');
-  // de rutina pasa la firma (el npm de juguete no instala nada: lo que sigue a la firma no es lo que se mide acá)
-  const br = tienda(t, { sensible: false });
-  const pr = br.correr(['prepare', '--approved-by', 'Dev'], 's-bt', DELEGADA);
-  assert.doesNotMatch(pr.stderr, /no preparo nada/, salida(pr));
-  assert.ok(lineas(path.join(br.estado, 'gates.log')).some((g) => g.name === 'browser-test-signed' && g.via === 'delegacion'), salida(pr));
-  // decir que no a la prueba con navegador: por delegación nunca; con la ventana, como hoy
+  // preparar la prueba con navegador o decirle que no ya no es una firma: lo decide la historia, también en una
+  // historia delicada y con la delegación puesta
   for (const sensible of [true, false]) {
+    const bp = tienda(t, { sensible });
+    const p = bp.correr(['prepare', '--approved-by', 'Dev'], 's-bt', DELEGADA);
+    assert.doesNotMatch(p.stderr, DELICADA, salida(p));
+    assert.ok(!lineas(path.join(bp.estado, 'gates.log')).some((g) => g.name === 'browser-test-signed'), salida(p));
     const b = tienda(t, { sensible });
     b.oferta('s-bt');
     const d = b.correr(['defer', '--approved-by', 'Dev', '--no', 'no, por ahora no'], 's-bt', DELEGADA);
-    assert.notStrictEqual(d.status, 0, `defer ${sensible ? 'delicada' : 'de rutina'}: ${salida(d)}`);
-    assert.match(d.stderr, /decir que no a la prueba con navegador lo decide una persona/);
-    assert.doesNotMatch(fs.readFileSync(b.story, 'utf8'), /browser_test: deferred/);
+    assert.strictEqual(d.status, 0, `defer ${sensible ? 'delicada' : 'de rutina'}: ${salida(d)}`);
+    assert.match(fs.readFileSync(b.story, 'utf8'), /browser_test: deferred/);
   }
-  const bv = tienda(t, { sensible: false });
-  bv.oferta('s-bt');
-  const v = bv.correr(['defer', '--approved-by', 'Dev', '--no', 'no, por ahora no'], 's-bt', {});
-  assert.strictEqual(v.status, 0, salida(v));
-  assert.match(fs.readFileSync(bv.story, 'utf8'), /browser_test: deferred/);
   // cerrar una ejecución perdida por la partición de su historia: la de rutina sí; la delicada, no. La de nivel 2
   // (`lost-run`) sale por delegación: es una excepción de trámite, y el perfil la delega con su nombre
   const ld = particion(t, { sensible: true });

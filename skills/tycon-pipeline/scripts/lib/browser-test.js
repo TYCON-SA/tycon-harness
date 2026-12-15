@@ -11,10 +11,9 @@
  * La muestra el arnés en la pantalla de la persona (`systemMessage`), por el mismo camino que el plan
  * (`plan-display.js`): lo que el agente lee no siempre le llega a la persona.
  *
- * El «no» lo aprueba la persona en la ventana de permiso (o en su terminal), después de la oferta mostrada para esa
- * historia. La constancia sola no alcanza: cada freno del cierre busca la línea de esa firma en el registro del arnés,
- * entre la oferta y la constancia. Una constancia vieja, firmada con una cita en la conversación, ya no cuenta: el «no»
- * se pide de nuevo. La oferta se muestra siempre, también si la conversación no se puede leer.
+ * El «no» no lleva firma: lo decide la historia. Vale con la marca de la historia y la constancia que escribe
+ * `e2e-setup.js defer` en el registro del arnés, después de la oferta mostrada para esa historia. La oferta se muestra
+ * siempre, también si la conversación no se puede leer.
  *
  *   · `offerText(clave)`: el texto aprobado, una sola fuente.
  *   · `repoReady(repo)`: ¿el repo resuelve un portón de navegador (`e2eConfig`) y tiene `@playwright/test` instalado
@@ -212,14 +211,6 @@ function marcaDeLaHistoria(content) {
   return { marcada, fecha, cita };
 }
 
-function firmaQueNoAparece(g, filas) {
-  const desde = Date.parse(g.offerTs || '');
-  const hasta = Date.parse(g.ts || '');
-  const ok = filas.some((f) => f.name === 'browser-test-signed' && f.via === g.via && f.destino === g.sessionId
-    && Date.parse(f.ts) >= desde && Date.parse(f.ts) <= hasta);
-  return ok ? null : 'no hay constancia de que la persona lo haya aprobado en la ventana de permiso o en su terminal';
-}
-
 function debtDeclared({ stateDir, storyPath, content = null, home = os.homedir(), env = process.env }) {
   let txt = content;
   if (txt == null) {
@@ -238,11 +229,6 @@ function debtDeclared({ stateDir, storyPath, content = null, home = os.homedir()
   const g = rs[rs.length - 1];
   const ofertas = gates(stateDir).filter((o) => o.name === OFFER_SHOWN && o.story === id && o.sessionId === g.sessionId && o.ts === g.offerTs);
   if (!ofertas.length) return { declared: false, motivo: 'no hay constancia de la oferta a la que contestó la persona', story: id };
-  // firmada en la ventana, con el click o el «aprobado» de la persona, por la delegación o en la terminal: vale la línea
-  // de la firma, entre la oferta y la constancia. Una vieja, firmada con una cita en la conversación, ya no cuenta: se pide de nuevo
-  const falta = ['ventana', 'click', 'mensaje', 'delegacion', 'terminal'].includes(g.via) ? firmaQueNoAparece(g, gates(stateDir))
-    : 'el «no» se dio con una cita en la conversación, que ya no cuenta: pedilo de nuevo en la ventana';
-  if (falta) return { declared: false, motivo: falta, story: id };
   // la fecha que se dice es la de la constancia, no la que trae la historia (que se puede editar)
   return { declared: true, story: id, fecha: String(g.ts || marca.fecha).slice(0, 10), cita: marca.cita, quien: g.approvedBy || null };
 }
