@@ -845,7 +845,7 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
     fs.mkdirSync(path.dirname(path.join(clon, rel)), { recursive: true });
     fs.writeFileSync(path.join(clon, rel), 'a\n');
   }
-  for (const rel of ['scripts/hooks/prod-access-guard.js', '.github/workflows/ci.yml', '.claude/settings.json', 'scripts/production/install-guard.sh', '.githooks/pre-commit']) {
+  for (const rel of ['scripts/hooks/prod-access-guard.js', '.github/workflows/ci.yml', 'scripts/lib/signatures.js', 'scripts/production/install-guard.sh', '.githooks/pre-commit']) {
     const v = porton(tcg, path.join(clon, rel));
     assert.deepStrictEqual([v.action, v.kind], ['block', 'no-lane-high-risk'], `${rel}: ${JSON.stringify(v)}`);
   }
@@ -859,7 +859,7 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
   assert.match(m, /regla: produccion/);
   // por la consola, igual: también el programa de un intérprete que arma la ruta en una variable suya
   // `declarado`: un carril escrito sin su firma, que no abre el portón ni la consola
-  const consola = (command, declarado) => enHijo(tcg, `const fs=require('fs'),path=require('path');if(process.argv[4]){const f=require(${JSON.stringify(IO)}).adhocPath(process.argv[3],'s-h');fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,JSON.stringify({reason:'sin firma'}));}const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[3]});process.stdout.write(JSON.stringify(r&&r.block?{block:String(r.block)}:{pasa:true}))`, [clon, command, ...(declarado ? ['1'] : [])]);
+  const consola = (command, declarado) => enHijo(tcg, `const fs=require('fs'),path=require('path');if(process.env.UNSIGNED_LANE){const f=require(${JSON.stringify(IO)}).adhocPath(process.argv[3],'s-h');fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,JSON.stringify({reason:'sin firma'}));}const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[3]});process.stdout.write(JSON.stringify(r&&r.block?{block:String(r.block)}:{pasa:true}))`, [clon, command], declarado ? { UNSIGNED_LANE: '1' } : {});
   for (const cmd of [
     "python3 - <<'EOF'\np = 'scripts/hooks/prod-access-guard.js'\nopen(p, 'w').write('x')\nEOF",
     "sed -i '' 's/a/b/' .github/workflows/ci.yml",
