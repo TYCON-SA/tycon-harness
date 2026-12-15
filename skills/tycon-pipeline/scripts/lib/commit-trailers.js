@@ -92,10 +92,11 @@ function trailersFrom({ marker, adhoc, repo, env = {}, sameRepo = (a, b) => path
 
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
 
+// la raíz del repo, con la respuesta que comparte save-ok.js (`raizDe`, una pregunta por repo: T-1266); sin repo, o si
+// git no contestó, null. Una carpeta que no existe da null, como git: no sube hasta el repo que la contendría
 function gitTop(cwd) {
-  try {
-    return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, windowsHide: true }).trim() || null;
-  } catch (_) { return null; }
+  try { if (!fs.statSync(cwd).isDirectory()) return null; } catch (_) { return null; }
+  try { return require('./save-ok.js').raizDe(cwd) || null; } catch (_) { return null; }
 }
 
 /** Las líneas para un commit de esta sesión en `repo` (la carpeta de git). Lee el estado de la máquina. */

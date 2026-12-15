@@ -135,6 +135,47 @@ function visibleTexts(src) {
       add(s, m.index);
     }
   }
+  // 4. un mensaje partido en cadenas unidas con «+» (`'Se guarda cuando ' + 'lo confirma'`) se lee entero (T-1219): las
+  //    cadenas en orden, y lo que no es una cadena (`n`, `fila.total`, `fmt(x)`) como un hueco `{…}`. Hace falta que la
+  //    suma tenga dos cadenas: `'Total: ' + total` no se une, ni una suma sin cadenas.
+  for (const c of concatenadas(limpio)) {
+    // con los huecos afuera: `'flex items-center ' + size + ' gap-2'` sigue siendo una clase
+    if (!/\s/.test(c.text.trim()) || looksLikeCode(c.text) || looksLikeCode(c.text.replace(/\{…\}/g, ' '))) continue;
+    add(c.text, c.idx);
+  }
+  return out;
+}
+
+const LITERAL = String.raw`"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|` + '`(?:\\\\.|[^`\\\\])*`';
+// lo que no es una cadena y se suma a una: un nombre, con sus `.campo`, `?.campo`, `[i]` y `(args)` de un renglón, o un
+// número. Empieza donde empieza la palabra: sin eso, una tira larga de letras se probaría desde cada una de ellas
+const OPERANDO = `(?:${LITERAL}|(?<![\\w$])[A-Za-z_$][\\w$]*(?:\\??\\.[A-Za-z_$][\\w$]*|\\[[^\\[\\]\\n]*\\]|\\([^()\\n]*\\))*|(?<![\\w$.])\\d+(?:\\.\\d+)?)`;
+// cada cadena se lee entera, sea o no parte de una suma: si no, la comilla que cierra una (`split(',').join(' + ')`)
+// se tomaría por la que abre otra
+const SUMA = new RegExp(`(${OPERANDO}(?:\\s*\\+\\s*${OPERANDO})+)|${LITERAL}`, 'g');
+const PARTE = new RegExp(OPERANDO, 'y');
+
+/** Las sumas con dos cadenas o más: [{ text, idx }], con cada parte que no es cadena como `{…}`. */
+function concatenadas(src) {
+  const out = [];
+  let m;
+  SUMA.lastIndex = 0;
+  while ((m = SUMA.exec(src)) !== null) {
+    if (!m[1]) continue;
+    let texto = ''; let cadenas = 0; let i = 0;
+    const s = m[1];
+    while (i < s.length) {
+      const sp = s.slice(i).match(/^\s*\+?\s*/)[0].length;
+      i += sp;
+      PARTE.lastIndex = i;
+      const p = PARTE.exec(s);
+      if (!p) break;
+      const q = p[0][0];
+      if (q === '"' || q === "'" || q === '`') { texto += p[0].slice(1, -1); cadenas += 1; } else texto += '{…}';
+      i += p[0].length;
+    }
+    if (cadenas >= 2) out.push({ text: texto, idx: m.index });
+  }
   return out;
 }
 
