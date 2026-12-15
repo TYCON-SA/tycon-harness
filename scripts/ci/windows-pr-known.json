@@ -119,13 +119,6 @@
       "task": "T-1084",
       "why": "la prueba usa algo que Windows no tiene (nombres con caracteres prohibidos, chmod, pids, zsh)",
       "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:prod-guard-heredoc-readings.test.sh",
-      "task": "T-1124",
-      "why": "el freno de producción no reconoce en Windows la carpeta temporal (/tmp) ni la de la sesión (CLAUDE_JOB_DIR con \\)",
-      "match": "^\\S+ \\(exit \\d+\\)"
     }
   ]
 }

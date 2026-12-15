@@ -17,6 +17,10 @@
 #   T4b HeredocToShellOrRun_StillBlocks    — el heredoc a un shell, escrito y corrido, a una carpeta oculta, con otro
 #                                            `gh` o con un destino relativo tras un `cd` sigue saliendo 2
 #   T4c SessionFolder_OnlyAJobFolder       — la carpeta de la sesión cuenta sólo si está en `jobs/` de Claude Code
+#   T4d WindowsTempAndSessionFolder_ReadLikeGitBash — (T-1124) en Windows, `/tmp` es la temporal del usuario y la
+#                                            carpeta de la sesión llega con barras invertidas: las dos salen 0
+#   T4e WindowsTempScript_RunLater_IsRead  — (T-1124) lo escrito en `/tmp` y corrido por otro comando se lee en la
+#                                            temporal de Windows, y frena si toca producción
 #   T5 EchoWrittenAndRun_Blocks            — (T-971) lo que un echo o un printf escribe y el mismo comando corre frena
 #   T5b EchoWrittenNotRun_Passes           — lo que escriben y nada corre sigue saliendo 0
 #   T6 WrittenThenRun_OtherForms_Block     — (T-974, U1c) lo escrito y corrido por las formas que el freno no seguía: un
@@ -162,6 +166,78 @@ else no(`T4b HeredocToShellOrRun_StillBlocks: ${malos4b.map(([k, r]) => `«${k}�
 const r4c = corre(`cat > $CLAUDE_JOB_DIR/pr.md <<${q}EOF${q}\n${REGLA}\nEOF`, { CLAUDE_JOB_DIR: path.join(CASA, '.claude') });
 if (r4c.rc === 2) ok('T4c SessionFolder_OnlyAJobFolder');
 else no(`T4c SessionFolder_OnlyAJobFolder: rc=${r4c.rc}`);
+
+// T4d (T-1124): en Windows, `/tmp` es la carpeta temporal del usuario (la de os.tmpdir()) y la carpeta de la sesión llega
+// con barras invertidas. 🔴 Falla con: descartar una variable con `\`, leer `/tmp` como `C:\tmp`, no contar la temporal
+// de Windows, leer `//tmp` (una carpeta de la red) como `/tmp`, o traducir `/tmp` sin resolver antes los `..` (`/tmp/../etc/x` es `/etc/x`, no una carpeta de al lado).
+const COMO_TEMP_DE_WINDOWS = `${COMO_WINDOWS} --require ${JSON.stringify(path.join(AQUI, 'scripts', 'tests', 'fixtures', 'node-temp-like-windows.js'))}`;
+const TEMP_LAB = '/win-temp-lab/Temp';   // no existe ni se crea: está fuera de la casa y de las temporales de la Mac
+const enWindows = (cmd, entorno = {}) => corre(cmd, { NODE_OPTIONS: COMO_TEMP_DE_WINDOWS, TEMP: TEMP_LAB, CLAUDE_JOB_DIR: JOB.replace(/\//g, '\\'), ...entorno });
+const aArchivo = (destino) => `cat > ${destino} <<${q}EOF${q}\n${cuerpo}\nEOF`;
+// la sesión de laboratorio vive en `/tmp` en Linux, y la de un Windows real en `C:\…`: con TEMP en `/tmp` queda donde está
+const CASOS4D = [
+  ['carpeta de la sesión con barras invertidas', enWindows(aArchivo('$CLAUDE_JOB_DIR/tmp/pr.md'), { TEMP: '/tmp' }), 0],
+  ['/tmp es la temporal de Windows', enWindows(aArchivo('/tmp/hr-t4d/pr.md')), 0],
+  ['la temporal de Windows por su ruta', enWindows(aArchivo(`${TEMP_LAB}/hr-t4d/pr.md`)), 0],
+  ['/tmp con la temporal en una carpeta oculta', enWindows(aArchivo('/tmp/hr-t4d/pr.md'), { TEMP: path.join(CASA, '.oculta') }), 2],
+  ['/tmp/../etc con la temporal en la casa', enWindows(aArchivo('/tmp/../etc/pr.md'), { TEMP: path.join(CASA, 'Temp') }), 2],
+  ['/tmp/x/../../etc con la temporal en la casa', enWindows(aArchivo('/tmp/x/../../etc/pr.md'), { TEMP: path.join(CASA, 'Temp') }), 2],
+  ['una carpeta de la red', enWindows(aArchivo('//tmp/hr-t4d/pr.md')), 2],
+  ['una carpeta que sólo empieza como /tmp', enWindows(aArchivo('/tmpx/pr.md'), { TEMP: path.join(CASA, 'Temp') }), 2],
+  ['un guion en /tmp', enWindows(aArchivo('/tmp/hr-t4d/x.sh')), 2],
+];
+const malos4d = CASOS4D.filter(([, r, espera]) => r.rc !== espera);
+if (!malos4d.length) ok(`T4d WindowsTempAndSessionFolder_ReadLikeGitBash (${CASOS4D.length} formas)`);
+else no(`T4d WindowsTempAndSessionFolder_ReadLikeGitBash: ${malos4d.map(([k, r, espera]) => `«${k}»=${r.rc}, se espera ${espera} ${r.motivo}`).join(' · ')}`);
+
+// T4e (T-1124): lo que se escribió en `/tmp` y otro comando corre después se lee en la temporal de Windows, que es donde
+// quedó. 🔴 Falla con: buscar `C:\tmp\r.py`, no encontrarlo y darlo por inexistente, en el archivo o en la carpeta de un
+// `cd`, o no contar la temporal de Windows entre las temporales, que se leen enteras.
+// La temporal va en /var/tmp: las otras de la Mac y de Linux ya cuentan por su ruta y taparían esto último.
+const BASE_TEMP = process.platform === 'win32' ? os.tmpdir() : '/var/tmp';
+const TEMP_REAL = fs.mkdtempSync(path.join(BASE_TEMP, 'heredoc-readings-t4e-'));
+fs.mkdirSync(path.join(TEMP_REAL, 'hr'));
+fs.writeFileSync(path.join(TEMP_REAL, 'hr', 'r.py'), `import os; os.system("${REGLA.replace(/"/g, '\\"')}")\n`);
+for (const n of ['nota.md', 'guion']) fs.writeFileSync(path.join(TEMP_REAL, 'hr', n), `${REGLA}\n`);
+fs.writeFileSync(path.join(TEMP_REAL, 'hr', 'declarado.md'), `sqlcmd -S ${PROD} -Q "select 1"\n`);
+fs.writeFileSync(path.join(TEMP_REAL, 'hr', 'receta.mk'), `todo:\n\tsqlcmd -S ${PROD} -Q "select 1"\n`);
+fs.writeFileSync(path.join(TEMP_REAL, 'hr', 'package.json'), JSON.stringify({ scripts: { leer: `sqlcmd -S ${PROD} -Q "select 1"` } }));
+fs.writeFileSync(path.join(TEMP_REAL, 'hr', 'bien.py'), 'print("hola")\n');
+const corren = {
+  'python3 con la ruta': ['python3 /tmp/hr/r.py', 2],
+  'bash con la ruta': ['bash /tmp/hr/nota.md', 2],
+  'cd y python3': ['cd /tmp/hr && python3 r.py', 2],
+  '/TMP, que es la misma carpeta': ['python3 /TMP/hr/r.py', 2],
+  'la ruta con ..': ['python3 /tmp/hr/../hr/r.py', 2],
+  'cat a un shell': ['cat /tmp/hr/declarado.md | bash', 2],
+  'cd, cat y un shell': ['cd /tmp/hr && cat declarado.md | bash', 2],
+  'make con el archivo': ['make -f /tmp/hr/receta.mk todo', 2],
+  'make con la carpeta': ['make -C /tmp/hr -f receta.mk todo', 2],
+  'npm con la carpeta': ['npm --prefix /tmp/hr run leer', 2],
+  'npm con la carpeta pegada': ['npm --prefix=/tmp/hr run leer', 2],
+  'un guion que no toca una base': ['python3 /tmp/hr/bien.py', 0],
+};
+// las rutas con la letra del disco sólo existen en un Windows de verdad: `/c/…` y `C:\…`, con la carpeta
+// escrita por su nombre largo aunque TEMP traiga el corto. 🔴 Falla con: borrar las barras invertidas de la ruta
+if (path.sep === '\\') {
+  const larga = fs.realpathSync.native(path.join(TEMP_REAL, 'hr'));
+  const conBarra = larga.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`);
+  fs.writeFileSync(path.join(JOB, 'tmp', 'declarado.md'), `sqlcmd -S ${PROD} -Q "select 1"\n`);
+  Object.assign(corren, {
+    'python3 con /c/': [`python3 "${conBarra}/r.py"`, 2],
+    'cd con /c/': [`cd "${conBarra}" && python3 r.py`, 2],
+    'python3 con barras invertidas': [`python3 "${larga}\\r.py"`, 2],
+    'cd con barras invertidas': [`cd "${larga}" && python3 r.py`, 2],
+    'cd con barras invertidas, cat y un shell': [`cd "${larga}" && cat declarado.md | bash`, 2],
+    'un guion sin punto en el nombre': [`bash "${larga}\\guion"`, 2],
+    // sin TMPDIR: la casa de la prueba está adentro de esa carpeta, y otro lector lo leería igual
+    'lo de la carpeta de la sesión': [`bash "${path.join(JOB, 'tmp', 'declarado.md')}"`, 2, { TMPDIR: '' }],
+  });
+}
+const malos4e = Object.entries(corren).map(([k, [c, espera, entorno]]) => [k, enWindows(c, { TEMP: TEMP_REAL, ...entorno }), espera]).filter(([, res, espera]) => res.rc !== espera);
+if (!malos4e.length) ok(`T4e WindowsTempScript_RunLater_IsRead (${Object.keys(corren).length} formas)`);
+else no(`T4e WindowsTempScript_RunLater_IsRead: ${malos4e.map(([k, res, espera]) => `«${k}»=${res.rc}, se espera ${espera} ${res.motivo}`).join(' · ')}`);
+fs.rmSync(TEMP_REAL, { recursive: true, force: true });
 
 // T5 (T-971): lo que un echo o un printf escribe y el mismo comando corre son comandos, como el heredoc escrito y
 // corrido; lo escrito que nada corre sigue siendo texto
