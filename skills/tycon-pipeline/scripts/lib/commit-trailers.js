@@ -92,10 +92,11 @@ function trailersFrom({ marker, adhoc, repo, env = {}, sameRepo = (a, b) => path
 
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
 
+// la raíz del repo, con la respuesta que comparte save-ok.js (`raizDe`, una pregunta por repo: T-1266); sin repo, o si
+// git no contestó, null. Una carpeta que no existe da null, como git: no sube hasta el repo que la contendría
 function gitTop(cwd) {
-  try {
-    return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, windowsHide: true }).trim() || null;
-  } catch (_) { return null; }
+  try { if (!fs.statSync(cwd).isDirectory()) return null; } catch (_) { return null; }
+  try { return require('./save-ok.js').raizDe(cwd) || null; } catch (_) { return null; }
 }
 
 /** Las líneas para un commit de esta sesión en `repo` (la carpeta de git). Lee el estado de la máquina. */
@@ -141,9 +142,12 @@ function withTrailers(message, trailers) {
   return `${texto}\n\n${nuevas.join('\n')}\n`;
 }
 
-/** El comando que agrega las líneas a un archivo de mensaje: lo que el freno le dice al agente. */
-function addCommand(messageFile) {
-  return `node "${__filename}" add ${messageFile ? `"${messageFile}"` : '<archivo del mensaje>'}`;
+/**
+ * El comando que agrega las líneas a un archivo de mensaje: lo que el freno le dice al agente. Las líneas dependen del
+ * repo; con `repo`, el comando lo nombra (`--repo`) y sirve desde cualquier carpeta (T-1203).
+ */
+function addCommand(messageFile, repo) {
+  return `node "${__filename}" add ${messageFile ? `"${messageFile}"` : '<archivo del mensaje>'}${repo ? ` --repo "${repo}"` : ''}`;
 }
 
 /**
@@ -248,7 +252,7 @@ function verdictForCommit({ words, dir, sessionId, env = process.env, stateDir }
   }
   else { faltan = missingIn(m.message, esperado.trailers); porque = 'al mensaje le faltan sus líneas de rastro'; }
   if (!faltan.length) return { block: null, warn: null, source: esperado.source };
-  const como = `Escribí el mensaje en un archivo, agregale las líneas con: ${addCommand(m.file)} — y commiteá con git commit -F <ese archivo>.`;
+  const como = `Escribí el mensaje en un archivo, agregale las líneas con: ${addCommand(m.file, repo)} — y commiteá con git commit -F <ese archivo>.`;
   if (esperado.source === 'run') {
     return { block: `🔒 rastro: este commit es de una ejecución y ${porque} (${lista(faltan)}). ${como}`, warn: null, source: 'run' };
   }
@@ -256,12 +260,27 @@ function verdictForCommit({ words, dir, sessionId, env = process.env, stateDir }
 }
 
 function main(argv) {
-  const [cmd, archivo] = argv;
+  // `--repo <carpeta>`: el repo del commit; sin ella, el de la carpeta donde se corre
+  const args = [...argv];
+  const iRepo = args.indexOf('--repo');
+  const carpeta = iRepo >= 0 ? args[iRepo + 1] : null;
+  if (iRepo >= 0) {
+    if (!carpeta) { process.stderr.write('uso: --repo <carpeta del repo del commit>\n'); return 2; }
+    args.splice(iRepo, 2);
+  }
+  const [cmd, archivo] = args;
   const sesion = sessionFromEnv();
-  const repo = gitTop(process.cwd());
+  const desde = carpeta ? path.resolve(carpeta) : process.cwd();
+  const repo = gitTop(desde);
+  // sin repo no hay qué buscar: decirlo, en vez de «no agregué nada» como si no hubiera ejecución
+  if ((cmd === 'show' || (cmd === 'add' && archivo)) && !repo) {
+    process.stderr.write(`${desde} no está en un repo de git: las líneas dependen del repo del commit. Corrélo desde la carpeta del repo o con --repo <carpeta del repo>\n`);
+    return 2;
+  }
+  const sinEjecucion = (que) => `sin ejecución de esta sesión en ${repo}: ${que}${carpeta ? '' : ' (las líneas dependen del repo: si el commit es de otro, corrélo con --repo <carpeta del repo>)'}\n`;
   if (cmd === 'show') {
     const r = expectedFor({ repo, sessionId: sesion });
-    if (!r.trailers.length) { process.stdout.write('sin ejecución de esta sesión en este repo: no lleva líneas\n'); return 0; }
+    if (!r.trailers.length) { process.stdout.write(sinEjecucion('no lleva líneas')); return 0; }
     process.stdout.write(`${r.trailers.map(([k, v]) => `${k}: ${v}`).join('\n')}\n`);
     return 0;
   }
@@ -269,12 +288,12 @@ function main(argv) {
     let texto;
     try { texto = fs.readFileSync(archivo, 'utf8'); } catch (e) { process.stderr.write(`no pude leer ${archivo}: ${e.code || e.message}\n`); return 2; }
     const r = expectedFor({ repo, sessionId: sesion });
-    if (!r.trailers.length) { process.stdout.write('sin ejecución de esta sesión en este repo: no agregué nada\n'); return 0; }
+    if (!r.trailers.length) { process.stdout.write(sinEjecucion('no agregué nada')); return 0; }
     fs.writeFileSync(archivo, withTrailers(texto, r.trailers));
     process.stdout.write(`agregué ${r.trailers.length} línea(s) de rastro a ${archivo}\n`);
     return 0;
   }
-  process.stderr.write('uso: commit-trailers.js add <archivo del mensaje> | show\n');
+  process.stderr.write('uso: commit-trailers.js add <archivo del mensaje> [--repo <carpeta>] | show [--repo <carpeta>]\n');
   return 2;
 }
 

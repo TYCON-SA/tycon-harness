@@ -8,6 +8,10 @@
  * vale sólo si el dueño la confirmó (`confirm-designation`: con un click en la pestaña de la sesión designada, o en su
  * terminal). Ninguna firma sale de una cita en la conversación.
  *
+ * En el modo suspendido (`approvals.suspended_until`, suspension.js), en un repo de su lista (`repo`, la carpeta de la
+ * sesión que pide), la firma puede ser cualquiera, salvo las que siguen del dueño (`SIGUEN_DEL_DUENO`): las otras llaves
+ * quedan.
+ *
  * Todo se lee de la casa de la cuenta (`real-home.js`), nunca de `HOME`, `USERPROFILE` ni de una variable `TYCON_*`:
  * el agente puede poner esas variables. Cada dependencia entra por parámetro.
  *
@@ -117,7 +121,8 @@ function profileLists({ env = process.env, home, arnes } = {}) {
   const r = require('./tycon-config.js').cargar({ env, home, ...(arnes ? { arnes } : {}) });
   // un archivo roto o una lista de firmas retirada por el validador no se lee como «sin owner_only»: sin la lista que
   // veta, la delegación no se decide
-  const roto = (r.errores || []).find((e) => e.clave == null || /^approvals(\.|$)/.test(String(e.clave)));
+  // la suspensión mal escrita sólo deja de suspender (suspension.js): no apaga las demás firmas
+  const roto = (r.errores || []).find((e) => e.clave == null || (/^approvals(\.|$)/.test(String(e.clave)) && String(e.clave) !== 'approvals.suspended_until'));
   if (roto) throw new Error(`${roto.clave || roto.archivo}: ${roto.motivo}`);
   return { approvals: (r.valores && r.valores.approvals) || {} };
 }
@@ -155,16 +160,27 @@ function delegadaDeFabrica(firma, { env, home, arnes, perfil } = {}) {
  * ni la story de una ejecución abierta de `sesion`. `estado`: la carpeta del estado de la casa. Inyectables:
  * `perfil()` → las listas (`{ delegated_signing, owner_only, delegated_machines }`), `huella()` → `{ huella }` o `{ error }`.
  */
-function delegaSinVentana({ firma, sesion, destino, home, estado, env, arnes, perfil, huella } = {}) {
+function delegaSinVentana({ firma, sesion, destino, home, estado, env, arnes, perfil, huella, repo } = {}) {
   const no = (motivo) => ({ ok: false, motivo });
   if (!sesion || !destino) return no('sin la sesión del pedido y la destino no se delega');
-  // su constancia nombra al dueño en la huella: aunque el perfil la liste, no tiene vía delegada
-  if (firma === 'adversarial-skip') return no('saltear el pase adversarial es sólo del dueño: no se delega');
-  if (NUNCA_DELEGABLES.has(firma)) return no(NUNCA_DELEGABLES.get(firma));
+  // el modo suspendido (suspension.js, `approvals.suspended_until`): hasta la fecha y en sus repos, la coordinadora firma
+  // cualquier firma, salvo las que siguen del dueño; las demás llaves (la máquina, la designación confirmada, otra sesión) quedan
+  const SUS = require('./suspension.js');
+  let susp = { activa: false };
+  try { susp = SUS.vigente(perfil ? perfil() : profileLists({ env, home, arnes }).approvals); } catch (_) { /* sin perfil, no rige */ }
+  // rige sólo en los repos que nombra; `repo` es la carpeta de la sesión que pide la firma, y sin ella no rige
+  if (susp.activa && !SUS.rigeEn(susp, repo)) susp = { activa: false };
+  const suspendida = susp.activa ? { suspendida: susp.hasta } : {};
+  if (susp.activa && SUS.SIGUEN_DEL_DUENO.includes(firma)) return no(`«${firma}» sigue siendo sólo del dueño también en el modo suspendido: no se delega`);
   const cat = require('./signatures.js');
-  // del nivel 2 se delegan sólo las excepciones de trámite; lo demás, y todo el nivel 3, es sólo del dueño aunque un
-  // perfil lo liste (el lector del perfil ya lo saca: esto cubre a quien lee la lista sin ese lector)
-  if (!cat.delegable(firma)) return no(`«${firma}» es sólo del dueño: no se delega`);
+  if (!susp.activa) {
+    // su constancia nombra al dueño en la huella: aunque el perfil la liste, no tiene vía delegada
+    if (firma === 'adversarial-skip') return no('saltear el pase adversarial es sólo del dueño: no se delega');
+    if (NUNCA_DELEGABLES.has(firma)) return no(NUNCA_DELEGABLES.get(firma));
+    // del nivel 2 se delegan sólo las excepciones de trámite; lo demás, y todo el nivel 3, es sólo del dueño aunque un
+    // perfil lo liste (el lector del perfil ya lo saca: esto cubre a quien lee la lista sin ese lector)
+    if (!cat.delegable(firma)) return no(`«${firma}» es sólo del dueño: no se delega`);
+  }
   // el nombre de una sesión sin mirar mayúsculas: en un disco que no las distingue, `SES` y `ses` son el mismo marcador
   if (String(destino).toLowerCase() === String(sesion).toLowerCase()) return no('la sesión que implementa no se firma sola sin ventana');
   let a;
@@ -176,11 +192,13 @@ function delegaSinVentana({ firma, sesion, destino, home, estado, env, arnes, pe
   const ids = (v, o) => (Array.isArray(v) ? v : typeof v === 'string' ? [v] : []).flatMap((x) => cat.expand(x, o));
   const malFormada = ['owner_only', 'delegated_signing', 'delegated_machines'].find((k) => a[k] != null && !Array.isArray(a[k]) && !(k !== 'delegated_machines' && typeof a[k] === 'string'));
   if (malFormada) return no(`no pude leer approvals.${malFormada} del perfil: no es una lista`);
-  if (ids(a.owner_only, { restringe: true }).includes(firma)) return no(`«${firma}» es sólo del dueño (approvals.owner_only)`);
-  // las de DELEGADAS_POR_DEFECTO las firma la coordinadora aunque el perfil no las nombre; owner_only ya las vetó arriba
-  if (!ids(a.delegated_signing).includes(firma) && !cat.DELEGADAS_POR_DEFECTO.includes(firma)) return no(`el perfil del equipo no delega «${firma}» (approvals.delegated_signing)`);
-  // lo que el perfil subió con approvals.levels deja de delegarse (lo saca también su lector)
-  if (a.levels && typeof a.levels === 'object' && !cat.delegable(firma, a.levels)) return no(`«${firma}» es sólo del dueño: el perfil le subió el nivel (approvals.levels)`);
+  if (!susp.activa) {
+    if (ids(a.owner_only, { restringe: true }).includes(firma)) return no(`«${firma}» es sólo del dueño (approvals.owner_only)`);
+    // las de DELEGADAS_POR_DEFECTO las firma la coordinadora aunque el perfil no las nombre; owner_only ya las vetó arriba
+    if (!ids(a.delegated_signing).includes(firma) && !cat.DELEGADAS_POR_DEFECTO.includes(firma)) return no(`el perfil del equipo no delega «${firma}» (approvals.delegated_signing)`);
+    // lo que el perfil subió con approvals.levels deja de delegarse (lo saca también su lector)
+    if (a.levels && typeof a.levels === 'object' && !cat.delegable(firma, a.levels)) return no(`«${firma}» es sólo del dueño: el perfil le subió el nivel (approvals.levels)`);
+  }
   let fp;
   try { fp = (huella || (() => require('./machine-id.js').huella()))(); } catch (e) { return no(`no pude leer la huella de esta máquina (${e.message})`); }
   if (!fp || fp.error || !fp.huella) return no(`no pude leer la huella de esta máquina: ${(fp && fp.error) || 'sin huella'}`);
@@ -206,6 +224,9 @@ function delegaSinVentana({ firma, sesion, destino, home, estado, env, arnes, pe
   const suya = propia ? storyDe(destino) : null;
   if (suya === undefined) return no('no pude leer el marcador de la sesión destino');
   if (propia && suya === propia) return no('la sesión destino trabaja la misma story que la ejecución abierta de la sesión del pedido');
+  // suspendido, la coordinadora firma también lo que de costumbre espera a una persona (el tope de retomas, la ejecución
+  // detenida, el camino corto de riesgo alto)
+  if (susp.activa) return { ok: true, maquina: fp.huella, ...suspendida };
   // el marcador de la sesión destino: null si no hay, undefined si no se lee
   const marcadorDe = (sid) => { try { return JSON.parse(fs.readFileSync(path.join(estado, 'active', `${safeSid(sid)}.json`), 'utf8')); } catch (e) { return e.code === 'ENOENT' ? null : undefined; } };
   // volver al modo autónomo: con el tope de retomas de esa historia hecho, la decide una persona

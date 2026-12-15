@@ -135,12 +135,15 @@ function tramos(cmd, shell) {
       while (pendientes.length) {
         const h = pendientes.shift();
         const cuerpo = [];
+        const desde = i + 1;
         let j = i + 1;
+        let cerrado = false;
         for (;;) {
           const k = cmd.indexOf('\n', j);
           const linea = cmd.slice(j, k < 0 ? cmd.length : k);
           if ((h.tabs ? linea.replace(/^\t+/, '') : linea) === h.fin || k < 0) {
             if (linea !== h.fin && k < 0) cuerpo.push(linea);
+            cerrado = (h.tabs ? linea.replace(/^\t+/, '') : linea) === h.fin;
             i = k < 0 ? cmd.length : k;
             break;
           }
@@ -149,6 +152,8 @@ function tramos(cmd, shell) {
         }
         const texto = cuerpo.join('\n');
         h.tramo.heredocs.push(texto);
+        // dónde está el cuerpo en el comando (sin el renglón del delimitador), para quitar el texto que sólo se escribe
+        (h.tramo.cuerpos = h.tramo.cuerpos || []).push({ desde, hasta: cerrado ? j : cmd.length, citado: h.citado, cerrado });
         // sin comillas en el delimitador, el shell expande el cuerpo: sus `$(…)` corren
         if (!h.citado) subs.push(...sustituciones(texto));
       }
@@ -360,6 +365,72 @@ function leerFirma(cmd) {
   if (l.ilegible) return 'ilegible';
   if (!l.nombra || l.todoLee) return 'lee';
   return soloLaNombra(texto) ? 'lee' : 'corre';
+}
+
+// ── un texto que sólo se escribe a un archivo no es un comando ───────────────────────────────────────────────────────
+// Un heredoc con el delimitador entre comillas (el shell no expande nada adentro) que recibe `cat` para escribirlo a un
+// documento `.md` con ruta absoluta no corre lo que dice su texto: un encargo o una guía que cita la firma de emergencia
+// o su biblioteca es dato. Sólo a un `.md` (hay `.txt` que una herramienta corre, como `CMakeLists.txt`) y con ruta
+// absoluta (una relativa el freno no la busca donde corre el shell): así el comando no deja escrito un guion, un gancho
+// ni una configuración. Lo que no ve, como antes con cualquier copia hecha en otro comando: un archivo escrito acá y
+// corrido en el siguiente (`bash a.md`), que no nombra la firma; para eso la firma mira quién la lanzó. Un programa
+// (python, node) que escribe el texto no cuenta: lo que puede correr por dentro no se termina de leer (las vueltas de
+// revisión de T-1232 encontraron siempre otra forma), y para eso está la herramienta de edición. Los demás tramos del comando tienen que ser de los que no corren nada (`tramoQueNoLaCorre`) y ninguno git,
+// que lee su configuración y sus ganchos. Lo dudoso no se quita: el freno mira el comando entero, como siempre.
+function heredocQueSoloSeEscribe(tr) {
+  const cuerpos = tr.cuerpos || [];
+  if (!cuerpos.length || cuerpos.some((c) => !c.citado || !c.cerrado)) return false;
+  let p = tr.palabras;
+  while (p.length && p[0].literal && PALABRAS_DEL_SHELL.has(p[0].texto)) p = p.slice(1);
+  if (!p.length || p.some((x) => !x.literal)) return false;
+  const w = p.map((x) => x.texto);
+  if (w[0] !== 'cat') return false;
+  // `cat > archivo` o `cat >> archivo`: la redirección y su destino, nada más
+  const destino = w.length === 3 && /^>>?$/.test(w[1]) ? w[2] : w.length === 2 ? (/^>>?([^<>]+)$/.exec(w[1]) || [])[1] : null;
+  if (!destino || /[<>]/.test(destino) || !/^\/.*\.md$/i.test(destino)) return false;
+  return destinoComun(destino);
+}
+
+// El destino, si ya existe, es un archivo común con un solo nombre: un `a.md` que es un enlace (`ln -s run.sh a.md`)
+// escribe en otro archivo, que se puede correr. Sólo letras, números, `.`, `_`, `-` y `/`: con cualquier otro signo el
+// shell puede leer otra ruta (`li[n]k.md` es `link.md`, `~` es la casa); con `..`, dudosa: frena
+function destinoComun(destino) {
+  const fs = require('fs');
+  if (!/^[A-Za-z0-9._/-]+$/.test(destino) || /(^|\/)\.\.(\/|$)/.test(destino)) return false;
+  let st;
+  try { st = fs.lstatSync(destino); } catch (e) { return e && e.code === 'ENOENT'; }
+  return st.isFile() && st.nlink === 1;
+}
+
+/**
+ * El comando sin el cuerpo de los heredocs que sólo se escriben (ver arriba), o null si no tiene ninguno o hay algo que
+ * no se entiende. Con el cuerpo quitado queda `<<'EOF'` y el renglón del delimitador: el resto del comando, tal cual.
+ */
+function sinTextosQueSeEscriben(cmd) {
+  const texto = String(cmd);
+  if (texto.includes('\r') || HEREDOC_QUE_NO_SE_LEE.test(texto)) return null;
+  // las redirecciones que tiran la salida, con espacios del mismo largo: los lugares de los cuerpos siguen valiendo
+  const sinInocuas = texto.replace(REDIRECCION_INOCUA, (m, a) => a + ' '.repeat(m.length - a.length));
+  let t;
+  try { t = tramos(sinInocuas, 'bash'); } catch { return null; }
+  if (t.abierta || t.subs.length) return null;
+  const quitar = [];
+  const mandan = new Set(t.tramos.map((tr) => tr.desde).filter(Boolean));
+  for (const tr of t.tramos) {
+    // un heredoc que sale por un caño, o que recibe uno, lo lee otro programa
+    if (heredocQueSoloSeEscribe(tr) && !tr.desde && !mandan.has(tr)) { quitar.push(...tr.cuerpos); continue; }
+    if ((tr.cuerpos || []).length || !tramoQueNoLaCorre(tr)) return null;
+    // git lee su configuración, sus ganchos y sus atributos del repo: el texto escrito al lado puede ser uno de ellos
+    // (`diff.external`, `.git/hooks/…`), y hasta `git diff` lo corre
+    const w = tr.palabras.map((x) => x.texto).filter((x, i, a) => !(PALABRAS_DEL_SHELL.has(x) && a.slice(0, i).every((y) => PALABRAS_DEL_SHELL.has(y))));
+    if (w.length && base(w[0]) === 'git') return null;
+    // con un cambio de carpeta, el destino del heredoc no es el que mira `destinoComun`
+    if (w.length && /^(cd|pushd|popd)$/.test(base(w[0]))) return null;
+  }
+  if (!quitar.length) return null;
+  let out = texto;
+  for (const c of quitar.sort((a, b) => b.desde - a.desde)) out = out.slice(0, c.desde) + out.slice(c.hasta);
+  return out;
 }
 
 // ── nombrarla como dato no es usarla ─────────────────────────────────────────────────────────────────────────────────
@@ -992,11 +1063,19 @@ function detalleDeLaLlamada(llamada) {
   return detalleDelRojoEsperado(control, pruebas.split(','), fecha);
 }
 
-module.exports = { llamadas, escapeDe, lectorDeBanderas, salidaPerdida, tramos, detalleDelRojoEsperado, detalleDeLaLlamada, leerFirma, PIPELINE_LEE, PIPELINE_LISTA };
+module.exports = { llamadas, escapeDe, lectorDeBanderas, salidaPerdida, tramos, detalleDelRojoEsperado, detalleDeLaLlamada, leerFirma, sinTextosQueSeEscriben, PIPELINE_LEE, PIPELINE_LISTA };
 
 // El freno de seguridad pregunta por acá, con el comando en la entrada. Sin respuesta clara, ese freno frena.
 if (require.main === module && process.argv[2] === '--sign-gate') {
   let respuesta = '?';
   try { respuesta = { lee: '0', corre: '1', ilegible: '?' }[leerFirma(require('fs').readFileSync(0, 'utf8'))]; } catch { /* queda «no se sabe» */ }
   process.stdout.write(`firma=${respuesta}\n`);
+}
+
+// El mismo freno pregunta qué queda del comando sin los textos que sólo se escriben: `sin-textos=1` y el resto, o
+// `sin-textos=0` si no hay nada que quitar o no se entiende (y el freno mira el comando entero)
+if (require.main === module && process.argv[2] === '--without-written-text') {
+  let resto = null;
+  try { resto = sinTextosQueSeEscriben(require('fs').readFileSync(0, 'utf8')); } catch { /* queda «no se sabe» */ }
+  process.stdout.write(resto === null ? 'sin-textos=0\n' : `sin-textos=1\n${resto}`);
 }

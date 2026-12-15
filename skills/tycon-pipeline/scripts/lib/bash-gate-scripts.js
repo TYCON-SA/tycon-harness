@@ -1168,8 +1168,7 @@ function borraEjecucionAbierta(event) {
     for (let v = x; x <= y ? v <= y : v >= y; v += x <= y ? 1 : -1) out.push(num ? String(v) : String.fromCharCode(v));
     return `{${out.join(',')}}`;
   });
-  // `$PWD` y `$(pwd)` son la carpeta del comando; una ruta que no se resuelve se mira por su parte fija de adelante
-  // (`../wt-$X` mira `..`): lo que se borra está adentro de esa carpeta
+  // `$PWD` y `$(pwd)` son la carpeta del comando; una ruta sin resolver se mira por su parte fija (`../wt-$X` mira `..`)
   const fija = (raw) => {
     const i = String(raw).search(/[$`]/);
     if (i <= 0) return null;
@@ -1190,13 +1189,15 @@ function borraEjecucionAbierta(event) {
   const esCarpeta = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
   const carpetas = new Set();
   const comodines = [];
+  const apr = new Set();
   for (const desde of cwds) {
     for (const d of rutas) {
       for (const raw of expandirLlaves(conRangos(d.raw))) {
         const r = resolver(raw, d.base, desde);
         if (!r.abs) continue;
-        // un comodín no se expande (la lista tiene tope y su orden depende del disco): se compara con cada ejecución
+        // un comodín no se expande: se compara con cada ejecución
         if (/[*?[]/.test(r.abs)) comodines.push(r.abs);
+        else if (r.aproximada) { if (esCarpeta(r.abs)) apr.add(r.abs); }
         else if (esCarpeta(r.abs)) carpetas.add(r.abs);
       }
     }
@@ -1204,7 +1205,7 @@ function borraEjecucionAbierta(event) {
   const sid = resolveSessionId(event?.session_id);
   const via = `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}`;
   const frena = (texto, reason, story) => {
-    // el registro se carga recién al frenar: una falla suya no cambia lo que pasa sin frenar
+    // el registro se carga recién al frenar
     try { const io = require('./story-gate-io.js'); io.appendLog(io.DEFAULT_STATE_DIR, 'gates.log', sid, { name: 'story-gate', status: 'blocked', kind: 'borra-ejecucion-abierta', via, story: story || null, reason }); } catch { /* el registro no traba el freno */ }
     return { block: texto + '\n' };
   };
@@ -1218,8 +1219,7 @@ function borraEjecucionAbierta(event) {
       else for (const c of r.carpetas) carpetas.add(c);
     }
   }
-  // una constancia firmada (de control o de una exención) y sin commitear vive sólo en esa carpeta: sacarla borra la firma del dueño, y
-  // `git worktree remove` sugiere `--force` justamente por ella
+  // una constancia firmada sin commitear vive sólo en esa carpeta: sacarla borra la firma
   for (const c of carpetas) {
     const sueltas = constanciasSinCommitear(c);
     if (sueltas.length) {
@@ -1228,7 +1228,7 @@ function borraEjecucionAbierta(event) {
       `saca una constancia sin commitear: ${sueltas.join(', ')}`);
     }
   }
-  if (!carpetas.size && !motivos.length && !comodines.length) return null;
+  if (!carpetas.size && !motivos.length && !comodines.length && !apr.size) return null;
   const or = require('./open-runs.js');
   const r = or.abiertasDentro([...carpetas], { comodines });
   if (!r.ok) {
@@ -1237,6 +1237,9 @@ function borraEjecucionAbierta(event) {
   if (r.abiertas.length) {
     return frena(cartelBorraAbierta(r.abiertas, sid, via), `borra o mueve la carpeta de ${r.abiertas.map((a) => `la ejecución de la story ${a.story} (sesión ${a.sesion})`).join(', ')}`, r.abiertas[0].story);
   }
+  // `../$w`: con una ejecución abierta adentro, frena sin nombrarla
+  const a = apr.size && or.abiertasDentro([...apr]);
+  if (a && (!a.ok || a.abiertas.length)) return frena(`🔒 RUTA CON UNA VARIABLE — ${via}: no sé qué carpeta es, y adentro ${a.ok ? 'hay' : 'quizás hay'} una ejecución abierta. Escribí cada ruta entera, sin variables.`, 'ruta con variable');
   if (motivos.length) {
     // sin saber qué se poda, pesa sólo si hay alguna ejecución abierta en la máquina
     const todas = or.hayAbiertas();

@@ -13,6 +13,11 @@
  *   T7 · la rutina pasa, también en un valor solo y con `off`.
  *   T8 · el comando: sin perfil lo dice y sale 0; con uno que delega de más sale 1; ilegible sale 2.
  *   T9 · el perfil real, si la capa del equipo está encima, pasa.
+ *   T11 · una suspensión a más de 7 días, o sin repos, no pasa la validación.
+ *   suspension T1-T6 · el modo suspendido: la fecha a 7 días o menos, vence sola, rige sólo en el repo de la lista (por su
+ *        origin, sin dejarse engañar por variables de git), y la coordinadora firma ahí todo menos lo que sigue del dueño.
+ *
+ * stable-data: las fechas de la suspensión se cuentan desde el día en que corre la prueba; ninguna es fija.
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -131,4 +136,160 @@ test('niveles T9 Perfil_ElDelEquipo_Pasa', (t) => {
   if (!real) { t.skip('sin la capa del equipo encima: lo mide la validación del repo de mantenimiento'); return; }
   const r = check(JSON.parse(fs.readFileSync(real, 'utf8')));
   assert.deepStrictEqual(r.rejected, [], `${path.basename(real)} delega de más`);
+});
+
+// niveles T11 Perfil_SuspensionLejana_Rechaza
+// 🔴 Falla con: un perfil que suspende los controles por más de 7 días y el validador lo deja pasar.
+test('niveles T11 Perfil_SuspensionLejana_Rechaza', () => {
+  const dayPlus = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const conSuspension = (until) => ({ approvals: { delegated_signing: ['plan-approval'], suspended_until: { until, repos: ['tycon-harness'] } } });
+  assert.strictEqual(check(conSuspension(dayPlus(7))).suspension, undefined, 'a 7 días pasa');
+  assert.match(check(conSuspension(dayPlus(8))).suspension, /a 8 días/);
+  assert.match(check({ approvals: { suspended_until: { until: dayPlus(2) } } }).suspension, /repos/);
+  assert.strictEqual(check(perfil(['plan-approval'])).suspension, undefined, 'sin la opción no dice nada');
+});
+
+// ── El modo suspendido (`approvals.suspended_until`, scripts/lib/suspension.js) ─────────────────────────────
+const SUS = require(path.join(RAIZ, 'scripts', 'lib', 'suspension.js'));
+const DSC = require(path.join(RAIZ, 'scripts', 'lib', 'delegated-signing.js'));
+const { execFileSync } = require('child_process');
+
+/** El día de hoy más `n` días, como AAAA-MM-DD, en la hora de la máquina. */
+function dayPlus(n) {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function tempDir(t, prefix) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  return d;
+}
+
+/** Una carpeta con git y su origin apuntando a `nombre`. */
+function repoNamed(t, nombre) {
+  const d = tempDir(t, 'sus-repo-');
+  execFileSync('git', ['init', '-q', d], { stdio: 'ignore', windowsHide: true });
+  execFileSync('git', ['-C', d, 'remote', 'add', 'origin', `https://github.com/acme/${nombre}.git`], { stdio: 'ignore', windowsHide: true });
+  return d;
+}
+
+// suspension T1 Suspension_ValeSoloA7DiasOMenos
+// 🔴 Falla con: una suspensión a 30 días aceptada, o una vencida que rompe el perfil el día después.
+test('suspension T1 Suspension_ValeSoloA7DiasOMenos', () => {
+  const repos = ['tycon-harness'];
+  assert.strictEqual(SUS.motivo({ until: dayPlus(7), repos }), null, 'a 7 días vale');
+  assert.strictEqual(SUS.motivo({ until: dayPlus(0), repos }), null, 'hoy vale');
+  assert.strictEqual(SUS.motivo({ until: dayPlus(-3), repos }), null, 'vencida vale: no hace nada');
+  assert.match(SUS.motivo({ until: dayPlus(8), repos }), /a 8 días/);
+  assert.match(SUS.motivo({ until: '2026-02-30', repos }), /fecha/);
+  assert.match(SUS.motivo({ until: dayPlus(1) }), /repos/);
+  assert.match(SUS.motivo({ until: dayPlus(1), repos: [] }), /repos/);
+  assert.match(SUS.motivo(dayPlus(1)), /objeto/);
+  assert.match(SUS.motivo({ until: dayPlus(1), repos, extra: 1 }), /extra/);
+});
+
+// suspension T2 Suspension_VenceSola
+// 🔴 Falla con: una suspensión que sigue al día siguiente de su fecha, o que no rige el último día.
+test('suspension T2 Suspension_VenceSola', () => {
+  const repos = ['tycon-harness'];
+  assert.strictEqual(SUS.vigente({ suspended_until: { until: dayPlus(0), repos } }).activa, true, 'el último día rige');
+  assert.strictEqual(SUS.vigente({ suspended_until: { until: dayPlus(-1), repos } }).activa, false, 'al día siguiente ya no');
+  assert.strictEqual(SUS.vigente({ suspended_until: { until: dayPlus(9), repos } }).activa, false, 'una lejana no rige');
+  assert.strictEqual(SUS.vigente({}).activa, false, 'sin la opción no rige');
+});
+
+// suspension T3 Suspension_ElRepoPorSuOrigin
+// 🔴 Falla con: un repo de producto suspendido, o el del arnés no reconocido desde una copia con otro nombre.
+test('suspension T3 Suspension_ElRepoPorSuOrigin', (t) => {
+  const susp = { activa: true, hasta: dayPlus(2), repos: ['tycon-harness'] };
+  assert.strictEqual(SUS.rigeEn(susp, repoNamed(t, 'tycon-harness')), true);
+  assert.strictEqual(SUS.rigeEn(susp, repoNamed(t, 'acme-product')), false, 'un repo de producto no');
+  assert.strictEqual(SUS.rigeEn(susp, tempDir(t, 'sus-nogit-')), false, 'sin git no');
+  assert.strictEqual(SUS.rigeEn(susp, null), false, 'sin carpeta no');
+  assert.strictEqual(SUS.rigeEn({ ...susp, activa: false }, repoNamed(t, 'tycon-harness')), false, 'vencida no');
+});
+
+const HUELLA = 'a1b2c3d4e5f60718';
+const COORD = 'ses-coord';
+const DESTINO = 'ses-a';
+
+/** El estado de una máquina con la coordinadora designada y confirmada. */
+function stateWithCoordinator(t) {
+  const estado = tempDir(t, 'sus-state-');
+  const ahora = new Date();
+  const d = { name: 'relay-designation', status: 'ok', ts: new Date(ahora.getTime() - 3600e3).toISOString(), sesion: COORD, rol: 'coordinadora', quien: 'dueño', cita: 'Esta sesión es la coordinadora' };
+  fs.writeFileSync(path.join(estado, 'gates.log'), `${JSON.stringify(d)}\n${JSON.stringify(DSC.confirmationRecord(d, new Date(ahora.getTime() - 3500e3).toISOString()))}\n`);
+  return estado;
+}
+
+// suspension T4 Suspension_LaCoordinadoraFirmaSoloEnElRepoDeLaLista
+// 🔴 Falla con: la coordinadora firmando lo sensible en un repo de producto, o lo que sigue del dueño aun suspendido.
+test('suspension T4 Suspension_LaCoordinadoraFirmaSoloEnElRepoDeLaLista', (t) => {
+  const estado = stateWithCoordinator(t);
+  const home = tempDir(t, 'sus-home-');
+  const base = { relay_session: 'coordinadora', delegated_signing: ['plan-approval'], owner_only: ['adversarial-skip', 'escape:DOD_BYPASS'],
+    delegated_machines: [{ id: HUELLA, label: 'Mac de prueba' }] };
+  const conSuspension = (until) => ({ ...base, suspended_until: { until, repos: ['tycon-harness'] } });
+  const arnes = repoNamed(t, 'tycon-harness');
+  const producto = repoNamed(t, 'acme-product');
+  const firma = (id, perfil, repo) => DSC.delegaSinVentana({ firma: id, sesion: COORD, destino: DESTINO, home, estado, repo,
+    perfil: () => perfil, huella: () => ({ huella: HUELLA }) });
+  const sensibles = ['runtime-waiver', 'adversarial-skip', 'escape:DOD_BYPASS', 'review-skip', 'extra-round', 'escape:advisors_exempt'];
+  for (const id of sensibles) {
+    const r = firma(id, conSuspension(dayPlus(3)), arnes);
+    assert.strictEqual(r.ok, true, `${id}: ${r.motivo}`);
+    assert.strictEqual(r.suspendida, dayPlus(3));
+    assert.strictEqual(firma(id, conSuspension(dayPlus(3)), producto).ok, false, `${id} en un repo de producto sigue como siempre`);
+    assert.strictEqual(firma(id, conSuspension(dayPlus(3)), undefined).ok, false, `${id} sin carpeta sigue como siempre`);
+    assert.strictEqual(firma(id, conSuspension(dayPlus(-1)), arnes).ok, false, `${id} vencida sigue como siempre`);
+    assert.strictEqual(firma(id, base, arnes).ok, false, `${id} sin la opción sigue como siempre`);
+  }
+  for (const id of SUS.SIGUEN_DEL_DUENO) {
+    const r = firma(id, conSuspension(dayPlus(3)), arnes);
+    assert.strictEqual(r.ok, false, `${id} sigue del dueño`);
+  }
+  // las otras llaves quedan: una máquina fuera de la lista no firma aunque esté suspendido
+  const otraMaquina = DSC.delegaSinVentana({ firma: 'runtime-waiver', sesion: COORD, destino: DESTINO, home, estado, repo: arnes,
+    perfil: () => conSuspension(dayPlus(3)), huella: () => ({ huella: 'ffffffffffffffff' }) });
+  assert.strictEqual(otraMaquina.ok, false);
+  // y la coordinadora no se firma a sí misma
+  assert.strictEqual(DSC.delegaSinVentana({ firma: 'runtime-waiver', sesion: COORD, destino: COORD, home, estado, repo: arnes,
+    perfil: () => conSuspension(dayPlus(3)), huella: () => ({ huella: HUELLA }) }).ok, false);
+});
+
+// suspension T5 Suspension_ElLectorDelPerfil
+// 🔴 Falla con: la opción leída desde la máquina (el agente se suspendería los controles), o una fecha lejana aceptada.
+test('suspension T5 Suspension_ElLectorDelPerfil', (t) => {
+  const cfg = require(path.join(RAIZ, 'scripts', 'lib', 'tycon-config.js'));
+  assert.ok(require(path.join(RAIZ, 'scripts', 'lib', 'profile-only.js')).includes('approvals.suspended_until'), 'sólo del perfil');
+  const arnes = tempDir(t, 'sus-arnes-');
+  const home = tempDir(t, 'sus-casa-');
+  const escribir = (valor) => fs.writeFileSync(path.join(arnes, 'team-profile.json'), JSON.stringify({ approvals: { suspended_until: valor } }));
+  escribir({ until: dayPlus(5), repos: ['tycon-harness'] });
+  const r = cfg.cargar({ arnes, home, env: {} });
+  assert.deepStrictEqual(r.errores, []);
+  assert.deepStrictEqual(SUS.delPerfil({ arnes, home, env: {} }), { activa: true, hasta: dayPlus(5), repos: ['tycon-harness'] });
+  escribir({ until: dayPlus(20), repos: ['tycon-harness'] });
+  const lejana = cfg.cargar({ arnes, home, env: {} });
+  assert.ok(lejana.errores.some((e) => e.clave === 'approvals.suspended_until' && /a 20 días/.test(e.motivo)), JSON.stringify(lejana.errores));
+  assert.strictEqual(SUS.delPerfil({ arnes, home, env: {} }).activa, false);
+});
+
+// suspension T6 Suspension_NiVariablesDeGitNiFechaRota
+// 🔴 Falla con: un repo de producto que se hace pasar por el arnés con variables de git, o una fecha lejana que apaga
+// todas las firmas delegadas.
+test('suspension T6 Suspension_NiVariablesDeGitNiFechaRota', (t) => {
+  const producto = repoNamed(t, 'acme-product');
+  const antes = { ...process.env };
+  t.after(() => { for (const k of Object.keys(process.env)) if (!(k in antes)) delete process.env[k]; Object.assign(process.env, antes); });
+  Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'remote.origin.url', GIT_CONFIG_VALUE_0: 'https://github.com/acme/tycon-harness.git' });
+  assert.strictEqual(SUS.nombreDelRepo(producto), 'acme-product');
+  const arnes = tempDir(t, 'sus-arnes-');
+  const home = tempDir(t, 'sus-casa-');
+  fs.writeFileSync(path.join(arnes, 'team-profile.json'), JSON.stringify({ approvals: { relay_session: 'coordinadora', delegated_signing: ['plan-approval'],
+    suspended_until: { until: dayPlus(9), repos: ['tycon-harness'] } } }));
+  const listas = DSC.profileLists({ arnes, home, env: {} });
+  assert.deepStrictEqual(listas.approvals.delegated_signing, ['plan-approval'], 'las demás firmas se siguen leyendo');
 });

@@ -1249,6 +1249,46 @@ test('Seal_BatchStatusFieldsAfterRound_ArePaperwork @story-8.270 @ac-5 — el es
   assert.deepStrictEqual(d, { files: [], papeleo: [HISTORIA_870], deMain: [] });
 });
 
+// 🔴 Falla con: cerrar la tanda en done (los pendientes pasan a `acs`, `tasks` y `tests`) contado como código cambiado
+// después de la vuelta (T-1189). Cubrir algo que no estaba en la tanda, o sacar algo de lo cubierto, sigue contando.
+test('T1189-Seal_BatchPendingMovedToCovered_IsPaperwork — mover lo pendiente a lo cubierto de la misma tanda es papeleo', () => {
+  const R = repoDeJuguete('tanda-cubierta', { [HISTORIA_870]: historiaConTandas(), 'src/a.js': '1\n' });
+  const antes = ft().seal(R.repo).tree;
+  const f = path.join(R.repo, HISTORIA_870);
+  const original = fs.readFileSync(f, 'utf8');
+  const cerrar = (extraAcs) => ['    status: in-progress', '    status: done', '    acs_pending: [1, 2]', `    acs: [1, 2${extraAcs}]\n    acs_pending: []`,
+    '    tasks_pending: [1]', '    tasks:\n      - 1', '    tests_pending: [T1]', '    tests: ["T1"]'];
+  const aplicar = (pares) => { const out = []; for (let i = 0; i < pares.length; i += 2) out.push([pares[i], pares[i + 1]]); return out.reduce((s, [de, a]) => reemplazarTexto(s, de, a), original); };
+  fs.writeFileSync(f, aplicar(cerrar('')));
+  assert.deepStrictEqual(ft().changed(R.repo, antes, ft().seal(R.repo).tree, { storyRel: HISTORIA_870 }), { files: [], papeleo: [HISTORIA_870], deMain: [] });
+  // un criterio cubierto que no estaba en la tanda: cuenta
+  fs.writeFileSync(f, aplicar(cerrar(', 3')));
+  assert.deepStrictEqual(ft().changed(R.repo, antes, ft().seal(R.repo).tree, { storyRel: HISTORIA_870 }).files, [HISTORIA_870]);
+  // sacar algo de lo cubierto: cuenta
+  const conCubiertos = (txt) => ft().mismaHistoriaSinPapeleo(reemplazarTexto(txt, '    acs_pending: [1, 2]', '    acs: [1, 2]'), reemplazarTexto(txt, '    acs_pending: [1, 2]', '    acs: [1]'));
+  assert.strictEqual(conCubiertos(original), false);
+  // (Fable) dos tandas: cubrir en `b`, que no tenía listas, lo pendiente de `a` cuenta; agregar o sacar el primer pendiente
+  // de una tanda es papeleo
+  const dos = ['---', 'story: "9.9"', 'pipelines:', '  - name: a', '    status: pending', '    acs_pending: [3]', '  - name: b', '    status: pending', '---', ''].join('\n');
+  assert.strictEqual(ft().mismaHistoriaSinPapeleo(dos, reemplazarTexto(reemplazarTexto(dos, '    acs_pending: [3]\n', ''), '  - name: b\n', '  - name: b\n    acs: [3]\n')), false, 'de otra tanda');
+  assert.strictEqual(ft().mismaHistoriaSinPapeleo(dos, dos.replace('  - name: b\n', '  - name: b\n    tasks_pending: [1]\n')), true, 'primer pendiente');
+  assert.strictEqual(ft().mismaHistoriaSinPapeleo(dos, reemplazarTexto(dos, '    acs_pending: [3]\n', '')), true, 'sin el único pendiente');
+});
+
+// 🔴 Falla con: la declaración `runtime_not_verifiable:` que escribe «Probar en vivo» contada como código cambiado después
+// de la vuelta (T-1201): pedía otra vuelta que se cerraba sola con 0 revisores. Otra clave escondida en el bloque cuenta.
+test('T1201-Seal_RuntimeNotVerifiableAfterRound_IsPaperwork — la declaración de lo que no se prueba en vivo es papeleo', () => {
+  const base = historiaConTandas();
+  const decl = ['runtime_not_verifiable:', '  - ac: 2', '    reason: >-', '      no hay segundo inquilino', '      en el entorno', '    covered_by: T1'].join('\n');
+  const conDecl = base.replace('pipelines:', `${decl}\npipelines:`);
+  assert.ok(ft().mismaHistoriaSinPapeleo(base, conDecl), 'agregada: papeleo');
+  assert.ok(ft().mismaHistoriaSinPapeleo(conDecl, conDecl.replace('no hay segundo inquilino', 'otra razón')), 'cambiada: papeleo');
+  assert.ok(!ft().mismaHistoriaSinPapeleo(base, conDecl.replace('    covered_by: T1', '    covered_by: T1\n    files_to_create: [src/b.js]')), 'otra clave adentro: cuenta');
+  assert.ok(!ft().mismaHistoriaSinPapeleo(base, conDecl.replace('pipelines:', 'files_to_create:\n  - src/b.js\npipelines:')), 'lo que sigue al bloque cuenta');
+  // (Fable) una clave escondida en la continuación de la razón cuenta
+  assert.ok(!ft().mismaHistoriaSinPapeleo(base, conDecl.replace('      en el entorno', '      files_to_create:\n        - src/b.js')), 'clave en la razón: cuenta');
+});
+
 // el guion de la prueba en vivo y el renglón del registro de humos que lo nombra
 function conGuion(nombre, { huella } = {}) {
   const R = repoDeJuguete(nombre, { [HISTORIA_870]: historiaConTandas(), 'src/a.js': '1\n', '.advisors/dod-runtime/9.9-en-vivo.js': 'console.log(1);\n' });

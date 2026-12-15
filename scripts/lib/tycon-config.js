@@ -263,6 +263,10 @@ const VOCABULARIO = Object.freeze({
     // ese ok vigente el freno de guardar no deja commitear. Sólo del perfil: si la máquina pudiera decirlo, el agente se
     // sacaría la firma.
     local_commit: 'opcion:agent|coordinator',
+    // El modo suspendido (suspension.js), `{ until: AAAA-MM-DD, repos: [nombres] }`: hasta esa fecha, en esos repos, el
+    // pase adversarial no corre y la coordinadora firma por delegación cualquier firma, salvo las que siguen del dueño.
+    // Vale sólo a 7 días o menos de hoy; al pasar la fecha no hace nada. Sólo del perfil: si la máquina pudiera decirlo, el agente se suspendería los controles.
+    suspended_until: 'fecha-suspension',
   }),
   // Cómo se pone al día el freno de producción de cada máquina: `password` (o sin valor), con la contraseña
   // de su persona cada vez; `auto`, solo, con la versión publicada, en las máquinas que instalaron el permiso. Sólo del
@@ -1199,6 +1203,8 @@ function validarTipo(tipo, valor) {
     case 'url':
       // la dirección de una instancia: https, o http sólo hacia esta máquina (para probar); un secreto nunca viaja en claro
       return (typeof valor === 'string' && /^(https:\/\/[^\s/]+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)(\/\S*)?$/.test(valor.trim())) ? null : `tiene que empezar con https:// (o http://localhost para probar), no ${JSON.stringify(valor)}`;
+    case 'fecha-suspension':
+      return require('./suspension.js').motivo(valor);
     case 'texto':
     case 'ruta':
       return (typeof valor === 'string' && valor.trim()) ? null : `tiene que ser un texto no vacío, no ${JSON.stringify(valor)}`;
