@@ -536,7 +536,9 @@ a git that does not say what it prunes (older than 2.31) it stops if there is an
 in `gates.log`: the session's last line is `run-open`. An old copy without a current opening does not stop. The way out
 is to close the run with `marker.js clear` before deleting or moving the folder (`clear-session <sesión>` from its own
 session, if it belongs to another one), and repeat the command. If `gates.log` cannot be read, it stops with the reason.
-The sweep of already merged folders (`worktree-sweep.js`) does not delete a folder with an open run either: it names it
+A path with a variable the guard cannot expand (`../$w` inside a `for`) does not say which folder it is: if there is an
+open run inside its fixed part, it stops with «🔒 RUTA CON UNA VARIABLE» ("path with a variable"), without naming that
+run, and asks for the path written in full. The sweep of already merged folders (`worktree-sweep.js`) does not delete a folder with an open run either: it names it
 with the story and the session. What it does not see: a script that deletes from the inside (`tycon-worktree.sh rm`,
 `node -e`), `git clean -fdx` inside the folder, and the file explorer or the IDE. There the usual cure remains: the lost
 run.
