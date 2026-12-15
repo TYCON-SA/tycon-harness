@@ -442,7 +442,7 @@ function sinTextosQueSeEscriben(cmd) {
   // el destino tiene sólo letras, números, `.`, `_`, `-` y `/` (`destinoComun`): la redirección y su destino, ya
   // juzgados, quedan como un nombre neutro del mismo largo (`/xxxx.md`) sin el `>`, y quien lee el resto ve un `cat`
   // que lee, del que vuelve a juzgar los otros tramos
-  for (const d of destinos) out = out.replace(new RegExp(`(>>?[ \\t]*)${d.replace(/[.]/g, '\\.')}(?=[\\s;&|]|$)`), (m, op) => `${' '.repeat(op.length)}/${'x'.repeat(d.length - 4)}.md`);
+  for (const d of destinos) out = out.replace(new RegExp(`(>>?[ \\t]*)${d.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')}(?=[\\s;&|]|$)`), (m, op) => `${' '.repeat(op.length)}/${'x'.repeat(d.length - 4)}.md`);
   return out;
 }
 
