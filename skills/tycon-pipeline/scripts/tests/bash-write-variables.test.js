@@ -219,6 +219,10 @@ test('T26 BashWrite_LectorConservador_NoSeAnteLoQueNoLeeDelTodo', () => {
   const cadena = (n) => Array.from({ length: n }, (_, i) => (i ? `A${i}=$A${i - 1}` : 'A0=/tmp')).join('; ') + `; cat > $A${n - 1}/x.cs`;
   const aperturas = (n) => 'cat <<X1\n'.repeat(n) + 'SP=/tmp/x; cat > $SP/a.cs';
   const enUnRenglon = (n) => `cat ${'<<A '.repeat(n)}\nSP=/tmp/x; cat > $SP/a.cs`;
+  // (T-1117) detrás de una cuenta, y con sus cierres: cada apertura buscaba su cierre recorriendo la lista desde el
+  // principio, y la lectura de la cuenta copiaba la expresión vieja del cuerpo de heredoc
+  const trasUnaCuenta = (n) => `echo $((1)) ${'<<A '.repeat(n)}\nSP=/tmp/x; cat > $SP/a.cs`;
+  const conSusCierres = (n) => `cat ${'<<A '.repeat(n)}\n${'A\n'.repeat(n)}\nSP=/tmp/x; cat > $SP/a.cs`;
   const medir = (texto, leer = (t) => bash.destinosResueltos(t, '/repo', 'linux')) => {
     let min = Infinity;
     for (let i = 0; i < 3; i++) {
@@ -229,7 +233,8 @@ test('T26 BashWrite_LectorConservador_NoSeAnteLoQueNoLeeDelTodo', () => {
     return min;
   };
   for (const [nombre, entrada] of [['la cadena de asignaciones', cadena], ['las aperturas de heredoc', aperturas],
-    ['las aperturas en un renglón', enUnRenglon]]) {
+    ['las aperturas en un renglón', enUnRenglon], ['las aperturas detrás de una cuenta', trasUnaCuenta],
+    ['las aperturas con sus cierres', conSusCierres]]) {
     const chico = medir(entrada(1250));
     const ms = medir(entrada(10000));
     assert.ok(ms < chico * 24 + 100, `${nombre}: la entrada entera tardó ${ms.toFixed(0)} ms y la de un octavo ${chico.toFixed(0)} ms: no crece lineal`);
@@ -243,6 +248,64 @@ test('T26 BashWrite_LectorConservador_NoSeAnteLoQueNoLeeDelTodo', () => {
     const ms = medir(entrada(20000), posicionesDeComando);
     assert.ok(ms < chico * 24 + 100, `posicionesDeComando, ${nombre}: la entrada entera tardó ${ms.toFixed(0)} ms y la de un octavo ${chico.toFixed(0)} ms: no crece lineal`);
   }
+  // y los heredocs del lector compartido, medidos solos: con 20000 aperturas y sus cierres, buscar el cierre de cada una
+  // desde el principio de la lista tardaba unas 60 veces lo de 2500
+  const { heredocs } = require('../../../../scripts/lib/shell-parse.js');
+  const chico = medir(conSusCierres(2500), heredocs);
+  const ms = medir(conSusCierres(20000), heredocs);
+  assert.ok(ms < chico * 24 + 100, `shell-parse heredocs: la entrada entera tardó ${ms.toFixed(0)} ms y la de un octavo ${chico.toFixed(0)} ms: no crece lineal`);
+});
+
+// T39 (T-1195) — una cuenta `$((…))` no deja «sin resolver» una variable con ruta literal del mismo comando:
+// `SP=<ruta>; cat > $SP/archivo <<EOF` con un `$((++n))` cerca escribe en `<ruta>`. Una cuenta cerrada no esconde el
+// heredoc que viene detrás en su renglón, y una cuenta que asigna (`++n`) deja en «no sé» sólo lo que asigna. Lo que
+// depende de lo que vale una variable que no se sabe (del ambiente, de un texto) sigue en «no sé»: la cuenta lo evalúa
+// y puede asignar otra.
+test('T39 BashWrite_CuentaCerca_NoDejaSinResolverLaRutaLiteral', () => {
+  conEnv({ ...ENV, SP: '/repo' }, () => {
+    const uno = (cmd) => bash.destinosResueltos(cmd, '/repo', 'linux').find((d) => /\$/.test(d.raw));
+    for (const cmd of [
+      'echo $((1)); SP=/tmp/x; cat > $SP/a.cs <<EOF\nx\nEOF',
+      'n=0; SP=/tmp/x; echo $((++n)); cat > $SP/a.cs <<EOF\nint a;\nEOF',
+      'n=0; SP=/tmp/x; echo "$((++n))"; cat > $SP/a.cs',
+      'n=0; SP=/tmp/x; echo $(( n += 2 )); cat > $SP/a.cs',
+      'n=0; SP=/tmp/x; n=$((n+1)); cat > $SP/a.cs <<EOF\nx\nEOF',
+    ]) {
+      const d = uno(cmd);
+      assert.deepEqual([d.abs, d.sinResolver], ['/tmp/x/a.cs', []], cmd);
+    }
+    // la variable que la cuenta asigna queda en «no sé» desde ahí; la ruta empieza donde se sabe
+    const conN = uno('n=0; SP=/tmp/x; echo $((++n)); cat > $SP/f$n.cs');
+    assert.deepEqual([conN.abs, conN.sinResolver], ['/tmp/x/f$n.cs', ['n']]);
+    // lo que no se sabe sigue en «no sé»: una variable del ambiente o con texto adentro de la cuenta, la cuenta que
+    // asigna la misma variable de la ruta, una asignación que pudo no quedar, un desplazamiento, paréntesis, un arreglo
+    for (const cmd of [
+      'SP=/tmp/x; echo $((++n)); cat > $SP/a.cs',
+      'SP=/tmp/x; i=$((i+1)); cat > $SP/a.cs',
+      "e='SP=0'; SP=/tmp/x; echo $((e)); cat > $SP/a.cs",
+      'n=0; e=x; SP=/tmp/x; echo $((n+e)); cat > $SP/a.cs',
+      'n=0; SP=/tmp/x; echo $((n++ , SP=1)); cat > $SP/a.cs',
+      'n=0; for i in 1 2; do echo $((++n)); n=abc; done; SP=/tmp/x; cat > $SP/a.cs',
+      'n=5 true; SP=/tmp/x; echo $((++n)); cat > $SP/a.cs',
+      '(n=0); SP=/tmp/x; echo $((++n)); cat > $SP/a.cs',
+      'n=0; SP=/tmp/x; echo $((n)) $((1 << 2)); cat > $SP/a.cs <<EOF\nx\nEOF',
+      'n=0; SP=/tmp/x; echo $(( (n+1)*2 )); cat > $SP/a.cs',
+      'n=0; SP=/tmp/x; echo $((n[0]++)); cat > $SP/a.cs',
+    ]) {
+      assert.deepEqual(uno(cmd).sinResolver, ['SP'], cmd);
+    }
+    // y la variable reasignada después de la cuenta vale lo nuevo
+    assert.equal(uno('SP=/tmp/x; n=0; echo $((++n)); SP=src; cat > $SP/a.cs').abs, '/repo/src/a.cs');
+    // un `\(` dentro del `$(…)` de una asignación es texto: no abre nada ni se come la asignación que sigue
+    assert.equal(uno('SP=/tmp/x; x=$(echo a | sed s/\\(//); SP=src; cat > $SP/a.cs').abs, '/repo/src/a.cs');
+  });
+  // con un contador en cada renglón, la lectura de las cuentas crece lineal (por cada destino se leían de nuevo todas
+  // las asignaciones, y por cada cuenta se recorrían todas: al cubo)
+  const contadores = (n) => `n=0; D=/tmp/x\n${Array.from({ length: n }, (_, i) => `n=$((n+1)); echo ok > $D/r${i}.txt`).join('\n')}`;
+  const ms = (cmd) => { const t = process.hrtime.bigint(); bash.destinosResueltos(cmd, '/repo', 'linux'); return Number(process.hrtime.bigint() - t) / 1e6; };
+  const chico = ms(contadores(100));
+  const grande = ms(contadores(400));
+  assert.ok(grande < chico * 12 + 150, `cuatro veces más renglones no tarda 16 ni 64 veces más: ${chico.toFixed(0)} ms y ${grande.toFixed(0)} ms`);
 });
 
 // T28 — imitar al shell no converge; el lector entiende una forma SIMPLE y todo lo

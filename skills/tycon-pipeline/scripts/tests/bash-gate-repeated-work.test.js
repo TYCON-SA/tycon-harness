@@ -88,6 +88,38 @@ test('EditaEnElLugar_UnaHistoriaDetrasDeVariosCd_SigueFrenando', (t) => {
   assert.ok(r && r.block, 'la historia que edita el sed frena');
 });
 
+/** Cuántas veces se mira en el disco una ruta que termina en `nombre`, mientras corre `fn`. */
+function consultasA(nombre, fn) {
+  const orig = fs.statSync;
+  let n = 0;
+  fs.statSync = function (p) { if (String(p).endsWith(nombre)) n++; return orig.apply(this, arguments); };
+  try { fn(); } finally { fs.statSync = orig; }
+  return n;
+}
+
+// 🔴 Falla con: el mismo texto partido en sus comandos una vez por cada regla que lo mira (T-1106, T-1213). Un guion largo
+//    corrido por nombre pasaba el plazo del freno con la máquina cargada; cada lectura repetida mira además en el disco
+//    las carpetas que le pasa a un `xargs`, y eso es lo que se cuenta: no depende de la carga
+test('LecturaPorOtroPrograma_VariasReglasElMismoTexto_MiraLaCarpetaUnaVezPorLectura', (t) => {
+  const l = laboratorio(t);
+  l.poner('carpeta_marca/a.txt', 'a\n');
+  assert.strictEqual(consultasA('carpeta_marca', () => l.juzgar('ls carpeta_marca | xargs cat')), 1, 'una lectura del comando: una consulta');
+  // la decisión siguiente no recibe lo de la anterior: la carpeta puede haber cambiado entre dos comandos
+  assert.strictEqual(consultasA('carpeta_marca', () => l.juzgar('ls carpeta_marca | xargs cat')), 1, 'la decisión siguiente mira de nuevo');
+  // con un comentario apagado, el comando se lee dos veces, y la segunda lectura no recibe lo de la primera
+  const conComentario = consultasA('carpeta_marca', () => l.juzgar('x=$(ls carpeta_marca | xargs cat); echo "$x" > /tmp/z # nota'));
+  assert.ok(conComentario >= 2 && conComentario <= 4, `dos lecturas, cada una con el texto y su \`$(…)\`: ${conComentario} consultas`);
+});
+
+test('LecturaPorOtroPrograma_SegundaLecturaConElComentario_SigueFrenando', (t) => {
+  const l = laboratorio(t);
+  l.poner('specs/story-1-1.md', HISTORIA);
+  // la primera lectura apaga el comentario y no ve el `xargs`; la segunda, sin apagarlo, ve el que borra la historia. Si
+  // recibiera lo que leyó la primera, no lo vería
+  const r = l.juzgar('echo x # ; ls specs | xargs -I{} cp /tmp/a specs/{}');
+  assert.ok(r && r.block, `el borrado de la historia frena: ${r && r.block}`);
+});
+
 // ── lo guardado de un guion ──────────────────────────────────────────────────────────────────────────────────────────
 
 const memo = require(path.join(__dirname, '..', 'lib', 'bash-gate-decision-memo.js'));
