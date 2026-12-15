@@ -863,7 +863,24 @@ const SECCION_DE_SEGUIMIENTOS = /^Review Follow-ups \(Advisors\)$/i;
 // cada tanda de `pipelines:` del frontmatter, su estado y lo que le queda pendiente. `files`, `delivers`, `name` y lo
 // demás de la tanda siguen contando. Un `#` dentro de un bloque de código no es un título: no corta la sección.
 const SECCION_DE_CRITERIOS = /^Acceptance Criteria\b/i;
-const CAMPO_DE_LA_TANDA = /^(\s+)(status|acs_pending|tasks_pending|tests_pending)\s*:/;
+const CAMPO_DE_LA_TANDA = /^(\s+)(status)\s*:/;
+// Lo cubierto y lo pendiente de una tanda (`acs`/`acs_pending`, `tasks`/`tasks_pending`, `tests`/`tests_pending`). Lo
+// pendiente es papeleo. Lo cubierto cuenta, salvo lo que sale de lo pendiente de la misma tanda: cerrarla pasa los números
+// de `*_pending` a `acs`, `tasks` y `tests` (T-1189). Eso lo compara `mismaHistoriaSinPapeleo` entre las dos versiones; sola,
+// `sinPapeleoDeLaHistoria` deja lo cubierto de cada tanda en su texto, ordenado
+const LISTA_DE_LA_TANDA = /^(\s+)(acs|tasks|tests)(_pending)?\s*:\s*(.*)$/;
+// `runtime_not_verifiable:` del frontmatter: la declaración de los criterios que no se prueban en vivo, que escribe
+// «Probar en vivo» después de la última vuelta (T-1201). La firma de la persona y la matriz la controlan, no los
+// revisores. Sólo sus claves (`- ac:`, `reason:`, `covered_by:`) y la continuación de un `reason:`: otra clave escondida
+// ahí cuenta
+const CLAVE_NO_VERIFICABLE = /^(\s+)(?:-\s+)?(ac|reason|covered_by)\s*:/;
+// los valores de una lista de la tanda: en línea (`[1, 2]`), un escalar suelto o un renglón `- x`; sin comillas ni comentario
+const valoresDeLista = (crudo) => {
+  const t = String(crudo).replace(/\s+#.*$/, '').trim();
+  const dentro = /^\[(.*)\]$/.exec(t);
+  return (dentro ? dentro[1].split(',') : [t]).map((v) => v.trim().replace(/^["']|["']$/g, '').trim()).filter(Boolean);
+};
+const ordenDeValores = (a, b) => (/^\d+$/.test(a) && /^\d+$/.test(b) ? Number(a) - Number(b) : a.localeCompare(b));
 const MARCA = /\s*`?@runtime-exempt\(.*$/;
 // la marca de un criterio que saca la pantalla, como palabra suelta: cambiar `@pantalla`, o una marca pegada a otra
 // palabra, cuenta
@@ -904,7 +921,7 @@ function cercasQueNoCierran(lineas) {
 }
 // lo que corta el motivo partido de una marca: un renglón en blanco, sin sangría, otro criterio o elemento, un bloque
 const CORTA_EL_MOTIVO = /^\s*$|^\S|^\s*(\d+\.|[-*+])\s|^\s*(```|~~~)/;
-function sinPapeleoDeLaHistoria(txt) {
+function sinPapeleoDeLaHistoria(txt, { listas = null } = {}) {
   const out = [];
   let nivel = 0;
   let criterios = false;
@@ -923,19 +940,53 @@ function sinPapeleoDeLaHistoria(txt) {
   let enPipelines = false;
   let enArchivos = false;      // `files_to_modify` / `files_to_create`: sumar o sacar una prueba no cambia lo revisado
   let campoDeLaTanda = null;   // la sangría del campo que se saca, con sus renglones de continuación
+  let listaDeLaTanda = null;   // el campo que se está leyendo: `{ clave, pendiente }`
+  let cuentas = null;          // lo de la tanda abierta: su sangría, su número y lo de cada clave
+  let sangriaDeTanda = null;   // la sangría de los renglones que abren cada tanda (`- name:` o `a:`)
+  let tanda = -1;              // el número de la tanda que se está leyendo, contando todas, tengan listas o no
   let enEnlace = false;        // `followed_up_by:`: el enlace a la historia que la sigue, que escribe el arnés
+  let noVerificable = null;    // `runtime_not_verifiable:`: null, o la sangría de su último `reason:` (-1 sin ninguno)
   const { isTestPath } = require('./atdd-order.js');
+  // la tanda que termina: con `listas`, lo suyo va ahí (en el orden de las tandas); sin `listas`, lo cubierto de cada
+  // clave queda en el texto, en su lugar y ordenado. Lo pendiente no queda en ningún texto
+  const cerrarLaTanda = () => {
+    if (!cuentas) return;
+    if (listas) listas.push({ tanda: cuentas.tanda, porClave: cuentas.porClave });
+    else {
+      for (const clave of ['acs', 'tasks', 'tests']) {
+        const vs = cuentas.porClave.get(clave);
+        if (vs && vs.cubiertos.size) out.push(`${' '.repeat(cuentas.sangria)}${clave}: [${[...vs.cubiertos].sort(ordenDeValores).join(', ')}]`);
+      }
+    }
+    cuentas = null;
+  };
+  const sumar = ({ clave, pendiente }, valores) => {
+    if (!cuentas.porClave.has(clave)) cuentas.porClave.set(clave, { cubiertos: new Set(), pendientes: new Set() });
+    for (const v of valores) cuentas.porClave.get(clave)[pendiente ? 'pendientes' : 'cubiertos'].add(v);
+  };
   for (const [i, l] of lineas.entries()) {
     if (enFrontmatter) {
-      if (i > 0 && l === '---') { enFrontmatter = false; out.push(l); continue; }
+      if (i > 0 && l === '---') { cerrarLaTanda(); enFrontmatter = false; out.push(l); continue; }
       // una lista escrita a la misma sangría que su campo (`- id: …`) sigue siendo del campo
       if (/^\S/.test(l) && !(enEnlace && /^- /.test(l))) {
-        enPipelines = /^pipelines\s*:/.test(l); enArchivos = /^files_to_(modify|create)\s*:/.test(l); campoDeLaTanda = null;
+        cerrarLaTanda();
+        enPipelines = /^pipelines\s*:/.test(l); sangriaDeTanda = null; enArchivos = /^files_to_(modify|create)\s*:/.test(l); campoDeLaTanda = null;
+        listaDeLaTanda = null;
         enEnlace = /^followed_up_by\s*:/.test(l);
+        noVerificable = /^runtime_not_verifiable\s*:\s*$/.test(l) ? -1 : null;
+        if (noVerificable !== null) continue;
       }
       // dentro del enlace, sólo sus claves: otra clave escondida ahí (un `files_to_create:` sangrado) cuenta
       if (enEnlace && !/^followed_up_by\s*:/.test(l) && !CLAVE_DEL_ENLACE.test(l)) enEnlace = false;
       if (enEnlace) continue;
+      if (noVerificable !== null) {
+        const clave = CLAVE_NO_VERIFICABLE.exec(l);
+        if (clave) { noVerificable = clave[2] === 'reason' ? clave[1].length : -1; continue; }
+        // la razón partida en los renglones de abajo (o un bloque `>`/`|`): más sangrados que su clave, o en blanco
+        // Un renglón que parece una clave o un elemento de lista no es razón: cuenta (un lector suelto lo tomaría por clave)
+        if (noVerificable >= 0 && (!l.trim() || (l.match(/^(\s*)/)[1].length > noVerificable && !/^\s*([A-Za-z_][\w-]*\s*:|-\s)/.test(l)))) continue;
+        noVerificable = null;
+      }
       // un archivo de prueba de la lista de archivos (el mismo criterio de «qué es una prueba» que el orden de ATDD): las
       // vueltas lo suman al escribir la prueba de un hallazgo. Un archivo de código, o cualquier otro campo, sigue contando
       if (enArchivos) {
@@ -945,8 +996,29 @@ function sinPapeleoDeLaHistoria(txt) {
       if (enPipelines) {
         const sangria = l.match(/^(\s*)/)[1].length;
         // su continuación: más sangrada, o una lista escrita a la misma sangría que el campo (también es YAML válido)
-        if (campoDeLaTanda !== null && l.trim() && (sangria > campoDeLaTanda || (sangria === campoDeLaTanda && /^\s*- /.test(l)))) continue;
+        if (campoDeLaTanda !== null && l.trim() && (sangria > campoDeLaTanda || (sangria === campoDeLaTanda && /^\s*- /.test(l)))) {
+          if (listaDeLaTanda) sumar(listaDeLaTanda, valoresDeLista(l.replace(/^\s*-\s*/, '')));
+          continue;
+        }
         campoDeLaTanda = null;
+        listaDeLaTanda = null;
+        // la tanda termina en un renglón menos sangrado que sus campos (la próxima tanda, o el fin de `pipelines:`)
+        if (cuentas && l.trim() && sangria < cuentas.sangria) cerrarLaTanda();
+        // cada renglón a la sangría de la primera tanda abre otra: así las tandas se emparejan por su lugar (el renglón
+        // `pipelines:` mismo no es una tanda)
+        if (l.trim() && sangria > 0 && !/^\s*#/.test(l)) {
+          if (sangriaDeTanda === null) sangriaDeTanda = sangria;
+          if (sangria === sangriaDeTanda) tanda += 1;
+        }
+        const lista = l.match(LISTA_DE_LA_TANDA);
+        if (lista) {
+          if (cuentas && cuentas.sangria !== lista[1].length) cerrarLaTanda();
+          if (!cuentas) cuentas = { sangria: lista[1].length, porClave: new Map(), tanda };
+          campoDeLaTanda = lista[1].length;
+          listaDeLaTanda = { clave: lista[2], pendiente: !!lista[3] };
+          sumar(listaDeLaTanda, valoresDeLista(lista[4]));
+          continue;
+        }
         const campo = l.match(CAMPO_DE_LA_TANDA);
         if (campo) { campoDeLaTanda = campo[1].length; continue; }
       }
@@ -982,6 +1054,40 @@ function sinPapeleoDeLaHistoria(txt) {
   }
   sinBlancosAlFinal();
   return out.join('\n');
+}
+
+/**
+ * ¿Las dos versiones de la historia son la misma sin su papeleo? Lo de `sinPapeleoDeLaHistoria`, y en cada tanda lo
+ * cubierto de ahora (`acs`, `tasks`, `tests`) es lo cubierto de antes más, a lo sumo, lo que antes estaba pendiente en esa
+ * misma tanda (T-1189). Sacar algo de lo cubierto, o cubrir algo que no estaba en la tanda, cuenta.
+ */
+function mismaHistoriaSinPapeleo(antes, ahora) {
+  const la = [];
+  const lb = [];
+  if (sinPapeleoDeLaHistoria(antes, { listas: la }) !== sinPapeleoDeLaHistoria(ahora, { listas: lb })) return false;
+  // por el número de la tanda (el texto sin papeleo es el mismo: las tandas son las mismas, en el mismo orden). Una tanda
+  // sin listas tiene todo vacío: cubrir ahí algo pendiente de otra tanda cuenta
+  const porTanda = (ls) => {
+    const m = new Map();
+    for (const { tanda, porClave } of ls) {
+      if (!m.has(tanda)) m.set(tanda, new Map());
+      for (const [clave, vs] of porClave) {
+        if (!m.get(tanda).has(clave)) m.get(tanda).set(clave, { cubiertos: new Set(), pendientes: new Set() });
+        const d = m.get(tanda).get(clave);
+        for (const v of vs.cubiertos) d.cubiertos.add(v);
+        for (const v of vs.pendientes) d.pendientes.add(v);
+      }
+    }
+    return m;
+  };
+  const ma = porTanda(la);
+  const mb = porTanda(lb);
+  const vacio = { cubiertos: new Set(), pendientes: new Set() };
+  return [...new Set([...ma.keys(), ...mb.keys()])].every((t) => ['acs', 'tasks', 'tests'].every((clave) => {
+    const x = (ma.get(t) && ma.get(t).get(clave)) || vacio;
+    const y = (mb.get(t) && mb.get(t).get(clave)) || vacio;
+    return [...x.cubiertos].every((v) => y.cubiertos.has(v)) && [...y.cubiertos].every((v) => x.cubiertos.has(v) || x.pendientes.has(v));
+  }));
 }
 
 // El renglón de la historia en el estado del sprint (`<épica>-<número>-…: <estado>   # comentario`): la clave sale del
@@ -1222,7 +1328,7 @@ function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = n
       // la historia de la corrida, por su regla: la lista de papeleo la daría por papeleo entera (`specs/`)
       const a = leer(treeA, rel);
       const b = leer(treeB, rel);
-      esPapeleo = a !== null && b !== null && sinPapeleoDeLaHistoria(a) === sinPapeleoDeLaHistoria(b);
+      esPapeleo = a !== null && b !== null && mismaHistoriaSinPapeleo(a, b);
     } else if (intencion && rel === intencion) {
       // el archivo de intención de la historia: cuenta su encabezado; las respuestas de sus tablas son papeleo
       const a = leer(treeA, rel);
@@ -1396,7 +1502,7 @@ function procedencia(repo, { env = process.env, home = os.homedir(), proceso = '
 module.exports = {
   choqueResuelto,
   encabezadoDeLaIntencion,
-  seal, puntoComunConMain, baseDelPase, archivosDeCodigo, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, ultimaVueltaDeLaEjecucion, ultimaVueltaDelMarcador, seccionDelContexto, sinPapeleoDeLaHistoria, procedencia,
+  seal, puntoComunConMain, baseDelPase, archivosDeCodigo, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, ultimaVueltaDeLaEjecucion, ultimaVueltaDelMarcador, seccionDelContexto, sinPapeleoDeLaHistoria, mismaHistoriaSinPapeleo, procedencia,
   contenidoDelSello, tipoContraElSello, vueltaCerradaDeLosRevisores, tiposDesdeLaVuelta, entradasDelArbol, entradaEnElArbol,
 };
 

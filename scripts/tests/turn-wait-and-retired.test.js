@@ -202,7 +202,7 @@ test('T37 Retiradas_QuietaHorasYMotivoDesconocido_SeCuentan @story-8.202 @ac-31'
   assert.deepStrictEqual(r.retired.map((x) => [x.short, x.idleMin, x.reason]), [
     ['aaaabbbb', 120, 'falta de memoria'],
     ['ccccdddd', 65, 'un motivo que no conozco: algo nuevo'],
-    ['eeeeffff', 0, 'idle-prompt'],
+    ['eeeeffff', 0, 'llevar horas quieta'],
   ]);
 });
 
