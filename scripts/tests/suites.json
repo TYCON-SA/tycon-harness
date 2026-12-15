@@ -3138,6 +3138,16 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/prod-guard-false-stops.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-nested-script.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/production-host-substitution.test.js",
       "requiere": []
     },
