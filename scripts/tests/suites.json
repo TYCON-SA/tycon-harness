@@ -6704,6 +6704,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1295: lo que mide el modo suspendido para decidir al vencer (scripts/lib/suspension.js): cada freno que deja pasar se anota en la casa que se le da, y el informe cruza esas anotaciones con los rojos de la CI y mide los minutos entre el último commit y el empuje. Con casa y repo temporales; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/suspension-skips.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "informe de unificación, punto 6: una sola puerta para pedir o mirar el turno de tarea pesada. take, grant, besidePass, el gancho del pase sin pipeline y el estado de la coordinadora leen el turno con turnView y reparten la reserva con reserveRelation (heavy-turn.js), y la misma reserva vista por cada puerta y cada sesión da lo de siempre. Con HOME de juguete.",
       "raiz": "arnes",
       "ruta": "tests/heavy-turn-door.test.js",
