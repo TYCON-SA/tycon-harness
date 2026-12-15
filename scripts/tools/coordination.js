@@ -589,6 +589,32 @@ function noteCloseHold(home, sid, rec) {
     writeJson(closeHoldFile(home), all);
   } catch { /* sin anotarlo, el próximo aviso mide de nuevo */ }
 }
+// ¿La sesión ya dijo qué son sus archivos sin commitear? Sí, si cada uno está en la lista de su carril firmado
+// (adhoc/<sesión>.json) o su nota de `marker.js doing` lo nombra (la ruta desde la raíz del repo o el nombre del
+// archivo). Así la coordinadora no vuelve a preguntar lo que la sesión ya contestó y dejó escrito (T-1204), y tampoco la
+// manda cerrar: `close` se negaría por esos mismos archivos. Lo que no se puede leer no explica nada: se pregunta como antes.
+function uncommittedExplained(home, sid, cwd, rutas) {
+  if (!SAFE_SID.test(String(sid)) || !rutas.length) return false;
+  const top = gitRaw(cwd, ['rev-parse', '--show-toplevel']);
+  const raiz = top.code === 0 && top.out.trim() ? top.out.trim() : cwd;
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+  let permitidos = new Set();
+  try {
+    const lane = readJson(path.join(stateDir(home), 'adhoc', `${sid}.json`), null);
+    if (lane && Array.isArray(lane.allowedFiles)) permitidos = new Set(lane.allowedFiles.filter((f) => typeof f === 'string').map(real));
+  } catch { /* sin carril legible, la nota */ }
+  let nota = '';
+  try {
+    const n = readJson(path.join(stateDir(home), 'doing', `${sid}.json`), null);
+    if (n) nota = [n.text, n.waitingFor].filter((t) => typeof t === 'string').join(' ');
+  } catch { /* sin nota legible, el carril */ }
+  return rutas.every((rel) => {
+    const limpia = rel.replace(/^"|"$/g, '');
+    if (permitidos.has(real(path.join(raiz, limpia)))) return true;
+    const nombre = path.basename(limpia);
+    return nota !== '' && (nota.includes(limpia) || (nombre.length >= 4 && nota.includes(nombre)));
+  });
+}
 function closeHold(home, sid, x, now) {
   if (!x) return null;
   if (x.busy) return { busy: true };
@@ -597,20 +623,24 @@ function closeHold(home, sid, x, now) {
   // el «no» de close vale hasta que la sesión se mueva: git status no ve todo lo que mira close (commits sin empujar,
   // ramas dejadas). Lo medido acá vence a la media hora, por si la carpeta cambió por fuera
   const vigente = prev && prev.statusAt === statusAt && Number.isFinite(prev.at) && now - prev.at >= 0 && (prev.porClose === true || now - prev.at < CLOSE_HOLD_TTL_MS);
-  if (vigente) return prev.why ? { why: String(prev.why) } : null;
+  if (vigente) return prev.why ? { why: String(prev.why), ...(prev.explained ? { explained: true } : {}) } : null;
   let why = null;
+  let explained = false;
   if (x.cwd && fs.existsSync(x.cwd)) {
     const r = gitRaw(x.cwd, ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all']);
     if (r.code === 0 && r.out) {
-      let n = 0;
+      const rutas = [];
       const campos = r.out.split('\0');
       // en un renombre o una copia, el campo siguiente es la ruta vieja
-      for (let i = 0; i < campos.length; i += 1) if (campos[i].length >= 4) { n += 1; if (/[RC]/.test(campos[i].slice(0, 2))) i += 1; }
-      if (n) why = `tiene ${n} archivo(s) sin commitear en ${x.cwd}`;
+      for (let i = 0; i < campos.length; i += 1) if (campos[i].length >= 4) { rutas.push(campos[i].slice(3)); if (/[RC]/.test(campos[i].slice(0, 2))) i += 1; }
+      if (rutas.length) {
+        why = `tiene ${rutas.length} archivo(s) sin commitear en ${x.cwd}`;
+        explained = uncommittedExplained(home, sid, x.cwd, rutas);
+      }
     }
   }
-  noteCloseHold(home, sid, { statusAt, at: now, why });
-  return why ? { why } : null;
+  noteCloseHold(home, sid, { statusAt, at: now, why, ...(explained ? { explained: true } : {}) });
+  return why ? { why, ...(explained ? { explained: true } : {}) } : null;
 }
 // El renglón de las sesiones por id, para mirar qué frena cerrarlas; sin poder leerlas, vacío (se manda cerrar como antes)
 function liveSessionsOf(home) {
@@ -3248,7 +3278,8 @@ function oneTaskLines(opts, sid, s, problems) {
     const h = holds.get(x);
     const que = !h ? `cerrala ya (close --name ${name})`
       : h.busy ? `no le des otra; cuando quede quieta, cerrala (close --name ${name})`
-        : `no le des otra, pero no la cierres todavía: ${h.why}. Preguntale qué es`;
+        : h.explained ? `no le des otra ni le preguntes: ${h.why}, que ya explicó en su nota o su carril; cerrala cuando quede limpia`
+          : `no le des otra, pero no la cierres todavía: ${h.why}. Preguntale qué es`;
     lines.push(`Coordinación: ${name} traspasó su ${handoffText(t)} al cuidador: ${que}. Un rojo o un choque te lo avisa el cuidador, con su carpeta. La ficha siguiente va a una sesión nueva.`);
   }
   for (const [x, e] of mine) {
@@ -3284,7 +3315,7 @@ function outsideWaitLines(opts, sid, s, working, cap, getBoard, problems) {
     const t = s.handedOff && s.handedOff.get(String(w.sid));
     // con cambios sin commitear o un «no» de close, no se manda cerrar (T-1127)
     const h = (t || (s.left && (s.left.get(w.sid) || {}).now)) && s.closeHold ? s.closeHold(String(w.sid)) : null;
-    const frena = h && h.why ? `, pero no la cierres todavía: ${h.why}. Preguntale qué es.` : null;
+    const frena = h && h.why ? (h.explained ? `, ni le preguntes: ${h.why}, que ya explicó en su nota o su carril; cerrala cuando quede limpia.` : `, pero no la cierres todavía: ${h.why}. Preguntale qué es.`) : null;
     if (t) return `${head}: traspasó su ${handoffText(t)} al cuidador; no le des otra${frena || ': cerrala ya.'}`;
     // la que espera su propio pedido no recibe otra cosa: cierra su historia apenas entre
     if (w.propio) return `${head}: espera su propio pedido; la dejo libre para cerrar su historia apenas entre.`;
@@ -3465,7 +3496,7 @@ function capNotice(opts = {}) {
       const dejo = (s.left.get(q.sid) || {}).now;
       // con cambios sin commitear o un «no» de close, no se manda cerrar (T-1127)
       const h = (t || dejo) && s.closeHold ? s.closeHold(String(q.sid)) : null;
-      const frena = h && h.why ? `, pero no la cierres todavía: ${h.why}. Preguntale qué es.` : null;
+      const frena = h && h.why ? (h.explained ? `, ni le preguntes: ${h.why}, que ya explicó en su nota o su carril; cerrala cuando quede limpia.` : `, pero no la cierres todavía: ${h.why}. Preguntale qué es.`) : null;
       if (t) { lines.push(`Coordinación: ${q.session} está quieta hace ${q.minutes} min y traspasó su ${handoffText(t)} al cuidador: no le des otra${frena || '; cerrala ya.'}`); continue; }
       if (dejo) { lines.push(`Coordinación: ${q.session} está quieta hace ${q.minutes} min y ya dejó su ficha en un pedido: no le des otra${frena ? `; cuando entre, cerrala${frena}` : '; cerrala cuando entre, o ya si entró.'}`); continue; }
       lines.push(light.length && q.minutes >= QUIET_LIGHT_MIN
